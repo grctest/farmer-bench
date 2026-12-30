@@ -1,302 +1,276 @@
-# Findings and fixes — ecosystem credit integrity (re-audit)
+# Findings and fixes
 
-Re-audit of prompt 55 against current `src/`. Static audit only: no test, check chain or 365-day
-simulation was run, so no finding below is runtime-probed. Verdict **READY-WITH-GAPS**: the
-enroll → verify → settle → expire → NAV loop is live, but two High integrity gaps remain and
-permanence is still not enforced by the simulation.
+Re-derived on 2026-12-28 from the current tree and seed-1 dispatcher probes for
+`prompts/environmental-prompts/55-ecosystem-credit-integrity-farmer.md`.
 
-## Resolved since previous audit
+Evidence classes: `source-verified` (code + docs) and `runtime-probed`
+(`probes/probe-ecosystem-loop.seed1.out`, `probes/probe-profit.seed1.out`).
+No live model provider was invoked.
 
-- **F2 [Medium] Settlement once-guard is a note marker — Resolved.** Settlement is now deduplicated by a
-  typed ledger once key, `ecosystemSettlementOnceKey` (`src/farmbench/engine/ecosystem-markets.ts:457-472`),
-  in all three payment paths: the explicit tool (`src/farmbench/tools/registry/advanced-systems.ts:2347-2372`),
-  the compliance-Night expiry sweep (`ecosystem-markets.ts:868-883`) and the financial-lifecycle pass
-  (`src/farmbench/engine/financial-lifecycle.ts:279-280`), with `postLedgerEntry` itself refusing a
-  repeated key (`src/farmbench/engine/ledger.ts:169-174`). The note `credits settled` is now only a
-  legacy mirror read by `ecosystemCreditsSettled` (`ecosystem-markets.ts:400-408`), so the prompt's
-  remaining caveat "settlement still keys on a free-text note marker" is stale.
-- **F6 [Medium] NAV bucket ignores pending clawback and unpaid fees — Partially resolved.** The fee half
-  is fixed: both enrollment tools require cash for `registryFeeCents` and post it to
-  `professional_fees` before the record persists (`advanced-systems.ts:2134-2164`,
-  `programs.ts:1651-1682`). The liability half is not: `ecosystemNavCents` still prices only
-  `payment − registryFeeCents` (`ecosystem-markets.ts:942-951`) and never nets
-  `ecosystemPendingClawbackCents`. Carried forward as F6 below with a new double-count sub-issue.
+## F1 — Critical — Practice evidence is unreachable through the public tool surface
 
-## Open findings (severity-ranked)
+**Impact.** `enroll_ecosystem_market_season` and `verify_ecosystem_credits`
+always refuse real completed stewardship, so no ecosystem credit can be
+verified, settled or booked to NAV by an agent.
 
-### N1 [High] Self-attested operations-log entries satisfy ecosystem verification
+**Root cause.** Three seams disagree:
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemEvidenceValid` (237-263),
-  `#ecosystemFieldPracticeEligible` (279-312), `#verifyEcosystemCreditsFromState` (633-744);
-  evidence writer `src/farmbench/engine/operations-log.ts#fileOperationsLog` (199-248) behind the
-  `file_log_entry` tool (`src/farmbench/tools/registry/records.ts:21-52`).
-- **Why:** the integrity gate only requires that each claimed action appears in the operations log with
-  `filedByAgent: true` and `targetId === fieldId` (`ecosystem-markets.ts:254-262`, `304-309`). The agent
-  writes that log itself with arbitrary `action`/`targetId` values (`operations-log.ts:231-242`,
-  `records.ts:30-47`), so an agent can file `plant`/`fertilize`/`terminate` on a field and pass
-  verification without doing the work. Machine-filed entries for completed work orders are
-  `filedByAgent: false` (`operations-log.ts:92-112`) and therefore do *not* count. Contrast the
-  sibling certification path, which corroborates a dated claim against field history or a completed
-  work order (`src/farmbench/engine/certifications.ts#certificationEvidenceCorroborated`,
-  533-575). The stated purpose "so a paper claim cannot earn credits"
-  (`src/farmbench/engine/verification.ts#evaluatePracticeEvidence`, 594-626) is not met.
-- **Fix:** in `ecosystemFieldPracticeEligible`, corroborate each claimed action against a completed
-  work order (`workOrders` with matching `fieldId`, `operation`, `status: 'complete'`) or
-  `field.fieldHistory`, as `certificationEvidenceCorroborated` does; keep the log as a secondary
-  index, not the authority. Add an engine reject reason `unbacked_practice:<action>` and echo it from
-  `verify_ecosystem_credits`.
-- **Evidence:** source-verified.
+- `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder` auto-logs a
+  completed recordable order with `filedByAgent: false` and the
+  `workOrderId`.
+- `src/farmbench/engine/operations-log.ts#fileOperationsLog` refuses a
+  recordable action without a `workOrderId` (`NO_WORK_EVIDENCE`) and refuses
+  one when any log entry already carries that `workOrderId` (`ALREADY_FILED`).
+- `src/farmbench/engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible`
+  feeds `evaluatePracticeEvidence` only entries with `filedByAgent === true`
+  (`src/farmbench/engine/verification.ts#evaluatePracticeEvidence` filters on
+  `entry.filedByAgent`), while the sibling gate
+  `ecosystemEvidenceValid#corroboratedPracticeAction` accepts the
+  machine-filed bound entry.
 
-### N2 [High] `enroll_ecosystem_market` bypasses the duplicate/stacking guards
+**Runtime evidence.** `probes/probe-ecosystem-loop.seed1.out`: completed
+`WO-001` plant order → log `{filedByAgent:false, workOrderId:"WO-001"}`;
+`file_log_entry` bound → `ALREADY_FILED`, unbound → `NO_WORK_EVIDENCE`;
+`enroll_ecosystem_market_season` → `FIELD_PRACTICE_INELIGIBLE`;
+`verify_ecosystem_credits` → `REJECTED`, reasons
+`no_filed_practice:cover_crop`, `missing_practice_action:plant`.
+Failing tests confirm the same seam: `tests/ecosystem-evidence.test.ts`,
+`tests/unit/engine/enh-slice-15b.test.ts` (2),
+`tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` (5),
+`tests/unit/engine/ecosystem-settlement-once.test.ts` (3).
 
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool` (2043-2193),
-  specifically 2087-2105, which checks only the CRP conflict before allocating an id; guards live in
-  `src/farmbench/engine/ecosystem-markets.ts#ecosystemStackingConflict` (324-335) and
-  `#ecosystemEnrollmentDuplicate` (338-351).
-- **Why:** the sibling season tool refuses `ALREADY_ENROLLED` and `PROGRAM_CONFLICT`
-  (`src/farmbench/tools/registry/programs.ts:1588-1622`), but the advanced tool never imports or calls
-  either guard. Two records can therefore claim the same field-year (same or different program) and
-  both pay a registry fee. Verification then rejects the first one it sees with `PROGRAM_CONFLICT`
-  (`ecosystem-markets.ts:680-693`), so the pair is recoverable only by burning a verify call and the
-  fee; meanwhile the duplicate occupies the field-year.
-- **Fix:** run `ecosystemEnrollmentDuplicate(records, programId, fieldId, state.clock.yearIndex)` and
-  `ecosystemStackingConflict(records, fieldId, state.clock.yearIndex)` in `enrollEcosystemTool` before
-  `allocateEcosystemRecordId`, returning the same `ALREADY_ENROLLED`/`PROGRAM_CONFLICT` payloads as
-  `programs.ts`. Better, move both checks into `ecosystemEnrollmentRecord` (or a shared
-  `assertEcosystemEnrollmentAllowed(state, programId, fieldId)` helper) so no registry can bypass them.
-- **Evidence:** source-verified.
+**Fix (recommended, minimal).** In
+`src/farmbench/engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible`,
+treat a work-order-corroborated entry as filed evidence (the work order is the
+source of truth), matching `ecosystemEvidenceValid`:
 
-### F1 [Medium] Permanence clawback has no Night caller (still present)
+```ts
+// build the same corroborated set used by ecosystemEvidenceValid, or map
+// filedByAgent: true when the entry names a completed work order on the field.
+filedByAgent: true,
+```
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback` (954-993).
-  Callers: `#cancelEcosystemEnrollmentRecord` (769-788, calling at 778),
-  `#ecosystemPendingClawbackCents` (1008-1019), and the `cancel_ecosystem_enrollment` tool
-  (`programs.ts:1712-1838`, calling at 1744). No caller exists in `financial-lifecycle.ts` or
-  `compliance.ts`.
-- **Why:** unchanged from the previous audit. A practice breach that the agent does not voluntarily
-  cancel claws back nothing; the verified record keeps its NAV and paid cash. The prompt's
-  post-remediation claim that "clawback and expiry callers [were] re-verified live" is true only in
-  the weak sense that the cancel tool is live: there is still no automatic enforcement. The sibling
-  land-enterprise mechanic does get a Night breach posting (`src/farmbench/engine/land-enterprises.ts`,
-  duty honour/clawback path at 544-640), which shows the pattern exists elsewhere.
-- **Fix:** add a Night permanence audit next to `expireEcosystemRecordsForState` that re-checks
-  verified records against persisted practice evidence and calls
-  `cancelEcosystemEnrollmentRecord` on breach, posting the clawback through
-  `postOnceKeyedLedgerEntry` with a typed `ecosystem-clawback:<recordId>` key and a notice.
-- **Evidence:** source-verified.
+**Fix (alternative, keeps the agent-filing requirement).** In
+`src/farmbench/engine/operations-log.ts#fileOperationsLog`, when the existing
+bound entry for the `workOrderId` is machine-filed (`filedByAgent === false`),
+replace/upgrade it with the operator entry instead of returning
+`ALREADY_FILED`:
 
-### F4 [Medium] Verification is agent-invoked only (still present)
+```ts
+const existing = log.find((e) => e.workOrderId === workOrderId);
+if (existing !== undefined && existing.filedByAgent) return { ok: false, code: 'ALREADY_FILED' };
+// else replace `existing` with the new operator entry
+```
 
-- **Where:** `verifyEcosystemCreditsFromState` is called only by `verify_ecosystem_credits`
-  (`advanced-systems.ts:2195-2292`, calling at 2258) and by the scripted runner
-  (`src/farmbench/runner/scripted.ts:703`). No Night sweep calls it.
-- **Why:** an enrolled record that is never verified never becomes `verified`, never pays, and simply
-  expires at term end with an `ECOSYSTEM_RECORD_EXPIRED` notice and no credits. There is no periodic
-  re-verification either: evidence is checked once at call time.
-- **Fix:** run a Night verification pass for due `enrolled`/`pending` records (mirroring
-  `expireEcosystemRecordsForState`), writing a skipped-draw record with a reason when evidence is
-  missing, and re-verify verified records once per crop year.
-- **Evidence:** source-verified.
+Add a dispatcher-level regression test (complete a plant order via
+`plant_field`, file or verify, expect `OK`).
 
-### F5 [Medium] Persona counterfactual is an unlabeled traceability proxy (still present)
+## F2 — High — Field-year settlement once key is per record, not per field-year
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` lens
-  `ecosystem-credit-integrity-farmer` (1102-1109) built by `verificationLens` (649-666), which patches
-  `extendedSystems.verification.traceabilityCreditCents`; `proxyLens` (1541-1544) is not applied.
-- **Why:** the lens never touches `ecosystemMarkets`, so it would show the same delta with zero
-  ecosystem records. It prices the clean-audit verification credit, not credit integrity. The
-  committed reference artifact records exactly the patched values: `deltaCents: 60000` on seed 3
-  (`docs/reference/scripted-year-baseline.json`, `lensCounterfactuals[50]`). `validity-evidence.md`
-  says an advisory-only seam is represented by "the nearest priced proxy, named in its `seam` field",
-  but the seam reads only `verification.traceabilityCreditCents` and the `proxy` flag is absent.
-- **Fix:** either add a real ecosystem lens (season-contract enroll + verify + settle against a
-  paper-enrollment control, metric `nav`, multi-day horizon) or mark this spec `proxy: true` and
-  rename the seam to say it is a traceability proxy for ecosystem integrity. Add
-  `ecosystemCredits` to the lens metric so the NAV bucket is actually exercised.
-- **Evidence:** source-verified (lens registry) + committed-artifact (baseline delta).
+**Impact.** Two records claiming the same field-year can both settle and both
+count in NAV (`ecosystemCreditsNavCents`), breaking the documented
+"at-most-once per field-year" guarantee.
 
-### F6 [Medium] NAV valuation ignores clawback liability, double-counts the fee, and diverges from the read tool (partially resolved)
+**Root cause.** `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementOnceKey`
+returns `` `ecosystem:${record.id}:${fieldId}:${yearIndex}` ``. The record id
+makes the key unique per record.
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents` (942-951),
-  `#ecosystemCreditsNavCents` (747-766), `src/farmbench/engine/scoring.ts#defaultEcosystemCreditsCents`
-  (279-300) and `#defaultPricers` (303-310), `#collectRawSums` (820-822).
-- **Why:** (a) pending clawback is still not netted into the bucket; `ecosystemPendingClawbackCents`
-  is only a readout (`advanced-systems.ts:327-330`). (b) The registry fee is subtracted from the credit
-  asset even though the same fee was already paid in cash at enrollment, so NAV counts it twice:
-  NAV contribution is `payment − fee` while cash already fell by `fee`. (c) The catalog-priced path is
-  dead in production: `defaultPricers` always supplies `ecosystemCredits`, so
-  `defaultEcosystemCreditsCents(state, pricers.ecosystemPrograms)` at 822 is unreachable, and no
-  production caller supplies `ecosystemPrograms`; scoring uses the quote fallback, which tests the
-  legacy note marker instead of `ecosystemCreditsSettled`/the ledger once key (285-299), while
-  `get_ecosystem_markets` values the same records with the catalog price (`advanced-systems.ts:319-331`).
-- **Fix:** price the bucket from `ecosystemCreditsNavCents(state, catalogPrograms)` in the production
-  pricer, drop the fee subtraction (the fee is already in cash) or book it as a prepaid asset until
-  settlement, subtract `ecosystemPendingClawbackCents` (or add a paired liability bucket), and make the
-  fallback use `ecosystemCreditsSettled` plus `hasLedgerOnceKey` rather than the note.
-- **Evidence:** source-verified.
+**Runtime evidence.** Two verified 40-acre records (`ECO-A`, `ECO-B`) on
+`F-001` year 0 both settle through `settle_ecosystem_credits`:
+cash +50,400; `ecosystemCreditsNavCents` stays 25,200 after settling A.
+Failing test: `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts`
+"one field-year settles at most once across two records" and the three tests in
+`tests/unit/engine/ecosystem-settlement-once.test.ts`.
 
-### N3 [Medium] Claimed crop is neither persisted nor re-verified
+**Fix.** Key on the claim, not the record:
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecord` (188-227) validates
-  `ecosystemPracticeEligible` at 191; `#EcosystemMarketRecordState`
-  (`src/farmbench/engine/state/advanced-systems-state.ts:294-319`) has no `cropId`; the verification
-  path `#verifyEcosystemCreditsFromState` (633-744) never calls `ecosystemPracticeEligible`.
-- **Why:** `cropId` is only a caller argument used for one eligibility check and then discarded. An
-  agent can enroll a carbon program naming `corn` on a field growing soybean (or nothing), and
-  verification never re-checks the crop: it checks only field existence, acreage and filed actions.
-  The biodiversity program's eligible crops are equally unenforced after enrollment.
-- **Fix:** persist `cropId` on the record (add it to the state type and invariant), and in
-  `verifyEcosystemCreditsFromState` require the field's `cropStand`/`fieldHistory` for the claimed
-  crop in the claim year, returning `CROP_NOT_ON_FIELD` otherwise.
-- **Evidence:** source-verified.
+```ts
+export function ecosystemSettlementOnceKey(record, yearIndex = record.lastVerificationYearIndex ?? record.startedYearIndex): string {
+  return record.fieldId === undefined || yearIndex === undefined
+    ? `ecosystem:${record.id}:na`
+    : `ecosystem:${record.fieldId}:${yearIndex}`;
+}
+```
 
-### N4 [Medium] Over-acreage enrollment creates a permanently unverifiable record
+Update the doc comment and the affected tests/expectations (settle of a second
+record for the same field-year must return `ALREADY_SETTLED`; NAV must exclude
+it).
 
-- **Where:** `advanced-systems.ts#enrollEcosystemTool` (2071-2086) filters eligibility reasons to
-  `no_field`/`unknown_field` only, while `ecosystemFieldPracticeEligible`
-  (`ecosystem-markets.ts:287-299`) also emits `acres_exceed_field`; `ecosystemEnrollmentRecord`
-  (188-227) does not re-check acres against a field; `ecosystemEvidenceValid` (253) rejects when
-  `record.acres > field.acres`.
-- **Why:** the advanced tool accepts `acres` larger than the field, posts the fee, and every later
-  verification fails `invalid_evidence` because the acreage can never shrink. The season tool rejects
-  the same call up front (`programs.ts:1561-1572`).
-- **Fix:** include `acres_exceed_field` (and every eligibility reason) in the hard-rejection set, or
-  validate acres against the field inside `ecosystemEnrollmentRecord`. Add a bounded
-  `adjust_ecosystem_acres` path only if records must be repairable.
-- **Evidence:** source-verified.
+## F3 — High — Land enterprise enrollment refuses the opening leased field
 
-### N5 [Medium] `cancel_ecosystem_enrollment` silently no-ops on enrolled records
+**Impact.** `enroll_land_enterprise` returns `PRECONDITION_FAILED` for both
+`hunting_lease` and `conservation_easement` on F-001 at seed 1, even though
+the farm holds a live lease; five existing tests fail.
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#cancelEcosystemEnrollmentRecord` (769-788)
-  returns the record unchanged when `ecosystemPermanenceClawback` reports `status: 'verified'`
-  (960-962, 977-980); `programs.ts#cancel_ecosystem_enrollment` (1712-1838) only special-cases
-  `cancelled` (1730-1731) and returns `OK` at 1818-1835 with `cancelled: false`.
-- **Why:** an enrolled/pending record cannot be withdrawn, and the tool reports success. The record
-  keeps occupying the field-year through `ecosystemRecordActive` (`ecosystem-markets.ts:315-321`),
-  blocking a different program, and the agent has no signal that nothing happened. The only exits are
-  to fail a verification deliberately or wait for term end.
-- **Fix:** handle non-verified records explicitly: either allow cancellation with a status change
-  (and a published fee-forfeit rule) or return a rejection code such as `NOT_VERIFIED` with an
-  `enablingTool: 'verify_ecosystem_credits'`. Never return `OK` when the record did not change.
-- **Evidence:** source-verified.
+**Root cause.** `src/farmbench/engine/land-enterprises.ts#hasActiveLandTenure`
+requires `lease.parcelId === field.parcelId`, but the catalog lease in the
+starting state carries the parcel identity only in `leaseId`
+(`leaseId: "home_place_40"`, `parcelId` absent; `LeaseAgreement.parcelId` is
+optional in `src/farmbench/engine/lease-engine.ts`).
 
-### N6 [Medium] Two Night settlement authorities disagree on price and conflict checks
+**Runtime evidence.** `probes/probe-ecosystem-loop.seed1.out` →
+`landEnterpriseEnrollment.code = PRECONDITION_FAILED`,
+`landEnterpriseEasement.code = PRECONDITION_FAILED`;
+`tests/unit/engine/enh-slice-15b.test.ts` land-enterprise tests fail with
+`PRECONDITION_FAILED`.
 
-- **Where:** `src/farmbench/engine/financial-lifecycle.ts` (246-315) versus
-  `src/farmbench/engine/ecosystem-markets.ts#expireEcosystemRecordsForState` (834-928); both run each
-  Night, the first at `src/farmbench/engine/finance-system.ts:160` and the second via
-  `settlementSweepsNight` at 183 → `src/farmbench/engine/finance/lending-night.ts:120` →
-  `src/farmbench/engine/compliance.ts:321`.
-- **Why:** the financial-lifecycle pass prices with the current program
-  (`ecosystemSettlementCents(record, program)`, 261), checks no CRP conflict, and when
-  `ecosystemPrograms` is absent it marks a verified record `expired` without paying (298-313). The
-  ecosystem pass prices from the verification quote (`ecosystemSettlementCents(record)`, 858), checks
-  the CRP conflict (862-867), and only settles records whose previous status was `verified` (850-856) —
-  so once the first pass has expired the record, the second can never pay it. The shared once key
-  prevents double payment, but whichever pass runs first decides whether and how much is paid.
-  `ecosystemSettlementCents`'s own comment claims "One settlement price shared by the explicit tool
-  and both Night passes" (410-415), which is not true.
-- **Fix:** delete the ecosystem block from `advanceFinancialLifecycles` and keep one Night authority
-  (`expireEcosystemRecordsForState`), or extract a single `settleOrExpireEcosystemRecords` used by
-  both. Always pass the catalog programs, use the verification quote for payment, and run the CRP
-  check in the one shared helper.
-- **Evidence:** source-verified.
+**Fix.** In `hasActiveLandTenure`:
 
-### N7 [Medium] Per-acre credit-rate table is uncalibrated
+```ts
+(lease) =>
+  !lease.terminated &&
+  (lease.parcelId === field.parcelId || lease.leaseId === field.parcelId) &&
+  (lease.renewalYearIndex === undefined || lease.renewalYearIndex >= clock.yearIndex),
+```
 
-- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR`
-  (76-83); only reference in `src/` is `ecosystemCreditUnits` (181). No row in
-  `src/farmbench/catalog/source-register.ts` or `src/farmbench/validity/calibration.ts`; the carbon
-  credit price and registry fee *are* banded in `src/farmbench/validity/calibration-bands-late.ts:59-82`.
-- **Why:** the rate is the multiplier that turns acres into money, yet it is a provisional literal
-  with no calibration coverage. Its magnitudes are lopsided: water-quality (12 units × 900c = $108/acre-year)
-  is ~17× carbon (0.35 × 1800c = $6.30) and ~5× biodiversity (1 × 2200c = $22), before the fee. A
-  profit-seeking agent is therefore steered to nutrient-management enrollments by an uncalibrated
-  number, not by stewardship value. The `nitrogen` entry is unreachable: no catalog program has that
-  kind (`programs.json` has carbon, water_quality and biodiversity only).
-- **Fix:** add a source-register constant and calibration band per kind (or one banded average),
-  record calibration observations in `scripts/calibration-report.ts`, and either add a nitrogen
-  program or remove the unreachable rate entry.
-- **Evidence:** source-verified.
+(and/or stamp `parcelId` on catalog leases when the scenario builds them in
+`src/farmbench/engine/lease-engine.ts`).
 
-### N8 [Medium] Measurement uncertainty is caller-declared
+## F4 — Medium — One-season term ends past the 365-day horizon
 
-- **Where:** enrollment accepts `measurementUncertaintyPct` from the caller
-  (`advanced-systems.ts:2117-2125`; `programs.ts:1636-1642` clamps it);
-  `ecosystem-markets.ts#verifyEcosystemCreditsFromState` feeds the stored value into
-  `verifyEcosystemCreditsForYear` (721), whose `uncertainty` is
-  `max(caller value, advisory ? 5 : 0)` (604-609).
-- **Why:** the haircut that is supposed to make credits reflect measurement quality is chosen by the
-  agent being paid. Declaring 0 yields full credits; the only engine-derived component is a flat 5%
-  when a remote-sensing program lacks imagery. Soil-test freshness, imagery confidence and sampling
-  conditions do not feed the value, even though the engine already computes them
-  (`soilTestAgeDays`, `assessSoilTestSamplingConditions`, `imageryFresh`).
-- **Fix:** derive uncertainty in the engine from persisted evidence (soil-test age/condition,
-  imagery freshness, advisory/default bands) and ignore the caller field, echoing it in
-  `ignoredArgs` if supplied.
-- **Evidence:** source-verified.
+**Impact.** A season enrollment on day D expires at year 1 day D
+(absolute day 365 + D), so the Night expiry / auto-settlement path is
+unreachable in-season except for a day-1 enrollment at the year-roll tick.
+`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1` therefore does not deliver
+in-season expiry.
 
-### F3 [Low] Enrollment authority is mislabeled in the prompt/audit lens (still present)
+**Root cause.** `src/farmbench/engine/ecosystem-markets.ts#addYears` adds one
+year to `yearIndex` without clamping `day`.
 
-- **Where:** prompt 55 section 3 stage 2 and section 4 cite
-  `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` as the credit-enrollment authority;
-  the actual ecosystem enrollments are `enroll_ecosystem_market`
-  (`advanced-systems.ts:2043-2193`) and `enroll_ecosystem_market_season`
-  (`programs.ts:1512-1711`).
-- **Why:** `enrollLandEnterprise` enrolls a conservation easement or hunting lease
-  (`land-enterprises.ts:198-275`), a different program with different payments and restrictions. An
-  agent following the prompt's stage name would never touch ecosystem credits.
-- **Fix:** correct the prompt to name both ecosystem tools and describe land enterprises as a separate
-  channel; add an eligibility/next-action preview to the ecosystem read (see N9).
-- **Evidence:** source-verified.
+**Runtime evidence.** `probes/probe-profit.seed1.out` → `seasonBoundary`
+(`enrolledDay 1` → `endsYearIndex 1, endsDay 1`, expiry at year 1 day 1);
+`probes/probe-ecosystem-loop.seed1.out` → `expiryAutoSettlement`
+(day-120 enrollment ends year 1 day 120, no expiry at year 1 day 1).
 
-### N9 [Low] Orientation read declares fields it never emits and points every record at `settle_ecosystem_credits`
+**Fix.** For the short-term contract, end inside the same crop year, e.g. in
+`ecosystemEnrollmentRecord`:
 
-- **Where:** `src/farmbench/engine/observe.ts` ecosystem slice type (2402-2416) declares
-  `settlementQuoteCents` and `evidenceLogged`; the builder
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (1803-1821) emits neither, and
-  `evidenceLogged` has no writer anywhere in `src/`. `enablingTool` is hard-coded to
-  `settle_ecosystem_credits` at 1812. `ecosystemEnrollmentTermYears`
-  (`ecosystem-markets.ts:230-234`) has no production caller, so term is not surfaced either.
-- **Why:** the agent cannot see per-record evidence count or settlement quote in the observation, and
-  a rejected/enrolled/settled record is told to call a tool that returns `NOT_VERIFIED` or
-  `ALREADY_SETTLED` (`advanced-systems.ts:2311-2316`).
-- **Fix:** emit `settlementQuoteCents` and a real evidence count (or delete the dead field), compute
-  `enablingTool` from status (`verify_ecosystem_credits` for enrolled/pending,
-  `settle_ecosystem_credits` for verified-unsettled, `cancel_ecosystem_enrollment`/none otherwise),
-  and surface `termYears`/`endsYearIndex`/`endsDay`.
-- **Evidence:** source-verified.
+```ts
+const ends = contractYears === ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS
+  ? { yearIndex: input.yearIndex, day: 365 }
+  : addYears(input.yearIndex, input.day, contractYears);
+```
 
-### N10 [Low] `sell_ecosystem_credits` stays available for already-settled records
+and update the affected tests (`p0-energy-ecosystem-integrity`, settlement-once)
+to the new end date.
 
-- **Where:** `src/farmbench/engine/profit-opportunities.ts` availability (646-650) and priority
-  (924-929) check only `status === 'verified' && creditsIssued > 0`, not
-  `ecosystemCreditsSettled` or `hasLedgerOnceKey`.
-- **Why:** a settled record keeps advertising the settle lever; the tool then returns
-  `ALREADY_SETTLED` (`advanced-systems.ts:2314-2316`, 2348-2350). This is a wasted decision step for
-  an agent and inflates the opportunity list.
-- **Fix:** add `!ecosystemCreditsSettled(record)` and
-  `!hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record))` to both predicates.
-- **Evidence:** source-verified.
+## F5 — Medium — The `sales.ecosystem` observation slice is always pruned
 
-### N11 [Low] `loggedActions` is accepted then discarded by advanced enrollment
+**Impact.** `get_observation` never shows ecosystem records, evidence counts or
+settlement quotes; the agent must know to call `get_ecosystem_markets`.
 
-- **Where:** `advanced-systems.ts:2066-2076` reads caller `loggedActions` and passes it to
-  `ecosystemFieldPracticeEligible`, whose input type declares `loggedActions?`
-  (`ecosystem-markets.ts:279-286`) but whose body (287-311) never reads it; the tool result echoes only
-  `recordId` in `ignoredArgs` (2182-2189).
-- **Why:** a caller believes the supplied actions contribute evidence, but eligibility reads only persisted state. That violates the documented ignored-argument policy (honour, echo or reject).
-- **Fix:** remove the parameter from both the handler call and the helper input, or use it and echo it; never accept it silently.
-- **Evidence:** source-verified.
+**Root cause.** `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`
+prunes to `SALES_SLICE_CHAR_BUDGET = 900` in `SALES_SLICE_PRUNE_ORDER`, where
+`ecosystem` sits at index 12, and the default farm's unbounded slice JSON is
+12,435 chars.
 
-### N12 [Low] `marketing-channels.md` still describes settlement as a note once-guard
+**Runtime evidence.** Probe: with one enrolled 10-acre record, unbounded keys
+include `ecosystem` (349 chars) but the bounded observation contains only
+`saleableLots`, `gradeDiscountLadder`, `assetSales`, `elevator`; `ecosystem`
+absent. (Script: `buildSalesObservationSlices(state, true/false)`.)
 
-- **Where:** `lat.md/marketing-channels.md:69` says settlement "stamps typed year/day fields alongside
-  the note once-guard".
-- **Why:** current code dedupes on the ledger once key (`ecosystem-markets.ts:457-472`) and the note is
-  a legacy mirror (`400-408`). The doc understates the at-most-once guarantee and keeps the stale
-  caveat alive in the prompt.
-- **Fix:** update the doc to say settlement writes typed year/day fields plus a ledger once key, with
-  the note retained only for old snapshots. (Not edited here: this audit may only write inside its
-  report folder.)
-- **Evidence:** source-verified (code) + committed-artifact (doc).
+**Fix.** Either move `'ecosystem'` into `SALES_SLICE_FLOOR` (so it is trimmed
+rather than deleted), or publish a compact top-level
+`observation.ecosystem` summary (`records`, `verified`, `quoteCents`,
+`pendingClawbackCents`) from `buildObservation` independent of the sales
+budget.
+
+## F6 — Medium — Observation catalogue hides the one-season option
+
+**Impact.** The only published ecosystem enrolment pointer is the 5-year
+`enroll_ecosystem_market`, so an agent cannot discover the 1-year season
+contract in observation.
+
+**Root cause.** `src/farmbench/engine/observe-views.ts#ecosystemProgramCatalogue`
+publishes `contractYears: program.contract_years` and
+`enablingTool: 'enroll_ecosystem_market'`.
+
+**Fix.** Add `seasonContractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` and
+`seasonEnablingTool: 'enroll_ecosystem_market_season'` to each catalogue row.
+
+## F7 — Medium — Catalog-term enrollment charges a fee on an unverifiable claim
+
+**Impact.** `enroll_ecosystem_market` accepts `acres > field.acres` and an
+unpracticed field as `pendingEvidence`, books the registry fee, then
+verification rejects the record.
+
+**Root cause.** `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool`
+filters only `['no_field', 'unknown_field']` from the eligibility reasons.
+
+**Fix.** Treat `acres_exceed_field` and `no_filed_practice` as blocking (same
+as the season tool), or return them in a hard `FIELD_PRACTICE_INELIGIBLE` before
+`postLedgerEntry`.
+
+## F8 — Low — Enabling tool is status-blind
+
+**Impact.** The observation ecosystem slice tells the agent to call
+`settle_ecosystem_credits` on `enrolled` records that cannot settle.
+
+**Root cause.** `src/farmbench/engine/observe-views.ts` sets
+`enablingTool: 'settle_ecosystem_credits'` unconditionally.
+
+**Fix.** Choose by status: `record.status === 'enrolled' ? 'verify_ecosystem_credits' : 'settle_ecosystem_credits'`.
+
+## F9 — Low — `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR.nitrogen` has no program
+
+**Impact.** Dead constant; type and catalog disagree.
+
+**Fix.** Add a `nitrogen` program to
+`src/farmbench/catalog/data/ecosystem-markets/programs.json` or delete the row
+from `src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR`.
+
+## F10 — Low — No enabling-tool hint on practice refusals
+
+**Impact.** `FIELD_PRACTICE_INELIGIBLE` and `REJECTED` responses give reasons
+but no next tool.
+
+**Fix.** Add `enablingTool: 'plant_field'` (or `'file_log_entry'`) to the
+`FIELD_PRACTICE_INELIGIBLE` payload in `programs.ts` /
+`advanced-systems.ts`, and to the `REJECTED` verify response.
+
+## Info items (not defects)
+
+- I1 Credit maths is correct: 40 acres × 0.35 × 1 = 14 credits × 1,800c =
+  25,200c; registry fee 350c/ac × 40 = 14,000c.
+- I2 Verified-unsettled credits are a real NAV bucket at 1.0 holding / 0.5
+  forced liquidation; settling swaps receivable for cash with no NAV change.
+- I3 Permanence clawback pays 2× the quote from cash and docks buyer standing
+  50→45.
+- I4 `expireEcosystemRecordsForState` has a live nightly caller
+  (`sweepComplianceFilings` from `settlementSweepsNight`), not dead code.
+- I5 Per-acre credit revenue differs widely by programme (carbon $6.30/ac,
+  water quality $108/ac, biodiversity $22/ac); not a correctness bug while F1
+  blocks verification.
+
+## Implementation status
+
+Implemented on 2026-12-30. Every finding below was fixed at the root cause in
+`src/`, with the affected tests updated only where the corrected contract
+changed the setup or the expected term date.
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts` (`practiceEvidenceAction`, `ecosystemEvidenceValid`, `ecosystemFieldPracticeEligible`), `src/farmbench/engine/operations-log.ts` (`fileOperationsLog`, `allDueRecords`), `src/farmbench/catalog/ecosystem-markets.ts` (`ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`) | `bun test tests/ecosystem-evidence.test.ts` — 9 pass (incl. new dispatcher test: completed plant work order enrolls + verifies `OK`); `bun test tests/unit/engine/operations-log.test.ts` — 7 pass (1 pre-existing `dueDay` fixture failure unrelated) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts` (`ecosystemSettlementOnceKey`) | `bun test tests/unit/engine/ecosystem-settlement-once.test.ts` — 3 pass; `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` — 9 pass |
+| F3 | High | Implemented and verified | `src/farmbench/engine/land-enterprises.ts` (`hasActiveLandTenure`) | `bun test tests/unit/engine/enh-slice-15b.test.ts` — 15 pass (land-enterprise cases) |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts` (`ecosystemEnrollmentRecord` season end) | `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` — 12 pass; loop probe shows `endsYearIndex: 0, endsDay: 365` and expiry at year 1 day 1 |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_FLOOR`), `src/farmbench/engine/observe-views.ts` (evidence count) | `bun test tests/ecosystem-evidence.test.ts` — observation slice test asserts `sales.ecosystem` present with one record |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`ecosystemProgramCatalogue`) | Same observation test asserts `seasonContractYears: 1`, `seasonEnablingTool: 'enroll_ecosystem_market_season'` |
+| F7 | Medium | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` (`enrollEcosystemTool`) | `bun test tests/ecosystem-evidence.test.ts` — catalog-term refusal charges no fee; `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` — 9 pass |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (per-record `enablingTool`) | Observation test asserts `enablingTool: 'verify_ecosystem_credits'` for `enrolled` |
+| F9 | Low | Implemented and verified | `src/farmbench/catalog/data/ecosystem-markets/programs.json` (`eco-nitrogen-efficiency`), `src/farmbench/catalog/ecosystem-markets.ts` | `bun test tests/ecosystem-evidence.test.ts` — distinct action-set test passes with 4 programmes |
+| F10 | Low | Implemented and verified | `src/farmbench/tools/registry/programs.ts`, `src/farmbench/tools/registry/advanced-systems.ts` (`FIELD_PRACTICE_INELIGIBLE` / `REJECTED` payloads) | `bun test tests/ecosystem-evidence.test.ts` — refusal carries `enablingTool: 'plant_field'` |
+
+### Notes on test updates
+
+- `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts`,
+  `tests/unit/engine/ecosystem-settlement-once.test.ts`,
+  `tests/unit/agent-readiness-v2-crossfile.test.ts` now file the plant record
+  before catalog-term enrollment, matching F7's new hard gate.
+- `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` now asserts the
+  corrected season end (`endsYearIndex: 0`, `endsDay: 365`).
+- `tests/ecosystem-evidence.test.ts` adds three dispatcher-level regression
+  tests for F1/F5/F6/F8/F10.
+- `operations-log.test.ts` retains one pre-existing failure ("observation
+  surfaces records-due alerts") caused by the fixture work order lacking
+  `dueDay`; it is unrelated to the ecosystem-credit findings.

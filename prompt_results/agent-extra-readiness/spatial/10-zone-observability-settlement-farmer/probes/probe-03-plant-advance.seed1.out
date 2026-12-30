@@ -1,0 +1,138 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "plant": {
+    "code": "OK",
+    "workOrderId": "WO-001",
+    "plannedZones": [
+      {
+        "zoneId": "Z-01",
+        "ok": true
+      },
+      {
+        "zoneId": "Z-02",
+        "ok": true
+      }
+    ],
+    "bookedZones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "phasesRun": 2,
+    "completed": "complete",
+    "plantedZones": [
+      {
+        "zoneId": "Z-01",
+        "cropId": "corn",
+        "stage": "emergence",
+        "standStatus": "active",
+        "gdd": 6.625,
+        "gddTarget": 1425,
+        "yieldPotentialPerAcre": 48.23
+      },
+      {
+        "zoneId": "Z-02",
+        "cropId": "corn",
+        "stage": "emergence",
+        "standStatus": "active",
+        "gdd": 3.3125,
+        "gddTarget": 1425,
+        "yieldPotentialPerAcre": 37.133
+      }
+    ]
+  },
+  "phaseTrace": [
+    {
+      "phase": "evening",
+      "day": 120,
+      "endPhaseCode": "OK",
+      "leftReflection": false,
+      "roundsLeft": 10,
+      "gddByZone": {
+        "Z-01": 13.25,
+        "Z-02": 9.9375
+      },
+      "deltaByZone": {
+        "Z-01": 6.625,
+        "Z-02": 6.625
+      }
+    },
+    {
+      "phase": "morning",
+      "day": 121,
+      "endPhaseCode": "OK",
+      "leftReflection": true,
+      "roundsLeft": 10,
+      "gddByZone": {
+        "Z-01": 16.25,
+        "Z-02": 12.9375
+      },
+      "deltaByZone": {
+        "Z-01": 3,
+        "Z-02": 3
+      }
+    },
+    {
+      "phase": "afternoon",
+      "day": 121,
+      "endPhaseCode": "OK",
+      "leftReflection": false,
+      "roundsLeft": 10,
+      "gddByZone": {
+        "Z-01": 19.25,
+        "Z-02": 15.9375
+      },
+      "deltaByZone": {
+        "Z-01": 3,
+        "Z-02": 3
+      }
+    },
+    {
+      "phase": "evening",
+      "day": 121,
+      "endPhaseCode": "OK",
+      "leftReflection": false,
+      "roundsLeft": 10,
+      "gddByZone": {
+        "Z-01": 25.25,
+        "Z-02": 21.9375
+      },
+      "deltaByZone": {
+        "Z-01": 6,
+        "Z-02": 6
+      }
+    }
+  ],
+  "directAdvanceAllZones": {
+    "before": [
+      {
+        "zoneId": "Z-01",
+        "gdd": 25.25,
+        "stage": "emergence"
+      },
+      {
+        "zoneId": "Z-02",
+        "gdd": 21.9375,
+        "stage": "emergence"
+      }
+    ],
+    "after": [
+      {
+        "zoneId": "Z-01",
+        "gdd": 27.5,
+        "stage": "emergence"
+      },
+      {
+        "zoneId": "Z-02",
+        "gdd": null,
+        "stage": null
+      }
+    ]
+  }
+}

@@ -1,62 +1,34 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Verdict: Partially functional.**
+**Verdict: Met (with caveats)** (source-verified; no runtime probe).
 
-State survives day and year boundaries because guardian checks use absolute ordinals
-(`yearIndex * 365 + day`), not day-of-year. Two seams are day-relative or record-capped and
-therefore lose or invert meaning across a boundary.
+The working-dog state is persisted on `HerdState` and the shared ledger; the year rollover is a pure clock transition (`advancePhase`) with no livestock reset writer. Freshness is computed from absolute day ordinals (`yearIndex*365 + day`), so a stale walk or water stamp never heals across a year boundary. Caveats: dead dog ids are not pruned from `guardianHerdIds` (M4) and fire/spill does not persist yard damage (M7).
 
-## Trace tuple
+## Complete trace tuple
 
-- **Tool/schema**: `perform_species_chore`, `manage_predation`, `manage_livestock`,
-  `buy_livestock`.
-- **Availability**: `M/A/E`; reads `*`.
-- **Handler**: `registry/species-husbandry.ts#speciesHusbandryToolEntries`,
-  `registry/predation.ts#predationToolEntries`.
-- **Engine**: `species-husbandry.ts#guardianWalkReduction`, `#advanceSpeciesChoresNight`;
-  `predation.ts#advancePredationNight`, `#deadStockDisposalGate`, `#predationAlerts`.
-- **Scheduler/Night caller**: `labor-system.ts#runNightDomainPasses`.
-- **Persisted state**: `predation.{events,controls,guardianHerdIds,disposalMethod,beddingConditionPct,pestCount,lastHygieneDay,guardianWalkYearIndex,guardianWalkDay}`,
-  `speciesDetail.lastGuardianWalk*`, `yardSiting`, `care.recentTasks`, `movements`,
-  `tickMortalityDebt`, `incident`, `healthPct`, `head`, `valueCents`.
-- **Observation/alert**: `predationAlerts` (deadline hours), `speciesChoreAlerts` (absolute
-  due days), herd observation.
-- **Recovery**: care, walk, water/repair yard, disposal, reassignment (unavailable), replacement.
-- **Buyer/disposal gate**: deadstock refusal, quarantine/standstill.
-- **Ledger/NAV**: persisted ledger and livestock book value.
-- **Evidence class**: source-verified.
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | All dog/walk/assign/predation/dispose actions from gates 1-2; plus `get_observation`, `get_herd_status`, `manage_predation action=risk`. |
+| Registration / availability predicate | As gate 1; no rollover-specific gate. |
+| Handler | `buyLivestock`, `performSpeciesChore`, `assignGuardian`, `advancePredationNight`, `advanceHerdForTick`, `advanceSpeciesChoresNight`, `advanceHerdIncidentsNight`, `chooseDisposalMethod`. |
+| Engine mutation | Immutable `FarmState` copies; the state object is serialised (`persisted-json.ts`, snapshot stores) and rehydrated without recomputing persisted values. |
+| Scheduler / Night caller | `runNightDomainPasses` runs each night including the day-365 -> day-1 rollover night; `clock.ts#advancePhase` increments `yearIndex` and resets `day` to 1. |
+| Persisted state | `head`, `valueCents`, `healthPct`, `conditionScore`, `feedReserveKg`, `waterReserveL`, `yardSiting`, `workingAnimal`, `care` (feed/water/vet/bedding stamps + `recentTasks`), `speciesDetail`, `predation` (`events`, `controls`, `guardianHerdIds`, `disposalMethod`, `beddingConditionPct`, `pestCount`, `guardianWalkYearIndex/Day`), `movements`, `incident`, `state.ledger`, `state.notices`. |
+| Observation / alert | Every read derives from persisted state (`careStatus`, `predationRiskView`, `speciesChoreAlerts`, `predationAlerts`, `herdWelfare`, `livestockNavValueCents`). |
+| Recovery action | Same as gates 1-3. |
+| Buyer / disposal gate | Same as gates 1-2 (`WORKING_ANIMAL_NOT_SALEABLE` is species-derived and has no reset). |
+| Ledger / NAV settlement | `state.ledger` persists; NAV recomputed from persisted head/health/condition; no cache keyed on year. |
+| Exact source symbol | `clock.ts#advancePhase`, `species-husbandry.ts#guardianWalkReduction` (absolute ordinal), `predation.ts#predationRisk` (absolute ordinal + `state.clock`), `livestock-tick.ts#advanceHerdForTick` (walk-stamp clear on head 0), `state/invariants-livestock.ts#assertPredationState` (walk-stamp-on-empty invariant). |
+| Evidence class | source-verified |
 
-## Year-boundary behavior
+## Year-boundary assertions (source-derived)
 
-| Seam | Arithmetic | Survives day 365? |
-|---|---|---|
-| Walk freshness | `stamp.yearIndex*365 + stamp.day` vs `clock.yearIndex*365 + clock.day` | **Yes**, decays correctly |
-| Water freshness | same absolute ordinal | **Yes** |
-| Yard siting | plain persisted booleans | **Yes** |
-| Guardian assignment | persisted id list, append-only | **Yes** (and permanently) |
-| Predation events | persisted array, capped 24, never pruned | **Yes** - and after 24 disables future draws |
-| Disposal method | persisted enum | **Yes** |
-| Carcass pairing | absolute ordinals of `death` movements vs `dispose` stamps | **Yes** |
-| Dead-stock deadline | absolute ordinal in `deadStockDisposalGate` | **Yes** |
-| Mortality debt | `HerdState.tickMortalityDebt` persisted | **Yes** |
-| Herd incident | persisted severity/history, 25%/night residual | **Yes** |
-| Chore due alerts | absolute `choreOrdinal` | **Yes** |
-| Barn-hygiene overdue alert | `state.clock.day - lastHygieneDay - 14` (**day-of-year only**) | **No** - resets at year rollover (`GD-HYGIENE-YEAR-ROLLOVER`) |
-| `predationRiskView.daysToPeak` | `peakDay - clock.day` (**day-of-year only**) | **No** - negative after peak, no wrap |
-| Dog replacement | restock of an existing head-0 herd keeps predation walk stamp and `speciesDetail` walk stamp | **Yes - wrongly**: a new dog inherits the old dog's protection (`GD-SALE-LEAVES-STAMP`) |
-
-## Required proof
-
-- No silent reset of dog health, care ages, walk stamps, yard, assignments, predation history,
-  mortality debt or liability at day 365: **met** for the absolute-ordinal seams; the hygiene
-  alert and `daysToPeak` are advisory readouts that reset.
-- Replacing a dog must not restore a prior dog's protection for free: **not met** - same-day or
-  later restock into the retained head-0 herd preserves the walk stamps until they expire.
-- No working dog may become a phantom product at sale: **not met** - `send_to_processing`
-  schedules a `guardian_dog` product item (see gate 8).
-
-## Evidence
-
-Source-verified: `species-husbandry.ts` lines 116-172, 602-643; `predation.ts` lines 188-197,
-819-874, 1076-1177; `care.ts#pairedDisposalClear` lines 720-743;
-`registry-livestock-sales.ts#buyLivestock` lines 2153-2196.
+1. **No reset writer.** A grep over the livestock domain (`livestock*.ts`, `species-husbandry.ts`, `predation.ts`) finds no `yearIndex === 1` or `day === 1` clearing of dog state. The only year-boundary event is `advancePhase` (`clock.ts`).
+2. **Walk freshness crosses years correctly.** `guardianWalkReduction` compares `clock.yearIndex*365+clock.day` to `guardianWalkYearIndex*365+guardianWalkDay`; a day-360 walk is 5 days old on day 1 of the next year, not 0.
+3. **Water freshness crosses years correctly.** The water care stamp uses the same absolute ordinal (`care.lastWaterCheckYearIndex/Day`) and a 2-day window.
+4. **Health, care and predation history survive.** `healthPct`, `care.recentTasks[]`, `predation.events[]`, bedding/pest counters and `movements[]` are plain persisted fields; none is rewritten at rollover.
+5. **Mortality debt survives.** The death movement ordinal and `care.recentTasks` dispose ordinals are absolute (`yearIndex*365+day`), so the paired-disposal clock and `deadStockDisposalGate` keep counting across the boundary.
+6. **Replacement is not free protection.** A restock joins the existing dog herd (`existingIndex >= 0` path); `buy_livestock` does not write a walk stamp, and the prior stamp was cleared when `head` reached 0 (`withoutGuardianWalkStamp` in both the predation kill and daily mortality paths). The assignment link persists only as an inert reference (deterrence remains 0 until a fresh walk).
+7. **No phantom product.** `guardian_dog` has `products: []`; the inventory path never contains a dog lot, so no lot can reappear at rollover.
+8. **Caveat — unpruned assignment.** A dead dog's id remains in `guardianHerdIds`; `assignedGuardianReduction` returns 0 contribution but the link is still in persisted state (M4). A later `buy_livestock` on the same id plus a fresh walk would reactivate it as the same herd row.
+9. **Caveat — yard damage.** Persisted `yardSiting` is unaffected by fire/spill, so a burned/unsecured yard can still report secured after an incident (M7).

@@ -1,39 +1,70 @@
 # Stage 2 — Oilseed lot units
 
-Question: does the harvest path convert biological yield into pounds and bushels via
+Does the harvest path convert biological yield into pounds and bushels via
 `oilseedLbPerBushel`, and does the lot retain a pounds-denominated value?
 
-## What works
+## Probe
 
-- `oilseedLbPerBushel` (`src/farmbench/engine/crop-quality.ts:2609-2619`) resolves the
-  oilseed handling profile by `marketCrop(cropId)` and returns the midpoint of the
-  catalog `test_weight_lb_per_bu` band (30 for sunflower). Other crops return
-  `undefined`, so their unit behaviour is unchanged.
-- `isOilseedWeightLot` (`:2622-2626`) identifies a pounds lot with a catalog weight.
-- Live callers exist on every side:
-  - bin capacity and harvest: `crop-completion-harvest.ts:682`, `:1009`;
-  - zoned harvest: `crop-zone-commit.ts:387`;
-  - drying: `drying.ts:733`;
-  - direct channels: `tools/registry/market-channels.ts:1165`;
-  - specialty settlement: `tools/registry/markets-specialty.ts:1349`;
-  - spot sale: `tools/registry/markets-tool-sell-spot.ts:496`;
-  - storage capacity: `tools/registry/storage.ts:2461`, `:2490`.
-- The lot keeps pounds: the harvest stand's `yieldUnit` is `crop.yield_ceiling.unit.split('/')[0]`
-  = `lb` (`crop-completion.ts:1152-1155`), and the unit-compatibility guard refuses a crop
-  whose base-price unit differs from the stand unit (`crop-completion-harvest.ts:652`).
-- Bushel math is converted, not assumed: combine dockage is priced per bushel then divided
-  by the test weight onto the lot unit (`crop-completion-harvest.ts:1054-1071`), and the
-  insurance harvest-log bushels are `pounds / lb-per-bu` (`:1678-1685`).
+```sh
+bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 1
+```
 
-## Gaps
+Fixed seed: `1` (direction stable on `2`).
+Observed ledger delta: **0 c** at harvest (the probe does not run the full
+season; it calls `applyCropWorkOrderCompletion` on a synthetic mature stand).
+The downstream sale of this lot added cash (stage 3).
 
-- None found beyond the orientation gap: the conversion is the single catalog authority
-  and no bushel literal survives behind the pound label in the paths inspected.
+## Observed
 
-## Fix
+The probe plants `sunflower` then completes a mature harvest through
+`applyCropWorkOrderCompletion`:
 
-- None required for this stage.
+| Field | Value |
+|---|---|
+| `lotId` | `L-WO-PROBE-HARVEST` |
+| `unit` | `lb` |
+| `quantity` | `70,279` lb |
+| `testWeight` | `31.4` |
+| `moisturePct` | `20` |
+| `storageQuality.handlingClass` | `oilseed` |
+| `grade` | `high moisture` |
+| `valueCents` | `1,194,743` (≈ 17.0 c/lb book basis) |
+| implied oilseed bushels | `70,279 / 30 = 2,342.6` bu |
 
-Symbols inspected: `crop-quality.ts#oilseedLbPerBushel`, `#isOilseedWeightLot`;
-`crop-completion-harvest.ts`; `crop-completion.ts`; `crop-zone-commit.ts`; `drying.ts`;
-`market-channels.ts`; `markets-specialty.ts`; `markets-tool-sell-spot.ts`; `storage.ts`.
+`oilseedLbPerBushel('sunflower')` returns `30` (midpoint of the catalog 28–32
+band). `oilseedLbPerBushel('sunflower_flowers')` returns `null`, so the
+ornamental crop never picks up a grain test weight.
+
+The whole-field path converts the combine's per-bushel dockage basis back to
+the lot's per-pound unit (`crop-completion-harvest.ts:1156-1161`), and the zoned
+path mirrors the same conversion (`crop-zone-commit.ts:505-511`).
+
+## Verdict
+
+**Works.** The lot is pounds-denominated, the 30 lb/bu basis is derived from
+the catalog handling band, and the crop yield unit (`lb/ac`) is read from
+`yield_ceiling` at planting (`crop-completion.ts:1153`).
+
+## Source symbols inspected
+
+- `src/farmbench/catalog/data/crops/sunflower.json`
+- `src/farmbench/catalog/data/grain-handling.json`
+- `src/farmbench/engine/crop-quality.ts#oilseedLbPerBushel`
+- `src/farmbench/engine/crop-quality.ts#isOilseedWeightLot`
+- `src/farmbench/engine/crop-completion-harvest.ts#applyCropWorkOrderCompletion`
+  (oilseed weight at 784 / 1099; dockage conversion at 1156-1161)
+- `src/farmbench/engine/crop-zone-commit.ts` (zoned oilseed dockage at 492-511)
+- `src/farmbench/engine/crop-completion.ts` (`yieldUnit` at 1153)
+- `src/farmbench/engine/markets.ts#MARKET_PRICE_UNITS` (`sunflower: 'lb'`)
+
+## Findings
+
+- The oilseed unit path is clean; no defect found in this stage.
+- Two small hardening observations (see findings):
+  - the harvested lot's book value is a cost basis, and the direct channel
+    deliberately ignores it when a channel premium is present
+    (`bookValueIsCostBasisOnly`), so an agent cannot infer settlement from
+    `valueCents / quantity`;
+  - `oil_crush` publishes no `accepted_grades` list, so an unexpected
+    ornamental grade on a pound lot would be priced by the shared
+    `GRADE_DISCOUNTS` table instead of being rejected.

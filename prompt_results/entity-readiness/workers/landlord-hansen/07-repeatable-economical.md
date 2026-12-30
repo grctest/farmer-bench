@@ -1,35 +1,54 @@
-# Stage 7 — Repeatable and economical
+# Stage 7 — Failure modes and recovery (Repeatable and economical gate)
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+Scope: enumerate a missing counterparty key, an out-of-range standing, a blocked sale on
+low standing, a missed lease notice and a caller-forged band. Verify each rejection is
+specific, non-destructive and recoverable.
 
-## Evidence matrix
+## Verdict
 
-| Check | Evidence (exact symbol) | Class |
-|---|---|---|
-| Second-cycle mechanics | `lease-engine.ts#renewLeasesOnNoticeDay:1583-1674` re-stamps `noticeYearIndex`, `renewalYearIndex`, `noticeDay`, `renewalDay` and clears prior-term notice keys; `lease-shared.ts#missedNoticeRecurrenceDay:26-31` computes the next deadline; `lease-engine.ts#expireRentRenegotiationsForState` closes stale requests on Night | source-verified |
-| Standing persists across cycles | `reputation.ts#adjustReputation` writes `state.reputation.counterparties`; `invariants-community.ts#assertReputation` and `invariants-standing-reload.ts#assertStandingReloadRoundTrip` enforce persistence across ticks and snapshots | source-verified |
-| Guard paths fail safely | `UNKNOWN_LEASE`, `LEASE_TERMINATED`, `UNAUTHORIZED_BINDING`, `UNKNOWN_REQUEST`, `ALREADY_DECIDED`, `EXPIRED`, `LEASE_UNAVAILABLE`, `NOT_ACCEPTABLE`, `BELOW_FLOOR`, renewal refusal below score 15 — all return unchanged state or a non-destructive coded result | source-verified |
-| **Core-loop repetition defect** | `request_rent_renegotiation` and `negotiate_lease` share the owner-only authority with `decide_rent_renegotiation` (`registry-types.ts#hasLeaseBindingAuthority:24-28`, omitted id = owner). Acceptance awards +1 standing (`lease-engine.ts:1969-1978`) and fair rent falls as score rises (`:1021`). Repeating at each tick lowers rent and raises standing; source arithmetic, not a runtime observation. LH-H1. | source-verified (arithmetic) |
-| First-lease-only limit on multi-lease seasons | `landlordReputationKey(state)` with no lease id picks the first active lessor (`:166-174`), so a second active lessor never receives its NAV standing bucket or generic read — LH-M1 | source-verified |
-| No fixed-seed run performed | No dispatcher probe, no `bun test`, no LLM; terminal state, harness faults and realised profit were not observed | not re-probed |
-| Profitability evidence unavailable | `lat.md/scoring.md:91-103` records committed careful-vs-control lenses on seed 3 with `profitable: false` in `docs/reference/scripted-year-baseline.json`; these are committed artifacts for other personas, not evidence of this entity's profit | committed-artifact |
+**Fail (source-verified).** Three of the five failure modes are incomplete: a missed lease
+notice on the opening lease is silently ignored, low standing never produces a rejection
+(the renewal refusal is cosmetic), and the only recovery tool for a pending renegotiation is
+not dispatchable.
 
-## Full trace
+## Failure-mode matrix
 
-| Element | Value |
-|---|---|
-| Public tool / action | `request_rent_renegotiation` / `negotiate_lease` (repeatable request), `decide_rent_renegotiation` (unreachable — LH-C1), `give_lease_notice`, `get_lease_status`, `get_reputation`, `get_land_auctions` |
-| Exact schema | Decision tool props `action,verb,dry_run` only; request tools admit lease id and proposed/rent keys; `get_lease_status` admits `lease_id`,`notice_id` |
-| Registration / availability predicate | Owner binding authority on both request and decide; phase `M/A/E`; Night expiry closes pending requests |
-| Handler | `registry/land-auctions.ts:681/787/781`, `registry/community.ts:1693`, `lease-engine.ts#decideRentRenegotiationForState`/`#renewLeasesOnNoticeDay` |
-| Engine mutation | Rent + standing per accepted request; renewal rent uplift on missed notice; standing +1/-1 via `landlordStandingDelta` at renewal |
-| Scheduler / Night caller | `obligations-night.ts:401` (expiry), `:393` (rent), `lending-night.ts:131` (renewal), `finance-system.ts:168/183`, `tick.ts#runTick` |
-| Persisted state and invariants | `reputation.counterparties['landlord-hansen']`, `leases.agreements`, `landAuctions.renegotiations`, `programsState.applications`, ledger once-keys; `assertStateInvariants`, `assertStandingReloadRoundTrip` |
-| Observation / alert | Standing band via `get_reputation`; notice/renewal deadlines via `observe-alerts`; pending requests via `get_land_auctions` only (LH-L2) |
-| Ledger / NAV settlement | Once-keyed `rent` posting; standing NAV bucket 400c/point; no rent moves on rejected/expired requests |
-| Exact source symbols | `hasLeaseBindingAuthority`, `renegotiateLeaseRent`, `leaseRenewalTerms`, `landlordStandingDelta`, `missedNoticeRecurrenceDay`, `expireRentRenegotiationsForState`, `scoreFarmRun` |
-| Evidence class | source-verified (arithmetic); runtime not re-probed |
+| Failure | Behaviour | Specific? | Non-destructive? | Recoverable? | Class |
+|---|---|---|---|---|---|
+| Missing counterparty key | `getCounterpartyReputation` returns a neutral default record (`reputation.ts:136-148`); no error | n/a | yes | yes | `source-verified` |
+| Unknown `landlordId` on `create_lease` | `UNKNOWN_LANDLORD` with `{landlordId}`, state unchanged (`registry/leases.ts:601-609`) | yes | yes | yes (retry with catalog id) | `source-verified` |
+| Out-of-range standing | `adjustReputation` clamps to 0..100 (`reputation.ts:238-243`, `clampScore`) | yes | yes | n/a | `source-verified` |
+| Caller-forged band/score | no tool accepts a score; `open_negotiation.relationshipScore` is in `ignoredArgs` (`advanced-systems.ts:486-494`) | yes | yes | n/a | `source-verified` |
+| Missed lease notice (opening lease) | **no effect**: `renewLeasesOnNoticeDay` skips `parcelId === undefined` with `timely === null` (`lease-engine.ts:1659-1661`) — no uplift, no standing delta, no notice | **no** | yes | no | `source-verified` |
+| Low landlord standing (< 15) at renewal | `leaseRenewalTerms.renews = false`, notice says `refused`, agreement stays active and keeps billing (`lease-engine.ts:1650-1740`) | partially (notice only) | yes | **no** | `source-verified` |
+| Pending renegotiation decision | `decide_rent_renegotiation` is rejected by the closed validation schema (no `decision` key) | schema error, not domain | yes | **no** (must wait for expiry) | `source-verified` |
+| Second active lease on one parcel | `leaseIdentityConflict` → duplicate code, state unchanged (`lease-engine.ts:186-218`) | yes | yes | yes | `source-verified` |
+| Expired renegotiation request | `decideRentRenegotiationForState` → `EXPIRED` at decision time, but a Night-swept request returns `ALREADY_DECIDED` (`lease-engine.ts:1946-1975`) | partially | yes | no | `source-verified` |
 
-## Assessment
+## Recovery paths
 
-**Not verifiable (runtime), with a source-derived defect.** The mechanics for a second season are present and guarded, and standing persistence is enforced by invariants. However, no fixed-seed 365-day run was executed, terminal state and harness faults were not observed, and entity-level profitability is not established. Source arithmetic instead shows an economically exploitable rent-cut/standing ratchet (LH-H1) that would be unlocked once LH-C1 is fixed, and the multi-lessor limitation LH-M1. **Technical support:** partial — the relationship settles, but its renegotiation decision path is dead. **Economics:** not established and currently defective by construction; the catalog rent (40 acres × 22,500 c/ac × 0.12 = 108,000 c/yr) is a price input, not proof of profitability.
+- Unknown landlord → correct the id and retry (`create_lease` lists catalog landlords).
+- Late rent → pay on a later day; standing already docked −4 once; standing can be rebuilt
+  by an accepted renegotiation (+1) or a timely renewal (+1).
+- Pending request → expires after 14 days via `expireRentRenegotiationsForState` (Night
+  sweep) and is refused at decision time; no rent moved, state consistent.
+- Notification gaps: no notice is emitted when a pending request expires.
+
+## Economic exploit surface (source arithmetic, not a measured run)
+
+- Each accepted renegotiation: rent becomes `0.9 × fair` and standing +1 (`+400 c` NAV).
+  `lastRenegotiatedYearIndex` is written by `withLeaseAnnualRent` (`lease-engine.ts:342-357`)
+  and **never read** anywhere in `src/` (`grep`), so the cut can be repeated in the same
+  lease-year; no caller-side landing limit exists (`decideRentRenegotiationForState`).
+- `leaseRenewalTerms` at score 100 gives `0.95×` rent; at score 0 gives `1.05×` and a
+  cosmetic refusal.
+- Combined with a dispatchable `decide_rent_renegotiation`, an agent could drive rent down
+  by ~10% per accepted request and farm the NAV bucket by +400 c per accept. This is the
+  historical `LH-H1` + `LL-H4` exploit; currently it is blocked only by LHS-C1 (the dead
+  schema), not by a game rule.
+
+## Findings
+
+- **LHS-H1**, **LHS-H2**, **LHS-H3**, **LHS-M5**, **LHS-L3**, **LHS-C1** — see
+  [findings-and-fixes.md](findings-and-fixes.md).
+

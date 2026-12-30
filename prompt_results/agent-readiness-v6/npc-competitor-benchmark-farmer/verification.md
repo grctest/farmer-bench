@@ -1,96 +1,120 @@
-# Verification — NPC-competitor benchmark farmer
+# Verification
 
-## 1. Method and constraints honoured
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. Evidence class is `source-verified` throughout. **No runtime dispatcher
+probe was run** (not authorised); a `runtime-probed` claim is absent by design.
 
-| Requirement | Status |
-| --- | --- |
-| Read the full prompt `prompts/scenario-prompts/109-npc-competitor-benchmark-farmer.md` before work | Done; all 70 lines read. |
-| Read non-test Markdown directly under `lat.md/`, root `README.md`, `CHANGELOG.md`; focus on `events-markets#Supply shocks and competitors`, `scoring`, `marketing-channels#Elevator and freight`, `runner-internals#Scripted dispatch...`, and treat `tool-catalog/tool-plumbing/tools` as implementation map | Done via targeted section reads plus direct grep; `lat.md/tests/**` and `lat.md/.cache/**` were not used for current status. `plans/` and `deferred/` were not consulted. |
-| Adopt persona with fixed seed, ruleset, opening, horizon; record competitors as scripted actors with no live farm-state access | Done in `README.md#Persona / run frame`. Seed `'7'`, `realism_v1`, `standard`, 365 days / 1,460 ticks. |
-| Work source-first; prior reports only as historical leads | Done. Current findings were derived from `src/farmbench` before any `prompt_results/` file was opened (the one sales-readiness occupancy doc was read afterwards as a lead). |
-| No `bun test`, check chain, or live model provider | **Honoured.** No test command was run. |
-| Fixed-seed dispatcher probe only with explicit operator authorisation | **Skipped.** No probe run; runtime behaviour is explicitly marked not re-probed everywhere it matters. |
-| Do not modify source/tests/catalog/config/`lat.md`; write only to the target report folder | **Honoured.** Only the eight markdown files in `prompt_results/agent-readiness-v6/npc-competitor-benchmark-farmer/` were written. |
-| Deliverables: README index, one doc per section-3 stage, findings-and-fixes.md, verification.md; evidence matrix + complete trace per stage; severity ranking with exact fixes and positive/negative regression scenarios | Done. See §5. |
+## Persona fixings recorded for any future probe
 
-## 2. Current-source symbols directly read
+| Knob | Value |
+|---|---|
+| Seed | `"109-npc-competitor-benchmark"` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` (`buildStartingState` / `createRun`) |
+| Horizon | 365 days, 1460 phase ticks |
+| Runtime probe | not performed |
 
-| Area | Symbols / lines verified |
-| --- | --- |
-| Arena engine | `engine/competitor-arena.ts` (full, 1–334): `#bookedUnitsForContractorPct` 28–31, `#competitorBookedUnits` 34–38, `#DAILY_RETURN_BPS` 41–47, `#competitorJitter` 51–54, `#competitorOpeningEconomics` 57–79, `#competitorState` 81–101, `#elevatorSlots` 110–150, `#createCompetitorArenaState` 153–169, `#createCompetitorSystem` 172–178, `#publicCompetitorRows` 185–192, `#competitorArenaSummary` 200–263, `#advanceCompetitorArenaState` 266–334. |
-| Runner competitor helpers | `runner/competitors.ts` (full, 1–316): `#competitorFarm` 48–68, `#createCompetitorArena` 71–86, `#advanceCompetitorArena` 94–134, `#clearSharedMarket` 162–205, `#shareArenaCapacity` 223–257, `#relativeNavRanking` 273–307, aliases 309–316. |
-| Validity/report | `validity/competitors.ts` (full, 1–51): `#RelativeNavEvidence` 22–29, `#relativeNavEvidence` 33–51. |
-| Wiring | `runner/dispatcher.ts:23, 435–466` (notably 450–454); `engine/facade.ts:190–219, 290–331` (notably 197–205, 311–313); `engine/systems.ts:65, 130–152, 201–202`; `engine/tick.ts:26–43`. |
-| Tools | `tools/registry/advanced-systems.ts:2937–3071` (`get_competitors`), `tools/registry/foundation.ts:211–248, 900–1034, 1228–1270` (`get_shared_market`, `get_elevator_slots`), `tools/registry/logistics.ts` (key ranges 95–189, 270–545, 548–572, 665–735, 792–935, 1330–1400), `tools/registry/machinery/hire-contractor.ts:700–744`, `tools/registry/observe.ts:1713–1766`, `tools/registry.ts:844–905, 960–1099`. |
-| Engine capacity/settlement | `engine/contractor-capacity.ts:355–444` (`#bookContractor`), `engine/scoring.ts:1248–1338` (`#npcCapacityNavAdjustmentCents`, `#scoreFarmRun`), `engine/observe-views.ts:1935–1969, 5810–5825`, `engine/observe-alerts.ts:3268–3282`, `engine/state/advanced-systems-state.ts:174–199`, `engine/state/invariants-advanced-systems.ts:710–751`, `engine/state/opening-scenarios.ts:1–60`, `engine/state/types.ts:524`. |
-| Catalog/committed artifacts | `catalog/data/competitors/competitors.json` (4 definitions, 35/20/55/10 %), `catalog/data/grain-handling/receiving.json` (per-key capacities), `README.md` (full), `CHANGELOG.md:65`, `lat.md/events-markets.md:39–45`, `lat.md/runner-internals.md:55–61`, `lat.md/scoring.md` (relative/board sections), `lat.md/marketing-channels.md:71–105`, `lat.md/validity-evidence.md:47`, `lat.md/season-workflows.md:11–17`. |
+## Source symbol anchors
 
-## 3. Caller / no-caller checks (static grep of `src/farmbench`)
+| Anchor (owner file#symbol) | File | Exported | Occurrences in `src/` | Note |
+|---|---|---|---|---|
+| `engine/competitor-arena.ts#advanceCompetitorArenaState` | present | yes | 5 | live tick |
+| `engine/competitor-arena.ts#competitorOpeningEconomics` | present | yes | 7 | opening seed |
+| `engine/competitor-arena.ts#competitorBookedUnits` | present | yes | 3 | booking share |
+| `engine/competitor-arena.ts#competitorArenaSummary` | present | yes | 15 | also imported by `engine/observe-views.ts` |
+| `engine/competitor-arena.ts#createCompetitorSystem` | present | yes | 8 | also imported by `runner/dispatcher.ts` and `engine/facade.ts` |
+| `runner/competitors.ts#shareArenaCapacity` | present | yes | 4 | read-only caller: `get_competitors` |
+| `engine/competitor-arena.ts#npcContractorSharePct` | present | yes | 5 | production contractor share |
+| `tools/registry/logistics.ts#competitorQueueBuForDay` | present | yes | 7 | elevator contention gate |
+| `engine/competitor-arena.ts#competitorQueueBuForAbsoluteDay` | present | yes | 3 | roster calendar fact |
+| `engine/contractor-capacity.ts#bookContractor` | present | yes | 10 | immediate booking gate (NPC-01) |
+| `runner/competitors.ts#relativeNavRanking` | present | yes | 8 | relative NAV |
+| `validity/competitors.ts#relativeNavEvidence` | present | yes | 1 | no production caller (NPC-05) |
+| `runner/competitors.ts#clearSharedMarket` | present | yes | 5 | projection only |
+| `engine/scoring.ts#npcCapacityNavAdjustmentCents` | present | yes | — | terminal settlement |
 
-| Symbol | Production callers found | Consequence |
-| --- | --- | --- |
-| `createCompetitorArenaState` | `engine/facade.ts:200` only (plus public re-exports) | Arena created at run open. |
-| `advanceCompetitorArenaState` | `engine/competitor-arena.ts:176` via `createCompetitorSystem`; system wired at `dispatcher.ts:453` and `facade.ts:313` | Live tick. |
-| `competitorArenaSummary` | `advanced-systems.ts:2984`, `foundation.ts:921`, `observe-views.ts:1946, 5818`, `_elysia/.../observation.ts:3747` | Observable. |
-| `competitorBookedUnits` | `competitor-arena.ts:119, 287` only | Booked units computed inside arena engine. |
-| `competitorQueueBuForDay` | `logistics.ts:469, 560, 677, 1347, 1357` | Elevator contention enforced. |
-| `withFarmSlotReservation` | `logistics.ts:765, 1391` | Farm mirror written, never released (F109-06). |
-| `shareArenaCapacity` | `advanced-systems.ts:2979` **only** | Published, not applied to `bookContractor` (F109-01). |
-| `clearSharedMarket` | `advanced-systems.ts:3001` **only** | Basis published, not settled (F109-03). |
-| `relativeNavRanking` | `advanced-systems.ts:3007`, `validity/competitors.ts:37` | Rank read-only; absent from score/board. |
-| `relativeNavEvidence` | **none** | Published helper; no V-gate consumer. |
-| `npcCapacityNavAdjustmentCents` | `scoring.ts:1317, 1323` | Occupancy adjustment reaches official score. |
-| `bookContractor` | `custom-job-market.ts:154`, `hire-contractor.ts:546, 716` | No arena input at any site (F109-01). |
-| `advanceCompetitorArena` / `createCompetitorArena` (runner) | **none** (definitions, aliases and re-exports only) | Published helpers, not live loops; doc drift F109-07. |
-| `remainingReceivingBu` / `receivingDestinationCapacities` | `logistics.ts:903, 908, 927` and internal | Subtract farm bookings only (NPC-02). |
-| `DAILY_RETURN_BPS` | one definition `competitor-arena.ts:41–47`; re-exports in runner/validity | F109-02 resolved. |
+The prompt cites `src/farmbench/engine/observe-views.ts#competitorArenaSummary`
+and `src/farmbench/runner/dispatcher.ts#createCompetitorSystem`. Both are
+defined and exported in `src/farmbench/engine/competitor-arena.ts` and imported
+by those files; this is an anchor-owner path mismatch in the prompt, not a
+missing symbol. The earlier report claiming these symbols were "not exported"
+was incorrect and has been replaced.
 
-These are static results. They do **not** prove a dispatcher path succeeds at
-runtime; no probe was run.
+## Source files checked
 
-## 4. Evidence-label census
+- `src/farmbench/engine/competitor-arena.ts`
+- `src/farmbench/engine/contractor-capacity.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/nav.ts`
+- `src/farmbench/engine/state/advanced-systems-state.ts`
+- `src/farmbench/engine/state/invariants-advanced-systems.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/facade.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/custom-job-market.ts`
+- `src/farmbench/runner/competitors.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/dispatcher-scripted.ts`
+- `src/farmbench/validity/competitors.ts`
+- `src/farmbench/season/reports.ts`
+- `src/farmbench/tools/registry/foundation.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`
+- `src/farmbench/catalog/competitors.ts`
+- `src/farmbench/catalog/schemas.ts`
+- `src/farmbench/catalog/data/competitors/competitors.json`
+- `src/farmbench/catalog/data/grain-handling/receiving.json`
 
-- **source-verified**: all stage-matrix rows and all seven findings (current source/catalog read this audit).
-- **committed-artifact**: catalog JSON values, `README.md`, `CHANGELOG.md:65` and the `lat.md/*.md` intent statements; cited only as dated intent.
-- **runtime-probed**: **none** (no tests/probe/provider).
-- **historical**: prior `prompt_results/` audits used only as leads; no current status taken from them.
+## Tests inspected (not executed)
 
-## 5. Deliverable completeness
+- `tests/unit/engine/enh-competitor-arena-authority.test.ts` — opening
+  determinism, idempotent advancement, preview/tick NAV parity, market term.
+- `tests/unit/runner/drivers-scenarios-competitors.test.ts` — arena share,
+  relative NAV evidence, preview/engine parity.
+- `tests/unit/engine/competitors-elevator-queue.test.ts` — shared elevator queue,
+  calendar-fact occupancy, contractor share on market/competitor read paths.
+- `tests/unit/engine/p0-grain-quality-integrity.test.ts` — queue value assertions.
 
-| File | Evidence matrix | Complete trace (tool/schema/registration/predicate/handler/mutation/caller/state/invariants/observation/ledger/symbol/class) |
-| --- | --- | --- |
-| `README.md` | Stage verdicts + findings summary | Persona/legend/index |
-| `01-opening.md` | 6 rows | 9 rows |
-| `02-tick.md` | 7 rows | 9 rows |
-| `03-contention.md` | 7 rows + arithmetic | 9 rows |
-| `04-choice.md` | 6 rows | 9 rows |
-| `05-reporting.md` | 7 rows | 9 rows |
-| `findings-and-fixes.md` | 7 ranked findings, each with exact fix + positive and negative regression scenario; `Resolved since prior audit` subsection | — |
-| `verification.md` | This file | — |
+No test in the tree asserts that the immediate `hire_contractor` gate refuses a
+booking because of the NPC contractor share, which is the NPC-01 gap.
 
-## 6. Re-audit guard confirmation
+## lat.md references resolved
 
-- **Not re-reported as open:** live tick wiring; elevator-slot gate enforcement;
-  relative rank excluded from official score/board; canonical `DAILY_RETURN_BPS`
-  (F109-02); per-bushel queue/idle-cost occupancy in `elevatorBuyerAlternatives`.
-  Each is confirmed current and listed in `findings-and-fixes.md#Resolved-since-prior-audit`.
-- **Still-open item confirmed at its current symbol owner:** F109-01 / NPC-01 —
-  `engine/contractor-capacity.ts#bookContractor` (363–436) has no arena input;
-  `runner/competitors.ts#shareArenaCapacity` (223–257) is consumed only by the
-  `get_competitors` readout.
-- The prompt's second still-open item, NPC-02, was re-derived at current symbols:
-  the gate (`logistics.ts#scheduleDeliveryTool:677–692`) enforces NPC occupancy,
-  but `logistics.ts#remainingReceivingBu` (151–166) and
-  `observe.ts#getMarketOffersTool` (1748–1750) do not reflect it.
+| Reference | Result |
+|---|---|
+| `lat.md/events-markets.md#Supply shocks and competitors` | present |
+| `lat.md/scoring.md` | present |
+| `lat.md/marketing-channels.md#Elevator and freight` | present |
+| `lat.md/runner-internals.md#Scripted dispatch, competitors, play, stance` | present |
+| `lat.md/tool-catalog.md` (competitors section) | present |
+| `lat.md/tool-plumbing.md` | present |
+| `lat.md/tools.md` | present |
+| `lat.md/validity-evidence.md` | present |
+| `lat.md/validity.md` | present |
 
-## 7. Limitations
+Also read per instruction: root `README.md` and `CHANGELOG.md`; all non-test
+Markdown files directly under `lat.md/` scanned for competitor/arena references.
+`lat.md/tests/**` and `lat.md/.cache/**` were excluded.
 
-- No runtime evidence: the impossibility result in `03-contention.md` is
-  source-derived arithmetic; it proves the published and applied contractor
-  shares cannot coincide, but does not prove a specific dispatcher call succeeds
-  or fails at runtime.
-- The persona's seed/ruleset/opening/horizon were used only to frame static
-  inspection. Profitability against NPC NAV/standing was neither measured nor
-  asserted.
-- A fresh arena is rebuilt per `createRun`; "repeatable" is a construction fact,
-  not a replay hash comparison (no probe).
+## Arithmetic checks (source-derived; proves bounds, not runtime success)
+
+- Sum of `contractor_capacity_pct` = 35 + 20 + 55 + 10 = 120.
+- `competitorBookedUnits` sum = 6000; reserved farm equal slot =
+  floor(5000 / 5) = 1000; `competitorElevatorQueueUnits` = 4000.
+- `npcContractorSharePct(arena, 100)` = 54.55%.
+- Occupancy ratio 4000 / 5000 = 0.8 → NAV adjustment = 16 bps of terminal NAV.
+- Immediate contractor booking accepts against farm-only quote (NPC-01), so it
+  cannot be bounded by the published share.
+
+## Summary
+
+- Cited source anchors: 14; missing: 0; unexported: 0; zero-caller: 0.
+- Anchor-owner mismatches in the prompt: 2 (both symbols live in
+  `competitor-arena.ts` and are imported by the cited files).
+- `lat.md` references unresolved: 0.
+- Runtime probes: 0.
+- Open findings: NPC-01 (High), NPC-03 (Medium), NPC-04 (Low), NPC-05 (Low).
+- Confirmed resolved in current source: F109-02, NPC-02, live tick, elevator
+  contention gate, relative-rank score separation.

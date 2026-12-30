@@ -1,0 +1,39 @@
+{
+  "probe": "orientation",
+  "seed": "1",
+  "getValidityStatus": {
+    "code": "OK",
+    "keys": [
+      "gateIds",
+      "strictGateIds",
+      "schemaRollout",
+      "authority",
+      "catalogProvenance",
+      "publicationCommand"
+    ],
+    "publicationCommand": "farmbench validity [--profile strict|default]",
+    "gateIds": [
+      "V1",
+      "V2",
+      "V3",
+      "V4",
+      "V5",
+      "V6",
+      "V7",
+      "V8",
+      "V9",
+      "V10",
+      "V11",
+      "V12",
+      "V13"
+    ]
+  },
+  "getSeasonManifest": {
+    "code": "OK",
+    "seasonId": "probe-seed1-365",
+    "hasManifest": true,
+    "attemptCount": 2
+  },
+  "observationSeamKeys": [],
+  "observationHasValidityField": false
+}

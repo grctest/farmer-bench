@@ -1,0 +1,32 @@
+engine reservation: 515
+engine opening quote: 453
+engine counter schedule:
+  round=1 counter=453
+  round=2 counter=453
+  round=3 counter=454
+  round=4 counter=454
+
+public session before offers: {"id":"NEG-0-1-1","counterpartyId":"elevator-staff","counterpartyKind":"buyer","subjectKind":"output","subjectId":"LOT-NEG-2","status":"open","openedYearIndex":0,"openedDay":1,"expiresYearIndex":0,"expiresDay":6,"maxRounds":4,"relationshipScore":50,"relationshipFactor":1,"markCents":460,"acceptedBand":{"minCents":230,"maxCents":920,"minMultiple":0.5,"maxMultiple":2},"offers":[],"agreedPriceCents":null}
+
+=== high-ask negotiation rounds (ask 900) ===
+{"attempt":1,"code":"COUNTERED","counterOfferCents":453,"status":"open","relationshipScore":52,"offers":[{"round":1,"by":"farmer","priceCents":900},{"round":1,"by":"counterparty","priceCents":453}]}
+{"attempt":2,"code":"COUNTERED","counterOfferCents":454,"status":"open","relationshipScore":54,"offers":[{"round":1,"by":"farmer","priceCents":900},{"round":1,"by":"counterparty","priceCents":453},{"round":2,"by":"farmer","priceCents":900},{"round":2,"by":"counterparty","priceCents":454}]}
+{"attempt":3,"code":"LIMIT_REACHED","status":"open","relationshipScore":54,"offers":[{"round":1,"by":"farmer","priceCents":900},{"round":1,"by":"counterparty","priceCents":453},{"round":2,"by":"farmer","priceCents":900},{"round":2,"by":"counterparty","priceCents":454}]}
+{"attempt":4,"code":"LIMIT_REACHED","status":"open","relationshipScore":54,"offers":[{"round":1,"by":"farmer","priceCents":900},{"round":1,"by":"counterparty","priceCents":453},{"round":2,"by":"farmer","priceCents":900},{"round":2,"by":"counterparty","priceCents":454}]}
+{"attempt":5,"code":"LIMIT_REACHED","status":"open","relationshipScore":54,"offers":[{"round":1,"by":"farmer","priceCents":900},{"round":1,"by":"counterparty","priceCents":453},{"round":2,"by":"farmer","priceCents":900},{"round":2,"by":"counterparty","priceCents":454}]}
+
+=== public offer list truncation ===
+status session offers: [{"round":1,"by":"farmer","priceCents":900,"quantity":1000,"unit":"bu","yearIndex":0,"day":1},{"round":2,"by":"farmer","priceCents":900,"quantity":1000,"unit":"bu","yearIndex":0,"day":1},{"round":2,"by":"counterparty","priceCents":454,"yearIndex":0,"day":1}]
+persisted offer count: 4
+
+=== observation before any sale ===
+observation code: OK
+observation keys: yearIndex,day,phase,tick,date,cashCents,opportunities,sales,welfareCertification,domains,capabilities,systems,capacity,allowExternalLabor,crewHired,crewHint,fieldCount,workOrderCount,noticeCount,notices,storage,workOrderIds,cashFlow,pendingInputs,finance,fields,herds,poultryNextActions,speciesChoreView,perennialPayback,reputation,regulatorStanding,marketReport,diversified,v6,catalogues,wildlife,weather,climate,infrastructure,externalities,contractor,readiness,foremanAllowlist,foremanBlockedOperations,taskKindMinSkill,owner,tax,labourComplianceView,labourReserveView,workOrders,alerts,deadlines,settlementBasis,advisoryProjection,activity,stateHash,navBasis,evidenceStatusSummary,rumours,rounds,phaseLocks
+observation mentions negotiat: true
+observation mentions reservation: false
+observation mentions buyerStanding: true
+observation mentions saleableLots: true
+observation mentions enablingTool: true
+observation length: 101704
+sales slice keys: saleableLots,gradeDiscountLadder,assetSales,elevator
+sales slice: {"saleableLots":[{"lotId":"L-001","cropId":"diesel","quantity":1000,"unit":"L","grade":null,"basePriceCentsPerUnit":0,"gradeDiscountRate":0,"buyerStandingMultiplier":1,"netQuoteCentsPerUnit":1,"sellable":true,"proteinPct":null,"testWeightLbPerBu":null,"typicalTestWeightLbPerBu":null,"moisturePct":null,"phiViolated":false,"mycotoxinRiskIndex":null,"sampleGradeSuspected":false,"wetHoldingHours":0,"wetHoldingLimitHours":null,"donRiskPct":null,"fusariumRejected":false,"sproutDamagePct":null,"stoneLoad":null,"stoneDockageShare":null,"stoneDockagePct":null,"moistureDiscountCents":null,"projectedMoisturePct":null,"spotQuoteCentsPerUnit":0,"spotQuoteSource":"market-grade","priceSourceId":"code-literal:markets.ts#BASE_PRICES_CENTS","crackedGrainPct":null,"binMixingDockagePct":0,"dockagePct":0,"inspectionRecommended":false,"traceable":false,"provenanceLotId":"UNTRACEABLE","quoteYearIndex":0,"quoteDay":1,"quoteAgeDays":0,"enablingTool":"sell_spot"}],"gradeDiscountLadder":[{"grade":"cull","rate":0.65},{"grade":"processing","rate":0.6},{"grade":"rotted","rate":0.4},{"grade":"smoke_damaged","rate":0.35},{"grade":"heat_damaged","rate":0.3},{"grade":"C","rate":0.28},{"grade":"standard","rate":0.28},{"grade":"chilled","rate":0.25},{"grade":"sprout_damaged","rate":0.25},{"grade":"florist_c","rate":0.22},{"grade":"immature","rate":0.2},{"grade":"sample","rate":0.15},{"grade":"feed","rate":0.12},{"grade":"high moisture","rate":0.12},{"grade":"B","rate":0.1},{"grade":"select","rate":0.1},{"grade":"florist_b","rate":0.08},{"grade":"light test weight","rate":0.08},{"grade":"US No. 3","rate":0.05},{"grade":"US No. 2","rate":0.02},{"grade":"choice","rate":0.02},{"grade":"A","rate":0},{"grade":"US No. 1","rate":0},{"grade":"artisan","rate":0},{"grade":"cured","rate":0},{"grade":"florist_a","rate":0},{"grade":"free-range A","rate":0},{"grade":"frozen","rate":0},{"grade":"grade_1","rate":0},{"grade":"malting","rate":0},{"grade":"preserved","rate":0},{"grade":"prime","rate":0}],"assetSales":{"p

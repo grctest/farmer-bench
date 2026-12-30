@@ -1,38 +1,56 @@
-# Stage 8: Winter lay-up and cold start
+# 08 — Winter lay-up and cold start
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Verdict
+
+**Mostly functional (source-verified).** Lay-up (8,500¢), the `lay_up_machine`
+tool with explicit non-destructive codes, the sprayer's `sprayerLayUp` seam,
+boom residual drain, cold-start risk and the 8%/night × 6-night exposure cap
+are live. One Low finding: one charge protects two winters (PTS-60-09).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `lay_up_machine` (provider-visible, `M/A/E`), `draw_machine_from_layup`, `get_machine_status` |
-| Reachable | PASS | covered-shed, cash, busy and duplicate codes; automatic Night lay-up with `NO_COVERED_SHED` notice |
-| Executed | PASS | `lay_up_machine` posts one 8,500¢ line and stamps `laidUp`/`sprayerLayUp`; Night `applyMachineLayUp` + `applyMachineColdExposure` |
-| Effective | PASS | laid-up sprayer takes zero cold-soak loss and cannot spray; exposed unit loses bounded condition |
-| Observable and recoverable | PASS | `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL`/`ALREADY_LAID_UP`, `SPRAYER_BOOM_DRAINED`, cold-exposure notice |
-| Settled and durable | PASS | condition/resale recomputed via `withRecomputedResale`; protection survives year boundary (`layUpThroughYearIndex`) |
-| Repeatable and economical | NOT RE-PROBED | no fixed-seed run |
+| Requirement | Source | Result | Evidence |
+|---|---|---|---|
+| Lay-up cost 8,500¢ | `machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | 8,500 | source-verified |
+| Lay-up tool exposed | `tools/registry/machinery-logistics.ts#layUpToolEntry` (`lay_up_machine`, order 72.8) | provider-visible; `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`; one ledger line | source-verified |
+| Lay-up persists | stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex = yearIndex+1`, `layUpStructureId`, `layUpDay` | `machineLaidUpForYear` blocks work for the lay-up year | source-verified |
+| Sprayer lay-up seam | `sprayerLayUp { tankDrained, chemicalSegregated, layUpYearIndex }` | stamped by both the tool and the Night pass | source-verified |
+| Boom residue drained | `#drainSprayerForLayUp`; `SPRAYER_BOOM_DRAINED` notice | clears residue + emits notice when there is carried residue | source-verified |
+| Night auto lay-up in freeze | `applyMachineLayUp` (`isFreezingSeason`) | charges idle machines when a shed is free; `NO_COVERED_SHED` notice otherwise | source-verified |
+| Cold-start risk 0.25 | `coldStartFailureRisk(winterDiesel, freezing)` | `0` if not freezing; `winterDiesel ? 0 : 0.25` | source-verified |
+| Cold-start refusal | `machineCapabilityVerdict` | only for machines with a fuel tank (`fuelTankL !== undefined`); a tankless sprayer takes the water-freeze path | source-verified |
+| Sprayer water-freeze risk | `sprayerWaterFreezeRisk(freezing)` | 0.25 | source-verified |
+| Exposure loss cap 8%/night | `machineColdExposureLossPct` | `min(8, severity × (4 + risk×16))` | source-verified |
+| Exposure nights cap 6/yr | `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` | counted in `applyMachineColdExposure` | source-verified |
+| Laid-up machine exempt | `layUpCoverActive` in the Night cold pass | skips exposure loss | source-verified |
+| Recovery path | `unlay_machine` / `draw_machine_from_layup`; `MACHINE_COLD_EXPOSURE` alert points to `lay_up_machine` | active | source-verified |
+| Two-winter protection | `layUpProtectionActive` (`layUpThroughYearIndex >= yearIndex`) | next winter also skipped with no charge | source-verified (PTS-60-09) |
 
 ## Trace
 
-- **Public tool / schema:** `lay_up_machine` (`machinery-logistics.ts#lay_up_machine`, lines 1520–1743) accepts `machineId`, `structureId`, `daysUntilFreeze`, `fuelLitres`, `dry_run`; explicit refusal codes and a `PREVIEW_ONLY` dry run.
-- **Registration / availability:** single provider-visible entry; `coveredShedForLayUp` requires an intact shed with floor space; COMMON-08 resolved (no silent Night no-op).
-- **Handler / engine:** posts one `repairs`/`cash` 8,500¢ line (`MACHINE_LAY_UP_COST_CENTS` in `machinery-system.ts`, line 2356), stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex = year + 1`, `layUpStructureId`, and `sprayerLayUp` (tank drained / chemicals segregated) when `equipmentId.includes('sprayer')`. If hygiene carries residue, `drainSprayerForLayUp` clears it (`sprayer-hygiene.ts`, 650–692) and `SPRAYER_BOOM_DRAINED` is posted once.
-- **Cold start / exposure:** `coldStartFailureRisk` (machinery.ts, 1589–1595) = 0.25 when summer diesel is used in a freeze, 0 with winter diesel; the tractor-fed sprayer uses `sprayerWaterFreezeRisk(freezing) = 0.25` for residual boom water (1604–1606). `machineColdExposureLossPct` caps each night at 8% (1627–1630); `applyMachineColdExposure` (machinery-system.ts, 2572–2677) caps six charged nights per machine-year (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`, line 2643) and skips covered/laid-up units via `layUpCoverActive`. Failed cold start is disclosed via `coldStartRiskPct` and a notice with a lay-up enabling tool.
-- **Scheduler/Night:** Night lay-up and cold exposure run at lines 677–678; `applyDeliveryNotices` at 687; maintenance at 673.
-- **Persistence/invariants:** lay-up seam, hygiene residue, cold counters; post-invoke invariants.
-- **Observation:** cold-exposure comparator notices are labelled advisory (`settlementInput: false`) in `buildObservation`.
-- **Settlement:** one 8,500¢ posting; condition loss posted through `withRecomputedResale`; no second charge after year rollover.
+`lay_up_machine` → `coveredShedForLayUp` → `MACHINE_LAY_UP_COST_CENTS` ledger
+post (`repairs` debit / `cash` credit) → machine stamps → if the hygiene record
+has a residue product, `drainSprayerForLayUp` clears residue and adds the
+`SPRAYER_BOOM_DRAINED` notice.
 
-## Entity-specific checks
-
-- 8,500¢ lay-up charge, 0.25 cold-start risk with summer diesel, 8%/night and 6-night/year caps all match the prompt; SP16-COLD-CAP resolved.
-- Residual chemical/water is handled by a real drain write (`drainSprayerForLayUp`) plus `manage_sprayer clean` cleanout, not silently preserved.
-- **Low caveat SP16-DRAIN:** sprayer detection uses `equipmentId.includes('sprayer')` in two sites; correct for `sprayer_pull_60ft` but fragile for a renamed/attachment-based unit.
+Night `createMachinerySystem` (Night phase): `applyMachineLayUp` →
+`layUpProtectionActive` guard → `coveredShedForNightLayUp` → charge (only once
+per protection window) → stamp; then `applyMachineColdExposure` computes
+`risk` (`fuelTankL` ? `coldStartFailureRisk` : `sprayerWaterFreezeRisk`) →
+`exposureCount < 6` → `machineColdExposureLossPct` with decay →
+`withRecomputedResale` → `MACHINE_COLD_EXPOSURE` notice.
 
 ## Findings
 
-- SP16-DRAIN (Low) — see `findings-and-fixes.md`.
+- **PTS-60-09 (Low)** — `layUpThroughYearIndex = yearIndex + 1` and
+  `layUpProtectionActive` accepts `>= yearIndex`, so the following winter is
+  already protected and skipped: one 8,500¢ charge protects two winters.
 
-Back to the [pack index](README.md).
+## Regression scenarios
+
+- Positive: `lay_up_machine` on a residue-bearing sprayer → OK, one 8,500¢
+  ledger line, residue cleared, `SPRAYER_BOOM_DRAINED` emitted.
+- Negative: an unlaid sprayer on a freezing night → condition loss, one
+  `MACHINE_COLD_EXPOSURE`, `coldExposureCount: 1`, after six nights no further
+  loss in that year; a laid-up sprayer takes no loss in that year.
+

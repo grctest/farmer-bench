@@ -1,55 +1,48 @@
-# Stage 12 — Failure modes and recovery
+# 12. Failure modes and recovery
 
-**Stage verdict: Fully functional** (with the HOE-01 partial gate cross-referenced from stage 10). Evidence class: `source-verified` (guards, codes, rollback). No runtime probe was performed.
+## Scope anchor
+
+Each guard must be forced: mud, frost, misaligned rows, closed canopy,
+unqualified operator, missing tractor, dry tank, grounded machine, overdue
+service, cold start, rejected quote or sale. Each rejection must be specific,
+non-destructive, disclose the next enabling tool, and never mint cash, duplicate
+the asset, half-apply a pass or strand a queued order. `assertStateInvariants`
+must hold across every failure and retry.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | All machinery/work-order tools registered once with exact codes. |
-| Reachable | PASS | Guards fire before any mutation; enabling tools disclosed. |
-| Executed | PASS | Handlers return early with specific codes; batch rollback restores state/transcript. |
-| Effective | PARTIAL | All forced guards are specific and non-destructive except the row-spacing/canopy auto-dispatch path (HOE-01, stage 10). |
-| Observable and recoverable | PASS | `TOOL_RESULT_CODES` + `isKnownToolCode`; codes name enabling tools. |
-| Settled and durable | PASS | No minted cash, duplicated asset or half-applied pass; invariants post-call and per tick. |
-| Repeatable and economical | NOT RE-PROBED | Static only. |
+| Guard | Source symbol / code | Non-destructive? | Enabling tool | Class |
+|---|---|---|---|---|
+| Mud / untrafficable | `soil.ts#soilTrafficabilityReason`; `createMachinerySystem` `frozenPaused`; `WORK_WINDOW_CLOSED` | Pauses order, sets `paused_weather`; no state loss | `advance_one_day` / `get_work_windows` | source-verified |
+| Frost | `frozenPaused` + `NOTICE-FROZEN-GROUND`; `machine-capability.ts` cold start | Pause, not rejection; a `trafficOverride` continues with ×1.5 wear | `manage_work_windows` | source-verified |
+| Misaligned rows | `ROW_SPACING_MISMATCH` (activation line 929) | Returns `state` unchanged | `get_field_status` | source-verified |
+| Closed canopy | `CANOPY_CLOSED` (activation line 943) | Returns `state` unchanged | `get_field_status` / earlier pass | source-verified |
+| Non-row crop | `HOE_NON_ROW_CROP` (activation line 914); completion `HOE_NON_ROW_CROP` | Refused at activation; completion books seed spread + injury | `spray_field` | source-verified |
+| Large weeds | `WEED_TOO_LARGE_FOR_MECHANICAL` | Activation refused; completion books spread | `spray_field` | source-verified |
+| Clean field | `WEED_PRESSURE_BELOW_THRESHOLD` | Refused | `scout_field` | source-verified |
+| Unqualified operator | `equipmentOperationSafetyGate` → `NOT_CERTIFIED`; `operatorQualifiedForOperation` → `INSUFFICIENT_SKILL`/`SPECIALTY_REQUIRED`; `PPE_REQUIRED` | Order untouched | `manage_workforce` / `buy_ppe` | source-verified (F-01: `weed` not machine-mapped) |
+| Missing tractor / incompatible | `IMPLEMENT_INCOMPATIBLE` (checkMachineConfigure, mountedOperation) | Order untouched | `configure_machine` / `buy_machine` | source-verified |
+| Dry tank | `FUEL_RESERVE_INSUFFICIENT` at activation; `FUEL_EMPTY`; Night pause `machine refuel — tank dry` | No wear on the dry tick; reserved floor never breached | `refuel` | source-verified |
+| Grounded | `machineGrounded` → `MACHINE_OUT_OF_SERVICE`; `NOTICE-GROUNDED` | Pause, no state corruption | `repair_machine` / `schedule_maintenance` | source-verified |
+| Overdue service | `machineServiceOverdue` → `DUE_SERVICE`; `SERVICE_DUE` notice | Pause; service clears | `schedule_maintenance` | source-verified |
+| Cold start | `COLD_START_REFUSED` | Refusal, no state change | `refuel` (winter grade) | source-verified |
+| Rejected repair quote | `repair_machine` early returns (`REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `ALREADY_SETTLED`, `INSUFFICIENT_SKILL`) | Reads only; inventory not committed | `borrow_operating_line` / `manage_workforce` | source-verified |
+| Rejected sale/auction | `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `PRECONDITION_FAILED`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `AUCTION_LIMIT_EXCEEDED` | No ledger or asset mutation | named in each rejection | source-verified |
+| Double buy | `DUPLICATE_EQUIPMENT`, `DUPLICATE_MACHINE` | No ledger post | `sell_machine` | source-verified |
+| Invariants on failure | `runner/dispatcher.ts` line 1660 | Every post-invoke state (including rejections) is validated; violation returns `VALIDATION_ERROR` `INVARIANT_VIOLATION` without committing | — | source-verified |
+| Replay idempotency | `equipment_order:` marker; `postOnceKeyedLedgerEntry`; `repairLedgerOnceKey`; `auction` once-keys | A retried action returns the prior result; no double cash | — | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Value / source |
-|---|---|
-| Public tool / action | `buy_machine`, `configure_machine`, `start_work_order`, `activate_operation_work_order`, `refuel`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `sell_machine`, auction tools. |
-| Registration / availability | Single registrations in `TOOL_REGISTRY`; `providerVisibleTools()`/`isAgentAdmitted`; `normalizeToolArgKeys` + `validateToolArgs` at `dispatcher.ts:1361–1362`. |
-| Handler | Early-return refusals with typed codes (`src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`); `rejectedToolEnvelope` for harness faults. |
-| Engine mutation | Refusals occur before `applyEffects`/state writes; idempotent replay via once-keys and issued-id high-water marks. |
-| Scheduler / Night caller | `runTick` asserts invariants each tick; `invokeToolCore` asserts post-call invariants at `dispatcher.ts:1620`. |
-| Persisted state / invariants | Unchanged on refusal; `assertStateInvariants` covers uniqueness, non-negativity, finance, machine seams. |
-| Observation / alert | Specific codes with `enablingTool`: `INSUFFICIENT_CASH`→`borrow_operating_line`, `MACHINE_GROUNDED`→`repair_machine`, `SAFETY_BLOCK`, `ROW_SPACING_MISMATCH`, `CANOPY_CLOSED`, `QUOTE_REJECTED`, `SALE_REQUIRES_LIEN_RELEASE`→`release_lien`. |
-| Ledger / NAV settlement | Balanced postings only on success; no cash mint or asset duplication on retry. |
+Each guard returns `{ state: <unchanged or paused>, code, data: { enablingTool } }`.
+A paused order keeps its persisted field boundary, so a resume continues at the
+stored progress; the dispatcher runs `assertStateInvariants` on every returned
+state, so a malformed mutation is rejected rather than committed.
 
-## Guard-by-guard status (all source-verified)
+## Verdict
 
-| Forced guard | Refusal / consequence | Recovery |
-|---|---|---|
-| Mud | `weatherWearMultiplier ×2.5`; trafficability gate holds unless `trafficOverride` | `get_field_status`, wait or disclose override |
-| Frost | `soilTrafficabilityReason === 'frozen'` → `FROZEN_GROUND` pause; ×1.6 wear if forced | `get_field_status`, `resume_work_order` |
-| Misaligned rows | `ROW_SPACING_MISMATCH` at explicit activation (HOE-01: absent on auto-dispatch) | replant/zones, then activate |
-| Closed canopy | `CANOPY_CLOSED` at explicit activation; injury booked at completion on auto-dispatch | earlier window / `manage_work_windows` |
-| Unqualified operator | `operatorQualifiedForOperation` → `NO_OPERATOR`/`OPERATOR_EXHAUSTED` | `hire_worker`/`train_worker` |
-| Missing tractor | `machineCapabilityVerdict` → `IMPLEMENT_INCOMPATIBLE` | `buy_machine`/`configure_machine` |
-| Dry tank | `fuelBurnAgainstReserve` → order paused `machine refuel — tank dry` | `refuel` (Low RH-DRY-ENABLER: no structured enablingTool) |
-| Grounded machine | `machineGrounded` → `MACHINE_GROUNDED` pause | `repair_machine`/`schedule_maintenance` |
-| Overdue service | `SERVICE_DUE` / `machineServiceOverdue` | `schedule_maintenance` |
-| Cold start | `coldStartFailureRisk` 0.25; `MACHINE_COLD_EXPOSURE` notice | `lay_up_machine`/winter diesel |
-| Rejected quote / sale | `QUOTE_REJECTED`, `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE` | `release_lien`/`terminate_lease` |
+**Partially functional (source-verified)**: all listed guards exist and are
+non-destructive with named enabling tools; F-01 means the unqualified-operator
+gate for `weed` is narrower than for other machine operations (no
+`machine_operator` specialty/PPE gate).
 
-## Resolved since prior audit
-
-- Post-call invariants and alias normalization resolved (COMMON-03 / "invariants only at effect boundaries").
-- No cash-mint or asset-duplication path found in the guarded cases; `buyMachine` refuses double purchase, `machineId` and `workOrderId` come from persisted high-water sequences, and `postLedgerEntry` rejects unbalanced postings.
-
-## Findings
-
-Cross-reference: **HOE-01** (Medium) and **RH-DRY-ENABLER** (Low) are the only guard/recovery gaps; both are booked in `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).

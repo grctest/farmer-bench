@@ -1,0 +1,332 @@
+{
+  "seed": "1",
+  "baseOverride": {
+    "ok": true,
+    "code": "OK",
+    "phase": "morning",
+    "crew": 1,
+    "machines": 10,
+    "trucks": 1,
+    "crewHours": 6,
+    "windowHours": 6,
+    "overheadReserveHours": 1.36,
+    "schedulableCrew": 1,
+    "schedulableMachines": 10,
+    "bindableCrew": 1,
+    "queued": 0,
+    "active": 0
+  },
+  "baseline": {
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 1,
+      "machines": 10,
+      "trucks": 1,
+      "crewHours": 6,
+      "windowHours": 6,
+      "overheadReserveHours": 1.36,
+      "schedulableCrew": 1,
+      "schedulableMachines": 10,
+      "bindableCrew": 1,
+      "queued": 0,
+      "active": 0
+    },
+    "observation": {
+      "ok": true,
+      "code": "OK",
+      "machineSlots": 10,
+      "crewSlots": 1,
+      "truckSlots": 1,
+      "crewHours": 6,
+      "phase": "morning",
+      "phases": [
+        {
+          "phase": "morning",
+          "windowHours": 6,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5.497415651205992,
+          "overtimeHours": 0,
+          "crewHours": 6,
+          "machineHours": 60,
+          "truckHours": 6
+        },
+        {
+          "phase": "afternoon",
+          "windowHours": 5,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5,
+          "overtimeHours": 0,
+          "crewHours": 5,
+          "machineHours": 50,
+          "truckHours": 5
+        },
+        {
+          "phase": "evening",
+          "windowHours": 4,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0.4974156512059906,
+          "overtimeHours": 0,
+          "crewHours": 4,
+          "machineHours": 40,
+          "truckHours": 4
+        },
+        {
+          "phase": "night",
+          "windowHours": 9,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0,
+          "overtimeHours": 0,
+          "crewHours": 9,
+          "machineHours": 90,
+          "truckHours": 9
+        }
+      ]
+    }
+  },
+  "hire": {
+    "code": "OK",
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 10,
+      "trucks": 1,
+      "crewHours": 10.8,
+      "windowHours": 6,
+      "overheadReserveHours": 1.86,
+      "schedulableCrew": 2,
+      "schedulableMachines": 10,
+      "bindableCrew": 2,
+      "queued": 0,
+      "active": 0
+    },
+    "observation": {
+      "ok": true,
+      "code": "OK",
+      "machineSlots": 10,
+      "crewSlots": 2,
+      "truckSlots": 1,
+      "crewHours": 10.8,
+      "phase": "morning",
+      "phases": [
+        {
+          "phase": "morning",
+          "windowHours": 6,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5.497415651205992,
+          "overtimeHours": 0,
+          "crewHours": 10.8,
+          "machineHours": 60,
+          "truckHours": 6
+        },
+        {
+          "phase": "afternoon",
+          "windowHours": 5,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5,
+          "overtimeHours": 0,
+          "crewHours": 9,
+          "machineHours": 50,
+          "truckHours": 5
+        },
+        {
+          "phase": "evening",
+          "windowHours": 4,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0.4974156512059906,
+          "overtimeHours": 0,
+          "crewHours": 7.2,
+          "machineHours": 40,
+          "truckHours": 4
+        },
+        {
+          "phase": "night",
+          "windowHours": 9,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0,
+          "overtimeHours": 0,
+          "crewHours": 16.2,
+          "machineHours": 90,
+          "truckHours": 9
+        }
+      ]
+    }
+  },
+  "buyYardOnly": {
+    "code": "OK",
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 10,
+      "trucks": 1,
+      "crewHours": 10.8,
+      "windowHours": 6,
+      "overheadReserveHours": 1.91,
+      "schedulableCrew": 2,
+      "schedulableMachines": 10,
+      "bindableCrew": 2,
+      "queued": 0,
+      "active": 0
+    },
+    "observation": {
+      "ok": true,
+      "code": "OK",
+      "machineSlots": 11,
+      "crewSlots": 2,
+      "truckSlots": 1,
+      "crewHours": 10.8,
+      "phase": "morning",
+      "phases": [
+        {
+          "phase": "morning",
+          "windowHours": 6,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5.497415651205992,
+          "overtimeHours": 0,
+          "crewHours": 10.8,
+          "machineHours": 66,
+          "truckHours": 6
+        },
+        {
+          "phase": "afternoon",
+          "windowHours": 5,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5,
+          "overtimeHours": 0,
+          "crewHours": 9,
+          "machineHours": 55,
+          "truckHours": 5
+        },
+        {
+          "phase": "evening",
+          "windowHours": 4,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0.4974156512059906,
+          "overtimeHours": 0,
+          "crewHours": 7.2,
+          "machineHours": 44,
+          "truckHours": 4
+        },
+        {
+          "phase": "night",
+          "windowHours": 9,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0,
+          "overtimeHours": 0,
+          "crewHours": 16.2,
+          "machineHours": 99,
+          "truckHours": 9
+        }
+      ]
+    }
+  },
+  "buyImplement": {
+    "code": "OK",
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 11,
+      "trucks": 1,
+      "crewHours": 10.8,
+      "windowHours": 6,
+      "overheadReserveHours": 1.96,
+      "schedulableCrew": 2,
+      "schedulableMachines": 11,
+      "bindableCrew": 2,
+      "queued": 0,
+      "active": 0
+    },
+    "observation": {
+      "ok": true,
+      "code": "OK",
+      "machineSlots": 12,
+      "crewSlots": 2,
+      "truckSlots": 1,
+      "crewHours": 9,
+      "phase": "afternoon",
+      "phases": [
+        {
+          "phase": "morning",
+          "windowHours": 6,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5.497415651205992,
+          "overtimeHours": 0,
+          "crewHours": 10.8,
+          "machineHours": 72,
+          "truckHours": 6
+        },
+        {
+          "phase": "afternoon",
+          "windowHours": 5,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5,
+          "overtimeHours": 0,
+          "crewHours": 9,
+          "machineHours": 60,
+          "truckHours": 5
+        },
+        {
+          "phase": "evening",
+          "windowHours": 4,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0.4974156512059906,
+          "overtimeHours": 0,
+          "crewHours": 7.2,
+          "machineHours": 48,
+          "truckHours": 4
+        },
+        {
+          "phase": "night",
+          "windowHours": 9,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0,
+          "overtimeHours": 0,
+          "crewHours": 16.2,
+          "machineHours": 108,
+          "truckHours": 9
+        }
+      ]
+    }
+  },
+  "buyTractor": {
+    "beforeCertCode": "TIER_NOT_QUALIFIED",
+    "beforeCertData": {
+      "equipmentId": "row_crop_tractor_300",
+      "tier": "T3",
+      "enablingTool": "manage_workforce",
+      "action": "certify",
+      "certification": "equipment_training"
+    },
+    "certifyCode": "OK",
+    "certifyData": {
+      "workerId": "W-1",
+      "certification": "equipment_training",
+      "id": "equipment_training",
+      "costCents": 6000
+    },
+    "afterCertCode": "OK",
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "afternoon",
+      "crew": 2,
+      "machines": 12,
+      "trucks": 1,
+      "crewHours": 10,
+      "windowHours": 5,
+      "overheadReserveHours": 2.01,
+      "schedulableCrew": 2,
+      "schedulableMachines": 12,
+      "bindableCrew": 2,
+      "queued": 0,
+      "active": 0
+    }
+  }
+}

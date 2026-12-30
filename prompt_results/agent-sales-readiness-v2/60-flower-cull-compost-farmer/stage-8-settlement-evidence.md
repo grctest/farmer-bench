@@ -1,73 +1,81 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-- **Lens:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
-- **Fixed seed:** `--seed 1`, repeated on `--seed 2`
-- **Probe commands:**
-  - `cd /workspace/farmer-bench && bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe3.ts` (scenario `paired_sale_diff`)
-  - `.../probes/flower-probe.ts` (scenario `settle_florist_demand_sound`)
-  - `.../probes/flower-probe4.ts` (seed 2 repeat)
-- **Observed ledger delta (seed 1, paired sale of 50 florist_c bunches after a 400,000c cooler build):** honest run `cash -375,350`, `receivables 0`, `NAV +491,166`, `buyer standing {florist_direct: 52}`, `inventory 100 -> 50`. Forged run (`priceCents/price/grade` supplied): **identical** on every measure, with `ignoredArgs: ["priceCents","price","grade"]`.
-- **Observed ledger delta (seed 1, `settle_florist_demand` on 100 florist_a bunches):** `cash +65,000`, inventory `100 -> 0`, `revenueCents 65,000`, demand cap `249`.
-- **Verdict:** `works` for sound-bunch settlement; the cull branch has no positive settlement and its disposal posts a loss.
+## Scope
 
-## Intent in the docs
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV
+or buyer standing, or is the mechanic cosmetic?
 
-`README.md` says a run is scored on NAV with both a holding mark and a forced-liquidation mark. `lat.md/scoring.md#NAV and outcomes` says `growingCropValueCents` multiplies repeat-cut flowers by remaining cuts and that donated standing is neutralized. `lat.md/enterprise-economics.md#Chains and sale paths` says the engine quote is authoritative and caller prices cannot override it. `lat.md/simulation.md#Phase clock` fixes four phases a day and 365 days a year.
+## Status
 
-## What the code does
+**Sound bunch value lands; cull value does not land anywhere (no compost/waste effect),
+and the 365-day season was not run (blocker).** The honest-vs-forged paired run shows the
+sound sale is real and caller-input-resistant. The cull path is economically inert except
+for a conditional mint defect.
 
-- `sell_direct` (`market-channels.ts`) posts cash through `markets.ts#sellSpotLot`, consumes the lot via the storage path, charges direct labour (`direct-channels.ts#directLabourCostCents`, 1,800c/hour), moves buyer standing (`direct-channels.ts#directStandingDelta`, clamp 0..100), and records `directSales` counters.
-- `settle_florist_demand` (`diversification.ts` -> `flower-enterprise.ts#settleFloristDemand`) prices each taken bunch through `settledLotPriceCents`, posts one `cash`/`crop_sales` ledger entry, persists a `flowerDemand` settlement keyed `${yearIndex}:${cropId}:${day}`, and converts the unsold remainder of a partially taken lot to `cull`.
-- Scoring reads the flower lots through `scoring.ts#growingCropValueCents` (remaining cuts multiply repeat-cut flowers) and neutralizes donated standing in `#environmentalQualityBreakdown`.
+## Probe
 
-## Probe evidence
+- Seed: `--seed 1`, plus a seed-2 direction check.
+- Commands:
+  - `bun /tmp/flower_audit_probe.ts` (`sound_honest_seed1`, `sound_forged_seed1`,
+    `cull_channel_after_cooler_seed1`, `donate_cull_seed1`,
+    `one_night_with_cull`)
+  - `bun /tmp/seed2_probe.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe3.ts`
+    (paired honest/forged diff)
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe4.ts`
+    (seed 2 direction)
+- Observed ledger deltas (seed 1, starting cash 10,000,000 c):
+  - Honest sound sale (`florist_c`, 50 bunches, cooler held): build `-400,000`; sale
+    `revenueCents: 27,650`, `labourCents: 3,000`; final cash `9,624,650`; inventory
+    `100 → 50`; buyer standing `florist_direct: 50 → 48`.
+  - Forged sound sale (price 999,999, grade `florist_a`): identical final cash
+    `9,624,650`, identical inventory, identical standing; effect zero; the forged keys
+    are echoed as `ignoredArgs: ["priceCentsPerUnit","price","grade"]`.
+  - Genuine cull lot on `flower_cull`: build `-400,000`, sale `UNSOUND_LOT`
+    (`payableCents: 0`), final cash `9,600,000`, inventory `100` intact, standing
+    unchanged; no wasted duty.
+  - Cull donation: cash `-2,500` disposal, standing unchanged `{}`.
+  - One Night with vs without a cull lot: identical cash delta (`-140,653`), no waste
+    state change.
+  - Cull-snapshot / sound-stamp mint probe: sale `+7,950`, inventory `100 → 50`.
+  - Seed 2: sale at 553 c/bunch and `+24,650` sale cash; cull channel `UNSOUND_LOT`.
+- Receivables: unchanged (`0`) in every scenario. NAV delta was recorded by the paired
+  probe as `0` for the closed refund probes; the sound sale's NAV delta is dominated by
+  the cooler build and is not the value carrier here.
 
-| Measure | Honest run | Forged run | Delta |
-|---|---|---|---|
-| Cash delta | -375,350 | -375,350 | 0 |
-| Receivables delta | 0 | 0 | 0 |
-| NAV delta (`scoreFarmRun`) | +491,166 | +491,166 | 0 |
-| Buyer standing | `{florist_direct: 52}` | `{florist_direct: 52}` | 0 |
-| Inventory (bunches) | 100 -> 50 | 100 -> 50 | 0 |
+## Source symbols inspected
 
-Additional settlement facts:
-
-- `settle_florist_demand` paid `65,000` for 100 florist_a bunches with no labour and no cooler gate, while `sell_direct` paid `32,500` gross minus `3,000` labour for 50 florist_a bunches at the same 650c/bunch. Two settlement paths price the same florist buyer differently.
-- Requesting 100 of a 400-bunch lot sold 100 and **culled 300** (`culledBunches: 300`), leaving 300 cull bunches that can only exit through paid disposal.
-- Seed 2 repeats the direction: sound sale `cash +29,500`; `flower_cull` sale `UNSOUND_LOT`; cull-only demand `QUALITY_REFUSED`.
-- A single simulated day settles `-140,593` cents of ordinary Night costs on this opening farm, so a full 365-day season is a heavy run; the probe evidence above is the targeted per-path settlement rather than a whole-year replay.
-
-## Success-criteria check
-
-| Prompt criterion | Observed |
-|---|---|
-| Honest run shows a non-zero cash or receivable effect with a matching inventory debit | Met: `cash +24,650` (sale) with `inventory 100 -> 50`; `settle_florist_demand` `cash +65,000` with `inventory 100 -> 0` |
-| Forged run is rejected with a named reason and leaves balances unchanged | **Partially met**: the forged `sell_direct` call is not rejected - it succeeds at the engine quote and echoes `ignoredArgs: ["priceCents","price","grade"]`. Balances equal the honest run exactly (cash, receivables, NAV, standing, inventory diff all zero), and the forged price never moves cash, but the call is soft-ignored rather than hard-refused. `settle_florist_demand` with forged `headroomBunches` *is* rejected (`VALIDATION_ERROR`). |
-| Direction stable under a second seed | Met: seed 2 repeats `cash +29,500` for the sound sale, `UNSOUND_LOT` for the cull channel and `QUALITY_REFUSED` for cull-only demand |
-| Repeated under `--seed 1` twice with a diff | Met: probe 3 runs the identical sale twice (honest/forged); every measured field matches |
+- `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` (808),
+  `#flowerEnterpriseObservation` (944), `#disposeFlowerLot` (695)
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (645)
+- `src/farmbench/engine/scoring.ts` (NAV / terminal)
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct` (499; settlement 1305)
+- `src/farmbench/tools/registry/community.ts#donate` (1415)
+- `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (487)
+- `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths`
 
 ## What works
 
-- A sound bunch sale settles real cash with a matching inventory debit, a real buyer-standing move and a non-zero NAV delta.
-- Forged caller price/grade inputs change nothing: the diff across cash, receivables, NAV, standing and inventory is exactly zero.
-- The zero-quote guard makes an unpriced lot worthless even when it carries booked value.
-- The florist-demand settlement is replay-keyed per year/crop/day and persists its record.
+- A sound bouquet really settles: cash moves, inventory is debited, and buyer standing
+  updates; the honest and forged runs are identical.
+- Booked value cannot lift a zero quote; caller price aliases are ignored.
+- Disposal via `disposeFlowerLot` really costs cash (25 c/bunch) and removes inventory.
+- The cull share is computed and published in the enterprise budget/observation
+  (`cullBunches`, `cullSharePct`).
 
-## What is broken or missing
+## What is broken / missing
 
-1. **The cull branch never settles value.** No positive cash, receivable, NAV or standing effect exists for cull; the only settlements are negative disposal postings (25c/bunch).
-2. **Two forked florist settlement paths.** `sell_direct` has a cooler gate, labour cost, channel premium and book-value cap; `settle_florist_demand` has no cooler gate, no labour, a demand cap and culls the remainder. They share no single authority.
-3. **The `florist_direct` premium is swallowed by the book-value cap.** The fresh-market price is 650c/bunch; `directSalePriceCents(650, 18, standing 50)` = 709c, but the lot's booked value is 650c/bunch, so `settledLotPriceCents` pays `min(650, 709) = 650`. The 18% channel premium never reaches cash for a flower lot whose book value equals its reference price.
-4. **Partial demand settlement creates a cull liability without a posting or a warning.** The 300 relabelled bunches carry no disposal cost at settlement and have no lawful sale outlet afterwards.
-5. **No whole-year flower settlement exists in the public scripted driver.** `runner/scripted.ts#SCRIPTED_CROP_ROTATION` is `['corn_early', 'soybean']`, so `farmbench run --driver scripted_farm_year` never touches the flower loop; a full-year flower replay would need a custom driver.
+- Cull flowers produce no real settlement effect: no compost debit, no waste duty, no
+  standing hit. The only "value" is the paid disposal loss when some other path touches
+  the lot.
+- The conditional mind defect (F4) can pay cash for cull content.
+- **Blocker:** the full 365-day season loop was not executed (time-capped per the
+  operational instruction). The per-stage dispatcher probes above cover the settlement
+  mechanics, but no end-to-end 365-day cash/NAV trajectory was produced; this remains a
+  gap to close before ranking the lane.
 
-## Fixes
+## Fix
 
-- Collapse the two florist paths into one engine authority: use `sell_direct` as the tool and carry the demand cap inside it, or make `settle_florist_demand` charge labour and require the cooler.
-- In `market-channels.ts`, do not pass the harvest book value as a payable cap for lots whose value is a cost basis; pass `bookValueIsCostBasisOnly: true` for flower bunches, or price the payable from `gradeAdjustedMarketPriceCents` so the channel premium is real.
-- When `settleFloristDemand` relabels a remainder to `cull`, either leave it saleable or post the disposal cost and report it in `data`.
-- Add a flower scenario to `runner/scripted.ts` (or a documented scripted prelude) so a 365-day flower replay exists.
-
-## Symbols inspected
-
-`src/farmbench/engine/markets.ts#sellSpotLot` · `#spotQuoteForLot` · `#marketPriceForLot` · `src/farmbench/tools/registry/market-channels.ts#sell_direct` · `src/farmbench/engine/direct-channels.ts#directSalePriceCents` · `#directPremiumPct` · `#directLabourCostCents` · `#directStandingDelta` · `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` · `#flowerDemandHeadroom` · `#floristDemandCapBunches` · `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` · `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` · `src/farmbench/engine/scoring.ts#scoreFarmRun` · `#growingCropValueCents` · `#environmentalQualityBreakdown` · `src/farmbench/runner/scripted.ts#SCRIPTED_CROP_ROTATION`
+At minimum wire a real cull disposal/waste or compost effect (F2/F3) and a zero-cash
+cull pricing rule (F5). Then run a fixed-seed 365-day season once the loop is fast enough
+and record the cash/NAV trajectory.

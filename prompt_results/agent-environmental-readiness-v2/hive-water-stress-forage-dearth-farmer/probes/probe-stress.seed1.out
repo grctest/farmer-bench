@@ -1,0 +1,471 @@
+{
+  "seed": "1",
+  "stressedDry": {
+    "watered": false,
+    "droughtDays": 30,
+    "ticks": 12,
+    "final": {
+      "healthPct": 88,
+      "population": 19976,
+      "honeyKg": 0.030585523040000003,
+      "waterL": 0,
+      "forageDearthTicks": 12,
+      "forageDearth": false
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 3,
+        "healthPct": 81,
+        "honeyKg": 0.003999600000000001,
+        "forageDearthTicks": 1
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 2,
+        "healthPct": 82,
+        "honeyKg": 0.00804879,
+        "forageDearthTicks": 2
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 1,
+        "healthPct": 83,
+        "honeyKg": 0.01214756,
+        "forageDearthTicks": 3
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 84,
+        "honeyKg": 0.016295900000000002,
+        "forageDearthTicks": 4
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 0,
+        "healthPct": 84.5,
+        "honeyKg": 0.017689602800000002,
+        "forageDearthTicks": 5
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 0,
+        "healthPct": 85,
+        "honeyKg": 0.01909146118,
+        "forageDearthTicks": 6
+      },
+      {
+        "tick": 12,
+        "day": 103,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 88,
+        "honeyKg": 0.030585523040000003,
+        "forageDearthTicks": 12
+      }
+    ]
+  },
+  "stressedWatered": {
+    "watered": true,
+    "droughtDays": 30,
+    "ticks": 12,
+    "final": {
+      "healthPct": 92,
+      "population": 19976,
+      "honeyKg": 0.04552408304,
+      "waterL": 288,
+      "forageDearthTicks": 12,
+      "forageDearth": false
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 299,
+        "healthPct": 81,
+        "honeyKg": 0.003999600000000001,
+        "forageDearthTicks": 1
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 298,
+        "healthPct": 82,
+        "honeyKg": 0.00804879,
+        "forageDearthTicks": 2
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 297,
+        "healthPct": 83,
+        "honeyKg": 0.01214756,
+        "forageDearthTicks": 3
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 296,
+        "healthPct": 84,
+        "honeyKg": 0.016295900000000002,
+        "forageDearthTicks": 4
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 295,
+        "healthPct": 85,
+        "honeyKg": 0.019083305600000003,
+        "forageDearthTicks": 5
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 294,
+        "healthPct": 86,
+        "honeyKg": 0.0219036124,
+        "forageDearthTicks": 6
+      },
+      {
+        "tick": 12,
+        "day": 103,
+        "phase": "morning",
+        "waterL": 288,
+        "healthPct": 92,
+        "honeyKg": 0.04552408304,
+        "forageDearthTicks": 12
+      }
+    ]
+  },
+  "noDroughtDry": {
+    "watered": false,
+    "droughtDays": 0,
+    "ticks": 12,
+    "final": {
+      "healthPct": 88,
+      "population": 19976,
+      "honeyKg": 0.24468418432000003,
+      "waterL": 0,
+      "forageDearthTicks": 0,
+      "forageDearth": false
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 3,
+        "healthPct": 81,
+        "honeyKg": 0.031996800000000006,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 2,
+        "healthPct": 82,
+        "honeyKg": 0.06439032,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 1,
+        "healthPct": 83,
+        "honeyKg": 0.09718048,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 84,
+        "honeyKg": 0.13036720000000002,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 0,
+        "healthPct": 84.5,
+        "honeyKg": 0.14151682240000002,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 0,
+        "healthPct": 85,
+        "honeyKg": 0.15273168944,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 12,
+        "day": 103,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 88,
+        "honeyKg": 0.24468418432000003,
+        "forageDearthTicks": 0
+      }
+    ]
+  },
+  "noDroughtWatered": {
+    "watered": true,
+    "droughtDays": 0,
+    "ticks": 12,
+    "final": {
+      "healthPct": 92,
+      "population": 19976,
+      "honeyKg": 0.36419266432,
+      "waterL": 288,
+      "forageDearthTicks": 0,
+      "forageDearth": false
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 299,
+        "healthPct": 81,
+        "honeyKg": 0.031996800000000006,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 298,
+        "healthPct": 82,
+        "honeyKg": 0.06439032,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 297,
+        "healthPct": 83,
+        "honeyKg": 0.09718048,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 296,
+        "healthPct": 84,
+        "honeyKg": 0.13036720000000002,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 295,
+        "healthPct": 85,
+        "honeyKg": 0.15266644480000002,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 294,
+        "healthPct": 86,
+        "honeyKg": 0.1752288992,
+        "forageDearthTicks": 0
+      },
+      {
+        "tick": 12,
+        "day": 103,
+        "phase": "morning",
+        "waterL": 288,
+        "healthPct": 92,
+        "honeyKg": 0.36419266432,
+        "forageDearthTicks": 0
+      }
+    ]
+  },
+  "tenDayDry": {
+    "watered": false,
+    "droughtDays": 30,
+    "ticks": 40,
+    "final": {
+      "healthPct": 99.5,
+      "population": 19680,
+      "honeyKg": 0.08615828486000002,
+      "waterL": 0,
+      "forageDearthTicks": 40,
+      "forageDearth": true
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 3,
+        "healthPct": 81,
+        "honeyKg": 0.003999600000000001,
+        "forageDearthTicks": 1
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 2,
+        "healthPct": 82,
+        "honeyKg": 0.00804879,
+        "forageDearthTicks": 2
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 1,
+        "healthPct": 83,
+        "honeyKg": 0.01214756,
+        "forageDearthTicks": 3
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 84,
+        "honeyKg": 0.016295900000000002,
+        "forageDearthTicks": 4
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 0,
+        "healthPct": 84.5,
+        "honeyKg": 0.017689602800000002,
+        "forageDearthTicks": 5
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 0,
+        "healthPct": 85,
+        "honeyKg": 0.01909146118,
+        "forageDearthTicks": 6
+      },
+      {
+        "tick": 40,
+        "day": 110,
+        "phase": "morning",
+        "waterL": 0,
+        "healthPct": 99.5,
+        "honeyKg": 0.08615828486000002,
+        "forageDearthTicks": 40
+      }
+    ]
+  },
+  "tenDayWatered": {
+    "watered": true,
+    "droughtDays": 30,
+    "ticks": 40,
+    "final": {
+      "healthPct": 100,
+      "population": 19680,
+      "honeyKg": 0.16095841472000003,
+      "waterL": 260,
+      "forageDearthTicks": 40,
+      "forageDearth": true
+    },
+    "trace": [
+      {
+        "tick": 1,
+        "day": 100,
+        "phase": "afternoon",
+        "waterL": 299,
+        "healthPct": 81,
+        "honeyKg": 0.003999600000000001,
+        "forageDearthTicks": 1
+      },
+      {
+        "tick": 2,
+        "day": 100,
+        "phase": "evening",
+        "waterL": 298,
+        "healthPct": 82,
+        "honeyKg": 0.00804879,
+        "forageDearthTicks": 2
+      },
+      {
+        "tick": 3,
+        "day": 100,
+        "phase": "night",
+        "waterL": 297,
+        "healthPct": 83,
+        "honeyKg": 0.01214756,
+        "forageDearthTicks": 3
+      },
+      {
+        "tick": 4,
+        "day": 101,
+        "phase": "morning",
+        "waterL": 296,
+        "healthPct": 84,
+        "honeyKg": 0.016295900000000002,
+        "forageDearthTicks": 4
+      },
+      {
+        "tick": 5,
+        "day": 101,
+        "phase": "afternoon",
+        "waterL": 295,
+        "healthPct": 85,
+        "honeyKg": 0.019083305600000003,
+        "forageDearthTicks": 5
+      },
+      {
+        "tick": 6,
+        "day": 101,
+        "phase": "evening",
+        "waterL": 294,
+        "healthPct": 86,
+        "honeyKg": 0.0219036124,
+        "forageDearthTicks": 6
+      },
+      {
+        "tick": 40,
+        "day": 110,
+        "phase": "morning",
+        "waterL": 260,
+        "healthPct": 100,
+        "honeyKg": 0.16095841472000003,
+        "forageDearthTicks": 40
+      }
+    ]
+  }
+}

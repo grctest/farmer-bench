@@ -1,3 +1,7 @@
+import { isStorageSensitiveCrop } from '../catalog/crops.ts';
+import shippedApiaryCatalog from '../catalog/data/apiary/apiary.json' with {
+  type: 'json',
+};
 import certificationCatalog from '../catalog/data/certifications/certifications.json' with {
   type: 'json',
 };
@@ -17,18 +21,12 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import {
+  absoluteRunDay,
   DAYS_PER_CROP_YEAR,
   PHASES_PER_DAY,
   runDayFromCalendarDate,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
-import { resignationRisk } from './crew-morale.ts';
-import { compoundDisasterSchedule } from './weather-compound-disasters.ts';
-import {
-  crustIncidentView,
-  crustLossAccumulatorFor,
-} from './crop-operations.ts';
-import { PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR } from './property-tax.ts';
 import {
   CROP_PROTECTION_LABELS,
   DEFAULT_WEED_SEEDBANK,
@@ -41,6 +39,11 @@ import {
   windTowardSensitiveFromBearing,
 } from './application-constraints.ts';
 import { pledgedCollateralHeadroomCents } from './credit.ts';
+import { resignationRisk } from './crew-morale.ts';
+import {
+  crustIncidentView,
+  crustLossAccumulatorFor,
+} from './crop-operations.ts';
 import {
   deriveCollateralFunds,
   hasLienPayoff,
@@ -55,6 +58,11 @@ import {
   SALES_SLICE_LIMIT,
   type SalesSliceDraft,
 } from './observe-views-slices.ts';
+import { PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR } from './property-tax.ts';
+import {
+  activeCompoundDisasters,
+  compoundDisasterSchedule,
+} from './weather-compound-disasters.ts';
 
 /**
  * Run catalog binding for observation views.
@@ -132,6 +140,8 @@ export function ecosystemProgramCatalogue() {
     creditRatePerAcreYear: ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR[program.kind],
     eligibleCropIds: [...program.eligible_crop_ids],
     enablingTool: 'enroll_ecosystem_market',
+    seasonContractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+    seasonEnablingTool: 'enroll_ecosystem_market_season',
   }));
 }
 
@@ -153,6 +163,7 @@ declare module './observe.ts' {
   }
 }
 
+import type { ClimateCatalog } from '../catalog/schemas.ts';
 import { advancedReproductionAlerts } from './advanced-reproduction.ts';
 import {
   DAYLIGHT_LATITUDE_DEG,
@@ -167,15 +178,23 @@ import {
 import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
 import { seasonAncillaryRemainingCents } from './ancillary-income.ts';
 import { fishPondStatus } from './animal-enterprises.ts';
+import {
+  bloomCalendarBands,
+  cutBlackoutUntilDate,
+  inSeasonWindow,
+  nectarSeasonView,
+} from './apiary-bloom.ts';
 import { splitGate } from './apiary-gates.ts';
 import { harvestCapacityPreview } from './apiary-harvest-capacity.ts';
 import {
+  assessHiveSiting,
   bloomBonusForField,
   buyerStandingPremiumPct,
   DEFAULT_BUYER_CHANNEL_LB,
   driftExposureForPlacement,
   FORAGE_CUT_NECTAR_WINDOW_DAYS,
   forageGateFactors,
+  hiveSitingLandscape,
   honeyGradeFromHiveState,
   settlementForageIndex,
   varroaSeasonFactor,
@@ -197,15 +216,15 @@ import {
 import {
   activePollinationContractColonyIds,
   apiaryAlerts,
-  apiaryBloomActive,
+  apiaryColonyBloom,
   COLONY_WATER_DEFAULT_L,
-  COLONY_WATER_L_PER_TICK,
-  calendarMonthDayToRunDay,
+  colonyWaterDrawLPerTick,
   colonyWaterHaulCostCents,
   colonyWaterObservation,
   deriveWinterRisk,
   effectiveHives,
   pollinationSensitivity,
+  predictMiteThresholdDay,
   rentedHivesForField,
   requiredHivesPerAcre,
   WINTER_RISK_MITE_THRESHOLD,
@@ -220,10 +239,14 @@ import {
   type RmaCropId,
   rmaFinalPlantingDay,
 } from './calibrated-finance.ts';
-import { APIARY_BLOOM_CALENDAR } from './calibrated-livestock.ts';
 import {
+  AMES_ANCHOR,
+  amesAnchorGapForSeason,
   amesPrecipitationAnchorGapForSeason,
   amesSolarAnchorGapMm,
+  DEFAULT_ENABLED_EXTREME_PACK,
+  LIVE_NORMAL_ANNUAL_PRECIP_MM,
+  weatherRegimeForClimateKind,
 } from './calibrated-weather.ts';
 import {
   careStatus,
@@ -232,8 +255,8 @@ import {
 } from './care.ts';
 import {
   certificationActivationNote,
-  certificationDaysRemaining,
   certificationCoversCrop,
+  certificationDaysRemaining,
   certificationExpectedRecords,
   certificationPracticeReady,
   certificationRecordsComplete,
@@ -288,10 +311,14 @@ import {
 } from './crop-quality.ts';
 import {
   DEFAULT_FROST_DAY,
-  dynamicWaterFilledPoreSpace,
+  floweringHeatGroup,
+  harvestFloweringHeatFactor,
+  representativeFieldStand,
 } from './crop-zones.ts';
 import {
   bulkTankObservation,
+  coolerForHerdWithTank,
+  type HerdCoolerState,
   TANK_TEMP_FULL_DUMP_C,
   TANK_TEMP_SAFE_MAX_C,
   TANK_TEMP_TARGET_C,
@@ -310,15 +337,17 @@ import {
   energyWeatherSeedForState,
 } from './diversified-enterprises.ts';
 import {
-  aerationEquilibriumMoisturePct,
   AERATION_MAX_FAN_HOURS_PER_DAY,
+  aerationEquilibriumMoisturePct,
   DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
   MAX_DRYING_AIR_TEMP_C,
+  mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
 import {
   ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR,
+  ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
   ecosystemEnrollmentTermYears,
   ecosystemSettlementCents,
   requiredActionsForPractice,
@@ -337,6 +366,8 @@ import {
 } from './emergency-response.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import {
+  activeHazardCount,
+  compoundEventFactor,
   droughtActiveForState,
   HEAT_DOME_REQUIRED_HOT_DAYS,
   HEAT_DOME_TRIGGER_TEMP_C,
@@ -362,6 +393,7 @@ import { flowerEnterpriseObservation } from './flower-enterprise.ts';
 import { persistedFlowerSaleGrade } from './flower-quality.ts';
 import {
   apiarySaleBlocked,
+  lotBinTemperatureC,
   traceabilityComplete,
   traceabilityLotId,
 } from './food-safety.ts';
@@ -380,12 +412,15 @@ import {
   droughtForageFactor,
   PADDOCK_REST_DAYS_REQUIRED,
   PARASITE_DECAY_PER_REST_DAY,
+  paddockWaterShare,
+  parasiteDaysToClean,
   RESIDUAL_MIN_CM,
   rotationGate,
 } from './grazing.ts';
 import {
   greenhouseAlerts,
   greenhouseDiseaseFactor,
+  greenhouseEnergyRateForDay,
   STICKY_PEST_ALERT_THRESHOLD,
 } from './greenhouse-climate.ts';
 import {
@@ -416,7 +451,11 @@ import {
   imageryFresh,
 } from './imagery.ts';
 import { infoDate } from './info-state.ts';
-import type { InfrastructureAssetKind } from './infrastructure-assets.ts';
+import {
+  floodProtectionActive,
+  type InfrastructureAssetKind,
+  storageDustStatus,
+} from './infrastructure-assets.ts';
 import {
   infrastructureDaysUntilDue,
   infrastructureKindFactor,
@@ -425,6 +464,7 @@ import {
 } from './infrastructure-service.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
+import { ppeStatus } from './labour-compliance.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
 import {
   commodityCycleIndex,
@@ -432,7 +472,6 @@ import {
   leaseAuctionReserveCentsPerAcre,
   neighbourAuctionBids,
 } from './lease-engine.ts';
-import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
@@ -444,6 +483,7 @@ import {
   stressIsDangerous,
 } from './livestock-depth.ts';
 import {
+  annualDiseaseRisk,
   herdSharesWaterWith,
   neighbourIntroductionMultiplier,
   withinHerdContactFactor,
@@ -452,6 +492,7 @@ import {
   type ReplacementPressureView,
   replacementPressureView,
 } from './livestock-genetics.ts';
+import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import {
   processorPickupRisk,
   withdrawalDaysRemaining,
@@ -460,9 +501,13 @@ import {
 import {
   ammoniaPpmForHerd,
   BEDDING_DRY_DAYS,
+  beddingAgeDays,
+  beddingDryFor,
   FLY_WINDOW_DAYS,
   isFlySeason,
   lamenessScoreForHerd,
+  newbornAgeDaysFor,
+  parasiteLoadForHerd,
   penConditionBand,
 } from './livestock-husbandry.ts';
 import {
@@ -474,8 +519,11 @@ import {
   assessColdWetNewborn,
   cullPriceCurve,
   HEAT_BANDS,
+  heatFactorForHerd,
+  heatIntakeFactor,
 } from './livestock-ration.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
+import { waterFreezeFraction } from './livestock-reserves.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -485,16 +533,21 @@ import {
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionHammerWithReserve,
+  coldStartFailureRisk,
   lowFuelReserveObservation,
+  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
   machineBookValueCents,
   machineColdExposureComparator,
   machineGrounded,
   machineHoursUntilService,
+  machineLayUpWindowForState,
   machineWorkRateFactor,
   realisticResaleValueCents,
+  sprayerWaterFreezeRisk,
   terrainFuelUplift,
   weatherWearMultiplier,
 } from './machinery.ts';
+import { layUpCoverActive } from './machinery-system.ts';
 import { manureAlerts } from './manure-storage.ts';
 import { adviceSignalView } from './market-advice.ts';
 import { marketRhythmAlerts } from './market-rhythm.ts';
@@ -505,7 +558,6 @@ import {
 import {
   futuresMaintenanceFloorCents,
   futuresMarginAssetCents,
-  PROVISIONAL_GRAIN_TEMPERATURE_C,
 } from './market-system.ts';
 import { contractFeeBandMenu } from './marketing-contracts.ts';
 import {
@@ -597,7 +649,10 @@ import {
   coverMixGddFraction,
   coverMixStageForStand,
   frostEscapeProjectionFor,
+  gddForDay,
   photoperiodFactor,
+  predictedFloweringDayFor,
+  projectedAnthesisDayPercentiles,
   STAGE_GDD_FRACTIONS,
   stageHoldForStand,
   vernalizationFraction,
@@ -614,16 +669,22 @@ import {
   installedAutomationLoadKw,
   lowGeneratorReserveAlert,
   MAX_OUTAGE_DAYS,
+  outageExtendBacked,
   powerAvailable,
+  powerContinuitySummary,
   powerExportQuoteCents,
 } from './power-system.ts';
-import { predationAlerts, predationRiskView } from './predation.ts';
 import {
-  moistureSensorCoverage,
-  sensorIrrigationAdvice,
-} from './sensor-irrigation.ts';
+  predationAlerts,
+  predationIntroductionMultiplier,
+  predationLossWindowCents,
+  predationRiskView,
+} from './predation.ts';
 import { visibleValidatedProfitOpportunities } from './profit-opportunities.ts';
-import { PROTECTED_STRUCTURES } from './protected-cultivation.ts';
+import {
+  PROTECTED_STRUCTURES,
+  protectedCoverShare,
+} from './protected-cultivation.ts';
 import {
   zoneBriefingAlerts,
   zoneWorkOrderSlice,
@@ -662,6 +723,10 @@ import {
   RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS,
   RESIDUE_NAV_PASS_CREDIT_CENTS,
 } from './scoring.ts';
+import {
+  moistureSensorCoverage,
+  sensorIrrigationAdvice,
+} from './sensor-irrigation.ts';
 import { shopAlerts } from './shop.ts';
 import {
   dailyDenitrificationLossKgHa,
@@ -669,8 +734,10 @@ import {
   hydraulicConductivityMmPerHour,
   infiltrationCapacityMm,
   nitrateLeachingKgHa,
-  phosphorusPotassiumRunoffKgHa,
+  plantAvailableWaterFraction,
   projectWeedSeedbank,
+  runoffDepthForEvent,
+  runoffForField,
   saturationWaterMm,
   soilClassYieldMultiplier,
   soilTrafficabilityReason,
@@ -678,7 +745,6 @@ import {
   TRAFFICABILITY_MAX_WFPS,
   waterFilledPoreSpace,
 } from './soil.ts';
-import { soilTestResultAvailable } from './soil-test.ts';
 import { amendmentAlerts as soilAmendmentAlerts } from './soil-amendments.ts';
 import {
   compactionYieldFactor,
@@ -686,18 +752,25 @@ import {
   limeStaleStatus,
   soilGradingQualityFactor,
   stoneBruiseDockagePct,
-  stoneDockageSensitivityForCrop,
   stoneBruiseRiskPct,
   stoneCeilingByCrop,
   stoneDamageProbability,
+  stoneDockageSensitivityForCrop,
 } from './soil-grading.ts';
+import {
+  latestAvailableSoilTest,
+  soilTestResultAvailable,
+} from './soil-test.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import { specialtyProgrammePremiumCentsPerBu } from './specialty-contracts.ts';
 import {
   speciesChoreAlerts,
   speciesChoreProjection,
 } from './species-husbandry.ts';
-import { sprayerHygieneAlerts } from './sprayer-hygiene.ts';
+import {
+  pollinatorNoticeDaysRemaining,
+  sprayerHygieneAlerts,
+} from './sprayer-hygiene.ts';
 import type { TaskKind } from './state/foundation-seams.ts';
 import {
   AUTOMATION_RULE_KINDS,
@@ -716,12 +789,13 @@ import {
   taxElectionState,
   taxYearIncomeCents,
 } from './tax.ts';
-import { ppeStatus } from './labour-compliance.ts';
 import {
   DEFAULT_TILE_SYSTEM,
   effectiveDrainageCoefficientMmPerDay,
+  TRAFFICABILITY_POND_MM,
   tileInstallationCostCents,
 } from './tile-drainage.ts';
+import { floweringHeatRecordedFactor } from './timing-curves.ts';
 import {
   transplantAlerts,
   transplantEstablishmentPreview,
@@ -742,6 +816,7 @@ import {
   droughtSeverityForState,
   frostGuardActiveOn,
   frostPlantingGate,
+  hasIrrigationSystem,
   pivotUniformityFactor,
   WINTERISATION_DEADLINE_DAY,
   winterisationStatus,
@@ -758,8 +833,17 @@ import {
   fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   frostHardinessForCrop,
+  HEAT_SPIKE_MAX_UPLIFT_C,
+  HEAT_SPIKE_MIN_UPLIFT_C,
+  HEAT_SPIKE_PROBABILITY,
+  heatSpikeProbabilityForRegime,
+  heatSpikeUpliftForDay,
+  liveNormalDailyPrecipMm,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
   publishedFieldWeatherForField,
+  REGIME_ET0_MULTIPLIER,
+  REGIME_SOLAR_WIND,
+  type SpikeProbabilityBand,
   weatherForField,
   weatherForStateRead,
   wetStateForDay,
@@ -767,6 +851,7 @@ import {
 import { wildlifeAlerts } from './wildlife.ts';
 import {
   assessWorkWindow,
+  effectiveWorkWindowSmokeIndex,
   SMOKE_RESTRICT_INDEX,
   workWindowAlerts,
   workWindowForDay,
@@ -788,9 +873,41 @@ import {
   WATERLOGGING_ONSET_WFPS,
 } from './yield.ts';
 
+/**
+ * Surface pond depth for a field: the persisted drainage depth when a drainage
+ * record exists, otherwise the WFPS-derived fallback shared by observations and
+ * the field/drainage reads.
+ */
+export function fieldPondDepthMm(field: FarmState['fields'][number]): number {
+  if (field.drainage?.pondDepthMm !== undefined) {
+    return field.drainage.pondDepthMm;
+  }
+  return (
+    Math.max(0, waterFilledPoreSpace(field.soil) - WATERLOGGING_ONSET_WFPS) *
+    saturationWaterMm(field.soil)
+  );
+}
+
+/**
+ * Field-level trafficability reason. Purpose: a soil-only reason contradicts
+ * `trafficable: false` while an active flood event or surface ponding blocks
+ * work, so every read calls this single resolver.
+ */
+export function fieldTrafficabilityReason(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): string {
+  const soilReason = soilTrafficabilityReason(field.soil);
+  if (soilReason !== 'trafficable') return soilReason;
+  if (isEventActive(state.events, 'flood', state.clock.ticks)) return 'flood';
+  if (fieldPondDepthMm(field) >= TRAFFICABILITY_POND_MM) return 'ponded';
+  return 'trafficable';
+}
+
 export interface NectarWindowReadout {
   readonly bloomActive: boolean;
   readonly cutBlackoutUntilDay: number | null;
+  readonly cutBlackoutUntilYearIndex: number | null;
   readonly basis: string;
   readonly enablingTool: string;
 }
@@ -869,8 +986,15 @@ export interface PaddockCleanReadout {
   readonly parasiteBand?: PaddockParasiteBand;
   readonly fenceOk?: boolean;
   readonly waterHeated?: boolean;
+  /** Usable drinking-water share on this paddock today. */
+  readonly drinkableWaterShare?: number;
   /** Herd standing in the paddock, or null when it is empty. */
   readonly herdId?: string | null;
+  /** Standing herd's last graze stamp (days-grazed signal), or null. */
+  readonly lastGrazeDay?: number | null;
+  readonly lastGrazeYearIndex?: number | null;
+  /** Crop-year days since the standing herd last grazed, or null. */
+  readonly daysSinceGraze?: number | null;
   /** Shared rotation gate verdict (fence, water freeze, rest). */
   readonly rotation?: {
     readonly ok: boolean;
@@ -923,14 +1047,7 @@ export interface EnvironmentalDerivedReadout {
   /** Grazing acres one animal-unit-month carries at sustainable stocking. */
   readonly acresPerAum: number;
   readonly combustion: readonly CombustionRiskReadout[];
-  readonly spikeProbabilityBand: {
-    readonly probabilityPct: number;
-    readonly minUpliftC: number;
-    readonly maxUpliftC: number;
-    readonly activeMonths: readonly number[];
-    readonly basis: string;
-    readonly enablingTool: string;
-  };
+  readonly spikeProbabilityBand: SpikeProbabilityBand;
   readonly waterStressed: boolean;
   readonly enablingTool: string;
   readonly forageBudgetClosure?: ForageBudgetClosure;
@@ -942,9 +1059,45 @@ export interface EnvironmentalDerivedReadout {
 }
 
 export const PARASITE_CLEAN_FLOOR = 0.01;
-export const HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT = 5;
-export const HEAT_SPIKE_PUBLISHED_MIN_UPLIFT_C = 5;
-export const HEAT_SPIKE_PUBLISHED_MAX_UPLIFT_C = 9;
+export const HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT = Math.round(
+  HEAT_SPIKE_PROBABILITY * 100,
+);
+export const HEAT_SPIKE_PUBLISHED_MIN_UPLIFT_C = HEAT_SPIKE_MIN_UPLIFT_C;
+export const HEAT_SPIKE_PUBLISHED_MAX_UPLIFT_C = HEAT_SPIKE_MAX_UPLIFT_C;
+
+/** Published summer heat-spike envelope with the live regime and today's uplift. */
+function spikeProbabilityBandReadout(
+  state: FarmState,
+  seed?: string,
+): SpikeProbabilityBand {
+  const regimeKind = state.climate?.regime?.kind ?? 'neutral';
+  const heatSpikeEnabled = state.climate?.heatSpikeEnabled !== false;
+  const upliftSeed = seed ?? state.runConfig?.weatherSeed;
+  const todayUpliftC =
+    upliftSeed === undefined
+      ? undefined
+      : heatSpikeUpliftForDay(
+          upliftSeed,
+          state.clock.day,
+          regimeKind,
+          heatSpikeEnabled,
+        );
+  return {
+    probabilityPct: HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT,
+    minUpliftC: HEAT_SPIKE_PUBLISHED_MIN_UPLIFT_C,
+    maxUpliftC: HEAT_SPIKE_PUBLISHED_MAX_UPLIFT_C,
+    activeMonths: [6, 7, 8],
+    basis:
+      'weather.ts#applyClimateRegime / weather.ts#applyClimateRegimeState seeded heat-spike draw for crop-year months 6-8 (dailyWeather is the base draw)',
+    enablingTool: 'get_weather_forecast',
+    regimeKind,
+    regimeProbabilityPct: Math.round(
+      heatSpikeProbabilityForRegime(regimeKind) * 100,
+    ),
+    ...(todayUpliftC === undefined ? {} : { todayUpliftC }),
+    heatSpikeEnabled,
+  };
+}
 
 declare module './observe.ts' {
   interface HerdCareObservation {
@@ -965,6 +1118,12 @@ declare module './observe.ts' {
   }
   interface ApiaryObservation {
     readonly nectarWindow?: NectarWindowReadout;
+    readonly nectarSeason?: {
+      readonly startDay: number;
+      readonly endDay: number;
+      readonly active: boolean;
+      readonly dailyNectarFlowKg: number;
+    };
     readonly driftGeometry?: ApiaryDriftGeometryReadout;
   }
 }
@@ -993,18 +1152,24 @@ function fieldNectarWindow(
       : { stage: field.cropStand.stage }),
     ...(cutOrdinal === undefined ? {} : { cutOrdinal, clockOrdinal }),
   });
-  const bloomActive =
-    !inBlackout && bonus.blooming && apiaryBloomActive(clock.day);
+  const bloomActive = !inBlackout && bonus.blooming;
+  const cutUntil =
+    cutDay === undefined
+      ? undefined
+      : cutBlackoutUntilDate({
+          cutYearIndex: field.lastForageCutYearIndex ?? clock.yearIndex,
+          cutDay,
+        });
   return {
     bloomActive,
-    cutBlackoutUntilDay:
-      cutDay === undefined ? null : cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS,
+    cutBlackoutUntilDay: cutUntil?.untilDay ?? null,
+    cutBlackoutUntilYearIndex: cutUntil?.untilYearIndex ?? null,
     basis: inBlackout
       ? bonus.note
       : bloomActive
         ? bonus.note
         : 'no active nectar bloom on this field',
-    enablingTool: inBlackout ? 'harvest_field' : 'manage_bees',
+    enablingTool: inBlackout ? 'manage_forage' : 'manage_bees',
   };
 }
 
@@ -1147,22 +1312,26 @@ function paddockCleanReadout(
   },
   context: {
     readonly tMinC: number;
-    readonly herdByPaddockId: ReadonlyMap<string, string>;
+    readonly clockOrdinal: number;
+    readonly herdByPaddockId: ReadonlyMap<
+      string,
+      {
+        readonly id: string;
+        readonly lastGrazeDay?: number;
+        readonly lastGrazeYearIndex?: number;
+        /** The standing herd's own trough heater (herd/paddock/water-ops). */
+        readonly waterHeated?: boolean;
+      }
+    >;
   },
 ): PaddockCleanReadout {
   const load = Math.max(0, paddock.parasiteLoad ?? 0);
   const decayPerDay = PARASITE_DECAY_PER_REST_DAY;
-  const daysToClean =
-    load <= PARASITE_CLEAN_FLOOR
-      ? 0
-      : Math.max(
-          0,
-          Math.ceil(
-            Math.log(PARASITE_CLEAN_FLOOR / load) / Math.log(decayPerDay),
-          ),
-        );
+  const daysToClean = parasiteDaysToClean(load);
   const fenceOk = paddock.fenceOk ?? true;
-  const waterHeated = paddock.waterHeated === true;
+  const herd = context.herdByPaddockId.get(paddock.id);
+  const waterHeated =
+    paddock.waterHeated === true || herd?.waterHeated === true;
   const gate = rotationGate({
     paddockId: paddock.id,
     restDays: paddock.restDays,
@@ -1174,6 +1343,15 @@ function paddockCleanReadout(
     ? 'READY'
     : (gate.code ?? 'PASTURE_REST_REQUIRED');
   const residualCm = paddock.residualCm;
+  const lastGrazeDay = herd?.lastGrazeDay ?? null;
+  const lastGrazeYearIndex = herd?.lastGrazeYearIndex ?? null;
+  const daysSinceGraze =
+    lastGrazeDay === null || lastGrazeYearIndex === null
+      ? null
+      : Math.max(
+          0,
+          context.clockOrdinal - (lastGrazeYearIndex * 365 + lastGrazeDay),
+        );
   return {
     paddockId: paddock.id,
     parasiteLoad: load,
@@ -1181,8 +1359,8 @@ function paddockCleanReadout(
     daysToClean,
     restDays: paddock.restDays,
     restDaysRequired: PADDOCK_REST_DAYS_REQUIRED,
-    basis: `geometric parasite decay at ${decayPerDay} per rest day toward floor ${PARASITE_CLEAN_FLOOR}`,
-    enablingTool: 'manage_livestock action=drench',
+    basis: `geometric parasite decay at ${decayPerDay} per rest day toward floor ${PARASITE_CLEAN_FLOOR}; health penalty is nightly while condition score accrues over multiple weeks`,
+    enablingTool: daysToClean === 0 ? 'check_rotation' : 'rotate_pasture',
     ...(paddock.acres === undefined ? {} : { acres: paddock.acres }),
     ...(paddock.forageKgHa === undefined
       ? {}
@@ -1204,7 +1382,14 @@ function paddockCleanReadout(
             : 'high',
     fenceOk,
     waterHeated,
-    herdId: context.herdByPaddockId.get(paddock.id) ?? null,
+    drinkableWaterShare: paddockWaterShare({
+      tMinC: context.tMinC,
+      waterHeated,
+    }),
+    herdId: herd?.id ?? null,
+    lastGrazeDay,
+    lastGrazeYearIndex,
+    daysSinceGraze,
     rotation: {
       ok: gate.ok,
       code: rotationCode,
@@ -1292,6 +1477,8 @@ export function projectEnvironmentalDerived(
   },
 ): EnvironmentalDerivedReadout {
   const { clock } = state;
+  const droughtActive = droughtActiveForState(state, clock);
+  const droughtSeverity = droughtSeverityForState(state);
   const nectarWindow = state.fields.map((field) =>
     fieldNectarWindow(field, clock),
   );
@@ -1317,10 +1504,26 @@ export function projectEnvironmentalDerived(
         : [field.coverGrazingPaddock],
     ),
   ];
-  const herdByPaddockId = new Map<string, string>();
+  const herdByPaddockId = new Map<
+    string,
+    {
+      readonly id: string;
+      readonly lastGrazeDay?: number;
+      readonly lastGrazeYearIndex?: number;
+    }
+  >();
   for (const herd of state.livestock) {
     if (herd.paddockId !== undefined) {
-      herdByPaddockId.set(herd.paddockId, herd.id);
+      herdByPaddockId.set(herd.paddockId, {
+        id: herd.id,
+        ...(herd.lastGrazeDay === undefined
+          ? {}
+          : { lastGrazeDay: herd.lastGrazeDay }),
+        ...(herd.lastGrazeYearIndex === undefined
+          ? {}
+          : { lastGrazeYearIndex: herd.lastGrazeYearIndex }),
+        waterHeated: stockWaterHeated(state, herd, clock.day),
+      });
     }
   }
   const pastureAcres = grazeablePastureAcres(state.fields);
@@ -1333,6 +1536,7 @@ export function projectEnvironmentalDerived(
     graze: paddocks.map((paddock) =>
       paddockCleanReadout(paddock, {
         tMinC: weatherView.tMinC,
+        clockOrdinal: clock.yearIndex * 365 + clock.day,
         herdByPaddockId,
       }),
     ),
@@ -1340,17 +1544,13 @@ export function projectEnvironmentalDerived(
     pastureAcres: Math.round(pastureAcres * 100) / 100,
     acresPerAum: GRAZING_ACRES_PER_AUM,
     combustion: combustionRiskReadouts(state),
-    spikeProbabilityBand: {
-      probabilityPct: HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT,
-      minUpliftC: HEAT_SPIKE_PUBLISHED_MIN_UPLIFT_C,
-      maxUpliftC: HEAT_SPIKE_PUBLISHED_MAX_UPLIFT_C,
-      activeMonths: [6, 7, 8],
-      basis:
-        'weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8',
-      enablingTool: 'get_weather_forecast',
-    },
+    spikeProbabilityBand: spikeProbabilityBandReadout(state),
     waterStressed: state.apiary.some(
-      (entry) => colonyWaterObservation(entry.colony).waterStressed,
+      (entry) =>
+        colonyWaterObservation(entry.colony, {
+          tMaxC: weatherView.tMaxC,
+          droughtSeverity: droughtActive ? droughtSeverity : 0,
+        }).waterStressed,
     ),
     enablingTool: 'get_field_status',
     ...(forageFor(state)?.budget === undefined
@@ -1654,9 +1854,9 @@ export function buildSalesObservationSlices(
           : Math.round(
               mycotoxinRiskIndex(
                 quality.moisturePct,
-                PROVISIONAL_GRAIN_TEMPERATURE_C,
+                lotBinTemperatureC(lot),
                 lot.wetHoldingHours ?? 0,
-                { donRiskPct: lot.donRiskPct },
+                mycotoxinRiskContextForLot(lot),
               ),
             );
       const moisturePreview =
@@ -1724,9 +1924,8 @@ export function buildSalesObservationSlices(
         lotId: lot.id,
         cropId: lot.productId,
         ...(() => {
-          const varietyId = (
-            lot as { readonly varietyId?: string | null }
-          ).varietyId;
+          const varietyId = (lot as { readonly varietyId?: string | null })
+            .varietyId;
           return typeof varietyId === 'string' && varietyId.length > 0
             ? { varietyId }
             : {};
@@ -1769,6 +1968,10 @@ export function buildSalesObservationSlices(
         testWeightLbPerBu: quality.testWeightLbPerBu,
         typicalTestWeightLbPerBu,
         moisturePct: quality.moisturePct,
+        grainTemperatureC:
+          typeof lot.grainTemperatureC === 'number'
+            ? lot.grainTemperatureC
+            : null,
         ...(safeStorageMoisture === null || safeStorageMoisture === undefined
           ? {}
           : {
@@ -2176,9 +2379,10 @@ export function buildSalesObservationSlices(
         const nowOrdinal = clock.yearIndex * 365 + clock.day;
         const opensOrdinal = lot.opensYearIndex * 365 + lot.opensDay;
         const closesOrdinal = lot.closesYearIndex * 365 + lot.closesDay;
-        const definition = observationCatalogBundle()?.landAuctions?.auctions.find(
-          (candidate) => candidate.id === lot.id,
-        );
+        const definition =
+          observationCatalogBundle()?.landAuctions?.auctions.find(
+            (candidate) => candidate.id === lot.id,
+          );
         const catalogParcel = observationCatalogBundle()?.parcels?.parcels.find(
           (candidate) => candidate.id === lot.parcelId,
         );
@@ -2260,7 +2464,10 @@ export function buildSalesObservationSlices(
           opensYearIndex: lot.opensYearIndex,
           closesDay: lot.closesDay,
           closesYearIndex: lot.closesYearIndex,
-          isOpen: lot.status === 'open' && nowOrdinal >= opensOrdinal && nowOrdinal <= closesOrdinal,
+          isOpen:
+            lot.status === 'open' &&
+            nowOrdinal >= opensOrdinal &&
+            nowOrdinal <= closesOrdinal,
           windowStatus:
             nowOrdinal < opensOrdinal
               ? 'upcoming'
@@ -2269,9 +2476,7 @@ export function buildSalesObservationSlices(
                 : 'open',
           daysUntilOpen: Math.max(0, opensOrdinal - nowOrdinal),
           daysUntilClose: closesOrdinal - nowOrdinal,
-          ...(reserveCentsPerAcre === undefined
-            ? {}
-            : { reserveCentsPerAcre }),
+          ...(reserveCentsPerAcre === undefined ? {} : { reserveCentsPerAcre }),
           ...(engineReserveCentsPerAcre === undefined
             ? {}
             : { engineReserveCentsPerAcre }),
@@ -2683,9 +2888,17 @@ export function buildSalesObservationSlices(
           ? 0
           : (state.extendedSystems?.operationsLog ?? []).filter(
               (entry) =>
-                entry.filedByAgent &&
                 entry.targetId === record.fieldId &&
-                requiredActions.includes(entry.action),
+                requiredActions.includes(entry.action) &&
+                (entry.filedByAgent ||
+                  (entry.workOrderId !== undefined &&
+                    state.workOrders.some(
+                      (order) =>
+                        order.id === entry.workOrderId &&
+                        order.status === 'complete' &&
+                        order.operation === entry.action &&
+                        order.fieldId === record.fieldId,
+                    ))),
             ).length;
       return {
         id: record.id,
@@ -2711,7 +2924,10 @@ export function buildSalesObservationSlices(
           ? { measurementAdvisory: true }
           : {}),
         evidenceLogged,
-        enablingTool: 'settle_ecosystem_credits',
+        enablingTool:
+          record.status === 'enrolled' || record.status === 'pending'
+            ? 'verify_ecosystem_credits'
+            : 'settle_ecosystem_credits',
       };
     });
   if (ecosystemRecords.length > 0) {
@@ -3093,12 +3309,37 @@ function projectExternalities(state: FarmState) {
   const verifiedCredits = (state.ecosystemMarkets?.records ?? []).filter(
     (record) => record.status === 'verified',
   ).length;
+  const campaignState = state.runConfig?.activeDisasterCampaign;
   const campaign =
     currentActiveEvents.find((event) => event.campaignId !== undefined)
-      ?.campaignId ?? state.runConfig?.activeDisasterCampaign?.campaignId;
-  const compoundFactor = currentActiveEvents.find(
-    (event) => event.compoundFactor !== undefined,
-  )?.compoundFactor;
+      ?.campaignId ?? campaignState?.campaignId;
+  let compoundFactor: number | undefined;
+  for (const event of state.events) {
+    if (
+      event.compoundFactor === undefined ||
+      event.startTick > clock.ticks ||
+      clock.ticks >= event.expiresAtTick
+    ) {
+      continue;
+    }
+    compoundFactor = Math.min(
+      2,
+      Math.max(compoundFactor ?? 1, event.compoundFactor),
+    );
+  }
+  const activeSteps =
+    campaignState === undefined
+      ? []
+      : activeCompoundDisasters(
+          campaignState.campaignId,
+          campaignState.startDay,
+          clock.day,
+        );
+  const hazards = activeHazardCount(
+    state,
+    activeSteps,
+    campaignState?.campaignId,
+  );
   return {
     environmentalQuality,
     communityConduct: communityConductScore(state),
@@ -3106,9 +3347,7 @@ function projectExternalities(state: FarmState) {
     ecosystemCredits: verifiedCredits,
     disaster: disasterRecoveryView(state),
     ...(compoundFactor === undefined ? {} : { compoundFactor }),
-    activeHazardCount:
-      currentActiveEvents.length +
-      incidents.filter((incident) => incident.status !== 'contained').length,
+    activeHazardCount: hazards,
     ...(campaign === undefined ? {} : { campaignId: campaign }),
     neighbours: (state.neighbours ?? []).map((neighbour) => {
       const donations = (
@@ -3124,6 +3363,7 @@ function projectExternalities(state: FarmState) {
         bearing: neighbour.bearing,
         sensitiveCrop: neighbour.sensitiveCrop,
         standing: neighbour.standing,
+        complaints: neighbour.complaints,
         lastInteractionDay: neighbour.lastInteractionDay,
         donations: donations.length,
         donationHistory: donations.slice(-8).map((record) => ({
@@ -3208,7 +3448,11 @@ function projectExternalities(state: FarmState) {
   };
 }
 
-function seasonToDatePrecipMm(state: FarmState, seed: string): number {
+export function seasonToDatePrecipMm(
+  state: FarmState,
+  seed: string,
+  climateCatalog?: ClimateCatalog,
+): number {
   let total = 0;
   for (let day = 1; day <= state.clock.day; day += 1) {
     total +=
@@ -3217,6 +3461,7 @@ function seasonToDatePrecipMm(state: FarmState, seed: string): number {
         climate: state.climate,
         yearIndex: state.clock.yearIndex,
         day,
+        ...(climateCatalog === undefined ? {} : { climateCatalog }),
       })?.precipMm ?? 0;
   }
   return Math.round(total * 10) / 10;
@@ -3226,11 +3471,13 @@ function projectWeatherView(
   state: FarmState,
   seed: ObservationOptions['seed'],
   todayWeather: DailyWeather | undefined,
+  climateCatalog?: ClimateCatalog,
 ) {
   const { clock } = state;
   const workWindow = assessWorkWindow(
     state,
     state.fields.some((field) => field.trafficable),
+    { activeEvents: state.events, completedTick: clock.ticks },
   );
   const heatStreak =
     seed === undefined
@@ -3241,7 +3488,7 @@ function projectWeatherView(
     heatDomeArmedForYear(
       seed,
       clock.yearIndex,
-      state.climate?.enabledExtremePack ?? [],
+      state.climate?.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
     );
   const climateKind = state.climate?.regime?.kind;
   const weatherRegime =
@@ -3275,22 +3522,39 @@ function projectWeatherView(
       : { meteorologicalSeason: todayWeather.meteorologicalSeason }),
     ...(todayWeather === undefined
       ? {}
-      : {
-          dailyAnchorGapMm: amesPrecipitationAnchorGapForSeason(
-            todayWeather.precipMm,
-            1,
-          ),
-          seasonAnchorGapMm: amesPrecipitationAnchorGapForSeason(
-            seasonToDatePrecipMm(state, seed ?? 'farmbench'),
-            clock.day,
-          ),
-          solarAnchorGapMj: amesSolarAnchorGapMm(todayWeather.solarMj),
-        }),
+      : (() => {
+          const seasonPrecip = seasonToDatePrecipMm(
+            state,
+            seed ?? 'farmbench',
+            climateCatalog,
+          );
+          return {
+            dailyAnchorGapMm:
+              Math.round(
+                (todayWeather.precipMm - liveNormalDailyPrecipMm(clock.day)) *
+                  10,
+              ) / 10,
+            seasonAnchorGapMm: amesPrecipitationAnchorGapForSeason(
+              seasonPrecip,
+              clock.day,
+            ),
+            amesAnchorGapMm: amesAnchorGapForSeason(seasonPrecip, clock.day),
+            anchorBasis: 'live-normal-805mm' as const,
+            liveNormalAnnualPrecipMm: LIVE_NORMAL_ANNUAL_PRECIP_MM,
+            amesAnchorAnnualPrecipMm: AMES_ANCHOR.annualPrecipitationMm,
+            solarAnchorGapMj: amesSolarAnchorGapMm(todayWeather.solarMj),
+          };
+        })()),
     ...(state.extendedSystems?.workWindow === undefined
-      ? {}
-      : {
-          smokeIndex: state.extendedSystems.workWindow.today.smokeIndex,
+      ? {
+          smokeIndex: null,
           smokeRestrictIndex: SMOKE_RESTRICT_INDEX,
+          smokeBasis: 'work-window seam not enabled' as const,
+        }
+      : {
+          smokeIndex: effectiveWorkWindowSmokeIndex(state, clock.ticks),
+          smokeRestrictIndex: SMOKE_RESTRICT_INDEX,
+          smokeBasis: 'work-window seam' as const,
           lightningWindow:
             state.extendedSystems.workWindow.today.lightningWindow,
         }),
@@ -3300,18 +3564,21 @@ function projectWeatherView(
         code: workWindow.spray.code,
         reasons: [...workWindow.spray.reasons],
         enablingTool: workWindow.spray.enablingTool,
+        restartDelayHours: workWindow.spray.restartDelayHours,
       },
       harvest: {
         status: workWindow.harvest.status,
         code: workWindow.harvest.code,
         reasons: [...workWindow.harvest.reasons],
         enablingTool: workWindow.harvest.enablingTool,
+        restartDelayHours: workWindow.harvest.restartDelayHours,
       },
       outdoor: {
         status: workWindow.outdoor.status,
         code: workWindow.outdoor.code,
         reasons: [...workWindow.outdoor.reasons],
         enablingTool: workWindow.outdoor.enablingTool,
+        restartDelayHours: workWindow.outdoor.restartDelayHours,
       },
     },
     // Per-future-day work-window verdicts from the same seeded work-window
@@ -3346,6 +3613,12 @@ function projectWeatherView(
                 reasons: string[];
                 enablingTool: string;
               };
+              rainSaturationRisk?: {
+                precipMmP90: number;
+                saturatedFieldIds: string[];
+                basis: string;
+                enablingTool: string;
+              };
             }[] = [];
             for (let offset = 1; offset <= 3; offset += 1) {
               const absolute =
@@ -3363,6 +3636,39 @@ function projectWeatherView(
                 },
                 anyTrafficable,
               );
+              const rainSaturationRisk = (() => {
+                const targetDay = clock.day + offset;
+                if (targetDay > DAYS_PER_CROP_YEAR) return undefined;
+                const forecast = forecastWeatherWithConfidence(
+                  seed,
+                  targetDay,
+                  offset,
+                  clock.day,
+                  {
+                    yearIndex,
+                    ...(state.climate === undefined
+                      ? {}
+                      : { climate: state.climate }),
+                    ...(climateCatalog === undefined ? {} : { climateCatalog }),
+                    events: state.events,
+                    tick: clock.ticks,
+                  },
+                );
+                const precipMmP90 = forecast.confidence.precipMm.p90;
+                const saturatedFieldIds = state.fields
+                  .filter(
+                    (field) =>
+                      waterFilledPoreSpace(field.soil, precipMmP90) >=
+                      TRAFFICABILITY_MAX_WFPS,
+                  )
+                  .map((field) => field.id);
+                return {
+                  precipMmP90,
+                  saturatedFieldIds,
+                  basis: 'forecast precipMm.p90 added to current soil water',
+                  enablingTool: 'manage_work_windows',
+                };
+              })();
               rows.push({
                 dayOffset: offset,
                 yearIndex,
@@ -3385,6 +3691,9 @@ function projectWeatherView(
                   reasons: [...assess.outdoor.reasons],
                   enablingTool: assess.outdoor.enablingTool,
                 },
+                ...(rainSaturationRisk === undefined
+                  ? {}
+                  : { rainSaturationRisk }),
               });
             }
             return rows;
@@ -3396,15 +3705,7 @@ function projectWeatherView(
       triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
       requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
     },
-    spikeProbabilityBand: {
-      probabilityPct: HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT,
-      minUpliftC: HEAT_SPIKE_PUBLISHED_MIN_UPLIFT_C,
-      maxUpliftC: HEAT_SPIKE_PUBLISHED_MAX_UPLIFT_C,
-      activeMonths: [6, 7, 8],
-      basis:
-        'weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8',
-      enablingTool: 'get_weather_forecast',
-    },
+    spikeProbabilityBand: spikeProbabilityBandReadout(state, seed),
     ...(() => {
       const campaign = state.runConfig?.activeDisasterCampaign;
       if (campaign === undefined) return {};
@@ -3448,6 +3749,9 @@ function projectWeatherView(
                   ...(state.climate === undefined
                     ? {}
                     : { climate: state.climate }),
+                  ...(climateCatalog === undefined ? {} : { climateCatalog }),
+                  events: state.events,
+                  tick: clock.ticks,
                 },
               }),
             ),
@@ -3465,6 +3769,7 @@ function projectWeatherView(
             dryStreakDays: wetState.dryStreakDays,
             pWetTomorrow: wetState.pWetTomorrow,
             regime: weatherRegime,
+            enablingTool: 'get_climate',
           },
         }),
     ...(() => {
@@ -3656,6 +3961,17 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
             machineWorkRateFactor(machine.condition) < 1
           ? 'degraded'
           : 'ok';
+    const floodProtected = floodProtectionActive({
+      protectedFlag: machine.floodSafe === true,
+      ...(machine.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: machine.floodProtectedThroughDay }),
+      ...(machine.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: machine.floodProtectedYearIndex }),
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
     drafts.push({
       assetId: machine.machineId,
       kind: 'machine',
@@ -3665,7 +3981,17 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
         serviceState === 'ok' ? 'get_machinery_status' : 'repair_machine',
       affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND.machine),
       pausedWorkOrderIds: [],
-      floodExposed: machine.floodSafe !== true,
+      floodExposed: !floodProtected,
+      ...(machine.floodSafe === undefined
+        ? {}
+        : {
+            floodProtected,
+            ...(machine.floodProtectedThroughDay === undefined
+              ? {}
+              : {
+                  floodProtectedThroughDay: machine.floodProtectedThroughDay,
+                }),
+          }),
     });
   }
   for (const structure of structures) {
@@ -3675,6 +4001,17 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
         : structure.condition < 100
           ? 'degraded'
           : 'ok';
+    const floodProtected = floodProtectionActive({
+      protectedFlag: structure.floodProtected === true,
+      ...(structure.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: structure.floodProtectedThroughDay }),
+      ...(structure.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: structure.floodProtectedYearIndex }),
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
     drafts.push({
       assetId: structure.id,
       kind: 'structure',
@@ -3684,7 +4021,17 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
         serviceState === 'ok' ? 'get_structure_status' : 'repair_structure',
       affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND.structure),
       pausedWorkOrderIds: [],
-      floodExposed: structure.floodProtected !== true,
+      floodExposed: !floodProtected,
+      ...(structure.floodProtected === undefined
+        ? {}
+        : {
+            floodProtected,
+            ...(structure.floodProtectedThroughDay === undefined
+              ? {}
+              : {
+                  floodProtectedThroughDay: structure.floodProtectedThroughDay,
+                }),
+          }),
     });
   }
   for (const asset of infrastructureAssets) {
@@ -3696,6 +4043,17 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
         : factor < 1
           ? 'degraded'
           : 'ok';
+    const floodProtected = floodProtectionActive({
+      protectedFlag: asset.floodProtected === true,
+      ...(asset.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: asset.floodProtectedThroughDay }),
+      ...(asset.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: asset.floodProtectedYearIndex }),
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
     const overdue = infrastructureOverdueDays(state, asset) > 0;
     drafts.push({
       assetId: asset.id,
@@ -3712,7 +4070,7 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
               : okToolForWatchKind(kind),
       affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND[kind]),
       pausedWorkOrderIds: [],
-      floodExposed: asset.floodProtected !== true,
+      floodExposed: !floodProtected,
       ...(asset.fieldId === undefined
         ? {}
         : { servesFieldIds: [asset.fieldId] }),
@@ -3725,9 +4083,7 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
       ...(asset.lastInspectedDay === undefined
         ? {}
         : { lastInspectedDay: asset.lastInspectedDay }),
-      ...(asset.floodProtected === undefined
-        ? {}
-        : { floodProtected: asset.floodProtected }),
+      ...(asset.floodProtected === undefined ? {} : { floodProtected }),
       ...(asset.floodProtectedThroughDay === undefined
         ? {}
         : { floodProtectedThroughDay: asset.floodProtectedThroughDay }),
@@ -3995,30 +4351,68 @@ function projectInfrastructureView(
     fallbackMinC: weatherView.tMinC,
   });
   const automationView = projectAutomationView(state);
+  const layUpWindow = machineLayUpWindowForState(state, seed ?? 'farmbench');
   return {
     derived: projectEnvironmentalDerived(state, weatherView),
     assetWatch: projectAssetWatch(state),
     automation: automationView,
-    machines: state.machinery.machines.map((machine) => ({
-      machineId: machine.machineId,
-      coldStartRiskPct: machine.coldStartRiskPct ?? 0,
-      laidUp: machine.laidUp === true,
-      freezing:
-        (machine as { freezing?: boolean }).freezing === true ||
-        (todayWeather !== undefined && todayWeather.tMinC < 0),
-      mudWorkHours: machine.mudWorkHours ?? 0,
-      condition: machine.condition,
-      grounded: machine.outOfService === true || machine.condition < 40,
-      available:
-        machine.laidUp !== true &&
-        machine.outOfService !== true &&
-        machine.condition >= 40,
-      layUpStructureId: machine.layUpStructureId ?? null,
-      readyTick: machine.readyTick,
-      ...(machine.outOfService === true || machine.condition < 40
-        ? { enablingTool: 'repair_machine' }
-        : {}),
-    })),
+    freezeWindow: {
+      freezing: layUpWindow.freezing,
+      basis: layUpWindow.basis,
+      daysUntilFreeze: layUpWindow.daysUntilFreeze,
+      freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+    },
+    machines: state.machinery.machines.map((machine) => {
+      const activeWorkOrderIds = state.workOrders
+        .filter(
+          (order) =>
+            order.machineId === machine.machineId &&
+            (order.status === 'active' || order.status === 'reserved'),
+        )
+        .map((order) => order.id);
+      const busy = activeWorkOrderIds.length > 0;
+      const covered = layUpCoverActive(state, machine, clock.yearIndex);
+      return {
+        machineId: machine.machineId,
+        coldStartRiskPct:
+          machine.fuelTankL !== undefined
+            ? coldStartFailureRisk(
+                machine.winterDiesel === true,
+                layUpWindow.freezing,
+              ) * 100
+            : machine.winterExposureEligible === true
+              ? sprayerWaterFreezeRisk(layUpWindow.freezing) * 100
+              : 0,
+        laidUp: machine.laidUp === true,
+        layUpProtected: covered,
+        idle: !busy && machine.laidUp !== true && machine.outOfService !== true,
+        busy,
+        activeWorkOrderIds,
+        freezing:
+          (machine as { freezing?: boolean }).freezing === true ||
+          layUpWindow.freezing,
+        freezingBasis: layUpWindow.basis,
+        daysUntilFreeze: layUpWindow.daysUntilFreeze,
+        freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+        mudWorkHours: machine.mudWorkHours ?? 0,
+        condition: machine.condition,
+        grounded: machine.outOfService === true || machine.condition < 40,
+        available:
+          machine.laidUp !== true &&
+          machine.outOfService !== true &&
+          machine.condition >= 40,
+        layUpStructureId: machine.layUpStructureId ?? null,
+        layUpThroughYearIndex: machine.layUpThroughYearIndex ?? null,
+        coldExposureCount: machine.coldExposureCount ?? 0,
+        coldExposureCap: MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
+        lastColdExposureYearIndex: machine.lastColdExposureYearIndex ?? null,
+        lastColdExposureDay: machine.lastColdExposureDay ?? null,
+        readyTick: machine.readyTick,
+        ...(machine.outOfService === true || machine.condition < 40
+          ? { enablingTool: 'repair_machine' }
+          : {}),
+      };
+    }),
     ...(state.dryingBatches === undefined
       ? {}
       : {
@@ -4092,6 +4486,18 @@ function projectInfrastructureView(
         ? {}
         : { floodProtectedYearIndex: structure.floodProtectedYearIndex }),
       cause: structure.cause ?? null,
+      // A grain bin's dust load is observable before any entry or cleanup.
+      ...(structure.capacityUnit === 'bu'
+        ? (() => {
+            const dust = storageDustStatus(state, structure.id);
+            return {
+              dustLoadPct: dust.dustLoadPct,
+              dustAdvisory: dust.advisory,
+              dustRefusal: dust.refusal,
+              lotCount: dust.lotCount,
+            };
+          })()
+        : {}),
       ...(structure.condition <= 20
         ? { enablingTool: 'repair_structure' }
         : {}),
@@ -4175,7 +4581,8 @@ function projectInfrastructureView(
               ? {}
               : { outageFuelCostCents: powerSeam.outageFuelCostCents }),
             maxOutageDays: MAX_OUTAGE_DAYS,
-            reportAgainExtends: false,
+            ...powerContinuitySummary(state),
+            reportAgainExtends: outageExtendBacked(state),
             ...(powerSeam.lastOutage === undefined
               ? {}
               : { lastOutage: powerSeam.lastOutage }),
@@ -4216,15 +4623,18 @@ function projectInfrastructureView(
         (lot) => lot.moisturePct !== undefined && lot.moisturePct !== null,
       )
       .map((lot) => {
+        // Score the lot's recorded grain atmosphere when present (the same
+        // basis the entry gates use), falling back to the day's air.
         const riskIndex = binDustFireRisk(
           lot,
-          weatherView.tMaxC,
-          weatherView.relativeHumidityPct,
+          lot.grainTemperatureC ?? weatherView.tMaxC,
+          lot.grainHumidityPct ?? weatherView.relativeHumidityPct,
         );
         return {
           lotId: lot.id,
           riskIndex,
           advisory: riskIndex > 40,
+          lossRisk: riskIndex > 60,
         };
       }),
     winterisation: {
@@ -4234,6 +4644,13 @@ function projectInfrastructureView(
       deadlineDay: WINTERISATION_DEADLINE_DAY,
       dueCount: state.fields.filter(
         (field) =>
+          hasIrrigationSystem({
+            ...(state.water === undefined ? {} : { water: state.water }),
+            fieldId: field.id,
+            ...(field.pivotUniformityPct === undefined
+              ? {}
+              : { pivotUniformityPct: field.pivotUniformityPct }),
+          }) &&
           winterisationStatus({
             ...(field.winterisedYearIndex === undefined
               ? {}
@@ -4260,6 +4677,120 @@ function projectInfrastructureView(
 // @lat: [[crops#Crops and soil#Yield and harvest#Observation and advisory views]]
 /** Cap on the settlement-derived limiters in one field explain block. */
 export const MAX_EXPLAIN_YIELD_LIMITERS = 8;
+
+/** Weather-driven anthesis band for one field's stand. */
+export interface FloweringProjectionObservation {
+  readonly predictedFloweringDay: number;
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+  readonly assumedGddPerDay: number;
+  readonly basis: string;
+  readonly advisory: true;
+}
+
+/**
+ * Weather-driven anthesis projection for a stand. Purpose: the planting-time
+ * `predictedFloweringDay` is a static plan; this samples the field's own GDD
+ * series from planting day and reports a p10/p50/p90 band so the agent can
+ * decide against the hot-day forecast before the flowering window closes.
+ */
+export function floweringProjectionFor(
+  field: FarmState['fields'][number],
+  state: FarmState,
+  seed: string | undefined,
+): FloweringProjectionObservation | undefined {
+  const stand = representativeFieldStand(field);
+  if (stand === undefined) return undefined;
+  const staticDay =
+    stand.predictedFloweringDay ??
+    predictedFloweringDayFor({
+      plantingDay: stand.plantingDay,
+      gddTarget: stand.gddTarget,
+    });
+  if (
+    stand.stage === 'flowering' ||
+    stand.stage === 'grain_fill' ||
+    stand.stage === 'mature' ||
+    stand.stage === 'failed'
+  ) {
+    return {
+      predictedFloweringDay: staticDay,
+      p10: staticDay,
+      p50: staticDay,
+      p90: staticDay,
+      assumedGddPerDay: CALIBRATED_DAILY_GDD,
+      basis: 'anthesis window reached or passed',
+      advisory: true,
+    };
+  }
+  if (seed === undefined) {
+    return {
+      predictedFloweringDay: staticDay,
+      p10: staticDay,
+      p50: staticDay,
+      p90: staticDay,
+      assumedGddPerDay: CALIBRATED_DAILY_GDD,
+      basis: 'fixed mean GDD/day from planting',
+      advisory: true,
+    };
+  }
+  const profile = fieldWeatherProfileForField(field);
+  const startOrdinal = absoluteRunDay(stand.plantingYear, stand.plantingDay);
+  const endOrdinal =
+    absoluteRunDay(
+      Math.max(state.clock.yearIndex, stand.plantingYear),
+      Math.max(state.clock.day, stand.plantingDay),
+    ) + 365;
+  const length = Math.max(1, endOrdinal - startOrdinal + 1);
+  const series = Array.from({ length }, (_, index) => {
+    const ordinal = startOrdinal + index;
+    const yearIndex = Math.floor(ordinal / 365);
+    const day = (ordinal % 365) + 1;
+    const weather = weatherForField({
+      seed,
+      ...(state.climate === undefined ? {} : { climate: state.climate }),
+      yearIndex,
+      day,
+      fieldId: field.id,
+      profile,
+    });
+    return gddForDay(
+      stand.baseTempC,
+      weather.tMinC,
+      weather.tMaxC,
+      stand.upperTempC,
+    );
+  });
+  const samples = [0.85, 1, 1.15].map((scale) =>
+    series.map((value) => value * scale),
+  );
+  const projection = projectedAnthesisDayPercentiles({
+    plantingDay: stand.plantingDay,
+    gddTarget: stand.gddTarget,
+    gddSamples: samples,
+  });
+  if (projection === null) {
+    return {
+      predictedFloweringDay: staticDay,
+      p10: staticDay,
+      p50: staticDay,
+      p90: staticDay,
+      assumedGddPerDay: CALIBRATED_DAILY_GDD,
+      basis: 'fixed mean GDD/day from planting',
+      advisory: true,
+    };
+  }
+  return {
+    predictedFloweringDay: projection.p50,
+    p10: projection.p10,
+    p50: projection.p50,
+    p90: projection.p90,
+    assumedGddPerDay: CALIBRATED_DAILY_GDD,
+    basis: 'weather-driven GDD sample from planting (0.85x/1.0x/1.15x)',
+    advisory: true,
+  };
+}
 
 /** Resolve handling profiles from the bound run catalog, static JSON as fallback. */
 function grainHandlingProfiles(): GrainHandlingCatalog['profiles'] {
@@ -4325,6 +4856,7 @@ export function harvestExplainView(
     seed,
     drydownRateOverride,
     state.climate,
+    field,
   );
   const overNOverlay = excessNitrogenHarvestOverlay({
     cropId,
@@ -4392,16 +4924,20 @@ export function harvestExplainView(
           daysDelayed,
           baseLossPct: HARVEST_BASE_LOSS_PCT,
         });
-  const biologicalYieldPerAcre = biologicalYield(
-    settlementStand.yieldPotentialPerAcre,
-    settlementStand.cumulativeQuality,
-  );
+  const biologicalYieldPerAcre =
+    biologicalYield(
+      settlementStand.yieldPotentialPerAcre,
+      settlementStand.cumulativeQuality,
+    ) * harvestFloweringHeatFactor(settlementStand);
   const calibratedShatterFactor = harvestShatterFactor({
     cropId,
     harvestMoisturePct,
     daysDelayed,
     biologicalYieldPerAcre,
     isProduceHarvest,
+    ...(settlementStand.shatterPct === undefined
+      ? {}
+      : { standingShatterPct: settlementStand.shatterPct }),
   });
   const harvestedYieldPerAcre = harvestedYield(
     biologicalYieldPerAcre,
@@ -4420,6 +4956,12 @@ export function harvestExplainView(
     clock.yearIndex,
     clock.day,
   );
+  const harvestSmokeIndex =
+    effectiveWorkWindowSmokeIndex(state, clock.ticks) ?? 0;
+  const harvestDroughtActive = droughtActiveForState(state, clock);
+  const harvestDroughtSeverity = harvestDroughtActive
+    ? droughtSeverityForState(state)
+    : 0;
   const rawHarvestPollination = canonicalPollinationFactor({
     cropId,
     effectiveHives:
@@ -4430,6 +4972,17 @@ export function harvestExplainView(
     tMaxC: harvestWeather.tMaxC,
     windMs: harvestWeather.windMs,
     precipMm: harvestWeather.precipMm,
+    smokeIndex: harvestSmokeIndex,
+    droughtSeverity: harvestDroughtSeverity,
+    floweringHeatFactor: (() => {
+      const harvestHeatGroup = floweringHeatGroup(cropId);
+      return harvestHeatGroup === undefined
+        ? 1
+        : floweringHeatRecordedFactor(
+            harvestHeatGroup.crop,
+            field.cropStand?.floweringHotDays ?? 0,
+          );
+    })(),
   });
   const harvestPollination =
     cropId === 'potato' || cropId === 'sugar_beet'
@@ -4453,6 +5006,30 @@ export function harvestExplainView(
     'cropStand.cumulativeQuality (biologicalYield input)',
   );
   pushLimiter(
+    'crusting',
+    settlementStand.crustLossPct !== undefined
+      ? Math.min(1, Math.max(0, settlementStand.crustLossPct / 100))
+      : settlementStand.emergedPlantsPerAcre !== undefined &&
+          settlementStand.targetPlantsPerAcre !== undefined &&
+          settlementStand.targetPlantsPerAcre > 0
+        ? Math.min(
+            1,
+            Math.max(
+              0,
+              1 -
+                settlementStand.emergedPlantsPerAcre /
+                  settlementStand.targetPlantsPerAcre,
+            ),
+          )
+        : 0,
+    'crop-zones.ts#cropWeatherStressForStand',
+  );
+  pushLimiter(
+    'flowering-heat',
+    1 - harvestFloweringHeatFactor(settlementStand),
+    'crop-zones.ts#harvestFloweringHeatFactor',
+  );
+  pushLimiter(
     'harvest-moisture-loss',
     harvestLossPct / 100,
     'harvest-moisture.ts#moistureCoupledHarvestLossPct',
@@ -4467,7 +5044,10 @@ export function harvestExplainView(
     1 - quality.valueFactor,
     'crop-quality.ts#harvestQualityOverlay',
   );
-  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
+  const latestSoilTest = latestAvailableSoilTest(
+    field.soilTests,
+    clock,
+  )?.availableAt;
   const gradingFactor = soilGradingQualityFactor({
     soilClass: undefined,
     compaction: field.compaction ?? 0,
@@ -4500,7 +5080,7 @@ export function harvestExplainView(
             clockDay: clock.day,
           }),
         }),
-    waterFilledPoreSpace: dynamicWaterFilledPoreSpace(field.soil),
+    waterFilledPoreSpace: plantAvailableWaterFraction(field.soil),
     saturation: field.soil.saturation,
   });
   pushLimiter(
@@ -4811,13 +5391,15 @@ function fieldRiskProjection(
 function fieldPhiClock(
   state: FarmState,
   field: FarmState['fields'][number],
-): {
-  readonly productId: string;
-  readonly phiDays: number;
-  readonly opensYearIndex: number;
-  readonly opensDay: number;
-  readonly opensInDays: number;
-} | undefined {
+):
+  | {
+      readonly productId: string;
+      readonly phiDays: number;
+      readonly opensYearIndex: number;
+      readonly opensDay: number;
+      readonly opensInDays: number;
+    }
+  | undefined {
   let latest:
     | {
         readonly productId: string;
@@ -4840,9 +5422,7 @@ function fieldPhiClock(
     if (label === undefined) continue;
     const appliedAt = clockAtTick(order.lastProgressTick);
     const opensOrdinal =
-      appliedAt.yearIndex * DAYS_PER_CROP_YEAR +
-      appliedAt.day +
-      label.phiDays;
+      appliedAt.yearIndex * DAYS_PER_CROP_YEAR + appliedAt.day + label.phiDays;
     if (latest === undefined || opensOrdinal > latest.opensOrdinal) {
       latest = {
         productId: order.effectData.productId,
@@ -4908,11 +5488,24 @@ function projectFieldBlocks(
   state: FarmState,
   seed: ObservationOptions['seed'],
   weatherView: ReturnType<typeof projectWeatherView>,
+  climateCatalog?: ClimateCatalog,
 ) {
   const { clock } = state;
   const droughtSeverity = droughtSeverityForState(state);
   return state.fields
-    .map((field) => {
+    .map((rawField) => {
+      // The default realism farm keeps the stand on `field.zones[]`; shadow the
+      // field with a representative zone stand so every crop block, explain
+      // limiter and alert reflects the real zoned stand.
+      const zoneStand = representativeFieldStand(rawField);
+      const field =
+        rawField.cropStand === undefined && zoneStand !== undefined
+          ? {
+              ...rawField,
+              cropStand: zoneStand,
+              gddAccrued: zoneStand.gddAccrued,
+            }
+          : rawField;
       // An absent crust/erosion/replant seam is "not reported", never a
       // measured zero or false. Publishing them as 0/false hid missing data.
       const notReported: string[] = [];
@@ -4970,8 +5563,7 @@ function projectFieldBlocks(
             )
             .sort(
               (left, right) =>
-                (right.lastProgressTick ?? 0) -
-                (left.lastProgressTick ?? 0),
+                (right.lastProgressTick ?? 0) - (left.lastProgressTick ?? 0),
             )
             .slice(0, 12);
           if (sprays.length === 0) return {};
@@ -5008,8 +5600,8 @@ function projectFieldBlocks(
           : {
               frostGuard: {
                 ordinal: field.frostGuardOrdinal,
-                yearIndex: Math.floor(field.frostGuardOrdinal / 365),
-                day: (field.frostGuardOrdinal % 365) + 1,
+                yearIndex: Math.floor((field.frostGuardOrdinal - 1) / 365),
+                day: ((field.frostGuardOrdinal - 1) % 365) + 1,
                 survivalFactor: field.frostGuardSurvivalFactor ?? 1,
                 armed: frostGuardActiveOn(
                   field.frostGuardOrdinal,
@@ -5332,6 +5924,19 @@ function projectFieldBlocks(
                   afterPick,
                   cropId,
                 ),
+                // Discoverable pick hint: a text-only agent can link the
+                // stone-risk read to the work-order operation and the machine
+                // capability the pass needs.
+                stonePick: {
+                  enablingTool: 'start_work_order',
+                  operation: 'stone_pick',
+                  requiredMachineCapability: 'stone_pick',
+                  requiredMachineKind: 'stone_picker',
+                  machineOwned: state.machinery.machines.some(
+                    (machine) => machine.equipmentId === 'stone_picker',
+                  ),
+                  picksOneLoadClass: true,
+                },
               };
             })()),
         ...(field.plantBackUntilDay === undefined
@@ -5426,15 +6031,18 @@ function projectFieldBlocks(
                 burstRepairEnablingTool: 'repair_burst_pipe',
               };
         })(),
-        trafficabilityReason: soilTrafficabilityReason(field.soil),
+        trafficabilityReason: fieldTrafficabilityReason(state, field),
         ...(() => {
           const wearContext = {
             waterFraction:
               field.soil.fieldCapacityMm > 0
                 ? field.soil.waterMm / field.soil.fieldCapacityMm
                 : undefined,
+            plantAvailableWaterFraction: plantAvailableWaterFraction(
+              field.soil,
+            ),
             temperatureC: field.soil.temperatureC,
-            trafficabilityReason: soilTrafficabilityReason(field.soil),
+            trafficabilityReason: fieldTrafficabilityReason(state, field),
           };
           return {
             workWearMultiplier: weatherWearMultiplier(wearContext),
@@ -5532,9 +6140,7 @@ function projectFieldBlocks(
         trafficabilityMaxWfps: TRAFFICABILITY_MAX_WFPS,
         trafficabilityMaxWaterFraction:
           TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION,
-        ...(irrigationAdvice === undefined
-          ? {}
-          : { irrigationAdvice }),
+        ...(irrigationAdvice === undefined ? {} : { irrigationAdvice }),
         ...(phiClock === undefined ? {} : { phiClock }),
         ...(() => {
           const records = field.scoutingHistory ?? [];
@@ -5611,24 +6217,16 @@ function projectFieldBlocks(
               };
         })(),
         ...(() => {
-          const slopePct = field.soilClass.startsWith('C')
-            ? 6
-            : field.soilClass.startsWith('B')
-              ? 3
-              : 1;
-          const coverPct =
-            (field.cropStand === undefined ? 0.1 : 0.6) +
-            Math.min(0.2, (field.residueKgHa ?? 0) / 20000);
-          const runoff = phosphorusPotassiumRunoffKgHa({
-            phosphorusKgHa: field.soil.phosphorusKgHa,
-            potassiumKgHa: field.soil.potassiumKgHa,
-            precipMm: weatherView.precipMm,
-            slopePct,
-            coverPct,
+          const runoff = runoffForField({
+            field,
+            precipMm: runoffDepthForEvent({ precipMm: weatherView.precipMm }),
           });
           return {
             runoffPKgHa: Math.round(runoff.phosphorusKgHa * 100) / 100,
             runoffKKgHa: Math.round(runoff.potassiumKgHa * 100) / 100,
+            ...(field.lastNightlySoilLoss === undefined
+              ? {}
+              : { lastNightlySoilLoss: field.lastNightlySoilLoss }),
           };
         })(),
         tileInstalled: field.drainage?.tileInstalled ?? false,
@@ -5658,7 +6256,10 @@ function projectFieldBlocks(
           field.drainage === undefined
             ? 0
             : Math.round(
-                effectiveDrainageCoefficientMmPerDay(field.drainage) * 10,
+                effectiveDrainageCoefficientMmPerDay(
+                  field.drainage,
+                  clock.day,
+                ) * 10,
               ) / 10,
         waterwayConditionPct: Math.round(
           (field.drainage?.waterwayCondition ?? 1) * 100,
@@ -5692,6 +6293,14 @@ function projectFieldBlocks(
               clock.day,
             ) * 10,
           ) / 10,
+        amesAnchorGapMm:
+          Math.round(
+            amesAnchorGapForSeason(
+              (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
+              clock.day,
+            ) * 10,
+          ) / 10,
+        anchorBasis: 'live-normal-805mm' as const,
         solarMjToday: weatherView.solarMj,
         soilTexture: field.soil.texture,
         fieldCapacityMm: field.soil.fieldCapacityMm,
@@ -5733,7 +6342,7 @@ function projectFieldBlocks(
                   0,
                   (field as { rainMmLast24h?: number }).rainMmLast24h ?? 0,
                 )
-              : effectiveDrainageCoefficientMmPerDay(field.drainage);
+              : effectiveDrainageCoefficientMmPerDay(field.drainage, clock.day);
           const leachingKgHa = nitrateLeachingKgHa({
             nitrateNitrogenKgHa: Math.max(0, soil.nitrateNitrogenKgHa),
             drainageMm,
@@ -5761,28 +6370,55 @@ function projectFieldBlocks(
         })(),
         ...(field.greenhouseClimate === undefined
           ? {}
-          : {
-              greenhouse: {
-                humidityPct: field.greenhouseClimate.humidityPct,
-                mode: field.greenhouseClimate.mode,
-                setpointC: field.greenhouseClimate.setpointC,
-                targetHumidityPct:
-                  field.greenhouseClimate.targetHumidityPct ?? 70,
-                degreeHours: field.greenhouseClimate.degreeHours,
-                stickyCount: field.greenhouseClimate.stickyCount,
-                beneficialReleases: field.greenhouseClimate.beneficialReleases,
-                diseaseFactor: greenhouseDiseaseFactor({
-                  humidityPct: field.greenhouseClimate.humidityPct,
-                  beneficialReleases:
-                    field.greenhouseClimate.beneficialReleases,
-                }),
-                enablingTool:
-                  field.greenhouseClimate.stickyCount >=
-                  STICKY_PEST_ALERT_THRESHOLD
-                    ? 'manage_greenhouse action=beneficials'
-                    : 'manage_greenhouse action=climate',
-              },
-            }),
+          : (() => {
+              const climate = field.greenhouseClimate;
+              const weatherSeed = seed ?? 'farmbench';
+              const weather =
+                weatherForStateRead({
+                  seed: weatherSeed,
+                  climate: state.climate,
+                  yearIndex: clock.yearIndex,
+                  day: clock.day,
+                  events: state.events,
+                  tick: clock.ticks,
+                  ...(climateCatalog === undefined ? {} : { climateCatalog }),
+                }) ?? dailyWeather(weatherSeed, clock.day);
+              const coverShare =
+                field.protectedStructure === undefined
+                  ? 1
+                  : protectedCoverShare(field);
+              const diseaseFactor =
+                1 +
+                (greenhouseDiseaseFactor({
+                  humidityPct: climate.humidityPct,
+                  beneficialReleases: climate.beneficialReleases,
+                }) -
+                  1) *
+                  coverShare;
+              return {
+                greenhouse: {
+                  humidityPct: climate.humidityPct,
+                  mode: climate.mode,
+                  setpointC: climate.setpointC,
+                  targetHumidityPct: climate.targetHumidityPct ?? 70,
+                  degreeHours: climate.degreeHours,
+                  stickyCount: climate.stickyCount,
+                  beneficialReleases: climate.beneficialReleases,
+                  fault: climate.fault ?? null,
+                  energyRateCentsPerNight: greenhouseEnergyRateForDay(
+                    weatherSeed,
+                    clock.day,
+                    climate,
+                    weather,
+                  ),
+                  diseaseFactor,
+                  enablingTool:
+                    climate.stickyCount >= STICKY_PEST_ALERT_THRESHOLD
+                      ? 'manage_greenhouse action=beneficials'
+                      : 'manage_greenhouse action=climate',
+                },
+              };
+            })()),
         sprayStop: (() => {
           const window = assessWorkWindow(state, field.trafficable);
           const drift = sprayDriftDecision({
@@ -5800,7 +6436,8 @@ function projectFieldBlocks(
           )
             .map((productId) => CROP_PROTECTION_LABELS[productId])
             .filter(
-              (label): label is NonNullable<typeof label> => label !== undefined,
+              (label): label is NonNullable<typeof label> =>
+                label !== undefined,
             );
           const requiredBufferM = Math.max(
             0,
@@ -5855,6 +6492,9 @@ function projectFieldBlocks(
                       ...(state.climate === undefined
                         ? {}
                         : { climate: state.climate }),
+                      ...(climateCatalog === undefined
+                        ? {}
+                        : { climateCatalog }),
                     },
                   }),
                 }),
@@ -5893,6 +6533,8 @@ function projectFieldBlocks(
             day: clock.day,
             fieldId: field.id,
             profile,
+            events: state.events,
+            tick: clock.ticks,
           });
           const forecast = forecastWeatherWithConfidence(
             seed,
@@ -5906,6 +6548,8 @@ function projectFieldBlocks(
                 ? {}
                 : { climate: state.climate }),
               yearIndex: clock.yearIndex,
+              events: state.events,
+              tick: clock.ticks,
             },
           );
           const point = forecast.point;
@@ -5990,9 +6634,18 @@ function projectFieldBlocks(
             ...(stand.floweringHotDays === undefined
               ? {}
               : { floweringHotDays: stand.floweringHotDays }),
-            ...(stand.predictedFloweringDay === undefined
-              ? {}
-              : { predictedFloweringDay: stand.predictedFloweringDay }),
+            ...(() => {
+              const projection = floweringProjectionFor(field, state, seed);
+              if (projection === undefined) {
+                return stand.predictedFloweringDay === undefined
+                  ? {}
+                  : { predictedFloweringDay: stand.predictedFloweringDay };
+              }
+              return {
+                predictedFloweringDay: projection.predictedFloweringDay,
+                floweringProjection: projection,
+              };
+            })(),
             // Projected maturity vs the published fall frost window, so the
             // field payload carries the frost-escape margin instead of making
             // the desk re-derive it.
@@ -6265,23 +6918,64 @@ export function herdClimateProjection(input: {
   readonly tMinC: number;
   readonly relativeHumidityPct: number;
   readonly windMs: number;
+  readonly speciesId?: string;
+  readonly shelterKind?: string;
+  readonly airflowHours?: number;
+  readonly densityRatio?: number;
+  readonly waterAvailable?: boolean;
 }) {
   const thi = heatStressIndex(input.tMaxC, input.relativeHumidityPct);
   const windChillC = coldStressIndex(input.tMinC, input.windMs);
+  const heatFactor = heatFactoredForProjection(input);
   return {
     thi,
     windChillC,
-    heatDanger: heatStressDanger(
-      input.tMaxC,
-      input.relativeHumidityPct,
-    ),
+    heatDanger: heatStressDanger(input.tMaxC, input.relativeHumidityPct),
     coldDanger: stressIsDangerous(windChillC, 'cold'),
     thermalThreshold: heatStressThresholdForHumidity(input.relativeHumidityPct),
     // The ceiling the intake and fertility curves reach, published so a desk
     // can show the full heat band, not only its onset.
     heatCeilingC: HEAT_BANDS.intakeFloorC,
     heatFertilityCeilingC: HEAT_BANDS.fertilityFloorC,
+    // Current intake factor the tick will apply to this herd today, so the
+    // Animals desk can reconcile rations and water against the heat rule.
+    heatIntakeFactor: heatFactor,
+    thermalFactor: heatFactor,
   };
+}
+
+function heatFactoredForProjection(input: {
+  readonly tMaxC: number;
+  readonly relativeHumidityPct: number;
+  readonly speciesId?: string;
+  readonly shelterKind?: string;
+  readonly airflowHours?: number;
+  readonly densityRatio?: number;
+  readonly waterAvailable?: boolean;
+}): number {
+  if (input.speciesId === undefined) {
+    return heatIntakeFactor({
+      tMaxC: input.tMaxC,
+      relativeHumidityPct: input.relativeHumidityPct,
+    });
+  }
+  return heatFactorForHerd({
+    speciesId: input.speciesId,
+    tMaxC: input.tMaxC,
+    relativeHumidityPct: input.relativeHumidityPct,
+    ...(input.airflowHours === undefined
+      ? {}
+      : { airflowHours: input.airflowHours }),
+    ...(input.densityRatio === undefined
+      ? {}
+      : { densityRatio: input.densityRatio }),
+    ...(input.waterAvailable === undefined
+      ? {}
+      : { waterAvailable: input.waterAvailable }),
+    ...(input.shelterKind === undefined
+      ? {}
+      : { shelterKind: input.shelterKind }),
+  }).factor;
 }
 
 function projectHerdBlocks(
@@ -6289,6 +6983,7 @@ function projectHerdBlocks(
   todayWeather: DailyWeather | undefined,
   weatherView: ReturnType<typeof projectWeatherView>,
   seed: ObservationOptions['seed'],
+  climateCatalog?: ClimateCatalog,
 ) {
   const { clock } = state;
   const clockOrdinal = clock.yearIndex * 365 + clock.day;
@@ -6317,6 +7012,45 @@ function projectHerdBlocks(
             };
       })(),
       head: herd.head,
+      ...(() => {
+        const parasite = parasiteLoadForHerd(state, herd);
+        const daysToClean = parasiteDaysToClean(parasite.load);
+        return {
+          ...(herd.paddockId === undefined
+            ? {}
+            : { paddockId: herd.paddockId }),
+          ...(herd.lastGrazeDay === undefined
+            ? {}
+            : { lastGrazeDay: herd.lastGrazeDay }),
+          ...(herd.lastGrazeYearIndex === undefined
+            ? {}
+            : { lastGrazeYearIndex: herd.lastGrazeYearIndex }),
+          ...(herd.lastGrazeDay === undefined ||
+          herd.lastGrazeYearIndex === undefined
+            ? {}
+            : {
+                daysSinceGraze: Math.max(
+                  0,
+                  clockOrdinal -
+                    (herd.lastGrazeYearIndex * 365 + herd.lastGrazeDay),
+                ),
+              }),
+          ...(parasite.paddockId === null
+            ? {}
+            : {
+                paddockParasiteLoad: parasite.load,
+                paddockParasiteDaysToClean: daysToClean,
+                paddockParasiteBand:
+                  daysToClean === 0
+                    ? ('clean' as const)
+                    : daysToClean <= 7
+                      ? ('low' as const)
+                      : daysToClean <= PADDOCK_REST_DAYS_REQUIRED
+                        ? ('moderate' as const)
+                        : ('high' as const),
+              }),
+        };
+      })(),
       premisesId: herd.premisesId ?? `PREM-${herd.id}`,
       ...(herd.feedReserveKg === undefined
         ? {}
@@ -6344,7 +7078,12 @@ function projectHerdBlocks(
               );
         const capacityHead =
           housing?.capacityHead ?? HERD_HOUSING_CAPS[herd.speciesId];
-        return capacityHead === undefined ? {} : { capacityHead };
+        return {
+          housingId: herd.housingId ?? null,
+          housing: herd.housing ?? 'confined',
+          shelterKind: herd.shelterKind ?? null,
+          ...(capacityHead === undefined ? {} : { capacityHead }),
+        };
       })(),
       ...(herd.poultryCycle === undefined
         ? {}
@@ -6380,9 +7119,27 @@ function projectHerdBlocks(
             tMinC: weatherView.tMinC,
             relativeHumidityPct: weatherView.relativeHumidityPct,
             windMs: weatherView.windMs,
+            speciesId: herd.speciesId,
+            ...(herd.shelterKind === undefined
+              ? {}
+              : { shelterKind: herd.shelterKind }),
+            ...(herd.ventilationAirflowHours === undefined
+              ? {}
+              : { airflowHours: herd.ventilationAirflowHours }),
+            densityRatio:
+              (HERD_HOUSING_CAPS[herd.speciesId] ?? 100) > 0
+                ? herd.head / (HERD_HOUSING_CAPS[herd.speciesId] ?? 100)
+                : 0,
+            waterAvailable: (herd.waterReserveL ?? 0) > 0,
           })),
       ...(() => {
-        const frozen = herd.waterQuality?.frozenFraction;
+        // Publish the current day's computed freeze share (same authority as
+        // the tick), not only the value persisted by the last Night.
+        const heatedNow = stockWaterHeated(state, herd, state.clock.day);
+        const frozen =
+          todayWeather === undefined
+            ? herd.waterQuality?.frozenFraction
+            : waterFreezeFraction(weatherView.tMinC, heatedNow);
         const quality = herd.waterQuality?.qualityScore ?? 1;
         const drinkable =
           frozen === undefined
@@ -6401,7 +7158,7 @@ function projectHerdBlocks(
               }),
           // One heater authority: the trough is effective only when the
           // shared stock-water round would treat it as heated.
-          ...(stockWaterHeated(state, herd, state.clock.day)
+          ...(heatedNow
             ? { heaterEffective: true }
             : herd.waterQuality?.heated === undefined
               ? {}
@@ -6413,17 +7170,14 @@ function projectHerdBlocks(
       })(),
       ...(() => {
         const newborns = herd.colostrum?.newborns;
-        const beddingDay = herd.care?.lastBeddingDay;
-        const daysSinceBedding =
-          beddingDay === undefined ? null : clock.day - beddingDay;
-        const beddingDry =
-          daysSinceBedding === null
-            ? undefined
-            : daysSinceBedding <= BEDDING_DRY_DAYS;
+        const newbornHead = Math.max(newborns ?? 0, herd.newbornHead ?? 0);
+        const daysSinceBedding = beddingAgeDays(herd, clockOrdinal);
+        const beddingDry = beddingDryFor(herd, clockOrdinal);
         const beddingStale =
-          daysSinceBedding === null
-            ? undefined
-            : daysSinceBedding > BEDDING_DRY_DAYS;
+          daysSinceBedding === null || daysSinceBedding > BEDDING_DRY_DAYS;
+        const newbornAge = newbornAgeDaysFor(herd, clockOrdinal);
+        const newbornPresent =
+          newbornHead > 0 || (newbornAge !== undefined && newbornAge <= 7);
         const coldWet =
           todayWeather === undefined
             ? undefined
@@ -6431,18 +7185,28 @@ function projectHerdBlocks(
                 ...(herd.shelterKind === undefined
                   ? {}
                   : { shelterKind: herd.shelterKind }),
-                ...(beddingDry === undefined ? {} : { beddingDry }),
+                beddingDry,
                 tMinC: weatherView.tMinC,
                 precipMm: weatherView.precipMm,
-                newborn: newborns !== undefined && newborns > 0,
+                windMs: weatherView.windMs,
+                newborn: newbornPresent,
               });
+        const creepAdequate =
+          herd.speciesId !== 'swine' || herd.creepZoneWarmed === true;
         return {
-          ...(newborns === undefined ? {} : { newbornHead: newborns }),
-          ...(beddingDry === undefined ? {} : { beddingDry }),
-          ...(beddingStale === undefined ? {} : { beddingStale }),
+          ...(newbornHead > 0 ? { newbornHead } : {}),
+          beddingDry,
+          beddingStale,
+          coldWetExposure: coldWet?.code === 'COLD_WET_RISK',
+          newbornColdWetRisk:
+            coldWet?.code === 'COLD_WET_RISK' && newbornPresent,
           ...(coldWet === undefined
             ? {}
             : { coldWetRisk: coldWet.code === 'COLD_WET_RISK' }),
+          ...(herd.creepZoneWarmed === undefined
+            ? {}
+            : { creepZoneWarmed: herd.creepZoneWarmed }),
+          creepAdequate,
         };
       })(),
       ...(herd.speciesId === 'feedlot'
@@ -6456,18 +7220,22 @@ function projectHerdBlocks(
         : {}),
       ...(herd.speciesId === 'dairy_cow'
         ? (() => {
-            const cooler = (
-              herd as {
-                readonly cooler?: {
-                  capacityCPerTick: number;
-                  working: boolean;
-                };
-              }
-            ).cooler;
+            const boundTank =
+              herd.tankMachineId === undefined
+                ? undefined
+                : state.machinery.machines.find(
+                    (candidate) => candidate.machineId === herd.tankMachineId,
+                  );
+            const cooler = coolerForHerdWithTank({
+              herd: herd as { readonly cooler?: HerdCoolerState },
+              ...(boundTank === undefined ? {} : { tank: boundTank }),
+              yearIndex: clock.yearIndex,
+              day: clock.day,
+            });
             const hold = milkHoldStatus(herd, clock.ticks);
             return {
-              coolerWorking: cooler?.working ?? true,
-              coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
+              coolerWorking: cooler.working,
+              coolerCapacityCPerTick: cooler.capacityCPerTick,
               dumpShare: bulkTank.dumpShare,
               tankTargetC: TANK_TEMP_TARGET_C,
               tankSafeMaxC: TANK_TEMP_SAFE_MAX_C,
@@ -6546,12 +7314,29 @@ function projectHerdBlocks(
       ...(() => {
         const risk = riskViews.find((view) => view.herdId === herd.id);
         if (risk === undefined) return {};
+        const densityRatio =
+          herd.head / Math.max(1, HERD_HOUSING_CAPS[herd.speciesId] ?? 100);
         return {
+          predationEnrolled: risk.enrolled,
           predationRiskBand: risk.riskBand,
           predationProtectionPct: risk.protection.avoidedRiskPct,
           predationRecoverySteps: risk.recovery.steps.map((step) => step.code),
           daysToPeak: risk.daysToPeak,
           historicalEvents: herd.predation?.events.length ?? 0,
+          predationIntroductionMultiplier:
+            predationIntroductionMultiplier(herd),
+          predationDiseaseAnnualRiskPct:
+            Math.round(
+              annualDiseaseRisk({
+                densityRatio,
+                ranging: herd.housing === 'range',
+                introductionMultiplier: predationIntroductionMultiplier(herd),
+              }) * 1000,
+            ) / 10,
+          predationLossCents: herd.predationLossCents ?? 0,
+          realizedLossCents: herd.realizedLossCents ?? 0,
+          predationLossWindow7Cents: predationLossWindowCents(herd, clock, 7),
+          predationLossWindow30Cents: predationLossWindowCents(herd, clock, 30),
         };
       })(),
       droughtForageFactor: droughtForageFactor(
@@ -6577,6 +7362,7 @@ function projectHerdBlocks(
           climate: state.climate,
           yearIndex: nextPickup.dueYearIndex ?? clock.yearIndex,
           day: nextPickup.dueDay,
+          ...(climateCatalog === undefined ? {} : { climateCatalog }),
         });
         if (forecast === undefined) return {};
         return {
@@ -6674,26 +7460,30 @@ function projectHerdBlocks(
 function projectApiaryBlocks(
   state: FarmState,
   weatherView: ReturnType<typeof projectWeatherView>,
+  seed?: string | undefined,
 ): readonly ApiaryObservation[] {
   const { clock } = state;
   const droughtActive = droughtActiveForState(state, clock);
   const droughtSeverity = droughtSeverityForState(state);
-  const cutFields = state.fields
-    .filter((field) => field.lastForageCutDay !== undefined)
-    .sort((left, right) => {
-      const leftOrdinal =
-        (left.lastForageCutYearIndex ?? clock.yearIndex) * 365 +
-        (left.lastForageCutDay ?? 0);
-      const rightOrdinal =
-        (right.lastForageCutYearIndex ?? clock.yearIndex) * 365 +
-        (right.lastForageCutDay ?? 0);
-      return rightOrdinal - leftOrdinal || compareCodeUnits(left.id, right.id);
-    });
-  const nectarField = cutFields[0] ?? state.fields[0];
-  const nectarWindow =
-    nectarField === undefined
-      ? undefined
-      : fieldNectarWindow(nectarField, clock);
+  const { smokeIndex: weatherSmokeIndex, ...weatherWithoutSmoke } = weatherView;
+  const apiaryWeatherView =
+    weatherSmokeIndex === null || weatherSmokeIndex === undefined
+      ? weatherWithoutSmoke
+      : { ...weatherWithoutSmoke, smokeIndex: weatherSmokeIndex };
+  const apiaryRules =
+    observationCatalogBundle()?.apiary.colony ?? shippedApiaryCatalog.colony;
+  const nectarSeason = nectarSeasonView({
+    day: clock.day,
+    startDay: apiaryRules.nectar_season_start_day,
+    endDay: apiaryRules.nectar_season_end_day,
+    dailyNectarFlowKg: apiaryRules.daily_nectar_flow_kg,
+  });
+  const inNectarSeason = inSeasonWindow(
+    clock.day,
+    apiaryRules.nectar_season_start_day,
+    apiaryRules.nectar_season_end_day,
+  );
+  const fieldById = new Map(state.fields.map((field) => [field.id, field]));
   const exposedDistances = (state.neighbours ?? [])
     .filter(
       (neighbour) =>
@@ -6712,12 +7502,66 @@ function projectApiaryBlocks(
   const seamFieldByColony = new Map(
     (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam.fieldId]),
   );
+  const seamByColony = new Map(
+    (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam]),
+  );
   return state.apiary.map((entry) => {
-    const water = colonyWaterObservation(entry.colony);
+    const seam = seamByColony.get(entry.colony.id);
+    const landscape = hiveSitingLandscape(state, seam, entry.placement);
+    const assessment = assessHiveSiting(landscape.siteKind, {
+      ...(nearestTargetDistanceKm === null
+        ? {}
+        : { neighbourDistanceKm: nearestTargetDistanceKm }),
+      featureFactor: landscape.featureFactor,
+    });
+    const water = colonyWaterObservation(entry.colony, {
+      tMaxC: weatherView.tMaxC,
+      droughtSeverity: droughtActive ? droughtSeverity : 0,
+    });
+    const seamFieldId = seamFieldByColony.get(entry.colony.id);
+    const seamField =
+      seamFieldId === undefined ? undefined : fieldById.get(seamFieldId);
+    const colonyBloom = apiaryColonyBloom({
+      ...(seamFieldId === undefined ? {} : { seamFieldId }),
+      fields: state.fields,
+      day: clock.day,
+      clockOrdinal: clock.yearIndex * 365 + clock.day,
+      inNectarSeason,
+    });
+    const nectarWindow: NectarWindowReadout =
+      seamField === undefined
+        ? {
+            bloomActive: colonyBloom.blooming,
+            cutBlackoutUntilDay: null,
+            cutBlackoutUntilYearIndex: null,
+            basis:
+              colonyBloom.source === 'outside_nectar_season'
+                ? 'outside the nectar season'
+                : colonyBloom.blooming
+                  ? 'wildflower bloom calendar'
+                  : 'outside calibrated wildflower bloom windows',
+            enablingTool: 'manage_bees',
+          }
+        : fieldNectarWindow(seamField, clock);
     const exposureFactor = driftExposureForPlacement(
       entry.placement,
       nearestTargetDistanceKm ?? undefined,
     );
+    // Coordination state for the field this colony is linked to: what the
+    // agent needs after `manage_sprayer action=notify` to confirm coverage
+    // without re-booking a spray. An unseamed colony falls back to the field
+    // currently being sprayed, since that is the hazard in flight.
+    const activeSprayFieldId = state.workOrders.find(
+      (order) => order.operation === 'spray' && order.status === 'active',
+    )?.fieldId;
+    const noticeFieldId = seamFieldId ?? activeSprayFieldId;
+    const noticeDaysRemaining =
+      noticeFieldId === undefined
+        ? null
+        : pollinatorNoticeDaysRemaining(state, noticeFieldId, clock);
+    const sprayInFlight =
+      activeSprayFieldId !== undefined &&
+      (seamFieldId === undefined || activeSprayFieldId === seamFieldId);
     const driftGeometry: ApiaryDriftGeometryReadout = {
       placement: entry.placement ?? null,
       nearestTargetDistanceKm,
@@ -6744,17 +7588,23 @@ function projectApiaryBlocks(
         entry.honeyWithdrawalUntilTick > clock.ticks,
       buyerStanding: entry.buyerStanding?.band ?? null,
       placement: entry.placement ?? null,
-      inBloom: apiaryBloomActive(clock.day),
+      siteKind: landscape.siteKind,
+      sitingCode: assessment.code,
+      sitingLandscapeBasis: landscape.basis,
+      inBloom: colonyBloom.blooming,
       creditedBlockId: seamFieldByColony.get(entry.colony.id) ?? null,
       rentedForPollination: rentedColonyIds.has(entry.colony.id),
-      ...(nectarWindow === undefined ? {} : { nectarWindow }),
+      ...(noticeFieldId === undefined ? {} : { noticeFieldId }),
+      pollinatorNoticeActive: noticeDaysRemaining !== null,
+      noticeDaysRemaining,
+      sprayInFlight,
+      nectarWindow,
+      nectarSeason,
       driftGeometry,
       ...(entry.smokeTaintPct === undefined
         ? {}
         : { smokeTaintPct: entry.smokeTaintPct }),
-      ...(entry.sitingHazardFactor === undefined
-        ? {}
-        : { sitingHazardFactor: entry.sitingHazardFactor }),
+      sitingHazardFactor: entry.sitingHazardFactor ?? assessment.hazardFactor,
       ...(entry.driftExposureFactor === undefined
         ? {}
         : { driftExposureFactor: entry.driftExposureFactor }),
@@ -6786,7 +7636,8 @@ function projectApiaryBlocks(
         ? {}
         : { winterFeedDeficitKg: entry.winterFeedDeficitKg }),
       varroaSeasonFactor:
-        Math.round(varroaSeasonFactor(clock.day) * 1000) / 1000,
+        Math.round(varroaSeasonFactor(clock.day, weatherView.tMaxC) * 1000) /
+        1000,
       splitReady: splitGate(entry, clock.ticks).ready,
       splitBlockers: splitGate(entry, clock.ticks).blockers,
       winterRisk: deriveWinterRisk(entry),
@@ -6795,10 +7646,10 @@ function projectApiaryBlocks(
       forageIndex:
         Math.round(
           settlementForageIndex({
-            weather: weatherView,
-            ...(weatherView.smokeIndex === undefined
+            weather: apiaryWeatherView,
+            ...(weatherSmokeIndex === null || weatherSmokeIndex === undefined
               ? {}
-              : { smokeIndex: weatherView.smokeIndex }),
+              : { smokeIndex: weatherSmokeIndex }),
             ...(droughtActive ? { droughtSeverity } : {}),
           }) * 1000,
         ) / 1000,
@@ -6809,17 +7660,22 @@ function projectApiaryBlocks(
         tMinC: weatherView.tMinC,
         windMs: weatherView.windMs,
         precipMm: weatherView.precipMm,
-        blooming: apiaryBloomActive(clock.day),
-        ...(weatherView.smokeIndex === undefined
+        blooming: colonyBloom.blooming,
+        ...(weatherSmokeIndex === null || weatherSmokeIndex === undefined
           ? {}
-          : { smokeIndex: weatherView.smokeIndex }),
+          : { smokeIndex: weatherSmokeIndex }),
         ...(droughtActive ? { droughtSeverity } : {}),
       }),
       waterL: water.waterL,
       waterStressed: water.waterStressed,
       ...(() => {
         const waterCapacityL = COLONY_WATER_DEFAULT_L * 75;
-        const waterDrawLPerDay = COLONY_WATER_L_PER_TICK * PHASES_PER_DAY;
+        const waterDrawLPerDay =
+          colonyWaterDrawLPerTick({
+            population: entry.colony.population,
+            tMaxC: weatherView.tMaxC,
+            droughtSeverity: droughtActive ? droughtSeverity : 0,
+          }) * PHASES_PER_DAY;
         const waterCoverDays =
           waterDrawLPerDay > 0
             ? Math.round((water.waterL / waterDrawLPerDay) * 10) / 10
@@ -6835,24 +7691,20 @@ function projectApiaryBlocks(
       ...(water.waterStressed
         ? { enablingTool: 'manage_bees action=water' }
         : {}),
-      bloomCalendar: APIARY_BLOOM_CALENDAR.map((window) => {
-        const startDay = calendarMonthDayToRunDay(
-          window.startMonth,
-          window.startDay,
-        );
-        const endDay = calendarMonthDayToRunDay(window.endMonth, window.endDay);
-        return {
-          startDay,
-          endDay,
-          active:
-            startDay <= endDay
-              ? clock.day >= startDay && clock.day <= endDay
-              : clock.day >= startDay || clock.day <= endDay,
-        };
-      }),
+      bloomCalendar: bloomCalendarBands(clock.day),
       miteDynamics: {
         accumulatedMiteGrowth: entry.miteTreatment?.accumulatedMiteGrowth ?? 0,
-        predictedThresholdDay: null,
+        predictedThresholdDay: predictMiteThresholdDay({
+          startDay: clock.day,
+          startMiteLevel: entry.colony.miteLevel,
+          healthPct: entry.colony.healthPct,
+          dailyMiteGrowth: apiaryRules.daily_mite_growth,
+          yearIndex: clock.yearIndex,
+          ...(seed === undefined ? {} : { seed }),
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          ...(state.events === undefined ? {} : { events: state.events }),
+          tick: clock.ticks,
+        }),
         treatmentWindowOpen:
           entry.colony.miteLevel > WINTER_RISK_MITE_THRESHOLD &&
           (entry.honeyWithdrawalUntilTick === undefined ||
@@ -6891,7 +7743,9 @@ function projectApiaryBlocks(
                 : { requiredHives: contract.requiredHives }),
               ...(contract.cropId === undefined
                 ? {}
-                : { requiredHivesPerAcre: requiredHivesPerAcre(contract.cropId) }),
+                : {
+                    requiredHivesPerAcre: requiredHivesPerAcre(contract.cropId),
+                  }),
               contractEndDay: contract.endDay,
               ...(contract.fulfilledColonies === undefined
                 ? {}
@@ -6928,6 +7782,14 @@ function projectApiaryBlocks(
               ...(contract.feeFactor === undefined
                 ? {}
                 : { feeFactor: contract.feeFactor }),
+              ...(contract.coverageFactor === undefined
+                ? {}
+                : { coverageFactor: contract.coverageFactor }),
+              ...(contract.settlementFloorApplied === undefined
+                ? {}
+                : {
+                    settlementFloorApplied: contract.settlementFloorApplied,
+                  }),
               ...(contract.pollinationDelivered === undefined
                 ? {}
                 : { pollinationDelivered: contract.pollinationDelivered }),
@@ -6956,7 +7818,12 @@ function projectApiaryBlocks(
                         ? {
                             contractSettlementNotice: `pollination contract ${contract.id} is past its end day and awaits Night settlement`,
                           }
-                        : {}),
+                        : daysRemaining <= 7 &&
+                            (contract.bloomOverlapDays ?? 0) <= 0
+                          ? {
+                              contractSettlementNotice: `pollination contract ${contract.id} closes in ${daysRemaining} day(s) with no flowering overlap recorded; settlement will fall back to the booking fee`,
+                            }
+                          : {}),
                     };
                   })()),
             };
@@ -6972,27 +7839,64 @@ export function buildObservationContext(
   const { clock } = state;
   const externalities = projectExternalities(state);
   const seedForWeather = options.seed;
+  const climateCatalog = options.catalog?.climate;
   const todayWeather = weatherForStateRead({
     seed: seedForWeather,
     climate: state.climate,
     yearIndex: clock.yearIndex,
     day: clock.day,
+    events: state.events,
+    tick: clock.ticks,
+    ...(climateCatalog === undefined ? {} : { climateCatalog }),
   });
-  const weatherView = projectWeatherView(state, seedForWeather, todayWeather);
+  const weatherView = projectWeatherView(
+    state,
+    seedForWeather,
+    todayWeather,
+    climateCatalog,
+  );
   const climateRegime = state.climate?.regime;
   const climateView = {
     ...(climateRegime === undefined
       ? {}
-      : {
-          regime: {
-            regimeId: climateRegime.regimeId,
-            kind: climateRegime.kind,
-            severity: climateRegime.severity,
-            endsYearIndex: climateRegime.endsYearIndex,
-            endsDay: climateRegime.endsDay,
-          },
-        }),
-    enabledExtremePack: state.climate?.enabledExtremePack ?? [],
+      : (() => {
+          const severity = Math.max(
+            0,
+            Math.min(1, climateRegime.severity ?? 1),
+          );
+          const solarWind =
+            REGIME_SOLAR_WIND[climateRegime.kind] ?? REGIME_SOLAR_WIND.neutral;
+          return {
+            regime: {
+              regimeId: climateRegime.regimeId,
+              kind: climateRegime.kind,
+              severity: climateRegime.severity,
+              endsYearIndex: climateRegime.endsYearIndex,
+              endsDay: climateRegime.endsDay,
+              precipitationMultiplier: climateRegime.precipitationMultiplier,
+              temperatureDeltaC: climateRegime.temperatureDeltaC,
+              growingSeasonShiftDays: climateRegime.growingSeasonShiftDays,
+              effectiveShifts: {
+                precipitationMultiplier:
+                  1 +
+                  ((climateRegime.precipitationMultiplier ?? 1) - 1) * severity,
+                temperatureDeltaC:
+                  (climateRegime.temperatureDeltaC ?? 0) * severity,
+                growingSeasonShiftDays:
+                  climateRegime.growingSeasonShiftDays ?? 0,
+                solarMultiplier: 1 + (solarWind.solarMultiplier - 1) * severity,
+                windMultiplier: 1 + (solarWind.windMultiplier - 1) * severity,
+                et0Multiplier:
+                  1 +
+                  ((REGIME_ET0_MULTIPLIER[climateRegime.kind] ?? 1) - 1) *
+                    severity,
+              },
+            },
+            enablingTool: 'get_climate',
+          };
+        })()),
+    enabledExtremePack:
+      state.climate?.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
   };
   const infrastructureView = projectInfrastructureView(
     state,
@@ -7000,14 +7904,20 @@ export function buildObservationContext(
     todayWeather,
     weatherView,
   );
-  const fields = projectFieldBlocks(state, seedForWeather, weatherView);
+  const fields = projectFieldBlocks(
+    state,
+    seedForWeather,
+    weatherView,
+    climateCatalog,
+  );
   const herds = projectHerdBlocks(
     state,
     todayWeather,
     weatherView,
     seedForWeather,
+    climateCatalog,
   );
-  const apiary = projectApiaryBlocks(state, weatherView);
+  const apiary = projectApiaryBlocks(state, weatherView, seedForWeather);
   const pendingInputs = state.scheduled
     .filter(
       (item) =>
@@ -7596,10 +8506,45 @@ export function buildObservationTail(
       : [];
   const zoneAlerts = zoneBriefingAlerts(state);
   const generatorReserveAlert = lowGeneratorReserveAlert(state);
+  const campaignAlert: AlertObservation[] = (() => {
+    const campaign = state.runConfig?.activeDisasterCampaign;
+    if (campaign === undefined) return [];
+    const schedule = compoundDisasterSchedule(
+      campaign.campaignId,
+      campaign.startDay,
+    );
+    const lastStep = schedule[schedule.length - 1];
+    if (lastStep === undefined || state.clock.day > lastStep.endDay) return [];
+    const activeSteps = activeCompoundDisasters(
+      campaign.campaignId,
+      campaign.startDay,
+      state.clock.day,
+    );
+    const nextStep = schedule.find((step) => step.startDay > state.clock.day);
+    const hazards = activeHazardCount(state, activeSteps, campaign.campaignId);
+    return [
+      {
+        id: `campaign:${campaign.campaignId}`,
+        kind: 'event',
+        severity: 'medium',
+        message:
+          nextStep === undefined
+            ? `${campaign.campaignId} campaign active (${activeSteps.length} stage(s)); compound factor ${compoundEventFactor(hazards)}`
+            : `${campaign.campaignId} campaign active; next stage ${nextStep.kind} on day ${nextStep.startDay}`,
+        enablingTool: 'get_disaster_campaign',
+        data: {
+          campaignId: campaign.campaignId,
+          startDay: campaign.startDay,
+          compoundFactor: compoundEventFactor(hazards),
+        },
+      },
+    ];
+  })();
   const alertFanIn: AlertObservation[] = [
     ...alerts,
     ...reviewBacklogAlert,
     ...foremanBlockedAlert,
+    ...campaignAlert,
     ...zoneAlerts,
     ...wildlifeAlerts(state).map((alert) => ({
       ...alert,
@@ -7625,8 +8570,8 @@ export function buildObservationTail(
     ...manureAlerts(state),
     ...poultryAlerts(state),
     ...poultryNextActions(state),
-    ...apiaryAlerts(state),
-    ...predationAlerts(state),
+    ...apiaryAlerts(state, observationCatalogBundle()?.apiary.colony),
+    ...predationAlerts(state, options.seed),
     ...workWindowAlerts(state),
     ...greenhouseAlerts(state),
     ...waterOpsAlerts(state),
@@ -7728,7 +8673,7 @@ export function buildObservationTail(
         ...(machine.winterExposureEligible === undefined
           ? {}
           : { winterExposureEligible: machine.winterExposureEligible }),
-        laidUp: machine.laidUp === true,
+        laidUp: layUpCoverActive(state, machine, clock.yearIndex),
       });
       if (comparator === undefined) return [];
       return [
@@ -7969,7 +8914,11 @@ export function buildObservationTail(
   const salesView = buildSalesObservationSlices(state);
   const welfareCertification = welfareCertificationView(state);
   const grassFedCertification = grassFedCertificationView(state);
-  const storageView = grainStorageView(state);
+  const storageView = grainStorageView(
+    state,
+    context.todayWeather,
+    isStorageSensitiveCrop,
+  );
   const flowerEnterpriseView = flowerEnterpriseObservation(state);
   const dairyHerds = state.livestock.filter(
     (herd) => herd.speciesId === 'dairy_cow',
@@ -8550,8 +9499,7 @@ export function buildObservationTail(
   const propertyTax = {
     ownedAcres: Math.round(ownedAcres * 100) / 100,
     parcelIds: ownedParcels.map((parcel) => parcel.parcelId),
-    assessmentCentsPerAcre:
-      PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR,
+    assessmentCentsPerAcre: PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR,
     accruedCents: accruedPropertyTaxCents,
     installmentsPaid: propertyTaxInstallmentsPaid,
     installmentCount: 2,

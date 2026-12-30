@@ -104,13 +104,13 @@ function rootState(curingDays: number): FarmState {
 }
 
 describe('root clamp hold default stays inside the enforced band', () => {
-  test('a warm-soil curing window defaults to 10 days, not a refusal', () => {
+  test('the default uses the catalog holding window, not the curing window', () => {
     const result = storeRootCrop(rootState(5), {
       lotId: 'L-ROOT-R2',
       structureId: 'CELLAR-R2',
     });
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['clampHoldDays']).toBe(10);
+    expect(dataOf(result)['clampHoldDays']).toBe(11);
     expect(dataOf(result)['curingDays']).toBe(5);
   });
 

@@ -1,37 +1,37 @@
-# Stage 1 — Identity and terms (`crp`)
+# Stage 1 — Identity and terms
 
-**Verdict: Partial.** The program id, eligibility feature and timing constants are live and published; the advertised 10–15 year land commitment is metadata only and is not simulated as state.
-
-Evidence frame: seed `1`, `standard`, default opening, 365-day horizon (recorded, not executed). All current claims are **source-verified**; no runtime probe.
+The program is `crp` (CRP — a conservation enrolment on eligible land). Published eligibility and timing constants must be state-derived and exposed by `get_programs`.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
+| Item | Source symbol | Value / behaviour | Evidence class |
 |---|---|---|---|
-| Program id is `crp`, applications keyed `crp:<parcelId>` | `engine/programs.ts#crpPaidKey:246-258`, `#crpConservationConflict:265-284`; `tools/registry/leases.ts#enroll_crp:2189-2223` | source-verified | Pass |
-| Eligibility feature is catalog `program_eligible` on `crp_ready_strip_35` (35 ac) | `catalog/data/parcels.json:52-60`; `engine/programs.ts#crpCatalogParcelEligible:300-304` | source-verified | Pass (helper itself orphaned — CRP-07) |
-| Payment timing constants live | `engine/calibrated-finance.ts#crpPaymentDay:395-399` (= 275), `#CRP_PAYMENT_DAY:392` (= 200 legacy), `CALIBRATED_PROGRAMS.crp.paymentMonth:362` | source-verified | Pass |
-| Enrolment/report/payment day constants live | `engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY:123`, `#FSA_ACREAGE_REPORT_DEADLINE_DAY:125` (=137), `#FSA_PAYMENT_DAY:127` (=215) | source-verified | Pass (for ARC/PLC; see stage 3) |
-| 10–15 year term published, not persisted | `CALIBRATED_PROGRAMS.crp.minContractYears/maxContractYears:359-360`; `crpContractYears():402-408`; `tools/registry/observe.ts#get_programs:1390-1393`; `lat.md/information-programs.md` line 41 | source-verified | **Gap (CRP-04)** |
-| Enrollment is one registry entry, phase M/A/E, no availability gate | `tools/registry/leases.ts:2118-2127`; `tools/registry.ts#TOOL_BY_NAME` uniqueness (`~908-917`), `#availableToolsForState:1054-1088` | source-verified | Pass |
-| No CRP NAV bucket or contract-liability asset | `engine/scoring.ts#computeDetailedNav` (no CRP key); `lat.md/scoring.md` (NAV buckets enumerate other seams) | source-verified | Gap (folded into CRP-04; documented design state) |
+| Program identity | `src/farmbench/tools/registry/leases.ts` (`enroll_crp`, action `enroll_crp`, domain `leases`, phase `M/A/E`) | One registry entry, provider-visible | source-verified |
+| Registry uniqueness | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | `enroll_crp` appears exactly once (526 tools total); duplicate registration throws at module load | source-verified |
+| Program-eligible parcel feature | `src/farmbench/catalog/data/parcels.json` (`crp_ready_strip_35`, `features: ["program_eligible"]`) | 35 ac, soil class C, auction-able parcel | source-verified |
+| Eligible-parcel predicate (catalog) | `src/farmbench/engine/programs.ts#crpCatalogParcelEligible` | exported but **zero production callers** (identifier count 1) | source-verified |
+| Eligible-parcel predicate (live) | `src/farmbench/tools/registry/leases.ts` inline `catalogParcel.features.includes('program_eligible')` | enforced on `enroll_crp` | source-verified |
+| Rental band | `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_PROGRAMS.crp` | 24,500–29,000 ¢/ac/yr, single source | source-verified |
+| Mid-band rate | `src/farmbench/engine/calibrated-finance.ts#crpRentalCentsPerAcre` | (24,500+29,000)/2 = **26,750 ¢/ac/yr** | source-verified |
+| Annual cap | `CALIBRATED_PROGRAMS.crp.annualCapCents` | **5,000,000¢** per farm-year | source-verified |
+| Contract term | `CALIBRATED_PROGRAMS.crp.minContractYears=10`, `max=15`; `#crpContractYears` | min 10 / max 15 / mid-band 13; **`crpContractYears` has zero callers** and no term is persisted | source-verified |
+| Payment month/day | `CALIBRATED_PROGRAMS.crp.paymentMonth=10`; `src/farmbench/engine/finance/transfers-night.ts#crpPaymentDay` | `round(((10-1)/12)*365)+1 = **275**` | source-verified |
+| Legacy payment day | `src/farmbench/engine/calibrated-finance.ts#CRP_PAYMENT_DAY = 200` | still honoured by `crpRentalNight` (see CR-09) | source-verified |
+| No-commercial-use term | `CALIBRATED_PROGRAMS.crp.noCommercialUseWithoutEmergency = true` | declared, **never read** (dead constant) | source-verified |
+| Observation of terms | `src/farmbench/tools/registry/observe.ts` `get_programs` | CRP block is emitted **only when `crpParcels.length > 0`**; publishes contract length, payment month, payment day, cap, and `parcels: string[]` (ids only) | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Exposed** — `enroll_crp` (leases domain, order 30, phase `M/A/E`, action `enroll_crp`) and `unenroll_crp` (order 31) each appear exactly once; provider visibility via `tools/registry.ts#providerVisibleTools:968`; schemas via `#exportToolSchemas:1157-1204`. `get_programs` (observe, order 30, phase `*`) is the read face. No placeholder or shadow registration. `source-verified`.
-- **Reachable** — no `available`/`prerequisite` predicate on either enrollment tool, so a correct agent sees them in M/A/E windows. The eligible parcel is not in the opening state (`scenario.ts:576-584` holds only the leased `home_place_40`), so the enabling path is winning `auction_crp_ready_sale` (days 120–135) which appends an owned parcel (`land-auctions.ts:614-664`). `source-verified`.
-- **Executed** — `enroll_crp` appends `crp:<parcelId>` to `programsState.applications` and stamps a `CRP_COVER` conservation restriction on a signed lease; `unenroll_crp` removes both. `source-verified`.
-- **Effective** — a `crp:` marker persists and drives Night rental eligibility; the term length does **not** change any state and no expiry marker is written. `source-verified`.
-- **Observable and recoverable** — after enrollment `get_programs` publishes `contractLengthYears {min:10,max:15}`, `paymentMonth`, `paymentDay`, `annualCapCents` and a `crp_rental` deadline. Before enrollment no CRP row exists (stage 7). `unenroll_crp` is a recovery path. `source-verified`.
-- **Settled and durable** — the marker survives ticks via immutable state replacement and `assertProgramsState` validation (`engine/state/invariants-extra.ts:1970-2020`, called from `engine/state/invariants.ts:153`); no term/expiry is scored. `source-verified`.
-- **Repeatable and economical** — the marker is not year-scoped, so enrollment repeats annually; the 10–15 year commitment is not enforceable, and no run establishes economics. `source-verified` + `not verifiable`.
+- **Public tool / action**: `enroll_crp` (`action: 'enroll_crp'`, domain `leases`, phase `M/A/E`, provider-visible); `get_programs` (`domain: 'observe'`, phase `'*'`).
+- **Registration / availability**: `TOOL_REGISTRY` (single entry); `availableToolsForState` admits it in morning/afternoon/evening with no state predicate or prerequisite.
+- **Handler**: `enroll_crp` in `src/farmbench/tools/registry/leases.ts` (order 30).
+- **Engine mutation**: appends `crp:<parcelId>` to `programsState.applications`; on a leased parcel stamps `conservationRestriction: { code: 'CRP_COVER', noticeDay: LEASE_NOTICE_DAY, clawbackCents: 25000 }` on the lease.
+- **Scheduler / Night caller**: `src/farmbench/engine/finance-system.ts` (`createFinanceSystem`) → `crpRentalNight`.
+- **Persisted state / invariants**: `programsState.applications` and `programsState.funds` are validated by `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (non-empty unique strings; `crp:` key must have a non-empty parcel segment; finite non-negative fund values). No invariant ties `crp:<parcel>` to a held parcel or to a contract term.
+- **Observation / alert**: `get_programs`; `namedDeadlines` emits `crp:rental` once enrolled (`src/farmbench/engine/observe-alerts.ts:1245`).
+- **Ledger / NAV settlement**: no ledger posting at enrolment; rent posts at Night (stage 5). No CRP receivable is carried in NAV.
+- **Exact source symbols**: `crpCatalogParcelEligible`, `crpRentalCentsPerAcre`, `crpContractYears`, `crpPaymentDay`, `CALIBRATED_PROGRAMS`.
 
-## Findings at this stage
+## Stage verdict
 
-- **CRP-04 (Medium)** — 10–15 year commitment is published readout metadata with no persisted start year, expiry, remaining-years readout or contract liability. See [findings-and-fixes.md](findings-and-fixes.md).
-- **CRP-07 (Low)** — `crpCatalogParcelEligible` is the declared eligibility authority but has no production caller; the check is duplicated inline. See stage 2.
-
-## Resolved since prior audit
-
-- Prompt note "get_programs publishes the CRP payment day for enrolled state" holds: `observe.ts:1395,1400` publish `crpPaymentDay()` — `source-verified`. The pre-enrollment disclosure gap is a separate finding (CRP-05/CRP-06), not a regression of that fix.
-- Prior audit's identity claim (program id `crp`, parcel `crp_ready_strip_35`) remains accurate — `historical` lead confirmed by current source.
+**Partially functional.** The program identity, the calibrated band rate, the annual cap and the payment month are single-sourced constants and flow into the live handler and Night payer, and the eligible-parcel predicate is real (via the inline catalog check). But the published 10–15-year commitment is readout metadata only (no persisted term, no expiry, no early-exit cost), `crpContractYears` and `noCommercialUseWithoutEmergency` are dead, and the terms are only visible in `get_programs` *after* enrolment — an agent cannot see the CRP terms before committing.

@@ -1,50 +1,58 @@
 # Stage 8 — Profit, invariants and repeatability
 
-Verdict: **not verifiable economically**; **source-supported technically**. No
-runtime/controlled comparison was performed, so entity profitability is explicitly
-not claimed. Invariants and cross-boundary persistence are source-verified.
+## Stage verdict
 
-## Evidence matrix
+**Partially functional (source-verified).** The ledger posting, settlement ordering, persistence across tick/phase/year and repeat-year seeded pressure all exist. The economic result is not viable as currently calibrated (VOLE-01), and a second-season path works in source but cannot be demonstrated without a runtime probe. No runtime 365-day run was authorized or executed.
 
-| Claim | Exact source symbol / location | Evidence class | Result |
-| --- | --- | --- | --- |
-| Control cost posts once to the ledger and cash | `wildlife.ts#installWildlifeControl` 715–746: debit `crop_protection`, credit `cash`, `cashCents` recomputed from ledger | source-verified | Pass |
-| Damage reduces the persisted yield/quality basis consumed at harvest | `agronomy.ts` 1742 → `fieldPestQuality` → `advanceFieldCrop` (1996) → `phenology.ts` 781–827 `cumulativeQuality`/`biologicalYieldPerAcre`; lot value priced through the standard sale path (no wildlife-specific outlet) | source-verified | Pass |
-| Source-derived sign of the trade (per acre, `vole`, day 30) | untreated damage/day ≈ `pressure × 0.05` (pressure ≤ 1, cap 0.18); a `rodent_control` at efficacy 0.62 reduces `remaining` to 0.38 (`1-0.62`) with 0.002/day habituation over 60 days; cost 1,400¢/ac. Whether avoided quality value exceeds cost depends on the seeded pressure integral and crop price, neither runtime-confirmed | source-verified arithmetic | Direction plausible, magnitude **not verified** |
-| Reported preventable loss is cap-priced, not pressure-priced | `wildlife.ts#economicThresholdForSpecies` 330–333 and `#wildlifeTreatmentDecision` 364–375 clamp at 0.18; at pressures ≥ 0.125 the clamp binds → constant 11,160¢/ac, 9,760¢/ac net benefit | source-verified | **WLD-VOL-02 (Low)** |
-| No paired careful-vs-control artifact | no test/provider/dispatcher probe run; no committed `vole` counterfactual found in `docs/reference/` during this source pass | source-verified (absence) | **WLD-VOL-03 (High, evidence)** |
-| Observations survive the tick | `createAgronomySystem` spreads fields; `advanceFieldCrop` returns the field with unchanged `wildlife` key; no tick code deletes `field.wildlife` (grep over `src` found no remover) | source-verified | Pass |
-| Controls survive the year boundary | `controlEfficacy` uses `yearIndex*365+day` elapsed, so a 60-day `rodent_control` installed late keeps its end date into yearIndex+1; `freshWildlifeObservation` uses the same absolute-day age | source-verified | Pass |
-| Cap and shape invariants run under `assertStateInvariants` | `invariants.ts#assertStateInvariants` line 141 calls `assertCropAnimalCareState`; `invariants-extra.ts` 566–595 checks caps, valid control ids, day range 1..365, and observation values in [0,1] | source-verified | Pass |
-| NAV/scoring treatment | control is a consumed service debited to `crop_protection`; no wildlife asset/liability bucket exists in `scoring.ts`. Damage reaches NAV indirectly through harvested-lot value, not through a wildlife line item | source-verified | Pass (by design) |
-| Second season is statically reachable | pressure re-derived from `(seed, clock, field)` each season via `rngPhaseCoordinate(yearIndex,…)`; aged observations age out and expired controls drop from the active cap set, so a fresh season can re-scout and re-install | source-verified | Pass (not runtime-probed) |
+## Technical support (separate from economics)
 
-## Complete trace
+| Gate | Result | Evidence |
+|---|---|---|
+| Cost settlement | `install_wildlife_control` debits `crop_protection` (expense account, `ledger.ts`) and credits `cash` via `postLedgerEntry`; `finance.cashCents` is re-derived from the ledger balance. One posting per install, before which all guards run. | source-verified |
+| Scouting settlement | `scout_wildlife` posts the same `crop_protection`/`cash` pair after the observation is recorded; zero-fee for the unseamed all-zero path. | source-verified |
+| Damage settling into yield | `fieldPestQuality` → `advanceFieldCrop` (`pestQuality`) → `seasonQualityIndex` → `cumulativeQuality` → `biologicalYield` and harvest grade/test weight. Persisted on the field, not a caller label. | source-verified |
+| Ledger/NAV | Controls are pure operating expense (no capital asset). No NAV revaluation is expected; the expense reduces net margin. Nothing posts twice because install is synchronous and single-ledger-entry. | source-verified |
+| Invariants | `invariants-extra.ts` bounds controls ≤ 4, observations ≤ 12, days 1..365, values 0..1; `assertSummaryInvariants` runs every tick and full `assertStateInvariants` on the default `runTick`. | source-verified |
+| Persistence across tick/year | `field.wildlife` is part of `FieldState`; `agronomy` spreads `...field` forward. Control elapsed days use `(yearIndex − installedYearIndex) × 365 + day − installedDay`, so persistence and expiry cross the year boundary correctly. Pressure re-seeds per `yearIndex` and per field id. | source-verified |
+| Repeat season | `wildlifePressure` includes `clock.yearIndex` in `rngPhaseCoordinate`, so year 1 gets a fresh seeded draw but the same seasonal band; controls persist until their `persistenceDays` elapse (e.g. a `rodent_control` installed day 330 is still active on year+1 day 20). | source-verified |
+| Terminal state | No wildlife-specific terminal state; the loop ends with the normal season/harvest path and wildlife records valid under invariants. | source-verified |
+| Runtime 365-day proof | **Not performed.** `runtime-probed` evidence is absent by design (no operator authorization). | — |
 
-- **Public tool/action and exact schema:** `install_wildlife_control`
-  (`advisoryOnly` governs whether the payback gate is enforced), `scout_wildlife`,
-  `get_wildlife_status`; `get_nav_breakdown` (read-only, phase `'*'`) for the
-  settlement side. No wildlife-specific sale tool exists — damage reaches cash only
-  through the ordinary crop sale path, so there is no second outlet with weaker gates.
-- **Registration and availability predicate:** see stages 5–7; all three wildlife
-  entries are single, phase-gated, provider-visible and sit in `field_work`.
-- **Handler:** `registry/wildlife.ts#wildlifeToolEntries[].invoke`.
-- **Engine mutation:** ledger + cash + `field.wildlife` on install; observation seam on
-  scout; quality channels each night via agronomy.
-- **Scheduler/Night caller:** `systems.ts#createStandardSystems` always includes
-  `agronomy`; finance Night composer (`finance-system.ts#createFinanceSystem`) posts
-  obligations/interest but no wildlife-specific wrapper — wildlife cost posts
-  synchronously at install, so no Night settlement is owed.
-- **Persisted state and invariants:** `field.wildlife`, `field.cropStand.cumulativeQuality`,
-  `field.cropStand.qualityHistory[].pestQuality`, ledger postings; invariants above.
-- **Observation/alert:** `get_wildlife_status` and `buildObservation` advisory slice
-  disclose pressure and economics; `wildlifeAlerts` names the enabling tool.
-- **Ledger/NAV settlement:** one debit/credit pair per control; harvested lot priced by
-  `market-sale-paths.ts#settledLotPriceCents` with no caller price override; NAV
-  follows the standard terminal/holding basis.
-- **Exact source symbols:** `installWildlifeControl`, `postLedgerEntry`,
-  `accountBalanceCents`, `wildlifeFieldFactor`, `fieldPestQuality`, `advanceFieldCrop`,
-  `seasonQualityIndex`, `dailyQualityProduct`, `assertStateInvariants`,
-  `assertCropAnimalCareState`, `computeNav`, `settledLotPriceCents`.
-- **Evidence class:** **source-verified** for wiring/invariants; **not runtime-probed**
-  for profit, repeatability across an executed year boundary, or NAV magnitude.
+## Economic result (separate)
+
+The live system is not economically viable for `vole` as calibrated:
+
+1. **Guard overstates benefit.** For any vole pressure ≥ 0.03, `wildlifeTreatmentDecision` reports `preventableLossCentsPerAcre = 11,160` and `netBenefitCentsPerAcre = 9,760` (40 ac: 446,400¢ / 390,400¢), regardless of pressure (VOLE-01, Stage 3). `treat` is effectively `pressure ≥ 0.125`.
+2. **Live ceiling is far smaller.** At pressure 1.0 every day of the season, the live per-day quality path yields at most `0.77%` corn yield loss (`0.95^0.15`), `1.12%` soybean, `1.32%` potato. With `rodent_control` (0.62 efficacy, `remaining = 0.38`), the avoided loss at the absolute ceiling is ≈ `0.48%` corn (~`480¢/acre` at `100,000¢/acre`), while the control costs `1,400¢/acre` and scouting costs another `62.5¢/acre` (2,500¢ / 40 ac). Net expected economics are negative in the maximum case and more negative at realistic pressure.
+3. **Seasonal timing deepens the gap.** Vole's `peakDay: 30` and `spreadDays: 120` put the seasonal band in days 0–149. A typical row-crop planted around day 100–120 overlaps only the tail (`seasonal ≤ 0.42` on day 100, `0` after day 149), so realized loss is well below the ceiling above.
+4. **Conclusion.** Even if a seed with high pressure triggers the threshold, the live path cannot repay the control. Reported technical support and economic viability are separate: the loop is mechanically supported but economically mis-priced.
+
+## Source-derived reconciliation table (corn, 40 ac, seed `farmbench`, p = 1 all season)
+
+| Item | Live path | Guard |
+|---|---:|---:|
+| Daily pest quality without control | 0.9500 | — |
+| Season quality factor without control | 0.99231 | — |
+| Season quality with `rodent_control` (0.62) | 0.99718 | — |
+| Yield loss avoided | ≈ 0.487% ≈ 487¢/acre | 11,160¢/acre |
+| Control cost | 1,400¢/acre | 1,400¢/acre |
+| Net benefit | ≈ −913¢/acre | +9,760¢/acre |
+
+(Values are source-derived arithmetic; `biologicalYield` linearly scales with `cumulativeQuality`, so the percentage of biological yield equals the quality ratio difference.)
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass. |
+| Reachable | Pass. |
+| Executed | Pass by source trace; runtime unverified. |
+| Effective | Partial — damage reaches persisted yield/grade; grid channel blind (VOLE-03). |
+| Observable | Partial — hidden truth leak (VOLE-02). |
+| Settled / durable | Pass — ledger, invariants, cross-year elapsed days correct. |
+| Repeatable / economical | Repeatability passes in source; economics fail (VOLE-01). |
+
+## Findings tied to this stage
+
+- **VOLE-01** — High.
+- **VOLE-03** — Medium, grid channel.

@@ -1,122 +1,86 @@
-# Pure tenant farmer — agent readiness audit (v6)
+# Pure tenant farmer (lease-only, zero owned acres)
 
-Boundary-case audit of FarmBench for one narrow strategy: **a tenant farmer who owns
-no land**. Every acre is leased under fixed cash rent, flex, crop-share, or
-pasture/grazing terms, farmed for one full 365-day season.
+Audit of `prompts/scenario-prompts/20-pure-tenant-farmer.md` against the current
+source tree (2026-12-28). A tenant who owns no land: every acre is leased
+(fixed/flex/crop-share/grazing), the agent farms it, pays rent/installments,
+honours notice/renewal dates, files acreage/program documents, and must reach a
+profitable day-365 settlement.
 
-## Evidence parameters
+## Run context (all evidence in this report)
 
-| Parameter | Value |
-| --- | --- |
-| Seed | `1` (declared for the intended probe; no run was executed) |
-| Ruleset | `realism_v1` (`resolveRunConfig` forces it) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks (`SEASON_HORIZON_DAYS`, `TICKS_PER_CROP_YEAR`) |
-| Provider | none invoked (no operator authorization) |
-| Dispatcher probe | none (no operator authorization) |
+| Item | Value |
+|---|---|
+| Seed | `--seed 1` (target 365-day probe; **not executed** in this pass) |
+| Ruleset | `realism_v1` (default `resolveRunConfig` ruleset id) |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`), built by `buildOpeningState` → `buildStartingState` |
+| Horizon | 365 days (crop year 0, day 1–365; `LEASE_TERM_START_DAY=1`, `LEASE_TERM_END_DAY=365`) |
+| Evidence classes | `source-verified`, `local-static-check` (schema/validator invoked locally), `not runtime-probed` |
+| Operator authorization for fixed-seed dispatcher probe | not requested; none run |
 
-Every material claim in this audit is labelled **source-verified**,
-**committed-artifact**, **runtime-probed** (none in this report), or **historical**.
-A source-derived impossibility can establish a defect; it cannot establish that a
-dispatcher path succeeds at runtime.
+Opening facts (source-verified, `src/farmbench/engine/scenario.ts#buildStartingState`):
+`state.land.parcels` contains only `home_place_40` (`tenure:'leased'`,
+40 ac, `annualRentCents: 108000`), `state.leases.agreements` contains its one
+agreement, `state.fields` contains `F-001` (40 ac, parcels `home_place_40`),
+cash is 10,000,000c and the operating line is 5,000,000c. The canonical opening
+is **already a zero-owned-acre tenant farm**; no extra setup is needed to reach
+the persona's starting state.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- **Overall: Partially functional** (source-verified). The core lease→farm→rent→
+  settle loop is wired through the public registry, but several gates fail:
+  terminated leases keep plantable possession (Critical), mid-season lease
+  acquisition skips/defaults installments while the payable wall reports them
+  overdue (High), and the renegotiation decision tool is unreachable (High).
+- **Technical support: Partially functional.** Core stages (orientation, lease
+  acquisition, production, fixed/flex/crop-share settlement, acreage filing,
+  renewal) are source-wired end to end; displayed/tool-schema defects and the
+  termination hole prevent "fully functional".
+- **Economic result: not established.** No fixed-seed 365-day run was executed,
+  so profitability, NAV reconciliation and a second lease cycle are unproven by
+  runtime evidence. The opening rent is heavily discounted
+  (`STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12`, $27/ac vs the $225/ac catalog
+  rate), so reference profitability would not transfer to this persona anyway.
 
-- **Technical support: partial.** The zero-owned-acre opening is real and the
-  crop/lease tooling is reachable, but the tenant loop contains critical defects:
-  a terminated lease keeps its land and stops its rent, share leases have no
-  automatic rent, and several advertised lease/program arguments are not
-  expressible through the exported tool schemas.
-- **Economic viability: not established.** No fixed-seed 365-day run was made, so
-  neither profitability nor loss is claimed. The opening lease is carried at a
-  heavily discounted calibrated rent, while new leases price at the published
-  band floor; source arithmetic alone cannot settle the season result.
+## Report contents
 
-The source audit establishes defects and supports a partial technical verdict. It
-does **not** claim that any dispatcher path succeeds at runtime.
+| File | Stage |
+|---|---|
+| [verification.md](verification.md) | Evidence classes, symbols verified, probe status, gates summary |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [01-orientation.md](01-orientation.md) | Orientation tools and reachable tenant state |
+| [02-lease-acquisition.md](02-lease-acquisition.md) | `create_lease`, `lease_pasture`, `bid_on_land_auction` |
+| [03-farming-leased-acres.md](03-farming-leased-acres.md) | Inputs, planting, irrigation, harvest, work orders |
+| [04-rent-and-settlement.md](04-rent-and-settlement.md) | `leaseRentNight`, `settle_crop_share`, payable wall |
+| [05-renewal-and-exit.md](05-renewal-and-exit.md) | Notice day 185, renewal, termination, renegotiation |
+| [06-compliance-and-acreage.md](06-compliance-and-acreage.md) | Acreage reports, ARC/PLC, spot checks, FSA payment |
+| [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Day-365 reconciliation, NAV, second-cycle path |
 
-## Opening state (what "zero owned acres" actually means)
+## Method
 
-`src/farmbench/engine/scenario.ts#buildStartingState` opens with:
+1. Read `lat.md/` design docs (non-test) plus `README.md` and `CHANGELOG.md`
+   (source-first; prior reports did not establish current status).
+2. Traced each stage from `TOOL_REGISTRY` through
+   `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState`,
+   `validateToolArgs` / `normalizeToolArgKeys`, `invokeTool`, handler → engine
+   mutation → Night/scheduler caller → observation → ledger/NAV → invariants.
+3. Verified exported schemas and validator behaviour locally with Bun against
+   the live registry (static, no seed/state mutation, no dispatcher run).
+4. Did **not** run `bun test`, the full check chain, or any live model provider.
+   Runtime behaviour is marked **not runtime-probed** throughout.
 
-- `land.parcels`: exactly one parcel, `home_place_40`, tenure `leased`, 40 acres,
-  annual rent `108,000` cents (`STARTING_LEASE_ANNUAL_RENT_FACTOR` = 0.12 of the
-  catalog $225/ac rent).
-- one field `F-001` of 40 acres, already carrying two realism zones, a grid
-  reference, per-zone soils, microclimate and setbacks.
-- owned structures and a 10-machine fleet worth about 17,800,000 cents of resale,
-  plus 60 layer hens and 10,000,000 cents of cash.
+## Findings index
 
-So the canonical opening already owns **no land acres**; the pure tenant does not
-need a special opening. What it does not have is a *tenant-only* mode: the same
-opening also hands it an owned farmstead fleet and a livestock herd. The catalog
-loader requires exactly one 40-acre starting lease.
-
-## Stage verdicts
-
-| # | Stage | Verdict | Anchor document |
-| --- | --- | --- | --- |
-| 1 | Orientation | Fully functional (Low schema/identity gaps) | [01-orientation.md](01-orientation.md) |
-| 2 | Lease acquisition | Partially functional | [02-lease-acquisition.md](02-lease-acquisition.md) |
-| 3 | Farming leased acres | Partially functional | [03-farming-leased-acres.md](03-farming-leased-acres.md) |
-| 4 | Rent and settlement | Partially functional | [04-rent-and-settlement.md](04-rent-and-settlement.md) |
-| 5 | Renewal and exit | Partially functional | [05-renewal-and-exit.md](05-renewal-and-exit.md) |
-| 6 | Compliance and acreage | Partially functional | [06-compliance-and-acreage.md](06-compliance-and-acreage.md) |
-| 7 | Profit and repeatability | Not verifiable (source-only) | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) |
-
-## Findings summary
-
-Full detail, fixes and regression scenarios are in
-[findings-and-fixes.md](findings-and-fixes.md).
-
-| ID | Severity | One-line |
-| --- | --- | --- |
-| PTF-01 | Critical | Terminating or noticing a lease never releases the land; rent stops but the field stays farmable forever |
-| PTF-02 | High | Flex/crop-share leases post no rent unless the agent settles them; crop-share has no floor and can be settled for one bushel |
-| PTF-03 | High | `create_lease` exported schema omits the honoured `structure` argument, so share leases are not expressible |
-| PTF-04 | High | `decide_rent_renegotiation` cannot express `decision`/`answer`; the whole renegotiation loop is dead |
-| PTF-05 | High | `settle_negotiated_lease` treats a negotiated total rent as per-acre rent, so a negotiated discount can multiply rent by acres |
-| PTF-06 | High | Lease acquisition has no cash, credit or standing gate and no lease cap; direct leases bypass auction windows and competition |
-| PTF-07 | Medium | Leases taken mid-year skip past installments; the payable wall lists them as overdue forever while NAV drops them |
-| PTF-08 | Medium | Acquired fields are whole-field shells without zones, grid, microclimate, parcel features or setbacks |
-| PTF-09 | Medium | Unbound `lease_pasture` without `parcelId` writes a parcel with an empty id (`??` fallback is dead) |
-| PTF-10 | Medium | `inspect_pivot` lets a caller stamp pivot uniformity and clear clogs for free |
-| PTF-11 | Medium | Rent renegotiation is self-dealt with no once-per-year guard; `lastRenegotiatedYearIndex` is never read |
-| PTF-12 | Medium | There is no clean renewal: a timely notice terminates, while automatic renewal adds a compounding 5% missed-notice uplift |
-| PTF-13 | Medium | Fractional lease acres or bids can throw a `RangeError` out of `createLeaseAgreement`, which the dispatcher scores as `HARNESS_ERROR` |
-| PTF-14 | High | `enroll_crp` cannot express `leaseId`, so a lease-only farm cannot enroll its own leased parcel |
-| PTF-15 | Medium | `close_program_documents` cannot express `documents`; the filing path is unusable |
-| PTF-16 | Medium | The crop-share payable wall shows the gross lot revenue, roughly twice the landlord share actually posted |
-| PTF-17 | Low | `get_lease_status` reports `noticeMissed` on a fresh lease and right after a renewal |
-| PTF-18 | Low | `leaseRenews` and the possession model (`leaseRightsForTerm`) have no production caller |
-| PTF-19 | Low | The `home_place_40` rent auction can never settle while the starting lease exists |
-| PTF-20 | Low | `settle_negotiated_lease` advertises `parcelId` but neither reads nor echoes it |
-| PTF-21 | Low | Lease-binding authority is enforced on some tenancy verbs but not on `bid_on_land_auction`, `lease_pasture`, `buy_land` or `sell_land` |
-| PTF-22 | Low | `get_run_config` omits horizon, opening scenario and rules identity |
-
-## Method and constraints
-
-- Source-first: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-  `availableToolsForState` → `normalizeToolArgKeys`/`validateToolArgs` →
-  `invokeTool` → handler → engine → Night → observation → ledger/NAV →
-  invariants.
-- Design docs read: the non-test Markdown files directly under `lat.md/`, plus
-  `README.md` and `CHANGELOG.md`, with special attention to `land-water.md`,
-  `finance.md`, `finance-night.md`, `scoring.md`, `enterprise-economics.md`,
-  `compliance-trade.md`, `information-programs.md`, `crops.md`,
-  `crop-operations.md`, `scheduler.md`, `state-model.md`, `state-seams.md`,
-  `invariants.md`, `tool-catalog.md`, `tool-plumbing.md`, `lat.md` and
-  `provenance-integrity.md`.
-- Not run, by operator constraint: `bun test`, the full check chain, a live model
-  provider, or any dispatcher probe.
-- Not read: `plans/`, `deferred/`.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-
-## Deliverables
-
-- `README.md` (this index)
-- `01-orientation.md` … `07-profit-and-repeatability.md` (one per section-3 stage)
-- `findings-and-fixes.md`
-- `verification.md`
+| Id | Severity | One-line |
+|---|---|---|
+| PTF-01 | Critical | Terminated lease keeps plantable field/parcel forever (rent-free farming) |
+| PTF-02 | High | Mid-season lease acquisition skips day-1 installment; wall reports it overdue |
+| PTF-03 | High | `decide_rent_renegotiation` unreachable from provider schema |
+| PTF-04 | Medium | `create_lease` provider schema omits `structure` (flex/crop-share undiscoverable) |
+| PTF-05 | Medium | `lease_pasture` provider schema omits `fieldId`/`parcelId` (bound-field path hidden) |
+| PTF-06 | Medium | Day-185 renewal overwrites current-term installments before day-215 payment |
+| PTF-07 | Medium | `farmAcreageForAid` double-counts `pastureAcres` on grazing fields |
+| PTF-08 | Medium | Leased fields lose `parcelFeatures`, so irrigation observations diverge from the order gate |
+| PTF-09 | Low | Exported schema vs validation-schema drift (narrow doc vs ~2005-key permissive schema) |
+| PTF-10 | Low | `createLeaseAgreement` allows zero rent, which trips `assertLeaseRentObligations` |
+| PTF-11 | Low | Opening lease stores per-acre rate 22500 but annual rent 108000 (12% factor) |

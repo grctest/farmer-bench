@@ -1,47 +1,70 @@
-# Stage 4 - Worst time to engage and lag consequences
+# 04 — Worst time to engage and lag consequences
 
-**Stage question (section 3.4):** even a 1-day lag can miss a same-day pay decision or a year-boundary close. Verify `advanceConsultationNight` truly advances the clock, that a late request cannot be backdated to day 0, and that no caller-supplied ready day bypasses the single-night lag or a phase lock.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Even a 1-day lag can miss a same-day pay decision or a year-boundary close.
+Verify `advanceConsultationNight` truly advances the clock, that a late request
+cannot be backdated to day 0, and that no caller-supplied ready day bypasses
+the single-night lag or a phase lock.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Executed | Night caller runs | `createFinanceSystem` runs only when `completedClock.phase === 'night'` (`finance-system.ts` :140`) and calls `advanceConsultationNight(next, ctx.clock, ctx.seed)` (:184). `runTick` passes the pre-advance clock as `completedClock` (`tick.ts` :94-100), so the call happens on the night-to-morning tick with `clock.day = D` | source-verified |
-| Reachable | Cannot backdate | `arrival` is computed from `clock` inside `requestConsultation`; `consult_union_rep` passes `state.clock` (`registry/consultation.ts` :382-389); no tool argument named arrival/ready/day is declared in either schema (`registry/consultation.ts` :67-163, :365-375) | source-verified |
-| Reachable | Cannot bypass the lag | The dispatcher validates the declared schema and rejects unknown keys (`dispatcher.ts` :1361-1381); `requestKey` only dedupes (`consultation.ts` :417-427) | source-verified |
-| Reachable | Phase lock | `consult_union_rep` and `manage_consultation` are `M/A/E`; Night mutations are rejected with `PHASE_NOT_ALLOWED` (`dispatcher.ts` :1242-1262; `clock.ts` :20-49) | source-verified |
-| Effective | Day-365 request | Rejected: `arrival.yearIndex (1) > clock.yearIndex (0)` -> `VALIDATION_ERROR` with `field: 'arrivalYearIndex'` (`consultation.ts` :478-494) | source-verified |
-| Effective | Day-364 request | **Accepted and charged.** Union lag 1 -> arrival day 365, resolves on the terminal Night; the agent never gets an interactive turn afterwards. No horizon check exists in `requestConsultation` | source-verified arithmetic |
-| Effective | Year-boundary advice freshness | `expires` uses absolute `yearIndex*365 + day` comparisons (`info-state.ts` :337-345; `consultation.ts` :1269-1283), so an unexpired reply stays usable across the year boundary | source-verified |
-| Observable | Rejection is specific | Day-365 rejection names the field and reason; `INSUFFICIENT_FUNDS`/cap rejections carry no enabling tool (`consultation.ts` :475-477, :454-462) | source-verified |
-| Settled | Fee on the never-read path | The fee posts at request (`consultation.ts` :523-539); the terminal Night still runs `advanceConsultationNight` and writes the reply and notice, but no agent turn follows to read it | source-verified arithmetic |
+| Clock can be advanced | `runTick` advances one phase and runs `advanceConsultationNight` only on the Night finance pass | source-verified | `src/farmbench/engine/tick.ts:83-128`; `src/farmbench/engine/finance-system.ts:135-182` |
+| Resolve gate | `now < request.arrivalYearIndex*365 + request.arrivalDay` → unchanged | source-verified | `src/farmbench/engine/consultation.ts:640-647` |
+| Year-boundary booking | `arrival.yearIndex > clock.yearIndex` → `VALIDATION_ERROR` with `arrivalYearIndex`/`arrivalDay`, before any ledger post | source-verified | `src/farmbench/engine/consultation.ts:509-525` |
+| No backdating / caller ready day | handler passes `state.clock`; schema has no day/arrival field | source-verified | `src/farmbench/tools/registry/consultation.ts:82-155`, `:371-400` |
+| Arrival not bypassable | `arrival*` are persisted at booking and read from the record only | source-verified | `src/farmbench/engine/consultation.ts:522-540` |
+| Phase lock | both consultation tools declare `phase: 'M/A/E'`; `isToolAvailableInPhase` filters Night | source-verified | `src/farmbench/tools/registry/consultation.ts:66`, `:374`; `src/farmbench/tools/registry-types.ts:152` |
+| Same-day pay decision misses | booking during day D cannot gate a day-D payroll call; it gates from day D+2 (with lag 1) | source-verified | see 03; `consultation.ts:644` |
+| Late-post-close hazard | same-tick booking after `close_period` throws `TypeError` | source-verified | `src/farmbench/engine/ledger.ts:161-168`; `src/farmbench/tools/registry/finance-tax.ts:382-420` |
+| Stale-advice consequence | `unionRepLabourBlock` → `ADVICE_EXPIRED` on `pay_payroll`; no pre-expiry warning | source-verified | `src/farmbench/engine/consultation.ts:1476-1496` |
+
+## Worst-case scenarios (source-derived)
+
+1. **Book too late for the year.** On day 365 a union request would arrive
+   day 366 / next year → rejected before debit. The agent keeps its 5,000c but
+   learns only a bare `VALIDATION_ERROR` (URN-05).
+2. **Book too late for the payroll deadline.** A payroll bill due on day 7
+   booked with a union consult on day 7 cannot be gated by it (reply usable
+   day 9). If the agent waits for the reply it pays late and `payrollPenaltyNight`
+   compounds a fine.
+3. **Book well before, then wait.** A fresh union reply from phase 1 remains
+   valid for 90 days from arrival; on day 91 `unionRepLabourBlock` returns
+   `ADVICE_EXPIRED` and blocks payroll **until rebooked**. There is no
+   pre-expiry warning; the first signal is the block. Because the same brief is
+   deduped for the same 90-day window, the rebooking must use a different
+   brief, otherwise `DUPLICATE_CONSULT`.
+4. **Duplicate within the window.** Re-asking the same brief returns
+   `DUPLICATE_CONSULT` without a debit (safe but unhelpful when the agent wants
+   a re-roll).
+5. **Same-tick close.** `close_period` followed by a booking in the same tick
+   throws (URN-06).
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep`, `manage_consultation`.
-- **Registration/availability:** phase `M/A/E`, no predicate.
-- **Dispatcher:** phase (:1178-1192), night (:1242-1262), schema (:1361-1381).
-- **Handler:** `requestConsultation` (`consultation.ts` :367-586).
-- **Engine mutation:** arrival/expiry fields (:478-522).
-- **Night caller:** `advanceConsultationNight` (`finance-system.ts` :184).
-- **Persisted state/invariants:** `ConsultationRecord`; `assertConsultationState` (`invariants-extra.ts` :1565).
-- **Observation/alert:** pending card with `deadlineDay = arrivalDay` (`consultation.ts` :1446).
-- **Ledger/NAV:** fee at request; NAV via cash.
-- **Symbols:** `requestConsultation`, `addInfoDays`, `advanceConsultationNight`, `consultationAlerts`, `PHASE_WINDOWS`.
+- **Exposed:** no day-shaped argument; the clock is the only authority.
+- **Reachable:** any M/A/E call with cash ≥ 5,000; not in Night.
+- **Executed:** `requestConsultation` computes `arrival` with `addInfoDays` and
+  rejects a reply that would cross the year; the Night pass resolves only at or
+  after arrival.
+- **Effective:** once resolved, the reply gates `pay_payroll` until it becomes
+  stale (90 days) or the agent buys a newer one.
+- **Observable/recoverable:** pending/ready/expired alerts; `unionHold` on the
+  payroll deadline names `manage_consultation`; expiry is only visible when it
+  fires.
+- **Settled:** fee at booking; refund/forfeit rules on cancel.
 
-## Reality vs intent
+## Verdict
 
-The clock advance is real and the lag cannot be forged: there is no caller-supplied ready day, and the Night phase lock is enforced at the dispatcher. Two consequences are weaker than the design implies:
-
-1. A request booked on the last day on which arrival stays inside the year (day 364 for a 1-day lag) is paid and resolved only on the final Night. The agent cannot read it. The only guard is the year-index check, which does not know the attempt horizon. In a 365-day run the last *useful* union booking day is 363 (booked day 363 -> arrival 364 -> resolved night 364 -> readable morning 365).
-2. In a multi-year run, the same year-index check rejects a day-365 booking even though the next year exists (`arrival.yearIndex > clock.yearIndex`), so the guard is both too weak at the season boundary and too strict across an internal year boundary.
+**Partially functional.** The clock, non-backdatability, horizon guard and
+phase lock are correct and fail safe. The unguarded consequences are the
+unwarned 90-day expiry that flips into a payroll block, and the one-day
+effective offset from the published arrival day.
 
 ## Findings
 
-- **UR-06 (Medium)** - last-day booking is charged but never consumable; the horizon is not consulted, and the year-index guard rejects legitimate cross-year bookings in multi-year runs.
-
-## Stage verdict
-
-**Partial.** The lag is real and non-forgeable, but the horizon boundary is unguarded.
+- URN-04 (Medium): usable day is one later than `arrivalDay`.
+- URN-05 (Low): horizon rejection reason is swallowed.
+- URN-06 (Low): same-tick post after `close_period` throws.

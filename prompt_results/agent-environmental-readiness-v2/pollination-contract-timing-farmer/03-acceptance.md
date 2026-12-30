@@ -1,45 +1,79 @@
-# Stage 3 - Acceptance
+# 03 — Acceptance
 
-Re-audit, source-verified; no runtime probe was run.
+Stage goal: `accept_contract` creates a live `ApiaryPollinationContract` that is tracked by
+`activePollinationContractColonyIds` and carries `requiredHivesPerAcre` / `requiredHives`.
+
+## What happens on acceptance (source-verified)
+
+`manageApiaryContracts` action `accept_contract` (`registry-apiary-contracts.ts:412+`):
+
+1. Recomputes the current offers and finds the matching `offerId`. If the ID changed and a
+   key-equivalent offer exists, it returns `STALE_OFFER` with `freshOfferId`.
+2. Refuses if `offer.observationOnly === true` or the window has started
+   (`startDay <= current day`) → `POLLINATION_WINDOW_ELAPSED`.
+3. Requires a positive integer `hiveCount ≤ offer.maxHives`, else `OVER_CAPACITY`.
+4. Resolves a field binding: `offer.fieldId ?? input.fieldId`. A field-less offer must be given
+   a `fieldId`, else validation explains the missing binding. An unknown field returns
+   `UNKNOWN_FIELD`; a `failed` stand returns `PRECONDITION_FAILED`.
+5. Selects unreserved live/healthy colonies (filtered by `population > 0` and `healthPct > 0`),
+   returning `NO_LIVING_COLONIES` on shortfall.
+6. Rejects duplicate contracts for the same offer/kept ledger once-key (`DUPLICATE_YEAR`).
+7. Computes the booking deposit and, when the bound field is a farm field, marks the contract
+   `direction: 'internal'` and skips the deposit.
+8. Writes each colony's `apiarySeams[].fieldId` to the bound field **for free**.
+9. Persists the contract in `state.apiaryContracts` with `id`, `yearIndex`, `startDay`,
+   `endDay`, `feeCentsPerHive`, `colonyIds`, `acceptedDay`, `status: 'accepted'`,
+   `settlementRisk`, `acres`, `requiredHives`, `coverageShortfall`, `fieldId`, `cropId`, and
+   `counterpartyId`/`counterpartyName`.
+
+## Tracking
+
+- `ApiaryPollinationContract` (`bees.ts:366`) is the persisted shape.
+- `activePollinationContractColonyIds(contracts, yearIndex, day)` (`bees.ts:826`) returns the
+  colony IDs for contracts that are `accepted`, in the contract year, and within
+  `[startDay, endDay]`. It feeds crop pollination coverage in
+  `agronomy.ts` (`rentedHivesForField` / `effectiveHives`), honey suppression for rented
+  colonies, and the offer `maxHives` reservation.
+- `requiredHivesPerAcre` (`bees.ts:669`) derives from `CROP_POLLINATION`; `requiredHives` is
+  stored on the accepted contract and `coverageShortfall = max(0, requiredHives - hiveCount)`.
+- `inspect_contracts` returns `state.apiaryContracts`; `get_apiary_quality` exposes the same
+  fields per colony.
 
 ## What works
 
-- `registry-apiary-contracts.ts#manageApiaryContracts` accept branch (lines
-  346-579) regenerates offers, finds the offer (or returns `STALE_OFFER` with
-  `freshOfferId`), refuses `observationOnly` and same-year windows that already
-  started (`POLLINATION_WINDOW_ELAPSED`, lines 399-413 - this closes the old
-  stage-4 gap), validates `hiveCount` (positive, <= `maxHives`), selects live
-  unreserved colonies, checks the 25% deposit against cash, persists an
-  `ApiaryPollinationContract` with fee, colony ids, window, risk, coverage and
-  direction, and posts the once-keyed deposit (lines 520-551).
-- `activePollinationContractColonyIds` reserves the colonies for the window,
-  so harvest and the farm-wide honey pool exclude them
-  (`bees.ts` lines 749-765; `registry-apiary-harvest.ts` line 93).
-- `invariants-livestock.ts#assertApiaryContracts` validates the contract shape,
-  that accepted contracts carry no settlement data, and same-year acceptance
-  predates the window.
+- Acceptance is genuinely state-mutating: the contract, colony reservation, and seam binding
+  are all persisted and visible through `inspect_contracts` / `get_apiary_quality`.
+- Window gating and stale-offer recovery are present.
+- Probe: `accept_contract` on day 72 accepted `POLL-0-F-001-91-109` and the contract settled later
+  under that ID.
+- The invariant `assertApiaryContracts` (`state/invariants-livestock.ts`) enforces
+  `colonyIds` live while accepted and re-derives settlement cents for settled contracts.
 
-## Gaps for an agent
+## What is broken or missing
 
-- **Free hive relocation.** Acceptance writes `fieldId` into each colony's seam
-  (lines 505-519) with no stand plan, move cost, `hiveMoveStress` or chore
-  labour - bypassing the paid `place`/`reposition` path (H1).
-- **Seam bound and clobbering.** The push is not bounded to 40, and
-  `cancel_contract` deletes the whole seam, losing `siteKind`, `standPlanId`
-  and extraction/storage capacity (M6).
-- **One contract per year** is enforced indirectly by rolling offers to the
-  next year, not by a clear rejection (M9); a next-year contract cannot be
-  cancelled before its year and never settles in a one-year run (H3).
-- **Colony selection is arbitrary** (`slice(0, hiveCount)`) (L1).
-- **`hiveCount` is not in the published tool schema** even though acceptance
-  requires it (M8).
-- `DUPLICATE_YEAR` means different things in different branches (year cap vs
-  deposit already posted), so the agent cannot tell which rejection applies
-  (M9).
+- **Free relocation (Medium).** The acceptance path rewrites `apiarySeams` to the bound field
+  (lines ~628–650) with no `hiveMoveStress`, no `plan_move`/`standPlanId`, and no move cost,
+  even though the apiary docs state that paid pollination needs a briefed move and moves incur
+  stress. An agent can teleport hives onto a field at zero cost/health by accepting a contract.
+- **`rent-out` is unreachable (Medium).** Because `bindingFieldId` must be one of the farm's
+  fields, `pollinationContractIsInternal` always returns `true` and `direction` is `'internal'`.
+  The documented `rent-out` cash flow (the paid contract for a foreign/absent field) is never
+  reachable via `accept_contract`. All settlements therefore move no cash.
+- **Coverage shortfall is silent after acceptance.** `coverageShortfall` is recorded, but
+  nothing surfaces an alert when `hiveCount < requiredHives`; the factor impact only shows up
+  at settlement.
 
-## Fix
+## Fixes
 
-Move seam briefing out of acceptance: require a briefed, paid hive move (or an
-already-seamed colony) and reject otherwise. Bound seam writes, preserve seam
-fields on cancel, document the per-year contract policy, and expose
-`hiveCount` in the tool schema.
+- In `manageApiaryContracts` accept path, when a colony's seam field changes, require a hive
+  move (or apply `hiveMoveStress` and a move cost) instead of assigning the seam silently.
+- Expose an explicit rent-out acceptance path (offer with no field binding / external
+  counterparty) so the paid path is reachable, or amend `lat.md/livestock.md` to say the cash
+  leg is engine-only.
+- Emit an alert/notice when `coverageShortfall > 0` at acceptance.
+
+## Evidence
+
+- `source-verified`: `registry-apiary-contracts.ts` accept block (lines ~412–700),
+  `bees.ts#activePollinationContractColonyIds`, `bees.ts#ApiaryPollinationContract`.
+- `runtime-probed`: acceptance succeeded and settled; seam rewrite confirmed with no stress.

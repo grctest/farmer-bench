@@ -1,54 +1,129 @@
-# Verification — `potato_harvester_2row`
+# Verification
 
-## Evidence classes used
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe (`runtime-probed`) was executed.
 
-Every material claim is labelled with one evidence class, exactly as the prompt requires:
+## Source symbol anchors
 
-| Class | Used in this pack for |
+Counts are occurrences from a fresh `rg` pass in this audit. "exported" means a top-level `export` binding; an internal helper with at least one live caller is marked internal (not a defect).
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | 4 |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | 6 |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes | 5 |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#headerCoversCrop` | yes | yes | yes | 14 |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | yes | 11 |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#machineWorkRateFactor` | yes | yes | yes | 12 |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | yes | 44 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | 17 |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | 13 |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no (internal, 1 caller) | 2 |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | 8 |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no (internal, 1 caller) | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | no (internal, 1 caller) | 2 |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | yes | 15 |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | yes | 15 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | 12 |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` | yes | yes | yes | 5 |
+| `src/farmbench/engine/crop-quality.ts#potatoBlightQuality` | yes | yes | yes | 4 |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | 18 |
+| `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 50 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 9 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | n/a — tool name / object field | 11 |
+| `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt` | yes | yes | yes | 5 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no (internal, 1 caller) | 2 |
+
+- Anchors checked: 45
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Internal (non-exported) helpers with a live internal caller: 5 (`applyMachineLayUp`, `runScheduledMaintenance`, `applyCalibrationConsequences`, `applyMachineOdometer`; `lay_up_machine` is a tool name). These are **not** defects; they are reachable through `createMachinerySystem` and the provider-visible `lay_up_machine` tool.
+
+## Source files cited
+
+- `src/farmbench/catalog/equipment.ts` — present
+- `src/farmbench/catalog/data/equipment.json` — present (`potato_harvester_2row` at line 864)
+- `src/farmbench/catalog/data/crops/potato.json` — present
+- `src/farmbench/engine/calibration.ts` — present
+- `src/farmbench/engine/crop-completion.ts` — present
+- `src/farmbench/engine/crop-completion-harvest.ts` — present
+- `src/farmbench/engine/crop-operations.ts` — present
+- `src/farmbench/engine/crop-quality.ts` — present
+- `src/farmbench/engine/equipment-acquisition.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery-system.ts` — present
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/storage-logistics.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/scheduler/machine-capability.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/harvest-gates.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/machinery-configure.ts` — present
+- `src/farmbench/tools/registry/machinery-logistics.ts` — present
+- `src/farmbench/tools/registry/machinery-repair.ts` — present
+- `src/farmbench/tools/registry/machinery.ts` — present
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — present
+- `src/farmbench/tools/registry-work-order-activation.ts` — present
+- `src/farmbench/tools/registry-work-order-harvest.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| **source-verified** | Registry entries, handlers, engine mutations, constants, gates, arithmetic and call graphs read from current `src/`. |
-| **committed-artifact** | The single catalog row in `src/farmbench/catalog/data/equipment.json` and the potato crop row in `catalog/data/crops/potato.json` (checked-in data, dated). |
-| **runtime-probed** | Nothing. No dispatcher probe was performed. |
-| **historical** | Finding IDs and hints carried over from the prior report at this path and from the prompt's "post-remediation" notes. |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/crops.md#Yield and harvest` | yes |
+| `lat.md/crops.md#Crop quality and rotation memory` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-Source-first rule observed: findings were formed from current source/docs before consulting the prior report; the prior report was read only after/parallel to source confirmation and used solely to preserve IDs and locate probes. Committed artifacts are treated as dated evidence, not proof of today's runtime behavior.
+## Committed tests read (not executed)
 
-## What was verified
+| File | Relevance |
+|---|---|
+| `tests/unit/entity-readiness/equipment-potato-harvester-2row.test.ts` | PH2-001..PH2-014: crop scope, stone damage, combine settings, cure forecast, cold start, catalog width/rate |
+| `tests/unit/entity-readiness/equipment-beet-defoliator-lifter.test.ts` | the only lifting-window refusal coverage (`OUTSIDE_LIFTING_WINDOW`) |
+| `tests/unit/entity-readiness/equipment-potato-planter-4row.test.ts` | the `LEAD_TIME_AFTER_PLANTING_WINDOW` gate this audit found misapplied to the harvester |
 
-- **Registration/discovery:** one `potato_harvester_2row` row with the exact literals; `parseEquipmentCatalog` rejects duplicate IDs; `EQUIPMENT_OPERATIONS` exposes `harvest`; `machineryToolEntries` registers the machinery tools once; `TOOL_REGISTRY` asserts name uniqueness at construction; `providerVisibleTools()` filters `placeholder`/`agentSafe`; `exportToolSchemas()` publishes the provider surface.
-- **Acquisition:** `buy_machine`/`lease_machine` read catalog truth, the 35-day lead, T2 credential gate, idempotency and non-forged machine IDs; `liftingWindowRefusal` exists but is mapped only to the beet lifter.
-- **Binding/activation:** `machineCapabilityVerdict` root-crop branch, `headerCoversCrop`, `harvestImplementCoversCrop`, `checkMachineConfigure`, `resolveFleetBinding`, activation-time implement resolution; 150 hp tractor present in the opening fleet.
-- **Wear/weather/rate/hazard/fuel/cold:** `applyMachineWear`, `weatherWearMultiplier`, `COLD_WEAR_MULTIPLIER`, `breakdownHazard`, `machineBreakdownProbability`, `machineWorkRateFactor`, `machineGrounded`, `machineFuelBurnL`, `machineHoursUntilService`, `repairQuoteCents`, `repairDowntimeDays`, resale/auction helpers, `coldStartFailureRisk`, `machineColdExposureLossPct` and the new annual exposure cap.
-- **Crop/quality/settlement:** `potatoCureOutcome`, `potatoBlightQuality`, `harvestQualityOverlay` (stone/bruise/digger), `applyHarvestCompletion`, stone-ingestion condition loss, `cureForecast` in `buildObservation`, and the bushel-only BIN_FULL preflight.
-- **Night/settlement/scoring:** `createMachinerySystem` night pass (odometer, maintenance, lay-up, cold exposure), `runScheduledMaintenance`, `postLedgerEntry`, `scoreFarmRun` machinery NAV fold, `assertStateInvariants` post-invoke in the dispatcher.
-- **Schema fallbacks:** `fallbackArgKeysFor`, `TOOL_ARG_ALIASES`, `normalizeToolArgKeys`, `validationInputSchema`.
+## Verification gaps
 
-## Source and corpus inspected
-
-Design intent: all non-test Markdown directly under `lat.md/` (searched in full; read in depth `machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`, `tool-plumbing.md`, `tool-catalog.md`, `tool-domains.md`, plus targeted reads of weather, land-water, finance, events-markets, scoring, invariants and state-seams), plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded from intent; `plans/` and `deferred/` were not used to establish current status.
-
-Pack-specific current source inspected (symbols):
-
-- `catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#MachineSchema`; `catalog/data/equipment.json#potato_harvester_2row`, `#starting_fleet`, `#row_crop_tractor_150`; `catalog/data/crops/potato.json`.
-- `tools/registry/machinery.ts#machineryToolEntries`, `#get_machinery_status`, `#buy_machine`, `#lease_machine`, `#sell_machine`, `#schedule_maintenance`, `#EQUIPMENT_LIFTING_CROP`, `#liftingWindowRefusal`, `#latePlantingWindowVerdict`, `#deliveredCalibrationDays`, `#kitCalibrationDays`.
-- `tools/registry/machinery-configure.ts#configureMachineToolEntry`, `#resolveFleetBinding`; `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-logistics.ts#layUpToolEntry`, `#unLayUpToolEntry`, `#refuelToolEntry`; `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`.
-- `tools/registry-work-order-activation.ts` (crop-scope + configure gate); `tools/registry-work-orders.ts#createOperationWorkOrder` (published `acres_per_hour`); `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `tools/registry-types.ts#normalizeToolArgKeys`, `#TOOL_ARG_ALIASES`.
-- `engine/equipment-acquisition.ts#buyMachine`, `#machineTierAllowedFor`, `#leaseMachineCostCents`, `#sellMachine`; `engine/machinery.ts` (all named symbols); `engine/machinery-system.ts#createMachinerySystem`, `#applyMachineOdometer`, `#applyMachineLayUp`, `#runScheduledMaintenance`, `#applyMachineColdExposure`, `#applyCalibrationConsequences`, `#applyCombineLoss`, `#isCatalogCombine`.
-- `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `engine/crop-quality.ts#potatoCureOutcome`, `#potatoBlightQuality`, `#potatoFieldCureForecast`, `#harvestQualityOverlay`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion` (BIN_FULL, stone damage); `engine/storage-logistics.ts#rootOccupancyCwt`, `#storageCapacityAvailable`; `engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, `#harvestImplementCoversCrop`; `engine/scheduler/index.ts` (condition-scaled dispatch); `engine/crop-operations.ts#machinePhysicsForOrder`.
-- `engine/observe.ts#buildObservation`, `engine/observe-views.ts#cureForecast`; `engine/ledger.ts`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants`, `runner/dispatcher.ts#invokeToolCore`, `engine/transaction-friction.ts#appraisalResaleCents`.
-
-## Probes
-
-**None.** Per the operator constraint, the optional fixed-seed public-dispatcher probe was skipped and no test command was run. All dynamic paths are marked **not re-probed**. No `bun test`, no full check chain, no live model provider.
-
-## Limits
-
-- Source inspection proves registration, wiring, arithmetic, constants and call paths. It cannot prove that a seeded dispatcher path succeeds, that a batch rollback is exception-safe at runtime, or that a 365-day run reaches terminal state without harness faults.
-- The economic conclusions are arithmetic on published catalog/engine constants (`appraisalResaleCents`, auction factors, fuel/lease prices); they establish a valuation distortion (PH-USED-NAV) and a lead-guard mismatch (PH-LIFT-WINDOW-GUARD), not a profitable or unprofitable seed.
-- Stage 13 is therefore **Not verifiable**; technical support and economic viability are reported separately throughout.
-
-## Prior-audit relationship
-
-The prior report at this path is treated as **historical**. Of its four prior findings, PH-COLD-CAP is **resolved in current source** (annual cold-exposure cap), PH-CUSTOM-HIRE and PH-STORE-PREFLIGHT are **confirmed current** (with the custom-hire caveat documented), and PH-USED-NAV is **re-derived current**. Two new source findings were added (PH-LIFT-WINDOW-GUARD, PH-COMBINE-CALIB-STAMP). See the "Resolved since prior audit" subsection of [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [index](README.md).
+- No fixed-seed dispatcher probe was run, so no runtime claim is made.
+- `bun test` and the full check chain were not run by instruction.
+- The economic reconciliation in stage 13 is arithmetic on published constants, not a simulation result.

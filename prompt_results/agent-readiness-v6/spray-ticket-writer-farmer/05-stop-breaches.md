@@ -1,52 +1,45 @@
 # Stage 5 — Stop breaches
 
-**Stage verdict: Partial.** A worked-through stop breach is genuinely priced: it records a violation, routes drift complaints, posts a flat rebook debit and emits a `SPRAY_STOP_BREACH` notice that feeds a persisted `spray_stop_breach` violation. The control side is weak: the automatic pause exists only when the caller set `strictTicketPolicy`, the ticket `stopRule` itself is optional, and the stop weather is a whole-day value rather than a per-pass observation. The agent generally discovers a breach at completion, not while it can still stop. One breach currently creates **two** separately fined violations (N-05).
+**Question:** can the agent compare its ticket cutoff with field weather before and during execution, stop or rebook safely, and what happens when the pass is worked through anyway?
 
-**Audit frame:** seed 1 (recorded, not executed); `standard` ruleset; default owner-only opening; 365-day / 1,460-tick horizon, 4 phases/day. **Runtime behavior not re-probed.**
+**Outcome: Partially functional.** The breach comparison, pricing, violation and notice exist and are reachable. Before completion the agent only has the manual `get_spray_stop_status` check: the scheduler's mid-run pause is gated behind the strict ticket flag, and the default zoned path skips the breach pricing entirely.
+
+## Trace
+
+| Step | Symbol | Detail |
+|---|---|---|
+| Weather read before booking | `spray-ticket-terms.ts#weatherForSprayStop` (L245) → `fieldWeather(dailyWeather(seed, day), seed, fieldId, day)` | returns `{windKph = windMs*3.6, precipMm}` |
+| Comparison | `spray-ticket-terms.ts#sprayStopBreach` (L260) | `windKph > windKphMax` → `'wind'`; `precipMm > rainRisk` → `'rain'`; no rule → no breach |
+| Read-only status tool | `observability.ts#getSprayStopStatus` (L2976-3053) | returns `{weatherDay, stopRule, breach, workWindow, enablingTool}`; accepts `fieldId`, optional `completionDay`, optional caller `stopRule` |
+| Mid-run pause (strict only) | `scheduler/index.ts#strictStopRuleBreach` (L625) → `pauseOnStopRuleBreach` (L647) | returns non-breach unless `order.strictTicketPolicy === true`; pauses with reason `'weather'`, `STOP_RULE_BREACHED` effect, `enablingTool: 'reschedule'` |
+| Completion pricing | `spray-ticket-terms.ts#priceSprayStopBreach` (L285) | `recordViolation(kind:'spray_drift')` → `applySprayDriftComplaints(..., driftMultiplier)` → returns `stopCostHours: 2` |
+| Cash rebook | `crop-operations.ts#applySprayWorkOrder` (L1281-1360) | `stopPenaltyCents = stopCostHours * SPRAY_STOP_HOURLY_COST_CENTS (1500)` = 3,000 c; debits `crop_protection`, credits `cash`; notice `NOTICE-SPRAY-STOP-BREACH-<order>` (`SPRAY_STOP_BREACH`) |
+| Night compliance | `compliance.ts#recordSprayStopBreachViolations` (L936) called from `#sweepComplianceFilings` (L347) | maps each `SPRAY_STOP_BREACH` notice to a `spray_stop_breach` violation, one per field/day |
+| Complaint routing | `applySprayDriftComplaints` (see stage 4) | same neighbour complaint / standing chain |
+| Rebook path | `spray_field` again (new order) or `activate_work_order` / `resume_work_order` | non-destructive retries; refusal codes preserve state |
+
+## Can the agent stop mid-run?
+
+- **Strict ticket mode:** yes — the scheduler re-checks the cutoff before dispatch and at activation (L1086-1096, L1440-1455), pauses the order (`paused_weather`), emits `STOP_RULE_BREACHED` with `enablingTool: 'reschedule'`, and leaves the order resumable (`resume_work_order`).
+- **Default mode:** no scheduler check. The agent must interleave `get_spray_stop_status` between ticks; if it does not, the pass completes and the breach is priced afterwards. The strict path itself is only reachable when `strictTicketPolicy` is set (via `strict`, ST-12).
 
 ## Evidence matrix
 
-| Concern | Public tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Stop rule on ticket | `spray_field` `stopRule`/`stop_rule` {windKphMax, rainRisk} | field-work entry, phase M/A/E | `parseSprayStopRule` finite, ≥0; absent allowed | stored in effectData | scheduler `strictStopRuleBreach` at dispatch/ticks | order effectData | none | none unless breached | `spray-ticket-terms.ts#parseSprayStopRule:435-475`; `work-orders.ts:259` | source-verified |
-| Pre-booking comparison | `get_spray_stop_status` | observability, phase `'*'`, readOnly | `sprayStopBreach` vs `weatherForSprayStop` | none | none | reads clock/field | `breach`, `reasons`, `enablingTool` | none | `observability.ts:2815-2898` | source-verified |
-| Automatic pause (control) | `strictTicketPolicy` caller arg; no public opt-in from ruleset | `withStrictTicketPolicy` stamps only when `ticketPolicy==='strict'` | `strictStopRuleBreach` requires `order.strictTicketPolicy === true` and a rule | `pauseWorkOrder(order,'weather','STOP_RULE_BREACHED',...)` | scheduler tick / activation | paused order + resume conditions | `paused_operator`/weather alert with enabling tools | none | `scheduler/index.ts#strictStopRuleBreach:618-638`, `#pauseOnStopRuleBreach:640-651`; `registry-work-orders.ts:2305-2306` | source-verified |
-| Worked-through breach pricing | n/a (engine) | n/a | `priceSprayStopBreach` → `sprayStopBreach` on completion weather | `recordViolation(kind:'spray_drift')` + `applySprayDriftComplaints` + notice + rebook ledger | scheduler completion → `applySprayWorkOrder` | violation, notice, standing | `NOTICE-SPRAY-STOP-BREACH-<order>`; alert enabling tool `get_spray_stop_status` | debit `crop_protection`/credit `cash` = `SPRAY_STOP_COST_HOURS × SPRAY_STOP_HOURLY_COST_CENTS` | `spray-ticket-terms.ts#priceSprayStopBreach:285-337`; `crop-operations.ts:1236-1302`; `observe-alerts.ts:4478` | source-verified |
-| Night compliance consequence | n/a (engine Night) | n/a | `recordSprayStopBreachViolations` parses notice message for field id | appends `spray_stop_breach` violation (once per field/day) | `sweepComplianceFilings` (Night) → `compliance.ts:322` | `extendedSystems.compliance.violations` | inspection lottery fine | 7,500c base inspection fine escalated | `compliance.ts#recordSprayStopBreachViolations:878-899`; `finance/compliance-night.ts#inspectionLotteryNight` | source-verified |
-| Rebook / recovery | `activate_work_order`, `resume_work_order`, `manage_work_windows` | scheduler entries | manual resume rebinds qualified operator; paused weather orders hold | status transitions only | scheduler tick re-checks gates | order status/conditions | notice names enabling tool | none on pause | `lat.md/scheduler.md#Carry-over and resume`; `scheduler/index.ts` resume paths | source-verified + committed-artifact |
+| Claim | Class | Anchor |
+|---|---|---|
+| Stop comparison uses field weather, not regional | source-verified | `weatherForSprayStop` calls `fieldWeather` (`spray-ticket-terms.ts:245-257`) |
+| Stop breach is non-destructive to refuse/resume | source-verified | `pauseOnStopRuleBreach` uses `pauseWorkOrder`; no ledger/state mutation on pause |
+| Breach pricing books a 3,000 c rebook and a violation | source-verified | `crop-operations.ts:1290-1360`; `SPRAY_STOP_HOURLY_COST_CENTS = 1500` (L132) |
+| Breach notice is once-keyed per order | source-verified | `NOTICE-SPRAY-STOP-BREACH-${order.id}` guard (`crop-operations.ts:1301-1319`) |
+| A breach also produces a Night `spray_stop_breach` violation | source-verified | `compliance.ts:936-965` |
+| Mid-run pause requires strict ticket policy | source-verified | `strictStopRuleBreach` early return at `scheduler/index.ts:632-637`; flag set only in `withStrictTicketPolicy` |
+| `get_spray_stop_status` does not read an order's cutoff | source-verified | `observability.ts:2990-3003` reads only caller args |
+| The breach path is skipped on zoned openings | source-verified / source-derived | same completion gate as ST-01 |
+| One breach yields two violations | source-verified | `priceSprayStopBreach` (`spray_drift`) + `recordSprayStopBreachViolations` (`spray_stop_breach`) (ST-13) |
 
-## Complete trace
+## Verdict detail
 
-**Exposed / reachable.** `stopRule` is an optional ticket field; `get_spray_stop_status` lets the agent compare a rule against a chosen day before booking (subject to stage-1 oracle/schema defects). The rule is parsed with validation (`:435-475`) and persisted on the order. **source-verified.**
-
-**Executed — control.** `strictStopRuleBreach` (`scheduler/index.ts:618-638`) compares the rule to `weatherForSprayStop` only when `order.effectData?.kind === 'spray_field'`, a rule exists, **and** `order.strictTicketPolicy === true`. `withStrictTicketPolicy` stamps that flag only when the booking caller passed `ticketPolicy: 'strict'` (`registry-work-orders.ts:2082-2083`, `:2305-2306`), and `strictPolicyFromInput` defaults to `advisory` (`:142`). There is no run-config wiring of this flag (grep found `ticketPolicy` only in `registry-work-orders.ts`). Therefore in a standard run the scheduler never pauses for a stop breach; the agent discovers it only when `applySprayWorkOrder` settles at completion. This is T-02 (High): the control is opt-in twice over (ticket rule + strict proxy). `lat.md/compliance-trade.md:37` describes the stop-rule rework as a live priced term, but does not disclose that the pause is proxy-only. **source-verified + committed-artifact.**
-
-**Executed — consequence.** `priceSprayStopBreach` (`spray-ticket-terms.ts:285-337`):
-
-1. Reads observed field weather for the completion day (`weatherForSprayStop`, `:300-308`).
-2. `sprayStopBreach` returns `wind`/`rain` reasons when the cutoffs are exceeded (`:260-277`).
-3. Records `recordViolation(kind:'spray_drift', fieldId)` (`:318-321`).
-4. Routes drift complaints with the ticket multiplier (`:322-330`).
-5. Returns `stopCostHours = SPRAY_STOP_COST_HOURS = 2` (`:48`, `:335`).
-
-`applySprayWorkOrder` posts the rebook debit (`crop_protection`/`cash`) at `SPRAY_STOP_HOURLY_COST_CENTS` (1,500c; `crop-operations.ts:1278-1302`, constant at `:129`) and emits `NOTICE-SPRAY-STOP-BREACH-<order>` once (`:1260-1277`). The notice's enabling tool is `get_spray_stop_status` (`observe-alerts.ts:4478`). **source-verified.**
-
-**Double violation (N-05, Medium).** The settlement records a `spray_drift` violation (step 3), and the emitted notice is swept by `recordSprayStopBreachViolations` into a second `spray_stop_breach` violation (`compliance.ts:878-899`, called from `:322` in `sweepComplianceFilings`). `recordSprayStopBreachViolations` dedupes only against existing `spray_stop_breach` rows (`:879-883`), not against a same-day `spray_drift` row on the same field. Each violation draws its own Night inspection lottery fine (7,500c base, escalating). The new consequence added since the prior audit strengthens the fine but is not a control fix — consistent with the prompt's note. **source-verified.**
-
-**Effective / honest.** The rebook debit is flat: 2 h × 1,500c = 3,000c regardless of the ticket's `stopRule`, season phase, or how large the exceedance was. `SPRAY_TICKET_REWORK_HOURS_CAP` caps only the uncalled vague-ticket draw, not the stop cost, despite `lat.md/compliance-trade.md:37` saying the stop rework is "capped by SPRAY_TICKET_REWORK_HOURS_CAP". **source-verified + committed-artifact.** (Low doc/flat-penalty drift; folded into T-04.)
-
-**Stop weather is daily, not per-pass.** `weatherForSprayStop` reads `dailyWeather(seed, day)` then `fieldWeather` (`spray-ticket-terms.ts:245-257`); there is no phase/round coordinate, so the same day's wind/rain is used at booking, pause checks and completion. A gust within the working day is invisible to the stop rule. **source-verified.**
-
-**Observable / recoverable.** Rejections/pauses are non-destructive: breached orders pause with specific reason `STOP_RULE_BREACHED` and enabling tools (`repair_machine`/`activate_work_order` for breakdown; `manage_work_windows` for weather). Manual `resume_work_order` rebinds a qualified operator and re-checks the same gate. **source-verified.**
-
-**Settled / durable.** Violations and notices are persisted, invariant-guarded, and survive ticks; notice ids are stable so replays cannot mint a suffixed twin. **source-verified.**
-
-## Stage findings
-
-- **T-02 (High)** — automatic stop is strict-policy-only; no label-derived default rule; breach normally discovered at completion.
-- **N-05 (Medium)** — one breach creates two separately fined violations.
-- Low: flat 3,000c rebook debit; stop weather is whole-day; doc claims a cap that is not applied.
-
-## Evidence labels
-
-**source-verified** = current `src/` read; **committed-artifact** = `lat.md` claim; **runtime-probed** = none; **historical** = prompt's prior-audit note about T-02's new consequence.
+- **Visible before booking**: yes (`get_spray_stop_status`, `get_observation`).
+- **Stoppable mid-run**: only under strict ticket mode; otherwise the agent must poll manually.
+- **Priced after the fact**: yes — 3,000 c rebook + drift complaint + `spray_drift` violation + Night `spray_stop_breach` violation — but only on the unzoned settlement path.
+- **Recoverable**: pause/resume, cancel + rebook and `activate_work_order` all return specific codes and preserve state.

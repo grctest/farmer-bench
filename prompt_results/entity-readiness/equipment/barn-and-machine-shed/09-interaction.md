@@ -1,31 +1,33 @@
-# Stage 9 — Interaction with crops, livestock and storage
+# Interaction with crops, livestock and storage.
 
-**Verdict: Partially functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+The barn's output is housing capacity; the shed's output is protected machinery. Verify a failed barn's 20-head capacity loss actually changes the herd's ability to be housed and any dependent production, that livestock cannot be left unhoused without a consequence, and that a machine stored in the shed can still be drawn out to harvest or haul grain. Check that the same structure cannot be simultaneously sold and used for housing, and that stored machinery cannot be counted twice in inventory.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Failed barn's 20-head loss changes the herd's ability to be housed | `housing.ts` 468–499 (`HOUSING_FULL` with reduced `capacityHead`) | source-verified | pass (move-time) |
-| Livestock cannot be left unhoused without consequence | No nightly eviction or production derate found; `HERD_HOUSING_CAPS` only bounds buy-side and welfare density denominator | source-verified | fail → BS-BARN-CAPACITY-MOVE-ONLY |
-| A machine stored in the shed can be drawn out to harvest/haul | `draw_machine_from_layup` (`machinery-logistics.ts` 1887–1930) clears stamps; `machineCapabilityVerdict` gates work | source-verified | pass |
-| Same structure cannot be sold and used for housing/storage/lay-up | `structures.ts#structureInUse` (51–173) → `PRECONDITION_FAILED` with enabling tools | source-verified | pass |
-| Stored machinery cannot be counted twice in inventory | Lay-up is a stamp on one machine record, not a separate inventory lot; `assertStructureReferences` and `assertWorkOrders` guard bindings | source-verified | pass |
-| Failed structure's consequence reaches stored contents | `failedStorageSpoilageFactor` (`infrastructure-assets.ts` 1203–1231) applies to linked grain bin/silo/flower cooler, not to a barn/shed machine | source-verified | pass (scope) |
+| Failed barn reduces usable housing | `invokeMoveHerd` / `invokeCreateHousing` via `barnCapacityLossHead` and `FAILED_BARN_CAPACITY_LOSS_HEAD` | source-verified + in-process source evaluation | Passes; 100 → 80, 85-head move refused with `HOUSING_FULL` |
+| Barn condition drives housing/shelter seams | `src/farmbench/engine/housing.ts#herdHousingSeams` sets `shelterKind: 'barn'` for confinement/freestall | source-verified | Passes |
+| Dependent production reacts | `shelterKind` + housing occupancy feed livestock care / heat / fox-raid seams | source-verified | Passes at source level |
+| Unhoused livestock has a consequence | Herds may carry no `housingId`; `housingOccupancy` counts only assigned herds; pasture herds are legitimate | source-verified | By design, no forced housing for pasture herds |
+| Stored machine still usable when drawn | `draw_machine_from_layup` / `unlay_machine` clear the `machineLaidUpForYear` gate used by harvest/haul dispatch | source-verified + committed-artifact (BMS-05) | Passes |
+| No double-counting of stored machinery | machines live only in `state.machinery.machines`; `layUpStructureId` is a pointer, not an inventory clone | source-verified | Passes |
+| A structure cannot be sold while a herd depends on it | `structureInUse` checks `state.livestock.some(herd => herd.housingId === structureId)` (`structures.ts:130-139`) | source-verified + in-process source evaluation | **Fails for the real flow** — F-BMS-01 |
 
-## Complete end-to-end trace
+## F-BMS-01 detail (High)
 
-- **Public tool / action and schema.** `move_herd` (`housingToolEntries`), `draw_machine_from_layup`, `sell_structure`, `lay_up_machine`, `get_structure_status`, `get_herd_status`; no tool lets a caller assert a herd is housed without the capacity gate.
-- **Registration and availability predicate.** Registered via `housingToolEntries`, `machineryToolEntries`, `structuresToolEntries`, `observeToolEntries`; all admitted in `M/A/E` or `*`.
-- **Handler.** `move_herd` refuses an overstock move with `HOUSING_FULL` and reports `failedBarns`, `capacityHead` and `nominalCapacityHead`; `sell_structure` refuses a structure housing a herd, sheltering a laid-up machine, holding inventory or bound to an active work order; `failedStorageSpoilageFactor(state, structureId)` scopes spoilage to the bin a lot actually occupies.
-- **Engine mutation.** Failure consequences are recorded as capacity derate at move time, spoilage multiplier for linked grain assets, and machine shed cover loss in weather/cold math. No automatic herd eviction or nightly production multiplier keyed to a failed barn exists.
-- **Scheduler / Night caller.** `advanceHerdForTick` runs daily production/mortality independent of barn failure; `market-system.ts` 631 uses `failedStorageSpoilageFactor` for stored grain lots.
-- **Persisted state and invariants.** `herd.housingId`, `machine.layUpStructureId`, `lot.storageStructureId` persist; `assertHousingInvariants` (`housing.ts` 727–796) checks nominal capacity; `assertStorageAssignments` checks lot capacity; `assertStructureReferences` checks shed identity.
-- **Observation / alert.** `get_herd_status` publishes capacity from the bound housing (`livestock.md`/`observe-views.ts` herd detail); `get_structure_status` publishes shed condition; rejection codes name enabling tools (`move_herd`, `draw_machine_from_layup`, `manage_storage`).
-- **Ledger / NAV settlement.** Sale settles cash/structures/other_income once; spoilage is a quantity/value write-down priced at storage settlement; no double counting of a laid-up machine because it stays the same machine record.
-- **Evidence class.** **source-verified**.
+`move_herd` assigns `herd.housingId` to a `HousingState` id (`HSG-…`), not to a structure id. `HousingState` (`src/farmbench/engine/housing.ts:79`) has no `structureId`. Therefore:
 
-## Notes
+1. `create_housing { housingId: 'HSG-BARN', kind: 'confinement' }` → 100-head capacity derived from the barn floor.
+2. `move_herd { herdId, housingId: 'HSG-BARN' }` → OK, 60 head housed.
+3. `sell_structure { structureId: 'barn' }` → **OK**, 2 410 000c proceeds (verified in-process).
 
-The "same structure cannot be sold and used" gate is strict: a barn with a housed herd or a shed with a laid-up machine is refused sale until the dependent is moved/drawn. This is safer than the prompt's "disposal removes the structure and any stored equipment" expectation; the agent must evacuate first via the published enabling tool (see BS-STRUCTURE-DISPOSAL-IN-USE). The main interaction gap is that a failed barn does not actively change an already-housed herd's daily production or evict head — the 20-head loss only gates new moves.
+After the sale the herd is still housed by the pen, the pen still has 100-head capacity, `assertStateInvariants` passes (there is no housing↔barn invariant — `assertStructureReferences` explicitly leaves `herd.housingId` "to the housing invariants", and there are none), and no rebuilt barn is required. The "structure is housing a herd" guard is only reachable when a caller hand-writes `housingId: 'barn'` (the shape used in `tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` BMS-08). A second hole follows: `create_housing`/`move_herd` derive the cap from the barn **only if the barn exists**, so once the barn is sold the cap is recomputed without a barn and no 20-head loss applies.
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation + committed-artifact
+- Runtime probe: not performed
+- Outcome: **not fully functional** — sale/occupancy interaction fails (F-BMS-01)

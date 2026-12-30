@@ -271,6 +271,18 @@ const recommendLimeTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Per-zone lime recommendation in t/ac from measured field or completed soil-test pH and a caller targetPh. Optional bufferPh; read-only, no work order or stock debit.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        targetPh: { type: 'number', exclusiveMinimum: 0 },
+        target_ph: { type: 'number', exclusiveMinimum: 0 },
+        bufferPh: { type: 'number' },
+        buffer_ph: { type: 'number' },
+      },
+    },
     invoke: (state, args) => {
       const input = asRecord(args);
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -281,7 +293,11 @@ const recommendLimeTool: OrderedToolDefinition = {
       if (field === undefined) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
-      const targetPh = numberArg(input, 'targetPh', Number.NaN);
+      const targetPh = numberArg(
+        input,
+        'targetPh',
+        numberArg(input, 'target_ph', Number.NaN),
+      );
       if (!Number.isFinite(targetPh) || targetPh <= 0) {
         return {
           state,
@@ -292,7 +308,11 @@ const recommendLimeTool: OrderedToolDefinition = {
           },
         };
       }
-      const suppliedBuffer = numberArg(input, 'bufferPh', Number.NaN);
+      const suppliedBuffer = numberArg(
+        input,
+        'bufferPh',
+        numberArg(input, 'buffer_ph', Number.NaN),
+      );
       const bufferPh = Number.isFinite(suppliedBuffer)
         ? suppliedBuffer
         : undefined;

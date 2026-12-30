@@ -1,37 +1,43 @@
-# Stage 1 — Orientation (see covered acres, bloom alerts and the next enabling tool before committing capital)
+# 01 — Orientation
 
-**Stage verdict: fully functional** (one Low disclosure drift, `FL-03`).
+## Scope
 
-Recorded frame: seed `1` (not exercised), ruleset `realism_v1` (1 m cells, zones + grid), opening `F-001` 40 acres / `10_000_000` cents, horizon 365 days. Evidence classes are **source-verified** unless marked **historical**. Runtime behavior was **not re-probed**.
+`get_protected_structure_status`, `get_climate`, `get_field_status`, `get_observation`, and `get_profit_levers`; whether the agent can see covered acres, climate/humidity, bloom/quality alerts, crop compatibility, and the next enabling tool before committing capital.
 
-## Complete trace
+## Audit header
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | All five reads are single provider-visible entries. `get_protected_structure_status` order 234 (`field_work`-adjacent expansion group), `get_climate` order 114 domain `climate` phase `*`, `get_field_status` 1.5, `get_observation` 0, `get_profit_levers` from the profit-levers group. No placeholder/shadow registration. | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (234); `tools/registry/advanced-systems.ts#climateTool` (2881–2912); `tools/registry/observability.ts#observabilityToolEntries`; `tools/registry/observe.ts#observeToolEntries`; `tools/registry/profit-levers.ts#profitLeversToolEntries`; `tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` | source-verified |
-| Reachable | Phase `*` on the observation reads; no domain prerequisite hides them on the opening state. `get_protected_structure_status` is callable before any structure is built (it reports an empty field list and batch list). | `tools/registry.ts#availableToolsForState`, `#isAgentAdmitted`, `#toolsForPhase` | source-verified |
-| Executed | Handler reads are direct projections over `FarmState`; `get_climate` resolves the catalog definition via `context.catalog.climate.regimes`, others call engine readers (`protectedCoverAcres`, `greenhouseDiseaseFactorForDay`, `transplantAlerts`). No mutation. | `advanced-systems.ts#climateTool` (2891–2910); `greenhouse.ts#manage_greenhouse` `status` case (215–277) | source-verified |
-| Effective | Covered acres come from `protectedCoverAcres(field)`; humidity/setpoint/mode/degree-hours/sticky count/disease factor and `nextTool` are published through `manage_greenhouse action=status`; flower compatibility is discoverable from crop guide and transplant tool schema; bloom alerts flow from `apiaryBloomActive`, `bloomSprayHiveRisk`, `floweringHeatGroup` and `transplantAlerts`. | `engine/protected-cultivation.ts#protectedCoverAcres`; `tools/registry/greenhouse.ts` (220–277); `engine/observe-alerts.ts` (1346–1372, 4058); `engine/transplants.ts#transplantAlerts`; `engine/observe-views.ts#harvestExplainView` | source-verified |
-| Observable/recoverable | `data.nextTool` on greenhouse status names `manage_greenhouse action=service|beneficials|climate` from fault/sticky-card state; `get_profit_levers` publishes `opportunityAvailabilityReport` with prerequisite tools; alerts carry `enablingTool`. | `greenhouse.ts` (243–252); `engine/profit-opportunities.ts#opportunityAvailabilityReport`; `lat.md/enterprise-economics.md#Profit opportunity discovery` | source-verified |
-| Settled/durable | Pure reads; no ledger/NAV mutation. `detailedNavSync` and invariants run at phase boundaries from the hub, independent of orientation reads. | `engine/state/nav.ts#detailedNavSync`; `engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Repeatable/economical | Reads are idempotent and deterministic on a given state/clock. | `registry.ts#invokeTool` | source-verified |
+- Seed: `--seed 1` (recorded, not executed)
+- Ruleset: `realism_v1`
+- Opening: canonical 40-acre Home place lease, two 20-acre zones, $100,000 cash, standard opening fleet, layer flock, no apiary/protected structure/flower cooler
+- Horizon: 365 days
+- Probe: none; all findings below are source-verified, not runtime-probed
 
 ## Evidence matrix
 
-| Claim | Class | Source | Verdict |
+| Gate | Result | Source trace | Evidence class |
 |---|---|---|---|
-| `get_protected_structure_status` exists exactly once and is provider-visible | source-verified | `crop-animal-expansion.ts` (234–236), `#TOOL_REGISTRY` | Pass |
-| `get_climate` is a read-only phase-`*` entry | source-verified | `advanced-systems.ts#climateTool` (2881–2912) | Pass |
-| Greenhouse covered acres, humidity, setpoint, mode, disease factor and next tool are disclosed | source-verified | `greenhouse.ts` (215–277), `protected-cultivation.ts#protectedCoverAcres` | Pass |
-| Flower crop compatibility is visible before capital | source-verified | `crop-animal-expansion.ts` (850–866) names both flower ids; `get_crop_guide` in `observability.ts` | Pass |
-| Bloom alerts are transparent | source-verified | `observe-alerts.ts` (1346–1372); `bees.ts#apiaryBloomActive`, `#bloomSprayHiveRisk` | Pass |
-| `get_climate` exposes greenhouse humidity | source-verified | `advanced-systems.ts#climateTool` only returns `regime/history/definition/lastUpdate*` | Fail (`FL-03`, Low) |
+| Exposed | Pass for all five tools | Each name has one admitted `providerVisibleTools()` entry: `get_protected_structure_status` (`field_work/*`), `get_climate` (`climate/*`), `get_field_status` and `get_observation` (`observe/*`), `get_profit_levers` (`finance/*`). | source-verified |
+| Reachable | Pass | All five are read-only, phase `*` (`get_field_status`/`get_observation`/`get_profit_levers` have phase `*`; `get_protected_structure_status` and `get_climate` are also `*`), and have no `prerequisite` or state-gated `available` predicate. | source-verified |
+| Executed | Source path present, not runtime-probed | `invokeTool` → `validateToolArgs` → handler → projection. `get_observation` calls `buildObservation`; the others are read-only projections over current state. | source-verified / not re-probed |
+| Effective | Partial | The observation shape exposes `protected.structures[].coveredAcres`, `fields[].greenhouse.humidityPct`, `fields[].flowerCutting`, and pollination/hive state. `get_protected_structure_status` publishes structure profiles and coverage. `get_profit_levers` omits several high-input enabling tools; see F-11. | source-verified |
+| Observable and recoverable | Partial | Status and observation carry enabling-tool hints (for example `manage_greenhouse action=enable`), but discovery of irrigation, transplant, cooler, and apiary establishment paths is incomplete in the lever catalog. | source-verified |
+| Settled and durable | N/A for read-only tools | No cash, inventory, or ledger posting is expected. | source-verified |
 
-## Findings touching this stage
+## Complete stage trace
 
-- `FL-03` (**Low**): the tool named `get_climate` reports only the multi-year climate regime; humidity/setpoint/mode live under `manage_greenhouse action=status` and `get_field_status`. A persona that equates `get_climate` with local greenhouse humidity will not find it. Fix and regressions in [`findings-and-fixes.md`](findings-and-fixes.md).
+| Public tool/action | Schema / registration | Availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| `get_protected_structure_status` (`action=get_protected_structure_status`) | `TOOL_REGISTRY` via `cropAnimalExpansionToolEntries`; read-only; generated closed schema; phase `*` | None | Reads `state.extendedSystems.protectedStructures`, `PROTECTED_STRUCTURES`, `protectedCoverAcres`, `protectedYieldFactor`, `frostBufferC`; no mutation | None | `assertExpansionState` validates protected-structure ids/assets | Returns one row per cover, profile, covered acres, yield factor, energy, capital and age | None | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`; `engine/protected-cultivation.ts#buildProtectedStructure`, `#protectedYieldFactor`, `#frostBufferC` | source-verified |
+| `get_climate` | `TOOL_REGISTRY` via `advanced-systems.ts`; read-only; phase `*` | None | Returns the current climate regime view; no mutation | Night climate system mutates weather state separately | Climate state is persisted; no caller-controlled reading | Supplies seasonal context; greenhouse humidity is in `get_observation` / `manage_greenhouse status` | None | `src/farmbench/tools/registry/advanced-systems.ts` (`get_climate` entry) | source-verified |
+| `get_field_status` | `TOOL_REGISTRY` via `observabilityToolEntries`; read-only; phase `*` | None | Reads field crop state, `flowerCutting` (`cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut`), pollination state, and flower quality | Agronomy and flower finish write the persisted reads consumed here | Field stand, quality history, pollination and cut counters persist in `FarmState.fields` | Published as field-level reads; `flowerCutting.enablingTool = harvest_field` | None | `src/farmbench/tools/registry/observability.ts` (`get_field_status`); `engine/observe.ts` polling hooks | source-verified |
+| `get_observation` | `TOOL_REGISTRY` via `observe.ts`; read-only; phase `*` | None | Calls `buildObservation`; returns `protected`, `transplants`, `flowerEnterprise`, `flowerCooler`, `fields[].greenhouse`, work orders, alerts, opportunities, finance | Scheduler/labor/markets/agronomy write state; observation only projects | `assertStateInvariants` runs on state mutations; observation uses persisted state | Exposes covered structure rows, greenhouse humidity/mode/diseaseFactor, pollination alerts, flower budget and cooler state | Reports `finance.navCents`; no mutation | `src/farmbench/engine/observe.ts#buildObservation`; `observe-views.ts` (`protectedView`, `transplantView`) | source-verified |
+| `get_profit_levers` | `TOOL_REGISTRY` via `profit-levers.ts`; read-only; phase `*` | None | Projects `PROFIT_OPPORTUNITIES` through availability; lists tool, label, requirement, and optional enabling tool | No mutation | Reads current state-derived availability | Intended to be the next-tool discovery surface; high-input irrigation, transplant, cooler and apiary bootstrap levers are absent (F-11) | None | `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`; `tools/registry/profit-levers.ts` | source-verified |
 
-## Notes on excluded claims
+## Stage findings
 
-- The permeability of `get_climate` to flower quality is indirect (regime drives weather, which drives GDD and greenhouse response); no direct climate→grade argument is exposed by this read.
-- No prior-report claim is used to establish current status; the only historical lead here is that the climate tool was previously reviewed for environmental personas.
+- **F-11 (Medium):** `get_profit_levers` exposes `protected_structure`, `greenhouse`, `postharvest_line`, `pollination_contract` and `bootstrap_machine`, but not dedicated `irrigation`, `transplants`, flower-cooler, or apiary-establishment levers. The agent can still find the raw tools and rejection hints, but the advertised discovery surface is incomplete.
+- Indirect risk: F-02 (transplant capacity), F-03 (protected coverage), F-04 (grading ineffectiveness), and F-07 (cooler mismatch) are visible only after the agent has committed to a capital/input plan; `get_protected_structure_status` does show the small coverage, but the profit-lever path does not warn about the scale mismatch.
+
+## Stage verdict
+
+**Partially functional — source-verified.** All orientation tools are exposed and callable in source, and the key protected/greenhouse/flower reads are present. Discovery is incomplete for the high-input enabling inputs needed to make the strategy work.

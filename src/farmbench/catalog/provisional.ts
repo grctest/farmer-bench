@@ -79,6 +79,66 @@ function provisional(
   };
 }
 
+/**
+ * Per-texture soil hydraulic constants (mm field capacity / wilting point,
+ * mm/hour saturated conductivity and infiltration intake) so every texture's
+ * derived water properties resolve to an evidence status instead of
+ * `untracked`. Mirrors `src/farmbench/engine/soil.ts`.
+ */
+const SOIL_TEXTURE_WATER_EVIDENCE = [
+  { texture: 'sand', fc: 90, wp: 25, ksat: 120, infiltration: 30 },
+  { texture: 'sandy_loam', fc: 140, wp: 50, ksat: 60, infiltration: 18 },
+  { texture: 'loam', fc: 200, wp: 80, ksat: 25, infiltration: 10 },
+  { texture: 'silt_loam', fc: 230, wp: 95, ksat: 15, infiltration: 6 },
+  { texture: 'clay_loam', fc: 260, wp: 110, ksat: 8, infiltration: 3 },
+  { texture: 'clay', fc: 300, wp: 135, ksat: 3, infiltration: 1.5 },
+] as const;
+
+/** Generated provisional rows for every texture x water property. */
+function soilTextureWaterProvisionalRows(): ProvisionalEstimate[] {
+  return SOIL_TEXTURE_WATER_EVIDENCE.flatMap((row) => {
+    const id = row.texture.replaceAll('_', '-');
+    return [
+      provisional(
+        `soil-${id}-field-capacity-mm`,
+        String(row.fc),
+        'agronomy',
+        'soil-hydraulics-unverified',
+        15,
+        'mm',
+        'SSURGO component values are not loaded.',
+      ),
+      provisional(
+        `soil-${id}-wilting-point-mm`,
+        String(row.wp),
+        'agronomy',
+        'soil-hydraulics-unverified',
+        15,
+        'mm',
+        'SSURGO component values are not loaded.',
+      ),
+      provisional(
+        `soil-${id}-hydraulic-conductivity-mm-hr`,
+        String(row.ksat),
+        'agronomy',
+        'soil-hydraulics-unverified',
+        20,
+        'mm/hour',
+        'Saturated conductivity is a texture class estimate.',
+      ),
+      provisional(
+        `soil-${id}-infiltration-capacity-mm`,
+        String(row.infiltration),
+        'agronomy',
+        'soil-hydraulics-unverified',
+        20,
+        'mm/hour',
+        'Infiltration intake is a texture class estimate.',
+      ),
+    ];
+  });
+}
+
 // @lat: [[catalog-domains#Catalog domains#Registers and realism data]]
 // @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Block profiles and paid care]]
 /**
@@ -114,33 +174,7 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'fraction',
     'No real forecast archive or skill curve is registered.',
   ),
-  provisional(
-    'soil-silt-loam-field-capacity-mm',
-    '200',
-    'agronomy',
-    'soil-hydraulics-unverified',
-    15,
-    'mm',
-    'SSURGO component values are not loaded.',
-  ),
-  provisional(
-    'soil-silt-loam-wilting-point-mm',
-    '80',
-    'agronomy',
-    'soil-hydraulics-unverified',
-    15,
-    'mm',
-    'SSURGO component values are not loaded.',
-  ),
-  provisional(
-    'soil-silt-loam-hydraulic-conductivity-mm-hr',
-    '15',
-    'agronomy',
-    'soil-hydraulics-unverified',
-    20,
-    'mm/hour',
-    'Saturated conductivity is a texture class estimate.',
-  ),
+  ...soilTextureWaterProvisionalRows(),
   provisional(
     'soil-ph-optimum',
     '6.0-7.0',
@@ -233,12 +267,12 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
   ),
   provisional(
     'flowering-heat-threshold-c',
-    '35 C',
+    '30-38 C by crop group',
     'agronomy',
     'stress-thresholds-unverified',
     10,
     'C',
-    'Heat-blast threshold is a packet estimate.',
+    'Grouped flowering-heat thresholds live in FLOWERING_HEAT_RULES; no single value matches every group.',
   ),
   provisional(
     'corn-maturity-moisture-pct',
@@ -1013,6 +1047,51 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     50,
     'probability',
     'Weather uplift on the pickup miss model is uncalibrated.',
+  ),
+  provisional(
+    'soil_class_yield_mult_A_plus',
+    '1',
+    'soil grading',
+    'soil-class-yield-table-uncalibrated',
+    15,
+    'fraction',
+    'Soil-class ceiling table pending external M9-09 yield calibration.',
+  ),
+  provisional(
+    'soil_class_yield_mult_A',
+    '0.97',
+    'soil grading',
+    'soil-class-yield-table-uncalibrated',
+    15,
+    'fraction',
+    'Soil-class ceiling table pending external M9-09 yield calibration.',
+  ),
+  provisional(
+    'soil_class_yield_mult_B_plus',
+    '0.92',
+    'soil grading',
+    'soil-class-yield-table-uncalibrated',
+    15,
+    'fraction',
+    'Soil-class ceiling table pending external M9-09 yield calibration.',
+  ),
+  provisional(
+    'soil_class_yield_mult_B',
+    '0.85',
+    'soil grading',
+    'soil-class-yield-table-uncalibrated',
+    15,
+    'fraction',
+    'Soil-class ceiling table pending external M9-09 yield calibration.',
+  ),
+  provisional(
+    'soil_class_yield_mult_C',
+    '0.72',
+    'soil grading',
+    'soil-class-yield-table-uncalibrated',
+    15,
+    'fraction',
+    'Soil-class ceiling table pending external M9-09 yield calibration.',
   ),
 ];
 

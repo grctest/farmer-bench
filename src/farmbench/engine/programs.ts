@@ -4,6 +4,7 @@ import {
   FSA_CALIBRATED_RULES,
   FSA_DEADLINE_BASIS_DAY,
   fsaAuthoritativeDeadlineDay,
+  fsaElectionWindowOpen,
   fsaNetPaymentCents,
   fsaSignupOpen,
 } from './calibrated-finance.ts';
@@ -361,7 +362,7 @@ export function fsaEligibility(input: FsaEligibilityInput): {
   const reasons: FsaIneligibilityReason[] = [];
   if (
     input.enrolledDay === null ||
-    input.enrolledDay > FSA_ENROLMENT_DEADLINE_DAY
+    !fsaElectionWindowOpen(input.enrolledDay)
   ) {
     reasons.push('MISSED_ENROLMENT');
   }
@@ -784,30 +785,54 @@ export function crpEnrollmentEffects(
   };
 }
 
+/** Maximum documents one programme closure may resolve. */
+export const MAX_PROGRAM_DOCUMENT_CLOSURE = 64;
+/** Maximum reference depth one programme closure may walk. */
+export const MAX_PROGRAM_DOCUMENT_DEPTH = 8;
+
 /** Rule 5: follows programme-document references to their transitive closure. */
 export function programDocumentClosure(
   requiredDocuments: readonly string[],
   references: Readonly<Record<string, readonly string[]>>,
 ): readonly string[] {
   const visited = new Set<string>();
-  const pending = [...requiredDocuments];
+  const pending: { readonly documentId: string; readonly depth: number }[] =
+    requiredDocuments.map((documentId) => ({ documentId, depth: 0 }));
   while (pending.length > 0) {
-    const documentId = pending.shift();
-    if (documentId === undefined || visited.has(documentId)) continue;
-    visited.add(documentId);
-    for (const referenced of references[documentId] ?? []) {
-      if (!visited.has(referenced)) pending.push(referenced);
+    const next = pending.shift();
+    if (next === undefined || visited.has(next.documentId)) continue;
+    if (next.depth > MAX_PROGRAM_DOCUMENT_DEPTH) {
+      throw new RangeError(
+        `programme document closure exceeds depth ${MAX_PROGRAM_DOCUMENT_DEPTH}`,
+      );
+    }
+    visited.add(next.documentId);
+    if (visited.size > MAX_PROGRAM_DOCUMENT_CLOSURE) {
+      throw new RangeError(
+        `programme document closure exceeds ${MAX_PROGRAM_DOCUMENT_CLOSURE} documents`,
+      );
+    }
+    for (const referenced of references[next.documentId] ?? []) {
+      if (!visited.has(referenced)) {
+        pending.push({ documentId: referenced, depth: next.depth + 1 });
+      }
     }
   }
   return [...visited].sort();
 }
 
-/** Marker recording a closed required-document set for a programme. */
-export function programDocsClosedKey(programId: string): string {
+/** Marker recording a closed required-document set for a programme and year. */
+export function programDocsClosedKey(
+  programId: string,
+  yearIndex: number,
+): string {
   if (programId.trim().length === 0) {
     throw new RangeError('programme id must not be blank');
   }
-  return `${PROGRAM_DOCS_CLOSED_PREFIX}${programId}`;
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('programme closure year must be non-negative');
+  }
+  return `${PROGRAM_DOCS_CLOSED_PREFIX}${yearIndex}:${programId}`;
 }
 
 /** Marker recording one filed programme document. */
@@ -819,22 +844,29 @@ export function programDocFiledKey(documentId: string): string {
 }
 
 /**
- * True when a recorded programme-document closure marker covers FSA payments.
- * The marker is written only by `close_program_documents` after every required
- * document resolves, so a bare election or acreage key can never satisfy it.
+ * True when a recorded programme-document closure marker covers FSA payments
+ * for the current crop year and crop. The marker is written only by
+ * `close_program_documents` after every required document resolves, is scoped
+ * to one crop year, and matches only the FSA programme ids (`fsa`, `arc_plc`,
+ * or a crop-bound `arc_plc:<kind>:<crop>`), so an unrelated closure can never
+ * satisfy the FSA gate or carry over into a later year.
  */
 export function fsaDocumentClosureReady(
   applications: readonly string[],
-  crop?: string,
+  crop: string,
+  yearIndex: number,
 ): boolean {
+  const cropKey = fsaCropKey(crop);
+  const prefix = `${PROGRAM_DOCS_CLOSED_PREFIX}${yearIndex}:`;
   return applications.some((entry) => {
-    if (!entry.startsWith(PROGRAM_DOCS_CLOSED_PREFIX)) return false;
-    const programId = entry.slice(PROGRAM_DOCS_CLOSED_PREFIX.length);
+    if (!entry.startsWith(prefix)) return false;
+    const programId = entry.slice(prefix.length);
+    if (programId === 'fsa' || programId === 'arc_plc') return true;
+    const parts = programId.split(':');
     return (
-      programId === 'fsa' ||
-      programId === 'arc_plc' ||
-      programId.startsWith('arc_plc:') ||
-      (crop !== undefined && programId.endsWith(`:${crop}`))
+      parts.length === 3 &&
+      parts[0] === 'arc_plc' &&
+      fsaCropKey(parts[2] ?? '') === cropKey
     );
   });
 }
@@ -1214,6 +1246,9 @@ export function arcHistoryYearsFundKey(crop: string): string {
   return `fsa_arc_history_years_${crop}`;
 }
 
+/** Maximum pre-opening/base-history seasons an ARC benchmark may carry. */
+export const ARC_MAX_HISTORY_YEARS = 10;
+
 /** Applications key recording one base-history yield for a crop and year. */
 export function arcBaseHistoryKey(
   crop: string,
@@ -1223,8 +1258,8 @@ export function arcBaseHistoryKey(
   if (crop.trim().length === 0) {
     throw new RangeError('ARC crop must not be blank');
   }
-  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
-    throw new RangeError('ARC history year must be non-negative');
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < -ARC_MAX_HISTORY_YEARS) {
+    throw new RangeError('ARC history year is out of range');
   }
   if (!Number.isFinite(yieldBuPerAcre) || yieldBuPerAcre <= 0) {
     throw new RangeError('ARC history yield must be positive');
@@ -1250,7 +1285,7 @@ export function parseArcBaseHistoryKey(
   if (
     crop.length === 0 ||
     !Number.isSafeInteger(yearIndex) ||
-    yearIndex < 0 ||
+    yearIndex < -ARC_MAX_HISTORY_YEARS ||
     !Number.isFinite(yieldBuPerAcre) ||
     yieldBuPerAcre <= 0
   ) {
@@ -1312,6 +1347,9 @@ export function arcBenchmarkRevenueCents(
 
 /** Relative tolerance allowed when checking a claimed yield against real history. */
 export const ARC_BENCHMARK_YIELD_TOLERANCE_PCT = 25;
+
+/** Relative tolerance allowed on a caller-supplied ARC benchmark price. */
+export const ARC_BENCHMARK_PRICE_TOLERANCE_PCT = 25;
 
 /** Seasons of base history required before an Olympic average is authoritative. */
 export const ARC_OLYMPIC_MIN_YEARS = 3;
@@ -1391,6 +1429,28 @@ function arcBenchmarkYieldIssue(
   return null;
 }
 
+/** Reference ARC benchmark price for a crop from the calibrated table. */
+function arcReferencePriceFor(crop: string): number {
+  return FSA_CALIBRATED_REFERENCE_CENTS[fsaCropKey(crop)] ?? 0;
+}
+
+/** True when a claimed ARC price sits within the published band of the reference. */
+function arcPriceWithinTolerance(
+  priceCentsPerBu: number,
+  referencePriceCentsPerBu: number,
+): boolean {
+  if (!Number.isSafeInteger(priceCentsPerBu) || priceCentsPerBu <= 0) {
+    return false;
+  }
+  if (!Number.isFinite(referencePriceCentsPerBu) || referencePriceCentsPerBu <= 0) {
+    return true;
+  }
+  return (
+    Math.abs(priceCentsPerBu - referencePriceCentsPerBu) <=
+    (ARC_BENCHMARK_PRICE_TOLERANCE_PCT / 100) * referencePriceCentsPerBu
+  );
+}
+
 /** Cross-checks a benchmark's base history against APH/field-history evidence. */
 export function validateArcBenchmarkAgainstState(
   state: FarmState,
@@ -1410,9 +1470,33 @@ export function validateArcBenchmarkAgainstState(
     };
   }
   const issue = arcBenchmarkYieldIssue(yields, referenceYieldBuPerAcre);
+  if (issue !== null) {
+    return {
+      status: 'invalid',
+      reason: issue,
+      historyYears: yields.length,
+      referenceYieldBuPerAcre,
+    };
+  }
+  const benchmarkCents =
+    state.programsState?.funds?.[arcBenchmarkFundKey(crop)] ?? 0;
+  if (benchmarkCents > 0 && yields.every((value) => value > 0)) {
+    const impliedPrice = Math.round(
+      benchmarkCents / olympicAverageYield(yields),
+    );
+    const referencePrice = arcReferencePriceFor(crop);
+    if (!arcPriceWithinTolerance(impliedPrice, referencePrice)) {
+      return {
+        status: 'invalid',
+        reason: `ARC benchmark price ${impliedPrice} is outside ${ARC_BENCHMARK_PRICE_TOLERANCE_PCT}% of reference ${referencePrice}`,
+        historyYears: yields.length,
+        referenceYieldBuPerAcre,
+      };
+    }
+  }
   return {
-    status: issue === null ? 'verified' : 'invalid',
-    reason: issue ?? 'base history matches state-backed yield evidence',
+    status: 'verified',
+    reason: 'base history matches state-backed yield evidence',
     historyYears: yields.length,
     referenceYieldBuPerAcre,
   };
@@ -1447,6 +1531,11 @@ export function recordArcBenchmark(input: {
   if (input.yieldsBuPerAcre.length === 0) {
     throw new RangeError('ARC base history needs at least one yield');
   }
+  if (input.yieldsBuPerAcre.length > ARC_MAX_HISTORY_YEARS) {
+    throw new RangeError(
+      `ARC base history may carry at most ${ARC_MAX_HISTORY_YEARS} yield years`,
+    );
+  }
   if (
     !Number.isSafeInteger(input.latestYearIndex) ||
     input.latestYearIndex < 0
@@ -1458,6 +1547,12 @@ export function recordArcBenchmark(input: {
     input.priceCentsPerBu <= 0
   ) {
     throw new RangeError('ARC price must be positive whole cents');
+  }
+  const referencePriceCentsPerBu = arcReferencePriceFor(input.crop);
+  if (!arcPriceWithinTolerance(input.priceCentsPerBu, referencePriceCentsPerBu)) {
+    throw new RangeError(
+      `ARC price ${input.priceCentsPerBu} is outside ${ARC_BENCHMARK_PRICE_TOLERANCE_PCT}% of reference ${referencePriceCentsPerBu}`,
+    );
   }
   if (input.referenceYieldBuPerAcre !== undefined) {
     const issue = arcBenchmarkYieldIssue(
@@ -1473,9 +1568,11 @@ export function recordArcBenchmark(input: {
     averageYieldBuPerAcre,
     input.priceCentsPerBu,
   );
+  // Pre-opening seasons are legitimate base history: the earliest year may sit
+  // before crop year zero (e.g. year 0 with three historical yields → -2..0).
   const firstYear = input.latestYearIndex - input.yieldsBuPerAcre.length + 1;
-  if (firstYear < 0) {
-    throw new RangeError('ARC base history reaches before year zero');
+  if (firstYear < -ARC_MAX_HISTORY_YEARS) {
+    throw new RangeError('ARC base history reaches before the history window');
   }
   return {
     crop: input.crop,
@@ -1612,7 +1709,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       }
       continue;
     }
-    if (!fsaDocumentClosureReady(apps, crop)) {
+    if (!fsaDocumentClosureReady(apps, crop, clock.yearIndex)) {
       next = {
         ...next,
         notices: [

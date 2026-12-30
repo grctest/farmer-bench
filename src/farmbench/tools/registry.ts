@@ -291,12 +291,19 @@ function argWords(value: string): string[] {
  * One canonical key per alias group; snake_case wins when both forms exist.
  * Purpose: the provider sees one field per concept instead of every alias.
  * Owner: tools/registry.ts. Sync: TOOL_ARG_ALIASES stays the alias authority.
+ * Hand-written schemas may explicitly declare both spellings; those survive
+ * the collapse so the advertised surface matches the handler contract.
  */
-function canonicalArgKeys(keys: readonly string[]): string[] {
+function canonicalArgKeys(
+  keys: readonly string[],
+  preserve: ReadonlySet<string> = new Set(),
+): string[] {
   const present = new Set(keys);
   const dropped = new Set<string>();
   for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
-    if (present.has(snake) && present.has(camel)) dropped.add(camel);
+    if (present.has(snake) && present.has(camel) && !preserve.has(camel)) {
+      dropped.add(camel);
+    }
   }
   return keys.filter((key) => !dropped.has(key));
 }
@@ -309,12 +316,15 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'cursor',
   'days',
   'detail',
+  'eventId',
   'expired',
   'filter',
   'from_day',
   'fromDay',
   'include',
+  'includeDeclaredTrigger',
   'includeProvenanceGapReport',
+  'include_declared_trigger',
   'limit',
   'mode',
   'monthly',
@@ -481,12 +491,13 @@ function fallbackInputSchema(tool: ToolDefinition): Record<string, unknown> {
 /** Drops alias duplicates from a provider-facing property table. */
 function canonicalizeProviderSchema(
   schema: Record<string, unknown>,
+  preserve: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
   const properties =
     typeof schema['properties'] === 'object' && schema['properties'] !== null
       ? (schema['properties'] as Record<string, unknown>)
       : {};
-  const keep = new Set(canonicalArgKeys(Object.keys(properties)));
+  const keep = new Set(canonicalArgKeys(Object.keys(properties), preserve));
   const required = Array.isArray(schema['required'])
     ? schema['required'].filter(
         (key): key is string => typeof key === 'string' && keep.has(key),
@@ -521,7 +532,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
   fertilise_field: [
     ['field_id', 'fieldId'],
     ['product_id', 'productId'],
-    ['rate_lb_ac', 'rateLbPerAc'],
+    ['rate_lb_ac', 'rateLbPerAc', 'rateLbPerAcre'],
   ],
   apply_lime: [
     ['field_id', 'fieldId'],
@@ -610,7 +621,6 @@ const REQUIRED_TOOL_ARGS: Readonly<
   harvest_perennial_block: [['fieldId', 'field_id']],
   record_block_yield: [['fieldId', 'field_id']],
   remove_perennial_block: [['fieldId', 'field_id']],
-  get_reputation: [['counterpartyId', 'counterparty_id', 'id']],
   sell_spot: [['crop', 'cropId', 'crop_id']],
   share_equipment: [
     ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
@@ -619,7 +629,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
   ],
   respond_to_complaint: [
-    ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
+    ['complaintId', 'complaint_id', 'noticeId', 'notice_id'],
   ],
 };
 
@@ -705,6 +715,7 @@ const REQUIRED_ARG_EXTRAS: readonly string[] = [
   'rateLPerAc',
   'rate_lb_ac',
   'rateLbPerAc',
+  'rateLbPerAcre',
   'mm',
   'depthMm',
   'depth_mm',
@@ -898,11 +909,24 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       declaredSchema === undefined
         ? withRequiredArgs(wrapped, fallbackInputSchema(wrapped))
         : withDeclaredRequiredArgs(wrapped.name, declaredSchema);
-    const inputSchema = canonicalizeProviderSchema({
-      title: `${wrapped.name}Input`,
-      description: wrapped.description,
-      ...baseSchema,
-    });
+    const declaredProperties =
+      declaredSchema !== undefined &&
+      typeof declaredSchema['properties'] === 'object' &&
+      declaredSchema['properties'] !== null
+        ? new Set(
+            Object.keys(
+              declaredSchema['properties'] as Record<string, unknown>,
+            ),
+          )
+        : undefined;
+    const inputSchema = canonicalizeProviderSchema(
+      {
+        title: `${wrapped.name}Input`,
+        description: wrapped.description,
+        ...baseSchema,
+      },
+      declaredProperties,
+    );
     if (declaredSchema !== undefined) {
       return {
         ...wrapped,

@@ -1,47 +1,55 @@
-# Stage 6: Condition decay and service
+# Stage 06 — Condition decay and service
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | `service_automation` (order 77, `M/A/E`) and `sell_automation` (76.5) are provider-visible; condition is on every asset record. |
-| Reachable | PASS | `serviceAutomationAsset` accepts any installed asset with condition < 100; `useAutomationAsset` is called from the Night loop only when the asset did work. |
-| Executed | PASS | A service restores `conditionPct` to 100 and posts the prorated cost; a worked Night decrements by exactly 1. |
-| Effective | PARTIAL | Condition is real and gates execution, but restoring it raises NAV by far more than it costs (GDC-02), and for the dryer no Night ever does work, so condition never falls. |
-| Observable and recoverable | PASS | `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives `AUTOMATION_SERVICE_DUE` / `AUTOMATION_ASSET_WORN_OUT` alerts and the `service_automation` enabling tool; `get_automation_status` publishes condition, `serviceDue`, `serviceCostCents`, `serviceDueDay`. |
-| Settled and durable | PASS | `conditionPct` persists across tick and year; `lastMaintenanceYearIndex` stamps the annual charge. |
-| Repeatable and economical | PARTIAL | Service is repeatable and NAV-positive; wear is unreachable for this asset. |
+| One executed Night wears the asset by 1 | `automation-assets.ts#useAutomationAsset` | source-verified |
+| Worn-out (`conditionPct <= 0`) returns `undefined` | `automation-assets.ts#useAutomationAsset` | source-verified |
+| Worn-out asset stops being returned to the Night rule | `automation-assets.ts#assetsForRuleKind` filters `conditionPct > 0` | source-verified |
+| Service restores to 100 at pro-rated cost | `automation-assets.ts#serviceAutomationAsset` + `automation-profiles.ts#automationRepairCostCents` | source-verified |
+| Cost = annual maintenance × condition restored/100 (max 70,000¢ for the controller) | `automation-profiles.ts#automationRepairCostCents` (70,000 at 0 %) | source-verified |
+| Service at full condition is refused, not charged | `automation-assets.ts#serviceAutomationAsset` (`NO_REPAIR_NEEDED`) | source-verified |
+| Due-service threshold = 10 % | `automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` | source-verified |
+| Alert driver names service_automation and the cost | `automation-assets.ts#automationAssetConditionAlerts` (`AUTOMATION_SERVICE_DUE`, `AUTOMATION_ASSET_WORN_OUT`) | source-verified |
+| Alert map points at `service_automation` | `observe-alerts.ts` `NOTICE_TOOL_BY_CODE.AUTOMATION_ASSET_WORN_OUT` | source-verified |
+| Exposure through status tool | `get_automation_status` (`assets[].conditionPct`, `serviceDue`, `enablingTool`, `service`) | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `service_automation { assetId }`; `sell_automation { assetId }`. |
-| Registration/availability predicate | Operations domain, phase `M/A/E`, no state predicate. |
-| Handler | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` → `serviceAutomationAsset` / `sellAutomationAsset`. |
-| Engine mutation | `useAutomationAsset` decrements 1 and refuses at `conditionPct <= 0`; `serviceAutomationAsset` sets 100 and posts `equipment`/`cash`; `chargeAutomationAnnualMaintenance` posts `utilities`/`cash` on day 1. |
-| Scheduler/Night caller | `executeAutomationAsset` → `useAutomationAsset` on `didWork`. |
-| Persisted state/invariants | `AutomationAssetState.conditionPct` 0..100 (`assertLeverageState`); `automationServiceObservation` derives due/wornOut/cost/deadline. |
-| Observation | `automationAssetConditionAlerts` in `buildObservation`; `get_automation_status.conditionAlerts` and `.service`. |
-| Ledger/NAV settlement | Service: debit `equipment`, credit `cash`; NAV bucket moves capital × condition. Maintenance: debit `utilities`, credit `cash`. |
-| Exact source symbol | `src/farmbench/engine/automation-assets.ts#useAutomationAsset`, `#serviceAutomationAsset`, `#automationRepairCostCents` (in `automation-profiles.ts`), `#AUTOMATION_SERVICE_DUE_CONDITION_PCT`. |
+- Night wear path: `executeAutomationAsset` computes the effect first. If
+  `didWork` is true (state changed or a non-no-op note code), it calls
+  `useAutomationAsset(next, asset.id)` which decrements `conditionPct` by 1,
+  stopping at 0 (returns `undefined` once already 0). No wear on an idle/no-op
+  Night (dry lots, missing dryer, no cash, etc.).
+- Service tool: `service_automation` (order 77, domain `operations`, phase
+  M/A/E) reads `assetId` only, calls `serviceAutomationAsset`, and returns
+  `costCents`, `conditionBefore`, `conditionAfter: 100`,
+  `serviceDueThresholdPct: 10`, `annualMaintenanceCents`. `NO_REPAIR_NEEDED`
+  maps to `PRECONDITION_FAILED` with `reason`.
+- Money path: `serviceAutomationAsset` computes
+  `automationRepairCostCents(profile, condition)` =
+  `round(70000 × (100 − condition)/100)`, refuses if `state.finance.cashCents <
+  costCents` (`INSUFFICIENT_FUNDS`), then posts
+  `Automation service: grain_dryer_controller` debiting `equipment` (capital
+  improvement) and crediting `cash`, recomputing `finance.cashCents`.
+- State invariants: `assertLeverageState` requires `conditionPct` finite in
+  `[0, 100]`; the service sets exactly 100 and the wear sets down to 0.
+- Service-due alert: `automationAssetConditionAlerts` returns
+  `AUTOMATION_SERVICE_DUE` when `0 < condition <= 10` and
+  `AUTOMATION_ASSET_WORN_OUT` at 0; both carry
+  `enablingTool: 'service_automation'` and the exact cost. It is fed into the
+  main observation alert fan-in (`observe-views.ts` line ~7643) and into
+  `get_automation_status.conditionAlerts`.
+- `serviceDueDay` = `day + max(0, condition − 10)` (optimistic, 1 condition/night).
 
-## Entity-specific checks
+## Notes
 
-- **One point per executed Night.** `useAutomationAsset` returns undefined at condition 0 and otherwise writes `conditionPct - 1`. It is called once per asset per Night because of `wornAssets`.
-- **Service is capped at the profile fee.** `automationRepairCostCents(profile, condition) = round(annualMaintenance × (100 - condition) / 100)`, so the full restore for the controller is at most 70,000c and an already-full asset returns `NO_REPAIR_NEEDED` (mapped to `PRECONDITION_FAILED` with reason).
-- **Alert at 10%, stop at 0%.** The asset keeps executing at condition 1 through 10 while the alert says service is due; at 0 `assetForRule` drops it and the Night logs the advisory.
-- **Worn-out asset stops executing until serviced.** Verified by the `conditionPct > 0` filters in `assetsForRuleKind`/`assetForRule` and the `<= 0` refusal in `useAutomationAsset`.
-- **NAV asymmetry (GDC-02).** At condition `c`, NAV is `900,000 × c/100` and the service cost is `70,000 × (100-c)/100`. Restoring to 100 gains `830,000 × (100-c)/100` in holding NAV (automation haircut 1.0) and, in the forced basis (haircut 0.6), gains `540,000 - 70,000` = 470,000 at c = 0. Every service is therefore strongly NAV-positive and repeatable whenever condition has fallen.
-- **No dryer wear path.** Nothing ever lowers `state.dryer.conditionPct`, so even with an opener-created dryer `AUTOMATION_DRYER_UNSERVICED` and `serviceDryer` would never become due.
-
-## Findings
-
-- `GDC-02` **High** - servicing automation restores 9,000c of NAV per 700c spent (at par), a repeatable NAV mint.
-- `GDC-04` **Medium** - maintenance and labour post for worn-out or unbound assets too.
-- `GDC-17` **Low** - optimistic `serviceDueDay`; alert threshold 10% versus execution floor 1%.
-- `GDC-21` **Low** - a fractional persisted condition can go negative on use.
-
-Back to the [pack index](README.md).
+- The `AUTOMATION_ASSET_WORN_OUT` notice-code map now resolves to
+  `service_automation` (the prior caveat about `buy_automation` is no longer
+  reproducible in the current tree).
+- A worn-out asset goes 0 → `assetForRule` returns `undefined` → Night emits
+  `no_execution_seam` with the worn-out advisory text and no state mutation;
+  `service_automation` restores execution on the next Night.

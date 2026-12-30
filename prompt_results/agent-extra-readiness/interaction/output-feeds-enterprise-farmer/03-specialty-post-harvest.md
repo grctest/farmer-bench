@@ -1,65 +1,73 @@
-# Stage 3 — Specialty post-harvest: does one sellable `*-GRADED` lot get minted without duplicating the source?
+# 03 — Specialty post-harvest
 
-**Contract (docs).** `lat.md/crop-operations.md#Specialty post-harvest and
-protected cultivation`: `processHarvestLot` trims and upgrades grade within daily
-capacity, mints a collision-checked `*-GRADED` id with a seven-day dated life,
-refuses a zero-quantity raw lot, refuses an already graded/processed lot, and
-"the shipped sale paths price from the grade table"; `gradedLotSaleGate` blocks
-sale after expiry.
+## Question
 
-**Live caller chain.** `process_harvest_lot` tool
-(`src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`,
-invoke at 114) → `src/farmbench/engine/postharvest.ts#processHarvestLot` (500-732)
-→ ledger posting (676-694) and inventory fan-out (670-675).
+Does specialty processing mint one sellable lot without duplicating the source?
 
-**What works (source-verified).**
+## Contract
 
-- Zero/negative raw quantity refused before mutation (516-518); already-worked
-  lots refused with `ALREADY_GRADED` (522-535); crop-share reservations and line
-  condition gated (536-552).
-- Capacity and unit conversion preserve native units (553-593); trim loss and
-  value premium are computed from the consumed mass (604-626).
-- The graded id is collision-checked (630-638); the `*-GRADED` lot carries a
-  positive `keptUnits`, dated shelf-life stamps and `sourceLotId` (643-661).
-  The source is either fully removed (`rawLot = null`, 662-675) or reduced with
-  pro-rated value — no zero-quantity residue and no duplicated source.
-- `advancePostharvestNight` (739-794) ages graded lots once with a cash-neutral
-  write-down; `disposeExpiredGradedLot` (798-871) removes an expired lot once.
-  `gradedLotPriceCentsPerKg`/`gradedLotSaleGate`
-  (`src/farmbench/engine/value-added-processing.ts:462-512`) provide the register
-  price and the expiry/withdrawal gate used by `sell_direct`
-  (`src/farmbench/tools/registry/market-channels.ts:851-869`).
+- Tool endpoint: `process_harvest_lot` in
+  `src/farmbench/tools/registry/crop-animal-expansion.ts` (`order: 142`), which calls
+  `src/farmbench/engine/postharvest.ts#processHarvestLot` at line 117.
+- Line build: `build_postharvest_line` → `postharvest.ts#buildPostharvestLine`
+  (order 141); one owned line per kind, plus a NAV structure.
+- The engine refuses a zero-quantity lot, a lien-blocked lot, a crop-share reserved lot,
+  a non-flower lot on a flower line, and any lot already stamped graded/processed
+  (`gradedAtYearIndex`, `gradedShelfLifeDays`, `sourceLotId`, `processedFromLotId` →
+  `ALREADY_GRADED`).
+- Consumption is direct array replacement in `postharvest.ts` (raw lot removed when
+  fully consumed, else reduced to a positive remainder) — it does not go through
+  `consumeInventoryQuantity` but still removes the source atomically.
+- The graded lot is stamped with a unique `*-GRADED` id, `gradedShelfLifeDays = 7`,
+  `sourceLotId`, grade/premium and `valueCents`. `advancePostharvestNight` ages it;
+  `gradedLotSaleGate` blocks it after expiry.
 
-**What is broken / missing for an agent.**
+## Evidence (`--seed 1`)
 
-- **M2 (no herd stamp).** `GradedLotState` (postharvest.ts:168-174) and the mint
-  (643-661) never copy the source lot's `origin.herdId`/`sourceHerdId`. Once the
-  source is fully consumed, `gradedLotSaleGate`'s withdrawal branch
-  (`value-added-processing.ts:495-510`) has `sourceHerdIds = []`, which for
-  ordinary crop products has no species mapping
-  (`src/farmbench/engine/food-safety.ts:87-88`) — the `WITHDRAWAL_ACTIVE` branch
-  is inert. Observation (`observe.ts#observationLineage`, 3587) can show a source
-  herd via `lotSourceHerdIds`, but the gate does not use that helper.
-- **M2 (laundering into finished goods).** `processValueAddedBatch` refuses only
-  `EXPIRED_PRODUCT` from `gradedLotSettlementBlock`
-  (value-added-processing.ts:903-908), ignoring `WITHDRAWAL_ACTIVE`. Canning and
-  freezing accept produce/potato/etc. aliases (93-105, 116-126), so a
-  withdrawal-blocked graded lot can be processed into a `processed_*` output
-  that inherits no withdrawal and sells clean.
-- **H1 (sale-gate bypass).** `settle_specialty_contract`
-  (`src/farmbench/tools/registry/markets-specialty.ts:807`) never calls the
-  graded gate, so an expired or withdrawal-blocked graded lot can settle there.
-- Minor: `gradedLotPriceCentsPerKg` is reported as `gradedRegisterPrice` in
-  `sell_direct` data (market-channels.ts:852, 1347-1349) but settlement uses
-  `settledLotPriceCents` against the channel quote with the booked value as a
-  cap (1204-1222); the packhouse premium is a ceiling, not a payable floor. This
-  is consistent with `lat.md/enterprise-economics.md#Chains and sale paths`
-  ("payable is the lower of booked value and quote"), so not counted as a defect.
+Probe: `probes/probe-03-postharvest.seed1.ts` →
+`probes/probe-03-postharvest.seed1.json`.
 
-**Fix.** Stamp source herd identity on the graded lot and use
-`lotSourceHerdIds` in `gradedLotSaleGate`; refuse any non-null
-`gradedLotSettlementBlock` in `processValueAddedBatch`; add the graded gate to
-`settle_specialty_contract` (H1). See findings M2 and H1 in
-[findings-and-fixes.md](findings-and-fixes.md).
+1. Built `wash_pack` line (`build_postharvest_line` → `OK`, id `POST-0-1`).
+2. `process_harvest_lot` on `L-RAW-TOMATO` (100 kg, 20,000 c) → `OK`,
+   `lotId: L-RAW-TOMATO-GRADED`, cost 2,500 c, premium 3,492 c.
+   - Graded lot: 97 kg (3% trim), value 22,892 c, grade A, `gradedShelfLifeDays: 7`,
+     `sourceLotId: L-RAW-TOMATO`.
+   - Source lot is gone (`sourceRemoved: true`); exactly one graded lot exists.
+   - No zero-quantity lots.
+3. Second pass on the graded lot: the engine refuses the mutation, but the tool surface
+   returns **`HARNESS_ERROR`** (`tool process_harvest_lot returned unregistered result
+   code ALREADY_GRADED`, `harness: true`). The no-double-mint invariant holds, but the
+   refusal is misclassified. See finding F1.
+4. Re-running on the consumed `L-RAW-TOMATO` returns `NOT_FOUND` (`UNKNOWN_ID`).
+5. Partial capacity on `L-RAW-BIG` (4,500 kg into a 4,000 kg/day line) → `OK`, graded
+   4,000 kg-minus-trim lot, raw remainder 600 kg worth 120,000 c; no zero-quantity lot.
+6. `get_postharvest_status` reports the line, remaining capacity (0 after the partial
+   pass) and both graded lots.
 
-**Findings referenced:** H1 (High), M2 (Medium).
+## What works
+
+- One source becomes one sellable graded lot; the source is cleared atomically.
+- Graded id collision avoidance appends a unique suffix for partial passes.
+- Dated shelf life, expiry gate and disposal exist: `dispose_expired_finished_good`
+  routes `*-GRADED` ids to `disposeExpiredGradedLot` and removes the lot at a posted
+  disposal cost (verified in probe 06: `disposeExpired: OK`, lot count 0 afterwards).
+- No zero-quantity residue.
+
+## What is broken / missing for an AI agent
+
+1. **Unregistered refusal codes from `processHarvestLot`.** `ALREADY_GRADED` and
+   `INVALID_UNIT` (postharvest.ts lines 560, 581, 603, 629) are not registered in
+   `src/farmbench/tools/tool-codes.ts`. The dispatcher converts them to
+   `HARNESS_ERROR` and marks the session with a harness fault. Probe 03 and probe 06
+   confirm both. See finding F1.
+2. **Graded lot does not carry `sourceHerdId` / `origin`.** `processHarvestLot` copies
+   `seedLotId` but not herd provenance; `gradedLotSaleGate` only reads `lot.sourceHerdId`.
+   This is the same provenance seam as finished goods (finding F2). For crop lots the
+   field is usually absent, but if a lot with herd provenance is graded the link is lost.
+3. **`process_harvest_lot` result is terse** (`costCents`, `premiumCents`, `lotId`) but
+   includes the graded id, so the output is reachable; no additional blocker here.
+
+## Verdict
+
+**Works functionally; the unregistered-code classification is an agent-facing defect.**
+

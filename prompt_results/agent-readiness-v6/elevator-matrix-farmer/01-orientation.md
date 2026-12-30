@@ -1,37 +1,44 @@
 # Stage 1 — Orientation
 
-**Verdict: Partially functional.** All five named orientation tools are registered exactly once and phase `*`, and the lot-form matrix read is callable. The crop/quantity and destination forms of `get_elevator_matrix` are stripped from the exported schema, so a provider-driven agent cannot rank a hypothetical load or preview a specific buyer.
+> **Run context:** seed not run; `rulesetId realism_v1`; opening scenario `farm-year-1y` (`configId: standard`); horizon 365 days. Evidence class: `source-verified` throughout; no runtime probe.
 
-## Evidence context
+**Stage verdict: Fully functional** (technical support), with low-severity observability gaps recorded as EM-08 and EM-10.
 
-seed `1` (not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+## Calls the agent must make before hauling
 
-## Gate matrix
+| Surface | Public tool/action | Domain / phase | Exposed schema keys | Availability predicate | Handler → engine read |
+|---|---|---|---|---|---|
+| Buyer matrix | `get_elevator_matrix` (`action: preview_haul_destinations`) | `logistics`, phase `*`, `readOnly: true`, order 54.25 | `action, lot_id, crop, quantity, bushels, quantity_bu, dest, destination` (hand-written, closed) | No `available` predicate; phase `*`; `availableToolsForState` admits it in every phase | `logisticsToolEntries` → `rankHaulDestinations` → `elevatorBuyerAlternatives`, `unifiedReceivingQueue`, `buildSettlementTicket`, `destinationRealizedPriceCents`, `receivingDestinationCapacities` |
+| Storage risk | `get_storage_status` | `observe`, phase `*`, `readOnly: true`, order 1.4 | generated read schema over `lot_id`/`grainLotId`/`inventoryLotId`/paging/date filters | No predicate; all phases | `observability.ts` → `preSaleStorageRiskView`, `lotBinTemperatureC`, `mycotoxinRiskIndex`, `aerationEquilibriumMoisturePct`, `weatherForRead` |
+| Field status | `get_field_status` | `observe`, phase `*`, `readOnly: true`, order 1.5 | `field_id`, `field_ids[]`, `include_zones`, paging/date | No predicate; all phases | `observability.ts` → `buildFieldStatus` (stand, water budget, seven-day harvest moisture via `predictedHarvestMoistureFor`) |
+| Inventory lots | `get_inventory` | `observe`, phase `*`, `readOnly: true`, order 2 | `cursor`, `limit` (1..25) | No predicate; all phases | `observe.ts` → `optionalPage(state, input, state.inventory)` |
+| Profit levers | `get_profit_levers` | `finance`, phase `*`, `readOnly: true`, order 151.5 | `focus` (hand-written closed) | No predicate; all phases | `profit-levers.ts` → `visibleValidatedProfitOpportunities`, `fullOpportunityReport`, catalog advisory band |
+| Shared slots (optional) | `get_elevator_slots` | `competitors`, phase `*`, order 13x | paging/date | No predicate; all phases | `foundation.ts` → competitor arena slot projection |
 
-| Tool / action | Exposed | Reachable | Executed | Effective | Observable | Settled/durable | Evidence |
-|---|---|---|---|---|---|---|---|
-| `get_elevator_matrix` (`*`, `preview_haul_destinations`) | Partial — registered once at order 54.25; provider properties collapse to `lot_id`-family + id/paging keys; `bushels`/`quantityBu`/`dest` absent (`logistics.ts#getElevatorMatrix`; `registry.ts#readToolArgKeys`; `docs/reference/tools/logistics.json`) | Yes — no `available`/`prerequisite` predicate (`registry.ts#availableToolsForState`) | Yes — read handler builds ranked offers at `logistics.ts:799-935` | Partial — `destinations[]`, `receivingDestinations[]`, `ticketLines`, `settlementCents` returned; capacity read excludes NPC bookings | Yes — returns `NOT_FOUND`-style codes (`UNKNOWN_LOT`, `VALIDATION_ERROR`) | N/A read-only | source-verified + committed-artifact (dated) |
-| `get_storage_status` (`*`) | Yes — `observability.ts#observabilityToolEntries`, order 237 | Yes | Yes | Publishes bin capacity, lot moisture/mycotoxin, grain temperature (`crop-operations.md` §Hauling and storage) | Yes | Read-only | source-verified |
-| `get_field_status` (`*`) | Yes — `observability.ts`, order 498 | Yes | Yes | Field/stand state; no direct haul gate | Yes | Read-only | source-verified |
-| `get_inventory` (`*`) | Yes — `observe.ts#observeToolEntries`, order 421 | Yes | Yes | Returns lots with `unit`, `quantity`, `moisturePct`, `grade`, `storageStructureId`, `buyerId` | Yes | Read-only | source-verified |
-| `get_profit_levers` (`*`, `finance`) | Yes — `profit-levers.ts#profitLeversToolEntries`, order 151.5 | Yes | Yes | `visibleValidatedProfitOpportunities` + `fullOpportunityReport`; advisory, `settlementAuthority: false` | Yes | Read-only | source-verified |
-| `get_market_standing` (`*`, `markets`) | Yes — `market-channels.ts:442` | Yes | Yes | Publishes raw `counterpartyStanding`, `blacklistedBuyers`, `directSales` — **not** the blended `getBuyerStanding` score/multipliers used at settlement | Yes | Read-only | source-verified |
-| `get_reputation` (`*`, `community`) | Yes — `community.ts#communityToolEntries`, order 83 | Yes | Yes | Per-counterparty reputation graph | Yes | Read-only | source-verified |
+Supporting observation surfaces (no tool call required): `buildObservation` + `buildSalesObservationSlices` publish an `elevator` slice (slot day, capacity, `bookedUnits`, `farmBookedUnits`, `availableUnits`, `queueWaitHours`, `deliverySlots`, `handlingCentsPerBu`, `freightCentsPerKm`) when `state.competitors.elevatorSlots` exists; `scheduledDeadline` puts every `state.scheduled` item (including `kind: 'delivery'`) on the deadlines wall; `market-system.ts#marketRealizedLossObservation` reports delivery losses.
 
-## Complete trace
+## Evidence matrix
 
-- **Registration / schema authority:** `TOOL_REGISTRY` is built once at `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 844); names are uniqueness-asserted at line 908. `providerVisibleTools` (968) and `exportToolSchemas` (1157) use the same admitted set. Generated read tools get `fallbackInputSchema` → `readToolArgKeys` (346), which keeps only allowlisted or `*Id` keys whose base word appears in the description. `validationInputSchema` for read tools is `aliasExpandedSchema(inputSchema)` (882), so dispatch validation is the same narrow surface.
-- **Handler:** `getElevatorMatrix` at `logistics.ts:789-937`. It resolves a lot by `lotId`/`lot_id`, else `cropId`/`crop` + `bushels`/`quantityBu`; computes `moisturePct` from the lot or the catalog typical midpoint; calls `rankHaulDestinations` (833); resolves a requested `dest`/`destination` against ranked offers (840-855); and returns `destinations[]` with `netRevenueCents`, `discountCents`, `dryingCents`, `transportCostCents`, `queueWaitHours`, `queueIdleCostCents`, `acceptedTodayBu`, `deferredBu`, `remainingCapacityBu` (914-932).
-- **Engine mutation / scheduler / Night:** none — `readOnly: true`.
-- **Persisted state / invariants:** none written; reads `state.scheduled` via `bookedDeliveryBu`, `state.competitors.elevatorSlots` via `competitorQueueBuForDay`, `state.market`, `state.inventory`, and catalog grain-handling/competitor data.
-- **Observation / alert:** rejection codes `UNKNOWN_LOT`, `VALIDATION_ERROR { field: 'cropId' | 'bushels' | 'dest' }`; no enabling tool on the quantity error (friction).
-- **Ledger / NAV:** read-only; `settlementCents` is a `buildSettlementTicket` preview, not a posting.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | Each of the five reads is registered exactly once in its domain array and exported through `exportToolSchemas`; no placeholder or shadow registration. `get_elevator_matrix` is hand-written and closed with `additionalProperties: false`; the other four use the generated schema. |
+| Reachable | Pass | All five are phase `*`, no prerequisite/domain gate, no cash/inventory/certification gate; `availableToolsForState` admits read tools unconditionally. |
+| Executed | Pass | Handlers are pure reads over persisted state/catalog; `get_elevator_matrix` resolves a real lot (`UNKNOWN_LOT`) or requires `crop` + `bushels`/`quantity_bu` (`VALIDATION_ERROR`), then returns the ranked matrix. |
+| Effective | Pass | Moisture comes from the lot (`lot.moisturePct`) or the catalog typical midpoint, not a caller label; buyer standing, capacity and queue are state-derived. |
+| Observable & recoverable | Qualified | The matrix returns per-buyer `remainingCapacityBu`, `receivingDestinations`, `queueWaitHours`, `queueIdleCostCents`, `ticketLines` and `settlementCents`, plus `destinations[]` sorted by net. **Gap (EM-10):** a scheduled delivery deadline (`scheduledDeadline`) carries no `enablingTool`, so the deadlines wall shows a due delivery without the next tool. **Gap (EM-08):** the hand-written matrix schema omits the handler-accepted `crop_id` alias and declares no `moisturePct`, so the handler's echo branch is only reachable outside the closed schema. |
+| Settled & durable | n/a | Read-only. |
+| Repeatable | Pass | Reads are deterministic and mutates nothing. |
 
-## Source-derived defect
+## What the agent can see before hauling
 
-`docs/reference/tools/logistics.json` (working-tree regenerated) shows `get_elevator_matrix.providerSchema.properties = {buyerId, crop_id, fromDay, grainLotId, inventoryLotId, limit, lineId, lot_id, mineralLotId, proteinLotId, seed_lot_id, sourceLotId, toDay, yearIndex, zone_id}`. It has no `bushels`, `quantityBu`/`quantity_bu`, or `dest`/`destination`. The handler branches on all three (`logistics.ts:809-821, 840`), so only the lot form is reachable from the exported schema. `mutationToolArgKeys`/`readToolArgKeys` are the cause: `dest` and `quantityBu` do not end in `Id` and their words are not in the description allowlist path. See finding **H3** in `findings-and-fixes.md`.
+- **Lot quality:** `get_inventory` and `get_storage_status` expose `moisturePct`, grade, wet-holding clock, grain temperature, mycotoxin risk, sample-grade suspicion and hygiene/aeration state; the matrix reads `lot.moisturePct` directly.
+- **Buyer alternatives:** `get_elevator_matrix` returns `destinations[]` with `buyerId`, `disposition` (`accept`/`dry`/`reject`), `netRevenueCents`, per-bushel `premiumCentsPerBu`/`basisCentsPerBu`, `discountCents`, `dryingCents`, `transportCostCents`, `queueWaitHours`, `queueIdleCostCents`, `acceptedTodayBu`, `deferredBu` and `remainingCapacityBu`.
+- **Capacity / queue:** `receivingDestinations` lists `{dest, capacityBu, remainingBu}` per receiving key; the chosen destination block shows `farmBookedBu`, `npcBookedBu`, `queuedBu`, `remainingCapacityBu`.
+- **Bucket of state truth used for orientation is real:** catalog `markets.json` channels, `grain-handling/receiving.json` bands, `state.inventory`, `state.competitors.elevatorSlots`, `state.scheduled`, `state.market` prices.
+- **Next enabling tools** are the registered names `schedule_delivery`, `haul_load`, `settle_elevator` (and `activate_work_order` from `haul_load`'s data).
 
-## Notes
+## Gaps and limitations
 
-- `get_elevator_matrix` returns the ranked `destinations[]` array — this is the V30-02 remediation and is **resolved since prior audit** (it was previously absent).
-- The matrix still does not publish the buyer-standing score or compliance factor that settlement applies; the agent must cross-read `get_reputation` and `get_market_standing` and reconcile them manually.
+- Orientation itself needs no enabling mutation; the five reads are sufficient to decide a haul.
+- The observation surface does not merge `get_market_standing` (delivery standing) with `get_reputation` (counterparty score) into one effective buyer standing (see [05-reputation.md](05-reputation.md), EM-07).
+- No runtime probe was executed, so the claim is limited to source structure and state derivation.

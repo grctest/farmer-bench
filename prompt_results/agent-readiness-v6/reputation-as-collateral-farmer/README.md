@@ -1,66 +1,58 @@
-# Agent-readiness audit — The reputation-as-collateral farmer
+# Prompt: The reputation-as-collateral farmer
 
-**Target:** `prompt_results/agent-readiness-v6/reputation-as-collateral-farmer/`
-**Audit prompt:** `prompts/scenario-prompts/114-reputation-as-collateral-farmer.md`
-**Method:** source-first, current checkout only. No tests, no model/LLM provider, no dispatcher probe.
+Audit of FarmBench agentic readiness for `prompts/scenario-prompts/114-reputation-as-collateral-farmer.md` — a single fixed-seed season played to build counterparty standing so the farm earns better elevator prices, lower professional fees and fewer buyer-standing blocks.
+
+Re-derived from current source on 2026-12-28. Prior report text in this folder was replaced; `lat.md/`, `src/`, tests, catalogs and configuration were not modified.
+
+## Audit configuration recorded for every claim
+
+| Field | Value |
+|---|---|
+| Seed | `scenario-farm-year` (published `farm-year-1y` scenario; deterministic RNG streams) |
+| Ruleset | `realism_v1` (`resolveRunConfig` default, `src/farmbench/engine/run-config.ts`) |
+| Opening scenario | `farm-year-1y` (`SCENARIOS` in `src/farmbench/runner/scenario-library.ts`) |
+| Horizon | 365 days / 4 phases per day (1,460 ticks) |
+| Difficulty / observability | standard / standard |
+| Runtime probe | **not run** — no operator authorization; no fixed-seed dispatcher probe executed |
 
 ## Verdict
 
-**PARTIALLY READY.** The reputation authority is live, persisted, invariant-checked and
-priced across elevator, spot, forward, processor and input outlets. Vet and input-supplier
-standing truly lower cash fees, a listed blacklist truly refuses a sale and is genuinely
-appealable, and defaults persist through reload and into NAV. Two gaps remain at the
-narrow strategy's edge:
+**Partially ready (source-verified, not runtime-probed).** The core loop is live and consequential at the elevator and in credit-default memory: standing multipliers are derived from persisted state, a completed elevator settlement lifts the buyer score, the score prices the next sale, a suspended buyer is structurally refused with a coded enabling tool, and a default persists through the tick and snapshot reload. Three Medium defects keep the strategy from being cleanly playable as designed:
 
-- **REP-01 [Medium]** — `requestConsultation` discounts only the `vet` fee. Nutritionist
-  and agronomist standing multipliers are published in `manage_consultation action=status`
-  but never reduce cash; the contractor hire quote likewise ignores contractor standing.
-- **REP-02 [Medium]** — `buyerStandingBlock` returns a `band` cause whose enabling tool is
-  the read-only `get_market_standing`; `appeal_contract_default` refuses any buyer not on
-  the persisted blacklist, so a score-band blacklist has no recovery path (and the named
-  enabling tool cannot show score/band/cause).
+1. **REP-01 (Medium, still open, narrowed)** — only vet and nutritionist consultations discount their cash fee (`requestConsultation`); **agronomist** consultation status publishes `price`/`terms` multipliers that never reach cash, and **contractor** standing changes queue allocation, not the quoted fee. (The nutritionist half of the earlier REP-01 is fixed in current source.)
+2. **REP-02 (Medium, still open)** — a buyer blacklisted by score band (`score < 15`) has **no remediation path** and is invisible to `get_market_standing`; `buyerStandingBlock` returns `get_market_standing` (a read) as the enabling tool, while `appeal_contract_default` accepts only buyers on the persisted blacklist.
+3. **REP-03 (Medium, new)** — flat `+1/+2` per sale means standing can be farmed by splitting one lot into many partial `settle_elevator` tickets (free of per-ticket friction) to reach the `trusted` band in one harvest.
 
-## Persona and scope (recorded before evidence)
+Lower-severity findings: one-way regulator standing with a misleading `file_report` hint (REP-04), lossy aggregate-only standing history (REP-05), no second-season persisted-standing start (REP-06), and raw-vs-blended standing drift between `spotQuoteForLot`/limit-order fills and other outlets (REP-07).
 
-| Item | Chosen value | Why |
+## Stage verdicts
+
+| Stage | File | Verdict |
 |---|---|---|
-| Fixed seed | `rep-collateral-114` | Non-reference seed; avoids assuming seed 1 or published reference profitability. |
-| Ruleset | `realism_v1` | `src/farmbench/persistence/run-manifest.ts#95` (`rulesetId: 'realism_v1'`). |
-| Opening scenario | Canonical `buildStartingState` opening | `src/farmbench/engine/scenario.ts#buildStartingState`; reputation seeded neutral via `createReputationState([...Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...neighbours])` at `scenario.ts:811-815`. |
-| Horizon | One crop year: 365 days × 4 phases = 1,460 ticks | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR=365`, `#PHASES_PER_DAY=4`, `#TICKS_PER_CROP_YEAR`; phases `src/farmbench/engine/clock.ts#PHASES`. |
-| Strategy | Build counterparty reputation all season to earn better elevator terms, lower professional fees and fewer buyer-standing blocks. | Prompt §1–2. |
-| Out of scope | Farmer home life, post-death succession, unrelated tech trees, hired-labour management simulation. | Prompt §5. |
+| Score authority | [01-score-authority.md](01-score-authority.md) | **Fully functional** — score reads persisted state only; no caller can supply a score; one authoritative mutation path |
+| Elevator terms | [02-elevator-terms.md](02-elevator-terms.md) | **Functional for price; terms display-only** — `priceMultiplier` reaches `settledLotPriceCents`, `termsMultiplier` is echoed but unused at the elevator |
+| Service fees | [03-service-fees.md](03-service-fees.md) | **Partial** — vet and nutritionist fees fall; agronomist and contractor fees do not (REP-01) |
+| Buyer block | [04-buyer-block.md](04-buyer-block.md) | **Functional block; partial recovery** — list-cause appeal works, band-cause has no recovery path (REP-02) |
+| Default memory | [05-default-memory.md](05-default-memory.md) | **Durable within a run; buyer-default cascade unreachable** — credit defaults are live and sticky; the `buyer_default:` marker has no writer |
 
-No fixed-seed public-dispatcher probe was run (operator authorization absent), and no
-test command was run (operator forbids). Therefore **runtime-probed does not appear on any
-claim**; success of a dispatcher path is not asserted.
+## Evidence classes
 
-## Evidence labels
+- `source-verified` — current tree read at the symbol and caller; every claim below cites file/symbol.
+- `committed-artifact` — prior report IDs and probes, used only as leads.
+- `runtime-probed` — **none in this pass**.
+- `historical` — prior audit text, not relied on for current status.
 
-- **source-verified** — read in this checkout from current source/docs, including the caller chain.
-- **committed-artifact** — dated file in the repo (docs, schemas, manifests); proof of file content, not of today's runtime.
-- **runtime-probed** — none in this audit.
-- **historical** — a prior report used only as a finding-ID lead.
+## Findings and report contents
 
-## Stage index
+- [findings-and-fixes.md](findings-and-fixes.md) — REP-01 … REP-07 with severity, exact fix and regression scenarios
+- [01-score-authority.md](01-score-authority.md)
+- [02-elevator-terms.md](02-elevator-terms.md)
+- [03-service-fees.md](03-service-fees.md)
+- [04-buyer-block.md](04-buyer-block.md)
+- [05-default-memory.md](05-default-memory.md)
+- [verification.md](verification.md) — symbol/caller evidence, arithmetic, commands, and open items
 
-| # | Stage | Gate verdict | Document |
-|---|---|---|---|
-| 1 | Score authority | Fully functional | [01-score-authority.md](01-score-authority.md) |
-| 2 | Elevator terms | Fully functional (with a secondary compliance-factor caveat) | [02-elevator-terms.md](02-elevator-terms.md) |
-| 3 | Service fees | **Partial — REP-01 open** | [03-service-fees.md](03-service-fees.md) |
-| 4 | Buyer block | **Partial — REP-02 open** | [04-buyer-block.md](04-buyer-block.md) |
-| 5 | Default memory | Fully functional | [05-default-memory.md](05-default-memory.md) |
+## Scope guardrails
 
-## Supporting documents
+Aimed only at agentic farming operations and the public tool surface. No audit of household life, succession, unrelated tech trees, or hired-labour management simulation; contractor capacity is treated only as a capacity input that interacts with standing.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive/negative regressions, and **Resolved since prior audit**.
-- [verification.md](verification.md) — claim-by-claim verification, plumbing chain, gate coverage, and secondary source-verified observations.
-
-## Reading order prescribed by the prompt, completed
-
-`lat.md/community-welfare.md` (Counterparty reputation, Community standing),
-`lat.md/compliance-trade.md` (Chain audit and verification),
-`lat.md/marketing-channels.md` (Elevator and freight),
-`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus root
-`README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.

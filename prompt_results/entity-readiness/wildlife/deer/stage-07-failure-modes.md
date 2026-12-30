@@ -1,29 +1,46 @@
-# Stage 7 — Failure modes and recovery (`deer`)
+# Stage 7 — Failure modes and recovery
 
-**Verdict: Fully functional** (source-verified; rejection paths are specific, non-destructive and recoverable).
+## Stage verdict
 
-## Evidence matrix
+**Partially functional (source-verified).** Every enumerated rejection is specific, non-destructive and recoverable in the handler order. The exceptions are contract/routing defects: a stale/no-observation install can succeed from hidden pressure (DEER-02), `enforcePayback` is silently ignored (DEER-04), and an out-of-season/all-zero scout can point at `plant_field` even on a planted field (DEER-06).
 
-| Failure | Source behaviour (exact symbol) | Class | Verdict |
-|---|---|---|---|
-| Out-of-season / non-host sighting | `wildlifePressure:217-226` returns 0 for non-host crop or outside the triangular band; `wildlifeObservation:242-244` keeps an all-zero draw exactly zero; `scout_wildlife` returns `NO_WILDLIFE_OBSERVATION`, `costCents: 0`, `damageModelActivated: false` (`registry/wildlife.ts:78-93`) | source-verified | safe (not an error) |
-| Stale observation | `freshWildlifeObservation:532-548` and `observedWildlifePressureStatus:586-622` return `pressure: null`, `stale: true`, `confidencePct: 0` at/after 30 d; damage still follows hidden pressure once the seam exists (`wildlife.ts:500-503`) | source-verified | disclosed (status caveat = WLD-DEER-01) |
-| Four-control cap | `installWildlifeControl:681-683` returns `RECORD_CAP_EXCEEDED` before cash/ledger; `state/invariants-extra.ts:568-572` re-checks ≤ 4 | source-verified | recoverable (expired controls drop out of the active filter at `wildlife.ts:675-677`) |
-| Insufficient cash | `scout_wildlife:49-59` returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`, `requiredCents`, `cashCents`; `installWildlifeControl:688-690` returns `INSUFFICIENT_FUNDS` before posting | source-verified | recoverable (borrow, then retry) |
-| Habituation / expiry | `controlEfficacy:272-291` — `efficacy − elapsed × habituationPerDay`, floored at 0, and 0 past `persistenceDays`; `deer_fence` habituation 0 / 365 d, `repellent` 0.009/day / 30 d | source-verified | recoverable (renew/replace; expired controls no longer occupy the cap) |
-| Duplicate control | `installWildlifeControl:675-680` filters active controls and returns `DUPLICATE_CONTROL` if the same `controlId` is already active, before cash/ledger | source-verified | recoverable (wait for expiry or choose another id) |
-| Unknown inputs | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT` for unknown field/species/control ids (`wildlife.ts:672-674,785-787`; `registry/wildlife.ts:151-152`), `UNKNOWN_FIELD` in status (`registry/wildlife.ts:194-196`) | source-verified | specific, non-destructive |
-| Day-limit validation | `runTick` invariants (`tick.ts#runTick:105-118`) and `state/invariants-extra.ts:584-595` reject out-of-range days/values rather than silently corrupting state | source-verified | fail-closed |
+## Failure-mode matrix
 
-## Complete trace
+| Failure mode | Exact code / source | Non-destructive? | Recovery / next tool | Gate result |
+|---|---|---|---|---|
+| Out-of-season deer sighting | `scout_wildlife` → `wildlifeObservation` returns `deer: 0`; if the whole map is zero and there is no seam, `recordWildlifeObservation` returns `{ recorded: false }` and the tool returns `NO_WILDLIFE_OBSERVATION`, `costCents: 0` (`registry/wildlife.ts:83-98`). If another species draws non-zero on a host crop, the visit succeeds with `deer: 0` and charges the scouting fee. | Yes — no ledger, no seam written on the `NO_WILDLIFE_OBSERVATION` branch. | `enablingTool: 'plant_field'` is returned; on an already-planted out-of-season field this pointer is wrong (DEER-06). Otherwise choose another day/species or accept zero deer. | Partial (non-destructive; misleading enabling tool). |
+| Stale observation | `freshWildlifeObservation` returns `undefined` after 30 days; `observedWildlifePressureStatus` publishes `pressure: null`, `stale: true`, age and confidence. `get_wildlife_status` is still `OK`. | Yes — read-only. | Re-run `scout_wildlife`. However, `get_wildlife_status` and `install_wildlife_control` then fall back to `wildlifePressure(seed, …)` instead of refusing (DEER-02). | Partial — honest null read, but stale-state install can use hidden truth. |
+| Four-control cap | `installWildlifeControl`: active controls filtered with `controlEfficacy > 0`; if `controls.length >= 4` → `RECORD_CAP_EXCEEDED` before cash (`wildlife.ts:771-774`). Expired records do not count. | Yes — original state returned. | Wait for expiry, choose no-op (using an existing target control), or use a different field. | Pass (source). |
+| Duplicate active control | Same controlId with efficacy > 0 → `DUPLICATE_CONTROL` before cash (`wildlife.ts:768-771`). | Yes. | Wait for expiry or pick another control; `get_wildlife_status` shows remaining efficacy/days. | Pass (source). |
+| Insufficient cash (install) | `state.finance.cashCents < costCents` → `INSUFFICIENT_FUNDS` before ledger (`wildlife.ts:779-781`). | Yes. | Raise cash or borrow; the handler returns `fieldId`/`controlId`. | Pass (source). |
+| Insufficient cash (scout) | `scout_wildlife` computes `scoutingCostCents(field.acres)` and returns `INSUFFICIENT_FUNDS` with `requiredCents` and `cashCents` before observation (`registry/wildlife.ts:46-56`). | Yes. | `enablingTool: 'borrow_operating_line'`. | Pass (source). |
+| Habituation / expiry | `controlEfficacy` returns `max(0, efficacy − elapsed × habituationPerDay)` and `0` after `persistenceDays` (`wildlife.ts:363-395`). `get_wildlife_status` and observation show decayed efficacy, `daysRemaining`, `expired`. | Yes — read-only consequence; an expired control stops suppressing but is not auto-deleted. | Re-install after expiry (the duplicate/cap checks ignore expired controls). | Pass (source). |
+| Below economic threshold | Public `install_wildlife_control` passes `requireEconomicPayback: advisoryOnly !== true`; a below-threshold decision returns `BELOW_ECONOMIC_THRESHOLD` before ledger (`wildlife.ts:793-795`). | Yes. | Re-scout, choose a different control/field, or pass `advisoryOnly: true` for research. | Partial — correct refusal on fresh data; hidden fallback can alter it (DEER-02). |
+| `enforcePayback` caller argument | Schema admits `enforcePayback`/`enforce_payback` (via `TOOL_ARG_KEYS_BY_NAME`), but the handler reads only `advisoryOnly`. | N/A — no state change; argument is silently ignored. | Use `advisoryOnly: true` instead. | Fail — schema parity (DEER-04). |
+| Record cap (scouting) | 12 fresh observations on the field → `RECORD_CAP_EXCEEDED` before charge (`wildlife.ts:880-886`). | Yes — no ledger. | Wait 30 days for stale records to be pruned or use another field. | Pass (source). |
+| Unknown field/control | Field lookup → `UNKNOWN_FIELD`; control lookup → `UNKNOWN_PRODUCT`; unknown species in `recordWildlifeObservation` → `UNKNOWN_PRODUCT`. | Yes. | Correct id from `get_observation.wildlife` catalogue or field list. | Pass (source). |
 
-- **Public tool/action & schema:** `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status` (orders 91.1/91.2/91.3); rejection codes are returned in `code` with `state` unchanged on failure (`registry/wildlife.ts` handler returns `{ state, code, data }` for each guard).
-- **Registration & availability predicate:** `registry.ts:155` single registration of `wildlifeToolEntries`; `TOOL_BY_NAME` duplicate throw; `toolStatusForCode` maps these codes to `rejected` rather than dispatcher `HARNESS_ERROR` (per `tool-domains.md#Result codes`), so an agent mistake is not scored as a harness fault.
-- **Handler:** guards execute before any ledger write in both `scout_wildlife.invoke` and `installWildlifeControl`; the all-zero scout branch explicitly returns the unmodified `recorded.state`.
-- **Engine mutation:** none on rejection; on success, only the bounded seam and (for paid actions) a balanced ledger posting.
-- **Scheduler/Night caller:** none; `runTick` invariants catch any post-tick corruption of caps/day/value bounds.
-- **Persisted state & invariants:** `state/invariants-extra.ts:566-595`; `uniquePrefixedId` for `WS-*`/`WC-*` ids.
-- **Observation/alert:** `stale`, `observationAgeDays`, `confidencePct`, `NO_WILDLIFE_OBSERVATION` and enabling tools disclose why an action was refused and what to do next (`borrow_operating_line`, `plant_field`, `install_wildlife_control`, `scout_wildlife`).
-- **Ledger/NAV settlement:** no posting on any rejection path; cash is checked before posting, so no overdraft mint.
+## Recovery-path notes
 
-All enumerated failures are non-destructive and recoverable in source. The only related quality issue is the stale-sighting *display* caveat (WLD-DEER-01), already reported at stages 4 and 6; it is not a destructive failure. No new defect recorded at this stage.
+- **Scout failure does not charge.** The ledger is posted only after `recordWildlifeObservation` returns `recorded: true`; the all-zero unseamed branch returns `code: 'NO_WILDLIFE_OBSERVATION'` with `costCents: 0` and `damageModelActivated: false`. This is the resolved `WLD-*-08` behavior and is not re-reported.
+- **Install failures do not charge or persist.** Every refusal in `installWildlifeControl` occurs before `postLedgerEntry` and before the field state replacement.
+- **Expired controls are reusable.** The cap and duplicate checks only consider controls with `controlEfficacy > 0`, and the next install writes only active controls plus the new one; a field does not stay permanently capped after a control expires.
+- **Stale sighting is not a hard lock.** The tool still returns `OK` with null pressure, so an agent cannot rely on a stale read as a purchase gate; it must re-scout. The hidden fallback is the defect.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — codes are registered in `tool-codes.ts`. |
+| Reachable | Pass — every rejection path is reachable from the public handler. |
+| Executed | Pass by source trace; no runtime probe. |
+| Effective | Partial — refusal behavior is correct on fresh data, undermined by hidden fallback and ignored `enforcePayback`. |
+| Observable | Pass — `get_wildlife_status` exposes remaining efficacy, expiry and thresholds. |
+| Settled / durable | Pass — refusals are non-destructive and cash-neutral. |
+| Repeatable / economical | Failure modes are deterministic; economics fails (DEER-01). |
+
+## Findings tied to this stage
+
+- **DEER-02** — High, stale/no-observation hidden-pressure fallback.
+- **DEER-04** — Low, `enforcePayback` ignored.
+- **DEER-06** — Low, misleading `plant_field` enabling tool on all-zero rejection.

@@ -1,38 +1,59 @@
-# Stage 1 — Orientation (`manage_herd_work action=status`, `get_herd_status`, `get_welfare_report`, `track_condition`)
+# 01 — Orientation
 
-**Stage verdict: Partially functional.** Reads are live and cover sessions, resistance, fridge, efficacy, weights, condition and drench history; the `status` result does not itself name the next session or its enabling tool (HWM-07). All claims below are **source-verified**; runtime not re-probed.
+**Stage status: Partially functional.** The orientation reads exist and disclose
+sessions, drench resistance, fridge temperature/excursions, vaccine efficacy,
+weights, condition and drench history. `manage_herd_work action=status` names
+the next session (with `enablingTool: 'manage_herd_work'`) when one is booked,
+but names **no ticking/enabling tool at all when nothing is booked** (HWD-08).
+The cold-chain read is disclosed correctly but the underlying efficacy has no
+recovery path (HWD-03).
+
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Public tool / action | `manage_herd_work` (order 116.1), `domain: 'livestock'`, phase `'M/A/E'`, actions `schedule|weigh|trim|hoof_trim|drench|status` → `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` | `source-verified` |
+| Registration / visibility | One entry only; `LIVESTOCK_ONLY_TOOLS` in `tools/registry.ts` hides it until `hasDomain(state,'livestock')`; the opening farm carries `H-001` so it is admitted. Provider-visible through `providerVisibleTools()` / `exportToolSchemas()` | `source-verified` |
+| Schema | Hand-written closed `inputSchema` (`action` enum, `verb`, `herdId`/`herd_id`, `kind` enum, `task`, `day` 1..365, `sessionId`/`session_id`, `product`/`product_id`, `operatorId`/`operator_id`, `fecEpg`, `daysSinceFec`, `skill`, `dry_run`); `withDeclaredRequiredArgs` adds the conditional `schedule`→`herdId`+`kind` and `weigh|trim|drench`→`sessionId` (and `drench`→`product`) clauses | `source-verified` |
+| Handler (status) | inline `case 'status'` in `tools/registry/herd-work.ts`: returns all `sessions`, the earliest incomplete `nextSession` (with `enablingTool: 'manage_herd_work'`), `drenchResistance`, `lastDrenchProduct`, `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy(state)`, and alert ids | `source-verified` |
+| Engine read helper | `herdWorkFor(state)` (`engine/herd-work.ts`) returns the optional seam, or an empty neutral shape (`sessions: []`, `fridgeTempC: 4`, `fridgeExcursions: 0`); pure read, no mutation | `source-verified` |
+| `get_herd_status` | `tools/registry/foundation.ts#herdStatus`: per herd `drench: { resistance, lastProduct }`, `fridge: { tempC, excursions }`, `avgWeightKg` (with `weightEstimated`), `bcsTrend`, `reserves`, withdrawal/care status | `source-verified` |
+| `get_welfare_report` | `tools/registry/animal-care.ts` (order 91): `herdWelfare(state, herd)` plus `careDutyCoverage`; tracked herds add `bcsTrend(herd.conditionScoreHistory)` | `source-verified` |
+| `track_condition` | `tools/registry/animal-care.ts` (order 91.5), phase `M/A/E`, `available: state.livestock.length > 0`: `mode=start` seeds a 1-entry score buffer from `conditionScore` or `conditionScoreFromHealth(healthPct)`, `mode=stop` deletes the history, returns the current trend | `source-verified` |
+| Observation slice | `buildObservation` (`observe.ts`) publishes `herdWork: { sessions (≤24), fridgeTempC, fridgeExcursions, vaccineEfficacy, drenchResistance (≤64), enablingTool: 'manage_herd_work' }` and `vaccineEfficacy` on the context | `source-verified` |
+| Observation alerts | `buildObservationTail` spreads `herdWorkAlerts(state)`: due sessions (`kind: 'event'`, `enablingTool: 'manage_herd_work'`, `deadlineDay` as day-of-year) and the fridge excursion alert (`severity: 'high'`) | `source-verified` |
+| Named deadlines | `observe-alerts.ts#namedDeadlines` pushes every incomplete session inside `NAMED_DEADLINE_HORIZON_DAYS` as `kind: 'herd_work'` with `enablingTool: 'manage_herd_work'` | `source-verified` |
+| Persisted state | `extendedSystems.herdWork` (optional): `sessions[]`, `drenchResistance{}`, `lastDrenchProduct{}`, `directChores{}`, `fridgeTempC`, `fridgeExcursions` | `source-verified` |
+| Invariants | `assertHerdWorkState` (registered in `invariants.ts`, runs inside `assertStateInvariants`): ≤24 sessions, unique ids, allowed kinds, `costCents ≥ 0`, `scheduledDay` 1..365, `completedPhaseKey` implies `complete`, session `workOrderId` must resolve to a `herd_work` order, bounded direct-chore usage, `fridgeTempC` 0..40, `fridgeExcursions ≥ 0`, resistance 0..1 | `source-verified` |
+
+## What a status read tells the agent
+
+- **When something is booked:** the earliest incomplete session with its id,
+  kind, herd, `scheduledYearIndex`/`scheduledDay` and `enablingTool`.
+- **When nothing is booked:** `nextSession: null` and no top-level enabling
+  field — the agent is not told to call `manage_herd_work action=schedule`, and a
+  drench with no FEC is not redirected to `run_herd_diagnostic` from `status`
+  (it is redirected only after a drench call fails with `PRECONDITION_FAILED`,
+  HWD-08).
+- **Cold chain:** `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy` are all
+  disclosed; the excursion counter is one-way (HWD-03).
 
 ## Evidence matrix
 
-| Gate | Status | Exact source symbol | Evidence class | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (spread at line 142) | source-verified | Exactly one `manage_herd_work` entry (order 116.1, domain `livestock`, action `manage_herd_work`, phase `M/A/E`); no placeholder/shadow entry. |
-| Exposed (schema caveat) | Fail for full arg surface | `src/farmbench/tools/registry.ts#fallbackInputSchema`, `#mutationToolArgKeys`; `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS` | source-verified | Exported properties reduce to described words (`herd_id`, `session_id`, `product_id`, `action`, `verb`, `dry_run`); `kind`/`day`/FEC args are absent; cheat-sheet is `['herdId','sessionId']` (HWM-03). |
-| Reachable | Pass | `src/farmbench/tools/registry.ts#availableToolsForState`, `#LIVESTOCK_ONLY_TOOLS` | source-verified | `manage_herd_work` gated by `hasDomain(state,'livestock')`; no `available`/`prerequisite` on the entry; dispatcher phase/state gates at `src/farmbench/runner/dispatcher.ts#invokeToolCore`. |
-| Executed | Pass | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` `case 'status'` | source-verified | `status` is a pure read returning `sessions`, `drenchResistance`, `lastDrenchProduct`, `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy`, and `alerts` (IDs only). |
-| Effective | Partial | same as above; `src/farmbench/tools/registry/foundation.ts#herdStatus` | source-verified | Values come from `herdWorkFor(state)` and `vaccineEfficacy`, not caller labels; but no next-session/action hint is returned (HWM-07). |
-| Observable and recoverable | Partial | `src/farmbench/engine/herd-work.ts#herdWorkAlerts`; `src/farmbench/engine/observe-views.ts#allAlerts` (line 5073); `src/farmbench/engine/observe.ts#buildObservation` herd-work view (lines 665–686) | source-verified | Full alerts (with `enablingTool: 'manage_herd_work'`) and a bounded `herdWork` view are published; `status` returns only `alert.id`; `namedDeadlines` omits herd-work sessions (HWM-07). |
-| Settled and durable | Pass (read-only) | `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState` | source-verified | Read tools do not mutate; session caps, unique ids, fridge bounds, resistance bounds are invariant-checked when the seam exists. |
-| Repeatable and economical | Pass | `src/farmbench/tools/registry/animal-care.ts#getWelfareReport`, `#trackCondition` | source-verified | `get_welfare_report` derives score/band and `bcsTrend`; `track_condition mode=start|stop` seeds/clears bounded 14-entry history; repeatable reads, no cash effect. |
+| Check | Result | Evidence |
+|---|---|---|
+| Exactly one registry entry | Yes — order 116.1 | `source-verified` |
+| Provider-visible & exported | Yes | `source-verified` |
+| Reachable on the opening farm | Yes — `H-001` gives the livestock domain; phase `M/A/E` | `source-verified` |
+| Reads sessions / resistance / fridge / efficacy / weight / condition | Yes, across `status`, `get_herd_status`, `get_welfare_report`, observation | `source-verified` |
+| Status names the next session | Yes, with `enablingTool` | `source-verified` |
+| Status names an enabling tool when nothing booked | No (HWD-08) | `source-verified` |
+| Observation carries herd-work alerts + deadlines | Yes | `source-verified` |
+| Cold-chain state recoverable | No — one-way counter (HWD-03) | `source-verified` |
+| Runtime path exercised | Not probed | — |
 
-## Complete trace
+## Findings
 
-**Public tool/action and exact schema (source-verified).** `manage_herd_work` accepts `action` or `verb` via `stringArgAny`; `status` needs no other argument. Registry entry is generated-schema (no declared `inputSchema`), so its provider surface is `fallbackInputSchema` narrowed by `mutationToolArgKeys` (`src/farmbench/tools/registry.ts#fallbackInputSchema`); dispatch validation uses the broad domain schema `validationSchemaFor('livestock', true)` (`#validationSchemaFor`) plus `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`). `get_herd_status` declares `herd_id`, `detail` (`herd|cohort|individual`), `cursor`, `limit≤25` (`src/farmbench/tools/registry/foundation.ts#PLACEHOLDER_TOOLS`). `get_welfare_report` (`src/farmbench/tools/registry/animal-care.ts`, order 91) accepts `herdId`. `track_condition` (order 91.5) accepts `herdId`, `mode=start|stop`, `available: state.livestock.length>0`, `prerequisite:'livestock'`, phase `M/A/E`.
-
-**Registration and availability predicate (source-verified).** `TOOL_REGISTRY` uniqueness is asserted at `src/farmbench/tools/registry.ts#TOOL_BY_NAME`; `providerVisibleTools` filters via `isAgentAdmitted`; `availableToolsForState` admits `manage_herd_work` only when livestock domain is active. Dispatcher adds phase lock, `LIVESTOCK_ONLY_TOOLS` domain gate, and 3-strike call lock (`src/farmbench/runner/dispatcher.ts#invokeToolCore`).
-
-**Handler (source-verified).** `case 'status'` calls `herdWorkFor(state)`, then `vaccineEfficacy(state)` and `herdWorkAlerts(state).map(a=>a.id)`. `herdStatus` in foundation.ts calls `herdWorkFor(state)` and publishes per-herd `drench.resistance`, `drench.lastProduct`, `fridge.tempC`, `fridge.excursions`. `get_welfare_report` calls `herdWelfare(state, herd)` and `bcsTrend(herd.conditionScoreHistory)`. `track_condition` seeds `herd.conditionScoreHistory` with `[conditionScore]` when available, else `[]`, and returns `bcsTrend(seeded)`.
-
-**Engine mutation (source-verified).** None for reads; `track_condition mode=start|stop` replaces only `livestock[i].conditionScoreHistory`.
-
-**Scheduler/Night caller (source-verified).** `herdWorkAlerts` is merged into `allAlerts` at `src/farmbench/engine/observe-views.ts:5073`; the Night cold-chain writer is `advanceHerdWorkNight` via `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 547).
-
-**Persisted state and invariants (source-verified).** `HerdWorkState` augmentation at `src/farmbench/engine/herd-work.ts#HerdWorkState`; `assertHerdWorkState` at `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState` checks `sessions.length≤24`, unique ids, closed kinds, non-negative cost, day 1..365, direct-chore usage, `0≤fridgeTempC≤40`, `fridgeExcursions≥0`, `0≤resistance≤1`.
-
-**Observation/alert (source-verified).** `buildObservation` publishes `herdWork` with `enablingTool:'manage_herd_work'` and up to 24 sessions / 64 resistance entries. `herdWorkAlerts` names due sessions and fridge excursions with `enablingTool:'manage_herd_work'`.
-
-**Ledger/NAV settlement (source-verified).** No postings for `status`/`get_*`; `track_condition` posts no ledger entry. NAV read path is `src/farmbench/engine/scoring.ts#computeNav`; no herd-work observation contributes a NAV bucket directly.
-
-**Exact source symbols (source-verified).** `herdWorkFor`, `vaccineEfficacy`, `herdWorkAlerts`, `herdStatus`, `herdWelfare`, `bcsTrend`, `track_condition`, `assertHerdWorkState`.
-
-**Related findings.** HWM-03 (schema/cheat-sheet), HWM-07 (no next-session hint / missing named deadline).
+HWD-03 (Medium), HWD-08 (Low).

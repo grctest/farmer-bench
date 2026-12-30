@@ -1,38 +1,88 @@
-# The field cultivator (15 ft) (`field_cultivator_15ft`) — entity readiness audit
+# The field cultivator (15 ft) — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional** (source-verified; no runtime probe)
+Audit report for `prompts/plan-prompt/equipment-18-field-cultivator-15ft.md`.
+Re-derived from current source on 2026-12-29. No source, test, catalog,
+configuration or `lat.md/` file was modified.
 
-| Result | Summary |
-|---|---|
-| Technical support | Supported. The 15 ft cultivator is a single catalog tillage T1 implement (`till`, 150 hp, 4.6 m, 0-day lead) with a live buy/lease/acquire path, a catalog-driven horsepower/capability/configure gate, a no-till and trafficability refusal at work-order creation, a validated depth/pass seam whose `tillPassQuality`/`tillWeedMultiplier` write persisted seedbed, weed-seedbank, residue and compaction state, live fuel/wear/service/breakdown/repair/lay-up/cold-start/calibration seams, and auction/resale/NAV settlement with once-keyed postings and post-invoke invariants. |
-| Economic viability | Not established. A used cultivator costs 630,000¢ but mints ~261,000¢ NAV (condition 58, 2,000 h, 25% appraisal haircut) — a ~58.6% instant NAV drag with no sale outlet that recovers the price (FC-USED-NAV, Medium, still open). No fixed-seed 365-day cultivation year was executed, so entity profitability is not claimed. |
+## Overall verdict
 
-One machine entity: `field_cultivator_15ft`, display name "Field cultivator (15 ft)", tractor-mounted tillage T1 implement, `till` capability, `required_power_hp: 150`, `working_width_m: 4.6`, `lead_time_days: 0`, `fuel_capacity_l: null` (tractor-drawn). Opening fleet row: condition 60, `engine_hours: null`, `resale_value_cents: 600000` (source-verified from `src/farmbench/catalog/data/equipment.json`).
+**Partially functional**
 
-**Audit context (recorded, no runtime probe):** notional fixed seed `farmbench`; ruleset `standard`; opening scenario = the default opening farm whose fleet includes `field_cultivator_15ft` (condition 60, 600,000¢ anchor) and a ≥150 hp tractor; horizon = 365 days × 4 phases (1,460 ticks). Catalog/engine constants cited are seed-independent arithmetic. **No dispatcher path, work-order run or 365-day simulation was re-probed** — every dynamic claim is labelled source-verified or committed-artifact, never runtime-probed.
+- **Technical support: partially functional.** The end-to-end loop — catalog
+  identity (1,200,000¢/630,000¢/27,000¢, 0-day lead, 150 hp, 4.6 m), 150 hp
+  tractor binding, `till` work order, depth/pass soil effect, seedbed + weed
+  flush, wear/service/repair, lay-up/cold exposure, no-till refusal, resale,
+  auction and NAV — is present in current source and has live consumers. Two
+  Medium and five Low gaps remain (see
+  [findings-and-fixes.md](findings-and-fixes.md)); the most material are the
+  depth-gauge calibration fuel uplift that never reaches the tractor's
+  on-board tank draw and the used-acquisition valuation basis that books a
+  630,000¢ used cultivator at 261,000¢.
+- **Economic result: not established.** No fixed-seed 365-day public-dispatcher
+  probe was executed (no operator authorization), so no runtime terminal state
+  or profitability is claimed. Generic reference margins are not evidence for
+  this entity.
 
-**Findings by severity:** Critical 0 · High 0 · Medium 1 · Low 0. See [findings-and-fixes.md](findings-and-fixes.md). Three prior findings and six earlier cross-cutting notes are resolved in current source; see the "Resolved since prior audit" subsection of that file.
+Evidence classes: all behavioural claims are **source-verified** or
+**committed-artifact** (`tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`,
+33 tests covering FC-01..FC-14); no **runtime-probed** claims were made.
+Recorded audit scenario: seed `field-cultivator-15ft-audit-2026`, ruleset
+`realism_v1`, difficulty `standard`, observability `full`, canonical opening
+scenario (`buildStartingState`, field `F-001` 40 ac), 365-day horizon with a
+second-year repeat for persistence.
 
-## Stage index
+## Stage results
 
-| # | Stage document | Stage verdict |
+| # | Stage | Verdict |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional (with Medium economic caveat FC-USED-NAV) |
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional (FC-02, FC-06) |
 | 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
 | 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings, depth and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 4 | [Settings, depth and calibration](04-settings-calibration.md) | Partially functional (FC-01) |
+| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Partially functional (FC-03) |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional (FC-01) |
 | 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
 | 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
 | 9 | [Interaction with the crop enterprise](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional (FC-USED-NAV) |
+| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional (FC-02, FC-05, FC-06) |
 | 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Partially functional (economic not probed) |
 
-## Companion documents
+## Findings at a glance
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regressions, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+| ID | Severity | Finding |
+|---|---|---|
+| FC-01 | Medium | Cultivator depth-gauge fuel uplift is not read by the tractor's on-board tank draw |
+| FC-02 | Medium | Used purchase books a 630,000¢ cultivator at 261,000¢ (new-price basis double-counts condition/wear/haircut) |
+| FC-03 | Low | Status projection publishes `workingSpeedKph: null` and `acresPerHour: null`; planner silently uses 6 kph × 0.8 |
+| FC-04 | Low | Engine `buyMachine` lacks the duplicate-equipment and tier guards that the tool layer has |
+| FC-05 | Low | Legacy auction age constants (4 %/yr, 0.4 floor) are dead; live hammer uses 5 %/yr inside `appraisalResaleCents` |
+| FC-06 | Low | Committed FC-03 acceptance test still asserts opening `resaleValueCents === 600,000`; source arithmetic gives 450,000 |
+| FC-07 | Low | Till completion reads compaction weight only from `configure`/effect, never catalog `implement_weight_kg`; the cultivator row carries none |
 
-Back to top.
+## Report contents
+
+- [verification.md](verification.md) — method, scenario record, symbol sweep,
+  stale-caveat checks, source-derived arithmetic and limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — open findings with exact
+  fixes and positive/negative regression scenarios, plus resolved items and
+  non-findings
+- Stage documents 01–12 linked above; each carries an evidence matrix
+  (traced surface, predicate, handler, mutation, scheduler/Night caller,
+  persisted truth, observation, ledger/NAV, exact symbol, evidence class).
+
+## Method
+
+- Every behavioural claim is labelled **source-verified** (current
+  `src/` + `lat.md/`), **committed-artifact** (a test present in the tree),
+  or **historical**; nothing in this pass is **runtime-probed**.
+- Design docs read first: every non-test `lat.md` file (including
+  `machinery-labor.md`, `catalog-loaders.md`, `catalog-domains.md`,
+  `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`,
+  `finance.md`, `state-model.md`, `invariants.md`, `scheduler.md`,
+  `season-workflows.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`),
+  plus `README.md` and `CHANGELOG.md`.
+- Source-first: prior `agent-readiness*` and `code-quality*` reports were not
+  used to establish current status; the prompt's "current implementation
+  notes" were treated as claims to re-verify against source.
+

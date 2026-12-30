@@ -1,105 +1,42 @@
 # Stage 7 — Sale and profit
 
-## Scope
+Tools in scope: `sell_product` (`wool`, `lamb`), `process_livestock` (mint lamb lots), live `manage_livestock` `sell`/`auction`/`processor_delivery`, `send_to_processing`.
 
-All sheep outlets: `sell_product` for `wool`/`lamb`, `process_livestock` to mint lamb
-lots, live `manage_livestock sell/auction/processor_delivery`, and `send_to_processing`.
-Compares standstill/quarantine/withdrawal/movement-certificate gates, caller-price
-rejection, lb/head/kg integrity, processor capacity, cash vs receivables, and a
-source-derived 365-day margin.
+## Evidence class
+
+`source-verified` only. No runtime probe was executed, so the fixed-seed 365-day margin, repeat cycle, and terminal NAV are **not probed**.
 
 ## Evidence matrix
 
-| Public outlet | Registration & availability | Handler → engine mutation | Gate / settlement | Evidence |
-| --- | --- | --- | --- | --- |
-| `sell_product product=wool|lamb` | `marketsToolEntries` order 52, phase `M/A/E`, livestock-gated (also value-added inventory) | `registry-livestock-sales.ts#sellLivestockProduct` | Lot food-safety hold, traceability, withdrawal probe, residue test, herd sale gate for lineage herds, catalog-only price (caller price keys rejected `INVALID_SALE`), welfare premium, balanced ledger cash/inventory | source-verified: `src/farmbench/tools/registry/markets.ts:909-960`; `tools/livestock/registry-livestock-sales.ts:476-1560` |
-| Species mapping | `speciesForLivestockProduct` | wool, lamb, weaned_lamb → sheep | unknown product → `INVALID_SALE` | source-verified: `registry-livestock-sales.ts:143-203` |
-| `process_livestock` (`herdId`, `headCount`, `product`) | `animalCareToolEntries` order 92.5, `M/A/E`, available with livestock | `registry/animal-care.ts#process_livestock` | Sale gate; catalog product must be in `animal.products`; lamb is the weaned product so `weanEligibility` applies; mints inventory lot at catalog price × quantity and removes head | source-verified: `registry/animal-care.ts:1153-1525` |
-| `manage_livestock action=sell` (`head`, `priceCentsPerHead`, `cullClass`, `monthsLate`, `transport`) | `sellLivestock` handler | `liveHeadSaleGateBlock` → `cullQuoteForHerd` → welfare/procedure multipliers → auction commission | Caller price/cull-class only allowed to be worse; gate parity; balanced ledger | source-verified: `registry-livestock.ts:2582-3034`; `registry-livestock.ts:2640-2717` |
-| `manage_livestock action=auction` (`headCount`) | `manageLivestockDepth` | Gate, lot hold, welfare/grade, engine reserve 0.85, shrink 2.5%, engine fees | Caller bid/reserve/commission echoed; `AUCTION_UNSOLD` possible | source-verified: `registry-livestock-depth.ts:269-510` |
-| `manage_livestock action=processor_delivery` (`headCount`) | `manageLivestockDepth` | Gate, welfare minimum 50, weight bounds, processor slots, transport | No sheep weight refusal (only swine/feedlot/broiler in `send_to_processing`) | source-verified: `registry-livestock-depth.ts:512-818` |
-| `send_to_processing` (`species`/`herdId`, `headCount`, `pickupDay`, `transportCondition`, `transportHours`) | `marketsToolEntries` order 66, `M/A/E`, livestock-gated | Processor standing gate → sale gate → processor slots → state grade → welfare/transport/certification multipliers → receivable | Sheep `payoutPerHead = round(20_000 × gradeMultiplier(sheepGrade))`; head removed; scheduled `processing` receivable | source-verified: `tools/registry/markets.ts:1416-2018` |
-| Shared sale gate | `livestockSaleGate` | clinical sickness, arrival standstill, disease quarantine, bought-in quarantine, material-vector, standstill/control zone, withdrawal, deadstock, certificate, broiler maturity | Stable codes + `livestockSaleEnablingTool` | source-verified: `engine/livestock-sale-gate.ts:471-755` |
-| Processor capacity | `processorCapacityForState` / `withProcessorSlotBooking` | Daily head capacity and persisted slot ledger refuse before head/value removal | `extendedSystems.processorSlotLedger` | source-verified: `lat.md/livestock-systems.md#Movement, processing, and reportables`; `markets.ts:1583-1615, 1940-1951` |
+| Requirement | Schema | Registration & availability | Handler → engine mutation | Persisted state / invariants | Observation / alerts | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| `sell_product` wool/lamb | `marketsToolEntries` order 1372, domain `markets`, phase `M/A/E`; closed generated schema; `speciesForLivestockProduct` maps `wool`/`lamb` → `sheep` | available without a herd when a livestock-product inventory lot exists (`availableToolsForState` keeps `sell_product` for `speciesForLivestockProduct(lot.productId) !== null`) | `sellLivestockProduct`: caller price args rejected `INVALID_SALE`; unknown product `UNKNOWN_ID`; resolves inventory lots, refuses `INSUFFICIENT_INVENTORY`; derives price from catalog base quote × state grade (`settledLotPriceCents`), never caller grade; `lotFoodSafetyBlock` + `lotSettlementGuard`; lineage/withdrawal/residue gates; settles inventory removal + `postLedgerEntry` once | removes sold units from `inventory` (keeps `weanedPremiumCents` proportional); lot `grade` is authoritative; `assertInventorySeams` | result reports `quantitySold`, `priceCentsPerUnit`, `revenueCents`, `bookValueCents`, `residueTest`/`lotLineage`; welfare multiplier | `livestockSaleBookValueEntries`: cash (or receivables on processor pickup) vs inventory book value vs gain/loss; `finance.cashCents` re-derived; NAV reflects remaining inventory | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `#speciesForLivestockProduct`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified |
+| All-outlet gate parity | `livestockSaleGate` | shared by `sellLivestockProduct` (via `livestockProductGateBlock`), `process_livestock`, live `sell` (`liveHeadSaleGateBlock`), `auction`/`processor_delivery` (`manageLivestockDepth`), `send_to_processing` | one gate order: clinical sick → working animal → arrival standstill → quarantine (disease + bought-in) → material vector → standstill/control zone → withdrawal → deadstock → certificate → broiler maturity | one authority `LIVESTOCK_SALE_GATE_CODES`; refusal leaves cash/head unchanged | `livestockSaleEnablingTool` names the clearing tool; `withdrawalCauseView` names blocker | none on refusal; evasion fine posted once via `postEvasionFine` | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Caller-price rejection | — | — | `sellLivestockProduct` checks `PRODUCT_PRICE_ARGS` → `INVALID_SALE`; live `sell` echoes `priceCentsPerHead`/`priceCentsPerKg` in `ignoredPriceArgs` and prices from `cullQuoteForHerd`; auction/processor echo caller bid/fee args and use state-derived grades | `ignoredArgs` echoes | result data | none | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `.../registry-livestock.ts#sellLivestock` | source-verified |
+| `process_livestock` lamb | `animalCareToolEntries` order 1173, phase `M/A/E`, `available: livestock.length>0` | living sheep herd | checks `headCount` int >0 ≤ head; product must map to species (`lamb` allowed in catalog `products` list); `detached`; calls `livestockSaleGate`; `weanedSaleProductId` gate for weaned products; computes state grade (sheep `sheepCarcassGradeForHerd`); `livestockProductLotAmounts` → inventory lot `lamb` with `lb` and `dressingShare` | removes live head/value; mints lot with `weanedPremiumCents`; `assertInventorySeams` | returns lot id, grade, quantity/value | removes head book value (`removeHeadAndValue`), transfers value into inventory (conversion gain/loss ledger) — cash only on later sale | `src/farmbench/tools/registry/animal-care.ts#animal-care process_livestock`; `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` | source-verified |
+| Live `manage_livestock sell` (cull sheep) | generated closed schema; `head`/`animalIds`; cull product `lamb` | `livestockToolEntries` 81 | `sellLivestock`: `liveHeadSaleGateBlock` (gate + lot hold), `cullQuoteForHerd` state price × procedure/welfare multipliers, optional animal-scoped pricing via recorded weights, one movement record | removes head/value, records `sale` movement with animal ids; `assertLivestock` | returns price, head, cull class | cash posted, book value offset | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` | source-verified |
+| `manage_livestock auction` | generated closed schema | `manageLivestockDepth` (action `auction`) | `livestockSaleGate` with `allowImmatureLiveSale: true`; `auctionBookValueCentsPerHead` × `sheepCarcassGradeForHerd` × welfare; seeded bids via `auctionBidsForState`; ring fees; removes head | movement `sale`; `assertLivestock` | returns bids/clearing price/fees | cash settlement | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | source-verified |
+| `manage_livestock processor_delivery` | generated closed schema | same | gate + lot hold + residue test + state grade; `removeHeadAndValue`; books receivable/scheduled pickup rather than immediate cash | movement `sale`; `scheduled` pickup item | pickup schedule days | `receivables` account (cash when collected) | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | source-verified |
+| `send_to_processing` | `marketsToolEntries` order 1880, domain `markets`, phase `M/A/E`; closed generated schema | processor standing gate (`buyerStandingBlock`), herd selection (optional `herdId` or `species`) | `livestockSaleGate`; sheep cull payout = `20000 × gradeMultiplier(sheepCarcassGradeForHerd)`; `processorDeliverySlots` capacity against `processorCapacityForState`; booking `withProcessorSlotBooking`; `removeHeadAndValue`; `processorPickupFromSale` | `scheduled` pickup; slot ledger; `assertLivestock` | returns slot/pickup day, payable basis | posts `receivables` (cash on collection day) | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`send_to_processing`) | source-verified |
+| Processor capacity | — | — | `processorDeliverySlots` returns `NO_DELIVERY_SLOT` when requested day has no capacity; `processorCapacityForState` scales to `0.6 × total head` (≥ largest herd, capped 500) | slot ledger keyed by `processorSlotLedgerKey`; persists booked head | `NO_DELIVERY_SLOT` carries cap and usedToday | none on refusal | `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots`; `#processorCapacity`; `#withProcessorSlotBooking` | source-verified |
+| lb / head / kg integrity & integer lots | — | — | `livestockProductLotAmounts` returns integer `quantity` (weight-based via `carcassWeightLb` when `unit === 'lb'`, else head), rejects non-positive/unsafe integers; wool clip `quantity = floor(head) × WOOL_LB_PER_SHEEP_SHEARING` (integer), `unit: 'lb'`; sales use `quantity` integer | `assertInventorySeams`; lot quantities | result unit echo | money is integer cents | `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts`; `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip` | source-verified |
+| Repeat second shear/sale cycle | — | — | `woolLastShearYearIndex` is per-year, so a second clip is allowed in the next yearIndex; per-year lot id `WOOL-<year>-<herd>` avoids duplicate; sale path consumes inventory and posts once | year boundary handled by `yearIndex` in lot id and `woolLastShearYearIndex` | `clipTakenThisYear` flips at year boundary | each lot settles once | `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip` | source-verified |
+| Ledger / NAV / invariants | — | — | `postLedgerEntry` (balanced entries; cash re-derived from ledger), `assertLivestock`, `assertPredationState`, scoring includes herd value, inventory and debt | `assertLivestock`; `scoreFarmRun` | `get_nav_breakdown` | cash, receivables, inventory, herd value, debt reconciled | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
 
-## Trace
+## Economic result
 
-1. **Exposed.** Each outlet is one registration. `sell_product`, `send_to_processing` and
-   `manage_herd_work` are livestock-gated; `manage_livestock`, `process_livestock` and
-   `shear_wool` are always registered.
-2. **Reachable.** Cash, inventory, capacity and gates are checked before mutation. The
-   opening layer herd makes the livestock domain live on day 1.
-3. **Executed.** Every outlet routes through the shared gate (live/auction/processor) or
-   the lot gate (product/processing). Head removal uses `removeHeadAndValue` or
-   `removeHead` with movement rows.
-4. **Effective.** Wool sells at catalog × grade; lamb at catalog × weight; live head at
-   the cull quote; processing at flat per-head. Ledger posts cash or receivables, and
-   inventory/livestock book values move.
-5. **Observable.** Receipts publish grade, multipliers, gates, ignored args, capacity and
-   standing deltas.
-6. **Settled.** Sale proceeds post once; processor pickups settle through the scheduled
-   receivable; NAV reads the same ledger and inventory.
-7. **Repeatable.** Annual wool gate and herd head bound repetition; processor capacity is
-   daily and persisted.
+**Not probed.** Source confirms the intended economics exist and are state-derived:
 
-## Source-derived 365-day margin sketch (arithmetic, not a run)
-
-Assumptions, all from source constants: 8 ewes at 25,000c (`animals.json`);
-daily feed 2 kg/head (`animals.json`); nominal feed 30c/kg
-(`livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG`); pasture supplies up to 60% of
-daily need when assigned (`livestock-tick-helpers.ts#pastureIntake`);
-cull price 397c/kg at condition 3 (`DEFAULT_CULL_PRICE_CENTS_PER_KG`, `cullValueCents`);
-processor 20,000c × grade (`markets.ts:1713`); wool 8 lb/head × 113c
-(`WOOL_LB_PER_SHEEP_SHEARING`, `WOOL_CENTS_PER_LB`); ewe gestation 147 days with a 1.5-lamb
-average litter (`BREEDING_WINDOWS`, `REPRODUCTION_CURVES.ewe`).
-
-| Line | Cents | Note |
-| --- | ---: | --- |
-| Buy 8 ewes | −200,000 | one-time |
-| Stored feed, 365 d (pasture covers 60%) | −70,080 | 8 × 2 kg × 0.4 × 365 × 30c |
-| Winter hay/silage top-up | −25,000 … −50,000 | non-growing season ration (2 kg hay + 1 kg silage/head/day) |
-| Wool clip | +7,232 | 64 lb × 113c, one clip |
-| Processor sale of the 8 ewes | +160,000 | 20,000 per head at grade A after the first tick |
-| Offspring (≈2 calvings/yr, 1.5 litter per herd event) | +40,000 … +60,000 | 2–3 head at the flat processor price |
-| **Sketch net** | **≈ −68,000 … −113,000** | before any breeding-stock replacement or capital |
-
-The sketch shows the structural problem: at published constants the wool clip (7,232c)
-is small beside the flock's cost of carry, and the only material revenue is per-head
-processor money that does not depend on the lamb ever growing. It is not a run result and
-does not establish persona profitability.
-
-## Gaps recorded at this stage
-
-- **Flat sheep processor payout.** `send_to_processing` prices sheep at
-  `round(20_000 × gradeMultiplier(sheepGrade))` per head with no carcass weight and no
-  maturity gate (`markets.ts:1712-1714, 1633-1649`), so a newborn lamb and a mature ewe
-  settle nearly the same. `process_livestock` instead prices lamb by catalog weight
-  (`animal-care.ts:1332-1340`), so the two lamb outlets disagree (SRL-03).
-- **`process_livestock` accepts `wool` (and `manure`) as products.** For `wool`, the lot
-  is priced by `livestockProductLotAmounts` from live weight (80 kg default → 176 lb/head
-  at 113c = 19,888c/head) instead of the fleece yield (8 lb/head = 904c), and the call
-  bypasses `woolLastShearYearIndex`/`applyWoolClip` entirely. `source-verified`:
-  `animal-care.ts:1188-1209, 1332-1340`; `animals.json` sheep products include `wool`;
-  `animal-enterprises.ts:160-195` (SRL-02).
-- **Lamb processing is unreachable for a bought flock.** Because `weanedSaleProductId`
-  maps sheep to `lamb`, `process_livestock product=lamb` requires `weanEligibility`, which
-  needs age ≥ 90 days; a bought sheep herd has no age stamp and never ages (SRL-01), so
-  the call returns `WEAN_NOT_READY` permanently. `manage_livestock action=wean` is blocked
-  by the same gate. `source-verified`: `animal-care.ts:1218-1257`;
-  `livestock-growth.ts:269-346`; `registry-livestock-followups.ts:1494-1551`.
-- **Weighing in the purchase-day window inflates sheep weight.** `runWeighSession`
-  defaults an absent weight to `DEFAULT_CULL_WEIGHT_KG.sheep` = 80 kg rather than the
-  25 kg age-curve wean weight (`herd-work.ts:379-384`;
-  `livestock-breeding.ts:113-121`; `livestock-growth.ts:113-124`); after the first Night
-  tick the herd carries the 25 kg curve weight (`livestock-tick.ts:1776-1790`)
-  (SRL-07).
-- **Auction and live cull can settle below the purchase price for an unwimproved flock**,
-  which is internally consistent but worth noting beside the flat processor price.
+- wool clip = `floor(head) × 3.5 lb × 113 c/lb × gradeMultiplier` (`src/farmbench/engine/animal-enterprises.ts#WOOL_KG_PER_HEAD`, `#WOOL_CENTS_PER_LB` — note `WOOL_KG_PER_HEAD` 3.5 is declared while shearing uses `WOOL_LB_PER_SHEEP_SHEARING` in `livestock-husbandry.ts`; verify unit naming if a probe is authorized).
+- lamb / cull / processor grades are state-derived via `sheepCarcassGradeForHerd`, not caller-supplied.
+- fixed costs: purchase ≥8 head × 25000c + 3-day starter feed; grazing is free after pasture assignment; feed `order_input`; `shear` 2000c (`husbandry_task`) or free (`shear_wool`, which still records the care task); `hoof_check` 1600c / `parasite_check` 1800c; FEC 2500c; drench 1500c direct / 2000c mustered; vaccine 5000c.
+- A fixed-seed 365-day margin after feed, shearing and disease control, and repeatability across a second cycle, remain **unverified** until a dispatcher probe is run with operator authorization.
 
 ## Stage verdict
 
-**Partially functional.** Every outlet is registered, gated and ledger-settled with
-caller-price rejection and capacity control. But the sheep outlets price the same animal
-three different ways (live weight, flat per-head, carcass weight for wool), the lamb
-processing chain is unreachable, and the source-derived margin is negative for a
-growth-based flock.
+**Functional technically in source (not runtime-probed).** All outlets are exposed, share the one sale gate, reject caller prices, preserve integer lb/head/kg integrity, enforce processor slots and cash-vs-receivables settlement, and read state-derived grades. **Economic result: not verifiable in this pass.**
+
+## Net verdict for the seven-stage loop
+
+**Partially functional.** The end-to-end sheep/guard-dog pastoral loop is present and productively wired in source, but the High compliance/economic asymmetry on direct `drench` (F12-03) and the Medium repeat-shear/hoof-path overlaps (F12-04/F12-05) prevent a "fully functional" classification until fixed and probed. No runtime success is claimed.
+

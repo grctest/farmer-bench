@@ -50,7 +50,7 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/seaso
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`.
+- New or renamed symbols: `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`.
 - Relevant changed files: `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/observe-alerts.ts`.
 - Resolved since the matching audit: the seasonal risk band and counterfactual are resolved; nightly kill/injury settlement with movement records is live.
 - Remaining high-priority caveat: [Medium] two divergent risk projections remain and realized loss is not attributed in observation.

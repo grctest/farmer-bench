@@ -12,15 +12,18 @@ import { logisticsFor } from '../engine/harvest-logistics.ts';
 import { frostBufferC } from '../engine/protected-cultivation.ts';
 import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import {
-  handHarvestLabourRequirementForCrop,
   type HandHarvestLabourRequirement,
+  handHarvestLabourRequirementForCrop,
 } from '../engine/scheduler/capacity.ts';
 import type { FieldState } from '../engine/state/field-state.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   dailyWeather,
+  type FieldWeatherProfile,
+  fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   frostHarvestGate,
+  weatherForField,
 } from '../engine/weather.ts';
 
 /** Crop fields the shared harvest-window gate reads. */
@@ -77,7 +80,8 @@ export function harvestWindowBlock(
   const yearOffset = datedHarvest.year_offset ?? 0;
   const window = cropCalendarWindow(datedHarvest.window, yearOffset);
   const absoluteDay = state.clock.yearIndex * 365 + state.clock.day;
-  const startOrdinal = yearOffset >= 1 ? 365 + window.startDay : window.startDay;
+  const startOrdinal =
+    yearOffset >= 1 ? 365 + window.startDay : window.startDay;
   const endOrdinal = window.endDay;
   const outside =
     yearOffset >= 1
@@ -96,7 +100,10 @@ export function harvestWindowBlock(
       ...(seasonExtensionDays > 0 ? { seasonExtensionDays } : {}),
       ...(yearOffset >= 1
         ? {
-            requiredHorizonDays: requiredHarvestHorizonDays(crop.id, yearOffset),
+            requiredHorizonDays: requiredHarvestHorizonDays(
+              crop.id,
+              yearOffset,
+            ),
             horizonDays: harvestHorizonDaysForCrop(crop.id, yearOffset),
             yearOffset,
             reason: 'year-offset harvest is unreachable in a 365-day run',
@@ -117,6 +124,12 @@ export function forwardHarvestForecastMinC(
   seed: string,
   issuedDay: number,
   lastDay: number,
+  field?: {
+    readonly fieldId: string;
+    readonly profile?: FieldWeatherProfile;
+    readonly climate?: FarmState['climate'];
+    readonly yearIndex?: number;
+  },
 ): number {
   let coldest = Number.POSITIVE_INFINITY;
   for (let horizonDays = 0; horizonDays <= 4; horizonDays += 1) {
@@ -127,12 +140,21 @@ export function forwardHarvestForecastMinC(
       targetDay,
       targetDay - issuedDay,
       issuedDay,
+      field === undefined
+        ? undefined
+        : {
+            fieldId: field.fieldId,
+            ...(field.profile === undefined ? {} : { profile: field.profile }),
+            ...(field.climate === undefined ? {} : { climate: field.climate }),
+            ...(field.yearIndex === undefined
+              ? {}
+              : { yearIndex: field.yearIndex }),
+          },
     );
     coldest = Math.min(coldest, forecast.point.tMinC);
   }
-  return Number.isFinite(coldest)
-    ? coldest
-    : dailyWeather(seed, issuedDay).tMinC;
+  if (!Number.isFinite(coldest)) return dailyWeather(seed, issuedDay).tMinC;
+  return coldest;
 }
 
 export interface HarvestFrostOutcome {
@@ -166,14 +188,30 @@ export function harvestFrostOutcome(input: {
         ? cropCalendarWindow(cropHarvest.window, cropHarvest.year_offset ?? 0)
             .endDay
         : input.state.clock.day;
+    const profile = fieldWeatherProfileForField(input.field);
+    const climate = input.state.climate;
+    const yearIndex = input.state.clock.yearIndex;
     forecastMinC =
       input.cropId === 'sugar_beet'
         ? forwardHarvestForecastMinC(
             input.seed,
             input.state.clock.day,
             harvestEndDay,
+            {
+              fieldId: input.field.id,
+              profile,
+              ...(climate === undefined ? {} : { climate }),
+              yearIndex,
+            },
           )
-        : dailyWeather(input.seed, input.state.clock.day).tMinC;
+        : weatherForField({
+            seed: input.seed,
+            ...(climate === undefined ? {} : { climate }),
+            yearIndex,
+            day: input.state.clock.day,
+            fieldId: input.field.id,
+            profile,
+          }).tMinC;
   }
   const gate = frostHarvestGate({
     cropId: input.cropId,
@@ -210,6 +248,8 @@ export function harvestFrostRefusal(
       qualityRisk: frost.qualityRisk,
       warnings: frost.warnings,
       requiresOverride: true,
+      enablingTool: 'harvest_field',
+      overrideArg: 'frostOverride',
       ...(cropId === 'sugar_beet'
         ? {
             notice: {

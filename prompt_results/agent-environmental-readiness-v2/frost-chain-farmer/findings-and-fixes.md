@@ -1,302 +1,375 @@
-# Findings and fixes - frost chain (re-audit)
+# Findings and fixes
 
-Lens: stand kill, harvest-grade gates, forecast arming, protection capacity and
-the structural buffer. Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. This re-audit ran **no runtime probe** - no
-`bun test`, no full check chain and no 365-day simulation. Every item below is
-therefore **source-verified** against current `src/` unless labelled otherwise.
-The previous report's items are cited as **historical** where its claim is being
-re-judged.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/15-frost-chain-farmer.md`. Evidence classes:
+`source-verified` and `runtime-probed` (see [verification.md](verification.md)).
 
-## Disposition of the previous audit's findings
+## Severity summary
 
-| Id | Previous title | Disposition | Evidence |
-|---|---|---|---|
-| H1 | Guard stamped for the resolving night, agronomy reads the previous night's guard | **Still present** | `water-operations.ts#advanceWaterOpsNight` stamps `frostGuardOrdinal: now` (line 535); `agronomy.ts` compares `=== yearIndex * 365 + day - 1` (lines 1864-1868, 2109-2113) |
-| M1 | Guarded frost still applies an unconditional quality penalty | **Still present (broader)** | `agronomy.ts` lines 2020-2032 multiply `thermalQuality * frostSurvivalFactor * gradedFrostFactor`; the survival factor applies on every guarded tick, even with no frost |
-| M2 | `frostHarvestGateForField` has no production caller | **Still present** | Repo-wide grep finds only the definition at `water-operations.ts` line 810; no `src/` or test caller |
-| M3 | Frost arm records are never pruned | **Resolved** | `retainedFrostArms` prunes at arm and night (`water-operations.ts` lines 345-351, 470-478); `MAX_FROST_ARM_RECORDS = 24` (line 78); invariant cap (`invariants-extra.ts` line 1340); test `tests/unit/engine/water-operations.test.ts` line 120 |
-| M4 | Protection is not severity-toned | **Partially resolved** | `frostProtectionOutcome` now returns 0.85 at `<= 0 C` and 0.7 above 0 C (`water-rights.ts` lines 1436-1440), but nothing scales below 0 C or against hardiness |
-| L1 | Hardiness and structural buffer not published in the crop/field guide | **Still present** | No `hardiness`/`FROST_CROP_HARDINESS_C`/`frostBufferC` in `observability.ts`, `observe.ts` or `observe-views.ts` field reads |
-| L2 | Frost override is under-priced at planting | **Partially resolved** | `FROST_RISK` now returns `failedStandRisk` (`registry-work-order-planting.ts` line 1560), but the realized `frostStandFailed` draw stays in `effectData` and is not returned |
+| Id | Severity | Finding |
+|---|---|---|
+| FR-01 | High | Frost kill fires on every phase from the daily minimum; the stand dies on the morning tick before the night arm resolves |
+| FR-02 | High | `soybean` is absent from `FROST_CROP_HARDINESS_C` and bypasses the planting, harvest and protection gates |
+| FR-03 | High | `frostGuardActiveOn` (readout) and agronomy disagree on which guard ordinal protects; observation day is off by one |
+| FR-04 | Medium | Arming, planting and harvest gates read regional `dailyWeather`, not the field microclimate |
+| FR-05 | Medium | Harvest frost risk is stamped at booking only; frost between booking and completion is not settled |
+| FR-06 | Medium | No pre-frost arming alert and no weather in `get_field_status`; the only frost alert is post-damage |
+| FR-07 | Medium | No read tool exposes per-crop frost hardiness or tender status before planting |
+| FR-08 | Medium | Structural frost buffer is real but negligible on large fields (0.1 °C for 1 acre of 40) |
+| FR-09 | Low | `PLANTING_FROST_HARDINESS_C` has no reader in `src/` |
+| FR-10 | Low | `invariants-extra.ts` hardcodes the 24-record arm cap instead of importing `MAX_FROST_ARM_RECORDS` |
 
-## Resolved since the previous audit
+---
 
-- **M3 - frost arm records are pruned.** `retainedFrostArms`
-  (`water-operations.ts` lines 346-351) keeps only arms whose target ordinal is
-  today or later; both `armFrostProtection` (line 390) and
-  `advanceWaterOpsNight` (line 470) apply it, a `MAX_FROST_ARM_RECORDS = 24`
-  cap is enforced at arm time (lines 411-423), the state invariant mirrors 24
-  (`invariants-extra.ts` line 1340), and a test arms 30 consecutive nights
-  (`tests/unit/engine/water-operations.test.ts` lines 120-135).
-- **C-04 - per-night arm capacity (cross-audit id).** `MAX_FROST_ARMS_PER_NIGHT = 4`
-  (`water-operations.ts` line 76) is enforced per target night (lines 392-410)
-  and surfaced in `manage_water_ops action:status` (`registry/water-operations.ts`
-  lines 365-373).
-- **C-05 - one hardiness table (cross-audit id), as a shared-read claim.**
-  Planting (`frostPlantingGate`), protection (`frostProtectionEligibility`),
-  kill (`crop-kill-gates.ts#hardinessThresholdC`) and harvest
-  (`frostHarvestGate`) all read `frostHardinessForCrop`; both harvest call
-  sites pass `frostBufferC(field)` (`registry-work-order-harvest.ts` lines 539
-  and 878). The table's *coverage* is still incomplete - see N1, which is why
-  this is resolved only as "no forked table".
+## FR-01 (High) - Frost kill resolves on every phase from the daily minimum, before a night arm can apply
 
-## Open findings
+**Severity:** High
 
-Severity-ranked. "Inherited" means the previous audit found it; "new" means this
-re-audit found it.
+**Evidence:** `runtime-probed` (P3, P4); `source-verified`.
 
-### High
+**Where:**
 
-#### H1. (Inherited) The paid guard protects the night after the night it is priced against
+- `src/farmbench/engine/agronomy.ts:1896-1925` (whole field) and `:2142-2185`
+  (zones): `guardedLastNight` is compared and `frostMinC: frostKillMinC` is
+  passed on every tick, with no phase guard.
+- `src/farmbench/engine/crop-kill-gates.ts:140` `evaluateCropKillGates`:
+  `input.phase` is only used for the flowering-heat day counter; the frost gate
+  runs in every phase.
+- `src/farmbench/engine/agronomy-field-weather.ts:147-151`: `frostKillMinC` is
+  the day's `tMinC` (or the frost floor when a frost event is active).
+- `src/farmbench/engine/water-operations.ts:479` `advanceWaterOpsNight` only
+  resolves arms at the night tick (`agronomy.ts:1294`).
 
-- Evidence: `water-operations.ts#armFrostProtection` books an arm for
-  `targetDay` (default `clock.day`, line 366). At Night D,
-  `advanceWaterOpsNight` prices the outcome from
-  `dailyWeather(seed, arm.targetDay)` (lines 489-490) and stamps
-  `frostGuardOrdinal: now` (line 535). Agronomy runs before labor in the tick
-  order (`labor-system.ts` line 546 is the Night caller), and reads
-  `guardedLastNight = frostGuardOrdinal === yearIndex * 365 + day - 1`
-  (`agronomy.ts` lines 1864-1868 and 2109-2113). `frostGuardActiveOn` documents
-  the same previous-night convention (`water-rights.ts` lines 2097-2111).
-- Impact: an arm bought for night D is never read by any day-D kill check; it
-  becomes `guardedLastNight` on day D+1 while its survival factor was computed
-  from day D's temperature. An agent that arms from the forecast for a cold
-  night can pay 18,000 cents and still lose the stand on that night, and the
-  guard it does get is priced against the wrong night's low.
-- Fix: make the guard predicate phase-aware and shared. Add
-  `frostGuardActiveForTick(guardOrdinal, clock)` returning `guard === now` on
-  the night tick and `guard === now - 1` on day ticks, stamp arms with the
-  target night ordinal, and resolve `frostProtectionOutcome` against the same
-  night the guard will be read on. Add a test that arms on day D and asserts
-  `guardedLastNight` is true in the Night-D kill gate.
+**Effect:** On seed 1 day 20 (`tMinC=-3.2`), a vegetative corn stand is `failed`
+with `deathCause: 'frost'` on the first tick of the day (morning → afternoon).
+Arming `manage_water_ops frost` and advancing one day leaves the stand dead and
+resolves the guard onto a dead stand. This makes `armFrostProtection` unable to
+save an annual stand on the frost day.
 
-#### N1. (New) Hardiness table omits corn, soybean and sorghum, so every frost gate silently passes the three biggest crops
+**Fix:**
 
-- Evidence: `weather.ts#FROST_CROP_HARDINESS_C` (lines 55-83) lists 19 keys
-  but none of `corn`, `soybean` or `sorghum`, although all three are in
-  `catalog/schemas.ts#CROP_IDS` (lines 44-62). `isFrostTenderCrop` is a key test
-  (`weather.ts` lines 98-100), and `FROST_TENDER_CROPS` is `Object.keys(...)`
-  (`water-rights.ts` lines 1297-1299). Consequences: `frostPlantingGate`
-  returns `gated: false` (`water-rights.ts` lines 1329-1336),
-  `frostHarvestGate` returns `gated: false` (`weather.ts` lines 1477-1484),
-  `frostProtectionEligibility` refuses with `CROP_NOT_FROST_TENDER`
-  (`water-rights.ts` lines 1414-1416), and an arm naming corn can never earn a
-  survival guard (`water-operations.ts` lines 493-494). Meanwhile the kill gate
-  does run for them at the 0 C default (`crop-kill-gates.ts#hardinessThresholdC`
-  lines 44-46), so a -3 C night kills corn while the planting/harvest/protection
-  tools report no frost risk. `corn_early` is 2 C while `corn` is 0 C, an
-  inconsistent threshold for the same species.
-- Impact: the frost chain is bypassed for the three most planted crops; an
-  agent gets a green light to plant or harvest into a killing forecast and
-  cannot buy protection.
-- Fix: add explicit entries for `corn`, `soybean` and `sorghum` (2 C, matching
-  `corn_early` and the tender-annual band) and a load-time assertion that every
-  `CROP_IDS` member has a hardiness entry. Add a unit test iterating `CROP_IDS`
-  so a new crop cannot ship without one.
+1. In `crop-kill-gates.ts#evaluateCropKillGates`, compute the frost verdict only
+   on the night phase:
+   `if (input.frostMinC !== undefined && input.phase === 'night') { ... }`
+   (or pass `frostMinC: undefined` from `agronomy.ts` outside the night phase).
+2. Keep `advanceWaterOpsNight` at the top of the night tick so the resolved arm
+   stamps before the gate reads it.
+3. Add a regression test that runs all four phases of a cold day with a
+   pre-armed frost protection and asserts the stand survives, and a second
+   counterfactual test without the arm that asserts it dies.
 
-#### N8. (New) Two arms for one field on one day collide on record id and fail the Night invariant
+---
 
-- Evidence: `FrostArmRecord.id` is `FROST-${clock.yearIndex}-${clock.day}-${fieldId}`
-  (`water-operations.ts` line 428) and does not include the target day.
-  `ALREADY_CONTAINED` only blocks a second arm for the *same* target ordinal
-  (lines 392-397), so arming for today and then for tomorrow on the same field
-  is accepted (capacity and cash permitting). `assertWaterOpsState` rejects
-  duplicate frost-arm ids (`invariants-extra.ts` lines 1357-1360), and the
-  invariant runs at the Night close (`state/invariants.ts` line 202).
-- Impact: a legal, plausible tool sequence (pre-arm tomorrow while arming
-  tonight) throws a `TypeError` at the Night invariant gate, which surfaces as a
-  harness failure rather than an agent mistake.
-- Fix: key the record by target night, e.g.
-  `FROST-${targetYearIndex}-${targetDay}-${fieldId}`, or upsert on
-  `(fieldId, targetOrdinal)`. Add a test that arms two different target days for
-  one field and runs `assertStateInvariants`.
+## FR-02 (High) - `soybean` bypasses the planting, harvest and protection gates
 
-### Medium
+**Severity:** High
 
-#### M1. (Inherited, broader) The guard's survival factor is an unconditional quality multiplier
+**Evidence:** `runtime-probed` (P9); `source-verified`.
 
-- Evidence: `crop-kill-gates.ts` sets `frostSurvivalFactor` from the guard
-  whenever `guardedLastNight` (lines 189-195) and uses it only to suppress the
-  kill (line 204). `agronomy.ts` then multiplies it into
-  `thermalQuality` together with `gradedFrostFactor` (lines 2020-2032). On a
-  guarded day with no frost at all, `gradedFrostFactor` is 1 and the stand still
-  takes a 0.7-0.85 thermal haircut for every tick of the day; on a severe
-  guarded night the kill is prevented but `gradedFrostFactor` can be 0, zeroing
-  the day's quality entirely.
-- Impact: paying for protection can lower the season's quality product, and a
-  successful rescue still loses a day of quality. This mutes the reward for the
-  correct frost decision, which is the persona's whole edge.
-- Fix: separate kill prevention from residual damage. Use
-  `frostQuality = guardedLastNight
-    ? Math.max(gradedFrostFactor, frostSurvivalFactor)
-    : gradedFrostFactor`
-  in `thermalQuality` and stop multiplying the survival factor a second time;
-  when `gradedFrostFactor === 1` the guard should cost nothing. Add a test that a
-  guarded mild night keeps thermal quality 1 and a guarded lethal night keeps at
-  least the survival floor while preventing `killCause: 'frost'`.
+**Where:**
 
-#### M2. (Inherited) `frostHarvestGateForField` has no production caller and block harvest is ungated
+- `src/farmbench/engine/weather.ts:56` `FROST_CROP_HARDINESS_C` omits `soybean`.
+- `src/farmbench/engine/water-rights.ts:1297` `FROST_TENDER_CROPS =
+  Object.keys(FROST_CROP_HARDINESS_C)`.
+- `src/farmbench/engine/water-rights.ts:1322` `frostPlantingGate` returns
+  `gated:false` for soybean.
+- `src/farmbench/engine/weather.ts:1546` `frostHarvestGate` returns
+  `gated:false` for soybean.
+- `src/farmbench/engine/water-rights.ts:1409` `frostProtectionEligibility`
+  returns `CROP_NOT_FROST_TENDER` for soybean.
+- `src/farmbench/engine/weather.ts:101` `frostHardinessForCrop` falls back to
+  the 0 °C default, so the kill gate still fires at 0 °C.
 
-- Evidence: only the definition exists at `water-operations.ts` line 810
-  (repo-wide grep). `harvest_perennial_block` in
-  `tools/registry/perennial-blocks.ts`/`engine/perennial-blocks.ts#harvestBlock`
-  never calls a frost gate, so a dedicated block field (no annual stand) is not
-  gated at all, and `lat.md/weather.md` line 27 describes the wrapper as the
-  delegated gate (a doc overclaim).
-- Impact: the perennial fallback the wrapper implements is unreachable; pure
-  block harvests skip the frost decision the annual path gets.
-- Fix: call `frostHarvestGateForField` from the perennial block harvest tool
-  (and from the annual harvest sites) with the seeded forecast, or delete the
-  wrapper and move its block-crop fallback into `frostHarvestGate`. Correct
-  `lat.md/weather.md` either way.
+**Effect:** Soybean is the only one of the 17 catalog crops missing from the
+single hardiness table. It can be planted into a -3 °C forecast with no
+override, harvested into frost with no price risk, and cannot be armed.
 
-#### M4. (Inherited, partially resolved) Protection is not toned to the forecast
+**Fix:**
 
-- Evidence: `frostProtectionOutcome` (`water-rights.ts` lines 1428-1441) pays
-  the same `FROST_PROTECTION_COST_CENTS` (18,000) and gives 0.85 for any
-  protected night at or below 0 C, or 0.7 above, regardless of how far below
-  the crop's hardiness the forecast is. Eligibility only bounds the forecast at
-  hardiness + 3 (`FROST_PROTECTION_FORECAST_BUFFER_C`, line 1406).
-- Impact: a marginal -1 C night and a -8 C night cost the same and get the same
-  cap, so an agent cannot tell a good buy from a hopeless one.
-- Fix: derive the lift from `thresholdC - forecastMinC`, e.g. a bounded
-  `lift = clamp(0.35 * (threshold - forecast) / 3, 0.1, 0.35)`, and refuse
-  protection when the forecast is far below what a 3 C guard can offset (or
-  disclose `hopeless: true`).
+1. Add `soybean: 0` (or a calibrated tender-row value, e.g. `1`) to
+   `FROST_CROP_HARDINESS_C` in `src/farmbench/engine/weather.ts:56`. The tender,
+   planting, harvest and protection gates then pick it up automatically.
+2. Add a guard test asserting every id in `catalog.crops` has an entry in
+   `FROST_CROP_HARDINESS_C`, so a new catalog crop cannot silently drop out of
+   the frost chain.
 
-#### N2. (New) A weaker arm is consumed and paid for while a stronger guard from the previous night is active, and grants nothing
+---
 
-- Evidence: `advanceWaterOpsNight` keeps the old field untouched when
-  `activeFactor >= survivalFactor` (`water-operations.ts` lines 524-538) but
-  still marks the arm `resolved` (lines 518-522) and publishes the
-  `FROST_PROTECTION_RESULT` notice (lines 504-510). The old guard is stamped
-  `now - 1` and expires on the next day, so the new arm's guard is never read.
-- Impact: consecutive arms where the second night is milder (0.7 vs 0.85) are
-  silently wasted - 18,000 cents with a notice claiming protection.
-- Fix: always stamp a due arm at Night (the outgoing guard's day is over by then), or take
-  `Math.max` and re-stamp to `now`; alternatively refuse the arm at tool time
-  when an active guard exists. Add a test arming two consecutive nights where
-  the second outcome is weaker and asserting the second guard is live the next
-  day.
+## FR-03 (High) - Guard predicate mismatch and off-by-one day in the readout
 
-#### N3. (New) Frost decisions use regional temperature while the kill gate uses the field frost floor
+**Severity:** High
 
-- Evidence: the kill gate applies the field microclimate and the clamped frost
-  floor `-2.2 + frostExposureC` in `agronomy-field-weather.ts` lines 142-146.
-  The planting gate reads `dailyWeather` plus only the structure buffer
-  (`registry-work-order-planting.ts` lines 179-191), the harvest gate reads
-  `dailyWeather` (`registry-work-order-harvest.ts` lines 519-531), and the arm
-  eligibility and outcome read `dailyWeather`
-  (`registry/water-operations.ts` lines 134-139; `water-operations.ts` lines
-  489-490). `get_field_microclimate` does publish the field-local tMin and the
-  profile (`observability.ts` lines 2375-2447), so the information exists but
-  the gates do not use it.
-- Impact: a field in a frost pocket can be within its kill threshold while
-  planting/harvest/arming report no risk, or the reverse for a warm pocket.
-- Fix: resolve the gate temperature through `weatherForField` with the field
-  profile (or call the same `settleFieldWeatherAndSoil` helper) in all three
-  gates, and add a test pinning gate temperature to the kill gate's
-  `frostKillMinC` on the same field/day.
+**Evidence:** `runtime-probed` (P4); `source-verified`.
 
-### Low
+**Where:**
 
-#### L1. (Inherited) Hardiness, the tender list and the structural buffer are not published
+- `src/farmbench/engine/water-rights.ts:2102` `frostGuardActiveOn`: returns
+  `guardOrdinal === cropDayOrdinal(yearIndex, day) - 1` (previous night).
+- `src/farmbench/engine/agronomy.ts:1898-1900` and `:2142-2144`: checks
+  `field.frostGuardOrdinal === yearIndex * 365 + day` (same day).
+- `src/farmbench/engine/observe-views.ts:5006-5016`: `frostGuard.day = (ordinal
+  % 365) + 1` and `armed: frostGuardActiveOn(...)`.
+- `src/farmbench/tools/registry/water-operations.ts:360-370`: `frostGuards`
+  filtered by `frostGuardActiveOn`.
 
-- Evidence: `FROST_CROP_HARDINESS_C` (`weather.ts` lines 55-83),
-  `FROST_TENDER_CROPS` (`water-rights.ts` lines 1297-1299) and
-  `frostBufferC`/`FROST_BUFFER_C` (`protected-cultivation.ts` lines 84-97) have
-  no tool read. `get_field_status` publishes `frostDamagePct` and a
-  frost-escape projection (`observability.ts` lines 711, 892-905) but not the
-  active guard, hardiness or buffer; `protectedView` lists structures without
-  their frost value (`observe-views.ts` lines 5832-5841). The previous stage-1
-  doc's claim that the buffer is published is **historical** and wrong.
-- Fix: add advisory `hardinessC`, `frostTender`, `hardinessProvisional`,
-  `frostBufferC` and `frostGuard` fields to `get_crop_guide`/`get_field_status`.
+**Effect:** A guard stamped for day 20 makes `get_observation` and
+`manage_water_ops status` report `armed: true` on day 21 (and display
+`day: 21`), while agronomy requires ordinal 21 and kills a day-21 stand. Probe
+P4 proves the stand dies while the readout says it is armed. An agent cannot
+trust the arming state it reads.
 
-#### L2. (Inherited, partially resolved) The planting override does not disclose its realized outcome
+**Fix:**
 
-- Evidence: the `FROST_RISK` rejection returns `failedStandRisk`
-  (`registry-work-order-planting.ts` line 1560), but on override the seeded draw
-  is stored as `frostStandFailed` in `effectData` (lines 1576-1589) and settles
-  later through `crop-completion.ts` lines 946-954 (`planterPopulationFactor`)
-  or `crop-zone-commit.ts` line 824 (seed quality 0). The tool result does not
-  return the realized draw.
-- Fix: return `frostStandFailed` and the expected population-loss share in the
-  planting result and in the field observation, so the override is priced when
-  it is taken.
+1. Make one predicate authoritative. If the intent is same-night protection
+   (`agronomy.ts:1289-1291` comment "an arm works on the same Night it was
+   bought"), change `frostGuardActiveOn` to
+   `guardOrdinal === cropDayOrdinal(yearIndex, day)` and use it from agronomy,
+   observation and status. If the intent is next-day protection, change
+   agronomy to call `frostGuardActiveOn` and stamp `frostGuardOrdinal` for the
+   day it protects.
+2. Fix the display in `observe-views.ts:5011-5012` to
+   `yearIndex: Math.floor(ordinal / 365)` and `day: ordinal % 365 === 0 ? 365 :
+   ordinal % 365` (or store the display day on the guard record).
+3. Add a test asserting `get_observation.frostGuard.armed` matches the kill
+   gate's guarded bool for both the same day and the next day.
 
-#### N4. (New) Frost-protection eligibility ignores stand stage
+---
 
-- Evidence: `frostProtectionEligibility` (`water-rights.ts` lines 1409-1425)
-  reads only cropId and forecast. The tool derives the crop from the stand or
-  block (`registry/water-operations.ts` lines 108-112) and never checks stage.
-- Impact: an agent can spend 18,000 cents arming a failed or mature stand,
-  where the kill gate cannot use the guard (`crop-kill-gates.ts` line 148 skips
-  mature/failed stands).
-- Fix: pass `stage` into eligibility and refuse `mature`/`failed` stands
-  (`code: 'STAND_NOT_PROTECTABLE'`), surfacing the reason in the tool result.
+## FR-04 (Medium) - Frost gates resolve regional weather, not the field microclimate
 
-#### N5. (New) `frostRiskFlag` is write-only state
+**Severity:** Medium
 
-- Evidence: written at `registry-work-order-planting.ts` lines 552 and 1689,
-  `registry-work-order-harvest.ts` lines 608 and 972, `scheduler/index.ts`
-  lines 1524 and 1540; typed at `field-state.ts` line 207; type-checked at
-  `invariants-foundation.ts` lines 124-125. Nothing reads it in `src/`, no
-  observation projects it, and nothing clears it, so it stays true for the rest
-  of the run after one frost-gated order.
-- Fix: either publish it as a cleared-on-settlement advisory in the field read,
-  or remove the writes and the field key (the tests asserting it would go too).
+**Evidence:** `source-verified`.
 
-#### N6. (New) Dead frost seams and unused constants
+**Where:**
 
-- Evidence: `frostHarvestGateForField` (see M2); `PLANTING_FROST_HARDINESS_C`
-  (`water-rights.ts` lines 1305-1306) is exported but has no reader;
-  `frostHardinessIsProvisional` (lines 1268-1270) has no caller;
-  `frostProtectionOutcome().costCents` (`water-rights.ts` line 1439) is never
-  read (the arm already paid in `armFrostProtection`);
-  `FrostArmRecord.forecastMinC` (`water-operations.ts` line 95) is stored but
-  the Night outcome ignores it.
-- Fix: delete the unused exports, or wire them (consume `costCents` in the
-  outcome readout, use `forecastMinC` as the disclosed estimate at resolution,
-  publish `PLANTING_FROST_HARDINESS_C` through the crop guide).
+- `src/farmbench/tools/registry-work-order-planting.ts:180` (planting:
+  `dailyWeather(seed, state.clock.day).tMinC`).
+- `src/farmbench/tools/harvest-gates.ts:167-180` (`harvestFrostOutcome`:
+  `dailyWeather(input.seed, input.state.clock.day).tMinC`).
+- `src/farmbench/tools/registry/water-operations.ts:132` and
+  `src/farmbench/engine/water-operations.ts:507` (arming eligibility and night
+  resolution: `dailyWeather(seed, targetDay).tMinC`).
+- Contrast `src/farmbench/engine/agronomy-field-weather.ts:144-151`, which uses
+  `weatherForField` and `frostPocketOffsetForProfile` (floor -5.5 °C).
 
-#### N7. (New) Frost constants are unregistered and severity is measured absolutely in the planting gate
+**Effect:** The gates see the county minimum, not the field's local frost
+pocket. A field with a cold microclimate can be harvested/planted/armed on a
+forecast that should have triggered the gate, and the agent's
+`get_field_microclimate.localWeather` reading disagrees with the gate verdict.
 
-- Evidence: the hardiness table, the 18,000 cent cost, the 0.85/0.7 survival,
-  the 3 C buffer and `frostKillFactor`'s 2.2 C tender slope are all code
-  literals; `PROVISIONAL_REGISTER` (`catalog/provisional.ts`) has no frost
-  entry, while `water-rights.ts` lines 1268-1288 own a code-only provisional
-  list. `frostPlantingGate` calls a night "severe" at `effectiveForecast <= 0`
-  (`water-rights.ts` line 1353) while `frostHarvestGate` measures severity
-  against the crop threshold (`weather.ts` line 1502), so a barley planting at
-  -4 C is "not severe" but a pumpkin at 0 C is.
-- Fix: register the frost constants with source ids (or document why they are
-  exempt), and make the planting severity hardiness-relative
-  (`effectiveForecast <= thresholdC - 2`) to match the harvest gate.
+**Fix:** Resolve `weatherForField({ seed, climate, yearIndex, day, fieldId,
+profile: fieldWeatherProfileForField(field), regional })` in
+`plantingFrostAssessment`, `harvestFrostOutcome`, and
+`armFrostProtection`/`advanceWaterOpsNight`, and pass its `tMinC` (plus the
+frost pocket offset) to the gate. Keep the seeded-outcome authority.
 
-## Checked and working (source-verified, no runtime probe)
+---
 
-- The kill gate is a real state mutation: a zero frost factor without a guard
-  sets `killCause: 'frost'`, and agronomy writes `stage: 'failed'`,
-  `dailyQuality: 0`, `deathCause: 'frost'` and caps `cumulativeQuality` at 0.02
-  (`agronomy.ts` lines 1922-1935, shared with zones through
-  `crop-zones.ts#advanceZoneTick` lines 726-773).
-- The structural buffer is real and capped: `FROST_BUFFER_C` is 4/2.5/1.5/1 C by
-  structure kind (`protected-cultivation.ts` lines 84-90) and is added at the
-  kill gate (`agronomy.ts` lines 1874-1877), the planting gate (via
-  `frostAdjustedForecastMinC`) and both harvest call sites.
-- Arming is priced and bounded: 18,000 cents posted to `crop_protection`
-  (`water-operations.ts` lines 424-448), eligibility-gated on a tender standing
-  crop and forecast (`water-rights.ts` lines 1409-1425), capped at four per
-  night, and resolved at Night against seeded `tMinC` into a real field state
-  stamp and a notice.
-- Harvest frost risk reaches settlement: `frostQualityRisk` persists on the work
-  order and multiplies the harvest value factor, capped at 0.5
-  (`crop-completion-harvest.ts` lines 1317-1321 and 1374).
-- The planting override reaches settlement: `frostStandFailed` cuts the planter
-  population factor by `failedStandRisk` (`crop-completion.ts` lines 946-954)
-  and zeroes zoned seed quality (`crop-zone-commit.ts` lines 824-826).
-- `MAX_FIELD_SETBACK_M = 1_000` exists and is enforced through
-  `boundedFieldSetback` (`water-rights.ts` lines 1494-1501); it is outside this
-  lens but the prompt's claim is accurate.
+## FR-05 (Medium) - Harvest frost risk is stamped at booking only
+
+**Severity:** Medium
+
+**Evidence:** `source-verified`.
+
+**Where:**
+
+- `src/farmbench/tools/registry-work-order-harvest.ts:432-451` and
+  `:760-789` compute `frostQualityRisk` at create time and store it in
+  `effectData`.
+- `src/farmbench/engine/crop-completion-harvest.ts:1385-1389` reads only
+  `effectData.frostQualityRisk`; no forecast re-check.
+
+**Effect:** A harvest booked on a warm day and completed on a later frost night
+pays no frost factor. Conversely a warm completion after a cold booking still
+pays the booked risk (conservative).
+
+**Fix:** At completion, call `harvestFrostOutcome` (or
+`frostHarvestGate`) with the completion-day seeded forecast and take
+`max(storedRisk, completionRisk)` for `frostQualityRisk`. Add a regression test
+that books before the frost and completes after.
+
+---
+
+## FR-06 (Medium) - No pre-frost arming alert; `get_field_status` lacks weather
+
+**Severity:** Medium
+
+**Evidence:** `runtime-probed` (P1); `source-verified`.
+
+**Where:**
+
+- `src/farmbench/engine/observe-alerts.ts:1598-1606`: the only frost alert is
+  `crop:frost:<field>` when `frostDamagePct >= 0.2` (post-damage),
+  `enablingTool: 'get_field_microclimate'`.
+- `src/farmbench/engine/water-operations.ts:1155-1168`: `waterOpsAlerts` only
+  warns for an arm whose target day has arrived.
+- `src/farmbench/engine/observe-views.ts` `get_field_status` row has no
+  `weatherOutlook`.
+
+**Effect:** The agent gets no prompt to arm before a cold night; it must know to
+poll `get_weather_forecast` and check each field's tender crop itself.
+
+**Fix:** In `environmentalReadinessAlerts`, read the next-night forecast for
+each field with a tender standing crop and push an alert
+`field:frost_forecast:<field>` with `enablingTool: 'manage_water_ops'` when
+`forecastMinC <= hardiness + FROST_PROTECTION_FORECAST_BUFFER_C` and no arm is
+pending. Also add `weatherOutlook` (settled + forecast tMinC) to the
+`get_field_status` row in `registry/observability.ts`.
+
+---
+
+## FR-07 (Medium) - No read tool exposes per-crop frost hardiness
+
+**Severity:** Medium
+
+**Evidence:** `runtime-probed` (P1); `source-verified`.
+
+**Where:** `src/farmbench/tools/registry/observability.ts:1824`
+`get_crop_guide` returns windows/GDD/harvest detail but no
+`frostHardinessC`; `observe-views.ts:5117` only exposes hardiness for a standing
+crop.
+
+**Effect:** An agent choosing a rotation cannot compare frost tolerance before
+planting, nor check which crops `FROST_TENDER_CROPS` gates.
+
+**Fix:** Publish `frostHardinessC: frostHardinessForCrop(cropId)`,
+`frostTender: isFrostTenderCrop(cropId)` and
+`hardinessProvisional: frostHardinessIsProvisional(cropId)` in the
+`get_crop_guide` response, and list the crop ids in the observation catalogue.
+
+---
+
+## FR-08 (Medium) - Structural frost buffer is negligible on large fields
+
+**Severity:** Medium
+
+**Evidence:** `runtime-probed` (P8).
+
+**Where:** `src/farmbench/engine/protected-cultivation.ts:86-145`
+(`FROST_BUFFER_C`, `frostBufferC`, `protectedCoverShare`) and
+`MAX_PROTECTED_STRUCTURES = 20` (`:73`).
+
+**Effect:** A 6,000,000-cent greenhouse on the 40-acre starter field gives a
+0.1 °C frost buffer (1 acre / 40 × 4 °C) and a 0.875% yield lift; the maximum
+40-acre buffer is 2 °C. The agent can pay millions for a buffer that cannot
+clear the 2.2 °C kill ramp for corn unless the whole field is covered.
+
+**Fix:** Either (a) allow a protected structure to cover a configurable number
+of acres at proportional capital cost (e.g. `coveredAcres` input or repeated
+purchase with no 20-structure ceiling for cover), or (b) publish the effective
+`frostBufferC` and the maximum attainable buffer in
+`get_protected_structure_status` / `get_field_status` so the decision is
+informed, and cap the promise at what 20 structures can deliver.
+
+---
+
+## FR-09 (Low) - `PLANTING_FROST_HARDINESS_C` has no reader
+
+**Severity:** Low
+
+**Evidence:** `source-verified` (`rg` shows only the declaration at
+`water-rights.ts:1305`).
+
+**Where:** `src/farmbench/engine/water-rights.ts:1305`.
+
+**Fix:** Either use it inside `frostPlantingGate` (replacing the
+`frostHardinessForCrop(input.cropId)` call) or remove the dead compatibility
+alias. If it is a published public API, document the consumer.
+
+---
+
+## FR-10 (Low) - Hardcoded 24-record cap in invariants
+
+**Severity:** Low
+
+**Evidence:** `source-verified`.
+
+**Where:** `src/farmbench/engine/state/invariants-extra.ts:1464` uses the
+literal `24`; `src/farmbench/engine/water-operations.ts:79` defines
+`MAX_FROST_ARM_RECORDS = 24`.
+
+**Fix:** Import `MAX_FROST_ARM_RECORDS` into `invariants-extra.ts` and compare
+against it so the invariant and the gate cannot drift.
+
+---
+
+## Resolved since the earlier audit (not re-raised)
+
+- **Single hardiness authority**: `FROST_TENDER_CROPS` is derived from
+  `FROST_CROP_HARDINESS_C`, and `crop-kill-gates` uses
+  `frostHardinessForCrop`. Resolved (except FR-02's soybean gap).
+- **Guard survival factor as an unconditional penalty**: probe P5 shows a guard
+  on a warm night leaves `cumulativeQuality` identical (FB-11-02
+  `Math.max(gradedFrostFactor, frostSurvivalFactor)`). Resolved.
+- **`frostHarvestGateForField` with no production caller**: now called from
+  `registry/perennial-blocks.ts:408`. Resolved.
+- **Perennial-block harvest frost gate**: the block harvest path now returns
+  `FROST_BEFORE_COMPLETION` via `frostHarvestGateForField`. Resolved.
+- **Arm records never pruned**: `retainedFrostArms` drops records past their
+  ordinal; probe P7 shows `frostArms` empty two days later. Resolved.
+- **Per-night arm cap**: `MAX_FROST_ARMS_PER_NIGHT = 4` is enforced with
+  `CAPACITY_EXCEEDED`. Resolved.
+
+## Regression coverage to add
+
+- Positive and negative tests for FR-01 (cold day with/without an arm across
+  all four phases).
+- A catalog-completeness test for FR-02 (`every catalog crop has hardiness`).
+- A readout-vs-gate parity test for FR-03.
+- A microclimate-vs-regional test for FR-04.
+- A booking-then-frost-completion test for FR-05.
+- A forecast-to-arming alert test for FR-06.
+- A `get_crop_guide` hardiness-exposure test for FR-07.
+
+---
+
+## Implementation status (2026-12-30)
+
+Every finding in this report is implemented at the root cause and verified
+with targeted unit tests. The 2026-12-28 probe ledger above is retained as
+historical pre-implementation evidence.
+
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| FR-01 | High | Implemented and verified | `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (frost verdict now runs only when `phase === 'night'`; an omitted phase keeps the legacy direct-call verdict) | `tests/unit/engine/frost-chain-readiness.test.ts` — "FR-01" day phases skip the verdict; unguarded night dies; same-night arm survives all four phases |
+| FR-02 | High | Implemented and verified | `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C` (`soybean: 0`) | `frost-chain-readiness.test.ts` — every catalog crop has a hardiness row; soybean planting/harvest/protection gates trigger |
+| FR-03 | High | Implemented and verified | `src/farmbench/engine/water-rights.ts#frostGuardActiveOn` (same-night ordinal); `src/farmbench/engine/agronomy.ts` both kill paths call it; `src/farmbench/engine/observe-views.ts` guard `yearIndex`/`day` decode `(ordinal-1)` | `frost-chain-readiness.test.ts` "FR-03"; updated predicate tests in `tests/unit/w3-land-water.test.ts`, `tests/unit/final-assets-water.test.ts`, `tests/unit/engine/enh-weather-calibration.test.ts` |
+| FR-04 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#plantingFrostAssessment`, `src/farmbench/tools/registry/water-operations.ts` frost eligibility, `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight` all resolve `weatherForField` + `fieldWeatherProfileForField` | `frost-chain-readiness.test.ts` "FR-04" — a cold frost pocket lowers the arming-night forecast below the regional reading and changes the survival factor |
+| FR-05 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` completion re-runs `frostHarvestGate` on the completion-day field forecast and takes `max(storedRisk, completionRisk)` | `frost-chain-readiness.test.ts` "FR-05" — a warm booking completed on a cold day is priced; stored risk is preserved on a warm day |
+| FR-06 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts` (`field:frost_forecast:<field>`, `enablingTool: manage_water_ops`); `src/farmbench/tools/registry/observability.ts#get_field_status` (`weatherOutlook`) | `frost-chain-readiness.test.ts` "FR-06..FR-08" alert and field-status tests |
+| FR-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#get_crop_guide` (`frostHardinessC`, `frostTender`, `hardinessProvisional`) | `frost-chain-readiness.test.ts` "FR-06..FR-08" `get_crop_guide` hardiness test |
+| FR-08 | Medium | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts#get_protected_structure_status` (`maxFrostBufferC`, `structureCapacity`); `get_field_status` (`frostBufferC`, `maxFrostBufferC`) | `frost-chain-readiness.test.ts` "FR-06..FR-08" buffer/ceiling tests |
+| FR-09 | Low | Implemented and verified | `src/farmbench/engine/water-rights.ts#frostPlantingGate` reads `PLANTING_FROST_HARDINESS_C` (no zero-reader symbol) | `frost-hardiness-authority.test.ts` planting/protection parity tests |
+| FR-10 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertWaterOpsState` imports `MAX_FROST_ARM_RECORDS` | invariant test path via `water-operations.test.ts` (resolved arms pruned) |
+| Profit / lens | High (07-profit verdict) | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#frostChainLens` replaced the zero-delta `cropLens`; careful arm pays `FROST_PROTECTION_COST_CENTS` via a ledger entry and carries a same-night guard, control arm is unguarded | `runLensCounterfactual('frost-chain-farmer','1')` → `deltaCents: 2542034`, `pass: true` |
+| Capacity readout (06 gap 5) | Low | Implemented and verified | `src/farmbench/tools/registry/water-operations.ts` status now publishes `frostArmCapacity.pendingByTargetDay` | exercised by `enh-slice-10.test.ts` frost-capacity test |
+
+### Intentional value / behavior notes
+
+- FR-01 changes frost-kill timing from "every phase" to "night only". A stand
+  that was previously killed on the morning tick now survives until the night
+  tick, which is the point of the fix; any golden season hash produced before
+  this change will legitimately differ.
+- FR-05 adds a completion-day frost haircut to harvest settlement. Existing
+  harvest completions that fall on a cold day for a tender crop now carry the
+  frost price factor even when the booking was warm; golden settlement values
+  for such harvests will differ. Golden hashes were not regenerated.
+- Test hygiene: `tests/unit/engine/frost-hardiness-authority.test.ts` used
+  `'corn'` as an "unlisted" crop id (corn is listed in the table); changed to
+  `'unlisted_test_crop'` to restore the test's intent.
+- `get_climate` year-zero regime preview was already present in the tree
+  (`climateRegimeForYear` / `advanceClimateState` preview) and needed no change.
+- Caller-supplied `forecastMinC` for arming eligibility remains accepted (the
+  night outcome still uses seeded field weather); documented as wasted-spend
+  only, not a defect.
+- Design boundary (04-harvest-grade-gate item 1): the harvest frost gate prices
+  a value factor (`1 - qualityRisk`) rather than rewriting a named grade band.
+  The finding's concrete fixes (FR-04/FR-05) are implemented; a named-grade
+  rewrite would change grade semantics across settlement and is not part of the
+  report's proposed fixes.
+- Design boundary (07-profit item 2): seed 1 year 0 still rolls no `frost`
+  event. Frost kill is driven by the daily temperature minimum, not by the
+  event-catalog row, and the repaired `frost-chain-farmer` lens now exercises
+  the real cold-night kill path on the opening seed (delta 2,542,034 cents)
+  without altering the global event RNG or golden hashes.

@@ -1,30 +1,59 @@
-# Stage 3 — Observable overflow
+# 3. Observable overflow
 
-**Question:** does forcing the archive past its limit drop the oldest values while `archiveOverflowCount` surfaces the loss?
+## Scope
 
-**Contract:** `lat.md/agent-memory.md#Archival` — "`MEMORY_ARCHIVE_ENTRY_LIMIT` keeps the newest 1,000 overwritten or deleted values … drops the oldest records once the cap is crossed. The drop count is reported as `archiveOverflowCount`, so retention loss is visible rather than silent … `paginateMemoryArchive` … includes that cumulative overflow count in the response. Overflow accumulation survives successive patches rather than resetting on each one."
+Does forcing the archive past its limit drop the oldest values while
+`archiveOverflowCount` surfaces the loss?
 
-## What works (source-verified)
+Contract: `lat.md/agent-memory.md#Archival`,
+`src/farmbench/engine/memory.ts#MEMORY_ARCHIVE_ENTRY_LIMIT`,
+`src/farmbench/engine/memory.ts#appendArchiveEntry`,
+`src/farmbench/engine/memory.ts#paginateMemoryArchive`.
 
-- `src/farmbench/engine/memory.ts#MEMORY_ARCHIVE_ENTRY_LIMIT` = 1,000 (line 46). `#appendArchiveEntry` (lines 53–64) appends then slices to the cap and returns `dropped = max(0, length - limit)`.
-- `src/farmbench/engine/memory.ts#applyMemoryPatch` accumulates every drop into `overflow = (memory.archiveOverflowCount ?? 0) + dropped` and emits `archiveOverflowCount` only when non-zero (lines 627–636). `#clearScratchpad` does the same (lines 653–672). The count is cumulative and never reset.
-- `src/farmbench/engine/memory.ts#paginateMemoryArchive` returns `overflowCount` from `memory.archiveOverflowCount` (lines 756–762); `MemoryArchivePage` types it (lines 691–696).
-- `src/farmbench/tools/registry/memory.ts#get_memory` no-arg path returns the full `MemoryState` (lines 317–318, 398–410), which includes `archiveOverflowCount`; the operator memory desk `src/_elysia/app/src/sessions/memory-desk.ts#memoryDeskView` explicitly surfaces `archiveOverflowCount: page.overflowCount ?? 0` (line 119). So loss is observable without needing a filtered archive query. **This resolves the prior report's F2** (see findings-and-fixes.md).
-- `src/farmbench/engine/state/invariants.ts#assertMemoryState` bounds `archive.length` to `MEMORY_ARCHIVE_ENTRY_LIMIT` (lines 414–421) and requires `archiveOverflowCount` to be a non-negative safe integer (lines 442–448), so a forged/overflowing count fails closed on restore.
+## What actually happens (seed 1)
 
-## What is broken or missing
+`probes/probe-02-archive-overflow.seed1.ts` starts from `createRun({seed:'1'})`
+and applies 1,005 legacy `plans` writes through `applyMemoryPatch`:
 
-- **LOW — no byte/character budget for the archive** (prior F3): 1,000 entries × up to `MEMORY_SECTION_CHARACTER_LIMIT` 4,000 chars (or `MEMORY_ENTRY_CHARACTER_LIMIT` 2,000-char entries) can occupy megabytes, and `src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory` serializes the whole memory object on every commit (lines 321–329) into both `memory_snapshot` and the snapshot `state_json`. Bounded by count, not size; observability is intact but storage grows.
-- **LOW — cursor semantics under overflow are implicit** (prior F4): `paginateMemoryArchive` slices a filtered array by numeric cursor while `appendArchiveEntry` can drop the oldest records between pages; a held cursor is only valid for the retained suffix. Only the oldest drop, so retained entries are not skipped in practice, but the contract does not say so.
+- Archived values generated: 1,004 (the first write has no predecessor).
+- Retained: **1,000** (`MEMORY_ARCHIVE_ENTRY_LIMIT`).
+- Dropped: **4**; `archiveOverflowCount` = **4**.
+- Oldest retained `plan-4`, newest retained `plan-1003`.
+- `paginateMemoryArchive(memory, 0, 25)`:
+  `itemCount: 25, nextCursor: 25, overflowCount: 4`.
+- Last page: `first: plan-979, last: plan-1003, nextCursor: null`.
 
-Note: paged archive recall via `get_memory({archive:true})` is blocked by the schema gap documented in [01-archival-recall.md](01-archival-recall.md); overflow itself is nevertheless visible via the no-arg full dump and the operator desk.
+So the engine drops oldest-first and accumulates/reports the overflow count
+correctly, and cursor paging is gapless.
 
-## How to fix
+## Observability through the dispatcher
 
-- Add a total archive character/byte budget alongside `MEMORY_ARCHIVE_ENTRY_LIMIT` in `src/farmbench/engine/memory.ts#appendArchiveEntry` (drop oldest until both count and byte caps hold), and surface the budget in the `get_memory` description.
-- Document the suffix-only cursor validity in `lat.md/agent-memory.md#Archival`, or key archive pages by entry identity.
+This is where the stage fails:
 
-## Evidence
+- `invokeTool(session, 'get_memory', { archive: true, cursor: 0, limit: 25 })`
+  → `VALIDATION_ERROR` (`must NOT have additional properties`). An agent cannot
+  page the archive or read `overflowCount`.
+- `invokeTool(session, 'get_memory', {})` → `OK`, and its payload contains the
+  **entire** `archive` array (1,000 entries in this probe,
+  `includesWholeArchive: true`). That is the only reachable read path, so the
+  loss is not silent only because the archive happens to be embedded in the
+  default read, at the cost of loading every archived note into the prompt.
+- Direct handler call
+  `findTool('get_memory').invoke(state, { archive: true, cursor: 0, limit: 25 })`
+  → `OK`, `itemCount: 25`, `overflowCount: 4`, `nextCursor: 25`.
 
-- source-verified: `memory.ts` lines 46, 53–64, 627–636, 653–672, 691–696, 742–763; `tools/registry/memory.ts` lines 317–318, 398–410; `memory-desk.ts` line 119; `invariants.ts` lines 371–449; `snapshot-storage.ts` lines 301–329.
-- committed-doc: `lat.md/agent-memory.md#Archival`, `lat.md/engine-support.md#Memory and physics`.
+The default read of the *whole* memory object is also a context-budget hazard:
+after 1,000 overwrites, a single `get_memory {}` injects ~1,000 archived
+records. Paging exists precisely to avoid this ("A run can therefore retrieve
+old notes linearly without loading them into the active prompt on every turn",
+`lat.md/agent-memory.md#Archival`), but its entry point is unreachable.
+
+## Status
+
+- Evidence: `source-verified` + `engine-probed` + `dispatcher-probed`
+  (`probe-02`).
+- Outcome: **Engine works; agent visibility fails** — the overflow count is
+  computed and carried by `paginateMemoryArchive` and `get_memory`, but the
+  dispatcher refuses the archive query; the fallback read returns the whole
+  archive unpaged.
+- Fix: see F1 and F3 in [findings-and-fixes.md](findings-and-fixes.md).

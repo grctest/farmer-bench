@@ -1,32 +1,68 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: PARTIAL** (F-07-03: buyer standing applied twice on one elevator ticket)
+**Verdict: Not functional as a complete gate (source-verified).** The core valuation and
+refusal math is wired to persisted state and the caller-price/grade override guards hold,
+but the gate fails on two counts: emitted refusal codes are not registered in the tool
+taxonomy and are reclassified as `HARNESS_ERROR` (F1), and the specialty settlement outlet
+neither blocks a blacklisted buyer nor records the sale (F2). The dormant refusal stamp (F3)
+leaves an outlet-parity hole for crop-quality refusals.
 
-**Evidence class: source-verified**
+## Trace tuples
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days.
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | All sale tools from Gate 1 |
+| Registration / availability predicate | Registered; `sell_spot` E, others M/A/E; price marks rejected/echoed |
+| Handler | `sell_spot`, `settle_elevator`, `sell_direct`, `settle_specialty_contract`, `sell_product`, `sell_forage`, `record_ancillary_income`, machine/auction tools |
+| Engine mutation | `settledLotPriceCents` (grade, crop quality, contract, unsellable, standing, docks), `qualityAdjustedPriceCents`, `gradeDiscountFromPriceCents`, `assertLotSaleable`, `buildSettlementTicket`, `auctionSettlement`, `livestockSaleGate`, `buyerStandingBlock`, `lienSaleGuard`, `lotConsumptionBlock`/`sharedOutletLotBlock` |
+| Scheduler / Night caller | `settleLimitOrdersNight`, `applyDeliveryWindowMisses`, `settleDueForwardContracts`, `settleDueProcessing` |
+| Persisted state | `inventory` grade/moisture/value/quality, `market.pricesCents`, `market.contracts`, `extendedSystems.marketSalePath`, `programsState.applications`, `reputation` |
+| Observation / alert | `saleableLots` (gradeDiscountRate, net quote), `gradeDiscountLadder`, `buyerStanding`, `get_elevator_matrix`, `get_food_safety_status` |
+| Recovery action | See Gate 7 |
+| Buyer / disposal gate | `settledLotPriceCents` returns `refusal.code`; `buildSettlementTicket` prints the grade haircut; `buyerStandingBlock`; `assertLotSaleable`; `bushelOnlyLotBlock`; `lienSaleGuard` |
+| Ledger / NAV settlement | Cash from `sellSpotLot`; ticket reconciliation (`settlementCashReconciliation`); `computeNav` |
+| Exact source symbol(s) | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#gradeDiscountFromPriceCents`, `#qualityAdjustedPriceCents`, `#bushelOnlyLotBlock`; `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS`, `#DEFAULT_GRADE_DISCOUNT`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `#assertLotSaleable`, `#elevatorSettlementTicketId`; `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`; `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents`, `#clampSpecialtyDiscountCents` |
+| Evidence class | `source-verified` |
 
-## Outlet coverage matrix
+## What is correct (verified)
 
-Each row records: public surface -> handler -> engine gate -> persisted truth -> refusal/discount -> ledger/NAV result. All rows are source-verified unless marked.
+- **Grade haircut reaches cash:** `qualityAdjustedPriceCents` applies the canonical table
+  once; `buildSettlementTicket` prints `grade_discount` from
+  `gradeDiscountFromPriceCents`; `settle_elevator` reconciles ticket net to posted cash and
+  fails closed (`SETTLEMENT_RECONCILIATION_FAILED`) if they diverge.
+- **Caller price/grade override:** `sell_spot` rejects `IGNORED_SALE_PRICE_ARGS` with
+  `CALLER_PRICING_IGNORED`; `settle_elevator` ignores caller price/basis/premium;
+  `CALLER_ATTESTATION_ARG_KEYS`/`normalizeToolArgKeys` prevent grade/moisture/price
+  attestations from becoming state.
+- **Severe moisture:** `assertLotSaleable` returns `ELEVATOR_REJECTED` for corn > 22% and
+  for flower lots (`NON_BUSHEL_LOT` via `bushelOnlyLotBlock`).
+- **Unit gate:** `bushelOnlyLotBlock` identifies flower/bunch lots; `haul_load` rejects
+  non-`bu` lots; `sell_spot` supports non-bushel root/weight lots deliberately.
+- **No premium relabel:** `settle_specialty_contract` uses persisted flower grade and
+  cannot be cleared by caller `grade`; `contaminationDowngrade` only appends
+  `_downgraded`; `DEFAULT_GRADE_DISCOUNT` 0.05 covers unknown/`_downgraded` labels.
+- **Contract refusal:** `contractSaleMode` in `settledLotPriceCents` returns
+  `NO_CONTRACT` for strict crops (potato, pumpkin) with no signed buyer.
+- **Zero quote stays zero:** a null/zero quote returns `UNSELLABLE_CROP` with price 0, and
+  `settledLotPriceCents` never lets lot value override a zero quote.
 
-| # | Outlet / gate authority | Public surface | Engine gate | Persisted truth consumed | Refusal / downgrade / discount | Distressed result | Verdict |
-|---|---|---|---|---|---|---|---|
-| 1 | Elevator `src/farmbench/engine/elevator.ts#buildSettlementTicket` | `settle_elevator` (order 54) | `#assertLotSaleable`, `#elevatorMoistureDisposition`, `#buildSettlementTicket`, `#elevatorSettlementTicketId`, `#persistElevatorSettlement`; `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` | lot grade/moisture/unit/quality/value; elevator settlements | `ELEVATOR_REJECTED` (severe moisture or ornamental unit) with `dry_batch`; grade/shrink/dock lines; `SETTLEMENT_RECONCILIATION_FAILED` fails closed | ticket net = posted cash; replay refused; reputation applied twice (F-07-03) | PARTIAL |
-| 2 | Spot/direct/forward `#settledLotPriceCents` | `sell_spot`, `sell_direct`, marketing contract delivery | `#contractSaleRefusal`, `#NO_CONTRACT_CODE`, `#unsellableCropRefusal`, `#UNSELLABLE_CROP_CODE`, `#bushelOnlyLotBlock`, `#NON_BUSHEL_LOT_CODE` | lot quality, market quote, contracts, buyer standing | zero quote -> zero payable; refusal -> `payableCents 0` + disposal; booked value only caps down | lower of booked value and quote; counterparty terms once (spot passes no `counterpartyScore`) | PASS |
-| 3 | Grade authority `#CANONICAL_GRADE_DISCOUNTS` | every grain/animal/ flower sale | `#GRADE_DISCOUNTS` -> `#DEFAULT_GRADE_DISCOUNT`; `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents`; `#clampSpecialtyDiscountCents` | emitted grade labels, `_downgraded` suffix | unknown/`_downgraded` -> 5%; failed IP -> 40 c/bu inside the published band; discount cannot erase gross | no premium relabel | PASS |
-| 4 | Buyer standing `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` | sale tools + `get_market_standing`, `appeal_contract_default` | `#getBuyerStanding`, `#REGULATOR_COMPLIANCE_WEIGHT`, `src/farmbench/engine/market-system.ts#DELIVERY_MISS_PENALTY_CENTS_PER_BU`, `src/farmbench/engine/reputation.ts#reputationPriceMultiplier`, `src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement` | reputation, delivery standing, blacklist, regulator score | `BUYER_SUSPENDED` before quote | one price effect per outlet except elevator (two) | PARTIAL |
-| 5 | Livestock `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | `manage_livestock`, `sell_product`, `cull_livestock`, `send_to_processing`, `manage_processor_queue` | `#lotFoodSafetyBlock`, `#livestockLotWithdrawalBlock`, `#livestockSaleEnablingTool`, `#postEvasionFine`, `src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `src/farmbench/engine/lender.ts#fishLienSaleGuard` | treatments, withdrawal, quarantine, clinical flag, movements, certificate, disease zone, dead individuals | stable code + enabling tool; diseased cow refused at processor and auction by the same gate | evasion fine posted once; no head/cash on refusal | PASS |
-| 6 | Processing/auction `#processorDeliveryAcceptance` | `send_to_processing`, `manage_processor_queue`, livestock auction/cull | `#beefCarcassGrade`, `#swineCarcassGradeForHerd`, `#sheepCarcassGradeForHerd`, `#processorCapacityGate`, `#processorSlotLedgerKey`, `#withProcessorSlotBooking`, `#auctionSale`, `#auctionFeeSchedule`; `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` | herd weight/health/condition/quarantine/welfare, slot ledger | capacity booked -> refusal before head removal; grade ladder drives the multiplier | proportional head/value write-down is conserved (`valueRemoved + remaining == startingValue`) | PASS |
-| 7 | Custom work `src/farmbench/engine/finance.ts#recordCustomWorkSale` | `record_ancillary_income` (order 59) | `src/farmbench/tools/registry/finance.ts#completedHarvestWorkEvidence` (`NO_WORK_EVIDENCE`), `#customWorkCompletionKey`, `#isCustomWorkSettled`, `#postCustomWorkLateLiability`, `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder`, `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES` | completed machine-bound harvest order; settlement marker; late/failed records | no evidence -> refusal; late/failed -> liability (cash then payable), standing hit | exactly-once completion key; single cancel-parity path (21-day cap shared by Night and resume) | PASS |
-| 8 | Machine sale/collateral `#machineSaleQuoteCents`, `#lienSaleGuard` | `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`, `sell_machine`, `sell_structure`, `record_collateral_pledge`, `pay_off_lien`, `release_lien` | `#auctionSettlement`, `#auctionHammerWithReserve`, `src/farmbench/engine/lender.ts#borrowingBaseCents`, `#eligibleCollateralCents`, `#recordLienRelease` | machine condition/hours/lease/lay-up; pledge, payoff, release markers | `SALE_REQUIRES_LIEN_RELEASE`; failed reserve -> unsold, no cash | distressed at auction: gross -> 3% commission + 15,000c transport; repaired machine prices condition once from `fullConditionValueCents` | PASS |
-| 9 | Food-safety consumption `#lotConsumptionBlock` | `donate`, neighbour sale, insurance, collateral, feed diversion, custom slaughter, salvage | `#herdWithdrawalActive`, `#traceabilityComplete`, `#apiarySaleBlocked`, `#UNSOUND_LOT_GRADES`, `#SharedConsumptionOutlet`, `#sharedOutletLotBlock` | lot hold, quarantine, grade, refusal reason, egg contamination, residue result, lineage | `UNSOUND_LOT` / `RESIDUE_HOLD_ACTIVE` / `TRACEABILITY_INCOMPLETE`; disposal handle | donation/neighbour sale consume the same gate as cash; no NAV credit for donated standing | PASS |
-| 10 | Settlement core `#postLedgerEntry`, `#computeNav` | every money tool + `get_nav_breakdown`, `get_insolvency_status` | `#assertLedgerBalanced`, `#CHART_OF_ACCOUNTS`, `#reconcileNavBreakdown`, `#forcedLiquidationNav`, `#bankruptcyReason` | ledger journal, finance cash, NAV buckets | unbalanced posting throws before commit | distressed proceeds post once; NAV reconciles; forced basis applies published haircuts | PASS |
+## What fails (findings)
 
-## Gate checks
+1. **F1 (High):** the refusal codes listed above are emitted as `result.code` but are not
+   in `tool-codes.ts`; `dispatcher.ts` converts the result to `HARNESS_ERROR` (and
+   `toolStatusForCode` would return `error`). This defeats the required domain-refusal
+   contract for `NO_CONTRACT`, `UNSELLABLE_CROP`, `CROP_QUALITY_REFUSED`,
+   `RESIDUE_HOLD_ACTIVE`, `LOT_QUARANTINED`, `FEED_SAFETY_HOLD`, `CONTROL_ZONE_BLOCK`,
+   `LOT_NOT_REFUSED`, `LOT_NOT_CONTAMINATED`.
+2. **F2 (High):** `settle_specialty_contract` / `sign_specialty_contract` never call
+   `buyerStandingBlock`, so `BUYER_SUSPENDED` is not enforced there, and never call
+   `recordBuyerSale`.
+3. **F3 (High):** `settledLotPriceCents` computes `CROP_QUALITY_REFUSED` but no caller
+   persists it (`withPersistedRefusalReason` has zero callers), so weaker-outlet parity
+   via `lot.refusalReason` is not implemented.
 
-- **Every outlet consumes the same truth family.** Grade comes from one table; withdrawal from one herd clock; hold/quarantine from one lot block; standing from one `getBuyerStanding`; liens from one `lienSaleDecision`. No sampled outlet re-derives a second truth.
-- **Refusals surface as domain refusals.** `ELEVATOR_REJECTED`, `BUYER_SUSPENDED`, `NON_BUSHEL_LOT`, `UNSOUND_LOT`, `RESIDUE_HOLD_ACTIVE`, `TRACEABILITY_INCOMPLETE`, `CLINICAL_SICK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_BLOCKED`, `SALE_REQUIRES_LIEN_RELEASE`, `ALREADY_SETTLED` are registered handler codes; `toolStatusForCode` returns `rejected` for every known non-harness code, and `requireToolResultCode` fails loudly only on an unregistered one.
-- **Caller override cannot win.** `src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS` / `#callerAttestationIgnoredArgs`; `LOT_OUTLET_OVERRIDE_KEYS` / `ignoredLotOutletArgs`; `settledLotPriceCents` resolves the grade from lot-carried DON/germination/bruise/moisture; the elevator ignores `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu`.
-- **N4 unit mismatch.** A flower bunch lot is refused at every bushel outlet by `bushelOnlyLotBlock` with `NON_BUSHEL_LOT` and `expectedUnit: 'bu'` (also via `assertLotSaleable`). Weight-unit lots (potato cwt, sunflower lb) are not refused by that gate because the ticket multiplies a named unit without conversion (`SettlementTicketInput.unit`); they are kept off the elevator by the bushel-only haul path, and settle at spot/direct where `marketPriceUnit` resolves their own unit.
-- **Finding F-07-03.** In `settle_elevator`, `src/farmbench/tools/registry/logistics.ts` passes `counterpartyScore: buyerScore` into `settledLotPriceCents` (which applies `reputationPriceMultiplier`, 0.95-1.05) and then applies `applyReputationTermsToSettlement(flooredPriceCentsPerUnit, buyerScore)` (which applies `reputationTermsMultiplier`, 0.9-1.1). One standing is priced twice on one ticket (product 0.855-1.155), while `buildSettlementTicket` and `elevatorSettlementWithReputation` deliberately throw when a second reputation adjustment is supplied. No other outlet passes `counterpartyScore` to `settledLotPriceCents`; the spot path applies standing once in its quote.
+Advisory-only helpers not counted as implemented: `applyReputationTermsToSettlement`,
+`elevatorSettlementWithReputation`, `contractSaleRefusal` (see F9).
+
+Outcome: **Not functional** for the complete gate; **core math** sub-result is
+**functional**.

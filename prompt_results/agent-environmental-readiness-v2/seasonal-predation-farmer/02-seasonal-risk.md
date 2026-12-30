@@ -1,75 +1,41 @@
-# Stage 2 - Seasonal risk
+# 02 — Seasonal risk
 
-`predationRisk`, `PREDATOR_PROFILES` and the seeded seasonal bands.
+Stage 2: `predationRisk`, `PREDATOR_PROFILES` and the seeded seasonal bands.
 
-## What works (source-verified)
+## What exists and works
 
-- `PREDATOR_PROFILES` publishes four predators with label, peak day, spread days,
-  kill and injury probabilities and a protected flag: coyote peak 170/spread 90,
-  fox 90/100, raptor 200/120, feral dog 180/150
-  (`src/farmbench/engine/predation.ts` at ~44-77).
-- `predationRisk(seed, herd, clock, state?)` draws once per predator on the
-  dedicated `predation` RNG stream, builds a triangular seasonal band
-  `0.2 + 0.8 * max(0, 1 - |day - peakDay| / spreadDays)`, takes the worst
-  predator, then folds controls, guardian dogs, disposal method, carcass
-  attractance and bedding hygiene into one probability capped at 0.2
-  (`src/farmbench/engine/predation.ts` at ~373-439). The `predation` stream is
-  registered in `src/farmbench/core/rng.ts#RNG_STREAMS`.
-- `predationRiskBand` is one label authority (medium at 1%, high at 2%)
-  (`src/farmbench/engine/predation.ts` at ~442-458), and `predationRiskView`
-  delegates to `predationRisk` and `predationRiskBand` rather than re-deriving
-  them (`src/farmbench/engine/predation.ts` at ~661-693).
-- `predationProtectionEffect` measures the same engine risk with and without
-  the herd's controls and guardian dogs, so the card publishes an effect rather
-  than a formula (`src/farmbench/engine/predation.ts` at ~477-528).
-- The Night pass really does draw against this risk and records events
-  (`src/farmbench/engine/predation.ts#advancePredationNight` at ~880-1008),
-  invoked from the Night domain passes (`src/farmbench/engine/labor-system.ts`
-  at ~539).
+- **Profiles.** `PREDATOR_PROFILES` (`src/farmbench/engine/predation.ts`) sets four predators with a peak day, spread, per-night kill and injury probability:
 
-## What is broken or missing for an AI agent
+| Predator | Peak day | Spread | killP | injuryP | Protected |
+|---|---|---|---|---|---|
+| fox | 90 | 100 | 0.012 | 0.008 | no |
+| coyote | 170 | 90 | 0.018 | 0.012 | no |
+| feral_dog | 180 | 150 | 0.02 | 0.015 | no |
+| raptor | 200 | 120 | 0.009 | 0.005 | yes |
 
-- **The draw is phase-keyed, so the view and settlement disagree.**
-  `rngPhaseCoordinate(yearIndex, clock.phase, 'predation', herd:predator)` plus
-  `uniform(seed, 'predation', day, phase, 0)` means the same day yields a
-  different pressure in morning, afternoon, evening and night
-  (`src/farmbench/engine/predation.ts` at ~385-399). The view runs in the
-  current interactive phase; settlement runs on the Night pass. The band can
-  flip between what the agent sees at the decision point and what settles.
-  (Medium, `PF-5`.)
-- **The Night draw runs on the wrong clock.** `advancePredationNight` takes no
-  clock and reads `state.clock`, which by the time Night domain passes run is
-  the post-advance morning of the next day
-  (`src/farmbench/engine/tick.ts` at ~94-101;
-  `src/farmbench/engine/labor-system.ts` at ~539). Event dates, notice dates and
-  hygiene drift are therefore stamped a day ahead of the Night that produced
-  them, unlike sibling passes that receive `completedClock` explicitly.
-  (Medium, `PF-5`.)
-- **The event cap turns risk off.** After 24 lifetime events the herd is
-  skipped before the draw, so the band keeps reporting risk that can no longer
-  realize (High, `PF-2`, stage 5).
-- **The `predator_pressure` event does not touch this risk.** The catalog event
-  exists (10%/year, 14 days, livestock) but nothing reads it
-  (`src/farmbench/catalog/data/events/events.json`;
-  only magnitude metadata in `src/farmbench/engine/events-breadth.ts` at ~39).
-  (Medium, `PF-8`.)
-- **Risk is per herd, not per head.** The probability has no head or animal-unit
-  term and each event removes at most one head, so splitting a flock into
-  several registered herds multiplies expected kills. (Low, `PF-18`.)
-- **Protected status is decorative.** `raptor.protected` is published but never
-  read anywhere (`src/farmbench/engine/predation.ts` at ~67). (Low, `PF-16`.)
-- **Band percentage is tool-only.** The observation publishes the band label,
-  not `nightlyRiskPct` (`src/farmbench/engine/observe.ts` at ~1442-1446;
-  `src/farmbench/engine/predation.ts` at ~671-676). (Low, `PF-13`.)
+- **Seasonal curve.** `predationRisk` computes `season = 0.2 + 0.8 * max(0, 1 - |day - peak|/spread)` per predator, multiplies by `killP * (0.7 + 0.6*draw)`, takes the highest predator, then applies control/guardian reduction, carcass attractance and bedding hygiene and caps at `0.2` (`src/farmbench/engine/predation.ts#predationRisk`). The 0.2 floor means off-season risk never reaches zero.
+- **Bands.** `predationRiskBand` labels the nightly percent: `high` at `>= 2`, `medium` at `>= 1`, else `low` (`PREDATION_RISK_BAND_MEDIUM_PCT`/`HIGH_PCT`).
+- **Seasonality is real.** Probe P2 over days 1–365 (seed 1, no controls): minimum 0.3% at day 338, fox 1.4% at day 90, feral_dog 2.5% at day 177. Band distribution: 160 low, 174 medium, 31 high. `lat.md/livestock-systems.md#Predation and barn hygiene` documents the same profiles and bands.
 
-## Fix
+## What is broken or missing
 
-Key the risk draw to one fixed phase coordinate per day (for example always
-`night`) so the day view and the Night settlement read the same number, pass the
-completed Night clock into the predation pass, wrap `daysToPeak` to the next
-annual peak, publish the nightly percentage in herd detail, and either wire the
-`predator_pressure` event into the risk product or delete it.
+1. **The risk read does not use the same clock coordinate as the Night draw.** (Medium)
+   - `predationRisk` folds `clock.phase` into the draw coordinate (`rngPhaseCoordinate(clock.yearIndex, clock.phase, 'predation', ...)`, line 388) and the draw uses `clock.day` (line 394).
+   - The Night pass runs inside the tick that crosses night → morning: `runTick` advances the clock first and passes the pre-advance clock as `completedClock`; `createLaborSystem` calls `runNightDomainPasses` when the *completed* phase is night, and `advancePredationNight` reads the **post-advance** `state.clock` (morning of the next day). So the observation/risk tool read during the day uses a different phase coordinate than the draw that settles that night.
+   - Probe P6: 76 of 365 days have a different band between what the agent reads (morning, day N) and the band the Night pass actually uses (morning, day N+1). Example day 48: read `fox 1.17% medium` vs actual `feral_dog 0.9% low`; day 90 morning read `fox 1.403%`, night-authority `feral_dog 1.183%`.
+   - **Fix:** pin the seasonal draw to one coordinate independent of the read phase, e.g. `rngPhaseCoordinate(clock.yearIndex, 'night', 'predation', ...)` and a single day argument, and make the Night pass use the same day the observation predicts. Add a regression test asserting `predationRisk` read at the day equals the probability used by the next `advancePredationNight`.
 
-## Verdict
+2. **`predationRisk` ignores housing / night shelter.** (High — see 04-housing-hygiene)
+   - Probe P2 day 90: `housing: 'range'` → 1.403%, `housing: 'confined'` → 1.403% (identical). `predationRisk` never reads `herd.housing` or `herd.shelterKind`.
+   - The published `HOUSING_GUIDE_MATRIX.predationTakeSharePerNight` (0 for confinement) is never consumed by any code (`rg` shows only the declaration), and `lat.md/community-welfare.md` tells the agent confinement has "no predation".
 
-**Seasonal and live, but the agent-facing band is not the settlement band.**
+3. **`predationRiskBand` is not a single authority.** `get_herd_status` derives a same-named band from event counts (`foundation.ts` ~723), contradicting the observation band (see 01-orientation).
+
+4. **`daysToPeak` is negative after the peak** (`predation.ts` line ~681; probe P7: −120 at day 300).
+
+5. **No `predationRisk` publish of the seasonal `peakDay`/band for an unregistered herd**, so a naive agent never sees the risk in the first place.
+
+## Evidence
+
+- `source-verified`: `PREDATOR_PROFILES`, `predationRisk`, `predationRiskBand`, `predationRiskView` in `src/farmbench/engine/predation.ts`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 571).
+- `runtime-probed`: P2 (season curve + housing equality), P6 (76 band mismatches), P7 (negative `daysToPeak`), P10 (band contradiction).

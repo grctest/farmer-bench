@@ -1,44 +1,78 @@
-# Stage 7: Power and load
+# 7. Power and load
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-The 3 kW load, grid/generator availability gate, outage advance and load alerts are real. Two gaps: `report_grid_outage` is unusable through its provider schema (it omits `days`), and grid electricity is never priced, so the load has availability consequences but no operating cost.
+3 kW load gating against grid or generator, the outage path, and whether the
+agent can see load and the next enabling tool.
+
+## Source trace
+
+- Rated load: `AUTOMATION_POWER_KW.auto_feeder = 3` (from
+  `AUTOMATION_ASSET_PROFILES.auto_feeder.powerKw`).
+  `installedAutomationLoadKw(state)` sums only assets with `conditionPct > 0`;
+  `automationLoadKw` delegates to it.
+- `powerAvailable(state)` (`power-system.ts`):
+  - no `extendedSystems.power` seam → `true` (default farms are not
+    power-gated);
+  - grid up → `true`;
+  - grid down → `generatorUsable(state)` and
+    `generatorKw × generatorInfrastructureFactor(state) >=
+    installedAutomationLoadKw(state)`.
+- `generatorUsable` requires `autoTransfer`, `generatorKw > 0`,
+  `generatorFuelL > 0`, a healthy infrastructure generator factor, and a
+  purchase transfer switch with `conditionPct > 0` (or a healthy registered
+  infrastructure generator).
+- `automationLoadWithinBackup(state)` returns `powerAvailable(state)` — the
+  single availability decision, not a separate raw-capacity check.
+- `runNightAutomations` skips a rule whose asset is present but unpowered:
+  execution `{ applied: false, reason: 'power_unavailable' }` plus one
+  `POWER_UNAVAILABLE` notice (message: refuel the generator or buy_automation;
+  structured `enablingTool: 'refuel_generator'`).
+- Outages: `report_grid_outage` (1–30 days, `extend` supported) sets
+  `gridUp:false` and `outageDaysRemaining`; the event system also seeds storm
+  and 0.20/yr grid outages; `advancePowerNight` runs after rule evaluation and
+  decrements the outage, burning generator fuel per night and posting fuel cost
+  via `fuelDeliveryCostCents`. When fuel hits zero an
+  `OUTAGE_FUEL_EXHAUSTED` notice names `refuel_generator`.
+- Observation: `get_power_status` publishes `available`, `generatorKw`,
+  `generatorFuelL`, `autoTransfer`, `installedSwitchConditionPct`,
+  `lowReserveAlert` (with `enablingTool: 'refuel_generator'`),
+  `lastNightExecutions` and `enablingTool: 'settle_power_export'`.
+  `projectInfrastructureView` publishes `installedAutomationLoadKw`,
+  `pausedAutomation`, `pausedAutomationAssetIds` and per-asset `criticalLoads`
+  with `powered`.
+
+## Finding AF-L3 (Low) — misleading power enabling tool
+
+The asset-level `POWER_UNAVAILABLE` notice always sets
+`enablingTool: 'refuel_generator'`, even when the farm has no generator at all
+(where the correct next tool is `buy_automation` for a
+`generator_auto_transfer`). The message text does mention `buy_automation`,
+and `get_power_status` has no outage-specific recovery hint (its top-level
+`enablingTool` is `settle_power_export`, an export action). This is agent
+friction, not a broken gate.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PARTIAL | `get_power_status` is exposed with `generatedKwh`; `report_grid_outage` is exposed but its provider schema omits `days`, `cause` and `extend`, so it cannot perform its one required action. |
-| Reachable | PARTIAL | Power state is optional: with no seam `powerAvailable` is true (legacy). With a seam, the feeder runs while grid up or while a usable generator covers the installed load. Reporting a new outage from the tool surface is not reachable. |
-| Executed | PASS | `powerAvailable` is checked before every non-irrigation rule execution and again for bound assets (automation.ts lines 768, 820); `advancePowerNight` runs at the end of every Night (line 859). |
-| Effective | PASS | During an outage without sufficient backup the feeder is skipped with `power_unavailable`; `pausedAutomationAssetsForState` names each paused serviced asset. Generator fuel is burned and posted on carried nights. |
-| Observable and recoverable | PARTIAL | `get_power_status` shows grid state, generator kW/fuel, switch condition, low-reserve alert and last Night executions; `get_automation_status` shows `totalLoadKw`, `backupCapacityKw` and `loadWithinBackup`; the observation power view adds `installedAutomationLoadKw`, `generatorReserveHours` and `pausedAutomation`. The recovery tool `report_grid_outage` is broken, and refuel is the only reachable repair. |
-| Settled and durable | PASS | `advancePowerNight` posts one fuel ledger pair, decrements the outage, clears the cause at zero and recomputes the optional availability bucket. |
-| Repeatable and economical | PARTIAL | Outages repeat and are bounded (max 30 days). No grid-energy cost exists (AF-M5). |
+| `auto_feeder` draws 3 kW from the profile | source-verified | `automation-profiles.ts#AUTOMATION_POWER_KW`, `AUTOMATION_ASSET_PROFILES` |
+| Grid up or sufficient generator ⇒ available; otherwise false | source-verified | `power-system.ts#powerAvailable`, `#generatorUsable` |
+| Load counts only serviced assets | source-verified | `power-system.ts#installedAutomationLoadKw` |
+| Outage with insufficient backup ⇒ `power_unavailable` | source-verified | `automation.ts#runNightAutomations` power branch |
+| Outage burns fuel, exhausts reserve with a notice | source-verified | `power-system.ts#advancePowerNight` |
+| Agent can see load and paused assets | source-verified | `operations.ts` `get_power_status`; `observe-views.ts#projectInfrastructureView` |
+| Recovery hint is `refuel_generator` even without a generator (AF-L3) | source-verified | `runNightAutomations` `POWER_UNAVAILABLE` notice |
 
-## Trace
+## Judgement
 
-- `src/farmbench/engine/power-system.ts#installedAutomationLoadKw` (160–167): sum of `AUTOMATION_POWER_KW` over assets with `conditionPct > 0`; one `auto_feeder` is 3 kW.
-- `src/farmbench/engine/automation-assets.ts#automationLoadKw` (276–278) delegates to it; `#automationLoadWithinBackup` (284–286) is simply `powerAvailable(state)`.
-- `src/farmbench/engine/power-system.ts#powerAvailable` (233–242): true with no seam, true while `gridUp`, otherwise requires `generatorUsable` and `generatorKw × infrastructureFactor ≥ installedAutomationLoadKw`.
-- `#generatorUsable` (137–157): needs an existing power seam, `autoTransfer`, `generatorKw > 0`, `generatorFuelL > 0`, a non-failed infrastructure generator, and (when a generator automation asset exists) one with `conditionPct > 0`.
-- `#advancePowerNight` (361–434): decrements `outageDaysRemaining`, sets `gridUp` when it reaches 0, burns `generatorNightFuelLitres(generatorKw, fuelL)` on carried nights, posts `utilities`/`cash`, emits `OUTAGE_FUEL_EXHAUSTED` with `refuel_generator`, and reapplies the availability bucket.
-- `#generatorBurnForNight` (332–338) and `#generatorNightFuelLitres` (347–354): burn is capacity-based (`20 kW → 1 L/night`), not load-based.
-- `src/farmbench/tools/registry/operations.ts#report_grid_outage` (933–970): reads `input['days']` (941), optional `cause` and `extend`; maps `ALREADY_OUT` to `PRECONDITION_FAILED`.
-- `src/farmbench/tools/registry/operations.ts#get_power_status` (976–1042): explicit schema with `generatedKwh`; returns `power`, `available`, generator data, `installedSwitchConditionPct`, `lowReserveAlert`, `exportQuote`, outage hazard, `lastNightExecutions` and `standaloneSurplus`.
-- `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert` (805–828): positive-but-insufficient fuel alert with `refuel_generator`.
+**Functional with a Low hint defect (AF-L3).** The 3 kW gate works as
+specified and a grid outage without adequate backup produces
+`power_unavailable` with no feed draw. The recovery tool hint is not always the
+correct purchase path.
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- `automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and `powerAvailable` gate 3 kW against grid or generator: yes. Note `automationLoadWithinBackup` has no independent load check; it is an alias for `powerAvailable`.
-- A grid outage with insufficient backup returns `power_unavailable`: yes, as the execution reason and a `POWER_UNAVAILABLE` notice.
-- The agent can see the load and the next enabling tool (`buy_automation`, `service_automation`, `report_grid_outage`): load is visible in split tools; `buy_automation`/`service_automation` hints exist; **`report_grid_outage` cannot be invoked correctly** because `days` is not in its provider schema.
-- Prompt claim checked: `lowGeneratorReserveAlert` is not test-only. It has production callers in `operations.ts` (`get_power_status`) and `observe-views.ts` (alert fan-in). Refuted.
-
-## Findings
-
-- **AF-H1 (High)** — `report_grid_outage` provider schema omits `days` (and `cause`/`extend`); the handler reads only `days`, so every schema-conforming call returns `VALIDATION_ERROR`.
-- **AF-M5 (Medium)** — no grid-electricity charge for automation load. 3 kW × 24 h × 365 = 26,280 kWh/yr; at the published 8¢/kWh buy tariff that is 210,240¢/yr absent from the economics. `POWER_BUY_CENTS_PER_KWH` is used only by energy-contract settlement, not by automation operation.
-- **AF-L6 (Low)** — `get_power_status` always returns `enablingTool: 'settle_power_export'`, even when the actionable problem is an outage or low fuel.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional; Low hint defect (AF-L3)

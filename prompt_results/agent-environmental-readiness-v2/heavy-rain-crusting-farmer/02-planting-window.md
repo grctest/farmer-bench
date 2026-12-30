@@ -1,61 +1,36 @@
-# Stage 2 - Planting into a rain-prone window
+# Planting into a rain-prone window
 
-Design basis: `lat.md/crops.md#Planting timing and weather losses`,
-`lat.md/spatial-realism.md#Field zones`, `lat.md/tool-domains.md#Work-order tools`.
+## Scope
 
-## What works (source-verified)
+Soil-temperature gate, seedbed and establishment factors, planting work orders binding machines and operators.
 
-- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` fixes per-crop optimum
-  days and early/late yield slopes; `#CALIBRATED_PLANTING_WINDOWS` and
-  `#calibratedPlantingCropForCrop` supply the calibrated windows, and
-  `#calibratedPlantingSoilTempGate` (lines 421-434) is a boolean gate against
-  `minSoilTempC`. The gate throws on an unknown crop or a non-finite temperature.
-- `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` converts
-  the window to run days; `#plantingWindowDeadlines` emits `planting_window`
-  deadlines with `enablingTool: 'plant_field'`.
-- `plant_field` (`src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`)
-  validates the crop, variety, seed population floor (new shared
-  `seedPopulationOutcome`, which refuses < 20% of target on both the whole-field
-  and zoned paths), seed inventory, planter setup, residual-herbicide wait and
-  frost gates, then books the order. Machine and operator are bound on activation
-  (`src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`).
-  In the uncommitted remediation it also applies `plantingRotationQuality` to the
-  booked `seedQuality` on both paths.
-- The opening field carries two realism zones
-  (`src/farmbench/engine/scenario.ts`, lines 729-750), so a whole-field
-  `plant_field` call is routed to `createZonedPlantingWorkOrder`
-  (`registry-work-order-planting.ts`, lines 826-840). Zoned planting derives
-  population from seed units and booked acres, applies catalog final-stand share
-  and soil-class ceiling in `plantZone`, and validates each zone.
-- Cold seedbeds are reported and reduce predicted germination; planting is
-  rejected only when predicted seed quality is zero
-  (`COLD_SEEDBED_ZERO_YIELD`), matching `lat.md/crops.md` line 96.
+## What works
 
-## Gaps for an agent
+- **Soil-temperature gate is real and enforced.** `createPlantWorkOrder` calls `plantingSeedbedAssessment` → `germinationFactor(soilTempC, coldGerminationMinC)` and rejects at `predictedSeedQuality <= 0` with `COLD_SEEDBED_ZERO_YIELD`. On seed 1 the probe returned this at day 50 when soil was 9.61 °C (min 10 °C) and succeeded on day 51 at ~11 °C. Between the gate and the +8 °C full-warmth band the seed-quality factor reduces `yieldPotential` through `seedQuality`. *runtime-probed, source-verified.*
+- **Calibrated planting windows and slopes are wired.** [`CALIBRATED_PLANTING_WINDOWS`](../../../src/farmbench/engine/timing-curves.ts#L309), [`calibratedPlantingSoilTempGate`](../../../src/farmbench/engine/timing-curves.ts#L422) and [`PLANTING_SLOPES`](../../../src/farmbench/engine/timing-curves.ts#L39) are consumed by planting settlement (`crop-completion.ts#applyPlantCompletion`) and by the zoned path (`crop-zones.ts#validateZonePlant`). *source-verified.*
+- **Planting work orders bind real resources.** `plant_field` creates an active work order carrying `machineId`, `operatorId`, `configuredAttachmentId` and the planter setup; it refuses with `NO_CAPABLE_EQUIPMENT` until the tractor is configured (`configure_machine`) and is paused with `MACHINE_LAID_UP` during the calendar freeze window (day ≤ 45). *runtime-probed.*
+- **Seed purchase is a real gate.** `order_input` filled 1,350,000 of 1,500,000 requested seeds (`PARTIAL_FILL`); the planter then drew `seed_units` from that inventory. *runtime-probed.*
+- **Seedbed / establishment factors are priced** (`plantingSeedbedFactor`, `seedPopulationOutcome`, `setupFactor`, `plantingFitness`, `finalStandFraction`), and `get_field_status` publishes `seedbedPrepared`, `seedbedQuality`, `seedbedCurrentYear`. *source-verified, runtime-probed.*
 
-- The soil-temperature gate is advisory on both paths: the zoned path only turns
-  `calibratedPlantingSoilTempGate` into a `cold_seedbed` warning
-  (`crop-zones.ts` lines 363-373), and the whole-field path uses
-  `plantingSeedbedAssessment` rather than the calibrated gate. That is what the
-  doc says, but it means a frozen-cold seedbed is a warning, not a refusal.
-- The gate and crust risk are not joined: a field can pass the 10 C gate and be
-  one rain event from 20-35% emergence loss. No planting warning prices the 48 h
-  rain total or the crust curve.
-- `targetPopulationPerAcre` is read on the whole-field path
-  (registry-work-order-planting.ts lines 1013-1059, 1407-1410) but the zoned path
-  never forwards it to `planPlantFanout`/`plantZone` and never echoes it as
-  ignored (see M8). `planPlantFanout` (`zone-fanout.ts` lines 174-243) and
-  `plantZone` (`crop-zones.ts` lines 558-560) both support the value, so this is
-  an unwired argument, not an unsupported one. Zone stands therefore usually
-  have no target population at all, and canola's target stamp from
-  `crop-completion.ts` (lines 1045-1050, 1134-1138) is lost on the zoned path.
-- On an already-planted zoned field the occupancy check is absent: the zoned
-  path books all scope zones when none are plantable
-  (registry-work-order-planting.ts line 1975), posts seed, and then the per-zone
-  commit skips the occupied zones (see H2).
+## What is broken or missing for an AI agent
 
-## Verdict
+1. **The zoned planting path never creates a whole-field stand**, so the entire later crusting/replant telemetry (which reads `field.cropStand`) is unreachable. `createZonedPlantingWorkOrder` → `applyZoneDECommit` writes only `zone.cropStand`; `createCropStand`'s `emergedPlantsPerAcre`/`targetPlantsPerAcre` are not populated for zones. *runtime-probed, source-verified.*
+2. **The planting tool never warns that heavy rain is coming.** There is no “rain forecast exceeds the 25 mm/48 h crusting threshold” warning or `manage_work_windows` hint in the `plant_field` response; the 3-day `forecastOutlook` lives only inside `get_observation`. *source-verified.*
+3. **The soil-temperature gate is a hard stop at the gate value** (because `germinationFactor` returns 0 below `coldGerminationMinC`), contrary to the docs' “warn and lower predicted germination” framing; the tool can be used to interrogate the temperature gate only by attempting the plant and reading the refusal. *runtime-probed.*
+4. **Work-window closures stack on top of planting decisions.** Seed 1 plant attempts failed `SMOKE_RESTRICTED` for three consecutive days (47–49) before the soil gate was the blocker on day 50. The `get_weather_forecast`/`manage_work_windows` read is available, but the planting tool does not name the retry day or whether the closure is short (it does provide `enablingTool: manage_work_windows`). *runtime-probed.*
+5. **Zone planting cannot express a replant** in the `planPlantFanout` path (no `replant` flag); see stage 5. *source-verified.*
+6. **The opening calendar freeze lays up every machine until day 45** (`machinery.ts#isFreezingSeason`). An agent planting early must `unlay_machine` (8,500 cents each) and `configure_machine`, then refuel; all of this is reachable but not signposted by `plant_field`. *runtime-probed, source-verified.*
 
-Planting is **exposed and reachable**, and the population floor is now shared
-across paths, but the default path is zoned and the crust/occupancy joins are
-missing. Functional with caveats.
+## Fixes
+
+- In `createZonedPlantingWorkOrder` / `applyZoneDECommit`, record per-zone `emergedPlantsPerAcre` and `targetPlantsPerAcre` (using the same `seedPopulationOutcome` values already computed) so a crusting loss and a replant trigger have a live baseline.
+- Add a planting result advisory that checks `forecastWeather` for the next 48 h and returns `crustRisk: { probabilityP50, thresholdMm: 25, affectedSoils }` plus `enablingTool: get_weather_forecast` when the field is `loam`/`clay_loam`.
+- Include `retryAfterDay` / window reason in `SMOKE_RESTRICTED` and the cold-seedbed refusal so an agent can plan the next appointment (the response already names `enablingTool`).
+- Cover `unlay_machine`/`configure_machine`/`refuel` in the planting refusal's `enablingTool` chain.
+
+## Evidence
+
+- Evidence classes: `runtime-probed`, `source-verified`, `unit-tested`.
+- Probe: seed 1, `order_input` day 1, machine lay-up days 47–51, `plant_field` attempts days 47–51; zoned and legacy paths.
+- Related docs: [`lat.md/crops.md`](../../../lat.md/crops.md) (Planting timing and weather losses), [`lat.md/spatial-realism.md`](../../../lat.md/spatial-realism.md) (Field zones), [`lat.md/machinery-labor.md`](../../../lat.md/machinery-labor.md).
+

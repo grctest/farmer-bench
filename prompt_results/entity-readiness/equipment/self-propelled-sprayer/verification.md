@@ -1,49 +1,67 @@
-# Verification — The self-propelled sprayer (`sprayer_self_propelled`)
+# Verification
 
-## Audit frame
+Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree. **No runtime probe, `bun test`, full check chain or live model provider was run.** All claims below are `source-verified`.
 
-| Parameter | Value recorded for this audit |
-|---|---|
-| Fixed seed | `'7'` (the seed used by the shipped entity-readiness test source; no live draw was executed here) |
-| Ruleset | `standard` |
-| Opening scenario | `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Horizon | 365 crop days / 1,460 ticks / 4 phases per day (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`, `#PHASES_PER_DAY`) |
-| Runtime probe | **Not performed.** The operator forbade tests, test harnesses, CI checks and live model/API calls. Static file/symbol evidence only; no dispatcher path was re-probed. |
-| Prior reports | Historical leads only (`prompt_results/entity-readiness/equipment/self-propelled-sprayer/*`, `prompt_results/agent-readiness-v6/*`, `prompt_results/consequences/equipment/03-sprayers-and-application/*`). None used to establish current status. |
+## Design docs read first
 
-## Evidence classes used
+`lat.md/`: machinery-labor.md, catalog-domains.md, catalog.md, catalog-loaders.md, simulation.md, scheduler.md, crop-operations.md, compliance-trade.md, weather.md, land-water.md, finance.md, finance-night.md, scoring.md, tool-catalog.md, tool-domains.md, tool-plumbing.md, core-primitives.md, state-model.md, invariants.md, tools.md. Plus root `README.md` and `CHANGELOG.md`.
 
-- **source-verified** — derived by direct reads of current `src/`/`data/` files and current `lat.md/` docs; arithmetic is reproducible from cited symbols.
-- **committed-artifact** — dated generated files (docs/reference, tool manifests, tests). Cited only as design intent, never as proof of runtime success.
-- **runtime-probed** — none in this audit.
-- **historical** — prior report claims, recorded only to track resolution status.
+## Key source anchors (all `source-verified`)
 
-## Design docs read (non-test Markdown directly under `lat.md/`, plus root README/CHANGELOG)
+| Symbol | File | Exported | Live caller |
+|---|---|---|---|
+| `parseEquipmentCatalog` / `EQUIPMENT_OPERATIONS` / `validateMachine` | catalog/equipment.ts | yes | loader + tests |
+| `sprayer_self_propelled` catalog row | catalog/data/equipment.json | n/a | `loadEquipmentCatalog` |
+| `applyMachineWear` / `weatherWearMultiplier` / `terrainFuelUplift` | engine/machinery.ts | yes | machinery-system night wear |
+| `breakdownHazard` / `machineBreakdownProbability` / `rollBreakdown` | engine/machinery.ts | yes | machinery-system |
+| `machineGrounded` / `GROUNDED_CONDITION` | engine/machinery.ts | yes | capability verdict, capacity, machinery-system |
+| `machineFuelBurnL` / `fuelBurnAgainstReserve` / `FUEL_TANK_RESERVE_L` | engine/machinery.ts | yes | machinery-system, refuel |
+| `machineHoursUntilService` / `MACHINE_SERVICE_INTERVAL_HOURS` / `MACHINE_SERVICE_DISTANCE_KM` | engine/machinery.ts | yes | capability verdict, machinery-system, status |
+| `machineMaintenanceCostCents` | engine/machinery.ts | yes | `runScheduledMaintenance` |
+| `calibrationOverdue` / `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` | engine/calibration.ts | yes | calibrate tool, calibration consequences, status |
+| `sprayerOverapplyPct` / `overlapWastePct` / `UNCALIBRATED_SPRAY_OVERAPPLY_PCT` / `LAPSED_OVERLAP_WASTE_PCT` | engine/calibration.ts | yes | `applyCalibrationConsequences`, `applySprayWorkOrderCore` |
+| `applyCalibrationConsequences` (module-internal) | engine/machinery-system.ts | no | `createMachinerySystem` |
+| `COLD_WEAR_MULTIPLIER` / `COLD_START_UPSET_PCT` / `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` | engine/machinery.ts | yes | machinery-system wear / cold exposure |
+| `coldStartFailureRisk` / `sprayerWaterFreezeRisk` / `machineColdExposureLossPct` | engine/machinery.ts | yes | capability verdict, machinery-system |
+| `applyMachineLayUp` / `runScheduledMaintenance` / `applyMachineOdometer` (module-internal) | engine/machinery-system.ts | no | `createMachinerySystem` |
+| `MACHINE_LAY_UP_COST_CENTS` | engine/machinery-system.ts | yes | lay_up_machine, applyMachineLayUp |
+| `buyMachine` / `sellMachine` / `leaseMachineCostCents` | engine/equipment-acquisition.ts | yes | buy/sell/lease handlers |
+| `repairDowntimeDays` / `repairPartsDelayDays` / `REPAIR_EXPRESS_MULTIPLIER` | engine/machinery.ts | yes | repair handler, `machineRepairQuote` |
+| `repairQuoteCents` / `dealerRepairQuoteCents` / `repairNetNavCents` / `machineRepairQuote` | engine/machinery.ts | yes | repair handler |
+| `resaleValueAtCondition` / `realisticResaleValueCents` / `USED_MACHINE_SALE_HAIRCUT_PCT` | engine/machinery.ts | yes | NAV, sell, auction, repair |
+| `auctionRealisedGrossCents` / `auctionSettlement` / `AUCTION_COMMISSION_RATE` / `AUCTION_TRANSPORT_CENTS` / `AUCTION_MARKET_NOISE_PCT` / `AUCTION_RELIST_COST_CENTS` | engine/machinery.ts | yes | auction handlers |
+| `checkMachineConfigure` / `machineCapabilityVerdict` | engine/machinery.ts, engine/scheduler/machine-capability.ts | yes | configure tool, activation, scheduler |
+| `dieselQuoteCentsPerL` / `fuelDeliveryCostCents` / `fuelBulkDiscountRate` / `FUEL_BULK_DISCOUNT_TIERS` | engine/machinery.ts, engine/fuel-pricing.ts | yes | refuel, inputs |
+| `sprayDriftDecision` / `DRIFT_RISK_TOLERANCE` | engine/application-constraints.ts | yes | community/application paths |
+| `checkApplicationLabel` / `CROP_PROTECTION_LABELS` / `DRIFT_MIN_WIND_MPH` | engine/application-constraints.ts | yes | spray work-order label checks |
+| `createMachinerySystem` | engine/machinery-system.ts | yes | `createStandardSystems` |
+| `refuel` / `calibrate_equipment` / `lay_up_machine` entries | tools/registry/machinery-logistics.ts | yes (consts) | `machineryLogisticsToolEntries` |
+| `machineryToolEntries` / `repairToolEntries` / `auctionToolEntries` | tools/registry/*.ts | yes | `TOOL_REGISTRY` |
+| `applySprayWorkOrder` / `applySprayWorkOrderCore` | engine/crop-operations.ts | yes | `applyCropWorkOrderCompletion`, contractor spray |
+| `sprayEfficacyForField` | engine/agronomy-spray-efficacy.ts | yes | agronomy |
+| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | engine/observe.ts, tick.ts, ledger.ts, scoring.ts, state/invariants.ts | yes | core loop |
+| `fallbackArgKeysFor` (`recommendationId`, snake_case) | tools/input-schema-fallbacks.ts | yes | provider schemas |
 
-`README.md`, `CHANGELOG.md`, and every non-test `lat.md/*.md` file were enumerated; the following were read in full for this entity: `machinery-labor.md`, `catalog-domains.md`, `catalog.md`, `catalog-loaders.md`, `simulation.md`, `scheduler.md`, `crop-operations.md`, `compliance-trade.md`, `weather.md`, `land-water.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `core-primitives.md`, `state-model.md`, `invariants.md`. `lat.md/tool-catalog.md`, `tool-plumbing.md` and `tools.md` were treated as the implementation map; `plans/` and `deferred/` were not used for status. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+## Verified constants / arithmetic
 
-## Source files inspected (exact symbols)
+- Sprayer catalog: new 14,000,000¢, used 7,350,000¢, lease 315,000¢/mo, lead 35 days, 12 L/h, 400 L tank, T3, capabilities `spray` + `transport_machine`.
+- Used mint: condition 58, engine hours 2000, `lastServiceEngineHours` 2000.
+- `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)`; cold wearFactor 4, warm 0.5; mud ×2.5 (water ≥0.85), frozen ×1.6 (<2 °C), forced ×1.5.
+- `breakdownHazard = min(0.25, 0.01 + 0.15 × ((100 − condition)/100) × min(1, hours/10))`; `machineBreakdownProbability` clamps to 0.6.
+- `CALIBRATION_INTERVAL_DAYS.sprayer = 180`; over-apply 15%, overlap 7.5%.
+- Fuel: 15¢/L delivery, bulk 2% ≥500 L, 5% ≥1,000 L, elevator pump +20¢/L, reserve 5 L, yard tank 2,000 L.
+- Repair: downtime base 2/4 + parts delay 0/5/2 − express 1 − yard 1, floor 1; express ×1.5; yard ½ price + `spare-parts` lot + skill ≥0.5 + 4 crew hours.
+- Auction: 3% commission, 15,000¢ transport, ±10% noise, 7,500¢ failed-sale fee once; `realisticResaleValueCents` = `appraisalResaleCents` (wear hours/5000 cap 0.6, aging 5%/yr cap 0.4, 25% haircut).
+- Cold: `coldStartFailureRisk` 0.25 for summer diesel in a freeze; `machineColdExposureLossPct` max 8%; annual cap 6 exposure nights.
 
-- **Catalog:** `catalog/data/equipment.json` (sprayer row); `catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`, `#MachineSchema`.
-- **Acquisition:** `engine/equipment-acquisition.ts#machineTierAllowedFor`, `#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`; `tools/registry/machinery.ts#buy_machine`, `#get_machinery_status`, `#schedule_maintenance`, `#lease_machine`; `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`; `tools/registry-types.ts#TOOL_ARG_ALIASES`.
-- **Wear/grounding/fuel:** `engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#MUD_WEAR_WATER_FRACTION`, `#COLD_WEAR_MULTIPLIER`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#machineMaintenanceCostCents`, `#machineServiceOverdue`, `#dieselQuoteCentsPerL`, `#deliveredFuelPriceCentsPerL`, `#FUEL_TANK_RESERVE_L`, `#YARD_TANK_CAPACITY_L`, `#refuelTank`, `#machineDelivered`, `#machineAvailableOrdinal`, `#travelSpeedKphFor`, `#SWITCH_TRAVEL_KMH`, `#FALLBACK_TRAVEL_SPEED_KMH`, `#repairDowntimeDays`, `#repairPartsDelayDays`, `#repairQuoteCents`, `#repairNetNavCents`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#withRecomputedResale`, `#checkMachineConfigure`; `engine/fuel-pricing.ts#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `#FUEL_BULK_DISCOUNT_TIERS`, `#DIESEL_PRICE_CENTS_PER_L`; `engine/transaction-friction.ts#appraisalResaleCents`.
-- **Calibration:** `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#sprayerOverapplyPct`, `#overlapWastePct`, `#UNCALIBRATED_SPRAY_OVERAPPLY_PCT`, `#LAPSED_OVERLAP_WASTE_PCT`; `engine/machinery-system.ts#applyCalibrationConsequences`; `engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#refuelToolEntry`, `#lay_up_machine`.
-- **Night systems:** `engine/machinery-system.ts#createMachinerySystem`, `#applyMachineOdometer`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#MACHINE_LAY_UP_COST_CENTS`, `#completeReadyRepairs`; `engine/systems.ts#createStandardSystems`; `engine/tick.ts#runTick`.
-- **Binding/scheduling:** `engine/scheduler/index.ts#operatorQualifiedForOperation`, `#SPRAY_REQUIRED_CERTIFICATION`, `#WPS_REQUIRED_CERTIFICATION`, `#SPECIALTY_FOR_OPERATION`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `tools/registry-work-orders.ts#createSprayWorkOrder`; `tools/work-order-label-checks.ts#applicatorCertified`, `#checkStandardSprayBlocks`, `#checkZoneSprayBlocks`.
-- **Application constraints:** `engine/application-constraints.ts#checkApplicationLabel`, `#pollinatorAllowed`, `#driftOffTarget`, `#complaintLikely`, `#sprayDriftDecision`, `#DRIFT_RISK_TOLERANCE`; `engine/community.ts#sprayDriftDecision`, `#SPRAY_DRIFT_RISK_TOLERANCE`.
-- **Crop effect:** `engine/crop-operations.ts#applySprayWorkOrderCore`.
-- **Repair/auction/lien:** `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `engine/lender.ts#lienSaleGuard`; `engine/workforce.ts#attemptCertification`, `#CERT_EXAM_IDS`.
-- **Settlement/observation/scoring:** `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`; `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts#noticeEnablingTool` (SPRAYER_UNCALIBRATED mapping); `engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#FORCED_LIQUIDATION_HAIRCUTS`, `#forcedLiquidationNav`; `engine/state/invariants.ts#assertStateInvariants`; `runner/dispatcher.ts#invokeToolCore`, `#assertStateInvariants` call at #1620; `tools/tool-codes.ts#TOOL_RESULT_CODES`.
+## Source-derived arithmetic checks (not runtime claims)
 
-## Probes and limits
+- Used sprayer opening NAV: full-condition basis 14,000,000 × 0.58 = 8,120,000; wear 2000/5000 = 0.40; age `machineAgeYears(2000) = 2` → aging 0.10; after wear 8,120,000 × 0.50 = 4,060,000; × 0.75 haircut = **3,045,000¢** vs 7,350,000¢ paid — the SP-01 gap.
+- New sprayer (condition 100, 0 h, age 0): NAV = 14,000,000.
 
-- No `bun test`, full check chain, CI check, seed dispatcher run, or live model/API call was executed, per the operator's hard constraint.
-- Stage 12 profitability and second-season repeatability are therefore reported as **Not verifiable**, not as passing or failing at runtime.
-- Source-derived impossibility/defect claims are explicitly arithmetic or caller-graph facts (e.g. SP-01's NAV computation, SP-HIGH-01's three owner-exempt branches, SP-05's binary RTK flag, SP-10's two posting paths). None claims a dispatcher call succeeded.
-- Committed artifacts (tests under `tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts`, `docs/reference/*`) were read only to understand intended seams; their dated results are not used as current-state proof.
+## Limits of this verification
 
-## Verdict link
+- No `runtime-probed` claims. Behaviour of the dispatcher, scheduler tick, ledger reconciliation and scoring over a full year is inferred from source only.
+- No prior `agent-readiness*/`, `code-quality*/`, sales or environmental audit was consulted for status; only the prompt's own prior notes were used as context and re-derived.
+- `applyCalibrationConsequences`, `applyMachineLayUp`, `runScheduledMaintenance` and `applyMachineOdometer` are module-internal (not exported) but each has a live caller inside `machinery-system.ts`; this is not a defect.
 
-Overall **Partially functional**; technical support partial (High 1 / Medium 2 / Low 2), economic viability not established. See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).

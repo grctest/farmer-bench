@@ -1,0 +1,107 @@
+{
+  "pure": {
+    "baseDryCalm": 0.018000000000000002,
+    "baseHeavyRain": 0.043000000000000003,
+    "stormDryCalm": 0,
+    "stormRain25": 0.0932,
+    "stormWind15": 0.03270000000000001,
+    "stormHeavy": 0.1232,
+    "capacityHealthy": 12,
+    "capacityBlown": 1.0799999999999998,
+    "capacityRepaired": 10.8
+  },
+  "seeds": {
+    "1": {
+      "slopePct": 3,
+      "maxRain": 14.9,
+      "maxWind": 12.5,
+      "stormNights": 0,
+      "expectedBlowouts": 0,
+      "firstHit": null
+    },
+    "2": {
+      "slopePct": 3,
+      "maxRain": 55.1,
+      "maxWind": 11.8,
+      "stormNights": 5,
+      "expectedBlowouts": 0.59,
+      "firstHit": null
+    },
+    "3": {
+      "slopePct": 3,
+      "maxRain": 42.4,
+      "maxWind": 12.5,
+      "stormNights": 1,
+      "expectedBlowouts": 0.13,
+      "firstHit": null
+    },
+    "4": {
+      "slopePct": 3,
+      "maxRain": 14.7,
+      "maxWind": 12.5,
+      "stormNights": 0,
+      "expectedBlowouts": 0,
+      "firstHit": null
+    },
+    "5": {
+      "slopePct": 3,
+      "maxRain": 57.7,
+      "maxWind": 12.4,
+      "stormNights": 9,
+      "expectedBlowouts": 1.1,
+      "firstHit": {
+        "day": 211,
+        "p": 0.144,
+        "roll": 0.023
+      }
+    },
+    "6": {
+      "slopePct": 3,
+      "maxRain": 53.6,
+      "maxWind": 12.1,
+      "stormNights": 6,
+      "expectedBlowouts": 0.68,
+      "firstHit": {
+        "day": 161,
+        "p": 0.115,
+        "roll": 0.042
+      }
+    },
+    "7": {
+      "slopePct": 3,
+      "maxRain": 47.4,
+      "maxWind": 11.4,
+      "stormNights": 6,
+      "expectedBlowouts": 0.72,
+      "firstHit": {
+        "day": 121,
+        "p": 0.138,
+        "roll": 0.054
+      }
+    },
+    "8": {
+      "slopePct": 3,
+      "maxRain": 23.2,
+      "maxWind": 12.2,
+      "stormNights": 0,
+      "expectedBlowouts": 0,
+      "firstHit": null
+    },
+    "9": {
+      "slopePct": 3,
+      "maxRain": 19.8,
+      "maxWind": 12.1,
+      "stormNights": 0,
+      "expectedBlowouts": 0,
+      "firstHit": null
+    },
+    "10": {
+      "slopePct": 3,
+      "maxRain": 54.5,
+      "maxWind": 12.1,
+      "stormNights": 10,
+      "expectedBlowouts": 1.12,
+      "firstHit": null
+    }
+  }
+}

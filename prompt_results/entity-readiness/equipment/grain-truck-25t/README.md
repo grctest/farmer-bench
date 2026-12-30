@@ -1,40 +1,93 @@
-# The grain truck + trailer (25 short tons) (`grain_truck_25t`) — entity readiness audit
+# Grain truck + trailer (25 short tons) (`grain_truck_25t`) — entity readiness audit
 
-**Overall verdict: Partially functional**
+Audit of `prompts/plan-prompt/equipment-07-grain-truck-25t.md`, re-derived from the current
+source tree on 2026-12-29. Source-first; no `agent-readiness*/`, `code-quality*/`, sales or
+environmental audit was consulted before findings were formed. No `bun test`, full check
+chain, or live model provider was run. No fixed-seed dispatcher probe was executed (operator
+authorization for a runtime probe was not supplied).
 
-| Result | Determination |
+## Overall verdict
+
+**Partially functional** (source-only; runtime not re-probed).
+
+- **Technical support: Partially functional.** The catalog identity, acquisition, capability
+  gate, spring-frost axle gate, wear/service/breakdown, repair, lay-up, cold exposure,
+  storage/elevator settlement, sale/auction and NAV wiring all resolve to live callers in
+  current source. Several advertised mechanics are only partially effective: haul road fuel
+  is not driven by the destination distance, the truck's `unload_grain` capability cannot be
+  executed by `unload_grain`, the 150-air-mile CDL gate is unreachable from any destination,
+  the elevator queue idle charge is not posted at haul time and does not consume time, and
+  `hire_contractor` hauling is recorded-only. A compile-level loop exists; runtime success
+  was not probed.
+- **Economic result: not re-probed.** No fixed-seed 365-day dispatcher run was executed, so
+  profitability is not established. Arithmetic checks identify the fuel-distance defect
+  above, which would under-burn haul fuel relative to the published 0.35 L/km road rate.
+
+## Recorded probe configuration (not executed)
+
+| Field | Value |
 |---|---|
-| Technical support | The core owned-truck loop is source-wired end to end: single catalog row and registry entries; buy/used/lease with 7-day lead; payload/GVW/spring-axle/CDL gates; distance fuel and 5 L reserve; wear/service/breakdown/repair/lay-up at Night; elevator receipt and settlement; resale/auction/NAV; specific non-destructive rejections. Three economics/scope gaps remain open: one-way haul distance, fixed 56 lb/bu payload weight, and unposted elevator idle. |
-| Economic viability | **Not established.** No fixed-seed 365-day dispatcher run was executed (operator forbids runtime probes and tests). Source arithmetic shows the opening truck is carried at 165,000c NAV (not the 2,200,000c catalog anchor) and that every load is under-charged for fuel/freight and idle; neither proves a profitable season. |
+| Seed | `farmbench` (dispatcher default when no seed supplied) |
+| Ruleset | default (`resolveRunConfig` defaults; no realism-only opt-ins) |
+| Opening scenario | `buildStartingState(catalog)` — standard opening fleet with the 8 opening machines |
+| Horizon | 365 crop-year days (day 1..365, 4 ticks/day) |
+| Runtime probe | **not executed** (no operator authorization) |
 
-One machine entity: `grain_truck_25t`, tier T1, 80 kph, 0.35 L/km, 300 L tank, 25-short-ton payload, catalog capabilities `haul`/`unload_grain`/`transport_machine`; opening fleet condition 60, 6,500 engine hours, 2,200,000c catalog resale anchor. Elevators, bins, dryer and buyers are in scope only as the truck's receiving chain. Contractor hauling is capacity only.
+## Evidence classes
 
-**Evidence classes used:** source-verified (current `src/`), committed-artifact (`equipment.json`, `grain-handling.json`, `receiving.json`), historical (prior audit / changelog). No runtime-probed claims.
+- `source-verified` — read directly from current `src/` in this pass.
+- `committed-artifact` — not used for current status in this pass.
+- `runtime-probed` — none.
+- `historical` — used only to re-derive the prompt's "already resolved" notes.
 
-**Probe status:** no dispatcher probe, no `bun test`, no live model provider. Every dynamic path is marked **not re-probed**; only source registration, wiring and arithmetic are asserted.
+## Evidence summary
 
-**Findings:** High 2 · Medium 4 · Low 4 (10 open). Resolved since prior audit: 8 (see [findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit)).
+| Check | Result |
+|---|---|
+| Catalog entry `grain_truck_25t` loads once via `parseEquipmentCatalog` | source-verified |
+| `EQUIPMENT_OPERATIONS` includes `haul`, `unload_grain`, `transport_machine` | source-verified |
+| `validateMachine` admits the truck row | source-verified |
+| `get_machinery_status` publishes condition/hours/payload/resale | source-verified |
+| `buy_machine` new 4,000,000¢ / used 2,100,000¢ / lease 90,000¢, 7-day lead | source-verified |
+| Used unit mints condition 58 / 2000 engine hours | source-verified |
+| Opening-fleet 2,200,000¢ anchor consumed by NAV | source-verified (persisted NAV mark is 165,000¢) |
+| `haulLoadGate` payload/GVW/spring-frost axle gates | source-verified |
+| 150-mile CDL exemption gate wired | source-verified, **unreachable** (all destinations ≤ 26 mi) |
+| Distance fuel 0.35 L/km on a live haul order | **defective** (uses field plan distance) |
+| 300 L tank / 2000 L yard tank / 5 L reserve | source-verified |
+| Wear / service / breakdown / repair / lay-up / cold exposure | source-verified |
+| Elevator queue wait cost | disclosed at haul, posted only at settlement |
+| `hire_contractor` hauling fallback | recorded-only (moves no grain) |
+| Sale / auction / relist / lien gate / NAV | source-verified |
+| Runtime probe | not performed |
 
-## Stage index
+## Report contents
 
-| # | Stage document | Stage verdict | Main gap |
-|---|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional | — |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Partially functional | `unload_grain` advertised but not executable on the truck; fixed 56 lb/bu payload basis |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional | — |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional | tyre-calibration uplift bypassed on road hauls |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional | one-way haul distance under-charges fuel/freight |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional | readiness-day formula differs from published 2/5-day statement |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional | — |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional | annual cold-exposure cap now present (resolved) |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Partially functional | contractor haul is recorded-only, not a grain-moving fallback; queue idle unposted |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Fully functional | opening NAV now recomputed (resolved); direct-sale vs auction bases differ by design |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional | CDL out-of-exemption path unreachable with published destinations |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable | no runtime run; unit/round-trip and idle undercharges |
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-## Companion documents
+## Notes from the prompt's "resolved" list
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and resolved-since-prior-audit list.
-- [verification.md](verification.md) — evidence classes, corpus and source inspected, probe status and limits.
+The following were checked and are confirmed resolved in current source, and are **not**
+re-reported as open findings: `recommendationId` admitted by
+`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `lay_up_machine` posts
+one 8,500¢ ledger line with explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes;
+`assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts`;
+`applyMachineOdometer` runs in the unconditional Night pass; the catalog fuel stamp fills
+the tank; `get_machinery_status` publishes `configure`/`installedOptions`.
 
-Back to the [pack index](README.md).
+Prior contents of this folder were overwritten; `prior/` and `probes/` were left untouched
+(neither exists in the tree).
+

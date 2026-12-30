@@ -455,8 +455,8 @@ export const MACHINE_WINTERISATION_DISCLOSURE =
   'winterised flag and the published freeze-season calendar as the cold-snap ' +
   'prior; laying up and fuel gelling remain separate authorities.';
 
-export const WINTERISATION_COLD_SNAP_FIRST_DAY = 45;
-export const WINTERISATION_COLD_SNAP_LAST_DAY = 330;
+export const WINTERISATION_COLD_SNAP_FIRST_DAY = 276;
+export const WINTERISATION_COLD_SNAP_LAST_DAY = 365;
 
 export function machineWinterisationDue(
   state: FarmState,
@@ -465,8 +465,8 @@ export function machineWinterisationDue(
 ): MachineWinterisationDue {
   const coldSnap =
     options.coldSnap ??
-    (clock.day <= WINTERISATION_COLD_SNAP_FIRST_DAY ||
-      clock.day >= WINTERISATION_COLD_SNAP_LAST_DAY);
+    (clock.day >= WINTERISATION_COLD_SNAP_FIRST_DAY &&
+      clock.day <= WINTERISATION_COLD_SNAP_LAST_DAY);
   const machineIds = state.machinery.machines
     .filter((machine) =>
       winterisationDue(machine.winterDiesel === true, coldSnap),

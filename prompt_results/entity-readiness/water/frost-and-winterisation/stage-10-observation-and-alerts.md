@@ -1,38 +1,52 @@
 # Stage 10 — Observation and alerts
 
-Verdict: **Partially functional** [source-verified]. The read surfaces disclose the right limit, remaining litres, drought cut, winterisation deadline and enabling tools. Two material disclosure defects remain: the winterisation alert/`dueCount` fire on dryland fields (FW-01) and an active burst has no proactive alert (FW-06).
+## Scope
+
+`get_water_status`, `irrigationWindowAdvice`, `fieldWaterBudgetView`,
+`buildObservation` and the winterisation/burst alerts must disclose the right's
+limit, remaining litres, drought cut, due winterisation and the next enabling
+tool; hidden scarcity is a finding.
+
+## Trace
+
+| Surface | Location | Discloses |
+|---|---|---|
+| `get_water_status` | `tools/registry/water.ts:118` | raw `water` (rights/wells/events), `rights[].remainingLitres`, `droughtOutletAdvisory`, `recommendedSourceId`, `requiredMl`, `sources[]` (drought severity, availability, reliable flow, capacity, cost), per-field `windowAdvice`, `winterisation`, `burst`, `burstUntilDay`, `repairDeadline`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, projected energy |
+| `get_winterisation_status` | `tools/registry/infrastructure.ts:629` | `deadlineDay`, `burstRepairCostCents`, per-field `winterised`, `overdue`, `dueDay`, `daysUntil`, `winterisedDay`, `burstActive`, `burstUntilDay`, `enablingTool` |
+| `get_field_status` | `tools/registry/observability.ts:670` | `fieldWaterBudget` (`fieldWaterBudgetView`), plus `burstUntilDay` / `burstRepairDaysRemaining` / `burstRepairEnablingTool` |
+| `buildObservation` | `engine/observe.ts:5509` (tail via `observe-views.ts:7459`) | `waterOpsAlerts`, `observation.winterisation` block (`deadlineDay`, `dueCount`, `burstCostEstimateCents`, forecast), and per-field `waterService` (`observe-alerts.ts:4279`) with `annualLimitMl`, `usedMl`, `remainingMl`, `nextRejectionCode` + sentence + enabling tool |
+| Winterisation alert | `engine/observe-alerts.ts:1516-1555` | gated on `hasIrrigationSystem`; fires within 14 days of day 280; severity high when overdue; quotes 65,000¢ / 21 days; `enablingTool: winterise_irrigation`; `basis: persisted-state` |
+| Frost alert | `waterOpsAlerts` | unresolved due arms → `manage_water_ops action:frost` |
+| Winterisation forecast block | `observe-views.ts:4230` | `basis: FORECAST_ADVISORY_BASIS`, `settlementInput: false` |
+
+## Defects
+
+- **FW05-02 (Medium):** no burst alert in `waterOpsAlerts` or `observe-alerts.ts`.
+  A live burst is discoverable only by polling status tools; `buildObservation`'s
+  alert list never names `repair_burst_pipe`.
+- **FW05-03 (Low):** `observation.winterisation.dueCount` counts every overdue
+  field, including dryland fields with no irrigation system (unlike the alert,
+  which is gated on `hasIrrigationSystem`).
+- **FW05-05 (Low):** the 21-day repair window appears only as alert copy, not as a
+  numeric field on the status payload.
+- **FW05-01 (Medium):** `get_water_status` and `fieldWaterBudgetView` read
+  persisted `usedMl` without the year rollover normalization, so remaining litres
+  read stale on day 1 of a new season.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Result |
 |---|---|---|
-| Exposed | Pass | `get_water_status`, `get_winterisation_status`, `manage_water_ops status`, `get_field_status`, `get_observation`. |
-| Reachable | Pass | All observation tools phase `'*'`. |
-| Executed | Pass | Handlers project persisted state via engine helpers; no settlement mutation. |
-| Effective | Partial | Correct fields disclosed; over-alert on dryland (FW-01) and silent burst (FW-06) distort decisions. |
-| Observable/recoverable | Partial | Enabling tools present on status reads and rejection sentences; no burst alert with `repair_burst_pipe`. |
-| Settled/durable | Pass | Advisory blocks labelled `settlementInput: false`, `basis: 'advisory-forecast'`. |
-| Repeatable/economical | Pass (static) | Deterministic projections from persisted state. |
+| Right limit / remaining / drought cut visible | `get_water_status`, `waterService` | pass |
+| Window advice visible | `irrigationWindowAdvice` on status + observation | pass |
+| `fieldWaterBudgetView` exposed | `get_field_status` | pass |
+| Due winterisation visible | `get_winterisation_status`, alert, observation | pass |
+| Burst visible | status tools + field status | pass (no alert → FW05-02) |
+| Next enabling tool named | `enablingTool` on status rows / alerts | pass |
+| No hidden scarcity | candidate sources and availability published | pass |
 
-## Complete trace
+## Status
 
-- **Public tools/actions & schema**: `get_water_status` (`water.ts:117`), `get_winterisation_status` (`infrastructure.ts:593`), `manage_water_ops action:status` (`water-operations.ts:346`), `get_field_status` (`observability.ts`), `get_observation`.
-- **Handler/read projections**:
-  - `get_water_status`: `rights[].remainingLitres`, `requiredMl`, `sources[]` (availabilityFactor, reliableFlowLpm, capacityLpm, costCentsPerMl, recommended), `recommendedSourceId`, `recommendationBlocked.enablingTool: buy_water_right`, per-field `windowAdvice`, `winterisation` (with `dueDay`), `burst`, `burstUntilDay`, `repairDeadline`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, `projectedEnergyCostCents` labelled advisory.
-  - `get_winterisation_status`: `deadlineDay`, `burstRepairCostCents`, per-field `daysUntil`, `winterised`, `overdue`, `dueDay`, `burstActive`, `burstUntilDay`, `enablingTool` (filtered by `hasIrrigationSystem`).
-  - `manage_water_ops status`: `frostArms`, `frostArmCapacity` (max/used/remaining), `troughChecks`, `frostGuards`, `pivots`, `outlets`, `alerts: waterOpsAlerts(state).map(a => a.id)`.
-  - `get_field_status`: `fieldWaterBudget: fieldWaterBudgetView(state, field)` — rights, used/remaining ML, well capacity (raw + drought-adjusted), drought severity, last irrigation, `windowAdvice`, `winterisation`, `waterPriorityAdvisory`.
-  - `get_observation`: `extendedSystems.winterisation` with `deadlineDay`, `dueCount`, `burstCostEstimateCents`, `forecastMinC`, `freezeRiskTonight`, `basis: 'advisory-forecast'`, `settlementInput: false`.
-- **Scheduler/Night caller**: observations rebuilt per dispatcher round; not a settlement caller.
-- **Persisted state/invariants**: all projections are pure reads (`fieldWaterBudgetView` at `water-rights.ts:2173` writes nothing).
-- **Observation/alert defects**:
-  - **FW-01**: `observe-alerts.ts:1275-1293` high-severity `winterisation:<field>` alert for every field with `overdue`, no `hasIrrigationSystem`; `observe-views.ts:2938-2950` `dueCount` likewise. The recovery tool refuses dryland with `NO_IRRIGATION_SYSTEM` (`tools/registry-work-orders.ts:2458-2472`).
-  - **FW-06**: no `burstActive` alert in `observe-alerts.ts`/`observe.ts`/`water-operations.ts#waterOpsAlerts`; only the `PIPE_BURST_ACTIVE` rejection sentence (`:3314`) and enabling-tool map (`:3335`), plus the Night `BURST_PIPE` notice.
-- **Enabling-tool integrity**: `enabling-tool-aliases.ts`/`enabling-tool-integrity.ts` validate notice/deadline tool references against provider-visible names; `noticeEnablingTool` normalises alert hints.
-- **Exact symbols**: `observe-alerts.ts#fieldDecisionProjection`, `observe-alerts.ts:1275` (winterisation alert), `:3314`/`:3335` (burst sentence/tool); `observe-views.ts:2933-2954` (winterisation advisory block); `water-rights.ts#fieldWaterBudgetView`, `#irrigationWindowAdvice`; `water-operations.ts#waterOpsAlerts`.
-- **Evidence class**: source-verified.
+Evidence class: `source-verified`. Outcome: **partially functional** — one Medium
+(no burst alert) and one Low (dueCount) agent-friction defect.
 
-## Notes
-
-- `fieldDecisionProjection`'s `nextRejectionCode` comes from a 1 mm `checkIrrigationFeasibility` probe and is refined to `WATER_RIGHT_EXPIRED` for an expired held right (`land-water.md:39`) — source-verified in `observe-alerts.ts`.
-- `WATER_REJECTION_SENTENCES` maps every feasibility code to a sentence; the burst sentence explicitly says “repair it before watering” but does not surface as an alert.

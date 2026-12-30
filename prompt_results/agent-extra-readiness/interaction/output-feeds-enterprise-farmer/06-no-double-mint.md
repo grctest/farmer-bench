@@ -1,63 +1,119 @@
-# Stage 6 — No-double-mint: can the processed output be sold again as the source, or the source be reprocessed?
+# 06 — No double mint
 
-**Contract (docs).** `lat.md/crop-operations.md#Value-added processing` and
-`#Specialty post-harvest and protected cultivation`: an already graded or
-processed lot is refused, so a second pass cannot reset a dated shelf life or
-compound a premium; caller-supplied grade/price keys are ignored; a pledged lot
-needs a lien release; provenance is consumed with the sold quantity.
+## Question
 
-**What works (source-verified).**
+Can the processed output be sold again as the original lot, can the source be
+reprocessed, and are the sale gates consistent across outlets?
 
-- Reprocessing a graded input is refused:
-  `processHarvestLot` rejects any lot carrying `gradedAtYearIndex`/
-  `gradedShelfLifeDays`/`sourceLotId`/`processedFromLotId` with `ALREADY_GRADED`
-  (`src/farmbench/engine/postharvest.ts:522-535`).
-- Processing an expired graded input is refused before mutation:
-  `processValueAddedBatch` calls `gradedLotSettlementBlock` and returns
-  `EXPIRED_PRODUCT` (`src/farmbench/engine/value-added-processing.ts:900-908`).
-- The processed output has a distinct product id (`processed_*`) and distinct
-  lot id (`VAL-LOT-*`), so `sell_spot`/crop channels cannot read it as the source
-  crop; `sell_product`'s finished-good path checks that an `originBatch` exists
-  and that `processedFromLotId` matches the batch's `sourceLotId`, returning
-  `UNKNOWN_LOT` otherwise (`src/farmbench/tools/registry/markets.ts:216-230`).
-- A processed lot cannot be re-sold after full consumption because the lot row
-  is removed (`consumeInventoryQuantity`, storage-logistics.ts:891-893);
-  `settle_specialty_contract` refuses a repeat via `settledLotIds`
-  (markets-specialty.ts:1032-1038).
-- Lien release is required before cash: `lienSaleGuard` is checked in
-  `sellFinishedGoodLot` (markets.ts:208-211), the specialty outlet (947-961),
-  and Night fills (`market-system.ts:1561-1571`).
-- Batch capacity and id high-water mark are bounded/retained
-  (`MAX_PROCESSING_BATCHES`, `batchSequence`: 291, 1055-1059).
+## Contract and live callers
 
-**What is broken / missing for an agent.**
+- Source reprocessing: `processValueAddedBatch` looks up the source lot; a fully
+  consumed source is gone (`UNKNOWN_ID` → boundary `NOT_FOUND`). `processHarvestLot`
+  refuses any lot stamped graded (`ALREADY_GRADED`, postharvest.ts line 560).
+- Output resale: value-added output has a different product id (`processed_<kind>`) and
+  is priced by `finishedGoodPriceCentsPerKg`; a graded lot is priced by
+  `gradedLotPriceCentsPerKg` and gated by `gradedLotSaleGate`.
+- Sale gates:
+  - `gradedLotSaleGate` (`src/farmbench/engine/value-added-processing.ts`, line 486):
+    expiry + withdrawal.
+  - `gradedLotSettlementBlock` (line 532) is the structured wrapper used by
+    `src/farmbench/engine/markets.ts:1013`, `src/farmbench/engine/market-system.ts:1720`
+    and `src/farmbench/tools/registry/logistics.ts:1616`.
+  - `finishedGoodSaleGate` (line 667): spoilage/expiry, `traceabilityComplete`, inherited
+    withdrawal and source-herd withdrawal.
+  - `lotSettlementGuard` (`src/farmbench/tools/settlement-guard.ts`, line 56) defaults
+    `graded: true` and is called from `community.ts:617, 1514`, `markets.ts:270, 1234`,
+    `logistics.ts:1631`, `markets-tool-sell-spot.ts:447`,
+    `markets-specialty.ts:1004`, among others.
+- Live-caller parity checked for every path that calls `finishedGoodSaleGate`:
+  `markets.ts` (checks `gradedLotSaleGate` at lines 228 and 1480),
+  `market-channels.ts` (line 893), `community.ts` (line 418),
+  `markets-specialty.ts` (guarded by `lotSettlementGuard` with graded default true at
+  line 986), `markets.ts:270` (`lotSettlementGuard`).
 
-- **M2 (withdrawal laundering).** `processValueAddedBatch` refuses only the
-  `EXPIRED_PRODUCT` code from `gradedLotSettlementBlock`
-  (value-added-processing.ts:903-908); a `WITHDRAWAL_ACTIVE` graded lot passes
-  into a canning/freezing line (input aliases include produce/potato/etc.,
-  lines 93-105, 116-126). Because graded lots carry no herd stamp (postharvest.ts
-  168-174, 643-661), the new batch inherits no withdrawal
-  (`sourceWithdrawalUntilTick` at 604-621 returns `undefined` for a crop product
-  with empty ids), so a blocked source can be re-minted as a clean `processed_*`
-  lot. This is a real no-double-mint/withdrawal gap even though value accounting
-  itself is not duplicated.
-- **H1 (sale-gate bypass).** An expired or withdrawn `*-GRADED` lot can settle
-  through `settle_specialty_contract`, which applies only `finishedGoodSaleGate`
-  to `processed_*` products and never the graded gate
-  (`markets-specialty.ts:928-980`). This is the "blocked graded output settles
-  at an outlet that checks only the finished-good gate" seam from the prompt.
-- **M1 (grading provenance).** The value-added sale gate's live withdrawal
-  probe is disabled for fully consumed sources (644-653 with
-  `matchingResidueHerds` returning `[]` at food-safety.ts:79-82), so a new
-  treatment on the true source herd after processing is not reflected in the
-  finished good's sale eligibility.
+## Evidence (`--seed 1`)
 
-**Fix.** Refuse any non-null graded settlement block in `processValueAddedBatch`
-(M2); stamp source herd identity on graded lots and use `lotSourceHerdIds` in
-`gradedLotSaleGate` (M2); persist batch `sourceHerdIds` for `finishedGoodSaleGate`
-(M1); add `gradedLotSettlementBlock` to `settle_specialty_contract` (H1). See
-[findings-and-fixes.md](findings-and-fixes.md).
+Probes: `probes/probe-06-no-double-mint.seed1.ts` →
+`probes/probe-06-no-double-mint.seed1.json`; `probes/probe-02-value-added.seed1.ts`;
+`probes/probe-03-postharvest.seed1.ts`.
 
-**Findings referenced:** H1 (High), M1, M2 (Medium). Pure id/value double-mint
-refusals pass.
+### Source cannot be reprocessed
+
+- Value-added: reprocessing `L-RAW-TOMATO` after full consume → `NOT_FOUND`
+  (`rawCode: UNKNOWN_ID`), probe 02.
+- Post-harvest: reprocessing the graded lot hits the engine refusal, surfaced as
+  `HARNESS_ERROR` because `ALREADY_GRADED` is unregistered (probe 03).
+- Re-running on the consumed raw id → `NOT_FOUND`.
+
+### Output cannot be re-sold as the original lot
+
+- Value-added output (`processed_canning`) cannot be fed back into a processing line:
+  `UNKNOWN_PRODUCT` (probe 02).
+- Full sale of the processed output via `sell_product` removes the lot; the second sale
+  returns `INSUFFICIENT_INVENTORY` (probe 06).
+- A graded corn lot settles once at `sell_spot` (`OK`, 97 kg, revenue 22,892 c), then
+  the lot is gone (probe 07).
+- Expired graded potato is refused at both `sell_direct` (`direct_local` → `EXPIRED_PRODUCT`)
+  and `sell_spot` (`EXPIRED_PRODUCT`); disposal then removes it (probe 06). No outlet
+  bypass was observed.
+
+### Suspected seam: "blocked graded output settles at a `finishedGoodSaleGate`-only outlet"
+
+**Not reproduced.** Every live sale/consumption outlet that calls `finishedGoodSaleGate`
+also calls `gradedLotSaleGate` either directly or through `lotSettlementGuard` (graded
+default true); the elevator ticket path calls `gradedLotSettlementBlock`. In probe 06 the
+expired graded lot was refused at both the direct channel and the eligibility-gated spot
+outlet. The only outlet we could not execute end-to-end is `settle_specialty_contract`
+(needs a programme contract) — its source path at
+`src/farmbench/tools/registry/markets-specialty.ts` calls `lotSettlementGuard` with
+`graded: true`, so the gate is present.
+
+### Provenance seam: source herd is lost once the source lot is deleted
+
+**Reproduced.** Probe 06 consumes a raw milk lot `L-RAW-MILK` carrying
+`sourceHerdId: 'H-001'` into cheese:
+
+- the output lot `VAL-LOT-VAL-cheese-0-1-1-0-1-1` carries `processedFromLotId` but no
+  `sourceHerdId`;
+- `lotSourceHerdIds(output, state.inventory)` returns `[]` once the source is gone;
+- `get_observation.lineage` reports the source/output pair but has no `sourceHerdIds`;
+- `finishedGoodSaleGate` and `gradedLotSaleGate` both return `null`.
+
+So the withdrawal check at sale cannot identify the herd and (for `processed_*`) treats
+empty lineage as clean. `processHarvestLot` has the same omission for graded output
+(`sourceLotId` is copied, `sourceHerdId` is not), and `gradedLotSaleGate` reads only
+`lot.sourceHerdId`. See finding F2.
+
+### Boundary code seam
+
+Probe 06 triggers:
+- zero-value lot → `process_value_added_batch` → `HARNESS_ERROR` (`NO_PROVENANCE`);
+- invalid unit lot → `process_harvest_lot` → `HARNESS_ERROR` (`INVALID_UNIT`);
+- contract-gated graded potato at `sell_spot` / `sell_direct` → `HARNESS_ERROR`
+  (`NO_CONTRACT`).
+
+All four codes are absent from `src/farmbench/tools/tool-codes.ts`; the dispatcher turns
+any unregistered code into `HARNESS_ERROR` (`dispatcher.ts` around line 1615) and records
+a harness fault. See finding F1.
+
+## What works
+
+- Source is gone after full consumption; reprocessing is impossible.
+- Output is a distinct product; it cannot be laundered back into raw input.
+- Full settlement removes the lot; repeat sale is refused (`INSUFFICIENT_INVENTORY`).
+- Expired graded lots are refused at direct and spot outlets and can be disposed.
+- Sale gate parity holds across all inspected outlets.
+
+## What is broken / missing for an AI agent
+
+1. Unregistered refusal codes turn valid refusals into `HARNESS_ERROR` (F1).
+2. Source-herd provenance is lost after the source lot is deleted; both gates and
+   observation lineage lose the herd link (F2).
+3. `process_value_added_batch` result omits the output lot id (F3).
+
+## Verdict
+
+**Core anti-double-mint invariants work. The provenance seam and boundary-code
+classification are real defects; the alleged `finishedGoodSaleGate`-only bypass is not
+present in the current tree.**
+

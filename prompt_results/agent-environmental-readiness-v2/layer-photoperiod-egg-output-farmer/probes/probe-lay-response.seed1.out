@@ -1,0 +1,46 @@
+{
+  "seed": "1",
+  "hermeticPulletDays": 126,
+  "lightSweepMultiplier": {
+    "8": 0,
+    "10": 0,
+    "12": 0.425,
+    "14": 0.85,
+    "16": 0.85,
+    "18": 0.85
+  },
+  "molt": {
+    "moltFactor": 0.15,
+    "moltRecoveryDays": 45,
+    "recoveredMoltDay": null,
+    "recoveredFactor": 0.878,
+    "shellQualityAfterRecovery": 98
+  },
+  "dailyAccrual": {
+    "fourteenHoursProductUnits": 38.69,
+    "eightHoursProductUnits": 0,
+    "difference": 38.69
+  },
+  "ageFactorSweep": [
+    {
+      "ageDays": 0,
+      "clockDay": 1,
+      "multiplier": 0
+    },
+    {
+      "ageDays": 126,
+      "clockDay": 127,
+      "multiplier": 0.85
+    },
+    {
+      "ageDays": 276,
+      "clockDay": 277,
+      "multiplier": 1
+    },
+    {
+      "ageDays": 526,
+      "clockDay": 162,
+      "multiplier": 0.722
+    }
+  ]
+}

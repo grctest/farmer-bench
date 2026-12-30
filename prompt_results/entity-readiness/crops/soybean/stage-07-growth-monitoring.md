@@ -1,48 +1,45 @@
-# Stage 7 - Growth and monitoring
+# Stage 7 — Growth and monitoring
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/crops.md#Crop development` makes growth GDD-driven, stage-gated and stress-limited;
-`lat.md/weather.md#Field weather` makes pollination timing shared with harvest.
-
-## Trace
-
-| Seam | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Stand creation | 1,200 GDD target, base 10, upper 30, no vernalization, predicted flowering stamped | `src/farmbench/engine/phenology.ts#createCropStand`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` |
-| GDD | Quarterly thermal time, 4 ticks/day, upper cap, no solar for day-neutral soybean | `phenology.ts#gddForDay`; `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` |
-| Effective GDD | Vernalization/photoperiod only for long-day stands; soybean passes through | `phenology.ts#effectiveGddForDay`, `#photoperiodFactor`; `agronomy.ts#photoperiodResponseClassForStand` |
-| Stage | 0/0.15/0.5/0.7/0.95 fractions of target | `phenology.ts#stageForGdd`, `#stageForStandGdd`, `#STAGE_GDD_FRACTIONS` |
-| Advance | Per-tick accumulator closes at Night into one daily record | `phenology.ts#advanceCropStandTick`; `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` |
-| Quality product | Weighted geometric mean of six channels; soybean weights 0.19/0.12/0.17/0.22/0.15/0.15 | `phenology.ts#dailyQualityProduct`, `#CROP_STRESS_WEIGHTS` |
-| Biological yield | Grows by GDD x sufficiency, capped at stand potential | `phenology.ts#advanceCropStandTick` |
-| Vernalization | Irrelevant for soybean (`vernalization_included: false`, no hours field) | `soybean.json`; `phenology.ts#vernalizationProgress` |
-| Pollination at flowering | Factor recorded per day and applied to growth; visible in status | `agronomy-field-weather.ts#canonicalPollinationFactor`; `src/farmbench/tools/registry/observability.ts#getFieldStatus` |
-| Kill gates | Frost/drown/hail/drought/heat ordered verdict | `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` |
-| Monitoring | Stage, emerged plants, predicted flowering (advisory), Ky water stress, ET, pollination/hive need, predicted harvest moisture | `observability.ts#getFieldStatus`; `src/farmbench/engine/observe-views.ts#harvestExplainView` |
+**Outcome:** functional (source-verified), with Low SB-05 (dead
+`advanceStandDayWithClimate` wrapper) and a note that the live stage ladder
+uses `grain_fill` (published as "pod fill").
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Stand advances with the 1,200 GDD requirement | Yes - catalog target through `createCropStand`, quarterly accumulation |
-| `advanceStandDayWithClimate` live | **No** - no caller; the live path is `advanceCropStandTick` (SOY-12) |
-| Vernalization irrelevant | Yes - not included on the soybean stand |
-| Daily quality stage-gated | Partially - the product itself is stage-independent, but pest susceptibility, heat rules and kill gates are stage-specific |
-| `get_field_status` publishes population, stage, flowering, stress, next tool | Population/establishment, stage, flowering projection, Ky + ET deficit, pollination/hive need and predicted moisture yes; shatter and storage heating are not in this tool (SOY-09) |
-| Pollination visible at flowering | Yes |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| `createCropStand` opens a soybean stand with 1,200-GDD target and 0.875 final stand | source-verified | `engine/phenology.ts#createCropStand`; `engine/crop-completion.ts`; `crop-zones.ts#plantZone` | pass |
+| `gddForDay` Celsius thermal time and `stageForGdd` thresholds (0.15/0.5/0.7/0.95) | source-verified | `engine/phenology.ts#gddForDay`, `#stageForGdd`, `#STAGE_GDD_FRACTIONS` | pass |
+| Live advancing path uses `advanceCropStandTick`; `advanceStandDayWithClimate` is test-only | source-verified | `engine/phenology.ts#advanceCropStandTick` (called from `agronomy.ts` / `crop-zone-commit.ts`); `#advanceStandDayWithClimate` | SB-05 |
+| `effectiveGddForDay`, `photoperiodFactor`, `solarGddModifier`; soybean is day-neutral (no photoperiod gating) | source-verified | `engine/phenology.ts#effectiveGddForDay`, `#photoperiodFactor`, `#solarGddModifier`; `engine/agronomy.ts#quarterlyCropGdd` | pass |
+| `vernalizationProgress` irrelevant for soybean (no vernalization) | source-verified | `crops/soybean.json` `vernalization_included: false`; `agronomy.ts` long-day gate only | pass |
+| Daily quality is a geometric product; flowering heat/pollination feed it | source-verified | `engine/phenology.ts#dailyQualityProduct`; `engine/agronomy.ts` quality fold | pass |
+| `get_field_status` publishes population, stage, predicted flowering, ET water stress, nitrogen sufficiency, harvest window and predicted moisture | source-verified | `tools/registry/observability.ts#getFieldStatus`; `fieldDecisionProjection`; `w3-read-tools.ts#predictedHarvestMoistureFor` | pass |
+| Light pollination visible at flowering | source-verified | `get_field_status` `pollination` block; `engine/bees.ts#pollinationSensitivity` | pass |
+| Next enabling tool published | source-verified | `observe-alerts.ts#fieldDecisionProjection`; field alerts; `get_replant_advice` | pass (per-alert/decision, not a single status field) |
 
-## Findings
+## End-to-end trace
 
-- **SOY-09 (Low)** - standing shatter and the 11% threshold are not on `get_field_status`.
-- **SOY-12 (Low)** - `advanceStandDayWithClimate` and `projectedAnthesisDayPercentiles` are orphan helpers.
-- **SOY-15 (Low)** - harvest pollination value is recomputed from harvest-day weather and current hives instead of the flowering-window record.
+- **Tools**: `get_field_status`, `get_zone_detail`, `get_observation`,
+  `get_crop_guide`, `get_replant_advice`, `scout_field`.
+- **Handler**: the agronomy tick calls `advanceCropStandTick` per field/zone,
+  deciding stage, GDD, quality, pollination, water stress and stand telemetry.
+- **Mutation**: `cropStand` fields persist (stage, gddAccrued, cumulative
+  quality, predictedFloweringDay, shatterPct, etDeficitFactor).
+- **Observation**: `get_field_status` reports stage/population/et-deficit/
+  waterStressKy/pollination/harvestDrydown. Decision projections and alerts
+  name the next enabling tool.
+- **Invariants**: `assertStateInvariants` checks crop stand numeric bounds and
+  per-field history.
 
-## Verdict
+## Notes
 
-Supported with gaps. The stand really advances and is stress-limited; monitoring covers the
-soybean decisions except late-season shatter and storage state, which read elsewhere.
+- `dailyQualityProduct` has no stage filter of its own; stage gating comes from
+  the stress inputs (flowering heat, pollination, ET) and `stageForStandGdd`.
+- `advanceStandDayWithClimate` is exported and cited by the prompt but only
+  tests call it; the live path is `advanceCropStandTick` (SB-05).
+- `get_field_status` does not publish a top-level `nextEnablingTool` for
+  soybean as it does for sorghum; enabling-tool guidance is carried by the
+  observation alerts and `fieldDecisionProjection`. This is a presentation
+  difference rather than a missing loop.
+

@@ -1,49 +1,83 @@
-# Stage 5 — Reachability
+# Stage 5 — Reachability and second season
 
-**Verdict: Partially functional.** Enrollment, verification, settlement, cancellation and a status read are all exposed and reachable from the opening. `programsToolEntries` exposes season enrollment + cancellation, with verification in the sibling `advancedSystemsToolEntries`. The top finding is the **annual enrollment tool that bypasses the guards the season path enforces** and enrolls despite failed evidence (EC-01, Medium).
+## Scope
 
-## Intent from the design docs (source-verified)
+`programsToolEntries` exposes enrollment and verification with enabling tools
+and deadlines; a second season re-enrolls without carrying payment forward.
 
-`lat.md/tool-catalog.md` lists `programsToolEntries` for programs and `advancedSystemsToolEntries` for "negotiation, options, ecosystem markets and supply shocks". `lat.md/marketing-channels.md#Ecosystem markets` says the one-year term makes settlement reachable in a season. `lat.md/tools.md#Agent tools#Observations` requires alerts/onboarding hints to name real enabling tools.
+## Verdict
+
+**Reachable at source level, with Medium observability and validation defects.**
+All six tools are registered, provider-visible and admitted in every phase with
+no domain prerequisite. Program discovery and prices are in the observation
+catalogue. Record-level next-step guidance is wrong (always points at
+`settle_ecosystem_credits`) and the season enrollment path has an undocumented
+ordering requirement. A second season re-enrolls with a new start year.
 
 ## Evidence matrix
 
-| Item | Public tool / action + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state + invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Status read | `get_ecosystem_markets` (read-only, phase `*`) | advanced-systems order 117 | `ecosystemTool` | none | — | — | per-record `navCents`, `pendingClawbackCents`, totals | read-only | `advanced-systems.ts#ecosystemTool` (L307-350) | source-verified |
-| Enroll (season) | `enroll_ecosystem_market_season` — `programId`, `fieldId`, `cropId`, `practice`, `acres`, `recordId`, `measurementUncertaintyPct` | `programsToolEntries` order 24.4, phase `M/A/E`; provider-visible | season handler | **checks** CRP, field/practice eligibility, duplicate, stacking; 1-year term | — | record + fee | result | fee post | `programs.ts#enroll_ecosystem_market_season` (L1512-1710) | source-verified |
-| Enroll (annual) | `enroll_ecosystem_market` — `programId`, `fieldId`, `cropId`, `practice`, `acres`, `loggedActions`, `recordId`, `measurementUncertaintyPct` | `advancedSystemsToolEntries` order 123, phase `*`; provider-visible | `enrollEcosystemTool` | **only** field-exists + CRP checks; catalog 3–5y term; enrolls with `pendingEvidence` | — | record + fee | result | fee post | `advanced-systems.ts#enrollEcosystemTool` (L2043-2193) | source-verified |
-| Verify | `verify_ecosystem_credits` — `recordId` required, `field_id`, `loggedActions`, `practice` | order 124, phase `*` | `verifyEcosystemTool` | verified record + one-year credits | — | record | result reasons | no cash | `advanced-systems.ts#verifyEcosystemTool` (L2195-2292) | source-verified |
-| Settle | `settle_ecosystem_credits` — `recordId` (schema key present) | order 125, phase `*` | `settleEcosystemTool` | settlement marker | two Night sweeps (see stage 3) | record + once-key | notice | cash/other_income | `advanced-systems.ts#settleEcosystemTool` (L2294-2396) | source-verified |
-| Cancel | `cancel_ecosystem_enrollment` — `recordId`, `reversalPct` | programs order 24.5, phase `M/A/E` | cancel handler | cancels + clawback | none | record | result | fine post | `programs.ts#cancel_ecosystem_enrollment` (L1712-1838) | source-verified |
-| Deadlines / expiry | engine-side | Night via `sweepComplianceFilings:321` + financial lifecycle | `expireEcosystemRecordsForState` | expires at term end, auto-settles | yes | status `expired`, marker | `ECOSYSTEM_RECORD_EXPIRED`, `ECOSYSTEM_CREDITS_SETTLED` | once-key | `ecosystem-markets.ts#expireEcosystemRecordsForState` (L834-928) | source-verified |
-| Opportunity / observation | `get_profit_levers`, `get_observation` | read-only | `sell_ecosystem_credits` lever, ecosystem slice | none | — | — | enabling hints | — | `profit-opportunities.ts:360,646`, `observe-views.ts:1803-1821` | source-verified |
+| Gate | Public tool / action | Exact schema keys | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Source | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Discover programs | `get_observation` / `get_ecosystem_markets` | none | registry 1; phase `*`; readOnly | n/a | none | n/a | `records` returned verbatim | `catalogues.ecosystemPrograms` (`observe-views.ts:123`) and `ecosystem` slice (`:2673`) | none | `observe.ts:558` | source-verified |
+| Season enrollment | `enroll_ecosystem_market_season` | `programId`, `field_id`, `crop_id`, `practice`, `acres`, `recordId`, `measurementUncertaintyPct` | registry 1; phase `M/A/E` | `programs.ts:1518` | `ecosystemEnrollmentRecordForSeason` (`:638`), `ecosystemFieldPracticeEligible`, `ecosystemEnrollmentGuards` | n/a | record in `state.ecosystemMarkets` + `nextRecordSequence` | return `data.record`; `contractYears:1` | registry fee `professional_fees`/`cash` | `programs.ts:1518–1699` | source-verified |
+| Annual enrollment | `enroll_ecosystem_market` | `program_id`, `field_id`, `crop_id`, `practice`, `acres`, `logged_actions`, `recordId`, `measurementUncertaintyPct` | registry 1; phase `*` | `advanced-systems.ts:2089` | `ecosystemEnrollmentRecord` (`:188`) + guards | n/a | same | `pendingEvidence` for missing practice; `ignoredArgs` | registry fee | `advanced-systems.ts:2089–2294` | source-verified |
+| Verify | `verify_ecosystem_credits` | `recordId` (required), `field_id`, `loggedActions`, `practice` | registry 1; phase `*` | `advanced-systems.ts:2299` | `verifyEcosystemCreditsFromState` | explicit | status/credits/last-verification fields | `REJECTED` with reasons | none (NAV only) | `advanced-systems.ts:2299–2396` | source-verified |
+| Settle | `settle_ecosystem_credits` | `record_id` | registry 1; phase `*` | `advanced-systems.ts:2398` | once-key ledger posting + marker | Night auto-settle as fallback | `settledYearIndex`/`settledDay` | `OK` paymentCents | `cash`/`other_income` | `advanced-systems.ts:2398–2505` | source-verified |
+| Cancel | `cancel_ecosystem_enrollment` | `record_id`, `programId`, `reversal_pct` | registry 1; phase `M/A/E` | `programs.ts:1701` | clawback + status cancelled | n/a | marker | `clawbackCents` | fines/cash/AP | `programs.ts:1701–1820` | source-verified |
+| Deadlines | `namedDeadlines` | n/a | observation | n/a | `ecosystem_contract_end` for every non-expired/non-cancelled record (`observe-alerts.ts:1256–1275`) | n/a | reads `endsYearIndex`/`endsDay` | deadline with `enablingTool: settle_ecosystem_credits` | n/a | `observe-alerts.ts:1256` | source-verified |
+| Second season | both enroll tools | same | same | same | `ecosystemStackingConflict`/`ecosystemEnrollmentDuplicate` compare `startedYearIndex === yearIndex` | n/a | new `startedYearIndex = clock.yearIndex` | allowed | new fee, new once-key | `ecosystem-markets.ts:398–470` | source-verified |
 
-## Full trace (source-verified)
+## Full trace
 
-1. **One registry entry per name.** `get_ecosystem_markets`, `enroll_ecosystem_market`, `verify_ecosystem_credits`, `settle_ecosystem_credits` appear only in `advanced-systems.ts`; `enroll_ecosystem_market_season` and `cancel_ecosystem_enrollment` only in `programs.ts`. No placeholder/shadow entry. `TOOL_BY_NAME` (`tools/registry.ts`) throws on duplicate names at construction.
-2. **Availability from the opening.** None of the ecosystem tools declares `placeholder`, `agentSafe:false`, `prerequisite` or a restricting `available` predicate, and `ecosystem_markets` is not a domain in `activeDomains` (`active-domains.ts:11-35`). `providerVisibleTools()` (L968) exposes all of them; `availableToolsForState` (L1054) admits them in their declared phases.
-3. **Schema parity.** `recordId` is present in the committed arg-key table for `settle_ecosystem_credits` and `cancel_ecosystem_enrollment` (`tools/input-schema-fallbacks.json`), and the season tool's `recordId`/`measurementUncertaintyPct` are declared honoured (`input-schema-fallbacks.ts:526-533`). See "Resolved" below.
-4. **Second season.** Field-year guards key on `startedYearIndex === state.clock.yearIndex` (`ecosystem-markets.ts:324-351`), so a new year's enrollment is not a conflict. Settlement once-key includes the year (`ecosystemSettlementOnceKey`, L457-472), so a year-1 payment does not suppress a year-2 payment. A short-term record settles or expires at day-of-enrollment in the following year; within a 365-day run the explicit `settle_ecosystem_credits` is the reachable payment (the annual tool's catalog term is beyond the horizon — a further reason to prefer the season tool).
-5. **Recovery.** Rejection codes are specific: `PROGRAM_CONFLICT`, `ALREADY_ENROLLED`, `FIELD_PRACTICE_INELIGIBLE`, `INSUFFICIENT_FUNDS` (with `enablingTool: borrow_operating_line`), `UNKNOWN_RECORD`, `NOT_VERIFIED`, `ALREADY_SETTLED`, `NOTHING_TO_SETTLE`, `REJECTED` + reasons. Non-destructive: rejections return the unchanged state.
+1. **Exposure.** `providerVisibleTools` returns six ecosystem tools, each a
+   single registry entry with no `placeholder`, no `agentSafe:false`, and no
+   `available`/`prerequisite` predicate (`registry.ts:1006`, `:1092`).
+   `programsToolEntries` holds the season enrollment and cancel tools; the
+   annual enrollment, verify, settle and read live in `advancedSystemsToolEntries`.
+   The prompt's expectation that `programsToolEntries` itself exposes
+   verification does not match the current module split, but the capability is
+   exposed through the registry.
+2. **Discovery and prerequisites.** `get_observation` carries the full program
+   catalogue (id, practice, eligible crops, credit rate, price, fee,
+   `enablingTool: enroll_ecosystem_market`). A season enrollment is refused
+   unless the practice is already backed by a completed work order and an
+   agent-filed log (F10). The annual tool does not require that ordering; the
+   agent can enroll first and perform the practice before verifying.
+3. **Verification.** The verify tool binds `field_id`/`loggedActions` to the
+   operations log; see stage 2. It is admitted in all phases with only
+   `recordId` required in the schema.
+4. **Settlement and deadline.** `settle_ecosystem_credits` is the explicit
+   cash path; both Night sweeps auto-settle at term end. `namedDeadlines`
+   surfaces `ecosystem_contract_end` for every active/rejected record, always
+   pointing at `settle_ecosystem_credits` even when the record is not verified
+   (F3).
+5. **Second season.** Enrollment records carry `startedYearIndex`; the guards
+   scope duplicates/stacking to the current start year, so a year-1 enrollment
+   creates a new record with a new id and fee and receives its own settlement
+   once-key. Old settled records remain excluded from NAV. Cross-year overlap
+   is not guarded (F5).
 
-## Resolved item (do not re-report)
+## Gaps
 
-- **`recordId` missing from settle/cancel provider schema** (older v6 finding) — resolved at current source. `tools/input-schema-fallbacks.json` lists `recordId` for both `settle_ecosystem_credits` and `cancel_ecosystem_enrollment`, and `TOOL_ARG_KEYS_BY_NAME` merges `raw.tools` (`input-schema-fallbacks.ts:297-313`). Not re-reported as open.
+- **F3 (Medium):** record-level `enablingTool` in the observation slice and in
+  `namedDeadlines` is unconditionally `settle_ecosystem_credits`; for
+  `enrolled`/`pending`/`rejected` records the next step is verify or re-enroll,
+  and the suggested tool returns `NOT_VERIFIED`. Required practice actions are
+  also never disclosed; only an attempted verify returns
+  `missing_practice_action:*`.
+- **F4 (Medium):** the annual enrollment handler filters eligibility reasons
+  down to `no_field`/`unknown_field`, so `acres_exceed_field` and missing
+  practice become `pendingEvidence` and the record is created and charged; it
+  can never verify. The season handler refuses all eligibility failures.
+- **F10 (Low):** the season enrollment requires practice evidence before
+  enrollment (`eligibility.ok`), while the annual path does not; the 365-day
+  catalogue's `enablingTool` points at the annual tool and neither description
+  documents the season ordering.
+- **F5 (Medium):** a second season can overlap an active prior-year record and
+  both can verify/settle in the same year.
 
-## Open findings
+## Confidence
 
-**EC-01 (Medium, top): annual enrollment bypasses the guards.** `advanced-systems.ts#enrollEcosystemTool` (L2087-2105) checks only the CRP conflict before `allocateEcosystemRecordId`. It never calls `ecosystemEnrollmentDuplicate` or `ecosystemStackingConflict`, both of which the season tool enforces (`programs.ts:1588-1622`). It also filters eligibility reasons to `no_field`/`unknown_field` (L2077-2086), so `acres_exceed_field`, missing practice actions and practice mismatches are returned as `pendingEvidence` while the record is still enrolled and the fee charged. Two records can occupy one field-year and both pay a registry fee; acres larger than the field create a record that can never verify (`ecosystemEvidenceValid` rejects `record.acres > field.acres`, L253). Fix/regressions: `findings-and-fixes.md#EC-01`.
-
-**EC-06 (Low): readiness drift in observation/opportunity.** `observe-views.ts:1803-1813` hardcodes `enablingTool: 'settle_ecosystem_credits'` for every record (an enrolled/rejected record is pointed at a tool that answers `NOT_VERIFIED`; a settled one answers `ALREADY_SETTLED`), and `profit-opportunities.ts:646-650` still advertises `sell_ecosystem_credits` for a settled-but-verified record. Fix/regressions: `findings-and-fixes.md#EC-06`.
-
-**EC-07 (Low): `loggedActions` accepted then discarded.** `enrollEcosystemTool` reads caller `loggedActions` (`advanced-systems.ts:2066-2070`) and passes it to `ecosystemFieldPracticeEligible`, whose input type declares `loggedActions?` but whose body never reads it (`ecosystem-markets.ts:279-312`). The tool's `ignoredArgs` echoes only `recordId` (L2186-2188), so a caller believes the actions counted when they did not. Fix/regressions: `findings-and-fixes.md#EC-07`.
-
-## Gate assessment
-
-- **Exposed/Reachable/Executed:** pass for all five public tools and the Night expiry.
-- **Effective:** partial — the season path is guarded, the annual path is not (EC-01).
-- **Observable/recoverable:** partial — codes are specific and non-destructive, but hints are status-blind (EC-06) and one arg is silently dropped (EC-07).
-- **Settled/durable & repeatable:** pass — once-key is year-scoped, so a second season re-enrolls without carrying payment forward; no harness crash path was found in source.
-
-**Evidence class:** all rows source-verified; no runtime probe.
+`source-verified` for registration, phases, schemas, handler wiring and
+deadline/observation outputs. Fixed-seed 365-day terminal-state reachability
+was not runtime-probed.

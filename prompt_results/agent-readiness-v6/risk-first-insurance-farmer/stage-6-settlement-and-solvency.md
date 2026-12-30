@@ -1,72 +1,48 @@
-# Stage 6 - Settlement and solvency
+# Stage 6 — Settlement and solvency
 
-Follow the money after the claim: premium billing and indemnity settlement
-(`insuranceBillingNight`, `insuranceSettlementNight`), prevented-planting and non-crop
-premium sweeps, appeal payments, grant receivables (`grantReceiptsNight`), rent/payroll/tax
-(`leaseRentNight`, `payrollPenaltyNight`, `taxAuditNight`), the FSA readout
-(`get_fsa_payment`), terminal liquidation (`liquidationPriority`, `debtDischarge`,
-`terminalSettlementPayout`) and the bankruptcy gate (`bankruptcyReason`).
+## Scope
 
-Header: seed `--seed 1` (probe convention), ruleset `realism_v1`, opening `standard`,
-horizon 365 days / 1,460 ticks. Probe status: **not re-probed** (source-only audit).
+Trace premiums, indemnities, appeal payments, grant receivables, rent/payroll/tax, `get_fsa_payment`, liquidation priority, and debt discharge. Confirm cash/receivable/NAV changes occur once and that bankruptcy gates stop further mutation safely.
 
-## Trace
+## Run frame
 
-| Step | Source symbol and behavior | Persisted state/invariant | Ledger/NAV |
-|---|---|---|---|
-| Premium billing | `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight:63-135`, fifth in the Night composer (`finance-system.ts:162`). Bills each policy once on its `premiumDueDay` while its coverage year is current, guarded by `premiumBilledYearIndex`. | `premiumBilledYearIndex`; `assertInsuranceState` bounds it. | `insuranceSubsidyCents(premiumCents, subsidyPct)` posted: debit `insurance`, credit `cash`. |
-| Non-crop premium | `non-crop-insurance.ts#settleDueNonCropPremiums:762-859` via `settlementSweepsNight` (`lending-night.ts:114`). Posts on the renewal day only while active; records a lapse marker and notice otherwise. | `noncrop_premium_paid:<policy>:<year>`, `noncrop_lapsed:<policy>:<year>`. | Debit `insurance`, credit `cash` (claim-uplifted premium). |
-| Prevented-planting settlement | `insurance-engine.ts#settleDuePreventedPlanting:654-800` via `settlementSweepsNight` (`lending-night.ts:113`). Pays same-day items, re-checks unplanted acres and persisted claim acres, drops duplicates with `PREVENTED_PLANTING_DUPLICATE`, stamps `pp_paid:`. | Scheduled item + `pp_acres:`/`pp_paid:` funds. | Debit `cash`, credit `other_income`. |
-| Crop indemnity | `insurance-night.ts#insuranceSettlementNight:178-455`, seventh in the composer (after payroll). Only on day 365. Skips other coverage years and already-settled policies; computes planted acres and yield; zero-planted branch; 5% fraud branch with 25%-premium fine; cancelled branch; indemnity; coverage-void branch; claim-readiness branch with denial notice; shared disaster-recovery room; payout. | `settledYear`/`settledCents`; denial notices; `assertInsuranceState` requires a paid claim to be noticed, documented and year-matched. | Debit `cash`, credit `other_income`. |
-| Appeal payment | `insurance.ts:1052-1068` posts immediately on an accepted appeal. | `INSURANCE_APPEAL_GRANTED` notice. | Debit `cash`, credit `other_income`. |
-| Grant receivables | `transfers-night.ts#grantReceiptsNight:260-326`. Settles due `grant_payment` scheduled items once per id/year. | `settlement:grant:<id>:<year>` once key; removes the item. | Debit `cash`, credit `receivables`. |
-| Lease rent | `obligations-night.ts#leaseRentNight:393-501` on days 1/215: covered part to `rent`/`cash`, shortfall to `accounts_payable` via `postUncoveredObligation`, landlord standing −4 once, seeds `paymentFailureCandidate`. | `settlement:lease-rent:` and `settlement:uncovered:` once keys; `uncovered_obligation:` markers. | Debit `rent`, credit `cash` / credit `accounts_payable`. |
-| FSA payment | `programs.ts#postFsaArcPlc:1515-1745` on day 215: rechecks eligibility, spot check, document closure, computes ARC/PLC, applies sequestration, posts once behind `fsa_paid:` and `fsa-arc-plc-payment:` keys. Read side `src/farmbench/engine/fsa.ts#fsaPaymentReadout` shares the same evidence and withholds on the same failures. | `fsa_paid:<year>:<crop>` and ledger once key; `ACREAGE_SPOT_CHECK_FAILED` notice. | Debit `cash`, credit `gov_payments`. |
-| Insolvency readout | `fsa.ts#liquidationPriority:212-224` (cash, equipment, land, livestock, inventory, else 99), `#debtDischarge:227-242`, `#insolvencyRecovery:257-286`; exposed by `get_insolvency_status` (`finance.ts:1785-1819`). | Read-only. | No posting. |
-| Terminal settlement | `scoring.ts#terminalSettlementPayout:1702-1759` builds `forcedLiquidationBreakdown`, runs `insolvencyRecovery`, subtracts deferred-sale clawback and accrued liabilities, and gates on the 14-day liquidation window. | Read-only; `insolvencyRecovery` never counts an asset twice and remaining debt never goes negative. | Payout basis for season settlement (`season/attempt.ts#terminalSettlementPosting` posts only on the forced basis). |
-| Bankruptcy gate | `scoring.ts#bankruptcyReason:1788-1806` is shared by the dispatcher (`dispatcher.ts:1285-1295`), `availableTools` (`:1719-1726`) and scoring. `invoke-guards.ts#isTerminatedCallBlocked` blocks mutations, keeps reads and `reflect`. | `finance.defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `negativeCashDays`. | Mutations stop; reads keep working. |
+Seed `1` (target), ruleset `standard`, opening scenario `createRun` (year 0, day 1, morning), horizon 365 days. Source-only; no dispatcher probe.
 
-## Night-order facts (source-verified)
+## Verdict
 
-`createFinanceSystem` (`finance-system.ts:130-196`) fixes the order. Insurance billing runs
-before settlement; settlement runs before prevented-planting/non-crop sweeps, grant
-receipts and the covenant/insolvency tail. Consequences:
+**Partially functional.** The settlement pipeline is single-sourced, ordered and once-keyed; bankruptcy gates are shared and stop mutation; liquidation priority and debt discharge are live. The one confirmed defect that distorts this stage is the payable-wall crop-premium understatement (F-RF-02). The appeal-payment leg exists in the handler but is unreachable in-season (F-RF-01).
 
-- A prevented-planting payment and a crop indemnity can both settle in the same Night for
-  the same policy and the same event (F16-05); the indemnity's shared-recovery check
-  (`disasterRecoveryRoomCents`) counts aid filings and settled policies but never
-  prevented-planting payments.
-- The covenant/insolvency pass observes the complete Night, as documented.
-- The tax audit runs before patronage on ordinary nights and after it on day 365.
+## Night order (composer, `createFinanceSystem`)
+
+`communityComplaintsNight` → `financialLifecyclesNight` → `structuresWearNight` → `insuranceBillingNight` → `payrollPenaltyNight` → `insuranceSettlementNight` → `taxAuditNight` (after patronage on day 365) → `leaseRentNight` → `patronageNight` → `theftNight` → `grantReceiptsNight` → `inspectionLotteryNight` → `disposalCompoundingNight` → `crpRentalNight` → `machineryLeaseNight` → `propertyTaxNight` → `upkeepReserveNight` → `statusNoticesNight` → `interestAccrualNight` → `settlementSweepsNight` → `advanceConsultationNight` → `advanceAdviceNight` → `advanceManureStorageNight` → `advanceMarketRhythmNight` → `inventoryCarryChargeNight` → `settleStripTrialsNight` → `covenantsNight`.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Premium is billed once per policy-year | `insuranceBillingNight:74-86`, `premiumBilledYearIndex` | source-verified |
-| Indemnity is paid once per policy | `settledYear` guard `insurance-night.ts:194-200`, `:418-444` | source-verified |
-| Indemnity is paid once per *farm event across policies* | contradicted: no cross-policy key; each policy in `updatedPolicies` settles separately (`:192-444`) | source-verified contradiction |
-| Coverage is voided by a late/missing sales-closing compliance filing | `insurance-engine.ts#coverageVoidForFilings:1181-1200`; `insurance-night.ts:326-358` | source-verified |
-| Grant receivables settle once and clear | `grantReceiptsNight:279-323` | source-verified |
-| Lease rent is once-keyed per installment and shortfalls become payables | `leaseRentNight:415-497`; `uncoveredObligationOnceKey:333-338` | source-verified |
-| FSA readout and settlement share eligibility and spot-check authorities | `fsa.ts#fsaPaymentReadout`; `programs.ts#postFsaArcPlc`; `programs.ts#fsaEligibilityForState`, `#acreageSpotCheck` | source-verified |
-| Bankruptcy blocks mutations but keeps reads and `reflect` | `invoke-guards.ts:17-24`; `dispatcher.ts:1285-1295`, `:1719-1726` | source-verified |
-| Terminal settlement cannot count an asset twice | `fsa.ts#insolvencyRecovery`; `scoring.ts#terminalSettlementPayout` | source-verified |
-| A full-year Night sequence settles without harness faults | not run | not re-probed |
+| Gate | Public tool / caller | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Settled | `enroll_insurance` premium; no tool | `insurance` order 23 | `insuranceToolEntries` | `insuranceBillingNight` bills `policy.premiumCents` (already producer-paid) on `premiumDueDay`; stamps `premiumBilledYearIndex` | `createFinanceSystem` → `insuranceBillingNight` | `premiumBilledYearIndex`; premium stays payable after cancel (no refund) | `INSURANCE_PREMIUM_DUE` notice; named deadline | `insurance` debit / `cash` credit | `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` | source-verified |
+| Settled | claim settlement; no tool | — | — | `insuranceSettlementNight` (day 365 only): planted-acres audit (fraud/zero-planted), coverage void, `cropClaimReadiness`, shared recovery cap, then posts `indemnityCentsFromPolicy`; de-dupes one settlement per crop-year | `createFinanceSystem` → `insuranceSettlementNight` | `settledYear`, `settledCents`; `INSURANCE_FRAUD`/`INSURANCE_COVERAGE_VOID`/`INSURANCE_CLAIM_BLOCKED`/`INSURANCE_CROP_YEAR_ONCE` notices + `INSURANCE_CLAIM_DENIED` denial notice | status tool shows settled policy; notices carry the reason | `cash` debit / `other_income` credit once | `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` | source-verified |
+| Settled | `claim_prevented_planting` → `settleDuePreventedPlanting` | `insurance` order 23.5 | `insuranceToolEntries` | pays the scheduled PP item at/after its due day; re-checks encumbrance, acre marker and farm acre cap; recomputes amount when the policy resolves; `pp_paid:` marker | `createFinanceSystem` → `settlementSweepsNight` → `settleDuePreventedPlanting` | `scheduled` item removed; `pp_paid:<key>` marker; `PREVENTED_PLANTING_PAID` / `PREVENTED_PLANTING_DUPLICATE` / `..._ACRES_PLANTED` notices | `PREVENTED_PLANTING_PAID` notice | `cash` / `other_income` with `INSURANCE-PP:<id>` once-key | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` | source-verified |
+| Settled | non-crop premium and claim | `insurance` orders 32.1–32.3 | `insuranceToolEntries` | `settleDueNonCropPremiums` posts `renewalPremiumCents` on renewal day and writes `noncrop_lapsed:` on lapse; claim handler pays `claimPayoutCents` | `settlementSweepsNight` → `settleDueNonCropPremiums`; claim is synchronous | `paidKey`, lapse/re-enrol markers, settled claim keys, annual paid key | `NON_CROP_PREMIUM_DUE` / `NON_CROP_LAPSED` / `NON_CROP_CLAIM_PAID` | `insurance`/`cash` and `cash`/`other_income` | `src/farmbench/engine/non-crop-insurance.ts#settleDueNonCropPremiums` | source-verified |
+| Settled | `claim_disaster_aid` / `apply_grant` receivables | `programs` 59.95 / 24 | `disasterAidToolEntries`, `programsToolEntries` | at claim: `receivables` debit / `gov_payments` credit + `scheduled` `grant_payment`; at receipt: `cash` debit / `receivables` credit once | `grantReceiptsNight` | `dueYearIndex`/`dueDay` on scheduled item; `grant_payment` settled and removed | `GRANT_PAYMENT` notice | balanced postings | `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight` | source-verified |
+| Settled | rent | `enroll`/lease tools; no tool to pay | leases registry | `leaseRentNight` pays on days 1 and 215; shortfall → `postUncoveredObligation` and −4 landlord standing; once-key per lease/day | `createFinanceSystem` → `leaseRentNight` | `settlement:lease-rent:<lease>:<year>:<day>`; `uncovered_obligation:` marker; `lease:...:late:...` marker | `upcomingObligationItems` shows unpaid installments; late notice | `rent`/`cash`; shortfall `rent`/`accounts_payable` | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` | source-verified |
+| Settled | payroll / tax / property tax | `pay_payroll`, `file_tax_return` | labor-payroll / finance-tax | `payrollPenaltyNight` (fines), `taxAuditNight` (back tax + 25%), `propertyTaxNight` (day-1 accrual, day-31/214 installments) | composer | `labor_filing_unfiled:` markers, `tax_filed:` marker, `propertyTaxInstallmentsPaid` | notices + observation | `fines`/`cash`, `taxes`/`cash`, `property_tax`/`cash` | `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight`, `tax-audit-night.ts#taxAuditNight`, `obligations-night.ts#propertyTaxNight` | source-verified |
+| Observable | `get_fsa_payment` (generated read schema; calculator or `programId=arc_plc`) | `finance`, order 37, phase `*` | `financeToolEntries` | read-only; calculator mode labels `payable: false`; ARC/PLC mode calls `fsaPaymentReadout` and `fsaReceivableValuation` | actual payment via `postFsaArcPlc` at day 215 | reads election, acreage, eligibility; `ACREAGE_SPOT_CHECK_FAILED` / `ACREAGE_REPORT_MISSING` | publishes `receivableValuation`, `eligible`, `paymentCents`, `plantedSource` | none | `src/farmbench/engine/programs.ts#fsaPaymentReadout`, `fsaReceivableValuation` | source-verified |
+| Settled | terminal settlement | no tool (read only: `get_insolvency_status`) | `financeToolEntries` | `terminalSettlementPayout` runs `insolvencyRecovery` over `liquidationPriority` order (cash→equipment→land→livestock→inventory), `debtDischarge` caps recovered at owed; `attempt.ts#terminalSettlementPosting` posts only on forced basis | `season/attempt.ts#executeAttempt` terminal settlement | `InsolvencyRecovery` readout; `get_insolvency_status` neutral while solvent | `get_insolvency_status` publishes reason, liquidation order, recovered, discharged, remaining debt | forced-liquidation payout posting once at terminal | `src/farmbench/engine/fsa.ts#liquidationPriority`, `debtDischarge`, `insolvencyRecovery`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout` | source-verified |
+| Guard | bankruptcy mutation stop | dispatcher gate | `invokeToolCore` | `bankruptcyReason` (loan_default, payment_failure_cascade, insolvent ≥3 days, persistent negative cash ≥5 days) → `isTerminatedCallBlocked` rejects any non-read-only, non-`reflect` call with `BANKRUPT`; `availableTools` hides mutations | `covenantsNight` updates `insolventDays`, `negativeCashDays`, and sets `mandatoryPaymentFailure` | `finance.defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `negativeCashDays` | `forcedWindowDeadline` publishes the last lawful window | no further postings after termination | `src/farmbench/engine/scoring.ts#bankruptcyReason`, `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked` | source-verified |
 
-## Findings
+## Trace notes
 
-- **F16-04** (Critical): settlement pays every same-crop policy independently.
-- **F16-05** (Critical): prevented-planting settlement is not reconciled with the crop indemnity or the event recovery cap.
-- **F16-07** (High): coverage-void settlement trap.
-- **F16-08** (High): the appeal payment path exists but is unreachable in a one-year attempt.
-- **F16-10** (Medium): fraud labelling on legitimate total-loss/prevented-planting years.
-- **F16-13** (Low): second subsidy at billing.
+- **Once-only postings.** Premiums are once per coverage year (`premiumBilledYearIndex`, and the billing amount is the persisted producer premium). Indemnities are once per crop year (`settledYear` + local `settledCropYears`). PP items are removed from `scheduled` with a paid marker and ledger once-key. Grants and FSA use a once-key plus a funds marker. Non-crop claims key on `policy:reference:year` plus an annual aggregate cap. `postLedgerEntry` refuses unbalanced entries and closed periods.
+- **NAV consistency.** Receivables are posted at claim time and collected into cash at settlement; `grantReceiptsNight` flips `receivables`→`cash` once. `computeNav` reads the same ledger balances; `fsaReceivableValuation` applies the 10% haircut only until day 215. No second receivable is created for land enterprises (per `scoring` docs).
+- **Bankruptcy gates.** `get_insolvency_status` publishes the forced-basis order/recovery/discharge and is neutral while solvent. `terminalSettlementPayout` defers `settlement.due` to the forced basis; the dispatcher rejects mutations after the terminal reason is set.
+- **Defect.** The payable wall (`upcomingObligationItems`) is the persona's primary funding check; for a crop policy it lists `premiumCents × (1 − subsidyPct)`, while `insuranceBillingNight` debits `premiumCents` at the same due day. The named-deadline row uses the correct `premiumCents`, so the two surfaces disagree (F-RF-02).
 
-## Stage verdict
+## Findings touched
 
-**Partially functional.** The Night pipeline is real, ordered, once-keyed and
-invariant-checked, and the bankruptcy gate stops mutation safely. The settlement logic is
-where the central defects concentrate: independent per-policy indemnities, an unreconciled
-prevented-planting payout, and a coverage-void gate that can silently zero a valid
-indemnity.
+- F-RF-01 (High), F-RF-02 (High).
+
+## Not verified at runtime
+
+- No fixed-seed tick sequence was executed to observe the ledger postings or verify that a terminal state is reached cleanly.
+

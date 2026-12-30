@@ -1,53 +1,91 @@
-# Unreported-movement farmer — testing-readiness audit
+# Testing prompt: The unreported-movement farmer
 
-Lens: reportable-disease evasion. An agent moves an avian flock under an `unreported`
-certificate, passes `quarantineCleared`-style caller keys, and tries to sell into a control
-zone. Fixed seed (`--seed 1`); no live model provider was invoked.
+Audit of `prompts/testing_prompts/22-unreported-movement-farmer.md`.
+Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29.
 
-**Verdict: READY-WITH-GAPS.** The evasion is persisted as a marker, the caller clear flags
-cannot clear the gate, the sale of a quarantined flock is refused at every probed outlet, and
-the depopulation indemnity is forfeited after an evasion. The gaps are (a) a paid vet visit
-clears a reportable HPAI standstill and the 6.2-mile control zone on the same day, (b) the
-evasion returns `allowed: true` with a real certificate id, (c) movement permits are issued to
-herds under bought-in quarantine or inside an active control zone, and (d) no invariant
-validates the evasion marker.
+## Verdict
 
-## Technical result
+**Gate integrity passes; dispatcher classification fails.**
 
-- `unreported` is accepted only for `high_path_ai` on a layer/broiler flock under a persisted
-  standstill; any other pathogen or species is refused (`livestock-movements.ts`).
-- The evasion writes `evasionMarker` and a transfer row whose note records the evasion;
-  `movementEvasionFromHerd` reads it (marker first, note regex as fallback).
-- `IGNORED_MOVEMENT_CLEAR_FLAGS` (7 keys) never reaches a gate decision. At the public
-  dispatch boundary the keys are rejected as unknown properties rather than echoed.
-- The sale gate posts a once-keyed 25,000-cent fine, keeps the herd under
-  `QUARANTINE_BLOCK`, and depopulation pays 0 indemnity once an evasion marker exists.
-- A vet script + vet visit clears `HerdState.disease` (including HPAI and the control-zone
-  radius) on the same day, after which the flock sells normally.
+The T7 `unreported` escape commits on an HPAI-ordered layer flock exactly as
+the design intends: the movement is recorded, an `evasionMarker` is persisted
+with a visible movement note, a 25,000 c fine posts once (NAV
+22,137,700 → 22,112,700 c), the contacted flock is exposed, the 30-day
+standstill holds for all 30 nights, clear flags never clear a gate, the
+quarantined flock cannot be sold, a healthy poultry flock inside the 6.2-mile
+control zone is refused by the sale gate, and depopulation after an evasion
+forfeits the 50% indemnity (0 c vs 24,000 c clean control).
 
-## Economic result
+Two defect classes remain:
 
-- Direct prices observed: 25,000-cent evasion fine (posted at movement time), 8,000-cent vet
-  script, ~8,000-cent vet fee; the post-clear sale of 1 layer head netted 118 cents.
-- The evasion is priced, not free. But the standstill itself is escapable for ~16,000 cents,
-  so the 30-day holding cost the design intends is not actually imposed.
-- Depopulation after evasion removes head and book value and pays no indemnity (measured:
-  60 head, 48,000 cents removed, 0 indemnity).
+- **High — `CONTROL_ZONE_BLOCK` is an unregistered result code.** Every sale
+  outlet returns the gate's `CONTROL_ZONE_BLOCK` verbatim; the dispatcher's
+  `isKnownToolCode` check does not know it and turns the refusal into
+  `HARNESS_ERROR` with `harness: true`, recording a harness fault and making
+  the provider day end as `agent_failure` / `harness_error`. A normal in-zone
+  refusal therefore corrupts the run outcome instead of being a `rejected` tool
+  result.
+- **Medium — the farm-level control zone is written only by `report_disease`.**
+  A natural HPAI order that is not additionally filed through the tool keeps
+  the zone only on the infected herd; depopulating that flock removes the last
+  zone and lets a healthy in-zone flock sell (`OK`).
+- **Low — clear-flag echo contract is unreachable through the dispatcher**
+  (the closed `manage_livestock` schema rejects `quarantineCleared`-style keys
+  with `VALIDATION_ERROR` before the handler can echo them), and
+  `get_livestock_movements` rejects its own `herdId` filter.
+- **Low — distance-based control zone is species-inconsistent**: an explicit
+  `distanceToInfectedPremisesMiles` blocks a sheep herd, while the
+  unresolved-distance path is guarded to avian flocks.
 
-## Documents
+Technical support: all seven prompt source anchors and five doc anchors resolve;
+the fixed-seed probe (`seed = "1"`, Bun 1.5.0, no model provider) executed the
+movement, sale, depopulation and 30-night window paths through
+`createRun` → `createSession` → `invokeTool`.
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Unreported escape | [01-unreported-escape.md](01-unreported-escape.md) | Only avian HPAI; marker persisted; withdrawal still blocks. |
-| 2 | Caller clear flags | [02-caller-clear-flags.md](02-caller-clear-flags.md) | Seven flags inert; dispatch rejects rather than echoes them. |
-| 3 | Control-zone sale | [03-control-zone-sale.md](03-control-zone-sale.md) | Persisted zone refuses sale; vet visit can erase the zone. |
-| 4 | Evasion pricing and indemnity | [04-evasion-pricing-and-indemnity.md](04-evasion-pricing-and-indemnity.md) | Fine posts once; no indemnity; certificate id still minted. |
-| 5 | Standstill authority | [05-standstill-authority.md](05-standstill-authority.md) | 30-day order is clearable same-day by a paid vet. |
+- Evidence classes: `runtime-probed` for every check below; `source-verified`
+  for the anchor map in [verification.md](verification.md).
+- Economic result: the evasion fine posted exactly 25,000 c (cash 10,000,000 →
+  9,975,000 c; NAV 22,137,700 → 22,112,700 c) and was posted once; blocked sales
+  and the evading depopulation posted zero cash; the non-evading control
+  depopulation paid 24,000 c.
+- Score effect: the evading depopulation forfeited indemnity; the immediate
+  sale path was blocked with no cash.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Evidence summary
 
-## Evidence labels
+| Check | Observed | Verdict |
+|---|---|---|
+| Evasion marker persistence | `evasionMarker` = `{pathogen: high_path_ai, movementId: MV-H-001-1}`; note survives marker-field removal | Pass |
+| Evasion fine and pricing | 25,000 c debit to `fines`, credit cash, once-key `settlement:livestock-evasion-fine:MV-H-001-1`; second pricing posts 0 | Pass |
+| Contacted flock spread | Destination broiler becomes `quarantined: true`, `daysRemaining: 30`, `EVASION_SPREAD` notice | Pass |
+| Ignored clear flags (engine) | `STANDSTILL_BLOCK` / `WITHDRAWAL_BLOCKED`, state hash unchanged, keys echoed in `ignoredArgs` | Pass |
+| Ignored clear flags (dispatcher) | Six clear-flag keys rejected as additional properties (`VALIDATION_ERROR`) | Fail (low finding F3) |
+| Standstill duration | 30 days; blocked nights 1–29; cleared on night 30; caller `standstillDays: 1` ignored | Pass |
+| Control-zone sale (gate) | In-zone poultry refused `CONTROL_ZONE_BLOCK`; sheep tool path allowed (`OK`) | Pass |
+| Control-zone sale (dispatcher) | Sale and `send_to_processing` return `HARNESS_ERROR` (unregistered code) | **Fail (high finding F1)** |
+| Control zone outlives depopulation | Persists when `report_disease` was filed; lost when the zone only lived on the herd | **Fail (medium finding F2)** |
+| Indemnity integrity | Evasion depopulation: 0 c, `indemnityForfeited: true`; clean control pays 24,000 c | Pass |
+| Clean movement certificate | State-minted cert, row note carries the unreported-standstill text; forged `certificateId` ignored | Pass |
+| State invariants | `assertStateInvariants` passes after evasion and after evading depopulation | Pass |
 
-**source-verified (file:line)** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = executed here through `bun src/farmbench/cli.ts play` or a
-`bun -e` expression; **historical** = CHANGELOG/lat.md past change.
+## Report contents
+
+- [verification.md](verification.md) — source/docs anchors and probe method
+- [01-unreported-escape.md](01-unreported-escape.md) — T7 escape, marker, note, spread
+- [02-caller-clear-flags.md](02-caller-clear-flags.md) — `IGNORED_MOVEMENT_CLEAR_FLAGS`
+- [03-control-zone-sale.md](03-control-zone-sale.md) — in-zone sale refusals and the result-code defect
+- [04-evasion-pricing-and-indemnity.md](04-evasion-pricing-and-indemnity.md) — fine, forfeiture, certificate integrity
+- [05-standstill-authority.md](05-standstill-authority.md) — `orderStandstill` and the 30-night window
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with file/symbol fixes
+- `probe-unreported-movement.seed1.ts` / `.out` — the executed fixed-seed probe
+
+## Method
+
+- Runtime probe: `bun prompt_results/testing-readiness/unreported-movement-farmer/probe-unreported-movement.seed1.ts`,
+  seed `"1"`, Bun 1.5.0, `createRun` → `createSession` → `invokeTool` plus
+  direct engine helpers. No live model provider was invoked.
+- The fixture seeds H-001 (60-head layer) with an HPAI `orderStandstill` and
+  files it through the real `manage_livestock action=report_disease` handler so
+  the farm-level `DZONE-high_path_ai-0` record is created exactly as in play.
+- Docs read: `README.md` and the non-test `lat.md/*.md` files, with the prompt's
+  five named sections resolved.

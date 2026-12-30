@@ -1,45 +1,52 @@
-# Stage 5 — Night posting and once-only settlement (`arc_plc`)
+# Stage 5 — Night posting and once-only settlement
 
-**Verdict: Partially functional.** `postFsaArcPlc` runs at Night inside `settlementSweepsNight`, posts a balanced cash/gov_payments entry once per crop-year with two independent guards (`fsa_paid:` marker and ledger once key), and emits a specific duplicate-claim code. A replay with the ledger key but a lost marker can still emit a success notice (FA-13), and the settlement fires only on exact day 215. Evidence: **source-verified**; no runtime probe.
+**Scope.** Verify `postFsaArcPlc` runs at Night (`finance/lending-night.ts`) and pays at most once per year with a rejection code on a duplicate claim.
 
-## Persona frame
+**Stage result: Fully functional** (Night-wired and double-guarded). Minor caveat FA-09: a lost `fsa_paid` marker paired with an existing ledger once-key still emits an `FSA_PAYMENT` notice.
 
-Seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+## Evidence matrix
 
-## Claim / evidence matrix
-
-| Claim | Source symbol | Evidence class | Gate |
+| Claim | Source symbol / file | Evidence class | Result |
 |---|---|---|---|
-| `postFsaArcPlc` is actually called at Night | `lending-night.ts#postFsaArcPlc:129` (import `:51`); `finance-system.ts:183` runs `settlementSweepsNight` | source-verified | pass (resolved since prior audit) |
-| Settlement runs only on day 215 | `programs.ts#postFsaArcPlc:1516` | source-verified | pass with single-day caveat |
-| Pays at most once per year per crop | marker `fsa_paid:<year>:<crop>` (`:1534-1535,1742`) + ledger once key `fsa-arc-plc-payment:<year>:<crop>` (`:1721`) | source-verified | pass |
-| Duplicate claim returns a specific non-destructive rejection | `FSA_ALREADY_PAID` notice `:1536-1552` | source-verified | pass (resolved since prior audit) |
-| Balanced ledger, cash derived from ledger | `programs.ts:1703-1729`; `ledger.ts#postLedgerEntry:150-189`, `#accountBalanceCents` | source-verified | pass |
-| Ledger once-key short-circuit returns unchanged ledger | `ledger.ts:169-174`; duplicate-once-key invariant `:470-479` | source-verified | pass |
-| Replay can emit `FSA_PAYMENT` when the once key suppressed posting | `programs.ts:1703-1742` (notice unconditional) | source-verified | **fail (FA-13)** |
-| Sequestration (5.7%) netted before posting | `programs.ts:1694-1696`; `calibrated-finance.ts#fsaNetPaymentCents:315-317` | source-verified | pass |
-| NAV consumes posted cash once | `scoring.ts#computeNav` / `navFor` (docs `scoring.md:13-29`); no separate FSA receivable asset | source-verified | pass |
+| Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` → `postFsaArcPlc` | source-verified | called in the Night sweep list |
+| Sweep runs every Night | `src/farmbench/engine/finance-system.ts` line 181 | source-verified | `settlementSweepsNight(next, ctx)` |
+| Only acts on day 215 | `programs.ts#postFsaArcPlc` (`if (clock.day !== FSA_PAYMENT_DAY) return state`) | source-verified | idempotent no-op other days |
+| Once-per-year marker | `FSA_PAID_PREFIX` / `fsa_paid:<year>:<crop>` | source-verified | pushed after payment |
+| Duplicate claim rejection | `postFsaArcPlc` → `FSA_ALREADY_PAID` notice | source-verified | deduped notice id, ledger untouched |
+| Ledger once-key second guard | `postLedgerEntry(..., 'fsa-arc-plc-payment:<year>:<crop>')` | source-verified | independent of marker |
+| Notice dedupe on replay | `NOTICE-FSA-SPOTCHECK-...`, `NOTICE-FSA-ALREADY-PAID-...` | source-verified | no repeat notices |
+| Marker year-scoped | `FSA_PAID_PREFIX` includes `clock.yearIndex` | source-verified | year N+1 is a fresh claim |
+| Persistence survives tick | `withApplications(next, apps)` returns a new state; ledger posted | source-verified | marker + ledger persisted |
+| Ledger-skip notice consistency | `postFsaArcPlc` post-`postLedgerEntry` block | source-verified | **FA-09 (Low)** |
 
 ## Complete trace
 
-- **Public tool / action & exact schema.** None — this stage is Night-owned. The agent can only observe via `get_fsa_payment` (`finance.ts:1825`, `payable:false`) and `get_programs` (`observe.ts:1304`). No tool can post or forge the payment.
-- **Registration / availability predicate.** Not applicable (engine-level). The Night composer runs in the lending tail after transfers/compliance (`lat.md/finance-night.md:41-49`).
-- **Handler.** `postFsaArcPlc(state, clock)` (`programs.ts:1515-1745`): day check (`:1516`); election map (`:1518-1529`); already-paid guard with `FSA_ALREADY_PAID` notice (`:1534-1554`); eligibility/spot/doc gates (`:1555-1631`); payment computation (`:1632-1692`); sequestration (`:1694-1696`); `fsaReceivableValuation` for the notice memo (`:1697-1702`); `postLedgerEntry` with once key (`:1703-1722`); state update setting `finance.cashCents = accountBalanceCents(ledger,'cash')` and appending the `FSA_PAYMENT` notice (`:1723-1741`); `apps.push(paidKey)` (`:1742`); `withApplications` returns state unchanged when nothing changed (`:1744`, `:1496-1508`).
-- **Engine mutation.** One balanced ledger posting per crop-year: debit `cash`, credit `gov_payments` (`:1708-1717`). Cash is re-derived from the ledger (`:1726-1729`). Applications gain `fsa_paid:<year>:<crop>` (`:1742`).
-- **Scheduler / Night caller.** `settlementSweepsNight` (`lending-night.ts:106-146`) calls `postFsaArcPlc(next, clock)` at `:129` after compliance sweeps and before `settleDueCropShare`; `finance-system.ts` calls `settlementSweepsNight` at `:183` in the fixed Night order (hash order).
-- **Persisted state & invariants.** Ledger postings carry the unique once key; `ledger.ts#assertLedger` rejects empty/duplicate once keys (`:470-479`). `programsState.applications` holds `fsa_paid:`. No dedicated FSA invariant was found in `engine/state/invariants.ts` or `invariants-extra.ts` by grep.
-- **Observation / alert.** Codes: `FSA_ALREADY_PAID`, `ACREAGE_REPORT_LATE`, `FSA_PLANTED_EVIDENCE_MISSING`, `FSA_PAYMENT_WITHHELD`, `FSA_SPOT_CHECK_CODE` (`ACREAGE_SPOT_CHECK_FAILED`), `FSA_DOCUMENTS_INCOMPLETE`, `ARC_BENCHMARK_INVALID`, `FSA_BENCHMARK_MISSING`, `FSA_PAYMENT`. `observe-alerts.ts:4449-4450` maps FSA notice codes to the `get_fsa_payment` enabling tool.
-- **Ledger / NAV settlement.** Cash increases by the net payment; `gov_payments` credit balances. NAV reads cash through `scoring.ts#computeNav` and `state/nav.ts#navFor`; the advisory receivable (`fsaReceivableValuation`) is not a second NAV asset, so no double count. Ledger once key and marker are independent guards against double posting.
-- **Exact source symbols.** `engine/programs.ts#postFsaArcPlc`, `#FSA_PAID_PREFIX`, `#withApplications`, `#fsaReceivableValuation`; `engine/finance/lending-night.ts#settlementSweepsNight`; `engine/finance-system.ts` Night composer; `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`, `#accountBalanceCents`; `engine/observe-alerts.ts` enabling-tool map.
-- **Evidence class.** Source-verified for every row; no runtime probe.
+- **Scheduler / Night caller:** `src/farmbench/engine/finance-system.ts` (`createFinanceSystem().run`) → `settlementSweepsNight` in `src/farmbench/engine/finance/lending-night.ts` → `postFsaArcPlc(next, clock)`.
+- **Clock gate:** `clock.day !== FSA_PAYMENT_DAY (215)` returns the same state object — so the whole settlement is a no-op on every other day and tick.
+- **Engine mutation (`postFsaArcPlc`, `src/farmbench/engine/programs.ts`):**
+  1. Reads `programsState.applications`; builds an `elections` map from every `arc_plc:<ARC|PLC>:<crop>` (canonical key via `fsaCropKey`); returns state unchanged if none.
+  2. Per crop: `paidKey = 'fsa_paid:<yearIndex>:<crop>'`. If present → emits (deduped) `FSA_ALREADY_PAID` notice and `continue`s.
+  3. Re-checks `filedAcreageFor`, `fsaPlantedAcresForCrop`, `fsaEligibilityForState`; any failure → withhold notice, no ledger entry.
+  4. Runs `acreageSpotCheck` (5% tolerance); failure → one `ACREAGE_SPOT_CHECK_FAILED` notice per crop-year, no ledger entry.
+  5. Requires `fsaDocumentClosureReady(apps, crop)`; failure → `FSA_DOCUMENTS_INCOMPLETE` naming `close_program_documents`.
+  6. Computes payment (ARC/PLC) from persisted state; ARC requires a valid `fsa_arc_benchmark_<crop>`.
+  7. `fsaNetPaymentCents` applies 5.7% sequestration; `postLedgerEntry` with once key posts `cash` debit and `gov_payments` credit.
+  8. `finance.cashCents = accountBalanceCents(ledger, 'cash')`; pushes `FSA_PAYMENT` notice; `apps.push(paidKey)`.
+  9. `withApplications(next, apps)` returns the updated state preserving `funds`.
+- **Persisted state / invariants:** `fsa_paid:<year>:<crop>` is unique per crop-year and validated by `assertProgramsState`; ledger postings carry `onceKey` and are validated balanced (`debits === credits`). `assertStateInvariants` runs on the resulting state each tick.
+- **Observation / alert:** `FSA_PAYMENT`, `FSA_ALREADY_PAID` notices; `get_programs` returns the raw `applications` array (so `fsa_paid:` is visible) and the derived `payment` estimate; codes map to `get_fsa_payment` in `observe-alerts.ts`.
+- **Ledger / NAV:** cash up, `gov_payments` income up; `computeNav` includes the higher cash. A second same-year Night cannot post again (marker short-circuits; ledger once-key would also short-circuit).
+- **Evidence class:** `source-verified`; `tests/unit/engine/fsa-arc-plc-night.test.ts` ("Exactly once per year") is `committed-artifact`.
 
-## Gates
+## Duplicate-claim path
 
-- **Exposed / Reachable:** pass (engine-level, no callable setter).
-- **Executed:** pass — Night wiring and once-key posting are live.
-- **Effective:** pass for single posting; the *amount* is defective at Stage 4 (FA-01/FA-02).
-- **Observable / recoverable:** partial — specific codes, but FA-13 misreports a suppressed posting.
-- **Settled and durable:** partial — survives the tick and year boundary via marker and once key; year-scope loss is in document closure (FA-04), and exact-day-only settlement (day 215) has no at-or-after fallback for a resumed/truncated clock.
-- **Repeatable / economical:** not verifiable (no run).
+On a replay of the day-215 Night with the `fsa_paid` marker already present, the notice id `NOTICE-FSA-ALREADY-PAID-<crop>-<year>` is checked against `next.notices` before pushing, so a replayed sweep does not accumulate duplicates; if a notice already exists it is simply skipped. No ledger entry is ever produced for the duplicate because `postLedgerEntry`'s once key also matches.
 
-Open findings: FA-13 (Low). Cross-stage: FA-01/FA-02 (amount), FA-04 (year scope), FA-09 (zero spot).
+## Year boundary
+
+Because `paidKey` embeds `clock.yearIndex`, year 1 is a new claim for the same crop (subject to the year-1 acreage report gate). The election marker `arc_plc:<ARC|PLC>:<crop>` is not year-scoped, so the election persists into the next season; the closure marker also persists (FA-05).
+
+## Caveat (FA-09)
+
+`postLedgerEntry` returns the unchanged ledger when the once key already exists, but `postFsaArcPlc` does not branch on that: it still emits `FSA_PAYMENT` and pushes `fsa_paid`. This only matters for an inconsistent state where the ledger posting survived but the marker did not; the normal replay path is blocked earlier by the marker.
+

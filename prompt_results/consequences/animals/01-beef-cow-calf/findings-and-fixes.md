@@ -1,345 +1,140 @@
-# Findings and fixes - beef cow-calf
+# Findings and fixes
 
-Severity: Critical / High / Medium / Low. Every finding is **source-verified** in the current
-`src/farmbench/**` unless stated; no runtime probe was authorized. Shared-livestock findings also
-apply to the other animal prompts (cross-referenced by symbol).
+Re-derived from the current tree on 2026-12-29. All findings are **source-verified**. No runtime probe, test, lint, typecheck, `lat check`, full check, or live-provider call was run. The catalog row, products and growth curve are **committed-artifact** facts. The previous 2026-12-28 audit's F-01..F-08 remain open; one low-severity observation defect (F-09) is added.
+
+## Severity-ranked findings
+
+### F-01 — Critical — A healthy beef purchase becomes BCS 1 and `CLINICAL_SICK` on the first Night
+
+- **Evidence class:** `source-verified` (catalog weight basis `committed-artifact`).
+- **Files / symbols:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (leaves `avgWeightKg` and `daysSinceBirth` unset for `beef_cow_calf`); `src/farmbench/engine/livestock.ts#CALIBRATED_START_WEIGHT_KG` (uses `weanWeightKg` for non-feedlot growth species), `#CALIBRATED_CAP_WEIGHT_KG` (`marketWeightKg`); `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES.beef_cow_calf` (`weanWeightKg: 250`, `marketWeightKg: 550`); `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (computes `baseCondition` from `avgWeightKg ?? startWeightKg` against `capWeightKg`); `src/farmbench/engine/livestock-depth.ts#bodyConditionScore`; `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` (`conditionFloor: 2`); `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (clinical check first); `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd`.
+- **Caller chain:** `buy_livestock` → new `HerdState` with no `avgWeightKg` or `daysSinceBirth` → first Night `createLivestockSystem` → `advanceHerdForTick` → `herdSufficiency` → `bodyConditionScore(250, 550) = 1` → `finalizeHerdTick`/`deriveClinicalSick` writes `clinicalSick: true` → every live outlet calls `livestockSaleGate`, which returns `CLINICAL_SICK`.
+- **Persisted before / after state:** Before the first Night: `{head: 6, healthPct: 100, avgWeightKg: undefined, conditionScore: undefined, clinicalSick: undefined}`. After the first Night: `{avgWeightKg: ~250, conditionScore: 1, clinicalSick: true}` (250/550 = 0.4545 → BCS 1; `conditionOffset` cannot raise it above 1). The herd stays below the clinical threshold until the weight-derived ratio reaches 0.7 (≈385 kg).
+- **Ledger / NAV effect:** No immediate cash entry is created by the bad state, but live sale, cull and processing are refused before cash/head removal; `cullQuoteForHerd` also sees `poorCondition` and returns the `open_cow` class with the low condition factor. On a 6-head herd this destroys first-season optionality and delays the first lawful sale by a substantial grow-out period.
+- **Exact fix:** In `buyLivestock` (`registry-livestock-sales.ts`), set a mature-cow purchase weight and age for beef cow-calf (e.g. `purchaseWeightKg = DEFAULT_CULL_WEIGHT_KG.beef_cow_calf` or `SPECIES_GROWTH_CURVES.beef_cow_calf.marketWeightKg`, with `ageDays = BREEDING_WINDOWS.cow.minAgeDays`), or make `herdSufficiency` compare the herd against a species-appropriate mature target rather than the weaned-calf start. Do not fix this by weakening `deriveClinicalSick`; a genuinely thin animal must still be refused.
+- **Positive regression:** Buy 6 `beef_cow_calf` heads, run one Night with full feed/water; assert `avgWeightKg >= 550`, `conditionScore >= 3`, `clinicalSick !== true`, and `livestockSaleGate` does not return `CLINICAL_SICK` (standstill may still block an immediate sale).
+- **Negative regression:** Set a beef herd to 250 kg with no mature weight override and run one Night; assert `conditionScore === 1`, `clinicalSick === true`, and a sale attempt is refused with `CLINICAL_SICK` before any cash/head mutation.
+
+### F-02 — High — Disposal-clear history is lost when the 20-record care ring rolls
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/care.ts#MAX_CARE_TASK_RECORDS` (20), `#recordCareTask` (`recentTasks` sliced), `#pairedDisposalClear`; `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` (reads dispose ordinals only from `herd.care.recentTasks`), `#advanceDisposalCompounding`.
+- **Caller chain:** death movement → Night `advanceDisposalCompounding` → `staleDisposalClock` → `pairedDisposalClear`; a lawful `husbandry_task action=dispose` writes a `dispose` task into the 20-entry ring; 20 later care tasks (feed/water/clean/…) evict that record; the next Night the death is paired with no disposal and appears outstanding again.
+- **Persisted before / after state:** Before eviction: `movements[death:id]` plus `care.recentTasks` contains dispose at the matching day. After 20 further `recordCareTask` entries, the dispose task is gone while the death movement remains. A later Night can post `DISP-<herd>-<movement>@<night>` again; because the earlier disposal was timely it created no settling key, so the guard does not save it.
+- **Ledger / NAV effect:** A false `DISPOSAL_COMPOUND` fine (up to `DISPOSAL_COMPOUND_CAP_CENTS = 30,000`c, growing geometrically) can be posted, a neighbour complaint recorded, and an enteric outbreak seeded for an already-disposed carcass. This violates once-only settlement and year-boundary durability.
+- **Exact fix:** Persist disposal clearance on the actual death movement (e.g. `disposedYearIndex`/`disposedDay` or `disposed: true` set by the `dispose` handler), or add a bounded `herd.disposalClearedMovementIds` set keyed by movement id that is not the 20-item care ring. Change `staleDisposalClock` to pair by death movement id using this durable stamp; keep `care.recentTasks` only for care-score history.
+- **Positive regression:** Create a death movement, dispose it, record at least 20 non-dispose care tasks, advance one Night; assert `staleDisposalClock` is null, no disposal ledger entry is posted, and no complaint/outbreak is added.
+- **Negative regression:** Create a death movement, do not dispose it, advance two Nights past the deadline; assert exactly one disposal charge per death/night, then advance a replay of the same Night and assert no second charge.
+
+### F-03 — High — Night fire/spill consumption ignores the returned 25% residual
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/grazing.ts#consumeHerdIncidentTick` (returns `residualFireDamage`/`residualSpillContamination` at 75%); `src/farmbench/engine/species-husbandry.ts#advanceHerdIncidentsNight` (re-applies the original `incident.severityPoints` and persists the original severity clamped); `src/farmbench/engine/grazing.ts#incidentGradeWriteDownShare` (reads original severity for grade write-downs).
+- **Caller chain:** catalog `fire`/spill event → `seedHerdIncidentsFromEvents` → `advanceHerdIncidentsNight` → `consumeHerdIncidentTick` (returns debits and residual) → caller persists the public `severityPoints` field instead of the residual channels.
+- **Persisted before / after state:** A 40-point incident on Night 1 applies 40×0.2 = 8 health debit, 40×0.01 = 0.4 condition debit, 40×0.5 = 20 kg feed loss (helper rates), then persists 40 points. Night 2 again applies the full 40-point debit instead of the helper's 30-point residual; the incident never decays toward 0. This repeats until the operator pays cleanup.
+- **Ledger / NAV effect:** Every repeated condition/health/feed hit lowers future cull/NAV value; there is no per-Night ledger fine for the incident itself, so the loss is indirect but repeated and unbounded until cleanup.
+- **Exact fix:** In `advanceHerdIncidentsNight`, convert `tick.residualFireDamage`/`tick.residualSpillContamination` back into persisted `incident.severityPoints` (or persist separate `fireRemaining`/`spillRemaining` fields), and update `incidentGradeWriteDownShare` to read the same live residual authority; keep the hard cap at `HERD_INCIDENT_MAX_SEVERITY`.
+- **Positive regression:** Seed a 40-point fire incident and advance one Night; assert the persisted incident becomes 30 points (25% decay), the next Night applies the smaller debit, and the grade write-down share declines monotonically.
+- **Negative regression:** With no `clean_incident` call, verify severity never exceeds the published cap and a fully decayed incident clears to zero; a caller-supplied `severityPoints`/grade label must not reset it upward.
+
+### F-04 — Medium — Reserve alerts use generic beef-inappropriate defaults and omit low-water/freeze signals
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/livestock-reserves.ts#reserveAlerts` (defaults `DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD = 5`, `DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD = 30`, `DEFAULT_ALERT_T_MIN_C = 10`; only a feed-cover alert and a frozen-water alert); `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` (calls `reserveAlerts(state)` with no options); `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/tools/registry/foundation.ts#herdStatusBase`.
+- **Caller chain:** `buildObservation`/alert fan-in → `domainObservationAlerts` → `reserveAlerts` without the herd's catalog feed/water need or current weather; the frozen-water branch receives `tMinC = 10` by default.
+- **Persisted before / after state:** For a 6-head beef herd with 120 kg feed, actual need is 72 kg/day (12 kg/head) and cover is 1.67 days; the alert uses 30 kg/day (5 kg/head), reports 4.0 days, and raises no alert under the 3-day threshold. A 100 L water reserve for 6 heads (actual 50 L/head = 300 L/day) has 0.33 day cover and raises no water-cover alert at all. At `tMinC <= -5` the report's frozen fraction is 0 because the caller never supplied weather, so the `reserve:water-frozen` branch is unreachable from the alert fan-in. The same 5 kg / 30 L defaults also appear in `observe-alerts.ts` for `feedShare`/`waterShare`/`hungerTier`/`thirstTier`.
+- **Ledger / NAV effect:** No direct ledger effect from the alert, but the delayed warning misses the paid feed/water recovery window; the subsequent Night's starvation/death write-down and sale refusal are economic losses caused by the observation gap.
+- **Exact fix:** Make `reserveAlerts` accept a per-herd daily feed/water need resolver (or `animalById` from the catalog), a real `tMinC` from `weatherForRunDay`/`state.climate`, and the heated-trough flag. Add a `report.waterDaysRemaining < alertDays` alert with `enablingTool: 'manage_water'`. Pass the options from `domainObservationAlerts`; make the freeze branch read actual weather or persisted `herd.waterQuality.frozenFraction`, not a hard-coded thermoneutral default.
+- **Positive regression:** 6 beef heads with 60 kg feed, 100 L water at `tMinC=-5`, unheated produce a feed alert, a low-water alert, and a frozen-water alert with `enablingTool` and herd id; 6 heads with 500 kg feed and 1,000 L water at `tMinC=15` produce none.
+- **Negative regression:** A state with no beef herd emits no beef reserve alert; the alert must not read a caller-provided `feedDaysRemaining` or `frozenFraction` label.
+
+### F-05 — Medium — `get_herd_health_status` reports farm-wide programme coverage for one herd
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/tools/registry/herd-health.ts#get_herd_health_status` (`coveragePct: healthProgrammeCoverage(state)`); `src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage` (loops all herds); `src/farmbench/engine/livestock-disease.ts#programmeCoveragePct` (the correct per-herd equivalent, already used by the live `advanceHerdDisease` risk factor).
+- **Caller chain:** agent asks for one herd's health status → registry handler finds `herd`, returns that herd's tasks and due rows, then computes `coveragePct` across every live herd.
+- **Persisted before / after state:** With `H-001` (layer) at 100% and the beef herd at 0% scheduled programme, the beef response shows `coveragePct` from the combined farm. The selected herd's tasks/due rows are correct, but the coverage number used to judge prevention is not.
+- **Ledger / NAV effect:** No immediate cash/NAV mutation, but prevention decisions and expected disease risk are misread; an operator may skip a beef programme based on a layer herd's coverage.
+- **Exact fix:** Export a `healthProgrammeCoverageForHerd(herd, clock)` helper (or reuse `programmeCoveragePct`), and return that in `get_herd_health_status`. Preserve `healthProgrammeCoverage` for farm rollups; align the no-task sentinel (0 tasks => 100) across both readouts.
+- **Positive regression:** Two herds with independent programmes: herd A complete and in date, herd B overdue; assert `get_herd_health_status` returns lower coverage for B than for A, independent of A's state.
+- **Negative regression:** Schedule a task on the layer herd only; assert the beef herd's `coveragePct` does not change and `advanceHerdDisease` uses the per-herd coverage.
+
+### F-06 — Medium — Daily pasture intake and density do not use the herd's persisted paddock
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (calls `pastureIntake({fields,...})` and `stockingDensityAuHa` over `grazeablePastureAcres(fields)`); `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake`; `src/farmbench/engine/housing-grazing.ts#grazeablePastureAcres`; `src/farmbench/engine/grazing.ts#checkRotation`, `#restPaddockGrowth`, `#PARASITE_DECAY_PER_REST_DAY`; `src/farmbench/tools/registry/housing.ts#invokeRotatePasture`.
+- **Caller chain:** `rotate_pasture`/`graze_paddock` persist `herd.paddockId`; the daily Night tick ignores that id for pasture intake and density, while `parasiteLoadForHerd` does read `herd.paddockId`.
+- **Persisted before / after state:** A herd assigned to a bare paddock still gets `pastureFeedKgPerHead` from every farm `field` with `forageKgHa`, and rotating onto a rested paddock does not change daily field-based intake/density. `restPaddockGrowth` updates the assigned paddock's `restDays`/`parasiteLoad`, but the feed leg uses a different store.
+- **Ledger / NAV effect:** No direct ledger post; the daily feed reserve is not drawn down when other fields provide forage, understating feed cost, overstating growth, and miscalculating cull/NAV value.
+- **Exact fix:** When a herd has a `paddockId`, resolve that paddock and derive daily forage intake and AU/ha from it (or from the assigned fields with an explicit failure when the paddock is absent), or unify `PaddockState` and field pasture so one store drives both `graze_paddock` and the daily ration.
+- **Positive regression:** Two fields/paddocks: herd `paddockId` points at the bare one, the other is full; run one Night and assert `pastureFeedKgPerHead` is zero (or bounded by the assigned paddock), not sourced from the other field.
+- **Negative regression:** Rotate a herd from a grazed paddock to a rested one; assert `restDays=0` on the new paddock, the old paddock receives rest regrowth, and daily density is calculated from the destination acres.
+
+### F-07 — Medium — A beef herd with no bedding record never incurs the bedding penalty
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/care.ts#daysSinceBedding` (returns null when never recorded), `#beddingStalenessPenaltyPerDay` (returns 0 when days is null), `#careStatus` (only adds a `bedding` reason when `lastBeddingDays` is non-null); `src/farmbench/engine/livestock-husbandry.ts#winterBeddingShortfall` (requires non-null age), `#herdDiscipline`; `src/farmbench/engine/livestock-tick.ts#beddingStalenessPenaltyPerDay` caller.
+- **Caller chain:** `createLivestockSystem` computes a farm-wide `beddingShort` from `straw-bedding` inventory, then `advanceHerdForTick` calls `herdDiscipline`; with no `care.lastBedding*` record, `beddingAgeDays` is null and `winterBeddingShortfall` is inactive. `beddingShort` is forwarded to the health path but only the poultry branch consumes it.
+- **Persisted before / after state:** A beef herd that has never had `husbandry_task action=bedding` has `lastBeddingYearIndex/Day` absent, `beddingShort=true` when straw is short, and unchanged health/condition after cold/wet nights. After one actual bedding task, the same herd becomes penalized after seven days. Behavior therefore depends on whether an omission was recorded rather than on the animal's real bedding state.
+- **Ledger / NAV effect:** No care cost is paid, no health/condition debit accrues, and the herd's NAV is overstated relative to a herd that bedded once and then stopped.
+- **Exact fix:** For bedding-sensitive species (`beef_cow_calf`, `dairy_cow`, `sheep`, layers), treat an absent bedding stamp as stale for the health/condition path. Use the persisted `beddingShort`/pen bedding condition or a neutral initial stamp at purchase; apply `beddingStalenessPenaltyPerDay` or `WINTER_BEDDING_SHORTFALL_*` with the published 7-day threshold, avoiding double counting with poultry.
+- **Positive regression:** Buy a beef herd, provide full feed/water, omit every bedding task for eight Nights, and assert a bedding care reason and the published health/condition debit after the threshold.
+- **Negative regression:** Record a bedding task on day 1 and again on day 7; assert no penalty through the dry window; a never-bedded control state must not be treated as clean when the inventory/pen says bedding is short.
+
+### F-08 — Low — Per-animal withdrawal expiry is one day late
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` (stores `withdrawalUntilDay`/`withdrawalUntilYearIndex` calculated as `state.clock.day + ceil(withdrawalTicks/4)`); `src/farmbench/engine/livestock-cohorts.ts#checkAnimalSaleAllowed` (`year * 1460 + day * 4`); `src/farmbench/engine/clock.ts#initialClock` (tick 0 is year 0, day 1, morning; day 1 start is `(day-1)*4`).
+- **Caller chain:** `manage_livestock action=treat` → `recordTreatment`/`treatLivestock` sets the day-level until stamp → `saleGateForHerd` calls `checkAnimalSaleAllowed(animal, currentTick)` after the group treatment record has expired.
+- **Persisted before / after state:** Treating on day 1 for 48 ticks (12 days) records `withdrawalUntilDay=13`. The correct end tick is 48 (day 13 morning); `untilTick = 13*4 = 52` keeps the animal blocked for four extra ticks (to day 14 morning). The group treatment record masks this until it expires, then the animal-level check adds the extra day.
+- **Ledger / NAV effect:** No double charge; the delayed sale can shift the sale to another day, changing market timing, welfare score, and daily feed cost.
+- **Exact fix:** Persist an absolute `withdrawalUntilTick = clock.ticks + withdrawalTicks` on the animal and compare `currentTick < withdrawalUntilTick`; update the group and per-animal gates to use the same tick authority (keep day fields only for readouts).
+- **Positive regression:** Treat a scoped animal on day 1 with `withdrawalTicks=48`; advance to tick 47 and assert the gate blocks; advance to tick 48 and assert it allows.
+- **Negative regression:** A treatment with 0 withdrawal ticks must allow immediately; a completed group treatment must not create an extra animal-level day of refusal.
+
+### F-09 — Low — `newbornCare` bedding age is computed from `clock.day`, not an absolute day
+
+- **Evidence class:** `source-verified`.
+- **Files / symbols:** `src/farmbench/engine/observe-alerts.ts` (`newbornCare` block: `beddingAgeDays: Math.max(0, clock.day - herd.care.lastBeddingDay)` and `beddingDry: clock.day - herd.care.lastBeddingDay <= 2`); `src/farmbench/engine/observe.ts#HerdObservation` (`newbornCare` type).
+- **Caller chain:** `buildObservation` → herd detail/alert fan-in → `newbornCare` readout derived from `herd.care.lastBeddingDay` and `clock.day`.
+- **Persisted before / after state:** A beef herd bedded on day 350 (December) inspected on day 5 (January) yields `clock.day - lastBeddingDay = -345`, clamped to `beddingAgeDays = 0` and `beddingDry = true`. The persisted `care.lastBeddingDay` is intact; only the readout is wrong (and it reports fresh bedding at the moment of a year boundary when it is actually stale).
+- **Ledger / NAV effect:** No direct ledger effect; the advisory readout is misleading for a newborn check decision and can suppress a paid bedding action.
+- **Exact fix:** Compute the age from the absolute ordinal (`clock.yearIndex * 365 + clock.day`) against the stamped absolute ordinal, or reuse the existing absolute `beddingDryFor` helper; keep `beddingDry` consistent with `daysSinceBedding > 7`.
+- **Positive regression:** With a bedding stamp on day 350, inspect on day 5 of the next year and assert `beddingAgeDays` reflects the true elapsed days (>7) and `beddingDry === false`.
+- **Negative regression:** With a stamp two days ago within the same year, assert `beddingAgeDays === 2` and `beddingDry === true`; no negative age is ever reported.
 
 ## Resolved since prior audit
 
-The prior `prompt_results/` reports are historical leads only. Checked against current source:
+### Against the immediately prior 2026-12-28 audit
 
-| Prior finding | Status now |
-|---|---|
-| Pen-cleaning overdue is feedlot-only | **Resolved.** `src/farmbench/engine/care.ts#penCleaningDueDays` no longer gates on species: it returns `days - PEN_CLEANING_INTERVAL_DAYS` for any herd with an aged bedding stamp. `careStatus` and `speciesChoreAlerts` therefore raise it for beef too. |
-| Disposal compounding posts once per outstanding death set, not nightly | **Resolved.** `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` now checks the night-scoped key `${key}@${clockOrdinal}`; a later Night has a new key and charges again as `daysLate` grows. |
-| `enableDisposalCompounding` declared but unread | **Resolved by design.** Nightly compounding is always on; the field is retained on `ExtendedSystemsState` only for state-format stability and is intentionally not read (the prompt states this). Documentation drift remains in `lat.md/livestock-systems.md` and `lat.md/finance-night.md` (FB-28). |
-| Beef cull class ignores disease, health and lameness | **Still open** - see FB-14. |
-| Per-head manure handling wage posted for swine only | **Still open** - see FB-15. |
-| Missed processor pickup never writes down the receivable | **Still open** - see FB-04. |
-| Paid disease mitigation (render/compost/hygiene) floored away | **Still open** - see FB-16. |
-| Colostrum counters reset only at the next birth | **Still open** - see FB-23 (cosmetic; the window closes by age). |
-| Water-test caller inputs trusted | **Still open** - see FB-17. |
-| Disposal clock uses the newest death | **Still open** - see FB-09. |
-| Beef bedding ignored by the welfare index | **Still open** - see FB-26. |
-| `livestockDetail` selection ignored | **Still open as PROMPT-DRIFT** - see FB-27. |
+The prior audit reported F-01..F-08. Re-checking the current tree (source files last touched 2026-12-24, unchanged since that audit), **all eight remain open** with the same current evidence:
 
----
+| Prior id | Status | Current evidence |
+|---|---|---|
+| Prior F-01 | **Still open** | `buyLivestock` still leaves `avgWeightKg`/`daysSinceBirth` unset for `beef_cow_calf`; `CALIBRATED_START_WEIGHT_KG.beef_cow_calf = 250`; `herdSufficiency` still compares against `CAP_WEIGHT_KG = 550`; `deriveClinicalSick` `conditionFloor: 2` → `clinicalSick: true`. |
+| Prior F-02 | **Still open** | `staleDisposalClock` still reads dispose ordinals only from `herd.care.recentTasks`, capped at `MAX_CARE_TASK_RECORDS = 20`. |
+| Prior F-03 | **Still open** | `advanceHerdIncidentsNight` still persists `incident.severityPoints` unchanged, ignoring `residualFireDamage`/`residualSpillContamination`. |
+| Prior F-04 | **Still open** | `reserveAlerts` defaults still `5` kg / `30` L / `tMinC=10`; `domainObservationAlerts` still calls `reserveAlerts(state)` with no options; no low-water day-cover alert. |
+| Prior F-05 | **Still open** | `get_herd_health_status` still returns `coveragePct: healthProgrammeCoverage(state)` (farm-wide). |
+| Prior F-06 | **Still open** | `pastureIntake` and `grazeablePastureAcres` still read `state.fields`, not `herd.paddockId`. |
+| Prior F-07 | **Still open** | `daysSinceBedding` still returns null for a never-bedded herd and `beddingStalenessPenaltyPerDay` returns 0. |
+| Prior F-08 | **Still open** | `treatLivestock` still stores `day + ceil(ticks/4)` and `checkAnimalSaleAllowed` still computes `year*1460 + day*4` (four ticks late). |
 
-# High
+F-09 is newly added and was not reported by the prior audit (the prior audit noted the defect only as an observation note in gate-06).
 
-## FB-01 (High) - A bought beef herd reads body condition 1 and is stamped clinically sick
+### Against the earlier placeholder audit
 
-- **Where:** `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (`baseCondition = bodyConditionScore(avgWeightKg ?? startWeightKg, capWeightKg)`); `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`deriveClinicalSick` call); `src/farmbench/engine/livestock-health.ts#deriveClinicalSick`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`.
-- **Caller chain:** `buy_livestock` -> `buyLivestock` creates a new herd with no `avgWeightKg` and no `daysSinceBirth` for beef -> Night `advanceHerdForTick` -> `herdSufficiency` reads the calibrated start weight 250 kg against the cap 550 kg (`SPECIES_GROWTH_CURVES.beef_cow_calf`) -> `bodyConditionScore(250,550) = 1` -> `deriveClinicalSick` (`condition <= 2`) writes `clinicalSick: true` -> `livestockSaleGate` returns `CLINICAL_SICK` and `breedingReady` (`condition >= 2.5`) refuses `breed`.
-- **Evidence:** `bodyConditionScore` thresholds are 0.9/0.8/0.7/0.6; 250/550 = 0.45. The herd only clears condition 2 at ~330 kg and condition 3 at ~385 kg (about 110 days at the 1.2 kg/day peak gain). The condition is recomputed from weight every tick, so paid care cannot raise it faster. The Night calving path never resets `daysSinceBirth`, and `buy_livestock` seeds none for beef (no `purchase_age_days`, no `adult`, no curve maturity). The flag is also sticky: `deriveClinicalSick` returns `input.clinicalSick === true` unless `recoveryComplete` is true, and `clinicalRecoveryComplete` requires at least one treatment record whose withdrawal has fully lapsed - so even after condition recovers the herd stays `CLINICAL_SICK` until a treatment course completes.
-- **Persisted before/after:** before the first tick `conditionScore` and `clinicalSick` are absent; after it `conditionScore ~1`, `clinicalSick: true`, `tickConditionOffset` negative.
-- **Ledger/NAV effect:** no posting, but every live/product outlet is refused (`CLINICAL_SICK`) and cull quotes use the 0.6 condition factor; breeding is blocked for months, so a 365-day open-herd reproduction cycle cannot complete.
-- **Evidence class:** source-verified.
-- **Fix:** score condition against a maturity-appropriate target (the curve weight at the herd's age, or `matureWeightKg`) instead of `marketWeightKg` for young stock, and seed beef purchases with a curve-derived age/weight. Keep `condition <= 2` as a clinical trigger only when health is also low (`healthPct <= 30` already covers the true case).
-- **Positive regression:** buy 10 `beef_cow_calf`; after one Night `conditionScore >= 3`, `clinicalSick` is false and `breed` is accepted.
-- **Negative regression:** an adult cow at 300 kg and health 40 still yields condition <= 2 and `clinicalSick`, and every sale outlet still refuses.
+The earlier placeholder report in this folder listed two anchor/citation issues rather than behavioral findings. Current-tree disposition:
 
-## FB-02 (High) - Herds bought after opening never receive the herd NAV mark-down
+| Prior id | Prior claim | Current evidence / status |
+|---|---|---|
+| Prior F-01 | `src/farmbench/engine/scenario.ts#LIVESTOCK` is referenced but not exported | **Resolved / not a defect.** `LIVESTOCK` remains internal; `buildStartingState` is the exported opening-state authority. Only the layer herd `H-001` is seeded; beef is bought through `buy_livestock`. |
+| Prior F-02 | `allocateSequentialShares` has no live caller | **Resolved / superseded.** The live allocation authority is `allocateProportionalShares` (`livestock-reserves.ts:540`), called by `rollupCohortsHungerThirst`/observation. `allocateSequentialShares` no longer exists. |
 
-- **Where:** `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
-- **Caller chain:** `computeNav(state, pricers, openingState)` -> `environmentalQualityBreakdown` -> for each herd it finds an opening herd by id; `livestockNavValueCents` returns raw `valueCents` when `opening === undefined`.
-- **Evidence:** the opening scenario seeds only `H-001` (`src/farmbench/engine/scenario.ts#LIVESTOCK`), so a beef herd bought later has no opening record. The health/condition ratios are therefore never applied; the only write-down is head removal through `removeHeadAndValue`, and what remains is priced at book value until sale.
-- **Persisted before/after:** buy 10 head at 150,000c: `valueCents` 1,500,000. After weeks of starvation with no death, `healthPct` 100 -> 20 and `conditionScore` 3 -> 1, while `valueCents` stays 1,500,000.
-- **Ledger/NAV effect:** holding NAV overstates a sick beef herd by the full health/condition adjustment that `H-001` would receive; forced NAV only applies the 0.85 livestock haircut.
-- **Evidence class:** source-verified (`scoring.md` documents the opening-baseline rescale but not the no-opening fallback).
-- **Fix:** when no opening herd matches by id, price the herd on a state-derived basis (book value x bounded health/condition factors, or the live cull quote) instead of returning book value; keep the existing opening-relative path for pre-existing herds.
-- **Positive regression:** buy a herd, drop its health to 40 with no deaths; holding NAV falls by the bounded health/condition share.
-- **Negative regression:** `H-001` at unchanged ratios keeps its exact opening NAV (byte-identical).
+## Verification / regression status
 
-## FB-03 (High) - Restricted-product vet script is a caller-supplied string
+These are source-derived regression definitions, not executed tests. The project test suite and fixed-seed dispatcher were intentionally not run in this audit pass. Any fix should add the positive and negative assertions above to the existing beef cow-calf acceptance suite.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`; `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` (`RESTRICTED_PRODUCTS`, `input.vetScriptId.trim().length === 0`); `src/farmbench/engine/livestock-husbandry.ts#vetScriptFor`.
-- **Caller chain:** `manage_livestock action=treat product=controlled-sedative vetScriptId=<any non-empty string>` -> `treatLivestock` -> `assessTreatmentPrecision` accepts the string -> treatment record + 120-tick withdrawal. The persisted `extendedSystems.vetScripts` are consulted only by `callVetLivestock` and `euthanize_livestock`.
-- **Evidence:** the check is `(input.vetScriptId ?? '').trim().length === 0`, with no lookup of an issued script; `issue_vet_script` (`src/farmbench/tools/registry/animal-care.ts`) writes `vetScriptFor`-readable state that this path never reads.
-- **Persisted before/after:** before: no vet script in state. After: `treatments[]` gains a controlled-sedative course; `vetScripts` is unchanged.
-- **Ledger/NAV effect:** none directly; it defeats the safety gate on a restricted product.
-- **Evidence class:** source-verified.
-- **Fix:** in `treatLivestock`, resolve `const script = vetScriptFor(state, herd.id, 'vet_visit')` and pass `script?.id` into `assessTreatmentPrecision`; echo any caller `vetScriptId` in `ignoredArgs`. Add a `treatment` script kind if a vet-visit script is not the intended authority.
-- **Positive regression:** treating `controlled-sedative` with no issued script returns `VET_SCRIPT_REQUIRED`; after `issue_vet_script` it succeeds and records withdrawal.
-- **Negative regression:** passing `vetScriptId: "fake"` alone still returns `VET_SCRIPT_REQUIRED` with `ignoredArgs: ["vetScriptId"]`.
+## Source anchors checked for current behavior
 
-## FB-04 (High) - A missed processor pickup leaves the receivable on the books
-
-- **Where:** `src/farmbench/engine/livestock.ts#createLivestockSystem` (processing-item Night block); `src/farmbench/engine/market-system.ts#settleProcessingItems`; `src/farmbench/tools/registry/markets.ts#send_to_processing` (receivable posting).
-- **Caller chain:** `send_to_processing` posts `receivables` debit `certifiedPayoutCents` and removes head -> Night `processorPickupOutcome` may miss -> the scheduled `amountCents` is reduced by 10-25% and rescheduled -> later `settleProcessingItems` credits `receivables` only by the reduced amount.
-- **Evidence:** the reduction is `amount: reducedAmount` on the scheduled item; settlement posts `cash` debit / `receivables` credit for `item.amountCents`. No bad-debt or write-off path exists in the engine.
-- **Persisted before/after:** scheduled item 100,000c -> 85,000c; `receivables` stays at 100,000c until settlement, then 15,000c remains forever.
-- **Ledger/NAV effect:** NAV counts a receivable that will never be collected; losses are never recognized.
-- **Evidence class:** source-verified.
-- **Fix:** on a missed pickup, post the penalty difference out of `receivables` to `losses` (a once-keyed entry per pickup id), or settle the pickup against the original receivable and book the shortfall explicitly.
-- **Positive regression:** a missed pickup reduces both the scheduled amount and `receivables`, with a `losses` posting for the difference.
-- **Negative regression:** a successful pickup credits exactly the receivable once and leaves zero.
-
-## FB-05 (High) - Pledged livestock-product lots can be sold; live herds cannot be pledged
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (no lien check); `src/farmbench/engine/lender.ts#lienSaleStatusForLot`/`#lienSaleGuard`/`#resolveCollateralValueCents`; `src/farmbench/tools/registry/finance-credit.ts#pledge_collateral`/`#record_warehouse_receipt`.
-- **Caller chain:** `record_warehouse_receipt lotId=<cull-cow lot>` accepts any inventory lot -> `pledge_collateral collateralId=<lot>` records a pledge and borrowing base -> `sell_product product=cull-cow` sells the lot without checking `lienSaleStatusForLot`. Separately, `pledge_collateral collateralId=<herd.id>` fails `UNKNOWN_COLLATERAL` because `resolveCollateralValueCents` has no livestock branch, despite the tool description promising "livestock collateral".
-- **Evidence:** `lienSaleStatusForLot` callers are spot grain, elevator, direct, market channels, logistics, manure, machinery, structures, leases, perennial, diversification and contracting; none is `sellLivestockProduct`. `resolveCollateralValueCents` searches `state.machinery`, `state.structures` and `state.inventory` only.
-- **Persisted before/after:** before: lot pledged, `collateral_value:<lot>` in funds. After: lot gone from inventory, pledge and value key remain, loan outstanding.
-- **Ledger/NAV effect:** the borrowing base keeps the pledged value while the asset is gone; the lender's lien is unenforceable through this outlet.
-- **Evidence class:** source-verified (`lat.md/finance.md` claims the livestock-product path asks the lien query; it does not).
-- **Fix:** call `lienSaleStatusForLot(state, lot.id)` for every lot sold by `sellLivestockProduct` and refuse with its code/enabling tool; add a `state.livestock` branch to `resolveCollateralValueCents` (herd `valueCents`) so the advertised herd pledge resolves, and require a lien release before any live-head sale of a pledged herd.
-- **Positive regression:** a pledged cull-cow lot sale is refused with `SALE_REQUIRES_LIEN_RELEASE` until payoff + `release_lien`; an unpledged lot sells normally.
-- **Negative regression:** pledging an unpledged herd stores its value and raises headroom; selling it afterwards is refused.
-
-## FB-06 (High) - The `wean` action reads dam age, so the weaned-head premium is unreachable
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-followups.ts#weanFollowup` (`daysSinceBirth = herd.daysSinceBirth ?? 0`); `src/farmbench/engine/livestock-growth.ts#weanEligibility` (`WEAN_MIN_AGE_DAYS.beef_cow_calf = 180`); contrast `src/farmbench/tools/registry/animal-care.ts#process_livestock`, which falls back to `ageFromWeightDays`.
-- **Caller chain:** `manage_livestock action=wean` -> `weanFollowup` -> `weanEligibility({ ageDays: herd.daysSinceBirth ?? 0 })`. For a bought beef herd `daysSinceBirth` is undefined and nothing on the Night calving path sets it, so the age stays 0 forever and `WEAN_NOT_READY` is permanent. `weanedHead` and `weanedHeadPremiumCents` are therefore never produced by this action.
-- **Evidence:** `daysSinceBirth` is only incremented when already defined (`livestock-tick.ts` Night block); `advanceHerdGestation` deliberately does not rewrite it; `buy_livestock` sets it only from catalog purchase age/adult/curve maturity, none of which beef has.
-- **Persisted before/after:** `weanedHead` absent -> still absent after 300 days and after calving.
-- **Ledger/NAV effect:** the weaned-head premium (a NAV bucket through `totalWeanedHeadPremiumCents`) is never created from `wean`.
-- **Evidence class:** source-verified.
-- **Fix:** derive calf age from the persisted calving stamp (`colostrum.lastBirth*`/`daysSinceCalving`) or from `ageFromWeightDays(avgWeightKg)`, and cap the weaned head by the newborn cohort, never by the whole herd.
-- **Positive regression:** after a calving and 180+ days, `wean` accepts a bounded head and sets `weanedHead`.
-- **Negative regression:** a herd with no calving stamp refuses `wean` even when old, and cannot tag more head than newborns.
-
-## FB-07 (High) - `process_livestock` books full catalog value regardless of grade
-
-- **Where:** `src/farmbench/tools/registry/animal-care.ts#process_livestock`; `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts`; `src/farmbench/catalog/data/products/livestock.json` (`cull-cow` 140000c/head, `beef-calf` 150000c/head).
-- **Caller chain:** `process_livestock herdId product=cull-cow headCount=n` -> `livestockSaleGate` passes -> `amounts = livestockProductLotAmounts(basePrice, headCount)` -> `valueCents = 140000 x n` -> `livestock_sales` credit for `valueCents - removed.herdValueCents` -> inventory lot carries the same full value plus the state-derived grade.
-- **Evidence:** the grade (`calfCullGrade` or the beef ladder) is stamped on the lot and is only applied by `gradeMultiplier` when `sell_product` runs; nothing discounts the minted lot value. A C-grade thin cow is booked at 140,000c/head and later settles at 100,800c (0.72).
-- **Persisted before/after:** herd value 50,000c -> removed; inventory lot 140,000c; `livestock_sales` credited 90,000c.
-- **Ledger/NAV effect:** inventory (and NAV) overstated by the grade discount; the processing gain is booked before the buyer prices the carcass.
-- **Evidence class:** source-verified.
-- **Fix:** price the minted lot at `amounts.valueCents * gradeMultiplier(grade)` (or carry the grade-adjusted quote from the same state-derived grading helper) and post the margin against that value.
-- **Positive regression:** a C-grade thin cow mints a lot at the C-adjusted value; an A-grade healthy cow keeps catalog value.
-- **Negative regression:** the lot's book value never exceeds the catalog quote, and the sum of processing margin + later sale margin equals the whole-chain result.
-
----
-
-# Medium
-
-## FB-08 (Medium) - `water` thaw grants permanent heat for a one-hour charge
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock` (`waterAction === 'thaw'` writes `heated: true`, `frozenFraction: 0`); `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction` (heated returns 0); `src/farmbench/engine/water-operations.ts#installTroughHeater` (`TROUGH_HEATER_COST_CENTS = 3500`).
-- **Caller chain:** `manage_livestock action=water waterAction=thaw` pays `WATER_THAW_CENTS_PER_HOUR * WATER_THAW_HOURS = 1800` and persists `waterQuality.heated = true`; every later tick (`thermalReserveForHerd`, `waterAvailabilityForHerd`) treats the trough as heated forever.
-- **Evidence:** `heated` is spread into retained water quality each tick; there is no expiry. A later `water test` without `heated` can even flip it back to false.
-- **Persisted before/after:** `waterQuality.heated` absent -> true; `frozenFraction` follows temperature -> 0 permanently.
-- **Ledger/NAV effect:** utilities/cash 1,800c once instead of the 3,500c heater or recurring ice-breaking (600c per round).
-- **Evidence class:** source-verified.
-- **Fix:** make thaw a day-scoped ice-breaking record (e.g., stamp the day and let freeze return), or persist a heater only through the priced `installTroughHeater` seam; never let `test` silently clear it.
-- **Positive regression:** the day after a thaw below -5 C, `frozenFraction` returns above 0 unless a heater was installed.
-- **Negative regression:** installing the 3,500c trough heater keeps it at 0 through the season and survives a water test.
-
-## FB-09 (Medium) - Disposal compounding measures from the newest outstanding death
-
-- **Where:** `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` (`Math.max(...outstandingOrdinals)`); contrast `src/farmbench/engine/predation.ts#deadStockDisposalGate` (`Math.min`).
-- **Caller chain:** deaths append movements -> `staleDisposalClock` pairs dispose tasks and takes the newest remaining death -> `advanceDisposalCompounding` charges `disposalCompoundCharge(daysLate)`.
-- **Evidence:** two carcasses at ordinals 100 and 110 on day 120 give daysSinceDeath 10 (from 110), not 20 (from 100). The deadline gate on the same herd uses the oldest and reports overdue.
-- **Persisted before/after:** `daysLate` understated; charge at the base instead of the compounded tier.
-- **Ledger/NAV effect:** under-charged fines; the documented compounding toward the cap is not reached.
-- **Evidence class:** source-verified.
-- **Fix:** use `Math.min(...outstandingOrdinals)` for the compounding clock (matching the deadline gate), or charge per outstanding death movement.
-- **Positive regression:** three outstanding deaths charge from the oldest.
-- **Negative regression:** a herd with one death keeps the same charge.
-
-## FB-10 (Medium) - `parturition` mints a calf for free, bypassing dystocia and gestation loss
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock`.
-- **Caller chain:** `manage_livestock action=parturition` at `daysBred >= gestationDays` -> `advanceGestation` -> `recordHerdBirth(head + litter)`. It never calls `gestationLossProbability` or `dystociaAtCalving`, and charges no fee.
-- **Evidence:** the Night path (`livestock-breeding.ts#advanceHerdGestation` plus `livestock-tick.ts` dystocia block) applies both; this action does not.
-- **Persisted before/after:** `breeding.status` bred -> open; `head` +1; `colostrum` +2 L; no loss draw.
-- **Ledger/NAV effect:** a guaranteed live calf and head value with no cost or risk.
-- **Evidence class:** source-verified.
-- **Fix:** route `parturition` through the same calving settlement (loss probability, dystocia draw, birth movement, colostrum) and charge the `assist_birth` fee, or make it a read-only status action.
-- **Positive regression:** `parturition` at due date can lose the calf under the same probability as Night.
-- **Negative regression:** a routine calving still succeeds and books one calf.
-
-## FB-11 (Medium) - Health-programme diagnostics are record-only
-
-- **Where:** `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic`.
-- **Caller chain:** `run_herd_diagnostic kind=preg_check|lameness_score|fec|scc` -> charges veterinary/cash -> records `result` on `healthProgramme.tasks`. Only `vaccinate` (vaccination record) and dairy `scc` (SCC/mastitis/treatment) write consequence; `preg_check` never changes breeding, `lameness_score` never feeds lameness, `fec` never writes `parasiteProgramme.fecEpg` (so drench efficacy cannot read it), and `scc` on a beef herd is a paid no-op.
-- **Persisted before/after:** task result only; herd otherwise unchanged.
-- **Ledger/NAV effect:** 800-2,500c expense with no state effect beyond the record.
-- **Evidence class:** source-verified.
-- **Fix:** feed each result into its system (breeding status/calving forecast for preg_check, `lamenessScoreForHerd` input for lameness, `parasiteProgramme.fecEpg` for fec) and refuse `scc` for non-dairy herds.
-- **Positive regression:** a `fec` diagnostic makes the next drench FEC-targeted; a `preg_check` records open/bred truth.
-- **Negative regression:** dairy `scc` keeps its current SCC/mastitis/treatment behaviour.
-
-## FB-12 (Medium) - Live weight never falls, so starvation cannot lower weight-based quotes
-
-- **Where:** `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` (`avgWeightKg = min(cap, startingWeightKg + gainKg)`); `src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsGrowth` (only adds).
-- **Caller chain:** `advanceHerdForTick` -> `finalizeHerdTick`; the result is persisted as `herd.avgWeightKg`, read by `cullValueCents`/`defaultCullPriceCentsPerHead`, `auctionBookValueCentsPerHead` and `process_livestock`.
-- **Evidence:** no engine path subtracts from `avgWeightKg`; a feed shortfall only zeroes the gain.
-- **Persisted before/after:** starving herd keeps 250 kg (or 600 kg default) while condition and health fall.
-- **Ledger/NAV effect:** cull/auction/processing quotes are weight-supported even when the animal is emaciated; only the condition factor moves.
-- **Evidence class:** source-verified.
-- **Fix:** allow a bounded daily weight loss under feed/water shortfall (e.g., a share of maintenance deficit), floored by the growth curve, and persist it through the same write path.
-- **Positive regression:** two weeks of zero feed lowers `avgWeightKg` and the cull quote.
-- **Negative regression:** a well-fed growing herd still gains on the curve.
-
-## FB-13 (Medium) - Product-sale welfare multiplier is species-wide and lost after processing
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`welfareHerds = state.livestock.filter(species)`, `processedWelfareScores` only for `meat-chicken`, `settlementStageMultiplier`).
-- **Caller chain:** `sell_product product=cull-cow` -> welfare score is the head-weighted average over every beef herd still present -> multiplier applied. If the source herd was fully removed by processing, only other herds (or none) remain.
-- **Evidence:** `lineageHerds` narrows only the gate block, not the welfare score; `processingQuality.welfareScore` is read only for `meat-chicken`.
-- **Persisted before/after:** a sick herd's low welfare is diluted by a healthy herd, or discarded entirely after removal.
-- **Ledger/NAV effect:** the low-welfare discount is under-applied (up to the 0.9 vs 1.08 band).
-- **Evidence class:** source-verified.
-- **Fix:** price welfare from the lot's source herd(s) (`sourceHerdIds`/`processedFromLotId`) and carry `processingQuality.welfareScore` for every processed meat lot, not just chicken.
-- **Positive regression:** a C-grade lot from a low-welfare herd keeps its own multiplier.
-- **Negative regression:** a second healthy herd cannot raise it.
-
-## FB-14 (Medium) - Beef cull class ignores disease, health and lameness
-
-- **Where:** `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` generic tail (after the broiler/layer/feedlot/swine/dairy/sheep branches).
-- **Caller chain:** `cullQuoteForHerd` (live sale and `send_to_processing`), `cull_livestock` advisory, `sellLivestockProduct` cull quotes read it.
-- **Evidence:** the tail computes only `openTooLong` (`breeding.status === 'open' && daysOpen > 90`) and `poorCondition` (`conditionScore <= 2`); `herd.disease`, `healthPct < 70` and the bounded lameness score are not read, unlike sheep/dairy/feedlot.
-- **Persisted before/after:** no mutation (classification); the quote differs.
-- **Ledger/NAV effect:** overstated cull quote/NAV for a diseased cow; the withdrawal/quarantine gate still blocks the sale itself.
-- **Evidence class:** source-verified; same as the prior audit's FB-01.
-- **Fix:** mirror the sheep branch: mark cull when `herd.disease !== undefined`, `health < 70` or `lamenessScore >= 2`, and publish the reason.
-- **Positive regression:** a healthy bred beef cow quotes `prime`.
-- **Negative regression:** a cow with disease and health 55 does not quote `prime`.
-
-## FB-15 (Medium) - Manure handling wage is posted for swine only
-
-- **Where:** `src/farmbench/engine/livestock-tick.ts` Night block (`if (night && herd.speciesId === 'swine' && headAfterFox > 0)`); `src/farmbench/engine/livestock-constants.ts#MANURE_HANDLING_CENTS_PER_HEAD_DAY`.
-- **Caller chain:** `advanceHerdForTick` -> the swine-only block posts `labor` debit / `cash` credit.
-- **Evidence:** the preceding comment says the per-head handling wage is posted nightly from the constant; manure accrues for every species (`animal.daily_manure_kg_per_head / 4`), but only swine pays.
-- **Persisted before/after:** `manureKg` rises for beef; no labor/cash posting.
-- **Ledger/NAV effect:** understated upkeep for beef (higher net income and cash).
-- **Evidence class:** source-verified; same as the prior audit's FB-02.
-- **Fix:** apply the guard to every species with positive head (or document swine as intentional and rename the constant).
-- **Positive regression:** swine posts the wage.
-- **Negative regression:** a beef herd with manure accrual posts the same per-head wage.
-
-## FB-16 (Medium) - Paid predation mitigation is floored at the baseline disease hazard
-
-- **Where:** `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (`Math.max(1, introductionMultiplier ?? 1)`); `src/farmbench/engine/predation.ts#predationIntroductionMultiplier`; `#DISPOSAL_METHODS`.
-- **Caller chain:** `manage_predation dispose` sets the method -> Night `predationIntroductionMultiplier` returns `(1 + hygiene terms) x diseaseFactor` (render 0.75) -> `advanceHerdDisease` floors it to 1.
-- **Evidence:** with no hygiene penalties, rendering yields 0.75 but the annual risk uses 1; only values above 1 matter.
-- **Persisted before/after:** `predation.disposalMethod` changes; the disease hazard does not fall below baseline.
-- **Ledger/NAV effect:** the paid render/compost cost buys no reduction in introduction risk.
-- **Evidence class:** source-verified; same as the prior audit's "paid mitigation floored".
-- **Fix:** remove the floor for mitigation factors (keep a lower bound above 0, e.g. `Math.max(0.25, ...)`), or fold predation hygiene into a separate multiplier that may reduce risk.
-- **Positive regression:** render lowers the computed annual risk relative to bury under identical hygiene.
-- **Negative regression:** an unmanaged herd keeps the baseline exactly.
-
-## FB-17 (Medium) - Water test trusts caller nitrate/salinity; water treat changes nothing
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock` (`nitratePpm = numberArg(input,'nitratePpm',12)`, `salinityPpt = numberArg(input,'salinityPpt',0.4)`; the `treat` branch posts the fee and returns `treated: true` without writing `waterQuality`).
-- **Caller chain:** `manage_livestock action=water waterAction=test` writes `waterQuality` from caller numbers; `waterAction=treat` pays `max(1,200c, 12c/head)` and leaves quality unchanged.
-- **Evidence:** the test handler is the only writer of `nitratePpm`/`salinityPpt`; treat posts `utilities`/`cash` and writes no field.
-- **Persisted before/after:** test: caller values -> `qualityScore`; treat: cash falls, `waterQuality` identical.
-- **Ledger/NAV effect:** a caller can claim clean water; a paid treatment cannot clean it.
-- **Evidence class:** source-verified.
-- **Fix:** derive the lab result from a seeded draw over persisted source/soil state (or a paid lab tool), echo caller values as ignored; have `treat` lower nitrate/salinity/quality penalties and record the treatment.
-- **Positive regression:** `treat` raises `qualityScore` and clears the unsafe flags.
-- **Negative regression:** `nitratePpm: 0` from the caller is echoed as ignored.
-
-## FB-18 (Medium) - SEIR individual deaths are never settled
-
-- **Where:** `src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir` (infected progress < 0.02 -> `healthStatus:'dead', status:'dead'`); `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail` (aggregate `deaths` handled separately; dead rows are filtered before persistence and cohort head is reconciled back to `herd.head`).
-- **Caller chain:** Night `advanceHerdDetail` -> SEIR marks a head dead -> later `animals.filter(isTrackedAnimal)` drops it -> `cohorts` first pen absorbs the difference so `rolledHead === herd.head` -> `individuals` persisted without the dead row.
-- **Evidence:** no `death` movement, no `removeHeadAndValue`, no value write-down is emitted for the SEIR death; the aggregate `withinHerdMortalityFor` removes head on its own. The dead row disappears instead of being disposed.
-- **Persisted before/after:** individuals table loses one active row for one tick; herd head/value unchanged by that event; `healthStatus` never persists as dead.
-- **Ledger/NAV effect:** none directly; the per-head death is cosmetic and cannot be observed or disposed.
-- **Evidence class:** source-verified.
-- **Fix:** either settle SEIR deaths through the same `removeHeadAndValue` path once per animal (and persist the dead row until disposal), or do not mark them dead in SEIR - keep them `infected` so the aggregate settlement remains the only death authority.
-- **Positive regression:** a SEIR death writes one death movement and one proportional value write-down.
-- **Negative regression:** a recovered animal is not removed and herd head is unchanged.
-
-## FB-19 (Medium) - Daily pasture intake ignores the herd's paddock
-
-- **Where:** `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` (maps over every assigned pasture field); contrast `src/farmbench/tools/registry/housing.ts#invokeGrazePaddock` (refuses unless `herd.paddockId === paddockId`).
-- **Caller chain:** Night/any tick `advanceHerdForTick` -> `pastureIntake` -> consumes every field with `pastureAcres > 0` and standing forage, regardless of where the herd stands.
-- **Evidence:** no `paddockId` is read in `pastureIntake`; the rotation tools enforce location only for their own bout.
-- **Persisted before/after:** field `forageKgHa` falls on all assigned fields every tick; herd feed sufficiency rises from them.
-- **Ledger/NAV gain:** pasture feed is credited to the herd and depletion is not priced to a paddock, so rotation rest is bypassed by simply not using the tools.
-- **Evidence class:** source-verified.
-- **Fix:** restrict daily intake to the field/paddock the herd is assigned to (or to the paddock's acreage), and leave other assigned fields to rest.
-- **Positive regression:** a herd in PADDOCK-A depletes only PADDOCK-A.
-- **Negative regression:** a herd with no pasture assignment gets zero pasture intake.
-
-## FB-20 (Medium) - Night material-vector exposure never becomes a farm-level episode
-
-- **Where:** `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (appends `materialVectorEpisodeIds` only); `src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode`/`#transferMaterialVectorExposure`; `src/farmbench/engine/livestock-sale-gate.ts` (`activeMaterialVectorEpisode` or fresh marker).
-- **Caller chain:** Night detects a hazardous active feed lot -> stamps the herd marker -> no farm-level `HealthEpisodeState` is appended. Only the `feed` tool calls `transferMaterialVectorExposure`, which appends the episode.
-- **Evidence:** `appendMaterialVectorEpisode` has exactly one caller, `transferMaterialVectorExposure`, and that has exactly one production caller, `feedLivestock`.
-- **Persisted before/after:** marker id added (last 8); `healthEpisodes` unchanged.
-- **Ledger/NAV effect:** the quarantine block lasts `MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14` and then lapses with no confirmation.
-- **Evidence class:** source-verified (`lat.md/livestock-systems.md` says finance/tool layers materialize the episode; finance does not).
-- **Fix:** call `appendMaterialVectorEpisode` from the Night detection (or a finance Night step) using the persisted marker's lot id, so a confirmed episode blocks until cleared.
-- **Positive regression:** Night-detected exposure appends one episode and the sale gate reports `QUARANTINE_BLOCK` past day 14.
-- **Negative regression:** the feed-tool path does not append a duplicate episode for the same lot/day.
-
-## FB-29 (Medium) - Disposal pairing evidence is evicted, so settled deaths re-compound
-
-- **Where:** `src/farmbench/engine/care.ts#MAX_CARE_TASK_RECORDS` (20); `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` (pairs against `care.recentTasks` filtered to `dispose`); `#advanceDisposalCompounding` (guard checks only `key@clockOrdinal`).
-- **Caller chain:** a death at day 10 -> dispose at day 11 (care record) -> twenty later care tasks (feed/water/clean/etc.) roll the dispose record out of the 20-entry ring -> next Night `pairedDisposalClear` reports the day-10 death outstanding again -> the compounding guard sees a new night key and charges again.
-- **Evidence:** the care ledger is the only dispose evidence; `MAX_CARE_TASK_RECORDS` is 20; the settlement set stores `key` and `key@ordinal` but the check is `nightKeys.every(...)`, never the plain `key`.
-- **Persisted before/after:** a settled death becomes outstanding again; a second disposal charge posts for the same carcass.
-- **Ledger/NAV effect:** duplicate fines and neighbour complaints for an already-disposed carcass.
-- **Evidence class:** source-verified.
-- **Fix:** persist disposal settlement per death movement (e.g., a `disposedMovementIds` set, or treat `disposalCompoundedMovementIds` plain keys as terminal) instead of re-deriving from the rolling care ledger; keep the care record only for observation.
-- **Positive regression:** after 25 later care tasks, a disposed death stays cleared and is never charged again.
-- **Negative regression:** an undisposed death still compounds each night and the deadline alert still fires.
-
----
-
-# Low
-
-## FB-21 (Low) - `sharedWater` contact input has no live caller
-
-- **Where:** `src/farmbench/engine/livestock-disease.ts#withinHerdContactFactor`/`#advanceHerdDisease` (`sharedWater`); `src/farmbench/engine/livestock-tick.ts` caller does not pass it.
-- **Evidence:** the only `sharedWater:` occurrence in `src` is the option read inside `advanceHerdDisease`.
-- **Effect:** a shared water/mineral point never raises within-herd contact.
-- **Fix:** pass `sharedWater` from the tick when herds share a trough/paddock, or delete the input.
-- **Positive regression:** shared trough gives contact factor > 1. **Negative:** separate water stays 1.
-
-## FB-22 (Low) - Incident grade write-down is computed but never applied
-
-- **Where:** `src/farmbench/engine/grazing.ts#consumeHerdIncidentTick` (`gradeWriteDownShare`); `src/farmbench/engine/species-husbandry.ts#advanceHerdIncidentsNight` applies only health/condition/feed.
-- **Evidence:** `gradeWriteDownShare` has no consumer in `src` beyond the producer/reader structs.
-- **Effect:** the documented "sale lots carry the grade write-down share" does not happen.
-- **Fix:** stamp the write-down on the next minted lot or lower herd-based grades while an incident is active.
-- **Positive regression:** an active incident lowers the cull lot grade. **Negative:** no incident leaves grade unchanged.
-
-## FB-23 (Low) - Colostrum counters reset only at the next birth
-
-- **Where:** `src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear`; only caller `#recordHerdBirth`.
-- **Evidence:** no year-boundary caller exists. The window closes by age, so stale counters do not change mortality or sale.
-- **Effect:** observation-only stale `newborns`/`calvesFed`/`calvesMissed`.
-- **Fix:** call the reset from the Night tick at year rollover (keeping `lastBirth*` and `reserveL`).
-- **Positive regression:** day-365 rollover clears counters. **Negative:** the adult cow's health/reserve is unchanged.
-
-## FB-24 (Low) - Drench clears no persisted parasite burden
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` (`drench`); `src/farmbench/engine/livestock-husbandry.ts#parasiteLoadForHerd` (reads paddock load only).
-- **Evidence:** drench posts 1,500c, adds +efficacy x 2 health and a 48-tick treatment, but writes no burden field (none exists); the health penalty from `parasiteLoadForHerd` persists.
-- **Fix:** lower the paddock load or add a persisted herd burden that drench reduces.
-- **Positive regression:** drench lowers the parasite penalty. **Negative:** withdrawal still blocks sale.
-
-## FB-25 (Low) - Per-head nutrition readout has no live caller
-
-- **Where:** `src/farmbench/engine/livestock-reserves.ts#herdDetailNutritionStatus`/`#nutritionShareAlerts`.
-- **Evidence:** no caller in `src`; the tick publishes `HERD_HUNGER_THIRST` and `reserveAlerts` instead.
-- **Fix:** wire the tier readout into observation or delete it.
-
-## FB-26 (Low) - Beef bedding staleness is not priced by the welfare index
-
-- **Where:** `src/farmbench/engine/livestock-welfare.ts#herdWelfare` (`beddingScore` only for `layer`/`broiler`).
-- **Evidence:** `isLitter` is false for beef, so beddingScore stays 10 even with stale bedding; only `careScore` (via `careStatus`) can move.
-- **Fix:** include bedding-sensitive ruminants (`WELFARE_SPECIES_BANDS.beddingSensitive`) in the bedding component.
-
-## FB-27 (Low, PROMPT-DRIFT) - `livestockDetail` selection is ignored
-
-- **Where:** `src/farmbench/engine/run-config.ts#resolveRunConfig` hardcodes `livestock: { detail: 'individual' }`; `#resolveLivestockDetail` accepts an override that nothing passes.
-- **Evidence:** `selection.livestockDetail` is declared on `RunConfigSelection` but never threaded.
-- **Effect:** the requested `herd` detail is never honoured; attribution differs, not the scoring path.
-- **Fix:** pass `selection.livestockDetail` into `resolveLivestockDetail`.
-- **Positive regression:** `herd` selection yields herd detail. **Negative:** the default stays `individual`.
-
-## FB-28 (Low, documentation drift) - `enableDisposalCompounding` is intentionally unread
-
-- **Where:** `src/farmbench/engine/livestock-husbandry.ts` (field declaration with the legacy note); `lat.md/livestock-systems.md` (disposal section) and `lat.md/finance-night.md` still say opt-in/realism-gated.
-- **Evidence:** no read of the field in `src`; `advanceDisposalCompounding` runs unconditionally from `disposalCompoundingNight`.
-- **Fix:** update the lat.md text (source is already correct per the prompt's stated design).
-- **Note:** this is a documentation finding, not a functional bug.
+`src/farmbench/catalog/data/animals/animals.json` (beef row: `id=beef_cow_calf`, `products=["beef-calf","cull-cow","manure"]`, feed 12 kg / water 50 L, purchase 150,000c); `src/farmbench/engine/animal-enterprises.ts#CULL_PRODUCT_BY_SPECIES` (`beef_cow_calf` → `cull-cow`); `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS` (`beef_cow_calf: 40`); `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS` (`cow.gestationDays: 283`); `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS`; `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` (`beef_cow_calf` wean 250 / market 550); `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/scoring.ts#computeNav`.

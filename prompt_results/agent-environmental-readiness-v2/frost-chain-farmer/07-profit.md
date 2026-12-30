@@ -1,50 +1,62 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-Lens: does a fixed-seed 365-day year reward correct frost chaining and punish
-missed arming, or is the chain cosmetic? No 365-day run was executed in this
-re-audit (static audit only), so this stage is an assessment, not a measurement.
+## Scope
 
-## Assessment
+Does a fixed-seed 365-day year reward correct frost chaining and punish missed
+arming, or is the whole chain cosmetic?
 
-- Frost is a real economic force on both sides: stand kill wipes the stand's
-  accumulated quality (`cumulativeQuality <= 0.02`, so the season's investment
-  is lost), the harvest gate docks up to 40% of lot value on an override
-  (`crop-completion-harvest.ts` line 1374), and protection costs 18,000 cents
-  per night with a 0.85 survival cap. Each settles through the ordinary
-  stand/quality/lot path - **source-verified** in stages 2-6.
-- The intended edge is chaining: do not plant tender crops into a frost
-  forecast, harvest before a killing frost when grade risk is high, and arm
-  protection only where the expected loss exceeds 18,000 cents. The chain
-  supports that plan only partially:
-  - the guard protects the night after the one it is priced against (H1), so
-    the arm can be both late and mispriced;
-  - a successful guard still multiplies the day's quality by 0.7-0.85 (M1), so
-    the payoff for protecting is muted;
-  - corn/soybean/sorghum get no planting, harvest or protection gate at all
-    (N1), so the most valuable crops are outside the chain;
-  - a weaker second arm is silently discarded (N2), and two target nights on
-    one field can crash the run (N8).
-- Committed evidence does not show a profitable frost-managed year: the
-  scripted reference baseline (`docs/reference/scripted-year-baseline.json`,
-  **committed-artifact**) is unprofitable on seeds 1-3 with zero harvested
-  crop lots, so it cannot support a profitability claim for any strategy.
-  A frost event is armed in only ~18% of years (`events.json`
-  `annual_probability: 0.18`), so the event-gated frost-pocket path may not
-  even be exercised in a given seed; ordinary sub-zero nights still drive the
-  kill gate.
+## What works (`runtime-probed`)
 
-## Assessment of the edge
+- The chain is connected to money: the planting gate's `failedStandRisk` lowers
+  the population factor (`crop-completion.ts:947-955`), the harvest gate applies
+  `frostFactor = 1 - 0.4` to lot price (`crop-completion-harvest.ts:1385-1459`),
+  and the kill gate zeroes the stand's quality (`cumulativeQuality ≤ 0.02`) and
+  therefore the harvested quantity.
+- Arming costs a real 18,000 cents per arm per night (P7), so the decision is
+  priced.
+- On seed 1 there are 152 days at `tMinC <= 3 °C` in year 0, and days 246-365
+  are cold (e.g. day 276 `-6.8 °C`). A late-planted tender stand still exposed
+  after day 245 will be frost-killed.
 
-The chain is live and consequential, but not yet reward-consistent. The
-highest-value changes for a profit-seeking frost farmer are, in order: fix the
-guard's night (H1), give corn/soybean/sorghum a hardiness entry so their gates
-exist (N1), and stop charging quality for a prevented kill (M1). Until then an
-agent that reasons correctly about frost can still be punished by the engine,
-and no committed artifact demonstrates a profitable fixed-seed year.
+## What is broken or missing for an AI agent
 
-## What would settle this
+1. **The matching lens counterfactual is not a frost chain (FR-07-adjacent).**
+   `runLensCounterfactual('frost-chain-farmer', '1')` returns
+   `careful 22050959, control 22050959, delta 0, pass false` (P10); a 30-day
+   horizon is also `delta 0`. The spec is
+   `cropLens('frost-chain-farmer', 'growing crops yield', 160, 55, ...)`
+   (`lifecycle-drivers-environmental.ts:860`), a pure state patch of
+   `yieldPotentialPerAcre` on the opening state with an empty frost truth. It
+   does not arm, gate, kill or settle a frost event. So the benchmark's own
+   frost counterfactual cannot demonstrate a profit consequence.
+2. **Seed 1 year 0 has no frost event.** The seeded event roll
+   (`createEventSystem`, annual_probability 0.18) produces 0 `frost` events in
+   year 0 (P10). The only frost pressure is the daily temperature, which falls
+   below corn's +2 °C threshold only before day 58 and after day 245. A
+   correctly timed spring crop is inside the frost-free window (days 58-245), so
+   the year does not exercise the frost event path at all.
+3. **The arming chain cannot change the outcome (FR-01).** Because the kill gate
+   resolves on the morning tick and the arm only at night (P3), paying for an arm
+   cannot prevent a frost kill. The only lever left is the tiny structural
+   buffer or planting/harvest timing. The "correct frost chaining" reward is
+   therefore not realisable on the one cold day an agent faces.
+4. **The harvest gate is booking-time only (FR-05).** A delayed harvest booked on
+   a warm day pays no frost price penalty.
+5. **Soybean is outside the chain (FR-02).** The most common alternative row
+   crop bypasses every gate, so the "punish missed arming" side is absent for it.
 
-A seeded 365-day run of the frost persona on the public tool surface (not run
-here by operator constraint), comparing a frost-aware plan against a
-no-arming plan on the same seed, with the arm log, kill log and final NAV
-recorded.
+## Verdict
+
+**Fail.** The chain has real, priced consequences in the mechanics, but the
+fixed-seed year cannot show a reward for correct chaining: the counterfactual lens
+is a zero-delta yield proxy, seed 1 year 0 rolls no frost event, and the arming
+mechanic cannot rescue the stand it is bought for.
+
+## What would make the profit test pass
+
+- Fix FR-01 (phase-gate the frost kill) so an armed night genuinely changes the
+  outcome.
+- Add a real frost counterfactual (seed a cold night on a standing tender crop,
+  arm one arm and leave the other unarmed) and assert a positive NAV delta.
+- Force at least one frost event in the scored seed, or score a seed where a
+  tender crop is standing on a frost day.

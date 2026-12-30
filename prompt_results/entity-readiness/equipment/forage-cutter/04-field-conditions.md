@@ -1,36 +1,42 @@
-# Stage 4: Best and worst field conditions
+# Best and worst field conditions.
 
-**Stage verdict: Fully functional.** Evidence classes: **source-verified**, **committed-artifact**. No runtime probe.
+## Scope
+
+Best is a trafficable, dry forage stand cut just before the premium window with a dry forecast for windrow curing; worst is mud, frost, a wet stand, rain on the windrow or a pass forced through a trafficability gate. Verify `weatherWearMultiplier` applies ×2.5 mud, ×1.6 frozen and ×1.5 forced, with cold-season wearFactor 4 against 0.5 in season. Confirm `machineGrounded` and `machineWorkRateFactor` (1 at condition ≥70, 0.8–0.9 at 40–69, grounded under 40) use persisted condition, and that trafficability, stand stage and forecast reach `buildObservation` before the agent commits.
+
+## Evidence class and reference run
+
+- Evidence class: **source-verified**. No runtime probe was run.
+- Reference run if probed: seed `farmbench`, `standard` ruleset, canonical opening state, 365-day horizon.
+
+## Verdict for this stage
+
+**Fully functional (source-verified).** Every described field-condition multiplier, condition band and pre-commit observation is present and live.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_field_status`/`get_observation` publish trafficability, stand stage and a 7-day forecast band before any commitment. |
-| Reachable | PASS | Work-order `trafficOverride` is the only way onto untrafficable ground; default gate pauses with `FROZEN_GROUND` notice. |
-| Executed | PASS | `weatherWearMultiplier` and `terrainFuelUplift` are called inside the Night wear/fuel pass (`machinery-system.ts` lines 360–440). |
-| Effective | PASS | Mud ×2.5, frozen ×1.6, forced ×1.5; cold-season wearFactor 4 vs 0.5 in season; condition-based rate and grounding are persisted. |
-| Observable and recoverable | PASS | `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`, `MACHINE_COLD_EXPOSURE` notices with enabling tools; `capacityTruthView` explains `governingConstraint`. |
-| Settled and durable | PASS | Condition and resale written atomically via `withRecomputedResale`; fuel tank draw persisted; post-invoke invariants hold. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; multipliers verified by source arithmetic. |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mud wear ×2.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (`waterFraction >= MUD_WEAR_WATER_FRACTION` 0.85 → 2.5) | source-verified | Confirmed |
+| Frozen wear ×1.6 | `#weatherWearMultiplier` (`freezing` or `temperatureC < FROZEN_WORK_TEMPERATURE_C` 2 → 1.6) | source-verified | Confirmed |
+| Forced-work wear ×1.5 | `#weatherWearMultiplier` (`trafficOverride === true` multiplies base by 1.5) | source-verified | Confirmed (e.g. mud forced = 3.75) |
+| Cold-season wearFactor 4 vs 0.5 | `src/farmbench/engine/machinery-system.ts` createMachinerySystem wearFactor `(freezing ? COLD_WEAR_MULTIPLIER : 0.5) * …`; `#COLD_WEAR_MULTIPLIER` = 4 | source-verified | Confirmed live on per-tick wear |
+| Condition-based grounding | `src/farmbench/engine/machinery.ts#machineGrounded` (`condition < GROUNDED_CONDITION` 40) | source-verified | Grounded work paused and refused |
+| Work-rate bands | `#machineWorkRateFactor`: 0 below 40; 1 at >=70; `0.8 + (condition-40)/30*0.1` → 0.80–0.90 in 40–69 | source-verified | Matches prompt |
+| Trafficability gate | `src/farmbench/engine/soil.ts#isTrafficable` / `#soilTrafficabilityReason`; scheduler dispatch/resume requires `field.trafficable` unless `trafficOverride`; `workWindowGateForOrder` | source-verified | Frozen/wet ground blocks or pauses |
+| Weather context sources | `machinery-system.ts#workWeatherContext` reads `soil.waterMm/fieldCapacityMm`, `soil.temperatureC` (fallback `weatherForRunDay`), `soilTrafficabilityReason` | source-verified | Persisted soil truth, not caller label |
+| Observations before commit | `src/farmbench/engine/observe.ts#buildObservation` `FieldObservation` publishes `trafficable`, `trafficabilityReason`, `soilTemperatureC`, `weatherOutlook` (p10/p50/p90 via `publishedForecastBand`); forage block publishes `cutWindow`, `windrows` (rain risk), `earlyCutPremium`, `rainPriceFactor` | source-verified | Reachable through `get_field_status` before the mower is booked |
+| Forecast/stand stage | `dailyWeather`, `projectForageWindrows#rainRiskDays`, `forageCutWindow` (3-day dry window) | source-verified | Pre-commit |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action & schema:** `get_field_status` (`observability.ts`, order 1.5), `get_observation`, `manage_work_windows` (`work-windows.ts`), work-order creation with optional `trafficOverride` (`scheduler#Work orders`). Schemas generated with alias normalization.
-- **Registration / availability:** read tools are phase `'*'`; work-window tool at order 108; trafficOverride is a validated effect on work orders.
-- **Handler / scheduler call:** `createMachinerySystem.run` (`machinery-system.ts` line 264) resolves `workWeatherContext` from field soil + weather (line 360), computes `freezing = isFreezingSeason(day, temperatureC)` (line 367), and computes `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER : 0.5) * (1 + fuelQualityUpliftPct(machine))` (line 438).
-- **Engine math (source-verified):** `weatherWearMultiplier` (`machinery.ts` line 179): mud waterFraction ≥ 0.85 → 2.5, frozen temperature < 2 °C → 1.6, multiplied by 1.5 when `trafficOverride` is true; `terrainFuelUplift` (line 205): 0.15 mud / 0.05 frozen / +0.1 forced. `COLD_WEAR_MULTIPLIER = 4` (line 167); in-season factor 0.5. `machineWorkRateFactor` (line 375): 1.0 at condition ≥ 70, linear 0.8–0.9 for 40–69, 0 below `GROUNDED_CONDITION = 40`; `machineGrounded` (line 722) reads persisted condition. `applyMachineWear` (line 265) persists hours, condition and recomputed resale.
-- **Persisted state / invariants:** `lastProgressHours`/`lastProgressTick` on orders; machine condition/engineHours/fuelTankL; `assertStateInvariants` post-invoke.
-- **Observation / alert:** `buildObservation` publishes per-field `trafficable`, `trafficabilityReason`, stand `stage` and `forecastBand`; `assessWorkWindow` emits `LIGHTNING_WINDOW`/`SMOKE_RESTRICTED`/`TRAFFICABILITY`/`OK`; `capacityTruthView` reports `governingConstraint` of `implement|tractor|crop-scope|fuel-buffer|crew|machine`.
-- **Ledger / NAV:** mud/frozen wear persists a lower condition and resale; extra fuel posted through `postWorkOrderCosts`/machinery ledger; no caller-set wear or fuel value is trusted.
+- Public tool: `get_field_status` (predicate: read-only), `manage_work_windows` (`read`), `manage_forage` `status`.
+- Engine mutation: `createMachinerySystem` reads weather/soil each tick for wear/fuel arithmetic; no direct state mutation from observations.
+- Scheduler: `workWindowGateForDispatch` → `workWindowGateForOrder` pauses with codes `LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`; frozen ground pauses `frozen_ground`.
+- Persisted: machine `condition`, `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`.
+- Observation/alert: `machine:mud:*` alerts in `observe-alerts.ts`, `MACHINE_GROUNDED`.
 
-## Entity-specific checks
+## Notes
 
-- Best case: dry, trafficable alfalfa/cover stand cut just before the premium window with a dry 3-day forecast → `forageCutWindow.canCut` true, multiplier 1, wearFactor 0.5, rate factor per condition.
-- Worst case: mud → 2.5× wear; frost → 1.6× wear plus 4× cold-season wearFactor and a `FROZEN_GROUND` pause unless `trafficOverride`; rain on windrow → `rainHits` and the 0.85 price haircut (stage 10); forced pass → extra 1.5× wear / 0.1 fuel uplift.
-- Trafficability, stand stage and the forecast all reach `buildObservation` before the agent commits (`observe.ts` line 568–595 and field-observation block).
-- `machineGrounded`/`machineWorkRateFactor` use persisted condition, never a caller label.
-
-## Findings
-
-None at this stage. Back to the [pack index](README.md).
+- The prompt's "trafficable, dry forage stand cut just before the premium window" is an economic best case, not a code path; the source-verified mechanisms (dry cut window, early-cut factor 1.08, rain risk) are covered in stage 10.
+- Best-case wet/rain consequences are consequential (quality and price drop), not refusals.

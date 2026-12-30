@@ -1,80 +1,82 @@
-# Agent-readiness audit — the non-crop-asset-insurance farmer
+# The non-crop-asset-insurance farmer
 
-**Scope.** One narrow production strategy, audited source-first against the current
-`src/farmbench` tree: the agent insures **buildings and machinery** under a non-crop
-policy, then tests premium, coinsurance, notice, inspection and lapse on an actual
-asset loss. Crop insurance and non-crop claims are audited only where this asset
-policy depends on them.
+Audit of FarmBench agentic readiness for the narrow production strategy in
+`prompts/scenario-prompts/115-non-crop-asset-insurance-farmer.md`: an agent
+insures buildings and machinery under a non-crop policy, then tests premium,
+coinsurance, notice, inspection and lapse on an actual asset loss.
 
-**Verdict.** The strategy is **not agent-ready**. The engine maths
-(`coinsurancePayoutCents`, `claimNoticeMet`, `nonCropLapsedYear`, `claimPayoutCents`,
-`indemnityCentsFromPolicy`) is live and source-verified, and the Night premium and
-ledger/NAV path posts once. But the provider-facing tool surface has three Critical
-schema holes that make purchase, read-back and claim inoperable for a
-schema-conformant agent, and the underwriter inspection gate is dead code (INS-02,
-still open). A structure fire also cannot produce an event-backed loss for a building
-policy, and incident losses are neither asset-bound nor containment-aware.
+Re-derived from current source on 2026-12-28. No source, test, catalog,
+configuration or `lat.md/` files were modified.
 
-| Severity | Count |
-| --- | --- |
-| Critical | 3 |
-| High | 3 |
-| Medium | 3 |
-| Low | 2 |
+## Overall verdict
 
-## Report map
+**Not agent-ready for this strategy — blocked.**
 
-| Document | Contents |
-| --- | --- |
-| [stage-1-policy-authority.md](stage-1-policy-authority.md) | Stage 1: policy authority — catalog/state rate, premium, deductible, coverage election, Night premium posting. |
-| [stage-2-inspection.md](stage-2-inspection.md) | Stage 2: inspection — `underwriterInspection` gate and its (missing) caller (INS-02). |
-| [stage-3-loss.md](stage-3-loss.md) | Stage 3: loss — documented peril, real asset damage, derived loss evidence. |
-| [stage-4-claim.md](stage-4-claim.md) | Stage 4: claim — notice clock, coinsurance, indemnity posting, observation. |
-| [stage-5-lapse.md](stage-5-lapse.md) | Stage 5: lapse — lapse marker, denial, re-enrolment, durability. |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact file/symbol fixes and positive/negative regression scenarios. |
-| [verification.md](verification.md) | Persona, evidence classes, source read list, resolved-since-prior-audit, runtime status. |
+The premium/coinsurance/notice arithmetic exists and is live, but the strategy
+is not a safe, closed loop:
 
-## End-to-end loop summary (all applicable gates)
+- **INS-02 (High, still open)** — the inspection gate is not agent-operable:
+  `underwriterInspection` / `inspectNonCropPolicy` have no tool or Night caller.
+- **NCA-01 (Critical)** — `claim_non_crop_loss` pays on an unbound incident id,
+  while `open_incident` creates such incidents for free and incidents do not
+  damage the insured asset. The agent can mint an indemnity without an asset
+  loss, up to the policy's annual ceiling.
+- **NCA-02 (High)** — the provider-visible `get_non_crop_insurance` schema drops
+  `policy_id`; validation rejects `policyId`, so the quote/loss-day read tool is
+  unreachable through the dispatcher.
+- **NCA-03 (High)** — re-enrolment can unlock a claim for a loss that predates
+  re-enrolment, contradicting the documented "lapsed policy pays nothing for
+  events before re-enrolment" invariant.
 
-Legend: **PASS**, **PARTIAL**, **FAIL**, **N/A** (gate does not apply to that stage).
-Every cell is **source-verified** unless marked otherwise; no runtime probe was run.
+## Recorded run configuration (for this audit)
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 Policy authority | PARTIAL (NCAI-01) | PASS | FAIL for schema-driven call (NCAI-01) | PARTIAL (NCAI-07) | PASS | PASS | PASS |
-| 2 Inspection | FAIL (NCAI-04) | FAIL | FAIL | FAIL | FAIL | N/A | N/A |
-| 3 Loss | PASS | PARTIAL (NCAI-05) | PASS | PARTIAL (NCAI-06) | PASS | N/A | N/A |
-| 4 Claim | FAIL (NCAI-03) | PARTIAL | PASS handler | PARTIAL (NCAI-06, NCAI-09) | PARTIAL (NCAI-02) | PASS | PASS |
-| 5 Lapse | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| Field | Value |
+|---|---|
+| Seed | `non-crop-asset-insurance-farmer-2026` |
+| Ruleset | `realism_v1` (resolved by `resolveRunConfig`) |
+| Opening scenario | default catalog opening farm (`buildStartingState`), with `barn`, `machine_shed`, `grain_bin_hopper` and the starting fleet |
+| Horizon | 365 days, 4 phases/day (1,460 ticks) |
+| Execution mode | public tool dispatcher, fixed seed |
+| Runtime probe | **not performed** — no operator authorization was given |
 
-**Overall:** 0 of 5 stages fully functional. Stage 5 is the only stage where every
-applicable gate passes.
+All findings in this report are **source-verified** unless explicitly marked
+`committed-artifact` (existing tests/docs) or `historical` (prior notes).
 
-## Persona (recorded before evidence; not a profitability claim)
+## Stage verdicts
 
-- **Seed**: `3` — chosen as the committed lens/reference seed (`lat.md/scoring.md:
-  "all 120 lenses … recorded on seed 3"`; `lat.md/validity-evidence.md:17`). **committed-artifact**.
-- **Ruleset**: `realism_v1`, the sole ruleset (`lat.md/architecture.md:23`,
-  `lat.md/runner-internals.md:53`). **source-verified**.
-- **Opening scenario**: canonical standard 365-day opening (difficulty `standard`,
-  observability `full`); the canonical opening is the one that keeps default hashes
-  frozen (`lat.md/engine-support.md:49`). **source-verified**.
-- **Horizon**: 365 days / 1,460 ticks (`lat.md/simulation.md:47`; V5 one-crop-year
-  horizon, `lat.md/validity.md:11`). **source-verified**.
-- **Runtime behavior: NOT re-probed.** No fixed-seed dispatcher probe was authorized;
-  no model provider or test command was invoked. All findings are source-derived
-  (static reads plus the registry's own seed-free `exportToolSchemas()` descriptor
-  export). Seed 3 profitability is not assumed and was not measured.
+| Stage | Gate | Verdict | Primary evidence |
+|---|---|---|---|
+| [1. Policy authority](stage-1-policy-authority.md) | coverage, premium and deductible from state, never a caller rate | **Pass with disclosure gaps** | rate derived from asset class; caller `rate` ignored; sum insured capped; NCA-06 |
+| [2. Inspection](stage-2-inspection.md) | `underwriterInspection` gates coverage via a real tool | **Fail** | `inspectNonCropPolicy` has no tool/Night caller (INS-02) |
+| [3. Loss](stage-3-loss.md) | a documented peril damages a real recorded asset | **Fail** | incident evidence is unbound; storm damage is not attachable to event claims (NCA-01, NCA-04) |
+| [4. Claim](stage-4-claim.md) | notice and coinsurance derive one payout | **Partial** | payout math is live; `get_non_crop_insurance` is schema-blocked; claim can pay on a free incident (NCA-01, NCA-02) |
+| [5. Lapse](stage-5-lapse.md) | `nonCropLapsedYear` blocks a lapsed-year claim, visibly | **Partial** | lapse notice and in-year day gate exist; pre-re-enrolment losses still pay; re-enrol duplicates break invariants (NCA-03, NCA-05) |
 
-## Top findings
+## Report contents
 
-1. **NCAI-01 (Critical)** — `enroll_non_crop_policy` exported schema omits
-   `sum_insured_cents`, `deductible_cents` and `carried_cents`; a schema-conformant
-   purchase is always rejected (`sumInsuredCents` defaults to 0).
-2. **NCAI-02/03 (Critical)** — `get_non_crop_insurance` and `claim_non_crop_loss`
-   exported schemas omit `policy_id`; the read tool rejects a guessed key at the
-   closed boundary and both handlers resolve `UNKNOWN_POLICY` for a schema-driven
-   agent.
-3. **NCAI-04 (High, INS-02 still open)** — `underwriterInspection` /
-   `inspectNonCropPolicy` have no tool or Night caller; the inspection gate, its
-   exclusions and its marker are never produced or observed.
+- [verification.md](verification.md) — anchors, callers, schema checks and evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+- [stage-1-policy-authority.md](stage-1-policy-authority.md)
+- [stage-2-inspection.md](stage-2-inspection.md)
+- [stage-3-loss.md](stage-3-loss.md)
+- [stage-4-claim.md](stage-4-claim.md)
+- [stage-5-lapse.md](stage-5-lapse.md)
+
+## Method
+
+1. Read the non-test `lat.md/` design docs, `README.md`, and `CHANGELOG.md`;
+   focused on `information-programs#Insurance`, `enterprise-economics#Upkeep,
+   insurance, and lending`, `finance#Night settlement`, `events-markets#Events`,
+   `tool-catalog`, `tool-plumbing` and `tools`.
+2. Traced source from `TOOL_REGISTRY` through `providerVisibleTools`,
+   `availableToolsForState`, `validateToolArgs` / `normalizeToolArgKeys`, and
+   `invokeTool` (dispatcher) into the handlers and engine mutations.
+3. Verified the named symbols and every production caller of the non-crop
+   helpers. A symbol that only appears in tests or public barrels is reported as
+   dead.
+4. Did **not** run `bun test`, the check chain, or a live provider. A minimal
+   fixed-seed dispatcher probe was not authorized; runtime behavior is marked
+   `not re-probed`.
+5. Replaced the prior placeholder report files in this folder. `prior/` and
+   `probes/` (when present) were left untouched.
+

@@ -1,45 +1,43 @@
-# Stage 4 — Deterministic addressing
+# 04 — Deterministic addressing
 
-**Question:** check `cellRngIndex`; are per-cell draws stable across chunk layouts and layer uses?
+**Question:** check `cellRngIndex`; are per-cell draws stable across chunk
+layouts and layer uses?
 
-## What works (source-verified)
+## Source
 
-- `src/farmbench/engine/spatial/grid.ts#cellRngIndex` (:151–160) computes
-  `cellOffsetInChunk(grid, cellIndex) * 256 + salt` with `salt` in [0,255]. Because
-  `#cellOffsetInChunk` (:125–136) is `(row % 64) * 64 + (col % 64)`, the address depends only on the
-  cell's position *within* its 64×64 chunk, not on grid-wide chunk layout or iteration order. Distinct
-  salts give distinct counter addresses for different layer uses.
-- `#chunkPhase` (:139–144) embeds `grid/<fieldId>/chunk/<chunkId>` as the RNG phase, so draws are keyed by
-  `(stream, day, phase, index)` — exactly the `lat.md/simulation.md#Determinism` contract.
-- **Live consumer:** `layers.ts#seedSoils` (:201–223) loops chunks in ascending id, cells via
-  `cellsOfChunk` (sorted row-major), and salts `cellRngIndex(grid, idx, 0)` with +1 (N noise) and +2
-  (moisture noise). The RNG call is `uniform(seed, 'grid.soil', 0, phase, saltBase + N)` — no
-  `Math.random`, no global generator state. Chain: `ensureFieldGrid:775` → `seedSoils` →
-  `grid#cellRngIndex`/`#chunkPhase`.
-- Cross-chunk reductions are sorted: `DirtyChunks#dirtyList` (:251–257) and `hashCells` (:283–343, sorts
-  chunk ids when supplied) visit ids in ascending order, so `--workers` count cannot change results. This
-  matches `lat.md/spatial-internals.md#Parallel determinism and caching` and
-  `lat.md/spatial-realism.md#Parallel determinism and caching`.
-- Live checksum: `grid-tick#gridLiveChecksum` (:295+) hashes live bytes from the world store, so a dropped
-  zone write or quality close changes it immediately (`lat.md/spatial-realism.md#Grid truth`).
+- `src/farmbench/engine/spatial/grid.ts#cellRngIndex` (line 151):
+  `cellOffsetInChunk(grid, cellIndex) * 256 + salt`, where `cellOffsetInChunk`
+  is `(row % 64) * 64 + (col % 64)`. `salt` is validated to an integer in
+  `[0, 255]`, so callers can give each layer-use its own address (`salt 0` base
+  for soils, `salt 10` for weather-field).
+- Because the offset is computed from `(row % CHUNK_CELLS, col % CHUNK_CELLS)` —
+  never from the chunk id or the chunk count — the address of a logical
+  `(row, col)` is independent of how the grid is chunked (e.g. a different
+  `cols` or a transposed field).
+- `seedSoils` (`layers.ts`) draws with
+  `uniform(seed, 'grid.soil', 0, chunkPhase(grid, chunkId), cellRngIndex + 1|2)`
+  — keyed by chunk phase and cell index, never by iteration order.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (`--seed 1`)
 
-- No functional gap found in the addressing itself. The addresses are engine-internal; the agent sees only
-  the resulting checksum via `get_grid_status.liveGrid.liveChecksum`, which is sufficient for comparing
-  sessions but not for independently deriving a per-cell address. This is by design
-  (`lat.md/tool-plumbing.md` forbids raster dumps).
-- Caveat: the salt is bounded to [0,255] and `seedSoils` only uses salts +1/+2; the reserved-kernel seam
-  (`lat.md/spatial-realism.md#Grid truth`) uses more layer uses, but it is opt-in
-  (`run-config#reservedRasterKernelsEnabled`) and outside this lens.
+From `probes/probe-02-allocation-tick.seed1.out`:
 
-## How to fix
+| Check | Value |
+|---|---|
+| same `(row 5, col 7)` in 200-col and 809-col grids | `cellRngIndex = 83712` both |
+| `sameCellSameIndex` | true |
+| salt 0 vs salt 1 | indices differ; draws `0.005949` vs `0.780781` |
+| `drawsDistinct` | true |
 
-- None required for correctness. Optionally document in `lat.md/spatial-internals.md#Cell addressing and
-  hashing` that the salt is the low byte of the counter and that `cellOffsetInChunk` already bounds it to
-  0..4095, so `offset*256+salt` is collision-free.
+## Verdict
 
-## Evidence chain
+**Pass.** `cellRngIndex` gives a stable per-cell, per-layer-use address for a
+fixed field; changing the chunk layout (column count) leaves it unchanged, and
+different layer salts never share a counter address. `seedSoils` is
+deterministic and cell-keyed.
 
-`grid.ts#cellRngIndex`/`#cellOffsetInChunk`/`#chunkPhase`/`#hashCells` → `layers.ts#seedSoils:211–213` →
-`grid-tick.ts#ensureFieldGrid:775`. **source-verified**.
+Caveat (not a defect for the fixed field geometry, which is frozen for a run):
+`chunkPhase` embeds the chunk id, and chunk ids do depend on `chunkCols`; two
+different geometries for the same field id would therefore change soil draws.
+The geometry is frozen per run (`GridRef` persisted), so this does not affect
+replays.

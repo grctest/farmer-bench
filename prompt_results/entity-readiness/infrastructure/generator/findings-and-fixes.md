@@ -1,63 +1,384 @@
-# Findings and fixes — generator (generator infrastructure asset)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact file/symbol to change and a paired positive and negative regression scenario. All findings are **source-verified** in the current `src/`; none is a runtime claim.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/infra-08-generator.md`. All findings are `source-verified`; no runtime probe
+was run. Ranked Critical / High / Medium / Low.
 
-| ID | Severity | Status | Title |
+No Critical finding was found: the generator loop is registered, reachable and mutates real state,
+and no source path mints cash or crashes the harness unconditionally.
+
+## Summary
+
+| ID | Severity | Area | Headline |
 |---|---|---|---|
-| GN-01 | Medium | Open | `report_grid_outage` advertises `extend`/`cause` but the dispatcher/provider cannot supply them |
-| GN-02 | Medium | Open | Persisted `field.infrastructureServiceFactor` (includes the generator derate) has no live reader |
-| GN-03 | Low | Open (historical GN-STATUS-FIELD-PARITY) | Observation asset rows carry fewer fields than `get_infrastructure_status` |
-
-Critical: 0. High: 0. Medium: 2. Low: 1.
-
----
-
-## GN-01 — `report_grid_outage` advertises `extend`/`cause` but neither is reachable
-
-**Severity:** Medium (advertised capability dead / hidden state; the primary `days` outage path is intact)
-**Evidence class:** source-verified
-
-**Claim.** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` registers `report_grid_outage` (order 79, `phase:'*'`) with a description that explicitly advertises "`extend=true` keeps the prior outage cause and the larger remaining count", and its handler reads `input['extend'] === true` and `stringArgAny(input,'cause')` (lines 937–945). But the tool has **no explicit `inputSchema`**; its generated provider keys are only `['action','days']` (`src/farmbench/tools/input-schema-fallbacks.json#tools.report_grid_outage`), and neither `extend` nor `cause` appears in `ALL_TOOL_ARG_KEYS`, `COMMON_TOOL_ARG_KEYS` or `registry.ts#VALIDATION_ARG_KEYS` (638–653). Generated mutation tools validate against `validationSchemaFor(domain, true)` with `additionalProperties: false` (`registry.ts:259–279, 876–885`), so an agent cannot express or dispatch either argument. The extension branch in `src/farmbench/engine/power-system.ts#reportGridOutage:277–305` is dead from the public surface.
-
-**Exact fix.**
-1. `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`report_grid_outage` entry, ~932–971): add an explicit closed `inputSchema` — `{type:'object', additionalProperties:false, properties:{ action:{type:'string'}, days:{type:'integer', minimum:1, maximum:MAX_OUTAGE_DAYS}, cause:{type:'string'}, extend:{type:'boolean'} }, required:['days']}` (import `MAX_OUTAGE_DAYS` from `power-system.ts`), or at minimum declare `cause`/`extend` through `schemaWithExtraArgs('report_grid_outage','operations',{cause:{type:'string'}, extend:{type:'boolean'}})`.
-2. `src/farmbench/tools/input-schema-fallbacks.ts` — add `'extend'` and `'cause'` to `ALL_TOOL_ARG_KEYS` (1168–1191) or to `TOOL_ARG_KEYS_BY_NAME.report_grid_outage` so `VALIDATION_ARG_KEYS` and `handlerArgSurfaceFor` accept them; this keeps `unsupportedToolArgs` (`tool-validation.ts:134–160`) from flagging them.
-3. Keep the existing `ignoredArgs` disclosure for a `cause` the engine normalizes.
-
-**Regression scenarios.**
-- Positive: with `gridUp:false` and `outageDaysRemaining:2`, dispatch `report_grid_outage {days:5, extend:true, cause:'derecho'}`; expect `OK`, `outageDaysRemaining:5`, `cause:'derecho'` preserved, `powerAvailable:false`, and the extension visible in `get_power_status`.
-- Negative: dispatch `{days:2, extnd:true}` (typo) → `VALIDATION_ERROR`/`unsupportedArgs` naming `extnd`; dispatch `extend:true` while `gridUp:true` → no `ALREADY_OUT` refusal and no state corruption; `cause:'bogus'` still normalizes to `'unclassified'` and is disclosed in `ignoredArgs`.
+| F-GEN-01 | High | Inspection clock | Overdue days double-count a year after any prior-year inspection; year-2 timely inspection risk is 0.73 |
+| F-GEN-02 | High | Power seam / invariants | Generator health mutations leave `power.availabilityFactor` stale; opt-in parity invariant rejects valid repair/inspection during an outage |
+| F-GEN-03 | Medium | Decay | The generator infrastructure asset has no routine or use-based condition wear |
+| F-GEN-04 | Medium | Lifecycle | `dispose_infrastructure_asset` leaves the 20 kW / 100 L capacity in the power seam |
+| F-GEN-05 | Medium | Recovery | Failed-generator recovery names `refuel_generator` / `settle_power_export` instead of `repair_infrastructure_asset` |
+| F-GEN-06 | Medium | Service factor | `generatorInfrastructureFactor` is binary; condition 21–100 has no capacity effect |
+| F-GEN-07 | Low | Status drift | `get_infrastructure_status.daysUntilDue` is year-blind and disagrees with the shared helper |
+| F-GEN-08 | Low | Invariant gap | `assertInfrastructureState` does not bound inspection/failure/registration dates |
+| F-GEN-09 | Low | Prerequisite disclosure | Registered generator is kW/fuel only; the `buy_automation` transfer-switch prerequisite is not disclosed in status |
+| F-GEN-10 | Low | Fuel capacity | `refuel_generator` cap is fixed at 200 L and ignores the registered generator's 100 L basis |
+| F-GEN-11 | Low | Flood protection | Infrastructure flood protection ignores `floodProtectionActive` (`throughDay` / year) |
+| F-GEN-12 | Medium | Field gate | `validatePastureAssignment` blocks pasture on any failed asset, including a generator |
+| F-GEN-13 | Low | Damage notice | `STRUCTURE_STORM_DAMAGE` reports counts, not damaged asset ids |
 
 ---
 
-## GN-02 — persisted `field.infrastructureServiceFactor` (includes generator derate) has no live reader
+## F-GEN-01 — High — Overdue clock double-counts a year after an inspection
 
-**Severity:** Medium (partial mechanic / persisted but consequentially dead state)
-**Evidence class:** source-verified
+**Symbols:** `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`,
+`#infrastructureDaysUntilDue`; consumed by `infrastructure-assets.ts#inspectInfrastructureAsset`,
+`#advanceInfrastructureNight`, `tools/registry/infrastructure.ts` `get_infrastructure_status`,
+`observe-views.ts#projectAssetWatch`.
 
-**Claim.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (242–271) writes `field.infrastructureServiceFactor` from `#fieldInfrastructureServiceFactor` (210–233), which multiplies `#infrastructureKindFactor` over every in-scope asset kind. `INFRASTRUCTURE_SERVICE_DERATES.generator = 0` (159), so a failed or low-condition generator drives a field's persisted general derate to 0. A whole-tree search for `infrastructureServiceFactor` finds only: the `FieldState` declaration (16), `#infrastructureServiceFactor` (108–136), `#fieldInfrastructureServiceFactor`, the writer, and tool-level calls of the *function* in `src/farmbench/tools/registry/infrastructure.ts:445` — **no reader of the persisted `field.infrastructureServiceFactor`**. The live generator consequence is the separate power gate (`generatorInfrastructureFactor → powerAvailable`), so the general derate is a dead write. The same cross-asset seam is rated Medium in sibling packs (e.g. `prompt_results/entity-readiness/infrastructure/pump/findings-and-fixes.md#PU-GENERAL-DERATE-DEAD`, `../lane/...#LN-GENERAL-DERATE-DEAD`).
+**Reality:**
 
-**Exact fix.** Choose one authority and make it honest:
-1. Preferred — add a live consumer: in `src/farmbench/engine/work-windows.ts#assessWorkWindow` (or `src/farmbench/engine/scheduler/capacity.ts`), multiply usable field hours by `field.infrastructureServiceFactor ?? 1`, so a failed generator (or other asset) with a field scope degrades persisted work capacity; publish the same value in `get_infrastructure_status`/`observation.infrastructure.assets` (see GN-03).
-2. Alternative — if the drainage-kind factor is the intended sole authority, stop writing `field.infrastructureServiceFactor` in `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (remove the `generalChanged` branch at 256–263 and the module augmentation at 14–18 and `#fieldInfrastructureServiceFactor`) and correct `lat.md/land-water.md`/`lat.md/tool-catalog.md` claims that a general field derate exists.
+```ts
+const origin = asset.lastInspectedYearIndex ?? asset.registeredYearIndex ?? state.clock.yearIndex - 1;
+return Math.max(0, (state.clock.yearIndex - origin) * 365 + state.clock.day - asset.dueDay);
+```
 
-**Regression scenarios.**
-- Positive: register a generator scoped to field F, fail it at Night, and assert a consumer (e.g. `assessWorkWindow` hours or `get_infrastructure_status.serviceFactor`) observes the persisted derate < 1; repair and assert it returns to 1 within the same tick.
-- Negative: a healthy generator or no assets yields `field.infrastructureServiceFactor === 1` (or absent) and changes no production variable; fields without the seam are bit-identical and standard hashes unchanged.
+`lastInspectedDay` is persisted but ignored. A generator inspected on day 100 of year 0:
+- year 0 day 101 → `overdueDays = 1` (already reported overdue by `get_infrastructure_status`);
+- year 1 day 100 → `overdueDays = 365` → inspection risk `min(0.95, 0 + 365 × 0.002) = 0.73`;
+- Night risk on that due night, if not inspected, is `min(0.9, 0 + 0.73) = 0.73`.
+
+This makes the intended annual inspection fail at 73% in the second year and violates the
+"due every 100 days/year" contract.
+
+**Fix:** make the due horizon year-aware from the actual last inspection. Example:
+
+```ts
+export function infrastructureOverdueDays(state, asset) {
+  if (asset.lastInspectedYearIndex !== undefined) {
+    const nextDueYear = asset.lastInspectedYearIndex + 1;
+    return Math.max(0, (state.clock.yearIndex - nextDueYear) * 365 + state.clock.day - asset.dueDay);
+  }
+  const origin = asset.registeredYearIndex ?? state.clock.yearIndex - 1;
+  return Math.max(0, (state.clock.yearIndex - origin) * 365 + state.clock.day - asset.dueDay);
+}
+```
+
+and define `infrastructureDaysUntilDue` as `-infrastructureOverdueDays` (or mirror the same
+horizon) so status, watch, inspection and Night risk all agree. Update the existing
+`r45-agent3-due-date` expectation accordingly (an asset inspected in year 0 is due day 300 of
+year 1, not 70 days overdue on year 1 day 5).
+
+**Positive regression:** inspect a generator on day 100 year 0; on day 101 year 0 and day 1 year 1
+`overdueDays` is 0 and status `enablingTool` is null; on day 100 year 1 `overdueDays` is 0 and
+inspection risk is 0; on day 101 year 1 it is 1.
+**Negative regression:** a never-inspected asset registered year 0 still accumulates
+`365 + day − dueDay` at year 1 (cross-year accumulation preserved); an asset inspected past due
+reports the elapsed days from the due date.
 
 ---
 
-## GN-03 — observation asset rows carry fewer fields than `get_infrastructure_status`
+## F-GEN-02 — High — Generator mutations do not refresh `power.availabilityFactor`
 
-**Severity:** Low (localized schema/document drift; historical GN-STATUS-FIELD-PARITY)
-**Evidence class:** source-verified; historical lead only
+**Symbols:** `src/farmbench/engine/power-system.ts#applyPowerAvailabilityBucket`,
+`#derivePowerAvailabilityFactor`; callers missing in
+`infrastructure-assets.ts#inspectInfrastructureAsset`, `#repairInfrastructureAsset`,
+`#applyInfrastructureConstruction`, `#applyStructureWeatherDamage`, `#applyFloodAssetExposure`,
+`#applyStorageExplosion`; parity guard `state/invariants-extra.ts#assertPowerAvailabilityParity`.
 
-**Claim.** `src/farmbench/engine/observe-views.ts#projectInfrastructureView` builds `assets[]` rows with `{id, kind, conditionPct, dueDay, failed, floodProtected, floodProtectedThroughDay?, floodProtectedYearIndex?}` (2843–2856). `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries#get_infrastructure_status` publishes, for the same generator, `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `repairCostCents` and inspection stamps (424–468). `assetWatch` rows add `serviceState`/`enablingTool` but no due-day countdown; `observation.infrastructure.power` adds fuel. The prior audit's GN-STATUS-FIELD-PARITY remains accurate — this is a historical lead re-verified against current source, not new information.
+**Reality:** on `runConfig.enablePowerAvailabilityBucket`, `availabilityFactor` is persisted and
+`assertPowerAvailabilityParity` enforces it equals `derivePowerAvailabilityFactor(state)` and that
+`factor >= 1` implies `powerAvailable`. When the bucket is on and a grid outage is active
+(`availabilityFactor < 1`, or 1 with a healthy unit), a generator failure/repair flips
+`generatorInfrastructureFactor` without recomputing the bucket. The dispatcher runs
+`assertStateInvariants(nextState)` after every tool call, so:
+- inspecting a generator during an outage and drawing a failure is rejected `INVARIANT_VIOLATION`;
+- repairing a failed generator during an outage is rejected, blocking the recovery path;
+- storm/flood damage in a tick leaves the state stale until a Night `advancePowerNight` refresh.
 
-**Exact fix.** `src/farmbench/engine/observe-views.ts#projectInfrastructureView` (`assets` mapper, 2843–2856): mirror the status-tool row by adding `overdueDays: infrastructureOverdueDays(state, asset)`, `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)`, `repairCostCents: asset.repairCostCents`, `serviceFactor: infrastructureKindFactor(state, asset.kind, asset.fieldId)`, `serviceAvailable: asset.failed !== true && infrastructureServiceFactor(state, asset.kind, asset.fieldId) > 0`, and `enablingTool` (`repair_infrastructure_asset` when failed, `inspect_infrastructure_asset` when overdue, otherwise `null`); include `lastInspectedDay`/`lastInspectedYearIndex` when present. Keep the row bounded and read-only. Reuse the same helpers the status tool uses so the two cannot drift.
+**Fix:** centralize the post-mutation finalize. Add to
+`infrastructure-assets.ts` a small helper that calls `applyInfrastructureServiceDerates` and then
+`applyPowerAvailabilityBucket` (power-system does not import infrastructure-assets, so no cycle),
+and use it from every asset mutation above, the repair/inspect tools, `dispose_infrastructure_asset`
+and the storm/flood paths. Alternatively call `applyPowerAvailabilityBucket` unconditionally after
+every generator-affecting write.
 
-**Regression scenarios.**
-- Positive: at day 120 with a generator due day 100, `observation.infrastructure.assets[]` row and `get_infrastructure_status` row agree on `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor` and `failed`; `get_power_status` still carries fuel.
-- Negative: a healthy generator at day 50 shows `enablingTool: null`, `daysUntilDue > 0`, `overdueDays: 0`, and both readouts agree; no phantom repair hint is published.
+**Positive regression:** with the bucket enabled, set a 3-night outage and a healthy generator; a
+failed generator leaves `availabilityFactor = 0`, `powerAvailable = false`, and invokes no
+invariant failure; repairing it restores `availabilityFactor` to the derived value and
+`assertStateInvariants` passes inside the same tool call.
+**Negative regression:** default run (bucket off) state byte shape is unchanged because
+`applyPowerAvailabilityBucket` returns the input when `powerAvailabilityBucketEnabled` is false.
 
-Back to the [pack index](README.md).
+---
+
+## F-GEN-03 — Medium — No routine or use-based condition wear
+
+**Symbols:** `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`,
+`src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`,
+`src/farmbench/engine/power-system.ts#advancePowerNight`.
+
+**Reality:** `structuresWearNight` decrements `state.structures` monthly (0.5 points per 30 days)
+but not `extendedSystems.infrastructure.assets`. `advancePowerNight` wears the
+`generator_auto_transfer` automation asset by 1 point per carried night, but not the `generator`
+infrastructure asset. The only condition losses for a generator are a failed inspection/Night roll
+(−15) and weather/flood. A generator left alone stays at condition 100 forever, so "decaying
+physical state" is not true and an inspection on the due day (condition 100, overdue 0) has zero
+risk forever.
+
+**Fix:** add a bounded infrastructure wear pass. Minimum: in `advanceInfrastructureNight`, on a
+30-day cadence, subtract a published provisional fraction (e.g. 0.5 points, mirroring structures)
+from each infrastructure asset with condition > 0. Better: charge 0.1–0.5 point per carried
+outage night specifically to `generator` assets in `advancePowerNight` (using the same 30-day wear
+floor for all kinds). Publish the constant and update `lat.md/land-water.md`.
+
+**Positive regression:** a generator at condition 100 run for 365 nights without weather ends at a
+finite condition below 100, and by year 2 its due-day inspection has a non-zero risk.
+**Negative regression:** an asset at condition 0 is not taken negative; a default no-power farm
+with no infrastructure asset stays byte-identical.
+
+---
+
+## F-GEN-04 — Medium — Disposing a generator leaves its capacity in `power`
+
+**Symbols:** `src/farmbench/tools/registry/infrastructure.ts` `dispose_infrastructure_asset`,
+`src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`,
+`#GENERATOR_REGISTRATION_FUEL_L`; contrast `automation-assets.ts#sellAutomationAsset` (rebuilds
+power from remaining sources).
+
+**Reality:** `dispose_infrastructure_asset` filters the asset out of
+`extendedSystems.infrastructure.assets` and posts no cash. It never touches
+`extendedSystems.power`. A registered generator contributes 20 kW and 100 L at registration; after
+disposal `get_power_status` still reports those values, `generatorInfrastructureFactor` returns 1
+because no generator assets remain (legacy neutral), and the farm keeps backup capacity without an
+asset to inspect, fail, repair, or price in NAV.
+
+**Fix:** in the dispose handler, when `asset.kind === 'generator'`, rebuild
+`extendedSystems.power` from the remaining `generator` assets plus any
+`generator_auto_transfer` automation assets (subtract the disposed unit's 20 kW/100 L and clear
+`autoTransfer` only when no transfer source remains), then call `applyPowerAvailabilityBucket`.
+Mirror the relevant part of `sellAutomationAsset`.
+
+**Positive regression:** register a generator (20 kW/100 L), dispose it, and see
+`generatorKw === 0`, `generatorFuelL === 0`, `autoTransfer === false` when no switch asset exists,
+and `get_power_status.enablingTool` naming `buy_automation`/`register_infrastructure_asset`.
+**Negative regression:** disposing a ditch/culvert leaves the power seam untouched; disposing a
+bin with a linked structure remains refused with `PRECONDITION_FAILED`.
+
+---
+
+## F-GEN-05 — Medium — Failed-generator recovery names the wrong enabling tool
+
+**Symbols:** `src/farmbench/engine/automation.ts#runNightAutomations` (both
+`POWER_UNAVAILABLE` calls), `src/farmbench/engine/power-system.ts#powerLoadSheddingPolicy`,
+`src/farmbench/tools/registry/operations.ts` `get_power_status` (`enablingTool:
+'settle_power_export'`).
+
+**Reality:** when `generatorInfrastructureFactor(state) === 0`, the generator is failed and
+`refuel_generator` cannot clear it (and `buy_automation` cannot either). Yet the automation notice
+message tells the agent "Refuel the generator or buy_automation", with
+`enablingTool: 'refuel_generator'`; `get_power_status` always advertises `settle_power_export` as
+the enabling tool; `powerLoadSheddingPolicy` only names `refuel_generator`. No power read exposes
+the failed generator id or condition, so the agent must guess to visit `get_infrastructure_status`.
+
+**Fix:** add a small resolver, e.g. `powerRecoveryHint(state)` in `power-system.ts`: if the power
+seam is down and `generatorInfrastructureFactor(state) <= 0`, return
+`{enablingTool:'repair_infrastructure_asset', failedGeneratorAssetIds}`; else if fuel ≤ 0 return
+`refuel_generator`; else if `!autoTransfer` return `buy_automation`. Use it in the
+`POWER_UNAVAILABLE` notices, `powerLoadSheddingPolicy` and `get_power_status`.
+
+**Positive regression:** during an outage with a failed generator, `get_power_status` returns
+`available:false`, `enablingTool:'repair_infrastructure_asset'`, and the failed asset id; repairing
+clears it.
+**Negative regression:** an outage with a healthy generator and empty fuel still names
+`refuel_generator`; a grid-up state keeps `get_power_status.enablingTool` as the export quote tool
+(or null).
+
+---
+
+## F-GEN-06 — Medium — Binary condition factor ignores condition 21–100
+
+**Symbols:** `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor`,
+`#powerAvailable`, `#derivePowerAvailabilityFactor`;
+`src/farmbench/engine/infrastructure-service.ts#infrastructureServiceFactor`.
+
+**Reality:** `generatorInfrastructureFactor` returns 1 whenever any generator has
+`failed !== true && conditionPct > 20`, otherwise 0. A generator at 21% and at 100% both deliver
+`generatorKw` in `powerAvailable` and in `derivePowerAvailabilityFactor`. Meanwhile
+`infrastructureServiceFactor` (used only by the status readout) is linear. So condition decay from
+100 to 21 has no persisted effect on the service, contradicting "the generator is decaying physical
+state".
+
+**Fix:** make the factor capacity-proportional, reusing the published threshold, e.g.
+`factor = best( (conditionPct - 20) / 80 )` with 1 at 100 and 0 at ≤20 for the best generator,
+and apply it consistently in `powerAvailable` (capacity comparison) and
+`derivePowerAvailabilityFactor`. Keep `failed` as a hard 0.
+
+**Positive regression:** with an installed load of 15 kW and a 20 kW generator, condition 60
+( factor 0.5 → 10 kW ) makes `powerAvailable` false and `derivePowerAvailabilityFactor` 0.5;
+condition 100 restores true/1.
+**Negative regression:** a single failed generator still makes the factor 0 and disables backup;
+a farm with no generator asset still returns the legacy neutral 1.
+
+---
+
+## F-GEN-07 — Low — `get_infrastructure_status.daysUntilDue` is year-blind
+
+**Symbols:** `src/farmbench/tools/registry/infrastructure.ts` `get_infrastructure_status`
+(`daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)`), versus
+`src/farmbench/engine/infrastructure-service.ts#infrastructureDaysUntilDue` used by
+`observe-views.ts#projectAssetWatch`.
+
+**Reality:** the status tool returns a non-negative countdown that ignores the year, while asset
+watch returns a signed value. For an asset from a prior year these disagree and the status hides
+the overdue sign. It should use the single helper after F-GEN-01 is fixed.
+
+**Fix:** replace the inline subtraction with `infrastructureDaysUntilDue(state, asset)`.
+**Positive regression:** an overdue asset reports the same negative `daysUntilDue` in both
+`get_infrastructure_status` and `projectAssetWatch`.
+**Negative regression:** an asset due in the current year reports the same countdown as before.
+
+---
+
+## F-GEN-08 — Low — Date fields are not bounded by the invariant
+
+**Symbols:** `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState`.
+
+**Reality:** the check validates `dueDay` 1–365 and condition 0–100, and requires dates to be
+present/pair on `failed` / inspection / sweep, but does not bound `lastInspectedDay`, `failedDay`,
+`lastDustSweepDay`, `registeredYearIndex`, `failedYearIndex` to legal ranges. A corrupt state can
+persist day 999 or a negative year and still pass the hub.
+
+**Fix:** require safe integers; days in `1..365` and years `>= 0` for each optional date pair
+(and `failedYearIndex <= clock.yearIndex` where applicable, matching other date invariants).
+**Positive regression:** a generator with `failedDay: 999` or `lastInspectedDay: 0` throws
+`TypeError` at the hub.
+**Negative regression:** a valid opening or registered asset with absent optional dates still
+passes.
+
+---
+
+## F-GEN-09 — Low — Auto-transfer prerequisite is not disclosed at the registration surface
+
+**Symbols:** `src/farmbench/tools/registry/infrastructure.ts` `register_infrastructure_asset`,
+`get_infrastructure_status` (`serviceAvailable`), `src/farmbench/engine/power-system.ts#generatorUsable`.
+
+**Reality:** `register_infrastructure_asset` for `generator` calls `installGenerator(...,
+{grantAutoTransfer:false})`, so it installs 20 kW / 100 L but `generatorUsable` returns false until
+a `generator_auto_transfer` automation asset sets `autoTransfer:true`. The registration result does
+not mention this; `get_infrastructure_status` reports `serviceAvailable:true` because the generic
+check ignores the power seam. `lat.md/scheduler.md` documents the capability split, but the tool
+readout does not.
+
+**Fix:** add a generator-specific prerequisite note to the registration result and status row
+(e.g. `requiresTool:'buy_automation'` while `autoTransfer !== true`), or compute `serviceAvailable`
+for `kind === 'generator'` from `generatorUsable`. Do not change the capability owner.
+**Positive regression:** after registering a generator with no switch, status returns an explicit
+`enablingTool:'buy_automation'` prerequisite; after `buy_automation (generator_auto_transfer)` it
+clears.
+**Negative regression:** after both assets exist and autoTransfer is true, status returns
+`serviceAvailable:true` under normal grid conditions.
+
+---
+
+## F-GEN-10 — Low — Refuel tank cap ignores the registered generator basis
+
+**Symbols:** `src/farmbench/tools/registry/infrastructure.ts` `refuel_generator` (`capacityL =
+AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ?? GENERATOR_REGISTRATION_FUEL_L`).
+
+**Reality:** the cap is always 200 L. A generator-only farm starts with 100 L but may refuel to
+200 L; a farm with both starts at 300 L and can never be refilled above 200 L. There is no
+single authority for installed fuel capacity, so fuel can exceed or under-record the physical
+basis.
+
+**Fix:** derive `capacityL` from installed sources:
+`AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL × switchCount +
+GENERATOR_REGISTRATION_FUEL_L × generatorAssetCount` (and allow existing fuel above that only
+by not clamping downward). Use the same helper in `get_power_status` and the reserve alert.
+**Positive regression:** a generator-only farm registers 100 L and `refuel_generator` fills to
+100 L (then `TANK_FULL`); a farm with both reports 300 L.
+**Negative regression:** a switch-only farm still caps at 200 L; a full tank still returns
+`TANK_FULL`.
+
+---
+
+## F-GEN-11 — Low — Infrastructure flood protection ignores the expiry helper
+
+**Symbols:** `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`;
+`#floodProtectionActive`.
+
+**Reality:** the machine and structure branches call `floodProtectionActive` with `throughDay` /
+`stampedYearIndex`, clearing protection once it expires. The infrastructure asset branch only
+checks `asset.floodProtected === true`, so `floodProtectedThroughDay` and
+`floodProtectedYearIndex` are ignored; an old protection stamp is consumed on the next flood
+night regardless of the window.
+
+**Fix:** replace the asset check with
+`floodProtectionActive({protectedFlag: asset.floodProtected === true,
+throughDay: asset.floodProtectedThroughDay, stampedYearIndex: asset.floodProtectedYearIndex,
+yearIndex: clock.yearIndex, day: clock.day})` and clear the stamp appropriately afterward.
+**Positive regression:** a generator protected through day 105 is damaged by a flood on day 110;
+one protected through day 120 is safe on day 110.
+**Negative regression:** an unprotected generator is still damaged once per flood event id.
+
+---
+
+## F-GEN-12 — Medium — Failed generator blocks pasture assignment
+
+**Symbols:** `src/farmbench/engine/housing.ts#validatePastureAssignment` calls
+`failedInfrastructureKinds(state, fieldId)` without filtering; callers in
+`tools/registry/field-work.ts`, `leases.ts` and `housing.ts`.
+
+**Reality:** `failedInfrastructureKinds` returns every failed asset whose `fieldId` matches or is
+undefined. A farm-wide generator has `fieldId: undefined`, so a failed generator returns
+`PASTURE_ASSET_FAILED` for every field's pasture assignment, even though pasture has no generator
+dependency. The intended gate is fences/gates (per `lat.md/land-water.md`).
+
+**Fix:** filter to `fence`/`gate` in `validatePastureAssignment` (or add a `kinds` parameter to
+`failedInfrastructureKinds` and pass `['fence','gate']`), leaving the existing well/pump check in
+`assertIrrigationOrderGates` unchanged.
+**Positive regression:** a failed generator no longer blocks `assign_pasture`; a failed gate still
+does, with `PASTURE_ASSET_FAILED` and `repair_infrastructure_asset`.
+**Negative regression:** a failed gate/fence still blocks the same field; a failed well/pump still
+blocks irrigation.
+
+---
+
+## F-GEN-13 — Low — Storm damage notice omits damaged asset ids
+
+**Symbols:** `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`
+(`damagedAssetIds` returned in the result but not written into the notice); notice
+`STRUCTURE_STORM_DAMAGE`.
+
+**Reality:** the notice message reports only `damagedIds.length` and `damagedAssetIds.length`, not
+the ids. The observation's asset rows still show the lowered condition, so this is not hidden, but
+an agent must scan the inventory to find the generator.
+
+**Fix:** include `damagedAssetIds` (bounded/summarised) in the notice data and message, matching
+the `failedAssetIds` shape used by infrastructure failure notices.
+**Positive regression:** the notice for a storm that hits a generator includes its id and the
+repair tool.
+**Negative regression:** a storm with no exposed assets emits no notice and does not alter state.
+
+---
+
+## Historical findings re-check
+
+| Prior ID | Current status |
+|---|---|
+| F-G1 (`register_infrastructure_asset` generator installs capacity/fuel) | resolved — `infrastructure.ts` imports and calls `installGenerator(..., 20, 100, {grantAutoTransfer:false})` at condition 100 |
+| F-01 (construct work orders bound by assetId) | resolved — `createOperationWorkOrder` writes `construct_infrastructure`; `repair_infrastructure_asset` requires a complete bound order |
+| F-02 (storm damage assetIds) | resolved — `events.ts` passes `exposedInfrastructureAssetIds` into `applyStructureWeatherDamage` |
+| F-03 (failed-asset field block discloses ids/kinds + repair tool; due notice suppression; NAV helpers agree) | resolved for drainage assets — `infrastructureFieldGate`, `lastDueNoticeYearIndex`, `infrastructureAssetNavValueCents`; the generator itself gates power, not field work |
+| F-05 (`protect_flood_assets` accepts asset ids) | resolved — handler accepts known infrastructure asset ids and `protectAssetsFromFlood` stamps them |
+| New candidate (not previously recorded) | F-GEN-01..F-GEN-13 above |
+
+## Non-findings checked and cleared
+
+- `GENERATOR_REGISTRATION_KW` / `GENERATOR_REGISTRATION_FUEL_L` are published and consumed by
+  registration and `sellAutomationAsset`.
+- The 0.05 L/kW-night burn and 2-night low reserve are live (`GENERATOR_BURN_L_PER_KW_NIGHT`,
+  `GENERATOR_LOW_RESERVE_NIGHTS`, `lowGeneratorReserveAlert`).
+- Generator registration is bounded (100 assets), unique, field-validated, and cannot forge `dueDay`.
+- `assertStateInvariants` includes `assertInfrastructureState` and `assertPowerAvailabilityParity`.
+- `structureProvidesService`/`failedStorageSpoilageFactor` are correctly scoped and do not pretend
+  to consume generator condition; the real consumer is `generatorInfrastructureFactor` →
+  `powerAvailable` → automation/security.

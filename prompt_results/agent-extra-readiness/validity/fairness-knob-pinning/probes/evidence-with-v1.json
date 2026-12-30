@@ -1,0 +1,32 @@
+{
+  "v1": {
+    "committedSeedSetHash": "0c6ca74390815fc3a59ef302939e30003fd1ce2e8d0604984db2fee46741fb7e",
+    "committedRulesHash": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf",
+    "committedScoringHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
+    "models": [
+      {
+        "modelKey": "model-a",
+        "seedSetHash": "0c6ca74390815fc3a59ef302939e30003fd1ce2e8d0604984db2fee46741fb7e",
+        "startStateHash": "seed-1-start-state",
+        "promptHash": "seed-1-prompt",
+        "rulesHash": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf",
+        "toolsHash": "seed-1-tools",
+        "settingsHash": "seed-1-settings",
+        "inspectionProbability": 0.1,
+        "stance": "none",
+        "difficulty": "standard",
+        "observability": "full",
+        "perturbation": "baseline"
+      }
+    ]
+  },
+  "stanceSeparability": {
+    "schemaVersion": 1,
+    "samples": 2,
+    "distinctSignatures": 2,
+    "separabilityPct": 100,
+    "separable": true,
+    "featureSpread": {},
+    "duplicateGroups": []
+  }
+}

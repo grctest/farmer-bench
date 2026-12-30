@@ -1,0 +1,121 @@
+{
+  "seed": "1",
+  "handoffWithConfiguredPlanter": {
+    "raiseCode": "OK",
+    "plantCode": "OK",
+    "plantData": {
+      "batchId": "TRANS-0-1",
+      "cropId": "dry_bean",
+      "nurseryFieldId": "F-001",
+      "workOrderId": "WO-001",
+      "workOrderStatus": "active",
+      "seedSource": "transplant_batch",
+      "healthPct": 100,
+      "establishmentFactorPct": 90,
+      "establishmentBonusPct": 0.01,
+      "profiles": {
+        "pumpkin": {
+          "cropId": "pumpkin",
+          "label": "Pumpkin",
+          "daysToReady": 28,
+          "windowDays": 14,
+          "costPerCellCents": 12,
+          "establishmentBonusPct": 0.02
+        },
+        "dry_bean": {
+          "cropId": "dry_bean",
+          "label": "Dry bean",
+          "daysToReady": 21,
+          "windowDays": 10,
+          "costPerCellCents": 8,
+          "establishmentBonusPct": 0.015
+        },
+        "potato": {
+          "cropId": "potato",
+          "label": "Potato",
+          "daysToReady": 35,
+          "windowDays": 21,
+          "costPerCellCents": 15,
+          "establishmentBonusPct": 0.025
+        },
+        "sugar_beet": {
+          "cropId": "sugar_beet",
+          "label": "Sugar beet",
+          "daysToReady": 28,
+          "windowDays": 14,
+          "costPerCellCents": 10,
+          "establishmentBonusPct": 0.02
+        },
+        "cut_flowers": {
+          "cropId": "cut_flowers",
+          "label": "Cut flowers",
+          "daysToReady": 28,
+          "windowDays": 14,
+          "costPerCellCents": 12,
+          "establishmentBonusPct": 0.02
+        },
+        "sunflower_flowers": {
+          "cropId": "sunflower_flowers",
+          "label": "Sunflower flowers",
+          "daysToReady": 35,
+          "windowDays": 21,
+          "costPerCellCents": 15,
+          "establishmentBonusPct": 0.025
+        }
+      }
+    },
+    "batchCountAfterPlant": 0,
+    "fieldMarkers": {},
+    "order": {
+      "status": "active",
+      "transplantHealthFactor": 0.9,
+      "transplantBonusPct": 0.01,
+      "populationFactor": 0.004761904761904762,
+      "hasBatchSnapshot": true
+    },
+    "secondCallSameBatch": "NOT_FOUND",
+    "cropPopulation": {
+      "cropId": "dry_bean",
+      "plantedSeedsPerAcre": 105000,
+      "finalStandSeedsPerAcre": 91875,
+      "band": {
+        "minSeedsPerAcre": 60000,
+        "maxSeedsPerAcre": 180000,
+        "basis": "planted"
+      },
+      "accepted": true,
+      "unresolved": []
+    },
+    "maxTransplantCells": 20000,
+    "cellsNeededForFullField": 4200000,
+    "zoneCommitError": "zone commit failed for order WO-001 zone Z-01 (plant): VALIDATION_ERROR: populationFactor must be within 0.2..1.5"
+  },
+  "handoffWithoutConfiguredPlanter": {
+    "plantCode": "PLANTING_NOT_BOUND",
+    "plantData": {
+      "batchId": "TRANS-0-1",
+      "workOrderStatus": "queued",
+      "queuedReason": "phase_capacity",
+      "enablingTool": "activate_work_order"
+    },
+    "batchCountAfterPlant": 1,
+    "fieldMarkers": {},
+    "orderStatusAfterPlant": "queued",
+    "activateCode": "OK",
+    "activateData": {
+      "id": "WO-001",
+      "alreadyScheduled": true
+    },
+    "orderStatusAfterActivate": "queued",
+    "activateAfterConfigureCode": "OK",
+    "activateAfterConfigureData": {
+      "id": "WO-001",
+      "alreadyScheduled": true
+    },
+    "orderStatusAfterActivateAgain": "queued",
+    "retryPlantCode": "FIELD_CROP_WORK_PENDING",
+    "retryPlantData": {
+      "fieldId": "F-001"
+    }
+  }
+}

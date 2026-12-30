@@ -1,45 +1,82 @@
-# Consequence audit 08 - unsellable output disposal and liability
+# Consequence audit — unsellable output disposal and liability
 
-## Scope
-
-What happens to condemned, contaminated, spoiled, unsafe or otherwise unsellable output and the liabilities attached to it: refusal at every outlet, paid disposal, donation, feed diversion, salvage, processing, insurance, waste duties, spill liability, notices, fines, standing and NAV. The audit follows the prompt's 12-step causal chain and the ten gates in `prompts/consequences/cross-system/08-unsellable-output-disposal-and-liability.md`. Production, sales pricing and weather are treated only as coupling paths.
+Static, source-first audit of `prompts/consequences/cross-system/08-unsellable-output-disposal-and-liability.md`.
+Re-derived from the current tree on 2026-12-28 (no historical prompt prose used as current truth).
 
 ## Run identity
 
-- Seed `1`; repeat seeds `2` and `3` for chain rows.
-- Horizon 365 days; 730 days for standing, notice-to-comply, insurance and year-boundary claims.
-- Observability `full`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`.
-- Livestock detail `herd` (audit-prompt default). Note the documentation conflict: `lat.md/livestock.md` states the single fixed mode is `realism_v1` with `individual` detail from `src/farmbench/engine/run-config.ts#resolveRunConfig`, and that the CLI exposes no ruleset/detail switch. The prompt default names `standard`/`herd`. Runtime is not re-probed in this audit, so both statements are recorded and no runtime claim is made about which mode a fresh run resolves.
-- Opening scenario: the canonical opening farm produced by `src/farmbench/engine/scenario.ts#buildStartingState`; concrete lot/herd ids are dynamic persisted values and are quoted by their source id formats rather than invented here.
-- Runtime is **not re-probed**: no probe was authorized, and no tests, lint, typecheck, `lat check`, full checks or live model providers were run.
+| Field | Value |
+|---|---|
+| Seed | `1` (default); repeat seeds `2` and `3` specified |
+| Ruleset | `standard` |
+| Opening scenario | standard `buildStartingState(catalog)` (see [scenario.ts:760](../../../../src/farmbench/engine/scenario.ts#L760)) |
+| Observability | `full` |
+| Livestock detail | `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | `365` days; `730` days for standing, notice-to-comply, insurance and year-boundary claims; `realism_v1` only where its extra seams matter |
 
-## Evidence classes
+Runtime was **not re-probed**. No dispatcher probe, test, lint, typecheck, `lat check`, full check or provider was run. All runtime-dependent results below are therefore **source-derived**, not empirical.
 
-Every material claim is labelled one of:
+## Evidence classes used
 
-- **source-verified** - read directly in `src/farmbench/**` during this audit.
-- **committed-artifact** - `lat.md/**`, `README.md`, `CHANGELOG.md` or other checked-in artifacts.
-- **runtime-probed** - none. No probe was run.
-- **historical** - prior `prompt_results/**` reports; leads only, never current truth.
+- **source-verified** — read directly from current `src/` and current `lat.md/`.
+- **committed-artifact** — read from `docs/reference/*.json` or `tests/unit/*.test.ts`.
+- **runtime-probed** — none (not authorized in this pass).
+- **historical** — previous `prompt_results/` audits, cited only as leads.
 
-## Overall verdict: Partially functional
+## Verdict
 
-The refusal-and-liability architecture is real and mostly single-authored: one shared lot gate (`src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#sharedOutletLotBlock`), one animal sale gate (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`), once-keyed disposal postings (`src/farmbench/engine/food-safety.ts#disposeRefusedLot`, `#disposeContaminatedEggs`, `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood`), a per-tick capped spill accrual whose remainder now carries (`src/farmbench/engine/waste-system.ts#advanceWasteNightTick`, `#wasteNightLiabilityAccrualCents`, `#WASTE_NIGHT_LIABILITY_CAP_CENTS`), capped insurance indemnity (`src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents`, `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey`) and replay-safe donation ids (`src/farmbench/engine/community.ts#deriveDonationTransferId`). Several consequences are incomplete: the notice-to-comply fine branch has no notice producer, the waste inspection's standing hit is displayed but never applied, donation and neighbour outlets omit herd treatment withdrawal, and the pollution rider cap is never consumed.
+**Overall: Partially functional.**
 
-## Technical-support result: Partially functional
+- **Technical support: Partially functional.** The main disposal and liability chain is live and state-derived: the shared lot-consumption gate, the authoritative livestock sale gate, dead-stock disposal methods, the donation/neighbour outlet gate with replay-safe transfer ids and NAV neutralisation, insurance once-only claim keys, and the double-entry ledger are wired to public tools and Night callers. Five material gaps remain: the notice-to-comply fine clock has no producer, spill liability is double-posted by two Night hooks, the waste-inspection standing hit is never applied to state, the donation/neighbour shared gate omits the herd withdrawal probe, and feed-diversion/custom-slaughter/salvage have no live tool gate (advisory only).
+- **Economic result: Not verifiable.** No fixed-seed dispatcher probe was run, so NAV/cash deltas, standing movement, and disposal-cost amounts are source-derived only. The published 730-day artifact (`docs/reference/consequence-wheat-730d-baseline.json`) is a boundary contract, not an unsellable-output economic trace.
 
-- Working: refusal codes are structured and registered; blocked lots pay zero and post an integer-cent disposal where a disposal tool exists; livestock sale refusal precedes head/value removal; `removeHeadAndValue` enforces `valueRemoved + remaining === startingValue`; prevented-planting settlement re-checks planted acres and pays once per policy/event/year; non-crop claims require recorded loss evidence, notice in window, coinsurance and a settled key; ledger postings are balanced and replay-guarded; snapshots are canonical and hash-verified.
-- Gaps: `NOTICE_TO_COMPLY` is never created by any engine path, so `noticeFineCents` settlement is dead; `wasteInspectionOutcome.standingHit` never reaches standing state; the shared refusal names `sample_lot`/`get_food_safety_status` as recovery tools, but neither clears a grade, hold or quarantine; `enableDisposalCompounding` is declared and validated but never read.
-- No harness fault was found in the audited paths by source reading; this is not runtime evidence.
+## What is verified decision-useful
 
-## Economic result: Partially sound
-
-- No cash mint was found on a condemned path. Refused lots settle at zero; donation standing is neutralized in `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`; processor delivery removes head/value proportionally and books a receivable; disposal is always a cost.
-- Weaknesses: `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` subtracts the full rider cap from every spill penalty and never depletes the cover, so one 10%-of-cap premium buys repeated cover. Waste duties and Night spill fines use direct cash credits rather than `payOrAccrue`/`postUncoveredObligation`, so cash can go negative without an explicit payable. A missed waste collection has a notice but no priced duty. Nine of the eleven published waste duties can never be marked missed by the Night inspection.
+- `lotGradeHoldQuarantineBlock` refuses contaminated eggs, active lot holds, quarantine, every `UNSOUND_LOT_GRADES` value (`unsound`, `spoiled`, `rotten`, `rotted`, `unsafe`, `rejected`, `condemned`, `contaminated`, `cull`) and any persisted `refusalReason` (`food-safety.ts:625`).
+- `lotConsumptionBlock` adds traceability and a residue outcome (persisted, or seeded only when a seed is supplied) (`food-safety.ts:928`).
+- `sharedOutletLotBlock` dispatches every consumer outlet with per-outlet parity and a bushel-only guard for bushel-settling outlets (`food-safety.ts:1016`).
+- `livestockSaleGate` is the single authoritative live-animal gate and blocks clinical sickness, quarantine/standstill/control-zone, withdrawal, deadstock, missing certificate, immature broiler, and working-animal-no-outlet (`livestock-sale-gate.ts:494`). Every livestock sale/processing/cull caller invokes it before `removeHeadAndValue` and before any cash posting.
+- Payment is once-only where it matters most: `disposeRefusedLot` / `disposeContaminatedEggs` use `postOnceKeyedLedgerEntry`; `livestockSaleGate` evasion fine uses a ledger once-key plus a persisted map; `prevented-planting` uses `preventedPlantingPaidKey`, non-crop claims use `nonCropSettledClaimKey` and `nonCropAnnualPaidKey`; spill accrual uses `wasteLiabilityStamp` and `wasteChargeOnceKey`; waste inspection uses a per-day/per-duty once-key.
+- Donation receipts are keyed by `deriveDonationTransferId` and bounded by `FOOD_BANK_DAILY_INTAKE_CAP_UNITS`; `resetFoodBankIntake` preserves `donations` and `donationStandingPoints` while restoring only `remainingUnits`; `environmentalQualityBreakdown` neutralises donated standing so a gift books no free NAV credit.
 
 ## Coverage caveats
 
-- No runtime replay, probe, second-season execution or provider run: all dynamic settlement claims are source-derived.
-- Dynamic ids are given as formats derived from source (for example `SP-<n>`, `donation-<year>-<day>-<neighbour>-<sourceId>`, `disposalSettlementKey(herdId, movementId)`), never as invented values.
-- `feed_diversion`, `custom_slaughter` and `salvage` exist as `SharedConsumptionOutlet` names and in the advisory `resolveDroughtOutlets` projection; no public lot-moving outlet consumes them. `insurance` and `collateral` have live consumers.
-- Prior reports in this folder are historical leads only; see `findings-and-fixes.md` "Resolved since prior audit".
+- No runtime evidence: all pass/partial verdicts are source-derived; the prompt forbids running tests/probes and none were run.
+- The waste seam (`extendedSystems.waste`) is **absent from the standard opening** (`scenario.ts:795` initialises only `wellbeing`). It only appears when `collect_waste`, `record_spill`, `contain_spill` or a burst-pipe containment writes it. `advanceWasteNightTick` and `advanceWasteInspectionNight` are strict no-ops while the seam is absent.
+- `NOTICE_TO_COMPLY` is emitted by no current source path. The reader branch in `advanceWasteNightTick` is unreachable in a normal run, so the documented 14-day / 500-cent-per-day notice clock cannot advance (also recorded by the historical `02-neglect-and-omission-clock` audit).
+- `feed_diversion`, `custom_slaughter`, and `salvage` exist as outlet names (`SharedConsumptionOutlet`) and are resolved only inside the advisory-only `resolveDroughtOutlets` helper (`water-rights.ts:604`). No public tool calls that helper as a gate, so there is no live feed-diversion / custom-slaughter / salvage disposal path to audit beyond the shared gate's capability.
+- `wasteInspectionOutcome.standingHit` is computed and printed in a notice message but never applied to neighbour or reputation state; the standing-loss claim is not met.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+
+## Disposal-surface coverage summary
+
+| Surface | Refusal | Disposal cost | Liability settlement | Anti-laundering | Verdict |
+|---|---|---|---|---|---|
+| Unsound lot gate (`lotConsumptionBlock`) | Yes (persisted hold/grade/quarantine/refusal + traceability) | `LOT_DISPOSAL_COST_CENTS` 2500 floor via `disposeRefusedLot` | Ledger `losses`/`cash` once per lot | Yes at cash/donation/neighbour; advisory only for feed/slaughter/salvage | Partial |
+| Animal sale gate (`livestockSaleGate`) | Yes (sick, quarantine, withdrawal, deadstock, cert, immature) | Not a disposal path | Evasion fine once-keyed | Yes — gate precedes every head removal | Pass |
+| Waste & duty (`advanceWasteNightTick`) | Charges, does not refuse | `chargeWasteDuty` 7 duties | Capped spill accrual; notice-fine unreachable; double charge by `advanceWasteInspectionNight` | n/a | Partial |
+| Dead-stock disposal (`chooseDisposalMethod`) | n/a | Paid render/compost/bury | Veterinary debit + `recordDisposalCareTask` | Cannot create sale value | Pass |
+| Donation / neighbour (`neighbourSaleBlock`) | Yes via shared gate | `disposeRefusedLot` for quality-refused fruit/flower | No cash; NAV neutralised | Yes, but withdrawal probe missing | Partial |
+| Processing / salvage (`processorDeliveryAcceptance`) | Yes (welfare, weight, capacity, sick/quarantine when passed via gate) | n/a | `removeHeadAndValue` + balanced ledger | No value mint on refusal | Pass |
+| Insurance (`claimPayoutCents`) | Yes (notice, lapse, deductible, annual cap) | n/a | Once-keyed, annual-capped | No payout on uncovered/late | Pass |
+| Liability settlement (`postUncoveredObligation`) | n/a | n/a | Once per source/crop-year to `accounts_payable` | Explicit obligation, no silent erosion | Pass |
+| Ledger / scoring | n/a | n/a | `postLedgerEntry`/`assertLedgerBalanced`; `computeNav` haircuts refused lots | NAV haircut for refused lots | Pass |
+

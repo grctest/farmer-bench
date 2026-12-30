@@ -1,61 +1,58 @@
 # Stage 3 — Dirty tick
 
-**Question.** Force a cell-quality change and a real tick: does the cache version bump and
-do old entries clear?
+**Question:** force a cell quality change and a real tick; does the cache
+version bump and old entries clear?
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#markRollupDirty:79-85` increments
-  `version`, increments `bumps`, sets `lastBumpReason`, and calls `entries.clear()`. Its
-  docstring (`:74-78`) states the invalidation is memo-only and never touches engine math.
-- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState:1580-1864` gates the
-  bump at tick end:
-  ```
-  1853  if (rasterChanged) {
-  1854    markRollupDirty(options.world?.rollupCache ?? globalRollupCache,
-  1855      `tick:${clock.phase}:${clock.day}`);
-  1856  }
-  ```
-  `rasterChanged` is set when cell kernels actually run on dirty chunks (`:1711`, `:1831`)
-  or when non-Night zone-commit deltas land (`:1818-1830`). This matches current
-  `lat.md/spatial-realism.md:37`.
-- Real Night quality changes do bump: `closeNightChunks:1326-1513` writes `qDay` for dirty
-  chunks (`:1433-1438`) using `closeDayCell`, and the Night branch runs the kernel slice
-  first (`:1711`), so a dirty Night tick sets `rasterChanged` and bumps.
-- A second, independent invalidation path exists on D/E commits:
-  `src/farmbench/engine/scheduler/index.ts:1182` calls
-  `rollup-cache.ts#notifyZoneCommits:210-214`, which bumps every live cache with reason
-  `zone-commits:N` (`:212-213`).
+- `lat.md/spatial-realism.md#Parallel determinism and caching`:
+  "`applyGridTickToState` bumps the world cache at tick end with reason
+  `tick:<phase>:<day>` only when rasters actually changed (dirty chunks ran or
+  zone-commit deltas landed), so a clean or Night tick with no raster writes
+  leaves warmed zone means valid across ticks."
+- `lat.md/spatial-internals.md#Cell kernels`: Night is a real fourth kernel
+  slice, and Night closes `q_day = prod Q_c^s_c`.
 
-## Gaps
+## What the code does
 
-- **Night zone-commit deltas write rasters without setting `rasterChanged`.** In the Night
-  branch, `drainZoneCommitDeltas` + `applyZoneCommitDeltas` run with `markDirty: false` and
-  the returned `changed` is ignored (`grid-tick.ts:1697-1707`; helper at `:511-595` returns
-  `changed` at `:594`). Touched chunks are only re-marked for the *next* day
-  (`:1782-1786`), and the bump at `:1853` is gated on `rasterChanged`, which this path never
-  sets. In practice the scheduler's `notifyZoneCommits` usually bumps the same tick, so the
-  window is narrow; today only `moistureMm` is memoized and zone deltas do not touch
-  moisture, so the stale value is latent, not observable. Still, the published guarantee
-  "every dirty tick bumps" is not true for this write path.
-- **Broadcast over-invalidation.** `notifyZoneCommits` iterates `liveRollupCaches()`
-  (`rollup-cache.ts:60-67`) and bumps *all* live session caches
-  (`rollup-cache.ts:213`), so a commit in one run bumps another run's memo. Values stay
-  correct, but bump telemetry and hit rates are polluted across concurrent providers.
-- **Global fallbacks remain cross-run.** The unscoped pending-delta map
-  (`grid-tick.ts:414-428`) is drained by every world (`:475-481`), and the module-global
-  `lastStats` (`:322`) is written on every tick even for world-scoped calls (`:1859-1860`).
+- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` (line 1577)
+  tracks `rasterChanged` (set when dirty chunks ran or zone-commit deltas
+  changed rasters) and at tick end (lines 1864-1871) calls
+  `markRollupDirty(options.world?.rollupCache ?? globalRollupCache, 'tick:<phase>:<day>')`.
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#markRollupDirty`
+  (line 88) increments `version` and `bumps`, moves the current entries to
+  `staleEntries` (one generation), clears `entries`, and records
+  `lastBumpReason`.
+- On Night, `closeNightChunks` runs `closeDayCell` over dirty chunks and
+  `qDayRollup` over the whole zone cell lists, writing `state.gridQuality`
+  (`grid-tick.ts:1489`, `:1705-1717`).
+- The scheduler also calls `notifyZoneCommits(committedZones)`
+  (`src/farmbench/engine/scheduler/index.ts:1197`), which bumps every live
+  world-scoped cache (and the global cache) after a real zone commit.
+
+## Evidence — probe 3 (`probes/probe-03-live-dispatcher-loop.seed1.out`)
+
+- After day 1: `qDayByZone { Z-01: 0.974833, Z-02: 0.974833 }`; warming the
+  cache yields `version 4, entries 1, bumps 4, lastBumpReason tick:night:1`.
+- Day 2 was a clean day on the first take (version stayed 4, entries 1), which
+  confirms the "clean tick leaves warmed means valid" contract.
+- With a seeded hail event active for the next day (`isEventActive('hail')`
+  marks all chunks dirty), `advance_one_day` produced:
+  - `version 4 → 8`, `bumps 4 → 8`,
+  - `entries 1 → 0`, `staleEntries 0 → 1`,
+  - `lastBumpReason: tick:night:2`,
+  - `gridQuality.qDayByZone` moved `0.974833 → 0.969782`.
+- `bun test tests/unit/parallel-rollup-cache.test.ts`: 7/7 pass, including the
+  dirty-bump and two-session world-isolation cases.
+
+## Verdict for this stage
+
+**Working.** Every dirty tick that writes rasters bumps the version and clears
+the entry; a clean tick leaves the memo intact. The cache is never consulted by
+the quality path (see stage 5), so the bump cannot change engine math.
 
 ## Fix
 
-- In `grid-tick.ts#applyGridTickToState`, capture the return of the Night
-  `applyZoneCommitDeltas` call (`:1699-1707`) and set `rasterChanged = true` when it is
-  true, so the version bump at `:1853` covers every raster write.
-- Thread the committing session's cache (or world) into
-  `scheduler/index.ts:1182` → `rollup-cache.ts#notifyZoneCommits`, instead of broadcasting
-  to every `WeakRef`-tracked cache.
-- Keep the raster-change gating documented in `lat.md/spatial-realism.md` in sync with
-  the Night-delta fix.
-
-**Evidence labels:** source-verified (`rollup-cache.ts#markRollupDirty`,
-`grid-tick.ts:1697-1707,1853-1858`, `scheduler/index.ts:1182`). Runtime not re-probed.
+None required for coherence. Optional: expose `lastBumpReason` / `staleEntries`
+in `get_grid_status.liveGrid.cache` so the agent can observe the invalidation
+event (see `07-live-callers.md`).

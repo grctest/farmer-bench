@@ -1,39 +1,61 @@
-# Ledger-cash reconciliation farmer — agent-readiness audit
+# Prompt: The ledger-cash reconciliation farmer
 
-Lens: **ledger cash always equals `finance.cashCents` after any posting**. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface, selling grain, paying suppliers, drawing term loans and letting receivables age, checking the ledger against finance cash after every posting.
+Audit report for `prompts/extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.md`.
+Re-derived from current source and a fixed-seed (`--seed 1`) dispatcher probe on 2026-12-29.
 
-**Verdict: ENFORCED, WITH ONE HIGH DEFECT.** The equality is a real, non-advisory invariant: `postLedgerEntry` refuses unbalanced postings, `assertSummaryInvariants` checks cash equality after every phase tick, and the full invariant hub checks it after every mutating tool call, at every Night close, at run creation/restore and on every persisted snapshot read. No path was found that can *commit* a cash/ledger mismatch. However, the mirror is maintained by hand at hundreds of call sites, and one live tick path (swine manure handling) posts cash without mirroring it, so a swine run dies on its first Night tick. Two published ledger helpers are dead, and the `debtCents` counter is not ledger-reconciled even though it gates borrowing.
+## Verdict
 
-## Stage documents
+**Verified — the ledger-cash invariant is live, fail-fast and reconciled end-to-end**
+through the public tool surface. Every tested posting left
+`accountBalanceCents(state.ledger, 'cash') === state.finance.cashCents`, and the
+`assertStateInvariants` hub rejects a tampered cash balance.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Cash is observable; ledger cash is only reachable through `get_balance_sheet`. |
-| 2 | Spot cash posting | [02-spot-cash-posting.md](02-spot-cash-posting.md) | `sell_spot`/`settle_elevator` post and mirror cash from one ledger. |
-| 3 | Receivable posting | [03-receivable-posting.md](03-receivable-posting.md) | Receivables leave cash alone and settle at Night; no receivable-to-ledger invariant. |
-| 4 | Deferred pay and term loans | [04-deferred-pay-term-loans.md](04-deferred-pay-term-loans.md) | Term loans reconcile; `debtCents` does not. |
-| 5 | Night reconciliation | [05-night-reconciliation.md](05-night-reconciliation.md) | Every Night pass mirrors cash; the hub runs after the whole tick. |
-| 6 | Balance computation | [06-balance-computation.md](06-balance-computation.md) | `accountBalanceCents` is the normal-direction sum; the journal projection is checked only in the full hub. |
-| 7 | Hub assertion | [07-hub-assertion.md](07-hub-assertion.md) | Full hub per tool call, summary tier per tick, full hub at Night. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Structurally enforced all year; no committed reconciliation trace; swine is a counterexample. |
+- Technical support: every cited anchor resolves; `assertLedgerBalanced` runs
+  after every `postLedgerEntry` and again from the invariant hub; the dispatcher
+  invokes the hub after every state-changing tool call; `assertSummaryInvariants`
+  checks cash equality on every tick.
+- Runtime result: the `--seed 1` dispatcher probe completed with
+  `allReconciled: true` across 43 postings and 15 simulated days; 12/12 committed
+  seed-1 mechanic scenarios report `ledgerBalanced: true`.
+- Residual issues: two low-severity observability gaps (no direct
+  reconciliation/receivables surface in the default observation) — see
+  [findings-and-fixes.md](findings-and-fixes.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked findings and exact fixes.
+## Evidence summary
 
-## Findings at a glance
+| Check | Result |
+|---|---|
+| Source symbol anchors | 8 checked, 0 missing |
+| Cited source files | 12 checked, 0 missing |
+| Helper symbols with zero live callers | 0 |
+| `--seed 1` dispatcher probe | completed; `allReconciled: true` |
+| Corrupted `finance.cashCents` rejected by hub | yes (`ledger cash must equal the finance cash balance`) |
+| Corrupted ledger account row rejected | yes (`ledger does not balance`) |
+| Committed 365-day reference (mechanic scenarios) | 12/12 `ledgerBalanced: true` |
+| Full 365-day live dispatcher year | not run (see limitation in verification.md) |
 
-- **High (1):** swine manure-handling Night posting leaves `finance.cashCents` stale; the next tick fails the cash invariant.
-- **Medium (2):** `applyResumeCancel` posts cash without mirroring it (latent); `finance.debtCents` has no ledger authority.
-- **Low (7):** two dead ledger helpers, a summary-tier trust gap, an orientation gap, dead effect variants, and two idempotency edge cases.
+## Report contents
 
-## Method and evidence labels
+- [verification.md](verification.md) — evidence classes, source anchors, probe inventory and limits
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and file/symbol fixes
+- [01-orientation.md](01-orientation.md) — pre-posting observability of cash and ledger balances
+- [02-spot-cash-posting.md](02-spot-cash-posting.md) — spot sale moves cash and ledger equally
+- [03-receivable-posting.md](03-receivable-posting.md) — deferred payment receivable and Night settlement
+- [04-deferred-pay-term-loans.md](04-deferred-pay-term-loans.md) — operating line and term-loan posting
+- [05-night-reconciliation.md](05-night-reconciliation.md) — full-day Night close reconciliation
+- [06-balance-computation.md](06-balance-computation.md) — `accountBalanceCents` as the equality source
+- [07-hub-assertion.md](07-hub-assertion.md) — hub/handler checks on every posting path
+- [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed and committed year-scale evidence
 
-- **source-verified** = read in this checkout.
-- **static-chain** = traced from a public tool or tick entry point to the settlement/assertion through live callers.
-- **committed-artifact** = a checked-in test or reference document.
-- **runtime-probed** = executed here. Per the operator brief, no tests, benchmarks or season simulations were run and no `--seed 1` probe was executed; every finding stands on source evidence or a static caller chain.
-- Reading scope: root `README.md` plus the non-test `lat.md` documents. No `plans/`, `deferred/` or `lat.md/tests` docs were read.
+## Method
 
-## Limits
+- Evidence classes: `runtime-probed`, `source-verified`, `doc-verified`, `not-probed`.
+- Probe: `probes/probe-ledger-cash.seed1.ts` → `probes/probe-ledger-cash.seed1.out`
+  (seed `1`, public dispatcher, `createRun` → `createSession` → `invokeTool`).
+- Probe setup mutates only a synthetic grain lot and two clock jumps; it never
+  edits finance or ledger state (see verification.md).
+- Year-scale evidence is drawn from the committed seed-1 reference artifact
+  `docs/reference/scripted-year-baseline.json` plus the live probe; a full
+  365-day live dispatcher run was not attempted (cost limitation, recorded in
+  verification.md).
 
-- The full-year behaviour is proved structurally, not measured: a completed 365-day attempt necessarily passed the cash check at all 1,460 tick boundaries, but no run was executed for this audit and no committed artifact records a full-year cash-vs-ledger trace.
-- The swine defect is the one place where the structural argument fails for an otherwise legal farm.

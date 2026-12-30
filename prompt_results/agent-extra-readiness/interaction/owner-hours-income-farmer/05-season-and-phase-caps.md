@@ -1,76 +1,43 @@
-# Stage 5 - Season and phase caps
+# Season and phase caps
 
-**Verdict:** WORKS (advisory notes)
-**Evidence:** source-verified; runtime-probed: none (dispatcher probe skipped).
-**Intent (committed-artifact):** `lat.md/enterprise-economics.md#Ancillary income`
-("It enforces the published cap cumulatively within a phase: a capped or
-loss-making job still posts the real cash movement and returns `OK`, with the
-capped amount reported in `data`").
+## Scope
 
-## Claim
+Verify caps truncate income through the documented ledger path and remain visible to the caller.
 
-Caps truncate income through the documented ledger path and remain visible to
-the caller.
+## Published caps (source-verified)
 
-## Source trace (exact fields)
+- `phaseAncillaryCapCents`: morning 6000, afternoon 9000, evening 4500, night 3000 (`PHASE_CAP_CENTS` in `src/farmbench/engine/ancillary-income.ts`).
+- `SEASON_ANCILLARY_CAP_CENTS = 4_000_000`; `seasonAncillaryRemainingCents(seasonIncome)` = `max(0, 4_000_000 − seasonIncome)` with non-negative check.
+- `cappedAncillaryIncomeCents(gross, phase)` returns `{ incomeCents, capped }`, clamping at the phase cap.
+- `ancillaryDominanceGuard(gross, phase, seasonIncome)` fires when `gross >= phase cap` or `seasonIncome >= season cap`.
 
-| Field | Current source |
+## Handler path (source-verified)
+
+- Phase is read from the clock, with `night` mapped to `evening` (`record_ancillary_income` is phase-gated to `M/A/E`, so night never reaches it).
+- Cumulative tracking lives on `extendedSystems.ancillary`: `{ incomeCents, capYearIndex, capDay, capPhase, recordedThisPhaseCents }`. `alreadyRecorded` is read only when year, phase and day all match.
+- `remainingCap = max(0, phaseCap − alreadyRecorded)`; `remainingSeasonCap = seasonAncillaryRemainingCents(seasonIncome)`.
+- `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)`.
+- `dominanceBlocked = dominanceTripped && (remainingCap === 0 || remainingSeasonCap === 0)`. When tripped, unblocked and `alreadyRecorded === 0`, an `ANCILLARY_DOMINANCE` notice is appended (`NOTICE-ANCILLARY-DOMINANCE-<year>-<day>`).
+- Ledger: `debit cash recordedCents` + `credit custom_work recordedCents`; a zero-recorded call posts nothing (unless costs/late liability exist) and still returns `OK` with the truncation visible in `data`.
+- The same cumulative ledger seam is shared with `accept_custom_job` (`src/farmbench/engine/custom-job-market.ts`) so neither path can double the phase or season cap.
+
+## Runtime probes (seed 1)
+
+| Scenario | Result |
 |---|---|
-| Schema | No cap-related input; caps are engine constants. |
-| Registry / availability predicate | Tool phase `M/A/E` (`finance.ts:2761`); night invocation is gated by the dispatcher (`PHASE_NOT_ALLOWED`). |
-| Handler | `phase = state.clock.phase === 'night' ? 'evening' : state.clock.phase` (`:2995-2997`); `capCents = phaseAncillaryCapCents(phase)` (`:3013`); `remainingCap`, `remainingSeasonCap` (`:3014-3016`); `capped = cappedAncillaryIncomeCents(grossCents, phase)` (`:3019`); `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)` (`:3020-3024`); zero-headroom branch (`:3056-3077`). |
-| State mutation | `extendedSystems.ancillary` stores `incomeCents`, `capYearIndex`, `capDay`, `capPhase`, `recordedThisPhaseCents` (`:3192-3201`); resets when `capYearIndex` differs (`:2998-3000`). |
-| Ledger posting | `postLedgerEntry` at `:3151-3157`; amount is `recordedCents` (the capped amount), not gross. |
-| Observation | `data` reports `grossCents`, `recordedCents`, `cappedCents`, `phaseCapCents`, `remainingPhaseCapCents`, `seasonIncomeCents`, `seasonCapCents`, `remainingSeasonCapCents`, `dominanceTripped`, `dominanceBlocked` (`:3213-3233`). |
-| Invariant | `cappedAncillaryIncomeCents` floors at the phase cap; `seasonAncillaryRemainingCents` floors at zero; dominance notice emitted once when a phase first reaches the ceiling (`:3165-3182`). |
-| Evidence class | source-verified. |
+| Pure: `phaseAncillaryCapCents` for morning/afternoon/evening/night | 6000 / 9000 / 4500 / 3000 |
+| Pure: `seasonAncillaryRemainingCents(3_999_000)` | 1000 |
+| Day-1 morning: 4h × 2000 | gross 8000 → recorded 6000, `cappedCents: 2000` |
+| Second morning call | gross 4000 → recorded 0, `remainingPhaseCapCents: 0` |
+| Day-10 morning seeded with season income 3,998,000: 4h × 2000 | gross 8000 → `recordedCents: 2000`, `seasonIncomeCents: 4_000_000`, `remainingSeasonCapCents: 0`, cash +2000 |
+| Next call after season ceiling | `OK`, `recordedCents: 0`, `dominanceBlocked: true`, cash unchanged |
 
-## What works
+## Invariant
 
-- Phase caps `6000 / 9000 / 4500 / 3000` cents (`ancillary-income.ts:17-22`,
-  exposed via `phaseAncillaryCapCents`, `:41-47`) and season cap
-  `SEASON_ANCILLARY_CAP_CENTS = 4_000_000` (`:29`, remaining via
-  `seasonAncillaryRemainingCents`, `:32-37`).
-- `recordedCents` is the minimum of capped gross, remaining phase capacity and
-  remaining season capacity (`:3020-3024`), and that amount - not gross - is
-  what reaches the ledger (`custom_work` credit, `cash` net movement).
-- `ancillaryDominanceGuard` (`:183-193`) is live at `:3001-3005`; one
-  `ANCILLARY_DOMINANCE` notice is emitted when a new phase first reaches the
-  ceiling (`:3165-3182`).
-- `code: 'OK'` on a capped call means a cap never becomes a rejection that would
-  roll back the posting, matching the documented guarantee.
+`recordedCents ≤ phase cap − alreadyRecorded` and `recordedCents ≤ season cap − seasonIncome`; `extendedSystems.ancillary.incomeCents` is monotone within a crop year and resets when `capYearIndex` changes; the posted ledger entry balances; truncation is always reported in the response `data` (`grossCents`, `recordedCents`, `cappedCents`, `remainingPhaseCapCents`, `remainingSeasonCapCents`, `dominanceBlocked`).
 
-## What is broken or missing
+## Evidence class
 
-- **F5 (low):** the `night` phase-cap row (`3000` cents, `ancillary-income.ts:21`)
-  is unreachable from this tool - the tool phase is `M/A/E` (`finance.ts:2761`)
-  and the handler maps `night` to `evening` (`:2995-2997`). It is dead
-  configuration relative to the callable surface.
-- **F6 (low):** when `recordedCents === 0 && costCents === 0 && liabilityCents
-  === 0`, the handler returns `OK` with **no ledger posting at all**
-  (`:3056-3077`). The "capped job still posts real cash" guarantee is true only
-  while headroom remains; at zero headroom the call is a silent informational
-  no-op. `dominanceBlocked`/headroom are still visible in `data`, so this is
-  advisory rather than a cap violation.
-- The season counter is trusted from `extendedSystems.ancillary` and reset by
-  year (`:2998-3000`); no invariant in this path bounds a corrupt
-  `incomeCents` by `SEASON_ANCILLARY_CAP_CENTS` (the remaining function simply
-  floors at zero). Advisory only.
+- `source-verified`: cap constants and helper functions, cumulative handler logic, shared seam with `accept_custom_job`.
+- `runtime-probed`: phase-cap truncation, cumulative zero-record, season-cap truncation and exhaustion.
 
-## Fix
-
-- Drop or explicitly document the `night` row and the `night -> evening` mapping
-  (F5); return a distinct informational code such as `CAP_REACHED` for the
-  zero-headroom branch so a no-op is distinguishable from a settlement (F6);
-  optionally assert `ancillary.incomeCents <= SEASON_ANCILLARY_CAP_CENTS` at the
-  observation/invariant boundary.
-
-## Regression scenarios
-
-- Positive: an evening call whose gross exceeds `4500` posts exactly `4500`
-  (less costs/liability) and reports `cappedCents = gross - recordedCents` and
-  reduced `remainingSeasonCapCents`.
-- Negative: a night invocation is `PHASE_NOT_ALLOWED` (runtime not re-probed;
-  static phase-gate expectation); a call at zero phase/season headroom takes the
-  no-op branch with `dominanceBlocked: true` and `recordedCents: 0` and posts
-  nothing.

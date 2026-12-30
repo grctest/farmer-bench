@@ -12,10 +12,10 @@ import { applyZoneDECommit } from '../../../src/farmbench/engine/crop-zone-commi
 import {
   advanceZoneTick,
   buildStripField,
-  dynamicWaterFilledPoreSpace,
   plantZone,
   type ZoneWithCrop,
 } from '../../../src/farmbench/engine/crop-zones.ts';
+import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
   stageForStandGdd,
   VERNALIZATION_REQUIRED_CHILLING_HOURS,
@@ -42,31 +42,97 @@ function withField(
 }
 
 describe('wet-traffic compaction uses live WFPS at both writers', () => {
+  // Loam at field capacity: stored water is clamped to fieldCapacityMm, so a
+  // reachable wet state is waterMm === fieldCapacityMm, not a synthetic 540 mm.
+  const loam = createSoil('loam');
+  const atCapacity = {
+    waterMm: loam.fieldCapacityMm,
+    saturation: loam.saturation,
+    fieldCapacityMm: loam.fieldCapacityMm,
+    wiltingPointMm: loam.wiltingPointMm,
+  };
+
   test('a field wet by stored water gains the wet base and the wet uplift', () => {
-    const soil = { waterMm: 540, saturation: 0.6 };
-    expect(dynamicWaterFilledPoreSpace(soil)).toBeGreaterThan(0.85);
-    const result = compactionAfterPass({ soil, compaction: 0.1, physics: {} });
+    const result = compactionAfterPass({
+      soil: atCapacity,
+      compaction: 0.1,
+      physics: {},
+    });
     expect(result.wetBase).toBeCloseTo(0.25, 10);
     expect(result.uplift).toBeGreaterThan(0);
   });
 
   test('a field dry by stored water keeps the dry base even at high static saturation', () => {
-    const soil = { waterMm: 100, saturation: 0.9 };
-    expect(dynamicWaterFilledPoreSpace(soil)).toBeLessThan(0.85);
-    const result = compactionAfterPass({ soil, compaction: 0.1, physics: {} });
+    const dry = {
+      ...atCapacity,
+      waterMm: loam.wiltingPointMm,
+      saturation: 0.9,
+    };
+    const result = compactionAfterPass({ soil: dry, compaction: 0.1, physics: {} });
     expect(result.wetBase).toBeCloseTo(0.1, 10);
     expect(result.uplift).toBe(0);
   });
 
   test('a controlled-traffic lane still halves the wet uplift', () => {
-    const soil = { waterMm: 540, saturation: 0.6 };
-    const open = compactionAfterPass({ soil, compaction: 0, physics: {} });
+    const open = compactionAfterPass({
+      soil: atCapacity,
+      compaction: 0,
+      physics: {},
+    });
     const lane = compactionAfterPass({
-      soil,
+      soil: atCapacity,
       compaction: 0,
       physics: { trafficLaneId: 'CTF-1' },
     });
     expect(lane.uplift).toBeCloseTo(open.uplift / 2, 10);
+  });
+
+  test('a heavy forced pass on a field at field capacity adds a nonzero delta', () => {
+    const before = compactionAfterPass({
+      soil: atCapacity,
+      compaction: 0,
+      physics: {},
+    });
+    const heavy = compactionAfterPass({
+      soil: atCapacity,
+      compaction: 0,
+      physics: { implementWeightKg: 6_000, tyrePressureKpa: 180 },
+    });
+    expect(heavy.uplift).toBeGreaterThan(before.uplift);
+  });
+});
+
+describe('zoned planting carries the field soil-class ceiling', () => {
+  test('plantZone folds soilClassYieldMultiplier into yieldPotentialPerAcre', () => {
+    const zones = () =>
+      buildStripField({
+        fieldId: 'F-001',
+        fieldAcres: 100,
+        strips: [{ acres: 50 }, { acres: 50 }],
+      }).zones;
+    const base = {
+      fieldId: 'F-001',
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 130,
+      yearIndex: 0,
+      zoneAcres: 50,
+      soilTempC: 20,
+      catalogMaxYield: 200,
+      referencePriceCentsPerUnit: 400,
+      baseTempC: 10,
+      gddTarget: 1_200,
+    };
+    const classB = plantZone(zones(), { ...base, soilClass: 'B' }).find(
+      (zone) => zone.id === 'Z-01',
+    );
+    const classA = plantZone(zones(), { ...base, soilClass: 'A+' }).find(
+      (zone) => zone.id === 'Z-01',
+    );
+    expect(classB?.cropStand?.soilClassMultiplier).toBeCloseTo(0.85, 10);
+    expect(classB?.cropStand?.yieldPotentialPerAcre).toBeLessThan(
+      classA?.cropStand?.yieldPotentialPerAcre ?? 0,
+    );
   });
 });
 

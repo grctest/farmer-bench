@@ -1,45 +1,114 @@
-# Verification - parasitic wasp
+# Verification
 
-## Fixed scenario
+Static re-verification on 2026-12-28 against the current `src/`, `lat.md/`,
+root `README.md` and `CHANGELOG.md` tree. No runtime probe, `bun test`, full
+check chain or live model provider was run.
 
-- Seed: `wasp-audit-2026` (chosen for this audit; not run).
-- Ruleset: standard catalog ruleset (`configId: 'standard'`, default run config; realism mode default with zones/grid per `SPATIAL_DEFAULTS`).
-- Opening: `buildStartingState(catalog)` - one 40-acre leased field `F-001` (two opening strip zones, no crop stand), 10,000,000¢ cash, standard fleet/structures/inventory (`src/farmbench/engine/scenario.ts` 540-799).
-- Planned play: plant corn on `F-001` in the April 15-June 5 window, release `parasitic_wasp` in the emergence/vegetative rootworm window (also a second field without a release as control), harvest at maturity, sell.
-- Horizon: 365 days / 1,460 ticks, one crop year on the March-to-February calendar (`src/farmbench/core/calendar.ts` 6-17).
-- No runtime probe was performed. Every runtime behaviour is marked "not re-probed".
+## Scope executed
 
-## Checked
+1. Read all non-test Markdown directly under `lat.md/` (excluding
+   `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and
+   `CHANGELOG.md`, before consulting any prior audit.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+   `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+   `invokeTool` → handler → engine mutation → tick/Night → observation →
+   ledger/scoring → invariants.
+3. Inspected current source for `release_beneficials`, `beneficials.ts`,
+   `agronomy.ts`, `pests.ts`, `phenology.ts`, `crop-completion-harvest.ts`,
+   `observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `tick.ts`,
+   `invariants-extra.ts`, `input-schema-fallbacks.ts`, the catalog data and
+   committed tests. Prior reports were read only after current findings.
 
-- All non-test Markdown directly under `lat.md/` relevant to the entity (`precision-agronomy.md`, `crops.md`, `weather.md`, `enterprise-economics.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tools.md`, `tool-plumbing.md`, `invariants.md`, `state-model.md`, `simulation.md`, `scheduler.md`, `crop-operations.md`, `marketing-channels.md`), plus root `README.md` and `CHANGELOG.md`, and cross-document greps for every `beneficial`/`parasitic` mention.
-- Current source: `src/farmbench/engine/beneficials.ts` (all 379 lines), `agronomy.ts` (`fieldPestSuppression`, `fieldPestQuality`, `pestPressureComponents`, the field loop), `pests.ts` (`PEST_PROFILES`, `profileForCropState`, `pestProfileIdsForPressure`, `pestQuality`, `pestQualityFloor`), `phenology.ts` (`advanceCropStandTick`, `dailyQualityProduct`, `CROP_STRESS_WEIGHTS`, `seasonQualityIndex`), `yield.ts` (`biologicalYield`), `crop-completion-harvest.ts` (harvest settlement), `crop-quality.ts` (`grainTestWeightBand`, `topGradeFloorForCrop`), `harvest.ts` (`harvestGrade`), `scoring.ts` (`collectRawSums`), `tick.ts` (`runTick`), `clock.ts`, `input-market.ts` (`placeInputOrder`, `deliverDueInputOrders`, `consumeSeedInventoryForPlantOrder`), `crop-operations.ts` (spray kill), `observe.ts`/`observe-alerts.ts`/`observe-views.ts` (beneficial catalogue, field view, expiry alert), `state/field-state.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `persistence/run-store.ts` + `persistence/snapshot-storage.ts` (state_json snapshots).
-- Tool surface: `src/farmbench/tools/registry/field-work.ts` (`release_beneficials`, `scout_field`), `registry.ts` (`TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `REQUIRED_TOOL_ARGS`), `registry-types.ts` (`normalizeToolArgKeys`, `isToolAvailableInPhase`, `TOOL_ARG_ALIASES`), `runner/dispatcher.ts` (`invokeToolCore`), `runner/tool-validation.ts` (`validateToolArgs`), `tools/tool-codes.ts` (result-code registration), `tools/input-schema-fallbacks.ts`.
-- Catalog: `catalog/data/products/bee_supply.json` (the four beneficial rows), `catalog/data/products/manifest.json` (supplier categories), `catalog/data/crops/corn.json`, `catalog/data/grain-handling.json` (corn profile), `catalog/provisional.ts`, `catalog/source-register.ts`.
-- Committed tests read (not run): `tests/beneficial-release.test.ts`, `tests/unit/biofixes-beneficials.test.ts`, `tests/unit/engine/beneficial-window.test.ts`, `tests/unit/engine/beneficial-expiry-alert.test.ts`, `tests/unit/midfixes-rest-beneficials.test.ts`, `tests/unit/final-pest-economy.test.ts`, `tests/unit/engine/v3-owner-wave-fixes.test.ts`, `tests/apiary-economics.test.ts`, and the parasitic-wasp e2e spec header (`ux_playwright/specs/plan-prompt/beneficial-03-parasitic-wasp.e2e.ts`).
-- Prior reports consulted only after forming findings: the previous `prompt_results/entity-readiness/beneficials/parasitic-wasp/` pack (3 findings) and the e2e spec's historical results block (`PW-01..PW-05`). Mapping is in `findings-and-fixes.md`.
+## Probe coordinates (recorded, not executed)
 
-## Not checked
+- Seed: `parasitic-wasp-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `standard`
+- Horizon: 365 days / 1,460 ticks
 
-- No `bun test`, no golden tests, no full check chain (operator forbids it).
-- No live model provider.
-- No dispatcher probe, scripted run or fixed-seed 365-day run (no authorization).
-- Harvest-level realized yield, actual pest pressure values, the cap at runtime, duplicate codes and second-season persistence remain unproven at runtime.
+No fixed-seed public-dispatcher probe was authorized, so all runtime claims are
+marked not re-probed.
 
-## Evidence counts
+## Source symbol anchors
 
-| Class | Count of material claims |
+| Anchor | File | Symbol | Exported | Callers/live path |
+|---|---|---|---|---|
+| `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` | yes | yes | yes | handler, observation, plants grep |
+| `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` | yes | yes | yes | `releaseBeneficials`, `beneficialCapSummary`, invariants |
+| `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` | yes | yes | yes | `beneficialSuppression`, `beneficialFieldFactor` |
+| `src/farmbench/engine/beneficials.ts#beneficialSuppression` | yes | yes | yes | settlement seam + scouting read |
+| `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression` | yes | yes | yes | `fieldPestSuppression`, release result |
+| `src/farmbench/engine/beneficials.ts#beneficialFieldFactor` | yes | yes | yes | one caller: `scout_field` (`field-work.ts:799`) |
+| `src/farmbench/engine/agronomy.ts#fieldPestSuppression` | yes | yes | yes | `fieldPestQuality` (harvest + zone paths) |
+| `src/farmbench/engine/agronomy.ts#fieldPestQuality` | yes | yes | yes | harvest/Night agronomy |
+| `src/farmbench/tools/registry/field-work.ts#release_beneficials` | yes | yes | n/a (inline tool) | single registry entry |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | invariant validation after each tick |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | field observation + catalogue |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | dispatcher commit + tick |
+
+## Source files cited
+
+- `src/farmbench/engine/beneficials.ts` — present
+- `src/farmbench/engine/agronomy.ts` — present
+- `src/farmbench/engine/pests.ts` — present
+- `src/farmbench/engine/phenology.ts` — present
+- `src/farmbench/engine/crop-completion-harvest.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry-types.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/tool-codes.ts` — present
+- `src/farmbench/catalog/data/products/bee_supply.json` — present
+- `src/farmbench/catalog/data/crops/corn.json` — present
+- `src/farmbench/catalog/provisional.ts` — present
+- `src/farmbench/catalog/source-register.ts` — present
+
+## lat.md references read
+
+| Reference | Resolved |
 |---|---|
-| source-verified | 60+ (all stage matrices and traces) |
-| committed-artifact | 6 (per-acre basis test, 25-day window test, expiry alert test, provenance tests, pest-specific test, prior historical results) |
-| runtime-probed | 0 |
-| historical | prior BEN-P1..P3 and PW-01..PW-05 claims; re-checked in `findings-and-fixes.md` |
+| `lat.md/precision-agronomy.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
 
-## Confidence
+## Committed test artifacts consulted (not executed)
 
-- Identity, registration, cost, cap, ledger, suppression seam, observation and invariants: high (direct source read).
-- Magnitude of the economic effect: medium-high (source-derived bounds; not a simulated year).
-- Any runtime success claim: none is made.
+- `tests/beneficial-release.test.ts` — per-acre price basis and cost math.
+- `tests/unit/biofixes-beneficials.test.ts` — cap reset, sixth-active refusal,
+  unique ids, lot consumption, crop gate, single-guild suppression, observation
+  view, provenance, truncated window.
+- `tests/unit/midfixes-rest-beneficials.test.ts` — provisional/source register
+  rows and observation provenance.
+- `tests/unit/engine/beneficial-expiry-alert.test.ts` — expiry alert severity.
+- `tests/unit/crossfixes-codes-schema.test.ts` — empty `release_beneficials`
+  call is a `VALIDATION_ERROR`.
 
-## Deliverables
+## Checks deliberately not run
 
-`README.md`, `stage-01-identity-profile.md` ... `stage-08-profit-invariants.md`, `findings-and-fixes.md`, `verification.md`.
+- No fixed-seed dispatcher probe (not authorized).
+- No `bun test` / full check chain / live provider.
+- No source, test, catalog, config or `lat.md/` edits; `prior/` and `probes/`
+  were not present and were not touched.
+
+## Result summary
+
+- Source anchors resolved: 12/12
+- Missing anchors: 0
+- Zero-caller settlement helpers: 0
+- Stale documentation claims found: 1 (PW-07)
+- Open findings: 0 Critical, 0 High, 3 Medium (PW-01..PW-03), 7 Low
+  (PW-04..PW-10)
+- Runtime-probed claims: none

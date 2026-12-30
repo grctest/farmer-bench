@@ -1,46 +1,73 @@
 # Stage 9 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** No fixed-seed dispatcher run was performed; economics are not established. Invariant and persistence mechanics are source-verified.
+Gate result: **Source-derived only** — no fixed-seed run was executed (runtime **not
+re-probed**). Technical support and economics are reported separately.
 
-## Evidence matrix
+## Fixed-seed season (recorded parameters)
 
-| Gate | Status | Evidence / exact symbol |
-|---|---|---|
-| NAV counts the line once | Pass | `engine/scoring.ts#computeNav` sums `state.structures` through `structureNavBasisCents` (`scoring.ts:790-796`); line structure `resaleValueCents = 5_600_000` at condition 100. |
-| NAV counts finished lots once | Pass | `inventory` bucket sums `lot.valueCents` for every lot including `processed_freezing` (`scoring.ts:771-779`); raw-to-finished transfer is implicit in lot rows, cost posted once to inventory/cash. |
-| Harvest/Normalized invariant survives tick | Pass | `engine/state/invariants.ts:158` calls `assertValueAddedState`; `engine/tick.ts#runTick` runs the normal phase/Night loop where `advanceProcessingNight` fires (`labor-system.ts:533`). |
-| Persistence across phase/year boundary | Pass | Lines, batches, `batchSequence`, `processedDayKey` live in `state.extendedSystems.valueAdded`; `nextSequenceAfter` retains the high-water mark after sold/disposed batches are pruned (`value-added-processing.ts:1055-1059`, `activeProcessingBatches:721-731`). |
-| Second season repeatable | Pass (structural) | No year reset removes lines/batches; a second build of `freezing` is refused with `ALREADY_INSTALLED`, and a second batch uses a fresh sequence. Not runtime-probed. |
-| Economic profitability | **Not established** | No fixed-seed 365-day run; published scripted reference driver does not exercise this line. Source-derived arithmetic below is conditional, not a profit proof. |
+| Parameter | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` |
+| Horizon | 365 days |
+| Probe status | **not executed** |
 
-## Source-derived unit arithmetic (source-verified; NOT a runtime result)
+## Source-derived economics (single freezing line, conforming potato input)
 
-For one full 300 kg/day pass on a `freezing` line, assuming a raw produce lot is actually available:
+`PROCESSING_LINES.freezing` + `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` + catalog price
+`potato = 1200¢/cwt` (1 cwt = 45.359 kg → 26.46¢/kg):
 
-| Term | Calculation | Cents |
-|---|---|---|
-| Capital charge (once) | `PROCESSING_LINES.freezing.capitalCents` | 5,600,000 |
-| Raw input consumed | 300 kg × source lot book value/kg | variable (e.g. 200¢/kg → 60,000) |
-| Labour | 300 kg × 6 min/kg × `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (25) | 45,000 |
-| Energy | 300 kg × 480¢/kg | 144,000 |
-| Total transformation cost | labour + energy | 189,000 |
-| Output mass | floor(300 × 0.97) = 291 kg | — |
-| Gross sale revenue | 291 kg × 1,500¢/kg (`frozen` grade discount 0) | 436,500 |
-| Processing margin (excl. raw input) | 436,500 − 189,000 | 247,500 |
-| Margin less example raw input (60,000) | — | 187,500 |
+| Line item | Per kg raw input | Per full-capacity day (300 kg) | Per year (365 days) | Basis |
+|---|---:|---:|---:|---|
+| Output | 0.97 kg | 291 kg | 106,215 kg | source-derived |
+| Register revenue @ 1,500¢/kg | 1,455¢ | 436,500¢ | 159,322,500¢ | source-derived |
+| Labour (6 min × 25¢) | 150¢ | 45,000¢ | 16,425,000¢ | source-derived |
+| Energy (480¢/kg) | 480¢ | 144,000¢ | 52,560,000¢ | source-derived |
+| Raw potato cost | 26.46¢ | 7,937¢ | 2,896,700¢ | source-derived |
+| **Contribution** | **798.5¢** | **239,563¢** | **87,440,800¢** | source-derived |
+| Capital | — | — | 5,600,000¢ | `PROCESSING_LINES.freezing` |
+| Simple payback | — | — | **≈ 23.4 days** at full capacity | source-derived |
 
-Capital recovery is ≈ 22.6 full passes ignoring raw input cost, ≈ 29.9 passes at the example 200¢/kg input. Batches are capped at 24 active; shelf life 180 days, and an unsold lot is haircut 60% at expiry. These figures prove only positive *unit* economics conditional on raw lots; they do not prove a 365-day path, a seed-specific profit, or buyer-standing/delivery-penalty outcomes.
+Caveats:
+- Assumes the 300 kg/day input cap is fed by harvested produce and sold inside 180 days.
+- Processing labour is a **cash charge only**; `processValueAddedBatch` schedules no workers
+  and consumes no owner hours (`VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`), so crew capacity does
+  not throttle the line in the current model. This is a modelling limitation, not a money mint.
+- No spoilage is modelled unless the lot is held 180 days past batch production; with a
+  180-day shelf life and 300 kg/day output, an agent that leaves the lot unsold loses 60 % of
+  book value once and can then dispose at a further `LOT_DISPOSAL_COST_CENTS` charge.
+- The margin is large relative to other lines (e.g. canning: 0.90 × 1,200 − 660 = 420¢/kg raw)
+  and should be treated as a calibration question, not a proved result (FRZ-13, Low).
 
-## Complete trace
+## Invariants
 
-- **Public tool/action and schema**: n/a for settlement mechanics; `get_nav_breakdown` read for NAV.
-- **Registration/availability**: `get_nav_breakdown` is an `observability` read tool (phase `*`).
-- **Handler**: `scoring.ts#computeNav`, `state/invariants.ts#assertStateInvariants`.
-- **Engine mutation**: none in this stage — settlement occurs at build/process/sale/spoilage time.
-- **Scheduler/Night caller**: `advanceProcessingNight` runs Nightly; scoring runs at snapshot/season end.
-- **Persisted state/invariants**: all value-added seams are ordinary persisted fields; no transient-only state.
-- **Observation/alert**: `get_nav_breakdown` publishes the `structures` and `inventory` buckets.
-- **Ledger/NAV settlement**: balanced postings at each action; NAV reconciles (`reconcileNavBreakdown`).
-- **Evidence class**: source-verified for mechanics; economics **not runtime-probed** and not established.
+- `MAX_PROCESSING_LINES = 6` and `MAX_PROCESSING_BATCHES = 24` are enforced in
+  `buildProcessingLine`/`processValueAddedBatch` and asserted by
+  `assertValueAddedState` (`invariants-extra.ts:1030`), wired into `assertStateInvariants`
+  (`invariants.ts:168`), which `runTick` (`tick.ts:122`) runs on every tick by default.
+- Line and structure share one id; `sell_structure` is blocked while the line is installed
+  (`structures.ts`), and the NAV `structures` bucket counts the structure once
+  (`scoring.ts#structureNavBasisCents`).
+- Finished inventory is in the NAV `inventory` bucket at book value; no double count of
+  processing capital.
+- `advanceProcessingNight` write-down is cash-neutral and single-shot; `disposeExpiredFinishedGood`
+  posts a once-keyed balanced entry.
 
-**Resolved since prior audit**: CL-01/CL-02 verified — labour is charged as `consumedKg × labourMinutesPerKg × 25` with no `/60` (`value-added-processing.ts:1019-1023`), and finished goods are not capped at book value (`market-sale-paths.ts:556-559,694-695`).
+## Repeatability / persistence
+
+- `extendedSystems.valueAdded.lines` persists across ticks and the year boundary; a second
+  season reuses the line instead of buying it again (`buildProcessingLine` would refuse
+  `ALREADY_INSTALLED`).
+- Batch sequence (`batchSequence`) and line high-water are retained when records are pruned —
+  except that `processValueAddedBatch` drops `lineHighWater` (FRZ-01).
+- Night pruning (`activeProcessingBatches`) removes records whose output lot is gone; sold
+  batches disappear on the next processing or Night pass.
+- The deadline mirror in `state.scheduled` is not pruned (FRZ-06).
+
+## Technical support vs economics
+
+| Axis | Result |
+|---|---|
+| Technical support | Build, process, spoil, sell and observe paths all exist and are reachable from the public registry; the loop can be driven by an agent without hidden state. Defects in FRZ-01..FRZ-12 reduce reliability. |
+| Economic viability | Positive per-unit margin at the register price under source-derived assumptions; **not** a proved entity profitability and not runtime-probed. |

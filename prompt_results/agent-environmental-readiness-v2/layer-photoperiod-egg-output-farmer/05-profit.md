@@ -1,30 +1,63 @@
-# Stage 5 — Profit
+# Profit — a fixed-seed season shows a real light and molt revenue gap
 
-**Question:** does a fixed-seed season show a real revenue difference between maintained and short-day lighting, with molt correctly suppressing output?
+## Scope
 
-**Answer:** The mechanics imply a large, monotone revenue difference (statically derived, **not** runtime-probed). Molt suppresses output at the productive setting but not at short days, because it replaces the light factor. No paired lighting/molt counterfactual is published, so there is no committed NAV/cash delta for this lens.
+Does a fixed-seed season show a real revenue difference between maintained and
+short-day lighting, with molt correctly suppressing output?
 
-## What works (source-verified)
+Source: the dispatcher tools
+(`src/farmbench/tools/registry/poultry.ts`,
+`src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`,
+`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`),
+the `livestock`/`markets`/`finance` tick systems, and
+`src/farmbench/engine/scoring.ts#computeNav` (line 1141).
+Docs: `lat.md/enterprise-economics.md#Chains and sale paths`,
+`lat.md/livestock.md#Poultry lifecycle and hatchery`.
 
-- Same-seed, same-flock derivation: `daily_product_units_per_head = 0.85` (`catalog/data/animals/animals.json:15`) × `layerLayMultiplier` (`poultry.ts:642`) → 0.85 eggs/head/day at 14 h, ~0.425 at 12 h, 0 at 8–10 h, before `herdDiscipline` quantity factors. At 100 layers that is ~85 vs ~42.5 vs 0 eggs/day.
-- Eggs are sellable through `sell_product` / `manage_livestock action=sell`: `registry-livestock-sales.ts#sellLivestockProduct` (`:476`) prices each dozen at the catalog anchor 320¢ (`catalog/data/products/livestock.json:6–12`) via `market-sale-paths.ts#settledLotPriceCents` (`:476`) and the grade/shell/housing multipliers (`:651–740`), posting balanced cash/sales entries. `scoring.ts#collectRawSums`/`computeNav` (`:771`, `:1032`) carry unsold lots into NAV.
-- No lighting input appears in the feed, housing or labour cost paths, so the 14 h-vs-8 h difference is almost entirely a revenue/profit difference — which is precisely why lighting needs a cost (stage 2).
-- A forced molt is a real 2,500¢ posted cost (`poultry.ts#startForcedMolt:587–638`, `MOLT_COST_CENTS`), and its 45-day recovery is persisted and advanced nightly (`advanceLayerProgramNight:853–865`), so a molt season has a measurable cost and a suppressed-output window at 14 h.
+## What the probe ran (`runtime-probed`)
 
-## Gaps
+Probe `probes/probe-profit.seed1.ts`, seed 1, **45-day spring window (days
+32–76)**: a single 60-head layer flock, no other enterprises, fed 35 kg
+layer-ration every fourth day and watered to the daily need each morning,
+collected with `manage_livestock action=collect product=eggs` every day and sold
+through `sell_product` every day.
 
-- **No paired lens.** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` contains `cropLens('sunlight-day-length-farmer', …)` at `:832` (crop day length) and only one egg lens, `saleLens('19-egg-shell-quality-farmer', …)` at `:1235–1244` (sound-shell vs broken-shell lot value). There is no `layer_long_day` / `layer_short_day` or molt pair, and no layer-photoperiod lens in `docs/reference/scripted-year-baseline.json` (the egg-shell lens appears at line 1070). `lat.md/scoring.md#NAV and counterfactual evidence` describes the 120-entry committed lens set; this lens is absent from it.
-- **Molt does not multiply the light factor** (`poultry.ts#layerProductionFactor:714`): a molted short-day flock produces more than an unmolted short-day flock, so "molt suppresses it further" is false at 8–10 h.
-- **Lighting is free**, so there is no optimal light level to discover — weakly "more is better" until 14 h, then flat.
-- The seed's laying batch is backdated by the rearing window with an `ageOffsetDays` clamp (`registerPoultryCycle:170–201`), so paired arms starting at different calendar days could still differ on `layerAgeFactor`; a lens must control placement stamp and clock, not just hours.
-- Runtime revenue delta was **not** re-probed: the operator forbade tests and a fixed-seed dispatcher probe. All numbers above are source-derived, not measured.
+| Policy | Light | Molt | Eggs collected | Egg lots | Egg revenue | Feed cost | Cash Δ | NAV total |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| maintained | 14 h | none | 2,001 | 45 | 55,190 c | 11,833 c | −22,232 c | 22,106,028 c |
+| short-day | 8 h | none | 0 | 0 | 0 c | 11,833 c | −77,283 c | 22,046,477 c |
+| maintained + molt | 14 h | day 10 | 703 | 45 | 18,959 c | 11,833 c | −60,854 c | 22,067,406 c |
 
-## Fix
+- **Maintained vs short-day**: +55,190 c egg revenue, +2,001 eggs, +45 egg
+  lots; NAV +59,551 c. The short-day flock accrued zero product units and every
+  daily collect was refused `INSUFFICIENT_INVENTORY` (45/45).
+- **Molt suppression**: the same 14 h flock forced to molt on day 10 sold 703
+  eggs — 36,231 c less than the unmolted maintained flock, a 66% output cut —
+  consistent with the 15% molt multiplier for the 45-day recovery.
+- **Sale settlement**: lots were priced from the canonical egg price
+  (`EGG_CENTS_PER_DOZEN`, `src/farmbench/engine/automation-effects.ts:75`) and
+  reached both cash and NAV; `sell_product` revenue is in `data.revenueCents`,
+  and `computeNav` carries the unsold inventory at `valueCents`.
 
-- Add lens pairs to `lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`: `layer_long_day` (14 h) vs `layer_short_day` (8–10 h) with metric `nav` or `cash`, using an opening-state transform that sets `photoperiodHours` on the seeded laying batch while holding placement/age constant; and `layer_molted` vs `layer_not_molted` keyed on `moltDay`. Then regenerate `docs/reference/scripted-year-baseline.json` via the reference-year checker.
-- Fix the molt composition in `layerProductionFactor` (stage 3) before publishing the molt lens, otherwise the counterfactual will encode the wrong sign at short day lengths.
-- Price light (stage 2) so the paired comparison shows a genuine profit optimum rather than a free monotone gain.
+## What is broken or missing
 
-## Evidence
+1. **The lighting policy has no cost side (`Medium`, finding 3).** Both policies
+   pay the same 11,833 c feed bill; the maintained flock pays nothing for its
+   lighting, and the short-day flock saves nothing. The revenue gap is therefore
+   pure upside with no trade-off, and 18 h is as free as 14 h.
+2. **A winter season is not survivable through the documented water remedy
+   (`High`, finding 1).** On seed 1 the opening days freeze the trough; the
+   published `manage_water_ops action=heater` remedy sets `waterQuality` while
+   the reserve is 0, and `stockWaterOutage` then refuses both water tools
+   (`WATER_EMPTY`). The 45-day profit window starts at day 32 to avoid this
+   confounding block; a full-winter run cannot keep the flock watered.
+3. **A full 365-day dispatcher season was not run.** The 45-day window plus the
+   factor sweep bounds every stage; the season claim is for the probed 45-day
+   window, not a full year.
 
-source-verified for mechanics; committed-artifact for the missing lens (`docs/reference/scripted-year-baseline.json`, `lifecycle-drivers-environmental.ts`). No runtime delta.
+## Verdict
+
+**A real, settled revenue difference exists between maintained and short-day
+lighting, and molt suppresses output as designed.** The economic comparison is
+missing the lighting cost side, and the winter water block prevents exercising
+the whole season on the default opening state.

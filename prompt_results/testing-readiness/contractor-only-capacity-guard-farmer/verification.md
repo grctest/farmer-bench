@@ -1,57 +1,154 @@
-# Verification log - contractor-only capacity-guard farmer
+# Verification
 
-Environment: Bun 1.4.5 (package pins 1.3.14), Linux x64, current tree. No source,
-test, catalog, config or `lat.md` file was modified; the report folder is the only
-write inside the project.
+Re-derived 2026-12-28 against the current `src/` and `lat.md/` tree. Evidence
+classes: `source-verified`, `doc-verified`, `runtime-probed`. A fixed-seed
+(`1`) dispatcher probe was executed on a zero-owned-machine farm state.
 
-## Runtime probes (play CLI, seed 1)
+## Source symbol anchors
 
-Commands were run as:
+`type` = engine function or registered tool name (tool handlers are inline
+closures inside exported tool-entry arrays; a tool name is not itself an export).
 
-```
-bun src/farmbench/cli.ts play --seed 1 --commands '["<command>", ...]'
-```
+| Anchor | File | Kind | File present | Symbol present | Exported |
+|---|---|---|---|---|---|
+| `contractor-capacity.ts#bookContractor` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `contractor-capacity.ts#contractorPoolCrewDays` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `contractor-capacity.ts#contractorQuotedRateCents` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `contractor-capacity.ts#applyContractorBookings` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `contractor-capacity.ts#cancellationPenaltyCents` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | `src/farmbench/engine/contractor-capacity.ts` | function | yes | yes | yes |
+| `hire-contractor.ts#hire_contractor` | `src/farmbench/tools/registry/machinery/hire-contractor.ts` | tool name | yes | yes | entry `hireContractorToolEntry` exported |
+| `machinery.ts#cancel_contractor_booking` | `src/farmbench/tools/registry/machinery.ts` | tool name | yes | yes | inside exported `machineryToolEntries` |
+| `markets.ts#get_contractor_rate` | `src/farmbench/tools/registry/markets.ts` | tool name | yes | yes | inside exported `marketsToolEntries` |
+| `machinery.ts#get_machinery_status` | `src/farmbench/tools/registry/machinery.ts` | tool name | yes | yes | inside exported `machineryToolEntries` |
+| `capacity.ts#phaseCapacity` | `src/farmbench/engine/scheduler/capacity.ts` | function | yes | yes | yes |
+| `capacity.ts#availableCrewHours` | `src/farmbench/engine/scheduler/capacity.ts` | function | yes | yes | yes |
+| `capacity.ts#schedulableCrewSlots` | `src/farmbench/engine/scheduler/capacity.ts` | function | yes | yes | yes (0 callers) |
+| `capacity.ts#overheadReserveHoursForState` | `src/farmbench/engine/scheduler/capacity.ts` | function | yes | yes | yes |
+| `scheduler/index.ts#runScheduler` | `src/farmbench/engine/scheduler/index.ts` | function | yes | yes | yes |
+| `crop-completion.ts#applyCropWorkOrderCompletion` | `src/farmbench/engine/crop-completion.ts` | function | yes | yes | yes |
+| `reputation.ts#adjustReputation` | `src/farmbench/engine/reputation.ts` | function | yes | yes | yes |
+| `reputation.ts#reputationPriceMultiplier` | `src/farmbench/engine/reputation.ts` | function | yes | yes | yes |
+| `reputation.ts#reputationTermsMultiplier` | `src/farmbench/engine/reputation.ts` | function | yes | yes | yes |
+| `community.ts#adjustNeighbourStanding` | `src/farmbench/engine/community.ts` | function | yes | yes | yes |
+| `observe.ts#buildObservation` | `src/farmbench/engine/observe.ts` | function | yes | yes | yes |
+| `registry.ts#availableToolsForState` | `src/farmbench/tools/registry.ts` | function | yes | yes | yes |
 
-| Probe | Observed |
+Note: the previous report's F-01..F-04 "symbol present but not exported" findings
+were an artefact of checking tool-name strings for `export`; the entries are
+exported through their tool-entry arrays (`machineryToolEntries`,
+`marketsToolEntries`) and registered by name. They are not findings.
+
+Cited files all present:
+`src/farmbench/engine/contractor-capacity.ts`, `contractor-terms.ts`,
+`src/farmbench/tools/registry/machinery/hire-contractor.ts`,
+`src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/markets.ts`,
+`src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`,
+`src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/reputation.ts`,
+`src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/community.ts`,
+`src/farmbench/engine/equipment-acquisition.ts`, `src/farmbench/engine/observe.ts`,
+`src/farmbench/tools/registry.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`,
+`src/farmbench/tools/input-schema-fallbacks.json`.
+
+## lat.md references (doc-verified)
+
+| Reference | Resolved |
 |---|---|
-| `get_action_capacity` at opening | crew 1, machines 10, trucks 1, schedulableCrew 1, available crew hours 5.66 |
-| `get_contractor_market` (no args) | 8 weeks, per-service pool/booked/remaining/quote/availableCrewDays |
-| `get_contractor_market {service:'spraying'}` | `VALIDATION_ERROR` additional properties |
-| `get_contractor_rate {service:'combine_harvest'}` | `VALIDATION_ERROR` additional properties |
-| `get_reputation {counterpartyId:'contractor'}` | score 50, band neutral |
-| booked spraying hire day 10 | booking id, 4 crew days, 900c/acre, 36,000c locked, 9,000c penalty |
-| `get_action_capacity` after booking | identical to opening |
-| cancel that booking | penalty 9,000c (25%), item removed |
-| `get_reputation` after hire+cancel | score 49 |
-| immediate till on F-001 | OK, 103,600c, 2,590c/acre, no wear/fuel, null machine/operator |
-| `get_work_orders` | `WO-001-C` complete, null machine/operator |
-| booked plant hire day 2 | 4 crew days, 3,270c/acre, 130,800c locked, week 0 at 88.46% |
-| `plant_field` with booking id | refused `BOOKING_WINDOW_CLOSED`, then `COLD_SEEDBED_ZERO_YIELD` |
-| `end_day` in morning | refused `NOT_IN_REFLECTION` (use `advance_one_day` or four `end_phase`) |
+| `lat.md/machinery-labor.md#Contractor capacity` | yes |
+| `lat.md/scheduler.md#Capacity` | yes |
+| `lat.md/scheduler.md#Work orders` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/events-markets.md` (service price background) | yes |
+| `lat.md/finance.md#Ledger` | yes |
+| `lat.md/tool-catalog.md#Machinery and labor` | yes |
 
-## Source read (not executed)
+## Runtime probe summary (seed `1`, zero owned machines)
 
-`contractor-capacity.ts`, `tools/registry/machinery/hire-contractor.ts`,
-`tools/registry/machinery.ts` (cancel), `tools/registry/markets.ts`
-(get_contractor_rate), `engine/scheduler/capacity.ts`,
-`engine/coop-system.ts` (settle due bookings / forfeiture),
-`engine/reputation.ts`, `engine/community.ts`, `engine/crop-completion.ts`,
-`engine/crop-operations.ts`, `tools/registry-work-order-planting.ts`,
-`tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`,
-`engine/state/invariants.ts#assertWorkOrders`.
+Probe executed through `createSession` + `invokeTool`
+(`src/farmbench/runner/dispatcher.ts`) with `state.machinery.machines = []`.
+Full script is reproduced at the end of this file; outputs were:
 
-## Not run (forbidden or too heavy)
+```json
+{
+  "capacityZeroFleet": {
+    "get_action_capacity": {
+      "crew": 1, "machines": 1, "trucks": 0,
+      "schedulableMachines": 1, "schedulableCrew": 1,
+      "availableCrewHours": 5.785
+    },
+    "observation": {
+      "machineSlots": 1, "crewSlots": 1, "truckSlots": 0,
+      "contractorQuoteServices": ["spraying","combineHarvest","drill","plant","till","hauling","tiling","baling","trucking"],
+      "contractorScore": 50
+    }
+  },
+  "quoteVsChargeWeek0": {
+    "till":          {"marketQuotedRateCentsPerAcre": 3930, "chargedRatePerAcre": 2590},
+    "baling":        {"marketQuotedRateCentsPerAcre": 2030, "chargedRatePerAcre": 1400},
+    "plant":         {"marketQuotedRateCentsPerAcre": 4920, "chargedRatePerAcre": 3270},
+    "tiling":        {"marketQuotedRateCentsPerAcre": 17360, "chargedRatePerAcre": 17360},
+    "combine_harvest":{"marketQuotedRateCentsPerAcre": 5070, "chargedRatePerAcre": 3500, "note": "3500 measured on the week-5 booking; week-0 immediate call returns CROP_NOT_MATURE"}
+  },
+  "bookCancel": {
+    "lockedCostCents": 140000, "quotedRatePerAcre": 3500, "crewDays": 4,
+    "quoteAfterBook": 5300, "afterBookBookedCrewDays": 2, "quoteAfterCancel": 5100,
+    "penaltyCents": 35000, "cancellationPct": 0.25,
+    "ledgerPostingsAdded": 1, "secondCancelCode": "UNKNOWN_BOOKING",
+    "standingDelta": -3
+  },
+  "reputationPct": {"score10": 42, "score50": 50, "score90": 58},
+  "reputationMarket": {
+    "neutral": {"score": 50, "remainingPct": 45.45, "availableCrewDays": 11},
+    "lowered": {"score": 10, "band": "blacklisted", "remainingPct": 38.18, "availableCrewDays": 9}
+  },
+  "plantDeadEnd": {
+    "plantBookingCode": "OK",
+    "plantZeroMachines": {"code": "NO_CAPABLE_EQUIPMENT", "data": {"reason": "no delivered, serviceable machine can perform this work", "workOrderStatus": "proposed"}},
+    "plantWithOwnedFleet": {"code": "QUEUED"}
+  },
+  "harvestFieldZeroMachines": {"code": "NO_CAPABLE_EQUIPMENT"},
+  "startTill": {"code": "OK", "status": "proposed"},
+  "activateTill": {"code": "VALIDATION_ERROR", "data": {"field": "machineId"}},
+  "immediateHarvest": {
+    "code": "OK", "effect": "harvested", "costCents": 140000,
+    "machineId": null, "wearHours": 0, "cornBu": 7397,
+    "standStageAfter": null, "reputationAfter": 52
+  },
+  "bookedHarvestSettlement": {
+    "scheduledAfter": 0, "standStageAfter": null, "cornBu": 8000,
+    "cashAfter": 9860000, "reputationAfter": 52
+  },
+  "seasonQuotes": {
+    "totalCostCents": 720400, "cornReferencePriceCents": 460,
+    "probeYieldBu": 7397, "grossAt460Cents": 3402620
+  }
+}
+```
 
-- `bun test`, golden tests, coverage, `check` chain, benchmark scripts.
-- A full fixed-seed contractor-only season (hours of simulation) - so quote
-  viability over a whole season is **not** claimed.
-- A zero-machinery session (selling the opening fleet) - the planting dead end
-  is source-verified, runtime not fully re-probed.
+## Probe reproducibility
 
-## Limitations
+The probe (kept outside the repo at run time, reproduced here for re-running)
+does the following, in order:
 
-- Play sessions are one process each; a booking made in one session does not
-  carry to the next, so booking and cancellation were replayed together in one
-  session.
-- `end_day` is only valid in reflection; multi-phase probes would need four
-  `end_phase` calls or `advance_one_day`.
+1. `createRun({ seed: '1' })`, then `state.machinery.machines = []`; call
+   `get_action_capacity` and `buildObservation`.
+2. For each service (till, baling, plant, tiling, combine_harvest), read
+   `get_contractor_market` week 0 then `hire_contractor` and compare the quoted
+   rate to `ratePerAcre`.
+3. Book `combine_harvest` `bookOnly` `startDay 40/endDay 47`, read
+   `get_contractor_market` before/after, cancel via `cancel_contractor_booking`,
+   re-cancel, and read the ledger posting count and contractor score.
+4. `reputationAdjustedContractorCapacityPct(50, 10|50|90)` and
+   `get_contractor_market` at contractor score 10.
+5. Add a `seed-corn` lot, move the clock to day 50, book `plant` startDay 52,
+   move to day 52, call `plant_field` with the booking id; control run with the
+   starting fleet restored.
+6. Build a mature corn stand (`createCropStand`, stage `mature`) and run both an
+   immediate `hire_contractor` `combine_harvest` and
+   `settleDueContractorBookings` on a due booking.
+7. `contractorWeekQuote` + `contractorAdjustedRemainingPct` for weeks 5/7/16/30
+   and sum the 40-acre cost.
+
+No live model provider was invoked; no file under `src/`, `tests/`, catalogs,
+config or `lat.md/` was modified.
+

@@ -1,33 +1,37 @@
-# Stage 3 — Time value
+# 03 — Time value
 
-Question: does `optionTimeValueCents` use a real square-root-of-time factor from days to expiry?
+## Question
 
-## What the docs say
+Does `optionTimeValueCents` use a real square-root-of-time factor from days to expiry?
 
-- `lat.md/enterprise-economics.md` (Options and negotiation): option value splits into `optionIntrinsicValueCents` and `optionTimeValueCents`; `shouldExerciseOption` decides exercise and `settleOptionPosition` closes the position.
+## Docs contract
 
-## What the code does
+- `lat.md/enterprise-economics.md#Options and negotiation` — option value splits into `optionIntrinsicValueCents` and `optionTimeValueCents`; `quoteOptionPremiumCents` adds intrinsic plus sqrt-of-time value; `optionMarkValueCents` marks the position against a live close each night.
 
-`src/farmbench/engine/options.ts#optionTimeValueCents(position, yearIndex, day, volatilityPct = 20)`:
+## Source verify
 
-```
-totalDays = max(1, (expiresYearIndex - openedYearIndex) * 365 + (expiresDay - openedDay))
-remaining = max(0, (expiresYearIndex - yearIndex) * 365 + (expiresDay - day))
-timeShare = sqrt(remaining / totalDays)
-return round(premiumCentsPerUnit * quantity * timeShare * (volatilityPct / 100) * sign)
-```
+- `src/farmbench/engine/options.ts#optionTimeValueCents` (lines 318-350):
+  - `totalDays = max(1, (expiresYear - openedYear)*365 + expiresDay - openedDay)`
+  - `remaining = max(0, (expiresYear - yearIndex)*365 + expiresDay - day)`
+  - `timeShare = sqrt(remaining / totalDays)`
+  - returns `round(premiumCentsPerUnit * quantity * timeShare * (volatilityPct/100) * sign)`, where `sign` is +1 long / -1 short.
+  This is a real square-root-of-time factor that decays to zero at expiry.
+- `src/farmbench/engine/options.ts#optionMarkValueCents` (lines 354-368) = `optionIntrinsicValueCents + optionTimeValueCents` (default volatility 20).
+- `src/farmbench/engine/options.ts#quoteOptionPremiumCents` (lines 95-112) calls `optionTimeValueCents` on a synthetic position with `premiumCentsPerUnit: catalogFloor`, `openedDay: 1`, `expiresDay: 365`, at `day = 365 - daysRemaining`.
+- Live callers for the mark path: `market-system.ts#optionMarkOf` → `markOptionsToMarket`; `observe-views.ts` option projection; `get_options`.
 
-`sign` is +1 for long and −1 for short. The factor is a genuine square root of remaining fraction of the term, so time value decays to zero exactly at expiry and is monotone in days remaining. `lat.md`'s 365-day calendar (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`) makes the 365 arithmetic exact.
+## Probe evidence (`seed: '1'`)
 
-## Probe (function-probed, bun, no simulation)
+- Quoted time value at open: `OPEN_LONG` premium 63c/unit vs intrinsic 60c/unit → 3c/unit of time value (1c below the catalog floor's 16 × 0.2 × sqrt(264/364) ≈ 2.7 → 3).
+- Marked time value at the same moment: `get_options` reports `markValueCents: 7260` for 100 units → intrinsic 6000 + time 1260 = 12.6c/unit. `OPEN_LONG.perUnitMarkAtOpen` = 72.6c/unit vs `premiumCentsPerUnit` = 63c/unit; `markVsPremiumCents` = 960.
+- The mark decays with time: the 100-unit long moves from 7460 at `markDay: 1` (spot 462) to 8750 at `markDay: 5` (spot 475); the underlying move dominates but the sqrt(timeShare) falls from 1 at day 1 toward 0 at expiry.
+- At expiry day 265 the mark on the short was `-4300` at spot 443 — exactly intrinsic (-43 × 100) with zero time value (remaining = 0).
+- Deep-ITM helper probe (`seed: '1'`): long put strike 800, spot 460 → quote 345c/unit (340 intrinsic + 5 time), but mark `4090c` for 10 units (69c/unit "time"), confirming that the mark's time component scales with the full premium, including intrinsic.
 
-Position: long call, `premiumCentsPerUnit` 52, quantity 10, opened day 1, expires day 365. At day 275 (90 of 364 days remaining):
+## Verdict
 
-- `optionTimeValueCents` = `52` (`52 × 10 × sqrt(90/364) × 0.2`).
-- `optionMarkValueCents` at underlying 550 = `552` (intrinsic 500 + time 52).
+**Works as a square-root-of-time curve, but the time value itself is mis-based.** `optionTimeValueCents` is a genuine sqrt(remaining/totalDays) implementation, non-negative, signed and quantity-scaled, and it reaches zero at expiry. However, the quote path bases time on the 16c catalog floor with a synthetic 364-day term, while the mark path bases it on the full 63c premium with the actual 264-day term. The result is an immediate positive unrealized P&L for long positions and an immediate liability for shorts (F-02).
 
-## Assessment
+## Fix
 
-- **Pass**: the sqrt-of-time factor is real and comes from days to expiry, not a flat constant.
-- **Gap (F13)**: the time-value base is the position's paid `premiumCentsPerUnit`, which already includes intrinsic. An ITM option therefore decays time value off its intrinsic as well. The *quote* path instead uses `catalogFloor` as the base (`quoteOptionPremiumCents` calls `optionTimeValueCents` with `premiumCentsPerUnit: catalogFloor, quantity: 1`), so quote-time and mark-time time value use two different bases.
-- **Gap**: volatility is fixed at 20% on the mark path (`optionMarkValueCents` passes no volatility) and is never caller-selectable on the open path (`volatilityPct` is echoed), so time value is deterministic but not calibrated to the contract or market. `src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS` calibrates only premium % and margin %, not time value.
+- F-02: introduce one time-value base per position (store the entry time value or the catalog floor on `OptionsPositionState`), decay it by `sqrt(remaining / listedTerm)` in both the quote and the mark, and make `quoteOptionPremiumCents` use the contract's actual listed term instead of a synthetic 365-day position. Add a regression test asserting the entry mark equals the entry premium (or that the two paths share the same base).

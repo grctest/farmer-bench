@@ -1,29 +1,84 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+**Stage question:** does a fixed-seed 365-day year show the hauled-grain value
+landing in cash, receivables, NAV or buyer standing — or is the mechanic
+cosmetic?
 
-**Docs:** `lat.md/scoring.md#NAV and outcomes`, `lat.md/finance.md#Final finance parity pass`, `lat.md/marketing-channels.md#Elevator and freight`.
+## Evidence class
 
-## What works
+- Source: `source-verified`
+- Runtime: `runtime-probed`, seed `1` (`run/probe-haul.ts`,
+  `run/probe-loop.ts`, `run/probe-standing-price.ts`,
+  `run/probe-caller-price.ts`, `run/probe-miss.ts`, `run/probe-year.ts`)
 
-- **source-verified** `settle_elevator` settles the hauled lot at the engine quote: `settledLotPriceCents` (grade/quality/refusal gate) → `applyReputationTermsToSettlement` → malting and certification stages → `sellSpotLot(..., 'cash', ...)`. Caller `priceCentsPerBu`, `basisCentsPerBu` and `premiumCentsPerBu` are echoed in `ignoredArgs` and never used.
-- **source-verified** Cash really moves: `sellSpotLot` posts the crop sale, the grade-dockage and queue-idle adjustments post separately, and the settlement receipt is persisted by `persistElevatorSettlement` under the state-derived `elevatorSettlementTicketId` (lot + year/day + haul order), so a retry returns `ALREADY_SETTLED`. The handler reconciles the printed ticket against the cash actually posted and fails closed with `SETTLEMENT_RECONCILIATION_FAILED` on a variance.
-- **probe-verified (P3)** Seed 1 post-miss settlement: `OK`, 791 bu paid 328,265c, ticket `gross 364,651`, `grade_discount −36,386`, `queueCostCents 0`, receipt persisted.
-- **probe-verified (P5)** Seed 1: `settle_elevator` with `priceCentsPerBu: 999999` returned `ignoredArgs: ['priceCentsPerBu']` and settled at the engine quote.
-- **source-verified** The sale removes inventory and adds cash, so NAV moves by the realized margin; no receivable is created on this path (payment mode is `cash`).
+## Where the value lands (traced)
 
-## What is broken or missing
+| Event | Ledger / state effect | Observed |
+|---|---|---|
+| `haul_load` | `marketing` debit / `cash` credit for engine freight | −777 c for 892 bu, 4.2 km, 1 load (`probe-haul`) |
+| haul completion | handling fee `bushels × 3c` and receipt lot `L-WO-001-ELEV` at `elevator` (`applyHaulWorkOrder`, `crop-haul.ts:470`) | receipt lot appears 2 ticks later (`probe-haul`) |
+| `settle_elevator` | cash credit `settlementCents`; queue idle cost posted separately; ticket lines | `settlementCents 225,310` == `cashDelta 225,310` (`probe-standing-price`, `probe-caller-price`) |
+| standing-dependent price | coop basis −12 c/bu for standing 64 | settlement falls 225,310 → 220,930 (`probe-standing-price`) |
+| missed window | cash realized loss `bushels × 8c`; standing −6 for 1 day | 4,000 c per 500 bu booking; standing 70 → 64 (`probe-miss`) |
+| year rollover | standing persists | `coop_contract: 64` on year 1 day 1 (`probe-year`) |
+| NAV | `computeNav` reflects cash + inventory + assets | 22,245,700 at day 365 evening → 21,960,999 at year 1 day 1 (includes nightly costs) |
 
-- **probe-verified (P5) / source-verified** Buyer provenance is not enforced at settlement. `settle_elevator` reads `dest = requestedDest || lot.buyerId || ...`; in P5 the lot had been hauled to `processor`, but settling with `dest: 'coop_contract'` succeeded, paid a 9c/bu co-op premium, and recorded the sale against `coop_contract`. The received lot's `buyerId` is only a default, not an authority. The haul work order and the settlement receipt can name different buyers.
-- **committed-artifact / source-verified** There is no fixed-seed 365-day evidence for this lens. The only committed full-year artifact is the scripted reference year, whose three seeds are all unprofitable (−23,045,970 / −27,508,202 / −16,597,981 cents per `lat.md/validity-evidence.md`). The scripted driver never books or hauls: at opening `sell_spot` disables delivery enforcement because `hasDeliveryInfrastructure` is false, so `scheduleHaul: true` is a no-op and no `elevator` ticket ever exists; `src/farmbench/runner/scripted-day-loop.ts` has no `haul_load`/`schedule_delivery` call. The reference year therefore says nothing about hauled-grain value.
-- **source-verified** The same elevator lot can settle through two different tools with different buyer and queue authorities: `settle_elevator` uses `lot.buyerId` and the unified NPC queue; `sell_spot` uses `rankedDestinations[0]` or `storageStructureId` and a booking-only queue. Neither is the whole truth.
-- **source-verified** The `queue_idle` ticket line cannot be non-zero once a settlement succeeds (stage 4), so the ticket's queue evidence is cosmetic.
-- **source-verified** A partial `settle_elevator` (`quantityBu` smaller than the lot) consumes the day's ticket id; the remainder cannot settle again on the same day because the replay guard matches the same derived ticket id.
-- **not-run** A full 365-day agentic haul season was not executed under the audit's compute constraint. The probes cover a multi-phase booking/haul/completion/miss/settlement slice, not a year.
+## Is it cosmetic?
 
-## Fix
+No. The mechanic produces real, reconciled cash and real standing state:
 
-1. Make `lot.buyerId` authoritative at settlement and refuse a `requestedDest` that differs (or require an explicit re-route tool that rewrites the lot's buyer with an audit record).
-2. Route `sell_spot` on an elevator lot through the same destination/standing/queue resolver as `settle_elevator`.
-3. Add a committed fixed-seed haul-year evidence artifact (or extend the reference year to exercise `schedule_delivery → haul_load → settle_elevator`) so the lens has 365-day proof rather than a one-load probe.
-4. Include `quantity` in the settlement ticket id, or remove the partial-settlement argument, so a partial settlement cannot block its remainder.
+```json
+// run/probe-standing-price.ts
+"baseline": { "settleCode": "OK", "settlementCents": 225310, "cashDelta": 225310 },
+"missed":   { "settleCode": "OK", "settlementCents": 220930, "cashDelta": 220930,
+              "basisCentsPerBu": -12 }
+```
+
+```json
+// run/probe-caller-price.ts — caller price 99,999 c/bu ignored
+{ "code": "OK", "realizedPriceCentsPerBu": 469, "settlementCents": 225310,
+  "cashDelta": 225310,
+  "ignoredArgs": ["priceCentsPerBu", "basisCentsPerBu", "premiumCentsPerBu"] }
+```
+
+## Season-level evidence limit
+
+A full 1,460-tick year was **not** completed in this pass. A 40-tick benchmark
+of `endPhase` on the seed-1 farm took 65,832 ms (~1.65 s/tick), so a full season
+tick is roughly 40 minutes; the whole-season probe was stopped at day 150. The
+evidence above is a fixed-seed day-200 loop plus the year-boundary check
+(day 364 → year 1 day 1). Consequently:
+
+- **Proven at seed 1:** the loop is reachable, cash moves, standing persists and
+  prices a settlement, misses penalise.
+- **Not proven over a full season:** whether the farm ever generates enough
+  harvest grain to fill 5,000 bu/day, and whether the constant 4,000 bu NPC
+  elevator queue ever changes across a year.
+
+## What is broken for the season-level loop
+
+1. **The five-thousand-bushel daily slot is not reachable with the farm's
+   fleet.** One truck (892 bu) plus a two-phase haul plus a night deadline means
+   at most one load per day can be delivered against a same-day booking; the
+   rest of any larger booking is penalised at 8 c/bu (`05-booking.md`,
+   `06-missed-windows.md`).
+2. **The shared elevator offers only 1,000 bu/day**, because the NPC arena
+   occupies a constant 4,000 bu (`02-daily-cap.md`).
+3. **A partially hauled booking blocks settlement of the delivered load**
+   (`DELIVERY_DEFERRED`, `04-queue.md`), so cash from the first load does not
+   land until the whole booking is consumed or expires.
+4. **Elevator standing is not priced** (key mismatch, `07-standing.md`), so the
+   only standing-driven price change visible is on coop-style channels.
+
+## Fixes
+
+See `findings-and-fixes.md`. The minimal set to make a 365-day haul-queue season
+work end-to-end:
+
+- Register/map `TRAFFICABILITY` so the haul path does not become a
+  `HARNESS_ERROR`.
+- Make the NPC elevator queue day-varying and allow multi-load hauls (or cap
+  the published band to the reachable 892 bu/day).
+- Exclude the farm's own unconsumed booking and non-shared NPC occupancy from
+  `unifiedReceivingQueue` at settlement.
+- Resolve standing through `standingKeyForBuyer` in `deriveBuyerTerms`.

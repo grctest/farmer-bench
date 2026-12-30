@@ -1,40 +1,47 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-**Verdict: PASS WITH CAVEATS**
-
-For the core alert contract, cause, severity, affected ids, progression, deadline and enabling tool are present before irreversible loss, and the enabling tool resolves against the provider-visible registry. Three caveats keep this from a clean pass: the strict validator named by the audit prompt has no caller (OBS-03), a forced-window deadline is dropped when its tool does not resolve (OBS-09), and the severity type omits a value the zone path actually emits (OBS-04).
-
-## Chain under test
-
-Every alert emitted on one observation: `AlertObservation` shape -> `finalizeAlert` registry check -> prompt ranking -> visible tool slice -> dispatcher call of the enabling tool.
+**Verdict: Partially functional (source-verified).** Cause, severity, ids, progression and an enabling tool are present on the main alert/deadline paths, and the tool resolves in `providerVisibleTools`. But `missing` observability withholds rows without counts (F-01), notices lack severity (F-02), progressive window alerts lack a structured deadline (F-06), and the floor loses critical ids past 8 (F-05).
 
 ## Trace tuple
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | Enabling tools are ordinary registry tools invoked through `src/farmbench/runner/dispatcher.ts#invokeTool`; the alert carries the name, and `parseToolReference` splits `tool action: foo` | source-verified (`enabling-tool-integrity.ts:31-44`) |
-| Registration/availability predicate | `src/farmbench/tools/registry.ts#providerVisibleTools` = admitted registry tools plus aliases; installed at module load (`registry.ts:973`); `#availableToolsForState` narrows by phase/state | source-verified |
-| Handler | Dispatcher `invokeToolCore` runs the resolved tool or rejects with a structured envelope | source-verified (`dispatcher.ts:1084-1716`) |
-| Engine mutation | Tool-dependent; the enabling tool is validated before it is advertised | source-verified |
-| Scheduler/Night caller | `assertRegisteredToolsInstalled('session boot')` in `createSession` (`dispatcher.ts:415`) | source-verified |
-| Persisted state | `AlertObservation` fields: `id`, `kind`, `message`, `severity`, `status`, `requires`, `enablingTool`, `data`, `deadlineDay`, `lossPerDayCents`, `responseScore`, `expiresAtTick` | source-verified (`observe.ts:2005-2041`) |
-| Observation/alert | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` resolves aliases for notices; `#finalizeAlert` keeps `enablingTool` only when `validateRegisteredToolReference(reference).ok`; `#domainAlert` does the same and drops an unresolvable hint | source-verified (`observe-alerts.ts:4562-4738,2863-2877`) |
-| Recovery action | `#visibleToolNames` front-loads enabling tools of severity-ranked alerts, deadlines, notices and herd care into the 200-name text slice (`prompt.ts:321-371`) | source-verified |
-| Buyer/disposal gate | Gates are independent of the alert; see gate 8 | source-verified |
-| Ledger/NAV settlement | No alert path posts to the ledger; recovery is an ordinary tool call | source-verified |
-| Exact source symbols | `AlertObservation`, `alertPriority`, `finalizeAlert`, `domainAlert`, `noticeEnablingTool`, `resolveEnablingTool`, `validateRegisteredToolReference`, `validateRegisteredToolReferenceStrict`, `assertRegisteredToolsInstalled`, `visibleToolNames` | source-verified |
-| Evidence class | source-verified | - |
+| Field | Evidence |
+|---|---|
+| Public tool/action and schema | `get_observation` (`mode:'full'`/`'delta'`), `get_field_status`, `get_herd_status`, `get_food_safety_status`, `get_postharvest_status`, `get_nav_breakdown` |
+| Registration/availability predicate | `providerVisibleTools()` (admitted) and `availableToolsForState(state, phase)`; alert/deadline enabling tools validated against `installedToolNames` |
+| Handler | `observe.ts#buildObservation`; `providers/prompt.ts#buildDayPrompt`; `observe-alerts.ts#domainObservationAlerts`, `#namedDeadlines` |
+| Engine mutation | None (read); enabling action mutates only after `invokeTool` |
+| Scheduler/Night caller | Night tick drives the state that the next observation reports |
+| Persisted state | Field/herd/pond/lot/contract state, notices, ledger |
+| Observation/alert | `alerts[]` with `id`, `severity` (default `'medium'` in `finalizeAlert`), `message`, `enablingTool`, `data`, `deadlineDay` where set; `deadlines[]` with `daysUntil`, `dueDay`, `dueYearIndex`, `enablingTool`, `severity`; `notices[]` with `enablingTool` but no severity (F-02) |
+| Recovery action | `enablingTool` parsed by `parseToolReference` (supports `tool action:arg`), validated by `validateRegisteredToolReference`, and listed first in `visibleToolNames` |
+| Buyer/disposal gate | Reads persisted state; never an alert flag |
+| Ledger/NAV settlement | `postLedgerEntry`; `computeNav` |
+| Exact source symbol | `observe.ts#buildObservation`, `enabling-tool-integrity.ts#parseToolReference`, `prompt.ts#visibleToolNames` |
+| Evidence class | source-verified |
 
-## Proof
+## Earliest actionable observation by damage class
 
-- Cause and ids: each alert has a stable id and a message; structured ids/kinds travel in `data` (`observe.ts:2019-2020`), and projections such as `herdDecisionProjection` attach `enablingId`/`data` (for example the egg-lay entry, `observe-alerts.ts:4245-4252`).
-- Severity: `finalizeAlert` defaults an unspecified severity to `medium` (`observe-alerts.ts:4706-4708`), so no alert is severity-less at the observation boundary.
-- Deadline and progression: `deadlineDay`, `lossPerDayCents`, `arrivalDay`, `expiresAtTick` and countdown fields are part of the interface; withdrawal and money countdowns are derived from persisted clocks.
-- Enabling tool integrity in a live session: the registry installs provider-visible names before any session is created; `domainAlert` and `finalizeAlert` validate against that set and drop only unresolved hints (no dead hint). The notice table was checked statically: of its 68 distinct tool names, all resolve to registered tools after the two documented aliases (`get_apiary_status` -> `get_apiary_quality`, `hold_flowers` -> `hold_produce`), and both targets are registered (`src/farmbench/tools/registry/foundation.ts:189`, `src/farmbench/tools/registry/storage.ts:3126`).
-- The audit-prompt claim "`validateRegisteredToolReferenceStrict` flags `UNKNOWN_TOOL`" is true of the function but not of the live path: the function has no caller outside its own definition (`enabling-tool-integrity.ts:137-144`), so fail-closed behaviour in a session rests on `assertRegisteredToolsInstalled` at registry construction and session boot plus the non-strict check.
+| Damage class | Earliest disclosure | Severity | Deadline | Enabling tool resolves? |
+|---|---|---|---|---|
+| Contract/obligation due | `observation.deadlines` row on the build that first sees it in the 60-day horizon | escalates `low`→`medium`→`high` by `daysUntil` | structured `dueDay`/`daysUntil` | `schedule_delivery` / `get_contract_settlement` (validated) |
+| Field carry-over / plow obligation | `environmentalReadinessAlerts` on the next crop year | `medium`/`high` | no structured deadline (F-06) | `start_work_order` / `get_field_status` |
+| Herd heat window (broiler/feedlot) | `domainObservationAlerts` seeded forecast look-ahead (up to 3/5 days) | `medium`/`high` | text-only "in N day(s)" (F-06) | `manage_livestock` |
+| Colostrum / withdrawal | `domainObservationAlerts` per herd | `high` for colostrum, default `medium` for withdrawal | none (F-06) | `give_colostrum` / `get_herd_status` |
+| Fish outlet refusal | `fishOutletRefusalAlerts` | default `medium` | none | `get_food_safety_status` |
+| Post-harvest / value-added / weed / pest | `postharvestAlerts`, `valueAddedAlerts` (7-day pending expiry with `deadlineDay`), `weedManagementAlerts`, `pestForecastAlerts` | mixed, several `high` | `deadlineDay` on value-added | validated enabling tools |
+| Advance advisory / coincident warning | `alerts[].enablingTool` leads the 200-name slice; `advisoryProjection`/`forecast` are labeled advisory | by severity | `deadlineDay` where set | all validated against the live registry |
 
-## Gaps
+## Supporting checks
 
-- **OBS-03 (Low)** - strict validation is dead code; the pre-install pass-through remains reachable for bare engine state builders.
-- **OBS-09 (Low)** - `buildObservation` keeps a forced-window deadline only when its enabling tool resolves; otherwise the whole deadline disappears (`observe.ts:4287-4303`), which hides the deadline rather than only the hint.
-- **OBS-04 (Low)** - `AlertObservation.severity` is typed `EventState['severity']` (`low|medium|high`, `src/farmbench/engine/state/record-state.ts:131`) but `zoneBriefingAlerts` writes `'critical'` through a cast (`zone-observation.ts:50-55`); `isCriticalAlert` and `alertPriority` handle it at runtime, so the code is correct but untyped.
+- `parseToolReference` extracts `tool action:arg`; `validateToolReference` returns `{ok:false, reason:'UNKNOWN_TOOL'|'EMPTY_REFERENCE'}` on mismatch and `finalizeAlert` drops only the reference, keeping the alert.
+- `visibleToolNames` pushes alert enabling tools first (severity-ranked), then deadline tools, then notice tools, then herd-care tools, then expansion/information tools, before the tail.
+- `selectPromptAlerts` dedupes by id with the highest-severity row winning and reports the duplicate count in `promptWindow.alertsDropped`.
+- `buildDayPrompt` records `unobservableCriticalAlerts` (up to 8, `presentInPrompt:false`) when reduced observability removes a critical/high alert.
+
+## Gaps logged
+
+- **F-01 (Medium)** — `missing` level: alerts and deadlines are dropped silently; only total omitted records and `noticesShown` are published. High/critical omitted alerts are recorded only on the internal `PromptWindow`, not in the agent-visible observation.
+- **F-02 (Medium)** — notices publish no severity; the severity band computed in `noticeEnablingTool` is discarded.
+- **F-06 (Low)** — several progressive alerts lack a structured `deadlineDay`/`data`.
+- **F-07 (Low)** — `get_notices` returns raw `state.notices` without the `enablingTool` mapping applied by the observation.
+- **F-08 (Low)** — `get_observation({mode:'delta'})` omits the `observability` metadata, so a reduced-observability read can lose its missing-record note.

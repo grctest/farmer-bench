@@ -1,62 +1,31 @@
-# Mycotoxin, PHI and grade downgrade — agent-readiness audit
+# Prompt: The mycotoxin-phi-downgrade farmer
 
-Lens: **wet held grain and harvest inside a spray interval force sample grade and
-residue penalties**. Persona: an AI agent running one fixed-seed 365-day season
-through the public tool surface, respecting pre-harvest intervals, avoiding wet
-holding, and checking that a downgrade or residue flag changes the grade, the
-buyer's acceptance and the cash received. No live model provider was invoked.
+Runtime + source audit for `prompts/sales-prompts/15-mycotoxin-phi-downgrade-farmer.md`, executed on 2026-12-28 against the current tree with fixed seed `--seed 1`.
 
-Method: every documented mechanic was treated as suspect until a live caller and a
-real cash, receivable, NAV or buyer-standing effect was traced. Evidence here is
-`source-verified` (file#symbol plus its live-caller chain), `committed-artifact`
-(the seed-3 reference lens), or `fixed-input probe` (pure engine functions run
-with fixed inputs; no simulation, no test suite).
+## Overall verdict
 
-**Verdict: READY-WITH-GAPS.** The narrow loop does transmit value end to end:
-a harvest inside a spray interval stamps the lot `sample` and a `spray_label`
-violation, wet holding raises a persisted mycotoxin index that the sale-grade gate
-converts to `sample`, `GRADE_DISCOUNTS` prices that downgrade at spot, elevator,
-direct and Night limit fills, a failed residue screen rejects the sale with a
-30,000-cent fine and a buyer-standing hit, and incomplete traceability refuses the
-shared consumption outlets. The gaps are real but narrower: a PHI violation can
-*improve* a lot's grade, the mycotoxin number an agent reads in the observation is
-derived four different ways and can hide (or invent) a sample downgrade, and a
-failed residue screen is a permanent, remedy-less lot brick.
+**Partially working — PHI and wet-held mycotoxin downgrades are live and reach settlement cash and NAV, but the residue-failure and grain-traceability gates are effectively dead, and the primary observation hides the affected lot.**
 
-## Stage documents
+- **Works:** a PHI breach stamps `harvestReport.phiViolated`, forces the lot to `sample` grade and records a `spray_label` violation (seed-1 probe: cash −495,558c on 7,200 bu; NAV delta −494,765c); wet holding raises `mycotoxinRiskIndex` ≥ 50 and caps grade at `sample` with the 15% `GRADE_DISCOUNTS` haircut (plus shrink/drying, −125,093c on 1,000 bu); caller-supplied prices are rejected; the canonical grade table is one identity-checked object.
+- **Broken / misleading:** the residue-lab failure path is unreachable for lawful saleable lots (withdrawal is blocked before the screen and the screen hardcodes `withdrawalActive: false`); grain traceability is not enforced at `sell_spot` despite the docs claiming crop sales are gated; `get_observation.sales.saleableLots` slices to the first four lots sorted by id, so a freshly harvested sample-grade lot disappears from the main observation; `sample` grade does not move a held lot's book NAV until sale.
+- **Blocker:** a full 1,460-tick dispatcher season is infeasible in this environment — measured `advance_one_day` is ~15.3 s/day (~1.5 hours for 365 days). A seed-1 dispatcher state-transition harness plus a 24-hour live wet-clock tick and a 365-night detection sweep were used instead and are disclosed in [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Wet-held lots and holds are readable; no PHI countdown; two prices per lot row. |
-| 2 | PHI breach | [02-phi-breach.md](02-phi-breach.md) | In-interval harvest grades `sample` + violation, but can *upgrade* a worse lot. |
-| 3 | Mycotoxin risk | [03-mycotoxin-risk.md](03-mycotoxin-risk.md) | Live into settlement, but four derivations disagree (probes). |
-| 4 | Grade downgrade | [04-grade-downgrade.md](04-grade-downgrade.md) | Canonical table prices it, but the book-value cap can absorb it. |
-| 5 | Traceability | [05-traceability.md](05-traceability.md) | Hard refusal on shared outlets; elevator path never checks it. |
-| 6 | Residue test | [06-residue-test.md](06-residue-test.md) | Exposed, rejects and fines; failure is write-once with no cure. |
-| 7 | Avoidance payoff | [07-avoidance-payoff.md](07-avoidance-payoff.md) | Penalty is real money (67,000c probe) but not always binding. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash, NAV and standing all land; no committed seed-1 probe. |
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+- [01-orientation.md](01-orientation.md)
+- [02-phi-breach.md](02-phi-breach.md)
+- [03-mycotoxin-risk.md](03-mycotoxin-risk.md)
+- [04-grade-downgrade.md](04-grade-downgrade.md)
+- [05-traceability.md](05-traceability.md)
+- [06-residue-test.md](06-residue-test.md)
+- [07-avoidance-payoff.md](07-avoidance-payoff.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Top findings
+## Evidence classes
 
-1. **M-01 (High)** `applyHarvestCompletion` forces `sample` on a PHI breach with a
-   flat ternary, so a sprout-, heat-, smoke-damaged or C-grade lot is *upgraded*
-   by the violation (`sample` = 15% vs 25–60% for those grades).
-2. **M-02 (High)** The mycotoxin index has no single authority: the saleable-lot
-   observation ignores lot temperature, catalog profile, aeration equilibrium and
-   co-storage mates that the sale-grade gate uses. Fixed-input probes show both a
-   hidden sample downgrade (oats) and a false alarm (corn).
-3. **M-03 (High)** A failed residue screen is persisted forever
-   (`residueTestResult` is write-once), `RESIDUE_REJECTED` names no enabling tool,
-   and `cancel_residue_test` only returns `ALREADY_TESTED`; the lot is bricked.
+- `source-verified` — file/symbol existence and live-caller chain trace.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher/engine probes recorded in [verification.md](verification.md).
 
-## Evidence labels
-
-- **source-verified** — read in this checkout, with the caller chain named.
-- **committed-artifact** — the seed-3 counterfactual lens in
-  `docs/reference/scripted-year-baseline.json`.
-- **fixed-input probe** — a pure engine function executed with fixed inputs; the
-  exact command and output are quoted in the stage document.
-- **runtime-probed (season)** — none: the operator forbids the test suite and a
-  365-day dispatcher probe is compute-heavy, so no season-level probe was run.
+No tests, source files, catalogs, config or `lat.md/` documents were modified. `prior/` and `probes/` (absent in this folder) were not touched.

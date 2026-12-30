@@ -1,63 +1,35 @@
-# Stage 3 - Introductions
+# 03 — Introductions
 
-`predationIntroductionMultiplier`, disease and the fox_raid/wildlife event flags.
+Stage 3: `predationIntroductionMultiplier`, disease introduction, and the `fox_raid` / `wildlife` / `livestock_disease` event flags.
 
-## What works (source-verified)
+## What exists and works
 
-- `predationIntroductionMultiplier(herd)` is a real input to the Night disease
-  hazard: worse bedding, more pests, uncollected carcasses and a poor disposal
-  method raise it (`src/farmbench/engine/predation.ts` at ~1054-1073). The
-  livestock tick multiplies it by the bounded neighbour pressure and passes it
-  as `introductionMultiplier`
-  (`src/farmbench/engine/livestock-tick.ts` at ~1150-1166), and
-  `advanceHerdDisease` folds `max(1, multiplier)` into the annual risk before
-  converting it to a daily hazard
-  (`src/farmbench/engine/livestock-disease.ts` at ~288-295).
-- Disposal method has both sides wired: it scales predation attractance
-  (`DISPOSAL_METHODS[...].predationFactor` in `predationRisk`) and disease
-  introduction (`diseaseFactor` in `predationIntroductionMultiplier`), and a
-  disposal records the care duty that stops the compounding clock
-  (`src/farmbench/engine/predation.ts` at ~746-779).
-- `fox_raid` is read as a live event flag and takes real head from ranging
-  layers/broilers unless the herd is predator-proofed
-  (`src/farmbench/engine/livestock.ts` at ~404-413;
-  `src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid` at ~33-79).
-  The taken head is written down through the herd book-value settlement.
-- `wildlife` is a live event flag and cuts product units by 10% while active
-  (`src/farmbench/engine/livestock.ts` at ~404-408;
-  `src/farmbench/engine/livestock-tick-helpers.ts` at ~559, ~570, ~577).
-- `livestock_disease` and `cooler_failure` event flags are read into the tick
-  (`src/farmbench/engine/livestock.ts` at ~414-423).
+- **Hygiene → disease multiplier.** `predationIntroductionMultiplier` (`src/farmbench/engine/predation.ts`) returns `1` for a herd without a predation seam, otherwise:
+  `round((1 + max(0, 90 - bedding)/300 + pests*0.01 + uncollectedCarcasses*0.02) * DISPOSAL_METHODS[method].diseaseFactor, 3)`.
+  Default registered herd (bedding 90, pests 4) = `1.04`; after 24 nights (bedding 40, pests 8) = `1.247` (probe P4).
+- **Live wiring into the disease tick.** `advanceHerdForTick` passes `introductionMultiplier = min(2, predationIntroductionMultiplier(herd) * neighbourIntroductionMultiplier(...))` into `advanceHerdDisease` (`src/farmbench/engine/livestock-tick.ts` lines ~1155–1165). `advanceHerdDisease` applies it to the annual baseline (`0.02 * housingRisk * (0.5+density) * ... * max(1, introductionMultiplier)`) and converts to a daily hazard (`src/farmbench/engine/livestock-disease.ts`, lines ~318–330).
+- **Disposal choice matters.** `DISPOSAL_METHODS` scales disease exposure: render `0.75`, compost `0.85`, bury `1.0`; `chooseDisposalMethod` stamps a dispose care task so the compounding clock stops.
+- **`fox_raid` event flag is wired.** `createLivestockSystem` reads `isEventActive(state.events, 'fox_raid', ticks)` and passes `foxRaid` into `advanceHerdForTick`; `applyFoxRaid` removes `max(1, ceil(head * 0.03))` from **range** layers/broilers only, unless `herd.predatorProofed === true` (`src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid`). Confined herds are unaffected (probe P4: range 60→58, confined 60, proofed 60).
+- **`wildlife` event flag is wired, narrowly.** `createLivestockSystem` reads `isEventActive(state.events, 'wildlife', ticks)` and `advanceHerdForTick` passes it to `productUnitsPerHead`, which applies a flat `0.9` multiplier to product units (`src/farmbench/engine/livestock-tick-helpers.ts` lines ~555–573). It does not add predation or disease losses.
+- **`livestock_disease` event flag is wired.** `diseaseOutbreak` adds `CONFINED_OUTBREAK_MORTALITY_PER_DAY` to **confined** herds and raises `DISEASE_OUTBREAK` (`diseasePenalties`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **The fox-raid event bypasses the predation controls.** `applyFoxRaid` checks
-  only `herd.predatorProofed`; it never reads `herd.predation.controls`,
-  `assignedGuardianReduction` or `predationRisk`. A herd protected by electric
-  fence, trap or guardian dog still takes the full 3% raid
-  (`src/farmbench/engine/livestock-tick-helpers.ts` at ~43-63). The same herd
-  can also lose head to the separate predation seam in the same Night
-  (`src/farmbench/engine/labor-system.ts` at ~539). (Medium, `PF-7`.)
-- **`predator_pressure` is a named predator hazard with no effect.** Its only
-  source reference is an events-breadth magnitude row; no tick, risk or
-  observation reads it (`src/farmbench/catalog/data/events/events.json`;
-  `src/farmbench/engine/events-breadth.ts` at ~39). Notices for it point at
-  `get_herd_status`.
-  (Medium, `PF-8`.)
-- **No breakdown explains the multiplier.** The agent sees one number with no
-  split between bedding, pests, carcasses and disposal, so it cannot tell which
-  remedy matters. (Low; carried from the previous audit.)
-- **Housing does not change introduction pressure.** `advanceHerdDisease`
-  applies `housingRisk` 0.4 for ranging vs 1 for confined, but the housing
-  guide's `diseaseMortalityPerDay` rows are unconsumed (stage 4, `PF-6`).
+1. **The introduction multiplier is not exposed to the agent.** Neither `get_observation` nor `manage_predation action=status` publishes `predationIntroductionMultiplier`. The agent can see bedding/pest counters, but not the derived exposure multiplier or the disease hazard it feeds.
+   - **Fix:** add `introductionMultiplier` to the `manage_predation action=status` herd row and to the observation herd block (as an advisory projection).
 
-## Fix
+2. **The disease effect is tiny and one-sided.** `advanceHerdDisease` clamps to `max(1, introductionMultiplier)` and applies it to a base annual risk of `0.02` (≈1.1%/yr for 60 layers). Unguarded hygiene (1.247×) shifts that to ≈1.4%/yr; clean hygiene (1.02×) cannot go below 1.0. The hygiene→disease promise is real but barely consequential.
+   - **Fix:** raise the baseline disease hazard or apply the shed multiplier to within-herd prevalence/contact too, so a dirty barn is a visible risk driver rather than a rounding error.
 
-Route the fox-raid take through the predation authority (or apply the same
-control/guardian reduction), and wire `predator_pressure` into the risk product
-with a bounded band. Publish the introduction multiplier's components in the
-herd risk card.
+3. **`fox_raid` uses a hidden constant, not the published housing matrix.** `applyFoxRaid` uses `FOX_RAID_TAKE_SHARE` (0.03) and a species/housing check; `HOUSING_GUIDE_MATRIX.predationTakeSharePerNight` is never read, so the `get_herd_guide` numbers (pasture 0.005, confinement 0) do not match behaviour.
 
-## Verdict
+4. **`predatorProofed` set on a housing entry is inert.** `create_housing` accepts `predatorProofed: true` and stores it on the `HousingState`, but `move_herd` never copies it to `herd.predatorProofed` (`src/farmbench/tools/registry/housing.ts#invokeMoveHerd` copies only `housing`/`shelterKind`). `applyFoxRaid` reads only `herd.predatorProofed`. Probe P4: housing record `predatorProofed: true`, herd after move has no `predatorProofed`.
+   - **Fix:** copy `housing.predatorProofed` to the herd on move (and clear it when moving to a non-proofed housing), or make `applyFoxRaid` read the bound housing record.
 
-**Functional for disease introduction; the event-to-risk wiring is incomplete.**
+5. **Event watch notice points at a read-only tool.** `stagedEventNotices` maps every `livestock` event to `get_herd_status` (`EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM.livestock` in `src/farmbench/engine/events.ts`), so a `fox_raid` / `wildlife` warning's `enablingTool` is a status read rather than `move_herd` / `manage_predation` / `manage_livestock action=microclimate`.
+   - **Fix:** add per-event enabling hints (e.g. `fox_raid` → `move_herd` or `manage_livestock action=microclimate predatorProofed:true`).
+
+## Evidence
+
+- `source-verified`: `predationIntroductionMultiplier`, `advanceHerdForTick` introduction wiring, `advanceHerdDisease` `introductionMultiplier`, `applyFoxRaid`, `productUnitsPerHead`, `diseasePenalties`, `stagedEventNotices`.
+- `runtime-probed`: P4 (introduction multiplier 1.04 → 1.247 over 24 nights; `fox_raid` head effects; housing `predatorProofed` not propagated).

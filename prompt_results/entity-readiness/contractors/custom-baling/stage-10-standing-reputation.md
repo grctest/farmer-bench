@@ -1,56 +1,69 @@
-# Stage 10 - Standing and reputation consequences
+# Stage 10 — Standing and reputation consequences
 
-Fixed parameters: seed `farmbench-audit-baling-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour **not re-probed**.
-
-## Verdict
-
-**Pass.** Honouring a baling hire applies +2 once; cancelling or lapsing applies -3 once. The score is persisted on the contractor counterparty, read back by the next booking, and mapped 0/50/100 -> 0.8/1.0/1.2 for allocation. It is surfaced in the observation (`contractorScore`, `contractorBand`, `contractorAllocationFactor`), in `get_contractor_market`, and through the reputation graph. The only standing-related defect is that the adjusted capacity also prices the rate (Stage 5, BAL-10).
+**Stage verdict:** Partial (source-verified). +2 honouring, −3
+cancellation/forfeiture, persisted standing, the 0.8–1.2 allocation factor and
+the observation/status surfaces are live; the published baling **price** also
+consumes the standing-adjusted share (CB-AUD-01), contrary to a
+capacity-only reputation model.
 
 ## Evidence matrix
 
-| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `hire_contractor`, `cancel_contractor_booking`, `get_reputation` | orders 72 / 72.5 / community | handlers | - | - | - | reputation block, contractor score | - | `src/farmbench/engine/reputation.ts#COUNTERPARTY` | source-verified |
-| Reachable | contractor key | always present or neutral default | - | - | - | `state.reputation.counterparties.contractor` | - | - | `#getCounterpartyReputation` | source-verified |
-| Executed | honour | - | +2 at hire or settlement | reputation write | - | persisted score | - | - | `#adjustReputation` | source-verified |
-| Executed | cancel/lapse | - | -3 in `settleBookingForfeiture` | reputation write | Night for lapse | persisted score | `CONTRACTOR_BOOKING_FORFEITED` | penalty | `src/farmbench/engine/coop-system.ts#settleBookingForfeiture` | source-verified |
-| Effective | next booking | - | reads score | capacity factor 0.8-1.2 | - | - | - | rate effect (BAL-10) | `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | source-verified |
-| Observable | - | - | - | - | - | - | `contractorScore`, band, factor | - | `src/farmbench/engine/observe-views.ts` lines 5809-5811 | source-verified |
-| Repeatable | - | - | - | clamped 0..100 | - | persists | - | - | `src/farmbench/engine/reputation.ts#REPUTATION_MIN_SCORE` / `#REPUTATION_MAX_SCORE` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `src/farmbench/engine/reputation.ts#adjustReputation`, `#getCounterpartyReputation`, `#reputationBand`, `#REPUTATION_TRUSTED_MIN_SCORE` (85); `#COUNTERPARTY.contractor`. | source-verified |
+| Reachable | `hire_contractor` immediate path calls `adjustReputation(state, COUNTERPARTY.contractor, 2, 'contractor job honoured')`; booked settlement calls `adjustReputation(..., 2, 'contractor booking honoured')`; cancel/expiry calls `adjustReputation(..., -3, reason)`. | source-verified |
+| Executed | `adjustReputation` clamps to 0..100, writes `lastUpdateYearIndex/Day`, `lastReason`, `defaults`, `violations` on the persisted counterparty record. | source-verified |
+| Effective | `contractorAllocationFactor(0)=0.8`, `(50)=1.0`, `(100)=1.2`; `reputationAdjustedContractorCapacityPct` multiplies `remainingPct` by this factor and clamps 0..100; `contractorAvailableCrewDays` caps that result at the physically free crew-days. | source-verified |
+| Observable | `buildObservation` publishes `contractor.contractorScore`, `contractorBand`, `contractorAllocationFactor`, `bookings[].remainingCapacityPct`, and `contractor.quotes`; `get_contractor_market` returns `contractorScore`; `get_reputation` exposes the contractor record. | source-verified |
+| Settled | Score changes are persisted in `state.reputation.counterparties.contractor`; surviving the Night tick and year boundary; `assertStateInvariants` does not reject the resulting record. | source-verified |
+| Repeatable | A second booking reads the updated score via `contractorContext`; a cancelled booking no longer exists in `scheduled`, so it cannot be honoured later. | source-verified |
 
-## Trace
+## Numeric checks
 
-### 1. Exact deltas
+- `contractorAllocationFactor`: `0.8 + score/250`, clamped at score 0..100:
+  - 0 → `0.8`
+  - 50 → `1.0`
+  - 100 → `1.2`
+  - NaN → `1.0` (fallback 50)
+- `reputationAdjustedContractorCapacityPct(remainingPct, score)`:
+  `clamp(round(remainingPct × factor × 100)/100, 0, 100)`.
+- `contractorAvailableCrewDays = min(floor(adjusted% × pool),
+  floor(physicalFree% × pool))` — the physical free cap is always applied, so
+  a trusted farm can never book more crew-days than the pool physically holds.
+- `reputationBand`: `trusted >= 85`, `good >= 65`, `neutral >= 35`,
+  `watch >= 15`, else `blacklisted`; the contractor score is seeded at 50 via
+  `createReputationState`/`defaultCounterpartyReputation`.
 
-- Honour, immediate: `adjustReputation(state, COUNTERPARTY.contractor, 2, 'contractor job honoured')` (`hire-contractor.ts` lines 1261-1276).
-- Honour, booked: same +2 after Night settlement (`coop-system.ts` lines 1427-1454).
-- Cancel or lapse: -3 in `settleBookingForfeiture` (`coop-system.ts` lines 785-815).
+## Honouring and cancellation
 
-`adjustReputation` clamps the score to 0..100 and records the day, reason and counters (`reputation.ts` lines 196-249). The neutral default for an unseen counterparty is 50 (`DEFAULT_REPUTATION_SCORE`, lines 64-65; `getCounterpartyReputation`, lines 135-147).
+- **Honour +2 once:**
+  - immediate baling: one `adjustReputation(..., 2, ...)` after the ledger and
+    work order are written;
+  - booked baling: one `adjustReputation(..., 2, 'contractor booking honoured')`
+    at Night settlement, guarded by the removal of the scheduled item and the
+    `NOTICE-CONTRACTOR-BOOKING-<id>` guard.
+- **Cancellation −3 once:**
+  - `cancel_contractor_booking` → `settleBookingForfeiture` applies −3 and
+    removes the item; a repeat call returns `UNKNOWN_BOOKING`.
+  - Expiry path applies −3 once through the same helper.
+- No path found where a baling hire mints cash or crew-days while raising
+  standing; the +2 is applied only after a real paid settlement (immediate
+  charge or due Night charge).
 
-### 2. The published mapping
+## Finding: standing leaks into price
 
-`contractorAllocationFactor` clamps the score and returns `0.8 + score/250` (`contractor-capacity.ts` lines 517-527): 0 -> 0.8, 50 -> 1.0, 100 -> 1.2 (and clamps above 100 and NaN). `reputationAdjustedContractorCapacityPct` applies it to remaining capacity (`529-547`).
+- `contractorMarketView` computes `adjusted =
+  contractorAdjustedRemainingPct(quote, contractorContext(...))` (which
+  includes the standing factor) and then calls
+  `publishedRatePerAcreCents(service, quote.baseRateCents, adjusted)`.
+  Thus `quotedRateCents` changes with standing even though standing is
+  documented as a **capacity/priority** signal only.
+- At the same time `bookContractor` charges the seed-only quote, so the
+  advertised quote and the booked rate separate as soon as standing ≠ 50.
+  This is CB-AUD-01 (Medium).
 
-### 3. Read-back on the next booking
+## Findings escalated
 
-`contractorContext` reads `getCounterpartyReputation(state, 'contractor').score` from persisted state (`hire-contractor.ts` lines 142-153); `bookContractor` and every quote builder call it. There is no caller argument for the score, so a tool call cannot assert standing.
-
-### 4. Persistence and surfacing
-
-- Persisted: `ReputationState.counterparties` on `FarmState`; validated by the community invariant family (`invariants-community.ts`).
-- Observation: `contractorScore`, `contractorBand`, `contractorAllocationFactor` (`observe-views.ts` lines 5809-5811) plus the general `reputation` list (lines 5412-5426).
-- Tool readouts: `get_contractor_market` returns `contractorScore` (`machinery.ts` lines 1974-1976); `get_reputation` reads the graph.
-- The trusted band starts at `REPUTATION_TRUSTED_MIN_SCORE = 85` (`reputation.ts` lines 89-100).
-
-### 5. Bounds
-
-Repeated honoured baling hires can raise the score to 100 (factor capped at 1.2); repeated cancellations lower it to 0 (factor 0.8). At 0 the farm is still allowed to hire, just with a smaller allocation and - because of BAL-10 - a higher rate. No standing threshold gates baling availability; unlike some buyers there is no contractor blacklist in this path.
-
-## Findings
-
-- None specific to this stage. BAL-10 (Stage 5) records that the allocation factor also moves the price.
-
-## Not re-probed
-
-The deltas and mapping are read from source and pinned by committed tests (CB-02, CB-07), not re-executed.
+- CB-AUD-01 (Medium): keep standing out of price and unify the pricing basis.
+- CB-AUD-07 (Low): `lat.md` does not document the baling reputation/standing
+  example (24 peak, 30 pool, 1400 base).

@@ -1,0 +1,55 @@
+{
+  "seed": "1",
+  "before": {
+    "noticeCount": 0,
+    "workOrderCount": 0,
+    "cashCents": 10000000,
+    "navCents": 22143014
+  },
+  "actions": {
+    "order_input": {
+      "ok": true,
+      "code": "PARTIAL_FILL",
+      "id": "PO-000002",
+      "amountCents": 324,
+      "dueDay": 2
+    },
+    "start_work_order": {
+      "ok": true,
+      "code": "OK",
+      "id": "WO-001",
+      "operation": "till",
+      "status": "proposed"
+    }
+  },
+  "after": {
+    "noticeCount": 1,
+    "notices": [
+      {
+        "id": "NOTICE-INPUT-ETA-0-1",
+        "code": "INPUT_ETA_REVISED",
+        "message": "Order rationed; revised delivery ETA tick 4"
+      }
+    ],
+    "workOrderCount": 1,
+    "workOrders": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "proposed"
+      }
+    ],
+    "cashCents": 9999676,
+    "navCents": 22143014
+  },
+  "state": {
+    "noticesLength": 1,
+    "workOrdersLength": 1,
+    "cashCents": 9999676
+  },
+  "didMutate": {
+    "noticeAdded": true,
+    "workOrderAdded": true,
+    "cashMoved": true
+  }
+}

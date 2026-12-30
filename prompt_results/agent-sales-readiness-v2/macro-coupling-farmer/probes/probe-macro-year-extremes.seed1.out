@@ -1,0 +1,81 @@
+{
+  "high": {
+    "closeDay": 117,
+    "cornPriceCents": 514,
+    "cornBasePriceCents": 460,
+    "movePct": 11.74,
+    "quotes": [
+      {
+        "productId": "fertilizer-n",
+        "basePriceCents": 55,
+        "unitPriceCents": 57,
+        "commodityMovePct": 11.74,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "diesel",
+        "basePriceCents": 120,
+        "unitPriceCents": 121,
+        "commodityMovePct": 11.74,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "herbicide-broadleaf",
+        "basePriceCents": 1850,
+        "unitPriceCents": 1893,
+        "commodityMovePct": 11.74,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "cattle-grain",
+        "basePriceCents": 30,
+        "unitPriceCents": 32,
+        "commodityMovePct": 11.74,
+        "energyMovePct": 0
+      }
+    ],
+    "order": {
+      "code": "PARTIAL_FILL",
+      "unitPriceCents": 57,
+      "commodityMovePct": 11.74,
+      "costCents": 46170,
+      "fulfilledQuantity": 900
+    }
+  },
+  "low": {
+    "closeDay": 230,
+    "cornPriceCents": 389,
+    "cornBasePriceCents": 460,
+    "movePct": -15.43,
+    "quotes": [
+      {
+        "productId": "fertilizer-n",
+        "basePriceCents": 55,
+        "unitPriceCents": 52,
+        "commodityMovePct": -15.43,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "diesel",
+        "basePriceCents": 120,
+        "unitPriceCents": 118,
+        "commodityMovePct": -15.43,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "herbicide-broadleaf",
+        "basePriceCents": 1850,
+        "unitPriceCents": 1793,
+        "commodityMovePct": -15.43,
+        "energyMovePct": 0
+      },
+      {
+        "productId": "cattle-grain",
+        "basePriceCents": 30,
+        "unitPriceCents": 28,
+        "commodityMovePct": -15.43,
+        "energyMovePct": 0
+      }
+    ]
+  }
+}

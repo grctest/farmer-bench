@@ -74,6 +74,34 @@ export function amesPrecipitationAnchorGapForSeason(
   return realizedPrecipMm - expected;
 }
 
+/**
+ * Signed gap between realized season precipitation and the pro-rated Ames
+ * station anchor (959 mm/yr), independent of the live-normal basis.
+ */
+export function amesAnchorGapForSeason(
+  realizedPrecipMm: number,
+  dayOfYear: number,
+): number {
+  if (!Number.isFinite(realizedPrecipMm)) {
+    throw new RangeError('realized precipitation must be finite');
+  }
+  if (!Number.isSafeInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
+    throw new RangeError('season day must be an integer within 1-365');
+  }
+  const expected =
+    AMES_ANCHOR.annualPrecipitationMm * (dayOfYear / DAYS_PER_SEASON);
+  return realizedPrecipMm - expected;
+}
+
+/** Maps a catalog climate-regime kind onto the wet/normal/dry draw label. */
+export function weatherRegimeForClimateKind(
+  kind: string | undefined,
+): WeatherRegime {
+  if (kind === 'drought' || kind === 'heat') return 'dry';
+  if (kind === 'wet' || kind === 'cool') return 'wet';
+  return 'normal';
+}
+
 // --- Season coherence ----------------------------------------------------
 
 /** Meteorological seasons used by the wet/dry transition table. */
@@ -139,10 +167,12 @@ export function coherentRegimeSequence(
 
 /**
  * Wet/dry Markov transitions for days at or above the 0.25 mm wet-day
- * threshold (Plan 29 §D). The plan's season pairs are read in order as
- * P(wet|wet) / P(wet|dry). That wording is provisional: if the source used
- * the dry-transition convention the pairs invert, so this interpretation is
- * flagged for source confirmation rather than treated as verified.
+ * threshold (Plan 29 §D). The source table (plans/new_info.md, Ames/ISU
+ * 1991–2020 daily normals) states P(W|D) and P(W|W) in that order:
+ * spring P(W|D)=0.26 / P(W|W)=0.48, summer 0.21/0.42, autumn 0.18/0.39,
+ * winter 0.15/0.35. Wet days are therefore persistent (wetAfterWet above
+ * wetAfterDry). The previous table read the pairs in the opposite order,
+ * making spells anti-persistent; this table matches the published source.
  */
 export const WET_DRY_MARKOV: Readonly<
   Record<
@@ -150,10 +180,10 @@ export const WET_DRY_MARKOV: Readonly<
     { readonly wetAfterWet: number; readonly wetAfterDry: number }
   >
 > = {
-  MAM: { wetAfterWet: 0.26, wetAfterDry: 0.48 },
-  JJA: { wetAfterWet: 0.21, wetAfterDry: 0.42 },
-  SON: { wetAfterWet: 0.18, wetAfterDry: 0.39 },
-  DJF: { wetAfterWet: 0.15, wetAfterDry: 0.35 },
+  MAM: { wetAfterWet: 0.48, wetAfterDry: 0.26 },
+  JJA: { wetAfterWet: 0.42, wetAfterDry: 0.21 },
+  SON: { wetAfterWet: 0.39, wetAfterDry: 0.18 },
+  DJF: { wetAfterWet: 0.35, wetAfterDry: 0.15 },
 };
 
 // @lat: [[weather#Weather and climate#Climate regimes]]
@@ -309,7 +339,11 @@ export interface CalibratedExtreme {
   readonly severityBands: Readonly<Record<string, readonly [number, number]>>;
   readonly source: string;
   readonly liveTrigger?: {
-    readonly kind: 'hot-day-streak' | 'wind-band' | 'unmodelled';
+    readonly kind:
+      | 'hot-day-streak'
+      | 'wind-band'
+      | 'inundation-band'
+      | 'unmodelled';
     readonly note: string;
   };
   readonly aspirational?: true;
@@ -349,6 +383,11 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
       zeroTrafficabilityDays: [14, 21],
     },
     source: 'Plan 29 §D flood band',
+    liveTrigger: {
+      kind: 'inundation-band',
+      note: 'seeded 48-hour rain plus saturated-soil band gates the annual flood roll; not the declared hydrological inundation model',
+    },
+    aspirational: true,
   },
   {
     id: 'severe_drought',
@@ -368,7 +407,7 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
     source: 'Plan 29 §D heat-dome band',
     liveTrigger: {
       kind: 'hot-day-streak',
-      note: 'July-only hot-day streak at 32 C for 5 days, not the declared 35 C for 5 days',
+      note: '32 C hot-day streak for 5 July days injected into armed years, not the declared 35 C for 5 days',
     },
     aspirational: true,
   },
@@ -409,7 +448,11 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
   },
 ];
 
-export type ExtremeTriggerKind = 'hot-day-streak' | 'wind-band' | 'unmodelled';
+export type ExtremeTriggerKind =
+  | 'hot-day-streak'
+  | 'wind-band'
+  | 'inundation-band'
+  | 'unmodelled';
 
 export interface ExtremeTriggerBasis {
   readonly id: string;
@@ -483,6 +526,32 @@ export function extremeSeverityMidpoint(
 
 export function majorFloodTrafficabilityDays(): number {
   return extremeSeverityMidpoint('major_flood', 'zeroTrafficabilityDays');
+}
+
+/**
+ * Share of the calibrated major-flood lowland yield loss a field takes, keyed
+ * to its soil class: lowland clay (C) takes the full calibrated band, silty
+ * (B) half, and upland (A) a quarter. Used by live flood settlement so the
+ * `lowlandYieldLoss` band is no longer metadata-only.
+ */
+export function majorFloodLowlandShare(soilClass?: string): number {
+  if (soilClass === undefined) return 0.5;
+  if (soilClass.startsWith('C')) return 1;
+  if (soilClass.startsWith('B')) return 0.5;
+  return 0.25;
+}
+
+/** Calibrated major-flood crop quality multiplier for a flooded field. */
+export function majorFloodYieldFactor(soilClass?: string): number {
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      1 -
+        extremeSeverityMidpoint('major_flood', 'lowlandYieldLoss') *
+          majorFloodLowlandShare(soilClass),
+    ),
+  );
 }
 
 export function majorFloodDurationTicks(ticksPerDay = 4): number {

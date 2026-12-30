@@ -1,77 +1,94 @@
-# Verification — tmr-ration
+# Verification
 
-## What was read
+Static re-verification on **2026-12-29** against the current `src/` and
+`lat.md/` tree. No runtime probe (no fixed-seed dispatcher run), no `bun test`,
+no full check chain, no live model provider. Probe scenario recorded but not run:
+seed `farmbench-tmr-ration-audit-01`, ruleset `realism_v1` / detail `individual`,
+opening `buildStartingState(catalog)`, horizon 365 days / 1,460 ticks.
 
-- Prompt in full: `prompts/plan-prompt/input-10-tmr-ration.md`.
-- Design docs first: all non-test Markdown directly under `lat.md/` (excluded
-  `lat.md/tests/**` and `lat.md/.cache/**`), with focus on
-  `lat.md/livestock-systems.md#Nutrition and growth`,
-  `lat.md/livestock.md#Dairy and processing`,
-  `lat.md/catalog-domains.md#Products, markets, and finance`,
-  `lat.md/finance.md#Ledger`, and the implementation map
-  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`;
-  plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not
-  consulted for current status.
-- Prior report in this folder (README, stages, findings-and-fixes, verification)
-  read **only as a historical lead** to preserve finding IDs and probe ideas.
+## Source symbol anchors
 
-## Current source anchors verified
+| Anchor | File | Symbol | Exported | Occurrences in `src/` (excl. tests) | Line |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS` | present | present | yes | 12 | 52 |
+| `src/farmbench/engine/livestock-ration.ts#TMR_COMPONENTS` | present | present | yes | 10 | 92 |
+| `src/farmbench/engine/livestock-ration.ts#evaluateRation` | present | present | yes | 15 | 195 |
+| `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` | present | present | yes | 4 | 444 |
+| `src/farmbench/engine/livestock-growth.ts#dailyGainCeilingKg` | present | present | yes | 7 | 206 |
+| `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents` | present | present | yes | 13 | 1098 |
+| `src/farmbench/engine/scoring.ts#computeNav` | present | present | yes | 42 | 1141 |
+| `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` | present | present | yes | 3 | 173 |
+| `src/farmbench/engine/calibrated-livestock.ts#normalizeLivestockSpeciesId` | present | present | yes | 11 | 167 |
 
-- `src/farmbench/catalog/data/products/feed.json#tmr-ration` (one row; 45 c/kg;
-  `supplier_id:null`; no components/species-scope fields).
-- `src/farmbench/catalog/products.ts#InputProductSchema` (closed schema).
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assemblage (`inputs.ts`,
-  `livestock/livestock.ts`, `registry-livestock.ts`).
-- `src/farmbench/tools/registry/inputs.ts#order_input`, `#mix_tmr`,
-  `#TMR_HAY_SPEC…#TMR_MINERAL_SPEC`, `#rationLot`.
-- `src/farmbench/engine/input-market.ts#placeInputOrder`, `#deliverDueInputOrders`.
-- `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` feed
-  handler (l.520–1110): `evaluateRation` call, component gate, `transitionDays`,
-  feed-lot stamp, ledger-linked result.
-- `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS`, `#TMR_COMPONENTS`,
-  `#evaluateRation`, `#rationSwitchPenalty`, `#RATION_TRANSITION_DAYS`,
-  `#assessFeedHazard`, `#herdRationStatus`.
-- `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (l.278–370).
-- `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` (l.461–703),
-  `#advanceHerdForTick` (discipline call l.855, milk components l.1726).
-- `src/farmbench/engine/livestock-tick-helpers.ts#dailyProductForHerd` (l.536–564).
-- `src/farmbench/engine/livestock-growth.ts#dailyGainCeilingKg` (l.206),
-  `#cohortGrowthPotentialKg` (l.390).
-- `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents` (l.1158),
-  `#milkSettlementMultiplier` (l.1200).
-- `src/farmbench/engine/scoring.ts#computeNav` (l.1032), herd feed reserve in the
-  livestock bucket (l.777), `FORCED_LIQUIDATION_HAIRCUTS`.
-- `src/farmbench/engine/observe-alerts.ts#herdRationProjection` (l.4074–4144).
-- `src/farmbench/engine/state/{herd-state,foundation-seams,invariants-livestock,
-  invariants-foundation}.ts` for the feed-lot/top-dress seams and invariants.
-- `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`
-  (l.173) and its species map (l.151–164).
+## Files cited and present
 
-## Configuration recorded
+- `src/farmbench/engine/livestock-ration.ts`
+- `src/farmbench/engine/livestock-growth.ts`
+- `src/farmbench/engine/dairy-operations.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/calibrated-livestock.ts`
+- `src/farmbench/engine/livestock-nutrition.ts`
+- `src/farmbench/engine/livestock-tick.ts`
+- `src/farmbench/engine/livestock-tick-helpers.ts`
+- `src/farmbench/engine/livestock-husbandry.ts`
+- `src/farmbench/engine/automation-effects.ts`
+- `src/farmbench/engine/state/storage-state.ts`
+- `src/farmbench/engine/state/foundation-seams.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-foundation.ts`
+- `src/farmbench/engine/state/invariants-livestock.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/tools/registry/inputs.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `src/farmbench/tools/livestock/livestock.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/catalog/data/products/feed.json`
+- `src/farmbench/catalog/data/animals/animals.json`
+- `src/farmbench/catalog/products.ts`
+- `src/farmbench/engine/input-market.ts`
 
-Seed `3` (fixed), ruleset `realism_v1`, canonical `standard` opening, 365-day
-horizon. Declared for source reading only; **no run was executed**.
+## lat.md references
 
-## Not done (explicit)
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/livestock-systems.md#Nutrition and growth` (`##` at line 51) | yes |
+| `lat.md/livestock.md#Dairy and processing` (`##` at line 89) | yes |
+| `lat.md/catalog-domains.md#Products, markets, and finance` (`##` at line 31) | yes |
+| `lat.md/finance.md#Ledger` (`##` at line 9) | yes |
 
-- No `bun test`, `npm test`, check chain, CI, or test harness of any kind.
-- No fixed-seed dispatcher probe (operator authorization absent). **Runtime
-  behavior was not re-probed**; all claims are source-verified or
-  committed-artifact, none runtime-probed.
-- No live model provider / LLM API call.
-- No edits to source, tests, catalogs, config, or `lat.md/` docs; only report
-  markdown files in `prompt_results/entity-readiness/input/tmr-ration/` were written.
+## Re-check of the prompt's "Current implementation notes"
 
-## Result
+| Claim | Status | Evidence |
+|---|---|---|
+| `normalizeCalibratedSpeciesId` is the species-identity authority for ration paths | **not accurate** — it is not called by `livestock-ration.ts`; it also has no `dairy_cow` mapping; only `normalizeLivestockSpeciesId` is used (feed hazards) | `livestock-ration.ts:7`, `:357`; `calibrated-livestock.ts:150-177` |
+| `evaluateRation` reads the persisted wagon-mix list | yes for a lot fed via `manage_livestock` (4th arg `persistedMix`); the Night pass reads `feedLot.components` (the persisted list) | `registry-livestock.ts:607-616`, `:646-652`; `livestock-husbandry.ts:283-287` |
+| Completeness scales gain/milk volume | yes — `gainMultiplier`/`yieldMultiplier` | `livestock-husbandry.ts:290-311` |
+| Label-only TMR is a 0.75 substitute | yes — and a *component-declared* TMR is still 0.75 (TMR-02) | `livestock-ration.ts:243-251` |
+| Feed lots uniquely identified | yes — `TMR-<year>-<day>-<postings+1>` + duplicate-id invariant | `inputs.ts:1093`; `invariants.ts:1462`, `:1514` |
+| Feed consumed at most once | yes — lot quantity debited on feed | `registry-livestock.ts:870-927` |
+| Catalog price authority | yes — no caller price read; catalog base price used | `inputs.ts:166-461`; `input-market.ts:595` |
+| Closed schemas | yes for `mix_tmr` (`additionalProperties: false`); `order_input` uses a closed generated schema | `inputs.ts:606-648`; `schema-extras.ts` |
+| Non-destructive rejections | yes — refusals return the input state unchanged | `inputs.ts:678-699`, `:797-847`; `registry-livestock.ts:668-688` |
+| Observation coverage | partial — `herd.ration` + `tmrMixing` exist; `fedTMRUntil*` is not projected | `observe-alerts.ts:4955-4967`; `observe.ts:5527-5552` |
+| Invariant coverage | partial — `fedTMRUntilYear/Day` date validated (`invariants-livestock.ts:128`); `feedLot.components` validated (`invariants-foundation.ts:183-187`); no `tmrMix` field validation | `invariants-livestock.ts:128`; `invariants-foundation.ts:183` |
+| TMR-01 caller `transitionDays` evasion | **still open** | `registry-livestock.ts:695-702` |
+| TMR-02 component-fed TMR scores 0.75 | **still open** | `livestock-ration.ts:243-251` |
+| TMR-05 top-dress stamp at mix time | **still open** (plus unwrapped response day and no observation) | `inputs.ts:1123-1146`, `:1176` |
+| TMR-06 fat/protein advisory-only | **still open** (`rationBasis: 'volume-only'`) | `dairy-operations.ts:1098-1131` |
+| TMR-07 economics not evidenced | **still open** (no fixed-seed probe run) | this report |
 
-Overall **Partially functional**. Technical support is source-live: one catalog
-row, state-derived price, unique lots, a non-destructive component gate, live
-gain/milk-volume response, persisted top-dress, and switch/observation seams.
-Medium findings TMR-01 (caller `transitionDays` evades the switch penalty) and
-TMR-06 (ration cannot change priced milk components) remain; Low findings
-TMR-07/08/09/10 are evidence/authority/consistency gaps. Economic viability is
-**not established** — a source-only audit proves the discount mechanics but not
-runtime profitability, and committed artifacts are dated evidence only.
+## Summary
 
-A source-only audit may establish a defect or an impossibility; it does **not**
-claim any dispatcher path succeeds. No such success is claimed here.
+- Source symbol anchors: 9 checked, 0 missing, 0 unexported.
+- Source files cited: 25 checked, 0 missing.
+- lat.md references: 7 checked, 0 unresolved.
+- Zero-caller source anchors: 0 (all cited symbols are live on a public tool or
+  Night path).
+- Runtime behaviour: **not re-probed**; no `runtime-probed` claim is made.
+- Verdict basis: source-verified defects TMR-01/02/03/04/05/06/08 and the
+  evidence gap TMR-07; overall **Partially functional**.
+

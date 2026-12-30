@@ -1,0 +1,409 @@
+{
+  "seed": "1",
+  "day": 178,
+  "grid": {
+    "cols": 200,
+    "rows": 809,
+    "cells": 161800
+  },
+  "swath": {
+    "deterministic": true,
+    "active": true,
+    "centreU": 0.8043,
+    "halfWidthU": 0.1631,
+    "peak": 0.5595,
+    "noHailActive": false,
+    "noHailPeak": 0
+  },
+  "determinism": {
+    "sameSeedDayPhaseCell": true,
+    "otherSeedDiffers": true,
+    "otherDayDiffers": true
+  },
+  "perColumnSamples": [
+    {
+      "col": 0,
+      "cellIndex": 20000,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": 0.4785,
+        "precipFactor": 1.5909,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6192,
+        "tMinC": 16.4,
+        "tMaxC": 30.5
+      },
+      "dryDayPrecipFactor": 0.9921,
+      "dryCellInputs": {
+        "precipMm": 2.257,
+        "tMinC": 16.4,
+        "tMaxC": 30.5
+      }
+    },
+    {
+      "col": 5,
+      "cellIndex": 20005,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.0393,
+        "precipFactor": 1.5921,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.622,
+        "tMinC": 15.9,
+        "tMaxC": 30
+      },
+      "dryDayPrecipFactor": 1.0118,
+      "dryCellInputs": {
+        "precipMm": 2.3019,
+        "tMinC": 15.9,
+        "tMaxC": 30
+      }
+    },
+    {
+      "col": 10,
+      "cellIndex": 20010,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.3494,
+        "precipFactor": 1.5896,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6163,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      },
+      "dryDayPrecipFactor": 0.9432,
+      "dryCellInputs": {
+        "precipMm": 2.1458,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      }
+    },
+    {
+      "col": 20,
+      "cellIndex": 20020,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.0851,
+        "precipFactor": 1.594,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6263,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      },
+      "dryDayPrecipFactor": 1.0298,
+      "dryCellInputs": {
+        "precipMm": 2.3428,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      }
+    },
+    {
+      "col": 30,
+      "cellIndex": 20030,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": 0.2537,
+        "precipFactor": 1.5972,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6335,
+        "tMinC": 16.2,
+        "tMaxC": 30.3
+      },
+      "dryDayPrecipFactor": 1.0874,
+      "dryCellInputs": {
+        "precipMm": 2.4738,
+        "tMinC": 16.2,
+        "tMaxC": 30.3
+      }
+    },
+    {
+      "col": 40,
+      "cellIndex": 20040,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.3848,
+        "precipFactor": 1.5919,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6217,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      },
+      "dryDayPrecipFactor": 0.9454,
+      "dryCellInputs": {
+        "precipMm": 2.1507,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      }
+    },
+    {
+      "col": 50,
+      "cellIndex": 20050,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.4153,
+        "precipFactor": 1.5958,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6304,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      },
+      "dryDayPrecipFactor": 1.0192,
+      "dryCellInputs": {
+        "precipMm": 2.3188,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      }
+    },
+    {
+      "col": 60,
+      "cellIndex": 20060,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.0886,
+        "precipFactor": 1.5974,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.634,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      },
+      "dryDayPrecipFactor": 1.0407,
+      "dryCellInputs": {
+        "precipMm": 2.3677,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      }
+    },
+    {
+      "col": 70,
+      "cellIndex": 20070,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.4471,
+        "precipFactor": 1.5942,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6268,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      },
+      "dryDayPrecipFactor": 0.9476,
+      "dryCellInputs": {
+        "precipMm": 2.1559,
+        "tMinC": 15.5,
+        "tMaxC": 29.6
+      }
+    },
+    {
+      "col": 80,
+      "cellIndex": 20080,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": 0.4531,
+        "precipFactor": 1.5967,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6326,
+        "tMinC": 16.4,
+        "tMaxC": 30.5
+      },
+      "dryDayPrecipFactor": 0.9921,
+      "dryCellInputs": {
+        "precipMm": 2.2571,
+        "tMinC": 16.4,
+        "tMaxC": 30.5
+      }
+    },
+    {
+      "col": 90,
+      "cellIndex": 20090,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.307,
+        "precipFactor": 1.5986,
+        "hailSwath01": 0,
+        "driftExposure01": 0.6166
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6367,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      },
+      "dryDayPrecipFactor": 1.0195,
+      "dryCellInputs": {
+        "precipMm": 2.3194,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      }
+    },
+    {
+      "col": 100,
+      "cellIndex": 20100,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.1185,
+        "precipFactor": 1.5948,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6282,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      },
+      "dryDayPrecipFactor": 0.9142,
+      "dryCellInputs": {
+        "precipMm": 2.0798,
+        "tMinC": 15.8,
+        "tMaxC": 29.9
+      }
+    },
+    {
+      "col": 120,
+      "cellIndex": 20120,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.3419,
+        "precipFactor": 1.6017,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6439,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      },
+      "dryDayPrecipFactor": 1.048,
+      "dryCellInputs": {
+        "precipMm": 2.3842,
+        "tMinC": 15.6,
+        "tMaxC": 29.7
+      }
+    },
+    {
+      "col": 140,
+      "cellIndex": 20140,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.2264,
+        "precipFactor": 1.6028,
+        "hailSwath01": 0.2136,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6463,
+        "tMinC": 15.7,
+        "tMaxC": 29.8
+      },
+      "dryDayPrecipFactor": 1.0438,
+      "dryCellInputs": {
+        "precipMm": 2.3745,
+        "tMinC": 15.7,
+        "tMaxC": 29.8
+      }
+    },
+    {
+      "col": 160,
+      "cellIndex": 20160,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.4775,
+        "precipFactor": 1.5995,
+        "hailSwath01": 0.5585,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6389,
+        "tMinC": 15.4,
+        "tMaxC": 29.5
+      },
+      "dryDayPrecipFactor": 0.9388,
+      "dryCellInputs": {
+        "precipMm": 2.1358,
+        "tMinC": 15.4,
+        "tMaxC": 29.5
+      }
+    },
+    {
+      "col": 180,
+      "cellIndex": 20180,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": -0.2348,
+        "precipFactor": 1.6063,
+        "hailSwath01": 0.2156,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6543,
+        "tMinC": 15.7,
+        "tMaxC": 29.8
+      },
+      "dryDayPrecipFactor": 1.0729,
+      "dryCellInputs": {
+        "precipMm": 2.4409,
+        "tMinC": 15.7,
+        "tMaxC": 29.8
+      }
+    },
+    {
+      "col": 199,
+      "cellIndex": 20199,
+      "deterministic": true,
+      "delta": {
+        "tempDeltaC": 0.0675,
+        "precipFactor": 1.6019,
+        "hailSwath01": 0,
+        "driftExposure01": 0
+      },
+      "wetCellInputs": {
+        "precipMm": 3.6444,
+        "tMinC": 16,
+        "tMaxC": 30.1
+      },
+      "dryDayPrecipFactor": 0.9452,
+      "dryCellInputs": {
+        "precipMm": 2.1503,
+        "tMinC": 16,
+        "tMaxC": 30.1
+      }
+    }
+  ],
+  "hailBand": {
+    "activeColumnCount": 65,
+    "firstColumn": 128,
+    "lastColumn": 192,
+    "contiguous": true,
+    "peakColumn": 160,
+    "peakValue": 0.5585,
+    "edgeValue": 0.0067,
+    "outsideZeroCount": 135
+  }
+}

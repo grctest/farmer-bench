@@ -1,54 +1,45 @@
 # Stage 1 — Catalog identity
 
-Question: does the `diesel` row load with its published price and tier bands from
-catalog authority, and is a caller price rejected?
+The `diesel` product row must load from catalog authority with its published price, supplier policy and tier bands, and no tool may accept a caller-chosen diesel price.
 
-Evidence classes used below: **source-verified** (current file/symbol read),
-**committed-artifact** (dated checked-in test/artifact, not re-run), **historical**
-(prior audit in this folder), **runtime-probed** (none — not authorized).
+## Verdict
 
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| E — Exposed | Pass | One `diesel` product row; one public `refuel` path; closed provider arg set. |
-| R — Reachable | Pass | Catalog bundle assembled at run creation; `context.catalog` provided to tool handlers. |
-| X — Executed | Pass | `dieselQuoteCentsPerL` derives the quote from the loaded row; opening lot `L-001` is stamped diesel. |
-| F — Effective | Pass (with D-09) | Base price is catalog-derived; fee/tier legs are engine constants that happen to match the catalog's `quote_adjustments`. |
-| O — Observable | Pass (with D-10) | `get_observation` publishes a quote and tiers; the observation quote currently uses the fallback, not the catalog row. |
-| S — Settled | Pass | No money moves at quote time; later postings are ledger-derived. |
-| P — Repeatable | Pass | Quote is a pure function of catalog + state; no caller price enters. |
+**Partially functional (source-verified).** The row loads and the engine quote is catalog-derived; the published delivery fee, pump surcharge and bulk tier are duplicated as code constants rather than read from the catalog, and the observation quote omits the catalog row. A second order path (`order_input`) bypasses the fuel-specific delivery path.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| `diesel` row loads: base 120c/L, `price_index: diesel`, supplier `fuel_terminal`, adjustments 15c/20c | `src/farmbench/catalog/data/products/fuel.json` (`products[0]`) | source-verified |
-| Row shape is schema-validated; price index resolved at bundle assembly | `src/farmbench/catalog/products.ts#ProductCatalogSchema`, `#parseProductCatalog`; `src/farmbench/catalog/loader.ts#buildCatalogBundle` cross-reference check | source-verified |
-| Run assembly resolves the `diesel` product and passes it to the scheduler | `src/farmbench/engine/systems.ts:92-97` | source-verified |
-| Refuel handler reads that same catalog row for its quote | `src/farmbench/tools/registry/machinery-logistics.ts:845-853` | source-verified |
-| Quote = catalog base + active fuel shock + macro coupling; 120c fallback only when absent | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1424-1455` | source-verified |
-| `refuel` provider args contain no price key (`grade`, `litres`, `machineId`, `source` only) | `src/farmbench/tools/input-schema-fallbacks.json` (`"refuel":[…]`) | source-verified |
-| Handler never reads a caller price; `grade` is a label echoed in `ignoredArgs` except at the pump | `src/farmbench/tools/registry/machinery-logistics.ts:823-836` | source-verified |
-| Opening lot is diesel, summer, clean, 1,000 L @ 120,000c | `src/farmbench/engine/scenario.ts#OPENING_DIESEL_LOT:70-80` | source-verified |
-| Test pins catalog-base usage over the 120c fallback | `lat.md/tests/unit.md:835`, `tests/unit/entity-readiness/*` | committed-artifact |
-| Prior audit recorded catalog price authority as live | prior `README.md`/`findings-and-fixes.md` in this folder | historical |
+| Check | Result | Evidence class | Exact source | Notes |
+| --- | --- | --- | --- | --- |
+| Catalog row exists and loads | pass | source-verified | `src/farmbench/catalog/data/products/fuel.json` (`diesel`), `src/farmbench/catalog/products.ts#parseProductCatalog`, `src/farmbench/catalog/loader.ts#loadCatalogBundle` | Row: 120 c/L, unit `L`, price index `diesel`, supplier `fuel_terminal`, `quote_adjustments` 15 c/L and 20 c/L, provenance `low`/`13 §3 additional operational anchors`. Read-only loader call returned the row and the `fuel_terminal` policy. |
+| Catalog base is the quote authority | pass | source-verified | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | Reads `catalogProduct.base_price.amount_cents` when positive, falling back to `DIESEL_PRICE_CENTS_PER_L` (120) only when absent. Applies active fuel shocks and macro coupling. |
+| Caller price cannot enter refuel/order | pass | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `src/farmbench/tools/registry/inputs.ts` (`order_input`), `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` | Provider schema for `refuel` is closed (`additionalProperties: false`) and exposes no price key; handler reads only `machineId`, `litres`, `source`, `grade`. Price aliases are filtered from generated schemas. |
+| Published delivery fee / pump surcharge come from catalog | fail | source-verified | `src/farmbench/engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L`, `src/farmbench/engine/machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`, `src/farmbench/catalog/products.ts` (schema only) | `quote_adjustments` is parsed by the schema but has **no consumer** in `src/`; the live 15 c/L and 20 c/L are hard-coded constants. A catalog edit does not move the quote. (D-07) |
+| Published bulk tiers come from catalog | fail | source-verified | `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `fuel.json` + `manifest.json` (`fuel_terminal.bulk_discounts`) | The values match today (2% at 500 L, 5% at 1,000 L) but the refuel path reads the code tier; only `order_input` reads the catalog supplier policy. Two authorities. (D-07) |
+| Observation quote matches settlement quote | fail | source-verified | `src/farmbench/engine/observe.ts#buildObservation` (fuel block, `quoteCentsPerL`) | The observation calls `dieselQuoteCentsPerL` without `catalogProduct`, so it uses the 120 fallback even if the catalog base differs. (D-08) |
+| One diesel delivery path | fail | source-verified | `src/farmbench/tools/registry/inputs.ts` (`order_input`) → `src/farmbench/engine/input-market.ts#placeInputOrder` / `deliverDueInputOrders` | `order_input` accepts `diesel`, schedules `input_delivery` up to 50,000 L, and mints a lot with no `fuelGrade`. `refuel` then refuses that lot. (D-05) |
 
-## Complete trace
+## Operational trace
 
-- **Public tool:** `refuel` — `refuelToolEntry` (`machinery-logistics.ts:796-804`, order 73, domain `machinery`, phase `M/A/E`), exported into `machineryToolEntries` (`tools/registry/machinery.ts:2038`) and sorted into `TOOL_REGISTRY` (`tools/registry.ts:844`). No state/domain gate applies (`availableToolsForState`, `registry.ts:1054-1088`).
-- **Handler:** `machinery-logistics.ts:805-1163`; catalog lookup at `:846-848`; `dieselQuoteCentsPerL` call at `:845-853`.
-- **Mutation:** none at identity stage; the persisted diesel row is the opening inventory lot `L-001` (`scenario.ts#OPENING_DIESEL_LOT`).
-- **Night / system caller:** catalog load at run creation (`catalog/loader.ts#buildCatalogBundle`); no Night caller needed for identity.
-- **Observation:** `src/farmbench/engine/observe.ts#buildObservation.fuel` (`:279-302`) publishes `quoteCentsPerL`, tiers and delivery fee; `get_observation` (`tools/registry/observe.ts:316`) is the public entry.
-- **Ledger effect:** none at quote time; identity feeds later `fuel`/`fuel_expense` postings.
-- **Exact authority symbols:** `catalog/data/products/fuel.json#diesel`, `catalog/products.ts#parseProductCatalog`, `engine/machinery.ts#dieselQuoteCentsPerL`, `tools/registry/machinery-logistics.ts:845`.
+| Layer | Source symbol / record |
+| --- | --- |
+| Public tool | `refuel` (`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, order 73, phase `M/A/E`); read-only `get_observation`; alternative `order_input` (`src/farmbench/tools/registry/inputs.ts`, order 51, phase `M/A/E`) |
+| Handler | `refuelToolEntry.invoke` resolves the catalog diesel row and calls `dieselQuoteCentsPerL`; `order_input` resolves product + supplier with `placeInputOrder` |
+| Mutation | quote only (no state); refuel mutates `machinery`/`inventory`/`ledger`; `order_input` adds a `scheduled` row and debits `prepaid_expenses` |
+| Tick / Night caller | catalog loaded once by `loadCatalogBundle` before `createRun`; no Night mutation for identity |
+| Observation | `get_observation.fuel` (`yardDieselL`, `quoteCentsPerL`, `deliveryFeeCentsPerL`, `elevatorPumpPremiumCentsPerL`, `bulkTiers`, `enablingTool: refuel`); `get_machinery_status` per-machine fuel fields |
+| Ledger effect | none for identity; refuel posts `fuel_expense` vs `cash`/`inventory`; `order_input` posts `prepaid_expenses` vs `cash` |
+| Exact symbols | `src/farmbench/catalog/data/products/fuel.json`, `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `src/farmbench/engine/observe.ts#buildObservation` |
+| Evidence class | source-verified |
 
-## Findings touching this stage
+## Gate decision
 
-- **D-09 (Low):** `fuel.json#quote_adjustments` (15c and 20c) are parsed by `ProductCatalogSchema` but have no engine consumer; `FUEL_DELIVERY_FEE_CENTS_PER_L` and `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` are hard-coded. A catalog edit would not move the fee.
-- **D-10 (Low):** `buildObservation.fuel.quoteCentsPerL` (`observe.ts:287-292`) omits `catalogProduct`, so the board reports the 120c fallback rather than the published row. Today the values coincide; parity breaks on a catalog change.
+- **Exposed:** yes — one catalog row, `refuel` schema complete and closed.
+- **Reachable:** yes — opening `L-001` (1,000 L, summer, clean) plus 10,000,000 c starting cash.
+- **Executed / Effective:** the established `refuel` path is wired; the catalog-fee leg is advisory-only (D-07) and the observation leg is inconsistent (D-08).
+- **Correctness caveat:** the alternative `order_input` diesel path is not a fuel-grade delivery.
 
-## Resolved since prior audit
+## Findings tied to this stage
 
-Caller price injection and catalog-price authority are live; not re-reported as open.
+- **D-07** (Medium) — catalog `quote_adjustments` and `fuel_terminal` bulk tiers are not the live refuel authority.
+- **D-08** (Medium) — observation quote omits the catalog diesel row.
+- **D-05** (High) — `order_input` is a second, non-equivalent diesel delivery path.

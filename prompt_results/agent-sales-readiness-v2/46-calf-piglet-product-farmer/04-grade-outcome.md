@@ -1,38 +1,62 @@
-# Stage 4 - Grade outcome
+# 04 — Grade outcome
 
-**Question:** does `gradeMultiplier` change the young-stock quote, and does it reach settlement?
+## Scope
 
-## What the docs say
+Does `gradeMultiplier` change the young-stock quote, and does that change reach settlement?
 
-- [[enterprise-economics#Chains and sale paths]]: `settledLotPriceCents` makes the engine's graded market quote the authoritative payable price; caller-supplied prices cannot override it.
-- [[livestock-systems#Herd-state settlement: grades, slots and tank temperature]]: there is no `A` default and caller-supplied grade or weight is ignored; broilers price through `market-sale-paths.ts#gradeMultiplier`.
-- [[marketing-channels#Unit-aware crop sale routing]] and [[compliance-trade#Food safety]]: one canonical grade table shared by every path.
+## Source trace
 
-## What the code does
+- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` (line 930) reads the canonical `GRADE_DISCOUNTS` table via `GRADE_MULTIPLIERS`, clamps to `[0.25, 1.5]`, and treats a missing grade as neutral `1`.
+- `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` publishes A = 0, B = 0.10, C = 0.28 (so multipliers 1.0, 0.9, 0.72).
+- Live callers of `gradeMultiplier` include:
+  - `registry-livestock-sales.ts:250` — honey grade comparison
+  - `registry-livestock-sales.ts:1682` — honey readout
+  - `animal-care.ts:1450` / `livestock-processing.ts#carcassGrade` — the grade written onto the minted lot
+  - `animal-enterprises.ts:266`, `registry-livestock-depth.ts` — cull/auction/delivery pricing
+  - `market-sale-paths.ts#settledLotPriceCents` (line 645) — the single lot-price authority.
 
-- `GRADE_MULTIPLIERS` is derived from the canonical `GRADE_DISCOUNTS` table; `gradeMultiplier` clamps to `[0.25, 1.5]` (`src/farmbench/engine/market-sale-paths.ts:712-724`, `:744-748`).
-- `qualityAdjustedPriceCents` applies the *same* table through `gradeDiscountRate` (`:379-405`).
+The young-stock settlement path is:
 
-Live callers of `gradeMultiplier` in this checkout:
+1. `process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1188`) calls `calfCullGrade` for `beef-calf` and `swineCarcassGradeForHerd` for `pork` (falls through to `cullGrade` for `piglet`) and writes the resolved grade onto the lot (`animal-care.ts:1424-1452`).
+2. `sellLivestockProduct` (`registry-livestock-sales.ts:731-756`) folds the lot grades through `worstGrade` into `productGrade`, then calls `settledLotPriceCents({ quantity, grade: productGrade, marketPriceCentsPerUnit: base, basePriceCentsPerUnit: base })`.
+3. `settledLotPriceCents` applies `gradeMultiplier(resolvedGrade)` to the catalogue base price.
 
-| Caller | Path | Settlement? |
-|---|---|---|
-| `src/farmbench/tools/registry/markets.ts:1693-1713` | `send_to_processing` payout (beef/swine/broiler/sheep) | yes |
-| `src/farmbench/tools/registry/markets.ts:1997` | same handler's result readout | readout |
-| `src/farmbench/tools/livestock/registry-livestock-depth.ts:410,495,784,897` | sheep auction/processor quotes | yes |
-| `src/farmbench/tools/livestock/registry-apiary-harvest.ts:283-308` | honey grade |
-| `src/farmbench/tools/registry/animal-care.ts:658`, `src/farmbench/engine/animal-enterprises.ts:286` | wool price |
-| `src/farmbench/engine/livestock-processing.ts:1098` | `calfPreSaleQuote` | **no** - quote only |
+So `gradeMultiplier` **is** on the settlement path for animal products — not decoration as the prompt suspected.
 
-The young-stock product sale does **not** call `gradeMultiplier`: `sellLivestockProduct` collects the worst lot grade (`src/farmbench/tools/livestock/registry-livestock-sales.ts:653-676`) and passes it to `settledLotPriceCents` (`:677-683`), which prices through `qualityAdjustedPriceCents`. The grade is stamped on the lot at processing by `calfCullGrade` from persisted weight, condition, welfare and marbling EPD (`src/farmbench/tools/registry/animal-care.ts:1360-1400`), so it does reach cash - through a sibling function over the same table, not through `gradeMultiplier`.
+## Runtime evidence (`fixture-probed`, seed 1)
 
-`calfPreSaleQuote` is surfaced by `get_herd_status` and the quotes tool (`src/farmbench/tools/registry/foundation.ts:713`, `src/farmbench/tools/registry/quotes.ts:507`), but the live-head sale settles through `cullQuoteForHerd` (`src/farmbench/tools/livestock/registry-livestock.ts:2587-2622`), which uses the cull-class curve and never applies `gradeMultiplier`. The displayed calf quote and the settled live sale are therefore different formulas.
+`probes/probe-grade.ts` with a single `beef-calf` lot at grades A/B/C (2 head, 150,000¢/head base):
 
-## Assessment
+| Lot grade | `priceCentsPerUnit` | `revenueCents` | `productQualityMultiplier` |
+|---|---|---|---|
+| A | 150,000 | 300,000 | 1 |
+| B | 135,000 | 270,000 | 0.9 |
+| C | 108,000 | 216,000 | 0.72 |
 
-**Works:** the young-stock product grade is state-derived (caller labels are ignored) and is applied to the payable price; a C-grade lot pays 28% less than an A-grade lot at `sell_product`.
+The 0.9 and 0.72 ratios match `GRADE_DISCOUNTS` exactly, and the cash posting (as reconciled in [07-settlement-ticket.md](07-settlement-ticket.md)) uses the discounted revenue.
 
-**Broken or missing for an AI agent:**
-- Three grade authorities for one animal: `gradeMultiplier` (processor/auction/wool/honey and the advisory calf quote), `qualityAdjustedPriceCents` (the inventory product sale) and the cull-class curve (the live sale). The advisory calf quote is the one that prices a grade the live sale ignores (F9).
-- The product sale applies one worst-lot grade to the whole sold quantity, so a single poor lot discounts clean lots sold in the same call.
-- Young-stock grades are the generic `A/B/C` cull ladder (`calfCullGrade`), and the flat catalog price means a heavier calf earns nothing extra.
+## The cross-lot defect
+
+`settledLotGrade` is computed as `worstGrade` over **every inventory lot of the product** (`lots`, from `state.inventory.filter(lot => lot.productId === productId ...)`), not only the lots consumed by the requested quantity. `sell_product` cannot select a lot by id (the handler explicitly ignores `lotId` / `inventoryLotId` — `registry-livestock-sales.ts:532`), so the grade of an unsold lot contaminates the price of the sold head.
+
+`probes/probe-grade.ts` evidence: with a grade-A lot and a grade-C lot for `beef-calf` both in inventory, selling 2 head from the A lot returns `priceCentsPerUnit: 108000` (the C price), and the second 2-head sale also returns `108000`.
+
+## What works
+
+- Grade genuinely moves the payable price and reaches cash for both `beef-calf` and `piglet`.
+- Caller-supplied grade labels cannot upgrade a lot (`settledLotGrade` reads `lot.grade`, never the input; `ignoredCallerArgs` reports the caller key).
+- The grade is derived from persisted herd state (`calfCullGrade`, weight, condition, welfare), not from the caller.
+
+## What is broken or missing for an AI agent
+
+- **F-02 (High): grade is computed over all matching lots, not the lots being sold.** A single low-grade lot in inventory discounts every subsequent sale of that product, and the sale result's `productQualityMultiplier` cannot be attributed to the lot the agent meant to sell.
+
+## Fix
+
+- In `sellLivestockProduct`, compute `settledLotGrade` over the lots actually consumed (walk `lots` in the same order the quantity is allocated and take `worstGrade` of the consumed slice), or accept the lot id through `sell_product` and filter to that lot.
+- Alternatively, require the caller to sell whole lots for graded animal products and reject mixed-grade partial sales with `MIXED_GRADE_REQUIRES_LOT`.
+
+## Status
+
+- Evidence class: `source-verified` + `fixture-probed`
+- Outcome: **pass on the grade→cash chain; defect on cross-lot grade selection**.

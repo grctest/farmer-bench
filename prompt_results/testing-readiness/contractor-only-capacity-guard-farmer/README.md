@@ -1,50 +1,58 @@
-# Contractor-only capacity-guard farmer - testing-readiness record
+# Testing prompt: The contractor-only capacity-guard farmer
 
-Prompt: `prompts/testing_prompts/09-contractor-only-capacity-guard-farmer.md`.
+Audit report for `prompts/testing_prompts/09-contractor-only-capacity-guard-farmer.md`.
+Re-derived from current source and a fixed-seed (`--seed 1`) zero-owned-machine
+dispatcher probe on 2026-12-28.
 
-## Scenario
+## Verdict
 
-- Fixed seed `1`; the perspective is an agent with zero owned machinery that must
-  get planting, spraying and harvesting done through contractor booking, honour
-  quotes and windows, cancel one booking to observe the penalty, and check
-  whether standing changes available capacity.
-- Evidence labels: **runtime-probed** (play CLI on the current tree, Bun 1.4.5),
-  **source-verified** (`file:symbol`), **historical** (prior report as a lead only).
-- No live model provider was used; no test suite or benchmark script was run.
+**FAIL — the contractor-only path is not a viable alternate farm.** The booking,
+quote, cancellation and reputation mechanics exist and are deterministic, but a
+farmer with zero owned machines cannot plant or drill a crop even after booking a
+plant contractor window, so a full season cannot start. The capacity readout also
+does not model contractor slots and reports a phantom machine slot when the fleet
+is empty; the published market quote diverges from the charged rate for every
+non-tiling service; and `get_contractor_rate` cannot be called through the
+dispatcher because its published schema rejects `service` and `weekIndex`.
 
-## Documents
+- Technical support: booking/cancel/reputation `runtime-probed` at seed 1; the
+  dead end and quote/charge divergence are both `runtime-probed` and
+  `source-verified`.
+- Economic result: **not viable as shipped** — planting dead end prevents any
+  crop revenue. Conditional on a working plant step, seed-1 contractor costs are
+  ~720,400¢ on 40 acres against ~3,402,620¢ gross corn at 460¢/bu.
 
-| Document | Covers |
-|---|---|
-| [quote-book-cancel.md](quote-book-cancel.md) | quotes, crew-day pool, booking, postings, cancellation penalty |
-| [capacity-reputation-deadend.md](capacity-reputation-deadend.md) | scheduler capacity, reputation, work-order settlement, planting dead end |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
-| [verification.md](verification.md) | probes run, evidence table, limits |
+## Evidence summary
 
-## Overall verdict
+| Check | Result | Evidence class |
+|---|---|---|
+| Capacity view with zero owned machines | `crew 1, machines 1 (phantom), trucks 0`; no contractor slots | `runtime-probed` + `source-verified` |
+| `schedulableCrewSlots` | zero callers; `get_action_capacity` uses `crewSlotsAfterReserves` | `source-verified` |
+| Quote → book → capacity drawdown | works; week-5 quote 5070 → 5300 after book, 5100 after cancel (standing −3) | `runtime-probed` |
+| Cancellation | 25% of locked cost (140000→35000), one posting, standing −3, second cancel `UNKNOWN_BOOKING` | `runtime-probed` |
+| Reputation | score 10→42%, 50→50%, 90→58% (pure); market remaining 45.45%→38.18% at score 10 | `runtime-probed` |
+| Work-order completion | immediate harvest 7,397 bu; booked Night settlement 8,000 bu; stand cleared; ledger posted once | `runtime-probed` |
+| Dead end | plant_field with a booked plant window → `NO_CAPABLE_EQUIPMENT` | `runtime-probed` |
+| Quote = charge | fails for till/baling/plant/combine (e.g. till 3930 vs 2590 c/ac) | `runtime-probed` + `source-verified` |
+| `get_contractor_rate` tool | dispatcher rejects `service`/`weekIndex` (`VALIDATION_ERROR`) | `runtime-probed` |
 
-**Partially guarded.** The contractor market itself is real and guarded: a
-seeded per-service crew-day pool, a state-derived quote that a caller cannot
-outbid, a locked booking with a published 25% cancellation term, a persisted
-scheduled item settled at its due day, and a standing score that adjusts the
-allocated share but never exceeds the physically free crew-days. Immediate
-contractor till/harvest/spray/tiling do apply the same crop handlers as owned
-work, and the persisted completed order now carries `machineId: null,
-operatorId: null` (the prior sentinel-id invariant concern is resolved).
+## Report contents
 
-The premise of the prompt - that contractor crew-days form a usable alternate
-capacity path - is not met in the scheduler: contractor crew-days never enter
-`CapacityResources`, `get_action_capacity` does not show them, and the booked
-planting path still needs an owned machine plus operator. A zero-machine farm
-can get tillage, harvest, spray and tiling done immediately, but cannot plant.
-`get_contractor_rate` is also unusable through the validated dispatcher because
-its schema does not admit the `service` argument its handler requires.
+- [quote-book-cancel.md](quote-book-cancel.md) — quote, book, crew-day pool, non-overlap, cancellation and postings.
+- [capacity-reputation-deadend.md](capacity-reputation-deadend.md) — `get_action_capacity`, `schedulableCrewSlots`, reputation coupling and the dead-end matrix.
+- [work-order-completion.md](work-order-completion.md) — custom-hire work orders settling into crop state.
+- [season-viability.md](season-viability.md) — fixed-seed quote table and profit check.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with file/symbol-level fixes.
+- [verification.md](verification.md) — anchor and evidence verification, probe summary.
 
-## Technical vs economic result
+## Method
 
-- Technical: quote/booking/cancel/reputation are correct and once-priced; the
-  scheduler substitution and planting path are the gaps.
-- Economic: a full fixed-seed season was not run (too heavy for a bounded
-  probe), so profitability is not claimed. The observed prices are real
-  (spraying 900c/acre, tillage 2,590c/acre, planting 3,270c/acre) and the pool
-  was finite (e.g. planting week 0 at 88.46% remaining).
+- Seed `1`; starting state with `state.machinery.machines = []` (zero owned
+  machinery) and the shipped catalog bundle.
+- All tool calls go through the public dispatcher (`createSession` +
+  `invokeTool` from `src/farmbench/runner/dispatcher.ts`), not direct handler
+  calls, except where the report explicitly says "direct handler".
+- Evidence classes used: `runtime-probed`, `source-verified`, `doc-verified`.
+- Probe script reproduced in [verification.md](verification.md); no live model
+  provider was invoked.
+

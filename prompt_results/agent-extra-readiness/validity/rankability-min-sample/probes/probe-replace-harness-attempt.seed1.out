@@ -1,0 +1,43 @@
+{
+  "planned": [
+    {
+      "runId": "probe-season-seed1:scripted-farmer:1:1",
+      "seasonId": "probe-season-seed1",
+      "modelKey": "scripted-farmer",
+      "seed": "1",
+      "baseSeed": "1",
+      "seedIndex": 0,
+      "runNumber": 1,
+      "status": "declared"
+    }
+  ],
+  "unreplacedClose": "Harness failure probe-season-seed1:scripted-farmer:1:1 requires a started or finished same-seed replacement.",
+  "replacement": {
+    "originalReplacedBy": "probe-season-seed1:scripted-farmer:1:1:replacement",
+    "replacementStatus": "declared",
+    "replacementOfRunId": "probe-season-seed1:scripted-farmer:1:1",
+    "sameSeed": true,
+    "sameBaseSeed": true,
+    "closeBeforeStart": "Harness failure probe-season-seed1:scripted-farmer:1:1 requires a started or finished same-seed replacement."
+  },
+  "closeAfterReplacement": {
+    "completed": 1,
+    "failed": 1,
+    "replaced": 1,
+    "archived": 2,
+    "archiveSeal": "7f92d4aaab9b0c1f2f184f79acd61e1672a351c8bee329f13bd0cab2978c9964",
+    "archiveContentHashes": {
+      "probe-season-seed1:scripted-farmer:1:1": "5a9d5e41cabcd3e85a14ea45f3772f16c291f41f9b30db8ee7de5028b3d50481",
+      "probe-season-seed1:scripted-farmer:1:1:replacement": "23236b0b3962917b99f19bbff355b6480d19ec0f40d34d5033325156e7cadc71"
+    }
+  },
+  "rankability": {
+    "originalRankable": false,
+    "replacementRankable": true,
+    "replacementRequiresReplacement": true
+  },
+  "refusals": {
+    "replaceNonHarness": "Only an archived harness_error attempt can be replaced: probe-other:scripted-farmer:2:1 is failed (agent_failure). No attempt is currently replaceable.",
+    "replaceTwice": "Season attempt probe-season-seed1:scripted-farmer:1:1 was already replaced."
+  }
+}

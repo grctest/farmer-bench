@@ -1,0 +1,41 @@
+{
+  "seed": "1",
+  "pastTtl": {
+    "decision": {
+      "action": "cancel",
+      "code": "WEATHER_WINDOW_CLOSED",
+      "reason": "paused 29 days, past the 21-day cap",
+      "sunkCostCents": 0
+    },
+    "statusAfterRepairTick": "active",
+    "pausedDayAfter": null,
+    "pausedReasonAfter": null,
+    "operatorIdAfter": "W-owner"
+  },
+  "inTtlUnmetGate": {
+    "decision": {
+      "action": "hold",
+      "code": "FIELD_NOT_TRAFFICABLE",
+      "reason": "resume conditions are not met"
+    },
+    "statusAfterRepairTick": "active",
+    "pausedReasonAfter": null
+  },
+  "settlement": {
+    "ttlCancel": {
+      "status": "cancelled",
+      "pausedReason": "stale_paused_order",
+      "ledgerBefore": 1,
+      "ledgerAfter": 1
+    },
+    "overdueCancel": {
+      "status": "cancelled",
+      "pausedReason": "overdue_window_closed",
+      "ledgerBefore": 1,
+      "ledgerAfter": 1,
+      "notice": [
+        "WO-OVERDUE overdue 22 days; auto-cancelled"
+      ]
+    }
+  }
+}

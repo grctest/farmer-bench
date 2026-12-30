@@ -1,0 +1,35 @@
+{
+  "seed": "1",
+  "withoutTerminal": {
+    "code": "OK",
+    "observationFidelity": 0.5,
+    "marketSensorMultiplier": 1,
+    "errorBandBeforeSensor": 170.5,
+    "errorBandAfterSensor": 170.5,
+    "observation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 454.54,
+      "errorBand": 170.5,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    }
+  },
+  "withTerminal": {
+    "code": "OK",
+    "observationFidelity": 0.35,
+    "marketSensorMultiplier": 0.7,
+    "errorBandBeforeSensor": 176.25,
+    "errorBandAfterSensor": 123.5,
+    "observation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 469.98,
+      "errorBand": 123.5,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    }
+  }
+}

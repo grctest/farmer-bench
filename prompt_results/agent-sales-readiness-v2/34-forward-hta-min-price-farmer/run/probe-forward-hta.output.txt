@@ -1,0 +1,852 @@
+{
+  "events": [
+    "sign:forward:OK:FWD-0-120-0001",
+    "sign:hta:OK:FWD-0-120-0002",
+    "sign:basis:OK:FWD-0-120-0003",
+    "sign:min_price:OK:FWD-0-120-0004",
+    "sign:moisture:OK:FWD-0-120-0005",
+    "sign:shortfall:OK:FWD-0-120-0006",
+    "sign:deferred_pay:OK:FWD-0-120-0007",
+    "price_hta:OK"
+  ],
+  "results": {
+    "orientation": {
+      "marketOffersCode": "OK",
+      "forwardOfferCorn": {
+        "crop": "corn",
+        "unit": "bu",
+        "spotPriceCents": 460,
+        "forwardPriceCents": 481,
+        "buyers": [
+          "spot_elevator",
+          "coop_contract"
+        ],
+        "deliverySlotsByBuyer": {
+          "spot_elevator": [
+            "morning",
+            "afternoon"
+          ],
+          "coop_contract": [
+            "morning"
+          ]
+        }
+      },
+      "offersHasVariantField": false,
+      "offersHasFeeBands": false
+    },
+    "observationDay1": {
+      "code": "OK",
+      "contractsSlice": null,
+      "salesKeys": [
+        "assetSales",
+        "elevator",
+        "gradeDiscountLadder",
+        "saleableLots"
+      ]
+    },
+    "spotAtSign": 495,
+    "forgedSign": {
+      "code": "VALIDATION_ERROR",
+      "reason": "contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set"
+    },
+    "forgedQuote": {
+      "code": "VALIDATION_ERROR",
+      "reason": "contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set"
+    },
+    "sign_forward": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0001",
+      "type": "forward",
+      "pricingVariant": null,
+      "priceCentsPerUnit": 517,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": null,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": 0
+    },
+    "sign_hta": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0002",
+      "type": "hta",
+      "pricingVariant": "hta",
+      "priceCentsPerUnit": 495,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": null,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": 0
+    },
+    "sign_basis": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0003",
+      "type": "basis",
+      "pricingVariant": "basis",
+      "priceCentsPerUnit": 495,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": 20,
+      "minPriceFeeBps": null,
+      "basisFeeCents": 400,
+      "ignoredArgs": null,
+      "cashDeltaCents": -400
+    },
+    "sign_min_price": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0004",
+      "type": "min_price",
+      "pricingVariant": "min_price",
+      "priceCentsPerUnit": 467,
+      "appliedFloorCentsPerUnit": 467,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": 150,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": -2802
+    },
+    "sign_moisture": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0005",
+      "type": "forward",
+      "pricingVariant": null,
+      "priceCentsPerUnit": 517,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": null,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": 0
+    },
+    "sign_shortfall": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0006",
+      "type": "forward",
+      "pricingVariant": null,
+      "priceCentsPerUnit": 1246,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": null,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": 0
+    },
+    "sign_deferred_pay": {
+      "code": "OK",
+      "contractId": "FWD-0-120-0007",
+      "type": "deferred_pay",
+      "pricingVariant": null,
+      "priceCentsPerUnit": 495,
+      "appliedFloorCentsPerUnit": null,
+      "appliedBasisCentsPerUnit": null,
+      "minPriceFeeBps": null,
+      "basisFeeCents": null,
+      "ignoredArgs": null,
+      "cashDeltaCents": 0
+    },
+    "contractIds": {
+      "forwardId": "FWD-0-120-0001",
+      "htaId": "FWD-0-120-0002",
+      "basisId": "FWD-0-120-0003",
+      "minPriceId": "FWD-0-120-0004",
+      "moistureId": "FWD-0-120-0005",
+      "shortfallId": "FWD-0-120-0006",
+      "deferredId": "FWD-0-120-0007"
+    },
+    "observationAfterSign": {
+      "contractsSlice": null
+    },
+    "termsAfterSign": {
+      "code": "OK",
+      "contractCount": 7,
+      "firstFeeBands": [
+        {
+          "kind": "hta_lock",
+          "label": "HTA lock fee",
+          "centsPerBu": 3
+        },
+        {
+          "kind": "hta_roll",
+          "label": "HTA roll fee",
+          "centsPerBu": 4
+        },
+        {
+          "kind": "hta_shortfall",
+          "label": "HTA shortfall cancellation fee",
+          "centsPerBu": 12.5
+        },
+        {
+          "kind": "basis_lock",
+          "label": "Basis lock fee",
+          "centsPerBu": 1
+        },
+        {
+          "kind": "minimum_price_premium",
+          "label": "Minimum-price premium",
+          "centsPerBu": 22.5
+        },
+        {
+          "kind": "minimum_price_service",
+          "label": "Minimum-price service fee",
+          "centsPerBu": 4
+        }
+      ],
+      "hasTopLevelFeeBands": false
+    },
+    "spotAtHtaPrice": 474,
+    "priceHta": {
+      "code": "OK",
+      "priceCentsPerUnit": 474,
+      "htaPriced": true,
+      "lockFeeCents": 1200,
+      "cashDeltaCents": -1200
+    },
+    "priceHtaRepeat": {
+      "code": "VALIDATION_ERROR",
+      "reason": "HTA contract is already priced"
+    },
+    "receivableAfterDeferredDelivery": 0,
+    "deliveryOutcomes": {
+      "forward": {
+        "day": 150,
+        "spotAtDelivery": 455,
+        "injected": {
+          "id": "L-FWD-FORWARD",
+          "quantity": 400,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0001",
+          "pricingVariant": null,
+          "status": "settled",
+          "priceCentsPerUnit": 517,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 206800,
+          "dryingFeeCents": 0,
+          "receipt": {
+            "grossCents": 206800,
+            "dryingFeeCents": 0,
+            "penaltyCents": 0,
+            "netCents": 206800,
+            "deliveredBu": 400,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0001",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "forward",
+          "priceCentsPerUnit": 517,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 206800,
+          "receivableCents": 0,
+          "status": "settled",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "hta": {
+        "day": 152,
+        "spotAtDelivery": 459,
+        "injected": {
+          "id": "L-FWD-HTA",
+          "quantity": 400,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0002",
+          "pricingVariant": "hta",
+          "status": "settled",
+          "priceCentsPerUnit": 474,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 190000,
+          "dryingFeeCents": 0,
+          "receipt": {
+            "grossCents": 190000,
+            "dryingFeeCents": 0,
+            "penaltyCents": 0,
+            "netCents": 190000,
+            "deliveredBu": 400,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0002",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "hta",
+          "priceCentsPerUnit": 474,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 190000,
+          "receivableCents": 0,
+          "status": "settled",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "basis": {
+        "day": 154,
+        "spotAtDelivery": 447,
+        "injected": {
+          "id": "L-FWD-BASIS",
+          "quantity": 400,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0003",
+          "pricingVariant": "basis",
+          "status": "settled",
+          "priceCentsPerUnit": 495,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 187600,
+          "dryingFeeCents": 0,
+          "receipt": {
+            "grossCents": 187600,
+            "dryingFeeCents": 0,
+            "penaltyCents": 0,
+            "netCents": 187600,
+            "deliveredBu": 400,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0003",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "basis",
+          "priceCentsPerUnit": 495,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 187600,
+          "receivableCents": 0,
+          "status": "settled",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "min_price": {
+        "day": 156,
+        "spotAtDelivery": 453,
+        "injected": {
+          "id": "L-FWD-MIN_PRICE",
+          "quantity": 400,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0004",
+          "pricingVariant": "min_price",
+          "status": "settled",
+          "priceCentsPerUnit": 467,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 188000,
+          "dryingFeeCents": 0,
+          "receipt": {
+            "grossCents": 188000,
+            "dryingFeeCents": 0,
+            "penaltyCents": 0,
+            "netCents": 188000,
+            "deliveredBu": 400,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0004",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "min_price",
+          "priceCentsPerUnit": 467,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 188000,
+          "receivableCents": 0,
+          "status": "settled",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "moisture": {
+        "day": 158,
+        "spotAtDelivery": 464,
+        "injected": {
+          "id": "L-FWD-MOISTURE",
+          "quantity": 400,
+          "moisturePct": 20,
+          "grade": "US No. 2"
+        },
+        "contract": {
+          "id": "FWD-0-120-0005",
+          "pricingVariant": null,
+          "status": "settled",
+          "priceCentsPerUnit": 517,
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "scaleShrinkQuantity": 0,
+          "moistureRejectedQuantity": 400,
+          "shortfallQuantity": 0,
+          "settlementCents": 0,
+          "dryingFeeCents": 0,
+          "receipt": {
+            "grossCents": 0,
+            "dryingFeeCents": 0,
+            "penaltyCents": 0,
+            "netCents": 0,
+            "deliveredBu": 0,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0005",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "forward",
+          "priceCentsPerUnit": 517,
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 0,
+          "receivableCents": 0,
+          "status": "settled",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "shortfall": {
+        "day": 160,
+        "spotAtDelivery": 470,
+        "injected": {
+          "id": "L-FWD-SHORTFALL",
+          "quantity": 200,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0006",
+          "pricingVariant": null,
+          "status": "defaulted",
+          "priceCentsPerUnit": 1246,
+          "deliveredQuantity": 194,
+          "grossDeliveredQuantity": 200,
+          "scaleShrinkQuantity": 6,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 400,
+          "settlementCents": -223536,
+          "dryingFeeCents": 1600,
+          "receipt": {
+            "grossCents": 707664,
+            "dryingFeeCents": 1600,
+            "penaltyCents": 465600,
+            "netCents": -223536,
+            "deliveredBu": 194,
+            "shortfallQuantity": 400
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0006",
+          "cropId": "soybean",
+          "buyer": "spot_elevator",
+          "pricingVariant": "forward",
+          "priceCentsPerUnit": 1246,
+          "deliveredQuantity": 194,
+          "grossDeliveredQuantity": 200,
+          "scaleShrinkQuantity": 6,
+          "dryingFeeCents": 1600,
+          "shortfallQuantity": 400,
+          "settlementCents": -223536,
+          "receivableCents": 0,
+          "status": "defaulted",
+          "enablingTool": "get_contract_terms"
+        }
+      },
+      "deferred_pay": {
+        "day": 162,
+        "spotAtDelivery": 465,
+        "injected": {
+          "id": "L-FWD-DEFERRED_PAY",
+          "quantity": 400,
+          "moisturePct": 14,
+          "grade": "US No. 1"
+        },
+        "contract": {
+          "id": "FWD-0-120-0007",
+          "pricingVariant": null,
+          "status": "pending_payment",
+          "priceCentsPerUnit": 495,
+          "deliveredQuantity": 373.27,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 26.730000000000018,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 152226,
+          "dryingFeeCents": 11880,
+          "receipt": {
+            "grossCents": 152226,
+            "dryingFeeCents": 11880,
+            "penaltyCents": 0,
+            "netCents": 152226,
+            "deliveredBu": 373.27,
+            "shortfallQuantity": 0
+          }
+        },
+        "settlementRow": {
+          "id": "FWD-0-120-0007",
+          "cropId": "corn",
+          "buyer": "spot_elevator",
+          "pricingVariant": "deferred_pay",
+          "priceCentsPerUnit": 495,
+          "deliveredQuantity": 373.27,
+          "grossDeliveredQuantity": 400,
+          "scaleShrinkQuantity": 26.730000000000018,
+          "dryingFeeCents": 11880,
+          "shortfallQuantity": 0,
+          "settlementCents": 152226,
+          "receivableCents": 152226,
+          "status": "pending_payment",
+          "enablingTool": "get_contract_terms"
+        }
+      }
+    },
+    "final": {
+      "day": 365,
+      "cashCents": 10696688,
+      "receivablesCents": 0,
+      "navTotal": 23053058,
+      "contracts": [
+        {
+          "id": "FWD-0-120-0001",
+          "type": "forward",
+          "pricingVariant": null,
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 517,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": null,
+          "htaPriced": null,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 206800
+        },
+        {
+          "id": "FWD-0-120-0002",
+          "type": "forward",
+          "pricingVariant": "hta",
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 474,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": null,
+          "htaPriced": true,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 190000
+        },
+        {
+          "id": "FWD-0-120-0003",
+          "type": "forward",
+          "pricingVariant": "basis",
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 495,
+          "basisCentsPerUnit": 20,
+          "maxMoisturePct": null,
+          "htaPriced": null,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 187600
+        },
+        {
+          "id": "FWD-0-120-0004",
+          "type": "forward",
+          "pricingVariant": "min_price",
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 467,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": null,
+          "htaPriced": null,
+          "deliveredQuantity": 400,
+          "grossDeliveredQuantity": 400,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 188000
+        },
+        {
+          "id": "FWD-0-120-0005",
+          "type": "forward",
+          "pricingVariant": null,
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 517,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": 16,
+          "htaPriced": null,
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "moistureRejectedQuantity": 400,
+          "shortfallQuantity": 0,
+          "settlementCents": 0
+        },
+        {
+          "id": "FWD-0-120-0006",
+          "type": "forward",
+          "pricingVariant": null,
+          "status": "defaulted",
+          "quantity": 600,
+          "priceCentsPerUnit": 1246,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": null,
+          "htaPriced": null,
+          "deliveredQuantity": 194,
+          "grossDeliveredQuantity": 200,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 400,
+          "settlementCents": -223536
+        },
+        {
+          "id": "FWD-0-120-0007",
+          "type": "deferred_pay",
+          "pricingVariant": null,
+          "status": "settled",
+          "quantity": 400,
+          "priceCentsPerUnit": 495,
+          "basisCentsPerUnit": null,
+          "maxMoisturePct": null,
+          "htaPriced": null,
+          "deliveredQuantity": 373.27,
+          "grossDeliveredQuantity": 400,
+          "moistureRejectedQuantity": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": 152226
+        }
+      ],
+      "buyerStanding": {
+        "score": 60,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 162,
+        "lastReason": "sale settled"
+      },
+      "contractPostings": [
+        {
+          "memo": "Basis lock fee FWD-0-120-0003",
+          "lines": [
+            {
+              "accountId": "professional_fees",
+              "direction": "debit",
+              "amountCents": 400
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 400
+            }
+          ]
+        },
+        {
+          "memo": "Min-price floor fee",
+          "lines": [
+            {
+              "accountId": "marketing",
+              "direction": "debit",
+              "amountCents": 2802
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 2802
+            }
+          ]
+        },
+        {
+          "memo": "HTA lock fee FWD-0-120-0002",
+          "lines": [
+            {
+              "accountId": "professional_fees",
+              "direction": "debit",
+              "amountCents": 1200
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 1200
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0001",
+          "lines": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 206800
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 206800
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0002",
+          "lines": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 190000
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 190000
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0003",
+          "lines": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 187600
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 187600
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0004",
+          "lines": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 188000
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 188000
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0006",
+          "lines": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 242064
+            },
+            {
+              "accountId": "storage",
+              "direction": "debit",
+              "amountCents": 1600
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 243664
+            }
+          ]
+        },
+        {
+          "memo": "Forward shortfall buyback settled BUYBACK-FWD-0-120-0006: FWD-0-120-0006",
+          "lines": [
+            {
+              "accountId": "marketing",
+              "direction": "debit",
+              "amountCents": 465600
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 465600
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0007",
+          "lines": [
+            {
+              "accountId": "receivables",
+              "direction": "debit",
+              "amountCents": 150230
+            },
+            {
+              "accountId": "storage",
+              "direction": "debit",
+              "amountCents": 11880
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 162110
+            }
+          ]
+        },
+        {
+          "memo": "Forward contract delivery: FWD-0-120-0007",
+          "lines": [
+            {
+              "accountId": "receivables",
+              "direction": "debit",
+              "amountCents": 1996
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 1996
+            }
+          ]
+        }
+      ],
+      "noticesAdded": [
+        {
+          "code": "CONTRACT_DEFAULT",
+          "message": "Forward contract FWD-0-120-0006 short by 400 bu; buyback 465600c posted to payable BUYBACK-FWD-0-120-0006"
+        }
+      ]
+    }
+  }
+}

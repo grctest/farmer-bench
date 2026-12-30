@@ -1,35 +1,33 @@
-# Stage 2 — Best and worst relations and sale assignment
+# Stage 2 — Best and worst relations, sale assignment
 
-**Gate:** best relations = high standing, on-time delivery, conforming grain, early slots; worst = low standing, wet/docked grain, late delivery, lost slots. Standing must change the price/terms the buyer offers and a poor relationship must produce worse terms or refusals. The `neg-buyer-standard` profile must be selected for this counterparty and the sale tools must route to it.
-
-**Assessment: Functional with one bypass** — standing and slots are priced and bounded; the negotiated sale route bypasses two quality/gate checks (ELEV-H1).
+## Scope
+Verify standing changes price/terms offered, poor relations produce worse terms/refusals, and the buyer-owned negotiation profile is `neg-buyer-standard`.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| High standing → better price | `reputation.ts#reputationPriceMultiplier:103` (0.95–1.05), `#reputationTermsMultiplier:109` (0.9–1.1); `buyer-standing.ts#getBuyerStanding:153` blends reputation + delivery + regulator | source-verified |
-| Low standing → worse terms / refusal | `buyer-standing.ts#buyerStandingBlock:222` → `BUYER_SUSPENDED` with `appeal_contract_default` / `get_market_standing`; `reputationBand` blacklisted band | source-verified |
-| Late delivery penalized | `market-system.ts#DELIVERY_MISS_PENALTY_CENTS_PER_BU`; `buyer-standing.ts:179–186` derives miss penalty from persisted `delivery_miss:` funds; `settle_elevator` clears the marker after charging (logistics.ts:2043–2045) | source-verified |
-| Wet/docked grain | `settle_elevator` `assertLotSaleable` → `ELEVATOR_REJECTED` (logistics.ts:1473–1483); shrink/drying/dockage lines (`:1664–1914`) | source-verified |
-| Slot contention | `competitor-arena.ts#elevatorSlots:110–149`; `logistics.ts#competitorQueueBuForDay:283`; `SLOT_FULL`/`nextAvailableDay` (`:1365–1377`) | source-verified |
-| `neg-buyer-standard` selected | `catalog/data/negotiation/profiles.json:19–33` (buyer, 4 rounds, 1.5%/1%, 20%, 10%, 5 days); `openNegotiationTool.invoke` resolves profile by id/kind and forces `counterpartyId = elevator-staff` (`advanced-systems.ts:392–452`) | committed-artifact + source-verified |
-| Sale tools route to profile | `settle_negotiated_sale` uses session terms + band (`advanced-systems.ts:740–798`); `make_negotiation_offer` resolves profile from `session.counterpartyKind` (`:537–540`) | source-verified |
-| **Bypass** | `settleNegotiatedSaleTool.invoke` omits `assertLotSaleable` and `lienSaleStatusForLot` while `settle_elevator` includes both | source-verified → **ELEV-H1** |
-| Profile pairing leak | buyer profile can open with `subjectKind: input|lease` with no guard | source-verified → **ELEV-L4** |
+| Standing drives price: 0.95..1.05 band centered at 50 | `reputation.ts#reputationPriceMultiplier` | source-verified |
+| Standing drives terms: 1.0..1.1 band | `reputation.ts#reputationTermsMultiplier` | source-verified |
+| Score bounded 0..100, banded, blacklisted below 15 | `reputation.ts#REPUTATION_MIN_SCORE`, `#REPUTATION_MAX_SCORE`, `#reputationBand` | source-verified |
+| Sale adds standing (+1/+2) on the canonical buyer key | `reputation.ts#recordSaleReputation`, `buyer-standing.ts#recordBuyerSale` | source-verified |
+| Buyer sale path applies standing once via `counterpartyScore` | `market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Blacklisted buyer blocks sale | `buyer-standing.ts#buyerStandingBlock` → `BUYER_SUSPENDED` | source-verified |
+| `open_negotiation` selects `neg-buyer-standard` for `counterpartyKind: 'buyer'` and forces `elevator-staff` | `advanced-systems.ts#openNegotiationTool`, `negotiation/profiles.json` | source-verified |
+| `neg-buyer-standard` terms | `profiles.json`: 4 rounds, 1.5%/1%, 20% weight, 10% spread, 5-day expiry | source-verified |
+| Terms lookups are all reachable | `negotiation.ts#negotiationRelationshipFactor`, `#seededReservationPriceCents` | source-verified |
+| Only some terms published in observation | `advanced-systems-negotiation.ts#publicNegotiationSessions` | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `open_negotiation` (`schemaWithExtraArgs` with `reserve`; caller `fairPriceCents`/`relationshipScore`/`reserve` echoed in `ignoredArgs`), `make_negotiation_offer`, `get_negotiation_status`, `settle_negotiated_sale` (`priceCents` declared but ignored), `settle_elevator`, `get_elevator_matrix`.
-- **Registration / availability predicate:** `negotiationToolEntries = advancedSystemsToolEntries.filter(domain==='negotiation')` (`advanced-systems.ts:3104`); phase `*` for negotiation reads/verbs, `M/A/E` for `settle_elevator`.
-- **Handler:** as staged above; buyer opens force the staff id, read standing via `getBuyerStanding`, seed `seededReservationPriceCents` with relationship factor from `neg-buyer-standard`.
-- **Engine mutation:** negotiation sessions persisted under `state.negotiation.sessions`; elevator settlement consumes the lot, posts cash/dockage/queue and records buyer reputation via `recordBuyerSale`.
-- **Scheduler/Night caller:** `expireNegotiationSessions` (`negotiation.ts:700`) advances windows; `createCompetitorSystem` advances NPC slots.
-- **Persisted state & invariants:** sessions carry hidden `reservationPriceCents`/`runSeed` but `publicNegotiationSessions` (`advanced-systems-negotiation.ts:13`) redacts them; elevator settlement replay key persisted in `state.elevator.settlements` and guarded by `assertStateInvariants`.
-- **Observation/alert:** `negotiation_expiry` deadline with `get_negotiation_status` enabling tool (`observe-alerts.ts:802–817`); buyer staff standing in `get_reputation`; slots in `get_observation().sales.elevator`.
-- **Ledger/NAV settlement:** negotiated sale posts via `sellSpotLot`; elevator sale posts via `sellSpotLot` + dockage/queue entries; both feed `scoreFarmRun` NAV.
-- **Exact source symbols:** `reputationPriceMultiplier`, `reputationTermsMultiplier`, `getBuyerStanding`, `buyerStandingBlock`, `seededReservationPriceCents`, `negotiationRelationshipFactor`, `settleNegotiatedSaleTool`, `elevatorBuyerAlternatives`.
+- **Exposed:** `open_negotiation`, `make_negotiation_offer`, `settle_negotiated_sale`, `get_negotiation_status` are in `advancedSystemsToolEntries` (registry-visible).
+- **Reachable:** buyer profile selection needs only a catalog negotiation profile; `relationshipScore` comes from `getBuyerStanding` (persisted).
+- **Executed:** `createNegotiationSession` seeds hidden reservation from profile+score; `recordSaleReputation` moves the score after each sale.
+- **Effective:** score bidirectionally affects price (0.95–1.05x) and terms (1.0–1.1x); low score (<15) blocks the sale (refusal). Best relations (score 100) pay 1.05x; worst (0) 0.95x or suspended.
+- **Observable:** `get_reputation`, `buyerStaffView`, `get_negotiation_status` (score, band, factor, maxRounds, expiry, acceptedBand).
+- **Settled/durable:** standing persists in `state.reputation` (bounded); `assertStateInvariants` runs; standing survives ticks.
+- **Repeatable:** each settled sale adds standing again; no one-shot flag.
 
 ## Verdict
 
-Best/worst relations are real and consequential for the elevator outlet: standing moves price/terms, misses and wet/docked grain reduce cash, and slots are contested. The negotiated outlet honours standing and the band but skips the severe-moisture and lien gates (ELEV-H1), and buyer-profile pairing is unguarded (ELEV-L4). Fixes and regressions: [findings-and-fixes.md#elev-h1--high](findings-and-fixes.md#elev-h1--high), [#elev-l4--low](findings-and-fixes.md#elev-l4--low).
+**Functional.** The buyer's profile is `neg-buyer-standard`, standing changes both price and terms, and a poor relationship can suspend the buyer. Missing published concession/spread terms are recorded as `ELEV-M3`. A High gap: a negotiated buyer sale bypasses quality/lien gates (`ELEV-H1`).

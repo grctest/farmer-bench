@@ -1,45 +1,66 @@
 # Stage 11 — Failure modes and recovery
 
-**Result: fully functional.** Evidence: **source-verified** (no runtime probe). Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon (declared only).
+## Scope
 
-## Enumerated rejection paths
+Enumerate a non-empty field, insufficient cash, out-of-window prune/thin,
+repeated work in one year, a `NOT_BEARING` harvest, a low grade, a lien-blocked
+sale and a stale structure after removal. Verify each rejection is specific,
+non-destructive and recoverable, and that no failed action mints a lot or cash.
 
-| Case | Exact code | Source | Non-destructive / recovery |
-|---|---|---|---|
-| Non-empty field (annual stand / pond / enterpriseUse / energyUse) | `FIELD_OCCUPIED` | `establishBlock` 424–434 | No state returned; clear the occupying seam first. |
-| Existing block / same-year harvest or removal | `PRECONDITION_FAILED` | `establishBlock` 412–423 | Field-level markers persist; next year re-establish allowed. |
-| Insufficient cash (establish/prune/thin) | `INSUFFICIENT_FUNDS` | `establishBlock` 435–438; `pruneBlock` 540–542; `thinFruit` 592–594 | No ledger posting; earn cash or wait. |
-| Out-of-window prune | `PRECONDITION_FAILED` + `careWindowData {startDay:340,endDay:60,windowOpen:false,nextOpenDay:340}` | `pruneBlock` 524–526; tools registry 278–292 | Specific window disclosure; `end_day` to reach day 340. |
-| Out-of-window thin | `PRECONDITION_FAILED` + care window `{90,150}` | `thinFruit` 582–584; tools registry 333–354 | `nextOpenDay` disclosed; retry in window. |
-| Repeated work in one year/season | `PRECONDITION_FAILED` (`lastThinYearIndex`, `lastPruneSeasonStartYear`) | `thinFruit` 585–587; `pruneBlock` 533–535 | Next season/year reopens; no double charge. |
-| `thinFruit` non-finite / <0 / >100 | `VALIDATION_ERROR` | `thinFruit` 579–581 | Caller corrects `cropLoadPct`. |
-| Harvest while juvenile / establishment day | `NOT_BEARING` | `harvestBlock` 980–987 | `perennialBlockView.nextTool`/`nextHarvestYearIndex` guide the wait. |
-| Harvest twice in a year / duplicate lot | `ALREADY_HARVESTED` / `PRECONDITION_FAILED` + `reason: 'DUPLICATE_LOT'` | `harvestBlock` 975–999, 1001–1003; tools registry 408–417 | Next year harvest; no second lot minted. |
-| Low grade (`sample`) | Sale `QUALITY_REFUSED`; paid disposal is the only exit | `sellPerennialFruitLot` 1176–1181; `disposePerennialFruitLot` 1257–1318 | Positive: grade disclosure + `FRUIT_DISPOSAL_COST_CENTS` disposal; no cash mint at donation/processing/forced sale. |
-| Caller relabels sale basis as cooled | `INSTANT_SALE_ONLY` | `isFruitInstantSaleBasis` 323–328; sale 1171–1175 | Engine-owned basis at harvest; no caller input restores it. |
-| Flower bunch lot at fruit outlet | `FLOWER_BUNCH_ONLY` | `bushelOnlyLotBlock` 1161–1163 | Unit gate shared with grain paths. |
-| Lien-blocked sale / removal | `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` | sale 1182–1185; `removeBlock` 1351–1368; `lender.ts#lienSaleDecision` 856–870 | Enabling tool named; retry after release. |
-| Stale structure after removal | `UNKNOWN_STRUCTURE` (structure id in data) | `removeBlock` 1338–1350 | No zero-value ledger posting (comment 1342–1344); no second salvage. |
-| Owner hours over cap | `OWNER_HOURS_EXCEEDED` with `end_day` | tools registry `perennialCapacityGate` 42–64 | Next day resets `workedHoursToday`. |
-| Empty/no lot id on sale | `NO_SUCH_LOT` (PS-04: not a validation error) | sale 1164–1170 | Correct `lotId`/`lot_id` and retry. |
+## Design intent (docs)
 
-## Trace notes
+`lat.md/error-model.md` and `lat.md/crops.md` L146–150: rejections are specific
+codes; refused/targeted actions should not mutate state. `lat.md/invariants.md`
+L23 bounds block state.
 
-- Every engine handler returns either a replacement `FarmState` or a `code` with no state; the dispatcher commits only successful envelopes (`runner/dispatcher.ts#invokeToolCore` 1084+), so **no failed action posts cash or mints a lot**.
-- All handler codes are registered tool codes (`tools/tool-codes.ts#TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`) and classified non-harness, so a guard path is not scored as a harness fault.
-- Dispatcher idempotency (`invokeToolCore` 918–1070) keys on tool name + canonical args + phase + round + optional `callId`, so a retry with identical content replays the original result and cannot re-post a ledger entry.
-- `assertStateInvariants` (`invariants-extra.ts:530–547`) and `assertLedgerBalanced` run after each validated tick and on persisted reads, so a corrupt block/ledger fails at the phase boundary.
+## Trace — failure matrix
+
+| Failure | Entry point | Code | State change | Recovery / enabling tool |
+|---|---|---|---|---|
+| Non-empty field | `establishBlock` L407–430 | `PRECONDITION_FAILED` (existing block) or `FIELD_OCCUPIED` (crop/pond/enterprise/energy) | none; handler returns original state | inspect field; choose an empty field |
+| Insufficient cash | `establishBlock` L431–434; `pruneBlock` L537–540; `thinFruit` L588–594 | `INSUFFICIENT_FUNDS` | none | raise cash / use `borrow_operating_line` |
+| Out-of-window prune | `pruneBlock` L521–523 | `PRECONDITION_FAILED` + `expectedWindow`/`windowOpen`/`nextOpenDay` (registry L150–192) | none | wait for window (`nextOpenDay`) |
+| Out-of-window thin | `thinFruit` L582–584 | `PRECONDITION_FAILED` + window data | none | wait for days 90–150 |
+| Repeat prune in same season | `pruneBlock` L524–536 | `PRECONDITION_FAILED` | none | next season/opening day |
+| Repeat thin same year | `thinFruit` L585–587 | `PRECONDITION_FAILED` | none | next crop year |
+| Repeat harvest same year | `harvestBlock` L973–978, L989–998 | `ALREADY_HARVESTED` | none | next crop year |
+| Second harvest after block re-establish | field `lastPerennialHarvestYearIndex` | `ALREADY_HARVESTED` | none | next crop year |
+| `NOT_BEARING` harvest | `harvestBlock` L979–986 | `NOT_BEARING` | none | advance clock to bearing year/day |
+| Unknown crop/system | handler L212–226; `establishBlock` L404–406 | `UNKNOWN_PRODUCT` | none | read `get_perennial_profiles` |
+| Low grade sale | `sellPerennialFruitLot` L1176–1180 | `QUALITY_REFUSED` | none; lot retained | paid disposal via donation/processing/forced-sale (indirect — see F-01) |
+| Lien-blocked sale | `sellPerennialFruitLot` L1181–1184 | `SALE_REQUIRES_LIEN_RELEASE` | none | `pay_off_lien` / `release_lien` |
+| Lien-blocked removal | `removeBlock` L1351–1365 | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'pay_off_lien'` | none | release lien then retry |
+| Stale/missing structure on removal | `removeBlock` L1340–1350 | `UNKNOWN_STRUCTURE` | none | restore invariant/state; no cash posted |
+| Second removal | `removeBlock` L1329–1333 | `NO_PERENNIAL_BLOCK` | none | — |
+| Duplicate lot id | `harvestBlock` L1000–1003 | `DUPLICATE_LOT` → handler remaps to `PRECONDITION_FAILED` | none | resolve id collision |
+| Frost at harvest | `harvest_perennial_block` L407–435 | `FROST_BEFORE_COMPLETION` | none | wait for forecast/apply protection |
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Rejection is specific, non-destructive, recoverable | Source | Evidence |
 |---|---|---|
-| Exposed | ✓ | All rejection codes are provider-visible and registered. |
-| Reachable | ✓ | Each guard is reachable through a registered tool with state-derived predicates. |
-| Executed | ✓ | Handler branches run before any mutation; dispatcher commits only success. |
-| Effective | ✓ | No failed action changes cash, inventory, block state or NAV. |
-| Observable / recoverable | ✓ | Specific codes, windows, enabling tools and next-window disclosures. |
-| Settled / durable | ✓ | Invariants and ledger balance guard every tick. |
-| Repeatable / economical | ✓ | Retry paths work; guard paths fail safely. |
+| Non-empty / occupied field | L407–430 | source-verified |
+| Insufficient funds (3 paid actions) | L431–434; L537–540; L588–594 | source-verified |
+| Out-of-window prune + window disclosure | L521–523; registry L150–192 | source-verified |
+| Out-of-window thin | L582–584 | source-verified |
+| Repeat work guards | L524–536; L585–587; L973–978, L989–998 | source-verified |
+| `NOT_BEARING` gate | L979–986 | source-verified |
+| Low-grade/lien sale gates | L1176–1184 | source-verified |
+| Stale structure / second removal | L1340–1350; L1329–1333 | source-verified |
+| Handler failure returns original state | registry L231–239; L304–359; L436–446 | source-verified |
+| No failed action mints a lot or cash | all failure branches return `{state}` unchanged | source-verified |
 
-No Finding in this stage. PS-03 (lien gate on refused-lot disposal) and PS-04 (missing required lot id) are cross-cutting and tracked in stages 8/10 and [findings-and-fixes.md](findings-and-fixes.md).
+## Gate checklist
+
+- Failure specificity: PASS — named codes with window/enabling fields.
+- Non-destructive: PASS — handlers return original state.
+- Recoverable: PASS (except F-01: refused lot disposal is indirect and the lot
+  keeps positive NAV until disposed).
+- Money-mint check: PASS — no failed action posts ledger entries.
+
+## Outcome
+
+**Functional** for failure modes; the refused-lot recovery path is indirect and
+paired with F-01 (positive NAV + no direct disposal tool). Evidence class:
+`source-verified`. Runtime: not re-probed.
+

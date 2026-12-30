@@ -27,6 +27,8 @@ export interface WaterCellInput {
   readonly hours?: number;
   /** Oracle `drainageRetentionFactor` (0..0.9) held back from gravity drainage. */
   readonly drainageRetentionFactor?: number;
+  /** Oracle hourly gravity-drainage capacity (mm/h); defaults to sand (90). */
+  readonly drainageRateMmPerHour?: number;
   /** Oracle infiltration capacity for the event; defaults to the 50 mm cap. */
   readonly infiltrationCapacityMm?: number;
   /** Oracle tile drainage request for the event (mm). */
@@ -69,7 +71,11 @@ export function waterCellTick(input: WaterCellInput): WaterCellResult {
     0,
     input.waterMm + infiltrated - input.fieldCapacityMm,
   );
-  const gravityDrainage = excessWaterMm * (1 - retention) * hoursScale;
+  const drainageRate = input.drainageRateMmPerHour ?? 90;
+  const drainageFactor =
+    hours === undefined ? 1 : 0.35 + 0.65 * Math.min(1, drainageRate / 90);
+  const gravityDrainage =
+    excessWaterMm * (1 - retention) * hoursScale * drainageFactor;
   const tileFloorMm =
     input.wiltingPointMm + 0.6 * (input.fieldCapacityMm - input.wiltingPointMm);
   const tileAvailableMm = Math.max(

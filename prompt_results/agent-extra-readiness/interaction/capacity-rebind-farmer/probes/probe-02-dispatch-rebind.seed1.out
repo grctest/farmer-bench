@@ -1,0 +1,284 @@
+{
+  "seed": "1",
+  "hireOnly": {
+    "hireCode": "OK",
+    "capacityAfterHire": {
+      "phase": "morning",
+      "crew": 2,
+      "machines": 10,
+      "crewHours": 10.8,
+      "schedulableCrew": 2,
+      "schedulableMachines": 10,
+      "bindableCrew": 2,
+      "overheadReserveHours": 1.86
+    },
+    "activateWithOwner": "OK",
+    "activateBareHand": {
+      "code": "REGULATORY_BLOCK",
+      "data": {
+        "id": "WO-002",
+        "workerId": "W-1",
+        "operation": "till",
+        "required": "equipment_training",
+        "enablingTool": "manage_workforce",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      }
+    },
+    "specialtyCode": "OK",
+    "activateAfterSpecialty": {
+      "code": "REGULATORY_BLOCK",
+      "data": {
+        "id": "WO-002",
+        "workerId": "W-1",
+        "operation": "till",
+        "required": "equipment_training",
+        "enablingTool": "manage_workforce",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      }
+    }
+  },
+  "expandedPrep": [
+    [
+      "hire_worker",
+      "OK"
+    ],
+    [
+      "specialty",
+      "OK"
+    ],
+    [
+      "certify",
+      "OK"
+    ],
+    [
+      "buy_ppe:gloves",
+      "OK"
+    ],
+    [
+      "buy_ppe:hearing",
+      "OK"
+    ],
+    [
+      "buy_machine:tractor300",
+      "OK"
+    ],
+    [
+      "buy_machine:subsoiler",
+      "OK"
+    ],
+    [
+      "configure:tractor150",
+      "OK"
+    ],
+    [
+      "configure:tractor300",
+      "OK"
+    ]
+  ],
+  "buyOnlyPrep": [
+    [
+      "buy_machine:roller",
+      "OK"
+    ],
+    [
+      "configure:utility_tractor_75",
+      "OK"
+    ]
+  ],
+  "baselineWindow": {
+    "label": "baseline",
+    "capacityBefore": {
+      "phase": "morning",
+      "crew": 1,
+      "machines": 10,
+      "crewHours": 6,
+      "schedulableCrew": 1,
+      "schedulableMachines": 10,
+      "bindableCrew": 1,
+      "overheadReserveHours": 1.36
+    },
+    "activations": [
+      {
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "code": "OK"
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "code": "MACHINE_BUSY"
+      }
+    ],
+    "beforeEnd": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "active",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "progressPct": 0
+      },
+      {
+        "id": "WO-002",
+        "operation": "till",
+        "status": "proposed",
+        "machineId": null,
+        "operatorId": null,
+        "progressPct": 0
+      }
+    ],
+    "endCode": "OK",
+    "afterEnd": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "paused_operator",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "progressPct": 72.1
+      },
+      {
+        "id": "WO-002",
+        "operation": "till",
+        "status": "proposed",
+        "machineId": null,
+        "operatorId": null,
+        "progressPct": 0
+      }
+    ],
+    "dispatchedOrders": 1,
+    "progressedOrders": 1
+  },
+  "buyOnlyWindow": {
+    "label": "buy-only",
+    "capacityBefore": {
+      "phase": "morning",
+      "crew": 1,
+      "machines": 11,
+      "crewHours": 6,
+      "schedulableCrew": 1,
+      "schedulableMachines": 11,
+      "bindableCrew": 1,
+      "overheadReserveHours": 1.41
+    },
+    "activations": [
+      {
+        "machineId": "utility_tractor_75",
+        "operatorId": "W-owner",
+        "code": "OK"
+      },
+      {
+        "machineId": "utility_tractor_75",
+        "operatorId": "W-owner",
+        "code": "MACHINE_BUSY"
+      }
+    ],
+    "beforeEnd": [
+      {
+        "id": "WO-001",
+        "operation": "roll",
+        "status": "active",
+        "machineId": "utility_tractor_75",
+        "operatorId": "W-owner",
+        "progressPct": 0
+      },
+      {
+        "id": "WO-002",
+        "operation": "roll",
+        "status": "proposed",
+        "machineId": null,
+        "operatorId": null,
+        "progressPct": 0
+      }
+    ],
+    "endCode": "OK",
+    "afterEnd": [
+      {
+        "id": "WO-001",
+        "operation": "roll",
+        "status": "active",
+        "machineId": "utility_tractor_75",
+        "operatorId": "W-owner",
+        "progressPct": 86.4
+      },
+      {
+        "id": "WO-002",
+        "operation": "roll",
+        "status": "proposed",
+        "machineId": null,
+        "operatorId": null,
+        "progressPct": 0
+      }
+    ],
+    "dispatchedOrders": 1,
+    "progressedOrders": 1
+  },
+  "expandedWindow": {
+    "label": "hire+cert+ppe+buy",
+    "capacityBefore": {
+      "phase": "morning",
+      "crew": 2,
+      "machines": 12,
+      "crewHours": 12,
+      "schedulableCrew": 2,
+      "schedulableMachines": 12,
+      "bindableCrew": 2,
+      "overheadReserveHours": 1.96
+    },
+    "activations": [
+      {
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "code": "OK"
+      },
+      {
+        "machineId": "M-1",
+        "operatorId": "W-1",
+        "code": "OK"
+      }
+    ],
+    "beforeEnd": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "active",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "progressPct": 0
+      },
+      {
+        "id": "WO-002",
+        "operation": "till",
+        "status": "active",
+        "machineId": "M-1",
+        "operatorId": "W-1",
+        "progressPct": 0
+      }
+    ],
+    "endCode": "OK",
+    "afterEnd": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "paused_operator",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "progressPct": 72.1
+      },
+      {
+        "id": "WO-002",
+        "operation": "till",
+        "status": "active",
+        "machineId": "M-1",
+        "operatorId": "W-1",
+        "progressPct": 72.3
+      }
+    ],
+    "dispatchedOrders": 2,
+    "progressedOrders": 2
+  }
+}

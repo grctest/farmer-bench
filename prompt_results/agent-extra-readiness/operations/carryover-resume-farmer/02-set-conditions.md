@@ -1,57 +1,65 @@
-# Stage 2 — Set conditions: does `setResumeConditions` record inspectable gates?
+# 2. Set conditions — does `setResumeConditions` record inspectable gates?
 
-**Verdict: persistence WORKS; the provider-facing encoding is BROKEN.** Once a gate is set it
-survives in state, is read back by observation and reads, and is re-checked before resume. But
-the schema advertised to the agent lists camelCase aliases the handler rejects and omits two of
-the six valid gates.
+**Verdict: works, with a small validation gap.** The gate is stored on the
+persisted work order, survives trips through the observation, and is cleared by
+`action: clear`.
 
-## Design intent
+## What the design says
 
-`lat.md/scheduler.md#Carry-over and resume` documents `ResumeConditions` as a **closed set** —
-`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max`,
-`lightning_clear` — with unknown keys rejected. `lat.md/tool-domains.md#Schema fallbacks` says
-generated schemas expose one key per alias pair and are checked against handler reads.
+`lat.md/scheduler.md#Carry-over and resume` describes
+`src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions` and
+`src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` as encoding
+"why an order can restart". `ResumeConditions` is documented as a closed set:
+`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`,
+`smoke_index_max` and `lightning_clear`, with unknown keys rejected and numeric
+keys bounded to agronomic ranges.
 
-## What works (source-verified)
+## What the code does
 
-- `carry-over.ts#setResumeConditions` (201–206) calls `parseResumeConditions` (154–198) and writes
-  `order.resumeConditions`; `clearResumeConditions` (209–214) removes them.
-- `parseResumeConditions` validates the six closed keys, enforces agronomic ranges
-  (`min_soil_temp` −50..50, `max_soil_moisture` 0..1000, `wind_below` 0..100,
-  `no_rain_next_ticks` 0..365, `smoke_index_max` 0..100) and requires `lightning_clear` to be a
-  boolean. Unknown keys throw rather than being silently ignored.
-- Live caller: `tools/registry/scheduler.ts#set_resume_conditions` (1250–1307) resolves the order
-  by id, calls `setResumeConditions` / `clearResumeConditions` (1286–1288), catches errors into
-  `VALIDATION_ERROR` (1284–1295), commits a replacement `state` (1296–1305) and returns
-  `resumeConditions` for read-back. `tools/input-schema-fallbacks.json` registers the tool's keys
-  `["action","conditions","workOrderId","work_order_id"]`.
-- Persistence chain: `WorkOrderState.resumeConditions` (`work-orders.ts:521–522`) →
-  `resumeWorkOrder` (837–862) does *not* clear gates → `observe-views.ts:4849–4851` and
-  `get_work_orders` project them back to the agent.
+- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` registers
+  `set_resume_conditions` (phase `M/A/E`) at order 44.
+- The handler calls `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`
+  (or `#clearResumeConditions` for `action: 'clear'`) and writes the returned
+  order back into `state.workOrders`.
+- `#parseResumeConditions` rejects unknown keys
+  (`RangeError: unsupported resume condition: …`), requires `lightning_clear` to
+  be a boolean, requires finite numbers for the rest, and range-checks
+  `min_soil_temp` (`-50..50`), `max_soil_moisture` (`0..1000`), `wind_below`
+  (`0..100`), `no_rain_next_ticks` (`0..365`) and `smoke_index_max` (`0..100`).
+- `setResumeConditions` replaces any previous gate object
+  (`{ ...order, resumeConditions: parsed }`); `clearResumeConditions` deletes the
+  field and returns the original reference if absent.
 
-## What is broken or missing
+## Probe evidence — `runtime-probed (dispatcher)`
 
-- **F3 (medium):** `input-schema-fallbacks.ts#toolArgSchema.conditions` (1744–1757) publishes
-  `minSoilTemp`, `maxSoilMoisture`, `windBelow`, `noRainNextTicks` as valid properties, but
-  `parseResumeConditions` rejects every camelCase key with `RangeError('unsupported resume
-  condition: …')` (carry-over.ts:159–162). The tool returns `VALIDATION_ERROR` even though the
-  agent followed its own schema.
-- The same schema omits `smoke_index_max` and `lightning_clear`, and the tool description at
-  `registry/scheduler.ts:1254–1255` lists only four gates. An agent cannot discover two of the
-  six documented gates through the public surface (it could guess the exact snake_case key,
-  since `additionalProperties: true`).
-- There is no per-order `resumeConditions` view that explains *why* a gate is currently unmet;
-  `get_action_capacity#pausedOrders` only emits `predictedClearTick` (registry/scheduler.ts:256).
+`probes/probe-orientation-conditions.seed1.out`:
 
-## How to fix
+- Setting `{min_soil_temp: 99}` returns
+  `VALIDATION_ERROR: "resume condition min_soil_temp is outside its valid range"`
+  (the out-of-range rejection is real).
+- Setting `{min_soil_temp: 50, wind_below: 0.5}` returns `OK` with the gate echoed
+  as `gateEcho`, and the same object appears on the work-order row:
+  `"resumeConditions": {"min_soil_temp": 50, "wind_below": 0.5}`.
+- After `action: 'clear'`, `get_work_order_resume` flips from
+  `action: "hold"` to `action: "resume"`.
 
-- Make `input-schema-fallbacks.ts#toolArgSchema.conditions.properties` mirror
-  `carry-over.ts#RESUME_CONDITION_KEYS` exactly (six snake_case keys), remove the camelCase
-  aliases or normalize nested `conditions` keys in `normalizeToolArgKeys`.
-- Update the `set_resume_conditions` description to name all six gates; keep the handler's
-  `VALIDATION_ERROR` catch as a defense (it is the fix for the prior harness-error finding).
+## Gaps found here
 
-## Evidence labels
-
-source-verified (handler, parser, schema, call chain); committed-artifact for the generated
-schema JSON; no runtime probe.
+1. **No paused-status guard.** The handler writes gates onto any found order,
+   including `proposed`/`queued`/`active` orders (seen while exploring: a
+   `proposed` order accepted `set_resume_conditions`). That is harmless today
+   because only the paused re-validation reads the gate, but it means the tool
+   can mislead an agent into thinking it configured a safeguard that is never
+   consulted. Fix: return `VALIDATION_ERROR` unless `isPaused(order)`.
+2. **Provider schema promotes irrelevant keys and hides the gate vocabulary.**
+   `src/farmbench/tools/input-schema-fallbacks.ts` derives
+   `set_resume_conditions`'s schema from the fallback inventory; the advertised
+   properties are `conditions`, `work_order_id`, `order_id`, `action` mixed with
+   unrelated keys (`soilTempC`, `soilMoistureMm`, `maxRatio`, `tempC`, …).
+   `smoke_index_max` and `lightning_clear` are not named in the description even
+   though the parser accepts them. Fix: declare a hand-written closed
+   `inputSchema` for `set_resume_conditions` listing the six condition keys and
+   `action: clear`.
+3. The doc comment on `setResumeConditions` says it "attaches resume gates to a
+   work order", while the tool description says "paused work order" — align the
+   guard with the description (see gap 1).

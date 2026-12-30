@@ -1,40 +1,42 @@
 # Stage 11 — Death, disposal and disease failure
 
-**Verdict: functional for the disposal and sale gates; the copper "exactly once" guarantee is weakened by SHEEP-08.**
+Evidence class: `source-verified` (2026-12-28). Verdict: **Fully functional (source)**.
 
-Context: seed `farmbench`, ruleset `realism_v1`, detail `individual`, opening `standard`, horizon 365 days. No runtime probe.
+## What is expected
+
+Lifespan 2,190 days, but copper toxicity can kill up to 20% of a flock, and flystrike/disease/lameness can end a ewe. Death removes the animal from inventory and saleable output; `assertStateInvariants` prevents a dead animal being sold or counted in the flock; rejection codes are specific and non-destructive; a diseased, toxic or withdrawn animal cannot be rerouted through another outlet to bypass `livestockSaleGate`; a copper-toxicity event applies mortality, vet cost and withdrawal exactly once.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Nightly mortality is settled by `settleMortality` with integer head loss and carried debt | source-verified | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `livestock-tick.ts:1555-1581` |
-| Head and book value are removed together on loss (`removeHeadAndValue`, mortality write-down) | source-verified | `src/farmbench/engine/livestock-value.ts`; `livestock-health.ts:340-346` |
-| Copper poisoning removes head, scales herd value to survivors and marks dead individuals | source-verified | `src/farmbench/engine/livestock-nutrition.ts:781-903` |
-| A dead animal is refused at every sale outlet | source-verified | `livestock-sale-gate.ts:668-685`; `registry-livestock.ts:2849-2870`; code `DEADSTOCK_NOT_SALEABLE` |
-| Undisposed dead stock compounds toward a cap and raises outbreak risk | source-verified | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`; `#DISPOSAL_COMPOUND_CAP_CENTS`; `#DISPOSAL_COMPOUND_PATHOGEN` |
-| A paid disposal retires the dead rows so the deadstock gate clears | source-verified | `lat.md/livestock-systems.md` §Welfare and husbandry; `src/farmbench/tools/registry/animal-care.ts` dispose path |
-| Disease can end a ewe through health, clinical sickness and the `lame_ewe` cull class | source-verified | `livestock-health.ts:37-97`; `livestock-cohorts.ts:1679-1712` |
-| Invariants bound herd reserves and health | source-verified | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` |
-| Copper death/withdrawal suite | committed-artifact | `tests/unit/engine/chunk-t6-copper.test.ts`; `tests/unit/engine/copper-herd-projection.test.ts` |
+| Gate | Observation | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `husbandry_task action=dispose` (render/compost); `manage_livestock action=depopulate`; `euthanize_livestock`; predator controls | `animal-care.ts`; `registry-livestock.ts` | source-verified |
+| Reachable | `dispose` requires a recorded death and a valid method; dead stock not saleable | `animal-care.ts` ~680–780 | source-verified |
+| Executed | Night `settleMortality` applies integer head loss and writes off book value (no minting) | `livestock-tick-helpers.ts#settleMortality`; `livestock-tick.ts` | source-verified |
+| Executed | `applyCopperPoisoning` removes `deathsHead` immediately and reduces `valueCents` proportionally; per-animal path marks deaths `status:'dead'` | `livestock-nutrition.ts` ~790–900 | source-verified |
+| Executed | `applyNightlyCopperDose` settles a persisted daily dose stamp once (`copperDoseStampKey`); the feed handler also prevents double dose | `livestock-tick.ts:1968`; `registry-livestock.ts` ~760 | source-verified |
+| Executed | `livestockSaleGate` refuses `DEADSTOCK_NOT_SALEABLE` when any dead individual exists; `CLINICAL_SICK` refuses first | `livestock-sale-gate.ts:521,740` | source-verified |
+| Executed | Disease: `advanceHerdDisease` seeds severity/quarantine on Night; `herdQuarantined` blocks movement and sale; `clearHerdDisease` via vet visit | `livestock-disease.ts:220`; `call-vet.ts` | source-verified |
+| Effective | Dead stock leaves the herd `head`/`individuals`, so it is excluded from production, manure and NAV | `settleMortality`; `applyCopperPoisoning` | source-verified |
+| Observable | Observation publishes disease, quarantine, clinical sickness, deadstock and disposal deadline alerts | `buildObservation`; `observe-alerts.ts` | source-verified |
+| Settled | Mortality write-off (`livestockWriteOffEntries`) and copper vet ledger post once; `scoreFarmRun` sums the reduced herd value | `livestock-value.ts`; `ledger.ts` | source-verified |
+| Durable | `assertStateInvariants` / `assertLivestock` validate herd head, deadstock, disease, withdrawals; a dead animal cannot appear live after tick | `invariants-livestock.ts:514` | source-verified |
+| Repeatable | Guard paths fail safely: sale refused mid-withdrawal or with dead stock; recovery via disposal/vet restores saleability | `livestock-sale-gate.ts` | source-verified |
 
-## End-to-end trace
+## One-outlet bypass check
 
-- **Exposed.** `manage_livestock action:depopulate`, `husbandry_task task:dispose`, `manage_predation disposal` (when the seam exists), `cull_livestock`.
-- **Reachable.** A herd with dead stock or disease; cash for disposal.
-- **Executed.** Night mortality → head/value removal → dead individual rows / death movement → disposal task or renderer → gate clears.
-- **Effective.** A dead animal cannot be sold or counted in saleable output; an undisposed carcass raises disease introduction risk.
-- **Observable and recoverable.** `DEADSTOCK_NOT_SALEABLE` names disposal, the compounding preview and pathogen risk are published.
-- **Settled and durable.** Death movements and write-offs post through the shared ledger; a retry cannot double-post a disposal once-key.
-- **Repeatable and economical.** Each new death opens a new disposal duty.
+Every sheep exit — `manage_livestock sell`, `cull_livestock`, `send_to_processing`, `sell_product` — routes through `livestockSaleGate`/`saleGateForHerd` and/or a lot gate. There is no alternate handler that removes head on a diseased, toxic, withdrawn or dead animal without the gate. The gate checks clinical sickness before anything else so a caller label cannot clear it.
+
+## Copper once-only settlement
+
+- Dose is stamped with `copperDoseStampKey(lotId, yearIndex, day)`, so re-running the same day does not re-apply deaths/vet cost.
+- The feed handler posts the vet ledger (`veterinary` 5,000 + 750×head) once and writes the `TreatmentRecord`.
+- The Night `applyNightlyCopperDose` applies the persisted stamp when the dose came through the mineral-reserve path (no second ledger beyond the handler's).
 
 ## Findings
 
-- **SHEEP-08 (Medium) crosses into this stage:** the nightly copper dose can apply again on a later day from the same mineral reserve, so a copper-toxicity event is not guaranteed exactly once. It is stamped once per lot/year/day, so a same-day replay is safe, but a new day re-applies mortality, health loss and a fresh 112-tick withdrawal with no new dose or vet charge.
-- **SHEEP-01 (High) also lands here:** the 2,190-day normal lifespan is advisory only because the flock never acquires an age, so a ewe can never die of old age through the cull class.
+None open in this stage.
 
-### Verified safe failures
+## Required verification
 
-- A fatal event removes head and books the write-off through the same ledger path; a sale of the remaining head re-quotes from the reduced herd.
-- The sale gate checks clinical sickness, quarantine, material-vector episodes, withdrawal and deadstock in a fixed order, and a refusal leaves cash and head unchanged (the evasion fine is the only posting, and it is once-keyed).
-- A dead individual in a mixed flock yields `DEADSTOCK_NOT_SALEABLE` for a whole-herd sale; partial sales must scope to live ids and are checked against the tracked ids.
+A fixed-seed probe should confirm: (a) a copper dose kills floor(head×severity×0.2) sheep and writes off their value once; (b) an immediate sale is refused with `WITHDRAWAL_BLOCKED` and the animal cannot be routed through `cull_livestock`; (c) `dispose` clears the deadstock gate; (d) `assertStateInvariants` passes after the death and withdrawal.

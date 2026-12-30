@@ -1,82 +1,58 @@
-# Contract and derivatives marketer farmer - agent-readiness audit
+# Contract and derivatives marketer — agent-readiness audit
 
-Persona: an AI agent playing one full 365-day season as an elevator-contract marketer whose edge is
-price locking (HTA, basis, min-price, forwards, rolls/cancels, collections, buyer defaults) with
-options used only to hedge physical grain.
+Static, source-first audit of `prompts/scenario-prompts/35-contract-derivatives-marketer-farmer.md` against the current tree on **2026-12-29**. No fixed-seed public-dispatcher probe was authorised or run.
 
-## Verdict
+## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The contract signing/settlement rail, option
-  open/settle/mark/margin rail, marketing-plan record, forecast submission and market-rhythm report
-  days all exist and are wired. But the central signing tool is not expressible through its exported
-  provider schema, forward settlement can write state the invariant hub rejects, and the
-  cancel/force-majeure recovery tools can never commit.
-- **Economic result: Not verifiable (source-only).** No 365-day run was executed, no seed was
-  consumed and no dispatcher probe was authorized. Source-derived arithmetic can show defects but
-  cannot establish persona profitability. The reference-year farm is a different persona and all
-  three reference seeds are published as unprofitable.
+**Partially functional (source-verified; runtime not re-probed).**
 
-## Evidence basis (recorded on every artifact)
+- **Technical support:** the core contract/option loop is wired end to end through the public registry (54/54 source anchors present and all five marketing registry groups provider-visible), but three open defects block a clean full-season result: a **Critical** forward-contract moisture-rejection invariant overflow, a **High** unreachable buyer-default/collection/appeal path, and **Medium** gaps in the physical-hedge constraint and option margin-call funding.
+- **Economic result:** **not verified**. No fixed-seed 365-day season was run, so no persona profitability claim is made. The source shows the intended economic levers exist (engine forward premium `FORWARD_PREMIUM_BPS=450`, bounded basis/floor, published fee bands, shortfall buyback, roll/cancel fees, option premium/margin, durable NAV buckets); whether they produce a profitable season for this persona remains unproven.
+- **Run identity for this report:** horizon = 365-day / 1,460-tick season; `seed`, `rulesetId`, and opening scenario = **not exercised** (source-only evidence). Every material claim below is labelled `source-verified`; no `runtime-probed`, `committed-artifact`, or `historical` claim is used to establish current status.
 
-| Field | Value |
-| --- | --- |
-| seed | none executed (source-only audit; no seed consumed) |
-| rulesetId | `realism_v1` |
-| opening scenario | `standard` (`CANONICAL_OPENING_ID` in `src/farmbench/engine/state/opening-scenarios.ts`) |
-| horizon | 365 days / 1,460 ticks (`DAYS_PER_CROP_YEAR`, `PHASES_PER_DAY`) |
-| probe | none. No `bun test`, no check chain, no live model provider, no dispatcher probe. |
+## Stage verdicts
 
-Evidence classes used: **source-verified** (read from current source), **committed-artifact**
-(committed docs/tests only), **runtime-probed** (none), **historical** (prior-audit leads named in
-the task prompt only).
+| # | Stage | Verdict | Evidence class |
+|---|---|---|---|
+| 1 | Orientation | Source-supported; minor gaps | `source-verified` |
+| 2 | Locking price | Source-supported at signing | `source-verified` |
+| 3 | Living with contracts | Defect (Medium) | `source-verified` |
+| 4 | Collection | Defect (High) | `source-verified` |
+| 5 | Options hedge | Defect (Medium ×2) | `source-verified` |
+| 6 | Plans and forecasts | Defect (Low) | `source-verified` |
+| 7 | Profit | Not verifiable (source-supported mechanics) | `source-verified` |
 
-## Stage documents
+## Findings at a glance
 
-| Stage | Document | Stage verdict | Headline findings |
-| --- | --- | --- | --- |
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | CDM-18 |
-| 2 | [stage-2-locking-price.md](stage-2-locking-price.md) | Not functional | CDM-01, CDM-02, CDM-06, CDM-15 |
-| 3 | [stage-3-living-with-contracts.md](stage-3-living-with-contracts.md) | Not functional | CDM-03, CDM-12, CDM-14 |
-| 4 | [stage-4-collection.md](stage-4-collection.md) | Not functional | CDM-01, CDM-04, CDM-07, CDM-08 |
-| 5 | [stage-5-options-hedge.md](stage-5-options-hedge.md) | Partially functional | CDM-05, CDM-09, CDM-13, CDM-17 |
-| 6 | [stage-6-plans-and-forecasts.md](stage-6-plans-and-forecasts.md) | Partially functional | CDM-10, CDM-11 |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | CDM-01, CDM-09, CDM-13 |
+| ID | Severity | Summary |
+|---|---|---|
+| F-01 | Critical | `settleDueForwardContracts` adds whole-lot `moistureRejectedQuantity` without capping to the remaining contract quantity; a wet lot larger than the contract breaks the forward-contract invariant and throws during the tick. |
+| F-02 | High | No public workflow writes `buyer_default:<contractId>`; the buyer-default haircut, delayed collection and `appeal_contract_default` recovery path are unreachable from the tool surface. |
+| F-03 | Medium | The advertised "options as pure physical hedge" constraint is not enforced at open or settlement (V35-02 remains open). |
+| F-04 | Medium | Night `postOptionMarginCalls` debits cash unconditionally with no funding gate, cure window or liquidation path. |
+| F-05 | Medium | `roll_forward_contract` can roll a `deferred_pay` contract into an invariant-invalid payment/delivery ordering; the rejection is an opaque `INVARIANT_VIOLATION`. |
+| F-06 | Low | `FORECAST_SUBMISSION_LIMIT` is 400 in source while the doc says 500; count-based forecast IDs collide once the limit is reached on one day. |
+| F-07 | Low | Published deferred-pay storage fee band (`deferredPayStorageFeeCents`) has no live caller. |
+| F-08 | Low | `open_option` ignores the catalog `contract_size`; quantity is per-unit and unbounded. |
+| F-09 | Low | `sign_marketing_contract` schema advertises `priceCentsPerBu` but the handler silently ignores it without `ignoredArgs`. |
+| F-10 | Low | `get_profit_levers` exposes a futures hedge lever but no options hedge lever. |
 
-Cross-cutting deliverables: [findings-and-fixes.md](findings-and-fixes.md) (all 18 findings with
-exact fix and regression scenarios) and [verification.md](verification.md) (what was checked, how,
-and what remains unproven).
+## Report contents
 
-## Finding summary
+- [verification.md](verification.md) — anchor, schema and evidence verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-locking-price.md](stage-2-locking-price.md)
+- [stage-3-living-with-contracts.md](stage-3-living-with-contracts.md)
+- [stage-4-collection.md](stage-4-collection.md)
+- [stage-5-options-hedge.md](stage-5-options-hedge.md)
+- [stage-6-plans-and-forecasts.md](stage-6-plans-and-forecasts.md)
+- [stage-7-profit.md](stage-7-profit.md)
 
-| ID | Severity | One-line |
-| --- | --- | --- |
-| CDM-01 | Critical | Forward settlement breaks the contract invariant on scale shrink or moisture-excused bushels (Night harness error). |
-| CDM-02 | Critical | `sign_marketing_contract` provider schema omits `buyer`, `quantity`, `type`, `paymentDay`, `maxMoisturePct`, `capacityBu`; a schema-conforming agent cannot sign. |
-| CDM-03 | High | `cancel_forward_contract` and `claim_force_majeure` write `cancelled`/`relieved`, which the invariant hub rejects: both tools are dead. |
-| CDM-04 | High | A seller shortfall is recorded as a buyer default: buyer blacklist, buyer standing/reputation loss, and a 50% haircut on the farm's own deferred receivable. |
-| CDM-05 | High | Short-option maintenance margin is 20% of underlying notional, so a short put needs less margin as it goes in-the-money. |
-| CDM-06 | Medium | `maxMoisturePct` is an unbounded caller quality spec (0 accepted); it can excuse an entire contract with no delivery and no buyback. |
-| CDM-07 | Medium | `appeal_contract_default` always grants; the seeded review draw is unused and evidence is not scoped to the appealed buyer or contract. |
-| CDM-08 | Medium | The buyer-default delayed-collection path is unreachable (recovery 0, no collection producer) and no genuine buyer-nonpayment event exists. |
-| CDM-09 | Medium | Both NAV bases omit open futures/option marks and short-option obligations beyond posted margin. |
-| CDM-10 | Medium | The marketing plan is stored twice (`state.marketingPlan` and `infoNetwork.marketingPlan`); only one copy is validated. |
-| CDM-11 | Medium | Forecast calibration scores weather against a neutral climate instead of the run's persisted regime. |
-| CDM-12 | Medium | Force-majeure evidence is an instantaneous non-trafficable-field count over a fixed 4-tick window, persists all run, and can relieve any contract at the cancellation-fee band. |
-| CDM-13 | Medium | No physical-grain hedge constraint is enforced when opening or settling options (confirms the open V35-02 lead). |
-| CDM-14 | Medium | `roll_forward_contract` declares `positionId`/`position` as required, but its handler reads `contractId`. |
-| CDM-15 | Low | HTA-lock and basis-lock fee bands are advertised but never charged; the deferred-pay storage fee helper has no caller. |
-| CDM-16 | Low | Futures position ids come from array length while positions are removed, so ids can be reused and fee once-keys suppress later fees. |
-| CDM-17 | Low | Option settlement reports zero margin release when settlement cash is exactly zero (short with intrinsic = -premium). |
-| CDM-18 | Low | Read-tool provider schemas advertise paging/filter arguments their handlers ignore, so filters silently do nothing. |
+## Method
 
-## Scope and method notes
+- Source-first: read `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`; ignored `plans/` and `deferred/`.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → invariants.
+- Enumerated the exported provider schemas for the 17 stage tools with a read-only registry import (no dispatcher call, no model provider, no `bun test`).
+- Evidence classes: `source-verified` only in this pass. The prior implementation notes and any earlier audit IDs are treated as historical hints, not proof.
 
-- Scope was kept to the elevator-contract price-locking and hedging loop. Co-op membership and
-  patronage, crop-production depth and processing were not audited except where a marketing
-  decision directly changes them; home life and succession were out of scope.
-- Prior-audit leads were treated as historical only. The prompt's implementation note named
-  V35-01 (resolved) and V35-02 (open); V35-02 is re-derived from current source as CDM-13 and V35-01's
-  area (margin deposits settle once) was re-checked in `depositFuturesMargin`/`postOptionMarginCalls`.
-- No source, test, catalog, configuration or `lat.md/` file was modified. `plans/` and `deferred/`
-  were not read.

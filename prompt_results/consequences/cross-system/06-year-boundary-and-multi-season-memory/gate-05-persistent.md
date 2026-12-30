@@ -1,33 +1,50 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Verdict: Partially functional.**
-
-Every listed stamp survives tick, phase and day-365 rollover in the state/persistence path; one stamp's *gate identity* does not survive a herd replacement, and one storage clock resets at day 1.
+- **Verdict: Partially functional (source-verified).**
+- **Evidence class:** source-verified.
+- **Question:** does every listed stamp survive tick, phase close, day 365 and a 730-day continuation for its documented duration?
 
 ## Trace tuple
 
-| Item | Evidence |
+| Element | Detail |
 |---|---|
-| Public tool/action and schema | `get_observation`, `get_field_status`, `get_herd_status` reads; herd replacement through `buy_livestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`). |
-| Registration and availability predicate | Observe tools phase `*`; `buy_livestock` in the livestock domain (requires the livestock enterprise). |
-| Handler | `buyLivestock` merges/creates a herd and calls `migrateRetiredHerdStamps` (lines 1736-1808, invoked at 2264-2286). |
-| Engine mutation | `src/farmbench/engine/clock.ts#advancePhase` rolls day 365 into `yearIndex + 1`, day 1 (lines 122-130). `src/farmbench/engine/tick.ts#runTick` advances the clock first and then runs the fixed system set; no system deletes a persisted legacy field. |
-| Scheduler/Night caller | `runTick` with `CANONICAL_SYSTEM_ORDER`; `src/farmbench/engine/facade.ts#endPhase` drives it and caches snapshots. |
-| Persisted state | Whole `FarmState` serialized canonically; snapshots store `year_index`, `day`, `phase` columns and the full `state_json` (`src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, lines 62-107). |
-| Observation/alert | `NoticeState.yearIndex` is required on every notice (`src/farmbench/engine/state/record-state.ts`, lines 33-45); carryover alerts re-derive from persisted fields each round. |
-| Recovery action | Vet treatment, prune, deep rip, repayment. |
-| Buyer/disposal gate | `livestockSaleGate` re-reads persisted herd fields each call; no cached verdict is accepted from a caller. |
-| Ledger/NAV settlement | `src/farmbench/engine/scoring.ts#computeNav` folds `FarmState` directly; no year-local counter. |
-| Exact source symbols | `src/farmbench/engine/clock.ts#advancePhase`; `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow`; `src/farmbench/engine/livestock-movements.ts#activeMaterialVectorEpisode`, `#migrateHerdHealthStamps`; `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | Advancing actions `end_phase`, `advance_one_day`, `end_day`; observation `get_observation`/`get_notices`/`get_soil_report`/`get_field_status`/`get_perennial_status`/`get_upcoming_obligations`; mutation actions in gate 1. |
+| Registration / availability | As gate 1; clock tools are interactive-phase gated as published. |
+| Handler | `tools/registry/clock.ts#end_phase`/`#end_day`; `runner/dispatcher.ts` opens/restores sessions and clamps sleep at horizon; `runner/phase-advance.ts` calls `facade.ts#endPhase`. |
+| Engine mutation | `clock.ts#advancePhase` (day 365 night → yearIndex+1, day 1, morning); every other system keeps its state; no reset branch exists for the audited stamps. `facade.ts#endPhase` short-circuits bankrupt runs (no tick). |
+| Scheduler / Night caller | `tick.ts#runTick` with the fixed 16-slot `CANONICAL_SYSTEM_ORDER`; `systems.ts#createStandardSystems`; `finance-system.ts#createFinanceSystem` (Night-only subsystem body). |
+| Persisted state | Everything in gates 2 and 4; note `persistence/snapshot-storage.ts#writeSnapshotImpl` stores canonical state and `#parseSnapshotRow` re-verifies hash + invariants, while `persistence/run-store.ts` commits phases. |
+| Observation / alert | Alerts recomputed from persisted state each observation (e.g. `weedManagementAlerts`, `deepCompactionCarryoverAlerts`, `perennialBlockAlerts`, `perennialPaybackAlerts` if used); `observe.ts#buildObservation`. |
+| Recovery action | As gate 7; recovery is not a reset (history remains). |
+| Buyer / disposal gate | Reads persisted carried truth (gate 4). |
+| Ledger / NAV settlement | Ledger, loan, scheduled and NAV snapshots survive snapshots; `scoreFarmRun` opening and terminal states share the same canonical state truth. |
+| Exact source symbols | `engine/clock.ts#advancePhase`; `engine/tick.ts#runTick`; `engine/facade.ts#endPhase`; `persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertClock`, `#assertStateInvariants`. |
 
-## Proof
-- The year wrap is a single clock transition; there is no `reset`/`clear` of `fields`, `livestock`, `inventory`, `ledger`, `market.contracts`, `marketSalePaths`, `programsState` or `finance` at day 365 in the tick path. Day-365 special cases re-key on year stamps instead: insurance `settledYear === clock.yearIndex` (`src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`), apiary `winterLossAppliedYearIndex` (`src/farmbench/engine/bees.ts`), property tax `propertyTaxAccrualYearIndex` (`src/farmbench/engine/property-tax.ts#applyPropertyTax`).
-- Snapshot read recomputes the canonical hash and rejects a mismatch, then re-runs `assertStateInvariants` (`parseSnapshotRow`, lines 338-360), so a persisted stamp cannot be silently dropped by a reload.
-- `NoticeState.yearIndex` is required, and the standing-reload invariant pins that standing keys survive a snapshot write/parse round trip (`src/farmbench/engine/state/invariants-standing-reload.ts#assertStandingReloadRoundTrip`, committed-artifact via `lat.md/invariants.md`).
-- Stored-lot quality shrink uses absolute ordinals (`src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, lines 1264-1270 and 1284-1295), so day 365 -> day 1 continues rather than restarting.
+## 365-day persistence checks
 
-## Gaps
-- **F-06-03 (High):** `HealthEpisodeState` rows are keyed by exact `herdId` (`src/farmbench/engine/livestock-movements.ts#activeMaterialVectorEpisode`, lines 704-727). `#migrateHerdHealthStamps` carries `disease`, `quarantineUntilDay`, outstanding treatments and `materialVectorEpisodeIds` to the replacement herd (lines 740-785), but nothing re-keys the open episode. After `MATERIAL_VECTOR_MARKER_FRESH_DAYS` (14, line 730) the replacement herd passes the marker check, while the episode still names the retired herd id. No writer ever sets `endedYearIndex`/`endedDay`, so the episode also has no clearance path.
-- **F-06-05 (Medium):** honey `storageDays` is forced to 1 whenever `day === 1` (`src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`, line 373), so persisted storage age does not survive the boundary.
-- Notices are retained in `state.notices` without a year-boundary reset (good for memory), but the observation projection resolves their `date` from the *current* year (F-06-06, gate 6).
+| Carryover | Survives rollover? | Evidence |
+|---|---|---|
+| `weedSeedbank` | Yes — advanced every tick, no reset in `advancePhase`/`agronomy.ts` | source-verified |
+| `herbicideCarryover` | Yes — decay continues; no reset | source-verified |
+| `compaction` / `rootingDepthCm` | Yes — night decay only; no reset; note surface **does** decay (bounded) | source-verified |
+| `deepCompaction` | Yes — no decay in tick; therefore persists unchanged (F-03 readout differs) | source-verified |
+| `fieldHistory` / `zoneHistories` | Yes — keyed by `yearIndex`, last 4 kept | source-verified |
+| `perennialBlock` (age, prune, thin, yield history, disease, frost injury) | Yes — all year-indexed; no day-1 clear | source-verified |
+| `herd.disease` / `quarantineUntilDay` | Yes — decremented by tick; absolute ordinal | source-verified |
+| `InventoryLotState.storageQuality` | Yes — absolute ordinal (`storedYearIndex*365+storedDay`) | source-verified |
+| Ledger / term loans / scheduled payables / receivables | Yes — ledger persisted; due year-indexed | source-verified |
+| `buyer standing` / `neighbour standing` / blacklist | Yes — no reset | source-verified |
+| `NoticeState.yearIndex` | Yes — type field; observation uses it at top level | source-verified |
+| Honey storage days | **No — resets to 1 on day 1** (F-02) | source-verified |
+| `deepCompaction` 0.90 annual carry | **Not persisted** — alert only (F-03) | source-verified |
+| Prior-year notice `date` | **Mislabelled current year** (F-04); `yearIndex` fallback (F-05) | source-verified |
+
+## 730-day continuation
+
+- `runner/dispatcher.ts#createSession` accepts `horizonEndAbsoluteDay`; `results.ts` schema bounds horizonDays at 3650; `advance_one_day`/sleep clamp to that absolute horizon.
+- The engine clock arithmetic supports arbitrary yearIndex; `clockAtTick` and `assertClock` reconstruct yearIndex/day/phase from ticks, so a 730-day run is structurally supported.
+- **Not executed.** The runtime 730-day determinism claim at seeds 2 and 3 is **Not verifiable** in this pass.
+
+## Reproduction instruction (if a later pass is authorised)
+
+Run one fixed-seed dispatcher session with `seed: "1"`, `horizonEndAbsoluteDay: 730`, standard opening, full observability, herd detail, baseline perturbation, and call `get_observation` before and after a day-365 boundary. Compare the field/ herd/ lot state ids and ledger balances for each row above, especially honey storage days and deep compaction. This is an instruction, not evidence.

@@ -854,6 +854,9 @@ export const HEAT_HUMIDITY_SEVERE_PCT = 80;
 
 export const DEFAULT_HEAT_RECOVERY_SHARE = 0.4;
 
+/** Full barn shade sets the intake-relief grade ceiling (barn = 1.0 share). */
+export const SHELTER_BARN_HEAT_FACTOR = 0.5;
+
 export const THERMAL_MITIGATION_FACTOR = 0.75;
 
 export const CERTIFIED_ERGONOMIC_MITIGATION = THERMAL_MITIGATION_FACTOR;
@@ -1049,7 +1052,17 @@ export function heatFactorForHerd(input: HerdHeatInput): HerdHeatFactor {
   if (!relief.applied && !shorn) {
     return { baseline, levered, factor: levered, reliefNote: null };
   }
-  const share = heatRecoveryShareFor(input.speciesId);
+  const speciesShare = heatRecoveryShareFor(input.speciesId);
+  // Grade intake relief by the structure's own thermal cut: a barn (0.5) gives
+  // the full species share, a field shelter (0.6) 80%, a windbreak (0.8) 40%.
+  const structureShare = Math.max(
+    0,
+    Math.min(1, (1 - relief.heatFactor) / (1 - SHELTER_BARN_HEAT_FACTOR)),
+  );
+  const share = Math.max(
+    speciesShare * structureShare,
+    shorn ? speciesShare : 0,
+  );
   const factor = Math.round((1 - (1 - levered) * (1 - share)) * 1000) / 1000;
   return {
     baseline,
@@ -1287,6 +1300,8 @@ export function assessColdWetNewborn(input: {
   readonly beddingDry?: boolean;
   readonly tMinC?: number;
   readonly precipMm?: number;
+  /** Wind speed (m/s): windchill tightens the cold leg when supplied. */
+  readonly windMs?: number;
   readonly newborn?: boolean;
 }): ColdWetAssessment {
   const shelter: ShelterKind =
@@ -1302,6 +1317,12 @@ export function assessColdWetNewborn(input: {
   const precip = Number.isFinite(input.precipMm ?? Number.NaN)
     ? Math.max(0, input.precipMm as number)
     : 0;
+  // Windchill proxy: only bites when the caller supplies a wind speed, so the
+  // 4-leg product is bit-identical when wind is omitted.
+  const wind = Number.isFinite(input.windMs ?? Number.NaN)
+    ? Math.max(0, input.windMs as number)
+    : 0;
+  const tMinEffective = Math.round((tMin - Math.min(12, wind * 1.5)) * 10) / 10;
   const dryBedding = input.beddingDry === true;
   const shelterFactor =
     shelter === 'barn'
@@ -1312,7 +1333,14 @@ export function assessColdWetNewborn(input: {
           ? 0.55
           : 1;
   const wetFactor = dryBedding ? 0.4 : 1;
-  const coldFactor = tMin >= 10 ? 0 : tMin >= 0 ? 0.4 : tMin >= -10 ? 0.7 : 1;
+  const coldFactor =
+    tMinEffective >= 10
+      ? 0
+      : tMinEffective >= 0
+        ? 0.4
+        : tMinEffective >= -10
+          ? 0.7
+          : 1;
   const rainFactor = precip <= 0 ? 0.3 : precip < 5 ? 0.6 : 1;
   const exposure =
     Math.round(shelterFactor * wetFactor * coldFactor * rainFactor * 1000) /
@@ -1335,7 +1363,7 @@ export function assessColdWetNewborn(input: {
       : 0,
     outputMultiplier:
       Math.round((1 - Math.min(0.3, exposure * 0.25)) * 1000) / 1000,
-    note: `${shelter}, ${dryBedding ? 'dry' : 'wet'} bedding at ${tMin} C in ${precip} mm rain: exposure ${exposure}`,
+    note: `${shelter}, ${dryBedding ? 'dry' : 'wet'} bedding at ${tMin} C in ${precip} mm rain${wind > 0 ? `, wind ${wind} m/s (windchill ${tMinEffective} C)` : ''}: exposure ${exposure}`,
   };
 }
 
@@ -1530,6 +1558,12 @@ export interface HerdRationStatus {
   readonly feedDaysRemaining: number;
   readonly waterDaysRemaining: number;
   readonly gainPerKgFeed: number;
+  /** Species-and-structure heat intake factor applied to the cover read. */
+  readonly heatIntakeFactor: number;
+  /** Heat-adjusted daily feed need (kg, whole herd). */
+  readonly heatAdjustedFeedKg: number;
+  /** Heat-adjusted daily water need (L, whole herd). */
+  readonly heatAdjustedWaterL: number;
 }
 
 export function gainPerKgFeed(gainKg: number, feedKg: number): number {
@@ -1558,11 +1592,46 @@ export function herdRationStatus(input: {
   readonly head: number;
   readonly cumulativeGainKg?: number;
   readonly cumulativeFeedKg?: number;
+  readonly tMaxC?: number;
+  readonly relativeHumidityPct?: number;
+  readonly airflowHours?: number;
+  readonly shelterKind?: string;
+  readonly densityRatio?: number;
+  readonly waterAvailable?: boolean;
+  readonly heatIntakeFactorOverride?: number;
 }): HerdRationStatus {
   const ration = evaluateRation(input.speciesId, input.fedComponents);
   const reserves = reserveQualityReport(input);
-  const feedNeed = input.dailyFeedKg * Math.max(0, input.head);
-  const waterNeed = input.dailyWaterL * Math.max(0, input.head);
+  const heatFactor =
+    input.heatIntakeFactorOverride !== undefined
+      ? input.heatIntakeFactorOverride
+      : input.tMaxC === undefined
+        ? 1
+        : heatFactorForHerd({
+            speciesId: input.speciesId,
+            tMaxC: input.tMaxC,
+            ...(input.relativeHumidityPct === undefined
+              ? {}
+              : { relativeHumidityPct: input.relativeHumidityPct }),
+            ...(input.airflowHours === undefined
+              ? {}
+              : { airflowHours: input.airflowHours }),
+            ...(input.densityRatio === undefined
+              ? {}
+              : { densityRatio: input.densityRatio }),
+            ...(input.waterAvailable === undefined
+              ? {}
+              : { waterAvailable: input.waterAvailable }),
+            ...(input.shelterKind === undefined
+              ? {}
+              : { shelterKind: input.shelterKind }),
+          }).factor;
+  const waterHeatMultiplier =
+    Math.round((1 + (1 - heatFactor) * 1.5) * 1000) / 1000;
+  const baseFeedNeed = input.dailyFeedKg * Math.max(0, input.head);
+  const baseWaterNeed = input.dailyWaterL * Math.max(0, input.head);
+  const feedNeed = baseFeedNeed * heatFactor;
+  const waterNeed = baseWaterNeed * waterHeatMultiplier;
   return {
     herdId: input.herdId,
     speciesId: input.speciesId,
@@ -1574,5 +1643,8 @@ export function herdRationStatus(input: {
       input.cumulativeGainKg ?? 0,
       input.cumulativeFeedKg ?? 0,
     ),
+    heatIntakeFactor: heatFactor,
+    heatAdjustedFeedKg: Math.round(feedNeed * 10) / 10,
+    heatAdjustedWaterL: Math.round(waterNeed * 10) / 10,
   };
 }

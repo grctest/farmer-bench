@@ -1,75 +1,85 @@
-# Stage 7 — Bypass probe: can a generic cancel path or a night pass skip the resume decision?
+# 7. Bypass probe — can a generic path skip the resume decision?
 
-**Verdict: YES — three exits from `paused_*` exist, and one of them ignores every resume gate.**
-This is the central defect of the audit.
+**Verdict: one live bypass found.** The repair-completion seam in
+`src/farmbench/engine/machinery-system.ts#completeReadyRepairs` calls
+`resumeWorkOrder` directly, so a `paused_operator` order whose repair finishes
+becomes `active` even when the bounded decision says it should already be
+cancelled and its resume conditions are unmet. Everything else routes through
+`autoResumeDecision`.
 
-## Design intent
+## What the design says
 
-`lat.md/scheduler.md#Carry-over and resume` calls `autoResumeDecision` "the re-validation state
-machine" and says "resume conditions are enforced in every path" (line 172). The prompt's suspected
-seam is exactly a path that skips that decision.
+The prompt's suspected seam is that "the resume decision may be bypassed by
+generic cancel paths and night passes". `lat.md/scheduler.md#Scheduling loop`
+states the Night tick "cancels paused orders past the age cap…". The code comment
+on `completeReadyRepairs` says the completion pass "resumes exactly that record"
+and that "an order that cannot resume falls back to the scheduler's
+machine-breakdown recovery"; that fallback still goes through
+`autoResumeDecision`.
 
-## Paths traced (all source-verified)
+## Live resume call sites (all of them)
 
-| Exit from `paused_*` | Goes through `autoResumeDecision`? | Gates applied | Evidence |
-|---|---|---|---|
-| Dispatch resume (weather/zone) | **Yes** (scheduler/index.ts:1831) | window, observed gates, work window, operator, cap | `resumeWeatherPausedOrders` |
-| Gated repair recovery (machine breakdown) | **Yes** (scheduler/index.ts:1933, `allowOperatorResume: true`) | same + operator re-check | `resumeWeatherPausedOrders` 1868–1969 |
-| Night resume plan | **Yes** (scheduler/index.ts:2466 → `autoResumePlan`) | window, observed gates, work window, operator, cap; machine/operator re-checked before rebind (2233–2258) | `applyResumeDecisionPlan` |
-| Manual `resume_work_order` / `activate_work_order` | **Yes** (registry/scheduler.ts:1388 / 407) | same, operator pause lifted by design | tool handlers |
-| **Repair completion** | **NO** | only operator availability + `field.trafficable !== false` | `machinery-system.ts#completeReadyRepairs` 1049–1098 |
-| **Night stale/overdue cancel** | **NO** | inline `pausedDays >= 21` / `overdueCancelDue` | `scheduler/index.ts:2354–2417` |
-| **Generic `cancel_work_order`** | **NO** | none; cancel is unconditional | `registry/scheduler.ts:533` |
+| call site | gate |
+|---|---|
+| `src/farmbench/tools/registry/scheduler.ts` `resume_work_order` (order 45) | `autoResumeDecision` |
+| `src/farmbench/tools/registry/scheduler.ts` `activate_work_order` (order 12) | `autoResumeDecision` for a paused order, then `activateOperationWorkOrder` |
+| `src/farmbench/engine/scheduler/index.ts` ~1854 (`resumeWeatherPausedOrders`) | `autoResumeDecision` |
+| `src/farmbench/engine/scheduler/index.ts` ~1956 (machine-breakdown recovery) | `autoResumeDecision` |
+| `src/farmbench/engine/scheduler/index.ts` ~2276 (`applyResumeDecisionPlan`) | precomputed `autoResumeDecision` |
+| `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | **no decision** — `resumeWorkOrder` when the passed order is paused |
+| `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` | **no decision** — direct `resumeWorkOrder` |
 
-## F2 — repair completion: the destructive bypass
+The generic `cancel_work_order` tool bypasses the decision by design: it calls
+`cancelWorkOrder` + `restoreTransplantBatchAfterAbandonedPlanting` with no
+decision. That is an agent-initiated cancellation, not an escape from a bound,
+so it is not counted as a defect.
 
-`machinery-system.ts#completeReadyRepairs` (1049–1098) is called from
-`createMachinerySystem#run` at line 269 on **every tick**, including Night and interactive phases.
-For each id in `machine.repairResumeWorkOrderIds` it calls `resumeWorkOrder` if the order is
-`paused_operator`, still has machine and operator bindings, and `operatorCanResumeRepair`
-(lines 1026–1043) passes; it additionally refuses an explicitly `trafficable === false` field.
-It does **not** call `autoResumeDecision`, `resumeConditionsMet`, `resumeWindowOpen` or the
-smoke/lightning work-window gate, and it does not check `pausedReason`.
+`activateOperationWorkOrder` has other callers (`registry-work-orders.ts`,
+`registry-work-order-zones.ts`, `logistics.ts`, `registry/scheduler.ts` verify
+path), but they pass fresh or proposed orders, so its paused branch is not a
+live bypass today. It is still a latent one if any caller ever hands it a paused
+order.
 
-The id list is stamped by `tools/registry/machinery-repair.ts#repair_machine` (303–306, 386)
-from `machinery.ts#pausedWorkOrderIdsForMachine` (1178–1192), which selects **all**
-`paused_operator` orders bound to that machine. Consequences for the persona:
+## Probe evidence — `runtime-probed (seeded tick)`
 
-1. Pause any field order via `pause_work_order` (always an operator pause), set
-   `min_soil_temp: 15` / `wind_below: 5`, then book a routine `repair_machine` on its machine.
-2. When `readyTick` elapses, the order goes `active` even if soil is 8 °C and wind is 12 m/s.
-3. The correctly gated duplicate loop at `scheduler/index.ts#resumeWeatherPausedOrders`
-   (1868–1969) would have held the same order — the two paths disagree.
+`probes/probe-repair-bypass.seed1.ts` / `.out`: a seed-1 `paused_operator` order
+with `pausedDay: 1`, `resumeConditions: { min_soil_temp: 50 }`, bound to
+`grain_truck_25t`, and a machine record with
+`outOfService: true, readyTick: 116, repairResumeWorkOrderIds: ["WO-REPAIR"]` was
+driven through the real `createMachinerySystem()` tick at day 30.
 
-Fix: replace the direct `resumeWorkOrder` with `autoResumeDecision(order, context)` using the
-engine's `observedConditionsForOrder`, `resumeWindowOpen` and `workWindowGateForOrder`, with
-`allowOperatorResume: true` only for a genuine `'machine breakdown'` reason; filter the stamped
-ids accordingly.
+```json
+"autoResumeDecisionBeforeTick": {
+  "action": "cancel", "code": "WEATHER_WINDOW_CLOSED",
+  "reason": "paused 29 days, past the 21-day cap", "sunkCostCents": 0
+},
+"orderAfterRepairTick": {
+  "status": "active", "machineId": "grain_truck_25t",
+  "operatorId": "W-owner", "pausedDay": null, "pausedReason": null,
+  "resumeConditions": { "min_soil_temp": 50 }
+}
+```
 
-## F5 — night pass: bypasses the single comparator and single cancel path
+The same order that `autoResumeDecision` says must cancel (past the 21-day cap,
+gate unmet) is reactivated by the repair completion. The live tool chain is
+real: `src/farmbench/tools/registry/machinery-repair.ts` calls
+`pausedWorkOrderIdsForMachine` (capturing every `paused_operator` order bound to
+the machine regardless of age or gate) and stores it on the machine as
+`repairResumeWorkOrderIds`, which `completeReadyRepairs` consumes.
 
-At `scheduler/index.ts:2354–2360` the Night pass compares `pausedDays(...) >=
-AUTO_CANCEL_PAUSED_DAYS` inline and calls `cancelWorkOrder(carried, 'stale_paused_order')`.
-`carry-over.ts#isPastAutoCancelThreshold` (99–101), documented as the single comparator for both
-paths, is not called; `applyResumeCancel` (750–796) and its `RESUME-CANCEL-*` notice are skipped.
-The overdue branch (2398–2417) likewise calls `cancelWorkOrder` directly. Fix: share one
-comparator and one cancel helper.
+## Other findings in this area
 
-## F12 — generic cancel: explicit agent bypass
-
-`registry/scheduler.ts#cancel_work_order` (503–546) calls `cancelWorkOrder` directly at line 533
-for any status. That is a legitimate explicit agent action, but it means the documented "single
-cancel path" is false. Add a `cancelledBy: 'agent'` stamp or route paused orders through
-`applyResumeCancel` if uniform evidence is required.
-
-## What the prompt's suspicion got right and wrong
-
-The suspected seam is real, but the strongest bypass is **not** the generic cancel — it is the
-machinery repair-completion path, which resumes (not cancels) and ignores all resume gates. The
-Night pass bypass is also real, but it only cancels already-expired orders (a bounded outcome);
-the repair path can resume an order *early*.
-
-## Evidence labels
-
-source-verified for every path and caller chain; no dispatcher probe was re-run, per operator
-instruction.
+- **`pausedKindForReason` / `isPausedKind` have no live caller.**
+  `src/farmbench/engine/scheduler/carry-over.ts#pausedKindForReason` documents
+  "Pause tools use this, never a literal", but the only `pause_work_order` handler
+  (`src/farmbench/tools/registry/scheduler.ts`) passes the literal `'operator'`.
+  The helpers are referenced only by
+  `tests/unit/w3-power.test.ts`. Either wire them into `pause_work_order` or drop
+  the comment.
+- **`pause_work_order` loses weather/zone semantics.** With the literal kind, a
+  `"storm warning"` pause becomes `paused_operator`, which the Night path will
+  never auto-resume (confirmed in
+  `probes/probe-orientation-conditions.seed1.out`: `pausedStatusAfterWeatherReason:
+  "paused_operator"`).
+- **`completeReadyRepairs` also ignores `windowOpen`.** A closed agronomic
+  window, unmet resume gates and the past-cap TTL are all skipped by that path.

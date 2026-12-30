@@ -1,30 +1,45 @@
-# Stage 2 — Best and worst assignment and working conditions
+# Stage 02 — Best and worst assignment and working conditions
 
-**Verdict: Fully functional for the mechanics; disclosure gap tracked as FW-04 (Low)** [source-verified]. No runtime probe.
+## Scope
+
+Best: crop work orders, scouting, irrigation and harvest support above
+`FIELD_WORK_MIN_SKILL = 0.5` with clear instructions. Worst: sub-skill work, vague
+instructions during the ramp (1.5× hours), and hours beyond 8 that drive fatigue. Verify the
+skill gate is enforced at work-order binding, instruction clarity is a real input to the
+hours multiplier, and fatigue follows `5 × max(0, hours − 8)`.
 
 ## Evidence matrix
 
-| Gate / claim | Current source reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Best work = crop work orders, scouting, irrigation, harvest support above 0.5 with clear instructions | `TASK_KIND_SPECS` publishes `scouting_transect`, `harvest_support`, `spray_guard`, `parts_run`, `forage_cut_check` at `minSkill = FIELD_WORK_MIN_SKILL (0.5)`; crop work orders bind only qualified operators | `task-assignments.ts#TASK_KIND_SPECS:54–164`; `scheduler/index.ts:323` | source-verified |
-| Skill gate enforced at binding | `planChore` returns `INSUFFICIENT_SKILL` when `worker.skill < spec.minSkill`; scheduler returns false below `FIELD_WORK_MIN_SKILL` | `task-assignments.ts#planChore:915–925`; `scheduler/index.ts#workerQualifiedForOperation:323` | source-verified |
-| Instruction clarity is a real input to hours | `scoreTaskInstruction` → `vague`; `effectiveHours ×= 1.5` when vague; instruction audits persisted | `task-assignments.ts#VAGUE_HOURS_MULTIPLIER:197`, `#planChore:946–952,1048–1050` | source-verified |
-| Hours beyond 8 drive fatigue by `5 × max(0, hours−8)` | `fatigueGainForHours` is the single formula for daily pass, chores, soil-test worker binding and work orders; capped at 100 | `labor.ts#fatigueGainForHours:170–175`; `task-assignments.ts:1076`; `labor-system.ts:176` | source-verified |
-| Worst conditions cost more: ramp 1.25×, vague 1.5×, overtime 1.5× | All three multipliers are applied to booked hours/pay; a sub-skill or exhausted assignment is refused without hours | `labour-ramp.ts:21`; `task-assignments.ts:1049–1050,1066–1075` | source-verified |
-| Multipliers labeled on the result | `requestedHours`/`effectiveHours`/`onboarding`/`rampDaysRemaining` published, but the numeric 1.25/1.5 factors are not | `task-assignments.ts#PlannedChore:842+` | source-verified — FW-04 |
+| Claim | Tool/symbol | Where | Result | Evidence |
+|---|---|---|---|---|
+| `FIELD_WORK_MIN_SKILL = 0.5` published once | `labour-ramp.ts#FIELD_WORK_MIN_SKILL` | 14 | pass | source-verified |
+| chore spec floor | `TASK_KIND_SPECS.scouting_transect / parts_run / forage_cut_check / spray_guard / harvest_support` all `minSkill: FIELD_WORK_MIN_SKILL` | `task-assignments.ts:54` | pass | source-verified |
+| work-order binding floor | `operatorQualifiedForOperation`: `worker.skill < FIELD_WORK_MIN_SKILL → false` | `scheduler/index.ts` | pass | source-verified |
+| vague instruction surcharge | `VAGUE_HOURS_MULTIPLIER = 1.5`; `effectiveHours *= VAGUE_HOURS_MULTIPLIER` in `planChore`; `clarityFactor` in `capacityResourcesForState` | `task-assignments.ts`, `scheduler/capacity.ts` | pass | source-verified |
+| vague score real input | `scoreTaskInstruction` (`instructionText`) → `quality: 'vague'` | `task-assignments.ts` | pass | source-verified |
+| fatigue formula | `fatigueGainForHours(hours) = min(100, 5 * max(0, hours - 8))` | `labor.ts:170` | pass | source-verified |
+| fatigue applied to chore | `planChore` → `fatigueGain = fatigueGainForHours(effectiveHours)` then `updateWorkerDay` | `task-assignments.ts`, `labor.ts` | pass | source-verified |
+| dissatisfaction / effort: extra hours above shift accrue overtime | `overtimeHours = max(0, effectiveHours - shiftHours)` × 1.5 | `planChore` | pass | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema:** `assign_task` (`labor`, `assign`, `M/A/E`) with `kind`, `hours`, `instructionText`, `targetId`, `stopRule`, `escalationContact`, `workerId`, aliases; `delegate_work_order`/`start_work_order` for crop orders. Schema fallback keys include `kind`, `instruction`, `instructionText`, `hours`, `workerId`, `targetId`, `stopRule`.
-- **Registration / availability:** single registry entries; delegation tools are hidden until the first hire (registry availability predicate).
-- **Handler / execution:** `planChore` validates skill → supervision → hours → specialty/cert → attendance → applies vague and ramp multipliers → checks `workerWithinDailyShiftCap` → computes pay/fatigue/quality. A rejected binding returns `{ok:false, code, data}` with no engine mutation and no phantom completion.
-- **Engine mutation:** on success `assign_task` accrues `payAccruedCents` and fatigue via `recordOperatorHoursWorked`/`updateWorkerDay`, appends the task and the instruction audit (`tools/registry/labor.ts:1397`).
-- **Scheduler / Night caller:** `dailyLaborCycle` and Night `updateWorkerDay` reconcile the whole day; `orderHours = 0` at Night to avoid double-counting (`labor-system.ts:756–758`).
-- **Persisted state / invariants:** `taskAssignments`, `instructionAudits`, `workerSeams`, worker fatigue/pay; invariant checks on worker ids.
-- **Observation / alert:** `CrewReadinessObservation.lastHoursWorked`, `hoursUsedToday`, `rampDaysRemaining`, `instructionQuality`/`vagueReasons` on task results; `get_action_capacity` publishes reserved chore hours.
-- **Ledger / NAV:** chore pay accrues to wages-payable at Night, becomes a NAV liability until `pay_payroll`; no immediate cash movement.
-- **Evidence class:** source-verified throughout.
+- **Exposed:** `assign_task` (order 49.5) enumerates 15 chore kinds including
+  `scouting_transect`, `spray_guard`, `harvest_support`.
+- **Reachable:** `available` requires ≥1 employed worker and external labour allowed.
+- **Executed:** `planChore` → `rollTaskAttendance` → `updateWorkerDay` →
+  `recordOperatorHoursWorked` + chore seam.
+- **Effective:** `WorkerState.fatigue` and `payAccruedCents` grow; more hours cost more
+  pay/fatigue; the vague surcharge is charged to the worker's effective hours.
+- **Observable:** readiness publishes `fatigue`, `lastHoursWorked`, `hoursUsedToday`.
 
 ## Findings
 
-- **FW-04 (Low)** — explicit 1.25×/1.5× factors not on the assignment result. See `findings-and-fixes.md#FW-04`.
+- None at this stage.
+
+## Verdict
+
+**pass** (source-verified).
+
+## Metadata
+
+Seed none; ruleset standard; opening `standard`; horizon 365 days (source only).

@@ -1,241 +1,303 @@
 # Findings and fixes — `COUNTERPARTY.regulator`
 
-Severity ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+Re-derived from current source on 2026-12-30. Every finding is **source-verified** unless a
+committed artifact (a test or the prior issue registry) is named. No runtime probe was performed.
+
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint/leak),
 **High** (advertised capability dead, materially misleading, economically exploitable, major
 compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
-(localized schema/document/helper drift). No Critical finding was found in this audit.
+(localized schema/document/helper drift).
 
-All evidence below is **source-verified** against the current tree unless marked otherwise.
+ID policy: REG-01..REG-08 preserve the identifiers carried by the prompt's caveat; REG-09..REG-14
+are new findings from this pass. REG-04 is **resolved in current source** and is listed last for
+traceability only.
 
----
+## High
 
-## REG-01 — Open-violation next-enabling-tool hint is wrong/read-only (High)
+### REG-06 — Regulator standing is a one-way ratchet (High)
 
-- **Evidence:** `src/farmbench/engine/reputation.ts#regulatorStandingView` (492–515) returns
-  `nextEnablingTool: openViolations > 0 ? 'file_report' : 'get_reputation'` (513). `file_report`
-  files compliance paperwork (`src/farmbench/tools/registry/compliance.ts:479–693`) and does not
-  inspect a violation; `get_reputation` is a read-only tool (`registry.ts#isReadTool` at 330–335;
-  handler returns unchanged state at `community.ts:449–483`). `compliance.ts#complianceRequirements`
-  (960–970) likewise emits `enablingTool: 'get_notices'` (read-only) for `inspection:<kind>` rows.
-  The only writer of `ComplianceViolation.inspected` is the seeded Night lottery
-  (`src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight:36–55, 93`), which has
-  no public tool trigger. Filing misses never create a `ComplianceViolation` row at all, so an
-  open violation is not a filing that `file_report` can clear.
-- **Impact:** an agent following the disclosed hint repeatedly files reports with no effect and
-  cannot deliberately clear an open violation — materially misleading recovery guidance. The
-  hint is a raw literal and is not passed through `noticeEnablingTool` /
-  `validateRegisteredToolReference` (compare `observe-views.ts:5186, 4569`).
-- **Exact fix:**
-  1. In `src/farmbench/engine/reputation.ts#regulatorStandingView`, replace the literal at line 513
-     with a published, semantically correct disclosure: for `openViolations > 0` return
-     `'wait_for_night_inspection'` (a non-tool status string) or, if a trigger is added, the new
-     registered tool name; otherwise omit `nextEnablingTool` (or return `'get_reputation'` only as
-     a *read* hint with an explicit `readOnly: true` field so it is not mistaken for recovery).
-  2. In `src/farmbench/engine/compliance.ts#complianceRequirements`, change the inspection-row
-     `enablingTool` at line 966 from `'get_notices'` to the same honest disclosure, and add an
-     `awaiting` status note that resolution is Night-automatic.
-  3. Route the field through `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`
-     (or `observe-views.ts#noticeEnablingTool`) before publishing, so a future rename fails closed.
-- **Positive regression:** seed a state with one uninspected `spray_stop_breach` violation; assert
-  `observation.regulatorStanding.openViolations === 1` and that `nextEnablingTool` is either a
-  *registered mutation tool that actually sets `inspected: true`* or a non-tool status string that
-  is not in `providerVisibleTools()`. Then run the Night lottery and assert `openViolations` drops
-  to 0 and the hint clears.
-- **Negative regression:** assert no observation field with a `nextEnablingTool` key resolves to a
-  read-only tool while `openViolations > 0`; assert `get_notices`/`get_reputation` never appear as
-  an enabling tool for an inspection row after the fix.
+- **Where**: `src/farmbench/engine/reputation.ts#adjustReputation` (196–249),
+  `#recordViolationReputation` (277–300), `src/farmbench/engine/compliance.ts:756–762`,
+  `src/farmbench/engine/buyer-standing.ts#regulatorComplianceFactor` (114–125).
+- **Evidence**: every writer to `COUNTERPARTY.regulator` is negative —
+  `recordViolationReputation` (−4/−12), `sweepMmpDeadlines` (−2), `inspectionLotteryNight` (−4/−12).
+  `recordSaleReputation` and the other positive helpers never address `regulator`. Nothing
+  increments or resets the record across years.
+- **Impact**: after the first breach the compliance factor is permanently below 1 for the rest of
+  the season and every later season; the counterparty's documented "earned through behaviour"
+  relationship has no reward/recovery interaction.
+- **Fix**: add a bounded, once-keyed positive writer, e.g. in `reputation.ts`:
+  `export const REGULATOR_CLEAN_YEAR_CREDIT = 2;`
+  `export function recordRegulatorCleanYearCredit(state, clock = state.clock): FarmState`
+  guarded by a `programsState.applications` marker `regulator_clean_year:<yearIndex>`, and call
+  it from `compliance.ts#auditComplianceFilings` (or the year-end sweep) only when the year had
+  no violations and no late filings. Publish the credit in `regulatorStandingView`.
+- **Positive regression**: start from score 40 with no violations and file every requirement on
+  time; after the year-end Night assert the score rises by exactly the published credit once and
+  at most to 100.
+- **Negative regression**: with any late filing or caught violation in the year, assert the
+  credit is not applied; replaying the same Night must not credit twice (marker guard).
 
----
+## Medium
 
-## REG-02 — Regulator standing is a one-way ratchet (High)
+### REG-01 — Open-violation next-enabling-tool hint is wrong/read-only (Medium)
 
-- **Evidence:** grep of `COUNTERPARTY.regulator` in `src/` finds only two write sites:
-  `src/farmbench/engine/reputation.ts#recordViolationReputation` (277–300, negative hit) and
-  `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` (700–705, `adjustReputation(..., -2, ...)`).
-  `inspectionLotteryNight` adds further negative hits via `recordViolationReputation`
-  (`compliance-night.ts:107`). No positive delta is ever written for the regulator key; `state.reputation`
-  is never reset on a new year. `DEFAULT_REPUTATION_SCORE = 50` (`reputation.ts:65`) is only the
-  opening value.
-- **Impact:** after any violation, `regulatorComplianceFactor` stays below 1 for the rest of the run
-  (and across years), so every sale is permanently discounted. The advertised "reputation is
-  earned through behavior" relationship has no recovery interaction for this counterparty.
-- **Exact fix:** in `src/farmbench/engine/reputation.ts`, add a published, once-keyed positive writer,
-  e.g. `export const REGULATOR_CLEAN_FILING_CREDIT = 2;` and
-  `export function recordRegulatorComplianceCredit(state, reason, clock = state.clock): FarmState`
-  that calls `adjustReputation(state, COUNTERPARTY.regulator, +REGULATOR_CLEAN_FILING_CREDIT, reason, clock)`
-  guarded by a `programsState.applications` marker `regulator_credit:<yearIndex>` so it fires at most
-  once per year. Call it from `src/farmbench/engine/compliance.ts#sweepComplianceFilings` only when
-  no requirement was penalized that year, and from `auditComplianceFilings` on a matching audit.
-  Publish the credit in `regulatorStandingView` (e.g. `lastReason` already reflects it) and document
-  it in `lat.md/community-welfare.md` (docs change is a follow-up, not part of this audit).
-- **Positive regression:** two-year state with all filings on time; after each Night sweep assert
-  regulator score rises by exactly the published credit once per year and never above 100; assert
-  `regulatorComplianceFactor` returns to 1.0 when score returns to 50.
-- **Negative regression:** a year with any late/missed filing or MMP hit; assert no credit is applied
-  and the score strictly decreases; assert replaying the same Night a second time does not apply a
-  second credit (marker guard).
+- **Where**: `src/farmbench/engine/reputation.ts#regulatorStandingView` (492–515, hint at 513);
+  `src/farmbench/engine/compliance.ts#complianceRequirements` (`enablingTool: 'get_notices'` at
+  1024).
+- **Evidence**: `nextEnablingTool: openViolations > 0 ? 'file_report' : 'get_reputation'`.
+  `file_report` files paperwork and cannot mark a violation inspected; `get_reputation` is
+  read-only. The only writer of `ComplianceViolation.inspected` is
+  `compliance-night.ts#inspectionLotteryNight`, which has no public tool trigger.
+- **Impact**: an agent following the published hint repeatedly files reports that cannot clear
+  the open violation; the recovery path is a dead end.
+- **Fix**: in `regulatorStandingView`, stop using raw tool literals. For `openViolations > 0`
+  return an honest non-tool status (e.g. `nextEnablingTool: 'awaiting_night_inspection'` with a
+  `readOnlyHint` flag) or add a real clearing tool and return its name; when `openViolations === 0`
+  omit the hint or mark it `readOnly: true`. Change `complianceRequirements` line 1024 to the same
+  value. Route the value through
+  `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` so a future
+  rename fails closed.
+- **Positive regression**: seed an uninspected `spray_drift` violation; assert
+  `regulatorStanding.nextEnablingTool` is either a registered mutation tool that sets
+  `inspected: true` or a non-tool status not present in `providerVisibleTools()`. Then let the
+  Night lottery catch it and assert `openViolations` drops to 0.
+- **Negative regression**: assert no `nextEnablingTool` resolves to a read-only tool while
+  `openViolations > 0`.
 
----
+### REG-05 — Zero-penalty obligations never apply the published reputation hit (Medium)
 
-## REG-04 — `file_report` unknown `report_type` returns `OK` with no mutation (High)
+- **Where**: `src/farmbench/engine/compliance.ts#sweepComplianceFilings` (341–505; the skip is at
+  the `evaluation.penaltyCents <= 0` branch), against
+  `src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS` (62–128).
+- **Evidence**: `insurance_sales_closing` (`reputationHit: -2`, penalty 0),
+  `prevented_planting_notice` (`-3`, penalty 0) and `lease_notice` (`-1`, penalty 0) all
+  evaluate to a late/missing state with `penaltyCents === 0`; the sweep treats
+  `penaltyCents <= 0` as “nothing to do” and `continue`s before `recordViolationReputation`.
+  `reputationHit` is never applied anywhere (`complianceReputationDelta` has no caller).
+- **Impact**: the published schedule promises a compliance-standing consequence that silently
+  never happens; the borrowed “missed lease notice” consequence is dead.
+- **Fix**: in `sweepComplianceFilings`, compute `evaluation` first and, when
+  `evaluation.state === 'late' || evaluation.state === 'missing'`, apply
+  `recordViolationReputation(next, requirement.id, false)` once per requirement/year even when
+  `evaluation.penaltyCents === 0` (guarded by the existing `penalizedMarker`/`missingBase`
+  marker — the marker must be written on the first zero-penalty hit too). Post the penalty notice
+  only when `penaltyCents > 0`.
+- **Positive regression**: miss `lease_notice` past day 185 (no fine); assert a
+  `COMPLIANCE_PENALTY`/`COMPLIANCE_MISSED` notice or at minimum the once-keyed regulator hit of
+  −4 is applied on the first overdue Night and the regulator score drops exactly once.
+- **Negative regression**: replaying the same Night and filing the requirement on the next day
+  never apply a second hit; an on-time filing never touches the score.
 
-- **Evidence:** `src/farmbench/tools/registry/compliance.ts#file_report.invoke`. After the named
-  requirement branch returns for every known id (554–627), the block at 629–690 re-runs the
-  identical `COMPLIANCE_FILING_REQUIREMENTS.find(...)` at line 630, so `penaltyRequirement` is
-  always `undefined`, `penalty` is always 0, and lines 645–653 return `code: 'OK'`,
-  `penaltyCents: 0`, unchanged `state`. The advertised "File a report and **return any penalty**"
-  branch (`postLedgerEntry` at 666–690) is unreachable. Boundary admission of `report_type` is
-  **resolved**: `registry.ts#fallbackInputSchema`/`#mutationToolArgKeys` keep the key (the
-  description names it), `VALIDATION_ARG_KEYS` (638–653) includes it, `TOOL_ARG_ALIASES` does not
-  collapse it, and committed `docs/reference/tools/compliance.json:285` lists it. The remaining
-  defect is the silent success, not parameter admission.
-- **Impact:** an agent can call `file_report` with a misspelled or invented type, see `OK`, and
-  reasonably believe a filing was made when no state changed.
-- **Exact fix:** in `src/farmbench/tools/registry/compliance.ts#file_report.invoke`, replace the
-  final `if (penalty === 0) return { state, code: 'OK', ... }` (645–653) with a typed rejection:
-  `return { state, code: 'VALIDATION_ERROR', data: { reportType, reason: 'UNKNOWN_REPORT_TYPE',
-  allowedReportTypes: [...COMPLIANCE_FILING_REQUIREMENTS.map(r => r.id), 'nmp',
-  'application_records', 'mmp', 'mmp_annual_update', 'mmp_initial', 'construction_review'],
-  ignoredArgs } }`. Delete the unreachable ledger branch (629–690) or make it reachable by
-  looking up a *different* published penalty schedule (e.g. a caller-independent late-fee table),
-  never by re-running the same predicate. Register `UNKNOWN_REPORT_TYPE` in
-  `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`/`#DOMAIN_REJECTION_CODES` if emitted as a
-  distinct code.
-- **Positive regression:** `file_report(report_type='acreage_report')` on day 100 returns `OK` with
-  `filingId`, `filedDay`, `dueDay`, `evaluation`, and appends `filed:acreage_report:100`.
-- **Negative regression:** `file_report(report_type='acreage_reportt')` returns
-  `VALIDATION_ERROR` with `allowedReportTypes`, leaves `programsState.applications`, `ledger`,
-  `cashCents` and `reputation` byte-identical, and is classified as `rejected` (non-harness).
+### REG-07 — `violationMarks` is undeclared, unvalidated and dropped on write (Medium)
 
----
+- **Where**: `src/farmbench/engine/state/community-state.ts#ReputationState` (47–49),
+  `src/farmbench/engine/reputation.ts#adjustReputation` (240–248) and
+  `#recordViolationReputation` (291–299), `src/farmbench/engine/state/invariants-community.ts#assertReputation`
+  (199–230).
+- **Evidence**: `ReputationState` declares only `counterparties`; `violationMarks` is attached by
+  an `as ReputationState` cast. `adjustReputation` returns
+  `reputation: { counterparties: { ... } }` without spreading the prior reputation object, so any
+  later write drops the marks. `recordViolationReputation` then re-reads marks from the stripped
+  result and re-writes only its own kind. `assertReputation` does not check the field.
+- **Impact**: the advertised one-hit-per-violation backstop is not durable across two regulator
+  writes in one tick; a future second writer without its own marker can double-charge. The
+  persisted seam is invisible to the invariant hub.
+- **Fix**: add `readonly violationMarks?: Readonly<Record<string, { readonly day: number; readonly hit: number }>>`
+  to `ReputationState`; in `adjustReputation` spread `...state.reputation` before replacing
+  `counterparties`; in `recordViolationReputation` merge marks from the **original** state; and
+  validate `violationMarks` in `assertReputation` (non-empty keys, safe-integer `day >= 0`,
+  `hit` in `{4,12}`, bounded count).
+- **Positive regression**: in one tick call `recordViolationReputation(state, 'inspection', true)`
+  then `recordViolationReputation(state, 'acreage_report', false)` then
+  `adjustReputation(state, COUNTERPARTY.regulator, -2, 'mmp annual update late')`; assert all
+  three marks survive and the score moved by the sum of distinct hits.
+- **Negative regression**: replay the same `recordViolationReputation(state, 'acreage_report',
+  false, clock)` twice on the same absolute day; assert the score moves once and `violations`
+  increments once.
 
-## REG-03 — `adjustReputation` drops `violationMarks` (Medium)
+### REG-10 — Documented water-setback escalation does not reach the regulator seam (Medium)
 
-- **Evidence:** `src/farmbench/engine/reputation.ts#adjustReputation` returns
-  `reputation: { counterparties: { ...(state.reputation?.counterparties ?? {}), [id]: next } }`
-  (240–248), replacing the whole `reputation` object and discarding any non-`counterparties`
-  field, notably the `violationMarks` recorded by `#recordViolationReputation` (291–299). That
-  helper rebuilds marks only from `charged.reputation` (which no longer has them), so it keeps only
-  the current kind. Night order confirms the loss: `finance-system.ts:175` writes an `inspection`
-  mark, then `settlementSweepsNight` at 183 runs `sweepComplianceFilings` (`compliance.ts:440`),
-  `auditComplianceFilings` (560) and `sweepMmpDeadlines` (700) — each strips and rewrites marks,
-  the last leaving none.
-- **Impact:** the advertised one-hit-per-violation backstop (`reputation.ts:47–49, 209–224`) does
-  not persist across multiple regulator writes in a tick; only the year-scoped `apps` markers in
-  `compliance.ts` prevent double-posting today. A future second writer without its own marker can
-  double-charge the regulator score.
-- **Exact fix:** in `reputation.ts#adjustReputation`, spread the existing reputation object:
-  `reputation: { ...(state.reputation ?? {}), counterparties: { ...(state.reputation?.counterparties ?? {}), [counterpartyId]: next } }`.
-  In `#recordViolationReputation`, merge marks from the *original* state instead of the stripped
-  result: `violationMarks: { ...((state.reputation as ReputationWithViolationMarks | undefined)?.violationMarks ?? {}), [violationKind]: { day, hit } }`.
-  Add `violationMarks` to the `ReputationState` type in
-  `src/farmbench/engine/state/community-state.ts` and validate it in
-  `src/farmbench/engine/state/invariants-community.ts#assertReputation` (bounded map, safe-integer
-  day/hit) so the seam is explicit rather than a cast.
-- **Positive regression:** in one tick, call `recordViolationReputation(state, 'inspection', true)`
-  then `recordViolationReputation(state2, 'acreage_report', false)` then
-  `adjustReputation(state3, COUNTERPARTY.regulator, -2, 'mmp annual update late')`; assert
-  `state.reputation.violationMarks` still contains all three keys and the score moved by the sum of
-  the distinct hits.
-- **Negative regression:** replay the same `recordViolationReputation(state, 'acreage_report', false, clock)`
-  twice on the same absolute day; assert the score changes once and `violations` increments once
-  (dedup backstop restored).
+- **Where**: `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck` (1456–1493) and its
+  irrigation settlement caller (1876–1900); doc at `lat.md/land-water.md:35`.
+- **Evidence**: the doc claims a third repeat breach in a season "escalates through the
+  neighbour-complaint path". The implementation computes `breach`/warnings and returns
+  `efficacyFactor: 0.7`; the caller only multiplies `deliveryFactor`. No `recordViolation`, no
+  `recordDriftComplaint`, no repeat counter exists. `water-rights.ts:1849` records only the
+  over-allocation kind.
+- **Impact**: a documented spatial compliance breach never becomes a regulator violation or a
+  reputation hit; the "spatial and setback interaction" for the regulator is only partially
+  implemented.
+- **Fix**: at the third breach of a field's setback in a season, call
+  `recordViolation(next, { kind: 'irrigation_allocation', fieldId })` (or add a dedicated
+  `setback_breach` kind to `ViolationKind`/`INSPECTION_FINE_CENTS`), keyed by a once-per-field-per-year
+  marker so a replay cannot double-hit; alternatively amend `lat.md/land-water.md` to match the
+  implemented efficacy-only effect.
+- **Positive regression**: produce three field-water setback breaches in one season; assert
+  exactly one violation row is created and, after the inspection path, the regulator score drops
+  once.
+- **Negative regression**: one or two breaches create no violation; a replay of the third breach
+  on the same field/year creates no second row.
 
----
+### REG-13 — Uninspected violations are absent from observation alerts (Medium → Low)
 
-## REG-05 — Standing view `filings` count under-reports named filings (Medium)
+- **Where**: `src/farmbench/engine/observe-alerts.ts` (no `violation`/`inspected` readers),
+  against `src/farmbench/engine/compliance.ts#complianceRequirements` (1018–1030) and
+  `src/farmbench/engine/reputation.ts#regulatorStandingView` (500–506).
+- **Evidence**: open violations are exposed only as `regulatorStanding.openViolations` and as
+  `get_nmp_status` requirement rows; `namedDeadlines` and the alert builders never read
+  `extendedSystems.compliance.violations`.
+- **Impact**: a violation awaiting the Night lottery is easy to miss; an agent watching only
+  `alerts`/`deadlines` sees no regulatory exposure.
+- **Fix**: add a `compliance_violation` deadline/alert row per uninspected violation in
+  `namedDeadlines` (with `dueDay = violation.day`, `enablingTool` set to the honest status from
+  REG-01) and include `v.kind`/`v.id` in the message.
+- **Positive regression**: with one uninspected violation, the observation puts it in
+  `deadlines`/`alerts`; after the Night lottery catches it, the row disappears and a fine notice
+  appears.
+- **Negative regression**: no violation means no compliance alert row; an inspected violation is
+  not re-alerted.
 
-- **Evidence:** `reputation.ts#regulatorStandingView` reports `filings: compliance?.filings ?? 0`
-  (511). `state.extendedSystems.compliance.filings` is incremented only in
-  `src/farmbench/tools/registry/compliance.ts` for NMP (257), application records (373) and MMP
-  (461). The named-requirement branch (`file_report` 554–627) appends `filed:<id>:<day>` but never
-  increments `filings`.
-- **Impact:** after a successful `file_report(report_type='acreage_report')`, the regulator
-  standing view can still show `filings: 0`, so an agent cannot reconcile filings it made against
-  the disclosure.
-- **Exact fix:** either (a) in `compliance.ts#file_report.invoke` named-requirement branch (around
-  line 611), set `extendedSystems.compliance.filings: (existing?.filings ?? 0) + 1` under a
-  once-per-requirement-per-day marker in `programsState.applications`, or (b) change
-  `regulatorStandingView` to compute the count from `state.programsState.applications.filter(k => k.startsWith('filed:'))`
-  (year-scoped via `complianceFiledDay`) instead of the partial counter. Prefer (b) because it
-  derives from the persisted truth the sweeper already uses.
-- **Positive regression:** file `acreage_report` on day 100 and `application_records` on day 120;
-  assert `observation.regulatorStanding.filings === 2` and equals the number of distinct year/date
-  filing markers.
-- **Negative regression:** with no filings, `filings === 0`; replaying the same filing on the same
-  day does not double the count.
+## Low
 
----
+### REG-02 — No named regulator catalog contact (Low)
 
-## REG-07 — Water-setback/drift escalation does not reach the regulator violation seam (Medium)
+- **Where**: `src/farmbench/catalog/data/community/neighbours.json`,
+  `landlords.json`; `src/farmbench/engine/reputation.ts:35`.
+- **Evidence**: no regulator/inspector row; `regulator` is an abstract key seeded by
+  `createReputationState`.
+- **Impact**: presentation/catalog enrichment only; the key is persisted and discoverable.
+- **Fix**: optionally add a `regulator` catalog row (null geometry) and project it in
+  `get_reputation`; otherwise document the abstract-key choice in
+  `lat.md/community-welfare.md#Counterparty reputation`.
+- **Positive regression**: `get_reputation(counterpartyId: 'regulator')` returns a stable id,
+  band and (if added) catalog provenance.
+- **Negative regression**: an unknown id never mutates state.
 
-- **Evidence:** `lat.md/land-water.md:35` documents `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck`
-  third repeat breach escalating "through the neighbour-complaint path"; spray drift complaints go
-  through `community.ts#recordDriftComplaint` (neighbour standing). Grep shows no
-  `recordViolationReputation` caller in `water-rights.ts` or `community.ts`; the only spatial-ish
-  regulator path is `compliance.ts#recordSprayStopBreachViolations` (878–899) → Night inspection →
-  `recordViolationReputation`.
-- **Impact:** the documented spatial consequence of repeated setback/drift breaches changes
-  neighbour standing but not regulator standing, so "spatial and setback interaction with the
-  regulator" is only partially implemented. Scope is kept to regulator-facing effects; the
-  neighbour mechanics themselves are out of scope.
-- **Exact fix:** in `src/farmbench/engine/water-rights.ts`, when a third repeat setback breach is
-  detected in a season, call `recordViolationReputation(state, 'irrigation_allocation', false, clock)`
-  in addition to the neighbour-complaint escalation, keyed by a once-per-field-per-year marker so a
-  replay cannot double-hit. For drift, optionally route the severe (`SPRAY_DRIFT_RISK_TOLERANCE`
-  exceeding) branch through `recordViolationReputation(state, 'spray_drift', true, clock)` with the
-  same once-key. Ensure `INSPECTION_FINE_CENTS` and `ViolationKind` already contain the kind (they do).
-- **Positive regression:** produce three field-water setback breaches in one season; assert
-  regulator score drops by 4 exactly once and a `spray_drift`/`irrigation_allocation` violation row
-  exists for the Night lottery.
-- **Negative regression:** re-running the breach check on the same field/year does not produce a
-  second regulator hit; one or two breaches do not touch regulator score.
+### REG-03 — MMP late-update path bypasses the single violation writer (Low)
 
----
+- **Where**: `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` (756–762).
+- **Evidence**: it calls `adjustReputation(next, COUNTERPARTY.regulator, -2, 'mmp annual update
+  late')` directly instead of `recordViolationReputation`; the reason lacks the `violation:`
+  prefix, so the `violations` counter is not incremented and no `violationMarks` entry is written.
+- **Impact**: regulator `violations` count and the one-hit backstop drift from the raw score;
+  observation shows fewer violations than the score implies.
+- **Fix**: replace this call with `recordViolationReputation(next, 'mmp_annual_update', false)`
+  (or add a typed violation kind) so the counter and mark share the single authority.
+- **Positive regression**: trigger a late MMP annual update; assert `violations` increments and
+  a `violationMarks['mmp_annual_update']` entry exists.
+- **Negative regression**: a second call in the same absolute day is blocked by the mark and the
+  score moves once.
 
-## REG-06 — No named regulator catalog contact (Low)
+### REG-08 — Standing view's `filings` count under-reports named filings (Low)
 
-- **Evidence:** `src/farmbench/catalog/data/community/neighbours.json` and `landlords.json` contain
-  no regulator/inspector row; `COUNTERPARTY.regulator` (`reputation.ts:35`) is an abstract key only.
-  Prior REG-A1 recorded the same.
-- **Impact:** low; the key is persisted and discoverable through `get_reputation`, so this is a
-  presentation/catalog enrichment gap, not a loop defect.
-- **Exact fix:** optionally add a `regulator` kind row to `neighbours.json` with
-  `distance_km`/`bearing` nulls and a `counterparty_id` of `regulator`, and teach
-  `community.ts#counterpartyKindForNeighbour`/`get_reputation` to project it. If deliberately kept
-  abstract, document that choice in `lat.md/community-welfare.md#Counterparty reputation`.
-- **Positive regression:** `get_reputation(counterparty_id='regulator')` returns a stable id, band
-  and (if added) catalog provenance.
-- **Negative regression:** an unknown id still returns a neutral default record without mutating
-  state (`getCounterpartyReputation` fallback).
+- **Where**: `src/farmbench/engine/reputation.ts#regulatorStandingView` (511),
+  `src/farmbench/tools/registry/compliance.ts` (257, 373, 461 are the only increments),
+  `src/farmbench/engine/compliance.ts` named branch (554–627).
+- **Evidence**: the named requirement branch writes `filed:<id>:<day>` but never increments
+  `extendedSystems.compliance.filings`; the counter only counts NMP, MMP and annual nitrogen
+  snapshot filings.
+- **Impact**: after `file_report(report_type: 'acreage_report')` the standing view still shows
+  `filings: 0`; the agent cannot reconcile what it filed.
+- **Fix**: derive `filings` in `regulatorStandingView` from
+  `state.programsState.applications` (count distinct `filed:` markers for the current crop year)
+  plus the NMP/MMP/an annual record counts, or increment under a once-keyed marker in the named
+  branch.
+- **Positive regression**: file an acreage report and an annual application record; assert
+  `observation.regulatorStanding.filings` equals the distinct persisted filing count.
+- **Negative regression**: no filings → 0; replaying the same call on the same day does not
+  double-count.
 
----
+### REG-09 — Re-filing a completed requirement can move the effective filed day (Low)
 
-## REG-08 — `ComplianceViolation.kind` type union omits four live kinds (Low)
+- **Where**: `src/farmbench/engine/compliance.ts#file_report` named branch (554–627);
+  `src/farmbench/engine/compliance.ts#complianceFiledDay` (164–230).
+- **Evidence**: the named branch always appends another `filed:<id>:<day>` marker with no
+  `ALREADY_FILED` guard. `complianceFiledDay` takes the **earliest** day for `acreage_report`
+  (via `recordAcreageDay`), but the **latest** day for other fixed-deadline requirements. A
+  later re-file on a non-acreage requirement therefore makes the Night sweep evaluate the
+  requirement as late even when an on-time filing exists. Currently masked for
+  `insurance_sales_closing`/`lease_notice` by REG-05 and for `movement_records` by the
+  application-day-relative due day.
+- **Impact**: after REG-05 is fixed, a stray repeat `file_report` could manufacture an unearned
+  fine and reputation hit.
+- **Fix**: in the named-requirement branch, return `ALREADY_FILED` when
+  `complianceFiledDay(previousApplications, requirement.id, state.clock.yearIndex) !== null`;
+  and change `complianceFiledDay` to use the earliest filing day for every requirement.
+- **Positive regression**: file `acreage_report` on day 100, then call it again on day 300; assert
+  the second call is `ALREADY_FILED` and the earliest day 100 still stands.
+- **Negative regression**: filing a late requirement once still records the correct day and
+  penalty.
 
-- **Evidence:** `src/farmbench/engine/state/compliance-state.ts#ComplianceViolation.kind` (61–82)
-  lists 21 kinds but omits `spray_stop_breach`, `loader_overload`, `loader_tip`, `utility_strike`,
-  all present in `src/farmbench/engine/compliance.ts#ViolationKind` (784–809) and
-  `#INSPECTION_FINE_CENTS` (812–838). `recordViolation` casts at `compliance.ts:1079`
-  (`violation.kind as ComplianceViolation['kind']`). Runtime fine lookup still works, so this is
-  type/authority drift only.
-- **Impact:** observation/tool typings and future consumers can treat those live violation kinds
-  as impossible; no current monetary effect.
-- **Exact fix:** import `ViolationKind` from `../compliance.ts` into `state/compliance-state.ts` or
-  move the union into a dependency-free module (e.g. `state/compliance-kinds.ts`) shared by both,
-  and remove the cast at `compliance.ts:1079`.
-- **Positive regression:** typecheck a `ComplianceViolation` with `kind: 'spray_stop_breach'` and
-  assert `INSPECTION_FINE_CENTS[kind] === 6000` and the Night lottery marks it inspected.
-- **Negative regression:** an out-of-union kind remains rejected at `recordViolation`'s typed call
-  sites (no cast), so a typo cannot enter state.
+### REG-11 — Emergency “Notify the regulator” action has no regulatory effect (Low)
 
----
+- **Where**: `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS.chemical_spill`
+  (`notify`, line 82–86) and `#respondToIncident` (490–610).
+- **Evidence**: `respondToIncident` charges 600c to `repairs`, appends the action, and returns; no
+  compliance record, no regulator reputation, no inspection mitigation.
+- **Impact**: a named regulator interaction costs money and appears in the UI but cannot affect
+  the counterparty; it is a dead "interaction" from the stakeholder's point of view.
+- **Fix**: either record a persisted `spillReported` marker consumed by the waste/incident
+  settlement (and optionally a small positive regulator interaction), or rename the action to
+  its actual effect (e.g. "log the spill") so no regulator loop is implied.
+- **Positive regression**: performing `notify` produces a readable compliance/incident record and
+  a defined regulator-standing outcome; replaying is once-keyed.
+- **Negative regression**: skipping `notify` leaves the record absent and does not change
+  reputation.
+
+### REG-12 — `NOTICE_TO_COMPLY` has no producer and its fine points to `file_report` (Low)
+
+- **Where**: `src/farmbench/engine/waste-system.ts` (619–682), reader only; grep finds no writer
+  of `code: 'NOTICE_TO_COMPLY'` outside tests.
+- **Evidence**: the overdue-notice fine branch can only fire if a notice exists; no engine path
+  creates one. Its `NOTICE_FINE` row also advertises `enablingTool: 'file_report'`, which has no
+  waste-report branch.
+- **Impact**: a regulator notice-to-comply loop is advertised in `lat.md/environmental-systems.md`
+  but unreachable; the hint is wrong if it ever fires.
+- **Fix**: issue a `NOTICE_TO_COMPLY` from the reportable-spill/overdue-waste path with a dated
+  marker, or remove the dead branch; point the fine notice's `enablingTool` at a tool that can
+  actually acknowledge the notice (e.g. `contain_spill`/`collect_waste`).
+- **Positive regression**: a reportable spill creates one dated notice; its overdue fine accrues
+  once per due day and the notice names a reachable enabling tool.
+- **Negative regression**: no spill → no notice; a repeated Night does not re-issue the notice.
+
+### REG-14 — Unknown/missing counterparty id returns a neutral `OK` record (Low)
+
+- **Where**: `src/farmbench/engine/reputation.ts#getCounterpartyReputation` (136–147),
+  `src/farmbench/tools/registry/community.ts#get_reputation` (428–490).
+- **Evidence**: an unseen id falls back to `defaultCounterpartyReputation()` (score 50); so
+  `get_reputation(counterpartyId: 'regulatorx')` returns `OK` with a neutral 50 record and no
+  `UNKNOWN_COUNTERPARTY` code, indistinguishable from a real neutral counterparty.
+- **Impact**: an agent can typo the key and believe the regulator is at neutral 50.
+- **Fix**: in `get_reputation`, return `VALIDATION_ERROR` (or `UNKNOWN_COUNTERPARTY`) when the
+  requested id is not in `state.reputation.counterparties` and does not name a known neighbour;
+  keep the internal `getCounterpartyReputation` fallback for engine reads.
+- **Positive regression**: `get_reputation('regulator')` returns the seeded record; an unknown id
+  returns the specific code and leaves state byte-identical.
+- **Negative regression**: an untouched save still reads every seeded key with no error.
+
+## Resolved in current source (do not re-report)
+
+### REG-04 — `file_report` boundary / unknown `report_type` (RESOLVED)
+
+- **Verified 2026-12-30**:
+  - `report_type` is in the generated `file_report` provider schema
+    (`src/farmbench/tools/input-schema-fallbacks.json`, `tools.file_report`) and in
+    `TOOL_ARG_KEYS_BY_NAME['file_report']`, so `VALIDATION_ARG_KEYS` and
+    `validationSchemaFor('compliance', true)` admit it at the dispatch boundary.
+  - `src/farmbench/tools/registry/compliance.ts` (633–644) now returns
+    `VALIDATION_ERROR` with `knownReportTypes` for an unknown type instead of `OK`.
+- **Regression kept**: `file_report(report_type: 'acreage_report')` on day 100 returns `OK` with
+  `filingId`, `filedDay`, `dueDay`, `evaluation`; `file_report(report_type: 'acreage_reportt')`
+  returns `VALIDATION_ERROR` and leaves `programsState.applications`, `ledger`, `cashCents` and
+  `reputation` byte-identical.
 
 ## Finding summary
 
 | Severity | IDs |
 |---|---|
 | Critical | none |
-| High | REG-01, REG-02, REG-04 |
-| Medium | REG-03, REG-05, REG-07 |
-| Low | REG-06, REG-08 |
+| High | REG-06 |
+| Medium | REG-01, REG-05, REG-07, REG-10 |
+| Low | REG-02, REG-03, REG-08, REG-09, REG-11, REG-12, REG-13, REG-14 |
+| Resolved | REG-04 |

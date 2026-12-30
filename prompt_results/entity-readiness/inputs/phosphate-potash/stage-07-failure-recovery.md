@@ -1,61 +1,38 @@
-# Stage 7 — Failure modes and recovery (`fertilizer-p2o5` / `fertilizer-k2o`)
+# Stage 7 — Failure modes and recovery
 
-Persona: seed `1`, `realism_v1`, canonical `standard` opening, 365-day horizon.
-**Verdict: fully functional.** Every enumerated rejection is specific and
-non-destructive (returns the unchanged state or a bounded, recoverable result),
-and the prior PK-10 harness-classification defect is resolved in current source.
-All claims are **source-verified**; no runtime probe was run.
+## Scope
 
-## Evidence matrix
+Enumerate insufficient inventory or cash, out-of-window application, wrong crop or unit, caller-forged rate, and duplicate application. Verify each rejection is specific, non-destructive and recoverable.
 
-| Gate | Status | Evidence (current symbol) | Class |
-|---|---|---|---|
-| Exposed (E) | pass | `fertilise_field` (order 16), `order_input` (51), `cancel_input_order` (51.2), `start_work_order` (scheduler), `activate_work_order` (12), `variable_rate_apply` (16.6) are single provider-visible registrations. | source-verified |
-| Reachable (R) | pass | Failure paths are reachable with ordinary calls: bad product, over-rate, no stock/cash, expired lot, late stage. | source-verified |
-| Executed (X) | pass | Each gate returns early with the **same `state` reference** before work-order creation or posting (`registry-work-orders.ts:1385-1414, 1476-1488, 1526-1536, 1556-1565, 1779-1790`; `input-market.ts:617-849`). | source-verified |
-| Effective (F) | pass | Rejection codes carry machine-readable data (`requiredCents`/`availableCents`, `requestedRateLbPerAcre`/`maximumRateLbPerAcre`, `zones`, `productId`) so the agent can correct and retry. | source-verified |
-| Observable (O) | pass | `RATE_ABOVE_MAX`, `EXPIRED_PRODUCT`, `TOP_DRESS_CUTOFF`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`/`COD_REQUIRED`, `UNKNOWN_ID`/`UNKNOWN_FIELD`, `VALIDATION_ERROR` are registered domain codes; `RATE_ABOVE_MAX` is in both `TOOL_RESULT_CODE_LITERALS` (`tool-codes.ts:684`) and `DOMAIN_REJECTION_CODES` (921) — prior PK-10 resolved. | source-verified |
-| Settled/durable (S) | pass | No posting, inventory change, schedule item or work order is created on rejection; `postLedgerEntry` validates balance and supports once-key idempotency (`ledger.ts:150-191`); canceled orders reverse the prepaid posting (`input-market.ts#cancelInputOrder` 424-452). | source-verified |
-| Repeatable (P) | pass | After a corrected call the same tool succeeds; work-order ids are sequenced, zone commits are idempotent, and VRA fertilizer ids are deterministic, so a retry cannot double-apply. | source-verified |
+## Failure matrix
 
-## Enumerated cases
+| Failure | Public path and code | Specific? | Non-destructive? | Recovery path | Evidence |
+|---|---|---|---|---|---|
+| Unknown field | `fertilise_field` → `UNKNOWN_FIELD` with `fieldId` | Yes | Yes (returns before mutation) | Use `get_fields`/`get_field_status` | `source-verified` |
+| Unknown product | `fertilise_field` → `UNKNOWN_ID` with `productId` and `catalogAvailable` | Yes | Yes | `get_input_market` lists product ids | `source-verified` |
+| Wrong product / unit | `fertilise_field` → `VALIDATION_ERROR` “fertilizer applications require a supported nutrient-basis product priced per lb” | Yes | Yes | Choose `fertilizer-p2o5`/`k2o` with `unit: lb` | `source-verified` |
+| Bad or forged rate | `fertilise_field` → `VALIDATION_ERROR` for non-finite/non-positive rate; `RATE_ABOVE_MAX` (registered) above ceiling with requested and maximum values | Yes | Yes | Lower the rate; buyer cannot override price/rate economics | `source-verified` |
+| Insufficient inventory | `fertilise_field` → `INSUFFICIENT_INVENTORY` with requested/reserved/available lb; also `get_nutrient_status` does not surface stock | Yes (amounts) | Yes | `order_input`, wait for next-morning delivery, retry (`get_input_market` shows ETA) | `source-verified` (PK-02 gap) |
+| Insufficient cash | `order_input` → `INSUFFICIENT_FUNDS` with required/available cents | Yes | Yes (equity/cash unposted) | Sell crop, draw credit, or reduce quantity | `source-verified` |
+| Supplier stock-out / ration | `order_input` → `STOCK_OUT` or `PARTIAL_FILL` with quantity and shock readout | Yes | Yes | Retry later or accept partial | `source-verified` |
+| Expired stock | `fertilise_field` → `EXPIRED_PRODUCT` with product and reason | Yes | Yes | Stock cannot be applied; but no normal purchase produces this state (PK-01) | `source-verified` |
+| Top-dress past cut-off | `fertilise_field` → `TOP_DRESS_CUTOFF` with field/crop/stage (only when stage tag `top_dress` and crop past flowering) | Yes | Yes | Drop the tag or apply earlier; note P/K should not normally use top-dress | `source-verified` |
+| Bad capacity/acreage | `fertilise_field` → `CAPACITY_EXCEEDED` with `acres` and `fieldAcres` | Yes | Yes | Request valid acres/zones | `source-verified` |
+| No capable equipment | auto-binding → `NO_CAPABLE_EQUIPMENT` (if no machine) or `QUEUED` with `queuedReason` | Yes | Yes | Buy/lease a fertilizer-capable machine, free capacity, `resume_work_order` | `source-verified` |
+| Phase lock | Dispatcher → `PHASE_NOT_ALLOWED` with `phase`, `declaredPhase`, `enablingTool: advance_one_day` | Yes | Yes | Advance to `M/A/E` | `source-verified` |
+| Duplicate application | Dispatcher idempotency returns the cached result for the same callId/content+round; a distinct second call creates a second work order and consumes stock again; no composite rejection | Partially (retry yes, rational duplicate no) | Retry is safe; duplicate call mutates twice | No explicit cumulative cap or warning (PK-07) | `source-verified` |
+| Out-of-window P/K | No P/K-specific window exists (see PK-08); only generic weather/trafficability and top-dress tag | N/A | — | — | `source-verified` |
+| Caller-forged price | `order_input` price keys are ignored; no economic use | N/A (ignored) | Yes | None needed | `source-verified` |
 
-| Case | Code / behavior | Non-destructive? | Recovery | Evidence class |
-|---|---|---|---|---|
-| Insufficient inventory | `INSUFFICIENT_INVENTORY` at booking with `availableQuantityLb`/`reservedQuantityLb` (`registry-work-orders.ts:1771-1790`). Settlement guards demand with `#consumeFertilizerInventory` throwing only if stock disappears after booking (`crop-operations.ts:834-838`). | Yes, state unchanged at booking. | `order_input` then retry. | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` (`input-market.ts:840-849`) or `COD_REQUIRED` when supplier rating triggers COD (`inputs.ts:419-428`). | Yes, no posting. | Earn/credit cash, reorder; `cancel_input_order` refunds. | source-verified |
-| Unknown product / field / wrong crop | `UNKNOWN_ID` / `UNKNOWN_FIELD` (`registry-work-orders.ts:1385-1399`); non-fertilizer, non-lb or non-nutrient-basis SKU → `VALIDATION_ERROR` (1400-1414). | Yes. | Supply a catalog nutrient-basis P/K product. | source-verified |
-| Wrong unit / bad rate | `VALIDATION_ERROR` with `field: 'rate_lb_ac'` for non-finite/non-positive rate (1422-1433, 1451-1466); acres > field → `CAPACITY_EXCEEDED` (1719-1730). | Yes. | Send a finite positive `rate_lb_ac` and valid acres. | source-verified |
-| Caller-forged rate | A supplied rate is checked against `#fertilizerMaxRateLbPerAcre` (300 lb/ac for P/K) → `RATE_ABOVE_MAX` with requested/maximum rates (1472-1488); with no caller rate, the rate comes from a persisted prescription (`prescriptionRatePerAcre`, 1439-1450). Caller price/expiry keys are echoed in `ignoredArgs` (1364-1382, 1909-1912). | Yes. | Use ≤ max rate or a valid VRA prescription. | source-verified |
-| Out-of-window / stale top-dress | `TOP_DRESS_CUTOFF` whole-field (1517-1536) and per-zone (1735-1761) via `#isTopDressPastCutoff` (`nutrient-timing.ts:279`); fall-N gate applies only to `fertilizer-n` (1792-1813). | Yes. | Apply at an eligible stage; no late bonus is possible. | source-verified |
-| Expired stock | Persisted `productExpiryDay` from lots (`nutrient-timing.ts#fertilizerLotExpiryDay` 423-439) → `EXPIRED_PRODUCT` (1551-1565); caller `expiredOverride` ignored. | Yes. | Dispose legally, reorder fresh stock. | source-verified |
-| Duplicate application | Work-order ids are sequenced; zone completion uses commit bits (`scheduler/zone-commit.ts#applyZoneCompletion`, `scheduler/index.ts:1134-1173`); VRA fertilizer ids `RX-VRA-<zone>-<product>` and `VRA-<field>-<year>-<day>-<zone>-<product>` make a replay a no-op (`tool-domains.md#variable_rate_apply entry`). | Yes. | None needed; retry is idempotent. | source-verified |
-| Cancel / refund | `cancel_input_order` refunds non-seed orders in full, removes the schedule and posts a balanced reversal (`input-market.ts:396-453`). | Yes. | Reorder. | source-verified |
+## Recovery mechanics
 
-## Complete trace
+- `order_input` → delivery on the next morning tick; `cancel_input_order` refunds prepaid (no fertilizer fee) before delivery.
+- `fertilise_field` may return `QUEUED` with `enablingTool: activate_work_order`; work order stays proposed until a machine/operator binds or `activate_work_order`/`resume_work_order` is used.
+- `createFertilizerWorkOrder` checks inventory after computing remainder, so an over-order never partially consumes stock; the reject path returns the original state.
+- All rejection responses return the unchanged `FarmState`; the dispatcher calls `assertStateInvariants` on successful mutations only, and the invariant check validates reservations.
 
-| Link | Current reality |
-|---|---|
-| Public tool/action + exact schema | `fertilise_field` (183 keys), `order_input` (65), `start_work_order` (189), `activate_work_order`, `cancel_input_order`, `variable_rate_apply` (179). |
-| Registration / availability predicate | Single registrations in `fieldWorkToolEntries`, `inputsToolEntries`, `schedulerToolEntries`; `validateToolArgs`/`normalizeToolArgKeys` at dispatch (`tool-domains.md#Argument normalization`). |
-| Handler | Early-return gates in `#createFertilizerWorkOrder` and `#order_input` handler. |
-| Engine mutation | None on rejection; accepted calls proceed to the stage 2/3 mutation chain. |
-| Scheduler/Night caller | `runScheduler` only sees accepted, bound orders; no posted-but-unrunnable charge (`maybeActivateCropWorkOrder(..., requireRunnable: true)` at `registry-work-orders.ts:1837-1840`). |
-| Persisted state and invariants | Unchanged on rejection; `assertStateInvariants` would catch any drift at the next tick (`tick.ts:109-118`). |
-| Observation / alert | Specific `code` + `data` + occasional `enablingTool`; `RATE_ABOVE_MAX` now classified as `rejected`, not harness fault. |
-| Ledger/NAV settlement | No posting on rejection; at-most-once posting available via `postLedgerEntry`'s `onceKey` (`ledger.ts:169-174`). |
-| Exact source symbols | `tools/registry-work-orders.ts#createFertilizerWorkOrder`; `tools/registry/inputs.ts#order_input`; `engine/input-market.ts#placeInputOrder`, `#cancelInputOrder`; `tools/tool-codes.ts#TOOL_RESULT_CODE_LITERALS`, `#DOMAIN_REJECTION_CODES`. |
-| Evidence class | source-verified |
+## Stage verdict
 
-## Resolved historical lead
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: **Partial** — most rejections are specific and non-destructive; the gap is stock-unaware next-tool guidance on `INSUFFICIENT_INVENTORY` (PK-02), duplicate/cumulative P/K protection (PK-07), and no P/K window (PK-08).
 
-- Prior **PK-10** (unregistered `RATE_ABOVE_MAX` → harness error) is **resolved**:
-  the literal is present in `tool-codes.ts:684` and `921`. Cross-checked against
-  current source, not carried forward as open.
-
-## Open cross-stage caveat
-
-- **PK-11** (zoned P/K expense not posted) is a settlement gap on the *accepted*
-  path, not a rejection-path defect; it is tracked in stages 3/5 and
-  [findings-and-fixes.md](findings-and-fixes.md). It does not change this stage's
-  verdict about specific, non-destructive rejections.

@@ -1,20 +1,18 @@
-# Stage 7 - Repeatable and economical
+# Gate — Repeatable and economical
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Technical support and economic viability are reported separately.
+Evidence class: **source-verified**. No runtime probe; no fixed-seed dispatcher
+run was executed.
 
-## Evidence matrix
+## Result
 
-| Check | Evidence | Class |
+**Not met (technical) / Not verifiable (economic).**
+
+| Check | Result | Evidence |
 |---|---|---|
-| 365-day run | not executed | not verified |
-| Second season | state persists | source-verified |
-| Economics | prices verified; no run | source-verified for prices only |
+| Second cycle works | **fail** | the never-reset `adviceOwnerHoursToday` blocks every read after 16 accumulated hours (64 reads), within season 1 and into season 2 (`NC-04`) |
+| Guard paths fail safely | pass | owner-hour guard, cash gate, duplicate, stale and validation rejections are non-destructive |
+| 365-day run reaches terminal state without harness faults | not probed | source-derived: the read loop stalls with `NO_OPERATOR` at read 65, not a crash; no runtime probe performed |
+| Economics | not verifiable | expected effect bounded at 100 bps (`NC-01`), realized direction not accuracy-calibrated (`NC-07`), no per-read realized-outcome record (`NC-03`) |
 
-## Trace
+See [08-profit-invariants-and-repeatability.md](08-profit-invariants-and-repeatability.md).
 
-- Ledger: `scoreFarmRun`
-- Class: not verified at runtime
-
-## Assessment
-
-Not verifiable source-only. Probe: fixed seed, one full use of the entity in each phase.

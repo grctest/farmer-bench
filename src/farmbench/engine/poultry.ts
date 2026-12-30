@@ -10,7 +10,7 @@ import type { SimClock } from './clock.ts';
 import { checkHousingCapacity, housingOccupancy } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
-import { weightAtAgeKg, SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
+import { SPECIES_GROWTH_CURVES, weightAtAgeKg } from './livestock-growth.ts';
 import { BROILER_LATE_SALE_AFTER_DAYS } from './livestock-sale-gate.ts';
 import type {
   FarmState,
@@ -41,6 +41,10 @@ export const MAX_POULTRY_BATCHES = 12;
 export const LAY_LIGHT_HOURS_MIN = 8;
 export const LAY_LIGHT_HOURS_MAX = 18;
 export const STIMULATORY_LIGHT_HOURS = 14;
+export const LAY_LIGHT_BASE_HOURS = 12;
+export const LAY_LIGHT_COST_CENTS_PER_CHANGE = 250;
+export const LAY_LIGHT_CENTS_PER_HOUR_ABOVE_BASE = 50;
+export const LAY_MOLT_RECOMMENDED_AGE_DAYS = 300;
 export const MOLT_COST_CENTS = 2_500;
 
 /**
@@ -88,16 +92,17 @@ export type PoultryResult =
       readonly enablingTool?: string;
     };
 
-/** Posts a balanced cost to livestock and cash. */
+/** Posts a balanced cost to an expense account and cash. */
 function pay(
   state: FarmState,
   clock: SimClock,
   costCents: number,
   memo: string,
+  accountId: 'livestock' | 'utilities' = 'livestock',
 ): FarmState {
   if (costCents <= 0) return state;
   const ledger = postLedgerEntry(state.ledger, clock, memo, [
-    { accountId: 'livestock', direction: 'debit', amountCents: costCents },
+    { accountId, direction: 'debit', amountCents: costCents },
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
   ]);
   return {
@@ -108,6 +113,16 @@ function pay(
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
   };
+}
+
+/** Priced cost for one charged lay-lighting programme change. */
+export function layerLightProgramCostCents(hours: number): number {
+  if (!Number.isFinite(hours)) return 0;
+  const overage = Math.max(0, hours - LAY_LIGHT_BASE_HOURS);
+  return (
+    LAY_LIGHT_COST_CENTS_PER_CHANGE +
+    Math.ceil(overage) * LAY_LIGHT_CENTS_PER_HOUR_ABOVE_BASE
+  );
 }
 
 /** Finds one herd by id. */
@@ -529,6 +544,9 @@ export function placeChicks(
   const placed = {
     ...herd,
     head: placedHead,
+    // Persist the placed chick cohort so the brooder/cold-wet blocks see a
+    // real young head count instead of falling back to zero.
+    newbornHead: (herd.newbornHead ?? 0) + batch.hatched,
     valueCents:
       (herd.valueCents ?? 0) + batch.eggsSet * HATCHING_EGG_COST_CENTS,
     poultryCycle: { ...cycle, batches },
@@ -559,7 +577,7 @@ export function setLayerLightProgram(
   state: FarmState,
   herdId: string,
   hours: number,
-  _clock: SimClock,
+  clock: SimClock,
   batchId?: string,
 ): PoultryResult {
   const herd = herdById(state, herdId);
@@ -569,6 +587,7 @@ export function setLayerLightProgram(
   }
   if (
     !Number.isFinite(hours) ||
+    !Number.isInteger(hours) ||
     hours < LAY_LIGHT_HOURS_MIN ||
     hours > LAY_LIGHT_HOURS_MAX
   ) {
@@ -590,17 +609,31 @@ export function setLayerLightProgram(
   if (batchId !== undefined && !eligible(targets[0] as PoultryBatchState)) {
     return { ok: false, state, code: 'NOT_READY' };
   }
+  const changed = targets.filter(
+    (batch) => (batch.photoperiodHours ?? 12) !== hours,
+  );
+  const costCents = changed.length * layerLightProgramCostCents(hours);
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
   const targetIds = new Set(targets.map((batch) => batch.id));
   const batches = cycle.batches.map((batch) =>
     targetIds.has(batch.id) ? { ...batch, photoperiodHours: hours } : batch,
   );
+  const paid = pay(
+    state,
+    clock,
+    costCents,
+    `Layer light programme: ${herdId} (${hours}h)`,
+    'utilities',
+  );
   return {
     ok: true,
-    state: withCycle(state, herdId, { ...cycle, batches }),
+    state: withCycle(paid, herdId, { ...cycle, batches }),
     data: {
       id: targets[0]?.id ?? '',
-      costCents: 0,
-      batchesUpdated: targets.length,
+      costCents,
+      batchesUpdated: changed.length,
     },
   };
 }
@@ -668,7 +701,10 @@ export function startForcedMolt(
   };
 }
 
-/** Light-driven lay multiplier and molt/age effects on accrued egg units. */
+/**
+ * Light, shell and age multiplier for one laying batch. Molt suppression is
+ * applied by `layerProductionFactor`, which caps an active molt at 0.15.
+ */
 export function layerLayMultiplier(
   batch: PoultryBatchState,
   clock?: { readonly yearIndex: number; readonly day: number },
@@ -696,26 +732,48 @@ export function layerLayMultiplier(
  * lay and tapers late in the cycle. Derived from the batch placement stamp
  * and the live clock; batches without either use the mature baseline.
  */
-function layerAgeFactor(
+function batchAgeDays(
   batch: PoultryBatchState,
   clock?: { readonly yearIndex: number; readonly day: number },
-): number {
+): number | null {
   if (
     clock === undefined ||
     batch.placementYearIndex === undefined ||
     batch.placementDay === undefined
   ) {
-    return 1;
+    return null;
   }
   const placement = batch.placementYearIndex * 365 + batch.placementDay;
-  const ageDays =
+  return (
     Math.max(0, clock.yearIndex * 365 + clock.day - placement) +
-    Math.max(0, batch.ageOffsetDays ?? 0);
+    Math.max(0, batch.ageOffsetDays ?? 0)
+  );
+}
+
+function layerAgeFactor(
+  batch: PoultryBatchState,
+  clock?: { readonly yearIndex: number; readonly day: number },
+): number {
+  const ageDays = batchAgeDays(batch, clock);
+  if (ageDays === null) return 1;
   if (ageDays < PULLET_REARING_DAYS) return 0;
   const matureDays = ageDays - PULLET_REARING_DAYS;
   return matureDays <= 150
     ? Math.min(1, 0.85 + matureDays / 1000)
     : Math.max(0.6, 1 - (matureDays - 150) / 900);
+}
+
+/** Smooths one laying batch's shell quality toward a health/feed target. */
+export function nextLayerShellQualityPct(
+  currentPct: number,
+  healthPct: number,
+  feedSufficiency: number,
+): number {
+  const health = Math.max(0, Math.min(100, healthPct));
+  const feed = Math.max(0, Math.min(1, feedSufficiency));
+  const target = Math.max(60, Math.min(100, 70 + 0.25 * health + 10 * feed));
+  const current = Math.max(60, Math.min(100, currentPct));
+  return Math.round((0.9 * current + 0.1 * target) * 10) / 10;
 }
 
 /** Active laying batch and its per-head production factor for the daily tick. */
@@ -976,7 +1034,8 @@ export function poultryAlerts(state: FarmState): readonly {
     }
     if (
       herd.speciesId === 'broiler' &&
-      (herd.daysSinceBirth ?? 0) > BROILER_GROWOUT_DAYS + BROILER_LATE_SALE_AFTER_DAYS
+      (herd.daysSinceBirth ?? 0) >
+        BROILER_GROWOUT_DAYS + BROILER_LATE_SALE_AFTER_DAYS
     ) {
       alerts.push({
         id: `poultry:late-sale:${herd.id}`,
@@ -1067,27 +1126,33 @@ export function poultryFlockObservation(
       : Math.max(0, MOLT_RECOVERY_DAYS - (now - moltOrdinal));
   const daysToMolt =
     laying !== undefined
-      ? 0
-      : active === undefined ||
-          active.placementDay === undefined ||
-          now === undefined
+      ? laying.moltDay !== undefined
         ? null
-        : Math.max(
-            0,
-            (active.kind === 'layers'
-              ? PULLET_REARING_DAYS
-              : BROILER_GROWOUT_DAYS) -
-              (now -
-                ((active.placementYearIndex ?? 0) * 365 + active.placementDay)),
-          );
+        : (() => {
+            const age = batchAgeDays(laying, clock);
+            return age === null
+              ? null
+              : Math.max(0, LAY_MOLT_RECOMMENDED_AGE_DAYS - age);
+          })()
+      : (() => {
+          const age = active === undefined ? null : batchAgeDays(active, clock);
+          return age === null
+            ? null
+            : Math.max(
+                0,
+                (active?.kind === 'layers'
+                  ? PULLET_REARING_DAYS
+                  : BROILER_GROWOUT_DAYS) - age,
+              );
+        })();
   const enablingAction =
     herd.poultryCycle === undefined
       ? 'manage_poultry action=register'
       : photoperiodHours < STIMULATORY_LIGHT_HOURS
         ? 'manage_poultry action=light'
-        : daysToMolt === 0 &&
-            moltRecoveryRemaining === 0 &&
-            active?.kind === 'layers'
+        : laying !== undefined &&
+            laying.moltDay === undefined &&
+            daysToMolt === 0
           ? 'manage_poultry action=molt'
           : 'manage_poultry action=status';
   return {

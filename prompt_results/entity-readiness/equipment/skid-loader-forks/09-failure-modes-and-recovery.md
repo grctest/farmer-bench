@@ -1,33 +1,54 @@
 # Stage 9 — Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe. Every enumerated failure has a specific code and a non-destructive retry/recovery path; one lien hint is misdirected (FRK-LIEN-HINT, Low) but the sale itself is non-destructive.
+Question: for a missing attachment, a mismatched job, a grounded site, an empty
+tank, a breakdown, a cold-start refusal and a lien-blocked sale — is each
+rejection specific, non-destructive and recoverable?
 
-| Failure | Code / symbol | Source | Recovery |
-|---|---|---|---|
-| Missing attachment | `UNKNOWN_MACHINE` + `enablingTool: buy_machine` from `resolveFleetBinding`; `NO_CAPABLE_EQUIPMENT` / `IMPLEMENT_INCOMPATIBLE` from `machineCapabilityVerdict` | `machinery-configure.ts:54–60`; `machine-capability.ts:360–424` | `buy_machine` for `skid_loader_forks`, then `configure_machine`; no state mutated on refusal |
-| Mismatched job | `WRONG_ATTACHMENT` (`application-constraints.ts#constructAttachmentGate` line 2001–2021) at configure; `IMPLEMENT_INCOMPATIBLE` for `requiredAttachmentId`/`attachmentKind` at activation | `machinery-configure.ts:896–912`; `machine-capability.ts:385–424` | `configure_machine` with correct attachment; `misuseOverride` accepts +25% hours; note sub-task gate gap FRK-SUBTASK-GATE |
-| Grounded site | `FIELD_NOT_TRAFFICABLE` at order creation; `FROZEN_GROUND` notice at Night; `MACHINE_GROUNDED` when condition < `GROUNDED_CONDITION = 40` | `registry-work-order-*.ts`; `machinery-system.ts:626–648`; `machinery.ts#machineGrounded` line 722 | `get_field_status`, wait for trafficability or `trafficOverride`; `repair_machine`/`schedule_maintenance` for grounded machine |
-| Empty tank | `FUEL_EMPTY` (tank ≤ `FUEL_TANK_RESERVE_L = 5`) + `enablingTool: refuel`; Night dry pause `machine refuel — tank dry`; low-reserve notice | `machine-capability.ts:290–305`; `machinery-system.ts:588–600, 411–420` | `refuel` with diesel grade (winter/summer); order stays paused, not cancelled |
-| Breakdown | `rollBreakdown`/`machineBreakdownProbability` → `outOfService`, `readyTick`, `repairTimeDays`; order paused `machine breakdown` with notices naming recovery | `machinery.ts:301–335, 446–463`; `machinery-system.ts:476–505, 559–570, 638–661` | `repair_machine`; `completeReadyRepairs` resumes `repairResumeWorkOrderIds` or scheduler breakdown recovery |
-| Cold-start refusal | `COLD_START_REFUSED` + `enablingTool: refuel` for a fuelled machine with summer diesel in freezing weather; cold-soak loss for laid-up-exempt machines | `machine-capability.ts:266–289`; `machinery.ts#coldStartFailureRisk` line 1589; `machinery-system.ts:367–373, 2617+` | `refuel` with winter grade or `lay_up_machine`; no state mutation on refusal |
-| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` from `lienSaleGuard`; `paid_off` vs release-aware code from `lienSaleDecision` | `sell_machine` line 1489–1503; `machinery-auction.ts:192–206`; `lender.ts:844–870` | `pay_off_lien` then `release_lien`; sale is non-destructive; hint hard-coded to `release_lien` in two handlers (FRK-LIEN-HINT) |
+## Verdict gate
 
-All refusals return the original `state` and a structured `data` object; `dispatcher.ts#invokeToolCore` classifies thrown agent input as `VALIDATION_ERROR` (`harness: false`) and true faults as `HARNESS_ERROR`, and runs `assertStateInvariants` on post-invoke state (line 1620). Rejection codes are registered in `tools/tool-codes.ts#TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES`, so they are not reclassified as harness faults; enabling-tool references are validated by `enabling-tool-integrity.ts#validateRegisteredToolReference` against `providerVisibleTools()`.
+**Mostly functional** (source-verified). Each is a structured refusal with an
+actionable enabling tool and leaves state unchanged, except the silent
+same-year construct no-op (`F-SLF-05`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all recovery tools (`refuel`, `repair_machine`, `lay_up_machine`, `unlay_machine`, `pay_off_lien`, `release_lien`, `configure_machine`, `buy_machine`) registered provider-visible |
-| Reachable | PASS | codes emitted from state-derived predicates; no caller-forged gate |
-| Executed | PASS | handlers return unchanged state on refusal; Night passes pause rather than cancel |
-| Effective | PASS | specific code, reason and enabling tool published; recovery mutates the blocking seam |
-| Observable and recoverable | PASS | notices/alerts carry enabling tools; one lien hint wrong but code correct |
-| Settled and durable | PASS | no partial posting on rejection; once-keys prevent double settlement on retry |
-| Repeatable and economical | NOT VERIFIED | source-only; no fixed-seed run |
+| Case | Refusal code | Enabling path / recovery | Non-destructive? | Source | Evidence |
+|---|---|---|---|---|---|
+| Missing attachment — configure bind | `UNKNOWN_MACHINE` (`enablingTool: 'buy_machine'`) when the forks row is not owned | buy the forks, then reconfigure | yes — returns input state | `machinery-configure.ts#resolveFleetBinding` | source-verified |
+| Missing attachment — scoped construct order | `IMPLEMENT_INCOMPATIBLE` (`enablingTool: 'configure_machine'`) when `requiredAttachmentId` is not the effective attachment | `configure_machine` with the forks, or `buy_machine` | yes | `machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Mismatched job (non-construct) | `NO_CAPABLE_EQUIPMENT` (`enablingTool: 'configure_machine'`) when bound unit has no `construct` capability; e.g. a `till` order on the loader/forks | bind a capable machine | yes | `machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Grounded site / machine | machine condition < 40 → order paused with `MACHINE_GROUNDED` notice; binding returns `MACHINE_OUT_OF_SERVICE` (`enablingTool: 'repair_machine'`) | `repair_machine` / `schedule_maintenance` restores condition | yes — no mutation on refused calls | `machinery.ts#machineGrounded`, `#GROUNDED_CONDITION`; `machinery-system.ts`; `resolveFleetBinding` | source-verified |
+| Empty tank | Night pauses active order with `machine refuel — tank dry`; dry tick does not accrue wear/hours; `refuel` tool restores `fuelTankL` | `refuel` | yes — wear/fuel skipped on dry tick | `machinery-system.ts#createMachinerySystem` (`fuelDraw.dry`) | source-verified |
+| Breakdown | machine `outOfService = true`, `readyTick = tick + repairDowntimeDays`; order paused with `machine breakdown`; `repair_machine` claims it and resumes paused orders | `repair_machine` (or shop job), completion resumes paused order via `repairResumeWorkOrderIds` | yes — second claim returns `REPAIR_ALREADY_PENDING` | `machinery-system.ts`; `machinery-repair.ts`; `machinery.ts#machineRepairQuote` | source-verified |
+| Cold-start refusal | `COLD_START_REFUSED` (`enablingTool: 'refuel'`) when freezing + summer diesel; `winterDiesel: true` clears it | refuel with winter diesel or lay up | yes | `machine-capability.ts`; `machinery.ts#coldStartFailureRisk` | source-verified |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`enablingTool: 'release_lien'`) on direct sale, list, settle and relist | `release_lien`, then retry sale | yes — state unchanged | `machinery.ts#sell_machine`; `machinery-auction.ts`; `engine/lender.ts#lienSaleGuard` | source-verified |
+| Leased sale | `LEASED_MACHINE` (`enablingTool: 'terminate_lease'` on direct sale; "return at lease expiry" on list/relist) | return at expiry / terminate lease | yes | `machinery.ts#sell_machine`; `machinery-auction.ts` | source-verified |
+| Sale while in use | `MACHINE_IN_USE` (`enablingTool: 'cancel_work_order'`) | cancel the order, then sell | yes | `machinery.ts#sell_machine`; `machinery-auction.ts` | source-verified |
+| Service overdue | `DUE_SERVICE` (`enablingTool: 'schedule_maintenance'`) at binding/configure | `schedule_maintenance` (or shop service) resets clocks | yes | `machinery-configure.ts#resolveFleetBinding`; `machinery.ts#machineServiceOverdue` | source-verified |
+| Construct while service due / laid up / leased-expired | `DUE_SERVICE` / `MACHINE_LAID_UP` / `MACHINE_NOT_DELIVERED` with enabling tool | service, unlay, or buy | yes | `resolveFleetBinding` | source-verified |
+| Same-year repeat construct | **No refusal code**: `applyStructureConstruction` returns `applied: false`; `applyFieldOperationCompletion` discards it, order completes silently | Wait for next crop year | **yes but silent** | `infrastructure-assets.ts#applyStructureConstruction`; `crop-operations.ts#applyFieldOperationCompletion` | source-verified (defect `F-SLF-05`) |
 
-## Trace
+## Complete trace
 
-`invokeTool` → guard chain → handler refusal (`code`+`data.enablingTool`) → unchanged `state` → `assertStateInvariants` → observation notice/alert → recovery tool → engine mutation → next tick. Evidence class: **source-verified**.
+- **Public tools**: the refusal appears in the envelope of
+  `configure_machine`, `activate_work_order`, `start_work_order`, `sell_machine`,
+  `list_machine_auction`, `repair_machine`, `schedule_maintenance`, `refuel`.
+- **Registration / availability**: all are in the registry and phase-gated.
+- **Handler**: each returns `{ state (unchanged), code, data: { enablingTool,
+  reason, ... } }`.
+- **Engine mutation**: none on rejection paths; recovery paths mutate as
+  described.
+- **Scheduler / Night caller**: pauses with reason; Night continues to check
+  recovery.
+- **Persisted state / invariants**: no partial writes on refusals.
+- **Observation / alert**: notices (`MACHINE_GROUNDED`, dry tank, breakdown)
+  and alerts (cold start, condition, mud) disclose the state.
+- **Ledger / NAV**: no postings on refusal; recovery posts repair/fuel costs.
+- **Evidence class**: source-verified.
 
-Back to the [pack index](README.md).
+## Gaps recorded
+
+- `F-SLF-05` (Medium): the same-year repeat construct is silent rather than a
+  coded refusal.
+- `F-SLF-02` (High): a `subTask`/overload misuse cannot be attempted at all
+  through the provider surface, so its refusal path is unreachable.

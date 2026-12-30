@@ -1,40 +1,67 @@
-# Stage 8: Observation and alerts
+# 8. Observation and alerts
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+## Scope
+
+Verify `get_infrastructure_status`, `buildObservation` and the
+inspection/failure alerts disclose each culvert's condition, due day, overdue
+days and failed state, and the next enabling tool (`inspect_infrastructure_asset`,
+`repair_infrastructure_asset`, a `construct` work order); hidden due dates are
+agent friction.
+
+## Verdict
+
+**Partially functional.** The status tool and observation expose condition,
+due day, failed state and (in `assetWatch`) overdue days and the enabling tool;
+notices carry explicit `enablingTool` and high severity for failures. However
+`get_infrastructure_status.daysUntilDue` is not year-aware (CULVERT-07), the
+`observation.infrastructure.assets` rows omit `overdueDays`/`repairCostCents`/
+`enablingTool` (CULVERT-13), and the construct-order follow-up is not disclosed
+(CULVERT-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_infrastructure_status` (phase `*`) and `observation.infrastructure.assets` / `assetWatch` |
-| Reachable | PASS | read tools have no phase/domain prerequisite |
-| Executed | PASS | `buildObservation` → `projectInfrastructureView` → `projectAssetWatch` |
-| Effective | PARTIAL | status tool discloses all culvert fields; observation `assets` rows are thinner, but `assetWatch` carries the enabling tool |
-| Observable and recoverable | PASS | notices carry `enablingTool` and `failedAssetIds`; `noticeEnablingTool` honours the explicit tool |
-| Settled and durable | PASS | read-only projections compute from persisted state |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Status tool exists | pass | source-verified | `get_infrastructure_status` (`registry/infrastructure.ts` 446–500), phase `*`, read | 
+| Condition + due day | pass | source-verified | spread `...asset` includes `conditionPct`, `dueDay`, `failed`, `repairCostCents` |
+| Overdue / countdown | partial | source-verified | returns `overdueDays` (year-aware helper, but one year off after an inspection — CULVERT-01) and `daysUntilDue: Math.max(0, dueDay − day)` (not year-aware — CULVERT-07) |
+| Failed + next tool | pass | source-verified | `enablingTool: failed ? 'repair_infrastructure_asset' : overdueDays > 0 ? 'inspect_infrastructure_asset' : null`; blocking gate fields when the field is blocked |
+| Service state | pass | source-verified | `serviceFactor` (kind factor), `serviceAvailable` (not failed and service factor > 0), `waterServiceAvailable` only for pump/well |
+| Observation rows | partial | source-verified | `observation.infrastructure.assets` (`observe-views.ts` 4099–4114) includes `conditionPct`, `dueDay`, `daysUntilDue`, `failed`, flood stamps; omits `overdueDays`, `repairCostCents`, `enablingTool`, `serviceFactor` (CULVERT-13) |
+| Asset watch rows | pass | source-verified | `projectAssetWatch` (observe-views.ts 3646–3735) carries `dueDay`, `overdueDays`, `daysUntilDue`, `lastInspected*`, `repairCostCents`, `enablingTool`, `serviceState`, `affects` (culvert → `ditch`: `field_access`, `drainage`) |
+| Notices | pass | source-verified | `INFRASTRUCTURE_FAILED` (high severity), `INFRASTRUCTURE_FAILED_CULVERT`, `INFRASTRUCTURE_INSPECTION_DUE`; all carry explicit `enablingTool`; observation honours `notice.enablingTool` (`observe-views.ts` 7749) |
+| Alert tool mapping | pass | source-verified | `observe-alerts.ts` 5609 maps `INFRASTRUCTURE_FAILED` → `repair_infrastructure_asset`; `FLOOD_ASSET_DAMAGE` → `protect_flood_assets`; `STRUCTURE_STORM_DAMAGE` → `repair_structure` |
+| Construct follow-up | **fail** | source-verified | the completion notice does not mention the asset or the `repair_infrastructure_asset { work_order_id }` claim (CULVERT-03) |
 
 ## Complete trace
 
-- **Public tool / action and exact schema.** `get_infrastructure_status` / `get_infrastructure` (`tools/registry/infrastructure.ts`, order 59.94, `phase:'*'`); generated read schema. `get_drainage_status` and `get_structure_status` are companion reads.
-- **Registration and availability predicate.** Registered once, admitted by `providerVisibleTools`/`availableToolsForState` in all phases; `isReadOnlyTool` marks it read-only.
-- **Handler.** Returns a row per asset: all persisted fields plus `overdueDays`, `daysUntilDue`, `enablingTool` (repair when failed, inspect when overdue, else null), `serviceFactor`, `serviceAvailable`, and `infrastructureFieldGate` details when scoped.
-- **Engine mutation.** None: observation is read-only. `projectInfrastructureView` (`observe-views.ts#projectInfrastructureView`) returns `assetWatch: projectAssetWatch(state)`, `assets` and `gates`; `buildObservation` (`observe.ts#buildObservation`) nests it under `observation.infrastructure`.
-- **Scheduler/Night caller.** Notices are produced by `advanceInfrastructureNight` and weather damage; `observe-views.ts:5184-5201` merges them and includes `enablingTool` where present.
-- **Persisted state and invariants.** No mutation; `AssetWatchView` rows are capped by `MAX_ASSET_WATCH_ROWS` and paused lists by `MAX_ASSET_WATCH_PAUSED_ORDERS`.
-- **Observation/alert.** `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_FAILED_CULVERT`, `INFRASTRUCTURE_INSPECTION_DUE`, `FIELD_BLOCKED_BY_CULVERT`, `STRUCTURE_STORM_DAMAGE`, `FLOOD_ASSET_DAMAGE` all resolve to an actionable tool: `noticeEnablingTool` (`observe-alerts.ts#noticeEnablingTool`) prefers `notice.enablingTool` then the code map (`INFRASTRUCTURE_FAILED → repair_infrastructure_asset`).
-- **Ledger/NAV settlement.** None.
-- **Exact symbols.** `get_infrastructure_status`, `buildObservation`, `projectInfrastructureView`, `projectAssetWatch`, `AssetWatchView`, `noticeEnablingTool`, `ASSET_WATCH_TOOL_BY_PAUSE_REASON`, `ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND`.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_infrastructure_status` (read, phase `*`); `buildObservation` embedded in every prompt | source-verified |
+| Exact schema | no declared input schema (generated common key set); output is a per-asset array | source-verified |
+| Availability predicate | phase `*`, read-only, no prerequisite | source-verified |
+| Handler | returns a read-only projection; no state mutation | source-verified |
+| Engine reads | `infrastructureOverdueDays`, `infrastructureDaysUntilDue`, `infrastructureKindFactor`, `infrastructureServiceFactor`, `infrastructureFieldGate` | source-verified |
+| Scheduler/Night caller | notices produced by `advanceInfrastructureNight`; the observation reads `state.notices` and merges bounded slices | source-verified |
+| Persisted state & invariants | reads only; `assertInfrastructureState` bounds the read fields | source-verified |
+| Observation/alert | `observation.infrastructure.{assets, assetWatch, gates, perimeter, power, ...}`; notices are capped to 100 with actionable notices prioritised | source-verified |
+| Ledger/NAV | read-only; no posting | source-verified |
+| Exact source symbols | `get_infrastructure_status`, `projectAssetWatch`, `projectInfrastructureView`, `buildObservation`, `noticeEnablingTool` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- `get_infrastructure_status` discloses condition, due day, overdue days, failed state, service factor and the next enabling tool. **source-verified**
-- `buildObservation`/`projectAssetWatch` map a culvert to watch kind `ditch` (`ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND.culvert = 'ditch'`), whose healthy-row status tool is `get_infrastructure_status`; failed/overdue rows point to the repair/inspect tool. **source-verified**
-- Night failure notices carry kind-specific codes with the same asset ids (`infrastructureFailureCode('culvert')`). **source-verified**
-- `observe-views.ts#projectInfrastructureView` `assets` rows (`:2843-2856`) expose only id/kind/conditionPct/dueDay/failed/floodProtected stamps — no `repairCostCents`, `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor` or block details — while the status tool exposes all of them. CU-OBSERVATION-FIELD-PARITY remains open. **source-verified / historical**
-
-## Findings
-
-- [CU-OBSERVATION-FIELD-PARITY](findings-and-fixes.md#cu-observation-field-parity) (Low).
-
-Back to the [pack index](README.md).
+- `get_infrastructure_status` returns `daysUntilDue` clamped at 0 whereas the
+  observation uses the signed year-aware helper — an agent reading the status
+  tool sees 0 for an overdue asset and a wrong countdown after New Year
+  (CULVERT-07).
+- For a failed culvert with a `fieldId`, the status row also includes
+  `blockingCode`, `failedAssetIds`, `failedKinds`, `scope` and
+  `enablingTool` from `infrastructureFieldGate`, which gives the agent a
+  precise next step.
+- Both `INFRASTRUCTURE_FAILED` and `INFRASTRUCTURE_INSPECTION_DUE` are
+  emitted once per year per asset (`lastFailureNoticeYearIndex` /
+  `lastDueNoticeYearIndex`), and the repair path clears the stamps; a
+  construct repair does not (CULVERT-12).
+- The observation's own `infrastructure.assets` rows are capped only by the
+  observation's global list bounds; the `assetWatch` list is capped at
+  `MAX_ASSET_WATCH_ROWS = 48`.

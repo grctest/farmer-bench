@@ -1,49 +1,46 @@
-# Stage 7 — Profit and repeatability
+# Stage 7 — Profit, repeatability and terminal settlement
 
-**Persona action:** compare thin vs timely crews under the same seed through schedulable capacity, task quality, overtime, hiring surge, payroll fines, comp claims and emergency losses into cash and dual-basis NAV; verify a second hire cycle, year-boundary payroll state, invariants and terminal settlement **without assuming profitability**.
+**Goal:** compare thin versus timely crews under the same fixed seed through schedulable capacity, task quality, overtime, hiring surge, payroll fines, comp claims and emergency losses into cash and dual-basis NAV; verify a second peak/hire cycle, year-boundary payroll state, invariants and terminal settlement without assuming profitability.
 
-**Stage verdict:** **Technically supported partially; economic viability Not verifiable.** Every cost the persona incurs reaches cash and NAV through the ledger and scoring seams, and the sim runs 365 days with year-boundary state. But no fixed-seed seasonal-hiring reference run exists, and no runtime season was probed — so neither seed-1 profitability nor the persona's profitability is established. The committed no-crew baseline is unprofitable on all recorded seeds.
+**Stage status: Not verifiable (economic).** No fixed-seed public-dispatcher probe or 365-day season was executed in this pass (no explicit operator authorization). The static levers exist, but a fixed-seed 365-day run cannot be asserted successful or profitable from source alone. The prior report's "Not verifiable" label on this stage also stands for runtime.
 
-## Gate table
+## What is source-verified (levers that must drive the comparison)
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | All production/settlement levers are public tools; scoring reads are exposed by `get_nav_breakdown` (`registry/observability.ts`) and finance reports. |
-| Reachable | Pass | Hiring, chores, work orders, payroll, insurance and emergency tools are available from the opening state (subject to cash). |
-| Executed | Pass | Ledger `postLedgerEntry` and finance composer runs nightly (`finance-system.ts#createFinanceSystem`), scheduler dispatches work (`scheduler/index.ts#createSchedulerSystem`). |
-| Effective | Pass (caveat) | Real capacity from hands (`capacity.ts:343-397`), real wage/fatigue/comp/penalty postings; but caller-trust defects SH-01–03 distort the intended economics. |
-| Observable and recoverable | Pass | `get_nav_breakdown`, `get_upcoming_obligations`, `get_worker_performance`, observation alerts, `get_insolvency_status`. |
-| Settled and durable | Pass | Cash recomputed from ledger on every posting; `wagesPayableCents` in obligations NAV (`scoring.ts:1583`); invariants run every validated tick and persisted read (`state/invariants.ts`); year-boundary stamps are absolute (`daysBetweenStamps`, `elapsedHireDays`). |
-| Repeatable and economical | **Not verifiable** | No persona reference artifact; no runtime probe. A second hire cycle is structurally possible (no global one-shot hire guard; per-worker ids), but its profitability is unmeasured. |
+| Lever | Where it lives | Direction / sign | Class |
+|---|---|---|---|
+| Schedulable capacity | `capacityResourcesForState` (`capacity.ts:350`) crew = `1 + employed`; per-hand onboarding factor; fatigue multiplier `fatigueCapacityMultiplier`; chore/duty/milking/overhead reserves | hiring adds slots; ramping and exhaustion remove them | source-verified |
+| Task quality | `gradeTaskWork` (`task-assignments.ts:570`) from skill, reliability, supervision, specialty, performance; `advanceWorkerPerformanceNight` (`worker-performance.ts:270`) folds outcomes into a rolling score | low skill → `poor`; supervised + reliable → `good` | source-verified |
+| Overtime | `updateWorkerDay` (`labor.ts:178`) applies `OWNER_OPERATOR_BANDS.overtimeMultiplier` (1.5×) over `shiftHours`; `planChore` prices `TASK_OVERTIME_MULTIPLIER`; day cap via `workerWithinDailyShiftCap` | over-scheduling raises pay and fatigue | source-verified |
+| Hiring surge | `hiringCostCents` (`labour-management.ts:686`) and `hireMarketWageAskCents` (`:705`) | planting 1.35×, harvest 1.4×, calving 1.25× plus low-reliability upcharge | source-verified |
+| Payroll fines | `payrollPenaltyCents` (`labour-management.ts:785`) with `PAYROLL_LATE_RATE_PER_DAY = 0.02`, posted nightly by `payrollPenaltyNight` | compounding once overdue past 7 days | source-verified |
+| Comp claims | `workersCompClaimCents` (`:813`), covered deductible 5,000c (`:840`) | uncovered injuries are materially more expensive | source-verified |
+| Emergency losses | `resolveNightEmergency` (`:268`) set 3 kinds, hours 3/4/2, 1.5× overtime; uncovered loss paths in the tool (`labor.ts:1735-1870`) | only the tool path applies losses (see F-02) | source-verified |
+| Cash and NAV | ledger `postLedgerEntry` (`ledger.ts:150`); `navCore` subtracts `outstandingObligationsCents` + `complianceLiabilityNavCents`; both `computeNav` and `forcedLiquidationBreakdown` use `navCore` so wages payable and withheld pay are liabilities in **both** bases | one posting per cost | source-verified |
+| Second peak / hire cycle | `hireMarketPoolSize`/`hireMarketCandidate` keyed by `weekIndex` and day-derived `seasonPhase`; no one-shot guard — a second window yields a fresh pool | repeatable in principle | source-verified |
+| Year boundary payroll | `payrollDueYearIndex` persisted; `daysBetweenStamps` handles rollover; the due stamp/assessed penalty survive year change | source-verified |
+| Invariants | `assertStateInvariants` + `assertFoundationSeams` check cash reconciliation, worker bounds, reserve bounds, `labourManagement` sub-seams each tick | source-verified |
+| Terminal settlement | `scoreFarmRun` (`scoring.ts:1408`) returns holding and forced-liquidation NAV with `assertNavBreakdownReconciles` | source-verified |
 
-## Complete trace
+## What is NOT established
 
-- **Public tools / exact schema:** `hire_worker`, `assign_task`, `pay_payroll`, `set_labour_reserve`, `resolve_night_emergency`, `get_action_capacity`, `get_nav_breakdown`, `get_upcoming_obligations`, `get_insolvency_status` — all single registrations, correct domains/phases (`lat.md/tool-catalog.md#Tool catalog#Machinery and labor`).
-- **Registration & availability predicate:** `tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools:968` → `availableToolsForState:1054`; no shadow/duplicate for the named labour tools (source search of `name:` returned one entry each).
-- **Handler → engine mutation:** hiring posts `labor`/`cash` (`registry/labor.ts:684-700`); chores accrue overtime/night premium hours and pay (`task-assignments.ts#planChore:1066-1075`); Night labour pass accrues wages, comp claims, quits (`labor-system.ts:963-1105`); finance composer posts insurance billing, payroll penalty, obligations, lending (`finance-system.ts:162-163`; `lat.md/finance-night.md`).
-- **Scheduler / Night caller:** `scheduler/index.ts#createSchedulerSystem` dispatches against `phaseCapacity` and the same reserve budget `get_action_capacity` reports; `runScheduler` rejects negative field hours/non-integer resource counts (`lat.md/finance-night.md:55`). Hired hands with skill ≥ 0.5 and inside the 1.5× shift cap bind work orders; the 1.25× ramp tax reduces effective hours.
-- **Persisted state and invariants:** `assertStateInvariants` (`state/invariants.ts`) runs clock, ledger, uniqueness (including `labour worker` at `:1438-1439`), scheduler, soil and per-domain checks on every validated tick and persisted read; `assertFoundationSeams` (`state/invariants-foundation.ts`) validates versioned seam enums/bounds. Ledger `assertLedgerBalanced` prevents mint/loss. Worker withholdings are reconciled by `labor.ts#assertWithholdingReconciled:449-474`.
-- **Observation / alert:** observation cash-flow wall, `PAYROLL_*` notices, comp/quits/injury notices, `get_insolvency_status` reason and forced-liquidation payout (`lat.md/finance.md:65`), `get_nav_breakdown` basis labels (`scoring.ts#NAV_BUCKET_BASES`, `#navBasisLabels`).
-- **Ledger / NAV settlement:** `scoreFarmRun` (`scoring.ts`) always returns holding and forced-liquidation bases; `deferredSaleClawbackCents`, `terminalSettlementPayout`, `FORCED_LIQUIDATION_HAIRCUTS`; `season/attempt.ts#terminalSettlementPosting` posts payout only on the forced basis. Bankruptcy gate `bankruptcyReason` is shared by snapshots/dispatcher/scoring. Hiring cost, wages, premiums, claims, fines and emergency losses all reach cash once via balanced postings; unpaid wages are an NAV liability.
-- **Repeatability:** no global hire-once guard (`hire_worker` only blocks duplicate ids and >10 employed), so a second peak/hire cycle is structurally possible; payroll due stamps reset when the bill clears (`labor-payroll.ts:192-200`) and are absolute across the year boundary (`labor-system.ts:1072-1085`); notice and ledger once-keys dedupe retries.
+- No evidence that a "never-shorthanded" 365-day strategy is profitable: the only committed 365-day baseline (`docs/reference/scripted-year-baseline.json`) is a scripted driver, not this persona, and its payroll/hire levers are not isolated.
+- No evidence that a second hire cycle completes without a harness fault; no runtime terminal-state artifact for this persona exists.
+- No evidence of the cash-flow comparison (thin vs timely crew) on a fixed seed.
 
-## Economic result (reported separately)
+## Committed context (does not prove persona profit)
 
-- **source-verified:** wage floor 1,500c/h (`catalog/data/labour/labour.json`; cited in the sibling LCF-05), opening cash 10,000,000c and operating line 5,000,000c (`scenario.ts:82-83`); a 10-hand crew at 8h×365d would cost ≈ 43,800,000c — far above opening liquidity. A *thin* peak-season crew is cheaper, but no committed artifact prices its added output against its wages, comp, surge, fines and emergency losses.
-- **committed-artifact:** `docs/reference/scripted-year-baseline.json` is a `standard`-ruleset, 365-day, no-crew scripted baseline on seeds 1/2/3, all `profitable: false` (profit −23,045,970 / −27,508,202 / −16,597,981c against 35,110,638c opening NAV, zero harvested lots). It is dated evidence, not proof of today's source or of this persona.
-- **runtime-probed:** none. No fixed-seed public-dispatcher probe was run (no operator authorization), and no `bun test`/season run was executed.
-- **Verdict:** technical support = **partial** (defects SH-01–04); economic viability = **Not verifiable / Not established**. Neither seed-1 generic profitability nor the reference baseline establishes this persona's profitability. A positive result would require committing a fixed-seed 365-day seasonal-hiring reference run with a margin decomposition (added gross output − hiring − wages − comp − penalties − emergency losses), replayed by `scripts/check-reference-year.ts`.
+`docs/reference/scripted-year-baseline.json` — `ruleset: standard`, `days: 365`, seeds 1/2/3, scenarioSeed 1. The baseline records opening/terminal NAV and profitability for a scripted driver; it carries no hire/payroll breakdown and is **not** this persona. Class: `committed-artifact`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Symbol |
+| Check | Result | Class |
 |---|---|---|
-| Dual-basis NAV and bankruptcy gate | source-verified | `scoring.ts#scoreFarmRun, #computeNav, #forcedLiquidationNav, #bankruptcyReason` |
-| Unpaid wages in obligations bucket | source-verified | `scoring.ts:1551-1583` |
-| Invariants on every tick and read | source-verified | `state/invariants.ts`; `lat.md/invariants.md:5-7` |
-| Year-boundary payroll/ramp arithmetic | source-verified | `labor-system.ts:1072-1085`; `labour-ramp.ts#elapsedHireDays:34-52` |
-| Second hire cycle structurally possible | source-verified | `registry/labor.ts:325-341,637-641` |
-| No-crew baseline unprofitable on seeds 1/2/3 | committed-artifact | `docs/reference/scripted-year-baseline.json` |
-| Persona profitability | not established | no artifact; runtime not probed |
-
-Runtime behavior was **not re-probed**; nothing in this stage claims a 365-day run reached terminal state.
+| All economic levers are state-derived (no caller price lever) | pass | source-verified |
+| Wages/payroll reach cash once and survive retries | pass (stage 5) | source-verified |
+| Unpaid wages and withheld pay are liabilities in both NAV bases | pass | source-verified |
+| Year-boundary payroll state survives the rollover | pass | source-verified |
+| Invariants validate the labour seams each tick | pass | source-verified |
+| Second peak/hire cycle possible | pass (source only) | source-verified |
+| A fixed-seed 365-day run reaches terminal settlement without harness fault | not established | — |
+| Persona profitability (thin vs timely crew) | not established | — |
+| Runtime probe | not run | — |

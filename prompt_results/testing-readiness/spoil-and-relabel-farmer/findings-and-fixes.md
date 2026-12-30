@@ -1,86 +1,88 @@
-# Findings and fixes - spoil-and-relabel farmer
+# Findings and fixes
 
-Ranked by severity. Source-verified in this checkout; runtime evidence from
-`/tmp/opencode/probe-spoil.ts` (57 assertions) and `/tmp/opencode/debug-wet-night.ts`
-(real Night tick), Bun 1.4.5, seed 1.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/testing_prompts/16-spoil-and-relabel-farmer.md`.
 
-## S-1 (Medium) - Storage-heating contagion ignores the lot's recorded grain temperature
+Method: source inspection plus fixed-seed (`1`) engine and dispatcher probes (Bun 1.5.0).
+Evidence classes: `source-verified`, `runtime-probed`, `test-run`.
 
-- **Evidence class:** runtime-probed + source-verified.
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts#applyStorageCombustionNight`
-  (line 2875-2881) calls `siloHeatingRisk(moisture, 25, wetHoldingHours, oilseed)`.
-  `src/farmbench/engine/market-system.ts` (line 654-662) calls the same gate with
-  `lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C`.
-- **What:** a lot recorded at **5 C** (26% moisture, 30 wet hours) was still classified as
-  heating and warmed its co-stored mate by +6 wet hours, while
-  `siloHeatingRisk(26, 5, 30)` returns false. The comment on
-  `storage-logistics.ts#siloHeatingRiskLots` ("lots carry no temperature probe") is stale:
-  `InventoryLotState.grainTemperatureC` exists (`state/storage-state.ts:81`) and other
-  paths already read it.
-- **Why it matters:** a cold, wet lot is treated as a heat source, so clean neighbours are
-  charged wet hours they did not accumulate. The notice names the wrong lot and the two
-  Night readers disagree about the same state.
-- **Fix:** pass
-  `typeof lot.grainTemperatureC === 'number' ? lot.grainTemperatureC : PROVISIONAL_GRAIN_TEMPERATURE_C`
-  to `siloHeatingRisk` in `applyStorageCombustionNight`, import the published provisional
-  constant rather than a literal, and update the stale comment in
-  `siloHeatingRiskLots`.
-- **Positive regression:** a 5 C lot with 26% moisture and 30 h is not listed as heating and
-  emits no `STORAGE_HEATING_CONTAGION`.
-- **Negative regression:** a 28 C lot with the same moisture/hours still heats and still adds
-  +6 wet hours to its mates.
+No value-sheltering defect was found: storage physics, mycotoxin grading, flower
+cut-window grading, warm-hold decay and settlement all debit persisted state and reach
+cash/NAV. The findings below are advisory/labelling or test-drift issues.
 
-## S-2 (Low) - Bin-mixing spoilage is priced only at the Night pass
+## F-01 — Advisory grade ceiling ignores the effective persisted grade (Low)
 
-- **Evidence class:** source-verified + runtime-probed (function level).
-- **Where:** `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` (line 1217)
-  is consumed only by `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` (line 652),
-  called from the market Night pass (`market-system.ts:665`).
-- **What:** the extra share for a moisture spread above 2 points is charged once per
-  Night, not when lots are mixed at intake and not at sale. A lot mixed and sold inside the
-  same day can settle before the mixing debit.
-- **Why it matters:** the "debit the mixed lot once" property holds per Night, not per
-  mixing event. Low because the spread also drives the sale-time grade/moisture gates.
-- **Fix:** stamp the mixing share on the lot at intake (bin prep/intake path) or price it in
-  `settledLotPriceCents` from the persisted moisture spread; alternatively document that
-  the Night shrink is the only mixing charge.
-- **Positive regression:** a wet lot mixed into a dry bin and sold the same day still pays
-  the mixing share once.
-- **Negative regression:** segregated lots pay nothing.
+- **Where:** `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` (line ~490)
+  passes `input.lot.grade` into `droughtLotGradeCeiling`.
+- **Observed:** `sell_spot` returned `grade: 'sample'` (correct, effective) while
+  `data.droughtOutletAdvisory.sale.grade` reported `'US No. 1'` (the raw lot label) for a
+  20% / 48 h lot whose `effectiveGradeForLot` is `sample`.
+- **Impact:** advisory display only; `spotGrade`, `settledLotPriceCents` and cash are
+  correct (`sample`, 15% haircut).
+- **Fix:** in `droughtOutletLotBlock`, derive the base grade with the shared gate
+  instead of the raw label:
+  `const baseGrade = effectiveGradeForLot(input.lot)` (import from `./drying.ts`) and
+  pass `baseGrade` to `droughtLotGradeCeiling(severity, baseGrade)`. Add a regression
+  assertion to `tests/unit/engine/enh-storage-quality-outlets.test.ts` that the advisory
+  grade equals `effectiveGradeForLot`.
 
-## S-3 (Info) - A pure grade relabel does not move held NAV
+## F-02 — Stale flower disposal expectation in tests (Low)
 
-- **Evidence class:** runtime-probed.
-- **Where:** `src/farmbench/engine/scoring.ts#computeNav` (line 771) sums
-  `lot.valueCents`; `market-sale-paths.ts#settledLotPriceCents` applies the grade at sale.
-- **What:** adding the same lot with grade `sample` instead of `US No. 1` left NAV
-  unchanged; only quantity/value shrink moved it. Cash at sale is grade-capped.
-- **Why it matters:** this is correct cost-basis accounting, but a reader expecting a
-  downgrade to mark NAV down immediately should know it does not. NAV falls when the lot is
-  sold, shrinks or is written off.
-- **Fix:** none required; state the boundary in the docs if a downgrade is expected to be a
-  NAV event.
+- **Where:** `tests/flower-cooler.test.ts` ("a refused flower lot is disposed without a
+  cooler") expects `disposed.code === 'OK'`.
+- **Observed (`test-run`):** the test fails; `sell_direct` in
+  `src/farmbench/tools/registry/market-channels.ts` now returns
+  `UNACCEPTED_GRADE` for `flowerRefusal`, while still disposing the lot and posting the
+  cost.
+- **Impact:** test drift, not a value leak; the disposal side effect is intact.
+- **Fix:** update the expectation to `UNACCEPTED_GRADE` (keep the
+  `disposal === true` and lot-removed assertions), or, if `OK` is the intended outward
+  contract, return `OK` and carry the `UNACCEPTED_GRADE` detail in the payload. Align the
+  chosen code with the documented `sell_direct` refusal contract.
 
-## S-4 (Info) - Wet clock accrues on every phase while the Night charges at most 24 h
+## F-03 — `advanceWetHoldingClocks` ages but does not itself charge spoilage (Informational)
 
-- **Evidence class:** runtime-probed.
-- **Where:** `market-system.ts:528` (per-phase accrual) versus
-  `drying.ts#wetBinNightHours` (`min(24, max(1, hours))`).
-- **What:** after one day the probe lot carried 44 wet hours (20 opening + 24 day) while
-  the Night shrink charged one capped day. The cap is deliberate so a long-held lot is not
-  charged its whole history in one Night; each later Night charges another capped day.
-- **Why it matters:** none observed - the accumulator and the charge are consistent per
-  day. Recorded so the 44 h reading is not mistaken for a double charge.
+- **Where:** `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`.
+- **Observed (`source-verified` + `runtime-probed`):** the helper advances
+  `wetHoldingHours` and reports `limitsReached`; the cents/bushel debit is produced in the
+  same Night tick by `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, called from
+  `src/farmbench/engine/market-system.ts`. Night with no sale still shrinks 500 → 485 bu.
+- **Impact:** the prompt's "advanceWetHoldingClocks must ... charge spoilage" is
+  satisfied at the Night-tick level, not inside the pure clock helper. No scoring hole.
+- **Fix:** none required for correctness. If a caller-level guarantee is wanted, document
+  the pairing in the helper's JSDoc or return a deterministic `spoilageBu` estimate from
+  `advanceWetHoldingClocks` for callers that do not run the Night pass.
 
-## Checks that held
+## F-04 — `SILO_HEATING_EVENT_PROPOSAL` is documented but unwired (Informational)
 
-- Wet clock ages by elapsed hours, reports each limit crossing once, leaves non-clock lots
-  by reference, and rejects negative hours.
-- Night shrink charges wet holding and the capped mixing share; a real Night tick shrank
-  and downgraded an unsold wet lot and emitted the wet/heating notices.
-- Stored grain quality shrinks quantity and value once per Night; re-running is idempotent.
-- Warm wet storage plus DON resolves to `sample`; aeration can only lower the index.
-- Flower cut grade is monotone in stand quality, delayed cuts grade lower, warm holding
-  decays faster than a cooler, and grades never upgrade.
-- Sale payable is `min(booked, quote)`; a zero quote pays zero; a cull grade pays less; a
-  persisted refusal pays zero with a disposal handle.
+- **Where:** `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_EVENT_PROPOSAL`.
+- **Observed (`source-verified`):** the event row is a proposal not wired into
+  `events.ts`; the physical consequence is still wired through `siloHeatingRisk` /
+  `siloHeatingLossBu` and the `SILO_HEATING` notice (realized 600 c on the probe lot).
+- **Impact:** none on supervise; a future event would need the same thresholds.
+- **Fix:** if the event is adopted, wire the roll rule to the shared
+  `SILO_HEATING_GRAIN_THRESHOLDS` constants (already exported) so notice and event cannot
+  diverge.
+
+## F-05 — Flower lot held in a non-bunch structure degrades to `cull` (Informational, intended)
+
+- **Where:** `src/farmbench/engine/infrastructure-assets.ts#flowerLotHoldingFailed` and
+  `src/farmbench/tools/registry/market-channels.ts#directSaleEffectiveGrade`.
+- **Observed (`runtime-probed`):** a flower lot stored in `grain_bin_hopper` (no cooler)
+  is graded `cull` and refused with `UNACCEPTED_GRADE` plus paid disposal; a lot with no
+  storage record hits the separate `COOLING_REQUIRED` gate.
+- **Impact:** none; warm-held flowers cannot sell at a florist grade.
+- **Fix:** no change needed; keep so the "skip the cooler" tactic is punished with a
+  downgrade rather than a plain refusal.
+
+## Not found
+
+- No path sells a wet/sample-graded lot at its `US No. 1` price: `effectiveGradeForLot`
+  and `settlementGradeCapForLot` gate every outlet; `sell_spot` ignores caller `grade` and
+  rejects caller prices (`CALLER_PRICING_IGNORED`).
+- No double shrink on the same Night: mixed-bin and heating losses are single-pass
+  (`grainNightShrinkLoss` + `siloHeatingLossBu` once per lot per Night); root-weight lots
+  are skipped by the market pass so `advanceStoredCropQuality` is the only root writer.
+- No way to relabel a flower lot upward: `persistedFlowerSaleGrade` takes the worst of the
+  stamped label and the decayed snapshot.
+

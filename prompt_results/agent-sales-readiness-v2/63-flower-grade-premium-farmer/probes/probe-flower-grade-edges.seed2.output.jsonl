@@ -1,0 +1,6 @@
+{"label":"settle_florist_demand pure florist_c 50","code":"OK","revenueCents":25350,"perBunchCents":507}
+{"label":"sell_direct forged grade+premiumCents on stored florist_c","code":"OK","grade":"florist_c","priceCentsPerUnit":553,"ignoredArgs":["grade","premiumCents"],"cashDelta":24650}
+{"label":"cull lot -> flower_cull","code":"UNSOUND_LOT","data":{"channel":"flower_cull","crop":"cut_flowers","lotId":"FL-X","enablingTool":"sample_lot","payableCents":0,"disposalCostCents":2500,"ignoredArgs":[]}}
+{"label":"sample_lot on cull flower lot","code":"UNKNOWN_PROGRAMME","data":{"lotId":"FL-X","enablingTool":"get_specialty_terms"}}
+{"label":"cull lot -> flower_cull after sample_lot","code":"UNSOUND_LOT","data":{"channel":"flower_cull","crop":"cut_flowers","lotId":"FL-X","enablingTool":"sample_lot","payableCents":0,"disposalCostCents":2500,"ignoredArgs":[]}}
+{"label":"cull lot -> florist_direct (wrong channel)","code":"UNACCEPTED_GRADE","data":{"lotId":"FL-X","cropId":"cut_flowers","disposedBunches":10,"grade":"cull","costCents":250,"disposal":true,"outlet":"forced_sale"},"cashDelta":-250,"remainingBunches":90}

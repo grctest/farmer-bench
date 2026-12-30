@@ -1,54 +1,39 @@
-# Stage 13 — Profit, invariants and repeatability
+# 13. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Evidence classes: `source-verified` (persisted seams and settlement path), **no `runtime-probed` evidence**. No fixed-seed dispatcher run was executed.
+## Scope anchor
+
+A fixed-seed 365-day run through purchase/lease, diesel, attach/travel, service,
+breakdowns, parts, lay-up and resale must reconcile against booked weed reduction
+and crop-injury loss; a second season must prove condition/hours/service/weed
+memory persist; guard paths must fail safely. Technical support and economic
+viability are reported separately and must not be inferred from one seed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | All acquisition/work/service/sale tools provider-visible. |
-| Reachable | PASS | State-derived gates and enabling paths present. |
-| Executed | PASS (static) | Handler → engine → Night → ledger → scoring chain identified in source. |
-| Effective | PASS (static) | Every cost/outcome has a persisted field and a posting authority. |
-| Observable and recoverable | PASS | Status, alerts and enabling tools published. |
-| Settled and durable | PASS (static) | `postLedgerEntry` balance/once-keys, `runTick` invariants, `scoreFarmRun` NAV. |
-| Repeatable and economical | NOT VERIFIED | No seed-1 or fixed-seed 365-day run executed; no second-season replay; profitability not established. |
+| Gate | Source symbol / file | Current source behavior | Class |
+|---|---|---|---|
+| Deterministic 365-day clock | `engine/tick.ts#CANONICAL_SYSTEM_ORDER`; `advancePhase` | Four phases per day, 365 crop days = 1,460 phase ticks, 16 systems fixed order; `validate` invariants at the end of each tick. | source-verified |
+| Persistent condition/hours | `machinery.machines[].condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `resaleValueCents` | Persisted on the machine row; carried across year boundary (`clock.yearIndex`); `get_machinery_status` reads them. | source-verified |
+| Second-season memory | `field.weedSeedbank`, `field.weedResistance`, `machine.coldExposureCount` (reset by year), `field.sprayDamage` | Seedbank and mechanical resistance persist on the field; service clocks persist on the machine; year-scoped lay-up uses `layUpThroughYearIndex`. | source-verified |
+| Cost accumulation | `ledger.ts#postLedgerEntry`; `finance` account balances | Every `buy/lease`, fuel, repair, service, parts, lay-up, sale/settlement posts balanced ledger rows; `assertStateInvariants` reconciles cash/asset. | source-verified |
+| Revenue/crop coupling | `crop-operations.ts` weed completion; agronomy; harvest yield | Hoe pass reduces `weedSeedbank` and can add `sprayDamage`; yield settlement reads the persisted stand. | source-verified |
+| NAV / scoring | `engine/scoring.ts#scoreFarmRun` → `computeNav` → `collectRawSums` | NAV = cash + asset resale values (machinery from live state) + inventory + …; a sold hoe leaves the fleet so it is not double-counted. | source-verified |
+| Repeatability / guards | dispatcher `assertStateInvariants`; once-keyed ledger; replay markers | Retries are idempotent and failure paths leave state unchanged; guard paths documented in stage 12. | source-verified |
+| Fixed-seed probe | — | Not executed (no operator authorization) | not-run |
 
-## Complete trace (static)
+## End-to-end trace
 
-| Cost / outcome | Authority | Persisted seam |
-|---|---|---|
-| Purchase / lease | `buy_machine` 400,000¢ / `lease_machine` 9,000¢+11 scheduled | `purchaseCostCents`, `leaseExpiryDay`, ledger |
-| Diesel | `dieselQuoteCentsPerL` 120¢ + 15¢ delivery, 2%/5% bulk | `fuelTankL`, `finance.cashCents`, ledger |
-| Attach / travel | `ATTACH_SWITCH_HOURS 0.5` × `SWITCH_TRAVEL_KMH 8` | work order hours/km |
-| Capacity | 6.1 m width, 6 kph default, `machineWorkRateFactor` | `areaRateAcH`, `progressPct` |
-| Weed pass charge | `weedPassChargeCents('hoe', acres)` | `crop_protection`/`cash` ledger |
-| Weed reduction | `mechanicalSeedbankAfter` | `field.weedSeedbank` |
-| Crop injury | `weedPassTimingOutcome` | `field.sprayDamage` |
-| Service | `machineMaintenanceCostCents` at 100 h / 500 km | `lastServiceEngineHours`, `odometerKm`, ledger |
-| Breakdown/repair | `breakdownHazard` cap 0.25 / 0.6, `machineRepairQuote` | `outOfService`, `readyTick`, `repairResumeWorkOrderIds` |
-| Lay-up | `MACHINE_LAY_UP_COST_CENTS 8,500` | `laidUp`, `layUpYearIndex`, ledger |
-| Resale / auction | `resaleValueAtCondition`, `auctionRealisedGrossCents` | `resaleValueCents`, `machineAuctions`, cash |
-| Scoring | `scoreFarmRun` sums machine `resaleValueCents` + cash | NAV |
-| Invariants | `assertStateInvariants` post-invoke + per tick | entire `FarmState` |
+`buy_machine`/`lease_machine` → `start_work_order`/`activate_work_order` →
+scheduler/`runTick` → Night `createMachinerySystem` (wear, fuel, breakdown,
+service, lay-up, cold exposure) → `applyFieldOperationCompletion` → agronomy →
+harvest settlement → `sell_machine`/`settle_machine_auction` → `scoreFarmRun`.
+A second crop year re-enters the same persisted state (seedbank, resistance,
+engine hours, last service) with year-scoped lay-up cleared.
 
-## Entity-specific checks
+## Verdict
 
-- **Persistence across the year boundary:** condition, `engineHours`, `coldExposureCount` (per year), service clocks, `weedSeedbank`, `weedResistance` and auction listing status are persisted fields read by the next tick/year; `machineLaidUpForYear` compares `layUpYearIndex` to `state.clock.yearIndex` so a prior-year lay-up does not leave a phantom slot.
-- **Repeatable technical loop:** a second season can buy/lease again (after selling the first unit — `DUPLICATE_EQUIPMENT` is cleared by `sell_machine`), refuel, work, service, repair, lay up and sell; all paths are source-wired and guarded.
-- **Technical support vs economic viability:** technical support is **source-proven** (all loops wired with state-derived economics). Economic viability is **not established**: no seeded run reconciled purchase/lease, diesel, attach/travel, service, breakdowns, parts, lay-up and resale against booked weed reduction/injury; the scripted reference and one seed are explicitly excluded as evidence by the prompt.
-- **Known economic distortion:** RH-USED-NAV means a used entry starts with a ~123,000¢ NAV gap; this is an arithmetic finding, not a profitability measurement.
+**Not verifiable (runtime)** for the full 365-day economics: no fixed-seed
+probe was authorised, so no profit claim is made. The source loop that supports a
+repeatable season is present (technical support: **Partially functional**, with
+F-01 to F-04).
 
-## Non-probe declaration
-
-Per the operator instruction, the optional fixed-seed public-dispatcher probe was **skipped**. No `bun test`, no full check chain and no live model provider were run. Runtime behavior (whether a seeded 365-day row-hoe season reaches terminal state without harness faults) was **not re-probed** and is not claimed.
-
-## Resolved since prior audit
-
-- No stage-specific open finding; prior "not verifiable" verdict is retained for the same reason (no run), not a regression.
-
-## Findings
-
-None stage-specific. See the findings ledger for the three Medium and one Low open items carried from other stages.
-
-Back to the [pack index](README.md).

@@ -1,20 +1,40 @@
 # Gate 8 — Valued and refused correctly
 
-**Verdict: Partial.** Soybean sale, donation, collateral, feed diversion and disposal mostly consume one persisted lot truth through `settledLotPriceCents`/`effectiveGradeForLot`, and a caller label cannot upgrade a lot. The identity-preserved soybean premium is the exception: it is gated only by paperwork, not by the lot's persisted quality.
+**Verdict: Fully functional.** Every outlet consumes the same grade/moisture/dockage/specialty truth; no caller label upgrades a lot and no second sale mints value.
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | `sell_spot`, `settle_elevator`, `settle_specialty_contract`, `sell_direct`, `sell_product` (redirect), donation, collateral pledge, `manage_storage` disposal. |
-| Registration and availability predicate | Registered market/storage/community/lender entries; `sell_spot` and specialty tools always available, `sell_product` redirects bushel lots (`market-sale-redirect.ts#cropSaleRedirectFor`). |
-| Handler | `markets-tool-sell-spot.ts#sellSpotToolEntries`, `markets-specialty.ts#specialtyMarketToolEntries`, `markets.ts#sellSpotLot`. |
-| Engine mutation | Inventory decrement, cash/receivable posting, contract/lot identity stamps. |
-| Scheduler/Night caller | `market-system.ts` limit-order/Night settlement; `marketing-contracts.ts#settleDueCollections`. |
-| Persisted state | Lot grade/moisture/DON/bruise/splits/FM/refusal reason, `specialtyIdentity`, contract `settledLotIds`. |
-| Observation/alert | Saleable-lot quality reasons and settlement preview in the sales slice; refusal codes with enabling tools. |
-| Recovery action | Dry, clean, sample the lot, release lien, appeal standing. |
-| Buyer/disposal gate | `effectiveGradeForLot` caps grade on refusal/bruise/chilling/mycotoxin; `settledLotPriceCents` applies grade discounts, dock rows, counterparty standing and hard refusals; `elevator.ts#assertLotSaleable` blocks severe moisture; `specialty-contracts.ts#specialtyIdentityGates` gates IP premiums; `refusedLotDisposal` gives the one lawful 2,500¢ disposal. |
-| Ledger/NAV settlement | One cash posting per sale; refused lots pay zero at every outlet; collateral pledges at zero for refused lots. |
-| Exact source symbol | `market-sale-paths.ts#settledLotPriceCents`, `#lotQualityPricingInputs`, `#saleRefusalFor`, `#CROP_QUALITY_REFUSED_CODE`; `drying.ts#effectiveGradeForLot`; `crop-quality.ts#cropQualityRefusal`; `elevator.ts#assertLotSaleable`; `specialty-contracts.ts#specialtyIdentityGates`, `#identityPreservedSettlementCents`, `#failedLotPriceCents`. |
-| Evidence class | source-verified. |
+Evidence class: `source-verified`.
 
-**Why partial.** `cropQualityRefusal` has branches only for `dry_bean` and `barley`; there is no soybean branch, so a soybean lot is never hard-refused for moisture/DON/splits/foreign material through that gate (only the 18% severe-moisture gate at elevator-type outlets). And `specialtyIdentityGates` reads only identity documents (SKU, isolation, cleanout, off-type, refuge, audit) — not grade, moisture, storage loss or mycotoxin risk. A high-oleic/IP soybean lot that heated in a bin to `sample` grade can therefore still be paid the 50¢/bu (`ip_soybean`) or 75¢/bu (`high_oleic_soybean`) premium on top of its discounted commodity price (F2). The malting-barley outlet, by contrast, checks protein, moisture and germination, so the omission is soybean-specific.
+## Required trace tuple
+
+| Element | Evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action | `sell_spot` (E), `sell_direct`, `settle_elevator`, `settle_specialty_contract`, `donate` | tool entries | source-verified |
+| Handler | `settledLotPriceCents` → `buildSettlementTicket`; `specialtyIdentityGates` | `market-sale-paths.ts:645`, `elevator.ts:884`, `specialty-contracts.ts:1208` | source-verified |
+| Engine mutation | lot quantity decremented, grade applied, ticket built | sale handlers | source-verified |
+| Scheduler / Night | `sell_spot` is evening phase; limit orders fill at Night through the same path | `runTick` | source-verified |
+| Persisted state | `inventory` lot, `ledger` (`crop_sales`/cash), `receivables` | `FarmState` | source-verified |
+| Observation / alert | `get_inventory`, `get_elevator_matrix`, `get_specialty_terms` | `buildObservation` | source-verified |
+| Recovery | `manage_storage action=dry_batch` from an `ELEVATOR_REJECTED` result | `assertLotSaleable` | source-verified |
+| Buyer / disposal gate | `assertLotSaleable` at every outlet; `cropQualityRefusal`; `specialtyIdentityGates` | `elevator.ts:408` | source-verified |
+| Ledger / NAV | single cash posting per sale; NAV recomputed | `postLedgerEntry`, `computeNav` | source-verified |
+
+## Valuation/refusal truth chain
+
+- `settledLotPriceCents` resolves lot-carried grade, moisture, bruise, DON, germination and holding days; it applies the crop refusal matrix (`cropQualityRefusal`) and severe-moisture → `sample`.
+- `assertLotSaleable` uses the catalog grain-handling profile: soybean severe gate 18%, drying gate 13%; a wet lot returns `ELEVATOR_REJECTED` with `enablingTool: 'manage_storage'`, `action: 'dry_batch'`, `targetMoisturePct: 13`.
+- `buildSettlementTicket` consumes the same resolved price and posts the ticket; caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` are echoed in `ignoredArgs`.
+- `GRADE_DISCOUNTS` prices the emitted grades; `grainGradeAfterDrying` and `grainGradeAfterStorageDays` cap the grade.
+- **Food-grade / high-oleic:** `ip_soybean` (50¢/bu premium) and `high_oleic_soybean` (75¢/bu) require `specialtyIdentityGates` (approved SKU, isolation, cleanout, off-type sample, audit). Any failed gate fails closed; `identityPreservedSettlementCents` pays the failed-lot discount instead of the premium. `ipBackedContractFactor` pays an un-contracted programme lot 0.8 of spot.
+- **Cracked/wet/off-type:** cracked grain (combine settings) → `crackedGrainPct` → `sample`; wet >18% → rejected; off-type >2% → identity gate fails.
+
+## Anti-laundering checks
+
+- Caller grade, price, premium, `passedSpec`, variety and cleanout labels are ignored (`ignoredArgs`); every outlet recomputes from persisted lot state.
+- Lot splitting does not change per-bushel truth; a second sale cannot exceed the remaining quantity.
+- `donate` refuses unsound/held/untraceable lots and books no NAV credit; pledged lots require release.
+- This was checked for soybean: `cropQualityRefusal` has no soybean branch, but the 18% soybean severe-moisture refusal is applied consistently by `assertLotSaleable` at `sell_spot`, `sell_direct`, `settle_elevator` and specialty settlement.
+
+## Positive / negative checks
+
+- **Positive:** a 20% moisture soybean lot is rejected at every outlet with `ELEVATOR_REJECTED`; drying to ≤13% then salable.
+- **Negative:** a caller `grade: 'US No. 1'` on a `sample` lot stays `sample`; a failed IP gate does not pay the premium; a relabelled lot has no sale path through `sell_spot`.

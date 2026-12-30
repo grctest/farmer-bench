@@ -1,52 +1,53 @@
-# Stage 13 - Invariants, guard paths and 365-day durability
+# Stage 13 — Invariants, guard paths and 365-day durability
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Does `assertStateInvariants` hold after advice, quote, order, delivery and loan, after `runTick` and across the year boundary? Do late-order, insufficient-cash, duplicate-order and wrong-phase paths fail safely? Does a fixed-seed 365-day run using the dealer reach terminal state without harness faults or money minting?
+`assertStateInvariants` validates the machine seam (lead-time/date fields,
+auction listing bounds and unique ids, advice-read bounds/unique ids/valid
+dates) and is called on the Night hub; `runTick` always runs
+`assertSummaryInvariants`. The late-order, insufficient-cash, duplicate,
+D-rated-credit and wrong-phase paths all fail safely without posting or
+delivering. No fixed-seed 365-day run was executed, so terminal-state durability
+is not runtime-proven; the source-level invariants and state paths are present.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Per-tool invariant check | every dealer tool | dispatcher | after the handler, `assertStateInvariants(nextState)` and `assertNoCatalogReferences` run before commit; a violation becomes `VALIDATION_ERROR` `INVARIANT_VIOLATION` | n/a | shape, bounds, ledger, finance, machinery, auction, term loan | rejection envelope | no commit | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1618-1640) | source-verified |
-| Engine-level checks | `applyEffects`, `repair_machine` | engine helpers | `applyEffects` asserts invariants after each effect list; `repair_machine` calls `assertStateInvariants(nextState)` before returning | n/a | same hub | throws -> dispatcher rejection | no partial state escapes the handler | `src/farmbench/engine/effects.ts#applyEffects` (106-117), `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` (449-463) | source-verified |
-| Machine and auction seams | machinery purchase/list/settle | n/a | bounds on condition, dates, calibration weight, auction ids/cents, `relistCostCents` | n/a | `assertMachineSeams`, `assertAuctionSeams` | n/a | n/a | `src/farmbench/engine/state/invariants-foundation.ts` (280-383, 625-661) | source-verified |
-| Money invariants | purchase/repair/auction/loan | n/a | ledger balanced; `finance.cashCents` equals ledger cash; ledger `term_loan` equals loan balances | n/a | `assertLedger` | n/a | no mint by construction | `src/farmbench/engine/state/invariants.ts#assertLedger` (1232-1271) | source-verified |
-| Advice read invariants | `get_advice` | n/a | bounded array (16), id/source/topic/date/finite value checked; the `recommendation` fields are not checked | n/a | `adviceReads` | n/a | none | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertInfoNetworkExtendedState` (582-617), `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` (1482-1561) | source-verified |
-| Late-order guard | `buy_machine` | `M/A/E` | `LEAD_TIME_EXCEEDS_HORIZON` / `LEAD_TIME_AFTER_PLANTING_WINDOW` / `OUTSIDE_LIFTING_WINDOW` before cash | none | none | specific codes | no cash change | `src/farmbench/tools/registry/machinery.ts#buy_machine` (970-998) | source-verified (committed-artifact: ED-07) |
-| Insufficient cash | `buy_machine`, `repair_machine`, `configure_machine` | `M/A/E` | `INSUFFICIENT_CASH` with `enablingTool: borrow_operating_line`; state unchanged | none | none | specific code | no posting | `src/farmbench/tools/registry/machinery.ts` (1146-1156), `machinery-repair.ts` (342-351) | source-verified (committed-artifact: ED-13) |
-| Duplicate order | `buy_machine` | `M/A/E` | `DUPLICATE_EQUIPMENT` / `DUPLICATE_MACHINE` / `DUPLICATE_FINANCING`; state unchanged | none | none | specific code | no posting | `src/farmbench/tools/registry/machinery.ts` (958-969, 1109-1118) | source-verified (committed-artifact: ED-01) |
-| Wrong phase | all dealer mutation tools | `M/A/E` | `PHASE_NOT_ALLOWED` at Night with a reason and `enablingTool: end_phase` | n/a | none | specific envelope | none | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1242-1262) | source-verified |
-| Tick and year boundary | `runTick` | n/a | systems run in canonical order, then `assertSummaryInvariants` and (default) `assertStateInvariants`; dates are absolute ordinals | machinery/finance/scoring systems | all persisted seams | n/a | n/a | `src/farmbench/engine/tick.ts#runTick` (83-120) | source-verified |
-| 365-day fixed-seed run | full harness | n/a | **not run** - no dispatcher probe was authorized | n/a | n/a | n/a | n/a | n/a | not verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Invariant hub | `assertStateInvariants(state)` | Called in `runTick` on Night (and summary tier every tick) | Validates machine seam (`leadTimeDays` non-negative integer, optional ordered/available dates), `assertAuctionSeams` (bounded unique listings), `assertAdviceState` (bounded/unique reads, finite values, valid dates), term loans (non-negative integer balances/rates, valid dates) | n/a | Throws TypeError/RangeError on breach | n/a | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/invariants-foundation.ts#assertMachineSeams`, `#assertAuctionSeams`; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` | source-verified |
+| Late-order guard | `buy_machine` | Phase `M/A/E` | `LEAD_TIME_EXCEEDS_HORIZON` before any post | No mutation | Code + `availableDay` | No cash/loan | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| Insufficient cash guard | `buy_machine` / `repair_machine` | Same | `INSUFFICIENT_CASH` / `INSUFFICIENT_FUNDS` before the post; a financed purchase checks `fundedState.finance.cashCents` but returns the original state on refusal | No mutation | Code + `enablingTool: 'borrow_operating_line'` | No posting | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | source-verified |
+| Duplicate guard | `buy_machine`, `repair_machine`, `settle_machine_auction` | Same | `DUPLICATE_EQUIPMENT` / `DUPLICATE_MACHINE` / `DUPLICATE_FINANCING`; repair `ALREADY_SETTLED`/`REPAIR_ALREADY_PENDING`; auction `NEEDS_RELIST`/`AUCTION_CLOSED` | Refusals return unchanged state | Specific codes | No second post | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Wrong-phase guard | Dispatcher phase gate for the dealer tools | `buy_machine`/`cancel_machine_order`/`sell_machine`/`repair_machine`/auction tools `M/A/E`; `get_advice`/`get_machinery_status` `*` | `invokeTool` rejects a tool not available in the current phase before handler | No mutation | Phase refusal | No post | `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/tools/registry.ts#availableToolsForState`, `#toolsForPhase` | source-verified |
+| Delivery durability | `runTick` | Canonical 16-system order, machinery Night pass | `applyDeliveryNotices` emits once; `machineDelivered` is the binding predicate | Machine/loan/advice state persists across ticks and the year boundary | `MACHINE_DELIVERED` notice | NAV and score read the same persisted state | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyDeliveryNotices`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
+| 365-day durability | Fixed-seed run (`contractors-equipment-dealer`, standard, home_place_40, 365d/1,460 ticks) | Not executed | n/a | n/a | n/a | not probed | n/a | not probed |
 
-## Full trace
+## Trace
 
-1. Every dealer tool is invoked through the dispatcher, which checks the returned state against the full invariant hub before committing. Engine helpers that postings pass through (`applyEffects`) and the repair handler also assert locally.
-2. The invariant hub ties cash to the ledger, term loans to their ledger balance, machine fields to bounds, and auction listings to bounded ids and cents. A dealer purchase, loan, repair or auction that broke one of these would be rejected with no state committed.
-3. The guard paths inspected - late order, insufficient cash, duplicate order, wrong phase - all return specific codes with the input state unchanged.
-4. Advice reads are bounded and shape-checked, but the embedded `recommendation` (equipment id, new/used, confidence, enabling tool) is not validated (EQD-15-adjacent, recorded under EQD-15).
-5. Durability across the year boundary is structural: dates are year-index/day pairs converted to absolute ordinals, and the loan due date is absolute. No unbounded loop or non-terminating path exists in the dealer handlers.
-6. The 365-day fixed-seed run itself was not performed, so terminal-state durability is **not verified**. Source analysis finds no dealer-specific crash or mint path, which is not the same as a runtime pass.
+1. Every dealer tool is available only in its declared phase; the dispatcher
+   rejects wrong-phase calls before validation.
+2. All refusal branches return the input `state` unchanged: late order, tier
+   qualification, duplicate equipment/machine/financing, insufficient cash,
+   invalid option, unknown source/equipment/machine, stale advice.
+3. Successful mutations post once and leave state that the invariant hub
+   accepts; the Night pass validates the full hub and `runTick` validates
+   summary invariants on every tick.
+4. No source path mints cash or delivers a machine without a successful
+   payment/underwriting step.
+5. A 365-day run was not executed in this pass; the fixed probe frame is
+   recorded in the README.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | All tools and fields registered. |
-| Reachable | **Pass** | Guards are explicit. |
-| Executed | **Pass (source-verified)** | Handlers are real and terminating. |
-| Effective | **Partial** | Stages 2, 6, 7, 10. |
-| Observable/recoverable | **Pass** | Specific rejection codes; `adviceReads` recommendation unvalidated is a minor gap. |
-| Settled/durable | **Pass (source-verified)** | Invariants, once-keys, absolute dates. |
-| Repeatable/economical | **Not verifiable** | No 365-day run. |
+- **EQD-05 (Low):** the invariant hub does not flag a stale
+  `tax_basis:<machineId>` after cancellation because that marker is not part of
+  the checked machine seam.
+- **EQD-03 (Low):** the idempotent replay branch is unreachable; duplicate safety
+  is still enforced by `DUPLICATE_EQUIPMENT`.
 
-## Findings touched
+## Evidence class
 
-- All findings; EQD-06 and EQD-02 are the ones with invariant/NAV relevance.
+`source-verified`; the runtime durability item is **not probed**. Existing
+entity-readiness tests call `assertStateInvariants` after the dealer operations
+(committed-artifact, not executed).
 
-## Verdict
-
-**Source-verified durable with a not-verifiable runtime verdict.** Invariants and guard paths hold by construction for the dealer operations inspected, but a fixed-seed 365-day run reaching terminal state is not established without a run, and none was authorized. No money-minting path was found in the inspected dealer operations.

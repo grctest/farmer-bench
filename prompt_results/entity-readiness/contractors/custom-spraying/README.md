@@ -1,42 +1,70 @@
-# Custom-spraying contractor (`spraying`) - entity audit
+# The custom-spraying contractor (FarmBench individual-entity audit)
 
-**Audit record**
+Scope: only the `spraying` custom-hire service ("Custom spraying") and the systems that make one hire cycle work end to end (quote → booking → enabling `spray_field` → Night settlement → NAV/standing). Source-first audit re-derived from the current `src/` and `lat.md/` tree on 2026-12-28.
 
-- Seed reasoned about: `subq-audit-spraying-2026` (chosen for this audit; nothing was run).
-- Ruleset: `realism_v1` (the sole ruleset; `resolveRunConfig` always resolves it).
-- Opening scenario: `standard` canonical opening (`CANONICAL_OPENING_ID`), 40 leased acres, starting fleet including `sprayer_pull_60ft` (`src/farmbench/catalog/data/equipment.json` `starting_fleet`).
-- Horizon: 365 days / 4 phases / 1,460 ticks.
-- Evidence mode: source-only. **Runtime behavior was not re-probed.** No dispatcher probe was authorized, no test or check chain was run, no model provider was called. Claims are labelled `source-verified`, `committed-artifact`, `runtime-probed` (none), or `historical`.
-- The prompt's "does not own a qualified rig" persona is reasoned as a counterfactual on the same opening state (the canonical opening does own a pull sprayer, condition 60); both the canonical opening and the rigless counterfactual are discussed.
+## Verdict
 
-**Overall verdict: Partially functional.**
+**Partially functional.**
 
-- Technical support: **Partially functional**. Discovery, the seeded capacity model, the quadratic rate curve, booking persistence, Night settlement, ledger posting and ±standing are implemented and wired. The spray itself is not performed by the hired crew; `spray_field` binds a farm-owned machine and operator; the immediate hire path bypasses activation gates and consumes no pool capacity; a booking can be cancelled after the bound spray for 25% of the locked cost; the written window is settled at its start day.
-- Economic: **not established, and the value proposition is inverted.** The 900¢/acre base and 2.5× ceiling are implemented, but a booked custom spray charges 900-2,250¢/acre for crew-days that never reach the field. A farm with a sprayer pays the contractor fee on top of doing the work itself; a farm without one cannot complete the booked path and forfeits 25%. The only path where contractor equipment actually sprays is the immediate product path, which the specification says must be rejected with `ENABLING_TOOL_REQUIRED`. Neither the 900¢ reference rate nor one seed establishes this service's profitability, and no run was performed.
+The quote curve, seeded capacity pool, capacity-checked booking, 25% forfeiture, standing deltas, `ENABLING_TOOL_REQUIRED` refusal for productless immediate use, and Night settlement are present in source. However, the defining no-rig path is blocked: a farm that does not own a spray-capable machine and operator cannot fulfil a booked spraying window through `spray_field`, because the enabling order binds only owned fleet/crew and never consumes the booked contractor crew-days (F0). A second immediate `hire_contractor` spraying path exists but bypasses part of the `spray_field` gate chain (F1), and the published quote surface can disagree with the rate the booking gate actually locks (F2).
 
-**Finding counts**: 1 Critical, 4 High, 6 Medium, 6 Low (17 total). See [findings-and-fixes.md](findings-and-fixes.md).
+- **Technical support:** Partial. Quote/booking/settlement/standing/ledger code exists, but the booked enablement loop is not reachable for the prompt persona (F0), immediate spraying is under-gated (F1), quote and charge diverge (F2), observation/alert coverage for spraying bookings is incomplete (F3–F6), and there are horizon/gate/schema/documentation drifts (F7–F12).
+- **Economic result:** Not established. No fixed-seed 365-day run was authorised or executed. The 900¢/acre reference rate and one seed cannot establish entity profitability. Source arithmetic only; proposed probe frame below.
 
-**Three most important findings**
+## Evidence frame (recorded for any future probe)
 
-1. `CSP-01` (Critical) - a booked spraying hire supplies no machine or crew to the spray: Night settles the fee only when a farm-owned `spray_field` order completes, so the contractor never sprays and a rigless farm forfeits 25%.
-2. `CSP-04` (High) - `cancel_contractor_booking` after the bound spray completed charges only 25% of the locked cost (-3 standing), a 75% discount on the service.
-3. `CSP-02` (High) - immediate `hire_contractor service:spraying` with a `productId` and rate applies the spray synchronously through `applySprayWorkOrder`, bypassing `spray_field`'s certification/specialty, hygiene changeover, calibration, work-window, drift-decision and scouting/resistance gates.
+| Item | Value |
+|---|---|
+| Seed | `audit-custom-spray-001` (proposed; not executed) |
+| Ruleset / label policy | Standard defaults (`labelPolicy` standard, `allowExternalLabor: true`) |
+| Opening scenario | Standard shipped opening (`engine/scenario.ts#buildStartingState`) |
+| Horizon | 365 crop days / 1,460 ticks, 4 phases/day |
+| Evidence class | `source-verified` for all current claims; no `runtime-probed` or `committed-artifact` claims were used to establish current status |
 
-**Stage documents** (the 12 numbered stages of the prompt's section 3; each carries the seven-gate classification Exposed / Reachable / Executed / Effective / Observable-recoverable / Settled-durable / Repeatable-economical)
+## Findings at a glance
 
-| Stage | Document | Verdict |
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Fully functional |
-| 2 What it does versus what it records | [02-effect-vs-record.md](02-effect-vs-record.md) | Partially functional |
-| 3 Seasonal capacity windows | [03-seasonal-capacity.md](03-seasonal-capacity.md) | Fully functional (Low drift) |
-| 4 Booking, lead time and capacity | [04-booking-capacity.md](04-booking-capacity.md) | Partially functional |
-| 5 Pricing, rate curve and reputation | [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md) | Partially functional |
-| 6 Quality of service and enabling-tool gates | [06-enabling-gates.md](06-enabling-gates.md) | Partially functional |
-| 7 Cancellation, penalties and failure modes | [07-cancellation-failures.md](07-cancellation-failures.md) | Partially functional |
-| 8 Fields, herds, machines and staff | [08-dependencies.md](08-dependencies.md) | Partially functional |
-| 9 Settlement, ledger and NAV | [09-settlement-nav.md](09-settlement-nav.md) | Fully functional |
-| 10 Standing and reputation | [10-standing.md](10-standing.md) | Fully functional |
-| 11 Observation and next enabling tool | [11-observation.md](11-observation.md) | Partially functional |
-| 12 Profit, invariants and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable |
+| F0 | Critical | A booked `spraying` window cannot be fulfilled without an owned spray-capable machine/operator; `spray_field` ignores contractor crew-days, so a no-rig farm refuses/queues and then forfeits 25% + −3 standing |
+| F1 | High | Immediate `hire_contractor` spraying with `productId` + `rateLPerAcre` is a second application path that bypasses `workWindowBlock`, drift, threshold, max-rate, duplicate-pass and certified-operator gates |
+| F2 | High | Published contractor quote (adjusted remainder) differs from the rate locked at booking (raw quote); a trusted farm is quoted below the handler's offer floor and gets `VALIDATION_ERROR` |
+| F3 | Medium | Booked spraying windows have no observation alert and no `nextEnablingTool: spray_field`; the spraying quote strip also omits `nextAvailableWeek`/`nextWeekWithCapacity` |
+| F4 | Medium | `spray_field` does not validate `bookingId` at creation; a typo/cross-field id is only detected as a Night forfeiture after the chemical has been consumed |
+| F5 | Medium | Observation spraying quotes omit `yearIndex`, the arena NPC share and immediate-hire marker drawdown, diverging from `get_contractor_market` after year one / in an arena |
+| F6 | Medium | `get_shared_market`'s `contractorCapacity` block omits the arena NPC share and marker drawdown and disagrees with its own `contractor.weeks` block |
+| F7 | Low | The booking scan/horizon is 8 weeks, not the prompt's 9 weeks; published docs and tests specify 8 weeks |
+| F8 | Low | No humidity or leaf-wetness spray gate exists in `ApplicationConditions`; only wind/temperature/inversion/rainfast are evaluated |
+| F9 | Low | `hire_contractor` has no hand-written schema; the generated fallback omits handler-read keys such as `expiredStockOverride` and combine settings |
+| F10 | Medium | `settleDueContractorBookings` forfeits an unfulfilled spraying booking on its due Night; unlike plant/drill there is no awaiting-enablement deferral, so an in-flight/queued `spray_field` still incurs 25% + −3 |
+| F11 | Low | `contractorMarketView` publishes `nextAvailableWeek` as the first week with ≥1 free crew-day, not the first week able to absorb the requested crew-days |
+| F12 | Low | `lat.md/scheduler.md` says settlement "defers unperformed harvest/spray work", but current code forfeits unperformed spraying |
 
-Method, evidence classes and limits: [verification.md](verification.md).
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-discovery.md](01-identity-discovery.md)
+- [02-effect-vs-record.md](02-effect-vs-record.md)
+- [03-seasonal-capacity.md](03-seasonal-capacity.md)
+- [04-booking-capacity.md](04-booking-capacity.md)
+- [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md)
+- [06-enabling-gates.md](06-enabling-gates.md)
+- [07-cancellation-failures.md](07-cancellation-failures.md)
+- [08-dependencies.md](08-dependencies.md)
+- [09-settlement-nav.md](09-settlement-nav.md)
+- [10-standing.md](10-standing.md)
+- [11-observation.md](11-observation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+
+## In scope / out of scope
+
+In scope: `spraying` service ID and catalog entry, pool seeding, demand curve, quote surface, 8-week booking and 9-week-ahead scan question, rate curve and ceiling, reputation allocation, 25% forfeiture, `ENABLING_TOOL_REQUIRED`, bound `spray_field` execution, label/PHI/REI/pollinator gates on the real application, ledger/NAV and standing persistence.
+
+Out of scope: owned-sprayer acquisition/management, pesticide programme design, pollinator strategy, other contractor services (except where the shared capacity model or settlement affects spraying), and whole-farm profitability.
+
+## Method
+
+- Read all non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md` before forming findings.
+- Starting point: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring/invariants.
+- No source, test, catalog, config or `lat.md/` file was modified. No prompt was executed concurrently. No `probes/` or `prior/` directory existed in this folder; none was created.
+- No fixed-seed public-dispatcher probe was run because the prompt makes one optional only with explicit operator authorization and none was supplied.

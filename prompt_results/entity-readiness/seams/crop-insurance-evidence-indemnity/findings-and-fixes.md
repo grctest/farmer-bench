@@ -1,66 +1,56 @@
-# Findings and fixes: crop insurance evidence → indemnity
+# Findings and fixes
 
-Evidence: **source-verified** (current source, static). No runtime probe, no tests. Prior-audit text is **historical** only.
+Re-derived from the current tree on 2026-12-29 for `prompts/plan-prompt/seams-08-crop-insurance-evidence-indemnity.md`.
 
-Severity order: Critical, High, Medium, Low. Current tally: 0 Critical, 2 High, 0 Medium, 4 Low.
+Method: static source verification only (evidence class `source-verified`). No fixed-seed dispatcher probe was run; runtime behaviour is not re-probed. Findings are ranked Critical, High, Medium, Low.
 
----
+## Resolved (do not re-report)
 
-## F-01 (High) — PP and crop loss share no claim identity; PP acres stay in the indemnity base and fraud test
-
-- **Where:** `src/farmbench/engine/finance/insurance-night.ts:202-217` (planted-acre base), `:241-308` (fraud test), `:317` and `:418-444` (indemnity and posting); `src/farmbench/engine/insurance-engine.ts:371-404` (`indemnityCentsFromPolicy`); `src/farmbench/engine/insurance-engine.ts:654-800` (`settleDuePreventedPlanting`, including the `pp_paid:`/`pp_claimed:` markers at `:787-797`).
-- **Why it matters (source-verified arithmetic):** a policy's `insuredAcres` is never reduced when acres are paid under `claim_prevented_planting`, and no `pp_` marker is read by `insuranceSettlementNight`. At day 365, `indemnityCentsFromPolicy` multiplies the per-acre shortfall by the **full** `policy.insuredAcres` (`insurance-engine.ts:398-403`), so PP acres are indemnified twice: once by the PP scheduled payment and again by the crop-loss indemnity. Worse, the fraud branch `policy.insuredAcres > plantedAcres * 1.05` (`insurance-night.ts:241`) counts only actually planted acres, so a legitimate PP-heavy year is fined 25% of premium and the planted-acre indemnity is denied outright. For 100 insured acres with 40 PP and 60 planted, `100 > 60 × 1.05` fires the fraud branch.
-- **Exact fix:** (1) In `insuranceSettlementNight`, before the fraud test and before calling `indemnityCentsFromPolicy`, subtract acres already paid under a PP claim for this `policyId`/crop/year — read the persisted `preventedPlantingCumulativeKey(crop, yearIndex)` and `preventedPlantingPolicyAcresKey(policyId, yearIndex)` funds markers written by `claim_prevented_planting` (`tools/registry/insurance.ts:909-910`) — producing an `effectiveInsuredAcres`; use it in the fraud comparison and pass it to the indemnity calculation. (2) Add a shared per-policy/year claim identity (e.g. `claimIdentityKey(policyId, crop, yearIndex)`) written by both `claim_prevented_planting` and `insuranceSettlementNight`, so the crop-loss posting consumes the same key the PP posting consumed and a second payout on the same acre-year is refused with a notice. (3) Replace the `settledCents: 0` fraud branch for a year with documented PP acres with a `settledCents: 0` non-fraud denial notice so a lawful PP year is not penalized.
-- **Positive regression:** a 100-acre policy with 40 PP acres, 60 planted acres and a yield shortfall passes the fraud test and receives (a) the PP payment for 40 acres and (b) one crop-loss indemnity computed on 60 acres.
-- **Negative regression:** re-filing the same PP event or filing a crop-loss claim on acreage already fully PP-paid settles zero and emits a duplicate/blocked notice, not a second cash posting.
-
-## F-02 (High) — PP settlement does not re-check policy status or coverage-void filings
-
-- **Where:** `src/farmbench/engine/insurance-engine.ts:654-800` (`settleDuePreventedPlanting`) — it reads only `state.scheduled`, the dedupe/paid keys and `preventedPlantingAcresBlock`; contrast `src/farmbench/engine/finance/insurance-night.ts:309-316` (cancelled check) and `:326-358` (`coverageVoidForFilings`).
-- **Why it matters:** `claim_prevented_planting` checks `cropPolicyCoversDay` at filing (`tools/registry/insurance.ts:761-777`) and requires a filed acreage report via `filedAcreageFor` (`:782-793`), but `filedAcreageFor` checks only presence, not timeliness (`engine/programs.ts:1101-1118`), while `coverageVoidForFilings` denies late/missing `acreage_report` **or** `insurance_sales_closing` filings (`insurance-engine.ts:1181-1200`, using `complianceFiledDay` at `compliance.ts:201-229`). A late acreage report or a missed sales-closing filing therefore lets a PP payment post even though the same policy's crop-loss indemnity is voided at day 365. The scheduled item settles the same Night it is filed (`registry/insurance.ts:890-892`), but the void condition is already persisted and is never consulted.
-- **Exact fix:** in `settleDuePreventedPlanting`, resolve the policy by the item's encoded policy id (from the `PP-` item id / `claimKey`) and, before the ledger posting, gate on `cropPolicyCoversDay(policy, clock.yearIndex, ...)`/`policy.status !== 'cancelled'` and `coverageVoidForFilings(next.programsState?.applications ?? [], clock.yearIndex).voided === false`; on failure, drop the item with a `PREVENTED_PLANTING_COVERAGE_VOID` notice instead of posting cash, mirroring `insuranceSettlementNight`'s coverage-void branch.
-- **Positive regression:** an active policy with timely acreage and sales-closing filings pays the PP item.
-- **Negative regression:** a cancelled policy, or one whose acreage report or sales-closing filing is late/missing, drops the PP item with a coverage-void notice and posts no cash.
-
-## F-03 (Low) — `reportCropLossNotice` still persists a caller-supplied `documentsComplete` flag
-
-- **Where:** `src/farmbench/engine/insurance-engine.ts:1068-1114`, specifically `:1103` (`const documentsComplete = input.documentsComplete === true;`).
-- **Why it matters:** the engine helper trusts a boolean argument as evidence. Currently **not reachable** through the public tool surface: the only live caller is `report_crop_loss`, which derives the value from `claimDocumentsFiledForCrop` (`tools/registry/insurance.ts:601,625`), and `cropClaimReadiness` re-reads filed state at settlement (`insurance-engine.ts:1149`; `insurance-night.ts:363`). Retained as a defense-in-depth gap.
-- **Exact fix:** inside `reportCropLossNotice`, derive `documentsComplete` from `claimDocumentsFiledForCrop(state, yearIndex, policy.cropId ?? 'corn')` (pass `state` into the helper) and echo any caller `documentsComplete` key in `ignoredArgs`, so no caller can persist a completeness flag.
-- **Positive regression:** with filed acreage and proof-of-loss documents, the policy's `claimDocumentsComplete` is true.
-- **Negative regression:** `documentsComplete: true` supplied with no filed documents leaves `claimDocumentsComplete` false and readiness at `missing_documents`.
-
-## F-04 (Low) — Malformed PP items fall back to item quantity with no dedupe
-
-- **Where:** `src/farmbench/engine/insurance-engine.ts:538-554` (`preventedPlantingDedupeKey` returns `null`), `:669-675` (no paid key when dedupe key is null), `:706-710` (`dedupeKey === null ? item.quantity : ...`).
-- **Why it matters:** a scheduled item of kind `prevented_planting_payment` whose id is not `PP-...` pays from its own quantity and never stamps `pp_paid:`, so a replay can pay again. Currently **not reachable** through the public tool surface: the only writer of that kind is `claim_prevented_planting`, which always builds a well-formed `PP-` id (`tools/registry/insurance.ts:838,889-902`). Retained as a defense-in-depth gap.
-- **Exact fix:** in `settleDuePreventedPlanting`, when `preventedPlantingDedupeKey(item.id) === null`, drop the item with a `PREVENTED_PLANTING_CLAIM_MISSING` notice and continue (do not read `item.quantity`); the legacy quantity fallback should be removed, not defaulted.
-- **Positive regression:** a well-formed `PP-<policy>-<event>-<year>-<day>` item pays once and stamps its paid key.
-- **Negative regression:** an item with a malformed/missing `PP-` id settles nothing and emits a notice.
-
-## F-05 (Low) — No work-order-bound adjuster inspection; the hold is a day stamp
-
-- **Where:** `src/farmbench/engine/insurance-engine.ts:1005-1006,1110` (`CROP_ADJUSTER_HOLD_DAYS`, `adjusterHoldUntilDay`), `:71-94` (`INSURANCE_ADJUSTER_SERVICE`, `expectedTools`), `:1152-1157` (`adjuster_hold` readiness reason). No work-order creation exists in `report_crop_loss` (`tools/registry/insurance.ts:415-685`) or anywhere in the insurance domain.
-- **Why it matters:** the prompt's "Executed" gate expects a work order to bind any required inspection. The implemented inspection is a fixed 7-day temporal hold gated by `cropClaimReadiness`, not an inspectable, schedulable task, so there is no operator work evidence for the adjuster review.
-- **Exact fix:** on `report_crop_loss`, create an adjuster-inspection work order bound to the policy/claim id through the scheduler (`recordCompletedWorkOrder` path) and make `cropClaimReadiness` require its completion in addition to the day hold, with an `adjuster_inspection_pending` reason and an enabling tool in the response.
-- **Positive regression:** after the inspection work order is completed, a timely, documented claim becomes `ready`.
-- **Negative regression:** before the inspection work order completes, settlement blocks the claim with an explicit pending-inspection reason even if 7 days have elapsed.
-
-## F-06 (Low) — `MISSING_DOCUMENT` from `report_crop_loss` does not name the enabling tools
-
-- **Where:** `src/farmbench/tools/registry/insurance.ts:606-617` — the response carries `reason: 'a filed acreage report and proof-of-loss document are required'` but no `enablingTool` field; the registered code is `MISSING_DOCUMENT` (`tools/tool-codes.ts:324,787`). Contrast `tools/registry/disaster-aid.ts:36,58` where the same code carries `enablingTool: 'file_acreage_report'`.
-- **Why it matters:** the prompt's "Observable and recoverable" gate asks for the next enabling tool to be disclosed. The documents are named, and other read surfaces name `file_acreage_report`, but the rejecting call itself does not tell the agent which tool files the proof-of-loss document.
-- **Exact fix:** add `enablingTool` (and an `enablingTools` array) to the `MISSING_DOCUMENT` data: `['file_acreage_report', 'close_program_documents']` when acreage is missing, and `['close_program_documents']` when only the proof-of-loss document is missing, derived from `filedAcreageFor` and the `PROGRAM_DOC_FILED_PREFIX` entries already read by `claimDocumentsFiledForCrop`.
-- **Positive regression:** a claim with both documents filed returns `OK` with `documentsComplete: true`.
-- **Negative regression:** a claim with no filed documents returns `MISSING_DOCUMENT` naming the exact enabling tools for each missing artifact.
+- **CIE-01 / CIE-02 — resolved.** Evidence is derived from filed state (`claimDocumentsFiledForCrop`, `src/farmbench/engine/insurance-engine.ts:1107`); `report_crop_loss` refuses `MISSING_DOCUMENT` instead of accepting caller `documentsComplete` (`src/farmbench/tools/registry/insurance.ts:748-767`); `assertInsuranceState` enforces `settledCents > 0 ⇒ claimDocumentsComplete && claimNoticeMet && claimYearIndex === settledYear` (`src/farmbench/engine/state/invariants-insurance.ts:113-119`).
+- **CIE-03 — resolved.** Indemnity is computed from the persisted policy via `indemnityCentsFromPolicy` (`src/farmbench/engine/insurance-engine.ts:376`) and called from `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts:353`).
+- **One day-365 indemnity — resolved.** `insuranceSettlementNight` stamps `settledYear`/`settledCents` and skips already-settled policies; `settledCropYears` guards duplicate crop-year policies.
 
 ---
 
-## Resolved since prior audit
+## CIE-04 — Critical — Zoned planting/harvest bypass the prevented-planting encumbrance, allowing PP + crop-loss double payment
 
-Re-verified in current source; **not** reported as open. The prompt's post-remediation notes and the current symbols agree:
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (no call to `preventedPlantingEncumbranceAcresForCrop`; the only gate sits in the non-zoned path at line 737); `src/farmbench/tools/registry-work-order-harvest.ts:201-221` (the zoned-harvest dispatch returns before the gate); `src/farmbench/engine/insurance-engine.ts#preventedPlantingAcresBlock` (reads only field-level `cropStand`); `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (uses full `policy.insuredAcres` as the indemnity base and fraud comparison).
+- **Evidence (`source-verified`):** Every opening field carries a two-strip zone layout (`buildStartingState` → `attachRealismZonesToField`), so `plant_field`/`harvest_field` take the zoned branches. The prevented-planting encumbrance marker is written at filing (`pp_claimed:<crop>:<year>`) but is only checked on the non-zoned paths. Consequence: file `claim_prevented_planting` (settles on run day `finalPlantingRunDay + 1`), then plant and harvest the same zoned field, and at day 365 `indemnityCentsFromPolicy` pays the shortfall over the same `policy.insuredAcres`; the fraud test does not fire because `insuredAcres ≈ plantedAcres`.
+- **Arithmetic illustration (corn: APH 205, coverage 0.8, projected 462¢/bu, harvest 475¢/bu, 40 ac):** PP = `round(205×0.8×462)=75,768¢/ac × 0.55 × 40 = 1,666,880¢` ($16,669). Zero-yield crop indemnity = `164×475×40 = 3,116,000¢` ($31,160). Total $47,829 on the same 40 acre-years.
+- **Fix:** close the gate at the shared choke, not per branch: in `createPlantingWorkOrder` and `createZonedPlantingWorkOrder` (and the zoned/per-zone harvest dispatcher) require `preventedPlantingEncumbranceAcresForCrop(state, cropId, state.clock.yearIndex) === 0`, ideally by putting the check in the one operation-creating choke for field work orders. Also record a shared claim identity and make the crop indemnity base/fraud test use `policy.insuredAcres - preventedPlantingEncumbranceAcresForCrop(state, cropId, yearIndex)` (or withhold crop settlement when a PP indemnity was paid for that crop-year).
+- **Regression — positive:** with a zoned field and a paid PP indemnity for corn this crop-year, `plant_field` on that field returns `PRECONDITION_FAILED` and creates no work order; a subsequent `harvest_field` (if a prior stand exists) returns `PRECONDITION_FAILED`.
+- **Regression — negative:** with no PP claim on a zoned field, `plant_field` and `harvest_field` succeed and produce the same yield/ledger as before the change.
 
-- **CIE-03 (resolved):** payout is computed from persisted policy/state. `indemnityCentsFromPolicy` (`src/farmbench/engine/insurance-engine.ts:371-404`) builds the amount from `state.harvestLog`, standing fields, `policy.aph`, `policy.coverageLevel` and `policy.harvestPriceCentsPerBu`/RMA harvest price; `insuranceSettlementNight` calls it at `src/farmbench/engine/finance/insurance-night.ts:317` (the prompt's older `:268` line reference has shifted). The pure `indemnityCents` helper is at `insurance-engine.ts:361-369`.
-- **CIE-01/02 (resolved):** the filing tool derives evidence from filed state — `claimDocumentsFiledForCrop` (`insurance-engine.ts:1049-1065`) reads `filedAcreageFor` and `program_doc:` entries; `report_crop_loss` refuses `MISSING_DOCUMENT` (`tools/registry/insurance.ts:601-617`) and echoes caller `documentsComplete` as ignored (`:497-503`). The invariant rejects a positive `settledCents` without a covered claim (`src/farmbench/engine/state/invariants-insurance.ts:109-119`). F-03 above is a narrower defense-in-depth observation and does not reopen CIE-01/02.
-- **One indemnity posts on day 365 with stamps:** `insuranceSettlementNight` is day-365 gated (`insurance-night.ts:187-189`), skips policies with `settledYear === yearIndex` (`:194-200`), stamps `settledYear`/`settledCents` (`:418-422`) and posts one `cash`/`other_income` pair (`:423-444`); NAV reads the resulting cash (`src/farmbench/engine/scoring.ts:839`).
-- **Prompt-listed remaining caveats F1/F2:** re-verified and still open; reported above as F-01 and F-02. No runtime probe was performed, consistent with the prompt's note.
+## CIE-05 — High — `settleDuePreventedPlanting` skips the coverage-void and policy-status gates
+
+- **Where:** `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` (lines 682-855). It never calls `coverageVoidForFilings`, `cropPolicyCoversDay`, and never checks `policy.status`/`policy.settledYear`.
+- **Evidence (`source-verified`):** `insuranceSettlementNight` denies crop indemnity when `coverageVoidForFilings(applications, yearIndex).voided` (`insurance-night.ts:362-391`). The PP sweep runs later in the same Night (`finance-system.ts:181` → `settlementSweepsNight` → `lending-night.ts:160` → `settleDuePreventedPlanting`) and pays the scheduled item regardless. A coverage-void state is reachable through a late `file_report report_type=insurance_sales_closing` (latest-day compliance marker above the day-15 sales-closing deadline) even when enrollment was timely.
+- **Fix:** inside the settlement loop, after resolving `policy`, drop the item with a notice (remove from `scheduled`, no ledger entry) when: `coverageVoidForFilings(...)` is voided, `policy === undefined`, `policy.status === 'cancelled'`, `!cropPolicyCoversDay(policy, clock.yearIndex, clock.day)`, or `policy.settledYear === clock.yearIndex`. Suggested notice code `PREVENTED_PLANTING_COVERAGE_VOID`.
+- **Regression — positive:** with a late compliance filing that makes `coverageVoidForFilings(...).voided === true`, a due PP item must settle nothing, leave the ledger unchanged, and emit the denial notice.
+- **Regression — negative:** with timely filings and an active policy, a due PP item still posts `cash`/`other_income` and `PREVENTED_PLANTING_PAID` exactly as today.
+
+## CIE-06 — Medium — `preventedPlantingAcresBlock` ignores `yearIndex` and zone-level crop stands
+
+- **Where:** `src/farmbench/engine/insurance-engine.ts#preventedPlantingAcresBlock` (line 656). The `yearIndex` parameter is unused; the loop reads `field.cropStand` only.
+- **Evidence (`source-verified`):**
+  - Consequence A (false block): a prior-year crop stand on any field with the same `cropId` returns `CROP_PLANTED`, so a new-year prevented-planting claim is refused even though the current year is unplanted.
+  - Consequence B (missed block): a zoned field's stand lives in `field.zones[].cropStand`, so a planted zoned field passes the block and a PP claim can be filed over standing crop.
+- **Fix:** count a stand only when `field.cropStand.plantingYear === yearIndex`, and include zone-level stands whose `plantingYear === yearIndex` (sum `zone.acres`), matching `indemnityCentsFromPolicy`'s year scoping.
+- **Regression — positive:** with only a prior-year corn stand (plantingYear = yearIndex-1), `claim_prevented_planting` for corn this year is not blocked as `CROP_PLANTED`.
+- **Regression — negative:** with a current-year zone-level corn stand, `claim_prevented_planting` returns `INVALID_ACRES`/`CROP_PLANTED` and schedules nothing.
+
+## CIE-07 — Low — `report_crop_loss` `MISSING_DOCUMENT` reply does not name the enabling tool
+
+- **Where:** `src/farmbench/tools/registry/insurance.ts:757-767`.
+- **Evidence (`source-verified`):** the reply returns only `{ policyId, reason, ignoredArgs }`. Unlike other tools in the registry, it has no `enablingTool` (e.g. `file_acreage_report` or `close_program_documents`) and no `missing` breakdown, so the agent cannot follow the notice directly.
+- **Fix:** add `enablingTool: 'close_program_documents'` and a state-derived `missing: ['acreage_report' | 'proof_of_loss:<crop>']` list, or `enablingTool: 'file_acreage_report'` when the acreage report is the missing piece.
+- **Regression — positive:** calling `report_crop_loss` with no acreage report/proof of loss returns `MISSING_DOCUMENT` including the missing item and the next tool.
+- **Regression — negative:** after the required documents are filed, the same call succeeds with no `MISSING_DOCUMENT`.
+
+## CIE-08 — Low — `get_insurance_status` does not publish claim readiness or the recovery tool
+
+- **Where:** `src/farmbench/tools/registry/observe.ts#get_insurance_status` (line 1263).
+- **Evidence (`source-verified`):** the readout maps each crop policy to its persisted fields plus `holdActive`/`holdCleared`, but never computes `cropClaimReadiness(policy, state.clock.yearIndex, state.clock.day, claimDocumentsFiledForCrop(...))`. After a day-365 `INSURANCE_CLAIM_BLOCKED` notice the agent cannot read the current readiness reason or the single next enabling tool from the status surface.
+- **Fix:** add `readiness: cropClaimReadiness(...)` and a `nextEnablingTool` (e.g. `report_crop_loss`, `close_program_documents`, `file_acreage_report`, `enroll_insurance`, `appeal_insurance_denial`) per crop policy, plus the latest `INSURANCE_CLAIM_BLOCKED` reason.
+- **Regression — positive:** a policy with a reported loss inside the adjuster hold reports `readiness.reason === 'adjuster_hold'` and `nextEnablingTool` of `advance_one_day`/`get_notification`; a policy missing documents reports `missing_documents` and `close_program_documents`.
+- **Regression — negative:** a fully ready policy reports `ready: true` and no next-enabling recommendation.

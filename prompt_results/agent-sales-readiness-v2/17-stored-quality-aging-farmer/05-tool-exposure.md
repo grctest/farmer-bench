@@ -1,43 +1,58 @@
-# Stage 5 - Tool exposure: can the agent reach storage and drying before a sale?
+# 05 — Tool exposure: can the agent reach storage and drying before a sale?
 
-**Question:** can the agent invoke storage and drying tools through the public dispatcher before a sale?
+## Public tool surface
 
-## What works
+| Tool | Phase | Role in this lens | Live route |
+|---|---|---|---|
+| `get_observation` | `*` | sales slice + storage slice | `src/farmbench/tools/registry/observe.ts` |
+| `get_storage_status` | `*` | read-only grain storage risk | `src/farmbench/tools/registry/observability.ts#getStorageStatus` |
+| `get_spot_quote` | `*` | authoritative sale quote | `src/farmbench/tools/registry/quotes.ts#get_spot_quote` |
+| `store_grain` | M/A/E | assigns a lot to a bushel bin and **stamps the aging clock** | `src/farmbench/tools/registry/storage.ts` |
+| `unload_grain` | M/A/E | splits the combine tank into a bin | `src/farmbench/tools/registry/machinery-logistics.ts` |
+| `manage_storage` | M/A/E | `estimate`, `prep_bin`, `enter_bin`, `dry`, `dry_batch`, `aerate`, `move`, `set_drying_temp`, `refuel_dryer`, `protect_clamp`, `bait`, `bin_prep_status`, `clean_bin`, `assign_bin_observer` | `src/farmbench/tools/registry/storage.ts` |
+| `sell_spot` | E | sells through the elevator quote (haul-scheduled or delivered) | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` |
+| `settle_elevator` | M/A/E | settles a delivered lot's ticket | `src/farmbench/tools/registry/logistics.ts` |
 
-All required actions are registered in the public registry ([src/farmbench/tools/registry.ts](../../../src/farmbench/tools/registry.ts) spreads `storageToolEntries`, `logisticsToolEntries` and `marketsToolEntries`):
+All of these resolve through the public dispatcher and the `input-schema-fallbacks.json`
+`tools` map (checked: `manage_storage`, `store_grain`, `sell_spot`, `settle_elevator`
+present). `get_spot_quote`, `get_storage_status` and `unload_grain` have no
+fallback entry but are directly reachable (`phase: '*'` or M/A/E).
 
-| Tool | Phase | Relevant actions | Source |
-| --- | --- | --- | --- |
-| `manage_storage` | M/A/E | `dry_batch`/`dry`, `aerate`, `move`, `prep_bin`, `bait`, `enter_bin`, `protect_clamp`, `refuel_dryer`, `assign_bin_observer`, `bin_prep_status`, `estimate` | [src/farmbench/tools/registry/storage.ts#storageToolEntries](../../../src/farmbench/tools/registry/storage.ts), ~2344-2404 |
-| `store_grain` | M/A/E | bin entry (stamps `storedDay`/`handlingClass`) | [src/farmbench/tools/registry/storage.ts#storageToolEntries](../../../src/farmbench/tools/registry/storage.ts), ~2410 |
-| `store_root_crop` | M/A/E | root storage with curing/storability | [src/farmbench/tools/registry/storage.ts#storageToolEntries](../../../src/farmbench/tools/registry/storage.ts), ~2797 |
-| `get_storage_status` | `*` | read-only lot risk | [src/farmbench/tools/registry/observability.ts#get_storage_status](../../../src/farmbench/tools/registry/observability.ts) |
-| `sell_spot` | E | spot sale |
-| `haul_load`, `schedule_delivery`, `settle_elevator` | M/A/E | elevator path |
-| `get_elevator_matrix` | `*` | buyer ranking |
+Runtime proof: `probes/probe-dispatcher-aging-fast.ts` calls
+`manage_storage action=dry` and `settle_elevator` through `invokeTool` on a
+seed-1 run and gets `OK` from both (see [07-timing-payoff.md](07-timing-payoff.md)).
 
-- The dispatcher admits the drying arguments the handler reads: `manage_storage` fallback keys include `lotId`, `targetMoisturePct`, `availableHours`, `rateCentsPerBu`, `dryingTempC`, `structureId`, plus aeration keys `airTemperatureC`, `airflowHours`, `exchangeRatePerHour`, `relativeHumidityPct` ([src/farmbench/tools/input-schema-fallbacks.json](../../../src/farmbench/tools/input-schema-fallbacks.json)).
-- The sequencing works within one day: storage/drying, haul and settlement are all M/A/E, so the agent can dry in the morning, haul in the afternoon and settle in the evening. `sell_spot` is E-only, after drying.
-- The elevator path is reachable: `settle_elevator` requires the lot at the elevator (`NOT_AT_ELEVATOR` with `enablingTool: 'haul_load'`) ([src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts), ~1496-1525).
+## Exposure gaps (all confirmed in code)
 
-## What is broken or missing
+1. **Only `store_grain` stamps the aging clock.**
+   `src/farmbench/tools/registry/storage.ts#storageQualityAtBinEntry` is called
+   from `store_grain` (and its move/entry helpers). Neither
+   `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`
+   nor `src/farmbench/engine/bin-entry.ts#performBinEntry` writes or calls
+   `storageQualityAtBinEntry`. A lot binned via the combine-tank unload (the
+   natural path after harvest) has `storageStructureId` set but no
+   `storageQuality`, so it does not age until the agent calls `store_grain`
+   again.
+2. **Storage capacity is effectively fixed at 1,000 bu.**
+   `src/farmbench/engine/scenario.ts` opens with one `grain_bin_hopper` (1,000
+   bu). `src/farmbench/tools/registry/structures.ts`'s `build_structure`
+   hard-codes `structureId = 'grain_bin_hopper'` and returns
+   `DUPLICATE_STRUCTURE` if it exists, and `store_grain` refuses a lot larger
+   than available capacity (`UNSAFE_STORAGE`, no partial split). So a 40-acre
+   corn harvest cannot be binned; the agent can age at most one bin (1,000 bu)
+   unless a harvest is unloaded through the 350-bu combine tank first.
+3. **`dry` requires a bushel lot and a serviced dryer.**
+   `src/farmbench/tools/registry/storage.ts#dryBatch` returns `NON_GRAIN_LOT`
+   for non-bu lots and `DRYER_BROKEN` when a persisted dryer is out of service
+   (no persisted dryer is treated as serviced). It accepts a caller
+   `targetMoisturePct` (clamped by `safeStorageMoisture`), which is fine; it
+   ignores caller `dryingTempC`/`exposureHours`/`rateCentsPerBu` and echoes
+   them in `ignoredArgs`.
 
-### `manage_storage` cannot run at Night
+## Verdict
 
-Its phase is `M/A/E` ([src/farmbench/tools/registry/storage.ts#storageToolEntries](../../../src/farmbench/tools/registry/storage.ts)). Night is non-interactive with zero rounds ([src/farmbench/engine/clock.ts#PHASE_WINDOWS](../../../src/farmbench/engine/clock.ts)), so the only overnight remedy for wet grain is the `grain_dryer_controller` automation - the exact path that fails to restart the aging clock ([04-drying-recovery.md](./04-drying-recovery.md), F2). An agent that notices a wet lot in the Evening must act that Evening; there is no Night safety net it can call.
+**Exposed.** Every stage of the storage → dry → sale loop is reachable
+through public tools on the dispatcher. The blocker is not tool exposure but
+the two seams above: the unload path never starts the aging clock and the farm
+cannot hold more than one 1,000-bu bin.
 
-### No lot-level aging readout to decide with
-
-`get_storage_status` accepts a `lotId` but returns only moisture/wet-hours/mycotoxin/heating for grain - no stored days, storability, storage-loss share or projected grade ([src/farmbench/tools/registry/observability.ts#get_storage_status](../../../src/farmbench/tools/registry/observability.ts), grain rows ~277-302). `manage_storage` has no `status` action at all; its action list is `estimate/prep_bin/enter_bin/dry/dry_batch/aerate/move` ([src/farmbench/tools/registry/storage.ts#estimateStorage](../../../src/farmbench/tools/registry/storage.ts), ~2107-2115).
-
-### Enabling-tool pointers are incomplete
-
-For a grain lot at risk the storage slice points at `manage_storage` only for silo heating, `sell_spot` for sample suspicion, otherwise `store_grain` ([src/farmbench/engine/observe-views-slices.ts#grainStorageView](../../../src/farmbench/engine/observe-views-slices.ts)). There is no pointer to `manage_storage` `dry_batch` when the grade ladder is the risk, and the `ELEVATOR_REJECTED` path does point at `manage_storage`/`dry_batch` with a target moisture ([src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries](../../../src/farmbench/tools/registry/markets-tool-sell-spot.ts), ~505-529) - so the guidance exists only after the sale is refused, not before.
-
-## How to fix
-
-1. Add a read-only `manage_storage` `status` action (or extend `get_storage_status`) returning `storedDays`, `storability`, `storageLossPct`, `projectedGrade30d`, `daysToNextGrade` and `recommendedAction` for every grain lot.
-2. Surface `enablingTool: 'manage_storage'`, `enablingAction: 'dry_batch'`, `targetMoisturePct` on the storage observation row whenever `daysToNextGrade` is small or moisture is above the safe ceiling.
-3. Consider allowing `dry_batch` (not sales or purchases) at Night, or make the Night dryer the documented and correct remedy by fixing F2.
-
-**Evidence:** [src/farmbench/tools/registry/storage.ts#storageToolEntries](../../../src/farmbench/tools/registry/storage.ts), [src/farmbench/tools/registry.ts](../../../src/farmbench/tools/registry.ts), [src/farmbench/tools/input-schema-fallbacks.json](../../../src/farmbench/tools/input-schema-fallbacks.json), [src/farmbench/tools/registry/observability.ts#get_storage_status](../../../src/farmbench/tools/registry/observability.ts), [src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts). Docs: `lat.md/tool-catalog.md#Markets and logistics` lists the storage/logistics surface.

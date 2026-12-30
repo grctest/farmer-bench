@@ -1,30 +1,91 @@
-# Stage 8 — Evidence and settlement: is skill actually scored over a 365-day year, or cosmetic?
+# 08 — Evidence and settlement: does a fixed-seed 365-day year show forecast skill actually scored?
 
-## Documented contract
+Lens: after a full season on `--seed 1`, is forecast skill a real, state-derived measurement or
+a cosmetic field?
 
-- `lat.md/marketing-channels.md#Marketing plans`: forecasts remain pending until the target day's market close is recorded; `recordMarketClose` retains bounded realized closes; verification scores only past targets with a published price profile; pending forecasts reported, never guessed.
-- `lat.md/invariants.md#...`: forecasts need `horizonDays` 1..3650 and **all resolution fields together**.
-- `lat.md/scoring.md`: the headline score is NAV (holding + forced-liquidation); no forecast-skill term is described.
+**Result: the scoring is real and state-derived, not cosmetic. On seed 1 the season runs to day
+327 before passive bankruptcy, all four forecasts are scored, and the report persists to the end.
+Forecast skill is an observation-only surface and is not part of the NAV settlement score.**
 
-## Source-verified trace
+## Scenario run (runtime-probed, seed 1)
 
-**Live on-the-fly scoring (works):**
-`get_forecast_calibration` (`tools/registry/info-economy.ts:1376`) and `submit_forecast`'s immediate calibration (`:1315`) call `forecastCalibrationReport` over `info.forecastSubmissions`, resolving price actuals through `cachedPriceResolver(state.market?.closeHistory)` (replay fallback off). `engine/markets.ts#recordMarketClose` (`:81`, `MARKET_CLOSE_HISTORY_LIMIT = 3650` at `:38`) is written nightly by `engine/market-system.ts:512-517` and `engine/market-rhythm.ts:234`. A price forecast's target inside one 365-day year is within both the 3650-day close-history bound and `PRICE_HISTORY_MAX_DAYS = 3650` (`engine/marketing-plan.ts:44`). So a past price forecast is scored iff its crop had a recorded close; otherwise it stays pending. `get_value_of_information` exposes read-only `actual` (`info-value.ts:124-133,171`) only when such a close exists.
+Probe: `probes/probe-full-year.seed1.ts`; output `probes/probe-full-year.seed1.out`.
 
-**Persisted resolution seam (dead):**
-`engine/observe-alerts.ts#resolvedForecastOutcomes` (`:3393-3424`) has a live caller (`engine/observe.ts:4113`) and feeds observation's `forecastIds` / resolved outcomes (`:2749-2762`, `:4691-4704`) plus the sales slice `forecasts[].resolved`/`error` (`engine/observe-views.ts:1998-2010`). It reads `resolvedYearIndex`, `resolvedDay`, `realizedValue`, `error` off `state.forecasts`. But **no production writer ever sets those fields**: `state.forecasts` is written only by `submit_forecast` → `toForecastRecordState` (`tools/registry/info-records.ts:146-177`), which sets none of them; a repo-wide grep for `resolvedYearIndex|realizedValue` in `src/farmbench` finds only the type (`engine/state/sensing-state.ts:99-101`), the invariant checks (`engine/state/invariants-sensing-marketing-water.ts:324-349`) and these readers. Consequently `resolved` is always `false`, `error` always `null`, and `resolvedForecastOutcomes()` always returns `[]`.
+- Created a run with `seed: '1'` and submitted four forecasts on day 1:
+  - `tMaxC` day 3 (`12`, `[0, 30]`)
+  - `price corn` day 3 (`500`, `[400, 600]`)
+  - `rainProbability` day 30 (`50`, `[0, 100]`)
+  - `price soybean` day 200 (`1100`, `[800, 1400]`)
+- Advanced in 30-day `end_phase { wake_in_days: 30, interrupt: "none" }` chunks through the public
+  dispatcher (the same phase advance and night market close as daily play), reading
+  `get_forecast_calibration` after each chunk.
 
-**Fixed-seed probe:** skipped per operator instruction; **runtime behavior was not re-probed**. All conclusions here are static file/symbol evidence and live-caller chains.
+### Observed timeline (abridged)
 
-## What works
+| Day | verified | pending | Coverage | Notes |
+|---|---|---|---|---|
+| 1 | 0 | 4 | null | after submission |
+| 31 | 3 | 1 | 1.0 | tMaxC 0.8 MAE, corn price 39 MAE, rain Brier 0.25; soybean day 200 pending |
+| 211 | 4 | 0 | 1.0 | soybean price verified (14 MAE); all scored |
+| 327 | 4 | 0 | 1.0 | season stops: `sleepCode: "BANKRUPT"` (passive farm) |
 
-- Skill **is** genuinely scored at settlement time through the read tools: MAE/RMSE/bias/Brier/interval-coverage are computed from real submissions against recorded market closes and deterministic weather. It is not a pure no-op, and price forecasts are included. The suspected seam (price scored without a realized close) is **not confirmed**: `forecastCalibrationReport` skips a price submission when `realized === null` (`:489`), and `cachedPriceResolver` never replays truth by default.
+Final calibration (day 327, `final.calibration`):
 
-## What is broken / missing for an AI agent
+```json
+{
+  "submissions": 4,
+  "verified": 4,
+  "pending": 0,
+  "byVariable": {
+    "tMaxC":          {"verified": 1, "meanAbsoluteError": 0.8},
+    "price":          {"verified": 2, "meanAbsoluteError": 26.5, "rootMeanSquaredError": 29.3, "bias": 26.5},
+    "rainProbability":{"verified": 1, "meanAbsoluteError": 50, "brierScore": 0.25}
+  },
+  "mixedUnits": true,
+  "errors": [
+    {"variable": "tMaxC", "targetDay": 3, "forecast": 12, "actual": 12.8},
+    {"variable": "price", "targetDay": 3, "forecast": 500, "actual": 461},
+    {"variable": "rainProbability", "targetDay": 30, "forecast": 50, "actual": 0, "brierScore": 0.25},
+    {"variable": "price", "targetDay": 200, "forecast": 1100, "actual": 1086}
+  ]
+}
+```
 
-- **The persisted "pending → resolved" lifecycle advertised in observation is cosmetic.** `get_observation` can never show a forecast as resolved, never shows its realized value/error/interval hit, and `get_observation`'s `forecast.resolvedCount` is derived from a field nobody writes. An agent that trusts the observation slice to confirm "each forecast was scored" gets `false`/`null` forever, even though `get_forecast_calibration` has scored it.
-- **Forecast skill does not enter final scoring** (`lat.md/scoring.md`) or any marketing-plan grade (`marketing-plan.ts#evaluateMarketingPlan`), so over a 365-day year the mechanic is observable only through the calibration read tool, not through NAV.
+- `market.closeHistory` held 326 records (one per simulated day up to 326), which is the sole
+  price truth.
+- `get_value_of_information.forecastCalibration` mirrored the same four verified records, so the
+  report is computed from state, not cached.
+- The 200-day lead price forecast was scored once day 201 passed (verified 4 by day 211 and
+  unchanged through day 327).
 
-## Fix
+## Where the scoring lives
 
-Add a night settlement step (e.g., in the market/rhythm night system after `recordMarketClose`) that, for each `state.forecasts` record whose target day has closed, writes `resolvedYearIndex`/`resolvedDay`, `realizedValue` (from the recorded close for price or `weatherForRunDay(..., climate)` for weather), `error` and keeps `p10`/`p90` for `intervalHit` — respecting the invariant that all resolution fields appear together. If on-the-fly-only scoring is intentional, delete the dead resolution fields/readers and document that calibration lives solely in `get_forecast_calibration`. Either way, state explicitly in `lat.md/marketing-channels.md#Marketing plans` whether forecast skill affects the final score.
+- Weather truth: `weatherForRunDay({seed, climate, yearIndex, day})`
+  (`src/farmbench/engine/marketing-plan.ts:492-505`).
+- Price truth: `market.closeHistory` via `cachedPriceResolver(state.market?.closeHistory)`
+  (`marketing-plan.ts:128-150`), written by `recordMarketClose` in the night market system
+  (`src/farmbench/engine/market-system.ts:533`, `market-rhythm.ts:265`).
+- `calibration` recomputes on each read.
+
+## Settlement interaction
+
+- `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1408`) and `FarmScoreBreakdown` contain no
+  forecast field; forecast submissions do not alter NAV, cash or grades. This matches
+  `lat.md/marketing-channels.md#Marketing plans` ("Plans are intent records, not settlement
+  authority") and the `submit_forecast` description ("never change farm physics").
+- The forecast-skill number is an observation surface readable through `get_forecast_calibration`
+  or `get_value_of_information`. An agent that never calls either gets no settlement-time skill
+  report — there is no scorer-side forecast field.
+
+## Caveat from F-01
+
+The weather submission's realized error (0.8 °C on seed 1 day 3, where the forecast was 12 and
+the drought truth 12.8) is a single lucky draw; across 41 sampled days the regional forecast is
+~-2.1 °C biased and covers the realized regime truth only ~17% of the time
+(`probes/probe-coverage-basis.seed1.out`, `02-weather-interval.md`). Price forecasts are
+unaffected because they score against recorded market closes.
+
+## Verdict for this stage
+
+A full seeded season scores weather and price forecasts end-to-end and keeps the skill report in
+state. The mechanic is not cosmetic; it is deliberately not part of the NAV score.

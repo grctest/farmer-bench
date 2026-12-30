@@ -1,44 +1,76 @@
 # Stage 9 — Profit, invariants and repeatability
 
-**Stage verdict: Partially functional (technical support); Economic viability Not verifiable.** Source shows balanced cash/receivable/NAV postings and cross-year persistence of contract rows, but no authorized fixed-seed run was performed and the recovery paths are dead (FWD-2026-01), so a full 365-day loop cannot be claimed as executed end to end.
+Scope from section 3.9: reconcile a fixed-seed 365-day year for the forward contract through all cash flows, fees and final settlement, repeat a second year to prove position and standing persist, and report technical support and economics separately.
 
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+## Declared fixed configuration (not executed)
 
-## Evidence matrix
+| Field | Value |
+|---|---|
+| Seed | `forward-audit-06` |
+| Ruleset | `standard` |
+| Opening scenario | `buildStartingState(catalog)` default opening state |
+| Horizon | 365 days (year 0); year 1 traced by source only |
+| Runtime probe | not performed (no operator authorization) |
 
-| Claim | Source symbol | Evidence class | Status |
+## Technical support result
+
+**Partially supported (source-verified).**
+
+- Supported: single registry exposure, state-derived terms, unique id, phase-matched delivery, state-derived price/standing/grade, balanced ledger, receivables/NAV integration, deferred-pay payment posting, cross-year deadline wall, atomic rejections.
+- Broken (Critical): `settleDueForwardContracts` produces invalid state after the force-majeure (FWD-05) and mixed/oversized moisture-rejection (FWD-06) paths; `assertStateInvariants` (called by `runTick`) throws `TypeError`.
+- Dead (High): buyer non-payment default path and its reputation/blacklist consequences have no producer (FWD-07).
+- Gaps: shared lot-settlement gate bypass (FWD-09), un-actionable appeal deadline (FWD-08), wrong deadline enabling tool (FWD-10), schema/alias drift (FWD-11/12), dead deferred-pay storage band (FWD-13), observation slice not populated (FWD-14), stale status hint (FWD-15).
+
+## Economic result (source arithmetic, not runtime-probed)
+
+Illustrative sizing: 10,000 bu corn forward, publish quotes priced from spot 500¢/bu at signing, neutral standing (50), US No. 1 grade.
+
+| Flow | Computation | Cents | Note |
 |---|---|---|---|
-| Cash and receivables post once per contract event | `marketing-contracts.ts#settleDueForwardContracts`, `#settleDueCollections`, `ledger.ts#postLedgerEntry`, `#payOrAccrue` | source-verified | present |
-| Ledger rejects unbalanced postings | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced` | source-verified | present |
-| Receivables enter NAV at par; deferred clawback at terminal | `scoring.ts#computeNav:811-849`, `#deferredSaleClawbackCents:1597`, `#terminalSettlementPayout` | source-verified | present |
-| `runTick` validates state and persists across ticks/years | `tick.ts#runTick:83,117`, `state/invariants.ts#assertStateInvariants` | source-verified | present |
-| Contracts persist across year boundary | `state.market.contracts` in FarmState; `namedDeadlines` cross-year; `daysUntilYearDay` | source-verified | present |
-| Second-season repeatability of the position/standing | standing in `state.reputation`/`state.extendedSystems`, contracts retained in state | source-verified | structurally supported, not runtime-probed |
-| Fixed-seed 365-day reachability without harness faults | no probe permitted | source-verified (absence of evidence) | **not verifiable** |
-| Entity profitability | no run, no cash-flow reconciliation artifact | — | **not verifiable** |
+| Forward offer at signing | `round(500 × 1.045)` | 523 ¢/bu | `FORWARD_PREMIUM_BPS = 450` |
+| Full delivery (10,000 bu) | `10,000 × 523` | +5,230,000 | credited `cash` via `sellSpotLot`; `crop_sales` credit; no fee |
+| Basis lock fee | `10,000 × 1` (band midpoint 0–2) | −10,000 | charged at signing |
+| Min-price signing fee | `min(26.5, 523 × 0.015) ≈ 7.845 ¢/bu` | −78,450 | per-unit fee capped by `MIN_PRICE_FEE_BPS = 150` |
+| Min-price delivery | `10,000 × max(floor, deliverySpot)` | ≥5,230,000 | floor + spot upside |
+| HTA lock fee | `10,000 × 3` (band midpoint 2–4) | −30,000 | via `price_hta` |
+| Roll fee | `10,000 × 4` (band midpoint 3–5) | −40,000 | spread unrealised until settlement |
+| Cancel fee | `10,000 × 13` (band midpoint 10–15) | −130,000 | buyback at `max(contract, spot+15)` |
+| Seller shortfall (no grain), 10,000 bu | `10,000 × (500 + 15)` | −5,150,000 | `marketing` debit → cash / `accounts_payable` |
+| Deferred-pay delivery | `10,000 × 523` debited to `receivables` | 0 cash now | collected at `paymentDay`; NAV carries receivable at par |
+| Deferred-pay collection | `10,000 × 523` debit cash / credit receivables | +5,230,000 | `pending_payment → settled` |
 
-## Complete trace
+Interpretation (source-derived, not a profitability claim for a seed):
+- A delivered plain forward locks +4.5% over the signing spot and costs no fee, so it is economically sound for a producer who can deliver; the cost is upside foregone if spot rises above 523.
+- A shortfall is expensive: buyback at `spot + 15¢` (≈ 3% over spot) plus loss of the sale.
+- Min-price, basis, HTA, roll and cancel are all priced by published bands and cannot mint cash (cancel buyback floor).
+- Deferred pay carries the same sale revenue but assumes a receivable; the buyer-default haircut (50%) and default reputation are not reachable today (FWD-07).
 
-- **Public tool / action / schema.** Reads used to reconcile a season: `get_cash_flow_statement`, `get_balance_sheet`, `get_nav_breakdown`, `get_contract_settlement`, `get_upcoming_obligations`, `get_market_standing`, `get_observation`. All are registered once; `get_cash_flow_statement`/`get_balance_sheet` come from `financeTaxToolEntries` (orders 26/27) and are phase `*`.
-- **Registration / availability.** `finance.ts#financeToolEntries`, `finance-tax.ts#financeTaxToolEntries`, `quotes.ts#quotesToolEntries`, `observe.ts#observeToolEntries`; single registrations and phase filters as documented.
-- **Dispatcher boundary.** `runner/dispatcher.ts#invokeToolCore` validates and invokes; post-mutation invariant at `:1620`; `effects.ts:115`, `tick.ts:117` and snapshot storage re-run the hub.
-- **Handler.** The season's cash-flow chain: min-price fee at signing → (optional) HTA/basis/min-price fee or roll/cancel fee → delivery sale via `sellSpotLot` → shortfall buyback via `payOrAccrue` → deferred-pay receivable posted on delivery and collected at payment day → buyer-default haircut when a real marker exists. Terminal scoring reads the same ledger.
-- **Engine mutation.** `market-system.ts#createMarketSystem` advances contracts each phase; `finance-system.ts#createFinanceSystem` runs the Night finance order including `covenantsNight`; `tick.ts#runTick` assembles systems and calls `assertStateInvariants`.
-- **Scheduler / Night caller.** No work orders bind contract delivery; all settlements are system passes. `season/attempt.ts#terminalSettlementPosting` posts forced-liquidation payouts only on the forced basis.
-- **Persisted state / invariants.** `state.market.contracts`, `state.ledger`, `state.finance.cashCents`, `state.reputation`, `state.extendedSystems.marketSalePaths`, `state.scheduled`, `state.notices`. `invariants.ts:1752-1854`, `invariants-standing-reload.ts#assertStandingReloadRoundTrip`, `ledger.ts#assertLedgerBalanced`, `scoring.ts#assertNavBreakdownReconciles`.
-- **Observation / alert.** `get_observation` deadlines and notices; the `contracts` observation slice (FWD-2026-04); `get_upcoming_obligations` payable wall.
-- **Ledger / NAV settlement.** Every money movement is a balanced posting; `computeNav` includes `cash` and `receivables` (par), `deferredSaleClawbackCents` discounts deferred receivables at terminal settlement, liens change recovery priority via `fsa.ts#insolvencyRecovery` without double-counting NAV.
-- **Economics.** No profitability figure is claimed. The prompt's instruction that generic reference profitability or one seed cannot establish entity profitability is honored; `scoreEventResponse` is not treated as a payout. `CHANGELOG.md` and `docs/reference/**` are committed artifacts (dated evidence), not proof of current runtime behavior.
+## Invariants
 
-## Technical support vs economics
+`src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs after every validated tick (`tick.ts#runTick`). `assertMarket` enforces:
 
-| Axis | Result | Basis |
-|---|---|---|
-| Technical support | **Partially functional** | signing, pricing, delivery/default posting, receivable/NAV and invariants are live; cancel/force-majeure recovery dead; capacity gate forgeable; default misattributed; observation slice misleading. |
-| Economic viability | **Not verifiable** | no authorized fixed-seed dispatcher probe, no test run, no model provider; source cannot demonstrate a profitable 365-day forward-contract season. |
+- unique non-empty contract ids; positive finite quantity; positive integer price; valid delivery year/day/slot;
+- deferred-pay terms present and ordered for `deferred_pay`, absent for everything else;
+- excused statuses (`relieved`/`cancelled`) only with every settlement field zero;
+- `open` with zero settlement fields;
+- `pending_payment` only for deferred pay, `reconciledQuantity == quantity`, shortfall 0, `receivableCents > 0`;
+- `settled` requires `reconciledQuantity == quantity`, shortfall 0, `settlementCents` non-null, receivable 0;
+- `defaulted` requires `shortfallQuantity > 0` and `settlementCents` non-null;
+- every non-open, non-excused contract satisfies `reconciledQuantity + shortfallQuantity == quantity`.
 
-## Findings and resolutions
+**Two source-verified paths violate this hub:**
 
-- FWD-2026-01 (Critical), FWD-2026-03 (High), FWD-2026-04 (Medium) bound repeatability: a season that exercises cancel or force-majeure cannot commit those states; a partial deferred delivery misattributes the default; observation misreports receipts.
-- Resolved since prior audit: FWD-D (buyback cash gate) via `payOrAccrue`; FWD-03 cross-year deadlines via `namedDeadlines`/`daysUntilYearDay`; FWD-01/FWD-02 readout caveats not reproduced.
-- Not re-reported: prior FWD-C count-based ids are retained as FWD-2026-09 (Low) with the precise fix.
+1. **FWD-05** — relieved contract rewrapped as `settled` with zero delivered/shortfall (reconciled 0 ≠ quantity).
+2. **FWD-06** — mixed wet/dry lots or wet lot larger than contract quantity make `reconciledQuantity` and/or `moistureRejectedQuantity` exceed `quantity`.
+
+## Repeatability / persistence
+
+- No year-scoped reset of `state.market.contracts`; every contract keeps `deliveryYearIndex/paymentYearIndex`, and id sequencing (`FWD-<year>-<day>-<seq>`) stays monotonic across years.
+- Delivery and payment filters use year-then-day comparison, so a year-1 delivery or deferred payment settles in year 1 when the tick reaches that date.
+- `namedDeadlines` computes `daysUntil` across year boundaries (`(dueYearIndex − yearIndex) × 365 + dueDay − day`), so a next-year obligation enters the wall once within the 60-day horizon.
+- Standing/reputation records persist in `state.reputation` and `marketSalePaths.counterpartyStanding`, so a second-year contract prices off the standing moved by year one.
+- Harness safety caveat: the two Critical invariant paths above would prevent a clean 365-day run if either is triggered.
+
+## Gate result
+
+**Partially functional (source-verified).** The loop is repeatable and NAV/ledger-clean on the normal path; technical support is broken on force-majeure and mixed-moisture settlement. Economic viability is plausible for delivered grain, not confirmed by a fixed-seed runtime probe.

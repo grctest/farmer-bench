@@ -1,43 +1,75 @@
-# Stage 3 — Batch execute
+# 03 — Batch execute
 
-Question: does `invokeBatch` apply each step through the tool path in order?
+## Question
+
+Does `invokeBatch` apply each step through the tool path in order?
 
 ## What works
 
-- **source-verified** `dispatcher.ts#invokeBatch` (:1766-1858) first rejects a misplaced
-  `end_phase`/`end_day` (`PHASE_ADVANCEMENT_NOT_FINAL`, :1770-1784) and isolates certification exams
-  when `calls.length > 1` (`VALIDATION_ERROR`/`isolatedCallRequired`, :1785-1798), then snapshots
-  (:1799), computes pre-cached idempotency keys (:1802-1806), and loops the calls in array order:
-  `await invokeToolInternal(session, call.name, call.args, call.callId, false)` (:1812-1822).
-- **source-verified** `invokeToolInternal` (:973-994) → `invokeToolDispatch` (:997-1071) →
-  `invokeToolCore` re-enters the full admission/guard/validation/handler chain for every step, so an
-  earlier reservation is visible to later calls. The inline comment at :1809-1811 documents exactly
-  this independence.
-- **source-verified** results preserve one envelope per call with per-call dedupe metadata (:1838-1857);
-  the round budget is charged once per batch when at least one call is uncached (:1823-1834), and
-  phase closure is handled once after the loop (:1835-1837).
-- **source-verified** live callers: `providers/session.ts#runProviderDay:1191` (one batch per provider
-  day from the model's emitted calls), `runner/play.ts:227`, `season/human-baseline.ts:225` (one batch
-  per curriculum call), and the public re-export `public/ops-runner.ts:62`.
+`invokeBatch` (`src/farmbench/runner/dispatcher.ts#invokeBatch`, line 1806) is
+the live round runner:
 
-## Gaps
+1. **Batch shape guards** — before any call runs it refuses a batch where
+   `end_phase`/`end_day` is not last (`PHASE_ADVANCEMENT_NOT_FINAL`) and a batch
+   that mixes a certification exam (`manage_workforce action=certify` or
+   `train_worker` with a certification) with other calls (`VALIDATION_ERROR`,
+   `isolatedCallRequired: true`). Both paths return one rejection envelope per
+   submitted call.
+2. **Snapshot** — `snapshotSessionMutable(session)` (line 1849) captures the
+   pre-batch state; the snapshot is used only for `idempotency` lookups,
+   `roundsUsed` and `snapshotPhaseFor`.
+3. **Ordered execution** — the loop calls
+   `invokeToolInternal(session, call.name, call.args, call.callId, false)` for
+   every call in array order, awaiting each one. `invokeToolInternal` reaches
+   `invokeToolDispatch` → `invokeToolCore` (guard chain and handler) and records
+   a transcript entry plus the idempotency envelope.
+4. **Round accounting** — one round is charged after the batch if any call was
+   uncached and the clock did not advance; `closePhaseAtRoundLimit` can close
+   the phase; results are tagged `dedupe: 'fresh' | 'cached' | 'conflict'`.
 
-- **No call-count cap inside `invokeBatch`** (`dispatcher.ts:1766-1769` has no length check). The
-  12-call limit exists only at the session/dashboard layer (`src/_elysia/app/src/sessions/manager.ts:418`,
-  also `manager.ts:797` for previews) and in the protocol turn schema, exactly as the corrected
-  `lat.md/tools.md:23` now says, and `lat.md/runner-internals.md:29` says a round's call count is not
-  capped. Stale comment `src/_elysia/app/src/protocol.ts:1017` still claims the dispatcher matches a
-  12-call `MAX_TOOL_CALLS_PER_ROUND`; that constant exists nowhere in `src/`.
-- Because the loop never breaks, a batch can be indefinitely long on the provider path and each step
-  charges state and transcript work; the farm's crew/cash/storage budgets bound *what succeeds*, not
-  *how many calls are admitted*.
+The guard chain inside each step is the shared `invokeToolCore` order
+(`ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE →
+BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`), matching
+`lat.md/tools.md#Dispatcher sessions`.
 
-## Fix
+## Live callers
 
-- Correct the stale `protocol.ts:1017` comment to say the cap is session-layer, or add an explicit
-  `if (calls.length > MAX_TOOL_CALLS_PER_ROUND)` guard at the top of `invokeBatch` and define the
-  constant in `runner/limits.ts`. Do not silently add a cap without updating `lat.md/tools.md:23`.
+- `src/farmbench/providers/session.ts` (line 1208): the LLM round loop calls
+  `invokeBatch(session, canonicalCalls)` for each model turn.
+- `src/farmbench/runner/play.ts` (line 225): manual play submits through
+  `invokeBatch`.
+- `src/farmbench/season/human-baseline.ts` (line 225): human baseline submits
+  one call through `invokeBatch`.
+- `src/_elysia/app/tests/autoplay.test.ts`: dashboard read/advance batches.
 
-## Evidence
+## What the seed-1 probe shows
 
-source-verified; no runtime probe.
+`probes/probe-intra-batch-rollback.seed1.out` submits three calls:
+
+| # | call | result |
+|---|---|---|
+| 1 | `start_work_order {operation:'till', fieldId:'F-001'}` | `OK` — `WO-001` created |
+| 2 | `plant_field {fieldId:'F-001'}` (no seed) | `VALIDATION_ERROR` |
+| 3 | `start_work_order {operation:'mulch', fieldId:'F-001'}` | `OK` — `WO-002` created |
+
+All three went through the normal tool path in order, got one envelope each,
+and the batch charged one round (`roundsUsed 1 → 2`, `transcript 1 → 4`). An
+earlier reservation was visible to the later calls, as documented.
+
+## What is broken or missing
+
+- **No batch-level transaction.** `invokeBatch` never calls
+  `restoreSessionMutable`; `lat.md/runner-internals.md#Session snapshots and
+  perturbation` says the pair implements transactional batches, while
+  `lat.md/tools.md#Dispatcher sessions` explicitly says there is no
+  batch-level rollback. The code agrees with the latter.
+- `snapshotSessionMutable` is paid for on every batch (including successful
+  ones) and its deep-cloned grid store is thrown away.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (dispatcher)`.
+- Outcome: ordered independent execution **works**; transactional batch
+  execution **does not exist**. See findings F1 and F6 in
+  [findings-and-fixes.md](findings-and-fixes.md).
+

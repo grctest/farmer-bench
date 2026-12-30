@@ -1,42 +1,81 @@
-# Verification - truncated-observation farmer
+# Verification
 
-## Verified
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree, plus a fixed-seed local probe (`seed 1`).
 
-- Read the prompt, `lat.md/providers.md`, `lat.md/tools.md`,
-  `lat.md/runner-internals.md`, `lat.md/tool-domains.md` (registry/result-code
-  sections) and the root `README.md`.
-- Read `providers/prompt.ts` in full, plus the relevant parts of
-  `engine/observe.ts` (`buildObservation`, observation types),
-  `engine/observe-views.ts` (notice assembly), `engine/observe-alerts.ts`
-  (`alertPriority`, `byId`), `runner/observability.ts` (full),
-  `tools/registry.ts` (`availableToolsForState`, tool counts) and
-  `providers/session.ts` (window evidence and context discovery).
-- Runtime probes on seed 1, no live provider, no test suite:
-  - `buildDayPrompt` with a synthetic 60-high-alert flood;
-  - `buildDayPrompt` with 130 synthetic notices;
-  - `buildDayPrompt` at 4,000/6,000/8,000/12,000 chars with
-    `minPromptChars: 4000`, inspecting the cut point and tool list.
-- Counted the live registry: 517 tools, 524 provider-visible, 511 admitted in a
-  morning session.
+## Evidence classes
 
-## Not verified
+- `runtime-probed` — `probe-truncated-observation.seed1.ts` executed with `bun` against the local engine and a stubbed provider (no live model). Raw output: `probe-truncated-observation.seed1.out`.
+- `source-verified` — symbol and file anchors resolved in the current tree.
 
-- The deadline-floor branch was not runtime-probed; no deadline-bearing alert
-  was synthesised. It is `source-verified` at `prompt.ts:718-726`.
-- The `unobservableCriticalAlerts` path was not runtime-probed; it is
-  `source-verified` from `prompt.ts:545-561`.
-- No scored simulation, no full-year run, no provider day: outside the scope of
-  this perception test.
+## Source symbol anchors
 
-## Commands used
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/providers/prompt.ts#buildDayPrompt` | yes | yes | yes | 12,000 default budget, trim steps, floor cut |
+| `src/farmbench/providers/prompt.ts#truncatePromptToFloor` | yes | yes | yes | returns `null` when payload > budget |
+| `src/farmbench/providers/prompt.ts#selectPromptAlerts` | yes | yes | yes | severity-first ranking + id dedupe |
+| `src/farmbench/providers/prompt.ts#visibleToolNames` | yes | yes | no (module-private) | 200-name slice; `availableSet.has` check |
+| `src/farmbench/providers/prompt.ts#MAX_PROMPT_TOOL_NAMES` | yes | yes | no | value `200` |
+| `src/farmbench/providers/prompt.ts#MAX_PROMPT_ALERTS` | yes | yes | no | value `25` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | sorts alerts / deadlines before the cap |
+| `src/farmbench/engine/observe-alerts.ts#alertPriority` | yes | yes | yes | critical 0, high 1, medium 2, low 3 |
+| `src/farmbench/engine/observe-views.ts#MAX_OBSERVED_NOTICES` | yes | yes | yes | value `100` |
+| `src/farmbench/engine/observe-alerts.ts#noticeSeverity` | yes | yes | yes | exists but not published on `NoticeObservation` |
+| `src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` | yes | yes | yes | canonical rejection vocabulary |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | phase + state admission filter |
+| `src/farmbench/runner/observability.ts#applyObservability` | yes | yes | yes | 4 levels; pure copy; no truncation path |
+| `src/farmbench/runner/observability.ts#observabilityReportKey` | yes | yes | yes | one-way grouping key |
+| `src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS` | yes | yes | yes | value `4000` |
+| `src/farmbench/providers/session.ts#promptWindowEvidence` | yes | yes | no (module-private) | replay evidence recorded per transcript entry |
+| `src/farmbench/providers/session.ts#runProviderDay` | yes | yes | yes | counts tool-schema chars against window |
+| `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` | yes | yes | yes | 512 KiB bound; critical preview |
+
+## Source files cited
+
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/providers/prompt.ts` — present
+- `src/farmbench/runner/observability.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/tool-codes.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/providers.md#Agent observability` | yes |
+| `lat.md/providers.md#Prompt module` | yes |
+| `lat.md/tools.md#Observations` | yes |
+| `lat.md/tool-domains.md#Result codes` | yes |
+| `lat.md/runner-internals.md#Turn transcripts` | yes |
+
+## Runtime probe
+
+Command, executed from this folder:
 
 ```sh
-cd /workspace/farmer-bench
-bun -e 'import { TOOL_REGISTRY, providerVisibleTools, toolsForPhase } from "./src/farmbench/tools/registry.ts"; ...'
-bun /tmp/opencode/probe46.ts    # 130 notices + 40 alerts, default budget
-bun /tmp/opencode/probe46b.ts   # 60 high alerts, default budget and floor
-bun /tmp/opencode/probe46c.ts   # budget ladder 4k/6k/8k/12k
-bun /tmp/opencode/probe46d.ts   # cut-point inspection at 4k
+bun probe-truncated-observation.seed1.ts > probe-truncated-observation.seed1.out 2>&1
 ```
 
-No source, test, catalog, configuration or `lat.md` file was modified.
+The probe builds a noisy seed-1 world by appending to a copy of the run state:
+
+- 30 high-severity + 40 low-severity synthetic events,
+- 150 notices (a `MACHINE_BREAKDOWN` notice at index 3 and another copy at index 149),
+- 12 fish ponds carrying high-severity oxygen alerts with a `deadlineDay`.
+
+It then exercises `buildObservation`, `buildDayPrompt` (default, floor, overflow and schema-char paths), `truncatePromptToFloor`, two `runProviderDay` stub invocations (default window and listed-context window) and the `noisy`/`delayed`/`missing` observability transforms. None of these mutate canonical state.
+
+## Key probe observations
+
+- `buildDayPrompt(noisySession, 0, 12000, { minPromptChars: 4000 })`: `truncated: true`, `promptChars: 11999`, `alertsDropped: 79`, `criticalAlertsDropped: 10`, `droppedCriticalAlertIdsTotal: 10`, `droppedDeadlineAlertIdsTotal: 16`, `droppedCriticalEnablingTools: ["manage_fish_pond","manage_livestock"]`.
+- Same state with `maxObservationChars: 10`: `truncatePromptToFloor` returns `null` (real flood payload 5,709 chars > 4,000) → `promptChars: 95034`, `overflow: true`, no marker.
+- `runProviderDay` with a listed `contextTokens: 4000` model: `toolSchemaChars: 1816083`, `maxPromptChars: 0`, outcome `context_overflow`.
+- `runProviderDay` with the default window: outcome `completed`, transcript entry carries `truncated: true`, `alertsDropped: 79`, `criticalAlertsDropped: 10`, `droppedCriticalEnablingTools`.
+
+
+## Summary
+
+- Anchors checked: 3
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0

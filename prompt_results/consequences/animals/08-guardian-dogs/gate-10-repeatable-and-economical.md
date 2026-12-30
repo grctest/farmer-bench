@@ -1,79 +1,33 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: Not verifiable** for the runtime half (no probe was authorized). Source-side
-repeatability is plausible, and the economics are assessed below.
+**Verdict: Partially met** (source-verified; no runtime probe; no second-season probe executed).
 
-## Trace tuple
+A second working-dog cycle (buy → care → walk → assign → protect → death → dispose → replace) is reachable and state is carried without a reset. The loop is not fully repeatable/economical because (a) `MAX_PREDATION_EVENTS` permanently stops predation draws after 24 events (M6), (b) no unassign/reassign path prevents moving a dog between herds (M4), (c) the handling/bite path cannot be exercised (H1), and (d) the avoided-loss benefit remains unproven without a runtime probe.
 
-- **Tool/schema**: `buy_livestock`, `perform_species_chore`, `manage_predation`,
-  `manage_livestock`, `send_to_processing`.
-- **Availability**: `M/A/E`; livestock domain active.
-- **Handler**: as in gates 1-2.
-- **Engine**: `species-husbandry.ts#guardianWalkReduction`, `#advanceSpeciesChoresNight`;
-  `predation.ts#predationRisk`, `#advancePredationNight`.
-- **Scheduler/Night caller**: `labor-system.ts#runNightDomainPasses`.
-- **Persisted state**: herd, yard, stamps, assignment, events, ledger.
-- **Observation/alert**: gate 6.
-- **Recovery action**: gate 7.
-- **Buyer/disposal gate**: gate 8.
-- **Ledger/NAV**: gate 9.
-- **Evidence class**: source-verified constants; economics **derived** from them, not
-  runtime-probed.
+## Complete trace tuple
 
-## Repeatability (source-side only)
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | The full lifecycle set from gates 1-9. |
+| Registration / availability predicate | `M/A/E` for mutations, `*` for reads; livestock tools gated by `state.livestock.length > 0`. |
+| Handler | `buyLivestock` → `performSpeciesChore` → `assignGuardian` → `advancePredationNight` → `chooseDisposalMethod` → `buyLivestock` (replace). |
+| Engine mutation | New herd or merged dog herd, health/care/walk stamps, assignment refs, predation events, value/head updates, ledger. |
+| Scheduler / Night caller | `runNightDomainPasses` runs the entire cycle each night; `clock.advancePhase` rolls years without a livestock reset. |
+| Persisted state | Same gate-5 field set; the terminal state after a dog dies is reachable (`head 0`, walk stamp cleared, `dispose` task, `movements` death, ledger write-off). |
+| Observation / alert | `get_observation`, `predationRiskView`, `speciesChoreAlerts`, `predationAlerts`; `get_herd_status` and `get_species_status` are partial (M3, L2). |
+| Recovery action | `euthanize_livestock`, `manage_predation dispose`, `buy_livestock`. |
+| Buyer / disposal gate | `WORKING_ANIMAL_NOT_SALEABLE`; `DEADSTOCK_NOT_SALEABLE`; `rehome_livestock`/`depopulate` bypasses (H3/H4). |
+| Ledger / NAV settlement | Deterministic ledger + derived NAV; both persist through rollover. |
+| Exact source symbol | `advancePredationNight` (`predation.ts:895`), `MAX_PREDATION_EVENTS` (`predation.ts:118`), `WORKING_DOG_CAP` (`livestock-constants.ts:17`), `buyLivestock` (`registry-livestock-sales.ts`), `computeNav`/`forcedLiquidationNav` (`scoring.ts`), `clock.ts#advancePhase`. |
+| Evidence class | source-verified |
 
-- Herds are not season-reset: the same `HerdState` carries into year 2, with absolute-ordinal
-  stamps (`yearIndex*365+day`). A second working-dog cycle is reachable by buying after a sale
-  or over the cap after a death.
-- The herd id allocator uses a persisted high-water mark, so ids are not reused after removal.
-- The predation event cap (24, never pruned) can permanently stop all draws, which is a silent
-  state change in a long run (`GD-EVENT-CAP-IMMUNITY`).
-- The assignment list is append-only with a 4-entry cap, so after four dog lifetimes a protected
-  herd cannot be guarded again (`GD-NO-UNASSIGN`).
-- No source path throws for a dog herd in a 730-day run that this audit could find; whether the
-  harness reaches a terminal state without faults is **not verified** without a run.
+## Second-cycle assessment (source-only)
 
-## Economics (derived from published constants)
-
-Capital and support for one dog:
-
-| Item | Source constant | One year |
-|---|---|---|
-| Purchase | 40,000 c/head + 45 c starter feed | 40,000 c |
-| Walk | 800 c per 7-day chore | 41,600 c if walked weekly |
-| Feed | 0.5 kg/head/day at the actual inventory value | 182.5 kg |
-| Water care for deterrence | water care must be <= 2 days old; free `water` action if a source exists, else 400 c `water_yard` per 2 days | 0 c or up to 36,500 c |
-| Yard repair | 12,000 c when siting breaks | as needed |
-| Optional protection | controls 8,000-35,000 c; hygiene 1,200 c | as needed |
-
-Protection: at most 0.55 per dog, multiplicative, and a dog protects **one** herd
-(`assignGuardian` exclusivity). Expected avoided kills per year is
-`0.55 x sum over nights(nightly risk x carcass x attractant x hygiene)`; at the published 2%/night
-band that is about 4 head/year, so the support cost alone breaks even only if a saved head is
-worth roughly `support / avoidedKills` (about 12,000 c/head at 47,000 c support and 4 kills) -
-before the 40,000 c capital. That is a high bar for sheep or swine; it can clear for high-value
-cattle. These are derived comparisons, not catalog herd values.
-
-Comparisons:
-
-- `PREDATOR_CONTROLS.electric_fence` is 35,000 c for 0.65 efficacy, one-time, with no weekly
-  chore. It strictly dominates a single dog on capital and efficacy, and decays to a 0.3 floor
-  after 730 days.
-- A dog stacks with controls (multiplicative), never replaces them, and its efficacy does not
-  floor at 0.3 - it goes to 0 at 30 stale days.
-- There is **no revenue**: dog products are empty, welfare does not price any dog product, and
-  the live-sale/cull outlets settle at 0 c/head. The only salvage that returns book value is the
-  auction or processing outlet.
-- The dog must be registered into the predation seam (and therefore exposed to predators) to be
-  walked and assigned, adding its own loss risk.
-
-Conclusion: support cost is real and separate from the protection benefit, but the guardian dog
-is not competitive with the cheaper control menu as a pure risk-reduction purchase, and no
-committed artifact demonstrates a positive return.
-
-## Evidence
-
-Source-verified: `animals.json` guardian row; `predation.ts#PREDATOR_CONTROLS` lines 87-112,
-`#PREDATOR_PROFILES` lines 44-77; `species-husbandry.ts#SPECIES_CHORES` lines 176-240,
-`#guardianWalkReduction` lines 602-643; `livestock-breeding.ts#DEFAULT_CULL_PRICE_CENTS_PER_KG`
-lines 128-137. Derived: the cost and break-even arithmetic above.
+1. **Terminal state reachable.** A dog bought at head 1 can be killed by `advancePredationNight` (or `settleMortality`); both paths clear the walk stamp when head becomes 0 (`withoutGuardianWalkStamp`). The herd row remains (head 0), and a replacement `buy_livestock` merges into it and adds head/value/starter reserves. No phantom product is created (products empty).
+2. **Protection is not restored for free on replacement.** The prior walk stamp is gone; `guardianWalkReduction` returns 0 until `walk_guardian_dogs` runs again. The assignment link remains but contributes 0.
+3. **No harness fault.** All handlers are pure state transforms; `assertPredationState` enforces the guard-walk-on-empty invariant; `assertStateInvariants` validates `workingAnimal`/`yardSiting`. A second cycle does not require a reset.
+4. **Fail-safe.** Reception of a lost guard fails closed: `guardianWalkReduction` returns 0 for `head 0`, `healthPct < 40`, stale walk or bad yard; controls and guards combine, never bypass.
+5. **Cost profile (source).** 40,000 ¢/head + starter reserve; 800 ¢/walk every 7 days (but 30-day efficacy decay); 400 ¢/water (2-day freshness); 12,000 ¢ yard repair (30-day interval); 1,800 ¢ render disposal; 250,000 ¢ liability cap for a handling bite (unreachable); no product revenue. Whether the avoided-predation loss offsets this cost cannot be verified without a runtime probe.
+6. **Repeatability defect — event saturation.** After 24 predation events on a herd the Night pass skips all future draws (`if (current.events.length >= MAX_PREDATION_EVENTS) continue;`), so a second-season neglect scenario may become immune to predation rather than reflecting ongoing risk.
+7. **Repeatability defect — assignment immobility.** Without `unassign_guardian`, a dog cannot be moved to a different herd; one dog stays tied to one herd id for the life of the run (`GUARDIAN_ALREADY_ASSIGNED`).
+8. **Non-re-probed statement.** No seed 1/2/3 dispatcher call, 365- or 730-day probe was executed; the second-cycle result is derived from source only.

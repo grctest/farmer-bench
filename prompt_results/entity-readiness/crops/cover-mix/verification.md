@@ -1,75 +1,83 @@
-# Verification — `cover_mix` (re-run)
+# Verification record — `cover_mix`
 
-## What was read
+**Date:** 2026-12-29
+**Method:** source-only audit. No live model provider, no `bun test`, no full check chain, no runtime dispatcher probe (operator authorization was not given). Runtime behaviour is **not re-probed**.
+**Fixed seed / ruleset / opening scenario / horizon** for any arithmetic in these reports: standard ruleset, default opening scenario (`src/farmbench/engine/scenario.ts`), 40-acre `F-001` field (with two opening strip zones), 365-day horizon. No entity 365-day run was executed; all arithmetic is **source-derived**.
 
-- `prompts/plan-prompt/crops-15-cover-mix.md` in full.
-- All focus `lat.md/*.md` docs named in section 1: `crops.md`,
-  `crop-operations.md`, `land-water.md`, `weather.md`,
-  `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
-  `marketing-channels.md`, `events-markets.md`, `finance.md`,
-  `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`; plus root
-  `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were
-  excluded. `plans/` and `deferred/` were not used to establish status.
-- Current source, source-first: `catalog/data/crops/cover_mix.json`,
-  `catalog/data/grain-handling.json`, `catalog/crops.ts`, `catalog/schemas.ts`,
-  `catalog/seed-populations.ts`, `catalog/grain-handling.ts`,
-  `engine/intercropping.ts`, `engine/soil.ts`, `engine/crop-operations.ts`,
-  `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/crop-zones.ts`, `engine/crop-quality.ts`, `engine/crop-nutrients.ts`,
-  `engine/nutrient-demand.ts`, `engine/phenology.ts`, `engine/timing-curves.ts`,
-  `engine/harvest.ts`, `engine/forage.ts`, `engine/market-sale-paths.ts`,
-  `engine/elevator.ts`, `engine/markets.ts`, `engine/scoring.ts`,
-  `engine/ledger.ts`, `engine/tick.ts`, `engine/observe.ts`,
-  `engine/observe-alerts.ts`, `engine/observe-views.ts`, `engine/agronomy.ts`,
-  `engine/weather.ts`, `engine/scheduler/index.ts`,
-  `engine/state/invariants.ts`, `engine/finance/transfers-night.ts`,
-  `tools/registry.ts`, `tools/registry-types.ts`,
-  `tools/registry/intercropping.ts`, `tools/registry/observability.ts`,
-  `tools/registry/field-work.ts`, `tools/registry/markets.ts`,
-  `tools/registry-work-orders.ts`, `tools/registry-work-order-planting.ts`,
-  `tools/registry-work-order-harvest.ts`, `tools/registry-work-order-forage.ts`.
-- Prior report files in this folder were read **only as historical leads**.
+## Design docs read
 
-## Configuration / persona record
+Consulted `README.md`, `CHANGELOG.md`, and the non-test `lat.md/` corpus with targeted reads for the cover-mix seams:
 
-Seed `1` (declared, fixed), ruleset `realism_v1`, canonical `standard` opening,
-365-day horizon. No live provider, no LLM API, no dispatcher probe, no test or
-check-chain command. Seed `1` profitability is not assumed and no generic
-reference profitability is used to claim entity economics.
+- `lat.md/crops.md` (Soil; Crop development; Yield and harvest; Planting timing and weather losses; Nutrients and fertilizer; Tillage strategy; Intercropping and polyculture; Forage enterprise)
+- `lat.md/crop-operations.md` (Interventions; Nutrient uptake and settlement; Hauling and storage; Quality grading; Valuation and moisture; Harvest losses and field history)
+- `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/nutrient-herd-detail.md`
+- `lat.md/scheduler.md`, `lat.md/machinery-labor.md`
+- `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
 
-## Not done (explicit)
+The current implementation map in `lat.md/tool-catalog.md`, `tool-plumbing.md`, `tools.md` was used to establish current status; `plans/` and `deferred/` were not used.
 
-- No fixed-seed public-dispatcher probe (no operator authorization).
-  **Runtime behavior was not re-probed**; all findings are static, source-derived.
-- No `bun test`, check chain, CI, or live model call (operator prohibition).
-- No source, test, catalog, config or `lat.md/` modification.
+## Current source verified (source-verified)
 
-## Resolved since prior audit (source-checked, not re-reported as open)
+**Catalog/identity**
+- `src/farmbench/catalog/data/crops/cover_mix.json` — id, display name, GDD 0/25/750, Sep 1–Oct 5 window, null optimal, `interseed_allowed: true`, 70/16/7 lb/ac blend, 0.6 stand fraction, null fs25 rate, null yield/base price, 38 lb/ac N credit, 5000 ¢/ac service credit.
+- `src/farmbench/catalog/schemas.ts#CROP_IDS` includes `cover_mix`; `interseed_allowed` is true only for `cover_mix` across all crop JSON files.
+- `src/farmbench/catalog/seed-populations.ts` — three rows (rye 18,000; crimson_clover 60,000; oilseed_radish 25,000), band 1M–5M, totals 2,395,000 planted / 1,437,000 final stand.
+- `src/farmbench/catalog/data/grain-handling.json` — `cover_crop` class row with all moisture/drying/storage fields null.
 
-| Item | Current source status |
-|---|---|
-| Advisory-only legacy water-stress helper | Resolved. `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` is called from `src/farmbench/engine/observe-alerts.ts`, `observe-views.ts` and `src/farmbench/tools/registry/observability.ts`; its counterfactual helper is consumed by `etWaterQualityFactor`. |
-| Caller-controlled sale pricing | Resolved on the grain sale path: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` derives price from engine state and refuses null base price. **CM-01 is a new, separate outlet**, not a reopening of this fix. |
-| Work orders bind or queue before seed consumption | Listed as resolved in the prompt's implementation notes; not independently re-derived in this audit (no runtime probe). |
-| `MULCH_BONUS_CROPS` / grain-handling profile | Source-verified in `src/farmbench/engine/timing-curves.ts` (line 1141, consumed at line 1202) and `catalog/data/grain-handling.json` cover_mix profile (`cover_crop`, all moisture fields null). |
-| 5,000¢/ac service credit live + one posting per field-year | Source-verified for whole-field `cover_mix` termination (`crop-operations.ts#applyCoverTermination`) and scoring (`scoring.ts#soilServiceCreditCents`). New CM-02/CM-09 gaps are on other termination paths, not a claim that the core producer is dead. |
-| No saleable grain lot minted for cover crops | Source-verified: `src/farmbench/engine/harvest.ts#harvestToInventory` throws `UNSELLABLE_CROP` for `cover_crop`/null price; `harvest_field` refuses cover_mix with `UNPRICED_CROP`. CM-01 is a forage-lot bypass of this guard. |
-| 38 lb/ac N credit + quality/weed effects live | Source-verified in `crop-operations.ts`, `crop-quality.ts`, `crop-zones.ts`; CM-04 concerns biomass attribution, not absence of the effects. |
-| `prompts` note: `advanceStandDayWithClimate` test-only, `advanceCropStandTick` live; new weather/phenology exports | Source-verified: both symbols and the `cropCoefficient`/`CROP_COEFFICIENT_STAGE_BANDS`/`stageForStandGdd`/`solarGddModifier`/`VERNALIZATION_REQUIRED_CHILLING_HOURS` exports exist and the live callers are present. |
+**Engine loop**
+- `src/farmbench/engine/phenology.ts#coverMixBiomassKgHa`, `#coverMixGddFraction`, `#coverMixStageForStand`, `#createCropStand`, `#gddForDay`, `#stageForGdd`, `#advanceCropStandTick`, `#effectiveGddForDay`, `#photoperiodFactor`.
+- `src/farmbench/engine/agronomy.ts` — coverage biomass to `field.forageKgHa` (whole-field), `waterStressKyDiagnostics` live in observation/views/tools.
+- `src/farmbench/engine/crop-operations.ts#applyCoverTermination` — biomass-scaled N credit + residue + seedbank + one-shot 5000 ¢/ac `postLedgerEntry` into `cash`/`other_income`, `serviceCreditPostedYearIndex`.
+- `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` `terminate_cover` — clears zone stand, writes `priorCropHistory`; **does not post the service credit**.
+- `src/farmbench/engine/scoring.ts#soilServiceCreditCents` + `scoreFarmRun` — credit is included in score when > 0.
+- `src/farmbench/engine/intercropping.ts` — `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`, `intercropAlerts`, `INTERCROP_PROFILES.cover_mix` (4600 ¢/ac, 0.6 competition, 43 kg/ha N, full 6178 kg/ha forage at planting).
+- `src/farmbench/engine/harvest.ts#harvestToInventory` — throws `UNSELLABLE_CROP` for `cover_crop` class / null base price.
+- `src/farmbench/engine/crop-zones.ts#harvestZone` — throws `UNSELLABLE_CROP` for `cover_mix`.
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_DISCOUNTS`; `src/farmbench/engine/elevator.ts#buildSettlementTicket` — no sale path for a null-price cover lot.
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.cover_mix`, `#FINAL_PLANTING_DAYS.cover_mix = 278`, `#FINAL_PLANTING_VOID_FACTOR = 0.7`, `#finalPlantingCoverage`.
+- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (no cover_mix entry), `#waterStressCropIdFor`, `#waterStressStageFor`.
+- `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C.cover_mix = -8`, `#cropCoefficient`.
+- `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS.cover_mix = 0`, `#refinedRotationQualityFactor` (+2 %), `#rotationWeedPressure` (−0.05), `#rotationPathogenPressure`.
+- `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`, `#residueFateCreditForBiomass`, `#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason`.
 
-## Evidence-class summary of material claims
+**Tools/schema surface**
+- `src/farmbench/tools/registry/observability.ts#get_crop_guide` (coverMixBulletin), `#get_field_status` (whole-field coverMix block), `#get_seed_population_guide` (via `registry/w3-read-tools.ts`).
+- `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` — 4 companion tools (orders 151–154).
+- `src/farmbench/tools/registry/field-work.ts` — `terminate_crop` (order 15.2), `plant_field`, `harvest_field`.
+- `src/farmbench/tools/registry-work-order-harvest.ts` — whole-field `UNPRICED_CROP` gate.
+- `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder`, `#coverTerminationEligible`, `#terminationAllowedForStand`, zoned fan-out.
+- `src/farmbench/tools/registry-work-order-planting.ts` — `interseed` permission-only check; zoned planting fan-out; provisional seed cost.
 
-| Claim class | Examples |
-|---|---|
-| source-verified | catalog identity/credits/seed rows; service-credit posting and dedupe; N/rotation effects; all 10 findings; tool registrations and guards |
-| committed-artifact | CHANGELOG claims about reference-year artifacts and lens baselines (dated, not proof of current behavior) |
-| historical | Prior audit's stage verdicts and CM-01/CM-03 leads in this folder |
-| runtime-probed | none |
+## What was NOT verified
 
-## Result
+- No runtime probe of `invokeTool`, `runTick`, `applyCoverTermination`, or any dispatcher path.
+- No `bun test`, no full check chain, no live model provider (correctly excluded per prompt).
+- No second-season repeat run: repeatability is reasoned from `ROTATION_INTERVAL_YEARS.cover_mix = 0` and the one-shot watermark only.
+- No golden/reference artifact evidence was used to establish current status.
 
-Overall **Partially functional**; technical support partial, economic viability not
-established. Findings: 1 Critical, 1 High, 4 Medium, 4 Low (10 total). The
-advertised interseed termination path omits the service/weed effects (CM-02), the
-interseeded field lacks the termination observation (CM-03), and a forage outlet
-mints cash from an unsellable crop (CM-01).
+## Defects found (see findings-and-fixes.md)
+
+| ID | Severity | One-line |
+| --- | --- | --- |
+| F1 | High | Zoned `cover_mix` termination skips the 5,000 ¢/ac service credit; N credit is flat |
+| F2 | High | Service credit is not gated by biomass; failed stand still pays 5,000 ¢/ac |
+| F3 | Medium | `plant_intercrop` cover_mix has no growth curve, no history, no service credit |
+| F4 | Medium | `plant_field` `interseed` flag is a no-op; no host crop check |
+| F5 | Medium | Zoned cover_mix invisible in `get_field_status`; no termination alert |
+| F6 | Medium | No `WATER_STRESS_KY` entry for cover_mix; ET-deficit overlay neutral |
+| F7 | Medium | `plant_field` seed cost 0 for cover_mix without seed inventory |
+| F8 | Medium | Zoned harvest lacks `UNPRICED_CROP` guard; `UNSELLABLE_CROP` throw mid-tick |
+| F9 | Medium | `residueFate` removal seam has no live caller |
+| F10 | Low | `ZONE_GDD_BASE_C` / `LEGUME_N_CREDIT_LB_AC` fallback drift |
+| F11 | Low | Species population not published in `get_field_status` |
+| F12 | Low | `get_crop_guide` shows grain stage ladder for cover_mix |
+| F13 | Low | `serviceCreditPostedYearIndex` unvalidated; N credit stored in `yieldPerAcre` |
+
+## Evidence-class tally
+
+- source-verified: all catalog, engine, tool claims above.
+- source-derived: population totals, 40-acre cash reconciliation, hashed seed blend rate (93 lb/ac), GDD maturity threshold (0.95 × 750 = 712.5 °C-days).
+- committed-artifact: none used as primary evidence.
+- historical: none used as primary evidence.
+- runtime-probed: none.

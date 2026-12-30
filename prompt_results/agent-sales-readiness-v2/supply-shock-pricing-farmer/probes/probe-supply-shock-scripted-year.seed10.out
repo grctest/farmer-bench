@@ -1,0 +1,50 @@
+{
+  "seed": "10",
+  "completedYears": 0,
+  "cropYears": [
+    "corn_early"
+  ],
+  "ticks": 680,
+  "navCents": -1602536,
+  "harvestedCropLots": 0,
+  "soldCropLots": 0,
+  "cropSaleRevenueCents": 0,
+  "feedCostsCents": 5046,
+  "rentCostsCents": 54000,
+  "debtCents": 5003597
+}
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 171,
+    "phase": "morning",
+    "ticks": 680
+  },
+  "supplyShocks": {
+    "records": [
+      {
+        "id": "SS-0-shock-fuel-rationing",
+        "shockId": "shock-fuel-rationing",
+        "category": "fuel",
+        "status": "expired",
+        "startedYearIndex": 0,
+        "startedDay": 1,
+        "expiresYearIndex": 0,
+        "expiresDay": 29,
+        "severity": 0.5,
+        "priceMultiplier": 1.5,
+        "rationingPct": 60,
+        "substitutes": [],
+        "affectedProductCategories": [
+          "fuel"
+        ],
+        "affectedProductIds": [
+          "diesel"
+        ]
+      }
+    ],
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 170
+  },
+  "cash": -124618
+}

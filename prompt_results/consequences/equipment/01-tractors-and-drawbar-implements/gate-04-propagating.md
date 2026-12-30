@@ -1,52 +1,40 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days. No probe authorized.
+**Verdict: Fully functional** through actual callers; the only soft spot is the
+unwired custom-hire replacement booking (F-02).
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | A broken/dry/grounded/frozen unit on an active order via `activate_work_order`, `resume_work_order`; `configure_machine`; `repair_machine`; `hire_contractor`. |
-| Registration/availability predicate | `machineCapabilityVerdict` at binding; per-tick re-validation in `runScheduler`. |
-| Handler | `machinery-system.ts#createMachinerySystem`; `scheduler/index.ts#runScheduler`, `#resumeWeatherPausedOrders`. |
-| Engine mutation | `pauseWorkOrder` on breakdown/fire/dry/grounded/frozen; `boundMachineIds`/`boundAttachmentIds`/`boundOperatorIds`; capacity slot counting; shared crew-hour budget. |
-| Scheduler/Night caller | Scheduler every phase; Night pseudo-resume plan (`carry-over.ts#autoResumePlan`). |
-| Persisted state | Order status/pausedReason, machine outOfService/readyTick, operator hours, `repairResumeWorkOrderIds`. |
-| Observation/alert | Work-order alert tail names the paused reason and (for breakdown/dry) the enabling tool; `MACHINE_GROUNDED`/`FROZEN_GROUND` notices; `REPAIR_COMPLETED`. |
-| Recovery action | `repair_machine`, `refuel`, `resume_work_order`, `hire_contractor`. |
-| Buyer/disposal gate | Not reached while the order holds the machine (sale refuses `MACHINE_IN_USE`). |
-| Ledger/NAV settlement | Downtime does not post by itself; repair/contractor postings do. Shared capacity loss has no ledger line. |
-| Exact source symbol | `machinery-system.ts` lines 553-587 (`brokenUnit`/`fireUnit`); `scheduler/index.ts` lines 824-1205. |
-| Evidence class | source-verified |
+| Public tool / action | `start_work_order`, `advance_work_order`, `refuel`, `hire_contractor`, `manage_shop`, `repair_machine`; Night pump. |
+| Registration / availability predicate | `machineCapabilityVerdict` (scheduler/machine-capability) runs for both the power unit **and** the mounted implement; `workingMachineId` resolves the attachment. |
+| Handler | `createMachinerySystem` pauses the work order on breakdown of **either** the tractor or the implement; `advanceWorkOrder` respects the paused state; `operatorQualifiedForOperation` blocks workers; `customHireWindowAvailable`/`workWindowGateForDispatch` gate the shared window. |
+| Engine mutation | `outOfService` + `readyTick` on the failing unit; `WorkOrderState.status = paused_*`; `struct`/soil stamps on the field; `contractorCapacityPct` / crew-day booking on the contractor pool. |
+| Scheduler / Night caller | `createSchedulerSystem` + `advanceWorkOrder` + `autoResumeDecision` (cancels after `AUTO_CANCEL_PAUSED_DAYS` or a closed window); Night fire/spill; `hire_contractor` consumes crew-days. |
+| Persisted state | Paused `WorkOrderState`, `machineId`/`attachmentId` bindings retained on weather/breakdown pause, `outOfService`, `readyTick`, `FieldState`, `contractorCapacityPct`. |
+| Observation / alert | `get_work_orders` (paused status/reason), `get_machinery_status` (`outOfService`, `readyTick`, `repairResumeWorkOrderIds`), `get_notices` (`MACHINE_GROUNDED`, `IMPLEMENT_STRUCTURAL_BREAK`), `manage_shop` alerts. |
+| Recovery action | `repair_machine` (dealer/yard), `manage_shop` parts + `complete_repair_job`, `resume_work_order`; `hire_contractor` for cover. |
+| Buyer / disposal gate | A paused order holds the machine (`MACHINE_IN_USE` on `sell_machine`) until cancelled/resumed; `cancel_work_order` frees it. |
+| Ledger / NAV settlement | `postLedgerEntry` on repair, parts, hire; machine `resaleValueCents` falls with condition. |
+| Exact symbols | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/machinery-system.ts#workingMachineId`; `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation`; `src/farmbench/engine/contractor-capacity.ts#bookContractor`. |
+| Evidence class | source-verified. |
 
-## Required proof
+## Propagation paths proven from source
 
-- Either half of a pair can stop the same order: `workingId = workingMachineId(...)`,
-  `brokenUnit = broken.has(order.machineId) || broken.has(workingId)`; the same
-  test is repeated for fire.
-- `outOfService`/`readyTick` prevent rebinding: `machineCapabilityVerdict`
-  returns `MACHINE_OUT_OF_SERVICE`; dispatch capacity excludes out-of-service
-  machines (`capacityResourcesForState` filters `!machine.outOfService`).
-- Shared capacity: bound machine/operator ids are claimed once per pass;
-  paused-operator orders keep the machine held, weather pauses release only the
-  operator (`orderHoldsMachine`/`orderHoldsOperator`).
-- Fuel stock: the yard tank is shared across all machines; a delivery is
-  one lot.
-- Fire spreads for a pivot: `settlePivotFireExposure` reduces standing crop,
-  adjacent `machine_shed`/`fuel_tank` condition, adds operator fatigue, and
-  posts one once-keyed liability.
-- Contractor pool: `hire_contractor` draws the shared, per-service seeded pool.
-
-## Gap
-
-Auto-dispatch claims a tractor slot but **not** the attachment it resolves
-through `workingMachineId`: `claimedMachineIds` starts from
-`boundMachineIds(nonActiveOrders)` and grows only by `order.machineId`, while
-`boundAttachmentIds` exists only in the activation tool. Two queued orders that
-name the same `configuredAttachmentId` can therefore run concurrently on two
-tractors (F-01-08).
-
-## Verdict: PASS with a named capacity gap (source-verified)
-
-The audited failure-to-order and failure-to-capacity chains are real callers.
-The attachment-sharing gap is recorded as a finding rather than a propagation
-success.
+1. **Tractor ↔ implement**: the work order binds a `machineId` (tractor) and an
+   `attachmentId`; `workingMachineId` returns the implement; a breakdown on
+   either pauses the order and gates both records.
+2. **Order → field**: the same order carries `fieldId`; completion writes soil
+   stamps; a paused order leaves the field untouched (so a missed window ages).
+3. **Order → worker**: `operatorQualifiedForOperation` checks fatigue, shift cap,
+   specialty skill (`SPECIALTY_FOR_OPERATION` includes `till`/`transport_machine`
+   → `machine_operator`) and availability; a pause frees the operator on
+   weather/zone pauses, keeps on operator pauses.
+4. **Order → contractor pool**: `hire_contractor` debits the weekly crew-day pool
+   and `contractorCapacityPct`; `customHireWindowAvailable` is the same window
+   check, but the **booking** helper (`bookCustomHireReplacement`) has no caller.
+5. **Machine → fuel/stock**: a breakdown spills up to 50 L (`MACHINE_SPILL_MAX_L`)
+   into `MachineState.spill` with spread share and a contamination notice; the
+   filled tractor is drained at `/` per hour; refuel consumes the shared yard
+   lot FIFO.

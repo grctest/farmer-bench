@@ -1,51 +1,77 @@
-# Stage 7 — Invariant check
+# 07 — Invariant check
 
 **Question:** does `assertCoverageInvariants` hold after each zone commit?
 
-**Verdict: yes — this part of the lens is genuinely live and well-wired.**
+## What the code says
 
-## What works (source-verified)
+`assertCoverageInvariants` (`src/farmbench/engine/scheduler/work-orders.ts:1491`)
+enforces:
 
-- `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` (:1455–1526) enforces:
-  `doneAcres ∈ [0, orderAcres]`; `progressPct === doneAcres/orderAcres*100` within `1e-6`;
-  `doneRuns.length ≤ WORK_ORDER_MASK_RUN_CAP (512)` (:1472); integer, non-empty rectangles with
-  `r1/r0` and `c1/c0` positive and coordinates ≤ `WORK_ORDER_MASK_CELL_CAP (100_000)` (:1481–1494);
-  per-run and cumulative run area ≤ the cell cap (:1495–1502); lexicographic `(r0,c0)` order
-  (:1503–1506); pairwise non-overlap including the nested-in-a-wider-earlier-run case
-  (:1507–1517); and zone progress `0..100` (:1521–1525). It accepts both permille bands and true
-  cell-mask runs.
-- Caller chain during a tick: `advanceWorkOrder` calls it on every advance (:1327) and on the
-  zero-hours path (:1186) → scheduler zone commits (`applyZoneCompletion` → `commitZone`,
-  `scheduler/index.ts:1147–1156`) → `applyEffects(next, effects)` (:1557–1559) which calls
-  `assertStateInvariants` (`src/farmbench/engine/effects.ts#applyEffects`, :105–117) →
-  `src/farmbench/engine/state/invariants.ts#assertStateInvariants` loops **every** work order with
-  coverage and calls `assertCoverageInvariants`, wrapping failures with the order id (:178–187) →
-  a final `assertStateInvariants(next)` at `scheduler/index.ts:1578`. So a zone commit cannot land
-  in state with invalid coverage.
-- The human-facing truth view re-checks independently: `src/_elysia/app/src/sessions/observation.ts:6047–6072`
-  builds `workOrderTruth` from `state.workOrders` and publishes `coverageInvariants: 'pass'|'fail'`
-  by calling `assertCoverageInvariants(truth)` on read; `coverage-receipt.tsx#coverageMapState`
-  withholds the map on `invariants === 'fail'` (:92–94). The dashboard also publishes
-  `coverageCaps` (:5205–5209).
-- Committed artifacts (inspected, not run): `tests/unit/engine/work-orders-zones.test.ts:400`
-  asserts a tampered unsorted/overlapping run set throws `/sorted/`; :675, :704, :763 assert the
-  full/cell-cap paths do not throw.
+- `0 ≤ doneAcres ≤ order.acres`;
+- `progressPct === doneAcres / order.acres * 100`;
+- `doneRuns.length ≤ WORK_ORDER_MASK_RUN_CAP` (512);
+- every run is an integer, non-empty rectangle with `r0 ≥ 0`, `r1 > r0`,
+  `c0 ≥ 0`, `c1 > c0`, `r1/c1 ≤ 100,000`, run area ≤ 100,000 and total run
+  cells ≤ 100,000;
+- runs are lexicographically sorted by `(r0, c0)` and **no run overlaps any
+  earlier run** (including a narrow run nested inside a wider earlier one);
+- every `zoneProgress` value is in `[0, 100]`.
 
-## Gaps
+Live call sites:
 
-- **F9 [Low] — O(n²) pairwise scan.** Every advance compares each run with all earlier runs
-  (:1507–1517), up to 512² checks. In practice the live mask has ≤2 runs (Stage 4), so this is a
-  defensive-cost finding, not a current performance problem. A row-interval sweep would remove it.
-- `commitZone` itself (:1380–1392) only stamps the commit bit and does not call
-  `assertCoverageInvariants`; correctness relies on the surrounding advance/effect/invariant-hub
-  chain. This is acceptable for the live path but means an external caller of `commitZone` gets no
-  immediate check — the next validated commit catches it.
+- `advanceWorkOrder` calls it before returning every advanced order
+  (`work-orders.ts:1363`);
+- the state invariant hub's `work order coverage` domain calls it for every
+  order with coverage (`src/farmbench/engine/state/invariants.ts:232-247`);
+- `runScheduler` calls `assertStateInvariants(next)` at the end of each pass
+  (`src/farmbench/engine/scheduler/index.ts:1598`), and `applyEffects` calls it
+  after any effect batch (`src/farmbench/engine/effects.ts:108-119`). So a zone
+  commit inside the scheduler is covered by the per-tick invariant check even
+  though `commitZone` itself only flips the commit bit.
+
+## What the fixed-seed probe shows
+
+- `probe-01`: `invariantError: null` after advancing at `cellM` 1, 5 and 10,
+  including the cell-cap permille fallback.
+- `probe-02`: a completed cell-capped order (`maskDetail: 'cell-cap'`,
+  `doneRuns: 2`, both zones committed) survived the full scheduler/state
+  invariant check.
+- `probe-03`: hand-built tampered states are rejected both directly and through
+  `assertStateInvariants`:
+
+  ```
+  overlapping.directError  = "coverage runs must be sorted and non-overlapping"
+  overlapping.stateError   = "work order WO-T coverage is invalid: coverage runs must be sorted and non-overlapping"
+  tooMany.directError      = "coverage runs exceed the run cap"
+  tooMany.stateError       = "work order WO-T coverage is invalid: coverage runs exceed the run cap"
+  ```
+
+## Verdict
+
+**Works.** Coverage invariants are enforced on every advance and on every
+scheduled pass, and they hold across the cell-cap fallback and zone commits.
+The only gap is observability: the agent-facing tools do not publish a per-order
+`coverageInvariants: 'pass'|'fail'` verdict, although the web/UI observation
+layer computes one (`src/_elysia/app/src/sessions/observation.ts:9294-9321`);
+a passing engine check is otherwise invisible to the agent.
 
 ## Fix
 
-- Replace the pairwise loop with a sorted row-interval sweep (runs are already lexicographically
-  ordered) so overlap detection is O(n log n) and independent of the unreachable run cap.
-- Optionally call `assertCoverageInvariants` inside `commitZone` for direct-call fail-fast parity.
+1. Surface `coverageInvariants` / `coverageRuns` on the agent-facing work-order
+   observation (same fields the UI already computes) so the agent can confirm
+   the check rather than infer it.
+2. Add a regression test for the *advance* path (not just direct calls):
+   advance a cell-capped order and a full resolution order and assert
+   `assertCoverageInvariants` passes on the returned order and on the
+   post-state.
 
-**Evidence:** source-verified (`work-orders.ts:1455–1526,1186,1327,1380–1392`; `scheduler/index.ts:1147–1156,1557–1578`;
-`effects.ts:105–117`; `invariants.ts:178–187`; Elysia observation view; committed test inventory).
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/scheduler/work-orders.ts:1363`,
+  `:1491-1558`; `src/farmbench/engine/state/invariants.ts:232-247`;
+  `src/farmbench/engine/scheduler/index.ts:1155-1173`, `:1598`;
+  `src/farmbench/engine/effects.ts:108-119`.
+- `runtime-probed`: `probes/probe-01-caps-boundaries.seed1.out`,
+  `probes/probe-02-dispatcher-cap-order.seed1.out`,
+  `probes/probe-03-invariant-enforcement.seed1.out`.
+

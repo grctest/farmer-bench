@@ -1,50 +1,52 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# Stage 8 — Cancellation, penalties and failure modes
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Do cancelling an order, a failed quote and a returned machine have defined, non-destructive outcomes with auction/relist fees applied? Are rejection codes (insufficient cash, wrong phase, duplicate order) specific, and can a failed path mint cash or deliver a machine without payment?
+Cancelling an undelivered order has a defined, balanced reversal: the loan
+principal/interest legs are reversed, the equipment asset and cash are reversed,
+and the machine is removed; there is no cancellation fee. A delivered machine
+cannot be cancelled — `cancel_machine_order` routes it through `sell_machine`
+(auction settlement, 3% commission + 15,000c transport). A failed auction
+reserve posts the 7,500¢ failed-sale fee once and enters `not_sold`; relisting
+does not recharge. All named rejection codes are specific and non-destructive.
+The only defect here is the leaked tax-basis marker after cancellation
+(EQD-05); no path mints cash or delivers a machine without payment.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Cancel undelivered order | `cancel_machine_order { machineId }` | machinery, phase `M/A/E` | reverses the loan principal + accrued interest, reverses the equipment purchase, removes machine and loan; no cancellation penalty | none | balanced ledger; invariants after | returns `cancelled`, `loanId`, reversed amounts | cash returns to its pre-order level (untouched loan) | `src/farmbench/tools/registry/machinery.ts#cancel_machine_order` (1317-1455) | source-verified (committed-artifact: ED-06) |
-| Cancel after partial repayment | as above | as above | `principal = machine.purchaseCostCents`, not `loan.balanceCents`; term_loan over-debited -> invariant rejection | none | `assertLedger` requires ledger term_loan = loan balances | dispatcher `VALIDATION_ERROR` `INVARIANT_VIOLATION` | no state change (fails closed) | `src/farmbench/tools/registry/machinery.ts#cancel_machine_order` (1362-1365), `src/farmbench/engine/finance.ts#repayTermLoan` (854-952), `src/farmbench/engine/state/invariants.ts#assertLedger` (1262-1270) | source-verified (EQD-06) |
-| Cancel delivered order (return) | same tool | as above | delegates to `sell_machine`, whose proceeds net 3% commission + 15,000c transport through `auctionSettlement` | none | auction listings for the machine closed | `returned: true`, `settlementBasis: 'auctionSettlement'` | cash proceeds, equipment credit, gain/loss | `src/farmbench/tools/registry/machinery.ts#cancel_machine_order` (1339-1361), `#sell_machine` (1460-1604) | source-verified |
-| Failed auction quote | `settle_machine_auction` | phase `M/A/E` | reserve failure: status `not_sold`, 7,500c fee posted once, `relistCostCents` stamped; relist free | none | `machineAuctions[]` invariant | `sold:false`, `reason:'reserve_not_met'`, `relistFeeCents` | `contractor_expense` debit / cash credit 7,500 | `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction` (234-290), `#relist_machine_auction` (388-512) | source-verified (committed-artifact: `tests/dealer-quote.test.ts`) |
-| Failed repair/sale guards | `repair_machine`, `sell_machine` | `M/A/E` | `REPAIR_ALREADY_PENDING` while a repair owns the machine; `ALREADY_SETTLED` on a once-key hit; `MACHINE_AT_FULL_CONDITION`; `PARTS_UNAVAILABLE`; `INSUFFICIENT_CASH`; `MACHINE_IN_USE`; `SALE_REQUIRES_LIEN_RELEASE`; `LEASED_MACHINE` | Night repairs complete | once-key `repairLedgerOnceKey`; machine `readyTick` | specific codes with enabling tools | no posting on refusal | `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` (92-496), `src/farmbench/tools/registry/machinery.ts#sell_machine` (1466-1604) | source-verified |
-| Wrong phase | dispatcher | `M/A/E` tools at Night | `PHASE_NOT_ALLOWED` with `reason: 'night is non-interactive'`, `enablingTool: end_phase` | n/a | none | specific envelope | none | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1242-1262) | source-verified |
-| Duplicate order | `buy_machine` | `M/A/E` | `DUPLICATE_EQUIPMENT`, `DUPLICATE_MACHINE`, `DUPLICATE_FINANCING`, `ALREADY_LISTED`, `AUCTION_STATE` | none | none | specific codes | none | `src/farmbench/tools/registry/machinery.ts` (958-969, 1109-1118), `src/farmbench/tools/registry/machinery-auction.ts` (64-77, 402-420) | source-verified |
-| No mint on failure | dispatcher | session | a handler that refuses returns the input state; the dispatcher checks invariants before commit; `postLedgerEntry` rejects unbalanced entries | n/a | `assertStateInvariants` | rejection | none | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1555-1640), `src/farmbench/engine/ledger.ts#postLedgerEntry` (150) | source-verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Cancel undelivered order | `cancel_machine_order` (`machineId`); phase `M/A/E` | Order 44.5; rejects unknown (`UNKNOWN_MACHINE`) and machine in use (`MACHINE_IN_USE` + `enablingTool`) | Reverses `equipment-loan-*`: cash credit/term_loan debit for principal, term_loan debit/interest credit for accrued interest; then equipment credit/cash debit (or asset-only for unfinanced); removes the machine and loan | Machine removed; loan removed; `equipment_purchase_seq` untouched | `cancelled: true`, `loanId`, reversed amounts | Balanced; cash returns to the pre-order level; `assertStateInvariants` is callable after | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`cancel_machine_order`) | source-verified |
+| Cancel delivered machine | Same tool, delivered path | `machineDelivered` true | Delegates to `sell_machine`; returns `returned: true` and the settlement basis | Machine sold at its resale quote; listing `sold`/closed | `returned: true`, `settlementBasis: 'auctionSettlement'` | Net proceeds after 3% + transport; disposal gain/loss booked | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery.ts#auctionSettlement` | source-verified |
+| Failed quote/failed sale | `settle_machine_auction` with a reserve above the hammer | Phase `M/A/E`; listing must be open/relisted | `auctionMeetsReserve` false → posts `AUCTION_RELIST_COST_CENTS` once under `auction-failed-fee:<listingId>`; stamps `relistCostCents`; status `not_sold` | `listing.status = 'not_sold'`, `relistCostCents += 7,500` | `MACHINE_AUCTION_UNSOLD`; `NEEDS_RELIST` on re-settle; `enablingTool: 'relist_machine_auction'` | `contractor_expense` debit / cash credit once | `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`; `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS` | source-verified |
+| Relist | `relist_machine_auction` | Listing must be `not_sold`; phase `M/A/E`; lien/herd/work-order gates repeat | Sets status `relisted`; optional new reserve; no fee | Listing persists | `relistFeeCents: 0`, `relistCostCents` retained | No posting | `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Rejection codes | All dealer tools | Dispatcher phase gate + handler gates | `INSUFFICIENT_CASH`, `INSUFFICIENT_FUNDS`, `DUPLICATE_EQUIPMENT`, `DUPLICATE_MACHINE`, `DUPLICATE_FINANCING`, `LOAN_LIMIT_EXCEEDED`, `NO_NEW_CREDIT`, `USED_UNAVAILABLE`, `UNKNOWN_EQUIPMENT`, `UNKNOWN_MACHINE`, `TIER_NOT_QUALIFIED`, `LEAD_TIME_EXCEEDS_HORIZON`, `STALE_ADVICE`, `VALIDATION_ERROR`, `ALREADY_SETTLED`, `REPAIR_ALREADY_PENDING`, etc. | Refusals return the input state unchanged; no partial posting | Specific codes; many carry `enablingTool` | No ledger movement on refusal | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`; `src/farmbench/tools/tool-codes.ts` | source-verified |
+| Wrong phase | Dispatcher phase list (`buy_machine` M/A/E etc.) | Dispatcher validates phase before handler | Returns phase refusal; never invokes handler | No mutation | n/a | No posting | `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| No free delivery | buy/auction/repair handlers | All mutating paths check payment/underwriting before mutating | Purchase checks `costCents > fundedState.finance.cashCents` before adding the machine; auction checks lien/machine; repair checks cash and parts | No machine added without a successful posting | Refusal codes | No mint | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | source-verified |
+| Tax basis after cancel | n/a (side effect) | n/a | `cancel_machine_order` reverses asset/cash/loan but never deletes `programsState.funds[taxBasisKey(machineId)]` set by `recordPurchaseBasis` | Phantom `tax_basis:<machineId>` persists | Not surfaced | Inflates `recordedPurchaseBasisCents` | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; `src/farmbench/engine/tax.ts#recordPurchaseBasis`, `#recordedPurchaseBasisCents` | source-verified |
 
-## Full trace
+## Trace
 
-1. `cancel_machine_order` is the recovery path for an undelivered order. For an untouched financed order it reverses both the loan and the purchase and restores cash exactly (committed ED-06 test). If the loan was partially repaid first, the reversal assumes the original principal and over-debits `term_loan`; the ledger invariant rejects the state and the dispatcher reports an invariant violation instead of cancelling (EQD-06). Post-purchase option/repair debits are not reversed at all.
-2. A delivered order is "returned" through the auction settlement: commission and transport are charged and the machine leaves the fleet.
-3. A failed auction reserve is the only dealer penalty: 7,500c posted exactly once, and relisting is free. Successful auctions net commission and transport.
-4. Every rejection inspected is specific (`INSUFFICIENT_CASH`, `NO_OPERATOR`, `DUPLICATE_*`, `LOAN_LIMIT_EXCEEDED`, `NO_NEW_CREDIT`, `LEAD_TIME_EXCEEDS_HORIZON`, `PHASE_NOT_ALLOWED`, `REPAIR_ALREADY_PENDING`, `ALREADY_SETTLED`, ...) with an enabling tool where one applies.
-5. No failed path inspected mints cash or delivers a machine without payment: refusals return the input state and the dispatcher validates before commit; the cancel reversal is balanced; the failed-sale fee is cash out.
+1. `cancel_machine_order` looks up the machine, rejects a bound machine, then
+   branches on `machineDelivered`.
+2. Undelivered: it finds the `equipment-loan-<id>-*` loan, reverses principal
+   and accrued interest, reverses the equipment/cash base, and removes the
+   machine + loan. It does not clear the tax-basis marker.
+3. Delivered: it calls `sell_machine`, which applies the resale quote net of
+   commission and transport and closes any open auction listing.
+4. Auctions: `settle_machine_auction` either posts the failed-sale fee once and
+   marks `not_sold`, or credits net proceeds and removes the machine.
+5. Every failure returns the input state; no path creates a machine without a
+   successful payment/financing posting.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | Cancel/list/settle/relist/repair are all registered. |
-| Reachable | **Pass** | Phase and state gates are explicit. |
-| Executed | **Pass (source-verified)** | Real reversals and postings. |
-| Effective | **Partial** | Cancel works only while the loan is untouched. |
-| Observable/recoverable | **Partial** | Specific codes generally, but the post-repayment cancel surfaces a generic invariant violation. |
-| Settled/durable | **Pass (source-verified)** | Balanced and once-keyed. |
-| Repeatable/economical | **Partial** | Fee-once behavior is repeatable; the cancel edge is not. |
+- **EQD-05 (Low):** cancellation/sale leaves `tax_basis:<machineId>` in
+  `programsState.funds`.
+- No critical or high failure-mode defects: no money mint, no free delivery.
 
-## Findings touched
+## Evidence class
 
-- EQD-06 (Medium): cancel after partial loan repayment.
-- EQD-14 (Low): undelivered machines accepted by repair/calibrate/sale/auction.
-- EQD-13 (Low): failed-sale fee account.
+`source-verified`. The existing ED-06/ED-12/ED-13 test for cancellation and
+unknown-order rejection is `committed-artifact`; not executed.
 
-## Verdict
-
-**Partial** (source-verified). Failure modes are defined, specific and non-minting in the common paths, with the post-repayment cancel edge as the material exception. No runtime claim is made.

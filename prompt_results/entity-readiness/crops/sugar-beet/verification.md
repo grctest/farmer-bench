@@ -1,94 +1,120 @@
-# Verification — `sugar_beet`
+# Verification
 
-## Read (source-first)
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
 
-Design docs (non-test markdown directly under `lat.md/`, excluding `lat.md/tests/**` and
-`lat.md/.cache/**`): `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`,
-`nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`,
-`events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
-`tools.md`, plus root `README.md` and `CHANGELOG.md` where present. `plans/` and `deferred/`
-were not used to establish status.
+## Method and limits
 
-Source files read/searched (current code):
+- **Evidence class:** `source-verified` for every claim; `committed-artifact` for the decided phenology maturity-sweep golden table; `source-derived arithmetic` for the GDD/delay computation using pure engine helpers (`runDayFromCalendarDate`, `dailyWeather`, `gddForDay`). No `runtime-probed` claim is made.
+- **Runtime probe:** not performed. No fixed seed, ruleset, opening scenario or horizon was chosen (requires operator authorization for a minimal public-dispatcher probe). No `bun test` or full check chain was run; no live model provider was called.
+- **Docs read:** every non-test Markdown file directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` excluded.
+- **Scope:** sugar beets only; livestock/orchard/greenhouse/processing/other crops read only where sugar beets depend on them (crop-scoped lifter, cooperative buyer, clamp, next-season plow).
+- **No files modified** outside this report folder (`prior/` and `probes/` did not exist and were not touched).
 
-- Catalog: `catalog/data/crops/sugar_beet.json`, `catalog/data/grain-handling.json`,
-  `catalog/data/equipment.json`, `catalog/data/markets/markets.json`,
-  `catalog/data/products/seed.json`, `catalog/data/certifications/certifications.json`,
-  `catalog/crops.ts`, `catalog/schemas.ts` (via re-exports), `catalog/seed-populations.ts`,
-  `catalog/loader.ts`, `catalog/provisional.ts`/`source-register.ts` (via guide).
-- Tools: `tools/registry.ts`, `tools/registry-types.ts`, `runner/dispatcher.ts`,
-  `runner/tool-validation.ts`, and registry modules `observability.ts`, `field-work.ts`,
-  `storage.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `markets-specialty.ts`,
-  `market-channels.ts`, `community.ts`, `logistics.ts`, `quotes.ts`, `machinery.ts`,
-  `inputs.ts`, `w3-read-tools.ts`.
-- Engine: `crop-quality.ts` (full), `timing-curves.ts` (planting/final-planting/contract),
-  `phenology.ts`, `yield.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`, `soil.ts`,
-  `soil-grading.ts`, `weather.ts`, `agronomy.ts`, `harvest.ts`, `harvest-moisture.ts`,
-  `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-zone-commit.ts`, `crop-zones.ts`,
-  `market-sale-paths.ts` (full), `elevator.ts`, `markets.ts`, `grade-discounts.ts`,
-  `storage-logistics.ts`, `drying.ts`, `field-history.ts`, `application-constraints.ts`,
-  `specialty-contracts.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`,
-  `observe-views-slices.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`,
-  `state/storage-state.ts`, `state/field-state.ts`, `scheduler/machine-capability.ts`,
-  `scheduler/carry-over.ts`, `scheduler/index.ts`, `scheduler/work-orders.ts`.
+## Anchor verification
 
-Prior report (`prompt_results/.../sugar-beet/`, files dated earlier) was read as a
-**historical lead only**, never as current-status evidence.
+`occurrences` = live references in `src/` (`rg`), with the live caller noted where relevant.
 
-## Configuration / persona
+| Anchor | Present | Exported | Live caller? | Evidence |
+|---|---|---|---|---|
+| `catalog/crops.ts#loadCropCatalog` | yes | yes | yes (loader) | source-verified |
+| `catalog/crops.ts#findCropDefinition` | yes | yes | yes (`get_crop_guide`, `store_root_crop`) | source-verified |
+| `catalog/crops.ts#SPECIALTY_CROP_IDS` | yes | yes | yes (`isSpecialtyCrop`, `get_crop_guide`) | source-verified |
+| `catalog/schemas.ts#CROP_IDS` | yes | yes | yes (catalog validation) | source-verified |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes (planting) | source-verified |
+| `catalog/seed-populations.ts#seedPopulationForCrop` (sugar_beet = 55,000/ac) | yes | yes | yes | source-verified |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes | yes (`get_specialty_terms`; no sugar-beet programme) | source-verified |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | yes (booking, seedbed assessment, settlement) | source-verified |
+| `engine/timing-curves.ts#soilTemperatureGate` | yes | yes | zoned path only (`crop-zones.ts:381`) | source-verified |
+| `engine/timing-curves.ts#calibratedPlantingSoilTempGate` | yes | yes | zoned path only | source-verified |
+| `engine/timing-curves.ts#FINAL_PLANTING_DAYS` | yes | yes | yes (booking + completion) | source-verified |
+| `engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes | yes (`finalPlantingCoverage`) | source-verified |
+| `engine/timing-curves.ts#CONTRACT_GATED_CROPS` | yes | yes | yes (harvest report, guide) | source-verified |
+| `engine/timing-curves.ts#contractSettlementMode` | yes | yes | yes (harvest/zone/obs) | source-verified |
+| `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | yes | yes | yes (harvest factor, guide) | source-verified |
+| `engine/phenology.ts#createCropStand` | yes | yes | yes (plant completion) | source-verified |
+| `engine/phenology.ts#gddForDay` | yes | yes | yes (agronomy, sweep) | source-verified |
+| `engine/phenology.ts#stageForGdd` | yes | yes | yes (`stageForStandGdd`) | source-verified |
+| `engine/phenology.ts#stageForStandGdd` | yes | yes | yes (stand advance) | source-verified |
+| `engine/phenology.ts#advanceCropStandTick` | yes | yes | yes (live per-day) | source-verified |
+| `engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | **test-only** (F-11) | source-verified |
+| `engine/phenology.ts#dailyQualityProduct` | yes | yes | yes (agronomy) | source-verified |
+| `engine/phenology.ts#photoperiodFactor` | yes | yes | yes (effectiveGddForDay) | source-verified |
+| `engine/phenology.ts#effectiveGddForDay` | yes | yes | yes (agronomy) | source-verified |
+| `engine/phenology.ts#predictedFloweringDayFor` | yes | yes | yes (createCropStand) | source-verified |
+| `engine/phenology.ts#solarGddModifier` | yes | yes | yes (effectiveGddForDay) | source-verified |
+| `engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes (`etDeficitYieldFactor`) | source-verified |
+| `engine/yield.ts#waterStressFactor` | yes | yes | **advisory only** (documented) | source-verified |
+| `engine/yield.ts#nitrogenStressFactor` | yes | yes | yes (`crop-nutrients`) | source-verified |
+| `engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes (agronomy) | source-verified |
+| `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | yes (harvest + zones) | source-verified |
+| `engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | yes (nutrient demand) | source-verified |
+| `engine/nutrient-demand.ts#betaUptakePeak` | yes | yes | yes (diagnostics) | source-verified |
+| `engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | yes (crop operations) | source-verified |
+| `engine/crop-quality.ts#SUGAR_BEET_QUALITY_BANDS` | yes | yes | yes (grade, guide, observability) | source-verified |
+| `engine/crop-quality.ts#sugarBeetQuality` | yes | yes | yes (harvest overlay, field status) | source-verified |
+| `engine/crop-quality.ts#sugarBeetStorability` | yes | yes | yes (harvest overlay) | source-verified |
+| `engine/crop-quality.ts#rootHoldingDays` | yes | yes | yes (holding status/alert, storage) | source-verified |
+| `engine/crop-quality.ts#rootHoldingWindowStatus` | yes | yes | yes (storage status, observation) | source-verified |
+| `engine/crop-quality.ts#rootHoldingAlerts` | yes | yes | yes (observation) | source-verified |
+| `engine/crop-quality.ts#rootFrostExposureLossPct` | yes | yes | yes (applyRootFrostExposure) | source-verified |
+| `engine/crop-quality.ts#applyRootFrostExposure` | yes | yes | yes (agronomy Night) | source-verified |
+| `engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes (agronomy Night) | source-verified |
+| `engine/crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` | yes | yes | yes (Night decay) | source-verified |
+| `engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | yes (refinedRotationQualityFactor, observability) | source-verified |
+| `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` | yes | yes | yes (planting, quality) | source-verified |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | grain only (not root) | source-verified |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | yes (harvest completion) | source-verified |
+| `engine/harvest.ts#moistureDiscountCents` | yes | yes | yes (elevator grain path; not root) | source-verified |
+| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | grain/hay; root returns null | source-verified |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes (all sale outlets) | source-verified |
+| `engine/market-sale-paths.ts#GRADE_DISCOUNTS` | yes | yes | yes (grade discount helpers) | source-verified |
+| `engine/market-sale-paths.ts#rootStorageSettlementDock` | yes | yes | yes (settledLotPriceCents) | source-verified |
+| `engine/elevator.ts#buildSettlementTicket` | yes | yes | yes (elevator only) | source-verified |
+| `engine/marketing-contracts.ts#settleDueForwardContracts` | yes | yes | yes (Night) | source-verified |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes (provider schemas) | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | yes | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes (tick) | source-verified |
+| `engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes (observe/views/registry) | source-verified |
+| `engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes (etWaterQualityFactor) | source-verified |
+| `engine/weather.ts#cropCoefficient` / `#CROP_COEFFICIENT_STAGE_BANDS` | yes | yes | yes (ET) | source-verified |
+| `engine/weather.ts#dailyWeather` | yes | yes | yes | source-verified |
+| `engine/weather.ts#weatherYearFor` | yes | yes | **no caller** (F-11) | source-verified |
+| `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | yes | yes | yes (dispatch/activation) | source-verified |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | yes (capability verdict) | source-verified |
+| `tools/registry-work-order-harvest.ts` `harvestWindowBlock` gate | yes | yes | yes (whole/zone harvest) | source-verified |
+| `tools/harvest-gates.ts#harvestWindowBlock` | yes | yes | yes | source-verified |
+| `tools/harvest-gates.ts#harvestFrostOutcome` | yes | yes | yes | source-verified |
+| `tools/registry/storage.ts#store_root_crop` | yes | — | yes (single entry) | source-verified |
+| `tools/registry/storage.ts#configure_root_store` | yes | — | yes (single entry) | source-verified |
+| `tools/registry/storage.ts#protect_clamp` | yes | — | yes (`manage_storage` action) | source-verified |
 
-Declared seed `sb-audit-2026-12-18`, ruleset `realism_v1`, canonical `standard` opening,
-365-day horizon. This is a persona record for static reasoning; **no dispatcher run was
-performed**, so no seed-specific profitability or path-success claim is made.
+## Source-derived arithmetic (GDD/delay check)
 
-## Evidence class per material claim
+Pure helpers only (`runDayFromCalendarDate`, `dailyWeather`, `gddForDay`), no dispatcher and no model provider. Sugar beet: base 4.4, upper 30, target 1550.
 
-- source-verified: catalog identity/curve/grade/quality/storage/machine/registry/settlement
-  mechanics above (read directly from current files).
-- committed-artifact: `sugar_beet.json`, `grain-handling.json`, `equipment.json`,
-  `markets.json` and `lat.md/` docs as dated design evidence; not treated as a runtime proof.
-- historical: prior `SBt-01..05` IDs and the prompt's §95–105 "resolved" list; re-checked
-  against source before carrying forward or closing.
-- runtime-probed: none.
+| Planting | Seed | mature 0.95×GDD (run day) | mature 1.0×GDD | delay at Sep 20 window | sugar @ q=0.95, water=0.65 | tare | value factor |
+|---|---|---|---|---|---|---|---|
+| Apr 10 (run day 41) | `farmbench` | 143 | 147 | 61 | 15.35% | 14.65% | 0.914 |
+| Apr 10 | `seed-1` | 144 | 149 | 60 | 15.40% | 14.50% | 0.916 |
+| Mar 25 | `farmbench` | 143 | 147 | 61 | — | — | — |
+| Apr 30 | `farmbench` | 154 | — | 50 | — | — | — |
+| May 15 | `farmbench` | 165 | — | 39 | — | — | — |
+| May 30 | `farmbench` | 175 | — | 29 | — | — | — |
 
-## Not done (explicitly)
+`tests/unit/engine/phenology-maturity-sweep.test.ts` records `sugar_beet: 147` maturity and `MATURITY_WINDOW_GAPS.sugar_beet = -57` (committed-artifact), matching the computation.
 
-- No `bun test`, `npm test`, check chain, CI, or harness invocation.
-- No fixed-seed public-dispatcher probe (no operator authorization); runtime behavior was
-  **not re-probed**. No live model/LLM API was invoked.
-- No source, test, catalog, config or `lat.md/` file was modified; only report markdown in
-  this folder was written.
-- No subagents were spawned.
+## Sources read
 
-## Cross-check highlights
+- `README.md`, `CHANGELOG.md`
+- `lat.md/crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md` (plus the other non-test `lat.md/*.md` files).
+- Source: `src/farmbench/catalog/data/crops/sugar_beet.json`, `catalog/data/grain-handling.json`, `catalog/data/equipment.json`, `catalog/data/markets/markets.json`, `catalog/data/products/*.json`, `catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, `engine/timing-curves.ts`, `engine/phenology.ts`, `engine/yield.ts`, `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `engine/crop-quality.ts`, `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`, `engine/agronomy.ts`, `engine/agronomy-field-weather.ts`, `engine/crop-zones.ts`, `engine/harvest.ts`, `engine/harvest-moisture.ts`, `engine/market-sale-paths.ts`, `engine/markets.ts`, `engine/marketing-contracts.ts`, `engine/elevator.ts`, `engine/storage-logistics.ts`, `engine/soil.ts`, `engine/soil-grading.ts`, `engine/field-history.ts`, `engine/scheduler/machine-capability.ts`, `engine/scheduler/carry-over.ts`, `engine/machinery.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants*.ts`, `tools/registry.ts`, `tools/registry/observability.ts`, `tools/registry/markets.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry/markets-specialty.ts`, `tools/registry/storage.ts`, `tools/registry/field-work.ts`, `tools/registry/machinery.ts`, `tools/registry-work-order-harvest.ts`, `tools/registry-work-order-planting.ts`, `tools/registry-work-order-activation.ts`, `tools/harvest-gates.ts`.
+- Tests read (for committed-artifact witness only): `tests/unit/engine/phenology-maturity-sweep.test.ts`.
 
-- `TOOL_REGISTRY` uniqueness is asserted at construction (`tools/registry.ts#908-917`);
-  `providerVisibleTools` (#968) and `exportToolSchemas` (#1157) share the admission authority
-  `isAgentAdmitted` (#962); `availableToolsForState` (#1054) applies phase/prereq/state gates;
-  dispatcher `invokeTool` (`runner/dispatcher.ts#944`) applies call-id and idempotency keys and
-  `validateToolArgs` (`runner/tool-validation.ts#252`).
-- `sugarBeetQuality` is called by the field-status projection
-  (`tools/registry/observability.ts#990-1004`) and the harvest overlay
-  (`engine/crop-quality.ts#1001-1025`); both are state-derived, not caller labels.
-- Crop-scoped harvest enforcement: `engine/scheduler/machine-capability.ts#961-979` requires
-  the **bound** implement to cover `sugar_beet`, and catalog `beet_defoliator_lifter` has
-  `crop_scope: ['sugar_beet']`; `tools/registry/machinery.ts#127` maps it to the crop.
-- Night clocks: `engine/agronomy.ts#2196` calls `advanceStoredCropQuality` and #2203 calls
-  `applyRootFrostExposure`; `engine/tick.ts#117`, `scheduler/index.ts#1578` and
-  `state/invariants.ts#127` assert invariants.
-- Grade/settlement: `GRADE_DISCOUNTS` (`engine/grade-discounts.ts#15-67`) gives US No.1 0,
-  US No.2 0.02, sample 0.15; every sale caller routes through
-  `engine/market-sale-paths.ts#settledLotPriceCents` (#476) and `elevator.ts#buildSettlementTicket`
-  (#922). The 0.8 contract fallback lives at `timing-curves.ts#1111`.
+## Limits
 
-## Result
-
-- Overall **Partially functional**; technical support **Partially functional**; economic
-  viability **not established**.
-- 9 findings: 3 High, 2 Medium, 4 Low. Full list in `findings-and-fixes.md`.
-- Verified resolved since prior audit: clamp window (now 20-day catalog-backed + 10–30 day
-  enforced + sugar-beet-specific decay), 0.65 final-stand fraction now reaches yield, and the
-  prompt §99–104 remediation items (water-stress diagnostics, caller-price fix, mulch bonus,
-  `postharvestProduceGrade`, `rootHoldingWindowStatus`/`harvestQualityOverlay`).
-- Caveat carried forward: clamp-hold-length is inert (`SB26-04`), the coop channel has no
-  tonne-lot outlet (`SB26-01`), and above-1 value-factor wiring is missing (`SB26-02`).
+- Runtime behaviour (dispatch acceptance, sealed session state, cash/receivable/NAV posting, terminal state over 365 days, and second-season repeatability) is **not verified**.
+- No profitability claim is made. The catalogue 35 t/ac × 4,800¢/t reference is a paper gross and must not be read as realised revenue.
+- F-01/F-02/F-03/F-04 are source-derived economic defects; a fixed-seed dispatcher probe would confirm whether they manifest exactly as computed.

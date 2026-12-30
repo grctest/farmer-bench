@@ -1,33 +1,45 @@
-# Stage 3 — Batch processing and lot minting
+# Stage 03 — Batch processing and lot minting
 
-**Verdict: Pass on the real loop; High caveat (PH-A1) on two guard codes.** All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
+
+**Pass.** `processHarvestLot` consumes a real persisted raw lot, enforces the line's daily capacity and condition, charges labour and energy from state, applies `trimLossPct`, mints a collision-checked `-GRADED` lot in the lot's native unit, and records the processing mass. No caller argument can set quantity, grade or price.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
+| Gate | Check | Evidence | Class |
 |---|---|---|---|
-| Exposed — one tool, correct phase/domain/schema | Pass | `process_harvest_lot` `crop-animal-expansion.ts:103-133`, order 142, `field_work`, `M/A/E`, keys `[action, lineId, lotId]` | source-verified |
-| Reachable — installed line, raw lot, capacity, cash | Pass | `processHarvestLot` `postharvest.ts:506-603` | source-verified |
-| Executed — dispatcher routes handler; guards precede mutation | Pass | handler `:112-131`; all `:509-615` guards precede inventory/ledger writes `:670-699` | source-verified |
-| Effective — draws a real raw lot; trims loss; mints `-GRADED` | Pass | `lot.quantity` conversion `:553-593`, `targetKeptKg = consumedKg*(1-trim)` `:604-615`, `gradedLot` `:643-661`, inventory splice `:670-675` | source-verified |
-| Caller cannot set quantity / grade / price | Pass | handler reads only `lotId`/`lineId`; quantity from capacity+lot, grade from `postharvestProduceGrade`/persisted flower quality `:649-651`, price from `lot.valueCents` `:616-619` | source-verified |
-| Lot-unit correctness (no rounding up) | Pass | `kgToLotUnit` floors `bu`/bunch `:284-294`; `lotQuantityKg` `:229-262` | source-verified |
-| Idempotence / no duplicate mint | Pass | collision-checked `gradedId` suffix `:630-638`; already-worked refusal `:522-535` | source-verified |
-| Observable — returns graded id, premium, cost | Pass | handler result data `:124-128` | source-verified |
-| Rejection codes specific/registered | **Partial** | `ALREADY_GRADED` `:534` and `INVALID_UNIT` `:555,576,606` unregistered → `HARNESS_ERROR` (**PH-A1**) | source-verified |
-| Design intent | Pass | `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation` (`:108-113`) | committed-artifact |
+| Exposed | Tool registration and schema | `process_harvest_lot` at `src/farmbench/tools/registry/crop-animal-expansion.ts:109`; provider schema contains `lot_id`/`lotId` and `lineId`; no `quantity`, `grade` or `price` key | source-verified |
+| Reachable | Raw lot + installed line + cash | `postharvest.ts:508-533` resolves the installed line, `567-571` the lot, `625-629` cash; a missing line/lot returns `UNKNOWN_ID`, empty/capacity-zero returns `INVALID_QUANTITY` or `CAPACITY_EXCEEDED` | source-verified |
+| Executed | Real lot is consumed and a graded lot minted | Consume amount is `min(lotKg, remaining)` (`postharvest.ts:607-611`); kept mass is `consumedKg * (1 - trimLossPct)` (`postharvest.ts:631`); new graded lot appended (`postharvest.ts:665-687`) | source-verified |
+| Executed | Unique `<lot>-GRADED` id | Base id `${lot.id}-GRADED` (`postharvest.ts:650`); collision loop appends `-<lineId>-<year>-<day>-<suffix>` until unique (`postharvest.ts:651-658`) | source-verified |
+| Effective | Lot-unit quantities preserved | `lotQuantityKg` (`postharvest.ts:230-264`) and `kgToLotUnit` (`postharvest.ts:266-304`): `kg`/`lb`/`cwt`/short ton/tonne stay mass; `bu` and `bunch` floor to whole units. Kept units are recomputed and range-checked (`postharvest.ts:632-637`) | source-verified |
+| Effective | Line capacity and condition bound the batch | `conditionFactor = conditionPct/100`; `remaining = capacityKgPerDay * conditionFactor - processedKgToday[lineId]` (`postharvest.ts:596-606`); `processedKg` is pruned through `pruneProcessedDays` (`postharvest.ts:306-337, 730-750`) | source-verified |
+| Effective | Costs charged from persisted rates | labour = `labourMinutesPerKg * consumedKg * POSTHARVEST_LABOUR_CENTS_PER_MINUTE` (30 c/min); energy = `energyCentsPerKg * consumedKg` (`postharvest.ts:619-627`); cash sufficiency checked at `postharvest.ts:624-627` | source-verified |
+| Effective | Premium/value stamped from state | `valuePerKg = lot.valueCents / lotKg`; `processedValue = valuePerKg * keptKg * (1 + valuePremiumPct/100)`; `premiumCents` is the difference (`postharvest.ts:639-647`); ledger debits `inventory` and credits `other_income` for the premium (`postharvest.ts:692-719`) | source-verified |
+| Effective | Caller cannot set quantity/grade/price | Handler passes only `(state, lotId, lineId, clock)` (`crop-animal-expansion.ts:113-117`); schema admits no quantity/grade/price; any extra key in the domain-wide validation schema is unread by the handler | source-verified |
+| Effective | Re-run of the same lot is refused | `ALREADY_GRADED` when any graded stamp or `processedFromLotId` exists (`postharvest.ts:549-561`); a crop-share-reserved lot is refused with `PRECONDITION_FAILED` and `enablingTool: settle_crop_share` (`postharvest.ts:562-576`) | source-verified |
+| Invariants | Graded lots and stamps valid | `assertHistoryAndGradedLots` (`state/invariants-extra.ts:2619-2710`) rejects duplicate graded ids, invalid dates, non-positive shelf life; `assertStateInvariants` runs after every dispatch (`runner/dispatcher.ts:1660`) | source-verified |
+| Observable | Minted lot and costs returned | `process_harvest_lot` returns `costCents`, `premiumCents` (engine `revenueCents`), `lotId` (`crop-animal-expansion.ts:119-130`); `get_postharvest_status`/observation list the new graded lot | source-verified |
+| Settled / durable | Ledger post and inventory replacement | `postLedgerEntry` with `labor`/`utilities` debits and `cash` credit, plus optional `inventory`/`other_income` premium (`postharvest.ts:690-719`); inventory replaces raw with graded (`postharvest.ts:680-688`) | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action & exact schema:** `name/action: 'process_harvest_lot'`, domain `field_work`, phase `M/A/E` (`crop-animal-expansion.ts:106-111`); handler reads `stringArg(input,'lotId')` and `stringArgAny(input,'lineId')` (`:116-117`), no quantity/grade/price keys; schema `[action,lineId,lotId]`.
-- **Registration & availability predicate:** single registration; admitted by `availableToolsForState` in M/A/E with no domain prerequisite; provider-visible via `providers/prompt.ts#EXPANSION_TOOL_NAMES:239`.
-- **Handler:** calls `processHarvestLot(state, lotId, lineId, state.clock)` `:114-119`; on success returns `OK` with `{ costCents, premiumCents: result.revenueCents, lotId }` (`:120-129`); on failure returns the engine code with `result.data ?? {}` and unchanged state (`:130`).
-- **Engine mutation:** `postharvest.ts#processHarvestLot` (`:500-732`), in order: line lookup + condition gate (`:506-511`); lot lookup + finite positive quantity (`:513-518`); already-worked check on `gradedAtYearIndex`/`gradedShelfLifeDays`/`sourceLotId`/`processedFromLotId` (`:522-535`); crop-share reservation guard with `enablingTool: 'settle_crop_share'` (`:536-547`); profile/flower/unit gates (`:548-556`); day key + `pruneProcessedDays` + capacity `remaining` (`:557-593`); `labourCents = labourMinutesPerKg * consumedKg * POSTHARVEST_LABOUR_CENTS_PER_MINUTE` with **no** `/60` (`:594-598`, WP-P01 resolved) and `energyCents` (`:599`); cash guard (`:601-603`); trim/target kept mass (`:604-615`); value/premium (`:616-626`); collision-checked graded id (`:630-638`); graded lot with persisted source truth and 7-day stamps (`:643-661`); raw remainder with reduced quantity/value or removal (`:662-669`); inventory splice (`:670-675`); ledger (`:676-699`); `processedKg` day-key update through `pruneProcessedDays` (`:713-728`).
-- **Scheduler/Night caller:** none — processing is agent-invoked; the Night side only ages already-minted lots (stage 4).
-- **Persisted state & invariants:** graded lot is an `InventoryLotState` with `GradedLotState` stamps (`:168-174`); `processedKg` bounded to 3 day keys within the 7-day window (`:305-332`, `invariants-extra.ts:155-163`); `sourceLotId` retained (`:660`).
-- **Observation / alert:** result `{ lotId, premiumCents, costCents }`; new graded lot appears in `get_postharvest_status` graded-lot readout `:169-194` and observation `gradedLots` `observe-views.ts:5869-5897`.
-- **Ledger / NAV settlement:** debit `labor`, debit `utilities`, credit `cash` for `costCents`; if `premiumCents > 0`, debit `inventory` / credit `other_income` (`:684-697`) — see PH-A3 (stage 9). Cash recomputed once from the ledger (`:709-712`). NAV sees the graded lot in `inventory` (`scoring.ts:771-775`).
-- **Exact source symbol:** `postharvest.ts#processHarvestLot`, `#lotQuantityKg`, `#kgToLotUnit`, `#pruneProcessedDays`, `#postharvestProduceGrade`; `crop-quality.ts#harvestGradeForCrop`, `#publishedTestWeightBandForCrop`; `tools/tool-codes.ts#TOOL_RESULT_CODES`.
-- **Evidence class:** source-verified (design intent committed-artifact).
+| Trace point | Exact source |
+|---|---|
+| Public tool | `process_harvest_lot` (`crop-animal-expansion.ts:109`) |
+| Schema | `lot_id`/`lotId`, `lineId`; action only. Mutation tools are not required to carry `lineId`, so an empty call reaches the handler and returns `UNKNOWN_ID` rather than a boundary `VALIDATION_ERROR` (F-09). |
+| Registration / availability | `field_work`, phase `M/A/E`, no prerequisite; single registry entry, provider-visible. |
+| Handler | `crop-animal-expansion.ts:113-135` |
+| Engine mutation | `processHarvestLot` (`postharvest.ts:508-757`) |
+| Scheduler / Night | Synchronous; no work order. `advancePostharvestNight` later ages the minted stamps (`labor-system.ts:567`). |
+| Persisted state | `state.inventory` gains `GradedLotState` (id, productId, unit, quantity, valueCents, grade, preProcessingGrade, gradedAtYearIndex/Day, gradedShelfLifeDays, gradedSpoiled, sourceLotId); raw lot shrinks or is removed; `postharvest.processedKg` updated. |
+| Invariants | `state/invariants-extra.ts:168-191` and `2619-2710`; duplicate id guard at `postharvest.ts:651-658`. |
+| Observation / alert | `get_postharvest_status.gradedLots` (`crop-animal-expansion.ts:150-179`); `buildObservation.postharvest.gradedLots` (`observe-views.ts:8648-8680`); shelf-life alert (`observe-alerts.ts:2820-2845`). |
+| Ledger / NAV | `labor` + `utilities` debit and `cash` credit for cost; `inventory` debit / `other_income` credit for the packhouse premium (`postharvest.ts:690-719`). |
+| Exact symbol | `processHarvestLot` (`postharvest.ts:508`), `lotQuantityKg` (`:230`), `kgToLotUnit` (`:266`), `pruneProcessedDays` (`:306`). |
 
-**PH-A1 (High):** the `ALREADY_GRADED` and `INVALID_UNIT` refusals produced here are not registered codes, so `dispatcher.ts:1575-1588` converts them to `HARNESS_ERROR` and records a harness fault. Fix/scenarios in [findings-and-fixes.md](findings-and-fixes.md#ph-a1-high--two-process_harvest_lot-guard-codes-are-unregistered-and-become-harness_error).
+## Notes
+
+- A partial pass leaves the raw lot alive with a prorated value (`postharvest.ts:680-690`); a second pass mints a suffixed graded id (`postharvest.ts:651-658`), so partial processing does not reset shelf life or double-grade the same physical produce.
+- `gradedLotExpired` is the shared expiry authority for the sale gate, the Night write-down and `disposeExpiredGradedLot` (`value-added-processing.ts:451-465`), so the stamps written here are consumed consistently.
+

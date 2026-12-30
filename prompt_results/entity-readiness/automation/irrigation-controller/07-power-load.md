@@ -1,38 +1,39 @@
-# Stage 7: Power and load
+# Stage 7 — Power and load
 
-**Stage verdict: Partially functional** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Functional with one low finding (source-verified).** The controller's 2 kW draw is derived from the profile, included in `installedAutomationLoadKw`, and gates Night execution against grid supply or generator capacity. A reported grid outage with insufficient backup records `power_unavailable` and emits a notice; the notice lacks a structured enabling tool (IC-07).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `buy_automation` (generator), `refuel_generator`, `report_grid_outage`, `get_power_status` are registered; `get_power_status` is phase `'*'`. |
-| Reachable | PARTIAL | The generator and refuel paths are expressible; `report_grid_outage` is not, because its provider schema drops `days` (IC-H2). Outages still arrive from the event system. |
-| Executed | PASS | `powerAvailable` gates both the tuning and the work-order branch; `advancePowerNight` advances the outage and burns fuel once per Night. |
-| Effective | PASS | One controller draws 2 kW (`installedAutomationLoadKw` sums `AUTOMATION_POWER_KW` over assets with condition > 0). With a grid outage and insufficient backup, the rule records `power_unavailable` and emits `IRRIGATION_POWER_UNAVAILABLE`. |
-| Observable and recoverable | PASS | `get_power_status` publishes grid/generator state, `available`, `lowReserveAlert` (enabling `refuel_generator`), `lastNightExecutions`; the observation publishes `pausedAutomationAssetIds`, `generatorReserveHours` and per-order `automation: { loadKw, withinBackup }`. |
-| Settled and durable | PASS | `PowerState` persists on `extendedSystems.power`; `assertLeverageState` bounds outage days, kW, fuel and export counters; the opt-in power-availability bucket is parity-checked by `assertPowerAvailabilityParity`. |
-| Repeatable and economical | N/A | Stage 12. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| `automationLoadKw` derives from `installedAutomationLoadKw` (2 kW for the controller) | source-verified | `automation-assets.ts:297-300`; `power-system.ts:194-201`; profile `automation-profiles.ts:106-118` | Pass |
+| `automationLoadWithinBackup` delegates to `powerAvailable` | source-verified | `automation-assets.ts:305-307` | Pass |
+| `powerAvailable`: no power seam → true; grid up → true; grid down → `generatorUsable && generatorKw * infrastructure factor >= load` | source-verified | `power-system.ts:268-277` | Pass |
+| `generatorUsable` requires autoTransfer, kW>0, fuel>0, healthy infrastructure, and a healthy transfer switch (or healthy infrastructure generator) | source-verified | `power-system.ts:165-191` | Pass |
+| `buy_automation kind=generator_auto_transfer` installs 20 kW / 200 L with auto transfer | source-verified | `automation-assets.ts:255-262`; `automation-profiles.ts:151-162`; `power-system.ts:571-600` | Pass |
+| Grid outage commands | source-verified | `report_grid_outage` handler `operations.ts:996-1042`; engine `power-system.ts:281-355` | Pass |
+| Outage nights burn generator fuel and post fuel cost once, then decrement remaining | source-verified | `power-system.ts:427-457`; `advancePowerNight` called at end of Night (`automation.ts:893`) | Pass |
+| Outage with no usable backup → rule execution `power_unavailable` and state unchanged for water | source-verified | `automation.ts:594-605,656-682,817-834` | Pass |
+| `get_power_status` exposes availability, generator kW/fuel, switch condition, low reserve alert, last executions | source-verified | `operations.ts:1045-1110` | Pass |
+| `get_automation_status` exposes total load, backup capacity, `loadWithinBackup` | source-verified | `operations.ts:974-979` | Pass |
+| Next enabling tool for power failure | source-verified | `automation.ts:677` (message names `buy_automation`); `lowGeneratorReserveAlert` carries `refuel_generator` (`power-system.ts:914-937`) | Partial — IC-07 for the irrigation notice |
+| Grid 2 kW draw has a cash energy cost | source-verified | no ledger caller for `installedAutomationLoadKw` when the grid is up | **Not billed — IC-11** |
 
 ## Trace
 
-1. **Load.** `src/farmbench/engine/automation-assets.ts#automationLoadKw` -> `src/farmbench/engine/power-system.ts#installedAutomationLoadKw` sums `AUTOMATION_POWER_KW[kind]` for assets with `conditionPct > 0`. One `irrigation_controller` = 2 kW; a `generator_auto_transfer` adds 0.
-2. **Supply.**
-   - `powerAvailable`: no power seam => `true`; `gridUp` => `true`; otherwise `generatorUsable && generatorKw * generatorInfrastructureFactor >= installedAutomationLoadKw`.
-   - `generatorUsable`: power seam present, `autoTransfer`, `generatorKw > 0`, `generatorFuelL > 0`, infrastructure factor > 0, and if a `generator_auto_transfer` asset exists at least one with condition > 0.
-3. **Alias.** `automationLoadWithinBackup(state)` is literally `powerAvailable(state)`; the two names never disagree.
-4. **Night gate.** The irrigation branch skips tuning without power, and skips the work order with `power_unavailable` plus a notice. Non-irrigation kinds emit `POWER_UNAVAILABLE`. Assets the outage pauses are published by `pausedAutomationAssetsForState` (serviced assets with a positive rated draw).
-5. **Outage clock.** `advancePowerNight` decrements `outageDaysRemaining`, burns `generatorNightFuelLitres` while carrying, posts diesel cost once, sets `gridUp` at zero, and emits `OUTAGE_FUEL_EXHAUSTED` with `refuel_generator` when fuel hits zero during a live outage.
-6. **Tool gap.** `report_grid_outage` (`operations.ts` order 79) reads `days`, `cause` and `extend`, but the committed provider schema `docs/reference/tools/operations-7.json` lists only `action, daysRemaining, head_count, hiveCount, nightMove, payForSandbags, verb, dry_run`. A schema-conforming call cannot pass `days`; `Number.NaN` reaches `reportGridOutage` and returns `VALIDATION_ERROR` (IC-H2).
-
-## Entity-specific checks from the prompt
-
-- `automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and `powerAvailable` gate 2 kW against grid or generator: yes.
-- A grid outage with insufficient backup returns `power_unavailable`: yes.
-- The agent can see the load and the next enabling tool (`buy_automation`, `service_automation`, `report_grid_outage`): load and status yes; `buy_automation`/`refuel_generator` appear in messages and the reserve alert; `report_grid_outage` is advertised but unusable with a day count (IC-H2).
+1. The profile row contributes `powerKw: 2`. `installedAutomationLoadKw` sums `AUTOMATION_POWER_KW[asset.kind]` for assets with `conditionPct > 0`, so a worn-out controller drops out of the load.
+2. At Night, `runNightAutomations` checks `powerAvailable(next) && automationLoadWithinBackup(next)` before running the controller’s tuning effect; the irrigation rule itself also checks `powerAvailable(next)` before creating a water order.
+3. With the grid up, `powerAvailable` returns true and no energy is charged (IC-11). With the grid down, `generatorUsable` + capacity must cover the full installed fleet load (2 kW for the controller, 20 kW from a `generator_auto_transfer` asset); otherwise the rule records `power_unavailable`, emits `IRRIGATION_POWER_UNAVAILABLE`, and no order is added.
+4. `advancePowerNight` runs after rule evaluation; a carried outage burns `generatorNightFuelLitres` and posts the fuel cost, decrementing `outageDaysRemaining`, `generatorFuelL`. `lowGeneratorReserveAlert` warms `get_power_status` and observation.
+5. `pausedAutomationAssetsForState` lists each serviced, demanding asset when `automationLoadWithinBackup` is false; `projectInfrastructureView` exposes it in observation (`observe-views.ts:3988,4187-4190`).
 
 ## Findings
 
-- **IC-H2** - `report_grid_outage` provider schema omits `days`, `cause` and `extend`.
+- **IC-07 (Low):** the irrigation branch's `IRRIGATION_POWER_UNAVAILABLE` notice and `power_unavailable` execution row do not carry a structured `enablingTool`; the message names `buy_automation` only. The non-irrigation branch emits `POWER_UNAVAILABLE` with `refuel_generator`.
+- **IC-11 (Low):** the 2 kW grid draw is not billed; only outage fuel is metered. "Power" for the controller is a backup-sizing gate, not a recurring electricity cost.
+- **IC-10 (Medium):** covering the outage requires a generator asset (`generator_auto_transfer`, 2,800,000¢) or an infrastructure generator; the opening farm has neither. After a `report_grid_outage`, the controller will not run until one is purchased/refuelled.
+
+## Regression scenarios
+
+- **Positive:** `report_grid_outage { days: 3 }` then buy a `generator_auto_transfer`: `powerAvailable` is true, the rule executes, and the generator burns fuel on each outage Night.
+- **Negative:** `report_grid_outage { days: 3 }` with the controller installed and no generator: the Night execution records `power_unavailable`, adds no work order, and emits `IRRIGATION_POWER_UNAVAILABLE`; `get_power_status` reports `available: false`.

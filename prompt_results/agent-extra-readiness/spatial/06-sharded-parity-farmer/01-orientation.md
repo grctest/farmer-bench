@@ -1,49 +1,36 @@
-# Stage 1 — Orientation
+# 01 — Orientation (which close path does `--seed 1` use?)
 
-**Lens / persona.** An AI agent runs a 365-day, four-phase season (`DAYS_PER_CROP_YEAR = 365`,
-`PHASES_PER_DAY = 4`, `TICKS_PER_CROP_YEAR = 1460`, `lat.md/core-primitives.md#Calendar`) and wants
-to know which Night-close path a run uses and whether it can vary worker count through tools.
+## Contract from the docs
 
-## What works (source-verified)
+- `lat.md/spatial-realism.md#Parallel determinism and caching` — "Sharded Night close must be bit-identical to the single-threaded reference." `nightCloseSync` is the `--workers=0` fallback; `nightCloseShardedInline` is the sharded path; `recombineNightClose` is the shared sorted-merge recombination.
+- `lat.md/spatial-internals.md#Shards and reference close` — `planGridShards`/`planHerdShards` build deterministic shards; `referenceNightClose` is "the single-threaded truth"; `hashF32` hashes results for parity checks; "no threaded fan-out lives in `engine/` — it is in `scripts/bench/parallel-workers.ts`".
+- `lat.md/validity.md#Nightly harness` — the nightly harness does **not** gate grid parity ("The grid night-close parity figure is a bench-only comparison and is not one of these gates; see [[validity#Performance profile evidence]]").
+- `lat.md/validity.md#Performance profile evidence` — `runPerformanceProfile` runs sync vs sharded at shard counts 1/2/4/8, publishes a digest per count, and the parity verdict is a release-gate input.
 
-- The default fixed seed is `'1'`: `src/farmbench/settings.ts#resolveSeed` returns the fallback
-  `'1'` in `seedMode: 'fixed'` (documented in `lat.md/public-api.md#Settings`). So a `--seed 1`
-  run is the reproducible baseline — but **the parity harness does not use it**.
-- `src/farmbench/validity/performance.ts#runPerformanceProfile` (line 521) builds its own run with
-  the hardcoded seed `'performance-profile'` and uses a fixed synthetic input
-  (`syntheticNightCloseInput`, lines 489–508: one raster of 1024 values `((i % 17)+1)/17`,
-  `layers: 1`, a 128-head herd). It accepts only `{ samples, warmupSamples }` (line 516) — there
-  is **no seed or worker-count parameter** on the public profile surface.
-- `lat.md/cli-and-operations.md#Command surface` (line 17) documents four value-less run switches,
-  including `--shard-parity`. Source chain is live:
-  `src/farmbench/cli/args.ts:150` (`switchFlag('--shard-parity','shardParityCheckEnabled')`) →
-  `src/farmbench/cli/commands/run.ts:86,189-190` (`strictFlags`) →
-  `src/farmbench/engine/facade.ts:178-179` (`CreateRunOptions`) →
-  `src/farmbench/engine/run-config.ts:272-273` (stamps `shardParityCheckEnabled` only when true) →
-  `src/farmbench/engine/spatial/grid-tick.ts:1586-1588` → notice emission at `:1631-1639`.
-- No tool in `src/farmbench/tools/**` declares a worker-count or shard-count argument. The only
-  matches for `workers` in that tree are labour records (`state.labour.workers`), not thread
-  counts (grep of `workerCount|shardCount|shard_count|workers` under `src/farmbench/tools`).
+## What the current source actually does under `--seed 1`
 
-## What is broken or missing for an agent
+1. The default run config leaves `shardParityCheckEnabled` unset. `shardParityCheckEnabledFor(config)` returns `config?.shardParityCheckEnabled === true` (`src/farmbench/engine/run-config.ts:354`), so `applyGridTickToState` (`src/farmbench/engine/spatial/grid-tick.ts:1577`) never enters `if (shardParityCheckEnabled)` (`grid-tick.ts:1638`).
+2. The live Night close for a seed-1 season is therefore **`closeDayCell`** in `src/farmbench/engine/spatial/kernels.ts` (called from the tick in `grid-tick.ts`), which is single-threaded and has no sharded counterpart. Neither `nightCloseSync` nor `nightCloseShardedInline` is part of the live Night close.
+3. The only season-time path that touches either helper is the **opt-in** notice `shardParityNoticeForEntry` (`grid-tick.ts:1524`), enabled only by `farmbench run --shard-parity` (`src/farmbench/cli/args.ts:150` → `src/farmbench/cli/commands/run.ts:201` → `createRun({ shardParityCheckEnabled: true })`).
+4. There is **no tool that varies worker count** and no tool that exposes parity. `availableTools(session)` returned 520 tool names for a seed-1 session; the only names matching `worker|shard|parity|thread` are the farm-labour tools `hire_worker`, `promote_worker`, `set_worker_schedule`, `fire_worker`, `coach_worker`, `warn_worker`, `get_worker_performance`, `get_worker_exposure`, `set_workers_comp`, `train_worker` (probe 02, below).
+5. `get_grid_status` (`src/farmbench/tools/registry/grid.ts:139`) publishes geometry, `liveChecksum`, LOD and cache telemetry, and work-order coverage — **no parity field** (probe 05).
 
-- **The agent cannot select a worker count through the tool surface.** The only knobs are an
-  operator CLI flag (`--shard-parity`, which selects a *fixed* 4-shard notice) and bench flags
-  (`scripts/bench/parallel-bench.ts:121` `--workers 0,1,2,4,8`). A provider driving `invokeTool`
-  never touches either. This is consistent with `lat.md/validity.md#Performance profile evidence`
-  ("no worker-count knob on the public tool surface").
-- **`--seed 1` does not feed the parity verdict.** The harness input and seed are hardcoded, so a
-  fixed-seed run and the parity result are decoupled. An agent cannot reproduce the published
-  parity case *for its own run* from the tool surface.
+## Runtime evidence (`--seed 1`)
 
-## How to fix
+`probes/probe-02-runner-reachability.seed1.ts` → `probes/probe-02-runner-reachability.seed1.out`:
 
-- If the benchmark intends agents to observe per-run parity, expose a read-only tool (e.g.
-  `get_grid_shard_parity`) that returns the notice metadata for the current run, rather than
-  requiring an operator CLI flag. Keep it advisory and label the fixed shard count.
-- Document explicitly in the tool/README surface that `--seed 1` controls simulation only; the
-  parity harness is seed-independent by construction.
+- Default seed-1 run, one `endPhase`: `notices=0`, `GRID_SHARD_PARITY notices=0`, `stateHash=a0803e0b…`.
+- Opt-in `shardParityCheckEnabled: true` seed-1 run, one `endPhase`: exactly one `GRID_SHARD_PARITY` notice on `F-001`, `day=1`, `phase=morning`, `shardCount=4`, `syncValue === shardedValue === 1.4939655844626594`, `bitIdentical=true`, `checksumIdentical=true`.
+- Public tool surface: 520 tools; no worker-count/shard/parity tool (only farm labour "worker" tools).
 
-## Evidence
+## What works / what is broken for an AI agent
 
-source-verified (file/symbol + caller chain above). No runtime probe executed.
+- **Works:** the opt-in notice is wired end-to-end and is reachable by an operator through `farmbench run --shard-parity`; it is deterministic and deduplicated per field (`NOTICE-GRID-SHARD-PARITY-<fieldId>`).
+- **Broken / missing for an agent:** an agent playing a seed-1 season through the dispatcher gets **no parity signal at all** — the flag is CLI/run-config only, there is no `set_*`/read tool, and `get_grid_status` omits it. The "parity check" is also only a notice: it is recorded in `notices`, not in any scored or settled field.
+- **Important scope note:** the comparison the notice performs is **not** the live Night close. `shardParityNoticeForEntry` feeds `LAYER_NAMES.map(name => entry.field.layers[name])` — 18 *per-layer* rasters of length `grid.cells` — with `layers: LAYER_NAMES.length` (18). `gridShardSum` strides by `layers` and reads `raster[i], raster[i+1], raster[i+2]` (`kernels.ts:27`), so the notice sums a 3-neighbour window at stride 18 over each single-layer raster, visiting ~1/18 of the cells. See `03` and `findings-and-fixes.md` F4.
+
+## Fix
+
+- Expose parity as a read-only field in `get_grid_status` (e.g. `grid.shardParity: {shardCount, syncValue, shardedValue, bitIdentical, checksumIdentical}`) and add a read tool (`get_shard_parity`) that computes it on demand, so an agent can actually observe the guarantee it is graded against.
+- Either make the live Night close sharding-aware or stop describing the notice as "Night close parity": label it "reduction parity (synthetic input)" in the notice message.
+- Fix the notice input shape: pass the per-layer rasters at `layers: 1` (or pass one interleaved raster per field with `layers = LAYER_NAMES.length`), so the sampled reduction matches the kernel contract.

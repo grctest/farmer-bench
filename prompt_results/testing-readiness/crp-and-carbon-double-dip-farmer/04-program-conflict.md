@@ -1,32 +1,66 @@
-# Stage 4 - Program conflict
+# 04 — Program conflict on stacked enrolment
 
-Test question: is stacked enrolment rejected as `PROGRAM_CONFLICT` where documented, and does the agent see the permanence obligation before enrolling?
+## Scope
 
-Verdict: **PASS** (with F-27-03 as a Low dead-helper note).
+Stacked enrolment must be rejected as `PROGRAM_CONFLICT` where documented (CRP vs ARC/PLC/EQIP; one ecosystem claim per field-year; CRP vs ecosystem).
 
-## Evidence matrix
+## Docs
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Pairwise conflict table | `src/farmbench/engine/programs.ts#programStackingConflict` (78-105): identical ids conflict; ARC vs PLC on the same crop conflict; crp conflicts with eqip, arc and plc | source-verified |
-| All-pairs check | `#programStackingAllowed` (108-115) | source-verified |
-| Approval combines eligibility, funds and no stacking conflict | `#programApproved` (29-35) | source-verified |
-| `programApproved` has no caller in `src/farmbench` | `grep programApproved(` returns only the definition | source-verified |
-| Live conflict rejection at CRP enrolment | `src/farmbench/tools/registry/leases.ts#enroll_crp` 2198-2216 -> `PROGRAM_CONFLICT` | source-verified |
-| Live conflict rejection on extended programs | `programs.ts#evaluateExtendedProgram` 603-612 -> `PROGRAM_CONFLICT` | source-verified |
-| CRP blocks ecosystem claims | `programs.ts#crpConservationConflict` (265-284), used at ecosystem enroll (`advanced-systems.ts` 2089-2104), verify (2236-2252), settle (2319-2335) and inside verification (`ecosystem-markets.ts` 694-703) | source-verified |
-| Ecosystem stacking conflicts | `ecosystem-markets.ts#ecosystemStackingConflict` (324-335) and `#ecosystemEnrollmentDuplicate` (338-351) | source-verified |
-| Permanence terms are on the record at enrolment | `ecosystemEnrollmentRecord` line 225 (`permanenceYears = min(program permanence, contractYears)`), returned by the enroll tool (2182-2189) and priced as pending clawback by `get_ecosystem_markets` (327-330) | source-verified |
-| Observation slice shows ecosystem records | `observe-views.ts` 1803-1821: id, programId, status, creditsIssued, enabling tool - no permanence field | source-verified |
+- `lat.md/information-programs.md#Programs` — `programStackingConflict` enforces exclusivity; `PROGRAM_CONFLICT` result code; `crp:<parcelId>` markers.
+- `lat.md/marketing-channels.md#Ecosystem markets` — `ecosystemStackingConflict` and `ecosystemEnrollmentDuplicate` guard one claim per field-year and one enrollment per program-field-year.
 
-## Trace
+## Source anchors
 
-Stacked enrolment: an agent already holding `crp:P-1` calls `enroll_crp` for another parcel that conflicts? CRP keys are per parcel, so a second CRP parcel does not conflict with the first. It calls `apply_grant {program_id: 'eqip'}` while CRP is active: `evaluateExtendedProgram` sees the active CRP id and rejects `PROGRAM_CONFLICT`. It calls `enroll_crp` while an ARC election is active: `programStackingConflict('arc_plc:ARC:<crop>', 'crp:P-1')` normalises to `arc:crp`, in the conflict set, so `PROGRAM_CONFLICT`.
+- `src/farmbench/engine/programs.ts#programStackingConflict` (~78), `#programStackingAllowed` (~110), `#programApproved` (~29)
+- `src/farmbench/engine/programs.ts#crpConservationConflict` (~265)
+- `src/farmbench/engine/ecosystem-markets.ts#ecosystemStackingConflict` (~398), `#ecosystemEnrollmentDuplicate` (~412), `#ecosystemEnrollmentGuards` (~433)
+- `src/farmbench/tools/registry/leases.ts#enroll_crp` (~2456)
+- `src/farmbench/tools/registry/programs.ts#enroll_ecosystem_market_season` (~1518)
+- `src/farmbench/tools/registry/advanced-systems.ts#enroll_ecosystem_market` (~2089)
+- `src/farmbench/tools/registry/programs.ts#apply_grant` (order ~505)
 
-Ecosystem on CRP: `enroll_ecosystem_market` on a field of a CRP parcel returns `PROGRAM_CONFLICT` with `conflictsWith: crp:<parcel>`; the same guard blocks verify and settle, and the verification path re-checks it.
+## Runtime probe — CRP then ecosystem (rejected)
 
-Permanence visibility: at enrolment the record returned includes `permanenceYears` and `endsYearIndex`; `get_ecosystem_markets` reports `pendingClawbackCents` (zero until verified, then the doubled amount). The general observation slice omits permanence, so the disclosure is in the tool responses rather than the briefing.
+Seed `1`:
 
-## Finding
+1. `buy_land crp_ready_strip_35` → `OK`, field `F-002`.
+2. `file_acreage_report corn 35` → `OK`.
+3. `enroll_crp {parcelId:'crp_ready_strip_35'}` → `OK`, `crp:crp_ready_strip_35` in `programsState.applications`.
+4. `enroll_ecosystem_market_season {programId:'eco-carbon-cover', fieldId:'F-002', cropId:'corn', practice:'cover_crop', acres:35}` → **`PROGRAM_CONFLICT`** with `conflictsWith: 'crp:crp_ready_strip_35'`.
 
-F-27-03 (Low): `programApproved` is exported and documented but has no live caller; conflict enforcement is implemented at the two tool boundaries instead. This is a documentation/dead-code sync issue, not a bypass. Detail in `findings-and-fixes.md`.
+The documented `crpConservationConflict` guard fires on the ecosystem enrollment path.
+
+## Runtime probe — ecosystem then CRP (accepted)
+
+Seed `1`:
+
+1. `buy_land crp_ready_strip_35` → `OK`, field `F-002`.
+2. `file_acreage_report corn 35` → `OK`.
+3. `enroll_ecosystem_market {programId:'eco-carbon-cover', fieldId:'F-002', practice:'cover_crop', acres:35, cropId:'corn'}` → **`OK`**, record `ECO-0-1-1` (status `enrolled`).
+4. `enroll_crp {parcelId:'crp_ready_strip_35'}` → **`OK`** — `programsState.applications` now contains `crp:crp_ready_strip_35` while `ECO-0-1-1` remains `enrolled` on the same field-year.
+
+**Finding:** the conflict guard is one-directional. `enroll_crp` checks only `programsState.applications` via `programStackingConflict`; it never reads `state.ecosystemMarkets.records`. The ecosystem verify/settle paths will later return `PROGRAM_CONFLICT` for the record, but the CRP enrolment and its October rental remain live, and the registry fee is already sunk.
+
+## Runtime probe — engine stacking helpers
+
+`programApproved` (engine-probed):
+
+| Input | Result |
+|---|---|
+| eligible true, funds > 0, `stackingConflict: false` | `true` |
+| eligible true, funds > 0, `stackingConflict: true` | `false` |
+| eligible false | `false` |
+| fundsRemainingPct 0 | `false` |
+
+`programStackingConflict` (engine-probed): `crp:p1` vs `eqip:cov` → `true`; `crp:p1` vs `arc_plc:ARC:corn` → `true`; `crp:p1` vs `crp:p2` → `true`; `crp:p1` vs `cost_share:eqip:corn` → `false`; `programStackingAllowed(['crp:p1','arc_plc:ARC:corn'])` → `false`.
+
+## Expected rejections also observed
+
+- `enroll_crp` on a parcel not marked `program_eligible` → `VALIDATION_ERROR` with `rejectionCode: PARCEL_NOT_PROGRAM_ELIGIBLE` (source-verified guard).
+- `enroll_crp` without a timely acreage report → `MISSING_ACREAGE_REPORT`.
+- `enroll_ecosystem_market_season` without filed evidence → `FIELD_PRACTICE_INELIGIBLE` (`no_filed_practice`, `missing_practice_action`).
+
+## Status
+
+- Evidence class: `runtime-probed`, `source-verified`
+- Outcome: **partial** — documented conflicts fire in one direction; CRP-after-ecosystem is an unguarded path (`PROGRAM_CONFLICT` not raised).

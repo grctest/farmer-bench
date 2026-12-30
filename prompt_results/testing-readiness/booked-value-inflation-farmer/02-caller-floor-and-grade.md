@@ -1,44 +1,67 @@
-# Surface 2 - caller floor and grade
+# Caller floor rejection and grade discounts
 
-Design: `lat.md/design-decisions.md#Gameability resistance` - caller-supplied economics
-never mint cash; `lat.md/crops.md#Engine-authoritative settlement` - caller values are
-rejected and echoed in `ignoredArgs`.
+## Scope
 
-## Authorities
+1. A caller floor above the quote must be ignored or echoed in `ignoredArgs`,
+   never posted.
+2. `CANONICAL_GRADE_DISCOUNTS` must be applied from state, not from a caller
+   label.
 
-- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (line 221) is the closed list
-  of price-like keys that are never read: `priceCents`, `price`, `price_cents`,
-  `priceCentsPerUnit`, `price_per_unit`, `salePriceCents`, `valueCents`, `value_cents`,
-  `lotValueCents`, `premiumCents`, `premiumCentsPerUnit`, `underlyingPriceCents`,
-  `markCents`, `markValueCents`.
-- `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` (line 84) is the
-  single identity-checked table; `market-sale-paths.ts#GRADE_DISCOUNTS` (line 367) is the
-  same object. Runtime probe: `CANONICAL_GRADE_DISCOUNTS === GRADE_DISCOUNTS` is true.
-- The grade a sale prices is the persisted lot grade. Flower outlets use
-  `persistedFlowerSaleGrade` (`flowers.md#Markets and settlement`); specialty uses the
-  lot grade (`markets-specialty.ts:1255-1262`); spot uses `effectiveGradeForLot`.
+## Design and code anchors
 
-## Runtime probe (real play session, seed 1)
+- `lat.md/design-decisions.md#Gameability resistance` — caller-supplied
+  economics never mint cash.
+- `lat.md/marketing-channels.md#Elevator and freight` — the live grade discount
+  is the rate-based `gradeDiscountFromPriceCents`.
+- `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` — the single
+  table; `grade-discounts.ts#GRADE_DISCOUNTS` and the `market-sale-paths.ts`
+  re-export are the exact same object.
+- `src/farmbench/engine/elevator.ts` re-exports `CANONICAL_GRADE_DISCOUNTS` and
+  reads `gradeDiscountResolution`.
+- `src/farmbench/runner/dispatcher.ts#invokeTool` — echoes rejected price args
+  into `ignoredArgs` when the handler does not report them.
 
-`play` -> `sell_bulk_lot {inventoryLotId:'L-002', qty:100, priceCentsPerUnit:999999}`:
+## Evidence class
 
-```json
-{"ok":true,"code":"OK","data":{"inventoryLotId":"L-002","productId":"layer-ration",
- "quantityKg":100,"revenueCents":3800,"ignoredArgs":["priceCentsPerUnit"]}}
-```
+`runtime-probed` (seed `1`) and `source-verified`.
 
-The caller price was echoed, not applied: 100 kg x 38 c/kg catalog price = 3,800.
-`src/farmbench/tools/registry/manure.ts#sellBulkLot` (line 129) prices only from
-`product.base_price.amount_cents`.
+## Caller floor rejection observations
 
-At the specialty outlet, caller keys `priceCentsPerUnit`, `discountCents`, `passedSpec`,
-`ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`,
-`isolationDistanceM`, `grade`, `variety` and `varietyApproved` are all echoed in
-`ignoredArgs` (`markets-specialty.ts:1319-1374`). A caller discount is clamped to
-40 cents/bu (`specialty-contracts.ts:187-199`).
+| Outlet | Forged args | Result | `ignoredArgs` | Cash moved |
+|---|---|---|---|---|
+| `sell_spot` | `priceCents`, `valueCents` | `INVALID_SALE`, `rejectionCode: CALLER_PRICING_IGNORED` | `["priceCents","valueCents"]` | 0 |
+| `settle_elevator` | `priceCentsPerBu`, `valueCents` | `OK`, priced at 460 c/bu | `["priceCentsPerBu","valueCents"]` | 46,000 (engine price) |
+| `sell_direct` | `priceCents`, `valueCents` | `OK`, priced at 511 c/bu | `["priceCents","valueCents","grade"]` | 46,600 (46,000 + premium − labour) |
+
+Unknown floor aliases (`minPriceCents`, `floorCents`) fail closed at the schema
+boundary with `VALIDATION_ERROR` "must NOT have additional properties". No
+listed floor argument was ever posted.
+
+## Grade discount observations
+
+- `CANONICAL_GRADE_DISCOUNTS` is the exact same object as `GRADE_DISCOUNTS`
+  (`===` check true); `qualityAdjustedPriceCents(500, X)` returned 500 (`US No. 1`),
+  490 (`US No. 2`), 425 (`sample`, −15%), 475 (unknown grade, default −5%).
+- Sample-grade lot (state grade `sample`) sold via `sell_spot` with caller
+  `grade: "US No. 1"`: tool applied `grade: "sample"`, effective price 391,
+  gross 39,100 c. The caller label did not upgrade the grade.
+- Same lot via `settle_elevator` with caller `grade: "US No. 1"`: applied
+  `grade: "sample"`, price 391, revenue 39,100 c.
+- Same lot via `sell_direct` with caller `grade: "US No. 1"`: applied
+  `grade: "sample"`, reported `ignoredArgs: ["grade"]`, revenue 39,100 c.
+- `lotQualityPricingInputs` carries persisted moisture/DON/bruise evidence into
+  `settledLotPriceCents`; the persisted crop-quality refusal matrix runs before
+  any ticket is built, so a caller label cannot clear a refusal.
 
 ## Verdict
 
-Caller floors and grade labels have no settlement authority. There is no separate
-"counterparty floor" argument on the sale tools; the floor-shaped inputs are the lot's
-booked value and the state-derived standing, both covered elsewhere.
+**Pass.** Caller price floors are rejected or echoed, never posted. Grade haircuts
+come from the single canonical table, driven by persisted lot state; a caller
+grade label never wins.
+
+### Observability note (low severity)
+
+`sell_spot` and `settle_elevator` do not echo an ignored caller `grade` label in
+their `ignoredArgs` (only `sell_direct` does). The grade still comes from state.
+See [findings-and-fixes.md](findings-and-fixes.md) F1.
+

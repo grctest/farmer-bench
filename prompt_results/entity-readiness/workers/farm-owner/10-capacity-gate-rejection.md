@@ -1,41 +1,33 @@
-# Stage 10 - Capacity and gate rejection
+# 10 — Capacity and gate rejection
 
-Verdict: **Partial** (fatigue and availability gates are real; the daily-hour gate is partial and the capacity readout can overstate free slots).
+**Stage verdict: partially functional.**
 
-Fixed context: seed `farmbench`, ruleset `standard`, opening `standard`, horizon 365 days / 1460 ticks.
+## Trace
+
+| Step | Evidence | Evidence class |
+|---|---|---|
+| Owner daily cap gate | `activate_work_order`: `ownerHoursAfterBinding > 12` → `OWNER_HOURS_EXCEEDED` (`registry-work-order-activation.ts:348-361`), no state change (returns `state` unchanged) | source-verified |
+| Owner fatigue gate | activation: `fatigue >= 90 || ownerWellbeingScore < 30` → `OPERATOR_EXHAUSTED` (`:341-345`); scheduler dispatch: `fatigue >= 90` pauses active order (`scheduler/index.ts:868-899`) | source-verified |
+| Per-tick cap re-check | **absent** for interactive phases; owner hours accrue 2 h per active order per phase tick regardless of the 12 h cap (`labor-system.ts:610-620`, `:419-422`) | source-verified (F-05) |
+| Hired worker gate | `operatorQualifiedForOperation` uses `workerAvailable` and `workerWithinDailyShiftCap` (`scheduler/index.ts:306-317`); `assign_task` rejects injured/ill/exhausted (`registry/labor.ts:1180-1200`) | source-verified |
+| Unavailable hires can't be bound | same; `delegate_work_order` rejects injury/illness/fatigue via `operatorQualifiedForOperation` callback and `delegateWorkOrder` pre-check | source-verified |
+| Queued work retry/reassign | queued order stays queued with `queuedReason: phase_capacity` + `enablingTool: end_phase` (`registry-work-order-activation.ts:1160-1175`); `delegate_work_order` rebinds; resume rejected with `OPERATOR_EXHAUSTED` (`registry/scheduler.ts:1370-1395`) | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
-|---|---|---|---|
-| The owner's daily work-hour limit does not silently overbook work | source-verified | Activation refuses at >12 h (`registry-work-order-activation.ts` 302-315); day-phase auto-dispatch has no owner cap (`scheduler/index.ts` 1984-1994); Night band 18 h; proxy hours undercount real dispatch (Stage 4) | Does **not** hold: overbooking is possible (OWN-03). |
-| Fatigue gates prevent work at exhaustion | source-verified | `operatorQualifiedForOperation` owner branch (283) fatigue >= 90 -> false; dispatch pauses active owner order at (853-869); activation refuses `OPERATOR_EXHAUSTED` at wellbeing score < 30 or fatigue >= 90 (285-301) | Holds. |
-| Unavailable hired workers cannot take assignments | source-verified | `availableOperatorIds` filters `workerAvailable` (2001-2007); `operatorQualifiedForOperation` (309-317); `assign_task` (1182-1195); `delegate_work_order` (852-858); milking ready list (1370-1378) | Holds. |
-| An exhausted owner still occupies a crew slot in the readout | source-verified | `capacity.ts#crewSlotsAfterReserves` (751-759) returns `slots = effectiveCrew` when `crewHours > 0`; `crew = 1 + employed` (389); the owner is filtered out of dispatch only later (OWN-11). | Readout overstates by one. |
-| Queued work keeps a safe retry/reassignment path | source-verified | `CAPACITY_SHORTFALL` notice names `hire_contractor` (1393-1400); paused orders carry `resumeConditions` and auto-cancel at 21 days (`carry-over.ts`); activation capacity pressure returns `OK` with `queuedReason` and `enablingTool: end_phase` (1046-1061) | Holds. |
-| Rejection codes are specific and non-destructive | source-verified | `OWNER_HOURS_EXCEEDED`, `OPERATOR_EXHAUSTED`, `OPERATOR_BUSY`, `MACHINE_BUSY`, `DAILY_HOURS_EXCEEDED`, `HEADCOUNT_EXCEEDED`, `SPAN_EXCEEDED`, `WORKER_ID_RESERVED` | Holds (though some are unreachable, OWN-09). |
+| Gate | Present? | Source |
+|---|---|---|
+| Exposed | yes — `activate_work_order`, `delegate_work_order`, `assign_task` | `TOOL_REGISTRY` |
+| Reachable | yes — rejections returned with specific codes | source-verified |
+| Executed | yes — rejections are non-destructive (state unchanged) | source-verified |
+| Effective | partial — no per-tick 12h owner enforcement; herd_work bypass (F-06) | source-verified |
+| Observable | yes — `projectedHours`, `maxHoursPerDay`, `enablingTool: end_day` / `rest_worker` | `registry-work-order-activation.ts:352-361` |
+| Settled / durable | yes — `workedHoursToday` invariant remains bounded | `invariants-extra.ts:3185-3188` |
+| Repeatable | not re-probed | — |
 
-## Complete trace
+## Gaps
 
-| Layer | Exact symbol | Detail | Status |
-|---|---|---|---|
-| Tool/schema | `activate_work_order`, `get_action_capacity`, `delegate_work_order`, `assign_task` | Validate and queue | Exposed |
-| Availability predicate | `operatorQualifiedForOperation`, `availableOperatorIds`, `workerAvailable`, `workerWithinDailyShiftCap`, `ownerHoursAfterBinding` | Several authorities | Partial |
-| Handler | activation owner cap (302-315); `OPERATOR_BUSY` (1036-1038); capacity queue (1042-1062) | Specific codes | Executed |
-| Engine mutation | order status `queued/active/paused`, operator bindings | Recoverable | Executed |
-| Scheduler/Night caller | dispatch loop, resume loop, breakdown recovery (1868-1969) | Real | Executed |
-| Persisted state/invariants | bound operator/machine uniqueness (`invariants.ts` hub), pause stamps | Durable | Holds |
-| Observation | `get_action_capacity` (ownerHours, crew, schedulableCrew), work-order alerts, `CAPACITY_SHORTFALL` | Mostly complete | Observable |
-| Ledger/NAV | fuel/wear costs post on progress; owner labour 0 | Owner unpriced | Settled |
-| Evidence class | source-verified; runtime not re-probed | | |
-
-## Findings
-
-- OWN-03 (High): no owner 12 h cap on auto-dispatch in day phases; 18 h at Night.
-- OWN-10 (Medium): `ownerHoursAfterBinding` adds 1 after counting all operator-holding orders, so resuming a `paused_operator` order projects 2 h too many and can wrongly refuse `OWNER_HOURS_EXCEEDED`.
-- OWN-11 (Medium): an exhausted owner still counts in `schedulableCrew`/`crew`, so `get_action_capacity` can claim a slot dispatch cannot use.
-
-## Positive/negative gate sketch (proposed, not run)
-
-- Positive: owner at fatigue 95, no hands, one queued order -> `OPERATOR_EXHAUSTED` on the owner, order stays queued; `schedulableCrew` should read 0 (currently 1).
-- Negative: owner at fatigue 20, 6 h used -> a 2 h order binds and hours advance once.
+- **F-04 (Medium)** / **F-05 (Medium):** shared seam excludes owner; split caps; no per-tick
+  cap.
+- **F-06 (Medium):** herd_work bypass.
+- **F-14 (Low):** `delegateWorkOrder` relies on the optional callback for time-off/shift cap.

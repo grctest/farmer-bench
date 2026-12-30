@@ -20,6 +20,7 @@ import type { FarmState } from '../../engine/state/types.ts';
 import {
   type FieldWeatherProfile,
   fieldWeather,
+  fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   weatherForRunDay,
 } from '../../engine/weather.ts';
@@ -302,6 +303,11 @@ export function soilTestSamplingConditions(
 ) {
   const currentAbsoluteDay = state.clock.yearIndex * 365 + state.clock.day - 1;
   const firstHistoryDay = Math.max(0, currentAbsoluteDay - 7);
+  const samplingField = state.fields.find((field) => field.id === fieldId);
+  const samplingProfile =
+    samplingField === undefined
+      ? undefined
+      : fieldWeatherProfileForField(samplingField);
   let precipitationPastSevenDaysMm = 0;
   for (
     let absoluteDay = firstHistoryDay;
@@ -319,6 +325,7 @@ export function soilTestSamplingConditions(
       seed,
       fieldId,
       day,
+      samplingProfile,
     ).precipMm;
   }
   const daysSinceFertilizerApplication = state.workOrders

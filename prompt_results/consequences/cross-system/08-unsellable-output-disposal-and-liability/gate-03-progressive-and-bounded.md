@@ -1,45 +1,42 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-**Verdict: Partially functional.** Spill liability and disposal compounding are progressive, integer-cent and capped. Notice fines are bounded but unreachable; the waste inspection's standing hit is not applied; the waste dead-stock deadline ignores herd severity.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Partial.** Decay, dead-stock compounding and capped spill accrual are bounded and integer-cents; the notice-to-comply progression is unreachable and the spill liability is double-charged by two Night hooks.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | Same tools as gate 2; the progressive paths are Night-owned (`advanceWasteNightTick`, `disposalCompoundingNight`). Night is non-interactive, so the trigger is the persisted state, not a new call. |
-| Registration/availability predicate | Night passes run unconditionally when their seam exists: waste requires `extendedSystems.waste`; compounding runs every Night (see gap G-08-08). |
-| Handler | `operationsToolEntries` creates the state the Night readers consume. |
-| Engine mutation | `wasteNightLiabilityAccrualCents` computes `max(0, min(cap, liability - alreadyPosted))`; `advanceWasteNightTick` persists `alreadyPosted + accrual`; `disposalCompoundCharge` computes `min(30_000, round(1_500 * 1.5^lateDays))` and outbreak probability `min(0.25, 0.03 * lateDays)`; `noticeFineCents` computes `daysLate * 500`. |
-| Scheduler/Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` -> `advanceWasteNightTick`; `src/farmbench/engine/finance-system.ts#createFinanceSystem` -> `disposalCompoundingNight`. |
-| Persisted state | `programsState.funds[waste_liability_posted:<spillId>]` (cumulative posted cents, not year-scoped), per-tick application stamps, `disposalCompoundedMovementIds` (`<settlementKey>@<clockOrdinal>`), ledger postings with once keys. |
-| Observation/alert | `SPILL_PENALTY` notice reports accrual, posted total, threshold and per-tick cap; `DISPOSAL_COMPOUND` notice; `WASTE_INSPECTION` notice; observation tail carries all. |
-| Recovery action | `contain_spill` stops further accrual; timely disposal stops compounding; `activate_pollution_rider` reduces liability. |
-| Buyer/disposal gate | Not directly; the liabilities flow to cash/NAV and can trigger bankruptcy through `bankruptcyReason`. |
-| Ledger/NAV settlement | `fines` debit / `cash` credit for spill accrual; `payOrAccrue` (`fines`, cash, `accounts_payable`) for compounding; `utilities` debit / `cash` credit for duties; NAV liabilities include `accounts_payable`. |
-| Exact source symbol | `src/farmbench/engine/waste-system.ts#wasteNightLiabilityAccrualCents`, `#WASTE_NIGHT_LIABILITY_CAP_CENTS`, `#wasteLiabilityStamp`, `#wasteLiabilityPostedKey`, `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`, `#disposalCompoundCharge`, `#DISPOSAL_COMPOUND_CAP_CENTS`. |
-| Evidence class | source-verified. |
+| Public tool / action | `record_spill` (community/operations); `manage_predation action=dispose`; `advance_one_day` / `end_day` advance the maintaining clocks |
+| Engine mutation | `advanceDisposalCompounding` (disposal compounding), `advancePredationNight` (uncollected carcass factor), `advanceWasteNightTick` (spill accrual, collection miss, inspection), `advanceWasteInspectionNight` (automation spill liability) |
+| Scheduler / Night caller | `finance/lifecycle-night.ts#disposalCompoundingNight`; `finance/lending-night.ts`; `scheduler/index.ts` → `runNightAutomations` |
+| Persisted state | `extendedSystems.waste.spills[].containedAt`; `programsState.funds[wasteLiabilityPostedKey]`; `programsState.applications` markers; `extendedSystems.disposalCompoundedMovementIds`; `herd.disease`; `herd.care.recentTasks` |
+| Observation / alert | `SPILL_PENALTY` notice names `accrual`, `postCents`, threshold, `WASTE_NIGHT_LIABILITY_CAP_CENTS`; `DISPOSAL_COMPOUND` notice names days late; `WASTE_INSPECTION` notice names missed count and liability |
+| Recovery action | `contain_spill` clears the accrual (sets `containedAt`); `manage_predation action=dispose` stops the disposal-compounding clock |
+| Buyer / disposal gate | n/a (progressive-cost gate) |
+| Ledger / NAV settlement | `fines` debited, `cash` credited (payOrAccrue splits cash/payable for livestock compounding); integer-cent arithmetic |
+| Exact symbol | `waste-system.ts#wasteNightLiabilityAccrualCents`, `#WASTE_NIGHT_LIABILITY_CAP_CENTS`, `#noticeToComplyPassed`, `#noticeFineCents`, `#deadStockDeadlineHours`, `#deadStockConditionSeverity`; `livestock-husbandry.ts#disposalCompoundCharge`, `#DISPOSAL_COMPOUND_CAP_CENTS`; `predation.ts#advancePredationNight` |
 
-## Boundedness evidence
+## Bounded and integer-cents behaviour
 
-| Quantity | Bound | Source |
-|---|---|---|
-| Spill liability per spill per Night | `min(50_000, pollution liability - already posted)` | `#WASTE_NIGHT_LIABILITY_CAP_CENTS`, `#wasteNightLiabilityAccrualCents` |
-| Cumulative spill liability | Full `spillSize * 500` (or less with rider), accrued across Nights | `#wasteLiabilityPostedKey` + `funds[postedKey]` |
-| Disposal compounding per herd per Night | `min(30_000, 1_500 * 1.5^late)` | `#DISPOSAL_COMPOUND_CAP_CENTS` |
-| Disposal outbreak probability | `min(0.25, 0.03 * lateDays)` | `#DISPOSAL_COMPOUND_OUTBREAK_CAP` |
-| Notice fine | `daysLate * 500` | `#NOTICE_TO_COMPLY_DAILY_FINE_CENTS` |
-| Waste duty | fixed per-kind table 1_500..350_000 | `DUTY_COST_CENTS` in `waste-system.ts` |
+- Spill liability is computed as `spillSize × WASTE_SPILL_BASE_PENALTY_CENTS` (500c) and posted in whole cents; `wasteNightLiabilityAccrualCents` floors at zero and caps at `WASTE_NIGHT_LIABILITY_CAP_CENTS` (50,000c) per tick, netting any active pollution rider `capCents` and the already-posted amount from `wasteLiabilityPostedKey`.
+- Disposal compounding grows by `1.5 ** daysLate` from 1,500c, capped at `DISPOSAL_COMPOUND_CAP_CENTS` (30,000c); outbreak probability is capped at 0.25.
+- `deadStockDeadlineHours` interpolates `DEAD_STOCK_DEADLINE_MIN_HOURS` (24) → `_MAX_HOURS` (72) from `deadStockConditionSeverity`.
 
-All amounts are rounded integer cents, and each Night posting is once-keyed.
+## Gaps / defects
 
-## Gaps
+1. **Notice-to-comply cannot advance.** No producer emits `NOTICE_TO_COMPLY`, so `noticeFineCents` is unreachable. The 14-day progression is documentation only.
+2. **Spill liability double-posts.** On the same Night:
+   - `scheduler` → `runNightAutomations` → `advanceWasteInspectionNight` computes `wasteInspectionOutcome(...spillSize)` (full `pollutionLiabilityCents`, no rider, no per-tick cap) and calls `payOrAccrue(..., 'fines', fineCents)` with **no once-key**;
+   - `finance` → `advanceWasteNightTick` computes the capped, rider-netted, once-keyed accrual for the same spill.
+   The first path also repeats on a Night re-run because it has no idempotency stamp, whereas the second is idempotent.
+3. **Waste inspection hardcodes severity 0.5.** `advanceWasteNightTick`'s dead-stock inspection uses `deadStockDeadlineHours(0.5)`, not the per-herd `deadStockConditionSeverity` used by `deadStockDisposalGate`. A healthy animal can be charged at the wrong deadline.
+4. **Inspection standing hit is computed, not applied.** `wasteInspectionOutcome.standingHit` appears only in the notice message; no neighbour or reputation state is updated for the miss.
 
-**G-08 (Low) - notice-to-comply fine is bounded but unreachable.** `advanceWasteNightTick` looks for a notice with `code === 'NOTICE_TO_COMPLY'`, but no engine path ever creates one (repository-wide search finds only the reader). A fresh run therefore never accrues `noticeFineCents`. Recorded as finding F-08-04.
+## Gate outcome
 
-**G-08b (Medium) - inspection standing hit is computed and displayed only.** `wasteInspectionOutcome` returns `standingHit: wasteStandingHit(missed.length)` and the notice message prints it, but `advanceWasteNightTick` never changes neighbour standing or reputation. Recorded as F-08-03.
+**Partial** — bounded and integer-cent where live; defect on the spill double-charge; unreachable notice-to-comply progression; standing hit not stateful.
 
-**G-08c (Low) - dead-stock severity is fixed at the midpoint in the waste inspection.** `advanceWasteNightTick` uses `deadStockDeadlineHours(0.5)` (48 h) instead of `deadStockConditionSeverity({healthPct, diseaseSeverity})`, while `predation.ts#deadStockDisposalGate`, `livestock-husbandry.ts#staleDisposalClock` and `observe-views.ts` use the real severity. A sick herd gets the same deadline in the waste path as a healthy one. Recorded as F-08-09.
-
-**G-08d (Low) - only two duty kinds can be marked missed.** The inspection's `missedDuties` is built only from `spill_cleanup` (uncontained spill) and `dead_stock` (overdue carcass). The other nine `WASTE_DUTY_KINDS` are sampled but can never be charged, so a missed collection or an expired chemical never becomes a priced duty through this pass. Recorded as part of F-08-04's family in gate 10.
-
-**G-08e (Low) - the documented `enableDisposalCompounding` opt-in is not read.** `advanceDisposalCompounding` charges on every Night regardless of the flag; the flag is only declared on `ExtendedSystemsState` and validated by `assertAdvancedSystemsState`. Recorded as F-08-08.

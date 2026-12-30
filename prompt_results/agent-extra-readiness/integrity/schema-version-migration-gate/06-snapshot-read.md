@@ -1,49 +1,55 @@
-# Stage 6 — Snapshot read
+# Snapshot read
 
-**Prompt stage:** trace loading snapshots; does every read entry point call the migration/assert gate first?
+## Scope
 
-**Verdict: every production entry point is gated transitively by `openRunStore`, but no read helper asserts the version itself, and two integrity gaps remain inside a correctly opened store.** Findings: [FB-SV-01](findings-and-fixes.md#fb-sv-01--high-a-null-state_hash-is-accepted-as-legacy-at-any-schema-version-so-the-v5-hash-gate-is-bypassable-on-every-snapshot-read), [FB-SV-06](findings-and-fixes.md#fb-sv-06--medium-snapshot-metadata-columns-tick-year_index-day-phase-are-unverified-side-data-not-covered-by-state_hash).
-
-## Evidence traced
-
-**Read entry points on the store (`src/farmbench/persistence/run-store.ts`):**
-
-| Method | Lines | Row reader |
-|---|---|---|
-| `readRun` | 377-410 | `readLatestSnapshotImpl` at 396 |
-| `scoreRunAtStop` | 412-483 | `readOpeningStateImpl` 430, `readSnapshotImpl` 431 |
-| `readOpeningState` | 502-504 | `readOpeningStateImpl` (959-971) |
-| `readLatestSnapshot` | 590-592 | `readLatestSnapshotImpl` |
-| `readLedgerEvidence` / `readEventEvidence` | 593-598 | `readLedgerRows`/`readEventRows` |
-| `listEventEvidenceWithSeq` | 599-601 | `readEventEvidenceWithSeqImpl` (910-942) |
-| `readLatestGridSnapshots` | 603-605 | `grid-snapshots.ts#readLatestGridSnapshots` |
-| `readSnapshotStates` | 607-632 | `parseSnapshotRow` at 624 |
-| `listSnapshots` | 634-636 | `listSnapshotsImpl` (1223-1272) |
-
-**Where the gate is.** None of these methods calls `migrate` or `assertCurrentSchema`. The only gate is in `openRunStore` (303-341), which either migrates a writable store to the latest version or refuses a read-only store that is not exactly current. Every production caller receives its `RunStore`/`RunStoreReader` from `openRunStore` (`with-single-run.ts`, `run-manager.ts`, the season attempt, the Elysia manager), so the gate holds transitively. The exported row helpers in `snapshot-storage.ts` take a raw `Database` and perform no version assertion of their own; the only production caller of those helpers is `run-store.ts` itself. The one other direct `new Database` in `src` is `archive.ts#checkpointSqlite` (116-135), which only checkpoints the WAL and never reads snapshots.
-
-**Integrity inside the gate.**
-
-- `parseSnapshotRow` (`snapshot-storage.ts`, 338-360) recomputes the canonical hash and compares it to the stored hash **only when the stored hash is non-NULL**, then runs `assertStateInvariants` (which rejects any `schemaVersion !== 1`, `invariants.ts` 127-130). With a NULL stored hash it returns the recomputed hash as if it had been verified (FB-SV-01).
-- `readOpeningStateImpl` (`run-store.ts`, 959-971) also goes through `parseSnapshotRow`; `run_opening.state_hash` is `NOT NULL` in the v8 schema (`migrations.ts`, 157-163), so the NULL branch is unreachable there.
-- `listSnapshotsImpl` (`run-store.ts`, 1223-1272) reads only metadata columns and throws a plain `TypeError` when `state_hash`, `year_index`, `day` or `phase` is NULL (1251-1260). It never verifies the stored hash against `state_json`. `readSnapshotStates` returns `tick: row.tick` next to `clock: parsed.state.clock` without comparing them (623-631), so the hashed state and the unhashed coordinates can disagree (FB-SV-06).
-- Ledger/event readers (`readLedgerRows`, `readEventRows`, `readEventEvidenceWithSeqImpl`) all reject a NULL row digest after v10 (`parseHashedRow`, 243-249; `run-store.ts`, 927-932).
+Trace loading snapshots; does every read entry point call the migration/assert
+gate first?
 
 ## What works
 
-- No production read can run against a legacy or future store: the handle is either fully migrated (writable) or refused (read-only).
-- Full-state reads (`readRun`, `readLatestSnapshot`, `readSnapshotStates`, `readOpeningState`, `scoreRunAtStop`) all pass through the same `parseSnapshotRow`, which re-hashes and runs the invariant hub.
-- Ledger/event evidence fails closed on a missing digest.
+- Every snapshot read starts from a `RunStore` produced by `openRunStore`, which
+  has already run `assertSupportedSchemaVersion` + `migrate` (writable) or
+  `assertCurrentSchema` (read-only). The facade-only callers
+  (`readRun`, `readLatestSnapshot`, `readSnapshotStates`, `listSnapshots`,
+  `scoreRunAtStop`) all route through the same handle.
+- `readSnapshotImpl` / `readLatestSnapshotImpl` (`snapshot-storage.ts:387-410`)
+  call `parseSnapshotRow` (`snapshot-storage.ts:356`), which:
+  1. `parsePersistedState` (structural validation),
+  2. verifies the stored `state_hash` (rejects missing/mismatched with
+     `STATE_HASH_MISMATCH`),
+  3. runs `assertStateInvariants` (`snapshot-storage.ts:378`), which enforces
+     `state.schemaVersion === 1` via the `schema` domain check
+     (`src/farmbench/engine/state/invariants.ts:136`) and `assertSummaryInvariants`
+     (`invariants.ts:283`).
+- A persisted state with a future `schemaVersion` (e.g. 2) is rejected on read
+  before it can settle.
 
 ## What is broken or missing
 
-- A NULL `state_hash` skips the only authenticity check (FB-SV-01).
-- Metadata columns used for replay ordering and UI restore are not covered by the hash and are not cross-checked (FB-SV-06).
-- `listSnapshotsImpl` throws `TypeError` for a NULL hash while `readSnapshotImpl` accepts it: two readers of the same row disagree about what NULL means.
-- The exported row helpers trust their caller for the schema gate; a future script or test that opens a raw `Database` gets no protection.
+- **Gate is at open only, not per read/commit (F-04, low).**
+  `readSnapshotImpl`/`readLatestSnapshotImpl`/`writeSnapshotImpl`/`commitPhaseImpl`
+  do *not* re-call `assertCurrentSchema` or `readSchemaVersion` before touching
+  rows. This is safe today because `snapshot-storage` is imported only by
+  `run-store.ts` and `openRunStore` is the sole opener. However, `RunStoreReader`
+  exposes the raw `db`, so a caller that already holds a read handle can issue
+  arbitrary SQL against a store (no new store can be opened at the wrong
+  version, though). The contract wording "every read entry point calls the gate
+  first" is satisfied by the single gateway, not by a per-call assertion.
 
-## Fixes
+## Evidence
 
-1. Version-aware `parseSnapshotRow` with `requireHash` (FB-SV-01).
-2. Cross-check `row.tick`/clock columns against `state.clock` in `readSnapshotStates`, and stop using unverified metadata for restore decisions (FB-SV-06).
-3. Optionally brand the `Database` parameter of the row helpers as a migrated handle produced only by `openRunStore`, so the gate is structural rather than conventional.
+- `source-verified`: `snapshot-storage.ts:356-410`, `run-store.ts:336-352`,
+  `invariants.ts:136` & `256`.
+- `runtime-probed` (Probe A): writing a snapshot with `schemaVersion: 2` and
+  then reading it throws `state schemaVersion must be 1`.
+- `runtime-probed` (Probe A): read-only open of an unmigrated v4 store throws
+  `run store schema 4 must be migrated to 11 before read-only access`.
+
+## Fix
+
+- Optional defence-in-depth: add a module-private `assertSchemaAtLeastLatest(db)`
+  call at the top of `readSnapshotImpl`/`writeSnapshotImpl`, or make the
+  `snapshot-storage` read/write helpers non-exported from the public barrel so
+  the open-time gate remains the only path. Document the open-time gate as the
+  contract if the current design is intentional.
+

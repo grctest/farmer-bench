@@ -1,0 +1,362 @@
+{
+  "seed": "1",
+  "window": {
+    "startDay": 250,
+    "nights": 15
+  },
+  "beforeStorage": [
+    {
+      "lotId": "LOT-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 0,
+      "siloHeatingRisk": false,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": false,
+      "status": "wet_holding",
+      "grainTemperatureC": 30,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 16.983999999999998
+    },
+    {
+      "lotId": "LOT-DRY",
+      "moisturePct": 14,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "mycotoxinRiskIndex": 0,
+      "siloHeatingRisk": false,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": false,
+      "status": "dry_safe",
+      "grainTemperatureC": 30,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 16.983999999999998
+    }
+  ],
+  "trace": [
+    {
+      "day": 250,
+      "wet": {
+        "quantity": 989,
+        "moisturePct": 22,
+        "wetHoldingHours": 9,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 999,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 251,
+      "wet": {
+        "quantity": 966,
+        "moisturePct": 22,
+        "wetHoldingHours": 18,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 998,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 252,
+      "wet": {
+        "quantity": 935,
+        "moisturePct": 22,
+        "wetHoldingHours": 27,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 997,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 253,
+      "wet": {
+        "quantity": 905,
+        "moisturePct": 22,
+        "wetHoldingHours": 36,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 996,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 254,
+      "wet": {
+        "quantity": 877,
+        "moisturePct": 22,
+        "wetHoldingHours": 45,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 995,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 255,
+      "wet": {
+        "quantity": 849,
+        "moisturePct": 22,
+        "wetHoldingHours": 54,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 994,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 256,
+      "wet": {
+        "quantity": 822,
+        "moisturePct": 22,
+        "wetHoldingHours": 63,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 993,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 257,
+      "wet": {
+        "quantity": 795,
+        "moisturePct": 22,
+        "wetHoldingHours": 72,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 992,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 258,
+      "wet": {
+        "quantity": 769,
+        "moisturePct": 22,
+        "wetHoldingHours": 81,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 991,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 259,
+      "wet": {
+        "quantity": 744,
+        "moisturePct": 22,
+        "wetHoldingHours": 90,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 990,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 260,
+      "wet": {
+        "quantity": 720,
+        "moisturePct": 22,
+        "wetHoldingHours": 99,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 989,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 261,
+      "wet": {
+        "quantity": 698,
+        "moisturePct": 22,
+        "wetHoldingHours": 108,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 988,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 262,
+      "wet": {
+        "quantity": 676,
+        "moisturePct": 22,
+        "wetHoldingHours": 117,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 987,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 263,
+      "wet": {
+        "quantity": 655,
+        "moisturePct": 22,
+        "wetHoldingHours": 126,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 986,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 264,
+      "wet": {
+        "quantity": 634,
+        "moisturePct": 22,
+        "wetHoldingHours": 135,
+        "grade": "US No. 1"
+      },
+      "dry": {
+        "quantity": 985,
+        "moisturePct": 14,
+        "grade": "US No. 1"
+      }
+    }
+  ],
+  "afterStorage": [
+    {
+      "lotId": "LOT-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 135,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 100,
+      "siloHeatingRisk": true,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": true,
+      "status": "heating",
+      "grainTemperatureC": 30,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 16.150999999999996
+    },
+    {
+      "lotId": "LOT-DRY",
+      "moisturePct": 14,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "mycotoxinRiskIndex": 0,
+      "siloHeatingRisk": false,
+      "nextDaySpoilagePct": 2.9,
+      "storageSensitive": true,
+      "sampleGradeSuspected": false,
+      "status": "dry_safe",
+      "grainTemperatureC": 30,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 16.150999999999996
+    }
+  ],
+  "safetyAfter": [
+    {
+      "lotId": "LOT-WET",
+      "binDustFireRisk": 100,
+      "advisory": true,
+      "lossRisk": true,
+      "moisturePct": 22,
+      "grainTemperatureC": 30,
+      "relativeHumidityPct": 66.1,
+      "wetHoldingHours": 135,
+      "wetHoldingLimitHours": 72,
+      "grade": "US No. 1",
+      "enablingTool": "bin_entry",
+      "binEntry": {
+        "allowed": false,
+        "reasons": [
+          "crusted or bridged grain must be broken externally",
+          "safety harness required",
+          "standby observer required"
+        ]
+      }
+    },
+    {
+      "lotId": "LOT-DRY",
+      "binDustFireRisk": 0,
+      "advisory": false,
+      "lossRisk": false,
+      "moisturePct": 14,
+      "grainTemperatureC": 30,
+      "relativeHumidityPct": 66.1,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "grade": "US No. 1",
+      "enablingTool": "bin_entry",
+      "binEntry": {
+        "allowed": false,
+        "reasons": [
+          "safety harness required",
+          "standby observer required"
+        ]
+      }
+    }
+  ],
+  "dryingClearsWetClock": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "afterDry": {
+      "moisturePct": 22,
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "grade": "US No. 1",
+      "quantity": 1000
+    }
+  },
+  "seededDustExplosionScan": {
+    "daysScanned": 365,
+    "highDustLot": {
+      "moisturePct": 22,
+      "wetHoldingHours": 48
+    },
+    "explosions": 7,
+    "explosionDays": [
+      21,
+      118,
+      171,
+      210,
+      232,
+      234,
+      350
+    ]
+  }
+}

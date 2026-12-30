@@ -1,57 +1,54 @@
-# Prepaid information feeds — information-entity readiness audit
+# Prepaid information subscriptions — individual-entity audit
 
-Prompt: `prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md`. This report is a source-first re-read of the **current** working tree at `/workspace/farmer-bench` (read 2026-12-18). Earlier reports in `prompt_results/entity-readiness/sensor/prepaid-subscription-feeds/` were used only as historical leads for finding IDs and probe ideas; no current status was inherited from them.
+Source-only readiness audit for the four prepaid information feeds in
+`SUBSCRIPTION_CATALOG`, re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md`.
 
-No test command, check chain, live model provider, or fixed-seed dispatcher probe was run (operator-forbidden). Runtime behaviour was **not re-probed**; every current claim is `source-verified` static evidence. Committed tool manifests are labelled `committed-artifact` (dated evidence).
+## Overall verdict
 
-## Verdict
+**Partially functional** — all four feeds are live, catalog-owned,
+coverage-scoped and wired through one purchase tool, one read tool and one
+advice path. The entity is not fully functional because several stage-5
+recovery/observation gaps and one misleading coverage readout remain, and no
+runtime dispatcher probe was executed in this pass.
 
-| Axis | Verdict |
+- **Technical support:** source-verified and largely complete (purchase,
+  term, coverage-scoped fidelity, covered lag/fee, expiry filtering, Night
+  delivery, invariants, observation). One Medium observation defect and seven
+  Low-severity defects are open.
+- **Economic result:** not runtime-probed. No fixed-seed 365-day run was
+  executed; economic viability of buying a feed is not asserted here.
+
+## Fixed parameters recorded for this audit
+
+| Parameter | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — all four feeds are a closed, state-bound catalog; purchase, dupe guard, coverage-scoped fidelity, fee waiver and lag reduction are live in `get_advice`. Gaps: vacuous `advisory_desk` waiver/lag, unreachable subscription cap, expired records never swept, and an observation headline that reports a combined rather than per-source multiplier. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day run. Source arithmetic gives prices 18,000–60,000c for a 365-day term and a full cash expense at purchase with no unexpired-value NAV asset (PS-05). |
+| Seed | `audit-prepaid-06` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `buildStartingState(catalog)` standard opening (`farm-year-1y`-style 365-day horizon) |
+| Horizon | 365 days (four-phase clock) |
+| Evidence classes used | `source-verified` (primary); `committed-artifact` for test expectations only |
 
-A source-only audit can establish a defect or an impossibility; it cannot prove that a dispatcher path succeeds at runtime.
+Runtime behavior was **not re-probed**: no `bun test`, no full check chain and
+no live model/provider run was executed. No dispatcher probe was authorized.
 
-## Persona record
+## Stage results
 
-Fixed seed `3` (the committed counterfactual fallback seed), ruleset `standard` (difficulty `standard`, observability `full`), opening scenario `standard` (canonical opening; `starting_capital_cents: 10000000` in `src/farmbench/catalog/data/run-modes/modes.json`, so all four feeds are affordable), horizon 365 days / 1,460 phase ticks. This frame is recorded, not executed. No seed-1 or generic-reference profitability is assumed.
+| Stage | Result | Key evidence |
+|---|---|---|
+| 1. Catalog identity | Source-verified functional | `SUBSCRIPTION_CATALOG` has id/price/term/coverage for all four feeds; `subscribe` schema is closed and rejects caller fidelity |
+| 2. Purchase and term | Source-verified functional, one Low cap finding | `subscribe` debits `professional_fees` / credits `cash`, stores one record; `ALREADY_ACTIVE`/`UNKNOWN_ID` fail safely |
+| 3. Coverage-scoped benefit | Source-verified functional, one Medium observation finding | `adviceSubscriptionMultiplier` matches `coveredSourceIds` + kind; uncovered sources return 1 |
+| 4. Lag and visit cost | Source-verified functional, one Low publication finding | `advisedLagDays` max reduction, `advisedVisitCostCents` waives covered fee, both gate the staged signal and ledger |
+| 5. Expiry and recurrence | Partially functional, two Low findings | expiry filtered by `activeSubscriptions`; no expiry notice; expired records hidden by `get_subscriptions` |
 
-## Documents
+## Files
 
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 - [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
 - [stage-2-purchase-and-term.md](stage-2-purchase-and-term.md)
 - [stage-3-coverage-scoped-benefit.md](stage-3-coverage-scoped-benefit.md)
 - [stage-4-lag-and-visit-cost.md](stage-4-lag-and-visit-cost.md)
 - [stage-5-expiry-and-recurrence.md](stage-5-expiry-and-recurrence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
 
-## Finding summary
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 4 |
-
-Historical IDs preserved and re-derived from current source: `PS-01`…`PS-06`. The older `entity-readiness/sensor/prepaid-subscription-feeds` audit's `F-01` (prepaid expensed) and `F-02` (source-id-only coverage) are re-derived as PS-05 and a non-finding respectively — current source makes source-id coverage an explicit published catalog field, not a hidden generic flag.
-
-## Resolved since prior audit
-
-These items are **not** re-reported as open. They were checked against current source:
-
-1. `pruneExpiredSubscriptions` (`info-subscriptions.ts#pruneExpiredSubscriptions`, :142) is now an explicit exported reader used by `subscribe` (`info-economy.ts:511`).
-2. `hasActiveSubscription` (`info-subscriptions.ts#hasActiveSubscription`, :150) is the dedupe authority (`info-economy.ts:516`).
-3. `publishedSensorNoiseMultiplier` (`info-sensors.ts#publishedSensorNoiseMultiplier`, :101) is the shared published band.
-4. **Invariant not pinning catalog terms** (one of the six prior Low caveats) — RESOLVED: `invariants-community.ts#assertSubscriptions` now compares `kind`, `costCents`, `noiseMultiplier`, `lagReductionDays` and the full covered-source set to `subscriptionDefinition` (:328-339), and is wired into `invariants.ts#assertStateInvariants` (:196).
-5. **Ignored `noiseMultiplier`** (prior Low caveat) — RESOLVED: `subscribe` explicitly refuses caller `noiseMultiplier`/`noise_multiplier` with `VALIDATION_ERROR` (`info-economy.ts:477-489`), and `noiseMultiplier` is absent from the committed `subscribe` provider schema (`docs/reference/tools/observe-6.json`, `committed-artifact`). `get_advice` uses a closed hand-written schema with `additionalProperties: false` (`info-advice.ts:247-271`).
-6. Caller-declared feed id / coverage is rejected: the feed id resolves only through `subscriptionDefinition` (unknown → `UNKNOWN_ID`, `info-economy.ts:496-508`), and all term/coverage fields are handler-derived from the catalog record, not from call arguments.
-
-Still open from the six prior Low caveats: **silent expiry transition** (PS-03), **dead `MAX_SUBSCRIPTIONS`** (PS-02), **vacuous `advisory_desk` fee waiver** (PS-01), and **off-by-one / unlabelled expiry publication** (PS-04). Additional current findings: PS-05 (prepaid asset) and PS-06 (combined-noise observation headline).
-
-## Key source anchors
-
-`src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` · `#subscriptionDefinition` · `#createActiveSubscription` · `#activeSubscriptions` · `#pruneExpiredSubscriptions` · `#hasActiveSubscription` · `#subscriptionNoiseMultiplier` · `#advisedVisitCostCents` · `#advisedLagDays` · `#scoutingSubscriptionMultiplier` · `#coveredNoiseMultiplier` · `#adviceSubscriptionMultiplier` · `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier` · `src/farmbench/engine/info-state.ts#infoDate` · `#addInfoDays` · `#infoNotExpired` · `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` · `#adviceObservation` · `src/farmbench/engine/state/invariants-community.ts#assertSubscriptions` · `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` · `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` · `src/farmbench/tools/registry/observe.ts#observeToolEntries` · `src/farmbench/engine/observe.ts#buildObservation` · `src/farmbench/tools/registry.ts#TOOL_REGISTRY` · `#providerVisibleTools` · `#availableToolsForState` · `#exportToolSchemas` · `src/farmbench/runner/tool-validation.ts#validateToolArgs` · `src/farmbench/runner/dispatcher.ts#invokeTool` · `src/farmbench/tools/registry/info-common.ts#payCash`.

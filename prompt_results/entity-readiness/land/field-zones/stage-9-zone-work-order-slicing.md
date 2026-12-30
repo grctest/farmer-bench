@@ -1,30 +1,66 @@
 # Stage 9 — Zone work-order slicing
 
-**Verdict: Fully functional** [source-verified], with one naming-drift finding.
+## Verdict
 
-`zone-fanout.ts#parseZoneScope:82` accepts `scope:'all'`, `zoneId`, `zones`, `zone_ids` and returns `ZONE_NOT_FOUND` for unknown ids; whole-field verbs on a heterogeneous field are booked and fanned out with `mixedFieldNotice:148`, never refused, so partial passes are not silent. `planPlantFanout:192` and `planHarvestFanout:269` split by zone and are called from `registry-work-order-planting.ts:1851,1946,2236` and `registry-work-order-harvest.ts:688,700,946`. Spray zone binding is resolved by `registry-work-order-zones.ts#acresForZoneCreate:218` / `#resolveZoneRequest`, not by a symbol named `zoneSpray` (none exists in `src`). `checkZoneSprayBlocks` (`tools/work-order-label-checks.ts:329`) refuses on `BLOCKING_LABEL_REASONS` (`PHI`, `REI`, `PLANT_BACK`, `BUFFER`, plus `CROP_UNLABELED`) at `:250-257`; rate/wind/pollinator cuts stay advisory under the standard policy (`:259-276`). The handler returns `LABEL_VIOLATION` with per-zone blocks and the original state (`registry-work-orders.ts:2208-2229`).
+**Partially functional.** Plant, spray, harvest, terminate and irrigate orders can be scoped to
+`zoneId`/`zones[]`, the zone acres are derived from persisted geometry, and a zoned spray is
+refused per zone on `BLOCKING_LABEL_REASONS`. The per-zone annual-rate tracker (`zoneSpray`) is
+never written, so a zoned spray cannot be capped from persisted per-zone history.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Live caller / gate | Evidence class |
+| Claim | Source symbol | Evidence class | Detail |
 |---|---|---|---|
-| Zone scope + fan-out | `zone-fanout.ts#parseZoneScope:82`, `#planPlantFanout:192`, `#planHarvestFanout:269`, `#mixedFieldNotice:148` | `registry-work-order-planting.ts:1851,1946,2236`; `registry-work-order-harvest.ts:688,700,946`; `registry-work-orders.ts:253,336,1935,2334` | source-verified |
-| Zone acre resolution from persisted geometry | `registry-work-order-zones.ts#acresForZoneCreate:218`, `#resolveZoneRequest`, `numericFallback:210`, `#planForZoneRequest:240` | `registry-work-orders.ts:2037-2041` (spray), `planForZoneRequest` used by create paths | source-verified |
-| Blocking vs advisory label cuts | `work-order-label-checks.ts#BLOCKING_LABEL_REASONS:250`, `#STRICT_BLOCKING_LABEL_REASONS:265`, `#isBlockingLabelReason:279`, `#checkZoneSprayBlocks:329` | `registry-work-orders.ts:2209-2229`; strict policy from `runConfig.labelPolicy` or explicit legal context (`:311-322`) | source-verified |
-| Zonal order cannot silently become whole-field | `parseZoneScope` returns explicit zone ids; `resolveZoneRequest` echoes differing explicit acres as `ignoredArgs`; `checkZoneSprayBlocks` runs on the zoned branch only | `registry-work-orders.ts:2208` branch and `:2314-2323` response | source-verified |
-| Observation of per-zone work | `realism/zone-observation.ts#zoneWorkOrderSlice:31` | `observe-views.ts:4861` adds `zoneId`, `zoneProgress`, `doneAcres` to order rows | source-verified |
-| **`zoneSpray` named helper absent** | no exported symbol `zoneSpray` in `src/**/*.ts` | functionality delivered by `resolveZoneRequest`/`acresForZoneCreate` + `field.zoneSpray` state map (`field-state.ts:169`) + `applySprayToZones` | source-verified |
+| Zone work-order slice read | `realism/zone-observation.ts#zoneWorkOrderSlice` | source-verified | exposes `zoneId`, `zoneProgress`, `doneAcres`; called by `observe-views.ts:7424` |
+| Zone scope resolution | `registry-work-order-zones.ts#resolveZoneRequest` / `#acresForZoneCreate` | source-verified | resolves `zoneId`, `zones[]`, `zoneIds[]`, `zoneAcres`; unknown id → `UNKNOWN_ZONE`, oversize → `CAPACITY_EXCEEDED` |
+| Zoned planting | `registry-work-order-planting.ts#createZonedPlantingWorkOrder` | source-verified | fans out via `planPlantFanout`; population derived from booked acres; validation via `validateZonePlant` |
+| Zoned harvest | `registry-work-order-harvest.ts` (`planHarvestFanout`) | source-verified | per-zone `ZONE_NOT_MATURE` / `ZONE_PHI_BLOCKED` / `ZONE_FAILED` |
+| Zoned spray | `registry-work-orders.ts:2129` (`sprayZones`) | source-verified | reserves zone acres; whole-field path preserved |
+| Per-zone spray blocks | `work-order-label-checks.ts#checkZoneSprayBlocks` | source-verified | `BLOCKING_LABEL_REASONS` PHI/REI/PLANT_BACK/BUFFER; non-blocking rate/wind/pollinator cuts stay advisory |
+| Whole-field wrapper | `work-order-label-checks.ts#checkStandardSprayBlocks` | source-verified | same check with field id as target |
+| Mixed-field notice | `zone-fanout.ts#mixedFieldNotice` | source-verified | whole-field verbs on a heterogeneous field are booked and fanned out, never silently partial |
+| Per-zone spray state | `field-state.ts#zoneSpray` | source-verified | read by the label check (`:436`); **no writer in `src/`** |
+| No silent whole-field widening | `registry-work-order-zones.ts#planForZoneRequest` | source-verified | zoned requests use `planMultiZoneOperation` on summed zone acres; order keeps `zoneId`/`zones` |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool + schema.** `create_planting_work_order`, `create_spray_work_order`, `create_harvest_work_order`, `create_terminate_work_order`, `activate_work_order`; zone keys `zoneId`/`zones`/`zone_ids`/`scope` accepted via `parseZoneScope`; `cellM` alias accepted in plan builder (`registry-work-order-zones.ts:262-265`). Declared schemas are canonicalized by `TOOL_REGISTRY` (`registry.ts:856-874`).
-- **Registration + availability.** Work-order entries in `TOOL_REGISTRY`; `maybeActivateCropWorkOrder` binds chargeable work when `requireRunnable` is set, otherwise leaves proposals with `activate_work_order` hint (`lat.md/tool-plumbing.md#Per-operation work-order tools`); `activateOperationWorkOrder` re-derives capacity/capability and spray legal context (`tool-plumbing.md:49-51`).
-- **Handler.** `registry-work-orders.ts:2037` `acresForZoneCreate`; `:2209` `checkZoneSprayBlocks`; `:2233` whole-field block check; `:2255` advisory label checks; fan-out notices from `mixedFieldNotice`.
-- **Engine mutation.** Work orders persist `zoneId`/`zoneProgress` and bounded coverage; D/E completion applies exactly one zone via `committedZones` (`crop-zone-commit.ts:1-6`); spray logs persist in `field.zoneSpray`/`sprayRateByProduct`.
-- **Scheduler/Night caller.** `scheduler/work-orders.ts#advanceWorkOrder` and `scheduler/zone-commit.ts#applyZoneCompletion`; Night `applySprayLabelChecks` inspection lottery; capacity/capability rechecked at activation.
-- **Persisted state + invariants.** `WorkOrderState.zoneId/zoneProgress/coverage`, `FieldState.zoneSpray`; `assertCoverageInvariants` (`scheduler/work-orders.ts`) checks mask runs; `assertStateInvariants` on each state-changing tool.
-- **Observation/alert.** `zoneWorkOrderSlice` in order rows; `LABEL_VIOLATION` block detail per zone; `mixedFieldNotice` headline.
-- **Ledger/NAV.** Booking reserves inventory/cash; completion settles seed/chemical/harvest into lots and ledger once; blocked zone returns original state with no charge.
-- **Exact source symbol set.** `zone-fanout.ts:82-320`; `registry-work-order-zones.ts:200-266`; `work-order-label-checks.ts:242-429,493`; `registry-work-orders.ts:2037-2041,2180-2323`; `registry-work-order-planting.ts:1851-1946,2236`; `registry-work-order-harvest.ts:688-946`; `realism/zone-observation.ts:23-41`; `observe-views.ts:4861`.
+- **Public tools / actions / schemas** — `plant_field`, `spray_field`, `harvest_field`,
+  `irrigate_field`, `fertilise_field`, `terminate_crop`; all accept `zoneId`/`zone_id`,
+  `zones`/`zoneIds`/`zone_ids` and `zoneAcres` (alias keys normalized by
+  `TOOL_ARG_ALIASES`).
+- **Registration and availability predicate** — `field-work.ts#fieldWorkToolEntries` (orders
+  11–24.9) and the work-order hub; interactive phases, no domain prerequisite.
+- **Handler** — `acresForZoneCreate` resolves persisted geometry and rejects bad scopes before
+  any booking; a zoned spray calls `checkZoneSprayBlocks` on the target ids and returns
+  `LABEL_VIOLATION` with per-zone blocks; a zoned plant calls `createZonedPlantingWorkOrder`.
+- **Engine mutation** — the work order persists `zoneId`, `zoneAcres`, `zones[]` and (on
+  completion) `zoneProgress`; `crop-zone-commit.ts#applyZoneDECommit` applies the booked zone
+  slices; the harvest commit settles one lot per zone.
+- **Scheduler / Night caller** — the standard scheduler advances zoned orders; zone progress is
+  tracked per zone (`zoneProgressOf`/`isZoneComplete`). Completion commits the zones.
+- **Persisted state and invariants** — `workOrders[].zoneId/zoneAcres/zones/zoneProgress`;
+  `field.zones[].progress` bounded 0..100 by `assertRealismContracts`.
+- **Observation / alert** — `zoneWorkOrderSlice` adds the zone slice to the order observation;
+  `mixedFieldNotice` explains skipped zones; `zoneBriefingAlerts` surfaces zone stress.
+- **Ledger / NAV settlement** — input inventory and charges scale to zone acres; zoned harvest
+  mints one lot per zone (`L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}`).
 
-**Finding ZONE-D (Low):** the prompt's `zoneSpray` symbol does not exist; document the actual binding path (`acresForZoneCreate`/`resolveZoneRequest`) or add a named wrapper. See `findings-and-fixes.md`.
+## Gate assessment
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass for binding and per-zone PHI/REI/plant-back/buffer; partial for per-zone annual cap |
+| Observable | pass (`zoneProgress`, mixed-field notice, per-zone blocks) |
+| Settled / durable | pass (`zoneProgress` and lots persist) |
+| Repeatable / economical | not re-probed |
+
+## Findings
+
+- **F-02** (High) — `zoneSpray` is never written; `checkZoneSprayBlocks` therefore falls back to
+  the field-level annual applied rate for every zone, so the per-zone annual cap is not enforced.
+- **F-10** (Low) — `zoneWorkOrderSlice` is a read projection of existing order fields, not a
+  slicing authority; the name overstates its role but the behaviour is correct.
+

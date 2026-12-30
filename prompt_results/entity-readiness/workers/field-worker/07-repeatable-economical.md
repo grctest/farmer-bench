@@ -1,13 +1,15 @@
-# Gate 7 — Repeatable and economical
+# Gate 07 — Repeatable and economical
 
-**Verdict: Not verifiable** (no runtime probe). Source mechanics partially functional.
+Pass criteria: a second cycle or equivalent season path works, guard paths fail safely, and
+a fixed-seed 365-day run can reach terminal state without harness faults.
 
-| Check | Current source reality | Symbol | Class |
-|---|---|---|---|
-| Second cycle / equivalent season path | Persisted seams (hired stamps, skill, fatigue, training, payroll deadline, soilTests with year stamps) support replay; not exercised | stage 4, 6, 9, 12 traces | source-verified mechanics |
-| Guard paths fail safely | Specific codes and non-mutating refusals found in source; runtime crash-freedom not probed | `delegation.ts:834–874`; `task-assignments.ts#planChore`; `field-work.ts:1071–1242` | source-verified |
-| Fixed-seed 365-day terminal state | **Not probed** — operator-forbidden dispatcher probe; no claim of reaching terminal state | — | not verified |
-| Technical support | Partially functional — FW-01..FW-05 open; no core-loop blocker/money mint | `findings-and-fixes.md` | source-verified |
-| Economic viability | Not established; profitability not inferred from reference or one seed | stage 12 | not verifiable |
+| Item | Result |
+|---|---|
+| Second-season durability | not verified — no fixed-seed 365-day run |
+| Guard paths fail safely | source-verified: `WAGE_OUT_OF_BAND`, `HEADCOUNT_EXCEEDED`, `DUPLICATE_WORKER`, `INVALID_ROLE`, `INSUFFICIENT_FUNDS`, `OPERATOR_EXHAUSTED`, `CATALOG_REQUIRED` all reject non-destructively (no ledger post) |
+| Ramp completion | source-verified arithmetic: skill ≥0.8 short-circuits ramp; elapsed days from `hiredYearIndex/hiredDay` |
+| Onboarding inefficiency visibility | source-verified: `effectiveCrewHoursFactor` = `1/1.25 = 0.8` while ramping; 1.5× vague instruction surcharge |
+| Economic viability | not established — one seed or the reference run cannot prove field-worker profitability |
+| Technical support | implemented; 6 findings open (FW-01..FW-06) |
 
-See [stage-12](stage-12-economics-invariants-repeatability.md). This gate is explicitly **Not verifiable** because the runtime was not re-probed.
+Verdict: **not verified** (technical support implemented; economic result not probed).

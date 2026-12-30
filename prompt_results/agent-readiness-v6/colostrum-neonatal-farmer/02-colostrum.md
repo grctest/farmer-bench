@@ -1,34 +1,75 @@
-# Stage 2 — Colostrum (`give_colostrum` / `manage_livestock action=colostrum`)
+# 02 — Colostrum
 
-**Gate result:** Exposed ✓ / Reachable ✓ / Executed ✓ / Effective ✓ / Observable ✓ / Settled ✗ (no cash trace) / Repeatable ✗ (retry inflates `calvesMissed`) — **partially functional**. Claims **source-verified**.
+Trace `give_colostrum` and `manage_livestock action=colostrum` aliases from schema
+to mortality.
 
-## Full trace
+Evidence class: **source-verified**; direct helper check on `colostrumStatus` and
+`giveColostrum`. Committed test: `tests/unit/engine/v3-livestock-fixes.test.ts`
+(fed vs missed mortality), `tests/unit/engine/enh-livestock-closure.test.ts:539`
+(future birth stamp keeps window closed).
 
-| Field | Detail |
-|---|---|
-| Public tool / action | Standalone `give_colostrum` (foundation entry order 132, action `colostrum`); aliases `colostrum`, `give_colostrum`, `feed_colostrum` all route to `colostrumFollowup`; advertised as `manage_livestock action=colostrum`. |
-| Exact schema | Standalone generate-tool schema from `fallbackArgKeysFor('give_colostrum')` admits `action`, `herdId`/`herd_id`, `calves`, `litres`, `litresPerCalf` (`input-schema-fallbacks.json` tools entry). `manage_livestock` provider schema does **not** declare `litres`/`calves`/`litresPerCalf` (fallbackArgKeysFor for `manage_livestock` uses raw key set + water keys + COMMON keys; see finding CN-J). Dispatch schema uses broad `VALIDATION_ARG_KEYS` including those names (`registry.ts#VALIDATION_ARG_KEYS` / `ALL_TOOL_ARG_KEYS`). |
-| Registration / availability | Exactly one registry entry for `give_colostrum`: `PLACEHOLDER_TOOLS` in `registry/foundation.ts#foundationToolEntries`, phase `'*'`, no `placeholder:true`, provider-visible. Handler delegates to `manageLivestock(state, {...input, action:'colostrum'}, context)` (`foundation.ts` line 1141–1143). `manage_livestock` is `livestockToolEntries` order 81, phase `M/A/E`, `available: state.livestock.length > 0`, `prerequisite:'livestock'`. Mutation phase lock is enforced at the dispatcher (`dispatcher.ts` lines 1242–1262: non-read-only tools rejected at night), despite the `*` registry phase. |
-| Handler | `colostrumFollowup` (`registry-livestock-followups.ts` lines 939–993) → `giveColostrum(herd, {litres?, calves, litresPerCalf?}, state.clock)`. |
-| Engine mutation | `giveColostrum` (`livestock-nutrition.ts` lines 465–533): checks `colostrumStatus.windowOpen`; `calves = min(requested, newborns)` when newborns > 0; `litresPerCalf = max(0.1, input ?? 2)`; `capacityCalves = floor(min(available, requested)/litresPerCalf)`; `fedCalves = min(calves, capacityCalves)`; `missedCalves = calves - fedCalves`; mutates `herd.colostrum.reserveL`, `calvesFed`, `calvesMissed`, optional `lastFedYearIndex/lastFedDay`. **No ledger post, no inventory-lot consumption** (CN-D). |
-| Scheduler / Night caller | Birth stamping: `livestock-tick.ts` lines 1867–1873 calls `recordHerdBirth(withDeaths, completedClock, birthGain * COLOSTRUM_LITRES_PER_CALF)`. `recordHerdBirth` (`livestock-nutrition.ts` lines 441–462) calls `resetColostrumForYear` and sets `lastBirthYearIndex/lastBirthDay`, `reserveL += litres`, `newborns += round(litres/2)`. Colostrum feeding itself is synchronous only — no Night dispatcher. |
-| Persisted state & invariants | `HerdColostrumState`: `reserveL` finite ≥0, `calvesFed`/`calvesMissed` safe integers ≥0, birth/feed year-day pairs validated (`invariants-livestock.ts` lines 293–310). Window arithmetic `ageDays = clockOrdinal - (lastBirthYearIndex*365 + lastBirthDay)`, open for `0..COLOSTRUM_WINDOW_DAYS` (2) — CN-A resolved. |
-| Observation / alert | `colostrumStatus` published by `get_herd_status`; `observe-alerts.ts#colostrum:window` alert names `give_colostrum`. |
-| Ledger / NAV | **None.** `colostrumFollowup` posts a chain-audit record with `evidenceTool:'give_colostrum'` and `dutyId:'breed'`, but no `postLedgerEntry` and no `finance.cashCents` update. The auto-stamped reserve is created at birth with no inventory debit. |
-| Exact source symbols | `livestock-nutrition.ts#giveColostrum`, `#colostrumStatus`, `#recordHerdBirth`, `#resetColostrumForYear`, `#COLOSTRUM_WINDOW_DAYS`, `#COLOSTRUM_LITRES_PER_CALF`, `#colostrumMortalityInputs`; `registry-livestock-followups.ts#colostrumFollowup`; `registry/foundation.ts#foundationToolEntries`, `#give_colostrum`; `livestock-tick.ts` line 1867. |
-| Evidence class | `source-verified` |
+## Gate matrix
 
-## Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | standalone `give_colostrum` (order 132, `domain:'livestock'`, `action:'colostrum'`, `phase:'*'`) **and** `manage_livestock` aliases `colostrum`, `give_colostrum`, `feed_colostrum` | `foundation.ts:192`, `registry-livestock-followups.ts:1623–1625` — source-verified; registry count = 1 each |
+| Schema | generated closed schema; `{herd_id, calves, litres, litresPerCalf}` validates, unknown properties rejected | direct `validateToolArgs` check — **ok** |
+| Reachable | `phase:'*'`; no `prerequisite`/`available` predicate (offered even with no herd) | `foundation.ts:1435` — source-verified |
+| Executed | `foundation.invokeE2` (`:1254`) → `manageLivestock action:'colostrum'` → `colostrumFollowup` (`:943`) → `giveColostrum` (`livestock-nutrition.ts:465`) | source-verified |
+| Effective | mutates `herd.colostrum.reserveL`, `calvesFed`, `calvesMissed`, `lastFed*`; `colostrumMortalityInputs` feeds `herdSufficiency` → `settleMortality` | source-verified |
+| Observable | `get_herd_status.colostrum`, `COLOSTRUM_WINDOW_OPEN` alert, observation `colostrum` block (cattle-only, CN-J) | source-verified |
+| Settled | **no ledger entry and no inventory consumption** (CN-D) | source-verified |
+| Recoverable | `!windowOpen` → `VALIDATION_ERROR` with `reason` + status; window reopens per birth | source-verified |
+| Repeatable | `resetColostrumForYear` on year rollover (tick `:1621`, `recordHerdBirth`) | source-verified |
 
-| Material claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Two-day window live and closed on future birth stamps | source-verified | `livestock-nutrition.ts#colostrumStatus` lines 396–397; CN-A | Confirmed (resolved) |
-| Litres/calf arguments reach handler via standalone tool | source-verified | `input-schema-fallbacks.json` give_colostrum entry | Confirmed |
-| Fed/missed counts persisted and bounded | source-verified | `livestock-nutrition.ts` lines 514–515; `invariants-livestock.ts` 305–310 | Confirmed |
-| Survival effect has a real mortality caller | source-verified | `colostrumMortalityInputs` → `livestock-tick-helpers.ts#settleMortality` line 461 | Confirmed |
-| Cash trace for the intervention | source-verified | `giveColostrum` + `colostrumFollowup` | **Absent — CN-D (Medium)** |
-| Retry is non-destructive / idempotent | source-verified | `giveColostrum` lines 492–515 | **No — CN-G (Medium)** |
+## Trace
 
-## Stage verdict
+- **Handler input:** `litres` (optional, caps litres drawn),
+  `calves` (default 1), `litresPerCalf` (default `COLOSTRUM_LITRES_PER_CALF = 2`);
+  `herdId`/`herd_id` resolved by `manageLivestock`.
+- **`giveColostrum`** (`livestock-nutrition.ts:465`):
+  - `status.windowOpen` false → returns `allowed:false`,
+    `reason:'no birth inside the colostrum window'`; handler returns
+    `VALIDATION_ERROR` with the current status.
+  - `requestedCalves = max(1, floor(calves ?? 1))`; if `newborns>0` clamped to
+    `newborns`.
+  - `capacityCalves = floor(min(reserve, litres ?? reserve) / litresPerCalf)`;
+    `fedCalves = min(calves, capacityCalves)`; `missedCalves = calves - fedCalves`.
+  - `litresUsed = min(reserve, fedCalves * litresPerCalf)`; reserve decremented;
+    counters incremented; `lastFedYearIndex/lastFedDay` stamped when fed > 0.
+  - No ledger entry, no inventory lot consumed (CN-D).
+- **Reserve creation:** `recordHerdBirth` (`:441`) adds
+  `reserveL = reserveL ?? 0` and `newborns += round(litres / 2)`.
+  Callers pass `litter × 2` (parturition `registry-livestock-husbandry.ts:1568`,
+  automatic calving `livestock-tick.ts:1887`) or `2` (assist_birth `:891`).
+  `sameBirth` (same day) adds 0 newborns.
+- **Window arithmetic (`colostrumStatus`, `:382`):**
+  `ageDays = clockOrdinal(clock) − birthOrdinal`; `windowOpen = ageDays >= 0 &&
+  ageDays <= COLOSTRUM_WINDOW_DAYS (2)` → **open for age days 0, 1, 2 (3 calendar
+  days)**, closed at 3 (helper-confirmed). Negative age stays closed (future stamp).
+- **Mortality caller:** `colostrumMortalityInputs` (`:406`) returns
+  `neonatalCover = calvesFed/newborns` (clamped) and `newbornShare =
+  newborns/head`; consumed at `livestock-tick-helpers.ts:328–330`
+  (`neonatalMortality = newbornShare × (1 − cover) × 0.02`) → `settleMortality`
+  `extraMortalityRate` → fractional `mortalityDebt` → head loss. A second
+  `damDiseaseNeonatal` leg at `livestock-tick.ts:1293` scales the same uncovered
+  share by active disease severity. The `dailyMortality` colostrum branch is never
+  reached from the live caller because `settleMortality` does not pass
+  `neonatalCover/newbornShare` (`livestock-tick-helpers.ts:444`) — the effect is
+  still applied once through `extraMortalityRate`.
+- **Persisted state / invariants:** `HerdColostrumState` (`herd-care-state.ts:47`)
+  plus the module augmentation `newborns?: number` (`livestock-nutrition.ts:14`).
+  `assertLivestock` bounds `reserveL >= 0` and `calvesFed/calvesMissed` as
+  non-negative safe integers (`invariants-livestock.ts:291–308`); `newborns` is
+  not validated (CN-M).
+- **Recoverable paths:** repeated call after reserve exhausted returns `fed:0,
+  missed:calves` with reason `no colostrum reserve available` (helper-confirmed).
 
-Partially functional. The mechanic is live and observable, but the intervention is free at the cash layer (CN-D) and a within-window retry inflates `calvesMissed` (CN-G). See `findings-and-fixes.md`.
+## Outcome
+
+The colostrum stage is **functional** in mechanics and drives real mortality; the
+survival intervention has **no cash trace** (CN-D, Medium, still open), the window
+is one day longer than the documented two days (CN-I), and `newborns` is not
+guarded by invariants (CN-M).
+
+Open findings: CN-D, CN-I, CN-M.

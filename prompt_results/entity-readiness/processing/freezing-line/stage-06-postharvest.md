@@ -1,29 +1,47 @@
-# Stage 6 — Postharvest interaction and source quality
+# Stage 6 — Postharvest interaction
 
-**Verdict: Partial.** The raw lot's *value* and *expiry gate* feed the batch; its *grade/quality* do not.
+Gate result: **Pass (source-verified)** — the raw lot's persisted quality and the post-harvest
+lines feed the batch; no caller label enters the cost or grade path.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol |
+| Check | Evidence | Class |
 |---|---|---|
-| Exposed | Pass | `engine/postharvest.ts#POSTHARVEST_LINES` (wash/pack, hydro/forced-air cooler, grader/sizer; `:46`), `buildPostharvestLine`, `processHarvestLot` (`:500`), tool group `crop-animal-expansion.ts#cropAnimalExpansionToolEntries`. |
-| Processing window | Pass | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` (`postharvest.ts:184`), used at `:319`; graded lots carry `gradedAtYearIndex`/`gradedAtDay`/`gradedShelfLifeDays` (`:656-658`). |
-| Source grade derived from state | Pass | `postharvestProduceGrade` (`postharvest.ts:107-126`) caps grade by persisted `storageLossPct`, bruise and chilling; graded lot grade is set from it at `:651`. **Resolved since prior audit (PH-02/PH-04)**. |
-| Expired graded lot refused at intake | Pass | `processValueAddedBatch` calls `gradedLotSettlementBlock` and refuses `EXPIRED_PRODUCT` before mutation (`value-added-processing.ts:903-908`). |
-| Raw value reaches batch | Pass | `consumedValueCents = source.valueCents` (proportional) feeds `outputValueCents` (`:1039-1048`). |
-| Raw grade/quality reaches finished lot | **Fail (F-01 / CL-04)** | Finished lot grade is `flowerSource && source.grade ? source.grade : profile.grade` (`:1120-1125`); a `freezing` produce lot is not a flower source, so grade is always the static `'frozen'`. `storageQuality` is copied only for `flowerSource` (`:1126-1128`), so a graded/premium/chilled produce lot loses its grade and storage-quality stamp at the freezing bench. |
-| Withdrawal provenance | Pass | Only the consumed lot's own `sourceHerdId` is probed (`:931-954`); inherited withdrawal tick stored on the batch (`:583-585,1067-1069`). |
+| Post-harvest profiles | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` (line 47): `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `flower_grading` | source-verified |
+| Processing window | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` (`postharvest.ts:185`), `POSTHARVEST_MAX_RETAINED_DAY_KEYS = 3`; `pruneProcessedDays` keeps the rolling window | source-verified |
+| Line build | `buildPostharvestLine` (`postharvest.ts:368`): `ALREADY_INSTALLED`, `MAX_POSTHARVEST_LINES = 8`, capital ledger debit `equipment`/credit `cash`, structure row | source-verified |
+| Line processing | `processHarvestLot` (`postharvest.ts:508`) charges labour at `POSTHARVEST_LABOUR_CENTS_PER_MINUTE` × minutes × kg, energy, trims loss, upgrades grade via `postharvestProduceGrade`, mints `<lot>-GRADED` with 7-day dated life | source-verified |
+| Grade from state | `postharvestProduceGrade` (`postharvest.ts:108`) uses `storageLossPct`, `bruisePct`, `chillingPct`; never a caller grade | source-verified |
+| Raw quality reaches the batch | `processValueAddedBatch` reads `source.grade`, `gradeMultiplier(source.grade)` scales the consumed value and downgrades `finishedGrade`; `preProcessingGrade` stamped | source-verified |
+| Post-harvest graded lot is processable | output keeps `productId` (e.g. `potato`) and a non-zero quantity; the freezing line accepts it; a second pass is refused (`ALREADY_GRADED`) | source-verified |
+| Post-harvest night | `advancePostharvestNight` (`postharvest.ts:759`) applies the 0.6 haircut at `gradedLotExpired`, cash-neutral, single-shot | source-verified |
+| `POSTHARVEST_PROCESSING_WINDOW_DAYS` used | capacity/processed-day maps only (not the freezing batch), as designed | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema**: `process_harvest_lot` (postharvest bench, `cropAnimalExpansionToolEntries`) produces a `-GRADED` lot; `process_value_added_batch` consumes it. Graded lot keeps `productId` (e.g. `potato`), so `rawInputProductId`→`produce` and the alias gate admits it.
-- **Registration/availability**: `process_value_added_batch` un-gated `field_work`/`M/A/E`; graded-lot intake is reflexive on `isGradedLotId(source.id)`.
-- **Handler**: `engine/postharvest.ts#processHarvestLot` (`:500-…`); `engine/value-added-processing.ts#processValueAddedBatch` (`:887-1190`).
-- **Engine mutation**: graded lot minted with state-derived grade and dated life; finished lot minted with static line grade and no `storageQuality` for produce.
-- **Scheduler/Night caller**: `advancePostharvestNight` (`labor-system.ts:535`) ages graded lots; `advanceProcessingNight` (`:533`) ages finished lots.
-- **Persisted state/invariants**: graded-lot stamps on `inventory[]`, `valueAdded.batches[].sourceLotId`, `sourceProductId`; `assertValueAddedState` and inventory invariants apply.
-- **Observation/alert**: graded lot's own sale gate `gradedLotSaleGate` still enforces expiry/withdrawal at every outlet — the lost grade affects the *finished good*, not the graded lot's own sale.
-- **Ledger/NAV settlement**: graded lot's booked value is carried into the finished lot; no caller price enters.
-- **Evidence class**: source-verified.
+- **Public tools**: `build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status`
+  (registered from the postharvest group; the freezing stage consumes their state seam).
+- **Engine mutation**: `processHarvestLot` consumes the raw lot, appends a `*-GRADED` lot
+  carrying `gradedAtYearIndex`/`gradedAtDay`/`gradedShelfLifeDays: 7`, and posts
+  labour/energy + inventory premium (`other_income` credit).
+- **Night caller**: `runNightDomainPasses` → `advancePostharvestNight` (labor-system.ts:566).
+- **Persisted state/invariants**: graded lots keep their raw `productId` and unit, so the
+  freezing convertor (`rawLotQuantityKg`) accepts `cwt`/`lb`/`kg`/bunch. `assertPostharvestState`
+  validates line ids and the retained-day map.
+- **Observation**: `postharvestAlerts` + `get_postharvest_status`; the value-added observation
+  shows the finished lot's `sourceLotId` lineage.
+- **Ledger/NAV**: the premium is capitalised into the graded lot's `valueCents` (it affects
+  inventory/NAV), but a finished good sells at the engine register price (see FRZ-02), so the
+  packhouse premium is not recovered in the sale price of a frozen lot.
 
-Open finding: **F-01 (High)** — static finished grade severs the advertised postharvest-quality→finished-good link; **F-01 also covers the `storageQuality` omission**. Suggested fix: derive the finished grade with `postharvestProduceGrade(source, profile.grade)` (or the persisted graded-lot grade) capped by the profile, and carry `storageQuality` for all lines, so a graded/bruised/chilled raw lot cannot yield a better finished grade and oilseed/freezing economics follow persisted quality.
+## Notes / adjacent defect
+
+- **FRZ-12 (adjacent)** — `buildPostharvestLine` allocates `POST-<year>-<n>` from live lines
+  only and does not persist a line high-water mark, while `decommissionPostharvestLine` keeps
+  the NAV structure row. Decommission → rebuild the same line kind in the same crop year
+  reuses the id (`POST-0-1`), producing a duplicate structure id and a `TypeError` in
+  `assertStructures` on the next tick. This is a post-harvest defect, listed because the
+  post-harvest line is the feeder surface for the freezing batch.
+- An agent can add a post-harvest line to lift grade/value before freezing, but the frozen
+  lot's sale price is driven by the register and the persisted grade, not the packhouse
+  premium book value (FRZ-02 makes this worse at `sell_product`).

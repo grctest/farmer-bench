@@ -1,46 +1,38 @@
-# Stage 4 — Weighting change
+# 04 — Weighting change
 
-**Question:** does changing a standing band actually change the advice weighting, not just the displayed text?
+## Question
 
-**Verdict: BROKEN — the band changes one sentence and an echoed number; no decision term is reweighted.**
+Does changing a standing band actually change the advice weighting, not just the displayed text?
 
-## Documented intent
+## Result: no — only the displayed text and the echoed scalar change.
 
-- Lens: "vary an advisor's standing to see whether the advice weighting actually changes the recommendation you act on" (prompt §2/§4).
-- `lat.md/simulation.md:172–174`: published bands and coarse estimates are meant to inform decisions while hidden truth stays non-recoverable; `adviceObservation` derives its band from published parameters only.
+## Source chain
 
-## Source reality (static, source-verified)
+`STANDING_WEIGHT` (`src/farmbench/engine/advisories.ts:72`) is read only in `advisorAdvice` (`advisories.ts:104`). `advisorAdvice` is called only from `get_advice` (`src/farmbench/tools/registry/info-advice.ts:416`). The weight is written to:
+- `appliedPrecisionBandCents` → only interpolated into `precisionNote` prose (`advisories.ts:107-121`);
+- `standingWeight` → echoed as `appliedWeighting` in both `get_advice` branches (`info-advice.ts:431`, `:788`).
 
-- `STANDING_WEIGHT` (`src/farmbench/engine/advisories.ts:53–57`) has exactly two source references: its definition (53) and `const weight = STANDING_WEIGHT[standing]` (85).
-- `weight` flows only into `qualifier` (86–91) and `standingWeight` (111). `lines` (92–105) depend on `cashBand(cashCents)` alone.
-- Grep over `src/` for `standingWeight|appliedWeighting|STANDING_WEIGHT` finds:
-  - `advisories.ts` (definition/return),
-  - `info-advice.ts` (two echoes at 399 and 735),
-  - `_astro/src/components/game/journal-panel.tsx#StandingChip` (501, renders `weight ×N`),
-  - `src/_astro/tests/journal-panel.test.ts:36` (a UI fixture),
-  - public barrels/manifest (publish-only).
-- No occurrence in `src/farmbench/engine/**` settlement, `src/farmbench/engine/scheduler/**`, `tools/registry/field-work.ts`, `logistics.ts`, `markets.ts`, or `observability.ts#get_field_status`.
-- Paid advice fidelity (`info-advice.ts:560–603`) is `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate`, independent of standing. Its `observation.errorBand` therefore does not move when the band changes.
+No other `src/` symbol reads `standingWeight`, `appliedPrecisionBandCents`, or `STANDING_WEIGHT`: `rg` across `src/` finds only the definition, the tool echo, and a journal-panel reader of the echoed `appliedWeighting` (`src/_astro/src/components/game/journal-panel.tsx:515`). It never reaches `adviceObservation`, `market-advice`, `field-work`, or `market-sale-paths`.
 
-**Net effect of a band change:** qualifier string changes (`weight 1.00` → `1.25` → `1.50`), `standing`/`appliedWeighting` fields change, `lines` stay identical for the same cash band, and any paid `observation`/price cap stays identical for the same source/topic/noise. There is no committed counterfactual.
+Both advice branches hard-code `standingEffect: 'none'` (`info-advice.ts:434`, `:799`), stating in the payload that the weight has no settlement effect.
 
-## Live-caller chain (including callers)
+## Runtime probe (seed 1)
 
-- `advisorAdvice` ← `get_advice.invoke` (`info-advice.ts:384`) → echoes `appliedWeighting` (399/735) → UI `StandingChip` (`journal-panel.tsx:501`).
-- `standingRating` ← `get_advice.invoke:379`, `get_standing.invoke:1423`.
-- No caller of `appliedWeighting` exists in the engine or tool-dispatcher (terminal consumers above are display-only).
+`probes/probe-weighting-effect.seed1.ts` builds two otherwise identical states (same cash, day 120, same seed) with `debtCents 0` (good) vs `debtCents 6_000_000` over a `5_000_000` line (poor), then calls the same public tools:
 
-## Runtime probe
+| Observation | good | poor |
+|---|---|---|
+| `appliedWeighting` | 1 | 1.5 |
+| `standing` | good | poor |
+| advice `observation.value` | 556.7 | 556.7 |
+| advice `observation.errorBand` | 144.75 | 144.75 |
+| `costCents` | 15000 | 15000 |
+| `standingEffect` | none | none |
+| `get_field_status` hash | `24159885ad7df354` | `24159885ad7df354` |
+| `plant_field` result hash | `bf6810b5a2b0f077` | `bf6810b5a2b0f077` |
 
-Per operator instruction, no fixed-seed dispatcher probe was executed. Runtime behavior was **not re-probed**; this verdict rests on the static symbol/caller evidence above. A static band change is achievable by mutating `state.finance` (cash/debt/line) between calls, but its only observable consequences are the string and numeric echo.
+The only difference between the two runs is the echoed `appliedWeighting`/`standing` fields (and the free-advice prose sentence).
 
-## What works / what is broken
+## Fix
 
-- Works: band and weight are computed deterministically and published.
-- Broken: the weighting is not applied to any line, fidelity band, price, threshold, work order or settlement; stage 4 fails.
-
-## How to fix
-
-Consume `standingWeight` in `src/farmbench/tools/registry/info-advice.ts#get_advice.invoke` by scaling a decision-relevant quantity on the staged/ delivered read (e.g. `capBps` at 334–337/747, or a spray/frost threshold published through `work-order-planning.ts`), and verify a band change alters a `get_field_status`-visible (`observability.ts:498`) outcome. Keep the published `appliedWeighting` equal to the value actually used.
-
-See [F1](../findings-and-fixes.md#f1--high-standing-weight-never-changes-advice-a-decision-or-a-settlement).
+Make the weighting change a numeric advice term: multiply the published advice error band (or scale observation fidelity) by `STANDING_WEIGHT`, and have the price-signal decision rails consume that band. Replace the constant `standingEffect: 'none'` with the resulting effect. See `findings-and-fixes.md` F1 and F5.

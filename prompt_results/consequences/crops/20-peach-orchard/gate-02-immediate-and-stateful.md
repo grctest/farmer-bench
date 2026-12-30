@@ -1,59 +1,44 @@
 # Gate 2 — Immediate and stateful
 
-**Verdict: Partially functional.** Each successful paid care action, harvest, sale and
-remutation makes a first material persisted mutation; two exposure triggers and a
-skipped harvest do not produce an immediate state effect.
+**Verdict: PASS** (source-verified; runtime not re-probed).
 
-## First material effect by trigger
+Every live peach action changes persisted state on the same tick: care stamps and cash, block establishment and structure, harvest lot and yield history, removal history, and inventory/ledger effects are all state mutations, not notices.
 
-| Trigger | First persisted mutation | Ledger / NAV effect | Evidence |
-|---|---|---|---|
-| Successful establishment | `field.perennialBlock` created (`cropLoadPct 60`, empty `yieldHistory`); structure `PERENNIAL-F-001` appended at condition 100 / resale 60,000,000¢ | `equipment +60,000,000¢`, `cash −60,000,000¢`; holding NAV unchanged (cash→structure swap) | source-verified (`establishBlock:446-508`) |
-| Failed establishment | No mutation; unchanged state returned | none | source-verified (`establishBlock:436-438`) |
-| Successful prune | `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear`; frost stamp cleared to 0 if present | `labor +880,000¢`, `cash −880,000¢` (40 ac × 22,000¢). NAV unchanged (expense) | source-verified (`pruneBlock:527-562`, `applyBlockWork:611-645`) |
-| Successful thin | `lastThinYearIndex`, `lastThinDay`, `cropLoadPct` set from caller | `labor +1,200,000¢`, `cash −1,200,000¢`; NAV unchanged | source-verified (`thinFruit:582-609`) |
-| Overload thin | Same mutation with `cropLoadPct > 60` | same cash charge; factor/grade degrade at later harvest | source-verified |
-| Successful harvest | Inventory lot `FRUIT-F-001-<year>` with grade, quantity, book value, `fruitSaleBasis`; real yield entry; `lastPerennialHarvestYearIndex` on field | No cash posting at harvest; inventory lot enters NAV at `valueCents` | source-verified (`harvestBlock:1000-1117`) |
-| Skipped harvest | **No immediate mutation.** Marker is only backfilled by a *later* `harvestBlock` (`backfillSkippedYears:932-959`) | none | source-verified; gap P8 |
-| Winter cold | `frostInjuryPct` + `lastFrostInjuryYearIndex` on block via Night agronomy | no ledger move; factor drag at next harvest | source-verified (`agronomy.ts:1370-1375,2082-2088`) |
-| Frost at harvest | **No mutation** — gate has no live caller | none | source-verified; gap P3 |
-| Disease | **No mutation** — writer has no live caller | none | source-verified; gap P4 |
-| Sale | Lot removed (`consumeInventoryQuantity`); `cash +revenue`, `crop_sales +revenue` | cash up, inventory NAV down by book value; no double count | source-verified (`sellPerennialFruitLot:1198-1247`) |
-| Refused sale | No mutation; `QUALITY_REFUSED` | none | source-verified |
-| Removal | Block and structure removed; `fieldHistory` disease row; `lastPerennialRemovalYearIndex`; salvage posted | `cash +carriedSalvage`, `equipment −carriedSalvage`; NAV structure released | source-verified (`removeBlock:1395-1462`) |
+## Trace tuple
 
-## Before/after identity facts (source-derived)
+- **Public tool / action and schema.** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block` (see gate 1 for order/schema).
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`), `M/A/E` phase; read-only status tools `*`.
+- **Handler.** `perennialBlockToolEntries[].invoke` → engine functions in `src/farmbench/engine/perennial-blocks.ts`.
+- **Engine mutation.**
+  - Establish: `establishBlock` builds `perennialBlock {cropId, trainingSystem, establishedYearIndex, establishedDay, cropLoadPct: targetCropLoadPct, yieldHistory: []}`, adds the `PERENNIAL-<fieldId>` structure `{condition: 100, resaleValueCents}` and debits `equipment` / credits `cash` (`establishBlock`, line 397).
+  - Prune: `pruneBlock` patches `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear`, and clears any frost stamp (`frostInjuryPct: 0`), posting `labor` debit / `cash` credit (`pruneBlock`, line 511; `applyBlockWork`, line 611).
+  - Thin: `thinFruit` patches `lastThinYearIndex`, `lastThinDay`, `cropLoadPct: Math.round(cropLoadPct)`, posting `labor`/`cash` (`thinFruit`, line 565).
+  - Harvest: `harvestBlock` adds `FRUIT-<fieldId>-<year>` to `inventory`, appends a yield record (`recordBlockYield`, line 647), marks `lastPerennialHarvestYearIndex` on the field, and backfills skipped years (`backfillSkippedYears`, line 931) (`harvestBlock`, line 961).
+  - Sell: `sellPerennialFruitLot` posts `cash` / `crop_sales` and removes the lot (`consumeInventoryQuantity`) (`sellPerennialFruitLot`, line 1124).
+  - Disposal: `disposePerennialFruitLot` posts `losses` / `cash` 2,500¢ and removes the lot (line 1256).
+  - Remove: `removeBlock` deletes the block, appends a `fieldHistory` row (capped at 4), removes the `PERENNIAL-<fieldId>` structure, posts `cash`/`equipment` salvage when > 0, and sets `lastPerennialRemovalYearIndex` (`removeBlock`, line 1324).
+  - Night: `winterInjuryStampedField` stamps `frostInjuryPct` / `lastFrostInjuryYearIndex` on the persisted field (`perennial-blocks.ts:759`; `agronomy.ts:1402,2115`); `structuresWearNight` reduces structure condition by 0.5 on `day % 30 === 0` (`structure-wear-night.ts:15`).
+- **Scheduler / Night caller.** Agronomy Night pass + finance Night pass (above). No perennial care scheduler.
+- **Persisted state.** Block record, field-level harvest/removal year stamps, structure, inventory lot, ledger, `wellbeing.workedHoursToday`.
+- **Observation / alert.** Alerts and views read the persisted stamps (gate 6).
+- **Recovery action.** All paid actions above; a rejected call returns the unchanged input state (verified: the handler returns `{state, code}` and never invokes the engine mutator when gated).
+- **Buyer / disposal gate.** Only on sale/disposal (gate 8).
+- **Ledger / NAV settlement.** All ledger paths use `postLedgerEntry` and recompute `finance.cashCents = accountBalanceCents(ledger, 'cash')`; structure enters/releases the `structures` NAV bucket.
+- **Exact source symbols.** `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`, `winterInjuryStampedField`, `applyStructureConditionWrite`.
+- **Evidence class.** source-verified.
 
-- Block id is the `perennialBlock` record on `fieldId` from state; structure id
-  `PERENNIAL-<fieldId>` (`blockStructureId:273-276`); lot id
-  `FRUIT-<fieldId>-<clock.yearIndex>` (`harvestBlock:1000`). None is invented.
-- `peach` is not in `CROP_IDS` (`catalog/schemas.ts:44-62`), so no annual lot/quote path
-  exists; `isCatalogCropId` explicitly rejects block ids (`schemas.ts:92-94`).
-- Establishment year/day and age are persisted; `age = clock.yearIndex −
-  establishedYearIndex + 1`, so the three-year bearing gate is a stored fact, not a
-  caller override.
+## Stateful-effect confirmations
 
-## NAV mechanics
+| Action | First persisted mutation | Evidence |
+|---|---|---|
+| `establish_perennial_block` | `field.perennialBlock` + `structures[]` + ledger | `establishBlock` lines 441–490 |
+| `prune_perennial_block` | `lastPruneSeasonStartYear`, `lastPruneDay`, `lastPruneYearIndex`, optional frost clear, cash | `pruneBlock` lines 545–562 |
+| `thin_perennial_fruit` | `cropLoadPct`, `lastThinYearIndex`, `lastThinDay`, cash | `thinFruit` lines 597–609 |
+| `harvest_perennial_block` | inventory lot, `yieldHistory`, `lastPerennialHarvestYearIndex` | `harvestBlock` lines 1060–1105 |
+| `sell_perennial_fruit` | inventory lot removal, cash + `crop_sales` | `sellPerennialFruitLot` lines 1204–1222 |
+| `record_block_yield` (advisory) | `yieldHistory` append (shared 4-slot bound) | `recordBlockYield` lines 672–688 |
+| `remove_perennial_block` | block removed, `fieldHistory` row, structure removed, `lastPerennialRemovalYearIndex`, salvage | `removeBlock` lines 1395–1455 |
+| Night cold | `frostInjuryPct` / `lastFrostInjuryYearIndex` | `blockWinterInjuryPctForCold` line 732 |
+| Night wear | structure `condition` / `resaleValueCents` | `applyStructureConditionWrite` (`machinery.ts:527`) |
 
-`computeNav` reads structures through `collectRawSums`/`assembleNav`
-(`scoring.ts:766-773,1027`) and applies the forced-liquidation haircuts via
-`forcedLiquidationNav` (`scoring.ts:1242-1248`). At establishment the block structure's
-basis equals its resale; after the first nightly wear pass (day 30), `structuresWearNight`
-→ `applyStructureConditionWrite` stamps `fullResaleValueCents` and recomputes resale at
-condition 99.5 (source-verified: `finance/structure-wear-night.ts:21-31`,
-`machinery.ts:540-552`). Removal therefore reads `resaleValueCents` as salvage and
-`fullResaleValueCents` as nav basis (`removeBlock:1372-1390`).
-
-## Caveats
-
-- A notice alone is not an effect. `perennial:prune`, `perennial:thin`,
-  `perennial:frost`, `perennial:disease`, `perennial:harvest` and payback alerts are
-  read-only projections (`observe-alerts.ts`, `observe-views.ts:5049-5050`).
-- `record_block_yield` is advisory only: `recordBlockYield(..., advisory=true)` writes a
-  history row but never consumes the year's real harvest record and never enters the
-  biennial mean (`perennial-blocks.ts:663-684,1497-1505`).
-- Nothing in this gate was runtime-probed; arithmetic is from source formulas.
-
-**Technical support:** partially functional. **Economic:** all money-moving mutations
-post once from real callers; the two exposure chains and skipped harvest have no
-immediate economic effect, which is the substantive gap.
+No failure trigger leaves state untouched where a consequence is claimed: overload, unpruned factor, frost stamp and removal all persist. The one exception is the missed-thin case (F1), where the absence of an action changes nothing because the initial load already equals the target.

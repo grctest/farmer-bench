@@ -1,41 +1,70 @@
-# Stage 2 - Release action and cost
+# Stage 2 — Release action and cost
 
-**Verdict: Partial** (source-verified). The action is exposed, priced per acre, capped and non-destructive on rejection; the input-lot lifecycle is the defect.
+**Verdict: Functional (source-verified); two Low pricing drifts remain open.**
+
+## Audited entity and scenario
+
+`lady_beetle` on a planted soybean field of `A` acres; seed `lady-beetle-audit-2026`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+
+## Exposed and reachable
+
+| Check | Evidence | Result |
+|---|---|---|
+| Registry entry | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (line 1876, order 24.6) | one entry `release_beneficials`, action `release_beneficials`, domain `field_work`, phase `M/A/E` |
+| Provider-visible | `src/farmbench/tools/registry.ts#providerVisibleTools` (line 1006); no `placeholder` / `agentSafe: false` | visible |
+| Unique | `src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws on duplicate construction | one registration |
+| Phase gate | `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase` (line 152) normalises `M/A/E` | callable morning/afternoon/evening; rejected in night/reflection |
+| Reachability | `src/farmbench/tools/registry.ts#availableToolsForState` (line 1092) | no domain prerequisite; only a planted crop + cash are needed |
+| Required alternatives | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.release_beneficials` (line 578) | requires `fieldId`/`field_id` and `beneficialId`/`beneficial_id` |
+| Input alias surface | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` (includes `fieldId`, `field_id`, `lotId`, `lot_id`, `beneficialId`) | `lotId`/`lot_id` admitted; handler forwards `lotId` as `options` |
+| Dispatcher routing | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line 1124) → `invokeTool` → handler | `validateToolArgs` runs first; handler receives normalised args |
+
+## Handler → engine mutation
+
+- Handler: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (line 1876).
+- Engine: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (line 129).
+
+Steps actually present:
+
+1. Validates `beneficialId` via `isBeneficialId`; unknown id returns `UNKNOWN_PRODUCT` with the original state (no write).
+2. Same-day duplicate guard in the handler calls `beneficialReleasedToday` (`beneficials.ts:87`) and returns `PRECONDITION_FAILED` with `code: 'DUPLICATE_RELEASE'`; no write.
+3. `releaseBeneficials` resolves the field (`UNKNOWN_FIELD`), reads the active crop (`NO_ACTIVE_CROP`), and calls `beneficialTargetsCrop` (`beneficials.ts:448`) for `INCOMPATIBLE_BENEFICIAL`.
+4. Cap is checked against **active** releases only with `isActiveBeneficialRelease` (`beneficials.ts:75`) → `RECORD_CAP_EXCEEDED`.
+5. Optional lot lookup: `productId = beneficialInputProductId(beneficialId)` = `beneficial:lady_beetle`; if an explicit `lotId` is supplied it must match a matching-product lot (`INSUFFICIENT_INVENTORY`); an existing matching lot with `quantity >= 1` is decremented by exactly one unit via `consumeBeneficialLot`.
+6. Cost: `Math.max(1, Math.round(field.acres * profile.costCentsPerAcre))` → 1,800¢ × acres.
+7. Cash check against `state.finance.cashCents` → `INSUFFICIENT_FUNDS` before any posting.
+8. Release record: `uniqueBeneficialReleaseId` from `core/ids.ts` (global across fields), `releasedYearIndex`, `releasedDay`, `untilDay = Math.min(365, day + persistenceDays - 1)`, optional `consumedLotId`.
+9. Ledger: `postLedgerEntry` debits `crop_protection` and credits `cash` (`src/farmbench/engine/ledger.ts` has `crop_protection` expense at line 94); `finance.cashCents` is recomputed with `accountBalanceCents(ledger, 'cash')`.
+10. Persists via `fields[fieldIndex] = { ...field, beneficials: [...active, release] }` and returns `{ costCents, releaseId, lotId? }`.
+
+Handler result on success (handler lines 1920–1947) returns: `fieldId`, `beneficialId`, `costCents`, `priceBasis: 'per_acre'`, `acres`, `releaseId`, `lotId`, `provenanceId`, and a `suppression` value derived from `cropRelevantBeneficialSuppression`.
+
+## Rejection is non-destructive
+
+Every failure branch returns the original `state` object (the handler returns `{ state, code, ... }` and `releaseBeneficials` returns `{ ok: false, code }` before building any next state). No ledger entry and no inventory mutation occurs on refusal.
+
+## Observation / settlement touchpoints
+
+- Result is visible to the agent immediately (cost, price basis, acres, release id, lot id, provenance id).
+- The record feeds `activeBeneficialReleaseView` in observation and scouting (stage 6).
+- `assertStateInvariants` (dispatcher commit and tick) validates the record: unique id, valid beneficial id, `untilDay >= releasedDay`, `untilDay <= 365`, and active-count ≤ 6 (`src/farmbench/engine/state/invariants-extra.ts:537`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
+| Claim | Class | File / symbol |
 |---|---|---|
-| One exposed action; schema admits `fieldId`, `beneficialId`, `lotId` and aliases | `src/farmbench/tools/registry/field-work.ts` lines 1721-1799; `src/farmbench/tools/input-schema-fallbacks.json` `release_beneficials` key list | source-verified |
-| Empty call fails at the boundary with named alternatives | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` lines 563-566; `#withRequiredArgs` lines 738-... | source-verified |
-| Charges `max(1, round(acres × 1,800))` | `beneficials.ts#releaseBeneficials` lines 168-171 | source-verified |
-| 40-acre standard field -> 72,000¢ per release | arithmetic on `scenario.ts` `acres: 40` and 1,800¢/acre | source-verified |
-| Six-release cap over active records | `beneficials.ts` lines 148-154; `MAX_BENEFICIAL_RELEASES_PER_FIELD` | source-verified |
-| Same-day duplicate rejected before the engine call | `field-work.ts` lines 1745-1759 via `beneficials.ts#beneficialReleasedToday` | source-verified |
-| Rejections post no cash or inventory | every `return { ok:false }` in `releaseBeneficials` precedes `postLedgerEntry`; the tool returns the original `state` | source-verified |
-| Matching input lot is decremented | `beneficials.ts` lines 155-167, 198; `#consumeBeneficialLot` lines 219-229 | source-verified |
-| Consumed lot keeps `valueCents` at quantity 0 | `#consumeBeneficialLot` only rewrites `quantity`; `src/farmbench/engine/scoring.ts#computeNav` sums `lot.valueCents` over all inventory (lines 771-773) | source-verified |
-| A zero-quantity lot blocks later releases | `beneficials.ts` lines 155-167: the first lot matching the product is selected whenever `lotId` is absent, and `lot.quantity < 1` returns `INSUFFICIENT_INVENTORY` | source-verified |
+| Tool is exposed exactly once and phase-gated M/A/E | `source-verified` | `src/farmbench/tools/registry/field-work.ts:1876`; `registry.ts#TOOL_BY_NAME` |
+| Schema requires field + beneficial with aliases | `source-verified` | `src/farmbench/tools/registry.ts:578` |
+| `lotId`/`lot_id` is admitted and forwarded | `source-verified` | `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`; handler line 1890/1915 |
+| Cost = 1,800¢ × acres | `source-verified` | `beneficials.ts#releaseBeneficials` (`costCentsPerAcre` product) |
+| Matching input lot decremented by one | `source-verified` | `beneficials.ts#consumeBeneficialLot`; `tests/unit/biofixes-beneficials.test.ts` (committed artifact) |
+| Six active-release cap enforced | `source-verified` | `beneficials.ts:150-153` |
+| Rejected release posts no cash/inventory | `source-verified` | handler and engine early returns; `state` unchanged |
+| Success result returns `releaseId`/`lotId`/`provenanceId`/`priceBasis` | `source-verified` | `field-work.ts` lines 1920–1947; `tests/beneficial-release.test.ts` (committed artifact) |
+| Catalog product is priced `each` at 1,800¢ | `source-verified` | `src/farmbench/catalog/data/products/bee_supply.json:66` |
 
-## Trace
+## Open drifts
 
-- **Tool/schema:** `release_beneficials`, `field_work`, order 24.6, phase `M/A/E`, generated schema over `fallbackArgKeysFor` + required alternatives. `dry_run` is admissible because `field_work` is in `DRY_RUN_DOMAINS` (`src/farmbench/tools/dry-run.ts`).
-- **Registration/availability predicate:** single registration; no state predicate; always advertised in the three interactive phases.
-- **Handler:** `field-work.ts#release_beneficials` -> `beneficials.ts#releaseBeneficials`.
-- **Engine mutation:** `field.beneficials = [...active, release]` (line 200), `inventory` (line 198), `ledger` + `finance.cashCents` (lines 185-215).
-- **Scheduler/Night caller:** none - the release is immediate; no work order is created. (Not a gap for a paid field record, but recorded explicitly.)
-- **Persisted state/invariants:** `BeneficialRelease`; cap on active records; unique ids; `untilDay <= 365` and `untilDay >= releasedDay` (`invariants-extra.ts` lines 504-513). The zero-quantity beneficial lot passes the lot invariant (only negative quantity is rejected, lines 2319-2325).
-- **Observation:** `beneficialReleases` in scouting and field observation; expiry alert.
-- **Ledger/NAV settlement:** `crop_protection` debit / `cash` credit; inventory value unchanged on consumption, so NAV keeps the consumed lot's value.
-- **Exact source symbol:** `releaseBeneficials`, `consumeBeneficialLot`, `beneficialInputProductId`, `beneficial:lady_beetle` catalog row (`src/farmbench/catalog/data/products/bee_supply.json` lines 66-79, 1,800¢ per `each`).
-- **Evidence class:** source-verified.
+- **L-01** — `untilDay` is clamped to 365, but the full per-acre price is still charged for the truncated window (and the release result does not report the truncation). See `findings-and-fixes.md`.
+- **L-02** — the per-acre charge is applied alongside a catalog input lot priced in `each` units; buying a lot and then releasing pays both the lot and the per-acre band. See `findings-and-fixes.md`.
 
-## Findings
-
-- **BEN-H1 (High):** after a lot-backed release, the lot stays in inventory at quantity 0 with its full value. Consequence 1: every later release without an explicit `lotId` fails `INSUFFICIENT_INVENTORY` because the stale lot is the first match. Consequence 2: `computeNav` counts the phantom value until some unrelated storage pass happens to drop zero lots.
-- **BEN-L1 (Low):** the cash band is per acre while the lot is priced per `each`; consuming the lot adds 1,800¢ of cost instead of substituting for part of the band.
-- **BEN-L3 (Low):** `untilDay` is clamped to 365, so a late-season release gets a shorter window than the advertised 30 days.
-
-## What would prove it at runtime (not run)
-
-A fixed-seed probe on seed `'1'`, `realism_v1`, standard opening: `order_input beneficial:lady_beetle quantity=1`, `release_beneficials F-001 lady_beetle`, then a second `release_beneficials` with no `lotId`; assert the second succeeds, the zero lot is gone, and `computeNav` is unchanged by the consumption. Not authorized here.

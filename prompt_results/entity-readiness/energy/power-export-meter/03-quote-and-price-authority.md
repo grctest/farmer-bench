@@ -1,38 +1,45 @@
-# Stage 3 — Quote and price authority
+# 03 — Quote and price authority
 
-**Verdict: Fully functional.**
+**Stage verdict: functional for the tariff authority; one Low schema drift.**
 
-`powerExportQuoteCents` prices the **state meter** at the catalog-backed 8¢/kWh tariff with integer kWh and integer cents. Both sale tools ignore caller-supplied kWh and price and echo them in `ignoredArgs`. The quote is linear in the metered balance, so below-floor and above-floor seasons derive different quotes rather than a fixed number.
+## Evidence matrix — quote and price derivation
 
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Status |
+| Gate | Symbol / file | Evidence | Class |
 |---|---|---|---|
-| Quote reads state meter | `src/farmbench/engine/power-system.ts#powerExportQuoteCents` L607–610 (`exportableKwh = Math.max(0, Math.round(state.extendedSystems?.power?.exportMeterKwh ?? 0))`) | source-verified | Confirmed |
-| Tariff from catalog/state, default 8 | `catalogPowerPrices` (`power-system.ts` L69–87), `POWER_EXPORT_CENTS_PER_KWH = 8`, `POWER_BUY_CENTS_PER_KWH = 8` | source-verified | Confirmed |
-| Integer kWh and cents | `Math.round(...)` for kWh (L607–610) and `Math.round(exportableKwh * tariff.exportCentsPerKwh)` (L616) | source-verified | Confirmed |
-| Settlement ignores caller price/kWh | `settlePowerExport(state, clock, prices?)` computes its own quote (L655) and accepts no per-call price/kWh; `settlePowerExportTool` echoes `ignoredArgs` from `priceCents`, `tariffCentsPerKwh`, `exportKwh` (diversification.ts L104–107) | source-verified | Confirmed |
-| Below/above-floor seasons derive quote | quote is `round(meterKwh × 8)`; meter is `round(kwhGenerated × 0.5)`; `kwhGenerated` varies with seasonal weather and condition (stage 2) | source-verified (arithmetic) | Confirmed |
-| `buyCentsPerKwh` exposed but not used for export credit | quote returns both buy and export tariffs; `creditCents` uses `exportCentsPerKwh` (L611–617) | source-verified | See note |
+| Quote reads the state meter | `powerExportQuoteCents`, `power-system.ts:700-726` | `exportableKwh = max(0, round(power.exportMeterKwh ?? 0))` | source-verified |
+| Tariff is the published 8¢/kWh buy tariff | `catalogPowerPrices` (`power-system.ts:83-108`) | No live caller passes a catalog price; every live call uses the 8/8 fallback | source-verified |
+| Integer kWh and cents | `powerExportQuoteCents:718-725` | `round` on kWh and on `kwh * tariff`; cents are safe integers | source-verified |
+| Quote is state-derived, not fixed | `creditCents = round(exportableKwh * tariff.exportCentsPerKwh)` | Depends on `exportMeterKwh`; below/above-floor arithmetic below | source-verified (arithmetic) |
+| Caller price/kWh ignored | `settlePowerExportTool`, `diversification.ts:126-170` | Calls `powerExportQuoteCents(state)` with no caller data; echoes `priceCents`, `tariffCentsPerKwh`, `exportKwh` in `ignoredArgs` | source-verified |
+| Schema admits quantity/tariff args | fallback schema `sell_power_export: ['action','exportKwh','priceCents','tariffCentsPerKwh']`; exported provider schema has `action, exportKwh, tariffCentsPerKwh, …` | `priceCents` is dropped from the provider-facing property table (see F-PE-07) | source-verified (module-load schema introspection) |
+| Boundary validation | `validateToolArgs` (`runner/tool-validation.ts:252-320`) | `priceCents`/`exportKwh`/`tariffCentsPerKwh` all validate `ok:true` (permissive domain validation schema); the handler never reads them for economics | source-verified (module-load introspection) |
 
-## End-to-end trace
+## Source-derived arithmetic — below-floor vs above-floor season
 
-- **Public tool / action / schema.** `sell_power_export` (order 132.4) and `settle_power_export` (order 132.5), both `domain: markets`, `phase: 'M/A/E'`. Generated closed schemas; caller price/quantity keys are not authoritative. `priceCents` is an audited echoed source key (`ECHOED_SOURCE_ARG_KEYS` via `REJECTED_PRICE_ARG_KEYS` in `runner/tool-validation.ts` L112–116); `tariffCentsPerKwh`/`exportKwh` are not honoured by any handler.
-- **Registration / availability predicate.** Two distinct registered names, one shared handler `settlePowerExportTool(state, args, alias)` — canonical passes `alias=false`, alias passes `alias=true` (diversification.ts L97–143). `findTool` resolves by exact registered name; no `TOOL_NAME_ALIASES` entry for either, so `providerVisibleTools`/`exportToolSchemas` expose exactly one descriptor per name (`registry.ts` L968–970, L1157+). No placeholder/shadow registration.
-- **Handler.** Computes `quote = powerExportQuoteCents(state)` **before** any lien/grid check (L104), builds `quoteData` and `ignoredArgs`, then calls `settlePowerExport(state, state.clock)` with **no** caller prices. Response data always includes the derived `exportKwh`, `tariffCentsPerKwh`, `creditCents`.
-- **Engine mutation.** None in the quote itself; it is a pure read. The derived quote is consumed by `settlePowerExport` for the ledger posting (stage 4).
-- **Scheduler / Night caller.** Quote is re-derived on demand (status, observation, settlement); no cached/forwarded caller value.
-- **Persisted state / invariants.** `exportMeterKwh` validated non-negative finite (`invariants-extra.ts` L377–378); quote output is derived, never stored as an authoritative price.
-- **Observation / alert.** `get_power_status.exportQuote` (operations.ts L1018) and `slices.energyExport` (observe-views.ts L1792–1795) publish the same derived quote.
-- **Ledger / NAV settlement.** Price authority for the on-farm leg uses `catalogPowerPrices().buyCentsPerKwh` (diversified-enterprises.ts L962, L982); export leg uses `catalogPowerPrices().exportCentsPerKwh` through `powerExportQuoteCents`. Both default to 8, so the two legs currently use the same rate.
-- **Evidence class:** source-verified.
+Take a 10-acre solar site (`ENERGY_ECONOMICS.solar.capitalCentsPerAcre = 900_000`, `annualRevenueCentsPerAcre = 120_000`), `ENERGY_METER_PROFILES.solar = { capacityKwPerAcre: 12, performanceRatio: 0.8 }`, condition 100, installed in year 0 (operatingFraction 1).
 
-## Reality walk / counterfactual arithmetic
+- `capacityKw = 120`, `performanceRatio = 0.8`, `annualRevenueCents = 1_200_000`.
+- **Above-floor**: `seasonSolarMj = 4_800` → `energyKwhForDay = 120 × 0.8 × 4_800 / 3.6 = 128_000 kWh` → `exportKwh = 64_000`, `contractedKwh = 64_000`.
+  - Floor = `round(1_200_000 × 0.4 × (1 − 0.5)) = 240_000`.
+  - Contracted revenue = `max(240_000, 64_000 × 8) = max(240_000, 512_000) = 512_000`.
+  - Export quote = `64_000 × 8 = 512_000` cents.
+- **Below-floor**: `seasonSolarMj = 1_500` → `128_000 × 1_500/4_800 = 40_000 kWh` → `exportKwh = 20_000`.
+  - Contracted = `max(240_000, 20_000 × 8 = 160_000) = 240_000` (floor binds).
+  - Export quote = `20_000 × 8 = 160_000` cents — still derived from the metered kWh, not the floor.
+- **Zero-generation**: `kwhGenerated = 0`, `exportKwh = 0` → quote 0 → `settlePowerExport` returns `NO_POWER_EXPORT`; the contracted floor still pays `240_000`.
 
-- **Below-floor metered season:** let `kwhGenerated = 100` kWh → `exportKwh = round(100×0.5) = 50` → `quote = round(50×8) = 400`¢.
-- **Above-floor metered season:** let `kwhGenerated = 1,000` kWh → `exportKwh = 500` → `quote = 4,000`¢.
-- The quote changes with the meter; there is no fixed 8¢ floor being paid regardless of generation. The only floor in the design (`ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`) applies to the **on-farm contracted** cash leg, not the export meter (diversified-enterprises.ts L969–983).
-- **Caller-supplied price/kWh:** if an agent passes `priceCents: 1`, `tariffCentsPerKwh: 999`, `exportKwh: 1e9`, the handler still computes `powerExportQuoteCents(state)` and reports those keys under `ignoredArgs`; the posted cash uses the state-derived quote.
-- **Note (non-finding):** `creditCents` uses `exportCentsPerKwh`, while the prompt phrase "8¢/kWh buy tariff" names `buyCentsPerKwh`. Both constants are 8 and no caller passes a catalog to the tools, so they are currently equivalent. If catalog buy/export prices ever diverge, the export leg follows the export tariff by design; this is recorded in `verification.md` as drift to watch, not a current defect.
+So the quote tracks the meter, not a constant, and the contracted floor never inflates the export quote.
 
-Back to the [pack index](README.md).
+## Complete trace
+
+- **Tool**: `sell_power_export` (`diversification.ts:337-348`) and alias `settle_power_export` (`:349-360`), phase `M/A/E`.
+- **Handler**: `settlePowerExportTool` → `powerExportQuoteCents(state)` → `settlePowerExport(state, state.clock)`.
+- **Engine mutation**: cash/`other_income` posting at `quote.creditCents` with once key `power-export-settlement:<yearIndex>:<creditSequence>`.
+- **Persisted state**: `exportCreditCents`, `exportCreditTotalCents`, `exportedKwh`, `lastExportDay`, `lastExportYearIndex`, `lastExportSequence`.
+- **Observation**: `get_power_status.exportQuote` publishes `exportableKwh`, `tariffCentsPerKwh`, `buyCentsPerKwh`, `gridDown`, `creditCents`; `buildObservation` publishes `exportMeterKwh`, `exportTariffCentsPerKwh`, `exportCreditCents`, `exportGridDown`.
+- **Ledger/NAV**: `postLedgerEntry` cash debit / `other_income` credit; receivable valued by `computeNav` (`scoring.ts:908-910`) at the same quote (while grid up).
+
+## Finding
+
+- **F-PE-07 (Low)** — `priceCents` is echoed by the handler but is not in the exported provider schema's property table (it is filtered out by `fallbackArgKeysFor`/`REJECTED_PRICE_ARG_KEYS`), so a schema-following model cannot know the name even though permissive validation accepts it.
+

@@ -1,75 +1,39 @@
-# Stage 2 — The send tool (`send_to_processing`)
+# 02 Send tool
 
-**Question:** is `send_to_processing` exposed, reachable and mutating herd and delivery state?
+## Scope
 
-**Short answer:** yes for text/JSON tool callers, and it really mutates state. But the provider-facing (native function-calling) schema cannot express a head count, so a native tool-calling agent cannot make a valid call at all.
+Is `send_to_processing` exposed, reachable and mutating herd and delivery state?
 
-## Registration and reachability
+## Source map
 
-- Registered at order 66 in `src/farmbench/tools/registry/markets.ts:1415-2019`, phase `M/A/E`, domain `markets`.
-- Hidden until a livestock domain exists: `src/farmbench/tools/registry.ts:1041-1051` lists `send_to_processing` in `LIVESTOCK_ONLY_TOOLS`; `availableToolsForState` (`registry.ts:1054-1088`) filters on `hasDomain(state, 'livestock')`.
-- The prompt cheat-sheet advertises it: `src/farmbench/providers/prompt.ts:168` → `send_to_processing: ['species', 'headCount', 'herdId']`.
-- A profit-opportunity lever points at it: `src/farmbench/engine/profit-opportunities.ts` ids `livestock_processing` (line 169) and `sell_cull` (line 394).
-- `marketRhythm` weight advice names it when the herd is at sell weight: `src/farmbench/tools/registry/market-rhythm.ts:263-265`.
+- `src/farmbench/tools/registry/markets.ts#send_to_processing` (line 1880; order 66).
+- `src/farmbench/tools/registry.ts:1088` — registered tool name.
+- `src/farmbench/engine/livestock-processing.ts` — `dressingShareFor` (79), `carcassWeightLb` (61), `processorDeliverySlots` (847), `processorDeliveryAcceptance` (1006), `processorTransportSettlement` (1160).
+- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` — head/book-value removal.
+- Docs: `lat.md/livestock.md` (`send_to_processing` accepts `herdId`), `lat.md/livestock-systems.md` (carcass outlet, `spent-hens` per-head), `lat.md/marketing-channels.md`.
 
-## What the handler actually mutates
+## What works
 
-On success (`markets.ts:1871-1952`) it:
+- **Exposed and reachable.** `send_to_processing` is in the markets registry and is returned by `get_observation`'s opportunities (`probe-orientation.seed1`).
+- **Mutates real state.** A successful seed-1 call (`probe-send-slots-queue.seed1`):
+  - removes `headCount` from `state.livestock` (or deletes the herd when it hits zero and has no poultry cycle);
+  - appends a `scheduled` row (`kind: 'processing'`, `dueDay: 15`, `amountCents: 6018`);
+  - posts the receivable and the book-value write-off: `POST-000002` (60-head send) is `debit receivables 9,027 / credit livestock 48,000 / debit losses 38,973` — the live-animal book value exceeds the cull payout, so the difference lands in `losses`;
+  - raises processor standing 50→52 (`processorStandingDelta: 2`);
+  - writes `extendedSystems.processorDeliveryUsage[YYYY-D]` and `processorSlotLedger[processor:YYYY-D]`.
+- **Engine-derived price only.** Passing `priceCents`, `priceCentsPerHead`, `payoutCents`, `grade` is rejected before mutation. Probe: `VALIDATION_ERROR`, `issues: "must NOT have additional properties"`, `ignoredArgs: ["grade","priceCents"]`. The response publishes `payoutBasis`, `basePayoutCents`, `welfareMultiplier`, `transportPayoutMultiplier` and `carcassGrade` derived from state.
+- **Pickup day is honoured.** `pickupDay` / `pickupYearIndex` are validated against the current day and the requested pickup day is the `slotDay` in the slot plan; `pickupDay` defaults to `day + round(14 / processorStanding.termsMultiplier)`.
+- **Weight gate for unweighed meat herds.** Without a persisted `avgWeightKg`, swine/feedlot/broiler return `VALIDATION_ERROR` citing `manage_herd_work action:run_weigh_session`, so no zero-value receivable is ever booked.
 
-1. removes head and proportional book value from the herd (`removeHeadAndValue`, `livestock-value.ts:140`), deleting the herd if empty;
-2. appends a `processing` movement record when head remains;
-3. posts a ledger entry with the receivable as proceeds account (`markets.ts:1902-1913`, `livestockSaleBookValueEntries`);
-4. appends a `kind: 'processing'` scheduled item (`markets.ts:1890-1901`);
-5. writes `processorDeliveryUsage` and `processorSlotLedger` (`markets.ts:1938-1951`);
-6. moves processor standing (`recordWelfareReputation`, `markets.ts:1914-1925`).
+## What is broken or missing
 
-It is a real mutation, not a notice: the dispatcher probe below shows the herd dropping from 60 to 58 head, a 301-cent receivable posting, and a scheduled item.
+1. **Gate refusals do not cite the enabling tool.** `markets.ts:2018-2042` builds the refusal from `gate.code` / `gate.reason` but omits `gate.enablingTool` even though `livestockSaleGate` computes it (`livestock-sale-gate.ts:127, 534, 564`). Probe `probe-send-slots-queue.seed1` `gateRefusal`: keys are `[species, herdId, reason, daysRemaining]` for `STANDSTILL_BLOCK` — no `enablingTool`. The parallel outlets in `registry-livestock-depth.ts:299, 541` do include it, so the omission is specific to `send_to_processing`.
+2. **The bought-herd standstill also blocks the existing herd.** Buying additional head of the same species merges into the existing herd and stamps a purchase movement, so the arrival standstill then blocks a `send_to_processing` of older animals in that herd (probe: `STANDSTILL_BLOCK`, `daysRemaining: 6`). That is defensible biosecurity, but the agent has no per-animal arrival date.
+3. **No pre-commit quote** (see [01-orientation.md](01-orientation.md)): `payoutBasis` is only visible after the head is removed.
+4. **`send_to_processing` has no explicit input schema**; injected keys are caught by the generic boundary validator, and the handler's own `ignoredArgs` list only covers a subset of them (`markets.ts:2207-2220`).
 
-## The native-schema hole (High)
+## Status
 
-The tool has no hand-written `inputSchema` (`markets.ts:1418-1424`). Its provider schema is therefore generated by `fallbackInputSchema` (`src/farmbench/tools/registry.ts:435-465`), which narrows the fallback keys with `mutationToolArgKeys` (`registry.ts:392-407`): a key is kept only if one of its words appears in the tool description/name/action. The description (`markets.ts:1422-1423`) never says “head” or “count”, so `head`, `headCount` and `head_count` are dropped, even though `fallbackArgKeysFor('send_to_processing')` returns them.
+- Evidence class: `source-verified` + `runtime-probed` (`probe-send-slots-queue.seed1`, `probe-dressing-welfare.seed1`).
+- Outcome: **works** for exposure, mutation and engine-derived pricing; refusal metadata is incomplete.
 
-Runtime probe (`bun` schema export, no tests):
-
-```
-provider properties: ["action", ... "herd_id", ... "pickup_day", ... "species", ...]
-head     provider: false fallback: true
-headCount provider: false fallback: true
-head_count provider: false fallback: true
-transportCondition provider: false fallback: true
-transportHours provider: false fallback: true
-weightKg provider: false fallback: true
-additionalProperties: false
-```
-
-The dispatch schema is different: it is the closed migration schema (`registry.ts:876-886`), and a probe shows it *does* contain `headCount`, `head_count`, `transport` and `weightKg`. So:
-
-- text/JSON callers can pass `headCount` and the handler works;
-- native schema-driven callers cannot pass it, and `additionalProperties: false` rejects it if they try;
-- with no head count, `numberArg(input, 'headCount', 0)` (`markets.ts:1443`) yields `0` and the handler returns `VALIDATION_ERROR`.
-
-This is not intended. `tests/unit/w3-schema.test.ts:66` asserts the provider schema has `head`, `headCount`, `herdId`, `species`, and `tests/unit/tool-schema-parity.test.ts:94` asserts `transport` and `weightKg`. The live schema export disagrees with both specs. (We did not run the tests, per the operator constraint.)
-
-## Caller-supplied prices
-
-The engine quote is used: grade is derived from persisted herd state (`markets.ts:1654-1685`) and payout from catalog product prices and dressing shares (`markets.ts:1686-1725`). Caller weight/grade/capacity keys are echoed in `ignoredArgs` (`markets.ts:1726-1736`). Price aliases such as `priceCentsPerHead` are not echoed; they are filtered out of the provider schema by `REJECTED_PRICE_ARG_KEYS` (`input-schema-fallbacks.ts:752-762`) and, because `unsupportedToolArgs` only checks keys that are *declared* (`runner/tool-validation.ts:134-160`), a text caller that sends one gets it silently ignored rather than rejected or echoed.
-
-## The competing outlet
-
-`process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1153-1526`) is also a registered livestock processing tool. It mints an inventory lot instead of a receivable and does not apply dressing yields — see [06-yield-and-welfare.md](06-yield-and-welfare.md). For pound-priced species it pays materially more per head than `send_to_processing`, so the send tool is economically dominated.
-
-## Dispatch probe (`--seed 1`)
-
-```
-send code: OK
-send data: {"species":"layer","headCount":2,"scheduledId":"PROC-0-1-1","pickupDay":1,
- "payoutCents":301, ... "processorStandingScoreBefore":50,"processorStandingScoreAfter":52,
- "welfareMultiplier":1.034, "transportPayoutMultiplier":1.003}
-scheduled after send: [{"id":"PROC-0-1-1","dueDay":1,"kind":"processing","amountCents":301,...}]
-receivables after send: 301
-cash after send: 10000000
-```
-
-## Verdict
-
-**Works, with a High-severity surface defect.** The mutation, receivable and standing are real; the provider schema makes the tool uncallable for native function-calling agents and contradicts the prompt and the committed parity specs.

@@ -1,76 +1,45 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Question:** under `--seed 1`, does the agent see grid snapshot ids, checksums and a replay path
-through the public tool surface?
+## Question
 
-**Contract from docs.** `lat.md/spatial-realism.md#Grid snapshots` says grid state is persisted
-beside farm state and dirty bits ride along; `lat.md/tool-plumbing.md#get_grid_status entry` says
-the single grid tool pages geometry and overlays persisted dirty chunks, deliberately never
-dumping rasters. `lat.md/tool-catalog.md#Observation and memory` lists the observe-domain group.
-`lat.md/cli-commands.md#Replay, timeline, and diff` documents replay as an operator command.
+Under `--seed 1`, does the agent see grid snapshot ids, checksums and a replay path through the public tool surface?
 
-## What works (source-verified)
+## Contracts (docs)
 
-- `src/farmbench/tools/registry/grid.ts#gridToolEntries` (`:134-256`) registers one tool,
-  `get_grid_status` (order 1.7, `domain: 'observe'`, `phase: '*'`, `readOnly: true`). It is spread
-  into the registry at `src/farmbench/tools/registry.ts:135`, survives `isAgentAdmitted`
-  (`registry.ts:962-964`) and `availableToolsForState` (`registry.ts:1054-1088`) because it has no
-  prerequisite or state availability predicate. At every phase the agent can call it.
-- `src/farmbench/tools/registry/grid.ts:167-186` attaches persisted truth only when the tool
-  context has `db` and `runId`. That context is supplied by a live persisted session at
-  `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`:1537-1554`): `db: (session.persistence.store as RunStore).db` and
-  `runId: session.persistence.runId` are added whenever `session.persistence !== undefined`.
-- The response (`:214-253`) carries per-field `snapshotLayers` with `snapshotId`, `layer`,
-  `deltaChecksum` and `dirtyChunkIds`, plus a top-level `snapshotId`. `deltaChecksum` is read from
-  each persisted delta's `delta.checksum` (`grid.ts:178-184`), i.e. the FNV payload checksum of
-  the `grid-chunk-delta-v1` record. `liveGridSummary` (`:49-132`) adds live `checksum`,
-  `liveChecksum`, LOD state, cache stats and zone strips.
-- `src/farmbench/tools/input-schema-fallbacks.json` publishes `get_grid_status` with `fieldId`,
-  `field_id`, `cursor`/`offset`/`limit` keys, and `src/farmbench/tools/registry.ts:436,747` uses
-  `fallbackArgKeysFor` so a schema-less handler still receives a provider-visible schema. So the
-  agent can address a field by id without guessing an alias.
-- `getGridStatus` is the alias of `gridSnapshotStatus`
-  (`src/farmbench/persistence/grid-snapshots.ts#getGridStatus :161`), and it is reachable from
-  the grid tool (`grid.ts:172`) — a live caller, not a published orphan.
+- [lat.md/spatial-realism.md#Grid snapshots](../../../../lat.md/spatial-realism.md) — snapshots round-trip a field with an FNV checksum plus `checksumV2`, and are bound to phase commits.
+- [lat.md/tool-plumbing.md#Grid observability tool](../../../../lat.md/tool-plumbing.md) and `#get_grid_status entry` — `get_grid_status` is the single `observe`-domain grid tool, read-only, phase `*`, paginated to 25 rows; it overlays persisted snapshot id, per-layer dirty chunk ids when a run store is attached.
+- [lat.md/architecture.md#Run lifecycle](../../../../lat.md/architecture.md) — `endPhase` is the engine boundary, run-store commits phases.
 
-## What is broken or missing for the agent
+## What the code does
 
-1. **No replay/restore path in the tool surface.** A source-wide search of
-   `src/farmbench/tools/registry/**` for tool names containing `replay`, `restore` or `snapshot`
-   returns no grid tool. `get_grid_status` is read-only and its description (`:143-144`) promises
-   only observability. Restoration is performed by
-   `src/farmbench/runner/dispatcher.ts#createSession` (`:431-434`) from `options.gridSnapshots`, an
-   option supplied only by the CLI (`src/farmbench/cli/commands/replay.ts:214,231,356,367`) and by
-   tests. The agent has no tool call that can rehydrate persisted rasters or verify a replay
-   stateHash. This is the persona's step 7, and it is operator-only.
-2. **No strong integrity checksum is shown to the agent.** The tool exposes the FNV delta payload
-   checksum and live FNV rasters checksum, but not the SHA-256 `record_hash` verified at
-   `src/farmbench/persistence/grid-snapshots.ts:106` nor the `checksumV2` FNV over all arrays.
-   The agent cannot independently confirm the persisted record's integrity, only observe a
-   per-layer checksum.
-3. **Observation does not carry grid-snapshot state.**
-   `src/farmbench/engine/observe.ts#buildObservation` (`:4013`) has no grid snapshot, checksum or
-   `stateHash` field. Its only `gridUp` occurrence (`:3174`) is the *power* grid (see
-   `lat.md/land-water.md`), not the raster grid. So a grounded agent must know to call the
-   separate `get_grid_status` tool; the briefing will not prompt it.
-4. **No explicit "take a snapshot" tool.** The agent cannot choose a mid-season snapshot moment;
-   capture is a side effect of phase commit (see stage 2). The persona's "takes a grid snapshot
-   mid-season" is only expressible as "advance a phase and let the runner commit it".
-5. Runtime under `--seed 1` was **not re-probed** by operator instruction; the above is static
-   registration/context evidence, not an executed dispatcher observation.
+- `src/farmbench/tools/registry/grid.ts#gridToolEntries` registers `get_grid_status` (order 1.7, `readOnly`, `phase: '*'`). It calls `getGridStatus(db, runId)` and `readLatestGridSnapshots(db, runId)` when `db` + `runId` are present in the tool context, and returns per-layer `deltaChecksum` + `dirtyChunkIds` in `snapshotLayers`.
+- `src/farmbench/runner/dispatcher.ts` (tool context, ~L1580-1600) supplies `db: session.persistence.store.db` and `runId` only when `session.persistence` exists.
+- `src/farmbench/engine/observe.ts#buildObservation` has no grid/snapshot/checksum/replay projection.
+- No tool in `src/farmbench/tools/registry/` takes a snapshot, restores one, or replays a run (`rg` over all registered `name:` literals: only `get_grid_status` and `report_grid_outage` match grid/snapshot/replay).
+
+## Fixed-seed probe
+
+`probes/probe-01-orientation.seed1.ts` (output `probe-01-orientation.seed1.out`), `seed = "1"`, one field `F-001` (161,800 cells at 1 m).
+
+| Observation | Result |
+|---|---|
+| Tool names matching `grid|snapshot|replay|restore|delta` | `get_grid_status`, `report_grid_outage` |
+| `buildObservation` mentions `grid`/`snapshot`/`checksum`/`replay` | **all false** |
+| `get_grid_status` before any commit (with run store) | `snapshotId: 1` (opening snapshot), no grid layers |
+| After one `end_phase` → `get_grid_status` | `snapshotId: 2`, 18 `snapshotLayers`, each with `deltaChecksum` and `dirtyChunkIds`, `liveGrid.liveChecksum = b657016d` == `gridLiveChecksum(session.gridWorld)` |
+
+## What works
+
+- After a phase commit the agent can read a snapshot id, one delta checksum and the dirty-chunk ids per layer, plus a whole-world live checksum, through `get_grid_status`.
+- The response is bounded (geometry only, 25-row page) and never dumps raster bytes.
+
+## What is broken or missing for an AI agent
+
+- **No replay path on the tool surface.** The persona ("stop and replay from the persisted record") has no tool to trigger it: `replay` is CLI/operator-only (`src/farmbench/cli/commands/replay.ts`). `invokeTool` has no replay action; the only restore seam is the internal `createSession(..., { gridSnapshots })` option (`dispatcher.ts` L240-249, L443-445), called by the CLI, Elysia session manager and season attempt — never by an agent call.
+- **Orientation is silent by default.** The main observation (`buildObservation`) says nothing about grid snapshots or checksums, so the agent must already know to call `get_grid_status`; nothing in the observation points to the enabling tool.
+- **Snapshot truth disappears without persistence.** `get_grid_status` returns `snapshotId: null` and no `snapshotLayers` when `session.persistence` is absent (the handler only reads snapshot state when `db`/`runId` are in context).
 
 ## Fix
 
-- Add a read-only `get_grid_replay` tool (or extend `get_grid_status`) that returns snapshot id,
-  per-field SHA-256 `record_hash`, `checksumV2`, live checksum and the run's terminal `stateHash`
-  so the agent can verify fidelity from inside a session.
-- If replay is intended to be agent-facing, add a guarded, explicitly confirmed
-  `restore_grid_snapshot` action routed through `createSession`'s `gridSnapshots` option; otherwise
-  document replay as operator-only in the tool description so an agent does not waste rounds
-  looking for it.
-- Project a small `gridSnapshot` block into `buildObservation` (snapshot id + checksum + enabling
-  tool `get_grid_status`) so the briefing exposes the seam.
-
-## Evidence
-
-source-verified (all symbols above); runtime-probed: none (dispatcher probe skipped).
+- Add a bounded `gridSnapshot` summary to `buildObservation`: `{ snapshotId?, liveChecksum, lastFieldCount }` plus `enablingTool: 'get_grid_status'`, or at minimum surface the checksum on the field view.
+- Decide and document the replay contract: either expose an agent-safe read/verify tool (`get_grid_replay_status`) or state in the tool description and docs that replay is operator-only.

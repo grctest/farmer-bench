@@ -1,24 +1,36 @@
-# Stage 6 — Lot IDs and no bushel fallback: integrity across sale outlets
+# 6 — Lot IDs and no bushel fallback
 
-**Header (all matrices):** seed `1`; ruleset `realism_v1`; opening `standard`; active domains `markets`, `storage`, `field_work`; horizon 365 days / 1,460 ticks. Runtime **not re-probed**.
+## Scope
 
-**Question:** can a zone flower lot be sold or consumed as a grain lot, are duplicate lot ids rejected, and does field-level rollup keep provenance?
+`consumeInventoryQuantity` and `postharvest` lot minting; verify a zone cut lot cannot be sold or consumed as a grain lot, that duplicate lot IDs are rejected, and that field-level rollup keeps provenance.
+
+## Audit header
+
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded, not re-probed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | canonical 365-day opening; `F-001` two 20-ac zones |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks |
+| Evidence | `source-verified` only |
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `sell_direct` / `sell_spot` / `sell_product` with `lotId`, `channel`, ignored caller price/grade keys echoed in `ignoredArgs`; `manage_storage` `hold_flowers`; `process_harvest_lot`. | `tools/registry/markets.ts#marketsToolEntries:292`, `market-channels.ts#marketChannelsToolEntries:265`, `storage.ts#storageToolEntries` (hold_flowers at ~1780-1810). Domain `markets`/`storage`, phase M/A/E. | `market-channels.ts` resolves lot by id, checks unit/grade/cooling/lien then settles. | Night: `advanceFlowerQuality` / `advanceProcessingNight` decay lots. | lot `id`, `unit`, `grade`, `storageQuality`, `cutNumber`, `zoneId`. | quality haircuts in `get_inventory`, sale previews. | cash/crop-sales ledger via `postLedgerEntry:150`. | `market-channels.ts:265-...`, `postharvest.ts#processHarvestLot:500` | **source-verified** |
-| Reachable | Only saleable lots found by id; a wrong-unit named lot is refused with `UNEXPECTED_UNIT` before price/grade (`market-channels.ts:628-643`); an ornamental bunch cannot enter a non-flower channel (`:647-663`); flower sale requires a serviceable cooler (`:799-813`); refused lots are disposed, not sold (`:774-795`). | `availableToolsForState` phase/domain gates. | — | — | — | enabling tool `hold_flowers` on cooling refusal | — | `market-channels.ts:594-813` | **source-verified** |
-| Executed | `settledLotPriceCents:476` prices from state-derived lot truth; caller grade/price keys ignored or reported; `consumeInventoryQuantity:873` decrements the exact lot id (throws on unknown lot or over-draw). `gradedLotSaleGate:481` blocks expired graded lots. `processHarvestLot:500` refuses an already-worked lot with `ALREADY_GRADED` and a non-ornamental lot on `flower_grading` with `NON_ORNAMENTAL_LOT`, and validates the unit via `lotQuantityKg:229` (`INVALID_UNIT`). | — | — | — | — | — | — | `market-sale-paths.ts#settledLotPriceCents:476`; `value-added-processing.ts#gradedLotSaleGate:481`; `postharvest.ts#processHarvestLot:500` | **source-verified** |
-| Effective | `persistedFlowerSaleGrade:235` resolves a lot's grade only from the stamped grade or the persisted flower-quality snapshot, flooring to `cull`; a caller label cannot upgrade. Lot ids encode field/zone/crop/year/cut (`crop-zones.ts:1391-1392`), so two zones and two cuts cannot collide. `fieldRollupCropId:1540` returns `null` for heterogeneous zone stands, preserving per-zone provenance. | — | — | — | — | — | — | `flower-quality.ts#persistedFlowerSaleGrade:235`; `crop-zones.ts#fieldRollupCropId:1540` | **source-verified** |
-| Observable/recoverable | Wrong-unit/cooling/lien/grade refusals return specific codes plus enabling tools (`hold_flowers`, `appeal_contract_default`, disposal path), not `NOT_FOUND`. | — | — | — | — | — | — | `market-channels.ts:628-813` | **source-verified** |
-| Settled/durable | Sale consumes lot quantity pro-rata (`consumeInventoryQuantity:873`) and posts cash once; `advanceProcessingNight`/`pruneProcessedDays` bound graded lots; invariants reject duplicate notice ids and validate flower demand/cut-labour postings (`invariants-extra.ts:3165-3275`) and whole-field cut ledgers (`invariants.ts:1141-1174`). **Per-zone `cutNumber` is not invariant-checked — FZ-03.** | — | — | — | — | — | `ledger.ts#postLedgerEntry:150` | `invariants-extra.ts:3165`, `invariants.ts:1141` | **source-verified** — FZ-03 |
-| Repeatable/economical | Re-grading a lot is rejected (`ALREADY_GRADED`); a repeated sale consumes the remaining quantity, never minting cash from a missing lot. | — | — | — | — | — | — | `postharvest.ts:528-535`; `storage-logistics.ts:873-917` | **source-verified** |
+| Gate | Public tool / action (schema) | Handler | Engine / mutation | Persisted state & invariants | Observation | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Lot id shape / provenance | — | `harvestZone` via zone commit | `L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}[-cutN]`; `fieldId`, `zoneId`, `cutNumber` stored on lot | inventory uniqueness sweep (`assertUniqueIds`, collection `inventory lot`); zone history per zone | `get_inventory` shows lot fields; `FLOWER_CUT_STATUS` matches zone by `zoneId` | lot value carried | `crop-zones.ts#harvestZone` (~1468), `crop-zone-commit.ts` lot write (~1635), `state/invariants.ts` (1462) | source-verified |
+| Duplicate lot id rejection | `create_work_order` / commit | handler/dispatcher | duplicate id would fail `assertUniqueIds` | per-tick + per-dispatch invariant | — | — | `state/invariants.ts#assertUniqueIds` | source-verified |
+| Consumption | `sell_direct`, `sell_product`, settlement tools | channel handlers | `consumeInventoryQuantity` pro-rates value, removes lot at zero | quantity > 0; over-draw throws; lot removed | — | `sellSpotLot` posts cash/revenue, NAV inventory reduces | `storage-logistics.ts#consumeInventoryQuantity` (1036), `markets.ts#sellSpotLot` | source-verified |
+| Bushel-only refusal | `sell_direct` (elevator/other channels), futures/drying/insurance paths | `marketChannelsToolEntries` / `marketsToolEntries` | `bushelOnlyLotBlock` / `bushelOnlyCropBlock` reject flower lots; direct channel `gradeAccepted` also rejects a bushel-blocked lot when unit is `bu` | lot unit stays `bunch`; channel must declare `bunch` | `UNIT_MISMATCH` / `NON_BUSHEL_LOT` response | no cash moves | `market-sale-paths.ts#bushelOnlyLotBlock` (~325), `market-channels.ts#marketChannelsToolEntries`, `markets.ts#marketsToolEntries` | source-verified |
+| Flower channel routing | `sell_direct` (`channel: florist_direct` / `flower_cull`) | channel handler | `florist_direct` accepts `florist_a/b/c` bunches 2,400/day; `flower_cull` accepts `cull` only 900/day; `oil_crush` limited to `sunflower` lb; a flower lot cannot enter a non-flower channel (`UNIT_MISMATCH`) | channel capacity counter persisted | result names `channel`, `channelUnit`, `priceCentsPerUnit` | `sellSpotLot` posts revenue and direct labour; buyer standing recorded | `tools/registry/market-channels.ts`, `catalog/data/markets/markets.json` (florist_direct/flower_cull) | source-verified |
+| Grade / price authority | `sell_direct` | channel handler | `directSaleEffectiveGrade` reads persisted flower grade; `settledLotPriceCents` prices grade-adjusted quote; caller price/grade aliases echoed as ignored | grade persisted on lot; `GRADE_DISCOUNTS` ladder | `priceCentsPerUnit`, `grade` in response | `postLedgerEntry` once | `market-sale-paths.ts#settledLotPriceCents` (645), `value-added-processing.ts#gradedLotSaleGate` (486), `flower-quality.ts#persistedFlowerSaleGrade` (340) | source-verified |
+| Cooler holding gate | `sell_direct` and `settle_florist_demand` | channel handler | `flowerLotCoolingGate` refuses unless lot sits in a serviceable cooler; `hold_flowers` requires whole-lot capacity | `storageStructureId` on lot only set by `hold_flowers` | `COOLING_REQUIRED` with enabling tool `manage_storage action=hold_flowers` | — | `infrastructure-assets.ts#flowerLotCoolingGate` (517), `#flowerCoolerCapacityGate` (564), `registry/storage.ts#holdFlowers` (1871) | source-verified |
+| Non-flower post-harvest line | `process_harvest_lot` | `processHarvestLot` | flower lot accepted by `wash_pack`/`hydro_cooler`/`forced_air_cooler`/`grader_sizer` (only `flower_grading` is guarded against non-flower) | output graded lot keeps `bunch` unit but takes produce line premium/trim | — | cost deducted | `postharvest.ts#processHarvestLot` (~575) | source-verified |
+| Zero-quantity mint | commit | `harvestZone` → `harvestToInventory` | `quantity` rounded, not required > 0 | 0-bunch lot can persist (non-negative invariant only) | — | 0 value | `harvest.ts#harvestToInventory` (828) | source-verified |
 
-## Trace notes
+## Result
 
-- No bushel fallback was found: `lotQuantityKg` returns `undefined` for `bunch` on a non-flower product and only uses the `bu` branch with a published bushel crop test weight; root weight units exclude `bunch`; market channels bind the named lot's unit to the channel's expected unit (bunches for flower crops).
-- Duplicate lot ids are avoided structurally (id includes field/zone/crop/year/cut) and a second processing pass is refused. No money-mint path was found in this stage.
-- The dropped cooler gate (FZ-01) means a zoned flower lot may exist before any cooler is built; the sale outlet still refuses it with `COOLING_REQUIRED`, so the lot cannot be converted to cash prematurely.
-- Not runtime-probed.
+**Partially functional.** Lot identity is strong: one `L-F-001-Z-0x-cut_flowers-Y0-cutN` per zone per cut, unique ids enforced by the state uniqueness sweep, `zoneId`/`cutNumber` preserved, and grain outlets fail closed with a shared bushel-only gate while `florist_direct` / `flower_cull` are the only bunch channels. `consumeInventoryQuantity` is the single settlement consumer.
+
+Defects: (1) the cooler-capacity deadlock means a normal zone cut cannot be held, so it cannot reach any sale (FZ-01); (2) a flower bunch lot can be sent through non-flower post-harvest lines (FZ-14); (3) a zero-bunch lot can be minted (FZ-15); (4) sector-level rollup (`fieldRollupCropId`) returns a shared crop id for homogeneous fields but provenance is still carried on each lot. No runtime probe was performed.

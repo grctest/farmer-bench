@@ -1,35 +1,49 @@
-# Stage 2 - Housing and siting: best and worst
+# Stage 2 — Housing and siting: best and worst
 
-**Verdict: partial.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Freestall housing exists | dairy indoor housing | `src/farmbench/engine/housing.ts#HOUSING_KINDS` includes `freestall`; spec `{ label: 'Freestall + parlor (dairy indoor)', welfareHousingPoints: 12, bunk 60 cm/head, trough 0.1/head, housingCost 3¢/head-day }`; buyable through `housingToolEntries` `create_housing` | source-verified | met |
-| Parlor + bulk tank machines | catalog machines | `catalog/data/equipment.json`: `milking_parlor` (6 stalls, 9,000,000¢, lead 28 d), `bulk_tank` (2,000 L, 2,200,000¢, lead 14 d) | source-verified | met |
-| Capacity enforced at purchase | 40 + structure headroom | `HERD_CAPACITY_CAPS` check then `checkHousingCapacity` (`registry-livestock-sales.ts#buyLivestock`) | source-verified | met |
-| Capacity enforced in the tick | density denominator | `src/farmbench/engine/livestock-tick.ts`: `housingCap = HERD_HOUSING_CAPS[speciesId] ?? 100`; density ratio drives overstock condition/mortality; `livestock-welfare.ts#herdWelfare` uses the same cap for the space score | source-verified | met |
-| Tank temperature persisted and advanced each tick | yes | `HerdState.tankTempC`; `livestock-tick.ts#finalizeHerdTick` persists `tankTempC`; `src/farmbench/engine/dairy-operations.ts#dairyTankTick`/`#nextTankTempC` run every herd tick with ambient `tMaxC`, bound cooler capacity and the active `cooler_failure` event (`src/farmbench/engine/livestock.ts#updateLivestock` reads `isEventActive(..., 'cooler_failure')`) | source-verified | met |
-| Tank gates | target 3, safe max 4, full dump 9, +3/tick failure | `TANK_TEMP_TARGET_C 3`, `TANK_TEMP_SAFE_MAX_C 4`, `TANK_TEMP_FULL_DUMP_C 9`, `TANK_TEMP_RISE_PER_TICK_C 3`; `#tankDumpShare` = 0 ≤4 °C, linear to 1 at 9 °C | source-verified | met |
-| Cooler capacity is a real lever | service sized to ambient | `#requiredCoolerCapacityCPerTick`, `#servicedCoolerCapacityCPerTick` (max 5), `manage_dairy action=service_cooler` (4,500¢) and `action=cool_tank` (900¢); bound tank condition and thermostat calibration scale capacity (`#bulkTankCoolerCapacityCPerTick`) | source-verified | met |
-| Full dump is a real loss | not cosmetic | `productUnitsPerHead` returns 0 at dumpShare ≥ 1; `finalHerd` zeroes held `productUnits` on a Night full dump; a memo ledger entry is posted (`dumpedMilkLossCents`). See D-F11 for the memo's net-zero accounting. | source-verified | partial (units are lost; the ledger entry nets to zero) |
-| `herdWelfare` reads tank state | yes | `src/farmbench/engine/livestock-welfare.ts#herdWelfare` reads SCC and mastitis for dairy but never `tankTempC`, cooler state or bulk-tank occupancy | source-verified | **missed** (D-F5) |
-| Agent can see tank/stall state before buying | yes | `get_livestock_guide` publishes prerequisites and ration/cycle; `manage_dairy action=get_dairy_status` requires an existing dairy herd (`UNKNOWN_HERD` otherwise); stall cleanliness is visible through care status after ownership, not before purchase | source-verified | partial |
+The dairy cow does best in a clean, comfortable freestall with a working parlor
+and a bulk tank held near 3 °C (safe ≤4 °C, full dump at 9 °C, +3 °C/tick while
+the cooler fails). Worst housing is overcrowding beyond 40 head, stale stalls, a
+malfunctioning parlor or a warm tank.
 
 ## Trace
 
-- Tools: `create_housing` (`housingToolEntries`), `buy_machine` (`machineryToolEntries`), `buy_livestock`, `manage_dairy` (`src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`, order 94.5, phase M/A/E, available only with a dairy herd), `manage_livestock` chores.
-- Handler: `manage_dairy` resolves the herd by id **and** `speciesId === 'dairy_cow'`, then dispatches `bind_tank`/`cool_tank`/`service_cooler`/`treat_mastitis`/`clean_spill`/`repair_fire`/`get_dairy_status`.
-- Engine: `dairyTankTick`, `nextTankTempC`, `tankDumpShare`, `bulkTankObservation`, `headWeightedTankTempC`, `coolerForHerdWithTank`.
-- Night: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (inside `updateLivestock`) advances tank physics and the dump gate; `src/farmbench/engine/finance/lifecycle-night.ts` and the labour Night pass settle incidents.
-- Persisted: `HerdState.tankTempC`, `cooler`, `tankMachineId`, `milkingParlorMachineId`, `bulkUsseL`; `state.machinery.machines[].milkUsedL`.
-- Observation: `observe.ts`/`observe-views.ts` publish `bulkTankObservation` (tankTempC, coolingOk, dumpShare); `observe-alerts.ts` raises a WARM_TANK-style alert above 3 °C.
-- Ledger/NAV: dump memo entry; inventory/live value via herd `valueCents`; no tank-specific NAV bucket.
-- Invariants: `invariants-livestock.ts#assertLivestock` bounds `tankTempC` to -50..100.
+| Element | Evidence | Class |
+|---|---|---|
+| Housing cap | `livestock-constants.ts#HERD_HOUSING_CAPS.dairy_cow = 40`; `registry-livestock-sales.ts#HERD_CAPACITY_CAPS.dairy_cow = 40`; buy path rejects `head > cap` before write | source-verified |
+| Facility capacity | catalog `facility_dairy_freestall_medium` (300), `_large` (600); buy validates `currentHead + head <= design_head_capacity` and species, but the species 40 cap governs | source-verified |
+| Overstock in tick | `advanceHerdForTick` computes `densityRatio = headAfterFox / HERD_HOUSING_CAPS`; `overstock` (above 0.85, capped 2) feeds `settleMortality` and `stressLoad` | source-verified |
+| Housing kind | `herd.housing` / `state.housings[kind]` read by `livestock-welfare.ts#herdWelfare` (`HOUSING_GUIDE_MATRIX`) | source-verified |
+| Tank state | `dairy-operations.ts#nextTankTempC` + `#dairyTankTick`; constants: target 3, safe max 4, full dump 9, failure rise 3, recovery 1.5, passive `0.12×(ambient−tank)` capped 4 | source-verified |
+| Tank persisted/advanced | `advanceHerdForTick` calls `coolerForHerdWithTank` (bound `bulk_tank` machine condition + thermostat calibration) and `dairyTankTick`, writes `tankTempC` and scales `productUnitsPerHead` by `(1 − dumpShare)` | source-verified |
+| Tank binding | `tools/registry/animal-care.ts#manage_dairy action=bind_tank` verifies a delivered/serviceable `bulk_tank`; `action=service_cooler` sets capacity sized to ambient; `action=cool_tank` resets to 3 °C for 900 ¢ | source-verified |
+| Observation | `bulkTankObservation([herd])` (single authority via `headWeightedTankTempC`) published in herd block (`tankTempC`, `dumpShare`, `coolerWorking`, `coolerCapacityCPerTick`, `tankTargetC/SafeMaxC/FullDumpC`) and in `manage_dairy get_dairy_status` | source-verified |
+| Full dump is real | `tankDumpShare` = 1 at ≥9 °C → production 0 (`productUnitsPerHead`) and `milkOutletBlock` `DUMPED` / `sell` `COOLER_FAILURE`; `tankDumpNotice` emits `WARM_TANK`/`COOLER_FAILURE`; alerts in `observe-alerts.ts` | source-verified |
+| Parlor | collect requires a delivered `milking_parlor` or serviced robotic milker (`assetForRule(state,'set_milking')`); checks stalls (`PARLOR_OVER_CAPACITY`), `PARLOR_BUSY`, out-of-service (`MACHINE_OUT_OF_SERVICE`), condition and wear | source-verified |
+| Welfare reads | `herdWelfare` reads capacity/space, housing kind, health, SCC, care, facility; **not** tank temp; bedding is scored only for `layer`/`broiler` | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- The tank warms passively every tick toward ambient (`TANK_PASSIVE_CONDUCTIVITY 0.12`), so a default 1.5 °C/tick cooler cannot hold 3 °C on a warm day until `service_cooler` raises capacity. This is a real, priced mitigation, not cosmetic.
-- The prompt's "warming +3 °C per tick" corresponds to the faulted-cooler path, not the healthy path.
-- Overcrowding beyond 40 is only reachable by births or by another dairy herd sharing the species cap; the buy path is capped.
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `manage_dairy`, `buy_livestock`, `manage_livestock` | source-verified |
+| Reachable | pass — `buy_machine` sells `bulk_tank` (2,200,000 ¢) and `milking_parlor` (9,000,000 ¢); prerequisites surfaced | source-verified |
+| Executed | wired — tank temp advances in the tick; dump scales production | source-verified |
+| Effective | partial — graded dump/price works at tick and sale, but collect hard-dumps at >4 °C (F-01) | source-verified |
+| Observable / recoverable | pass — tank/alert/enabling tools (`cool_tank`, `service_cooler`, `repair_machine`) | source-verified |
+| Settled / durable | pass — `tankTempC` persisted; dump loss is a real yield loss | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- **F-01 (High):** collection dumps the whole stored milk pool at any tank temp
+  above 4 °C instead of applying the graded `tankDumpShare`; the 4–9 °C partial
+  tier is unreachable at collect.
+- **F-06 (Medium):** `herdWelfare` does not read tank temperature or dairy
+  bedding cleanliness (stale stalls are only a mastitis pressure multiplier).
+- **Note:** facility catalog capacities (300/600) are far above the species cap
+  (40); the cap is the binding ceiling, so the freestall facility is not itself a
+  live constraint beyond 40 head.
+
+**Stage outcome:** source-verified as implemented; graded warm-tank defect open.

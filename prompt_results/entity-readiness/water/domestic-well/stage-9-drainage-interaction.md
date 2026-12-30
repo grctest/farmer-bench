@@ -1,42 +1,33 @@
-# Stage 9 - Drainage interaction (domestic well)
+# Stage 9 — Drainage interaction
 
-**Verdict: Functional** [source-verified]. Tile drainage and irrigation write the same field soil-water pool through the one settlement path; a blocked outlet (0.25x) or a blown run (0.15x) throttles drainage, so over-irrigation and poor drainage compound into saturation and waterlogging rather than cancelling. One engine helper (`setDrainageBlocked`) is an echo that returns unchanged state while the registry performs the actual write.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. Runtime **not re-probed**.
+Verify `tileDrainageForSoilWater`, `drainedWaterloggingFactor`, `drainageTrafficabilityGain`, `effectiveDrainageCoefficientMmPerDay` (blowout ×0.15, blocked outlet ×0.25) and `setDrainageOutlet` change the same field water state the right irrigates, so over-irrigation and blocked drainage compound rather than cancel silently.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
+| Gate item | Evidence | Class |
 |---|---|---|
-| Exposed | pass | `manage_water_ops` actions `outlet`, `block`, `unblock`; `install_tile` (field_work); `repair_tile` and `get_drainage_status` (operations); `get_field_status` drainage row. |
-| Reachable | pass | `outlet`/`block`/`unblock` require installed drainage and return `NOT_FOUND` with `enablingTool: 'install_tile'` otherwise. |
-| Executed | pass | `setDrainageOutlet` writes `outletControl`/`outletSetDay`; the registry maps fields through `tile-drainage.ts#setOutletBlocked` for block/unblock; Night blowout writes `tileBlowout` and queues `repair_tile`. |
-| Effective | pass | `effectiveDrainageCoefficientMmPerDay` feeds `tileDrainageForSoilWater`, which feeds `updateSoilWithFlux` (the sole tile-to-soil writer), and `drainedWaterloggingFactor` feeds yield conditions. |
-| Observable | pass | `get_drainage_status` publishes per field tile state, condition, effective mm/day, service factor, outlet control/blocked/set day, retention %, waterway condition, blowout probability, enabling tool; `DRAINAGE_NIGHT` and `TILE_BLOWOUT` notices; `get_field_status` publishes effective drainage and blowout. |
-| Settled | pass | `install_tile` prices acres x catalog rate; `repair_tile` posts the engine-derived repair cost (structures debit / cash credit) after a cash check; outlet/block/unblock are free. |
-| Repeatable | pass | Outlet state persists on the field; repair clears the blowout; a second repair without a blowout returns `NO_BLOWOUT`. |
+| Coefficient | `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` = `tile.drainageCoefficientMmPerDay × condition × (blowout ? 0.15 : 1) × (outletBlocked ? 0.25 : 1) × outletControlFactor × assetServiceFactor`; 0 if no tile | source-verified |
+| Daily drain | `#dailyTileDrainageMm` uses the effective coefficient and clamps to available excess; `#tileDrainageForSoilWater` computes `excessMm = max(0, waterMm − fieldCapacityMm × (1 − retention))` then drains it | source-verified |
+| Same water state | `src/farmbench/engine/agronomy-field-weather.ts` calls `tileDrainageForSoilWater({field: field.drainage, waterMm: field.soil.waterMm + precipitationMm, fieldCapacityMm, drainageRetentionFactor, hours: 6})` and feeds the result as `drainageMm` into `updateSoilWithFlux`, the **same** writer that applies irrigation's `field.soil.waterMm` | source-verified |
+| Retention factor | `src/farmbench/engine/water-operations.ts#controlledDrainageRetention` — only `outletControl === 'controlled'`; a wet period at/above field capacity returns 0 (release), else `min(0.6, 0.35 + min(age,30)/100)` | source-verified |
+| Waterlogging | `#drainedWaterloggingFactor(wfps, field)` relieves WFPS by `0.05 × reliefShare` where `reliefShare = effectiveCoefficient / installedCoefficient`; a blowout (0.15) or blocked outlet (0.25) shrinks the relief, raising waterlogging stress | source-verified |
+| Trafficability | `#drainageTrafficabilityGain(field)` derives from the effective coefficient; used by `pondDepthMmForField` and the trafficability observation | source-verified |
+| Tools | `manage_water_ops action:'outlet'` → `setDrainageOutlet` (`'free' | 'controlled'`), `action:'block'|'unblock'` → `setDrainageBlocked` → `setOutletBlocked(field, blocked)`; both write `field.drainage` | source-verified |
+| Repair | `repair_tile` (`tools/registry/infrastructure.ts`) clears a blowout; the `TILE_BLOWOUT` notice (agronomy-field-weather) names `repair_tile`; `blowoutProbabilityForField` seeds storms | source-verified |
+| Compounding | Irrigation raises `soil.waterMm` toward field capacity; a blocked/blown-out outlet then drains `0.25×`/`0.15×` as fast on the next tick, so the field stays near saturation (higher `waterStress` → lower yield), and the `SOIL_SATURATED` gate later blocks further passes | source-verified |
+| Observation | `get_field_status` exposes `drainage`, `waterFilledPoreSpace`, `trafficabilityReason`; `manage_water_ops action:status` lists outlets and alerts; `TILE_BLOWOUT` alert | source-verified |
 
-## Trace
+## Gate verdicts
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `manage_water_ops` (`water`, 105.1, `M/A/E`), hand-written schema including `mode`, `field_id`/`fieldId`; `install_tile` (`field_work`, `M/A/E`); `repair_tile` (`operations`, `M/A/E`); `get_drainage_status` (`operations`, `*`). |
-| Registration/availability predicate | Admitted; phases as above; no state predicates. |
-| Handler | `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` (outlet/block/unblock); `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (install_tile); `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` (repair_tile, get_drainage_status). |
-| Engine mutation | `src/farmbench/engine/water-operations.ts#setDrainageOutlet`, `#setDrainageBlocked` (echo only), `#controlledDrainageRetention`; `src/farmbench/engine/tile-drainage.ts#setOutletBlocked` (the actual writer), `#installTile`, `#repairTileBlowout`, `#applyTileBlowout`; `src/farmbench/engine/soil.ts#updateSoilWithFlux`. |
-| Scheduler/Night caller | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` rolls storm blowout on the `weather` stream at Night and calls `tileDrainageForSoilWater`; the agronomy system is the sole tile-to-soil writer. |
-| Persisted state/invariants | `field.drainage`: `tileInstalled`, `tile`, `tileCondition`, `tileBlowout`, `outletBlocked`, `outletControl`, `outletSetDay`, `assetServiceFactor`, `waterwayCondition`, `wetSpotFraction`. `assertFieldDrainage` bounds each; `get_drainage_status` reports the persisted values. |
-| Observation | `get_drainage_status`, `get_field_status`, `DRAINAGE_NIGHT`, `TILE_BLOWOUT`, `drainage:blowout:<field>` alert. |
-| Ledger/NAV | install and repair post through their own tools; the water-ops actions post nothing. |
-| Exact source symbols | `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater`, `#dailyTileDrainageMm`, `#effectiveDrainageCoefficientMmPerDay`, `#drainedWaterloggingFactor`, `#drainageTrafficabilityGain`, `#setOutletBlocked`, `#installTile`, `#repairTileBlowout`, `#applyTileBlowout`, `#tileBlowoutProbability`, `#stormTileBlowoutProbability`, `#tileInstallationCostCents`, `#tileBlowoutRepairCostCents`; `src/farmbench/engine/water-operations.ts#setDrainageOutlet`, `#setDrainageBlocked`, `#controlledDrainageRetention`; `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`; `src/farmbench/engine/soil.ts#updateSoilWithFlux`. |
-| Evidence class | source-verified. |
-
-## Why they compound rather than cancel (source-verified)
-
-- Irrigation is capped at field capacity in `applyIrrigateCompletion` (`targetWater = min(fieldCapacity, waterMm + effectiveMm)`); excess is recorded as `wastedWaterMm`, so irrigation cannot itself push the field above capacity.
-- Drainage removes water only above `fieldCapacity x (1 - retention)` and only at the effective coefficient. A blocked outlet cuts that coefficient to 25% (blown to 15%), so a wet field stays wet longer; `drainedWaterloggingFactor` then lowers the yield condition, and the next irrigation meets `SOIL_SATURATED` and is refused rather than silently over-applied.
-- Controlled outlets intentionally hold water (`controlledDrainageRetention` 0.35 rising to 0.6 over 30 days), which is a management choice that can worsen saturation in a wet spell - a real trade-off, not a no-op.
+- **Exposed** — pass. `manage_water_ops` exposes outlet/block/unblock; `repair_tile` exposed once.
+- **Reachable** — pass. `manage_water_ops` is `M/A/E`; no extra cash for `outlet`/`block`; a tile must exist to have an effect (the field's `drainage` seam).
+- **Executed** — pass. Both tools write `field.drainage`; Night reads it via `effectiveDrainageCoefficientMmPerDay`.
+- **Effective** — pass. Blowout/block reduce daily drainage and waterlogging relief on the same soil water the well fills.
+- **Observable and recoverable** — pass. `TILE_BLOWOUT` notice and status list; `repair_tile` restores the coefficient; `unblock` restores the outlet.
+- **Settled / durable** — pass. `field.drainage` persists; tile condition/blowout are field state re-validated each tick.
 
 ## Findings
 
-- **DW-16 (Low)** - `setDrainageBlocked` reports a block without writing it. See [findings-and-fixes.md](findings-and-fixes.md#dw-16).
+- None specific to this stage. `tileDrainageForSoilWater` and irrigation both flow through `updateSoilWithFlux`, so the coupling is real rather than advisory.

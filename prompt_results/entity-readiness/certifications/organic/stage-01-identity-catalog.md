@@ -1,53 +1,89 @@
-# Stage 1 - Identity and catalog (`organic`)
+# Stage 1 — Identity and catalog
 
-**Stage verdict: Pass with notes.** The `organic` definition loads with exactly the published terms, is exposed by `get_certifications`, and the 365-day unreachability is derived from the same data rather than a hard-coded claim. Two Low notes: a shadow engine fallback for `organic_transitional`, and the honest "carryover only" sentence is not actually shown for `organic`.
+Scope: `organic` catalog/profile loads with three-year transition, 18% premium,
+3,000¢/acre, 1 record/year and 25% audit; `get_certifications` exposes it; the
+365-day unreachability claim is honest.
 
-- Entity under audit: `organic` (USDA Organic).
-- Fixed scenario: seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks, year 0 days 1-365.
-- Evidence: `source-verified` and `committed-artifact` only; no runtime probe.
+## Outcome
 
-## What the design says
-
-- `lat.md/compliance-trade.md#Certifications` - `certificationStatus` reports standing; `certificationDaysRemaining` counts the transition; `ORGANIC_TRANSITIONAL_DEFINITION` is the reachable one-season profile because "the catalog's three-year organic transition cannot pay inside 365 days". `committed-artifact`.
-- `lat.md/catalog-loaders.md#Certifications and supply shocks` - the three-year `organic` transition is carried in catalog data, and the parser rejects duplicate ids and unknown crop ids. `committed-artifact`.
-- `lat.md/information-programs.md#Programs` - certification records are the typed multi-year case: `startedAt`, precomputed `certifiedAt`, optional `expiresAt`, suspension bounds, compared on absolute days. `committed-artifact`.
+**Source-verified, honest and exposed.** The catalog row is exactly as described,
+the catalog loader validates it, `get_certifications` exposes it with
+`reachableThisRun: false`, and `certificationStatus` provably cannot reach
+`certified` anywhere inside a 365-day run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| `organic` catalog row exists with the audited terms | `committed-artifact` | `src/farmbench/catalog/data/certifications/certifications.json:4-32` | `transition_years: 3`, `premium_pct: 18`, `fee_cents_per_acre: 3000`, `annual_record_requirement: 1`, `audit_probability_pct: 25`, 15 crop ids |
-| The catalog schema admits and types those fields | `source-verified` | `src/farmbench/catalog/schemas.ts#CertificationDefinitionSchema` (lines 446-474), `#CertificationCatalogSchema` (477-485) | transition 0..10, audit/premium 0..100, fee >= 0, annual >= 0, crop ids min 1 |
-| Loader validates duplicate ids and crop references | `source-verified` | `src/farmbench/catalog/certifications.ts#parseCertificationCatalog`, `#loadCertificationCatalog` | duplicates rejected; crop ids must be in `CROP_IDS` or `*` |
-| Only one registration of each certification tool | `source-verified` | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 173 spreads `certificationToolEntries` once); `TOOL_BY_NAME` throws on duplicates | one `apply_certification`, one `log_certification_record`, one `get_certifications` |
-| `get_certifications` is provider-visible, phase `*`, read-only | `source-verified` | `src/farmbench/tools/registry/certification.ts#certificationToolEntries` (order 77); `src/farmbench/tools/registry.ts#providerVisibleTools` | admitted; no `placeholder`, no `agentSafe:false` |
-| `organic` is published by the read tool with its terms | `source-verified` | `src/farmbench/tools/registry/certification.ts` lines 408-432 (`availablePrograms`) | id, name, category, transitionYears, premiumPct, premiumCarryoverOnly, feeCentsPerAcre, auditProbabilityPct, annualRecordRequirement, eligibleCrops, reachableThisRun |
-| The 365-day reachability claim is honest | `source-verified` | `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun` (187-192), `#certificationDaysRemaining` (143-155) | `3*365 > 365 - day` is true for every day 1..365 in year 0; applying day 1 leaves 1,095 days remaining against a 365-day run |
-| Transition is clock-derived, not a stored label | `source-verified` | `#certificationStatus` (79-105), `#certificationOrdinal` (62-64) | status is `applying` until `startedAt + transition_years*365`; stored status is only a fallback |
-| `organic` is not silently replaced by a one-season profile | `source-verified` | `#certificationsWithTransitional` (175-184) | the fallback is appended only when the catalog lacks `organic_transitional`; it never rewrites `organic` |
-| `get_programs` does not carry certification rows | `source-verified` | `src/farmbench/tools/registry/observe.ts` line 1304 onward | it is the FSA/CRP program readout; certification status is the `get_certifications` surface, as the prompt's `get_certifications`/`get_programs` alternative allows |
-| A committed scripted driver exercises the organic *category* in-year only through `organic_transitional` | `committed-artifact` | `src/farmbench/runner/scripted.ts#certification_welfare_sale` (809-831) | applies `organic_transitional`, 10 acres, then sells 100 bu corn - no `organic` driver |
-
-## Full trace
-
-| Trace field | Value |
+| Trace element | Evidence |
 |---|---|
-| Public tool/action and exact schema | `get_certifications` (order 77, phase `*`, `readOnly: true`), no hand-written schema - generated read-only fallback surface from `fallbackArgKeysFor`; `apply_certification` (order 75, `M/A/E`) schema at `registry/certification.ts:89-102` (certification/certificationId/certification_id/program, acres, confirm, answers, notes). |
-| Registration and availability predicate | `certificationToolEntries` spread once into `TOOL_REGISTRY` (`registry.ts:173`); no `available(state)` and no `prerequisite` gate on any certification tool; phase filter only. |
-| Handler | `get_certifications` invoke at `registry/certification.ts:400-505`; `definitionsFrom(context)` = `certificationsWithTransitional(catalog.certifications.certifications)`. |
-| Engine mutation | None for the read. `certificationUnreachableThisRun`, `certificationDaysRemaining`, `certificationExpectedRecords`, `certificationRecordsComplete` are pure. |
-| Scheduler / Night caller | None for identity/reachability; the transition clock is advanced by `advancePhase`/`runTick` only as ordinary time. |
-| Persisted state and invariants | No application is persisted by a read. `CertificationApplicationState` (`state/compliance-state.ts:19-36`) is the shape; `assertCertifications` (`state/invariants-extra.ts:900-955`) validates it. |
-| Observation / alert | `get_certifications` `availablePrograms` row carries `premiumCarryoverOnly` and `reachableThisRun`; `buildObservation` carries no organic-specific card (see stage 6). |
-| Ledger / NAV settlement | None. The 18% premium is a sale-time multiplier only (stage 4); NAV treats the fee as 0 while `applying` (`engine/scoring.ts:861-870`). |
-| Exact source symbols | `certifications.json` rows `organic`, `organic_transitional`; `engine/certifications.ts#certificationUnreachableThisRun`, `#certificationActivationNote`, `#certificationsWithTransitional`, `#ORGANIC_TRANSITIONAL_DEFINITION`; `tools/registry/certification.ts#certificationToolEntries`; `catalog/certifications.ts#parseCertificationCatalog`. |
-| Evidence class | `source-verified` (code), `committed-artifact` (catalog, scripted driver, docs). |
+| Public tool / action | `get_certifications` (read-only, phase `*`; `src/farmbench/tools/registry/certification.ts:383`), plus `apply_certification` (`:73`) and `log_certification_record` (`:248`) |
+| Registration / availability | `certificationToolEntries` spread into `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:174`); no placeholder, no `available` predicate; `providerVisibleTools`/`exportToolSchemas` include it; phases `M/A/E` for mutations and `*` for the read |
+| Catalog row | `src/farmbench/catalog/data/certifications/certifications.json` — `id: "organic"`, `transition_years: 3`, `premium_pct: 18`, `fee_cents_per_acre: 3000`, `annual_record_requirement: 1`, `audit_probability_pct: 25`, 15 `crop_ids`, description states carryover-only |
+| Catalog loader | `src/farmbench/catalog/certifications.ts#loadCertificationCatalog` → `parseCertificationCatalog` (validates duplicates and unknown crop ids); `src/farmbench/catalog/loader.ts` loads `certifications` |
+| Handler | `get_certifications` maps every definition to `availablePrograms` and every persisted application to `certifications` (`src/farmbench/tools/registry/certification.ts:397+`) |
+| Engine mutation | none (read-only) |
+| Scheduler / Night caller | not applicable (read) |
+| Persisted state / invariants | `extendedSystems.certifications.applications: CertificationApplicationState[]`; `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` via `src/farmbench/engine/state/invariants.ts:217` |
+| Observation / alert | `src/farmbench/engine/observe-views.ts:2382` (`sales.credentials.availablePrograms` with `reachableThisRun`, `premiumCarryoverOnly`, `eligibleCrops`, `auditProbabilityPct`, `annualRecordRequirement`); `buildObservation` publishes it at `src/farmbench/engine/observe.ts:6014` |
+| Ledger / NAV settlement | none at catalog level |
+| Evidence class | `source-verified` |
 
-## Findings in this stage
+## Lifecycle gates
 
-- **CER-36 (Low)** - `ORGANIC_TRANSITIONAL_DEFINITION` is a second hard-coded authority for the same id (`crop_ids: ['*']`) that can drift from the catalog row (15 crop ids). Today the catalog wins.
-- **CER-40 (Low)** - `certificationUnreachableThisRun` assumes the run ends at day 365 of the current year, ignoring `yearIndex` and any longer configured horizon.
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | **Pass** | One registry entry each for `apply_certification`, `log_certification_record`, `get_certifications`; correct domain `certification`; provider-visible; no shadow registration |
+| Reachable | **Pass for catalog read** | `get_certifications` is phase `*` and ungated; the catalog row is visible from day 1 |
+| Executed | n/a (read) | — |
+| Effective | n/a (read) | — |
+| Observable | **Pass** | `availablePrograms` publishes the row and the unreachability flag |
+| Settled / durable | n/a | — |
+| Repeatable | n/a | — |
 
-## What would verify it (not run)
+## Trace detail
 
-A fixed-seed dispatcher call of `get_certifications` on the standard opening asserting the `organic` row's five terms and `reachableThisRun: false`; and the same call after `apply_certification {certification:'organic', confirm:true}` asserting `daysRemaining: 1095` and status `applying`.
+1. **Catalog.** `certifications.json` row `organic` carries the exact published
+   terms: `transition_years: 3`, `premium_pct: 18`, `fee_cents_per_acre: 3000`,
+   `annual_record_requirement: 1`, `audit_probability_pct: 25`. Its description
+   says the premium “is carryover-only and cannot be earned within one 365-day
+   run”, so the disclosure is written into the catalog itself.
+2. **Load.** `loadCertificationCatalog` (`src/farmbench/catalog/certifications.ts`)
+   validates the assembled JSON through `CertificationCatalogSchema` and rejects
+   duplicate ids or unknown `crop_ids`. `src/farmbench/catalog/loader.ts` attaches
+   it to `LoadedCatalogBundle.certifications`.
+3. **Definition source.** `certificationToolEntries` resolves definitions with
+   `certificationsWithTransitional(context.catalog.certifications.certifications)`
+   (`src/farmbench/engine/certifications.ts:169`). Because the catalog already
+   contains `organic_transitional`, this returns the catalog unchanged; there is
+   no duplicate definition. `get_certifications` lists `organic` and
+   `organic_transitional` as separate programs.
+4. **Exposure.** `get_certifications` is registered at order 77 with `phase: '*'`
+   and `readOnly: true`, is admitted by `isAgentAdmitted`, and is not hidden by
+   any `available` predicate or domain prerequisite. Its `availablePrograms` row
+   for `organic` includes `premiumCarryoverOnly: true`, `reachableThisRun: false`,
+   `eligibleCrops`, `auditProbabilityPct: 25` and `annualRecordRequirement: 1`.
+   The observation `sales.credentials.availablePrograms` mirrors the same row.
+   `get_programs` (observe, order 30) is FSA/CRP-only and intentionally does not
+   list certification programs; certification disclosure lives on
+   `get_certifications` and the observation credentials slice.
+5. **Honesty of the 365-day claim (source arithmetic).**
+   `certificationUnreachableThisRun` (`src/farmbench/engine/certifications.ts:187`)
+   returns `transition_years * 365 > 365 - clock.day`. For `organic` that is
+   `1095 > 365 - day`, true for every `day` in 1..365.
+   Independently, `createCertificationApplication` sets
+   `certifiedOrdinal = certificationOrdinal(clock) + 1095`, so the earliest
+   possible `certifiedAt` is ordinal `1 + 1095 = 1096` (yearIndex 3, day 1).
+   A 365-day run ends at ordinal 365. `certificationStatus`
+   (`src/farmbench/engine/certifications.ts:79`) therefore always returns
+   `applying` for `organic` in year 0. `certificationDaysRemaining` returns a
+   positive value ≥ 731 on day 365 and `certificationExpectedRecords` returns 0.
+6. **`organic_transitional` is distinct, not a shadow.** The reachable one-season
+   profile is a real catalog row (`id: "organic_transitional"`, transition 0,
+   9% premium, 35% audit, 1,500¢/acre, 2 records). It is a different certification
+   id, so enrolling `organic` cannot silently receive the transitional premium.
+
+## Findings
+
+No defect in this stage. The unreachability is honest, disclosed design, not a
+gap. The two related disclosure gaps are tracked under CER-09 (enrolled acres /
+cap) and CER-08 (observation next-tool hint).
+

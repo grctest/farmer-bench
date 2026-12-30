@@ -3,6 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+} from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import {
   advanceForageNight,
   applyForageWorkOrderCompletion,
   availableForageKg,
@@ -29,7 +34,30 @@ const SEED = 'forage-tests';
 
 async function base(): Promise<FarmState> {
   const catalog = await loadCatalogBundle();
-  return buildStartingState(catalog);
+  const state = buildStartingState(catalog);
+  // A forage cut needs measured standing biomass and the feed budget needs a
+  // species with a winter stored-forage ration: the opening field carries no
+  // stand and the opening flock eats no winter hay.
+  return {
+    ...state,
+    fields: state.fields.map((field, index) =>
+      index === 0
+        ? { ...field, pastureAcres: field.acres, forageKgHa: 1_500 }
+        : field,
+    ),
+    livestock: state.livestock.map((herd, index) =>
+      index === 0 ? { ...herd, speciesId: 'beef_cow_calf', head: 1 } : herd,
+    ),
+  };
+}
+
+function clockForDay(state: FarmState, day: number): FarmState['clock'] {
+  return clockAtTick(
+    (state.clock.yearIndex * DAYS_PER_CROP_YEAR +
+      Math.min(DAYS_PER_CROP_YEAR, Math.max(1, day)) -
+      1) *
+      PHASES_PER_DAY,
+  );
 }
 
 function forageOrder(
@@ -58,7 +86,7 @@ function forageOrder(
     effectData: {
       kind: 'forage_field',
       operation,
-      cropId: 'alfalfa',
+      cropId: 'cover_mix',
       ...extra,
     },
   });
@@ -91,7 +119,7 @@ function readyWindrow(state: FarmState): FarmState {
   for (let day = 1; day <= 60; day += 1) {
     next = {
       ...next,
-      clock: { ...next.clock, day: Math.min(365, day) },
+      clock: clockForDay(next, day),
     };
     next = advanceForageNight(next, next.clock, SEED);
     if (forageFor(next)?.fields[0]?.status === 'ready') break;
@@ -137,7 +165,7 @@ describe('forage enterprise', () => {
     let rained = false;
     let next = cut;
     for (let day = 2; day <= 30; day += 1) {
-      next = { ...next, clock: { ...next.clock, day } };
+      next = { ...next, clock: clockForDay(next, day) };
       next = advanceForageNight(next, next.clock, SEED);
       if ((forageFor(next)?.fields[0]?.rainHits ?? 0) > 0) {
         rained = true;
@@ -181,10 +209,12 @@ describe('forage enterprise', () => {
     expect(forageFor(early)?.tests[0]?.rfv).toBeUndefined();
     const later = {
       ...ordered.state,
-      clock: { ...ordered.state.clock, day: ordered.state.clock.day + 4 },
+      clock: clockForDay(ordered.state, ordered.state.clock.day + 4),
     };
     const done = advanceForageNight(later, later.clock, SEED);
-    expect(forageFor(done)?.tests[0]?.rfv).toBeGreaterThan(0);
+    // The resolved test is pruned on the Night pass and revalues the lot.
+    expect(forageFor(done)?.tests).toHaveLength(0);
+    expect(forageFor(done)?.lots[0]?.testedRfv).toBeGreaterThan(0);
     expect(() => assertStateInvariants(done)).not.toThrow();
   });
 

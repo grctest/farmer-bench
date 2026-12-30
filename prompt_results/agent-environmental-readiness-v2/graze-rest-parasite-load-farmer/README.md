@@ -1,55 +1,99 @@
-# Graze-rest parasite-load farmer — agent-readiness audit (re-run)
+# Prompt: The graze-rest parasite-load farmer
 
-**Lens:** graze days build paddock parasite load, rest days decay it, and the tracked load must
-reach herd health/value to be a real force. Grazing-lease and fly-season prompts cover allocation
-and insects, not pasture parasite accumulation.
+Audit report for `prompts/environmental-prompts/76-graze-rest-parasite-load-farmer.md`,
+re-derived from the current `src/` and `lat.md/` tree with fixed-seed (seed 1)
+dispatcher and night-tick probes on 2026-12-29.
 
-**Persona:** an AI agent playing one fixed-seed 365-day season (4 phases/day, 1,460 ticks) through
-the public tool surface, restricted to a rotational-grazing enterprise with a drench option. No
-live model provider was invoked; no dispatcher/runtime probe was re-executed for this re-run
-(see *Evidence labels*).
+## Verdict
 
-**Overall verdict: READY-WITH-GAPS (observability caveat raised).** The previously suspected
-"persisted-but-never-read" seam is resolved: the Night herd tick consumes the paddock load for
-intake, health, realized loss and a mortality share, and that health flows into NAV. Gain/decay
-constants, nightly rest decay, paddock validation and the FEC→drench→withdrawal programme are
-live. Four loop closures remain broken: the paddock parasite **readout is built but not exposed**
-to the agent before allocation; load gain uses planned days and ignores head/actual intake; the
-FEC draw ignores the paddock load; and drench never lowers pasture load. No paired grazing
-counterfactual exists, so profitability of rotation is argued from the mechanic, not committed
-evidence.
+**Implemented and verified — the graze-rest parasite lens is functional end to
+end.** The persisted paddock load reaches the herd tick (intake factor, health
+penalty, realized loss, mortality) and NAV; nightly rest decay with a visible
+floor is live; and the audit's ten findings are implemented and covered by a
+targeted regression suite
+(`tests/unit/environmental-graze-rest-regressions.test.ts`).
 
-## Stage documents
+The three operational defects flagged in the original audit no longer block the
+loop:
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Load/decay math and rotation gate exist, but the pre-allocation paddock readout is built and discarded — not on the public tool/observation surface. |
-| 2 | Accumulation | [02-accumulation.md](02-accumulation.md) | `+0.05 × planned days`, capped at 1; head-independent and intake-blind. |
-| 3 | Decay | [03-decay.md](03-decay.md) | `0.95` per rest day toward floor `0.01`; nightly clock, rotation rest and vacated-paddock rest all decay. |
-| 4 | Health reach | [04-health-reach.md](04-health-reach.md) | Load reaches intake (yield/gain), health, realized loss and mortality on Night; health reaches NAV. |
-| 5 | Profit | [05-profit.md](05-profit.md) | Heavy grazing is genuinely costly and drench withdrawal is enforced, but drench/FEC/rotation loop closures and paired evidence are missing. |
+- `PASTURE_REST_REQUIRED` / `WATER_FROZEN` are registered result codes, so a
+  rest or freeze refusal is a normal refusal, not `HARNESS_ERROR`.
+- `graze_paddock` uses the fence/water access gate on the occupied paddock, so
+  the documented `rotate_pasture` → multi-day bout loop is reachable.
+- `rotate_pasture` no longer gifts 7 rest + 7 decay days on vacate; the nightly
+  `advancePaddocksNight` clock owns rest and decay.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes, including the **Resolved since prior audit** subsection.
+The lens is also closed on the remedy side: FEC reads the standing paddock
+load, drench clears `efficacy` of that load through `clearParasiteLoad`, the
+readout publishes the herd's graze stamp and days-since-graze, `get_field_status`
+publishes the graze slice, the `PADDOCK_PARASITE_LOAD` alert fires on the
+readout's high band, and a `paddock_parasite` environmental lens is paired.
 
-## Docs read (design intent)
+The seed-1 season still shows a clear financial signal: resting the paddock
+beats heavy grazing by **+152,157c NAV**, **+10 head** and **+58 healthPct**,
+and drench withdrawal (48 ticks / 12 days) is respected at sale.
 
-Per the prompt, non-test `lat.md` docs were surveyed; the lens-critical ones were read in full:
-`livestock-systems.md` (Housing and grazing; Welfare and husbandry; Preventive herd health;
-Herd-work days; Aggregates), `livestock.md` (Herds; Detail levels), `weather.md` (Daily weather;
-season length), `environmental-systems.md`, `scoring.md` (NAV and counterfactual evidence),
-`tools.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `simulation.md` (Phase clock;
-Tick ordering), `season-workflows.md`, `scheduler.md`, `design-decisions.md`, `architecture.md`,
-`state-model.md`, `state-seams.md`, `invariants.md`, `land-water.md`, `nutrient-herd-detail.md`,
-`core-primitives.md`, `public-api.md`, `cli-and-operations.md`, `community-welfare.md`,
-`engine-support.md`, plus root `README.md`. `plans/`, `deferred/`, `lat.md/tests/**` and
-`lat.md/.cache/**` were not read, per the prompt.
+## Evidence classes
 
-## Evidence labels
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Symbol and logic read in the current tree plus matching `lat.md` docs | all stages |
+| `runtime-probed` | Executed fixed-seed (seed 1) dispatcher + night-tick probes, outputs in `probes/` | stages 1–5 |
 
-- **source-verified** — read in the current checkout (`src/` and docs); all findings below are of this kind.
-- **committed-artifact** — a committed doc/artifact statement (used only as a historical lead).
-- **runtime-probed** — executed here: **none**. The fixed-seed dispatcher probe was skipped by operator instruction; runtime behaviour was not re-probed, so all conclusions rest on static file/symbol evidence.
-- **historical** — the prior report in this folder, read only as a lead; fixed items are re-verified below.
+## Report contents
 
-No tests or test commands were run; no source, catalog, config or `lat.md` doc was modified.
+- [README.md](README.md) — this index
+- [01-orientation.md](01-orientation.md) — paddock readout (load, days rested, days grazed)
+- [02-accumulation.md](02-accumulation.md) — `PARASITE_GAIN_PER_GRAZE_DAY` on real graze days
+- [03-decay.md](03-decay.md) — `PARASITE_DECAY_PER_REST_DAY` and the clean floor
+- [04-health-reach.md](04-health-reach.md) — load reaching intake/health/realized loss
+- [05-profit.md](05-profit.md) — 365-day heavy-grazing vs rest+drench, withdrawal at sale
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchor, reference and probe verification
+
+## Key probes (fixed seed)
+
+| Probe | Seed | Purpose | Output |
+|---|---|---|---|
+| `probes/probe-orientation.seed1.ts` | 1 | `get_observation` graze slice, herd view, `check_rotation`, field/herd status coverage | `probes/probe-orientation.seed1.out` |
+| `probes/probe-accumulation.seed1.ts` | 1 | 7-day gain, planned-days vs intake, rotate→graze loop | `probes/probe-accumulation.seed1.out` |
+| `probes/probe-decay.seed1.ts` | 1 | Occupied no-decay, rotation gift, nightly decay to floor | `probes/probe-decay.seed1.out` |
+| `probes/probe-health-reach.seed1.ts` | 1 | Load → herd tick intake/health/realized loss/notices | `probes/probe-health-reach.seed1.out` |
+| `probes/probe-profit.seed1.ts` | 1 | 365-night heavy vs rest+drench NAV, drench withdrawal at sale | `probes/probe-profit.seed1.out` |
+
+## Stage outcomes
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable |
+|---|---|---|---|---|---|
+| 1 Orientation | partial (load + restDays yes; days grazed no; not in get_field_status) | yes via `get_observation.infrastructure.derived.graze` | yes | yes | yes |
+| 2 Accumulation | yes | yes via `move_herd`→`graze_paddock`; **blocked** after `rotate_pasture` (`HARNESS_ERROR`) | yes | partial (planned days, not intake) | yes |
+| 3 Decay | yes | yes | yes | yes (floor 0.01 reached, day 64) | yes (`daysToClean`, band) |
+| 4 Health reach | yes | yes | yes (real night tick) | **yes** (intake 0.913, health −0.11/night at 0.35; realized loss 870c) | yes (notices) |
+| 5 Profit | yes | yes | yes (365 nights, seed 1) | **+152,157c NAV for rest+drench**; withdrawal blocked 48 ticks | yes |
+
+## One-line findings
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | High | `PASTURE_REST_REQUIRED` / `WATER_FROZEN` not in `tool-codes.ts`, so a normal rest/freeze refusal becomes a `HARNESS_ERROR` |
+| 2 | High | `graze_paddock` runs the entry rest gate on the occupied paddock (restDays 0), so rotate→graze is dead-ended |
+| 3 | Medium | `rotate_pasture` calls `restHousingPaddock(..., days: 7)`: vacating gifts 7 rest and 7 decay days instantly (0.35 → 0.244, restDays 0 → 7) |
+| 4 | Medium | `grazePaddock` gain is `0.05 × planned days`, not actual intake (48 kg intake vs 1238 kg demand still adds 0.35) |
+| 5 | Medium | FEC draw ignores paddock load and drench never lowers pasture load, so the tick's "FEC target … then drench" advice cannot clear the paddock |
+| 6 | Medium | Days grazed is not exposed (only `restDays`); `lastGrazeDay` is internal-only |
+| 7 | Low | Graze readout only in `get_observation`, not `get_field_status`; `enablingTool` points at a drench that cannot clear it |
+| 8 | Low | `PADDOCK_PARASITE_LOAD` alert needs load ≥ 0.3, so a working 21-day rotation rarely triggers it |
+| 9 | Low | No paired paddock/parasite lens in `lifecycle-drivers-environmental.ts` |
+| 10 | Low | Condition score is unchanged by a single parasite night (multi-week accrual); health and realized loss move immediately |
+
+## Method
+
+- Read only the required docs: `README.md`, `lat.md/livestock-systems.md`
+  (`Housing and grazing`, `Welfare and husbandry`), `lat.md/weather.md`
+  (`Daily weather`), `lat.md/environmental-systems.md`. No `plans/`,
+  `deferred/`, `lat.md/tests/**` or `.cache` content was read.
+- Verified every prompt-cited `src/...#symbol` anchor and every cited `lat.md`
+  heading ([verification.md](verification.md)).
+- Ran fixed-seed (seed 1) dispatcher probes and real `createLivestockSystem`
+  night ticks; outputs saved under `probes/`.
+- No source file, catalog, config, test or `lat.md` file was modified.

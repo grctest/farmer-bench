@@ -1,128 +1,119 @@
-# Verification ledger - soybean
+# Verification
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. Evidence classes: source-verified (SV) by direct
-read of current `src/`/catalog; committed-artifact (CA); runtime-probed (RP) - **none, not
-authorized**; historical (H).
+Static re-verification on 2026-12-28/29 against the current `src/` and
+`lat.md/` tree. No runtime probe was run; only `source-verified` claims are
+made.
 
-## 1. Symbols named by the prompt
+## Evidence classes used
 
-| Symbol | Status | Evidence |
+- `source-verified`: symbol exists, is exported where expected, and has a
+  production caller (or is an intentional read-only constant) in the current
+  tree.
+- `committed-artifact` / `historical`: not relied on for current status.
+- `runtime-probed`: none. No fixed-seed dispatcher run, `bun test`, check
+  chain or live provider call was executed.
+- Fixed context (for any follow-up probe): seed to be fixed by the operator;
+  ruleset `standard`; opening scenario `single` (1 m cells, zones + grid,
+  two opening zones per field); horizon 365 days.
+
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | yes | yes | yes | 4 |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | yes | 23 |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | 11 |
+| `src/farmbench/engine/varieties.ts#VARIETIES` | yes | yes | yes | 4 |
+| `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes | yes | 22 |
+| `src/farmbench/engine/phenology.ts#createCropStand` | yes | yes | yes | 10 |
+| `src/farmbench/engine/phenology.ts#stageForGdd` | yes | yes | yes | 15 |
+| `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | yes | 17 |
+| `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor` | yes | yes | yes | 10 |
+| `src/farmbench/engine/timing-curves.ts#soilTemperatureGate` | yes | yes | yes | 5 |
+| `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS` | yes | yes | yes | 5 |
+| `src/farmbench/engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes | 8 |
+| `src/farmbench/engine/yield.ts#waterStressFactor` | yes | yes | yes | 10 (advisory) |
+| `src/farmbench/engine/yield.ts#nitrogenStressFactor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` | yes | yes | yes | 3 |
+| `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | yes | 9 |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes | 4 |
+| `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | yes | 3 |
+| `src/farmbench/engine/harvest.ts#harvestToInventory` | yes | yes | yes | 10 |
+| `src/farmbench/engine/harvest.ts#combineLossFromSettings` | yes | yes | yes | 5 |
+| `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | yes | 2 |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` | yes | yes | yes | 10 |
+| `src/farmbench/engine/drying.ts#safeStorageMoisture` | yes | yes | yes | 12 |
+| `src/farmbench/engine/drying.ts#estimateDrying` | yes | yes | yes | 9 |
+| `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` | yes | yes | yes | 51 |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` | yes | yes | yes | 5 |
+| `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | yes | 3 |
+| `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` | yes | yes | yes | 37 |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | yes | yes | 3 |
+| `src/farmbench/engine/crop-quality.ts#specialtyCropEconomicsBand` | yes | yes | yes | 5 |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | 32 |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes | 11 |
+| `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes | 2 (internal only — SB-07) |
+| `src/farmbench/engine/weather.ts#cropCoefficient` | yes | yes | yes | 3 |
+| `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/weather.ts#dailyWeather` | yes | yes | yes | 96 |
+| `src/farmbench/engine/weather.ts#weatherYearFor` | yes | yes | yes | 1 (declaration only — SB-06) |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | yes | 2 |
+| `src/farmbench/engine/phenology.ts#solarGddModifier` | yes | yes | yes | 2 |
+| `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | yes | 7 |
+| `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | yes | 1 (test-only caller — SB-05) |
+
+## Source files cited
+
+All 28 source files named by the prompt are present:
+
+`catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`,
+`engine/agronomy.ts`, `engine/crop-completion.ts`,
+`engine/crop-completion-harvest.ts`, `engine/crop-nutrients.ts`,
+`engine/crop-quality.ts`, `engine/drying.ts`, `engine/elevator.ts`,
+`engine/harvest-moisture.ts`, `engine/harvest.ts`, `engine/ledger.ts`,
+`engine/market-sale-paths.ts`, `engine/nutrient-demand.ts`,
+`engine/observe-alerts.ts`, `engine/observe.ts`, `engine/phenology.ts`,
+`engine/scoring.ts`, `engine/specialty-contracts.ts`,
+`engine/state/invariants.ts`, `engine/storage-logistics.ts`, `engine/tick.ts`,
+`engine/timing-curves.ts`, `engine/varieties.ts`, `engine/weather.ts`,
+`engine/yield.ts`, `tools/registry.ts`, `tools/registry/observability.ts`.
+
+## Findings re-check (source-verified)
+
+| Finding | Verification performed | Result |
 |---|---|---|
-| `catalog/crops.ts#loadCropCatalog` | present, live (glob + filename=id + Ajv) | SV |
-| `catalog/schemas.ts#CROP_IDS` | present, includes `soybean` | SV |
-| `catalog/seed-populations.ts#seedPopulationForCrop` | present, live at catalog load; 140,000 seeds/ac accepted in 90k-220k band | SV |
-| `engine/varieties.ts#VARIETIES#varietiesForCrop` | present; 2 soybean varieties | SV |
-| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | present; `ip_soybean` 50 c, `high_oleic_soybean` 75 c | SV |
-| `engine/phenology.ts#createCropStand` | present, live at planting | SV |
-| `#stageForGdd` | present, live | SV |
-| `#advanceStandDayWithClimate` | present but **no caller** | SV (SOY-12) |
-| `#effectiveGddForDay` | present, live via `quarterlyCropGdd` | SV |
-| `#photoperiodFactor` | present; only long-day stands use it (soybean day-neutral) | SV |
-| `#vernalizationProgress` | present; winter wheat only | SV |
-| `#dailyQualityProduct` | present, live at Night close | SV |
-| `#predictedFloweringDayFor` | present, live in stand create/update and status; advisory | SV |
-| `engine/timing-curves.ts#PLANTING_SLOPES` | soybean optimum DOY 148, 0.003/0.007, 10 C | SV |
-| `#plantingDateYieldFactor` | present; soybean settles on the calibrated curve instead | SV |
-| `#soilTemperatureGate` | present; live in the zone planting path | SV |
-| `#CALIBRATED_PLANTING_WINDOWS` / `#calibratedPlantingYieldFactor` | soybean 140-156 optimal, late tiers 157-166 / 167+ | SV |
-| `#FINAL_PLANTING_DAYS` / `#finalPlantingCoverage` / `#FINAL_PLANTING_VOID_FACTOR` | soybean 166; void factor 0.7 | SV |
-| `engine/yield.ts#WATER_STRESS_KY` | soybean `{overall 0.85, R1_R2 0.5, R3_R5 1.1}` | SV |
-| `#waterStressFactor` | present; **advisory, no production caller** by its own comment | SV |
-| `#nitrogenStressFactor` | present, live in `applyCropNutrientUptake` | SV |
-| `engine/timing-curves.ts#floweringHeatYieldFactor` | present, live via kill gates | SV |
-| `engine/crop-quality.ts#rotationPathogenPressure` | present, live in `refinedRotationQualityFactor` | SV |
-| `engine/crop-nutrients.ts#applyCropNutrientUptake` | present, live in the tick | SV |
-| `engine/nutrient-demand.ts#cumulativeBetaUptake` | present, live through `nutrientDemandForGddInterval` | SV |
-| `#betaUptakePeak` | present, live in the uptake profile readout | SV |
-| `engine/harvest.ts#harvestToInventory` | present; single lot-mint choke point | SV |
-| `#combineLossFromSettings` | present, live | SV |
-| `#applyCombineLoss` | **absent** | SV (SOY-13) |
-| `#headerMismatchOutcome` / `#rockIngestionOutcome` | present, live | SV |
-| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | present; calibrated wrapper is the live harvest path | SV |
-| `#moistureCoupledHarvestLossPct` | present, live | SV |
-| `engine/harvest.ts#drydownMoisture` | present; reaches observation/preview only | SV |
-| `#moistureDiscountCents` | present; observation + elevator buyer terms; the elevator explains it is not charged | SV |
-| `engine/timing-curves.ts#shatterLossFactor` | present; non-soybean settlement path | SV |
-| `#lodgingLossFactor` | present; **advisory only**, live path is `yield.ts#lodgingStressFactor` | SV |
-| `engine/crop-quality.ts#grainGradeAfterDrying` | present, live in `dry_batch` | SV |
-| `engine/drying.ts#safeStorageMoisture` | present, live | SV |
-| `#estimateDrying` | present, live | SV |
-| `#planDryerBatch` | present, live (tool + Night dryer controller) | SV |
-| `#mycotoxinRiskIndex` | present, live at sale/bin entry | SV |
-| `engine/crop-quality.ts#grainGradeAfterStorageDays` | present, live in both Night aging writers | SV |
-| `engine/storage-logistics.ts#binMixingSpoilageShare` | present, live in Night shrink | SV |
-| `#siloHeatingRisk` | present, live per lot | SV |
-| `#advanceWetHoldingClocks` | present, live | SV |
-| `engine/crop-quality.ts#specialtyCropEconomicsBand` | present; advisory band (guide) | SV |
-| `engine/market-sale-paths.ts#settledLotPriceCents` | present; used by spot, elevator, direct, specialty, flowers, lease, livestock | SV |
-| `engine/elevator.ts#buildSettlementTicket` | present, live at elevator settlement | SV |
-| `tools/registry.ts#exportToolSchemas` | present, live | SV |
-| `engine/observe.ts#buildObservation` | present, live | SV |
-| `engine/tick.ts#runTick` | present, live | SV |
-| `engine/ledger.ts#postLedgerEntry` | present, live | SV |
-| `engine/scoring.ts#scoreFarmRun` | present, live | SV |
-| `engine/state/invariants.ts#assertStateInvariants` | present; enforced in tick, dispatcher, scheduler, effects, persistence | SV |
+| SB-01 zoned vs calibrated planting | read `crop-zones.ts#plantZone`, `crop-completion.ts`, `timing-curves.ts`, `scenario.ts` (opening zones), `registry-work-order-planting.ts` (zone branch) | confirmed |
+| SB-02 harvest window gate | read `tools/harvest-gates.ts#harvestWindowBlock` crop filter | confirmed |
+| SB-03 standing shatter unconsumed | `rg` for `stand.shatterPct` / `shatterPct` in harvest settlement; only `phenology.ts` and `observe-alerts.ts` found | confirmed |
+| SB-04 sprout wheat-only | read sprout blocks in `crop-completion-harvest.ts` and `crop-zone-commit.ts` | confirmed |
+| SB-05 dead wrapper | `rg advanceStandDayWithClimate src tests` — test only | confirmed |
+| SB-06 dead weather helper | `rg weatherYearFor src tests` — declaration only | confirmed |
+| SB-07 ET counterfactual not published | `rg etWaterQualityCounterfactual src` — only agronomy.ts | confirmed |
+| SB-08 advisory soil-temp gate | read `plantingSeedbedAssessment` and `validateZonePlant` | confirmed |
+| SB-09 replant target drift | 140,000 × 0.875 = 122,500 vs `REPLANT_TRIGGERS.soybean.targetPlantsPerAcre = 135,000` | confirmed |
+| SB-10 duplicate variety authority | `varieties.ts` vs `varieties.json`; guide lists engine only | confirmed |
 
-## 2. Soybean-specific values verified
+## lat.md references
 
-| Claim | Verified value | Evidence |
-|---|---|---|
-| Catalog id / display name | `soybean` / `Soybeans` | CA |
-| GDD basis | base 10, upper 30, 1,200 C-days, season, no vernalization | CA |
-| Planting window | May 10-Jun 25, optimal May 20-Jun 5 | CA |
-| RMA final planting day | 166 | SV |
-| Harvest window | Sep 25-Nov 15 | CA |
-| Yield ceiling | 70 bu/ac (base of potential, not a hard bound) | CA/SV (SOY-01) |
-| Spot reference | 1,150 c/bu catalog; 1,200 code fallback | CA/SV |
-| Seed population | 140,000 seeds/ac; final stand 0.875 | CA/SV |
-| Test weight | 60 lb/bu (handling class **grain**) | CA |
-| Safe storage | 11-13% (max 13) | CA |
-| Ideal harvest | 13% | CA |
-| Severe moisture | 18% | CA/SV |
-| Shrink | 3%/pt | CA/SV |
-| N reference / credit | 30 / 40 lb/ac | CA |
-| Pollination effect | light (0.25), 0.25 hives/ac | CA/SV |
-| Special flags | row, stubble, pollination_dependent, storage_sensitive | CA/SV |
-| Soybean shatter | 0.5 bu/ac per point below 11%, capped at 50% | SV |
-| Ky curve | 0.85 overall, 0.5 R1-R2, 1.1 R3-R5 | SV |
+All 16 prompt-named docs are present and non-empty: `tool-catalog.md`,
+`tool-plumbing.md`, `tools.md`, `crops.md`, `crop-operations.md`,
+`catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`,
+`nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
+`marketing-channels.md`, `events-markets.md`, `finance.md`,
+`tool-domains.md`. Root `README.md` and `CHANGELOG.md` were also read. No
+`plans/` or `deferred/` files were used for status.
 
-## 3. Prompt-versus-reality discrepancies recorded
+## Runtime behaviour summary
 
-1. The prompt calls soybean a "60 lb/bu oilseed profile"; the catalog handling class is
-   `grain`. Test weight is still 60 lb/bu and oilseed-only branches do not apply.
-2. The prompt describes "the documented 0.5 bu/ac shatter loss" as a late-harvest penalty; the
-   implemented rule is 0.5 bu/ac per moisture point below 11%, and the day-based standing
-   shatter is advisory only.
-3. The prompt expects the "70 bu/ac ceiling" to bound the lot; it is the base of the potential
-   and zone factors up to 200% can exceed it (SOY-01).
-4. The prompt names `applyCombineLoss`; it does not exist (SOY-13).
-5. The prompt expects the 40 lb/ac credit to be applied "to a following crop after
-   soybean/alfalfa/cover_mix"; the engine banks it on the harvested soybean field (alfalfa and
-   cover credits flow through fixation/termination and advisory rotation credits).
-6. The prompt expects the 18% severe gate and 3%/pt shrink at every outlet; the specialty and
-   direct outlets omit shrink/drying and the specialty outlet omits the storage-mycotoxin cap
-   (SOY-02, SOY-03).
-7. The prompt expects `get_field_status` to publish shatter; it does not (SOY-09).
+- **Not re-probed** for every stage. Therefore the overall verdict is
+  `Partially functional` on source evidence only: the core loop exists, but
+  the SB-01/SB-02/SB-03 source defects are material and the economic result
+  remains unverified.
 
-## 4. Prior-report status (historical only)
-
-The previous soybean submission in this folder claimed SB-01..SB-04. Re-derived against
-current source: SB-02 (legume +2% vs -0.05) and SB-03 (0.875 stand not reaching yield) are no
-longer reproducible - `refinedRotationQualityFactor` grants x1.02 and
-`applyPlantCompletion`/`plantZone` fold the 0.875 stand fraction into yield potential. SB-01
-(low-confidence provenance) and SB-04 (no dedicated soybean economic lane) remain consistent
-with current source, and SB-04 is why the economic verdict stays "not established". Nothing
-was re-reported as open on the prior report's say-so.
-
-## 5. Evidence limitations
-
-- No runtime probe was authorized: no dispatcher call, tick or season was executed, so no path
-  is claimed to succeed at runtime. Source arithmetic can prove an impossibility (e.g. the
-  ceiling exceedance) but not runtime success.
-- Magnitudes are low-confidence catalog estimates; `confidence: low` provenance is surfaced,
-  not calibrated.
-- The fixed-seed 365-day run, second season and four guard paths are specified in the stage
-  documents but **not executed**, so repeatability and profitability are unproven.
-- Subagent reconnaissance was used to widen the search; every finding above was re-checked in
-  current source before being reported.

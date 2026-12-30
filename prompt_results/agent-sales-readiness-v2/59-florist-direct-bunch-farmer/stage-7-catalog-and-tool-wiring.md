@@ -1,73 +1,73 @@
-# Stage 7 - Catalog and tool wiring
+# Stage 7 — Catalog and tool wiring
 
-**Status: works.** The florist channels exist in the catalog and are routed by a live tool;
-the cull outlet is the exception (it resolves but cannot settle - stage 2).
+**Status: works for `sell_direct`; duplicate `settle_florist_demand` path and one dead
+helper are findings (F5, F7).**
 
-## Catalog facts (source-verified)
+## What must happen
 
-`src/farmbench/catalog/data/markets/markets.json`:
+`markets.json` contains a florist channel with a `cut_flowers`/`sunflower_flowers`
+bunch crop id and bunch units, `marketChannelsToolEntries` exposes and routes it via
+the dispatcher, and every named helper has a live caller.
 
-| Channel | Crop ids | Unit | Accepted grades | Capacity/day | Premium | Labour |
-|---|---|---|---|---|---|---|
-| `florist_direct` (`:101-116`) | `cut_flowers`, `sunflower_flowers` | `bunch` | `florist_a/b/c` | 2,400 | +18% | 2 min/bunch |
-| `flower_cull` (`:118-132`) | `cut_flowers`, `sunflower_flowers` | `bunch` | `cull` | 900 | -60% | - |
-| `oil_crush` (`:133-146`) | `sunflower` only | `lb` | - | 500,000 | +4% | 0.02 |
+## Inspected source
 
-The `bunch` capacity unit and the `cut_flowers`/`sunflower_flowers` crop ids are real
-catalog rows, not invented symbols. `florist_direct` declares no `requires_certification`.
+- `src/farmbench/catalog/data/markets/markets.json` (`florist_direct`, `flower_cull`,
+  `oil_crush`).
+- `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`.
+- `src/farmbench/tools/registry.ts:173` (entry block spread into the registry).
+- `src/farmbench/tools/registry/quotes.ts#get_market_channels`.
+- `src/farmbench/tools/registry/diversification.ts` (`settle_florist_demand`).
+- `src/farmbench/engine/flower-enterprise.ts#flowerLotMassPathRefusal`.
 
-## Tool wiring (source-verified)
+## Catalog record (verified)
 
-- `src/farmbench/tools/registry.ts:81,172` - `marketChannelsToolEntries` is spread into
-  `TOOL_REGISTRY`; `sell_direct` (order 78, domain `markets`, phase `M/A/E`) is the
-  registered channel writer. `get_market_standing`, `appeal_contract_default`,
-  `quote_custom_job` and `accept_custom_job` share the group (`market-channels.ts:265-1429`).
-- `src/farmbench/tools/registry.ts:94,170` - `quotesToolEntries` registers
-  `get_market_channels` (order 74.5), the read side of the same channels.
-- Three distinct florist outlets exist:
-  1. `sell_direct` on `florist_direct` (`market-channels.ts`),
-  2. `settle_florist_demand` (`diversification.ts:597-640`),
-  3. `sign_specialty_contract`/`settle_specialty_contract` with the
-     `florist_recurring` programme (`specialty-contracts.ts:560-568, 997-1021`;
-     `markets-specialty.ts:368, 807`).
-
-## Probe P7 (on top of P0)
-
-The stage-1 channel read is the wiring probe:
-
-```sh
-bun -e "$(cat <<'EOF'
-# ...P0...
-const s = createSession({ ...run, state: { ...run.state, structures: [...run.state.structures, cooler],
-  inventory: [...run.state.inventory, mkLot('FL-WIRE', 65000)] } });
-const ch = await invokeTool(s, 'get_market_channels', { cropId: 'cut_flowers' });
-console.log(JSON.stringify(ch.data.channels.map(c => ({ id: c.id, unit: c.saleUnit,
-  remaining: c.remainingCapacity, grades: c.accepted_grades, labour: c.labour_minutes_per_unit }))));
-const sale = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 10, lotId: 'FL-WIRE' });
-console.log(JSON.stringify({ ok: sale.ok, counterKey: sale.data?.counterKey, saleUnit: sale.data?.saleUnit }));
-EOF
-)"
+```json
+{"id":"florist_direct","channel_type":"direct",
+ "crop_ids":["cut_flowers","sunflower_flowers"],"price_premium_pct":18,
+ "daily_capacity_units":2400,"capacity_unit":"bunch",
+ "accepted_grades":["florist_a","florist_b","florist_c"],
+ "labour_minutes_per_unit":2}
+{"id":"flower_cull", ... "price_premium_pct":-60,"daily_capacity_units":900,
+ "capacity_unit":"bunch","accepted_grades":["cull"]}
 ```
 
-## Observed (seed `1` and `2`)
+## Live caller sweep (`src/farmbench/`)
+
+| Symbol | Callers | Verdict |
+|---|---|---|
+| `directPremiumPct` | `directSalePriceCents`, `quotes.ts:360`, `observation.ts:963` | live |
+| `directSalePriceCents` | `market-channels.ts:1293` (`sell_direct`) | live |
+| `directCapacityRemaining` | `sell_direct` (×4), `logistics.ts:470`, `observation.ts` | live |
+| `directLabourCostCents` | `sell_direct` (×2) | live |
+| `directDeliveryOutcome` | `sell_direct:1013` | live |
+| `directStandingDelta` | `sell_direct` (×2) | live |
+| `clampStanding` | `sell_direct`, `markets-tool-sell-spot`, `buyer-standing`, `community` | live |
+| `channelPremiumPct` | `sell_direct` (×2), `quotes.ts`, `observation.ts` | live |
+| `channelAcceptsGrade` | `sell_direct:713`, `observation.ts:984` | live |
+| `directSalesCounterKey` | `sell_direct:1001`, `quotes.ts:323`, `observation.ts:979` | live |
+| `flowerLotMassPathRefusal` | **0 live callers** | dead (F7) |
+
+## Fixed-seed probe (`--seed 1`)
 
 ```
-[{"id":"florist_direct","unit":"bunch","remaining":2400,"grades":["florist_a","florist_b","florist_c"],"labour":2},
- {"id":"flower_cull","unit":"bunch","remaining":900,"grades":["cull"]}]
-{"ok":true,"counterKey":"florist_direct:cut_flowers:bunch","saleUnit":"bunch"}
+get_market_channels crop=cut_flowers -> florist_direct and flower_cull rows present,
+   saleUnit "bunch", accepted_grades 3, labour 2
+sell_direct -> OK, cash 64900 delta, remainingCapacity 2300
+settle_florist_demand 100 bunches -> revenueCents 65000, demandCapBunches 249,
+   ignoredArgs []
 ```
 
-Ledger delta: +5,900c cash on the routed sale (same as stage 4).
+## Assessment
 
-## Notes
-
-- `sell_spot` correctly refuses a flower crop with `NON_BUSHEL_LOT`
-  (`markets-tool-sell-spot.ts:138-153`) but returns no `enablingTool`/redirect to
-  `sell_direct`, so the agent must know the outlet from documentation.
-- `sell_direct` refuses any flower lot unless a serviceable flower cooler exists
-  (`market-channels.ts:797-814` through `flowerCoolingGate`), even for a lot that was never
-  held. The cooler is buildable through `build_structure` (`flower_cooler` branch in
-  `structures.ts`). Harvest applies the same gate, so a real run needs the cooler anyway -
-  but the sale gate is stricter than the "holding" wording in `lat.md/flowers.md`.
-- `schedule_delivery` has no receiving band for either florist channel, so a bunch
-  delivery falls back to elevator capacity and is booked in bushels (stage 6).
+- The florist channel is real catalog data and `sell_direct` routes it through the
+  dispatcher; `marketChannelsToolEntries` is installed at `registry.ts:173`.
+- **Finding F5 (MEDIUM):** `settle_florist_demand` is a second, parallel flower sale
+  path that prices at flat spot 650 c (no 18% channel premium, no standing, no
+  bunching labour, no 2,400/day cap) and tracks its own annual headroom
+  (`state.extendedSystems.flowerDemand`) disjoint from `sell_direct`'s daily counter.
+  Two flower price paths mean they can drift and an agent can double-dip the demand
+  headroom.
+- **Finding F7 (MEDIUM):** `flowerLotMassPathRefusal` is published and documented but
+  has zero callers; the shared `bushelOnlyLotBlock` is what the sale paths use.
+- All catalog provenance for the two flower channels is `estimate`/`low` (noted, not
+  a defect by itself).

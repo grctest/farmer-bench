@@ -1,45 +1,38 @@
-# Stage 4 - Weather and thermal conditions: good and bad
+# Stage 04 — Weather and thermal conditions (good and bad)
 
-Verdict: **Partially functional.** Heat is a live, consequential input (intake, yield and
-mortality), and the daily forecast is published to the agent. But layers are not given a
-poultry-specific heat band, photoperiod is not seasonal, and the seasonal feed index is dead.
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-|---|---|---|---|---|
-| 4.1 | Daily temperature and humidity reach the herd tick | source-verified | `livestock-tick.ts:426-431` (`weatherForRunDay`), `1121-1167` thermal bands | Confirmed |
-| 4.2 | Heat bands cost health and mortality | source-verified | `livestock-ration.ts:1133-1160`; `mitigateThermalLoad` `1076-1105`; applied `livestock-tick.ts:228-281` | Confirmed |
-| 4.3 | Heat reduces intake and egg output for layers | source-verified | `heatIntakeFactor` `livestock-ration.ts:931-992`; used `livestock-tick.ts:870-873` and inside `herdDiscipline`; scales yield `livestock-tick.ts:913-922` | Confirmed |
-| 4.4 | Heat raises mortality | source-verified | `thermalMortality` into `settleMortality` (`livestock-tick.ts:1570`); heat consequence mortality (`978-981`) | Confirmed |
-| 4.5 | Poultry is more heat-sensitive than cattle in the bands | source-verified | `SPECIES_HEAT_RECOVERY_SHARE.layer = 0.35` (`livestock-ration.ts:994-1002`) is the only species term; `thermalBandsForDay` and `HEAT_BANDS` are species-blind | **Low finding LH-F12** |
-| 4.6 | `buildObservation` publishes a heat window the agent can act on | source-verified (forecast) | `weatherOutlook`/`forecastOutlook` from `observe-alerts.ts` `publishedForecastBand`; no poultry-specific heat alert in `poultryAlerts` (`poultry.ts:905-1001`) | Partial |
-| 4.5b | Sheltered/barn housing cuts the heat load | source-verified | `shelterThermalRelief` (`livestock-ration.ts:1184-1225`), `mitigateThermalLoad` | Confirmed |
-| 4.7 | A photoperiod drop can push the flock into molt naturally | source-verified | `photoperiodHours` is a batch field only written by `manage_poultry action=light` (`poultry.ts:531-579`); molt only via paid `startForcedMolt` (`587-639`); no seasonal day-length term for poultry | **Medium finding LH-F9** |
-| 4.8 | `layerProductionFactor` (photoperiod + molt) is real state | source-verified | `poultry.ts:641-720`; consumed at `livestock-tick-helpers.ts:369-372,566-575` | Confirmed |
-| 4.9 | Seasonal `layerFeedIndex` is part of the live weather/cost cycle | source-verified | dead outside the fixture, see stage 3 row 3.10 | **Medium finding LH-F2** |
-| 4.10 | Winter cold uplift and frozen water apply | source-verified | `livestock-tick.ts:1402-1413` (`MONOGASTRIC_COLD_UPLIFT`); `waterFreezeFraction` via `drinkableWaterShare` (`livestock-tick-helpers.ts:172-203`) | Confirmed |
-| 4.11 | Heat-related value loss is realized and noticed | source-verified | `heatLossCents` `livestock-tick.ts:893-910`; `HERD_ATTRITION` notice `950-964` | Confirmed |
+| Gate | Public surface | Registration / availability | Handler → mutation | Night/scheduler | Persisted state | Observation / alert | Ledger / NAV | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|
+| Daily temp/humidity | `get_weather` / `get_weather_forecast` | weather system runs each tick | `runWx.tMaxC`, `tMinC`, `relativeHumidityPct` | tick climate system | run-day weather | observation climate projection | — | `src/farmbench/engine/weather.ts` | source-verified |
+| Thermal-stress factor | — | tick | `herdDiscipline` heat factor + `thermalReserveForHerd` (thermalMortality, thermalHealthPenalty, thermalFactor); `heatIntakeFactor` | `advanceHerdForTick` | `thermalFactor`, `healthPct` | `HERD_ATTRITION` | realized loss, mortality | `livestock-ration.ts#heatIntakeFactor`; `livestock-tick.ts#advanceHerdForTick` | source-verified |
+| Hot spell hurts lay | — | `tMaxC >= 32` intake onset | `heatIntakeFactor` drops 0.95 → 0.7 to 38C; humidity/density/airflow/water adjust; `effectiveYieldMultiplier` includes heat | tick | `productUnits` lower | observed `eggsPerHenPerDay` | — | `heatIntakeFactor`; `productUnitsPerHead` | source-verified |
+| Poultry heat sensitivity | — | `SPECIES_HEAT_RECOVERY_SHARE.layer = 0.35` | layer heat recovery is lower than cattle (0.4-0.5) | tick | — | — | — | `livestock-ration.ts#SPECIES_HEAT_RECOVERY_SHARE` | source-verified |
+| Heat-window observation | `observe` / alerts | `observe-alerts.ts` forward window | `herd:heat_window:<id>` alert: "forecast tMax X C (32C intake threshold); prepare shelter and ventilation before egg output falls" | forecast authority | — | observation alert | — | `src/farmbench/engine/observe-alerts.ts` (~2018-2045) | source-verified |
+| Cold snap | — | shelter/cold-wet assessment | `thermallyStressed` + cold function (livestock-ration) | tick | `healthPct` | cold alerts | — | `livestock-ration.ts#ColdWetAssessment` | source-verified |
+| Photoperiod/season | `manage_poultry action=light` | `setLayerLightProgram` 8-18h | `layerLayMultiplier` uses photoperiod + shell + age; `layerProductionFactor` | tick (via `advanceHerdForTick` → `herdSufficiency`) | `batch.photoperiodHours`, `poultryCycle` | `poultryFlockObservation.photoperiodHours`; light alert | — | `poultry.ts#layerProductionFactor`, `#layerLayMultiplier` | source-verified |
+| Forced molt | `manage_poultry action=molt` | `startForcedMolt` | 2,500c; `moltDay` stamped; production ×0.15 for 45 days | `advanceLayerProgramNight` recovers shell +4 after 45d | `batch.moltYearIndex/Day`, `moltCount` | `poultry:molt` alert, `moltRecoveryRemaining` | pay to `livestock`/`cash` | `poultry.ts#startForcedMolt`, `#advanceLayerProgramNight` | source-verified |
 
 ## Trace
 
-- **Public tool/action and schema** - `get_weather`/`get_forecast` (environment read tools),
-  `manage_work_windows`, and the herd actions `manage_livestock action:shelter` and
-  `microclimate` (`brooderTempC`, `creepZoneWarmed`, `predatorProofed`, `airflowHours`).
-- **Registration/availability predicate** - weather tools are in the environment domain
-  (always active); `manage_livestock` requires a herd.
-- **Handler** - `manageLivestock` shelter/microclimate branches persist `shelterKind`,
-  `brooderTempC`, `ventilationAirflowHours`.
-- **Engine mutation** - `thermalReserveForHerd` (`livestock-tick.ts:212-355`), `heatFactorForHerd`,
-  `heatIntakeFactor`, `mitigateThermalLoad`, `layerProductionFactor`.
-- **Scheduler/Night caller** - the daily livestock tick; cold-stress and shelter notices on Night.
-- **Persisted state and invariants** - `HerdState.thermalFactor`, `waterQuality.frozenFraction`,
-  `ventilationAirflowHours`, `shelterKind`; invariants via `assertLivestock`.
-- **Observation/alert** - `weatherOutlook`, `forecastOutlook`, `COLD_STRESS_DANGER`,
-  `THERMAL_SHELTERED`, `HERD_ATTRITION`, `WATER_AVAILABILITY_LOW`.
-- **Ledger/NAV settlement** - heat losses reduce herd book value through mortality settlement;
-  no separate heat ledger entry.
-- **Exact source symbols** - `thermalBandsForDay`, `heatIntakeFactor`, `heatFactorForHerd`,
-  `mitigateThermalLoad`, `shelterThermalRelief`, `layerProductionFactor`, `layerFeedIndex`,
-  `SPECIES_HEAT_RECOVERY_SHARE`.
-- **Evidence class** - source-verified. No runtime probe.
+1. Weather runs in the `climate` tick slot. The same run-day max temperature
+   feeds `advanceHerdForTick` via `runWx`.
+2. `heatIntakeFactor` slides from 1.0 at ≤32C to 0.7 at 38C; humidity uplift,
+   airflow relief, density penalty and water outage reduce it further (floor
+   0.35).
+3. The intake factor multiplies `effectiveYieldMultiplier` in
+   `advanceHerdForTick`, so a hot spell lowers egg units and body gain; thermal
+   mortality and health penalties are folded in separately.
+4. `observe-alerts.ts` emits a prior-day heat-window alert for layers (with the
+   32C intake threshold) so the agent can shelter/ventilate before lay falls.
+5. Photoperiod and molt are real persisted state: `setLayerLightProgram`
+   (8-18h), `layerLayMultiplier` (light × shell × age), and `startForcedMolt`
+   (45-day recovery, ×0.15 output). `poultryFlockObservation` publishes
+   photoperiod, `daysToMolt`, `moltRecoveryRemaining` and an enabling tool.
+
+## Gaps
+
+- HPAI is covered in stage 05/11; heat does not itself force depopulation.
+- `layerFeedIndex` seasonality is cost-side only (stage 03).

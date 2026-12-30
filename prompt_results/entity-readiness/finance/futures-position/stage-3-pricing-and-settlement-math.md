@@ -1,44 +1,87 @@
 # Stage 3 — Pricing and settlement math
 
-**Stage verdict: Fully functional.** Entry, mark and all three settlement outlets derive from persisted market state with integer cents and bounded inputs; the balanced posting pays `max(0, margin+P&L)` and books loss past margin to `accounts_payable`. No caller label can set a price, rate or P&L.
+**Stage verdict: Fully functional core math (source-verified); partial
+settlement edges.**
+**Evidence class: `source-verified`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+All futures prices are integer cents derived from persisted market state and
+the published constants. `futuresSettlementEntries` is the single settlement
+posting for voluntary close, roll, expiry and forced liquidation and it is
+arithmetically balanced for every sign of P&L.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| Exposed / reachable — `close_position` at `M/A/E`, `deposit_futures_margin` at `*` | Pass | source-verified |
-| Executed — dispatcher validation + closed schema + content-addressed idempotency | Pass | source-verified |
-| Effective — settlement consumes persisted mark, not caller label | Pass | source-verified |
-| Effective — balanced `max(0, margin+P&L)` with payables for excess loss | Pass | source-verified |
-| Observable — `markSource: 'engine-futures-mark'`, P&L and fee in result | Pass | source-verified |
-| Settled/durable — single posting per close/expiry/liquidation; fee once-keyed | Pass | source-verified |
-| Repeatable — position removed after settlement; replay is a no-op/unknown id | Pass | source-verified |
+| Entry price is the term-structure quote | source-verified | `src/farmbench/engine/markets.ts#futuresQuoteCents`, called from `markets.ts#buy_futures` |
+| Nightly/exit mark uses the same quote authority | source-verified | `src/farmbench/engine/markets.ts#futuresMarkPriceCents`; equals spot at expiry; used by `close_position`, `roll_futures`, `markFuturesToMarket`, `settleExpiredFutures`, `enforceFuturesMaintenance`, `get_futures_positions` |
+| Quote is integer cents, bounded positive | source-verified | `Math.max(1, Math.round(...))` in `futuresQuoteCents`; invalid delivery days throw |
+| Carry is 0.6 bp/day on days to expiry | source-verified | `(FUTURES_CARRY_BPS_PER_DAY / 10_000) * daysToExpiry` |
+| Cash returned on settlement is `max(0, margin + pnl)` | source-verified | `src/farmbench/engine/market-system.ts#futuresSettlementEntries` |
+| Loss beyond posted margin goes to `accounts_payable` | source-verified | same helper: `unpaid = Math.max(0, -pnlCents - marginCents)` credited to `accounts_payable` |
+| Gains credit `other_income`; losses debit `marketing` | source-verified | same helper |
+| Posting balances for both signs | source-verified | see balance table below |
+| Voluntary close settles at the engine mark | source-verified | `src/farmbench/tools/registry/markets.ts#close_position` → `futuresMarkPriceCents` + `futuresSettlementEntries` |
+| Roll closes near and opens deferred at engine quotes | source-verified | `advanced-systems.ts#rollFuturesTool` → `futuresMarkPriceCents` + `futuresQuoteCents` |
+| Expiry settles once | source-verified | `settleExpiredFutures`, onceKey `FUTURES-EXPIRY:<id>` |
+| Forced liquidation settles once | source-verified | `enforceFuturesMaintenance`, onceKey `FUTURES-LIQUIDATION:<id>` |
+| NAV uses margin + live mark, not par | source-verified | `scoring.ts#computeNav` → `futuresMarginAssetCents` + `openPositionMarkToMarketCents` |
+| Open positions do not touch inventory | source-verified | no inventory access in any futures handler/settlement helper |
 
-## Complete trace
+## `futuresSettlementEntries` balance proof
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `close_position` (`markets`, `M/A/E`, `order: 64`; generated keys include `position`, `positionId`, `action`, paging/id keys); `deposit_futures_margin` (`markets`, `*`, `order: 64.5`; keys `position`, `positionId`, `amount`, `amountCents`, `action`). Both closed (`additionalProperties: false`), both dry-run admitted. |
-| Registration / availability | Single entries `tools/registry/markets.ts#closePosition` and `#depositFuturesMargin`; no shadows; `availableToolsForState` phase index admits them; `deposit_futures_margin` is callable in every phase so a Night call can be cured at once. |
-| Handler | `close_position` resolves by `findIndex(id)`, calls `futuresMarkPriceCents(market, position, yearIndex, day)`, computes `pnl = round((exit - entry) × qtyBu × direction)`, builds `futuresSettlementEntries(margin, pnl)`, posts it, then `postExchangeFee` with `onceKey = futures-exchange-fee:<id>:close` over notional `exit × qtyBu` (`markets.ts`, lines 1303–1377). |
-| Engine mutation | Margin release, P&L to `cash`/`other_income`/`marketing`/`accounts_payable`; fee to `marketing`/`cash`; `market.positions` filtered by index; `finance.cashCents` recomputed from ledger. |
-| Scheduler / Night caller | `settleExpiredFutures` (expiry) and `enforceFuturesMaintenance` (forced liquidation) both call the same `futuresSettlementEntries` and `postLedgerEntry` (`market-system.ts`, lines 1993–2098 and 1340–1436); `markFuturesToMarket` persists `markCents`/`unrealizedCents`/`marginFloorCents` each Night without cash posting (lines 1963–1985). |
-| Persisted state / invariants | `postLedgerEntry` rejects unbalanced entries and replayed once-keys (`ledger.ts`, lines 150–191); `assertLedgerBalanced` and `assertStateInvariants` run in the tick; no separate P&L counter is trusted. |
-| Observation / alert | Close result reports `exitPriceCents`, `markSource`, `pnlCents`, `feeCents`, `marginReleasedCents`, `spotPriceCents`; expiry emits `FUTURES_EXPIRY_SETTLED` notice; liquidation emits `MARGIN_LIQUIDATION`; `nightlyPositionMarks` reports `{positionId, pnlCents, marginBalanceCents, marginFloorCents}` per position. |
-| Ledger / NAV | `cashBack = max(0, margin + pnl)` debited to `cash`, `margin` credited, `marketing` debited for loss, `accounts_payable` credited for `max(0, -pnl - margin)` and `other_income` credited for gain. `accounts_payable` is counted in `scoring.ts#outstandingObligationsCents` (line 1559); `margin` is a par asset (`scoring.ts`, lines 819, 855). No double count. |
-| Exact symbols | `market-system.ts#futuresSettlementEntries:1180`, `#futuresMarkPriceCents` usage `:1321`, `#settleExpiredFutures:1993`, `#enforceFuturesMaintenance:1341`, `#markFuturesToMarket:1963`, `#nightlyPositionMarks:1947`; `markets.ts#futuresMarkPriceCents:740`, `#postExchangeFee:189`; `ledger.ts#postLedgerEntry:150`. |
+Let `M = marginCents ≥ 0`, `P = pnlCents` (signed integer).
 
-## Integer-cent / balance proof (source-derived, not runtime)
+| Case | Debits | Credits | Balanced? |
+|---|---|---|---|
+| `P ≥ 0` | cash `M + P` | margin `M`, other_income `P` | `M+P = M+P` |
+| `P < 0`, `-P ≤ M` | cash `M + P`, marketing `-P` | margin `M` | `(M+P)+(-P) = M` |
+| `P < 0`, `-P > M` | marketing `-P` | margin `M`, accounts_payable `-P - M` | `-P = M + (-P - M)` |
 
-- `pnl ≥ 0`: debits `cash = margin + pnl`; credits `margin = margin`, `other_income = pnl`. Balanced.
-- `pnl < 0` with `-pnl ≤ margin`: `cashBack = margin + pnl`; debits `cash = cashBack`, `marketing = -pnl`; credits `margin = margin`. Since `cashBack + (-pnl) = margin`, balanced.
-- `pnl < 0` with `-pnl > margin`: `cashBack = 0`; debits `marketing = -pnl`; credits `margin = margin`, `accounts_payable = -pnl - margin`. Balanced. Cash is never driven negative by a futures loss; the residual becomes a liability.
-- `futuresMarkPriceCents` returns spot when `remaining <= 0`, so the Night close and `close_position` settle the same number on expiry; a same-instant round trip is flat on the mark (before two 1 bp fees and any accrued carry on a deferred quote).
+`postLedgerEntry` re-checks total debits = total credits and refuses unbalanced
+postings, so no futures path can mint or lose cents.
 
-## Resolved since prior audit
+## Worked source arithmetic (illustrative, not a runtime result)
 
-- `futuresSettlementEntries` paying `max(0, margin+P&L)` with excess loss to payables was independently verified present in current source; it is not an open item.
+Using `DEFAULT_PRICE_PROFILES.corn` (base 500¢, pre-harvest day 150, harvest day
+225), spot 500¢, open day 1, delivery day 250, neutral standing (50):
 
-No findings are opened in this stage. The only settlement-adjacent defect (id collision) is recorded in Stage 2 / FUT-04 because it originates at opening.
+- `seasonalMarketFactor(1) = 1.00012`, `seasonalMarketFactor(250) = 0.92481`
+- days to expiry = 249; carry = 0.6 bp × 249 = 149.4 bp = 1.494%
+- `futuresQuoteCents = max(1, round(500 × 0.92481 / 1.00012 × 1.01494)) = 469¢`
+- 500 bu notional = 234,500¢; initial margin = `round(234,500 × 0.08) = 18,760¢`;
+  open fee = `max(1, round(234,500 × 1/10,000)) = 23¢`
+- neutral maintenance floor at the 469¢ mark = `round(234,500 × 0.06) = 14,070¢`
+- standing factor at score 0 = 1.10 (floor 15,477¢), at 100 = 0.90 (floor 12,663¢)
+- nightly carry readout = `round(469 × 500 × 0.6/10,000) = 14¢/night`
+
+## End-to-end trace
+
+| Layer | Exact tool / symbol | Behavior | Evidence |
+|---|---|---|---|
+| Public surface | `close_position` (order 64, phase `M/A/E`); `roll_futures` (order 122.7, phase `*`); `settleExpiredFutures`/`enforceFuturesMaintenance` (Night, not public) | All settle through `futuresSettlementEntries` | source-verified |
+| Handler | `markets.ts#close_position` | `exitPrice = futuresMarkPriceCents`; `pnl = round((exit − entry) × qty × dir)` | source-verified |
+| Handler | `markets.ts#rollFuturesTool` | Near leg settled, deferred margin posted, new id, spread reported | source-verified |
+| Engine mutation | `postLedgerEntry`, `postExchangeFee` | Balanced margin/P&L plus fee postings | source-verified |
+| Night caller | `market-system.ts#createMarketSystem` night block | expiry → mark → maintenance | source-verified |
+| Persisted state | ledger postings; `FuturesPosition` removed on close | No double settlement | source-verified |
+| Invariants | `assertLedgerBalanced` in `assertStateInvariants`; `assertFuturesPositions` | Money and position shape | source-verified |
+| Observation | `get_futures_positions`; `sales.marketPositions` | Mark, unrealized P&L, floor | source-verified |
+| Ledger/NAV | `scoring.ts#computeNav` | `margin` bucket = ledger `margin` + live mark | source-verified |
+
+## Stage findings
+
+- **FUT-11 (Low):** `close_position` charges the close-side exchange fee via
+  `postExchangeFee(..., :close)`, but `settleExpiredFutures` and
+  `enforceFuturesMaintenance` settle with `futuresSettlementEntries` only. The
+  documented per-side fee (`lat.md/events-markets.md#Contracts and futures`)
+  therefore does not apply when a position expires or is liquidated.
+- **FUT-16 (Low):** an uncovered loss becomes a persistent `accounts_payable`
+  balance but `upcomingObligationItems` never publishes it and no tool debits it
+  down (repay path is absent).
+- **FUT-20 (Low):** `nightlyPositionMarks` is documented as the nightly
+  reconciliation read but has no production caller (tests only).
+
+No money-minting or unbalanced-posting defect was found in the settlement
+math; the missing expiry/liquidation fee is a fee-completeness gap, not a
+conservation break.

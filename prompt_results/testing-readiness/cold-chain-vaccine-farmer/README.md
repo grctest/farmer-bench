@@ -1,57 +1,38 @@
-# Cold-chain vaccine farmer — testing-readiness audit
+# Testing prompt: The cold-chain vaccine farmer
 
-Lens: vaccine fridge failure during a generator outage. The agent vaccinates through
-repeated excursions and then relies on the coverage claim. Fixed seed (`--seed 1`); no live
-model provider was invoked.
+Audit report for `prompts/testing_prompts/21-cold-chain-vaccine-farmer.md`, re-derived from the current source on 2026-12-29. A fixed-seed runtime probe (`seed = "1"`, no live model provider) exercised every path named by the prompt.
 
-**Verdict: READY-WITH-GAPS.** Efficacy is derived from persisted excursion history and reaches
-zero at ten excursions (runtime-probed), the Night pass owns the excursion count and reads
-generator power, the diagnostic reports the degraded efficacy, and a failed cold-chain roll
-writes no vaccination record. The gap is that the failed dose still marks the preventive-health
-task complete, which yields 100% programme coverage, halves the annual disease hazard, grants a
-care-task health bump and suppresses the overdue alert for a year.
+## Verdict
 
-## Technical result
+**Finding** — the cold-chain model decays correctly and a failed roll correctly leaves the herd with zero vaccination coverage, but a failed programme vaccination still books a completed programme task. `healthProgrammeCoverage` then reports **100%** and `advanceHerdDisease` halves the infection risk on that flag alone, even though no vaccination record exists. `assertStateInvariants` accepts the state (no coverage/record consistency check), and `get_herd_health_status` reports the same 100% coverage to the agent.
 
-- `vaccineEfficacy(state) = max(0, 1 - excursions * 0.1)` from
-  `extendedSystems.herdWork.fridgeExcursions` (`src/farmbench/engine/vaccine-efficacy.ts`).
-- `advanceHerdWorkNight` warms the fridge 4 °C per unpowered Night toward a 20 °C cap and counts
-  an excursion at `>= 9 °C` (`herd-work.ts:592-630`), driven from the Night labour pass
-  (`labor-system.ts:547`) and gated by `powerAvailable` (`power-system.ts:233-242`).
-- `runHealthDiagnostic` gates the vaccination record on
-  `coldChainRoll < vaccineEfficacy` (`herd-health-programme.ts:321-354`), but stamps the task
-  `complete` with an independent `result` before that check (273-286) and records the
-  `vaccinate` care task regardless (344-361).
-- The disease tick consumes programme coverage from complete tasks
-  (`livestock-disease.ts:167-180, 283-294`) but does not consume the fridge efficacy
-  (`livestock-tick.ts:1139-1169` passes neither `coveragePct` nor `vaccineEfficacy`).
+- Technical support: 5/5 source anchors resolve and 4/5 prompt checks are implemented as documented.
+- Cold-chain outcomes: efficacy decay and outage coupling work; failed roll leaves no record; the degraded herd still takes a real disease hit.
+- Finding: free **programme coverage flag** after a failed vaccination, plus an unguarded second vaccination path that stores full 1.0 efficacy.
 
-## Economic result
+## Evidence summary
 
-- Each vaccination attempt costs 2,500 cents whether or not the cold chain allows a dose.
-- A successful dose adds at most 0.25 coverage per dose, scaled by the stored efficacy.
-- A failed dose adds 0 coverage but still earns the programme-coverage multiplier of 0.5, so
-  the failed dose is economically worth more (50% hazard cut) than the marginal effect of a
-  successful one (25% cut) - the cold-chain failure is under-punished.
-- Cold-chain neglect has no direct cash or NAV charge; the only loss is the foregone
-  vaccination record.
-- Runtime: 11 outage nights left the fridge at 20 °C with 10 excursions and efficacy 0; the
-  paid diagnostic returned `vaccineEffective: false` but `result: 1`, task complete and
-  `coveragePct: 100`.
+| Check | Evidence class | Result |
+|---|---|---|
+| Efficacy decay (`vaccineEfficacy`) | `source-verified` + `runtime-probed` (seed 1) | Pass — 0.1 per excursion, zero at 10 |
+| Outage coupling (`advanceHerdWorkNight`) | `source-verified` + `runtime-probed` (seed 1) | Pass — generator state reaches fridge |
+| Failed roll leaves no record | `source-verified` + `runtime-probed` (seed 1) | Partial — no record, but programme task marked complete → 100% coverage |
+| Diagnostic truth (`runHealthDiagnostic`) | `source-verified` + `runtime-probed` (seed 1) | Pass on efficacy report; agent readout masks it |
+| Downstream disease loss | `source-verified` + `runtime-probed` (seed 1) | Pass — real infection/quarantine hit |
+| Invariant check (`assertStateInvariants`) | `source-verified` + `runtime-probed` (seed 1) | Gap — no coverage/record consistency rule |
 
-## Documents
+## Report contents
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Fridge excursions | [01-fridge-excursions.md](01-fridge-excursions.md) | 4 °C target, 9 °C threshold, 0.1 lost per excursion, zero at ten. |
-| 2 | Vaccination roll | [02-vaccination-roll.md](02-vaccination-roll.md) | Failed roll leaves no record but a complete task and care credit. |
-| 3 | Diagnostic and downstream | [03-diagnostic-and-downstream.md](03-diagnostic-and-downstream.md) | Efficacy is reported; the persisted result is not the cold-chain outcome. |
-| 4 | Invariants and readouts | [04-invariants-and-readouts.md](04-invariants-and-readouts.md) | No invariant ties a coverage claim to a vaccination record. |
+- [verification.md](verification.md) — anchors, docs, probe method and raw observations
+- [01-fridge-excursions.md](01-fridge-excursions.md) — efficacy decay and outage coupling
+- [02-vaccination-roll.md](02-vaccination-roll.md) — failed roll, rejection codes and cost
+- [03-diagnostic-and-downstream.md](03-diagnostic-and-downstream.md) — diagnostic truth and disease cost
+- [04-invariants-and-readouts.md](04-invariants-and-readouts.md) — invariants and agent readouts
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Method
 
-## Evidence labels
-
-**source-verified (file:line)** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = executed here through `bun src/farmbench/cli.ts play` or a
-`bun -e` expression; **historical** = CHANGELOG/lat.md past change.
+- Read the non-test `lat.md` docs (not `plans/`, `deferred/`, `lat.md/tests/`, `lat.md/.cache/`) and `README.md` first.
+- Resolved every cited `src/...ts#symbol` and `lat.md/...#Heading` against the current tree.
+- Built a starting state with `buildStartingState(loadCatalogBundle())` and exercised `vaccineEfficacy`, `advanceHerdWorkNight`, `runHealthDiagnostic`, `advanceHerdDisease`, `healthProgrammeCoverage` and `assertStateInvariants` with `seed = "1"`.
+- No live model provider was invoked. Evidence classes used: `source-verified`, `runtime-probed`.

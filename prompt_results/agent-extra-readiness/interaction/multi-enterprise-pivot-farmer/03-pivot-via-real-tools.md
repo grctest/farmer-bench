@@ -1,58 +1,56 @@
-# Stage 3 — Pivot via real tools
+# 03 — Pivot via real tools
 
-**Question:** are `buy_livestock`, `manage_bees` (`establish`), `buy_machine` and
-`buy_land` exposed, routed, and genuinely state-mutating — not no-ops or
-notice-only results?
+**Question:** use `buy_livestock`, `manage_bees` establish, `buy_machine` and `buy_land`; confirm
+each tool is routed and mutates state.
 
-## Source trace (file#symbol + live caller chain)
+## Tool entry points (source-verified)
 
-All four tools are in the canonical registry
-(`src/farmbench/tools/registry.ts#TOOL_REGISTRY`): `leasesToolEntries:177`,
-`machineryToolEntries:189`, `livestockToolEntries:199`, `apiaryToolEntries:203`.
-The dispatcher route is uniform:
-`src/farmbench/runner/dispatcher.ts#invokeToolCore` resolves the tool by name,
-enforces phase `M/A/E` (`dispatcher.ts:1242-1262`), prerequisite domain
-(`dispatcher.ts:1264-1283`, using
-`src/farmbench/engine/active-domains.ts#hasDomain`), bankruptcy
-(`dispatcher.ts:1285-1294`), then calls `tool.invoke(session.run.state,
-normalizedArgs, toolContext)` at `dispatcher.ts:1556`. The returned `state` is the
-committed next state; rejections return the unchanged `state`.
+| Tool | Definition | Domain | Order | Prerequisite gate |
+|---|---|---|---|---|
+| `buy_livestock` | `src/farmbench/tools/livestock/livestock.ts:145` | livestock | 81.1 | none (purchase activates the domain) |
+| `manage_bees` | `src/farmbench/tools/livestock/apiary.ts:46` | apiary | 82 | none |
+| `buy_machine` | `src/farmbench/tools/registry/machinery.ts:874` | machinery | 44 | none |
+| `buy_land` | `src/farmbench/tools/registry/leases.ts:933` | leases | 29 | none |
 
-| Tool | Definition | Invoke chain | State mutation |
-|---|---|---|---|
-| `buy_livestock` | `src/farmbench/tools/livestock/livestock.ts#tool:103-149` | `buyLivestock` (`registry-livestock.ts:3476-3545`) → `buyLivestockFromSales` (`registry-livestock-sales.ts:1812+`) | Appends a herd to `state.livestock`, posts a ledger entry, debits cash. `speciesId: 'bees'` is rejected with `USE_APIARY_TOOL` + `enablingTool: 'manage_bees action=establish'` (`registry-livestock-sales.ts:1828-1836`) — no generic activation path. |
-| `manage_bees` `action=establish` | `src/farmbench/tools/livestock/apiary.ts#tool:42-51` | `manageBees` (`registry-livestock-bees.ts:357+`) → `manageBeesCore` (`registry-livestock-bees.ts:250-355`) | Appends a colony to `state.apiary`, posts `apiary`/`cash` ledger entry, debits cash, records colony high-water (`registry-livestock-bees.ts:303-354`). |
-| `buy_machine` | `src/farmbench/tools/registry/machinery.ts#tool:828-837` | inline `invoke` (`machinery.ts:837-1190+`) | Builds a machine record and pushes it to `state.machinery.machines`, posts ledger/financing (`machinery.ts:1165+`). Lead-time, tier, duplicate, and horizon gates all return explicit codes. |
-| `buy_land` | `src/farmbench/tools/registry/leases.ts#tool:767-776` | inline `invoke` (`leases.ts:801-969+`) | Appends an owned parcel to `state.land.parcels` and a field, posts `land/cash/term_loan` ledger lines, records purchase basis, updates finance (`leases.ts:893-969`). |
+All four are in `TOOL_REGISTRY` and returned by `availableTools(session)` before any pivot (520
+tools available pre and post; see [verification.md](verification.md)). The dispatcher routes them
+through `invokeTool` → `invokeToolCore` → the registry handler; the ledger/handler mutation is what
+settles state.
 
-A repo-wide grep for `activate_enterprise` / `enable_domain` / `activate_domain`
-returns no matches: there is **no generic enterprise-activation tool**, exactly as
-the scope guardrail expects. The four concrete purchases are the only pivot
-surface.
+## What works (runtime-probed, seed `"1"`)
 
-## What works
+| Call | Result | State mutation observed |
+|---|---|---|
+| `manage_bees {action: "establish"}` | `OK`, colony `B-001` | apiary 0 → 1 |
+| `buy_livestock {species: "beef_cow_calf", head: 6}` | `OK`, herd `H-002` | herds 1 → 2 |
+| `buy_machine {equipmentId: "subsoiler", used: true}` | `OK`, `M-1` | machines 10 → 11 |
+| `buy_land {parcelId: "home_place_40"}` | `OK`, buyout | parcel tenure `leased → owned`, lease retired |
 
-- Every pivot action has a registered tool, a dispatcher route, and an immutable
-  state return with a real ledger posting. None is notice-only.
-- Failure modes are explicit and machine-readable (`INSUFFICIENT_FUNDS`,
-  `CAPACITY_EXCEEDED`, `UNKNOWN_EQUIPMENT`, `UNKNOWN_PARCEL`,
-  `LEAD_TIME_EXCEEDS_HORIZON`, etc.), many with `enablingTool` hints.
-- `buy_livestock` and `manage_bees` are mutually non-overlapping (bees go through
-  the apiary tool), so livestock and bee domains are established by distinct
-  concrete purchases.
+- Each call returns real costs and ledger settlement (e.g. `buy_livestock` reports
+  `totalCostCents: 906480`; `buy_land` reports `totalCents: 7344000`); cash moves accordingly.
+- `assertDomainCapabilities` and `assertStateInvariants` still pass immediately after the four
+  purchases.
 
-## What is broken or missing for an agent
+## What is broken or missing for an AI agent
 
-- `buy_land` is live and valuable but its effect is **invisible to domain growth**
-  (F2): land has no row in `activeDomains`/`domainCapabilityMap`, so an agent
-  cannot confirm the land leg of the pivot through the observation's domain or
-  capability fields. It can only be inferred from NAV/parcel reads.
-- Lead-time kit (`buy_machine`) can be refused with `LEAD_TIME_EXCEEDS_HORIZON`
-  (`machinery.ts:970-985`) late in the season; the pivot is still possible with a
-  used listing (`used: true`, `machinery.ts:866-876`), which the description
-  discloses. No defect — noted so the persona's mid-season timing is realistic.
+- No tool is missing, unrouted, or notice-only. The pivot tools are reachable without a
+  precondition and each produces a real state change.
+- The only friction observed is argument knowledge, not wiring: `buy_machine` needs a real catalog
+  `equipmentId` (e.g. `subsoiler`; a guessed id such as `tractor_100hp` returns
+  `UNKNOWN_EQUIPMENT`), and `buy_land` requires a catalog parcel id (the opening
+  `home_place_40` is a leased starting parcel that can be bought out).
+- The land purchase mutates land state but, per [04-domain-growth.md](04-domain-growth.md), does
+  not add an activation domain — see F2.
 
-**Fix:** F2 in [findings-and-fixes.md](findings-and-fixes.md).
+## How to fix
 
-**Evidence:** source-verified; no tool invocation tests or dispatcher probe were
-run (operator constraint).
+- Nothing to fix in routing or mutation. (Optional DX improvement: consider surfacing the nearest
+  valid `equipmentId` in the `UNKNOWN_EQUIPMENT` error, which currently only echoes the bad id.)
+
+## Evidence
+
+- `source-verified`: the four tool definitions above, plus `src/farmbench/tools/registry.ts`
+  (`TOOL_REGISTRY`) and `src/farmbench/runner/dispatcher.ts` `invokeTool`/`invokeToolCore`.
+- `runtime-probed`: `/tmp/probe-pivot-full.seed1.ts` (seed `"1"`), outputs in
+  [verification.md](verification.md).
+

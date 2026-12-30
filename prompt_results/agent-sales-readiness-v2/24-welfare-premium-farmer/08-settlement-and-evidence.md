@@ -1,66 +1,114 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence: does welfare value land in cash, receivables, NAV or standing?
 
-**Question:** does a fixed-seed 365-day year show the welfare value actually landing in cash, receivables, NAV or buyer standing - or is the mechanic cosmetic?
+Stage question: over a fixed-seed 365-day year, does welfare value actually land
+in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## Constraint on this re-run
+## Where each welfare-priced leg settles
 
-The operator forbids running the test suite or a full 365-day simulation for compute reasons. This stage therefore does **not** claim a full-year run. It combines:
+| outlet | tool | what moves | probe |
+|---|---|---|---|
+| livestock product | `sell_product` / `sell_direct` → `sellLivestockProduct` | cash same tick (`netRevenueCents`), inventory decrement, lot slot | `SELL_HIGH` cash +335, `SELL_LOW` cash +315 |
+| live-head sale | `manage_livestock action=sell` → `sellLivestock` | cash same tick (`netRevenueCents`), head and book value removed | `CALLER_PRICE` liveSale: 1 head, net 121c, `welfareMultiplier 1.023` |
+| live auction | `manage_livestock action=auction` | `welfareAdjustedAuctionBaseCentsPerHead` in the bid | `source-verified` (`registry-livestock-depth.ts:412-418`) |
+| processor delivery | `send_to_processing` | scheduled receivable (`scheduledId`, `pickupDay`, `payoutCents`), head removed, processor standing moved | `PROCESSOR_HIGH`: payout 1528 vs 1500 base, standing 50 → 52, head 60 → 50 |
+| processor pickup miss | Night settlement of scheduled pickups → `processorPickupOutcome` | missed pickup + 15% payment cut when welfare < 50 (`WELFARE_REFUSAL`) | `source-verified` (`livestock.ts:714`, `livestock-health.ts:476`) |
 
-1. the settlement code chain (ledger / receivable / standing) with file and symbol citations;
-2. the bounded fixed-seed dispatcher probes from the README;
-3. an explicit list of assertions a full-year run should check.
+Every leg is cash or receivable, not a notice. The product and live-head legs
+post cash in the same call (probe cash deltas); the processor leg books a
+receivable collected on `pickupDay`.
 
-## Where welfare value can land (code chain)
+## 365-day season (`--seed 1`, arm `SEASON`)
 
-### Cash
+Loop: one 60-head layer flock (seed-1 opening herd, `H-001`) with a seeded
+`layer-ration` inventory; each day real `manage_livestock` feed, `husbandry_task`
+water, bedding every 5 days; collect eggs and sell them through `sell_product`
+every day; days 200–205 skip care to exercise the decline; days 206–365 resume
+care. The loop is 1,460 real `end_phase` ticks through the public tool surface.
+The probe also detours contaminated egg lots through `dispose_contaminated_eggs`
+(0 were produced in this clean run).
 
-- Product sale: `sellLivestockProduct` folds `welfareMultiplier` into `settlementStageMultiplier` (`registry-livestock-sales.ts:1226-1230`), computes `baseRevenueCents` (`1242-1245`), then posts `livestockSaleBookValueEntries(... proceedsAccountId:'cash')` through `postLedgerEntry` (`1487-1497`) and mirrors `cashCents` from the ledger (`1499-1518`).
-- Live sale: `sellLivestock` multiplies the per-head price (`registry-livestock.ts:2794-2801`) and posts the proceeds (`2956-2972`).
-- Auction: `welfareAdjustedAuctionBaseCentsPerHead` (`registry-livestock-depth.ts:411-414`) feeds the bid ladder and reserve; `auctionSale` nets the result and the ledger posts it (`459-478`).
-- All cash is a projection of the double-entry journal (`lat.md/finance.md#Ledger`), so a premium either appears in `livestock_sales`/`cash` or it does not exist.
+| metric | value |
+|---|---|
+| days simulated | 365 |
+| egg sales settled | **136** |
+| egg revenue (gross) | **121,766c** |
+| welfare premium realised (Σ revenue − revenue/multiplier) | **4,980c** (4.1% of egg revenue) |
+| welfare penalty realised | 0c |
+| welfare score on sale days | 76–87 |
+| welfare multiplier on sale days | 1.025–1.05 |
+| care actions that returned OK | 789 |
+| contaminated egg lots disposed | 0 |
+| water thaw / repair calls | 0 / 0 |
+| phase-advance failures | 0 |
+| final cash (day 365) | 1,921,590c |
+| final NAV (day 365) | 9,924,794c |
+| flock head | 60 → 0 (no layer herd by ~day 270) |
 
-### Receivables
+Welfare trajectory (every 30 days plus the deliberate neglect window):
 
-- `send_to_processing` and `processor_delivery` remove head and post the payout to `receivables` (`markets.ts:1902-1912`; `registry-livestock-depth.ts:817-829`), scheduling a pickup item due later (`markets.ts:1891-1901`, `registry-livestock-depth.ts:830-841`).
-- At pickup the Night tick runs `processorPickupOutcome` (`livestock.ts:689-739`): a missed truck reschedules +3 days and cuts the amount 10-15% (`penaltyPct`, `livestock-health.ts:465-466`), with welfare below 50 raising miss probability (`livestock-health.ts:425-428`).
+| day | welfare score | multiplier | head | cash (c) |
+|---|---|---|---|---|
+| 1 | 83 | 1.041 | 60 | 10,000,000 |
+| 30 | 87 | 1.05 | 43 | 9,843,497 |
+| 60 | 84 | 1.043 | 39 | 9,489,669 |
+| 90 | 83 | 1.041 | 35 | 9,359,551 |
+| 120 | 80 | 1.034 | 30 | 9,253,895 |
+| 150 | 67 | 1.005 | 19 | 9,153,429 |
+| 180 | 67 | 1.005 | 8 | 9,045,459 |
+| 200 | 67 | 1.005 | 4 | 8,970,641 |
+| 203 (neglect) | 50 | 1.0 | 4 | 8,961,556 |
+| 205 (neglect) | 50 | 1.0 | 3 | 8,958,531 |
+| 210 (care resumes) | 67 | 1.005 | 3 | 8,930,439 |
+| 270 | 67 | 1.005 | 0 | 6,879,224 |
+| 360 | 67 | 1.005 | 0 | 2,252,894 |
 
-### NAV
+Sample sale rows (first sales; `cashDeltaCents` includes the 1–4c friction):
 
-- Welfare does not enter `computeNav` directly: `src/farmbench/engine/scoring.ts` values livestock through `livestockNavValueCents` / `livestockNavLines` (lines 56-57, 797-802) and the welfare premium is realised in cash, not in the holding mark. The certification card and the sale multipliers affect profit and therefore terminal NAV only through settled cash/receivables. Donated standing is neutralised in `environmentalQualityBreakdown` (`community-welfare.md#Food-bank donation outlet`).
+```
+day 2  qty 45  revenue 1249  cashDelta 1246  welfareScore 83  mult 1.041
+day 3  qty 48  revenue 1332  cashDelta 1328  welfareScore 83  mult 1.041
+day 4  qty 50  revenue 1388  cashDelta 1384  welfareScore 83  mult 1.041
+day 5  qty 45  revenue 1260  cashDelta 1256  welfareScore 87  mult 1.05
+```
 
-### Buyer standing
+## What the season proves
 
-- Processor delivery calls `recordWelfareReputation` (`markets.ts:1915`): `>= 50` gains 1-3 points, `< 50` docks 1-5 (`reputation.ts:423-441`), and the new score feeds `processorStanding.priceMultiplier` on later payouts (`markets.ts:1831-1833`, `1990`).
-- Probe P6 observed standing **50 -> 52** on a welfare-80 delivery.
-- Product and live sales use `recordSaleReputation` (`reputation.ts:252-259`), which ignores welfare (see stage 6 note).
+- **The premium lands in cash.** 136 settled egg sales through `sell_product`
+  earned **4,980c of welfare premium** on 121,766c gross; every sampled cash
+  delta equals `revenueCents − frictionCents` (e.g. 1,249 − 3 = 1,246).
+- **The score stayed above the 65 floor through the productive window.** The
+  flock sold at score 76–87 (multiplier 1.025–1.05) from day 2 through the last
+  sale (~day 140).
+- **Removing care does move the score.** Days 200–205 without care took the
+  score 67 → 50 and the multiplier 1.005 → 1.0 (premium erased). No sale landed
+  in that window because the flock was down to 3–4 head and had stopped laying —
+  so the **sub-50 penalty is proven separately** by the `SELL_LOW` arm (score 43
+  → multiplier 0.986 → 316c vs 320c base).
+- **The premium is a small edge, not a profit engine.** 4.1% of egg revenue over
+  the producing years; the flock's natural decline from 60 to 0 head means the
+  welfare premium stream ends around day 140 and the farm then burns cash
+  (10.0M → 1.92M). Restocking/replacement is outside this lens, but an agent
+  that only holds the opening flock cannot run a full-year welfare premium to
+  day 365.
+- **The layer flock declined to zero head.** Head 60 → 43 by day 30 → 19 by day
+  150 → 0 by day 270. This is the seed-1 flock lifecycle/attrition, not a
+  welfare-sale defect, but it caps the reachable premium.
 
-## Probe evidence summary
+## Gaps / fixes
 
-| Evidence | What it proves |
-|----------|----------------|
-| P3: `sell_product` eggs, 10 units -> `revenueCents 277` (base 267) | welfare premium lands in cash |
-| P4: `sell_product` spent-hens with herd alive -> 155c vs 150c; after herd gone -> 150c/head | the frozen lot score is not honoured for non-chicken lots |
-| P6: `send_to_processing` -> `welfareBasePayoutCents 1504` (base 1500), standing 50 -> 52, receivable `PROC-0-1-1` | welfare premium lands in receivable and standing |
-| P7: caller prices rejected/echoed | no caller price authority |
-| P8: `cull_livestock` 116c vs `manage_livestock sell` 118c net on the same 120c base | one cull outlet skips the band |
-
-## Verdict on the mechanic
-
-**Not cosmetic.** In the main outlets the multiplier changes posted cents, receivables and standing. The failures are fidelity failures (F1, F3, F4, F2), not a dead seam.
-
-## Assertions a full-year (`--seed 1`) run should check
-
-1. **Monotonic premium:** for every settled livestock sale, `welfareScore > 65` implies realised revenue > the unmultiplied engine base (within rounding).
-2. **Floor:** every processor delivery attempt with `welfareScore < 50` returns `DELIVERY_REJECTED` / `welfare below processor floor`, at *every* processor door (currently fails on `sell_product` pickup, F2).
-3. **Carry-through:** a processed lot sold after its source herd is gone reports the lot's `processingQuality.welfareScore`, not `null` (currently fails for non-meat-chicken, F1).
-4. **Source fidelity:** for a lot with complete lineage, the reported `welfareScore` equals the source herd's score (currently fails when several herds share a species, F3).
-5. **Outlet parity:** `cull_livestock` and `manage_livestock action:sell` agree on the welfare band for the same herd and day (currently fails, F4).
-6. **Standing sign:** processor standing delta is non-negative at `welfare >= 50` and negative below, and no product/live sale silently ignores welfare if standing is meant to be the durable signal.
-7. **No stranded value:** after the last head is gone, every remaining livestock product lot is still sellable through an advertised tool (currently requires the undocumented `sell_direct` detour, F11).
-8. **Annual welfare trajectory:** with daily feed/water/bedding, the herd score stays above 65 all year; without care it should cross 50 and produce the documented penalties. Probe P1-P3 suggests care is feasible on the opening farm (2000 kg ration covers ~319 days at 6.27 kg/day for 60 layers), but only a full year can prove it.
-
-## Known limits of this audit
-
-- No full-year run, no golden test, no property test (operator constraint).
-- Welfare of dairy/beef/swine/sheep was reasoned from code, not probed end-to-end; the layer herd is the probed species.
-- The web/dashboard surfaces (`src/_astro`, `src/_elysia`) were not audited; this is the agent tool surface.
+- **No bug in settlement.** The premium and penalty multipliers are applied
+  before the ledger post and the response returns the exact `welfareScore` and
+  `welfareMultiplier` used, so the cash delta is auditable.
+- **The season cannot reach below 50 through care neglect** for this flock
+  (see finding M-3); the below-50 leg needs the overstocked/low-health state
+  patch used by `SELL_LOW`/`PROCESSOR_LOW`.
+- **Finding H-1 (high): the below-50 penalty is nearly flat** — see
+  [04-penalty-band.md](04-penalty-band.md).
+- **Processor payment timing** (`pickupDay`) is not in the tool description;
+  the agent sees no cash change on the `send_to_processing` tick and must look
+  for the scheduled receivable (`get_finance` / `get_observation`).
+- **Finding H-2 (high): a contaminated egg lot blocks sales with a
+  `HARNESS_ERROR`** (unregistered `LOT_QUARANTINED`). This clean season produced
+  no contaminated lots (0 disposals), but the first-pass loop hit one on day 12
+  when care gaps increased floor-egg contamination — see
+  [findings-and-fixes.md](findings-and-fixes.md) H-2.

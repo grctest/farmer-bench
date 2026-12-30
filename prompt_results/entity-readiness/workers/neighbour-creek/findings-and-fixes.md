@@ -1,161 +1,197 @@
-# Findings and fixes — `neighbour-creek` (Cedar Creek water body)
+# Findings and fixes — `neighbour-creek`
 
-Severity ranking: Critical = core-loop blocker / state corruption / harness
-crash / money mint; High = advertised capability dead, materially misleading,
-economically exploitable or major compliance gap; Medium = partial mechanic,
-hidden state or material agent friction; Low = localized schema/document/helper
-drift. All findings are **source-verified** in the current tree; no runtime
-probe was performed.
+Re-derived on 2026-12-30 from the current tree for
+`prompts/plan-prompt/workers-17-neighbour-creek.md`. Evidence class: `source-verified` only; no
+runtime probe was performed. Commit-time artifacts are cited as `committed-artifact` where used.
 
-## NCR-A1 — Bare neighbour id reports a fabricated neutral score (Medium)
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High**
+(advertised capability dead, materially misleading, economically exploitable, major compliance gap),
+**Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized
+schema/document/helper drift).
 
-- **Evidence:** `get_reputation` (`src/farmbench/tools/registry/community.ts:437–475`)
-  only resolves a neighbour when `counterpartyId` starts with `neighbour:`.
-  Passing the catalog id `neighbour-creek` falls through to
-  `getCounterpartyReputation(state, 'neighbour-creek')` (466), which returns
-  `defaultCounterpartyReputation()` (`src/farmbench/engine/reputation.ts:124–133,
-  136–147`): `score: 50`, `band: 'neutral'`, `lastReason: 'no history'`.
-  The real key is `neighbour:neighbour-creek` (pre-seeded at
-  `scenario.ts:811–815`, written by `reputation.ts#recordCommunityReputation`
-  444–458). An agent querying the obvious id therefore sees a plausible but
-  fabricated neutral standing even after a complaint has moved the creek to,
-  say, 38/strained. This is the operator-flagged NC-M3, re-verified open.
-- **Fix:** in `tools/registry/community.ts#get_reputation.invoke`, before the
-  generic fallthrough at line 466, resolve a bare neighbour id:
-  `if (findNeighbour(state, counterpartyId) !== undefined) { /* reuse the
-  prefix-branch row projection at 445–462 with id = neighbourReputationKey(
-  counterpartyId) */ }`; otherwise return a specific `UNKNOWN_COUNTERPARTY`
-  code with `enablingTool: 'get_community'`. Do **not** silently invent a
-  neutral record for an unseeded key. Optionally export `neighbourReputationKey`
-  usage here so the key can never be hand-built.
-- **Positive regression:** file a complaint against `neighbour-creek`, then
-  assert `get_reputation('neighbour-creek')` and
-  `get_reputation('neighbour:neighbour-creek')` return the same `standing`,
-  `band` and `complaints`.
-- **Negative regression:** `get_reputation('neighbour-bogus')` returns
-  `UNKNOWN_COUNTERPARTY` with unchanged state and no fabricated
-  `score`/`band` fields; no seeded key is altered.
+---
 
-## NCR-A2 — Caller-declared field water distance shadows the creek's catalog distance (Medium)
+## NC-H1 — The 30 m water-setback gate is advisory-only (High)
 
-- **Evidence:** `src/farmbench/engine/community.ts#waterSetbackGate:939–941`
-  picks `field?.distanceToWaterM ?? neighbour.distanceKm * 1000`. The field
-  value is agent-writable via `tools/registry/water.ts#set_field_setbacks:667–670`
-  and bounded 0..1000 m by `engine/water-rights.ts#boundedFieldSetback:1496–1501`
-  (opening catalog value is 8 m for `flood_risk`, else 60 m —
-  `fieldSetbackDistancesFromFeatures:1503–1516`). The creek's catalog distance
-  is 0.4 km = 400 m. Consequently a caller can hide a real violation (set 1000 m)
-  or fabricate one (set 0 m / 8 m) in the `waterSetback` readout; the gate does
-  not consume the persisted neighbor truth it is named for. This is NC-M1,
-  re-verified open.
-- **Fix:** in `community.ts#waterSetbackGate`, derive the authoritative
-  water-body distance from the resolved neighbour
-  (`neighbour.distanceKm * 1000`, falling back to `WATER_SETBACK_MIN_DISTANCE_M`
-  logic only when no water-body neighbour exists) and compute
-  `violation` from that. Keep `field.distanceToWaterM` only as a separate
-  `nearestFieldWaterFeatureM` readout with `distanceSource:
-  'neighbour_catalog' | 'field_declared'`; never let a caller-set field value
-  suppress or create a `WATER_SETBACK_VIOLATION`. Add an invariant that the
-  reported `distanceM` for `neighbour-creek` equals `400` unless the catalog row
-  changes.
-- **Positive regression:** with catalog creek at 0.4 km and a field declaring
-  8 m, `get_drift_risk(...).waterSetback.distanceM === 400` and
-  `violation === false`.
-- **Negative regression:** seed a test state whose water-body neighbour
-  catalog distance is 20 m; `set_field_setbacks(distanceToWaterM=1000)` must
-  NOT clear `WATER_SETBACK_VIOLATION`.
+**Evidence.** `waterSetbackGate` (`src/farmbench/engine/community.ts:919-953`) has only one caller:
+the read-only `get_drift_risk` handler (`src/farmbench/tools/registry/community.ts:2007`).
+`WATER_SETBACK_VIOLATION` appears nowhere else in `src/`. Neither `spray_field`
+(`tools/registry/field-work.ts`, `tools/work-order-label-checks.ts`, `engine/crop-operations.ts`) nor
+`apply_manure` (`tools/registry/manure.ts:584-590`, `engine/manure-application.ts:731-782`) calls
+`waterSetbackGate`, and neither records a violation against `neighbour-creek`. Manure and irrigation
+setback breaches escalate only into `recordViolation` (`manure_runoff`, `community_complaint`) —
+regulator records, not water-body standing. The label-buffer gate (`bufferMet`,
+`application-constraints.ts:350-366`) is compared against the 0.4 km nearest-sensitive distance and
+therefore always passes at the real water-body distance.
 
-## NCR-A3 — 30 m water setback is advisory-only; no spray/manure enforcement (Medium)
+**Impact.** An agent can complete a spray or manure pass inside the published 30 m water setback
+without a refusal, a violation, or a change to `neighbour-creek`'s standing; the prompt's
+"spatial and setback interaction" is a read-only advisory.
 
-- **Evidence:** `waterSetbackGate` (`community.ts:916–952`) has exactly one
-  caller — `tools/registry/community.ts#get_drift_risk:1961` — which publishes
-  it as advisory data alongside `enablingTool: 'spray_field'`. Spray settlement
-  legality uses `engine/application-constraints.ts#bufferMet:332–344` with a
-  `distanceToSensitiveM` derived (`tools/work-order-planning.ts:508–535`) from
-  `nearestSensitiveNeighbour(...).distanceKm * 1000` (400 m for the creek) or a
-  field value, and a product-label `bufferM` — not `WATER_SETBACK_MIN_DISTANCE_M`.
-  Manure uses `engine/manure-application.ts#manureSetbackCheck:646–703` with its
-  own `MANURE_SETBACK_M.waterM` and caller field distance, explicitly "free will
-  with fines" (breaches stay committable, efficacy halved, violation recorded).
-  Neither calls `waterSetbackGate`. The helper, constant and named `code:
-  'WATER_SETBACK_VIOLATION'` therefore have no live enforcement caller. This is
-  NC-M2, re-verified open (the operator note's `get_spray_conditions` name is
-  stale in current source; the actual carrier is `get_drift_risk`).
-- **Fix:** either (a) wire `waterSetbackGate` into `spray_field` and
-  `apply_manure` settlement so a catalog water-body setback breach emits a
-  specific `WATER_SETBACK_VIOLATION` notice and a bounded standing/compliance
-  consequence through the existing `recordDriftComplaint`/`complaintStandingDelta`
-  authority (with a distinct `noticeId` for replay safety); or (b) rename the
-  helper to `waterSetbackAdvisory`, drop the `code`/`violation` labels, and add
-  an explicit doc line that buffer compliance is owned solely by
-  `application-constraints.ts#bufferMet` and `manureSetbackCheck`. Do not leave
-  a function named `…Gate` with no gate caller.
-- **Positive regression:** a spray or manure application whose resolved field is
-  within 30 m of a catalog water body is either refused with
-  `WATER_SETBACK_VIOLATION` (option a) or the advisory explicitly reports it as
-  non-blocking with the enforcing tool named (option b).
-- **Negative regression:** a spray 400 m from the creek with a forged 8 m field
-  distance is not blocked or charged, and the advisory uses the catalog 400 m.
+**Fix (exact).**
+1. `src/farmbench/engine/community.ts#waterSetbackGate` — expose a reusable predicate returning
+   `distanceM`, `requiredM`, `violation`, `code: 'WATER_SETBACK_VIOLATION'`, `enablingTool`.
+2. Call it in `src/farmbench/tools/work-order-label-checks.ts` (where `spray_field` builds
+   `distanceToSensitiveM`, near line 409) and in `src/farmbench/tools/registry/field-work.ts`
+   (the `spray_field` handler before `booked`), refusing with
+   `code: 'WATER_SETBACK_VIOLATION'`, `data.waterSetback`, no state change.
+3. Call it in `src/farmbench/engine/manure-application.ts#manureSetbackCheck` (or in
+   `src/farmbench/tools/registry/manure.ts` next to `manureSetbackCheck`) so a water-body breach is
+   either refused or, at minimum, files `recordNeighbourComplaint(state,'neighbour-creek', ...)`
+   using the persisted water distance. Add the same neighbour complaint path to the irrigation
+   repeat-breach escalation in `tools/registry/field-work-irrigation-gates.ts:110-124`.
 
-## NCR-A4 — `buildObservation` neighbours rows omit band, water-body flag and next enabling tool (Medium)
+**Regression scenarios.**
+- Positive: a fixture state with a water-body neighbour at 20 m and a spray order → `spray_field`
+  returns `WATER_SETBACK_VIOLATION` with `requiredM: 30`, `enablingTool`, and the state (ledger,
+  inventory, workOrders) unchanged.
+- Negative: the default `neighbour-creek` at 400 m → spray proceeds (`OK`) and `waterSetback.violation`
+  is `false`.
 
-- **Evidence:** `src/farmbench/engine/observe-views.ts:2158–2183` builds the
-  `externalities.neighbours` rows with id, kind, name, distanceKm, bearing,
-  standing, lastInteractionDay and donations only; the declared type in
-  `observe.ts:3233–3250` likewise omits `band`, `waterBody` and any
-  `nextEnablingTool`. The band and `waterBody` flag are available only through
-  `get_community`/`communityReport` (`community.ts:454–547`) and
-  `get_drift_risk`; the per-neighbour enabling tool only from `get_drift_risk`.
-  An agent relying on the main observation cannot tell that the 0.4 km south
-  neighbour is a water body or that its standing is `strained`, which is
-  material agent friction against the stage-6 gate.
-- **Fix:** extend the neighbours projection in `observe-views.ts` (and the type
-  in `observe.ts`) with `band: communityStandingBand(neighbour.standing)`,
-  `waterBody: neighbour.waterBody`, and `nextEnablingTool:
-  neighbour.waterBody ? 'get_drift_risk' : 'get_reputation'`, derived from
-  persisted fields only. Reuse `community.ts#communityStandingBand` so the
-  observation band cannot diverge from `get_community`.
-- **Positive regression:** after a runoff complaint, `buildObservation` alone
-  shows the creek row with `band: 'strained'`, `waterBody: true` and a
-  non-empty enabling tool, matching `get_community`.
-- **Negative regression:** an unknown/absent neighbour row yields no band and
-  no enabling tool (no fabricated neutral band on a missing row).
+---
 
-## NCR-A5 — Water-setback seam is undocumented; operator note names a stale tool (Low)
+## NC-M1 — Field-level distance shadows the water body's catalog distance (Medium)
 
-- **Evidence:** no non-test `lat.md/*.md` document describes
-  `WATER_SETBACK_NEIGHBOUR_ID`, `WATER_SETBACK_MIN_DISTANCE_M` or
-  `waterSetbackGate` (grep across `lat.md/` finds them only in `.cache/parsed/`
-  and `lat.md/tests/**`). The prompt's current-implementation note says the 30 m
-  gate is "reported by `get_spray_conditions`", but that tool does not exist in
-  current source (`grep name: 'get_spray_conditions'` → none); the carrier is
-  `get_drift_risk` (`tools/registry/community.ts:1904–1972`). This is localized
-  doc/helper drift.
-- **Fix:** add a short paragraph under `lat.md/community-welfare.md#Community
-  standing` documenting the creek-specific 30 m advisory, its single
-  `get_drift_risk` caller, and that buffer compliance is owned by
-  `application-constraints.ts#bufferMet`/`manureSetbackCheck`; correct the
-  operator note to name `get_drift_risk`. (No `lat.md/` file was modified by
-  this audit.)
-- **Positive regression:** a source/doc consistency check resolves every
-  creek-relevant `lat.md` link to an existing symbol and names the real
-  observation tool.
-- **Negative regression:** a doc assertion that `get_spray_conditions` enforces
-  a hard water setback fails against the current registry.
+**Evidence.** `waterSetbackGate` prefers `field?.distanceToWaterM` over
+`neighbour.distanceKm * 1000` (`community.ts:943-944`). The public `set_field_setbacks`
+(`tools/registry/water.ts:603-700`) writes `fieldSetbackDistancesFromFeatures`
+(`engine/water-rights.ts:1503-1515`), which returns `8` (flood_risk) or `60` metres — not the
+catalogue's 400 m. The "unknown distances" warnings in `apply_manure`
+(`registry/manure.ts:572-582`) and irrigation gates nudge the agent to call that tool.
 
-## Resolved since prior audit (do not re-report as open)
+**Impact.** Once `set_field_setbacks` runs, `get_drift_risk.waterSetback.distanceM` becomes 60 (or
+8) rather than 400: the water body's own catalogue geometry is no longer what the gate uses, and a
+`flood_risk` parcel reports a false `WATER_SETBACK_VIOLATION`.
 
-Source-verified present in the current tree: per-role wage band
-(`labour-management.ts#ROLE_WAGE_BAND:133`), overtime multiplier
-(`#NIGHT_RESERVE_OVERTIME_MULTIPLIER:174` and its use at 234), `orderHours = 0`
-at Night (`labor-system.ts:756–758`), named-lessor standing in NAV
-(`scoring.ts:655–659` with `reputation.ts#landlordReputationKey`), supplier/buyer
-standing writers (`reputation.ts#recordInputSupplierStanding`,
-`#recordProcessorStanding`, `buyer-standing.ts`), certification gates, foreman
-critical override (`delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE:41`),
-delegated spend bound (`workforce.ts#MAX_SPEND_AUTHORITY_CENTS:68`), and
-`regulatorStandingView` on the observation path (`reputation.ts:492–515`,
-`observe-views.ts:6055`). NC-L1..L2 belong to the landlord/lessor audit and are
-out of scope for this water-body stakeholder; they were not re-verified here.
-`NC-M1`, `NC-M2` and `NC-M3` remain open and are carried above as NCR-A2,
-NCR-A3 and NCR-A1 respectively.
+**Fix.** In `waterSetbackGate`, derive `distanceM` from the water-body neighbour's catalog
+`distanceKm * 1000` when that neighbour exists and only fall back to `field.distanceToWaterM` when
+no water-body neighbour is catalogued (or take `Math.min` of the two). In
+`fieldSetbackDistancesFromFeatures`, leave `distanceToWaterM` undefined when the parcel has no
+water feature rather than returning a 60 m placeholder.
+
+**Regression scenarios.**
+- Positive: after `set_field_setbacks` on a non-flood parcel, `get_drift_risk.waterSetback.distanceM`
+  equals 400 (the water body distance), not 60.
+- Negative: a `flood_risk` parcel in a world without any water-body neighbour keeps its field
+  distance and is treated as a field-level setback.
+
+---
+
+## NC-M2 — No default priced/terms effect from the water body's standing (Medium)
+
+**Evidence.** `pricedSprayStandingMultiplier` (`tools/work-order-planning.ts:559-563`) is the only
+direct standing-priced economic channel, and it is stamped only when
+`sprayStandingPricingEnabledFor(state.runConfig)` is true (`registry-work-orders.ts:843-847`,
+`run-config.ts:342-345`), default false. `trade_with_neighbour` and `donate` are kind-closed to
+`water_body` (`TRADE_COUNTERPARTY_KINDS`, `DONATION_COUNTERPARTY_KINDS`, `community.ts:100-104`).
+The only default economic read is the NAV conduct bucket (`scoring.ts:656-679`), and the community
+average channels (`diversified-enterprises.ts:680`).
+
+**Impact.** In a default run, `neighbour-creek` is standing-consequential only for NAV conduct and
+the shared average — not for a price/terms interaction. `reputationPriceMultiplier`/
+`reputationTermsMultiplier` (`reputation.ts:121-129`) are never applied to a water-body interaction.
+
+**Fix (choose one, decide explicitly).** Either (a) treat the water-body relationship as
+NAV/conduct-only by design and state that in `lat.md/community-welfare.md` (remove the implication
+that every neighbour prices a term), or (b) enable the spray-standing multiplier for the nearest
+sensitive neighbour by default (drop the opt-in gate in `run-config.ts#sprayStandingPricingEnabledFor`
+for water_body neighbours) and surface it in `get_drift_risk`.
+
+**Regression scenarios.**
+- Positive: with the chosen design, a claim like "neighbour-creek standing changes terms" is
+  either true in a default run (spray ticket priced by `communityStandingMultiplier`) or explicitly
+  documented as NAV-only.
+- Negative: a run with `sprayStandingPricingEnabled` absent stays byte-identical to today for
+  neighbourhoods that do not interact with the water body.
+
+---
+
+## NC-M3 — Bare neighbour id reports a fabricated neutral score (Medium)
+
+**Evidence.** `get_reputation` (`tools/registry/community.ts:428-495`) only takes the neighbour branch
+when `counterpartyId.startsWith('neighbour:')`. `getCounterpartyReputation(state, 'neighbour-creek')`
+misses `state.reputation.counterparties['neighbour:neighbour-creek']` and falls back to
+`defaultCounterpartyReputation()` (`reputation.ts:136-149`) → `score: 50`, `band: 'neutral'`, regardless
+of the real `state.neighbours` standing.
+
+**Impact.** A text-only agent that reads `get_reputation('neighbour-creek')` after a complaint sees
+an unchanged 50 and can conclude the interaction had no effect.
+
+**Fix.** In `get_reputation`, when `counterpartyId` does not start with `neighbour:` and
+`findNeighbour(state, counterpartyId)` exists, resolve `neighbour:<id>` (or return a specific
+rejection naming `neighbour:<id>`). Keep the existing default for unknown ids.
+
+**Regression scenarios.**
+- Positive: after `recordNeighbourComplaint(state,'neighbour-creek', clock, {kind:'drift'})`,
+  `get_reputation({counterpartyId:'neighbour-creek'})` returns the lowered standing (e.g. 47), not 50.
+- Negative: `get_reputation({counterpartyId:'neighbour-unknown'})` still returns the neutral default.
+
+---
+
+## NC-M4 — Some neighbour standing writers bypass the reputation mirror (Low)
+
+**Evidence.** `coop-system.ts:310,774`, `diversified-enterprises.ts:754`, `finance.ts:231` and
+`tools/registry/finance.ts:2740` call `adjustNeighbourStanding` without
+`recordCommunityReputation`; only `recordNeighbourComplaint` and the community tool registry mirror.
+`reputationReport()` (`reputation.ts:461-485`) then reports a stale `neighbour:<id>` score for those
+writes, even though `get_reputation('neighbour:<id>')` masks it by re-reading `neighbour.standing`.
+
+**Fix.** Route those callers through `postCustomWorkStanding` (`community.ts:756-777`) or add the
+`recordCommunityReputation` mirror inside `adjustNeighbourStanding` itself (then drop the separate
+mirrors).
+
+**Regression scenarios.**
+- Positive: after a co-op standing change on `neighbour-coop`, `reputationReport` and the neighbour
+  row report the same score.
+- Negative: an unknown neighbour id still changes neither store.
+
+---
+
+## NC-M5 — Observation omits the `waterBody` flag; violation hint names the wrong tool (Low)
+
+**Evidence.** `projectExternalities().neighbours` (`observe-views.ts:3116-3145`) lists `sensitiveCrop`
+but not `waterBody` (the `communityReport` row at `community.ts:509-547` has both). `waterSetbackGate`
+returns `enablingTool: 'spray_field'` on a violation (`community.ts:952`) — the action that triggers
+the breach rather than a read/fix tool. No observation alert surfaces the advisory water setback.
+
+**Fix.** Add `waterBody: neighbour.waterBody` to the observation neighbour projection and its
+`Observation.externalities.neighbours` type (`observe.ts:4705-4725`). Change the violation
+`enablingTool` to `'get_drift_risk'` (or `'set_field_setbacks'` where a field distance is the issue).
+
+**Regression scenarios.**
+- Positive: `get_observation().externalities.neighbours` reports `waterBody: true` for
+  `neighbour-creek`.
+- Negative: a land neighbour reports `waterBody: false` and unchanged fields.
+
+---
+
+## NC-L1 — Tool-name drift between the prompt note and the registry (Low)
+
+**Evidence.** The prompt's implementation note says the setback is reported by
+`get_spray_conditions`; the live tool is `get_drift_risk` (`tools/registry/community.ts:1950`). No
+`get_spray_conditions` entry exists in `TOOL_REGISTRY`.
+
+**Fix.** Update the note/doc reference to `get_drift_risk` (or register a navigation alias via
+`communityElevatorSlotEntry`-style forwarding if the legacy name must stay discoverable).
+
+**Regression scenarios.**
+- Positive: the reference resolves to a registered tool name.
+- Negative: no duplicate registration is created (`TOOL_BY_NAME` duplicate guard stays intact).
+
+---
+
+## Re-verification of the recorded caveats
+
+| Caveat in the prompt note | Status in current source | Evidence |
+|---|---|---|
+| NC-M1 caller-declared field water distance shadows catalog distance | **open**, refined: the shadowing value is produced by `set_field_setbacks` from parcel features (8/60 m), and caller-supplied numbers are echoed in `ignoredOverrides` | `community.ts:943-944`, `registry/water.ts:603-700`, `water-rights.ts:1503-1515` |
+| NC-M2 30 m gate advisory-only | **open** | `waterSetbackGate` has one caller (`registry/community.ts:2007`) |
+| NC-M3 bare neighbour id reports fabricated neutral | **open** | `registry/community.ts:443-467`, `reputation.ts:136-149` |
+| NC-L1..L2 from the matching audit | not available in this workspace; the closest current items are recorded above as NC-M4/NC-M5/NC-L1 | search of `prompt_results/` returned no `NC-L1` text |
+
+## Nothing re-reported as open from the remediation note
+
+- Named lessor standing in NAV: absent from `neighbour-creek` scope; `landlordReputationKey`
+  resolves `state.leases.agreements[].landlordId` (`reputation.ts:160-176`), not applied to the creek.
+- Supplier/buyer standing, certification gates, wage bands: out of scope for this entity and not
+  re-audited.

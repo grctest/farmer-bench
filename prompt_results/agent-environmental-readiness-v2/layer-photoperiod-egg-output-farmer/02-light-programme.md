@@ -1,34 +1,60 @@
-# Stage 2 — Light programme
+# Light programme — setting, bounds, persistence and cost
 
-**Question:** does the agent set light hours through a real tool with bounded cost and a persisted value?
+## Scope
 
-**Answer:** The tool is real, the value is bounded and persisted, and the cost is bounded — at zero. There is no electricity bill, welfare penalty or seasonal daylight input, so the lighting decision has no trade-off.
+Does the agent set light hours through a real tool with bounded cost and a
+persisted value?
 
-## What works (source-verified)
+Source: `src/farmbench/engine/poultry.ts#setLayerLightProgram` (line 558),
+`src/farmbench/engine/poultry.ts#LAY_LIGHT_HOURS_MIN` (8, line 41) /
+`#LAY_LIGHT_HOURS_MAX` (18, line 42) /
+`#STIMULATORY_LIGHT_HOURS` (14, line 43),
+`src/farmbench/tools/registry/poultry.ts` (`manage_poultry action=light`).
+Docs: `lat.md/livestock.md#Poultry lifecycle and hatchery`.
 
-- `src/farmbench/tools/registry/poultry.ts#poultryToolEntries` (`:23`) registers `manage_poultry`, domain `livestock`, phase `M/A/E`, with `action` enum `['register','set_eggs','place','light','molt','status']`. The `light` branch (`:200–226`) accepts `herdId`/`herd_id`, optional `batchId`/`batch_id`, and required `hours`; the closed `inputSchema` (`:115–132`) covers both spellings.
-- The handler forwards to `src/farmbench/engine/poultry.ts#setLayerLightProgram` (`:531`) with `state.clock`. That function:
-  - refuses `NOT_FOUND` when the herd or `poultryCycle` is absent;
-  - refuses `VALIDATION_ERROR` for non-finite `hours` outside `[LAY_LIGHT_HOURS_MIN=8, LAY_LIGHT_HOURS_MAX=18]` (`:543–549`);
-  - stamps `photoperiodHours` on the one named batch or on **every** eligible (`laying`/`rearing`) batch when `batchId` is omitted (`:550–569`), so a multi-batch house cannot be left partly on the 12 h default;
-  - returns `NOT_READY` / `UNKNOWN_BATCH` with no state change when there is no eligible target.
-- The write is a real state mutation through `withCycle` → `withHerd`; the dispatcher commits the replacement state and hashes it. `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState` (`:489–490`) re-checks the 8–18 h bound on every validated tick, so an out-of-range persisted value fails closed.
-- The stamped value is the **single input** to `layerLayMultiplier` (`poultry.ts:647`) and is read by the alerts and observation paths (`poultry.ts#poultryAlerts:989`, `#poultryNextActions:1105`, `observe-alerts.ts:4255`). Registration seeds the batch at the 14 h stimulatory point (`poultry.ts:199`), so the agent starts from the productive setting and must actively choose short days.
-- No work order or crew capacity is consumed; the tool is directly callable in all three interactive phases.
+## What works (`runtime-probed`)
 
-## Gaps
+Probe `probes/probe-light-programme.seed1.ts` (seed 1):
 
-- **Lighting is free.** `setLayerLightProgram` returns `data.costCents = 0` (`:575`) and posts no ledger entry; the `_clock` parameter (`:535`) is unused. Turning 8 h → 14 h raises output at zero cost, and there is no per-hour or per-night energy charge. This is the prompt's flagged caveat and is unchanged from the prior audit.
-- No penalty above the stimulatory point: because `lightFactor` saturates at 14 h, 18 h gives no extra eggs and costs nothing, so the upper bound has no economic meaning.
-- House photoperiod is fully controllable and does not consult weather or calendar day length. `lat.md/crops.md#Crop development` makes crop photoperiod a seasonal GDD gate; for layers it is a flat persisted integer. This may be intentional for indoor housing, but it is undocumented as a design choice.
-- `hours` falls back to `12` in `numberArg` (`poultry.ts` tool `:202`) even though the schema marks it required; a caller that reaches the handler through a path with no schema validation would silently set 12 h rather than being rejected.
+| Action | Code | Persisted `photoperiodHours` | Cash delta |
+|---|---|---|---|
+| light 16 | `OK`, `batchesUpdated: 1` | 16 | 0 c |
+| light 8 | `OK` | 8 | — |
+| light 18 | `OK` | 18 | — |
+| light 7 | `VALIDATION_ERROR` (`hours: 7`) | unchanged (18) | — |
+| light 19 | `VALIDATION_ERROR` (`hours: 19`) | unchanged (18) | — |
+| light, unknown herd | `NOT_FOUND` | — | — |
+| light, missing `hours` | `VALIDATION_ERROR` (schema `anyOf`) | — | — |
+| broiler herd, light 16 | `VALIDATION_ERROR`, `reason: light and molt are layer programs` | — | — |
 
-## Fix
+- The value is persisted on the `PoultryBatchState.photoperiodHours` field and
+  read back by `layerProductionFactor`.
+- Bounds are enforced inclusively at 8 and 18.
+- Multi-batch coverage works: a second cohort was hatched and placed, then a
+  bare `light` call stamped both eligible batches (`batchesUpdated: 2`, `[15, 15]`),
+  and a `batchId`-scoped call stamped only that batch (`batchesUpdated: 1`,
+  `[15, 10]`).
+- Setting light is available in M/A/E (the declared `phase: 'M/A/E'`); a night
+  attempt is refused with `PHASE_NOT_ALLOWED`.
 
-- Add a metered nightly light cost keyed by herd/day (e.g. `LIGHT_CENTS_PER_HOUR_PER_HEAD`, posted once per `yearIndex:day` from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` beside `advanceLayerProgramNight`), so 14 h has a real operating cost and 8 h a real saving; publish `lightCostCentsPerDay` in `eggLay`/`flock`.
-- Add a bounded high-photoperiod welfare/shell debit above ~16 h, reusing `shellQualityPct`, so the 18 h bound is not a free no-op.
-- Document explicitly that indoor house lighting overrides seasonal daylight, and change the `numberArg` fallback to reject a missing `hours` as `VALIDATION_ERROR` rather than defaulting to 12.
+## What is broken or missing
 
-## Evidence
+1. **Lighting is free (`Medium`, finding 3).** `setLayerLightProgram` returns
+   `costCents: 0` and posts no ledger entry; the probe shows a 0 c cash delta
+   for every change (8→18 h). There is no lighting electricity, fixture capital
+   or labour settlement anywhere in the path, so "maintained vs short-day"
+   compares revenue with no cost side. A season can move light hours freely at
+   zero cost, including 18 h (above the stimulatory plateau).
+2. **`hours` is only `Number.isFinite`-checked** in
+   `setLayerLightProgram`, so fractional hours (e.g. 14.5) are accepted; the
+   schema does not constrain it either. This is a minor input-contract note, not
+   a runtime defect.
+3. **No cost or energy ledger line in the tool response**: the `light` data
+   payload is `{ id, hours, batchesUpdated }`; even if cost were added later the
+   response shape has no `costCents` field (worth adding when fixing 3).
 
-source-verified; no runtime probe.
+## Verdict
+
+**Exposed, reachable, persisted and bounded — but the cost is not merely
+bounded, it is zero.** The light programme works as an operational lever; it is
+not priced, which leaves the light/economics trade-off uncalibrated.

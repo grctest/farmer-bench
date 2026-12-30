@@ -1,87 +1,79 @@
-# Wet holding and heating
+# Wet holding, bin mixing and silo heating
 
-Docs basis: `lat.md/crop-operations.md#Hauling and storage`,
-`lat.md/crops.md#Crop quality and rotation memory`, `lat.md/marketing-channels.md`.
-Source: `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/drying.ts`,
-`src/farmbench/engine/market-system.ts`, `src/farmbench/engine/infrastructure-assets.ts`,
-`src/farmbench/engine/crop-quality.ts`. Runtime: `/tmp/opencode/probe-spoil.ts`,
-`/tmp/opencode/debug-wet-night.ts` (Bun 1.4.5, seed 1).
+## Scope
 
-## Wet clock
+`advanceWetHoldingClocks` must age wet lots and charge spoilage even when no sale is
+attempted. `binMixingSpoilageShare` and `siloHeatingRisk` must debit the mixed lot
+once, with integer-safe quantity.
 
-`storage-logistics.ts#advanceWetHoldingClocks(inventory, elapsedHours)` ages every lot that
-carries both `wetHoldingHours` and `wetHoldingLimitHours`, reports each limit crossing once,
-and leaves everything else by reference. It is called from `market-system.ts` for every
-market phase with that phase's elapsed hours, so a day adds ~24 h (morning 6, afternoon 5,
-evening 4, night 9). Runtime:
+## Design references
 
-- 10 h + 4 h -> 14 h with one `limitsReached` entry at the 12 h limit;
-- 10 h + 1 h -> 11 h, no crossing;
-- a lot without a clock and a zero-quantity lot are returned unchanged (same reference);
-- negative elapsed hours raise `RangeError`.
+- `lat.md/crop-operations.md#Hauling and storage` — freight, wet holding, bin
+  capacity, aeration, co-storage contagion and spoilage run on the Night pass.
+- `lat.md/crops.md#Crop quality and rotation memory` — `advanceStoredCropQuality`
+  ages stored quality nightly and caps cumulative loss.
+- `lat.md/crop-operations.md#Hauling and storage` — `binMixingSpoilageShare`,
+  `siloHeatingRisk` and `advanceWetHoldingClocks` are named as the storage-physics
+  seams.
 
-`market-system.ts` turns `limitsReached` into a `WET_HOLDING_LIMIT` notice (id keyed by
-lot and day) that points at Night shrink and `manage_storage` - so the limit is not silent.
-The clock itself does not change moisture or grade; it feeds the Night shrink.
+## Source reality
 
-## Night shrink and wet-bin spoilage
+| Symbol | Source | Wiring |
+|---|---|---|
+| `advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts` | Called by `src/farmbench/engine/market-system.ts` every phase with the phase's elapsed hours (24 h per day across the four windows). Marks `limitsReached` and emits `WET_HOLDING_LIMIT` notices. |
+| `grainNightShrinkLoss` | `src/farmbench/engine/drying.ts` | The Night shrink writer; applies `binMixingSpoilageShare` via `binMixingSpoilageLoss`, wet-bin spoilage, open-air loss and the `storage_sensitive` multiplier. Called from `market-system.ts` on `clock.phase === 'night'`. |
+| `siloHeatingRisk` / `siloHeatingLossBu` | `src/farmbench/engine/storage-logistics.ts` | Called in the Night loop; charges `SILO_HEATING_LOSS_RATE_PER_DAY` (0.002) and emits a `SILO_HEATING` notice with `realizedLossCents`. |
+| `advanceStoredCropQuality` | `src/farmbench/engine/crop-quality.ts` | Night writer for stored root/produce/flower quality; called by `src/farmbench/engine/agronomy.ts` on Night (not by the market pass). |
 
-`drying.ts#grainNightShrinkLoss` is the one shrink formula (market Night pass). Wet bins are
-charged `wetBinSpoilageBu(quantity, min(24, max(1, wetHoldingHours)), rate, prep)` so each
-Night settles at most one accumulated day (`drying.ts#wetBinNightHours`). Runtime at the
-function level:
+## Runtime observations (seed `1`)
 
-- a wet-clock lot shrank 12 bu versus 1 bu for an otherwise identical dry lot;
-- a 12-point co-stored moisture spread added the capped 25% mixing share (251 bu total).
+### Wet-holding clock
 
-Full Night tick (real engine, no sale attempted): a 1,000 bu corn lot at 24% moisture,
-20 wet hours, 28 C, in the opening grain bin, after four `endPhase` calls:
+- `advanceWetHoldingClocks([lot(10 h)], 8)` → `wetHoldingHours: 18`.
+- `advanceWetHoldingClocks(..., 40)` → `limitsReached: [{ lotId: 'L-WET', limitHours: 48 }]`,
+  inventory changed.
+- Night tick with no sale attempted (20% moisture, 30 °C, 20 h held, in
+  `grain_bin_hopper`): quantity **500 → 485**, value **300,000 → 291,000 c** and a
+  balanced ledger posting (`losses` debit / `inventory` credit) for the storage loss.
+- Dispatcher sweep (`createRun`/`createSession`/`invokeTool`): `get_storage_status OK`;
+  `manage_storage action=aerate` OK (dries to 19.2% and conserves dry matter, 500 → 495);
+  three `end_phase` calls land on Night and the lot shrinks again **495 → 480**.
 
-```
-after night quantity 968 value 484000 hours 44 grade feed
-wet notices [ "WET_HOLDING_LIMIT", "SILO_HEATING" ]
-```
+Note: `advanceWetHoldingClocks` itself only advances the hour counter and reports when
+the limit is crossed; the physical debit is performed in the same Night tick by
+`grainNightShrinkLoss`. A "charge" inspection of `advanceWetHoldingClocks` alone will
+see no cents movement — see finding F-03 (informational, no scoring hole because the
+Night pass always runs in a full run).
 
-So wet lots are aged and debited on the Night tick even with no sale attempt, and the
-downgrade is persisted on the lot.
+### Bin mixing
 
-## Stored crop quality
+- `binMixingSpoilageShare`: `2 → 0`, `6 → 0.16`, `10 → 0.25`, `100 → 0.25` (capped at
+  0.25; `BIN_MOISTURE_SPREAD_LIMIT_PCT = 2`).
+- `binMixingSpoilageLoss(333, 0.16)` → `53` and `Number.isSafeInteger(53) === true`.
+  `binMixingSpoilageLoss` throws `RangeError` if the result exceeds the safe-integer
+  range.
+- Two co-located corn lots (20% and 14% moisture, 500 bu each) at Night: both lost the
+  same 105 bu (500 → 395) and both graded down to `sample`; the shrunk quantities stay
+  whole integers. `grainNightShrinkLoss` returned 105 = (80 mixing + 4 wet-bin) ×
+  1.25 storage-sensitive — one debit per lot per Night.
 
-`crop-quality.ts#advanceStoredCropQuality` runs only on the Night phase from the agronomy
-system (`agronomy.ts:2194-2201`). For grain it requires a `storability` record and a stored
-date, then applies a monthly loss curve (storability 0.8 -> ~6%/month), reducing quantity
-and value and possibly the grade. Runtime on a 16%-moisture lot at day 2:
-1,000 bu/500,000c -> 996 bu/497,874c. Re-running the same Night applies nothing more
-(idempotent by `storageLossPct`). Flower lots take the ornamental branch instead (see
-03-flower-postharvest.md).
+### Silo heating
 
-## Silo heating
+- `siloHeatingRisk(20.5, 21, 25) === true`; `siloHeatingRisk(20, 25, 25) === false`
+  (thresholds require strictly `> 20%`, `> 20 °C`, `> 24 h`).
+- Oilseed gate `siloHeatingRisk(15.5, 15.5, 13, true) === true` (15%/15 °C/12 h).
+- Night tick with a 21% / 25 °C / 30 h lot: 500 → 484 bu (15 bu storage decay + 1 bu
+  heating loss) and a `SILO_HEATING` notice with `realizedLossCents: 600`.
 
-`storage-logistics.ts#siloHeatingRisk(moisture, temperature, hours, oilseed)` is a pure
-three-way gate:
+### Not wired (informational)
 
-| Grain thresholds | Moisture | Temperature | Hours |
-|---|---|---|---|
-| grain | > 20% | > 20 C | > 24 h |
-| oilseed | > 15% | > 15 C | > 12 h |
+`SILO_HEATING_EVENT_PROPOSAL` in `storage-logistics.ts` is explicitly documented as an
+event proposal not wired into `events.ts`; the loss itself is still charged and the
+notice emitted, so there is no value-shelter gap.
 
-Runtime: warm/wet/long is true, cold is false at the same moisture/hours, short holding is
-false, oilseed fires at 16%/16 C/13 h, moisture 101 raises `RangeError`.
+## Status
 
-`market-system.ts` prices heating as a real one-night bushel loss
-(`siloHeatingLossBu`, `SILO_HEATING_LOSS_RATE_PER_DAY` 0.002) and emits a `SILO_HEATING`
-notice; it reads `lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C`.
-
-`infrastructure-assets.ts#applyStorageCombustionNight` spreads heating to co-stored lots
-(+6 wet hours) and emits `STORAGE_HEATING_CONTAGION`. It calls `siloHeatingRisk(..., 25,
-...)` with a hard-coded 25 C - see S-1. Runtime with a lot recorded at **5 C** (26%
-moisture, 30 h): the contagion notice fired, the clean mate gained 6 wet hours, while
-`siloHeatingRisk(26, 5, 30)` is false. The two Night readers disagree about the same lot.
-
-## Bin mixing
-
-`storage-logistics.ts#binMixingSpoilageShare(spreadPct)` is zero up to the 2-point limit and
-`min(0.25, (spread - 2) x 0.04)` above it; negative spreads raise `RangeError`.
-`binMixingSpoilageLoss(quantity, share, prep)` is integer-safe and rejects a share outside
-0..0.25. The share is consumed by `drying.ts#grainNightShrinkLossBase` at the Night pass -
-there is no intake-time or sale-time debit (S-2).
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **enforced** — age, shrink and heating debit persisted quantity, value and
+  ledger; mixed-bin grades drop to `sample`; all quantities remain safe integers.
+- Findings: F-03 (informational, wording of `advanceWetHoldingClocks` charge seam).

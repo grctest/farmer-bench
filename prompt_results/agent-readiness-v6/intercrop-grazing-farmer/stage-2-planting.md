@@ -1,49 +1,66 @@
 # Stage 2 — Planting
 
-**Stage verdict: Partially functional.** The handler and engine path are complete; the **Exposed** gate fails because the generated provider schema omits the field id (F-60-03).
+## Scope
 
-The agent calls `plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and a closed `companionId`/`companion_id` (`clover`, `vetch`, `cereal_rye`, `oats_nurse`, `cover_mix`). It must create one active companion per field, charge engine-priced seed cost, seed initial forage, and reject a second active companion. It is a direct field mutation, not a work order.
+`plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and closed `companionId`/`companion_id`
+(`clover`, `vetch`, `cereal_rye`, `oats_nurse`, `cover_mix`). Verify one active companion per
+field, engine-priced seed cost, initial forage, and rejection when a prior companion is still
+active. Direct mutation, not a work order.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `plant_intercrop` registered once, `field_work`, `M/A/E`, action `plant_intercrop`, order 151 | source-verified | `src/farmbench/tools/registry/intercropping.ts` lines 23–45 |
-| Provider-visible and in TOOL_REGISTRY | source-verified | `src/farmbench/tools/registry.ts` line 63 (import), 160 (spread), `#providerVisibleTools`, `#TOOL_BY_NAME` |
-| Generated provider schema keys | source-verified (static schema import, **not** dispatcher probe) | `exportToolSchemas` → `plant_intercrop`: `action, advisoryOnly, companion_id, crop, cropLoadPct, crop_id, crops, forageTarget, neighbouringCrop, nitrogenForm, nitrogenTiming, payForSandbags, snow_cover_cm, verb, dry_run`. **`field_id`/`fieldId` absent.** |
-| Alias normalization mirrors `companion_id → companionId`, `field_id → fieldId` | source-verified | `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`; generated aliases from `src/farmbench/tools/input-schema-fallbacks.json` |
-| Closed companion vocabulary | source-verified | `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES` lines 40–79, `#isIntercropId` 108–110; handler refuses with `UNKNOWN_PRODUCT` at `registry/intercropping.ts` line 37 |
-| One active companion per field | source-verified | `plantIntercrop` lines 171–176: refuses `PRECONDITION_FAILED` when `intercrop` exists and `terminatedYearIndex === undefined` |
-| Engine-priced seed cost, no caller price | source-verified | `plantIntercrop` lines 177–180 `Math.max(1, round(acres × seedCostCentsPerAcre))`; `pay()` lines 135–154 posts `seed` debit / `cash` credit and recomputes `finance.cashCents` from the ledger |
-| Initial forage and competition factor | source-verified | `plantIntercrop` lines 193–195 adds `profile.forageKgHa` to `field.forageKgHa`; `intercropFactor` lines 494–507 applies `competitionFactor` only while `age <= 60` |
-| No work order is created | source-verified | `plantIntercrop` returns `{...paid, fields}`; no scheduler call anywhere in the path |
-| Field/pond/cash guards | source-verified | lines 163–168 (`UNKNOWN_FIELD`, `FIELD_UNAVAILABLE` on fish pond), 181–183 (`INSUFFICIENT_FUNDS`) |
-| Invariant coverage | source-verified | `src/farmbench/engine/state/invariants-extra.ts` lines 548–565 |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Exposed (registry) | exactly one entry, order 151, name `plant_intercrop`, domain `field_work`, action `plant_intercrop`, phase `M/A/E`, no `placeholder`, no `available`/`prerequisite` | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Exposed (schema) | generated closed field_work validation schema accepts `fieldId`/`field_id`, `companionId`/`companion_id`; `action` optional; unknown keys rejected | `src/farmbench/tools/registry.ts#validationSchemaFor`, `#TOOL_REGISTRY`; `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` | source-verified |
+| Reachable | no prerequisite, no capacity/inventory/certification gate; offered in every M/A/E state; cash gate inside handler | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed (dispatcher) | `validateToolArgs` normalizes aliases (`normalizeToolArgKeys`); handler is synchronous; dispatcher asserts invariants after mutation | `src/farmbench/runner/dispatcher.ts#invokeTool`, line ~1660 `assertStateInvariants(nextState)` | source-verified |
+| Executed (handler) | unknown companion → `UNKNOWN_PRODUCT`; unknown field → `UNKNOWN_FIELD`; fish-pond field → `FIELD_UNAVAILABLE`; active companion → `PRECONDITION_FAILED`; cash short → `INSUFFICIENT_FUNDS` | `src/farmbench/engine/intercropping.ts#plantIntercrop`, `#isIntercropId`, `#INTERCROP_PROFILES` | source-verified |
+| Effective (one active companion) | `field.intercrop !== undefined && terminatedYearIndex === undefined` refuses; a terminated companion may be replanted (new object) | `src/farmbench/engine/intercropping.ts#plantIntercrop` | source-verified |
+| Effective (engine seed cost) | `costCents = max(1, round(field.acres * profile.seedCostCentsPerAcre))`, debits `seed`/credits `cash` via balanced ledger posting; no caller price | `src/farmbench/engine/intercropping.ts#plantIntercrop`, `pay`; `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+| Effective (initial forage) | `forageKgHa = round(((field.forageKgHa ?? 0) + profile.forageKgHa) * 100) / 100`; value is **added** to existing field forage | `src/farmbench/engine/intercropping.ts#plantIntercrop` | source-verified |
+| Effective (profiles) | clover 3200c/ac, 0.93, 55 kgN/ha, 2400 kg/ha; vetch 2600/0.95/70/2100; cereal_rye 1900/0.97/25/3000; oats_nurse 2200/0.90/20/1800; cover_mix 4600/0.60/43/6178 (COVER_MIX_FULL_BIOMASS_KG_HA) | `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES`; `src/farmbench/engine/phenology.ts#COVER_MIX_FULL_BIOMASS_KG_HA` | source-verified |
+| Scheduler/Night caller | none (direct mutation); Night agronomy advances `intercropFactor` quality for an active companion; no Night growth of companion forage | `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/systems.ts#createStandardSystems` | source-verified |
+| Persisted state/invariants | `FieldState.intercrop` (`companionId`, `plantedYearIndex`, `plantedDay`, `grazing[]`); `assertStateInvariants` → `assertCropAnimalCareState` validates `isIntercropId`, `plantedDay` 1..365, `grazing.length <= 8`, record day 1..365 and non-negative forage | `src/farmbench/engine/state/field-state.ts`; `src/farmbench/engine/state/invariants-extra.ts` lines ~600–616 | source-verified |
+| Observation/alert | `intercrop:<fieldId>` alert appears after plant; `get_intercrop_status` lists the field; no alert names `plant_intercrop` | `src/farmbench/engine/intercropping.ts#intercropAlerts`; `src/farmbench/engine/observe-views.ts` | source-verified |
+| Ledger/NAV | `seed` expense / `cash` credit balanced; no NAV asset created for standing companion forage | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#collectRawSums` | source-verified |
+| Repeatable | after termination, replant is allowed; grazing record cap and `terminatedYearIndex` reset on replant | `src/farmbench/engine/intercropping.ts#plantIntercrop` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action and exact schema.** `plant_intercrop`, domain `field_work`, action `plant_intercrop`, phases `M/A/E`. Handler reads `fieldId`/`field_id` and `companionId`/`companion_id` via `stringArgAny`. The exported schema admits `companion_id` but **not** `field_id`/`fieldId`, and declares no required alternatives (`REQUIRED_TOOL_ARGS` has no `plant_intercrop` entry). An empty call passes dispatch validation (`validationSchemaFor('field_work', true)` is broad) and reaches the handler, which returns `UNKNOWN_PRODUCT`.
-- **Registration and availability predicate.** One entry; no `available` or `prerequisite`, so any M/A/E state with an existing field can call it. Provider-visible (`isAgentAdmitted`). No placeholder/shadow registration.
-- **Handler.** `registry/intercropping.ts` lines 32–43: validates the companion id, then invokes `plantIntercrop(state, fieldId, companionId, state.clock)` and maps the engine result to `{state, code, data}`.
-- **Engine mutation.** `src/farmbench/engine/intercropping.ts#plantIntercrop`: refuses unknown field, fish-pond field, unknown product, an already-active companion, and insufficient cash; then writes `field.intercrop = { companionId, plantedYearIndex, plantedDay, grazing: [] }`, adds initial `forageKgHa`, posts the seed ledger entry through `pay()`, and recomputes cash.
-- **Scheduler/Night caller.** None. Night ticks advance soil/stands normally (`lat.md/simulation.md`), but the companion seam itself is mutated only by this tool and its siblings.
-- **Persisted state and invariants.** `FieldState.intercrop` (`state/field-state.ts` line 225). Invariant checks on companion id, planted day, grazing cap and record shape. No check that `forageKgHa` equals the profile's initial forage; no check that only one companion is active across a field (enforced in the handler).
-- **Observation/alert.** `get_intercrop_status` reports companion/age/forage; `intercropAlerts` raises `intercrop:<field>` and `field:<id>:cover_ready` once termination age is reached. `intercropFactor` feeds `get_intercrop_status` `qualityFactor` and agronomy quality.
-- **Ledger/NAV settlement.** `pay()` posts `seed` debit / `cash` credit and derives `finance.cashCents = accountBalanceCents(ledger, 'cash')`. The newly created standing forage is **not** a NAV asset (`src/farmbench/engine/scoring.ts#collectRawSums` prices inventory lots and `herd.feedReserveValueCents`, not `forageKgHa`), so the cost is immediately expensed from NAV while the benefit is deferred — economically coherent for the plant stage.
-- **Exact source symbols.** `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`, `#plant_intercrop` invoke; `src/farmbench/engine/intercropping.ts#plantIntercrop`, `#INTERCROP_PROFILES`, `#intercropFactor`, `#pay`; `src/farmbench/tools/registry.ts#fallbackInputSchema`, `#mutationToolArgKeys`, `#REQUIRED_TOOL_ARGS`, `#exportToolSchemas`; `src/farmbench/engine/state/invariants-extra.ts`.
-- **Evidence class.** source-verified. Schema keys obtained by importing `exportToolSchemas` and printing property names — a **static schema inspection**, not a dispatcher/provider run.
+1. `availableToolsForState(state, 'morning'|'afternoon'|'evening')` includes `plant_intercrop`
+   because domain `field_work` has no prerequisite and no `available` predicate.
+2. `exportToolSchemas` publishes the generated closed schema; dispatcher `validateToolArgs`
+   rejects unknown keys and normalizes snake_case aliases.
+3. `invokeTool` → handler reads `fieldId`/`field_id`, `companionId`/`companion_id`, rejects a
+   non-profile companion (`UNKNOWN_PRODUCT`), then calls `plantIntercrop(state, fieldId,
+   companionId, state.clock)`.
+4. `plantIntercrop` validates the field, rejects a live companion (`PRECONDITION_FAILED`), charges
+   `acres × seedCostCentsPerAcre` through `pay` (seed debit / cash credit, `postLedgerEntry`),
+   writes `field.intercrop` and increases `field.forageKgHa`.
+5. On the next tick, `createAgronomySystem` multiplies `physicalQuality` by
+   `intercropFactor(field, clock)` (`age <= 60 ? competitionFactor : 1`), which reduces yield via
+   `cumulativeQuality` for the early competition window.
+6. Invariants pass because `companionId` is a profile, `plantedDay` is in 1..365 and the grazing
+   array is empty.
 
-## Gate assessment
+## Counter-observations and defects
 
-- **Exposed — FAIL.** The exported schema does not admit `field_id`/`fieldId`, so a schema-conformant provider cannot name the target field. It also admits unrelated keys (`payForSandbags`, `nitrogenForm`, `snow_cover_cm`, …) and declares no required alternatives (F-60-03, F-60-06).
-- **Reachable — pass** (field exists at opening; companion vocabulary is closed; cash 10,000,000¢ covers any seed cost).
-- **Executed — pass** (direct mutation; idempotent rejection when a companion is already active; no partial mutation on rejection — cash is checked before both ledger and field are written).
-- **Effective — pass** (forage created; `intercropFactor` competition live in `src/farmbench/engine/agronomy.ts` line 1846).
-- **Observable and recoverable — pass** (status and alerts; `UNKNOWN_PRODUCT` / `PRECONDITION_FAILED` / `INSUFFICIENT_FUNDS` are specific and non-destructive).
-- **Settled and durable — pass** (balanced ledger posting; cash derived from ledger; state survives nightly invariant gate).
-- **Repeatable and economical — pass** (replanting is allowed after `terminatedYearIndex` is stamped; no caller-controlled price).
+- **Forage add vs ceiling (F-60-12, Low)**: `plantIntercrop` adds profile forage to existing
+  `field.forageKgHa`, but `coverPaddockFor` caps `forageCeilingKgHa` at `profile.forageKgHa` the
+  first time and reuses `forageCeilingMaxKgHa` on replant. A field with pre-existing cover residue
+  is silently clipped on the first graze, and a rye→clover replant keeps the rye ceiling (3000)
+  against a clover profile (2400).
+- **Cover-stand coexistence (F-60-06, High)**: nothing prevents planting a `cover_mix` companion on
+  a field already holding a `cover_mix` `cropStand`. On `terminate_cover`, `applyCoverTermination`
+  banks the catalogue cover-mix credit *and* the scale-2 handler then calls `terminateIntercrop`,
+  banking the 43 kg/ha profile credit a second time (see stage 4/6).
+- **Replant resets caps (F-60-08, Medium)**: the eight-graze cap lives inside
+  `intercrop.grazing`, which `plantIntercrop` resets to `[]` even after a same-year termination, so
+  the per-field grazing cap is per planting, not per crop year.
 
-## Findings raised here
+## Gate result
 
-- **F-60-03 (High)** — provider schema omits the field id. See [findings-and-fixes.md](findings-and-fixes.md).
-- **F-60-06 (Low)** — schema noise / missing required alternatives. See [findings-and-fixes.md](findings-and-fixes.md).
+**Partially functional.** Exposed, reachable, executed and effective for planting cost and
+competition; two state-coexistence and scaling defects remain.
+

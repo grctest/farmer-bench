@@ -1,52 +1,79 @@
-# Stage 6 — Scheduler passes
+# 06 — Scheduler passes
 
-**Question:** do nightly scheduler passes run after the standing rules, in order?
+## Question
 
-## What works (source-verified)
+Do nightly scheduler passes run after the standing rules, in order?
 
-Inside `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (lines 2282 onward) the
-Night path is a deterministic sequence:
+## Contract and source trace
 
-1. Derive `capacityResourcesForState` and `phaseCapacity` once (lines 2292–2306) so snapshot,
-   reserve and dispatch agree with `get_action_capacity`.
-2. Run `runNightAutomations` when `completedClock.phase === 'night'` (lines 2307–2315).
-3. Convert every execution record into an `AUTOMATION_EXECUTED` notice, preserving `enablingTool`,
-   `activationTargetId` and `fieldId` (lines 2316–2340).
-4. Unless `pausedOrderCarryover.enabled === false`, cancel paused orders past
-   `AUTO_CANCEL_PAUSED_DAYS`, release idle operators/stale machines, bump or cancel overdue orders,
-   and apply `autoResumePlan` (lines 2341–2523). `lat.md/scheduler.md#Carry-over and resume` pins
-   the comparator `isPastAutoCancelThreshold` as the single 21-day authority.
-5. `runScheduler` dispatches queued work with the same capacity snapshot (lines 2528–2536), then
-   completion/fuel/wear settlement (lines 2537–2608).
+`lat.md/scheduler.md#Scheduling loop` says `createSchedulerSystem` "at Night it
+first runs `runNightAutomations`, then (unless
+`pausedOrderCarryover.enabled === false`) cancels paused orders past the age
+cap and releases idle operators and stale machines, and only then dispatches
+queued work." `lat.md/scheduler.md#Standing night automations` contradicts
+this by saying the rules apply "after the scheduler pass". Since the engine is
+the authority for the order, the code wins.
 
-Across the tick, `CANONICAL_SYSTEM_ORDER` puts `scheduler` at slot 3 and `finance` at slot 13
-(`src/farmbench/engine/tick.ts`, lines 26–43). The finance composer's night pass is a hard-coded
-chain of twenty-plus wrappers (`src/farmbench/engine/finance-system.ts#createFinanceSystem`, lines
-158–193) whose order is hash order (`lat.md/finance-night.md`). Scoring and observation are the
-final reporting slots. So standing rules and same-system dispatch happen before finance settlement,
-and the full Night cash/NAV state is visible to `covenantsNight` (finance-system.ts:190–192).
+Source path — `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`:
 
-## What is broken or missing for an agent
+1. `runNightAutomations` when `completedClock.phase === 'night'`
+   (lines 2324–2332).
+2. Convert every execution into an `AUTOMATION_EXECUTED` notice
+   (lines 2334–2355).
+3. Carry-over block (lines 2357 onward): paused-order TTL, owner-pause
+   handling, nightly operator release, stale-machine release, overdue bump,
+   overdue auto-cancel.
+4. `runScheduler(...)` dispatch (line 2545).
 
-- The order is correct in code but **implicit** — there is no named list or assertion that pins
-  "automation → carry-over → dispatch → finance → scoring". Prior finding **F5** remains open:
-  a refactor can silently reorder it, and the published hash would change without an obvious
-  owner. Finding **F5**.
-- `lat.md/scheduler.md#Standing night automations` line 82 says rules are applied "after the
-  scheduler pass", contradicting both line 63 of the same doc and the code. An agent reasoning
-  from that section would expect its irrigation proposal to be dispatched on a *later* pass, when
-  in fact dispatch happens in the same system immediately after the runner. Finding **F6**.
+The dispatcher sorts via `sortWorkOrders`; standing-rule work orders created
+in step 1 are visible to the carry-over and dispatch steps of the same tick.
 
-## Fix
+## Probe evidence
 
-Extract the Night sub-sequence into a named constant (e.g. `NIGHT_SCHEDULER_PASSES`) in
-`scheduler/index.ts`, add a comment that its order is hash order, and fix the `lat.md` line 82
-sentence to "applies enabled rules **before** the scheduler's Night dispatch".
+- `probe-night-passes-rules.seed1`: the irrigation work order was created at
+  `createdTick: 3` (the night tick) and is present by morning; no other
+  scheduler work-order change was required to observe it. The execution log
+  order matched the rule order.
+- `probe-night-passes-dispatch-order.seed1`: even with
+  `autoActivateIrrigationEnabled: true` and a free `irrigation_pivot` machine
+  installed, the rule did not auto-activate because no
+  `irrigation_controller` asset was installed. The order remained `proposed`,
+  so the same-night dispatch had nothing to run. The reason string misreported
+  the cause as "no free irrigation pivot machine is available" (F1).
+- `probe-night-passes-multiday.seed1`: the standing rule's proposed order is
+  visible to the scheduler every night and remains pending
+  (`already_scheduled`), confirming the rule and dispatch share one state
+  view.
 
-## Evidence
+## What works
 
-`lat.md/scheduler.md#Scheduling loop` and `#Carry-over and resume`; `lat.md/simulation.md#Tick ordering`;
-`src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`;
-`src/farmbench/engine/finance-system.ts#createFinanceSystem`;
-`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`.
-Runtime was not re-probed (static evidence only).
+- The order is explicit and deterministic: standing rules first, then
+  carry-over cleanup, then dispatch in `sortWorkOrders` priority order.
+- Standing-rule output (proposals, activations, notices) is in the state the
+  same tick's dispatcher reads, so a rule that does auto-activate (when all
+  gates pass) can be dispatched in the same Night.
+
+## What is broken or missing
+
+- **The "after the scheduler pass" doc claim is wrong** (F5). It could lead a
+  reader to expect the runner to see post-dispatch state; it does not.
+- **An unactivated proposal is a dead end for the rest of the Night**: with
+  the default run config, `irrigation_timer` creates a `proposed` order and the
+  dispatcher skips proposed orders. There is no agent turn during Night to
+  activate it; the agent must wait for morning, close reflection, and call
+  `activate_work_order` (requiring a pivot machine and operator).
+- The scheduler's automation notices use `NOTICE-AUTO-${year}-${day}-${index}`
+  without `uniqueNoticeId`; a replayed Night can collide (F8).
+
+## Fixes
+
+- Fix the docs to match the code order.
+- Surface the "proposed, needs activation tomorrow" outcome in the next
+  morning's observation/alert rather than only a Night notice.
+- Use `uniqueNoticeId` for the `AUTOMATION_EXECUTED` notices.
+
+## Status
+
+- Evidence class: `source-verified`, `runtime-probed`, `docs-verified`
+- Outcome: **partial** — code order correct; documentation wrong and the
+  practical same-night handoff is blocked by the activation gate.

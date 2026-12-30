@@ -1,50 +1,42 @@
-# Stage 13 — Donation record durability across ticks
+# 13 — Donation record durability across ticks
 
-Persona/seed: food-bank donor, `farmbench-audit-foodbank-01`, `standard`, default opening farm, 365-day/4-phase horizon. Method: source-only; no runtime probe.
+**Scope.** A donation produces a persisted non-cash record surviving the next
+tick and year boundary; `get_community` reflects the standing gain;
+`assertStateInvariants` rejects a second standing gain for the same transfer;
+3.1 km south placement; the record never appears as a
+`buildSettlementTicket` receivable.
 
-## Requirement
+**Stage verdict: Partially functional** (source-verified; FB-M3, FB-L6).
 
-A donation produces a persisted non-cash record that survives the next tick and the year boundary; `get_community` reflects the standing gain; `assertStateInvariants` rejects a second standing gain for the same transfer; the 3.1 km south placement makes the food bank a real nearby neighbour; the donation record never appears as a `buildSettlementTicket` receivable.
+## Trace
 
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (structure) | source-verified |
-| Effective | Pass | source-verified |
-| Observable and recoverable | Pass | source-verified |
-| Settled and durable | Partial | source-verified — FB-M3 |
-| Repeatable and economical | Pass (structure) | source-verified |
-
-## End-to-end trace
-
-- **Public tool/action and schema.** `donate` returns `transferId`, `standingGain`, `lotId`/`amountCents`; `get_community` exposes `donations`, `donationStandingPoints` via `pricedStanding`/`donatedPoints`, `intake`; `get_reputation` exposes the `neighbour:` key.
-- **Registration and availability predicate.** Single order-87 community entry; reads phase `'*'`.
-- **Handler.** `commitDonation` (`tools/registry/community.ts:347-400`) writes `FoodBankIntakeState` and calls `mirrorNeighbourStanding` in one transition; `deriveDonationTransferId` produces `donation-<year>-<day>-<neighbour>-<sourceId>` (`engine/community.ts:265-271`); `#donationPreconditions` refuses an existing transfer id (`DUPLICATE_DONATION`, 327–336).
-- **Engine mutation.** `resetFoodBankIntake` (`community.ts:325-341`) preserves `donations` and `donationStandingPoints` across each Night, restoring only the daily allowance. Year rollover is the same Night reset path, so history spans years.
-- **Scheduler/Night caller.** `finance/lifecycle-night.ts#communityComplaintsNight:24` → `finance-system.ts:159` on every Night, including the day-365 boundary.
-- **Persisted state and invariants.** `DonationRecord` fields (`community-state.ts:72-82`); `assertFoodBankIntake` rejects duplicate transfer ids, invalid day/year/standing and >10,000 receipts (`invariants-community.ts:100-124, 92`); `assertStateInvariants` runs after commit/tick.
-- **Observation/alert.** `get_community` reflects new standing and receipt immediately; `observe-views.ts:2160-2172` shows the last 8 receipts on the observation wall; `communityReport.donations` currently returns the whole array (FB-L3).
-- **Ledger/NAV settlement.** `DonationRecord` has no receivable/ticket field; `buildSettlementTicket` is never called by `donate`, so no scale ticket or `crop_sales` line can appear. NAV neutralizes donated points (`scoring.ts:629-653`).
-- **Exact source symbols.** `engine/community.ts#deriveDonationTransferId`, `#resetFoodBankIntake`, `#communityReport`, `#communityObservationBlock`; `engine/state/community-state.ts#DonationRecord`, `#FoodBankIntakeState`; `invariants-community.ts#assertFoodBankIntake`; `tools/registry/community.ts#commitDonation`, `#donate`; `engine/elevator.ts#buildSettlementTicket`.
+| Element | Exact source |
+|---|---|
+| Receipt shape | `src/farmbench/engine/state/community-state.ts#DonationRecord` (`transferId`, `neighbourId`, `lotId`, `yearIndex`, `day`, `productId?`, `quantity?`, `amountCents?`, `standingGain`) |
+| State container | `FoodBankIntakeState` on `FarmState.extendedSystems.foodBank` |
+| Write | `commitDonation` in `registry/community.ts` |
+| Night | `resetFoodBankIntake` keeps `donations` and `donationStandingPoints`; only `remainingUnits` resets |
+| Year boundary | Transfer id embeds `yearIndex`; the receipt array is preserved across `resetFoodBankIntake` |
+| Invariant | `assertFoodBankIntake` rejects duplicate `transferId` records (throws) and validates each receipt's fields; `assertStateInvariants` runs on every `runTick` |
+| Observation | `communityReport.donations` (full), `communityObservationBlock.donationCount/intakeRemainingUnits`, `buildObservation.externalities.neighbours[].donationHistory` (last 8) |
+| Standing read-back | `get_community` neighbour row reports `standing`, `band`, `donatedPoints`, `pricedStanding` |
+| Placement | Catalog `distance_km: 3.1`, `bearing: "south"` — a real nearby neighbour; donation has no distance cap (only `town` is capped at `TOWN_DONATION_MAX_DISTANCE_KM = 5`) |
+| Receivable boundary | Product gift posts no ledger row; no `buildSettlementTicket` call in `donate`; the record is not a receivable |
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
-|---|---|---|---|
-| Persisted non-cash record survives next tick and year boundary | source-verified | `resetFoodBankIntake` preserves `donations`/points; Night caller each day | Confirmed |
-| `get_community` reflects standing gain | source-verified | `#communityReport` neighbours + intake reads | Confirmed |
-| Same transfer cannot gain standing twice | source-verified | `deriveDonationTransferId` + `DUPLICATE_DONATION` + invariant uniqueness check | Confirmed |
-| 3.1 km south is a real nearby neighbour | committed-artifact | `neighbours.json:62-71`; `createNeighbourState` distance/bearing; town buffer 5 km only for `town` kind | Confirmed |
-| Record never becomes a settlement receivable | source-verified | no ticket field; no `buildSettlementTicket` call in `donate` | Confirmed |
-| Receipt history cannot overflow the hard bound | source-derived arithmetic | unbounded append vs 10,000 cap | **FB-M3** |
+| Claim | Class |
+|---|---|
+| Receipt is persisted in state and survives Night | source-verified |
+| Receipt survives a year boundary | source-verified (test FB-04 reads it forward) |
+| Duplicate transfer id is rejected | source-verified |
+| `get_community` reflects standing gain and donations | source-verified |
+| 3.1 km south placement is real | source-verified |
+| Never a settlement-ticket receivable | source-verified |
+| Receipt count is unbounded → invariant cap | source-verified (FB-M3) |
+| `pricedStanding` readout drift | source-verified (FB-L6) |
+| Runtime year-boundary snapshot | not re-probed |
 
 ## Findings
 
-FB-M3 (Critical) and FB-L3 (Low) — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Verdict
-
-**Partially functional.** Records are durable, replay-safe and non-cash, but their unbounded growth is an agent-reachable invariant crash. Runtime not re-probed.
+FB-M3 (unbounded receipts), FB-L6 (readout drift).

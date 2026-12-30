@@ -1,50 +1,68 @@
-# Stage 7 — Growth and monitoring (`sunflower`)
+# Stage 7 — Growth and monitoring
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+The stand is created and advanced by the live `advanceCropStandTick` at the
+1,200-GDD basis and the 38 °C ceiling, the stages are correct, and
+`get_field_status` publishes stage, GDD, population, predicted flowering,
+pollination, water stress and nutrient uptake. The prompting caveat that
+`advanceStandDayWithClimate` is test-only is real (F-10); `vernalizationProgress`
+is not present for sunflower because `vernalization_included: false`.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Stand lifecycle planted → emergence → vegetative → flowering → grain_fill → mature | `phenology.ts#stageForGdd:534`, `#stageForStandGdd:650` | source-verified |
-| `createCropStand`, `gddForDay`, `advanceCropStandTick`, `effectiveGddForDay`, `photoperiodFactor` live | `phenology.ts:442,508,700,1147,1095` | source-verified |
-| 1,200 GDD target at 38 °C ceiling; vernalization irrelevant | `sunflower.json:4-10`; `agronomy.ts#quarterlyCropGdd:1174-1181`; `VERNALIZATION_REQUIRED_CHILLING_HOURS:201` (only winter crops gated) | source-verified |
-| `dailyQualityProduct` is stage-gated and folds stress incl. pollination | `phenology.ts#dailyQualityProduct:831`, pollination slot `:955`, accumulator `:823` | source-verified |
-| `get_field_status` publishes population, stage, predicted flowering, pollination, water/N stress, next enabling tool | `observability.ts:766-830`; `observe.ts#FieldObservation`; `observe-views.ts#harvestExplainView` | source-verified |
-| Pollination factor bounded in persisted quality history | `phenology.ts:955-975`; `invariants.ts:1219-1222` | source-verified |
-| Lagging stand / approaching heat / unmet pollination are observable | `get_field_status` pollination block, `observe-alerts.ts:3452` (flowering + sensitivity), `profit-opportunities.ts:571,843` | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| Stand creation | `plant_field` completion | `createCropStand` with 6.7/38/1200, `yieldUnit: 'lb'` | `applyPlantCompletion` | `field.cropStand` | field status | valuation terms | `engine/phenology.ts#createCropStand` | source-verified |
+| Daily advance | agronomy tick | `advanceCropStandTick` (GDD, quality product, stages) | `createAgronomySystem` | `gddAccrued`, `stage`, `qualityHistory` | `get_field_status` | daily quality → harvest | `engine/phenology.ts#advanceCropStandTick` | source-verified |
+| Stage labels | `get_field_status` | `stageForGdd` / `stageForStandGdd` | tick | `stage`: planted/emergence/vegetative/flowering/grain_fill/mature | stage alias map (`pod fill` → `grain_fill`) | harvest `ZONE_NOT_MATURE` / maturity gate | `engine/phenology.ts#stageForGdd` | source-verified |
+| GDD ceiling | weather | `gddForDay` caps tMax at 38 | tick | `gddAccrued` | stage projection | maturity | `engine/phenology.ts#gddForDay` | source-verified |
+| Vernalization | field status | `vernalizationProgress` only when `vernalization_included` | tick | `stand.vernalizationHours` (absent) | not emitted for sunflower | — | `engine/phenology.ts#vernalizationProgress` | source-verified |
+| Photoperiod | agronomy | `photoperiodFactor`; sunflower day-neutral (not long-day) | tick | `solarGddModifier` | readout | GDD | `engine/phenology.ts#photoperiodFactor` | source-verified |
+| Pollination status | `get_field_status` | `canonicalPollinationFactor`; `pollination` block | flowering tick + harvest | `qualityHistory[].pollinationFactor` | factor, shortfall, hivesRequired, enablingTool | harvest value | `tools/registry/observability.ts` (`pollination`) | source-verified |
+| Water stress | `get_field_status` | `waterStressKyDiagnostics` + `etDeficitFactor` | tick | `stand.etDeficitFactor` | `waterStressKy`, `kyStageFallback`, ET deficit | `waterQuality` | `engine/agronomy.ts#waterStressKyDiagnostics` | source-verified |
+| Nitrogen stress | `get_field_status` | `nitrogenStressFactor` inside uptake; nutrient status | tick | `soilNutrientUptakeKgHa` | `nutrientUptakeKgHa`, sufficiency | `nutrientQuality` | `engine/yield.ts#nitrogenStressFactor` | source-verified |
+| Lagging stand surfacing | `get_field_status` | frost escape, predicted flowering, `growthStage` | observation | stand fields | `floweringProjection`, `frostEscape` | — | `engine/observe-views.ts` | source-verified |
+| Stage-gated quality | tick | `dailyQualityProduct` | `advanceCropStandTick` | etc | — | `cumulativeQuality` | `engine/phenology.ts#dailyQualityProduct` | source-verified |
+| Test-only helper | — | `advanceStandDayWithClimate` declaration only in src | — | — | — | — | `engine/phenology.ts#advanceStandDayWithClimate` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `get_field_status` (stand card: population, stage, gdd,
-  predicted flowering, pollination, stresses, `nextEnablingTool`), `get_crop_guide`
-  (stages/aliases incl. `pod fill`→`grain_fill` for sunflower, `tool-domains.md`),
-  `get_observation`, `get_replant_advice`.
-- **Registration / availability:** observability tools provider-visible at the observe phase;
-  `buildObservation` assembles one read-only `FieldObservation` per field with bounded limiter
-  explain block (`observe-views.ts#harvestExplainView`, capped by `MAX_EXPLAIN_YIELD_LIMITERS`).
-- **Handler / engine mutation:** stands advance only via the per-tick authority
-  `advanceCropStandTick` (`advanceStandDayWithClimate` is test-only per prompt note); GDD only
-  accrues while trafficable and the thermal gate is open (`lat.md/crops.md#Crop development`);
-  `dailyQualityProduct` multiplies water/N/heat/pest/pollination channels so one bad day
-  compounds; pollination enters only at `flowering`.
-- **Scheduler / Night caller:** `createAgronomySystem` scans 10 fields/tick, calls
-  `quarterlyCropGdd` with per-field microclimate and zone/grid roll-up, and settles soil/work
-  effects; Night advances quality and notices.
-- **Persisted state / invariants:** `CropStand` with `gddAccrued`, `stage`,
-  `cumulativeQuality`, `qualityHistory`, `predictedFloweringDay`, `yieldPotentialPerAcre`,
-  `valuation`; invariants validate pollination factor and quality bounds.
-- **Observation / alert:** `get_field_status` pollination deficit with `manage_bees`;
-  flowering heat/pest spray-window alerts; frost/hail kill verdicts.
-- **Ledger / NAV:** growing-crop mark via `crop-valuation.ts#growingCropValueCents` (no cash
-  posting); lagging stand shows as a lower mark, not a hidden number.
-- **Exact source symbols:** as in matrix.
+- **Exposed.** `get_field_status` (`observe`, `*`) returns the stand:
+  `cropId`, `stage`, `gddAccrued`, `gddTarget`, `plantingDay`,
+  `predictedFloweringDay`/`floweringProjection`, `emergedPlantsPerAcre` /
+  `targetPlantsPerAcre`, `pollination`, `waterStressKy`, `etDeficitFactor`,
+  `nutrientUptakeKgHa`, `qualityHistory` and `explain`.
+- **Executed.** `createAgronomySystem` runs the whole-field per-tick pass and
+  calls `advanceCropStandTick`. The stand carries `baseTempC = 6.7`,
+  `upperTempC = 38`, `gddTarget = 1200`, `yieldUnit = 'lb'`.
+  `stageForGdd` / `stageForStandGdd` map fractions onto planted → emergence
+  → vegetative → flowering → grain_fill → mature. `dailyQualityProduct`
+  multiplies water, nutrient, thermal, pest, physical and management channels
+  into `cumulativeQuality`; that value bounds the biological yield rather than
+  an additive accumulator.
+- **Monitoring.** The observation publishes the same valuations harvest
+  completion reads (via `harvestExplainView`) so the JSON never displays a
+  parallel estimate. `predictedFloweringDayFor` is explicitly advisory (fixed
+  `CALIBRATED_DAILY_GDD`), and `frostEscapeProjectionFor` publishes
+  `predictedMaturityDay` and `frostEscapeMarginDays`.
+- **Not applicable.** Sunflower is day-neutral and `vernalization_included:
+  false`, so `vernalizationProgress` is not emitted and does not gate GDD.
+  The `gdd` ceiling is the 38 °C upper bound, not a cap on accumulated GDD.
+- **Caveat.** The prompt names `advanceStandDayWithClimate`; current code has
+  it as a test-only wrapper (only `tests/unit/engine/phenology.test.ts`
+  references it). The live per-day authority is `advanceCropStandTick`, called
+  from `agronomy`, `crop-zones` and `crop-completion`.
 
-## Notes
+## Findings (this stage)
 
-- The predicted flowering date is advisory (calibrated-rate projection), explicitly marked so in
-  field status; it is not a weather-updated forecast that books work for the agent.
-- An agent can see a lagging stand, heat window and unmet pollination from published reads;
-  missing observation would be a real finding, but none was found.
-- Runtime not probed.
+- F-10 (Low): `advanceStandDayWithClimate` has no production caller.
+- F-12 (Medium): `waterStressKyDiagnostics` reports `kyStageFallback` for
+  `grain_fill` despite catalog `water_sensitivity_peak: 'seed fill'`.
+
+## Stage conclusion
+
+Growth and monitoring are implemented; an agent can see stage, thermal
+progress, predicted flowering, water/nitrogen stress and pollination status.
+The remaining issues are naming/reference drift and the water-peak mapping.
+

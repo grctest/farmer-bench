@@ -14,6 +14,7 @@ import {
   OWNER_SPAN_OF_CONTROL,
   orgChart,
 } from '../../engine/delegation.ts';
+import { isEventActive } from '../../engine/events.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import { ownerHoursStatusForState } from '../../engine/labor-system.ts';
 import { ppeStatus } from '../../engine/labour-compliance.ts';
@@ -1670,12 +1671,42 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         };
         const herdId =
           stringArg(input, 'herdId') || stringArg(input, 'herd_id');
+        if (
+          emergency === 'cooler_failure' &&
+          !isEventActive(state.events, 'cooler_failure', state.clock.ticks)
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              kind: emergency,
+              reason: 'no active cooler_failure event',
+              enablingTool: 'manage_dairy',
+            },
+          };
+        }
+        const targetCoolerHerds = state.livestock
+          .filter(
+            (candidate) =>
+              candidate.speciesId === 'dairy_cow' &&
+              (herdId.length === 0 || candidate.id === herdId),
+          )
+          .map((candidate) => candidate.id);
+        const coolerUnitsAtRisk = state.livestock
+          .filter((candidate) => targetCoolerHerds.includes(candidate.id))
+          .reduce(
+            (total, candidate) => total + (candidate.productUnits ?? 0),
+            0,
+          );
         const outcome = resolveNightEmergency({
           kind: emergency,
           hoursNeeded,
           wageCentsPerHour,
           onCallHead: state.labourReserve?.onCallHead,
           bondCents: state.labourReserve?.bondCents,
+          ...(emergency === 'cooler_failure'
+            ? { loss: { productLostUnits: coolerUnitsAtRisk } }
+            : {}),
         });
         const priorOnCallHead = state.labourReserve?.onCallHead;
         const reserve = {
@@ -1821,9 +1852,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         if (emergency === 'cooler_failure' && outcome.productLostUnits > 0) {
           let ledger = next.ledger;
           for (const herd of next.livestock) {
-            if (herd.speciesId !== 'dairy_cow') continue;
+            if (!targetCoolerHerds.includes(herd.id)) continue;
+            const units = herd.productUnits ?? 0;
+            if (units <= 0) continue;
             const lossCents = dumpedMilkLossCents({
-              productUnits: outcome.productLostUnits,
+              productUnits: units,
               ...(herd.milkFatPct === undefined
                 ? {}
                 : { fatPct: herd.milkFatPct }),
@@ -1855,7 +1888,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ...next,
             ledger,
             livestock: next.livestock.map((herd) =>
-              herd.speciesId === 'dairy_cow'
+              targetCoolerHerds.includes(herd.id)
                 ? { ...herd, productUnits: 0 }
                 : herd,
             ),

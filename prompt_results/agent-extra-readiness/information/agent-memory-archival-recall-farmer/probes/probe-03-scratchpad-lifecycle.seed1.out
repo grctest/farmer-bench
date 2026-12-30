@@ -1,0 +1,173 @@
+{
+  "seed": "1",
+  "endDayOutsideReflection": {
+    "code": "NOT_IN_REFLECTION",
+    "data": {
+      "tool": "end_day",
+      "reason": "NOT_IN_REFLECTION",
+      "skippedDay": {
+        "cause": "end_day only closes the reflection window",
+        "phase": "morning",
+        "day": 2,
+        "yearIndex": 0,
+        "enablingTool": "advance_one_day"
+      }
+    }
+  },
+  "advanceOneDaySession": {
+    "before": {
+      "scratchpad": "scratch-day-1",
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      }
+    },
+    "after": {
+      "code": "OK",
+      "scratchpad": "",
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "archive": [
+        {
+          "section": "notes",
+          "entryId": "scratchpad",
+          "value": "scratch-day-1",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 2
+          },
+          "reason": "deleted"
+        }
+      ]
+    }
+  },
+  "phaseTrace": [
+    {
+      "before": {
+        "day": 1,
+        "phase": "morning",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": false,
+        "reflectionPhase": false
+      },
+      "code": "OK",
+      "after": {
+        "day": 1,
+        "phase": "afternoon",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": true,
+        "reflectionPhase": false
+      }
+    },
+    {
+      "before": {
+        "day": 1,
+        "phase": "afternoon",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": true,
+        "reflectionPhase": false
+      },
+      "code": "OK",
+      "after": {
+        "day": 1,
+        "phase": "evening",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": true,
+        "reflectionPhase": false
+      }
+    },
+    {
+      "before": {
+        "day": 1,
+        "phase": "evening",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": true,
+        "reflectionPhase": false
+      },
+      "code": "OK",
+      "after": {
+        "day": 2,
+        "phase": "morning",
+        "scratchpad": "scratch-day-1",
+        "reflectionEligible": false,
+        "reflectionPhase": true
+      }
+    }
+  ],
+  "updateMemoryReflection": {
+    "code": "OK",
+    "reflectionEligibleBefore": false,
+    "reflectionEligibleAfter": false,
+    "countedAsReflection": false
+  },
+  "reflectRequestedSession": [
+    {
+      "code": "OK",
+      "enteredPhaseAt": {
+        "day": 1,
+        "phase": "morning"
+      },
+      "after": {
+        "day": 1,
+        "phase": "afternoon",
+        "scratchpad": "keep-through-reflection",
+        "reflectionPhase": false,
+        "reflectionEligible": true,
+        "reflectionRequested": false
+      }
+    },
+    {
+      "code": "OK",
+      "enteredPhaseAt": {
+        "day": 1,
+        "phase": "afternoon"
+      },
+      "after": {
+        "day": 1,
+        "phase": "evening",
+        "scratchpad": "keep-through-reflection",
+        "reflectionPhase": false,
+        "reflectionEligible": true,
+        "reflectionRequested": false
+      }
+    },
+    {
+      "code": "OK",
+      "enteredPhaseAt": {
+        "day": 1,
+        "phase": "evening"
+      },
+      "after": {
+        "day": 2,
+        "phase": "morning",
+        "scratchpad": "keep-through-reflection",
+        "reflectionPhase": true,
+        "reflectionEligible": false,
+        "reflectionRequested": false
+      }
+    }
+  ],
+  "reflectionClose": {
+    "code": "OK",
+    "scratchpad": "",
+    "reflectionPhase": false,
+    "archive": [
+      {
+        "section": "notes",
+        "entryId": "scratchpad",
+        "value": "keep-through-reflection",
+        "archivedAt": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "reason": "deleted"
+      }
+    ]
+  }
+}

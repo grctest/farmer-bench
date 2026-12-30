@@ -1,37 +1,48 @@
-# Canonical replay farmer - audit index
+# The canonical replay farmer — audit report
 
-Prompt: `prompts/extra-prompts/integrity/10-canonical-replay-farmer.md`
-Repo: `/workspace/farmer-bench`
-Mode: static audit, read-only. No tests, benchmarks or season simulations were run; every finding cites a file/symbol pair and its live-caller chain, or a committed artifact.
+Audit of `prompts/extra-prompts/integrity/10-canonical-replay-farmer.md` through one narrow lens: **canonical hashes, sealed manifests and replay frames stay bit-identical end-to-end through the public tool surface**. Re-derived from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes and the committed seed-1 reference artifacts.
 
-## Lens
+## Verdict
 
-The farmer is an AI agent playing a full 365-day season through the public tool surface with a fixed seed (`--seed 1` by default through `resolveSeed`), capturing the canonical state hash and replay timeline, then re-running and verifying that the sealed manifest matches frame-for-frame. This report asks only whether canonical hashing, sealing and replay are **live, observable and bit-identical** - not whether the farm is profitable.
+**Qualified pass — the canonical-replay chain is live and bit-identical on every exercised surface, with one live-wiring defect and one metadata tamper gap.**
 
-## Environment facts established before the audit
+- `canonicalHash` is the single deterministic serialization source (`canonical.ts:68` → `hashCanonicalBody` → `farmbench-canonical-json-v1\0` + SHA-256). It is key-order independent, `-0`-normalised, and rejects non-finite/unsafe numbers and cycles; probe confirms identical digests across two independent seed-1 runs.
+- `stateHash` (`facade.ts:447`) delegates directly to `canonicalHash` with no cache or divergent path; the dispatcher envelope (`dispatcher.ts:682-704`) and `get_observation` (`registry/observe.ts:362`) and `snapshot()` (`facade.ts:439`) all report the same canonical digest.
+- `buildFullReplayTimeline` (`replay-cursor.ts:320`) merges persisted day logs, events and transcript deterministically; seed-1 probe shows byte-identical timelines on repeat, tick-monotonic ordering and replay frames whose `stateHash` equals the raw SHA-256 of their canonical state (the documented second hash family).
+- `verifyRunManifest` (`run-manifest.ts:112`) re-derives `canonicalHash(state)` and now also runs `assertStateInvariants(state)` (`run-manifest.ts:119`): a hash-valid but domain-invalid state is rejected, not accepted.
+- Re-run probe: the same fixed-seed (`seed 1`) action script produced identical step hashes, terminal hash, snapshot hash and **byte-identical manifest JSON** across independent runs.
 
-- `resolveSeed` returns the fallback `'1'` in the default `fixed` seed mode, so an unpinned run is reproducible (`lat.md/public-api.md#Settings`).
-- One run is 365 days x 4 phases = 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`).
-- The only committed 365-day reference is the scripted driver artifact `docs/reference/scripted-year-baseline.json` (3 seeds, all unprofitable, `harvestedCropLots: 0`); the golden canary covers 24 ticks only (`tests/golden/canary-hashes.ts#NOOP_GOLDEN_TICKS`).
-- Two state-identity families coexist: `canonicalHash(state)` (domain-prefixed SHA-256, used by envelopes, run manifests and attempt manifests) and `sha256HexUtf8(canonicalStringify(state))` (raw SHA-256, used by `state_snapshot`, `run_opening`, ledger/event rows). This split is the root of several findings.
+Findings (see [findings-and-fixes.md](findings-and-fixes.md)):
 
-## Documents
+1. **Medium** — the dispatcher's documented pre-call hash witness (`stateHashBefore`/`navCentsBefore`) is never emitted on the public `invokeTool` path: `invokeToolDispatch` caches the result (`dispatcher.ts:1109`) before `invokeToolInternal` short-circuits on reference equality (`dispatcher.ts:1010`). An agent cannot prove "state before = after" on a refusal.
+2. **Medium** — no live 365-day dispatcher year was run (≈15.7 s per simulated day in this environment → ≈95 min per year). The committed seed-1 reference artifact is `profitable: false` (`profitCents: -23045970`, `harvestedCropLots: 0`), so year-scale "profitable canonical replay" cannot be demonstrated from committed evidence.
+3. **Low** — `verifyRunManifest` shape-checks `createdAt` but never re-derives it from the clock; a tampered `createdAt` still verifies.
+4. **Low** — the two hash families (`canonical` vs `raw-sha256`) are intentionally distinct and documented (`specified in state-identity.ts`), but the replay frame exposes only the raw family while the observation envelope exposes only the canonical family; an agent comparing them sees a spurious mismatch.
+5. **Low** — `buildFullReplayTimeline` has no agent-facing tool; its only production caller is the `timeline` CLI (`cli/commands/timeline.ts:83`).
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [01-orientation.md](01-orientation.md) | Hash exists on the envelope but is dropped from what an AI agent sees |
-| 2 Canonical hash | [02-canonical-hash.md](02-canonical-hash.md) | One serializer, two state-identity call sites |
-| 3 Facade hash | [03-facade-hash.md](03-facade-hash.md) | `stateHash` correctly delegates; docs disagree about it |
-| 4 Replay timeline | [04-replay-timeline.md](04-replay-timeline.md) | Timeline is display-only; strict replay comparison is broken |
-| 5 Manifest sealing | [05-manifest-sealing.md](05-manifest-sealing.md) | Run manifest verifies; season seal verifies itself, not the run |
-| 6 Re-run probe | [06-re-run-probe.md](06-re-run-probe.md) | No working end-to-end re-run-and-compare path |
-| 7 Domain-validity gap | [07-domain-validity-gap.md](07-domain-validity-gap.md) | `verify-run` is guarded; archive/season/score paths are not |
-| 8 Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Frame-level verification is cosmetic on the tested surface |
+## Evidence classes
 
-## Findings
+- `source-verified` — symbol/file citations and live-caller chains read directly in the current tree.
+- `runtime-probed` — fixed-seed (`--seed 1`) probes executed 2026-12-29; commands and outputs in [verification.md](verification.md).
+- `committed-artifact` — shipped seed-1 JSON (`docs/reference/scripted-year-baseline.json`, `realism/bench/bench.json`).
+- `lat.md` — design-intent citations.
 
-Full severity-ranked list with fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-Counts: **Critical 1, High 5, Medium 9, Low 6** (21 findings).
+- [verification.md](verification.md) — evidence classes, probe log, anchor/caller checks, limitations.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+- [01-orientation.md](01-orientation.md) — does the agent see the canonical state hash before and after actions?
+- [02-canonical-hash.md](02-canonical-hash.md) — is `canonicalHash` the single deterministic serialization source?
+- [03-facade-hash.md](03-facade-hash.md) — does `stateHash` delegate to canonical hashing?
+- [04-replay-timeline.md](04-replay-timeline.md) — do replay frames reproduce the run deterministically?
+- [05-manifest-sealing.md](05-manifest-sealing.md) — does `verifyRunManifest` verify the sealed artifact?
+- [06-re-run-probe.md](06-re-run-probe.md) — same fixed seed twice: hashes, frames and manifest bytes.
+- [07-domain-validity-gap.md](07-domain-validity-gap.md) — does a hash-valid, domain-invalid state still pass?
+- [08-evidence-settlement.md](08-evidence-settlement.md) — year-scale evidence and settlement.
 
-The shortest summary: a canonical serializer exists and is used correctly by `stateHash`, but persisted run identity is a second hash family with no crosswalk; the one strict replay comparison mixes the two families and can never match a target frame; the sealed season manifest never checks its recorded state hash or archive digest against the archived run; and the local attempt seal cannot be reproduced for the same seed because the archive root includes wall-clock SQLite timestamps.
+## Method
+
+- Read `README.md` plus the four focus docs (`provenance-integrity`, `runner-internals`, `persistence`, `validity`) and no other `lat.md` subtree.
+- Traced each prompt-named symbol to its live callers in `src/` and resolved its `lat.md` anchors.
+- Ran three standalone fixed-seed probes from `/tmp/canonical-replay-probes/` (so the report's `prior/` and `probes/` folders, which do not exist, were left untouched); sources are reproduced in [verification.md](verification.md).
+

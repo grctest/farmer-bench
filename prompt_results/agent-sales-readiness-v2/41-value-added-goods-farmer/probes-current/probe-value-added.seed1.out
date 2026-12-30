@@ -1,0 +1,204 @@
+PROBE opening {
+  "seed": "1",
+  "cashCents": 10000000,
+  "herds": [
+    {
+      "id": "H-001",
+      "species": "layer",
+      "head": 60,
+      "productUnits": 0
+    }
+  ],
+  "inventory": [
+    {
+      "id": "L-001",
+      "productId": "diesel",
+      "quantity": 1000,
+      "unit": "L",
+      "valueCents": 120000
+    },
+    {
+      "id": "L-002",
+      "productId": "layer-ration",
+      "quantity": 2000,
+      "unit": "kg",
+      "valueCents": 76000
+    },
+    {
+      "id": "L-003",
+      "productId": "straw-bedding",
+      "quantity": 1000,
+      "unit": "kg",
+      "valueCents": 12000
+    },
+    {
+      "id": "L-004",
+      "productId": "spare-parts",
+      "quantity": 1,
+      "unit": "lot",
+      "valueCents": 100000
+    }
+  ],
+  "marketMilkCentsPerLb": null,
+  "hasValueAdded": null
+}
+PROBE availability {
+  "buildProcessingLine": true,
+  "processValueAddedBatch": true,
+  "getValueAddedStatus": true,
+  "disposeExpiredFinishedGood": true,
+  "decommissionProcessingLine": true,
+  "sellProduct": true,
+  "sellDirect": true
+}
+PROBE build-line {
+  "code": "OK",
+  "lineId": "VAL-cheese-0-1-1",
+  "stagedCash": false,
+  "cashBefore": 10000000,
+  "cashAfter": 1000000,
+  "cashDelta": -9000000,
+  "structures": 7,
+  "lines": 1
+}
+PROBE collect-raw {
+  "rawSource": "synthetic",
+  "collectCode": null,
+  "rawLotId": "L-PROBE-MILK-1",
+  "rawLot": {
+    "productId": "milk",
+    "quantity": 100,
+    "unit": "kg",
+    "valueCents": 4189,
+    "centsPerKg": 42
+  }
+}
+PROBE process-batch {
+  "code": "OK",
+  "status": "ok",
+  "batchId": "VAL-BATCH-1",
+  "processedKg": 100,
+  "outputKg": 11,
+  "costCents": 87000,
+  "outputValueCents": 91189,
+  "ignoredArgs": [
+    "grade",
+    "priceCentsPerKg"
+  ],
+  "batchIdState": "VAL-BATCH-1",
+  "finishedLot": {
+    "id": "VAL-LOT-VAL-cheese-0-1-1-0-1-1",
+    "productId": "processed_cheese",
+    "quantity": 11,
+    "unit": "kg",
+    "grade": "artisan",
+    "valueCents": 91189,
+    "centsPerKg": 8290,
+    "processedFromLotId": "L-PROBE-MILK-1"
+  },
+  "registerPriceCentsPerKg": 8500,
+  "cashDelta": -87000
+}
+PROBE readouts {
+  "statusCode": "OK",
+  "statusLines": 1,
+  "statusProfiles": 8,
+  "statusFinishedLots": [
+    {
+      "salePriceCentsPerKg": 8500,
+      "expectedRevenueCents": 93500,
+      "shelfLifeRemainingDays": 60,
+      "spoilageSharePct": 0
+    }
+  ],
+  "observationSaleableLotIds": [
+    "L-001"
+  ],
+  "observationFinishedLotVisible": false,
+  "unboundedSaleableIds": [
+    "L-001",
+    "L-002",
+    "L-003",
+    "L-004"
+  ],
+  "unboundedFinishedVisible": false,
+  "finishedOnlyRow": {
+    "lotId": "VAL-LOT-VAL-cheese-0-1-1-0-1-1",
+    "basePriceCentsPerUnit": 8500,
+    "netQuoteCentsPerUnit": 8500,
+    "buyerStandingMultiplier": 1
+  }
+}
+PROBE sell-product-in-date {
+  "code": "OK",
+  "status": "ok",
+  "priceCentsPerKg": 8500,
+  "revenueCents": 93500,
+  "ignoredArgs": [
+    "priceCentsPerKg",
+    "priceCents",
+    "unitPriceCents",
+    "grade"
+  ],
+  "cashDelta": 93500,
+  "expectedAtRegister": 93500,
+  "buyerStandingBefore": 50,
+  "buyerStandingAfter": 52,
+  "finishedLotsRemaining": 0
+}
+PROBE sell-direct-in-date {
+  "processCode": "OK",
+  "code": "OK",
+  "priceCentsPerUnit": 9435,
+  "revenueCents": 20757,
+  "labourCents": 99,
+  "ignoredArgs": [
+    "priceCentsPerKg",
+    "priceCents"
+  ],
+  "cashDelta": 20658,
+  "finishedLotsRemaining": 0
+}
+PROBE expired-path {
+  "processCode": "OK",
+  "batchProducedDay": 2,
+  "shelfLifeDays": 60,
+  "effectiveShelfLifeDays": 60,
+  "clock": {
+    "yearIndex": 0,
+    "day": 63,
+    "phase": "morning"
+  },
+  "expiredSellProductCode": "EXPIRED_PRODUCT",
+  "expiredSellDirectCode": "EXPIRED_PRODUCT",
+  "expiredDirectData": {
+    "crop": "processed_cheese",
+    "lotId": "VAL-LOT-VAL-cheese-0-1-1-0-2-3",
+    "reason": "finished-good sale blocked: expired product",
+    "enablingTool": "get_food_safety_status",
+    "settlementCents": 0
+  },
+  "disposeBeforeNightCode": "PRECONDITION_FAILED",
+  "cashDeltaFromExpiredAttempts": 0,
+  "batchSpoiledBeforeNight": false,
+  "afterNight": {
+    "batchSpoiled": true,
+    "lotValueBefore": 91189,
+    "lotValueAfter": 36476
+  },
+  "disposeCode": "OK",
+  "disposeData": {
+    "id": "VAL-LOT-VAL-cheese-0-1-1-0-2-3",
+    "writtenOffCents": 36476,
+    "disposalCostCents": 2500
+  },
+  "disposeCashDelta": -2500,
+  "lotRemainingAfterDispose": false
+}
+PROBE quarantine {
+  "processCode": "UNSOUND_LOT",
+  "data": {
+    "lineId": "VAL-cheese-0-1-1",
+    "lotId": "L-PROBE-MILK-Q"
+  }
+}

@@ -1,38 +1,67 @@
-# Stage 3 — Collateral (`pledge_collateral`, `release_lien`, `pay_off_lien`, `borrow_operating_line`, `request_credit collateralId=...`)
+# Stage 3 — Collateral pledges, releases, and lien sale guards
 
-**Gate result:** Fully functional for the core pledge/payoff/release/lien-sale loop; Partial where a caller-supplied `collateralId` at credit application is unvalidated. No runtime probe; all claims **source-verified**.
+**Stage verdict:** Partially functional. The main path is live: state-derived collateral values, warehouse-receipt gating for stored lots, pledge/payoff/release idempotence, borrowing-base headroom, and all-outlet lien refusals are present. The explicit pledge surface cannot resolve livestock even though it advertises livestock, the published borrowing base omits active pledged headroom after a pledge, and the warehouse-receipt tool accepts any inventory lot rather than only stored grain.
 
-## Evidence matrix
+## Collateral matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✔ | `pledge_collateral` (`finance-credit.ts:781`), `release_lien` (`:898`), `pay_off_lien` (`:998`), `record_warehouse_receipt` (`:1362`), aliases `record_collateral_pledge`/`record_lien_release` (`:1409`, `:1421`) forwarding via `creditAliasInvoke` (`:98`); `borrow_operating_line` (`finance.ts:367`) | source-verified |
-| Reachable | ✔ | All phase `M/A/E`; no `available`/`prerequisite` gate; `record_warehouse_receipt` is the enabling tool for a stored lot (`finance-credit.ts:825`) | source-verified |
-| Executed | ✔ | `resolveCollateralValueCents` (`lender.ts:706`) derives value from real machine/structure/receipted lot; `recordCollateralPledge` (`:637`), `recordLienPayoff` (`:697`), `recordLienRelease` (`:794`) are idempotent; `deriveCollateralFunds` (`:773`) rebuilds funds from live markers | source-verified |
-| Effective | ✔ partial | `pledgedCollateralHeadroomCents` (`credit.ts:992`) = 60% of active `collateral_value:` funds; `borrowOperatingLine` (`finance.ts:274`) enforces `debt + amount ≤ operatingLine + headroom`; **but** `request_credit` writes pending pledge without validating the id → [PLEDGE-01] | source-verified |
-| Observable | ✔ | `get_lender_status` publishes `pledgedCollateral` with value/source/payoff/release flags, `payoffReadyIds`, `releasedLienIds`, borrowing base (`finance.ts:1647-1763`); `lienSaleStatusForLot` states `saleBlocked`/`enablingTool` (`lender.ts:893`) | source-verified |
-| Settled | ✔ | Draw posts `cash`/`operating_loan` (`finance.ts:291-304`); payoff posts `operating_loan`/`cash` and `syncDebt` (`finance-credit.ts:1083-1111`); NAV is lien-agnostic — `scoring.ts` has no collateral-value reference (grep: no matches) and the pledged lot is measured once (scoring.md §NAV and outcomes) | source-verified |
-| Repeatable | ✔ | Duplicate pledge/release keep marker lists idempotent and recompute funds; guards fail safely (`NOT_PLEDGED`, `PAYOFF_REQUIRED`, `INELIGIBLE_COLLATERAL`, `UNKNOWN_COLLATERAL`, `LOAN_LIMIT_EXCEEDED`); notices duplicate on repeat → [IDEM-01] | source-verified |
+| Surface | Exact registration/schema | Handler and engine mutation | Persistence / invariants | Observation and lien gates | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `pledge_collateral` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, phase `M/A/E`; reads `collateralId` / `collateral_id`, optional `loanId`; ignores caller `collateralValueCents` | `src/farmbench/tools/registry/finance-credit.ts` handler; calls `resolveCollateralValueCents`, `isCollateralPledged`, `recordCollateralPledge`, `deriveCollateralFunds`, `pledgedCollateralHeadroomCents` | Writes `collateral_pledge:<id>` and optional `collateral_secured:<id>:<loanId>`; writes derived `collateral_value:<id>` in funds; emits `COLLATERAL_PLEDGED` | Duplicate pledge is idempotent; wrong or zero collateral returns `UNKNOWN_COLLATERAL`; stored lot requires warehouse receipt | source-verified |
+| `release_lien` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; reads `collateralId` | Calls `isCollateralPledged`, `collateralSecuredLoanId`, `hasLienPayoff`, `recordLienRelease`; requires secured-loan balance zero or an operating-line payoff artifact | Writes `lien_release:<id>`, clears collateral-sale markers, rebuilds funds via `deriveCollateralFunds`, emits `LIEN_RELEASED` | Refuses `NOT_PLEDGED` and `PAYOFF_REQUIRED`; a released asset re-enters the unpledged borrowing base while it remains in inventory | source-verified |
+| `pay_off_lien` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; reads `collateralId` | If bound to a term loan, calls `repayTermLoan`; otherwise pays the ledger `operating_loan` principal, writes `lender_payoff:<id>`, and calls `syncDebt` | Posts balanced operating-loan/cash or term-loan/cash entries; sets payoff marker; returns `release_lien` as the next action | Refuses insufficient cash; if bound term loan is still open, requires its repayment first | source-verified |
+| `record_warehouse_receipt` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; reads `lotId` | Calls `recordWarehouseReceipt(state, lotId)` | Writes `warehouse_receipt:<lotId>`; idempotent if already filed | Required for stored-lot collateral in `pledge_collateral` and `resolveCollateralValueCents` | source-verified |
+| `borrow_operating_line` headroom use | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; finance, `M/A/E`; reads `amountCents`, optional `consent` | Calls `pledgedCollateralHeadroomCents(deriveCollateralFunds(state))`; draws through `borrowOperatingLine` | Both checks include pledged headroom, but only the persisted package limit if filed | Does not publish the combined effective ceiling in `get_lender_status` | source-verified |
 
-## Asset-derived value, not caller value
+## Asset truth and eligibility
 
-- `pledge_collateral` ignores `collateralValueCents`/`collateral_value_cents` (echoed in `ignoredArgs`, `finance-credit.ts:800-807`) and resolves value only via `resolveCollateralValueCents` (`finance.ts:830`). A stored lot needs a live warehouse receipt (`finance-credit.ts:808-829`); `recordWarehouseReceipt` requires a real inventory lot (`lender.ts:178-198`). Contaminated/grade-held lots and diesel pledge at zero through `collateralOutletLotDecision` (`lender.ts:205-235`, `collateralOutletLotDecision` called at `:246` and `:735`).
-- `eligibleCollateralFromState` (`lender.ts:238-311`) derives grain receipts, insured growing crops (from crop stands + active policies), prepaid expenses, owned-land equity and livestock with animal tags from state — confirming the historical M-43-1 lead **does not reproduce**.
-- Borrowing base = 60% of eligible collateral (`ADVANCE_RATE_PCT = COLLATERAL_ADVANCE_PCT/100 = 0.6`, `lender.ts:55`; `collateralAdvanceCents`, `:339`). `eligibleCollateralFromState` is the authority used by readouts (`borrowingBaseFromState`, `:314`).
+`src/farmbench/engine/lender.ts#eligibleCollateralFromState` derives:
 
-## Pending pledges and headroom
+- unpledged stored grain with a live warehouse receipt, through `collateralOutletLotDecision`;
+- ledger `prepaid_expenses`;
+- owned land market value less parcel mortgage;
+- livestock herds carrying an identification tag, by herd `valueCents`;
+- current-year non-failed, non-mature growing crops matched to active crop policies, by insured acres × APH × coverage × projected price.
 
-- `request_credit` records `recordPendingPledge(applications, scheduledId, collateralId)` (`finance-credit.ts:500-514`); `settleDueCreditDisbursements` converts it to a real `collateral_pledge:<id>` marker at disbursement (`finance.ts:998-1015`) and clears `credit_<id>_` funds keys once (`:1016-1019`).
-- **Defect:** neither path validates that `collateralId` resolves to a real asset ([PLEDGE-01]). No `collateral_value:` funds key is created by the pending path, so headroom is not minted, but a phantom pledge marker is persisted.
+`eligibleCollateralCents` sums those buckets, and `collateralAdvanceCents` applies the 60% `ADVANCE_RATE_PCT`. This is the state-derived source for `borrowingBaseFromState`.
 
-## Duplicate pledges / releases and lien-sale parity
+The design note that `M-43-1` (livestock and insured-crop collateral missing) does not reproduce is supported: both buckets are present and source-derived. **Source-verified.**
 
-- `recordCollateralPledge` returns a copy when already pledged (`lender.ts:644-647`); `recordLienRelease` requires an existing pledge and a posted payoff and is idempotent (`:794-816`). The handlers re-emit notices on repeat ([IDEM-01]).
-- All-outlet lien parity is source-verified: `lienSaleGuard`/`lienSaleStatusForLot` are consumed by spot, specialty, market channels, elevator/logistics, machinery, machinery-auction, structures, leases, manure/bulk-lot, perennial, co-op/marketing-contract, animal/fish and power-export paths (callers listed in `tools/registry/markets.ts:208,764,1006`, `markets-tool-sell-spot.ts:233`, `markets-specialty.ts:947`, `market-channels.ts:715,766,818,1010`, `logistics.ts:1484`, `machinery.ts:1489`, `machinery-auction.ts:192,456`, `structures.ts:230`, `leases.ts:1059`, `manure.ts:90`, `perennial-blocks.ts:1182,1353`, `diversification.ts:82-120`, `crop-animal-expansion.ts:672`, `animal-enterprises.ts:1559`, `market-system.ts:1561`, `marketing-contracts.ts:1187`). The shared decision derives the `enablingTool` (`pay_off_lien` until payoff, then `release_lien`) in `lienSaleDecision` (`lender.ts:856-871`), so the badge and refusal cannot disagree.
-- `LIEN_LOCK_MODE` stays `memo_only` (`transaction-friction.ts:359-374`): default-settlement liens are memoed, explicitly pledged collateral is refused at the tool layer, unpledged lots are never blocked.
+### LCF-10 — Livestock pledge is advertised but unresolved
 
-## Recovery path
+`resolveCollateralValueCents` searches only `state.machinery.machines`, `state.structures`, and `state.inventory`. It has no livestock branch. `pledge_collateral`'s description promises "grain, equipment or livestock collateral", and `eligibleCollateralFromState` includes tagged herds in the borrowing base. A caller cannot explicitly pledge a herd by id; it gets `UNKNOWN_COLLATERAL`. This is a **Low** description/implementation mismatch, source-verified. It does not prevent the herd from contributing to the base, because the base reads it directly.
 
-`pledge_collateral` → (if need to sell) `pay_off_lien` (posts payoff artifact; free when operating principal is zero, `finance-credit.ts:1047-1065`) → `release_lien` → sale succeeds. Every refusal names the next enabling tool; no destructive rollback. Source-verified.
+### LCF-12 — Headline borrowing base hides pledged headroom
 
-Fixes & regressions: see [findings-and-fixes.md](findings-and-fixes.md) for PLEDGE-01, IDEM-01.
+After a pledge, `eligibleCollateralFromState` excludes a pledged lot from the unpledged grain bucket. `borrow_operating_line` compensates by adding `pledgedCollateralHeadroomCents`, but `get_lender_status` reports only the unpledged `borrowingBaseCents`, and its `lineLimit` is computed from that unpledged base. The readout does list `pledgedCollateral`, but it does not publish a combined "effective draw ceiling" field. This is a **Low** observability defect, source-verified, and can mislead an agent into thinking a pledge reduced its borrowing capacity.
+
+### Warehouse-receipt scope
+
+`recordWarehouseReceipt` validates only that the lot id exists. `resolveCollateralValueCents` then accepts any lot with a receipt whose outlet decision permits it, including non-grain products such as hay, oilseed, or processed goods. The tool description promises a stored grain lot. The identified gate is late and broad, rather than grain-specific. This is a **Low** collateral-scope drift; the next proposed fix is to require a grain product and a valid storage location before stamping a receipt.
+
+## Pledged-sale gates
+
+The single departure query is `src/farmbench/engine/lender.ts#lienSaleStatusForLot`, which composes `lienSaleGuard` and `hasLienPayoff`/`hasLienRelease` into `{ pledged, payoffReady, releaseRequired, saleBlocked, code, enablingTool }`. Source inspection confirms the following outlets call a lien guard or the settlement guard:
+
+- spot, direct, contract, elevator, specialty, and market-channel sales (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `markets-tool-sell-spot.ts`, `markets-specialty.ts`, `market-channels.ts`, `logistics.ts#logisticsToolEntries`);
+- livestock-product and fish outlets (`src/farmbench/engine/animal-enterprises.ts#fishLienSaleGuard`, `markets.ts` and `market-channels.ts`);
+- donations and forced-sale disposals (`src/farmbench/engine/community.ts#donationOutletDecision`, `src/farmbench/tools/registry/community.ts#donate`, `market-channels.ts`);
+- structures and machinery sales/auctions (`structures.ts`, `machinery.ts`, `machinery-auction.ts`, `diversification.ts`);
+- leased/land sale paths and post-harvest / value-added outlets (`leases.ts`, `postharvest.ts`, `value-added-processing.ts`, `perennial-blocks.ts`).
+
+The shared tool-layer guard is `src/farmbench/tools/settlement-guard.ts#lotSettlementGuard`, which checks food safety, graded-lot state, byproduct status, and the lien before booking a payment. This is **source-verified**; no outlet was found that consumes a pledged lot without a lien check.
+
+## Gate assessment
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | Pledge, release, payoff, receipt, and borrow tools have reachable finance entries; schema keys support core arguments. |
+| Reachable | Partial | Stock, cash, and phase conditions surface enabling tools; livestock cannot be explicitly pledged because no resolver branch exists. |
+| Executed | Pass | Dispatcher routes to real handlers; callers can mutate state; handler errors are structured. |
+| Effective | Pass for grain/equipment/structure | Value is asset-derived; pledge/payoff/release changes headroom and the lien release re-enters the unpledged base. |
+| Observable and recoverable | Partial | Lien refusal codes and `pay_off_lien`/`release_lien` hints are present; combined draw capacity and livestock pledge support are not. |
+| Settled and durable | Pass | Pledge, payoff, and release markers persist in `programsState`; derived funds rebuild from state; no duplicate cash posting on replay. |
+| Repeatable and economical | Partial | Repeat pledge/release paths are idempotent in the common case; no runtime probe was run and livestock support is absent. |
+
+## Evidence class
+
+All claims in this file are **source-verified**. No runtime probe was performed.

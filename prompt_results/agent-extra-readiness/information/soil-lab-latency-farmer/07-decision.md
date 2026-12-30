@@ -1,28 +1,98 @@
-# Stage 7 — Decision
+# Stage 7 — Decision use
 
-Question: does the credit change a real `fertilise_field` nitrogen rate?
+## Contract from the docs
 
-## Documented contract
+- `lat.md/precision-agronomy.md#Soil testing`: decision use remains advisory.
+  `get_corn_mrtn_n_rate_band` subtracts a completed, available test's credit
+  from the MRTN min/max (`adjustmentsApplied: ['soil_test_nitrate']`), and
+  `createFertilizerWorkOrder` reads the latest available test for its
+  corn-on-corn N recommendation and warns when a requested rate falls below
+  it, but does not override that rate; the agent remains responsible for rate
+  selection.
 
-`lat.md/precision-agronomy.md#Soil testing`: "Decision use remains advisory" — `get_corn_mrtn_n_rate_band` subtracts an available test's credit from the MRTN min/max with `adjustmentsApplied: ['soil_test_nitrate']`, `fieldWorkToolEntries` reports `appliedNitrateCreditKgHa`, and `createFertilizerWorkOrder` "warns when a requested N rate falls below it, but does not override that rate; the agent remains responsible for general rate selection."
+## Code path verified (live-caller chain)
 
-## Live caller chain
+- `get_corn_mrtn_n_rate_band` (`src/farmbench/tools/registry/observe.ts:761`)
+  filters `field.soilTests` by `soilTestResultAvailable`, computes
+  `nitrateCredit` with `soilTestNitrateCredit`, converts to lb/ac, and feeds
+  `authoritativeCreditedNRecommendation`
+  (`src/farmbench/engine/nutrient-recommendations.ts:463`) which subtracts the
+  applied credits from the MRTN band (`cornNitrogenRecommendation`, `:579`).
+- `fertilise_field` (`field-work.ts:596`) delegates to
+  `createFertilizerWorkOrder` (`registry-work-orders.ts:1406`). That function
+  reads the latest available test, derives the corn credit, and only appends a
+  `corn_underfed` warning when the caller-supplied rate is below the credited
+  recommendation (`:1694-1714`); it never changes `rateValue`.
+- The MRTN response reports `adjustmentsApplied`, `creditKinds`,
+  `nitrateCredit` and `limitation`.
 
-1. **`fertilise_field`** (`field-work.ts#fieldWorkToolEntries`, lines 586–603) delegates directly to `registry-work-orders.ts#createFertilizerWorkOrder`.
-2. `createFertilizerWorkOrder` picks `rateValue` from the caller's `rateLbPerAcre`/`rate_lb_ac`/`rateLbPerAc` or from a planned zone prescription (lines 1416–1450). It enforces only `fertilizerMaxRateLbPerAcre` (lines 1472–1488). Neither value is derived from the soil-test credit.
-3. The credit is read at lines 1608–1632 from the latest **available** test, decayed by `nitrateCreditDecay`, and passed to `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts` lines 463–483) at lines 1652–1660. The only consequence to the rate is a warning string `corn_underfed:rate_<r>_below_credited_rate_<rec>` pushed at lines 1662–1666 and surfaced in `warnings` at line 1845; `creditedNRecommendation` and `decayedNitrateCreditLbPerAcre` are returned as data at lines 1906–1916.
-4. Independently, `observe.ts#get_corn_mrtn_n_rate_band` (lines 759–811) filters available tests, converts the credit to lb/ac, and subtracts it from both band ends (`adjustedMinimumRateLbNPerAcre` / `adjustedMaximumRateLbNPerAcre`), publishing `adjustmentsApplied: ['soil_test_nitrate']` (line 813), `nitrateCredit` (lines 845–862) and `rateLbNPerAcre` (line 842).
-5. The settled credit also changes real state: `soil-test.ts#settleSoilTestNitrateCredits` → `applyNutrientFlux` (lines 557–563) raises `field.soil.nitrateNitrogenKgHa`, which downstream crop uptake and nitrogen-stress/burn checks read.
+## What works (seed 1 runtime evidence)
 
-## What works (source-verified)
+`probes/probe-03-credit-decision.seed1.out`:
 
-- The credit is decision-relevant in three observable ways: it moves the MRTN band, it produces a concrete under-application warning on the N work order, and it changes the real soil-N pool. Both readouts share `authoritativeCreditedNRecommendation`, so the advisory rate and the order warning cannot diverge.
-- The warning is a real state-derived result code/string, not a no-op; the rate ceiling is enforced on the actual applied rate.
+- Before the result is available (and while pending):
+  `minimumRateLbNPerAcre: 167`, `maximumRateLbNPerAcre: 200`,
+  `adjustmentsApplied: ['organic_matter']`,
+  `nitrateCredit: { available: false, reason: 'no_valid_completed_nitrate_test' }`.
+- After availability (day 3, no crop):
+  `baseMinimumRateLbNPerAcre: 185`, `baseMaximumRateLbNPerAcre: 218`,
+  `minimumRateLbNPerAcre: 124.5434318375`,
+  `maximumRateLbNPerAcre: 157.5434318375`,
+  `adjustmentsApplied: ['soil_test_nitrate', 'organic_matter']`,
+  `nitrateCredit: { available: true, measuredKgHa: 47.5875, lbPerAcre:
+  42.4565681625, ageDays: 2 }`.
+- So the available test does change the decision readout: the band drops by
+  the nitrate credit (plus the already-applied organic-matter credit) only
+  after availability. Before availability the band is unchanged.
+- `get_soil_report` also exposes `appliedNitrateCreditKgHa` on the test result
+  (`field-work.ts:1393`) and the credited rate is labelled advisory.
 
 ## What is broken or missing
 
-- **F4 (MEDIUM) — the credit never changes the actual `fertilise_field` nitrogen rate.** The applied rate remains the caller's or prescription's value (`registry-work-orders.ts` lines 1416–1450); the credit only informs advice and a warning (lines 1662–1666, 1845, 1906–1916). An agent that submits a soil test but never reads `get_corn_mrtn_n_rate_band` or the work-order warning applies the same N as if no test had been taken. Under the prompt's rule that an "advisory-only record" is a finding, stage 7 is a partial fail even though the docs declare the behavior intentional.
-  - Fix: make the credited recommendation the default `rateValue` when no explicit `rateLbPerAcre` and no prescription exists (still agent-overridable with an explicit rate), and/or add a `nitrateCreditAppliedLbPerAcre` field to the work-order result that is actually deducted from the booked rate. Keep the existing `RATE_ABOVE_MAX` guard.
-- No separate lime-rate defect was audited; lime prescriptions are out of scope unless a nitrate credit changes them, which source shows it does not.
+### A. The credit never changes the rate that `fertilise_field` books (Medium, by design per docs)
 
-No runtime probe was run; conclusions are source-verified.
+The prompt asks whether the credit changes a real `fertilise_field` nitrogen
+rate. It does not. `createFertilizerWorkOrder` computes the credited
+recommendation but `rateValue` comes from `input.rate_lb_ac` (or a planned
+variable-rate prescription). The credit only appears in:
+- the advisory MRTN band (`get_corn_mrtn_n_rate_band`), and
+- a `corn_underfed:rate_<x>_below_credited_rate_<y>` warning for a planted corn
+  crop whose previous crop is corn/soybean/alfalfa
+  (`registry-work-orders.ts:1694-1714`).
+
+Before planting, or for any other crop/rotation, no warning fires and the
+credit has zero effect on the booked rate. This is the "advisory seam" the
+prompt asks us to test, and it is real: an agent can ignore the band and book
+the same N rate with or without the test.
+
+**Fix (if the benchmark wants the credit to bind):** in
+`createFertilizerWorkOrder`, when `productId === 'fertilizer-n'` and the
+caller omits a rate, default to the credited recommendation (and echo
+`creditedRateLbNPerAcre`), or reject rates below the credited minimum with a
+structured reason. If advisory-only is intentional, move the MRTN band into the
+`fertilise_field` response so an agent that never calls the separate read still
+sees the credit before booking.
+
+### B. The corn warning requires a planted crop and known previous crop (Low)
+
+The warning block at `registry-work-orders.ts:1694` requires
+`currentCropId === 'corn' || 'corn_early'` and
+`recommendationPreviousCrop` in `{corn, soybean, alfalfa}`. A pre-plant
+fertilizer booking (the common case for this lens) never triggers it, even
+when the caller books a rate far below the credited MRTN minimum.
+
+**Fix:** emit the credit and any under-application warning for
+`fertilizer-n` regardless of whether a crop stand exists, using the previous
+crop / field history when available.
+
+### C. `fertilise_field` rejects the camelCase rate alias (Low)
+
+During the runtime probe, `fertilise_field` with `rateLbPerAcre: 100` returned
+`VALIDATION_ERROR` ("must have required property 'rate_lb_ac'"); the schema
+requires the snake_case spelling while the handler reads all aliases. The tool
+description does say `rate_lb_ac`, so this is consistent with the docs but is a
+paper cut for agents that infer camelCase (compare `soil_test` which accepts
+both).
+
+**Fix:** include `rateLbPerAcre`/`ratePerAcre` in the `fertilise_field`
+`inputSchema` (or rely on the standard alias expansion).

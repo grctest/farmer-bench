@@ -1,69 +1,102 @@
-# Verification — ecosystem-credit stacking farmer
+# Verification
 
-## Evidence discipline
+Re-derived source-first on 2026-12-28 for
+`prompts/scenario-prompts/101-ecosystem-credit-stacking-farmer.md`.
 
-- **source-verified** — every finding in this report was derived from current `src/farmbench` files and current `lat.md/` docs read in this session. Symbols were located with `grep`/direct reads; line numbers are current-source leads and are not treated as immutable.
-- **committed-artifact** — `catalog/data/ecosystem-markets/programs.json` and `tools/input-schema-fallbacks.json` were read as dated committed data. They prove what is committed, not that today's runtime behaves identically.
-- **runtime-probed** — **none.** No test command, check chain, CI gate, live model/provider call, or fixed-seed dispatcher probe was run. Per the operator constraint, the optional fixed-seed public-dispatcher probe was **skipped**; runtime behaviour was not re-probed. A source-derived impossibility or wiring gap can be proven statically, but no claim that a dispatcher path succeeds is made.
-- **historical** — prior reports (`prompt_results/agent-readiness-v6/certified-organic-ecosystem-farmer`, `prompt_results/agent-environmental-readiness-v2/ecosystem-credit-integrity-farmer`) were consulted only after source findings were formed, and only to align finding IDs/labels. No prior report establishes current status.
+## Fixed run parameters recorded for any future probe
 
-Selected run context (recorded before evidence): seed **3**, standard/default ruleset, default opening (fields + machinery, no livestock/apiary, no ecosystem records), horizon **365 days / 4 phases / 1,460 ticks**. No profitability claim is made from these; source arithmetic prices credits but does not prove a profitable season.
+| Parameter | Value |
+|---|---|
+| Seed | `ecosystem-credit-stacking-20261228` |
+| Ruleset | `standard` difficulty, `full` observability (default run-modes) |
+| Opening scenario | default `createRun` opening farm: 1 field `F-001` (40 ac), 10,000,000 starting cash, no ecosystem seam |
+| Horizon | 365 days (year 0, days 1–365) |
+| Runtime probe | **not run** — no operator authorization for a fixed-seed dispatcher probe |
 
-## Gate verdicts by stage
+Opening-state values were read from the engine constructor (`createRun`), not
+from a dispatcher probe; they are `source-verified`, not `runtime-probed`.
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-|---|---|---|---|---|---|---|---|
-| 1 Practice mapping | pass | pass | pass | pass (latent EC-04) | partial (no mapping in observation) | pass | pass |
-| 2 Evidence authority | pass | pass | pass | partial (EC-02) | partial (no evidence count) | pass | partial (year reuse possible) |
-| 3 Single payment | pass | pass | pass | partial (EC-05) | pass | pass | pass |
-| 4 Permanence & NAV | pass | pass | partial (voluntary only, EC-03) | partial (EC-03) | pass | pass | pass |
-| 5 Reachability | pass | pass | pass | partial (EC-01) | partial (EC-06, EC-07) | pass | pass |
+## Evidence classes used
 
-Technical support exists for every stage; the repeated-season path is year-keyed and does not carry payment forward. **Economic viability was not re-probed** and is not asserted.
+- `source-verified` — read from the current `src/` tree at the cited symbols.
+- `committed-artifact` — tests/scenarios/JSON committed in the tree; used only
+  as intent evidence, never as proof today's dispatcher still behaves that way.
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit text only.
 
-## Symbol and caller coverage (source-verified)
+## Source symbol anchors
 
-| Named symbol from the prompt | Defined at | Live caller(s) found | Status |
-|---|---|---|---|
-| `ecosystemPracticeEligible` | `ecosystem-markets.ts:143` | `ecosystemEnrollmentRecord:191` | wired |
-| `ecosystemEvidenceValid` | `ecosystem-markets.ts:237` | `verifyEcosystemCredits:488`, `verifyEcosystemCreditsForYear:558`, `verifyEcosystemCreditsFromState:657` | wired |
-| `verifyEcosystemCreditsForYear` | `ecosystem-markets.ts:535` | `verifyEcosystemCreditsFromState:716` | wired |
-| `verifyEcosystemCreditsFromState` | `ecosystem-markets.ts:633` | `verify_ecosystem_credits` (`advanced-systems.ts:2258`), scripted runner (historical lead, not re-verified) | wired |
-| `ecosystemCreditPaymentCents` | `ecosystem-markets.ts:931` | `verifyEcosystemCredits:512`, `verifyEcosystemCreditsForYear:621`, `ecosystemSettlementCents:421`, `ecosystemNavCents:948`, `ecosystemPermanenceClawback:967,984` | wired |
-| `ecosystemCreditsNavCents` | `ecosystem-markets.ts:747` | `scoring.ts:20,283` | wired |
-| `programsToolEntries` | `tools/registry/programs.ts` | `enroll_ecosystem_market_season` (24.4), `cancel_ecosystem_enrollment` (24.5) | wired; verify lives in `advancedSystemsToolEntries` (124) |
-| `ecosystemPermanenceClawback` | `ecosystem-markets.ts:954` | cancel handler + pending preview only; **no Night caller** | EC-03 |
-| `expireEcosystemRecordsForState` | `ecosystem-markets.ts:834` | `compliance.ts:321` (Night) | wired |
-| `advanceFinancialLifecycles` ecosystem block | `financial-lifecycle.ts:246-315` | `finance-system.ts:160` → `finance/lifecycle-night.ts:34` (Night) | EC-05 (second authority) |
-| `ecosystemStackingConflict` / `ecosystemEnrollmentDuplicate` | `ecosystem-markets.ts:324 / 338` | `programs.ts:1606 / 1588`, `verifyEcosystemCreditsFromState:680`; **not** `advanced-systems.ts#enrollEcosystemTool` | EC-01 |
-| `requiredActionsForPractice` | `ecosystem-markets.ts:266` | `ecosystemFieldPracticeEligible:303` | EC-04 (fail-open fallback) |
-| `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` | `catalog/ecosystem-markets.ts:20` | `requiredActionsForPractice:270` | wired (three distinct sets) |
-| `ecosystemSettlementOnceKey` | `ecosystem-markets.ts:457` | explicit settle, both Night passes, `ecosystemCreditsNavCents` | wired |
-| `assertEcosystemMarkets` | `state/invariants-advanced-systems.ts:1009` | called at `:319` | wired |
+| Anchor | File present | Symbol present | Exported | Callers (beyond declaration) |
+|---|---|---|---|---|
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible` | yes | yes | yes | `ecosystemEnrollmentRecord` |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEvidenceValid` | yes | yes | yes | `verifyEcosystemCredits`, `verifyEcosystemCreditsForYear`, `verifyEcosystemCreditsFromState` |
+| `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` | yes | yes | yes | `verifyEcosystemCreditsFromState` |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents` | yes | yes | yes | settlement, NAV, clawback, `verifyEcosystemCredits` |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditsNavCents` | yes | yes | yes | `scoring.ts#defaultEcosystemCreditsCents` |
+| `src/farmbench/tools/registry/programs.ts#programsToolEntries` | yes | yes | yes | `registry.ts` ordered tool list |
+| `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` | yes | yes | yes | `certifications.ts#certificationPracticeReady` (line 532) |
+| `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | yes | yes | yes | `certifications.ts` spray-buffer check (line 409) |
 
-## Checks performed and results
+## Tool registration and exported schema (exact)
 
-1. **Registration uniqueness** — `grep` for each ecosystem tool name across `src/farmbench`; each appears in exactly one registry file. `TOOL_BY_NAME` throws on duplicates at construction (`tools/registry.ts`), so no shadow registration.
-2. **Provider visibility / availability** — `providerVisibleTools()` (`tools/registry.ts:968`) filters only `placeholder`/`agentSafe`; none of the ecosystem tools set them. `availableToolsForState` (L1054) applies `prerequisite`/`available`/domain gates; none declared on these tools; `ecosystem_markets` is not in `activeDomains` (`active-domains.ts:11-35`). No hidden-state prerequisite found.
-3. **Schema admittance** — `verify_ecosystem_credits` has a hand-written closed schema (`advanced-systems.ts:2204-2215`) that excludes `practiceVerified`; `recordId` is present in the committed arg-key table for settle/cancel (`tools/input-schema-fallbacks.json`) — older missing-`recordId` finding resolved.
-4. **State-bound evidence** — confirmed `ecosystemEvidenceValid` with `state` matches against persisted `operationsLog` rows and field acreage (`ecosystem-markets.ts:250-262`); hand-built flags/actions are rejected. The year dimension is not checked (EC-02).
-5. **Single settlement** — `postLedgerEntry` refuses a repeated once-key (`ledger.ts:169-174`); all three payment paths post under `ecosystemSettlementOnceKey`. NAV filters the same key (`ecosystem-markets.ts:751-757`). No money-mint path found in source.
-6. **Year boundaries** — guards key on `startedYearIndex === clock.yearIndex` and settlement key includes the year, so a second season re-enrolls without carrying payment forward. The annual tool's catalog 3–5 year term places auto-settlement beyond a 365-day horizon; the short-term tool (1 year) and explicit settle are the in-season path.
-7. **Guard paths fail safely** — every rejection returns the unchanged state (`state` not spread) with a specific code; no harness-crash path located in the audited helpers.
+Checked through `TOOL_REGISTRY`, `providerVisibleTools()` and
+`exportToolSchemas()` (all `source-verified`):
 
-## Scope guardrails confirmation
+| Tool | Domain | Action | Phase | Registry / visible entries | Canonical exported args that matter | Handler-read args |
+|---|---|---|---|---|---|---|
+| `get_ecosystem_markets` | `ecosystem_markets` | `get_status` | `*` (readOnly) | 1 / 1 | none | none |
+| `enroll_ecosystem_market` | `ecosystem_markets` | `enroll` | `*` | 1 / 1 | `program_id`, `field_id`, `crop_id`, `practice`, `acres`, `logged_actions`, `recordId`, `measurementUncertaintyPct` | `programId`, `fieldId`, `cropId`, `practice`, `acres`, `recordId`, `measurementUncertaintyPct`, `loggedActions` |
+| `verify_ecosystem_credits` | `ecosystem_markets` | `verify` | `*` | 1 / 1 | `recordId` (required), `field_id`, `loggedActions`, `practice` | `recordId`, `fieldId`, `loggedActions`, `practice` |
+| `settle_ecosystem_credits` | `ecosystem_markets` | `settle` | `*` | 1 / 1 | `record_id` | `recordId`/`record_id` |
+| `enroll_ecosystem_market_season` | `programs` | `enroll_ecosystem_market_season` | `M/A/E` | 1 / 1 | `programId`, `field_id`, `crop_id`, `practice`, `acres`, `recordId`, `measurementUncertaintyPct` | same |
+| `cancel_ecosystem_enrollment` | `programs` | `cancel_ecosystem_enrollment` | `M/A/E` | 1 / 1 | `record_id`, `programId`, `reversal_pct` | `recordId`/`record_id`, `reversalPct` |
 
-- Farmer home life and post-death succession planning: not audited.
-- Unrelated tech trees: not audited except where these credit tools directly depend on them (CRP/program conflict, operations log, scoring NAV).
-- Hired labour/contractors: treated only as capacity inputs; no management-simulation audit.
-- No source, test, catalog, config or `lat.md/` file was modified. Only files under `prompt_results/agent-readiness-v6/ecosystem-credit-stacking-farmer/` were written.
+No ecosystem tool has an `available` predicate or a `prerequisite` domain, so
+`availableToolsForState` admits them whenever the phase matches and the tool
+is agent-admitted (`src/farmbench/tools/registry.ts:1092`). All six are
+provider-visible exactly once (verified via `TOOL_REGISTRY` / `providerVisibleTools`).
 
-## What this verification cannot establish
+## Dispatcher path (source-verified)
 
-- That a fixed-seed 365-day dispatcher run reaches terminal state: **not re-probed**.
-- That the strategy is profitable on seed 3 (or any seed): no runtime/economic measurement.
-- That committed reference artifacts reflect today's engine: they are dated evidence only; this audit did not run `reference:check` or regenerate artifacts.
+`invokeToolCore` (`runner/dispatcher.ts:1124`) → `normalizeToolArgKeys`
+(`tools/registry-types.ts:354`) → `validateToolArgs`
+(`runner/tool-validation.ts:252`, Ajv against `validationInputSchema`, closed
+`additionalProperties:false`) → tool `invoke(state,args,context)`.
 
-## Reproducibility of this audit
+`enroll_ecosystem_market`, `enroll_ecosystem_market_season`,
+`verify_ecosystem_credits`, `settle_ecosystem_credits` and
+`cancel_ecosystem_enrollment` all carry a generated closed schema, so exported
+arguments are normalized snake→camel by `TOOL_ARG_ALIASES` (`field_id`,
+`crop_id`, `program_id`). Two exported canonical keys (`reversal_pct`,
+`logged_actions`) are not in that alias table and are not read by the handlers
+(see F6).
 
-All findings are reproducible by reading the exact symbols listed above in the current tree; each stage doc carries an evidence matrix with the public tool/schema, registration predicate, handler, mutation, Night caller, persisted state/invariant, observation, ledger/NAV and exact source symbol. Severity ranking, exact fixes and positive/negative regression scenarios are in `findings-and-fixes.md`.
+## Resolved / re-derived items from the implementation notes
+
+| Note item | Current source result | Evidence |
+|---|---|---|
+| Annual enrollment skips duplicate/stacking guards | **Resolved** — `enroll_ecosystem_market` calls `ecosystemEnrollmentGuards` at `advanced-systems.ts:2186`; `enroll_ecosystem_market_season` calls it at `programs.ts:1591` | source-verified |
+| `requiredActionsForPractice` fallback maps unknown practices to `['plant']` | **Resolved** — current function returns `[]` for unknown, keyword rules only for `spray`/`spray`/`ipm`/`harvest` (`ecosystem-markets.ts:309`) | source-verified |
+| Live verify binds caller `fieldId`/`loggedActions`/`practice` to ops-log rows | **Resolved** — `verifyEcosystemCreditsFromState` calls `ecosystemEvidenceValid(evidence, record, state)` (`ecosystem-markets.ts:786`) | source-verified |
+| `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` maps 3 practices to distinct action sets | **Partial** — practices are distinct and `nutrient_management` differs, but `cover_crop` and `habitat_strip` both map to `['plant']` (F8); one action cannot claim all three because `ecosystemEnrollmentGuards` blocks a second active field-year record | source-verified |
+| Practice evidence is not year-bound | **Still open** at `ecosystemFieldPracticeEligible` (no year filter) and `corroboratedPracticeAction` (checks entry year, not work-order completion) — F1 | source-verified |
+| Annual enrollment duplicate/stacking guards | **Resolved** (see above) | source-verified |
+| `certificationHabitatWorkRecorded` / `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | Present; used by certification practice gate and spray buffer check; out of the credit loop scope | source-verified |
+
+## lat.md references checked
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` | yes |
+| `lat.md/marketing-channels.md#Ecosystem markets` | yes |
+| `lat.md/compliance-trade.md#Finance, certification and program authority` | yes |
+| `lat.md/enterprise-economics.md#Ancillary income` | yes |
+| `lat.md/lat.md` | yes |
+
+## Summary
+
+- Source anchors checked: 8; missing: 0; zero-caller: 0.
+- Public ecosystem tools registered: 6; each exposes exactly one registry entry.
+- Runtime dispatcher probe: not performed (no authorization).
+- Overall: source-verified wiring complete for all five stages; 5 Medium and 5 Low
+  findings remain open. See [findings-and-fixes.md](findings-and-fixes.md).

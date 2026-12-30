@@ -1,120 +1,47 @@
-# Stage 3 - Policy identity
+# 03 — Policy identity: does the hash bind the version and both haircut tables?
 
-Does `SCORING_POLICY_HASH` already bind both haircut tables and
-`SCORING_POLICY_VERSION`, and does anything consume it?
+## Contract
 
-## The definition
+[[lat.md/provenance-integrity.md#Canonical hashing]] states `SCORING_POLICY_HASH` covers `farmbench-scoring-v4`, both haircut tables, the outcome→basis rule, and the quality-basis constants. [[lat.md/scoring.md#NAV and outcomes]] notes `SCORING_POLICY_VERSION` was bumped to v4 for the mark-to-market and refused-lot changes.
 
-`src/farmbench/engine/scoring.ts` 1110-1132:
+## Source trace
 
-```ts
-export const SCORING_POLICY_VERSION = 'farmbench-scoring-v3';
+`src/farmbench/engine/scoring.ts#SCORING_POLICY_HASH` is a `canonicalHash({...})` over:
 
-export const SCORING_POLICY_HASH = canonicalHash({
-  version: SCORING_POLICY_VERSION,
-  forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS,
-  holdingHaircuts: RAW_HAIRCUTS,
-  outcomeBasis: { completed: 'holding', other: 'forced' },
-  qualityBasis: {
-    soilCentsPerAcre: SOIL_QUALITY_CENTS_PER_ACRE,
-    standingCentsPerPoint: STANDING_CENTS_PER_POINT,
-    honeyGradeBookCents: HONEY_GRADE_BOOK_CENTS,
-  },
-});
-```
+- `version: SCORING_POLICY_VERSION` (`farmbench-scoring-v4`)
+- `forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS` (21 buckets; `inventory: 0.85`, `machinery: 0.75`, `structures: 0.5`, `land: 0.9`, `growing: 0.85`, ...)
+- `holdingHaircuts: RAW_HAIRCUTS` (private; every bucket at 1)
+- `outcomeBasis: { completed: 'holding', other: 'forced' }`
+- `qualityBasis: { soilCentsPerAcre, standingCentsPerPoint, honeyGradeBookCents }`
 
-`canonicalHash` (`src/farmbench/core/canonical.ts` 54-70) prefixes
-`farmbench-canonical-json-v1\0` and SHA-256 hashes the canonical JSON, so key
-order and locale cannot change the digest.
+Live callers of `SCORING_POLICY_HASH`:
 
-## What is inside
+| Caller | Use |
+|---|---|
+| `src/farmbench/season/attempt.ts` | `buildAttemptProvenance` → `scoringHash` in every attempt provenance |
+| `src/farmbench/runner/results.ts` | `portableProvenanceFields`, `validateRunResultRecord` context |
+| `src/farmbench/validity/production-verifiers.ts` | `recomputeCommittedScoringHash` for V1 |
+| `src/_elysia/app/src/sessions/observation.ts` | game client finance desk `scoringPolicy` |
 
-| Input | Defined at | Consumed by scoring |
-|---|---|---|
-| `SCORING_POLICY_VERSION` | scoring.ts:1111 | no (only the hash) |
-| `FORCED_LIQUIDATION_HAIRCUTS` | scoring.ts:1054-1080 | yes: `forcedLiquidationBreakdown` (1370-1376), `terminalNavAssessment` (1657-1679), `forcedWindowDeadline` (1863-1866) |
-| `RAW_HAIRCUTS` | scoring.ts:1086-1108 | yes: `computeNav` (1032-1038) |
-| `outcomeBasis` | scoring.ts:1126 | **no reader anywhere** |
-| `SOIL_QUALITY_CENTS_PER_ACRE` | scoring.ts:406 | yes: `environmentalQualityBreakdown` (625) |
-| `STANDING_CENTS_PER_POINT` | scoring.ts:414 | yes: 651, 659 |
-| `HONEY_GRADE_BOOK_CENTS` | scoring.ts:416 | yes: 667 |
+Live callers of `SCORING_POLICY_VERSION`: the hash itself, plus the web-observation block. `FORCED_LIQUIDATION_HAIRCUTS` is consumed by `scoreFarmRun`/`forcedLiquidationNav` through `navCore(state, FORCED_LIQUIDATION_HAIRCUTS, ...)`. `scoreFarmRun` itself does not import the hash; it consumes the same constant tables the hash is built from, and the hash travels in provenance at attempt boundary. That is the intended split: rules are constants, identity is derived from those constants.
 
-The `FORCED_LIQUIDATION_HAIRCUTS` table is complete for the `NavHaircutBucket`
-union because `RAW_HAIRCUTS` is typed `Record<NavHaircutBucket, number>` and the
-union is `keyof typeof FORCED_LIQUIDATION_HAIRCUTS`, so adding a bucket to one
-table is a type error until the other matches.
+## Runtime verification (`probe-01-orientation.seed1.ts`, `probe-04-version-binding.seed1.ts`)
 
-## What is outside but changes the score
-
-- `RESIDUE_NAV_PASS_CREDIT_CENTS` (557), `RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS`
-  (559), `RESIDUE_NAV_BUCKET_CAP_CENTS` (561) - read by
-  `environmentalQualityBreakdown`.
-- `LIQUIDATION_WINDOW_DAYS` (1588) and `DEFERRED_SALE_SETTLEMENT_RISK_PCT`
-  (1591) - drive `terminalSettlementPayout` (1702-1759), which
-  `src/farmbench/season/attempt.ts#terminalSettlementPosting` consumes on the
-  forced basis.
-- `SOIL_N_REFERENCE_KG_HA` / `SOIL_P_REFERENCE_KG_HA` / `SOIL_K_REFERENCE_KG_HA`
-  (408-410) and `NEUTRAL_STANDING_POINTS` (412) - soil/standing buckets.
-- `WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE` (346).
-- `src/farmbench/engine/competitor-arena.ts#NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY`,
-  consumed at scoring.ts:1264 in `npcCapacityNavAdjustmentCents`.
-- `src/farmbench/engine/crop-valuation.ts#PROVISIONAL_HARVEST_COST_RATE` (10),
-  consumed by `src/farmbench/engine/crop-zones.ts` (471) and
-  `src/farmbench/engine/crop-completion.ts` (1170) to derive net crop price,
-  which feeds zone and field crop valuation in NAV.
-- `PROVISIONAL_GROWING_CROP_HAIRCUT` (crop-valuation.ts:18) - see SP-14.
-
-## Live callers of the hash
-
-1. `src/farmbench/runner/results.ts#portableProvenanceFields` (691-715, line
-   712) - hashed into the portable seal.
-2. `src/farmbench/season/attempt.ts#attemptRunConfigIdentity` (84-112, line
-   110) - stored on every attempt manifest; resume compares it
-   (`src/farmbench/season/orchestration.ts` 249-262).
-3. `src/farmbench/season/attempt.ts#buildAttemptProvenance` (368-425, line
-   382) - sealed into every publication card.
-4. `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`
-   (120, 147) - `recomputeCommittedScoringHash` for V1.
-
-So the hash is live. The question is what the callers prove.
+- Reconstructed the exact policy input from the exported constants (`FORCED_LIQUIDATION_HAIRCUTS`, `SCORING_POLICY_VERSION`, `SOIL_QUALITY_CENTS_PER_ACRE`, plus holding=1 map) and recomputed `canonicalHash(policyInput)`.
+- `hashMatchesReconstruction = true`: live hash is `17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb` for both the constant and the reconstruction.
+- Sensitivity: changing `version` to `farmbench-scoring-v5` changes the hash (`de649427...`); changing `forcedHaircuts.inventory` to 0.8 changes the hash; changing `holdingHaircuts.inventory` to 0.95 changes the hash.
+- No source constant was edited to produce these results; the changed inputs are local objects.
 
 ## What works
 
-- Both haircut tables and the version are in the digest, so editing a haircut
-  changes `SCORING_POLICY_HASH` (the hash is computed at module load from the
-  table).
-- A resumed season refuses a changed `scoringHash`
-  (`orchestration.ts` 256-261), which is a real blocking behavior.
-- `portableProvenanceHash` always stamps the live hash, so the portable seal
-  is anchored to the current policy.
+- The identity is not cosmetic: it is a real, reproducible SHA-256 over the live policy inputs, and both haircut tables are inside it.
+- A version bump changes the identity without any separate knob.
 
-## What is broken or missing
+## Defect
 
-- **SP-05 (Medium)**: the hash covers a subset, while `lat.md/architecture.md`
-  (line 41) says it pins "every score-affecting policy input" and
-  `lat.md/provenance-integrity.md` (line 15) says "any policy edit invalidates
-  provenance". Neither is true for the constants listed above.
-- **SP-04 (Medium)**: `outcomeBasis` is stored but never read; the basis rule
-  lives as literals in `scoreFarmRun` and five other sites.
-- **SP-14 (Low)**: `FORCED_LIQUIDATION_HAIRCUTS.growing` is
-  `PROVISIONAL_GROWING_CROP_HAIRCUT` imported from `crop-valuation.ts`. The
-  comment there claims scoring owns the value and this is only a legacy alias,
-  but the dependency points the other way. Editing the "alias" changes the
-  scored liquidation basis.
-- `SCORING_POLICY_VERSION` has no reader outside the hash, so no report or
-  tool can say which named policy a digest represents.
+- The agent tool surface does not expose this identity (see 01-orientation.md). Only the web game client renders it.
 
-## Fixes
+## Fix
 
-1. Define one exported `SCORING_POLICY_INPUTS` object holding every
-   score-affecting constant (including the ones above), and compute
-   `SCORING_POLICY_HASH = canonicalHash({ version, ...SCORING_POLICY_INPUTS })`.
-   That makes the documented claim true by construction.
-2. Use the same object at runtime for the basis rule (`SP-04` fix), so hash and
-   behavior cannot diverge.
-3. Move `PROVISIONAL_GROWING_CROP_HAIRCUT` into the scoring policy and import
-   it into `crop-valuation.ts` as the alias (or delete the alias and update its
-   importers).
-4. Add a guard that fails when a new exported numeric constant in
-   `engine/scoring.ts` (or the pricing modules it calls) is not in the policy
-   object.
+- Surface `{ version, hash, forcedHaircuts, outcomeBasis }` in `get_observation` and `get_nav_breakdown`.
+

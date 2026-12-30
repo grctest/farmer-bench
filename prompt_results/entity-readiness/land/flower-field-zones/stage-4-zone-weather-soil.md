@@ -1,40 +1,43 @@
 # Stage 4 — Zone weather, soil and trafficability
 
-**Verdict: Partially functional** (source-verified). Finding **FFZ-03 (High)** — per-zone weather does not exist; all zones of a field share one tMin/tMax, hail, pond and WFPS reading.
+**Verdict for this stage: Not functional (source-verified) for the per-zone requirement.**
 
-## Gates
+Per-zone weather does not exist: every zone on a field receives the same
+`tMinC`/`tMaxC`, frost floor, WFPS, pond depth and hail intensity from a single
+per-field `fieldWeather`. Trafficability is a single field-level flag, so a wet
+or frozen zone blocks every zone's cut. This is **FFZ-03 (High)**.
 
-| Gate | Result |
-|---|---|
-| Exposed | Field weather profile via `weather.ts#fieldWeatherProfileForField`/`microclimateForField`; zone soil water in `get_observation` per-zone block. |
-| Reachable | `setFieldMicroclimate` persists an optional field location; scenario `coherentMicroclimateIdentityEnabled` attaches an identity-based centroid — both field-scoped. |
-| Executed | `advanceZoneTick` applies frost/drown/hail/heat kill gates and thermal GDD per zone from the inputs the field-level caller supplies. |
-| Effective | Kill gates fail a zone (`stage:'failed'`, `standStatus:'failed'`) and flowering heat lowers grade through `FLOWERING_HEAT_RULES`; all zones of a field see the same weather inputs. |
-| Observable/recoverable | Per-zone `soilWaterMm`/`status` in `get_observation`; field `trafficable` gate returns `FIELD_NOT_TRAFFICABLE`. |
-| Settled/durable | Kill stamps persisted on zone stand; no per-zone weather seam to snapshot. |
-| Repeatable | Deterministic field-level weather; no zone-level draw exists. |
+## What exists
+
+| Requirement | Result | Evidence |
+|---|---|---|
+| Per-field weather profile | pass (field-level only) | `src/farmbench/engine/weather.ts#fieldWeatherProfileForField`, `#fieldWeather`; used in `src/farmbench/engine/agronomy.ts` ~line 2140 |
+| Per-zone weather inputs | **missing** | `agronomy.ts` ~2137–2200 calls `advanceAllZones(field.zones, { tMinC: localWeather.tMinC, tMaxC: localWeather.tMaxC, frostMinC, wfps: zoneWfps, pondDepthMm: zonePondMm, hailIntensity: zoneHailIntensity, ... })` — one reading for all zones |
+| Per-zone microclimate helper | declared but dead | `src/farmbench/engine/crop-zones.ts#microclimateForField` (line 1877) has zero callers in `src/` (FFZ-08) |
+| Per-zone hail | not present | `HAIL_EVENT_INTENSITY` (crop-zones.ts line 1857) is regional; `hailIntensityByField` is per field |
+| Per-zone WFPS | partial | `#dynamicWaterFilledPoreSpace` (line 1864) computes from a soil record, but `zoneWfps` is `wfpsByField.get(field.id)` (field-level) |
+| Per-zone soil water advanced | **missing** | `field.zoneSoils` is written only by `createFieldZones` and zone harvest nutrient settlement (`crop-zone-commit.ts` lines 1616, 1972); the daily water/ET flux writes `field.soil` only (FFZ-10) |
+| Per-zone trafficability | **missing** | `field.trafficable` is computed once from `field.soil` (`agronomy.ts` line 1500) and gates `createZonedHarvestWorkOrder` (`registry-work-order-harvest.ts` line 570) and `planHarvestFanout` has no trafficability parameter |
+| Per-zone differences reach the observation | **partial / gap** | `buildObservation` zone projection (observe.ts line 6166) includes `soilWaterMm` from `zone.soilWaterMm` (written by `water-rights.ts` VRI only) but no per-zone weather/hail/frost readout |
 
 ## Evidence matrix
 
-| Claim | Exact symbol | Class |
-|---|---|---|
-| Microclimate is field-only | `crop-zones.ts#microclimateForField` (1731–1740): explicit field profile or `{locationM: fieldLocationFromId(field.id)}`, no zone parameter | source-verified |
-| Live caller shares weather across zones | `agronomy.ts:2114–2164`: `localWeather.tMinC/tMaxC`, `wfpsByField.get(field.id)`, `pondDepthByField.get(field.id)`, `hailIntensityByField.get(field.id)`, field-level `gddScale` into `advanceAllZones` | source-verified |
-| WFPS from field soil | `crop-zones.ts#dynamicWaterFilledPoreSpace` (1718–1728) | source-verified |
-| Flower heat routed to calibrated rule | `#floweringHeatGroup` (1744–1780) maps both flower ids into `FLOWERING_HEAT_RULES` | source-verified |
-| Hail severity bands | `#HAIL_EVENT_INTENSITY` (1711–1715) low 0.45 / medium 0.7 / high 1 | source-verified |
-| Per-zone yield potential reaches rollup | `field-zones.ts#fieldZonesYieldFactor` (175–190) | source-verified |
-| Scalar rollup preserves raw zones | `field-zones.ts#rollupZoneScalars` (254–296) weighted means; `describeFieldZones` (528–565) keeps per-zone objects | source-verified |
+| Gate | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| Per-zone weather | no | n/a | no | no | no | no | no |
+| Per-zone trafficability | no | no | field-only | no | no | no | no |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `setFieldMicroclimate` (quotes registry) stores a field `locationM`; `get_field_status`/`get_observation` publish field weather and per-zone soil water.
-- **Registration/availability:** field weather reads phase `'*'`; microclimate setter in quotes group.
-- **Handler:** `weather.ts#weatherForField`/`#fieldWeatherProfileForField` resolve field weather; agronomy tick consumes it.
-- **Engine mutation:** `advanceZoneTick` evaluates `evaluateCropKillGates` with frostMin/wfps/pond/hail/heat inputs from the field-level caller; kills stamp the zone stand.
-- **Scheduler/Night:** agronomy tick calls `advanceAllZones` with identical weather for all zones; Night closing uses field-level soil fluxes.
-- **Persisted state/invariants:** zone `frostDamagePct`/`hailDamagePct`/`floweringHotDays` on stand; field `microclimate` profile optional.
-- **Observation/alert:** `buildObservation` per-zone soil water and status; field decision projection for trafficability.
-- **Ledger/NAV:** kill writes down zoned growing-crop value through `zoneGrowingLines`.
-- **Exact source symbols:** `crop-zones.ts#microclimateForField/#dynamicWaterFilledPoreSpace/#floweringHeatGroup/#HAIL_EVENT_INTENSITY`; `agronomy.ts` zone-advance call; `field-zones.ts#fieldZonesYieldFactor/#rollupZoneScalars`.
-- **Evidence class:** source-verified. No per-zone weather probe possible (no seam exists).
+- `agronomy.ts` tick derives `localWeather = fieldWeather(weather, seed, field.id, day, fieldWeatherProfileForField(field))` and forwards it unchanged into `advanceAllZones` for every zone.
+- `field.trafficable` (computed at `agronomy.ts` line 1500 from `field.soil`) is read by `createZonedHarvestWorkOrder` and refuses the whole zoned harvest with `FIELD_NOT_TRAFFICABLE`; `planHarvestFanout` (`zone-fanout.ts` line 292) does not consult trafficability at all.
+- Consequence: two zones on the same field cannot diverge in frost/hail/heat/soil outcome on a given day; a wet sub-zone cannot block one cut while another proceeds.
+- Evidence class: source-verified.
+
+## Fix summary (full detail in findings-and-fixes.md)
+
+- Add `zoneWeatherForZone(field, zone, day)` in `weather.ts` deriving a bounded
+  per-zone offset from `zone.id`, and pass per-zone inputs into `advanceAllZones`
+  from `agronomy.ts`.
+- Add per-zone `zoneTrafficable` computed from `field.zoneSoils[zone.id]`, threading it
+  through `planHarvestFanout` and `createZonedHarvestWorkOrder`.

@@ -1,36 +1,51 @@
-# Stage 2 – What it actually does versus what it only records
+# Stage 2 — What it actually does versus what it only records
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-A vet consultation produces a suggestion on `consult.reliability` – advice, not a healed herd. The real health change comes only from `call_vet` and the procedure actions. `callVetLivestock` applies +10 health, clears disease and quarantine, and refuses a healthy herd. A consultation must not substitute for a procedure, and a procedure must not silently produce advice. Any path where paying 25,000¢ changes herd health without a real action is a flag.
+A paid vet consultation produces only an advisory suggestion on the
+`consult.reliability` stream and never mutates herd health. The real health
+change requires a separately booked procedure (`call_vet`, pregnancy check,
+assisted birth, euthanasia, routine procedure, care task or diagnostic). Two
+findings touch this boundary: the reportable-disease guard path is an
+unregistered code (`VETR-01`) and `husbandry_task action=vet` is an unscriped
+parallel "vet visit" (`VETR-05`).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 2.1 | The consultation writes only a consultation record – no livestock mutation | source-verified | `consultation.ts#requestConsultation` l.540-586 (state spread + `ledger` + `finance` + consultations + reputation); `advanceConsultationNight` l.593-788 (records, notices, reputation only) | Pass – no `livestock` write anywhere in the module |
-| 2.2 | The reply carries a suggestion from the bounded set | source-verified | `consultation.ts#CONSULT_SUGGESTIONS` l.172-178; assignment l.638-641 | Pass |
-| 2.3 | The reply is drawn on the `consult.reliability` stream | source-verified | `consultation.ts` l.614-620; stream registered in `src/farmbench/core/rng.ts#RNG_STREAMS` l.82 | Pass |
-| 2.4 | The reply is not hidden farm truth | source-verified | `ConsultationRecord` l.214-261 has no herd, health or disease field; status projection `registry/consultation.ts` l.253-275; committed test `tests/unit/entity-readiness/contractors-veterinarian.test.ts` l.337-356 | Pass |
-| 2.5 | `call_vet` applies +10 health | source-verified | `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` l.70-74 (`healthPct: min(100, health + 10)`) | Pass |
-| 2.6 | `call_vet` clears disease and the disease-carried quarantine | source-verified | `call-vet.ts` l.72 → `src/farmbench/engine/livestock-disease.ts#clearHerdDisease` l.392-396 (removes the whole `disease` object, which carries `quarantined`) | Pass for disease quarantine; it does **not** clear `herd.quarantineUntilDay` or material-vector episodes (`livestock-sale-gate.ts` l.541-591) |
-| 2.7 | `call_vet` refuses a healthy herd | source-verified | `call-vet.ts` l.38-44 (`health >= 100 && disease === undefined`) | Pass, but the script check precedes it (VET-118) |
-| 2.8 | `call_vet` is the registered `call_vet` handler | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#HUSBANDRY_ACTION_HANDLERS` l.1586-1608 (`call_vet: callVetLivestock` l.1597) | Pass |
-| 2.9 | The engine module exists and is consumed (not a dead duplicate) | source-verified | `src/farmbench/engine/livestock/call-vet.ts` (present in this tree) imported at `registry-livestock-husbandry.ts` l.12 | Pass – no missing-module finding |
-| 2.10 | A consultation cannot silently substitute for a procedure | source-verified | no consultation code path calls `callVetLivestock` or mutates `livestock` (grep over `src`) | Pass |
-| 2.11 | A procedure does not produce advice | source-verified | `call-vet.ts` returns herd state and fee data only; no consultation write | Pass |
-| 2.12 | Paying 25,000¢ changes herd health without a real action | source-verified | none found | Pass – no such path |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Advice only | `manage_consultation action=request` (also alias `request_consultation`) | `consultationToolEntries` (order 92.6), `consultationAliasToolEntries` (92.61); phase `M/A/E`; no prerequisite | `requestConsultation` writes a `ConsultationRecord`; `advanceConsultationNight` resolves it | `extendedSystems.consultations.requests[].suggestion`, `.confidence`, `.conflictNoted`, `.briefQuality`; no `state.livestock` write in either function | `consultationAlerts` (pending → ready); `CONSULT_REPLY_READY` notice | `postLedgerEntry` debits `professional_fees` 25,000 × standing; nothing on reply | `consultation.ts#requestConsultation`, `#advanceConsultationNight`, `#consultationAlerts` | source-verified |
+| Real vet visit | `manage_livestock action=call_vet` (`herdId`, optional `herd_id`) and `issue_vet_script` (`herdId`, `kind`: `vet_visit` / `euthanasia`) | `manageLivestock` → `manageLivestockHusbandry` → `HUSBANDRY_ACTION_HANDLERS.call_vet`; `issue_vet_script` in `animalCareEntries` (order 92.9); available with livestock | `issue_vet_script` charges 8,000¢ and appends a script; `callVetLivestock` requires `vetScriptFor(...,'vet_visit')`, then clears disease and adds +10 health | `extendedSystems.vetScripts` (7-day validity, cap 24, invariant-checked); `herd.disease` removed; `herd.healthPct` clamped to 100 | `VET_SCRIPT_REQUIRED` on missing script; `VALIDATION_ERROR` on a healthy herd; `OK` data contains `feeCents`/`clearedDisease` | `postLedgerEntry` debits `veterinary`, credits `cash` (8,000 × vet-standing multiplier); `adjustReputation(COUNTERPARTY.vet, +1)` | `engine/livestock/call-vet.ts#callVetLivestock`; `engine/livestock-husbandry.ts#vetScriptFor`, `#VET_VISIT_FEE_CENTS`; `tools/registry/animal-care.ts#issue_vet_script`; `tools/livestock/registry-livestock-husbandry.ts#HUSBANDRY_ACTION_HANDLERS` | source-verified |
+| Real vet visit guard | `manage_livestock action=call_vet` on a reportable pathogen | Same handler; reportable check runs before fee and mutation | `callVetLivestock` returns `REPORTABLE_DISEASE_HOLD` with `enablingTool: manage_livestock action=report_disease` | No state change; invariant cluster unchanged | No `CONSULT_REPLY_READY` or advice created | No ledger posting | `engine/livestock/call-vet.ts#callVetLivestock`; `engine/livestock-reportable.ts#isReportablePathogen` | source-verified; **VETR-01** (code not registered) |
+| Pregnancy check | `manage_livestock action=pregnancy_check` | Husbandry handler table | `pregnancyCheckLivestock` records a `preg_check` outcome and charges 1,500¢ | `healthProgramme.tasks[kind='preg_check']`, `care.diagnostics` history; bounded | Result `bred`, `daysBred`, `pregCheckRecordId` | debit `veterinary`, credit `cash` 1,500¢ | `tools/livestock/registry-livestock-husbandry.ts#pregnancyCheckLivestock` | source-verified |
+| Assisted birth | `manage_livestock action=assist_birth` (`method` = `jack` default / `vet` / `section`) | Husbandry handler table | `assistBirthLivestock` adds the calf or loses it, updates dam health, records a birth/death movement | `herd.breeding`, `daysSinceBirth`, colostrum reserve, individuals/cohorts | `DYSTOCIA_LOSS` or `OK`; calving-risk alert from observation | Charges 3,000¢ (`jack`) / 12,000¢ (`vet`) / 35,000¢ (`section`) to `veterinary`, credits `cash` | `tools/livestock/registry-livestock-husbandry.ts#assistBirthLivestock`; `engine/livestock-ration.ts#ASSIST_FEES_CENTS` | source-verified |
+| Euthanasia | `euthanize_livestock` (`herdId`, `headCount`/`count`, `reason`; optional animal scope) | `animalCareEntries` order 93; available with livestock | Requires a `kind:'euthanasia'` script, removes head, records write-off and a `dispose` care task | `herd.head` reduced, write-off ledger entries, movement `death`, care record | `VET_SCRIPT_REQUIRED` if no script; `INSUFFICIENT_INVENTORY`/`VALIDATION_ERROR` guards | 15,000¢ vet fee + 2,500¢/head disposal, standing-scaled, to `veterinary`; `+1` vet standing | `tools/registry/animal-care.ts#euthanize_livestock`; `engine/livestock-value.ts` write-off; `engine/livestock-movements.ts#appendHerdMovement` | source-verified |
+| Procedure vs advice isolation | Both paths above | No shared handler beyond state | `advanceConsultationNight` never reads/writes `herd.disease` or `herd.healthPct`; procedure handlers never create `ConsultationRecord` | `ConsultationRecord` arrays and `livestock` are separate state slices | Advice names a next action; procedures produce herd state | Consultation fee uses `professional_fees`; procedures use `veterinary` | `consultation.ts#advanceConsultationNight`; `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
 
-**Loop dimensions** – Tool/schema: `manage_livestock` action `call_vet` (generated schema; action is a free string) and `issue_vet_script` (`herdId`, `kind`). Registration/availability: `livestockToolEntries` order 81 (`livestock.ts` l.88-101) gated by `state.livestock.length > 0` + `prerequisite: 'livestock'` (l.98-99); `animalCareEntries` `issue_vet_script` order 92.9 (`animal-care.ts` l.1527-1596). Handler: `manageLivestock` (`registry-livestock.ts` l.251) → `manageLivestockHusbandry` (l.79) → `callVetLivestock`; `issue_vet_script` invoke (`animal-care.ts` l.1538). Engine mutation: `clearHerdDisease` + `healthPct` patch (`call-vet.ts` l.70-74); script append (`livestock-husbandry.ts` l.1146-1177). Scheduler/Night: synchronous, no scheduler order; the Night livestock tick independently advances disease (`livestock-disease.ts` l.210-271). Persisted state/invariants: herd state and `extendedSystems.vetScripts`; `assertLivestock` (`invariants-livestock.ts` l.516-535, l.546-549). Observation/alert: herd disease/health in `observe-views.ts` l.4762-4818. Ledger/NAV: `veterinary` debit / `cash` credit (`call-vet.ts` l.61-69; `animal-care.ts` l.1567-1572). Source symbol: `callVetLivestock`. Evidence class: source-verified (no runtime probe).
+## Trace
 
-## Full trace
+1. **Consultation only records advice.** `requestConsultation` stores
+   `specialistId`, `topic`, `brief`, `briefQuality`, `arrivalYearIndex/day`,
+   `conflictOfInterest`, and takes the fee. `advanceConsultationNight`
+   recomputes `confidence` and `suggestion` and adds a `CONSULT_REPLY_READY`
+   notice. It does not touch `state.livestock`. There is no path from a
+   consultation into `clearHerdDisease` or any health raise.
+2. **The real health change is a procedure.** `callVetLivestock` in
+   `engine/livestock/call-vet.ts` requires a persisted `vet_visit` script,
+   rejects a full-health/no-disease herd and reportable pathogens, charges the
+   published fee, then sets `healthPct = min(100, healthPct + 10)` and applies
+   `clearHerdDisease` (which removes the `disease` object, including its
+   `quarantined` flag). It is wired to `manage_livestock action=call_vet`.
+3. **Other procedures are distinct.** pregnancy check, assisted birth and
+   euthanasia have their own handlers; routine procedures are in
+   `engine/routine-husbandry.ts`; care tasks are in `engine/care.ts`;
+   diagnostics are in `engine/herd-health-programme.ts`.
+4. **No silent substitution.** No procedure writes a `ConsultationRecord`,
+   and no consultation writes herd state. The failure modes are in the two
+   findings, not a cross-wired shortcut.
 
-- **Advice path.** `manage_consultation action=request` → `requestConsultation` (`consultation.ts` l.367) → record in `extendedSystems.consultations.requests` + fee posting. Night: `advanceConsultationNight` (l.593) resolves due replies on `consult.reliability`, writing `confidence` and `suggestion` (l.623-641), a `CONSULT_REPLY_READY` notice (l.749-759) and a vet standing delta (l.761-786). Observation: `consultationAlerts` (l.1422-1521) → `observe-views.ts` l.5061. No livestock/ledger/scoring effect beyond the fee and standing.
-- **Procedure path.** `manage_livestock action=call_vet` → `manageLivestock` (`registry-livestock.ts` l.251) → `manageLivestockHusbandry` (`registry-livestock-husbandry.ts` l.79) → `HUSBANDRY_ACTION_HANDLERS.call_vet` (l.1597) → `callVetLivestock` (`engine/livestock/call-vet.ts` l.23): vet-script gate (l.31-37) → healthy-herd refusal (l.38-44) → standing-priced fee (l.45-60) → `postLedgerEntry` to `veterinary`/`cash` (l.61-69) → herd patch `clearHerdDisease` + health (l.70-74) → standing +1 (l.76-90).
-- **Persistence/invariant.** The herd patch and ledger are committed by the dispatcher; `assertLivestock` validates herd health 0..100 (`invariants-livestock.ts` l.546-549) and rounded vet-script records (l.516-535). The cash/ledger invariant is why `call-vet.ts` re-derives `finance.cashCents` from the posted ledger (l.79-83).
+## Findings touching this stage
 
-## Verdict
-
-**Pass on the separation.** Advice and procedure are distinct products: the consultation records advice and never heals; `call_vet` heals and never advises. Two caveats belong to other stages: the advice itself is not derived from herd state (VET-101, Stage 5/10), and `call_vet` clears more than the documented disease quarantine – reportable-disease orders included (VET-104, Stage 8).
+- **VETR-01 (High)** — `REPORTABLE_DISEASE_HOLD` unregistered → harness fault.
+- **VETR-05 (Medium)** — `husbandry_task action=vet` is an unscriped vet-like
+  care action that does not clear disease.

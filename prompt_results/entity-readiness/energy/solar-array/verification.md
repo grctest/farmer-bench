@@ -1,59 +1,107 @@
-# Verification — solar array (`solar`)
+# Verification
 
-## Evidence classes used
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe was run and no source, test, catalog, config or `lat.md/`
+file was modified.
 
-| Class | Used here? | What it covers |
+## Method
+
+1. Read the mandated docs only: `lat.md/enterprise-economics.md`,
+   `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/scoring.md`,
+   `lat.md/finance-night.md`, `lat.md/environmental-systems.md`,
+   `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+   `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus root `README.md` and
+   `CHANGELOG.md`.
+2. Started at `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`) and followed
+   `providerVisibleTools` / `availableToolsForState` → `validateToolArgs` /
+   `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation →
+   scheduler/Night → ledger → observation → invariants.
+3. Searched every named helper for live callers (not merely declarations).
+4. Compared every claim against current source only. Prior report IDs were
+   treated as `committed-artifact` for continuity, never as current status.
+
+## Source symbol anchors
+
+| Anchor | File | Symbol / property present | Exported | Live caller(s) | Evidence |
+|---|---|---|---|---|---|
+| `diversified-enterprises.ts#ENERGY_TECHNOLOGIES` | yes | yes | yes | `diversification.ts`, `observe.ts` | source-verified |
+| `diversified-enterprises.ts#ENERGY_ECONOMICS` | yes | yes | yes | `diversification.ts` (`get_enterprise_status`), `energyConversionQuote` | source-verified |
+| `diversified-enterprises.ts#ENERGY_METER_PROFILES` | yes | yes | yes | `convertFieldToEnergy`, `settleEnergyContracts`, `observe.ts` | source-verified |
+| `diversified-enterprises.ts#MAX_ENERGY_SITES` | yes | yes | yes | `convertFieldToEnergy` (cap), `assertDiversifiedState` | source-verified |
+| `diversified-enterprises.ts#convertFieldToEnergy` | yes | yes | yes | `diversification.ts` `convert_field_to_energy` | source-verified |
+| `diversified-enterprises.ts#energyKwhForDay` | yes | yes | yes | `settleEnergyContracts` | source-verified |
+| `diversified-enterprises.ts#energyCapacityFactor` | yes | yes | yes | `settleEnergyContracts`, `energyPaybackYears`, `get_enterprise_status`, `scoring.ts#uptimeConditionAdjustment` | source-verified |
+| `diversified-enterprises.ts#energySeasonSolarMjTotal` | yes | yes | yes | `diversification.ts` tool, `systems.ts#settleEnergyAtYearEndNight` | source-verified |
+| `diversified-enterprises.ts#settleEnergyContracts` | yes | yes | yes | `diversification.ts`, `systems.ts` | source-verified |
+| `diversified-enterprises.ts#ENERGY_CONTRACTED_FLOOR_SHARE` | yes | yes | yes | `settleEnergyContracts`, `get_enterprise_status`, `energyPaybackYears` | source-verified |
+| `diversified-enterprises.ts#ENERGY_GRID_EXPORT_SHARE` | yes | yes | yes | `settleEnergyContracts`, `powerExportQuote`/observation | source-verified |
+| `diversified-enterprises.ts#ENERGY_SETTLEMENT_DAYS` | yes | yes | yes | `settleEnergyContracts`, `diversification.ts`, `get_power_status` | source-verified |
+| `diversified-enterprises.ts#DIVERSIFIED_RESALE_SHARE` | yes | yes | yes | `convertFieldToEnergy` structure resale, `energyNavDeltaCentsPerAcre` | source-verified |
+| `diversified-enterprises.ts#DIVERSIFIED_DECOMMISSION_SHARE` | yes | yes | yes | `convertFieldToEnergy`, `buildDigester` | source-verified |
+| `diversified-enterprises.ts#energyWeatherSeedForState` | yes | yes | yes | `diversification.ts`, `systems.ts`, `observe-views.ts` | source-verified |
+| `diversified-enterprises.ts#retireDiversifiedEnterprise` | yes | yes | yes | `diversification.ts` `retire_enterprise` | source-verified |
+| `weather.ts#DailyWeather` | yes | yes | yes | `dailyWeather`, observers | source-verified |
+| `weather.ts#dailyWeather` | yes | yes | yes | `resolveWeatherForDay`, tests | source-verified |
+| `weather.ts#REGIME_SOLAR_WIND` | yes | yes | yes | `resolveWeatherForDay` (`{ ...regime, ...REGIME_SOLAR_WIND[kind] }`) | source-verified |
+| `calibrated-weather.ts#AMES_ANCHOR` | yes | yes | yes | `solar-normalisation`, `weather.ts` clear-sky | source-verified |
+| `observe-views.ts#solarMjToday` | yes | property key, not a function export | n/a | set in `projectFieldBlocks`; typed on `ObservationFieldRow` (`observe.ts:1841`) | source-verified |
+| `power-system.ts#creditPowerExportMeter` | yes | yes | yes | `settleEnergyContracts`, `creditStandalonePowerSurplus` | source-verified |
+| `power-system.ts#powerExportQuoteCents` | yes | yes | yes | `diversification.ts`, `get_power_status`, `scoring.ts` receivable, `observe-views.ts` | source-verified |
+| `power-system.ts#settlePowerExport` | yes | yes | yes | `diversification.ts`, `systems.ts#settleEnergyAtYearEndNight` | source-verified |
+| `power-system.ts#POWER_BUY_CENTS_PER_KWH` / `catalogPowerPrices` | yes | yes | yes | `settleEnergyContracts`, `energyPaybackYears`, `powerExportQuoteCents` | source-verified |
+| `power-system.ts#GENERATOR_REGISTRATION_KW` / `…_FUEL_L` | yes | yes | yes | infrastructure generator registration | source-verified |
+| `tick.ts#runTick` | yes | yes | yes | dispatcher / runner | source-verified |
+| `ledger.ts#postLedgerEntry` | yes | yes | yes | energy conversion, settlement, export | source-verified |
+| `scoring.ts#computeNav` | yes | yes | yes | runner/NAV callers | source-verified |
+| `scoring.ts#computeDetailedNav` | yes | yes | yes | `get_nav_breakdown` | source-verified |
+| `state/invariants.ts#assertStateInvariants` | yes | yes | yes | `runTick`, dispatcher, persistence | source-verified |
+
+## Tool registration and availability
+
+| Tool | Domain | Phase | Registration | Availability predicate | Duplicate? |
+|---|---|---|---|---|---|
+| `convert_field_to_energy` | markets | M/A/E | `diversification.ts:218` (order 131) | none (state-independent) | no |
+| `settle_energy_contracts` | markets | M/A/E | `diversification.ts:289` (order 132) | none | no |
+| `sell_power_export` | markets | M/A/E | `diversification.ts:337` (order 132.4) | none | no |
+| `settle_power_export` | markets | M/A/E | `diversification.ts:349` (order 132.5) | none | documented alias of `sell_power_export`, shares handler + once key |
+| `get_enterprise_status` | markets | `*` | `diversification.ts:460` (order 136) | none | no |
+| `get_power_status` | operations | `*` | `operations.ts:1045` (order 80) | none | no |
+
+`TOOL_REGISTRY` asserts unique names at construction (`TOOL_BY_NAME` throws on a
+duplicate). The `settle_power_export` row is a deliberate second entry sharing
+`settlePowerExportTool(state, args, true)`, not a shadow handler; the
+`powerExportSettlementOnceKey` prevents a double posting.
+
+## Night and scheduler callers
+
+| Caller | Location | Trigger | Effect |
+|---|---|---|---|
+| `settleEnergyAtYearEndNight` | `systems.ts:146` (folded into the `finance` tick, `systems.ts:301`) | year-end Night (completed clock phase `night`, day `365`) | settles annual contracts + export meter, emits `ENERGY_AUTO_SETTLED` notice |
+| `applyStructureWeatherDamage` | `events.ts:1189` | storm/structure-damage events | lowers structure `condition` and `resaleValueCents`, which reduces future generation through `energyCapacityFactor` |
+| `structuresWearNight` | `finance/structure-wear-night.ts` | every 30th day at Night | recomputes `condition`/`resaleValueCents` via `applyStructureConditionWrite` |
+| `runTick` | `tick.ts:83` | every phase advance | runs all systems, then `assertSummaryInvariants` + `assertStateInvariants` |
+
+## lat.md references
+
+| Reference | Resolved | Evidence used |
 |---|---|---|
-| **source-verified** | Yes | All current-code findings and stage traces, derived by direct reads of the files listed below. |
-| **committed-artifact** | No | No golden/reference artifact was consulted to establish current status. |
-| **runtime-probed** | No | No fixed-seed dispatcher probe, no `bun test`, no CI, no live model provider — explicitly skipped by operator instruction. |
-| **historical** | Yes, leads only | The prior report in this folder and the prompt's "Current implementation notes" were read as leads; every finding was re-derived from current source. |
+| `lat.md/enterprise-economics.md` | yes | Diversified enterprises; energy conversion/settlement description |
+| `lat.md/weather.md` | yes | Daily weather; Climate regimes; `REGIME_SOLAR_WIND`; Ames anchor |
+| `lat.md/land-water.md` | yes | Farm utilities / power seam |
+| `lat.md/scoring.md` | yes | NAV, optional buckets, structure write-downs |
+| `lat.md/finance-night.md` | yes | Night structure wear / finance order |
+| `lat.md/environmental-systems.md` | yes | storm damage, environmental readiness |
+| `lat.md/tool-catalog.md` | yes | diversification tool group |
+| `lat.md/tool-domains.md` | yes | registry assembly, availability, schema fallbacks |
+| `lat.md/tool-plumbing.md` | yes | dispatcher/handler plumbing |
+| `lat.md/tools.md` | yes | registry and dispatcher sessions |
 
-## Declared parameters (source-derived arithmetic only)
+## Summary
 
-Seed `'3'`, ruleset `realism_v1`, opening scenario = standard opening farm with an empty field, no energy sites, sufficient cash for a 1-acre conversion and no pledge on the field or `power_export`, horizon = 365 days / 4 phases / 1,460 ticks, settlement due day 365. These are **not** a runtime probe; they frame arithmetic and gate reasoning only.
-
-## Design documents read in full
-
-`lat.md/enterprise-economics.md`, `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/scoring.md`, `lat.md/finance-night.md`, `lat.md/environmental-systems.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, root `README.md`, root `CHANGELOG.md`.
-
-A keyword survey across the remaining non-test `lat.md/*.md` files found no contradictory energy statements; additional confirmations were noted in `lat.md/machinery-labor.md` (canonical/alias export tools, hand-written `technology` schema, `ENERGY_SETTLEMENT_DAYS` horizon with regime-adjusted weather in status), `lat.md/invariants.md` (`assertDiversifiedState` bounds energy-site meter stamps) and `lat.md/crops.md` / `lat.md/tests/unit.md` (solar-day parity and once-per-site-year settlement intent). `lat.md/tests/**` and `lat.md/.cache/**` were excluded, and `plans/`/`deferred/` were not used to establish status.
-
-## Source files inspected (direct reads / symbol greps)
-
-- `src/farmbench/engine/diversified-enterprises.ts` — all energy constants, `EnergySite`, `energyKwhForDay`, `energyCapacityFactor`, `energyWeatherSeedForState`, `convertFieldToEnergy`, `fallbackClearSkySolarMj`, `energySeasonSolarMjTotal`, `settleEnergyContracts`, `energySettlementOnceKey`, lifecycle once keys, `retireDiversifiedEnterprise`, `energyPaybackYears`, `energyNavDeltaCentsPerAcre`, `diversifiedDisposalProceedsCents`.
-- `src/farmbench/engine/weather.ts` — `dailyWeather`, clear-sky curve and `CLEAR_SKY_SOLAR_MEAN_MJ`, `applyClimateRegime` / `applyClimateRegimeState`, `REGIME_SOLAR_WIND`, `weatherForRunDay`, `weatherForStateRead`, `resolveWeatherForDay`.
-- `src/farmbench/engine/calibrated-weather.ts` — `AMES_ANCHOR.solarMjPerM2PerDay = 15.3`.
-- `src/farmbench/engine/power-system.ts` — `POWER_BUY_CENTS_PER_KWH`, `POWER_EXPORT_CENTS_PER_KWH`, `catalogPowerPrices`, `GENERATOR_REGISTRATION_KW/FUEL_L`, `applyPowerAvailabilityBucket`, `creditPowerExportMeter`, `powerExportQuoteCents`, `powerExportSettlementOnceKey`, `settlePowerExport`, `creditStandalonePowerSurplus`.
-- `src/farmbench/tools/registry/diversification.ts` — all diversification tool entries, `powerExportLienBlock`, `settlePowerExportTool`, `regimeWeatherForDay`, `get_enterprise_status` energy projections, `retire_enterprise`.
-- `src/farmbench/tools/registry/operations.ts` — `get_power_status` (export quote, grid share, due day, enabling tool).
-- `src/farmbench/tools/registry.ts` — `TOOL_BY_NAME` duplicate guard, `providerVisibleTools`, `isAgentAdmitted`, `availableToolsForState`, `findTool`.
-- `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/runner/tool-validation.ts` — schema fallback keys, ignored-argument policy.
-- `src/farmbench/tools/tool-codes.ts` — registration of every emitted energy rejection code.
-- `src/farmbench/engine/state/field-state.ts`, `src/farmbench/engine/agronomy.ts` — field seams and crop-skip predicates.
-- `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/events.ts` — storm damage path to structure condition.
-- `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/tick.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/state/invariants-extra.ts` — NAV, once-key posting, tick invariants, cap/meter validation.
-- `src/farmbench/engine/observe-views.ts` (`solarMjToday`), `src/farmbench/engine/observe-alerts.ts` (`namedDeadlines`, `enterpriseAlerts`, `domainObservationAlerts`), `src/farmbench/engine/profit-opportunities.ts` (energy levers).
-
-## Checks actually performed (static)
-
-- Registry exposure: each energy tool name appears exactly once in `diversification.ts`; `settle_power_export` is a registered alias of `sell_power_export` by design; no energy tool is marked `placeholder`/`agentSafe: false`.
-- Schema parity: `convert_field_to_energy` and `retire_enterprise` carry hand-written closed schemas with `technology` / `target` aliases; `get_enterprise_status` and `get_power_status` are phase `'*'` reads; generated energy tools use the fallback key set without caller-price keys.
-- Reachability: energy tools declare phase `M/A/E` with no `available`/`prerequisite` predicate, so no hidden domain/cash/certification state gates their availability; engine-side gates (day, cap, cash, crop, grid, lien, once key) then apply inside the handler.
-- Caller-proofing: `settleEnergyContracts` accepts weather totals only from the tool layer's state-derived `regimeWeatherForDay`; `settlePowerExportTool` calls `settlePowerExport(state, state.clock)` with no `prices` and echoes `priceCents`/`tariffCentsPerKwh`/`exportKwh` in `ignoredArgs`; `get_power_status.generatedKwh` feeds only the advisory `standalonePowerSurplusKwh` view.
-- Determinism and integer math: `energyKwhForDay` divides by 3.6 and generation is `Math.round`ed before settlement; revenue/credit cents are `Math.round`ed.
-- Settlement/export once keys: `energy-settlement:<asset-key>:<year>` and `power-export-settlement:<year>:<creditSequence>`, enforced by `postLedgerEntry`/`hasLedgerOnceKey`.
-- Persistence: `lastSettledYearIndex`, `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor`, `exportMeterKwh`, `exportCreditSequence` and `lastExportSequence` are written into state by the handlers; `runTick` re-runs `assertStateInvariants` each tick; `assertDiversifiedState` bounds the site set and meter stamps.
-- Rejection codes emitted by the energy handlers (`FIELD_HAS_CROP`, `ALREADY_CONVERTED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `NO_ENERGY_SITES`, `NOT_DUE`, `ALREADY_SETTLED`, `NO_POWER_EXPORT`, `GRID_DOWN`, `SALE_REQUIRES_LIEN_RELEASE`, `NOT_FOUND`) are all present in `tool-codes.ts`; their `enablingTool` hints (`terminate_crop`, `borrow_operating_line`, `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`, `get_power_status`, `release_lien`, `retire_enterprise`, `get_fields`, `buy_livestock`) are all registered tool names.
-
-## Source-derived arithmetic (not runtime-probed)
-
-For one acre at the declared parameters: 12 kW × 0.8 PR × 15.3 MJ × 365 / 3.6 ≈ 14,892 kWh; export share 0.5 → 7,446 kWh × 8¢ = 59,568¢; contracted share 0.5 → 7,446 kWh × 8¢ = 59,568¢ (contracted floor = 120,000 × 0.4 × 0.5 = 24,000¢, non-binding at full generation); total ≈ 119,136¢/yr. One-season NAV delta = 540,000 (resale 60%) + 120,000 (catalog revenue) − 900,000 (capital) − 90,000 (decommission 10%) = −330,000¢/acre. Payback ≈ 7.6 years on capital (≈8.3 including decommission). These are arithmetic consequences of published constants, not observed run results.
-
-## Limits and what was not verified
-
-- No runtime behaviour was re-probed: no dispatcher call, no 365-day replay, no second-year settlement, no storm-seeded run, no invariant assertion at runtime.
-- Dispatcher normalization/validation (`validateToolArgs`, `normalizeToolArgKeys`, `invokeToolCore`) was mapped from source but not exercised.
-- Whether the default opening cash actually affords a given conversion, and whether a specific seed's regime makes a given floor bind, require a runtime probe; they are not claimed.
-- `creditStandalonePowerSurplus` has no production caller (source-verified) and remains advisory-only, consistent with the design docs.
-- The prior report's findings were treated strictly as historical leads; each was re-derived from current source, and the resolved items are listed in `findings-and-fixes.md#Resolved-since-prior-audit`.
+- Anchors checked: 30+; missing: 0; zero-caller: 0; unexported: 1
+  (`solarMjToday`, which is an observation field key, not an exported symbol).
+- Tools: 6 distinct names (5 capabilities + 1 documented alias), 0 duplicate
+  handlers, 0 placeholder registrations.
+- Runtime probes performed: **0**.
+- Evidence classes present in this report: `source-verified` (all current
+  claims), `committed-artifact` (prior IDs only), `runtime-probed` (none).

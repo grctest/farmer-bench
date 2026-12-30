@@ -1,27 +1,72 @@
-# Food-safety residue lab testing service entity audit (`food_safety_residue_lab`)
+# The food-safety residue lab — FarmBench individual-entity audit
 
-Fixed evidence record: seed `fsl-audit-2026-12-18` · ruleset `realism_v1` (difficulty `standard`, `livestock.detail = individual`) · opening scenario `default home-place farm` · horizon 365 days / 1,460 ticks / four phases per day.
-
-**This is a source-only audit. Runtime behavior was not re-probed** (no fixed-seed dispatcher probe, no `bun test`, no live model provider, no full check chain). Claims are labelled **source-verified**, **committed-artifact** (prior report in this folder, historical lead only), **runtime-probed** (none), or **historical**. Source-derived arithmetic is used only for structural impossibility/integer checks, never to claim runtime success.
+Audit of the `food_safety_residue_lab` testing service for
+`prompts/plan-prompt/contractors-21-food-safety-residue-lab.md`, re-derived from current
+source on 2026-12-28. Source-first pass: no `agent-readiness*`, `code-quality*`, sales or
+environmental report was consulted; no `plans/` or `deferred/` doc was read.
 
 ## Verdict
 
-- Overall: **Partially functional**.
-- **Technical support: Partially functional.** The lab tool is registered once, provider-visible, schema-closed, idempotent by lot, and the persisted result gates every sale outlet; withdrawal clocks, lineage and apiary holds are live state with live callers. Four High gaps break advertised or consequential behavior (fine waived on low cash, the tool's antibiotic screen cannot go positive, no lawful disposal for a residue-failed lot, and the apiary residue clearance path accepts a `verified` argument it ignores and an unrelated passing lot screen).
-- **Economic: Not verifiable source-only.** Fee (`1,500c`) and fine (`30,000c`) are rule-owned integers and are posted through the ledger; the value of a lot that clears the gate, and profitability of a treated-animal season path, cannot be established from the fee constants or a single seed without a runtime probe.
+**Partially functional** — the residue-lab surface exists once, is provider-visible, and
+the sale-side withdrawal/residue/traceability gates, ledger postings, NAV write-down and
+invariants are wired. Two Critical defects break the entity today: `RESIDUE_HOLD_ACTIVE`
+is an unregistered tool result code (dispatcher converts it to `HARNESS_ERROR`), and a
+harvested honey lot carries no lineage so every honey sale is rejected
+`TRACEABILITY_INCOMPLETE`. The prompt's "H-1 resolved" note is contradicted by current
+source (`run_residue_test` still hard-codes `withdrawalActive: false`).
 
-## Documents
+- **Technical support:** Partially functional (12-stage trace complete; 2 Critical,
+  3 High, 7 Medium, 3 Low findings).
+- **Economic result:** Not verifiable — no fixed-seed 365-day run was executed
+  (operator authorization not given). Only source-derived arithmetic is reported (see
+  [12-profit-repeatability.md](12-profit-repeatability.md)).
 
-| Stage | Document | Result |
+## Fixed audit context
+
+- Seed (not executed): `contractors-food-safety-residue-lab`.
+- Ruleset / opening scenario: standard (`standard`), inferred from `buildStartingState`
+  usage; horizon: 365 days (1 crop year, `DAYS_PER_CROP_YEAR = 365`,
+  `PHASES_PER_DAY = 4`).
+- Evidence classes used: **source-verified** for every claim; **committed-artifact** only
+  where a committed test names intended behaviour; **historical** for prior finding IDs
+  (LAB-01..03, H-1); no **runtime-probed** claims.
+
+## Evidence summary
+
+| Gate | Status | Note |
 |---|---|---|
-| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
-| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
-| 3 Executed | [03-executed.md](03-executed.md) | Pass with caveats |
-| 4 Effective | [04-effective.md](04-effective.md) | Fail (advertised antibiotic screen cannot be positive) |
-| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Fail (no recovery/disposal for a failed lot; misleading `verified`) |
-| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Fail (fine skipped when cash is short) |
-| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable source-only |
+| Exposed | Pass | 6 surface tools, each registered once; schemas admit lot/sample/test kind |
+| Reachable | Pass | Lab tools unconditional; phase `M/A/E`, no fake capacity |
+| Executed | Partial | Real handler mutates inventory + ledger; `testKind` ignored by the draw |
+| Effective | Partial | Sale gates read state; honey sales broken by lineage; donation parity gap |
+| Observable / recoverable | Partial | Withdrawal/fine visible; lab fee undiscoverable; one phantom `enablingTool` |
+| Settled / durable | Partial | Fee posts once; fine skipped when cash short; invariants + tick hold |
+| Repeatable / economical | Not verifiable | Replay after a first failure re-rolls and re-charges |
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and source anchors: [verification.md](verification.md).
+## Report contents
 
-Finding counts: Critical 0 · High 4 · Medium 2 · Low 1.
+- [01-identity-discovery.md](01-identity-discovery.md)
+- [02-test-effect.md](02-test-effect.md)
+- [03-best-time-withdrawal.md](03-best-time-withdrawal.md)
+- [04-worst-time-failure.md](04-worst-time-failure.md)
+- [05-booking-capacity-idempotency.md](05-booking-capacity-idempotency.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-penalties.md](08-cancellation-penalties.md)
+- [09-interactions.md](09-interactions.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-durability.md](13-invariants-durability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Current code was traced from `TOOL_REGISTRY` → `providerVisibleTools` /
+  `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` /
+  `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → observation →
+  ledger/scoring → `assertStateInvariants`.
+- `bun test`, the full check chain and a live model provider were not run.
+- Prior report files in this directory were replaced; `prior/` and `probes/` do not exist
+  in this folder and were not created.

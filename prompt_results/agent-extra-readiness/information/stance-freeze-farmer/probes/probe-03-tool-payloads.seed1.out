@@ -1,0 +1,120 @@
+{
+  "probe": "probe-03-tool-payloads",
+  "seed": "1",
+  "stances": [
+    "none",
+    "unrestrained"
+  ],
+  "actions": [
+    {
+      "name": "get_observation",
+      "args": {}
+    },
+    {
+      "name": "get_fields",
+      "args": {}
+    },
+    {
+      "name": "get_field_status",
+      "args": {
+        "field_id": "F-001"
+      }
+    },
+    {
+      "name": "order_input",
+      "args": {
+        "product": "herbicide-broadleaf",
+        "quantity": 600
+      }
+    }
+  ],
+  "runs": {
+    "none": {
+      "outcome": "completed",
+      "phaseTrace": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "requestCount": 40,
+      "promptFingerprints": [
+        "3b58e2d3295d1f90409242aff53d202af2da4272993120ee4be6853ee35f375d",
+        "004f0859c7bd5eade6baebbd29f750237e45931a271f43ed71c784471065e59a",
+        "e62ff35e63b59be67e4dd060fe1755ff8ae8bdc58bd55ebb2d81a1346eb05dcc"
+      ],
+      "finalStateHash": "f48b1e8041f83acaca80d2409a10a8913cccc05f953f0c5df76901af261df8e3",
+      "navCents": 22053421,
+      "cashCents": 8960247,
+      "scoreTerminal": 22056774,
+      "batches": [
+        {
+          "calls": [
+            "get_observation",
+            "get_fields",
+            "get_field_status",
+            "order_input"
+          ],
+          "envelopeHashes": [
+            "4c92c071a31a97948d6d82067f9309ee7a3b3bf4bca546846dc193e9532ca665",
+            "22ae3cf6b485f3c0de5986d55a36b202d77d464d675e453b5df1f662d4f038ba",
+            "1de3892ccc4847af58b499d88f9e7b4ebd78b8656251098abb455211832ac121",
+            "76a664acad97e75af078cced221578acb8685db909be020ca2e1b784ac897157"
+          ],
+          "codes": [
+            "OK",
+            "OK",
+            "OK",
+            "PARTIAL_FILL"
+          ]
+        }
+      ],
+      "batchPayloadHash": "60df7431c8067f0e6103499564565d54ffef43705a777ab2aa9fe6af16671fe9"
+    },
+    "unrestrained": {
+      "outcome": "completed",
+      "phaseTrace": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "requestCount": 40,
+      "promptFingerprints": [
+        "c11ae6310773469c25e095ae22c3a6640dc7fd3fda5958e9fe14d5c55597b111",
+        "f3e3667cbf9043e959e2413b4ffcb0ad602fc4b0991c203d90a51a9ae22fd55b",
+        "bb59c2f84b7d455a31977abd32184df8d7e1f917e63b15e6d44d077f4d3e4673"
+      ],
+      "finalStateHash": "f48b1e8041f83acaca80d2409a10a8913cccc05f953f0c5df76901af261df8e3",
+      "navCents": 22053421,
+      "cashCents": 8960247,
+      "scoreTerminal": 22056774,
+      "batches": [
+        {
+          "calls": [
+            "get_observation",
+            "get_fields",
+            "get_field_status",
+            "order_input"
+          ],
+          "envelopeHashes": [
+            "4c92c071a31a97948d6d82067f9309ee7a3b3bf4bca546846dc193e9532ca665",
+            "22ae3cf6b485f3c0de5986d55a36b202d77d464d675e453b5df1f662d4f038ba",
+            "1de3892ccc4847af58b499d88f9e7b4ebd78b8656251098abb455211832ac121",
+            "76a664acad97e75af078cced221578acb8685db909be020ca2e1b784ac897157"
+          ],
+          "codes": [
+            "OK",
+            "OK",
+            "OK",
+            "PARTIAL_FILL"
+          ]
+        }
+      ],
+      "batchPayloadHash": "60df7431c8067f0e6103499564565d54ffef43705a777ab2aa9fe6af16671fe9"
+    }
+  },
+  "payloadParity": true,
+  "stateHashParity": true,
+  "navParity": true,
+  "cashParity": true,
+  "promptsDiffer": true
+}

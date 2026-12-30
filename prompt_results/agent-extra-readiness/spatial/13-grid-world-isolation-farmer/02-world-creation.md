@@ -1,62 +1,74 @@
-# Stage 2 — World creation
+# 02 — World creation
 
-**Question (prompt §3.2 / §4):** does each run get its own world via the factory rather than the
-module-global store? Find `createGridWorld`'s live caller.
+## Question
 
-## Intended design (committed-doc)
+Trace session setup; does each run get its own world via the factory rather
+than the module-global store?
 
-- `lat.md/spatial-realism.md#Grid truth`: `GridWorld` and `createGridWorld` give each run an owned
-  world keyed by `seed::fieldId` with its own rollup cache.
-- `lat.md/architecture.md#Run lifecycle`: `createRun` builds opening state; the dispatcher binds a
-  session over that run.
-- `lat.md/design-decisions#Resource discipline`: `createRollupCache` assigns a `world-N` scope so
-  two sessions cannot share stale zone means.
+## Design docs
 
-## Live caller chain (source-verified)
+- `lat.md/architecture.md#Run lifecycle` — `createRun` builds the opening state;
+  sessions own the interaction surface.
+- `lat.md/spatial-realism.md#Grid truth` — `GridWorld` and `createGridWorld`
+  "give each run an owned world keyed by `seed::fieldId` with its own rollup
+  cache".
 
+## Source trace
+
+1. `src/farmbench/runner/dispatcher.ts#createSession` line 443:
+   `const gridWorld = createGridWorld();`
+2. The same session passes `gridWorld` into `createStandardSystems`
+   (`dispatcher.ts:468`, `473`/`479`).
+3. `src/farmbench/engine/systems.ts#createStandardSystems` lines 256–258 pass
+   `gridWorld` into `createAgronomySystem(10, { gridWorld })`.
+4. `src/farmbench/engine/agronomy.ts:1284` accepts `options.gridWorld`, and
+   line 2467 calls
+   `applyGridTickToState(..., { world: options.gridWorld })`.
+5. `src/farmbench/engine/spatial/grid-tick.ts#createGridWorld` (line 355)
+   returns `{ store: new Map(), rollupCache: createRollupCache(), lastStats: [] }`.
+6. `resolveStore(world)` (`grid-tick.ts:369–373`) uses `world.store` when a
+   world is supplied and falls back to the module-global `gridStore` (line 366)
+   only when it is not.
+7. The session captures the same `gridWorld` in its tool context
+   (`dispatcher.ts:1586–1587`), so `get_grid_status` and the tick read the same
+   session-owned store.
+
+## Probe (seed 1)
+
+Two sessions created from the same seed `1`:
+
+```text
+sameWorldObject: false
+sameStoreObject: false
+sameRollupCacheObject: false
+scopeA: world-2
+scopeB: world-3
+globalStoreHasEntryBeforeTick: false
+globalStoreHasEntryAfterTick: false
 ```
-runner/dispatcher.ts#createSession (409)
-  → runner/dispatcher.ts:431  const gridWorld = createGridWorld()
-      → engine/spatial/grid-tick.ts#createGridWorld (349-357)
-          → default arg createRollupCache()  (rollup-cache.ts#createRollupCache 44-57)
-              → unique scope world-N, empty entries Map, version 0
-          → store: new Map<string, GridFieldEntry>()  (per-world, not gridStore)
-  → systemOptions.gridWorld = gridWorld (dispatcher.ts:455)
-      → engine/systems.ts#createStandardSystems → engine/agronomy.ts agronomy system
-          → applyGridTickToState(..., { world: options.gridWorld }) (agronomy.ts:2261-2265)
-  → session.gridWorld = gridWorld (dispatcher.ts:460)
-      → toolContext.gridWorld / toolContext.rollupCache (dispatcher.ts:1546-1547)
-```
 
-A second live caller exists for replay: `persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay`
-creates a fresh `createGridWorld()` (`grid-snapshots.ts:238`) and restores entries into it.
+Both sessions had `seed::fieldId` entries in their own stores, while the
+module-global store stayed empty.
 
-## What works (source-verified)
+## What works
 
-- `createGridWorld(rollupCache = createRollupCache())` returns a new object literal with its own
-  `store` Map and its own `rollupCache` (`grid-tick.ts:349-357`). It does **not** touch the
-  module-global `gridStore` (`grid-tick.ts:360`).
-- `createRollupCache()` increments `nextCacheScope` and returns a fresh `entries: Map` with
-  `scope: world-N` (`rollup-cache.ts:44-57`). No `globalRollupCache` reuse on this path.
-- Both session creation and replay allocate through the factory; no production caller bypasses it
-  by calling `ensureFieldGrid`/`applyGridTickToState` with no world except the documented legacy
-  fallback path (see F5).
+- Each session gets a distinct world, store and rollup cache through the
+  factory.
+- The session tick system set is bound to that world; the module-global store
+  is not used by the session path.
+- Direct `endPhase(run)` (without session systems) does retain the legacy
+  module-global fallback, but season/interactive CLI paths use `createSession`
+  (`season/attempt.ts:510`, `runner/play.ts:116`, etc.).
 
 ## What is broken or missing
 
-- **Global fallback remains reachable.** `resolveStore(world)` returns `world?.store ?? gridStore`
-  (`grid-tick.ts:363-367`) and `applyGridTickToState` falls back to `globalRollupCache` when no world
-  is passed (`grid-tick.ts:1853-1857`). Any caller that omits `world` shares one process-global
-  store and cache. The production dispatcher/agronomy chain always passes it, so this is a latent
-  trap (F5), not an active agent-facing breach.
-- **No explicit construction observability at session start.** See Stage 1: the world/cache identity
-  is not emitted until a raster entry is allocated.
+- The world owns its store and cache, but the **pending zone-commit delta
+  queue** used by scheduled zone work is process-global and unscoped; that is
+  the F-01 leak (see [03-key-isolation.md](03-key-isolation.md) and
+  [findings-and-fixes.md](findings-and-fixes.md)).
 
-## How to fix
+## Fix
 
-- Make `GridWorld` carry an explicit `id`/`seed` field and require it on all production entry points
-  (remove the `?? gridStore` / `?? globalRollupCache` fallbacks or gate them behind a clearly named
-  `legacyNoWorld` option).
-- Emit the world id/cache scope in session-start telemetry even before the first tick.
-
-**Findings:** F5, F6.
+- Keep `createGridWorld` as the single factory; additionally thread the
+  session's `gridWorld` (or seed) into `applyZoneDECommit` /
+  `queueZoneCommitDelta` so no grid-write path falls back to a shared queue.

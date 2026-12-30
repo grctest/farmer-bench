@@ -1,0 +1,181 @@
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 200,
+    "phase": "morning",
+    "ticks": 796
+  },
+  "matrix": {
+    "code": "OK",
+    "dest": "coop_contract",
+    "rankedBuyerId": "coop_contract",
+    "queueWaitHours": 0,
+    "queueIdleCostCents": 0,
+    "farmBookedBu": 0,
+    "npcBookedBu": 4000,
+    "remainingCapacityBu": 6000,
+    "receivingDestinations": [
+      {
+        "dest": "elevator",
+        "capacityBu": 5000,
+        "remainingBu": 1000
+      },
+      {
+        "dest": "spot_elevator",
+        "capacityBu": 5000,
+        "remainingBu": 1000
+      },
+      {
+        "dest": "coop_contract",
+        "capacityBu": 6000,
+        "remainingBu": 6000
+      },
+      {
+        "dest": "processor",
+        "capacityBu": 8000,
+        "remainingBu": 8000
+      },
+      {
+        "dest": "feed_mill",
+        "capacityBu": 6000,
+        "remainingBu": 6000
+      },
+      {
+        "dest": "food_hub",
+        "capacityBu": 4000,
+        "remainingBu": 4000
+      },
+      {
+        "dest": "direct_csa",
+        "capacityBu": 2000,
+        "remainingBu": 2000
+      }
+    ],
+    "destinationRows": [
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 0,
+        "transportCostCents": 4662,
+        "queueWaitHours": 0,
+        "remainingCapacityBu": 6000
+      }
+    ]
+  },
+  "matrixByLot": {
+    "code": "OK",
+    "quantityRanked": 5000,
+    "dest": "coop_contract",
+    "destinations": [
+      "coop_contract"
+    ]
+  },
+  "haulNoBooking": {
+    "code": "SLOT_REQUIRED",
+    "data": {
+      "dest": "coop_contract",
+      "bushels": 500,
+      "booked": 0,
+      "reason": "haul requires a same-day delivery booking covering the bushels (schedule_delivery)"
+    }
+  },
+  "elevatorOverNpc": {
+    "code": "SLOT_FULL",
+    "data": {
+      "dest": "elevator",
+      "deliveryDay": 200,
+      "bushels": 1500,
+      "booked": 4000,
+      "farmBookedBu": 0,
+      "npcBookedBu": 4000,
+      "capacityBu": 5000,
+      "nextAvailableDay": null
+    }
+  },
+  "bookCoop5000": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "coop_contract",
+      "quantity": 5000,
+      "unit": "bu"
+    }
+  },
+  "overbookCoop": {
+    "code": "SLOT_FULL",
+    "data": {
+      "dest": "coop_contract",
+      "deliveryDay": 200,
+      "bushels": 1500,
+      "booked": 5000,
+      "farmBookedBu": 5000,
+      "npcBookedBu": 0,
+      "capacityBu": 6000,
+      "nextAvailableDay": 201
+    }
+  },
+  "haulOverBooked": {
+    "code": "INSUFFICIENT_INVENTORY",
+    "data": {
+      "lotId": "L-HAUL-PROBE",
+      "bushels": 5100,
+      "available": 5000
+    }
+  },
+  "haulOverPayload": {
+    "code": "PAYLOAD_EXCEEDED",
+    "data": {
+      "machineId": "grain_truck_25t",
+      "bushels": 1000,
+      "capacityBu": 892,
+      "payloadTons": 25
+    }
+  },
+  "haul": {
+    "code": "OK",
+    "dest": "coop_contract",
+    "freightCents": 777,
+    "distanceKm": 4.2,
+    "truckLoads": 1,
+    "queuedBu": 8108,
+    "queueWaitHours": 6.216,
+    "queueIdleCents": 27972,
+    "acceptedBu": 0,
+    "deferredBu": 892,
+    "workOrderId": "WO-001",
+    "activationCode": "OK",
+    "rankedBuyerId": "spot_elevator",
+    "bookingDest": "coop_contract"
+  },
+  "cashDeltaAfterHaul": -777,
+  "ticksToReceipt": 2,
+  "receipt": {
+    "id": "L-WO-001-ELEV",
+    "productId": "corn",
+    "quantity": 892,
+    "storageStructureId": "elevator"
+  },
+  "lotAfterHaul": [
+    {
+      "id": "L-HAUL-PROBE",
+      "quantity": 4108,
+      "storage": "grain_bin_hopper"
+    }
+  ],
+  "workOrders": [
+    {
+      "id": "WO-001",
+      "operation": "haul",
+      "status": "complete",
+      "effect": "haul_grain"
+    }
+  ],
+  "settle": {
+    "code": "DELIVERY_DEFERRED",
+    "queueWaitHours": 4.432
+  },
+  "cashDeltaAfterSettle": 0
+}

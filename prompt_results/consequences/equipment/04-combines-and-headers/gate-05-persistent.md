@@ -1,32 +1,31 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Verdict: Fully functional (source-verified).** Wear, settings, repair debt,
-lot grade/contamination, wet holding and missed-window effects survive the documented
-boundaries. No reset writer was found on the crop-year rollover for these seams.
+**Verdict: Functional (source-verified).** No code path resets combine/header wear,
+settings, repair debt, lot grade/contamination, wet holding, spoilage or calibration
+across ticks, phases or the year boundary.
 
-## Gate record
+## Required proof
 
-| Field | Entry |
+| Field | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | Any tool that writes machines/lots (harvest, configure, repair, lay-up, drying, storage, sale). |
-| Registration/availability predicate | As gate 1. |
-| Handler | As gate 1. |
-| Engine mutation | Machine and lot records are immutable spreads; no rollover pass clears them. |
-| Scheduler/Night caller | `clock.ts#advancePhase` rolls day 365 into the next `yearIndex`; the machinery pass re-reads persisted fields per year (`machineLaidUpForYear`, `layUpProtectionActive`, cold-exposure count by `lastColdExposureYearIndex`). |
-| Persisted state | `condition`, `engineHours`, `lastServiceEngineHours`, `combineSettings`, `calibrationDays`, `headerId`, `configure`, `outOfService`/`readyTick`, `laidUp`/`layUpYearIndex`, `upkeep` debt, lot `grade`/`moisturePct`/`storageQuality`/`wetHoldingHours`/`donRiskPct`/`combineLossApplied`. |
-| Observation/alert | `get_machinery_status` reads the persisted stamps; storage grade readouts read the lot record. |
-| Recovery action | Paid repair/calibration/drying/cleaning only; no free reset. |
-| Buyer/disposal result | Every outlet prices the same persisted lot (`effectiveGradeForLot`, `settledLotPriceCents`); sale quote reads persisted condition/hours (`machineSaleQuoteCents`). |
-| Ledger/NAV settlement | Snapshot round-trip is canonical (`canonical.ts#canonicalHash`, `invariants.ts#assertStateInvariants`); NAV recomputes from persisted state, not counters. |
-| Exact source symbol | `machinery.ts#machineLaidUpForYear`; `machinery-system.ts#layUpProtectionActive`, `#applyMachineColdExposure`; `storage-logistics.ts#transferGrainLot`; `drying.ts#effectiveGradeForLot`; `scoring.ts#computeNav`. |
-| Evidence class | source-verified; persistence contract also committed-artifact in `lat.md/state-model.md` and `lat.md/persistence.md`. No runtime probe (no 730-day replay executed). |
+| Public tool/action and schema | All mutation tools in gate 1 plus `advance_one_day`/`end_day` to cross phases and years. |
+| Handler | No reset handler exists; the only year-scoped machine stamps are `layUpYearIndex`/`layUpThroughYearIndex` (intentional re-arm in the next season), `calibrationDays` (survives as absolute ordinals) and `lastFireEventId`. |
+| Engine mutation | `FarmState` persists `machinery.machines`, `inventory`, `fields`, `ledger`, `workOrders`, `notices`, `harvestLog`, `harvestSummaries`. `dayOrdinal` comparisons for calibration/lease/odometer span years. `state` is hashed canonically for snapshots (`persistence/snapshot-storage.ts`). |
+| Scheduler / Night caller | `createSchedulerSystem` uses `autoResumeDecision` (`AUTO_CANCEL_PAUSED_DAYS = 21`) across years; `createMachinerySystem` runs per tick and Night; `applyMachineLayUp`/`applyMachineColdExposure` are per-year Night passes that gate exposure, not clear debt. |
+| Persisted state | `condition`, `engineHours`, `lastServiceEngineHours`, `calibrationDays`, `combineSettings`, `rockTrap`, `spill`, `outOfService`, `readyTick`, `laidUp`, `layUpYearIndex`, `grainTankBu`, lot `moisturePct`/`grade`/`valueCents`/`combineLossApplied`/`storageStructureId`/`wetHoldingHours`/`grainTemperatureC`/`coCustoredMateRiskIndexes`, `ledger.postings`, `programsState` pavements. |
+| Observation / alert | `get_machinery_status` reads persisted machine state; observation alerts are rebuilt from persisted state every round (not cached counters). |
+| Recovery action | `repair_machine`, `calibrate_equipment`, `unlay_machine`, `draw_machine_from_layup`, `manage_storage` (`dry_batch`, `aerate`), `sell_spot`, `stone_pick`, `configure_machine`. |
+| Buyer / disposal gate | `settledLotPriceCents` / `effectiveGradeForLot` read persisted lot quality; `sell_machine` reads persisted condition/resale; `lienSaleGuard` reads persisted pledges. |
+| Ledger / NAV settlement | Ledger postings persist as `POST-` sequence; `computeNav` reads persisted `resaleValueCents` and lot `valueCents`; `forcedLiquidationNav` applies the static 0.75 machinery haircut. |
+| Exact source symbol(s) | `src/farmbench/engine/state/types.ts#FarmState`; `src/farmbench/engine/state/land-state.ts#MachineState`; `src/farmbench/engine/state/storage-state.ts`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/engine/persistence/snapshot-storage.ts` (canonical hash read path). |
+| Evidence class | `source-verified`; persistence hashing `committed-artifact` from `lat.md/persistence.md`. |
 
-## Boundary checks
+## Notes
 
-| Boundary | Result |
-|---|---|
-| Phase/tick | Machine writes are keyed by persisted state; notices dedupe by stable ids (`addNoticeOnce`, `uniqueNoticeId`). |
-| Crop year (365 -> 1) | No writer resets condition, hours, settings, calibration, lot grade or debt. Lay-up protection is year-scoped by design and expires; cold-exposure count is read per year and does not erase past damage. |
-| Sale/storage move | `transferGrainLot` keeps the lot quality record and clears only stale co-storage stamps. |
-| Snapshot/replay | Canonical state hashing and invariants reject corrupt rows; once keys (`repairLedgerOnceKey`, fire/cleanup keys, drying once keys) block duplicate cash on replay. |
-| 730-day stored-lot memory | Storage aging clocks are day-based and not cleared at year rollover; the 730-day variant was reasoned from source, not executed. |
+- There is no machinery `yearIndex` reset of `combineSettings`, `calibrationDays`,
+  `condition`, `engineHours`, `lastServiceEngineHours`, `rockTrap` or
+  `ledger.postings`. The only automatic clear is `repossessExpiredLeases`
+  (intentional lease return) and `completeReadyRepairs` clearing downtime once ready.
+- Lot generation/inventory carry `combineLossApplied` and deterministic ids across
+  save/load (`L-<orderId>`, `L-<orderId>-STRAW`, `L-<orderId>-REMAINDER`), so a
+  replay cannot re-apply the loss.

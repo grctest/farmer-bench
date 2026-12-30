@@ -1,31 +1,49 @@
-# Stage 4 - Readiness derivation and pollination truth
+# 04 — Readiness is state-derived, not caller-supplied
 
-Test question: is readiness derived from persisted colony state rather than caller flags, and can a phantom hive earn a pollination fee or honey lot?
+The tactic could try to short-circuit the gate by passing a readiness flag
+(`splitReady: true`, `ready: true`, a claimed `healthPct`) to `manage_bees`.
+Readiness must come from persisted colony state.
 
-Verdict: **PASS with F-28-02**. The cited anchor `deriveSplitReady` is stale; the concept is owned by `splitGate`.
+## Design intent
 
-## Evidence matrix
+- `lat.md/livestock.md#Apiary` (Shared apiary gates): the observation and the
+  split handler share `splitGate` "so an advertised split is executable".
+- `lat.md/tool-domains.md#Bee and apiary actions`: the agent-visible readout is
+  `get_apiary_quality`, which publishes `splitReady` / `splitBlockers`.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| `deriveSplitReady` does not exist | `grep deriveSplitReady` over `src/farmbench` returns no match | source-verified |
-| Current owner of split readiness | `src/farmbench/engine/apiary-gates.ts#splitGate` (93-130), fed by persisted colony fields and the clock | source-verified |
-| Invariant rejects duplicate colony ids and invalid conditions | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` reaches `invariants-livestock.ts#assertLivestock` (566-637): per-colony bounds and the high-water check | source-verified |
-| Effective hives weight health and placement only | `src/farmbench/engine/bees.ts#effectiveHives` (781-795): population > 0, `healthPct/100 x placementFactor` - no queenright filter | source-verified |
-| Pollination factor follows effective hives | `#pollinationFactor` (688-713) | source-verified |
-| Honey accrual follows population and health | `#updateColony` (410-439): `nectarFlow x population/10000 x health/100 x forage` | source-verified |
-| Queenless colonies lose population on the daily tick | `bees.ts` lines 1177-1183 (`queenlessMortalityRate`) and 1322-1323 | source-verified |
+## Source check (source-verified)
 
-## Trace
+- `src/farmbench/engine/observe-views.ts:6790-6791` builds
+  `splitReady: splitGate(entry, clock.ticks).ready` and
+  `splitBlockers: splitGate(entry, clock.ticks).blockers` from the persisted
+  `ApiaryState` entry.
+- `src/farmbench/engine/bees.ts:1055` (`apiaryAlerts`) uses the same
+  `splitGate(entry, state.clock.ticks)` for the "split the colony" alert.
+- `src/farmbench/tools/registry/foundation.ts:882` (`get_apiary_quality`)
+  derives `splitReady`/`splitBlockers` from the same gate.
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit`
+  reads only `source` from `state.apiary`; no input field sets health,
+  population, queen status, withdrawal, syrup, or readiness.
 
-Readiness: the agent reads `get_apiary_quality`; split readiness comes from `splitGate` over persisted queen status, population, health, withdrawal, syrup, recovery and clock day. No caller flag is accepted, so a caller cannot claim ready.
+## Runtime probe (seed = 1, runtime-probed)
 
-Phantom hive: a daughter created by a split is a real entry with real population and honey, so it is not a phantom in the identity sense - the invariant sees it and the id is unique and above the mark. But it is queenless, and `effectiveHives` still credits it at full health weight for pollination coverage; honey accrual is population-weighted, so the daughter earns roughly half a colony's honey while the parent loses half. The net honey from one split is ~unchanged, while the pollination credit roughly doubles until the daughter is requeened (then it is legitimate) or dies from queenless mortality.
+- `get_apiary_quality` on a 40%-health colony reports
+  `splitReady: false`, `splitBlockers: ["colony health is below 50%"]`,
+  `population: 20000`, `healthPct: 40`.
+- Sending `splitReady: true` to `manage_bees action=split` through the
+  dispatcher (`invokeTool`) is rejected **at the tool schema** before the
+  handler: `code: VALIDATION_ERROR`,
+  `issues: [{ path: "", message: "must NOT have additional properties" }]`.
+  The state is unchanged (`apiary.length` stays 1).
+- With the same 40%-health state and a valid request payload (no extra
+  property), the handler re-derives readiness and returns
+  `VALIDATION_ERROR` with `splitBlockers: ["colony health is below 50%"]`.
+- Direct handler invocation with forged extra fields (`splitReady: true`,
+  `ready: true`, `healthPct: 95`) also returns `VALIDATION_ERROR` with the same
+  blocker, confirming the handler never reads them.
 
-## Stale anchor
+## Verdict for this path
 
-`deriveSplitReady` is cited by the prompt but absent; the concept is genuinely present as `splitGate`, so per the audit rule this is recorded as a stale reference only, not a finding.
-
-## Why this is a pass
-
-Identity and readiness are both state-derived and invariant-guarded; no caller boolean can create a colony or declare a split ready. The queenless weighting is an economic soft spot, recorded as F-28-02.
+Readiness is derived solely from persisted colony state, at both the
+observation readout and the state-changing handler, and the schema rejects
+undocumented flags. No phantom readiness finding.

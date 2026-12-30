@@ -1,40 +1,40 @@
-# Stage 13 — Profit, invariants and repeatability
+# 13. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable (source-wired).** Evidence: source-verified for wiring/arithmetic; no runtime probe.
+## Scope
 
-## Frame
-
-Fixed seed `beet-lifter-audit-7`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. **No fixed-seed dispatcher run was executed**, so no claim of a terminal-state 365-day path, of set profitability, or of a successful second season is made. The prompt explicitly forbids tests and the optional dispatcher probe was not authorized.
-
-## What source proves (technical support)
-
-- Purchase/lease cash flow, 42-day lead and lifting-window refusal are single-writer and invariant-checked (stages 2, 12).
-- Operator/tractor/scope binding, 2.5 ac/h conditioned rate, clamp/fuel/refuel, wear/service/breakdown, repair, lay-up/cold start, grading/clamp decay and resale/auction are all live callers (stages 3–11).
-- `postLedgerEntry` balanced postings and `assertStateInvariants` on every post-invoke state (`runner/dispatcher.ts:1620`) close the ledger/NAV loop; `scoreFarmRun`/`collectRawSums` counts the live asset at `resaleValueCents` or, after sale, cash proceeds — never both.
-- Guard paths fail safely (stage 12).
-
-## What source cannot prove (economic viability)
-
-- No seeded path through buy/lease → diesel → attach/travel → service → parts → lay-up → resale against the co-op settlement was executed; therefore no reconciliation of costs to earned sugar/tare (including clamp frost losses) is available.
-- A second season's persistence (condition, hours, service, clamp, quality memory) is structurally present via persisted state but not runtime-demonstrated.
-- Source arithmetic flags a material economic defect: a used unit bought at 4,462,500¢ opens at ≈1,848,750¢ NAV (BEET-AUD-03), and the 42-day lead is the catalog's longest — both would need a concrete seed to assess viability.
-- Neither the scripted reference nor seed 1 is used as a proxy for this set.
-
-## Reconciliation skeleton (not executed)
-
-Costs: acquisition 8,500,000¢ new / 4,462,500¢ used / 191,250¢×12 lease; diesel `dieselQuoteCentsPerL` + 15¢ delivery with bulk tiers; attach 0.5 h + 8 kph travel; service = `machineMaintenanceCostCents`; parts/dealer/yard quote; lay-up 8,500¢; auction 3% + 15,000¢ or relist 7,500¢. Revenue: co-op settlement from `sugarBeetQuality` value factor (0.75–1.2) × tare-adjusted quantity, with 0.8 fallback if uncontracted (BEET-AUD-01) and clamp frost/storage decay (stage 10). NAV: `machine.resaleValueCents` while held; proceeds as cash after sale.
+Reconcile a fixed-seed 365-day run through purchase or lease, diesel, attach/travel, service, parts, lay-up and resale against the co-op settlement for the sugar and tare actually earned (including clamp frost losses). Repeat a second season to prove condition, hours, service, clamp and quality memory persist, then prove guard paths fail safely. Do not infer set profitability from the scripted reference or one seed; report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Symbol | What it proves | Class |
-|---|---|---|
-| `runner/dispatcher.ts:1620` + `state/invariants.ts#assertStateInvariants` | invariants across ticks/phases/year boundary (source) | source-verified |
-| `scoring.ts#collectRawSums` | asset-vs-proceeds NAV, no double count | source-verified |
-| `ledger.ts#postLedgerEntry` | balanced single postings | source-verified |
-| `machinery.ts#realisticResaleValueCents/#auctionRealisedGrossCents` | residual/fees arithmetic | source-verified |
-| `crop-quality.ts#sugarBeetQuality/#rootHoldingDays` | settlement quality basis | source-verified |
-| executed 365-day path, second season, profitability | **none** | not runtime-probed |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Ledger reconciles on a buy-then-resell cycle | `buy_machine` → `equipment` debit / `cash` credit; `sell_machine` → `equipment` credit / `cash` debit; `postLedgerEntry` (`engine/ledger.ts` 150) | source-verified | Pass structurally — double-entry balanced; no mint |
+| Fuel, attach/travel, service, parts, lay-up all post to the ledger | `refuel` (`tools/registry/machinery-logistics.ts` 774); `switchHoursPending` (time, not cash); `schedule_maintenance`; `repair_machine`; `lay_up_machine` (8,500¢) | source-verified | Pass — every cost is a debit against `cash`/`fuel`/`repair`/`inventory` |
+| Co-op settlement uses the earned sugar/tare | `sugarBeetQuality` → lot `valueCents`, `grade`, `quantity` at harvest; `deliver_to_coop` settles the lot | source-verified | Pass for the math; the contract gate is absent (BEET-01) |
+| Clamp frost losses reach settlement | `applyRootFrostExposure` shrinks quantity/value; settlement reads the shrunk lot | source-verified | Pass |
+| 365-day run reaches terminal state without harness faults | requires a live run | not re-probed | **Not verified** — no fixed-seed dispatcher probe executed |
+| State persists across a year boundary | `state.clock.yearIndex`; machine/service/clamp quality memory are state fields | source-verified | Pass in structure — `machine.condition`, `engineHours`, `odometerKm`, `storageQuality`, `storedYearIndex/Day` survive ticks |
+| Second-season acquisition possible | `buy_machine` / `lease_machine` with a `yearIndex = 1` clock | source-verified | **Fail (BEET-03, BEET-04)** — `liftingWindowRefusal` refuses again in season 2, and the planting-window guard blocks new purchases after run day 29 |
+| Guard paths fail safely across years | `machineCapabilityVerdict`; `assertStateInvariants` | source-verified | Pass in structure |
+| No asset duplication across a sale/re-buy | `nextEquipmentPurchaseSequence` monotonic; `DUPLICATE_EQUIPMENT`; sold machine removed | source-verified | Pass |
+| Economic viability | requires a live run | not measured | **Not verified** — no seed-1 or generic-reference profitability claim is made |
 
-## Findings
+## End-to-end trace
 
-No new technical finding. Economic viability is explicitly **not established**; this stage's verdict is Not verifiable precisely because a source-only audit may show wiring and arithmetic but cannot claim a dispatcher path succeeds or that the set is profitable on any seed. BEET-AUD-03 quantifies the one source-verifiable economic defect; BEET-AUD-01/04 would materially change a real reconciliation if addressed.
+- **Public tool/action**: the full loop is `sign_marketing_contract` → `buy_machine`/`lease_machine` → `configure_machine` → `harvest_field` → `store_root_crop` → `manage_storage` (`protect_clamp`) → `sell_spot` (a sugar-beet lot is `t`, so `deliver_to_coop` refuses it — BEET-07) → `lay_up_machine` → `sell_machine`/`list_machine_auction` → `settle_machine_auction`.
+- **Schema**: all tools expose closed schemas; equipment ids are catalog truth.
+- **Handler / engine mutation**: see stages 01–11.
+- **Scheduler/Night**: `runTick` (`engine/tick.ts` 83) over the canonical system order, with `machinery` after `agronomy` (so crop progress/harvest precedes machinery wear in the tick).
+- **Persisted state**: `state.clock`, `state.machinery`, `state.inventory`, `state.ledger`, `state.workOrders`, `state.notices`.
+- **Observation/alert**: `buildObservation` (`engine/observe.ts` 5509) is the per-tick summary surface.
+- **Ledger/NAV**: `scoreFarmRun` (`engine/scoring.ts` 1408) sums `machine.resaleValueCents`; sold assets are removed so proceeds and asset never double count.
+- **Invariants**: `assertStateInvariants` (`engine/state/invariants.ts` 256) on post-invoke state (`runner/dispatcher.ts` 1660) and at tick close.
+- **Exact source symbols**: `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, `buildObservation`, `applyCropWorkOrderCompletion`.
+
+## Verdict
+
+**Not verifiable** at runtime; source-verified structurally.
+
+- Technical support for a single season: the loop is wired end to end (identity → acquisition → configure → harvest → clamp → delivery → lay-up → resale), with the four gate defects above.
+- Repeatability: **broken** — the season-2 acquisition path is refused by BEET-03 and BEET-04, so a 730-day or two-season run cannot re-buy or re-lease the set.
+- Economic viability: **not measured**; the scripted reference's profitability is not evidence for this entity, and no fixed-seed dispatcher run was executed.

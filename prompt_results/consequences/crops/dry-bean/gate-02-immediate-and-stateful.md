@@ -1,38 +1,46 @@
 # Gate 2 — Immediate and stateful
 
-**Verdict: Fully functional** (for every chain that Gate 1 proves reachable).
+**Verdict: Fully functional (source-verified) for the reachable triggers.**
 
-Each reachable trigger's first material effect is a persisted `FarmState` mutation, not a notice or a returned number. The tuple below is shared by all rows; the row table names the first mutation.
+The first material effect of every reachable dry-bean omission mutates
+persisted state: stand quality/GDD, field field-history, lot moisture/grade,
+wet-holding clock, and the unharvested carry-over marker. The one exception is
+the bin/dryer row, which cannot be triggered at all for a `lb` dry-bean lot
+(**F1**) — there is no persisted bin/heating mutation because there is no
+reachable call.
 
-| Field | Evidence |
+## Trace tuple
+
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `spray_field`, `manage_storage`, `sell_spot`, `sell_direct`, `deliver_to_coop` (see Gate 1). |
-| Registration/availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState` (phase + domain + state gates). |
-| Handler | `createPlantingWorkOrder`, `createHarvestWorkOrder`, `createSprayWorkOrder`, `dryBatch`, sale handlers. |
-| Engine mutation | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`, `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`, `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/markets.ts#sellSpotLot`. |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/market-system.ts#createMarketSystem` (Night shrink). |
-| Persisted state | `field.cropStand`, `field.fieldHistory`, `inventory[]`, `dryingBatches`, `elevator.settlements`, `ledger.postings`, `finance.cashCents`. |
-| Observation/alert | See Gate 6. |
-| Recovery action | See Gate 7. |
-| Buyer/disposal gate | See Gate 8. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`. |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `field_work action=plant_field` (`plantDate`, `cropId`, `replant`), `field_work action=harvest_field`, `field_work action=spray_field`, `manage_storage action=store_grain|dry_batch|aerate|set_drying_temp`, `sell_spot`, `settle_elevator`. |
+| Registration & availability predicate | `tools/registry.ts#TOOL_REGISTRY` / `#availableToolsForState` (phase-gated); `field_work` phases `M/A/E`. |
+| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`, `registry/storage.ts`, `markets-tool-sell-spot.ts#sellSpot`. |
+| Engine mutation | `crop-completion.ts#applyPlantCompletion` writes `field.cropStand` (`stage`, `gddAccrued`, `cumulativeQuality`, `infectionPressure`); `crop-completion-harvest.ts#applyHarvestCompletion` writes `field.cropStand.shavingHistory`/quality and mints the `inventory[]` lot with `moisturePct`, `grade`, `valueCents`, `storageQuality`; `crop-zone-commit.ts#settleZonedHarvest` adds `wetHoldingHours`/`wetHoldingLimitHours`; `agronomy.ts` ticks the stand. |
+| Scheduler / Night caller | `tick.ts#runTick` → agronomy tick + `market-system.ts` Night pass (`advanceWetHoldingClocks`, `grainNightShrinkLoss`, `siloHeatingRisk`). |
+| Persisted state | `field.cropStand` (stage/GDD/quality/infectionPressure/shatterPct/crustLossPct), `field.fieldHistory` (crop year row + unharvested marker), `inventory[]` lot (`moisturePct`, `grade`, `valueCents`, `storageQuality`, `wetHoldingHours`, `wetHoldingLimitHours`), `notices[]`, `ledger`. |
+| Observation / alert | `observe.ts#buildObservation`; `observe-alerts.ts` (`crop:head_rot`, `crop:bean_shatter`, `field:unharvested`, `SILO_HEATING`). |
+| Recovery action | `spray_field`, `plant_field replant`, `terminate_crop`, `dispose_refused_lot`. |
+| Buyer / disposal gate | `market-sale-paths.ts#cropQualityRefusal` (>22% moisture, sample grade). |
+| Ledger / NAV | `harvest.ts`/`crop-completion-harvest.ts` once-keyed harvest ledger; `market-system.ts` `postMarketRealizedLoss`; `scoring.ts#computeNav`. |
+| Source symbols | `crop-quality.ts#cropQualityRefusal`, `#sclerotiniaTimingGrade`, `#dryBeanPodShatterLb`; `storage-logistics.ts#advanceWetHoldingClocks`; `crop-zones.ts#cropWeatherStress`. |
+| Evidence class | source-verified |
 
-## First persisted mutation per chain
+## Immediate effects by trigger
 
-| Chain | First material effect | Exact symbol |
-|---|---|---|
-| Wrong planting window | Stand created with a discounted `plantingFitness` (and 0.7 final-planting void factor), persisted on `field.cropStand`. | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`; `src/farmbench/engine/crop-zones.ts#plantZone` |
-| Late planting → frost | Stand stage/`deathCause` and quality ledger change through the shared kill verdict. | `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`; `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Skipped harvest | Stand persists with `stage: mature` and, at Night, `shatterPct`. | `src/farmbench/engine/phenology.ts#advanceCropStandTick` |
-| Wet harvest | Lot minted with `moisturePct`, `wetHoldingHours: 0`, `wetHoldingLimitHours: 48`. | `src/farmbench/engine/crop-completion-harvest.ts#withWetHoldingClockAtHarvest` |
-| Hot bin | `wetHoldingHours` grows every phase; at Night a `SILO_HEATING` notice and a heating bushel loss post for `bu` lots. | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`; `src/farmbench/engine/market-system.ts#createMarketSystem` |
-| Overheated dryer | Lot `grade: 'heat_damaged'`, `heatDamageShare`, `heatDamageApplied` stamped and `valueCents` cut. | `src/farmbench/tools/registry/storage.ts#dryBatch`; `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Sclerotinia | `stand.infectionPressure` persisted by the agronomy pass; harvest stamps `diseasePressure`/`sprayedProtectant` in the lot's `harvestReport` and a disease grade. | `src/farmbench/engine/crop-zones.ts#cropWeatherStress`; `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` |
-| Mycotoxin / sample | Sale resolves `effectiveGradeForLot` to `sample` from persisted moisture/hours/temperature. | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Splits / foreign material | *No first effect exists*: no writer. | Gate 1 |
+| Trigger | First persisted mutation |
+|---|---|
+| Plant outside window | `cropStand` created with `plantingDay` + reduced `yieldPotentialPerAcre` from `plantingDateYieldFactor`; `finalPlantingCoverage = 'void_uninsured'`. |
+| Crusting rain | `cropStand.crustLossPct` from `crustingEmergenceLossFraction`; reduced emerged plants. |
+| Frost at pod fill | `evaluateCropKillGates` marks the stand failed (deathCause) — stand removed at next tick (persisted before reset). |
+| Wet harvest >22% | `inventory[].moisturePct > 22` and `storageQuality` recond record; `cropQualityRefusal` returns `CROP_QUALITY_REFUSED` with `zeroPayable: true` at every outlet. |
+| Sclerotinia (unsprayed) | `harvestReport.diseasePressure`/`diseaseFactor` and `grade ≤ 'US No. 2'` stamped on the harvested lot; `sclerotiniaTimingGrade` → 'sample' when untreated pressure ≥ 0.6. |
+| Harvest past Oct 20 (via order booked on/before day 234) | lot quantity reduced by `dryBeanPodShatterLb` (persisted as `harvestReport.dryBeanShatterLb` / lot quantity shortfall). |
+| Sclerotinia host-group rotation | `field.fieldHistory` row written; `refinedRotationQualityFactor` uses `rotationPathogenPressure` (host-group aware) when the successor is planted. |
 
-## Notes
+## Boundedness of first effects
 
-- Notices alone are not counted. The `SILO_HEATING` notice is paired with a real posted heating loss (`postMarketRealizedLoss(..., 'heating', ...)`) for `bu` lots; for `lb` dry-bean lots it is not emitted at all.
-- The wet-holding-limit notice is paired with a growing `wetHoldingHours` value that later drives the sale-side mycotoxin grade, so it is stateful even on the `lb` path.
+- `cropWeatherStress` clamps crust loss to `CRUSTING_EMERGENCE` 20–35%.
+- `dryBeanPodShatterLb` is integer pounds in `[0, 400]`.
+- `sclerotiniaDiseasePressure` is bounded `[0, 1]`; `grade` capped at `sample`.
+- `cropQualityRefusal` returns at most one refusal; `zeroPayable` is boolean.

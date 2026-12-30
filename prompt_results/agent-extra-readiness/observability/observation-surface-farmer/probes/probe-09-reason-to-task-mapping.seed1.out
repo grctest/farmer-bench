@@ -1,0 +1,41 @@
+{
+  "seed": "1",
+  "attempts": [
+    {
+      "task": "feed_reserve_empty",
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": null
+    },
+    {
+      "task": "inspection",
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": null
+    },
+    {
+      "task": "pen_cleaning_due",
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": null
+    },
+    {
+      "task": "feed",
+      "ok": true,
+      "code": "OK",
+      "issues": null
+    },
+    {
+      "task": "inspect",
+      "ok": true,
+      "code": "OK",
+      "issues": null
+    },
+    {
+      "task": "pen_cleaning",
+      "ok": true,
+      "code": "OK",
+      "issues": null
+    }
+  ]
+}

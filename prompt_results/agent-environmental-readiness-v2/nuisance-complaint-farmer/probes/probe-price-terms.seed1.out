@@ -1,0 +1,147 @@
+{
+  "seed": "1",
+  "buyDiesel100LFromNeighbour": [
+    {
+      "standing": 0,
+      "code": "OK",
+      "unitPriceCents": 126,
+      "totalCents": 12600
+    },
+    {
+      "standing": 20,
+      "code": "OK",
+      "unitPriceCents": 124,
+      "totalCents": 12400
+    },
+    {
+      "standing": 50,
+      "code": "OK",
+      "unitPriceCents": 120,
+      "totalCents": 12000
+    },
+    {
+      "standing": 80,
+      "code": "OK",
+      "unitPriceCents": 116,
+      "totalCents": 11600
+    },
+    {
+      "standing": 100,
+      "code": "OK",
+      "unitPriceCents": 114,
+      "totalCents": 11400
+    }
+  ],
+  "sellHay100kgToNeighbour": [
+    {
+      "standing": 0,
+      "code": "OK",
+      "unitPriceCents": 17,
+      "totalCents": 1700
+    },
+    {
+      "standing": 20,
+      "code": "OK",
+      "unitPriceCents": 17,
+      "totalCents": 1700
+    },
+    {
+      "standing": 50,
+      "code": "OK",
+      "unitPriceCents": 18,
+      "totalCents": 1800
+    },
+    {
+      "standing": 80,
+      "code": "OK",
+      "unitPriceCents": 19,
+      "totalCents": 1900
+    },
+    {
+      "standing": 100,
+      "code": "OK",
+      "unitPriceCents": 19,
+      "totalCents": 1900
+    }
+  ],
+  "standingBandTable": [
+    {
+      "standing": 0,
+      "band": "hostile",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 1.05,
+      "sellMultiplier": 0.95
+    },
+    {
+      "standing": 14,
+      "band": "hostile",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 1.036,
+      "sellMultiplier": 0.964
+    },
+    {
+      "standing": 15,
+      "band": "strained",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 1.035,
+      "sellMultiplier": 0.965
+    },
+    {
+      "standing": 34,
+      "band": "strained",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 1.016,
+      "sellMultiplier": 0.984
+    },
+    {
+      "standing": 35,
+      "band": "neutral",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 1.015,
+      "sellMultiplier": 0.985
+    },
+    {
+      "standing": 64,
+      "band": "neutral",
+      "coopPremiumEligible": false,
+      "buyMultiplier": 0.986,
+      "sellMultiplier": 1.014
+    },
+    {
+      "standing": 65,
+      "band": "friendly",
+      "coopPremiumEligible": true,
+      "buyMultiplier": 0.985,
+      "sellMultiplier": 1.015
+    },
+    {
+      "standing": 84,
+      "band": "friendly",
+      "coopPremiumEligible": true,
+      "buyMultiplier": 0.966,
+      "sellMultiplier": 1.034
+    },
+    {
+      "standing": 85,
+      "band": "ally",
+      "coopPremiumEligible": true,
+      "buyMultiplier": 0.965,
+      "sellMultiplier": 1.035
+    },
+    {
+      "standing": 100,
+      "band": "ally",
+      "coopPremiumEligible": true,
+      "buyMultiplier": 0.95,
+      "sellMultiplier": 1.05
+    }
+  ],
+  "coopChannelPremiumPct": 2,
+  "coopPremiumNeighbourBandConstant": "friendly (>=65)",
+  "salePriceRange": {
+    "minMultiplier": 0.95,
+    "maxMultiplier": 1.05,
+    "buyTermsMin": 0.95,
+    "buyTermsMax": 1.05
+  }
+}

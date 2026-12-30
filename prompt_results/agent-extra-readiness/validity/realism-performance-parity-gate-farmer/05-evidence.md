@@ -1,97 +1,50 @@
-# Stage 5 - Evidence
+# 05 — Evidence
 
-**Question:** does the profile artifact carry platform/CPU metadata and a before/after p95
-with a hash-parity proof?
+## Contract
 
-**Short answer:** the producer records platform, runtime, CPU model and load average, and the
-`--profile` payload carries measured p95 rows beside baseline p95 rows plus a Night-close
-scalar parity block. But the gate does not require the metadata, the profile is not tied to a
-build or seed, the artifact hash is never verified, and the "hash-parity proof" covers one
-synthetic scalar - not farm state, not the live close, and not ruleset parity. The
-`--collect` release artifact stores the raw profile without any hash at all.
+- `lat.md/validity.md#Performance profile evidence` says `runPerformanceProfile` records `platform`, `nodeVersion`, `cpuModel`, `loadAvg1`, warmup and timed sample counts; it reports min/stdev and peak heap on each sample; it compares p95 against the committed baseline; and the grid case publishes a float64-byte digest per shard count with an `Object.is` identity requirement.
+- `lat.md/validity.md#Calibration and performance` says the committed baseline adds p95 expectations and a `toleranceMultiplier` of 3.
+- `lat.md/validity-evidence.md#Automated evidence assembly` establishes that validity evidence is recomputed rather than trusted, and that missing sections fail closed.
 
-Probe substitute (operator constraint): source-level evidence; no profile was generated.
+## Code path and artifact shape
 
-## Contract read from the docs
+- `PerformanceProfile` (`src/farmbench/validity/performance.ts:254-266`) carries `schemaVersion`, `generatedAt`, `platform`, `nodeVersion`, optional `cpuModel`/`loadAvg1`, `warmupSamples`, `timedSamples` and `samples`.
+- `PerformanceSample` (`performance.ts:234-252`) carries `p50Ms`, `p95Ms`, `maxMs`, `minMs`, `stdevMs`, raw `samplesMs`, CPU user/system time, heap delta/peak, category, and optional `parity`/`parities`.
+- `runPerformanceProfile` (`485-669`) fills the metadata and samples. The `NightCloseParity` records (`231-252` / `pool.ts` type) include `syncValue`, `shardedValue`, `bitIdentical`, `syncDigest`, `shardedDigest`, worker counts, `pass` and `advisory`.
+- `scripts/validity-gates.ts#runProfile` (`validity-gates.ts:279-334`) wraps the profile with `performanceProfileGate(..., {strict:true})`, `performanceBaselineRows`, a label-coverage block, a flattened `parityView`, and a canonical `hash` over the payload.
 
-- `lat.md/validity.md:57-63` - the profile "pins `platform`, `nodeVersion`, `cpuModel`,
-  `loadAvg1`, warmup and timed sample counts alongside the measurements", judges p95 against
-  the committed baseline, and fails on shard-count mismatch; `REQUIRED_PROFILE_LABELS` must be
-  measured exactly once with a baseline entry.
-- `lat.md/validity.md:19-25` - the baseline p95 values and tolerance.
-- `lat.md/spatial-realism.md:31-37` - the sharded close must be bit-identical to the reference.
+## Seed-1 runtime probe
+
+`runPerformanceProfile({samples: 1, warmupSamples: 0})` finished in 15.4 s wall time and returned:
+
+- Metadata: `platform: "linux-x64"`, `nodeVersion: "v26.12.1"`, `cpuModel: "AMD Ryzen 7 5800X 8-Core Processor"`, `loadAvg1: 3.22`, `warmupSamples: 0`, `timedSamples: 1`.
+- All seven required labels: `scoring_full` p95 4 ms, `grid_night_close` p95 1 ms, `phase_commit` p95 2 ms, `archive_write` p95 3 ms, `archive_verify` p95 1 ms, `manifest_write` p95 2 ms, `provider_day` p95 14,784 ms.
+- `grid_night_close` carried one aggregate `parity` plus four `parities` entries, all `bitIdentical: true`; `parity.advisory: true`.
+- `comparePerformanceProfile` returned `pass: true`; `performanceBaselineRows` showed every row `within` with `limitMs = expected x 3`.
+- Artifact inspection: `hasSeed: false`, `hasCatalogHash: false`, `hasStateHashParity: false`.
 
 ## What works
 
-`src/farmbench/validity/performance.ts#PerformanceSample` (`:220-235`) records p50/p95/max,
-min, stdev, raw samples, CPU user/system, heap delta and peak, category, and optional parity.
-`#PerformanceProfile` (`:238-248`) adds schema version, timestamp, platform, Node version,
-CPU model, load average, warmup and timed sample counts. `#measureProfile` (`:284-329`):
-
-- runs warmups and then timed samples with `performance.now()`;
-- accumulates `process.cpuUsage()` per sample;
-- reads `process.memoryUsage().heapUsed` before, after and at peak.
-
-`#runPerformanceProfile` (`:515-704`) isolates persistence samples by preparing a fresh store
-per timed call outside the timing window (`:590-645`), and closes/removes every temporary
-store in `finally` blocks (`:640-645`, `:689-692`). `scripts/validity-gates.ts#runProfile`
-(`:280-333`) prints `baselineComparison` rows (measured p50/p95 beside baseline p95, limit,
-delta and state), a parity view and label coverage, and hashes the payload with
-`canonicalHash` before writing.
+- Platform, Node version, CPU model, load average, warmup/timed counts, percentiles, min/stdev, CPU time and heap fields are recorded.
+- The profile carries per-label p95 rows (via `performanceBaselineRows`) and per-shard parity digests; `--profile` hashes the emitted payload and returns exit 1 on failure.
+- The CLI wrapper requires every expected baseline label to be present before setting `pass`.
 
 ## What is broken or missing
 
-| Id | Finding | Severity |
-|---|---|---|
-| M-2 | Metadata is optional and unverified; no build/seed identity; runtime version is the Node-compat string | Medium |
-| M-3 | The artifact hash is written but never verified or consumed | Medium |
-| M-7 | p95 is the max at the default sample counts | Medium |
-| L-3 | Aggregate parity entry invents `shardCount: 0` and reuses first-entry digests | Low |
-| L-4 | `generatedAt` makes the artifact hash non-reproducible | Low |
-| L-5 | CPU model is one CPU; load average is recorded but unused | Low |
-| L-6 | The parity digest is a 32-bit FNV hash and is never checked | Low |
+1. **No identity binding (Medium).** The profile does not record the seed, catalog hash, ruleset id, spatial settings or whether realism domains were active. It cannot prove two profiles are comparing the same farm, and a profile from a cheaper configuration could pass.
+2. **No state-hash parity proof (High).** The only parity proof is the synthetic night-close scalar digest. The profile does not include `checkRulesetParity` output (realism hash vs projected standard hash, opening/final NAV), so the "before/after p95 with a hash-parity proof" requirement is only half satisfied.
+3. **No before/after p95 inside the artifact (Medium).** `PerformanceProfile` stores one measurement; before/after comparisons exist only when the CLI adds `baselineComparison` rows. A persisted profile by itself has only the measured p95, not the expected/limit delta.
+4. **Aggregate parity placeholder (Low).** `runPerformanceProfile` creates the aggregate `parity` with `shardCount: 0` (`performance.ts:540-553`), while `parityFailuresForSample` expects the suite of counts `1,2,4,8`. The current profile includes `parities` so it passes, but a profile carrying only the aggregate is rejected or misleading.
+5. **`--profile` payload parity view is only the first shard entry (Low).** `scripts/validity-gates.ts:299-307` flattens `profile.samples.find(sample => sample.parity !== undefined)?.parity`; the full per-shard list remains only inside `profile`.
 
-### M-2 - metadata exists but is not part of the evidence contract
+## Fixes
 
-`cpuModel?` and `loadAvg1?` are optional fields, and `comparePerformanceProfile` never reads
-them, nor `schemaVersion`, `platform` or `nodeVersion`. A JSON artifact with none of them
-still type-checks as `PerformanceProfile` after a cast and passes comparison. The profile
-records no `engineBuildHash`, `catalogHash`, `scoringHash`, `rulesetId`, seed or git revision,
-so two profiles cannot be attributed to the same benchmark. `README.md:27` requires Bun
-1.3.14, while `nodeVersion: process.version` records the Node compatibility version under
-Bun, not the Bun version.
+- Extend `PerformanceProfile` with `seed`, `catalogHash`, `rulesetId`, `spatial`, `realismDomainsActive`, `rulesetParity` (hashes/NAV/pass) and a `baselineRows` array embedding `performanceBaselineRows`.
+- Add `checkRulesetParity({seed})` into `runPerformanceProfile` (or into the `--profile` wrapper) and include its result in `pass`; this also closes the Stage 1 enforcement gap.
+- Set the aggregate `parity.shardCount` to a documented sentinel or drop it from the type; require `parities` for the grid label in `parityFailuresForSample`.
+- Surface the per-shard parity list in the `--profile` `parityView` instead of only the first entry.
 
-### M-3 - the hash is write-only
+## Status
 
-`scripts/validity-gates.ts#runProfile` writes `{ ...payload, hash }`, but the profile command
-has no `--check`/`--compare` mode and no code reads the hash. `runCollection` (`:688-701`)
-embeds the raw `performanceProfile` in its output with no hash at all. Tamper-evidence is
-therefore asserted, not enforced.
-
-### M-7 - the distribution summary degenerates to max
-
-`percentiles` (`:251-270`) returns the maximum for n <= 20, which covers the defaults (8
-profile samples, 10 `measureProfile` samples, 4 `measureBudget` samples). The recorded p95 of
-an 8-sample case is one outlier, not a 95th percentile.
-
-### L-3/L-4/L-5/L-6 - smaller evidence defects
-
-- Aggregate parity row: `shardCount: 0` with digests copied from shard count 1 (`:572-580`).
-- `generatedAt: new Date().toISOString()` (`:695`) is inside the hashed payload, so the hash
-  cannot be reproduced even for identical measurements.
-- `cpus()[0]?.model` ignores heterogeneous CPUs; `loadAvg1` is never used to mark noise.
-- `hashF32` is 32-bit FNV-1a and `comparePerformanceProfile` never checks the digests.
-
-## How to fix
-
-1. Make the metadata required in the type and in the comparison; add engine, catalog,
-   scoring, ruleset, seed and revision identity; record `Bun.version` / `process.versions.bun`
-   (M-2).
-2. Add `--check <profile.json>` that recomputes the canonical hash, validates schema and
-   metadata, then compares; or drop the hash claim (M-3).
-3. Raise the sample count to >= 20 and report p50/p95/p99/max explicitly (M-7).
-4. Drop the aggregate parity row or give it real digests; exclude `generatedAt` from the
-   hashed payload; use all CPU models and either use or remove load average; replace FNV with
-   a full-width digest and compare it (L-3..L-6).
-5. Record the ruleset-parity result (opening/final hashes and NAV pair) in the same artifact so
-   the hash-parity proof covers farm state, not only the Night-close scalar.
+- Evidence: `docs-verified`, `source-verified`, `runtime-probed` (seed-1 minimal profile, metadata/artifact inspection).
+- Outcome: **partial** — machine metadata and p95 rows are real, but the profile lacks identity binding, before/after rows in the artifact, and a state-hash parity proof.

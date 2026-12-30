@@ -1,51 +1,103 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Result: not verifiable (provisional; source-derived only).** Evidence: **source-verified** + **source-derived arithmetic**, **committed-artifact** for provenance rows. No runtime probe, no test, no fixed-seed dispatcher run. Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon — declared only.
+## Scope
 
-## Source-derived 365-day reconciliation (not a run)
+Reconcile a fixed-seed 365-day year for `strawberry` through establishment,
+annual prune/thin, any bearing harvest and sale, NAV and removal, then repeat
+into a second year to prove age, history and block structure persist and
+`assertStateInvariants` holds. Report technical support and economic viability
+separately; never infer profitability from one seed.
 
-On canonical `F-001` (40 ac), `open_center` training, seed `1` framing:
+## Design intent (docs)
 
-| Step | Tool | Source-derived quantity |
-|---|---|---|
-| Establish | `establish_perennial_block` | cash −24,000,000¢; structure `PERENNIAL-F-001` resale 24,000,000¢ at condition 100. |
-| Prune (day 340–60) | `prune_perennial_block` | cash −480,000¢; removes the ×0.85 unpruned penalty. |
-| Thin (day 90–150) | `thin_perennial_fruit` | cash −720,000¢; load set to 75 (target), no overload penalty. |
-| Harvest (age 1, after established day) | `harvest_perennial_block` | `qualityFactor = 0.25 + 1/1.5 = 0.917` before health/noise (clamp 0.6–1.2); qty ≈40×14,000×0.90 = 504,000 lb; grade US No. 1 if factor ≥0.85; provisional haircut ×0.5 → value ≈27,720,000¢ (US No. 2 ≈23,562,000¢). |
-| Sale | `sell_perennial_fruit` | cash +lot value once; lot consumed; provisional provenance returned. |
-| NAV | `computeNav` | structure basis 24,000,000¢ net of condition write-down; inventory lot until sale. |
-| Removal | `remove_perennial_block` | cash +`structure.resaleValueCents` (less 0 if not established+harvested same year); structure removed; history row kept. |
+`lat.md/scoring.md` L9–23 and `lat.md/finance.md`: NAV is the scored outcome;
+structures carry recorded resale; block assets are part of NAV. `lat.md/crops.md`
+L146–150: established blocks contribute NAV and can be harvested/removed.
+`lat.md/invariants.md` L23: block state is bounded in the crop/animal-care pass.
 
-Care cost total 1,200,000¢. Net in-year cash from establishment + care + sale ≈ +2,520,000¢ (US No. 1, q≈0.90) or ≈ −1,638,000¢ (US No. 2). **These are recomputations from published constants, not run results**; they show the in-year outcome is marginal and grade/noise-sensitive. No profitability claim is made — the prompt forbids a runtime probe and the yield/price are explicitly provisional.
+## Trace — fixed-seed year (source-derived; not probed)
 
-## Multi-year persistence (source-verified, not re-probed)
+Fixed identity: seed `scenario-farm-year` (`farm-year-1y`), ruleset `realism_v1`,
+opening `standard` (40-acre `F-001`, 10,000,000¢ cash + 5,000,000¢ operating
+line), horizon 365 days (1 crop year).
 
-- `establishedYearIndex`/`establishedDay` set once (`perennial-blocks.ts:452–453`); age = `yearIndex − establishedYearIndex + 1` (980, 1475, 1552).
-- `yieldHistory` is bounded to `MAX_BLOCK_YIELD_HISTORY = 4` (261, 684); skipped years are backfilled (916–959, 1045–1049); advisory observations never enter the biennial mean (1497–1505).
-- `lastPruneSeasonStartYear` persists across the New Year (62–70, 377–395) and preserves the once-per-season guard through rollover.
-- Field-level `lastPerennialHarvestYearIndex` / `lastPerennialRemovalYearIndex` (78–90) survive block removal, preventing same-year re-harvest/re-establish (418–423, 977–979).
-- `assertStateInvariants` → `invariants-extra.ts:530–547` validates each block; `assertLedgerBalanced` guards every posting; `assertHarvestSummaryState` is unrelated to fruit lots (grain/flower cut summaries).
-
-## Invariant and scoring coverage
-
-- NAV counts the structure (`scoring.ts#collectRawSums` 790–796) and the fruit lot as inventory (771–774) until sale; no double count with `perennialStandValueCents` (block fields have no annual `CropStand`).
-- `scoreFarmRun` returns both holding and forced-liquidation bases; `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5` (scoring.ts:1057) applies to the structure bucket, and `terminalSettlementPayout` posts only on the forced basis.
-- `FAST_BEARING_PERENNIAL_PROVISIONAL` is a registered provisional/source/calibration/tracking row (`catalog/provisional.ts:892`, `source-register.ts:1424`), so no settlement path promotes the estimate to a calibrated quote.
-
-## Findings affecting this stage
-
-- **PS-01 (High):** `get_perennial_status`/`perennialPaybackAlerts` publish gross catalog realizable value and suppress the provisional payback alert, so the agent's in-year economic decision is materially misled (≈2.2× overstatement on 40 ac). Source-derived only — see [findings-and-fixes.md](findings-and-fixes.md#ps-01-high).
-- **PS-02 (Medium):** NAV-basis vs salvage-basis reconciliation is not projected before removal.
-- No fixed-seed economics lane exists for strawberry; adding one is **not** a code fix but would require a sanctioned runtime harness, which the operator forbids in this audit. Economic viability remains **not established** and is not inferred from one seed.
+1. **Establish** `strawberry` on `F-001` with `open_center`:
+   - cost = 40 × 600,000 × 1 = 24,000,000¢ (spur_pruned 22,080,000¢) —
+     **exceeds 15,000,000¢ available liquidity** → `INSUFFICIENT_FUNDS` on the
+     canonical opening (F-09). A smaller field or liquidated assets is required
+     to run the rest of this trace.
+   - success: `equipment` debit / `cash` credit once; structure
+     `PERENNIAL-F-001` at condition 100, resale = cost; NAV unchanged in total
+     (cash→structure).
+2. **Prune** in days 1–60 or 340–365: 40 × 12,000 = 480,000¢ (`labor`/`cash`);
+   sets `lastPruneSeasonStartYear`; clears any frost injury.
+3. **Thin** in days 90–150: 40 × 18,000 = 720,000¢; sets `cropLoadPct` (target
+   75) and `lastThinYearIndex`.
+4. **Harvest** after day 1 (strawberry bearing age 1):
+   - quality factor = (0.25 + 1/1.5) × 1 × 1 × 1 × noise(0.97–1.00) ≈
+     0.889–0.917 → US No. 1 (grade factor 1);
+   - yield = 40 × 14,000 × factor ≈ 497,800–513,500 lb;
+   - unhaircut = yield × 110 ≈ 54,758,000–56,485,000¢;
+   - after 50% provisional haircut → ≈ 27,379,000–28,242,000¢;
+   - lot `FRUIT-F-001-0`, `provisional: true`,
+     `provisionalConstantId: 'perennial-fast-bearing-yield-price'`;
+   - `lastPerennialHarvestYearIndex = 0`; yield history row score ≈ 0.889–0.917.
+5. **Sell** the lot: `sell_perennial_fruit` posts `cash`/`crop_sales` once at
+   ≈ 27.4–28.2M¢, consumes the lot, returns `priceCentsPerUnit =
+   round(valueCents / quantity)`.
+6. **NAV after harvest/sale:** structure still carries full 24,000,000¢;
+   cash rose by ≈ 27.4–28.2M¢ minus 1.2M¢ care; NAV increases accordingly.
+   Removal would credit `salvageValueCents` = structure resale, but a same-year
+   harvest triggers `sameYearRemovalChargeCents`, zeroing salvage and removing
+   the structure at no cash credit (anti-free-option).
+7. **Repeat into year 1:** block persists (`establishedYearIndex` 0, age 2),
+   structure persists, `yieldHistory` persists (bounded 4),
+   `lastPerennialHarvestYearIndex` 0 allows year-1 harvest; the year-1 factor
+   base is `0.25 + 2/1.5 = 1.583` clamped to 1.2 × noise; yields up to +20%
+   above the profile. `recordBlockYield` records year-1 score; skipped prior
+   years can be backfilled.
+8. **Invariants:** `assertStateInvariants` → `assertCropAnimalCareState`
+   (`invariants-extra.ts` L582–598) validates crop/training ids, day 1..365,
+   crop load 0..100, history ≤4 and score 0..1. `assertSummaryInvariants`
+   checks ledger-cash equality every tick.
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Claim | Source | Evidence |
 |---|---|---|
-| Exposed / Reachable / Executed / Effective / Observable / Settled | ✓ | All loop actions are registered, dispatched, state-mutating, observable and balanced (stages 1–11). |
-| Repeatable (technical) | ✓ | Age, history, care stamps and field-level markers persist across ticks and years. |
-| Economical | ✗ / not verifiable | Provisional yield/price, overstated status readout, no run executed; no profit claim. |
+| Establishment cost and ledger/structure | `perennial-blocks.ts` L278–292, L397–509 | source-verified |
+| Prune/thin charges | L511–563, L565–609, L611–645 | source-verified |
+| Harvest factor/grade/value | L961–1118 | source-verified |
+| Provisional haircut carried to sale | L1053–1115; L1124–1254; registers | source-verified |
+| Block/field state persists across years | `PerennialBlockState`; no tick wipe; `field-state` L302–313 | source-verified |
+| Invariants bounded | `invariants-extra.ts` L582–598; `invariants.ts` L256 | source-verified |
+| Idempotent guards persist across year boundary | `lastPruneSeasonStartYear`; `lastPerennialHarvestYearIndex` | source-verified |
+| Canonical opening liquidity shortfall | `scenario.ts` L80–81, L704; profile L192; factors L241–252 | source-verified → F-09 |
+| Dead disease/skip terms | see F-02, F-03 | source-verified |
 
-## Resolved since prior audit
+## Technical support vs economic viability
 
-ST-F1/F2 (score clamp, no-age description/resale credit), ST-F3 (provisional tag to sale + disclosure), ST-F4 (`crop_id` alias, owner-hour disclosure, frost coverage) are confirmed resolved in current source and are not re-reported. See [findings-and-fixes.md — Resolved since prior audit](findings-and-fixes.md#resolved-since-prior-audit).
+- **Technical support:** source-wired end to end for the happy path (expose →
+  establish → prune/thin → bear → harvest → grade → sell → NAV → remove), with
+  real persistence and invariants. Gaps: F-01 (refused lot NAV/disposal),
+  F-02 (dead disease term), F-03 (skipped-year caller), F-04 (skipped thinning).
+- **Economic viability (source-derived, not probed):** first-year margin on a
+  1-acre strawberry is thin (≈ 654–676k¢ against 600k¢ establishment + 30k¢
+  care after the 50% provisional haircut). On the canonical opening the entity
+  is unreachable without liquidation (F-09). One seed cannot establish
+  profitability; do not generalise.
+
+## Gate checklist
+
+- Repeatable: PASS in code — second year retains age/history/structure; guards
+  reset per season/year.
+- Economical: PARTIAL — thin margin; canonical-opening unreachable.
+- Invariants: PASS.
+- Runtime: NOT PROBED.
+
+## Outcome
+
+**Partially functional** overall. Evidence class: `source-verified` plus
+source-derived arithmetic; no runtime claim. No blocker to code review: the
+only blocker to a live probe is the absence of operator authorisation.
+

@@ -1,59 +1,79 @@
 # Stage 5 — Reporting
 
-**Question:** does `relativeNavRanking` report upside or downside beside the
-farm without mixing into the official leaderboard?
+Audit date: 2026-12-28. Seed: `npc-prairie-audit-2026-12-28`. Ruleset: `realism_v1`.
+Opening: `standard`. Horizon: 365 days (1,460 ticks).
 
-**Verdict: Fully functional** (source-verified), with Medium/Low readout caveats.
+## Scope
 
-**Audit record:** seed `npc-prairie-audit-2026`, ruleset `realism_v1`, canonical
-`standard` opening, 365-day horizon. Reporting is seed-independent.
+`relativeNavRanking` reports upside or downside beside the farm without mixing
+into the official leaderboard.
 
 ## Evidence matrix
 
-| Gate | Catalog row / input | Arena handler | Engine mutation | Observation | Ledger / NAV effect | Exact symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | four arena rows | `relativeNavRanking(farmNav, arena)` | none (pure) | `relativeNavRows` | none | `src/farmbench/runner/competitors.ts#relativeNavRanking` (273–307) | source-verified | Pass |
-| Reachable | `get_competitors` tool | handler calls it with `computeNav(state).total` | none | tool data | none | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (3007–3010) | source-verified | Pass |
-| Executed | farm NAV + 4 NPC NAVs | rows sorted by NAV desc; ties share rank | none | farm row plus 4 NPC rows | none | `#relativeNavRanking` | source-verified | Pass |
-| Effective | row NAVs | `relativeToFarmPct = round((row − farm)/|farm| × 10,000)/100`; 0 when farm NAV = 0 | none | upside/downside % | none | `#relativeNavRanking` (299–305) | source-verified | Pass |
-| Observable | tool description | "NAV ranks beside the farm" | none | published | none | `docs/reference/tools/competitors.json` | committed-artifact | Pass |
-| Not official | no competitor input to result records | `buildLeaderboard` / `buildSeasonLeaderboard` consume attempt manifests only | none | `BoardSource` is `official` in production; `tagBoardRows(..., 'neighbour')` has no production caller | none | `src/farmbench/runner/results.ts#buildLeaderboard`; `src/farmbench/season/reports.ts#tagBoardRows` (366–367) | source-verified | Pass |
-| Settled | none | read-only tool (`readOnly: true`, phase `*`) | returns `state` unchanged | no state change | none | `#competitorsTool` | source-verified | Pass |
+| Gate | Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| Observable | Relative NAV rows are published on the live tool path | `relativeNavRanking` `src/farmbench/runner/competitors.ts:284-325` called from `get_competitors` `src/farmbench/tools/registry/advanced-systems.ts:3156-3158` | source-verified | pass |
+| Observable | Farm is always an explicit row, ties share rank | `relativeNavRanking` `runner/competitors.ts:297-313` | source-verified | pass |
+| Observable | Farm row uses the occupancy-adjusted NAV once | `relativeNavRanking` `:294-296` + `npcCapacityNavAdjustmentForArena` `competitor-arena.ts:48-59` | source-verified | pass |
+| Effective | Competitor NAVs are the arena values, not caller inputs | `relativeNavRanking` `:299-303`; `publicCompetitorRows` `competitor-arena.ts:344` | source-verified | pass |
+| Effective | Relative NAV does not enter the official leaderboard | only consumers of `relativeNavRanking` are `get_competitors` and `validity/competitors.ts:37`; `scoreFarmRun` never ranks competitors | source-verified | pass |
+| Observable | Published NAV-return band is disclosed beside the rank | `NPC_ANNUAL_NAV_RETURN_BAND_BPS` `competitor-arena.ts:118` | source-verified | **fail** (never read by a tool) |
+| Settled | NAV is carried in the score breakdown bucket | `npcCapacityAdjustmentCents` `src/farmbench/engine/scoring.ts:107, 161, 248, 1367-1395, 1439` | source-verified | pass |
 
-## Full trace
+## Complete trace
 
-1. **Input rows.** `get_competitors` builds a runner `CompetitorArena` literal
-   from `state.competitors` (`advanced-systems.ts`, 2955–2978): id, name,
-   behaviour from the catalog definition, acres, crops, crew, machines,
-   contractor %, standing, NAV, cash and last action day.
-2. **Farm NAV.** `computeNav(state).total` is the holding-basis NAV *without*
-   the arena adjustment. It is a real engine mark, not a caller value.
-3. **Ranking.** `relativeNavRanking` adds the farm row explicitly, sorts by NAV
-   descending, assigns equal NAV the same rank, and computes each row's
-   percentage relative to the farm (`Math.abs` denominator).
-4. **Observation.** The rows are returned only in the tool payload. The
-   observation's `slices.elevator` block separately publishes slot occupancy
-   (`observe-views.ts`, 1941–1977), and the web competitor board labels NAV rows
-   as unofficial context (`lat.md/web-client.md#Competitor board`).
-5. **Ledger / NAV.** Nothing posts. No competitor row enters a
-   `RunResultRecord`, a season manifest or a leaderboard; `buildLeaderboard`
-   has no competitor input, and the only production `tagBoardRows` calls use
-   `'official'` (`season/reports.ts`, 366–367).
-6. **Validity path.** `relativeNavEvidence` (`src/farmbench/validity/competitors.ts`)
-   wraps the same ranking as context-only evidence and is marked non-ranking;
-   it never feeds a score.
+1. **Inputs.** `get_competitors` builds a `CompetitorArena` view from the live
+   `state.competitors` (`advanced-systems.ts:3075-3100`), calls
+   `relativeNavRanking(computeNav(state).total, arena)` (`:3156-3158`), and
+   returns the rows in `data.relativeNavRows`.
 
-## Caveats recorded in this stage
+2. **Ranking.** `relativeNavRanking` (`runner/competitors.ts:284-325`):
 
-- The farm row uses unadjusted `computeNav`, while the scored NAV applies the
-  −20 bps arena adjustment (NP-10); the rank is context, but the two numbers
-  differ by 0.2%.
-- `competitorArenaSummary` (spread into the same payload) mixes a 7-day slot
-  total with per-day owner units and publishes `npcContractorCapacityPct: 120`
-  as a percentage (NP-12).
-- No "published band" for competitor returns is disclosed; only point NAVs.
+   - rejects a non-finite farm NAV (`:292-294`);
+   - adjusts the farm NAV by `npcCapacityNavAdjustmentForArena(arena, farmNav)`
+     (`:294-296`), the same authority `navFor` and `scoreFarmRun` use;
+   - includes the farm as `{ id: 'farm', name: 'Farm', isFarm: true }`
+     (`:297-298`);
+   - sorts descending by `navCents` and gives ties a shared rank
+     (`:304-313`);
+   - computes `relativeToFarmPct` against the adjusted farm NAV (`:314-323`).
 
-## Limits
+   For `npc-prairie`, `navCents` is the arena row's value
+   (source-derived roughly 3.2× opening after a year of ~32 bps/day compounded,
+   bounded by `NPC_ANNUAL_NAV_RETURN_BAND_BPS` of -5,000..35,000 bps; the exact
+   path depends on the seed jitter and the public market term).
 
-No tool was invoked. The unofficial-board separation is proved by the absence
-of any competitor input on the leaderboard path, not by an executed query.
+3. **Official-board isolation.** `relativeNavRanking` is exported only into
+   `runner/competitors.ts`, `tools/registry/advanced-systems.ts` and
+   `validity/competitors.ts`. No leaderboard, results or scoring module imports
+   it; `scoreFarmRun` only reads `npcCapacityNavAdjustmentCents` to place the
+   occupancy cost in a named NAV bucket (`scoring.ts:248-255`). NPCs are
+   therefore reported beside the farm and never ranked on the official board.
+
+4. **Privacy.** `get_competitors` publishes only public arena rows (id, name,
+   acres, cropIds, labourCrew, machineCount, contractorCapacityPct, standing,
+   navCents, cashCents, lastAction fields) plus the resolved starting parcel
+   readout. It never exposes the run seed, private archive, or hidden sale
+   prices (description at `advanced-systems.ts:3065-3069`).
+
+5. **NAV effect.** The ranked farm NAV carries the 16 bps pooled-occupancy
+   deduction (see stage 4), so a `relativeNavRanking` farm row is on the same
+   basis as `navFor`'s holding mark (`src/farmbench/engine/state/nav.ts:35-45`).
+   `scoreFarmRun`'s opening basis is deliberately unadjusted (`scoring.ts:1436`)
+   — see FP-04.
+
+6. **Gap.** No tool output includes the published return band. The constant
+   `NPC_ANNUAL_NAV_RETURN_BAND_BPS` (`competitor-arena.ts:118-121`) and the
+   provisional register entry `competitor-npc-annual-nav-return-bps`
+   (`catalog/provisional.ts:586-593`) have no reader. See FP-01.
+
+## Status
+
+- Evidence classes: `source-verified` (implementation), `committed-artifact`
+  (`tests/unit/engine/enh-competitor-arena-authority.test.ts`: "relative NAV
+  rows publish the arena NAV unchanged";
+  `tests/unit/runner/drivers-scenarios-competitors.test.ts`;
+  `tests/unit/validity/g2-integration.test.ts`).
+- Runtime probe: not performed.
+- Outcome: **partially functional** — relative rank is disclosed and isolated
+  from the official board; the published band is not disclosed.

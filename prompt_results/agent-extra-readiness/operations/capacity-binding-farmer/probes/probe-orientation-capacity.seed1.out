@@ -1,0 +1,242 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "orientation": {
+    "observationCode": "OK",
+    "hasCapacitySlice": true,
+    "capacityKeys": [
+      "active",
+      "queued",
+      "paused",
+      "machineSlots",
+      "crewSlots",
+      "phase",
+      "windowHours",
+      "daylightHours",
+      "fieldHours",
+      "overtimeHours",
+      "crewHours",
+      "machineHours",
+      "truckHours",
+      "truckSlots",
+      "truckSlotsBound",
+      "truckSlotsFree",
+      "phases",
+      "overheadReserveHours",
+      "overheadReserveHoursPerDay",
+      "serviceableTrucks",
+      "totalMachines",
+      "outOfServiceMachines",
+      "lowConditionMachines"
+    ],
+    "capacitySlice": {
+      "active": 0,
+      "queued": 0,
+      "paused": 0,
+      "machineSlots": 10,
+      "crewSlots": 1,
+      "phase": "morning",
+      "windowHours": 6,
+      "daylightHours": 10.994831302411985,
+      "fieldHours": 5.497415651205992,
+      "overtimeHours": 0,
+      "crewHours": 6,
+      "machineHours": 60,
+      "truckHours": 6,
+      "truckSlots": 1,
+      "truckSlotsBound": 0,
+      "truckSlotsFree": 1,
+      "phases": [
+        {
+          "phase": "morning",
+          "windowHours": 6,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5.497415651205992,
+          "overtimeHours": 0,
+          "crewHours": 6,
+          "machineHours": 60,
+          "truckHours": 6
+        },
+        {
+          "phase": "afternoon",
+          "windowHours": 5,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 5,
+          "overtimeHours": 0,
+          "crewHours": 5,
+          "machineHours": 50,
+          "truckHours": 5
+        },
+        {
+          "phase": "evening",
+          "windowHours": 4,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0.4974156512059906,
+          "overtimeHours": 0,
+          "crewHours": 4,
+          "machineHours": 40,
+          "truckHours": 4
+        },
+        {
+          "phase": "night",
+          "windowHours": 9,
+          "daylightHours": 10.994831302411985,
+          "fieldHours": 0,
+          "overtimeHours": 0,
+          "crewHours": 9,
+          "machineHours": 90,
+          "truckHours": 9
+        }
+      ],
+      "overheadReserveHours": 1.36,
+      "overheadReserveHoursPerDay": 1.36,
+      "serviceableTrucks": 1,
+      "totalMachines": 10,
+      "outOfServiceMachines": 0,
+      "lowConditionMachines": 0
+    }
+  },
+  "capacityTool": {
+    "code": "OK",
+    "phase": "morning",
+    "crew": 1,
+    "machines": 10,
+    "trucks": 1,
+    "crewHours": 6,
+    "availableCrewHours": 5.66,
+    "overheadReserveHours": 1.36,
+    "schedulableMachines": 10,
+    "schedulableCrew": 1,
+    "bindableCrew": 1
+  },
+  "derivedResources": {
+    "crew": 1,
+    "bindableCrew": 1,
+    "machines": 10,
+    "trucks": 1,
+    "nightLights": false,
+    "fatigueMultiplier": 1,
+    "effectiveCrewHoursFactor": 1,
+    "fleet": [
+      {
+        "machineId": "utility_tractor_75",
+        "equipmentId": "utility_tractor_75",
+        "condition": 65,
+        "laidUp": false
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "equipmentId": "row_crop_tractor_150",
+        "condition": 55,
+        "laidUp": false
+      },
+      {
+        "machineId": "planter_8row",
+        "equipmentId": "planter_8row",
+        "condition": 65,
+        "laidUp": false
+      },
+      {
+        "machineId": "combine_class7",
+        "equipmentId": "combine_class7",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "grain_header_20ft",
+        "equipmentId": "grain_header_20ft",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "corn_header_8row",
+        "equipmentId": "corn_header_8row",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "equipmentId": "grain_truck_25t",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "sprayer_pull_60ft",
+        "equipmentId": "sprayer_pull_60ft",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "chisel_plow_12ft",
+        "equipmentId": "chisel_plow_12ft",
+        "condition": 60,
+        "laidUp": false
+      },
+      {
+        "machineId": "field_cultivator_15ft",
+        "equipmentId": "field_cultivator_15ft",
+        "condition": 60,
+        "laidUp": false
+      }
+    ],
+    "employedWorkers": 0
+  },
+  "derivedPhases": [
+    {
+      "phase": "morning",
+      "windowHours": 6,
+      "daylightHours": 10.994831302411985,
+      "fieldHours": 5.497415651205992,
+      "overtimeHours": 0,
+      "crewHours": 6,
+      "machineHours": 60,
+      "truckHours": 6
+    },
+    {
+      "phase": "afternoon",
+      "windowHours": 5,
+      "daylightHours": 10.994831302411985,
+      "fieldHours": 5,
+      "overtimeHours": 0,
+      "crewHours": 5,
+      "machineHours": 50,
+      "truckHours": 5
+    },
+    {
+      "phase": "evening",
+      "windowHours": 4,
+      "daylightHours": 10.994831302411985,
+      "fieldHours": 0.4974156512059906,
+      "overtimeHours": 0,
+      "crewHours": 4,
+      "machineHours": 40,
+      "truckHours": 4
+    },
+    {
+      "phase": "night",
+      "windowHours": 9,
+      "daylightHours": 10.994831302411985,
+      "fieldHours": 0,
+      "overtimeHours": 0,
+      "crewHours": 9,
+      "machineHours": 90,
+      "truckHours": 9
+    }
+  ],
+  "parity": {
+    "observationMatchesDerived": true,
+    "observationCrewSlots": 1,
+    "derivedCrewSlots": 1,
+    "observationMachineSlots": 10,
+    "derivedMachineSlots": 10,
+    "observationTruckSlots": 1,
+    "derivedTruckSlots": 1,
+    "observationPhaseCount": 4,
+    "derivedPhaseCount": 4
+  }
+}

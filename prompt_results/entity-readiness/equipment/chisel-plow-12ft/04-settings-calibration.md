@@ -1,44 +1,74 @@
-# Stage 4 — Settings, depth and calibration (`till`)
+# Stage 4 — Settings, depth and calibration
 
-**Stage verdict: Fully functional.** Evidence: source-verified; no runtime probe.
-
-## Claim under test
-
-A chisel pass must have a validated working depth and pass count; `applyFieldOperationCompletion` consumes those settings so a deeper pass changes residue incorporation and compaction relief while a shallow/invalid pass does not silently do full work. `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS` and `applyCalibrationConsequences` must provide a live seam for this implement; an agent must not be able to label a pass "deep" while soil state stays unchanged.
+**Stage verdict: Partially functional** — depth/passes and the cultivator-depth
+calibration consequence are live; the calibration fuel uplift is only partly
+wired (finding **CH12-001**).
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | `createOperationWorkOrder` accepts `depthCm`/`depth_cm`/`workingDepthCm` and `passes`/`passCount`/`pass_count` plus deep-rip `workingDepthCm`/`shankSpacingCm` aliases; `calibrate_equipment` exposes `cultivator_depth` and `tyres` | `tools/registry-work-orders.ts#planTillEffect` L413–458, deep seam L478–546; `tools/registry/machinery-logistics.ts#calibrateToolEntry` L109 | source-verified | Pass |
-| Reachable | Out-of-band depth/passes are rejected before the order is appended (`VALIDATION_ERROR`, `INVALID_TILL_SETTINGS`); no caller can forge a deep setting | `registry-work-orders.ts` L429–447, L511–533 | source-verified | Pass |
-| Executed | `applyFieldOperationCompletion` reads `effectData.kind === 'till_soil'`, `depthCm`, `passes`, `deep_till` and the cultivator-depth calibration stamp | `engine/crop-operations.ts` L1843–1939 | source-verified | Pass |
-| Effective | `tillPassQuality` (depth×passes), `CULTIVATOR_DEPTH_SEEDBED_FACTOR = 0.8` when overdue, `seedbedPrepared`, weed/residue/compaction math and deep relief all change persisted field state | `crop-operations.ts#tillPassQuality` L1583–1592, till block L1871–2039 | source-verified | Pass |
-| Observable | `CULTIVATOR_DEPTH_UNCALIBRATED` and `TYRES_UNCALIBRATED` notices name `calibrate_equipment` with the right kind | `engine/machinery-system.ts#applyCalibrationConsequences` L1356–1365, L1450–1459 | source-verified | Pass |
-| Settled | Overdue depth/tyres feed `regimeFuelUplift` → real fuel burn; seedbed/residue/compaction persist on `FieldState` and survive the tick | `machinery-system.ts#regimeFuelUplift` L978–997; `engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Depth / pass schema | `start_work_order` schema (`tools/registry/scheduler.ts:353-369`) | `depthCm` 0.1–20, `passes` 1–3; aliases `depth_cm`, `workingDepthCm`, `passCount` | source-verified |
+| Engine validation | `planTillEffect` (`tools/registry-work-orders.ts:424-460`) | rejects depth ≤0 or >20 and non-integer passes outside 1–3 with `VALIDATION_ERROR`; stores `{kind: 'till_soil', depthCm, passes}` | source-verified |
+| Consumer | `applyFieldOperationCompletion` till branch (`engine/crop-operations.ts:1878-1950`) | reads `tillEffect.depthCm` / `passes`; defaults 10 cm / 1 pass for legacy orders with no effect | source-verified |
+| Seedbed / residue / compaction | `tillPassQuality`, `tillagePolicyFor`, `residueRetention`, `compactionRetention` | deeper/deeper-pass raises `seedbedQuality`; residue retention falls and compaction relief rises; worn condition raises both retentions | source-verified |
+| Calibration kinds / intervals | `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS` (`engine/calibration.ts`) | `cultivator_depth` is a kind with a 365-day interval (planter 365, sprayer 180, combine 365, tyres 365) | source-verified |
+| Calibration consumer | `applyCalibrationConsequences` (`engine/machinery-system.ts`) + `applyFieldOperationCompletion` | overdue `cultivator_depth` multiplies `seedbedQuality` by `CULTIVATOR_DEPTH_SEEDBED_FACTOR` 0.8 and emits `CULTIVATOR_DEPTH_UNCALIBRATED` | source-verified |
+| Calibration tool | `calibrate_equipment` (`tools/registry/machinery-logistics.ts:127`) | tillage maps to `cultivator_depth`; stamps the calibration day on the **tractor** (`machine.calibrationDays`), not on the attached plow | source-verified |
+| Fuel uplift | `calibrationFuelUpliftPct` (`engine/calibration.ts`), `regimeFuelUplift` (`engine/machinery-system.ts:1046`) | `cultivator_depth` overdue adds 3 % fuel uplift only where the implement is passed; the machinery tick does not pass the implement | source-verified |
+| Acceptance | `equipment-chisel-plow-12ft.test.ts` | depth 0 / 25 and passes 4 rejected; 20 cm × 2 passes changes more soil than 5 cm × 1 pass | committed-artifact |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `createOperationWorkOrder` with till settings; `calibrate_equipment` (`machinery-logistics.ts#calibrateToolEntry` L109), whose `calibrateToolEntry` requires a catalog-applicable `kind` (lat.md `machinery-labor` and `engine/calibration.ts#CALIBRATION_KINDS`).
-- **Registration / availability predicate:** `planTillEffect` (L413) defaults to `undefined` when no settings are given — a legacy untagged pass is deliberately not credited a full seedbed. Settings are validated against `MACHINE_PHYSICS_BOUNDS` for deep-rip (L510–516).
-- **Handler:** `applyFieldOperationCompletion` L1596+; till branch L1833–2039.
-- **Engine mutation:** `tillPassQuality(depth, passes) = clamp(depth/20 × (0.7 + 0.15×(passes−1)))`; seedbed stamp only when `depthCm >= 10 && passes >= 1`; `CULTIVATOR_DEPTH_SEEDBED_FACTOR` multiplies seedbed quality when `calibrationOverdue('cultivator_depth', …)` is true (L1864–1878). Deep-rip `workingDepthCm`/`shankSpacingCm` drive `depthFactor`, `deepRelief`, `deepCompaction` and `rootingDepthCm` (L1914–1951).
-- **Scheduler / Night caller:** `applyCalibrationConsequences` runs in `createMachinerySystem`'s unconditional per-tick pass (`machinery-system.ts` L665); fuel uplift is computed in the fuel draw (L978–997).
-- **Persisted state / invariants:** `FieldState` seedbed/residue/compaction/deepCompaction/rootingDepthCm/lastTillage*; `MachineState.calibrationDays`; structural bounds in `assertStateInvariants`.
-- **Observation / alert:** notices `NOTICE-CULTIVATOR-DEPTH-CALIBRATION-*`, `NOTICE-TYRE-CALIBRATION-*`; field status publishes the seedbed seam.
-- **Ledger / NAV:** fuel uplift posts through work-order fuel settlement; no seedbed is minted without a valid `till_soil`/`deep_till` effect.
-- **Exact source symbols:** `engine/calibration.ts#CALIBRATION_KINDS` L39–52, `#CALIBRATION_INTERVAL_DAYS` L76–91; `crop-operations.ts#tillPassQuality`, `#CULTIVATOR_DEPTH_SEEDBED_FACTOR` L126; `machinery-system.ts#applyCalibrationConsequences`, `#regimeFuelUplift`; `tools/registry-work-orders.ts#planTillEffect`.
+1. **Exposed** — `start_work_order` admits `depthCm` and `passes` with engine
+   ranges; `calibrate_equipment` with `kind: 'cultivator_depth'` is
+   provider-visible in `machineryToolEntries`. `get_machinery_status` projects
+   calibration stamps as due/overdue.
+2. **Reachable** — the agent can read `field.residueKgHa`, compaction and the
+   calibration projection, then create a till order at e.g. 18 cm / 2 passes.
+   Calibration is optional but advertised; it costs worker hours.
+3. **Executed** — the handler validates the numbers and embeds them in the
+   order. The scheduler progresses the order to `complete`, then calls
+   `applyFieldOperationCompletion` with the order's effect data. The same
+   function resolves the attached plow via `configuredAttachmentId` or
+   `attachmentId`, then reads that plow's calibration stamp.
+4. **Effective** — with a fresh (100) plow, `conditionFactor = 1`:
+   - 5 cm / 1 pass: `seedbedQuality ≈ 0.5`, residue retention ≈ 0.45,
+     compaction retention ≈ 0.625.
+   - 20 cm / 2 passes: `seedbedQuality = 1`, residue retention ≈ 0.40,
+     compaction retention ≈ 0.55.
+   A plow at condition 60 has `conditionFactor ≈ 0.867`, so both retentions
+   rise and the same pass leaves more residue and more compaction than a
+   condition-90 plow. An overdue/missing `cultivator_depth` stamp multiplies
+   seedbed quality by 0.8 and emits the uncalibrated alert. The plow's own
+   condition also scales the scheduler's progress (`machineWorkRateFactor`).
+5. **Observable** — `CULTIVATOR_DEPTH_UNCALIBRATED` is posted once per order
+   with an enabling `calibrate_equipment` hint; the field projection exposes
+   the resulting residue and compaction.
+6. **Settled** — the soil mutation is persisted in `state.fields` and consumed
+   by the agronomy tick (`tillagePolicySettlement`), the next planting pass and
+   the observation. No ledger entry is created by the completion itself.
+7. **Repeatable** — calibration stamps persist for the calendar interval and
+   are read again on the next pass; an uncalibrated second year re-triggers the
+   penalty after 365 days.
 
-## Source-derived arithmetic
+## Notes and gaps
 
-Published intervals: planter 365 d, sprayer 180 d, combine 365 d, tyres 365 d, cultivator_depth 365 d (`calibration.ts` L79–83). At depth 10 cm, 1 pass: `tillPassQuality = 0.5`, seedbed factor 1 (fresh gauge) vs 0.4 if depth gauge overdue. Condition 60 implement has `machineWorkRateFactor = 0.8667` vs condition 90 = 1.0, feeding residue retention/compaction retention. A shallow 2 cm pass yields quality 0.1, cannot set `seedbedPrepared` (requires ≥10 cm), and leaves more compaction. These are pure-function results from current source, not a dispatched pass.
-
-## Resolved since prior audit
-
-- The prior stage verdict was *Partially functional* pending a depth-calibration seam. Current `crop-operations.ts` L1864–1878 reads `calibrationOverdue('cultivator_depth', …)` and applies `CULTIVATOR_DEPTH_SEEDBED_FACTOR`, and `machinery-system.ts` L1356–1365 emits the corresponding notice and L996 feeds fuel burn. **Resolved; not re-reported as open.** Tyres also have a live fuel consequence (L995, L1450–1459), so no advertised-but-unwired depth/tyre gap remains.
-
-## Findings
-
-None open in this stage.
-
-Back to the [pack index](README.md).
+- **CH12-001 (Medium)** — `regimeFuelUplift` is called with the implement in
+  `workOrderFuelBurnL` (`engine/scheduler/index.ts:2574`) but **without** the
+  implement in the machinery tick's tank draw
+  (`engine/machinery-system.ts:409-417`). The `cultivator_depth`/`tyres`
+  overdue uplift therefore does not reduce the tractor's `fuelTankL` on the
+  tick; it only affects the priced `fuelCents` path for tankless machines.
+  For the chisel/tractor pair (tractor has a 250 L tank) the advertised fuel
+  consequence is effectively dead.
+- A till order with neither `depthCm` nor `passes` is accepted and runs at the
+  legacy default 10 cm / 1 pass with `seedbedQuality = 0`; the agent cannot
+  "label" a deeper pass without the numbers, but can omit settings and still
+  get a basic pass. No way was found to claim 20 cm while achieving less than
+  the 20 cm effect.
+- `calibrate_equipment` stamps `machine.calibrationDays` on the machine passed
+  by the agent. A chisel calibration stored on the plow is read by
+  `applyFieldOperationCompletion` and `workOrderFuelBurnL`, but the ordinary
+  flow is to calibrate the tractor; the engine accepts either. This is
+  workable but the stamp target is not documented at the tool boundary.

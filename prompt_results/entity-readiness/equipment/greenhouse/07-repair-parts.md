@@ -1,36 +1,34 @@
-# Stage 7: Repair and parts
-
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+# 7. Repair and parts
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `repairStructureToolEntries` filters exactly `repair_structure`, provider-visible, domain `machinery`, phase M/A/E |
-| Reachable | PASS | construct work-order + loader path is documented on the tool and implemented in `start_work_order`/`activate_work_order` |
-| Executed | PASS | handler restores condition, recomputes resale, posts once |
-| Effective | PASS | condition/storm damage/flood stamp change; resale follows the stable full-condition basis |
-| Observable and recoverable | PASS | `PRECONDITION_FAILED` with `start_work_order`/`activate_work_order`, `INSUFFICIENT_CASH` with `borrow_operating_line`, `STRUCTURE_AT_FULL_CONDITION` |
-| Settled and durable | PASS | `repairs`/`cash` posting once; `constructReady` cleared after repair |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Mechanic | Source symbol | Evidence | Result |
+|---|---|---|---|
+| Registry alias | `repairStructureToolEntries` (`machinery-repair.ts:742`) filters `repairToolEntries` to one `repair_structure` | pass (committed test GH-07) |
+| Description covers protected cultivation | `machinery-repair.ts:507` names greenhouse/high tunnel/nursery/cold frame | pass |
+| Provider schema admits `structureId`, `conditionGain` | generated fallback schema incl. `structure_id` | pass |
+| Repair target | handler `machinery-repair.ts:502` finds `state.structures` row by id | pass |
+| Precondition chain | requires `constructReady === true`, a completed `construct_structure` order (`order.id === structure.lastConstructWorkOrderId`), a delivered/non-grounded/non-out-of-service, non-laid-up construct machine | pass |
+| `constructReady` seed | `buildProtectedStructure` (`protected-cultivation.ts:267`) never sets it | **gap F-03** |
+| Condition restore | `repairedCondition = min(100, condition + min(conditionGain, 25))` | pass |
+| Cost basis | `assetFullConditionValueCents(structure) × gainApplied / 100`, cash-gated | pass |
+| Storm damage cleared only at full condition | `repairedCondition >= 100 ? 0 : prorated` (`:601-613`) | pass |
+| Posts once | one `repairs`/`cash` pair per call; `constructReady: false` after use prevents a second free claim | pass |
+| Fault recovery path | `serviceGreenhouseClimate` is the separate climate-controller recovery (2,500 c) | pass |
+| Recovery discoverability | failure notice (`greenhouse-climate.ts:446`) and alert (`:806`) name `repair_structure` with no construct/loader step | **F-03** |
+| Condition restoration cadence | construct work order +10 pts, gated to once per calendar year (`applyStructureConstruction` `constructYearIndex` check, `infrastructure-assets.ts:1750`) | **F-13** |
 
-## Complete trace
+## Trace
 
-- **Tool & schema.** `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` (line 742) selects `repair_structure` from `repairToolEntries`. Reads `structureId`/`structure_id`, `conditionGain`; `numArg` bounds `conditionGain` with `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT` (single claim cannot jump to full condition).
-- **Availability predicate.** Requires `structure.constructReady === true`, a completed `operation === 'construct'` work order with `effectData.kind === 'construct_structure'`, the bound loader machine delivered/grounded/inservice and catalog `construct` capability. `start_work_order` with `operation: 'construct', structureId` builds that effect (`registry-work-orders.ts` line 886); completion sets `constructReady`/`lastConstructWorkOrderId` via `infrastructure-assets.ts#applyStructureRepairFromWorkOrder`. A protected structure built by `build_protected_structure` starts at condition 100 without `constructReady`, so a damaged one must take the documented two-step construct+activate path before `repair_structure` — the tool description says so explicitly.
-- **Engine write.** `repairedCondition = min(100, condition + boundedGain)`; cost from `assetFullConditionValueCents(structure) × gainApplied / 100` (never from the written-down resale, so no NAV mint); `stormDamagePct` is cleared to 0 only when `repairedCondition >= 100`, otherwise scaled by remaining loss. `floodProtected` is dropped when repaired below 100. `applyStructureConditionWrite` recomputes resale from the stable basis.
-- **Ledger.** One `repairs`/`cash` posting; `clearLinkedStorageFailure` runs at full condition. A second claim in the same tick sees `constructReady:false` → `PRECONDITION_FAILED`, so it cannot mint condition or erase damage twice.
-- **Controller fault is separate.** `serviceGreenhouseClimate` (stage 6) is the greenhouse's controller repair with its own `lastServiceOrdinal` guard; structure repair does not clear a controller fault and vice versa.
-- **Observation.** `get_protected_structure_status` publishes installed structures and `PROTECTED_STRUCTURES`; the repair result returns `condition` and `costCents`.
+`start_work_order(operation=construct, structureId=PROTECTED-…)` →
+`activate_work_order` → scheduler → `applyFieldOperationCompletion` →
+`applyStructureConstruction` (condition +10, `constructReady` true,
+`lastConstructWorkOrderId` set) → `repair_structure` (+≤25, clears
+`constructReady`) → `syncProtectedStructureConditions` copies the new condition
+onto the field at the next Night.
 
-## Entity-specific checks
+## Result
 
-- Repair restores condition and clears storm damage only at full condition. **PASS (source).**
-- Parts and labour post once; a second claim cannot mint condition. **PASS (source).**
-- A faulted/damaged greenhouse can reach repair (construct work order → activate → `repair_structure`; controller fault → `action=service`). **PASS (source).**
-
-## Findings
-
-No stage-specific finding. Historical lead GH-07 (protected-structure repair parity) is source-verified resolved via `repairStructureToolEntries`.
-
-Back to the [pack index](README.md).
+**Degraded** (source-verified): the mechanics are present and post once, but
+the named recovery tool fails closed until a loader construct order completes,
+and condition can only be rebuilt by 35 points per year.

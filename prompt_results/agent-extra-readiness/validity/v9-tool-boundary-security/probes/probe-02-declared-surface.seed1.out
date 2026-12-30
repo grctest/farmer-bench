@@ -1,0 +1,34 @@
+{
+  "counts": {
+    "registered": 527,
+    "providerVisible": 534,
+    "exportedSchemas": 534
+  },
+  "hiddenFromProvider": [],
+  "aliasEntries": 7,
+  "declaredNotExposed": [],
+  "exposedNotDeclared": [],
+  "boundary": {
+    "declaredToolsOnly": true,
+    "undeclared": [],
+    "missing": [],
+    "declaredTools": 534,
+    "exposedTools": 534
+  },
+  "liveSourcesIndependent": false,
+  "derivedFromSameCall": "exportToolSchemas() maps providerVisibleTools(), so declared===exposed by construction",
+  "sampleDeclared": [
+    "get_field_status",
+    "get_fields",
+    "get_observation",
+    "get_storage_status",
+    "get_validity_status"
+  ],
+  "sampleExposed": [
+    "get_field_status",
+    "get_fields",
+    "get_observation",
+    "get_storage_status",
+    "get_validity_status"
+  ]
+}

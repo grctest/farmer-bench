@@ -1,51 +1,68 @@
-# Stage 8 — Harvest timing: right / too early / too late (`sunflower`)
+# Stage 8 — Harvest timing: right, too early, too late
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+Moisture estimation, drydown, moisture-coupled loss, shatter, lodging, bird
+damage and the 28–32 lb/bu test-weight basis are all live and consumed at
+settlement. The catalog Oct 1–Nov 10 window is published but **not enforced**
+for a year-0 crop (F-05); maturity and days-delayed provide the effective
+brakes. The 15% severe-moisture gate is enforced only on the `sell_spot`
+elevator path, not on lb lots at all sale outlets (F-02).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Harvest window Oct 1–Nov 10 | `sunflower.json:45-58` | source-verified |
-| Field moisture 15–25%; ideal/safe 8–10%; severe gate 15% | `grain-handling.json#sunflower:229-243` | source-verified |
-| 28–32 lb/bu test weight | `grain-handling.json#sunflower:243`; `crop-quality.ts#grainTestWeightBand:2767-2783` (oilseed branch) | source-verified |
-| `estimateFieldHarvestMoisturePct` / humidity variant live | `harvest-moisture.ts:30`, `:136` | source-verified |
-| `moistureCoupledHarvestLossPct` (0.4/0.5/0.3 pts) live | `harvest-moisture.ts:373`; `lat.md/crop-operations.md#Valuation and moisture` | source-verified |
-| `drydownMoisture`, `moistureDiscountCents` live | `harvest.ts:248`, `:299` | source-verified |
-| Too early: high moisture, drying bill, shrink, immature dockage, low test weight | `harvest-moisture.ts`; `drying.ts#estimateDrying:460`; `crop-completion.ts#daysBeforeMaturityForStand`; `harvest.ts#moistureDiscountCents` | source-verified |
-| Too late: head rot (Sclerotinia), shatter/bird damage, sprout, frost tail | `crop-completion-harvest.ts#sclerotiniaHarvestSettlement:290`, `#harvestShatterFactor:360`, `:1243-1290`; `wildlife.ts#birdDamagePctForExposure:453`; `weather.ts#frostHarvestGate` | source-verified |
-| Drydown forecast visible before booking combine | `get_field_status` / harvest advisory with `estimateFieldHarvestMoistureWithHumidityPct` | source-verified |
-| 2,200 lb/ac lot bounded in pounds; no 56/60 bu basis mixed in | `yield.ts#yieldPotential:18`; `crop-completion-harvest.ts:1421-1431` (quantity in lb); `core/units.ts#BUSHEL_WEIGHT_POUNDS` | source-verified |
-| Advisory aliases `shatterLossFactor`/`lodgingLossFactor` not settlement callers | `timing-curves.ts#ADVISORY_LOSS_FACTOR_LABELS:1164`; live `yield.ts#lodgingStressFactor`, `harvestShatterFactor` | source-verified (SF-05) |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| Harvest window | `get_field_status`, `harvest_field` | `harvestWindowBlock` — Oct 1–Nov 10 catalog; year-0 not blocked | order creation | `harvestWindowRunDays` | window published | — | `tools/harvest-gates.ts#harvestWindowBlock` | source-verified |
+| Harvest moisture | `get_field_status` explain | `estimateFieldHarvestMoisturePct` / `estimateCalibratedHarvestMoisturePct` | harvest completion | `lot.moisturePct` | `explain.qualitySplit` | grade/dockage | `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | source-verified |
+| Drydown forecast | lot storage readout | `moistureSettlementPreview` → `drydownMoisture` | — | `projectedMoisturePct` | `moistureDiscountCents`, `projectedMoisturePct` | preview only; cash via shrink | `engine/harvest.ts#moistureSettlementPreview` | source-verified |
+| Moisture-coupled loss | harvest | `moistureCoupledHarvestLossPct` | harvest completion | `harvestedYieldPerAcre` / `shatterLossPct` | `explain` limiter | quantity | `engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified |
+| Moisture discount preview | `get_field_status` | `moistureDiscountCents` | — | — | `moistureDiscountCents` | advisory; cash via elevator shrink | `engine/harvest.ts#moistureDiscountCents` | source-verified |
+| Shatter / late loss | harvest | `shatterLossFactor` (calibrated shatter for oilseed) | harvest completion | `harvestedYieldPerAcre` | `shatterLossPct` | quantity | `engine/timing-curves.ts#shatterLossFactor` | source-verified |
+| Lodging | harvest | `lodgingStressFactor` → `lodgingPct` rotor loss; `lodgingLossFactor` advisory | `applyHarvestCompletion` | `lodgingPct` computation | `explain` | quantity | `engine/yield.ts#lodgingStressFactor`, `engine/timing-curves.ts#lodgingLossFactor` | source-verified |
+| Bird / exposure | harvest | `birdDamagePctForExposure` (sunflower-specific) | harvest completion | `lot.birdDamagePct` | `explain` | `exposureQuantityFactor`, `US No. 2` at ≥20% | `engine/wildlife.ts#birdDamagePctForExposure` | source-verified |
+| Test-weight basis | harvest | `grainTestWeightBand('sunflower')` 28–32; `oilseedLbPerBu` 30 | harvest completion | `lot.testWeight` | `qualitySplit` | grade band | `engine/crop-quality.ts#grainTestWeightBand` | source-verified |
+| 15% severe gate | `sell_spot` | `elevatorMoistureDisposition` reject for oilseed | sale | lot moisture | `ELEVATOR_REJECTED` enabling dry_batch | refusal | `tools/registry/markets-tool-sell-spot.ts` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `get_field_status` (settled harvest moisture, realized test
-  weight, field-side loss share, drydown forecast), `get_crop_guide` (harvest window),
-  `harvest_field` (moisture/daysDelayed inputs are advisory; settlement derives truth),
-  `get_elevator_matrix`, `get_drying_status`.
-- **Registration / availability:** harvest work orders in
-  `registry-work-order-harvest.ts#...`, require mature stand, scoped header, machine/operator,
-  PHI gates, and disclose `harvestHorizonDaysForCrop`.
-- **Handler / engine mutation:** harvest completion estimates field moisture from the crop's
-  maturity band and weather drydown/rewet, couples moisture to loss, applies shatter/bird/rot,
-  grades against the oilseed 28–32 lb/bu band and the 15% severe-moisture gate, and mints the
-  lot in pounds. Early lifting derives days-short-of-maturity from stand GDD history.
-- **Scheduler / Night caller:** agronomy night passes drydown/exposure; harvest completion at
-  order settlement; Night dryer controller records batches.
-- **Persisted state / invariants:** lot `moisturePct`, `testWeight`, `grade`, `birdDamagePct`,
-  `harvestReport` (yield potential, biological/harvested yield, quality history, shatter/sprout);
-  `assertHarvestSummaryState` validates day/moisture/test-weight and net reconciliation.
-- **Observation / alert:** `harvestExplainView` uses the same helpers as harvest completion so
-  the readout cannot drift; Sclerotinia head-rot alert and bird-exposure alert past maturity.
-- **Ledger / NAV:** value per unit priced at settlement; no cash until sale; harvest summary
-  records revenue/cost/net at book value.
-- **Exact source symbols:** as in matrix.
+- **Exposed.** `harvest_field` builds the harvest work order from a mature
+  stand; `get_field_status` publishes `harvestWindowRunDays` (from the catalog
+  Oct 1–Nov 10), the `explain` block with `qualitySplit` (settled harvest
+  moisture, test weight, harvest-loss share) and the lot-level
+  `projectedMoisturePct` / `moistureDiscountCents` preview.
+- **Executed.** `applyHarvestCompletion` calls `estimateHarvestMoisture`
+  (which uses `estimateCalibratedHarvestMoisturePct` → the base
+  `estimateFieldHarvestMoisturePct`), computes `daysDelayed` from maturity,
+  then `moistureCoupledHarvestLossPct` (0.4 points per point above safe,
+  0.5 per point below dry-shatter, 0.3 per delayed day) and the oilseed
+  shatter factor, adds bird-damage exposure and the lodging rotor loss, and
+  multiplies into `harvestedYieldPerAcre`.
+- **Lot truth.** `harvestToInventory` persists `moisturePct`, `testWeight`,
+  `grade`, `birdDamagePct` and `valueCentsPerUnit`. The catalog test weight
+  band is 28–32 lb/bu (midpoint 30), used only for genuine bushel math; the
+  lot stays in `lb`.
+- **Window check.** `harvestWindowBlock` returns null for `year_offset: 0`
+  crops that are not dry_bean/sugar_beet, and sunflower is `year_offset: 0`.
+  So the Oct 1–Nov 10 window is informational; early harvest is blocked by
+  the maturity gate, and late harvest is priced only by `daysDelayed`
+  (shatter, bird exposure, frost risk). There is no `OUTSIDE_HARVEST_WINDOW`
+  refusal for sunflower.
+- **Severe gate.** `sell_spot` checks `elevatorMoistureDisposition` with the
+  oilseed test weight (`quantityBu = quantity / 30`) and refuses a >15% lot
+  with `ELEVATOR_REJECTED`, `enablingTool: manage_storage`, `action:
+  dry_batch`. Direct/specialty outlets rely on `assertLotSaleable`, which
+  skips non-`bu` lots (F-02).
 
-## Notes
+## Findings (this stage)
 
-- SF-05 (advisory helper labels) is Low and documented; live loss paths exist and are consumed,
-  so no harvest loss is unpriced.
-- Runtime not probed; arithmetic of the Oct 1–Nov 10 window vs GDD maturity is source-derived
-  estimate only.
+- F-05 (Medium): Oct 1–Nov 10 harvest window not enforced for sunflower.
+- F-02 (High): 15% severe-moisture gate skipped on lb sunflower lots at
+  direct/specialty/`settle_elevator` outlets.
+
+## Stage conclusion
+
+The moisture, drydown, shatter, bird/lodging and test-weight model is complete
+and in pounds. The date window is advisory, and the severe-moisture gate does
+not cover every outlet.
+

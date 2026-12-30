@@ -37,12 +37,18 @@ export interface DirectChannelTerms {
 export function channelSaleUnit(
   channel: DirectChannelTerms | undefined,
   crop: string,
+  cropSaleUnit?: string,
 ): string {
   const declared = channel?.unit_by_crop?.[crop] ?? channel?.capacity_unit;
   if (declared !== undefined && declared !== null) return declared;
   // A finished value-added good is packed in kg; the bushel default would
   // silently relabel it on the direct channel.
   if (crop.startsWith('processed_')) return 'kg';
+  // Fall back to the crop catalog's own sale unit (e.g. `lb` for pumpkin)
+  // before the legacy bushel default, so a produce sale cannot be booked as bu.
+  if (cropSaleUnit !== undefined && cropSaleUnit.length > 0) {
+    return cropSaleUnit;
+  }
   return 'bu';
 }
 

@@ -1,44 +1,81 @@
 # Stage 4 — Nutrient hand-off
 
-**Claim under test:** `settleCropNutrientsAtHarvest` debits corn N/P/K and
-`cropNitrogenFixationFraction` credits soybean nitrogen so the pool reconciles across
-seasons without a minted credit.
+## What the design requires
 
-**Result: Partially functional.** The corn removal debit and the soybean fixation
-demand reduction are real and reach persisted soil and NAV on both harvest paths.
-The banked soybean legume credit is a flat 40 lb/ac catalog constant, decoupled from
-the settled N balance and from the fixation fraction that is suppressed by soil N —
-RS-B (Medium).
+`settleCropNutrientsAtHarvest` debits corn N/P/K and `cropNitrogenFixationFraction`
+credits soybean nitrogen so the pool reconciles across seasons without a minted
+credit. Source: prompt §3.4; `lat.md/nutrient-herd-detail.md#Timing and
+retention`; `lat.md/crops.md#Nutrients and fertilizer`.
 
-Evidence class: **source-verified** (no runtime probe).
+## Stage verdict
 
-## End-to-end trace
+**Partially functional.** The corn N/P/K debit is real and is capped by the
+available soil pool, and soybean does receive a real N credit that persists in
+the soil across the year boundary. But the hand-off does **not** reconcile
+without a minted credit: the soybean credit is a flat catalog 40 lb/ac
+(≈44.83 kg/ha) added in the harvest handlers, separate from
+`settleCropNutrientsAtHarvest`; `settleCropNutrientsAtHarvest` only recognizes
+fixation for `alfalfa`. Soybean's in-season 60% fixation reduction plus the flat
+harvest credit together create free soil N.
 
-| Gate | What was checked | Source symbol | Evidence |
-|---|---|---|---|
-| Exposed | No dedicated nutrient-settlement tool; reached through registered `harvest_field` and `plant_field` work-order tools plus read tools `get_field_status` / `get_nutrient_status` / `get_soil_report`. | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/tools/registry/observability.ts`; `lat.md/tool-catalog.md` | source-verified |
-| Reachable | Fertilizer/soil-N state, cash and carrier inventory gates apply at planting/fertilizing; harvest completion requires a mature stand and a bound work order. No hidden caller-forged N value enters settlement: removal comes from `NUTRIENT_REMOVALS` and the pool from `field.soil`. | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` | source-verified |
-| Executed — corn debit | `settleCropNutrientsAtHarvest` computes `cropNutrientRemovalKgHa({cropId:'corn', harvestedYieldPerAcre, yieldUnit})` (0.9 lb N/bu, 0.4 lb P2O5/bu, 0.3 lb K2O/bu), subtracts in-season `soilUptakeKgHa`, caps the extra export at the live pool (`applyNutrientFlux` losses) and returns the debited soil. Called from `applyHarvestCompletion` (~line 830) and from the zoned `crop-zone-commit.ts#zoneSettlement` (~line 633). | `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`; `src/farmbench/engine/nutrient-demand.ts#NUTRIENT_REMOVALS`, `#cropNutrientRemovalKgHa` | source-verified |
-| Executed — soybean credit | `cropNitrogenFixationFraction('soybean', soilN)` reduces in-season soil demand by up to 0.6, suppressed by soil N above 60 kg/ha (`(soilN-60)/120`). Separately, at harvest a flat `crop.nitrogen_credit_lb_ac` (40 for soybean, catalog-authoritative over `legumeNCreditForCrop`) is banked once when the prior crop was not soybean, split half nitrate/half ammonium to satisfy the N-pool invariant. | `src/farmbench/engine/nutrient-demand.ts#cropNitrogenFixationFraction` (~line 521–549); `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` (~line 241–246); `src/farmbench/engine/crop-completion-harvest.ts` (~line 840–860); `src/farmbench/engine/crop-zone-commit.ts` (~line 640–646); `src/farmbench/engine/crop-zones.ts#LEGUME_N_CREDIT_LB_AC` | source-verified |
-| Effective | The debited/credited soil becomes `field.soil` at harvest completion (`creditedSoil` in `applyHarvestFieldChanges`; zoned equivalent in `applyZoneDECommit`). Subsequent crops read that pool for sufficiency and uptake, so the hand-off is persisted rather than advisory. `settleCropNutrientsAtHarvest` applies fixation only to alfalfa, so soybean's 0.6 fixation fraction never reduces its own harvest N export. | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestFieldChanges`; `src/farmbench/engine/crop-zone-commit.ts` harvest case; `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified |
-| Observable / recoverable | `get_field_status` publishes soil state, `fieldHistory`, and `nutrientAdvice` including `cornMRTNNitrogenBand(lastCropId)` and `legumeNitrogenCreditLbAc(lastCropId)`; the agent can see the predecessor and the rotation credit before planting corn after soybean. | `src/farmbench/engine/observe-alerts.ts#nutrientAdvice`; `src/farmbench/tools/registry/observability.ts` field view; `src/farmbench/engine/nutrient-recommendations.ts#authoritativeCreditedNRecommendation` | source-verified |
-| Settled / durable | `scoring.ts#soilQualityCents` converts soil N/P/K sufficiency into a bounded NAV adjustment, so the debit and the credit both survive into the score. Ledger cash is unaffected by the nutrient transfer itself (no minted cash); lot value changes through yield. | `src/farmbench/engine/scoring.ts#soilQualityCents` (~line 579–599); `src/farmbench/engine/harvest.ts#harvestToInventory` | source-verified |
-| Repeatable / economical | The once-per-crop-year guard prevents stacking a second soybean credit in the same year; consecutive soybean years bank no credit (`priorCropId !== 'soybean'` check). No runtime proof of economic value. | `src/farmbench/engine/crop-completion-harvest.ts` (~line 840–843); `src/farmbench/engine/crop-zone-commit.ts` (~line 642–645) | source-verified |
+See [findings-and-fixes.md](findings-and-fixes.md) F-03, F-04.
 
 ## Evidence matrix
 
-| Claim | Symbol | Evidence class |
+| Claim | Evidence class | Source |
 |---|---|---|
-| Corn N/P/K removal debited, capped by live pool | `crop-nutrients.ts#settleCropNutrientsAtHarvest`, `nutrient-demand.ts#NUTRIENT_REMOVALS.corn` | source-verified |
-| Soybean fixation reduces in-season N demand, state-suppressed | `nutrient-demand.ts#cropNitrogenFixationFraction`; `crop-nutrients.ts#applyCropNutrientUptake` | source-verified |
-| Flat 40 lb/ac soybean credit banked once on both paths | `crop-zones.ts#LEGUME_N_CREDIT_LB_AC`; `crop-completion-harvest.ts`; `crop-zone-commit.ts` | source-verified |
-| Fixation not applied to soybean harvest export | `crop-nutrients.ts#settleCropNutrientsAtHarvest` (alfalfa-only) | source-verified |
-| Soil N/P/K enters NAV | `scoring.ts#soilQualityCents` | source-verified |
-| Credit decoupled from settled N balance | source arithmetic across the three symbols above — RS-B, Medium | source-verified |
+| Corn/P/K export uses the removal table (0.9 lb N/bu, 0.4 P2O5/bu, 0.3 K2O/bu) | source-verified | `src/farmbench/engine/nutrient-demand.ts#NUTRIENT_REMOVALS`, `cropNutrientRemovalKgHa` |
+| Export above the crop's uptake is drawn from the soil pool but capped at the pool | source-verified | `crop-nutrients.ts#settleCropNutrientsAtHarvest` L328-399 |
+| Uptake surplus over export returns to `activeOrganicNitrogenKgHa` / P / K pools | source-verified | same function L378-397 |
+| In-season soybean N demand is reduced by 60% fixation, suppressed by high soil N | source-verified | `nutrient-demand.ts#cropNitrogenFixationFraction` L521-552; called in `crop-nutrients.ts#applyCropNutrientUptake` L242-253 |
+| `settleCropNutrientsAtHarvest` applies fixation only to `alfalfa` (hard-coded) | source-verified | `crop-nutrients.ts` L343-345 |
+| Soybean harvest adds a flat 40 lb/ac N credit to soil, half nitrate / half ammonium | source-verified | `crop-completion-harvest.ts` L918-940; `crop-zone-commit.ts` L866-870, L1585-1604 |
+| Catalog authorization: `crop.nitrogen_credit_lb_ac` (40) with `legumeNCreditForCrop('soybean')` fallback | source-verified | `crop-completion-harvest.ts` L918-921; `crop-zones.ts#legumeNCreditForCrop` L1674 |
+| Consecutive soybean does not stack the credit | source-verified | `crop-completion-harvest.ts` `field.fieldHistory?.at(-1)?.cropId !== 'soybean'` L918-921; `crop-zone-commit.ts` `priorCropId !== 'soybean'` L866-868 |
+| Pools persist into the next crop year | source-verified | soil/zoneSoils persisted on `FieldState` (`crop-zone-commit.ts` L1615-1620; `crop-completion-harvest.ts` `creditedSoil`) |
+| Invariants validate non-negative pools and N mass balance of the daily soil flux (not the legume credit) | source-verified | `soil.ts#validateNutrientPools`, `soil.ts#assertNutrientMassBalance` L1132-1150, called from `updateSoilWithFlux` L656-658 |
+| `get_nutrient_status` reads `field.soil` only (no zone selection) | source-verified | `observability.ts#getNutrientStatus` L2726-2805 |
+| `get_zone_detail` promises soil but returns no soil pools | source-verified | `observability.ts` L1268-1505 (description vs payload) |
+| Committed test asserts +44.834 kg/ha on a whole-field soybean harvest | committed-artifact | `tests/unit/entity-readiness/crops-soybean.test.ts` L158-207 |
 
-## Finding
+## Complete trace
 
-**RS-B (Medium).** The flat credit can be banked in full even when soil N was high
-enough to suppress fixation almost entirely, and is identical for a failed and a
-strong soybean year. Exact file/symbol fix and regressions:
-[findings-and-fixes.md](findings-and-fixes.md).
+| Element | Reality | Source symbol |
+|---|---|---|
+| Public tool / action | `harvest_field` (writes settlement at completion); `get_nutrient_status` (read) | `field-work.ts` L655; `observability.ts` L2726 |
+| Schema / registration | closed schema; phase `*`; no prerequisite; `get_nutrient_status` read-only | `field-work.ts` L663; `observability.ts` L2726 |
+| Handler | whole-field `createHarvestWorkOrder`; zoned `createZonedHarvestWorkOrder` | `registry-work-order-harvest.ts` |
+| Engine mutation | Whole-field: `applyHarvestCompletion` → `settleCropNutrientsAtHarvest` → `creditedSoil` (+legume credit) → `withHarvestHistoryOncePerCropYear`. Zoned: `settleZonedHarvest` → `settleCropNutrientsAtHarvest` → `settlementSoil` (+legume credit) → `zoneSoils[zoneId]` | `crop-completion-harvest.ts` L857-960; `crop-zone-commit.ts` L857-870, L1585-1620 |
+| Scheduler / Night caller | scheduler D/E completion (`applyCropWorkOrderCompletion` / `applyZoneDECommit`) | `scheduler/index.ts` L2660-2691 |
+| Persisted state / invariants | corn export capped at pool; returned surplus → active organic N; legume credit added to total N and split nitrate/ammonium; pools validated non-negative | `soil.ts` `validateNutrientPools`; `invariants-extra.ts` soil checks |
+| Observation / alert | Whole-field harvest report carries `nitrogenCreditKgHa` and `nitrogenCreditSource`; zoned harvest does not. `get_nutrient_status` shows field-level soil N/P/K, not zone pools. `get_field_status` zone rows omit soil | `crop-completion-harvest.ts` L1632-1637; `observability.ts` L2726-2805, L563-576 |
+| Ledger / NAV | No cash/ledger posting for soil nutrients; value enters NAV indirectly via the harvest lot and the next crop's yield | harvest lot creation; `scoring.ts#scoreFarmRun` |
+| Evidence class | source-verified; committed-artifact for the soybean test | |
+
+## Source-derived arithmetic (not a runtime result)
+
+- Starting soil N = 95 kg/ha (`scenario.ts#startingSoil`), confirmed by imported
+  and mineralized N.
+- Corn N export at 200 bu/ac = 0.9 × 200 = 180 lb/ac ≈ 201.75 kg/ha, capped by
+  the available pool; P2O5 80 lb/ac, K2O 60 lb/ac.
+- Soybean N export at 60 bu/ac = 0.5 × 60 = 30 lb/ac (≈33.63 kg/ha).
+- Soybean harvest adds 40 lb/ac ≈ 44.83 kg/ha N, half to nitrate, half to
+  ammonium, on top of the in-season 60% fixation reduction.
+- Net soil N delta over a soybean year (product removed 30 lb/ac + credit 40
+  lb/ac) = **+10 lb/ac** without drawing any N pool. The pool does not reconcile
+  against a tracked fixation source.
+
+## Gaps in this stage
+
+- **F-03 (Medium):** the legume credit is minted. `settleCropNutrientsAtHarvest`
+  settles a `fixation` only for alfalfa and never consumes or credits a fixed-N
+  account; the soybean credit is a separate, uncapped flat add in
+  `applyHarvestFieldChanges`/`applyZoneDECommit`.
+- **F-04 (Medium):** the default (zoned) path stores the hand-off in
+  `field.zoneSoils[zoneId]`, but `get_nutrient_status` reads `field.soil` only and
+  `get_zone_detail` returns no soil pools, so the agent cannot observe the
+  resulting N. Zoned harvest lots also omit `nitrogenCreditKgHa`.
+- **Debit robustness:** corn export is capped at the soil pool, so an
+  under-fertilized corn crop cannot overdraw soil N; the "debit" is therefore
+  bounded by state rather than by the crop's demand.
+

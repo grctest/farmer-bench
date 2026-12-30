@@ -1,124 +1,285 @@
-# Findings and fixes - argument / schema fuzz farmer
+# Findings and fixes
 
-Ranked by severity. Source-verified in this checkout; runtime evidence from
-`/tmp/opencode/probe-fuzz*.ts` (Bun 1.4.5, seed 1).
+Re-derived on 2026-12-28 from current source and fixed-seed (`--seed 1`)
+provider-free probes for `prompts/testing_prompts/15-argument-schema-fuzz-farmer.md`.
 
-## F-1 (Medium) - Four hand-written tool schemas are not closed
+Severity order: **High** = documented provider/dispatch contract is broken for a
+material set of tools; **Medium** = predictable validation gap or silent
+acceptance; **Low** = hygiene or documentation drift.
 
-- **Evidence class:** runtime-probed + source-verified.
-- **Where:** `src/farmbench/tools/registry/machinery.ts` (`repair_machine`),
-  `src/farmbench/tools/registry/observability.ts` (`recalibrate_sensor`),
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`buy_livestock`),
-  `src/farmbench/tools/registry/foundation.ts` (`get_herd_status`) - the only 4 of 517
-  `inputSchema`s without `additionalProperties: false`.
-- **What:** Ajv defaults to allowing extra properties, and `unsupportedToolArgs` only
-  examines keys the schema declares. A typo or stray key (`{machineId:'M-1', condtionGain:20}`)
-  is therefore silently ignored by these tools, while the other 513 refuse it.
-- **Why it matters:** `src/farmbench/tools/registry.ts` asserts "Every non-placeholder
-  tool now has a closed schema", and the ignored-argument policy promises no argument is
-  silently ignored. These four are the exception, and `buy_livestock`/`repair_machine`
-  move money.
-- **Fix:** add `additionalProperties: false` (keeping every honoured alias as an explicit
-  property) to those four schemas, then add a gate test that iterates `TOOL_REGISTRY` and
-  asserts every `inputSchema.additionalProperties === false`.
-- **Positive regression:** `repair_machine {machineId, condtionGain}` is rejected with an
-  `unsupportedArgs`/additional-property issue.
-- **Negative regression:** the correctly spelled call still validates and the tool still
-  works.
+## F-01 (High) — Provider-advertised arguments are rejected by dispatch
 
-## F-2 (Low) - 34 engine `*_CODE` constants are outside the registered tool result-code union
+**Observed:** 497 provider-declared keys across 136 tools fail dispatch validation
+with `must NOT have additional properties`.
 
-- **Evidence class:** runtime-probed static scan + source-verified.
-- **Where:** `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` versus exported
-  `*_CODE` constants under `src/farmbench/engine` (e.g. `NON_BUSHEL_LOT` from
-  `market-sale-paths.ts`, `CROP_QUALITY_REFUSED`, `COOLER_FULL`/`COOLING_REQUIRED` from
-  `infrastructure-assets.ts`, `FLOWER_BUNCH_ONLY` from `perennial-blocks.ts`,
-  `TRUCK_ALREADY_BOUND` from `scheduler/capacity.ts`, `INSURANCE_CLAIM_DENIED`,
-  `MACHINE_FIRE`, `STORAGE_*`, `WATER_RIGHT_EXPIRED`, ...).
-- **What:** `requireToolResultCode` throws on an unregistered code and the dispatcher turns
-  that into `HARNESS_ERROR`. Many of the 34 are notice/alert codes carried in `data` (safe);
-  the scan cannot prove all of them are data-only.
-- **Why it matters:** a future wiring that returns one as a top-level `code` would turn a
-  domain refusal into a harness fault. `NON_BUSHEL_LOT` and `CROP_QUALITY_REFUSED` already
-  appear in structured refusal objects.
-- **Fix:** register the constants that can be top-level codes (or wrap them as
-  `data.reason` under `PRECONDITION_FAILED`), and add a static gate: for every exported
-  `*_CODE` constant under `engine`, assert either `isKnownToolCode(code)` or an explicit
-  `data-only` allowlist entry with a justification.
-- **Positive regression:** a tool returning `NON_BUSHEL_LOT` yields `status: rejected`,
-  not `HARNESS_ERROR`.
-- **Negative regression:** a truly unknown literal still yields `HARNESS_ERROR`.
+Examples:
 
-## F-3 (Low) - The three-strike lock does not count schema-validation failures
+- `terminate_crop` advertises `scheduledDay`, `windowDays`, `event`,
+  `guardianHerdId`, `guardian_herd_id`, `inputProductId`, `outputProductId`,
+  `sourceLotId`; dispatch rejects all of them.
+- `haul_load` advertises `scheduledDay`; rejected.
+- `get_elevator_matrix` advertises `quantity`; rejected after normalization.
+- `get_food_safety_status` and `get_advice` advertise `lot_id`; rejected.
 
-- **Evidence class:** runtime-probed + source-verified.
-- **Where:** `src/farmbench/runner/dispatcher.ts` - validation rejection returns at line
-  1379; the failure counter and lock are updated only at lines 1699-1707 (lock check at
-  1328).
-- **What:** five identical malformed `order_input` calls all return `VALIDATION_ERROR`
-  and `session.failureCounts` stays empty. Identical handler-level failures do lock
-  (runtime: `NOT_FOUND, NOT_FOUND, LIMIT_REACHED, LIMIT_REACHED`).
-- **Why it matters:** `lat.md/tools.md#Dispatcher sessions` describes a three-strike lock
-  on "identical failing calls" without qualifying the failure class; a client can repeat a
-  malformed call indefinitely (each still consumes a round).
-- **Fix:** either increment the same failure counter on the early validation return, or
-  state in the docs that the lock covers post-validation failures only.
-- **Positive regression:** the fourth identical schema-invalid call returns
-  `LIMIT_REACHED` (if the lock is intended to cover it).
-- **Negative regression:** one malformed call followed by a valid call is unaffected.
+**Root cause:**
 
-## F-4 (Info) - String arguments have no per-argument length bound
+- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` merges
+  `COMMON_TOOL_ARG_KEYS` into provider-facing fallback schemas.
+- `src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS` (line 676) builds the
+  dispatch property table from `ALL_TOOL_ARG_KEYS`, `TOOL_ARG_KEYS_BY_NAME`,
+  required groups and a small literal set, but **omits `COMMON_TOOL_ARG_KEYS`**.
+- Generated mutation tools get
+  `validationInputSchema = validationSchemaFor(domain, true)` (line ~261), so
+  the advertised provider property is missing from dispatch validation.
 
-- **Evidence class:** runtime-probed.
-- **Where:** generated schemas from `input-schema-fallbacks.ts#toolArgSchema` and many
-  hand-written schemas.
-- **What:** `validateToolArgs` accepted a 70,000-character string on 168 tools. Through
-  the dispatcher the 64 KiB `MAX_ARGS_BYTES` cap still rejects that payload
-  (`PAYLOAD_TOO_LARGE`), and a 1,000-character id reached `get_storage_status` and returned
-  `OK` (it simply matched no lot).
-- **Why it matters:** low - the payload cap is a real bound and handlers resolve ids
-  against state. But a long string can waste handler work and bloat transcripts.
-- **Fix:** add `maxLength` to id-like properties, or document `MAX_ARGS_BYTES` as the
-  intended bound.
+**Fix:**
 
-## F-5 (Info) - Raw `TypeError`/`RangeError` from a handler classify as harness faults
+- In `src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS`, include
+  `...COMMON_TOOL_ARG_KEYS`, both spellings from `TOOL_ARG_ALIASES`, and every
+  key reachable from `fallbackArgKeysFor`.
+- Better: derive the generated `validationInputSchema` properties from the
+  provider-facing `inputSchema` properties (plus declared alias spellings) so
+  there is one property authority.
+- Add a regression test in `tests/unit/tool-schema-parity.test.ts` that iterates
+  every `exportToolSchemas()` property and asserts
+  `validateToolArgs(tool, { [key]: sampleFor(property) })` does not fail with
+  `additionalProperties`.
 
-- **Evidence class:** runtime-probed.
-- **Where:** `tool-codes.ts#classifyToolError`.
-- **What:** a raw `RangeError`/`TypeError` -> `HARNESS_ERROR` with `harness: true`. This
-  matches the dispatcher contract (guards return structured rejections; unexpected throws
-  are faults) but conflicts with the `error-model.md` taxonomy sentence that presents
-  those throw kinds as agent-side.
-- **Fix:** none required in code; clarify the doc. Handler authors should keep returning
-  `{ok:false, code}` rather than throwing.
+## F-02 (High) — Alias normalization injects keys that closed schemas reject
 
-## F-6 (Info) - Duplicate JSON keys resolve before dispatch
+**Observed:** `normalizeToolArgKeys` mirrors aliases and keeps the original
+snake key. It also injects `inventoryLotId` for `lot_id` and `quantityKg`/
+`quantityL` for `quantity`. If the destination key is absent from the closed
+validation schema, a valid PROVIDER-ADVERTISED snake spelling fails:
 
-- **Evidence class:** source-verified.
-- **What:** `JSON.parse` keeps the last duplicate key; the dispatcher never sees duplicates,
-  so `{"acres":1,"acres":999999}` is 999999. This is standard JSON behavior.
-- **Fix:** document it, or use a duplicate-detecting parser at the provider boundary if
-  strictness is desired.
+- `get_inventory {"lot_id": "L-NOPE"}` → `VALIDATION_ERROR`
+- `get_food_safety_status {"lot_id": "x"}` → `VALIDATION_ERROR`
+- `get_advice {"lot_id": "x"}` → `VALIDATION_ERROR`
+- `get_elevator_matrix {"quantity": 10}` → `VALIDATION_ERROR`
+- `settle_crop_share {"lease_id": "L-NOPE", "quantity": 10}` →
+  `VALIDATION_ERROR`
+- 30 tools advertise `application_id` and 30 advertise `bin_id`; normalization
+  adds `applicationId`/`binId` which then fail closed validation.
 
-## F-7 (Info) - Schema-rejection failure data omits reason/message/harness
+**Root cause:**
 
-- **Evidence class:** runtime-probed.
-- **Where:** `src/farmbench/runner/dispatcher.ts#ToolFailureData` (all fields optional) and
-  the validation rejection at lines 1364-1377.
-- **What:** a schema rejection carries `tool` and `issues[]` only. `lat.md/public-api.md`
-  lists reason, message, tool, issues and harness flags together; they are optional, so
-  this is a doc-reading nuance, not a contract breach.
-- **Fix:** none; or add a stable `reason: 'SCHEMA_VALIDATION'` for uniformity.
+- `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (line 354;
+  legacy lot/quantity branches lines 379-398) always mirrors and never deletes.
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs` (line 252) receives
+  the mirrored object and validates every key against the closed schema.
 
-## Checks that held
+**Fix:**
 
-- 517 registry tools, unique names, 524 provider-visible names; no tool reduced to
-  `['action']`; no permissive schema.
-- Alias mirroring without deletion, camelCase precedence, mistyped-value replacement,
-  `lot_id`/`quantity` special mappings (590 aliases).
-- Wrong types and unknown enums rejected on every tool; 10k arrays rejected; no crash.
-- Required alternatives produce named paths; phase gating agrees with `toolsForPhase`.
-- Dry-run restricted to 11 domains and refused on `observe`.
-- Envelopes narrow correctly; failed calls are atomic and leave the session usable.
-- Three-strike lock and `lockedUntilPhase` work for handler-level failures.
-- Every code literal emitted under `tools/**` is registered.
+- Make normalization schema-aware or make validation schema alias-complete:
+  - In `validateToolArgs`, validate against a schema whose properties include
+    every mirrored alias target, or filter synthetic mirror keys to those the
+    tool's schema declares before calling AJV.
+  - In `normalizeToolArgKeys`, do not inject `inventoryLotId` when the tool
+    schema does not declare it (and similarly for `quantityKg`/`quantityL`), or
+    add those keys to the generated validation schema.
+- Add per-tool regression tests for every `TOOL_ARG_ALIASES` pair exercised
+  against a closed schema.
+
+## F-03 (High) — Alternate snake/camel spellings of advertised keys are rejected
+
+**Observed:** 1,717 alternate spellings across 260 tools fail validation when the
+advertised spelling succeeds.
+
+Examples:
+
+- `activate_work_order` advertises `attachmentId`; `attachment_id` →
+  `VALIDATION_ERROR` (`must NOT have additional properties`).
+- `start_work_order` advertises `donor_id`; `donorId` →
+  `VALIDATION_ERROR`.
+- `arm_disaster_campaign` advertises `daysLate`; `days_late` →
+  `VALIDATION_ERROR`.
+
+**Root cause:** `aliasExpandedSchema` is applied to hand-written and read-only
+schemas, but generated mutation tools use `validationSchemaFor(domain, true)`
+whose property table contains only the keys in `VALIDATION_ARG_KEYS` and not the
+alias-expanded spellings from `TOOL_ARG_ALIASES`.
+
+**Fix:**
+
+- In `src/farmbench/tools/registry.ts` TOOL_REGISTRY wrapping (generated branch
+  around lines 903-945), pass `validationSchemaFor(domain, true)` through
+  `aliasExpandedSchema`, or include all `TOOL_ARG_ALIASES` keys/values in
+  `VALIDATION_ARG_KEYS`.
+- Keep the provider projection canonical (`canonicalArgKeys`) but make dispatch
+  accept both spellings as documented in
+  `lat.md/tool-domains.md#Argument normalization`.
+- Add a parity test for each alias pair (`validateToolArgs(tool, {snake: v})` and
+  `{camel: v}` both accepted when the concept is declared).
+
+## F-04 (Medium) — Three hand-written schemas are not closed; unknown keys are silently accepted
+
+**Observed:**
+
+- `get_herd_status {madeUpKey: "x"}` → `OK` (`status: ok`)
+- `recalibrate_sensor {madeUpKey: "x"}` → reached handler (`NOT_FOUND`)
+- `repair_machine {machineId: "M1", madeUpKey: "x"}` → `validateToolArgs` `ok`
+
+**Root cause:** the following hand-written schemas lack
+`additionalProperties: false`:
+
+- `src/farmbench/tools/registry/machinery-repair.ts`:
+  - `repair_machine` (line 57)
+  - `recalibrate_sensor` (line 652)
+- `src/farmbench/tools/registry/foundation.ts`:
+  - `get_herd_status` (line 148)
+
+`unsupportedToolArgs` only inspects declared schema keys, so undeclared keys pass
+through open schemas without an `unsupportedArgs` issue.
+
+**Fix:**
+
+- Add `additionalProperties: false` to the TypeBox object options for these
+  three entries (or wrap hand-written `Type.Object` schemas in the registry
+  `canonicalizeProviderSchema`/closure path with `additionalProperties: false`).
+- Add a test that every exported provider-visible `inputSchema` has
+  `additionalProperties: false`.
+
+## F-05 (Medium) — Untyped schema keys accept wrong types and oversized values
+
+**Observed:** 5,080 wrong-type property probes were accepted; 5,077 came from
+the fallback `UNTYPED_TOOL_ARG_SCHEMA` (`{ not: { type: 'null' } }`). This affects
+426 tools. Only 83 of 1,194 array properties declare `maxItems`, and 0 string
+properties declare `maxLength`.
+
+Representative:
+
+- `plant_field {..., zones: <300 items>}` passes schema validation.
+- `get_fields {limit: "abc"}` is rejected (typed read schema), while the same
+  wrong type on an untyped common mutation key is accepted.
+- A 200,000-character string passes `validateToolArgs`; only the dispatcher's
+  64 KiB `MAX_ARGS_BYTES` guard rejects it with `PAYLOAD_TOO_LARGE`.
+
+**Root cause:** `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
+(line 2034) returns `UNTYPED_TOOL_ARG_SCHEMA` (line 2029) whenever a key is not
+in `TYPED_TOOL_ARGS`, `BOOLEAN_TOOL_ARGS`, `STRING_TOOL_ARGS`,
+`NUMERIC_TOOL_ARGS`, or a suffix heuristic.
+
+**Fix:**
+
+- Extend `toolArgSchema` typing for the remaining identifier/string arrays and
+  numeric keys; add conservative `maxLength`/`maxItems` limits to string and
+  array properties (mirroring the dispatcher 64 KiB ceiling).
+- Add a boundary test per declared property that supplies a wrong-typed sample
+  and expects `ok: false`, except explicitly documented union properties.
+
+## F-06 (Medium) — Opaque unknown-action and unknown-id failures omit discovery hints
+
+**Observed:**
+
+- `manage_livestock {action: "bogus"}` → `NOT_FOUND` with
+  `{herdId: "", rawCode: "UNKNOWN_ID"}`. The invalid action is indistinguishable
+  from a missing herd and no allowed-action list is returned.
+- `get_field_status {fieldId: "F-NOPE"}` → `NOT_FOUND` with
+  `{fields: [], rawCode: "UNKNOWN_ID"}`; no `message`, `tool` or
+  `enablingTool: "get_fields"`.
+- `plant_field` / `harvest_field` unknown field → `UNKNOWN_FIELD` with only
+  `{fieldId}`.
+- `buy_livestock` unknown species → `UNKNOWN_SPECIES` with only `{speciesId}`.
+
+**Root cause:**
+
+- `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` does not
+  validate the action against `MANAGE_LIVESTOCK_ACTIONS` (line 3660) before
+  resolving the herd.
+- `src/farmbench/tools/registry/observability.ts:539` returns
+  `{ state, code: 'UNKNOWN_ID', data: { fields: [] } }`.
+- Multiple work-order and livestock handlers return
+  `code: 'UNKNOWN_FIELD'` / `'UNKNOWN_SPECIES'` with only the id.
+
+**Fix:**
+
+- In `manageLivestock`, reject an unknown action with `VALIDATION_ERROR` and
+  data `{ tool: 'manage_livestock', allowedActions: MANAGE_LIVESTOCK_ACTIONS }`
+  before herd lookup.
+- Update `get_field_status` unknown-id data to include
+  `{ message: 'unknown field', tool: 'get_field_status', enablingTool: 'get_fields', fieldId }`.
+- At the shared work-order field lookup sites (for example
+  `src/farmbench/tools/registry-work-order-planting.ts:683`,
+  `registry-work-order-harvest.ts:183`, `registry-work-orders.ts` UNKNOWN_FIELD
+  returns), attach `message` and `enablingTool: 'get_fields'`.
+- Add a test that unknown-id rejections carry a discoverable `enablingTool` or
+  list.
+
+## F-07 (Low) — Bogus inventory identifiers accepted as dispatch keys
+
+**Observed:** Generated dispatch schemas accept keys sourced from
+`input-schema-fallbacks.json` `all`, including `NaN`, `POSITIVE_INFINITY`,
+`MIXED_FIELD_USE_ZONE_TOOL`, `ScoutingObservationState`, `SensorState`,
+`StripTrialState`, `Answers`, `PPE`, and `VRI`.
+
+Example: `create_lease {parcel_id: "P1", NaN: 1}` and
+`create_lease {parcel_id: "P1", MIXED_FIELD_USE_ZONE_TOOL: true}` both pass
+`validateToolArgs` with `ok: true`.
+
+**Root cause:** `src/farmbench/tools/input-schema-fallbacks.json` / `raw.all`
+contains non-argument identifiers from the static inventory, and
+`src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` feeds them into
+`VALIDATION_ARG_KEYS`.
+
+**Fix:** filter the generated inventory to valid argument identifiers (or
+regenerate it from handler argument reads); remove the bogus entries from
+`raw.all` / `ALL_TOOL_ARG_KEYS`; add a test that a random unknown key fails on
+generated mutation tools.
+
+## F-08 (Low) — Documentation contradicts dispatcher code canonicalization
+
+**Observed:** `lat.md/tool-domains.md#Result codes` says `canonicalToolCode` is
+opt-in and that the dispatcher leaves legacy codes on the wire for stability. In
+the current tree, `src/farmbench/runner/dispatcher.ts:730` calls
+`canonicalToolCode(code)` unconditionally and attaches `data.rawCode`; a call to
+an unknown tool returns `code: "NOT_FOUND"` with `rawCode: "UNKNOWN_TOOL"`.
+
+**Fix:** either update the doc to state that envelopes are canonicalized and
+`rawCode` preserves the legacy value, or change `envelope()` to keep legacy
+codes on the wire. The prompt's error-stability contract expects canonical
+codes, so the doc update is the lower-risk fix.
+
+## F-09 (Low) — Documentation references a tool that does not exist
+
+**Observed:** `lat.md/tool-domains.md#Dry run` and
+`lat.md/tool-catalog.md#Machinery, repair, and auctions` refer to
+`rest_until_fit`; `findTool("rest_until_fit")` returns `undefined` and no
+registry entry exists.
+
+**Fix:** remove the stale references or register the tool. If the dispatcher-owned
+clock advance was removed by design, update both docs and any tool table.
+
+## Observed non-findings
+
+- Expected validation rejections are not findings: out-of-range numbers (0
+  accepted), unknown enum values on typed fields (for example
+  `get_shared_market.service`, `get_herd_status.detail`), required-argument
+  blanks, wrong-typed typed fields, malformed non-object shapes, and `dry_run` on
+  non-preview tools all returned predictable rejections.
+- No `validateToolArgs` throw occurred in 58,165 fuzz calls.
+- No session crash or half-applied state mutation was observed: state hashes were
+  unchanged after every probe, including over-limit payloads and malformed calls.
+- `isFailedEnvelope`/`isSuccessfulEnvelope` narrowed observed envelopes correctly.
+- Phase/availability gating is consistent with `isToolAvailableInPhase` across all
+  five phases.
+- `get_shared_market` refuses an unknown `service` before the handler; `attend_event`
+  returns its `available` event list on unknown ids; `get_safety_status` exposes
+  its `enablingTool`.
+
+## References
+
+- `lat.md/tool-domains.md`
+- `lat.md/tools.md`
+- `lat.md/error-model.md`
+- `lat.md/public-api.md`
+- `lat.md/runner-internals.md`
+- `lat.md/tool-catalog.md`
+- `src/farmbench/tools/registry.ts#exportToolSchemas`
+- `src/farmbench/tools/registry.ts#validationSchemaFor`
+- `src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS`
+- `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`
+- `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`
+- `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+- `src/farmbench/runner/dispatcher.ts#invokeToolCore`
+- `src/farmbench/runner/dispatcher.ts#ToolFailureData`

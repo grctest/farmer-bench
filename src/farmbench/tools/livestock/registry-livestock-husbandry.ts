@@ -1237,7 +1237,17 @@ function microclimateLivestock(
       code: 'VALIDATION_ERROR',
       data: {
         reason:
-          'microclimate needs brooderTempC, creepZoneWarmed or predatorProofed',
+          'microclimate needs brooderTempC, creepZoneWarmed, predatorProofed or airflowHours',
+      },
+    };
+  }
+  if (typeof creepRaw === 'boolean' && herd.speciesId !== 'swine') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'creepZoneWarmed applies to swine farrowing herds only',
+        speciesId: herd.speciesId,
       },
     };
   }

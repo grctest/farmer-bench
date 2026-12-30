@@ -1,0 +1,83 @@
+{
+  "pure": {
+    "pool_week30": 26,
+    "pool_week27": 28,
+    "pool_week33": 21,
+    "pool_week0": 27,
+    "bookedShare": {
+      "week0": 0,
+      "week27": 0.404,
+      "week30": 0.706,
+      "week33": 0.603
+    },
+    "rate_3500_at_100pct": 3500,
+    "rate_3500_at_50pct": 4820,
+    "rate_3500_at_0pct": 8650,
+    "rate_ceiling_8750": 8750,
+    "quoted": 5070,
+    "reputation_capacity": {
+      "score0": 40,
+      "score50": 50,
+      "score100": 60
+    },
+    "penalty_140000": 35000
+  },
+  "discovery": {
+    "statusCode": "OK",
+    "machineryStatusWeekCount": 8,
+    "firstWeek": 0,
+    "peakWeek": null,
+    "firstRow": {
+      "weekIndex": 0,
+      "poolCrewDays": 27,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "quotedRateCents": 5070,
+      "availableCrewDays": 12
+    },
+    "sharedMarket": {
+      "code": "OK",
+      "contractorSource": "npc_arena",
+      "contractorCapacityCombine": {
+        "weekIndex": 0,
+        "remainingCapacityPct": 100,
+        "quotedRateCents": 3500
+      },
+      "contractorWeeksCombineFirst": {
+        "weekIndex": 0,
+        "remainingCapacityPct": 45.45,
+        "quotedRateCents": 5070
+      }
+    },
+    "observationCombineWeek0": {
+      "weekIndex": 0,
+      "remainingCapacityPct": 100,
+      "availableCrewDays": 27,
+      "quotedRateCents": 3500
+    }
+  },
+  "immatureImmediate": {
+    "code": "CROP_NOT_MATURE",
+    "data": {
+      "fieldId": "F-001",
+      "stage": null,
+      "enablingTool": "advance_one_day",
+      "nextCheckDay": 2
+    }
+  },
+  "bookingCycle": {
+    "bookingCode": "OK",
+    "bookingId": "CONTRACTOR-combine_harvest-0-F-001-102-1",
+    "weekIndex": 14,
+    "quotedRatePerAcre": 3500,
+    "lockedCostCents": 140000,
+    "penaltyQuoted": 35000,
+    "cashDeltaOnBook": 0,
+    "cancelCode": "OK",
+    "cancelPenaltyCents": 35000,
+    "cashDeltaOnCancel": -35000,
+    "reputationBeforeCancel": 50,
+    "reputationAfterCancel": 47,
+    "remainingBookings": 0
+  }
+}

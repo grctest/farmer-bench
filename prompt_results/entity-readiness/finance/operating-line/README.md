@@ -1,58 +1,97 @@
-# Operating line of credit — entity readiness audit
+# Operating line of credit — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-01-operating-line.md`.
-Repo audited: working tree of `/workspace/farmer-bench` at `4c62961e3` plus uncommitted post-remediation edits, audited 2026-12-17. No source, test, catalog, config or `lat.md/` file was modified.
+Static audit of the `operating line` (revolving short-term credit line) for prompt
+`prompts/plan-prompt/finance-01-operating-line.md`. Re-derived from current source on
+2026-12-29; the prior stub report in this folder was replaced.
 
-## Verdict
+## Overall verdict
 
-| Axis | Verdict |
+**Partially functional** — source-verified mechanics exist end to end (opening facility,
+draw, Night accrual, rollover/covenant deadlines, lien gates, ledger/NAV persistence),
+but two High defects break the advertised behaviour: the calibrated band clamps the charged
+rate to a constant, and the draw tool does not enforce the published eligibility gates.
+
+- **Technical support: partially functional.** Exposed, reachable and executed from source,
+  but no fixed-seed dispatcher probe was run in this pass (no operator authorization), so
+  runtime success is **not** claimed.
+- **Economic result: not re-probed.** Source-derived arithmetic proves the operating-line
+  rate is always 875 bps across ratings/standing (`OL-11`), so the published rating and
+  reputation pricing cannot affect charged interest.
+
+## Persona / evidence parameters
+
+| Field | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — the facility, nightly interest, repayment, rollover, covenants, lien guards and NAV settlement are live and source-verified; draw eligibility, rate disclosure, no-op repayment, the permanent rollover freeze and the equipment collateral identity split are real defects. |
-| Economic result | **Not verifiable** — no authorized fixed-seed runtime run, and no entity-specific profitability evidence. The line itself generates no revenue; its economics are interest cost plus covenant consequences. |
+| Seed | `1` (fixed, for any future probe) |
+| Ruleset | `realism_v1` — the only ruleset `resolveRunConfig` resolves |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`): cash 10,000,000¢, debt 0¢, operating line 5,000,000¢ |
+| Horizon | 365 days / 1,460 ticks, then a second year for persistence |
+| Evidence classes used | `source-verified` only; no `runtime-probed`, no new `committed-artifact` claims |
 
-## Persona record (fixed for this audit)
+No `bun test`, full check chain, or live model provider was run. `prior/` and `probes/`
+did not exist in this folder and were left absent.
 
-| Parameter | Value |
-|---|---|
-| Seed | `1` (the repo's scripted reference seed set is 1/2/3 in `docs/reference/scripted-year-baseline.json`) |
-| Ruleset | `realism_v1` (the sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | Standard difficulty, standard opening: 40-acre leased field, `STARTING_CASH_CENTS = 10_000_000`, `OPERATING_LINE_CENTS = 5_000_000`, `debtCents = 0` (`src/farmbench/engine/scenario.ts`) |
-| Horizon | 365 days, 4 phases per day (1,460 ticks), `SEASON_HORIZON_DAYS` |
-| Runtime probe | **Not run** — no operator authorization. Runtime behavior is not re-probed. |
+## Section-3 stage results
 
-## Evidence classes used
+| # | Stage | Result |
+|---|---|---|
+| 1 | [Identity and terms](stage-1-identity-and-terms.md) | Partially functional — terms state-derived, rate clamp `OL-11` |
+| 2 | [Opening and eligibility](stage-2-opening-and-eligibility.md) | Partially functional — facility is opening state, no rating gate `OL-12` |
+| 3 | [Pricing and settlement math](stage-3-pricing-and-settlement-math.md) | Partially functional — integer-cent ledger math present, rate constant `OL-11` |
+| 4 | [Nightly life and deadlines](stage-4-nightly-life-and-deadlines.md) | Functional from source — accrual, day-275 rollover, day-306 covenant |
+| 5 | [Cross-instrument gates](stage-5-cross-instrument-gates.md) | Functional from source — lien, covenant, insurance-maintained gates |
+| 6 | [Reputation and standing](stage-6-reputation-and-standing.md) | Partially functional — default remembered, term pricing dead on the line (`OL-11`) |
+| 7 | [Observation and alerts](stage-7-observation-and-alerts.md) | Partially functional — status/deadlines present; lender block conditional (`OL-13`, `OL-16`) |
+| 8 | [Failure modes and recovery](stage-8-failure-modes-and-recovery.md) | Partially functional — specific codes except repayment shortfall (`OL-14`, `OL-15`) |
+| 9 | [Profit, invariants and repeatability](stage-9-profit-invariants-repeatability.md) | Technical support verified; economics not re-probed |
 
-- **source-verified** — read directly from current `src/` symbols or `lat.md/` in this snapshot.
-- **committed-artifact** — a committed JSON/MD artifact; dated evidence, never proof that today's source behaves identically.
-- **runtime-probed** — none in this audit.
-- **historical** — a prior audit note or changelog entry quoted for context only.
+## Findings
 
-## Documents
+Full detail, fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
 
-| Stage | Document |
-|---|---|
-| 1 Identity and terms | [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) |
-| 2 Opening and eligibility | [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) |
-| 3 Pricing and settlement math | [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) |
-| 4 Nightly life and deadlines | [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) |
-| 5 Cross-instrument gates | [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) |
-| 6 Reputation and standing | [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) |
-| 7 Observation and alerts | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) |
-| 8 Failure modes and recovery | [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) |
-| 9 Profit, invariants, repeatability | [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification and limits | [verification.md](verification.md) |
+- `OL-11` **High** — `operatingLineRateBps` is clamped to a constant 875 bps by the
+  7.75–8.75% band; rating, step-up, package and reputation pricing are inert.
+- `OL-12` **High** — `borrow_operating_line` never consults `creditProductAvailable`, so a
+  D-rated farm can still draw on the line.
+- `OL-13` **Medium** — `get_credit_status` evaluates `equipment_term`/`government_direct`,
+  not the operating line, and points `enablingTool` at `request_credit`.
+- `OL-14` **Medium** — Caller economics keys (`rate`, `rating`, `primePct`, filing flags)
+  are schema-accepted and silently ignored (no `ignoredArgs`).
+- `OL-15` **Medium** — `repay_operating_line` refuses empty repayment with generic
+  `INVALID_AMOUNT`, no shortfall or enabling tool.
+- `OL-16` **Low** — `buildObservation.lender` is absent unless pledged/breach/default,
+  omitting due-day fields for an ordinary borrower (headroom is in `cashFlow`).
+- `OL-17` **Low** — refused `consent:true` still disburses and records the
+  `new_debt_without_consent` marker without saying so in the result.
+- `OL-18` **Low** — `persistedLineLimit + collateralHeadroom` double-counts pledged
+  collateral already inside the filed borrowing base.
+- `OL-19` **Low** — Three different rate numbers can appear for the line
+  (`get_credit_status.rateBps`, `lineRateBps`, `get_lender_status` what-if rate).
 
-## Finding counts
+## Method
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 6 |
-| Low | 9 |
+- Read all non-test `lat.md/` docs (excluding `tests/` and `.cache/`) plus `README.md` and
+  `CHANGELOG.md`; focus docs `finance`, `finance-night`, `information-programs`,
+  `events-markets`, `enterprise-economics`, `marketing-channels`, `scoring`, `invariants`,
+  `tool-catalog`, `tool-domains`.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → dispatcher →
+  handler → engine mutation → Night composer → observation → ledger/NAV → invariants.
+- Recorded the seed, ruleset, opening scenario and horizon above for every source-derived
+  statement. No committed artifact was used as evidence of today's behaviour.
+- Source symbol and path verification is recorded in [verification.md](verification.md).
 
-## Key source anchors
+## Files
 
-`src/farmbench/engine/finance.ts#borrowOperatingLine` · `#repayOperatingLine` · `#accrueInterest` · `#serviceDueTermLoans` · `#requestEmergencyMicro` · `src/farmbench/engine/credit.ts#creditDecision` · `#creditRatePct` · `#DEFAULT_PRIME_PCT` · `#lenderStandingTermFactor` · `#EMERGENCY_MICRO_LOAN_CAP_CENTS` · `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` · `#covenantsNight` · `src/farmbench/engine/lender.ts#checkLenderCovenants` · `#rolloverOperatingLine` · `#resolveCollateralValueCents` · `#lienSaleGuard` · `src/farmbench/tools/registry/finance.ts#financeToolEntries` (`borrow_operating_line`, `repay_operating_line`, `get_credit_status`, `get_lender_status`) · `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` (`request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`).
+- [README.md](README.md) — this index
+- [verification.md](verification.md) — anchor, file and reference verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)

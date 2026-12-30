@@ -1,0 +1,184 @@
+{
+  "seed": "1",
+  "before": {
+    "waterBefore": 0,
+    "cashBefore": 9834347
+  },
+  "firstSummary": {
+    "label": "first-haul",
+    "code": "OK",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 50,
+      "actionId": "haul-1",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:haul-1",
+      "newWaterL": 50,
+      "costCents": 100,
+      "waterHaulCostCents": 100,
+      "cashCents": 9834247,
+      "ledgerPostingId": "POST-000021",
+      "directCharge": true,
+      "choreCount": 1,
+      "choreCapacityBound": false
+    },
+    "after": {
+      "waterL": 50,
+      "cashCents": 9834247,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1"
+      ]
+    }
+  },
+  "repeatSummary": {
+    "label": "repeat-same-id",
+    "code": "ALREADY_APPLIED",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 50,
+      "actionId": "haul-1",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:haul-1",
+      "costCents": 100,
+      "reason": "water haul action id was already applied for this colony and day"
+    },
+    "after": {
+      "waterL": 50,
+      "cashCents": 9834247,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1"
+      ]
+    }
+  },
+  "uniqueSummary": {
+    "label": "unique-id",
+    "code": "OK",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 50,
+      "actionId": "haul-2",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:haul-2",
+      "newWaterL": 100,
+      "costCents": 100,
+      "waterHaulCostCents": 100,
+      "cashCents": 9834147,
+      "ledgerPostingId": "POST-000022",
+      "directCharge": true,
+      "choreCount": 2,
+      "choreCapacityBound": false
+    },
+    "after": {
+      "waterL": 100,
+      "cashCents": 9834147,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1",
+        "colony-water-haul:0:2:B-001:haul-2"
+      ]
+    }
+  },
+  "defaultFirstSummary": {
+    "label": "default-id-first",
+    "code": "OK",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 25,
+      "actionId": "colony-water-haul:0:2:B-001:default",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:default",
+      "newWaterL": 125,
+      "costCents": 50,
+      "waterHaulCostCents": 50,
+      "cashCents": 9834097,
+      "ledgerPostingId": "POST-000023",
+      "directCharge": true,
+      "choreCount": 3,
+      "choreCapacityBound": false
+    },
+    "after": {
+      "waterL": 125,
+      "cashCents": 9834097,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1",
+        "colony-water-haul:0:2:B-001:haul-2",
+        "colony-water-haul:0:2:B-001:default"
+      ]
+    }
+  },
+  "defaultSecondSummary": {
+    "label": "default-id-second",
+    "code": "ALREADY_APPLIED",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 25,
+      "actionId": "",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:default",
+      "costCents": 50,
+      "reason": "water haul action id was already applied for this colony and day"
+    },
+    "after": {
+      "waterL": 125,
+      "cashCents": 9834097,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1",
+        "colony-water-haul:0:2:B-001:haul-2",
+        "colony-water-haul:0:2:B-001:default"
+      ]
+    }
+  },
+  "nearFullSummary": {
+    "label": "near-full-overbuy",
+    "code": "OK",
+    "data": {
+      "colonyId": "B-001",
+      "quantityL": 50,
+      "actionId": "near-full",
+      "idempotencyKey": "colony-water-haul:0:2:B-001:near-full",
+      "newWaterL": 300,
+      "costCents": 100,
+      "waterHaulCostCents": 100,
+      "cashCents": 9833997,
+      "ledgerPostingId": "POST-000024",
+      "directCharge": true,
+      "choreCount": 4,
+      "choreCapacityBound": false
+    },
+    "after": {
+      "waterL": 300,
+      "cashCents": 9833997,
+      "onceKeys": [
+        "colony-water-haul:0:2:B-001:haul-1",
+        "colony-water-haul:0:2:B-001:haul-2",
+        "colony-water-haul:0:2:B-001:default",
+        "colony-water-haul:0:2:B-001:near-full"
+      ]
+    },
+    "paidLitres": 50,
+    "deliveredLitres": 10,
+    "billedCents": 100,
+    "actualAcceptedLitres": 10
+  },
+  "validation": {
+    "zero": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "colonyId": "B-001",
+        "quantityL": 0,
+        "maxWaterL": 300,
+        "reason": "quantityL must be a finite positive volume within the colony cap"
+      }
+    },
+    "overCap": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "colonyId": "B-001",
+        "quantityL": 301,
+        "maxWaterL": 300,
+        "reason": "quantityL must be a finite positive volume within the colony cap"
+      }
+    },
+    "unknown": {
+      "code": "NOT_FOUND",
+      "data": {
+        "colonyId": "B-999",
+        "rawCode": "UNKNOWN_ID"
+      }
+    }
+  }
+}

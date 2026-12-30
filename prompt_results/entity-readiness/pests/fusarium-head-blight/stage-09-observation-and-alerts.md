@@ -1,66 +1,41 @@
 # Stage 9 — Observation and alerts
 
-**Verdict: partially functional.** Evidence: **source-verified**.
-Findings: FH-02 (High), FH-03 (Medium), FH-04 (Low).
+## Scope
+
+Verify scouting observations, `scout_field`, `buildObservation` and any threshold alert disclose current pressure, the economic threshold, the stage window and the next enabling tool; a hidden outbreak is agent friction.
+
+## Verdict: Partially functional (source-verified)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | `scout_field`, `get_field_status`, `get_observation`, `get_profit_levers` registered phase `*` | source-verified |
-| R | Read tools need no prerequisite; `scout_field` needs a stand | source-verified |
-| X | `buildObservation` → `buildObservationTail` → alerts | source-verified |
-| F | Alerts disclose pressure, threshold (scout), window deadline (barley), enabling tool | source-verified |
-| O | `pestObservationAlerts`, `cropSprayWindowAlert`, `crop:infection`, advisory basis labels | source-verified |
-| S | Scouting history bounded to 12; alerts derived from persisted state | source-verified |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Scouting publishes pressure + threshold | `field-work.ts#scout_field` (707) → `field-work-advisory.ts#pestEpidemiologyAdvice` (116) | source-verified | pass — `epidemiology` block has `profileId`, `pressureSource`, `actionThreshold`, `economicThreshold`, `degreeDayShare`, `leafWetnessHours`, `treatment.{treat, netBenefitCentsPerAcre}`, `advisoryOnly:true`, and `forecast` (or `forecastUnavailableReason`) |
+| Scouting persists a treatment decision | `field-work.ts:934–955` | source-verified | pass — `scoutingHistory[].treatment = {treat, economicThreshold, currentPressure, profileId}` |
+| Threshold alert in observation tail | `pests.ts#pestObservationAlerts` (749) → `observe-views.ts:7640` | source-verified | pass — above-threshold scouting read yields `pest:threshold:<field>:<profileId>` with `enablingTool:'spray_field'`, `severity` by pressure, and a `catalog`/`provisional_flat_proxy` crop-value disclosure |
+| Next-day forecast alert | `observe-alerts.ts#pestForecastAlerts` (2445) | source-verified | pass — `pest:forecast:<field>:<profile>` with `enablingTool:'scout_field'` and `forecastBand` |
+| Leaf-wetness disease alert | `observe-alerts.ts:1659` | source-verified | pass — `crop:infection:<field>` at `infectionPressure >= 0.5`, `enablingTool:'get_spray_stop_status'` |
+| Crop-bound fungicide window (barley) | `pests.ts#CROP_SPRAY_WINDOWS.barley` (1365) + `cropSprayWindowAlert` (1421) → `observe-alerts.ts:1705` | source-verified | pass — alert names the, deadline and `enablingTool:'spray_field'` while inside the -7/+7 d flowering window at `actionPressure 0.16` |
+| Crop-bound fungicide window (winter wheat) | `CROP_SPRAY_WINDOWS` has no `winter_wheat` key | source-verified | **finding F-02** — `cropSprayWindowAlert` returns `null` for wheat; no window/deadline alert |
+| Desk pest read | `observe-alerts.ts:4605–4660` | source-verified | pass — `pestPressure` block with `profileId`, `pressure`, `economicThreshold`, `degreeDayShare`, `enablingTool:'scout_field'`, `basis:'advisory-projection'`, `settlementInput:false` |
+| Incident advisory | `pests.ts#pestIncidentAdvisory` (217) → `observe.ts:6152` | source-verified | pass — observation-only, never a state member |
+| `buildObservation` aggregates alerts | `observe.ts#buildObservation`; `observe-views.ts:7605–7660` fan-in | source-verified | pass — `pestObservationAlerts` + `pestForecastAlerts` are merged into the alert list, sorted and deduped by id |
+| Enabling tool present on every alert | each alert carries `enablingTool` | source-verified | pass — `spray_field`, `scout_field`, `get_spray_stop_status` |
+| Stage window disclosure for wheat | `epidemiology` includes `stageSusceptible` indirectly via the profile; the stage-window alert is missing | source-verified | partial — F-02 |
 
-## Complete trace
+## Operational trace
 
-- **Public tool/action and schema:** `scout_field` (`field-work.ts:699`),
-  `get_field_status` (`observability.ts`), `get_observation` (`observe.ts:0`);
-  read-only schemas keep identity/filter/paging keys and `action` where listed.
-- **Registration/availability:** `observeToolEntries`/`observabilityToolEntries`
-  are phase `*`; `providerVisibleTools` admits them; enabling-tool hints are
-  normalized by `enabling-tool-aliases.ts`/`noticeEnablingTool`.
-- **Handler:** `scout_field` (`field-work.ts:705-1027`) publishes
-  `disease`, `pestQuality`, `expectedLossPct`, `epidemiology` (with
-  `economicThreshold`, `currentPressure`, `treatment.treat`) and `advice`
-  naming threshold/retreat behavior; `pestProfileDisclosure` labels provisional
-  profiles. `pestEpidemiologyAdvice` supplies `forecastUnavailableReason` when
-  the horizon crosses year end (`field-work-advisory.ts:191-197`).
-- **Engine mutation:** scouting writes a bounded `scoutingHistory` row with
-  `pressure`, `focus:'pest'`, and `treatment` (`:916-955`).
-- **Scheduler/Night caller:** `buildObservation` rebuilds the view per round;
-  `buildObservationTail` (`observe-views.ts:4896+`) fans in alerts at `:5077`.
-- **Persisted state/invariants:** 12-visit scouting history cap; alert ids are
-  keyed by field/profile so they dedupe (`pest:threshold:<field>:<profile>`).
-- **Observation/alert:** `pestObservationAlerts` (`pests.ts:735-800`) raises an
-  above-threshold `spray_field` alert; `cropSprayWindowAlert`
-  (`pests.ts:1395-1457`) raises a barley fungicide-window alert with
-  `deadlineDay`, `windowStartDay`, `actionPressure`, `treatmentCostCentsPerAcre`,
-  `advisory:false`; `crop:infection` at ≥0.5 pressure points to
-  `get_spray_stop_status`.
-- **Ledger/NAV settlement:** none; all alerts are observation-only, and
-  advisory numbers carry `settlementInput:false` / `ADVISORY_PROJECTION_BASIS`.
+- **Public tool/action + schema:** `scout_field` (`field_work`, phase `*`); read-only observation via `get_field_status`, `get_scouting_history`, `get_notices`, and the session observation.
+- **Registration/availability:** scout_field available in every phase; observation is delivered via the session snapshot rather than a tool.
+- **Handler:** `field-work.ts#scout_field`; alerts built by `pests.ts#pestObservationAlerts`, `observe-alerts.ts#cropAlerts`, `pestForecastAlerts`.
+- **Engine mutation:** scouting writes `scoutingHistory` (max 12), stamps zone `lastScoutedDay` / `pestLevel` when zone-scoped.
+- **Scheduler / Night:** `runTick` rebuilds the observation each tick; alerts are recomputed from persisted stand/scouting state.
+- **Persisted state:** `field.scoutingHistory`, `field.cropStand.{infectionPressure,leafWetnessHours,predictedFloweringDay}`, `field.cropQuality.settledPestProfileId`.
+- **Observation / alert:** all alerts above.
+- **Ledger / NAV / scoring:** none (alerts are free reads).
+- **Exact symbol:** `pests.ts#pestObservationAlerts`, `#cropSprayWindowAlert`, `#CROP_SPRAY_WINDOWS`, `field-work-advisory.ts#pestEpidemiologyAdvice`.
+- **Evidence class:** `source-verified`.
 
-## Gaps
+## Assessment
 
-- **FH-02 (High):** `observe-views.ts:5077` calls `pestObservationAlerts(state)`
-  with **no catalog**, so the handler's `pestCropValueCentsPerAcre(crop) ??
-  PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE` (`:783-784`) falls back to the flat
-  100,000¢/acre proxy. `ObservationOptions` (`observe.ts:3449-3465`) has no
-  catalog field to thread. Meanwhile `scout_field`'s `pestEpidemiologyAdvice`
-  *does* pass the catalog (`field-work.ts:837-839`), so the observation alert
-  and the scouting advice publish different economic thresholds for the same
-  FHB field. Fix in `findings-and-fixes.md#FH-02`.
-- **FH-03 (Medium):** `CROP_SPRAY_WINDOWS` (`pests.ts:1351-1383`) defines rules
-  for `dry_bean`, `barley`, `potato` but **not `winter_wheat`**, despite the FHB
-  profile listing both as hosts and `fungicideSprayedAtHead`/`fusariumTimingAdjustment`
-  covering both. Winter-wheat flowering therefore gets no deadline-bearing
-  spray-window alert, only the generic `crop:infection` alert.
-- **FH-04 (Low):** the advisory FHB degree-day band
-  (`observe-views.ts:3289-3310`) calls `pestDegreeDayPressure` without
-  `leafWetnessHours`, so `diseaseInfectionPressure` returns 0 and the published
-  band magnitude is always 0% even after the 400-DD share accumulates. It is
-  correctly marked `advisoryOnly:true`, so this is a misleading readout, not a
-  settlement defect.
+The core outbreak is not hidden: the persisted `infectionPressure` produces `crop:infection` at ≥0.5, scouting publishes the profile + economic threshold, and `pest:threshold` carries `spray_field`. The friction is on winter wheat, where there is no crop-bound window deadline unlike barley.

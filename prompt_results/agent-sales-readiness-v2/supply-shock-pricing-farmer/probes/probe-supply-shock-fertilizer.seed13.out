@@ -1,0 +1,92 @@
+{
+  "shocks": {
+    "active": [
+      {
+        "id": "SS-0-shock-fertilizer-spike",
+        "shockId": "shock-fertilizer-spike",
+        "category": "fertilizer",
+        "status": "active",
+        "startedYearIndex": 0,
+        "startedDay": 1,
+        "expiresYearIndex": 0,
+        "expiresDay": 72,
+        "severity": 0.6,
+        "priceMultiplier": 1.8,
+        "rationingPct": 75,
+        "substitutes": [
+          "manure"
+        ],
+        "affectedProductCategories": [
+          "fertilizer",
+          "soil_amendment"
+        ],
+        "affectedProductIds": [
+          "fertilizer-n",
+          "fertilizer-p2o5",
+          "fertilizer-k2o",
+          "lime",
+          "compost",
+          "biochar",
+          "mycorrhizal_inoculant",
+          "seed_treatment"
+        ]
+      }
+    ],
+    "context": "input-cost",
+    "salePriceEffect": "none",
+    "expired": [],
+    "severity": 0.6
+  },
+  "quotes": [
+    {
+      "productId": "fertilizer-n",
+      "category": "fertilizer",
+      "basePriceCents": 55,
+      "unitPriceCents": 99,
+      "priceMultiplier": 1.8,
+      "rationingPct": 75,
+      "available": 900000,
+      "substitutes": [
+        "manure"
+      ],
+      "shockIds": [
+        "shock-fertilizer-spike"
+      ],
+      "priceShockApplied": false,
+      "priceShockEvents": null
+    },
+    {
+      "productId": "diesel",
+      "category": "fuel",
+      "basePriceCents": 120,
+      "unitPriceCents": 150,
+      "priceMultiplier": 1,
+      "rationingPct": 100,
+      "available": 45000,
+      "substitutes": [],
+      "shockIds": [],
+      "priceShockApplied": true,
+      "priceShockEvents": true
+    }
+  ],
+  "fertilizerOrder": {
+    "code": "PARTIAL_FILL",
+    "requestedQuantity": 10000,
+    "fulfilledQuantity": 9000,
+    "unitPriceCents": 99,
+    "priceMultiplier": 1.8,
+    "rationingPct": 75,
+    "substituteUsed": true,
+    "costCents": 801900,
+    "cashDelta": -801900
+  },
+  "dieselOrder": {
+    "quoteUnitPriceCents": 150,
+    "quotePriceShockApplied": true,
+    "code": "PARTIAL_FILL",
+    "unitPriceCents": 150,
+    "priceShockApplied": true,
+    "costCents": 13500,
+    "cashDelta": -13500
+  }
+}

@@ -1,40 +1,69 @@
 # Stage 2 — Seeded seasonal pressure
 
-**Verdict: Partially functional.** The seeded, reproducible pressure math is live and correct; the seasonal band is emitted ~79 days past rabbit's vulnerable window (RAB-03, High).
+## Scope
 
-## Evidence matrix
+Verify `wildlifePressure` uses the dedicated `wildlife` stream and a seeded uniform draw
+times the triangular seasonal band `max(0, 1 − |day − 60| / 110)`, rounded to 2 dp,
+with no baseline term, so rabbit is reproducible for a fixed seed.
 
-| Gate | Claim | Exact symbol / source | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | `wildlifePressure` uses the dedicated `wildlife` stream | `core/rng.ts#RNG_STREAMS` includes `'wildlife'` (line 73); `wildlife.ts#wildlifePressure` (202–229) | source-verified | pass |
-| Executed | Seeded uniform × `max(0, 1 − |day−60|/110)`, rounded 2 dp | `uniform(seed, 'wildlife', clock.day, phase, index)` (221); `seasonal = max(0, 1 - distance/spreadDays)` (225); `Math.round(raw*seasonal*100)/100` (226) | source-verified | pass |
-| Effective | No baseline term → non-host/out-of-season species genuinely 0 | `wildlifePressure` lines 217–220 (non-host → 0) and 223–225 comment | source-verified | pass |
-| Effective | `wildlifeVulnerableOnDay` gates damage on days 0–90 plus a planted stand | `wildlife.ts#wildlifeVulnerableOnDay` (486–498), `daysPlantedFor` (192–198) | source-verified | pass |
-| Observable | Noisy sighting, all-zero draw stays exactly zero | `wildlife.ts#wildlifeObservation` (231–269), zero shortcut (242–244), noise clamp (251–253) | source-verified | pass |
-| Repeatable | Stateless draw keyed by seed, year, day, field, index | `core/rng.ts#uniform` (99–107), `#rngPhaseCoordinate` (110–123); `wildlife.ts` phase coordinate (208–213) | source-verified | pass |
-| Effective | **Band/window mismatch:** band > 0 through day 169, damage window ends day 90 | `wildlifePressure` band (225) vs `WILDLIFE_PROFILES.rabbit.vulnerableToDay = 90` (80) | source-verified (arithmetic) | **fail — RAB-03** |
+## Evidence
 
-## Source-derived arithmetic (fixed seed `'farmbench'`, not runtime-probed)
+| Claim | Source symbol | Evidence class |
+|---|---|---|
+| `wildlife` stream is a canonical RNG stream | `src/farmbench/core/rng.ts#RNG_STREAMS` (line 74) | source-verified |
+| Draw addressed by seed, stream, day, phase, index | `uniform(...)` call at `src/farmbench/engine/wildlife.ts#wildlifePressure` lines 254–258; `rngPhaseCoordinate` at lines 246–251 | source-verified |
+| Stable species order | `src/farmbench/engine/wildlife.ts#WILDLIFE_IDS` (line 121) | source-verified |
+| Non-host crop yields 0 | `wildlifePressure` lines 252–256 | source-verified |
+| Out-of-window days yield 0 | `wildlifePressure` lines 260–269 | source-verified |
+| Triangular band, no baseline, 2 dp | `wildlifePressure` lines 270–274 | source-verified |
+| Replay determinism | `uniform` is stateless and seed-addressed (`src/farmbench/core/rng.ts`) | source-verified |
+| Observation noise is independent | `wildlifeObservation` lines 291–304 uses a `'scout'` phase coordinate and indices 20+ | source-verified |
 
-- Rabbit seasonal band `1 − |d−60|/110` is positive for run days `d ∈ [1, 169]` (zero from day 170). Vulnerable days are `0–90`, effectively `1–90`. Days **91–169** (79 days) therefore carry non-zero seeded/n noisy pressure that can be scouted and can raise alerts, but `wildlifeVulnerableOnDay` is false → `wildlifeFieldFactor` applies **zero** rabbit damage.
-- `wildlifeObservation` adds `(raw−0.5)·0.5·clamp(noise,0.5,2)` to each non-zero species value and clamps to 0–1; the public `scout_wildlife` hardcodes `noiseMultiplier = 1` (tool line 46), so the advertised noise alias is not exercised (RAB-05).
+## Trace
 
-## Complete trace
+- **Handler / caller**: `scout_wildlife` invoke (`registry/wildlife.ts` lines 68–73)
+  calls `wildlifeObservation(field, state.clock, seed, 1)`, which calls
+  `wildlifePressure`. `get_wildlife_status` and `wildlifeFieldFactor` also call
+  `wildlifePressure`.
+- **Engine mutation**: none direct; the noisy values are persisted by
+  `recordWildlifeObservation` into `FieldState.wildlife.observations`.
+- **Scheduler / Night caller**: none required — the seasonal pressure is derived on
+  demand from `state.clock` on every agronomy tick and observation read.
+- **Persisted state**: clock + field crop stand + optional `wildlife` seam; pressure
+  itself is not persisted (derived).
+- **Observation/alert**: `observe.ts#buildObservation` publishes the catalogue with
+  per-species `peakDay`, `spreadDays`, `vulnerableFromDay/ToDay`, `damagePerAnimalDay`,
+  `economicThreshold` and `flockPhase` from the same profile.
+- **Ledger/NAV**: none (pure derived).
+- **Invariants**: observation values must be finite in 0..1
+  (`invariants-extra.ts` lines 637–646); the pressure draw itself is symmetric and
+  reproducible.
 
-- **Public tool/action + schema:** `scout_wildlife` (`field_work`, M/A/E) — generated provider schema from `fallbackArgKeysFor('scout_wildlife')` = common keys ∪ `['noiseMultiplier','noise_multiplier']` (`input-schema-fallbacks.ts:104`), plus `fieldId`/`field_id`, plus `dry_run` (field_work is in `DRY_RUN_DOMAINS`). `get_wildlife_status` (`*`, read-only) exposes the profile band numbers.
-- **Registration/availability:** single `wildlifeToolEntries` spread (`registry.ts:155`); `availableToolsForState` phase gate only; no state prerequisite — a never-scouted field still has deterministic hidden pressure, but no seam, so no damage.
-- **Handler:** `scout_wildlife` calls `wildlifeObservation(field, clock, seed, 1)` (tool 60–65) then `recordWildlifeObservation` (66–71).
-- **Engine mutation:** a bounded `WildlifeObservationRecord` is appended (`recordWildlifeObservation`, 771–826) only when the draw is non-zero or a seam already exists; it creates the damage seam.
-- **Scheduler/Night caller:** pressure is recomputed each agronomy tick from `clock` and `field`; `community.ts#wildlifeCropDamageNightSignals` consumes fresh observations at Night.
-- **Persisted state + invariants:** `field.wildlife.observations` (state/field-state.ts 349–360); `invariants-extra.ts:585–595` caps 12 records, day 1–365, values 0–1. `recordWildlifeObservation` prunes records older than 30 days (788–792).
-- **Observation/alert:** `observe-alerts.ts:3931–3969` publishes the noisy estimate with age/confidence/stale and `settlementInput:false`; `wildlifeAlerts` (829–880) fires at pressure ≥ 0.3.
-- **Ledger/NAV settlement:** scouting posts `crop_protection` debit / `cash` credit of `scoutingCostCents(acres)` (tool 94–106); NAV cash via `scoring.ts:307–308`.
-- **Exact source symbols:** `wildlifePressure`, `wildlifeVulnerableOnDay`, `wildlifeObservation`, `daysPlantedFor`, `uniform`, `rngPhaseCoordinate`, `WILDLIFE_PROFILES.rabbit`, `RNG_STREAMS`.
+## Source arithmetic
+
+For a rabbit host on run day `d ∈ [0, 90]`:
+
+```
+raw      = uniform(seed, 'wildlife', day, rngPhaseCoordinate(yearIndex,'wildlife','field',fieldId), 4)
+seasonal = max(0, 1 - |d - 60| / 110)
+pressure = round(100 * raw * seasonal) / 100
+```
+
+`d = 60` gives the maximum band (1.0); `d < 0` or `d > 90` is gated to 0 by the
+vulnerable-window check; `d = 0` and `d = 90` give 0.4545 and 0.7273 respectively.
+
+## Gate result
+
+- **Exposed** — Pass (noise keys admitted; see RAB-08).
+- **Executed** — Pass (source): seeded, stream-isolated, window-clipped.
+- **Observable** — `wildlifeObservation` never returns the hidden draw, and an
+  all-zero draw stays exactly zero (`wildlifeObservation` lines 284–290).
+- **Repeatable** — Yes by construction for any fixed seed; not runtime-probed.
 
 ## Findings
 
-- **RAB-03 (High)** — 79-day band/window mismatch. Exact fix and regressions in `findings-and-fixes.md`.
-
-## Resolved since prior audit
-
-The historical report marked this stage "pass" on `max(0, 1 − |day−60|/110)` and "zero outside 0–90 through `wildlifeVulnerableOnDay`". Both statements remain true at source, but they describe **two different clocks over different ranges**; the current audit adds the previously unrecorded 91–169 exposure gap as an open finding rather than inheriting the pass.
+- RAB-06 (Low): the band (`peak 60 ± 110 = −50..170`) is 79 days wider than the
+  `0..90` vulnerable window; the window gate hides it at runtime but the profiles
+  disagree with each other.
+- RAB-08 (Low): `wildlifeObservation` noise spans ±0.25, so a low positive pressure
+  can round to 0 and the unseamed-field shortcut then skips seam activation.

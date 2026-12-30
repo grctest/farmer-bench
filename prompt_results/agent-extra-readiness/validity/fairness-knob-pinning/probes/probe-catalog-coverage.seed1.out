@@ -1,0 +1,36 @@
+{
+  "seed": "1",
+  "catalogAffectsObservation": {
+    "baseCatalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "modifiedCatalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822-modified",
+    "baseObservationHash": "9aad76218157601c51033c280f817473fd10c3606d1ce849711d5aabf75d370b",
+    "modifiedObservationHash": "01b038e6eda9c3fce8e8701e027ae76563a67b3f8c767414a5390eeb1f27d334",
+    "observationDiffers": true
+  },
+  "identity": {
+    "attemptRunConfigIdentity": {
+      "horizonDays": 365,
+      "difficulty": "standard",
+      "observability": "full",
+      "perturbation": null,
+      "rulesHash": "2486ed73db18af1a68b0a541022492e8c4c508bf605ff58e2b799e2e0f14d23b",
+      "catalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822-modified",
+      "scoringHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb"
+    },
+    "fairnessModelEvidenceFields": [
+      "modelKey",
+      "seedSetHash",
+      "startStateHash",
+      "promptHash",
+      "rulesHash",
+      "toolsHash",
+      "settingsHash",
+      "inspectionProbability",
+      "stance",
+      "difficulty",
+      "observability",
+      "perturbation"
+    ],
+    "fairnessModelEvidenceHasCatalogHash": false
+  }
+}

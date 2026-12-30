@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "before": {
+    "LOT-STAGED-DRY": {
+      "quantity": 10000,
+      "valueCents": 4500000,
+      "grade": "US No. 1",
+      "storageLossPct": null
+    },
+    "LOT-STAGED-QUALITY": {
+      "quantity": 10000,
+      "valueCents": 4500000,
+      "grade": "US No. 1",
+      "storageLossPct": 0
+    }
+  },
+  "afterNight1": {
+    "LOT-STAGED-DRY": {
+      "quantity": 9974,
+      "valueCents": 4488300,
+      "grade": "US No. 3",
+      "storageLossPct": null
+    },
+    "LOT-STAGED-QUALITY": {
+      "quantity": 9974,
+      "valueCents": 4488300,
+      "grade": "US No. 1",
+      "storageLossPct": 0.0026
+    }
+  },
+  "afterNight2": {
+    "LOT-STAGED-DRY": {
+      "quantity": 9948,
+      "valueCents": 4476600,
+      "grade": "feed",
+      "storageLossPct": null
+    },
+    "LOT-STAGED-QUALITY": {
+      "quantity": 9948,
+      "valueCents": 4476600,
+      "grade": "US No. 1",
+      "storageLossPct": 0.005206777621816723
+    }
+  },
+  "storagePostingsNight1": [
+    {
+      "id": "POST-000002",
+      "memo": "Market realized loss:storage: 0-210",
+      "amountCents": 23400
+    }
+  ],
+  "storagePostingsAllAfterTwoNights": [
+    {
+      "id": "POST-000002",
+      "memo": "Market realized loss:storage: 0-210",
+      "amountCents": 23400
+    },
+    {
+      "id": "POST-000003",
+      "memo": "Market realized loss:storage: 0-211",
+      "amountCents": 23400
+    }
+  ],
+  "ledgerPostingCountNight1": 1,
+  "nav": {
+    "before": 31191700,
+    "afterNight1": 31168300,
+    "navDrop": 23400,
+    "sumOfLotValueDrop": 23400
+  },
+  "replayPostingsSamePostingCount": true,
+  "doubleRunPostings": 2,
+  "doubleRunQuantity": {
+    "LOT-STAGED-DRY": 9948,
+    "LOT-STAGED-QUALITY": 9948
+  }
+}

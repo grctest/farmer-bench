@@ -1,62 +1,73 @@
-# Verification — farm security controls (infrastructure asset entity)
+# Verification
 
-## What was verified
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No fixed-seed dispatcher probe was executed (operator authorization was not supplied), so no `runtime-probed` claim is made.
 
-Every material claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (a checked-in catalog/schema/reference file), **runtime-probed** (an executed run), or **historical** (a prior audit or changelog statement). This is a source-only audit: no `bun test`, no full check chain, no live model provider and no dispatcher probe were run. Nothing is labelled runtime-probed.
+## Fixed audit scenario
 
-## Audit frame
-
-| Choice | Value |
+| Field | Value |
 |---|---|
-| Seed | `3` (committed reference fallback; no profitability assumed) |
-| Ruleset | `realism_v1` (the only ruleset) |
-| Opening | canonical `standard` scenario |
-| Horizon | 365 days × 4 phases = 1,460 ticks |
-| Operator authorization for fixed-seed probe | Not given — dynamic behaviour **not re-probed** |
+| Seed | `security-audit` |
+| Ruleset | `standard` difficulty; `shockFrequencyMultiplier = 1` |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` (year 0, day 1, 10,000,000c cash) |
+| Horizon | 365 days / 1,460 ticks, 4 phases per day |
+| Events catalog theft row | `annual_probability: 0.05`, `severity: "low"` |
+| Year-0 theft day for this seed | `218` (`1 + floor(uniform('security-audit','events',0,'theft-day',0) * 365)`) |
 
-## Shared corpus inspected
+## Source symbol anchors
 
-Design docs read before forming findings: the non-test Markdown under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), with focused source reads on `lat.md/land-water.md#Farm security`, `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/finance-night.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/scoring.md`, `lat.md/simulation.md`, `lat.md/finance.md`, `lat.md/state-model.md`, `lat.md/design-decisions.md`, `lat.md/community-welfare.md`, `lat.md/architecture.md`, `lat.md/catalog*.md`, `lat.md/error-model.md`, `lat.md/events-markets.md`, `lat.md/engine-support.md`, `lat.md/agent-memory.md`, `lat.md/api-barrels.md`, `lat.md/cli*.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status. Prior reports in the target folder were read only as historical leads.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` (ts) |
+|---|---|---|---|---|
+| `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS` | yes | yes | yes | 8 |
+| `src/farmbench/engine/farm-security.ts#installSecurityControl` | yes | yes | yes | 3 |
+| `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor` | yes | yes | yes | 26 |
+| `src/farmbench/engine/farm-security.ts#theftDeterrenceBreakdown` | yes | yes | yes | 3 |
+| `src/farmbench/engine/farm-security.ts#runSecurityPatrol` | yes | yes | yes | 3 |
+| `src/farmbench/engine/farm-security.ts#raiseSecurityAlarm` | yes | yes | yes | 3 |
+| `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm` | yes | yes | yes | 3 |
+| `src/farmbench/engine/farm-security.ts#securityStatusView` | yes | yes | yes | 10 |
+| `src/farmbench/engine/farm-security.ts#securityAlerts` | yes | yes | yes | 4 |
+| `src/farmbench/engine/farm-security.ts#MAX_SECURITY_CONTROLS` | yes | yes | yes | 4 |
+| `src/farmbench/engine/farm-security.ts#MAX_SECURITY_ALARMS` | yes | yes | yes | 5 |
+| `src/farmbench/engine/finance/transfers-night.ts#theftNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR` | yes | yes | yes | 2 |
+| `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` | yes | yes | yes | 2 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
 
-## Pack-specific source inspected
+All 15 anchors resolve; 0 zero-caller symbols.
 
-| File / symbol | Purpose |
-|---|---|
-| `src/farmbench/engine/farm-security.ts` — `SECURITY_CONTROLS`, `MAX_SECURITY_CONTROLS`, `MAX_SECURITY_ALARMS`, `CAMERA_LOSS_SHARE`, `PATROL_COST_CENTS`, `INVESTIGATION_COST_CENTS`, `THEFT_UPLIFT_BY_ASSET`, `theftUpliftForKind`, `theftExposureFactor`, `failedPerimeterAssetIds`, `isSecurityControlId`, `isValidSecuritySite`, `installSecurityControl`, `runSecurityPatrol`, `raiseSecurityAlarm`, `investigateSecurityAlarm`, `paySecurity`, `securityControlView`, `theftDeterrenceFactor`, `securityStatusView`, `securityAlerts` | Catalog, install/patrol/alarm mutations, single deterrence authority, status and alerts |
-| `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` | Five tool entries, gates, schemas, `POWER_UNAVAILABLE` mapping |
-| `src/farmbench/tools/registry.ts:45,183`, `#readToolArgKeys`, `#fallbackInputSchema` | Registry assembly and read-tool schema narrowing |
-| `src/farmbench/tools/input-schema-fallbacks.json`, `#fallbackArgKeysFor` | Provider arg keys for the five tools; `get_security_status` has no entry |
-| `src/farmbench/engine/finance/transfers-night.ts#theftNight` | Night theft settlement, once keys, severity bands, deterrence call |
-| `src/farmbench/engine/finance-system.ts:160-181` | Night composer order (`theftNight` after patronage, before grants) |
-| `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`, `#uncoveredObligationOnceKey` | Uncovered theft carried once per year as a payable |
-| `src/farmbench/engine/automation-assets.ts#installedSecurityCameras`, `src/farmbench/engine/automation-profiles.ts#security_camera` | Camera contribution to `CAMERA_LOSS_SHARE`, capital/maintenance |
-| `src/farmbench/engine/automation.ts:247-255`, `src/farmbench/tools/registry/operations.ts:919-924` | Camera Night effect is notice-only; status note |
-| `src/farmbench/engine/power-system.ts#powerAvailable` | Power prerequisite for powered controls and cameras |
-| `src/farmbench/engine/community.ts#securityAlarmNightSignals`, `#applySecurityAlarmCommunityEffect`, `#applySecurityAlarmInvestigationEffect`, `#applySecurityNightComplaints`, constants at lines 41/44/47 | Alarm standing consequence |
-| `src/farmbench/engine/observe-views.ts:2891-2897,5052`, `src/farmbench/engine/observe.ts` | Perimeter deterrence view and security alerts in observation |
-| `src/farmbench/engine/state/invariants-extra.ts#assertSecurityState` | Control/alarm structural validation |
-| `src/farmbench/engine/scoring.ts#collectRawSums`, `#computeNav`, `#FORCED_LIQUIDATION_HAIRCUTS` | NAV treatment of cash, losses, obligations and automation |
-| `src/farmbench/engine/events.ts:784-801,849`, `src/farmbench/catalog/data/events/events.json:68-75`, `src/farmbench/catalog/data/realism/events.json:50-54` | Theft event probability/severity and inert exposure constant |
-| `src/farmbench/core/ids.ts#uniqueNoticeId`, `#nextSequenceAfter`, `src/farmbench/core/rng.ts#uniform` | Unique ids and seeded alarm draw |
-| `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/infrastructure-service.ts` | Checked new post-remediation asset/flood authorities; not security authorities |
+## Tool-surface checks (projected from `exportToolSchemas()`)
 
-## Probes
+| Tool | Phase | Domain | Closed schema | Required list | Notes |
+|---|---|---|---|---|---|
+| `install_security_control` | M/A/E | operations | yes | none | has `site_id`, `control_id`, no enum (`F-S6`) |
+| `run_security_patrol` | M/A/E | operations | yes | none | has `site_id` |
+| `raise_security_alarm` | M/A/E | operations | yes | none | has `site_id` |
+| `investigate_security_alarm` | M/A/E | operations | yes | none | has `alarm_id` |
+| `get_security_status` | `*` | operations | yes | none | **no `site_id`** despite handler support (`F-S6`) |
 
-None. No fixed-seed 365-day dispatcher probe was authorized or executed. Economic impossibility and the stacking limit are derived by arithmetic from published constants; they do not assert that a tool call succeeds at runtime. Dated artifacts and the prior report are historical/committed-artifact evidence only.
+## Cross-checks performed
 
-## Evidence classes used
+- `theftNight` is invoked from `src/farmbench/engine/finance-system.ts#createFinanceSystem` only on the night phase; the events system is registered before finance in `src/farmbench/engine/systems.ts#createStandardSystems`, so a theft event created on the night tick is settled on the same tick.
+- `theftDeterrenceBreakdown` is the single arithmetic source for `theftDeterrenceFactor` (status and loss path agree by construction).
+- `postUncoveredObligation` writes `accounts_payable`; `computeNav` includes accounts payable in liabilities (source-verified, not economically evidenced in a full-year run).
+- `assertSecurityState` validates the control/alarm record bounds and ids.
+- Seed value check: `uniform('security-audit','events',0,'theft-day',0)` → theft day 218 (computed with the repo's `core/rng.ts#uniform`).
 
-| Class | Used for |
-|---|---|
-| source-verified | Registry entries, handlers, engine mutations, constants, Night wiring, observation, invariants, NAV arithmetic |
-| committed-artifact | Event catalog probability/severity, realism exposure constant, generated tool schema table |
-| runtime-probed | Nothing in this pack |
-| historical | Prior finding IDs F-S1, SEC-STACK-FLOOR, SEC-NO-ENTITY-MARGIN and prior stage verdicts |
+## Economic arithmetic (source-verified, not runtime)
 
-## Limits
+- Theft base (low) = 2,500c; medium = 10,000c; high = 25,000c.
+- Cheapest control `lock` = 45,000c for 0.12 coverage → max 300c/yr saving.
+- Full one-site basket (lighting + alarm + lock + GPS) = 605,000c → controlShare `0.3956` → loss 2,500 × 0.396 ≈ 989c (max 1,511c saving).
+- Patrol = 1,200c for 0.9× for 7 days; expected saving if the theft day is uniformly unknown ≈ `(7/365) × 250c ≈ 4.8c` per patrol.
+- With the current `events.ts` trigger, the theft occurs every year, so the "annual expected loss" is 2,500c (not 0.05 × 2,500c = 125c). Even at 2,500c/yr, no control pays back within 365 days → `F-S2`.
 
-- Source inspection proves registration, wiring and arithmetic; it cannot prove a seeded dispatcher path succeeds or that an agent actually buys controls.
-- `get_security_status` site narrowing and alarm consequence are source-verified but not exercised; the schema-narrowing finding is derived from `readToolArgKeys` and the committed schema table.
-- The economic conclusion assumes the published `theft` event parameters; a caller cannot change probability/severity through tools, and stress difficulty raises expected gross loss only to 312.5c/year, still far below control prices.
+## What remains unverified
 
-Back to the [index](README.md).
+- Runtime execution of the five dispatcher tools (state mutation, rejection codes, ledger postings) and the end-of-year NAV effect were not probed in this pass. The report's claims about behaviour are `source-verified` only.
+- No fixed-seed 365-day run was produced to evidence the economic margin (`F-S2`) or the NAV treatment of `accounts_payable`; those rest on source arithmetic and `computeNav` reads.
+
+## Summary
+
+- Anchors checked: 15; missing: 0; unexported: 0; zero-caller: 0.
+- lat.md references read: `README.md`, `CHANGELOG.md`, `lat.md/land-water.md#Farm security`, `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/finance-night.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`.
+- Files modified: only the seven Markdown files in this report directory.

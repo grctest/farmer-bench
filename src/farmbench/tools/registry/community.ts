@@ -9,6 +9,7 @@ import {
 import {
   adjustNeighbourStanding,
   COMMUNITY_COMPLAINT_KINDS,
+  COMMUNITY_COOP_PREMIUM_MIN_STANDING,
   COMMUNITY_DEFAULT_STANDING,
   type CommunityStandingBand,
   clampComplaintMagnitude,
@@ -22,6 +23,7 @@ import {
   consumeComplaintRecord,
   counterpartyKindForNeighbour,
   DONATION_COUNTERPARTY_KINDS,
+  DRIFT_KIND_MAX_DISTANCE_KM,
   deriveDonationTransferId,
   driftComplaintRisk,
   findComplaintRecord,
@@ -31,6 +33,7 @@ import {
   nearestSensitiveNeighbour,
   neighbourSaleBlock,
   neighboursForCrop,
+  neighbourWithinDriftDistance,
   recordNeighbourComplaint,
   resolveDonationLot,
   sprayDriftDecision,
@@ -130,7 +133,8 @@ const COMMUNITY_BAND_ORDER: readonly CommunityStandingBand[] = [
   'ally',
 ];
 
-export const COOP_PREMIUM_MIN_NEIGHBOUR_STANDING = 65;
+export const COOP_PREMIUM_MIN_NEIGHBOUR_STANDING =
+  COMMUNITY_COOP_PREMIUM_MIN_STANDING;
 
 function buyerStaffView(
   state: FarmState,
@@ -1664,13 +1668,27 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_complaint',
       phase: 'M/A/E',
       description:
-        'The farm files a complaint about a neighbour (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.',
+        'The farm files a complaint against a neighbour within the published drift-distance radius (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const neighbourId = stringArgAny(input, 'neighbourId', 'neighbour_id');
         const neighbour = findNeighbour(state, neighbourId);
         if (neighbour === undefined) {
           return { state, code: 'UNKNOWN_NEIGHBOUR', data: { neighbourId } };
+        }
+        if (!neighbourWithinDriftDistance(neighbour)) {
+          return {
+            state,
+            code: 'OUT_OF_RANGE',
+            data: {
+              neighbourId,
+              distanceKm: neighbour.distanceKm,
+              maxDistanceKm:
+                DRIFT_KIND_MAX_DISTANCE_KM[neighbour.kind] ??
+                DRIFT_KIND_MAX_DISTANCE_KM.farm,
+              enablingTool: 'get_community',
+            },
+          };
         }
         const kind = stringArg(input, 'kind') || 'drift';
         if (

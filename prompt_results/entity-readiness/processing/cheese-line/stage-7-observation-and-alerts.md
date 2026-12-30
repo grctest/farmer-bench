@@ -1,33 +1,44 @@
-# Stage 7: Observation and alerts
+# Stage 7 — Observation and alerts
 
-Verdict: **Pass** · Evidence class: **source-verified**
+## Question
+
+Do `get_value_added_status`, `buildObservation` and the spoilage alerts disclose capacity,
+batches, age, shelf life and the next enabling tool (`process_value_added_batch`, a sale)?
 
 ## Evidence matrix
 
-| Gate | Evidence | Symbol / line |
-|---|---|---|
-| Exposed | `get_value_added_status` phase `'*'` read-only; spoil/dispose tools available | `tools/registry/value-added-processing.ts:177-325` |
-| Reachable | No prerequisites; agent can call in any phase | `availableToolsForState:1054-1088` |
-| Executed | `buildObservation` projects `valueAddedObservation` and `valueAddedAlerts` | `observe.ts#buildObservation`; `observe-alerts.ts:2229-2301,2304-...` |
-| Effective | Discloses capacity, used kg, batches, age, shelf-life remaining, spoilage share, engine price/revenue | `registry/value-added-processing.ts:188-300`; `observe-alerts.ts:2323-2340` |
-| Observable | Spoilage + pending-expiry alerts with deadlines and enabling tools; Night deadline notices on wall | `observe-alerts.ts:2240-2299`; `value-added-processing.ts:1279-1303` |
-| Settled | Expected revenue uses engine register price only; spoiled lots report 0 | `registry/value-added-processing.ts:245-267` |
-| Repeatable | Notice ids keyed by batch, so repeated Nights update rather than duplicate | `recordNightNotice:348-...`; `:1284,1297` |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Status tool | `tools/registry/value-added-processing.ts:193` `get_value_added_status` | source-verified | phase `*`, read-only; `profiles` (static `PROCESSING_LINES`), `lines` with capacity/used/remaining/resale, `batches` with age/remaining/spoilage share, `finishedLots` with `salePriceCentsPerKg`, `expectedRevenueCents`, `shelfLifeRemainingDays`, `enablingTool` when spoiled/targeted |
+| Observation projection | `engine/observe.ts:6534` → `observe-alerts.ts:2619` `valueAddedObservation` | source-verified | `valueAdded` is emitted when the seam exists: `lines` (capacity, used, remaining, yield, shelf life, price, input ids, capital, labour, energy), `batches` (age, daysToExpiry, shelf life, source grade, output qty/value), `finishedLots` (price, value), counts (`lineCount`, `batchCount`, `batchesInFlight`) |
+| Alert merge | `engine/observe-views.ts:7637` `...valueAddedAlerts(state)` | source-verified | value-added alerts are merged into the observation alert list |
+| Spoilage alert | `observe-alerts.ts:2555`–`2580` | source-verified | `value_added:spoilage`, severity medium, `enablingTool: 'get_value_added_status'`, oldest age/days fields |
+| Pending expiry alert | `:2582`–`2612` | source-verified | `value_added:pending_expiry:<batchId>` inside `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`; severity high within 2 days; `enablingTool: 'sell_direct'`; publishes `deadlineYearIndex` / `deadlineDay`; capped by `MAX_PENDING_EXPIRY_ALERTS` |
+| Night notices | `value-added-processing.ts:1364`, `:1384`; `recordNightNotice` | source-verified | id-keyed `VALUE_ADDED_EXPIRY_DEADLINE` (sell_direct) and `VALUE_ADDED_BATCH_EXPIRED` (dispose_expired_finished_good), mirrored to `state.scheduled` and the deadline wall |
+| Next enabling tool — process | `engine/profit-opportunities.ts:31`, `:40`, `:194` | source-verified | `build_processing_line` and `process_value_added_batch` are published levers with `requires` text; the observation opportunity slice can surface them |
+| Next enabling tool — sale | `get_value_added_status`/alerts | source-verified | finished-good status publishes price and `salePriceCentsPerKg`; the pending-expiry alert names `sell_direct`; the `process_value_added_batch` description names `sell_direct` and `sell_product` |
+| Next enabling tool — disposal | `valueAddedObservation` + `get_value_added_status` | source-verified | spoiled finished lot carries `enablingTool: 'dispose_expired_finished_good'` |
+| Observation route to status | `observe-alerts.ts:5960` | source-verified | ids beginning `value_added:` map to `get_value_added_status` |
 
-## Complete trace
+## Trace
 
-- **Public tool / action & schema:** `get_value_added_status` (phase `'*'`, readOnly), keys `_action, lineId, batchId` in the provider schema (`input-schema-fallbacks.json`). `dispose_expired_finished_good` for spoiled lots.
-- **Registration & availability:** `valueAddedToolEntries:177-325`; no placeholder; `providerVisibleTools` exposes; phase `'*'` for the status read.
-- **Handler:** `get_value_added_status` builds `batchReadout` (ageDays, shelfLifeRemainingDays, spoilageSharePct, packagingCostCents), `lines` (label, capacity, usedTodayKg, resale, auction settlement), `profiles: PROCESSING_LINES`, and `finishedLots` (engine price, expected revenue, shelf life, spoilage, enabling tools) — `registry/value-added-processing.ts:187-302`.
-- **Engine mutation:** read-only; no state write.
-- **Scheduler / Night caller:** Night `advanceProcessingNight` writes expiry/deadline notices (`value-added-processing.ts:1281-1303`); `recordNightNotice` mirrors due dates into `state.scheduled` for the deadline wall (`:348-...`).
-- **Persisted state & invariants:** observations derived from `extendedSystems.valueAdded` and inventory; no new state; notice ids stable.
-- **Observation / alert:** `valueAddedAlerts` emits `value_added:spoilage` → `get_value_added_status` and `value_added:pending_expiry:<batch>` → `sell_direct` with `deadlineDay`, `deadlineYearIndex`, age and days-to-expiry (`observe-alerts.ts:2255-2299`); `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` (`:2226`) is the live driver; `valueAddedObservation` publishes full capacity/line/batch/finished-lot readout (`:2304-2431`); `noticeEnablingTool` normalizes hints (`tools.md`).
-- **Ledger / NAV settlement:** `expectedRevenueCents = round(engine price × lot.quantity)` and is zero for spoiled/expired lots (`registry/value-added-processing.ts:263-267`); this is advisory (`settlementInput: false` convention per `lat.md/tools.md`), while the actual sale uses the engine price (stage 5).
-- **Exact source symbol:** `src/farmbench/tools/registry/value-added-processing.ts#get_value_added_status` handler; `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts`, `#valueAddedObservation`, `#VALUE_ADDED_PENDING_EXPIRY_DAYS`; `src/farmbench/engine/value-added-processing.ts#recordNightNotice`.
+- **Public tool**: `get_value_added_status` (no required args, always available).
+- **Observation**: `buildObservation` includes `valueAdded` (the compact projection) and the
+  merged `alerts` list; `valueAddedAlerts` runs from `observe-views`.
+- **State disclosed**: owned lines + capacity + used-today kg, batches + age + shelf-life
+  remaining + spoilage share, finished lots + engine price + expected revenue, spoiled flags.
+- **Next enabling tool**: `sell_direct` via the expiry alert, `dispose_expired_finished_good`
+  via the spoiled flag, `process_value_added_batch`/`build_processing_line` via the
+  `get_profit_levers` opportunities.
+- **Gap**: `valueAddedObservation` itself does not emit an `enablingTool` for a healthy,
+  unsold line/finished lot; the agent must infer `process_value_added_batch` (from the
+  opportunity list / tool description) and `sell_direct` (from the alert or the finished-lot
+  price readout). Low agent-friction gap, not a dead path.
 
-## Notes
+## Status
 
-- The status tool names the next enabling tools directly: `dispose_expired_finished_good` for spoiled lots (`registry/value-added-processing.ts:280-285`), `process_value_added_batch` for flower-age lots (`:286-298`), and alerts name `sell_direct` (`:2289`).
-- The prior caveat about `VALUE_ADDED_PENDING_EXPIRY_DAYS` not driving the alert is confirmed resolved (`:2241-2248`).
-- No finding in this stage.
+- **Outcome: fully functional (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- Caveat: no alert exists for a *fresh* finished lot that is simply unsold; it is only
+  surfaced when it enters the 7-day expiry window.
+

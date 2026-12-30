@@ -1,249 +1,286 @@
-# Findings and fixes — bankruptcy terminal freeze
+# Findings and fixes
 
-Severity-ranked findings for the lens: *bankruptcy freezes settlement and blocks post-termination calls identically in
-snapshots, dispatcher and scoring*. Each finding cites a file/symbol pair and its live-caller chain (or its
-dead-caller evidence). No tests or simulations were run (runner brief).
+Severity-ranked findings for the bankruptcy terminal freeze slice. Every finding
+cites a live file/symbol chain and/or a fixed-seed `seed: "1"` probe output.
 
-Counts: **1 Critical, 1 High, 6 Medium, 4 Low**.
+Evidence bases:
 
----
-
-## BT-01 (Critical) — A bankrupt provider attempt cannot end as `bankrupt`
-
-**Evidence**
-
-- `runProviderDay` returns `result('bankrupt', null)` only on `availableTools(session).length === 0`
-  (`src/farmbench/providers/session.ts:757-759, 1353-1355`).
-- `availableTools` (`src/farmbench/runner/dispatcher.ts:1718-1746`) keeps terminal-safe tools after bankruptcy via
-  `isTerminatedCallBlocked` (`src/farmbench/runner/invoke-guards.ts:17-24`); `get_observation` is phase `'*'`
-  (`src/farmbench/tools/registry/observe.ts:312-320`), so the list is never empty.
-- `endPhase` freezes after bankruptcy (`src/farmbench/engine/facade.ts:336-338`), so `end_phase`/`end_day` cannot
-  advance the clock; the day falls through to `round_budget` (`providers/session.ts:1364-1371`).
-
-**Caller chain:** `executeAttempt` → `runProviderDay` → `availableTools` → `isTerminatedCallBlocked` (non-empty always)
-→ `round_budget` → `seasonFailureClass` preserves it (`src/farmbench/season/attempt.ts:117-135`) →
-`excludedFromRanking` (`src/farmbench/runner/rankability.ts:71-85`).
-
-**Impact:** a mid-season bankruptcy is not rankable, contrary to `lat.md/scoring.md:55` ("Only clean completed and
-bankrupt outcomes rank"). It also feeds BT-02.
-
-**Fix:** detect termination from the authority, not from tool-list emptiness:
-
-```ts
-// src/farmbench/providers/session.ts, top of the phase loop
-if (bankruptcyReason(session.run.state) !== null) return result('bankrupt', null);
-```
-
-Keep the empty-tool check as a separate condition. Then `seasonFailureClass('bankrupt', ...)` returns `null` and the
-manifest is a clean bankrupt attempt.
+- `probes/probe-bankruptcy-freeze.seed1.out`
+- `probes/probe-provider-day-bankruptcy.seed1.out`
+- `tests/unit/scoring/nav-basis.test.ts`
+- `tests/unit/runner/bankruptcy-gate.test.ts`
+- `tests/unit/runner/invoke-guards.test.ts`
 
 ---
 
-## BT-02 (High) — `bankrupt` + failure class is rejected by the result-record validator
+## F1 — HIGH: season provider loop misclassifies bankruptcy as `round_budget`
 
-**Evidence**
+**Observed**
 
-- `validateRunResultRecord` throws when `score.outcome` is `completed`/`bankrupt` and `failureClass` is set
-  (`src/farmbench/runner/results.ts:499-507`).
-- `failManagedRun` (`src/farmbench/season/attempt.ts:744-754` → `src/farmbench/persistence/run-manager.ts:250-265`) persists
-  a score whose outcome is `bankrupt`, then `persistManagedRunResult` (`run-manager.ts:294-330`) calls
-  `createRunResultRecord` (`results.ts:420-451`) with the failure class and throws.
-- The throw escapes to `executeAttemptInner`'s catch (`attempt.ts:794-826`) and is recorded as `harness_error` by
-  `orchestrateSeason` (`src/farmbench/season/orchestration.ts:434-457`), with the manifest rebuilt from the *opening*
-  state (`orchestration.ts:487-504` → `attempt.ts:236-294`).
-- Without persistence the manifest keeps `bankrupt` + `round_budget`; `manifestsToResultRecords`
-  (`src/farmbench/season/reports.ts:207-231`) then throws in `buildSeasonReport` (`reports.ts:353-355, 372-374`).
+`probes/probe-provider-day-bankruptcy.seed1.out`:
 
-**Impact:** a bankruptcy is published as a harness error (excluded, same-seed replacement required) or crashes season
-reporting. Terminal evidence is lost from the manifest.
+- terminal seed-1 state with `bankruptcyReason: "insolvent"`
+- `availableToolsAfterBankruptcy: 182`
+- `runProviderDay(...)` returns `outcome: "round_budget"` after two provider
+  invocations
+- `seasonFailureClass("round_budget", "round_budget") === "round_budget"`
+- `scoreFarmRun` returns `outcome: "bankrupt"`
+- `shouldExcludeFromRanking({ outcome: "bankrupt", failureClass: "round_budget" }) === true`
+  (while the same record with `failureClass: null` is rankable).
 
-**Fix:** fixing BT-01 removes the live trigger. Harden the validator policy as well: either state the rule as
-"bankrupt attempts must not carry a failure class" and add a bankruptcy regression test, or split the fields
-(`bankruptcyReason` on the score, `failureClass` for the failure) so the two are not overloaded. Do not silently drop
-the failure class.
+**Root cause**
 
----
+`src/farmbench/providers/session.ts#runProviderDay` uses
+`availableTools(session).length === 0` (lines 766 and 1373) as the bankruptcy
+predicate. But `src/farmbench/runner/dispatcher.ts#availableTools` (line 1759)
+intentionally returns the read-only toolset (182 tools) for a terminal run. The
+predicate is therefore never true.
 
-## BT-03 (Medium) — Night settlement continues after a default is recorded in the same Night
+**Effect**
 
-**Evidence**
+A model day that goes bankrupt is reported as a round-budget failure, so the
+attempt's manifest gets `failureClass: 'round_budget'` and is excluded from
+ranking even though `outcome` is `bankrupt` and `RANKABLE_OUTCOMES` includes
+`bankrupt`. The provider also keeps paying for extra rounds against a dead farm.
 
-- `runTick` advances the clock then runs systems with no bankruptcy re-check (`src/farmbench/engine/tick.ts:83-120`).
-- `endPhase` checks `isBankrupt` only before the tick (`src/farmbench/engine/facade.ts:329-338`).
-- `serviceDueTermLoans` (`src/farmbench/engine/finance.ts:641-700`, sets `defaultedLoanId` at 682-698) runs from
-  `interestAccrualNight` (`src/farmbench/engine/finance/lending-night.ts:63-103`), which the composer calls at
-  `src/farmbench/engine/finance-system.ts:182`; later passes (`finance-system.ts:183-192`) keep posting, e.g.
-  `inventoryCarryChargeNight` (`finance-system.ts:62-99`, called at 188).
+**Fix**
 
-**Impact:** terminal cash/NAV include post-bankruptcy postings within the declaring Night. Bounded to one Night, but it
-contradicts the documented freeze and makes the terminal mark depend on pass order.
+In `src/farmbench/providers/session.ts`:
 
-**Fix:** re-check `bankruptcyReason(next)` between finance passes (or between tick systems) and break on a reason. If
-posting order changes, schedule a golden review.
+1. Import `bankruptcyReason` from `../engine/scoring.ts`.
+2. Replace both `if (availableTools(session).length === 0)` checks with
+   `if (bankruptcyReason(session.run.state) !== null)`.
+3. Add a regression test in `tests/unit/providers/` that builds a session from
+   a seed-1 state with `finance.insolventDays = 3`, runs `runProviderDay` with
+   a `ScriptedProvider`, and asserts `outcome === 'bankrupt'`,
+   `failureClass === null`, `seasonFailureClass(...) === null`, and
+   `isRankable({ outcome, failureClass: null }) === true`.
 
----
-
-## BT-04 (Medium) — Terminal settlement posting is advisory-only
-
-**Evidence**
-
-- `terminalSettlementPosting` (`src/farmbench/season/attempt.ts:192-229`) returns `ledgerEntries` and `cashAfterCents`;
-  the attempt stores them on the manifest (`attempt.ts:636-639, 654`) and never applies them (no other consumer of
-  those fields).
-- `liquidationDay` is never supplied by a live caller (`attempt.ts:636-639`; `src/farmbench/tools/registry/finance.ts:1789-1793`
-  passes `undefined`), so `terminalSettlementPayout` (`src/farmbench/engine/scoring.ts:1702-1758`) always settles in
-  place (1714-1715) and `LIQUIDATION_WINDOW_CLOSED` is unreachable outside `terminalLiquidationBeatsHolding`
-  (`scoring.ts:1768-1784`).
-
-**Impact:** the manifest advertises a settlement that did not happen; `cashAfterCents` is fictional relative to the run.
-
-**Fix:** either apply the posting before scoring and persist the settled state, or rename/mark the record advisory and
-remove `ledgerEntries`/`cashAfterCents`. Thread a real `liquidationDay` if the window gate is meant to be live.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
 ---
 
-## BT-05 (Medium) — `PHASE_NOT_ALLOWED` precedes `BANKRUPT`, contrary to the documented guard order
+## F2 — HIGH: three different forced-NAV values for the same terminal state
 
-**Evidence**
+**Observed**
 
-- Documented order: `ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`
-  (`lat.md/runner-internals.md:29`, `src/farmbench/runner/invoke-guards.ts:1-7`).
-- Actual: phase checks at `src/farmbench/runner/dispatcher.ts:1178-1192` and `1242-1262`, prerequisite at `1264-1283`,
-  `BANKRUPT` at `1285-1295`, `LIMIT_REACHED` at `1328-1344`.
+`probes/probe-bankruptcy-freeze.seed1.out` (seed `1`, `insolventDays = 3`):
 
-**Impact:** in the terminal state a phase-invalid mutation reports `PHASE_NOT_ALLOWED` (or `ROUND_BUDGET_EXHAUSTED`
-once rounds are spent, which is documented) instead of `BANKRUPT`. The agent may infer it can retry in another phase.
-No settlement leak: the call is refused.
+| Surface | Forced NAV (cents) | Difference vs scoring |
+|---|---|---|
+| `scoreFarmRun` / `buildObservation.finance.navCents` / persisted score | 17,398,468 | 0 |
+| `snapshot().navCents` | 17,385,550 | −12,918 |
+| `get_insolvency_status.payoutCents` | 17,385,550 | −12,918 |
+| `navFor(terminal, 'forced').cents` | 17,357,733 | −40,735 |
+| `get_nav_breakdown.forced.totalCents` | 17,357,733 | −40,735 |
 
-**Fix:** move the `BANKRUPT` block above the phase guards (and the prerequisite check before them to match the
-documented order), or update both the docs and the header if the current order is intended.
+The committed unit test also fails on current `HEAD`:
 
----
+`bun test tests/unit/scoring/nav-basis.test.ts` →
 
-## BT-06 (Medium) — Terminal finance readouts publish holding NAV
+`snapshot reports forced NAV with a forced basis when bankrupt`:
+expected `17398468`, received `17385550`.
 
-**Evidence**
+**Root cause**
 
-- `get_insolvency_status` computes `navCents = computeNav(state).total` while `insolvent: true`
-  (`src/farmbench/tools/registry/finance.ts:1775-1820`, NAV at 1798-1803) and mixes it with a forced-derived
-  `payoutCents` (1787-1797, 1815); `advisoryOnly: true` (1816).
-- `get_lender_status` computes and publishes `Math.max(0, computeNav(state).total)`
-  (`finance.ts:1500-1773`, 1522-1527, 1665).
-- Contrast: `snapshot` (`src/farmbench/engine/facade.ts:396-402`) and `buildObservation`
-  (`src/farmbench/engine/observe.ts:4400`) use forced NAV when bankrupt.
+Four different forced-NAV formulas are in play:
 
-**Impact:** three different NAV numbers for one terminal state, none basis-labeled; the terminal view can suggest
-solvency while the dispatcher blocks everything.
+- `src/farmbench/engine/scoring.ts#scoreFarmRun` (line 1408) computes
+  `forcedLiquidationBreakdown(terminal, pricers, openingState)` and adds
+  `npcCapacityNavAdjustmentCents`.
+- `src/farmbench/engine/facade.ts#computeNavSnapshot` (line 400) computes
+  `forcedLiquidationNav(state)` — no opening baseline, no NPC adjustment.
+- `src/farmbench/engine/state/nav.ts#navFor` (line 35) computes
+  `forcedLiquidationBreakdown(state)` (no opening baseline) + NPC adjustment.
+- `src/farmbench/tools/registry/observability.ts#get_nav_breakdown` repeats the
+  same state-only formula as `navFor`.
+- `src/farmbench/engine/scoring.ts#terminalSettlementPayout` (line 1825) uses
+  `terminalNavAssessment` (state-only, no NPC adjustment).
 
-**Fix:** use `terminalNavCents(state)` (or the `isBankrupt` branch) in both tools, publish `navBasis`, and add a
-`blockedTools` / `terminalCallsBlocked` field to `get_insolvency_status` derived from `isTerminatedCallBlocked`.
-`get_lender_status` should also publish `bankruptcyReason`.
+**Fix**
 
----
+Make a single forced-terminal breakdown authority and route every caller to it:
 
-## BT-07 (Medium) — Bankruptcy is not surfaced in the observation/prompt
+1. Add an opening-aware helper in `src/farmbench/engine/scoring.ts`, e.g.
+   `terminalNavBreakdown(state, openingState, basis)` that returns
+   `withNpcCapacityAdjustment(basis === 'holding' ? computeNav(state, pricers, openingState) : forcedLiquidationBreakdown(state, pricers, openingState), npcCapacityNavAdjustmentCents(state, ...))`.
+2. Have `scoreFarmRun` consume that helper.
+3. Change `src/farmbench/engine/facade.ts#computeNavSnapshot` to use the same
+   helper. `snapshot(run)` needs the opening baseline for terminal scoring;
+   either pass `openingState` through `navSnapshot`/`snapshot` (available from
+   the persisted run) or, for the state-only contract, delegate to
+   `scoreFarmRun(state, state, isBankrupt(state) ? 'bankrupt' : 'completed')`
+   so the `nav-basis` test contract holds.
+4. Change `src/farmbench/engine/state/nav.ts#navFor` and
+   `get_nav_breakdown` to reuse that helper (with an optional opening state),
+   and make `terminalSettlementPayout` call the same base so payout and scored
+   terminal agree.
+5. Extend `tests/unit/scoring/nav-basis.test.ts` to assert
+   `snapshot().navCents === scoreFarmRun(...).terminal.total ===
+   get_nav_breakdown.forced.totalCents === get_insolvency_status.payoutCents`.
 
-**Evidence**
-
-- `Observation.finance` has `navCents` but no basis and no reason (`src/farmbench/engine/observe.ts:2806-2818, 4391-4401`).
-- No bankruptcy alert/notice exists in `src/farmbench/engine/`.
-- The only signal is `forcedWindowDeadline` (`src/farmbench/engine/scoring.ts:1831-1877`), appended after the sorted deadlines
-  (`observe.ts:4304-4307`; sorted at `observe-views.ts:5148-5150`) and then truncated to eight by the prompt
-  (`src/farmbench/providers/prompt.ts:464`).
-
-**Impact:** on a busy farm the agent sees mutations disappear with no stated reason; the forced NAV looks like an ordinary NAV drop.
-
-**Fix:** add `bankruptcyReason` and `navBasis` to the observation's finance view, emit a high-severity terminal alert,
-and insert the forced deadline into the sorted list rather than appending it.
-
----
-
-## BT-08 (Medium) — The forced-window deadline recommends `sell_spot` when bankruptcy already blocks it
-
-**Evidence**
-
-- `forcedWindowDeadline` sets `enablingTool: 'sell_spot'` even when `bankruptcyReason(state) !== null`
-  (`src/farmbench/engine/scoring.ts:1831-1877`, enabling tool at 1876).
-- `sell_spot` is a phase-`E` mutation without `readOnly: true` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:124-134`),
-  so `isTerminatedCallBlocked` refuses it (`src/farmbench/runner/invoke-guards.ts:17-24`; `dispatcher.ts:1285`).
-- The deadline is validated and published by `buildObservation` (`src/farmbench/engine/observe.ts:4287-4303`).
-
-**Impact:** the only terminal deadline points at a tool the terminal guard blocks; following it wastes rounds.
-
-**Fix:** when `bankruptcyReason(state) !== null`, set `enablingTool: 'get_insolvency_status'` (callable) or omit the
-enabling tool and mark `blocked: true`. Keep `sell_spot` for the imminent-but-solvent case.
+**Evidence class:** `runtime-probed` + `test-verified` + `source-verified`.
 
 ---
 
-## BT-09 (Low) — Published NAV helpers have no live caller
+## F3 — MEDIUM: credit and lender status ignore the terminal freeze
 
-**Evidence**
+**Observed**
 
-- `navFor` (`src/farmbench/engine/state/nav.ts:33-41`) returns the requested basis verbatim; `openingNavCents`
-  (`nav.ts:26-29`) hardcodes `'holding'`.
-- `openingNavCents` is re-exported through `src/farmbench/public/engine.ts:663` and `engine-core.ts:159`; `navFor` is an
-  internal export. Both are documented in `lat.md/state-model.md:51-53`, and a repo-wide search finds no call site
-  outside their own definitions/re-export.
+`probes/probe-bankruptcy-freeze.seed1.out`:
 
-**Impact:** latent basis bypass for any future terminal caller, and dead surface area today.
+- `get_credit_status` returns `OK` on the bankrupt state with
+  `approved: true` (payload inspection) and contains no mention of
+  bankruptcy / insolvency / blocked / forced basis.
+- `get_lender_status` returns `OK` and likewise never mentions the terminal
+  state.
+- When the same state calls `request_credit`, the dispatcher rejects it with
+  `BANKRUPT` (`reason: "insolvent"`).
 
-**Fix:** remove them from the public surface or make `navFor` refuse `holding` on a bankrupt state (or require an
-explicit opt-in), and either add a live caller for `openingNavCents` or delete it.
+**Root cause**
 
----
+`src/farmbench/tools/registry/finance.ts#get_credit_status` (line 1333) and
+`get_lender_status` (line 1572) are `get_*` read-only tools (so they are allowed
+after termination), but neither handler consults
+`src/farmbench/engine/scoring.ts#bankruptcyReason`.
 
-## BT-10 (Low) — Contradictory terminal contracts in tests/docs
+**Effect**
 
-**Evidence**
+An agent that reads the credit surface after bankruptcy is told credit is
+available, then finds every credit action blocked by the dispatcher.
 
-- `tests/unit/runner/tool-dispatcher-continued.test.ts:69` expects `availableTools(session)` to equal `[]` for a bankrupt session.
-- `tests/unit/runner/bankruptcy-gate.test.ts:36-50` expects the same list to contain `get_insolvency_status` and `get_observation` and to exclude `plant_field`.
-- `lat.md/tests/unit-scoring.md` claims the nav-basis test pins a forced bankrupt season manifest, but
-  `tests/unit/scoring/nav-basis.test.ts:88-111` only covers a completed one.
+**Fix**
 
-**Impact:** the stale `[]` assertion encodes the assumption behind BT-01; the missing bankrupt-manifest test lets BT-01/BT-02 pass unnoticed.
+In both handlers, compute `const terminalReason = bankruptcyReason(state)` at
+the top and publish `insolvent: terminalReason !== null`, `bankruptcyReason`,
+`callsBlocked: terminalReason !== null`. When terminated, force `approved: false`
+with a `TERMINAL_FROZEN` reason instead of underwriting a fresh approval. Add a
+regression test in `tests/unit/tools/` for the credit and lender tools on a
+bankrupt state.
 
-**Fix:** repair the stale assertion and add a bankrupt season-manifest test asserting
-`outcome: 'bankrupt'`, `failureClass: null`, `navBasis: 'forced'`, `excludedFromRanking: false`.
-
----
-
-## BT-11 (Low) — Idempotency cache survives termination
-
-**Evidence**
-
-- `invokeToolDispatch` returns a cached envelope before `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:1039-1043`).
-- The cache is cleared only on phase advance (`dispatcher.ts:824-827`), and `closePhaseAtRoundLimit` returns early when
-  `endPhase` is frozen (`dispatcher.ts:804-808`; `src/farmbench/engine/facade.ts:336-338`).
-
-**Impact:** replaying a successful pre-bankruptcy call with the same callId returns an old `OK` after termination without
-running anything. No farm-state mutation, but a false success signal.
-
-**Fix:** bypass the idempotency cache when `bankruptcyReason(session.run.state) !== null`, or clear it on the first
-terminal observation.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
 ---
 
-## BT-12 (Low) — A leaderboard can be requested on the holding basis for bankrupt records
+## F4 — MEDIUM: default observation omits the bankruptcy reason
 
-**Evidence**
+**Observed**
 
-- `rankedTerminalNav` (`src/farmbench/runner/results.ts:1122-1146`) returns `terminalBases.holding.total` for
-  `basis: 'holding'` without consulting the outcome; `buildLeaderboard` accepts that basis
-  (`results.ts:1160-1166, 1225-1234`).
-- The default is `'forced'` (`src/farmbench/season/reports.ts:264-267`) and the README says bankruptcy forces the
-  liquidation basis (`README.md:23`).
+`probes/probe-bankruptcy-freeze.seed1.out`:
 
-**Impact:** disclosed but contrary to the stated policy; a board could rank bankrupt runs on their holding mark.
+- `get_observation` returns `navBasis: "forced"` and a
+  `forced_liquidation_window` deadline, but `hasBankruptcyReason: false`.
+- The `finance` block contains only `cashCents`, `debtCents`,
+  `operatingLineCents`, `navCents` and optional emergency loan.
 
-**Fix:** throw when `basis === 'holding'` and the record's outcome is `bankrupt` (or its terminal basis is forced), the
-same way a missing requested basis already refuses.
+**Root cause**
+
+`src/farmbench/engine/observe.ts#buildObservation` (finance block, line 6060)
+derives the terminal NAV basis but does not include the `bankruptcyReason`.
+
+**Fix**
+
+Add `bankruptcyReason: bankruptcyReason(state)` (or a `terminal` object with
+`{ bankrupt, reason, blockedMutations: true }`) to the `finance` block in
+`buildObservation`. Add a `nav-basis`-style test asserting the observation
+carries the reason. Keep `get_insolvency_status` as the detailed detail view.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
 
 ---
 
-## Suggested fix order
+## F5 — LOW/MEDIUM: guard order deviates from the docs; `reflect` is unreachable
 
-1. BT-01 → BT-02 (one root cause; restores a clean, rankable bankrupt attempt).
-2. BT-03, BT-04 (settlement semantics).
-3. BT-05, BT-06, BT-07, BT-08 (terminal reporting and observability).
-4. BT-09 to BT-12 (cleanup/hardening).
+**Observed**
+
+- `sell_spot` on the bankrupt seed-1 session returns `PHASE_NOT_ALLOWED`
+  instead of `BANKRUPT`; state is unchanged.
+- `reflect` returns `PHASE_NOT_ALLOWED` because the frozen clock remains in
+  `morning` and `reflect` declares phase `R`; since `end_phase` is blocked at
+  `BANKRUPT`, phase `R` can never be reached.
+- `lat.md/runner-internals.md#Guards, limits, and validation` documents the order
+  as `... TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED ...` and states
+  "Terminated runs still allow `reflect` and `get_*` reads".
+
+**Root cause**
+
+`src/farmbench/runner/dispatcher.ts#invokeToolDispatch` runs
+`isToolAvailableInPhase` (and the night gate) before the `terminalReason` check
+at line 1325. The terminal predicate in
+`src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked` returns false
+for `reflect`, but the earlier phase gate still rejects it.
+
+**Fix**
+
+Move the `terminalReason`/`isTerminatedCallBlocked` check ahead of
+`isToolAvailableInPhase` and the non-interactive night gate so the guard order
+matches the docs and every mutating tool returns `BANKRUPT` on a terminal run.
+Either allow `reflect` in a terminal state (bypassing the phase gate for
+`reflect`), or explicitly document that terminal reflection is unavailable.
+Add a test asserting all mutation tools return `BANKRUPT` on a bankrupt state.
+
+**Evidence class:** `runtime-probed` + `source-verified` + `docs-cited`.
+
+---
+
+## F6 — LOW: no committed fixed-seed bankruptcy artifact or provider-day test
+
+**Observed**
+
+- `docs/reference/scripted-year-baseline.json` seed 1 attempt is
+  `outcome: "completed"` (opening 35,110,638c, terminal 12,064,668c, profit
+  −23,045,970c).
+- A search over `docs/`, `realism/` and `prompt_results/` found no committed
+  `"outcome": "bankrupt"` artifact.
+- The prompt's two harnesses (`invoke-guards`, `nav-basis`) exercise scoring and
+  the guard predicate, but neither runs the provider-day loop or a season
+  attempt into bankruptcy.
+
+**Fix**
+
+Add a deterministic seed-1 bankruptcy reference scenario (for example a
+scripted driver that skips all income and allows a loan default) to
+`scripts/reference-year.ts` and assert the output carries
+`outcome: "bankrupt"`, `navBasis: "forced"`, `failureClass: null` and
+`excludedFromRanking: false`. Add a `runProviderDay`/`executeAttempt`
+regression test as described in F1.
+
+**Evidence class:** `artifact-cited` + `source-verified`.
+
+---
+
+## F7 — LOW (documented-helper hygiene): two published aliases have no live caller
+
+**Observed**
+
+- `src/farmbench/runner/failure-classification.ts` exports
+  `classifyProviderFailure` (line 188) and `failureClassForAttempt` (line 190)
+  as aliases of `classifyFailure`; no `src/` caller resolves either name.
+- All bankruptcy-slice helpers named by the docs have live callers:
+  `bankruptcyReason` (33 occurrences), `isBankrupt` (17),
+  `isTerminatedCallBlocked` (3 including definition + 2 dispatcher call sites),
+  `buildObservation` (42), `forcedWindowDeadline` (2),
+  `terminalSettlementPayout` (5), `scoreFarmRun` (26).
+
+**Fix**
+
+Either wire these aliases into the call sites they were intended for or mark
+them `@intentional-unwired` with a unit test, matching the repository's
+existing convention for deliberately unused exports.
+
+**Evidence class:** `source-verified`.
+
+---
+
+## What is not a finding
+
+- `bankruptcyReason` all four branches are reachable and ordered as documented
+  (`probes/probe-bankruptcy-freeze.seed1.out`).
+- `scoreFarmRun` overrides a caller-supplied `completed` outcome, including via
+  `runStore.scoreRunAtStop` persistence (probe + `nav-basis.test.ts` passing
+  override test).
+- The dispatcher blocks post-termination mutations without mutating cash, the
+  ledger, or the state object (probe + `bankruptcy-gate.test.ts` passing).
+- `isTerminatedCallBlocked` is applied on every dispatcher call path and in
+  `availableTools`.
+

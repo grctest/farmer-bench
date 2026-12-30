@@ -1,109 +1,87 @@
-# Stage 1 — Orientation: does the agent see lots, grade and the live bid before selling?
+# 01 — Orientation
 
-## Stage map
+**Stage question:** do `buildObservation` and the market reads surface lot IDs,
+grade and the live buyer bid before any sale?
 
-The persona must be able to answer "what can I sell, at what grade, to whom, at what price" before it
-spends a round on `sell_spot`. The prompt names two witnesses: `buildObservation` and the market reads.
+## Evidence class
 
-Relevant `lat.md` design docs:
-
-- `lat.md/events-markets.md` — markets, bids and the report rhythm that feeds an engine spot quote.
-- `lat.md/marketing-channels.md` — spot/direct/elevator routing and the unit-aware sale path.
-- `lat.md/tools.md` → Observations, and `lat.md/compliance-trade.md` → Food safety.
-- `lat.md/glossary.md` → Agronomy and markets (a bunch is not a bushel).
-
-## What is wired
-
-1. **Inventory listing.** `get_inventory` is registered at `src/farmbench/tools/registry/observe.ts`
-   (`observeToolEntries`, order 2, phase `'*'`, read-only, paged with a 200 limit). It returns the
-   lots the sale tools consume by id.
-2. **Observation sales slice.** `src/farmbench/engine/observe.ts#buildObservation` calls
-   `src/farmbench/engine/observe-views.ts#buildObservationTail` (observe.ts:4019), which calls
-   `buildSalesObservationSlices` (observe-views.ts:5338). That function populates
-   `SalesObservation.saleableLots` (`src/farmbench/engine/observe.ts#SaleableLotObservation`,
-   observe.ts:2193–2230) with, per lot:
-   - `lotId`, `cropId`, `quantity`, `unit`, `grade`, `moisturePct`, `testWeightLbPerBu`,
-     `mycotoxinRiskIndex`, `sampleGradeSuspected`, `wetHoldingHours`, `phiViolated`,
-     `traceable`, `provenanceLotId`;
-   - `basePriceCentsPerUnit`, `gradeDiscountRate`, `buyerStandingMultiplier`,
-     `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`, `spotQuoteSource`, `priceSourceId`;
-   - `enablingTool: 'sell_spot'`.
-
-   Source chain: observe-views.ts:1248–1366. `spotQuoteCentsPerUnit` comes from
-   `src/farmbench/engine/markets.ts#spotQuoteForLot` (observe-views.ts:1315), the same reader the
-   quote tool uses.
-3. **Live bid reads.**
-   - `get_spot_quote` (`src/farmbench/tools/registry/quotes.ts`, order 74.2, phase `'*'`, read-only)
-     calls `spotQuoteForLot` and returns it with `enablingTool: 'sell_spot'` (quotes.ts:105–144).
-   - `manage_markets action=bid` (`src/farmbench/tools/registry/market-rhythm.ts`:79–171) returns
-     either a noisy daily cash bid for a crop (`cashBidCents`, basis `market-close`) or, when a
-     `lotId` is supplied, the `spotQuoteForLot` quote plus `bidCents`, `spreadCentsPerUnit` and
-     `enablingTool: 'sell_spot'` (basis `lot-quote`). It needs no report-day opt-in for the bid read.
-   - Buyer terms are also projected in the sales slice: `buyerStanding` (`observe-views.ts`:1747–1788,
-     using `getBuyerStanding`) and `buyerTerms` (`observe-views.ts`:2015–2034), both naming
-     `get_market_standing` as the enabling tool.
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-orientation.ts`, `run/probe-anti-mint-loop.ts`, `--seed 1`)
 
 ## What works
 
-- Lot identity, unit, quantity and an engine-derived per-lot spot quote are surfaced before any sale,
-  with an enabling tool on every row.
-- The grade-discount rate, buyer-standing multiplier and the quote provenance id are disclosed, so a
-  text-only agent can reason about the quote without hidden state.
-- Both the observation and the dedicated quote tool read `spotQuoteForLot`; there is no second quote
-  authority in the read layer.
+- `buildObservation` (`src/farmbench/engine/observe.ts:5509`) publishes a
+  `sales` block from `buildSalesObservationSlices`
+  (`src/farmbench/engine/observe-views.ts:1574`). On a seed-1 run the block is
+  present with `saleableLots`, `gradeDiscountLadder`, `assetSales` and
+  `elevator` (`OBS_DAY1`).
+- Each saleable-lot row carries the identifiers and the engine quote an agent
+  needs: `lotId`, `cropId`, `quantity`, `unit`, `grade`,
+  `basePriceCentsPerUnit`, `gradeDiscountRate`, `buyerStandingMultiplier`,
+  `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`, `spotQuoteSource`,
+  `moisturePct`, `mycotoxinRiskIndex`, quote age (`quoteYearIndex`, `quoteDay`,
+  `quoteAgeDays`) and `enablingTool: "sell_spot"`.
+- With the lot actually readable (`CORN_ONLY` probe): a 10,000 bu corn lot at
+  15.5% moisture and `US No. 1` surfaced
+  `spotQuoteCentsPerUnit: 460`, `spotQuoteSource: "lot-value"`,
+  `buyerStandingMultiplier: 1`, `moisturePct: 15.5`, `grade: "US No. 1"`,
+  `enablingTool: "sell_spot"`. The buyer bid is therefore observable before a
+  sale.
+- `get_standing` reports the elevator counterparty score (50 / `neutral` on a
+  fresh run), and `get_reputation {counterpartyId: "elevator"}` returns the same
+  record, so the standing multiplier can be cross-checked.
 
-## What is broken or missing for an AI agent
+## What is broken
 
-### F6 [Low-Medium] Saleable-lot base price ignores `marketCrop`
+### O-1 — the sales slice collapses `saleableLots` to one row (High)
 
-`observe-views.ts#buildSalesObservationSlices` reads `market?.pricesCents[lot.productId]` directly
-(observe-views.ts:1284). Market prices are keyed by `marketCrop(lot.productId)`
-(`src/farmbench/engine/markets.ts#marketCrop`, markets.ts:769–774), so a `corn_early` lot is keyed
-`corn` and a `winter_wheat` lot is keyed `wheat`. The row therefore reports `basePriceCentsPerUnit: 0`
-and clamps `netQuoteCentsPerUnit` to 1 for those lots, while the same row's
-`spotQuoteCentsPerUnit` (via `spotQuoteForLot`) reports the real quote, and
-`marketPriceProvenance` resolves the right provenance id. This is a self-contradictory row for any
-early-corn or winter-wheat lot.
+`buildSalesObservationSlices` adds the raw inventory (`lot.quantity > 0`) sorted
+by id and capped at `SALES_SLICE_LIMIT = 4`
+(`src/farmbench/engine/observe-views-slices.ts:109`), then
+`boundSalesSlices` (`src/farmbench/engine/observe-views-slices.ts:163`) prunes
+floor slices until the JSON fits `SALES_SLICE_CHAR_BUDGET = 900`
+(`:115`). `elevator` is in `SALES_SLICE_FLOOR` (`:145`) and is ~4,000+ chars on
+its own, so the floor alone always exceeds the budget and the loop pops
+`saleableLots` down to a single row.
 
-Fix: read through `marketPrice(market ?? createMarketState(), lot.productId)` or apply
-`marketCrop(lot.productId)` at the lookup, exactly as `spotQuoteForLot` does.
+Seed-1 evidence:
 
-### F7 [Low] The published grade is the raw lot grade, not the effective grade
+- Fresh inventory is `L-001` diesel, `L-002` layer-ration, `L-003`
+  straw-bedding, `L-004` spare-parts (`get_inventory`).
+- `get_observation` on seed 1 returns `sales.saleableLots` = `[L-001]` (`1`
+  row), even though all four lots are saleable/listed (`probe-obs.ts`,
+  `salesChars 5033`, `slChars 936`).
+- Add a corn lot (`L-CORN-TWO`): `saleableCount: 1`, `lotIds: ["L-001"]`,
+  `cornVisible: false` (`TWO_LOTS`). The harvested lot an agent most needs to
+  sell is invisible in `get_observation`.
+- Only when the corn lot is the sole inventory (`CORN_ONLY`) does it appear.
 
-`SaleableLotObservation.grade` is filled from `src/farmbench/engine/harvest.ts#readGrainLotQuality`
-(observe-views.ts:1331), which returns `lot.grade ?? null` verbatim. Settlement grades the same lot
-through `src/farmbench/engine/drying.ts#effectiveGradeForLot` (inside `spotQuoteForLot`) and through
-`settlementGradeCapForLot` (`sell_spot`, markets-tool-sell-spot.ts:608–628). A lot can read
-`US No. 1` in the row while the quote and the sale are capped to `sample` by moisture, DON or
-mycotoxin. `sampleGradeSuspected` partly compensates but is a separate boolean.
+Fix: prune the `elevator` slice (or cap its slot rows) before popping
+`saleableLots`; or raise/split the budget so the elevator floor cannot consume
+it; and prefer lots with a non-zero `spotQuoteCentsPerUnit` over
+diesel/ration/spare-parts rows so the visible row is a grain lot.
 
-Fix: publish `grade` (raw) and `effectiveGrade` (settlement cap) side by side.
+### O-2 — `sales.buyerStanding` is null before the first sale (Low)
 
-### F14 [Low] Slice budget can hide buyer terms before lots
+`buildSalesObservationSlices` builds `slices.buyerStanding` only from
+`Object.entries(state.reputation?.counterparties ?? {})`
+(`observe-views.ts:2587`), which is empty on a fresh run (`OBS_DAY1`
+`buyerStanding: null`). The top-level `reputation` array and `get_standing`
+still show `elevator: 50 / neutral`, and the lot quote carries
+`buyerStandingMultiplier: 1`, so the bid is not wrong — only the standing
+decision slice is absent until a sale writes a counterparty record.
+`get_market_standing` returns `{defaults:0, blacklistedBuyers:[],
+counterpartyStanding:{}, directSales:{}}` with no elevator score at all.
 
-`SALES_SLICE_LIMIT` is 4 and the whole sales projection is capped at
-`SALES_SLICE_CHAR_BUDGET` = 900 characters (`src/farmbench/engine/observe-views-slices.ts`:41–48).
-When over budget, `boundSalesSlices` deletes sections in `SALES_SLICE_PRUNE_ORDER`
-(observe-views-slices.ts:51–69, :82–92), which removes `buyerTerms` first and `buyerStanding` sixth,
-while `saleableLots` is seventh. Under pressure the agent loses the buyer terms it needs to price the
-sale before it loses the lots. Dedicated tools (`get_market_standing`, `get_spot_quote`) still cover
-it, so this is a prioritisation issue, not a dead end.
+Fix: seed `slices.buyerStanding` from the same reputation authority as
+`get_standing`, or add the elevator standing to `get_market_standing`.
 
-Fix: prune per row rather than per section, or keep at least one compact row of each section.
+## Bottom line
 
-### F15 [Low-Medium] The `saleableLots` slice is unfiltered inventory capped at four
+Orientation works only partially: lot grade, moisture and the engine quote are
+surfaced correctly *when the lot is one of the visible rows*, but the
+observation's char budget makes a newly harvested lot invisible behind the
+seeded non-grain lots. An agent must read `get_inventory` to discover lot IDs
+and cannot trust `sales.saleableLots` as a complete sale list. See
+[findings-and-fixes.md](findings-and-fixes.md) F-02 and F-05.
 
-`buildSalesObservationSlices` filters only `lot.quantity > 0`, sorts by id and slices to
-`SALES_SLICE_LIMIT` = 4 (observe-views.ts:1261–1264). Input lots (diesel, seed, fertilizer) are
-included and advertised with `enablingTool: 'sell_spot'` (:1363) even though `sell_spot` cannot sell
-them (no crop market quote → `INVALID_SALE`). Because the cap is applied after sorting by id, low-id
-input lots can occupy all four slots and hide the actual crop lots the agent needs.
-
-Fix: filter to lots with a crop market quote or grain-handling profile before slicing, and report the
-remaining count; keep inputs to `get_inventory`.
-
-## Stage verdict
-
-**Pass with defects.** Orientation is genuinely exposed (observation + read tools + enabling tools),
-but several fields in the saleable-lot row (F6, F7, F15) do not agree with the settlement authority,
-which matters for a persona that must reconcile quote to cash.

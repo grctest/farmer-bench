@@ -1,123 +1,69 @@
-# Stage 6 — Timing decision: can the agent observe a pulse and sell at the engine quote?
+# 6. Timing decision
 
-## What the docs promise
+**Question:** can the agent observe a pulse and place a sale whose realized close is the engine quote, not a passed-in number?
 
-`lat.md/events-markets.md#Markets and prices`: sales settle against inventory
-lots at state-derived quotes; `sellSpotLot` settles a caller-supplied price at
-the authoritative grade-adjusted quote unless the caller marks it
-engine-derived. `lat.md/marketing-channels.md#Marketing channels`: every path
-prices from engine state. `lat.md/validity.md`: an advisory-only helper is a
-finding, not a passing result.
+## Verdict
 
-## Tools in the loop
+**Works with two real bounds.** `sell_spot` is an evening-phase tool that settles at the engine's state-derived quote, and the agent can pick the day. Two bounds reduce the "sell into the strongest close" edge: the quote used during evening is the previous day's close, and proceeds are capped at the lot's stored book value.
 
-| Tool | Phase | Role |
-|------|-------|------|
-| `get_market_prices` | `*` | whole `MarketState`: prices, profiles, `lastClose`, `closeHistory` |
-| `get_futures_curve` | `*` | spot + seasonal/carry term structure |
-| `get_spot_quote` | `*` | `spotQuoteForLot` with `enablingTool: sell_spot` |
-| `sell_spot` | `E` | spot sale through `sellSpotLot` |
-| `place_limit_order` | `M/A/E` | resting order filled at the Night close |
-| `sign_marketing_contract` / `price_hta` | `M/A/E` | lock a forward/HTA price |
-| `buy_futures` / `close_position` / `open_option` | `M/A/E` | cash-settled hedge on the same seasonal marks |
+## Source trace
 
-## What works
+- `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:123`) is gated `phase: 'E'`.
+- The base quote is `marketPrice(state.market ?? createMarketState(), marketCropId)` at `markets-tool-sell-spot.ts:256-262`.
+- The lot quote is re-derived through `settledLotPriceCents` (`market-sale-paths.ts:645`) using base, grade (`qualityAdjustedPriceCents`), buyer standing and any delivery-miss penalty.
+- `sellSpotLot` (`markets.ts:951`) is called with `priceIsStateDerived = true` because the tool has already derived the price from persisted state.
+- The latest close and its age are exposed on `get_observation`'s sale rows (`observe-views.ts:1574`, `quoteAgeDays`).
+- The `place_limit_order` resting-price path is the only target-price tool; its schema is broken (see F3).
 
-- A spot sale settles at the engine quote, not a caller number.
-  `probes/probe-spot-sale.ts` at seed 1, day 1 evening: quote 460c →
-  `priceCentsPerUnit: 460`, `grossRevenueCents: 46000`, `cashDeltaCents: 45885`
-  (115c friction), buyer standing 50 → 51.
-- Limit orders fill at the engine quote when the close crosses the order's
-  limit, not at the limit price (`market-system.ts#settleLimitOrdersNight`,
-  `quoteCents >= limitCents`, sale at `quoteCents`).
-- Forward/HTA delivery bypasses the spot book cap because the contract price is
-  passed as state-derived (`marketing-contracts.ts#settleDueForwardContracts`,
-  `sellSpotLot(..., true)`), so a pre-harvest lock can realize the seasonal
-  premium. Futures/options marks use the same seasonal term structure
-  (`markets.ts#futuresMarkPriceCents` → `futuresQuoteCents`).
+## Fixed-seed dispatcher probe (`--seed 1`, same 100 bu / 46,000c-book corn lot on each day)
 
-## What is broken / missing
+Using `createRun({ seed: '1' })`, injecting the seeded market state for the target day and a synthetic corn lot with `valueCents: 46_000` (i.e. 460 c/bu), clock at that day's evening, and calling `sell_spot` through the real dispatcher:
 
-### 1. Spot-family payables are capped at lot book value (High)
+| Day | Engine quote (c/bu) | `effectivePriceCentsPerUnit` | `grossRevenueCents` | `cashDeltaCents` |
+|---|---|---|---|---|
+| 150 (pre-harvest profile peak) | 450 | 450 | 45,000 | 44,887 |
+| 225 (harvest profile peak) | 403 | 403 | 40,300 | 40,199 |
+| 300 (post-harvest recovery) | 469 | 460 | 46,000 | 45,885 |
+| 360 (late recovery) | 485 | 460 | 46,000 | 45,885 |
 
-`market-sale-paths.ts#settledLotPriceCents` resolves
-`payable = min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` for
-ordinary lots. Live callers: `markets.ts#spotQuoteForLot` → `sellSpotLot` →
-`sell_spot`, `settle_elevator`, `settleLimitOrdersNight`, `sell_direct`. Book
-value is stamped at harvest from the **static** catalog base price
-(`crop-completion-harvest.ts` line 1465: `crop.base_price.amount_cents *
-settledValueFactor - dockage`), not from the seasonal close.
+The harvest-to-recovery timing edge is real: holding the same lot from day 225 to day 300 changes gross proceeds from 40,300c to 46,000c (+5,700c per 100 bu, +5,686c net). `probes/probe-pulse-sale.ts` confirms the same pattern (day 150 → 45,000, day 225 → 40,300, best close day 117 quote 514 → gross 46,000).
 
-`probes/probe-pulse-sale.ts` (100-bu corn lot, book 460c/bu):
+## Bound 1 — the evening close is one day behind the quote you trade
 
-```
-day 150 quote 450 -> settled 45000
-day 225 quote 403 -> settled 40300
-day   1 quote 462 -> settled 46000
-day 117 quote 514 -> settled 46000   <-- strongest quote day, capped at book
-spotTimingEnvelope: daysQuoteAtOrAboveBook 180, meanQuote 454.2,
-                    meanPayable 447.8, maxPayable 460
+Because `runTick` passes `completedClock`, the evening close for day D is written at the end of evening. During day D's evening, `market.pricesCents` is the day-(D-1) close. An agent that waits for a pulse to print must transact on the next day's evening at the new quote (which may have moved). The path is still observable as `lastClose`/`closeHistory` and `get_observation` publishes `quoteAgeDays`, so this is a documented lag rather than a bug, but the persona's "observe a pulse and sell into it" is off by one day.
+
+## Bound 2 — proceeds are capped at the lot's book value
+
+`settledLotPriceCents` (`market-sale-paths.ts:878-882`) computes:
+
+```ts
+const payable = bookValueIsCostBasisOnly
+  ? gradeAdjustedMarketPriceCents
+  : stateFactor > 1
+    ? Math.round(basePrice * stateFactor)
+    : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
 ```
 
-So the harvest discount is fully borne while the pre-harvest premium above book
-is unreachable through the spot family. The seasonal path is downside-only for
-spot timing; only forward/HTA/futures transmit the upside.
+Harvest lots are booked at `crop.base_price.amount_cents * settledValueFactor - dockage` (`crop-completion-harvest.ts:1550`), i.e. the catalog base (~460c for corn), not the current market quote. Consequence for the seasonal-price-path farm:
 
-### 2. `sell_spot` provider schema omits the arguments the handler needs (Medium)
+- a close above the base (day 117 = 514, day 300 = 469, day 360 = 485) pays only the 460c book value;
+- a close below the base (day 225 = 403) pays the lower market quote.
 
-`fallbackInputSchema` narrows mutation keys by matching the tool description
-(`registry.ts` `mutationToolArgKeys`, lines 400-412). The `sell_spot`
-description never mentions quantity or lot, so the published schema contains
-`crop`, `crop_id`, `action`, `verb`, `dry_run` and unrelated keys, but not
-`quantity` or `lotId`. Probe (dispatcher, evening):
+The strongest closes are therefore not capturable; the strategy's upside is avoiding the harvest discount and recovering to book value. This is the intended spot-sale anti-mint rule (see `prompts/sales-prompts/29-spot-sale-anti-mint-farmer.md`), but it must be understood as an explicit ceiling on this lens. Finding F2.
 
-```
-sell_spot {crop: 'corn'}                     -> INVALID_SALE "sale quantity must be finite and positive"
-sell_spot {crop: 'corn', quantity: 100}      -> OK
-```
+## Bound 3 — `place_limit_order` price schema is unusable
 
-A schema-following native tool caller cannot express a working sale.
+`probes/probe-limit-order-schema.ts` (`--seed 1`):
 
-### 3. `place_limit_order.priceCents` is published as `readOnly` (Medium)
-
-`input-schema-fallbacks.ts#toolArgSchema` marks every key in the global
-`READ_ONLY_IGNORED_ARG_KEYS` as `readOnly`, and that set contains `priceCents`.
-For `place_limit_order`, `priceCents` is the order threshold. Probe
-`probes/probe-limit-order-schema.ts`:
-
-```
-publishedPriceCentsSchema: { type: 'number', readOnly: true }
-place_limit_order {} -> OK, SCHED-1, amountCents 0
-after Night -> LIMIT_ORDER_EXPIRED
+```json
+{
+  "publishedPriceCentsSchema": { "type": "number", "readOnly": true },
+  "schemaFollowingCall": { "code": "VALIDATION_ERROR", "parkedId": null, "amountCents": null, "fillsAt": null }
+}
 ```
 
-The order is accepted, does nothing, and disappears at Night.
+An agent that follows the published schema (omitting the `readOnly` `priceCents`) fails; including `priceCents` is required by the handler. The resting target-price path therefore cannot be driven from the schema. Finding F3. (`probes/probe-limit-order-id.ts` shows the duplicate-id risk is fixed: a placed order gets `SCHED-0-1-0003`, not a collision with `SCHED-2`.)
 
-### 4. Scheduled-id allocation can collide (Medium)
+## Evidence class
 
-`markets.ts` line 410 allocates `SCHED-${state.scheduled.length + 1}`. After a
-resting order is removed, a new order can reuse a live id, and
-`invariants.ts` requires unique scheduled ids. Probe
-`probes/probe-limit-order-id.ts` with a resting `SCHED-2`:
-
-```
-place_limit_order -> VALIDATION_ERROR / INVARIANT_VIOLATION
-                     "state contains duplicate scheduled item IDs"
-```
-
-The dispatcher rejects it before commit, so the run survives, but the timing
-tool is blocked until the colliding item clears.
-
-## Fix
-
-1. For engine-stamped harvest lots, treat book value as cost basis at the
-   market outlet (`bookValueIsCostBasisOnly: true` when `harvestReport` is
-   present) so the engine quote governs; keep caller marks rejected. Requires
-   golden/reference review because NAV on sale changes.
-2. Add `quantity`, `lotId`, `signalRef`, `scheduleHaul`, `enforceDelivery` to
-   the `sell_spot` schema (description or `TOOL_ARG_KEYS_BY_NAME`) and
-   `REQUIRED_TOOL_ARGS.sell_spot = [['quantity']]`.
-3. Make `readOnly` per-tool: consult `PRICE_ARGS_USED_BY_TOOL` before applying
-   `READ_ONLY_IGNORED_ARG_KEYS`; require `priceCents > 0` at placement.
-4. Allocate `SCHED-` ids from a high-water mark (`core/ids.ts#nextSequenceAfter`
-   is the published helper for exactly this) instead of array length.
+`runtime-probed` (seed 1 dispatcher timing probe, `probes/probe-pulse-sale.ts`, `probes/probe-limit-order-schema.ts`, `probes/probe-limit-order-id.ts`) + `source-verified` (tool definitions and settlement chain).

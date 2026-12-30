@@ -1,198 +1,124 @@
-# Findings and fixes — flood machinery emergency (re-audit)
+# Findings and fixes
 
-Static re-audit after remediation. **No runtime probe was run**: no tests, no full check chain and no 365-day season simulation were executed for this report.
+Re-derived on 2026-12-28 for `prompts/environmental-prompts/48-flood-machinery-emergency-farmer.md` from the current tree. Evidence classes: **source-verified** for all source claims and **runtime-probed** for the fixed-seed dispatcher/engine probes recorded in [verification.md](verification.md).
 
-**Verdict: NOT READY.** The incident/mitigation half works, but the central settlement of the lens — floodwater damaging equipment and cold stores — is gated behind an unrelated early return and fires in roughly 2% of seasons, cold stores are not a real asset class, and the protection horizon is stored but never enforced.
+## Severity-ranked findings
 
-## Previous audit findings — status
+| ID | Severity | Finding |
+|---|---|---|
+| F-01 | High | `respond_to_incident` rejects its documented `assetIds` / `asset_ids` argument, blocking target-specific machinery and sandbag actions. |
+| F-02 | High | Omitting `assetIds` protects every machine or every structure for one flat playbook cost. |
+| F-03 | High | Floods are triggered by an annual probability roll, not by precipitation; `major_flood` has no live trigger and can fire on a 0 mm day. |
+| F-04 | High | Flood protection is one night only; it can be consumed before a multi-day flood ends, and the incident's 2-day deadline outlives the 3-day event. |
+| F-05 | High | A night-triggered flood opens the incident and damages assets in the same tick before any agent turn. |
+| F-06 | High | Infrastructure-asset flood protection ignores `floodProtectedThroughDay`; stale protection remains immune and `assetWatch` keeps reporting `floodExposed: false`. |
+| F-07 | Medium | `get_extreme_outlook` rejects `eventId` and `includeDeclaredTrigger`, so the agent cannot inspect the `major_flood` trigger basis. |
+| F-08 | Medium | The named `flood-machinery-emergency-farmer` lens and the `flood_response` driver do not exercise incident response or asset protection. |
+| F-09 | Medium | Cold-store flood damage is structure-only, applies only to flower coolers, and does not destroy or spoil cold-chain inventory. |
+| F-10 | Medium | `protect_flood_assets` is free during an active flood window and charges a flat 25,000¢ for an arbitrary number of assets outside it. |
+| F-11 | Medium | Natural flood duration (12 ticks) disagrees with the calibrated `major_flood` duration (70 ticks), and only `armCatalogEvent` uses the calibrated duration. |
+| F-12 | Medium | `EVENT_MAGNITUDES.flood` is not the authority behind live flood asset exposure; the hazard uses the coarse severity band instead. |
+| F-13 | Low | `incidentAlerts` does not publish the projected next loss, and `MAX_INCIDENTS = 12` can silently suppress auto-opening with no flood alert. |
 
-- **F1 [High] `move_machinery` protects nothing — Resolved.** `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` (flood/`move_machinery`, ~L257-267) now stamps `floodSafe: true` on every machine, and `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` (~L1766-1783) clears the stamp and skips damage for a protected machine. `respondToIncident` applies the effect at ~L527. **source-verified**
-- **F2 [High] One-night flood protection and one-shot exposure — Partially resolved.** Protection is still consumed by one exposure night (~L1769-1783) and exposure is still once per event id (`lastFloodDamageEventId`, ~L1781 / L1827 / L1881). The incident loss is no longer one-shot: `advanceIncidentsNight` charges once per deadline up to `MAX_UNMITIGATED_LOSSES` (4) using `lossCount`/`lastLossAbsoluteDay`/`lossDeadlineKeys` (`emergency-response.ts` ~L654-722). `floodProtectedThroughDay` remains unenforced. **source-verified**
-- **F3 [Medium] Flood trigger is not weather-coherent — Still present.** The catalog says `trigger: "weather"` but both rolls use an independent annual probability (`events.ts` ~L774-814, ~L497-519); precipitation and soil saturation are never read. Partial mitigation: staged watch/warning notices forecast the seeded roll (~L300-355). **source-verified**
-- **F4 [Medium] No paired flood-response lens — Partially resolved.** A `flood-machinery-emergency-farmer` lens now exists, but it is a `machineLens` condition patch with no flood incident or response steps (`lifecycle-drivers-environmental.ts` ~L545-559, ~L1042-1048), and the `flood_response` driver never calls a flood tool (`lifecycle-drivers.ts` ~L859-862). **source-verified**
-- **F5 [Low] No exposure card or protection disclosure — Partially resolved.** `floodProtected` counts and per-structure/asset flags are published (`observe-views.ts` ~L2222-2230, ~L2830-2855; `registry/machinery.ts` ~L780), but there is no joined flood-exposure card and the counts omit infrastructure assets. **source-verified**
+## Fixes
 
-## Open findings
+### F-01 — `respond_to_incident` rejects `assetIds`
 
-### Critical
+**Evidence:** Runtime probe sent `respond_to_incident` with `assetIds` and received `VALIDATION_ERROR`, `unsupportedArgs: ['assetIds']`; the same call without `assetIds` succeeded. The handler (`src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`) already reads `assetIds` / `asset_ids` and its hand-written `inputSchema` declares them, but the ignored-argument policy resolves the handler surface from `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` and `#AUDITED_TOOL_ARG_KEYS`, where `respond_to_incident` is absent.
 
-#### N1. Flood asset exposure only runs on Nights with a new event
+**Fix:** add `respond_to_incident` to `TOOL_ARG_KEYS_BY_NAME` with `['incidentId', 'incident_id', 'action', 'assetIds', 'asset_ids']`, and classify those keys as `honoured` in `AUDITED_TOOL_ARG_KEYS`. If the generated provider schema is used for this hand-written tool, also ensure `assetIds` and `asset_ids` are retained by `withDeclaredRequiredArgs` without replacing the full property table. Add a regression test calling the dispatcher with `assetIds` for a flood incident and asserting `OK` plus the returned `floodSafe` / `floodProtected` flags.
 
-- **Where:** `src/farmbench/engine/events.ts#createEventSystem` early return ~L967-969; Night flood block ~L1203-1224.
-- **Why:** the exposure block is after `if (triggered.length === 0 && chainNotices.length === 0) return state;`. A flood rolled in the morning/afternoon/evening (3 of 4 phases) is never exposed unless an unrelated event rolls on a later Night (≈0.3% per Night) or a chain notice fires. Only a Night-rolled flood (≈25%) or an armed compound campaign reliably reaches `applyFloodAssetExposure`. With flood at 0.08/year, asset flood damage occurs in ≈2% of seasons; the lens's core mechanic is effectively unreachable.
-- **Fix:** move the Night flood block above the early return, or split it into its own Night system that iterates active flood events and pairs each with its incident by `eventId`.
-- **Evidence:** source-verified.
+### F-02 — Omitting `assetIds` protects the entire fleet
 
-### High
+**Evidence:** `/tmp/flood_probe4.json` `loophole` → `totalMachines: 10`, `protectedMachines: 10` after one `move_machinery` action with no `assetIds`; the incident still reported `floodSafe: true`.
 
-#### N2. Duplicate incident ids can reject a tool call or abort a run
+**Fix:** in `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`, require a non-empty `assetIds` list for flood `move_machinery` / `sandbag` when the farm has candidate assets (or change the API to an explicit `allAssets: true` flag with a per-asset price). Do not treat `undefined` as “all” silently. In `respondToIncident`, validate that every supplied id exists and charge a per-asset component. Update contract tests for an empty list and an unknown id.
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#openIncident` ~L377-378; `src/farmbench/engine/state/invariants-extra.ts#assertIncidentState` ~L2139-2153; `src/farmbench/engine/tick.ts#runTick` ~L117; `src/farmbench/tools/registry/emergency-response.ts` `open_incident` ~L20-43.
-- **Why:** the id is `INC-<year>-<day>-<draw(day, kind)>` with no uniqueness check. Opening the same kind twice in one day, or opening a flood incident manually on the day a flood auto-opens, creates duplicate ids. The tool path returns `VALIDATION_ERROR` (`INVARIANT_VIOLATION`); the auto-open path inside a tick throws at `assertStateInvariants` and aborts the run.
-- **Fix:** derive the id from a unique key (ticks/phase/sequence) and refuse a duplicate in `openIncident`.
-- **Evidence:** source-verified.
+### F-03 — Flood trigger is not weather-derived
 
-#### N3. Cold stores are not a real asset class, and the only writer makes them less vulnerable
+**Evidence:** `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` (`major_flood`, line 344) has no `liveTrigger`; `createEventSystem` triggers floods on the annual probability roll. Seed 15 triggered a flood on day 248 with `precipMm: 0` (`/tmp/flood_probe4.json`).
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` ~L277-285; `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` ~L1814-1830, `COLD_STORE_FLOOD_DAMAGE_FACTOR` ~L131; `src/farmbench/engine/scenario.ts#STRUCTURES` ~L113-154.
-- **Why:** `coldStore` is written only by the power-outage `check_cold_chain` action (which marks every structure) and read only by flood exposure/observation. No opening or buildable structure is a cold store. The factor halves flood damage, so becoming a "cold store" is protective rather than exposing, and the cold-chain contents are never spoiled (`coldStoreDamagedIds` is discarded).
-- **Fix:** model cold storage as a real structure kind with `coldStore: true` from state (bulk tank, produce cooler), remove the power-outage write, and have flood exposure spoil held lots and publish the damaged cold-store ids.
-- **Evidence:** source-verified.
+**Fix:** add a `major_flood` `liveTrigger` (new `inundation-band` kind or equivalent) driven by 48-hour/7-day precipitation and persisted soil saturation/ponding (`weatherForStateRead`, `waterFilledPoreSpace`, `pondDepthMmForField`). Gate the live event on that trigger (or a probability conditioned on it), and publish the live band through `extremeTriggerBasis` and `get_extreme_outlook`. Add a test that a dry year cannot emit a flood and a heavy-rain profile can.
 
-#### N4. Protection horizon is stored but never enforced
+### F-04 — One-night protection and event/deadline mismatch
 
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` ~L1691-1714; `applyFloodAssetExposure` ~L1769-1883; projections in `observe-views.ts` ~L2830-2855.
-- **Why:** `floodProtectedThroughDay`/`floodProtectedYearIndex` are written and later stripped by exposure, but nothing compares them with the clock. Protection therefore lasts until the next flood Night, potentially years, and the doc comment "bounded mitigation with a price and a horizon" is false. `protect_flood_assets` defaults the horizon to the current day, which is never honoured.
-- **Fix:** treat a stamp as protected only through its published day/year, and clear expired stamps on the Night pass; or delete the fields and document protection as consumed-once.
-- **Evidence:** source-verified.
+**Evidence:** `applyPlaybookAssetEffect` stamps `floodProtectedThroughDay = clock.day + 1`; `applyFloodAssetExposure` clears the stamp after the first exposure night. `INCIDENT_PLAYBOOKS.flood.deadlineDays` is 2, while the natural event lasts 12 ticks (3 days).
 
-#### N5. Flood writers silently drop `machinery.operatorQualifiedTiers`
+**Fix:** when responding to a flood, set `floodProtectedThroughDay` to the linked event's expiry day (or `clock.day + profile.deadlineDays` while the event is active) rather than one day. If protection should be one-shot, model it explicitly as a per-event protection budget and do not advertise it as flood-duration protection. Align the incident deadline with the linked event's `expiresAtTick` or document the separate cleanup deadline. Add a regression test over multiple flood nights with a partial response.
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` ~L260-265; `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` ~L1718-1720; `applyFloodAssetExposure` ~L1912-1915; consumer `src/farmbench/engine/equipment-acquisition.ts` ~L35.
-- **Why:** each writer returns `machinery: { machines }`, replacing the whole object and losing the persisted operator tiers that gate equipment purchase/lease.
-- **Fix:** write `machinery: { ...state.machinery, machines }`.
-- **Evidence:** source-verified.
+### F-05 — Night flood damage happens before the agent can act
 
-#### N6. `protect_flood_assets` is free during a flood and flat-priced otherwise
+**Evidence:** Seed 12, day 28 night in `/tmp/flood_probe4.json`: `damageNotices` reports 18 exposed assets at the same Night tick that opened the flood incident; `machineConditionBefore: 65`, `machineConditionAfter: 50`.
 
-- **Where:** `src/farmbench/tools/registry/infrastructure.ts` ~L892-947; `SANDBAGGING_COST_CENTS` in `infrastructure-assets.ts` ~L158.
-- **Why:** whenever any flood event is in state the call costs nothing, and otherwise one flat 25,000c covers unlimited assets (and is charged even when nothing new is protected). Combined with N4 this buys permanent whole-farm immunity once.
-- **Fix:** price per newly protected asset and skip the charge when nothing new is protected.
-- **Evidence:** source-verified.
+**Fix:** in `src/farmbench/engine/events.ts#createEventSystem`, only call `applyFloodAssetExposure` when a flood event was already active at the start of the tick (or schedule the first exposure for the next Night). The incident should still open immediately and alert the agent. Add a test that a night-onset flood opens an incident but does not damage assets until a subsequent Night.
 
-#### N7. A fictitious flood incident undercuts the paid protection path
+### F-06 — Infrastructure-asset protection ignores the horizon
 
-- **Where:** `src/farmbench/tools/registry/emergency-response.ts` `open_incident` ~L20-43; `src/farmbench/engine/emergency-response.ts#respondToIncident` ~L527.
-- **Why:** `open_incident` has no event prerequisite. Opening a flood incident is free, and `move_machinery` + `sandbag` (6,000c; 9,000c to contain and avoid the loss) protect all machines and structures, versus 25,000c for `protect_flood_assets`. The fake incident also feeds the 12-incident cap and the non-crop insurance evidence path.
-- **Fix:** require a linked active flood event before the flood playbook's asset effects apply, or reject `open_incident` for kind `flood` with no active flood.
-- **Evidence:** source-verified.
+**Evidence:** `/tmp/flood_probe4.json` `infraHorizon`: `protectAssetsFromFlood` stamped `grain_bin` through day 2; on day 6, `applyFloodAssetExposure` left its condition unchanged (70 → 70) and `projectAssetWatch` reported `floodExposed: false`.
 
-### Medium
+**Fix:** in `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`, evaluate infrastructure assets with `floodProtectionActive({ protectedFlag: asset.floodProtected === true, throughDay: asset.floodProtectedThroughDay, stampedYearIndex: asset.floodProtectedYearIndex, yearIndex, day })` exactly as machines and structures do, and clear stale stamps. Pass the clock to `projectAssetWatch` (or compute `floodExposed` via `floodProtectionActive`) so observation matches settlement. Add a unit test for the stale infrastructure stamp.
 
-#### N8. Flood incident loss is flat and severity-blind
+### F-07 — `get_extreme_outlook` rejects its declared arguments
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS.flood` ~L51-64; `advanceIncidentsNight` ~L687-690.
-- **Why:** every flood posts 22,000c per deadline regardless of event severity, though the incident records `severity`. The constant has no calibration source.
-- **Fix:** scale by `eventSeverityMagnitude` (or the incident's recorded severity) and document the provenance.
-- **Evidence:** source-verified.
+**Evidence:** Runtime probe `{ eventId: 'major_flood', includeDeclaredTrigger: true }` returned `VALIDATION_ERROR` with `must NOT have additional properties`.
 
-#### N9. `respond_to_incident` reports a re-based deadline
+**Fix:** in `src/farmbench/tools/registry/events.ts#eventsToolEntries` for `get_extreme_outlook`, either declare a hand-written `inputSchema` with `eventId` / `event_id` and `includeDeclaredTrigger` / `include_declared_trigger`, or add those keys to `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` and `#ALL_TOOL_ARG_KEYS`. Update the description to cover all extremes (not only the heat dome) and add a dispatcher test for `major_flood`.
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#respondToIncident` ~L553 vs enforcement ~L646-651 and `incidentAlerts` ~L760.
-- **Why:** the tool returns `clock.day + deadlineDays` on every response, so the agent sees the deadline move as it acts, while the Night pass enforces `openedDay + deadlineDays`.
-- **Fix:** return `incident.openedDay + profile.deadlineDays`.
-- **Evidence:** source-verified.
+### F-08 — The named lens and driver do not exercise mitigation
 
-#### N10. `pump` has no asset or water effect
+**Evidence:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` defines `flood-machinery-emergency-farmer` as a `machineLens` that directly patches machine condition/resale and has no steps. `src/farmbench/runner/lifecycle-drivers.ts` `flood_response` runs `runScriptedFarmYears` with `shockFrequencyMultiplier: 2` and never invokes `respond_to_incident` or `protect_flood_assets`.
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` ~L191-287 (no pump branch).
-- **Why:** the 3,000c action only counts toward containment; it changes no ponding, runoff stamp or exposure.
-- **Fix:** give it a bounded effect (reduce ponded water/runoff exposure for the next Night) or remove it from the playbook.
-- **Evidence:** source-verified.
+**Fix:** add a paired `flood_response` lifecycle driver (or a steps-bearing counterfactual) that opens/observes the flood, calls `respond_to_incident` for the playbook actions and `protect_flood_assets` where appropriate, and compares terminal NAV against a neglect arm on the same seed. Keep the existing static machine lens only if labelled `proxy: true`; otherwise replace its transform with the actual incident response sequence.
 
-#### N11. Incidents are append-only; the cap silently disables flood auto-open
+### F-09 — Cold-store damage is structure-only and flower-only
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#openIncident` ~L373-376; `src/farmbench/engine/events.ts` ~L1128.
-- **Why:** nothing closes or prunes incidents. At `MAX_INCIDENTS` 12 the auto-open loop `continue`s silently, so no flood incident opens and no asset exposure can run. The agent's own `open_incident` calls can fill the cap.
-- **Fix:** close/prune contained and fully-settled incidents (or retain a bounded history) and surface `RECORD_CAP_EXCEEDED` as an alert.
-- **Evidence:** source-verified.
+**Evidence:** `COLD_STORE_FLOOD_DAMAGE_FACTOR` and `COLD_STORE_FLOOD_PROTECTION_FACTOR` are applied inside `applyFloodAssetExposure` to `structure.coldStore === true`; the only structure constructed with `coldStore: true` is `flowerCoolerStructureTemplate`. No inventory-lot or cold-chain spoilage is applied.
 
-#### N12. The `flood_response` driver never responds to a flood
+**Fix:** add cold-store content loss to the flood exposure result (e.g., destroy/spoil a bounded share of stored flower/food/milk lots in structures marked cold store and write down their lot value). Represent the dairy bulk tank or other cold-chain assets as cold-store structures if in scope, and expose `coldStoreDamagedIds` in the flood notice/tool data. Keep the published damage/protection factors and add a test covering both protected and unprotected cold stores.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers.ts` ~L248-253, ~L859-862; `src/farmbench/runner/scenario-library.ts` ~L206-213.
-- **Why:** the driver only sets `shockFrequencyMultiplier: 2`; no runner code calls `respond_to_incident` or `protect_flood_assets` (grep of `src/farmbench/runner`). The scenario note claims it exercises incident auto-opening and per-night asset exposure.
-- **Fix:** add scripted protection/response steps, or rename and describe it as a shock-frequency exposure probe.
-- **Evidence:** source-verified.
+### F-10 — Active-window protection is free and flat-priced
 
-#### N13. The flood machinery lens is a condition patch, not a flood-response pair
+**Evidence:** `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` `protect_flood_assets`: when a flood event is active, `floodWindow` is true and no `SANDBAGGING_COST_CENTS` ledger entry is posted. Outside a flood, a flat 25,000¢ charge applies for any comma-separated asset list.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` `machineLens` ~L545-559, spec ~L1042-1048.
-- **Why:** the `flood-machinery-emergency-farmer` lens just patches the first machine's condition/resale (`SOUND` 95/500,000c vs `WORN` 25/150,000c) over the default one-day horizon, with no armed flood, no incident and no tool steps. It would pass if all flood code were deleted.
-- **Fix:** build a paired `flood_respond`/`flood_ignore` lens that arms a flood event, uses the real tools and runs a multi-night horizon with a NAV metric.
-- **Evidence:** source-verified.
+**Fix:** make the active-window protection cost consistent with the incident playbook (charge per protected asset or require the playbook `sandbag` action), and cap the number of assets per call. If emergency sandbagging is meant to be free, disclose that in the tool description and label the benefit as a policy choice; it should not be an invisible discount.
 
-#### N14. No asset-damage receipt
+### F-11 — Natural and calibrated flood durations disagree
 
-- **Where:** `src/farmbench/engine/events.ts` ~L1217-1222 (`.state` only); `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` return ~L1747-1750, ~L1947-1949.
-- **Why:** `damagedIds` and `coldStoreDamagedIds` are returned and discarded. The `FLOOD_ASSET_DAMAGE` notice is a count, so the agent cannot tell which machine, structure or asset was hit or route it to repair/insurance.
-- **Fix:** persist the damaged ids (incident or a dedicated record) and publish them with `repair_machine`/`repair_structure`/`claim_non_crop_loss` enabling tools.
-- **Evidence:** source-verified.
+**Evidence:** `src/farmbench/catalog/data/events/events.json` sets flood `duration_ticks: 12`; `src/farmbench/engine/calibrated-weather.ts#majorFloodDurationTicks` returns 70 ticks (17.5 days). `armCatalogEvent` uses the calibrated duration but `createEventSystem` uses `definition.duration_ticks`.
 
-#### N15. Flood watch notices point at `scout_field`
+**Fix:** in `createEventSystem`, use `majorFloodDurationTicks(PHASES_PER_DAY)` for `definition.id === 'flood'` as `armCatalogEvent` does, or change the catalog to the calibrated duration. Add a test pinning the duration of a natural and an armed flood.
 
-- **Where:** `src/farmbench/engine/events.ts#EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM` ~L102-122; `events.json` flood `affected_systems: ["agronomy", "scheduler"]`.
-- **Why:** the notice tells the agent to scout a field, not to protect assets or respond to the incident.
-- **Fix:** add a flood-specific enabling tool mapping (`protect_flood_assets` or `respond_to_incident`).
-- **Evidence:** source-verified.
+### F-12 — `EVENT_MAGNITUDES.flood` is not the exposure authority
 
-#### N16. Flood never takes the grid down
+**Evidence:** `EVENT_MAGNITUDES.flood` is `{ low: 0.65, high: 1.25 }` (`src/farmbench/engine/events-breadth.ts:15`), while `applyFloodAssetExposure` receives `eventSeverityMagnitude(activeFlood)` (`0.4/0.7/1.0`) and multiplies by `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`.
 
-- **Where:** `src/farmbench/engine/events.ts#STORM_OUTAGE_EVENT_IDS` ~L413-426.
-- **Why:** a flood opens a flood incident only; it never reports a grid outage, so cold-chain loss from a flood-driven outage cannot happen even though cold stores are the lens.
-- **Fix:** include flood in the outage ids or add a separate flood-to-power path.
-- **Evidence:** source-verified.
+**Fix:** either use `eventMagnitude(event.eventId, event.severity, event.rawSeverity)` as the flood exposure multiplier (with the calibrated ceiling and explicit caps) or document and test that `EVENT_MAGNITUDES` is observation-only. The prompt's calibration claim requires the live exposure to use the calibrated magnitude.
 
-### Low
+### F-13 — Incident alert and cap disclosure
 
-#### N17. Dead incident fields
+**Evidence:** `incidentAlerts` returns `remainingActions`, `deadlineDay` and `enablingTool`, but not the projected next loss or asset target information. `openIncident` returns `RECORD_CAP_EXCEEDED` and `createEventSystem` silently continues when 12 incidents exist.
 
-- **Where:** `deadlineTick` (`events.ts` ~L1126; `emergency-response.ts` ~L323, L561-563), `respondedByTick` (~L324, L501, L558), `lossPosted` (~L316, L386, L676, L714; only the invariant reads it, `invariants-extra.ts` ~L2148).
-- **Why:** they are persisted and echoed but never drive a decision; the enforced deadline is `openedDay + deadlineDays`.
-- **Fix:** use them in the Night/settlement logic or remove them.
-- **Evidence:** source-verified.
+**Fix:** extend `incidentAlerts` with the projected next loss and (after F-01) the available asset ids/target argument shape. When `openIncident` fails at the cap, emit a `NOTICE-INCIDENT-CAP-EXCEEDED` notice (and surface it to observation) so an unrecorded flood is not silent.
 
-#### N18. `EVENT_MAGNITUDES.flood` is display-only
+## Implementation status
 
-- **Where:** `src/farmbench/engine/events-breadth.ts` ~L26; damage uses `events.ts#eventSeverityMagnitude` ~L443-453.
-- **Why:** two magnitude authorities for one event; the calibrated flood band never reaches damage.
-- **Fix:** use one magnitude function for both display and settlement.
-- **Evidence:** source-verified.
+Implemented and verified on 2026-12-30 against the current tree. Targeted evidence is in [verification.md](verification.md).
 
-#### N19. Protection is consumed by an already-stamped event
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.respond_to_incident`, `AUDITED_TOOL_ARG_KEYS.respond_to_incident`) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "accepts assetIds"` |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/emergency-response.ts` (`floodActionTargetIds`, `respondToIncident`, `applyPlaybookAssetEffect`, `FLOOD_TARGET_ASSET_COST_CENTS`) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "reject missing and unknown\|per-asset"`; `w9` targeted test |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/events.ts` (`floodLiveBandForState`, `FLOOD_LIVE_RAIN_48H_MM`, `FLOOD_LIVE_RAIN_7D_MM`, `FLOOD_LIVE_WFPS`), `src/farmbench/tools/registry/events.ts` | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "dry conditions\|dry annual roll"` |
+| F-04 | High | Implemented and verified | `src/farmbench/engine/emergency-response.ts` (`deadlineDays`, `floodProtectionHorizonFor`, `incidentDeadlineDays`), `src/farmbench/engine/infrastructure-assets.ts` (`protectAssetsFromFlood` horizon args) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "protection horizon\|nightly loss"` |
+| F-05 | High | Implemented and verified | `src/farmbench/engine/events.ts` (night exposure requires `activeFlood.startTick < clock.ticks`) | `bun test tests/unit/engine/event-cycle-integration.test.ts -t "a flood opens"` |
+| F-06 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`applyFloodAssetExposure` asset branch), `src/farmbench/engine/observe-views.ts` (`projectAssetWatch`) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "stale infrastructure protection"` |
+| F-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/events.ts` (`get_extreme_outlook` description, `inundation-band` liveBand), `src/farmbench/tools/input-schema-fallbacks.ts` | `bun /tmp/check_outlook.ts`; dispatcher probe returned `OK` with `liveTriggerKind: 'inundation-band'` |
+| F-08 | Medium | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`flood-machinery-emergency-farmer` `proxy: true`), `src/farmbench/runner/lifecycle-drivers.ts` (`flood_response`/`flood_neglect`, `floodResponseDaily`), `src/farmbench/runner/scripted.ts`, `src/farmbench/runner/scripted-day-loop.ts` | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "flood response driver"` |
+| F-09 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`COLD_STORE_CONTENTS_FLOOD_LOSS_PCT`, `applyColdStoreContentsFloodLoss`, flood notice) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "cold-store flood damage"` |
+| F-10 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`FLOOD_PROTECTION_COST_PER_ASSET_CENTS`, `MAX_FLOOD_PROTECTION_ASSETS_PER_CALL`), `src/farmbench/tools/registry/infrastructure.ts` (`protect_flood_assets`) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "charges per asset"` |
+| F-11 | Medium | Implemented and verified | `src/farmbench/engine/events.ts` (`createEventSystem` flood duration uses `majorFloodDurationTicks`) | `bun test tests/unit/engine/event-cycle-integration.test.ts -t "a flood opens"` |
+| F-12 | Medium | Implemented and verified | `src/farmbench/engine/events.ts` (night exposure passes `eventMagnitude`) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "EVENT_MAGNITUDES"` |
+| F-13 | Low | Implemented and verified | `src/farmbench/engine/emergency-response.ts` (`incidentAlerts` projected loss/targets), `src/farmbench/engine/events.ts` (`INCIDENT_CAP_EXCEEDED` notice) | `bun test tests/unit/engine/flood-machinery-emergency.test.ts -t "incident cap\|protection horizon"` |
 
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` ~L1781, L1827, L1881.
-- **Why:** `wasProtected` is checked first, so a paid protection is cleared even when `lastFloodDamageEventId === eventId` means no new damage could be charged.
-- **Fix:** check the event stamp before consuming protection.
-- **Evidence:** source-verified.
+Note: The existing static `flood-machinery-emergency-farmer` lens remains a priced machine-condition proxy (`proxy: true`); the operational path is now covered by the `flood_response` vs `flood_neglect` lifecycle driver pair, and the response actions/asset protection are directly exercised by the dispatcher and engine tests.
 
-#### N20. Farm-wide containment rate never resets
-
-- **Where:** `src/farmbench/engine/emergency-response.ts#incidentContainmentRate` ~L766-773.
-- **Why:** it averages over every retained incident, so old contained incidents dominate the published percentage forever.
-- **Fix:** scope it to open/escalated incidents or the current year.
-- **Evidence:** source-verified.
-
-#### N21. Flood-protection counts omit infrastructure assets
-
-- **Where:** `src/farmbench/engine/observe-views.ts#projectExternalities` ~L2222-2230.
-- **Why:** `protect_flood_assets` protects machines, structures and infrastructure assets, but the count publishes only machines and structures, and no ids.
-- **Fix:** include infrastructure assets and publish protected ids.
-- **Evidence:** source-verified.
-
-#### N22. Compound-loss lookup is duplicated
-
-- **Where:** `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight` ~L630-641 vs `src/farmbench/engine/events.ts#compoundLossFactor` ~L1428-1441.
-- **Why:** the same active-event scan is reimplemented, so the two can drift.
-- **Fix:** call the exported helper.
-- **Evidence:** source-verified.
-
-#### N23. Non-crop insurance incident evidence is not bound to the insured asset
-
-- **Where:** `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents` ~L636-660; `registry/insurance.ts#claim_non_crop_loss` ~L1515-1531.
-- **Why:** any incident id backs a claim on any insured machine at `lossPerDayCents × elapsedDays`, capped by asset value, whether or not that asset was damaged; a flood incident opened for other reasons is enough.
-- **Fix:** require the incident's damaged ids (N14) to include the insured asset, or derive the loss from the asset's condition change.
-- **Evidence:** source-verified.
-
-#### N24. Armed and natural flood durations disagree
-
-- **Where:** `src/farmbench/engine/events.ts#armCatalogEvent` ~L362-370; `events.json` flood `duration_ticks: 12`; `calibrated-weather.ts#majorFloodDurationTicks` ~L481-486.
-- **Why:** an armed flood lasts ~70 ticks while a rolled flood lasts 12; the same hazard has two durations.
-- **Fix:** use one authority.
-- **Evidence:** source-verified.
-
-#### N25. `protect_flood_assets` fallback argument surface contradicts its schema
-
-- **Where:** `src/farmbench/tools/input-schema-fallbacks.json` (`protect_flood_assets` includes `fieldId`/`field_id`), `input-schema-fallbacks.ts` ~L187 (`assetId`, `asset_id`, `kind`), `registry/infrastructure.ts` ~L851-866 (only `assetId`, `payForSandbags`, `additionalProperties: false`).
-- **Why:** the fallbacks advertise arguments the hand-written schema rejects; only `asset_id` is actually aliased (`registry.ts` ~L586).
-- **Fix:** align the fallback entries with the tool's real arguments.
-- **Evidence:** source-verified.

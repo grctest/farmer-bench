@@ -1,39 +1,34 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Gate question:** do wear, lot moisture/grade, combustion/rot loss, cover failure, weed escape and feed debt survive documented boundaries?
+**Verdict: Pass.** Forage and implement damage survive ticks, phases and the 365-day crop-year boundary without a reset.
 
-**Verdict: Supported.**
+## What survives and where
 
-Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days; 730-day multi-season check. Runtime not re-probed.
+| State | Persisted location | Boundary behaviour | Evidence |
+|---|---|---|---|
+| Implement condition / hours | `machinery.machines[].condition`, `engineHours`, `lastServiceEngineHours` | Clock only rolls `yearIndex`/`day` (`advancePhase`); machinery is not re-seeded | source-verified |
+| Calibration stamps | `machinery.machines[].calibrationDays[kind]` | Absolute day ordinal (`calibrationOverdue`); year boundary makes overdue more likely, never clears | source-verified |
+| Lay-up | `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId` | Protects through `layUpThroughYearIndex`; `machineLaidUpForYear` compares current year | source-verified |
+| Repair debt / parts | `machinery.machines[].readyTick`, `partsStatus`, `workshopJobId`; ledger | Persisted; repair completes on ready tick | source-verified |
+| Forage windrow | `extendedSystems.forage.fields[]` | Baled rows are removed from the working list by `beginForageCut`; unbaled rows persist and keep blocking `ALREADY_CONTAINED` | source-verified |
+| Forage lot | `forage.lots[]` + backed inventory row | `lots` and `inventory` survive rollover; `depleted` only when quantity `<= 1e-9` | source-verified |
+| Lot moisture / quality / grade | lot `moisturePct`, `qualityPct`; inventory `grade`, `foragePriceFactor`, `storageQuality` | Held; only Night writers or `sell_forage` transform them | source-verified |
+| Combustion risk | lot `combustionRiskPct` and `heatingRisk` | Never cleared; a combustion hit consumes kg but does not remove the risk, so the lot can burn repeatedly until depleted | source-verified |
+| Rot loss | inventory quantity/value; ledger `losses` | `inventory` is carried across years; no annual reset | source-verified |
+| Cover / intercrop legacy | `field.intercrop.terminatedYearIndex`, `cropStand`, `weedSeedbank`, `fieldHistory` | Unterminated companion keeps `intercropFactor` competition and blocks termination credit into later years; `fieldHistory` per crop year | source-verified |
+| Storage stamps | `forage.lots[].storageId`, `storageQuality.storageLossPct`, `storedYearIndex/Day` | Immutable after baling; survives rollover | source-verified |
+| Receivables | `finance.cashCents`, ledger accounts | Cash/ledger persisted; no journal reset | source-verified |
+| Crop history | `field.fieldHistory` | Written once per crop year; verified by `withFieldHistoryOncePerCropYear` | source-verified |
+| Emergency feed once key | `notices[]` id `FORAGE-EMERGENCY-FEED-<year>` | Once per year; next year can purchase again | source-verified |
+| Forage tests | `forage.tests[]` (`resultDay` is absolute ordinal) | Survives rollover; `advanceForageNight` resolves when `ordinal >= test.resultDay` | source-verified |
 
-## Consequence record
+## Year-boundary checks (source-derived)
+- `advancePhase` resets `day` to 1 and increments `yearIndex`, with no bulk reset of `extendedSystems.forage`, `machinery`, `inventory`, `ledger` or `fieldHistory`.
+- `assertForageState` bounds `harvestedYearIndex <= state.clock.yearIndex` — a persisted lot from the prior year remains valid.
+- `calibrationOverdue` computes the day ordinal from `yearIndex*365 + day`; the prior year's stamp becomes stale rather than fresh.
+- `forageFieldCutThisYear` / `field.lastForageCutYearIndex` only block the same crop year; a leftover windrow is still blocked by the `status !== 'baled'` check (`ALREADY_CONTAINED`) across the boundary.
+- Cover: an unterminated `intercrop` keeps its `plantedYearIndex`, so `intercropFactor` and `coverTerminationReady` keep reading the persisted age after the rollover (legacy persists).
+- No code path resets `lot.combustionRiskPct`, `lot.moisturePct`, `lot.qualityPct`, `lot.storageId` or `field.weedSeedbank` at year end.
 
-| Persisted fact | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Machine condition/hours/calibration | `get_machinery_status`, `repair_machine`, `calibrate_equipment` | Machine owned | Machinery tools | Condition, `engineHours`, `calibrationDays`, `lastServiceEngineHours`, `repairResumeWorkOrderIds` | Machinery tick | Machine records | Status + notices | Repair/service/calibrate | Resale | NAV resale; repair ledger | `machinery-system.ts`; `machinery.ts#withRecomputedResale` | source-verified |
-| Forage lot moisture/quality/risk | `manage_forage status`, `sell_forage` | Lot live | Forage engine/tool | `moisturePct`, `qualityPct`, `combustionRiskPct`, `foragePriceFactor`, `testedRfv`, `storageId` | Labor Night pass | `forage.lots[]` | Status lots | Sell/test | Sale quote | Lot value in NAV | `forage.ts#ForageLotRecord` | source-verified |
-| Rot and combustion loss | Night | Lot live | `advanceForageNight` | `quantityKg` reduced; inventory reduced; combustion ledger posted | Labor Night pass | Lot kg, inventory, ledger | Combustion notice | Sell | Sale gate | Loss posting only for combustion | `forage.ts:795-906` | source-verified |
-| Storage stamps | `manage_storage` | Lot stored | Storage tool/Night | `storageQuality.storedYearIndex/Day`, `storageLossPct`, aeration metadata, `storageStructureId` | Market Night pass | Inventory row | `get_storage_status` | Move/dry/aerate | Sale grade | Lot value | `crop-quality.ts#advanceStoredCropQuality`; `storage-logistics.ts#withAerationMetadata` | source-verified |
-| Cover failure / weed legacy | `terminate_crop`, `get_field_status` | Field | Crop completion | `weedSeedbank` only reduced on termination; cover stand persists until terminated; intercrop N/residue amendments persist across years | Agronomy/Night | Field soil/seedbank/cropStand/intercrop | Field status weeds | Re-terminate | None | Soil value only | `crop-operations.ts:1511-1521`; `lat.md/crops.md` intercropping | source-verified + committed-artifact |
-| Feed debt / emergency purchase | `manage_forage budget` | Budget set | `applyForageBudgetClosure` | Inventory lots and notice keyed by crop year; ledger inventory/cash | Labor Night pass | Inventory, notice, ledger | Shortfall notice | Buy/sell | None | NAV neutral-ish, cash down | `forage.ts:692-770` | source-verified |
-| Work-order debt/repair | `get_work_orders`, `repair_machine` | Paused/out of service | Scheduler/machinery | `pausedReason`, `pausedDay/YearIndex`, resume conditions, `readyTick`, `repairResumeWorkOrderIds` | Scheduler/machinery | Orders + machines | Alerts naming recovery tools | Resume/repair/cancel | None | Repair ledger | `scheduler/carry-over.ts`; `machinery-system.ts:1049-1121` | source-verified |
-
-## Year-boundary assertions (day 365 -> year 1 day 1)
-
-- `src/farmbench/engine/clock.ts#advancePhase` only increments the clock (`yearIndex+1, day:1, phase:'morning'`); it resets no farm state. **source-verified**
-- Forage seam, windrows, lots, tests and budget are not cleared: no year-boundary writer touches `extendedSystems.forage` (no forage reference in `src/farmbench/season/**`). **source-verified**
-- Machine wear, engine hours, calibration stamps and repair records persist on `machinery.machines`. **source-verified**
-- Windrow `cutYearIndex` comparisons naturally allow a new cut in the new year while the old windrow, if any, persists until baled. **source-verified**
-- Resolved lab tests are pruned by design after their RFV lands; baled windrows retire on a later cut; depleted lots are pruned - all with monotonic sequences so ids are never reused (`lotSequence`, `testSequence`). **source-verified**
-- Cover stands and `weedSeedbank` persist until a paid termination; a 730-day run keeps the legacy into the second crop year. **source-verified**
-
-## Per-asset decisions
-
-- **Baler:** condition, calibration and lot damage persist across the year boundary.
-- **Forage cutter:** condition, calibration stamp and the field's `lastForageCutYearIndex` persist (the latter is compared per year, so it does not reset but does not block next year's cut).
-- **Roller:** condition and field roll stamps persist.
-- **Mulcher:** condition, calibration stamp and residue/compaction persist.
-
-## Notes
-
-No silent reset was found. The only "loss" of records is documented pruning of terminal records, guarded by monotonic sequences. Storage kind cannot change after baling (F-07-05), which is a recovery gap rather than a persistence failure.
+## Caveat
+The 730-day multi-season legacy is source-derived only (clock rollover is a pure clock operation; no runtime probe).

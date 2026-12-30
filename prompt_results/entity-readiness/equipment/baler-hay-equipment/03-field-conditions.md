@@ -1,37 +1,42 @@
-# Stage 3 — Best and worst field conditions (trafficability, mud, frost, forced work)
+# 3. Best and worst field conditions
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Trace
-
-| Aspect | Current source | Evidence class |
-|---|---|---|
-| Public tool / action | `manage_work_windows` (`read`/`enable`), `activate_work_order` with `trafficOverride`, `createOperationWorkOrder` with `trafficOverride`; `get_field_status` / `get_observation` publish work-window and field trafficability. | source-verified |
-| Registration / availability | Work-window tool phase `*` (`registry/work-windows.ts`), read-only; `trafficOverride` is a bounded work-order argument echoed in planning, not a caller-created capacity. | source-verified |
-| Handler | `engine/work-windows.ts#assessWorkWindow`, `#workWindowGate`; `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `registry-work-order-activation.ts#activateOperationWorkOrder`. | source-verified |
-| Engine mutation | `machinery.ts#weatherWearMultiplier` (mud 2.5, frozen 1.6, forced ×1.5), `#terrainFuelUplift` (mud +0.15, frozen +0.05, forced +0.10); `machinery-system.ts#createMachinerySystem` pauses a frozen-field order unless override. | source-verified |
-| Scheduler / Night caller | `machinery-system.ts#createMachinerySystem` frozenPauses set (lines ~275–304) and wear pass (lines ~360–409); scheduler applies `forcedWorkWeatherContext` for override orders. | source-verified |
-| Persisted state / invariants | `order.trafficOverride`, `machine.mudWorkHours`, `machine.weatherWearDeltaPct`; invariants bound weather/condition fields. | source-verified |
-| Observation / alert | `projectForageWindrows` publishes windrow moisture, safe band, `daysToBaleWindow` from a seeded forecast; `workWindowAlerts` publishes `TRAFFICABILITY` with enabling tool `install_tile`/`manage_work_windows`. | source-verified |
-| Ledger / NAV | Forced work's extra wear/fuel priced into `postWorkOrderCosts` (`weatherWearMultiplier` in the wear value, `terrainFuelUplift` in burn) — mud/frost cost real cash. | source-verified |
-
-## Gate assessment
-
-- **Exposed / Reachable** ✅ — windrow moisture and forecast are disclosed by `buildObservation` before bale commitment; `manage_work_windows` read supplies the verdict; no hidden field truth needed.
-- **Executed** ✅ — a wet/frozen-field order is refused by the default gate (`WORK_WINDOW_CLOSED` / `TRAFFICABILITY`) and paused mid-run by `machinery-system.ts` when the field freezes; `trafficOverride` is the explicit priced alternative.
-- **Effective** ✅ — mud ×2.5, frozen ×1.6, forced ×1.5 wear; forced/frozen/mud fuel uplift; a 1.5 m pass is a real window decision because drying/curing and trafficability both gate it.
-- **Observable / recoverable** ✅ — alerts name enabling tools; override is explicit and disclosed.
-- **Settled / durable / repeatable** ✅ — costs posted once per order; weather state derived from seed/day; retry after drying rebinds and charges once.
+Trafficability gate for a bale order, `machineGrounded` / `GROUNDED_CONDITION`, the weather wear multipliers (mud ×2.5, frozen ×1.6, forced ×1.5), and the windrow-moisture + forecast disclosure the agent sees before committing.
 
 ## Evidence matrix
 
-| Condition | Effect | Source |
-|---|---|---|
-| Muddy | wear ×2.5, fuel +0.15 | `machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift` (MUD_* constants 163,169) |
-| Frozen | wear ×1.6, fuel +0.05 | `machinery.ts` FROZEN_WEAR_MULTIPLIER/FUEL_UPLIFT (165,171) |
-| Forced override | extra ×1.5 wear, +0.10 fuel | `machinery.ts` FORCED_WORK_* (173,175) |
-| Frozen mid-order | paused | `machinery-system.ts#createMachinerySystem:277–304,318–320` |
-| Trafficability gate | two gates (freeze <2 °C, ~95% field capacity) | `lat.md/weather.md` + `soil.ts#isTrafficable`; `work-windows.ts#assessWorkWindow` |
-| Moisture forecast to agent | `daysToBaleWindow`, safe band 15–18% | `forage.ts#projectForageWindrows`, `FORAGE_CROPS.alfalfa.safeMoistureBandPct` |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| Wet/muddy field refuses a bale order unless forced | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (1100: `isTrafficable(field.soil) \|\| trafficOverride` → `workWindowGateForOrder`); `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` (340) | source-verified | Pass (`outdoor` window, trafficability gate) |
+| Grounded machine cannot work | `src/farmbench/engine/machinery.ts#machineGrounded` (767), `GROUNDED_CONDITION` (640); `scheduler/index.ts` dispatch guard; `machinery-system.ts` grounded pause | source-verified | Pass |
+| Mud ×2.5 / frozen ×1.6 / forced ×1.5 wear | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (166; `MUD_WEAR_MULTIPLIER 2.5`, `FROZEN_WEAR_MULTIPLIER 1.6`, `FORCED_WORK_WEAR_MULTIPLIER 1.5`) | source-verified | Pass |
+| Multiplier reaches the Night wear write | `src/farmbench/engine/machinery-system.ts` wear pass (`applyMachineWear(machine, { hours, wearFactor, weather })`) | source-verified | Pass |
+| Windrow moisture + forecast visible before commit | `src/farmbench/engine/forage.ts#projectForageWindrows` (632), `forageCutWindow` (1348); `manage_forage status`; `src/farmbench/engine/observe.ts#buildObservation` (5509; forage windrows + cutWindow) | source-verified | Pass |
+| Best case: dry firm field + dry windrow + no rain | `projectForageWindrows` returns `moistureBandReason` and bale-window estimate | source-verified | Pass (advisory projection, `advisory` basis) |
+| Worst case: rained-on windrow | `advanceCuring` (574–590): rain rewets +9 and −6 quality; `foragePriceFactor` rained haircut | source-verified | Pass |
+| Forced-work uplift on the work order | `trafficOverride` → `forcedWorkWeatherContext` in scheduler cost posting | source-verified | Pass |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+| Layer | Detail |
+|---|---|
+| Public tool/action & schema | `manage_forage status` (windrows + bands + cutWindow), `get_observation` (forage windrows), `createOperationWorkOrder` trafficability gate on `manage_forage schedule`/`start_work_order`. |
+| Registration / availability | `forageToolEntries` / `schedulerToolEntries`; `get_observation` is `*`. |
+| Handler | `createOperationWorkOrder` evaluates `workWindowGateForOrder(state, operation, isTrafficable(field.soil) \|\| trafficOverride, ...)`; refusal returns `data.day`, `restartDelayHours`, `enablingTool`. |
+| Engine mutation | `workWeatherContext` derives water fraction/temperature; `weatherWearMultiplier` feeds `applyMachineWear`; `terrainFuelUplift` feeds burn. |
+| Scheduler / Night caller | `createSchedulerSystem` dispatch; `createMachinerySystem` per-tick wear pass and `frozenPaused`/`grounded` pause notices. |
+| Persisted state & invariants | `field.soil` (trafficability), `machine.condition`, `machine.mudWorkHours`, `weatherWearDeltaPct`. |
+| Observation / alert | `FROZEN_GROUND`, `MACHINE_GROUNDED` notices; `mechanical` plan alerts. |
+| Ledger / NAV settlement | Wear writes flow to `postWorkOrderCosts` (`repairs` debit) and `withRecomputedResale` NAV. |
+| Exact source symbol(s) | `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`; `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#machineGrounded`, `#GROUNDED_CONDITION`; `src/farmbench/engine/forage.ts#projectForageWindrows`; `src/farmbench/engine/observe.ts#buildObservation`. |
+
+## Detail
+
+- The agent can read the windrow moisture band, the safe band, the forecast cut window and the wet-risk from `manage_forage status` before committing. That satisfies the "real window decision" requirement for the 1.5 m pass.
+- Trafficability is enforced at order creation and re-checked at dispatch; forcing costs extra wear (×1.5) and fuel (+10%).
+- A wet/muddy field also raises the wear multiplier (×2.5) on any forced pass.
+
+## Stage status
+
+**Fully functional (source-verified).** No runtime probe.

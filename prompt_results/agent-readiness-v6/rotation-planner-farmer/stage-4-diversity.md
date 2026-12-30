@@ -1,33 +1,47 @@
-# Stage 4 — Diversity (does `rotationDiversityIndex` pay, or only read out?)
+# Stage 4 — Diversity
 
-**Stage verdict: Partial.** `rotationDiversityIndex` and `rotationDiversityAdvisory` exist and are correct pure helpers, but the only live caller is a dashboard projection (`src/_elysia/app/src/sessions/observation.ts:4696`); no registered tool exposes them and no settlement path consumes them. Diversity does not change crop quality, yield, grade or lot value on its own. The economic benefit of a diverse *sequence* comes from separate rotation factors (legume credit, consecutive-crop and pathogen/weed penalties, continuous-corn ceiling), not from the diversity index. Finding RP-04 (Medium).
+Determine whether `rotationDiversityIndex` has a live caller and whether
+diversity changes crop quality, yield, or only a readout. Test single-field
+monoculture, multi-field diversity and zone diversity under the recorded
+ruleset.
 
-## Evidence matrix
+Baseline (declared, not executed): seed 1 · `realism_v1` · `standard` opening ·
+365-day horizon. Evidence class: **source-verified**; no runtime probe.
 
-| Gate | Public tool/action + schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | No registered tool named for diversity; `get_field_status`/`get_observation` expose raw `fieldHistory`, not an index or advisory | — (not in `TOOL_REGISTRY` as a callable) | — | — | — | — | `rotationDiversityAdvisory` is called only by a private UI projection (`observation.ts:4696`); not by `observabilityToolEntries`/`observeToolEntries` | — | `field-history.ts#rotationDiversityIndex` (214), `#rotationDiversityAdvisory` (235); `public/engine.ts:777–778`, `api-manifest.json:920–921` | source-verified |
-| Reachable | Not reachable from public tool surface | — | — | — | — | — | — | — | grep across `src/farmbench/tools`: 0 matches for `rotationDiversityAdvisory`/`diversityIndex` | source-verified |
-| Executed | Pure function: 0 for monoculture, 1 for all-distinct, `undefined` (or caller `emptyValue`) for empty series | — | — | No write | None | — | Advisory carries `basis:'observed-history'|'empty-history'` and `seasons`/`distinctCrops` | — | `field-history.ts#rotationDiversityIndex` (214–225) | source-verified |
-| Effective | No live settlement caller; diversity index never multiplies yield/quality/NAV | — | — | — | — | — | Advisory only | — | `field-history.ts#rotationDiversityAdvisory` (235–247) | source-verified |
-| Repeatable | Monoculture / multi-field / zone diversity compute consistently from the bounded history; zone series keyed `fieldId:zoneId` merged via `mergeFieldZoneHistoriesToField` | — | — | — | — | 4-season bound on both field and zone series | — | — | `field-history.ts#zoneHistoryKey`, `#mergeFieldZoneHistoriesToField` (347) | source-verified |
+## Trace
 
-## Complete trace
+| Element | Source | Callers in `src/` | Effect on settlement | Evidence |
+|---|---|---|---|---|
+| `rotationDiversityIndex` | `field-history.ts:238` | `rotationDiversityAdvisory` only (one caller) | **None** — pure readout; `(distinct − 1) / max(1, seasons − 1)`, clamped 0..1; `undefined` for empty history unless `emptyValue` is given | `source-verified` |
+| `rotationDiversityAdvisory` | `field-history.ts:259` | `src/_elysia/app/src/sessions/observation.ts:7591` (operator/dashboard projection) and the public barrels | Not on the provider `buildObservation` (grep of `observe.ts`/`observe-views.ts` finds no diversity field) | `source-verified` |
+| `RefinedRotationQualityFactor` / pathogen / weed pressure | `crop-quality.ts:680,1820,1850` | Daily agronomy `managementQuality` (`agronomy.ts:2071,2321`) and the spatial grid mirror (`grid-tick.ts:989`) | The only diversity-adjacent pricing: a repeated crop/host group prices pathogen and weed pressure; **crop count as such** has no effect | `source-verified` |
+| Zone diversity | `field-history.ts#zonedRotationPenaltyFactor` | agronomy daily quality (`agronomy.ts:2075`) | Acre-weighted zone acceptance penalty; no diversity term | `source-verified` |
 
-1. **Helper correctness.** `rotationDiversityIndex(history)` returns `options.emptyValue` for an empty series (default `undefined`), else `(distinct − 1)/max(1, records − 1)` clamped to 0..1: one crop → 0, all-distinct → 1. `rotationDiversityAdvisory(field)` wraps it with `seasons`, `distinctCrops` and an `empty-history` basis marker. This matches the documented intent (`lat.md/crops.md` §Crop quality and rotation memory). **PASS (helper).**
-2. **No live caller.** Across `src/farmbench`, `rotationDiversityIndex` is called only inside `rotationDiversityAdvisory`, and `rotationDiversityAdvisory` is called only by `public/engine.ts`/`engine-production.ts` (public re-export), `api-manifest.json` (manifest) and the private dashboard projection `src/_elysia/app/src/sessions/observation.ts:4696`. No registered tool (`src/farmbench/tools/**`) references either symbol. **FAIL for the persona — RP-04.**
-3. **No economic effect.** Diversity does not enter `yieldPotential`, `biologicalYield`, `refinedRotationQualityFactor`, `harvestedYield` or `scoreFarmRun`. The economics of diverse sequences come from other rotation seams: `refinedRotationQualityFactor` legume +2% (`crop-quality.ts:667–672`), consecutive-crop and root-crop penalties (651–666), pathogen/weed pressure (675–676), and `continuousCornFactorForHistory` at harvest (`yield.ts:63–86`). A diverse sequence can therefore pay, but the *diversity index itself* never does. **PARTIAL.**
-4. **Zone diversity.** Zone histories are keyed `fieldId:zoneId` (`zoneHistoryKey`), bounded to four seasons and merged into field history by `mergeFieldZoneHistoriesToField`; there is no per-zone diversity readout exposed. **PARTIAL (ties to RP-06).**
-5. **Settlement/durability.** None — the index is advisory and persists nowhere.
+## Answer to the three test questions
 
-## Persona note
+- **Single-field monoculture:** `rotationDiversityIndex` returns `0` for any
+  single-crop series. It does not change yield or quality; only the repeated
+  crop's pathogen/weed/interval pressure does.
+- **Multi-field diversity:** nothing in `agronomy.ts`, `yield.ts`,
+  `crop-completion*`, `harvest.ts` or `scoring.ts` reads `rotationDiversityIndex`
+  or a field-count diversity term. Planting four different crops across four
+  fields earns **no** bonus; planting the same crop on one field four years in
+  row loses through the pressure channels only.
+- **Zone diversity:** zones are independent series; no cross-zone or
+  cross-field diversity signal exists. Only the acre-weighted zone penalty
+  (`zonedRotationPenaltyFactor`) is live.
 
-Because the rotation architect's stated edge is *diversity*, the absence of any live, observable diversity metric is materially misleading: the agent must infer diversity from raw `fieldHistory` and cannot read a diversity score through its tool surface. The rent is nevertheless collected through the separate tight-rotation factors, so this is a partial mechanic rather than a dead loop.
+## Gate assessment
 
-## Finding references
+- **Exposed:** the function is exported (public barrel); the advisory is only
+  on the dashboard projection, not the provider observation.
+- **Reachable:** no tool exposes the index; a provider agent cannot read it.
+- **Effective:** none on production, quality, grade or value — readout only
+  (R-10).
+- **Observable:** only to the operator dashboard; the rotation-planner persona
+  cannot use it as a planning signal via tools.
 
-- RP-04 (Medium) — diversity index is readout-only and not exposed via public tools; diversity does not change quality/yield.
+**Stage verdict:** not functional as an economic rotation-planner capability —
+diversity is a readout, and it is not on the agent's tool surface. No runtime
+claim.
 
-## Limits
-
-Runtime not re-probed. Monoculture/diverse outcomes are source-derived helper arithmetic, not runtime observations. No seed/ruleset/opening scenario consumed.

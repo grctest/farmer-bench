@@ -21,6 +21,7 @@ import {
 import {
   evaluateCropKillGates,
   type FloweringHeatGroup,
+  hailReplantRecommendedForStand,
 } from './crop-kill-gates.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
@@ -69,10 +70,12 @@ import type { ZoneState } from './state/realism-contracts.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
+  CRUSTING_EMERGENCE,
   calibratedPlantingCropForCrop,
   calibratedPlantingSoilTempGate,
   crustingEmergenceLossFraction,
   FLOWERING_HEAT_RULES,
+  floweringHeatRecordedFactor,
   hasReplantTriggerForCrop,
   plantingDateYieldFactor,
   populationYieldFactor,
@@ -88,9 +91,11 @@ import {
   type DailyWeather,
   type FieldWeatherProfile,
   fieldLocationFromId,
+  fieldWeatherProfileForField,
+  forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
 } from './weather.ts';
-import { biologicalYield, yieldPotential } from './yield.ts';
+import { biologicalYield, hailDamageFactor, yieldPotential } from './yield.ts';
 
 /**
  * Per-zone planting/management params owned by per-zone cropping.
@@ -322,6 +327,8 @@ export interface ZonePlantInput {
   readonly priorHistory?: readonly FieldHistoryRecord[];
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;
+  /** Replace an active zone stand whose `replantRecommended` trigger fired. */
+  readonly replant?: boolean;
 }
 
 /** Structured zone plant result exchanged between crop zones callers. */
@@ -361,7 +368,8 @@ export function validateZonePlant(
     zone.cropStand !== undefined &&
     zone.standStatus !== 'failed' &&
     zone.standStatus !== 'fallow' &&
-    zone.standStatus !== 'terminated';
+    zone.standStatus !== 'terminated' &&
+    !(input.replant === true && zone.cropStand.replantRecommended === true);
   if (active) {
     return {
       error: 'ZONE_OCCUPIED',
@@ -567,6 +575,10 @@ export function plantZone(
   // annual ceiling and prices its cuts on whole-field terms.
   const cutsPerYear =
     input.expectedCutsPerYear ?? flowerCutting?.expectedCutsPerYear ?? 1;
+  // Publish the replant target at planting so the first agronomy tick (and a
+  // crusting event before it) has a live population baseline.
+  const targetPlantsPerAcre =
+    input.targetPopulationPerAcre ?? replantTargetForCrop(input.cropId);
   const stand = createCropStand({
     cropId: input.cropId,
     ...(input.varietyId === undefined ? {} : { varietyId: input.varietyId }),
@@ -577,9 +589,7 @@ export function plantZone(
     plantingYear: input.yearIndex,
     ...(input.cropId === 'winter_wheat' ? { vernalizationIncluded: true } : {}),
     populationFactor,
-    ...(input.targetPopulationPerAcre === undefined
-      ? {}
-      : { targetPlantsPerAcre: input.targetPopulationPerAcre }),
+    ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
     ...(input.planterDepthIn === undefined
       ? {}
       : { planterDepthIn: input.planterDepthIn }),
@@ -700,10 +710,23 @@ export function applyTraitChemistryKill(
 }
 
 /**
+ * Per-zone quality inputs plus the drought telemetry the agronomy tick writes
+ * onto the zone stand so the live Ky water channel is observable per zone.
+ */
+export type ZoneQualityPatch = Partial<
+  Omit<DailyQualityInputs, 'sensitivities'>
+> & {
+  readonly waterStressKyStage?: string;
+  readonly etDeficitFactor?: number;
+  /** Per-zone weather-stress telemetry written onto the zone stand. */
+  readonly standTelemetry?: CropStandTelemetry;
+};
+
+/**
  * Advances one zone stand by a single tick (GDD + quality sample), sharing the
- * whole-field kill-gate precedence. A zone has no water-quality channel, so the
- * drought kill only arms from caller-supplied quality; the field's settled hail,
- * ponding and soil water apply to every zone on it.
+ * whole-field kill-gate precedence. The drought kill arms from caller-supplied
+ * quality; the field's settled hail, ponding and soil water apply to every
+ * zone on it.
  */
 export function advanceZoneTick(
   zone: ZoneWithCrop,
@@ -715,7 +738,7 @@ export function advanceZoneTick(
     readonly tMaxC: number;
     /** Fraction of the day's GDD to apply for one tick (default 1 = one day). */
     readonly gddScale?: number;
-    readonly quality?: Partial<Omit<DailyQualityInputs, 'sensitivities'>>;
+    readonly quality?: ZoneQualityPatch;
     /**
      * Soil temperature for this tick's chilling band (°C). When supplied
      * without an explicit delta, a Night credits the same 24 h x band rate as
@@ -831,6 +854,22 @@ export function advanceZoneTick(
     stand.vernalizationIncluded !== true
       ? undefined
       : nightChillHoursForSoilTemp(input.soilTempC));
+  const zoneHailQualityFactor =
+    input.hailIntensity !== undefined && input.hailIntensity > 0
+      ? hailDamageFactor({
+          intensity: input.hailIntensity,
+          ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+        })
+      : 1;
+  const zoneHailYieldFactor =
+    zoneHailQualityFactor < 1
+      ? stand.hailYieldFactorDay === input.day
+        ? (stand.hailYieldFactor ?? 1)
+        : Math.max(
+            0,
+            Math.min(1, (stand.hailYieldFactor ?? 1) * zoneHailQualityFactor),
+          )
+      : undefined;
   const quality: DailyQualityInputs = {
     waterQuality: input.quality?.waterQuality ?? 1,
     nutrientQuality: input.quality?.nutrientQuality ?? 1,
@@ -845,7 +884,8 @@ export function advanceZoneTick(
       ),
     ),
     pestQuality: input.quality?.pestQuality ?? 1,
-    physicalQuality: input.quality?.physicalQuality ?? 1,
+    physicalQuality:
+      (input.quality?.physicalQuality ?? 1) * zoneHailQualityFactor,
     managementQuality: input.quality?.managementQuality ?? 1,
     ...(input.quality?.pollinationFactor === undefined
       ? {}
@@ -884,12 +924,40 @@ export function advanceZoneTick(
       : {}),
     cropStand: {
       ...advanced,
-      ...(kill.floweringHotDays > 0
-        ? { floweringHotDays: kill.floweringHotDays }
+      ...(input.quality?.standTelemetry ?? {}),
+      // Persist the counter even when 0 so stage exit and cool days clear it.
+      floweringHotDays: kill.floweringHotDays,
+      ...(stand.stage === 'flowering'
+        ? {
+            floweringHeatYieldFactor: Math.min(
+              stand.floweringHeatYieldFactor ?? 1,
+              kill.floweringHeatFactor,
+            ),
+          }
         : {}),
       ...(kill.gradedFrostFactor < 1
         ? { frostDamagePct: (1 - kill.gradedFrostFactor) * 100 }
         : {}),
+      ...(zoneHailQualityFactor < 1
+        ? {
+            hailDamagePct: 1 - zoneHailQualityFactor,
+            ...(zoneHailYieldFactor === undefined
+              ? {}
+              : {
+                  hailYieldFactor: zoneHailYieldFactor,
+                  hailYieldFactorDay: input.day,
+                }),
+            hailReplantRecommended: hailReplantRecommendedForStand({
+              hailDamagePct: 1 - zoneHailQualityFactor,
+            }),
+          }
+        : {}),
+      ...(input.quality?.waterStressKyStage === undefined
+        ? {}
+        : { waterStressKyStage: input.quality.waterStressKyStage }),
+      ...(input.quality?.etDeficitFactor === undefined
+        ? {}
+        : { etDeficitFactor: input.quality.etDeficitFactor }),
     },
   };
 }
@@ -910,10 +978,15 @@ export function advanceAllZones(
      */
     readonly qualityForZone?: (
       zone: ZoneWithCrop,
-    ) => Partial<Omit<DailyQualityInputs, 'sensitivities'>> | undefined;
+    ) => ZoneQualityPatch | undefined;
+    /**
+     * Per-zone hail intensity (0..1) resolved from each strip's own centroid,
+     * so two zones straddling a swath band do not share one field value.
+     */
+    readonly hailIntensityForZone?: (zone: ZoneWithCrop) => number;
   },
 ): ZoneWithCrop[] {
-  const { qualityForZone, ...tickInput } = input;
+  const { qualityForZone, hailIntensityForZone, ...tickInput } = input;
   const soilTempC =
     tickInput.soilTempC ?? (tickInput.tMinC + tickInput.tMaxC) / 2;
   const vernalizationHoursDelta =
@@ -923,9 +996,13 @@ export function advanceAllZones(
       : undefined);
   return zones.map((zone) => {
     const quality = qualityForZone?.(zone);
+    const zoneHailIntensity = hailIntensityForZone?.(zone);
     return advanceZoneTick(zone, {
       ...tickInput,
       soilTempC,
+      ...(zoneHailIntensity === undefined
+        ? {}
+        : { hailIntensity: zoneHailIntensity }),
       ...(vernalizationHoursDelta === undefined ||
       zone.cropStand?.vernalizationIncluded !== true
         ? {}
@@ -1120,7 +1197,8 @@ export function replantZone(
     zone.cropStand === undefined ||
     zone.standStatus === 'failed' ||
     zone.standStatus === 'terminated' ||
-    zone.standStatus === 'fallow';
+    zone.standStatus === 'fallow' ||
+    zone.cropStand.replantRecommended === true;
   if (!replantable) {
     throw new TypeError(`ZONE_OCCUPIED: zone ${input.zoneId} is still active`);
   }
@@ -1286,8 +1364,10 @@ export function zoneHarvestYieldPerAcre(
     : (input.delaySpoilageBuPerDay ?? 0.5) *
       Math.max(0, input.daysDelayed ?? 0);
   const biologicalYieldPerAcre =
-    stand.biologicalYieldPerAcre ??
-    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
+    (stand.biologicalYieldPerAcre ??
+      biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)) *
+    harvestFloweringHeatFactor(stand) *
+    Math.max(0, Math.min(1, stand.hailYieldFactor ?? 1));
   const keepFactor =
     (1 - Math.max(0, Math.min(100, input.combineLossPct ?? 0)) / 100) *
     (1 - Math.max(0, Math.min(100, input.fieldLossPct ?? 0)) / 100);
@@ -1479,7 +1559,8 @@ export function harvestZone(
   const cutSuffix = cutNumber === undefined ? '' : `-cut${cutNumber}`;
   const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
   const storageQuality = input.storageQuality ?? flowerStorageQuality;
-  const stoneDockageFactor = 1 - Math.max(0, Math.min(1, input.stoneDockage ?? 0));
+  const stoneDockageFactor =
+    1 - Math.max(0, Math.min(1, input.stoneDockage ?? 0));
   const base = harvestToInventory({
     id: lotId,
     cropId: stand.cropId,
@@ -1511,6 +1592,10 @@ export function harvestZone(
       harvestedYieldPerAcre: yieldPerAcre,
       cumulativeDailyQuality: stand.cumulativeQuality,
       qualityHistory: stand.qualityHistory,
+      soilClassMultiplier: stand.soilClassMultiplier,
+      ...(input.stoneDockage === undefined || input.stoneDockage <= 0
+        ? {}
+        : { stoneDockage: input.stoneDockage }),
       ...(input.proteinPct === undefined
         ? {}
         : { proteinPct: input.proteinPct }),
@@ -1835,6 +1920,57 @@ export function describeManagementZoneSeam(
   return { fields };
 }
 
+/** One active zone crop stand keyed by the zone it lives on. */
+export interface FieldZoneStand {
+  readonly zoneId: string;
+  readonly stand: CropStand;
+}
+
+/**
+ * Active zoned crop stands on a field. Purpose: the default realism farm keeps
+ * its crop stand on `field.zones[].cropStand`, not `field.cropStand`, so every
+ * agent-facing read and alert must project zone stands instead of treating the
+ * field as fallow. Owner: crop-zones; Sync: reads the same zones the planting
+ * and harvest fan-out writes.
+ */
+export function fieldZoneStands(field: {
+  readonly zones?: readonly ZoneState[];
+}): readonly FieldZoneStand[] {
+  const stands: FieldZoneStand[] = [];
+  for (const zone of field.zones ?? []) {
+    if (zone.cropStand !== undefined) {
+      stands.push({ zoneId: zone.id, stand: zone.cropStand });
+    }
+  }
+  return stands;
+}
+
+export function harvestFloweringHeatFactor(stand: CropStand): number {
+  if (stand.floweringHeatYieldFactor !== undefined) {
+    return Math.max(0, Math.min(1, stand.floweringHeatYieldFactor));
+  }
+  const group = floweringHeatGroup(stand.cropId);
+  return group === undefined
+    ? 1
+    : Math.max(
+        0,
+        floweringHeatRecordedFactor(group.crop, stand.floweringHotDays ?? 0),
+      );
+}
+
+/**
+ * Representative stand for field-level reads: the whole-field stand when one
+ * exists, otherwise the first active zone stand so the default zoned farm is
+ * not reported as fallow.
+ */
+export function representativeFieldStand(field: {
+  readonly cropStand?: CropStand;
+  readonly zones?: readonly ZoneState[];
+}): CropStand | undefined {
+  if (field.cropStand !== undefined) return field.cropStand;
+  return fieldZoneStands(field)[0]?.stand;
+}
+
 /** Severity of the active event with the given id, if any. */
 export function activeEventSeverity(
   events: FarmState['events'] | undefined,
@@ -1932,12 +2068,20 @@ export type CropStandTelemetry = Partial<
     | 'emergedPlantsPerAcre'
     | 'targetPlantsPerAcre'
     | 'crustLossPct'
+    | 'crustEventLossPct'
+    | 'crustEventPeakMm'
+    | 'crustEventDay'
     | 'crustRain48hMm'
     | 'replantRecommended'
     | 'floweringHotDays'
+    | 'floweringHeatYieldFactor'
     | 'infectionPressure'
     | 'leafWetnessHours'
+    | 'blightPressure'
     | 'hailDamagePct'
+    | 'hailYieldFactor'
+    | 'hailYieldFactorDay'
+    | 'hailReplantRecommended'
     | 'frostDamagePct'
     | 'waterStressKyStage'
     | 'etDeficitFactor'
@@ -1962,7 +2106,14 @@ export function withStandTelemetry(
 /** Weather-driven crop stresses computed once per field tick. */
 export interface CropWeatherStress {
   readonly crustRain48hMm: number;
+  /** Emergence-loss fraction applied by a new crusting event this tick. */
   readonly crustLossFraction: number;
+  /** Cumulative emergence loss on the stand, percent (1 - emerged/target). */
+  readonly crustLossPct: number;
+  /** Latest single-event emergence loss, percent. */
+  readonly crustEventLossPct: number | undefined;
+  readonly crustEventPeakMm: number | undefined;
+  readonly crustEventDay: number | undefined;
   readonly emergedPlants: number | undefined;
   readonly replantTarget: number | undefined;
   readonly crustEmergenceFactor: number;
@@ -1990,38 +2141,56 @@ const CANOPY_SUSCEPTIBILITY_BY_STAGE: Readonly<Record<string, number>> = {
 };
 
 /** Canopy susceptibility share for a stand stage, bounded 0..1. */
-export function canopySusceptibilityForStage(stage: string | undefined): number {
+export function canopySusceptibilityForStage(
+  stage: string | undefined,
+): number {
   if (stage === undefined) return 0.65;
   return CANOPY_SUSCEPTIBILITY_BY_STAGE[stage] ?? 0.65;
 }
 
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
-/** Computes crusting/replant, leaf-wetness infection and fungicide coverage. */
-export function cropWeatherStress(input: {
+/**
+ * Per-stand crusting/replant stress. Purpose: the whole-field branch and each
+ * zoned stand share one implementation so a default zoned field receives the
+ * same calibrated crusting loss and replant trigger as a legacy field.
+ * Owner: crop-zones; Sync: reads the zone's own stand and texture, never a
+ * field mean.
+ */
+export function cropWeatherStressForStand(input: {
   readonly field: FarmState['fields'][number];
+  readonly stand: CropStand | undefined;
+  readonly soilTexture: string;
+  readonly rainMmLast24h: number | undefined;
   readonly weather: DailyWeather;
   readonly drought: boolean;
   readonly workOrders: FarmState['workOrders'];
   readonly ticks: number;
   readonly hailDamagePct?: number;
 }): CropWeatherStress {
-  const { field, weather, drought, workOrders, ticks } = input;
-  const stand = field.cropStand;
+  const { field, stand, soilTexture, weather, drought, workOrders, ticks } =
+    input;
   const dayRainMm = drought ? 0 : weather.precipMm;
   const crustRain48hMm = Math.max(
     0,
-    field.rainMmLast24h === undefined
+    input.rainMmLast24h === undefined
       ? (stand?.crustRain48hMm ?? 0) * 0.875 + dayRainMm / 4
-      : field.rainMmLast24h + dayRainMm,
+      : input.rainMmLast24h + dayRainMm,
   );
   const preEmergence =
     stand !== undefined &&
     (stand.stage === 'planted' || stand.stage === 'emergence');
   const priorRain48hMm = stand?.crustRain48hMm ?? 0;
-  const newCrustEvent = preEmergence && crustRain48hMm > priorRain48hMm + 0.5;
-  const crustLossFraction = newCrustEvent
-    ? crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)
+  const potentialLoss = preEmergence
+    ? crustingEmergenceLossFraction(crustRain48hMm, soilTexture)
     : 0;
+  // One 48-hour rain window is one crusting event: only start a new event once
+  // the rolling window has reset below the threshold or no event was applied.
+  const priorEventPeakMm = stand?.crustEventPeakMm;
+  const windowReset =
+    priorEventPeakMm === undefined ||
+    priorRain48hMm <= CRUSTING_EMERGENCE.rainThresholdMm;
+  const newCrustEvent = preEmergence && potentialLoss > 0 && windowReset;
+  const crustLossFraction = newCrustEvent ? potentialLoss : 0;
   const replantTarget =
     stand === undefined
       ? undefined
@@ -2036,22 +2205,41 @@ export function cropWeatherStress(input: {
       : Math.max(0, priorEmerged * (1 - crustLossFraction));
   const crustEmergenceFactor =
     crustLossFraction > 0 && priorEmerged !== undefined && priorEmerged > 0
-      ? Math.max(0.25, (emergedPlants ?? 0) / priorEmerged)
+      ? Math.max(0.25, 1 - crustLossFraction)
       : 1;
+  const cumulativeLossFraction =
+    replantTarget !== undefined &&
+    replantTarget > 0 &&
+    emergedPlants !== undefined
+      ? Math.max(0, Math.min(1, 1 - emergedPlants / replantTarget))
+      : Math.max(0, Math.min(1, (stand?.crustLossPct ?? 0) / 100));
+  const crustEventPeakMm = newCrustEvent
+    ? crustRain48hMm
+    : preEmergence && priorEventPeakMm !== undefined
+      ? Math.max(priorEventPeakMm, crustRain48hMm)
+      : priorEventPeakMm;
+  const crustEventDay = newCrustEvent ? weather.day : stand?.crustEventDay;
+  const crustEventLossPct = newCrustEvent
+    ? Math.round(crustLossFraction * 1000) / 10
+    : stand?.crustEventLossPct;
   const replantRecommended =
     stand !== undefined &&
-    emergedPlants !== undefined &&
-    hasReplantTriggerForCrop(stand.cropId)
-      ? replantTriggered(
+    (stand.stage === 'failed' ||
+      (emergedPlants !== undefined &&
+        hasReplantTriggerForCrop(stand.cropId) &&
+        replantTriggered(
           stand.cropId as keyof typeof REPLANT_TRIGGERS,
           emergedPlants,
           janDayOfYearFromRunDay(stand.plantingDay),
-        )
-      : false;
-  const hailReplantRecommended =
-    stand !== undefined &&
-    (stand.deathCause === 'hail' ||
-      Math.max(0, input.hailDamagePct ?? 0) >= 0.35);
+        )));
+  const hailReplantRecommended = hailReplantRecommendedForStand({
+    ...(stand?.deathCause === undefined
+      ? {}
+      : { deathCause: stand.deathCause }),
+    ...(input.hailDamagePct === undefined
+      ? {}
+      : { hailDamagePct: input.hailDamagePct }),
+  });
   const leafWetnessHoursValue =
     stand === undefined
       ? 0
@@ -2099,6 +2287,10 @@ export function cropWeatherStress(input: {
   return {
     crustRain48hMm,
     crustLossFraction,
+    crustLossPct: Math.round(cumulativeLossFraction * 1000) / 10,
+    crustEventLossPct,
+    crustEventPeakMm,
+    crustEventDay,
     emergedPlants,
     replantTarget,
     crustEmergenceFactor,
@@ -2107,6 +2299,108 @@ export function cropWeatherStress(input: {
     leafWetnessHoursValue,
     infectionPressure,
     recentFungicide,
+  };
+}
+
+/** Whole-field crusting/replant stress (legacy stand on `field.cropStand`). */
+export function cropWeatherStress(input: {
+  readonly field: FarmState['fields'][number];
+  readonly weather: DailyWeather;
+  readonly drought: boolean;
+  readonly workOrders: FarmState['workOrders'];
+  readonly ticks: number;
+  readonly hailDamagePct?: number;
+}): CropWeatherStress {
+  const field = input.field;
+  return cropWeatherStressForStand({
+    field,
+    stand: field.cropStand,
+    soilTexture: field.soil.texture,
+    rainMmLast24h: (
+      field as FarmState['fields'][number] & {
+        readonly rainMmLast24h?: number;
+      }
+    ).rainMmLast24h,
+    weather: input.weather,
+    drought: input.drought,
+    workOrders: input.workOrders,
+    ticks: input.ticks,
+    ...(input.hailDamagePct === undefined
+      ? {}
+      : { hailDamagePct: input.hailDamagePct }),
+  });
+}
+
+/** Advisory forecast of the 25 mm / 48 h crusting band for one field. */
+export interface CrustRiskAdvisory {
+  readonly advisory: true;
+  readonly thresholdMm: number;
+  readonly windowHours: number;
+  readonly soilTexture: string;
+  readonly affectedSoil: boolean;
+  readonly forecastRain48hP50Mm: number;
+  readonly forecastRain48hP90Mm: number;
+  readonly risk: 'low' | 'moderate' | 'high';
+  readonly enablingTool: 'get_weather_forecast';
+  readonly note: string;
+}
+
+/**
+ * Forecast crusting risk using the same calibrated 25 mm / 48 h band as the
+ * settlement curve. Advisory only; never applies loss.
+ */
+export function crustRiskAdvisoryForField(input: {
+  readonly seed: string | undefined;
+  readonly field: FarmState['fields'][number];
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly climate?: FarmState['climate'];
+}): CrustRiskAdvisory {
+  const { field, day } = input;
+  const soilTexture = field.soil.texture;
+  const affectedSoil = CRUSTING_EMERGENCE.affectedSoils.includes(soilTexture);
+  const profile = fieldWeatherProfileForField(field);
+  const seed = input.seed ?? 'farmbench';
+  let p50 = 0;
+  let p90 = 0;
+  for (let offset = 0; offset <= 2; offset += 1) {
+    const targetDay = ((day - 1 + offset) % 365) + 1;
+    const forecast = forecastWeatherWithConfidence(
+      seed,
+      targetDay,
+      offset,
+      day,
+      {
+        fieldId: field.id,
+        profile,
+        ...(input.climate === undefined ? {} : { climate: input.climate }),
+        yearIndex: input.yearIndex,
+      },
+    );
+    p50 += forecast.confidence.precipMm.p50;
+    p90 += forecast.confidence.precipMm.p90;
+  }
+  const threshold = CRUSTING_EMERGENCE.rainThresholdMm;
+  const risk = !affectedSoil
+    ? 'low'
+    : p90 > threshold * 1.5
+      ? 'high'
+      : p90 > threshold || p50 > threshold
+        ? 'moderate'
+        : 'low';
+  return {
+    advisory: true,
+    thresholdMm: threshold,
+    windowHours: CRUSTING_EMERGENCE.windowHours,
+    soilTexture,
+    affectedSoil,
+    forecastRain48hP50Mm: Math.round(p50 * 10) / 10,
+    forecastRain48hP90Mm: Math.round(p90 * 10) / 10,
+    risk,
+    enablingTool: 'get_weather_forecast',
+    note: affectedSoil
+      ? `heavy rain over ${threshold} mm in 48 h on ${soilTexture} crusts the surface and cuts emergence 20-35%; check get_weather_forecast before planting`
+      : `${soilTexture} is outside the calibrated crusting band (${CRUSTING_EMERGENCE.affectedSoils.join('/')})`,
   };
 }
 

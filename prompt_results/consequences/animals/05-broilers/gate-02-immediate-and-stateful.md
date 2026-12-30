@@ -1,29 +1,36 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-Prompt `05-broilers` | Run identity as `README.md`. Evidence: **source-verified**; no runtime probe.
+**Verdict: PASS.** Each trigger writes persisted state on the tick it is applied.
 
-| Trace field | Record |
+## Trace tuple
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `buy_livestock`; `manage_livestock action=feed` (`components`, `quantityKg`, `inventoryLotId`, `transitionDays`, `bunkCmPerHead`); `action=water` (`quantityL`, `waterAction`, `troughSpaces`, `flowLpm`); `action=microclimate` (`brooderTempC`, `airflowHours`, `creepZoneWarmed`, `predatorProofed`); `perform_species_chore` (`check_brooder`, `manage_litter`, `mortality_pickup`); `manage_poultry action=place` |
-| Registration/availability predicate | Livestock domain present (opening `H-001`); `perform_species_chore` requires `stockOperatorQualified(state, operatorId)` (`src/farmbench/engine/routine-husbandry.ts#stockOperatorQualified`) |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`, `#waterLivestock`, `#microclimateLivestock`; `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` |
-| Engine mutation | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` -> `herdDiscipline` -> `settleMortality` -> `updateLivestock`; `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#advanceSpeciesChoresNight`; `src/farmbench/engine/poultry.ts#placeChicks` |
-| Scheduler/Night caller | Daily livestock system (`src/farmbench/engine/systems.ts` -> `createLivestockSystem`), Night pass in `src/farmbench/engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | `HerdState.healthPct`, `feedReserveKg`/`feedReserveValueCents`, `waterReserveL`, `waterQuality`, `feedLot.components`/`lastRationChange*`, `brooderTempC`, `ventilationAirflowHours`, `speciesDetail.litterConditionPct`/`brooderTempC`/`lastChore*`, `avgWeightKg`, `conditionScore`, `tickMortalityDebt`, `tickConditionOffset`, `disease`, `clinicalSick`, `poultryCycle.batches[].birdCount` |
-| Observation/alert | `HUSBANDRY_DISCIPLINE` notices (`livestock-tick.ts` ~989); `SPECIES_CHORE_MISSED`; `speciesChoreAlerts`; `careStatus`; `get_species_status` returns `speciesDetail`; `HERD_INFECTION`/`HERD_PREVALENCE` |
-| Recovery action | Correct the ration (`feed`), refill water, adjust brooder/ventilation, perform chores, treat |
-| Buyer/disposal gate | Sale gate reads the resulting `healthPct`, `clinicalSick`, withdrawal and quarantine |
-| Ledger/NAV settlement | Health and head changes settle through `settleMortality` and `settleHerdBookValue` (`src/farmbench/engine/livestock.ts#settleHerdBookValue`) -> mortality write-off ledger entry; NAV reads herd value |
-| Exact source symbol | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-reserves.ts#dailyMortality`, `#conditionDrift` |
+| Public tool / action + schema | `manage_livestock action=feed` (`components`, `bunkCmPerHead`, `transitionDays`), `action=water`, `action=treat`, `action=microclimate` (`brooderTempC`, `airflowHours`, `creepZoneWarmed`, `predatorProofed`), `action=shelter` (`shelterKind`), `action=depopulate`; `perform_species_chore` (`check_brooder`, `manage_litter`, `mortality_pickup`); `buy_livestock`; `send_to_processing`; `manage_poultry action=place` |
+| Registration / availability predicate | Same as Gate 1; `herdUnderManagement` gates the non-heat discipline block; heat intake is always live for `tMaxC >= 32` |
+| Handler | `manageLivestock` → `manageLivestockHusbandry` / follow-ups; `performSpeciesChore`; `advanceHerdForTick` |
+| Engine mutation | e.g. feed: `herd.feedLot.components`, `feedReserveKg`; water: `waterReserveL`; treat: `herd.treatments[]` + withdrawal ticks; microclimate: `herd.brooderTempC`, `ventilationAirflowHours`; shelter: `herd.shelterKind`; litter chore: `speciesDetail.litterConditionPct`; brooder chore: `herd.brooderTempC`; herding: `head` |
+| Scheduler / Night caller | `runNightDomainPasses` → `advanceSpeciesChoresNight` (litter −2/night, health −2 if `< 40`), `advanceHerdIncidentsNight`; `advanceHerdForTick` → `herdDiscipline` / `thermalReserveForHerd` |
+| Persisted state | `HerdState.feedLot`, `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `healthPct`, `conditionScore`, `daysSinceBirth`, `avgWeightKg`, `speciesDetail`, `incident`, `disease`, `treatments`, `poultryCycle` |
+| Observation / alert | `speciesChoreAlerts` (`SPECIES_CHORE_MISSED` notice from `advanceSpeciesChoresNight`), `herdDetailView` (`litter`, `brooder`), `domainObservationAlerts` heat window |
+| Recovery action | Paid chores (`perform_species_chore`), `clean_incident`, `treat`, `water`, `feed` |
+| Buyer / disposal gate | Not on the immediate leg; applied by `livestockSaleGate` / `processorDeliveryAcceptance` on exit |
+| Ledger / NAV settlement | Immediate cash debit in chore/treatment/cleanup handlers; NAV recomputed from `herd.valueCents`, `inventory`, ledger |
+| Exact source symbol | `herdDiscipline` (`livestock-husbandry.ts`), `advanceSpeciesChoresNight` (`species-husbandry.ts`), `assessBrooder` (`livestock-ration.ts`), `heatIntakeFactor`/`heatFactorForHerd` (`livestock-ration.ts`), `herdSufficiency` (`livestock-tick-helpers.ts`), `settleMortality` (`livestock-tick-helpers.ts`), `applyHerdIncidentTick` (`species-husbandry.ts`), `conditionDrift`/`dailyMortality` (`livestock-reserves.ts`) |
 | Evidence class | source-verified |
 
-What changes on the first trigger:
+## Notes
 
-- Feeding a phase-wrong ration writes `feedLot.components` and (on an abrupt switch) `lastRationChange*`; the same Night `herdDiscipline` multiplies gain by `0.6` (phase miss) and/or `evaluateRation(...).outputMultiplier` (`0.7` substitute-only, `0.45` missing), and applies `0.6` health/day for seven days (`rationSwitchPenalty`).
-- A water shortfall moves `waterSufficiency` below 1 in `herdSufficiency`, which feeds `dailyMortality` (thirst adds up to `0.035` rate) and `conditionDrift` (water shortfall erodes condition and health).
-- A brooder chore stamp writes `brooderTempC`; the Night discipline then reads `assessBrooder` and can debit health and remove head.
-- `place` writes `herd.head`, `daysSinceBirth` and `avgWeightKg` in one step.
-
-All of these are persisted fields, not notices, so the first material effect is stateful.
-
-Result: **PASS**.
+- The first persisted mutation for heat is `thermalFactor` applied to
+  `effectiveDiscipline.gainMultiplier` / `yieldMultiplier` and to `thermalHealthPenalty`
+  / `thermalMortality` in `thermalReserveForHerd` — not just a notice.
+- The first persisted mutation for a missed phase is the `gainMultiplier *= 0.6` and
+  `HUSBANDRY_DISCIPLINE` notice recorded through `feedLot.components` (state, never the
+  caller's phase label).
+- For an unmanaged broiler (no care ledger, no `feedLot`, no `brooderTempC`),
+  `herdDiscipline` returns the `quiet` path but still carries `heatFactor`, so heat is
+  never silently skipped. The ammonia block (and the brooder `assessBrooder` block) are
+  inside the managed branch; see F-01 for the ammonia seam.
+- `advanceSpeciesChoresNight` decays litter even for an unregistered flock only when a
+  `speciesDetail` exists; a fresh broiler herd has none until `register_species_detail`
+  or a chore writes one.

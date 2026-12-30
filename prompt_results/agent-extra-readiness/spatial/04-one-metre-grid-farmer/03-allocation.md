@@ -1,47 +1,48 @@
-# Stage 3 — Allocation
+# 03 — Allocation
 
-**Question:** drive `allocFieldGrid`; are rasters really allocated per layer, or only described as a no-op
-helper?
+**Question:** drive `allocFieldGrid`; are rasters really allocated per layer, or
+only described as a no-op helper?
 
-## What works (source-verified)
+## Source
 
-- `src/farmbench/engine/spatial/layers.ts#allocFieldGrid` (:161–193) allocates a `Float32Array(grid.cells)`
-  for every one of the 18 `LAYER_NAMES` (:35), fills N/P/K/pH/OM/moisture from `AllocSoils`, allocates one
-  `Float32Array` per `QUALITY_CHANNELS` (:22) running-day accumulator, plus `tickWeight`,
-  `tickWeightThermal` and `qDay` (filled 1). This is real storage, not a helper description.
-- **Live caller 1 — the live tick.** `grid-tick#ensureFieldGrid` (:729, call at :768) runs the LOD guard
-  (`decideLOD`/`enforceLOD`) then `allocFieldGrid` + `seedSoils`. Its caller
-  `grid-tick#applyGridTickToState` (:1570, call at :1603) is invoked from
-  `src/farmbench/engine/agronomy.ts:2257–2265`, inside the `agronomy` TickSystem returned state. Chain:
-  `facade#endPhase` → `tick#runTick:102–104` → `systems#createStandardSystems` agronomy slot
-  (`systems.ts:175–181`, gridWorld passed) → `applyGridTickToState` → `ensureFieldGrid` → `allocFieldGrid`.
-- **Live caller 2 — snapshot restore.** `src/farmbench/engine/spatial/io.ts#restoreGrid` calls
-  `allocFieldGrid` at :134 before validating/restoring arrays; chain from
-  `grid-tick#restoreFieldGrid` / `dispatcher#createSession` grid snapshot replay (:431–434).
-- `#seedSoils` (:201–223) then draws per-cell N and moisture noise keyed by `(grid.soil, day 0,
-  chunkPhase, cellRngIndex + salt)` — never by iteration order (see `04-deterministic-addressing.md`).
-- Confirmed against `lat.md/spatial-realism.md#Grid truth` ("allocates storage", "advanced by
-  `applyGridTickToState`") and `lat.md/spatial-internals.md#Grid IO` ("allocates fresh rasters with
-  `allocFieldGrid`" on restore).
+- `src/farmbench/engine/spatial/layers.ts#LAYER_NAMES` (line 35) names 18 SoA
+  layers: N/P/K, pH, OM, moisture, compaction, emergence, GDD, spray deposit,
+  weed seedbank, damage, and six `q*` channels. `allocFieldGrid` (line 161)
+  creates one `Float32Array(grid.cells)` per name, fills the scalar soil layers,
+  allocates `runningDayQ`, `tickWeight`, `tickWeightThermal` and a `qDay` of 1.
+- `allocFieldGrid` live callers (non-test):
+  - `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid` (line 774) —
+    called from `applyGridTickToState` → `createAgronomySystem` →
+    `runTick` (the live tick).
+  - `src/farmbench/engine/spatial/io.ts#restoreGrid` (line 134) — restore path
+    used by `src/farmbench/persistence/grid-snapshots.ts`.
+- Allocation is **deferred to the first grid tick**, not scenario build:
+  `attachRealismZonesToField` stores only the `gridRef` (comment on
+  `buildGridRefForField`: "Ref only — no raster allocation (deferred to §B tick wiring)").
+- `ensureFieldGrid` seeds the grid via `seedSoils` (`grid.soil` stream,
+  cell-keyed) and marks all chunks dirty at allocation.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (`--seed 1`)
 
-- **Rasters are not allocated at scenario build.** `scenario.ts#buildGridRefForField` is a ref only
-  (:503–505); allocation happens on the first live grid tick. Consequence: `get_grid_status.liveGrid` is
-  `null` until the agent ends a phase (see `01-orientation.md`). The prior audit headline "allocFieldGrid
-  called by the live tick and restore" is correct and still holds; it is not a defect, but it means the
-  agent's first observation cannot verify allocation before acting.
-- **Allocation is idempotent per world/seed/LOD** (`ensureFieldGrid` :760–767 returns existing entry when
-  `cellM` and cell count match), so repeated ticks do not reallocate — good for determinism, but there is no
-  tool-visible "allocated on tick N" stamp; the agent sees only the checksum and `lastNightClosed`.
+From `probes/probe-02-allocation-tick.seed1.out`:
 
-## How to fix
+| Check | Value |
+|---|---|
+| grid entry before first tick | `false` |
+| grid entry after one day | `true` |
+| layers allocated | 18 |
+| cells per layer | 161,800 |
+| chunks | 52 |
+| layer bytes (all 18 layers) | 11,649,600 (≈11.1 MiB) |
+| `get_grid_status.liveGrid.lod.estMB` | 17.9 MB (whole entry incl. weights/accumulators) |
 
-- If orientation must be authoritative before any action, either call `ensureFieldGrid` from
-  `buildStartingState` (with the run seed) or return an explicit `allocated: false, reason:
-  'no-grid-tick-yet'` from `liveGridSummary` instead of bare `null`.
+So `allocFieldGrid` is a real allocator, not a helper. It is invoked once per
+field on the first grid tick and the rasters persist in the run-scoped
+`GridWorld` (never process globals).
 
-## Evidence chain
+## Verdict
 
-`agronomy.ts:2261` → `grid-tick.ts#applyGridTickToState:1603` → `#ensureFieldGrid:768` →
-`layers.ts#allocFieldGrid:161`; `io.ts#restoreGrid:134`. **source-verified**.
+**Pass.** Rasters are really allocated per layer on the first live tick, with
+18 layers × 161,800 cells and seeded per-cell soil noise. Note the allocation
+is not on scenario build (matching the doc's "deferred to §B tick wiring"), so
+an agent that inspects the grid before the first phase sees geometry only.

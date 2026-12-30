@@ -1,54 +1,75 @@
-# Stage 4 — Event registration
+# 04 — Event registration
 
-Question: do extremes register as damaging events, and is the damage coherent?
+## Scope
 
-Status vs previous audit: unchanged for fire; asset scoping is now explicit but not narrowed.
+`createEventSystem` fire/breakdown structure paths; do extremes register as
+damaging events?
 
-## What works
+## What the docs promise
 
-- **source-verified** `STRUCTURE_DAMAGE_EVENT_IDS` is
-  `['fire','hail','derecho','blizzard','winter_storm']`
-  (`src/farmbench/engine/infrastructure-assets.ts:114-120`). `STORM_DAMAGE_EVENT_IDS` adds
-  `storm` and `wind` (`src/farmbench/engine/events.ts:428-432`), and `createEventSystem`
-  applies `applyStructureWeatherDamage` once per triggered event (`events.ts:1180-1195`).
-- **source-verified** each write lowers condition and resale together through
-  `applyStructureConditionWrite` (`infrastructure-assets.ts:1348-1364`) and emits a
-  `STRUCTURE_STORM_DAMAGE` notice whose enabling tool resolves to `repair_structure`
-  (`src/farmbench/engine/observe-alerts.ts:4447`).
-- **source-verified** flood exposure is separate and night-only:
-  `applyFloodAssetExposure` (`infrastructure-assets.ts:1742-1945`) damages machines,
-  structures and assets once per event id, applies cold-store damage/protection factors
-  (`COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5`, `COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5`,
-  `infrastructure-assets.ts:131-132`) and stamps `lastFloodDamageEventId`.
-- **source-verified** storm/grid-outage events also open incidents and cut grid power
-  (`events.ts:1144-1176`; `src/farmbench/engine/power-system.ts:463-473`), so a storm has
-  continuity consequences beyond the condition write.
+`lat.md/events-markets.md` says events roll, stage and resolve, that
+`createEventSystem` wires them into the tick, posts nightly `EVENT_WATCH` /
+`EVENT_WARNING` notices with days-to-onset and an enabling tool derived from the
+affected systems, and that `armCatalogEvent` (via `arm_disaster_campaign` with
+`eventId`) stages **any** catalog event on a future day, "including low-rate or
+otherwise unreachable hazards".
 
-## Gaps
+## Source evidence (`source-verified`)
 
-- **F1 [High]** Fire is double-charged. `burnedStructures` writes 25 points to one structure
-  (`events.ts:991-1002,1054-1062`), then the same fire runs the generic structure pass
-  (up to 40 points to **every** structure) and the generic machine pass (40 points to every
-  unsheltered machine) on top of `applyMachineFireDamage`
-  (`events.ts:1180-1201`; `infrastructure-assets.ts:1329-1334`). All infrastructure assets
-  are also hit because `assetIds` is every asset (`events.ts:1177-1192`).
-- **F3 [Medium]** Exposure scope is still not real: `assetIds` is every registered asset,
-  and `structureIds`/`fieldId` have no production caller. Hail is catalogued with
-  `affected_systems: ['agronomy']` yet damages structures, machines and assets.
-- **N6 [Medium]** Flood protection survives only one night. `applyFloodAssetExposure`
-  strips `floodProtected` and returns without stamping the event id on the first exposure
-  night for non-cold assets (`infrastructure-assets.ts:1767-1783,1799-1830,1867-1883`), so the
-  next night of the same flood applies full damage. `floodProtectedThroughDay` is written and
-  displayed but never enforced.
-- **N4 [Medium]** Structure and machine storm writes are not idempotent per event:
-  `StructureState`/`MachineState` have no `lastStormDamageEventId`, unlike infrastructure
-  assets, flood and machine fire.
+- `src/farmbench/engine/events.ts#createEventSystem` (line 755) rolls every
+  catalog event per tick from `annual_probability` (except heat_dome, which uses
+  the armed-year + hot-day-streak gate).
+- `STORM_DAMAGE_EVENT_IDS` (line 429) = storm, derecho, hail, blizzard,
+  winter_storm + wind, applied to structures, machinery and (through
+  `STORM_OUTAGE_EVENT_IDS`) grid outage + incident.
+- `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS`
+  = `['fire','hail','derecho','blizzard','winter_storm']`; `events.ts` expands
+  the damage loop with both sets, so **`fire` takes the full generic
+  `applyStructureWeatherDamage` pass** (40 % at high severity, all structures)
+  **and the targeted burn** (`state.structures[clock.day % length] - 25`,
+  `events.ts` lines ≈990-1006) — two hits in one tick.
+- `src/farmbench/engine/events.ts#armCatalogEvent` (line 358) appends an
+  `EventState` to `state.events` only. The structural/machine/outage loops run
+  over `triggered` (the fresh roll), never over previously-armed events, so an
+  armed single catalog event does not apply structural damage when its day
+  arrives.
+- `stagedEventNotices` + `eventEnablingTool` derive the warning tool from
+  `affected_systems`: `hail` in `src/farmbench/catalog/data/events/events.json`
+  has only `["agronomy"]` → `scout_field`.
 
-## Fix
+## Runtime probe (`runtime-probed`)
 
-- Remove `'fire'` from `STRUCTURE_DAMAGE_EVENT_IDS` and skip the generic structure/machine
-  passes for fire (F1).
-- Scope `assetIds` per event and pass explicit structure targets (F2/F3).
-- Keep flood protection until `floodProtectedThroughDay` and stamp the event id even when
-  protected (N6).
-- Add `lastStormDamageEventId` to structure and machine state with a once-key guard (N4).
+- **Fire double damage** (fire-only catalog, seed `fire-probe`, day 100 night):
+  all six structures −40 % and the targeted index (`100 % 6 = 4` → `water_system`)
+  an extra −25 % (`70 → 30 → 5`). Notices: `EVENT_FIRE`, `MACHINE_FIRE`,
+  `INCIDENT_BARN_FIRE`, `STRUCTURE_STORM_DAMAGE`.
+- **Armed hail is a structural no-op** (seed `arm-probe`): `armCatalogEvent(hail,
+  day 100)` then run the events system on day 100 night → structures unchanged
+  `[70,70,70,80,70,60]`, event `hail` is present on day 100.
+- Natural rolls (seeds 1-12) do damage structures (see 02 and 07).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Outcome: **Broken — fire double-damages, armed events do not register damage.**
+
+## Gaps and fixes
+
+1. **Remove `fire` from the generic structure-damage branch.** The targeted
+   25 % burn already models a structure fire. Either remove `'fire'` from
+   `STRUCTURE_DAMAGE_EVENT_IDS` (keeping it only in the targeted-burn loop) or
+   skip the generic pass for `eventId === 'fire'` in `events.ts` around the
+   `applyStructureWeatherDamage` call.
+2. **Apply damage for armed events on their onset tick.** In `createEventSystem`,
+   when an event in `state.events` has `startTick === clock.ticks` and was armed
+   (e.g. id prefix `EV-…-armed-`), run the same storm/structure/outage paths as a
+   `triggered` event (guarding with `lastStormDamageEventId`/once keys so replay
+   cannot double-apply). Otherwise `arm_disaster_campaign eventId=hail` is a
+   notice-only event for structures.
+3. **Add `structures` to the hail catalog event's `affected_systems`** so the
+   `EVENT_WATCH`/`EVENT_WARNING` message names `get_structure_status` instead of
+   `scout_field`.
+4. **Make the generic storm loop swath-aware for structures** (see 03) and stamp
+   `lastStormDamageEventId` on structures exactly as `applyFloodAssetExposure`
+   does, so a replayed tick cannot double-damage.
+

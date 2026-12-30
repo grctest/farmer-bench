@@ -1,0 +1,36 @@
+{
+  "A_select_next_queued_order": {
+    "priorityWinner": "WO-HIGH",
+    "selectedByPriority": "WO-HIGH",
+    "selectedAfterStarvationWait": "WO-OLD",
+    "selectedWhenEmpty": null
+  },
+  "B_dispatch_skips_ineligible_head": {
+    "qualifiedChecks": {
+      "owner_spray": false,
+      "tiller_spray": false,
+      "owner_till": false,
+      "tiller_till": true
+    },
+    "sprayAfterTick": {
+      "status": "queued",
+      "operatorId": null,
+      "progressPct": 0
+    },
+    "tillAfterTick": {
+      "status": "active",
+      "operatorId": "W-TILL",
+      "progressPct": 0
+    }
+  },
+  "C_no_eligible_order_skipped": {
+    "head": {
+      "status": "active",
+      "operatorId": "W-owner"
+    },
+    "tail": {
+      "status": "queued",
+      "operatorId": null
+    }
+  }
+}

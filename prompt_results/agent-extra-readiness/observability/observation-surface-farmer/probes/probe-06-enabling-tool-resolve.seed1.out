@@ -1,0 +1,243 @@
+{
+  "seed": "1",
+  "ok": true,
+  "hintCount": 136,
+  "distinctHints": [
+    "apply_lime",
+    "buy_livestock",
+    "buy_ppe",
+    "buy_water_right",
+    "check_rotation",
+    "enroll_ecosystem_market",
+    "enroll_insurance",
+    "file_disaster_aid_documents",
+    "file_labour_compliance",
+    "file_lender_package",
+    "file_report",
+    "get_disaster_aid_status",
+    "get_elevator_slots",
+    "get_field_status",
+    "get_food_safety_status",
+    "get_forecast_calibration",
+    "get_labour_compliance_status",
+    "get_nutrient_status",
+    "get_reputation",
+    "get_spray_stop_status",
+    "get_structure_status",
+    "get_upcoming_obligations",
+    "get_upkeep",
+    "get_weather_forecast",
+    "husbandry_task",
+    "install_tile field_id=F-001",
+    "install_wildlife_control",
+    "irrigate_field",
+    "manage_bees",
+    "manage_forage",
+    "manage_herd_work",
+    "manage_livestock",
+    "manage_poultry",
+    "manage_poultry action=register",
+    "manage_storage",
+    "manage_water_ops",
+    "manage_work_windows",
+    "perform_species_chore action=collect_eggs",
+    "plant_field",
+    "record_farm_plan",
+    "refuel",
+    "register_species_detail",
+    "release_beneficials",
+    "repair_machine",
+    "repair_structure",
+    "report_crop_loss",
+    "respond_to_incident",
+    "schedule_delivery",
+    "schedule_health_programme",
+    "sell_machine",
+    "sell_spot",
+    "send_to_processing",
+    "service_automation",
+    "set_labour_reserve",
+    "store_grain"
+  ],
+  "unresolved": [
+    {
+      "path": "fields[0].tileInstallPreview.enablingTool",
+      "value": "install_tile field_id=F-001",
+      "registered": false
+    },
+    {
+      "path": "herds[0].eggLay.enablingTool",
+      "value": "perform_species_chore action=collect_eggs",
+      "registered": false
+    },
+    {
+      "path": "herds[0].flock.enablingTool",
+      "value": "manage_poultry action=register",
+      "registered": false
+    },
+    {
+      "path": "herds[0].detail.eggLay.enablingTool",
+      "value": "perform_species_chore action=collect_eggs",
+      "registered": false
+    },
+    {
+      "path": "herds[0].detail.flock.enablingTool",
+      "value": "manage_poultry action=register",
+      "registered": false
+    },
+    {
+      "path": "poultryNextActions[0].enablingTool",
+      "value": "manage_poultry action=register",
+      "registered": false
+    },
+    {
+      "path": "alerts[13].enablingTool",
+      "value": "manage_poultry action=register",
+      "registered": false
+    }
+  ],
+  "sliceToolHint": {
+    "readiness": true,
+    "pendingInputs": false,
+    "cashFlow": false,
+    "domains": false,
+    "workOrders": false,
+    "alerts": true,
+    "deadlines": true,
+    "fields": true,
+    "herds": true,
+    "opportunities": true,
+    "storage": true,
+    "capacity": false,
+    "finance": false,
+    "notices": false,
+    "v6": true
+  },
+  "sampleHints": [
+    {
+      "path": "opportunities[0].enablingTool",
+      "value": "send_to_processing",
+      "registered": true
+    },
+    {
+      "path": "opportunities[1].enablingTool",
+      "value": "manage_poultry",
+      "registered": true
+    },
+    {
+      "path": "opportunities[2].enablingTool",
+      "value": "plant_field",
+      "registered": true
+    },
+    {
+      "path": "opportunities[3].enablingTool",
+      "value": "send_to_processing",
+      "registered": true
+    },
+    {
+      "path": "opportunities[4].enablingTool",
+      "value": "manage_livestock",
+      "registered": true
+    },
+    {
+      "path": "opportunities[5].enablingTool",
+      "value": "schedule_health_programme",
+      "registered": true
+    },
+    {
+      "path": "opportunities[6].enablingTool",
+      "value": "buy_livestock",
+      "registered": true
+    },
+    {
+      "path": "opportunities[7].enablingTool",
+      "value": "buy_ppe",
+      "registered": true
+    },
+    {
+      "path": "sales.saleableLots[0].enablingTool",
+      "value": "sell_spot",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.structures[0].enablingTool",
+      "value": "get_structure_status",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.structures[1].enablingTool",
+      "value": "get_structure_status",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.structures[2].enablingTool",
+      "value": "get_structure_status",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.structures[3].enablingTool",
+      "value": "get_structure_status",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.machines[0].enablingTool",
+      "value": "sell_machine",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.machines[1].enablingTool",
+      "value": "sell_machine",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.machines[2].enablingTool",
+      "value": "sell_machine",
+      "registered": true
+    },
+    {
+      "path": "sales.assetSales.machines[3].enablingTool",
+      "value": "sell_machine",
+      "registered": true
+    },
+    {
+      "path": "sales.elevator.enablingTool",
+      "value": "get_elevator_slots",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[0].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[1].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[2].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[3].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[4].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.structures[5].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    },
+    {
+      "path": "storage.lots[0].enablingTool",
+      "value": "store_grain",
+      "registered": true
+    }
+  ]
+}

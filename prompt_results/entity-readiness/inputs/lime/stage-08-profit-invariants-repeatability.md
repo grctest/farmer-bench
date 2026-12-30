@@ -1,69 +1,80 @@
-# Stage 8 — Profit, invariants and repeatability (`lime`)
+# Stage 08 — Profit, invariants and repeatability
 
-**Result: not verifiable** (technical support **source-verified**, economics **not
-established**). No runtime probe, no test command.
+## Scope
 
-## Gate table
+Reconcile a fixed-seed year for `lime` through purchase and application cost
+against the yield/quality gained, repeat a second season to prove state
+persistence and `assertStateInvariants` holds, and report technical support and
+economics separately.
 
-| Gate | Verdict | Basis |
+## Fixed-seed scenario definition (not yet executed)
+
+- Seed `lime-audit-2026`; default ruleset; canonical opening farm `F-001`
+  (40 ac, pH 6.5); horizon 365 days / 1,460 phase ticks.
+- Opening state has **no lime inventory** and **no lime spreader** (see
+  `src/farmbench/engine/scenario.ts#INVENTORY` and the catalog
+  `starting_fleet`), so a full loop needs `buy_machine` (and kit) plus
+  `order_input`.
+- pH 6.5 is inside `[6,7]`; lime has no opening yield benefit. To make lime
+  consequential within one year the scenario must acidify first:
+  `src/farmbench/engine/soil.ts#acidificationPhDelta` = `min(0.5, lb N/ac ×
+  0.0015)` applied by `applyFieldOperationCompletion` for synthetic N. Dropping
+  from 6.5 to < 6.0 takes ≈ 334 lb N/ac of acidifying N (two ~200 lb N/ac
+  passes), which is reachable in one season.
+
+## Source-derived cost reconciliation
+
+| Line | Arithmetic | Evidence class |
 |---|---|---|
-| Exposed | pass | Purchase and application tools are exposed (Stages 2–3). |
-| Reachable | pass | No hidden prerequisite beyond delivered inventory, kitted spreader, sub-ceiling pH, cash. |
-| Executed | pass | Handlers, scheduler and Night settlement are source-live. |
-| Effective | pass (technical) | pH, inventory, cash, ledger and NAV change through persisted state. |
-| Observable/recoverable | pass | Status tools, notices, enabling tools and specific rejection codes. |
-| Settled/durable | pass (technical) | `runTick` runs `assertSummaryInvariants` always and `assertStateInvariants` by default (`tick.ts:105-119`); postings are once-keyed. |
-| Repeatable/economical | not probed | No fixed-seed 365-day lime-vs-control run and no lime payback lens; source-only arithmetic cannot prove success. |
+| Purchase | 3,500 ¢/t (`soil_amendment.json#lime`) × tons | source-verified |
+| Capitalisation | `order_input` debits `prepaid_expenses`; delivery debits `inventory`; completion debits `fertilizer` and credits `inventory` at consumed value — one expense recognition | source-verified |
+| Cost to reach full `phQualityFactor` from pH 5.5 | 0.77 t/ac × $35 = **$26.92/ac** | source-verified arithmetic |
+| Cost to neutral 6.8 from pH 5.5 at saturation | 2 t/ac × $35 = **$70.00/ac** | source-verified arithmetic |
+| Cost of default advisory (pH 5.5) | 4.81 t/ac × $35 = **$168.35/ac** | source-verified arithmetic |
+| Yield/quality gain | `phQualityFactor` 0.85 → 1.0 at pH 6.0 (17.6% relative on the nutrient-quality input); this multiplies `cumulativeQuality` and harvest yield, but exact $ depends on crop, weather, other quality categories | source-verified mechanism; economics **not runtime-probed** |
+| Over-application above 2 t/ac | zero additional pH response; pure extra cost | source-verified |
+| Stale lime | 0.97 grading factor after 274 days without re-test | source-verified |
 
-## Evidence matrix
+**Economic result**: source-derived arithmetic shows lime can pay at the
+optimal-band rate but the default advisory can turn it unprofitable by
+over-recommending. This is a **source-verified economic defect** (L-02), not a
+runtime profit measurement.
 
-| Material claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Cash/inventory post once across purchase | `input-market.ts#placeInputOrder:921-975` and `#deliverDueInputOrders:1078-1116` (balanced pairs, lot-id uniqueness throw) | source-verified | confirmed |
-| Application posts once per work order | `crop-operations.ts#applyLimeWorkOrder:753-772` (debit `fertilizer` = credit `inventory`); `crop-completion.ts:1763-1764` | source-verified | confirmed |
-| Ledger at-most-once helper | `engine/ledger.ts#postLedgerEntry:150` | source-verified | confirmed |
-| NAV includes inventory and prepaid exactly once | `scoring.ts#collectRawSums:771-775`, `:812-814`; `scoreFarmRun:1291`, `computeNav:1032`, `forcedLiquidationNav` | source-verified | confirmed |
-| Invariants hold across a tick | `tick.ts#runTick:83-120` calls `assertSummaryInvariants` then `assertStateInvariants`; `state/invariants.ts#assertStateInvariants:127` covers lime effect/order shape | source-verified | confirmed |
-| Lime status/clock persists across year boundary | `foundation-seams.ts#LimeIncorporationState:213-218`; `soil-grading.ts#limeStaleStatus:432-494` uses `yearIndex` | source-verified | confirmed |
-| Second season path is structurally supported | reservations released by terminal orders (`registry-work-orders.ts#reservedInventoryQuantity:389-407`); work-order ids sequence-based | source-verified | confirmed |
-| Editable-tech economics not evidenced | `runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` — no lime lens; `docs/reference/scripted-year-baseline.json` carries no lime counterfactual | source-verified / committed-artifact | finding L-6 |
-| Opening pH gives no immediate sufficiency headroom | `engine/scenario.ts:109` `ph: 6.5`; `soil.ts#phQualityFactor:754-763` returns 1 for `[6,7]`; `LIME_NEUTRAL_PH = 6.8` | source-verified | economic caveat |
-| Stale rule cannot fully mature in one horizon | `soil-grading.ts#LIME_STALE_SEASONS:386` =3, `#LIME_STALE_DAYS:388` =1095; within-horizon window `#LIME_STALE_DAYS_WITHIN_HORIZON:397` =274; `paybackBeyondHorizon` at `:447-453` | source-verified | confirmed |
+## Invariants and durability
 
-## Complete trace
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs after
+  each tick (`src/farmbench/engine/tick.ts#runTick`). Lime-specific checks:
+  - `field.lime.status ∈ LIME_STATUSES`, optional applied date validity,
+    `spreaderId` bounded (`src/farmbench/engine/state/invariants-foundation.ts`);
+  - `lime_soil` work orders require `tonsPerAcre > 0` and integer
+    `hopperLoads >= 1`;
+  - work-order operation/effect consistency (`lime_soil` only on `fertilize`).
+- `applyLimeWorkOrder` consumes exactly `tonsPerAcre × order.acres`; an
+  underflow would throw a `TypeError` (harness fault), prevented in normal flow
+  by the reservation check in `createLimeWorkOrder`.
+- Persistence across a year boundary: `field.lime.appliedYearIndex` /
+  `appliedDay` are absolute ordinals; `limeStaleStatus` compares absolute days
+  (`appliedYear*365 + appliedDay`), and the soil pH is a persisted field value.
+  A second year therefore inherits pH and lime status without caller state.
+- Inventory/NAV: `src/farmbench/engine/scoring.ts` includes `state.inventory`
+  in the harvest/NAV valuation and `scoreFarmRun` breakdown; the lime lot is
+  cleared when consumed and expensed, so NAV cannot double count it.
+- A second season of the same operations is expected to work from the persisted
+  state, but no second-season run was executed.
 
-- **Public tool/action & schema:** purchase `order_input`, application `apply_lime`,
-  optional `variable_rate_apply`, reads `get_nav_breakdown`/`get_observation`.
-- **Registration / availability:** per Stages 2–3.
-- **Handler / engine mutation / scheduler:** per Stages 2–4; all mutation settles through
-  `crop-completion.ts` / `input-market.ts` and the finance Night composer.
-- **Persisted state & invariants:** `runTick` (above); `assertStateInvariants` called by
-  tick and production verifiers; `assertNavBreakdownReconciles` in scoring.
-- **Observation/alert:** `get_nav_breakdown`, seasonal recap, lime staleness advisory.
-- **Ledger/NAV settlement:** balanced postings; `environmentalQualityBreakdown` includes
-  soil-quality and lime-staleness drag; `terminalSettlementPosting` only on forced basis.
-- **Evidence class:** source-verified for all structural claims; committed-artifact for
-  the published baseline schema/seed set; **no runtime-probed claim**.
+## Technical support vs economics
 
-## Reconciliation arithmetic (source-derived, not a proof of runtime success)
+- **Technical support**: loop is wired end to end in source (buy → deliver →
+  book → activate → complete → soil/ledger → observation → invariants) with the
+  defects listed in [findings-and-fixes.md](findings-and-fixes.md)
+  (L-01, L-02, L-03, L-04, L-05, L-07).
+- **Economics**: not runtime-evidenced; source arithmetic indicates the default
+  advisory over-applies by 2.4–6.2× and can destroy the lime margin.
 
-- Catalog lime price: 3,500 cents/`t` (`soil_amendment.json#lime`).
-- A 2 t/ac pass on a 40-acre field = 80 t = 280,000 cents (2,800 USD) at list, subject
-  to supplier standing/shock price multipliers (`input-market.ts:800-813`).
-- pH response: `applyLime` shift `min(1, 2/2) = 1`, so an acidic field moves to 6.8 and
-  `phQualityFactor` moves from as low as 0.7 (pH 5) to 1.0.
-- At the canonical opening pH 6.5, `phQualityFactor` is already 1: zero immediate
-  sufficiency gain, so a fresh lime purchase cannot be justified by pH alone on the
-  opening state. Seasonal acidification can change this, but the delta and its price
-  were not re-probed.
-- No lime payback lens or fixed-seed lime counterfactual exists in the committed
-  artifacts, so **entity profitability is not established** — neither generic reference
-  profitability nor one seed is claimed for lime.
+## Status
 
-## Notes / open items
-
-- **L-6 (Low):** economics not evidenced; add a lime-payback lens/counterfactual if the
-  entity is to be declared economically viable.
-- **L-10 (Low):** the within-horizon staleness constant is 274 days in source, not the
-  `round(1.5×365)` value stated in `lat.md/crops.md:19`; the doc should be corrected
-  (no source change needed).
+- Invariants and persistence: present (`source-verified`).
+- Fixed-seed 365-day terminal run and second season: **not executed** (no
+  dispatcher probe authorization).
+- Outcome: **not verifiable at runtime; partially functional in source**.
+- Runtime probe: not performed.

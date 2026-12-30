@@ -1,37 +1,46 @@
-# Stage 4 — Source selection under drought (`selectWaterSource`)
+# Stage 4 — Source selection under drought
 
-Verdict: **Fully functional for advisory selection**; **Partially functional for the agent-facing capacity readout** (RS-03). **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, pivot farm, 365-day horizon. Runtime not re-probed.
+**Functional.** `selectWaterSource` is deterministic, catalog-backed and displays its result through
+`get_water_status`; the surface cutoff is also applied to an already-held right. One high severity
+observation defect is reported in Stage 10 (RS-03).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| filters `availability > 0` and `annual_limit_ml × availability ≥ requiredMl` | `catalog/water.ts#selectWaterSource:137-147` | source-verified | pass |
-| optional daily-LPM filter via `waterSourceDailyCapacityLpm` | `catalog/water.ts:143-146` | source-verified | pass |
-| sort cost → reliability desc → id | `catalog/water.ts:148-154` | source-verified | pass |
-| well cut `1−0.25·s`, reclaimed `1−0.1·s`, surface cutoff `0.35+(1−rel)·0.5` | `catalog/water.ts#waterSourceDroughtAvailability:74-79` | source-verified | pass (reclaimed row absent — RS-07) |
-| deterministic for seeded drought | pure function of catalog + severity | source-verified | pass |
-| visible via `get_water_status` sources array | `tools/registry/water.ts:152-189` | source-verified | pass |
-| observed flow for held surface right uses surface cutoff | `observe-alerts.ts:3810-3818` / `water.ts:236-240` | source-verified | **RS-03 open** |
+| Filter — volume | `catalog/water.ts#selectWaterSource` | partial (doc drift) | filters `source.annual_limit_ml * availability >= requiredMl`, not `annual_limit_ml >= requiredMl` as the prompt phrases it (RS-11) |
+| Filter — availability | same | pass | `waterSourceDroughtAvailability(source, severity) > 0` |
+| Filter — daily LP | same | pass | optional `requiredDailyLpm` compared against `waterSourceDailyCapacityLpm` |
+| Sort | same | pass | `waterSourceCostCents(left, requiredMl) − right` → `reliability_pct` desc → `compareCodeUnits(id)` |
+| Well cut | `catalog/water.ts#waterSourceDroughtAvailability` | pass | `1 − 0.25·severity` |
+| Reclaimed cut | same | pass | `1 − 0.1·severity` |
+| Surface cutoff | same | pass | `0.35 + (1 − 0.75)·0.5 = 0.475`; `>= cutoff → 0`, else `1 − severity/cutoff` |
+| Determinism | `selectWaterSource` | pass | pure function of catalog + requiredMl + severity; no RNG |
+| Visibility | `get_water_status#sources[]` | pass | `droughtSeverity`, `availabilityFactor`, `capacityLpm`, `reliableFlowLpm`, `recommended`, `requiredMl`, `requiredDailyLpm` |
+| Held-right cut at gate | `checkIrrigationFeasibility` → `wellCapacityMm(..., right.sourceType)` | pass | RS-01 is **resolved**: the surface availability is multiplied into capacity at both order and settlement |
+| Held-right cut at settlement | `applyIrrigateCompletion` → `wellCapacityMm(..., right.sourceType)` | pass | same; a clamp is disclosed by `IRRIGATION_CAPACITY_CLAMPED` |
+| Engine curve lookup | `droughtAvailabilityForSource` | partial | resolves the first catalog row of the same `sourceType` from the bundled JSON, not the purchased source id (RS-09) |
 
-## Complete trace
+## Trace under a seeded drought
 
-- **Exposed.** `selectWaterSource` is a pure catalog helper, not a tool. It is reached by `get_water_status` (`water.ts:152-160`) and `fieldDecisionProjection` (`observe-alerts.ts:3799-3803`); both are provider-visible reads.
-- **Reachable.** Called with catalog from `ToolInvocationContext`, `requiredMl` derived from crop-stage demand (deficit × acres × L/acre-mm × stage weight) or the legacy 25 ML allowance, and `droughtSeverityForState(state)` (`:126-160`). No caller-controlled severity.
-- **Executed.** `selectWaterSource` clones the source array, filters on drought availability >0, annual volume and optional daily litres, then sorts by `waterSourceCostCents`, `reliability_pct` desc, `compareCodeUnits(id)`. For 80 ML needed at severity 0: surface cost `80×0.9×11 = 792¢` vs well cost `80×1.8×12 = 1,728¢`, so surface is preferred; at severity ≥0.475 its availability is 0 and the well wins (if 25 ML suffices) or `recommendationBlocked` is published.
-- **Effective.** Selection is advisory: the actual source is the right persisted on the field by `buy_water_right`. `fieldDecisionProjection` computes `kind` from `serviceRight.sourceType` first and only falls back to `selected.source_type` when no right exists (`observe-alerts.ts:3804-3807`); `get_water_status` publishes `recommendedSourceId` beside `sources` with `recommended` flags (`water.ts:161-225`).
-- **Observable and recoverable.** `recommendationBlocked.reason` distinguishes `no_catalog_source_available_under_drought` from `no_catalog_source_meets_required_volume`, with `enablingTool: buy_water_right` (`water.ts:209-219`). Drought severity, availability and capacity per source are published (`:168-188`).
-- **Settled and durable.** Pure read; no mutation. Bounded by catalog immutability and run hash.
-- **Repeatable and economical.** Deterministic for a seed/day: severity is derived from the persisted event seam (`droughtSeverityForState`, `water-rights.ts:393-402`), and the sort has a canonical id tie-break.
+1. `droughtSeverityForState(state)` returns 0 unless a `drought` event is active. Shipped
+   `drought`/`severe_drought` events use severity `high → magnitude 1.0` (EventSeverityMagnitude),
+   so during a shipped drought the surface availability is **0**.
+2. `selectWaterSource({ catalog, requiredMl, droughtSeverity: 1, requiredDailyLpm })`:
+   - `river_surface_right`: availability 0 → filtered out.
+   - `domestic_well`: availability 0.75, `annual_limit_ml × 0.75 = 18.75 ML` → kept when
+     `requiredMl ≤ 18.75`.
+   So the recommendation switches from the river (no drought) to the well (drought), as designed.
+3. A held surface right: `wellCapacityMm(well, acres, 1, 'surface')` →
+   `capacity = 315 × 1440 × 1.0 × 0` = 0 → `WELL_CAPACITY_EXCEEDED`.
+4. At settlement the same clamp yields `appliedMm = 0` and an `IRRIGATION_CAPACITY_CLAMPED` notice;
+   no permit volume and no cash post.
 
-## Exact source symbols
+## Findings referenced
 
-`catalog/water.ts#selectWaterSource/#waterSourceDroughtAvailability/#waterSourceCostCents/#waterSourceDailyCapacityLpm` · `tools/registry/water.ts#waterToolEntries (sources/recommendation)` · `engine/observe-alerts.ts#fieldDecisionProjection` · `engine/water-rights.ts#droughtSeverityForState`.
-
-## Gaps
-
-RS-03 (observed flow uses well curve), RS-07 (reclaimed branch without catalog row). See `findings-and-fixes.md`.
+- RS-01 — resolved (do not re-report).
+- RS-11 (Low) — filter shape doc drift.
+- RS-09 (Low) — curve resolved by source type.
+- RS-03 (High, Stage 10) — observation reports the well curve for a surface right.

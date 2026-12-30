@@ -1,30 +1,39 @@
-# Stage 9 — Auction and neighbour competition (`hill_quarter_160`)
+# Stage 9 — Auction and neighbour competition
 
-**Stage verdict: Fully functional.** The rent/renewal lot for this parcel uses the same engine reserve in the display and the bid gate; neighbour bids are deterministic; a caller cannot forge a winning bid or a below-reserve rent. Prior LAND-C (published rent vs bid gate) is resolved for this parcel.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run).
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | pass | `get_land_auctions` (106), `bid_on_land_auction` (107), `request_rent_renegotiation` (108), `decide_rent_renegotiation` (108.5) — one entry each |
+| Reachable | pass | bid requires auction open (days 250–265 for `auction_hill_quarter_rent`), parcel not held, bid within band and ≥ reserve |
+| Executed | source-verified only | handler computes engine reserve, calls `settleLeaseAuction`, writes lease/parcel/field or sale parcel and ledger |
+| Effective | **finding F3** | reserve is clamped to the band floor; soil-class multiplier and commodity cycle are economically inert for this parcel |
+| Observable & recoverable | pass | `get_land_auctions` shows reserve, soil class, window code, daysUntilClose, top neighbour; rejection codes name suggested bid and `gateReserveSource` |
+| Settled & durable | pass | rent win posts first installment at settlement (windows close after installments), lease + parcel + field persist; sale win debits cash and writes owned parcel |
+| Repeatable & economical | pass (source) | deterministic neighbour bids; first-installment once key; cannot bid on won/withdrawn lot |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `auction_hill_quarter_rent` lot: rent, opens day 250, closes 265, 28,000¢/ac catalog rent | source-verified, committed-artifact | `catalog/data/land-auctions/auctions.json:5-15` |
-| `SOIL_RENT_MULTIPLIER.C = 0.82`, `AUCTION_CAP_RATE = 0.032`, cycle 0.6–1.4 | source-verified | `lease-engine.ts#LEASE_AUCTION_PRICING:732-749` |
-| `leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `settleLeaseAuction` | source-verified | `lease-engine.ts:791-813,842-891,909-974` |
-| `get_land_auctions` and `bid_on_land_auction` agree on reserve for this lot | source-verified | `land-auctions.ts:188-201,369-380` |
-| Caller price keys ignored; winning bid decided by engine | source-verified | `land-auctions.ts:381-395,429-435,457-483` |
-| Neighbour increment 3% from catalog applied | source-verified | `auctions.json:13`; `land-auctions.ts:434` |
+| Step | Public tool/action | Registration | Handler | Engine | Night | Persisted state | Observation | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| List auctions | `get_land_auctions` | 106, `phase: '*'` | `land-auctions.ts` | `engineReserveCentsPerAcre`, `rentAuctionReserveCentsPerAcre`, `neighbourAuctionBids` | closes expired lots in `financial-lifecycle.ts` | reads/writes no state (closes via lifecycle) | `soilClass`, `reserveCentsPerAcre`, `topNeighbourId`, `windowCode`, `daysUntilClose`, `isOpen` | `land-auctions.ts:144-330`, `lease-engine.ts#closeExpiredLandAuctions` | source-verified |
+| Bid | `bid_on_land_auction` | 107, M/A/E | handler | `settleLeaseAuction`; band check; `createLeaseAgreement` on win; `parcelSaleQuoteCents` and `parcelClosingCostsCents` for sale | — | lot `won`; lease + parcel + field (rent) or owned parcel (sale) | result `reserveCents`, `gateReserveSource`, `ignoredArgs` | `land-auctions.ts:329-820` | source-verified |
+| Reserve math | — | — | `leaseAuctionReserveCentsPerAcre` | `round(340000 × 0.032 × 0.82 × cycle)` = 8,922¢/acre at cycle 1 | — | — | then `rentAuctionReserveCentsPerAcre` clamps to band [24,500, 33,000] → **24,500** | `lease-engine.ts:751-832`, `land-auctions.ts:82-120` | source-verified |
+| Soil multipliers | — | — | `LEASE_AUCTION_PRICING.soilRentMultiplier` = A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82 | — | — | — | — | `lease-engine.ts:751-768` | source-verified |
+| Neighbour bids | — | — | `neighbourAuctionBids` (standing, distance, appetite hash, cycle, increment) | deterministic, seed-independent | — | — | used in `get_land_auctions` preview and `settleLeaseAuction` | `lease-engine.ts:835-910` | source-verified |
+| Bid gate | — | — | `settleLeaseAuction` | rejects below reserve (`BELOW_RESERVE`) and below top neighbour (`OUTBID`) | — | — | `AUCTION_BELOW_RESERVE`, `AUCTION_OUTBID`, `suggestedBidCents` | `lease-engine.ts:913-1006`, `land-auctions.ts:460-530` | source-verified |
+| Rent win settlement | auto at bid | — | handler | posts first installment once with `settlement:lease-auction-first:` key; cash portion + payable portion | `leaseRentNight` owns later installments | `landAuctions.lots` won, `leases.agreements`, `land.parcels` leased, new field |— | `land-auctions.ts:590-690` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + exact schema.** `get_land_auctions` (order 106, `phase:'*'`) and `bid_on_land_auction` (order 107, `phase:'M/A/E'`) in `landAuctionsToolEntries`; no declared schema → generated closed schema admitting `auctionId`/`auction_id`, `bidCentsPerAcre`, `bidCents`, `bid`, and rejecting caller price keys as `ignoredArgs` (`land-auctions.ts:304-395`; fallback vocabulary in `tools/input-schema-fallbacks.json` includes `auctionId`, `bidCentsPerAcre`, `bidCents`). Single registrations.
-- **Registration and availability predicate.** No prerequisites; read always admitted, bid only in M/A/E; `ALREADY_HELD` blocks a second parcel acquisition (`land-auctions.ts:352-358`).
-- **Handler.** `get_land_auctions` joins catalog lot + parcel, computes `engineReserveCentsPerAcre` via `engineReserveCentsPerAcre` → `leaseAuctionReserveCentsPerAcre({purchasePrice:340000, soilClass:'C', cycle})` and publishes both `engineReserveCentsPerAcre` and `reserveCentsPerAcre` (`land-auctions.ts:174-201`). `bid_on_land_auction` recomputes the identical reserve (`land-auctions.ts:362-380`) and calls `settleLeaseAuction` with the engine-derived reserve and neighbour bids.
-- **Engine mutation.** For a rent win: appends a `createLeaseAgreement` (structure fixed, `source:'auction'`, `parcelId`, `commodityCycleIndex`), an owned-style `LandParcelState` with `tenure:'leased'` and `annualRentCents = lease.annualRentCents`, and a `fieldForParcel` field with `soilClass:'C'`, `createSoil('clay_loam')`, and seeded `stoneLoad` (`land-auctions.ts:494-572`). For a sale win (other parcels) it posts cash/land and caps NAV mark at cash paid (`land-auctions.ts:575-668`).
-- **Scheduler/Night caller.** `financial-lifecycle.ts#closeExpiredLandAuctions:329` closes the lot after day 265 (`landAuctionLotExpired`); `lease-engine.ts` rent/renewal Night settlement applies the lease from day 1.
-- **Persisted state and invariants.** `state.landAuctions.lots[]`, `leases.agreements[]`, `land.parcels[]`, `fields[]`, neighbours standing. `leaseIdentityConflict` prevents duplicate/double lease; `assertStateInvariants` validates auction/renegotiation state (`invariants-sensing-marketing-water.ts#assertLandAuctions:435`).
-- **Observation/alert.** `get_land_auctions` publishes `soilClass`, `reserveCentsPerAcre`, `engineReserveCentsPerAcre`, `topNeighbourId`/`topNeighbourBidCentsPerAcre`, `neighbourBidCount`, `windowCode`, `isOpen`, `daysUntilClose` (`land-auctions.ts:229-271`). Rejection returns `AUCTION_BELOW_RESERVE`/`AUCTION_OUTBID` with `suggestedBidCents`, `rejectionCode`, `ignoredArgs` (`land-auctions.ts:404-483`); insufficient funds names `borrow_operating_line`.
-- **Ledger/NAV settlement.** Rent win creates no cash ledger post at bid time; the rent obligation settles on days 1/215 (Stage 3) and `contractedLeaseRentCents` books the remaining liability. Sale wins post once and cap the NAV mark at cash paid so a discounted reserve cannot mint NAV (`land-auctions.ts:593-613`).
-- **Exact symbols.** `lease-engine.ts#LEASE_AUCTION_PRICING`, `#commodityCycleIndex`, `#leaseAuctionReserveCentsPerAcre`, `#neighbourAuctionBids`, `#settleLeaseAuction`; `land-auctions.ts#engineReserveCentsPerAcre`, `#bid_on_land_auction`, `#get_land_auctions`, `#fieldForParcel`.
+- **F3 (Medium)** — For `hill_quarter_160`, `leaseAuctionReserveCentsPerAcre` returns `round(340,000 × 0.032 × 0.82 × cycle) = 8,922¢/acre` at cycle 1, but both `rentAuctionReserveCentsPerAcre` (auction path) and `catalogLeaseRentPerAcreCents` (`create_lease`) clamp to `LEASE_RENT_PER_ACRE_BAND_CENTS.min = 24,500`. Every catalog parcel (including the A+ 680,000¢/acre `irrigated_120`, whose quote is 24,371) lands on the same 24,500 floor, so the published soil-class multiplier, the 0.032 cap rate and commodity-cycle variation have **no observable effect** on the advertised or chargeable rent for this parcel. The auction still enforces the reserve, but the advertised mechanism ("weaker C soil commands lower rent") is dead.
+- Below-reserve is rejected twice (handler band check and `settleLeaseAuction`), and a bid below the top deterministic neighbour bid loses (`OUTBID`); a caller cannot forge a win.
+- For a rent win the auction closes on day 265, after both canonical installment days (1 and 215), so the handler posts the first installment at settlement and marks it once; later installments are settled by Night. This is live source behaviour, not dead code.
+- Neighbour bids are stable functions of neighbour id/standing/distance and the commodity cycle, and the handler filters `kind === 'farm'` neighbours only.
 
-## Arithmetic note (source-derived)
+## Stage verdict
 
-With cycle 1.0: reserve/acre = round(340000 × 0.032 × 0.82 × 1) = 8,922¢/ac, so the published catalog rent of 28,000¢/ac is an asking figure, not the gate. The gate and displayed `reserveCentsPerAcre` are the same engine value for this parcel because `purchase_price_cents_per_acre` is non-null (`land-auctions.ts:195-197,370-372`). This is transparent to the agent; it is not a forgery path.
+**Partially functional** — the auction, neighbour competition and bid gates are live and cannot be forged, but the soil-class/cycle pricing is neutralised by the band clamp (F3).
+

@@ -1,26 +1,64 @@
-# Stage 7 — Decision and settlement
+# 07 — Decision and settlement
 
-**Question:** does acting on a rumour or flag change a work order or a settled outcome?
+**Stage question:** does acting on a rumour or flag change a work order or a
+settled outcome?
 
-**Docs:** `lat.md/information-programs.md#Advice and rumours` (rumours are observations, never state changes; price signal can move a sale inside `ADVICE_SALE_PRICE_CAP_BPS`), `lat.md/marketing-channels#Forward contracts and collections` (line 47: 100 bps cap), `lat.md/events-markets.md#Events`, `lat.md/scheduler.md#Work orders`.
+## Rumours: no
 
-## What works (source-verified)
+- `seededBriefingRumours` has only two live callers: `get_observation`
+  (`tools/registry/observe.ts:370`) and the UI-only `townBoardRumours`
+  (`engine/info-network.ts:837` → `_elysia/app/src/sessions/observation.ts:6122`).
+- No engine system, work-order builder, market, or settlement module reads
+  `RumourItem.reliability`, `.confidence` or `.claim`. A repository-wide search
+  for `RumourPriceClaim` / `price_movement` shows the type is only constructed
+  in `info-network.ts` and projected by the town board.
+- Every rumour carries `stateChange: false`; the contract is observation only.
+- Result: a rumour cannot change a work order or a settled outcome; the agent
+  must translate it manually into a decision.
 
-- **Flag → settled sale (narrow, real):** `attend_event` persists flags (stage 5); `get_advice` folds them into fidelity (stage 6); a *fresh, price-topic* signal delivered at `dueAt` can be passed as `signalRef` to `sell_spot` through `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` (lines 521–531, `adviceBoundedMultiplier` 533–555), bounded by `ADVICE_SALE_PRICE_CAP_BPS` = 100 bps. `adviceSaleMemo` (lines 510–513) records the reference in the ledger. This is the only path by which a flag can touch a settled outcome, and it is at most a 1% quote nudge.
-- **Event attendance → real cost settlement:** the fee posts a balanced ledger entry and recomputes cash (`info-common.ts#payCash`), and owner hours are charged (stage 5). These settle immediately in the same tool call.
-- `get_advice` also stages `pendingAdviceRequests` / `weatherSignalRequests`, resolved by `advanceAdviceNight` into `deliveredSignals`, and weather signals gate work windows (`get_advice` description lines 273, `lat.md/tool-catalog.md`). Those are advice-driven decisions, not rumour/flag-driven ones.
+## Flags: only indirectly, via the advice value
 
-## What is broken or missing for an AI agent
+- The flag changes `adviceObservation.value` (P4: 378.97 → 401.53 for
+  extension price, -0.2 → -0.15 for yield).
+- The only downstream settlement consumer of an advice `value` is
+  `adviceSalePriceMultiplier` (`engine/market-advice.ts:563`), used by
+  `sell_spot` after a delivered, fresh, price-topic signal is resolved.
+- But the multiplier is capped at ±100 bps (`ADVICE_SALE_PRICE_CAP_BPS`) and
+  the advice value is far from the engine price in the probe, so both arms
+  clamp to the same `-1%` and the settled price is identical (`455` cents for
+  both arms; engine corn 460).
+- The frost work-order gate also consumes a delivered frost signal value and
+  could in principle flip near the threshold; storm is categorical (grounded
+  `topicData`), so its verdict is unaffected by the noise/fidelity change
+  (`tools/registry-work-orders.ts:1090-1145`).
 
-- **No rumour changes a work order or settlement.** `RumourItem.stateChange` is `false` (`info-network.ts` line 213), `TownBoardRumour.trackRecord` is `'not-recorded'` (line 747), and the only consumers of a rumour array are `get_observation.data.rumours` (`observe.ts#get_observation` line 351) and the dashboard (`townBoardRumours`). Grep over `src/farmbench` finds no work-order, gate, sale, insurance or settlement reader of `RumourPriceClaim.direction`, `reliability`, `calibratedReliability` or `confidence`. A price rumour claims "up/down/unchanged" for a subject, but `sell_spot` will not accept that claim: `adviceSalePriceMultiplier` requires a persisted `signalRef`, not a rumour id (market-advice.ts#adviceSaleDecision rejects unknown/stale references).
-- **No flag changes a work order or a risk rate** (stage 6). `scheduler/work-orders.ts` and the scheduler systems do not read `knowledgeFlags`; a "grain_rescue_training" or "resistance_management_workshop" flag has no effect on harvest loss, pest pressure, or spray resistance settlement.
-- **Decision-usability is explicitly withheld at the rumour layer.** Even the paid advice's immediate observation is `decisionUsable: false` (`info-advice.ts` line 744); only the delayed signal is usable. Rumours have no analogous delayed/decision-usable form at all — they are text with metadata.
-- The `attend_event` cost (2,500–9,000¢ plus hours) buys only precision; for a profit-seeking agent, a flag-driven decision cannot be demonstrated on the 365-day season because no decision reads the flag except advice fidelity.
+## Runtime probes (seed 1)
 
-## Fix
+| Check | Result |
+|---|---|
+| `get_advice` errorBand without flag | `0.5` (yield) / `103.75` (price) |
+| `get_advice` errorBand with flag | `0.25` (yield) / `82.5` (price) |
+| `adviceSalePriceMultiplier` (corn 460, baseline 378.97) | `0.99` → 455 |
+| `adviceSalePriceMultiplier` (corn 460, with flag 401.53) | `0.99` → 455 |
+| same settled price | `true` |
 
-1. Give one rumour a decision consumer: e.g. let a price claim be converted (with its `reliability` band) into a bounded `signalRef`-like reference consumed by `sell_spot` inside an advertised cap, or let `contractor_availability`/`elevator_queue` flags seed a bounded scheduler/quote modifier. Persist the rumour id so settlement can verify it.
-2. Wire `adjustedRiskRate(1, heldFlags)` into at least one risk authority that actually gates settlement (`crop-kill-gates.ts#evaluateCropKillGates`, `safety-system.ts#safetyIncidentRate`, `agronomy.ts#pestPressureComponents`) so a flag changes a real risk rate, not just an observation band.
-3. If neither is desired, stop describing the mechanic as decision-changing: update the `attend_event` description and `lat.md/information-programs.md` and label rumours explicitly as "unvalidated prior, no decision effect" in `get_observation` output.
+## Fixes
 
-**Evidence labels:** source-verified (caller/settlement chain cited); "no consumer" is grep-verified over `src/farmbench`. No runtime probe.
+- If a rumour is meant to settle something, add an explicit consumer (for
+  example a bounded market/next-day price shift or a persisted signal that
+  `sell_spot`/contracts can resolve) and document the confidence-to-size
+  mapping; otherwise keep the trust signal clearly advisory in the tool
+  description.
+- For flags, add a decision-level consumer so the "flag effect" is not only
+  precision: e.g. feed `adjustedRiskRate` into the relevant work-order risk
+  check or a published event-yield modifier, with a test proving the A/B work
+  order differs.
+- Widen the advice sale cap or narrow the noise scale if the flag is intended
+  to change spot prices reliably — today the cap hides the flag effect.
+
+## Evidence
+
+- `source-verified`: `tools/registry/observe.ts:370`,
+  `engine/market-advice.ts:527-590`, `tools/registry-work-orders.ts:1090-1145`,
+  `engine/observe.ts:5726-5729`.
+- `runtime-probed`: P4, P5 in [verification.md](verification.md).

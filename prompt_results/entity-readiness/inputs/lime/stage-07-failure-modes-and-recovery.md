@@ -1,70 +1,59 @@
-# Stage 7 — Failure modes and recovery (`lime`)
+# Stage 07 — Failure modes and recovery
 
-**Result: fully functional.** Evidence class: **source-verified**. No runtime probe.
-The prior L-8 defect (unregistered `LIME_AGRONOMIC_WINDOW_CLOSED`) is **resolved** in
-current source.
+## Scope
 
-## Gate table
+Enumerate insufficient inventory or cash, out-of-window application, wrong crop
+or unit, caller-forged rate and duplicate application, and verify each rejection
+is specific, non-destructive and recoverable.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | All lime rejection codes are registered; `apply_lime` schema admits the aliases that trigger each guard. |
-| Reachable | pass | Each refusal returns with the original `state` and a specific code/reason/enabling tool. |
-| Executed | pass | Dispatcher `requireToolResultCode` no longer throws for the agronomic-window code; `toolStatusForCode` classifies it as `rejected`. |
-| Effective | pass | Refusals are non-destructive: no ledger, inventory or work-order mutation on the failing path. |
-| Observable/recoverable | pass | `LIME_SPREADER_REQUIRED` names `buy_machine`/`configure_machine`; window refusal reports pH and ceiling; inventory refusal reports requested/reserved/available. |
-| Settled/durable | pass | Failed/rejected calls do not enter `state.workOrders`; `reservedInventoryQuantity` ignores `complete|cancelled|failed` orders and releases reservations. |
-| Repeatable/economical | pass (technical) | Retry after buying/fitting a spreader, delivering lime, or lowering pH succeeds; no harness-fault classification. |
+## Failure-mode matrix
 
-## Evidence matrix
+| Failure | Tool / code | Non-destructive? | Recovery path | Evidence class |
+|---|---|---|---|---|
+| Insufficient lime inventory | `apply_lime` → `INSUFFICIENT_INVENTORY` with `{productId, requestedTons, reservedTons, availableTons}` | yes, returns original state | `order_input` for `lime` (1-day lead) | source-verified |
+| Insufficient cash | `order_input` → `INSUFFICIENT_FUNDS` `{requiredCents, availableCents}` (or `COD_REQUIRED`) | yes | borrow operating line / sell | source-verified |
+| pH at/above ceiling | `apply_lime` → `LIME_AGRONOMIC_WINDOW_CLOSED` `{fieldId, ph, ceilingPh}` — code registered in `tool-codes.ts` | yes | no action needed (field is in band) | source-verified |
+| Weather / trafficability | `createOperationWorkOrder` → `TRAFFICABILITY` / `LIGHTNING_WINDOW` / `SMOKE_RESTRICTED` with `enablingTool` | yes | wait / `manage_work_windows` / `install_tile` | source-verified |
+| Missing or un-kitted spreader | `LIME_SPREADER_REQUIRED` with `enablingTool: buy_machine | configure_machine` | yes at creation | buy `lime_capable_spreader`, fit `lime_spreader_kit` | source-verified |
+| Wrong product / unit | `apply_lime` → `VALIDATION_ERROR` requiring soil-amendment priced per ton | yes | pass `productId: 'lime'`; wrong unit rejected | source-verified |
+| Rate out of bounds | `apply_lime` → `VALIDATION_ERROR` "rate must be within (0, 10] t/ac" | yes | pass a valid rate | source-verified |
+| Unknown field / zone | `UNKNOWN_FIELD`, `UNKNOWN_ZONE` | yes | use persisted ids | source-verified |
+| VRA duplicate zone | `variable_rate_apply` → `DUPLICATE_ZONE` | batch is validated before mutation | one entry per zone | source-verified |
+| VRA pending soil grid | `SOIL_TEST_PENDING` with `enablingTool: get_soil_status` | yes | wait for result | source-verified |
+| Duplicate application | Second `apply_lime` creates a second order | state unchanged on rejection; duplicate accepted | none (see below) | source-verified |
+| Caller-forged rate | Manual rate is caller-chosen but bounded; VRA derives rate from zone pH and discards caller rate | yes | use correct rate or VRA | source-verified |
+| Caller-forged price | `order_input` never reads a caller price | yes (but not echoed — L-09) | — | source-verified |
+| Capability refusal after activation attempt | `IMPLEMENT_INCOMPATIBLE` — **order remains persisted and reserves inventory** | **no** — see L-05 | configure machine and activate, or cancel order manually | source-verified |
+| Inventory underflow at completion | `applyLimeWorkOrder` throws `TypeError` if reserved quantity is missing | harness error if reservation is bypassed | prevented by `INSUFFICIENT_INVENTORY` reservation | source-verified |
 
-| Failure mode | Exact code / source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Insufficient inventory | `INSUFFICIENT_INVENTORY` at `registry-work-order-lime.ts:110-116`, with `requestedTons`, `reservedTons`, `availableTons`; registered `tool-codes.ts:264,743` | source-verified | specific, non-destructive, recoverable via `order_input` |
-| Insufficient cash | purchase `INSUFFICIENT_FUNDS` at `input-market.ts:840-849`; COD variant `COD_REQUIRED` at `inputs.ts:419-428` | source-verified | specific, posts nothing |
-| Out-of-window (pH ≥ 7) | `LIME_AGRONOMIC_WINDOW_CLOSED` at `registry-work-order-lime.ts:173-179`; registered at `tool-codes.ts:670` and in `DOMAIN_REJECTION_CODES` at `:909` | source-verified | L-8 resolved: `rejected`, not `HARNESS_ERROR` |
-| Wrong spreader / missing kit | `LIME_SPREADER_REQUIRED` with `buy_machine`/`configure_machine` at `registry-work-order-lime.ts:137-172`; registered `tool-codes.ts:312` | source-verified | specific, enabling tool named |
-| Wrong product / unit | `VALIDATION_ERROR` "liming requires a soil-amendment product priced per ton" at `registry-work-order-lime.ts:47-60` | source-verified | rejects caller-forged product/unit |
-| Caller-forged rate (VRA) | VRA delegates rate from zone pH (`registry-work-order-lime.ts:402-405`); all caller rate aliases nulled at `:427-430`; `lime:*` redirected to `apply_lime` (`observability-variable-rate.ts:159-160`) | source-verified | caller rate ignored on VRA path |
-| Caller-forged price | price keys are `REJECTED_PRICE_ARG_KEYS`, echoed in `ignoredArgs` by `dispatcher.ts#withIgnoredPriceArgs:160-184`; catalog price authoritative | source-verified | cannot override economics |
-| Duplicate application / replay | dispatcher idempotency key = `callId` + hash(name,args,phase,round) (`tools.md:21`); `createOperationWorkOrder` gives each order a unique sequence id; reservations prevent overselling stock | source-verified | same-call replay cannot double-post; distinct calls are legitimate split orders |
-| Unknown field / zone | `UNKNOWN_FIELD` (`:39-41`), `UNKNOWN_ZONE` in VRA (`:370-378`) | source-verified | specific, non-destructive |
-| Zoned soil-test pending | `SOIL_TEST_PENDING` + `enablingTool: get_soil_status` (`:380-390`) | source-verified | specific recovery path |
+## Duplicate / idempotency analysis
 
-## Complete trace
+- There is no request id or duplicate guard on `apply_lime`; a replay creates a
+  second work order (new `allocateWorkOrderId`). The shared reservation
+  (`reservedInventoryQuantity`) prevents overdraw but not duplicate spend.
+- After a successful liming the field pH is ≤ 6.8, so a second application has
+  zero pH effect but still charges inventory (`body` inventory → `fertilizer`
+  expense) and adds a sufficiency warning only (`pH >= 6.0`).
+- `variable_rate_apply` (`src/farmbench/tools/registry/observability-variable-rate.ts`)
+  does guard a batch against duplicate lime zones (`DUPLICATE_ZONE`).
 
-- **Public tool/action & schema:** `apply_lime`, `variable_rate_apply`, `order_input`,
-  `cancel_input_order`, `activate_work_order` (scheduler group).
-- **Registration / availability:** one entry each; `toolStatusForCode` (`registry-types.ts:434-452`)
-  maps registered non-harness codes to `rejected`; `envelope` calls
-  `requireToolResultCode` (`dispatcher.ts:725`) which throws only for unregistered codes.
-- **Handler:** guards execute in the order field → product → rate → zone/acres →
-  inventory+reservation → spreader → pH ceiling → booking → activation. No mutation
-  occurs before `createOperationWorkOrder`.
-- **Engine mutation:** only on success (`crop-operations.ts#applyLimeWorkOrder`);
-  settlement shortfall throws `exceeded reserved inventory` and is recorded by the
-  scheduler as `settlementFailedReason` + `CROP_SETTLEMENT_FAILED` notice rather than an
-  illegal transition — a guarded, non-minting path.
-- **Scheduler/Night caller:** `machine-capability.ts:719-...` re-checks the kitted bound
-  spreader at dispatch; `finance-night.md` "Settlement trust boundaries" documents the
-  same no-double-post discipline.
-- **Persisted state & invariants:** `state/invariants.ts:962-1033`,
-  `invariants-foundation.ts:68-72,825-837`.
-- **Observation/alert:** phase-lock rejections report `lockedUntilPhase`
-  (`tools.md:33`); enabling-tool hints normalized by `noticeEnablingTool`.
-- **Ledger/NAV settlement:** rejected purchase/booking never reaches `postLedgerEntry`;
-  cancellation posts a balanced refund; NAV unchanged on rejection.
-- **Evidence class:** source-verified. Runtime behavior not re-probed.
+## Specific non-destructive gates confirmed
 
-## Notes / open items
+- All purchase rejections return the unchanged `state` before the ledger or
+  scheduled-array mutation (`src/farmbench/engine/input-market.ts#placeInputOrder`).
+- `createLimeWorkOrder` returns unchanged state for every pre-booking refusal
+  (product, rate, zone, inventory, spreader, pH ceiling).
+- `LIME_AGRONOMIC_WINDOW_CLOSED` is registered (`tool-codes.ts` line 683 in
+  `TOOL_RESULT_CODE_LITERALS`, line 959 in `DOMAIN_REJECTION_CODES`), so the
+  dispatcher classifies it as a domain rejection, not a harness fault. This
+  re-verifies and closes the prompt's historical L-8 caveat.
 
-- **Resolved since prior audit (L-8):** the earlier report said
-  `LIME_AGRONOMIC_WINDOW_CLOSED` was unregistered and could classify as a harness
-  error. Current `tool-codes.ts` registers it in `TOOL_RESULT_CODE_LITERALS` (line 670)
-  and `DOMAIN_REJECTION_CODES` (line 909); `isKnownToolCode`/`toolStatusForCode` now
-  keep it as a retryable `rejected` outcome.
-- **Resolved since prior audit (L-2):** the earlier report said lime bookings had no
-  inventory reservation. Current `createLimeWorkOrder` calls
-  `reservedInventoryQuantity(state, effect => effect.kind === 'lime_soil' ? effect.tonsPerAcre : null)`
-  at `:107-115` and refuses oversubscription; completion consumes exactly that reserved
-  tonnage (`crop-operations.ts:702-738`).
+## Status
+
+- Most rejections are specific and non-destructive; recovery paths exist.
+- **Open defects**: L-05 (activation refusal leaves a reserving order),
+  L-01 (a valid pH 6.8–7.0 application is accepted and moves pH the wrong way),
+  duplicate spend with only advisory warning, and missing `enablingTool` on
+  `INSUFFICIENT_INVENTORY` / order cash refusals (minor).
+- Outcome: **partially functional** (`source-verified`).
+- Runtime probe: not performed.

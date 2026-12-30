@@ -1,44 +1,38 @@
-# Stage 1 — Exposed
+# Stage 1 — Identity and catalog (Exposed gate)
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible;
-exported schema admits every handler action, argument, alias and required
-alternative; no placeholder or shadow registration.
+## Scope
 
-**Stakeholder identity:** `neighbour-creek` = Cedar Creek, `kind: water_body`,
-`distance_km: 0.4`, `bearing: south`, `sensitive_crop: false`, `water_body:
-true`, `standing: 50` — `src/farmbench/catalog/data/community/neighbours.json`.
-It is loaded into state by `scenario.ts#buildStartingState` (lines 752–765)
-through `community.ts#createNeighbourState` (201–231), and its reputation key
-`neighbour:neighbour-creek` is pre-seeded by `scenario.ts` (811–815) via
-`reputation.ts#createReputationState` (518–526).
+`neighbour-creek` (neighbour creek / Cedar Creek, `water_body`) must be a real catalog id and a
+persisted state record with a 0.4 km south water body flagged `water_body: true`, exposed as a
+reputation key, with one valid registry entry per interaction tool and provider-visible schemas.
 
 ## Evidence matrix
 
-| Check | Evidence (exact source symbol / location) | Class |
+| Field | Value | Class |
 |---|---|---|
-| Catalog row exists with water body 0.4 km south, `water_body: true` | `catalog/data/community/neighbours.json`, `neighbour-creek` row | source-verified |
-| Catalog → state mapping preserves `distance_km`, `bearing`, `water_body`, `standing` | `engine/scenario.ts#buildStartingState` 752–765; `engine/community.ts#createNeighbourState` 201–231 | source-verified |
-| Reputation key `neighbour:neighbour-creek` exists at opening | `engine/scenario.ts` 811–815; `engine/reputation.ts#createReputationState`, `recordCommunityReputation` (444–458) | source-verified |
-| Standing is persisted state, not a hard-coded display name | `NeighbourState.standing` in `engine/state/types.ts`; `engine/community.ts#adjustNeighbourStanding` 550–573 | source-verified |
-| Setback identity constants | `engine/community.ts#WATER_SETBACK_NEIGHBOUR_ID` = `'neighbour-creek'` (913), `#WATER_SETBACK_MIN_DISTANCE_M` = `30` (914) | source-verified |
-| Public tools registered exactly once | `tools/registry/community.ts#communityToolEntries`: `get_reputation` (423), `get_community` (492), `trade_with_neighbour` (881), `file_complaint` (1616), `respond_to_complaint` (1772), `get_drift_risk` (1904); uniqueness asserted in `tools/registry.ts#TOOL_BY_NAME` (908–917) | source-verified |
-| Provider visibility | `tools/registry.ts#isAgentAdmitted` (962–964), `#providerVisibleTools` (968–970); none of the entries set `placeholder`/`agentSafe:false` | source-verified |
-| Schema/alias parity | `tools/registry.ts` 598 (`get_reputation` aliases), 602–607 (`file_complaint`, `respond_to_complaint` aliases); `tools/input-schema-fallbacks.ts` 63, 74, 190–191 (`trade_with_neighbour`, `get_reputation`); exported by `#exportToolSchemas` (1157+) | source-verified |
-| Phases/domain | `get_reputation`/`get_community`/`get_drift_risk` phase `'*'`, domain `community`; the three action tools phase `'M/A/E'`, domain `community` | source-verified |
+| Catalog record | `src/farmbench/catalog/data/community/neighbours.json:40-49`: `id: "neighbour-creek"`, `name: "Cedar Creek"`, `kind: "water_body"`, `distance_km: 0.4`, `bearing: "south"`, `sensitive_crop: false`, `water_body: true`, `standing: 50` | source-verified |
+| Catalog schema | `src/farmbench/catalog/schemas.ts:743,774` admits `water_body` kind and `water_body` boolean | source-verified |
+| State load | `src/farmbench/engine/scenario.ts:746-761` maps the catalog into `createNeighbourState({... waterBody: neighbour.water_body ...})` (`community.ts:229`) | source-verified |
+| Persisted standing field | `NeighbourState.standing` on `state.neighbours` (validated by `assertCommunity`, `invariants-community.ts:18-70`) | source-verified |
+| Reputation key | `createReputationState([... Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...neighbours.map(n => 'neighbour:'+n.id)])` (`scenario.ts:805-810`) → `neighbour:neighbour-creek` pre-seeded at 50 | source-verified |
+| `COUNTERPARTY` | `reputation.ts:19-46` has no neighbour entry; neighbour keys use the `neighbour:<id>` prefix built by `neighbourReputationKey` (`community.ts:1172`) and `recordCommunityReputation` (`reputation.ts:444-458`) | source-verified |
+| Reputation range | `DEFAULT_REPUTATION_SCORE = 50` (`reputation.ts:64`), `REPUTATION_MIN_SCORE..MAX = 0..100`, `reputationBand` (`reputation.ts:104-112`) `trusted ≥85 / good ≥65 / neutral ≥35 / watch ≥15 / blacklisted` | source-verified |
+| Registry entries | `get_community` (order 84, `community.ts:497`), `get_reputation` (83, `:428`), `get_drift_risk` (91, `:1950`), `trade_with_neighbour` (85, `:910`), `file_complaint` (88, `:1662`), `respond_to_complaint` (90, `:1816`) — one entry each; `TOOL_BY_NAME` throws on duplicates (`registry.ts`) | source-verified |
+| Provider visibility | none carry `placeholder: true`/`agentSafe: false`; `providerVisibleTools()` admits them (`registry.ts:1000-1008`) | source-verified |
+| Availability predicate | `availableToolsForState` (`registry.ts:1092-1130`): no `available`, no `prerequisite`, no livestock gate → admitted in their declared phases; `get_community`/`get_reputation`/`get_drift_risk` are `phase: '*'`; `trade_with_neighbour`/`file_complaint`/`respond_to_complaint` are `'M/A/E'` | source-verified |
+| Display name persistence | name/bearing/distance come from the persisted `NeighbourState` row; `WATER_SETBACK_NEIGHBOUR_ID` (`community.ts:916`) is a lookup constant only, with a fallback to any `water_body`/`waterBody` neighbour (`:931-937`) | source-verified |
 
-## Complete trace
+## Provider-facing schemas (from `input-schema-fallbacks.json` + `COMMON_TOOL_ARG_KEYS`)
 
-- **Public tool/action + exact schema:** `get_reputation(counterpartyId|counterparty_id|id)`, `get_community()`, `get_drift_risk(cropId|crop, fieldId|field_id, windMs, windDirectionDeg, bufferM)`; `file_complaint(neighbourId|neighbour_id, kind, magnitude)`, `respond_to_complaint(complaintId|complaint_id|noticeId, neighbourId|neighbour_id, kind)`.
-- **Registration/availability predicate:** single `communityToolEntries` list; `TOOL_REGISTRY` sort + `TOOL_BY_NAME` duplicate check; `isAgentAdmitted` = `placeholder !== true && agentSafe !== false`; schemas canonicalized and alias-expanded at registry construction. No `available`/`prerequisite` gates on the creek reads.
-- **Handler / engine mutation / Night caller:** identity only at this stage; readers in stage 2, writers in stage 3.
-- **Persisted state and invariants:** `assertCommunity` validates unique id, `water_body` kind, boolean `waterBody`, integer 0..100 standing (`state/invariants-community.ts#assertCommunity` 17–66); `assertReputation` validates the graph record (199–232).
-- **Observation/alert, ledger/NAV:** see stages 4–6.
-- **Evidence class:** all source-verified; no runtime probe.
+- `get_community`: no required args (`action`, common keys) — handler reads none.
+- `get_reputation`: `counterpartyId` (`counterpartyId`, `counterparty_id`, `id` via `CROSS_CUTTING_HANDLER_ARG_KEYS`) — handler reads `stringArgAny(input,'counterpartyId','counterparty_id','id')`.
+- `get_drift_risk`: `fieldId`/`field_id`, `cropId`, `crop_id`, `bufferM`/`buffer_m`, `windMs`, `windDirectionDeg`, `distanceToSensitiveM` (caller wind/distance are echoed in `ignoredArgs`).
+- `file_complaint`: `neighbourId`/`neighbour_id`, `kind`, `magnitude` (clamped 0.5–1.5).
+- `respond_to_complaint`: `complaintId`/`complaint_id`, `noticeId`/`notice_id`, `kind`, `neighbourId`/`neighbour_id`.
+- `trade_with_neighbour`: `action`, `neighbourId`, `product`/`productId`, `quantity`/`qty`.
 
-## Assessment
+## Gate result
 
-**Pass.** The stakeholder is a real, unique, provider-visible catalog id with a
-persisted state row and reputation key. One caveat is carried forward as a
-finding, not an exposure failure: querying the **bare** id `neighbour-creek`
-through `get_reputation` falls through to a fabricated neutral record instead
-of the `neighbour:neighbour-creek` row (NCR-A1, stage 5).
+**Exposed — pass.** Exactly one registration per tool, correct domain (`community`), provider-visible,
+schemas admit handler arguments and aliases, and the catalog id + `neighbour:neighbour-creek`
+reputation key exist in persisted state rather than as a hard-coded display name.

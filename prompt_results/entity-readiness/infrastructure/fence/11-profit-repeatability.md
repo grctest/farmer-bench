@@ -1,45 +1,83 @@
-# Stage 11 — Profit, invariants and repeatability
+# 11. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (no fixed-seed 365-day dispatcher run was executed; technical support and economic viability are reported separately).
+## Scope
 
-**Entity:** one `fence`. **Seed / ruleset / opening / horizon:** `fence-audit-140` / `standard` / `standard` (canonical, empty seed) / 365 days = 1,460 ticks. Source-only; no runtime probe.
+Reconcile a fixed-seed 365-day year for fence: registration, inspection and
+repair costs against the field access, storage protection, housing, power or
+theft loss it prevents. Repeat a second year to prove condition, due day and
+failure history persist and `assertStateInvariants` holds. Report technical
+support and economic viability separately.
 
-## Technical support (source-verified)
+## Verdict
 
-| Gate | Status | Evidence class | Source |
+- **Technical support: partial.** The asset, its inspection clock, failure
+  state, notices, pasture gate, theft uplift, storm/flood damage and NAV all
+  persist and are validated by `assertStateInvariants`. A second year is not
+  repeatable as designed because the overdue clock accumulates (FENCE-01), the
+  construct path is unreachable from the opening fleet (FENCE-06), and the
+  opening fence is a parallel, unlinked book (FENCE-02).
+- **Economic result: not viable (source-derived arithmetic; not re-probed).**
+  A fence costs 100,000c to register and 15,000c per repair, generates no
+  positive service (no field access, storage, housing, power or spoilage
+  protection), and reduces expected theft loss by at most ~17.5c/year. The
+  rational agent policy is to never register a fence (and to `dispose` one if
+  it exists).
+
+## Source-derived economics (seed-independent)
+
+| Line | Cents | Basis |
+|---|---:|---|
+| Registration cash out | −100,000 | `infrastructureRegistrationCostCents('fence')` (`infrastructure-service.ts` 68–80) |
+| Direct repair cash out (per failure) | −15,000 | 15% of registration in `register_infrastructure_asset` (`registry/infrastructure.ts` 238) |
+| Inspection cash | 0 | inspection handler posts nothing |
+| Theft loss with no fence | −125 expected/yr | 0.05 × 2,500c low-severity base (`events.json` theft `annual_probability:0.05`; `theftNight` 2,500c) |
+| Theft loss with a healthy fence | −125 expected/yr | exposure factor 1.0 (`theftExposureFactor`; `THEFT_UPLIFT_BY_ASSET.fence = 0.35`, factor 1.0 when healthy) |
+| Theft loss with a failed fence | −142.5 expected/yr | 1.14 exposure (0.35 × (1 − 0.6) = 0.14) × 2,500c × 0.05 |
+| **Maximum theft benefit of a fence** | **+17.5/yr** | 0.05 × 2,500c × 0.14 |
+| Pasture access benefit | 0 | `validatePastureAssignment` never requires a fence asset to exist; it only refuses when one is failed |
+| Field access / storage / housing / power | 0 | fence is not in `DRAINAGE_ASSET_KINDS`, not a structure, not bin/silo/cooler |
+
+Even before counting repair cost, the fence's maximum recurring benefit
+(~17.5c/yr) is ~5,700× smaller than the registration outlay (100,000c) and
+~857× smaller than one repair (15,000c). A failed fence also blocks pasture
+assignment, so the asset is a liability, not an investment.
+
+## Evidence matrix
+
+| Gate | Result | Evidence class | Source |
 |---|---|---|---|
-| Exposed | PASS — registration, inspection, repair and status tools are one each, provider-visible | source-verified | `infrastructureToolEntries`, `registry.ts` |
-| Reachable | PASS — no hidden prerequisites; cash/domain gates explicit | source-verified | `infrastructure.ts:142–255` |
-| Executed | PASS — synchronous handlers and a Night pass in the canonical tick | source-verified | `scheduler/index.ts:2307`, `automation.ts:556` |
-| Effective | PARTIAL — theft, NAV, pasture and notice paths are live; general field derate dead | source-verified | stages 6, 9 |
-| Observable / recoverable | PARTIAL — status tool complete; ambient watch thinner; re-failure notice gap | source-verified | stages 3, 8 |
-| Settled / durable | PASS — single capital posting, single repair posting, once-keyed theft, reconciled NAV | source-verified | `ledger.ts`, `scoring.ts` |
-| Repeatable | PASS technically — id/duplicate guards, once-per-year stamps, bounded arrays | source-verified | `addInfrastructureAsset`, `assertInfrastructureState` |
+| Registration/repair costs | pass | source-verified | 100,000c / 15,000c as above |
+| Theft benefit | pass (tiny) | source-verified | `theftExposureFactor`, `THEFT_UPLIFT_BY_ASSET.fence`, `theftNight`; `events.json` theft probability and low severity |
+| Field-access benefit | none | source-verified | `infrastructureBlocksField` excludes `fence` (`infrastructure-assets.ts` 1438–1448) |
+| Storage/housing/spoilage/power | none | source-verified | no fence consumer in `failedStorageSpoilageFactor`, `barnCapacityLossHead`, `power-system.ts` |
+| Persistence across year | pass | source-verified | `extendedSystems.infrastructure.assets`, `conditionPct`, `dueDay`, `failed*`, `lastInspected*`, notice stamps are canonical state |
+| Invariants | pass | source-verified | `assertInfrastructureState` in `assertStateInvariants` (`state/invariants.ts` 226); bounds condition/dueDay/failed pairing/ids/≤100 |
+| Second-year repeatability | **fail** | source-verified | after an on-time day-140 inspection, `infrastructureOverdueDays` = 1 the next day and 365 at the next year's day 140 (73% Night failure risk) (FENCE-01) |
+| Runtime 365-day probe | not performed | — | no operator authorization; no `runtime-probed` claim |
+| Economic viability | **negative** | source-derived arithmetic | table above |
 
-## Economic viability (not established)
+## Complete trace
 
-The published basis for one fence is **source-verified / committed-artifact**:
-- Registration: `infrastructureRegistrationCostCents('fence') = 100_000c` (`infrastructure-service.ts:69–78`), plus no caller-set price.
-- Repair: derived `max(1, round(0.15 × 100_000)) = 15_000c` (`infrastructure.ts:227`); cash-repair posts once (`infrastructure-assets.ts:1028–1047`).
-- Construct repair: no second cash charge; cost is paid through the work order's own labour/machine settlement (`registry-work-orders.ts:843–895`).
-- Failure consequence: theft loss multiplier ×1.14 while failed (conditional on baseline deterrence < 1, stage 6 note), plus NAV write-down of 15,000c while `failed` (`scoring-nav-helpers.ts:32`).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | register / inspect / repair / status / protect / dispose | source-verified |
+| Exact schema | see stages 1, 5, 7, 8, 10 | source-verified |
+| Availability predicate | all operations-phase tools always available; no certification or capacity gate | source-verified |
+| Dispatcher | `invokeTool` -> normalize -> validate -> handler | source-verified |
+| Handler | `registry/infrastructure.ts` | source-verified |
+| Engine mutation | `addInfrastructureAsset`, `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `applyStructureWeatherDamage`, `applyFloodAssetExposure` | source-verified |
+| Scheduler/Night caller | `createSchedulerSystem` -> `runNightAutomations` -> `advanceInfrastructureNight`; `events` system for storm/flood; `runTick` for invariant check | source-verified |
+| Persisted state & invariants | `FarmState.extendedSystems.infrastructure`; `assertInfrastructureState` | source-verified |
+| Observation/alert | status tool, `observation.infrastructure`, notices/alerts with `enablingTool` | source-verified |
+| Ledger/NAV settlement | 100,000c registration, 15,000c repair, NAV condition/damage write-downs, single pricing path | source-verified |
+| Exact source symbols | all symbols cited in stages 1–10 | source-verified |
 
-A real reconciliation — inspection/repair/construct cost versus field access, storage protection, housing and theft loss *prevented* — requires a seeded 365-day run with and without the fence. **No such run was performed**, so neither generic reference profitability nor the chosen seed establishes entity profitability. The 140-day clock is source-arithmetic only (`infrastructureOverdueDays`, `infrastructure-service.ts:87–99`); it is not evidence that a draw succeeded.
+## Notes
 
-## Year-boundary and repeatability (source-derived)
-
-- `infrastructureOverdueDays` rolls overdue across years via `(yearIndex − origin)×365 + day − dueDay`; a never-inspected fence is overdue from `registeredYearIndex` (`infrastructure-service.ts:87–99`). **source-verified**.
-- Per-year re-inspection is enforced by the Night skip `lastInspectedYearIndex === clock.yearIndex` (`infrastructure-assets.ts:3183`); due/failure stamps are once-per-year and cleared by repair (`:295–312`). **source-verified**.
-- `assertInfrastructureState` bounds the inventory and dates and is invoked by `assertStateInvariants` (`invariants.ts:233`), so a second year's state is checked at the night close. **source-verified**.
-- No fixed-seed second-year continuation was executed; persistence is inferred from immutable state writes plus the invariant gate only. **not re-probed**.
-
-## Evidence matrix summary
-
-| Class | Used for |
-|---|---|
-| source-verified | tool surface, handlers, engine formulas, Night wiring, invariants, NAV pricer, notices |
-| committed-artifact | 100,000c registration basis, 140-day due day, 10-point construct gain, 15-point failure loss, 40/15% damage caps, 0.25 spoilage step |
-| runtime-probed | nothing — no dispatcher path was re-probed |
-| historical | prior pack IDs cited only in the resolved-since-prior-audit cross-check (see findings-and-fixes.md) |
-
-**Finding links:** none owned by this stage; the open findings are tracked in [findings-and-fixes.md](findings-and-fixes.md).
+- A second year also carries a latent credit to the theft differential only if
+  a `theft` event actually fires (5%/year) and no security control clamps the
+  deterrence factor (`theftDeterrenceBreakdown` clamps at 1).
+- `derivePowerAvailabilityFactor` has a live consumer
+  (`scoring.ts#environmentalQualityBreakdown` `powerContinuityCents`, opt-in via
+  `enablePowerAvailabilityBucket`), but it is not a fence path and was not
+  credited here.

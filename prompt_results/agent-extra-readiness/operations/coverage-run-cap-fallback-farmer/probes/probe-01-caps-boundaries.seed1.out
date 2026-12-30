@@ -1,0 +1,75 @@
+{
+  "seed": "1",
+  "caps": {
+    "cell": 100000,
+    "run": 512,
+    "fallbackNote": "[work-orders] mask cap exceeded; falling back to permille bands"
+  },
+  "cellBoundary": {
+    "24": {
+      "gridCells": 97344,
+      "gridNull": false
+    },
+    "25": {
+      "gridCells": null,
+      "gridNull": true
+    },
+    "40": {
+      "gridCells": null,
+      "gridNull": true
+    },
+    "24.7": {
+      "gridCells": null,
+      "gridNull": true
+    }
+  },
+  "resolution": {
+    "1": {
+      "doneAcres": 24,
+      "progressPct": 60,
+      "doneRuns": 2,
+      "maskDetail": "cell-cap",
+      "coverageNote": {
+        "mapState": "unavailable",
+        "reason": "cell-cap",
+        "capValue": 100000
+      },
+      "notes": [
+        "[work-orders] mask cap exceeded; falling back to permille bands: WO-R1 (161874 cells over cap)"
+      ],
+      "invariantError": null
+    },
+    "5": {
+      "doneAcres": 24,
+      "progressPct": 60,
+      "doneRuns": 2,
+      "maskDetail": "full",
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "notes": [],
+      "invariantError": null
+    },
+    "10": {
+      "doneAcres": 24,
+      "progressPct": 60,
+      "doneRuns": 2,
+      "maskDetail": "full",
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "notes": [
+        "[work-orders] mask cap exceeded; falling back to permille bands: WO-R10 (mask 24.771 acres disagrees with 24.000 worked acres)"
+      ],
+      "invariantError": null
+    }
+  },
+  "runCap": {
+    "zones": 600,
+    "steps": 166,
+    "maxRunsObserved": 2,
+    "cap": 512,
+    "reachableFromLiveStripRasterizer": false,
+    "finalMaskDetail": "full"
+  }
+}

@@ -1,61 +1,55 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable**
-Evidence: **source-verified** for wiring and arithmetic; **no runtime probe**. Economic viability is **not established**.
+## Scope
 
-## Declared probe frame (not executed)
-
-Seed `grain-truck-25t-audit-2026`; ruleset `standard`; opening scenario = default opening farm with `grain_truck_25t` in `starting_fleet` (condition 60, 6,500 h, 2,200,000c anchor); horizon 365 days / four phases. No dispatcher call was made, so no seed profitability is claimed.
+Reconcile a fixed-seed 365-day year (purchase/lease, distance fuel, maintenance, repair,
+lay-up, sale/auction, freight, receivables and NAV). Repeat a second season to prove hours,
+kilometres, condition and the 500 km service clock persist; prove guard paths fail safely;
+verify `assertStateInvariants` and `scoreFarmRun` include the asset and haul costs; report
+technical support and economic viability separately.
 
 ## Evidence matrix
 
-| # | Claim | Exact source symbol | Result | Class |
-|---|---|---|---|---|
-| 12.1 | Purchase/lease, distance fuel, service, repair, lay-up, sale/auction all have live handlers | stages 1–10 symbols | Pass (source-wired) | source-verified |
-| 12.2 | Freight, receivables and NAV settle through ledger/scoring | `logistics.ts#1230-1245`; `crop-haul.ts#555-564`; `scoring.ts#780-783, #1291-1301`; `ledger.ts#150-290` | Pass | source-verified |
-| 12.3 | Hours, km, condition and 500-km service clock persist across ticks/phases/years | `machinery-system.ts#applyMachineOdometer#2361-2386` (every phase), `withRecomputedResale#561-574`, `machineServiceOverdue#747-755`; `tick.ts#83-120` | Pass (source-level) | source-verified |
-| 12.4 | Guard paths fail safely | stage 11 matrix | Pass (source-level) | source-verified |
-| 12.5 | `assertStateInvariants` runs on post-invoke state and post-tick | `dispatcher.ts#1618-1625`; `tick.ts#116-118`; `runTick` summary tier `#105-109` | Pass | source-verified |
-| 12.6 | `scoreFarmRun` includes the asset and its haul costs | `scoring.ts#780-783` (machinery NAV), `#1291-1301` (opening/terminal); freight/handling post to `marketing`/`storage` cash accounts | Pass | source-verified |
-| 12.7 | Fixed-seed 365-day run reaches terminal state without harness faults | — | **Not verifiable** (no runtime probe) | none |
-| 12.8 | Repeat a second season profitably | — | **Not verifiable** (no runtime probe) | none |
-| 12.9 | Fuel/freight reflect full travel cost | one-way `HAUL_DISTANCE_KM` (`task-assignments.ts#276-290`), `roadHaulBurnL#819-826`, `freightCostCents` (`logistics.ts#1090`) | Fail — TR-DIST-FUEL | source-verified |
-| 12.10 | Queue idle is charged | `queueIdleCents` disclosed (`logistics.ts#1106, #1280`) but not posted (`#1230-1245`) | Fail — TR-QUEUE-IDLE | source-verified |
-| 12.11 | Payload mass reflects the actual crop | fixed 56 lb/bu (`elevator.ts#40`) in all three gates | Fail — TR-PAYLOAD-WEIGHT | source-verified |
+| Stage gate | Public tool / symbol | Exact source | Consumer | Persisted truth | Evidence |
+|---|---|---|---|---|---|
+| Horizon / clock | `runTick` (`src/farmbench/engine/tick.ts`) | 4 phases/day × 365 days | runner | `clock` | source-verified |
+| Invariants | `state/invariants.ts#assertStateInvariants` | id/ref/bounds checks incl. machinery ids | `runner/dispatcher.ts` (post-invoke) | — | source-verified |
+| Scoring | `scoring.ts#scoreFarmRun` | opening vs terminal `computeNav` | runner | `nav.machinery` = SUM(resaleValueCents); liquidation 0.75 | source-verified |
+| Ledger | `ledger.ts#postLedgerEntry` | balanced debit/credit | all tools + Night | `state.ledger` | source-verified |
+| Ownership persistence | `buyMachine` / `sellMachine` / `leaseMachineCostCents` | asset list + `finance` | tools | `machinery.machines` | source-verified |
+| Service persistence | `engineHours`, `lastServiceEngineHours`, `odometerKm` | persisted on MachineState | `machineHoursUntilService`, `machineServiceOverdue` | survives tick/year | source-verified |
+| Repeatable guard paths | `haulLoadGate`, `machineCapabilityVerdict`, `applyHaulWorkOrder` | deterministic, state-derived | tools + Night | — | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** The full truck tool set (stages 1–11) plus `end_phase`, `end_day`, `get_observation` and `get_nav_breakdown` would be required for a 365-day reconciliation; none were invoked.
-- **Registration and availability.** All relevant tools single-registered and provider-admitted; `exportToolSchemas`/`providerVisibleTools` share admission (`registry.ts#968-970, #1157-1183`).
-- **Handler.** Source-level handlers are complete (stages 1–11); no handler was executed by this audit.
-- **Engine mutation.** Source-level: `applyMachineWear`, `recordMachineDistanceKm`/`accumulateMachineOdometerKm`, `withRecomputedResale`, `applyHaulWorkOrder`, `postLedgerEntry`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`.
-- **Scheduler / Night caller.** `CANONICAL_SYSTEM_ORDER` (`tick.ts#26-43`) puts machinery before finance/scoring/observation; `runTick` runs all systems, enforces the exact system set, then checks summary and full invariants (`#83-120`).
-- **Persisted state and invariants.** `assertStateInvariants` at post-invoke (`dispatcher.ts#1620`) and post-tick (`tick.ts#117`); `scoreFarmRun` reconciles opening/terminal NAV (`scoring.ts#1284-1301`); `NavBreakdown` component reconciliation (`#1409-1452`).
-- **Observation / alert.** `get_observation` and status tools would expose the reconciled state; not exercised.
-- **Ledger / NAV settlement.** Cash is recomputed from the ledger (`accountBalanceCents`) in buy/sell/refuel/freight/repair handlers; truck NAV is `machine.resaleValueCents`; no double posting via once-keys and receipt id.
-- **Exact source symbols.** `engine/tick.ts#26-43, #83-120`; `runner/dispatcher.ts#1608-1634`; `engine/scoring.ts#780-783, #1016-1040, #1178-1301, #1409-1452`; `engine/ledger.ts#150-290`; `engine/machinery-system.ts#2361-2386, #2680-2760`; `engine/state/invariants.ts#133, #1363, #1568-1577`.
-- **Evidence class.** source-verified for presence and arithmetic; no runtime-probed evidence.
+- A 365-day run drives the four-phase clock through `runTick`; machinery work orders accrue
+  `engineHours`/`odometerKm` and condition via `applyMachineWear`, resale via
+  `withRecomputedResale`, and `scoreFarmRun` nets the opening and terminal NAV so the truck's
+  `resaleValueCents` enters both sides.
+- Hours (`engineHours`), km (`odometerKm`), condition and `lastServiceEngineHours` are
+  persisted MachineState fields, so they survive the next tick, phase and year boundary.
+- Guard paths are pure/state-derived and return typed refusals rather than throwing;
+  `assertStateInvariants` validates machinery ids and references on post-invoke state.
+- Freight is posted to `marketing` at `haul_load`; the handling fee to `storage` at
+  completion; queue idle only at settlement (F-GT-05); fuel is booked as `fuel`/`inventory`
+  at the delivered rate.
 
-## Economic reconciliation (source arithmetic, not a run)
+## Technical support vs economic viability
 
-Opening truck value:
-- NAV / direct-sale quote: **165,000c** (`scenario.ts` recompute; `realisticResaleValueCents`).
-- Direct sale net after 3% + 15,000c transport: **145,050c**.
-- Auction net: ~540,400–663,800c (full-condition hammer basis, ±10% noise).
-- Used purchase minted at 2,100,000c but carried at 870,000c sale-basis NAV.
-- Lease: 90,000c/month × 12 = 1,080,000c; 7-day lead; no equity.
+- **Technical support: Partially functional.** In source, the purchase/lease, haul, wear,
+  service, repair, lay-up, settlement, sale/auction and NAV paths all have live callers.
+  Open defects: F-GT-01 (fuel distance), F-GT-02 (dead `unload_grain`), F-GT-03 (56 lb/bu
+  payload), F-GT-04 (unreachable CDL gate), F-GT-05 (queue idle not posted at haul),
+  F-GT-06 (recorded-only contractor haul), F-GT-07 (no trailer config), F-GT-08 (opening NAV
+  double-counts hours as age).
+- **Economic viability: not established.** No fixed-seed 365-day dispatcher probe was run.
+  Source arithmetic shows the fuel-distance defect would under-burn road fuel, so any reported
+  profit would be optimistic relative to the published 0.35 L/km rate; the prompt's warning
+  that reference profitability does not prove this entity is upheld.
 
-Per 18 km elevator load:
-- Fuel: `18 × 0.35 = 6.3 L` charged one-way (round trip 36 km = 12.6 L), × number of loads.
-- Freight uses the same one-way km basis.
-- Queue idle cents disclosed but not debited.
-- Payload cap: `floor(25×2000/56) = 892 bu` (49,952 lb); Feb–Apr axle cap `floor(15000×3/56) = 803 bu`.
-- Tank: 300 L with 5 L reserve → 295 L usable ≈ 46.8 one-way loads or 23.4 round trips between refuels.
+## Status
 
-These figures show a systematic under-charge but do **not** establish whether a season is profitable: that requires a seeded dispatcher run (not executed) and correct distance/idle/weight bases.
+- Evidence: `source-verified`; runtime not probed.
+- Outcome: **Not verifiable** for economic viability; **Partially functional** for technical
+  support.
 
-## Repeatability assessment
-
-Source-level repeatability is supported: odometer and service clocks persist additively (`accumulateMachineOdometerKm`), condition/resale persist through `withRecomputedResale`, lay-up is year-stamped (`layUpYearIndex`/`layUpThroughYearIndex`), auction listings close on sale, and year rollover is handled by `dayOrdinal`. A second-season runtime verification was not performed.
-
-Back to the [pack index](README.md).

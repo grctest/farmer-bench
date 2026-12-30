@@ -1,42 +1,63 @@
-# Stage 5 — Cure and store
+# Cure and store
 
-**Header:** seed `--seed 1` (recorded, no probe run) · ruleset `standard` · opening scenario default 365-day farm · horizon 365 days / 1,460 ticks · **runtime not re-probed**. Evidence class: **source-verified** unless marked committed-artifact.
+## Run context
 
-## End-to-end trace
+Seed: not executed (intended `--seed 1`). Ruleset: `standard`. Opening: `standard` canonical. Horizon:
+365 days. Runtime probe: not performed.
 
-| Link | Current source evidence | Evidence class |
-|---|---|---|
-| Public tool / exact schema | `src/farmbench/tools/registry/storage.ts#storageToolEntries`: `manage_storage` (order 25, M/A/E), `store_grain` (26), **`store_root_crop` (26.5, domain `storage`, action `store_root_crop`, phase `M/A/E`, definition `storage.ts:2794-3122`)**, `hold_produce` (26.6), `configure_root_store` (26.7). `build_root_storage` is in `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (order 59.7, domain `operations`, M/A/E, `:557-662`). No hand-written `inputSchema` on `store_root_crop`; generated schema keys come from `input-schema-fallbacks.json` generic list narrowed by `registry.ts#mutationToolArgKeys`. | source-verified |
-| Availability | No `available`/prerequisite flag on any root tool; admitted by phase (`M/A/E`) and `availableToolsForState` (`registry.ts:1054-1066`). | source-verified |
-| Handler body | `store_root_crop` `invoke` `storage.ts:2803-3120`: reads `lotId`, `structureId`, `temperatureC`, `relativeHumidityPct`, `ventilationOn`, `clampCondition`, `frostProtection`, `clampHoldDays`; validates cellar readings (`:2823-2844`), `clampCondition` enum (`:2845-2859`), root crop/profile + `root_crop` flag (`:2877-2900`), root weight unit (`:2901-2911`), quality record (`:2912-2924`), clamp hold 10-30 integer (`:2939-2962`), structure resolution (`:2963-2990`), structure unit/capacity (`:2994-3021`), cwt capacity (`:3022-3048`), then writes `storageQuality` (`:3052-3079`). | source-verified |
-| Structure creation / cost | `findOrCreateRootStructure` (`storage.ts:452-562`) reuses a root-unit structure with room or mints `ROOT-STORAGE-n` (`nextRootStructureId`, `storage-logistics.ts:193-207`) and funds it via `fundRootStore` ledger `structures` debit / `cash` credit (`storage-logistics.ts:227-249`). Quote = `rootStoreBuildQuoteCents` (`:171-190`) from published bin-capital band (400-550¢/bu midpoint 475) × 60 lb/bu-equivalent. `build_root_storage` does the same explicitly and ignores caller `costCents` (`operations.ts:643-657`). Insufficient cash / no operator → `state` unchanged. | source-verified |
-| Capacity conversion | `rootQuantityCwt` (`storage-logistics.ts:141-145`), `rootOccupancyCwt` (`:257-275`); `store_root_crop:3031` rejects `CAPACITY_EXCEEDED` with derived bu-equivalent overflow (`:3040-3044`). | source-verified |
-| F24-01 (prior High) | **Resolved in current source.** `frostProtection:true` and `clampCondition:'protected'` are echoed in `ignoredArgs` (`storage.ts:2932-2935, 3099-3101`) and never written; `clampProtectionBasis` is `'paid'` only when `quality.clampCondition==='protected'` (`:2925-2931`), and the sole writer of `protected` is the paid `protectClampPaid` (`PROTECT_CLAMP_COST_CENTS=1_200`, `:272, 281-376`) → `protectClampLot` (`crop-quality.ts:2557-2582`). Adverse caller states `warm`/`wet`/`frozen` and `clampHoldDays` are still persisted free (`:3064-3067`) but are self-harming, not a value exploit. | source-verified |
-| Scheduler / Night caller | `agronomy.ts#createAgronomySystem` Night pass `agronomy.ts:2194-2200` calls `advanceStoredCropQuality(state.inventory, clock, state.structures)`, then `applyRootFrostExposure` (`:2203-2209`). `market-system.ts:602-611` skips root units in the grain-shrink pass — single root decay writer. `advanceStoredCropQuality` (`crop-quality.ts:1264-1631`) applies storability-based monthly loss, potato cellar rot (`:1460-1473`), cellar temp/RH and clamp multipliers (`:1474-1506`, `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` `:269-276`), structure condition and ventilation (`:1487-1497`), sugar-beet sucrose/tare decay and regrade (`:1579-1612`), integer quantity/value shrink and zero-lot drop (`:1615-1630`). | source-verified |
-| Persisted state & invariants | `InventoryLotState.storageQuality` (`state/storage-state.ts`), fields `storability`, `curingDays`, `storedYearIndex`, `storedDay`, `clampCondition`, `clampHoldDays`, `ventilationOn`, `holdingTempC`, `holdingRhPct`, `sugarContentPct`, `tarePct`, `cellarRotPct`. Invariant `assertStorageQuality` (`invariants-sensing-marketing-water.ts:174-212`) validates clamp enum and 0..1 shares; `clampHoldDays` is not validated there (F24-16). | source-verified |
-| Observation / alert | `get_storage_status` root rows (`observability.ts:303-341`), `get_inventory` raw lots (`observe.ts#get_inventory:421-444`), `observe.ts#v6ObservationViews` `rootLotQuality`/`rootHolding`/`clampOverrun` (`:700-707`), `rootHoldingAlerts` (`crop-quality.ts:419-466`). Root stores are **absent** from `storageIntakeRuleReadout` (`storage.ts:151-247`, filters `capacityUnit==='bu'` at `:205`). | source-verified |
-| Ledger / NAV settlement | Root store is a NAV structure at `resaleValueCents = costCents` (`operations.ts:627`; `scoring.ts#structureNavBasisCents:431-437`, structures bucket `:790-796`). Night decay rewrites lot `valueCents` (cash-neutral); sale posts cash. No free protection charge remains. | source-verified |
+## Scope
 
-**Catalog facts (committed-artifact):** `catalog/data/grain-handling.json` root profiles: `potato` handling_class `root`, safe temp `{4,10}`, safe RH `{90,95}`, no moisture gate; `sugar_beet` handling_class `root`, no safe temp/RH, no elevator gates.
+optional `build_root_storage`, then `store_root_crop`; verify catalog `handling_class=root`,
+curing/storability fields, weight-capacity conversion, structure creation/cost, and Night
+`advanceStoredCropQuality`. `manage_storage prep_bin` is a bushel-bin action, not root preparation.
 
-## Grain-only separation (explicit proof)
+## Evidence matrix
 
-- `drying.ts#safeStorageMoisture` is called only inside `storage.ts#dryBatch` (gated to `bu` by `destinationMismatch`, `storage.ts:1286-1292`), `estimateStorage` (`:2270`) and `clearWetClockIfDry` (`drying.ts:450`, filters grain/oilseed handling classes `:442-447`). `store_root_crop` never calls it; root profiles have `safe_storage_moisture_pct: null`.
-- `binPrepSpoilageMultiplier` (`storage-logistics.ts:674-704`) has exactly one production caller, `market-system.ts:623-632`, **after** the root early-return at `:609-611`. It is never applied to root lots.
-- `manage_storage action=prep_bin` refuses non-`bu` structures (`storage.ts:841-850`: "bin prep applies to bushel-capacity bins only"); `bin_prep_status` likewise filters `capacityUnit==='bu'` (`:1004-1009`); `dryBatch` refuses non-`bu` lots (`NON_GRAIN_LOT`, `:1180-1191`).
+| Stage check | Public tool / action | Exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Build root store | `build_root_storage` / `build_root_storage` | `capacityUnit`/`unit` (`cwt`\|`t`\|`short_ton`), `capacity` (>0), `structureId`/`id`, `name`; caller `costCents` ignored | `operationsToolEntries` order 59.7, domain `operations`, phase `M/A/E` | Validates unit/capacity, prices via `rootStoreBuildQuoteCents`, checks cash + 16 h wellbeing, duplicate id, then `fundRootStore` | Adds `StructureState` with `capacityUnit` = lot unit, `condition: 100`, `resaleValueCents: costCents`; debits `structures`/credits `cash` | Agronomy Night reads `condition` via `rootStructureConditionFactor` (no producer lowers it — F24-13) | `state.structures` invariant `assertStructures` (capacity/condition/resale bounded, unique id) | `get_observation`/`get_storage_status` lists structure; `get_inventory` shows `storageStructureId` | `structures` debit / `cash` credit (`fundRootStore`); NAV values structure at `resaleValueCents` | `tools/registry/operations.ts#build_root_storage`; `engine/storage-logistics.ts#rootStoreBuildQuoteCents`, `#fundRootStore`, `#nextRootStructureId` | source-verified |
+| Auto-create root store on store | `store_root_crop` | — | Same tool; if no fitting structure exists | `findOrCreateRootStructure`: chooses existing same-unit structure with room, else creates capacity = `max(1000, ceil(lotCwt×2))` and funds it; refuses `INSUFFICIENT_CASH` / `NO_OPERATOR` (16 h) | Adds structure + funds as above | — | As above | As above | As above; auto capacity doubles capital (F24-12) | `tools/registry/storage.ts#findOrCreateRootStructure` | source-verified |
+| Store root lot | `store_root_crop` / `store_root_crop` | Generated closed schema keyed by `TOOL_ARG_KEYS_BY_NAME['store_root_crop']`: `lotId`/`lot_id`, `structureId`, `temperatureC`, `relativeHumidityPct`, `ventilationOn`/`ventilation_on`, `clampCondition`, `clampHoldDays`, `frostProtection` | `storageToolEntries` order 26.5, domain `storage`, phase `M/A/E` | Validates: root catalog profile (`handling_class=root` + `root_crop`), root unit, `storageQuality.storability` + stored date, clampHoldDays 10–30, matched structure unit, capacity; persists conditions | Sets `lot.storageStructureId`; updates `storageQuality`: stored dates preserved, `clampCondition` only from observed warm/wet/frozen, `clampHoldDays`, `ventilationOn`, optional `holdingTempC`/`holdingRhPct` | Night agronomy → `advanceStoredCropQuality` | `storageQuality` invariant: `storability`/`storageLossPct` 0..1, `clampCondition` enum, `clampHoldDays` 10..30 safe integer, temp −30..50, RH 0..100, stored date ordering | `get_inventory` (storability, curingDays, clampCondition, holding temp/RH, ventilation), `buildObservation` `rootLotQuality` + `CLAMP_HOLD_EXCEEDED` | No cash at store (capacity/condition); owner-hours on auto-build only | `tools/registry/storage.ts#store_root_crop`; `engine/storage-logistics.ts#rootQuantityCwt`, `#rootOccupancyCwt`, `#rootQuantityFromCwt` | source-verified |
+| Freeze/ignore caller protection | `store_root_crop` | `clampCondition: 'protected'`, `frostProtection: true` | Same as above | Caller "protected"/`frostProtection` never sets protected; `clampProtectionBasis: 'caller-request-ignored'`, `ignoredArgs` echoed | `clampCondition` stays undefined; no protection | — | Stored exactly as unprotected | `ignoredArgs` in response | None | `tools/registry/storage.ts#store_root_crop` (F24-01 resolved) | source-verified |
+| Paid clamp protection | `manage_storage action=protect_clamp` | `action: 'protect_clamp'`, `lotId` | `storageToolEntries` order 25, domain `storage`, phase `M/A/E`; root lot with storability required | `protectClampPaid`: refuses non-root, `NO_ROOT_QUALITY`, already-protected, insufficient cash; charges 1,200 c | `protectClampLot`: `storability` +0.1 capped 0.95, `clampCondition: 'protected'`; posts 1,200c `storage` debit / `cash` credit | Night frost + decay read `clampCondition` | `storageQuality.clampCondition === 'protected'` (invariant) | `frostProtected: true` in `buildObservation.rootLotQuality` | 1,200c once per lot (`postLedgerEntry`) | `tools/registry/storage.ts#protectClampPaid`; `engine/crop-quality.ts#protectClampLot` | source-verified |
+| Night decay | `advance_stored_crop_quality` (Night) | — | `agronomy` tick, `completedClock.phase === 'night'` | Calls `advanceStoredCropQuality(inventory, clock, structures, state)` | Root lots: `idealMonthlyLoss = clamp((1−storability)×30, 0.01, 0.12)`; potato-only `cellarRotPct` + `rootCellarConditionMultiplier`; `clampMultiplier`; `rootStructureConditionFactor`; `ventilationFactor` (1.5 if off); `targetLoss = max(1−(1−monthlyLoss)^(elapsed/30), potato bruise floor)`, cap 0.95; quantity/value shrink by `keep`; `regradedRootGrade`; sugar sucrose falls/tare rises; drops zero-quantity lots | `engine/agronomy.ts` Night block | `storageQuality.storageLossPct`, `cellarRotPct`, sugar/tare; breakpoint invariants; no ledger posting (F24-07) | `get_inventory` `storageLossPct`, grade; quantity | NAV inventory decreases; **no `postMarketRealizedLoss` for root shrink (unlike grain)** | `engine/crop-quality.ts#advanceStoredCropQuality`, `#rootCellarConditionMultiplier`, `#potatoCellarRotSharePct`; `engine/agronomy.ts` | source-verified |
+| Frost exposure | Night | — | Same night block, after decay | `applyRootFrostExposure` on root lots not `clampCondition === 'protected'` when `tMinC < 0`: loss = `clamp(−tMinC×0.005, 0, 0.05)` per night; shrinks quantity/value; regrades; creates `ROOT_FROST_EXPOSURE` notice (enablingTool `configure_root_store` — F24-06) | `crop-quality.ts#applyRootFrostExposure`; `agronomy.ts` | Notice `ROOT_FROST_EXPOSURE`; lot `storageLossPct` raised | `get_notices`; `get_inventory` | Value/quantity shrink; NAV drop | `engine/crop-quality.ts#rootFrostExposureLossPct`, `#applyRootFrostExposure` | source-verified |
+| Correct cellar readings | `configure_root_store` | `lotId`, `temperatureC`/`holdingTempC`, `relativeHumidityPct`/`humidityPct`, `ventilationOn` | `storageToolEntries` order 26.7, domain `storage`, phase `M/A/E` | Validates root unit, storability, catalog root profile, physical bands; records readings; flags out-of-band (`ROOT_STORAGE_SETTING_OUT_OF_BAND`, enablingTool `sell_spot`) | Updates `holdingTempC`, `holdingRhPct`, `ventilationOn` | Night potato cellar multiplier reads them | `storageQuality` invariant bands | Returned `withinCatalogBand` + alert; `get_inventory` | None | `tools/registry/storage.ts#configure_root_store` | source-verified |
+| Grain-only bin prep excluded | `manage_storage action=prep_bin` | `action: 'prep_bin'`, `structureId` | Same tool | Refuses non-`bu` structure (`bin prep applies to bushel-capacity bins only`); `binPrepSpoilageMultiplier` is only invoked in `market-system`, which returns root weight lots early | None | — | None | Refusal is explicit | None | `tools/registry/storage.ts#prepBin`; `engine/market-system.ts` root skip; `engine/storage-logistics.ts#binPrepSpoilageMultiplier` | source-verified |
+| Observation / alerts | `get_observation`, `get_inventory` | — | `buildObservation` read path | `rootHoldingAlerts` (`sell_spot` enabling) + `rootLotQuality` + `clampOverrun` (`CLAMP_HOLD_EXCEEDED`, enabling `deliver_to_coop` — F24-06) | None | — | — | `rootLotQuality` rows include clampDays, clampHoldDays, frostProtected, storageLossPct, sugar/tare | None | `engine/observe.ts` root block; `engine/crop-quality.ts#rootHoldingAlerts` | source-verified |
 
-## Gate assessment
+## Trace
 
-| Gate | Verdict | Note |
-|---|---|---|
-| Exposed | **GAP (High)** | Provider schema omits `clampCondition`, `clampHoldDays`, `frostProtection`, `ventilationOn`; dispatcher rejects them at `validateToolArgs` (`tool-validation.ts:306-316`) because they are absent from `VALIDATION_ARG_KEYS` (`registry.ts:638-649` ← `ALL_TOOL_ARG_KEYS`). Handler's careful validation is reachable only via direct `invoke`. `temperatureC`/`relativeHumidityPct` do pass (present in `raw.all`). See F24-02. |
-| Reachable | PASS (core) / GAP (options) | `lotId` + `structureId` suffice to store; optional quality controls are not agent-expressible. |
-| Executed | PASS | Handler mutates structure/inventory/ledger; auto-create funds a real structure. |
-| Effective | PASS with gap | Night decay, rot, sucrose/tare, capacity all effective; `clampHoldDays` is persisted but inert (F24-05). |
-| Observable | PARTIAL | `v6`/`get_inventory` show root state; `get_storage_status` omits clamp/sugar/tare, intake readout omits root stores, no projected frost loss (F24-11, F24-13, observation gaps). |
-| Settled | PASS | Structure cost posted once; protection costs 1,200c only via `protect_clamp`; no free `protected`. |
-| Repeatable | PASS | Monotonic `targetLoss` vs `previousLoss`; deterministic frost notice id; duplicate-id guard on build. Latent `workingState` rollback pattern on post-auto-create rejection branches (F24-16). |
+1. **Catalog truth.** `grain-handling.json` has `handling_class: "root"` rows for `potato`
+   (`short_term_holding_hours` 168–336, safe temp 4–10 C, safe RH 90–95%) and `sugar_beet`
+   (`short_term_holding_hours` 240–720, temp/RH `null`).
+2. **Create structure.** `rootStoreBuildQuoteCents` converts capacity to cwt → 60 lb/bu equivalent →
+   applies the calibrated bin capital band (`COMPUTE` midpoint ~475 c/bu). `fundRootStore` posts
+   `structures`/`cash`. A structure's `condition` stays 100 unless something else damages it.
+3. **Store.** `store_root_crop` validates the catalog root profile, root unit, and persisted
+   storability/date record, then resolves or creates a same-unit structure and checks occupancy in cwt.
+   It records only observed `warm`/`wet`/`frozen` clamp conditions; callers cannot request a
+   `protected` clamp or free frost protection (F24-01 fixed). `clampHoldDays` is a whole number 10–30
+   defaulted from the lot's curing window.
+4. **Protection.** The only paid protection is `manage_storage action=protect_clamp`
+   (`protectClampPaid`): 1,200 c, +0.1 storability (cap 0.95), `clampCondition = 'protected'`, once.
+5. **Night decay.** `advanceStoredCropQuality` is the single writer for root shrink, called from the
+   agronomy Night block. `market-system` explicitly returns early for root weight units so there is no
+   second shrink. Cumulative `storageLossPct` drives grade (`regradedRootGrade`), quantity/value shrink,
+   and sugar sucrose/tare decay. It leaves the ledger untouched (F24-07).
+6. **Frost.** After decay, `applyRootFrostExposure` prices sub-zero nights on unprotected root lots
+   (0.5%/°C, cap 5%) and emits `ROOT_FROST_EXPOSURE`. Its `enablingTool` is `configure_root_store`,
+   which cannot protect the clamp (F24-06).
+7. **Observability.** The observation includes `rootLotQuality` (clampDays, clampHoldDays,
+   frostProtected, storageLossPct, sugar/tare) and the `CLAMP_HOLD_EXCEEDED` alert. The alert names
+   `deliver_to_coop`, which rejects root lots because it requires `unit === 'bu'` (F24-06).
+8. **Grain separation.** `prep_bin` rejects non-bu structures; `binPrepSpoilageMultiplier` is never
+   applied to root lots; `safeStorageMoisture` is never consulted for root storage.
 
-## Related findings
+## Stage verdict
 
-F24-01 (Resolved), F24-02 (High), F24-05, F24-11, F24-12, F24-13, F24-16, F24-19.
+**Exposed / reachable / executed (source-verified); partially effective.** The cure/store/protect and
+Night-decay loop is real and wired, with correct cwt/t conversions and grain-only separation. The
+effectiveness of storage economics is damaged by F24-02/F24-05; recovery hints are wrong in F24-06; the
+ledger is silent in F24-07; and several Low drifts (F24-09, F24-11, F24-12, F24-13) remain. Runtime not
+re-probed.

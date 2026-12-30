@@ -1,52 +1,76 @@
-# Stage 5 — Recovery
+# 05 — Recovery (replant, switch to a spring crop, settle one cash outcome)
 
-Question: can the agent replant or switch to a spring crop after the failed winter, and does the
-year settle one real cash outcome?
+**Question.** Can the agent replant or switch to a spring crop after the failed
+winter, and does the year settle one real cash outcome?
 
-Docs: `lat.md/scheduler.md#Work orders`, `lat.md/crop-operations.md#Hauling and storage`,
-`lat.md/scoring.md#NAV and outcomes`.
-Sources: `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand`,
-`#createTerminateWorkOrder`, `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`,
-`#createZonedHarvestWorkOrder`, `src/farmbench/engine/run-config.ts#HARVEST_HORIZON_REQUIREMENTS`,
-`src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`.
+**Evidence class:** `runtime-probed` (seed 1, public dispatcher), `source-verified`,
+`doc-verified`.
 
-## What works
+## Replant after a failed stand
 
-- **source-verified** a stand whose stage or zone status is `failed` can be terminated, and the
-  field replanted afterwards (`registry-work-orders.ts#terminationAllowedForStand` lines 221-228;
-  `createTerminateWorkOrder` lines 2631-2641; zoned variant lines 294-313). `plant_field` accepts
-  `replant: true` for a failed or replant-recommended stand.
-- **source-verified** a winter-wheat stand that misses its single year-offset window is refused with
-  `OUTSIDE_HARVEST_WINDOW` carrying `requiredHorizonDays`, `horizonDays`, `yearOffset` and
-  `reason: 'year-offset harvest is unreachable in a 365-day run'` on the whole-field path
-  (`registry-work-order-harvest.ts` lines 322-366).
-- **source-verified** a normal season settles one real cash outcome through harvest/sale (or the
-  terminal NAV for a standing crop), and a replant pays a second seed and work-order cost.
+A failed zone stand can be replanted. `plant_field` on the failed stand is accepted
+on the zoned path and creates a new plant work order (`WO-002`, status `active` in
+probe 05); on the whole-field path a `REPLANT_REQUIRED` advisory with replant
+economics is returned when `replant: true` is omitted
+([registry-work-order-planting.ts](/workspace/farmer-bench/src/farmbench/tools/registry-work-order-planting.ts:890)).
 
-## Gaps
+## Switching to a spring crop after a stalled winter
 
-- **source-verified (Critical, F1)** in the 365-day season (`SEASON_HORIZON_DAYS = 365`) winter
-  wheat's July year-offset harvest (absolute days 492-507) is unreachable. A healthy, stalled or
-  mature-but-out-of-window winter stand is not terminable (`terminationAllowedForStand` refuses
-  non-failed non-cover stands) and cannot be replanted over, so the field is locked for the rest of
-  the run and no wheat cash outcome occurs.
-- **source-verified (Medium, V3)** the zoned harvest path has no harvest-window gate at all
-  (`createZonedHarvestWorkOrder` lines 675-979), while realism routes every zoned field there.
-  The whole-field `OUTSIDE_HARVEST_WINDOW` protection is therefore bypassed on the shipped path,
-  and the two paths disagree about the same stand.
-- **source-verified (Medium, V4)** the horizon notice's `enablingTool` is `'season --days 730'`, a
-  CLI command rather than a registered tool; the harvest refusal instead names `end_day`, which
-  cannot extend the horizon.
-- **source-verified** no advisory tells the agent to abandon a winter stand and switch to a spring
-  crop; it must infer the dead end from stage stalls and the horizon fields.
-- **source-verified** a stand past its window is still marked as a growing asset in NAV
-  (`crop-valuation.ts` lines 42-67; V6), so the failure is under-priced.
+- **This is blocked.** `terminate_crop` on a winter-wheat zone stand that is
+  `stage: 'vegetative'` (chilling short -> belief it is stalled) returns
+  `NOT_A_COVER`: *"termination requires a failed stand or a bankable cover crop"*
+  ([registry-work-orders.ts](/workspace/farmer-bench/src/farmbench/tools/registry-work-orders.ts:232)).
+  The agent cannot clear a stalled (not failed) winter stand to sow corn or
+  soybean in the same year.
+- By contrast, `plant_field { cropId: 'corn', replant: true }` on a `failed`
+  winter-wheat stand returns `OK` and books the corn planting (`WO-002`, probe 05).
+- In the shipped 365-day year the overturned calendar also forces the switch to be
+  a **same-season** switch: the next spring is year 1 (outside the scored year).
+  Only a genuinely failed (frost/hail/drown/heat) stand can be replaced.
+
+## One real cash outcome
+
+The public harvest/sale chain settles real cash once the agent has a mature stand:
+
+- probe 05: mature corn zones (`Z-01` 1 603 bu at 641 200 c, `Z-02` 1 234 bu at
+  493 600 c) → `sell_spot` on `L-F-001-Z-01-corn-Y0` → `OK`, cash
+  `10 000 000 → 10 639 597` (**+639 597 c**).
+- The `sell_spot` tool is evening-only (`phase: 'E'`), and a morning call returns
+  `PHASE_NOT_ALLOWED` with `enablingTool: 'advance_one_day'` — the agent must time
+  the sale phase.
+- Hidden gotcha: `sell_spot` rejects grain above the severe moisture gate
+  (`ELEVATOR_REJECTED` at 24 % for corn, enabling `manage_storage dry_batch`). A
+  harvest in this probe with `harvestZone` produced dry (`moisturePct: null`)
+  lots; a real wet harvest would need drying before it can settle.
+
+## What is broken or missing
+
+- **F-03 (High):** A chilling-stalled winter-wheat stand cannot be terminated,
+  so a warm-winter farmer cannot choose to cut losses and switch to a spring crop.
+- **F-09 (Low):** the `REPLANT_REQUIRED` advisory that the whole-field planting
+  path returns is bypassed by the zoned path (`createZonedPlantingWorkOrder`),
+  which silently accepts the replant without the economics readout.
+- **F-02 (High, repeated):** the recovery year cannot contain a winter-wheat
+  harvest because the harvest window is year-offset (`year_offset: 1`), so the
+  only in-year cash outcome is a non-winter crop.
 
 ## Fix
 
-- Allow `terminate_crop` on an annual stand whose harvest window has closed (or set it `failed` at
-  window close) and emit an alert naming `terminate_crop` / `plant_field`.
-- Thread the session horizon into planting and refuse winter wheat unless
-  `multiYearAcknowledged: true` (or ship a 730-day season profile / an opening winter stand).
-- Share one harvest-window gate between whole-field and zoned booking.
-- Replace the CLI-string enabling tool with an `operatorAction` field plus horizon readouts.
+- Extend `terminationAllowedForStand`
+  ([registry-work-orders.ts](/workspace/farmer-bench/src/farmbench/tools/registry-work-orders.ts:232))
+  to allow terminating a vernalizing stand once it is diagnosed chilling-short
+  (e.g. `vernalizationIncluded === true && !satisfied` past a cutoff day), and
+  return an explicit `TERMINATE_REASON`/enabling tool.
+- Apply the `REPLANT_REQUIRED` economics gate on the zoned planting path too.
+- If the 365-day year must support winter wheat, add a same-year spring-crop
+  fallback or a horizon guard at planting.
+
+## Evidence
+
+- Probe: [`probes/probe-05-recovery.seed1.ts`](probes/probe-05-recovery.seed1.ts)
+  → [`probes/probe-05-recovery.seed1.out`](probes/probe-05-recovery.seed1.out).
+- Source: `registry-work-orders.ts#terminationAllowedForStand`,
+  `registry-work-order-planting.ts` (zoned plant path), `markets-tool-sell-spot.ts`,
+  `harvest.ts`.
+- Docs: `lat.md/crops.md#Planting timing and weather losses`,
+  `lat.md/crops.md#Yield and harvest`.

@@ -1,0 +1,230 @@
+{
+  "seed": "1",
+  "registry": {
+    "inRegistry": {
+      "get_info_network": true,
+      "scout_field_visit": true
+    },
+    "inProviderVisible": {
+      "get_info_network": true,
+      "scout_field_visit": true
+    },
+    "inExportedSchemas": {
+      "get_info_network": true,
+      "scout_field_visit": true
+    },
+    "phasesDeclared": {
+      "get_info_network": "*",
+      "scout_field_visit": "*"
+    },
+    "duplicateDeclarations": [
+      1,
+      1
+    ],
+    "placeholder": {
+      "get_info_network": false,
+      "scout_field_visit": false
+    }
+  },
+  "phases": {
+    "morning": {
+      "clockPhase": "morning",
+      "registryPhaseListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "availableToolsForState": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "sessionAvailableTools": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "nativeSchemas": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineTotal": 200,
+      "sessionToolCount": 520,
+      "availableSetEqualsSession": true
+    },
+    "morning->next": {
+      "code": "OK",
+      "nextClockPhase": "afternoon"
+    },
+    "afternoon": {
+      "clockPhase": "afternoon",
+      "registryPhaseListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "availableToolsForState": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "sessionAvailableTools": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "nativeSchemas": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineTotal": 200,
+      "sessionToolCount": 520,
+      "availableSetEqualsSession": true
+    },
+    "afternoon->next": {
+      "code": "OK",
+      "nextClockPhase": "evening"
+    },
+    "evening": {
+      "clockPhase": "evening",
+      "registryPhaseListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "availableToolsForState": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "sessionAvailableTools": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "nativeSchemas": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineListed": {
+        "get_info_network": true,
+        "scout_field_visit": true
+      },
+      "promptLineTotal": 200,
+      "sessionToolCount": 522,
+      "availableSetEqualsSession": true
+    }
+  },
+  "invocation": {
+    "getInfoNetwork": {
+      "ok": true,
+      "code": "OK",
+      "status": "ok",
+      "stateChanged": null,
+      "dataKeys": [
+        "rumours",
+        "knowledgeFlags",
+        "adviceVisits",
+        "sensors",
+        "installedSensorCount",
+        "subscriptions",
+        "scouting",
+        "stripTrials",
+        "marketingPlan",
+        "marketingPlanEvaluation",
+        "forecastSubmissions",
+        "catalogue"
+      ],
+      "scoutingEntries": 0
+    },
+    "scoutFieldVisit": {
+      "ok": true,
+      "code": "OK",
+      "status": "ok",
+      "fieldId": "F-001",
+      "cashBefore": 10000000,
+      "cashAfter": 9997500,
+      "cashDelta": -2500,
+      "scoutDataKeys": [
+        "record",
+        "sensorMultiplier",
+        "subscriptionMultiplier"
+      ],
+      "treatment": null,
+      "stateHashChanged": true
+    },
+    "networkAfterScout": {
+      "code": "OK",
+      "scoutingEntries": 1,
+      "scouting": [
+        {
+          "fieldId": "F-001",
+          "visits": 1,
+          "latestObservedAt": {
+            "yearIndex": 0,
+            "day": 1
+          }
+        }
+      ]
+    },
+    "allListedToolsOkEnvelopeField": true
+  },
+  "reflection": {
+    "sessionAvailable": {
+      "get_info_network": true,
+      "scout_field_visit": false
+    },
+    "nativeSchemas": {
+      "get_info_network": true,
+      "scout_field_visit": false
+    },
+    "promptLineHasNetwork": true,
+    "promptLineHasScout": false
+  },
+  "aliases": {
+    "aliasCount": 7,
+    "resolvableAliases": 7,
+    "sample": [
+      [
+        "get_field_weather",
+        "get_field_microclimate"
+      ],
+      [
+        "get_planting_thermal_advice",
+        "get_replant_advice"
+      ],
+      [
+        "get_rain_exposure",
+        "get_field_status"
+      ],
+      [
+        "pause_spray",
+        "pause_work_order"
+      ],
+      [
+        "resume_spray",
+        "resume_work_order"
+      ],
+      [
+        "set_field_layout",
+        "set_field_microclimate"
+      ]
+    ],
+    "aliasesPublishedInEveningDiscovery": [
+      "get_field_weather->get_field_microclimate",
+      "get_planting_thermal_advice->get_replant_advice",
+      "get_rain_exposure->get_field_status",
+      "pause_spray->pause_work_order",
+      "resume_spray->resume_work_order",
+      "set_field_layout->set_field_microclimate",
+      "request_consultation->manage_consultation"
+    ],
+    "canonicalToolCodeSurface": {
+      "input": "INSUFFICIENT_FUNDS",
+      "output": "INSUFFICIENT_CASH"
+    }
+  },
+  "eveningNative": {
+    "getInfoNetworkSchema": true,
+    "scoutFieldVisitSchema": true
+  }
+}

@@ -1,47 +1,64 @@
-# Stage 3: Work enabled and compatibility
+# 03 — Work enabled and compatibility
 
-**Stage verdict: Partially functional.** Evidence class **source-verified**; no runtime probe. `stone_pick` is a real work order with qualified power/operator binding, but the picker's own condition does not scale the rate (ST-RATE-IMPLEMENT).
+Stage verdict: **Partially functional (source-verified)**.
+No runtime probe was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `stone_pick` in `EQUIPMENT_OPERATIONS` and `WORK_ORDER_OPERATIONS`; `configure_machine`, `start_work_order` registered |
-| Reachable | PASS | ceiling/fuel/power/operator gates state-derived; refusal codes name enabling tools |
-| Executed | PASS | activation binds tractor + picker, scheduler advances and completes; Night machinery pass applies wear |
-| Effective | PARTIAL | field stone load falls; rate scales by tractor condition but not picker condition |
-| Observable and recoverable | PASS | capability verdicts, capacity truth view, notices with enabling tools |
-| Settled and durable | PASS | work order status/progress persisted; invariants after invoke/tick |
-| Repeatable and economical | PARTIAL | re-binding works; worn picker under-charged in rate → ST-RATE-IMPLEMENT |
+| Check | Result | Evidence | Class |
+|---|---|---|---|
+| `stone_pick` is a real work order | in `WORK_ORDER_OPERATIONS` and `SPECIALTY_FOR_OPERATION` | `src/farmbench/engine/scheduler/work-orders.ts`; `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | source-verified |
+| Public create tool | `start_work_order` (`order 10`, `phase 'M/A/E'`) -> `createOperationWorkOrder` | `src/farmbench/tools/registry/scheduler.ts`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` | source-verified |
+| Public activate tool | `activate_work_order` (`order 12`, `'M/A/E'`) -> `activateOperationWorkOrder` | `src/farmbench/tools/registry/scheduler.ts`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Config tool | `configure_machine` (`order 47.5`, `'M/A/E'`) | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | source-verified |
+| 75 hp gate | `checkMachineConfigure` rejects power unit below `required_power_hp` 75 with `IMPLEMENT_INCOMPATIBLE` | `src/farmbench/engine/machinery.ts#checkMachineConfigure`; `machineCapabilityVerdict` `requiredHp` block | source-verified |
+| Wrong operation refused | attachment not advertising `stone_pick` -> `IMPLEMENT_INCOMPATIBLE` | `machineCapabilityVerdict` `attachment.capabilities.includes(order.operation)`; `checkMachineConfigure` | source-verified |
+| Bare tractor refused | `mountedOperation` includes `stone_pick`; no bound implement -> `IMPLEMENT_INCOMPATIBLE` | `src/farmbench/engine/scheduler/machine-capability.ts` mountedOperation | source-verified |
+| 0.5 h attach / 8 kph travel | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8`; `switchHoursPending` charged against order | `src/farmbench/engine/machinery.ts#ATTACH_SWITCH_HOURS`; `activateOperationWorkOrder` binding block | source-verified |
+| Operator qualification | `operatorQualifiedForOperation` requires skill ≥ `FIELD_WORK_MIN_SKILL` and `machine_operator` specialty; owner exempt from certs | `src/farmbench/engine/scheduler/index.ts`; `src/farmbench/tools/registry-work-order-activation.ts` | source-verified |
+| Crew hours | `workerWithinDailyShiftCap` / `OWNER_OPERATOR_BANDS` gate; over-cap yields `DAILY_HOURS_EXCEEDED` / `OWNER_HOURS_EXCEEDED` | activation preflight | source-verified |
+| 3 ac/h derivation | **partially** — catalog `acres_per_hour: 3` overrides `plan.areaRateAcH`; the tractor/picker condition multiplies it at dispatch, but the picker's own condition is **not** applied (**F-02**) | `src/farmbench/tools/registry-work-orders.ts#planOperationCapacity`; `src/farmbench/engine/scheduler/index.ts` rate lines | source-verified |
+| Order rate recompute on bind | **missing** — `areaRateAcH` is frozen at creation and not recalculated when activation binds a different/missing implement (**F-01**) | `createOperationWorkOrder`; `activateOperationWorkOrder` has no `areaRateAcH` write | source-verified |
+| Double booking blocked | `boundMachineIds` / `boundAttachmentIds` / `boundOperatorIds` refuse `MACHINE_BUSY` / `OPERATOR_BUSY`; ground/laid-up/expired lease refused earlier | activation preflight; `src/farmbench/engine/scheduler/work-orders.ts#boundMachineIds` | source-verified |
+| Working machine condition | only the power unit's `machineWorkRateFactor` applies to `stone_pick`; attachment condition is gated only at <40 grounding | scheduler `conditionScalingAttachment` list; `machineGrounded` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tools/schema:** `create_work_order`/`start_work_order` family in `tools/registry-work-orders.ts#createOperationWorkOrder` (operation `stone_pick`, capacity plan lines 575–714, order build lines 1183–1289), `tools/registry-work-order-activation.ts#activateOperationWorkOrder`, `tools/registry/machinery-configure.ts#configureMachineToolEntry` (line 145). `cellM`/`zones` accepted for zoned orders (lines 1183–1189).
-- **Registration/availability:** `TOOL_REGISTRY`/`providerVisibleTools` admit all three; machinery domain active; `SPECIALTY_FOR_OPERATION['stone_pick'] = 'machine_operator'` (`scheduler/index.ts` line 260); hired hands must clear field-work skill and the specialty floor (`scheduler/index.ts` lines 323–355), owner exempt.
-- **Handler/gates:**
-  - `createOperationWorkOrder`: `BELOW_STONE_CEILING` refuses when `stoneLoad = field.stoneLoad ?? 0 ≤ stoneCeilingByCrop(cropId)` (lines 951–963); capacity uses catalog `acres_per_hour = 3` as published rate (lines 696–707) rather than caller geometry (echoed in `ignoredArgs`).
-  - `activateOperationWorkOrder`: machine refusals for out-of-service/grounded/undelivered (lines 199–226), attachment resolved and gated for grounded/laid-up/unknown (lines 1297–1378), operator existence/skill/specialty/PPE gates (lines 273–523), pre-flight fuel gate with `enablingTool: 'refuel'` (lines 961–996), busy machine/operator checks (lines 1022–1038).
-  - `machineCapabilityVerdict` (`scheduler/machine-capability.ts`): refuses a bare tractor for mounted ops (lines 565–589), refuses a tractor-mounted implement powering its own order (lines 592–610), verifies the attachment's `stone_pick` capability and 75 hp requirement (lines 764–799), and refuses laid-up/lease-expired units (lines 399–420). `COLD_START_REFUSED` applies to fuelled power units with summer diesel (lines 270–288).
-  - `configureMachineToolEntry`/`checkMachineConfigure` (`machinery.ts` line 849): rejects hp shortfall and capability mismatch (lines 913–939); on change, charges `ATTACH_SWITCH_HOURS = 0.5` (line 778) and switch km at `SWITCH_TRAVEL_KMH = 8` (line 783), posted to the bound order (configure handler lines 726–760). Travel speed for this picker falls back to 8 kph because catalog `working_speed_kph` is null (`travelSpeedKphFor`, line 807).
-- **Scheduler/Night caller:** `createSchedulerSystem` (`scheduler/index.ts`) computes `productiveHours = hours × machineWorkRateFactor(machine.condition) × (attachment factor if `till`/`weed`) × (1 − slip)` (lines 1109–1115), advances the order, posts fuel/wear, and on completion calls `applyFieldOperationCompletion` (`crop-operations.ts`) unless a zoned committable op was already applied per zone (lines 2583–2622). Night machinery pass pauses orders on grounding/breakdown/dry/frozen with notices (lines 531–661).
-- **Persisted state/invariants:** `workOrders[].machineId`, `configuredAttachmentId`, progress/acres, operator binding; ledger cost postings; invariants after invoke and tick.
-- **Observation/alert:** `capacityTruthView#governingConstraintForWorkOrder` reports "implement-governed … ac/h; the tractor supplies power only" (`capacity.ts` lines 996–1010); `get_machinery_status` shows `grounded`, `dueInHours`, `laidUp`, `readyTick`.
-- **Ledger/NAV settlement:** no NAV change from configuration; attach switch hours are charged to the order's owner/crew hours, not cash.
-
-## Entity-specific checks
-
-- `checkMachineConfigure` admits a 75 hp tractor with the 2.4 m picker and rejects an unmatched (<75 hp) unit — **PASS** (lines 918–926; opening `utility_tractor_75` is exactly 75 hp).
-- 0.5 h attach and 8 kph travel accrue against the order — **PASS** (constants + configure handler).
-- Operator qualification, crew hours and skill bind or queue with an actionable path — **PASS** (activation gates + capacity reserve).
-- 3 ac/h is the published catalog rate; `machineWorkRateFactor` scales the power unit and, for `till`/`weed`, the attachment — **PARTIAL**: for `stone_pick` the picker's condition never reaches the factor (ST-RATE-IMPLEMENT); effective opening-season rate with tractor at 65 ≈ 3 × 0.883 ≈ 2.65 ac/h.
-- Committed/leased-out/grounded/laid-up picker cannot be double-booked — **PASS** (`resolveFleetBinding` lines 61–139, `machineCapabilityVerdict`, activation busy checks).
+1. **Expose** — `start_work_order` is provider-visible and admits `operation: 'stone_pick'`
+   through the closed fallback key set (`operation`, `fieldId`, `machineId`,
+   `attachmentId`, `operatorId`, `zones`, ...).
+2. **Reachability** — order proposal is created without requiring a machine;
+   `activate_work_order` then requires a `machineId` and `operatorId`
+   (`VALIDATION_ERROR` / `NO_OPERATOR`).
+3. **Binding** — `activateOperationWorkOrder` runs:
+   `resolveMachineBinding` → `machineCapabilityVerdict` →
+   operator qualification → fuel pre-flight → capacity check → `activateWorkOrder`
+   (which runs the verdict again) → `reserveWorkOrder` stamps `machineId` and
+   `operatorId` → implement/header binding stamps `configuredAttachmentId`
+   and `configuredHeaderId` on the order and the tractor.
+4. **Mutation** — order status becomes `active`; `switchHoursPending` added for an
+   attachment change; tractor `configure.attachmentId` updated.
+5. **Night/scheduler** — `createSchedulerSystem` -> `runScheduler` advances the
+   order; `machineWorkRateFactor(machine.condition)` scales progress; progress is
+   persisted on the order; completion is applied via
+   `applyOperationCompletion`/`applyFieldOperationCompletion`.
+6. **Observation/alert** — `get_action_capacity` publishes capacity and
+   `governingConstraint`; observed machine fields publish condition, service
+   clock and grounding; activation failures return specific codes.
+7. **Ledger/NAV** — activation itself is cash-free; the pass posts fuel and wear
+   in `postWorkOrderCosts`.
+8. **Invariants** — `assertStateInvariants` after the invoke; `activateWorkOrder`
+   rejects an illegal status transition.
 
 ## Findings
 
-- [ST-RATE-IMPLEMENT](findings-and-fixes.md#st-rate-implement--a-worn-stone-picker-does-not-scale-its-own-3-ach-work-rate) — Medium.
-
-## Resolved since prior audit
-
-- `COMMON-03` alias handling, post-call invariants and the `BELOW_STONE_CEILING` refusal are all present in current source (`registry.ts`, `dispatcher.ts` line 1620, `registry-work-orders.ts` lines 951–963) — no re-report.
-
-Back to the [pack index](README.md).
+- **F-01 (High)** — `createOperationWorkOrder` computes `areaRateAcH` from the
+  implement row discoverable at creation time. If the order is created with only
+  `{operation:'stone_pick', fieldId}` (the default UI/action-catalog path), the
+  legacy defaults give `6 m × 6 km/h × 0.8 / 10 × 2.471 ≈ 7.12 ac/h` instead of
+  the picker's published 3 ac/h, and activation never recomputes it.
+- **F-02 (Medium)** — `conditionScalingAttachment` in
+  `src/farmbench/engine/scheduler/index.ts` is restricted to `till` and `weed`,
+  so the picker's persisted condition 40–69 does not slow a `stone_pick` pass
+  (only the tractor's condition does). The picker's condition still drives
+  grounding (<40), breakdown hazard and repair.

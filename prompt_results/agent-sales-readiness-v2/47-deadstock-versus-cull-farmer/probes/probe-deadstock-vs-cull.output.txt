@@ -1,0 +1,12 @@
+AFTER_NIGHT {"head":57,"deaths":[{"id":"MV-H-001-1","head":3,"day":1}],"deadIndividuals":0,"uncollected":1,"deadlineHoursForSeverity05":48,"complianceAt48h":true,"complianceAt49h":false}
+OBS_SALES_KEYS ["saleableLots","gradeDiscountLadder","assetSales","elevator"]
+OBS_CARCASS_ALERTS []
+HERD_STATUS_DISPOSAL {"code":"DISPOSAL_ROUTINE","deadlineDays":2,"daysLate":0,"wouldBeChargeCents":0,"entericPressure":0,"note":"no undisposed dead stock past the compounding deadline"}
+PREDATION_REGISTER OK
+OBS_CARCASS_ALERTS_AFTER_REGISTER [{"id":"predation:dead-stock:H-001","kind":"event","message":"1 undisposed carcass(es) on H-001; 9h remaining of 33h dead-stock deadline","severity":"medium","requires":"manage_predation action=dispose","deadlineHoursRemaining":9,"enablingTool":"manage_predation"}]
+SELL_WITH_UNDISPOSED_CARCASS {"code":"OK","cashDelta":128}
+PRED_DISPOSE {"code":"OK","costCents":1800,"cashDelta":-1800,"disposeTasks":1,"uncollected":0}
+SELL_DEAD_SCOPED {"code":"DEADSTOCK_NOT_SALEABLE","data":{"herdId":"H-001","reason":"herd H-001 sale blocked by withdrawal gate","enablingTool":"husbandry_task action:dispose","withdrawalTicksRemaining":0,"blockingTreatmentId":null,"blockedIds":["H-001-A0001"],"domainCode":"DEADSTOCK_NOT_SALEABLE"},"cashDelta":0}
+SELL_DEAD_UNSCOPED {"code":"DEADSTOCK_NOT_SALEABLE","data":{"herdId":"H-001","reason":"herd H-001 has dead stock that must be disposed of, not sold","enablingTool":"husbandry_task action:dispose","withdrawalTicksRemaining":0,"blockingTreatmentId":null,"blockedIds":["H-001-A0001"],"domainCode":"DEADSTOCK_NOT_SALEABLE"},"cashDelta":0}
+PRED_DISPOSE_DEAD_INDIVIDUAL {"code":"OK","cashDelta":0,"deadIndividualsAfter":1}
+SELL_AFTER_PRED_DISPOSE {"code":"DEADSTOCK_NOT_SALEABLE"}

@@ -1,4 +1,6 @@
 /** Agent tools for agritourism, field-to-energy conversion and biogas. */
+
+import { diversifiedObservationBlock } from '../../engine/coop-system.ts';
 import {
   AGRITOURISM_OFFERINGS,
   applyDigestate,
@@ -11,12 +13,16 @@ import {
   diversifiedDecommissionLiabilityCents,
   ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
+  ENERGY_FINANCING_MODES,
   ENERGY_GRID_EXPORT_SHARE,
   ENERGY_METER_PROFILES,
+  ENERGY_MIN_STAGE_ACRES,
   ENERGY_SETTLEMENT_DAYS,
   ENERGY_TECHNOLOGIES,
   ENERGY_WIND_REFERENCE_MS,
   energyCapacityFactor,
+  energyConversionQuote,
+  energyLeaseAnnualRevenueCentsPerAcre,
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
   energySeasonSolarMjTotal,
@@ -24,6 +30,7 @@ import {
   energyWeatherSeedForState,
   hostAgritourism,
   isAgritourismOffering,
+  isEnergyFinancing,
   isEnergyTechnology,
   retireDiversifiedEnterprise,
   settleBiogasRevenue,
@@ -38,7 +45,6 @@ import {
   settleFloristDemand,
 } from '../../engine/flower-enterprise.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
-import { diversifiedObservationBlock } from '../../engine/coop-system.ts';
 import {
   powerExportQuoteCents,
   settlePowerExport,
@@ -220,7 +226,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'convert_field_to_energy',
       phase: 'M/A/E',
       description:
-        'Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.',
+        'Convert an empty field to a solar or wind installation. The default own financing pays capital up front, stops cropping and books 10% decommission liability; financing=lease hosts a third-party installation with zero upfront capital and a metered per-kWh host lease. Annual revenue is settled separately.',
       // Hand-written because the generated closed argument schema has no
       // `technology` key, which makes a native tool call unable to name the
       // technology the handler requires.
@@ -235,6 +241,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           fieldId: { type: 'string' },
           field_id: { type: 'string' },
           acres: { type: 'number' },
+          financing: {
+            type: 'string',
+            enum: [...ENERGY_FINANCING_MODES],
+          },
           dry_run: { type: 'boolean' },
         },
         required: ['technology'],
@@ -259,6 +269,15 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         if (!isEnergyTechnology(technology)) {
           return { state, code: 'VALIDATION_ERROR', data: { technology } };
         }
+        const financingArg = stringArgAny(input, 'financing');
+        const financing = financingArg.length === 0 ? 'own' : financingArg;
+        if (!isEnergyFinancing(financing)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { financing },
+          };
+        }
         const acresArg = input['acres'];
         const result = convertFieldToEnergy(
           state,
@@ -268,6 +287,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           typeof acresArg === 'number' && Number.isFinite(acresArg)
             ? acresArg
             : undefined,
+          financing,
         );
         return result.ok
           ? {
@@ -303,9 +323,11 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         }
         const observedWeather = (day: number) =>
           regimeWeatherForDay(state, day);
+        const dailySolarMj = (day: number) =>
+          observedWeather(day)?.solarMj ?? Number.NaN;
         const seasonSolarMj = energySeasonSolarMjTotal(
           ENERGY_SETTLEMENT_DAYS,
-          (day) => observedWeather(day)?.solarMj ?? Number.NaN,
+          dailySolarMj,
         );
         const windMultiplier = windResourceMultiplier(
           windSeasonMeanMs(
@@ -315,19 +337,33 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         );
         const result = settleEnergyContracts(state, state.clock, {
           solarMjSeasonTotal: seasonSolarMj,
+          dailySolarMj,
           windMultiplier,
         });
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                revenueCents: result.revenueCents,
-                weatherSource: 'state',
-                ...(result.data ?? {}),
-              },
-            }
-          : { state, code: result.code, data: { ...(result.data ?? {}) } };
+        if (!result.ok) {
+          return {
+            state,
+            code: result.code,
+            data: { ...(result.data ?? {}) },
+          };
+        }
+        const exportQuote = powerExportQuoteCents(result.state);
+        const exportKwh = Number(result.data?.['exportKwh'] ?? 0);
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            revenueCents: result.revenueCents,
+            weatherSource: 'state',
+            ...(result.data ?? {}),
+            ...(exportKwh > 0
+              ? {
+                  exportCreditQuoteCents: exportQuote.creditCents,
+                  enablingTool: 'sell_power_export',
+                }
+              : {}),
+          },
+        };
       },
     },
   },
@@ -466,6 +502,9 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => {
         const energySites =
           state.extendedSystems?.diversified?.energySites ?? [];
+        const firstConvertibleField = state.fields.find(
+          (field) => field.energyUse === undefined,
+        );
         return {
           state,
           code: 'OK',
@@ -498,6 +537,27 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                     : state.structures.find(
                         (candidate) => candidate.id === site.id,
                       )?.condition;
+                const stagedQuote =
+                  firstConvertibleField === undefined
+                    ? null
+                    : (() => {
+                        const quote = energyConversionQuote(
+                          state,
+                          firstConvertibleField.id,
+                          technology,
+                        );
+                        return {
+                          fieldId: quote.fieldId,
+                          acres: quote.acres,
+                          capitalCents: quote.capitalCents,
+                          annualRevenueCents: quote.annualRevenueCents,
+                          minStageAcres: quote.minStageAcres,
+                          minCapitalCents: quote.minCapitalCents,
+                          affordableAcres: quote.affordableAcres,
+                          affordable: quote.affordable,
+                          paybackBasis: quote.paybackBasis,
+                        };
+                      })();
                 return [
                   technology,
                   {
@@ -507,8 +567,25 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                       site,
                       condition,
                     ),
+                    paybackBasis:
+                      site?.lastSettledKwhGenerated === undefined
+                        ? 'catalog'
+                        : 'metered',
                     navDeltaCentsPerAcre:
                       energyNavDeltaCentsPerAcre(technology),
+                    financingModes: [...ENERGY_FINANCING_MODES],
+                    leaseCapitalCentsPerAcre: 0,
+                    leaseAnnualRevenueCentsPerAcre:
+                      energyLeaseAnnualRevenueCentsPerAcre(technology),
+                    leaseNavDeltaCentsPerAcre: energyNavDeltaCentsPerAcre(
+                      technology,
+                      'lease',
+                    ),
+                    minStageAcres: ENERGY_MIN_STAGE_ACRES,
+                    minCapitalCents:
+                      ENERGY_ECONOMICS[technology].capitalCentsPerAcre *
+                      ENERGY_MIN_STAGE_ACRES,
+                    stagedQuote,
                   },
                 ];
               }),
@@ -536,6 +613,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 id: site.id,
                 fieldId: site.fieldId,
                 technology: site.technology,
+                financing: site.financing ?? 'own',
                 condition,
                 capacityKw:
                   site.capacityKw ??
@@ -552,11 +630,37 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 lastSettledSolarMjTotal: site.lastSettledSolarMjTotal ?? null,
                 lastSettledWindMultiplier:
                   site.lastSettledWindMultiplier ?? null,
+                lastSettledKwhGenerated: site.lastSettledKwhGenerated ?? null,
+                paybackYears: energyPaybackYears(
+                  site.technology,
+                  site,
+                  condition,
+                ),
+                paybackBasis:
+                  site.lastSettledKwhGenerated === undefined
+                    ? 'catalog'
+                    : 'metered',
                 energyWindReferenceMs: ENERGY_WIND_REFERENCE_MS,
                 decommissionLiabilityCents: site.decommissionLiabilityCents,
                 enablingTool: 'settle_energy_contracts',
               };
             }),
+            energyDecisionComparison: {
+              note: 'energy navDeltaCentsPerAcre is priced against holding the capital; compare it with the crop margin forgone on the field before converting',
+              energyNavDeltaCentsPerAcre: Object.fromEntries(
+                ENERGY_TECHNOLOGIES.map((technology) => [
+                  technology,
+                  energyNavDeltaCentsPerAcre(technology),
+                ]),
+              ),
+              energyLeaseNavDeltaCentsPerAcre: Object.fromEntries(
+                ENERGY_TECHNOLOGIES.map((technology) => [
+                  technology,
+                  energyNavDeltaCentsPerAcre(technology, 'lease'),
+                ]),
+              ),
+              cropBaselineTool: 'get_field_status',
+            },
             digesterStatus: (() => {
               const digester =
                 state.extendedSystems?.diversified?.digesters?.[0];

@@ -1,46 +1,69 @@
-# Manure pit (`pit`) entity readiness audit
+# FarmBench entity audit — manure pit (`pit`)
 
-- Prompt: `prompts/plan-prompt/manure-01-manure-pit.md`
-- Evidence frame (recorded, **not executed**): seed `1`, `standard` ruleset, default opening scenario, 365-day horizon.
-- Persona: an agent running one full season responsible for the `pit` (Slurry pit) — register priced capacity, track mass and due dates, haul/compost/return nutrients, verify fees/fines and NAV.
-- Method: source-first static audit of current `src/` and `lat.md/`; no `bun test`, no full check chain, no live model provider, and **no fixed-seed dispatcher probe** (not authorized). Runtime behavior was **not re-probed**.
-- Labels used below: **source-verified** (current code), **historical** (prior report only), **committed-artifact** (dated repo artifact, not proof of today's behavior). No claim is `runtime-probed`.
+Audit of the single manure-storage facility/duty **`pit` (Slurry pit)** against `prompts/plan-prompt/manure-01-manure-pit.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** The current source supports the pit end to end — priced registration, a single live generation authority with a nightly `finance-system.ts` caller, capacity/clamp overflow fine, whole-kg haul with a settled no-double-credit lot, three-turn/60-day/0.55-share compost into the shared soil writer, MMP thresholds and Night-posted overdue penalties, state-derived setback/winter gates, observation of fill/days-to-full/fines, invariant-checked mass and NAV inclusion. However one advertised capability is dead in-run (the emergency-DNR-variance winter exemption has no writer), and one handler alias is unreachable through the exported schema. Neither blocks the core loop, so this is not "Not functional"; runtime success and economics are not claimed.
+**Partially functional** — source-only verdict.
 
-- **Technical support:** core loop source-supported; one High dead-capability caveat and one Low schema/alias drift.
-- **Economic result:** **not established.** Registration cost, freight, compost charges, MMP fees/fines and NAV write-downs are source-derived; no fixed-seed 365-day run was executed and generic reference profitability is not entity profitability.
+- **Technical support: partially supported.** Registration, nightly fill, overflow, haul/export, composting, land return, setback/winter gates, alerting and NAV settlement are source-wired. Three material gaps remain: an unfiled required MMP has no deadline or penalty, the annual MMP fee/penalty cannot become due inside a single 365-day season, and land application is not a spreader/work-order-gated operation.
+- **Economic result: not runtime-probed.** Source-derived arithmetic shows the pit is a net cost unless the agent monetises manure or values the nutrient return. The MMP threshold is a **design-capacity** threshold (≈12,501 kg pit capacity at 25 kg/AU), not a herd-size threshold, so pit sizing alone triggers the $250 initial filing.
 
-## Findings by severity
+## Audit scenario record
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 1 | H-01 (winter variance exemption unreachable) |
-| Medium | 0 | — |
-| Low | 1 | L-01 (`manage_manure` snake-id aliases not admitted by schema) |
+| Field | Value |
+|---|---|
+| Seed | `pit-audit-2026` (declared for arithmetic; no runtime probe) |
+| Ruleset | `standard` |
+| Opening scenario | standard opening with a 100-head swine herd, no pre-existing `extendedSystems.manureStorage` seam |
+| Horizon | 365 crop days (yearIndex 0, day 1–365) |
+| Probe status | not re-probed; source-only |
 
-Details: [findings-and-fixes.md](findings-and-fixes.md) · Evidence record: [verification.md](verification.md)
+## Stage verdicts
 
-## Stage index (one document per section-3 stage)
+| Stage | Result | Evidence |
+|---|---|---|
+| 1. Identity and registration | Partially functional | [stage-01](stage-01-identity-registration.md) |
+| 2. Daily generation and storage | Fully functional (source) | [stage-02](stage-02-daily-generation-storage.md) |
+| 3. Hauling, composting, land return | Partially functional | [stage-03](stage-03-hauling-composting-land-return.md) |
+| 4. Compliance and deadlines | Partially functional | [stage-04](stage-04-compliance-deadlines.md) |
+| 5. Application gates and setbacks | Partially functional | [stage-05](stage-05-application-gates-setbacks.md) |
+| 6. Live path versus advisory | Fully functional (source) | [stage-06](stage-06-live-path-vs-advisory.md) |
+| 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
+| 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
+| 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
 
-1. [Identity and registration](stage-01-identity-registration.md)
-2. [Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
-3. [Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
-4. [Compliance and deadlines](stage-04-compliance-deadlines.md)
-5. [Application gates and setbacks](stage-05-application-gates-setbacks.md)
-6. [Live path versus advisory](stage-06-live-path-vs-advisory.md)
-7. [Observation and alerts](stage-07-observation-alerts.md)
-8. [Failure modes and recovery](stage-08-failure-modes-recovery.md)
-9. [Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
+## Deliverables
 
-## Resolved since prior audit
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [verification.md](verification.md) — anchor, file and doc verification
+- [stage-01-identity-registration.md](stage-01-identity-registration.md)
+- [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md)
+- [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md)
+- [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md)
+- [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md)
+- [stage-06-live-path-vs-advisory.md](stage-06-live-path-vs-advisory.md)
+- [stage-07-observation-alerts.md](stage-07-observation-alerts.md)
+- [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md)
+- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
 
-Prior report (historical) is retained only as a lead; current source re-derived independently.
+## Evidence classes
 
-- **Historical F-01 (Low) — invariant hardcoded 12/12/24 caps:** resolved. `src/farmbench/engine/state/manure-invariants.ts:7-11` and `src/farmbench/engine/state/invariants-extra.ts:70-74` now import `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS` from `manure-storage.ts` and assert against them (`manure-invariants.ts:357-364`, `invariants-extra.ts:1397-1404`). No literal caps remain in the manure invariant checks. **source-verified**
-- **Historical F-02 (Low) — no field-scout read of fill / days-to-full:** resolved beyond the prior ask. `manage_manure action=status` publishes `levelKg`, `fillFraction`, `freeboardKg` and `daysToFull` (`tools/registry/manure-storage.ts:223-239`), and `buildObservation`'s `manureReadinessObservation` publishes `capacityKg`, `levelKg`, `fillPct`, `freeboardKg`, `daysToFull`, `overflowFineCents`, `conditionPct` and `enablingTool` (`engine/observe.ts:3887-3901`). `daysToFull` is defined at `manure-storage.ts:703-722`. **source-verified**
-- The superseded combined `stages.md` from the prior run was removed from this folder; its content is replaced by the nine per-stage documents above (prompt §6 requires one document per stage).
-- Dated context only: `CHANGELOG.md:151` records a remediation pass across processing/manure audits (**committed-artifact**); it is not evidence that today's source behaves identically, so both items were re-verified above.
+Every material claim is labelled:
+
+- `source-verified` — read from the current `src/` tree in this pass.
+- `committed-artifact` — present in a committed test/reference file; not executed in this pass.
+- `historical` — from an earlier report or dated note; not used to establish current status.
+- `runtime-probed` — none claimed in this pass.
+
+## Previous-caveat check
+
+- **M-04 (no field-scout read of fill/days-to-full): closed in current source.** `scout_field` publishes per-facility `fillFraction` and `daysToFull` (`src/farmbench/tools/registry/field-work.ts`), `source-verified`.
+- **M-05 (invariant hardcodes 12/12/24 caps): closed in current source.** `assertManureStorageState` imports `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS` and `MAX_MANURE_HAULS` (`src/farmbench/engine/state/invariants-extra.ts`), `source-verified`.
+
+## Method
+
+- Read the current `lat.md/` authority docs, root `README.md` and `CHANGELOG.md`; then traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night (`createFinanceSystem`) → observation → invariant/NAV.
+- Kept scope on `pit` and the mass it handles; herd, field and waste-duty machinery was inspected only where the pit loop directly depends on it.
+- No `bun test`, check chain or live model provider was run.
+- `prior/` and `probes/` were left untouched (neither exists in this directory).

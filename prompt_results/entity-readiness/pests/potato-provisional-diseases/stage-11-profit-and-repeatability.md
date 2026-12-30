@@ -1,77 +1,36 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** No fixed-seed 365-day season (or second season) was
-executed, and the operator forbids runtime probes. Source-derived arithmetic can
-establish a structural impossibility — there is no persisted PVY/blackleg
-pressure and no settlement fold — but it cannot prove a dispatcher path succeeds
-or establish entity profitability. Technical support and economics are reported
-separately below.
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `assertStateInvariants`, `scoreFarmRun`, `runTick` exported and reachable. |
-| R | not re-probed | No public dispatcher run executed. |
-| X | not re-probed | No tick/season replay; scheduler/Night traced statically only. |
-| F | fail (entity) | No PVY/blackleg loss or cost in `settledValueFactor`/ledger (PP-02/PP-03/PP-06). |
-| O | pass (generic) | Observations/alerts publish advisory figures only. |
-| S | pass (generic) | Invariants/snapshots are generic; no entity-specific state to persist. |
-| P | not verifiable | No fixed-seed 365-day run; no second season; no harness-fault check. |
+Reconcile a fixed-seed 365-day potato season through scouting, treatment cost 3,800/3,200¢/acre,
+yield/grade saved vs loss taken, and resistance carryover; repeat a second season; prove
+`assertStateInvariants` holds. Report technical support and economics separately.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Tick | `src/farmbench/engine/tick.ts#runTick` 1–163 | source-verified | Four phases/day, 1,460 ticks; Night calls agronomy/Harvest paths statically traced. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` 4412 | source-verified | Advisory pest incident seam, not canonical state. |
-| Score | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | NAV-based holding + forced-liquidation marks; no PVY/blackleg asset or liability term. |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Generic cash/inventory/NAV invariants; no pest-profile-specific invariant to assert. |
-| Resistance carryover | `agronomy.ts#fieldMoaResistance` 623+ | source-verified | Same-mode streak resets at year boundary; persists in work orders across seasons. |
-| Persona configuration | README.md of this report | source-verified | seed `1`, `realism_v1`, `standard` opening, 365-day horizon; declared not executed. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Cost is 3,800/3,200¢/acre in the ledger | **FAIL** | `treatmentProfileForGuild` excludes provisional; potato fungicide resolves to `potato_late_blight` (4,200¢/acre) | source-verified |
+| Loss is booked against the PVY/blackleg profile | **FAIL** | Potato harvest uses `potatoBlightTimingAdjustment`/`potatoBlightQuality`; `pestSettlementEconomics` is only invoked for the resolved non-provisional profile | source-verified |
+| Scouting → treatment → loss loop closes | **FAIL** | Scouting can name `potato_pvy` at emergence; the treatment then has no PVY effect and the harvest has no PVY term. No closed loop exists | source-verified |
+| Resistance carryover persists across a second season | PASS (generic) | `priorYearSpraysByMode` (`agronomy.ts:535-571`) replays prior-year completed sprays; `fieldMoaResistanceDetail` reuses them | source-verified |
+| Invariants hold | PASS (source) | `assertStateInvariants` (`invariants.ts:256`) bounds `fieldMoaResistance` (`invariants.ts:763-767`) and summary totals; every tick runs it (`tick.ts:102-114`) | source-verified |
+| Repeatability of a 365-day season | **Not verifiable** | No PVY/blackleg state is persisted, so a second season cannot show pressure or resistance carryover for the entity; a re-probe would only show the generic late-blight loop | source-verified |
+| Technical support | **Partial** | Model helpers, advisory labels, forecast disclosure, resistance, label/cash gates are live | source-verified |
+| Economic viability of the entity | **Not established** | No entity-specific cost or loss settles, so profit cannot be stated. This is a source-derived conclusion, not a runtime result | source-verified |
 
-## Technical-support result
+## Trace
 
-**Partial, not demonstrated end-to-end.** The generic machinery a season would
-need is live and source-verified: 365-day/4-phase clock (`tick.ts#runTick`),
-seeded pressure drift (`agronomy.ts#pestPressureComponents`), spray work orders
-with gate checks and resource activation, nightly resistance compounding
-(`fieldMoaResistance`), harvest lot settlement and NAV scoring. None of it is
-bound to `potato_pvy` or `potato_blackleg` (PP-02/PP-03). A fixed-seed season
-could reach terminal state without harness faults for the *late-blight* potato
-path, but there is no source evidence that a PVY/blackleg path is exercised at
-all — so entity technical support is not demonstrated, and runtime was not
-re-probed.
+- Season 1: plant potato (Mar 25–May 5), scout at emergence → `epidemiology.profileId = potato_pvy`
+  (possible) → `spray_field` (generic fungicide is legal; `fungicide-blight` is stage-blocked at
+  emergence) → Night charge uses `potato_late_blight` → harvest settlement uses
+  `potatoBlightPressure`/`potatoBlightTimingAdjustment`.
+- Season 2: resistance map rebuilds from completed work orders (generic mode-of-action resistance);
+  no PVY/blackleg pressure survives because none was ever persisted.
+- Invariants: `runTick` runs `assertStateInvariants` each tick; no entity-specific invariant exists.
 
-## Economic result
+## Stage verdict
 
-**Not established.** The following reconcile only on paper, and the reconciliation
-shows a structural gap rather than profitability:
-
-- Treatment cost: 3,800¢/acre (PVY) and 3,200¢/acre (blackleg) exist only as
-  profile constants and advisory `pestTreatmentDecision` figures. The ledger
-  charge for a potato fungicide spray is 4,200¢/acre (late blight) via
-  `agronomy.ts#weedCompletionCharges` → `treatmentProfileForGuild` (PP-06).
-- Loss saved/taken: PVY's 0.55 and blackleg's 0.50 efficacy and 0.30/0.28 max
-  loss never reach `settledValueFactor`; `pestValueFactor` is 1 for disease
-  profiles and `pestEconomics` is informational only (PP-03).
-- Resistance carryover: chemistry-based compounding is live and persists across
-  a year boundary, but is not attributed to either profile.
-- Neither generic reference profitability nor a single seed can establish
-  entity profitability, and no seed was run. Economic viability is therefore
-  **not verifiable** for these two profiles.
-
-## Repeatability
-
-`profileForCropState` insertion order is deterministic, scouting history is
-capped at 12 and sorted deterministically, degree-days/wetness helpers are
-pure, and resistance resets at year boundaries — so the *generic* path is
-repeatable by construction. The entity-specific path is not repeatable because
-it does not exist: a second potato season would again settle late blight, not
-PVY/blackleg. `assertStateInvariants` holds generically; there is no
-PVY/blackleg state for it to check.
-
-## Findings
-
-- PP-02 / PP-03 / PP-06 (High/Medium) block any entity-level profit claim.
-- No runtime success is claimed. See
-  [findings-and-fixes.md](findings-and-fixes.md#findings-and-fixes) and
-  [verification.md](verification.md).
+**Not verifiable** — no fixed-seed runtime probe was executed, and the source contains no
+entity-specific settled state to reconcile. Technical support is partial; economic viability is
+unprovable for this entity as implemented.

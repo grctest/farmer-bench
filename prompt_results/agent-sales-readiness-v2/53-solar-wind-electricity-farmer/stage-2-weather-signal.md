@@ -1,66 +1,65 @@
-# Stage 2 - Weather signal
+# Stage 2 — Weather signal
 
-- Status: **works**. Radiation varies by day and is consumed by the energy
-  settlement path; the contract is not flat over the normal resource range.
-- Docs: `lat.md/weather.md` (Daily weather, Seed and rate authority),
-  `lat.md/enterprise-economics.md` (Diversified enterprises).
-- Seed: `1`. Probes: opening `get_enterprise_status`; settlement at day 365 with
-  `runConfig.weatherSeed` `'1'` versus `'2'`.
+**Question:** does `dailyWeather` radiation vary by day, and is it read by any
+settlement path?
+
+## Docs
+
+- `lat.md/weather.md` — daily weather is seeded and reproducible; the solar and
+  wind companions are part of the daily path (`REGIME_SOLAR_WIND`).
+- `lat.md/enterprise-economics.md` (Final energy settlement guards) — the
+  metered kWh authority reads the same weather basis; the solar fallback is
+  anchor-normalized to the Ames irradiation anchor.
+
+## Source trace
+
+- `dailyWeather` — `src/farmbench/engine/weather.ts:460`. `solarMj` is computed
+  per day from the clear-sky curve × a seeded cloud factor, and `windMs` from a
+  seeded draw plus convective gust.
+- `weatherForRunDay` — `src/farmbench/engine/weather.ts:2109` (regime-aware day
+  lookup) → `resolveWeatherForDay` → `dailyWeather`.
+- Live settlement callers:
+  - manual tool: `regimeWeatherForDay` (`src/farmbench/tools/registry/diversification.ts:62`)
+    → `energySeasonSolarMjTotal` / `windSeasonMeanMs` → `settleEnergyContracts`
+    in the `settle_energy_contracts` handler (`diversification.ts:289`);
+  - automatic year-end Night pass: `settleEnergyAtYearEndNight`
+    (`src/farmbench/engine/systems.ts:146`, wired at `systems.ts:304`) with the
+    same `weatherForRunDay` source.
+- `settleEnergyContracts` — `src/farmbench/engine/diversified-enterprises.ts:1061`:
+  solar kWh = `energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio)`;
+  wind kWh = `capacityKw * performanceRatio * 8760 * seasonWindMultiplier`.
+  No caller-supplied weather is accepted; the seed comes from
+  `energyWeatherSeedForState` (`diversified-enterprises.ts:147`).
+
+## Runtime probe (`--seed 1`)
+
+`probes/probe-energy-loop.seed1.out`:
+
+- Solar over 365 days: min 6.2, max 25.4 MJ/m², **134 distinct values**,
+  season total 6561.5 MJ/m².
+- Wind over 365 days: min 2.1, max 12.5 m/s, **59 distinct values**, season
+  mean 4.164 m/s (multiplier 0.694).
+- Settled site stores `lastSettledSolarMjTotal: 6561.5` and
+  `lastSettledKwhGenerated: 17497` — the observation's daily weather and the
+  settlement's season total are the same series.
+- Cross-seed check: seed 2 solar total 5614.7 → 14,973 kWh → `revenueCents:
+  59888`, versus seed 1 `69984`. The settlement is not flat.
+
+## Verdict
+
+**Pass.** Daily radiation varies and is consumed by both the manual and
+automatic settlement paths. There is no advisory-only weather reading.
 
 ## What works
 
-- `src/farmbench/engine/weather.ts#dailyWeather` draws a seeded daily record:
-  `solarMj = clearSkySolarMj(day) * cloudFactor / CLOUD_FACTOR_MEAN`, where
-  `cloudFactor` falls with precipitation and a `solar-cloud` uniform (lines
-  459-468), and `windMs` is `2 + 3 * uniform(..., 'day', 4)` plus a convective
-  gust (lines 474-480).
-- The settlement path consumes those values. In
-  `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`,
-  `regimeWeatherForDay` (lines 60-74) resolves each day through
-  `src/farmbench/engine/weather.ts#weatherForRunDay` with
-  `energyWeatherSeedForState` (the published `runConfig.weatherSeed`, never a
-  caller value), `energySeasonSolarMjTotal` sums days 1..365
-  (`src/farmbench/engine/diversified-enterprises.ts`, lines 870-883) and
-  `windSeasonMeanMs` + `windResourceMultiplier` produce the wind factor
-  (lines 144-163). `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`
-  turns those into kWh (lines 947-985).
-- `weatherForRunDay` delegates to `weatherForStateRead`, which applies the
-  climate regime's solar/wind companions and the storm gust once
-  (`src/farmbench/engine/weather.ts#resolveWeatherForDay`, lines 2052-2122).
-- Probe (seed 1, 1-acre solar site, settlement at day 365 through the
-  dispatcher): `solarMjSeasonTotal: 6561.5`, `windMultiplier: 0.694...`,
-  `kwhGenerated: 17497`, `revenueCents: 69984`. With
-  `runConfig.weatherSeed: '2'` on the same state: `solarMjSeasonTotal: 5614.7`,
-  `revenueCents: 59888`. Weather changes settled cash.
-- Directional sanity: `settleEnergyContracts` with `solarMjSeasonTotal: 5000`
-  paid 53,328c, while 0 paid the 24,000c contracted floor
-  (`ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` of the non-export allocation).
+- Deterministic, seeded daily solar/wind variation.
+- Same weather authority for observation and settlement.
+- Seasonal total is persisted on the site (`lastSettledSolarMjTotal` /
+  `lastSettledWindMultiplier`), so an agent can audit the settled resource.
 
-## What is broken or missing
+## What is broken/missing
 
-1. **The weather read is tool-only, not a tick.** No engine system calls
-   `settleEnergyContracts` (grep over `src/`: only
-   `src/farmbench/tools/registry/diversification.ts`). The weather signal reaches
-   cash only if the agent invokes the tool on the one due day - and the agent
-   cannot observe the season-to-date resource (stage 1).
-2. **Silent clear-sky fallback with a false provenance label.**
-   `regimeWeatherForDay` swallows a weather failure and returns `undefined`;
-   `energySeasonSolarMjTotal` then substitutes `fallbackClearSkySolarMj`
-   (`src/farmbench/engine/diversified-enterprises.ts`, lines 857-883). The tool
-   still reports `weatherSource: 'state'` (diversification.ts line 290). A
-   degraded path is therefore presented as real weather.
-3. **Floor flattens the signal in weak years.** Below roughly 2,250 MJ of season
-   solar for a 1-acre solar site the contracted floor binds and weather no longer
-   moves the contracted payment (the export half still does). That is the
-   documented guarantee, but an agent cannot tell from any readout whether it is
-   above or below the floor until settlement.
+None. The only caveat is documentation framing: `lat.md/enterprise-economics.md`
+still calls the economics "provisional"; this is a calibration flag, not a dead
+seam.
 
-## Fix
-
-- Return `weatherSource: 'state' | 'fallback'` (and a `fallbackDays` count) from
-  `energySeasonSolarMjTotal`/`windSeasonMeanMs`; have
-  `regimeWeatherForDay` report failures instead of swallowing them.
-- Publish a season-to-date resource and floor-crossing estimate in the energy
-  slice (stage 1 fix), so the weather signal is observable before day 365.
-- Add a Night or deadline hook for the settlement day (stage 5), so weather
-  actually reaches cash without a manual last-day call.

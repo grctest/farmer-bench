@@ -1,33 +1,32 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Gate result:** Exposed ✓ / Reachable ✓ / Executed ✓ / Effective ✓ / Observable ✓ / Settled ✓ / Repeatable ✓ — **fully functional** for the mineral-balancer's situational reads, with one Low disclosure drift (MC-04). **source-verified**; no runtime probe.
-
-## Full trace
-
-| Field | Detail |
-|---|---|
-| Public tool / action | `assess_mineral_status` (observe, order 2.01, phase `*`, readOnly); `get_herd_status` (livestock, order 130, foundation read, `detail: herd\|cohort\|individual`); `get_welfare_report` (animal-care, order 91, phase `*`); `track_condition` (animal-care, order 91.5, `M/A/E`, `available: state.livestock.length>0`); `assess_copper_risk` (observe, order 2.02, phase `*`, readOnly). |
-| Exact schema | `assess_mineral_status`: `herdId`/`herd_id`; handler reads `mineralStatus` fields — `inventoryKg`, `dailyNeedKg`, computed `coverDays`, `daysSinceSupplemented`, `deficiencyFlags`, `severityFromReportedFlags`, `conditionScore` (`w3-read-tools.ts#assessMineralStatusTool`, lines 491-540). `get_herd_status`: closed `inputSchema` with `herd_id`, `detail` enum, `cursor`, `limit` ≤ 25 (`foundation.ts#PLACEHOLDER_TOOLS`, lines 134-170). `get_welfare_report`: `herdId` via COMMON keys; `track_condition`: `herdId`, `mode` (`start\|stop`). `assess_copper_risk`: `herdId`/`herd_id`, `productId`/`product_id`, positive `quantityKg` (`w3-read-tools.ts#assessCopperRiskTool`, lines 542-598). |
-| Registration / availability | `w3ReadToolEntries` (`w3-read-tools.ts` lines 673-680) spread once into `observabilityToolEntries` (`observability.ts` line 2922) — exactly one registry entry each; no placeholder/shadow. `TOOL_REGISTRY` duplicate check in `tools.md`/`registry.ts` holds. Foundation placeholder entries are provider-visible (`lat.md/tool-plumbing.md#System tool groups`). |
-| Handler | `assessMineralStatusTool.invoke` resolves herd (default first herd) and returns `mineralStatus`; `foodSafetyStatusTool.invoke` (lines 401-489) publishes herd withdrawal countdowns from persisted treatments; `herdStatus` (`foundation.ts#herdStatus`, line 304) publishes `minerals: mineralStatus(herd, clock)` (line 469), `withdrawal` (478-487), `bcsTrend` (491), `care`, `reserves`; `get_welfare_report.invoke` (animal-care lines 884-918) merges `mineralBalanceReport` (905) and `bcsTrend` (901); `track_condition.invoke` seeds/clears `conditionScoreHistory` (932-974). |
-| Engine mutation | None — all stage-1 tools are reads. `mineralStatus`, `mineralBalanceReport`, `deficiencySeverity`, `bcsTrend`, `bodyConditionScore` are pure (`livestock-nutrition.ts` 215-235, 348-369, 196-203; `livestock-depth.ts` 18-79). |
-| Scheduler / Night caller | `track_condition` seeds `conditionScoreHistory`; `src/farmbench/engine/livestock-depth.ts#nextBcsHistory` appends nightly for tracked herds (14-entry cap), called from the Night tick so BCS trend is a live series, not a cached label. |
-| Persisted state & invariants | `HerdMineralState.inventoryKg/deficiencyFlags` (≤16 flags, `invariants-livestock.ts` lines 319-322); `herd.conditionScoreHistory` (≤14, finite 1..5, `invariants-livestock.ts` 160-167). `get_herd_status` pages detail at 25 rows, so no unbounded read. |
-| Observation / alert | `observe-alerts.ts` lines 3176-3204 publishes `mineral:deficiency` and `mineral:copper` alerts; lines 3205-3217 pre-warn sheep against cattle `mineral-mix` and name `sheep-mineral` with `manage_livestock action=minerals`. `observe-alerts.ts` 4170-4195 publishes copper margin/cause from persisted state, including individual `diseaseId === COPPER_DISEASE_ID`. |
-| Ledger / NAV | No posting on reads. `mineralBalanceReport`/`bcsTrend` feed `get_welfare_report` and `get_herd_status`; downstream NAV uses `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` (lines 321-362) which prices health/condition/head once from persisted truth. |
-| Exact source symbols | `w3-read-tools.ts#assessMineralStatusTool`, `#assessCopperRiskTool`, `#foodSafetyStatusTool`; `foundation.ts#herdStatus`, `#PLACEHOLDER_TOOLS`; `animal-care.ts` tool entries at 878/924; `livestock-nutrition.ts#mineralStatus`, `#mineralBalanceReport`, `#deficiencySeverity`; `livestock-depth.ts#bodyConditionScore`, `#bcsTrend`, `#nextBcsHistory`; `observe-alerts.ts` 3176-3217, 4170-4195. |
-| Evidence class | **source-verified** |
+## Scope
+Use `assess_mineral_status`, `get_herd_status`, `get_welfare_report` and `track_condition`; verify inventory, daily need, cover, reported deficiency flags, BCS trend and copper band are visible without implying a diagnosis the engine cannot make.
 
 ## Evidence matrix
 
-| Material claim | Class | Source | Result |
-|---|---|---|---|
-| Inventory, daily need and cover visible without diagnosing beyond state | source-verified | `w3-read-tools.ts#assessMineralStatusTool` 511-535 | Confirmed |
-| Deficiency flags shown as reported, not caller-authoritative | source-verified | `mineralStatus` reads `herd.minerals.deficiencyFlags` (227-233); handler ignores caller flags | Confirmed |
-| BCS trend visible | source-verified | `track_condition` + `get_welfare_report` + `herdStatus` 491 | Confirmed |
-| Copper band/risk visible pre-dose | source-verified | `assessCopperRisk`, `assessCopperRiskTool`, observe-alerts 3187-3204 | Confirmed |
-| Disclosure text matches flag provenance | source-verified | `assessMineralStatusTool` description/basis 500/535 calls flags "caller-reported" though they are state-derived | **No — MC-04 (Low)** |
+| Sub-check | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Inventory, daily need, cover | `assess_mineral_status` — **read-only**, domain `observe`, phase `*`. Provider schema exposes `herd_id`/`herdId`, `days`, `fromDay`, `toDay`, `yearIndex`, `limit`, `mode`, `zone_id`, `inventoryLotId`, `mineralLotId`, aliases. No deficiency-flag input. | `w3ReadToolEntries` → `observabilityToolEntries`; one registry entry; always available (`phase: '*'`), `readOnly: true` | `assessMineralStatusTool` in `w3-read-tools.ts` | None (`dryRun: true`, `state` returned unchanged) | n/a | Reads `herd.minerals.inventoryKg`; invariant checks non-negative finite `inventoryKg` in `assertHerdDepth` | Returns `inventoryKg`, `dailyNeedKg`, `coverDays`, `daysSinceSupplemented`, `reportedDeficiencyFlags`, `severityFromReportedFlags`, `conditionScore`, `enablingTool: 'manage_livestock'`, `basis: 'mineralState flags are caller-reported, not diagnosed'` | None (read) | `mineralStatus` (`livestock-nutrition.ts:215`) | source-verified |
+| Herd status, BCS trend, withdrawal readout | `get_herd_status` — domain `livestock`, phase `*`; schema `herd_id`, `detail` (`herd|cohort|individual`), `cursor`, `limit` (≤25) | Foundation placeholder, one registry entry; no `available` predicate | `herdStatus` in `registry/foundation.ts` (`get_herd_status` branch) | None (read) | n/a | Reads `herd.minerals` through `mineralStatus`; `bcsTrend(herd.conditionScoreHistory ?? [])`; `withdrawal` from `checkLivestockSaleAllowed(herd.treatments)` | Publishes `minerals`, `bcsTrend`, `withdrawal`, care, reserves, alerts | None | `foundation.ts#herdStatus`, `mineralStatus`, `bcsTrend` | source-verified |
+| Welfare read + balance chart row | `get_welfare_report` — domain `livestock`, phase `*`; schema `herd_id`/`herdId` | `animalCareToolEntries` order 91, one registry entry | handler in `animal-care.ts` | None (read) | n/a | `herdWelfare` derived; `bcsTrend` only when `conditionScoreHistory` exists; `mineralBalance` when `herd.minerals` exists | Returns `mineralBalance: mineralBalanceReport(...)` and `bcsTrend` | None | `animal-care.ts#get_welfare_report`, `mineralBalanceReport` | source-verified |
+| Start/stop BCS tracking | `track_condition` — domain `livestock`, phase `M/A/E`; `available: livestock.length > 0`, `prerequisite: 'livestock'`; schema `herd_id`, `mode` (`start|stop`) | `animalCareToolEntries` order 91.5 | handler in `animal-care.ts` | Writes/removes `conditionScoreHistory` (14-entry cap) | Night tick appends via `nextBcsHistory` (`livestock-tick.ts`) | Invariant `MAX_HERD_CONDITION_HISTORY` bounds history (`assertHerdDepth`) | Returns `{tracking, history, trend}` | None | `bcsTrend` (`livestock-depth.ts:44`) | source-verified |
+| Copper band visibility | No mineral/copper field in `get_herd_status`, `get_welfare_report` or `assess_mineral_status` | — | — | — | — | — | Copper band is published by `get_observation` via `herdDetailView`/`observe-alerts` (`mineral.copperBand`, `mineral.copper.*`) | None | `observe-alerts.ts` mineral projection | source-verified |
+| Authored claim check | `mineralStatus` flags are state-persisted, `reportedDeficiencyFlags` is an honest label, no diagnosis in `assess_mineral_status` | — | — | — | — | — | `basis` explicitly says caller-reported, not diagnosed | — | `livestock-nutrition.ts#mineralStatus` | source-verified |
 
-## Stage verdict
+## Trace
 
-The intended orientation loop is live: an agent can read cover, flags, BCS trend and copper risk before committing. MC-04 is a Low text/provenance drift; it does not block the loop.
+- **Exposed**: all four tools are single registry entries and provider-visible; `assess_mineral_status` and `get_welfare_report` are read-only, `phase: '*'`; `track_condition` is `M/A/E` and gated on the livestock domain.
+- **Reachable**: opening state carries a layer herd, so livestock tools are listed; a sheep herd and mineral lots must be created by the agent (no opening mineral inventory).
+- **Executed**: handlers compute from persisted state; `track_condition` mutates the bounded condition history.
+- **Effective**: cover/days/need are derived from `MINERAL_KG_PER_HEAD_DAY = 0.02`, `herd.head` and `herd.minerals.inventoryKg`; the BCS trend is a least-squares slope with a ±0.05 dead band.
+- **Observable**: `assess_mineral_status` publishes `coverDays` and the reported flags; `get_herd_status` publishes `minerals` and `bcsTrend`; the copper band is available from `get_observation` (not from the four orientation tools listed here).
+- **Settled/durable**: read-only; no settlement.
+- **Repeatable**: reads are idempotent and stateless.
+
+## Stage result
+
+- **Partially functional** (source-verified).
+- The orientation reads are live and honest about their basis. The copper band is not in the four named tools (only `get_observation`), and `get_herd_status`'s `withdrawal` readout is treatments-only, so an individual-detail copper withdrawal is not shown there (see F-03).
+- Runtime behaviour: **not re-probed**.
+

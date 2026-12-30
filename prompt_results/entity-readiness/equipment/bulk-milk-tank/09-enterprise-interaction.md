@@ -1,31 +1,63 @@
 # Stage 9 — Interaction with the dairy enterprise it serves
 
-**Stage verdict: Fully functional**
+**Status: pass for the milk→tank→sale loop (with the F-TANK-02 clamp caveat).**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## End-to-end milk loop
 
-## End-to-end trace
+1. **Production** — `dailyMilkKg` (`src/farmbench/engine/dairy-operations.ts`)
+   and the Wood curve are consumed by `productUnitsPerHead`
+   (`src/farmbench/engine/livestock-tick-helpers.ts:507`) inside
+   `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:1594`).
+   The result is scaled by `(1 - tankDumpShareValue)` and added to
+   `herd.productUnits` at Night; non-dairy herds take a different branch.
+2. **Cooling** — `createLivestockSystem` (`src/farmbench/engine/livestock.ts:394`)
+   supplies `coolerFailure` and live weather; `advanceHerdForTick` calls
+   `dairyTankTick` on every phase tick and persists `herd.tankTempC`
+   (`livestock-tick.ts:1822`).
+3. **Buffer** — `herd.productUnits` is the 2,000 L buffer (clamped in
+   `finalizeHerdTick`, see F-TANK-02) and is also counted by
+   `bulkTankOccupancyLitres`.
+4. **Collect** — `manage_livestock action=collect productId=milk`
+   (`registry-livestock.ts:1440-1975`) draws the herd bucket into a `milk`
+   inventory lot. It refuses a bound, unserviceable tank (`COOLER_UNAVAILABLE`),
+   a milk hold (`MILK_HOLD`), a positive antibiotic screen, a withdrawal
+   (`WITHDRAWAL_BLOCKED`) and a full tank (`TANK_FULL`).
+5. **Sale** — `sell_product` with `productId: 'milk'`
+   (`registry-livestock-sales.ts:1029`) runs `bulkTankObservation` over dairy
+   herds, `milkOutletBlock` over persisted temperature/SCC/lot state, applies
+   the graded dump share and `milkSpoilageShare` to revenue, posts the cash and
+   revenue ledger, and returns `milkGrade`, `tankDumpShare`, `milkSpoilageShare`.
+   The processor outlet also returns a pickup record.
 
-| Gate | Evidence class | Exact source / reality |
-|---|---|---|
-| Exposed — milk chain tools | source-verified | `buy_livestock` (dairy cows), `manage_dairy action=bind_tank`, `manage_livestock action=collect` (pickup into a lot), `sell_product` (cash), `manage_dairy action=service_cooler/cool_tank`, all single entries in `TOOL_REGISTRY`; `lat.md/livestock.md#dairyBootstrapPath` publishes the reachability chain (buy cows → install parlor/tank through lead times → ration → Night dairy collect). |
-| Reachable — milk flow into the buffer | source-verified | `engine/dairy-operations.ts#dailyMilkKg` (153, Wood curve, 1.15 for 3 milkings) and `#lactationCurveFraction` (142) feed `engine/livestock-tick-helpers.ts#productUnitsPerHead` (497), which lands in `herd.productUnits` via `advanceHerdForTick` (livestock-tick.ts:1613–1626). No parlor = no collect (`registry-livestock.ts:1252–1293` `MILKING_PARLOR_REQUIRED`/lease/grounded gates). |
-| Executed — buffer → pickup → grade → cash | source-verified | `collect` books a `milk` lot at ledger-neutral catalog value (registry-livestock.ts:1772+); `sellLivestockProduct` grades components/SCC once via `milkComponentPricing` (dairy-operations.ts:1392) and applies `milkSettlementMultiplier`, posting cash/inventory/livestock_sales (registry-livestock-sales.ts:1245–1301, 1373+). `milkOutletBlock` (dairy-operations.ts:901) is the shared authority for processor and all six alternate outlets. |
-| Executed — cooler-failure warms +3 °C/tick | source-verified | `events.json#cooler_failure` (p=0.25, 2 ticks) → `livestock.ts:419` → `dairyTankTick` (dairy-operations.ts:661) → `nextTankTempC` failure term `TANK_TEMP_RISE_PER_TICK_C = 3` (190, 235) → persisted `herd.tankTempC` (livestock-tick.ts:1808). |
-| Executed — `tankDumpNotice` → real dumped volume + loss | source-verified | `tankDumpNotice` (dairy-operations.ts:693) emits `COOLER_FAILURE`/`WARM_TANK`; `observe-alerts.ts:1872–1879` raises the alert; at Night a full dump (`dumpShare ≥ 1`) zeroes `herd.productUnits` (livestock-tick.ts:1811) and posts `dumpedMilkLossCents` as `losses`/`livestock_sales` (627–654). A warm `collect` dumps the drawn units with code `COOLER_FAILURE` and no cash (registry-livestock.ts:1690–1737). A warm `sell_product` is refused with `COOLER_FAILURE` and `payableMultiplier = 0` (registry-livestock-sales.ts:1259–1265). |
-| Executed — full tank blocks further milking | source-verified | `collect` `TANK_FULL` (registry-livestock.ts:1567–1580) and Night clamp (livestock-tick.ts:582–590) bound held units to 2,000 L; the Night production factor is not minted beyond the cap. |
-| Effective — a log line is not the only consequence | source-verified | Milk removal is a herd-bucket/lot mutation plus a ledger posting; sales recognize inventory margin; a caller temperature/grade/price label is ignored (`MILK_OUTLET_OVERRIDE_KEYS`, `registry-livestock.ts:1672–1675`). |
-| Observable / recoverable | partial | Temperature, cooler, dump share and the `COOLER_FAILURE` alert are disclosed; fill/headroom is not (**BT-HEADROOM-OBS**), so pickup planning is partly reactive. |
-| Settled / durable | source-verified | Ledger balanced entries; invariants at dispatcher.ts:1620 and tick.ts:117; NAV machinery fold at scoring.ts:780. |
+## Cooler-failure event
+
+- `isEventActive(state.events, 'cooler_failure', ticks)` (`events.ts:457`) and
+  `!powerAvailable(state)` (`power-system.ts:268`) both feed `coolerFailure`.
+- With failure active, `nextTankTempC` raises temperature by +3 °C/tick and
+  disables removal, so a tank at 3 °C goes 6 → 9 °C in two Night ticks.
+- At 9 °C, Night sets `productUnits = 0` (`livestock-tick.ts:1831`) and posts a
+  `losses`/`livestock_sales` entry for `dumpedMilkLossCents`
+  (`dairy-operations.ts:1296`). The dump notice is `COOLER_FAILURE` (or
+  `WARM_TANK` when warm without the event).
+- A full tank refuses further collection (`TANK_FULL`), but see F-TANK-02: the
+  check is on current occupancy, and production is clipped silently at Night.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| `dailyMilkKg` → herd bucket → lot → grade → cash is live | source-verified | `dairy-operations.ts#dailyMilkKg`, `#milkComponentPricing`; `registry-livestock.ts:1772+`; `registry-livestock-sales.ts:1245+` |
-| Cooler-failure event raises temp +3/tick | source-verified | `events.json#cooler_failure`; `livestock.ts:419`; `dairy-operations.ts#nextTankTempC` |
-| `tankDumpNotice` leads to a dumped volume and a loss | source-verified | `dairy-operations.ts#tankDumpNotice`, `#dumpedMilkLossCents`; `livestock-tick.ts:627–654/1811`; `observe-alerts.ts:1872` |
-| Full tank blocks further milking | source-verified | `registry-livestock.ts:1559–1583`; `livestock-tick.ts:582–590` |
-| Every sale outlet shares one gate | source-verified | `dairy-operations.ts#MILK_ALTERNATE_OUTLETS`/`#milkOutletBlock` |
+| Exposed | Pass | `manage_livestock collect`, `sell_product`, `manage_dairy`. |
+| Reachable | Pass | Milk appears only after `dailyMilkKg` + a bound serviceable tank. |
+| Executed | Pass | Tick, collect, sale, dump all run from live systems. |
+| Effective | Pass | Dumped volume removed, loss recorded, sale revenue scaled by dump/spoilage. |
+| Observable | Pass | `tankTempC`, `dumpShare`, `milkGrade`, `milkSpoilageShare` published. |
+| Recoverable | Partial | `cool_tank` and `service_cooler` recover temperature; capacity cannot be refused upward (F-TANK-02). |
+| Settled | Pass | Sale/settle ledger paths use integer cents and once keys. |
 
-Back to [pack index](README.md).
+## Finding
+
+- **F-TANK-02 (Medium):** a full tank blocks *collect* (`TANK_FULL`) but not
+  *production*; the overflow is silently truncated in `finalizeHerdTick`
+  instead of queueing/rejecting, which is the prompt's core-loop criterion for
+  "block deliveries when full".

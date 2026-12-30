@@ -1,53 +1,69 @@
-# Stage 3 — Nutrition: good and bad (`sunflower`)
+# Stage 3 — Nutrition: good and bad
 
-Verdict: **partially functional** (SF-02, Low). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+Nutrient uptake, sufficiency, harvest export, over-application burn and
+denitrification are live and consume persisted soil state. The 50 lb/ac
+reference is published and not silently replaced. Two calibration gaps remain:
+no sunflower-specific recommendation/split and a 2,500 lb/ac uptake baseline
+above the 2,200 lb/ac ceiling.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| 50 lb/ac N reference published and not replaced by a generic default | `sunflower.json:108` `nitrogen_reference_lb_ac: 50`; `get_crop_guide` `nitrogenReferenceLbAc` (`observability.ts:1806`); `registry-work-orders.ts:1687` | source-verified |
-| N/P/K applications from product rates | `fertilizer.ts#fertilizerNutrientApplication:50` | source-verified |
-| Beta uptake curve and peak per crop | `nutrient-demand.ts#cumulativeBetaUptake:613`, `#betaUptakePeak:679`; sunflower shape `:94-98` | source-verified |
-| In-season uptake draws / settlement export move soil N/P/K | `crop-nutrients.ts#applyCropNutrientUptake:189`, `#settleCropNutrientsAtHarvest:328` (called `crop-completion-harvest.ts:830`, `crop-zone-commit.ts:633`, `crop-completion.ts:1572`) | source-verified |
-| Nitrogen stress responds to sufficiency | `yield.ts#nitrogenStressFactor:104`; live ET/nitrogen quality in agronomy → dailyQualityProduct | source-verified |
-| Harvest seed export on lb basis (0.03 lb N/lb seed), not bushel | `nutrient-demand.ts#NUTRIENT_REMOVALS.sunflower:344-349`, `#cropNutrientRemovalKgHa:478` | source-verified |
-| Oilseed 28–32 lb/bu (30 midpoint) used for capacity/shrink, not nutrient export | `crop-quality.ts#oilseedLbPerBushel:2609` | source-verified |
-| Fall N wet-ground loss / mass balance; late top-dress misses uptake window | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `crop-nutrients.ts#amendmentNitrogenCreditPerTick`; `lat.md/crops.md#Nutrients and fertilizer` | source-verified |
-| **Open:** uptake baseline targets 2,500 lb/ac vs 2,200 ceiling | `nutrient-demand.ts#UPTAKE_BASELINES.sunflower:211-217` | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| N reference 50 lb/ac | `get_crop_guide`, `get_nutrient_status` | `nitrogen_reference_lb_ac` → `nitrogenRecommendationLbAc` | — | catalog value 50 | nutrient status row | — | `catalog/data/crops/sunflower.json`, `tools/registry/observability.ts#getNutrientStatus` | source-verified |
+| Fertiliser application | `fertilise_field` | `fertilizerNutrientApplication` → soil N/P/K flux | work-order completion | `soil.nitrogenKgHa` etc. | `get_nutrient_status` sufficiency | `cash`/`crop_protection` or input ledger | `engine/fertilizer.ts#fertilizerNutrientApplication` | source-verified |
+| Uptake curve | agronomy tick | `applyCropNutrientUptake` uses `cumulativeBetaUptake` / `betaUptakePeak` | `createAgronomySystem` | `stand.soilNutrientUptakeKgHa` | status `nutrientUptakeKgHa` | feed into daily quality | `engine/crop-nutrients.ts#applyCropNutrientUptake`, `engine/nutrient-demand.ts#cumulativeBetaUptake` | source-verified |
+| N stress | agronomy daily quality | `nitrogenStressFactor` in `applyCropNutrientUptake` | daily tick | sufficiency ratio | `waterStressKy`/nutrient readout | `nutrientQuality` in quality product | `engine/yield.ts#nitrogenStressFactor` | source-verified |
+| Harvest export | harvest completion | `settleCropNutrientsAtHarvest` with 0.03/0.015/0.02 lb per lb | `applyHarvestCompletion`/`applyCropWorkOrderCompletion` | soil pool debited, residues returned | — | nutrient mass balance | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified |
+| Oilseed basis | harvest/export | `convertYieldUnits(lb → lb)` and 30 lb/bu only for bushel math | harvest completion | lot unit `lb` | test weight 28–32 band | no 56/60 lb/bu mix | `engine/crop-quality.ts#oilseedLbPerBushel` | source-verified |
+| Over-application | fertilise order | `N_BURN_RATIO_TRIGGER` 1.4× total demand, floor 0.3 | completion | soil N pool | burn penalty | yield/quality | `engine/spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER` | source-verified |
+| Denitrification / leaching | `get_nutrient_status`, nightly soil | `dailyDenitrificationLossKgHa`, `nutrientMassBalance` | soil daily pass | soil N | mass balance | yield | `engine/soil.ts#dailyDenitrificationLossKgHa` | source-verified |
+| Timed top-dress | `fertilise_field` stage | `isTopDressPastCutoff` | work-order gate | `growthStageAtApplication` | order warning | timing penalty | `engine/nutrient-timing.ts#isTopDressPastCutoff` | source-verified |
+| Recommendation band | `get_small_grain_n_guidance` | `smallGrainNitrogenRecommendation` excludes sunflower | — | — | `UNKNOWN_CROP` | — | `engine/nutrient-recommendations.ts#smallGrainNitrogenRecommendation` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `fertilise_field` / `schedule_fertigation` (rates, product
-  id, acres, zone scope), `get_crop_guide` (N reference 50), `get_soil_status`/`get_field_status`
-  (soil N/P/K/pH sufficiency), `recommend_lime`, `get_nutrient_status`. Caller rate for a
-  small-grain crop is repriced to the catalog reference; sunflower is not in
-  `SMALL_GRAIN_N_CROPS` (`nutrient-recommendations.ts:81-86`), so its 50 lb/ac is published as
-  guidance rather than silently replaced by a generic oilseed/row-crop default.
-- **Registration / availability:** fertilizer work orders registered in `TOOL_REGISTRY` via
-  field-work/registry-work-orders; require product id, acres, cash/inventory and phase windows.
-- **Handler / engine mutation:** `applyFertilizerWorkOrder` → `fertilizerNutrientApplication`
-  → `soil.ts#applyNutrients`; lime via `applyLimeWorkOrder`/`applyLime`; uptake each tick via
-  `applyCropNutrientUptake` (Liebig min of N/P/K sufficiency, burn factors, fruit-set); harvest
-  export via `settleCropNutrientsAtHarvest` capped by available soil pool, residues return to
-  organic pools.
-- **Scheduler / Night caller:** agronomy tick advances uptake on thermal time
-  (`cumulativeBetaUptake` over stand GDD); Night denitrification/mineralization moves N pools.
-- **Persisted state / invariants:** soil N/P/K pools, amendment records, uptake per stand;
-  `assertStateInvariants` checks non-negative pools and application accounting.
-- **Observation / alert:** `get_field_status` nitrogen/water stress, N sufficiency, stale-lime
-  status (`soil-grading.ts#limeStaleStatus`) with enabling tool; `waterStressKyDiagnostics` live.
-- **Ledger / NAV:** fertilizer/lime/crop-protection debits post once per order id; harvest
-  export changes soil assets but no direct cash (it lowers future input need).
-- **Exact source symbols:** as in matrix.
+- **Exposed.** `fertilise_field` is registered with `domain: 'field_work'`,
+  `phase: 'M/A/E'`, and accepts the nutrient-product rate in lb/ac.
+  `get_nutrient_status` (`observe`, `*`) publishes soil N/P/K, pH, lime
+  status, sufficiency rows and `nitrogenRecommendationLbAc` from the catalog.
+- **Executed.** `createFertilizerWorkOrder` resolves the rate into a
+  `NutrientApplication` through `fertilizerNutrientApplication` and `care`
+  checks the per-crop max rate via `fertilizerMaxRateLbPerAcre`. Completion
+  posts the input ledger and moves the soil pool via `applyNutrientFlux`.
+- **Uptake.** `applyCropNutrientUptake` grows the demand with
+  `nutrientDemandForGddInterval` over `cumulativeBetaUptake`/`betaUptakePeak`
+  shapes and the `UPTAKE_BASELINES` totals. It takes a Liebig minimum, applies
+  burn factors and fixes N sufficiency through `nitrogenStressFactor`, so low
+  soil N directly reduces the daily quality product (`nutrientQuality`).
+- **Harvest export.** `settleCropNutrientsAtHarvest` computes
+  `cropNutrientRemovalKgHa` at 0.03 lb N, 0.015 lb P2O5, 0.02 lb K2O per lb
+  of seed — the unit is the sunflower lot's `lb` — and only exports the net
+  removal above in-season uptake, capped by the available soil pool. This is
+  the correct basis for a 28–32 lb/bu oilseed; there is no bushel conversion
+  in the removal path.
+- **Good vs bad.** Timed N within the beta uptake curve and lime to fix pH
+  work; over-application moves the burn trigger, and a top-dress after the
+  cutoff is refused/flagged through `isTopDressPastCutoff`. Fall N on wet
+  ground loses N through `dailyDenitrificationLossKgHa` and is reconciled by
+  `nutrientMassBalance`. Lime staleness adds a `limeStalenessYieldFactor`
+  drag (3%).
+- **Gaps.** `smallGrainNitrogenRecommendation` only accepts the small-grain
+  set, so `get_small_grain_n_guidance` returns `UNKNOWN_CROP` for sunflower;
+  the agent sees the raw `nitrogenReferenceLbAc: 50` but no band/split. The
+  uptake baseline target is 2,500 lb/ac while the catalog ceiling is 2,200
+  lb/ac; `cropNutrientYieldScale` prorates against actual potential, so this
+  is a calibration/reporting mismatch, not an overdraw.
 
-## Notes
+## Findings (this stage)
 
-- Bad practice is priced: over-application triggers N-burn factors
-  (`spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER`); fall N on wet ground loses via
-  denitrification/leaching; stale lime drags `soilGradingQualityFactor` and
-  `limeStalenessYieldFactor`; a top-dress outside the sunflower uptake peak draws little N.
-- The 2,500 lb/ac uptake target (SF-02) is a source-verified estimate inconsistency, not a
-  wrong-unit conversion: nutrient removal uses `yieldUnit: 'lb'` directly.
-- Runtime not probed.
+- F-06 (Medium): 2,500 lb/ac uptake baseline above the 2,200 ceiling.
+- F-08 (Medium): no sunflower N recommendation band/split.
+
+## Stage conclusion
+
+The nutrient loop itself is solid and unit-correct. The remaining defects are
+recommendation/calibration surface, not missing biology.
+

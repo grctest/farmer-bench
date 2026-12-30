@@ -1,25 +1,71 @@
-# Field zones (`field.zones`) — entity readiness audit
+# Field zones — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/land-07-field-zones.md`. Current source snapshot: `4c62961e3` (2026-12-16). Prior audit snapshot: `04d291f4c` (direct ancestor; **no `src/farmbench/engine/**` files changed between the two commits**, verified with `git diff --stat 04d291f4c..HEAD -- src/farmbench/engine/`).
+Audit of the per-field spatial **zone model** (1–6 management zones, each with its own soil,
+`yieldPotentialPct`, crop history and stand) for the prompt in
+`prompts/plan-prompt/land-07-field-zones.md`.
+
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. Source-only: no
+`bun test`, no full check chain and no live model provider were run.
 
 ## Verdict
 
-| Axis | Verdict |
+**Partially functional**
+
+- **Technical support:** the core zone loop is real and live end to end — define (`define_management_zones`),
+  per-zone stand lifecycle (`plantZone` → `advanceAllZones` → `harvestZone`), per-zone settlement
+  (`settleZonedHarvest`), zone NAV (`zoneCropValues` → `cropAssetValues`), zoned work orders and the
+  zone observation/alert readers all resolve to live callers. Several advertised pieces are only partially
+  wired: zone soil truth (`zoneSoils`) never rolls back into `field.soil`, so the soil-quality NAV bucket
+  and field-level soil reads ignore per-zone improvements; per-zone spray state (`zoneSpray`) is declared
+  and read but never written; per-zone history exists in two stores that diverge on re-plan; and several
+  exported helpers have no production caller (`rollupSoilWeighted`, `zoneStandPlanterParity`,
+  `microclimateForField`, `rotationPenaltyForZonedStore`, `nutrientMassBalance`).
+- **Economic result:** not re-probed. No fixed-seed `realism_v1` run was executed, so no profitability
+  claim is made. Source-derived arithmetic does not prove a zone season is profitable or loss-making.
+
+## Persona and fixed evidence parameters
+
+An AI agent playing one 365-day crop year on the canonical `standard` opening under `realism_v1`,
+managing field `F-001` (40 ac, opening layout of two strip zones `Z-01`/`Z-02`) as up to six zones.
+
+| Parameter | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — bounded zone creation, per-zone soil/history, zoned work orders and block gates, rollup readers, and zone-aware NAV are wired under `realism_v1`; `standard` (zone-key absent) paths stay neutral. Seven source-verified findings remain (3 Medium, 4 Low). |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe was run; a source-only audit cannot establish per-zone season profitability or a second-season repeat. |
+| Seed | `land07-zone-audit-2026` (fixed; no run was executed) |
+| Ruleset | `realism_v1` |
+| Cell size | `cellM: 5` |
+| Opening scenario | `standard` (canonical opening) |
+| Horizon | 365 days (1 crop year), repeated to a second year for persistence |
 
-Persona record (evidence context, not a probe): seed `1`, ruleset `realism_v1`, `--cellM 10` (allowed 1/5/10), default `standard` opening scenario (zones/grid materialized by the single mode), horizon 365 days / 1,460 ticks. Runtime **not re-probed** (operator forbids tests and no dispatcher probe was authorized). All material claims are **source-verified** unless explicitly marked otherwise.
+## Evidence classes
 
-## Entity definition used
+- `source-verified` — read directly from the current `src/`/`lat.md` tree.
+- `committed-artifact` — carried from an earlier dated report or committed fixture.
+- `runtime-probed` — produced by an executed fixed-seed dispatcher probe (none in this pass).
+- `historical` — prior audit claim, not re-established.
 
-The entity is the per-field spatial `zones` array (1–6 zones, each with its own soil, `yieldPotentialPct`, stand and history), not a purchasable parcel. Land parcels, leases and auctions are audited only where the zone path depends on them.
+## Report contents
 
-## Documents
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-catalog-discovery.md](stage-1-identity-catalog-discovery.md)
+- [stage-2-zone-commit-and-rollback.md](stage-2-zone-commit-and-rollback.md)
+- [stage-3-lease-terms-and-renewal.md](stage-3-lease-terms-and-renewal.md)
+- [stage-4-soil-state-and-quality.md](stage-4-soil-state-and-quality.md)
+- [stage-5-field-condition-and-trafficability.md](stage-5-field-condition-and-trafficability.md)
+- [stage-6-crop-history-and-rotation.md](stage-6-crop-history-and-rotation.md)
+- [stage-7-spatial-zones.md](stage-7-spatial-zones.md)
+- [stage-8-drainage-and-water.md](stage-8-drainage-and-water.md)
+- [stage-9-zone-work-order-slicing.md](stage-9-zone-work-order-slicing.md)
+- [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md)
+- [stage-11-zonal-settlement-and-nav.md](stage-11-zonal-settlement-and-nav.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
 
-[stage-1-identity-catalog-discovery.md](stage-1-identity-catalog-discovery.md) · [stage-2-zone-commit-and-rollback.md](stage-2-zone-commit-and-rollback.md) · [stage-3-lease-terms-and-renewal.md](stage-3-lease-terms-and-renewal.md) · [stage-4-soil-state-and-quality.md](stage-4-soil-state-and-quality.md) · [stage-5-field-condition-and-trafficability.md](stage-5-field-condition-and-trafficability.md) · [stage-6-crop-history-and-rotation.md](stage-6-crop-history-and-rotation.md) · [stage-7-spatial-zones.md](stage-7-spatial-zones.md) · [stage-8-drainage-and-water.md](stage-8-drainage-and-water.md) · [stage-9-zone-work-order-slicing.md](stage-9-zone-work-order-slicing.md) · [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md) · [stage-11-zonal-settlement-and-nav.md](stage-11-zonal-settlement-and-nav.md) · [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Method
 
-## Key source anchors
+- Every cited `src/farmbench/...ts#symbol` was located in the current tree and its caller graph traced
+  through `TOOL_REGISTRY`, `availableToolsForState`, the registry handler, the engine mutation, the
+  scheduler/Night caller, the persisted state/invariant, the observation and the ledger/NAV path.
+- All 12 section-3 stages were assessed against Exposed, Reachable, Executed, Effective,
+  Observable/recoverable, Settled/durable and Repeatable/economical gates.
+- No source, test, catalog, config or `lat.md/` file was modified.
 
-`src/farmbench/engine/field-zones.ts` · `field-history.ts` · `crop-zones.ts` · `crop-zone-commit.ts` · `zone-fanout.ts` · `tile-drainage.ts` · `soil.ts` · `lease-engine.ts` · `lease-shared.ts` · `leases.ts` · `scoring.ts#computeNav` · `realism/zone-nav.ts#zoneCropValues` · `realism/zone-observation.ts#zoneBriefingAlerts` · `state/invariants-advanced-systems.ts#assertRealismContracts` · `state/invariants-extra.ts#assertHistoryAndGradedLots` · `tools/registry.ts#TOOL_REGISTRY` · `tools/registry/advanced-systems.ts` · `tools/registry/observability.ts` · `runner/dispatcher.ts#invokeToolCore`.

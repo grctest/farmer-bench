@@ -1,48 +1,28 @@
-# Stage 10 - Byproducts and manure
+# Stage 10 — Byproducts and manure
 
-Verdict: **Functional** for the manure flow as implemented: production accrues on the herd,
-storage and field application draw from the same pool, nutrient content is computed from a
-calibrated profile, and setbacks are checked. Notes: layer manure handling is not charged the
-published per-head handling wage (swine only), and bedding is a distinct litter condition,
-not a manure input.
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-|---|---|---|---|---|
-| 10.1 | A hen produces 0.025 kg manure/day | committed-artifact | `animals.json:16`; `calibrated-livestock.ts:103-108` (`manureKgPerHeadPerDay: 0.025`) | Confirmed |
-| 10.2 | `advanceHerdForTick` accrues manure on the herd | source-verified | `livestock-tick.ts:1650` (`animal.daily_manure_kg_per_head / 4`), `livestock.ts:318` | Confirmed |
-| 10.3 | Manure persists across the phase boundary | source-verified | `HerdState.manureKg` is a persisted field (`state/herd-state.ts:146`) written every tick; bounded by `assertLivestock` (`invariants-livestock.ts:536-545`) | Confirmed |
-| 10.4 | Manure can be applied to land | source-verified | `tools/registry/manure.ts:216,711,847` (`applyManure` draws `removeManureFromPool`); `spatial-nutrients-spray-health.ts:1003-1034` `applyManureToZones` | Confirmed |
-| 10.5 | Manure can be stored | source-verified | `manure-storage.ts:393-506` (`herdManureKg`, `removeManureFromPool`, `drawManureFromStorage`); auto-scraper `automation-effects.ts:414-466` | Confirmed |
-| 10.6 | Nutrient content is computed from a calibrated profile | source-verified | `manure-application.ts:11-91,432-527` | Confirmed |
-| 10.7 | Spreading respects setbacks | source-verified | `manure-application.ts:559-694` (stream/well/house setbacks, warnings `setback_breach:*`) | Confirmed |
-| 10.8 | Capacity rules bound storage | source-verified | `manureStorageFor`/facilities level vs capacity (`manure-storage.ts:380-505`); `assertManureStorageMassConservation` (`invariants.ts:201`) | Confirmed |
-| 10.9 | Bedding and manure are distinct flows | source-verified | Litter is `speciesDetail.litterConditionPct` (`species-husbandry.ts:960-987`); manure is the tick accrual; no conversion path between them found | Confirmed |
-| 10.10 | Stale bedding does not silently become saleable manure | source-verified | No code path converts litter to `manureKg`; staleness only costs health | Confirmed |
-| 10.11 | Layer manure carries its published handling cost | source-verified | `MANURE_HANDLING_CENTS_PER_HEAD_DAY` is posted only for `swine` (`livestock-tick.ts:1689-1714`) | **Low finding LH-F21** |
+| Gate | Public surface | Registration / availability | Handler → mutation | Night/scheduler | Persisted state | Observation / alert | Ledger / NAV | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|
+| Manure accrual | — | tick | `manureKg += head * (daily_manure_kg_per_head / 4)` → 0.025 kg/head/day | `advanceHerdForTick` (each phase) | `herd.manureKg` | observation `manureKg` | — | `livestock-tick.ts#advanceHerdForTick` (`manureKgPerHead`) | source-verified |
+| Handling wage | — | Night | once-keyed `MANURE_HANDLING_CENTS_PER_HEAD_DAY × head` debit `labor` / credit `cash` | `advanceHerdForTick` night | ledger key `MANURE-HANDLING:<id>:<y>-<d>` | notice | ledger, cash | `livestock-constants.ts#MANURE_HANDLING_CENTS_PER_HEAD_DAY`; `livestock-tick.ts` | source-verified |
+| Removal to spread | `manage_livestock action=manure` | `manureProfileIdForSpecies('layer')` non-null | removes `removedKg`; winter ban/frozen/snow `PRECONDITION_FAILED`; cost `contractor_expense`/`cash` | — | `herd.manureKg` reduced | result `removedKg`, `remainingManureKg` | ledger + cash | `registry-livestock.ts` (manure handler ~3180) | source-verified |
+| Apply to land | `apply_manure` | domain `field_work`, phase `*` | updates field N/P/K and records application; 200/50/800 ft setbacks (`water_class`/`incorporated_within_24h_same_date`/`permanent_vegetated_buffer_ft`); winter DNR rule | — | field nutrient state, application record | warnings | — | `src/farmbench/tools/registry/manure.ts#apply_manure` | source-verified |
+| Storage/sell | `manage_manure` | domain `manure` | register facility, status, haul/sell, pile, turn, apply, dispose; capacity-bound | — | manure facility level | fill ratio | sale/compost value | `src/farmbench/tools/registry/manure-storage.ts` | source-verified |
+| Nutrient content | — | `manureHandlingEconomics` / `manure-application.ts` | N/P/K derived from manure kg and profile, not caller labels | — | — | — | — | `engine/manure-application.ts`; `grazing.ts#manureHandlingEconomics` | source-verified |
+| Distinct from bedding | — | `bedding` care task vs `manureKg` | stale bedding is a health/welfare penalty, never converted to saleable manure | — | `care.lastBedding*`, `manureKg` | welfare/issue | — | `care.ts#beddingStalenessPenaltyPerDay` | source-verified |
+| Persists across phase | — | `manureKg` is a herd field | survives tick/phase boundary | tick | `herd.manureKg` | — | — | `livestock-tick.ts`; invariants non-negative | source-verified |
 
 ## Trace
 
-- **Public tools/actions** - `manage_manure` (storage/apply), `manage_manure_storage`,
-  `set_automation` (auto-scraper), `applyManure` through the manure registry.
-- **Registration/availability** - the `manure` domain is active when a manure management
-  plan is filed (`active-domains.ts:25-30`); the tools are registered in
-  `manureToolEntries`/`manureStorageToolEntries`.
-- **Handler** - `applyManure` (`registry/manure.ts:216`), storage actions
-  (`registry/manure-storage.ts`).
-- **Engine mutation** - herd `manureKg` decrement, storage facility level, field
-  `manureKgHa`, soil nutrient pools.
-- **Scheduler/Night caller** - the livestock daily tick accrues manure; the Night automation
-  pass moves it to storage; no separate Night manure settlement for layers.
-- **Persisted state and invariants** - `HerdState.manureKg`, `manureStorage` facilities and
-  mass ledger, field application records; `assertManureStorageState`,
-  `assertManureStorageMassConservation`, `assertManureApplicationRecords`.
-- **Observation/alert** - manure pool/reconciliation readouts (`manureReconciliation`),
-  storage capacity warnings.
-- **Ledger/NAV settlement** - manure storage structures are assets; application is a field
-  input (no direct cash); swine handling posts a labor/cash entry.
-- **Exact source symbols** - `manureKg`, `manureKgPerHead`, `herdManureKg`,
-  `removeManureFromPool`, `drawManureFromStorage`, `applyManureToZones`,
-  `manureForDays`, `assertManureStorageMassConservation`.
-- **Evidence class** - source-verified / committed-artifact. No runtime probe.
+1. Each phase adds `head × (daily_manure_kg_per_head / 4)` to `herd.manureKg`;
+   for layer `daily_manure_kg_per_head = 0.025`, so 0.025 kg/head/day.
+2. Manure persists on the herd record across phases; the tick does not reset it.
+3. Removing manure through `manage_livestock action=manure` respects winter
+   bans/frozen ground/snow and pays handling cost; the field application tool
+   (`apply_manure`) writes N/P/K and enforces setbacks and the winter rule.
+4. `manage_manure` adds storage capacity limits and sell/compost paths.
+5. Bedding is a separate seam: stale bedding is penalised and never becomes
+   saleable manure.

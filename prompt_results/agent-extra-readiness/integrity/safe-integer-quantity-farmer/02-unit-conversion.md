@@ -1,41 +1,55 @@
-# Stage 2 — Unit conversion: are t/cwt and kilogram conversions rounded before storage?
+# Unit conversion
 
-**Question.** Trace `t`/`cwt` and kilogram conversions and confirm results are rounded to whole units before they are stored.
+**Scope:** trace t/cwt and kilogram conversions to confirm results are rounded to whole units before storage.
+
+## Intent (lat.md)
+
+- `lat.md/core-primitives.md#Units`: converters are the shared canonical table; `toScaledInteger` and its inverse "round-trip through safe integers with half-even rounding".
+- `lat.md/core-primitives.md#Money and rounding`: physical quantities must pass `assertNonNegativeInteger`, which rejects unsafe or negative amounts.
+
+## What the code does
+
+| Conversion | Source | Return (P2, seed 1) | Stored after |
+|---|---|---|---|
+| cwt → kg | `units.ts:103` `hundredweightsToKilograms(1)` | `45.359237` (not safe int) | used by `lotQuantityKg` |
+| short ton → kg | `units.ts:113` `shortTonsToKilograms(1)` | `907.18474` (not safe int) | used by `lotQuantityKg` |
+| tonne → kg | `units.ts:123` `tonnesToKilograms(0.1)` | `100` (safe int incidentally) | used by `lotQuantityKg` |
+| kg → cwt | `units.ts` `kilogramsToHundredweights(100)` | `2.2046226218487757` | graded lot quantity |
+| lb → kg | `units.ts` `poundsToKilograms(3)` | `1.3607771100000001` | lb lot quantities |
+| corn bu → kg | `units.ts:133` `bushelsToKilograms('corn',1)` | `25.40117272` | uses `Math.floor` in postharvest intake |
+| `lotQuantityKg('cwt', 3)` | `postharvest.ts:230` | `136.077711` | kg accounting |
+| `kgToLotUnit(100, 'cwt')` | `postharvest.ts:266` | `2.2046226218487757` | **stored as lot quantity** |
+
+`toScaledInteger` (`src/farmbench/core/units.ts:185`) does round half-even via `assertSafeInteger`, but its only live callers are `compliance.ts:72` and `marketing-contracts.ts:1399`; it is not on the inventory write path. `fromScaledInteger` has no production caller outside the public barrel.
+
+## Runtime evidence (seed 1)
+
+- **P2:** the cwt/short-ton/lb/bushel converters return raw floating-point values; only whole-tonne input is integral.
+- **P8b:** `process_harvest_lot` on a seed-1 1000 cwt potato lot (8000 kg/day line capacity) stores:
+  - raw lot `L-CWT.quantity = 823.6301902520979` cwt,
+  - graded lot `L-CWT-GRADED.quantity = 169.31501735798597` cwt.
+  - `assertStateInvariants` **PASS** afterwards.
+  The conversion path (`consumedUnits = kgToLotUnit(...)`, `keptUnits = kgToLotUnit(targetKeptKg, ...)`) never rounds; it writes the float straight into `gradedLot.quantity` and `rawLot.quantity` (`postharvest.ts:597,628,666,687`).
 
 ## What works
 
-- `src/farmbench/core/units.ts#CANONICAL_UNITS` (lines 13-20) is the spelling authority by dimension, and `#BUSHEL_WEIGHT_POUNDS` (29-37) fixes crop test weights.
-- The only rounding converter is `src/farmbench/core/units.ts#toScaledInteger` (184-196): it validates finite input and a positive safe-integer scale, then applies `roundHalfEven` and re-asserts the safe-integer range. It has two live engine callers: `src/farmbench/engine/compliance.ts` (line 72) and `src/farmbench/engine/marketing-contracts.ts` (line 1259).
-- Harvest mint is integer in the crop's native unit: `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` → `src/farmbench/engine/harvest.ts#harvestToInventory` (808-967), which rounds the harvested quantity (843-849) and asserts the resulting value in cents (905-911).
-- Pound/kilogram conversion uses the exact international definition 0.45359237 (`units.ts` line 49), so lb↔kg has no constant error.
+- Conversions are deterministic and pure; kg accounting is internally consistent.
+- Unit counts (`bu`, `lot`, `bunch`, `stem`) remain integers in the invariant hub; `Math.floor(kilogramsToBushels(...))` at `postharvest.ts:289` keeps bushels whole.
+- No negative quantity can be produced by these helpers alone (inputs are validated positive).
 
 ## What is broken or missing
 
-### H1 (High) — `t` means two different masses in two live paths
-
-- `src/farmbench/core/units.ts#CANONICAL_UNITS.mass` omits `t` entirely (`g, kg, lb, cwt, short_ton, tonne`, line 15), so nothing canonicalizes it.
-- **Short ton:** `src/farmbench/engine/postharvest.ts#lotQuantityKg` (229-262) groups `case 't':` with `case 'short_ton':` and returns `shortTonsToKilograms(quantity)` (242-244); `#kgToLotUnit` (265-298) returns `kilogramsToShortTons` for `t` (278-280). Live chain: `process_harvest_lot` tool (`src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, lines 103-133) → `processHarvestLot` (postharvest.ts:500) → `lotQuantityKg`/`kgToLotUnit`.
-- **Metric tonne:** `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt` (141-145) treats `t` as a metric tonne (`quantity * CWT_PER_TONNE`, `CWT_PER_TONNE = 22.046226`, line 132), and `#rootQuantityFromCwt` (148-152) divides by the same constant. Live chain: `store_root_crop` tool (`src/farmbench/tools/registry/storage.ts#storageToolEntries`, entry at 2797-2808) → `rootQuantityCwt` (storage.ts:2963, 3022) and the auto-created root store (storage.ts:469-485).
-- `src/farmbench/engine/crop-completion.ts#residueKgHaForHarvest` (534-553) treats every non-`bu`/`lb`/`cwt` yield unit as a short ton (`harvestedYieldPerAcre * 907.18474`, line 550), so sugar-beet residue is also 10.2% low.
-- `src/farmbench/engine/state/invariants.ts#isFractionalInventoryUnit` special-cases `unit === 't'` beyond `CANONICAL_UNITS` (1514-1521) precisely because `t` is not a canonical unit.
-
-**Concrete discrepancy:** a 35 `t` sugar-beet lot is ≈35,000 kg to root storage (`35 × 22.046226 cwt × 45.359237 kg/cwt ≈ 34,999.98 kg`) but 31,751.47 kg to post-harvest processing (`35 × 907.18474`). Trim loss, labour, energy and line capacity are therefore priced on 9.3% less mass than the store's capacity and decay read. Sugar beet is the live `t` crop: `src/farmbench/catalog/data/crops/sugar_beet.json` publishes `yield_ceiling.unit = "t/ac"` and `base_price.unit = "t"`.
-
-### L2 (Low) — plain converters never round or guard
-
-`src/farmbench/core/units.ts#convertByFactor` (213-218) asserts only finiteness. `hundredweightsToKilograms`, `shortTonsToKilograms`, `tonnesToKilograms`, `bushelsToKilograms` and their inverses all return binary64 fractions. `toScaledInteger` is not used by any of them, despite `lat.md/core-primitives.md` line 31 describing it as the round-trip rounding path.
-
-### L1 (Low) — published converters with no live caller
-
-No caller outside `units.ts`/`public/core.ts` for: `acresToSquareMetres`, `squareMetresToAcres`, `hectaresToAcres`, `usGallonsToLitres`, `litresToUsGallons`, `fahrenheitToCelsius`, `celsiusToFahrenheit`, `fahrenheitDaysToCelsiusDays`, `celsiusDaysToFahrenheitDays`, `fromScaledInteger` (`units.ts` 53-210; `src/farmbench/public/core.ts` lines 102-127).
-
-### L6 (Low) — truncated tonne constant
-
-`CWT_PER_TONNE = 22.046226` (`storage-logistics.ts` line 132) is truncated from `100 / 0.45359237 = 22.046226218...`; each tonne round-trip loses ~4.5e-5 kg relative to the core mass authorities.
+1. **Converters do not round before storage.** `kgToLotUnit` is stored raw in `processHarvestLot`; `lotQuantityKg` feeds unrounded values into consumption. This directly violates the prompt's "rounded to whole units before storage" and the doc claim that physical quantities pass `assertNonNegativeInteger`. Evidence: `source-verified` `postharvest.ts:230,266,597,628,666,687`; `runtime-probed` P8b.
+2. **No general unit-conversion tool exists.** An agent cannot ask the dispatcher to convert t/cwt/kg; it can only observe the unit already stored. Conversions happen implicitly on post-harvest/sale paths. This is acceptable for the lens but means an agent cannot pre-check a rounded quantity before committing.
+3. **`toScaledInteger`/`fromScaledInteger` are half-wired.** They provide the safe-integer rounding the docs describe, but are used by two non-inventory modules only.
 
 ## Fix
 
-1. Declare one meaning for `t` (metric tonne is the standard reading) in `CANONICAL_UNITS.mass`, then replace the `'t'` grouping in `lotQuantityKg`/`kgToLotUnit` with `tonnesToKilograms`/`kilogramsToTonnes`, and the `else` branch in `residueKgHaForHarvest` with an explicit unit switch.
-2. Derive `CWT_PER_TONNE` from the same pound constant (`100 / 0.45359237`) instead of a literal, and export it from `core/units.ts`.
-3. Route every conversion whose result is stored through `toScaledInteger` (or a unit-aware integer helper), never the raw `convertByFactor` result.
-4. Wire or retire the unused converters so the published surface does not promise conversions the engine never exercises.
+- At the storage boundary, round in canonical mass units (e.g. `Math.round(lotQuantityKg(...))`) and convert back to the display unit with an explicit rounding rule, or store a canonical integer kilogram field and derive `cwt`/`short_ton`/`lb` for display. Minimum fix: in `processHarvestLot`, replace raw `kgToLotUnit(...)` outputs with an integer rounding helper and clamp to remaining mass.
+- If fractional mass quantities are the intended contract, update `lat.md/core-primitives.md#Money and rounding` and the invariant hub comment (`isFractionalInventoryUnit`) so the documented guarantee matches behaviour, and amend this audit's prompt expectation accordingly.
+
+## Status
+
+- Evidence class: `lat.md` + `source-verified` + `runtime-probed` (P2, P8b)
+- Outcome: **broken for the integer-quantity lens** (fractional stored after conversion).
+

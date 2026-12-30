@@ -1,70 +1,53 @@
-# Stage 4 — Imagery and prescriptions
+# 4. Imagery and prescriptions
 
-**Verdict: Partially functional.**
+## Scope
 
-Imagery is a real purchased, noisy, dated reading; a fresh reading can drive per-zone variable-irrigation multipliers; a field with no zones is refused with `NO_MANAGEMENT_ZONES` naming `soil_test` and `samplingMode: precision_grid`; irrigation and fertigation book real work orders. The stage fails on effectiveness: the VRI multipliers are caller-authoritative and can inflate delivered water without a matching pumped-volume charge (PAF-01), and one field-level imagery reading produces a single uniform factor for every zone rather than zone-specific rates.
+`order_imagery`, `get_imagery_status`, `apply_imagery_prescription`, `set_variable_irrigation`, `schedule_irrigation`, `schedule_fertigation`; verify a fresh reading changes real per-zone rates, management zones work under the selected ruleset, `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode:precision_grid`, and irrigation/fertilizer work orders still require activation.
+
+Evidence class: **source-verified**. Runtime probe: **not performed**.
+
+## Persona configuration
+
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year`, horizon 365 days / 1,460 ticks. See [README.md](README.md).
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Imagery order is priced and dated | `order_imagery` | `imagery.ts#orderImagery`: 90,000/180,000/120,000¢, expiry `revisitDays`, max 12 orders | source-verified | Pass |
-| Imagery is noisy, hidden truth not published | `order_imagery` | `normal(...)` on the `imagery` stream, values clamped 0..1, confidence `1 - noiseScale*2` | source-verified | Pass |
-| Sensors tighten imagery noise | `order_imagery` | `weatherSensorMultiplier(...) * (1 + cloudRisk)` | source-verified | Pass (prior imagery/sensor drift resolved) |
-| Stale reading cannot be prescribed | `apply_imagery_prescription` | `imageryFresh` → `PRECONDITION_FAILED` with `enablingTool: order_imagery` | source-verified | Pass |
-| No zones names the enabling soil test | `apply_imagery_prescription` | `NO_MANAGEMENT_ZONES` with `enablingTool: 'soil_test'`, `args: { samplingMode: 'precision_grid' }` | source-verified | Pass |
-| Prescription is charged | `apply_imagery_prescription` | `PRESCRIPTION_COST_CENTS = 45_000` posted to `labor`/`cash` | source-verified | Pass |
-| Prescription writes per-zone VRI multipliers | `apply_imagery_prescription` | `setVariableIrrigation(field, zones.map(zone => ({ zoneId, factor: advice.irrigationFactor })))` | source-verified | Pass, but same factor on every zone |
-| VRI factors are bounded and zone-checked | `set_variable_irrigation` | `setVariableIrrigation`: 1..6 entries, unique zones, 0.5..1.5, known zone | source-verified | Pass |
-| VRI factors are state-derived | `set_variable_irrigation` | **No**: any caller value 0.5..1.5 is accepted with no prescription/evidence link | source-verified | **Fail** (PAF-01) |
-| VRI settlement is per zone | irrigation completion | `water-rights.ts` line ~1890 `settleVariableIrrigation(field, appliedMm)`; per-zone `effectiveMm = appliedMm × factor` | source-verified | Pass mechanically |
-| Pumped volume priced on applied mm | irrigation completion | `volumeMl`, `energyKwh`, `costCents` from `appliedMm`, **not** from weighted effective mm | source-verified | **Fail** (PAF-01: 1.5× water at 1× cost) |
-| Irrigation order is runnable at booking | `schedule_irrigation` / `irrigate_field` | `createIrrigateWorkOrder` → `maybeActivateCropWorkOrder(..., requireRunnable: true)` | source-verified | Pass |
-| Sensor advice is noisy and sensor-aware | `schedule_irrigation` | `sensor-irrigation.ts#sensorIrrigationAdvice` uses `moistureNoiseMultiplier`; drift accrual and paid recalibration | source-verified | Pass |
-| Fertigation is atomic | `schedule_fertigation` | irrigation booked first; on fertilizer failure the handler returns the original `state` (`irrigationOrderRolledBack: true`) | source-verified | Pass |
-| Fertigation zone rates validated | `schedule_fertigation` | `planFertigationZoneRates` (≤6, known zone, positive rate) | source-verified | Pass |
-| Imagery alerts are actionable | `get_imagery_status` | `imageryAlerts` fires at `IMAGERY_EXPIRY_WARNING_DAYS = 2` and after expiry, naming `order_imagery` | source-verified | Pass |
-| Real production callers exist | tick | `settleVariableIrrigation` called by irrigation completion; `setVariableIrrigation` called by the tools and by `applyImageryPrescription` | source-verified | Pass |
+| Gate | Public tool / action (schema) | Registration & availability | Handler → mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `order_imagery` (`field_work`, phase `M/A/E`) | `imageryToolEntries` order 155; generated schema | `orderImagery`: validates product id, record cap (12), cash; derives noisy values from field quality/water/N with `baseNoise*(1+cloudRisk)*weatherSensorMultiplier`; posts ledger | none | `extendedSystems.imagery.orders` (bounded) | returns order id/cost; field observation exposes latest reading | debit `professional_fees`, credit `cash` | `src/farmbench/engine/imagery.ts#orderImagery` (line 126); `tools/registry/imagery.ts` line 26 | source-verified |
+| Exposed | `get_imagery_status` (`field_work`, `*`, read) | order 157 | pure read | none | none | orders + `expiresAt`, `daysToExpiry`, `fresh`, `advice`, stale/expiring counts + alerts | none | `imagery.ts` line 75 | source-verified |
+| Exposed | `apply_imagery_prescription` (`field_work`, phase `M/A/E`) | order 156 | `applyImageryPrescription`: checks order exists, `imageryFresh`, field exists, zones exist, cash; `imageryAdvice` → `setVariableIrrigation` → ledger | none | `field.variableIrrigation` overwritten; previous `vriSettlement` deleted | `NO_MANAGEMENT_ZONES` names `soil_test` `samplingMode:'precision_grid'`; expiry names `order_imagery` | debit `labor`, credit `cash` 45,000¢ | `src/farmbench/engine/imagery.ts#applyImageryPrescription` (205) | source-verified |
+| Exposed | `set_variable_irrigation` (`field_work`, phase `M/A/E`) | `cropAnimalExpansionToolEntries` order 146 | `setVariableIrrigation`: ≤6 rates, unique zones, factor ∈ [0.5, 1.5], zone exists in realism or management seam | none | `field.variableIrrigation` | returns the accepted rates | none | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` (141); `crop-animal-expansion.ts` line 277 | source-verified |
+| Exposed | `schedule_irrigation` (`field_work`, phase `M/A/E`) | order 146.5 | `sensorIrrigationAdvice` (noisy moisture, probe narrows error) → `createIrrigateWorkOrder` → `assertIrrigationOrderGates` | scheduler runs order; `settleVariableIrrigation` on completion | `workOrders`; `vriSettlement`; zone `soilWaterMm` | `advisedMm`, `observedMoistureMm` (noised, never truth), `noiseMultiplier`, `confidencePct` | energy/water cost + rights usage on completion | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice` (265); `crop-animal-expansion.ts` line 318 | source-verified |
+| Exposed | `schedule_fertigation` (`field_work`, phase `M/A/E`) | order 147 | creates irrigation then fertilizer work order; returns persisted statuses; rolls both back (returns original `state`) if fertilizer fails | scheduler runs both; no cross-operation ordering promise | both `workOrders` or none | `irrigationStatus`/`fertilizerStatus` | normal work-order settlement | `crop-animal-expansion.ts` line 373 | source-verified |
+| Reachable | VRI settlement path | `settleVariableIrrigation` called from `water-rights.ts` completion; factors/zone ids resolved across `field.zones` ∪ `field.managementZones` | — | irrigation order completion | `water-rights.ts` `effectiveMm = weighted zone mean × deliveryFactor` | `vriSettlement` zone snapshot | water/energy cost based on `appliedMm` | `variable-irrigation.ts#settleVariableIrrigation` (101), `#irrigationZoneIds` (43); `water-rights.ts` line 1890 | source-verified |
+| Effective | `imageryAdvice` per-zone? | `imageryAdvice` returns one field-wide `irrigationFactor`; `applyImageryPrescription` writes the same factor to every zone | — | — | all zones identical | — | — | `imagery.ts#imageryAdvice` (166) | source-verified |
+| Effective | `NO_MANAGEMENT_ZONES` reachability | `applyImageryPrescription` tests `managementZones?.length ? managementZones : zones`; opening fields always carry 2 `zones` (`buildOpeningStripZonesForField`) | — | — | — | — | — | `imagery.ts` lines 216–233; `scenario.ts#buildOpeningStripZonesForField` (304) | source-verified |
+| Executed | work-order activation | `createIrrigateWorkOrder` calls `maybeActivateCropWorkOrder(..., requireRunnable:true)`; `createFertilizerWorkOrder` does the same | binds or queues | — | — | `activate_work_order` hint only on the non-runnable legacy path | — | `registry-work-orders.ts` lines 1886, 2595 | source-verified |
+| Settled / Durable | VRI factor exploit | `settleVariableIrrigation` computes `effectiveMm = appliedMm * factor` per zone then acreage-weighted mean; cost is based on `appliedMm` only | — | — | `vriSettlement` persisted on field | `zone.soilWaterMm` surfaced | **1.5× free effective water** when all zone factors = 1.5 | `variable-irrigation.ts#settleVariableIrrigation`; `water-rights.ts` line 1890 | source-verified |
+| Observable / Recoverable | freshness | `applyImageryPrescription` refuses expired readings with `enablingTool:'order_imagery'`; `imageryAlerts` fires 2 days early + after expiry; `get_imagery_status` reports stale/expiring | — | — | expiry uses shared `infoNotExpired` calendar | alerts enter observation | — | `imagery.ts#imageryAlerts` (364); `observe-views.ts` line 7618 | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Discovery
+- **Imagery purchase.** `orderImagery` computes a noisy reading of cumulative quality, water and nitrate from field truth with product base noise, cloud risk and `weatherSensorMultiplier`, and stores only the noisy values + confidence in `extendedSystems.imagery.orders`. Cost is 90,000/120,000/180,000¢; no owner hours are charged.
+- **Imagery prescription.** `applyImageryPrescription` requires a fresh reading, a field with zones, and 45,000¢ cash. It calls `imageryAdvice` (nitrogen factor and irrigation factor) and `setVariableIrrigation` with the **same** `irrigationFactor` for every zone. It does not require a planted crop stand.
+- **VRI.** `setVariableIrrigation` accepts 1–6 unique zone ids and factors in [0.5, 1.5], verifying membership in `field.zones` ∪ `field.managementZones`. On irrigation completion, `settleVariableIrrigation` applies each zone's factor to the full `appliedMm` and the settlement uses the acreage-weighted mean; water volume, rights usage and energy cost are computed from `appliedMm`, not from `effectiveMm`. Therefore factors >1 raise effective water without raising the pumped/paid volume (finding **PA-03**).
+- **Per-zone reality.** `zone.soilWaterMm` is written and surfaced in observation, but zone yield/stress at agronomy uses `field.zoneSoils?.[zone.id] ?? field.soil` and `zoneSoils` is not updated by irrigation, so VRI's real yield effect is the field-weighted mean, not differential zone water.
+- **Fertigation.** `schedule_fertigation` creates both orders, returns each status, and returns the original `state` on fertilizer failure (clean rollback). Both are authenticated by `assertIrrigationOrderGates` (water rights, setbacks, failed infrastructure).
+- **`NO_MANAGEMENT_ZONES`.** The guard exists and names `soil_test` + `samplingMode:'precision_grid'`, but in the default ruleset every opening field carries 2 `zones`, so `applyImageryPrescription`'s `zones` fallback is never empty; the guard is unreachable on standard opening fields (finding **PA6-03**).
 
-`order_imagery` (field_work order 155, `M/A/E`), `apply_imagery_prescription` (156, `M/A/E`), `get_imagery_status` (157, `*`, read-only), `set_variable_irrigation` (crop-animal-expansion order 146, `M/A/E`), `schedule_irrigation` (146.5) and `schedule_fertigation` (147) are registered once each. `set_variable_irrigation` is not dry-run wrapped (field_work is a dry-run domain only when the dispatcher passes the flag; `DRY_RUN_DOMAINS` includes `field_work`, so it accepts `dry_run`).
+## Stage verdict
 
-### 2. Enabling and reachability
+**Partially functional.**
 
-- Imagery needs a field and cash; applying needs a fresh order and at least one zone.
-- At opening the field has realism zones `Z-01`/`Z-02`, so `NO_MANAGEMENT_ZONES` is not hit by default; it is hit on a field whose zones were removed, and the message correctly points to a precision-grid soil test.
-- Irrigation needs a water right/well; the home-yard parcel feature makes `ensureFieldWater` create a well/right lazily.
+- Exposed / Reachable / Executed: yes — imagery order, freshness gate, prescription, VRI, irrigation, fertigation and work-order activation all exist.
+- Effective: **fails** — imagery factors are uniform per field, not per zone; VRI accepts unverified caller factors and mints effective water (PA-03); `NO_MANAGEMENT_ZONES` is unreachable in the default ruleset (PA6-03).
+- Observable / Recoverable: yes — stale imagery and pending soil tests are disclosed with enabling tools.
+- Settled / Durable: yes — ledger posts per action; irrigation and fertilizer settle through the scheduler; VRI snapshot persisted.
+- Repeatable: yes — readings can be re-ordered; VRI can be reset.
 
-### 3. Execution
+### Related findings
 
-- `orderImagery` draws vigour/moisture/nitrogen from hidden field truth plus normal noise keyed by `(seed, 'imagery', day, phase, index)`, scales noise by the weather-sensor multiplier, stores a bounded order with a dated expiry and posts the fee.
-- `applyImageryPrescription` validates freshness/id/cash, turns the reading into `nitrogenFactor = 1.1 − N×0.4` and `irrigationFactor = 1.2 − moisture×0.5`, then writes the *same* irrigation factor to every listed zone.
-- `schedule_irrigation` reads a noisy soil-moisture estimate, picks `advisedMm = min(50, 0.75×FC − observed)`, creates an irrigation order and binds it (requireRunnable).
-- `schedule_fertigation` creates irrigation then fertilizer; either both persist or the original state is returned.
-
-### 4. Settlement
-
-At irrigation completion, `settleVariableIrrigation` returns per-zone settlements. The field-level effective depth is the acreage-weighted mean of `appliedMm × factor × deliveryFactor`. The pumped volume, energy and cost use `appliedMm` only. Consequently a caller who sets every zone to 1.5 receives 1.5× the soil water for the same metered pass; a caller who sets 0.5 pays the same for half the water. This is PAF-01 (matches the prior PA-03 lead).
-
-### 5. Observation
-
-`get_imagery_status` publishes each order's expiry, days-to-expiry, freshness, advice and alerts. `get_field_status` publishes water budget and irrigation window. `vriSettlement` is written onto the field but is not surfaced by any orientation tool (it is internal state).
-
-### 6. Ledger and NAV
-
-Imagery and prescription fees post to `professional_fees`/`labor` with cash credits. VRI itself posts nothing; it changes soil water (a yield and NAV input) at the next irrigation. The water right records `usedMl` from pumped mm.
-
-### 7. Invariants
-
-`assertFieldChemicalState` bounds field chemistry; zone water is bounded by the field-capacity clamp at settlement. The VRI record is bounded to 6 zones and 0.5..1.5 by `setVariableIrrigation`; no invariant checks that the weighted mean is ≤ 1.
-
-### 8. Repeatability
-
-Imagery orders are capped at 12 and expire by revisit days; applying a prescription twice is allowed (it overwrites the same VRI record and charges twice). A second irrigation pass repeats settlement. Nothing here is non-deterministic.
-
-## Issues
-
-- **PAF-01** (High): caller VRI multipliers over-apply water without metered cost.
+- **PA-03** (High): unverified caller zone multipliers up to 1.5 yield free effective water.
+- **PA6-03** (Medium): imagery prescriptions are uniform across zones and `NO_MANAGEMENT_ZONES` is unreachable.
+- **PA6-08** (Low): work-order tool description says orders stay proposed; current code auto-binds with `requireRunnable:true`.

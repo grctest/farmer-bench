@@ -1,398 +1,288 @@
-# Findings and fixes - `agronomist` (Crop consultant)
+# Findings and fixes
 
-Read-only audit. Every finding below is derived from current source; no test,
-check chain, model provider or dispatcher probe was run. Severity: Critical
-(core-loop blocker, state corruption, harness crash, money mint), High
-(advertised capability dead, materially misleading, economically exploitable,
-major compliance gap), Medium (partial mechanic, hidden state, material agent
-friction), Low (localized schema/document/helper drift).
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree for
+`prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md`.
+Evidence class for every finding below: **source-verified**. No runtime probe
+was run.
 
-Summary: **0 Critical, 2 High, 4 Medium, 9 Low.**
+Severity ladder: **Critical** (core-loop blocker, state corruption, harness
+crash or money mint) · **High** (advertised capability dead, materially
+misleading, economically exploitable, major compliance gap) · **Medium**
+(partial mechanic, hidden state or material agent friction) · **Low** (localized
+schema/document/helper drift).
 
----
+| ID | Severity | Status | Finding | Evidence |
+|---|---|---|---|---|
+| AGRO-01 | Medium | open | After `resolve_second_opinion` clears, `consultEnablingTool` and the `consult:<id>:advice` alert still name `resolve_second_opinion` (which then fails `PRECONDITION_FAILED`) and still report `suggestion: seek_second_opinion` | source-verified |
+| AGRO-02 | Medium | open | `resolveSecondOpinion` draws on the `extension_bulletin` source (0¢, 3-day lag, 0.25 owner-hours) but charges neither lag nor owner hours, and re-rolls the confidence draw daily until cleared | source-verified |
+| AGRO-03 | Low | open | `cropConsultantStanding().price`/`.terms` are published but never applied to the 15,000¢ fee; `COUNTERPARTY.cropConsultant` is written but never read | source-verified |
+| AGRO-04 | Low | open | The conflict rewrite makes fresh agronomist `treat`/`change_plan` replies unreachable, leaving the `treat→spray_field` / `change_plan→record_crop_plan` hints and the `conflictHold` spray branch reachable only from legacy/synthetic records | source-verified |
+| AGRO-05 | Low | open | The crop-consult spray hold is farm-wide, not field-scoped | source-verified |
+| AGRO-06 | Low | open | The 90-day duplicate-brief window blocks a paid re-ask of the identical brief after a reply is used, stale, or second-opinion-advised | source-verified |
+| AGRO-07 | Low | open | Entity-readiness test `AGRO-006` asserts alias object identity with the canonical tool; current source returns a distinct alias entry (test drift) | source-verified |
 
-## AGR-AUD-01 - Paid reply is not grounded in farm state (High)
-
-**Evidence (source-verified).** `src/farmbench/engine/consultation.ts#advanceConsultationNight`
-draws `uniform(seed,'consult.reliability',clock.day,`reply:${request.id}`,0)`
-(lines 613-620) and derives confidence and suggestion from `SPECIALISTS`
-constants plus `briefQuality` (621-641). No crop stand, stage, pest pressure,
-scouting record, soil or weather value is read. `briefQuality` depends only on
-`brief.trim().length` (497). `requestConsultation` never requires a crop or
-field to exist (367-586), so a consult on day 1 - when the opening farm has no
-crop stand - has the same suggestion distribution as one over a real outbreak.
-`accuracy: 0.86` is therefore not accuracy against anything.
-
-**Impact.** The specialist cannot diagnose, cannot distinguish a healthy
-field from a diseased one, and cannot be trusted by a benchmark farmer. The
-brief is a length tax, not a query.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#advanceConsultationNight`,
-derive a bounded diagnosis input from persisted state (for example the selected
-pest profile from `profileForCropState`, the latest fresh scouting pressure,
-and the stand stage) and use it to weight the suggestion and confidence while
-still publishing no hidden truth (the pattern already used by
-`src/farmbench/engine/info-network.ts#adviceObservation`). Also refuse a
-`crop` consult when no field carries a crop stand, in
-`src/farmbench/engine/consultation.ts#requestConsultation`, with a specific
-code and no charge.
-
-**Positive regression.** Same seed and clock; two farms identical except one
-has a fresh above-threshold scouting read and the other a below-threshold read.
-The above-threshold reply must be able to produce `treat`/`seek_second_opinion`
-while the below-threshold reply must never produce `treat`, and neither may
-publish hidden pressure.
-
-**Negative regression.** A brief that is long but unrelated to the field must
-not score better than a short relevant one solely by length; a consult with no
-crop stand is rejected before any ledger posting.
+Previously reported items re-checked in current source and **not** re-reported as
+open: `S-02` (`cancelConsultation` applies -1 for both `agronomist` and
+`crop_consultant`, mirroring the request-side +1) is resolved. The
+post-remediation notes that `S-01` (alias-only schema), `S-03` (ready alerts) and
+`AGR-05` (conflict must force a second opinion) remain open do **not** match
+current source: a provider-visible `request_consultation` alias schema exists
+(`consultationAliasToolEntries`), `consultationAlerts` emits ready-advice alerts
+and `CONSULT_REPLY_READY` notices, and `advanceConsultationNight` rewrites a
+conflicted confident `treat`/`change_plan` to `seek_second_opinion`.
 
 ---
 
-## AGR-AUD-02 - No positive causal channel; `treat`/`change_plan` unreachable (High)
+## AGRO-01 (Medium) — A cleared second opinion leaves a dead-end next-tool hint
 
-**Evidence (source-verified).** In `advanceConsultationNight` lines 694-700,
-any conflicted specialist's `crop` reply that is `treat` or `change_plan` is
-rewritten to `seek_second_opinion`. The agronomist is always conflicted
-(`SPECIALISTS.agronomist.conflict = true`, line 51) and can only be booked for
-`crop` (`SPECIALIST_TOPICS`, 164; enforced 386-398), so a new agronomist record
-can never carry `treat` or `change_plan`. The only consumer of the reply is
-`src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
-(220-255), which uses it to *hold* a spray; `consultEnablingTool`
-(consultation.ts 1186-1199) only names tools. No branch anywhere treats a
-consult as permission or as a yield/quality input. `resolve_second_opinion` is
-free (`data: { costCents: 0 }`, 1175) and on the single-source path always
-clears (extension bulletin confidence is 0.71-0.81, always >= 0.6, lines
-1145-1165).
+**Where:** `src/farmbench/engine/consultation.ts#consultEnablingTool` (and
+`#consultationAlerts`).
 
-**Impact.** Booking strictly cannot help in expectation: it costs 15,000c and
-either does nothing or imposes a random hold that is cleared for free. The
-advertised treatment expertise is dead. This also contradicts the exported
-`CONFIDENT_CONSULT_SUGGESTIONS` contract (187-192), which includes
-`treat`/`change_plan` as reachable confident outcomes.
+**What current source does:** `consultEnablingTool(request)` matches only on
+`request.topic` and `request.suggestion`. A conflicted agronomist reply is
+stored with `suggestion: 'seek_second_opinion'`. After
+`manage_consultation action=resolve_second_opinion` sets
+`secondOpinion.cleared = true`, the record's `suggestion` is unchanged, so:
 
-**Fix.** Give a cleared agronomist reply a positive, bounded consumer - for
-example a scoped `spray_field` prerequisite waiver for the exact field/crop
-the reply reviewed, or route a `change_plan` reply into
-`src/farmbench/engine/crop-plan.ts#recordCropPlan` - or, if the specialist is
-meant to be risk-only, remove `treat`/`change_plan` from the agronomist's
-advertised outcomes and price the service accordingly. Primary symbol:
-`src/farmbench/engine/consultation.ts#advanceConsultationNight` (694-700) and
-`src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
-(220-255).
+- `consultEnablingTool` still returns
+  `manage_consultation action=resolve_second_opinion`;
+- the `consult:<id>:advice` alert still says the consult "advises
+  seek_second_opinion" and names that tool;
+- `consultationAlerts`' `secondOpinion` object does include `cleared: true`, but
+  no alert message or enabling tool consumes it.
 
-**Positive regression.** A fresh agronomist `treat` reply that has been cleared
-by a second opinion must enable one specific field action that is otherwise
-blocked by a consult-specific condition - not by scouting, PHI/REI, stock or
-resistance, which must still block.
+Calling the named tool again returns `PRECONDITION_FAILED` ("a cleared opinion
+is final": `target.secondOpinion?.cleared === true`). The spray gate
+(`sprayThresholdBlock`) does clear correctly, so the agent can act, but the
+observation-driven next step is a dead end.
 
-**Negative regression.** No agronomist reply, cleared or not, may bypass a
-missing scouting read, a PHI/REI block, a resistance limit or a missing
-inventory lot; an uncleared `seek_second_opinion` keeps the spray hold.
+**Exact fix:** in `consultEnablingTool`, before the `match(request.suggestion)`
+for the crop branch, handle `request.secondOpinion?.cleared === true`:
+return `spray_field` for `topic === 'crop'` (the advice's actionable target) or
+`manage_consultation action=status` when the original suggestion was not
+`treat`/`change_plan`. In `consultationAlerts`, when
+`request.secondOpinion?.cleared === true`, emit the advice message as
+"verification cleared; proceed with <enablingTool>" and set `enablingTool` to
+the same value. Keep `suggestion` as the immutable draw (do not rewrite history);
+let the alert/readout derive the resolved state from `secondOpinion`.
 
----
+**Positive regression:** book a conflicted crop consult with a short brief,
+advance Night to the reply, resolve the second opinion until `cleared === true`;
+`consultationAlerts(state)` for the advice alert returns `enablingTool ===
+'spray_field'` (callable) and a message that no longer instructs a second
+opinion; `sprayThresholdBlock(scouted, fieldId)` is `null`.
 
-## AGR-AUD-03 - `request_consultation` alias publishes the full multiplexer schema (Medium)
-
-**Evidence (source-verified).** `src/farmbench/tools/registry/consultation.ts#consultationAliasToolEntries`
-(427-444) spreads `canonicalConsultationTool` and overrides only name, action,
-description and invoke; the handler forces `{...args, action:'request'}`
-(436-441). The exported schema therefore admits `action:'cancel'`,
-`action:'status'`, `secondId`, `consultationId`, `id`, etc. Because the
-canonical `allOf` requires `action` or `verb` (87-99), the alias also demands a
-redundant `action`/`verb` even though its name already fixes the action. The
-committed test `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts`
-calls it with `action:'request'` (446-451).
-
-**Impact.** A provider can validate a call that says "cancel" and receive a new
-paid booking (when specialist/topic/brief are also present) or a confusing
-`UNKNOWN_SPECIALIST`; the contract is materially misleading.
-
-**Fix.** Give the alias its own request-only `inputSchema` in
-`src/farmbench/tools/registry/consultation.ts#consultationAliasToolEntries`:
-`specialistId/specialist_id`, `topic/subject`, `brief/question`, `requestKey/key`,
-with the same `anyOf` pairs and no action/verb requirement; or delete the alias
-and keep `manage_consultation` as the single name.
-
-**Positive regression.** `request_consultation {specialistId:'agronomist',
-topic:'crop', brief:'<12+ chars>'}` validates and books without `action`.
-
-**Negative regression.** `request_consultation {action:'cancel', id:'CONSULT-0-1-0'}`
-is rejected at the schema boundary and cannot book or cancel anything;
-`manage_consultation action=cancel` still works.
+**Negative regression:** with the same record and `secondOpinion` absent or
+`cleared === false`, the alert still returns
+`manage_consultation action=resolve_second_opinion`; and a cleared record still
+refuses a redundant `resolve_second_opinion` with `PRECONDITION_FAILED`.
 
 ---
 
-## AGR-AUD-04 - Ready alert never reflects a cleared second opinion or applied advice (Medium)
+## AGRO-02 (Medium) — Free, instantaneous, re-rollable second opinion
 
-**Evidence (source-verified).** `src/farmbench/engine/consultation.ts#consultationAlerts`
-builds the advice alert from every resolved, fresh request (1481-1500) and the
-message always says `advises <suggestion>; enabling tool <consultEnablingTool>`
-(1492). It does not read `request.secondOpinion` or `request.adviceApplied`.
-After `resolveSecondOpinion` succeeds, `suggestion` remains
-`seek_second_opinion`, so the alert keeps advertising
-`manage_consultation action=resolve_second_opinion`; a second call returns
-`PRECONDITION_FAILED` (1096-1102).
+**Where:** `src/farmbench/engine/consultation.ts#resolveSecondOpinion`.
 
-**Impact.** The agent is pointed at a dead action and may spend rounds
-retrying; the observation contradicts persisted state.
+**What current source does:** with no `secondId`, `resolveSecondOpinion` reads
+`adviceSource('extension_bulletin')` (published `costCents: 0`, `lagDays: 3`,
+`ownerHours: 0.25`, `accuracy: 0.78`, `bias: 0.02`) for its accuracy/bias, but:
 
-**Fix.** In `consultationAlerts`, when `secondOpinion?.cleared === true` or
-`adviceApplied === true`, emit a consumed/cleared state (or suppress the
-alert), and make `consultEnablingTool` accept the record's second-opinion
-state so a cleared `seek_second_opinion` names the downstream action instead.
+- posts no ledger entry (free — arguably intended for a free bulletin);
+- charges no owner hours through the advice-hour seam;
+- completes immediately (no 3-day lag);
+- draws `uniform(seed, 'consult.reliability', clock.day, 'second:'+id, 0)`.
+  Because the key includes `clock.day` but not the request's resolution day, a
+  failed clear (`confidence < 0.76`) can be retried on each subsequent day with
+  a fresh draw until it passes. With `confidence = 0.76 + U[-0.05, 0.05]` and the
+  clearance bar `max(0.6, 0.78 - 0.02) = 0.76`, each day's attempt clears with
+  probability 0.5 and no cost is ever charged.
 
-**Positive regression.** After a successful `resolve_second_opinion`, the
-advice alert no longer names `resolve_second_opinion` (it names `spray_field`
-or is suppressed as consumed).
+**Effect:** the conflicted agronomist's "second opinion" verification hold is
+mechanically escapable at zero cost in ~2 farm days on average; it is not a
+meaningful economic/attention cost.
 
-**Negative regression.** An unresolved `seek_second_opinion` still names
-`resolve_second_opinion`; a cleared record is not re-resolvable.
+**Exact fix:** (a) account for the second-opinion owner hours via the same
+`adviceOwnerHoursToday`/`<16h` seam used by `get_advice` and refuse with
+`NO_OPERATOR` when the day's owner hours are exhausted; (b) stamp an eligible
+day (`arrival` + `extension_bulletin.lagDays`) before clearance becomes
+effective, or route the free opinion through `get_advice`'s delivered
+`PriceSignal`-style dated read; and (c) make a failed attempt deterministic for
+the same request id and day (it already is) and require a new paid or timed
+read before a re-roll rather than keying on `clock.day` alone.
 
----
+**Positive regression:** after a `seek_second_opinion` reply, one
+`resolve_second_opinion` charges the published owner hours (and respects the
+lag); a second call on the same day cannot re-roll the draw.
 
-## AGR-AUD-05 - Published reply day is one day before the first readable day (Medium)
-
-**Evidence (source-verified).** `requestConsultation` stamps
-`arrival = addInfoDays({yearIndex, day}, lagDays)` (478-481) and the alert
-publishes `arrivalDay` as the reply day (1446). `advanceConsultationNight` runs
-only in the Night phase (`src/farmbench/engine/finance-system.ts` 184) and
-resolves when `now >= arrival` (605-611). Night is the last non-interactive
-phase (`src/farmbench/engine/clock.ts` 20-49, 100-131), so an agent acting in
-the morning/afternoon/evening of the arrival day cannot read the suggestion; it
-first appears on arrival day + 1. The pending alert during the arrival day
-still says "reply pending ... use manage_consultation action=status".
-
-**Impact.** The agent plans a decision for the stated day and finds no reply;
-spray windows can be missed.
-
-**Fix.** Either stamp `arrival` as the first readable day (`lagDays + 1`) or
-publish an explicit `replyReadableDay` (and use it in
-`ConsultationAlert` and the `CONSULT_REPLY_READY` message) in
-`src/farmbench/engine/consultation.ts#requestConsultation` /
-`#consultationAlerts`.
-
-**Positive regression.** `status` on the published reply day returns a
-non-null suggestion, or the alert publishes a readable day that equals the
-first day a suggestion is visible.
-
-**Negative regression.** The published lag stays 3 for the specialist catalog;
-a booking one day before the horizon end is still rejected before charge.
+**Negative regression:** an out-of-hours attempt returns `NO_OPERATOR` or a
+specific refusal, no `secondOpinion` is written, and `sprayThresholdBlock` still
+returns `BELOW_ACTION_THRESHOLD`.
 
 ---
 
-## AGR-AUD-06 - Standing is advertised but never priced; duplicate write-only counterparty (Medium)
+## AGRO-03 (Low) — Published standing multipliers are inert; second standing key is write-only
 
-**Evidence (source-verified).** `src/farmbench/engine/consultation.ts#cropConsultantStanding`
-(1671-1683) publishes `price` and `terms` from
-`counterpartyReputationMultipliers(state, COUNTERPARTY.agronomist)`, but
-`requestConsultation` applies `reputationServiceFeeMultiplier` only for the vet
-(465-470) and sets `terms = 1` for everyone else (622). `COUNTERPARTY.cropConsultant`
-(`src/farmbench/engine/reputation.ts` line 30) is adjusted on booking (566),
-reply (772) and cancel (1625) but read nowhere else; the status readout reads
-only `agronomist` (1677).
+**Where:** `src/farmbench/engine/consultation.ts#requestConsultation`,
+`#cropConsultantStanding`; `src/farmbench/engine/reputation.ts#COUNTERPARTY`.
 
-**Impact.** The agent is shown a price/terms multiplier that has no effect, and
-one of two standing records can silently diverge. Standing farming (up to +12
-per year) buys nothing.
+**What current source does:**
 
-**Fix.** Choose one: (a) apply the published agronomist standing multipliers to
-the fee/terms/confidence exactly as the vet does, or (b) drop `price`/`terms`
-from `cropConsultantStanding` and stop writing `COUNTERPARTY.cropConsultant`,
-keeping one key. Primary symbols: `consultation.ts#requestConsultation`
-(465-474), `#cropConsultantStanding` (1671-1683), `reputation.ts#COUNTERPARTY`.
+- `requestConsultation` sets `feeMultiplier = 1` for the agronomist, so the fee
+  is always 15,000¢.
+- `cropConsultantStanding(state)` returns
+  `price: reputationPriceMultiplier(score)` (0.95..1.05) and
+  `terms: reputationTermsMultiplier(score)` (0.90..1.10), which are published in
+  `manage_consultation action=status` but never applied.
+- `COUNTERPARTY.cropConsultant` is incremented/decremented on
+  booking/reply/cancel but no reader exists (`cropConsultantStanding` reads
+  `COUNTERPARTY.agronomist`).
 
-**Positive regression.** With a high agronomist score the quoted/charged fee or the reply confidence changes by the published bounded multiplier and status shows the same number.
+**Exact fix:** pick one authority. Either (a) remove `price`/`terms` from
+`cropConsultantStanding` (return `score`/`band` only) and document the agronomist
+as fixed-fee; or (b) apply `reputationServiceFeeMultiplier(getReputationScore(state,
+COUNTERPARTY.agronomist))` in `requestConsultation` and widen the
+`assertConsultationState` fee check for `agronomist` to the ±5% band the vet and
+nutritionist use. Also either read `COUNTERPARTY.cropConsultant` somewhere
+(e.g. in an info-network readout) or drop the dual write and keep the single
+`agronomist` key.
 
-**Negative regression.** A caller still cannot pass a score or multiplier, and the fee never falls below the published floor or above the catalog fee for the no-standing case.
+**Positive regression:** `manage_consultation action=status`'s
+`cropConsultantStanding.price` equals the multiplier actually applied to the
+next booking (or no `price` field is published at all).
 
----
-
-## AGR-AUD-07 - Information-source side has no correction path and a different lag (Low)
-
-**Evidence (source-verified).** `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`
-sets `crop_consultant` lag 1 (line 78) while `SPECIALISTS.agronomist` lag is 3
-(consultation.ts 48). `get_advice` has no second-opinion mechanism; the only
-recovery is buying another source read or a subscription
-(`info-subscriptions.ts` 32-85). The two surfaces' topics differ: the source
-has market/weather/equipment topics (`market-advice.ts` 33-41; `info-advice.ts`
-74-80) and no pest/disease topic.
-
-**Impact.** The "same expert" duality is nominal for crop-health questions, and
-a biased source read cannot be reconciled the way the specialist's can.
-
-**Fix.** Document the two surfaces' distinct capability explicitly in the
-`get_advice` description and `manage_consultation` description, or add the
-specialist's second-opinion result as a fidelity input to the
-`crop_consultant` source read in `src/farmbench/tools/registry/info-advice.ts`.
-
-**Positive regression.** A crop-health question has exactly one documented
-paid expert surface, and the description says which.
-**Negative regression.** The price/bias/accuracy of both surfaces stay equal, and the sale cap stays 100 bps.
+**Negative regression:** a caller cannot change the fee by passing a score
+(closed schema), and the invariant rejects a fee outside the allowed band.
 
 ---
 
-## AGR-AUD-08 - Dead consultation exports (Low)
+## AGRO-04 (Low) — Confident `treat`/`change_plan` is unreachable for the conflicted agronomist
 
-**Evidence (source-verified).** `consultationsForYear`
-(`src/farmbench/engine/consultation.ts` 302-309) has no caller - the status
-readout filters inline (registry/consultation.ts 213-215) - and
-`consultationAdviceFresh` (1232-1239) has no caller. The doc comment for
-`consultationsForYear` claims it is the shared basis of booking and readouts.
+**Where:** `src/farmbench/engine/consultation.ts#advanceConsultationNight`;
+`#consultEnablingTool`; `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`.
 
-**Impact.** Two "authorities" that nothing uses; the inline copy can drift from
-the cap logic.
+**What current source does:** `CONFIDENT_CONSULT_SUGGESTIONS = ['treat',
+'change_plan', 'investigate', 'no_action']`. For a conflicted crop/nutrition
+specialist, the source converts any confident `treat` or `change_plan` into
+`seek_second_opinion`. Since the only `crop` specialist is the conflicted
+agronomist, a fresh crop reply can only be `investigate`, `no_action`, or
+`seek_second_opinion`. Therefore:
 
-**Fix.** Use `consultationsForYear` in `manage_consultation action=status` and
-the budget check, and use `consultationAdviceFresh` in the spray hold, or
-delete both exports and their comments.
+- `consultEnablingTool`'s `treat → spray_field` and
+  `change_plan → record_crop_plan` mappings are unreachable for fresh replies;
+- `sprayThresholdBlock`'s `conflictHold` branch
+  (`suggestion === 'treat' || 'change_plan'`) is only reachable from
+  legacy/synthetic records or fixtures.
 
-**Positive regression.** Status's `requestsUsed` equals the filtered array's length computed by the shared helper.
-**Negative regression.** No behaviour change when no consult exists.
+This matches the intended rule ("a conflicted or low-confidence answer should be
+`seek_second_opinion`"), so it is a capability/documentation note rather than an
+outright bug: the agronomist never positively recommends a spray, only
+verification until cleared.
 
----
+**Exact fix (pick one):** (a) keep the conflict rule and change the tool
+description/`lat.md` to state the agronomist never emits `treat`/`change_plan`
+for crop; on `secondOpinion.cleared`, surface the originally drawn actionable
+intent (see AGRO-01); or (b) store the pre-rewrite suggestion on the record
+(e.g. `recommendedSuggestion`) so `consultEnablingTool` can name `spray_field`
+after clearance.
 
-## AGR-AUD-09 - Enabling-tool hints are incomplete or unregistered (Low)
+**Positive regression:** after a clear second opinion, the resolved record or
+alert names `spray_field` and the gate passes.
 
-**Evidence (source-verified).** `consultEnablingTool`
-(`src/farmbench/engine/consultation.ts` 1186-1199) maps `no_action` to the
-string `'none'`, which is not a registered tool, and `treat` to `spray_field`
-without the scouting prerequisite that `sprayThresholdBlock` enforces first
-(`field-work-resistance.ts` 152-177). The alert's `enablingTool` is not
-validated against the registry (only notices pass through
-`noticeEnablingTool`, `observe-alerts.ts` 4501).
-
-**Impact.** A text-only agent may call `none` (`UNKNOWN_TOOL`) or `spray_field`
-(`ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED`) and waste rounds.
-
-**Fix.** In `consultEnablingTool`, return `undefined` for `no_action` (omit the
-field) and `scout_field` (or `spray_field after scout_field`) for `treat`; in
-`consultationAlerts`, only publish a hint that `enablingToolCoverageReport`
-resolves.
-
-**Positive regression.** Every consult alert's `enablingTool` resolves to a registered tool or is absent.
-**Negative regression.** `seek_second_opinion` still names `manage_consultation action=resolve_second_opinion`.
+**Negative regression:** with a fresh conflicted reply and no clear, the record
+never presents a confident `treat`, and `spray_field` still returns
+`BELOW_ACTION_THRESHOLD`.
 
 ---
 
-## AGR-AUD-10 - Second opinion is free, deterministic and always clears (Low)
+## AGRO-05 (Low) — The consult-driven spray hold is farm-wide
 
-**Evidence (source-verified).** `resolveSecondOpinion`
-(`src/farmbench/engine/consultation.ts` 1144-1166) draws the extension
-bulletin's confidence as `0.78 - 0.02 + (draw-0.5)*0.1`, i.e. 0.71-0.81, and
-sets `cleared = !sellsRecommendation && confidence >= 0.6` - always true.
-`SECOND_OPINION_TOPICS` (1068-1077) registers all six specialists, but only
-crop spray (`field-work-resistance.ts` 241) and nutritionist `apply_advice`
-(consultation.ts 877-890) read `secondOpinion`.
+**Where:** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`.
 
-**Impact.** The conflict-verification hold is a one-call formality; four
-specialists' second opinions are stored and never used.
+**What current source does:** the gate selects the latest fresh agronomist crop
+consult across the whole state, regardless of which field the brief described.
+A brief about field A's disease pressure therefore blocks a spray on field B,
+and the rejection payload has no `consultId`/field connection.
 
-**Fix.** Either make the extension opinion capable of failing (use its published
-accuracy/bias honestly, and keep the hold on failure) or require a real paid
-second reply for clearance; remove `SECOND_OPINION_TOPICS` entries whose
-specialists have no consumer.
+**Exact fix:** keep the current record shape but include the recommended field
+on the record where the brief names one (derive from the request or accept an
+optional structured `fieldId` on `manage_consultation action=request`), and
+filter `cropConsult` by `fieldId === undefined || fieldId === sprayedFieldId`.
+Alternatively document the farm-wide scope in the tool description and alert
+copy so the agent knows the hold is global.
 
-**Positive regression.** A low extension draw leaves the spray hold in place, and a paid second reply with matching topic clears it.
-**Negative regression.** A high-confidence second reply still clears; a caller cannot pass a `cleared` flag.
+**Positive regression:** a scoped consult on field A blocks spraying field A
+but not field B; an unscoped consult holds both.
 
----
-
-## AGR-AUD-11 - Alert type omits fields the runtime alert publishes (Low)
-
-**Evidence (source-verified).** `ConsultationAlert`
-(`src/farmbench/engine/consultation.ts` 1380-1419) declares
-`specialistId`, `specialistLabel`, `topic`, `replyState`, `lifetimeUsed`,
-`expiresDay` and `secondOpinion`; `AlertObservation`
-(`src/farmbench/engine/observe.ts` 2005-2041) declares none of them. The
-objects survive through the spread at `observe-views.ts` 5061, but typed
-consumers cannot see them.
-
-**Impact.** Schema drift between the published observation type and the JSON an agent receives.
-
-**Fix.** Add the fields to `AlertObservation` (or project the alert explicitly
-before the fan-in) in `observe.ts`/`observe-views.ts`.
-
-**Positive regression.** A typed consumer can read `replyState` and `topic` from an observation alert.
-**Negative regression.** No existing alert field changes or disappears.
+**Negative regression:** a caller-supplied `fieldId` on `spray_field` never
+waives the hold, and a stale consult still does not block.
 
 ---
 
-## AGR-AUD-12 - Consultation invariant coverage gaps (Low)
+## AGRO-06 (Low) — Duplicate-brief window blocks a paid re-ask
 
-**Evidence (source-verified).** `assertConsultationState`
-(`src/farmbench/engine/state/invariants-extra.ts` 1565-1648) uses hand-copied id
-lists (1018-1041) instead of the engine constants; it checks that `topic` is a
-valid topic but not that it belongs to `SPECIALIST_TOPICS[specialistId]`; it
-does not validate `secondOpinion`, `conflictNoted`, `adviceApplied`,
-`taxDeliverables` or `requestKey`; and it checks `expiresYearIndex >=
-arrivalYearIndex` but not `expiresDay` against `arrivalDay` when the year is
-equal.
+**Where:** `src/farmbench/engine/consultation.ts#requestConsultation`
+(`DUPLICATE_BRIEF_WINDOW_DAYS` = `STALE_ADVICE_DAYS` = 90).
 
-**Impact.** A crafted or migrated state can carry an agronomist/finance record that bypasses the crop conflict rewrite, a malformed second opinion, or an expiry before arrival; the hub accepts it.
+**What current source does:** any request with the same `specialistId`, `topic`
+and exact `brief` within 90 days of an earlier request returns
+`DUPLICATE_CONSULT`, regardless of whether the earlier reply is resolved, stale
+or consumed. A farmer who wants a fresh paid agronomist read after the first
+reply must rephrase the brief; the agent is given no hint about the rule beyond
+the duplicate error.
 
-**Fix.** Derive the lists from `SPECIALISTS`/`CONSULT_TOPICS`/`CONSULT_SUGGESTIONS`,
-add `SPECIALIST_TOPICS[specialistId].includes(topic)`, validate the optional
-reply fields, and compare expiry as an absolute day.
+**Exact fix:** exempt records whose reply is stale, cancelled or already
+`secondOpinion`-resolved from the duplicate-brief match; or include the reason
+in the `DUPLICATE_CONSULT` payload (`existingId`, `windowDays`,
+`retryDay`) so the agent can compute when it may re-ask or that it must
+rephrase.
 
-**Positive regression.** An agronomist record with `topic:'finance'` throws; a malformed `secondOpinion` throws.
-**Negative regression.** A valid 24-record state at the per-specialist cap still passes.
+**Positive regression:** re-asking the identical brief after the first reply is
+stale succeeds and charges once; within the window (fresh, unresolved) it still
+returns `DUPLICATE_CONSULT` with the retry day.
 
----
-
-## AGR-AUD-13 - Cross-year arrival is rejected even when the run continues (Low)
-
-**Evidence (source-verified).** `requestConsultation`
-(`consultation.ts` 482-494) rejects `arrival.yearIndex > clock.yearIndex` with
-the reason "reply would fall outside the 365-day run horizon", but the engine
-supports `yearIndex > 0` (multi-year clocks, `info-state.ts` 320-329) and has no
-notion of the session's actual horizon. On day 363 of year 0 in a 2-year run,
-the 3-day reply (year 1, day 1) is refused even though the run continues.
-
-**Impact.** The last three days of every year silently lose booking, and the reason is only correct for a one-year attempt.
-
-**Fix.** Pass the run horizon (or a `canArriveAfterYearBoundary` flag) into
-`requestConsultation` from the dispatcher/session, or allow a cross-year arrival
-when the run's `yearIndex` range includes it; keep the pre-charge rejection.
-
-**Positive regression.** In a 2-year run, day 363 booking resolves on year 1 day 1.
-**Negative regression.** In a 365-day run, day 364 booking is still rejected with no ledger posting.
+**Negative regression:** the `requestKey` replay path still dedupes exactly, and
+no duplicate booking creates two records.
 
 ---
 
-## AGR-AUD-14 - Brief/retention bookkeeping edges (Low)
+## AGRO-07 (Low) — Test drift on the consultation alias
 
-**Evidence (source-verified).** The record stores `brief: trimmed.slice(0, 500)`
-(`consultation.ts` 511, 433) while `briefQuality` is computed from the full
-length (497) and duplicate detection compares only the truncated text (429-440).
-`requestKey` dedupe is checked against retained records only (416-427); pruning
-(327-364) can retire a record and its key.
+**Where:** `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts`
+(`AGRO-006 positive`).
 
-**Impact.** Two briefs that differ only after 500 characters count as duplicates; a pruned request key can be reused; the stored brief cannot reproduce the quality.
+**What current source does:** `findTool('request_consultation')` returns the
+definition from `ALIAS_TOOL_BY_NAME` (built from `consultationAliasToolEntries`),
+which is a distinct object from
+`findTool('manage_consultation')`. The test asserts
+`expect(alias).toBe(findTool('manage_consultation'))` — object identity, which no
+longer holds after the provider-visible alias schema was added. Behaviourally
+the alias still routes to the canonical `invoke` and delegates with
+`action: 'request'` (verified by `tests/consultation-alias.test.ts`).
 
-**Fix.** Compute quality from the stored brief (or store its length), and keep a bounded `seenRequestKeys` set independent of retention.
+**Exact fix (test-only):** change the assertion to check routing
+(`expect(alias).toBeDefined()` and invoke it, or
+`expect(alias.action).toBe('request')` /
+`expect(alias.invoke).toBeDefined()`), matching
+`tests/consultation-alias.test.ts`.
 
-**Positive regression.** A 600-character brief and its first-500-character twin are still duplicates, and quality matches the stored brief.
-**Negative regression.** Two clearly different briefs book two records.
+**Positive regression:** `findTool('request_consultation')` books a consult and
+produces the same ledger effect as `manage_consultation action=request`.
+
+**Negative regression:** `listTools()` still does not contain a second canonical
+entry named `request_consultation`, and `exportToolSchemas()` enumerates the
+alias exactly once.
 
 ---
 
-## AGR-AUD-15 - Committed acceptance test asserts an identity the registry cannot satisfy (Low)
+## Notes not counted as findings
 
-**Evidence (committed-artifact + source reasoning).**
-`tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts`
-lines 443-445 assert `expect(findTool('request_consultation')).toBe(findTool('manage_consultation'))`.
-`src/farmbench/tools/registry.ts` builds the alias as a copied object
-(`{...canonicalConsultationTool, name: 'request_consultation', ...}`,
-consultation.ts 431-433) and `findTool` (1002-1006) returns that copy for the
-alias, so `Object.is` cannot hold. The test was not run (no tests authorized).
-
-**Impact.** A committed acceptance artifact contradicts current source; it is either stale or would fail, and readers may wrongly believe the alias is the same object.
-
-**Fix.** In the test, assert behaviour and the alias authority
-(`TOOL_NAME_ALIASES.request_consultation === 'manage_consultation'` and equal
-handler output) rather than object identity; or make `findTool` return the
-canonical definition for aliases if identity is genuinely intended.
-
-**Positive regression.** Alias and canonical dispatch the same request and produce the same `OK` payload.
-**Negative regression.** `listTools()` still contains `manage_consultation` exactly once and no `request_consultation`.
+- **Prompt-vs-code tool name:** the prompt's prose calls the fertilizer action
+  `apply_fertilizer`; current source registers `fertilise_field` (`field-work.ts`
+  order 16) and `create_operation_work_order` with `operation: 'fertilize'`.
+  No agronomist advice gate touches fertilizer.
+- **Documented lag difference:** `crop_consultant` info-source lag is 1 day
+  while the specialist reply lag is 3 days. This is deliberate and documented in
+  `lat.md/information-programs.md` (line 15) and covered by `AGRO-008`.
+- **Second-opinion free source:** `extension_bulletin` is published at 0¢ by
+  design; the finding (AGRO-02) is that the resolution path skips its lag and
+  owner hours and re-rolls daily.

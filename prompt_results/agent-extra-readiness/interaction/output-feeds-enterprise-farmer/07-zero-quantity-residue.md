@@ -1,50 +1,58 @@
-# Stage 7 — Zero-quantity residue: does processing leave an unsellable zero-quantity lot that inflates inventory or blocks sales?
+# 07 — Zero-quantity residue
 
-**Contract (docs).** `lat.md/crop-operations.md#Specialty post-harvest and
-protected cultivation`: `processHarvestLot` rejects a zero-quantity raw lot and
-mints a positive-quantity `*-GRADED` lot. `#Value-added processing`: output mass
-never exceeds the yield ratio; a sold or disposed expired output releases its
-bounded batch record without recycling the batch-id high-water mark.
+## Question
 
-**What works (source-verified).**
+Does processing leave an unsellable zero-quantity lot that inflates inventory or blocks
+sales?
 
-- `processHarvestLot` refuses `!Number.isFinite(lot.quantity) || lot.quantity <= 0`
-  before any mutation (`src/farmbench/engine/postharvest.ts:516-518`) and mints
-  `keptUnits > 0` after trim (604-608).
-- Full consumption leaves no zero row: `rawLot = null` when
-  `consumedUnits >= lot.quantity - 1e-9`, and the output lot replaces the source
-  in the inventory array (postharvest.ts:662-675). Partial consumption keeps a
-  positive remainder value pro rated (620-622, 665-669).
-- `consumeInventoryQuantity` removes the row at `take >= lot.quantity`
-  (`src/farmbench/engine/storage-logistics.ts:890-893`), so sale, digestate and
-  value-added consumption never leave a zero-quantity shell.
-- `processValueAddedBatch` refuses `source.quantity <= 0` and non-positive
-  `outputKg` (`src/farmbench/engine/value-added-processing.ts:909, 1011-1018`),
-  so a zero-mass finished good is never minted.
-- Expired graded/finished lots are aged once (`advancePostharvestNight` 739-794,
-  `advanceProcessingNight` 1196-1305) and removed through once-keyed disposal
-  (`disposeExpiredGradedLot` 798-871, `disposeExpiredFinishedGood` 1307-1382);
-  batch capacity is released without rewinding `batchSequence`.
+## Contract
 
-**What is broken / missing for an agent.**
+- `consumeInventoryQuantity` removes a lot when `take >= lot.quantity`, so a fully
+  consumed source never remains at `0`.
+- `processValueAddedBatch` rejects an output whose `outputKg <= 0` (`INVALID_QUANTITY`)
+  and rejects a source quantity `<= 0`.
+- `processHarvestLot` rejects a lot with `quantity <= 0` (`INVALID_QUANTITY`) and rejects
+  a kept output with `keptUnits <= 0`.
+- `gradedLotPriceCentsPerKg` returns `undefined` for a lot with `quantity <= 0` (no
+  register price).
 
-- **L4 (no explicit invariant).** Nothing in the state gate forbids a
-  zero-quantity inventory row if a future writer leaves one:
-  `src/farmbench/engine/state/invariants.ts:1558-1566` only adds the quantity to
-  a generic non-negative check, and `invariants-extra.ts:2378-2400` validates
-  graded shelf-life stamps but not `quantity > 0`. No current producer does
-  create such a row, so this is a defensive gap rather than a live leak.
-- A graded lot past its seven-day life remains in inventory until the agent
-  disposes of it (`gradedLotSaleGate` blocks sale;
-  `src/farmbench/tools/registry/value-added-processing.ts:307-323` exposes
-  `dispose_expired_finished_good`). That is an intentional, sell-blocked but
-  non-zero row — not a zero-residue defect — but an agent that ignores the
-  expiry notice carries NAV value in an unsellable lot; the deadline wall and
-  notices (`recordNightNotice`, 348-389; `observe-alerts.ts:2496-2498`) do surface
-  it.
+## Evidence (`--seed 1`)
 
-**Fix.** Add an invariant requiring positive lot quantity or an explicit
-`depleted` flag (L4). Keep the existing zero-intake refusals and full-consume
-row removal unchanged.
+Every probe scanned the inventory after mutation for lots with `!(quantity > 0)`:
 
-**Findings referenced:** L4 (Low). Stage 7 otherwise passes source-verified.
+| Probe | Situation | Zero-quantity lots |
+|---|---|---|
+| 02 | full consume + partial consume + tiny lot | 0 |
+| 03 | full consume + partial capacity | 0 |
+| 04 | field conversion + digestate depletion | 0 |
+| 05 | partial sale + full sale | 0 |
+| 07 | full day of processing + settlement | 0 |
+
+Specific checks:
+
+- Value-added tiny raw lot `0.0001 kg`: `process_value_added_batch` returns
+  `INVALID_QUANTITY` and **does not mint** an output; the raw lot remains at its positive
+  quantity (probe 02).
+- Partial capacity: 300 kg source leaves a positive 160 kg remainder; never 0
+  (probe 02).
+- Post-harvest partial capacity: 4,500 kg source leaves 600 kg positive remainder;
+  never 0 (probe 03).
+- Digestate: after 25 applications the lot is removed, not left at 0 kg; a subsequent
+  application returns `INVENTORY_SHORT` (probe 04).
+- Full public sale removes the lot; a further sale returns `NO_SUCH_LOT` (probe 05).
+
+## What works
+
+- Full consumption removes the lot.
+- Partial consumption leaves a positive balance.
+- Sub-threshold outputs are rejected rather than minted at 0.
+- Inventory never carries a zero-quantity lot in any probe.
+
+## What is broken / missing for an AI agent
+
+None observed in this stage.
+
+## Verdict
+
+**Works.**
+

@@ -1,37 +1,39 @@
 # Stage 10 — Resale, auction and NAV
 
-**Stage verdict: Partially functional.** `sell_structure` prices from the engine condition-scaled basis, ignores caller prices, removes the asset, posts one balanced ledger entry and is guarded against selling a bin that still holds grain. `resaleValueAtCondition` is a live sale caller. Structure sales use deterministic `auctionSettlement` rather than the seeded `auctionRealisedGrossCents`, so there is no auction market noise on the bin.
-
-Persona: seed `gb-audit-2026` (analysis lens), standard ruleset, opening state, 365-day horizon. No runtime probe.
+**Stage verdict: Partially functional — condition-priced sale exists and posts once; the 800,000¢ anchor is gross, there is no structure auction, and the silo has no resale structure (F-01, F-06, F-07).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| `resaleValueAtCondition` live in structure sale | `machinery.ts#resaleValueAtCondition:506-518`, `#structureResaleValueAtCondition:527-532`; `structures.ts#structureSaleGrossCents:176-183, 249` | source-verified |
-| Gross at condition 70 equals published 800,000c anchor | `scenario.ts:785-787`; `assetFullConditionValueCents:492-498`; `structureResaleValueAtCondition:527-532` | source-verified + source-derived arithmetic |
-| Caller price args ignored and echoed | `structures.ts:245-248` with `IGNORED_STRUCTURE_PRICE_ARGS` | source-verified |
-| Auction fees/transport from engine constants | `machinery.ts#auctionSettlement:2106-2125` | source-verified |
-| Structure removed; cash/structures/other_income/losses post once | `structures.ts:260-306, 307-309` | source-verified |
-| Bin holding inventory cannot be sold | `structures.ts#structureInUse:96-105` → `PRECONDITION_FAILED` (`:218-229`) | source-verified |
-| Double sale blocked by UNKNOWN_STRUCTURE after removal | `structures.ts:208-216` | source-verified |
-| Scoring counts structures, stored lots, receivables | `scoring.ts:771-811, 842-858` | source-verified |
-| Seeded auction helper exists but is used for machines, not structures | `machinery.ts#auctionRealisedGrossCents:1954-2010`; callers `tools/registry/machinery-auction.ts:214`, `quotes.ts:559` | source-verified |
+| Check | Result | Source | Evidence |
+|---|---|---|---|
+| condition-70 published resale 800,000¢ | yes | `scenario.ts:133`; `structureResaleValueAtCondition` (`machinery.ts:514`) | source-verified |
+| `resaleValueAtCondition` is a live caller of sell | yes via `structureResaleValueAtCondition` → `sell_structure` | `structures.ts:204`; `machinery.ts:493` | source-verified |
+| auction fees/buyer terms from source truth | yes — engine `auctionSettlement` (3 % + 15,000¢); caller price/transport ignored | `machinery.ts:2218`; `structures.ts:270-300` | source-verified |
+| caller-supplied price cannot mint | yes — echoed `ignoredArgs` | `structures.ts:29-41`, `:268-277` | source-verified |
+| cash receivable/NAV post once | yes — single `postLedgerEntry` with cash/`structures`/`other_income`/`losses` | `structures.ts:320-355` | source-verified |
+| failed/storm-damaged structure worth less | yes — resale = full basis × condition / 100 | `machinery.ts:493-540` | source-verified |
+| structure removed from inventory on sale | yes — structure + linked asset + pond retired | `structures.ts:355-410` | source-verified |
+| `auctionRealisedGrossCents` applied to structures | **no** — machinery-only | `machinery-auction.ts:70`; `machinery.ts:2058` | source-verified (F-07) |
+| `scoreFarmRun` counts structures and stored grain | yes — structures sum (`scoring.ts:884`), inventory sum (`:852`) | `scoring.ts:1408` | source-verified |
+| published anchor equals cash realised | **no** — nets 761,000¢ at condition 70 | `machinery.ts:1895-1898` | source-verified (F-06) |
+| sale refused while the bin holds grain | yes — `structureInUse` → `PRECONDITION_FAILED` | `structures.ts:60-116` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `sell_structure` (machinery domain) and `build_structure` are provider-visible (`structures.ts:187-193, 360-...`) — source-verified.
-- **Reachable.** `sell_structure` requires the structure to exist, hold no inventory, back no work order/energy site/digester and clear any lien (`structures.ts:208-244`) — source-verified.
-- **Executed.** `grossCents = structureSaleGrossCents(state, id)`, `auctionSettlement(gross, AUCTION_TRANSPORT_CENTS)` → `netCents` (`structures.ts:249-254`) — source-verified.
-- **Effective.** Cash rises by net proceeds; `structures` account is credited book value; gain/loss posted; structure removed from `state.structures` (source-verified). A maintained bin prices above a storm-damaged one because gross scales with `condition` (`machinery.ts:508-517`) — source-verified.
-- **Observable and recoverable.** `get_structure_status` publishes resale and condition (`infrastructure.ts:475-500`); `PRECONDITION_FAILED` with `manage_storage` when in use, `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` for liens (`structures.ts:218-244`) — source-verified.
-- **Settled and durable.** One `postLedgerEntry` for the whole sale (`structures.ts:298-306`); NAV recomputes from the removed structure and remaining inventory at scoring (source-verified).
-- **Repeatable and economical.** A second sale returns `UNKNOWN_STRUCTURE` (source-verified). Economics not probed.
+| Link | Symbol |
+|---|---|
+| Public tool | `sell_structure` (`structures.ts:219`) |
+| Schema | `structureId`/`structure_id`; price keys accepted but ignored |
+| Handler | `structureSaleGrossCents` → `auctionSettlement` → ledger |
+| Engine | `structureResaleValueAtCondition`, `structureSaleBasisCents`, `auctionSettlement` |
+| Persisted | removes structure + `infrastructureAssetId`; clears `housingId`/`layUpStructureId`; updates ledger |
+| Invariants | `assertStructures` no dangling ids; `lienSaleGuard` refuses pledged collateral |
+| Observation | `observe-views.ts:2784` asset-sales structure rows; `get_structure_status` |
+| Ledger/NAV | cash debit, `structures`/`other_income`/`losses`; NAV excludes sold asset |
+| Gaps | F-06 net vs gross; F-07 no auction outlet; F-01 no silo |
 
-## Gaps / notes
+## Notes
 
-**GB-AUCTION-NOISE (Low).** The prompt expects `auctionRealisedGrossCents` to be a live caller of a sell action for the bin. It is live for machine auctions (`machinery-auction.ts:214`, `quotes.ts:559`) but `sell_structure` uses deterministic `auctionSettlement` (commission + flat transport, no seeded noise). The bin's realised gross is therefore condition × 800,000 with a fixed 3% haircut and transport, not a market draw. See [findings-and-fixes.md](findings-and-fixes.md).
-
-**GB-OPEN-RESALE (Medium, historical) resolved.** The published 800,000c is the condition-70 gross anchor, and `structureSaleGrossCents` returns exactly that at condition 70, with the write-down applied once at sale via fees. Not re-reported as open.
-
-Back to the [index](README.md).
+- An opening structure with no recorded cost basis treats proceeds as
+  `other_income` (no negative asset account).
+- A failed structure can still be sold at its damaged condition value.

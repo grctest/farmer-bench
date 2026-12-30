@@ -20,7 +20,11 @@ import {
   syncProtectedStructureConditions,
 } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
-import { dailyWeather, weatherForStateRead } from './weather.ts';
+import {
+  type DailyWeather,
+  dailyWeather,
+  weatherForStateRead,
+} from './weather.ts';
 
 // @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Nightly energy cost by climate mode. */
@@ -35,6 +39,8 @@ export const MOLD_HUMIDITY_THRESHOLD = 78;
 export const MAX_STICKY_COUNT = 40;
 export const GREENHOUSE_SCOUT_COST_CENTS = 1_000;
 export const DEGREE_HOUR_PRESSURE_SCALE = 600;
+/** Achievable degree-hour span for sticky-card pressure (inside − 10 ≤ 30). */
+export const STICKY_DEGREE_HOUR_SCALE = 30;
 /** Sticky-card count at which an IPM beneficial-release alert is raised. */
 export const STICKY_PEST_ALERT_THRESHOLD = 20;
 /** Chance per seam-night that a controller component fails (seeded, rare). */
@@ -45,6 +51,8 @@ export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
 /** Notice code when a Night's greenhouse energy bill cannot be paid from cash. */
 export const GREENHOUSE_ENERGY_UNPAID_CODE = 'GREENHOUSE_ENERGY_UNPAID';
+/** Notice code when a sticky-card scout cannot be paid from cash. */
+export const GREENHOUSE_SCOUT_UNPAID_CODE = 'GREENHOUSE_SCOUT_UNPAID';
 /** Notice code when a failed protected structure stops its climate loop. */
 export const PROTECTED_STRUCTURE_FAILED_CODE = 'PROTECTED_STRUCTURE_FAILED';
 /** Days a greenhouse biological-control release remains active. */
@@ -252,8 +260,8 @@ export function greenhouseDiseaseFactorForDay(
     readonly mode: 'vent' | 'heat' | 'closed';
     readonly beneficialReleases?: number | undefined;
   },
+  weather: DailyWeather = dailyWeather(seed, day),
 ): number {
-  const weather = dailyWeather(seed, day);
   const exchange = climate.mode === 'vent' ? 0.35 : 0.12;
   const effectiveHumidityPct =
     climate.humidityPct +
@@ -281,9 +289,14 @@ export function greenhouseSettlementDiseaseFactor(
     readonly degreeHours: number;
     readonly beneficialReleases?: number | undefined;
   },
+  weather: DailyWeather = dailyWeather(seed, day),
 ): number {
-  const humidityFactor = greenhouseDiseaseFactorForDay(seed, day, climate);
-  const weather = dailyWeather(seed, day);
+  const humidityFactor = greenhouseDiseaseFactorForDay(
+    seed,
+    day,
+    climate,
+    weather,
+  );
   const outside = (weather.tMinC + weather.tMaxC) / 2;
   const heatingLoad =
     climate.mode === 'heat' ? Math.max(0, climate.setpointC - outside) / 10 : 0;
@@ -305,14 +318,30 @@ export function greenhouseEnergyFactorForDay(
     readonly mode: 'vent' | 'heat' | 'closed';
     readonly setpointC: number;
   },
+  weather: DailyWeather = dailyWeather(seed, day),
 ): number {
-  const weather = dailyWeather(seed, day);
   const outside = (weather.tMinC + weather.tMaxC) / 2;
   const heatingDemand =
     climate.mode === 'heat' ? Math.max(0, climate.setpointC - outside) / 10 : 0;
   const ventDemand =
     climate.mode === 'vent' ? Math.max(0, outside - climate.setpointC) / 20 : 0;
   return 1 + Math.min(1, heatingDemand + ventDemand);
+}
+
+/** Expected nightly bill for a mode under the day's weather. */
+export function greenhouseEnergyRateForDay(
+  seed: string,
+  day: number,
+  climate: {
+    readonly mode: 'vent' | 'heat' | 'closed';
+    readonly setpointC: number;
+  },
+  weather: DailyWeather = dailyWeather(seed, day),
+): number {
+  return Math.round(
+    CLIMATE_ENERGY_CENTS[climate.mode] *
+      greenhouseEnergyFactorForDay(seed, day, climate, weather),
+  );
 }
 
 /** Night pass: integrate outside weather, charge energy, drift humidity. */
@@ -349,6 +378,7 @@ function chargeGreenhouseEnergyOrNotice(
   description: string,
   energyCents: number,
   subjectId: string,
+  unpaidHint = 'free cash or switch to a cheaper mode',
 ): { readonly state: FarmState; readonly paid: boolean } {
   if (
     Number.isFinite(energyCents) &&
@@ -371,7 +401,7 @@ function chargeGreenhouseEnergyOrNotice(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: GREENHOUSE_ENERGY_UNPAID_CODE,
-            message: `Greenhouse energy on ${subjectId} skipped: ${energyCents} cents due, cash ${state.finance.cashCents}; free cash or switch to a cheaper mode`,
+            message: `Greenhouse energy on ${subjectId} skipped: ${energyCents} cents due, cash ${state.finance.cashCents}; ${unpaidHint}`,
             enablingTool: 'manage_greenhouse action=status',
           },
         ],
@@ -523,16 +553,29 @@ export function advanceGreenhouseNight(
         day: clock.day,
       }) ?? dailyWeather(seed, clock.day);
     const outside = (weather.tMinC + weather.tMaxC) / 2;
+    const requestedMode = climate.mode;
+    const energy = chargeGreenhouseEnergyOrNotice(
+      next,
+      clock,
+      `Greenhouse energy: ${field.id}`,
+      greenhouseEnergyRateForDay(seed, clock.day, climate, weather),
+      field.id,
+      'controller fell back to closed mode',
+    );
+    next = energy.state;
+    // An unpaid bill must not buy free heat or venting: fall back to the
+    // cheapest safe mode and book the night from that fallback.
+    const effectiveMode = energy.paid ? requestedMode : 'closed';
     const inside = faulted
       ? outside + 3
-      : climate.mode === 'heat'
+      : effectiveMode === 'heat'
         ? Math.max(outside, climate.setpointC)
-        : climate.mode === 'vent'
+        : effectiveMode === 'vent'
           ? Math.min(outside, climate.setpointC)
           : outside + 3;
     const outsideHumidityPct = weather.relativeHumidityPct ?? 65;
     const targetHumidityPct = climate.targetHumidityPct ?? 70;
-    const outsideExchange = climate.mode === 'vent' ? 0.35 : 0.12;
+    const outsideExchange = effectiveMode === 'vent' ? 0.35 : 0.12;
     const humidity = Math.max(
       30,
       Math.min(
@@ -543,26 +586,16 @@ export function advanceGreenhouseNight(
           (faulted ? 6 : 0),
       ),
     );
-    const energy = chargeGreenhouseEnergyOrNotice(
-      next,
-      clock,
-      `Greenhouse energy: ${field.id}`,
-      Math.round(
-        CLIMATE_ENERGY_CENTS[climate.mode] *
-          greenhouseEnergyFactorForDay(seed, clock.day, climate),
-      ),
-      field.id,
-    );
-    next = energy.state;
     const { fault: _expiredFault, ...withoutFault } = climate;
     void _expiredFault;
     next = withClimate(next, field.id, {
       ...withoutFault,
+      mode: effectiveMode,
       ...(fault === undefined ? {} : { fault }),
       humidityPct: humidity,
       // Degree-hours are a per-night heat integral: the day boundary resets
       // them so heat-carry pressure tracks tonight, not the whole season.
-      degreeHours: energy.paid ? Math.max(0, inside - 10) : climate.degreeHours,
+      degreeHours: energy.paid ? Math.max(0, inside - 10) : 0,
       beneficialReleases: beneficialReleaseRecords.length,
       beneficialReleaseRecords,
     });
@@ -656,21 +689,43 @@ export function scoutGreenhouse(
   const noise = uniform(seed, 'imagery', clock.day, `sticky:${fieldId}`, 0);
   const pressure = Math.max(
     0,
-    Math.min(1, climate.degreeHours / DEGREE_HOUR_PRESSURE_SCALE),
+    Math.min(1, climate.degreeHours / STICKY_DEGREE_HOUR_SCALE),
   );
   const count = Math.min(
     MAX_STICKY_COUNT,
-    Math.floor(noise * MAX_STICKY_COUNT * (0.5 + pressure)),
+    Math.floor(noise * MAX_STICKY_COUNT * (0.25 + 0.75 * pressure)),
   );
-  const charge = chargeGreenhouseEnergyOrNotice(
+  if (state.finance.cashCents < GREENHOUSE_SCOUT_COST_CENTS) {
+    const id = uniqueNoticeId(
+      `NOTICE-${GREENHOUSE_SCOUT_UNPAID_CODE}-${clock.yearIndex}-${clock.day}-${fieldId}`,
+      state.notices,
+    );
+    return {
+      ok: false,
+      state: {
+        ...state,
+        notices: [
+          ...state.notices,
+          {
+            id,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: GREENHOUSE_SCOUT_UNPAID_CODE,
+            message: `Greenhouse scouting on ${fieldId} skipped: ${GREENHOUSE_SCOUT_COST_CENTS} cents due, cash ${state.finance.cashCents}; free cash to scout`,
+            enablingTool: 'manage_greenhouse action=status',
+          },
+        ],
+      },
+      code: 'INSUFFICIENT_FUNDS',
+    };
+  }
+  const next = chargeGreenhouseEnergy(
     state,
     clock,
     `Greenhouse scouting: ${fieldId}`,
     GREENHOUSE_SCOUT_COST_CENTS,
-    `scouting:${fieldId}`,
   );
-  const next = charge.state;
-  const charged = charge.paid;
   return {
     ok: true,
     state: withClimate(next, fieldId, {
@@ -679,7 +734,7 @@ export function scoutGreenhouse(
       lastScoutYearIndex: clock.yearIndex,
       lastScoutDay: clock.day,
     }),
-    data: { id: fieldId, costCents: charged ? GREENHOUSE_SCOUT_COST_CENTS : 0 },
+    data: { id: fieldId, costCents: GREENHOUSE_SCOUT_COST_CENTS },
   };
 }
 
@@ -687,6 +742,7 @@ export function scoutGreenhouse(
 export function releaseGreenhouseBeneficials(
   state: FarmState,
   fieldId: string,
+  options: { readonly expiresOrdinal?: number } = {},
 ): GreenhouseResult {
   const climate = greenhouseFor(state, fieldId);
   if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
@@ -698,11 +754,13 @@ export function releaseGreenhouseBeneficials(
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const ordinal = state.clock.yearIndex * 365 + state.clock.day;
+  const expiresOrdinal =
+    options.expiresOrdinal ?? ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS;
   const beneficialReleaseRecords = [
     ...activeReleases,
     {
       releasedOrdinal: ordinal,
-      expiresOrdinal: ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
+      expiresOrdinal: Math.max(ordinal, expiresOrdinal),
     },
   ];
   return {

@@ -1,27 +1,66 @@
-# Stage 6 - Serialization
+# 06 — Serialization
 
 **Question:** confirm a serialized/reloaded snapshot contains ids, not embedded catalog objects.
 
+**Evidence class:** `runtime-probed` (`seed 1`) + `source-verified`.
+
+## Persistence path
+
+- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`
+  (`snapshot-storage.ts:62`) serializes with `canonicalStringify(state)` and
+  stores the raw `sha256HexUtf8` digest over the same string.
+- `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow`
+  (`snapshot-storage.ts:356`) decodes the JSON with `parsePersistedState`, then
+  recomputes the canonical hash and throws `PersistedDataError` /
+  `STATE_HASH_MISMATCH` on a mismatch.
+- `src/farmbench/core/canonical.ts#canonicalStringify` sorts keys by code unit
+  (`compareCodeUnits`), so insertion order cannot change the digest
+  (`lat.md/state-model.md#Canonical envelopes`).
+
+## Seed-1 probe
+
+```
+bun /tmp/catprobe/probe1.ts   # 2 days, then JSON round-trip of session.run.state
+```
+
+| Check | Observed |
+|---|---|
+| serialized state bytes | 54,577 |
+| `stateHash(JSON.parse(json)) === stateHash(state)` | true |
+| `assertNoCatalogReferences(parsed, catalog)` after parse | pass |
+| serialized state contains catalog definition keys (`base_price_cents`, `days_to_maturity`, `gdd_base_c`) | false |
+| `sharedCatalogReferences(state, catalog)` | 0 |
+
+A second probe confirmed the same after `buy_livestock` and 11 phases; the
+reloaded run restores `sameStateHash: true` (probe 6) and still rejects a
+re-attached live catalog object (`TypeError: farm state embeds 22 catalog object
+reference(s)`, probe 6 → `guardAfterReload`).
+
+## What state holds instead of objects
+
+- Ids: `fields[].id` (`F-001`), inventory lot `cropId` (`"diesel"`), `parcelId`,
+  `machineId`, etc. — all strings, as shown in the `get_observation` payload
+  (`01-orientation.md`).
+- Scalars copied out of the catalog at write time (prices, EPD values, GDD
+  budgets) rather than catalog rows.
+
 ## What works
 
-- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (lines 62-104) serializes once with `canonicalStringify(state)` and feeds the same string to both the stored `state_json` and its SHA-256 `state_hash`. A cached subtree cannot produce a stale digest because the uncached serializer is used.
-- `canonicalStringify` (`src/farmbench/core/canonical.ts` lines 88-215) is strict: it rejects non-finite numbers, unsafe integers, sparse arrays, accessors, symbol keys, non-plain prototypes (class instances), circular references and the reserved `$farmbenchType` key. A live catalog object with a non-plain prototype cannot be stored as-is; a plain catalog row would be stored by value.
-- `parseSnapshotRow` (`snapshot-storage.ts` lines 338-360) recomputes the canonical hash on read and rejects a mismatch with `STATE_HASH_MISMATCH`, then runs `assertStateInvariants`. `parsePersistedState` (`persisted-json.ts` lines 100-188) shape-checks the decoded state before it is trusted.
-- Ledger and event rows get their own per-row digests (`snapshot-storage.ts` lines 142-230, 260-294), and `readLedgerRows`/`readEventRows` verify them on read.
+- Serialization is id-only and hash-stable; a JSON round-trip reproduces the
+  exact `stateHash` and passes the guard; the snapshot reader recomputes the
+  digest and fails closed.
 
-## What is broken or missing for an AI agent
+## What is missing / notes
 
-- **Serialization proves values, not alias-freedom.** A live catalog reference and a detached copy serialize to identical bytes. The identity guarantee therefore rests entirely on the write-side guard (stage 4), not on the serializer or on `parseSnapshotRow`, which has no catalog to check against.
-- **Detachment proof is not serialized (F2).** The in-memory markers that let a detached EPD row pass `assertNoCatalogReferences` are not part of the snapshot, so the reloaded state is indistinguishable from an embedded catalog copy and is rejected in a new process.
-- **A non-enumerable catalog reference would be silently dropped, not detected (F7).** `canonicalStringify` ignores non-enumerable keys, and `collectObjectReferences` does too.
+- `writeSnapshotImpl` does not call `assertNoCatalogReferences` itself. It is
+  safe today because every state it receives came through the dispatcher
+  boundary, but a direct store call (e.g. a future CLI/archive writer) would not
+  be guarded. Recorded LOW in `findings-and-fixes.md`.
+- A canonical-stringify of a state holding a catalog object would still produce
+  a valid digest (catalog rows are plain JSON) — the guard is the only thing that
+  catches the alias, so its placement matters.
 
-## How to fix
+## Status
 
-- Persist the catalog hash and detachment evidence beside the snapshot so a read can distinguish "detached copy" from "live alias" (F2).
-- Keep the strict canonical serializer as the tamper check; do not try to make it an alias detector.
-- Close the non-enumerable gap in the collector (F7).
-
-## Evidence
-
-- Source-verified: `snapshot-storage.ts` lines 55-104, 142-230, 260-294, 338-360, 363-387; `core/canonical.ts` lines 12-70, 88-215; `persisted-json.ts` lines 100-188; `advanced-systems-state.ts` lines 268-284.
-- Docs-verified: `lat.md/persistence.md#Canonical state and persistence`; `lat.md/state-model.md#Canonical envelopes`.
+- Runtime probe: performed (seed 1)
+- Outcome: **works** — snapshots carry ids, not catalog objects

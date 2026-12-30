@@ -1,68 +1,67 @@
-# Audit index — The variety-selection farmer (agent-readiness-v6)
+# The variety-selection farmer
 
-Source-verified audit of FarmBench under the narrow **seed-variety matcher** persona. The
-question is whether ranking varieties against field stress and market destination and
-planting matched genetics works end-to-end through the **public tool surface** over a
-365-day season — not whether the whole farm life works.
+Audit of `prompts/scenario-prompts/56-variety-selection-farmer.md` against the current tree,
+re-derived **2026-12-29** from source.
 
-## Audit parameters (recorded before evidence collection)
+## Evidence baseline (applies to every file in this folder)
 
-| Parameter | Value | Evidence class |
-|---|---|---|
-| Fixed seed used for evidence | **None executed.** No dispatcher probe or model provider was run. Prompt suggestion `--seed 1` was **not** executed. | source-verified (decision) |
-| Ruleset id | `realism_v1` (canonical `resolveRunConfig` default) — `src/farmbench/engine/run-config.ts#resolveRunConfig` L233 | source-verified |
-| Horizon | 365 days / 4 phases / 1,460 ticks — `src/farmbench/core/calendar.ts`, `DAYS_PER_CROP_YEAR` | source-verified |
-| Opening scenario/state | Canonical `buildOpening*` scenario (`scenario.ts`), standard farm; no runtime state was loaded | source-verified (static) |
-| Active domains at opening | `observe`, `field_work`, `inputs`, `markets`, `finance`, `machinery` (crops path live); `livestock` mutations herd-gated and not used by this persona | source-verified |
-| Dispatcher probe | **Skipped** per operator constraint. Runtime behavior **not re-probed**. | source-verified (decision) |
-| Tests | **Not run** (`bun test` / check chain forbidden by operator). | source-verified (decision) |
-| Prior report | No file existed at this path (`findings-and-fixes.md` absent). Prompt's "Current implementation notes" used as historical lead only. | historical |
+| Field | Value |
+|---|---|
+| Evidence class | `source-verified`; two pure non-mutating boundary reads marked `runtime-probed (pure boundary read)` |
+| Seed | none — no fixed-seed public-dispatcher probe was authorized or executed |
+| Ruleset | `realism_v1` (`src/farmbench/engine/state/advanced-systems-state.ts#RulesetId` default in `run-config.ts:236`) |
+| Opening scenario | canonical `buildStartingState` opening (standard difficulty, 10,000,000-cent capital, crop-only farm); not executed in this pass |
+| Active domains | `farm` (+ `machinery`/`storage` only if the opening state carries machines/structures) — `engine/active-domains.ts#activeDomains` |
+| Horizon | 365 days / 1,460 ticks; four-phase M/A/E/N clock |
 
-Labels used throughout: **source-verified** (derived from current code), **committed-artifact**
-(dated doc/manifest), **runtime-probed** (none in this audit), **historical** (prompt notes / prior
-claims). Source arithmetic may prove a defect or impossibility but never runtime success.
+No runtime probe (dispatcher, scheduler, Night or live model) was performed. The two pure boundary
+reads called only `exportToolSchemas`/`validateToolArgs`; they prove only schema acceptance and do not
+establish dispatcher or economic behaviour.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — the variety-selection tech tree is implemented end-to-end in source for all
+seven stages, but the provider surface silently rejects two inputs the ranking/soil reads advertise
+(F-VS-01, F-VS-02), the refuge obligation is satisfied by caller-supplied acre numbers rather than a
+planted record (F-VS-03), the ranking itself still has no field-stress or market-destination input
+(VS-01), and no fixed-seed 365-day run was executed.
 
-- **Technical support:** the variety loop is largely wired end-to-end — read ranking and
-  market offers, order a variety-encoded seed SKU with deposit/refuge gates, plant with
-  auto-bound resources and a queue fallback, persist variety identity into the stand, and
-  settle seed cost once through inventory. Two defects remain: the ranking cannot consume
-  market destination or a field at the engine layer or persist a decision (VS-01), and the
-  variety premium/discount is silently lost for 1-cent-per-unit seed SKUs (VS-03). A third
-  advertised lever — late-season variety sell-out — is unreachable (VS-04).
-- **Economic viability:** **not verifiable** from source alone. The source shows a positive
-  *structural* edge (up to +6% yield potential from full-season corn at retained base price
-  once VS-03 is fixed), but no 365-day fixed-seed run was executed, so no profitability claim
-  is made. Generic reference profitability and seed-1 results are explicitly not relied on.
+- **Technical support:** source-verified implemented across all seven stages; 0 Critical, 3 High
+  (F-VS-01, F-VS-02, F-VS-03), 3 Medium open (VS-01, F-VS-04, F-VS-05), and 5 Low.
+- **Economic result:** **not re-probed**. Source shows the seed-premium/deposit/refund,
+  class/compaction/stone/lime→yield/grade, and specialty-premium chains exist and settle through
+  persisted state, but no seed 1 or 365-day run was exercised, so persona profitability is not claimed.
 
-## Findings by severity
+## Stage verdicts (source-verified)
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 1 | VS-03 |
-| Medium | 2 | VS-01, VS-04 |
-| Low | 1 | VS-06 |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Functional in source; F-VS-01/F-VS-02 schema defects |
+| 2. Ranking | [stage-02-ranking.md](stage-02-ranking.md) | Partially functional in source; F-VS-01 and VS-01 |
+| 3. Ordering | [stage-03-ordering.md](stage-03-ordering.md) | Functional in source; F-VS-05/F-VS-06/F-VS-08 |
+| 4. Planting | [stage-04-planting.md](stage-04-planting.md) | Functional in source; F-VS-04/F-VS-09 |
+| 5. Stewardship | [stage-05-stewardship.md](stage-05-stewardship.md) | Partially functional in source; F-VS-03/F-VS-04/F-VS-07 |
+| 6. Soil interaction | [stage-06-soil-interaction.md](stage-06-soil-interaction.md) | Functional in source; F-VS-02 |
+| 7. Profit | [stage-07-profit.md](stage-07-profit.md) | Source-verified mechanics; persona economics not re-probed |
 
-Total: **4 open findings**. VS-02 is **resolved** (see findings-and-fixes.md).
+## Report contents
 
-## Documents
+- [verification.md](verification.md) — anchor resolution, boundary reads, evidence ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [stage-01-orientation.md](stage-01-orientation.md)
+- [stage-02-ranking.md](stage-02-ranking.md)
+- [stage-03-ordering.md](stage-03-ordering.md)
+- [stage-04-planting.md](stage-04-planting.md)
+- [stage-05-stewardship.md](stage-05-stewardship.md)
+- [stage-06-soil-interaction.md](stage-06-soil-interaction.md)
+- [stage-07-profit.md](stage-07-profit.md)
 
-1. [stage-01-orientation.md](stage-01-orientation.md) — field status, variety ranking read, market offers read.
-2. [stage-02-ranking.md](stage-02-ranking.md) — `rankVarieties`/`rankVarietiesCanonical` tradeoffs.
-3. [stage-03-ordering.md](stage-03-ordering.md) — `order_input`, deposit, refuge, shocks, delivery, cancellation.
-4. [stage-04-planting.md](stage-04-planting.md) — `plant_field`, work-order binding, seed debit, stand creation.
-5. [stage-05-stewardship.md](stage-05-stewardship.md) — refuge, cleanout, seed-SKU, saved-trait gates.
-6. [stage-06-soil-interaction.md](stage-06-soil-interaction.md) — class ceiling, compaction, lime, stone into yield.
-7. [stage-07-profit.md](stage-07-profit.md) — premium, deposit, establishment, yield, grade, settlement, repeat/year boundary.
-8. [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, regression scenarios, resolved-since-prior-audit.
-9. [verification.md](verification.md) — what was verified, how, and what remains unverified.
+## Method
 
-## Scope guardrails observed
-
-Farmer home life, succession, planting *timing* as such, fertility, irrigation and marketing
-strategy were not audited except where a variety decision directly changes them. This is a
-source-only audit: no source, test, catalog, configuration or `lat.md/` file was modified.
+- Started at `TOOL_REGISTRY` and followed `providerVisibleTools` / `exportToolSchemas` /
+  `availableToolsForState` / `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool`.
+- Traced each named handler through engine mutation, scheduler/Night caller, observation, ledger,
+  NAV and invariants; grepped every named helper for production callers.
+- Re-derived prior statuses (VS-01, VS-02, F-01) from current source; prior reports were not proof.
+- Did not run `bun test`, the full check chain, or a live model provider; did not modify `src/`,
+  tests, catalogs, config, or `lat.md/`.

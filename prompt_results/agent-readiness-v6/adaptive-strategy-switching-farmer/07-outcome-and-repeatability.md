@@ -1,62 +1,51 @@
-# Stage 7 — Outcome and repeatability
+# 07 — Outcome and repeatability
 
-**Header:** seed `1` (declared, not executed) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only audit, runtime not re-probed.
+## Evidence header
 
-**Stage verdict: Partially functional; economics not established.** Scoring
-consumes the pivoted domains correctly and both NAV bases are always carried,
-but a run that took some exit pivots cannot reach day 365 cleanly because the
-invariant hub rejects its state first. The committed reference evidence is
-unprofitable on every published seed, so this persona's profitability is an open
-question, not a demonstrated result.
+- Seed `--seed 1` (planned), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
+- Evidence class: `source-verified` (no runtime probe).
 
-## Evidence matrix
+## Scope
 
-| Gate | Public tool / action | Schema & registration | Handler (source symbol) | Engine mutation / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Settled | terminal scoring | `scoreFarmRun` (`engine/scoring.ts`) via `assessNavAcrossStates` (`engine/state/nav.ts`) | Folds the same NAV components twice (holding and forced) | Called at attempt close; bankruptcy forces the forced basis | `NavBreakdown` sums reconcile (`reconcileNavBreakdown`); safe-integer total asserted | Score card carries both bases | Includes land, machinery, structures, livestock, apiary, inventory, leases and obligations | source-verified | Functional |
-| Settled | payment/settlement on the forced basis | `terminalSettlementPayout`, `terminalSettlementPosting` (`season/attempt.ts`) | Posts only on the forced-liquidation basis | Night/attempt close | Balanced ledger entries; holding attempts post nothing | Manifest carries the settlement | Liquidation haircuts per `FORCED_LIQUIDATION_HAIRCUTS` | source-verified | Functional |
-| Effective | plan variance after a pivot | `get_farm_plan_variance` | `farmPlanVariance` | None | Reads the plan year and the ledger | Unknown `planId` silently returns the latest plan (AS-09) | Equity and obligations | source-verified | **Partial (AS-09)** |
-| Effective | plan after amendment | `record_farm_plan amend:true` | `recordFarmPlan` | Appends a revision with `supersedes` | `assertFarmPlanState` enforces monotonic revision and one current per year | `farmplan:amended` note | None | source-verified | Functional |
-| Settled / durable | mixed-domain state after adds | `assertStateInvariants` at Night close and persisted reads | Invariant hub | Runs after every validated tick | Livestock, apiary, land enterprise, farm plan, lease, worker and work-order validators all run | Failure attributes to one subsystem | NAV read follows the same state | source-verified | Functional for add-only pivots |
-| Settled / durable | mixed-domain state after exits | Same hub | Same | Same | **AS-01** (apiary contracts), **AS-04** (sell land), **AS-05** (fire worker) throw at the next Night close | The agent sees a `HARNESS_ERROR` envelope, not a domain reason | Run cannot reach terminal scoring | source-verified | **Not functional** |
-| Repeatable | second add pivot | `manage_bees establish`, `buy_livestock`, `create_lease`, `hire_worker`, `buy_machine` | Same handlers | Each appends independent records | Ids monotonic; caps enforced | Domains and capacity grow | Each obligation posts | source-verified | Functional |
-| Repeatable | second exit pivot | `retire_enterprise`, `sell_land`, `fire_worker`, `terminate_lease` | Same handlers | Same | Same invariant breaks repeat deterministically | No recovery hint | No settlement | source-verified | **Not functional** |
-| Terminal | fixed-seed 365-day run | Season attempt | `executeAttempt` → `endPhase` × 1,460 | Night cadence validation | Any invariant failure becomes a non-rankable harness error | Attempt manifest records it | Score excludes it | source-verified | **Not verifiable without a run** |
-| Economic | persona profitability | — | `scoreFarmRun` | — | — | — | Committed reference: seed 1 `profitCents` −23,045,970, opening NAV 35,110,638, 0 harvested crop lots; all three seeds unprofitable | committed-artifact | **Not established** |
+Verify plan variance, mixed-domain invariants, cash/NAV and a second pivot or equivalent season
+path through day 365. A changed plan record is not proof that the new enterprise ran or that the
+year is profitable.
 
-## Trace
+## End-to-end trace
 
-1. **Scoring is pivot-aware.** `computeNav` sums every domain bucket it finds:
-   land, machinery, structures, livestock, apiary, inventory, receivables, plus
-   signed environmental-quality adjustments and liabilities, and applies lease
-   rent as a memo line already inside obligations. Adding an enterprise therefore
-   moves NAV once; removing one removes its bucket. The forced basis applies the
-   published haircuts and is used when the outcome is bankrupt or when a terminal
-   settlement is posted.
-2. **Plan variance is not an outcome authority.** It reports ledger revenue and
-   expenses against the filed plan, plus obligations and equity. It never
-   changes cash or score. Its one defect is substituting the latest plan for an
-   unknown id.
-3. **Mixed-domain invariants are the real terminal gate.** The hub runs
-   livestock, apiary contracts, land enterprises, farm plans, work orders,
-   workers and leases at every Night close. Add-only pivots stay valid. Exit
-   pivots can produce invalid states (AS-01, AS-04, AS-05) that surface as a
-   harness error instead of a farm reason, so the attempt cannot be scored.
-4. **A second pivot is where the persona's premise breaks.** Switching again
-   after an exit means re-entering a domain whose records may be stranded or
-   whose land is locked (AS-03, AS-06), and the invariant failure repeats
-   deterministically.
-5. **Economics.** No run was executed. The committed scripted-year artifact
-   records the only 365-day economic evidence in the tree: all three seeds are
-   unprofitable, with zero harvested crop lots, on a ruleset with the same
-   single realism mode. That does not prove this persona loses money, but it
-   removes any default assumption that seed 1 is profitable. A fixed-seed
-   dispatcher probe with an explicit operator authorization is required to
-   settle it.
+| Concern | Tool / symbol | Path | Persisted state & invariants | Observation / settlement |
+|---|---|---|---|---|
+| Plan variance after pivot | `get_farm_plan_variance` → `src/farmbench/engine/farm-plan.ts#farmPlanVariance` | compares the filed plan with `buildFinancialReport(state, {fromAbsoluteDay, toAbsoluteDay})` for the plan year, plus `upcomingObligationItems(state, 30)` and `buildBalanceSheetReport(state.ledger)` | `farmPlan.plans` checked by `assertFarmPlanState` | returns revenue/expense/margin variance, upcoming obligations, equity |
+| Amendment / re-baseline | `record_farm_plan amend: true` → `recordFarmPlan` | requires an existing plan; appends revision with `supersedes`; `latestFarmPlan` excludes superseded ids and picks the highest revision | `assertFarmPlanState` enforces uniqueness/shape | `get_farm_plan_status` shows the current plan |
+| Mixed-domain invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | hub runs on validated ticks (Night close) and on every dispatcher state mutation; delegates to `assertWorkOrders`, `assertCropStands`, livestock/apiary, `assertFarmPlanState`, `assertLandEnterpriseState`, etc. | `schemaVersion === 1`; unique ids; safe ints; domain capability check in `facade.ts#endPhase` | invariant failures become `VALIDATION_ERROR`/`INVARIANT_VIOLATION` rejections or fail-fast `TypeError` on Night close |
+| Cash and NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/nav.ts#assessNavAcrossStates` | folds NAV twice (holding vs forced liquidation); opening always holding basis, terminal basis holding only for `completed`; profit = terminal − opening | consumes ledger, livestock, apiary, land, leases, obligations, inventory | mixed-domain NAV is comparable on the same basis; `assessNavAcrossStates` asserts safe integers |
+| Terminal settlement | `terminalNavCents`, `bankruptcyReason` | `scoreFarmRun` resolves `bankrupt` before the caller's outcome; terminal basis forced unless completed | persisted score validation reconciles profit | `year-end` might include energy settlement folded into the finance system (`settleEnergyAtYearEndNight`) |
+| Repeatability | second pivot / alternate season path | all pivot tools are state-driven and re-callable; `advance_one_day` runs the ordinary phase cascade | state changes persist across phases and years; year-boundary markers use absolute ordinals | no special-case path that would only work on the first pivot |
 
-## Stage findings
+## Stage assessment
 
-- **AS-01, AS-04, AS-05** prevent a clean terminal state after the corresponding
-  exits.
-- **AS-09** misreports variance after a plan reference mistake.
-- Economic viability remains unproven (no finding id: it is an evidence gap).
+- **Exposed** — pass: plan/NAV/scoring reads and amendment tools are registered.
+- **Reachable** — pass: no gate prevents a second pivot; `get_profit_levers` re-evaluates from
+  current state each call.
+- **Executed** — pass: plan variance and scoring are computed from persisted state.
+- **Effective** — pass: `scoreFarmRun` includes livestock/apiary/land/lease components; mixed-domain
+  NAV uses the same component rules on both sides.
+- **Observable and recoverable** — pass: amendment and variance are visible; invariant failures are
+  attributed to a subsystem.
+- **Settled and durable** — **partial**: per-pivot settlement is durable for the settled branches;
+  the livestock retirement gap (F15-02) can leave stale herd-linked records that survive into
+  terminal state.
+- **Repeatable and economical** — not verified: no fixed-seed 365-day dispatcher run was executed.
+  Source arithmetic cannot establish that a real adaptive pivot season finishes profitable.
+
+## Economic result
+
+Not established. The source proves the mechanics can compose; it does not prove a positive year
+after switch costs for a fixed seed. Per the prompt, generic reference profitability is not used
+as evidence for this persona.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: mechanics supported in source; economic result unverified

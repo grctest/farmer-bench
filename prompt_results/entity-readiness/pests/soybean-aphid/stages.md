@@ -1,23 +1,19 @@
-# Superseded — `soybean_aphid` stage trace
+# Stages overview
 
-This file is from the earlier audit and is **superseded** by the eleven
-per-stage documents required by the current prompt. It is kept only as a
-historical pointer; do not rely on its verdicts.
-
-| # | Stage | Current document |
+| Stage | Status | Key finding |
 |---|---|---|
-| 1 | Identity and profile | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Pressure and infection model | [stage-02-pressure-and-infection.md](stage-02-pressure-and-infection.md) |
-| 3 | Advisory-only separation | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) |
-| 4 | Live settlement path | [stage-04-live-settlement.md](stage-04-live-settlement.md) |
-| 5 | Economic threshold and treatment | [stage-05-threshold-and-treatment.md](stage-05-threshold-and-treatment.md) |
-| 6 | Crop loss and quality | [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) |
-| 7 | Resistance across seasons | [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) |
-| 8 | Beneficial and wildlife interaction | [stage-08-beneficial-and-wildlife.md](stage-08-beneficial-and-wildlife.md) |
-| 9 | Observation and alerts | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
-| 10 | Failure modes and recovery | [stage-10-failure-and-recovery.md](stage-10-failure-and-recovery.md) |
-| 11 | Profit, invariants and repeatability | [stage-11-profit-and-repeatability.md](stage-11-profit-and-repeatability.md) |
+| 01 Identity and profile | Fully functional | `soybean_aphid` values match prompt |
+| 02 Pressure and infection model | Partially functional | seeded/bounded; disease math correctly excluded |
+| 03 Advisory separation | Fully functional | `pestDegreeDayPressure`/`pestDailyGrowth`/`projectResistanceTrajectory` advisory; `pestLossBand` settles |
+| 04 Live settlement | Partially functional | F-01: harvest band gated on disease pressure |
+| 05 Threshold and treatment | Partially functional | threshold live; F-05 double charge |
+| 06 Crop loss and quality | Partially functional | yield via quality integral; grade unaffected; band not realised |
+| 07 Resistance across seasons | Fully functional | live streak/accrual/gate, carries across years |
+| 08 Beneficial and wildlife | Fully functional | live suppression; `beneficialFieldFactor` advisory |
+| 09 Observation and alerts | Partially functional | F-04 stage window, F-06 dead forecast, F-07 payload |
+| 10 Failure modes and recovery | Partially functional | F-03 weather-wash not applied to efficacy |
+| 11 Profit, invariants, repeatability | Not verifiable | no runtime probe; source arithmetic inconsistent |
 
-See [README.md](README.md) for the overall verdict,
-[findings-and-fixes.md](findings-and-fixes.md) for ranked findings, and
-[verification.md](verification.md) for evidence classes and scope.
+**Overall verdict: Partially functional.**
+
+Evidence class for every row: source-verified; no runtime probe was executed.

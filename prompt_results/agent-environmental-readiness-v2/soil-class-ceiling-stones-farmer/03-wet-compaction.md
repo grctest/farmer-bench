@@ -1,62 +1,47 @@
-# Stage 3 - Wet-ground compaction uplift
+# Stage 3 — Wet-ground compaction uplift
 
-## What works (source-verified)
+> Working wet soil raises compaction and drags yield.
 
-- `src/farmbench/engine/soil-grading.ts#compactionUplift` (lines 97-123)
-  prices wet passes: WFPS above 0.85 adds a 0.02 wet base plus weight and tyre
-  pressure terms, capped at 0.25, halved in a controlled-traffic lane.
-- `src/farmbench/engine/crop-operations.ts#compactionAfterPass` (448-466) adds
-  a flat 0.15 when WFPS > 0.85 and returns the physics uplift. It is called by
-  the whole-field till path (`crop-operations.ts`, line 1837) and the
-  whole-field plant path (`crop-completion.ts`, line 1202), and the result is
-  persisted to `field.compaction` (crop-operations 1979/2024; crop-completion
-  1253).
-- `src/farmbench/engine/soil-grading.ts#compactionYieldFactor` (213-218) maps
-  compaction 0..1 to a floor of 0.75 (up to -25%), and the whole-field harvest
-  folds it through `soilGradingQualityFactor`
-  (`src/farmbench/engine/crop-completion-harvest.ts`, lines 918-952 and 1369).
-- Deep compaction is a signed NAV sub-bucket
-  (`src/farmbench/engine/scoring.ts`, 605-621) and an alert with an enabling
-  tool (`src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`,
-  2790-2810).
+## What works
 
-## Gaps for an agent
+- **Physics function.** `src/farmbench/engine/soil-grading.ts#compactionUplift` takes `implementWeightKg`, `tyrePressureKpa`, `trafficLaneId`, `saturation` and live `waterFilledPoreSpace`. It caps at `0.25`, activates a wet uplift, and halves it under a controlled-traffic lane.
+- **Writers.** `src/farmbench/engine/crop-operations.ts#compactionAfterPass` computes `{wetBase, uplift}` and is called from `crop-completion.ts` at planting (line ~1203) and `crop-operations.ts` for till passes (line ~1884). `compactionAfterPass` adds a flat `+0.15` wet base when live WFPS > 0.85.
+- **Yield drag.** `compactionYieldFactor(compaction) = max(0.75, 1 - 0.6 * compaction)`. `soilGradingQualityFactor` adds the wet uplift and applies the compaction factor at harvest (`crop-completion-harvest.ts` line ~1033); the observation publishes `compaction` and a compaction projection (`observe-views.ts`).
+- **Docs.** `lat.md/enterprise-economics.md` documents the uplift cap of 0.25, the `> 0.85` WFPS gate, controlled-traffic halving and the 0.75 compaction factor floor. `lat.md/crops.md#Soil` describes `isTrafficable` and soil physics.
+- **Direct probe.** With an artificial wet state (`waterFilledPoreSpace:0.95`, 3,000 kg, 180 kPa), `compactionUplift` returned `0.1164`; dry (`0.4`) returned `0.0291`; wet + traffic lane returned `0.0582` (halved). The function itself is correct for inputs that contain wet WFPS.
 
-- **Wet passes barely compact on the default path (High; H3).** The zoned
-  plant commit (`src/farmbench/engine/crop-zone-commit.ts`, plant case
-  780-1004) and the zoned till commit
-  (`src/farmbench/engine/scheduler/zone-commit.ts#applyProportionalFieldEffect`,
-  90-211) never call `compactionAfterPass`; the `till` zone branch (114-156)
-  only writes residue, weeds, P stratification and lime incorporation. The
-  whole-field plant path that does compact is skipped for zoned fields
-  (`src/farmbench/engine/scheduler/index.ts`, 2674-2706). The one survivor is
-  an **unzoned** till order on a zoned field: it is not a D/E op, so
-  `applyFieldOperationCompletion` still runs at 2588-2594 and compacts
-  `field.soil` through `crop-operations.ts` 1837. On zoned fields, planting -
-  the pass that matters most for the persona - never compacts, and neither
-  does zone-scoped tillage. Otherwise compaction can only fall
-  (`src/farmbench/engine/agronomy.ts`, 1579-1586).
-- **Compaction never prices at zoned harvest (Critical; C1).**
-  `settleZonedHarvest` (`src/farmbench/engine/crop-zone-commit.ts`, 307-685)
-  has no `soilGradingQualityFactor` term in its `valueFactor` (561-567), so
-  even compaction from another path (an unzoned till, a prior year) does not
-  lower a zoned lot.
-- **Relief is slow and undisclosed (Low; L2).** The nightly relief is
-  `compaction * 0.999` when WFPS is below the denitrification onset
-  (`agronomy.ts`, 1582-1586): about 30% over 365 dry nights, less in a wet
-  year. The field readout does not state this, so an agent cannot know a wet
-  pass is a season-long cost.
-- **Deep-compaction carryover is advisory-only (Low; L2).**
-  `deepCompactionCarryover` (`soil-grading.ts`, 150-207) is documented as
-  feeding `soilGradingQualityFactor`, but its only caller is the alert
-  projection (`observe-alerts.ts`, 2798 and 3018). No state write persists the
-  0.9/year carry at the year boundary.
-- The pre-flight work-order result still does not warn "this pass will
-  compact"; the field read shows current compaction and WFPS only (Low,
-  unchanged).
+## What is broken or missing for an AI agent
 
-## Verdict
+### Finding F-01 (High) — the wet branch is unreachable in real field states
 
-**Not functional on zoned fields.** The physics and the yield curve exist
-and settle on the whole-field path, but a zoned farm neither accrues
-compaction from planting or zone-scoped tillage nor prices it at harvest.
+The wet gates compare `dynamicWaterFilledPoreSpace(soil)` with `0.85`:
+
+- `src/farmbench/engine/crop-zones.ts#dynamicWaterFilledPoreSpace` divides `waterMm` by `saturation * 1000` (`saturationWaterMm`), which is the saturated pore volume.
+- `src/farmbench/engine/soil.ts#updateSoilWithFlux` clamps storage to `fieldCapacityMm` (line ~566: `Math.min(soil.fieldCapacityMm, ...)`); irrigation and burst spill also clamp to `fieldCapacityMm`.
+- Texture constants in `src/farmbench/engine/soil.ts` (`CAPACITY`, `SOIL_NITROGEN_BASELINES` saturation) give a maximum reachable WFPS of `fieldCapacityMm / (saturation * 1000)`:
+  - sand/sandy_loam ≈ 0.46–0.50, loam/silt_loam = 0.50, clay_loam ≈ 0.58, clay ≈ 0.51.
+  - In a `updateSoilWithFlux` probe on the opening loam field, 50 mm, 100 mm and 300 mm rain all produced `waterMm ≤ 200` and `WFPS ≤ 0.50` (`wet? false`).
+
+Consequences:
+
+- `compactionUplift`'s `wet` branch and `compactionAfterPass`'s `+0.15` wet base never fire from real soil, even when the agent forces a pass on a trafficability-refused field with `trafficOverride:true`.
+- The compaction drag that remains is only the dry term (`0.02 + 0.04*weightTerm + 0.02*pressureTerm`, about 0.06 at most per pass, and lower for typical equipment), so the "wet soil compounds compaction" premise of this prompt is not delivered.
+- Unit test `tests/unit/engine/enh-slice-06.test.ts` uses `{waterMm:540, saturation:0.6}`, an impossible state under `updateSoilWithFlux`; it passes while the production path cannot reach the threshold.
+
+## Fixes
+
+1. **Align the wet gate with a reachable soil quantity.** In `src/farmbench/engine/soil-grading.ts#compactionUplift` and `src/farmbench/engine/crop-operations.ts#compactionAfterPass`, derive wetness from a reachable measure such as `plantAvailableWaterFraction(soil)` or `soilTrafficabilityReason(soil) === 'saturated'` (the trafficability gate already fires at `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`), or reinterpret `dynamicWaterFilledPoreSpace` as `waterMm / fieldCapacityMm` (so field capacity reads 1.0) and set the wet threshold at the intended 0.5–0.75 band. The current `0.85 * saturatedPoreVolume` path is unreachable with the published texture constants.
+2. **Keep the two writers on one authority.** Pass a single `wet`/`wfps` signal from the state into `compactionAfterPass` and `soilGradingQualityFactor` instead of re-deriving it in two places with the same dead threshold.
+3. **Regression test with a valid state.** Add a test using the opening loam state at field capacity (`waterMm = fieldCapacityMm = 200`, `saturation = 0.4`) that asserts the wet uplift exceeds the dry uplift; replace the synthetic `waterMm:540` fixture. Also exercise a `trafficOverride:true` forced plant on a saturated field and assert the compaction delta.
+
+## Cited files
+
+- `lat.md/enterprise-economics.md` (Varieties and soil grading — compactionUplift)
+- `lat.md/crops.md` (Soil)
+- `src/farmbench/engine/soil-grading.ts#compactionUplift`, `#compactionYieldFactor`, `#soilGradingQualityFactor`
+- `src/farmbench/engine/crop-operations.ts#compactionAfterPass`
+- `src/farmbench/engine/crop-completion.ts` (plant compaction write)
+- `src/farmbench/engine/crop-completion-harvest.ts` (harvest wetUplift read)
+- `src/farmbench/engine/crop-zones.ts#dynamicWaterFilledPoreSpace`
+- `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `#CAPACITY`
+- `tests/unit/engine/enh-slice-06.test.ts` (unreachable test fixture)

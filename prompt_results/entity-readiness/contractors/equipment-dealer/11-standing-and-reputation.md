@@ -1,45 +1,49 @@
-# Stage 11 - Standing and reputation
+# Stage 11 — Standing and reputation
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Fully functional as a **standing-neutral** path (source-verified; not runtime-probed).
 
-## Scope
-
-Do dealer interactions move buyer/counterparty standing through `COUNTERPARTY`/`counterpartyKind`? If the relationship is standing-neutral, is that explicit? Does any claimed effect have a live caller, and does the seller conflict silently improve standing?
+The dealer is deliberately standing-neutral. `COUNTERPARTY` has no `dealer`
+key, and `counterpartyKind` has no dealer branch (unknown ids fall to
+`unknown`). No dealer tool calls `adjustReputation`,
+`recordSaleReputation`, `recordInputSupplierStanding` or any other standing
+writer. `get_advice` returns `standingEffect: 'none'`, and the dealer's
+`sellsRecommendation` conflict is disclosed without moving any score. The
+`REPUTATION_TRUSTED_MIN_SCORE` export drives the general 0..100 band used by
+contractor counterparties; the dealer does not read or write it.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Dealer counterparty key | standing reads | n/a | `COUNTERPARTY` has no dealer entry; `getReputationScore(state,'equipment_dealer')` returns the neutral default 50 | none | no dealer reputation record is seeded | n/a | none | `src/farmbench/engine/reputation.ts#COUNTERPARTY` (16-40), `#getCounterpartyReputation` (135-147) | source-verified |
-| Dealer kind | negotiation | n/a | `counterpartyKind('equipment_dealer')` returns `unknown` (no dealer case) | none | none | n/a | none | `src/farmbench/engine/negotiation.ts#counterpartyKind` (32-67) | source-verified |
-| No standing mutation on dealer paths | `get_advice`, `buy_machine`, `repair_machine`, auction tools | n/a | no `adjustReputation`/`recordDefaultReputation`/`applyCreditRatingEvent` call exists in the dealer tool or engine modules | none | no dealer record written | advice result declares `standingEffect: 'none'` | none | grep of `src/farmbench/tools/registry/machinery*.ts`, `info-advice.ts`, `quote.ts`, `equipment-advice.ts` | source-verified |
-| Conflict flag is read-only | `get_machinery_status` | phase `*` | returns `sellerConflict: true`; no write | none | none | visible | none | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (671-673) | source-verified (committed-artifact: ED-09) |
-| Loan standing is the lender's | `buy_machine { financed:true }` | `M/A/E` | `issueTermLoan` applies `lenderStandingTermFactor` from `LENDER_REPUTATION_KEY = 'lender'` - not a dealer score | none | lender reputation record | rate in loan | interest changes | `src/farmbench/engine/credit.ts#lenderStandingTermFactor` (902-905), `src/farmbench/engine/reputation.ts#LENDER_REPUTATION_KEY` (74) | source-verified (EQD-04) |
-| Buyer-standing accessor unused | n/a | n/a | `getBuyerStanding` is not called by any dealer path | none | none | n/a | none | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` | source-verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Dealer is not a counterparty key | `COUNTERPARTY` object | Imported by negotiation/community, not by dealer tools | No dealer id exists to pass to `adjustReputation` | No dealer record in `state.reputation.counterparties` | `get_reputation` never lists a dealer | n/a | `src/farmbench/engine/reputation.ts#COUNTERPARTY` | source-verified |
+| No dealer kind | `counterpartyKind(id)` | n/a | Falls through to `unknown` for any dealer-like id | No mutation | n/a | n/a | `src/farmbench/engine/negotiation.ts#counterpartyKind` | source-verified |
+| No standing write in dealer paths | `get_advice`, `buy_machine`, `repair_machine`, auction tools, `cancel_machine_order` | n/a | Searched the dealer handler/engine files for `adjustReputation`, `recordSaleReputation`, `COUNTERPARTY`: no callers | No reputation mutation | `get_advice` returns `standingEffect: 'none'` | n/a | `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/machinery-repair.ts`, `src/farmbench/tools/registry/machinery-auction.ts`, `src/farmbench/engine/quote.ts` | source-verified |
+| Standing claim has a live caller or is absent | `get_reputation` and the contractor standing band | `REPUTATION_TRUSTED_MIN_SCORE = 85` | `reputationBand` is the live consumer (contractor counterparties); no dealer consumer | Persisted counterparty records for other ids only | `get_reputation` report | n/a | `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `#reputationBand` | source-verified |
+| Conflict does not improve standing | `sellsRecommendation: true` | n/a | No `adjustReputation` call receives the conflict; it only feeds the advice quality multiplier | No change | Conflict disclosed; standing neutral | n/a | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` | source-verified |
+| General standing displays unrelated | `get_reputation` | Phase-gated read | Lists persisted records; dealer absent until another path writes it | n/a | Dealer not shown | n/a | `src/farmbench/engine/reputation.ts#reputationReport` | source-verified |
 
-## Full trace
+## Trace
 
-1. There is no dealer counterparty identity: the reputation graph is seeded from `Object.values(COUNTERPARTY)`, which omits a dealer key, and `counterpartyKind` has no dealer case.
-2. No dealer tool or engine helper writes reputation, and the advice result explicitly declares `standingEffect: 'none'`. The seller conflict is a published read-only flag.
-3. The only standing-scaled dealer term is the lender-standing factor on the financed loan, which belongs to the `lender` counterparty - not a dealer discount.
-4. Standing neutrality is therefore real, but it holds by omission: if a future dealer term read standing, it would silently get the neutral default rather than a typed dealer score (EQD-15).
+1. `get_advice` (equipment) charges no standing movement and returns
+   `standingEffect: 'none'`.
+2. `buy_machine` and `repair_machine`/auction paths do not call any reputation
+   helper, so the reputation graph is unchanged.
+3. `COUNTERPARTY` has no dealer key; `counterpartyKind` maps any such id to
+   `unknown`.
+4. `REPUTATION_TRUSTED_MIN_SCORE` is used by the shared `reputationBand` for
+   the contractor/other counterparties, not the dealer.
 
-## Gate verdicts
+## Notes
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | `sellerConflict` and `standingEffect` are published. |
-| Reachable | **Pass** | n/a. |
-| Executed | **Pass** | No claimed mutation exists. |
-| Effective | **Pass** | Standing neutrality holds on every inspected path. |
-| Observable/recoverable | **Partial** | Neutrality is not typed or documented on the dealer source. |
-| Settled/durable | **Pass** | No standing state to settle. |
-| Repeatable/economical | **Pass** | Neutral every time. |
+- **Explicit flag:** the equipment-dealer relationship is standing-neutral by
+  design. A buyer cannot build or lose dealer standing, and the seller conflict
+  has no relationship-score consequence. This matches `lat.md/machinery-labor.md`
+  ("Equipment-dealer paths are standing-neutral").
+- Not a defect: the standing-neutral design is documented and has no hidden
+  write; if future dealer financing is meant to use a credit-rating outcome,
+  that is the existing `creditRatingFromApplications` seam, not reputation.
 
-## Findings touched
+## Evidence class
 
-- EQD-15 (Low): no dealer counterparty identity; neutrality by omission.
+`source-verified`.
 
-## Verdict
-
-**Standing-neutral, explicitly flagged** (source-verified). No dealer interaction moves buyer or counterparty standing, and the seller conflict does not improve it. The only gap is that the dealer identity is untyped (`unknown`). No runtime claim is made.

@@ -1,0 +1,178 @@
+{
+  "seed": "1",
+  "clock": {
+    "day": 210,
+    "phase": "evening"
+  },
+  "weather": 19.9,
+  "storageStatusLots": [
+    {
+      "lotId": "L-001",
+      "moisturePct": null,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 0,
+      "status": "unknown",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "L-002",
+      "moisturePct": null,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 0,
+      "status": "unknown",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "L-003",
+      "moisturePct": null,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 0,
+      "status": "unknown",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "L-004",
+      "moisturePct": null,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 0,
+      "status": "unknown",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "LOT-STAGED-DRY",
+      "moisturePct": 14.5,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 3,
+      "status": "dry_safe",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "LOT-STAGED-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 6,
+      "wetHoldingLimitHours": 24,
+      "nextDaySpoilagePct": 3,
+      "status": "wet_holding",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "LOT-STAGED-WITH-QUALITY",
+      "moisturePct": 14.5,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 3,
+      "status": "dry_safe",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY",
+      "moisturePct": 14.5,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "nextDaySpoilagePct": 3,
+      "status": "dry_safe",
+      "storageStructureId": null
+    },
+    {
+      "lotId": "LOT-BINNED-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 14,
+      "wetHoldingLimitHours": 24,
+      "nextDaySpoilagePct": 3,
+      "status": "wet_holding",
+      "storageStructureId": null
+    }
+  ],
+  "observationStorageLots": [
+    {
+      "lotId": "LOT-BINNED-DRY",
+      "moisturePct": 14.5,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "storageStructureId": "BIN-ORIENT",
+      "grade": "US No. 1"
+    },
+    {
+      "lotId": "LOT-BINNED-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 14,
+      "wetHoldingLimitHours": 24,
+      "storageStructureId": "BIN-ORIENT",
+      "grade": "US No. 1"
+    }
+  ],
+  "stagedLotsVisibleInObservation": [],
+  "readoutKeys": {
+    "storageStatusLotKeys": [
+      "equilibriumMoisturePct",
+      "grainTemperatureC",
+      "grainTemperatureIsEstimate",
+      "grainTemperatureSource",
+      "lotId",
+      "moisturePct",
+      "mycotoxinRiskIndex",
+      "nextDaySpoilagePct",
+      "sampleGradeSuspected",
+      "siloHeatingRisk",
+      "status",
+      "storageSensitive",
+      "wetHoldingHours",
+      "wetHoldingLimitHours"
+    ],
+    "observationLotKeys": [
+      "enablingTool",
+      "grade",
+      "lotId",
+      "moisturePct",
+      "mycotoxinRiskIndex",
+      "oilseed",
+      "productId",
+      "quantity",
+      "safeStorageMoistureMaxPct",
+      "safeStorageMoistureMinPct",
+      "sampleGradeSuspected",
+      "siloHeatingRisk",
+      "siloHeatingThresholds",
+      "storageStructureId",
+      "unit",
+      "wetHoldingHours",
+      "wetHoldingLimitHours"
+    ]
+  },
+  "exposesStagedFlag": false,
+  "harvestRaw": {
+    "code": "OK",
+    "data": {
+      "carts": [],
+      "crews": [],
+      "strawFates": [],
+      "alerts": [],
+      "harvestSummaries": [],
+      "harvestSummaryRetentionYears": 4
+    }
+  },
+  "hairvestStatusKeys": [
+    "alerts",
+    "carts",
+    "crews",
+    "harvestSummaries",
+    "harvestSummaryRetentionYears",
+    "strawFates"
+  ],
+  "harvestLots": 0,
+  "missingFromReadout": {
+    "stagedOutdoor": true,
+    "coverState": true,
+    "verminControl": true,
+    "openAirLossForecast": true,
+    "hoursUntilNightPass": true
+  },
+  "stagedDryNextDaySpoilagePct": 3,
+  "stagedWetNextDaySpoilagePct": 3,
+  "binnedDryNextDaySpoilagePct": 3
+}

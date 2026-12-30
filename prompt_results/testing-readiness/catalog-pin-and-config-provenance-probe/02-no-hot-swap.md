@@ -1,34 +1,40 @@
-# 02 - No hot swap
+# 02 — No hot swap
 
-Prompt criterion 2: replacing the catalog file mid-season cannot silently
-reprice the live run.
+## Scope
 
-## Source path
+Replacing the catalog file mid-season cannot silently reprice the live run.
 
-- `src/farmbench/catalog/loader.ts#loadCatalogBundle` (209-...) reuses its
-  process cache only while `catalogFingerprint()` matches and the cached bundle
-  still hashes to its recorded hash. `#catalogFingerprint` (170-183) hashes
-  sorted `path:mtimeMs:size:sha256(content)` triples, so a same-size edit is
-  still detected. Returned bundles are deep-frozen (`freezeCatalogBundle`,
-  185-200), so a caller cannot mutate catalog data in place.
-- A live `FarmRun` keeps its own `catalog` object and `catalogHash`; the engine
-  never re-reads the catalog mid-run.
-- State is forbidden from embedding catalog objects:
-  `engine/state/catalog-reference.ts#assertNoCatalogReferences` runs at
-  `createRun`, `restoreRun`, every facade transition and every dispatch. A
-  catalog reload or edit therefore cannot rewrite the meaning of a stored run.
-- Any reopen path compares the stored hash with the currently loaded bundle:
-  `facade.ts#restoreRun` (262-266) and
-  `dispatcher.ts#assertCatalogHashMatches` (394-405). If the file changed, the
-  reopen fails instead of repricing.
-- `cli/commands/replay.ts` loads whatever catalog is on disk but passes the
-  persisted `run.meta.catalogHash` into the session, so a changed catalog is a
-  refusal, not a silent reprice.
+## Design basis
 
-## Why no runtime probe
+- `lat.md/provenance-integrity.md` — canonical hashing and manifests make tampering and silent drift fail checks.
+- `lat.md/runner-internals.md` — run configuration and the frozen `FarmRun` catalog are the seeded execution surface.
 
-Editing the shipped catalog data would violate the prompt's guardrail ("do not
-... regenerate a fixture to hide a divergence" / no catalog modification), and
-the loader's data directory is a module constant. The pin was still probed by
-passing a wrong hash to `restoreRun` and `createSession` (see 01); the hot-swap
-protection follows from the hash comparison plus frozen in-memory bundles.
+## Code reality
+
+- `src/farmbench/engine/facade.ts#createRun` returns a `FarmRun` holding the loaded `catalog` and `catalogHash`; `endPhase` (line 306 onward) passes `run.catalog` into `catalogSystemOptions` and never calls `loadCatalogBundle` mid-season.
+- `src/farmbench/engine/facade.ts#restoreRun` rejects a changed `catalog.hash` before cloning or returning state.
+- `src/farmbench/runner/dispatcher.ts#createSession` (line 416, check at 406) rejects a changed catalog for sessions rebuilt from persisted state.
+- `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` (line 112) compares the stored `catalogHash` against the supplied pin; a swapped catalog hash does not verify.
+- `src/farmbench/catalog/loader.ts#catalogFingerprint` includes path, mtime, size and content digest, so an on-disk edit invalidates the process cache.
+
+## Runtime probe
+
+Fixed seed `1`, opening pin `052868c4…`.
+
+1. Created a run and advanced one phase (`midSeasonTick = 1`).
+2. Produced a changed catalog clone with a recomputed hash (`e07271c2…`) by changing a crop `gdd.base_c` value.
+3. Called `restoreRun` and `createSession` with the original pin and the changed catalog: both refused with `TypeError` (messages in [01-catalog-pin-at-creation.md](01-catalog-pin-at-creation.md)).
+4. Wrote a manifest for the mid-season state and verified it: `true` with the original pin, `false` with the changed hash.
+5. Advanced the live session after the swapped bundle existed: `end_phase` succeeded and the session's `run.catalog.hash` stayed `052868c4…`.
+6. In a temporary repo copy, swapped `crops/corn.json` on disk and reloaded the bundle: the hash changed to `c12ffd0a…`; replay/resume failed closed (see [05-replay-uses-pin.md](05-replay-uses-pin.md)).
+
+## Observed state changes and score effects
+
+- No state change occurred on any refusal.
+- The live session kept its original in-memory catalog; advancing the clock did not reprice it from the changed file.
+- No score was produced from the conflicting catalog.
+
+## Evidence class and outcome
+
+- `runtime-probed`
+- **Outcome: PASS — no silent hot swap observed.**

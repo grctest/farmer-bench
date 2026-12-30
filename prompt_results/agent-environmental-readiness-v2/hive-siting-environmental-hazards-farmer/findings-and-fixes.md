@@ -1,365 +1,176 @@
-# Findings and fixes — hive-siting environmental hazards (re-audit)
+# Findings and fixes
 
-Severity is about the agent's ability to run a consequential 365-day apiary, not code
-elegance. Evidence labels: **source-verified** (read in the current checkout),
-**committed-artifact** (committed doc/artifact), **historical** (CHANGELOG/lat.md past
-change), **runtime-probed** (executed this session). **No runtime probe was run in this
-re-audit**; it is a static read of `lat.md`, `README.md`, `src/` and test text.
+Re-derived on 2026-12-28 from the current tree and a fixed-seed (`--seed 1`) runtime probe covering `assess_hive_siting`, `manage_bees` establish/place/reposition/harvest, `get_apiary_quality`, `get_field_status`, `get_observation`, `createApiarySystem` and `sell_product`.
 
-Verdict **READY-WITH-GAPS**: hazard settlement is live and consequential once a site is
-recorded, but the documented placement path does not record it, two hazard kinds are
-unreachable after first placement, drift probability is re-rolled per phase, and no
-365-day siting counterfactual proves the payoff.
+Evidence classes: `runtime-probed`, `source-verified`, `doc-verified`.
 
-## Summary
+## What works
 
-| Severity | Carried (F1–F6) | New (N1–N15) |
-|---|---|---|
-| Critical | 0 | 0 |
-| High | 2 (F1, F2) | 1 (N1) |
-| Medium | 2 (F3, F4) | 6 (N2–N6, N15) |
-| Low | 2 (F5, F6) | 8 (N7–N14) |
+- `assessHiveSiting` computes distinct `SITING_STOCK_HAZARD`, `SITING_WATER_HAZARD` and `SITING_SPRAYER_ROUTE` penalties and applies them to colony health, herd health, honey flow and hive value.
+- `nearestSensitiveNeighbour` feeds the hazard proximity; hazard size falls with distance from the nearest exposed neighbour.
+- A stock-route hazard is real and observable (`sitingHazardFactor` 0.23, `HIVE_STOCK_HAZARD` notice, 365-day honey −23%, hive value −20%).
+- `reposition site='yard'` clears the hazard on the next tick and charges a real relocation cost (1,084 c and 3 health for 0.5 km).
+- `driftDepositionFactor` varies with wind, distance, bearing and buffer; placement exposure varies from 0.392 (yard) to 0.935 (spray-adjacent) on a windy day; drift poisons colonies and drops neighbour standing.
+- Harvest converts colony honey to a graded lot (13 lb / 5,850 c yard vs 10 lb / 4,500 c stock route).
 
-Previous findings: **0 resolved, 0 partially resolved, 6 still present.**
+## Severity-ranked findings
 
-## Resolved since previous audit
-
-No previous finding (F1–F6) is resolved. The prompt's three claimed resolutions were
-re-checked and do hold, with reachability caveats:
-
-- **source-verified** water-point hazard is scored: `SITING_WATER_HAZARD`
-  (`apiary-quality.ts#assessHiveSiting`, `:820-831`), with colony/herd debits applied at
-  `bees.ts:1352-1367`. Caveat: `water_point` is not reachable through the documented
-  `site` argument (N1).
-- **source-verified** drift is site-dependent: `BEE_DRIFT_STANDOFF_M`
-  (`bees.ts:196-200`) keys 1,200/450/90 m on placement and `beeDriftExposureFactor`
-  (`:203-262`) uses it in the deposition geometry.
-- **source-verified** hazard clears on relocation: `manageBeesReposition` writes
-  `siteKind: site` (`registry-livestock-bees-actions.ts:1258-1263`), so moving to `yard`
-  yields `SITING_OK`. Caveat: the same write makes `stock_route`/`water_point`
-  unreachable afterwards (N1).
-- **source-verified** the preview formula is now a single helper,
-  `driftExposureForPlacement` (`apiary-quality.ts:866-873`), shared by `get_apiary_quality`
-  and the observation. This reduces duplication but does not resolve F3: the settled roll
-  still uses a different formula.
-
-## Previous findings status
-
-| Id | Severity | Finding | Status against current code |
+| ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| F1 | High | `manage_bees place` never persists `siteKind` | **Still present** |
-| F2 | High | No paired hive-siting counterfactual / profit lens | **Still present** |
-| F3 | Medium | Two drift-exposure authorities | **Still present** |
-| F4 | Medium | Sprayer-route hazard labelled as a stock hazard | **Still present** |
-| F5 | Low | `allowed` is always true | **Still present** (and never read) |
-| F6 | Low | Neighbour proximity floor hides far neighbours | **Still present** |
+| HS-01 | High | `manage_bees place` never writes `siteKind`; the siting model is skipped for normal placements | `runtime-probed` |
+| HS-02 | High | `assess_hive_siting` rejects `siteKind`/`neighbourDistanceKm` at the dispatcher | `runtime-probed` |
+| HS-03 | High | Harvested honey has no traceability origin; `sell_product` refuses it | `runtime-probed` |
+| HS-04 | Medium | Drift exposure magnitude is not priced into the drift roll or health loss | `runtime-probed` |
+| HS-05 | Medium | Siting health hazard is neutralised by +1/tick recovery; not lethal | `runtime-probed` |
+| HS-06 | Medium | Siting hazard inputs are caller labels, not landscape truth | `source-verified` |
+| HS-07 | Medium | Hazard magnitudes are uncalibrated and scaled by neighbour proximity | `runtime-probed` |
+| HS-08 | Medium | No real 365-day siting profit lens; the registered lens is a synthetic lot patch | `source-verified` |
+| HS-09 | Medium | Water-point hazard is not connected to water state; the water setback gate is unused by apiaries | `runtime-probed` |
+| HS-10 | Low | Candidate site scores are not observable before placement | `runtime-probed` |
+| HS-11 | Low | `place`/`reposition` `site` vs `siteKind` asymmetry | `runtime-probed` |
+| HS-12 | Low | Siting hazards never affect neighbour standing | `runtime-probed` |
 
-## Open findings
+---
 
-### High
+### HS-01 (High) — `manage_bees place` never writes `siteKind`
 
-#### F1 [High] `manage_bees place` does not derive `siteKind` from `site`
+**Evidence (`runtime-probed`, seed 1).** `place colonyId=B-001 site='spray_adjacent'` returns `OK` with no `apiarySeams` entry; after one day `sitingHazardFactor` is 0. `place ... site='yard', siteKind='stock_route'` writes the seam and produces hazard 0.23 next tick. `place ... siteKind='stock_route'` without `site` is rejected.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace`
-  (`:91-293`); seam upsert `:218-225`.
-- **Why it matters:** `src/farmbench/engine/bees.ts#createApiarySystem` reads
-  `seam?.siteKind` before calling `assessHiveSiting` (`:1181-1190`). `place` writes the seam
-  only from `briefing.seam`/`seamFromPlan` and never injects `siteKind: site`; with no
-  briefing no seam is written at all, and with an older seam the old `siteKind` survives.
-  A plain `place site=spray_adjacent` therefore skips the siting assessment (hazard 0
-  except the geometry fallback), and the handler's `data` does not echo a persisted
-  `siteKind` (contrast `reposition`, `:1371-1375`).
-- **Evidence:** source-verified (both handlers read in full). The existing tests only
-  exercise `place` when the caller passes an explicit `siteKind`
-  (`tests/unit/engine/apiary-hive-management.test.ts:86-111`, `:176-210`).
-- **Fix:** in the seam upsert add `siteKind: site` (create the seam when absent), mirroring
-  `manageBeesReposition`'s `targetSeam`; echo `siteKind` in the result data. Add a test that
-  `place site=...` alone persists it.
+**Where.** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` computes `site`, sets `apiary[colonyIndex].placement = site`, then upserts the seam only from `briefing.seam` / `seamFromPlan`; `site` is never copied to `seam.siteKind`. Settlement only calls `assessHiveSiting` when `seam.siteKind !== undefined` (`src/farmbench/engine/bees.ts:1280`). The fallback `entry.placement === 'spray_adjacent' ? 0.15 * driftExposure : 0` (`bees.ts:1340`) is zero unless a spray order is active.
 
-#### F2 [High] No paired hive-siting counterfactual / 365-day profit lens
+**Fix.**
+- In `manageBeesPlace`, after resolving `site`, always upsert a seam with `siteKind: site` (merging the briefing seam), so every placement carries a siting kind.
+- Optionally in `bees.ts:1280`, fall back to `assessHiveSiting(entry.placement, ...)` when the seam has no `siteKind`.
+- Add a dispatcher regression: `place site='spray_adjacent'` → next-tick `sitingHazardFactor > 0` (and a `SITING_SPRAYER_ROUTE` when a spray order exists).
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` lens registry.
-- **Why it matters:** the only hive-siting lens is a one-day honey-lot proxy
-  (`:975-982`, `lotLens` at `:593-608`), run with `horizonDays = spec.horizonDays ?? 1`
-  (`src/farmbench/runner/scenario-library.ts:902`). It never transforms
-  `apiarySeams.siteKind` and never runs the apiary system. Neither multi-day lens list has
-  an apiary entry: `PAIRED_ENVIRONMENTAL_LENSES` (`:1827-1860`, 365 days via `pairedLens`
-  `:459-479`) and `COLD_START_LENSES` (`COLD_START_DRIVER_HORIZON_DAYS = 365`, `:1947`).
-  The committed baseline gives this lens the same `carefulHash`,
-  `controlHash` and 75,000-cent delta as `beekeeper-coordination-bloom-spray-farmer`
-  (`docs/reference/scripted-year-baseline.json:690-707`), so it proves nothing about
-  siting.
-- **Evidence:** source-verified (registry and proxy specs) + committed-artifact (baseline).
-- **Fix:** add a paired lens `hive_site_yard` vs `hive_site_stock_route` that seeds a colony,
-  transforms `apiarySeams[].siteKind`, registers in `PAIRED_ENVIRONMENTAL_LENSES` with a
-  365-day horizon, and publishes an apiary NAV delta; regenerate the reference artifact
-  through the sanctioned script.
+---
 
-#### N1 [High] `stock_route`/`water_point` hazards are unreachable through the documented `site` enum
+### HS-02 (High) — `assess_hive_siting` rejects its documented arguments
 
-- **Where:** `src/farmbench/engine/bees.ts:174` (`ApiaryPlacement` = 3 values),
-  `:190-194` (`isApiaryPlacement`); `registry-livestock-bees-actions.ts:114-123` (place) and
-  `:1236-1242`, `:1258-1263` (reposition); `src/farmbench/engine/state/foundation-seams.ts:117-123`
-  (`HIVE_SITE_KINDS` = 5 values).
-- **Why it matters:** two parallel site vocabularies exist: `placement` (3 values, drives
-  drift standoff and placement factor) and seam `siteKind` (5 values, drives the siting
-  hazard). The documented `site` argument can only produce the three placements.
-  `stock_route` and `water_point` are reachable only by passing the separate, undocumented
-  `siteKind` briefing argument to `place` (`registry-apiary-upkeep.ts:39, 54, 88`) while
-  `reposition` overwrites `siteKind` with `site` and can never target them again. Since
-  `place` refuses once `placementConfigured === true` (`:107-113`), a colony can only ever
-  enter the stock/water hazard on its first configured placement, and an agent following
-  the tool description never enters it at all. The quote tool advertises all five kinds
-  (`quotes.ts:1176-1183`), so an agent can preview hazards it cannot create.
-- **Evidence:** source-verified.
-- **Fix:** one vocabulary. Extend `ApiaryPlacement`/`isApiaryPlacement` to all
-  `HIVE_SITE_KINDS` (and the invariant at `invariants-livestock.ts:585-586`), or delete the
-  duplicate and validate `site` against `HIVE_SITE_KINDS` in both handlers. In
-  `reposition`, let an explicit briefing `siteKind` win over `site`. Document the argument
-  in the `manage_bees` description.
+**Evidence (`runtime-probed`, seed 1).** `assess_hive_siting {}` → `OK` (`siteKind: 'yard'`). `assess_hive_siting {siteKind: 'spray_adjacent'}` → `VALIDATION_ERROR: must NOT have additional properties`. `{siteKind, neighbourDistanceKm}` → two issues. The exported schema's `properties` contains only unrelated fallback keys (`colony_id`, `days`, `guardianHerdId`, …) and no `siteKind`/`site_kind`/`neighbourDistanceKm`.
 
-### Medium
+**Where.** `src/farmbench/tools/registry/quotes.ts#assessHiveSitingTool` (line 1220) declares no `inputSchema`; `src/farmbench/tools/input-schema-fallbacks.json` has no `assess_hive_siting` entry, so `fallbackArgKeysFor` returns `['action']` plus shared fallback keys. The handler (`quotes.ts:1232-1240`) already reads `siteKind`/`site_kind` and `neighbourDistanceKm`/`distanceKm`.
 
-#### F3 [Medium] Two drift-exposure authorities
+**Fix.**
+- Add an explicit `inputSchema` to `assessHiveSitingTool`:
+  `siteKind` / `site_kind` (string enum `HIVE_SITE_KINDS`), `neighbourDistanceKm` / `distanceKm` (number ≥ 0).
+- Or add `assess_hive_siting` to `TOOL_ARG_KEYS_BY_NAME` in `src/farmbench/tools/input-schema-fallbacks.json` and regenerate the JSON.
+- Add a dispatcher test asserting candidate arguments are accepted.
 
-- **Where:** `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`
-  (`:866-873`) → `src/farmbench/tools/registry/foundation.ts:888-891` and
-  `src/farmbench/engine/observe-views.ts:4358-4361`; settled roll
-  `src/farmbench/engine/bees.ts#beeDriftExposureFactor` (`:203-262`) used at `:1196-1208`.
-- **Why it matters:** the preview is a proximity-only formula (neighbour distance, 5 km
-  decay, 0.2 floor); the roll is geometry + wind + jitter + placement standoff. A siting
-  preview can promise low drift while the roll settles high, and vice versa.
-  `ApiaryState.driftExposureFactor` is persisted at `bees.ts:1536` but the preview is what
-  `get_apiary_quality` publishes.
-- **Evidence:** source-verified.
-- **Fix:** make the roll consume `siting.driftExposureFactor`, or delete the duplicate and
-  document geometry as the only authority; publish the settled value.
+---
 
-#### F4 [Medium] Sprayer-route hazard is labelled as a stock hazard
+### HS-03 (High) — Harvested honey is untraceable and cannot be sold
 
-- **Where:** `src/farmbench/engine/bees.ts:1384-1387` (notice code ternary checks only
-  `SITING_WATER_HAZARD`).
-- **Why it matters:** `SITING_SPRAYER_ROUTE` emits `HIVE_STOCK_HAZARD`, so the agent sees a
-  livestock label for a pesticide-drift hazard and cannot choose the right remedy.
-- **Evidence:** source-verified.
-- **Fix:** add a distinct `HIVE_SPRAYER_HAZARD` code for `SITING_SPRAYER_ROUTE` (notice
-  codes are free strings; the `tool-codes.ts` registry covers tool result codes, not
-  notice codes, so no registry entry is required). Add a test per code.
+**Evidence (`runtime-probed`, seed 1).** Day 180 evening: `manage_bees harvest` → `OK`, lot `HNY-0-180-evening-238` (13 lb, 5,850 c, grade B). `sell_product {product: 'honey_extracted', quantity: 13}` → `TRACEABILITY_INCOMPLETE` (`enablingTool: 'manage_livestock action:inspect'`, `lotIds: [HNY-0-180-evening-238]`).
 
-#### N2 [Medium] Drift-exposure probability is rolled per phase, inflating the daily chance ~4×
+**Where.** `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` (lot block around line 353-366) builds the lot without `origin`/`seedLotId`/`harvestReport`. `src/farmbench/engine/food-safety.ts#traceabilityComplete` requires one of those; `src/farmbench/tools/livestock/registry-livestock-sales.ts:852-866` enforces it for residue-tested products (`honey_extracted` is in `RESIDUE_TESTED_PRODUCTS`). The unit test `tests/unit/runner/apiary-tools.test.ts:45-70` injects `origin: { herdId: 'H-001', day: 1, yearIndex: 0 }` by hand, masking the production gap.
 
-- **Where:** `src/farmbench/engine/bees.ts:1209-1230` (the `lastDriftExposureOrdinal`
-  day guard is latched only inside the successful branch, returned at `:1521-1523`);
-  `src/farmbench/engine/tick.ts:83-120` (every system runs every phase);
-  `src/farmbench/engine/systems.ts:185-187`; catalog `apiary.json:29` (0.1).
-- **Why it matters:** while a spray order stays active across phases, each phase draws an
-  independent uniform (the coordinate includes `phase`, `src/farmbench/core/rng.ts:110-123`),
-  so the daily exposure probability is `1 - 0.9^4 ≈ 34%`, not 10%. The guard only prevents a
-  second hit after the first succeeds.
-- **Evidence:** source-verified.
-- **Fix:** latch `lastDriftExposureOrdinal = currentDayOrdinal` on every attempt (or draw
-  once per colony-day and persist the result). Add a test that four phases equal one
-  daily exposure.
+**Fix.**
+- In `harvestApiaryHoney`, stamp provenance on the lot, e.g. `origin: { apiaryId: colonyId, day: state.clock.day, yearIndex: state.clock.yearIndex }`.
+- Extend `traceabilityComplete` in `src/farmbench/engine/food-safety.ts` to accept `origin.apiaryId` (or set `origin.herdId` to an apiary-scoped id).
+- Update `tests/unit/runner/apiary-tools.test.ts` to sell the un-patched harvest lot.
 
-#### N3 [Medium] Neighbour distance defaults disagree between preview and settlement
+---
 
-- **Where:** `src/farmbench/engine/bees.ts:1182-1190` (settlement omits the distance when
-  no neighbour exists → `assessHiveSiting` default 0 → proximity 1);
-  `src/farmbench/engine/apiary-quality.ts:806, 856-864`; `quotes.ts:1178-1182` (quote
-  defaults to 5 km → 0.2 floor); `foundation.ts:792-802` (quality preview drops `town` and
-  the `waterBody` flag that `nearestSensitiveNeighbour` keeps, `community.ts:1148-1166`).
-- **Why it matters:** with no sensitive neighbour, the quote reports `0.25 × 0.2 = 0.05`
-  for a stock-route site while settlement applies `0.25 × 1 = 0.25` — a 5× understatement
-  of the same hazard. The readout and the settlement also disagree on which neighbours count.
-- **Evidence:** source-verified.
-- **Fix:** one resolver (e.g. `hiveNeighbourDistanceKm(state)`) shared by settlement, the
-  quote and both readouts, with a documented no-neighbour sentinel.
+### HS-04 (Medium) — Drift exposure magnitude is not priced
 
-#### N4 [Medium] Siting evidence is not published; the siting alert has no enabling tool
+**Evidence (`runtime-probed`, seed 1, day 118).** Placement exposure was 0.392 (yard), 0.759 (near_bloom), 0.935 (spray_adjacent), but with `spray_drift_exposure_probability = 1` all three lost the same health (80 → 76) and standing (50 → 38).
 
-- **Where:** `foundation.ts:839-898` (`apiaryQuality`), `observe.ts:1661-1728`
-  (`ApiaryObservation`), `observe-views.ts:4372-4396`, `bees.ts:905-913` (siting alert).
-- **Why it matters:** only `assess_hive_siting` exposes the `code`/`note`; the quality
-  readout and observation expose scalars with no `siteKind`, so an agent cannot tell which
-  hazard it is on or which remedy applies (especially with F4). The siting alert cites
-  `requires` but no `enablingTool`, unlike water/mite alerts. The `get_apiary_quality`
-  description never mentions siting or drift.
-- **Evidence:** source-verified.
-- **Fix:** publish `siteKind`, `sitingCode`, `sitingNote` and `neighbourDistanceKm` in the
-  projection/observation; add `enablingTool: 'manage_bees action=reposition'` to the alert;
-  update the tool description.
+**Where.** `src/farmbench/engine/bees.ts:1305-1335` — `driftProbability = rules.spray_drift_exposure_probability` (constant) and `driftHealthLoss = rules.spray_drift_health_loss_points` (fixed); `driftExposure` is used only as a `> 0` gate. `driftExposureForPlacement` (`apiary-quality.ts#driftExposureForPlacement`) is display-only.
 
-#### N5 [Medium] Water authorities diverge; water point is double-signed; water access is caller-declared
+**Fix.** In `bees.ts`, scale the probability and/or damage by `driftExposure` (e.g. `driftProbability * driftExposure` and `driftHealthLoss * (0.5 + 0.5 * driftExposure)`), and add a unit test that a yard site suffers less than a spray-adjacent site on the same seeded day.
 
-- **Where:** `src/farmbench/engine/apiary-quality.ts:660-684`
-  (`apiaryGeographyFromLandscape`), `:619-622` (`geographyForageFactor`),
-  `:820-831`; `src/farmbench/engine/community.ts:913-952` (`waterSetbackGate`);
-  `src/farmbench/engine/water-rights.ts:1494-1532`; `tools/registry/water.ts:592-612`;
-  `tools/livestock/registry-apiary-upkeep.ts:42-48`.
-- **Why it matters:** `siteKind === 'water_point'` is credited as *zero* water distance
-  (best access factor) and debited as a hazard whose size is set by neighbour distance,
-  not water distance. `field.distanceToWaterM` (settable through `set_field_setbacks`,
-  bounded to 1,000 m) and `waterSetbackGate` are never read by hive siting. `waterCheckPassed`
-  is a caller boolean accepted by `place`, so an agent can self-certify water access without
-  a trough or the paid stand upkeep.
-- **Evidence:** source-verified.
-- **Fix:** use `field.distanceToWaterM`/`waterSetbackGate` for the hive water hazard and
-  access, reject caller `waterCheckPassed` without a persisted water source, and document
-  the two water notions.
+---
 
-#### N6 [Medium] Siting colony-health debit is out-healed by the unconditional recovery
+### HS-05 (Medium) — Siting health hazard is neutralised by recovery
 
-- **Where:** `src/farmbench/engine/bees.ts#updateColony` (`:432-438`), siting debit
-  `:1352-1364`; `src/farmbench/engine/bees-mite-constants.ts:4`.
-- **Why it matters:** below 100 health and at mite level ≤ 0.5, `updateColony` heals +1/tick;
-  the siting debit afterwards is 0.375/tick (stock/water) or 0.09375/tick (sprayer). Net is
-  +0.625/tick at a stock-route site, so the colony only loses health at the 100 cap. The
-  published 1.5/day cost does not settle. (The honey, forage and value penalties still do.)
-- **Evidence:** source-verified; the existing test comments that "base recovery lifts both"
-  (`tests/unit/engine/apiary-hive-management.test.ts:197`).
-- **Fix:** apply the siting debit inside the health expression (before recovery) or scale it
-  above the recovery; pin a test asserting net daily health loss at a hazardous site.
+**Evidence (`runtime-probed`, 365-day sim).** Stock route ends at 99.13 health vs 99.50 for yard (difference 0.37) despite `colonyHealthPerDay: 1.5`.
 
-#### N15 [Medium] Pollinator coordination is checked against the hive-linked field, not the sprayed field
+**Where.** `src/farmbench/engine/bees.ts:453-455` (`updateColony` recovers +1 health per tick when mites are below threshold, i.e. +4/day); `bees.ts:1460-1478` debits `siting.colonyHealthPerDay / 4` (≤ 0.375/tick).
 
-- **Where:** `src/farmbench/engine/bees.ts:1191-1196` (`targetFieldId = seam?.fieldId ??
-  sprayFieldId`; `coordinated = pollinatorNoticeActive(state, targetFieldId, ...)`);
-  `src/farmbench/engine/sprayer-hygiene.ts:771-801` (the notice is filed per sprayed field);
-  contrast `src/farmbench/engine/crop-operations.ts:1072-1080` (checks `order.fieldId`).
-- **Why it matters:** if hives are linked to field A and the sprayer works field B, a
-  beekeeper notice filed for B - the field producing the drift - does not suppress damage or
-  the 12-point beekeeper fallout; a notice on A does, even though A is not being sprayed.
-- **Evidence:** source-verified.
-- **Fix:** check `pollinatorNoticeActive` against `sprayFieldId` (fall back to the seam field
-  only when there is no spray order), and add a test with hives on A and spray on B.
+**Fix.** Make the siting health debit additive to recovery (e.g. apply it after the recovery cap or subtract from the recovery gain), or add a sustained-hazard mortality band. Re-calibrate so a season on a stock route is visibly unhealthy.
 
-### Low
+---
 
-#### F5 [Low] `allowed` is always true (and never read)
+### HS-06 (Medium) — Siting hazard inputs are caller labels
 
-- **Where:** `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (`:810, 822, 834, 845`).
-- **Why it matters:** the field promises a gate that does not exist; no caller in
-  `src/farmbench` reads it.
-- **Evidence:** source-verified.
-- **Fix:** rename to `placementPermitted` with a documented free-will policy, or enforce it
-  in `manageBeesPlace`/`manageBeesReposition`.
+**Evidence (`source-verified`).** `siteKind` is supplied by the caller (`parseHiveBriefing` validates it against `HIVE_SITE_KINDS` but derives nothing); `waterCheckPassed` and `standPlanId` are caller booleans/ids; `apiaryGeographyFromLandscape` maps a boolean `waterCheckPassed` to `waterDistanceKm: 0`. Nothing reads field features, water bodies, lanes or active spray orders to decide the site kind.
 
-#### F6 [Low] Neighbour proximity floor hides far neighbours
+**Where.** `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#parseHiveBriefing`; `src/farmbench/engine/apiary-quality.ts#apiaryGeographyFromLandscape`.
 
-- **Where:** `src/farmbench/engine/apiary-quality.ts#neighbourProximity` (`:856-864`).
-- **Why it matters:** any finite distance still pays at least 0.2 of the hazard, and the 5 km
-  decay is undocumented in the tool schema. In settlement the nearest-neighbour filter caps
-  at 1.5 km (proximity ≥ 0.7), so the floor mainly distorts the quote tool's 5 km default
-  (see N3).
-- **Evidence:** source-verified.
-- **Fix:** publish the decay constant and let the floor be 0 beyond the drift radius
-  (`DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM`), or document the floor as intentional.
+**Fix.** Derive `siteKind` from persisted state (e.g. `field.distanceToWaterM` for `water_point`, active spray orders or a sprayer route for `spray_adjacent`, pasture/stock features for `stock_route`) or require a `fieldId` and resolve the hazard from that field.
 
-#### N7 [Low] `assess_hive_siting` surface defects: no `readOnly`, no `siteKind` validation
+---
 
-- **Where:** `src/farmbench/tools/registry/quotes.ts:1164-1196`; `apiary-quality.ts:844-853`;
-  `input-schema-fallbacks.json` (`get_apiary_quality` advertises `siteKind`).
-- **Why it matters:** the entry omits `readOnly: true`, and the name does not start with
-  `get_`, so `isReadOnlyTool` is false (`registry-types.ts:128-134`) and the tool is excluded
-  from the reflection phase (`runner/dispatcher.ts:544-562`) where next-day planning happens.
-  Unknown `siteKind` strings silently return `SITING_OK`. `get_apiary_quality`'s schema
-  advertises `siteKind` although its handler ignores it (`foundation.ts:1144-1156`).
-- **Evidence:** source-verified.
-- **Fix:** add `readOnly: true`; validate `siteKind` against `HIVE_SITE_KINDS` and return
-  `VALIDATION_ERROR` with the allowed list; remove `siteKind` from the quality fallback (or
-  honour it).
+### HS-07 (Medium) — Hazard magnitudes are uncalibrated and scaled by neighbour proximity
 
-#### N8 [Low] Siting constants are uncalibrated and unpinned
+**Evidence (`runtime-probed` engine inputs).** Hazard = `0.25 × clamp(1 − d/5, 0.2, 1)` (stock), `0.20 × …` (water), `0.15 × …` (spray). At 0.4 km: 0.23 / 0.184 / 0.138; at 10 km: 0.05 / 0.04 / 0.03. Health/day 1.5 / 1.5 / 0.375, herd 1.0 / 0.6 / 0. No calibration metadata exists (`provenance` is absent for these constants).
 
-- **Where:** `apiary-quality.ts#assessHiveSiting` and `#neighbourProximity`; the only apiary
-  band is `apiary-surplus-honey` (`src/farmbench/validity/calibration.ts:1170-1177`); no test
-  pins a magnitude (closest: `tests/unit/engine/bees-w7-environmental.test.ts:225`, `> 0`).
-- **Why it matters:** 0.25/0.2/0.15 hazard shares, 1.5/1.0/0.6/0.375 health per day, the 5 km
-  decay and the 0.2 floor are engine literals with no band, no published table and no
-  regression test. A silent edit would not be caught.
-- **Evidence:** source-verified.
-- **Fix:** add `CALIBRATION_BANDS` rows or a named exported constant table plus a test
-  pinning every value and the monotonicity in neighbour distance.
+**Where.** `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (lines 882-930), `#neighbourProximity`.
 
-#### N9 [Low] `HIVE_SITE_CONSTRAINTS` is a dead duplicate of `HIVE_SITE_KINDS`
+**Fix.** Publish calibrated constants with provenance; scale stock/water hazards by a traffic/water-feature factor instead of neighbour distance; add invariants pinning the ranges.
 
-- **Where:** `apiary-quality.ts:706-716` vs `state/foundation-seams.ts:117-125`.
-- **Why it matters:** two exported five-value vocabularies for the same concept; only
-  `HIVE_SITE_KINDS` is consumed (validator and invariant). `HiveSiteConstraint` has no user.
-- **Evidence:** source-verified (grep shows only the definition).
-- **Fix:** delete `HIVE_SITE_CONSTRAINTS`/`HiveSiteConstraint` and import `HIVE_SITE_KINDS`.
+---
 
-#### N10 [Low] Stale `get_bee_spray_status` schema entry
+### HS-08 (Medium) — No real 365-day siting profit lens
 
-- **Where:** `src/farmbench/tools/input-schema-fallbacks.json` (tool key
-  `get_bee_spray_status`).
-- **Why it matters:** no such tool is registered anywhere in `src/` (grep finds only the JSON
-  row), so the generated surface carries a phantom tool. It is inert today but misleads a
-  schema reader and would validate args for a tool that can never dispatch.
-- **Evidence:** source-verified.
-- **Fix:** remove the row (or register the tool it was meant to be).
+**Evidence (`source-verified`).** `src/farmbench/runner/lifecycle-drivers-environmental.ts:979-988` registers `hive-siting-environmental-hazards-farmer` as a `lotLens(...)` — a state patch that sets a synthetic honey lot to 100,000 c (safe) vs 25,000 c (hazard). `src/farmbench/runner/lifecycle-drivers.ts:919` (`apiary_season_loop`) only calls `manage_bees inspect`. No fixed-seed driver or reference compares a sited year across sites.
 
-#### N11 [Low] The apiary scenario and the hive-siting persona lens exercise no siting
+**Fix.** Add a real siting counterfactual driver in `lifecycle-drivers-environmental.ts` that establishes, places (yard vs stock_route), runs 365 days, and compares NAV; add a reference entry to `docs/reference/scripted-year-baseline.json`.
 
-- **Where:** `src/farmbench/engine/scenario.ts:790` (`apiary: []`);
-  `runner/lifecycle-drivers.ts:919-927` (`apiary_season_loop` only inspects);
-  `runner/scenario-library.ts:119-125` (`apiary-fortnight`);
-  `runner/lifecycle-drivers-environmental.ts:975-982`.
-- **Why it matters:** the shipped apiary probe runs 14 days of `manage_bees inspect` on an
-  empty apiary, and the persona lens is a one-day lot patch. Nothing in the harness exercises
-  placement, relocation or a hazard.
-- **Evidence:** source-verified.
-- **Fix:** seed colonies in the scenario prelude and add a siting transform to the lens (see
-  F2).
+---
 
-#### N12 [Low] Persisted siting/drift factors are unbounded by the invariant hub
+### HS-09 (Medium) — Water-point hazard is not connected to water state
 
-- **Where:** `src/farmbench/engine/state/invariants-livestock.ts:566-624`
-  (`assertApiaryDepth` checks many fields, not these); writers `bees.ts:1535-1536`.
-- **Why it matters:** `sitingHazardFactor`/`driftExposureFactor` are contractually 0..1 but a
-  corrupted persisted value (e.g. from a replay or hand-edited state) is not rejected.
-- **Evidence:** source-verified.
-- **Fix:** bound both to 0..1 in `assertApiaryDepth`.
+**Evidence (`runtime-probed`).** `waterSetbackGate(state, 'F-001')` → 400 m vs 30 m, no violation; it is a field spray rule and is never read by apiary siting. `SITING_WATER_HAZARD` only fires if the caller passes `siteKind: 'water_point'`.
 
-#### N13 [Low] Siting hazard does not feed neighbour standing or complaints
+**Where.** `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (`water_point` branch); `src/farmbench/engine/community.ts#waterSetbackGate`; `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`.
 
-- **Where:** `src/farmbench/engine/bees.ts:1967-1981` (complaints only from
-  `beekeeperHit`, which only the drift roll sets), `:1952-1954` (the "nearest" beekeeper is
-  the first in array order, not the nearest).
-- **Why it matters:** a hive parked on a stock route beside a beekeeper or water body causes
-  no complaint or standing change; only an active spray pass does. The stage-3 question
-  "does the sensitive-neighbour result affect standing?" is answered no for siting.
-- **Evidence:** source-verified.
-- **Fix:** file a bounded complaint when a positive siting hazard persists near a sensitive
-  neighbour, or document explicitly that only drift affects standing. Sort neighbours by
-  distance before choosing the target.
+**Fix.** In the siting path, resolve a candidate's distance to water from the field (`field.distanceToWaterM`) or the creek neighbour and flag `SITING_WATER_HAZARD` when inside a published apiary buffer; surface `waterSetbackGate` on `get_field_status`.
 
-#### N14 [Low] Move fee takes a caller labour rate that the schema does not expose
+---
 
-- **Where:** `registry-livestock-bees-actions.ts:153-157`, `:1301-1305`;
-  `apiary-quality.ts#repositionCost` (`:686-704`); `ledger.ts:664-682`.
-- **Why it matters:** a direct/CLI caller can pass `labourRateCentsPerHour: 1` and move hives
-  for a cent; `0` makes `postLedgerEntry` throw on a zero-amount entry. Agents cannot express
-  the key (it is absent from the fallback schema), so the fee is only protected by schema
-  omission, not by the engine. Other apiary labour pricing is state-derived
-  (`apiary-quality.ts:250-282`).
-- **Evidence:** source-verified.
-- **Fix:** derive the rate from owner/worker wages in the handler, and refuse a non-positive
-  computed fee before posting.
+### HS-10 (Low) — Candidate site scores are not observable before placement
 
-## Verified working (no fix)
+**Evidence (`runtime-probed`).** Fresh farm: `get_apiary_quality` → `colonies: []`; `get_observation` has no apiary section; `get_field_status` has only `driftGeometry` and `nectarWindow`. The only pre-placement scorer is `assess_hive_siting`, which is argument-blocked (HS-02). After placement the readout shows only `sitingHazardFactor` and an alert; no `siteKind`/`SITING_*` code.
 
-- **source-verified** `driftDepositionFactor` varies with wind speed, bearing and
-  distance (`weather.ts:1650-1682`).
-- **source-verified** relocation is priced and stresses colonies (`repositionCost`,
-  `hiveMoveStress`), and `reposition` persists the new `siteKind`.
-- **source-verified** `nearestSensitiveNeighbour` filters to genuinely sensitive neighbours
-  inside the per-kind drift radius (`community.ts:1148-1166`).
-- **source-verified** `establish` is a real capital purchase with a ledger pair and a
-  high-water colony id (`registry-livestock-bees.ts:277-354`).
-- **source-verified** water hauling is a priced, idempotent action
-  (`registry-livestock-bees-actions.ts:436-562`).
-- **source-verified** `waterSetbackGate` and the bounded field setbacks exist and are
-  exposed on `get_drift_risk` and `set_field_setbacks` (`community.ts:913-952`,
-  `water-rights.ts:1494-1532`, `tools/registry/water.ts:592-612`); they are simply not
-  wired to hive siting (N5).
+**Fix.** Fix HS-02 and add a candidate-siting block to `get_apiary_quality` / `get_field_status`, plus `siteKind` and `sitingCode` on the `ApiaryObservation` row (`src/farmbench/engine/observe.ts`).
+
+---
+
+### HS-11 (Low) — `place`/`reposition` `site` vs `siteKind` asymmetry
+
+**Evidence (`runtime-probed`).** `site` accepts only `yard | near_bloom | spray_adjacent`; `siteKind` accepts all five `HIVE_SITE_KINDS`. `reposition` forces `targetSeam.siteKind = site` and ignores a briefing `siteKind`.
+
+**Where.** `src/farmbench/engine/bees.ts#isApiaryPlacement`; `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesReposition`.
+
+**Fix.** Accept `HIVE_SITE_KINDS` on `site` (with placement factor 1 for hazard kinds), or collapse the two into one argument; on reposition use `siteKind ?? site`.
+
+---
+
+### HS-12 (Low) — Siting hazards never affect neighbour standing
+
+**Evidence (`runtime-probed`).** A stock-route placement produces `HIVE_STOCK_HAZARD` and zero neighbour standing change; only drift (a spray event) moves standing (50 → 38).
+
+**Where.** `src/farmbench/engine/bees.ts:1476-1505` (herd hazard + notice; no complaint), `src/farmbench/engine/community.ts#recordDriftComplaint`.
+
+**Fix.** If the design intends stock-route/water-point complaints, record a `recordNeighbourComplaint` with the relevant `COMMUNITY_COMPLAINT_KINDS` (e.g. `trespass`/`noise`/`runoff`) or document explicitly that siting only changes the colony, not standing.
+
+## Implementation status (2026-12-30)
+
+| ID | Severity | Status | Files/symbols | Targeted test evidence |
+|---|---|---|---|---|
+| HS-01 | High | Implemented and verified | `registry-livestock-bees-actions.ts#manageBeesPlace` always upserts a `siteKind` seam; `apiary-quality.ts#hiveSitingLandscape` resolves the hazard from placement/seam | `tests/unit/engine/hive-siting-environmental-readiness.test.ts` — place writes `siteKind`, hazard lands next tick |
+| HS-02 | High | Implemented and verified | `tools/registry/quotes.ts#assessHiveSitingTool` explicit `inputSchema` accepts `siteKind`/`site_kind`/`neighbourDistanceKm`/`distanceKm` | same file — `assess_hive_siting` accepts candidate arguments |
+| HS-03 | High | Implemented and verified | `registry-apiary-harvest.ts#harvestApiaryHoney` stamps `origin.apiaryId`; `food-safety.ts#traceabilityComplete` accepts `origin.apiaryId`; `tests/unit/runner/apiary-tools.test.ts` sells the unpatched lot | `tests/unit/runner/apiary-tools.test.ts` harvest/sale test passes |
+| HS-04 | Medium | Implemented and verified | `bees.ts` drift health loss scales by `0.5 + 0.5 * driftExposure` | same new test — yard retains more health than spray-adjacent |
+| HS-05 | Medium | Implemented and verified | `bees.ts#updateColony` accepts `sitingHealthPerDay` and offsets the +1/tick recovery | same new test — stock route health declines beyond yard |
+| HS-06 | Medium | Implemented and verified | `apiary-quality.ts#hiveSitingLandscape` derives site kind from active spray orders, `distanceToWaterM` buffer and pasture acreage | same new test — landscape derives `water_point` / `spray_adjacent` |
+| HS-07 | Medium | Implemented and verified | `apiary-quality.ts#CALIBRATED_HIVE_SITING` publishes calibrated constants/provenance; stock/water hazards use feature factors, spray keeps proximity | same new test + `bees-w7-environmental.test.ts` |
+| HS-08 | Medium | Implemented and verified | `lifecycle-drivers-environmental.ts#hiveSitingLens` runs real `createApiarySystem` 365-day yard vs stock_route arms | same new test — careful NAV > control NAV |
+| HS-09 | Medium | Implemented and verified | `apiary-quality.ts#hiveSitingLandscape` reads `field.distanceToWaterM`/water neighbour; `observability.ts#hiveSitingForField` surfaces `waterSetbackGate` on `get_field_status` | same new test — `hiveSiting.waterSetback` present |
+| HS-10 | Low | Implemented and verified | `foundation.ts#hiveSiteCandidates` + `get_apiary_quality.candidateSites`; `get_field_status.hiveSiting`; `observe-views.ts` + `observe.ts#ApiaryObservation` publish `siteKind`/`sitingCode`/pre-tick hazard | same new test — candidates observable before placement |
+| HS-11 | Low | Implemented and verified | `registry-livestock-bees-actions.ts` accepts all `HIVE_SITE_KINDS` on `site`/`siteKind` for place and reposition via `placementForSite` | same new test — place/reposition stock_route accepted |
+| HS-12 | Low | Implemented and verified | `bees.ts#createApiarySystem` files once-per-day siting complaint (trespass/runoff/drift) via `recordNeighbourComplaint` | same new test — neighbour standing drops on stock_route |
+
+No blockers. One unrelated pre-existing failure (`apiary tools > treats mites from inventory and records forced honey residue`, apiary entry shape) was observed in the shared tree and is outside this report's scope.

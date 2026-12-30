@@ -1,52 +1,103 @@
-# Verification record: cheese processing line
+# Verification
 
-## What was checked and how
+Source-only verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No fixed-seed dispatcher probe, `bun test`, check chain or live model provider was run
+(no operator authorization was supplied). Every finding and gate in this report is therefore
+`source-verified`; none is `runtime-probed`.
 
-- **Method:** source-first static audit. No `bun test`, no full check chain, no CI check, no live model provider, no dispatcher probe. The prompt's optional fixed-seed public-dispatcher probe was **not authorized**, so runtime behavior was **not re-probed**.
-- **Evidence frame (recorded, not executed):** seed `1`, ruleset `standard`, opening scenario `standard` (`state/opening-scenarios.ts#CANONICAL_OPENING_ID = 'standard'`), horizon 365 days / 1,460 ticks (`core/calendar.ts`).
-- **Labels:** **source-verified** for all current statements below; **historical** only where the prior report is cited; no **runtime-probed** or **committed-artifact** claim is used to establish current behavior.
+## Configuration recorded (not executed)
 
-## Source files inspected (current)
-
-| File | Symbols / lines |
+| Item | Value |
 |---|---|
-| `src/farmbench/engine/value-added-processing.ts` | `PROCESSING_LINES` `:56-196` (cheese `:57-69`), `finishedGoodPriceCentsPerKg` `:206-214`, `MAX_PROCESSING_LINES` `:288`, `MAX_PROCESSING_BATCHES` `:291`, `SHELF_LIFE_SPOILAGE_SHARE` `:294`, `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` `:398`, `finishedGoodSaleGate` `:625-666`, `ProcessingBatchState` `:577-596`, `buildProcessingLine` `:739-813`, `decommissionProcessingLine` `:836-883`, `processValueAddedBatch` `:887-1190`, `advanceProcessingNight` `:1196-1305`, `disposeExpiredFinishedGood` `:1308-1382` |
-| `src/farmbench/tools/registry/value-added-processing.ts` | `valueAddedToolEntries` `:85-326` (`build_processing_line` `:86-107`, `process_value_added_batch` `:108-176`, `get_value_added_status` `:177-305`, `dispose_expired_finished_good` `:306-325`) |
-| `src/farmbench/tools/registry/markets.ts` | `sellFinishedGoodLot` `:154-288` (lot pick `:188-191`, gate `:239`, lien `:208`, price `:169`), `sell_product` `:911-...` |
-| `src/farmbench/tools/registry/market-channels.ts` | `sell_direct` lot selector `:592-620`, gate `:876-894`, lien `:766/818/1010`, price `:1152`, ignored args `:924-931`, `finishedGoodSaleGrade` `:148-161` |
-| `src/farmbench/tools/registry/markets-specialty.ts` | gate `:962-979` |
-| `src/farmbench/engine/market-system.ts` | gate `:1612` |
-| `src/farmbench/engine/community.ts` | gate `:429` |
-| `src/farmbench/engine/postharvest.ts` | `POSTHARVEST_LINES` `:46-102`, `postharvestProduceGrade` `:107-126`, `POSTHARVEST_PROCESSING_WINDOW_DAYS` `:184`, `processHarvestLot` `:500-732` |
-| `src/farmbench/engine/crop-quality.ts` | `harvestGradeForCrop` `:2738-2752`, `publishedTestWeightBandForCrop` `:2669` |
-| `src/farmbench/engine/labor-system.ts` | `runNightDomainPasses` `:519-...`, `advanceProcessingNight` call `:533` |
-| `src/farmbench/engine/tick.ts` | `CANONICAL_SYSTEM_ORDER` `:26-43`, `runTick` `:83-120` |
-| `src/farmbench/engine/state/invariants-extra.ts` | `assertValueAddedState` `:958-1009` |
-| `src/farmbench/engine/state/invariants.ts` | unique structure ids `:1370-1373`, inventory ids `:1374-1377` |
-| `src/farmbench/engine/observe-alerts.ts` | `VALUE_ADDED_PENDING_EXPIRY_DAYS` `:2226`, `valueAddedAlerts` `:2229-2301`, `valueAddedObservation` `:2304-...` |
-| `src/farmbench/engine/scoring.ts` | `collectRawSums` `:765-803` (inventory `lot.valueCents`, structures) |
-| `src/farmbench/tools/registry/structures.ts` | `structureInUse` `:73-84` (phantom `decommission_processing_line` hint) |
-| `src/farmbench/tools/registry.ts` | `TOOL_BY_NAME` duplicate guard `:908-912`, `providerVisibleTools` `:968`, `availableToolsForState` `:1054-1088`, `LIVESTOCK_ONLY_TOOLS` `:1041-1051` |
-| `src/farmbench/core/ids.ts` | `nextSequenceAfter` `:363-379` |
-| `src/farmbench/engine/storage-logistics.ts` | `consumeInventoryQuantity` `:873-917` |
-| `src/farmbench/engine/food-safety.ts` | `traceabilityComplete` `:432-454` |
-| `src/farmbench/tools/livestock/registry-livestock.ts` | milk `collect` kg lot `:1589-1604`, `:1925-1930`, `:1985-1992`, value `:1772-1783` |
-| `src/farmbench/catalog/data/products/livestock.json` | milk 42¢/lb `:67-72` |
-| `src/farmbench/tools/input-schema-fallbacks.ts` | `VALUE_ADDED_HANDLER_ARG_KEYS` `:237-242`, `AUDITED_TOOL_ARG_KEYS` `:363` |
+| Seed | `farmbench-seed-cheese-001` (proposed; no run) |
+| Ruleset | default `standard` |
+| Opening scenario | Standard tier: 10,000,000¢ cash, full observability |
+| Horizon | 365 days (yearIndex 0→1), 1,460 ticks |
 
-## Findings by severity
+## Source symbol anchors
 
-- Critical: 0
-- High: 1 (F-01 phantom decommission / unreachable structure exit)
-- Medium: 4 (F-02 static grade, F-03 no batch idempotency key, F-04 no `sell_product` lot selector, F-05 source-derived negative margin)
-- Low: 1 (F-06 ambiguous `UNKNOWN_ID`)
+| Anchor | File present | Symbol present | Evidence class | Notes |
+|---|---|---|---|---|
+| `engine/value-added-processing.ts#PROCESSING_LINES` | yes | yes (line 61) | source-verified | `cheese` profile matches prompt |
+| `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` | yes | yes (211) | source-verified | single register reader |
+| `engine/value-added-processing.ts#finishedGoodSaleGate` | yes | yes (667) | source-verified | live at both outlets |
+| `engine/value-added-processing.ts#buildProcessingLine` | yes | yes (785) | source-verified | ledger + structure |
+| `engine/value-added-processing.ts#processValueAddedBatch` | yes | yes (945) | source-verified | real lot draw + mint |
+| `engine/value-added-processing.ts#advanceProcessingNight` | yes | yes (1299) | source-verified | live from `labor-system.ts` |
+| `engine/value-added-processing.ts#disposeExpiredFinishedGood` | yes | yes (1413) | source-verified | costed disposal |
+| `engine/value-added-processing.ts#decommissionProcessingLine` | yes | yes (893) | source-verified | release path |
+| `engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` | yes | yes (299) | source-verified | 0.6 |
+| `engine/value-added-processing.ts#MAX_PROCESSING_LINES` | yes | yes (293) | source-verified | 6 |
+| `engine/value-added-processing.ts#MAX_PROCESSING_BATCHES` | yes | yes (296) | source-verified | 24 |
+| `engine/value-added-processing.ts#VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` | yes | yes (403) | source-verified | 25 |
+| `engine/labor-system.ts#runNightDomainPasses` | yes | yes (551, internal) | source-verified | live caller of the Night pass |
+| `engine/postharvest.ts#POSTHARVEST_LINES` | yes | yes (47) | source-verified | crop-only; no cheese |
+| `engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS` | yes | yes (185) | source-verified | 7 |
+| `engine/postharvest.ts#processHarvestLot` | yes | yes (508) | source-verified | crop grading path |
+| `engine/postharvest.ts#postharvestProduceGrade` | yes | yes (108) | source-verified | crop-only |
+| `engine/crop-quality.ts#harvestGradeForCrop` | yes | yes (2922) | source-verified | crop-only |
+| `engine/crop-quality.ts#publishedTestWeightBandForCrop` | yes | yes (2853) | source-verified | crop-only |
+| `engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes (397) | source-verified | unrelated to cheese |
+| `engine/scoring.ts#computeNav` | yes | yes (1141) | source-verified | structures bucket |
+| `engine/tick.ts#runTick` | yes | yes (83) | source-verified | phase + invariants |
+| `engine/observe.ts#buildObservation` | yes | yes (5509) | source-verified | emits `valueAdded` |
+| `engine/observe-alerts.ts#valueAddedObservation` | yes | yes (2619) | source-verified | capacity/age/price |
+| `engine/observe-alerts.ts#valueAddedAlerts` | yes | yes (2540) | source-verified | spoilage/pending alerts |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes (256) | source-verified | registers the value-added check |
+| `engine/state/invariants-extra.ts#assertValueAddedState` | yes | yes (1030) | source-verified | bounds ids/days/kg |
+| `engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes | yes (17) | source-verified | `standard` = 0.28 collision |
+| `tools/registry.ts#availableToolsForState` | yes | yes (1093) | source-verified | `sell_product` re-exposure |
+| `tools/registry.ts#TOOL_REGISTRY` | yes | yes | source-verified | duplicate names throw |
+| `tools/registry/value-added-processing.ts#valueAddedToolEntries` | yes | yes | source-verified | 5 tools |
+| `tools/registry/market-channels.ts#sell_direct` | yes | yes (499) | source-verified | finished-good outlet |
+| `tools/registry/markets.ts#sell_product` | yes | yes (1372) | source-verified | finished-good outlet |
+| `runner/tool-validation.ts#validateToolArgs` | yes | yes (252) | source-verified | schema boundary |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes (354) | source-verified | alias normalisation |
+| `runner/dispatcher.ts#idempotencyKey` | yes | yes (939) | source-verified | rounds-keyed without `callId` |
 
-## Resolved since prior audit
+## Source files read
 
-See `findings-and-fixes.md#Resolved since prior audit`. In short: CF1–CF5, PH-02/PH-04, the pending-expiry alert constant, and CL-01/CL-02 are confirmed current-source-resolved and are not re-reported as open. CL-04/CL-05/CL-06 remain open as F-02/F-03/F-04.
+- `src/farmbench/engine/value-added-processing.ts`
+- `src/farmbench/engine/postharvest.ts`
+- `src/farmbench/engine/crop-quality.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe.ts`, `observe-views.ts`
+- `src/farmbench/engine/tick.ts`, `systems.ts`, `clock.ts`
+- `src/farmbench/engine/state/invariants.ts`, `invariants-extra.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/labor-system.ts`
+- `src/farmbench/engine/market-sale-paths.ts`, `grade-discounts.ts`, `markets.ts`
+- `src/farmbench/engine/community.ts`, `food-safety.ts`, `lender.ts`
+- `src/farmbench/engine/observe-views-slices.ts`, `profit-opportunities.ts`
+- `src/farmbench/engine/dairy-operations.ts`
+- `src/farmbench/tools/registry.ts`, `registry-types.ts`, `registry/value-added-processing.ts`,
+  `registry/market-channels.ts`, `registry/markets.ts`, `registry/structures.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`
+- `src/farmbench/catalog/data/products/livestock.json`, `markets/markets.json`,
+  `run-modes/modes.json`, `animals/animals.json`
 
-## Limits
+## Documentation read
 
-- No 365-day run proves repeatability, terminal NAV or entity profitability; stage 9 is **Not verifiable** by runtime and its arithmetic is explicitly **source-derived**.
-- Sale outlet success and dispatcher admission were verified from registry code, schema names and handler symbols, not by dispatched calls.
-- The phantom-tool finding is established by a repository-wide source search (no registered tool, alias or caller for `decommission_processing_line`), not by a runtime `UNKNOWN_TOOL` observation.
+`README.md`, `CHANGELOG.md`, and the non-test Markdown directly under `lat.md/` (notably
+`crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `machinery-labor.md`,
+`finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tools.md`,
+`invariants.md`, `state-seams.md`, `flowers.md`, `community-welfare.md`).
+`plans/` and `deferred/` were not read for current status.
+
+## What was NOT done
+
+- No fixed-seed dispatcher probe (`invokeTool`) was executed; runtime behaviour is not
+  claimed. A probe requires explicit operator authorization.
+- No `bun test`, no full check chain, no live model provider.
+- No source, test, catalog, config or `lat.md/` file was modified.
+- `prior/` and `probes/` folders (if present) were left untouched; none existed in this
+  report directory at the time of writing.
+
+## Summary
+
+- Source anchors checked: 35; missing: 0.
+- lat.md documents read: 12+; unresolved references: 0.
+- Findings: 8 source findings (3 Medium, 5 Low) + 1 Medium economic calibration finding.
+- Overall verdict: **Partially functional** (source-verified, runtime not probed).
+

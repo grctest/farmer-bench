@@ -1,0 +1,343 @@
+{
+  "seed": "1",
+  "clockAtStart": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "schemaExposure": {
+    "getMemoryProps": [
+      "cursor",
+      "days",
+      "from_day",
+      "limit",
+      "mode",
+      "to_day",
+      "year_index",
+      "zone_id"
+    ],
+    "updateMemoryProps": [
+      "action",
+      "animal_id",
+      "collateralValueCents",
+      "collateral_value_cents",
+      "colony_id",
+      "contract_id",
+      "crop_id",
+      "cursor",
+      "field_id",
+      "from_day",
+      "herd_id",
+      "implement_id",
+      "inventoryLotId",
+      "limit",
+      "loan_id",
+      "lot_id",
+      "machine_id",
+      "operator_id",
+      "order_id",
+      "policy_id",
+      "premises_id",
+      "product_id",
+      "program_id",
+      "supplier_id",
+      "to_day",
+      "verb",
+      "work_order_id",
+      "worker_id",
+      "year_index",
+      "zone_id"
+    ]
+  },
+  "dispatcherReachability": {
+    "getMemoryArchive": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "getMemoryArchiveSection": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "getMemoryArchiveEntryId": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "getMemorySection": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "getMemoryRecall": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "getMemoryLimit50": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_memory",
+        "issues": [
+          {
+            "path": "/limit",
+            "message": "must be <= 25"
+          }
+        ]
+      }
+    },
+    "updateMemoryDeleteSection": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "updateMemoryScratchpad": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "updateMemoryConfirmDelete": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "updateMemoryDeleteSectionOnly": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "updateMemoryScratchpadOnly": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "updateMemoryStructuredConfirmDelete": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    }
+  },
+  "handlerDirect": {
+    "getMemoryArchive": "OK",
+    "getMemoryArchiveItemCount": 3,
+    "updateMemoryDeleteSection": "OK",
+    "updateMemoryScratchpad": "OK"
+  },
+  "archiveStamps": [
+    {
+      "yearIndex": 0,
+      "day": 1
+    }
+  ],
+  "legacyOverwrite": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "value": "plan A",
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "overwritten"
+    },
+    "archiveLength": 1
+  },
+  "legacyIdenticalRewrite": {
+    "code": "OK",
+    "archiveLength": 1,
+    "churned": false
+  },
+  "structuredOverwrite": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "entryId": "p1",
+      "value": {
+        "text": "alpha"
+      },
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "overwritten"
+    },
+    "archiveLengthAfterStructured": 2
+  },
+  "structuredIdenticalRewrite": {
+    "code": "OK",
+    "churned": false
+  },
+  "structuredDelete": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "entryId": "p1",
+      "value": {
+        "text": "beta"
+      },
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "deleted"
+    }
+  },
+  "patchDiscipline": {
+    "mixedStructuredLegacy": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "section",
+        "reason": "structured patches cannot be combined with legacy fields"
+      }
+    },
+    "mixedLegacyDelete": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "mixedScratchpad": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "confirmWithoutStructured": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "update_memory",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    }
+  },
+  "archivePages": {
+    "all": {
+      "itemCount": 3,
+      "reasons": [
+        "overwritten",
+        "overwritten",
+        "deleted"
+      ]
+    }
+  },
+  "defaultRead": {
+    "code": "OK",
+    "hasArchive": true,
+    "archiveLength": 3,
+    "sections": {
+      "plans": "plan B"
+    }
+  }
+}

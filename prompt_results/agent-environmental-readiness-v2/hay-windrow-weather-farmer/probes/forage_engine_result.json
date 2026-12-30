@@ -1,0 +1,96 @@
+{
+  "preCutAlerts": [],
+  "cutWindowHighHumidityNoRain": {
+    "canCut": true,
+    "detail": "next three days are dry enough to cut"
+  },
+  "storageCapacity": {
+    "storageStatus": [
+      {
+        "storageId": "barn",
+        "capacityKg": 60000,
+        "occupiedKg": 0,
+        "availableKg": 60000
+      },
+      {
+        "storageId": "field",
+        "capacityKg": 25000,
+        "occupiedKg": 20000,
+        "availableKg": 5000
+      },
+      {
+        "storageId": "bag",
+        "capacityKg": 35000,
+        "occupiedKg": 0,
+        "availableKg": 35000
+      },
+      {
+        "storageId": "bunker",
+        "capacityKg": 80000,
+        "occupiedKg": 0,
+        "availableKg": 80000
+      }
+    ],
+    "blockedNotice": {
+      "id": "NOTICE-FORAGE-BALE-BLOCKED-0-1-WO-PROBE-BALE",
+      "day": 1,
+      "yearIndex": 0,
+      "phase": "morning",
+      "code": "FORAGE_BALE_BLOCKED",
+      "blockedOrderId": "WO-PROBE-BALE",
+      "blockedCode": "STORAGE_FULL",
+      "resumable": true,
+      "enablingTool": "manage_forage",
+      "message": "Bale order WO-PROBE-BALE blocked (STORAGE_FULL); windrow kept for rescheduling; try storage barn"
+    },
+    "inventoryUnchanged": true,
+    "windrowKept": "ready"
+  },
+  "wetBaleRefusal": {
+    "notice": {
+      "id": "NOTICE-FORAGE-BALE-BLOCKED-0-1-WO-PROBE-BALE",
+      "day": 1,
+      "yearIndex": 0,
+      "phase": "morning",
+      "code": "FORAGE_BALE_BLOCKED",
+      "blockedOrderId": "WO-PROBE-BALE",
+      "blockedCode": "WET_BALING_COMBUSTION_RISK",
+      "resumable": true,
+      "message": "Bale order WO-PROBE-BALE blocked (WET_BALING_COMBUSTION_RISK); windrow kept for rescheduling"
+    },
+    "lots": []
+  },
+  "salvageBale": {
+    "lot": {
+      "id": "FORAGE-L-FORAGE-0-1-0",
+      "inventoryLotId": "L-FORAGE-0-1-0",
+      "fieldId": "F-001",
+      "cropId": "cover_mix",
+      "storageId": "barn",
+      "harvestedYearIndex": 0,
+      "harvestedDay": 1,
+      "moisturePct": 21,
+      "qualityPct": 50,
+      "quantityKg": 7223,
+      "valueCentsPerKg": 6,
+      "combustionRiskPct": 75,
+      "foragePriceFactor": 0.918,
+      "depleted": false
+    },
+    "notice": null
+  },
+  "combustion": {
+    "nights": [
+      {
+        "day": 2,
+        "before": 7223,
+        "after": 5778,
+        "burned": 1445,
+        "maxAllowed": 1444,
+        "notice": "FORAGE_COMBUSTION",
+        "alertInState": true
+      }
+    ],
+    "alertedWithin60Days": true
+  }
+}

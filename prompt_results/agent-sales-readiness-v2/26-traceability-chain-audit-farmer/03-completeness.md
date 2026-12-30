@@ -1,112 +1,94 @@
-# 03 - Completeness
+# Stage 3 — Completeness
 
-Trace `traceabilityComplete`: does an incomplete chain change buyer acceptance
+## Scope
+
+Trace `traceabilityComplete`; does an incomplete chain change buyer acceptance
 or price?
 
-**Answer: no for the chain predicate, and only narrowly for the lot predicate.**
-There are two different "complete" notions, and the docs use one word for both:
+## Two different "traceable" authorities
 
-1. `src/farmbench/engine/food-safety.ts#traceabilityComplete` (lines 432-455) -
-   a per-lot lineage check. Live at sale gates.
-2. `src/farmbench/engine/chain-audit.ts#chainAuditTraceable` (lines 94-98) -
-   all 31 lifecycle duties complete. Live only at the honey/neighbour gate, the
-   audit-ready read and advisory views.
+There are **two unrelated completeness checks** in the tree:
 
-Neither one changes the price of an ordinary sale. The first changes acceptance
-for residue-tested animal products; the second is unreachable.
+1. **Lot lineage** — `src/farmbench/engine/food-safety.ts#traceabilityComplete`
+   (line 463). Returns true when the lot has a stable id/productId and any
+   origin field: `seedLotId`, `processedFromLotId`, `seedLot`,
+   `harvestReport`, a string `origin`, or `origin.herdId`.
+2. **Farm-level lifecycle audit** — `src/farmbench/engine/chain-audit.ts#chainAuditReport`
+   (line 45) + `chainAuditTraceable` (line 98). `traceable` is true only when
+   `summary.complete === summary.total` across **all 31 duties** in
+   `LIFECYCLE_CHAINS` (`crop-season` 7, `dairy-day` 4, `apiary-season` 4,
+   `livestock-herd` 10, `value-added` 6).
 
-## Docs cited
+## Where `traceabilityComplete` gates a sale
 
-- `lat.md/compliance-trade.md` (Food safety; Chain audit and verification).
-- `lat.md/crops.md` (Engine-authoritative settlement).
-- `lat.md/scoring.md` (Optional NAV buckets and settlement posting).
-
-## The lot predicate (source-verified)
-
-`traceabilityComplete(lot)` accepts a lot when it has a stable id and product
-id **and** one of: `seedLotId`, `processedFromLotId`, `seedLot`,
-`harvestReport`, a string `origin`, or `origin.herdId` (lines 439-454). A bare
-origin object without a typed herd id is not accepted (legacy string origin is).
-
-Live consumers:
-
-| Consumer | Location | Effect |
+| Path | File / symbol | Behaviour |
 |---|---|---|
-| `lotConsumptionBlock` | `food-safety.ts` lines 909-914 | Refuses with `TRACEABILITY_INCOMPLETE` when `requireTraceability !== false` |
-| `residueTestAcrossLots` | `food-safety.ts` line 382 | Passes `traceable` into the seeded residue draw |
-| `sharedOutletLotBlock` | `food-safety.ts` lines 980-1002 | Default: traceability required unless the outlet is `neighbour_sale` and the product is not residue-tested |
-| Finished goods gate | `src/farmbench/engine/value-added-processing.ts` lines 625-666 | `TRACEABILITY_INCOMPLETE` when no source lot or no lot lineage |
-| Livestock product sale | `src/farmbench/tools/livestock/registry-livestock-sales.ts` lines 757-772 | Refuses residue-tested products whose lots are untraceable |
-| Spot sale | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` lines 428-447 | `requireTraceability: residueTestRequired(lot.productId)` |
-| Direct channels | `src/farmbench/tools/registry/market-channels.ts` lines 895-921 | `requireTraceability: false` for non-finished, non-livestock, non-graded lots |
+| Livestock/eggs/honey sales | `src/farmbench/tools/livestock/registry-livestock-sales.ts:850–862` | Any saleable lot without lineage on a `residueTestRequired` product is refused `TRACEABILITY_INCOMPLETE` before a residue draw |
+| Spot crop sale | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:423–441` | Calls `lotConsumptionBlock(..., { requireTraceability: residueTestRequired(lot.productId) })`; grain is exempt |
+| Lab screen / status reads | `food-safety-residue-lab.ts:280`, `quotes.ts:679`, `w3-read-tools.ts:456`, `observe-views.ts:1818` | Report lineage; `residueTestOutcome` applies the 20% foreign-matter risk when untraceable |
+| Processed goods | `src/farmbench/engine/food-safety.ts#finishedGoodSaleBlock` (line 495) | Refuses `processed_*` without lineage |
+| Value-added output | `src/farmbench/engine/value-added-processing.ts:685` | Requires `sourceLotId` and a traceable source lot |
 
-<a id="probe-b"></a>
-### Probe B - `traceabilityComplete` on lot shapes
+Real harvested crop lots always carry `harvestReport` (see
+`crop-completion-harvest.ts`, `harvestToInventory`), so grain lots are traceable
+by construction; the gate bites on raw animal/egg/honey lots and fabricated or
+legacy inventory.
 
+## Where the farm-level `chainAuditReport.traceable` gates anything
+
+Only two live readers require the farm-level boolean:
+
+1. `src/farmbench/engine/community.ts#neighbourSaleBlock:385` — for
+   `honey_extracted` on `deliver_to_coop`, `trade_with_neighbour` and `donate`.
+2. `src/farmbench/engine/verification.ts#verificationFieldsFor:899` —
+   `auditReady` requires `report.traceable`, which feeds
+   `cleanAuditCreditCents` (5,000c) and the clean-audit ledger posting.
+
+## Why `chainAuditReport.traceable` is unreachable
+
+`chain-audit.ts#dutyEvidenceFor` only accepts a completed work order whose
+`operation` matches the duty id or one of the duty's tool names, plus
+`valueAddedProductionEvidence` for `value-added/cleanout`.
+
+Cross-referencing `WORK_ORDER_OPERATIONS`
+(`src/farmbench/engine/scheduler/work-orders.ts:71–104`) with the 31 duty ids:
+
+| Duty | Evidence producer | Reachable? |
+|---|---|---|
+| `crop-season/plant`, `fertilize`, `spray`, `harvest` | completed work order of same operation | yes |
+| `crop-season/dry-store` | completed WO operation `store_grain` (in `toolNames`) | yes |
+| `crop-season/soil-test`, `sell` | none | **no** |
+| all 4 `dairy-day` duties | none (`milking` ≠ `milk`; tool names are not work-order ops) | **no** |
+| all 4 `apiary-season` duties | none | **no** |
+| all 10 `livestock-herd` duties | none | **no** |
+| `value-added/cleanout` | `valueAddedProductionEvidence` | yes |
+| `value-added/label`, `traceability`, `withdrawal`, `sell`, `expired_disposal` | none | **no** |
+
+25 of 31 duties have no evidence producer, so `complete === total` can never be
+satisfied.
+
+## Fixed-seed evidence (`--seed 1`)
+
+Probe `run/probe-sale-and-residue.ts#AUDIT_CREDIT_REACHABILITY` records all 31
+duties through the public `record_chain_audit` tool (each with the duty's first
+tool name). Observed:
+
+```json
+{"calls":31,"summary":{"complete":0,"missing":31,"waived":0,"total":31},
+ "traceable":false,
+ "verification":{"chainDutiesComplete":0,"chainDutiesTotal":31,"auditReady":false},
+ "cleanAuditCreditCents":0}
 ```
-honey-like lot (id/product/qty/value/grade only): false
-same + origin.herdId: true
-same + harvestReport: true
-same + processedFromLotId: true
-```
 
-The honey-like shape is the literal minted by
-`src/farmbench/tools/livestock/registry-apiary-harvest.ts` lines 377-390
-(`id`, `productId`, `quantity`, `unit`, `valueCents`, `grade`, optional
-`lotHoldUntilTick`). This is why the honey finding (T-02) is structural, not a
-seeded accident.
+Every claimed completion was downgraded to `missing` because no state evidence
+backed it. The probe `AUDIT_WITH_EVIDENCE` shows that a single genuine plant
+work order yields `complete:1` but still `traceable:false` (30 missing).
 
-## The chain predicate
+## Verdict
 
-`chainAuditTraceable(summary)` returns `summary.total > 0 &&
-summary.complete === summary.total` (`chain-audit.ts` lines 94-98). `waived`
-rows are **not** complete, so a waiver never clears the predicate. The report
-covers every chain in `LIFECYCLE_CHAINS`
-(`src/farmbench/engine/lifecycle-chains.ts`), including dairy, apiary, livestock
-and value-added, regardless of which enterprises the run owns.
+**Lot-level completeness is real and gates residue-tested sales. Farm-level
+chain completeness is a permanent false and therefore the honey gate and
+clean-audit credit are unreachable.**
 
-<a id="probe-d"></a>
-### Probe D - record every duty complete, then waive every duty
+See finding F1 in [findings-and-fixes.md](findings-and-fixes.md).
 
-```
-== D. recordChainAudit with no work orders ==
-{"summary":{"complete":0,"missing":31,"waived":0,"total":31},"traceable":false,"records":31}
-after waiving every duty: {"summary":{"complete":0,"missing":0,"waived":31,"total":31},"traceable":false}
-```
-
-Method: start from `{clock, workOrders: [], inventory: [], chainAudit:
-undefined}` and call the real `recordChainAudit` for every duty with
-`status:'complete'`, then again with `status:'waived'` plus a note. Combined
-with Probe C (5/31 duties can ever be evidenced by a work order), no sequence of
-legitimate actions can make `traceable` true.
-
-## Does an incomplete chain change buyer acceptance or price?
-
-- **Price:** no. `settledLotPriceCents`
-  (`src/farmbench/engine/market-sale-paths.ts` lines 476-718) has no traceability
-  input. No sale path applies a traceability premium or discount.
-- **Acceptance:** only one outlet - honey/co-op neighbour sale - reads
-  `chainAuditReport(state).traceable`
-  (`src/farmbench/engine/community.ts#neighbourSaleBlock`, lines 382-395). It
-  returns `TRACEABILITY_INCOMPLETE` with `enablingTool:'record_chain_audit'`.
-  Because of Probe D that outlet is permanently closed for honey.
-- **Lot-level acceptance:** untraceable residue-tested lots are refused at
-  livestock product sale; untraceable lots are refused at donation too, where
-  `sharedOutletLotBlock` defaults traceability to required.
-- **NAV:** `traceabilityCreditCents` is a signed NAV bucket
-  (`src/farmbench/engine/scoring.ts` lines 697-707, 923, 936-942) whose only
-  writer is the verification credit path (see 08-settlement-and-evidence).
-
-## How to fix
-
-- Decide one meaning for "traceable". If chain completeness is the meaning,
-  make `traceabilityComplete(lot)` consult the chain report (or carry a
-  persisted per-lot custody stamp written by `recordChainAudit`). If lot
-  lineage is the meaning, stop pointing refusals at `record_chain_audit`.
-- Scope `LIFECYCLE_CHAINS` duties to active domains (or to the chain that owns
-  the product being sold) inside `chainAuditReport`, so a crop-only farm is not
-  judged against dairy and apiary duties.
-- Give `waived` explicit semantics. Either it clears (count it with `complete`)
-  or it must never be described as a remedy.
-- Do not use a global all-enterprise predicate as a per-product sale gate;
-  expose a per-chain verdict (`chainTraceable(state, chainId)`).

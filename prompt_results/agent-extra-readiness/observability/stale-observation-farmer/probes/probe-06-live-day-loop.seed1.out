@@ -1,0 +1,137 @@
+{
+  "seed": "1",
+  "orderId": "IMG-F-001-0-1-1",
+  "orderCostCents": 90000,
+  "rows": [
+    {
+      "label": "day1 ordered",
+      "via": "order_imagery",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      },
+      "daysToExpiry": 14,
+      "fresh": true,
+      "staleCount": 0,
+      "expiringSoonCount": 0,
+      "alert": null,
+      "cashCents": 9910000
+    },
+    {
+      "label": "after advance_one_day",
+      "via": "advance_one_day",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "daysToExpiry": 13,
+      "fresh": true,
+      "staleCount": 0,
+      "expiringSoonCount": 0,
+      "alert": null,
+      "cashCents": 9769347
+    },
+    {
+      "label": "after end_phase wake 11",
+      "via": "end_phase",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 13,
+        "phase": "morning",
+        "ticks": 48
+      },
+      "daysToExpiry": 2,
+      "fresh": true,
+      "staleCount": 0,
+      "expiringSoonCount": 1,
+      "alert": {
+        "id": "imagery:IMG-F-001-0-1-1",
+        "kind": "event",
+        "message": "Imagery reading for F-001 expires in 2 day(s)",
+        "severity": "low",
+        "enablingTool": "order_imagery",
+        "daysToExpiry": 2
+      },
+      "cashCents": 9751384
+    },
+    {
+      "label": "after advance_one_day (day 14)",
+      "via": "advance_one_day",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 14,
+        "phase": "morning",
+        "ticks": 52
+      },
+      "daysToExpiry": 1,
+      "fresh": true,
+      "staleCount": 0,
+      "expiringSoonCount": 1,
+      "alert": {
+        "id": "imagery:IMG-F-001-0-1-1",
+        "kind": "event",
+        "message": "Imagery reading for F-001 expires in 1 day(s)",
+        "severity": "low",
+        "enablingTool": "order_imagery",
+        "daysToExpiry": 1
+      },
+      "cashCents": 9749768
+    },
+    {
+      "label": "after advance_one_day (day 15)",
+      "via": "advance_one_day",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 15,
+        "phase": "morning",
+        "ticks": 56
+      },
+      "daysToExpiry": 0,
+      "fresh": true,
+      "staleCount": 0,
+      "expiringSoonCount": 1,
+      "alert": {
+        "id": "imagery:IMG-F-001-0-1-1",
+        "kind": "event",
+        "message": "Imagery reading for F-001 expires in 0 day(s)",
+        "severity": "low",
+        "enablingTool": "order_imagery",
+        "daysToExpiry": 0
+      },
+      "cashCents": 9748154
+    },
+    {
+      "label": "after advance_one_day (day 16)",
+      "via": "advance_one_day",
+      "code": "OK",
+      "clock": {
+        "yearIndex": 0,
+        "day": 16,
+        "phase": "morning",
+        "ticks": 60
+      },
+      "daysToExpiry": -1,
+      "fresh": false,
+      "staleCount": 1,
+      "expiringSoonCount": 0,
+      "alert": {
+        "id": "imagery:IMG-F-001-0-1-1",
+        "kind": "event",
+        "message": "Imagery reading for F-001 is stale",
+        "severity": "medium",
+        "enablingTool": "order_imagery",
+        "daysToExpiry": -1
+      },
+      "cashCents": 9746542
+    }
+  ]
+}

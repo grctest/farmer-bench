@@ -1,41 +1,45 @@
 # Stage 3 — Critical load
 
-**Claim under test:** generator auto-transfer and fuel burn keep required chores alive on carried outage nights; a notice-only standby switch is a finding.
-**Verdict:** **Fully functional.** The `generator_auto_transfer` asset is classified `notice_only` in the automation-effect table, but that notice is **not** the whole effect: purchase installs real generator capacity and fuel, `powerAvailable` gates chore execution on the generator, and `advancePowerNight` burns fuel on each carried night. I explicitly tested the "notice-only standby switch" hypothesis and reject it as a finding at the current source.
+## Scope
+
+Generator auto-transfer and fuel burn keep required chores alive on carried outage nights; a notice-only standby switch is a finding.
+
+## Run parameters
+
+Seed `mex104-lien-2026`, ruleset `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed (`source-verified` only).
+
+## Gate outcomes
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | `buy_automation` (kind `generator_auto_transfer`), `refuel_generator` (`infrastructure.ts` order 59.99), `get_power_status` (order 80), `get_automation_status`, `buy_infrastructure` (kind `generator`), `service_automation`, `sell_automation`. |
+| Reachable | PASS | `buyAutomationAsset` creates the `generator_auto_transfer` asset and calls `installGenerator(..., 20 kW, 200 L)` → `autoTransfer: true`. `buy_infrastructure('generator')` registers kW + fuel with `grantAutoTransfer: false` (the switch stays its own asset). |
+| Executed | PASS | `powerAvailable` requires `generatorUsable` and `generatorKw × generatorInfrastructureFactor ≥ installedAutomationLoadKw`. `runNightAutomations` evaluates rules under that gate; `advancePowerNight` then decrements the outage and burns `generatorNightFuelLitres(kW, fuel)` per carried night, posting `utilities` debit / `cash` credit (`fuelDeliveryCostCents`) and wearing the switch one point/night. |
+| Effective | PASS | `automationLoadWithinBackup === powerAvailable`; a generator with enough kW/fuel keeps powered automation (irrigation, feeders, ventilation) running through carried outage nights; low fuel stops it and emits `OUTAGE_FUEL_EXHAUSTED` / `GENERATOR_LOW_RESERVE`. |
+| Standby switch is not notice-only in effect | PASS (with nuance) | `AUTOMATION_ASSET_EFFECTS.generator_auto_transfer = 'notice_only'` and `applyAutomationEffect` only returns a standby note, but capacity/fuel are installed at purchase (`installGenerator`) and consumed by `advancePowerNight`; `powerAvailable` reads the asset (`generatorUsable` / `generatorInfrastructureFactor`). The effect table entry is honest (the Night rule itself mutates nothing). |
+| Observable and recoverable | PARTIAL | `get_power_status` publishes `available`, `generatorKw`, `generatorFuelL`, `autoTransfer`, `installedSwitchConditionPct`, `lowReserveAlert`, `lastNightExecutions`; `get_automation_status.criticalLoads` publishes `powered`; alerts name `refuel_generator`. The `power_outage` incident's `start_generator` action does **not** restore power (MEX-07). |
+| Settled and durable | PASS | Fuel/kW/outage counters persist on the power seam; `assertPowerAvailabilityParity` checks the opt-in bucket; `sellAutomationAsset` rebuilds capacity from remaining sources. |
+| Repeatable and economical | PASS | `refuel_generator` refills to the published tank cap (yard diesel first, then bought delivery); `service_automation` restores switch condition; second outage after refuel works. |
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Public tool / exact schema | `buy_automation` (generator asset), `refuel_generator`, `get_power_status`, `report_grid_outage`; `GENERATOR_REGISTRATION_KW = 20`, `GENERATOR_REGISTRATION_FUEL_L = 100` (`power-system.ts:103-104`) | source-verified |
-| Registration / availability predicate | Automation/status tools are normal registry entries; no hidden prerequisite for the power seam | source-verified |
-| Handler | `buyAutomationAsset` → `installGenerator` (`automation-assets.ts:232-239`); `runNightAutomations` (`automation.ts:768-859`); `applyAutomationEffect` standby case (`automation-effects.ts:1035-1045`) | source-verified |
-| Engine mutation | `installGenerator` sets `generatorKw/fuelL/autoTransfer` (`power-system.ts:477-521`); `advancePowerNight` burns `generatorNightFuelLitres` and posts fuel cost (L361-434); `useAutomationAsset` wears condition one point/night (`automation-assets.ts:247-259`) | source-verified |
-| Scheduler / Night caller | `runNightAutomations` → `advancePowerNight` (`automation.ts:859`); `applyAutomationEffect` per executed asset (`automation.ts:836`) | source-verified |
-| Persisted state / invariants | `PowerState.generatorKw/generatorFuelL/autoTransfer/outageDaysRemaining`; `generatorInfrastructureFactor` derates a failed generator to 0 (`power-system.ts:125-136`); selling the asset clears capacity/fuel/switch (`automation-assets.ts:582-594`) | source-verified |
-| Observation / alert | `lowGeneratorReserveAlert` → `GENERATOR_LOW_RESERVE` (`power-system.ts:805-828`); `OUTAGE_FUEL_EXHAUSTED` with `enablingTool:'refuel_generator'` (L406-423); `pausedAutomationAssetsForState` (`automation-assets.ts:300-314`); standby notice `AUTOMATION_GENERATOR_READY` | source-verified |
-| Ledger / NAV | Fuel cost posts `utilities` debit / `cash` credit at `fuelDeliveryCostCents(litres)` (`power-system.ts:375-391`); opt-in NAV continuity bucket `derivePowerAvailabilityFactor` (L193-213) | source-verified |
+| Claim | Public tool | Registry & availability | Handler | Engine mutation | Night caller | Persisted state | Observation | Ledger / NAV | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Buy auto-transfer generator | `buy_automation` kind `generator_auto_transfer` | `automation-assets.ts` profile (`generationKw 20`, `fuelReserveL 200`, `capitalCents 2_800_000`) | `buyAutomationAsset` | creates asset + `installGenerator(purchased, 20, 200)` (autoTransfer true) | — | `automationAssets.assets`, `power` | `get_automation_status`, `get_power_status` | `equipment` debit / `cash` credit; `automationCapitalCents` NAV bucket | source-verified |
+| Register infra generator (no auto-transfer) | `buy_infrastructure` kind `generator` | `infrastructure.ts` | `addInfrastructureAsset` + `installGenerator(..., { grantAutoTransfer: false })` | `GENERATOR_REGISTRATION_KW=20`, `GENERATOR_REGISTRATION_FUEL_L=100`; `autoTransfer` stays prior/false | — | `infrastructure.assets`, `power` | `get_infrastructure_status` | structures debit / cash credit | source-verified |
+| Usable backup gate | — | — | — | `generatorUsable`: autoTransfer, kw>0, fuel>0, infra factor, and (populated seam) healthy switch or healthy infra generator | — | `power`, `automationAssets` | `get_power_status.available` | — | source-verified |
+| Load gate keeps chores alive | `set_automation` rule | `availability` | `runNightAutomations` | rule executes only when `powerAvailable && automationLoadWithinBackup`; otherwise records `power_unavailable` + `POWER_UNAVAILABLE` notice naming `refuel_generator` | `createSchedulerSystem` (Night) | `lastAutomationNight` | `get_automation_status.criticalLoads[].powered` | `AUTOMATION_EXECUTED` notice | source-verified |
+| Fuel burn on carried outage nights | — | — | — | `advancePowerNight`: `generatorNightFuelLitres`, `fuelDeliveryCostCents`, wear switch `-1` | `runNightAutomations` (every Night) | `generatorFuelL`, `outageNights`, `outageFuelUsedL`, `outageFuelCostCents`, `lastOutage` | `get_power_status.generatorFuelL`, `lowReserveAlert` | `utilities` debit / `cash` credit | source-verified |
+| Refuel recovery | `refuel_generator` | phase `M/A/E` | handler → tank cap, yard diesel first, buy shortfall | `generatorFuelL` raised, `applyPowerAvailabilityBucket` | — | `power.generatorFuelL`, inventory | `get_power_status` | inventory consume value + cash | source-verified |
+| Selling switch clears backup (edge) | `sell_automation` | — | `sellAutomationAsset` | `clearedPower.autoTransfer = transferKw + infraKw > 0`; removes the `automationAssets` seam when empty | — | `power`, seam removed | `get_power_status.autoTransfer` | equipment credit / cash debit | source-verified (MEX-06) |
+| Incident start_generator does not start it | `respond_to_incident` | `emergency-response.ts` | `respondToIncident` | `applyPlaybookAssetEffect` has no `power_outage` case | — | incident action list | `powerAvailable` unchanged | 1,800c `repairs` charge | source-verified (MEX-07) |
 
-## Complete trace (source-verified)
+## Stage findings
 
-1. **Exposed.** `buy_automation` lets the agent buy a `generator_auto_transfer` asset; the profile carries `generationKw`/`fuelReserveL` and `buyAutomationAsset` calls `installGenerator(purchased, profile.generationKw ?? 0, profile.fuelReserveL ?? 0)` (`automation-assets.ts:232-239`). The published registration constants are `GENERATOR_REGISTRATION_KW = 20` and `GENERATOR_REGISTRATION_FUEL_L = 100` (`power-system.ts:103-104`).
-2. **Reachable.** No hidden state: a fresh opening has no power seam, but buying the generator creates it. The asset is gated by enterprise scale in `scaleForAsset` (lat.md/machinery-labor.md), which is a declared, observable gate.
-3. **Executed.** For each automation asset the Night pass checks `!powerAvailable(next) || !automationLoadWithinBackup(next)` (`automation.ts:820`, `768`, `574`); if power is unavailable it records `power_unavailable` and a `POWER_UNAVAILABLE` notice naming `refuel_generator`/`buy_automation`, otherwise it executes the asset's real effect (`automation.ts:836`) and wears it one point. After rule evaluation, `advancePowerNight(next)` runs (`automation.ts:859`).
-4. **Effective.** `powerAvailable` (`power-system.ts:233-242`) returns true during an outage only when `generatorUsable(state)` and `generator.generatorKw × generatorInfrastructureFactor >= installedAutomationLoadKw`. With a serviced generator and fuel, automated chores (feed, milking, irrigation, etc.) keep executing on carried nights. `advancePowerNight` burns `generatorNightFuelLitres` (L347-354 = `ceil(min(burn,fuelL))`, at least 1 L; burn = `max(1, round(kW × 0.05 × 100)/100)` so 20 kW → 1 L/night) and posts the fuel cost (L370-391). With 100 L, a 3-day outage is covered with ample reserve.
-5. **Observable and recoverable.** `get_power_status` publishes `generatorKw`, `generatorFuelL`, `autoTransfer`, `installedSwitchConditionPct`, `lowReserveNights = 2`, `lowReserveAlert`, `available`, and the `lastAutomationNight.executions` log. `lowGeneratorReserveAlert` fires below two nights of fuel with `enablingTool:'refuel_generator'`; exhaustion emits `OUTAGE_FUEL_EXHAUSTED`. `pausedAutomationAssetsForState` names exactly which serviced loads are paused.
-6. **Settled and durable.** Each carried night burns and posts exactly once (`advancePowerNight` is called once per Night from `runNightAutomations`). The opt-in NAV bucket writes `availabilityFactor` only when `powerAvailabilityBucketEnabled(state.runConfig)` (`power-system.ts:217-230`), so the default path stays neutral.
-7. **Repeatable and economical.** Condition wears one point per executed night; `serviceAutomationAsset` restores it; selling the generator clears its capacity, fuel and switch (`automation-assets.ts:582-594`) so backup cannot outlive the asset. Technical repeatability is source-verified; fuel-cost economics is not re-probed.
+- **MEX-07 (Medium)**: the incident's `start_generator` action is cost-only; the agent is told an action mitigated the outage that in fact did not change power state.
+- **MEX-06 (Low)**: after selling the only `generator_auto_transfer` asset, `sellAutomationAsset` sets `autoTransfer: true` whenever an infrastructure `generator` remains and then removes the `automationAssets` seam, so `generatorUsable` treats a farm with no transfer-switch asset as auto-transfer capable. This is consistent with GAT-04's "healthy infrastructure generator supplies the same seam" intent, but conflicts with the registration contract (`grantAutoTransfer: false`) and the `lat.md` wording that selling the generator clears the transfer switch.
 
-## "Notice-only standby switch" hypothesis — tested and rejected
+## Outcome
 
-`AUTOMATION_ASSET_EFFECTS.generator_auto_transfer = 'notice_only'` (`automation-assets.ts:718`) and `applyAutomationEffect` returns only `AUTOMATION_GENERATOR_READY` ("this notice alone changes no state") (`automation-effects.ts:1035-1045`). A shallow read could call this a dead standby switch. It is not: the same asset's **purchase** installs capacity/fuel/auto-transfer (`automation-assets.ts:232-239`), `generatorUsable` consults its condition (`power-system.ts:150-156`), `powerAvailable` gates the Night chores, and `advancePowerNight` performs the fuel burn. The notice is supplementary disclosure of an indirect gate, exactly as lat.md/scheduler.md describes ("generator standby ... through existing inventory and herd seams rather than a notice alone"). **Not a finding at current source.**
+**Mostly functional** — purchase, capacity, load gate, nightly fuel burn, refuel and alerts work; the incident recovery action is misleading and a transfer-switch sale edge leaves auto-transfer reported true.
 
-## Resolved item confirmed at this stage (do not re-report)
-
-`advancePowerNight` lives in `power-system.ts` and is the single Night carry caller, invoked from `automation.ts:859` — the "shared power-system.ts Night carry" cross-lens fix is present (source-verified).
-
-## Gap at this stage
-
-**MEX-01 (Low)** — `generatorUsable` (`power-system.ts:137-157`) fails open when `assets === undefined` or when no `generator_auto_transfer` asset exists: it returns `true` at L149-152. A power state with `autoTransfer`, kW and fuel but no installed automatic-transfer asset is therefore treated as usable backup. The normal `buy_automation` path always installs the asset, so this is a latent helper/validation gap, not a default-path blocker. See `findings-and-fixes.md`.
-
-**Evidence class for all source claims above: source-verified.** No runtime claim is made.

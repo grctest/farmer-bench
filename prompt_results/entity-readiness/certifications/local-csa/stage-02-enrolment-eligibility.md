@@ -1,41 +1,43 @@
-# Stage 2 - Enrolment and eligibility
+# Stage 02 — Enrolment and eligibility
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. Verdict: **Partial**.
+**Verdict: Functional (source-verified).** `apply_certification` records a dated `local_csa` application, gates on state-derived crop evidence, charges the published 800c/acre fee once, and leaves state untouched on every rejection.
 
-## Question
+## Scope
 
-Does `apply_certification` record `local_csa` status, gated by state (acres, crops, history, prior enrolment), charging the published fee once, and posting nothing on rejection?
+`apply_certification` for `local_csa`: state gates (acres, crops, history, prior enrolment), fee posting, dated status, duplicate and rejection behaviour.
+
+## Trace
+
+| Step | Detail | Symbol — evidence |
+|---|---|---|
+| Exposure | `apply_certification`, order 75, domain `certification`, phase `M/A/E`; no availability predicate; one registration | `src/farmbench/tools/registry/certification.ts` (line 73) — source-verified |
+| Schema | props `certification`, `certificationId`, `certification_id`, `program`, `acres` (>0), `confirm`, `answers`, `notes`; `additionalProperties: false`; aliases `TOOL_ARG_ALIASES` mirror `certification_id → certificationId` | `tools/registry/certification.ts` lines 80–93; `tools/registry-types.ts#normalizeToolArgKeys` — source-verified |
+| Handler | `stringArgAny(certification, certificationId, certification_id, program)` → `definitionsFrom(context)`; unknown → `UNKNOWN_CERTIFICATION`; existing non-expired application for the same id → `ALREADY_ENROLLED` | `tools/registry/certification.ts` lines 103–141 — source-verified |
+| Acres | `numberArg(input, 'acres', totalAcres)`; rejects non-finite, ≤0, or > total field acres with `VALIDATION_ERROR` | same, lines 143–156 — source-verified |
+| Dated application | `createCertificationApplication` sets `startedAt = clock`, `certifiedAt = startedAt` for zero transition (local_csa), `status: 'certified'`; fee = round(800 × acres); id `CERT-<year>-<day>-<n>` | `engine/certifications.ts#createCertificationApplication` (line 946) — source-verified |
+| Reachability gate | `certificationUnreachableThisRun(local_csa) === false`, so no `CONFIRM_REQUIRED` | `engine/certifications.ts#certificationUnreachableThisRun` (line 187) — source-verified |
+| Practice gate | `certificationPracticeReady` for category `local`: `coveredCrops = local_csa.crop_ids`; requires `programs.baseAcres[crop] > 0`, a current `cropStand` on a covered crop, or a matching `fieldHistory` entry; else `FIELD_PRACTICE_INELIGIBLE` with reason | `engine/certifications.ts#certificationPracticeReady` (line 465) — source-verified |
+| Funds | `state.finance.cashCents < feeCents` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` | `tools/registry/certification.ts` lines 192–203 — source-verified |
+| Ledger | debit `marketing`, credit `cash` via `postLedgerEntry`; `finance.cashCents = accountBalanceCents(ledger, 'cash')` | same, lines 205–223 — source-verified |
+| Persisted state | `extendedSystems.certifications.applications` appends the application (records `[]`, `recordCount: 0`) | `state/compliance-state.ts#CertificationApplicationState` — source-verified |
+| Invariants | `assertCertifications` validates unique ids, status enum, acres > 0, safe-int fee, dated start, bounded records; called by `assertStateInvariants` (`state/invariants.ts`, line 217) on every tick | `state/invariants-extra.ts` (line 971) — source-verified |
+| Observation | `get_certifications` reports the application with `status`, `daysRemaining: 0`, `premiumPct: 12`, `recordCount: 0`, `expectedRecords: 1`, `recordsComplete: false`, `enablingTool: log_certification_record` | `tools/registry/certification.ts` lines 441–490 — source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact symbol | Result |
-|---|---|---|---|---|
-| 2.1 | `apply_certification` is registered once, phase `M/A/E`, domain `certification`, no availability predicate | source-verified | `src/farmbench/tools/registry/certification.ts#certificationToolEntries` (order 75) | holds |
-| 2.2 | Unknown program ids are refused before any state change | source-verified | handler `UNKNOWN_CERTIFICATION` branch | holds |
-| 2.3 | A second non-expired enrolment of the same program is refused | source-verified | handler `ALREADY_ENROLLED` branch over `certificationStatus(...) !== 'expired'` | holds (no re-charge) |
-| 2.4 | Acres default to total field acres and are bounded to `(0, totalAcres]` | source-verified | handler `numberArg(input,'acres',totalAcres)` + `VALIDATION_ERROR` branch | holds, but acres are not tied to eligible-crop acres (LCSA-13) |
-| 2.5 | Practice eligibility is state-derived, not caller answers: eligible crop acreage/stand/history, welfare, grazing or pollinator habitat | source-verified | `src/farmbench/engine/certifications.ts#certificationPracticeReady` | holds for `local_csa` via `baseAcres.corn = 20`; caller `answers` is never read |
-| 2.6 | A multi-year transition needs explicit `confirm: true` and is disclosed as unable to pay in-run | source-verified | handler `CONFIRM_REQUIRED` branch; `certificationUnreachableThisRun` | holds (`local_csa` never hits it: 0 transition years) |
-| 2.7 | The published fee is charged once: 800c × acres, debit `marketing`, credit `cash` | source-verified | handler `postLedgerEntry`; `createCertificationApplication` (`feeCents`) | holds (32,000c at 40 acres) |
-| 2.8 | Insufficient cash is refused with `enablingTool: borrow_operating_line` | source-verified | handler `INSUFFICIENT_FUNDS` branch | holds |
-| 2.9 | Dated status is recorded once (`startedAt`, precomputed `certifiedAt`, status `certified` for 0 transition) | source-verified | `createCertificationApplication`; `src/farmbench/engine/state/compliance-state.ts#CertificationApplicationState` | holds |
-| 2.10 | Every rejection returns the original state (nothing posted, no notice) | source-verified | all early returns return `state` | holds |
-| 2.11 | The persisted application passes the invariant hub | source-verified | `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` | holds |
+| Concern | Tool / action | Reachable predicate | Engine mutation | Persisted | Effect | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Enrol | `apply_certification {certification:"local_csa", acres}` | phase M/A/E, no tool predicate; state gate = eligible crop acreage | `createCertificationApplication` + `certificationPracticeReady` | `extendedSystems.certifications.applications[]` | immediate `certified` status | `certifications.ts#createCertificationApplication`; `#certificationPracticeReady` | source-verified |
+| Fee | same | cash ≥ fee | `postLedgerEntry` | ledger; `finance.cashCents` | `marketing` debit / `cash` credit 800 × acres | `tools/registry/certification.ts` lines 205–223 | source-verified |
+| Duplicate | same | any non-expired application for id | none | — | `ALREADY_ENROLLED` + existing applicationId | `tools/registry/certification.ts` lines 117–141 | source-verified |
+| Ineligible | same | no eligible crop evidence | none | — | `FIELD_PRACTICE_INELIGIBLE` with reason | `certifications.ts#certificationPracticeReady` | source-verified |
 
-## Full trace
+## Notes
 
-- **Public tool/action.** `apply_certification` → `certificationToolEntries[0].tool.invoke`.
-- **Schema.** Closed hand-written object: `certification`, `certificationId`, `certification_id`, `program`, `acres` (`exclusiveMinimum: 0`), `confirm` (boolean), `answers` (object), `notes` (string); `additionalProperties: false`. `answers` is declared but classified `unsupported` in `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS`, so dispatch rejects it (LCSA-11).
-- **Registration and availability predicate.** `TOOL_REGISTRY` entry only; `availableToolsForState` has no `available`/`prerequisite` gate for the certification domain, so it is callable in `M/A/E` on the opening farm.
-- **Handler.** `certification.ts` invoke: resolve id through `stringArgAny(certification, certificationId, certification_id, program)` → duplicate check → acres check → unreachable/confirm check → `certificationPracticeReady` → cash check → `postLedgerEntry`.
-- **Engine mutation.** `createCertificationApplication` builds `{id: CERT-<year>-<day>-<n>, certificationId, status: 'certified' (0 transition), startedAt: clock, certifiedAt: clock, acres, feeCents, recordCount: 0, records: []}`; the handler appends it to `extendedSystems.certifications.applications` and recomputes `finance.cashCents = accountBalanceCents(ledger,'cash')`.
-- **Scheduler/Night caller.** None for the tool itself. The certificate is later read by the Night audit (`src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`).
-- **Persisted state and invariants.** `extendedSystems.certifications.applications[]` inside `FarmState`; `assertCertifications` requires non-empty unique ids, known status, finite positive acres, safe-integer fee/recordCount, and valid `startedAt` day/ticks. It does **not** validate `certifiedAt`, `suspendedUntil*`, or reconcile `recordCount` with `records`.
-- **Observation/alert.** `salesView.credentials.certifications[]` and `get_certifications.certifications[]`; no enrolment alert.
-- **Ledger/NAV settlement.** Ledger: `marketing` debit / `cash` credit. NAV: `src/farmbench/engine/scoring.ts#collectRawSums` adds `+feeCents` for the now-certified application, offsetting the cash paid in the holding basis (LCSA-04).
+- `acres` is caller-chosen in `(0, totalAcres]`. For `local_csa` the same `acres` scales both the fee (800c/ac) and the annual premium cap (`acres × 200`), so choosing a tiny acreage cannot buy a large fee discount against an uncapped premium (the welfare-style CER-02 asymmetry does not apply here; the remaining cap defect is unit-blindness, recorded as CER-02 in stage 04).
+- A suspended `local_csa` application is not expired, so `apply_certification` returns `ALREADY_ENROLLED`; recovery is `reinstate_certification` (see stage 07).
+- No explicit enrolment deadline exists for `local_csa`; the constraint is the crop/record year.
 
-## Findings
+## Issues
 
-- **LCSA-13 (Low).** Enrolment and record bookkeeping are not reconciled: `recordCount` is documented as "Compliance records filed for the current crop year" but is cumulative; the invariant checks neither audit stamps nor `recordCount === records.length`; `apply_certification` accepts any acreage up to total farm acres even when almost none grows a covered crop.
-- **LCSA-11 (Low).** `answers` is advertised in the provider schema but rejected at dispatch, and `log_certification_record` requires evidence fields its schema does not mark required.
+None in this stage.

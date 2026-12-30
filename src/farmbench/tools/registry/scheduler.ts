@@ -12,7 +12,7 @@ import {
   herdWorkFor,
 } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { dayOrdinal } from '../../engine/machinery.ts';
+import { dayOrdinal, machineLaidUpForYear } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
@@ -38,6 +38,7 @@ import {
   clearResumeConditions,
   createResumeTelemetry,
   isPaused,
+  pausedKindForReason,
   predictedClearTick,
   recordPriorityOverride,
   recordResume,
@@ -63,6 +64,7 @@ import {
   type WorkOrderState,
   workOrderCoverageView,
 } from '../../engine/scheduler/work-orders.ts';
+import { soilTrafficabilityReason } from '../../engine/soil.ts';
 import {
   VERIFY_CHECK_KINDS,
   type VerifyCheckKind,
@@ -349,7 +351,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'start',
       phase: 'M/A/E',
       description:
-        'Create a proposed field work order. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory.',
+        'Create a proposed field work order. Operations include till (default), plant, fertilize, spray, harvest, and stone_pick. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory. stone_pick removes one stone-load class and requires an owned stone_picker machine; it is refused below the crop stone ceiling.',
       inputSchema: schemaWithExtraArgs('start_work_order', 'scheduler', {
         requiredAttachmentId: { type: 'string' },
         required_attachment_id: { type: 'string' },
@@ -430,6 +432,19 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                   action: 'cancel',
                   reason: decision.reason,
                   sunkCostCents: decision.sunkCostCents,
+                  ...(() => {
+                    const field = state.fields.find(
+                      (candidate) => candidate.id === paused.fieldId,
+                    );
+                    return field === undefined
+                      ? {}
+                      : {
+                          fieldId: field.id,
+                          soilTrafficBlock: soilTrafficabilityReason(
+                            field.soil,
+                          ),
+                        };
+                  })(),
                 },
               };
             }
@@ -444,8 +459,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        return activateOperationWorkOrder(
+        const requestedMachineId = stringArgAny(
+          input,
+          'machineId',
+          'machine_id',
+        );
+        const boundMachineId =
+          requestedMachineId.length > 0
+            ? requestedMachineId
+            : (paused?.machineId ??
+              state.workOrders.find((order) => order.id === workOrderId)
+                ?.machineId ??
+              '');
+        const activationState = machineUnlayStateForActivation(
           state,
+          boundMachineId,
+        );
+        return activateOperationWorkOrder(
+          activationState.state,
           args,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
           context?.catalog?.equipment
@@ -491,7 +522,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         }
         const paused = pauseWorkOrder(
           order,
-          'operator',
+          pausedKindForReason(reason),
           reason,
           state.clock.day,
           state.clock.yearIndex,
@@ -1411,6 +1442,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 action: 'cancel',
                 reason: decision.reason,
                 sunkCostCents: decision.sunkCostCents,
+                ...(() => {
+                  const field = state.fields.find(
+                    (candidate) => candidate.id === order.fieldId,
+                  );
+                  return field === undefined
+                    ? {}
+                    : {
+                        fieldId: field.id,
+                        soilTrafficBlock: soilTrafficabilityReason(field.soil),
+                      };
+                })(),
               },
             };
           }
@@ -1569,6 +1611,68 @@ function resumeContextFor(
       ...observedWorkWindow(state),
     },
     workWindow: workWindowGate(state, 'outdoor'),
+  };
+}
+
+/**
+ * Clears a winter lay-up stamp before an activation binds or resumes an order.
+ * Purpose: the activation path must not dead-end on MACHINE_LAID_UP when a
+ * machine already carries a lay-up stamp from a prior season or pause.
+ */
+function machineUnlayStateForActivation(
+  state: FarmState,
+  machineId: string,
+): { readonly state: FarmState; readonly unlaid: boolean } {
+  if (machineId.length === 0) return { state, unlaid: false };
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (
+    machine === undefined ||
+    !machineLaidUpForYear(machine, state.clock.yearIndex)
+  ) {
+    return { state, unlaid: false };
+  }
+  const {
+    laidUp: _laidUp,
+    layUpRequested: _layUpRequested,
+    layUpStructureId: _layUpStructureId,
+    layUpYearIndex: _layUpYearIndex,
+    layUpThroughYearIndex: _layUpThroughYearIndex,
+    layUpDay: _layUpDay,
+    sprayerLayUp: _sprayerLayUp,
+    ...unstored
+  } = machine;
+  void _laidUp;
+  void _layUpRequested;
+  void _layUpStructureId;
+  void _layUpYearIndex;
+  void _layUpThroughYearIndex;
+  void _layUpDay;
+  void _sprayerLayUp;
+  const machines = state.machinery.machines.map((candidate) =>
+    candidate.machineId === machineId ? unstored : candidate,
+  );
+  const noticeId = `NOTICE-AUTO-UNLAY-${state.clock.yearIndex}-${state.clock.day}-${machineId}`;
+  return {
+    state: {
+      ...state,
+      machinery: { machines },
+      notices: state.notices.some((notice) => notice.id === noticeId)
+        ? state.notices
+        : [
+            ...state.notices,
+            {
+              id: noticeId,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'MACHINE_UNLAID_UP',
+              message: `Machine ${machineId} was automatically unlaid for activation`,
+            },
+          ],
+    },
+    unlaid: true,
   };
 }
 

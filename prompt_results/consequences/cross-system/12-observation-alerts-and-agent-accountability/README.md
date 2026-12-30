@@ -1,54 +1,68 @@
-# Consequence audit 12 - observation, alerts and agent accountability
+# Consequence audit — observation, alerts and agent accountability
 
-## Scope
-
-Whether an agent can observe cause, severity, affected entities, progression, deadlines and enabling recovery actions before irreversible loss, and whether a hidden or worsening state passes through an observation/alert/tool-surface disclosure gap into an ignored warning and a liability or loss the agent could have avoided. Production, weather and valuation are traced only as coupling paths.
+Static source audit of `prompts/consequences/cross-system/12-observation-alerts-and-agent-accountability.md`, re-derived from the current `src/` and `lat.md/` tree on 2026-12-28. No test, lint, typecheck, `lat check`, full check, live provider or fixed-seed dispatcher probe was run.
 
 ## Run identity
 
-| Knob | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (primary); seeds `2` and `3` declared as repeats, not executed |
-| Ruleset | `realism_v1` (sole ruleset; source-verified in `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Observability | `full` primary; `noisy`, `delayed` and `missing` reasoned from `src/farmbench/runner/observability.ts` where truncation matters |
-| Livestock detail | recorded `herd` per the audit prompt default; note the engine's own default in this tree is `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`), so the two labels are recorded rather than reconciled by a run |
+| Seed | `1` (repeat seeds `2`, `3` not executed: source-only pass) |
+| Ruleset | Current working tree, 2026-12-28 (uncommitted snapshot; git metadata read-only) |
+| Opening scenario | Standard 365-day crop year, all active domains derived from state |
+| Observability / detail | `full` default; `noisy`, `delayed` and `missing` traced from source where truncation matters |
+| Livestock detail | `herd` |
 | Perturbation | `baseline` |
 | Difficulty | `standard` |
 | Stance | `pragmatist` |
-| Horizon | 365 days (730 days declared for long deadlines and legacy claims) |
+| Horizon | 365 days; 730 days considered for long deadlines / legacy claims |
+| Runtime probes | None performed (authorization not requested; prompt forbids probes unless explicitly authorized) |
 
-No runtime probe was authorized or performed, so the identity above is a declaration for replay, not an executed run.
+## Verdict
 
-## Evidence classes
+**Overall: Partially functional.**
 
-- **source-verified** - read directly in `src/farmbench/**` during this audit.
-- **committed-artifact** - stated by `lat.md/**`, `README.md` or `CHANGELOG.md`.
-- **historical** - prior `prompt_results/**` reports, used as leads only.
-- **runtime-probed** - none. No fixed-seed dispatcher probe, test, lint, typecheck, `lat check`, full check or live provider was run.
+- **Technical support: Partially functional.** The observation core, alert construction, enabling-tool validation, prompt slice, dispatcher refusal classification, result bounding, notice dedup and projection/settlement separation are all live and wired end to end. The chain still has accountability gaps on reduced observability, notice severity, the fail-closed strict validation helper, the frost-parity assertion, structured deadline fields on progressive alerts and the >25-critical-alert truncation floor.
+- **Economic result: Not verifiable.** No fixed-seed dispatcher probe was run. Source shows every sale/disposal gate reads persisted state and never an alert flag, and that projections are excluded from settlement, so no economic bypass was found in source; the economic statement remains unconfirmed at runtime.
 
-## Overall verdict: Partially functional
+## Evidence classes used
 
-The disclosure pipeline from `src/farmbench/engine/observe.ts#buildObservation` through `src/farmbench/providers/prompt.ts#buildDayPrompt` is coherent and bounded, and the sale/disposal gates are independent of whether a warning was shown. It is not fully functional because several named hardening paths are weaker than their documentation claims:
+- **source-verified** — read directly in the current `src/` tree, with the caller chain followed by hand.
+- **committed-artifact** — documentation/config claims that exist in the tree but are not themselves evidence of runtime behaviour.
+- **runtime-probed** — none in this pass (no probe authorized or executed).
+- **historical** — prior `prompt_results/` reports, used only as leads.
 
-- `src/farmbench/engine/tick.ts:110-115` runs the notice stable-id invariant only under `FARMBENCH_VALIDATE_SUMMARY=1` and against a synthetic `SUMMARY-<year>-<day>-<phase>` event key that no notice producer emits, so real suffixed notice twins are not checked (OBS-01).
-- `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` compares `frostHarvestGate(input)` with a recomputation from the identical input, a tautology that can never fail (OBS-02).
-- `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict` has no caller anywhere in the repository (OBS-03).
+## Technical findings summary
 
-No Critical or High finding was source-verified. Eleven findings (two Medium, nine Low) are documented in `findings-and-fixes.md`.
-
-## Technical-support result: Partially functional
-
-The core loop is sound: the registry installs its provider-visible names at module load (`src/farmbench/tools/registry.ts:973-975`), session boot asserts that install (`src/farmbench/runner/dispatcher.ts:415`), notice/alert/deadline hints resolve through one alias map (`src/farmbench/engine/enabling-tool-aliases.ts#resolveEnablingTool`), domain refusals keep stable codes instead of aborting (`src/farmbench/tools/tool-codes.ts#classifyToolError`, `#DOMAIN_REJECTION_CODES`), the prompt ranks alerts by severity and keeps a deadline floor (`src/farmbench/providers/prompt.ts#selectPromptAlerts`, `#truncatePromptToFloor`), and oversized results are bounded with a critical preview (`src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`). The gaps are in hardening and disclosure edges, not in the main path.
-
-## Economic result: Functional (source-derived)
-
-The warned-and-ignored path prices through the same persisted-truth gates as the warned-and-acted path. `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` is called by live livestock outlets (`src/farmbench/tools/livestock/registry-livestock.ts:2648`, `src/farmbench/tools/livestock/registry-livestock-sales.ts:419,1392`, `src/farmbench/tools/registry/markets.ts:1533`, `src/farmbench/tools/registry/animal-care.ts:1283`), `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` gates finished goods at every outlet (`src/farmbench/tools/registry/markets.ts:185,239`, `src/farmbench/tools/registry/markets-specialty.ts:963`, `src/farmbench/tools/registry/market-channels.ts:877`, `src/farmbench/engine/market-system.ts:1612`, `src/farmbench/engine/community.ts:429`), and `src/farmbench/engine/market-sale-paths.ts#refusedSaleDisposal` zeroes payable and attaches an integer-cent disposal at refusal. No alert path was found that suppresses reality or clears a gate; warnings change what the agent knows, not what the farm owes. This result is source-derived, not re-probed.
+| Id | Severity | Finding (source-verified unless noted) |
+|---|---|---|
+| F-01 | Medium | `missing` observability silently drops `alerts` and `deadlines` (20% per id) with no alert/deadline count published; only `noticesShown` is surfaced. |
+| F-02 | Medium | Notice path does not publish a severity: `noticeSeverity` is computed then discarded by the observation notice mapper, and the 100-notice cap ranks by pond-only priority plus recency, not severity. |
+| F-03 | Medium | `validateRegisteredToolReferenceStrict` (fail-closed `UNKNOWN_TOOL`/`EMPTY_REFERENCE`) has zero callers; live callers use `validateRegisteredToolReference`, which passes references through before `installRegisteredToolNames`. |
+| F-04 | Low | `assertFrostHarvestGateParity` still has zero production callers (`lat.md/weather.md` describes it as pinning parity). |
+| F-05 | Low | `truncatePromptToFloor` keeps only 8 critical alerts plus the trim-dropped set: with more than 25 critical alerts, critical alerts 9..25 vanish from the floor payload and from `droppedCriticalAlertIds`. |
+| F-06 | Low | `domainAlert` cannot carry `deadlineDay`; several window alerts (broiler heat window, colostrum, withdrawal, herd heat) have no structured deadline. |
+| F-07 | Low | `get_notices` returns raw `state.notices` without the observation's `enablingTool` mapping or severity. |
+| F-08 | Low | `observationDelta` drops the `observability` metadata block, so `get_observation({mode:'delta'})` at reduced observability loses the missing-record note. |
+| F-09 | Low | `truncatePromptToFloor`'s `deadlines` slice assumes `observation.deadlines` is sorted, but the forced-window row is appended after the sorted list and is the first row dropped from the floor. |
 
 ## Coverage caveats
 
-- Runtime behaviour was not executed; every verdict is source-derived or committed-artifact.
-- The four observability levels were reasoned from `src/farmbench/runner/observability.ts`, not run.
-- The dashboard and web-client surfaces (`lat.md/operator-dashboard.md`, `lat.md/web-client.md`) are presentation layers over the same protocol; they were read for completeness but are not settlement authorities.
-- Seed repeats and the 730-day horizon are declared in `verification.md` but not executed.
-- Where a `lat.md` claim could not be re-read in source within this audit, it is labelled committed-artifact rather than source-verified.
+- No runtime probes, seeds 2 and 3, or 730-day runs were executed; all progression, rollover and repeatability statements are source-derived.
+- Only observation/accountability was audited. Production, weather and valuation appear only where they couple to a warning path (e.g. the frost gate, sale gates, `computeNav`).
+- The 200-name tool slice and the 12,000-character prompt budget were analysed statically from constants and trim ordering; no real "busy day" prompt was constructed.
+
+## Files in this folder
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

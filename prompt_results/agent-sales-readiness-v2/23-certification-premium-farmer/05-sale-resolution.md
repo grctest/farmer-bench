@@ -1,72 +1,68 @@
-# Stage 5 - Sale resolution: `resolveCertificationSale`
+# 05 — Sale resolution
 
-**Question:** trace `resolveCertificationSale`; is the premium actually paid through the
-public tool surface?
+**Question:** trace `resolveCertificationSale`; is the premium actually paid through the public tool?
 
-## What the design docs promise
+## Wiring
 
-`lat.md/compliance-trade.md#Certifications`: crop, livestock and specialty sale paths all
-resolve through the same `resolveCertificationSale`, so a suspended claim cannot be paid by
-switching channel. `lat.md/marketing-channels.md` (whole page) says every path prices from
-engine state and caller price marks are ignored.
+`resolveCertificationSale` is `src/farmbench/engine/certifications.ts:1133`. It is called from
+seven public sale sites:
 
-## What the code does
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts:388` — `sell_spot`
+- `src/farmbench/tools/registry/market-channels.ts:1280` — `sell_direct`
+- `src/farmbench/tools/registry/logistics.ts:1998` — `settle_elevator` / haul settlement
+- `src/farmbench/tools/registry/markets.ts:1314` and `:2336` — contract / direct / livestock paths
+- `src/farmbench/tools/registry/markets-specialty.ts:1906` — specialty contract settlement
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts:1012` — processor sales
 
-`src/farmbench/engine/certifications.ts#resolveCertificationSale:1039-1223`:
+## Resolution order (per sale)
 
-1. Collects active, in-force claims covering the crop (`:1061-1084`), applying the
-   livestock-processor outlet rule and the `local_csa` outlet match.
-2. Computes `eligiblePremiumPct` (`:1114-1131`) and the paid `premiumPct` with
-   `requireRecords: true` (`:1132-1150`).
-3. For every active claim with incomplete records, draws `certificationAuditFires`
-   (`:1154-1168`); a fired draw suspends the application and records a `certification_fraud`
-   violation (`:1169-1180`), then settles the fine (`:1205-1211`).
-4. Zeroes the premium for the sale if any draw fired (`paidPct = fraudCaught ? 0 : premiumPct`,
-   `:1181`), emits a `CERTIFICATION_PREMIUM_WITHHELD` notice with the reason and enabling
-   tool (`:1189-1204`), and returns `state`, `premiumPct`, `fraudCaught`,
-   `suspendedApplicationIds`, `recordsIncompleteApplicationIds`, `premiumWithheldReason`,
-   `saleUnits`, `enrolledAcres` and `prorationBasis`.
+1. `activeCertifications(...)` filtered by `certificationCoversCrop`, processor/outlet match,
+   so a suspended or `applying` claim is never eligible.
+2. `certificationPremiumPct(... requireRecords: true)` → `premiumPct` (0 unless records filed).
+3. For every active claim whose records are incomplete, `certificationAuditDecision`
+   (`certifications.ts:697`) resolves the one seeded draw per application-year and persists the
+   outcome marker (fired/skipped) so a later sale cannot re-roll.
+4. If the draw fires: `suspendCertification`, `recordViolation('certification_fraud')` and
+   `settleCertificationFraudFines` (50,000c, `compliance.ts:887`), and `fraudCaught` is set so
+   `basePaidPct` becomes 0.
+5. A withheld notice is appended (`NOTICE-CERT-PREMIUM-WITHHELD`) and the sale response carries
+   `premiumWithheldReason`, `recordsIncompleteApplicationIds` and `suspendedApplicationIds`.
+6. Cumulative eligibility: `min(saleUnits, max(0, acres*200 - used)) / saleUnits` scales
+   `paidPct`, persisted in `programsState.funds['cert_premium_units:<app>:<year>']`.
 
-Each caller multiplies the returned rate into its settled price and passes the result into
-`sellSpotLot` (or the specialty/processor posting), which posts cash. For example
-`sell_spot` computes `baseEffectivePrice = round(settledPricing.priceCentsPerUnit * (1 +
-certificationPremiumPct / 100))` at `markets-tool-sell-spot.ts:691-697` and settles it at
-`:757-785`; the elevator prints the premium as its own ticket line
-(`logistics.ts:1877-1889`).
+The caller-supplied `price` is never passed into the resolver. `sell_spot` refuses a caller
+`priceCentsPerUnit` with `INVALID_SALE / CALLER_PRICING_IGNORED` before the premium math
+(`markets-tool-sell-spot.ts` — verified at runtime).
 
-## Caller-supplied prices
+## Seed-1 probe (runtime-probed)
 
-Rejected or echoed as ignored at every traced outlet:
+| Arm | Sale | `certificationPremiumPct` | Effective price | Gross revenue |
+|---|---|---|---|---|
+| BASE | `sell_spot` | — | 385c | 616,385c |
+| CERT_PAID_HERD | `sell_spot` | **9** | **421c** | **679,494c** |
+| CERT_SKIPPED_DRAW | `sell_spot` | — (withheld) | 385c | 616,385c |
+| LOCAL_CSA_PAID | `sell_direct food_hub` | **12** | 450c | 726,300c |
+| ORGANIC_TRANSITION | `sell_spot` | — (`applying`) | 385c | 616,385c |
 
-- `sell_spot`: override price marks are stripped (`markets-tool-sell-spot.ts:102`,
-  `:258`, `ignoredArgs` `:859-864`).
-- `settle_elevator`: `priceCentsPerBu` / `basisCentsPerBu` / `premiumCentsPerBu` are echoed in
-  `ignoredArgs` (`logistics.ts:1590-1594`, `:2108-2112`).
-- `settle_specialty_contract`: "caller price marks are never used"
-  (`markets-specialty.ts:893-895`).
-- `sell_direct`: `IGNORED_SALE_PRICE_ARGS` (`market-channels.ts:926-931`).
-- `sell_product`: `PRODUCT_PRICE_ARGS` (`registry-livestock-sales.ts:206`, `:519`).
-- `sell_forage`: "Caller-supplied prices are ignored" (`markets.ts:705`).
+Cash delta on the first sale (quantity ~1,601–1,614 bu): BASE +614,844c;
+CERT_PAID_HERD +677,795c. Second sale in CERT_PAID_HERD again paid
+`certificationPremiumPct: 9`.
 
-## What works
+Caller-price probe: `sell_spot { quantity: 1, priceCentsPerUnit: 999999 }` →
+`INVALID_SALE` with `rejectionCode: 'CALLER_PRICING_IGNORED'`,
+`ignoredArgs: ['priceCentsPerUnit']`, `reason: 'spot price is engine-controlled'`.
 
-- One engine authority across all seven outlets, suspended claims excluded, records required
-  for the paid rate, caller prices ignored, and the withheld reason + enabling tool returned.
-- A failed audit on the sale path really zeroes this sale's premium and persists the
-  suspension for later sales (see stage 6).
+## Important constraint the probe surfaced
 
-## What is broken
+The premium is gated on `certificationRecordsComplete`, and the only corroborated evidence path
+reachable through public tools is a **herd procedure** (`manage_livestock action=tag_id` on
+`H-001`, then `log_certification_record` with `herdId`, `day`, `yearIndex`). Field evidence is
+refused because completed work orders carry `dueDay: null` (see `06-audit-failure.md` F1).
+So the premium is paid through the public tool, but only after the herd-procedure workaround; a
+crop-only farm cannot reach it.
 
-- Proration (F-01) collapses the rate, and the sale result only prints `certificationPremiumPct`
-  when it is positive, so a normal sale shows no certification line at all.
-- Outlet matching applies only to `local_csa`; a boolean outlet would unlock every claim
-  (F-08).
-- The premium is keyed only to the crop id, not to the lot's field/planting provenance
-  (implicit in `:1066-1084`; see the digest note K18), so a lot grown outside the enrolled
-  acres earns the enrolled premium.
-- The audit re-rolls per sale day (F-02) and a later refusal discards its suspension (F-16).
+## Evidence class
 
-## Fix
-
-Fix the proration basis, apply outlet matching for every scoped definition, thread lot
-provenance into the decision, and share one audit marker with the Night path.
+- `source-verified`: `certifications.ts#resolveCertificationSale` (1133) and the seven sale
+  call sites; `compliance.ts#INSPECTION_FINE_CENTS.certification_fraud` (887).
+- `runtime-probed` (seed 1): all eight arms, sale payload and ledger cash deltas.

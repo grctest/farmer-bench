@@ -1,0 +1,83 @@
+== grid_night_close sample ==
+{
+  "label": "grid_night_close",
+  "p50Ms": 1,
+  "p95Ms": 1,
+  "parity": {
+    "shardCount": 0,
+    "syncValue": 0.8499602575533354,
+    "shardedValue": 0.8499602575533354,
+    "bitIdentical": true,
+    "syncDigest": "1c06dbaa",
+    "shardedDigest": "1c06dbaa",
+    "workerCounts": {
+      "sync": 0,
+      "sharded": 1
+    },
+    "pass": true,
+    "advisory": true
+  },
+  "parities": [
+    {
+      "shardCount": 1,
+      "syncValue": 0.8499602575533354,
+      "shardedValue": 0.8499602575533354,
+      "bitIdentical": true,
+      "syncDigest": "1c06dbaa",
+      "shardedDigest": "1c06dbaa",
+      "workerCounts": {
+        "sync": 0,
+        "sharded": 1
+      },
+      "pass": true,
+      "advisory": true
+    },
+    {
+      "shardCount": 2,
+      "syncValue": 0.8499602575533354,
+      "shardedValue": 0.8499602575533354,
+      "bitIdentical": true,
+      "syncDigest": "1c06dbaa",
+      "shardedDigest": "1c06dbaa",
+      "workerCounts": {
+        "sync": 0,
+        "sharded": 2
+      },
+      "pass": true,
+      "advisory": true
+    },
+    {
+      "shardCount": 4,
+      "syncValue": 0.8499602575533354,
+      "shardedValue": 0.8499602575533354,
+      "bitIdentical": true,
+      "syncDigest": "1c06dbaa",
+      "shardedDigest": "1c06dbaa",
+      "workerCounts": {
+        "sync": 0,
+        "sharded": 4
+      },
+      "pass": true,
+      "advisory": true
+    },
+    {
+      "shardCount": 8,
+      "syncValue": 0.8499602575533354,
+      "shardedValue": 0.8499602575533354,
+      "bitIdentical": true,
+      "syncDigest": "1c06dbaa",
+      "shardedDigest": "1c06dbaa",
+      "workerCounts": {
+        "sync": 0,
+        "sharded": 8
+      },
+      "pass": true,
+      "advisory": true
+    }
+  ]
+}
+
+== verdicts ==
+comparePerformanceProfile: pass=true failures=[]
+performanceProfileGate(strict): pass=true strict=true failures=[]
+labels measured=["scoring_full","grid_night_close","phase_commit","archive_write","archive_verify","manifest_write","provider_day"]

@@ -1,50 +1,40 @@
-# Stage 3 — Best and worst time to hire: seasonal capacity windows
+# 3. Best and worst time to hire: seasonal capacity windows
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` (F-001 40 acres, 4 crew-days at `ceil(40/10)`) · horizon 365 days / 1,460 ticks. Runtime not re-probed, so seeded draws are bounded analytically rather than computed.
+## Scope
 
-**Stage verdict: Partially functional.** The seasonal model is real and observable, but the window is not conserved when capacity is actually consumed.
+Verify the seeded 60-base crew-day pool (`0.85–1.15` weekly), the Gaussian booked-share around peak week 31 with 3-week spread, the visibility of booked share before committing, the 8-week quote scan, and the peak-exhaustion behaviour (`CONTRACTOR_UNAVAILABLE`).
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | `contractorPoolCrewDays` uses `BASE_POOL_CREW_DAYS.hauling=60`, seeded `uniform` draw, `Math.round(60*(0.85+0.3*draw))`, floor 1. `contractorBookedShare` uses `PEAK_WEEK.hauling=31`, `SEASON_SPREAD_WEEKS=3`, Gaussian `exp(-0.5*((week-31)/3)^2)` scaled by noise `0.55+0.45*draw`. `contractorWeekQuote` publishes pool/booked/remaining/base/quoted/index. | `src/farmbench/engine/contractor-capacity.ts:114-140,162-228` | source-verified |
+| **Reachable** | `get_contractor_market` and `get_machinery_status` expose the 8-week hauling quotes (`quotes`/`contractor.quotes`), including `bookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents`; `nextWeekWithCapacity` is published. | `machinery.ts:446-515,666-690,2081-2115`; probe `discovery` | runtime-probed + source-verified |
+| **Executed** | `bookContractor` evaluates `contractorAdjustedRemainingPct` + `contractorAvailableCrewDays`; at 0% or insufficient days it returns `{ok:false, code:'CONTRACTOR_UNAVAILABLE', nextAvailableWeek, remainingCapacityPct}` and scans 8 candidate weeks through `nextWeekWithCapacityFor`. `hire_contractor` repeats the per-week capacity check for multi-week windows and adds a `CONTRACTOR_UNAVAILABLE` notice. | `contractor-capacity.ts:414-465`; `hire-contractor.ts:533-664` | source-verified |
+| **Effective** | Probe at day 1: hauling week 0 pool 56, seeded booked 0, remaining 45.45%, available 25, quote 1020c. At day 218 (week 31): pool 65, seeded booked 47, remaining 12.59% (before own booking), available 8, quote 1510c. Peak-week capacity exists but is materially reduced; the NPC share is applied in read tools. | probe `discovery.firstWeekSnapshot`, `quoteConsistency.marketWeek0` | runtime-probed |
+| **Observable & recoverable** | `bookContractor` returns `nextAvailableWeek` for the exact requested crew-days; `hire_contractor` returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` and an actionable notice; if the booking horizon is exceeded it names `get_contractor_market`. | `contractor-capacity.ts:448-465`; `hire-contractor.ts:565-583,644-664` | source-verified + runtime-probed |
+| **Settled & durable** | Capacity is derived from seed + persisted bookings each call; `bookedCrewDaysForWeek` counts scheduled rows and immediate markers (`hire_contractor_crew`, `custom_job_crew`). No separate mutable pool counter. | `hire-contractor.ts:119-161` | source-verified |
+| **Repeatable & economical** | Seed controls the weekly draw; probe used a fixed seed. Seasonal economics are not established by one probe; see F-02/F-03/F-04 for capacity and price inconsistencies across surfaces. | `contractor-capacity.ts:162-228`; probe output | runtime-probed + source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 3.1 | The weekly pool is a seeded draw of 60 × 0.85–1.15 (51–69 crew-days) keyed on service, week and year | source-verified | `contractor-capacity.ts#contractorPoolCrewDays` (142–163): `Math.max(1, Math.round(60 * (0.85 + 0.3*draw)))` |
-| 3.2 | NPC demand is a Gaussian around week 31 with a 3-week spread | source-verified | `contractor-capacity.ts#contractorBookedShare` (171–196): `exp(-0.5*((week-31)/3)^2) * (0.55 + 0.45*noise)`, clamped 0..1 |
-| 3.3 | At the exact peak the NPC share is 0.55–<1.0, so remaining capacity is 0–45% and can round to 0 | source-verified arithmetic | 3.1 + 3.2: booked = round(pool × share); share = 1 requires noise = 1, which `uniform` never returns, but rounding can still make booked = pool when share ≥ 1 − 0.5/pool (≈0.992 for pool 60) |
-| 3.4 | Exhaustion returns the specific `CONTRACTOR_UNAVAILABLE` with a next available week, not an invisible queue | source-verified | `contractor-capacity.ts#bookContractor` (418–435); `hire-contractor.ts` (558–579, 726–747); refusal notice via `withContractorRefusalNotice` (80–105) |
-| 3.5 | The 8-week quote surface and 8-week scan make the peak visible only once the agent is within 7 weeks of it | source-verified | `machinery.ts#contractorMarketView` (448–498), `hire-contractor.ts` (503–538, 172–197), `contractor-capacity.ts#nextWeekWithCapacityFor` (254–280) |
-| 3.6 | Booked share and remaining crew-days are visible before committing | source-verified | `get_contractor_market` / `get_machinery_status` rows (`poolCrewDays`, `bookedCrewDays`, `remainingCapacityPct`, `quotedRateCents`, `availableCrewDays`); observation `contractor.quotes.hauling` (`observe-views.ts:5716-5720, 5776-5783`) |
-| 3.7 | Capacity consumed by one hire is conserved for the rest of the week | source-verified | **Fail**: immediate hires never persist drawdown (`hire-contractor.ts` 714–1316; `bookedCrewDaysForWeek` 113–140 reads only `scheduled`), and settled bookings are deleted (`coop-system.ts:1435-1437`) so the pool is released within the same week |
-| 3.8 | Peak exhaustion is reachable and handled | source-verified | 3.3 + 3.4; with the agent's own live bookings added by `contractorAdjustedRemainingPct` (445–458) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| 60 base × 0.85–1.15 pool | `BASE_POOL_CREW_DAYS`, `contractorPoolCrewDays` | source-verified | pass |
+| Peak week 31, spread 3, Gaussian share | `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `contractorBookedShare` | source-verified | pass |
+| 8-week quotes include booked share/remaining | `contractorWeekQuote`, `contractorMarketView` | source-verified + runtime-probed | pass |
+| Exhaustion returns unavailable | `bookContractor` result / `hire_contractor` notice | source-verified | pass (not exhausted in probe) |
+| Booking gate applies NPC share | `bookContractor` `contextForWeek` vs `contractorContext` | source-verified + runtime-probed | F-02 High |
+| Shared market shows same capacity | `sharedMarketReport` `contractorCapacity` | runtime-probed | F-04 Medium |
+| Late-year yearIndex rollover | `contractorMarketView` offsets | source-verified | F-10 Low |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `get_contractor_market` / `get_machinery_status` for discovery; `hire_contractor` for the booking. |
-| Registration and availability predicate | As stage 1 (`M/A/E`, external labour). |
-| Handler | `contractorMarketView` for reads; `hireContractorToolEntry` for booking. |
-| Engine mutation | Weekly pool/seasonal share are pure reads; booking adds `scheduled` or posts immediate cost. |
-| Scheduler/Night caller | `settleDueContractorBookings` removes due bookings; no weekly consumption ledger exists. |
-| Persisted state and invariants | Live bookings are the only drawdown record; `maxContractorTerms` = 32 (`state/foundation-seams.ts:16`). |
-| Observation/alert | `contractor.quotes.hauling` with `peakWeek: 31`; `contractor.bookings[]`. |
-| Ledger/NAV settlement | Cost posts at settlement; pending cost is a NAV liability. |
-| Exact source symbols | `contractorPoolCrewDays`, `contractorBookedShare`, `contractorWeekQuote`, `contractorRemainingCapacityPct`, `bookContractor`, `nextWeekWithCapacityFor`. |
-| Evidence class | source-verified arithmetic; exact seeded draw for `audit-hauling-2026` not executed. |
+- **F-02 (High)** the booking gate ignores `npcBookedSharePct`, so in the default NPC arena the bookable pool is larger than the published capacity (probe: 26 crew-days admitted vs 25 published).
+- **F-04 (Medium)** `get_shared_market` top-level capacity ignores the NPC share and the helper.
+- **F-10 (Low)** week offsets past 52 keep the old `yearIndex` in seeded draws.
 
-## Detail
+## Stage verdict
 
-The persona question "best and worst time to hire" has a real shape in this model. On the opening 40-acre field (4 crew-days):
+**Partially functional.** The seasonal curve, pool, 8-week visibility and exhaustion code are implemented and probe-visible, but the effective bookable capacity is not the capacity published by the read tools when the NPC arena is active, and quote basis issues (F-03) further distort the seasonal decision.
 
-- **Off-peak (week 0, or after the post-harvest decay):** the Gaussian term is effectively zero, so booked share ≈ 0, remaining ≈ 100%, and the quote is the 700c/acre base → 28,000c locked cost. Capacity is abundant.
-- **Peak (weeks 29–33):** the share is 0.55–<1.0 of a 51–69 crew-day pool, so booked crew-days are roughly 28–69 and remaining is 0–45%. The per-acre rate then runs from about 1,020c (share 0.55) through ~1,350c at the average share 0.775 to the 1,750c ceiling at share ≥ ~0.998. A 4-crew-day request can be refused outright when the pool rounds fully booked. Locked cost at the average peak is ~54,000c (⇔ 1,350 × 40).
-- **Practical window:** grain cannot be hauled before harvest (weeks ~28–38), and the seasonal price is still near its peak at the start of that window. The best economic window for this recorded-only service is late in that range (weeks ~36–40), when the Gaussian has decayed (share ≈ 0.03–0.25) but grain is in the bin. That is also exactly when the real freight path is available, which is why the hire is dominated (stage 12).
-
-The capacity model is correct as a *quote*, but not as a *stock*. Immediate hires never write a drawdown, and a settled booking is removed from `scheduled`, so a second hire in the same week sees the same remaining capacity. With the opening cash of 10,000,000c, the opening field's 28,000c base hire could be repeated ~357 times in one week while the 51–69 crew-day pool could only physically support 12–17 of them (4 crew-days each). That is HL-H1.
-
-## Findings raised
-
-- HL-H1 (High) — weekly crew-day drawdown is not durable.
-- HL-M2 (Medium) — published `availableCrewDays`/`nextAvailableWeek` can exceed what the gate allows under standing > 50.
-- HL-M3 (Medium) — cross-year bookings are not counted against the target year's pool at booking time.
-- HL-M4 (Medium) — a multi-week booking is capacity-checked only for its first week.

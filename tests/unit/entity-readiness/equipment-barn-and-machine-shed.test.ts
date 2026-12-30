@@ -369,7 +369,9 @@ describe('BMS-03 covered storage belongs to a shed', () => {
       withCash(
         {
           ...base(),
-          structures: base().structures.filter((s) => s.id !== 'machine_shed'),
+          structures: base().structures.filter(
+            (s) => s.capacityUnit !== 'sq_ft',
+          ),
         },
         100_000,
       ),
@@ -379,13 +381,41 @@ describe('BMS-03 covered storage belongs to a shed', () => {
     expect(missing.state.finance.cashCents).toBe(noShed.finance.cashCents);
     const failed = laidState(
       withCash(
-        withStructure(base(), 'machine_shed', { condition: 0 }),
+        {
+          ...base(),
+          structures: base().structures.map((s) =>
+            s.capacityUnit === 'sq_ft' ? { ...s, condition: 0 } : s,
+          ),
+        },
         100_000,
       ),
     );
     expect(invoke('lay_up_machine', failed, { machineId }).code).toBe(
       'SHED_FAILED',
     );
+  });
+
+  test('positive: a differently named sq_ft shed provides covered storage', () => {
+    const baseState = laidState(withCash(base(), 100_000));
+    const shed = baseState.structures.find(
+      (structure) => structure.id === 'machine_shed',
+    );
+    if (shed === undefined) throw new Error('missing machine shed');
+    const altShed = {
+      ...baseState,
+      structures: [
+        ...baseState.structures.filter(
+          (structure) => structure.capacityUnit !== 'sq_ft',
+        ),
+        { ...shed, id: 'west_shed' },
+      ],
+    };
+    const result = invoke('lay_up_machine', altShed, {
+      machineId,
+      structureId: 'west_shed',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['structureId']).toBe('west_shed');
   });
 });
 

@@ -1,221 +1,122 @@
-# Findings and fixes — The flower cooler (`flower_cooler`)
+# Findings and fixes — flower cooler
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive and negative regression scenario. All findings are **source-verified** from current `src/`; none was runtime-probed.
+Re-derived 2026-12-29 from current source only. All findings are `source-verified`; none is `runtime-probed`. Prior IDs (`F-C1`…`F-C6`, `FC-L1`, `FC-L2`) are cross-checked against today's tree and closed items are not restated.
 
-| ID | Severity | Status | Title |
+| ID | Severity | Status | Summary |
 |---|---|---|---|
-| FC3-COOLER-CODES-UNREGISTERED | Critical | Open | `COOLER_FULL` / `COOLING_REQUIRED` are unregistered result codes; dispatcher converts cooler refusals into `HARNESS_ERROR` |
-| FC3-UNHELD-BUNCH-SALE | High | Open | Florist sale paths settle unstored bunches; the direct sale gate only checks that some cooler exists |
-| FC3-FAILED-COOLER-NO-DECAY | High | Open | Nightly bunch decay ignores the linked asset's `failed` flag and never calls `failedStorageSpoilageFactor` |
-| FC3-COLD-STORE-FLAG-DEAD | High | Open | `coldStore` is never set on the cooler, so cold-store flood damage/protection factors are dead |
-| FC3-HOLD-FLOWERS-ALIAS | High | Open | Advertised `hold_flowers` enabling hint resolves to `hold_produce`, which rejects flower lots |
-| FC3-NAV-DOUBLE-COUNT | High | Open | `computeNav` prices the same cooler twice in `structures` (resale basis + registration basis) |
-| FC3-STALE-ASSET-AFTER-SALE | High | Open | `sell_structure` removes the structure but leaves its linked infrastructure asset in NAV |
-| FC3-FIXED-SETPOINTS | Medium | Open | Holding temperature/RH are engine-fixed with no agent correction action |
-| FC3-COST-ALWAYS | Medium | Open | Operating cost posts for an empty or failed cooler |
-| FC3-NO-PARTIAL-FILL | Medium | Open | An over-capacity lot is refused wholesale; no partial acceptance and no split tool |
-| FC3-OBSERVATION-GAP | Medium | Open | `buildObservation` has no consolidated cooler readout (load, setpoints, nights held, spoilage risk, condition, next tool) |
-| FC3-HINT-OVERRIDE | Medium | Open | `holdFlowers` overwrites the gate's `build_structure`/`repair_structure` enabling hint with `hold_flowers` |
-| FC3-TEMPLATE-DEAD | Low | Open | `flowerCoolerStructureTemplate` has no live caller; build duplicates its shape inline |
-| FC3-INVARIANT-GAP | Low | Open | Structure-level `bunchCapacity`/`holdingTempC`/`holdingRhPct` are not validated by the invariant hub |
-| FC3-BUILD-NO-PLACEMENT | Low | Open | Cooler build has no field placement / `infrastructureBlocksField` siting gate |
+| FC-H1 | High | open | A whole-field bunch lot exceeds cooler capacity; `hold_flowers` refuses the lot and there is no split |
+| FC-H2 | High | open | Unheld bunches decay on the chilled setpoint stamped at harvest |
+| FC-M1 | Medium | open | Holding setpoints are engine-fixed; no action can inspect/correct a warm hold |
+| FC-M2 | Medium | open | `COOLER_FULL` names `sell_product` as the enabling tool; that is not the florist outlet |
+| FC-M3 | Medium | open | Fixed cooler id blocks a second cooler; gate always resolves `coolers[0]` |
+| FC-L1 | Low | open | Daily operating cost posts for an empty or failed cooler |
+| FC-L2 | Low | open | Observation `failed`/`enablingTool` disagree with the cooling gate on asset-failed coolers |
+| FC-L3 | Low | open | Observation lacks nights-held and per-lot spoilage; `get_storage_status` omits cooler id |
 
-## Critical
+Closed since the earlier audit: F-C1/F-C2 (build reaches `buildFlowerCoolerStructure`; capacity gate live in `holdFlowers`), F-C3/F-C4 (`flowerLotCoolingGate` on every outlet; `postFlowerCoolerOperatingCost`), F-C5 (nightly `advanceStoredCropQuality` from live setpoints + `failedStorageSpoilageFactor`), F-C6 (economics remain unevidenced, tracked in 13).
 
-### FC3-COOLER-CODES-UNREGISTERED — cooler rejection codes are not registered
+---
 
-**Claim.** `holdFlowers`, `flowerCoolerCapacityGate`, `market-channels.ts#sell_direct` and `crop-completion.ts` emit `COOLER_FULL` and `COOLING_REQUIRED` (`infrastructure-assets.ts#COOLER_FULL_CODE`, `#COOLING_REQUIRED_CODE`). Neither literal is in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODE_LITERALS`, `DOMAIN_REJECTION_CODES`, the canonical error union, or `src/farmbench/core/errors.ts#ERROR_CODES`. `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line ~1575) rejects any result whose code fails `isKnownToolCode`, pushes a harness error via `pushHarnessError`, and returns `HARNESS_ERROR` with `harness: true`. A legitimate over-capacity or no-cooler refusal is therefore converted into an attempt-level harness fault, and `toolStatusForCode` cannot classify it as `rejected`.
+## FC-H1 — Whole-harvest bunch lot exceeds cooler capacity; no partial accept or split (High)
 
-**Evidence.** `src/farmbench/engine/infrastructure-assets.ts#COOLER_FULL_CODE,#COOLING_REQUIRED_CODE`; `src/farmbench/tools/registry/storage.ts#holdFlowers` (lines ~1793–1806); `src/farmbench/tools/registry/market-channels.ts` (line ~804); `src/farmbench/tools/tool-codes.ts` (grep `COOLER_FULL|COOLING_REQUIRED` → no match; only `COOLER_FAILURE`, `COOLER_UNAVAILABLE`); `src/farmbench/runner/dispatcher.ts` line ~1575.
+**Where.** `src/farmbench/tools/registry/storage.ts#holdFlowers` calls `flowerCoolerCapacityGate(state, lot.quantity, cooling.structureId)` with the **whole lot**; `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` rejects any request above `remainingBunches` with `COOLER_FULL` and returns no accepted slice. There is no lot-split action for bunch lots (`manage_storage` has no quantity on `hold_flowers`, `sell_direct` requires the lot to be held first via `flowerLotCoolingGate`).
 
-**Fix.** In `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODE_LITERALS` add `'COOLER_FULL'` and `'COOLING_REQUIRED'`; add both to `DOMAIN_REJECTION_CODES` so `toolStatusForCode` yields `rejected` and `classifyToolError` keeps `harness: false`. (Do not redirect to `COOLER_FAILURE`/`COOLER_UNAVAILABLE` — those are different literals and would erase the specific reason.)
+**Why it matters.** `cut_flowers` yield potential is `12_000 bunch/ac ÷ 4 cuts = 3_000 bunch/ac` (`src/farmbench/engine/crop-completion.ts` `yieldPotentialPerAcre = annualYieldPotentialPerAcre / expectedCutsPerYear`, catalog `yield_ceiling.quantity: 12000`), and opening fields are 40 ac (`src/farmbench/engine/scenario.ts`). A single cut therefore mints a lot an order of magnitude larger than `FLOWER_COOLER_BUILD_SPEC.capacityBunches = 2_400`. In normal play the bunch lot can never enter the cooler, no florist outlet will accept it (all outlets demand a held lot), and the only remaining exit is value-added processing or disposal — the cooler loop is dead for any field-sized cut.
+
+**Fix (exact).**
+1. In `src/farmbench/tools/registry/storage.ts#holdFlowers`, read an optional `quantity`/`bunches` argument (default `lot.quantity`), clamp it to `remainingBunches`, move that slice into a new lot id `${lot.id}-COOL` (carrying `storageStructureId` and the cooler setpoints), and leave the remainder in the source lot with a `remainingBunches` readout.
+2. In `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate`, return the accepted slice on a partial request instead of refusing, and keep `COOLER_FULL` only when `remainingBunches === 0`.
 
 **Regression scenarios.**
-- Positive: with a full cooler, `manage_storage action=hold_flowers` returns `code: 'COOLER_FULL'`, status `rejected`, `harness: false`, and `session.harnessErrors` stays empty.
-- Negative: with no cooler, `sell_direct` on a flower lot returns `COOLING_REQUIRED` with `enablingTool: 'build_structure'`, status `rejected`, and no harness fault is recorded.
+- Positive: a 3,000-bunch `florist_a` lot into an empty 2,400-bunch cooler yields a 2,400-bunch held lot plus a 600-bunch unheld sibling; selling 1,200 held bunches frees capacity and the sibling can then be held.
+- Negative: a full cooler (`heldBunches === capacityBunches`) refuses a new lot with `COOLER_FULL`, leaves `state.inventory` byte-identical, and names the sell outlet (see FC-M2).
 
-## High
+---
 
-### FC3-UNHELD-BUNCH-SALE — warm, unstored bunches can be sold
+## FC-H2 — Unheld bunches decay on the cooler setpoint stamped at harvest (High)
 
-**Claim.** `settleFloristDemand` (`flower-enterprise.ts#settleFloristDemand`, exposed by `tools/registry/diversification.ts#settle_florist_demand`) filters lots only by product, unit and positive quantity, resolves grade with `persistedFlowerSaleGrade`, and has **no** cooler gate. `tools/registry/market-channels.ts#sell_direct` (line ~799) calls `flowerCoolingGate(state)` with no `structureId`, so it checks only that *some* serviceable cooler exists, not that the lot was held in it. `flowerLotHoldingFailed` returns `false` for a lot with no `storageStructureId`, so an unstored lot keeps its harvest grade. A farmer who never builds a cooler can sell fresh bunches at florist-a through `settle_florist_demand`, and one who builds a cooler can sell unstored bunches through `sell_direct`.
+**Where.** `src/farmbench/engine/crop-completion.ts` stamps `holdingTempC: cooling.holdingTempC`, `holdingRhPct: cooling.holdingRhPct` on every harvested flower lot. `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` resolves `holdingMode` only when a linked cooler exists, then for an unheld lot spreads `quality.holdingTempC` / `quality.holdingRhPct` back into `advanceFlowerQuality`. `src/farmbench/engine/flower-quality.ts#flowerDecayParameters` treats any numeric `holdingTemperatureC` as `mode: 'cooler'`. Result: a lot that was **never** passed through `hold_flowers` (no `storageStructureId`) decays at 3.5 °C / 92.5 % (≈1.0 day of vase life per night) instead of the `NO_COOLER_TEMPERATURE_C = 24` / `NO_COOLER_RH_PCT = 55` curve (≈4.75 days per night).
 
-**Evidence.** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (lines ~511–539) and `#flowerLotHoldingFailed`; `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` (lines ~600–637); `src/farmbench/tools/registry/market-channels.ts` (line ~799–814).
+**Why it matters.** The written intent is that a warm/uncooled hold slides to b/c/cull within a night or two. Because the harvest gate already demands a serviceable cooler, the stamped setpoint leaks onto unheld lots and the enabling tool becomes cosmetic between harvest and hold. The sale gate still catches unstored lots, so this is hidden state, not a cash leak.
 
-**Fix.** In `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, reject a lot whose `storageStructureId` is absent or does not resolve to a serviceable bunch-capacity cooler (`flowerCoolingGate(state, lot.storageStructureId).ok === true`); emit `COOLING_REQUIRED` with `enablingTool: 'manage_storage action=hold_flowers'`. In `src/farmbench/tools/registry/market-channels.ts#sell_direct`, replace `flowerCoolingGate(state)` with `flowerCoolingGate(state, lot.storageStructureId)` plus a check that the lot's structure is a flower cooler, before grade acceptance.
-
-**Regression scenarios.**
-- Positive: a cut lot held in a serviceable cooler settles at its persisted florist grade through both outlets.
-- Negative: an unheld lot, or a lot stamped to a failed cooler, is refused with `COOLING_REQUIRED` and no cash/inventory movement even when another serviceable cooler exists.
-
-### FC3-FAILED-COOLER-NO-DECAY — failed cooler does not accelerate held-bunch decay
-
-**Claim.** `advanceStoredCropQuality` (`crop-quality.ts#advanceStoredCropQuality`, lines ~1296–1332) sets `holdingMode` from `linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT` and passes `spoilageFactor: flowerCoolerSpoilageFactor(linkedCooler)`, which reads **only** `structure.condition`. `failedStorageSpoilageFactor(state, structureId)` is never called for flower lots (its live consumers are `store_grain` and the grain Night shrink in `market-system.ts`); `flowerCoolingGate` correctly refuses *new* holding when `asset.failed === true`, but a lot already inside a cooler that fails via `inspectInfrastructureAsset`/`advanceInfrastructureNight` keeps `structure.condition = 100` and continues to decay at the cool rate (decayPerDay 1) instead of the warm/no-cooler rate (24 °C/55 % RH, decayPerDay ≈ 4.75). Grace at sale is only applied by `flowerLotHoldingFailed` in the lifecycle-demand path.
-
-**Evidence.** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` lines ~1302–1332; `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerSpoilageFactor` (line ~1190), `#failedStorageSpoilageFactor` (line ~1203), `#flowerCoolingGate` (line ~458); `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` / `#advanceInfrastructureNight` (they set `asset.failed` and reduce `asset.conditionPct`, not `structure.condition`).
-
-**Fix.** In `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, derive `holdingMode` from `flowerCoolingGate(state, lot.storageStructureId).ok` (cooler only when the linked asset is serviceable), and replace `flowerCoolerSpoilageFactor(linkedCooler)` with `failedStorageSpoilageFactor(state, lot.storageStructureId)`; pass `state` into the helper from `agronomy.ts#runNightSystems` (add the parameter to `advanceStoredCropQuality`'s signature).
+**Fix (exact).** In `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, set `holdingMode: 'no_cooler'` and omit `holdingTemperatureC`/`holdingRhPct` whenever `lot.storageStructureId === undefined`; do not read the stamped values for unheld lots. (Keep the existing warmer-than-setpoint path for a linked but failed cooler.)
 
 **Regression scenarios.**
-- Positive: a held florist-a lot in a cooler whose linked asset fails on night N loses grade to b/c/cull and quantity per the accelerated curve on nights N+1…, and sale settles at the decayed grade.
-- Negative: a held lot in a serviceable cool humid cooler decays at exactly today's rate (`decayPerDay = 1 × spoilageFactor 1`) and keeps florist-a over the same nights.
+- Positive: an unheld `florist_a` lot with a stamped 3.5 °C record and no `storageStructureId` drops to `florist_c`/`cull` after one night at the 24 °C curve; the same lot held in a healthy cooler keeps its vase life.
+- Negative: a lot held in a cooler whose linked asset is `failed: true` still uses the cooler structure's setpoints with the 1.25 spoilage factor (existing FC3-FAILED-COOLER-NO-DECAY test must remain green).
 
-### FC3-COLD-STORE-FLAG-DEAD — cold-store flood multipliers never reach the cooler
+---
 
-**Claim.** `COLD_STORE_FLOOD_DAMAGE_FACTOR` (0.5) and `COLD_STORE_FLOOD_PROTECTION_FACTOR` (0.5) are applied in `applyFloodAssetExposure` only when `structure.coldStore === true`. Neither `buildFlowerCoolerStructure` (structure literal at lines ~627–639) nor `flowerCoolerStructureTemplate` sets `coldStore`; `StructureState` only gains the field via a module augmentation in `infrastructure-assets.ts#declare module`. The cooler therefore takes the ordinary flood exposure and gets no cold-store protection benefit, contradicting the current implementation note that the factors "price and protect the cooler".
+## FC-M1 — No action can change or correct holding setpoints (Medium)
 
-**Evidence.** `src/farmbench/engine/infrastructure-assets.ts` lines ~131–132, ~1814–1826; grep `coldStore` across `src/farmbench` shows only declarations, UI reads and an unrelated `emergency-response.ts` literal, never the cooler builders.
+**Where.** `FLOWER_COOLER_BUILD_SPEC` (`src/farmbench/engine/infrastructure-assets.ts:399`) fixes `holdingTempC: 3.5`, `holdingRhPct: 92.5`. The only writer is `flowerCoolerStructureTemplate`; `holdFlowers` (`src/farmbench/tools/registry/storage.ts`) echoes caller `holdingTempC`/`holdingRhPct` in `ignoredArgs`, and `configure_root_store` gates on `isRootWeightUnit(lot.unit)`. No tool writes `StructureState.holdingTempC`.
 
-**Fix.** Set `coldStore: true` on the structure created in `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure` and returned by `src/farmbench/engine/scenario.ts#flowerCoolerStructureTemplate`; alternatively change the guard in `applyFloodAssetExposure` to detect `capacityUnit === FLOWER_SALE_UNIT && (bunchCapacity ?? 0) > 0` so it cannot drift from `flowerCoolerStructures`.
+**Why it matters.** The prompt requires the agent to "set and verify holding temperature and relative humidity" and to "correct a warmer-than-target hold". With engine-fixed setpoints a warm hold can never occur through the API, so the temperature/humidity curve and the "warm hold" gate cannot be exercised or distinguished from a healthy hold.
 
-**Regression scenarios.**
-- Positive: a built cooler exposed to a damaging flood takes half the ordinary structure condition loss, and a paid `protect_assets` stamp halves the remaining cold-store exposure.
-- Negative: an ordinary barn with the same flood severity still takes the full unmodified exposure.
-
-### FC3-HOLD-FLOWERS-ALIAS — enabling hint points to a tool that cannot hold bunches
-
-**Claim.** `ENABLING_TOOL_NAME_ALIASES` maps `hold_flowers → hold_produce`. `noticeEnablingTool`/`resolveEnablingTool` apply that map, so `FLOWER_COOLER_READOUT: 'hold_flowers'`, `flowerCoolerAlerts` (message "hold flowers with hold_produce"), `get_storage_status` and several sale refusals tell the agent to call `hold_produce`. `hold_produce` resolves `produceHoldingProfileForCrop` and rejects a flower lot with `NON_PRODUCE_CROP` because flowers are catalog class `ornamental`, not `produce`. The live route is `manage_storage action=hold_flowers` (`storage.ts#holdFlowers`), which is not a registered standalone tool name.
-
-**Evidence.** `src/farmbench/engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES` line ~5; `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` lines ~2675–2676 and `#NOTICE_TOOL_BY_CODE` line ~4525; `src/farmbench/tools/registry/observability.ts` lines ~358–393; `src/farmbench/tools/registry/storage.ts#holdProduce` lines ~3143–3150; `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop` lines ~717–724.
-
-**Fix.** Remove `hold_flowers: 'hold_produce'` from `src/farmbench/engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES` and replace every bare `hold_flowers` hint with the parsed reference `manage_storage action=hold_flowers` (validated by `enabling-tool-integrity.ts#parseToolReference`, regex `action[:=]`). Update `observe-alerts.ts#flowerCoolerAlerts`, `observability.ts#getStorageStatus`, `observe-views-slices.ts`, `market-channels.ts#sell_direct` and `diversification.ts#settle_florist_demand` to emit the corrected reference; keep `flowerEnterpriseObservation#enablingTools` as the model.
+**Fix (exact).** Add a `set_cooler_setpoint` action on `manage_storage` (`src/farmbench/tools/registry/storage.ts#storageToolEntries`) that writes `StructureState.holdingTempC`/`holdingRhPct` within the published ornamental band (e.g. 1–8 °C, 85–98 % RH), rejects out-of-band values non-destructively, and reuses `flowerCoolerOperatingCostCents` for the priced load.
 
 **Regression scenarios.**
-- Positive: every `hold_flowers`-derived hint passes `validateToolReference` against `providerVisibleTools()` and dispatching the hint's tool+action actually stamps a bunch lot into the cooler.
-- Negative: no observation, notice or tool result advertises a bare `hold_flowers`/`hold_produce` hint for a flower lot; `enablingToolCoverageReport` reports zero unresolved hints.
+- Positive: setting 12 °C raises `flowerCoolerOperatingCostCents`' energy leg and makes the next Night pass lose vase life at the warm rate; setting back to 3.5 °C restores preservation.
+- Negative: a setpoint outside the published band is refused with a `VALIDATION_ERROR` and leaves the structure unchanged.
 
-### FC3-NAV-DOUBLE-COUNT — one cooler priced twice in the structures NAV bucket
+---
 
-**Claim.** `buildFlowerCoolerStructure` creates both a `StructureState` with `fullResaleValueCents = 500_000` and a linked infrastructure asset whose registration cost is `FLOWER_COOLER_CAPITAL_CENTS = 400_000`. `computeNav` sums `structureNavBasisCents(structure)` (the 500,000c full-resale basis) **plus** `infrastructureAssetNavValueCents(state)` (400,000c × condition, less failure write-down) into `sums.structures`, and that bucket is a NAV asset. Building one cooler therefore adds 900,000c of structure value for 400,000c of cash. `computeDetailedNav` delegates to `computeNav`, so the same double count appears in the breakdown. `lat.md/scoring.md` states the audit buckets "stay outside the NAV sums because their value is already inside structures or obligations", which the current code does not do.
+## FC-M2 — `COOLER_FULL` names `sell_product` as the enabling tool (Medium)
 
-**Evidence.** `src/farmbench/engine/scoring.ts#computeNav` lines ~788–796 and `#structureNavBasisCents` lines ~431–437; `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` lines ~27–39; `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents` line ~76; `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure` lines ~617–639.
+**Where.** `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` returns `enablingTool: 'sell_product'` on the over-capacity branch, and the full-cooler alert in `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` (line 3038) tells the agent to "sell with sell_product before cutting more". On a flower-only farm `sell_product` is a `LIVESTOCK_ONLY_TOOLS` member (`src/farmbench/tools/registry.ts#LIVESTOCK_ONLY_TOOLS` / `availableToolsForState`) and is **not** admitted; the reachable flower outlets are `settle_florist_demand` and `sell_direct` (`florist_direct` / `flower_cull`). `noticeEnablingTool` only validates registry presence, so the phantom id passes through to a text-only agent.
 
-**Fix.** In `src/farmbench/engine/scoring.ts#computeNav`, exclude an infrastructure asset from `infrastructureAssetNavValueCents` when its id matches a structure's `infrastructureAssetId` already priced in `sums.structures` (or, symmetrically, skip `structureNavBasisCents` for such structures); keep the `infrastructureAssetNavCents` field as an audit-only sub-bucket outside the total. Apply the same rule to grain bins/silos so opening NAV stays consistent.
-
-**Regression scenarios.**
-- Positive: opening state plus one built cooler increases `computeNav(...).structures` by exactly the condition-scaled 500,000c resale basis (and `reconcileNavBreakdown` still sums).
-- Negative: after `sell_structure`, neither the structure nor its linked asset contributes to `structures`, and the forced basis applies exactly one haircut.
-
-### FC3-STALE-ASSET-AFTER-SALE — disposal leaves the linked infrastructure asset behind
-
-**Claim.** `sell_structure` removes the structure from `state.structures` and clears `housingId`/`layUpStructureId`/protected seams, but never removes `structure.infrastructureAssetId` from `state.extendedSystems.infrastructure.assets`. After selling the flower cooler, `flower_cooler_asset` remains failed/serviceable state, keeps contributing its registration basis to `computeNav`, keeps appearing in `get_infrastructure_status`, and can still emit failure/due notices. `assertStateInvariants` does not reject a structure-less infrastructure asset.
-
-**Evidence.** `src/farmbench/tools/registry/structures.ts#sell_structure` handler lines ~307–338; `src/farmbench/engine/infrastructure-assets.ts#infrastructureAssetNavValueCents` path via `scoring-nav-helpers.ts`; `src/farmbench/engine/state/invariants.ts#assertInfrastructureState` lines ~3021–3090.
-
-**Fix.** In `src/farmbench/tools/registry/structures.ts#sell_structure`, build the returned `extendedSystems.infrastructure.assets` by filtering out `structure.infrastructureAssetId ?? structure.id` alongside the structure removal; also clear any lot's `storageStructureId` pointing at the sold structure if the `structureInUse` guard is ever relaxed. In `assertInfrastructureState`, reject or flag an asset whose `id` equals a sold structure's former linked id only if a reverse index is persisted (optional hardening).
+**Fix (exact).** Return `'settle_florist_demand'` (or an `enablingTools: ['settle_florist_demand', 'sell_direct']` array) from the `COOLER_FULL` payload in `#flowerCoolerCapacityGate`, and change the `flowerCoolerAlerts` full-cooler message to name the same outlet.
 
 **Regression scenarios.**
-- Positive: selling the cooler removes both the structure and `flower_cooler_asset`, NAV structures drops by exactly one basis, cash increases by the condition-scaled net proceeds, and `flowerCoolingGate` returns `COOLING_REQUIRED` with `build_structure`.
-- Negative: a sale rejected by `structureInUse` (bunches still inside) leaves both structure and asset unchanged.
+- Positive: on the standard opening state after building the cooler and filling a lot, the `COOLER_FULL` response's tool name is present in `availableToolsForState(state, 'morning')`.
+- Negative: the same payload must not name a tool hidden by the livestock gate on a flower-only farm.
 
-## Medium
+---
 
-### FC3-FIXED-SETPOINTS — no agent-controlled holding correction (carried FC-L2)
+## FC-M3 — One hard-coded cooler id; gate always picks `coolers[0]` (Medium)
 
-**Claim.** `FLOWER_COOLER_BUILD_SPEC` fixes `holdingTempC = 3.5`, `holdingRhPct = 92.5`; `holdFlowers` copies these onto the lot and explicitly lists caller `holdingTempC`, `temperatureC`, `holdingRhPct`, `relativeHumidityPct` as `ignoredArgs`. There is no tool to warm or tighten the hold, so the agent cannot trade energy cost against grade preservation or correct a warmer-than-target store. This upgrades the prior Low to Medium because the cold-chain decision is the core persona decision.
+**Where.** `src/farmbench/tools/registry/structures.ts#structuresToolEntries` (`build_structure`) sets `structureId = FLOWER_COOLER_BUILD_SPEC.id` unconditionally; a second call returns `DUPLICATE_STRUCTURE`. `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate(state, structureId?)` picks `coolers[0]` when no id is passed, and `holdFlowers` calls it with no id. A merged save with two coolers would always use the first.
 
-**Evidence.** `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` line ~370, `#flowerCoolingGate` lines ~472–480; `src/farmbench/tools/registry/storage.ts#holdFlowers` lines ~1812–1821.
+**Why it matters.** Combined with FC-H1, a farmer has no way to expand cold capacity (cannot build a second cooler, cannot split a lot), so the capacity mismatch is unfixable in-game.
 
-**Fix.** Add a bounded `set_cooler_hold` action to `src/farmbench/tools/registry/storage.ts#storageToolEntries` that validates temperature in the published 2–5 °C band and RH 85–95 %, writes `StructureState.holdingTempC/holdingRhPct`, and is reflected by `flowerCoolerOperatingCostCents`; keep caller values out of `holdFlowers`.
-
-**Regression scenarios.**
-- Positive: a permitted setpoint change moves nightly decay and the next energy debit in the published direction.
-- Negative: an out-of-band setpoint is refused with `VALIDATION_ERROR` and today's decay/cost are unchanged.
-
-### FC3-COST-ALWAYS — energy/handling posted for an empty or failed cooler (carried FC-L1)
-
-**Claim.** `postFlowerCoolerOperatingCost` iterates every `flowerCoolerStructures(state)` and posts one once-keyed energy/handling debit per day; it never checks load or `flowerCoolingGate` serviceability. At the default setpoints that is 1,485c + 225c = 1,710c every night (≈ 623,150c per year) even with zero bunches or a failed asset.
-
-**Evidence.** `src/farmbench/engine/infrastructure-assets.ts#postFlowerCoolerOperatingCost` lines ~683–717, `#flowerCoolerOperatingCostCents` lines ~644–673; live caller `src/farmbench/engine/market-system.ts` line ~551.
-
-**Fix.** In `src/farmbench/engine/infrastructure-assets.ts#postFlowerCoolerOperatingCost`, post the full energy/handling amount only when `flowerCoolerLoadBunches(state, structure.id) > 0 && flowerCoolingGate(state, structure.id).ok`; otherwise post a published standby energy amount (or nothing for a failed asset), keeping the once key unchanged.
+**Fix (exact).** Accept an optional `structureId` on `build_structure` for `flower_cooler` (allocate a free `${FLOWER_COOLER_BUILD_SPEC.id}-${n}` id) and have `flowerCoolingGate` choose the cooler with the most `remainingBunches` when `structureId` is omitted.
 
 **Regression scenarios.**
-- Positive: a loaded, serviceable cooler posts exactly today's 1,710c/day.
-- Negative: an empty or failed cooler posts only the disclosed standby amount, and a second Night call with the same once key posts nothing twice.
+- Positive: two coolers build, the second call is `OK`, and `hold_flowers` fills the cooler with the most headroom.
+- Negative: an explicit `structureId` naming a non-existent cooler still returns `COOLING_REQUIRED` with `build_structure`.
 
-### FC3-NO-PARTIAL-FILL — no partial capacity acceptance
+---
 
-**Claim.** `flowerCoolerCapacityGate` refuses when `requestedBunches > remainingBunches` and returns `COOLER_FULL` with `remainingBunches`; `holdFlowers` does not split the lot. No `split`/`split_lot` action exists in `storageToolEntries`. A partially full cooler with 100 bunches free therefore cannot accept a 500-bunch lot at all, and the agent has no public tool to divide it.
+## FC-L1 — Operating cost posts for an empty or failed cooler (Low)
 
-**Evidence.** `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` lines ~519–539; `src/farmbench/tools/registry/storage.ts#holdFlowers` lines ~1800–1806; grep for `split` in `storage.ts` → no match.
+**Where.** `src/farmbench/engine/infrastructure-assets.ts#postFlowerCoolerOperatingCost` (called nightly from `src/farmbench/engine/market-system.ts:572`) iterates every `flowerCoolerStructures` with no load or serviceability guard. An empty cooler or one whose linked asset is `failed` still debits `utilities` + `storage` against `cash`.
 
-**Fix.** In `flowerCoolerCapacityGate`, return `acceptedBunches: Math.min(requestedBunches, remainingBunches)` and an `overflowBunches` field with `code: 'PARTIAL_FILL'` (register the code per FC3-COOLER-CODES-UNREGISTERED); in `holdFlowers`, hold `acceptedBunches` and leave the remainder on the source lot, reporting both ids.
-
-**Regression scenarios.**
-- Positive: a 500-bunch lot with 100 free places 100 bunches in the cooler and leaves 400 on the source lot, with `PARTIAL_FILL` and both quantities disclosed.
-- Negative: a full cooler accepts zero bunches and returns `COOLER_FULL` non-destructively.
-
-### FC3-OBSERVATION-GAP — no consolidated cooler readout in `buildObservation`
-
-**Claim.** `buildObservation` exposes flower economics (`flowerEnterprise`) and generic alerts, and `flowerCoolerAlerts` only emits failed/full alerts; `get_storage_status#flowerLots` publishes lot-level grade/vase life/holding temp/RH. No surface reports one cooler's current load vs capacity, setpoints, nights held, spoilage factor and structure condition together with the next enabling tool, as the prompt requires.
-
-**Evidence.** `src/farmbench/engine/observe.ts#buildObservation` (grep `cooler` → only an unrelated postharvest `coolerWorking` field); `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` lines ~2666–2705; `src/farmbench/tools/registry/observability.ts` lines ~342–394.
-
-**Fix.** Add a `flowerCooler` view with `basis: 'persisted-state'`, `settlementInput: true`, fields `{structureId, assetId, conditionPct, failed, capacityBunches, heldBunches, remainingBunches, holdingTempC, holdingRhPct, nightsHeld, spoilageFactor, enablingTool}` to `src/farmbench/engine/observe.ts#buildObservation`, sourced from `flowerCoolerStructures`, `flowerCoolerLoadBunches`, `flowerCoolerCapacityGate` and `flowerCoolerSpoilageFactor`; publish it whenever a cooler exists.
+**Fix (exact).** Skip (or scale by `structureProvidesService(structure.condition)` and `flowerCoolerLoadBunches(state, structure.id) > 0`) inside `#postFlowerCoolerOperatingCost`; keep the once-key semantics.
 
 **Regression scenarios.**
-- Positive: after building and loading a cooler, one observation row shows every field above and names `manage_storage action=hold_flowers` (or `sell_direct` when full).
-- Negative: with no cooler, the view is absent and `COOLING_REQUIRED` alert names `build_structure`.
+- Positive: a newly built, empty cooler posts zero energy/handling for the night; holding 10 bunches posts the setpoint-derived cost once.
+- Negative: a second call on the same day must be a no-op (existing once-key test must remain green).
 
-### FC3-HINT-OVERRIDE — `holdFlowers` hides the gate's next step
+---
 
-**Claim.** `flowerCoolingGate` returns a precise `enablingTool` (`build_structure` when none exists, `repair_structure` when unserviceable), but `holdFlowers` spreads `cooling.data` and then overwrites `enablingTool: 'hold_flowers'`. An agent refused for "no flower cooler" is told to hold flowers instead of building one; `flowerCoolerCapacityGate`'s over-capacity hint `sell_product` is similarly off-route (bunches should go through a florist outlet, and partial fill/overflow is not offered).
+## FC-L2 — Observation `failed`/`enablingTool` disagree with the gate on asset-failed coolers (Low)
 
-**Evidence.** `src/farmbench/tools/registry/storage.ts#holdFlowers` line ~1797; `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` lines ~444–470, `#flowerCoolerCapacityGate` lines ~526–538.
+**Where.** `src/farmbench/engine/observe.ts` (`flowerCooler` view) computes `failed = structure.condition <= STRUCTURE_FAILED_CONDITION_PCT` and `enablingTool = failed ? 'repair_structure' : 'manage_storage'`. `flowerCoolingGate` also fails when the linked infrastructure asset is `failed`. An inspection-failed cooler at condition 30 therefore reads `failed: false` in the observation while `hold_flowers` returns `COOLING_REQUIRED` with `repair_structure`.
 
-**Fix.** In `src/farmbench/tools/registry/storage.ts#holdFlowers`, remove the trailing `enablingTool: 'hold_flowers'` override so the gate's hint survives; in `flowerCoolerCapacityGate`, set the over-capacity hint to `manage_storage action=hold_flowers` plus the disclosed `remainingBunches`.
-
-**Regression scenarios.**
-- Positive: no-cooler refusal names `build_structure`; failed-cooler refusal names `repair_structure`.
-- Negative: a non-ornamental lot still returns `NON_ORNAMENTAL_LOT` with `enablingTool: 'hold_flowers'` (the correct hint for a valid lot), unchanged.
-
-## Low
-
-### FC3-TEMPLATE-DEAD — unused template duplicates the build shape
-
-**Claim.** `src/farmbench/engine/scenario.ts#flowerCoolerStructureTemplate` is exported but has zero live callers; `buildFlowerCoolerStructure` re-creates the same structure object inline. The two can drift (e.g., a future `coldStore: true` added to one only).
-
-**Evidence.** grep `flowerCoolerStructureTemplate` across `src/` → only its definition; `infrastructure-assets.ts#buildFlowerCoolerStructure` lines ~623–640.
-
-**Fix.** In `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure`, call `flowerCoolerStructureTemplate(id)` from `scenario.ts` and spread it into the appended structure; add a parity assertion in `assertInfrastructureState` on the fixed spec.
+**Fix (exact).** Reuse `flowerCoolingGate(state, structure.id)` in `buildObservation` for both `failed` and `enablingTool`, and use `failedStorageSpoilageFactor(state, structure.id)` for the published `spoilageFactor`.
 
 **Regression scenarios.**
-- Positive: building a cooler produces a structure byte-equal to the template for the same id.
-- Negative: a template edit changes the built structure without touching the builder.
+- Positive: an asset-failed cooler at condition 30 reports `failed: true`, `enablingTool: 'repair_structure'` and `spoilageFactor: 1.25`.
+- Negative: a healthy cooler with no failed asset still reports `failed: false` and `enablingTool: 'manage_storage'`.
 
-### FC3-INVARIANT-GAP — structure setpoint/capacity fields are not validated
+---
 
-**Claim.** `assertStorageAssignments` checks lot-unit/structure-unit compatibility and `structure.capacity` occupancy, but never validates `bunchCapacity`, `holdingTempC` or `holdingRhPct` on `StructureState`. Lot-level `storageQuality` setpoints are bounded in `invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState`; the structure-level copies are not.
+## FC-L3 — Observation omits nights-held and per-lot spoilage (Low)
 
-**Evidence.** `src/farmbench/engine/state/invariants.ts#assertStorageAssignments` lines ~809–901; `src/farmbench/engine/state/storage-state.ts#StructureState` lines ~33–36; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` lines ~200–207.
+**Where.** `src/farmbench/engine/observe.ts` `flowerCooler` view reports held/remaining bunches, condition, setpoints and `spoilageFactor` but no `nightsHeld`; `src/farmbench/tools/registry/observability.ts` `get_storage_status` `flowerLots` rows carry grade, vase life and setpoints but no `storageStructureId` and no nights held.
 
-**Fix.** In `src/farmbench/engine/state/invariants.ts#assertStorageAssignments`, for structures with `capacityUnit === 'bunch'` require `bunchCapacity` to be a positive finite integer equal to `capacity`, and require `holdingTempC` finite in `-30..50` and `holdingRhPct` finite in `0..100` when present.
-
-**Regression scenarios.**
-- Positive: a built cooler with 2,400 bunches, 3.5 °C and 92.5 % RH passes the hub.
-- Negative: a forged structure with `bunchCapacity: 0` or `holdingTempC: NaN` is rejected with a subsystem-specific `TypeError` at the phase boundary.
-
-### FC3-BUILD-NO-PLACEMENT — no siting gate for the cooler
-
-**Claim.** `build_structure` for `flower_cooler` takes only a fixed kind, refuses extra keys (`sqFt`, `capacityBu`, `contractorId` echoed as ignored), and `buildFlowerCoolerStructure` adds the asset without a `fieldId`. No `infrastructureBlocksField`/`infrastructureFieldGate` check runs, so a cooler can be sited on a field blocked by failed drainage assets and has no field linkage for `failedInfrastructureKinds`.
-
-**Evidence.** `src/farmbench/tools/registry/structures.ts#structuresToolEntries` build branch lines ~383–443; `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure` lines ~617–622; `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` lines ~1247–1257.
-
-**Fix.** Add an optional `fieldId` to the `build_structure` inputSchema, validate it against `state.fields`, call `infrastructureFieldGate(state, fieldId)` and refuse a blocked field with the gate's code, then pass `fieldId` through `buildFlowerCoolerStructure` to `addInfrastructureAsset`.
+**Fix (exact).** Add `nightsHeld = currentOrdinal - (storedYearIndex*365 + storedDay)` on the observation's cooler view (and per lot) and add `storageStructureId` to the `flowerLots` rows in `get_storage_status`.
 
 **Regression scenarios.**
-- Positive: a cooler built on an unblocked field carries `fieldId` and appears in `failedInfrastructureKinds(fieldId)` when failed.
-- Negative: building on a field with a failed `culvert` returns `FIELD_BLOCKED_BY_CULVERT` with `repair_infrastructure_asset` and no structure/ledger change.
-
-## Resolved since prior audit
-
-The prior pack (dated 2026-12-16) is a historical lead only; current source was re-derived independently. Items confirmed **still present, not re-reported as open**:
-
-- **F-C1/F-C2 (build + capacity gate):** `build_structure` reaches `buildFlowerCoolerStructure`, and `flowerCoolerCapacityGate` is live via `holdFlowers`, returning `COOLER_FULL` with capacity detail. Source-verified; note the code-registration defect (FC3-COOLER-CODES-UNREGISTERED) is newly identified downstream of that path.
-- **F-C3/F-C4/F-C5 (cooling gate, operating cost, nightly decay):** `flowerCoolingGate` gates holding and the direct florist sale path, `postFlowerCoolerOperatingCost` posts a once-keyed daily energy/handling entry from the market Night system, and `advanceStoredCropQuality` decays bunches from persisted structure temperature/RH and nightly ordinal. Source-verified; gaps in failure propagation and load-awareness are reported above as FC3-FAILED-COOLER-NO-DECAY and FC3-COST-ALWAYS.
-- **Registration/NAV/repair basics:** `INFRASTRUCTURE_ASSET_KINDS` includes `flower_cooler`; `addInfrastructureAsset` records `conditionPct: 100` and due day 150; `structureResaleValueAtCondition` prices resale; `clearLinkedStorageFailure` clears only at full condition; `infrastructureFieldGate` discloses failed ids/kinds with `repair_infrastructure_asset`.
-- **Prior open items FC2-FIXED-SETPOINTS and FC2-COST-ALWAYS:** re-verified as still open and re-filed at Medium as FC3-FIXED-SETPOINTS and FC3-COST-ALWAYS with sharper fixes.
-- **Carried economic caveat F-C6:** still unevidenced; no seed was run, so no profitability claim is made.
-
-Back to the [pack index](README.md).
+- Positive: after two Night passes the observation shows `nightsHeld: 2`; after `hold_flowers` the storage readout shows the cooler id.
+- Negative: a lot held for zero nights reports `nightsHeld: 0` (no negative values).

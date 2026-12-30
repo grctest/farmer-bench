@@ -1,61 +1,53 @@
-# The TMR mixer wagon (`tmr_mixer`) — entity readiness audit
+# The TMR mixer wagon (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static audit of `prompts/plan-prompt/equipment-11-tmr-mixer.md`.
+Re-derived from current source on 2026-12-29. No source, test, catalog, config or `lat.md/` file was modified.
 
-| Result | Verdict | Summary |
-|---|---|---|
-| Technical support | Partially functional | Identity, acquisition/lease, construct binding, wear, service, breakdown, repair, lay-up, cold exposure, auction and the ration→milk→health seam are source-wired. The wagon's **virtual fuel tank cannot be refuelled**, so repeated mixing dead-ends at the 5 L reserve (High, TMR-TANK-FUEL). Yard/feed condition inputs are caller-declared rather than state-derived (Medium). |
-| Economic viability | Not verifiable | No fixed-seed 365-day run was executed (dispatcher probe skipped by operator instruction). Source arithmetic shows a used unit is minted ~59% below its purchase price (TMR-USED-NAV), but neither profitability nor a break-even can be claimed from a source-only audit. |
+## Overall verdict
 
-One machine entity is in scope: `tmr_mixer`, specialist T1, `construct`, 5 L/h, 7-day lead. The ration loop is audited only as far as the wagon participates — feed lots, the herd ration, milk and health. No whole-dairy, crop, processing or employee-management simulation is assessed.
+**Partially functional** — the catalog identity, acquisition/lease, the four-component mix/ration/completeness seam, feeding, milk top-dress, service, repair, lay-up, resale and auction paths exist and are wired. The core loop still has a blocking dead-end: the wagon's virtual tank cannot be refuelled, so the mix loop permanently stops at the 5 L reserve (TMR-F01). Several advertised gates are caller-declared rather than state-derived (pad/feed conditions, TMR-F02) and two condition consequences (breakdown rolls, work-rate slowdown) never reach the mix path (TMR-F05).
 
-## Persona, seed, ruleset, opening scenario, horizon
+- **Technical support: Partially supported.** 39/39 named source anchors resolve. The end-to-end mix → ration → feed → milk → cash loop exists in source, but the fuel loop dead-ends and the worst-condition / breakdown / cold-start mechanics are incomplete or advisory-only.
+- **Economic viability: Not verified.** No fixed-seed 365-day dispatcher probe was executed (not authorized). Source arithmetic alone cannot prove this entity profitable.
 
-- **Seed:** `tmr-audit-2026-001` (recorded for reproducibility; **not executed** — no runtime probe was authorized).
-- **Ruleset:** `realism_v1`, livestock detail `individual` (the fixed run config); machinery Night passes also run in `standard` (verified in source).
-- **Opening scenario:** standard opening; buy a dairy herd (`buy_livestock`), acquire `hay`, `silage`, `cattle-grain` and `mineral-mix` lots, acquire a `tmr_mixer` via `buy_machine` (7-day lead), and a 2,000 L summer-diesel yard tank.
-- **Horizon:** 365 days per crop year; a second year is considered for repeatability. No seeded dispatcher path was run, so no runtime success is claimed.
+## Audit parameters (recorded, not probed)
 
-## Evidence classes
+- Seed: not exercised (probe requires explicit operator authorization).
+- Ruleset/detail: `realism_v1` / individual (the single fixed mode in `resolveRunConfig`).
+- Opening scenario: `standard`, horizon 365 days (four phases per day).
+- Evidence classes: `source-verified` for every claim below; no `runtime-probed` claims; no `committed-artifact` claims were needed.
 
-Every material claim is labelled **source-verified** (read from current `src/`), **committed-artifact** (catalog JSON / checked-in reference), **runtime-probed** (none in this pack), or **historical** (prior audit / prompt note). Source inspection proves wiring and arithmetic; it cannot prove a dispatcher path succeeds.
+## Evidence summary
 
-## Findings (counts)
+| Check | Result |
+|---|---|
+| Named source symbol anchors | 39 checked, 39 resolved |
+| Catalog row `tmr_mixer` | exactly 1 entry; 3,500,000 / 1,800,000 / 78,000 c; 7-day lead; `construct` |
+| Public tool `mix_tmr` | registered once, closed schema, livestock + phase gated, provider-visible |
+| Ration → milk loop | `evaluateRation` → `herdDiscipline` → `productUnitsPerHead` → `dairyTankTick`/collect |
+| Fuel loop | server-side refuel refuses the wagon (TMR-F01, High) |
+| Runtime probe | not performed |
 
-**Critical 0 · High 1 · Medium 3 · Low 1** — see [findings-and-fixes.md](findings-and-fixes.md).
+## Stage documents
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| TMR-TANK-FUEL | High | Open (source-verified this pass) | The wagon's virtual fuel tank cannot be refuelled; the mix loop dead-ends at the 5 L reserve |
-| TMR-TANK-CATALOG | Medium | Open | No catalog fuel tank; `mix_tmr` uses a hard-coded 100 L `TMR_DEFAULT_TANK_CAPACITY_L` |
-| TMR-USED-NAV | Medium | Open | Used purchase mints NAV ~59% below the 1,800,000¢ price |
-| TMR-PAD-CONDITIONS | Medium | Open | Bad-yard/feed conditions are caller-declared, not state-derived |
-| TMR-SHORT-COMPONENT-HINT | Low | Open | `INSUFFICIENT_INVENTORY` on a short component names no enabling tool |
+- [01 — Identity, catalog and acquisition](01-identity-catalog-acquisition.md)
+- [02 — Work enabled and compatibility](02-work-enabled-compatibility.md)
+- [03 — Best and worst yard conditions](03-field-conditions.md)
+- [04 — Settings, ration formulation and calibration](04-settings-calibration.md)
+- [05 — Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md)
+- [06 — Wear, service and breakdown](06-wear-service-breakdown.md)
+- [07 — Repair and parts](07-repair-parts.md)
+- [08 — Winter lay-up and cold start](08-winter-layup-cold-start.md)
+- [09 — Interaction with the dairy enterprise](09-enterprise-interaction.md)
+- [10 — Resale, auction and NAV](10-resale-auction-nav.md)
+- [11 — Failure modes and recovery](11-failure-modes-recovery.md)
+- [12 — Profit, invariants and repeatability](12-profit-invariants-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-## Resolved since the prior audit (do not re-report as open)
+## Method
 
-Source-verified resolved this pass: **TMR-COLD-CAP** (annual 6-night cold-exposure cap now applied at `machinery-system.ts#applyMachineColdExposure`), **COMMON-06** (`recommendationId` admitted by `input-schema-fallbacks.ts#fallbackArgKeysFor` and normalized), **COMMON-08** (`lay_up_machine` is provider-visible with `NO_COVERED_STORAGE`/`SHED_FAILED` codes and one 8,500¢ ledger line), **invariants-at-post-invoke** (`dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)`), **F-EQ-02** (`applyMachineOdometer` runs in the unconditional per-phase pass), and **no-calibration-seam** (`CALIBRATION_KINDS` includes `tmr_mixer`; `tmrCalibrationDebitPct` is persisted and consumed by the ration evaluator).
-
-## Stage index
-
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst yard conditions](03-field-conditions.md) | Partially functional |
-| 4 | [Settings, ration formulation and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Partially functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the dairy enterprise](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-Back to top: [README index](README.md).
+- Read every non-test Markdown file directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (the two very large UI docs were read for scope only).
+- Traced `TOOL_REGISTRY` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night/scheduler → observation → ledger/NAV → invariants.
+- Did not run `bun test`, the full check chain, or any live model provider.
+- `prior/` and `probes/` were left untouched (neither exists in this folder).

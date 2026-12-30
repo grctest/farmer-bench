@@ -1,133 +1,99 @@
-# Verification - fish pond
+# Verification
 
-This audit is **source-first**. No runtime probe was authorized, and no
-tests, lint, typecheck, `lat check`, full check chain or live model provider
-was run. Every "verified" statement below is either read from source
-(**source-verified**) or from committed artifacts (**committed-artifact**);
-nothing is **runtime-probed**.
+Source-first re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. **Runtime behaviour was not re-probed.** No fixed-seed dispatcher probe was authorised or executed; no tests, lint, typecheck, `lat check`, full check chain or live provider run was performed. Evidence class for every row below is `source-verified` (or `committed-artifact` where a registry/JSON file is named).
 
-## Run identity
+## Source symbol anchors
 
-| Field | Value |
-|---|---|
-| Seed | `1`; repeats `2`/`3` specified, not executed |
-| Ruleset | Prompt default `standard`; current source pins `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, line 233) |
-| Opening scenario | Canonical `buildStartingState`: one leased parcel, 10,000,000c cash, no pond, no `labour`, no `water` seam |
-| Observability / detail | `full` / prompt `herd`; source default `individual` (`resolveLivestockDetail`, line 139) |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365; 730 for year-boundary carry-over |
+Identifier presence verified with `rg` over `src/` (non-test files). Counts are not claimed as exact runtime evidence; they confirm the symbol is defined, exported and referenced by live code paths.
 
-## Evidence base read
+| Anchor | File present | Symbol present | Exported | Live caller present | Evidence |
+|---|---|---|---|---|---|
+| `catalog/schemas.ts#ANIMAL_IDS` | yes | yes | yes | schema union | source-verified |
+| `catalog/schemas.ts#ClosedAnimalIdSchema` | yes | yes | yes | catalog parse | source-verified |
+| `catalog/animals.ts#parseAnimalCatalog` | yes | yes | yes | loader | source-verified |
+| `engine/animal-enterprises.ts#FishPondState` | yes | yes | yes | `AquacultureState` | source-verified |
+| `engine/animal-enterprises.ts#AquacultureState` | yes | yes | yes | `ExtendedSystemsState` | source-verified |
+| `engine/animal-enterprises.ts#POND_CAPITAL_CENTS_PER_ACRE` | yes | yes | yes | `buildFishPond`, status | source-verified |
+| `engine/animal-enterprises.ts#FINGERLING_COST_CENTS` | yes | yes | yes | `stockFishPond` | source-verified |
+| `engine/animal-enterprises.ts#FISH_FEED_CENTS_PER_FINGERLING` | yes | yes | yes | `stockFishPond` | source-verified |
+| `engine/animal-enterprises.ts#FISH_GROWTH_DAYS` | yes | yes | yes | status, harvest, night | source-verified |
+| `engine/animal-enterprises.ts#FISH_LB_PER_FINGERLING` | yes | yes | yes | status, harvest | source-verified |
+| `engine/animal-enterprises.ts#FISH_CENTS_PER_LB` | yes | yes | yes | `catalogFishCentsPerLb` | source-verified |
+| `engine/animal-enterprises.ts#FISH_PROVISIONAL_PRICE` | yes | yes | yes | `fishProvisionalPrice` | source-verified |
+| `engine/animal-enterprises.ts#fishProvisionalPrice` | yes | yes | yes | harvest, sale, status | source-verified |
+| `engine/animal-enterprises.ts#MAX_FISH_PONDS` | yes | yes | yes | build, invariants | source-verified |
+| `engine/animal-enterprises.ts#MAX_FINGERLINGS_PER_ACRE` | yes | yes | yes | stock, oxygen, invariants | source-verified |
+| `engine/animal-enterprises.ts#FISH_DAILY_MORTALITY_RATE` | yes | yes | yes | night, status | source-verified |
+| `engine/animal-enterprises.ts#POND_WATER_L_PER_ACRE_DAY` | yes | yes | yes | status, night, water supply | source-verified |
+| `engine/animal-enterprises.ts#POND_CARE_COST_CENTS` | yes | yes | yes | `careForFishPond` | source-verified |
+| `engine/animal-enterprises.ts#POND_AERATE_COST_CENTS` | yes | yes | yes | `aerateFishPond` | source-verified |
+| `engine/animal-enterprises.ts#POND_TREAT_COST_CENTS` | yes | yes | yes | `treatFishPond` | source-verified |
+| `engine/animal-enterprises.ts#POND_REPAIR_CENTS_PER_POINT` | yes | yes | yes | `pondRepairCentsPerPoint`, status | source-verified |
+| `engine/animal-enterprises.ts#pondRepairCentsPerPoint` | yes | yes | yes | `repairFishPond` | source-verified |
+| `engine/animal-enterprises.ts#POND_OXYGEN_ALERT_PCT` | yes | yes | yes | oxygen, disease, night, alerts | source-verified |
+| `engine/animal-enterprises.ts#POND_DISEASE_ALERT_PCT` | yes | yes | yes | disease, night, alerts | source-verified |
+| `engine/animal-enterprises.ts#POND_MORTALITY_DISPOSAL_CENTS_PER_FISH` | yes | yes | yes | night | source-verified |
+| `engine/animal-enterprises.ts#POND_RESIDUE_LB_PER_FISH` | yes | yes | yes | harvest | source-verified |
+| `engine/animal-enterprises.ts#FISH_GRADE_MULTIPLIER` | yes | yes | yes | harvest, sale, alerts, status | source-verified |
+| `engine/animal-enterprises.ts#FISH_GRADE_HEALTH_THRESHOLDS` | yes | yes | yes | `fishGrade` | source-verified |
+| `engine/animal-enterprises.ts#fishGrade` | yes | yes | yes | harvest, alerts, observe | source-verified |
+| `engine/animal-enterprises.ts#fishPondStatus` | yes | yes | yes | status tool, observe, alerts | source-verified |
+| `engine/animal-enterprises.ts#pondActionInSeason` | yes | yes | module-internal | stock, harvest | source-verified |
+| `engine/animal-enterprises.ts#pondWaterSupplyL` | yes | yes | module-internal | night | source-verified |
+| `engine/animal-enterprises.ts#pondDroughtSeverity` | yes | yes | module-internal | night | source-verified |
+| `engine/animal-enterprises.ts#pondOxygenPct` | yes | yes | yes | night | source-verified |
+| `engine/animal-enterprises.ts#pondDiseasePressure` | yes | yes | yes | night | source-verified |
+| `engine/animal-enterprises.ts#buildFishPond` | yes | yes | yes | tool `build_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#stockFishPond` | yes | yes | yes | tool `stock_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#careForFishPond` | yes | yes | yes | tool `manage_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#aerateFishPond` | yes | yes | yes | tool `manage_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#treatFishPond` | yes | yes | yes | tool `manage_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#repairFishPond` | yes | yes | yes | tool `manage_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#createFishHarvestWorkOrder` | yes | yes | yes | tools `create_fish_harvest_work_order`, `harvest_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#harvestFishPond` | yes | yes | yes | tool `harvest_fish_pond` | source-verified |
+| `engine/animal-enterprises.ts#advanceAquacultureNight` | yes | yes | yes | `systems.ts#createAquacultureSystem` | source-verified |
+| `engine/animal-enterprises.ts#sellFish` | yes | yes | yes | tool `sell_fish` | source-verified |
+| `engine/animal-enterprises.ts#fishLotConsumptionBlock` | yes | yes | yes | `sellFish`, `observe-alerts.ts` | source-verified |
+| `tools/registry/crop-animal-expansion.ts` fish tools (8) | yes | yes | — | `TOOL_REGISTRY` | source-verified |
+| `engine/lender.ts#fishLienSaleGuard` | yes | yes | yes | `sellFish`, `sell_fish` | source-verified |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | `sellFish` | source-verified |
+| `engine/species-husbandry.ts#fishSpillContainmentQuote` | yes | yes | yes | **none** (F-11) | source-verified |
+| `engine/lifecycle-chains.ts#AQUACULTURE_SEASON_CHAIN` | yes | yes | yes | night `POND_SEASON` message | source-verified |
+| `catalog/provisional.ts` `fish-cents-per-lb` (500) | yes | yes | — | `fishProvisionalPrice` | committed-artifact |
+| `validity/calibration.ts` `fish-cents-per-lb` band | yes | yes | — | calibration coverage | committed-artifact |
+| `engine/scoring.ts#pondStructureConditionCents` | yes | yes | yes | `environmentalQualityBreakdown` | source-verified |
 
-- `lat.md/` design docs: `livestock.md`, `livestock-systems.md`,
-  `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `scoring.md`,
-  `finance.md`, `invariants.md`, `scheduler.md`, `weather.md`,
-  `land-water.md`, `enterprise-economics.md`, `persistence.md`,
-  `error-model.md`, `marketing-channels.md` (fish price), and
-  `environmental-systems.md` (waste/spill).
-- Root `README.md` and `CHANGELOG.md`.
-- Source: `engine/animal-enterprises.ts`, `engine/systems.ts`,
-  `engine/lifecycle-chains.ts`, `engine/lender.ts`,
-  `engine/market-sale-paths.ts`, `engine/scoring.ts`, `engine/machinery.ts`,
-  `engine/water-rights.ts`, `engine/weather.ts`,
-  `engine/species-husbandry.ts`, `engine/agronomy.ts`,
-  `engine/scheduler/machine-capability.ts`,
-  `engine/scheduler/index.ts`, `tools/registry-work-order-activation.ts`,
-  `tools/registry/crop-animal-expansion.ts`,
-  `tools/registry/structures.ts`, `tools/tool-codes.ts`,
-  `runner/dispatcher.ts`, `catalog/schemas.ts`, `catalog/animals.ts`,
-  `catalog/provisional.ts`, `persistence/persisted-json.ts`,
-  `state/invariants-extra.ts`.
-- Committed tests (as artifacts, not executed):
-  `tests/unit/engine/crop-animal-expansion.test.ts`,
-  `tests/unit/entity-readiness/animals-fish-pond.test.ts`,
-  `tests/unit/engine/animal-enterprises-fish-grade.test.ts`.
-- Prior `prompt_results/consequences/animals/10-fish-pond/*` - **historical
-  leads only**.
+## Non-re-probed statement
 
-## Source-derived checks (performed by reading/grepping, not executing)
+- No `bun test`, lint, `tsc --noEmit`, `lat check`, reference/check chain, golden regeneration or provider run was executed.
+- No fixed-seed dispatcher probe was authorised, so there are no `runtime-probed` rows and no observed seed-1/2/3 day-by-day outcomes.
+- All numbers in this report are arithmetic over published constants and the integer formulas in the source, and are labelled as such.
 
-| Check | Result |
-|---|---|
-| `fish` in `ANIMAL_IDS` | Absent; `ANIMAL_IDS` has 9 species (`catalog/schemas.ts:319-329`), `ClosedAnimalIdSchema` rejects extras (line 344); committed test `animals-fish-pond.test.ts:594-621` asserts the rejection |
-| `fish` in `catalog/data/equipment.json` crop scope | 0 occurrences |
-| `advanceAquacultureNight` caller | `engine/systems.ts:120` inside `createAquacultureSystem`; system always listed (`systems.ts:141`) |
-| Aquaculture reset at year rollover | None: `grep -rn aquaculture src/farmbench/engine` reaches only `systems.ts`, `invariants-extra.ts` and `observe*` |
-| `fishLienSaleGuard` callers | Tool `crop-animal-expansion.ts:672`, engine `animal-enterprises.ts:1559`, public export `public/engine.ts:972` |
-| `fishSpillContainmentQuote` callers | Definition only (`species-husbandry.ts:1461`); no production caller |
-| `residueLb` readers | Writer `animal-enterprises.ts:1441`; invariant `invariants-extra.ts:251-252`; no economic reader |
-| `sourcePondId` readers | Writer `animal-enterprises.ts:1380`; declaration `storage-state.ts:132`; no reader |
-| `worstNightDeaths` readers | Writer `animal-enterprises.ts:973-983`; harvest clear 1407-1409; no reader |
-| `buyerChannelGate` callers | Honey sale only (`registry-livestock-sales.ts:1123`); not fish |
-| Pond reference in work-order activation/scheduler/capacity | None: `grep` over `registry-work-order-activation.ts`, `registry/scheduler.ts`, `scheduler/capacity.ts` finds no fish/pond/aquaculture |
-| Pond reference in `structureInUse` | None (`tools/registry/structures.ts:51-173`) |
-| Fish refusal codes registered in `tool-codes.ts` | Unregistered: `POND_LIMIT_REACHED`, `FIELD_NOT_OWNED`, `FIELD_ALREADY_PONDED`, `FINGERLING_CAP_EXCEEDED`, `WORK_ORDER_REQUIRED`, `WORK_ORDER_NOT_ACTIVE`, `NO_SURVIVORS`, `ALREADY_CARED`, `ALREADY_AERATED`, `ALREADY_TREATED`, `NOTHING_TO_REPAIR`, `DEAD_FISH_NOT_SALEABLE`, `UNSOUND_LOT`, `RESIDUE_HOLD_ACTIVE`. Registered: `OUT_OF_SEASON`, `ALREADY_STOCKED`, `POND_NOT_STOCKED`, `INVALID_QUANTITY`, `INSUFFICIENT_INVENTORY`, `WORKER_UNAVAILABLE`, `UNKNOWN_STRUCTURE`, `SALE_REQUIRES_LIEN_RELEASE` |
-| Dispatcher treatment of an unregistered code | `runner/dispatcher.ts:1575-1587` records a harness error and returns `HARNESS_ERROR` |
-| Fish activation in tests | The tests force `status: 'active'` directly: `activeOrder` (`crop-animal-expansion.test.ts:100-109, 713-724`) and the FP-06 `activate` helper (`animals-fish-pond.test.ts:401, 417`) |
-| Pond drought authority | `pondDroughtSeverity` uses raw `dailyWeather` (`animal-enterprises.ts:444-450, 849-851`); the farm authority is `droughtSeverityForState` (`water-rights.ts:393-402`) with `weatherForStateRead` (`weather.ts:2125`) |
-| Pond water accounting | `pondWaterSupplyL` reads `state.water` and writes nothing (`animal-enterprises.ts:458-497`); no `usedMl` write |
-| Max single-night death share | `0.005 x (1 + max stress 2.7) = 1.85%`, below `POND_MASS_MORTALITY_SHARE` 0.5 |
-| Pond structure sale path | `sell_structure` has no pond occupancy check; the pond id is in `structures[]` (`animal-enterprises.ts:1182-1192`) |
-| Build vs sale ledger account | Build debits `equipment` (1166-1169); sale credits `structures` (`structures.ts:260-297`) |
-| Stocking ledger account | Debits `livestock` (1242-1245); no fish credit path |
-| Committed two-cycle evidence | `crop-animal-expansion.test.ts:586-651` harvests, restocks and harvests again with distinct lot ids - engine-level only |
+## Source-derived checks performed
 
-## Replay and year-boundary assertions (source-derived, not executed)
+1. **Identity check.** `ANIMAL_IDS` (`catalog/schemas.ts:333-345`) contains nine ids and excludes `fish`. `ClosedAnimalIdSchema` validates the union; `parseAnimalCatalog` validates through it. `fish` appears as an inventory `productId`, a work-order `effectData.cropId`, and in `PROVISIONAL_REGISTER`/`CALIBRATION_BANDS` only.
+2. **Registration/availability.** All eight fish tools are in `crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, are non-placeholder, carry no `available`/`prerequisite`, and are not in `LIVESTOCK_ONLY_TOOLS`; therefore `availableToolsForState` admits them by phase (`M/A/E` or `*`).
+3. **Night wiring.** `systems.ts#createAquacultureSystem` is registered in the standard system list (`tick.ts` includes `'aquaculture'`). `advanceAquacultureNight` self-gates on `phase === 'night'` and early-returns when no pond is stocked.
+4. **Harvest order.** `createFishHarvestWorkOrder` books `operation:'harvest'`, `effectData:{kind:'harvest_crop',cropId:'fish'}`; `machine-capability.ts` maps `fish` through `SPECIALTY_HAND_HARVEST_CROPS`; `scheduler/index.ts:2688-2700` skips crop settlement for `isFishHarvest` but still lets the order reach `complete` (F-08).
+5. **Grade/sale price.** `harvestFishPond` stamps `grade = fishGrade(healthPct)`, downgraded for immature growth, and `valueCents = round(quantityLb × 500 × FISH_GRADE_MULTIPLIER[grade])`. `sellFish` applies `min(harvest book per-lb, 500 × fish multiplier)` via `settledLotPriceCents` with grade `'US No. 1'` (neutral 0 haircut). Fish grade multipliers are distinct from `GRADE_MULTIPLIERS`.
+6. **Lien gate.** `fishLienSaleGuard(applications, lots)` checks every `productId === 'fish'` lot; `sell_fish` passes the whole inventory and `sellFish` passes fish lb lots; refusal is `SALE_REQUIRES_LIEN_RELEASE` before any ledger posting.
+7. **Disposal/NAV.** Every death posts `deaths × 5c` to `losses`/`cash`. `computeNav` prices inventory at `lot.valueCents` and pond structures through `fullResaleValueCents` + `pondStructureConditionCents` (−400,000c at condition 0 for a 1-acre pond).
+8. **Invariants.** `invariants-extra.ts:253-289` asserts ≤ 20 ponds, unique pond ids, `acres > 0`, `fingerlings` integer in `[0, floor(acres×500)]`, health/survival in `[0,100]`, `growthDays` in `[0,120]`, and `residueLb ≥ 0`.
 
-1. **No year rollover reset.** No engine handler on the day-365 rollover
-   touches `extendedSystems.aquaculture`. `stockedYearIndex`, `growthDays`,
-   `maturedYearIndex/Day`, `healthPct`, `survivalPct`, `oxygenPct`,
-   `diseasePressurePct`, water stamps, `worstNightDeaths*` and structure
-   `condition`/`resaleValueCents` are copied forward.
-2. **Carry-over harvest stays legal.** `pondActionInSeason`
-   (`animal-enterprises.ts:431-441`) admits `stockedYearIndex < yearIndex`
-   before day 60, and the season window is 60-330
-   (`lifecycle-chains.ts:318-357`).
-3. **Carry-over leak.** `harvestFishPond` leaves `stockedYearIndex/Day` in
-   `...rest` (1412), so the same exception admits a **fresh** stocking on days
-   1-59 (FB-FISH-05).
-4. **Durability.** `parsePersistedState` keeps `extendedSystems` as an object
-   (`persisted-json.ts:139-141`); `assertCropAnimalCareState` bounds pond
-   acreage/cap/health/survival/growth/residue (`invariants-extra.ts:222-257`).
-   Snapshots are content-hashed (`lat.md/persistence.md`).
-5. **Determinism of the Night advance.** `advanceAquacultureNight` is a pure
-   function of state, clock and seed; the committed test asserts two calls on
-   the same input are equal (`crop-animal-expansion.test.ts:569-571`).
-6. **Grade durability.** A harvested lot keeps its grade because later pond
-   changes never rewrite the lot (`fishLotConsumptionBlock`,
-   `animal-enterprises.ts:1540-1545`).
-7. **Settlement durability.** Ledger postings are balanced by
-   `postLedgerEntry` and survive snapshots; `finance.cashCents` is re-derived
-   from the journal after each pond posting.
+## Replay / year-boundary assertions (source-derived, not executed)
 
-## Authorized probe evidence
+| Assertion | Basis | Result |
+|---|---|---|
+| Pond state survives day 365 → year 1 | No reset code path touches `extendedSystems.aquaculture`; only `advanceAquacultureNight` writes ponds | Carries over |
+| Stocked prior-year pond harvests at day <60 | `pondActionInSeason` returns true when `stockedYearIndex < clock.yearIndex && day < POND_SEASON_START_DAY` | Allowed by design |
+| Fresh cycle respects the season gate | **Broken when the pond was harvested:** harvest does not clear `stockedYearIndex` (F-04), so `pondActionInSeason` also allows an empty prior-year pond to restock before day 60 | Gap |
+| Pond condition/resale survives rollover | `structures[]` is not rebuilt at year end; `fullResaleValueCents` / `resaleValueCents` persist | Carries over (and keeps wearing) |
+| Mortality debt is posted exactly once per Night | `advanceAquacultureNight` posts once when `mortalityDisposalCents > 0`; a re-run of the same clock would post again (no once-key) | No idempotency key; replay is not guarded |
+| Fish lot grade cannot be re-graded | `sellFish` reads `lot.grade`; no engine path rewrites a harvested lot's grade | Preserved |
+| `harvestFishPond` duplicate completion | Second call finds no stocked pond (`POND_NOT_STOCKED`) and cannot mint a second lot | Safe |
+| Replayed `sell_fish` call | `sellFish` would sell from remaining inventory again if quantity remains; the dispatcher idempotency key (callId + arg content hash + phase + round) is the guard | Depends on dispatcher key; engine has no once-key |
 
-**None.** No probe was authorized by the operator, so no fixed-seed public
-dispatcher calls were made, and no call log, state hash or seed output is
-claimed. `PROBE_DIGEST_VERSION`/`assertProbeAuthorized`
-(`engine/authorized-probe.ts`, described in `lat.md/finance.md`) is the seam
-that would gate one; it was not used.
+## Explicit gaps not verifiable from source alone
 
-## Explicit non-re-probed statements
-
-- No 365-day or 730-day pond cycle was run; survival, mortality, weather,
-  water shortage, grade, price and NAV deltas are derived from constants and
-  formulas, not observed.
-- Seeds `2` and `3` were not run.
-- No `bun test`, lint, typecheck, `lat check`, full check chain or model
-  provider was invoked.
-- The committed tests were read as artifacts only; their pass/fail state was
-  not re-established here.
-- Economic figures in `README.md` and `gate-10` are arithmetic from published
-  constants (500 fingerlings/acre, 300c stocking, 500c care, 400c repair
-  point, 500c/lb, 1.5 lb/fingerling, 120 growth nights, survival ~45-55%),
-  not settlement output.
-
-## Confidence
-
-- **High** for FB-FISH-01/02/03/05/08/11/14/15: each is a direct code path or
-  missing literal, cross-checked against the dispatcher and committed tests.
-- **Medium** for FB-FISH-04/06/07/09/10/12/13/16: the mechanics are clear, but
-  their severity and the best fix involve calibration or design intent that a
-  runtime probe would settle.
-- Nothing here is claimed as **runtime-probed**.
+- Seed-specific drought days, well capacities and right curtailment outcomes require a seeded run (not authorised).
+- Whether the FP-01 positive `computeNav` assertion actually passes with current wear (F-02 predicts it would not) requires a test run (not authorised).

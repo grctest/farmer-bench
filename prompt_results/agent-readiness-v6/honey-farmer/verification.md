@@ -1,75 +1,164 @@
 # Verification
 
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree for
+`prompts/scenario-prompts/06-honey-farmer.md`. **No runtime probe was run** (no operator
+authorization; `bun test`/full check chain/live provider were not invoked). All claims are
+`source-verified` unless marked `committed-artifact` or `historical`.
+
+## Fixed frame used for reasoning
+
+| Parameter | Value | Note |
+|---|---|---|
+| Seed | not executed | static audit; no probe |
+| Ruleset | `realism_v1` (single mode) | `resolveRunConfig` stamps it for every difficulty |
+| Difficulty | `standard` | starting cash 10,000,000 c |
+| Opening scenario | `buildStartingState` | 1 field F-001 (40 ac, no crop stand), `apiary: []`, 1 beekeeper neighbour |
+| Horizon | 365 days / 1,460 ticks (4 phases/day) | year boundary = day 365 Night |
+| Persona scope | apiary only | no herd, crop sale, poultry, greenhouse |
+
+## Evidence classes
+
+- `source-verified` — read from current `src/` (and `lat.md/` for intent) on 2026-12-28.
+- `committed-artifact` — checked-in files (e.g. catalog JSON) used as facts.
+- `runtime-probed` — **none in this pass**.
+- `historical` — prior audit notes used only as leads (`findings-and-fixes.md` re-derives every status).
+
 ## Method
 
-Source-first audit of `/workspace/farmer-bench` on 2026-12-18, `realism_v1` sole ruleset. Read the required design docs (all focus pages under `lat.md/`, `README.md`, `CHANGELOG.md`; plus the architecture/state/tools/scheduler/scoring/simulation/invariants/core docs), then traced the apiary loop from `TOOL_REGISTRY` through `availableToolsForState`, the generated provider schema, dispatch validation/normalization, handler, engine mutation, the Night/phase tick, observation, ledger/NAV and invariants. No source, test, catalog, configuration or `lat.md/` file was modified.
+1. Read `lat.md/` non-test docs (`livestock.md`, `enterprise-economics.md`, `livestock-systems.md`,
+   `environmental-systems.md`, `weather.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`,
+   `events-markets.md`, `marketing-channels.md`, `compliance-trade.md`, `finance.md`,
+   `runner-scripts.md`, `validity-evidence.md`, `error-model.md`, `validity.md`) plus `README.md`
+   and `CHANGELOG.md`.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState`
+   → `validateToolArgs` (`runner/tool-validation.ts:252`) → `invokeTool` (`runner/dispatcher.ts`)
+   → handler → engine → tick/Night → observation → ledger → scoring → invariants.
+3. Inventoried the apiary symbols from the prompt and verified file presence, export and caller count.
+4. Read the exported `manage_bees` schema by importing `exportToolSchemas()` from the registry
+   module (static module introspection, no tool invocation).
+5. Did source-derived arithmetic on the calibrated apiary constants to bound the persona economics
+   (no runtime claim).
 
-**Operator constraints honoured:** no `bun test`, no full check chain, no live model provider, no dispatcher probe (not authorized). Therefore **no finding is runtime-probed**; all are source-verified or committed-artifact.
+## Source symbol anchors
 
-## Persona record
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/bees.ts#createApiarySystem` | yes | yes | yes | 3 |
+| `src/farmbench/engine/bees.ts#updateColony` | yes | yes | yes | 4 |
+| `src/farmbench/engine/bees.ts#pollinationFactor` | yes | yes | yes | 37 |
+| `src/farmbench/engine/bees.ts#effectiveHives` | yes | yes | yes | 35 |
+| `src/farmbench/engine/bees.ts#requiredHivesPerAcre` | yes | yes | yes | 28 |
+| `src/farmbench/engine/bees.ts#resolveHoneyOversupply` | yes | yes | yes | 6 |
+| `src/farmbench/engine/apiary-gates.ts#splitGate` | yes | yes | yes | 10 |
+| `src/farmbench/engine/bees.ts#deriveWinterRisk` | yes | yes | yes | 5 |
+| `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` | yes | yes | yes | 5 |
+| `src/farmbench/engine/apiary-quality.ts#geographyForageFactor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/apiary-quality.ts#bloomBonusForField` | yes | yes | yes | 6 |
+| `src/farmbench/engine/apiary-quality.ts#harvestCapacity` | yes | yes | yes | 4 |
+| `src/farmbench/engine/apiary-quality.ts#honeyGrade` | yes | yes | yes | 38 |
+| `src/farmbench/engine/apiary-quality.ts#extractionLabour` | yes | yes | yes | 2 |
+| `src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR` | yes | yes | yes | 6 |
+| `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_APIARY` | yes | yes | yes | 20 |
+| `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/livestock/bees.ts#beesToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees` | yes | yes | yes | 8 |
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#manageApiaryUpkeep` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#planHiveMove` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesGrade` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesStanding` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage` | yes | yes | yes | 4 |
+| `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` | yes | yes | yes | 16 |
+| `src/farmbench/engine/food-safety.ts#honeyLotHoldUntilTick` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | yes | yes | yes | 9 |
+| `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | yes | yes | yes | 3 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` | yes | yes | yes | 5 |
+| `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY` | yes | yes | yes | 2 |
+| `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L` | yes | yes | yes | 2 |
+| `src/farmbench/engine/bees.ts#pollinationContractIsInternal` | yes | yes | yes | 3 |
 
-| Item | Value |
-|---|---|
-| Seed | `honey-farmer-audit-2026` (fixed for any hypothetical run; no run executed) |
-| Ruleset | `realism_v1` |
-| Opening scenario | `standard` (`src/farmbench/engine/scenario.ts#buildStartingState`; empty apiary at line 790) |
-| Horizon | 365 days / 1,460 ticks |
-| Probe | not authorized / not run |
+No zero-caller symbol found: every named helper is reached from a live tick, projection, or tool
+handler. No duplicate `manage_bees` registration: only `apiary.ts:46`; the `bees.ts:23` entry is
+`get_bee_treatment_guard`.
 
-## Symbol verification table
+## Source files cited
 
-| Symbol | File | Read | Live caller / verdict |
-|---|---|---|---|
-| `createApiarySystem` | `engine/bees.ts` | direct | registered in `engine/systems.ts:185-186`, ordered `engine/tick.ts:33`; **live** |
-| `updateColony` | `engine/bees.ts` | direct | called by `createApiarySystem`; **live** |
-| `pollinationFactor` | `engine/bees.ts` | direct | `agronomy.ts:1403`, `crop-completion-harvest.ts:230`, observation; **live** |
-| `effectiveHives` | `engine/bees.ts` | direct | passed into `pollinationFactor`/contract reads; **live** |
-| `requiredHivesPerAcre` | `engine/bees.ts` | direct | `pollinationFactor`, `pollinationOffers`; **live** |
-| `resolveHoneyOversupply` | `engine/bees.ts` | direct | `honeyStorageEconomics`, `manageBeesStorage`; **live, but discount never persisted** |
-| `splitGate` | `engine/apiary-gates.ts` | direct | observation, `get_apiary_quality`, `manageBeesSplit`, alerts; **live; recovery blocker dead** |
-| `deriveWinterRisk` | `engine/bees.ts` | direct | observation, `get_apiary_quality`; **live** |
-| `assessHiveSiting` | `engine/apiary-quality.ts` | direct | apiary tick hazard; **live** |
-| `geographyForageFactor` | `engine/apiary-quality.ts` | direct | place/reposition, projection; **live** |
-| `bloomBonusForField` | `engine/apiary-quality.ts` | direct | apiary tick, projection; **live** |
-| `harvestCapacity` | `engine/apiary-quality.ts` | direct | `harvestApiaryHoney`; **live** |
-| `honeyGrade` | `engine/apiary-quality.ts` | direct | harvest, storage, projection; **live** |
-| `extractionLabour` | `engine/apiary-quality.ts` | direct | `apiaryExtractionLabour`; **live** |
-| `APIARY_BLOOM_CALENDAR` | `engine/calibrated-livestock.ts` | direct | `apiaryBloomActive`, observation; **live** |
-| `CALIBRATED_APIARY` | `engine/calibrated-livestock.ts` | direct | winter loss, ration, fee bands, price; **live** |
-| `driftExposureForPlacement` | `engine/apiary-quality.ts` | direct | `get_apiary_quality`; **live** |
-| `colonyWaterHaulCostCents` | `engine/bees.ts` | direct | `manageBeesWater`; **live** |
-| `DROUGHT_DEARTH_SEVERITY` | `engine/bees.ts` | direct | apiary tick forage dearth; **live** |
-| `WATER_HAUL_CENTS_PER_L` | `engine/bees.ts` | direct | `colonyWaterHaulCostCents`; **live** |
-| `apiaryToolEntries` | `tools/livestock/apiary.ts` | direct | exactly one `manage_bees` |
-| `beesToolEntries` | `tools/livestock/bees.ts` | direct | exactly one `get_bee_treatment_guard` |
-| `manageBees` | `tools/livestock/registry-livestock-bees.ts` | direct | single router |
-| `manageApiaryContracts` | `tools/livestock/registry-apiary-contracts.ts` | direct | routed for four contract actions |
-| `harvestApiaryHoney` | `tools/livestock/registry-apiary-harvest.ts` | direct | routed from `harvest` |
-| `manageApiaryUpkeep` | `tools/livestock/registry-apiary-upkeep.ts` | direct | routed for `stand_upkeep` |
-| `planHiveMove` | `tools/livestock/registry-apiary-upkeep.ts` | direct | routed for `plan_move` |
-| `manageBeesExtraction` | `tools/livestock/registry-livestock-bees-actions.ts` | direct | read-only; `mintsLot:false` |
-| `manageBeesGrade` | same | direct | state-derived grade, read-only |
-| `manageBeesStanding` | same | direct | read-only; caller overrides leak into its quote (HNY-15) |
-| `manageBeesStorage` | `tools/livestock/registry-livestock-bees-storage.ts` | direct | priced action; repeatable charge (HNY-14) |
-| `apiarySaleBlocked` | `engine/food-safety.ts` | direct | markets, market-channels, livestock sales, apiary guard, lab read |
-| `honeyLotHoldUntilTick` | `engine/food-safety.ts` | direct | harvest, observation, guard |
-| `marketsToolEntries` | `tools/registry/markets.ts` | partial | sale/donation/disposal paths read around lines 920-1039 |
-| `sellLivestockProduct` | `tools/livestock/registry-livestock-sales.ts` | direct | `sell_product` handler |
-| `assertApiaryContracts` | `engine/state/invariants-livestock.ts` | direct | invariant hub |
-| `buildObservation` | `engine/observe.ts` | partial | apiary/observation assembly read at 1655-1774, 4484-4516 |
-| `postLedgerEntry` | `engine/ledger.ts` | by reference | used by every named ledger path; lane contract from `lat.md/finance.md` |
-| `scoreFarmRun` | `engine/scoring.ts` | partial | NAV/apiary/honey-grade sections read at 400-759, 790-869, 1054-1109 |
+- `src/farmbench/engine/apiary-gates.ts`, `apiary-quality.ts`, `apiary-harvest-capacity.ts`,
+  `apiary-booking-fee.ts`, `bees.ts`, `bees-winter-storage.ts`, `calibrated-livestock.ts`,
+  `food-safety.ts`, `ledger.ts`, `observe.ts`, `observe-views.ts`, `scoring.ts`, `systems.ts`,
+  `state/invariants-livestock.ts`, `state/invariants.ts`, `pollination-crops.ts`, `agronomy.ts`,
+  `market-sale-paths.ts`, `specialty-contracts.ts`, `active-domains.ts`, `clock.ts`, `labor-system.ts`,
+  `scenario.ts`, `weather.ts`, `input-market.ts`, `livestock-value.ts`, `livestock-processing.ts`,
+  `market-system.ts` — all present.
+- `src/farmbench/tools/livestock/apiary.ts`, `bees.ts`, `registry-apiary-contracts.ts`,
+  `registry-apiary-harvest.ts`, `registry-apiary-upkeep.ts`, `registry-livestock-bees-actions.ts`,
+  `registry-livestock-bees-storage.ts`, `registry-livestock-bees.ts`,
+  `registry-livestock-sales.ts` — all present.
+- `src/farmbench/tools/registry.ts`, `registry/foundation.ts`, `registry/markets.ts`,
+  `registry/markets-specialty.ts`, `registry/inputs.ts`, `registry/food-safety-residue-lab.ts`,
+  `input-schema-fallbacks.ts`, `input-schema-fallbacks.json`, `registry-types.ts` — all present.
+- `src/farmbench/runner/tool-validation.ts`, `runner/lifecycle-drivers.ts`,
+  `providers/prompt.ts`, `providers/session.ts` — all present.
+- Catalog: `catalog/data/apiary/apiary.json`, `catalog/data/products/{bee_supply,livestock,manifest}.json`.
 
-## Evidence inventory
+## lat.md references
 
-- **Committed artifacts:** `docs/reference/scripted-year-baseline.json` (two apiary lens counterfactuals: entries 34 `honey-humidity-storage-farmer` +65,000c NAV and 74 `20-honey-grade-buyer-bands-farmer` +55,910c cash, seed 3, both `pass`); apiary tests that must patch a honey lot `origin` before sale (`tests/unit/runner/apiary-tools.test.ts:52-59`, `tests/unit/engine/apiary-hive-management.test.ts:62-78`); the `apiary_season_loop` lifecycle driver that only inspects (`src/farmbench/runner/lifecycle-drivers.ts:919-927`).
-- **Source-verified defects:** HNY-07, HNY-08, HNY-09, HNY-10, HNY-11, HNY-12, HNY-13, HNY-14, HNY-15, HNY-16, HNY-17, HNY-18, HNY-19, HNY-20, HNY-21, HNY-22, HNY-23, HNY-24, HNY-25.
-- **Historical leads only:** the scenario's HNY-01..06 notes and the prior `agent-environmental-readiness-v2` / `agent-sales-readiness-v2` honey reports; none was used to establish current status.
+All 17 referenced docs/headings resolve: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+`livestock.md`, `enterprise-economics.md`, `livestock-systems.md`, `environmental-systems.md`,
+`weather.md`, `tool-domains.md`, `events-markets.md`, `marketing-channels.md`,
+`compliance-trade.md`, `finance.md`, `runner-scripts.md#Stress packs and scenario families`,
+`validity-evidence.md#Coverage and methodology`, `error-model.md#Validation boundaries`,
+`validity.md#Publication gates`.
 
-## Coverage gaps and limits
+## Exported schema check (static module introspection, no dispatch)
 
-- **No runtime probe:** no seed was played; no tool was dispatched. Dispatcher admission, tick behavior and hashes are inferred from source only.
-- **Arithmetic is source-derived:** honey yield and net margin in `06-sale-and-profit.md` depend on stated assumptions (forage 0.6-0.8, near-full health), not measured draws.
-- **Docs not exhausted:** the long UI-focused pages (`web-client.md`, `operator-dashboard.md`) and several peripheral root pages were not read line by line; they do not own any apiary settlement rule.
-- **No test suite executed:** test files cited are committed artifacts, not runtime evidence.
-- **Second cycle:** not run; the year-boundary paths (`winterLossAppliedYearIndex`, `storageDays` reset at day 1, per-year contract offers) were read in source only.
+`exportToolSchemas()` for `manage_bees` exposes 72 properties (after canonicalisation). Present and
+canonical: `colony_id`, `field_id`, `contract_id`, `crop_id`, `site_kind`, `stand_id`,
+`standPlanId`, `waterCheckPassed`, `nightMove`, `forageTarget`, `hiveCount`, `offerId`,
+`inventoryLotId`, `extraExtractionKg`, `extraStorageKg`, `blooming`, `tMaxC`/`tMinC`/`windMs`/
+`precipMm`, `shadePct`, `distanceToBloomKm`, `waterDistanceKm`, `supers_on`, `ways` etc.
+**Missing handler-read keys**: `site` (place/reposition), `quantityKg` (feed), `quantityL` (water),
+`distanceKm` (fallback move), `force` (treat), `smokeIndex` (forage), `actionId` (water idempotency).
+The dispatch `validationInputSchema` is the broad 2,005-key domain schema
+(`tools/registry.ts:919-940`), so only `idempotencyKey` is rejected at the boundary; the rest would
+be accepted if a provider ignored the published schema. This is HNY-08.
+
+`get_bee_treatment_guard` exports `colony_id`, `days`, `mode`, `supers_on`, ...; `sell_product`
+exports `product`/`product_id`, `quantity`/`qty`, `channel`, `schedulePickup`, `pickup_day`,
+`pickupYearIndex`.
+
+## Source-derived impossibility/bound checks
+
+- Harvest is hard-gated to `state.clock.phase === 'evening'` (`registry-apiary-harvest.ts:70`), and
+  `manage_bees` advertises `M/A/E`; a Morning/Afternoon harvest can only return
+  `VALIDATION_ERROR {requiredPhase:'evening'}` (HNY-17).
+- `accept_contract` forces `bindingFieldId` ∈ `state.fields` (`registry-apiary-contracts.ts:512`),
+  and `pollinationContractIsInternal` (`bees.ts:845`) is true for any farm field. Therefore every
+  accepted contract is `internal`, `nightPayableCents = 0`, and `feeCentsPerHive` is uncollectable
+  (HNY-07). This is a source-level proof, not a probe.
+- The apiary-only money path (`sell_product`) requires `hasDomain(state,'apiary')`
+  (`tools/registry.ts:1117`), so an apiary-only farm can sell honey without livestock.
+- `resolveHoneyOversupply` throws `RangeError` for non-integer lb / negative values; the harvest
+  path floors `quantityLb` and `storageBookedLb`, so no harness throw was found there.
+- `winterLossFraction` at minimum + calibrated band 25–35% means at least ~30% of colonies are
+  removed at day 365 Night unless sold/replaced; this is an economic bound, not a defect.
+
+## Summary
+
+- Anchor/file/lat references: all resolved (40 symbols, 19 prompt files + supporting modules,
+  17 lat.md references).
+- No `bun test`, check chain, live provider or public-dispatcher probe was run.
+- Two implementation notes in the prompt are now stale and were re-derived: the `extraction` quote
+  is read-only (no labour booked), and HNY-06 (`manage_bees action=storage`) is resolved.
+- No `src/`, test, catalog, config or `lat.md/` file was modified; `prior/` and `probes/` did not
+  exist and were not created.
+- Remaining blocker for a runtime verdict: operator authorization for a minimal fixed-seed
+  dispatcher run.
+

@@ -1,40 +1,41 @@
-# Information-roi farmer — agent-readiness audit
+# Prompt: The information-roi farmer
 
-**Lens:** paid information changes a real decision and settlement outcome in a fixed-seed A/B.
-**Persona:** an AI agent running a full 365-day season through the public tool surface, no live model provider.
+Audit report for `prompts/extra-prompts/information/09-information-roi-farmer.md`.
+Re-derived from the current tree with fixed-seed (`--seed 1`) dispatcher probes on 2026-12-29.
 
-## Verdict: WORKS FOR DECISIONS, UNPROVEN FOR ROI
+## Verdict
 
-The four purchase tools named by the prompt are registered, routed, phase-`*`, and post real ledger debits. Static source tracing finds three live chains where a purchase reaches a decision that settles:
+**Mixed, leaning to pure cost on the default seed-1 configuration.** The four paid information tools are exposed and debit real cash, and on the whole-field path a paid scouting read does flip the spray gate from `ENABLING_TOOL_REQUIRED` to a completed spray work order. But on the default seed-1 field (two management zones) the scouting treatment and spray gate are bypassed because the stand lives in `field.zones[].cropStand` and `field.cropStand` is undefined; the free `scout_field` walk satisfies the same gate wherever it works; strip trials cannot produce a confident variety decision inside a 365-day season; and the committed seed-1 year-scale reference harvests zero crop lots.
 
-1. `buy_sensor` → `schedule_irrigation` irrigation depth (`sensorIrrigationAdvice`);
-2. `scout_field_visit` → `sprayThresholdBlock` spray admissibility (`treatment`);
-3. paid `get_advice` price signal → `sell_spot` quote, capped at 100 bps.
+See the settlement diff in [07-settlement-diff.md](07-settlement-diff.md) and the severity list in [findings-and-fixes.md](findings-and-fixes.md).
 
-But there is **no committed fixed-seed paid-vs-unpaid A/B** that diffs cash, NAV and lot choice, and the strip-trial winner written to `state.stripTrials[].varietyId` has **no settlement consumer**. Paid information therefore demonstrably changes *decisions* but its *return* is not measured by this benchmark.
+**Limitation:** full 365-day dispatcher A/B seasons were not re-run (~10 s+ per simulated day). Evidence is a fixed-seed short-window A/B (day 100–124), source-caller traces and the committed seed-1 reference artifact; see `verification.md`.
 
-## Evidence labels
+## Report contents
 
-- **source-verified** — read in this checkout; every claim carries a file/symbol pair and, where relevant, its live caller.
-- **committed-artifact** — read from committed docs/artifacts (`lat.md`, `docs/reference/...`).
-- **historical** — the prior report in this folder, treated only as a lead.
-- **runtime-probed** — none. Per operator constraint the fixed-seed dispatcher A/B was **not re-probed**, and no tests were run. All findings rest on static file/symbol evidence; where a runtime delta would be needed (stage 7/8) it is called out explicitly as unmeasured.
+- [verification.md](verification.md) — evidence classes, probe inventory and the full-year limitation
+- [01-orientation.md](01-orientation.md) — status view before any spend
+- [02-descriptive-vs-real.md](02-descriptive-vs-real.md) — `get_value_of_information` vs the real purchase tools
+- [03-purchase-exposures.md](03-purchase-exposures.md) — exposure, routing, real cash debits
+- [04-information-output.md](04-information-output.md) — scouting observation and its consumers
+- [05-trial-output.md](05-trial-output.md) — strip-trial estimate and the variety decision
+- [06-decision-chain.md](06-decision-chain.md) — purchase → real action (seed-1 A/B)
+- [07-settlement-diff.md](07-settlement-diff.md) — cash / NAV / lot diff (seed-1 A/B)
+- [08-evidence-settlement.md](08-evidence-settlement.md) — does the A/B show observable ROI?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
 
-## Stage documents
+Probe scripts and raw outputs live under [`probes/`](probes/).
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Subscription/advice pricing is in the status view; sensor/scout/trial pricing is behind `get_value_of_information`. |
-| 2 | Descriptive vs real | [02-descriptive-vs-real.md](02-descriptive-vs-real.md) | `get_value_of_information` is a pure read; the four real purchases are in `infoEconomyToolEntries`. |
-| 3 | Purchase exposures | [03-purchase-exposures.md](03-purchase-exposures.md) | All four tools are registered, phase-`*`, and post real cash debits. |
-| 4 | Information output | [04-information-output.md](04-information-output.md) | `scoutingObservation` reaches the spray gate, but a free field walk satisfies the same gate. |
-| 5 | Trial output | [05-trial-output.md](05-trial-output.md) | Estimate and winner persist and are readable; no tool consumes the winner at settlement. |
-| 6 | Decision chain | [06-decision-chain.md](06-decision-chain.md) | Static chains exist for irrigation depth, spray admissibility and a ≤1% spot-sale quote. |
-| 7 | Settlement diff | [07-settlement-diff.md](07-settlement-diff.md) | These decisions reach cash/NAV mechanically; sign and size of ROI are unmeasured. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No committed paid-vs-unpaid A/B; only a proxy lens. |
+## Design docs read
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact fixes and **Resolved since prior audit**.
+- `README.md`
+- `lat.md/tool-catalog.md#Info, compliance, and systems`
+- `lat.md/precision-agronomy.md#Strip trials`
+- `lat.md/information-programs.md#Sensors and subscriptions`
 
-## Doc/source basis
+## Method
 
-Primary docs: `lat.md/tool-catalog.md#Info, compliance, and systems`, `lat.md/precision-agronomy.md#Strip trials` and `#Scouting`, `lat.md/information-programs.md#Sensors and subscriptions`, plus `lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/scheduler.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/providers.md`, `lat.md/runner-internals.md`, `lat.md/simulation.md` and root `README.md`.
+- **Fixed seed**: every probe uses `--seed 1` (`createRun({ seed: '1' })` or `runScriptedFarmYears('1', ...)`).
+- **Public surface**: all purchases, scouting, spraying and settlement in the A/B go through the dispatcher (`invokeTool`) — no live model provider.
+- **Evidence classes**: `runtime-probed (seed 1)` for observed dispatcher/engine results in `probes/*.out`; `source-verified` for symbol/caller traces in `src/farmbench/**`.
+- **A/B arms**: `probes/probe-11-short-window-ab.seed1.ts` run twice (`baseline` and `paid`) over the day-100→124 decision window on `F-001` (whole-field path), differing only in the paid-information bundle and the decision it drives. `probe-10` separately records the default zoned-field bypass.

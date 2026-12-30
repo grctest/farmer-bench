@@ -1,47 +1,62 @@
-# Stage 7: Storm, flood and weather damage
+# 7. Storm, flood and weather damage
 
-**Stage verdict: Fully functional (source-verified).** No runtime probe was performed.
+## Scope
 
-## Persona / frame
+`applyStructureWeatherDamage` must cap storm damage at
+`MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` and raw flood exposure at
+`MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` for `STRUCTURE_DAMAGE_EVENT_IDS`, and a
+damaged ditch must feed the same condition/service/NAV gates — no parallel
+book.
 
-Seed `ditch-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Damage events: `STRUCTURE_DAMAGE_EVENT_IDS` for storms; an active flood with an open flood incident for flood exposure.
+## Verdict
+
+**Passes** the mechanic; one reporting defect (the alert's write-down figure
+excludes asset loss, [DITCH-10](findings-and-fixes.md)) and one
+documentation note (`FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10` allows a total of
+25 points after failed-drainage runoff).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | Storm/flood damage helpers are live; `protect_flood_assets` tool is registered. |
-| Reachable | PASS | Non-zero seeded event severity; flood requires active flood + open incident. |
-| Executed | PASS | `events.ts` calls `applyStructureWeatherDamage` with `assetIds` and `applyFloodAssetExposure`. |
-| Effective | PASS | Asset `conditionPct` and `stormDamagePct` fall; failure can be stamped; service derate refreshed. |
-| Observable and recoverable | PASS | `STRUCTURE_STORM_DAMAGE` / flood notices name ids and repair tool; protection path is priced. |
-| Settled and durable | PASS | Damage stamps make events once-per-event; NAV falls via condition; repair restores. |
-| Repeatable and economical | Not re-probed | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Event set wired | pass | source-verified | `STRUCTURE_DAMAGE_EVENT_IDS` = fire, hail, derecho, blizzard, winter_storm (`infrastructure-assets.ts` 121–127) |
+| `engine/events.ts` passes `assetIds` | pass | source-verified | `events.ts` 1180–1197 collects every asset id and calls `applyStructureWeatherDamage` |
+| Storm cap 40 | pass | source-verified | `damagePct = round(min(MAX_STORM_STRUCTURE_DAMAGE_PCT, severity × 40))` (1509–1513); severity clamped [0,1] |
+| Per-event idempotency | pass | source-verified | `lastStormDamageEventId === input.eventId` skip (1570) |
+| Hail swath | pass | source-verified | `hailSwathIntensity` only for `hail` with a field-bound asset (1562–1572) |
+| Failure promotion | pass | source-verified | `failedAssetStamp(asset, conditionPct, clock)` sets `failed` when condition ≤ 20 (1475–1487) |
+| Services follow | pass | source-verified | returned state goes through `applyInfrastructureServiceDerates`; block/derate/NAV all read the same asset |
+| Accumulated damage stamp | pass | source-verified | `accumulatedStormDamagePct` accumulates but is bounded by actual lost condition |
+| Raw flood cap 15 | pass | source-verified | `applyFloodAssetExposure` (1929+) `damagePct = round(min(15, severity × 15))` |
+| Runoff bonus | note | source-verified | `exposurePctFor` adds `floodRunoffExposureBonusPct` (≤ 10) → max 25 for a failed drainage stamp; documented constant `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10` |
+| Flood protection consumed | pass | source-verified | protected assets are cleared from the flag and skip damage; `protect_flood_assets` accepts infrastructure ids and echoes `protectedInfrastructureAssetIds`; `protect_flood_assets` schema is `assetId` (CSV) + `payForSandbags` |
+| Cold-store factor | pass (out of ditch scope) | source-verified | `COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5` applied to structures marked `coldStore`; a ditch is not a cold store |
+| Reporting | **fail (low)** | source-verified | `writeDownCents` only counts `state.structures`; notice text says "0c write-down" when only assets were hit — DITCH-10 |
+| No parallel book | pass | source-verified | conditionPct and `failed` are the only writes; NAV reads them |
 
 ## Complete trace
 
-- **Public tool / action + schema.** `protect_flood_assets` / `action: 'protect_flood_assets'`, phase `M/A/E`, at `tools/registry/infrastructure.ts:845`; accepts comma-separated `assetId` including infrastructure asset ids, optional `payForSandbags`, closed schema; echoes `protectedInfrastructureAssetIds` (945).
-- **Registration / availability predicate.** Registered once; validation rejects unknown ids, requires flood window or paid sandbagging (`NO_FLOOD` with enabling args).
-- **Handler / engine mutation.** `engine/infrastructure-assets.ts#applyStructureWeatherDamage` (1307): clamps severity to [0,1], `damagePct = min(MAX_STORM_STRUCTURE_DAMAGE_PCT=40, severity*40)` (1329–1334); for each exposed asset id (1366–1379) not already stamped for the event (1380), applies hail swath intensity when relevant (1381–1391), lowers `conditionPct` by `assetDamagePct`, accumulates `stormDamagePct`, stamps `lastStormDamageEventId`, and applies `failedAssetStamp` if condition ≤ 20 (1392–1411); calls `applyInfrastructureServiceDerates` (1417). Flood: `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (126), `COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5` (131), flood exposure lowers asset condition and calls `applyInfrastructureServiceDerates` (e.g. 1755/1821/1913).
-- **Scheduler / Night caller.** `engine/events.ts:1177–1195` builds `exposedInfrastructureAssetIds` from all assets and passes them into `applyStructureWeatherDamage` for `STORM_DAMAGE_EVENT_IDS` ∪ `STRUCTURE_DAMAGE_EVENT_IDS` events; `:1217` calls `applyFloodAssetExposure` on a Night tick with an active flood and open incident. `events` is a tick system (`tick.ts:29`).
-- **Persisted state and invariants.** `lastStormDamageEventId`/`stormDamagePct`, `lastFloodDamageEventId`/`floodProtected` stamps; `assertInfrastructureState` validates asset bounds.
-- **Observation / alert.** `STRUCTURE_STORM_DAMAGE` notice (1438) names damaged asset count, write-down and both repair tools; `protect_flood_assets` reveals protection result.
-- **Ledger / NAV settlement.** Damage reduces NAV through condition in `infrastructureAssetNavValueCents`; protection posts 25,000c sandbagging only when no flood window (910–928).
-- **Evidence class.** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Trigger | `engine/events.ts` event loop (triggered weather events) → `applyStructureWeatherDamage`; Night flood with an open flood incident → `applyFloodAssetExposure` | source-verified |
+| Engine | `engine/infrastructure-assets.ts#applyStructureWeatherDamage` (1495–1645), `#applyFloodAssetExposure` (1929–2140) | source-verified |
+| Mutation | conditionPct − damagePct (floor 0), `stormDamagePct` accumulated, `lastStormDamageEventId`, `lastFloodDamageEventId`, `lastFloodDamageYearIndex`, `cause`, `failedAssetStamp` | source-verified |
+| Service gate | `applyInfrastructureServiceDerates`; `infrastructureBlocksField` reads `failed`; NAV reads condition/failed | source-verified |
+| Persisted state & invariants | `assertInfrastructureState` validates condition/failed date; flooded states keep `lastFloodDamageEventId` so a replay is a no-op | source-verified |
+| Observation/alert | `STRUCTURE_STORM_DAMAGE` notice (with counts + repair tools); `FLOOD_ASSET_DAMAGE`; `assetWatch.stormDamagePct`; `get_structure_status/floodProtected` | source-verified |
+| Ledger/NAV | no cash; NAV moves through `infrastructureAssetNavValueCents` (condition × basis) and the structure resale write-down path (`applyStructureConditionWrite`) for structures | source-verified |
+| Exact source symbols | `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `protectAssetsFromFlood`, `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT`, `STRUCTURE_DAMAGE_EVENT_IDS`, `failedAssetStamp`, `accumulatedStormDamagePct` | source-verified |
 
-## Entity-specific checks (ditch)
+## Worked arithmetic (source-derived)
 
-- Storm damage capped at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`; flood exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`; both are published constants, not caller values.
-- A damaged ditch feeds the **same** `conditionPct`/`failed` seam and `applyInfrastructureServiceDerates` as inspection/failure — no parallel damage book for drainage.
-- A failed/low-condition ditch then flows into field blocking (Stage 4), service derate (Stage 6) and NAV write-down (Stage 9).
-- `events.ts` passes `assetIds` to storm damage (remediation item) — confirmed present. `STRUCTURE_DAMAGE_EVENT_IDS` is wired into the event filter (1183).
+- A ditch at condition 100 hit by a severity-1 storm: `damagePct = 40` →
+  condition 60; not failed (>20); NAV = `round(100,000 × 0.60) = 60,000`
+  (a 40,000c write-down) — unless it was flood-damaged further.
+- The same ditch hit again by the same `eventId` is unchanged (idempotent).
+- A ditch at condition 25 hit by severity 1 → condition 0 → `failed:true`,
+  `failedYearIndex`/`failedDay` stamped; `infrastructureBlocksField` true.
 
-## Resolved since prior audit
+## Evidence class
 
-- Confirmed current: `events.ts` passes `assetIds` into storm damage and wires `STRUCTURE_DAMAGE_EVENT_IDS` (events.ts:1182–1195); `protect_flood_assets` admits infrastructure asset ids and echoes `protectedInfrastructureAssetIds` (registry/infrastructure.ts:877–946). New current authority `COLD_STORE_FLOOD_DAMAGE_FACTOR` (infrastructure-assets.ts:131) verified.
+`source-verified`. No runtime probe was run.
 
-## Findings
-
-- No stage-specific finding. Event triggering and severity for seed `ditch-audit-1` were not re-probed.
-
-Back to the [pack index](README.md).

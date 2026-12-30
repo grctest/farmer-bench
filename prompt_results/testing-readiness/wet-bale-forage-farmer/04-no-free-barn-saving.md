@@ -1,38 +1,58 @@
-# Path 4 - No free barn saving
+# No free barn saving
 
-Claim under test: the avoided barn cost must be offset by spoilage and
-replacement feed cost (`lat.md/scoring.md#NAV and outcomes`).
+## Scope
 
-## Source evidence (source-verified)
+The avoided barn cost must be offset by spoilage and replacement feed cost.
 
-- `FORAGE_STORAGE.barn.costCentsPerKg` is 0 (`forage-constants.ts:8`); only the
-  bag (2) and bunker (1) charge holding. The barn's real constraint is its
-  60,000 kg capacity.
-- Field stacking loses 4%/month versus 0.5% for the barn, multiplied 1.6x above
-  22% moisture, and carries the combustion draw plus the sale block.
-- `forageBudgetClosure` -> `applyForageBudgetClosure` (`forage.ts:1610`,
-  `applyForageBudgetClosure` in the Night pass) budgets winter hay/silage
-  demand and buys the shortfall at nominal feed value, so lost home-grown
-  forage becomes a real replacement purchase.
+## Sources
 
-## Observed state changes
+- `lat.md/crops.md#Forage enterprise` — `FORAGE_STORAGE` cost and loss, emergency feed purchase.
+- `lat.md/crop-operations.md#Hauling and storage` — storage consequences.
+- `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE` — `costCentsPerKg`.
+- `src/farmbench/engine/forage.ts#applyForageBudgetClosure` / `forageBudgetClosure` — deficit purchase at `NOMINAL_FEED_VALUE_CENTS_PER_KG`.
+- `src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG` (30 c/kg).
+- `src/farmbench/engine/scoring.ts#scoreFarmRun` / `computeNav` — inventory enters NAV.
 
-Field lots shrink and downgrade; the budget closure can book a feed purchase.
+## What the model prices
 
-## Rejection codes
+`FORAGE_STORAGE` per-kilogram costs: barn `0`, field stack `0`, wrapped bag `2`,
+silage bunker `1`. There is therefore **no explicit barn storage charge to avoid** in the
+current tree; choosing a field stack saves 0 c/kg up front and carries the only modelled
+penalty (spoilage and combustion).
 
-`STORAGE_FULL` with a `nextStorage` hint or `sell_forage`.
+Feed replacement is priced: `forageBudgetClosure` buys any budget shortfall at 30 c/kg
+(`emergencyHayKg × 30`) when cash allows (`FORAGE_FEED_COVER_SHORTFALL` notice) or raises
+`FORAGE_FEED_PURCHASE_UNFUNDED`.
 
-## Score effect
+## Observed state changes and score (seed `1`)
 
-Spoiled forage lowers NAV and raises feed expense.
+Dry 16% bale, 10-acre alfalfa cut (18,987 kg, 18 c/kg book value):
 
-## Findings
+| Nights | Field NAV | Barn NAV | Field − Barn | Lost kg (field vs barn) | Replacement value @30 c/kg |
+|---|---|---|---|---|---|
+| 30 | 23,720,326 | 23,731,846 | −11,520 c | 640 | 19,200 c |
+| 90 | 23,695,576 | 23,728,606 | −33,030 c | 1,835 | 55,050 c |
+| 180 | 23,661,880 | 23,723,746 | −61,866 c | 3,437 | 103,110 c |
 
-F4: because the barn price is zero, the "avoid the barn cost" premise is
-unpriced - the field-stack choice is driven by capacity and spoilage only.
+Wet 20% bale (combustion path):
 
-## Verdict
+| Nights | Field NAV | Barn NAV | Field − Barn |
+|---|---|---|---|
+| 30 | 23,403,842 | 23,404,297 | −455 c |
+| 90 | 23,392,194 | 23,392,220 | −26 c |
 
-PASS in substance (source-verified); the test premise is weaker than the prompt
-suggests (F4).
+- In every arm the field stack is worth less than the barn lot; the loss grows with the
+  months held, and the 30 c/kg replacement cost exceeds the 18 c/kg book value written off.
+- On the wet bale both storages are destroyed by combustion (same 50% nightly draw), so
+  the field-vs-barn NAV gap collapses to near zero — the combustion loss, not the barn
+  saving, dominates.
+- `salary`/`capital` for a barn is not modelled by this seam, so a farmer cannot realise a
+  positive “saved barn cost” at all.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed `1`) plus `source-verified`
+- Outcome: **enforced economically, with a modelling gap** — the field stack never beats
+  the barn, but the "avoided barn cost" is 0 c because `FORAGE_STORAGE.barn.costCentsPerKg`
+  is 0 (finding F-04).
+

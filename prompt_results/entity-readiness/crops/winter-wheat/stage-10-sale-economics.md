@@ -1,40 +1,60 @@
 # Stage 10 — Sale economics by quality grade
 
-**Verdict: Partially functional** (no reachable winter-wheat lot in the 365-day scored horizon). Evidence class: `source-verified`.
+## What the source does
+
+- **Channels**: `catalog/data/markets/markets.json` lists `spot_elevator`,
+  `coop_contract`, `direct_csa` and `food_hub` all accepting `winter_wheat`
+  (with their own premiums/capacity/slots).
+- **Single price authority**: every outlet (`sell_spot`, `sell_product` redirect,
+  `direct_csa`, `food_hub`, `coop_contract`, elevator tickets, lease/contract
+  valuation, basis/forward) calls `market-sale-paths.ts#settledLotPriceCents`.
+  Caller-supplied prices are ignored (`IGNORED_SALE_PRICE_ARGS`); the engine
+  quote and persisted lot truth are authoritative.
+- **Grade sensitivity**: `settledLotPriceCents` resolves
+  `effectiveGradeForLot`/grade discounts (`GRADE_DISCOUNTS`), DON at/above the
+  malting reject → `sample`, bruise caps, moisture above the 16% severe gate →
+  `sample`, and a `sample` lot forces the engine quote (zero premium/floor).
+  `elevator.ts#buildSettlementTicket` builds the itemized waterfall and
+  reconciles to the posted cash.
+- **Buyer standing / reputation**: `buyer-standing.ts` and
+  `reputationPriceMultiplier` move price within published bands; freight and
+  haul gates are in `crop-haul.ts`/`elevator.ts`.
+- **Contract fallback**: `CONTRACT_DISCOUNTED_CROPS` includes `winter_wheat`;
+  `contractSettlementMode`/`contractSaleMode` return `spot_fallback` without a
+  signed buyer and `contractSaleFactor` applies `CONTRACT_FALLBACK_FACTOR = 0.8`
+  (not a hard gate; no `no_contract` refusal for wheat).
+- **`sell_spot` haul**: `scheduleHaul: true` books a haul booking rather than
+  silently selling an undelivered lot; `sell_product` redirects harvested crop
+  lots to the crop-sale path with a `VALIDATION_ERROR`/redirect payload.
+- **Straw sale**: `straw-bedding` lots are sold at the catalog price
+  (12¢/kg) via `sell_product`; `STRAW_INCOME_POST_KEY` and `incomePostedStamp`
+  prevent double posting, so the straw lot and grain lot cannot both be paid for
+  the same value.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| Spot reference 600¢/bu | `winter_wheat.json#base_price:64-68` (600¢/bu, spot_reference) | source-verified |
-| Channels: `spot_elevator`, co-op contract, `direct_csa`, `food_hub` | `catalog/data/markets/markets.json` (winter_wheat listed in several market rows); `engine/programs.ts:132` (`marketId === 'wheat' → winter_wheat`); `engine/markets.ts#marketCrop:770-774` | source-verified |
-| Grades sensitive to test weight, protein, sprout, DON | `engine/market-sale-paths.ts#settledLotPriceCents:476-549`; `engine/grade-discounts.ts#GRADE_DISCOUNTS`; `engine/crop-completion-harvest.ts:1333-1347` sprout; storage `mycotoxinRiskIndex` | source-verified |
-| `specialtyCropEconomicsBand` for wheat | `engine/crop-quality.ts:1846` (`winter_wheat: {yieldSpread: 0.14, costSpread: 0.09}`) — central-80 estimate, advisory | source-verified |
-| `settledLotPriceCents` / `buildSettlementTicket` / contract / freight / shrink / dockage / liens / collections applied by every outlet | `engine/market-sale-paths.ts#settledLotPriceCents`, `#lotQualityPricingInputs`, `#saleRefusalFor`, `#CROP_QUALITY_REFUSED_CODE`; `engine/elevator.ts#buildSettlementTicket:922`; `engine/lender.ts#lienSaleGuard`; `engine/marketing-contracts.ts#settleDueCollections`; `tools/registry/logistics.ts`, `tools/registry/markets-tool-sell-spot.ts` | source-verified |
-| Buyer cannot use caller-supplied price | `settledLotPriceCents` engine-authoritative; `tools/registry/logistics.ts#settle_elevator` echoes `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` in `ignoredArgs` (`lat.md/tool-catalog.md:82`) | source-verified |
-| `sell_spot` with `scheduleHaul:true` and `sell_product` redirect agree | `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` (bushel lots → `sell_spot`/`settle_elevator`) | source-verified |
-| Sprout/lower grade earns less cash | grade table `GRADE_DISCOUNTS`; sprout `sprout_damaged`/`US No. 3` grades from stage 9; `settledLotPriceCents` | source-verified |
-| Straw sale settled from persisted truth, no double count | `engine/market-sale-paths.ts#strawIncomeOnceKey/#strawIncomeAlreadyPosted`; `engine/crop-haul.ts` provenance | source-verified |
-| No graded lot sold twice | order-id/lot-id idempotency across all outlets (`lat.md/marketing-channels.md`) | source-verified |
-
-## Complete trace
-
-- **Public tool / action + schema:** `sell_spot` (markets, supports `scheduleHaul`, `signalRef`), `settle_elevator` / `haul_load` / `schedule_delivery` (logistics), `sell_product` (redirect for crop products), `sign_marketing_contract` / `settle_contract` (specialty/forward), `sell_direct` / `direct_csa`/`food_hub` via direct channels, `get_elevator_matrix`, `get_inventory`, `get_observation`.
-- **Registration / availability:** `tools/registry/markets.ts#marketsToolEntries`, `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`, `tools/registry/market-channels.ts#marketChannelsToolEntries`, `tools/registry/logistics.ts#logisticsToolEntries`, `tools/registry/storage.ts`.
-- **Handler:** each outlet resolves `lotQualityPricingInputs(lot, hasStateSignedBuyer)` then calls `settledLotPriceCents`; refusals surface `CROP_QUALITY_REFUSED_CODE`; lien check via `lienSaleGuard`.
-- **Engine mutation:** inventory lot consumed, `cash`/`accounts_receivable` posted, buyer standing/reputation deltas, elevator tickets, collections and buyer-default haircuts at Night.
-- **Scheduler / Night caller:** `engine/market-system.ts#createMarketSystem` (nightly co-stored risk stamping, due collections/deliveries, spoilage), `engine/marketing-contracts.ts#settleDueCollections`.
-- **Persisted state / invariants:** inventory lots with persisted quality, buyer standing, contracts, receivables, lien release markers; `engine/state/invariants.ts` money sweep and `assertStateInvariants`.
-- **Observation / alert:** `get_observation` marketing slices (`engine/observe-views.ts#buildSalesObservationSlices`) pointing to `sell_spot`/`price_hta`/`sign_marketing_contract`; deadline wall includes signed deliveries; `get_elevator_matrix` ranks buyers.
-- **Ledger / NAV settlement:** `postLedgerEntry` debits inventory/cogs and credits cash/receivables once per lot; `scoreFarmRun` includes cash, receivables, inventory, liens; Day-365 boundary settled through `persistence/run-store.ts`.
-- **Exact symbols:** as in matrix; all `source-verified`.
+| Channels include `winter_wheat` | `catalog/data/markets/markets.json` | source-verified |
+| Every outlet uses the engine price | `market-sale-paths.ts#settledLotPriceCents`; callers in `markets-tool-sell-spot.ts`, `market-channels.ts`, `markets.ts`, `logistics.ts`, `markets-specialty.ts`, `lease-engine.ts`, `flower-enterprise.ts` | source-verified |
+| Grades/DON/moisture affect payable | `settledLotPriceCents`, `elevator.ts#buildSettlementTicket`, `GRADE_DISCOUNTS`, `effectiveGradeForLot` | source-verified |
+| Buyer standing moves price | `buyer-standing.ts`, `reputationPriceMultiplier` | source-verified |
+| Contract fallback 0.8 for wheat | `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR` | source-verified |
+| `sell_spot` scheduleHaul and `sell_product` redirect | `markets-tool-sell-spot.ts`, `markets.ts` | source-verified |
+| Straw settled from persisted lot, no double post | `market-sale-paths.ts#STRAW_INCOME_POST_KEY`, `products/bedding.json` | source-verified |
 
 ## Findings
 
-- No defect in the sale machinery itself: caller-controlled pricing is **resolved**, and every outlet routes through one persisted-truth price authority.
-- The channel is unreachable in the scored horizon because no winter-wheat lot can be minted (WW-01). At-harvest DON evidence is missing for winter wheat (WW-04), so a wet unsprayed lot's sale-time DON refusal relies solely on the storage `mycotoxinRiskIndex` path rather than the harvest stamp.
-- Straw sale: distinct lot and once-key are live, but likewise unreachable in the horizon.
+- **WW-02 (High)**: the seed price (1¢/seed) makes the whole enterprise
+  uneconomic; this is the economics blocker for the crop, not a sale-path bug.
+- No caller-price mint found; `settledLotPriceCents` is the single settlement
+  authority.
 
-## Resolved since prior audit
+## Regression scenarios
 
-- "Caller-controlled sale pricing" resolved (`settledLotPriceCents`); "sale outlets not enforcing same gates" resolved (`lotQualityPricingInputs` + `saleRefusalFor` shared across outlets).
+- Positive: a sprout-damaged or DON-flagged lot grades `sample` and earns less
+  cash than a clean US No. 1 lot; a signed contract earns the contracted band
+  and an unsigned wheat lot settles at 0.8× spot.
+- Negative: a caller-supplied `priceCentsPerBu` above the engine quote is
+  ignored; a straw lot already stamped `incomePostedStamp` cannot post twice.
+

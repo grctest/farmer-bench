@@ -1,58 +1,33 @@
 # Stage 10 — Failure modes and recovery
 
-**Verdict: Partially functional.** The generic rejection surface is specific and
-non-destructive (out-of-stage, insufficient cash, blocked label/PHI, washed spray,
-caller-forged efficacy, duplicate spray all refuse without minting a lot or
-cash). However, the *entity-specific* recovery paths do not exist: an untreated
-PVY/blackleg outbreak has no persisted loss to recover, and a beneficial-release
-recovery is refused on potato. (PP-04 Medium, PP-02/PP-03 High.)
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | Rejection codes and work-order tools registered (`spray_field`, `activate_work_order`, `release_beneficials`, `scout_field`). |
-| R | pass | Rejections occur in handlers before state mutation (source trace). |
-| X | pass | Duplicate/idempotency guards, ledger dedupe, work-order activation. |
-| F | partial | Generic gates effective; no PVY/blackleg loss or recovery effect. |
-| O | pass | Specific codes (`BELOW_ACTION_THRESHOLD`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `INCOMPATIBLE_BENEFICIAL`) with enablingTool data. |
-| S | pass | Refusals are non-destructive; retry works after prerequisite changes. |
-| P | not re-probed | No fixed-seed season executed. |
+Out-of-stage pest, insufficient cash, blocked label/PHI window, weather-washed spray, untreated
+outbreak, caller-forged efficacy and duplicate treatment. Every rejection should be specific,
+non-destructive and recoverable without minting a lot or cash.
 
 ## Evidence matrix
 
-| Failure mode | Exact source symbol | Evidence class | Rejection / recovery |
-|--------------|---------------------|----------------|----------------------|
-| Out-of-stage pest | `pests.ts#profileForCropState:550-556`; `agronomy.ts#pestPressureComponents:974-984` | source-verified | Stage outside `susceptibleStages` contributes zero; profile may be undefined → no threshold/false alert. Retry at a susceptible stage. |
-| Insufficient cash | `src/farmbench/engine/ledger.ts#payCash` via `info-economy.ts:759`, spray/release handlers | source-verified | Refuses before cash/inventory moves; enabling tool to earn/price. |
-| Blocked label/PHI window | `work-order-label-checks.ts:90` (`UNLABELLED_PRODUCT`), `application-constraints.ts` (`LABEL_RATE_EXCEEDED`), `field-work.ts#spray_field` description | source-verified | Hard gates derived from field state; caller hints cannot waive a state stamp. Retry after window clears. |
-| Weather-washed spray | `agronomy.ts#fieldPestQuality:1083-1085` (`driftBlown` ceiling), `sprayDriftDecision` (`application-constraints.ts:40`) | source-verified | Deposit cap 0.6/0.9; resistance/quality reflects lost efficacy; re-spray possible after label window. |
-| Untreated outbreak | `pests.ts#pestGraduatedLossShare` 128–137; `PEST_LOSS_BANDS` 27–35 | source-verified | Loss share rises with consecutive days only in the generic accumulator; **no PVY/blackleg settlement hook** (PP-03) — outbreak has no realised loss to recover. |
-| Caller-forged efficacy | `pests.ts#pestTreatmentDecision:1069-1070,1083-1090`; `pestLossBand:1238-1258` | source-verified | Advisory overrides accepted but not used by settlement; no mint. Fix PP-07. |
-| Duplicate treatment | `application-constraints.ts#DUPLICATE_SPRAY`; `agronomy.ts#weedCompletionCharges` ledger dedupe 789 | source-verified | Repeated same-product pass refused; charge posted once per order id. |
+| Failure mode | Behaviour found | Evidence | Class |
+|---|---|---|---|
+| Out-of-stage pest | Safe: `pestPressureComponents` zeroes a guild outside `susceptibleStages` (`agronomy.ts:1022-1030`); `pestTreatmentDecision` sets `stageSusceptible: false` → threshold 1 and `treat: false` (`pests.ts:1115-1143`). For PVY at `flowering`/`grain_fill`, no treatment is urged | source-verified |
+| Insufficient cash for treatment | Safe: `createSprayWorkOrder` returns `INSUFFICIENT_FUNDS` with `requiredCents`, `cashCents`, `availableCreditCents`, `enablingTool: 'borrow_operating_line'` (`registry-work-orders.ts:2372-2386`), before `createOperationWorkOrder` | source-verified |
+| Blocked label / PHI / REI / buffer | Safe: `applySprayLabelChecks` / `checkApplicationLabel` return `LABEL_VIOLATION` with reasons (`application-constraints.ts:535-680`); booking gate `sprayThresholdBlock` returns `ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` or `BELOW_ACTION_THRESHOLD` / `RESISTANCE_LIMIT` (`field-work-resistance.ts:118-267`) | source-verified |
+| Weather-washed spray | Present: `sprayRainWashoffFactor` reduces completed-pass efficacy (`crop-operations.ts:1107-1117`) and `sprayEfficacyForField` applies it next tick (`agronomy-spray-efficacy.ts:12-36`) | source-verified |
+| Untreated outbreak | Survives: pressure accrues in `pestPressureComponents` and `cropWeatherStress`; but for PVY/blackleg this accrual is never selected (stage 2/4), so an untreated "outbreak" has no state consequence | source-verified |
+| Caller-forged efficacy | Safe: no tool arg feeds efficacy into `pestTreatmentDecision`/`pestSettlementEconomics`; `pestProfile` constants are used; `spray_field` rejects rate above label (`LABEL_RATE_EXCEEDED`) | source-verified |
+| Duplicate treatment | Safe: `duplicateSprayForField` returns `DUPLICATE_SPRAY` (`field-work.ts:412-427`); `sprayControlRecently` suppresses recent same-guild disease pressure for 21 days (`crop-zones.ts:2114-2148`) | source-verified |
+| Wrong profile charged | **FAIL** | Booking and Night charge resolve `potato_late_blight` (4,200¢/ac) even when the scouted profile is `potato_pvy` (3,800¢/ac) — `pests.ts:586-621`, `agronomy.ts:825-862` | source-verified |
 
-## Complete trace
+## Recovery check
 
-- **Non-destructive refusals:** scouting below threshold returns
-  `BELOW_ACTION_THRESHOLD` with `enablingTool: scout_field`
-  (`field-work-resistance.ts:196-208`); no fresh scouting returns
-  `ENABLING_TOOL_REQUIRED` (165–177); label rate/dedupe violations refuse before
-  chemical is consumed. `release_beneficials` on potato returns
-  `INCOMPATIBLE_BENEFICIAL` before cash moves (`beneficials.ts:145`).
-- **Recovery paths:** after a refusal, the agent can re-scout, wait for the
-  label window, bind resources and activate a queued work order, or re-book with
-  a legal rate. These are generic and work for a potato fungicide spray.
-- **Entity gap:** an untreated PVY/blackleg outbreak has no persisted pressure
-  channel (PP-02) and no harvest loss (PP-03), so "recovery" from that outbreak
-  is meaningless — there is nothing to recover. The beneficial-release recovery
-  opportunity that the generic machinery advertises cannot be used on potato
-  (PP-04), so the agent's recovery set for these diseases is effectively just a
-  spray that is priced for late blight (PP-06).
-- **Idempotency:** `weedCompletionCharges` skips any order whose id is already in
-  the ledger (`agronomy.ts:789`), so a replayed completion cannot double-charge.
-- Runtime behaviour was not re-probed; all rejection evidence is source-verified.
+- Every refusal above returns a non-mutating result (returns the original `state`), with a specific
+  code and an `enablingTool`; no lot or cash is minted by refusal paths.
+- The one non-recoverable inconsistency is economic: the agent can pay for a PVY-targeted pass but
+  the ledger books late-blight pricing and the spray has no PVY effect. Recovery would require a
+  code change, not an agent action.
 
-## Findings
+## Stage verdict
 
-- PP-04 (Medium) — dead beneficial recovery for these diseases.
-- PP-02 / PP-03 (High) — no outbreak loss to recover.
-
-See [findings-and-fixes.md](findings-and-fixes.md#findings-and-fixes).
+**Partially functional** — generic rejection/recovery gates are sound, but the entity's treatment
+economics are mis-attributed and an untreated provisional outbreak is invisible to state.

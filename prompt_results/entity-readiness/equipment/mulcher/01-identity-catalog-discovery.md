@@ -1,38 +1,54 @@
-# Stage 1: Identity, catalog and discovery
+# 01 — Identity, catalog and discovery
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified** (catalog row is also **committed-artifact**). Persona seed `mulcher-audit-seed-1`, ruleset `realism`, horizon 365 days; no dispatcher probe was run.
+## Scope
+
+Verify the one `mulcher` catalog entry and its literals, that `EQUIPMENT_OPERATIONS`
+exposes both operations, that they reach the provider surface, that neither is a shadow
+alias of `mow_forage`, that `terminate_cover` is not phase-locked away, and that the three
+price figures are live inputs.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | exactly one `mulcher` catalog entry; both operations in `EQUIPMENT_OPERATIONS`; machinery tools provider-visible |
-| Reachable | PASS | buy/configure/work-order tools are phase `M/A/E` and admitted by `availableToolsForState` |
-| Executed | PASS | handlers route to engine writers through `invokeToolCore` → `validateToolArgs` → handler |
-| Effective | PASS | prices/capabilities/lead are consumed by buy/lease/configure/work-order math, not decoration |
-| Observable and recoverable | PASS | catalog discovery tools and closed schemas; unknown-impl/unknown-equipment codes |
-| Settled and durable | PASS | registry uniqueness asserted; invariants run post-invoke |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed 365-day run executed |
+| Check | Result | Evidence class | Source |
+|---|---|---|---|
+| Exactly one `mulcher` catalog row | Pass | source-verified | `src/farmbench/catalog/data/equipment.json` lines 582–604; `parseEquipmentCatalog` rejects duplicate ids (`src/farmbench/catalog/equipment.ts:191–215`) |
+| `id: "mulcher"`, name `Mulcher`, kind `mulcher`, tier `T1` | Pass | source-verified | `equipment.json` 582–586 |
+| `required_power_hp: 75`, `working_width_m: 4.6`, `acres_per_hour: 8` | Pass | source-verified | `equipment.json` 589–593 |
+| `purchase_price_cents: 1200000`, `used_price_cents: 630000`, `lease_cents_per_month: 27000` | Pass | source-verified | `equipment.json` 597–599 |
+| `capabilities: ["mulch", "terminate_cover"]`, `crop_scope: []`, `lead_time_days: 0` | Pass | source-verified | `equipment.json` 599–603 |
+| `EQUIPMENT_OPERATIONS` contains `mulch` and `terminate_cover` | Pass | source-verified | `src/farmbench/catalog/equipment.ts:8–31` (`terminate_cover` line 15, `mulch` line 20) |
+| `WORK_ORDER_OPERATIONS` contains both | Pass | source-verified | `src/farmbench/engine/scheduler/work-orders.ts:71–106` |
+| Prices are live inputs (purchase/used/lease) | Pass | source-verified | `src/farmbench/tools/registry/machinery.ts#buy_machine` (cost from catalog row, lines 910–934); `lease_machine` uses `equipment.lease_cents_per_month` (lines 1836–1863) |
+| Not a shadow alias of `mow_forage` | Pass | source-verified | `machinery.ts` registers no `mow_forage` alias; `mulch` has its own completion branch (`crop-operations.ts:2150`) and `mow_forage` runs `applyForageWorkOrderCompletion` |
+| Not phase-locked outside one phase | Pass | source-verified | `terminate_crop` phase `M/A/E` (`field-work.ts:585–589`); generic `start_work_order` phase `M/A/E` (`scheduler.ts:347–360`); work orders settle in `createSchedulerSystem` on every phase (`scheduler/index.ts` tick handler) |
+| Operation discoverable from provider schema | **Fail** | source-verified | `start_work_order` schema via `schemaWithExtraArgs` (`tools/registry/schema-extras.ts`) generates `operation: {not: null}` (`input-schema-fallbacks.ts:2029–2032`) with no enum and description at `scheduler.ts:355–358` names only fertilizing |
+| Operations published as first-class tools | **No** | source-verified | neither `mulch_field` nor `terminate_cover` exists; only generic `start_work_order` and `terminate_crop` |
 
-## Complete trace
+## End-to-end trace
 
-- **Catalog row (committed-artifact):** `src/farmbench/catalog/data/equipment.json` `id:"mulcher"`, `name:"Mulcher"`, `kind:"mulcher"`, `tier:"T1"`, `mount:"tractor"`, `required_power_hp:75`, `working_width_m:4.6`, `acres_per_hour:8`, `purchase_price_cents:1200000`, `used_price_cents:630000`, `lease_cents_per_month:27000`, `capabilities:["mulch","terminate_cover"]`, `lead_time_days:0`, `crop_scope:[]`.
-- **Loader/validation:** `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` validates via `EquipmentCatalogSchema`, rejects duplicate IDs (`byId` map), calls `assertNoOrphanImplements` (a ≥75 hp tractor exists) and `assertOperationCoverage`.
-- **Operation surface:** `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` contains both `terminate_cover` (line 14) and `mulch` (line 20) as distinct literals; `mow_forage` is a separate literal (line 23). `EquipmentKindSchema` includes `'mulcher'`.
-- **Provider surface:** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` publishes buy/lease/configure/refuel/sell/auction etc.; `src/farmbench/tools/registry.ts#TOOL_REGISTRY` asserts unique tool names (lines 908–917); `providerVisibleTools` filters `isAgentAdmitted`; `exportToolSchemas` emits closed schemas from the same set (lines 1157–1183); `availableToolsForState` applies phase/`available`/prerequisite gates (lines 1054–1088).
-- **Schema parity:** `buy_machine` uses generated schemas; `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` supplies handler keys; `tool-schema-parity` is an internal invariant, not re-probed here.
-- **Invariants:** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` called from `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line 1620) on post-invoke state.
-- **Evidence class:** catalog row = committed-artifact; all wiring = source-verified.
-
-## Entity-specific checks
-
-- `mulcher` appears exactly once; no duplicate registration and no placeholder/shadow tool for `mulch`/`terminate_cover`.
-- Neither `mulch` nor `terminate_cover` is an alias of `mow_forage`: they are separate enum values and are gated separately in `scheduler/machine-capability.ts` (line 307 checks `mulch || terminate_cover`).
-- `terminate_cover` is reachable in morning/afternoon/evening: `terminate_intercrop` tool has `phase:'M/A/E'` (`tools/registry/intercropping.ts` line 92) and `terminate_cover` work orders are created via `createOperationWorkOrder` (registry-work-orders.ts lines 322–327); not restricted to a single phase.
-- All three price figures are live: `purchase_price_cents` and `used_price_cents` are read in `buy_machine` (machinery.ts tool lines 890–892); `lease_cents_per_month` in `lease_machine` (line 1742); capacity `acres_per_hour:8` is the published work-order rate authority.
+- **Exposed:** `mulcher` is in the catalog bundle used by `buy_machine`/`lease_machine`
+  handlers (matched by `context.catalog.equipment.machines.find`). Both operations are in
+  `EQUIPMENT_OPERATIONS` and `WORK_ORDER_OPERATIONS`. `start_work_order` receives
+  `operation` through a closed schema whose `operation` property is `{not: null}` rather
+  than an enum, and its description does not enumerate the field operations. So the
+  operation is *admitted* but not *discoverable*.
+- **Reachable:** an agent that already knows the literal string `mulch` can call
+  `start_work_order {operation: "mulch", fieldId, ...}` (M/A/E phases); `terminate_crop` is
+  a named tool with a description that mentions failed stand or cover mix.
+- **Executed:** `createOperationWorkOrder` validates the operation against
+  `WORK_ORDER_OPERATIONS`, creates the order, and `start_work_order` does not force an
+  activation (the caller must bind or activate).
+- **Effective / Observable / Settled:** covered in stages 03, 10, 13.
+- **Repeatable:** the operation is not per-year limited.
 
 ## Findings
 
-- No stage-specific defect. Economic caveat MULCHER-M-02 is booked in stage 11; see [findings-and-fixes.md](findings-and-fixes.md).
+- **MULCHER-M-02 (Medium):** `mulch` (and `terminate_cover`) cannot be discovered from the
+  exposed schema; the `operation` argument is a free `{not: null}` and no tool description
+  enumerates the operation vocabulary.
+- **MULCHER-H-01 (High):** the mulcher is not required to run its own operations — see
+  [03-work-enabled-compatibility.md](03-work-enabled-compatibility.md).
 
-Back to the [pack index](README.md).
+## Outcome
+
+Catalog identity passes; discovery of the two operations is incomplete.

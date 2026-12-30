@@ -1,44 +1,51 @@
-# Stage 3 — Published discount helpers
+# Stage 3: Published discount helpers
 
-**Question:** find live callers for `moistureDiscountCents`; is it used anywhere in a real sale?
+## Scope
 
-## What the source shows
+Find live callers for `moistureDiscountCents`; is it used anywhere in a real sale?
 
-`moistureDiscountCents` (`src/farmbench/engine/harvest.ts` L299–324) is a pure 2%-per-point-per-unit discount against a standard 15.5% moisture. Its call graph in `src/`:
+## Docs consulted
 
-```
-harvest.ts#moistureDiscountCents
-  └─ harvest.ts#moistureSettlementPreview            (only caller, L1028)
-       ├─ engine/observe-views.ts                    (L1311, observation saleableLots)
-       └─ tools/registry/logistics.ts                (L1918, settle_elevator result data)
-```
+- `lat.md/crops.md#Harvest grading and settlement` — promises a 2%-per-point moisture discount and describes the helper as part of harvest settlement.
+- `lat.md/enterprise-economics.md#Chains and sale paths` — identifies `settledLotPriceCents` as the payable-price authority.
+- `lat.md/crop-operations.md#Valuation and moisture` — describes the moisture/loss coupling.
 
-No settlement function calls it. `sellSpotLot`, `settle_elevator`, `settleLimitOrdersNight`, forward delivery and the Night dryer all price moisture through other helpers (`elevatorScaleShrink`, `elevatorDryingFeeCents`, `grainGradeAfterDrying`, `barleyMoistureDockCentsPerBu`).
+## Live-caller trace (`source-verified`)
 
-The parallel buyer-terms moisture discount is also inert:
+| Helper | Callers in `src/` | Reaches cash? |
+|---|---|---|
+| `harvest.ts#moistureDiscountCents` | only `harvest.ts#moistureSettlementPreview` ([harvest.ts:1049](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:1049)) | **No** — only printed by observation and the `settle_elevator` response |
+| `harvest.ts#drydownMoisture` | only `harvest.ts#moistureSettlementPreview` ([harvest.ts:1054](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:1054)) | **No** — and every caller uses the default 0 days |
+| `harvest.ts#moistureSettlementPreview` | `observe-views.ts:1665` (sale row) and `logistics.ts:2046` (settlement response) | **No** — output fields are `moistureDiscountCents` / `projectedMoisturePct` |
+| `elevator.ts#elevatorScaleShrink` | `community.ts:736,1101`, `marketing-contracts.ts:1379,1389`, `market-system.ts:1843` | **Yes** (co-op, forward contract, limit-order fill); spot/elevator use equivalent `wetLotSettlementAdjustment` math |
+| `elevator.ts#elevatorDryingFeeCents` | `community.ts:747,1112`, `marketing-contracts.ts:1406`, `elevator.ts:602` (`elevatorBuyerAlternatives`) | **Yes** via co-op/forward; ranking is advisory; spot/elevator use equivalent `wetLotSettlementAdjustment` math |
+| `crop-quality.ts#grainGradeAfterDrying` | `drying.ts:945,2511`, `storage.ts:1408,1684`, `automation-effects.ts:694,750` | **Yes** — `dry_batch` rewrites grade |
+| `drying.ts#estimateDrying` | `storage.ts:2408` (`manage_storage estimate`), `observe-views-slices.ts:621`, `drying.ts:888` (`dryGrainLot`) | Preview; feeds the live `dry_batch` decision |
+| `crop-completion.ts#estimateHarvestMoisture` | `crop-completion-harvest.ts:832`, `crop-zone-commit.ts:424`, `observe-views.ts:4321` | **Yes** — writes lot moisture and harvest grade |
 
-- `src/farmbench/engine/elevator.ts#ElevatorBuyerTerms.moistureDiscountCentsPerPoint` is read only to compute `ElevatorBuyerOffer.discountCents` (`elevator.ts` L630–632), which is documented as "reported for transparency only: settlement does not charge it" (L539–544) and is deliberately excluded from `netRevenueCents` (L658–660).
-- The value comes from `engineBuyerTermsOverrides` (`tools/registry/logistics.ts` L324–345), which reads `extendedSystems.marketSalePaths.buyerTermsOverrides`. **No tool, engine system, catalog or opening scenario writes that key** (grep over `src/` finds only the read). In the seed-1 probe both ranked buyers reported `discountCents: 0` at 20% moisture.
+## Runtime evidence (`runtime-probed`, seed 1, 1,000 bu 20% corn)
 
-The docs overstate the helper: `lat.md/crops.md` says "`moistureDiscountCents` pricing wet grain". What prices wet grain in cash is scale shrink plus the drying fee (stage 5).
+- `moistureDiscountCents(460, 20, 15.5, 0.02)` = **41c/bu** → 41,000c on 1,000 bu.
+- `moistureSettlementPreview(460, 20)` = `{ moistureDiscountCents: 41, projectedMoisturePct: 20 }`.
+- `settle_elevator` on the same lot paid **347,663c**: `932.5 paid bu × 405c − 30,000c drying − 51,474c grade discount` = 347,663c. There is **no** moisture-discount ledger line.
+- Total value lost versus a dry US No. 1 lot at 460c is 460,000 − 347,663 = **112,337c**. The advisory `moistureDiscountCents` understates the actual wet penalty by ~71,337c at this moisture.
+- The sale response prints `moistureDiscountPreviewCents: 46` (`settle_elevator` uses `dryingGate = 15`) while the observation prints `41` (`15.5` default), so even the advisory number is inconsistent.
 
-Meanwhile the moisture docks that *do* reach cash are separate helpers inside `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`: `barleyMoistureDockCentsPerBu` (18 c/bu above 15%, 8 above 13.5) and `dryBeanDockCentsPerLb` (moisture/splits/FM). Those are live at every outlet that passes `cropId`.
+## What is broken or missing
 
-## Fixed-seed probe
+1. **`moistureDiscountCents` is a dead cash mechanic.** It is a published helper and a displayed number, but no settlement path charges it. The real cash path is grade discount + scale shrink + drying fee. An agent planning around the helper will mis-price wet grain.
+2. **`drydownMoisture` is effectively dead.** Its only caller passes 0 days, so `projectedMoisturePct` is always the current moisture.
+3. **The docs name the wrong authority for wet-grain discount.** `lat.md/crops.md#Harvest grading and settlement` says `moistureDiscountCents` prices wet grain; in code it is display-only.
+4. **Two preview standards produce different numbers** (41 vs 46) for the same lot.
 
-Seed `1`, wet corn at 20%: `settle_elevator` reported `moistureDiscountPreviewCents: 46` while its actual deductions were `shrinkQuantityBu: 67.5` and `dryingFeeCents: 40,000`. The 46 cents were not charged anywhere on the ticket.
+## Fixes
 
-## Verdict
-
-**Broken for the advertised meaning, harmless for cash.** The published moisture-discount helper is advisory-only, and the buyer-side moisture-discount seam is unwritten. Nothing mints or loses money because of it, but an agent (or a reader of the docs) can believe wet grain is priced by a per-point discount when it is priced by shrink and a drying fee.
-
-## Fix
-
-- Either wire one moisture-discount authority into the sale path (and remove the per-point preview), or relabel: mark `moistureDiscountCents`/`discountCents` `advisoryOnly: true`, `settlementInput: false`, drop them from sale-facing observation, and correct `lat.md/crops.md`.
-- Delete `engineBuyerTermsOverrides`' `buyerTermsOverrides` read, or add a real writer (a buyer-terms tool) with an invariant; a read of a seam nothing writes is dead code.
-- Keep the barley/dry-bean docks as the documented live moisture docks, or fold them into the same authority.
+- Choose one cash authority. Short term: remove `moistureDiscountCents` / `moistureSettlementPreview` from the documented settlement story and the `settle_elevator` response (or rename the response field `advisoryMoistureDiscountPreviewCents` and document that it is not charged). Long term: if the per-point moisture discount is intended to be the real mechanic, charge it once in `wetLotSettlementAdjustment` (with the grade table no longer double-charging moisture) and make the ticket show the line.
+- Call `drydownMoisture` with an actual forecast horizon or remove `projectedMoisturePct`; do not ship a zero-day projection.
+- Update `lat.md/crops.md#Harvest grading and settlement` and `lat.md/crop-operations.md#Valuation and moisture` to name `estimateHarvestMoisture`, `wetLotSettlementAdjustment` and `settledLotPriceCents` as the live authorities.
+- Pass a single `standardMoisturePct` (the catalog `elevator_drying_gate_pct`) to every preview call.
 
 ## Evidence
 
-Source-verified: `engine/harvest.ts#moistureDiscountCents`, `#moistureSettlementPreview`; `engine/observe-views.ts` L1311; `tools/registry/logistics.ts` L324–345, L1918; `engine/elevator.ts` L539–544, L630–632, L658–660; `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/crop-quality.ts#barleyMoistureDockCentsPerBu`.
-Runtime-probed: seed-1 `settle_elevator` (46c preview vs 40,000c drying + 67.5 bu shrink); seed-1 `get_elevator_matrix` (`discountCents: 0` for both buyers).
+- `source-verified`: the call table above; `harvest.ts#1039-1056`; `market-sale-paths.ts#495-570`; `elevator.ts#168-256`.
+- `runtime-probed`: 41 vs 46 preview; 347,663c actual settlement; no moisture-discount ledger entry.

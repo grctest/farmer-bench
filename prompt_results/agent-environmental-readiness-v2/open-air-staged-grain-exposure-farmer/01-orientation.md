@@ -1,75 +1,97 @@
 # Stage 1 — Orientation
 
-Question: does the harvest readout expose staged-lot cover, moisture and hours before the Night pass?
+## Scope
 
-Docs first: `lat.md/crops.md#Yield and harvest` (harvest creates graded lots and `harvestToInventory`),
-`lat.md/machinery-labor.md#Machinery, labor, and stores` (grain carts, bins, prep/bait),
-`lat.md/weather.md#Daily weather` (seeded daily rain/RH/temperature available to reads),
-`lat.md/finance.md#Night settlement` (Night is the single settlement phase).
+Does the harvest readout expose staged-lot cover, moisture and hours before the
+Night pass?
 
-Verdict: **PARTIAL** — moisture and wet hours are observable, but staged cover/exposure is not
-observable at all, and the one pre-Night loss readout prices the wrong branch.
+## What exists (source-verified)
 
-## What works (source-verified)
+- `get_storage_status` (`src/farmbench/tools/registry/observability.ts#getStorageStatus`)
+  builds one row per inventory lot through
+  `preSaleStorageRiskView` → `grainStorageRiskReadout`
+  (`src/farmbench/engine/drying.ts#grainStorageRiskReadout`). A grain row carries
+  `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`,
+  `siloHeatingRisk`, `sampleGradeSuspected`, `nextDaySpoilagePct` and a `status`.
+  It does not carry a staged/outdoor flag, a cover or vermin-control flag, or a
+  projected open-air loss.
+- `get_observation` publishes `Observation.storage` built by
+  `buildStorageObservation` (`src/farmbench/engine/observe-views-slices.ts`). The
+  lot slice is filtered by `storedLots = lots.filter(lot =>
+  lot.storageStructureId !== undefined || handlingClass === 'produce')` (line
+  307), so an unstored lot never appears even when it carries a
+  `storageQuality` record.
+- `manage_harvest action=status`
+  (`src/farmbench/tools/registry/harvest-logistics.ts`) returns carts, crews,
+  straw fates, alerts and the bounded `harvestSummaries` recap. It carries no
+  live lot state, moisture, clock or staging exposure.
+- `Observation.clock` gives the current phase, but nothing on the lot says how
+  many hours remain before the Night shrink runs.
 
-- `src/farmbench/tools/registry/observability.ts#get_storage_status` (lines 234–399) is a read-only,
-  per-lot tool. It publishes `airTemperatureC`, `relativeHumidityPct`,
-  `equilibriumMoisturePct`, and a `lots[]` array with moisture, wet-holding clock and sample-grade
-  suspicion for every grain lot.
-- `src/farmbench/engine/drying.ts#grainStorageRiskReadout` (lines 1755–1843) is the shared builder:
-  it returns `lotId`, `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`,
-  `mycotoxinRiskIndex`, `siloHeatingRisk`, `nextDaySpoilagePct`, `sampleGradeSuspected`, `status`.
-  It is reused by `src/farmbench/engine/observe-views-slices.ts` (lines 184–261), so the observation
-  slice carries `storageStructureId` (omitted when unstored — line 197), `moisturePct`,
-  `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`, `siloHeatingRisk`.
-- `src/farmbench/engine/observe-views.ts` (lines 1326–1364) publishes a grain sales-view per lot
-  with moisture, wet hours, grade, quotes, and `enablingTool: 'sell_spot'`.
-- The Night writer distinguishes staging from bins: `src/farmbench/engine/market-system.ts` lines
-  646–650 compute `stagedOutdoor` from `!stored || structure === undefined || capacity-unit
-  mismatch`, and line 653 checks `wetHoldingLimitHours` for a harvested wet clock. So the state
-  needed to *infer* staging exists (a missing/mismatched `storageStructureId`), even though it is
-  not published as a named flag.
-- `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes `store_grain` (lines
-  2407–2634), `manage_storage action=prep_bin/bait/move/aerate/dry_batch` (lines 2344–2406), so an
-  agent can act on a staged lot once it knows it is staged.
+## Runtime evidence (`runtime-probed`, seed 1)
+
+Source: `probes/probe-orientation.seed1.ts` / `.out` (clock day 210 evening,
+weather 19.9 °C). Lots: staged dry, staged wet (6 h of 24 h), staged with a
+`storageQuality` record, binned dry, binned wet (14 h of 24 h).
+
+| Readout | Staged dry | Staged wet | Binned dry | Binned wet |
+|---|---|---|---|---|
+| In `get_storage_status.lots` | yes | yes | yes | yes |
+| In `Observation.storage.lots` | **no** | **no** | yes | yes |
+| `moisturePct` | 14.5 | 22 | 14.5 | 22 |
+| `wetHoldingHours` / limit | 0 / null | 6 / 24 | 0 / null | 14 / 24 |
+| `nextDaySpoilagePct` | **3** | 3 | 3 | 3 |
+| staged / cover / vermin field | none | none | none | none |
+
+Probe-derived readout key sets show no key matching
+`stage|outdoor|cover|vermin|exposure|hoursTo|nextNight` in either readout.
+`nextDaySpoilagePct` is computed unconditionally as
+`wetBinSpoilageBu(quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)` in
+`grainStorageRiskReadout` (drying.ts line 1881) regardless of moisture, storage
+state or bin prep, so a dry staged lot is told to expect 3% next-day loss when
+the Night pass will charge it 0.26%.
+
+## What works
+
+- Moisture is visible for grain lots through both `get_storage_status` and
+  `Observation.storage.lots` (when the lot is binned).
+- The wet-holding clock (`wetHoldingHours` / `wetHoldingLimitHours`) is visible
+  in both readouts and advances on every phase tick.
+- The phase clock and daily forecast are visible, so an agent can reason about
+  the next Night on its own.
 
 ## What is broken or missing for an AI agent
 
-1. **No cover or exposure state to read.** There is no `covered`/`tarp`/`verminControl` field on an
-   inventory lot (`src/farmbench/engine/state/types.ts` and `state/storage-state.ts` have none) and
-   no tool writes one. A grep of `src/farmbench/tools` finds no covering tool. The agent cannot
-   answer "is this staged lot covered?" because the question is not representable. (F1)
-2. **The pre-Night spoilage readout prices the wrong branch.**
-   `src/farmbench/engine/drying.ts#grainStorageRiskReadout` lines 1798–1809 compute
-   `nextDayLoss = wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)` for **every**
-   grain lot, with no staged check and no prep multiplier. A staged dry lot is actually charged
-   `openAirExposureLossBu(qty, 1, 0.001, 1, 1.5, 1.4)` ≈ 0.21%/night, but the readout reports the
-   wet-bin figure ≈ 2.4%/night — roughly 11× too high. The agent is misled about the magnitude,
-   though the direction (bin it promptly) is right. (F2)
-3. **No named `stagedOutdoor` / `exposureLossBuTonight` field.** The agent must infer staging from
-   an *absent* `storageStructureId` (observability slice line 197) and compute the loss itself;
-   `openAirExposureLossBu` is exported in the public engine barrel but is not a tool. (F2)
-4. **The `manage_harvest` readout is about logistics, not staged lots.**
-   `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries` lines 111–131
-   return carts, crews, straw fates, alerts, and harvest summaries — no per-lot moisture, hours,
-   cover, or exposure. The "harvest readout" for staging is really `get_storage_status`/observe. (F2)
-5. **Weather is not threaded into the reader.** `get_storage_status` computes air temperature and RH
-   (lines 254–270) but uses them only for `equilibriumMoisturePct` (aeration), never for staged
-   exposure. (F3)
+1. **No staged-lot orientation.** Neither readout marks a lot as staged
+   outdoors, so an agent cannot tell from a read whether a lot will be priced by
+   the open-air path at the next Night.
+2. **Staged lots are invisible in the observation slice.** A freshly harvested
+   lot (harvest appends it without `storageStructureId` —
+   `src/farmbench/engine/crop-completion-harvest.ts` around line 1709) does not
+   appear in `Observation.storage.lots` until it is stored. The agent has to
+   call `get_storage_status` or `get_inventory` to see it at all.
+3. **No cover / vermin-control readout** because no such state exists (see
+   F-01). The lens cannot express "is this pile covered?"
+4. **Misleading `nextDaySpoilagePct`.** It always reports the wet-bin rate
+   (3%) and does not read the actual branch (staged dry 0.26%, wet 2.96%,
+   prepped bin 0.06%).
+5. **No hours-to-Night readout.** Only the phase clock is published; there is no
+   `hoursUntilNightPass` on a lot.
 
-## Exact fixes
+## Evidence class
 
-- `src/farmbench/tools/registry/observability.ts#get_storage_status` and
-  `src/farmbench/engine/drying.ts#grainStorageRiskReadout`: add `stagedOutdoor: boolean`,
-  `coverState` (once F1 adds it), `exposureLossBuTonight`, and `lossBranch: 'staged'|'wet-bin'|'bin'`.
-  Derive `exposureLossBuTonight` by calling the *same* `grainNightShrinkLoss` used at Night.
-- `src/farmbench/engine/drying.ts#grainStorageRiskReadout` lines 1798–1809: branch the
-  `nextDaySpoilagePct` estimate on staging/prep (wet-bin for wet lots, open-air for staged dry lots,
-  prepped decay for binned lots) instead of the unconditional wet-bin call.
-- `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries` status action:
-  include a `stagedLots[]` projection (lot id, moisture, hours, cover, exposure loss) so the
-  harvest readout answers the question directly.
-- Keep `get_storage_status` read-only; route any new estimate through the Night authority so the
-  displayed number cannot drift from settlement.
+- `runtime-probed` for the readout table and absence checks (probe output in
+  `probes/probe-orientation.seed1.out`).
+- `source-verified` for the helper bodies and the observation filter.
 
-Evidence: source-verified. No runtime dispatcher probe was run.
+## How to fix
+
+- Add `stagedOutdoor`, `nextNightExposureBu`/`Pct`, `coverState` and
+  `verminControlState` to `grainStorageRiskReadout` and to the
+  `Observation.storage.lots` rows, computed from the same predicate the Night
+  pass uses (`src/farmbench/engine/market-system.ts` line 667).
+- Include unstored grain lots in `Observation.storage.lots`; the slice exists to
+  answer "what is about to shrink tonight?" and an unstaged lot is exactly that.
+- Compute `nextDaySpoilagePct` by calling the same branch selection as
+  `grainNightShrinkLoss` instead of hard-coding the wet-bin rate.
+

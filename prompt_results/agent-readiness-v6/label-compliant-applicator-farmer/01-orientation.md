@@ -1,39 +1,50 @@
-# Stage 1 — Orientation (before booking)
+# Stage 1 — Orientation
 
-Evidence basis: seed not drawn (source-only audit; fixed-seed public-dispatcher probe skipped — runtime behavior not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
-
-Persona question: can a label lawyer read crop/stage, product inventory, rate units, wind, buffer distance, bloom/pollinators, PHI/REI/plant-back clocks and resistance **before** any pass is booked, using only public tools?
+**Goal:** before booking a pass, the agent must be able to read crop/stage, product inventory, rate units, wind, buffer distance, bloom/pollinators, PHI/REI/plant-back clocks and resistance through public tools.
 
 ## Evidence matrix
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Whole-farm readout | `get_observation` (`observe`, phase `*`, read-only); optional paging/detail keys | registered in `observeToolEntries`, no domain prerequisite, available every phase | `buildObservation` | none | none | reads state only; no write | fields, notices, alerts, deadlines, `labelGateInputs` | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Field status | `get_field_status` (`observe`, order 1.5, phase `*`, read-only); `fieldId`/`field_id`, `cursor`, `limit`, `detail` | `observabilityToolEntries`, phase `*`, no domain gate | `derivedForField` + field rows | none | none | reads field stand, soil, REI, plant-back, zones | `sprayLabelPolicy: sprayLabelPolicy()` published at top level | none | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (line 1214); `src/farmbench/engine/application-constraints.ts#sprayLabelPolicy` | source-verified |
-| Label table | `get_crop_protection_label` (`observe`, order 1.97, phase `*`, read-only); optional `productId`/`product_id` | `w3ReadToolEntries` spread into observability, phase `*` | publishes `CROP_PROTECTION_LABELS`, `protectionProductLabel`, `CROP_STAGE_LADDER`, `REI_OVERRIDE_MODES` | none | none | none | `basis: 'provisional engine label magnitudes ...'`, `enablingTool: spray_field` | none | `src/farmbench/tools/registry/w3-read-tools.ts#cropProtectionLabelTool` / `#w3ReadToolEntries` | source-verified |
-| Drift advisory | `get_drift_risk` (`community`, order 91, phase `*`); `cropId`/`crop`, `fieldId`/`field_id`, `windMs`, `windDirectionDeg`, `distanceToSensitiveM`, `bufferM` | `communityToolEntries`, phase `*` | `driftComplaintRisk` + `sprayDriftDecision` | none | none | none | `driftComplaintRisk`, `sprayDriftDecision`, `bufferCompliance` string, `neighbours` | none | `src/farmbench/tools/registry/community.ts` (lines 1904–1967); `src/farmbench/engine/community.ts#driftComplaintRisk` | source-verified |
-| Scouting | `scout_field` (`field_work`, order ~15, phase M/A/E); `fieldId`, `focus`, paid visit variants | `fieldWorkToolEntries`, phase M/A/E; fresh read gates booking | `sprayThresholdBlock` consumer | charges fee + owner hours, appends bounded `scoutingHistory` | none | `field.scoutingHistory` (12-visit cap) | publishes `sprayLabelPolicy: sprayLabelPolicy()` at line 995 | cash/owner-hour posting in handler | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (line 418, 995); `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
-| Inventory / work orders | `get_inventory`, `get_work_orders` (paged, phase `*`, read-only) | `observeToolEntries` | engine projections | none | none | none | reserved litres visible through order effects | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| `get_crop_protection_label` exposed once, read-only, phase `*` | yes | `source-verified`: `src/farmbench/tools/registry/w3-read-tools.ts:225-260`, `registry.ts:882-1008` |
+| `get_field_status` exposed, phase `*` | yes | `source-verified`: `src/farmbench/tools/registry/observability.ts:504` |
+| `get_observation` exposed, phase `*` | yes | `source-verified`: `src/farmbench/tools/registry/observe.ts:328` |
+| `get_drift_risk` exposed, phase `*` | yes | `source-verified`: `src/farmbench/tools/registry/community.ts:1950` |
+| `scout_field` exposed, phase `*` | yes | `source-verified`: `src/farmbench/tools/registry/field-work.ts:708` |
+| Crop / stage readable | yes | `source-verified`: `get_field_status` projects `field.crop` (`observe-views.ts` `projectFieldStatus` via `observability.ts`) |
+| Product inventory / units readable | yes | `source-verified`: `get_inventory`; opening inventory has no crop-protection lots (`engine/scenario.ts:180-203`) |
+| Rate units visible | **misleading** | `source-verified`: catalog is L/ac; `get_crop_protection_label` returns `maxRateLPerAcre` plus `productLabel.maxRateLbPerAcre` holding the same L/ac number (`application-constraints.ts:823-858`) |
+| Wind / drift advisory | yes | `source-verified`: `get_drift_risk` reads seeded weather, ignores caller wind and echoes it as `ignoredArgs` (`community.ts:1950-2013`) |
+| Buffer distance / water setback visible | partial | `source-verified`: `get_drift_risk.waterSetback` and `field.distanceToWaterM`; the booking path prefers the 400 m neighbour (F-03) |
+| Bloom / pollinator visible | partial | `source-verified`: no dedicated bloom read; derived inside label checks from `cropStand.stage === 'flowering'` and `apiary.length > 0` (`work-order-label-checks.ts:176-177`) |
+| PHI clock visible | after spray only | `source-verified`: `get_field_status.phiClock` scans completed sprays (`observe-views.ts:4806-4865, 5538`) |
+| REI clock visible | after spray only | `source-verified`: `get_field_status.rei` copies `field.rei` (`observability.ts:1019`) |
+| Plant-back clock visible | partial | `source-verified`: `plantBackUntilDay` published for field (`observe-views.ts:5337-5349`); `plantBackRequiredDays`/`plantBackAppliedDay` not exposed |
+| Resistance visible | yes | `source-verified`: `scout_field` and `get_spray_stop_status.resistanceTrajectory` (`registry/field-work.ts`; `registry/observability.ts:2960+`) |
+| Hidden state | partial | `source-verified`: label inputs published on `get_observation.labelGateInputs` with `strict: true` (`engine/observe.ts:617-639, 946`) |
 
-## Trace and current findings
+## Complete trace
 
-- **Exposed:** `get_observation`, `get_field_status`, `get_crop_protection_label`, `get_drift_risk`, `scout_field` are each registered exactly once (`TOOL_BY_NAME` throws on duplicate), provider-visible, and phase-appropriate. **Pass** (source-verified).
-- **Reachable:** all five are phase `*` or M/A/E and need no hidden enterprise; the opening fleet/fields exist. **Pass** (source-verified).
-- **Executed / Effective:** label, stage ladder, REI modes and neighbour geometry are read from engine authorities; no caller value can change a read. **Pass** (source-verified).
-- **Observable and recoverable — defect LAB-02 (High):** the same observation surface publishes two contradictory policy signals. `src/farmbench/engine/observe.ts#buildObservation` sets `labelGateInputs.strict: true` (line 452), while `get_field_status` and `scout_field` publish `sprayLabelPolicy: sprayLabelPolicy()` whose default is `mode: 'standard'` (`src/farmbench/engine/application-constraints.ts#sprayLabelPolicy`, default parameter `mode = 'standard'`). The `spray_field` description also promises standard as the default ("Label mode: standard prices ... pass strict ... to hard-block"). A text-only agent following the published policy will mispredict the gate. See [03-gate-checks.md](03-gate-checks.md) and [findings-and-fixes.md](findings-and-fixes.md).
-- **Observable and recoverable — defect LAB-04 (High):** `get_drift_risk` computes `sprayDriftDecision(risk)` with a caller `bufferM` mitigation applied (`driftBufferMitigationFactor`), but the hard-blocking `spray_field` gate calls `driftComplaintRisk` without any buffer (default 0). The advisory can say PROCEED while the booking gate refuses with `PRECONDITION_FAILED`/`DRIFT_RISK_EXCEEDED`. See [05-rejection-taxonomy.md](05-rejection-taxonomy.md).
-- **Settled / durable:** none of these reads mutate cash or state; no settlement concern at this stage. **Pass** (source-verified).
+- **Public tools / actions**
+  - `get_crop_protection_label` — `domain: observe`, `action: get_crop_protection_label`, `phase: *`, `readOnly: true`; schema generated from the fallback vocabulary (13 properties incl. `product_id`/`productId`; `validateToolArgs` accepts both via alias expansion). Handler `cropProtectionLabelTool` (`w3-read-tools.ts:222-260`).
+  - `get_field_status` — `domain: observe`, `phase: *`; filters by `fieldId`/`fieldIds`. Handler calls the projected field slice (`registry/observability.ts:504+`).
+  - `get_observation` — `domain: observe`, `phase: *`; handler `observeToolEntries` (`registry/observe.ts:328`), calls `buildObservation` (`engine/observe.ts`).
+  - `get_drift_risk` — `domain: community`, `phase: *`; handler `communityToolEntries` (`registry/community.ts:1950-2014`).
+  - `scout_field` — `domain: field_work`, `phase: *`; handler `fieldWorkToolEntries` (`registry/field-work.ts:708+`).
+- **Registration / availability predicate**
+  - `TOOL_REGISTRY` sorts entries and wraps dry-run tools; `providerVisibleTools()` filters `isAgentAdmitted` (no placeholder / agentSafe false). Every named tool is admitted, phase-declared and unique (`registry.ts:882-1008`; no duplicate `spray_field`/`scout_field` names in `src`). `availableToolsForState` applies phase + optional `available()`/`prerequisite`; none of these read tools carries a gating predicate.
+- **Engine mutation**
+  - `get_crop_protection_label` is pure (reads `CROP_PROTECTION_LABELS`, `CROP_STAGE_LADDER`, `REI_OVERRIDE_MODES`). `get_drift_risk` is pure (`driftComplaintRisk`, `sprayDriftDecision`). `scout_field` appends a bounded record to `field.scoutingHistory` (the record the `sprayThresholdBlock` freshness gate reads) and returns the updated state. `get_field_status` is pure.
+- **Observation / alerts**
+  - `buildObservation` publishes `labelGateInputs` with `reasons`, `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `plantBackRequiredDays`, `strict: true`, `enablingTool: 'get_spray_stop_status'` (`engine/observe.ts:617-639, 946`).
+  - `get_observation` also publishes `pestObservationAlerts` and `weedManagementAlerts` (`lat.md/precision-agronomy.md#Pest pressure`).
+- **Ledger / NAV / invariants**
+  - No mutation, no ledger entry, no NAV change. `assertStateInvariants` runs on state writes only (read tools return identical state).
+- **Evidence class:** `source-verified` for all rows. No runtime probe, seed or opening-state snapshot was produced.
 
-## Gate assessment
+## Verdict
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | one registry entry each, provider-visible, correct phase/domain |
-| Reachable | Pass | phase `*`/M/A/E, no hidden prerequisite |
-| Executed | Pass | real engine readers |
-| Effective | Pass | publishes engine truth |
-| Observable and recoverable | **Partial** | LAB-02, LAB-04 |
-| Settled and durable | Pass | read-only |
-| Repeatable and economical | Not verified | no authorized persona run |
+**Partially functional.** The orientation surface exists and is reachable, but it is not a complete pre-booking picture: bloom/pollinators are not a first-class read, plant-back required days are not published, PHI/REI clocks appear only after a spray, the REI and water distances that the label gate later uses are not identical to what the readout shows, and the rate label is named lb/ac while carrying L/ac.
 
-No runtime success is claimed; all rows are **source-verified**.
+Related findings: F-02, F-03, F-07, F-10, F-13.
+

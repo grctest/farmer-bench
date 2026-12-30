@@ -1,34 +1,27 @@
-# Stage 1: Policy authority
+# Stage 1 — Policy authority
 
-Verdict: **Fully functional** · Evidence class: **source-verified** (static; no runtime probe)
+## Scope
 
-Claim: APH, coverage and premium come from persisted policy state and the RMA catalog, never a caller label.
+APH, coverage level, projected/harvest price and premium must come from persisted policy state and the RMA catalog, never from a caller label. Verify the exposure, derivation, persistence, observation and ledger effect.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
-|---|---|---|---|
-| Exposed | Pass | `enroll_insurance` (order 23), `get_insurance_status` (order 29) registered via `insuranceToolEntries` → `TOOL_REGISTRY` (`tools/registry.ts:62,174`; `tools/registry/insurance.ts:173`; `tools/registry/observe.ts:1192`) | source-verified |
-| Reachable | Pass | Policy opened from catalog `RMA_CROP_PROFILES` and current clock; no caller-supplied price needed (`registry/insurance.ts:294-303,328-339`) | source-verified |
-| Executed | Pass | APH from `harvestYieldsBefore` + `aphYieldFromHistory` (`:360-370`); price from `profile.projectedPriceCentsPerBu` (`:383`); premium from `rmaInsurancePremiumCents` (`:386-390`); subsidy from `INSURANCE_RATES` (`:316-319`). Caller `aph`/`projectedPriceCents`/`premiumRate`/`subsidyPct` echoed in `ignoredArgs` (`:340-345`) | source-verified |
-| Effective | Pass | Settlement reads the persisted record: `indemnityCentsFromPolicy` uses `policy.aph`, `coverageLevel`, `harvestPriceCentsPerBu` (`insurance-engine.ts:371-404`); Night reads policy.fields/insuredAcres (`insurance-night.ts:202-217,317`) | source-verified |
-| Observable | Pass | Enrollment result returns the full policy plus `ignoredArgs` (`registry/insurance.ts:404-408`); `get_insurance_status` publishes decoded policies, deadlines, totals and adjuster descriptor (`observe.ts:1198-1257`) | source-verified |
-| Settled | Pass | `insuranceBillingNight` posts the farmer-paid share on `premiumDueDay` and stamps `premiumBilledYearIndex` (`insurance-night.ts:63-135`), wired at `finance-system.ts:162` | source-verified |
-| Repeatable | Pass | Unique policy id guard (`registry/insurance.ts:349-359`), sales-closing deadline (`:328-339`), once-per-year billing stamp (`insurance-night.ts:78`) | source-verified |
+| Gate | Public tool / handler | Mutation | Night caller | Observation | Ledger effect | Source symbol (current tree) | Class |
+|---|---|---|---|---|---|---|---|
+| Exposed | `enroll_insurance` patch 23, phase `M/A/E` (`src/farmbench/tools/registry/insurance.ts:217`); schema via `schemaWithExtraArgs`; read side `get_insurance_status` order 29, phase `*` (`src/farmbench/tools/registry/observe.ts:1263`) | — | — | `get_insurance_status` returns `policies`, `coverageBasis`, `rmaDeadlines` | — | `insuranceToolEntries`, `observeToolEntries` | source-verified |
+| Reachable | `enroll_insurance` validates crop in `RMA_CROP_PROFILES` (`UNSUPPORTED_CROP` elsewhere), coverage in `{65,75,80,85}`, positive acres, existing `fields` only (`VALIDATION_ERROR` + `enablingTool:'get_fields'`), one active policy per crop-year (`ALREADY_FILED`), before `RMA_INSURANCE_DEADLINES.salesClosingDay` (run day 15; `DEADLINE_PASSED`) | — | — | refusal payloads carry `enablingTool` where applicable | — | `insuranceToolEntries` (enroll branch), `insuredAcresAuthority`, `RMA_INSURANCE_DEADLINES` | source-verified |
+| Executed | `enroll_insurance` builds the record with `createInsurancePolicy` | `aph` from `harvestYieldsBefore` (≥4 years) else `RMA_CROP_PROFILES[crop].aphBuPerAcre`; `projectedPriceCents` from profile; `premiumCents` from `rmaInsurancePremiumCents`; `subsidyPct` from `INSURANCE_RATES`; deadlines from `RMA_INSURANCE_DEADLINES`; writes `status:'active'`, `coverageYearIndex`, `coverageStartDay`, `aphHistoryYears`; caller `aph`/`projectedPriceCents`/`premiumRate`/`subsidyPct` are reported in `ignoredArgs` | `insuranceBillingNight` (`src/farmbench/engine/finance/insurance-night.ts:62`) bills on `premiumDueDay` and stamps `premiumBilledYearIndex` | `get_insurance_status` publishes `aph`, `coverageLevelPct`, `guaranteeBuPerAcre`, `subsidyPct`, `premiumCents`, `aphSource` (`harvest_history` / `rma_profile`), `premiumRateSource` | premium: debit `insurance`, credit `cash` by `policy.premiumCents` (farmer-paid share only) | `createInsurancePolicy` (`src/farmbench/engine/insurance-engine.ts:279`), `rmaInsurancePremiumCents` (`:345`), `aphYieldFromHistory` (`:439`), `harvestYieldsBefore` (`:485`), `cropPolicyCoversDay` (`:240`), `insuranceBillingNight` | source-verified |
+| Effective | `indemnityCentsFromPolicy` and settlement read the persisted policy only (`policy.aph`, `policy.coverageLevel`, `policy.harvestPriceCentsPerBu`, `policy.insuredAcres`) | `createInsurancePolicy` stores `harvestPriceCentsPerBu` and `finalPlantingDay` when the crop is in `RMA_CROP_PROFILES` | `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts:180`) | `get_insurance_status.policies` echoes the persisted terms | — | `indemnityCentsFromPolicy` (`src/farmbench/engine/insurance-engine.ts:376`), `rmaHarvestPriceCentsPerBu` (`calibrated-finance.ts:260`) | source-verified |
+| Repeatable | second `enroll_insurance` for same crop-year returns `ALREADY_FILED` with the existing `policyId` and `enablingArgs` for cancel | — | — | — | — | `insuranceToolEntries` (`cropYearPolicies` block) | source-verified |
 
-## Complete trace
+## Trace
 
-| Element | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool | `enroll_insurance` with `action=enroll\|cancel\|renew`; `get_insurance_status` read | `tools/registry/insurance.ts:177`, `tools/registry/observe.ts:1192` | source-verified |
-| Handler | `enroll_insurance.invoke` derives every number from state/catalog and ignores caller price labels | `tools/registry/insurance.ts:183-409` | source-verified |
-| Mutation | Appends active `InsurancePolicy` to `state.insurance.policies` with `coverageYearIndex`, `coverageStartDay`; cancel/renew mutate status and effective day | `tools/registry/insurance.ts:226-237,276-292,394-405` | source-verified |
-| Night caller | `insuranceBillingNight` (composer `finance-system.ts:162`); `insuranceSettlementNight` reads the policy as authority (`finance-system.ts:164`) | `engine/finance/insurance-night.ts:63`, `:178` | source-verified |
-| Observation | Policy fields, `ignoredArgs`, premium totals, deadlines, adjuster service descriptor | `tools/registry/observe.ts:1198-1257`; `tools/registry/insurance.ts:407` | source-verified |
-| Ledger effect | Premium: debit `insurance`, credit `cash` of gross × (1 − subsidy), once on due day; federal share never touches cash | `engine/finance/insurance-night.ts:82-108` | source-verified |
+`enroll_insurance` → `createInsurancePolicy` → state.insurance.policies. The handler explicitly ignores caller pricing labels: `ignoredArgs = ['aph','projectedPriceCents','premiumRate','subsidyPct']` when present. `cropPolicyCoversDay` confines coverage to `coverageYearIndex` and `coverageStartDay`, and `cropPolicyActiveFor` excludes cancelled/lapsed/wrong-crop policies from the `insurance_maintained` covenant. `insuranceBillingNight` posts only the producer-paid `premiumCents` once (`premiumBilledYearIndex` is the guard), consistent with `lat.md/finance-night.md#Insurance and payroll`.
 
-## Notes
+## Verdict
 
-- `cropPolicyActiveFor` (`insurance-engine.ts:36-54`) is the authority used by the insurance-maintained covenant and refuses cancelled/lapsed/wrong-crop policies; `cropPolicyCoversDay` (`:238-249`) is the shared effective-day predicate used by both the filing tools and settlement.
-- APH uses only pre-current-year harvest history (`harvestYieldsBefore`, `:476-498`), backfilled by the RMA replacement yield (`aphYieldFromHistory`, `:430-468`), so a caller cannot raise its own guarantee with a label.
-- No findings at this stage. This is a **source-only** pass; it does not prove a dispatcher enrollment call succeeds at runtime.
+**Fully functional (source-verified).** Terms and premium are derived from the persisted policy record and the RMA catalog; no caller-supplied APH/price/rate/subsidy path was found.
+
+## Findings
+
+None at this stage. See [findings-and-fixes.md](findings-and-fixes.md) for the seam-wide findings (CIE-04…CIE-08).

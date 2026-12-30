@@ -1,56 +1,54 @@
-# Stage 3 - Water demand
+# Stage 3 — Water demand
 
-The declared drought raises per-head water demand by 1.5x. This stage checks
-whether that demand is applied, consumed and observable.
+## Scope
 
-## What works (source-verified)
+Does the declared drought raise per-head water demand (1.5x) and actually consume water reserves?
 
-- `src/farmbench/engine/livestock-reserves.ts` line 63 defines
-  `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER = 1.5`.
-- `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` lines 354-356
-  computes `waterNeedPerHead = dailyWaterL / 4 * (drought ? 1.5 : 1)`; that need
-  feeds `waterSufficiency` (lines 357-368), which feeds condition drift and
-  `dailyMortality` (`livestock-reserves.ts` lines 194-268 via
-  `settleMortality`, `livestock-tick-helpers.ts` lines 387-494).
-- `src/farmbench/engine/livestock.ts#updateLivestock` consumes
-  `update.waterLPerHead` from the usable reserve every tick (lines 240-269), so
-  a drought really drains water 1.5x faster and really raises mortality when it
-  runs out.
-- The fill ceiling uses the same multiplier:
-  `src/farmbench/tools/livestock/registry-livestock.ts` lines 2425-2435, and
-  the care credit in `src/farmbench/engine/care.ts` lines 637-642.
+## What the design says
 
-## Gaps for an agent
+- `lat.md/land-water.md` (Water operations): stock-water fills are capped at current-day need, using the drought multiplier.
+- `lat.md/nutrient-herd-detail.md` (Reserves and mortality): reserves are capped at current-day need using `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER`; water shortage drives condition and mortality.
 
-- **The shortfall notice and reserve readouts ignore the multiplier** (Medium,
-  carried M1). `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves`
-  line 400 computes `waterNeedL = head * daily_water_l_per_head / 4` and line
-  431 prints that number. `reserveQualityReport`
-  (`livestock-reserves.ts` lines 295-377) has no drought input and is used by
-  `get_herd_status` (`foundation.ts` lines 384-393), `observation` reserve
-  alerts (`observe-alerts.ts` lines 4156-4163, 3009) and `herdRationStatus`
-  (`livestock-ration.ts` lines 1546-1576). During drought they understate the
-  daily need by a third, so "water under one day" and the stock-water notices
-  fire late while mortality is already priced on the higher need.
-- **The water actions are not addressable from the advertised schemas** (High,
-  new H4). `manage_water`'s provider schema has neither `herdId` nor
-  `quantityL`, and `manage_livestock` has no `herdId`
-  (`docs/reference/tools/livestock-2.json`, `livestock.json`), so the fill
-  action cannot be expressed by a schema-following caller.
-- **Trough sizing ignores demand** (Low): `sizeWater`
-  (`livestock-ration.ts` lines 474-495) sizes spaces and flow from head count
-  only, so the 1.5x drought need never changes the adequacy verdict.
-- **The multiplier is flat** (Low, carried L1): severity is not used even
-  though a severity function exists.
+## What the code does
 
-## Fix
+- Constant: `src/farmbench/engine/livestock-reserves.ts#LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER = 1.5`.
+- Tick need: `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` computes `waterNeedPerHead = (dailyWaterLPerHead / 4) * (drought ? 1.5 : 1)` (~line 349).
+- Consumption: `herdSufficiency` passes `waterLPerHead: waterNeedPerHead` into `src/farmbench/engine/livestock.ts#updateLivestock`, which sets `waterNeeded = group.head * update.waterLPerHead` and `waterReserveL = group.waterReserveL - Math.min(usableWaterReserveL, waterNeeded)` — so the 1.5x demand actually drains the persisted reserve.
+- Fill cap: `src/farmbench/tools/livestock/registry-livestock.ts` `manage_water` computes `dailyNeedL = head * dailyWaterLPerHead * (droughtActiveForState ? 1.5 : 1)` and rejects a fill above the remaining headroom.
+- Care credit cap: `src/farmbench/engine/care.ts#creditCareReserves` uses the same multiplier for the `water` task cap.
+- Tool descriptions (`manage_water`, `husbandry_task`) advertise "1.5x during drought".
 
-Thread the resolved drought flag into `reserveQualityReport`, `reserveAlerts`,
-`herdRationStatus` and `herdHasTickReserves`, publish the effective need and the
-multiplier in `get_herd_status`, and name `herd_id`/`quantityL` in the water
-tool descriptions.
+## Probe evidence (fixed seed, tool/engine surface)
 
-## Verdict
+Share-40 L/day feedlot, 10 head (tick need 100 L / night wet):
 
-**Functional settlement, blind readout.** Drought really raises consumption and
-mortality; the agent-facing numbers do not show it.
+| Arm | Water reserve drop after one night tick |
+|---|---|
+| No drought | 100 L |
+| Active `drought` | 150 L |
+
+Ratio = 1.5 exactly. Head count unchanged when reserves are ample.
+
+## What works
+
+- The 1.5x multiplier is applied in the authoritative nightly tick and physically consumes the water reserve.
+- Fill and care caps use the same multiplier, so an agent cannot cheat the reserve ceiling.
+- The drought flag is published in the tool descriptions so the agent knows the rule exists.
+
+## What is broken or missing
+
+1. **Drought water need is omitted from readouts** (F3): `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` computes `waterNeedL = herd.head * animal.daily_water_l_per_head / 4` with no multiplier, so the `STOCK_WATER_FROZEN` / `WATER_SYSTEM_FAILED` notice fires late (only when supply drops below the un-multiplied need).
+2. **Cover days overstated** (F3): `get_herd_status` (`src/farmbench/tools/registry/foundation.ts`, `reserveQualityReport` call) and observation `herdDecisionProjection` (`src/farmbench/engine/observe-alerts.ts`) pass the catalog base `dailyWaterL`, so `waterDaysRemaining`, `waterShare` and `thirstTier` are not drought-adjusted (under-report demand by 1.5x).
+3. **`severe_drought` does not apply** (F1): the multiplier is only reached through `droughtActiveForState`, which ignores `severe_drought`.
+
+## Fixes
+
+- Introduce a small shared helper, e.g. `dailyWaterNeedLPerHead(animal, drought)` returning `daily_water_l_per_head * (drought ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER : 1)`.
+- Use it in `livestock-tick.ts#herdHasTickReserves`, `foundation.ts#herdStatus` and `observe-alerts.ts#herdDecisionProjection`, so every readout matches the tick.
+- Surface a `droughtWaterNeedMultiplier` field (1 or 1.5) in `get_herd_status` and the herd observation.
+- Extend `droughtActiveForState` to include `severe_drought` (F1).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: works in settlement; readouts inconsistent during drought.

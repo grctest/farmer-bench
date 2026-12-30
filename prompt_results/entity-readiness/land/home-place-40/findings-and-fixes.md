@@ -1,141 +1,144 @@
 # Findings and fixes — `home_place_40`
 
-Re-derived source-first from the current working tree (2026-12-17). Prior reports in this folder were consulted only after the source pass, for finding ids. Every finding below cites current source; runtime behaviour is **not re-probed** (no run authorized; persona record seed 1, standard ruleset/opening, 365-day horizon).
+Re-derived from current source on 2026-12-29. Evidence class for every item is `source-verified`; runtime behaviour was not re-probed (no fixed-seed dispatcher probe was authorized).
 
-Counts: **Critical 1 · High 3 · Medium 6 · Low 5** (15 total).
+## Severity summary
 
----
+| ID | Severity | Stage | Finding |
+|---|---|---|---|
+| HP-01 | High | 2 | Starting-lease buyout priced from the cheapest unrelated parcel |
+| HP-02 | High | 3 | Starting lease has no `parcelId`; day-185 notice/renewal and missed-notice uplift are skipped |
+| HP-03 | High | 3, 9, 12 | Lease termination leaves the parcel held, blocking re-lease and the home-place rent auction |
+| HP-04 | High | 1, 8 | Newly acquired fields omit `parcelFeatures`, losing the home-yard well/water package |
+| HP-05 | Medium | 10 | Lease-notice deadline is absent from observation, alerts and the obligations wall |
+| HP-06 | Medium | 1, 3, 12 | Opening lease rent is scaled by 0.12 (2,700¢/ac) instead of the catalog 22,500¢/ac |
+| HP-07 | Medium | 1, 10 | `shed`/`hopper` features are display-only; no per-parcel yard/hopper loop |
+| HP-08 | Medium | 2, 12 | `parcel.mortgageBalanceCents` is never reconciled with the term loan |
+| HP-09 | Low | 11 | `sell_land` lacks a required-argument boundary alternative |
+| HP-10 | Low | 9 | Rent auction publishes raw catalog rent, not the band-clamped bid gate |
+| HP-11 | Low | 4 | Soil-quality NAV is field-soil quality, not a yard-feature adjustment |
+| HP-12 | Low | 5 | Crusting is not a trafficability reason (only frozen/saturated/trafficable) |
+| HP-13 | Low | 6 | `withPlantingHistoryQuality` is an unused alternate history writer |
+| HP-14 | Low | 7 | Default opening always carries zones, so "absent zone keys" applies only to legacy states |
+| HP-15 | Low | 8 | `drainageNightEffects.drainedMm` is advisory; agronomy applies the soil-water drainage |
+| HP-16 | Low | 8 | Night upkeep cancels the same-night tile-condition decay |
+| HP-17 | Low | 10 | Feature observation has no enabling tool for yard/hopper work |
+| HP-18 | Medium | 12 | No fixed-seed 365-day or second-season runtime evidence was produced |
 
-## HP40-01 — Critical [source-verified] — Terminating a lease leaves the parcel and field farmable (rent escape)
+## Details and proposed regressions
 
-- Where: `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`terminate_lease`, order 29.8; `give_lease_notice`, 29.7); `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (terminates at day 185); `src/farmbench/engine/state/invariants.ts#assertLand`.
-- Why: `terminate_lease` only sets `agreement.terminated = true`; `leaseRentNight` then skips the lease, but nothing removes `land.parcels` or the bound `FieldState` (only `sell_land` filters them). Work-order creation has no lease gate, so the 40 acres stay plantable. Terminating in the morning of day 1 avoids both installments; `give_lease_notice` plus the day-185 sweep does the same from day 185. The invariant hub accepts the state because no rule ties a field to a live lease or owned parcel.
-- Fix: on lease termination (tool and renewal sweep), release the parcel and its fields (or mark the parcel vacant and block field work); add an `assertLand` rule that every `field.parcelId` resolves to an owned parcel or a parcel under a non-terminated lease.
-- Positive regression: terminate the `home_place_40` lease → the parcel and `F-001` are gone/blocked, no rent is charged, no field work is possible, and `assertStateInvariants` passes.
-- Negative regression: after a buyout (owned tenure) `F-001` stays farmable and `sell_land` still works; a parcel with an active lease is unchanged.
+### HP-01 (High)
+- **Where:** `src/farmbench/tools/registry/leases.ts#startingLeaseBuyoutPricePerAcreCents` (lines 203-218), called by `buy_land`.
+- **Problem:** returns `Math.min(...all catalog purchase prices)` (180,000¢/ac from `crp_ready_strip_35`, C soil) instead of a `home_place_40` valuation. `quoteSource: 'catalog_minimum_published_price'` (line 1199).
+- **Fix:** add a parcel-local buyout basis in `parcels.json`/`ParcelSchema` or derive from the calibrated farmland value band and the parcel's soil class/features; write to `LandParcelState.marketValueCents` from the same quote.
+- **Positive regression:** a B-class 40-ac buyout quote uses the B-class/home-place basis and is unchanged if another parcel is removed or reordered.
+- **Negative regression:** a catalog with no home-place-local quote must not price from another parcel's minimum; it must return a clear `NOT_FOR_SALE`.
 
-## HP40-02 — High [source-verified] — Rent renegotiation has no cooldown and compounds
+### HP-02 (High)
+- **Where:** `src/farmbench/engine/scenario.ts:543-552` (`createLeaseAgreement` omits `parcelId`), `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (line 1652 skip).
+- **Problem:** day 185 does nothing for the opening lease; no `LEASE_RENEWAL` notice, no `noticeYearIndex` roll, no +5% missed-notice uplift, while `get_lease_status` reports `noticeMissed: true`.
+- **Fix:** pass `parcelId: lease.id` when constructing `startingLease`, or relax the skip condition to allow `leaseId === parcelId`. Keep the legacy skip only for truly parcel-less legacy leases.
+- **Positive regression:** advance to day 185 without notice; expect `annualRentCents` uplifted by 5%, `LEASE_RENEWAL` notice, `noticeYearIndex: 1`, and a matching parcel rent.
+- **Negative regression:** a timely notice filed by day 185 still terminates the lease and posts no renewal.
 
-- Where: `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`request_rent_renegotiation` 108, `decide_rent_renegotiation` 108.5); `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent`, `#decideRentRenegotiationForState`; `LeaseAgreement.lastRenegotiatedYearIndex`/`lastRenegotiatedDay` are written by `withLeaseAnnualRent` and never read.
-- Why: each cycle prices `fair = current × cycle × (1 + (50 − score)/1000)` and accepts any request at or above `0.9 × fair`; acceptance sets the rent to the requested value and raises landlord standing (+1), which lowers the next fair rent. Repeating request+accept cuts rent by ≥10% per cycle with unlimited cycles (bounded only by the 400-request invariant cap). Installments eventually round to `[0, 1]`, which `assertLeaseRentObligations` rejects (harness error), or the 401st request fails the invariant.
-- Fix: refuse a request while one is pending for the lease and within the same crop year as `lastRenegotiatedYearIndex` (read the persisted stamp); clamp the accepted rent so both installments stay ≥1.
-- Positive regression: after one accepted renegotiation, a second request in the same year returns `ALREADY_RENEGOTIATED` and the rent is unchanged.
-- Negative regression: the first request of a year still applies exactly once; a refused request leaves rent and standing rules unchanged.
+### HP-03 (High)
+- **Where:** `src/farmbench/tools/registry/leases.ts#terminate_lease` (2363-2454), `give_lease_notice` + `renewLeasesOnNoticeDay` termination (1699-1720), and held checks in `create_lease` (579) / `bid_on_land_auction` (373-380).
+- **Problem:** after termination the parcel stays in `state.land.parcels`, so `ALREADY_HELD` blocks the day-250 `auction_home_place_rent` and `create_lease`; only buyout remains. `auction_home_place_rent` is therefore dead for the starting parcel after a notice.
+- **Fix:** on lease termination/expiry release the parcel and its fields (or permit replacement); make `ALREADY_HELD` mean "active lease or owned", not "any parcel row".
+- **Positive regression:** terminate the lease, advance to day 250, bid the reserve; win creates lease/parcel/field and books the first installment.
+- **Negative regression:** while the lease is active, bidding must still return `ALREADY_HELD`.
 
-## HP40-03 — High [source-verified] — Starting-lease buyout priced from another parcel's minimum
+### HP-04 (High)
+- **Where:** `src/farmbench/tools/registry/leases.ts:585-611` (`create_lease`), `1145-1167` (`buy_land`), `src/farmbench/tools/registry/land-auctions.ts:37-54` (`fieldForParcel`) and `556-566` (win path).
+- **Problem:** these field builders omit `parcelFeatures`; `scenario.ts:699-712` sets them only for the opening field. `water-operations.ts:700-704`, `observe-alerts.ts:4220-4270` and `ensureFieldWater` then see no `home_yard` and lose the home-place water package; `get_field_status` masks the issue via its catalog fallback.
+- **Fix:** add `parcelFeatures: [...parcel.features]` to every constructed field in all three paths (as `scenario.ts` does).
+- **Positive regression:** sell then re-lease `home_place_40`; `field.parcelFeatures` contains `home_yard` and `get_field_status` still reports the water service/right.
+- **Negative regression:** a parcel with no features must not gain one.
 
-- Where: `src/farmbench/tools/registry/leases.ts#startingLeaseBuyoutPricePerAcreCents` (used by `buy_land`); `src/farmbench/catalog/data/parcels.json` (`home_place_40.purchase_price_cents_per_acre: null`).
-- Why: the buyout takes the minimum non-null purchase price of the whole catalog, currently 180,000¢/acre from `crp_ready_strip_35` (C class, 35 acres). A B-class 40-acre home place therefore buys out at 7,200,000¢, and any unrelated parcel price edit changes the quote. The result discloses `quoteSource: 'catalog_minimum_published_price'`, which documents the oddity but does not make the price parcel-derived.
-- Fix: publish an explicit buyout/ownership price on the starting-lease catalog row, or derive it from the parcel's soil class and the calibrated farmland value band (`STORY_COUNTY_LAND.farmlandValueCentsPerAcre`) with a documented formula.
-- Positive regression: changing `river_bottom_80`'s price does not change the home-place buyout quote.
-- Negative regression: a starting-lease parcel with no own price and no derivation still returns `NOT_FOR_SALE`.
+### HP-05 (Medium)
+- **Where:** `src/farmbench/engine/observe-views.ts` (buildObservationTail alerts/deadlines), `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`.
+- **Problem:** no lease-notice deadline or `noticeMissed` alert; only `get_lease_status` publishes it. An agent relying on observation misses day 185.
+- **Fix:** project a lease-notice deadline alert (and renegotiation hint when missed) from the same `leaseNoticeRequiredDay`/`leaseNoticeStatus` authority; include it in the near-term filter.
+- **Positive regression:** on day 182 with no notice, `observation.deadlines` includes the day-185 deadline and `enablingTool: 'give_lease_notice'`; after filing, the deadline disappears.
+- **Negative regression:** a terminated lease emits no notice alert.
 
-## HP40-04 — High [source-verified] — Parcel mortgage balance is never reconciled with its term loan
+### HP-06 (Medium)
+- **Where:** `src/farmbench/engine/scenario.ts#STARTING_LEASE_ANNUAL_RENT_FACTOR` (81-96), applied at 543-548; catalog `parcels.json` says 22,500¢/ac.
+- **Problem:** opening rent is 108,000c/yr (2,700¢/ac) while `create_lease` and the catalog use 22,500¢/ac and `get_land_auctions` advertises 28,000¢/ac.
+- **Fix:** remove the 0.12 scaling or persist/expose it as an explicit opening lease discount term with a stable per-acre readout.
+- **Positive regression:** opening lease annual rent equals `22,500 × 40` unless an explicit discount is recorded and displayed.
+- **Negative regression:** a saved opening lease must not silently change rent across the year boundary.
 
-- Where: `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`buy_land` writes `mortgageBalanceCents`); `src/farmbench/engine/finance.ts#repayTermLoan`; `src/farmbench/engine/scoring.ts#outstandingObligationsCents`, `#termLoanDebt`.
-- Why: the parcel field is written once at purchase. Repaying the mortgage (partial or full) reduces or removes the `land-mortgage-*` term loan, but the parcel keeps the original balance, so NAV subtracts a debt that no longer exists. `termLoanDebt` deliberately excludes land-mortgage ids to avoid double counting, which means the stale parcel record is the only liability read.
-- Fix: derive the obligation from `landMortgageLoans(state, parcelId)` (or update/report `mortgageBalanceCents` from the loan service and repayment paths) and add an invariant equality check between the parcel balance and the sum of its mortgage loans.
-- Positive regression: fully repay the home-place land mortgage → NAV no longer subtracts it and `assertLand` passes with the parcel balance at 0/absent.
-- Negative regression: an unpaid mortgage still reduces NAV exactly once (land asset counted, loan not counted twice).
+### HP-07 (Medium)
+- **Where:** `src/farmbench/catalog/parcels.ts` feature schema (`shed`, `hopper`), `scenario.ts` `STRUCTURES` (111-161).
+- **Problem:** `home_yard` drives water/setbacks, but `shed` and `hopper` have no readers and the opening shed/hopper structures are farm-global, not parcel-bound. There is no per-parcel yard/hopper improvement loop.
+- **Fix:** derive parcel-scoped storage/yard assets from the features, or explicitly mark them as descriptive labels in catalog docs/observation; add a per-parcel upgrade path if the persona requires it.
+- **Positive regression:** a freshly leased `hopper` parcel links to the hopper storage asset and exposes its improvement/repair tool.
+- **Negative regression:** a parcel without features must not inherit the home-place structures.
 
-## HP40-05 — Medium [source-verified] — Starting lease is exempt from the missed-notice consequence
+### HP-08 (Medium)
+- **Where:** `src/farmbench/tools/registry/leases.ts:1109` (only writer of `parcel.mortgageBalanceCents`), `src/farmbench/engine/scoring.ts:1673-1680`, `src/farmbench/engine/finance.ts#serviceDueTermLoans`.
+- **Problem:** the parcel mortgage balance never follows the 3,650-day term loan through service/refinance; NAV subtracts the original parcel balance and skips the term-loan twin.
+- **Fix:** one authority — derive the NAV liability for land mortgages from live `landMortgageLoans`, or sync `parcel.mortgageBalanceCents` after every loan mutation.
+- **Positive regression:** after a payoff/refinance, obligations equal the live loan balance and zero after payoff.
+- **Negative regression:** a leased parcel still refuses any mortgage balance.
 
-- Where: `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (`if (agreement.parcelId === undefined && (timely === null || timely > LEASE_NOTICE_DAY)) continue;`), `#MISSED_NOTICE_RENT_UPLIFT_PCT`.
-- Why: the opening agreement is created without `parcelId` (`scenario.ts#buildStartingState`), so a missed day-185 notice produces no `LEASE_RENEWAL` notice, no standing delta and no +5% rollover: the lease silently continues at the same rent. The deadline exists only in the alert list. Auction/negotiated leases (which carry `parcelId`) do get the rollover.
-- Fix: set `parcelId: lease.id` on the opening agreement, or resolve the parcel from `land.parcels` by `leaseId` when `parcelId` is absent before taking the `continue`.
-- Positive regression: no notice by day 185 on the starting lease → `LEASE_RENEWAL` notice with the missed-notice message and the uplifted rent, identical to an auction lease.
-- Negative regression: a timely notice still terminates the lease and suppresses the uplift.
+### HP-09 (Low)
+- **Where:** `src/farmbench/tools/registry/leases.ts#sell_land` (no `inputSchema`), `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`.
+- **Problem:** empty `sell_land` returns domain `UNKNOWN_PARCEL` rather than boundary `VALIDATION_ERROR` with a named path.
+- **Fix:** add `sell_land: [['parcelId','parcel_id']]` to `REQUIRED_TOOL_ARGS`.
+- **Positive/negative:** empty call → boundary `VALIDATION_ERROR`; unknown parcel with an id → `UNKNOWN_PARCEL`.
 
-## HP40-06 — Medium [source-verified] — Starting rent is 12% of the catalog term, undisclosed
+### HP-10 (Low)
+- **Where:** `src/farmbench/tools/registry/land-auctions.ts` `rentAuctionReserveCentsPerAcre` vs published `rentCentsPerAcre`.
+- **Problem:** read publishes catalog rent; gate clamps to the band. They currently coincide for `home_place_40` (28,000).
+- **Fix:** publish the clamped gate value or validate catalog rents against the band at load.
+- **Positive/negative:** out-of-band catalog row fails at load or shows the gate value; in-band row shows the same value in both fields.
 
-- Where: `src/farmbench/engine/scenario.ts#STARTING_LEASE_ANNUAL_RENT_FACTOR` (0.12) and `#buildStartingState`.
-- Why: the catalog publishes 22,500¢/acre (`parcels.json`) → 900,000¢/yr, and the Story County band is 24,500–33,000¢/acre, but the persisted agreement and parcel charge 108,000¢/yr (2,700¢/acre). The code comment says "the catalog per-acre rent stays authoritative", and no `lat.md` document publishes the factor. `get_lease_status` shows 108,000 with no basis label.
-- Fix: either document the factor in `lat.md/land-water.md` and label the lease readout (contracted vs catalog rent, `rentBasis`), or charge the catalog rent.
-- Positive regression: `get_lease_status` reports contracted 108,000, catalog 900,000 and the discount basis.
-- Negative regression: removing the factor produces 450,000¢ installments and changes nothing else in state.
+### HP-11 (Low)
+- **Where:** `src/farmbench/engine/scoring.ts:596-655`.
+- **Problem:** the prompt frames the soil NAV adjustment as a yard-feature adjustment; source values field soil (N/P/K, compaction, deep compaction, stone) only.
+- **Fix:** documentation correction, or add an explicit yard/feature NAV component.
+- **Regression:** reference soil neutral; stony/compacted soil writes down; no yard-feature coupling unless explicitly modelled.
 
-## HP40-07 — Medium [source-verified] — Engine reserve per acre is wrong for the home-place rent lot
+### HP-12 (Low)
+- **Where:** `src/farmbench/engine/soil.ts:466-477`.
+- **Problem:** trafficability reasons are only `frozen`/`saturated`/`trafficable`; crusting is tracked separately as stand `crustLossPct`.
+- **Fix:** correct the docs/audit prompt.
+- **Regression:** a crusted, dry field remains trafficable and publishes `crustLossPct`.
 
-- Where: `src/farmbench/tools/registry/land-auctions.ts#engineReserveCentsPerAcre` (fallback `Math.round(openingBidCents / acres)`), consumed by `get_land_auctions` and by `bid_on_land_auction` result data.
-- Why: rent-lot opening bids are per acre (26,000), so the fallback prints 650¢/acre while the actual bid gate is 28,000¢/acre (`reserveCentsPerAcre`). Sale-lot opening bids are totals, so dividing by acres is right only there. The readout publishes contradictory reserve numbers for `auction_home_place_rent`.
-- Fix: pass the lot kind and divide by acres only for sale lots; publish the gate explicitly as `bidGateCentsPerAcre`.
-- Positive regression: `auction_home_place_rent` shows `engineReserveCentsPerAcre = 26000` and the below-reserve suggestion equals the 28,000 gate.
-- Negative regression: `auction_crp_ready_sale` still reports `round(6,200,000/35)` per acre.
+### HP-13 (Low)
+- **Where:** `src/farmbench/engine/field-history.ts:687-700`.
+- **Problem:** `withPlantingHistoryQuality` has no caller; tool-layer planting applies `plantingRotationQuality` directly.
+- **Fix:** route planting completion through it or delete it.
+- **Regression:** one history row per crop-year with consistent `initialQuality`.
 
-## HP40-08 — Medium [source-verified] — Home-place rent auction advertised open but unbiddable
+### HP-14 (Low)
+- **Where:** `src/farmbench/engine/scenario.ts:728-742`, `src/farmbench/engine/run-config.ts:85-89`.
+- **Problem:** the default opening carries zones; only hand-built legacy states are absent-zone bit-identical.
+- **Fix:** documentation correction.
+- **Regression:** a no-zone state yields the pre-zone NAV/observation hash.
 
-- Where: `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`get_land_auctions` `isOpen`/`windowCode`; `bid_on_land_auction` `ALREADY_HELD` check).
-- Why: `auction_home_place_rent` opens days 250–265 while the agent holds the parcel for the whole year (leased or owned), so `bid_on_land_auction` returns `ALREADY_HELD` for as long as the parcel record exists; even terminating the lease does not help because the parcel record persists (HP40-01). The readout says `isOpen: true` with no held indication. Neighbour bids can never take the parcel either: they only gate the agent's own bid.
-- Fix: mark held lots `held: true` with a reason and the enabling tools (`buy_land`/`sell_land`), or support renewal bidding for the current tenant; exclude held lots from the `isOpen` presentation.
-- Positive regression: the readout marks `auction_home_place_rent` held and points at `buy_land`/`sell_land`; no misleading open flag.
-- Negative regression: after selling the parcel, the same lot bids normally and records a win.
+### HP-15 (Low)
+- **Where:** `src/farmbench/engine/automation.ts:334-455` vs `src/farmbench/engine/agronomy-field-weather.ts:295-320`.
+- **Problem:** Night computes `drainedMm` but does not persist it; agronomy is the sole writer.
+- **Fix:** document the agronomy writer or persist the Night result once.
+- **Regression:** a saturated tiled field loses the same daily drainage regardless of credited seam; double-write must not occur.
 
-## HP40-09 — Medium [source-verified] — Acquired fields drop parcel features
+### HP-16 (Low)
+- **Where:** `src/farmbench/engine/automation.ts:385-400` and `tile-drainage.ts` `decayTileCondition`.
+- **Problem:** day-1 upkeep adds `TILE_CONDITION_DECAY_PER_YEAR` back, cancelling wear for every maintained field.
+- **Fix:** remove the add-back or make wear net of paid maintenance explicit.
+- **Regression:** no maintenance → condition declines; maintenance paid → condition holds.
 
-- Where: `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`; `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`create_lease` field literal; `buy_land` non-buyout field literal); the negotiated-lease settlement field literal.
-- Why: only the opening field copies `parcelFeatures` (`scenario.ts#buildStartingState`). `home_yard`/`irrigation_pivot` drive `parcelSupportsIrrigation` through `ensureFieldWater` (reads `field.parcelFeatures`), so a re-acquired home place loses farmstead-well eligibility and a leased irrigated parcel loses pivot support, while `get_field_status` falls back to the catalog and still advertises the feature.
-- Fix: one helper that copies `parcel.features` into every materialized field, used by all creators.
-- Positive regression: after leasing or winning `irrigated_120`, `field.parcelFeatures` contains `irrigation_pivot` and the pivot/service path is available.
-- Negative regression: a parcel with no features gets an empty list, never another parcel's features.
+### HP-17 (Low)
+- **Where:** `src/farmbench/tools/registry/observability.ts:633-647`.
+- **Problem:** features are descriptive; no feature-scoped `enablingTool` for yard/hopper.
+- **Fix:** add a feature-driven improvement/repair hint.
+- **Regression:** a `hopper` parcel exposes a hopper tool; a plain parcel does not.
 
-## HP40-10 — Low [source-verified] — `listing_policy.weekly_additions` is validated but never read
-
-- Where: `src/farmbench/catalog/parcels.ts#ParcelCatalogSchema` (`listing_policy.weekly_additions`); no reader in `src/`.
-- Why: the catalog advertises dynamic weekly parcel listings that the engine does not implement.
-- Fix: remove the field, or implement weekly listings with a documented source.
-- Positive regression: if implemented, `get_land_auctions` shows new lots as weeks pass.
-- Negative regression: a catalog without the field still loads (schema optional) or keeps loading after removal.
-
-## HP40-11 — Low [source-verified] — `shed`/`hopper` features have no engine reader
-
-- Where: `src/farmbench/catalog/parcels.ts#ParcelFeatureSchema`; only `home_yard` is read (`src/farmbench/engine/water-rights.ts#parcelSupportsIrrigation`).
-- Why: the features are published labels; the opening `machine_shed` and `grain_bin_hopper` structures are independent records not bound to the parcel features.
-- Fix: bind opening structures to parcel features (or document them as descriptive labels only).
-- Positive regression: removing `hopper` from the catalog removes the opening hopper-bin capability.
-- Negative regression: a home place without `shed` still opens with its structures unaffected.
-
-## HP40-12 — Low [source-verified] — Renegotiation stamps are never read
-
-- Where: `src/farmbench/engine/lease-engine.ts#LeaseAgreement` (`lastRenegotiatedYearIndex`, `lastRenegotiatedDay`), written by `withLeaseAnnualRent`, no reader.
-- Why: dead persisted state; the intended cooldown was evidently planned but never enforced (root of HP40-02).
-- Fix: read them in the renegotiation request gate (or delete the fields).
-- Positive regression: a same-year second request is refused based on the stamp.
-- Negative regression: a first request with no stamp is accepted.
-
-## HP40-13 — Low [source-verified] — Rent-auction wins are not bounded by the published rent band
-
-- Where: `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`bid_on_land_auction` rent branch creates the lease from `bidCents` directly).
-- Why: other creators clamp with `clampLeaseRentPerAcreCents` (Story County band 24,500–33,000); the auction path accepts any bid at or above reserve (the repo's own test wins a 160-acre rent lot at 100,000¢/acre).
-- Fix: clamp or warn with the band on rent-lot wins (the agent still chooses the sealed bid).
-- Positive regression: an over-band bid is clamped or refused with the band published.
-- Negative regression: an in-band bid creates the same lease as today.
-
-## HP40-14 — Low [source-verified] — A loss sale leaves residual land basis in the ledger
-
-- Where: `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`sell_land`, `bookBasisCents = Math.min(costBasisCents, salePriceCents)`).
-- Why: when the quote is below basis, the land account is credited only by the quote and the difference is never expensed, so the ledger keeps a land asset for a parcel that no longer exists. NAV is unaffected (it reads parcels) but the books drift.
-- Fix: credit the full recorded land basis and post the difference to `losses` (or the capital-gains counterpart).
-- Positive regression: after a loss sale the land account nets to zero and a loss is recorded.
-- Negative regression: a profitable sale still books the gain once and balances.
-
-## HP40-15 — Medium [source-verified] (stage 12) — Installed tile is a ledger asset but not a NAV asset
-
-- Where: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`install_tile` debits `structures`); `src/farmbench/engine/scoring.ts#collectRawSums` (structures bucket reads `state.structures`, infrastructure assets and manure facilities only; drainage is absent).
-- Why: 95,000¢/acre × 40 = 3,800,000¢ leaves cash and enters the ledger as an asset, but holding NAV never counts it; only the agronomic relief can pay it back within the horizon. Book and score disagree on the same investment.
-- Fix: price installed tile into NAV (for example a drainage book value scaled by `tileCondition`, or an infrastructure-asset record) or expense it in the ledger so both books agree.
-- Positive regression: after `install_tile`, NAV rises by the tile book value (or the ledger does not book it as an asset), and a blowout lowers it.
-- Negative regression: an untiled field's NAV is unchanged.
-
----
-
-## Crosswalk to prior ids (historical, re-checked against source)
-
-| Prior id | Status now | Current finding |
-|---|---|---|
-| HP-01 (buyout from another parcel's minimum) | still open | HP40-03 |
-| HP-02 (auction rent not the bid gate) | still open, refined to a per-acre unit bug | HP40-07 |
-| HP-04 (private constants cited) | no source defect found: `LEASE_AUCTION_PRICING` is the published authority and `leaseAuctionReserveCentsPerAcre` reads it | — |
-| HP-05 / LAND-A (acquired fields lack features) | still open | HP40-09 |
-| LAND-C (auction rent vs gate) | same as HP-02 | HP40-07 |
-| LAND-D (no parcel↔field parity invariant) | still open, folded into the Critical | HP40-01 |
-| LAND-E (advisory-only land-rights quotes) | re-verified: quote-only callers, no cash settlement; labelled `advisoryOnly`/`noLedgerPosting` in `get_field_status` | no finding |
+### HP-18 (Medium)
+- **Where:** verification process (no code change).
+- **Problem:** no fixed-seed 365-day dispatcher run or second-season transition was executed, so runtime success and profitability are unproven.
+- **Fix:** run an authorized fixed-seed public-dispatcher probe (record seed/ruleset/opening/horizon) and check terminal state invariants.
+- **Regression:** the probe must fail if any HP-01..HP-08 guard regresses.

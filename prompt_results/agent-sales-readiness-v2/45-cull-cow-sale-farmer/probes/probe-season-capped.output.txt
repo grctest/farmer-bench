@@ -1,0 +1,5 @@
+capped season: 15 Night ticks, clock day 16
+cash delta over 15 days (no sale): -179306
+NAV before: {"cash":10000000,"inventory":308000,"machinery":5130000,"structures":9659882,"livestock":328000,"apiary":0,"weanedHeadPremium":0,"growingCrops":0,"perennialStands":0,"land":0,"receivables":0,"prepaidExpenses":0,"coopEquity":0,"automationAssets":0,"sensors":0,"waterRights":0,"margin":0,"ecosystemCred
+NAV after: {"cash":9820694,"inventory":306812,"machinery":5130000,"structures":9659882,"livestock":158400,"apiary":0,"weanedHeadPremium":0,"growingCrops":0,"perennialStands":0,"land":0,"receivables":0,"prepaidExpenses":0,"coopEquity":0,"automationAssets":0,"sensors":0,"waterRights":0,"margin":0,"ecosystemCredi
+gap: full 365-day season NOT run

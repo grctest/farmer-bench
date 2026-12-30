@@ -1,67 +1,41 @@
-# Stage 6 — Persisted read
+# Persisted read
 
-**Question:** drive `readLatestGridSnapshots`; does it read the newest snapshot, verify hashes and
-order by field?
+## Question
 
-**Contract from docs.** `lat.md/persistence-formats.md#Grid snapshots` (`:53-57`):
-`readLatestGridSnapshots` restores the newest, rejects a hash mismatch with `PersistedDataError`,
-records are bound to the newest `state_snapshot` id, and a run with no grid rows returns an empty
-array. `getGridStatus` reports dirty chunk ids without decoding rasters.
+Drive `readLatestGridSnapshots`; does it read the newest snapshot, verify hashes and order by field?
 
-## What works (source-verified)
+## Contracts (docs)
 
-- `src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots` (`:86-114`) obtains the
-  newest snapshot id via `latestGridSnapshotId` (`:117-130`) and queries
-  `SELECT seed, record_json, record_hash FROM grid_snapshot WHERE snapshot_id = ? ORDER BY field_id`
-  (`:92-94`). Ordering by field is explicit. If there is no snapshot id it returns `[]` (`:91`).
-- Each row is decoded through `decodeJsonArtifact(row.record_json, 'grid snapshot record')` (`:102-105`),
-  then the canonical JSON is re-hashed with `sha256HexUtf8` and compared to `record_hash`
-  (`:106`); a mismatch throws `PersistedDataError('INVALID_PERSISTED_DATA', ...)`
-  (`:107-111`). So hash verification is live on the read path.
-- It is reached from production callers, not just tests:
-  - `src/farmbench/persistence/run-store.ts#readLatestGridSnapshots` (`:603-605`) via the `RunStore`
-    interface (`:184`);
-  - `src/farmbench/tools/registry/grid.ts:174-177` (`get_grid_status` overlays delta checksums);
-  - `src/farmbench/cli/commands/replay.ts:214,355,367` (resume, status, fresh session);
-  - `src/_elysia/app/src/sessions/manager.ts:706,1714` and
-    `src/_elysia/app/src/routes/runs.ts:447` (game-mode run detail / replay view).
-- `gridSnapshotStatus` (`:133-158`) and its alias `getGridStatus` (`:161`) call
-  `readLatestGridSnapshots` and flatten per-layer dirty chunk ids, giving cheap observability as
-  documented.
+- [lat.md/persistence-formats.md#Grid snapshots](../../../../lat.md/persistence-formats.md) — `readLatestGridSnapshots` rejects a hash mismatch with `PersistedDataError`; `restoreGridSnapshotsForReplay` rebuilds rasters through `restoreFieldGrid` + `decodeFieldDelta` and returns `gridLiveChecksum`; `getGridStatus` exposes deltas as dirty chunk ids.
+- [lat.md/tool-plumbing.md#get_grid_status entry](../../../../lat.md/tool-plumbing.md) — the agent-facing read overlays persisted snapshot id, layer and dirty chunk ids.
 
-## What is broken or missing for the agent
+## Live caller chain
 
-1. **Newest-snapshot binding can hide grid rows.** `latestGridSnapshotId` (`:117-129`) takes
-   `SELECT id FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1`. It does **not** look
-   for the newest snapshot that actually has `grid_snapshot` rows. Any later snapshot written
-   without a grid callback — `manager.ts#finalize :1162`, `cli/commands/run.ts :138-151`,
-   `validity/performance.ts :628` — or any dedup-reused gridless row
-   (`snapshot-storage.ts :82`) becomes the newest snapshot, and the query returns `[]` even though
-   earlier snapshots hold perfectly good grid rows. Replay then restores zero fields. In AI-mode
-   season attempts the terminal `writeSnapshot` *does* pass `snapshotSessionGrid(session)`
-   (`season/attempt.ts:742,802`), so the primary persona path is covered; the defect is on the
-   operator/game-mode/scored paths of the same lens.
-2. **No agent tool reads the SHA-256 hash.** The agent's `get_grid_status` receives FNV delta
-   checksums, not `record_hash`; `readLatestGridSnapshots` verifies the hash internally but does
-   not surface it, so the agent cannot see whether verification passed or failed beyond the tool
-   throwing `HARNESS_ERROR` via `invokeToolCore`'s catch (`dispatcher.ts:1557-1573`).
-3. **Context-dependent visibility.** `get_grid_status` returns `snapshotId: null` and no
-   `snapshotLayers` when the tool context lacks `db`/`runId` (non-persisted sessions,
-   `grid.ts:169-186`; context construction at `dispatcher.ts:1548-1553`). The agent sees
-   grid-snapshot truth only in a persisted session.
-4. Runtime under `--seed 1` was **not re-probed** (operator constraint).
+- `src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots` (L86): `latestGridSnapshotId` selects `state_snapshot ... ORDER BY id DESC LIMIT 1`, then `SELECT seed, record_json, record_hash FROM grid_snapshot WHERE snapshot_id = ? ORDER BY field_id`, then re-computes `sha256HexUtf8(canonicalStringify(persisted))` and throws `PersistedDataError('INVALID_PERSISTED_DATA')` on mismatch.
+- Callers: `src/farmbench/persistence/run-store.ts` L658 (`RunStore.readLatestGridSnapshots`); `src/farmbench/tools/registry/grid.ts` L175 (`get_grid_status`); `src/farmbench/cli/commands/replay.ts` L224, L365, L519; `src/_elysia/app/src/sessions/manager.ts` L888, L1973.
+- `src/farmbench/persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay` (L228) loops the newest records, calls `restoreFieldGrid`, `decodeFieldDelta`, `assertRestoredGridChecksum`, and returns one whole-world `gridLiveChecksum`.
+- `#getGridStatus` / `#gridSnapshotStatus` (L133/L161) is called by `get_grid_status` and by the CLI.
 
-## Fix
+## Fixed-seed probe
 
-- Change `latestGridSnapshotId` to select the newest `state_snapshot` id that has at least one
-  `grid_snapshot` row for the run (e.g. join on `grid_snapshot` or `EXISTS`), falling back to the
-  previous snapshot when the newest is gridless. Add the empty-later-snapshot case to the replay
-  round-trip test.
-- Surface `record_hash` and `checksumV2` through `gridSnapshotStatus` / `get_grid_status` and into
-  `buildObservation` so verification is agent-observable.
-- Always provide `db`/`runId` to the tool context for persisted sessions (already done in
-  `dispatcher.ts`), and document the `null` behavior for direct/non-persisted callers.
+`probes/probe-04-sqlite.seed1.ts` (output `probe-04-sqlite.seed1.out`), `seed = "1"`:
 
-## Evidence
+| Check | Result |
+|---|---|
+| Newest snapshot read | `{ id: 5, tick: 4 }` |
+| Returned record | `F-001`, `kind: grid-chunk-delta-v1`, 18 deltas, 0 dirty chunks at night close |
+| Tampered `record_json` | throws `grid snapshot record hash does not match its stored digest` |
+| Synthetic second field `F-000` on the same snapshot | returned order is `["F-000", "F-001"]` (ORDER BY field_id) |
+| `restoreGridSnapshotsForReplay` checksum | `c0730ab2`, equals `gridLiveChecksum(session.gridWorld)` at tick 4 |
+| `verifiedChecksums.F-001` | `c716e28d` (recomputed `checksumV2` after delta overlay) |
 
-source-verified; runtime-probed: none.
+## What works
+
+- Latest snapshot selection, `ORDER BY field_id`, SHA-256 record-hash verification and delta re-checksum all behave as documented.
+- The whole-world replay checksum matches the live session at the same tick.
+
+## What is broken or missing
+
+- **Only the newest snapshot is readable (F-06).** There is no helper that returns grid records for a specific state snapshot id, even though `grid_snapshot` rows exist per snapshot (probe 4: 4 rows over snapshot ids 2..5). `readLatestGridSnapshots` always picks the newest `state_snapshot.id`, so an agent/operator cannot restore rasters for an earlier persisted frame.
+  Fix: add `readGridSnapshotsForSnapshot(db, runId, snapshotId)` (or have `readSnapshotStates` return the snapshot id) and use it from replay.
+- `get_grid_status` only shows snapshot truth when `db` + `runId` are in the tool context, i.e. only for persisted sessions.

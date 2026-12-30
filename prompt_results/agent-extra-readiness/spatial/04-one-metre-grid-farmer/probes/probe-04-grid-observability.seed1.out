@@ -1,0 +1,249 @@
+{
+  "seed": "1",
+  "before": {
+    "code": "OK",
+    "liveGrid": {
+      "cellM": 1,
+      "checksum": "6764c273",
+      "liveChecksum": "c0730ab2",
+      "moistureMm": 138.23046539212334,
+      "zoneMoistureMm": {
+        "Z-01": 138.19643151591737,
+        "Z-02": 138.26458351059716
+      },
+      "lastNightClosed": null,
+      "lod": {
+        "ladder": [
+          1,
+          5,
+          10
+        ],
+        "degraded": false,
+        "warning": null,
+        "phase": "night",
+        "estMB": 17.899322509765625,
+        "cells": 161800,
+        "chunks": 52,
+        "dirtyBefore": 52,
+        "dirtyClosed": 0,
+        "fieldQDay": 1,
+        "qDayByZone": {},
+        "tickChecksum": "6764c273"
+      },
+      "cache": {
+        "scope": "world-2",
+        "version": 4,
+        "bumps": 4
+      },
+      "strips": {
+        "zones": {
+          "Z-01": [
+            {
+              "startRow": 0,
+              "startCol": 0,
+              "rows": 405,
+              "cols": 200,
+              "coveredCells": 81000
+            }
+          ],
+          "Z-02": [
+            {
+              "startRow": 405,
+              "startCol": 0,
+              "rows": 404,
+              "cols": 200,
+              "coveredCells": 80800
+            }
+          ]
+        },
+        "headlandRows": 0
+      }
+    }
+  },
+  "afterDay": {
+    "code": "OK",
+    "rowKeys": [
+      "activeOrders",
+      "dirtyZones",
+      "fieldId",
+      "grid",
+      "liveGrid",
+      "snapshotLayers"
+    ],
+    "liveGridKeys": [
+      "cache",
+      "cellM",
+      "checksum",
+      "lastNightClosed",
+      "liveChecksum",
+      "lod",
+      "moistureMm",
+      "strips",
+      "zoneMoistureMm"
+    ],
+    "liveGrid": {
+      "cellM": 1,
+      "checksum": "6764c273",
+      "liveChecksum": "c0730ab2",
+      "moistureMm": 138.23046539212334,
+      "zoneMoistureMm": {
+        "Z-01": 138.19643151591737,
+        "Z-02": 138.26458351059716
+      },
+      "lastNightClosed": null,
+      "lod": {
+        "ladder": [
+          1,
+          5,
+          10
+        ],
+        "degraded": false,
+        "warning": null,
+        "phase": "night",
+        "estMB": 17.899322509765625,
+        "cells": 161800,
+        "chunks": 52,
+        "dirtyBefore": 52,
+        "dirtyClosed": 0,
+        "fieldQDay": 1,
+        "qDayByZone": {},
+        "tickChecksum": "6764c273"
+      },
+      "cache": {
+        "scope": "world-2",
+        "version": 4,
+        "bumps": 4
+      },
+      "strips": {
+        "zones": {
+          "Z-01": [
+            {
+              "startRow": 0,
+              "startCol": 0,
+              "rows": 405,
+              "cols": 200,
+              "coveredCells": 81000
+            }
+          ],
+          "Z-02": [
+            {
+              "startRow": 405,
+              "startCol": 0,
+              "rows": 404,
+              "cols": 200,
+              "coveredCells": 80800
+            }
+          ]
+        },
+        "headlandRows": 0
+      }
+    },
+    "grid": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    }
+  },
+  "gridQualityOnState": {
+    "fields": {}
+  },
+  "observation": {
+    "fieldKeys": [
+      "acres",
+      "activeOrganicNKgHa",
+      "advisoryProjection",
+      "amendmentProfile",
+      "beneficialCap",
+      "beneficialEligibility",
+      "beneficialReleases",
+      "crustIncident",
+      "dayLengthHours",
+      "displayName",
+      "drainageRetention",
+      "driftGeometry",
+      "droughtSeverity",
+      "effectiveDrainageMmPerDay",
+      "erosionReported",
+      "establishment",
+      "evidenceStatus",
+      "fieldCapacityMm",
+      "fieldRisk",
+      "gddAccrued",
+      "herbicideCarryover",
+      "herbicideCarryoverBand",
+      "herbicideDaysToSafe",
+      "herbicidePlantBackDays",
+      "hoeInjuryRisk",
+      "hydraulicConductivityMmPerHour",
+      "id",
+      "infiltrationCapacityMmPerHour",
+      "irrigationAdvice",
+      "lastScouting",
+      "latitudeDeg",
+      "leachingKgHa",
+      "limeAdvice",
+      "limeStale",
+      "locationM",
+      "microclimate",
+      "nectarWindow",
+      "nitrogenProcessFlux",
+      "notReported",
+      "nutrientAdvice",
+      "organicMatterPct",
+      "pendingSoilTest",
+      "pestIncidentAdvisory",
+      "ph",
+      "pondDepthMm",
+      "rainMmLast24h",
+      "rainMmLast48h",
+      "runoffKKgHa",
+      "runoffPKgHa",
+      "saturationBand",
+      "seasonAnchorGapMm",
+      "seasonPrecipMm",
+      "soilAmmoniumKgHa",
+      "soilClass",
+      "soilClassMultiplier",
+      "soilNitrateKgHa",
+      "soilTemperatureC",
+      "soilTexture",
+      "soilWaterMm",
+      "solarMjToday",
+      "sprayStop",
+      "stoneAfterPick",
+      "stoneBruiseDockageShare",
+      "stoneBruiseRiskAfterPickPct",
+      "stoneBruiseRiskPct",
+      "stoneCeiling",
+      "stoneLoad",
+      "stoneStrikeOddsPct",
+      "terrainFuelUpliftPct",
+      "tileConditionPct",
+      "tileInstallPreview",
+      "tileInstalled",
+      "trafficabilityMaxWaterFraction",
+      "trafficabilityMaxWfps",
+      "trafficabilityReason",
+      "trafficable",
+      "trafficableAsOf",
+      "trafficableSourceTick",
+      "waterBudget",
+      "waterFilledPoreSpace",
+      "waterService",
+      "waterwayConditionPct",
+      "weedControl",
+      "weedPressure",
+      "weedRisk",
+      "weedStage",
+      "wiltingPointMm",
+      "workWearMultiplier",
+      "zones"
+    ],
+    "mentionsGridQuality": false,
+    "mentionsGrid": false
+  }
+}

@@ -1,124 +1,76 @@
-# Verification — sorghum
+# Verification
 
-## Read (design docs first, as required)
+Static, source-first verification of the `sorghum` entity on 2026-12-29. No runtime
+probe, `bun test`, check chain or live provider call was run.
 
-- `lat.md/` non-test Markdown directly under `lat.md/`, excluding `lat.md/tests/**`
-  and `lat.md/.cache/**`. Focused on: `crops.md`, `crop-operations.md`, `catalog.md`,
-  `catalog-domains.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`,
-  `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`,
-  `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-  `plans/` and `deferred/` were not used to establish current status.
-- Root `README.md` and `CHANGELOG.md`.
-- The full prompt `prompts/plan-prompt/crops-06-sorghum.md`.
-- Prior report in this folder (`README.md`, `stages.md`, `findings-and-fixes.md`,
-  `verification.md`) as a **historical lead only**, not as evidence of current status.
+## Evidence protocol
 
-## Source anchors traced (current source)
+- **Evidence classes used**: `source-verified` for every reported claim; none were
+  marked `committed-artifact`, `historical` or `runtime-probed`.
+- **Reading order**: `lat.md/` design docs (crops, crop-operations, catalog-domains,
+  land-water, weather, nutrient-herd-detail, scheduler, machinery-labor,
+  marketing-channels, events-markets, finance, tool-catalog, tool-domains,
+  tool-plumbing, tools), root `README.md` and `CHANGELOG.md`, then current `src/` and
+  catalog JSON. `plans/` and `deferred/` were not used to establish status.
+- **Fixed anchor** (for any future probe): seed `sorghum-audit-2026`, ruleset `realism`
+  (`SPATIAL_DEFAULTS`, 1 m grid, zones enabled), opening scenario `single-field dryland
+  sorghum`, horizon `365` days.
+- **No files outside `prompt_results/entity-readiness/crops/sorghum/` were modified.**
 
-Catalog/identity: `catalog/data/crops/sorghum.json`, `catalog/crops.ts#loadCropCatalog/
-#findCropDefinition/#STORAGE_SENSITIVE_CROP_IDS`, `catalog/schemas.ts#CROP_IDS`,
-`catalog/seed-populations.ts#seedPopulationForCrop`,
-`engine/varieties.ts#VARIETIES/#varietiesForCrop`,
-`engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS/ip_sorghum`,
-`catalog/data/markets/markets.json`, `catalog/data/grain-handling.json`,
-`catalog/data/equipment.json`.
+## Anchor resolution
 
-Growth/stress: `engine/yield.ts#WATER_STRESS_KY/#waterStressCropIdFor/
-#waterStressStageFor/#kyForCropStage/#etDeficitYieldFactor/#yieldPotential/
-#heatStressFactor`, `engine/agronomy.ts#etWaterQualityFactor/
-#etWaterQualityCounterfactual/#waterStressKyDiagnostics`,
-`engine/phenology.ts#createCropStand/#gddForDay/#stageForGdd/#stageForStandGdd/
-#advanceCropStandTick/#dailyQualityProduct/#frostEscapeProjectionFor`,
-`engine/timing-curves.ts#PLANTING_SLOPES/#CALIBRATED_PLANTING_WINDOWS/
-#FINAL_PLANTING_DAYS/#finalPlantingCoverage/#FINAL_PLANTING_VOID_FACTOR/
-#floweringHeatYieldFactor/#MULCH_BONUS_CROPS/#REPLANT_TRIGGERS`,
-`engine/crop-kill-gates.ts#evaluateCropKillGates`.
+| Anchor | Result |
+|---|---|
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | resolves |
+| `src/farmbench/catalog/crops.ts#findCropDefinition` | resolves |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | resolves (includes `sorghum`) |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | resolves (70,000 planted) |
+| `src/farmbench/engine/varieties.ts#VARIETIES`, `#varietiesForCrop` | resolves (`sorghum-1300gdd`) |
+| `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | resolves (`ip_sorghum` present, no `allowedCropIds`) |
+| `src/farmbench/engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#advanceCropStandTick`, `#effectiveGddForDay`, `#photoperiodFactor`, `#predictedFloweringDayFor`, `#dailyQualityProduct` | resolve |
+| `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` | resolves, test-only wrapper (live path is `advanceCropStandTick`) |
+| `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor`, `#soilTemperatureGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#floweringHeatYieldFactor`, `#shatterLossFactor`, `#lodgingLossFactor`, `#MULCH_BONUS_CROPS`, `#CONTRACT_FALLBACK_FACTOR`, `#CONTRACT_DISCOUNTED_CROPS`, `#contractSettlementMode` | resolve |
+| `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressCropIdFor`, `#waterStressStageFor`, `#kyForCropStage`, `#etDeficitYieldFactor`, `#waterStressFactor`, `#nitrogenStressFactor`, `#waterloggingStressFactor`, `#lodgingStressFactor` | resolve |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest` | resolve |
+| `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak` | resolve |
+| `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#advanceStoredCropQuality`, `#grainGradeAfterDrying`, `#grainGradeAfterStorageDays`, `#specialtyCropEconomicsBand` | resolve |
+| `src/farmbench/engine/harvest.ts#harvestToInventory`, `#combineLossFromSettings`, `#harvestGrade`, `#headerMismatchOutcome`, `#rockIngestionOutcome`, `#drydownMoisture`, `#moistureDiscountCents` | resolve |
+| `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct`, `#moistureCoupledHarvestLossPct` | resolve |
+| `src/farmbench/engine/drying.ts#safeStorageMoisture`, `#estimateDrying`, `#planDryerBatch`, `#aerationEquilibriumMoisturePct`, `#mycotoxinRiskIndex`, `#grainNightShrinkLoss`, `#binEntryAllowed` | resolve |
+| `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`, `#advanceWetHoldingClocks`, `#binMixingDecision`, `#binSpoilageLossBu` | resolve |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | resolves |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | resolves |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | resolves |
+| `src/farmbench/engine/observe.ts#buildObservation` | resolves |
+| `src/farmbench/engine/tick.ts#runTick` | resolves |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | resolves |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | resolves |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | resolves |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `#etWaterQualityCounterfactual`, `#etWaterQualityFactor` | resolve |
+| `src/farmbench/engine/weather.ts#cropCoefficient`, `#CROP_COEFFICIENT_STAGE_BANDS`, `#dailyWeather`, `#weatherYearFor` | resolve (`weatherYearFor` has no production caller) |
+| `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` | resolves |
+| `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` | resolves (exempts sorghum) |
 
-Nutrients/soil: `engine/nutrient-demand.ts#cropUptakeShapes/#UPTAKE_BASELINES/
-#cropNutrientYieldScale/#cropNutrientRemovalKgHa`,
-`engine/crop-nutrients.ts#applyCropNutrientUptake/#settleCropNutrientsAtHarvest`,
-`engine/nutrient-recommendations.ts#smallGrainNitrogenRecommendation`,
-`engine/soil.ts#phQualityFactor/#isTrafficable/#dailyDenitrificationLossKgHa/
-#nutrientMassBalance`, `engine/soil-grading.ts#soilClassYieldMultiplier`,
-`engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS/#rotationPathogenPressure`.
+## Checks that produced findings
 
-Harvest/grading/storage: `engine/harvest.ts#harvestToInventory/
-#combineLossFromSettings/#headerMismatchOutcome/#harvestGrade/#drydownMoisture/
-#moistureDiscountCents`, `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct/
-#moistureCoupledHarvestLossPct`,
-`engine/crop-completion.ts#applyPlantCompletion/#harvestTestWeightLbPerBu`,
-`engine/crop-completion-harvest.ts#applyHarvestCompletion`,
-`engine/crop-quality.ts#grainMoistureBandsForCrop/#grainTestWeightBand/
-#topGradeFloorForCrop/#grainGradeAfterStorageDays/#advanceStoredCropQuality`,
-`engine/drying.ts#safeStorageMoisture/#estimateDrying/#mycotoxinRiskIndex/
-#effectiveGradeForLot/#grainNightShrinkLoss/#binEntryAllowed`,
-`engine/storage-logistics.ts#BIN_PREP_MULTIPLIER_*/#BIN_PREP_FRESH_DAYS/
-#binMixingSpoilageShare/#siloHeatingRisk/#advanceWetHoldingClocks`.
+- `CONTRACT_DISCOUNTED_CROPS` omits `sorghum` → `contractSettlementMode('sorghum', false) = 'contract'`.
+- `specialtyProgrammeAcceptsCrop` is only evaluated for flower programmes/lots; `ip_sorghum` has no `allowedCropIds`.
+- `markets.json` `coop_contract` / `direct_csa` / `food_hub` crop lists omit `sorghum`.
+- `harvestWindowBlock` exempts sorghum.
+- `nutrient-demand.ts` sorghum baseline targets 120 bu/ac and 145 kg N/ha vs 110 bu/ac and 100 lb/ac.
+- Whole-field `calibratedPlantingYieldFactor` lacks an early tier while zoned `plantingDateYieldFactor` charges 0.003/day early.
+- `RMA_CROP_PROFILES` has no sorghum entry → `tools/registry/insurance.ts` returns `UNSUPPORTED_CROP`; `policy.finalPlantingDay` is never set despite `finalPlantingDayForCrop('sorghum') = 170`.
+- `DEFAULT_PRICE_PROFILES.sorghum.basePriceCents` is 500 while the catalog publishes 450 (catalog override wins at runtime).
 
-Sale/settlement/invariants: `engine/market-sale-paths.ts#settledLotPriceCents/
-#GRADE_DISCOUNTS/#refusedSaleDisposal/#lotQualityPricingInputs`,
-`engine/elevator.ts#assertLotSaleable/#elevatorMoistureDisposition/
-#buildSettlementTicket`, `engine/markets.ts#createMarketState/#DEFAULT_PRICE_PROFILES/
-#marketCrop`, `engine/market-system.ts#createMarketSystem`,
-`engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun/#collectRawSums`,
-`engine/tick.ts#runTick`, `engine/state/invariants.ts#assertStateInvariants`.
+## Checks that passed (no finding)
 
-Tool plumbing: `tools/registry.ts#TOOL_REGISTRY/#TOOL_BY_NAME/#providerVisibleTools/
-#availableToolsForState/#exportToolSchemas`,
-`tools/registry/observability.ts#getFieldStatus/#getCropGuide`,
-`runner/dispatcher.ts#invokeTool/#invokeToolCore`,
-`runner/tool-validation.ts#validateToolArgs`,
-`tools/registry-types.ts#normalizeToolArgKeys`.
-
-## Configuration recorded
-
-- Seed `1` (declared lens), ruleset `realism_v1`, canonical opening `standard`,
-  365-day horizon. No live provider, no dispatcher probe.
-
-## Not done (operator prohibition / prompt option)
-
-- No `bun test`, `npm test`, test harness, check chain, CI or full-chain run.
-- No live model/provider call.
-- No fixed-seed dispatcher probe (not authorized). **Runtime behavior was not
-  re-probed.** All conclusions are source-derived; no runtime success is claimed.
-- No source, test, catalog, config or `lat.md/` file was modified. Only the five
-  report files in `prompt_results/entity-readiness/crops/sorghum/` were written.
-
-## Evidence-class rules applied
-
-- **source-verified**: a current source symbol with a live caller was read directly.
-- **source-derived arithmetic**: a calculation over published constants (e.g. Jul 5
-  frost margin); may prove an impossibility or a risk, never runtime success.
-- **committed-artifact**: not relied on; checked-in dated artifacts are not proof of
-  today's behavior.
-- **historical**: the prior report in this folder, used only for leads and for the
-  "Resolved since prior audit" subsection.
-- **runtime-probed**: none produced.
-
-## Source-derived arithmetic: Jul 5 planting vs frost
-
-- Calendar: run day 1 = Mar 1 (Jan DOY 60); Jul 5 = run day 127 (DOY 186);
-  `DEFAULT_FROST_DAY = 290` (Jan DOY = Oct 17) = run day 231. Window ≈104 days.
-- Live mature stage opens at `0.95 × 1300 = 1235` GDD; advisory
-  `CALIBRATED_DAILY_GDD = 12` GDD/day → ~103 days → run day ~230, about **one day
-  before** frost. `frostEscapeProjectionFor` uses the full 1300 target (108 days →
-  run day 235) and reports `frostRisk: true`.
-- Jul 5 is 16 days past the day-170 final-planting deadline, so
-  `finalPlantingCoverage = 'void_uninsured'` and the `0.7` fitness factor applies.
-  This is a source-derived risk assessment only; actual seeded weather GDD was not
-  run.
-
-## Result
-
-- **Overall: Partially functional.**
-- Technical support: 8 of 13 stages fully functional (1, 2, 3, 4, 7, 8, 11, 12);
-  4 partially functional (5, 6, 9, 10) through medium/high-severity gaps;
-  stage 13 not verifiable.
-- Economic viability: **not established** — no fixed-seed 365-day sorghum season and
-  no sorghum-vs-corn economic comparison were executed.
-- Drought hedge: **source-verified** as explicit (`WATER_STRESS_KY.sorghum.overall =
-  0.65`), selected (`waterStressCropIdFor`/`waterStressStageFor`) and consumed
-  (`etDeficitYieldFactor` via `etWaterQualityFactor` in `agronomy.ts`), and flatter
-  than corn's 1.3/1.5. It is not a generic fallback and does not silently produce a
-  corn-like curve.
-- Findings: 0 Critical, 1 High, 5 Medium, 4 Low (10 total).
+- `WATER_STRESS_KY.sorghum = { overall: 0.65 }` is selected by `waterStressCropIdFor` and
+  consumed live by `etDeficitYieldFactor` via `etWaterQualityFactor`.
+- `floweringHeatYieldFactor` threshold is 38 °C; `killThresholdC` is 42 °C.
+- `gddForDay` applies the 38 °C upper ceiling; GDD °F conversion is ×1.8.
+- Sorghum safe storage 13–13.5% and severe gate 18% are its own profile values.
+- The corn header (`corn_header_8row.crop_scope`) includes `sorghum` and
+  `headerCoversCrop` accepts it.
+- The 56 lb/bu bushel weight is in `units.ts` and the sorghum grain profile.
+- `MULCH_BONUS_CROPS` includes `sorghum`.
+- `assertStateInvariants` is called from the tick.

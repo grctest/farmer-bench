@@ -1,75 +1,38 @@
-# Owner hours and ancillary income - agent-readiness audit
+# Prompt: Owner hours and ancillary income
 
-Lens: off-farm wages and custom-work income must respect the published
-owner-hour limit, while owner fatigue stays an operational workload signal
-(not a personal-life simulation). Worker injury and illness are hired-labour
-staffing constraints and are explicitly **not** wage gates for this lens.
-
-## Recorded scenario (adopted, not re-probed)
-
-- Fixed seed: `1`
-- Ruleset: `realism_v1` (`src/farmbench/runner/run-provenance.ts:69`)
-- Opening: canonical opening state
-- Horizon: 365 days
-- Surface: public tool surface only; **no live model provider invoked**
-- Probe status: the fixed-seed dispatcher probe was deliberately skipped per
-  operator instruction. **Runtime behavior was not re-probed.** Every finding
-  below is **source-verified** against the current checkout; no
-  `runtime-probed` claim is made anywhere in this report.
+Audit of `prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md` against current source plus fixed-seed `--seed 1` dispatcher probes, 2026-12-29.
 
 ## Verdict
 
-**READY-WITH-GAPS** - 1 high, 2 medium, 3 low. Phase and season caps truncate
-and report honestly, and custom-work settlement is once-keyed with completed-work
-evidence. But the `record_ancillary_income` owner-hour gate can be skipped
-*entirely* for a custom-work call that omits `ownerHours`, and when supplied the
-hour value is caller-controlled rather than derived from the published offer.
+**Supported with two medium parity gaps.** Wage settlement, hour-conflict rejection, completed-work evidence and cumulative phase/season caps match the published design. However, `record_ancillary_income` enforces the 12-hour owner bound only conditionally and never charges the shared owner-day budget, so custom work can bypass the hour limit that `accept_custom_job` enforces (see F1, F2 in [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Design intent read first (committed-artifact)
+- Technical support: 4/4 cited source anchors resolve; `lat.md` references resolve; all cited symbols have callers.
+- Economic result: runtime-probed with seed 1 (no live model provider used; no full 365-day re-run).
 
-- `lat.md/enterprise-economics.md#Ancillary income`
-- `lat.md/community-welfare.md#Owner work capacity`
-- Finance / tool-plumbing sections: `lat.md/finance.md`,
-  `lat.md/tool-plumbing.md`; registry admission via
-  `src/farmbench/tools/registry.ts#isAgentAdmitted` and `#providerVisibleTools`.
+## Evidence summary
 
-Each claim below was checked against current source, not taken from the docs.
+| Check | Result | Evidence class |
+|---|---|---|
+| `get_owner_status` exposes workload + hours | Verified | source-verified + runtime-probed |
+| `record_ancillary_income` provider-visible | Verified (`M/A/E` only) | source-verified + runtime-probed |
+| Wage settlement through `offFarmWageCents` | Verified (capped, cumulative) | source-verified + runtime-probed |
+| Owner-hour conflict rejects without posting | Verified for wage path (13h → `CAPACITY_EXCEEDED`) | source-verified + runtime-probed |
+| Custom-work hour parity | **Gap** (20-unit job accepted with no hour check) | source-verified + runtime-probed |
+| Completed-work evidence required | Verified (`NO_WORK_EVIDENCE`) | source-verified + runtime-probed |
+| Phase/season caps truncate and report | Verified | source-verified + runtime-probed |
 
-## Stage documents
+## Report contents
 
-| # | Stage | Document | Headline | Verdict |
-|---|---|---|---|---|
-| 1 | Discovery | [01-discovery.md](01-discovery.md) | `get_owner_status` exposes workload/hours; `record_ancillary_income` is provider-visible. | WORKS |
-| 2 | Wage settlement | [02-wage-settlement.md](02-wage-settlement.md) | `offFarmWageCents` folds into gross; posted once per accepted call, capped, `OK`. | WORKS |
-| 3 | Hour conflict | [03-hour-conflict.md](03-hour-conflict.md) | `ownerHourConflict` is strict `>12`, but the handler guard is conditional. | WORKS-WITH-GAPS |
-| 4 | Custom-work parity | [04-custom-work-parity.md](04-custom-work-parity.md) | Harvest evidence required; `accept_custom_job` is unconditional, `record_ancillary_income` is not. | WORKS-WITH-GAPS |
-| 5 | Season and phase caps | [05-season-and-phase-caps.md](05-season-and-phase-caps.md) | Capped amounts are reported in `data`; a zero-headroom call is a silent `OK` no-op. | WORKS |
+- [01-discovery.md](01-discovery.md) — tool availability and owner-status observation
+- [02-wage-settlement.md](02-wage-settlement.md) — wage income path and settlement
+- [03-hour-conflict.md](03-hour-conflict.md) — `ownerHourConflict` gating and rejection
+- [04-custom-work-parity.md](04-custom-work-parity.md) — custom-work hour bound and work evidence
+- [05-season-and-phase-caps.md](05-season-and-phase-caps.md) — cumulative caps and caller-visible truncation
+- [findings-and-fixes.md](findings-and-fixes.md) — findings with positive/negative regressions
+- [verification.md](verification.md) — scenario, probes, anchors, and limitations
 
-See [findings-and-fixes.md](findings-and-fixes.md), which severity-ranks every
-finding, gives the exact file/symbol fix, and pairs each with a positive and a
-negative regression scenario.
+## Method
 
-## Source-verified findings vs runtime evidence
+- Scenario: seed `1`, ruleset `realism_v1`, difficulty `standard`, observability `full`, default opening, 365-day declared horizon. Runtime probes ran against day-1/day-10 clock states via the public dispatcher (`createRun` → `createSession` → `invokeTool`).
+- Evidence classes used: `source-verified` (symbol/wiring read from current source) and `runtime-probed` (observed dispatcher envelope). Inference not backed by either is labelled.
 
-- **Source-verified** (all findings F1-F6): read directly in
-  `src/farmbench/engine/ancillary-income.ts`,
-  `src/farmbench/tools/registry/finance.ts`,
-  `src/farmbench/engine/custom-job-market.ts`,
-  `src/farmbench/engine/labor.ts`,
-  `src/farmbench/engine/scheduler/capacity.ts`,
-  `src/farmbench/engine/wellbeing-system.ts`,
-  `src/farmbench/engine/observe.ts`, `src/farmbench/engine/ledger.ts`, and the
-  registry/validation plumbing (`src/farmbench/tools/registry.ts`,
-  `registry-types.ts`, `src/farmbench/runner/dispatcher.ts`).
-- **Runtime evidence**: none. The fixed-seed dispatcher probe was skipped;
-  no code was executed for this audit and no tests were run.
-- **Committed-artifact**: design intent quoted from the `lat.md` sections named
-  above; used as intent, never as proof of implementation.
-- **Historical**: the prior report in this folder (dated 2026-12-16) is treated
-  as a lead only. Its findings are re-verified below under
-  "Resolved since prior audit" in `findings-and-fixes.md`.
-
-## Evidence labels
-
-**source-verified** = read in this checkout; **committed-artifact** = lat.md
-statement; **runtime-probed** = none; **historical** = prior report / CHANGELOG.

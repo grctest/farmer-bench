@@ -1,46 +1,68 @@
-# Stage 10: NAV, resale and repeatability
+# 10. NAV, resale and repeatability
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+The scraper's capital and maintenance in equipment/cash and NAV, single
+counting against other asset buckets, resale, and second-season persistence.
+
+## Source trace
+
+- **Capital ledger:** `buyAutomationAsset` posts one debit to `equipment` and
+  one credit to `cash` for 4,000,000¢. The cash balance is recomputed from
+  `accountBalanceCents(ledger, 'cash')`, so equity and cash move together.
+- **Maintenance ledger:** `chargeAutomationAnnualMaintenance` posts one
+  `utilities`/`cash` debit per asset per crop year, guarded by the persisted
+  `lastMaintenanceYearIndex` stamp and pro-rated for a mid-year installation.
+- **NAV:** `scoring.ts#automationCapitalCents` values every installed asset as
+  `round(profile.capitalCents × conditionPct / 100)` and adds it to the
+  separate `automationAssets` NAV bucket (`navCore`), which is summed into the
+  NAV total exactly once. It is not added into the `structures`, `equipment`
+  (ledger) or `power` buckets, so no double count occurs. The forced-liquidation
+  breakdown adds the same bucket into its equipment line without adding it
+  elsewhere.
+- **Resale:** `sellAutomationAsset` (`automation-assets.ts:602`) prices the
+  residual as `round(capitalCents × conditionPct / 100)` (no caller price),
+  debits `cash` and credits `equipment`, removes the asset, and for a generator
+  rebuilds the power seam from remaining sources only. The `sell_automation`
+  tool (`operations.ts:831`, phase `M/A/E`, `schemaWithExtraArgs` admitting
+  `assetId`) exposes it. `AUTOMATION_EXCHANGE_CAPABILITIES`
+  `automationAssetResale: true`, `automationAssetReassignment: false` is the
+  read-side contract.
+- **Repeatability:** automation assets live in
+  `extendedSystems.automationAssets` and rules in `state.automation.rules`;
+  neither is cleared at day 365 → year+1 (`clock.ts` only advances
+  `yearIndex`). Condition, `installedYearIndex/Day`, `lastMaintenanceYearIndex`
+  and rule bindings persist into a second season, as `assertLeverageState`
+  checks only that `installedYearIndex <= clock.yearIndex` and
+  `lastMaintenanceYearIndex <= clock.yearIndex`.
+- **Ledger drift (Low):** `serviceAutomationAsset` debits `equipment` and
+  `sellAutomationAsset` credits `equipment` only the condition-scaled proceeds,
+  so the ledger equipment account can retain a residual balance after the asset
+  is sold. `computeNav` reads state (`automationCapitalCents`) and is correct,
+  but the ledger balance sheet can disagree. See AS-L1 in
+  [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PARTIAL | `sell_automation` is registered, but its refusal at zero condition names no recovery tool (AS-F15). |
-| Reachable | PASS | `sell_automation` is `M/A/E` with no predicate. |
-| Executed | PASS | Handler routes to `sellAutomationAsset`, which posts and removes the asset. |
-| Effective | PASS | Proceeds = capital x condition/100, matching the holding NAV mark exactly; the asset is removed and generator power is cleared when applicable. |
-| Observable and recoverable | PARTIAL | Sale publishes proceeds and condition; a refused sale does not name `service_automation`. |
-| Settled and durable | PARTIAL | NAV counts the asset once in its own bucket, but the optional power-continuity write-down is applied un-haircut in the forced basis where the asset is already at a 0.6 haircut (AS-F10). |
-| Repeatable and economical | NOT VERIFIED | Second-season persistence is source-evident but no second season was run. |
+| Purchase posts one equipment/cash pair | source-verified | `buyAutomationAsset` |
+| Annual maintenance posts once per year per asset | source-verified | `chargeAutomationAnnualMaintenance` |
+| NAV values scraper at condition-scaled capital in its own bucket | source-verified | `scoring.ts#automationCapitalCents`, `navCore` |
+| No double count in equipment/power/structure buckets | source-verified | `navCore` bucket list; `automationAssets` separated |
+| Resale is condition-priced and has no caller price | source-verified | `sellAutomationAsset`; `sell_automation` schema |
+| Asset and rule state persists across a year boundary | source-verified | state model; no year reset; `invariants-extra.ts#assertLeverageState` |
+| Ledger `equipment` can retain a residual after sale | source-verified | `serviceAutomationAsset`/`sellAutomationAsset` ledger entries |
 
-## Trace
+## Judgement
 
-| Field | Value |
-|---|---|
-| Public tool / action | `sell_automation` (`operations.ts` 766-816, hand-written schema with `assetId`). |
-| Registration / availability | Order 76.5, `M/A/E`, no predicate. |
-| Handler / engine | `sellAutomationAsset` (`automation-assets.ts` 552-619): unknown id -> `UNKNOWN_ID`; proceeds = round(capital x condition / 100); <= 0 -> `PRECONDITION_FAILED`; posts `cash` debit / `equipment` credit; removes the asset; clears generator kW/fuel/auto-transfer if a generator is sold; re-derives the power-availability bucket. |
-| NAV asset | `scoring.ts#automationCapitalCents` (349-359) = sum of profile capital x condition / 100; added to `sums.automation` (816) and to `automationAssets` in `assembleNav` (904, 963). |
-| Haircuts | Holding (`RAW_HAIRCUTS.automation`) 1; forced (`FORCED_LIQUIDATION_HAIRCUTS.automation`) 0.6 (`scoring.ts` 1066, 1098). |
-| Cross-checks | Not inside `machinery` or `structures`; the `equipment` ledger account is not a NAV bucket; `terminalSettlementPayout` maps automation into `equipment` recoveries once (`scoring.ts` 1726). |
-| Power-continuity overlay | `environmentalQualityBreakdown` powerContinuityCents = -round(automationCapital x (1 - availability)) (`scoring.ts` 680-687), priced inside `environmentalQuality` whose forced haircut is 0 (1073), while the automation bucket itself is haircut to 0.6. |
-| Persistence across seasons | `automationAssets`, `conditionPct`, `lastMaintenanceYearIndex` and `automation.rules` live on `ExtendedSystemsState`/`AutomationState` and are never reset by the year rollover. |
-| Evidence class | source-verified. |
+**Technically functional; one Low ledger drift.** Capital, maintenance, NAV,
+resale and second-season persistence all resolve to live callers. The asset is
+single-counted in NAV; the ledger `equipment` account is not reconciled to NAV
+after service/resale (AS-L1).
 
-## Entity-specific checks
+## Validation status
 
-- **Posting once.** The purchase posts equipment/cash once (stage 2), the annual fee posts once per asset-year (day-1 stamp, stage 12), service posts once per call, and the sale posts once and removes the asset. No bucket is duplicated with structures or machinery.
-- **Resale basis equals the holding NAV basis** (capital x condition), unlike machinery where the as-of sale quote is lower than NAV. `AUTOMATION_EXCHANGE_CAPABILITIES.automationAssetResale` is true and there is no reassignment tool (`automation-assets.ts` 758-763).
-- **Forced basis.** The automation bucket takes the 0.6 haircut; the power-continuity overlay is computed on the un-haircut capital and subtracted at full value. At availability 0 the two contributions are +0.6C and -C, i.e. -0.4C (negative). At availability a the combined figure is C(a - 0.4), negative for a < 0.4. The structure-condition write-down is explicitly re-scaled by the structures haircut to avoid the same class of error (`scoring.ts` 925-935); the power overlay is not. This is basis inconsistency, not a second asset (AS-F10).
-- **Second season.** Nothing resets condition, the maintenance stamp or rule binding at the year boundary, so a second season would start with the persisted asset. This is source-evident but was not run.
-- **Sell at zero condition** is refused with no enabling tool; the only recovery is `service_automation`, which itself needs cash (AS-F15).
-
-## Findings
-
-- [AS-F10](findings-and-fixes.md#as-f10-medium-power-continuity-write-down-is-not-haircut-adjusted-in-the-forced-basis) - forced NAV can price the automation contribution below zero on an outage.
-- [AS-F15](findings-and-fixes.md#as-f15-low-refusals-omit-actionable-enabling-tools) - zero-condition sale and cash-short service name no next step.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional (Low ledger drift AS-L1)

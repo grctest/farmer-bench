@@ -1,33 +1,47 @@
-# Work-order-lifecycle farmer — agent-readiness audit (re-run)
+# The work-order-lifecycle farmer — audit report
 
-**Lens:** status transitions are legal and terminal orders cannot be rebound.
-**Persona:** an AI agent running a fixed-seed 365-day season through the public tool surface; no live model provider was invoked.
-**Verdict:** **READY-WITH-GAPS.** The transition table is authoritative for legal edges and terminal orders cannot be rebound to a new field or operation, but the published argument vocabulary is inconsistent for activation, the terminal-status set is copied into many modules, illegal transitions report a misleading `LIMIT_REACHED` code, and several documented completion writers bypass the single guarded settlement path.
+Audit of FarmBench under one narrow systems lens: **status transitions are legal and terminal orders cannot be rebound**.
+Prompt: `prompts/extra-prompts/operations/03-work-order-lifecycle-farmer.md`.
+Tree audited: commit `412ab859d` (2026-12-28) on 2026-12-29.
 
-This is a **source-verified re-run**. No tests, no CI checks, and no fixed-seed dispatcher probe were executed at the operator's instruction; runtime behaviour was **not re-probed**. Every finding therefore cites a file/symbol pair plus a live-caller chain, or a committed artifact, rather than an executed result.
+## Verdict
 
-## Stage documents
+**Conditional pass — the legal-transition / terminal-immutability core is live and correct through the public dispatcher for seed 1; 10 findings remain (3 medium, 7 low).**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status/operation/progress/gates are visible; no legal-transition readout and terminal orders are filtered from the main observation. |
-| 2 | Status vocabulary | [02-status-vocabulary.md](02-status-vocabulary.md) | `WORK_ORDER_STATUSES` (10) is the validated set, but terminal membership is re-declared in 9 files / 11 copies. |
-| 3 | Operation vocabulary | [03-operation-vocabulary.md](03-operation-vocabulary.md) | `WORK_ORDER_OPERATIONS` (25) is validated; two reserved storage operations have no creator path. |
-| 4 | Legal transitions | [04-legal-transitions.md](04-legal-transitions.md) | `ALLOWED` is the single edge table; activation is reachable but rejects the advertised `workOrderId` alias. |
-| 5 | Illegal transitions | [05-illegal-transitions.md](05-illegal-transitions.md) | Reachable illegal pause/cancel is a clean domain error with the wrong code; latent `TypeError` guards would be harness faults. |
-| 6 | Terminal rebinding | [06-terminal-rebinding.md](06-terminal-rebinding.md) | No tool rebinds field/operation; terminal rows have no outgoing edges and bindings are released. |
-| 7 | Completion | [07-completion.md](07-completion.md) | `completeWorkOrder` is idempotent and settlement is deduped, but several specialist writers set `status:'complete'` directly. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Invariants validate vocabulary at night close; no fixed-seed artifact records a transition sequence (runtime not re-probed). |
+- `runtime-probed` (seed 1, short horizon, dispatcher): a `till` order ran `proposed → active → paused_operator → active → complete`; every attempted off-list transition on a terminal order was refused with a domain code (`LIMIT_REACHED` / `VALIDATION_ERROR`), `harness: false`, state hash unchanged, `session.harnessErrors === 0`.
+- `source-verified`: the status table `ALLOWED` in `src/farmbench/engine/scheduler/work-orders.ts:578` is the single guard behind every lifecycle helper; `WORK_ORDER_STATUSES` is complete for every runtime caller and enforced by `assertWorkOrders` (`src/farmbench/engine/state/invariants.ts:1012`).
+- Findings that keep this from a clean pass: one direct `proposed → complete` write outside `completeWorkOrder` (`registry-work-orders.ts`), one direct `active → complete` write that skips binding release (`animal-enterprises.ts`), lifecycle guards that throw `TypeError` → `HARNESS_ERROR` if ever reached from a tool, and a vocabulary that accepts non-executable operations in `start_work_order`.
+- Year-scale: the live 365-day dispatcher year was **not** run (≈10 s/simulated day here). Year-scale evidence is the committed 365-day seed-1 reference artifact `docs/reference/scripted-year-baseline.json` (seed 1: `outcome: completed`, terminal NAV 12,064,668¢, `finalHash 362bcd64…`), whose driver invokes `activate_work_order` through the dispatcher. See [verification.md](verification.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes, and the **Resolved / changed since prior audit** comparison.
+## Report contents
 
-## Evidence labels
+| File | Stage (prompt §3) |
+|---|---|
+| [01-orientation.md](01-orientation.md) | 1. Orientation — status and operations visible before acting |
+| [02-status-vocabulary.md](02-status-vocabulary.md) | 2. Status vocabulary — is `WORK_ORDER_STATUSES` the runtime set |
+| [03-operation-vocabulary.md](03-operation-vocabulary.md) | 3. Operation vocabulary — is `WORK_ORDER_OPERATIONS` the accepted set |
+| [04-legal-transitions.md](04-legal-transitions.md) | 4. Legal transitions — every documented operation moves a permitted edge |
+| [05-illegal-transitions.md](05-illegal-transitions.md) | 5. Illegal transitions — refused as domain errors, not crashes |
+| [06-terminal-rebinding.md](06-terminal-rebinding.md) | 6. Terminal rebinding — done/cancelled cannot be rebound |
+| [07-completion.md](07-completion.md) | 7. Completion — `completeWorkOrder` settles once and fixes terminal |
+| [08-evidence-settlement.md](08-evidence-settlement.md) | 8. Evidence and settlement — fixed-seed year evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and file/symbol fixes |
+| [verification.md](verification.md) | Evidence classes, probe inventory, and limitations |
 
-- **source-verified** — read in this checkout (file + symbol + caller chain).
-- **committed-artifact** — committed doc/JSON artifact (e.g. `input-schema-fallbacks.json`, reference-year baseline).
-- **historical** — the prior report in this folder, treated only as a lead.
-- **runtime-probed** — none this run (no dispatcher probe, no tests, per operator instruction).
+## Evidence classes used
 
-## Docs read
+- `source-verified` — the cited source file/symbol was read and its live caller chain checked in this tree.
+- `runtime-probed` — a fixed-seed (`--seed 1`) dispatcher probe in [probes/](probes/); script and `.out` are committed.
+- `unit-test` — repo tests run in this audit (`tests/unit/engine/work-orders.test.ts`, `tests/unit/engine/work-order-lifecycle-property.test.ts`).
+- `committed-artifact` — a committed record from an earlier full run (`docs/reference/scripted-year-baseline.json`).
 
-All non-test `lat.md/*.md` docs and root `README.md`. The lifecycle-relevant contracts live in `lat.md/scheduler.md#Work orders`, `lat.md/tools.md#Dispatcher sessions`, `lat.md/tool-domains.md#Work-order tools`, `lat.md/error-model.md`, `lat.md/invariants.md`, and `lat.md/finance-night.md`. Note: the current `lat.md/scheduler.md` documents the operations constant and helper wiring but **does not publish the status list, the transition table, or an explicit terminal-immutability guarantee** — see stage 1 and finding F2/F8.
+## Probe inventory
+
+- `probes/probe-lifecycle.seed1.ts` / `.out` — lifecycle walk, refusals, terminal rebinding, terminal advisory mutations.
+- `probes/probe-vocabulary.seed1.ts` / `.out` — status/operation vocabularies, full transition matrix, `classifyToolError` seam.
+- `probes/probe-settlement.seed1.ts` / `.out` — completion settlement, exactly-once over later ticks, observation filtering.
+
+## Out of scope
+
+Farmer home life, post-death succession, nutrient/market tech trees (except where the lifecycle directly changes them).
+

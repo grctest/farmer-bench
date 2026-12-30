@@ -1,272 +1,92 @@
 # Findings and fixes
 
-Severity: **High** = blocks or mints value; **Medium** = reachable but wrong,
-unobservable or blocks a key action; **Low** = documentation/provenance debt.
-
-Every finding cites a `file#symbol` pair with its live-caller chain or a
-fixed-seed probe under `probes/`. No test suite was run.
-
-## Summary
-
-| Id | Severity | Finding |
-|----|----------|---------|
-| F1 | High | Spot-family payables capped at lot book value; pulse upside above book is unreachable |
-| F2 | Medium | Pre-harvest pulse cancelled by harvest pulse and buried under path noise |
-| F3 | Medium | Volatility / mean-reversion / pulse constants unprovenanced; `BASE_PRICES_CENTS` has no caller |
-| F4 | Medium | `sell_spot` provider schema omits `quantity`/`lotId`; schema-following sale fails |
-| F5 | Medium | `place_limit_order.priceCents` published `readOnly`; zero-price order silently expires |
-| F6 | Medium | `place_limit_order` scheduled-id allocation can collide and be rejected |
-| F7 | Low | Catalog base-price unit dropped by `createMarketState` |
-| F8 | Low | `marketPrice` docstring promises a profile fallback the code does not do |
-| F9 | Low | Committed `pulse_grain_sale` and `limit_order_fill` scenarios do not exercise their names |
-| F10 | Low | No agent readout of the computed seasonal factor or pulse width |
-| F11 | Low | `get_market_prices` advertises paging/filter args it silently ignores |
-| F12 | Low | Forecast replay fallback uses a different market than the run and is unreachable |
-
----
-
-## F1 (High) — Spot-family payables are capped at lot book value
-
-**Where:** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-(cap at `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`).
-
-**Live-caller chain:** `markets.ts#spotQuoteForLot` → `markets.ts#sellSpotLot`
-→ `tools/registry/markets-tool-sell-spot.ts#sell_spot`,
-`tools/registry/logistics.ts` `settle_elevator`,
-`engine/market-system.ts#settleLimitOrdersNight`,
-`tools/registry/market-channels.ts` direct sale. Book value writer:
-`engine/crop-completion-harvest.ts` (`valueCentsPerUnit` from
-`crop.base_price.amount_cents * settledValueFactor - dockagePerUnit`).
-Forward delivery (`engine/marketing-contracts.ts#settleDueForwardContracts`)
-passes `priceIsStateDerived = true`, so it escapes the cap.
-
-**Evidence (fixed seed 1):** `probes/probe-pulse-sale.ts`, 100-bu corn lot at
-460c/bu book:
-
-```
-day 150 quote 450 -> settled 45000
-day 225 quote 403 -> settled 40300
-day   1 quote 462 -> settled 46000
-day 117 quote 514 -> settled 46000   (strongest quote day)
-spotTimingEnvelope: meanQuote 454.2, meanPayable 447.8, maxPayable 460
-```
-
-**Observed:** the harvest discount is fully transmitted, but no spot/limit/
-elevator sale can pay more than the lot's book value, so the pre-harvest premium
-above book never reaches cash. The seasonal path is downside-only for the spot
-family.
-
-**Fix:** at market outlets, treat an engine-stamped harvest lot's book value as
-cost basis (`bookValueIsCostBasisOnly: true` when `harvestReport` is present, or
-a dedicated `marketValueAuthority` flag) so `gradeAdjustedMarketPriceCents`
-governs; keep caller marks rejected by the existing `priceIsStateDerived`
-gate. This changes NAV on sale, so it needs golden/reference review.
-
----
-
-## F2 (Medium) — The pre-harvest pulse is weaker than the path noise
-
-**Where:** `src/farmbench/engine/markets.ts#seasonalMarketFactor`
-(widths 45/36, `PRE_HARVEST_PREMIUM = 0.04`, `HARVEST_DISCOUNT = 0.1`);
-`#DEFAULT_PRICE_PROFILES` (`cattle`/`hog` have
-`preHarvestPeakDay === harvestPeakDay === 210`).
-
-**Live-caller chain:** `stepMarketPrices` (prior and today targets) and
-`futuresQuoteCents` (expiry/current ratio).
-
-**Evidence (fixed seed 1):** `probes/probe-market-path.ts`:
-
-```
-day 150 factor 1.02858   (profile preHarvestPeakDay = 150, documented premium 4%)
-day 225 factor 0.90997
-combined max {day 134, 1.03345}, min {day 229, 0.90918}
-realized ±5d mean at day 150 = 458.91 vs year mean 454.19; deviation std 2.897%
-```
-
-**Observed:** the pulses overlap, so the named peak day is not the actual
-maximum, and the 4% premium is smaller than the path's 2.9% stationary noise.
-For cattle/hog the two pulses coincide exactly and cancel to a 0.94 net
-discount.
-
-**Fix:** make pulse width and amplitude per-profile fields with today's values
-as defaults; separate livestock peaks; add a calibration band; test the
-realized window mean against the year mean over multiple seeds before claiming
-a pre-harvest premium.
-
----
-
-## F3 (Medium) — Volatility and path constants are unprovenanced
+Derived on 2026-12-28 from the current tree for `prompts/sales-prompts/01-seasonal-price-path-farmer.md`. Every finding cites either a file/symbol with its live-caller chain or a `--seed 1` probe result.
 
-**Where:** `src/farmbench/engine/markets.ts` private constants
-`COMMON_DAILY_VOLATILITY = 0.006`, `CROP_DAILY_VOLATILITY = 0.012`,
-`DAILY_MEAN_REVERSION = 0.12`, `PRE_HARVEST_PREMIUM`, `HARVEST_DISCOUNT`
-(476-480), consumed by `#stepMarketPrices` (594-627); `#BASE_PRICES_CENTS`
-(458-464) has no live consumer.
+## Severity-ranked findings
 
-**Live-caller chain:** `createStandardSystems` → `createMarketSystem` →
-`stepMarketPrices`; `seasonalMarketFactor` also feeds `futuresQuoteCents`.
+### F1 — Medium — Volatility and seasonal-pulse calibration is unprovenanced code literals
 
-**Evidence:** no `CALIBRATION_BANDS` entry covers market volatility
-(`validity/calibration.ts` has the unobserved `market-analyst-accuracy`/`-bias`
-blockers and the RMA/FSA corn price bands, none of which bounds the path's
-dispersion) and no source-register/provisional row names these constants. The
-only other appearance is a local mirror in
-`tests/unit/engine/enh-slice-07b.test.ts` (`const DAILY_MEAN_REVERSION = 0.12`
-with a "mirrors" comment), which cannot detect drift because it does not import
-the engine value. `probes/probe-market-path.ts` measures σ 2.897% against the
-stationary value 2.825% implied by the literals, so they are load-bearing.
+- **Where:** `src/farmbench/engine/markets.ts:490-494` (`COMMON_DAILY_VOLATILITY = 0.006`, `CROP_DAILY_VOLATILITY = 0.012`, `DAILY_MEAN_REVERSION = 0.12`, `PRE_HARVEST_PREMIUM = 0.04`, `HARVEST_DISCOUNT = 0.1`) and `#DEFAULT_PRICE_PROFILES` peak days (`markets.ts:351-470`).
+- **Live chain:** `createMarketState` (`markets.ts:498`) → `stepMarketPrices` (`markets.ts:582`) → `createMarketSystem` (`market-system.ts:489`) → `createStandardSystems` (`systems.ts:278`). All five constants are read on every evening close.
+- **Evidence:** `rg` across `src/farmbench/catalog/source-register.ts` finds no volatility, mean-reversion or peak-day record in `REQUIRED_SOURCE_CONSTANT_IDS` or `NON_REQUIRED_SOURCE_CONSTANTS`; `probes/probe-market-path.ts` shows the empirical std 2.897% and lag-1 0.8836 exactly matching those literals.
+- **Fix:** move `common_volatility_bps`, `crop_volatility_bps`, `mean_reversion`, `pre_harvest_premium_pct`, `harvest_discount_pct` and `pre_harvest_peak_day`/`harvest_peak_day` into the markets/crop catalog (or a `PROVISIONAL_REGISTER` row with a source-register entry and a calibration band), and have `stepMarketPrices`/`seasonalMarketFactor` read the catalog profile. This is the exact seam named in the prompt ("volatility bands ... are code-literal constants with no provenance register").
 
-**Fix:** export named constants, add provisional-register + calibration-band
-rows, surface them on `get_market_prices`; delete or wire
-`BASE_PRICES_CENTS`.
+### F2 — Medium — Spot proceeds are capped at the lot's stored book value, so the strongest seasonal close is not payable
 
----
+- **Where:** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 645; cap at lines 878-882: `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`), with the booked value stamped at harvest by `src/farmbench/engine/crop-completion-harvest.ts:1550`.
+- **Live chain:** `sell_spot` (`markets-tool-sell-spot.ts:700`) → `settledLotPriceCents` → `sellSpotLot` (`markets.ts:951`). `get_spot_quote` (`quotes.ts:110`) uses `spotQuoteForLot` (`markets.ts:860`) which calls the same helper.
+- **Evidence (`--seed 1`, dispatcher):** day 117/118 quote 514c and day 300 quote 469c both settle `grossRevenueCents = 46_000` on a 100 bu lot booked at 460c; `probes/probe-pulse-sale.ts` reports `versusBase460Cents: 0` for the strongestQuoteDay.
+- **Fix (choose one):**
+  1. if anti-mint is the invariant, publish `maxPayableCentsPerUnit` on `get_spot_quote` and `sell_spot` and state the book-value cap in the `sell_spot` description so an agent can price the ceiling; or
+  2. mark stored grain lots to the last close in the Night storage pass (or at `get_spot_quote`) so the book value tracks the market, keeping the cap as `min(book, quote)` without clipping legitimate price gains.
+- **Note:** this is deliberate per `tests/unit/anti-mint.test.ts` and prompt 29; it is ranked Medium only because it bounds this lens's "sell into the strongest close" premise.
 
-## F4 (Medium) — `sell_spot` schema omits the arguments the handler needs
+### F3 — Medium — `place_limit_order.priceCents` is published `readOnly`, breaking target-price timing
 
-**Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (handler
-reads `quantity` at 262-266 and `lotId` at 287);
-`src/farmbench/tools/registry.ts#fallbackInputSchema` narrows mutation keys
-through `mutationToolArgKeys` (description-word filter, 400-412).
+- **Where:** generated input schema for `place_limit_order` (`exportToolSchemas()` in `src/farmbench/tools/registry.ts`); the handler requires `priceCents` via `numberArg(input, 'priceCents', ...)`.
+- **Evidence (`probes/probe-limit-order-schema.ts`, `--seed 1`):**
+  - `publishedPriceCentsSchema: { "type": "number", "readOnly": true }`;
+  - a schema-following `place_limit_order({})` returns `VALIDATION_ERROR`.
+- **Fix:** stop emitting `readOnly: true` for an argument the handler consumes (input-schema generation for `place_limit_order`), and add a regression assertion that every key the handler reads is not marked readOnly.
+- **Related:** `probes/probe-limit-order-id.ts` confirms the id-collision risk is fixed (`SCHED-0-1-0003` vs `SCHED-2`).
 
-**Live-caller chain:** `sellSpotToolEntries` → `TOOL_REGISTRY` →
-`exportToolSchemas` → provider native tools.
+### F4 — Low — `BASE_PRICES_CENTS` is a dead alias with no runtime caller
 
-**Evidence:** published schema has `crop`, `crop_id`, `action`, `verb`,
-`dry_run`, plus unrelated keys, and no `quantity`/`lotId`. Dispatcher probe at
-seed 1 evening: `sell_spot {crop:'corn'}` → `INVALID_SALE "sale quantity must be
-finite and positive"`; `sell_spot {crop:'corn', quantity:100}` → `OK`.
+- **Where:** `src/farmbench/engine/markets.ts:472` (`BASE_PRICES_CENTS`), built from `DEFAULT_PRICE_PROFILES`; `lat.md/events-markets.md#Markets and prices` names it as the no-catalog fallback.
+- **Evidence:** `rg -n "BASE_PRICES_CENTS" src/farmbench` returns only the declaration, the provenance citation string and the API manifest; `createMarketState` reads `DEFAULT_PRICE_PROFILES` directly.
+- **Fix:** either use `BASE_PRICES_CENTS` in `createMarketState`/`DEFAULT_PRICE_PROFILES` as the single fallback map, or remove it and correct the `lat.md` reference.
 
-**Fix:** add `quantity`, `lotId`, `signalRef`, `scheduleHaul`, `enforceDelivery`
-to the tool description or `TOOL_ARG_KEYS_BY_NAME`, and add
-`REQUIRED_TOOL_ARGS.sell_spot = [['quantity']]`.
+### F5 — Low — Catalog `base_price.unit` is not carried into `MarketPriceProfile`
 
----
+- **Where:** `src/farmbench/engine/scenario.ts:637` (`marketBasePrices` drops the catalog unit); `src/farmbench/engine/markets.ts#createMarketState` merges only `basePriceCents`; `marketPriceUnit` (`markets.ts:329`) falls back to `MARKET_PRICE_UNITS` then `'bu'`.
+- **Evidence (`probes/probe-market-path.ts`, `--seed 1`):** `quoteUnitsAfterCreateMarketState` returns `bu` for `pumpkin`, `dry_bean`, `potato`, `sugar_beet`, `alfalfa` whose catalog units are `lb`/`cwt`/`t`; only `sunflower` (hardcoded) and `cut_flowers` are right.
+- **Live chain:** `marketPriceForLot` (`markets.ts:670`) returns 0 when the lot unit does not equal `marketPriceUnit`; today it is reached only for flower lots (`observe-views.ts:1675`), but any value-unit lot quote would silently zero.
+- **Fix:** have `scenario.ts` pass `crop.base_price.unit` into the profile (extend `createMarketState`/`MarketPriceProfile` with `unit`), or derive `MARKET_PRICE_UNITS` from the crop catalog.
 
-## F5 (Medium) — `place_limit_order.priceCents` is published `readOnly`
+### F6 — Low — `priceCentsPerUnit` means two different things in `get_spot_quote` and `sell_spot`
 
-**Where:** `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
-(1856-1858) applies the global `READ_ONLY_IGNORED_ARG_KEYS` (contains
-`priceCents`) to every tool; `src/farmbench/tools/registry/markets.ts`
-`place_limit_order` (409-419) stores `amountCents = priceCents ?? 0`;
-`engine/market-system.ts#settleLimitOrdersNight` requires `limitCents > 0`.
+- **Where:** `get_spot_quote` (`quotes.ts:110` → `spotQuoteForLot`) returns `priceCentsPerUnit` = settled (book-capped) price and `marketPriceCentsPerUnit` = raw quote; `sell_spot` (`markets-tool-sell-spot.ts:900+`) returns `priceCentsPerUnit` = raw quote (469) and `effectivePriceCentsPerUnit` = settled price (460).
+- **Evidence (`--seed 1` dispatcher, day 300):** `sell_spot` returned `{ priceCentsPerUnit: 469, effectivePriceCentsPerUnit: 460, grossRevenueCents: 46000 }`, while the quote tool's field of the same name is 460.
+- **Fix:** rename `sell_spot`'s quote field to `marketQuoteCentsPerUnit` (or align `get_spot_quote`'s names) so an agent computing `gross = priceCentsPerUnit * quantity` cannot overstate proceeds.
 
-**Evidence:** `probes/probe-limit-order-schema.ts`:
+### F7 — Low — `get_market_prices` returns the full `MarketState` with no filter/paging and lacks `readOnly: true`
 
-```
-publishedPriceCentsSchema {"type":"number","readOnly":true}
-place_limit_order {} -> OK, SCHED-1, amountCents 0
-after Night -> LIMIT_ORDER_EXPIRED
-```
+- **Where:** `src/farmbench/tools/registry/observe.ts:961`.
+- **Evidence:** returns keys `pricesCents`, `priceProfiles`, `priceProvenance`, `basePricesCents`, and after day 1 `closeHistory` grows to 3,650 records (`MARKET_CLOSE_HISTORY_LIMIT`, `markets.ts:38`); the definition omits `readOnly: true` while `get_fields`, `get_inventory`, etc. set it.
+- **Fix:** add a `crop` filter and a `historyLimit` (default small), mark `readOnly: true`, and mention `lastClose`/`priceProfiles` in the description.
 
-**Fix:** decide `readOnly` per tool by consulting `PRICE_ARGS_USED_BY_TOOL`
-before the global ignored set; refuse `priceCents <= 0` at placement.
+### F8 — Information — Corn seasonal peak days predate the catalog harvest window
 
----
+- **Where:** `DEFAULT_PRICE_PROFILES.corn` (`markets.ts:351-358`, peaks 150/225) vs `src/farmbench/catalog/data/crops/corn.json#harvest.window` (Sep 20–Nov 10 ≈ days 263–314).
+- **Evidence (seed-independent):** `seasonalMarketFactor('corn', 225) = 0.9100`, at harvest opening day 263 = `0.9444`, day 300 = `0.9887`.
+- **Fix:** derive peak days from the crop catalog harvest window (peak = a few days before/at window start) rather than hardcoding 225.
 
-## F6 (Medium) — Scheduled-id allocation can collide
+### F9 — Information — the evening close is one day behind the quote traded during evening
 
-**Where:** `src/farmbench/tools/registry/markets.ts` line 410
-`id: SCHED-${state.scheduled.length + 1}`; uniqueness enforced by
-`src/farmbench/engine/state/invariants.ts` (`assertUnique(state.scheduled…)`).
+- **Where:** `src/farmbench/engine/tick.ts#runTick` passes the pre-advance clock as `completedClock`; `createMarketSystem` steps on `completedClock.phase === 'evening'` (`market-system.ts:489`).
+- **Evidence (`--seed 1` live session):** two `end_phase` calls put the clock at day-1 evening with corn still 460 and `lastClose: null`; a third call closes day 1 (`lastClose.day = 1`, corn 462). During day 2 evening the quote is the day-1 close.
+- **Fix:** document the close-lag in the `sell_spot`/`get_market_prices` description (the observation already publishes `quoteAgeDays`).
 
-**Live-caller chain:** `place_limit_order` handler → dispatcher post-handler
-invariant check.
+### F10 — Information — the year-1 pre-harvest pulse is unreachable and a timing-only farm cannot complete 365 days
 
-**Evidence:** `probes/probe-limit-order-id.ts` with a resting `SCHED-2`:
+- **Where:** opening `INVENTORY` (`scenario.ts:180-203`) has no crop lots; the unmanaged full-year probe stopped at day 328 (`isBankrupt` returns before `runTick`, `facade.ts:endPhase`).
+- **Evidence:** `--seed 1` full-year probe `finalClock.day = 328`; the corn harvest window is day 263–314, after the day-150 pre-harvest pulse.
+- **Fix (scope, not a market defect):** the seasonal-price-path persona needs a working crop plan and cost cover to reach its sell window; document that year-1 timing is post-harvest only and that multi-year runs unlock the pre-harvest pulse.
 
-```
-place_limit_order -> VALIDATION_ERROR / INVARIANT_VIOLATION
-                     "state contains duplicate scheduled item IDs"
-```
+## Zero-caller check for helpers named in the docs
 
-**Fix:** allocate from a persisted high-water mark, e.g.
-`core/ids.ts#nextSequenceAfter` over existing `SCHED-` ids, as work orders
-already do with `workOrderIdSequence`.
-
----
-
-## F7 (Low) — Catalog base-price unit is dropped
-
-**Where:** `src/farmbench/engine/scenario.ts` (643-670) passes only
-`amount_cents`; `src/farmbench/engine/markets.ts#createMarketState` (484-524)
-overrides only `basePriceCents`; `#marketPriceUnit` (320-332) then defaults to
-`bu`.
-
-**Evidence:** `probes/probe-market-path.ts` reports `bu` for pumpkin/dry_bean
-(catalog `lb`), potato (`cwt`), sugar_beet/alfalfa (`t`).
-
-**Live consumers:** `market-rhythm.ts` bid unit, `info-economy.ts` forecast
-unit, `markets.ts#marketPriceForLot` (returns 0 on mismatch). No
-money-blocking live caller found today, hence Low.
-
-**Fix:** pass `{amountCents, unit}` into `createMarketState` (or a profile
-override map) from the crop catalog; add the five crops to `MARKET_PRICE_UNITS`
-only as a stop-gap.
-
----
-
-## F8 (Low) — `marketPrice` docstring promises a fallback it does not implement
-
-**Where:** `src/farmbench/engine/markets.ts#marketPrice` (645-647). The
-docstring says "falling back to its reference profile"; the body is
-`state.pricesCents[marketCrop(crop)] ?? 0`.
-
-**Fix:** implement
-`?? state.priceProfiles?.[marketCrop(crop)]?.basePriceCents ?? 0`, or correct
-the docstring.
-
----
-
-## F9 (Low) — Committed mechanic scenarios do not exercise their names
-
-**Where:** `src/farmbench/runner/scripted.ts` `SALES_MECHANIC_SPECS`
-(716-743); generated by `scripts/reference-year.ts` (29-53) into
-`docs/reference/scripted-year-baseline.json`.
-
-- `pulse_grain_sale` advances two phases and sells on day 1 (seasonal factor
-  ~1.0001), so it times no pulse.
-- `limit_order_fill` only places an order (`priceCents: 50_000`) and ends; the
-  artifact records `targetValueFlowCents: 0` and no fill.
-
-**Fix:** advance to a pulse day before the sale; add a Night step to the limit
-scenario and assert a non-zero cash flow.
-
----
-
-## F10 (Low) — No agent readout of the computed seasonal factor
-
-**Where:** `src/farmbench/engine/markets.ts#seasonalMarketFactor` (widths
-private); `tools/registry/observe.ts#get_market_prices` (returns raw
-`MarketState`); `src/_astro/src/game/market-teach.ts#pricePosition` is the only
-seasonal-baseline view and is dashboard-only.
-
-**Fix:** add a `seasonal` block (factor today, amplitude, width, next pulse
-days) to `get_market_prices`.
-
----
-
-## F11 (Low) — `get_market_prices` silently ignores advertised arguments
-
-**Where:** `src/farmbench/tools/registry/observe.ts#get_market_prices`
-(887-900) takes no arguments, but its generated schema advertises `cursor`,
-`limit`, `days`, `from_day`, `to_day`, `year_index`, `zone_id`.
-
-**Evidence:** dispatcher probe at seed 1: `{limit: 5}` and `{zone_id: 'Z-1'}`
-both return the whole market with no `ignoredArgs` echo.
-
-**Fix:** remove the unused keys from the read schema or implement filtering and
-echo ignored args, per `lat.md/tool-domains.md#Ignored argument policy`.
-
----
-
-## F12 (Low) — Forecast replay fallback disagrees with the run and is unreachable
-
-**Where:** `src/farmbench/engine/marketing-plan.ts#marketClosesForDay`
-(58-81) replays `stepMarketPrices` from a bare `createMarketState()` (no catalog
-base prices, no report steps, no spikes); `#realizedMarketPriceCents` /
-`#cachedPriceResolver` use it only when `allowReplayFallback` is true, and no
-caller passes true (grep: only definitions and the two internal call sites).
-
-**Fix:** delete the fallback, or feed it the run's opening profile and applied
-report steps; never label a replay as the realized close.
+| Helper | Live caller | Status |
+|---|---|---|
+| `seasonalMarketFactor` | `stepMarketPrices` (`markets.ts:628,644`), `futuresQuoteCents` (`:736,738`) | live |
+| `stepMarketPrices` | `createMarketSystem` (`market-system.ts:489`) | live |
+| `createMarketState` | `scenario.ts:775` and many tool reads | live |
+| `marketPrice` | `sell_spot` quote, `observe`, `fsa`, `lease-engine`, `market-advice`, futures | live |
+| `createMarketSystem` | `createStandardSystems` (`systems.ts:278`) → `createSession` (`dispatcher.ts:479`) | live |
+| `recordMarketClose` | `createMarketSystem` (`market-system.ts:533`), `market-rhythm.ts:265` | live |
+| `marketPriceForLot` | `flower-enterprise.ts:557`, `observe-views.ts:1675` | live |
+| `spotQuoteForLot` | `get_spot_quote`, `sell_spot`, `sellSpotLot` | live |
+| `sellSpot` / `sellSpotLot` | `sell_spot`, `sell_product` | live |
+| `applyDeliveryWindowMisses` | `createMarketSystem` (`market-system.ts:573`) | live |
+| `BASE_PRICES_CENTS` | none | **dead alias (F4)** |
+| `DEFAULT_PRICE_PROFILES` | `createMarketState`, `stepMarketPrices`, `marketPriceUnit` | live |
+| `MARKET_BASE_PRICE_FALLBACK_PROVENANCE` | `createMarketState`, `marketPriceProvenance` | live |

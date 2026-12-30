@@ -1,51 +1,46 @@
 # Gate 5 — Persistent
 
-**Verdict: Partially functional.** All written stamps survive ticks, phases and year
-boundaries; the one gap is that an unharvested bearing year is *not* stamped when the
-year closes (P8) — it is only backfilled by a later harvest.
+**Verdict: PASS (with caveats)** (source-verified; runtime not re-probed).
 
-## Persistence ledger (source-verified)
+The peach block, care stamps, yield history, structure condition and harvest/removal guards all survive the tick, phase and crop-year boundaries. Two caveats: a skipped bearing year is not persisted at rollover (the marker is deferred to a later harvest, F2), and advisory yield entries can evict a real harvest record (F4).
 
-| State | Written by | Survives | Producer/consumer evidence |
-|---|---|---|---|
-| `establishedYearIndex` / `establishedDay` | `establishBlock:449-465` | all ticks/phases/years; age derived from clock each read | `perennialBlockFactor:1475`, `perennialBlockView:1552` |
-| `cropLoadPct` | `establishBlock` (60), `thinFruit:603-605` | until next in-window thin; no nightly reset | `perennialBlockFactor:1484-1487`, `perennialBlockView:1571` |
-| `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear` | `pruneBlock:553-555` via `applyBlockWork` | wrap-aware season guard survives New Year | `careSeasonStartYear:366-374`, `lastPruneSeasonStartYear:377-395`, alerts `:1678-1701` |
-| `lastThinYearIndex`, `lastThinDay` | `thinFruit:603-604` | whole crop year; next-year alert reopens | `perennialBlockAlerts:1702-1717` |
-| `yieldHistory` ≤ 4 | `recordBlockYield:677-684`, `boundedYieldHistory:906-925`, backfill `:932-959` | trimmed, never silently reset | biennial filter `:1497-1505` |
-| `frostInjuryPct`, `lastFrostInjuryYearIndex` | `recordBlockWinterInjury:696-718` via Night stamp | persists until paid prune clears (`pruneBlock:556-559`); re-stamp blocked same year (`blockWinterInjuryPctForCold:744`) | factor `:1490-1493`, alert `:1718-1740` |
-| `diseasePressurePct`, `lastDiseaseYearIndex` | `recordBlockDiseasePressure:790-812` — **no live caller** | would persist; cannot start in play | factor `:1495-1496`, alert `:1742-1760` |
-| Structure `condition` / `resaleValueCents` / `fullResaleValueCents` | `establishBlock:480-487`, then `structuresWearNight:21-31 → applyStructureConditionWrite:540-552` | monthly decrement 0.5 condition point, recomputed resale and stamped basis; not reset by phase/year | removal reads `resaleValueCents` and `fullResaleValueCents` (`removeBlock:1372-1380`) |
-| `lastPerennialHarvestYearIndex` | `harvestBlock:1081-1088` on the **field** | survives block removal; re-established block cannot harvest twice in a year | `harvestBlock:977-979`, `establishBlock:418-423` |
-| `lastPerennialRemovalYearIndex` | `removeBlock:1414` on the field | prevents same-year re-establishment (`establishBlock:418-423`) | source-verified |
-| Unharvested status | **not stamped at year rollover**; `perennial:harvest` alert is derived from live history (`:1763-1782`) | a later `harvestBlock` backfills `{year, score:0, skipped:true}` (`:1036-1053,932-959`) | gap P8 |
+## Trace tuple
 
-## Year-boundary assertions (day 365 / 730; source-derived, not runtime-probed)
+- **Public tool / action and schema.** `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `record_block_yield`, `remove_perennial_block`.
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`).
+- **Handler.** `pruneBlock`, `thinFruit`, `harvestBlock`, `recordBlockYield`, `removeBlock`.
+- **Engine mutation.** All stamps live on `FieldState.perennialBlock` or `FieldState` (harvest/removal year), and the structure lives in `state.structures`.
+- **Scheduler / Night caller.** `winterInjuryStampedField` (night cold); `structuresWearNight` (day%30).
+- **Persisted state.** `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear`, `lastThinYearIndex`, `cropLoadPct`, `frostInjuryPct`, `diseasePressurePct`, `establishedYearIndex`, `yieldHistory` (≤ 4), `lastPerennialHarvestYearIndex`, `lastPerennialRemovalYearIndex`, structure `condition`/`resaleValueCents`/`fullResaleValueCents`.
+- **Observation / alert.** `perennialBlockView` reads the same persisted stamps across years; `get_perennial_status` lists `...block`.
+- **Recovery action.** Re-prune/thin next year; removal is permanent for that block (a replant is a new block).
+- **Buyer / disposal gate.** Not applicable at rollover.
+- **Ledger / NAV settlement.** No reset posting at rollover; the structure carries the worn resale; the ledger is append-only.
+- **Exact source symbols.** `careSeasonStartYear`, `lastPruneSeasonStartYear`, `perennialBlockFactor`, `perennialBlockView`, `recordBlockSkippedYear`, `backfillSkippedYears`, `boundedYieldHistory`, `MAX_BLOCK_YIELD_HISTORY`.
+- **Evidence class.** source-verified.
 
-- Day 365 → next year day 1: `careSeasonStartYear(day=1, 350, 60, year=1) = 0`; a
-  prune performed on day 355 of year 0 has `lastPruneSeasonStartYear = 0`, so the
-  once-per-season guard still holds and no prune alert fires on day 1.
-- `lastThinYearIndex = 0` at rollover into year 1 → thin alert reopens (expected),
-  but `cropLoadPct` stays at the value written in year 0 until a new in-window thin.
-- A bearing block established at year 0 has `age = 3` at year 2; `NOT_BEARING` until
-  then (`harvestBlock:980-987`). In a 730-day (2-crop-year) fixture a year-0 block
-  never bears; in a 1095-day fixture the single bearing crop year is year 2.
-- `yieldHistory` retains at most 4 rows across rollover; skipped markers are evicted
-  before real harvest rows (`boundedYieldHistory:916-923`).
-- Structure resale after n monthly wear passes: `resale = round(60,000,000 × condition/100)`,
-  `condition = 100 − 0.5n`, basis 60,000,000 stamped on the first pass. No reset.
-- No code path rewrites `frostInjuryPct`, `cropLoadPct`, `yieldHistory`, age or care
-  stamps on a phase/year boundary; the only writers are named above.
+## Year-boundary assertions (source-derived)
 
-## defects
+| State | Boundary behavior | Evidence |
+|---|---|---|
+| Prune season | Wrap window 350–60 is one season. Prune on day 355 y0 → `lastPruneSeasonStartYear = 0`; day 10 y1 → `careSeasonStartYear = 0` → rejected; day 350 y1 → `= 1` → allowed. | `careSeasonStartYear`; `pruneBlock` |
+| Unpruned penalty | Preserved: `perennialBlockFactor` compares `lastPruneSeasonStartYear` with `careSeasonStartYear(clock.day, 350, 60, yearIndex)`; no reset at rollover. | `perennialBlockFactor` |
+| Thin stamp | `lastThinYearIndex !== yearIndex` → due again next crop year; stale stamp rolls into a new `perennial:thin:<fieldId>` alert. | `perennialBlockAlerts` |
+| Yield history | `yieldHistory` (≤ 4) persists; `backfillSkippedYears` inserts `skipped` rows for past bearing years lacking a real harvest. | `harvestBlock`; `boundedYieldHistory` |
+| Crop load | `cropLoadPct` persists across the year until thinned again; overload penalty carries into next harvest if not corrected. | `thinFruit`; `perennialBlockFactor` |
+| Frost injury | `frostInjuryPct` persists across years until a paid dormant `pruneBlock` writes 0 or the block is removed. | `pruneBlock`; `perennialBlockFactor` |
+| Disease pressure | `diseasePressurePct` persists until removal; written into `fieldHistory` for the successor. | `recordBlockDiseasePressure`; `removeBlock` |
+| Structure wear | `condition` and `resaleValueCents` persist; monthly 0.5-point wear compounds across years. | `structuresWearNight` |
+| Harvest guard | `lastPerennialHarvestYearIndex` is on the field, so removing and re-establishing does not clear it in the same year. | `harvestBlock`; `establishBlock` |
+| Removal guard | `lastPerennialRemovalYearIndex` blocks re-establishment on the same field in the removal year. | `establishBlock` |
+| Unharvested status | **Caveat:** no marker is written at rollover; the block simply has no record and is still a full-value NAV structure until a later harvest backfills skipped rows (F2). | `recordBlockSkippedYear` zero callers |
 
-- **P8 (Medium)** — `recordBlockSkippedYear:854-896` has no live caller; a bearing year
-  that passes with no harvest leaves `yieldHistory` unchanged until a later backfill,
-  so the "skipped harvest leaves history" consequence is delayed, not immediate.
-- **P7 (Medium)** — advisory entries appended by `record_block_yield` can evict a real
-  harvest row from the bounded 4-slot history, so persistence of the *right* rows is
-  not guaranteed.
+## Day 365 / 730 checks
 
-**Technical support:** partially functional. **Economic:** capital, age, care and
-injury persist correctly; the missing skip stamp and advisory eviction distort the
-biennial series that prices future harvests.
+- Day 365 (year 0, age 1): no bearing harvest (gate). Care stamps, yield history, frost/disease, structure condition and unharvested status all still persisted.
+- Day 730 (year 1, age 2): still `NOT_BEARING` for peach; the 730-day default cannot reach a bearing harvest (needs year index 2, day 731).
+- Day 731+ (year 2, age 3): bearing opens; second harvest possible from year 3 (biennial requires ≥ 2 real history entries and `last > mean`).
+
+## Gaps carried by this gate
+
+- F2 (skipped year not persisted at rollover), F4 (advisory record can evict real history via `slice(-4)`), F3 (refused lot carries par into NAV), F15 (zero-cost establish→remove).

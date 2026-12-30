@@ -1,49 +1,44 @@
-# Stage 5: Effect on persisted state
+# Stage 5 — Effect on persisted state
 
-**Stage verdict: Partially functional** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Functional for the tuning seam; the water path is a separate work order that needs activation and a pivot machine (IC-10).** No conflation occurs: `autoIrrigationTuning` mutates only `field.pivotUniformityPct`, while the `irrigation_timer` rule creates a separate `irrigate_run` work order whose completion calls `applyIrrigateCompletion` to add soil water. Both are traced below.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Both effects are engine-internal (Night), no tool needed. |
-| Reachable | PASS | `applyAutomationEffect('irrigation_controller')` is the `irrigation_controller` case of the Night switch, reached only from `executeAutomationAsset`. |
-| Executed | PASS | `autoIrrigationTuning` raises every tracked pivot by `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` points/night, capped at 100. |
-| Effective | PARTIAL | The tuning writes `field.pivotUniformityPct`, which `pivotUniformityFactor` consumes at irrigation settlement and which field observation publishes. The separate `irrigate_run` order writes field water, but on a zoned field it does so without the permit/energy settlement of `applyIrrigateCompletion` (IC-H1). |
-| Observable and recoverable | PASS | `AUTOMATION_IRRIGATION_TUNED` or `AUTOMATION_NO_PIVOT` notes; field observation publishes `pivotUniformityPct` and `pivotUniformityFactor`. |
-| Settled and durable | PASS | `pivotUniformityPct` is a persisted `FieldState` field, bounded 0..100 by `assertStateInvariants`; zone soil water is persisted on `zoneSoils`. |
-| Repeatable and economical | N/A | Stage 12. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| `applyAutomationEffect` dispatches `irrigation_controller` to `autoIrrigationTuning` | source-verified | `src/farmbench/engine/automation-effects.ts:999-1020` | Pass (resolves I-F1) |
+| `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` applied per Night | source-verified | `automation-effects.ts:603,626-646` | Pass |
+| Cap at 100 and no-op when no field is below 100 | source-verified | `automation-effects.ts:626-646` | Pass |
+| `AUTOMATION_NO_PIVOT` when no `pivotUniformityPct` field exists | source-verified | `automation-effects.ts:615-625` | Pass |
+| Persisted delta consumed by field-water settlement | source-verified | `water-rights.ts:1866-1874` (`resolveIrrigationAuthority(field.pivotUniformityPct, …)` then `pivotUniformityFactor`); `water-rights.ts:987-1005` (factor 1 at ≥85, floor 0.5 at 0) | Pass |
+| Observation publishes `pivotUniformityPct` and the factor | source-verified | `observe-alerts.ts:4277-4327`; `observe-views.ts:5699-5706` | Pass |
+| Tuning note explicitly separated from the water work order | source-verified | `automation-effects.ts:647-651` | Pass |
+| `irrigation_timer` work order created at `triggerPct ?? 40` / `amount ?? 6` | source-verified | `automation.ts:619,720` | Pass |
+| Work order completion adds field water and consumes water rights/well capacity | source-verified | `crop-completion.ts:1774-1776` → `water-rights.ts:1726-1960` (`applyIrrigateCompletion`) | Pass |
+| Work order does not execute at Night by default | source-verified | `run-config.ts:336-340`; `automation.ts:722-738` | Pass — needs `activate_work_order` |
+| Water path needs an owned `irrigation_pivot` machine | source-verified | `automation.ts:127-151`; `catalog/data/equipment.json:528-540` | **Reachability constraint — IC-10** |
 
-## Trace
+## Trace — path A (asset tuning, real persisted state)
 
-### A. Tuning path (asset effect)
+1. Night: `runNightAutomations` → `executeAutomationAsset` → `applyAutomationEffect(state, 'irrigation_controller', clock, linkedId)`.
+2. `autoIrrigationTuning(state, linkedId)` filters tracked pivots (`pivotUniformityPct !== undefined`), selects those `< 100`, and returns a new `state.fields` array with `pivotUniformityPct = min(100, value + 2)`. If none qualify it returns the same state with `AUTOMATION_NO_PIVOT` (no tracked pivot) or no notes (all at 100).
+3. The effect note `AUTOMATION_IRRIGATION_TUNED` is appended as a notice by `applyAssetEffect`; because the state changed, `useAutomationAsset` decrements condition by 1.
+4. Downstream: `applyIrrigateCompletion` resolves uniformity from persisted `field.pivotUniformityPct` and multiplies `deliveryFactor = stageWeight * uniformityFactor * setbackEfficacy`; the effective millimetres reaching soil (`retainedMm`) and the pumped volume/energy depend on it. `fieldWaterServiceObservation` and `projectFieldStatus` expose the persisted percentage and factor.
 
-1. `runNightAutomations` -> `executeAutomationAsset` -> `applyAutomationEffect(state, 'irrigation_controller', clock, asset.linkedId, seed)`.
-2. `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` switch -> `autoIrrigationTuning(state, linkedId)`.
-3. `autoIrrigationTuning` selects fields with `pivotUniformityPct !== undefined` (and `field.id === linkedId` when linked); with none it returns `AUTOMATION_NO_PIVOT` and the same state; with all at 100 it returns the same state and no notes; otherwise it writes `pivotUniformityPct = min(100, current + 2)` for each field below 100 and emits `AUTOMATION_IRRIGATION_TUNED`.
-4. Downstream read 1: `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` resolves `uniformityAuthority = resolveIrrigationAuthority(field.pivotUniformityPct, effectData.uniformityPct)`, computes `pivotUniformityFactor`, and multiplies `deliveryFactor = stageWeight * uniformityFactor * setback.efficacyFactor` into effective mm.
-5. Downstream read 2: `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` publishes `pivotUniformityPct`, `pivotUniformityFactor` and `pivotClogged` as an advisory projection.
+## Trace — path B (water work order)
 
-### B. Work-order path (rule)
-
-1. `runNightAutomations` creates `WO-AUTO-...` with `operation: 'irrigate_run'` and `effectData.kind: 'irrigate_field'`, `mm: rule.amount ?? 6`, acres = whole field.
-2. If activated with a pivot and operator, the scheduler progresses it. At completion `src/farmbench/engine/scheduler/index.ts` checks `deGated && deZoned && order.zones === undefined`.
-3. On a zoned field (every opening field carries two zones from `buildOpeningStripZonesForField`), it calls `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` per zone. The `irrigate_run` case adds `mm` to `zoneSoils[zoneId].waterMm` and raises `saturation`, then returns. It never touches `state.water`, never increments `usedMl`, and never posts electricity (IC-H1).
-4. On an unzoned field or a zone-scoped order, `applyCropWorkOrderCompletion` -> `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` enforces the permit and well, adds only pumpable mm, records an `IrrigationEventState`, increments the right's `usedMl`, and posts `utilities`/`cash` for the pumping energy.
-
-Conflating the two effects is a finding, and the code does not conflate them: the tuning message explicitly says the tuning is separate from the `irrigation_timer` work order.
-
-## Entity-specific checks from the prompt
-
-- `applyAutomationEffect('irrigation_controller')` calls `autoIrrigationTuning`: yes.
-- `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` points/night to tracked pivots: yes.
-- `AUTOMATION_NO_PIVOT` when none exists: yes.
-- `irrigation_timer` emits a `needs_activation` `irrigate_run` order at `triggerPct ?? 40` and `amount ?? 6` mm: yes (`triggerPct` decides whether the order is created; `amount` is the mm).
-- Both traced to persisted field water: the tuning reaches effective mm only when uniformity < 85; the work order writes soil water but skips permit/energy settlement on zoned fields.
+1. Same Night, the irrigation branch computes `moisturePct` from persisted `field.soil` and, below `triggerPct`, creates `WO-AUTO-…` with `operation: 'irrigate_run'` and `effectData: { kind: 'irrigate_field', mm }`.
+2. By default the order is `proposed`; the execution reason directs the agent to `activate_work_order` with a machine and operator.
+3. The agent activates it (`activate_work_order` in `src/farmbench/tools/registry/scheduler.ts:393`) with a machine whose catalog capabilities include `irrigate_run`. Only `irrigation_pivot` has that capability; `machineCapabilityVerdict` refuses any tractor (`machine-capability.ts:1091-1109`).
+4. The scheduler progresses the order; completion calls `applyCropWorkOrderCompletion` → `applyIrrigateCompletion`, which enforces the burst gate, rights/well capacity, records an irrigation event, posts pumping energy to the ledger, adds to `field.soil.waterMm` (capped at field capacity), and updates `water.rights[].usedMl` and `lastIrrigationDay`.
 
 ## Findings
 
-- **IC-H1** - zoned irrigation completion bypasses permit and energy settlement for the automation-created order.
-- **IC-M4** - the natural setter of `pivotUniformityPct`, `inspect_pivot`, cannot express its mutating arguments through the provider schema.
+- **IC-10 (Medium):** the water path is real but separated by an owned pivot machine (12,000,000¢ new, no used listing) and the default `needs_activation`; the opening 10,000,000¢ cash cannot buy it outright.
+- **IC-01 (High)** still applies upstream: without a recorded pivot uniformity the controller cannot be purchased, and the tuning effect has no field to act on.
+- **IC-04 (Low):** the water order is created even when no controller exists; the two paths only share the rule.
+
+## Regression scenarios
+
+- **Positive (path A):** starting with one pivot field at 80%, a Night with a bound, powered controller yields `pivotUniformityPct: 82`, condition 99, an `AUTOMATION_IRRIGATION_TUNED` notice, and a separate proposed `WO-AUTO-*` order. A subsequent activated order raises `field.soil.waterMm` and posts the pumping cost once.
+- **Negative:** (a) no tracked pivot → `AUTOMATION_NO_PIVOT`, no state change, no wear; (b) moisture above the threshold → no order, and if there is no pending order the state's work-order list is unchanged; (c) a proposed order is not dispatched until activated (default config).

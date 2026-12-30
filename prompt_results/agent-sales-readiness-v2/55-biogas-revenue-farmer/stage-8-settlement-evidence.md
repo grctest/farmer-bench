@@ -1,54 +1,69 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Question: does a fixed-seed 365-day year show the value actually landing in
+cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## Design intent
+## What the value flow is
 
-- `lat.md/simulation.md#Phase clock` - 365 days x 4 phases = 1,460 ticks, night is non-interactive.
-- `lat.md/scoring.md#NAV and counterfactual evidence` - 120 published lens pairs are committed in `docs/reference/scripted-year-baseline.json` on seed 3; each lens passes only when careful NAV/cash minus control is strictly positive.
-- `lat.md/season-workflows.md#Planning` - a season is 365 days.
+`lat.md/enterprise-economics.md` (Diversified enterprises, Final energy
+settlement guards) promises flat cash plus a separately published coproduct
+inventory. There is no buyer, grade or receivable on this path: the only
+settlement destinations are `cash` / `other_income`, `inventory` (digestate),
+`structures` (resale value), `accounts_payable` (decommission liability) and
+NAV through `computeNav`.
 
-## Evidence gathered
+## Probe (`runtime-probed`, seed 1)
 
-### A. Fixed-seed dispatcher probes (seed 1, public tool surface)
-
-| Step | Cash (c) | NAV (c) |
+| Step | Cash | NAV |
 |---|---|---|
-| Opening | 10,000,000 | 22,511,000 |
-| buy 40 layers (head 60 -> 100) | 9,985,604 | 22,511,000 |
-| `build_digester` | 7,985,604 | 21,511,000 (**-1,000,000**) |
-| `settle_biogas_revenue` | 8,982,604 (+997,000) | 22,510,000 (+999,000) |
-| `apply_digestate` F-001 | 8,982,604 | 22,512,952 (soil N 95 -> 98) |
-| `retire_enterprise` digester | 9,982,604 (+1,000,000) | 22,512,952 (+0) |
+| After buying 50 sheep (110 head) | 8,741,000 | 22,158,100 |
+| `build_digester` | 6,741,000 | 21,158,100 (**−1,000,000**) |
+| `settle_biogas_revenue` (day 1) | 7,737,700 (+996,700) | 22,157,000 (**+998,900**) |
+| `retire_enterprise digester` | 8,737,700 (+1,000,000) | 22,157,000 (**0**) |
+| Net over build → settle → retire | | **−1,100c** |
 
-The value is real: balanced ledger entries move cash, inventory, structures, accounts payable and soil state. It is not a notice.
+- Settlement at day 365 also returns `OK` with `cashDelta: 996,700`, so the
+  year-end position is identical to a day-1 settlement (see the "no due-day"
+  finding below).
+- `settle_biogas_revenue` twice in one year → `ALREADY_SETTLED`.
+- No buyer standing, reputation, receivable or contract term changes: the
+  revenue is a pure cash leg.
+- 8-tick persistence check (`runTick`, `createStandardSystems`): the digester
+  stays installed, `lastSettledYearIndex` stays 0, the 1,100 kg digestate lot
+  stays in inventory, and **no automatic settlement fires**; the probe took
+  21,558 ms for 8 ticks (~2.5 s/tick).
 
-### B. Zero-herd probe (seed 1)
+## Blocker and gap
 
-With `livestock: []` and the digester still installed, `settle_biogas_revenue` returns `OK`, `feedstockHead: 0`, `digestateKg: 1`, cash +999,997. The annual payment does not depend on the herd that the build gate required.
-
-### C. Committed persona artifact
-
-`docs/reference/scripted-year-baseline.json:1393-1409` records lens `55-biogas-revenue-farmer` (seed 3) with `deltaCents: 60000`, `pass: true`, and careful/control hashes `fdedd054...`/`4cdabc91...` - **identical to lens `56-ecosystem-credit-sale-farmer`**. The lens is `verificationLens('55-biogas-revenue-farmer', 'sales', 'verification.traceabilityCreditCents', 60_000, 0, ['digesting','undigested'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1480-1487`, transform at `:649-666`). It measures a traceability-credit NAV delta, not the digester.
-
-### D. Scripted scenario
-
-`src/farmbench/runner/scripted.ts:883-903` (`energy_biogas_ecosystem_credits`) sets a herd to >= 120 head, then calls `settle_ecosystem_credits`, `build_digester` and `settle_biogas_revenue`. Its only caller is `runSalesMechanicScenario` (`scripted.ts:936`), which has no production caller in `src` (it is exported for tests). No committed result artifact records its output.
+A full 365-day season is 1,460 ticks. At the measured ~2.5 s/tick that would
+take roughly one hour, so the 1,460-tick loop was not executed; the probe caps
+at 8 ticks and positions the clock at day 365 for the year-end settlement read.
+The clock-positioned call exercises the same engine path (`settleBiogasRevenue`
+has no day gate) and the same `computeNav` NAV read, but a multi-week weather
+or mortality sequence that drops the herd below 100 head before settlement was
+not exercised. That is the one runtime gap in this audit.
 
 ## Verdict
 
-**The mechanic is real, but the persona's evidence chain is a proxy.** Fixed-seed probes show cash, NAV, payable and soil effects actually landing, so the mechanic is not cosmetic. However, no fixed-seed 365-day artifact isolates biogas: the only committed "biogas" counterfactual is a traceability lens that is byte-identical in its hashes to the ecosystem-credit lens, and the one scripted biogas scenario is test-only and unrecorded.
+**The mechanic is real, not cosmetic — and not profitable in one season.**
+Cash lands, NAV moves, the coproduct is inventoried, the resale share is paid
+and the once-keys hold. But over a single 365-day season the digester is a
+capital-destructive asset: build costs 2,000,000c, the season pays 1,000,000c
+once, and exit returns 1,200,000c minus 200,000c decommission — a net −1,100c
+NAV even with the digestate ignored, and −1,000,000c of NAV is lost at build
+before any revenue arrives. There is no automatic year-end settlement: an agent
+that forgets to call `settle_biogas_revenue` collects nothing, and no notice or
+deadline prompts it.
 
-## What is broken or missing
+## Fixes
 
-- Persona lens 55 does not exercise `build_digester`, `settle_biogas_revenue` or `apply_digestate` (BR-07).
-- No observation deadline or settlement reminder exists for the annual payment (stage 1).
-- The settlement is ungated by herd and power after construction (BR-01).
-- The settlement reports gross rather than net cash (BR-05).
-- A full 365-day fixed-seed season was not run in this audit (operator compute restriction); the substitutes above are the seed-1 dispatcher probes and the committed artifacts.
-
-## Fix
-
-- Rewrite lens 55's transform to build a digester (with a qualifying herd and power) and settle it, with a `nav` or `cash` metric; commit the regenerated reference artifact.
-- Add the `energy_biogas_ecosystem_credits` scenario output to a committed reference artifact so a fixed-seed biogas settlement is auditable without tests.
-- Re-run `bun run farmbench smoke --seed 1` or `bun run reference:check` when compute allows to confirm the 365-day picture end to end.
+1. Either raise `DIGESTER_ANNUAL_REVENUE_CENTS` / reduce `DIGESTER_CAPITAL_CENTS`
+   or make the season able to settle the contract more than once (e.g. monthly
+   or per-phase), so one 365-day run can reach a positive return.
+2. Add a Night notice/alert when a digester has `lastSettledYearIndex !==
+   clock.yearIndex` and day ≥ `settlementDueDay`, naming
+   `settle_biogas_revenue`, mirroring the other deadline alerts in
+   `src/farmbench/engine/observe-alerts.ts`.
+3. Enforce the published `settlementDueDay` (or relabel it as an advisory
+   target) so `get_enterprise_status` does not promise a deadline the engine
+   does not check.

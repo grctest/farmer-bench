@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "thresholds": {
+    "deer": 0.132,
+    "goose": 0.132,
+    "crow": 0.27,
+    "vole": 0.125,
+    "rabbit": 0.132
+  },
+  "wildlifeThresholdGatesDamage": {
+    "day300": {
+      "truth": {
+        "deer": 0.13,
+        "goose": 0,
+        "crow": 0,
+        "vole": 0,
+        "rabbit": 0
+      },
+      "allSpeciesBelowThreshold": true,
+      "damageFactorWithSeam": 1,
+      "damageFactorWithoutSeam": 1
+    },
+    "day110": {
+      "truth": {
+        "deer": 0.22,
+        "goose": 0.22,
+        "crow": 0.06,
+        "vole": 0.22,
+        "rabbit": 0
+      },
+      "damageFactorWithSeam": 0.973,
+      "damageFactorWithoutSeam": 1
+    },
+    "day110AfterNetting": {
+      "installOk": true,
+      "installCode": "OK",
+      "factor": 0.977,
+      "factorImproved": true,
+      "enforcedInstallCode": "BELOW_ECONOMIC_THRESHOLD"
+    }
+  },
+  "settlementQuality": {
+    "qualityNoWildlife": 0.75,
+    "qualityWithWildlifeFactor": 0.72975,
+    "qualityAfterControl": 0.73275,
+    "qualityRatioWithWildlife": 0.973,
+    "qualityRatioAfterControl": 0.977
+  },
+  "cropPestThresholdPath": {
+    "profileId": "corn_rootworm",
+    "directThreshold": 0.139,
+    "below": {
+      "pressure": 0.05,
+      "treat": false,
+      "threshold": 0.139,
+      "netBenefitCentsPerAcre": -1660
+    },
+    "above": {
+      "pressure": 0.6,
+      "treat": true,
+      "threshold": 0.139,
+      "netBenefitCentsPerAcre": 8650
+    }
+  },
+  "wildlifeTreatmentDecision": {
+    "below": {
+      "treat": false,
+      "threshold": 0.27,
+      "netBenefitCentsPerAcre": 9200
+    },
+    "above": {
+      "treat": true,
+      "threshold": 0.27,
+      "netBenefitCentsPerAcre": 9200
+    }
+  }
+}

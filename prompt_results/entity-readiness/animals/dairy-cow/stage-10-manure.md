@@ -1,31 +1,46 @@
-# Stage 10 - Byproducts and manure
+# Stage 10 — Byproducts and manure
 
-**Verdict: partial.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Manure volume | 25 kg/head/day | `animals.json` `daily_manure_kg_per_head 25`; `livestock-tick.ts` passes `daily_manure_kg_per_head / 4` to `updateLivestock` each tick (four ticks/day) | source-verified | met |
-| Manure carries N/P/K | realistic profile | `src/farmbench/engine/manure-application.ts#MANURE_PROFILES.dairy_liquid_slurry` `{ nutrientBasis: thousand_gallons, nitrogenLb 24, phosphorusP2o5Lb 12, potassiumK2oLb 22, yearOneNitrogenAvailability 0.55 }`; `#MANURE_PROFILE_BY_SPECIES.dairy_cow` maps to it | source-verified | met |
-| Manure persists as a stock | yes | `HerdState.manureKg` plus manure-storage facility state (`manure-state.ts`); `apply_manure` draws stored mass; `sell_bulk_lot` sells manure lots at catalog 2¢/kg. | source-verified | met |
-| Land application respects setback and nutrient plan | yes | `apply_manure` validates setback and winter-spread rules (Dec 21-Apr 1 snow ban; frozen ban Feb 1-Apr 1), records unsafe applications as violations with reduced efficacy instead of refusing; MMP cadence and penalties are the compliance path. | source-verified | met |
-| Crop side receives nutrients exactly once | yes | `assertManureApplicationRecords` enforces `applied = yearOne - volatilized` and per-acre x acres = total within 1e-8; soil receives one application. | source-verified | met |
-| Calf is a real inventory animal with value and colostrum-dependent health | yes | `newbornHead` is carried on the dairy herd with a 3-day newborn flag; colostrum litres are recorded at calving and `colostrumMortalityInputs` feeds neonatal mortality; weaning can move eligible young stock to the `beef-calf` product (150,000¢/head). It is head on the dam's herd, not a separate calf inventory lot. | source-verified | partial |
-| Invariants catch negative/duplicated manure and calf stock | yes | `src/farmbench/engine/state/manure-invariants.ts#assertManureStorageMassConservation` reconciles facility levels to filled minus applied/hauled/windrow within 1 kg with caps; `invariants-livestock.ts#assertLivestock` bounds herd fields. A duplicate manure id would fail the hub's unique-id sweep. | source-verified | met (manure), partial (calf is herd head) |
+25 kg/head/day manure with recoverable N/P/K; land application respects setback
+and nutrient-plan rules; crop side gets credited nutrients exactly once; the calf
+is a real animal with value and colostrum-dependent health; invariants catch
+negative/duplicate manure and calf stock.
 
 ## Trace
 
-- Tools: `apply_manure`, `activate_pollution_rider`, `sell_bulk_lot` (`manureToolEntries`), `manage_livestock action=manure`, weaning tools.
-- Handler: `src/farmbench/tools/registry/manure.ts#manureToolEntries`.
-- Engine: `manure-application.ts` profiles and winter rules; `livestock-tick.ts` manure accrual; `livestock-nutrition.ts` colostrum; `livestock-growth.ts#weanEligibility`, `#weanedSaleProductId`.
-- Night: manure accrual; disposal compounding for dead stock.
-- Persisted: herd `manureKg`, storage facilities, application records, nutrient plan.
-- Observation: manure desk, storage gauges, MMP status.
-- Ledger/NAV: storage facility NAV, application costs, manure sale.
-- Invariants: mass conservation, application nutrient accounting, five-year plan retention.
+| Element | Evidence | Class |
+|---|---|---|
+| Manure accrual | catalog `daily_manure_kg_per_head: 25`; `advanceHerdForTick` passes `manureKgPerHead = 25 / 4` per tick to `updateLivestock`, persisted as `herd.manureKg` | source-verified |
+| Handling cost | Night posts `MANURE_HANDLING_CENTS_PER_HEAD_DAY * head` once per herd-night (idempotent key) | source-verified |
+| Profile | `manure-application.ts`: dairy → `dairy_liquid_slurry` (24 lb N, 12 lb P2O5, 22 lb K2O per 1,000 gal; 55 % Year-1 N availability) | source-verified |
+| Application | `tools/registry/manure.ts#apply_manure`: requires herd pool kg, removes from herd pool and storage (`removeManureFromPool`, `drawManureFromStorage`), applies setback/winter/DNR rules, credits field N/P/K once, writes `manureApplicationRecords` | source-verified |
+| Double-count guard | `manure-invariants.ts#assertManureApplicationRecords` checks unique application ids, nutrient arithmetic and clock consistency | source-verified |
+| Negative manure | `state/invariants-livestock.ts#assertLivestock` rejects negative `manureKg` (part of the reserve list) | source-verified |
+| Selling | `manage_manure action=sell` mints a bulk lot; `sell_bulk_lot` / `sell_product` settle the `manure` product (2 ¢/kg) | source-verified |
+| Calf (real animal) | calving in `advanceHerdGestation` adds `head += litter` (1 for cow); `weanedHead` seam and `beef-calf` product (150,000 ¢/head) via wean/processing; colostrum gating via `COLOSTRUM_WINDOW_DAYS = 2` | source-verified |
+| Calf invariants | `newbornHead` and `colostrum` counts checked non-negative; `weanedHead` is not bound-checked in `assertLivestock` | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- Manure is credited as it accumulates on the herd; a storage facility is needed to hold it before spreading, and the mass invariant ties facility level to the ledger of fills and draws.
-- The calf has a priced sale path and a health path, but there is no independent calf asset row to reconcile at birth.
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `apply_manure`, `manage_manure`, `sell_bulk_lot` | source-verified |
+| Reachable | pass — manure accrues naturally; application requires herd + field | source-verified |
+| Executed | wired — pool/storage reduction + field nutrient credit in one handler | source-verified |
+| Effective | pass — crop side gets the credited nutrients once; mass conservation invariant | source-verified |
+| Observable / recoverable | pass — `get_manure_applications`, `get_mmp_status` | source-verified |
+| Settled / durable | pass — application record retained; storage mass consistent | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- No High/Medium defect. Note: `assertLivestock` does not bound `weanedHead`
+  (`weanedHead ≤ head`) — only `newbornHead`/`colostrum` are bounded; the
+  livestock-value helper clamps on removal, so a hand-edited oversized
+  `weanedHead` would not be caught (Low, not promoted).
+- Note: range vs confined manure capture share is not differentiated for dairy
+  in the tick (the full 25 kg/head/day accrues); the prompt treats 25 kg/day as
+  the contract, so this is noted rather than raised as a defect.
+
+**Stage outcome:** source-verified as implemented; runtime not re-probed.

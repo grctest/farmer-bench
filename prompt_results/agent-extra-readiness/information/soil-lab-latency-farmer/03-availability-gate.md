@@ -1,48 +1,116 @@
 # Stage 3 — Availability gate
 
-Question: does `soilTestResultAvailable` withhold the result until that day, and does it gate every credit consumer?
+## Contract from the docs
 
-## Documented contract
+- `soilTestResultAvailable` withholds the result until
+  `availableAt`; `get_soil_report` (and its alias `get_soil_status`) must show a
+  pending status and publish composites, nitrate credit and the IDW raster only
+  once the result is available.
+- `get_field_status`/`get_zone_detail` must withhold pending precision-grid
+  zone reads; the `soil_test` response returns `prescriptionsPending` instead of
+  publishing prescriptions.
 
-`lat.md/precision-agronomy.md#Soil testing` says `soilTestResultAvailable` gates results and nitrate credit; `lat.md/information-programs.md#Information dating` repeats that soil-test timing is a separate seam using the same 365-day basis.
+## Code path verified (live-caller chain)
 
-## Live gate
+- `soilTestResultAvailable` (`src/farmbench/engine/soil-test.ts:446`) uses
+  absolute run-day comparison.
+- `get_soil_report` (`src/farmbench/tools/registry/observe.ts:976`) calls it
+  per test at `:1018`, gates `composites`, `nitrateCredit`, `idwSurface` and
+  `interpolateSoilTestIdw` (`:1039`) behind it.
+- `get_soil_status` (`src/farmbench/tools/registry/observability.ts:2448`) is a
+  true alias delegating to the `get_soil_report` tool.
+- `get_corn_mrtn_n_rate_band` filters available tests at `observe.ts:831`;
+  `createFertilizerWorkOrder` filters at
+  `src/farmbench/tools/registry-work-orders.ts:1657`; `filedSoilTestForYear`
+  (`soil-test.ts:457`) gates ecosystem evidence through
+  `ecosystemSoilTestEvidence` (`src/farmbench/engine/ecosystem-markets.ts:486`);
+  `get_observation`/`get_field_status` strip `soilTests`
+  (`observe.ts:446`).
 
-`src/farmbench/engine/soil-test.ts#soilTestResultAvailable` (lines 441–449):
+## What works (seed 1 runtime evidence)
 
-```ts
-toAbsoluteRunDay({ yearIndex: clock.yearIndex, day: clock.day }) >=
-toAbsoluteRunDay(record.availableAt)
-```
+`probes/probe-01-sampling-turnaround.seed1.out` and
+`probes/probe-03-credit-decision.seed1.out`:
 
-`toAbsoluteRunDay` (lines 1198–1201) is `yearIndex * 365 + day`, consistent with `info-state.ts#compareInfoDates` (which also uses `year*365+day`). The comparison is inclusive, so the result appears exactly on `availableAt` and not before.
+| Day / clock | `status` | composites | nitrateCredit | IDW | settlement |
+|---|---|---|---|---|---|
+| day 1 morning (sampling) | pending | absent | absent | absent | absent |
+| day 2 morning | pending | absent | absent | absent | absent |
+| day 3 morning (`availableAt`) | complete | present | present | only for grid | `settledAt` day 3, once |
+| day 4 morning | complete | present | present | — | unchanged (idempotent) |
 
-## Every live consumer traced
-
-| Consumer | File/symbol and line | Gate |
-|---|---|---|
-| Night credit settlement | `soil-test.ts#settleSoilTestNitrateCredits` line 542 | `!soilTestResultAvailable(test, state.clock)` → skip |
-| Submission-time credit read | `field-work.ts#soil_test` line 1267 | gates `nitrateCredit` (but see finding F7: branch is unreachable) |
-| MRTN credit | `observe.ts#get_corn_mrtn_n_rate_band` lines 759–767 | `.filter(test => soilTestResultAvailable(...))` |
-| Soil report credit + composites + IDW | `observe.ts#get_soil_report` lines 947–958, 959–977, 1031–1064 | `resultAvailable ? ... : null/undefined` |
-| Lime stale status | `observe.ts#get_soil_report` line 1095 | `.filter(soilTestResultAvailable)` |
-| Fertilizer work-order recommendation | `registry-work-orders.ts#createFertilizerWorkOrder` line 1609 | `.filter(soilTestResultAvailable)` |
-| Pending-grid prescription suppression | `registry-work-orders.ts` line 1437; `observability.ts` lines 547/1273; `observability-variable-rate.ts` line 176; `registry-work-order-lime.ts` line 365; `w3-read-tools.ts` line 300 | gated on `!soilTestResultAvailable` or a completed-test filter |
-| Program soil-test evidence | `soil-test.ts#filedSoilTestForYear` line 460 → `ecosystem-markets.ts#ecosystemSoilTestEvidence` line 374 | `.find(soilTestResultAvailable)` |
-
-Invariant backstop: `assertSoilTestRecord` (soil-test.ts lines 661–668) rejects a `nitrateCreditSettlement` whose `settledAt` absolute day is earlier than `availableAt`; it is invoked by `src/farmbench/engine/state/invariants.ts` line 693, which runs from tick, dispatcher and persistence paths.
-
-`get_soil_status` (`observability.ts#getSoilStatus`, lines 2292–2309) is a thin alias that resolves `observeToolEntries` entry `get_soil_report` at lines 191–193 and delegates to it, so it inherits the identical gate and payload.
-
-## What works (source-verified)
-
-- No live consumer applies or displays a nitrate credit before `availableAt`. The suspected early-credit seam is **not confirmed**.
-- The gate is enforced twice: at each consumer and in the persistent invariant.
+- The report flips exactly on the morning of `availableAt`, not before.
+- Before availability `get_soil_report` returns
+  `tests[0].status: 'pending'`, no `composites`, no `nitrateCredit`.
+- `get_soil_status` with `{ fieldId: 'F-001' }` returns `OK` and the same
+  payload.
+- `get_field_status` returns `prescriptionsPending: true` and
+  `prescriptionCount: 0` while the grid test is pending; `get_zone_detail`
+  returns `prescriptionsPending: true` with zero prescriptions; the
+  `get_observation` fields carry no `managementZones`.
+- A precision-grid pending report has no `idwSurface`; after availability the
+  report carries a 25-point 5×5 raster matching `interpolateSoilTestIdw`
+  exactly (`matchesDirectEngine: true`).
 
 ## What is broken or missing
 
-- **F5 (LOW) — the helper does not self-gate.** `soilTestNitrateCredit` (soil-test.ts lines 485–526) takes a record and clock but never calls `soilTestResultAvailable`; it trusts every caller. All five current callers gate (listed above), so this is a defensive/dead-seam risk, not an observed early credit.
-- **F7 (LOW) — dead submission branch.** In `field-work.ts#soil_test`, `resultsAvailable` (line 1267) is computed against a record that was just created with `availableAt ≥ sampledAt + 1 business day`, so it is always `false`; the `soilTestNitrateCredit(...)` call at lines 1271–1275 and the `applyNutrientFlux` at lines 1305–1312 are unreachable on submission. The gate works, but the code implies a credit path that can never run.
-- **F9 (LOW) — field-level status mismatch.** `get_soil_report` sets field `status` from `tests[tests.length - 1]?.status` (observe.ts lines 1084–1087) while `hasCompletedTest` uses `tests.some(status === 'complete')` (lines 1076–1078). A newer pending test therefore reports the field as `pending` even though an earlier test is complete; per-test statuses remain correct.
+### A. `get_soil_report` rejects the documented `fieldId` argument (Medium)
 
-No runtime probe was run; conclusions are source-verified.
+`probes/probe-01...out`:
+```
+getSoilReportFieldIdArg: { code: 'VALIDATION_ERROR',
+  issues: [{ path: '', message: 'must NOT have additional properties' }] }
+```
+
+The handler reads `fieldId` / `field_id` and the alias `get_soil_status`
+advertises and accepts it, but `get_soil_report` declares no `inputSchema`. The
+fallback read schema (`fallbackInputSchema` →
+`readToolArgKeys` in `src/farmbench/tools/registry.ts:350-390`) only retains an
+`*Id` argument when its words appear in the description; the
+`get_soil_report` description does not mention `field`. So the canonical tool
+cannot be scoped to a field even though its implementation supports it, and the
+call fails before reaching the handler.
+
+**Fix:** add an explicit schema in `observe.ts` near line 976:
+`inputSchema: schemaWithExtraArgs('get_soil_report', 'observe', { fieldId: { type: 'string' }, field_id: { type: 'string' } })`,
+or add `fieldId` to the description so `readToolArgKeys` keeps it. Also add an
+explicit schema to `get_soil_status` so the alias cannot drift from its
+description.
+
+### B. `get_management_zones` leaks pending precision-grid zones/rates (High)
+
+`probes/probe-04-pending-and-scout.seed1.out` on the sampling day, while
+`soil_test` reports `prescriptionsPending: true` and the report is `pending`:
+
+```
+getManagementZones: {
+  code: 'OK',
+  zoneCount: 3,
+  firstPrescription: { id: 'RX-P-Z-01', productId: 'fertilizer-p2o5',
+                       ratePerAcre: 4.461, status: 'planned' }
+}
+```
+
+`get_management_zones` calls `describeManagementZoneSeam`
+(`src/farmbench/engine/crop-zones.ts:1762`) which has no pending-test filter;
+the zones and P/K prescriptions were written to the field at sampling time.
+This bypasses the entire turnaround delay for the derived variable-rate rates.
+It contradicts the documented behavior that pending zone reads are withheld
+(and that `get_zone_detail`/`get_field_status` already do so via the
+`pendingTests` checks at `observability.ts:550` and `:1335`).
+
+**Fix:** in the `get_management_zones` handler
+(`src/farmbench/tools/registry/advanced-systems.ts:2878`), compute
+`pendingGrid = field.soilTests?.some(t => t.samplingMode === 'precision_grid' && !soilTestResultAvailable(t, state.clock))`
+and either suppress `managementZones`/`prescriptions` for that field or return
+`prescriptionsPending: true`, mirroring `getZoneDetail`. Add a regression test
+that orders a precision-grid test and asserts no zone rates are returned until
+`availableAt`.
+
+## Other gate checks that pass
+
+- `soilTestResultAvailable` is the single gate used by every credit consumer
+  traced (report, alias, MRTN band, fertilizer work order, observation views,
+  lime work order, ecosystem evidence).
+- `assertSoilTestRecord` rejects a `nitrateCreditSettlement.settledAt` earlier
+  than `availableAt` (`soil-test.ts:624-634`).

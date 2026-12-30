@@ -1,0 +1,109 @@
+{
+  "seed": "1",
+  "leaseNotice": {
+    "before": [
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "filing:lease_notice",
+      "lease:home_place_40:notice",
+      "lease:home_place_40:renewal"
+    ],
+    "giveResult": {
+      "ok": true,
+      "code": "OK",
+      "timely": true,
+      "noticeDay": 185
+    },
+    "noticeApplied": [
+      "lease_notice:home_place_40:130:0",
+      "lease_notice:home_place_40:130"
+    ],
+    "after": [
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "filing:lease_notice",
+      "lease:home_place_40:notice",
+      "lease:home_place_40:renewal"
+    ],
+    "deadlineCleared": false
+  },
+  "insurance": {
+    "before": [
+      "filing:insurance_sales_closing",
+      "insurance:rma:sales_closing",
+      "insurance:rma:dec10_cutoff"
+    ],
+    "enrollResult": {
+      "ok": true,
+      "code": "OK",
+      "policyCount": 1,
+      "data": {
+        "policyId": "POL-1",
+        "coverageLevel": 0.8,
+        "unitStructure": "basic",
+        "fields": [],
+        "insuredAcres": 40,
+        "aph": 205,
+        "projectedPriceCents": 462,
+        "premiumCents": 51400,
+        "subsidyPct": 0.48,
+        "salesClosingDay": 15,
+        "acreageReportDay": 137,
+        "premiumDueDay": 168,
+        "dec10CutoffDay": 285,
+        "finalPlantingDay": 151,
+        "harvestPriceCentsPerBu": 475,
+        "cropId": "corn",
+        "status": "active",
+        "coverageYearIndex": 0,
+        "coverageStartDay": 10,
+        "finalPlantingRunDay": 92,
+        "eligibleAcres": 40,
+        "salesClosingMarker": "filed:insurance_sales_closing:10",
+        "salesClosingDueDay": 15,
+        "ignoredArgs": []
+      }
+    },
+    "after": [
+      "insurance:POL-1:sales_closing",
+      "insurance:rma:sales_closing",
+      "insurance:rma:dec10_cutoff"
+    ],
+    "genericSalesClosingCleared": false
+  },
+  "enablingToolCoverage": {
+    "total": 20,
+    "withoutEnablingTool": [
+      {
+        "id": "insurance:POL-1:sales_closing",
+        "kind": "insurance_sales_closing",
+        "dueDay": 15,
+        "daysUntil": -7
+      },
+      {
+        "id": "insurance:POL-1:acreage_report",
+        "kind": "insurance_acreage_report",
+        "dueDay": 137,
+        "daysUntil": 7
+      },
+      {
+        "id": "insurance:POL-1:premium_due",
+        "kind": "insurance_premium_due",
+        "dueDay": 168,
+        "daysUntil": 38
+      },
+      {
+        "id": "insurance:rma:premium_due",
+        "kind": "insurance_premium_due",
+        "dueDay": 168,
+        "daysUntil": 38
+      }
+    ],
+    "unresolvedEnablingTools": []
+  },
+  "premiumTools": [],
+  "certificationTools": [
+    "apply_certification",
+    "log_certification_record",
+    "get_certifications",
+    "reinstate_certification"
+  ]
+}

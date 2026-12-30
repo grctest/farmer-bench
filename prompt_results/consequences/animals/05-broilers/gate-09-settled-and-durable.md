@@ -1,30 +1,51 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Prompt `05-broilers` | Run identity as `README.md`. Evidence: **source-verified**; no runtime probe.
+**Verdict: PASS (with the F-03 gating caveat on `rehome_livestock`).** Head removal,
+carcass lot provenance, processing receivables, disposal/indemnity postings and NAV
+each settle once under integer cents and survive replay because every write is either
+guarded by a once-key or driven from persisted state.
 
-| Trace field | Record |
+## Trace tuple
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `send_to_processing`; `process_livestock`; `sell_product`; `manage_predation dispose`; `manage_animal_care husbandry_task=dispose`; `manage_livestock action=depopulate` |
-| Registration/availability predicate | `M/A/E`; depopulation needs a reportable standstill |
-| Handler | `registry/markets.ts`; `registry/animal-care.ts`; `registry/predation.ts`; `registry-livestock-followups.ts#depopulateFollowup` |
-| Engine mutation | `removeHeadAndValue`; `liveStockSaleBookValueEntries`; `postLedgerEntry`/`postOnceKeyedLedgerEntry`; `processorPickupOutcome`; `settleDueProcessing`; `depopulationPlan` |
-| Scheduler/Night caller | Livestock system (pickup outcome) runs before market-system (receivable settlement) in `systems.ts`; disposal compounding in finance Night |
-| Persisted state | Ledger entries, `receivables`, `cash`, scheduled rows, `disposalCompoundedMovementIds`, `livestockEvasionFines`, inventory lots, herd value/head |
-| Observation/alert | `PROCESSOR_PICKUP_MISSED`; `DEPOPULATION_ORDER`; `DISPOSAL_COMPOUND`; processor receipt fields |
-| Recovery action | Rebook another day; dispose carcasses; cure withdrawal |
-| Buyer/disposal gate | Sale gate before any head/cash removal |
-| Ledger/NAV settlement | Balanced postings only; `livestockSaleBookValueEntries` refuses a repeated account and enforces debits == credits; NAV reads herd/inventory/cash/receivables |
-| Exact source symbol | `src/farmbench/engine/livestock-value.ts#livestockSaleBookValueEntries` (invariant checks 377-444); `src/farmbench/engine/market-system.ts#settleProcessingItems`; `src/farmbench/engine/livestock.ts` (pickup rows 685-745); `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` |
+| Public tool / action + schema | `send_to_processing`; `sell_product`; `cull_livestock`; `manage_livestock action=depopulate`; `manage_predation action=dispose`; `manage_livestock action=clean_incident`; `close_period`/`get_balance_sheet` for reporting |
+| Registration / availability predicate | `removeHeadAndValue` refuses invalid head (`RangeError`); `depopulate` needs an active reportable standstill and explicit head; once-keys on ledger |
+| Handler | `send_to_processing`, `sellLivestockProduct`, `animalCare` process path, `depopulateFollowup`, `chooseDisposalMethod`, `cleanIncidentLivestock`, `advanceDisposalCompounding` |
+| Engine mutation | `removeHeadAndValue` writes down `valueCents` proportionally and apportions `poultryCycle.batches[].birdCount`; `scheduled` row; `inventory` lot; `ledger`; `finance.cashCents` derived from ledger |
+| Scheduler / Night caller | `settleDueProcessing` settles the pickup receivable on the due day; `advanceDisposalCompounding` (finance night) charges stale dead stock once per movement per night via `disposalCompoundedMovementIds`; `advanceProcessingNight` |
+| Persisted state | `ledger`, `scheduled` (`amountCents`, `missedPickupCents`, `sourceHerdId`, `headAlreadyRemoved`), `inventory` (`quantity`, `valueCents`, `grade`, `processingQuality`, `sourceHerdId`, `headAlreadyRemoved`), `extendedSystems.{processorSlotLedger, processorDeliveryUsage, disposalCompoundedMovementIds}`, `movements` |
+| Observation / alert | `payoutCents`, `missedPickupCents`, `bookedReceivableCents`, `removedValueCents`, `remainingToday` on the tool response; `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown` |
+| Recovery action | disposal via `manage_predation action=dispose` or `lotConsumptionBlock` disposal |
+| Buyer / disposal gate | every outlet returns before `removeHeadAndValue` when refused; a refused lot disposal posts `lotDisposalCostCents` (floor 2500, cap 50 000, 5/unit) |
+| Ledger / NAV settlement | `livestockSaleBookValueEntries` (receivable vs removed book value), `livestockWriteOffEntries` (death/indemnity), `postLedgerEntry`, `computeNav` (herd value + inventory + structures + cash), `forcedLiquidationNav` |
+| Exact source symbol | `removeHeadAndValue` (`livestock-value.ts`), `livestockSaleBookValueEntries`/`livestockWriteOffEntries` (`livestock-value.ts`), `processedLotProvenance` (`livestock-value.ts`), `postLedgerEntry` (`ledger.ts`), `processorPickupFromSale` (`livestock-processing.ts`), `settleDueProcessing` (`market-system.ts`), `advanceDisposalCompounding` (`livestock-husbandry.ts`), `depopulationPlan`/`DEPOPULATION_INDEMNITY_RATE` (`livestock-reportable.ts`), `computeNav`/`forcedLiquidationNav`/`scoreFarmRun` (`scoring.ts`) |
 | Evidence class | source-verified |
 
-Once-only evidence:
+## Invariants
 
-- Processor receivable rows are removed from `scheduled` on settlement (`settleProcessingItems` filters by id), and the same row cannot settle twice because the second pass finds no row.
-- A pickup miss reschedules the row `+3` days and cuts its amount before settlement, because the livestock system runs before the market system in `systems.ts`.
-- The disposal charge is guarded by a night-scoped settlement key (`DISP-<herd>-<movement>@<ordinal>`), so a Night re-run is idempotent.
-- The evasion fine is once-keyed (`settlement:livestock-evasion-fine:<movementId>`) with a persisted observation map.
-- `process_livestock` stamps `headAlreadyRemoved` on the lot, so a later product sale cannot remove the same head twice.
-
-Residual risks: `process_livestock` discards the posted evasion fine (BR-04); the 512-key disposal set can roll off keys for very large death counts and re-charge on a Night re-run (BR-15); the incubator cost is not capitalized, leaving a standing `livestock` account balance with no herd asset behind it (BR-07).
-
-Result: **PASS with caveats**.
+- **Head removal** happens once per accepted order: `removeHeadAndValue` clamps to
+  current head and re-derives `poultryCycle.batches[].birdCount` by deterministic
+  apportionment so a partial delivery cannot leave phantom birds; an emptied
+  registered flock keeps its zero-head row so the incubator survives.
+- **Provenance**: a `meat-chicken` inventory lot carries `processingQuality`, `grade`,
+  `sourceHerdId` and `headAlreadyRemoved`; `sellLivestockProduct` re-derives the grade
+  from `processingQuality` and never trusts a lot label above it; a later sale cannot
+  remove live head twice.
+- **Receivables**: `send_to_processing` books the full claim (`fullCertifiedPayoutCents`)
+  and stamps `missedPickupCents`; Night writes the shortfall off once under
+  `PROCESSING-MISSED-PICKUP:${item.id}`.
+- **Disposal charge**: `disposalCompoundCharge` is keyed by death movement per night
+  (`...@clockOrdinal`) plus a herd high-water; a Night re-run is idempotent.
+- **Indemnity**: `depopulationPlan` pays `50%` of removed book value; an unreported
+  movement evasion zeroes the indemnity (`evasion === null ? plan.indemnityCents : 0`)
+  and the evasion fine (`UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`) is posted once via
+  `postEvasionFine` / `livestockEvasionFines`.
+- **NAV**: `computeNav` adds remaining herd `valueCents`, inventory lots (including
+  `meat-chicken`) and cash/structures; `forcedLiquidationNav` re-values live heads at
+  the cull curve; the score reconciles both marks (`scoreFarmRun`).
+- **Replay:** `invokeTool` idempotency key is content-hash based; duplicate processing
+  calls with the same arguments at the same phase/round replay the cached result.
+- **Exception (F-03):** `rehome_livestock` is the one head-removing outlet that does
+  not consult `livestockSaleGate`; its write-off and fee still post once, but the gate
+  invariant does not hold for that path.

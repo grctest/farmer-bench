@@ -1,46 +1,74 @@
-# Stage 4 — Overdue bump
+# 4. Overdue bump — is the nightly priority bump bounded at `OVERDUE_BUMP_CAP`?
 
-Question: nightly, is an overdue order's priority raised by at most `OVERDUE_BUMP_CAP`?
+**Verdict: works, but unreachable for ordinary field-work orders.** The Night
+pass raises a dated, overdue order by exactly one priority point per night and
+holds the priority at 7 once `OVERDUE_BUMP_CAP` is spent. The bump is persisted
+on the order (`overdueBumps`) and exposed in the work-order observation. However,
+no field-work tool sets a due day, so in a normal farming year the overdue path
+only applies to herd-work and custom-job orders (F2).
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_BUMP_CAP` = 7 (`:117`).
-  `overdueDays` (`:529-544`) returns whole days past the absolute due day;
-  `work-orders.ts#isOverdue` (`:1624-1639`) requires `dueDay !== null`, `currentDay > dueDay`
-  (absolute-day aware) and a non-terminal status.
-- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` Night pass (`:2398-2437`):
-  for each overdue order not past the cancel horizon, it reads `carried.overdueBumps ?? 0`,
-  and only while `bumps < OVERDUE_BUMP_CAP` increments both `priority` and `overdueBumps`
-  by exactly one (`:2418-2425`). At or above the cap it emits a "bump budget spent,
-  priority held" notice (`:2432-2435`) and does not change priority. This is a bounded,
-  persisted visibility boost, not a runaway.
-- `WorkOrderState#overdueBumps` (`work-orders.ts#WorkOrderState`, `:514-520`) persists the
-  consumed budget; `carry-over.ts#reorderWorkOrder` (`:482-491`) is the manual-priority path
-  and leaves the budget untouched.
-- The observation publishes the cap and current bumps
-  (`observe.ts#carryoverObservation`, `:3770-3773`; `CarryoverObservation`, `:3631-3634`), so
-  the agent can see the remaining budget.
+`lat.md/scheduler.md#Carry-over and resume`: "Overdue orders gain a nightly
+priority bump up to `OVERDUE_BUMP_CAP` ... The overdue bump cap is 7
+one-per-night visibility boosts, not a runaway priority."
 
-## What is thin / by design
+## What the code does
 
-- `overdueBumps` never resets. This was a prior finding (F6). The current source explicitly
-  documents this as intentional: `work-orders.ts:515-519` — "Reset is unnecessary: the budget
-  is lifetime per order." So a manual `reorderWorkOrder` cannot restore the bump budget,
-  which is consistent with a per-order lifetime cap. Not a defect now.
-- Bumps apply to every non-terminal dated order, including `proposed`/`queued` orders, not
-  only dispatched work. That widens "visibility" but stays inside the cap.
-- For a paused order that is also overdue, the TTL cancel (Stage 3) runs first in the same
-  Night pass, so bump and cancel do both fire on that tick; the order is cancelled before a
-  22nd-day overdue bump. No unbounded stack results.
+- `src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_BUMP_CAP = 7` (line 137).
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (lines
+  ~2408–2455): for any non-terminal overdue order (`isOverdue`), if
+  `bumps < OVERDUE_BUMP_CAP`, it writes `{ priority: priority + 1, overdueBumps:
+  bumps + 1 }`; otherwise it leaves the priority alone and emits the "bump
+  budget spent, priority held" notice. It is the only writer of `overdueBumps`
+  in `src/` (`rg overdueBumps`).
+- `src/farmbench/engine/observe-views.ts#buildObservationContext` publishes
+  `basePriority`, `overdueBumps`, `bumpCap`, `bumpsRemaining` and
+  `nextBumpPriority`; `observe.ts#carryoverObservation` publishes `overdueBumps`
+  and `bumpCap`.
+- `src/farmbench/engine/scheduler/work-orders.ts#isOverdue` is false when
+  `dueDay === null` (line 1667) — the key reachability constraint.
 
-## Fix
+## Probe evidence — `runtime-probed (seeded tick)`
 
-- No functional fix required for the cap. If a per-season (rather than lifetime) budget is
-  wanted, reset `overdueBumps` on manual `reorderWorkOrder` and update the explicit design
-  note at `work-orders.ts:515-519`.
+`probes/probe-paused-ttl-and-bump.seed1.out`, queued order due day 1:
 
-## Evidence
+| Night day | overdue days | priority | overdueBumps |
+|---|---|---|---|
+| 2 | 1 | 1 | 1 |
+| 8 | 7 | 7 | 7 |
+| 9 | 8 | 7 | 7 |
+| 22 | 21 | 7 | 7 |
+| 23 | 22 | 7 | 7 (cancelled) |
 
-Live-caller chain: `carry-over.ts#overdueDays (:529)` and `#overdueCancelDue (:550)` ←
-`scheduler/index.ts#createSchedulerSystem (:2402, :2415, :2419)`; cap constant read at
-`scheduler/index.ts:2419,2433` and `observe.ts:3772`. No runtime probe was run.
+`overdueSummary.reachesCap` is day 8, `priority: 7, overdueBumps: 7`; after that
+every night keeps priority 7. The bump never exceeds the cap in the probe.
+
+## Probe / source evidence of the reachability gap
+
+`probes/probe-dispatcher-resume-loop.seed1.out` (`start_work_order` →
+`activate_work_order` on the public surface) shows the created order's
+`dueDay` is `null`. `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+calls `createWorkOrder` at lines ~1311–1337 without `dueDay`, and
+`createWorkOrder` defaults `dueDay: input.dueDay ?? null` (line 662). No tool
+input schema accepts a due day for a field-work order. The only dated order
+creators in `src/` are:
+- `src/farmbench/engine/herd-work.ts` (~342–350, `dueDay: session.scheduledDay`),
+- `src/farmbench/engine/custom-job-market.ts` (~271, `dueDay: state.clock.day`).
+
+So the bump is live and correct, but the persona "let a field order go overdue
+and watch the Night bump" cannot be exercised without a herd-work or custom-job
+order.
+
+## Gaps found here
+
+1. **Field-work orders are undated** (F2), so the nightly bump is unreachable
+   for plant/harvest/spray/till/haul orders created through `start_work_order` /
+   `plant_field` / `harvest_field`.
+2. **No countdown or "next bump" on the compact carryover slice**: `carryover`
+   gives `overdueBumps` and `bumpCap` but not the current `priority` or
+   `nextBumpPriority`; the agent must read `workOrders` for those (F9).
+3. **The bump is applied to paused overdue orders too**, which is consistent
+   with the wording but can look surprising when the same order cancels at its
+   pause TTL a moment earlier in the same loop. Not a defect.
+

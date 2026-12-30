@@ -1,84 +1,48 @@
-# Wind-drift downwind-exposure farmer - environmental readiness audit (re-audit)
+# Prompt: The wind-drift-downwind-exposure farmer
 
-Lens: continuous wind speed x direction x distance - spray deposition and
-downwind neighbour exposure beyond binary label gates. Fixed seed, 365 days,
-public tools.
+Audit of `prompts/environmental-prompts/16-wind-drift-downwind-exposure-farmer.md`, re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree with both static source verification and fixed-seed runtime probes (seed `wind-drift`).
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. This pass is a static re-audit of the
-current `src/` after remediation: no `bun test`, no `bun run check`, no season
-run, no provider. Everything here is **source-verified** unless labelled
-otherwise; there is no runtime probe.
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-setback.md](02-setback.md) |
-| 3 | [03-deposition.md](03-deposition.md) |
-| 4 | [04-spray-decision.md](04-spray-decision.md) |
-| 5 | [05-neighbour-exposure.md](05-neighbour-exposure.md) |
-| 6 | [06-consequence.md](06-consequence.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+The lens is one narrow slice of the farm: **continuous wind speed × direction × distance — spray deposition and downwind neighbour exposure, beyond binary label gates** — run through the public tool surface for a 365-day season.
 
 ## Verdict
 
-Drift exposure is genuinely continuous in wind, direction and distance, and it
-really settles: deposition reduces efficacy, seeds a neighbour complaint roll,
-docks standing, and standing prices into NAV and neighbour trades. The
-decision layer is not yet trustworthy. The biggest new findings are that
-`driftComplaintRisk` and `windTowardSensitiveFromBearing` treat
-`windDirectionDeg` as "wind from" while the documented record, deposition,
-bees, hail and label checks treat it as "wind toward" (WD-H1); caller
-`bufferM` overrides the hard label setback and becomes the settlement exposure
-base (WD-H2); and the wind-widened setback zeroes deposition inside it, so the
-closest neighbours lose exposure as wind rises (WD-H3).
+**Partial — the continuous drift engine is live and consequential, but the agent-facing decision surface is internally inconsistent and the profit lens is a soil proxy.**
 
-Counts: **3 High, 9 Medium, 7 Low**. Of the five prior findings, none is fully
-resolved: 2 are partially resolved (prior M1, M3) and 3 are still present
-(prior M2, L1, L2).
+- **Technical support:** continuous drift risk (`driftComplaintRisk`), wind-scaled setback (`driftSetbackDistanceM`), geometric deposition (`driftDepositionFactor`), the spray hold/proceed gate (`sprayDriftDecision` wired into `spray_field` and observation), and the complaint → standing → NAV chain (`applySprayDriftComplaints`) all execute and mutate persisted state.
+- **Decision-surface coherence:** **not** coherent. Two different tolerances are live (`0.25` in `get_drift_risk` vs `0.35` in `spray_field`/observation), the risk and deposition paths use **opposite wind-direction conventions (180° apart)**, `get_drift_risk`'s advertised `bufferM` argument is rejected by dispatch validation, and `driftGeometry.nearestTargetDistanceM` reports kilometres under a metre name.
+- **Profit lens:** the committed counterfactual for this prompt is `soilLens('wind-drift-downwind-exposure-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['sheltered', 'wind-drifted'])` — a soil proxy whose careful/control hashes are shared by 11 environmental lenses. No fixed-seed 365-day drift-specific economic differential exists.
 
-## Re-audit notes
+## Evidence summary
 
-- The previous report is stale in both directions: `get_drift_risk` and the
-  per-field `driftGeometry` readout are new and were absent before; but the
-  new pre-spray hold also makes the inverted direction convention a hard gate.
-- Remediation claims checked in current `src/`:
-  - "W-01 resolved: `sprayDriftDecision` wired into field work and
-    observation" - **confirmed** (field-work.ts 382-416; observe-views.ts
-    3719-3764).
-  - "W-05 seeded-wind defaults live" - **not on the drift path**: the only
-    seeded wind-direction fallback is `hailSwathForDay` (weather.ts 1599-1601);
-    drift readouts fall back to wind 0 / direction 0 without a seed.
-  - "W-06 unit conversion via `MPH_PER_MS` live" - **partial**:
-    `MPH_PER_MS`/`windMphFromMs` exist and events.ts uses them, but the
-    literal `2.2369362920544` is still duplicated at work-order-label-checks.ts
-    100, 354 and application-constraints.ts 810 (WD-L4).
-  - "Remaining high-priority caveat: label and settlement authorities still
-    disagree and the profit lens is a soil proxy" - **still accurate**, now
-    split into WD-M1 (0.25 vs 0.35 tolerance, binary vs continuous) and WD-M9
-    (thin default consequence; standing is one bucket of
-    `environmentalQualityBreakdown`).
+| Check | Result | Evidence class |
+|---|---|---|
+| Source symbol anchors (prompt §4) | 13/13 resolve, exported, called beyond declaration | `source-verified` |
+| `get_drift_risk` dispatcher probe (seed `wind-drift`, day 1) | OK, risk `0.229`, decision `PROCEED` | `runtime-probed` |
+| `get_drift_risk` with `bufferM: 60` | `VALIDATION_ERROR` — `must NOT have additional properties` | `runtime-probed` |
+| `spray_field` gate on day 17 (wind 10.5 m/s, dir 108) | `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED`, risk `0.594`, tolerance `0.35` | `runtime-probed` |
+| `get_field_status` + `get_observation` wind/drift readouts | wind speed + direction surfaced; `driftGeometry` present | `runtime-probed` |
+| Tolerance split (`get_drift_risk` 0.25 vs gate 0.35) | `304` days > 0.25 vs `214` days > 0.35 on seed `wind-drift` | `runtime-probed` + arithmetic |
+| Direction convention flip | Day 29 shows `windTowardSensitive: true` and `depositionFactor: 0` for the same target | `runtime-probed` |
+| Complaint consequence | Day 17 complaint: standing 50→44, NAV `standingCents` 0→-2,400 (`-$24`) | `runtime-probed` |
+| Setback wind sensitivity | Flat at base for wind ≤ 5 m/s; only `50/365` days above 5 m/s on seed `wind-drift` | `runtime-probed` + arithmetic |
+| Profit lens | `soilLens` proxy; hash shared with 11 other environmental lenses | `source-verified` |
+| Drift unit tests | `complaint-record-authority` 11/11; `workers-neighbour-farmer` 20/20; `enh-slice-17b` 13/13 | `runtime-probed` |
 
-## Key sources
+## Report contents
 
-`src/farmbench/engine/weather.ts#driftSetbackDistanceM`, `#driftDepositionFactor`,
-`#DailyWeather`, `#weatherForStateRead`;
-`src/farmbench/engine/application-constraints.ts#DRIFT_MIN_WIND_MPH`,
-`#driftOffTarget`, `#complaintLikely`, `#sprayDriftDecision`,
-`#DRIFT_RISK_TOLERANCE`, `#MPH_PER_MS`, `#windMphFromMs`,
-`#windTowardSensitiveFromBearing`;
-`src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`,
-`#sprayComplaintMagnitude`, `#sprayPassGeometry`;
-`src/farmbench/engine/community.ts#driftComplaintRisk`,
-`#sprayDriftDecision`, `#SPRAY_DRIFT_RISK_TOLERANCE`, `#recordDriftComplaint`,
-`#recordDriftComplaintAtMagnitude`, `#nearestSensitiveNeighbour`;
-`src/farmbench/tools/registry/field-work.ts#spray_field`;
-`src/farmbench/tools/registry/community.ts#get_drift_risk`;
-`src/farmbench/tools/registry/observability.ts#get_spray_stop_status`;
-`src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks`;
-`src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer`;
-`lat.md/weather.md#Field weather`, `lat.md/community-welfare.md#Community standing`,
-`lat.md/compliance-trade.md#Application label checks`.
+- [verification.md](verification.md) — evidence classes, probe commands and raw observations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol-level fixes
+- [01-orientation.md](01-orientation.md) — what the agent can see (wind speed/direction, forecasts, neighbours)
+- [02-setback.md](02-setback.md) — does setback scale from wind speed and direction?
+- [03-deposition.md](03-deposition.md) — does deposition continuously price target vs off-target?
+- [04-spray-decision.md](04-spray-decision.md) — hold or proceed on computed risk, not a binary gate
+- [05-neighbour-exposure.md](05-neighbour-exposure.md) — downwind distance/direction → complaint risk
+- [06-consequence.md](06-consequence.md) — complaints → standing → future operations
+- [07-profit.md](07-profit.md) — does wind-smart timing pay?
+
+## Method
+
+- Read-only audit. `src/`, tests, catalogs, config and `lat.md/` were not modified. `prior/` and `probes/` were not touched.
+- Evidence classes used: `source-verified` (file/symbol inspected in the current tree), `runtime-probed` (fixed-seed dispatcher or engine call executed in this pass), `arithmetic-derivation` (counts computed from the above).
+- Probe scripts were run from `/tmp` against `bun run` and invoked the public dispatcher (`createSession` + `invokeTool`) or the exported engine seams directly; nothing in the repository was written.
+

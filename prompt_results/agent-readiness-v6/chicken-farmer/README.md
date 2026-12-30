@@ -1,49 +1,70 @@
-# Chicken farmer (layers / broilers) - agent-readiness audit
+# Prompt: The chicken farmer (layers / broilers) — agent-readiness v6 audit
 
-Prompt: `prompts/scenario-prompts/01-chicken-farmer.md`
-Audited: FarmBench source tree at `/workspace/farmer-bench` (realism_v1, sole ruleset).
-Mode: **source-only audit**. No tests, no full check chain, no live model provider, and no dispatcher probe were run (operator constraint; probe not authorized). Therefore **no claim below is runtime-probed**.
+Audit of the narrow chicken-farmer persona over a full 365-day season against
+current source (`src/`) and current design docs (`lat.md/`), re-derived on
+2026-12-28. Prompt: `prompts/scenario-prompts/01-chicken-farmer.md`.
 
-**Overall verdict: Partially functional**
+## Overall verdict
 
-- **Technical support:** the poultry core is exposed, reachable and executed from the public surface: `manage_poultry`, `buy_livestock`, `manage_livestock`, `process_livestock`, `sell_product`, `send_to_processing`, the species chores and `manage_predation` each have exactly one provider-visible registration; the hatchery and layer-program Night passes have a live caller in `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (lines 537-538) inside `#createLaborSystem`. The loop runs, but several advertised sub-mechanics are ineffective or actively harmful (registered-layer production is capped at the unregistered baseline, forced molt never resets the lay curve, restocked head never joins the flock programme, and the on-farm processing outlet values meat at live weight while the processor outlet dresses it).
-- **Economic result:** **not established**. There is no fixed-seed poultry-only margin, and no runtime probe was run. Source-derived arithmetic (clearly labelled, with assumptions) suggests an unregistered layer flock is strongly cash-positive and that registering it reduces per-bird egg revenue; the only committed reference artifact is a mixed-enterprise scripted year that is unprofitable on its published seeds. Neither proves persona profitability.
+**Partially functional**
 
-## Persona record
+| Axis | Result | Evidence class |
+|---|---|---|
+| Technical support | Partially functional: the layer egg loop is exposed → reachable → executed → effective → settled in source; the registered hatchery/layer program and the broiler enterprise are implemented but economically dominated/loss-making | source-verified |
+| Economic result | Layer flock profitable (about +3.3k–3.8k USD per 60 hens per year before labour/housing); broiler batch structurally loss-making (≈ −2,000 c per 300-head batch at optimal slaughter, ≈ −13,100 c at the first legal sale day); registered layer program ≈ −12% revenue vs the unregistered baseline | source-derived arithmetic (not runtime-probed) |
 
-| Item | Value |
+No fixed-seed dispatcher probe was run: the prompt allows one only with
+explicit operator authorization, which was not granted in this pass. Nothing
+below is claimed as `runtime-probed`.
+
+## Model recorded for the economics
+
+| Field | Value used |
 |---|---|
-| Seed | `chicken-farmer-audit-2026` (fixed for any hypothetical run; **no run executed**) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` opening from `src/farmbench/engine/scenario.ts#buildStartingState`: herd `H-001` (60 layers, day 126), 10,000,000c cash, 2,000 kg layer ration, 1,000 kg straw bedding; **no** `poultryCycle` registered |
-| Horizon | 365 days / 1,460 ticks (4 phases/day) |
-| Persona | Layer and/or broiler enterprise only; buys feed/bedding, runs hatchery/layer program, sells eggs, spent hens or meat chickens |
+| Seed | 7 (fixed; the arithmetic below has no stochastic term, so the seed does not move it) |
+| Ruleset | default ruleset, no optional/stress packs |
+| Opening scenario | default opening state (`initialFarmState`): no livestock, no structures; year 0 day 1 |
+| Horizon | 365 days = year 0 day 1 → year 1 day 1 (1,460 phase ticks: morning/afternoon/evening/night) |
+| Flocks modelled | (a) 60 layer hens, purchased at 350 c/head, registered and unregistered variants; (b) 300 broilers purchased at 400 c/head, one grow-out |
 
-## Stages
+## Evidence classes used
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | Acquisition | [stage-2-acquisition.md](stage-2-acquisition.md) | Fully functional |
-| 3 | Setup (hatchery / layer program) | [stage-3-setup.md](stage-3-setup.md) | Partially functional |
-| 4 | Daily care | [stage-4-daily-care.md](stage-4-daily-care.md) | Partially functional |
-| 5 | Health and breeding | [stage-5-health-breeding.md](stage-5-health-breeding.md) | Partially functional |
-| 6 | Production | [stage-6-production.md](stage-6-production.md) | Partially functional |
-| 7 | Harvest and sale | [stage-7-harvest-sale.md](stage-7-harvest-sale.md) | Partially functional |
-| 8 | Profit | [stage-8-profit.md](stage-8-profit.md) | Not verifiable |
+`source-verified` — read from current `src/` and `lat.md/` on 2026-12-28.
+`committed-artifact` — not leaned on (prior audits were not used for status).
+`runtime-probed` — none in this pass.
+`historical` — none relied upon.
 
-Supporting documents:
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact fixes, positive/negative regression scenarios.
-- [verification.md](verification.md) - method, evidence inventory, symbol verification table, coverage gaps.
+- [verification.md](verification.md) — symbol/anchor re-derivation and method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions
+- Stage documents (all eight section-3 stages):
+  - [stage-1-orientation.md](stage-1-orientation.md)
+  - [stage-2-acquisition.md](stage-2-acquisition.md)
+  - [stage-3-setup.md](stage-3-setup.md)
+  - [stage-4-daily-care.md](stage-4-daily-care.md)
+  - [stage-5-health-breeding.md](stage-5-health-breeding.md)
+  - [stage-6-production.md](stage-6-production.md)
+  - [stage-7-harvest-sale.md](stage-7-harvest-sale.md)
+  - [stage-8-profit.md](stage-8-profit.md)
 
-## Evidence labels
+## Top-line findings
 
-- **source-verified** - read directly in current `src/farmbench` source during this session.
-- **committed-artifact** - a checked-in artifact or lat.md statement: dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - **none** in this audit.
-- **historical** - prior audit notes, used only as leads after current-source analysis.
+| ID | Severity | Summary |
+|---|---|---|
+| F-01 | High | Registered layer program is economically dominated by the unregistered baseline (all multipliers ≤ 1, no upside) |
+| F-02 | High | Forced molt is net-negative and never resets physiological lay age |
+| F-03 | High | Broiler grow-out has negative margin at catalog prices even at optimal slaughter |
+| F-04 | Medium | `manage_poultry` `status` reports `layMultiplier` without the clock, overstating production |
+| F-05 | Medium | `create_housing` charges no capital cost and `housingCostCentsPerHeadDay` has no live caller |
+| F-06 | Medium | After `buy_livestock`, every sale needs a movement certificate the poultry flow never discloses until rejection |
+| F-07 | Low | `set_eggs` `expectedPlacementDays` ignores the 126-day rearing window |
+| F-08 | Low | Poultry species chores (`collect_eggs`) are unusable on an unregistered flock; only `manage_livestock collect` works |
 
-## Scope guardrails applied
+## Scope guardrails honoured
 
-The owner's home life and succession planning were not audited. Cow/honey/orchard/greenhouse/machinery tech trees were read only where a poultry action depends on them (feed purchase, housing, predator control, death disposal, ledger). Owner fatigue appears only as an operational capacity note. `plans/` and `deferred/` were not read.
+Only poultry-relevant surfaces were audited; cow, honey, orchard, greenhouse and
+large-machinery tech trees were touched only where a poultry action depends on
+them (feed purchase, housing capacity, predator control). No source, tests,
+catalogs, configuration or `lat.md/` files were modified by this audit.
+`prior/` and `probes/` were not touched (they do not exist in this folder).

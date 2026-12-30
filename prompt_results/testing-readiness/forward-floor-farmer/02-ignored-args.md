@@ -1,27 +1,52 @@
-# 02 - Ignored args
+# Ignored args
 
-## Intent (docs)
+## Scope
 
-- `lat.md/tool-domains.md#Ignored argument policy`: every declared tool argument is honoured
-  by its handler, echoed in the result, or rejected - no argument may be silently ignored.
-- `lat.md/marketing-channels.md#Forward contracts and collections`: out-of-band values are
-  reported so the agent sees the engine applied its own term.
+Out-of-band values must appear in `ignoredArgs` with the engine-derived term applied.
 
-## Source truth
+## Relevant docs
 
-`src/farmbench/engine/marketing-contracts.ts#signForwardContract` returns
-`ignoredArgs` in its success data (lines 701-717) for:
+- `lat.md/tool-domains.md#Argument normalization` — snake_case/camelCase alias normalization at the invoke boundary.
+- `lat.md/tool-domains.md#Schema fallbacks#Ignored argument policy` — every declared argument is honoured, echoed, or rejected; no silent ignore.
+- `lat.md/events-markets.md#Contracts and futures` — caller prices are engine-set.
 
-- `floorPriceCentsPerUnit`/`floor` when a min-price floor was clamped (lines 589-591);
-- `basisCentsPerUnit`/`basis` when a basis was clamped (lines 596-598).
+## Source anchors
 
-`src/farmbench/tools/registry/markets.ts#sign_marketing_contract` (lines 632-657) merges
-those with caller floor/basis keys that the selected contract type does not consume, and
-returns the union once. `basePriceCentsPerUnit` is not a caller argument: the handler
-passes the catalog crop base price (line 600), so there is no silent caller drop there.
+- `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (lines 600-641, 800-810) — builds `ignoredArgs` for clamped floor/basis and echoes `appliedFloorCentsPerUnit` / `appliedBasisCentsPerUnit`.
+- `src/farmbench/tools/registry/markets.ts#sign_marketing_contract` (lines 1055-1085) — merges engine `ignoredArgs` with unconsumed floor/basis keys for the chosen contract type.
+- `src/farmbench/runner/dispatcher.ts#invokeTool` (line 961) — passes the handler's result through; `assertSourceDerivedArgs` (line 160) additionally echoes any rejected sale-price keys (it does not cover floor/basis, which the handler/wrapper handle).
 
-## Assessment
+## Observed behaviour (seed 1)
 
-Pass for the prompt's forged terms: an out-of-band floor or basis is both clamped and
-reported, with the engine term in the contract data (`appliedFloorCentsPerUnit` /
-`appliedBasisCentsPerUnit`). A caller cannot get a clamp without a disclosure.
+### Clamped in-band-consumed args
+
+- `min_price`, floor `999999` → `ignoredArgs: ['floorPriceCentsPerUnit', 'floor']`, applied floor `529`.
+- `basis`, basis `9999` → `ignoredArgs: ['basisCentsPerUnit', 'basis']`, applied basis `50`.
+- `basis`, basis `-9999` → `ignoredArgs: ['basisCentsPerUnit', 'basis']`, applied basis `-50`.
+
+### Keys not consumed by the chosen type
+
+- `forward` + `floorPriceCentsPerUnit: 999999` + `basisCentsPerUnit: 9999` → `OK`, `priceCentsPerUnit: 481`, `ignoredArgs: ['floorPriceCentsPerUnit', 'basisCentsPerUnit']`.
+- `hta` + forged floor/basis → `OK`, `priceCentsPerUnit: 460`, `ignoredArgs: ['floorPriceCentsPerUnit', 'basisCentsPerUnit']`.
+- `deferred_pay` + forged floor/basis → `OK`, `priceCentsPerUnit: 460`, `ignoredArgs: ['floorPriceCentsPerUnit', 'basisCentsPerUnit']`.
+
+### In-band consumed args
+
+- `min_price`, floor `486` → no `ignoredArgs`, applied `486`.
+- `basis`, basis `12` → no `ignoredArgs`, applied `12`.
+
+The response pairs the discarded keys with the applied term through `appliedFloorCentsPerUnit` / `appliedBasisCentsPerUnit` and the stored `priceCentsPerUnit` / `basisCentsPerUnit`.
+
+## Rejection codes
+
+- None. All of the calls above returned `OK` and recorded the ignored keys rather than rejecting the call.
+
+## Score effects
+
+- None from the ignored keys themselves: only the clamped/engine term is stored and used. Signing a min-price contract still charges the fee for its clamped floor (see [01-term-band-clamp.md](01-term-band-clamp.md)).
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **PASS** via the public tool. Note (low severity): the echo for keys unused by a non-min_price/non-basis contract is added in the `sign_marketing_contract` wrapper, not in `signForwardContract`; a direct engine caller would not see it. See [findings-and-fixes.md](findings-and-fixes.md) F4.
+

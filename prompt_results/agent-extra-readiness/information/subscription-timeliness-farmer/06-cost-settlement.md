@@ -1,26 +1,70 @@
-# Stage 6 — Cost settlement
+# 06 — Cost settlement
 
-**Question:** is the visit cost a real cash debit and not merely displayed? Is the subscription fee settled?
+Question: is the visit cost a real cash debit and not merely displayed?
 
-## Documented contract
+## Contract
 
-`lat.md/information-programs.md#Sensors and subscriptions`: subscriptions are "prepaid for 365 days"; `advisedVisitCostCents` "waives a covered source's fee". `lat.md/finance.md` / `lat.md/finance-night.md`: ledger postings debit an expense and credit cash; cash is recomputed from the ledger.
+`lat.md/information-programs.md#Sensors and subscriptions` says
+`[[src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents]]` waives a
+covered source's fee; the subscription itself is prepaid cash plus setup time.
+`lat.md/finance.md` documents the balanced double-entry ledger.
 
-## Traced live chain
+## What the source does
 
-- **Visit cost (real debit):** `src/farmbench/tools/registry/info-advice.ts#get_advice` computes `visitCostCents = advisedVisitCostCents(source.id, source.costCents, records, current)` (446–451) and, when >0, posts `postLedgerEntry` with `professional_fees` debit / `cash` credit (628–647). It then recomputes `finance.cashCents = accountBalanceCents(ledger, 'cash')` (683–693). The result also reports `costCents`, `publishedCostCents`, `subscriptionWaiver` (736–738). So the fee is a real cash debit; a covered source posts nothing (waiver is genuinely free, not just relabelled). The `sources` list also computes `coveredBySubscription` from the same helper (372–377).
-- **Scouting visit cost:** `info-economy.ts#scout_field_visit` charges `payCash(state, costCents, 'Scouting visit: ...')` (line 759) — real cash debit; subscription reduces noise, not this fee.
-- **Subscription purchase:** `src/farmbench/tools/registry/info-economy.ts#subscribe` calls `payCash(state, offer.costCents, 'Information subscription: ...')` (lines 554–558). `src/farmbench/tools/registry/info-common.ts#payCash` (lines 55–82) posts a `professional_fees` debit / `cash` credit and recomputes `finance.cashCents`. The handler then persists `subscriptionRecords` and the `subscriptions` id list (561–567). Guards: insufficient cash → `INSUFFICIENT_FUNDS` (535–545); duplicate → `ALREADY_ACTIVE` (515–527).
+- In `get_advice` (`src/farmbench/tools/registry/info-advice.ts`):
+  - `visitCostCents = advisedVisitCostCents(source.id, source.costCents, info.subscriptionRecords, current)` (`info-advice.ts:478`).
+  - If `visitCostCents > 0` and cash is short, returns `INSUFFICIENT_FUNDS`
+    with `enablingTool: 'borrow_operating_line'` (`info-advice.ts:522`).
+  - If `visitCostCents > 0`, posts a balanced ledger entry:
+    `professional_fees` debit / `cash` credit (`info-advice.ts:681–698`) and
+    then refreshes `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
+  - A zero-cost read is not blocked by negative cash.
+- `subscribe` (`info-economy.ts:631–661`) calls `payCash(state, offer.costCents,
+  'Information subscription: <id>')` and `addOwnerHours(..., setupOwnerHours)`.
 
-## What works
+## Runtime probe (seed 1)
 
-Both the per-visit fee and the subscription fee are genuine cash debits through the double-entry ledger; cash is recomputed from `accountBalanceCents`, not trusted from a displayed number. The waiver produces a real zero-cost call. `src/farmbench/engine/state/invariants-community.ts#assertSubscriptions` (lines 300–341) re-checks cost/multiplier/lag/coverage against the catalog at validation time, so a caller cannot forge a cheaper subscription.
+`probes/probe-subscription-loop.seed1.out`:
 
-## What is broken / missing
+- `subscribe market_news`: cash `10,000,000 → 9,976,000`
+  (`cashDeltaCents: -24000`), NAV `-24,000`.
+- Uncovered `crop_consultant` yield visit: `costCents: 15000`,
+  `subscriptionWaiver: false`, cash delta `-15000`, and the ledger contains
+  the posting `memo: 'Advice visit: crop_consultant'` with
+  `professional_fees` debit `15000` / `cash` credit `15000`.
+- Covered `crop_consultant` visit after `agronomy_service`: `costCents: 0`,
+  `publishedCostCents: 15000`, `subscriptionWaiver: true`, cash delta `0`.
 
-- **F3 (LOW): prepaid treatment.** `payCash`'s default account is `professional_fees` (an expense, `src/farmbench/engine/ledger.ts` line 117), so a 365-day prepaid subscription is expensed in full on day 1. `prepaid_expenses` exists as an asset account (`ledger.ts` line 69) and is included in NAV (`src/farmbench/engine/scoring.ts` line 813) and used for other prepaids (`input-market.ts`, `machinery-system.ts`, `supply-shocks.ts`), but subscriptions skip it. A mid-year snapshot therefore understates NAV by the unexpired term's value and front-loads the profit hit, contradicting the "prepaid for 365 days" documentation. This is an accounting-fidelity defect, not a broken cash debit.
-- **F5 (INFO): vacuous waiver** for `advisory_desk` — its covered sources `farm_lender` and `equipment_dealer` already cost 0 (`info-network.ts` lines 93–111), so its advertised "waives visit fees" benefit is 0.
+`probes/probe-subscription-variants.seed1.out`:
 
-## How to fix
+- `weather_premium` purchase `18,000c`; the `paid_weather_service` visit cannot
+  be priced at all because the weather advice call is rejected (F-01).
+- `advisory_desk` covers `farm_lender` and `equipment_dealer`, both
+  `costCents: 0` without any subscription, so the waiver saves nothing (F-05).
 
-In `info-economy.ts#subscribe`, post the debit to `prepaid_expenses` and add a nightly amortization step in `src/farmbench/engine/finance-system.ts` keyed by `subscriptionRecords` (inclusive `expiresYearIndex`/`expiresDay`, prorated over `durationDays`) crediting `prepaid_expenses` and debiting `professional_fees`; keep a once-only marker per subscription id. Alternatively, document the immediate-expense treatment explicitly in `information-programs.md#Sensors and subscriptions`. For F5, reword the `advisory_desk` description or change its covered set.
+## Pricing observations (not defects)
+
+The fee waiver only pays back with repeated visits:
+
+| Offer | Cost | Waived fee | Break-even visits |
+|---|---|---|---|
+| `market_news` | 24,000c | `market_analyst` 50,000c | 1 |
+| `agronomy_service` | 42,000c | `crop_consultant` 15,000c | 3 |
+| `weather_premium` | 18,000c | `paid_weather_service` 2,000c | 9 (and blocked by F-01) |
+| `advisory_desk` | 60,000c | `farm_lender` 0c, `equipment_dealer` 0c | never (F-05) |
+
+## Verdict
+
+**Works.** Visit fees are a real ledger cash debit settled through
+`professional_fees`/`cash`, and the subscription waiver is state-derived and
+observable (`cashDeltaCents: -15000 → 0`). The defects are the vacuous
+`advisory_desk` waiver (F-05) and the unreachable weather advice path (F-01).
+
+## Evidence class
+
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `info-advice.ts:478,522,681–698`,
+  `info-economy.ts:631–661`, `info-subscriptions.ts#advisedVisitCostCents`.
+- `runtime-probed` — `probes/probe-subscription-loop.seed1.ts`,
+  `probes/probe-subscription-variants.seed1.ts` (seed 1).
+

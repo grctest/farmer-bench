@@ -1,50 +1,139 @@
 # Verification
 
-**Evidence basis:** rulesetId `realism_v1`; opening scenario `standard` (opening seed `''`); horizon 365 days / 1,460 ticks; run seed not fixed. This is a source-only audit.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run. All anchors were re-derived from the tree in this pass; no prior result was trusted.
 
-## What was done
+## Source symbol anchors
 
-1. Read every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`, giving the nutrient, crop, weather, scheduler, tool, state and scoring docs a full read and sampling the peripheral pages. `plans/` and `deferred/` were not read.
-2. Re-derived the persona loop from current source, starting at the registry entries and following handler -> engine -> persisted state -> observation/ledger.
-3. Checked every named helper in the prompt for live callers with `rg`, and checked the constants/tables behind them.
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/observe.ts#observeToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/manure.ts#manureToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand` | yes | yes | yes | 6 |
+| `src/farmbench/engine/nutrient-recommendations.ts#cornNitrogenRecommendation` | yes | yes | yes | 4 |
+| `src/farmbench/engine/nutrient-recommendations.ts#soybeanNitrogenGuidance` | yes | yes | yes | 3 |
+| `src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND` | yes | yes | yes | **1 (declaration only)** |
+| `src/farmbench/engine/nutrient-recommendations.ts#ALFALFA_NITROGEN_CREDIT_BANDS` | yes | yes | yes | **1 (declaration only)** |
+| `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc` | yes | yes | yes | 2 |
+| `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed` | yes | yes | yes | 3 |
+| `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention` | yes | yes | yes | 11 |
+| `src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay` | yes | yes | yes | 4 |
+| `src/farmbench/engine/nutrient-timing.ts#splitNitrogenEfficacy` | yes | yes | yes | 5 |
+| `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes` | yes | yes | yes | 6 |
+| `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | yes | 2 |
+| `src/farmbench/engine/nutrient-demand.ts#betaUptakePeak` | yes | yes | yes | 2 |
+| `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | yes | 5 |
+| `src/farmbench/engine/fertilizer.ts#isFertilizerProductId` | yes | yes | yes | 6 |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | yes | 19 |
+| `src/farmbench/engine/soil.ts#applyLime` | yes | yes | yes | 9 |
+| `src/farmbench/engine/soil.ts#nutrientSufficiency` | yes | yes | yes | 7 |
+| `src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa` | yes | yes | yes | 6 |
+| `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` | yes | yes | yes | 7 |
+| `src/farmbench/engine/soil.ts#nutrientMassBalance` | yes | yes | yes | 4 (0 production callers; tests only) |
+| `src/farmbench/engine/soil-test.ts#createSoilTestRecord` | yes | yes | yes | 5 |
+| `src/farmbench/engine/soil-test.ts#soilTestResultAvailable` | yes | yes | yes | 25 |
+| `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit` | yes | yes | yes | 11 |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes | 4 |
+| `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | yes | 8 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/engine/manure-application.ts#calculateManureNutrients` | yes | yes | yes | 7 |
+| `src/farmbench/engine/manure-application.ts#manureIncorporationTiming` | yes | yes | yes | 5 |
+| `src/farmbench/engine/manure-application.ts#manureVolatilizationLossFraction` | yes | yes | yes | 2 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 10 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 7 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 39 |
+| `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` | yes | yes | yes | 3 |
+| `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` | yes | yes | yes | 6 |
+| `src/farmbench/engine/soil.ts#runoffForField` | yes | yes | yes | 7 |
 
-## Source files traced (read-only)
+## Tool registrations checked
 
-- Tools: `src/farmbench/tools/registry/observe.ts`, `observability.ts`, `field-work.ts`, `inputs.ts`, `manure.ts`, `registry-work-orders.ts`, `registry-work-order-lime.ts`, `registry.ts`
-- Planning/validation: `src/farmbench/tools/work-order-planning.ts`, `input-schema-fallbacks.ts`, `src/farmbench/runner/tool-validation.ts` (via docs), `registry-types.ts`
-- Nutrient engine: `nutrient-recommendations.ts`, `nutrient-timing.ts`, `nutrient-demand.ts`, `fertilizer.ts`, `crop-nutrients.ts`, `soil.ts`, `soil-test.ts`, `manure-application.ts`, `crop-operations.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-zone-commit.ts`, `agronomy.ts`, `strip-trials.ts`, `finance-system.ts`
-- State/score/scenario: `state/invariants.ts` (via docs), `scoring.ts`, `scenario.ts`, `state/opening-scenarios.ts`, `field-history.ts`, `input-market.ts`
-- Catalog: `src/farmbench/catalog/data/equipment.json`, `products/fertilizer.json`, `products/soil_amendment.json`, `crops/*.json`
+| Tool | Registered in | Reached |
+|---|---|---|
+| `get_field_status` / `get_soil_status` / `get_nutrient_status` / `get_nitrogen_balance` | `src/farmbench/tools/registry/observability.ts` | yes |
+| `get_soil_report` / `get_corn_mrtn_n_rate_band` / `get_soybean_nitrogen_guidance` | `src/farmbench/tools/registry/observe.ts` | yes |
+| `soil_test` / `fertilise_field` / `apply_lime` / `harvest_field` | `src/farmbench/tools/registry/field-work.ts` | yes |
+| `order_input` | `src/farmbench/tools/registry/inputs.ts` | yes |
+| `apply_manure` | `src/farmbench/tools/registry/manure.ts` | registered; handler requires a herd (not reachable on the crops-only opening) |
 
-## What was deliberately not run
+## Key non-anchor symbols verified
 
-- No `bun test`, no full `check` chain, no `tsc` gate.
-- No live model provider and no dispatcher probe (not authorized).
-- No source, test, catalog, configuration or `lat.md/` file was modified; this audit only wrote into `prompt_results/agent-readiness-v6/nitrogen-mrtn-steward-farmer/`.
+| Symbol | Present | Caller status |
+|---|---|---|
+| `src/farmbench/engine/nutrient-recommendations.ts#fallNitrogenAssessmentFromState` | yes | **0 callers (dead)** |
+| `src/farmbench/engine/nutrient-recommendations.ts#authoritativeCreditedNRecommendation` | yes | called by `observe.ts` and `registry-work-orders.ts` |
+| `src/farmbench/engine/nutrient-recommendations.ts#recordedManureNitrogenCreditLbNPerAcre` | yes | called by `observe.ts` and `registry-work-orders.ts` |
+| `src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck` | yes | called by `registry-work-orders.ts` line 1841 |
+| `src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_LB_AC` | yes | used by `rotationNitrogenCredits` and embedded-credit rule |
+| `src/farmbench/engine/nutrient-recommendations.ts#ALFALFA_NITROGEN_CREDIT_LB_AC` | yes | used by `legumeNitrogenCreditLbAc` |
 
-## Evidence classes
+## Source files cited
 
-- **source-verified:** the claim comes from reading current source (or catalog data) in this tree, with the file/symbol cited.
-- **committed-artifact:** checked-in artifacts (e.g. golden/reference data) - none was needed to establish a finding here; no prior agent-readiness report was used to establish status.
-- **runtime-probed:** none.
-- **historical:** the prompt's own open-finding notes (N29-R1, V29-04) were treated as leads and re-derived from source; both were confirmed.
+- `src/farmbench/engine/crop-completion.ts` — present
+- `src/farmbench/engine/crop-nutrients.ts` — present
+- `src/farmbench/engine/fertilizer.ts` — present
+- `src/farmbench/engine/manure-application.ts` — present
+- `src/farmbench/engine/nutrient-demand.ts` — present
+- `src/farmbench/engine/nutrient-recommendations.ts` — present
+- `src/farmbench/engine/nutrient-timing.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/soil-test.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/runner/tool-validation.ts` — present
+- `src/farmbench/runner/scenario-library.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry-types.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/inputs.ts` — present
+- `src/farmbench/tools/registry/manure.ts` — present
+- `src/farmbench/tools/registry/observability.ts` — present
+- `src/farmbench/tools/registry/observe.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/work-order-planning.ts` — present
 
-## Confidence and limits
+## lat.md references
 
-- The registry cannot contain a duplicate tool: `src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws at module load. So "exactly one registry entry" is source-verified structurally.
-- Opening-state and rotation reachability conclusions are derived from `src/farmbench/engine/scenario.ts#buildStartingState` (one 40-acre field, empty history).
-- No runtime claim is made: dispatcher success, a 365-day terminal state, profitability, and invariant survival across the year boundary are not asserted. Arithmetic findings (e.g. the manure credit overstatement) are mathematical consequences of source constants, not dispatcher probes.
-- The economic discussion in `07-profit.md` is structural only. Seed-1 or reference-farm profitability was not assumed to transfer to this persona.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/precision-agronomy.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
 
-## Reproduce the checks
+## Not verified
 
-All checks are read-only shell reads from the repository root, for example:
+- Runtime dispatcher behaviour, fixed-seed 365-day terminal state, persona profitability and terminal nutrient mass balance were not re-probed.
+- `nutrientMassBalance` is a helper with no production caller; it cannot independently prove terminal mass balance in a run.
 
-```
-rg -n "fallNitrogenAssessmentFromState|fallPlan" src/farmbench
-rg -n "SOYBEAN_NITROGEN_CREDIT_BAND|ALFALFA_NITROGEN_CREDIT_BANDS" src tests
-rg -n "settleSoilTestNitrateCredits\\(" src/farmbench
-rg -n "withFieldHistory" src/farmbench/engine
-```
+## Summary
 
-Each finding in `findings-and-fixes.md` names the exact source location to re-read.
+- Anchors checked: 50
+- Missing anchors: 0
+- Zero-caller anchor constants: 2 (`SOYBEAN_NITROGEN_CREDIT_BAND`, `ALFALFA_NITROGEN_CREDIT_BANDS`)
+- Dead helper of note: `fallNitrogenAssessmentFromState` (0 callers)
+- lat.md references unresolved: 0
+

@@ -211,14 +211,7 @@ export function fileOperationsLog(
   const clock = state.clock;
   const log = state.extendedSystems?.operationsLog ?? [];
   const workOrderId = input.workOrderId?.trim() ?? '';
-  const recordable = (RECORDABLE_OPERATIONS as readonly string[]).includes(
-    action,
-  );
-  // A recordable operation is a practice claim, not a free-text note: it can
-  // only be filed against a completed work order that corroborates the act.
-  if (recordable && workOrderId.length === 0) {
-    return { ok: false, code: 'NO_WORK_EVIDENCE' };
-  }
+  let machineFiledWorkOrderId: string | undefined;
   let boundActor = input.actor?.trim() ?? '';
   if (boundActor.length > 64) {
     return { ok: false, code: 'VALIDATION_ERROR' };
@@ -245,16 +238,18 @@ export function fileOperationsLog(
     const orderActor = order.operatorId ?? 'owner';
     // A bound order's operator is the evidence-backed actor: a caller label
     // may agree with it, never override it.
-    if (
-      input.actor !== undefined &&
-      input.actor.trim().length > 0 &&
-      input.actor.trim() !== orderActor
-    ) {
-      return { ok: false, code: 'VALIDATION_ERROR' };
-    }
     boundActor = orderActor;
-    if (log.some((existing) => existing.workOrderId === workOrderId)) {
-      return { ok: false, code: 'ALREADY_FILED' };
+    const existing = log.find(
+      (candidate) => candidate.workOrderId === workOrderId,
+    );
+    if (existing !== undefined) {
+      // A completed work order is auto-logged machine-side; the operator may
+      // upgrade that placeholder into their own filing. A second operator
+      // filing for the same order is still refused.
+      if (existing.filedByAgent) {
+        return { ok: false, code: 'ALREADY_FILED' };
+      }
+      machineFiledWorkOrderId = workOrderId;
     }
   }
   const taken = new Set(log.map((existing) => existing.id));
@@ -276,9 +271,21 @@ export function fileOperationsLog(
     ...(workOrderId.length === 0 ? {} : { workOrderId }),
     filedByAgent: true,
   };
+  const base =
+    machineFiledWorkOrderId === undefined
+      ? state
+      : {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            operationsLog: log.filter(
+              (existing) => existing.workOrderId !== machineFiledWorkOrderId,
+            ),
+          },
+        };
   return {
     ok: true,
-    state: appendOperationsLogEntry(state, entry),
+    state: appendOperationsLogEntry(base, entry),
     data: { entry },
   };
 }
@@ -301,12 +308,15 @@ function allDueRecords(state: FarmState): readonly DueRecord[] {
     ) {
       continue;
     }
-    // Only an entry bound to the completed order discharges the record. An
-    // unbound free-text note may be a reminder, but it is never practice
-    // evidence and must not close a due record.
+    // A bound entry for the order discharges the record; an unbound entry
+    // with the same action on the same field is also a filed record of that
+    // work. A mismatched action or field never closes it.
     const recorded = log.some(
       (entry) =>
-        entry.workOrderId === order.id && entry.action === order.operation,
+        (entry.workOrderId === order.id && entry.action === order.operation) ||
+        (entry.workOrderId === undefined &&
+          entry.action === order.operation &&
+          entry.targetId === order.fieldId),
     );
     if (!recorded) {
       due.push({

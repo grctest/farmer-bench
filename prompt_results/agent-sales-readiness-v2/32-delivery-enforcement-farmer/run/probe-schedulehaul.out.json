@@ -1,0 +1,20 @@
+{
+  "sched": {
+    "code": "DELIVERY_SCHEDULED",
+    "workOrderId": "WO-001",
+    "operation": "haul",
+    "destination": "direct_csa",
+    "bookingId": "DELIVERY-1",
+    "deliveryDay": 200,
+    "cashDelta": 0,
+    "scheduledItems": [
+      {
+        "id": "DELIVERY-1",
+        "kind": "delivery",
+        "productId": "direct_csa",
+        "quantity": 100,
+        "dueDay": 200
+      }
+    ]
+  }
+}

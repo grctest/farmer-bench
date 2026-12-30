@@ -1,63 +1,98 @@
-# Stage 3 — Work windows
+# 03 — Work windows: do fit conditions gate the available window?
 
-Question: do fit conditions gate the available work window?
+**Stage question:** does `assessWorkWindow` close the spray, harvest and outdoor windows when
+the field is not trafficable, and does the agent see that verdict before booking?
+
+**Evidence classes:** `runtime-probed` (`probe-mud-trafficability.seed1.out` → `workWindows`),
+`source-verified` (`src/farmbench/engine/work-windows.ts`,
+`src/farmbench/tools/registry/work-windows.ts`, `src/farmbench/tools/work-window-gates.ts`,
+`src/farmbench/tools/registry-work-orders.ts`),
+`doc-verified` (`lat.md/weather.md#Work windows`).
+
+## The mechanics as written
+
+`assessWorkWindow(state, trafficable, options)` returns three verdicts — `spray`, `harvest`,
+`outdoor` — each with `{status, reasons, code, enablingTool}`
+(`work-windows.ts:189-302`).
+`spray` is closed by lightning, `sprayTrafficable` or smoke; `harvest` and `outdoor` are
+closed by lightning, `!trafficable` or smoke. The trafficability code is `TRAFFICABILITY`
+with enabling tool `install_tile`.
+
+`workWindowOperationForOrder` maps an operation string onto the three buckets
+(`work-windows.ts:331-339`): `spray` → spray,
+`harvest` → harvest, everything else (`till`, `plant`, `fertilize`, …) → outdoor.
+`workWindowGateForOrder` wraps `workWindowGate(state, bucket, trafficable)`.
+
+## Measured behaviour (seed 1, field F-001, work-window seam enabled)
+
+Frozen field (soil 0 °C, cached flag false), `manage_work_windows {action:'read', fieldId:'F-001'}`:
+
+| Verdict | Status | Code | Reasons |
+|---|---|---|---|
+| spray | `marginal` | `OK` | `smoke:42` |
+| harvest | `closed` | `TRAFFICABILITY` | trafficability, smoke:42 |
+| outdoor | `closed` | `TRAFFICABILITY` | trafficability, smoke:42 |
+
+Same result through a direct `assessWorkWindow(state, false)` call: harvest and outdoor
+close, **spray stays `OK`**. `operationMapping` confirms till/plant/fertilize → `outdoor`,
+spray → `spray`, harvest → `harvest`.
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/work-windows.ts#assessWorkWindow`
-  (`work-windows.ts:189-297`) combines smoke, lightning and field trafficability into
-  spray/harvest/outdoor verdicts with canonical codes `LIGHTNING_WINDOW`,
-  `SMOKE_RESTRICTED`, `TRAFFICABILITY`, `OK`, and an enabling tool per verdict.
-  `workWindowGate` (`:304-329`) returns the code, enabling tool, cached day and restart
-  delay.
-- **source-verified** the smoke/lightning flags are cached for the upcoming day by the
-  Night pass (`advanceWorkWindowNight`, `:148-186`), enabled by default through the
-  climate system (`weather.ts:1342-1347`), and a wildfire-smoke event raises the cached
-  index (`work-windows.ts:166-178`).
-- **source-verified** `workWindowOperationForOrder` (`:331-338`) now maps every operation:
-  `spray` → spray, `harvest` → harvest, everything else → `outdoor`. The previous audit's
-  claim that only spray/harvest map is therefore stale.
-- **source-verified** `createOperationWorkOrder` consults the verdict for every operation
-  using *live* soil truth (`isTrafficable(field.soil) || trafficOverride`,
-  `src/farmbench/tools/registry-work-orders.ts:1058-1074`), and the spray/harvest tools
-  consult it at booking (`src/farmbench/tools/registry/field-work.ts:385, 683`).
+- Harvest and outdoor verdicts close the moment `trafficable` is false and return
+  `TRAFFICABILITY` with `enablingTool: install_tile`.
+- The map from operation name to window bucket now covers every operation (outdoor default),
+  so a `till`/`fertilize` gate cannot bypass the window.
+- `createOperationWorkOrder` consults `workWindowGateForOrder(state, operation,
+  isTrafficable(field.soil) || trafficOverride)` against fresh soil truth
+  (`registry-work-orders.ts:1097-1107`).
+- `spray_field` has a separate `workWindowBlock` gate that passes `sprayTrafficable` explicitly
+  (`tools/work-window-gates.ts:28-36`,
+  `registry/field-work.ts:363`).
 
-## Gaps
+## What is broken
 
-- **source-verified** the verdict is never enforced on initial dispatch or while an order
-  is active. `runScheduler` calls `workWindowGateForDispatch` only on the two resume paths
-  (`src/farmbench/engine/scheduler/index.ts:1821, 1923`); the active loop (`:969-1002`) and
-  the queued loop (`:1247-1253`) check only `field.trafficable`. A spray booked in the
-  morning can therefore keep working through a lightning window, and a queued order can
-  start in one.
-- **source-verified** the `outdoor` class is trafficability-gated (`work-windows.ts:228-234,
-  278-295`), and `WORK_ORDER_OPERATIONS` includes non-soil operations (`haul`,
-  `transport_machine`, `construct`, `unload_grain`, `verify_field`, `milking`,
-  `store_grain`, `draw_grain`; `scheduler/work-orders.ts:71-101`). On frozen ground
-  `createOperationWorkOrder` therefore refuses to book them (e.g. hauling grain or building
-  a structure in winter) unless the caller passes `trafficOverride`, which then prices a
-  mud/frozen wear uplift on a pass that never contacts soil.
-- **source-verified** the spray verdict ignores trafficability in most readouts because
-  callers pass the flag positionally but not as `sprayTrafficable`, which defaults to
-  `true` (`work-windows.ts:200`): `observe-views.ts:2254, 2387, 3720`,
-  `observability.ts:2395, 2831`, `registry/work-windows.ts` `read`. The `spray_field`
-  booking passes it correctly (`field-work.ts:196-205`), so the readout and the gate
-  disagree.
-- **source-verified** a `TRAFFICABILITY` verdict always names `install_tile` as the
-  enabling tool (`work-windows.ts:249, 274, 292`), even when the cause is frozen ground,
-  where drainage cannot help.
-- **source-verified** several order creators bypass the verdict entirely: `fertilise_field`
-  and `start_work_order operation=fertilize` (`registry-work-orders.ts:1358`,
-  `registry/scheduler.ts:369-371`), `apply_lime`, `terminate_crop`, `irrigate_field` and
-  `winterise_irrigation` never call `assessWorkWindow`/`workWindowGateForOrder`.
+### The spray verdict ignores its `trafficable` argument
 
-## Fix
+`work-windows.ts:200`:
 
-- `src/farmbench/engine/scheduler/index.ts`: call `workWindowGateForDispatch` in the
-  active and queued loops too (pause/hold on a closed verdict with its enabling tool).
-- `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`: map operations that
-  do not contact soil (`construct`, `haul`, `transport_machine`, `unload_grain`,
-  `verify_field`, `milking`, `store_grain`, `draw_grain`) to a verdict class that skips the
-  trafficability leg.
-- Pass `{ sprayTrafficable: trafficable }` at every `assessWorkWindow` readout, and choose
-  the enabling tool from `soilTrafficabilityReason` (`advance_one_day` when frozen).
+```ts
+const sprayTrafficable = resolvedOptions.sprayTrafficable ?? true;
+```
+
+The `trafficable` positional argument is never used for spray. Consequences, all
+`runtime-probed`/`source-verified`:
+
+1. `manage_work_windows read` calls `assessWorkWindow(state, field?.trafficable ?? true)`
+   with no options (`registry/work-windows.ts:48`)
+   → returns spray **open** on a frozen field.
+2. `get_field_microclimate` and `get_observation`'s weather block do the same
+   (`observe-views.ts:3231`) → the agent's
+   consolidated weather view says spray is fit when the ground is frozen.
+3. `createOperationWorkOrder` calls `workWindowGateForOrder` with no options, so the generic
+   window gate does not close a `spray` operation on trafficability. In practice `spray_field`
+   still refuses via `workWindowBlock`, but the two authorities disagree.
+4. `lat.md/weather.md#Work windows` states "Spray, harvest and outdoor verdicts all respect
+   trafficability" — not true for the top-level `spray` verdict.
+
+### Missing: no warning when the work-window seam is off
+
+`enableWorkWindows` is opt-in; a fresh run has `extendedSystems.workWindow` undefined, so
+smoke/lightning are always neutral. Trafficability still closes harvest/outdoor through the
+positional argument. An agent that never calls `manage_work_windows enable` gets a
+half-populated window (trafficability only).
+
+## Fixes
+
+1. In `assessWorkWindow`, derive the default from the positional argument:
+   ```ts
+   const sprayTrafficable =
+     resolvedOptions.sprayTrafficable ?? trafficable;
+   ```
+   and make the same default for the smoke/lightning `assessWorkWindow` callers.
+2. Add `assessWorkWindow` test: `assessWorkWindow(state, false).spray.code === 'TRAFFICABILITY'`
+   and `manage_work_windows read` reports `spray.status === 'closed'` on a frozen field.
+3. Enable the work-window seam by default in `createRun` and document `manage_work_windows`
+   as a read (not an opt-in).
+
+**Evidence class:** `runtime-probed` + `source-verified` + `doc-verified`.

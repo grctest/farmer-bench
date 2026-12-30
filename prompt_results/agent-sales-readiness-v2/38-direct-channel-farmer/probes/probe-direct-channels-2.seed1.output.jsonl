@@ -1,0 +1,8 @@
+{"label":"caller_price_only","code":"OK","priceCentsPerUnit":511,"ignoredArgs":["priceCentsPerUnit"],"basePriceCentsPerUnit":460,"standing":50}
+{"label":"sale_with_booking","code":"OK","standing":50,"nextStanding":52,"price":511}
+{"label":"standing_after_booked_sale","buyerStanding":52,"effectivePremiumPct":11.440000000000001,"remainingCapacity":540}
+{"label":"next_sale_after_standing_52","code":"OK","standing":52,"nextStanding":54,"price":513,"base":460}
+{"label":"capacity_read_next_day_crop_filtered","soldToday":0,"remainingCapacity":600}
+{"label":"capacity_read_next_day_unfiltered","soldToday":0,"remainingCapacity":600}
+{"label":"labour_insufficient_cash","code":"VALIDATION_ERROR","data":{"tool":"sell_direct","reason":"INVARIANT_VIOLATION","message":"ledger cash must equal the finance cash balance"}}
+{"label":"labour_insufficient_cash_unchanged","cash":1000,"inventory":[{"id":"L-001","qty":1000},{"id":"L-002","qty":2000},{"id":"L-003","qty":1000},{"id":"L-004","qty":1},{"id":"L-L1","qty":1000}]}

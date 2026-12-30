@@ -1,241 +1,232 @@
 # Findings and fixes — sorghum
 
-Severity per the shared consequence contract: **Critical** (state corruption, harness crash, money mint,
-core-loop blocker), **High** (major missing consequence, exploitable bypass, material compliance or
-valuation failure), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
-(localized schema/document/helper drift). All findings are source-derived; none was runtime-probed.
+Re-derived on 2026-12-29 from the current tree for `prompts/consequences/crops/06-sorghum.md`.
+Method: static source verification. Evidence class `source-verified` / `source-derived`
+only — runtime behaviour was not re-probed.
+
+## Severity-ranked findings
+
+### F-01 — High — The default zoned sorghum path never consumes the explicit Ky drought curve
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/agronomy.ts#qualityForZone` (`:2205`, `waterQuality:
+  zoneWfps === undefined ? 1 : waterloggingStressFactor(zoneWfps)` at ~`2340`) vs the
+  whole-field channel at `agronomy.ts:1979` (`etWaterQualityFactor`);
+  `src/farmbench/engine/crop-zones.ts#plantZone` (`:503`); `crop-zone-commit.ts` plant
+  branch (`:1115`); default opening attaches zones unconditionally
+  (`src/farmbench/engine/scenario.ts` ~`463`/`741`).
+- **Observed:** `WATER_STRESS_KY.sorghum.overall = 0.65` is mapped by
+  `waterStressCropIdFor`/`waterStressStageFor` and consumed by `etDeficitYieldFactor`
+  only in the whole-field agronomy tick. The zoned daily-quality callback passes
+  `waterloggingStressFactor` for `waterQuality` and never computes an ET deficit, so a
+  zoned sorghum stand (the default opening) receives **zero** drought response from the
+  explicit 0.65 curve and never persists `waterStressKyStage`/`etDeficitFactor`. By the
+  same route `plantZone` uses the legacy `plantingDateYieldFactor` and skips both the
+  calibrated late-planting tiers and the `void_uninsured` ×0.7 factor (whole-field
+  `applyPlantCompletion`, `crop-completion.ts:841–872`). The corn comparison would also
+  read 1.0 vs 1.0 on zoned fields, so the drought-hedge thesis is not testable on the
+  default path.
+- **Fix:** extract the water-stress computation into one helper used by both paths — in
+  `qualityForZone`, call `etWaterQualityFactor` with the zone stand's crop/stage, zone
+  soil, local ET and zone WFPS, and stamp `waterStressKyStage`/`etDeficitFactor` onto
+  zone telemetry. In `plantZone`/`crop-zone-commit`, use
+  `calibratedPlantingCropForCrop` + `calibratedPlantingYieldFactor` +
+  `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR` exactly as `applyPlantCompletion`
+  does. Emit the same `crop:water_stress` alert for zone stands.
+- **Paired regressions:**
+  - **Negative:** plant sorghum in the default zoned opening, force an ET denominator
+    deficit (ETa/ETm = 0.7); assert the zone stand's `etDeficitFactor ≈ 0.805`, the zone
+    `qualityHistory[].waterQuality` reflects that factor, and `get_field_status` reports
+    `waterStressKy: 0.65` (flatter than corn 1.3/1.5). Also assert a Jul 5 zoned
+    planting carries `void_uninsured` and a lower `plantingFitness` than a May 25 one.
+  - **Positive:** same deficit on a fallow/irrigated comparison; assert water-quality
+    factor returns 1 and no `crop:water_stress` alert fires.
+
+### F-02 — High — Sorghum elevator drying fee and scale-shrink bands are `null`
+
+- **Evidence class:** source-verified + committed-artifact.
+- **Where:** `src/farmbench/catalog/data/grain-handling.json` sorghum profile (`:116`),
+  consumed by `src/farmbench/engine/market-sale-paths.ts#wetLotSettlementAdjustment`
+  (`:495`, `hasRate` guard `:531–536`) via `tools/registry/logistics.ts#settle_elevator`
+  (`:1793`), `tools/registry/markets-tool-sell-spot.ts` (`:550–572`),
+  `tools/registry/market-channels.ts` (`:1488`). Quotation divergence in
+  `tools/registry/logistics.ts#rankHaulDestinations` (`:482`, 8 ¢/bu/pt fallback
+  `:513–517`).
+- **Observed:** Sorghum carries `elevator_drying_fee_cents_per_bu_per_point: null` and
+  `elevator_shrink_pct_per_moisture_point: null` while corn carries 4–8 ¢/bu/pt and
+  1.3–1.4 %/pt. `wetLotSettlementAdjustment` returns `{dryingFeeStatus:'unavailable',
+  dryingFeeCents:0, shrinkQuantityBu:0, paidQuantityBu:quantity}` for a 14–18 % sorghum
+  lot, so the only moisture cost is the flat `high moisture` 12 % grade haircut. This
+  contradicts the crop's `storage_sensitive` flag and 13.5 % safe-storage ceiling and
+  means `rankHaulDestinations` advertises a fee the settlement never charges.
+- **Fix:** populate both sorghum fields in `grain-handling.json` with published bands
+  (e.g. fee `{min:4,max:8}`, shrink `{min:1.2,max:1.4}`). No engine change is needed —
+  every outlet already reads these through `wetLotSettlementAdjustment` and
+  `elevatorScaleShrink`; the matrix/settlement divergence closes automatically.
+- **Paired regressions:**
+  - **Negative:** harvest sorghum at ~20 % moisture and settle at the elevator; assert
+    `dryingFeeStatus:'charged'`, `dryingFeeCents > 0`, `paidQuantityBu < grossQuantityBu`,
+    and cash increases by net once.
+  - **Positive:** dry the same lot on farm to ≤13.5 %; assert settlement reports
+    `dryingFeeStatus:'not_required'`, full `paidQuantityBu`, `US No. 1`, and the already
+    paid `dryingFeePaidCents` is credited once.
+
+### F-03 — High — Sorghum has no replant trigger and no default target population
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/timing-curves.ts#REPLANT_TRIGGERS` (`:484`),
+  `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (`:2000`),
+  `src/farmbench/tools/registry/observability.ts#get_replant_advice` (`:2892`),
+  `src/farmbench/tools/registry-work-order-planting.ts` (`:1094–1113`).
+- **Observed:** `REPLANT_TRIGGERS` has corn, soybean, oats, barley, pumpkin, canola,
+  potato and sugar_beet but **not sorghum**. `hasReplantTriggerForCrop('sorghum')` is
+  false, so `cropWeatherStress` sets `replantRecommended = false`; the `crop:replant`
+  alert cannot fire and `get_replant_advice` returns `cropId:null`/`supported:false`.
+  Only flower crops get a default `targetPopulationPerAcre` (`flowerTargetPopulation`),
+  so a sorghum planting without an explicit target persists no `targetPlantsPerAcre` and
+  no `emergedPlantsPerAcre`. The catalog supplies 70,000 seeds/ac and 0.85 final stand
+  (59,500 plants/ac), enough to derive the trigger.
+- **Fix:** add a sorghum row to `REPLANT_TRIGGERS`
+  (`thresholdPlantsPerAcre: 35_700`, `targetPlantsPerAcre: 59_500`,
+  `deadlineDay: 170` — the published final planting day), and generalise the
+  `effectiveTargetPopulation` fallback in `registry-work-order-planting.ts` to
+  `seedPopulationForCrop(crop).finalStandSeedsPerAcre` for any crop with a published
+  band.
+- **Paired regressions:**
+  - **Negative:** plant sorghum with default args into a crusting seedbed producing
+    >40 % loss; assert `stand.targetPlantsPerAcre = 59_500`, `get_replant_advice` returns
+    `cropId:'sorghum'`, `replantRecommended:true`, and a `crop:replant` alert with
+    `enablingTool:'get_replant_advice'`.
+  - **Positive:** plant at 70,000 seeds/ac in a normal seedbed; assert emerged population
+    ≥ threshold and no replant alert.
+
+### F-04 — Medium — Sorghum has no pest/disease profile, so disease pressure is always zero
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/pests.ts#PEST_PROFILES` (`:339`),
+  `profileForCropState` (`:517`), `src/farmbench/engine/crop-zones.ts#cropWeatherStress`
+  (`~2070`), `src/farmbench/engine/crop-completion-harvest.ts` disease branch
+  (`:1260–1285`).
+- **Observed:** no `PEST_PROFILES` row lists `sorghum`, so `profileForCropState('sorghum')`
+  returns `undefined`. `cropWeatherStress` then sets `infectionPressure = 0` regardless of
+  leaf wetness, and the harvest disease branch (corn/corn_early/soybean, potato,
+  dry_bean/sunflower) never covers sorghum. The generic `fieldPestQuality` hash pressure
+  still nudges daily quality, but there is no weather/inoculum-driven disease state, no
+  disease grade, no `pestSettledValueFactor` and no scouting/treatment threshold profile.
+  Skipping scouting under high leaf wetness has no sorghum consequence.
+- **Fix:** add a non-provisional sorghum disease profile to `PEST_PROFILES` (e.g.
+  `sorghum_rust`/`sorghum_aphid`, `cropIds:['sorghum']`, leaf-wetness threshold,
+  susceptible stages) and generalise the harvest disease branch to any
+  `profileForCropState` disease profile rather than a hardcoded crop list.
+- **Paired regressions:**
+  - **Negative:** high leaf-wetness stretch with no scouting on sorghum; assert
+    `profileForCropState('sorghum')` returns a disease profile, `infectionPressure` rises,
+    and harvest grades `US No. 2` or worse with `pestValueFactor < 1`.
+  - **Positive:** timely `spray_field` (fungicide/insecticide guild) inside the window;
+    assert pressure is suppressed and the lot keeps `US No. 1`.
+
+### F-05 — Low — `severeMoisturePct` is a dead input in `settledLotPriceCents`
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+  (`:612`, `:670`); no caller passes it (`rg` shows the field only in this file).
+- **Observed:** the severe-moisture → `sample` rule reads `input.severeMoisturePct`, but
+  `lotQualityPricingInputs` and the outlet call sites never populate it. The live
+  severe-moisture refusal is the separate `elevatorMoistureDisposition` gate using
+  `elevator_severe_moisture_pct` (18 % for sorghum) at `sell_spot` (`:520`) and the grain
+  lot sale gate. This is defence-in-depth only; the gate itself works.
+- **Fix:** wire `severeMoisturePct` from the handling profile through
+  `lotQualityPricingInputs` and the outlet callers, or drop the field and rely on the
+  documented gate.
+- **Paired regressions:**
+  - **Negative:** a 20 % moisture sorghum lot presented to a non-gated outlet; assert it
+    prices `sample`/refused, not full price.
+  - **Positive:** an 18 % lot under the 18 % gate remains out of the sample band.
+
+### F-06 — Low — Sorghum test weight is clamped at 56, so `light test weight` is unreachable
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/crop-quality.ts#grainTestWeightBand` (`:2977–2983`).
+- **Observed:** for `cropId === 'sorghum'` the function always returns
+  `testWeightLbPerBu: published.max` (56) and `minTestWeightLbPerBu: published.min` (56),
+  independent of `cumulativeQuality`. `harvestGradeForCrop` can therefore never return
+  `light test weight`; a poor stand loses yield via `cumulativeQuality` but has no
+  test-weight grade path. The clamp is documented as deliberate, so this is a
+  coverage/expectation gap.
+- **Fix:** either allow a bounded quality-driven test-weight band within the published
+  56 lb/bu range (floor ~52–53 for poor stands), or document the deliberate clamp in the
+  crop guide so agents do not expect a test-weight downgrade.
+- **Paired regressions:**
+  - **Negative:** low-`cumulativeQuality` sorghum at 14 %; assert the grade path is
+    deterministic (bounded downgrade if fixed, or documented `US No. 1` clamp).
+  - **Positive:** healthy stand at 14 % keeps `US No. 1` with test weight 56.
+
+### F-07 — Low — `frostEscapeProjectionFor` still uses a fixed 12 GDD/day rate and fixed frost day
+
+- **Evidence class:** source-verified + source-derived.
+- **Where:** `src/farmbench/engine/phenology.ts#frostEscapeProjectionFor` (`:131`),
+  `CALIBRATED_DAILY_GDD` (`:15`), `src/farmbench/engine/crop-zones.ts#DEFAULT_FROST_DAY`
+  (`:195`), caller `tools/registry/observability.ts` (`:936`).
+- **Observed:** the caller now converts `DEFAULT_FROST_DAY` (Jan day 290 → run day 231,
+  Oct 17), so a Jul 5 planting reports `predictedMaturityDay 235`, `margin −4`,
+  `frostRisk:true` — the prior "frost-safe" mislabel is fixed. However the projection
+  still divides `gddTarget` by a fixed 12 GDD/day and uses a fixed Oct 17 frost day
+  instead of the seeded frost tail; source-derived accrual for a Jun 30 (run day 122)
+  planting on seed 2 is 1233 GDD (< 1235 maturity) while the projection reports margin
+  +1 / `frostRisk:false`.
+- **Fix:** feed the projection the seeded seasonal accrual (integrate
+  `gddForDay(baseTempC, tMinC, tMaxC, upperTempC)` over `dailyWeather` from
+  `plantingDay` to the frost tail) and derive the frost day from the run's own weather
+  rather than a constant.
+- **Paired regressions:**
+  - **Negative:** plant sorghum Jun 30 on seed 2 and call `get_field_status`; assert
+    `frostRisk:true`/margin < 0 when actual accrual is below the 1235 gate.
+  - **Positive:** plant May 25; assert `frostRisk:false` and positive margin.
+
+### F-08 — Low — Sorghum's catalog harvest window is advisory only
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` (`:59`) and
+  `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning` (`:274`).
+- **Observed:** `harvestWindowBlock` enforces a dated window only for `dry_bean`,
+  `sugar_beet` and `year_offset >= 1` crops; sorghum Sep 15–Oct 31 is advisory via
+  `outsideCatalogWindowWarning`. A mature stand may therefore be cut early (before Sep
+  15) or held past Oct 31 (subject to frost/shatter). This matches the documented
+  warning-only policy but means the prompt's harvest-window door is a warning, not a
+  gate.
+- **Fix:** either enforce `OUTSIDE_HARVEST_WINDOW` for sorghum's catalog window or keep
+  the warning and state explicitly in the crop guide that the window is advisory.
+- **Paired regressions:**
+  - **Negative:** attempt `harvest_field` on mature sorghum before Sep 15; assert either
+    `OUTSIDE_HARVEST_WINDOW` or an explicit warning in the response.
+  - **Positive:** harvest inside Sep 15–Oct 31; assert no warning/block.
 
 ## Resolved since prior audit
 
-| Prior finding | Current status | Implementing symbol / evidence |
+Prior `prompt_results/consequences/crops/sorghum/` (dated 2026-12-28) and the prior
+entity-readiness report were treated as historical leads only. Status against the
+current tree:
+
+| Prior id | Prior finding | Status now |
 |---|---|---|
-| Prior F1 (High): unharvested sorghum writes no carry-over marker | **Still open**, and the underlying producer is also dead | `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` still lists only `pumpkin`/`dry_bean`; `#withPlantingHistoryQuality` still has no caller. See F3 and F4 below. |
-| Prior F2 (Low): drought hedge is a single overall band with no stage nuance | **Still open** | `src/farmbench/engine/yield.ts#WATER_STRESS_KY.sorghum = { overall: 0.65 }`; `#waterStressStageFor` returns `overall` for every sorghum stage. See F6 below. |
+| Prior F-01 (consequence) | Sorghum elevator drying fee/shrink `null` | **Still open** — re-filed as F-02 |
+| Prior F-02 (consequence) | Sorghum absent from `REPLANT_TRIGGERS` | **Still open** — re-filed as F-03 |
+| Prior F-03 (consequence) | `frostEscapeProjectionFor` labelled Jul 5 planting frost-safe (margin +55) | **Resolved for Jul 5** — caller converts `DEFAULT_FROST_DAY` to run day 231; margin now −4 / `frostRisk:true`. Residual fixed-rate approximation remains as F-07 |
+| Prior F-04 (consequence) | Sorghum has no `PEST_PROFILES` row | **Still open** and stronger — `infectionPressure` is now always 0 for sorghum; re-filed as F-04 |
+| Prior F-05 (consequence) | Sorghum test-weight clamp at 56 | **Still open** — re-filed as F-06 |
+| Prior F-06 (consequence) | `severeMoisturePct` dead input | **Still open** — re-filed as F-05 |
+| Prior entity-readiness F-01 | `weather.ts#weatherYearFor` declaration-only | **Still open** — declaration at `weather.ts:1782`, no production caller in `src/` |
+| Prior entity-readiness F-02 | `phenology.ts#advanceStandDayWithClimate` declaration-only | **Still open** — declaration at `phenology.ts:1263`; no production caller outside tests |
 
-No old finding is resolved by current source; the prior audit's claims were not used as current truth.
+New in this pass: **F-01** (zoned default path never consumes the Ky drought curve and
+skips calibrated planting pricing) — not present in the prior audit.
 
----
+## Takeaway
 
-## F1 (High) — Sorghum has no pest/disease profile, so pest and disease consequences never reach the lot
-
-- **Where:** `src/farmbench/engine/pests.ts#PEST_PROFILES` (no profile names `sorghum` in `cropIds`),
-  `#profileForCropState` (returns `undefined` for sorghum), `#pestSettledValueFactor`;
-  `src/farmbench/engine/crop-zones/src` infection bootstrap (`candidateProfile` /
-  `infectionPressure`, returns 0 when no disease profile); `src/farmbench/engine/crop-completion-harvest.ts`
-  disease settlement branches (corn/corn_early/soybean, potato, dry_bean/sunflower, barley, wheat)
-  exclude sorghum.
-- **Caller chain:** agronomy tick → `fieldPestQuality` (generic daily pressure with the 0.55 floor,
-  no profile-specific treatment reset) → harvest `applyHarvestCompletion` (no sorghum disease factor)
-  → lot grade/value → `settledLotPriceCents`.
-- **Persisted before/after:** before, a sorghum stand under high leaf wetness has
-  `stand.infectionPressure` absent/0, no pest alert, and `diseaseFactor = 1` at harvest. After the fix,
-  a profile-driven `infectionPressure > 0` persists in telemetry, harvest applies
-  `diseaseSeverityYieldFactor`, and the lot grade can be capped at `US No. 2`/`sample`.
-- **Ledger/NAV effect:** currently none from disease (no loss is booked). After the fix, a lower lot
-  value/higher grade discount flows into NAV and sale cash; no new posting type is needed.
-- **Evidence class:** source-verified.
-- **Exact fix:** add at least one non-provisional sorghum profile (for example a sorghum aphid insect
-  profile and a sorghum head-mould/charcoal-rot disease profile) to `PEST_PROFILES` with
-  `cropIds: ['sorghum']`, base/upper temperatures and susceptible stages; add a sorghum branch to
-  harvest disease settlement using `profileForCropState`; bind every magnitude to a `SOURCE_REGISTER`
-  row and a `CALIBRATION_BANDS` entry. Do not reuse corn's profile by alias.
-- **Positive regression:** seed 1, plant sorghum on `F-001`, force a wet canopy, no spray → assert
-  `stand.infectionPressure > 0`, harvest lot `diseaseFactor < 1`, grade ≤ `US No. 2`, and one balanced
-  posting.
-- **Negative regression:** the same field with a completed labelled fungicide pass → pressure at most
-  0.3× untreated and no second posting; a corn lot's disease settlement hash is unchanged.
-
-## F2 (Medium) — Wet sorghum settles with no elevator scale shrink and a flat drying fee
-
-- **Where:** `src/farmbench/catalog/data/grain-handling.json` sorghum profile
-  (`elevator_shrink_pct_per_moisture_point: null`,
-  `elevator_drying_fee_cents_per_bu_per_point: null`); consumers
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`scaleShrinkRate`, `dryingFeeRate`),
-  `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`, shrink rate), and
-  `src/farmbench/engine/elevator.ts#elevatorScaleShrink`, `#elevatorDryingFeeCents`.
-- **Caller chain:** `sell_spot`/`settle_elevator` → profile lookup (`marketCrop('sorghum') = 'sorghum'`)
-  → `elevatorScaleShrink(..., null)` → shrink 0; `elevatorDryingFeeCents(..., 8)` → flat fee.
-- **Persisted before/after:** 1,000 bu at 18% moisture: before, paid quantity 1,000 bu, drying fee 8¢/bu;
-  after a published 1.3–1.4%/point rate, paid quantity ≈ 946 bu and fee ≈ 4–8¢/point.
-- **Ledger/NAV effect:** sale cash is overstated relative to a dry-matter-conserving ticket by roughly
-  5.4% of gross at 18% (≈ $243 per 1,000 bu at 450¢); the inventory is fully consumed either way.
-- **Evidence class:** committed-artifact (nulls) plus source-verified consumers.
-- **Exact fix:** populate sorghum's `elevator_shrink_pct_per_moisture_point` and
-  `elevator_drying_fee_cents_per_bu_per_point` from a registered source (or explicitly document a
-  weight-settled exemption in `catalog/grain-handling.ts` and stop presenting a per-point drying
-  gate). Caller-supplied rates must stay rejected.
-- **Positive regression:** 18% sorghum ticket carries a `moisture_shrink` line equal to
-  quantity × points × rate and `settlementCashReconciliation` passes against posted cash.
-- **Negative regression:** 13% sorghum pays no shrink and no drying fee; a caller-supplied shrink rate
-  is echoed as ignored and never applied.
-
-## F3 (Medium) — The unharvested-history marker has no live producer
-
-- **Where:** `src/farmbench/engine/field-history.ts#withPlantingHistoryQuality` (no caller),
-  `#hasUnharvestedHistoryMarker`, `#unharvestedCarryoverFitnessFactor`. The only writers of new
-  season rows are `#withFieldHistoryOncePerCropYear` at `src/farmbench/engine/crop-operations.ts`
-  (cover termination, with a nitrogen-credit "yield"), `src/farmbench/engine/crop-completion.ts`
-  (flower final cut, with a yield) and `src/farmbench/engine/crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear`
-  (harvest, with a yield); opening zone history is merged separately by
-  `src/farmbench/engine/crop-zone-commit.ts#writeZones` through `#mergePriorCropHistoriesToField`.
-- **Caller chain:** `#applyPlantCompletion` never writes history → no planting row without a yield →
-  `#hasUnharvestedHistoryMarker` is always false → `#unharvestedCarryoverFitnessFactor` returns 1 →
-  `plantingFitness` is unchanged for every successor.
-- **Persisted before/after:** plant sorghum, never harvest, roll over, plant a successor: before,
-  no history row and fitness 1; expected, a sorghum planting row with no `yieldPerAcre` and fitness
-  0.94 (one marker) / 0.82 floor (three markers).
-- **Ledger/NAV effect:** indirect only (next season's yield potential and therefore NAV).
-- **Evidence class:** source-verified.
-- **Exact fix:** call `withPlantingHistoryQuality(field, crop.id, completedClock.yearIndex)` from
-  `#applyPlantCompletion` so the row exists at planting and harvest later updates it through
-  `#withHarvestHistoryOncePerCropYear` instead of appending a duplicate.
-- **Positive regression:** never-harvested sorghum then successor sorghum/wheat → `plantingFitness`
-  carries 0.94 from one marker, and the marker is visible in `unharvestedHistoryMarkers`.
-- **Negative regression:** a normally harvested sorghum season has one history row with a yield,
-  no marker, and fitness exactly 1.
-
-## F4 (Medium) — Sorghum is absent from the unharvested marker table
-
-- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` (only `pumpkin`,
-  `dry_bean`); readers `#unharvestedHistoryMarkers`, `#unharvestedCarryoverFitnessFactor`.
-- **Caller chain:** same as F3.
-- **Persisted before/after:** even with F3 fixed, an unharvested sorghum stand yields no marker and a
-  successor sorghum/wheat gets factor 1 instead of 0.94.
-- **Ledger/NAV effect:** indirect only.
-- **Evidence class:** source-verified.
-- **Exact fix:** add `sorghum: 'unharvested_sorghum'` to `UNHARVESTED_HISTORY_MARKERS`.
-- **Positive regression:** unharvested sorghum then sorghum/wheat successor → 0.94 and the marker is
-  listed; unharvested pumpkin behaviour is unchanged.
-- **Negative regression:** unharvested corn (not marked) still returns 1; harvested sorghum returns 1.
-
-## F5 (Medium) — Sorghum is absent from the frost-hardiness table, so planting and harvest frost gates skip it
-
-- **Where:** `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C` (no sorghum entry),
-  `#frostHardinessForCrop` (defaults 0 °C), `#isFrostTenderCrop`;
-  `src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS` (derived from the table),
-  `#frostPlantingGate`; `#frostHarvestGate` (`src/farmbench/engine/weather.ts`).
-- **Caller chain:** `plant_field` → `plantingFrostAssessment` → `#frostPlantingGate` returns
-  `gated: false`; `harvest_field` → `#frostHarvestGate` returns `gated: false`; meanwhile
-  `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` uses the 0 °C default and kills the
-  stand at ≈ −2.2 °C.
-- **Persisted before/after:** forecast −1 °C at May planting: before, no `FROST_RISK` and no
-  failed-stand risk; expected, `FROST_RISK` with an override path and a recorded risk.
-- **Ledger/NAV effect:** stand loss and lost season feed NAV; no posting change.
-- **Evidence class:** source-verified.
-- **Exact fix:** add an explicit sorghum entry to `FROST_CROP_HARDINESS_C` (provisional warm-season
-  value with estimate/low provenance and a `PROVISIONAL_REGISTER` row) so planting, protection and
-  harvest gates share one threshold. Alternatively make every frost gate use
-  `frostHardinessForCrop` for all crops instead of table membership, which is a wider change.
-- **Positive regression:** forecast −1 °C, plant sorghum → `FROST_RISK`; with `frostOverride` the
-  order books and the risk is recorded.
-- **Negative regression:** forecast +10 °C → no gate; corn/potato frost behaviour is unchanged.
-
-## F6 (Medium) — The catalog's boot water peak has no stage-aware Ky and no irrigation stage weight
-
-- **Where:** `src/farmbench/catalog/data/crops/sorghum.json` (`water_sensitivity_peak: "boot"`);
-  `src/farmbench/engine/yield.ts#WATER_STRESS_KY.sorghum` (only `overall`), `#waterStressStageFor`
-  (returns `overall` for every sorghum stage), `#kyForCropStage`;
-  `src/farmbench/engine/water-rights.ts#IRRIGATION_STAGE_WEIGHTS` (no sorghum rows).
-- **Caller chain:** agronomy water channel and `irrigationWindowAdvice` both resolve sorghum to the
-  flat band; `waterStressKyDiagnostics` reports `kyStageFallback: false` even though it is the overall band.
-- **Persisted before/after:** at boot or flowering the stand gets Ky 0.65 and irrigation weight 1,
-  identical to vegetative; expected a higher weight at the declared peak if calibrated.
-- **Ledger/NAV effect:** irrigation decisions are under-valued at the peak; no posting change.
-- **Evidence class:** source-verified; the catalog peak is committed-artifact.
-- **Exact fix:** if a calibrated boot/flowering band exists, add it to `WATER_STRESS_KY.sorghum` and map
-  the stage; otherwise remove or annotate the catalog peak as display-only and add sorghum rows to
-  `IRRIGATION_STAGE_WEIGHTS` from a published source.
-- **Positive regression:** a boot-stage ET deficit yields a distinct Ky from the vegetative stage and
-  `irrigationWindowAdvice` reports a peak stage.
-- **Negative regression:** off-peak stages keep 0.65; corn's Ky and irrigation weights are unchanged.
-
-## F7 (Medium) — Frost-escape projection mixes a temperature offset into day arithmetic with the wrong sign
-
-- **Where:** `src/farmbench/engine/phenology.ts#frostEscapeProjectionFor`:
-  `const pocket = Math.round(input.frostPocketOffsetC ?? 0); const frostDay = input.frostDay - pocket;`
-  The input is a temperature offset in °C from
-  `src/farmbench/engine/weather.ts#frostPocketOffsetForProfile` (negative for a cold frost pocket,
-  clamped to ±3 °C), while `frostDay` is a run day (Oct 17 = run day 231). The caller is
-  `src/farmbench/tools/registry/observability.ts#getFieldStatus`.
-- **Caller chain:** `get_field_status` → `frostEscapeProjectionFor` → published
-  `predictedMaturityDay`, `frostEscapeMarginDays`, `frostRisk`.
-- **Persisted before/after:** a field with a −2 °C frost pocket gets `frostDay = 233` and a margin
-  two days *larger* (less risk). Expected: a colder pocket should reduce the margin (earlier killing
-  frost), and a °C offset must not be added to days at all.
-- **Ledger/NAV effect:** none directly (advisory read), but the agent can be told a frost pocket is
-  safer and book a late harvest on it.
-- **Evidence class:** source-verified.
-- **Exact fix:** drop the pocket term from the day arithmetic, or convert it to a temperature-aware
-  risk (e.g., compare the projected maturity minimum temperature against `hardiness + pocket`) instead
-  of shifting `frostDay`; keep the pocket offset in °C.
-- **Positive regression:** two fields identical except one has `frostPocketOffsetC: -2` → the colder
-  field reports a smaller or equal margin and `frostRisk` at least as often.
-- **Negative regression:** `frostPocketOffsetC: 0` reproduces today's margin exactly; a warm knoll
-  (+0.9) never reports more risk than the neutral field.
-
-## F8 (Low) — No RMA crop profile for sorghum, so crop insurance cannot be enrolled
-
-- **Where:** `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES` (no sorghum);
-  `src/farmbench/tools/registry/insurance.ts` unsupported-crop rejection.
-- **Caller chain:** `enroll_insurance` validates the crop against `RMA_CROP_PROFILES` and returns the allowed list.
-- **Persisted before/after:** before, no policy record for sorghum; expected a policy with derived APH,
-  premium and final planting day if sorghum is intended to be insurable.
-- **Ledger/NAV effect:** no premium expense and no indemnity for sorghum; uninsured loss stays in NAV.
-- **Evidence class:** source-verified.
-- **Exact fix:** add a provisional sorghum RMA profile (catalog 450¢ price, catalog-yield APH proxy,
-  `finalPlantingDay: 170`) bound to `SOURCE_REGISTER`, or document the exclusion in the crop guide.
-- **Positive regression:** `enroll_insurance` on sorghum succeeds with a state-derived premium and the
-  72-hour claim path opens.
-- **Negative regression:** an unknown crop is still rejected; a caller price premium override is ignored.
-
-## F9 (Low) — No FSA reference price for sorghum, so PLC pays zero
-
-- **Where:** `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_REFERENCE_CENTS` (corn,
-  soybean, winter wheat, oats); `src/farmbench/engine/programs.ts#postFsaArcPlc` reads
-  `FSA_PLC_REFERENCE_CENTS[crop] ?? 0`.
-- **Caller chain:** FSA election → Night `postFsaArcPlc` → PLC payment = f(reference − spot).
-- **Persisted before/after:** before, a sorghum PLC election pays 0 even when spot is far below any plausible reference.
-- **Ledger/NAV effect:** no government payment posts for sorghum.
-- **Evidence class:** source-verified.
-- **Exact fix:** add a sourced sorghum reference price, or surface in `get_programs` that sorghum is outside the calibrated program set.
-- **Positive regression:** sorghum PLC pays when spot is below the reference.
-- **Negative regression:** no payment above the reference; corn payment unchanged.
-
-## F10 (Low) — `ip_sorghum` programme does not restrict crop eligibility
-
-- **Where:** `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` entry `ip_sorghum`
-  (no `allowedCropIds`); `#specialtyProgrammeAcceptsCrop` returns true when undefined; consumer
-  `src/farmbench/tools/registry/markets-specialty.ts` delivery path.
-- **Persisted before/after:** before, a non-sorghum lot under an `ip_sorghum` contract passes the crop check;
-  expected a rejection like the `food_grade_dry_bean` programme (`allowedCropIds: ['dry_bean']`).
-- **Ledger/NAV effect:** none observed (the approved-SKU gate still fails for non-sorghum seed chains),
-  but it is a latent mis-eligibility.
-- **Evidence class:** source-verified.
-- **Exact fix:** add `allowedCropIds: ['sorghum']` to `ip_sorghum`.
-- **Positive regression:** a corn lot with an `ip_sorghum` contract is not eligible; a sorghum lot is eligible and keeps the 40¢/bu premium.
-- **Negative regression:** sorghum settlement and premium are unchanged.
-
-## F11 (Low) — `stand.shatterPct` is persisted but settlement re-derives shatter
-
-- **Where:** `src/farmbench/engine/phenology.ts` (writes `shatterPct`, comment says settlement consumes it),
-  `src/farmbench/engine/observe-alerts.ts` (only reader),
-  `src/farmbench/engine/crop-completion-harvest.ts#harvestShatterFactor` (reads moisture/daysDelayed, not `shatterPct`).
-- **Persisted before/after:** stand `shatterPct` 10 at harvest; the lot's shatter loss is computed from the delay curve, not the persisted 10.
-- **Ledger/NAV effect:** possible small mismatch between the alert and the lot loss, not a mint.
-- **Evidence class:** source-verified.
-- **Exact fix:** either fold `stand.shatterPct` into `#harvestShatterFactor` as a `max` with the moisture curve, or correct the comment and label the field observation-only.
-- **Positive regression:** a stand left 30 days past maturity shows the same shatter share in the alert and the lot settlement.
-- **Negative regression:** a fresh on-time harvest keeps factor 1; no double count.
-
-## F12 (Low) — Sorghum uptake baseline targets 120 bu/ac while the catalog ceiling is 110
-
-- **Where:** `src/farmbench/engine/nutrient-demand.ts#CROP_UPTAKE_BASELINES.sorghum`
-  (`targetYield: 120`, `nitrogenKgHa: 145`) versus
-  `src/farmbench/catalog/data/crops/sorghum.json` (110 bu/ac ceiling, 100 lb/ac N reference).
-- **Persisted before/after:** nutrient draw is calibrated at 120 bu although a stand can never yield above 110;
-  the 100 lb/ac reference can reach sufficiency at a lower rate than gross demand.
-- **Ledger/NAV effect:** soil N draw and fertilizer cost differ from the catalog basis; no mint.
-- **Evidence class:** source-verified; both values committed-artifact.
-- **Exact fix:** reconcile the baseline target to the catalog ceiling (or publish why the uptake baseline is intentionally higher) and link the N reference to the baseline.
-- **Positive regression:** a 110 bu/ac harvest exports no more than the 110-bu profile demand.
-- **Negative regression:** other crops' baselines are unchanged.
+The whole-field drought-hedge core (`WATER_STRESS_KY.sorghum.overall = 0.65` vs corn 1.3,
+wired through `waterStressCropIdFor` → `waterStressStageFor` → `etDeficitYieldFactor` →
+`etWaterQualityFactor`) is implemented and strictly shallower than corn at equal ET
+deficit. The consequence loop is **partially functional**: the default zoned path does not
+consume that curve (F-01); the elevator per-point moisture dock (F-02), sorghum replant
+recovery (F-03) and sorghum disease pressure (F-04) are incomplete; and the remaining
+low-severity gaps (F-05–F-08) are documented.

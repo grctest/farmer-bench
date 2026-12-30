@@ -1,58 +1,91 @@
-# Verification - pollinator friendly (`pollinator_friendly`)
+# Verification
 
-## Fixed evidence coordinates
+Re-derived on 2026-12-28 for `prompts/plan-prompt/certification-06-pollinator-friendly.md`.
 
-- Seed: `1`
-- Ruleset: `realism_v1` (the sole ruleset, `src/farmbench/engine/run-config.ts#resolveRunConfig`)
-- Opening scenario: `standard` (canonical `buildStartingState`: `F-001` 40 acres, cash 10,000,000 cents, operating line 5,000,000 cents, `baseAcres` corn 20 / soybean 16 / winter wheat 4, no stand, no field history)
-- Horizon: 365 days / 1,460 ticks
-- Evidence classes: source-verified, committed-artifact, runtime-probed (none), historical
+## Method
 
-No runtime probe was authorized, so every runtime behaviour in this pack is explicitly **not re-probed**.
+- Read all non-test `lat.md/*.md` design documents (`compliance-trade`, `information-programs`, `marketing-channels`, `events-markets`, `finance-night`, `scoring`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`, `invariants`, `state-model`, `season-workflows`, and the rest of the directory) plus `README.md` and `CHANGELOG.md`. Did not read `plans/` or `deferred/` for current status.
+- Traced the live code from `TOOL_REGISTRY` → provider visibility → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night → observation → ledger/scoring → invariants.
+- Evidence classes: `source-verified` (current source), `committed-artifact` (committed tests), `historical` (prior reports); **no `runtime-probed` claims**.
+- Fixed probe parameters recorded but **not executed**: seed `pollinator-friendly-audit`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days.
+- Did not run `bun test`, the check chain, or a live provider.
 
-## Checked (source-first)
+## Registration and surface anchors checked
 
-- Read every non-test Markdown file directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`, before the source audit; then re-read the certification sections of `compliance-trade.md`, `information-programs.md`, `marketing-channels.md`, `events-markets.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md` and `tool-plumbing.md` against the code.
-- Registry and dispatch: `TOOL_REGISTRY`, `certificationToolEntries`, `reinstate_certification`, `compile_audit_packet`, duplicate-name check (`TOOL_BY_NAME`), phase gates and the absence of `available` predicates.
-- Engine: `src/farmbench/engine/certifications.ts` in full (status, reachability, coverage, premium, records, practice predicates, corroboration, audit, suspension, reinstatement, sale resolution), `compliance-state.ts`, `invariants-extra.ts#assertCertifications`, `scoring.ts` certification NAV bucket and haircuts, `marketing-contracts.ts`, `market-system.ts`, `ecosystem-markets.ts`, `operations-log.ts`, `spray-ticket-terms.ts`.
-- Tools/settlement: `registry/certification.ts`, `registry/compliance.ts`, `registry/labor.ts` (`compile_audit_packet`, `assign_task records_filing`), `registry/records.ts`, `registry/markets-tool-sell-spot.ts`, `registry/markets.ts`, `registry/market-channels.ts`, `registry/logistics.ts`, `registry/markets-specialty.ts`, `livestock/registry-livestock-sales.ts`.
-- Night wiring: `finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight`; `systems.ts` passes catalog certification definitions into the finance system.
-- Observation: `observe-views.ts` (credentials slice, welfare and grass-fed cards), `observe.ts` (`buildObservation` wiring), `observe-alerts.ts` (certification deadlines), `registry/observe.ts#get_programs`.
-- Catalog: `catalog/data/certifications/certifications.json` (pollinator row), `catalog/schemas.ts` pollinator literal, `catalog-loaders.md` / `catalog-domains.md` parser claims.
-- Committed tests (read, not run): `tests/unit/admin-fixes-certification.test.ts`, `tests/unit/final-finance-certification-programs.test.ts`, `tests/unit/fail-closed-evidence.test.ts`, `tests/unit/narrow-seams.test.ts`, `tests/unit/entity-readiness/contractors-certification-auditor.test.ts`.
+| Name | Location | Evidence class | Result |
+|---|---|---|---|
+| `TOOL_REGISTRY` build + duplicate guard | `src/farmbench/tools/registry.ts` (spreads `certificationToolEntries`; `TOOL_BY_NAME` throws on duplicate) | `source-verified` | Resolved, one registration each |
+| `apply_certification` | `src/farmbench/tools/registry/certification.ts` order 75, phase `M/A/E` | `source-verified` | Present |
+| `log_certification_record` | same file, order 76, phase `M/A/E` | `source-verified` | Present |
+| `get_certifications` | same file, order 77, phase `*`, `readOnly` | `source-verified` | Present |
+| `reinstate_certification` | `src/farmbench/tools/registry/compliance.ts:1053`, phase `M/A/E` | `source-verified` | Present |
+| Provider visibility / availability | `providerVisibleTools`, `availableToolsForState` (phase + `available` + prerequisite); certification tools have no extra `available` predicate | `source-verified` | OK |
+| Argument validation and aliases | `validateToolArgs`, `normalizeToolArgKeys`; `certification_id` → `certificationId` alias | `source-verified` | OK |
+| Dispatcher idempotency | `src/farmbench/runner/dispatcher.ts` (call-id/content key; `invokeTool`) | `source-verified` | OK |
+| `assertStateInvariants` call sites | `dispatcher.ts:1660`, `tick.ts:122`, `facade.ts`, `snapshot-storage.ts:378` | `source-verified` | OK |
 
-## Not checked
+## Certifications module anchors
 
-- No `bun test`, no check chain, no dispatcher probe, no model provider, no fixed-seed 365-day run. Runtime support and profitability are therefore unproven.
-- No live audit draw, premium settlement, suspension or reinstatement was executed.
-- Calibrated yield/price uncertainty was not resolved; stage 8 uses the opening APH and catalog price as planning assumptions only.
+| Symbol | Location | Verified use |
+|---|---|---|
+| `ORGANIC_TRANSITIONAL_DEFINITION` | `src/farmbench/engine/certifications.ts:25` | Reachable one-season profile; `catalog organic` multi-year is distinct |
+| `certificationStatus` | `:79` | Clock-derived; `pollinator_friendly` certifies on application day |
+| `certificationsWithTransitional` | `:175` | Appends the transitional definition used by tools |
+| `certificationUnreachableThisRun` | `:187` | `pollinator_friendly` → false |
+| `certificationCoversCrop` | `:234` | 7 catalog crops; excludes corn |
+| `certificationPremiumPct` | `:275` | `requireRecords` gate and cap documented |
+| `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE` | `:337` | 200 units/acre/year cap |
+| `certificationExpectedRecords` | `:361` | Per-year expected count |
+| `certificationRecordHasEvidence` | `:379` | Field/herd + kind + day + yearIndex required |
+| `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | `:395` | 15 m |
+| `certificationLowDriftTicketRecorded` | `:397` | Completed spray ticket with 15 m buffer, stop rule, read-back |
+| `certificationHabitatWorkRecorded` | `:423` | Ecosystem record or `operationsLog` habitat entry |
+| `certificationPracticeReady` | `:465` | Pollinator branch calls the two predicates above |
+| `certificationEvidenceCorroborated` | `:557` | **Requires `order.dueDay`/`dueYearIndex` (PF-01)** |
+| `certificationRecordsComplete` | `:614` | Reads persisted `records[]` |
+| `certificationAuditFires` | `:654` | Seeded annual draw, 15% |
+| `certificationAuditDecision` | `:697` | Once-per-year marker, no re-roll |
+| `auditCertificationsNight` | `:839` | Live Night caller |
+| `createCertificationApplication` | `:946` | Fee rounding, status, certifiedAt |
+| `recordCertificationPractice` | `:985` | Live record mutation |
+| `suspendCertification` | `:1023` | Live suspension, 365 days |
+| `reinstateCertification` | `:1068` | **Drops `records` (PF-02)** |
+| `resolveCertificationSale` | `:1133` | Single premium authority |
 
-## Committed artifacts cited as dated evidence (not proof of current runtime)
+## Catalog and Night wiring
 
-- Catalog pollinator row: 6% premium, 1,000 c/acre, 1 record, 15% audit, 0 transition, seven crop ids.
-- `tests/unit/admin-fixes-certification.test.ts:152-178` asserts field-history corroboration that current source cannot satisfy (PF-N2).
-- `tests/unit/entity-readiness/contractors-certification-auditor.test.ts:631-658` is the only pollinator-specific test (apiary standing neutrality); `:660-690` asserts the certification NAV sign flip (PF-N10).
-- `tests/unit/fail-closed-evidence.test.ts:36-89` exercises suspension and paid reinstatement (the path itself is verified in current source).
+| Anchor | Location | Status |
+|---|---|---|
+| `pollinator_friendly` catalog row | `src/farmbench/catalog/data/certifications/certifications.json` | `transition_years: 0`, `audit_probability_pct: 15`, `premium_pct: 6`, `fee_cents_per_acre: 1000`, `annual_record_requirement: 1`, 7 `crop_ids` |
+| `buildObservation` spreads `salesView` | `src/farmbench/engine/observe.ts:6014` | credentials reachable as `observation.sales.credentials` |
+| `buildSalesObservationSlices` | `src/farmbench/engine/observe-views.ts:1574`; `credentials` at `:2529`; `certificationRecordsComplete` at `:2420` | Live |
+| `regulatorStandingView` | `src/farmbench/engine/reputation.ts`; used in `observe-views.ts` | Live |
+| `auditCertificationsNight` Night caller | `src/farmbench/engine/finance/lending-night.ts:181` (called from `settlementSweepsNight` via `finance-system.ts:181`) | Live |
+| Catalog definitions into finance context | `src/farmbench/engine/systems.ts:122` | Live |
+| `postFsaArcPlc` | `src/farmbench/engine/programs.ts:1515`; caller `lending-night.ts:176` | Live |
+| `fsaEligibility` / `fsaEligibilityForState` | `programs.ts:350` / `:1051`; read caller `tools/registry/programs.ts:1247` | Live |
+| `arcPaymentCents` | `programs.ts:423`; used in `postFsaArcPlc` | Live |
+| `crpEnrollmentEffects` | `programs.ts:755` | Advisory helper (leases) |
+| `allocateExtendedPrograms` | `programs.ts:673` | No live caller in tool/dispatcher tree (program prompt scope) |
 
-## Per-stage verdicts
+## Post-remediation claims checked against current source
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity and catalog | Partial |
-| 2 Enrolment and eligibility | Partial |
-| 3 Record and practice duties | Partial |
-| 4 Sale resolution | Partial |
-| 5 Live versus advisory | Pass (expiry path dead) |
-| 6 Observation and alerts | Partial |
-| 7 Failure modes and recovery | Partial |
-| 8 Profit, invariants and repeatability | Not verifiable at runtime; source-derived only |
+| Claim | Verified? | Evidence |
+|---|---|---|
+| CER-01 resolved: `salesView` derives `recordsComplete` and enabling tool from `certificationRecordsComplete` | Yes | `observe-views.ts:2420–2458` |
+| CER-05 resolved: evidence-free record call rejected | Yes | `registry/certification.ts` invoke (evidence shape + corroboration checks) |
+| CER-04/CER-06 resolved: transitional definition is real/reachable; Night audit + suspension live | Yes | `certifications.ts:25`, `:839`; `lending-night.ts:181` |
+| PF-N1 resolved: practice gate requires low-drift ticket or habitat work | Yes | `certifications.ts:514–545` |
+| PF-N4 resolved: enrolment payload includes the record obligation | Yes (current source includes `annualRecordRequirement` and `expectedRecords` in the `apply_certification` result at `registry/certification.ts:234–237`) | `source-verified` |
+| No runtime probe | Confirmed | Probe parameters recorded at top; not executed |
 
-## Overall
+## Committed-artifact notes
 
-- **Overall: Partially functional.**
-- **Technical support:** real and wired, but not end-to-end sound (proration, practice attestation, record bounds, corroboration, observation).
-- **Economic viability:** not established; source-derived arithmetic is negative on one honest bulk sale and positive only through the proration defect.
+- `tests/unit/admin-fixes-certification.test.ts:152-176` asserts `certificationEvidenceCorroborated` is true for `fieldHistory`; current source only accepts a completed work order → stale (PF-08).
+- `tests/unit/engine/labour-verification-apiary.test.ts:838-870` logs a certification record with only `applicationId`; current source rejects that → stale (PF-08).
+- `tests/unit/w2-compliance.test.ts` asserts the withheld-premium path; consistent with current `resolveCertificationSale`, except that the record it builds is a fabricated application, not a tool-enrolled one.
 
-## Evidence classes
+## What is not proven
 
-source-verified - committed-artifact - runtime-probed (none) - historical (prior reports only, used for preserved ids)
+- No dispatcher run was executed, so the exact `validateToolArgs` acceptance, ordering, and end-to-end state after a 365-day fixed-seed run are not runtime-probed. The PF-01 failure is derived from static dataflow (no code path assigns `dueDay`/`dueYearIndex` to a tool-created crop work order), which is sufficient to establish the impossibility for the field-evidence branch.
+- No economic result is claimed from a live run; the arithmetic in [stage-08-profit-invariants.md](stage-08-profit-invariants.md) is source-derived.

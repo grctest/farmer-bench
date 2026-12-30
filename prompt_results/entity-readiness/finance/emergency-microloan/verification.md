@@ -1,78 +1,112 @@
-# Verification and limits — emergency microloan (re-run 2026-12-18)
+# Verification
 
-## What was checked (source-verified)
+Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree for `prompts/plan-prompt/finance-10-emergency-microloan.md`. Source-only pass: no `bun test`, no full check chain, no live provider and no fixed-seed dispatcher probe were executed.
 
-Read first, as the prompt requires: all non-test Markdown directly under `lat.md/`
-(excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and
-`CHANGELOG.md`. Implementation map treated as current: `lat.md/tool-catalog.md`,
-`lat.md/tool-plumbing.md`, `lat.md/tools.md`. Focus docs: `lat.md/finance.md#Credit and
-debt`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md#Upkeep, insurance, and
-lending`, `lat.md/scoring.md`.
+## Evidence classes
 
-Current source read and traced:
+- **source-verified** — read in current source/design docs on this pass.
+- **committed-artifact** — committed tests, reference JSON or earlier reports (not re-executed; used only as supporting evidence).
+- **historical** — the prompt's post-remediation notes and dated finding IDs.
+- **runtime-probed** — none; no runtime probe was run.
 
-- `src/farmbench/engine/credit.ts` — cap (`:88`), prefix (`:123`), period rate/days
-  (`:126,129`), annual equivalents (`:135-146`), `#openEmergencyMicroLoan`,
-  `#emergencyMicroLoanNextChargeDay`, `#emergencyMicroCreditObservation`,
-  `#emergencyMicroDistressReason`, `#emergencyMicroLoanInterestCents`,
-  `#emergencyMicroLoanDrawCents`, `#creditRatePct` emergency branch,
-  `#recordLoanDefaultConsequences`.
-- `src/farmbench/engine/finance.ts` — `#issueTermLoan`, `#termLoanDefaultSettled`,
-  `#accrueTermLoanInterest`, `#accrueEmergencyMicroInterest`, `#serviceDueTermLoans`,
-  `#requestEmergencyMicro`, `#termLoanRepaidKey`, `#repayTermLoan`.
-- `src/farmbench/tools/registry/finance.ts` — `#request_emergency_micro`,
-  `#repay_term_loan`, `#refinance_loan`, `#get_credit_status`; single registration of
-  the draw tool and refusal by `request_credit` (`finance-credit.ts:192`).
-- `src/farmbench/tools/input-schema-fallbacks.json` and
-  `src/farmbench/tools/input-schema-fallbacks.ts` — `amount`/`amountCents` aliases and
-  `repay_term_loan` `loanId`/`loan_id` keys.
-- `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`,
-  `src/farmbench/engine/finance/compliance-night.ts` (due reminders),
-  `src/farmbench/engine/observe-alerts.ts` (due deadline),
-  `src/farmbench/engine/observe.ts` (`emergencyLoan` projection),
-  `src/farmbench/engine/state/invariants.ts` (ledger/loan parity, defaulted-loan
-  retention), `src/farmbench/engine/scoring.ts#computeNav` (NAV debt bucket),
-  `src/farmbench/engine/lender.ts` (refinance constants).
+## Recorded scenario (for any future probe)
 
-## What was deliberately not run
-
-| Item | Status |
+| Setting | Value |
 |---|---|
-| `bun test`, full check chain, CI | Not run (operator forbids tests) |
-| Fixed-seed public-dispatcher probe | Skipped — no explicit operator authorization; runtime behavior **not re-probed** |
-| Live model provider / LLM API | Not invoked |
-| Source / test / catalog / config / `lat.md` edits | None made; only files in this report folder were written |
+| Seed | `1` |
+| Ruleset | `realism_v1` |
+| Opening scenario | default `buildStartingState(catalog)`, `difficulty: standard`, clock `{ yearIndex: 0, day: 1, phase: 'morning' }` |
+| Horizon | 365 days / 1,460 ticks (`DAYS_PER_CROP_YEAR = 365`, `PHASES_PER_DAY = 4`) |
+| Provider | none (scripted/fixed-seed only if authorized) |
 
-Persona record for any future evidence: seed `1`, default ruleset, standard opening
-scenario, 365-day horizon with 4 phases/day. Committed artifacts were not used to
-establish current status; the prior report in this folder was treated as a historical
-lead only.
+## Design docs read
 
-## Evidence classes used
+- `lat.md/finance.md` (especially `#Credit and debt`)
+- `lat.md/finance-night.md` (interest accrual and Night ordering)
+- `lat.md/enterprise-economics.md` (especially `#Upkeep, insurance, and lending`)
+- `lat.md/scoring.md` (NAV and bankruptcy gate)
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `README.md`, `CHANGELOG.md`
 
-| Class | Used for |
+## Source symbol anchors
+
+| Anchor | File present | Exported | Identifier occurrences in `src/farmbench/**/*.ts` |
+|---|---|---|---|
+| `src/farmbench/engine/finance.ts#requestEmergencyMicro` | yes | yes | 3 |
+| `src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest` | yes | yes | 3 |
+| `src/farmbench/engine/credit.ts#emergencyMicroLoanDrawCents` | yes | yes | 7 |
+| `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_PERIOD_PCT` | yes | yes | 11 |
+| `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_PREFIX` | yes | yes | 12 |
+| `src/farmbench/engine/credit.ts#emergencyMicroDistressReason` | yes | yes | 4 |
+| `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_CAP_CENTS` | yes | yes | 8 |
+| `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_PERIOD_DAYS` | yes | yes | 10 |
+| `src/farmbench/engine/credit.ts#emergencyMicroLoanInterestCents` | yes | yes | 6 |
+| `src/farmbench/engine/credit.ts#emergencyMicroLoanNextChargeDay` | yes | yes | 2 |
+| `src/farmbench/engine/credit.ts#emergencyMicroCreditObservation` | yes | yes | 3 |
+
+Key live call sites checked:
+
+- `src/farmbench/tools/registry/finance.ts:590` — the single `request_emergency_micro` registration; invoked by `TOOL_REGISTRY` via `financeToolEntries`.
+- `src/farmbench/tools/registry/finance.ts:697` — `repay_term_loan`.
+- `src/farmbench/tools/registry/finance.ts:1862` — `get_insolvency_status`.
+- `src/farmbench/engine/finance/lending-night.ts:111-112` — `accrueEmergencyMicroInterest`, then `serviceDueTermLoans`.
+- `src/farmbench/engine/finance-system.ts:133-136,180` — finance system runs just on the night phase and calls `interestAccrualNight`.
+- `src/farmbench/engine/observe.ts:5952` — `emergencyMicroCreditObservation(state)` in the finance observation slice.
+- `src/farmbench/engine/finance/compliance-night.ts:177-199` — `EMERGENCY_LOAN_DUE` reminders.
+- `src/farmbench/engine/observe-alerts.ts:895-909` — `term_loan_due` alert with `repay_term_loan`.
+
+## Files cited
+
+- `src/farmbench/engine/credit.ts` — present
+- `src/farmbench/engine/finance.ts` — present
+- `src/farmbench/tools/registry/finance.ts` — present
+- `src/farmbench/tools/registry/finance-credit.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/engine/finance/lending-night.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/finance/compliance-night.ts` — present
+- `src/farmbench/engine/finance/obligations-night.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/finance-state.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/runner/invoke-guards.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/core/calendar.ts` — present
+- `src/farmbench/engine/clock.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| source-verified | Every stage matrix row, complete trace, and all four findings |
-| committed-artifact | None used to prove current behavior |
-| runtime-probed | None — explicitly absent |
-| historical | Prior report IDs (EM-D, EM-A) and prompt EM-01/EM-02/EM-04 notes, all cross-checked against current source |
+| `lat.md/finance.md#Credit and debt` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
 
-## Limitations of a source-only audit
+## Checks performed
 
-- The code paths prove the draw/cap/accrual/repay/default structure and the
-  impossibility of a caller-supplied rate or forged cash; they do **not** prove that a
-  dispatcher call succeeds for a particular seed, that a given 365-day run reaches a
-  particular NAV, or that no provider-schema edge case exists in a live session.
-- EM-REFI is established statically: the `refinance_loan` handler accepts a micro id
-  and builds a prefix-inheriting replacement. A live call was not executed.
-- EM-COMPOUND is established as a latent base mismatch (the ordinary flow services the
-  loan on the first charge day); no claim is made that a run actually overcharged.
-- Economic viability remains **Not verifiable**: the rate is provisional and no
-  authorized fixed-seed run was performed.
+- `rg` resolved every anchor name and every current call site listed above.
+- Read the full draw handler, `requestEmergencyMicro`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`, `repayTermLoan`, `issueTermLoan`, `emergencyMicroCreditObservation`, `emergencyMicroDistressReason`, the Night composer order, observation builder, scoring debt bucket, invariants, dispatcher terminal gate and `refinance_loan`.
+- Re-derived the day arithmetic for a day-1 100,000c draw: first charge day 11, balance 108,000c, due day 11.
+- Re-derived the refinance path: replacement id retains `EMERG-MICRO-`, `dueYearIndex + 1`, no `microInterestChargedThroughDay`, `annualInterestBps = 100`.
+- `git status`/`git diff` watched to ensure only the eight report files were written.
 
-## Confidence
+## Limitations
 
-High on identity/cap, distress gate, Night wiring, due-day servicing, default memory and
-NAV reconciliation (all direct symbol reads). High on EM-REFI reachability from source.
-Medium on EM-COMPOUND (arithmetic clear, reachability limited to the standard flow).
-Low on economic outcomes because no runtime evidence exists.
+- `runtime-probed` evidence is absent. A source-derived impossibility is recorded where applicable (e.g., the refinance schedule and the pre-boundary repayment), but dispatcher success has not been asserted.
+- Tests were not executed as instructed; existing test files are cited only as committed artifacts.
+- No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified. `prior/` and `probes/` (if present) were not touched.
+
+## Summary
+
+- Anchors checked: 11, missing: 0, unexported: 0.
+- Findings written: 8 (1 High, 4 Medium, 3 Low), all source-verified.
+- Historical findings re-checked as resolved: 3 (EM-01, EM-02, EM-04).
+- Runtime probes: 0.
+

@@ -1,44 +1,74 @@
 # Stage 10 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Evidence class: **source-verified** for structure/arithmetic; **runtime-probed: none**. Technical support and economics are reported separately. A fixed-seed 365-day dispatcher run was not performed (operator forbids tests and no probe was authorized), so no claim is made that a seeded path reaches terminal state or that the attachment is profitable on any seed.
+Question: reconcile a fixed-seed year for `skid_loader_forks` (purchase/lease,
+configuration time, fuel, service, repair, resale) against the construction
+value delivered; repeat a second year to prove hours and condition persist;
+report technical support and economics separately.
 
-## Technical support (source-verified)
+## Verdict gate
 
-The whole loop is source-wired: buy/lease → configure/switch → construct work order → capability/attachment gates → scheduler fuel/wear posting → Night wear/cold/service/lay-up/repair/resume → resale/auction → NAV, with observation and once-key idempotency at each settlement boundary. Persistence across a tick/phase/year is structural: condition, `engineHours`, `odometerKm`, `attachmentId`, `configure`, `resaleValueCents`, `fullConditionValueCents`, `laidUp`/`layUpYearIndex`, `leaseExpiry*`, `lastRepairKey` and `lastConstructWorkOrderId` are written into `state.machinery.machines`/`state.structures` and read by the next hook; `applyMachineOdometer` runs every phase (`machinery-system.ts:671`); `applyMachineLayUp`/`repossessExpiredLeases` run at Night (line 676–683); `completeReadyRepairs` resumes persisted paused order ids (line 1049–1097). `dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)` on every non-read post-invoke state (line 1618–1626), and `ledger.ts#assertLedgerBalanced` guards every state check, so unbalanced postings cannot persist. `scoring.ts#computeNav` sums `machine.resaleValueCents` separately per machine, so a second season starts from persisted hours/condition and therefore lower resale unless repaired — a second cycle is mechanically reachable but its economics are not evidenced here.
-
-## Economics (source-derived arithmetic, not a profitable seed)
-
-- **Acquisition to NAV.** New forks: pay 165,000¢, mint condition 100/h 0, `resaleValueCents = 165,000`. Used forks: pay 82,500¢, mint condition 58/h 2000 with full basis 165,000, giving `resale = round(165000 × 0.58 × (1 − 0.4 − 0.1) × 0.75) = 35,888¢` (~43.5% of cash paid; ~46,612¢ NAV vanishes at purchase). This is FRK-USED-NAV. Lease: 4,400¢/month × 12 = 52,800¢/yr, `resaleValueCents: 0`, `fullConditionValueCents: 52,800` — no equity, so leasing cannot lose principal but cannot build NAV either.
-- **Construction value delivered.** A completed construct order restores exactly `CONSTRUCT_CONDITION_GAIN_PCT = 10` condition points to a structure/infrastructure asset (`applyStructureConstruction`, `applyInfrastructureConstruction`), independent of hours worked, load, fuel burn or attachment. For a structure with full resale basis `B`, the NAV uplift is `round(B × 0.10)` (capped so resale never falls) and `sell_structure` can realize `auctionSettlement(gross)` = gross − 3% − 15,000¢. There is **no direct cash revenue** from construct completion. A single order can restore up to 10 points; there is no priced per-hour construct rate, so "construction value delivered per dollar of attachment cost" is not computable from source alone. FRK-CONSTRUCT-GAIN (Critical) records that the gain is flat.
-- **Break-even is not established.** Even a new unit at 165,000¢ needs enough condition-10 jobs on high-basis structures to cover price, 5 L/h fuel, service/repair quotes and the 15,000¢ transport per sale; no published budget or counterfactual lens prices forks-driven construct work. The reference-year artifacts in `docs/reference/scripted-year-baseline.json` are generic persona lenses on seed 3, not a forks entity, and are not proof of entity profitability (committed-artifact only). FRK-03 (Medium) stands: economics not evidenced.
-
-## Invariants and repeatability checks (source-verified, not run)
-
-| Check | Source | Result |
-|---|---|---|
-| Ledger balanced on every posting | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; used by buy/lease/sell/repair/lay-up | wired; not executed |
-| Post-invoke state invariants | `dispatcher.ts#invokeToolCore:1620` | wired; not executed |
-| Resale recomputed on stable basis | `machinery.ts#withRecomputedResale`, `fullConditionValueCents` | wired; prevents NAV compounding from low condition |
-| Construct idempotency | `lastConstructWorkOrderId` in structure/asset records | wired; replay adds 0 |
-| Repair idempotency | `lastRepairKey`/`lastRepairTick`, `postOnceKeyedLedgerEntry` | wired; replay posts no cash twice |
-| Auction relist fee once | failed-sale once-key in `settle_machine_auction` | wired; relist free |
-| Machine id uniqueness | `nextMachineId` + `DUPLICATE_MACHINE` | wired; caller id ignored |
-| Cross-year persistence | hours/odometer/condition/lay-up/lease stamps read at Night | wired; not executed |
+**Not evidenced economically**; **partially supported technically**
+(source-verified). No fixed-seed dispatcher run was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all stage tools provider-visible |
-| Reachable | PASS | gates state-derived and recorded |
-| Executed | PASS (static) | handlers and Night callers located; runtime not re-probed |
-| Effective | PARTIAL | real condition/resale/NAV effects; flat gain and used-basis loss |
-| Observable and recoverable | PASS | status, notices, enabling tools |
-| Settled and durable | PASS (static) | once-keys, balanced ledger, invariants wired |
-| Repeatable and economical | NOT VERIFIED / NOT ESTABLISHED | no fixed-seed run; no priced forks construct economics |
+| Gate | Fact | Source symbol | Evidence |
+|---|---|---|---|
+| Invariants run | `assertStateInvariants(nextState)` runs on post-invoke state in the dispatcher; `assertNoCatalogReferences` also runs | `src/farmbench/runner/dispatcher.ts` (line ~1660) | source-verified |
+| Unique ids | Machine, work order, notice, scheduled, structure ids swept; `workOrderIdSequence` must not lag live ids | `src/farmbench/engine/state/invariants.ts#UNIQUE_ID_COLLECTIONS`, `#assertUniqueIds` | source-verified |
+| References | Work-order machine/operator references must exist; laid-up machine shed must exist; structure resale/condition finite | `invariants.ts` | source-verified |
+| Snapshot durability | `MachineState` persisted in `state.machinery.machines`; snapshots survive tick/phase/year boundaries (no year-index reset of condition/hours) | `state/land-state.ts`; `machinery-system.ts` | source-verified |
+| NAV inclusion | Machinery bucket = sum of `resaleValueCents`; forks is its own row, not folded into loader | `scoring.ts#collectRawSums` | source-verified |
+| Year rollover | `constructYearIndex` and `layUpYearIndex` are compared against `clock.yearIndex`, so a new year re-enables one construct per structure and one lay-up; `lastConstructWorkOrderId` still blocks replay of the same order | `infrastructure-assets.ts#applyStructureConstruction`; `machinery.ts#machineLaidUpForYear` | source-verified |
+| Acquisition economics (catalog) | New 165,000¢; used 82,500¢; lease 4,400¢/month × 12 = 52,800¢; owner time 0.25 h per buy/lease; lead 0 days | `equipment.json`; `equipment-acquisition.ts#EQUIPMENT_ACQUISITION_OWNER_HOURS` | source-verified |
+| Operating economics (source-derived) | Fuel 5 L/h × diesel base 120¢/L = 600¢/h (plus terrain uplift); wear 0.1 × wearFactor per hour of condition (0.05/h base); resale = `realisticResaleValueCents` (condition × full-basis, hours/age haircut) | `equipment.json`; `products/fuel.json`; `machinery.ts#applyMachineWear`, `#realisticResaleValueCents` | source-verified |
+| Construction value delivered | +10 condition points per structure per crop year, worth 10% of `structure.fullResaleValueCents`/derived basis, independent of hours/area/attachment | `infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT`, `#applyStructureConstruction` | source-verified |
+| Service economics | `machineMaintenanceCostCents` = max(dealer quote to 100, NAV uplift); repair quote from resale basis; parts delay 0/2/5 days | `machinery.ts#machineMaintenanceCostCents`, `#repairQuoteCents`, `#repairPartsDelayDays` | source-verified |
+| Failure/rollback | Refusals return unchanged state; no ledger post; invariants reject corrupt post-state | `dispatcher.ts`; handlers | source-verified |
 
-## Trace
+## Source-derived reconciliation (illustrative only — not a probe)
 
-buy/lease → configure → construct order → scheduler/Night effects → resale/auction → `computeNav` machinery bucket → next-season opening state. Evidence class: **source-verified** (wiring + arithmetic), **committed-artifact** (reference-year artifact, not entity proof), **runtime-probed: none**.
+For one completed construct order on a 1-acre field with the forks bound to a
+skid loader:
 
-Back to the [pack index](README.md).
+- Weather/base wear: hours ≈ 1 ac ÷ (1.2 m × 6 kph × 0.8 efficiency) ≈ 0.70 h;
+  wear ≈ 0.70 × 0.5 × 0.1 = 0.035 condition points (base); 4× if frozen.
+- Fuel: loader power unit 5 L/h × 0.70 h = 3.5 L ≈ 420¢ at base diesel.
+- Reward: +10 structure condition points ≈ 10% of the structure's
+  full-condition resale basis (structure-dependent; no hours/area pricing).
+- The attachment's own condition stays near full; resale quote is condition ×
+  full basis minus age/hours haircut; the forks does not carry the structure's
+  value and cannot perform the gain itself once the structure has been
+  constructed this year.
+
+Because the gain is flat, the reward/cost ratio is dominated by the structure
+basis and is not constrained by the attachment. This is the economic form of
+`F-SLF-01`.
+
+## Repeatability (second year)
+
+- `constructYearIndex` is the current `clock.yearIndex`, so on a new year the
+  per-structure cap resets and a second construct job can add another 10
+  condition points; the same `workOrderId` cannot replay.
+- `lastServiceEngineHours`/`engineHours`/`condition` persist across the year
+  boundary; `applyMachineOdometer` ran unconditionally in year 1.
+- `laidUp`/`layUpYearIndex` is compared to `clock.yearIndex`, so a prior-year
+  lay-up does not block the new year.
+- Conclusion: a second year works for another +10 per structure and continues
+  the wear/service clock, but the attachment cannot generate more than 10 points
+  per structure per year regardless of work.
+
+## Technical support vs economics
+
+- Technical support: **partially supported** — identity, acquisition,
+  configuration (except sub-task gate), wear/grounding, service, resale/NAV and
+  refusals trace to live holders; the construct reward is flat and
+  same-year-repeat is a silent no-op; the loader safety gate is unreachable;
+  observation is partial.
+- Economic result: **not evidenced**. No fixed-seed 365-day run was executed, so
+  no realised profit, terminal state or seed-specific viability can be claimed.
+  Generic reference profitability is not evidence for this entity.
+
+## Evidence class
+
+source-verified only; runtime behaviour not re-probed.

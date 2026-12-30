@@ -1,0 +1,11 @@
+{
+  "seed": "1",
+  "seedSetHash": "0c6ca74390815fc3a59ef302939e30003fd1ce2e8d0604984db2fee46741fb7e",
+  "rulesHash": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf",
+  "files": [
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/probes/evidence-with-v1.json",
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/probes/evidence-missing-v1.json",
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/probes/evidence-committed-seedset.json",
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/probes/attempts-seed1.json"
+  ]
+}

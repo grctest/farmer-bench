@@ -1,45 +1,67 @@
-# Stage 8: Interaction with the enterprise it serves
+# 8. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+The control Night (no asset, no power, no input) and the downstream read that
+consumes the persisted scraper delta. Does a missing or unpowered scraper leave
+the manure/housing chain visibly unserved?
+
+## Source trace
+
+- **Control Night:** a state with no `automationAssets`, no `power` seam and no
+  automation rules passes through `runNightAutomations`: the annual-maintenance
+  and labour-upkeep passes return early (no assets), the rule loop has no rules,
+  the asset loop has no assets, and `advancePowerNight` returns an unchanged
+  state when there is no power seam. With no drainage/waste/infrastructure
+  seams and no executed rules, the returned state is the input state; the only
+  possible difference is an empty `lastAutomationNight` omission.
+- **Downstream read:** the scraper mutates `state.livestock[].manureKg` and
+  `extendedSystems.manureStorage.facilities[].levelKg` /
+  `manureStorage.massLedger.filledKg`. The downstream consumers are the same
+  storage authority:
+  - `manureStorageFor` / `manureReconciliation` (`manure-storage.ts:208, 444`)
+    read the persisted herd pool (including reduced pool mass) and storage
+    level and compute `fillKg = max(0, herdKg − lastHerdKg)`;
+  - `manage_manure` (`action: status`) / `manureManagementStatus` read eligible
+    facility headroom and the stored mass;
+  - `manureAlerts` and the observation's manure slice read the same storage
+    seam;
+  - `advanceManureStorageNight` (`manure-storage.ts:556`, called from
+    `finance-system.ts:184` at Night) consumes the delta. Because
+    `removeManureFromPool` lowers both the herd pool and
+    `manureStorageLastHerdKg` by the scraped kg, the later storage fill does not
+    double-count the scraped share.
+- **Housing/herd link:** `autoScraping` calls `scopedHerds(state, linkedId)`, so
+  a scraper purchased with `linkedId` only draws that herd. The rule's
+  `herdId`/`fieldId` is used for rule binding, not passed to the effect, so an
+  unscoped (farm-wide) scraper bound to a herd-scoped rule still scrapes all
+  herds that have manure. This is a scope note rather than a silent miss: the
+  asset's own `linkedId` is the generator's scoping authority.
+- **Failed or unpowered scraper:** the rule emits `no_execution_seam` plus
+  `AUTOMATION_RULE_ADVISORY` (no asset/worn/ambiguous) or `power_unavailable`
+  plus `POWER_UNAVAILABLE` (no power). The execution log is persisted to
+  `lastAutomationNight` and `get_power_status.lastNightExecutions` publishes it,
+  so the failure is visible rather than silent.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | The manure chain is public through `manage_manure`, herd status and the manure/overflow alerts. |
-| Reachable | PASS | The scraper serves herds with manure and storage facilities; both are reachable. |
-| Executed | PASS | `autoScraping` mutates herd pool and storage level on the Night path. |
-| Effective | PARTIAL | A downstream read consumes the persisted storage level, but the scraper has no effect on the housing/pen state it nominally serves and does not reduce the one direct manure-handling wage. |
-| Observable and recoverable | PASS | Storage reconciliation, freeboard and overflow alerts come from `manureAlerts`; a scraper failure leaves the ordinary storage pass and paid removal as the fallback. |
-| Settled and durable | PASS | Mass ledger is conserved and validated. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| No asset/power/input Night is a strict no-op | source-verified | `automation.ts#runNightAutomations` early returns; no power seam returns state |
+| Scraper delta is persisted in herd pool and storage | source-verified | `automation-effects.ts#autoScraping`; `removeManureFromPool` |
+| Downstream storage/reconciliation reads the delta | source-verified | `manure-storage.ts#manureReconciliation`, `#advanceManureStorageNight` |
+| `manureStorageLastHerdKg` is adjusted so the storage fill does not double count | source-verified | `manure-storage.ts#removeManureFromPool` |
+| Missing/worn/unpowered scraper is disclosed, not silent | source-verified | `AUTOMATION_RULE_ADVISORY`; `POWER_UNAVAILABLE`; `lastAutomationNight` |
+| `linkedId` restricts the scraper to one herd | source-verified | `scopedHerds` in `automation-effects.ts` |
 
-## Trace
+## Judgement
 
-| Field | Value |
-|---|---|
-| Public tool / action | `manage_manure` (`field_work`, `M/A/E`, order 19.1) for storage registration, status, haul, compost and application; `get_automation_status` for the scraper itself. |
-| Registration / availability | `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` (120-...); no predicate. |
-| Handler / Night caller | `autoScraping` (`automation-effects.ts` 409-521) called from `runNightAutomations`; storage Night pass `advanceManureStorageNight` (`manure-storage.ts` 559-701) from `finance-system.ts` line 186 (after the scheduler). |
-| Engine mutation | Herd `manureKg` down; facility `levelKg` and `massLedger.filledKg` up; storage Night fills the remaining generation delta and applies overflow clamp. |
-| Persisted state / invariants | `HerdState.manureKg`; `ManureStorageState`; `manure-invariants.ts#assertManureStorageMassConservation`. |
-| Downstream reads | `manage_manure action=status` levels/fill fractions/days-to-full (`manure-storage.ts` registry 210-259); `apply_manure` and haul/compost draw storage (`drawManureFromStorage` 472-506); `manureAlerts` for overflow/freeboard; MMP animal-unit authority (`manure-management.ts#manureStorageAnimalUnits`). |
-| Ledger / NAV | The transfer posts no cash. Storage facility NAV is registration cost x condition, not contents (`scoring-nav-helpers.ts#manureFacilityNavValueCents`). |
-| Evidence class | source-verified. |
+**Pass.** The scraper's effect is consumed by the manure storage/reconciliation
+chain and the control Night with no automation seams is unchanged. Failures are
+reported with a reason and an execution log. No runtime probe was run.
 
-## Entity-specific checks
+## Validation status
 
-- **Control Night.** With no automation asset, no power seam and no input seam, `runNightAutomations` composes only early-returning passes: `advanceInfrastructureNight` returns through `applyStorageNightTail`/`applyPumpDependentOrderExposure` when there are no assets, `advanceDrainageNight` skips fields without `drainage`, `advanceWasteInspectionNight` returns without waste, `chargeAutomationAnnualMaintenance` and `chargeAutomationLabourNight` no-op with no assets, and `advancePowerNight` no-ops without a power seam (`automation.ts` 547-560, 859; `power-system.ts` 361-368). The opening state does carry grain-bin/silo infrastructure, so a strict control must be a constructed minimal state, not the full opening. This is a source argument; the canonical hash equality was not runtime-checked.
-- **Downstream consumption.** The manure storage level written by the scraper is read by the storage status projection and by storage draws. The mass ledger is the audited persisted truth.
-- **Housing chain.** `ammoniaPpmForHerd` reads bedding condition and density, not the manure pool (`livestock-husbandry.ts` 1897-1926); no housing, welfare or health read consumes the scraper's delta. A scraper that stops therefore does not change any housing consequence today, only the pool/storage split and labour capacity.
-- **Direct manure wage.** The Night swine manure-handling charge (`livestock-tick.ts` 1689-1713, 1 cent/head/day) is not reduced by a scraper. The scraper's advertised 1 h/day saving reaches only the scheduler's overhead reserve (`capacity.ts` 533-544).
-- **Not silently unserved.** If the scraper is unpowered or unbound, the storage Night pass still credits new generation and the paid `remove_manure` tool remains available; the failure is an accelerator loss, not a dead-end.
-
-## Findings
-
-- [AS-F05](findings-and-fixes.md#as-f05-medium-idle-assets-still-earn-the-labour-capacity-saving) - the labour saving is granted for assets that never execute.
-- [AS-F08](findings-and-fixes.md#as-f08-medium-per-asset-lastrun-never-shows-a-rule-driven-execution) - the agent cannot see the scraper's last Night outcome per asset.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional

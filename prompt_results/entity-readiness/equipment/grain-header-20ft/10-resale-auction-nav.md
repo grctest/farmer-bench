@@ -1,30 +1,42 @@
-# Stage 10 — Resale, auction and NAV
+# 10. Resale, auction and NAV
 
-**Verdict: Fully functional.** Sale and auction price from persisted condition, ignore caller price labels, post cash/receivables/NAV once, and remove the header from inventory/NAV. The opening 800,000¢ anchor is a catalog figure; persisted resale is the engine's same-day quote (GH-04 resolved). A used purchase mints NAV far below price (GH-USED-NAV, Medium, economic).
+## Scope
+
+Condition-priced resale and auction, source-truth fees, once-only ledger and
+NAV posting, worn vs maintained price, removal from inventory, scoring.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| `resaleValueAtCondition` / `auctionRealisedGrossCents` live callers | source-verified | `sell_machine` 1522–1523; `machinery-auction.ts#213–232`; `machinery.ts#506/#1954` | pass |
-| Auction fees/price from source truth, not caller label | source-verified | `auctionSettlement` 2106–2125 (3% commission + 15,000¢ transport); `auctionRealisedGrossCents` uses book from `fullConditionValueCents`, seeded `machinery.auction` stream; reserve via `auctionHammerWithReserve` | pass |
-| Worn/grounded header fetches less than maintained | source-verified | `auctionRealisedGrossCents` condition/hours/age factors (1985–2007); `resaleValueAtCondition` | pass |
-| Header removed from inventory on sale; second sale fails | source-verified | `sellMachine(...)` 1580; `closeMachineAuctionListings`; `UNKNOWN_MACHINE` on repeat | pass |
-| `scoreFarmRun` counts disposal correctly | source-verified | `scoring.ts#780–783` sums `machine.resaleValueCents` over remaining fleet; sold header absent | pass |
-| Cash/receivables/NAV post once | source-verified | balanced ledger postings, once-key guards, lien guard `lender.ts#lienSaleGuard` on every sale outlet | pass |
-| Opening 800,000¢ is condition-driven, not over-marking NAV | source-verified | `scenario.ts#buildStartingState` 587–640 `withRecomputedResale` + invariant | pass — Resolved since prior audit: GH-04 |
-| Used purchase NAV ≈ 609,000¢ vs 1,470,000¢ price | source-verified (arithmetic) | `machinery.ts#realisticResaleValueCents` (580) + `transaction-friction.ts#appraisalResaleCents` (122) | pass — GH-USED-NAV |
+| Starting resale 800000¢ is condition-derived | `scenario.ts#buildStartingState` recomputes resale; `resaleValueAtCondition` (`machinery.ts:493`) reads `fullConditionValueCents` | source-verified | pass |
+| Direct sale priced from state | `sell_machine` (`registry/machinery.ts:1503`) uses `machineSaleQuoteCents` (`machinery.ts:1982`), ignores caller price keys and echoes `ignoredArgs` | source-verified | pass |
+| Auction priced from state | `machineryAuctionQuoteFor` (`machinery-auction.ts`) calls `auctionRealisedGrossCents` (`machinery.ts:2058`); seeded noise; capped at persisted NAV mark + noise band | source-verified | pass |
+| Auction fees from source truth | `settle_machine_auction` uses `auctionSettlement` (commission) and `dealerQuote` for reserve/failed fee; no caller price | source-verified | pass |
+| Ledger posts once | `sellMachine` (`equipment-acquisition.ts`) / `settle_machine_auction` post through `postLedgerEntry`; listing state prevents re-settle (`AUCTION_CLOSED`, `NEEDS_RELIST`) | source-verified | pass |
+| Worn/grounded header fetches less | `auctionRealisedGrossCents` and `appraisalResaleCents` multiply by condition; `resaleValueCents` falls with condition | source-verified | pass |
+| Sale removes header from fleet | `sellMachine` filters `machines` and `detachSoldMachine` clears references; second sale returns `UNKNOWN_MACHINE` | source-verified | pass |
+| `scoreFarmRun` counts disposal | `scoring.ts` NAV sum uses `machine.resaleValueCents`; sold machine absent from fleet | source-verified | pass |
+| Committed expectations | `equipment-grain-header-20ft.test.ts` F-01 | committed-artifact | expectation only |
 
-**Arithmetic (committed-artifact inputs):** used basis = 2,800,000 × 0.58 = 1,624,000; wear = 2,000/5,000 = 0.40; age = floor(2,000/1,000)=2 yr → 0.10; haircut 0.25 → 1,624,000 × 0.50 × 0.75 = **609,000¢**.
+## Full trace
 
-## Complete trace
+- **Exposed tools:** `sell_machine` (order 45), `list_machine_auction`
+  (45.5), `settle_machine_auction` (45.6), `relist_machine_auction` (45.7),
+  `get_machinery_status`, `get_balance_sheet`.
+- **Handler:** `machinery.ts` sell; `machinery-auction.ts` list/settle/relist.
+- **Engine mutation:** `sellMachine` removes the record and credits cash;
+  auction settlement pays gross minus commission/transport and removes the
+  machine on sale; failed reserve posts the once fee.
+- **Persisted state:** `machineAuctions` listing status/reserve,
+  `resaleValueCents`, `fullConditionValueCents`, `acquisitionYearIndex/Day`.
+- **Observation/alert:** `get_machinery_status` publishes `saleQuoteCents`,
+  `conditionAtResaleCents`, `estimatedAgeYears`, `navMark`.
+- **Ledger/NAV:** `postLedgerEntry` cash/deferred receivable and `equipment`
+  disposal; `scoreFarmRun` reads remaining resale values.
+- **Evidence class:** source-verified.
 
-- **Exposed:** `sell_machine` (45), `list_machine_auction` (45.5), `settle_machine_auction` (45.6), `relist_machine_auction` (45.7), `get_nav_breakdown`.
-- **Reachable:** refused when leased (`LEASED_MACHINE`), pledged without release (`SALE_REQUIRES_LIEN_RELEASE`), or bound to work (`MACHINE_IN_USE`); failed auction reserve posts 7,500¢ once and leaves cash untouched.
-- **Executed:** handler ignores `IGNORED_SELL_MACHINE_PRICE_KEYS` (echoed), computes `machineSaleQuoteCents` + `auctionSettlement`, posts cash/equipment/gain/loss entries, removes machine, closes listings. Auction handler draws seeded hammer and applies reserve.
-- **Effective:** NAV bucket drops the sold header; cash up by net proceeds; gain/loss booked on disposal basis.
-- **Observable:** `get_machine_status` publishes `catalogResaleAnchorCents`, `saleQuoteCents`, `conditionAtResaleCents`, `estimatedAgeYears`; auction result publishes gross/noise/reserve/net.
-- **Settled / durable:** one posting per sale; no double credit on replay; invariants post-invoke.
-- **Economical:** no runtime probe; used-purchase NAV drop and auction haircuts are source arithmetic only.
+## Stage verdict
 
-Findings: GH-USED-NAV (Medium).
+**Fully functional (source-verified).** Pricing authority, once-only posting,
+removal and scoring are wired and caller-price-proof.

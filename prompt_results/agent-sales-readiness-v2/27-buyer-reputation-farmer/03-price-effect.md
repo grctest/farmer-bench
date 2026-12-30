@@ -1,67 +1,113 @@
-# Stage 3 - Price effect: does reputation change cash?
+# Stage 3 — Price effect
 
-**Intent (docs).** `lat.md/community-welfare.md#Counterparty reputation` and
-`lat.md/crops.md#Engine-authoritative settlement`: buyer reputation is applied after the grade floor,
-and a caller price never settles. The prompt names
-`src/farmbench/engine/reputation.ts#reputationPriceMultiplier` and
-`src/farmbench/engine/market-system.ts#counterpartySalePriceCents` as suspects.
+## Scope
 
-## The multiplier and its live callers
+Trace `reputationPriceMultiplier` and `counterpartySalePriceCents`; does
+reputation change cash?
 
-`reputationPriceMultiplier(score)` (`src/farmbench/engine/reputation.ts`, lines 103-106) is
-`round((0.95 + clamp(score)/1000) * 1000) / 1000`: exactly 1.0 at the neutral 50, 0.95 at 0 and
-1.05 at 100.
+## The multiplier
 
-Live chains (source-verified):
+`src/farmbench/engine/reputation.ts#reputationPriceMultiplier` (line 103) maps a
+0..100 score to `0.95 + score/1000` (0.95 … 1.05), neutral 50 = 1.000. It is
+never called directly by sale tools; it reaches settlement through
+`buyer-standing.ts#getBuyerStanding` (line 189), which blends the score with
+delivery standing and the regulator compliance factor
+(`REGULATOR_COMPLIANCE_WEIGHT`, `buyer-standing.ts:113`):
 
-1. **Spot sale.** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`sell_spot`, order 22)
-   reads `getBuyerStanding(state, deliveryDest).priceMultiplier` and multiplies the raw market quote
-   once (lines 457-463), then hands the result to `sellSpotLot`. `getBuyerStanding` ->
-   `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (lines 153-214) ->
-   `counterpartyReputationMultipliers` -> `getReputationScore`.
-2. **Spot quote / anti-mint.** `src/farmbench/engine/markets.ts#spotQuoteForLot` (lines 843-928)
-   reads `getReputationScore(state, buyerId)` (line 866) and passes `counterpartyScore` into
-   `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, which applies
-   `reputationPriceMultiplier` at lines 624-638.
-3. **Elevator settlement.** `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`) passes
-   `counterpartyScore: buyerScore` (line 1788) into the same `settledLotPriceCents`, then applies the
-   separate terms multiplier (line 1811).
-4. **Forward delivery.** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`
-   multiplies the contract base by `standing.priceMultiplier` (lines 1153-1160).
-5. **Co-op delivery.** `src/farmbench/tools/registry/community.ts` (`deliver_to_coop`) quotes with
-   `spotQuoteForLot(state, lot.id, COOP_DELIVERY_BUYER_ID)` (line 669).
+```
+priceMultiplier = reputationPriceMultiplier(blendedScore) * regulatorComplianceFactor
+```
 
-## Fixed-seed dispatcher probe (`seed 1`)
+Probe `MULTIPLIERS`:
 
-Setup: `createRun({seed:'1'})`, one 1,000 bu corn lot at the elevator inserted into the opening
-inventory, elevator score set by `adjustReputation`, then two `end_phase` calls to reach the
-evening phase, then `sell_spot {crop:'corn', quantity:100}`.
+| Score | Band | price | terms |
+|---|---|---|---|
+| 0 | blacklisted | 0.95 | 0.90 |
+| 25 | watch | 0.975 | 0.95 |
+| 50 | neutral | 1.000 | 1.00 |
+| 75 | good | 1.025 | 1.05 |
+| 100 | trusted | 1.050 | 1.10 |
 
-| elevator score | band | `sell_spot` | settled c/bu | cash delta |
-|---|---|---|---|---|
-| 20 | watch | OK | 446 | 44,489 |
-| 50 | neutral | OK | 460 | 45,885 |
-| 80 | good | OK | 474 | 47,281 |
-| 100 | trusted | OK | 483 | 48,179 |
+## `counterpartySalePriceCents` is dead
 
-The price moves in the documented +/-5% band and the cash posted by the settlement moves with it, so
-the price effect is real, not advisory.
+`src/farmbench/engine/market-system.ts#counterpartySalePriceCents` (line 1521)
+applies `getBuyerStanding(...).priceMultiplier` to the engine market quote.
+`rg counterpartySalePriceCents src/` finds **one** occurrence — its own
+declaration. The only importer is
+`tests/unit/engine/p2-observation-market-paths.test.ts`. No tool, engine path or
+observation calls it.
 
-## Gaps
+## Where the multiplier actually reaches cash
 
-- **`counterpartySalePriceCents` is dead.** `src/farmbench/engine/market-system.ts` lines
-  1443-1464 define it, but the only caller in the repository is
-  `tests/unit/engine/p2-observation-market-paths.test.ts` (lines 52-71); it is not even exported
-  through a public barrel. The live math is duplicated in `sell_spot` and the elevator path
-  (finding F4).
-- **Not every sale prices reputation.** `settle_specialty_contract`
-  (`src/farmbench/tools/registry/markets-specialty.ts`, `settledLotPriceCents` at line 1266) passes no
-  counterparty score, and `sell_direct` uses the separate delivery-standing curve in
-  `src/farmbench/engine/direct-channels.ts` instead of `reputation`. This is defensible if those
-  buyers are programs/contacts rather than the reputation graph's counterparties, but it means
-  "reputation prices every sale" is true only for the spot/elevator/forward/co-op outlets.
-- **Two multipliers on one elevator sale.** See Stage 4 and finding F10.
+| Path | Site | Reaches cash? |
+|---|---|---|
+| `sell_spot` elevator | `markets-tool-sell-spot.ts:473` (`destQuote = rawQuote * destStanding.priceMultiplier`) | **Only the downside** (see clamp below) |
+| Forward contract delivery | `marketing-contracts.ts:1299-1302` (`reputationBasePrice = round(effectiveBasePrice * standing.priceMultiplier)`) | **Yes**, both directions |
+| `sell_direct` | `market-channels.ts:1287` (`directSalePriceCents(base, premiumPct, standing)`) | Yes — scales the channel premium by `standing/100` |
+| `sell_product` (finished goods) | `markets.ts:170-320` | No — pays the flat register price, never reads `getBuyerStanding` |
+| `counterpartySalePriceCents` | `market-system.ts:1521` | **No caller** |
+| `elevatorSettlementWithReputation` | `elevator.ts:1298` | Advisory only (documented, no live caller) |
+
+## Fixed-seed evidence (`--seed 1`)
+
+`run/probe-reputation-loop.ts` sells 5,000 bu of the same injected corn lot at
+five elevator scores (fresh run per arm; the post-sale standing is shown so the
+`+2` sale credit is visible):
+
+| Seed score | Quote (`priceCentsPerUnit`) | Effective (`effectivePriceCentsPerUnit`) | Cash delta |
+|---|---|---|---|
+| 25 | 449 | **449** | 2,209,301 |
+| 50 | 460 | **460** | 2,263,794 |
+| 75 | 471 | **460** | 2,263,794 |
+| 100 | 483 | **460** | 2,263,794 |
+| 0 | — (`BUYER_SUSPENDED`) | — | 0 |
+
+### Why the upside is clamped away
+
+`markets-tool-sell-spot.ts:473-476` computes the standing-adjusted `unitPrice`
+(483 at score 100) and passes it as `basePriceCentsPerUnit` **and**
+`marketPriceCentsPerUnit` to `settledLotPriceCents`
+(`src/farmbench/engine/market-sale-paths.ts:645`). That helper derives
+
+```
+settledValueCentsPerUnit = valueCents / quantity          // 4,600,000 / 10,000 = 460
+gradeAdjustedMarketPriceCents = qualityAdjusted(483, grade)  // 483
+payable = Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)  // 460
+```
+
+(`market-sale-paths.ts:822, 878`). A real harvested lot's `valueCents` is set
+from `crop.base_price * settledValueFactor` at harvest
+(`crop-completion-harvest.ts:1550`), which is at or below the base quote — so
+`min(book, quote)` is the book value and the reputation premium above neutral is
+discarded. The penalty side (score < 50) is paid because the lower quote wins
+the `min`.
+
+## Forward-delivery counter-example
+
+`run/probe-contracts-default.ts` signs the same 1,000 bu corn forward with
+`spot_elevator` at score 50 and 100 (no moisture shrink; dry lot). The signing
+price is identical (481c, reputation-blind), but delivery applies the full
+multiplier:
+
+| Score | Status | `settlementCents` | Cash delta |
+|---|---|---|---|
+| 50 | settled | 423,000 | 280,697 |
+| 100 | settled | 444,000 | 301,697 |
+
+(+21,000c = +5% — the full `reputationPriceMultiplier`.) So the price authority
+exists, but only the forward path pays the upside.
+
+## Caller price rejection
+
+`sell_spot` with `priceCentsPerUnit: 99999` returns
+`INVALID_SALE / CALLER_PRICING_IGNORED` (`ignoredArgs: ["priceCentsPerUnit"]`,
+`markets-tool-sell-spot.ts:242-255`). Confirmed in probe `CALLER_PRICE`.
 
 ## Verdict
 
-**Works** for spot, elevator, forward and co-op settlement; one named helper is dead code.
+**Partially live.** Reputation changes cash on the downside of `sell_spot`, on
+`sell_direct` premiums, and both directions of a forward delivery; the upside of
+`sell_spot` is clamped by the lot book value, `sell_product` ignores standing
+entirely, and the named `counterpartySalePriceCents` helper is dead code.
+
+See F1 and F2 in [findings-and-fixes.md](findings-and-fixes.md).

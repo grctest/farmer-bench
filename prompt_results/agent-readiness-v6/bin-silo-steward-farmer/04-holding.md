@@ -1,31 +1,108 @@
-# Stage 4 — Holding (`manage_storage action=aerate`, `get_storage_status`)
+# 04 — Holding (`manage_storage action=aerate`, `get_storage_status`)
 
-**Goal:** aerate toward equilibrium moisture, watch wet-holding clocks and heating risk, keep quantity/value conserved, and tolerate repeated calls.
-**Stage verdict:** **Partially functional.** The aeration engine is sound and both prior audit defects are fixed/re-verified. The same provider-schema gap (C-42-1) prevents a provider agent from naming the lot (`lotId`) or airflow, and the equilibrium shown by the status tool uses a non-regime weather path (M-42-4).
+Persona step: keep grain cool and sound — advance the wet-holding clock, aerate
+toward the day's equilibrium moisture within the fan budget, watch the heating
+predicate, and confirm dry matter is conserved and value reflects the new
+quality.
+
+## Tool and schema
+
+| Field | Value | Evidence |
+|---|---|---|
+| Tool | `manage_storage action=aerate` | source-verified |
+| Args | `lotId`/`lot_id`, `airflowHours` (default 24), declared air/fan keys echoed as `ignoredArgs` | `STORAGE_AIR_OVERRIDE_KEYS`; `manage_storage` fallback schema |
+| Domain/phase | `storage` / `M/A/E` (no Night aeration) | source-verified |
+| Handler | `storage.ts#aerateStorage` → `drying.ts#aerateGrainLot` | source-verified |
+| Engine constants | `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24`, `AERATION_MAX_FAN_HOURS_PER_DAY = 24`, `AERATION_EXCHANGE_RATE_PER_HOUR = 0.1`, `AERATION_FAN_COST_CENTS_PER_HOUR = 120`, `WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001` | `engine/drying.ts` |
+| Equilibrium | `aerationEquilibriumMoisturePct(T, RH) = clamp(4 + 0.18·RH + (20−T)·0.02, 4, 35)` | `drying.ts` |
+| Clock advance | `market-system.ts` per phase: `advanceWetHoldingClocks(next.inventory, phaseWindowHours)` | source-verified |
+| Persistence | `withAerationMetadata` (equilibrium target + stamp), `expireAerationEquilibria` (Night), `validAerationEquilibriumPct` (read) | `engine/storage-logistics.ts` |
+| Observation | `get_storage_status` lot rows + `storage:aeration:<lot>` alert | source-verified |
+
+## Trace
+
+1. **Air resolution** — `aerateStorage` calls `storageAirForDay(input,
+   storageWeather(state, seed), clock.phase)`. `storageAirForDay` ignores every
+   caller air key (`airTemperatureC`, `relativeHumidityPct`, `temperatureC`,
+   `tMinC`, `tMaxC`, …) and reads only seeded weather through
+   `resolveAerationHumidity`. `aerateGrainLot` re-resolves air through
+   `weatherForStateRead(state.runConfig?.weatherSeed ?? 'farmbench')` and
+   requires `air.source === 'weather'` else `PRECONDITION_FAILED`.
+2. **Preconditions (engine)** — lot exists with numeric moisture; not
+   ornamental; positive airflow; valid persisted grain temperature; fan
+   serviced (`state.dryer` not out-of-service/condition 0); an in-service
+   bushel structure; a bushel grain/oilseed handling profile.
+3. **Fan-hour cap** — per-lot persisted `aerationFanHoursOnDay` for the current
+   crop day caps the run at 24 h; a second call the same day returns
+   `PRECONDITION_FAILED` ("daily fan-hour cap reached for this lot") with
+   `enablingTool: 'get_storage_status'`. The cap resets next crop day.
+4. **Equilibrium & moisture** — if today's equilibrium is wetter than the lot,
+   the run is *held* (`aerationMode: 'held_rewetting_risk'`): moisture is not
+   raised, but the fan cost is still posted and disclosed. Otherwise
+   `aeratedMoisturePct` moves moisture exponentially toward equilibrium.
+5. **Cost** — `fanCostCents = round(airflowHours × 120)`; cash gate
+   `INSUFFICIENT_FUNDS`; one balanced ledger entry `utilities` debit / `cash`
+   credit. Caller cannot set the rate: `exchangeRatePerHour`,
+   `fanCostCentsPerHour` are echoed in `ignoredArgs`. (H-42-1 resolved.)
+6. **Conservation** — `quantity = round(qty × (100 − m_old)/(100 − m_new))`
+   when drying; value recomputed from per-unit value times a
+   `gradeValueRetention` ratio. `clearWetClockIfDry` removes the wet clock when
+   moisture reaches the safe maximum; the storage-quality moisture copy moves
+   with the physical lot.
+7. **Metadata** — `withAerationMetadata` persists
+   `aerationEquilibriumTargetPct` + `aerationEquilibriumStamp` only when the lot
+   is within `AERATION_EQUILIBRIUM_APPROACH_PCT` (1.5 pts) of equilibrium;
+   `expireAerationEquilibria` retires the stamp after 14 days or on drift
+   (>0.5 pt moisture / >3 °C grain temperature).
+8. **Night listeners** — `market-system.ts` advances wet clocks per phase,
+   expires equilibria, and prices wet-bin shrink, open-air exposure, bin-mixing
+   share and `siloHeatingRisk` (warm/moist/holding thresholds; oilseed gate is
+   lower). A heating lot loses `siloHeatingLossBu(q, 1,
+   SILO_HEATING_LOSS_RATE_PER_DAY=0.002, prepMultiplier)` and emits
+   `SILO_HEATING` with `realizedLossCents` and `enablingTool: 'manage_storage'`.
+   (M-42-2 resolved.)
+9. **Observability** — `get_storage_status` publishes per-lot moisture,
+   wet-holding hours/limit, mycotoxin index, heating flag, next-day spoilage,
+   status; `storageAerationAlerts` raises the "the fan can dry this now" alert.
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `manage_storage action=aerate`; handler reads `lotId`, `airflowHours`, ignores caller air args; provider schema has `grainLotId`/`airflowHours`? — **`lotId` absent, `airflowHours` absent from provider schema** | `storageToolEntries` order 25 | `aerateStorage` at `storage.ts:2388-2404`, `1705-1749` | moisture copy on lot + storage record, quantity/value/grade, fan ledger | Night shrink reads persisted moisture/wet clock | lot `moisturePct`, `wetHoldingHours`, `aerationEquilibriumTargetPct` | `ignoredArgs` echoes caller air keys | debits `utilities` / credits `cash` for fan cost | `src/farmbench/tools/registry/storage.ts#aerateStorage`; `src/farmbench/engine/drying.ts#aerateGrainLot` | source-verified (static schema inspection) |
-| Reachable | lot exists with recorded moisture; cash ≥ fan cost; `airflowHours > 0` and ≤ 24; air temp in [-40,60]; RH 0-100; exchange rate engine-owned | phase `M/A/E`, no domain gate | caller air temp/RH ignored (`storageAirForDay`); ignored keys echoed | — | — | — | `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` | — | `drying.ts#aerateGrainLot:2149-2200`; `storage-logistics.ts#storageAirForDay` | source-verified |
-| Executed | dispatcher validates/normalizes, then `aerateGrainLot`; on success `withAerationMetadata` persists equilibrium target/air | single registry entry | `postLedgerEntry` fan cost; moisture approaches equilibrium exponentially | — | — | — | negative paths return `{}` data (L-42-6) | balanced fan post | `storage.ts:1732-1748`; `drying.ts:2173-2283` | source-verified |
-| Effective | `aeratedMoisturePct = E + (M−E)·exp(−0.1·hours)` (24 h cap → ~91% of gap per call); quantity conserved on dry matter; `clearWetClockIfDry` clears clock when safe; grade and storage-quality moisture copy updated | — | — | — | — | — | mycotoxin index can only fall as E ≤ M | — | `drying.ts#aerationEquilibriumMoisturePct`, `#aeratedMoisturePct`, `#clearWetClockIfDry`, `#AERATION_MAX_AIRFLOW_HOURS_PER_CALL=24`, `#AERATION_EXCHANGE_RATE_PER_HOUR=0.1` | source-verified |
-| Observable / recoverable | risk readout shares sale-side context; caller `grainTemperatureC` on `get_storage_status` ignored; `WET_HOLDING_LIMIT` notice at Night | — | — | — | — | — | specific codes; repeat calls converge, no destructive side effects | — | `observability.ts#getStorageStatus`; `market-system.ts:532-547` | source-verified |
-| Settled / durable | fan cost posted once per call; quantity/value persisted; NAV uses lot value | — | — | — | — | survives tick | — | — | `drying.ts:2201-2268`; `scoring.ts:771-779` | source-verified |
-| Repeatable / economical | repeated aeration converges to equilibrium; `fanCostCentsPerHour = 120` engine-owned; failure codes non-destructive | — | — | — | — | — | — | no double charge | `src/farmbench/tools/registry/storage.ts#aerateStorage` (`AERATION_FAN_COST_CENTS_PER_HOUR = 120`) | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Caller air/fan override ignored | yes (all echoed) | source-verified |
+| Airflow cap 24 h/call | yes | source-verified |
+| Daily fan-hour cap persisted | yes (per lot per day) | source-verified |
+| Equilibrium from weather, not caller | yes | source-verified |
+| Fan cost engine-owned (120c/h) | yes | source-verified |
+| Cash gate + ledger post | yes, balanced | source-verified |
+| Dry-matter conservation | yes (`(100−m)` ratio) | source-verified |
+| Wet-holding advancement | yes, every phase (`advanceWetHoldingClocks`) | source-verified |
+| Dry lot clears wet clock | yes (`clearWetClockIfDry`) | source-verified |
+| Repeated-call behavior | capped; second call same day refused | source-verified |
+| Heating predicate + shrink | yes (`siloHeatingRisk` + `siloHeatingLossBu`) | source-verified |
+| Aeration equilibrium stamp + expiry | yes (14-day / drift) | source-verified |
+| Failed-asset multiplier | applied through `prepMultiplier × failedStorageSpoilageFactor` | source-verified |
+| Observation surfaces next step | yes (`storage:aeration:<lot>`, status words) | source-verified |
 
-## Full trace
+## Notes / minor drift
 
-1. `aerateStorage` builds air from `storageAirForDay(input, storageWeather(state, seed))`. `storageAirForDay` **ignores caller temperature/humidity overrides** and derives from seeded, regime-aware `weatherForRunDay`; ignored keys are echoed. **source-verified.**
-2. `aerateGrainLot` (`drying.ts:2138-2284`) validates and caps `airflowHours` at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24`; `exchangeRatePerHour` is min'd against the engine-owned `0.1` so no caller can dry a bin in one cheap call. Equilibrium is `4 + RH×0.18 + (20−T)×0.02` clamped [4,35]. **source-verified.**
-3. Moisture moves toward equilibrium exponentially; quantity is recomputed on dry-matter conservation (`qty × (100−M)/(100−m)`), and value is scaled by grade retention, so aerating does not mint value. The storage-quality moisture copy moves with the physical lot so Night does not keep pricing stale moisture. `clearWetClockIfDry` clears the clock once moisture reaches the safe band. **source-verified.**
-4. Fan cost `airflowHours × 120c` is posted `utilities`/`cash` and cash recomputed from the ledger. This is the fix for **H-42-1 (caller-controlled aeration cost)**: cost/hour and exchange rate are now engine-owned constants passed from the tool, not caller arguments; caller air args are ignored. **source-verified, resolved.**
-5. **M-42-2 (heating shrink) fix re-verified:** Night `createMarketSystem` computes `siloHeatingRisk` from the lot's recorded grain temperature (fallback `PROVISIONAL_GRAIN_TEMPERATURE_C`, not air temperature) and prices heating as a real one-night bushel loss via `siloHeatingLossBu`, posting `heating` loss and a `SILO_HEATING` notice with realized cents. **source-verified, resolved.**
-6. **Provider-surface gap:** the static provider schema for `manage_storage` lacks `lotId` and `airflowHours` (it has `grainLotId`, `availableHours`). `aerateGrainLot` reads `input.lotId`, and `numberArg(input,'airflowHours',24)` reads `airflowHours`. Neither `grainLotId` nor `availableHours` is aliased to those names. A provider agent therefore cannot specify which lot to aerate. **Critical C-42-1, source-verified.**
-7. `get_storage_status` shows equilibrium from `dailyWeather(seed, day)` without the climate regime, while aeration uses the regime-aware resolver — a disclosed equilibrium can disagree with the applied one under non-neutral regimes. **Medium M-42-4, source-verified.**
-8. Negative aeration paths return `data: {}` with the code only, so the agent gets no detail about why the call failed. **Low L-42-6, source-verified.**
+- `get_bin_safety_status` uses a different (raw) air resolver and air
+  temperature fallback (F-06 in [01-orientation.md](01-orientation.md)).
+- `aerateStorage`'s refusal `enablingTool` mapping keys off substrings in the
+  reason: "fan" → `repair_machine`, "fan-hour cap" → `get_storage_status`,
+  else `manage_storage`. It is slightly brittle but resolves to a plausible
+  next tool.
 
-## Findings touched
+## Gate verdict for this stage
 
-C-42-1, M-42-4, L-42-6. Resolved: H-42-1, M-42-2. See [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass (requires cash + serviced fan + bushel bin) |
+| Executed | pass |
+| Effective | pass (equilibrium, fan-hour cap, conservation, heating priced) |
+| Observable/recoverable | pass |
+| Settled/durable | pass (stamp + expiry survive tick) |
+| Repeatable | pass (cap resets daily) |
+
+**Stage verdict: functional** (source-verified).

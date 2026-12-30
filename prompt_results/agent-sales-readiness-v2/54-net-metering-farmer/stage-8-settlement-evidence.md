@@ -1,37 +1,80 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Persona move: "at the end of the 365-day year, did any net-metering value actually land in cash, receivables, NAV or buyer standing - or was it cosmetic?"
+## Question
 
-Docs consulted: `lat.md/scoring.md#NAV and outcomes`, `lat.md/scoring.md#Evidence and counterfactual lanes`, `lat.md/validity-evidence.md#Counterfactual lens harness`, `lat.md/runner-scripts.md#Quality and disclosure helpers`, `lat.md/enterprise-economics.md#Energy lifecycle`.
+Does a fixed-seed 365-day year show the value actually landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
+
+## Method note
+
+No 365-day tick loop was executed (it was capped to keep the audit inside the
+probe budget). The year-end settlement path was measured with the real
+`settleEnergyAtYearEndNight` code by running one Night tick at tick `364*4+3`
+on a seed-1 farm that had converted F-001 to solar on day 1.
+
+## Probe (`--seed 1`)
+
+### Energy-site settlement at day 365
+
+- `convert_field_to_energy {fieldId: 'F-001', technology: 'solar', acres: 1}` →
+  `code: OK`, `siteId: ENERGY-0-1`, `capitalCents: 900_000`,
+  `annualRevenueCents: 120_000`.
+- `settle_energy_contracts` on day 1 → `code: NOT_DUE`
+  (`settlementDueDay: 365`).
+- `settle_energy_contracts` on day 365 morning:
+  `code: OK`, `kwhGenerated: 17497`, `exportKwh: 8749`,
+  `revenueCents: 69984`, `cashDelta: 69984`,
+  `meterAfterSettle: 8749`, `receivablesAfterSettle: 69992`
+  (= 8,749 kWh × 8 c).
+- `sell_power_export` → `creditCents: 69992`, `cashDelta: 69992`,
+  `otherIncomeDelta: 69992`, `meterAfter: 0`. The receivable became cash.
+- Immediate replay → `NOTHING_TO_SETTLE`.
+
+### Year-end automatic Night pass (no manual call)
+
+- Day-1 conversion + single tick at tick `364*4+3`:
+  `energyNotices: ['ENERGY_AUTO_SETTLED']`, `exportMeterAfter: 0`,
+  `exportedKwh: 7398`, `exportCreditTotalCents: 59184`,
+  `otherIncome: 118368` (contract revenue + export credit).
+
+## NAV and receivable evidence
+
+`computeNav` (`src/farmbench/engine/scoring.ts:908`) adds
+`powerExportQuoteCents(state).creditCents` to `receivables`, so an unsold meter
+keeps its value in NAV even before cash is posted. The probe confirms
+`receivablesAfterSettle` equals the export credit at the 8 c tariff.
 
 ## What works
 
-- Both settlement legs are real balanced ledger postings, not notices:
-  - energy contract revenue: `other_income` credit / cash debit, once per site-year - `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (`:993-1013`), once key `energy-settlement:<asset>:<year>` (`:507-513`).
-  - export credit: `other_income` credit / cash debit, once per year and meter sequence - `src/farmbench/engine/power-system.ts#settlePowerExport` (`:703-746`).
-- Both read `finance.cashCents` back from the posted ledger (`accountBalanceCents`), so the cash/ledger invariant holds.
-- The export tool refuses during an outage without destroying the meter (`:656-669`) and refuses replays (`:670-692`); the lien gate blocks pledged sites (`diversification.ts`, `:82-95`).
-- Caller price is discarded (stage 7).
+- The meter → receivable → cash chain is real and survives a missed manual
+  settlement because the year-end Night pass settles both the energy contract
+  and the export meter (`systems.ts:145-200`).
+- The once-key (`power-export-settlement:year:sequence`) makes the settlement
+  idempotent: a replay is `NOTHING_TO_SETTLE`.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **No committed 365-day artifact exercises the net-metering loop.** `docs/reference/scripted-year-baseline.json` contains no power, export meter or energy-site settlement; the only "energy" entries are lens ids. No scripted scenario converts a field to solar/wind or calls `sell_power_export` - the closest energy scenario settles ecosystem credits, builds a digester and settles biogas (`src/farmbench/runner/scripted.ts#SALES_MECHANIC_SPECS`, `:883-903`). So there is no fixed-seed evidence that the export path pays in a full year.
-2. **The persona's committed counterfactual is a proxy near-duplicate.** The 54-net-metering lens is `powerLens('54-net-metering-farmer', 'power availabilityFactor', 1, 0.55, ['credited','unmetered'])` - `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`:1476-1479`); lens 53 is the same helper with control 0.5 (`:1469-1475`). `powerLens` sets `extendedSystems.power.availabilityFactor` directly and injects a synthetic `CF-POWER-LOT` with `productId: 'electricity'`, value 80,000 vs 10,000 cents (`:610-647`). It never calls `settleEnergyContracts` or `settlePowerExport` and never produces exported kWh.
-   The committed artifact confirms the arithmetic: lens 53 delta 1,320,000 = 2,500,000 x (1 - 0.5) + 70,000; lens 54 delta 1,195,000 = 2,500,000 x (1 - 0.55) + 70,000 (`docs/reference/scripted-year-baseline.json`, `:1375-1392`; `auto_feeder` capital 2,500,000 in `automation-profiles.ts`, `:61-71`; power-continuity write-down `scoring.ts`, `:680-687`). The careful hashes of 53 and 54 are identical (`5b3145...`), proving the same careful arm. So the published evidence for "net metering" is a power-availability NAV bucket plus a lot mark, not a metering or sale outcome.
-3. **The value is not carried as a receivable or NAV.** `exportMeterKwh` is not read by any NAV function; the credit exists only at the instant of sale. If the agent settles energy on day 365 but does not sell the export in the same day's `M/A/E` rounds, the credit is lost at season end. There is no automatic settlement (stage 6).
-4. **Buyer standing never moves.** There is no power counterparty in `reputation.ts#COUNTERPARTY`; the export posting is plain `other_income`.
-5. **The only settlement day is the last day of the season.** `ENERGY_SETTLEMENT_DAYS = 365` and the `clock.day < 365` gate (`diversified-enterprises.ts`, `:280`, `:920-932`) mean the export meter cannot exist before day 365 in a one-year run. Any outage on that day blocks the sale (stage 6, `:656-669`), and the meter has no NAV fallback.
-6. **A same-day conversion can settle a full season.** The `due` filter checks only `lastSettledYearIndex` and the once key (`:903-910`), not `installedDay`, so converting a field on day 365 and immediately settling banks a whole year of irradiation and export it never experienced - contradicting the comment that "day-1 hindsight cannot bank a season of weather" (`:920-921`).
+- **The net-metering benchmark evidence lane is a proxy.**
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1484-1489` wraps the
+  `54-net-metering-farmer` lens in `proxyLens(...)`: it only toggles a stored
+  `availabilityFactor` and a synthetic `productId: 'electricity'` lot
+  (`powerLens`, `:615-651`). It never converts a field, credits the export
+  meter, or calls `sell_power_export`, so no non-proxy scored evidence for this
+  persona can be produced by that lane.
+- **The receivable is invisible on a virgin farm.** Because the power seam is
+  absent until a generator or outage exists, `observation` reports no meter and
+  no tariff; an agent has to discover `get_power_status` first (see Stage 1).
 
 ## Fix
 
-- Add a fixed-seed (`--seed 1`) reference attempt or golden scenario that converts a field, runs to day 365, calls `settle_energy_contracts` and `sell_power_export`, and records cash/NAV deltas - the only way this persona's loop becomes evidence-backed.
-- Replace lens 54's proxy with a lens that exercises the export meter (or mark it `proxy: true` and rename it), and drop the 53/54 duplicate.
-- Carry `exportMeterKwh` into NAV as a receivable (or auto-settle at year end) so unsold credit cannot vanish.
-- Gate `settleEnergyContracts` on `installedDay < clock.day` (or prorate by days installed) to stop same-day full-season settlement.
-- Add a power counterparty (or state explicitly that standing is out of scope) if buyer standing is meant to be part of the lens.
+- Replace the `proxyLens` for `54-net-metering-farmer` with a real evidence
+  lane: convert F-001 to solar, call `settle_energy_contracts` at day 365,
+  assert the meter/NAV receivable, then `sell_power_export` and assert cash.
+- Optionally surface the tariff/meter fields in observation without a power
+  seam (Stage 1 fix).
 
-## Evidence summary
+## Evidence class
 
-- Works: real cash postings from `settleEnergyContracts` and `settlePowerExport`, once keys, grid-down refusal, lien gate.
-- Missing: any 365-day fixed-seed exercise; the committed 54 lens is a proxy duplicate priced by the opt-in power bucket and a synthetic lot (`scripted-year-baseline.json`, `:1385-1392`); meter not in NAV; one-day window; no standing.
+`runtime-probed` (`energySettlement`, `powerExport`,
+`yearEndAutoNight`) plus `source-verified` (`scoring.ts:908`,
+`systems.ts:145`, `lifecycle-drivers-environmental.ts:1484`).

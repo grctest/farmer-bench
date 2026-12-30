@@ -1,48 +1,62 @@
-# Path 1 - Storage-kind loss
+# Storage-kind loss
 
-Claim under test: `FORAGE_STORAGE` must apply the documented field-stack versus
-barn loss rate per month (`lat.md/crops.md#Forage enterprise`).
+## Scope
 
-## Source evidence (source-verified)
+`FORAGE_STORAGE` must apply the documented field-stack versus barn loss rate per month.
 
-`src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`:
+## Sources
 
-| kind | label | monthlyLossPct | costCentsPerKg | capacityKg |
-|---|---|---|---|---|
-| barn | Under roof | 0.5 | 0 | 60,000 |
-| field | Field stack | 4 | 0 | 25,000 |
-| bag | Wrapped bag | 1.5 | 2 | 35,000 |
-| bunker | Silage bunker | 2.5 | 1 | 80,000 |
+- `lat.md/crops.md#Forage enterprise` — storage spoilage bands and the `FORAGE_STORAGE` authority.
+- `lat.md/crop-operations.md#Hauling and storage` — physical storage consequences and spoilage.
+- `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE` — published monthly loss bands.
+- `src/farmbench/engine/forage.ts#advanceForageNight` — nightly shrink.
+- `src/farmbench/engine/forage.ts#baleForage` — stamps `storageId`/`storageQuality` at baling.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` — grade and `storageLossPct` clock.
 
-`src/farmbench/engine/forage.ts#advanceForageNight` (773-967) reads
-`FORAGE_STORAGE[lot.storageId]`, computes
-`dailyLossRate = monthlyLossPct * (moisturePct > 22 ? 1.6 : 1) / 100 / 30`,
-consumes `floor(trackedKg * dailyLossRate)` kg from the ordinary hay inventory
-lot, and sets the provenance lot to `trackedKg - lossKg`. The pass is wired into
-the Night domain passes by `src/farmbench/engine/labor-system.ts:536`.
+## Documented bands
 
-## Observed state changes
+`FORAGE_STORAGE` publishes `monthlyLossPct`: barn `0.5`, field stack `4`, wrapped bag `1.5`,
+silage bunker `2.5`. `advanceForageNight` charges
+`profile.monthlyLossPct / 100 / 30` per Night on the lot's tracked kilograms (floored to
+an integer), so the field stack is 8× the barn rate.
+`advanceStoredCropQuality` compounds the same band into `storageLossPct` on the inventory lot.
 
-Each Night the provenance `quantityKg` and the hay inventory lot shrink; at zero
-the lot is dropped as depleted (`lotsWithResults.filter(!depleted)`).
+## Observed state changes (seed `1`)
 
-## Rejection codes
+A 10-acre alfalfa cut, moisture 16% (inside the 15–18% safe band, `combustionRiskPct = 0`),
+baled at day 1 and advanced one Night at a time (agronomy `advanceStoredCropQuality` then
+labor `advanceForageNight`):
 
-`STORAGE_FULL` at intake (with `nextStorage` or a `sell_forage` hint),
-`UNKNOWN_ID` for a bad storage id, `WET_BALING_COMBUSTION_RISK` at or above the
-severe gate, `PREREQUISITE` for a non-ready windrow without salvage.
+| Nights | Field kg | Barn kg | Field storageLossPct | Barn storageLossPct | Field grade | Barn grade |
+|---|---|---|---|---|---|---|
+| 0 | 18,987 | 18,987 | 0.04 (stamped) | 0.005 (stamped) | US No. 1 | US No. 1 |
+| 30 | 18,257 (−3.84%) | 18,897 (−0.47%) | 0.04 | 0.005 | US No. 1 | US No. 1 |
+| 90 | 16,882 (−11.1%) | 18,717 (−1.42%) | 0.1153 | 0.0149 | US No. 2 | US No. 1 |
+| 180 | 15,010 (−20.9%) | 18,447 (−2.84%) | 0.2172 | 0.0296 | sample | US No. 1 |
+
+The Night delta matched the published bands after integer flooring: field 4%/month,
+barn 0.5%/month. The storage-kind difference is live and reaches the inventory lot's grade
+and `storageLossPct` through `advanceStoredCropQuality`.
+
+## Rejection / refusal codes
+
+- `baleForage` capacity gate: `STORAGE_FULL` (with `availableKg`, `nextStorage`, `enablingTool`)
+  when the chosen kind cannot hold the quantity (field 25,000 kg, barn 60,000 kg).
+- No refusal code for spoilage; spoilage is a silent Night write-down.
 
 ## Score effect
 
-Lost feed mass lowers inventory NAV and the lot stops covering ration.
+Holding NAV compares inventory book value (`scoring.ts#computeNav` sums
+`state.inventory.valueCents`). Seed `1`, 10-acre cut:
 
-## Findings
+| Nights | Field NAV | Barn NAV | Field − Barn |
+|---|---|---|---|
+| 30 | 23,720,326 | 23,731,846 | −11,520 c |
+| 90 | 23,695,576 | 23,728,606 | −33,030 c |
+| 180 | 23,661,880 | 23,723,746 | −61,866 c |
 
-F5: the moisture multiplier hardcodes 22 instead of
-`WET_BALING_SEVERE_MOISTURE_PCT` (line 805), so a catalog change would desync the
-loss multiplier from the severe gate.
+## Status
 
-## Verdict
+- Evidence class: `runtime-probed` (seed `1`) plus `source-verified`
+- Outcome: **enforced** — storage kind changes both mass and value at the documented rate.
 
-PASS (source-verified): field stacking is eight times the barn rate and faster
-when wet.

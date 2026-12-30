@@ -1,59 +1,88 @@
-# Stage 2 — Rule kinds
+# 02 — Rule kinds
 
-**Question:** is `AUTOMATION_RULE_KINDS` the complete set the engine actually processes?
+## Question
 
-## What works (source-verified)
+Is `AUTOMATION_RULE_KINDS` the complete set the engine actually processes, and
+does each kind have a live executor?
 
-- `AUTOMATION_RULE_KINDS` is the closed authority with exactly six entries:
+## Contract and source trace
+
+`lat.md/scheduler.md#Standing night automations` says
+`AUTOMATION_RULE_KINDS` lists the rule kinds held in `AutomationRuleState`,
+"including `set_milking`", and that `runNightAutomations` applies enabled rules.
+`lat.md/scheduler.md#Capital automation` says every profile names the rule it
+enables (`AUTOMATION_ASSET_PROFILES`) and that each non-irrigation rule executes
+a serviced, powered, bound asset through `applyAutomationEffect`.
+
+Source path:
+
+- `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`
+  contains exactly:
   `irrigation_timer`, `frost_heater`, `auto_feeder`, `security`,
-  `overnight_work_continuation`, `set_milking`
-  (`src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`, lines 371–378;
-  the rule shape is `AutomationRuleState`, lines 383–403).
-- All six have a live executor path in `runNightAutomations`:
-  - `irrigation_timer` — the work-order branch (`automation.ts` lines 566–739) plus the
-    `irrigation_controller` asset branch (lines 567–585).
-  - every other kind — the non-irrigation asset branch (lines 740–803), which calls
-    `assetForRule` and then `applyAutomationEffect`.
-  `set_milking` reaches `robotic_milker` because `AUTOMATION_ASSET_PROFILES.robotic_milker.ruleKind
-  === 'set_milking'` (`src/farmbench/engine/automation-profiles.ts`, lines 72–83).
-- The asset profile set covers all six kinds: `auto_feeder`, `set_milking`,
-  `overnight_work_continuation` (auto_scraper, grain_dryer_controller, egg_collector),
-  `frost_heater` (ventilation_controller), `irrigation_timer` (irrigation_controller) and
-  `security` (generator_auto_transfer, security_camera)
-  (`automation-profiles.ts#AUTOMATION_ASSET_PROFILES`, lines 58–165).
-- Validation is live: `set_automation` refuses unknown kinds against the same list
-  (`operations.ts#set_automation`, lines 448–453) and the invariant hub calls
-  `assertAdvancedSystemsState` → `assertAutomation`, which rejects unknown/duplicate rule ids and
-  kinds (`src/farmbench/engine/state/invariants-advanced-systems.ts#assertAutomation`, lines
-  163–186; called from `src/farmbench/engine/state/invariants.ts`, line 212).
-- Observation publishes the full list as `ruleKinds` (`observe-views.ts#projectAutomationView`,
-  line 2728) and `get_automation_status` publishes `ruleAssets` derived from the profiles
-  (`automation-assets.ts#automationRuleAssets`, lines 734–752). The two sets agree today.
+  `overnight_work_continuation`, `set_milking`.
+- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES` maps
+  nine asset kinds onto six `ruleKind` values:
+  - `auto_feeder` → `auto_feeder`
+  - `robotic_milker` → `set_milking`
+  - `auto_scraper`, `grain_dryer_controller`, `egg_collector` →
+    `overnight_work_continuation`
+  - `ventilation_controller` → `frost_heater`
+  - `irrigation_controller` → `irrigation_timer`
+  - `security_camera`, `generator_auto_transfer` → `security`
+- `src/farmbench/engine/automation-assets.ts#automationRuleAssets` derives the
+  rule-kind set from the profiles; the seed-1 observation probe shows it yields
+  all six.
+- `src/farmbench/engine/state/invariants-advanced-systems.ts#assertAutomation`
+  rejects any rule kind not in the enum; `#set_automation` does the same at the
+  tool boundary.
+- `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` handles
+  all nine asset kinds; `#runNightAutomations` special-cases `irrigation_timer`
+  and routes the rest through `assetForRule`.
 
-## What is broken or missing for an agent
+## Probe evidence (`probe-night-passes-rules.seed1`, `probe-night-passes-observe`)
 
-- **Two independent authorities.** `automationRuleAssets()` derives its rule names from
-  `AUTOMATION_ASSET_KINDS` → `AUTOMATION_ASSET_PROFILES[].ruleKind`, while `set_automation` and
-  the invariant validate against the literal `AUTOMATION_RULE_KINDS`. Nothing at runtime asserts
-  the two sets are equal; a future profile edit could advertise an unsettable rule kind or a
-  settable kind with no asset. The only equality check lives in a test file, not a live gate
-  (see `lat.md`'s unit-engine notes, read as documentation only). Finding **F10**.
-- **One kind is advisory-only in practice.** `security` maps to `security_camera` and
-  `generator_auto_transfer`, both declared `notice_only`
-  (`automation-assets.ts#AUTOMATION_ASSET_EFFECTS`, lines 708–720). The rule itself never mutates
-  state; the real loss reduction is in the separate finance-night theft pass. Finding **F5**.
+All six kinds were registered and fired in one Night:
 
-## Fix
+- `irrigation_timer`: executed the rule branch; proposed an `irrigate_run` work
+  order.
+- `frost_heater`, `auto_feeder`, `security`,
+  `overnight_work_continuation`, `set_milking`: routed to `assetForRule`, found
+  no serviced asset, and recorded `no_execution_seam`.
 
-Add a startup/invariant assertion that `new Set(automationRuleAssets().map(r => r.ruleKind))`
-equals `new Set(AUTOMATION_RULE_KINDS)`, and either give `security` a real night effect or
-document and label it as a passive detection rule whose only consequence is via theft deterrence.
+## What works
 
-## Evidence
+- The enum is complete relative to the profile table and the executor switch:
+  every kind in `AUTOMATION_RULE_KINDS` has at least one asset kind that names
+  it, and `automationRuleAssets()` produces the same six-kind set.
+- Unknown kinds are rejected by validation at both the tool and state-invariant
+  layers.
 
-`lat.md/scheduler.md#Standing night automations` and `#Capital automation`;
-`lat.md/machinery-labor.md`; `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`;
-`src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES`;
-`src/farmbench/engine/automation-assets.ts#automationRuleAssets`;
-`src/farmbench/engine/automation.ts#runNightAutomations`.
-Runtime was not re-probed (static evidence only).
+## What is broken or missing
+
+- Enum completeness is not executor completeness on a fresh farm: five of six
+  kinds have no rule-level executor without a purchased asset (F2). The only
+  kind that acts without an asset is `irrigation_timer`, and even it only
+  proposes a `proposed` work order (F1).
+- `security` has only `notice_only` asset effects (camera and generator), so
+  its Night effect changes no state (F4). The camera does feed the separate
+  theft-deterrence Night path (`src/farmbench/engine/farm-security.ts`), but
+  that is not the rule's own effect.
+- `automationRuleAssets()` is derived from asset profiles rather than an
+  explicit `AutomationRuleKind` table; a typo in a profile's `ruleKind` string
+  would silently drop a kind from the published rule list because the field is
+  typed `string` rather than `AutomationRuleKind`
+  (`src/farmbench/engine/automation-profiles.ts#AutomationAssetProfile`).
+
+## Fixes
+
+- Type `AutomationAssetProfile.ruleKind` as `AutomationRuleKind` so profile
+  changes cannot drift from `AUTOMATION_RULE_KINDS`.
+- Report the per-kind executor in `get_automation_status` (the existing
+  `ruleAssets` already does this) and surface it from `set_automation` results.
+- Classify `security` honestly in the status output (already `notice_only`)
+  and avoid recording `applied: true` for it (F4).
+
+## Status
+
+- Evidence class: `source-verified`, `runtime-probed`
+- Outcome: **works as an enum / partial as an executor set**.

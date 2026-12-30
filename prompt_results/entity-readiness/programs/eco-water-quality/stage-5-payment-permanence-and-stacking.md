@@ -1,45 +1,83 @@
-# Stage 5: Payment, permanence and stacking — `eco-water-quality`
+# Stage 5 — Payment, permanence and stacking
 
-Verdict: **Partially functional** · Evidence class: **source-verified** (runtime not re-probed).
-
-The question: does `ecosystemCreditPaymentCents` pay once in the program's own `lb-N-reduced` unit with no caller price, does `ecosystemPermanenceClawback` debit a reversal inside the three-year term, and does `ecosystemStackingConflict` prevent an overlapping carbon/biodiversity claim on the same acre-year (with `programStackingAllowed` reserved for FSA/CRP/disaster programs)?
+Status: **Blocked by stage 4 (source-verified)**. The payment, clawback and
+stacking seams exist and are state-bound, but no record can reach `verified`
+(EWQ-01), so no payment is reachable today. Structural defects in this stage:
+multi-year re-settlement (EWQ-04), overlap/once-key semantics (EWQ-03),
+silent non-call on a post-permanence cancel (EWQ-09), duplicate Night
+authorities (EWQ-10), and two NAV edge cases (EWQ-12, EWQ-13).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current source) | Exact symbol | Class |
-|---|---|---|---|---|
-| Exposed | Pass | `settle_ecosystem_credits` (advanced, order 125, phase `*`), `cancel_ecosystem_enrollment` (programs, order 24.5, phase `M/A/E`), `get_ecosystem_markets` clawback preview; Night expiry via compliance sweep | `advanced-systems.ts:2294-2396`; `programs.ts:1712-1838`; `advanced-systems.ts:327-330`; `compliance.ts:321` | source-verified |
-| Reachable | Pass | Settle requires `status === 'verified'`, unsettled, no CRP conflict, resolvable program, positive price | `advanced-systems.ts:2307-2354` | source-verified |
-| Executed — no caller price | Pass | `ecosystemSettlementCents(record, program)` uses catalog price × issued credits (tool) or the verification-time quote (Night); caller args never price the payment | `ecosystem-markets.ts:416-427, :930-939`; `advanced-systems.ts:2351` | source-verified |
-| Executed — own unit | Pass | Record carries `creditUnit: program.credit_unit` = `lb-N-reduced`; `creditsIssued` counted in that unit | `ecosystem-markets.ts:214, :500-510`; `programs.json:34` | source-verified |
-| Settled once — double payment | Pass (resolved) | `ecosystemSettlementOnceKey` = `ecosystem:<fieldId>:<verificationYear>`; checked in the settle tool, the Night sweep and the verify guard | `ecosystem-markets.ts:453-472, :704-715, :868`; `advanced-systems.ts:2347-2350` | source-verified |
-| Permanence clawback | Partial | `ecosystemPermanenceClawback` pays `2×` paid credits when `yearsHeld < record.permanenceYears`; season records store `permanenceYears = 1`, so the program's 3-year term rarely binds on the reachable in-season path | `ecosystem-markets.ts:953-993, :998-1019`; `programs.ts:1743-1749`; `ecosystem-markets.ts:225` | source-verified |
-| Stacking — ecosystem records | Partial | `ecosystemStackingConflict` blocks an active record with the same `fieldId` **and `startedYearIndex`**; records started in adjacent years can both claim/verify the same acre-year (payment is still deduped) | `ecosystem-markets.ts:314-335, :566-581, :680-693` | source-verified |
-| Stacking — FSA/CRP/disaster | Pass | `programStackingAllowed` is confined to FSA/CRP/EQIP/lease programs; ecosystem records are gated by `crpConservationConflict`, not by that helper | `programs.ts:108-120`; `programs.ts:265-284`; `tools/registry/programs.ts:573, 756, 796, 1280, 1483`; `tools/registry/leases.ts:2209` | source-verified |
-| Observable and recoverable | Pass | Settlement notice `ECOSYSTEM_CREDITS_SETTLED`, marker `credits settled` + typed year/day; `ALREADY_SETTLED`, `NOT_VERIFIED`, `NOTHING_TO_SETTLE`, `PROGRAM_CONFLICT`; pending clawback preview | `ecosystem-markets.ts:434-451, :1007-1019`; `advanced-systems.ts:2311-2354` | source-verified |
-| Ledger / NAV | Partial | Payment posts `cash`/`other_income`; clawback posts `fines` with cash/payable split and a standing hit. NAV for verified-unsettled credits re-subtracts the already-expensed registry fee | `advanced-systems.ts:2355-2393`; `programs.ts:1764-1817`; `ecosystem-markets.ts:941-951` | source-verified |
-| Repeatable | Pass | Second settle returns `ALREADY_SETTLED`; cancel of a cancelled record returns `ALREADY_SETTLED`; Night sweep re-checks the once key and `ecosystemCreditsSettled` | `advanced-systems.ts:2314-2316, :1730-1732`; `ecosystem-markets.ts:849-898` | source-verified |
+| Check | Source symbol / path | Evidence class |
+|---|---|---|
+| Payment priced from the catalog, no caller price | `ecosystemSettlementCents(record, program)` → `ecosystemCreditPaymentCents(program, creditsIssued)` = `round(credits × credit_price_cents)` | source-verified |
+| Program's own unit preserved | `creditUnit: program.credit_unit` (`lb-N-reduced`) stored at enrollment and on verify; payment is the unit-price conversion | source-verified |
+| Explicit settle path | `settle_ecosystem_credits` requires `verified`, not already settled, no CRP conflict, no existing once key, positive payment | source-verified |
+| At-most-once ledger posting | `ecoSystemSettlementOnceKey` + `hasLedgerOnceKey`; `postLedgerEntry(..., onceKey)` | source-verified |
+| Marker shared by all settle paths | `ecosystemSettlementMarker` writes `note: 'credits settled'` + `settledYearIndex/Day` | source-verified |
+| Wired Night settlement (catalog runs) | `advanceFinancialLifecycles` (`engine/financial-lifecycle.ts`) settles verified records at contract end when `ecosystemPrograms` is supplied (catalog runs via `catalogSystemOptions`) | source-verified |
+| Second Night settlement hook | `expireEcosystemRecordsForState` called from `sweepComplianceFilings` (`engine/compliance.ts`) → `settlementSweepsNight` (`engine/finance/lending-night.ts`) | source-verified — **EWQ-10** |
+| Settlement marker blocks later years | `ecosystemCreditsSettled` stays true after re-verification (marker is never cleared) | source-verified — **EWQ-04** |
+| Permanence clawback | `ecosystemPermanenceClawback`: `< permanenceYears` → `2 × paid`, status `cancelled`; reversal percentage → proportional | source-verified |
+| Clawback is a real cash/AP posting + standing hit | `cancel_ecosystem_enrollment` posts `fines` debit with `cash`/`accounts_payable` credit and calls `recordProcessorStanding` | source-verified |
+| Permanence years | annual: `min(3, 3) = 3`; season: `min(3, 1) = 1` (EWQ-02) | source-verified |
+| `yearsHeld` day-accurate | `ecosystemYearsHeld` subtracts a year when `clock.day < startedDay` | source-verified |
+| Post-permanence cancel without reversal is a no-op | `ecosystemPermanenceClawback` returns `status: 'verified'`, `reason: 'none'`; `cancelEcosystemEnrollmentRecord` leaves the record `verified` while the tool returns `OK` with `cancelled: false` | source-verified — **EWQ-09** |
+| Stacking across programs | `ecosystemStackingConflict` blocks same field + same *start year* only; `programStackingAllowed` gates FSA/CRP/disaster applications, not ecosystem records | source-verified — **EWQ-03** |
+| Settlement once key field-year guarantee | `ecosystemSettlementOnceKey` includes `record.id`, so two records on one field-year do not share a key | source-verified — **EWQ-03** |
+| NAV includes verified unsettled credits | `ecosystemCreditsNavCents` (scoring) excludes `ecosystemCreditsSettled` and once-key-settled; `ecosystemNavCents` (tool) checks only the marker | source-verified — **EWQ-12** |
+| NAV fallback without catalog program | `defaultEcosystemCreditsCents` fallback checks only `note === 'credits settled'` | source-verified — **EWQ-13** |
+| Pending clawback preview | `ecosystemPendingClawbackCents` in `get_ecosystem_markets` | source-verified |
+| Contract-end alert / opportunity | `ecosystem_contract_end` in `observe-alerts.ts`; `sell_ecosystem_credits` opportunity (`profit-opportunities.ts`) | source-verified |
+| Invariants | `assertEcosystemRecord` validates settlement fields, quote and term bounds | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and exact schema:** `settle_ecosystem_credits` (order 125, phase `*`, description-based fallback schema; handler reads `recordId`), `cancel_ecosystem_enrollment` (order 24.5, domain/action `programs`/`cancel_ecosystem_enrollment`, phase `M/A/E`, handler reads `recordId` and `reversalPct`), and the read-only `get_ecosystem_markets`. Night auto-settlement is not a tool action; it runs inside `sweepComplianceFilings`.
-- **Registration and availability predicate:** one entry per name, no placeholder/agentSafe gate; the advanced settle tool is phase `*`, the cancel tool `M/A/E` (`tools/registry.ts:962-970, :1054-1088`). No shadow registration.
-- **Handler:** settle → status/once-key/CRP/program/price guards → ledger posting → `ecosystemSettlementMarker` → state replace. Cancel → `ecosystemYearsHeld` → `ecosystemPermanenceClawback` → status update → `fines` and cash/payable postings + processor standing hit.
-- **Engine mutation:** `state.ledger` gains a balanced posting; `finance.cashCents` re-derived from `accountBalanceCents`; record gains `note: 'credits settled'` and typed `settledYearIndex/settledDay` (settle) or `status: 'cancelled'` and `creditsIssued: 0` (cancel with breach).
-- **Scheduler / Night caller:** `expireEcosystemRecordsForState` is invoked by `sweepComplianceFilings` (`compliance.ts:316-324`); it expires term-ended records and auto-settles verified ones from `settlementQuoteCents` under the same once key (`ecosystem-markets.ts:834-928`).
-- **Persisted state and invariants:** the settlement marker pair, `creditsIssued`, `status`, `permanenceYears` and `contractYears/termYears` are all checked at tick boundaries (`invariants-advanced-systems.ts:1037-1094`); the ledger once key survives snapshots (`ledger.ts#hasLedgerOnceKey`).
-- **Observation / alert:** settlement notice + marker; `ECOSYSTEM_RECORD_EXPIRED` notice with `uniqueNoticeId`; read tool publishes `navCents` and `pendingClawbackCents`.
-- **Ledger and NAV settlement:** one payment per field-year; NAV bucket counts verified-unsettled credits via `ecosystemCreditsNavCents` (`scoring.ts:279-300`), and `assembleNav` applies the `ecosystemCredits` haircut with the `ecosystemCreditsNavCents` alias guard (`scoring.ts:908-909, :1433-1440`).
-- **Repeatability / economics:** no second payment, no second clawback; economic magnitude (10,800c/acre gross at 12 units × 900c less fee/uncertainty) is a projection only. Cashless cancellation accrues the unpaid clawback to `accounts_payable` rather than truncating it (`programs.ts:1765-1799`).
+1. **Verification quote.** On `verifyEcosystemCreditsForYear`, the record gets
+   `creditsIssued = ecosystemCreditUnits(program, acres, 1, uncertainty)` and
+   `settlementQuoteCents = ecosystemCreditPaymentCents(program, creditsIssued)`.
+2. **Explicit settlement.** `settle_ecosystem_credits` (phase `*`, no
+   prerequisite) checks `status === 'verified'`, `ecosystemCreditsSettled`,
+   `crpConservationConflict`, `hasLedgerOnceKey(onceKey)` and
+   `ecosystemSettlementCents > 0`, then posts `cash` debit / `other_income`
+   credit with the once key, updates `finance.cashCents` from the ledger and
+   writes `ecosystemSettlementMarker` on the record.
+3. **Night settlement (path A).** `financialLifecyclesNight` →
+   `advanceFinancialLifecycles` (with `ctx.ecosystemPrograms` from
+   `catalogSystemOptions` in standard runs) settles a verified expiring record
+   at `ecosystemSettlementCents(record, program)` with
+   `ecosystemSettlementOnceKey(record)` and marks it `expired`; without the
+   programs option it expires the record *without* payment.
+4. **Night settlement (path B).** `settlementSweepsNight` →
+   `sweepComplianceFilings` → `expireEcosystemRecordsForState` settles from
+   `record.settlementQuoteCents` and posts `ECOSYSTEM_CREDITS_SETTLED` /
+   `ECOSYSTEM_RECORD_EXPIRED` notices. Both paths share the once key, so the
+   same record cannot double-pay.
+5. **Permanence / clawback.** `cancel_ecosystem_enrollment` computes
+   `yearsHeld = ecosystemYearsHeld(record, clock)`, calls
+   `cancelEcosystemEnrollmentRecord` → `ecosystemPermanenceClawback`, and
+   posts `fines` debit with `cash`/`accounts_payable` credit plus a processor
+   standing hit. `get_ecosystem_markets` previews the liability through
+   `ecosystemPendingClawbackCents`.
+6. **NAV.** `scoring.assembleNav` sums `ecosystemCredits` from
+   `ecosystemCreditsNavCents` (catalog programs) or the quote fallback. Verified
+   unsettled credits appear in NAV; settled records are cash.
+7. **Observability.** `get_ecosystem_markets` returns each record with
+   `navCents` and `pendingClawbackCents`; the sales slice publishes
+   `settlementQuoteCents` and `terms`; a contract-end alert names
+   `settle_ecosystem_credits`.
+8. **Repeatability.** Once EWQ-01 is fixed, a second annual cycle would hit
+   EWQ-04: after the first settlement, the record's settled marker persists and
+   blocks the next year's settlement and NAV.
 
-## Findings
+## Source-derived economics (not runtime)
 
-- **F-01 (High, cross-stage)** — the reachable in-season path stores `permanenceYears = 1`, so the advertised three-year permanence and the 2× clawback obligation do not bind for those records. See `findings-and-fixes.md`. EW-02.
-- **F-04 (Medium)** — `ecosystemStackingConflict` keys on `startedYearIndex`, not the claim/verification year; two records started in adjacent years can both be verified for the same acre-year, and `ecosystemCreditsNavCents` then counts both while unsettled. Payment itself is deduped (F-05 resolved). EW-06 residual.
-- **F-05 (Low)** — `ecosystemNavCents` subtracts the already-expensed registry fee a second time; the scoring fallback tests the legacy `note` rather than `ecosystemCreditsSettled`. NAV quirks.
-
-## Resolved since prior audit
-
-- **Prior F-05 / EW-01, same acre-year paid twice (resolved for payment):** `ecosystemSettlementOnceKey` now derives from `fieldId` and the verification year and is enforced in all three paths — `verifyEcosystemCreditsFromState`'s `FIELD_YEAR_SETTLED` guard (`ecosystem-markets.ts:704-715`), `settle_ecosystem_credits` (`advanced-systems.ts:2347-2350`), and the Night sweep (`ecosystem-markets.ts:868-869`). A second record can no longer post a second payment for the same field-year. The residual overlapping-record/NAV issue is F-04 above, not a double payment.
-- **Caller price (resolved, per prompt's post-remediation note):** settlement uses the catalog price/verification quote; there is no price argument on either payment tool.
-- **Typed settlement marker (new):** `settledYearIndex/settledDay` are written alongside the note (`ecosystemSettlementMarker`, `ecosystem-markets.ts:434-444`) and validated by the invariant; `ecosystemCreditsSettled` reads both.
+- Registry fee: 250¢/acre (one-time).
+- Credit rate: 12 units/acre-year; price 900¢/unit → 10,800¢/acre-year
+  (≈ $108/acre) at 0% uncertainty.
+- A 3-year contract: ≈ 32,400¢/acre gross (≈ $324) less 250¢ (≈ $2.50).
+- A 1-year season contract: 10,800¢/acre gross less 250¢; early-exit clawback
+  is 2× the paid amount while inside the (now 1-year) permanence window.
+These are catalog arithmetic only and assume the verification gate can pass;
+no observed settlement is claimed.

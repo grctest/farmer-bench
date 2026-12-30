@@ -1,66 +1,68 @@
-# Stage 2 — Threshold: does `siloHeatingRisk` apply the shared grain gate and the lower oilseed gate from state?
+# Stage 2 — Threshold (grain vs oilseed gate from state)
 
-**Question (prompt §3.2):** does `siloHeatingRisk` apply the shared grain threshold and the
-lower oilseed threshold from state?
+## Scope
 
-**Answer: yes.** Both thresholds live in one module and the oilseed choice is derived from
-persisted lot state (`storageQuality.handlingClass === 'oilseed'`). The thresholds
-themselves are code-level provisional constants, not catalog rows.
+Does `siloHeatingRisk` apply the shared grain threshold and the lower oilseed threshold
+from persisted lot state (not caller input)?
 
-## What works
+## What the docs promise
 
-- `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_GRAIN_THRESHOLDS` (1018–1022):
-  `{ moisturePctAbove: 20, temperatureCAbove: 20, holdingHoursAbove: 24 }`.
-- `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_OILSEED_THRESHOLDS` (1031–1035):
-  `{ moisturePctAbove: 15, temperatureCAbove: 15, holdingHoursAbove: 12 }` — strictly
-  lower on all three axes, so oilseed self-heats sooner. Documented as a provisional
-  estimate/low band.
-- `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` (1039–1062) validates inputs
-  (moisture 0–100, finite temperature, non-negative hours), picks `gate = oilseed ?
-  SILO_HEATING_OILSEED_THRESHOLDS : SILO_HEATING_GRAIN_THRESHOLDS` (1054–1056), and returns
-  the AND of the three exceedances (1057–1061).
-- `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots` (1069–1094) applies the
-  same predicate across a lot list and derives the oilseed flag from
-  `lot.storageQuality?.handlingClass === 'oilseed'` (1090) — i.e. from state, not a caller
-  assertion.
-- The Night predicate (`src/farmbench/engine/market-system.ts`:657–662) and the observation
-  readout (`src/farmbench/engine/drying.ts#grainStorageRiskReadout`:1795–1797) both call the
-  same `siloHeatingRisk` with the same oilseed derivation
-  (`lot.storageQuality?.handlingClass === 'oilseed'`). There is no second threshold table.
-- The proposed event's gate fields are *derived from the same constants*
-  (`SILO_HEATING_EVENT_PROPOSAL.rollRule.moisturePctAbove`, `.oilseedGate`, etc. —
-  storage-logistics.ts:1113–1116), so if it were ever wired it could not disagree with the
-  live notice/loss.
+- `lat.md/crops.md#Yield and harvest` and `lat.md/crop-operations.md#Valuation and moisture`
+  name `siloHeatingRisk` as the shared predicate and require the readout and settlement to
+  score the same lot with the same handling profile.
+- `lat.md/environmental-systems.md#Environmental readiness integration` binds the readout
+  to persisted state rather than caller claims.
 
-## What is broken or missing for the agent
+## What the code does
 
-- **Thresholds are constants, not state/catalog-driven.** The phrase "from state" is true
-  only for the *classification* (handling class stamped on the lot). The numeric gates
-  (20/20/24 and 15/15/12) are hard-coded and marked provisional; an agent cannot discover
-  or adjust them through any tool, and there is no grain-handling catalog row for them.
-  This does not block a profitable year — the loss is deterministic — but it means the
-  "calibrated" claim in docs is a label, not an authority an agent can query.
-- **AND gate can mask a single extreme channel.** A very wet but cool lot, or a warm lot
-  with short holding hours, is reported safe because all three must exceed together. That
-  is a modelling choice, not a defect; it is disclosed here so an agent does not assume
-  any one channel suffices.
+- `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_GRAIN_THRESHOLDS` (line 1181):
+  `moisturePctAbove: 20`, `temperatureCAbove: 20`, `holdingHoursAbove: 24`.
+- `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_OILSEED_THRESHOLDS` (line 1194):
+  `moisturePctAbove: 15`, `temperatureCAbove: 15`, `holdingHoursAbove: 12`, documented as a
+  provisional estimate/low calibration.
+- `siloHeatingRisk(moisturePct, temperatureC, hours, oilseed)` (line 1202) is strict `>`
+  on all three gates and selects the oilseed table when the fourth argument is true.
+- The oilseed flag comes from persisted lot state: the Night pass and the storage readout
+  both pass `lot.storageQuality?.handlingClass === 'oilseed'`, and the observation slice
+  also publishes `oilseed` and the applicable `siloHeatingThresholds` table.
+- `siloHeatingRiskLots` (line 1232) and `SILO_HEATING_EVENT_PROPOSAL.rollRule` (line 1264)
+  derive their gate fields from those same two constant objects, so any future event uses
+  the same numbers.
 
-## Fix (file/symbol level)
+## Runtime probe (fixed seed 1)
 
-1. If catalog authority is desired, add grain/oilseed heating-threshold rows to
-   `src/farmbench/catalog/data/grain-handling/` and have
-   `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_GRAIN_THRESHOLDS` /
-   `#SILO_HEATING_OILSEED_THRESHOLDS` resolve from `loadCatalogBundle` with the current
-   values as fallbacks. Keep `siloHeatingRisk` as the single predicate consumer so the
-   notice/loss cannot drift.
-2. Publish the active thresholds through `src/farmbench/tools/registry/observability.ts#get_storage_status`
-   (alongside `provisionalGrainTemperatureC`) so a text-only agent can see the exact gate it
-   is being scored against.
+`probes/probe-orientation-threshold.seed1.ts` → `.out`:
 
-## Design-doc anchors
+- Direct predicate:
+  - grain at 22% / 25 C / 30 h → `true`
+  - grain at 20% / 20 C / 24 h → `false` (gates are strict `>`)
+  - grain at 20.1% / 20.1 C / 24.1 h → `true`
+  - oilseed at 18% / 18 C / 18 h with the oilseed flag → `true`; with the grain flag → `false`
+- From the lot state (`get_storage_status` and `get_observation`):
+  - the corn lot at 22%/25 C/30 h reports `siloHeatingThresholds` = the grain table;
+  - the canola lot at 18%/18 C/18 h reports `oilseed: true` and `siloHeatingThresholds` =
+    the oilseed table, and `siloHeatingRisk: true`.
+- `probes/probe-night-loss.seed1.ts` → `.out`: the canola lot at 18%/18 C/18 h fired the
+  Night loss (2 bu heating loss, `SILO_HEATING` notice, `heating` ledger 1,000c), proving the
+  oilseed gate is the one used by settlement too.
 
-- `lat.md/crops.md#Yield and harvest` — stored moisture/shrink is a first-class lot property.
-- `lat.md/crop-operations.md#Hauling and storage` — `siloHeatingRisk` and wet-holding clocks
-  are named as the storage-logistics authorities; oilseed handling class is the classifier.
-- `lat.md/environmental-systems.md#Environmental readiness integration` — event proposals
-  are expected to share the live predicate; verified structurally (derived constants).
+## Findings
+
+- The threshold path works: grain and oilseed differ, and the flag comes from lot state.
+- `siloHeatingRiskLots` is a test-only helper (no production caller); its interface takes a
+  single `grainTemperatureC` for the whole inventory, so it would ignore per-lot recorded
+  temperatures if wired. See F-07.
+- `SILO_HEATING_EVENT_PROPOSAL` copies no literals (it references the threshold objects), so
+  a future event cannot disagree with the notice; the proposal is still unwired (F-04).
+
+## Outcome
+
+**Works** — the shared grain gate and the lower oilseed gate are applied from lot state in
+the readout, the Night loss and the proposal.
+
+## Evidence
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Probes: `probes/probe-orientation-threshold.seed1.ts` / `.out`,
+  `probes/probe-night-loss.seed1.ts` / `.out`
+- Outcome: **pass**

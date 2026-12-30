@@ -1,30 +1,62 @@
 # Stage 5 — Shelf life and packaging
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c, 40-acre base field, two zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged.
+## Scope
 
-**Stage verdict: Fully functional (source-verified; runtime not re-probed).** Dated shelf life is stamped on each batch, the owner Night pass applies exactly one `SHELF_LIFE_SPOILAGE_SHARE` haircut with a cash-neutral write-down, notices and deadline-wall rows are id-keyed, and packaging is a real engine-side state change (per-kg cost + 7-day shelf-life bonus) that the tool can set and the status tool discloses. The prior "packaging engine-only, tool passes four args" defect is resolved (see README).
+`advanceProcessingNight` through the owner-only Night pass, `SHELF_LIFE_SPOILAGE_SHARE`,
+`POSTHARVEST_GRADED_SHELF_LIFE_DAYS` and `get_value_added_status`; verify dated shelf life,
+one-time expiry haircut, and that packaging has a live state effect rather than a label.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `process_value_added_batch` with `packaged` boolean; `get_value_added_status` (shelf life/spoilage/packaging readout); `dispose_expired_finished_good` (`lotId`/`lot_id`) | `valueAddedToolEntries` 145.2/146.2/146.3; phases `M/A/E` (status `*`); `packaged` declared in `VALUE_ADDED_HANDLER_ARG_KEYS` | Tool passes `input['packaged'] === true` as fifth engine argument (131–138) | `batch.packagingState = {packaged:true, costCents}`; `shelfLifeDays = profile.shelfLifeDays + 7`; `shelfLifeRemainingDays` derived in status | `advanceProcessingNight` called by `labor-system.ts#runNightDomainPasses` (533) when `isNight` (1173–1175) | `ProcessingBatchState{spoiled,shelfLifeDays,packagingState}`; `MAX_PROCESSING_BATCHES = 24`; `assertValueAddedState` validates shelfLifeDays ≥ 1 and spoiled boolean | `valueAddedAlerts` spoilage + pending expiry (`VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`); Night notices `NOTICE-VALUE-ADDED-*` mirrored onto `state.scheduled` | Expiry: debit `losses` / credit `inventory` for the 60% write-down; disposal: `LOT_DISPOSAL_COST_CENTS = 2,500` plus remaining write-off | `value-added-processing.ts#advanceProcessingNight` (1196), `#SHELF_LIFE_SPOILAGE_SHARE` (294), `#recordNightNotice` (348), `#disposeExpiredFinishedGood` (1308); `observe-alerts.ts#valueAddedAlerts` (2229) | source-verified | Pass |
-| Reachable | no separate packaging tool needed; `packaged` is an optional boolean on the batch call; cash must cover `totalCostCents` including packaging | No domain gate on value-added tools | `INSUFFICIENT_FUNDS` if cash short (1029–1031) | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#processValueAddedBatch` (1025–1031) | source-verified | Pass |
-| Executed | `advanceProcessingNight` filters expired = `!spoiled && now >= produced + shelfLifeDays` (1206–1208); haircuts once by setting `spoiled:true` (1271–1275); disposal requires `batch.spoiled` (1324) | n/a | n/a | `writeDownCents = Σ (valueCents − round(valueCents × (1 − 0.6)))` (1225–1232) | `runNightDomainPasses` runs on every Night tick (1173–1175); `advanceFlowerEnterpriseNight` (534) and `advancePostharvestNight` (535) run alongside | n/a | n/a | n/a | `labor-system.ts#runNightDomainPasses` (520–549, 1173); `value-added-processing.ts#advanceProcessingNight` (1206–1304) | source-verified | Pass |
-| Effective | Packaging extends bouquet shelf life from 10 to 17 days and dried flowers from 365 to 372; cost 3c/kg input; status shows `packagingCostCents` and the extended remaining days | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts` lines 295–296, 1025–1027, 1074–1080; `registry/value-added-processing.ts:207, 274–279` | source-verified | Pass — not merely a label |
-| One-time haircut | `!batch.spoiled` guard (1207) plus `spoiledIds` set; disposal removes lot and batch and frees capacity (1365–1374) while retaining `batchSequence` high-water | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#advanceProcessingNight` (1206–1278), `#disposeExpiredFinishedGood` (1324–1374) | source-verified | Pass |
-| Observable / recoverable | Batch notices carry `dueYearIndex`/`dueDay` via `cropYearDeadline` and are mirrored as non-payable scheduled rows; alerts name `sell_direct`/`dispose_expired_finished_good` | n/a | n/a | n/a | n/a | n/a | Notice id is the event key, so a repeated Night updates rather than appends (354–373) | n/a | `value-added-processing.ts#recordNightNotice` (348–389), `#cropYearDeadline` (331); `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS` (2226) | source-verified | Pass (minor hint caveat VA-12) |
-| Settled / durable | Write-down is cash-neutral `losses`/`inventory`; NAV falls with the lot book value; disposal posts the standard cost once behind `postOnceKeyedLedgerEntry` key `value-added-expired-disposal:<lotId>` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#advanceProcessingNight` (1233–1252), `#disposeExpiredFinishedGood` (1348–1355); `food-safety.ts#LOT_DISPOSAL_COST_CENTS` (635) | source-verified | Pass |
-| Repeatable / economical | Nightly repeat is idempotent (spoiled guard, id-keyed notices); a disposed batch releases its capacity slot without recycling ids | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#advanceProcessingNight` (1206–1304), `#disposeExpiredFinishedGood` (1365–1374) | source-verified | Pass |
+| Step | Public tool / action | Schema / registration | Availability | Handler → engine | Night caller | Persisted state + invariant | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Night pass | clock (`end_phase` to Night) → `advanceProcessingNight` | dispatcher-only clock | Night phase | recomputes effective shelf life per batch, finds unspoiled batches past expiry, writes down 60% | `runNightDomainPasses` calls it for both owner-only (`state.labour === undefined`) and hired-labour paths | `batch.spoiled` flips true once; `valueCents` reduced by `SHELF_LIFE_SPOILAGE_SHARE` (0.6) | `VALUE_ADDED_EXPIRY_DEADLINE` / `VALUE_ADDED_BATCH_EXPIRED` notices + depth-wall mirror | `postLedgerEntry` debit `losses` / credit `inventory` (cash-neutral) | `src/farmbench/engine/value-added-processing.ts:1299`, `src/farmbench/engine/labor-system.ts:551,565,665,1211` | `source-verified` |
+| Dated shelf life | `get_value_added_status` | phase `*` | always | computes `effectiveShelfLifeDays`, `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct` | — | reads `producedYearIndex`/`producedDay`/`shelfLifeDays` | publishes per batch and per finished lot | n/a | `value-added-processing.ts:633` `effectiveShelfLifeDays`, `:1299` | `source-verified` |
+| Expiry warning window | `valueAddedAlerts` | observation fan-in | every observation | raises alerts when `daysToExpiry` in 0..7 | — | reads persisted batches only | alert with `deadlineDay`, `enablingTool: 'sell_direct'` | none | `src/farmbench/engine/observe-alerts.ts:2537` `VALUE_ADDED_PENDING_EXPIRY_DAYS`, `:2540` | `source-verified` |
+| One-time haircut | — | — | — | `expired` filter excludes `batch.spoiled`; second Night sees no expired batch and no write-down | Night | `spoiled` is monotone; `spoilageSharePct` 60 | spoilage alert | `losses`/`inventory` posting once | `value-added-processing.ts:1306-1320` | `source-verified` |
+| Post-harvest graded life | `get_postharvest_status` / `advancePostharvestNight` | phase `*` | owned post-harvest line | `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`; `advancePostharvestNight` writes down once and sets `gradedSpoiled` | `labor-system.ts:567` | graded lot stamps + `gradedSpoiled`; invariant validates stamps | `postharvestAlerts` names `dispose_expired_finished_good` | `losses`/`inventory` write-down | `src/farmbench/engine/postharvest.ts:200`, `:759`, `:2803` (alerts) | `source-verified` |
+| Disposal | `dispose_expired_finished_good` (order 146.3, `markets`, `M/A/E`) | `lotId` / `lot_id` | any phase `M/A/E` | routes graded ids to `disposeExpiredGradedLot` and processed lots to `disposeExpiredFinishedGood` | — | requires `batch.spoiled === true` for processed (see VA-14); removes lot + batch; once-keyed posting | status `spoiled`/`enablingTool` | debit `losses` (writtenOff + 2,500) / credit `inventory` and `cash` | `value-added-processing.ts:1413` | `source-verified` |
+| Packaging | `process_value_added_batch` optional `packaged` | schema includes `packaged` | — | `packagingCostCents = round(consumedKg × 3)`; `shelfLifeDays += 7`; `batch.packagingState = {packaged:true, costCents}` | — | `packagingState` persisted on the batch; invariant validates boolean + integer cost | `get_value_added_status` exposes `packagingCostCents`/`packagingState` on raw batch; **not** in `valueAddedObservation` or `finishedLots` | cost capitalised in the one inventory/cash posting | `value-added-processing.ts:302-303`, `:1126-1140` | `source-verified` |
 
-## Complete trace (symbol level)
+## Dated-shelf-life truth (source-verified)
 
-`processValueAddedBatch` computes `packagingCostCents = packaged ? round(consumedKg × 3) : 0` and adds it to `totalCostCents` (1025–1028); the batch stores `packagingState: {packaged:true, costCents}` and sets `shelfLifeDays = profile.shelfLifeDays + PACKAGED_SHELF_LIFE_BONUS_DAYS` with `PACKAGED_SHELF_LIFE_BONUS_DAYS = 7` (295–296, 1074–1080). `get_value_added_status` returns each batch spread (including `packagingState`), publishes `packagingCostCents`, `ageDays`, `shelfLifeRemainingDays` and `spoilageSharePct`, and shows `expectedRevenueCents = 0` for spoiled/expired lots (190–300) `[source-verified]`.
+- Processing expiry: `producedYearIndex*365 + producedDay + effectiveShelfLifeDays(batch)`;
+  sale and intake gates compare `now >= expiry` (`finishedGoodSaleGate`).
+- `effectiveShelfLifeDays = round(shelfLifeDays × finishedShelfLifeMultiplier)`. The multiplier
+  reads `lot.storageStructureId` → `structure.holdingTempC` (1.5× ≤7 °C, 1.2× ≤12 °C, 0.75× ≥21 °C,
+  1× failed/absent). **No public path stamps `storageStructureId` on a `processed_*` lot**
+  (`processValueAddedBatch` does not stamp it; `store_grain` and `manage_storage move` require a
+  bushel-capacity structure; `hold_flowers` requires `unit === 'bunch'`), so the cold-chain
+  extension is unreachable → **VA-12**.
+- `SHELF_LIFE_SPOILAGE_SHARE = 0.6` write-down is one-time, cash-neutral, and the sale gates block
+  a spoiled lot on every outlet (`finishedGoodSaleGate`).
 
-`advanceProcessingNight` (1196–1305) is called unconditionally on Night ticks by `runNightDomainPasses` (`labor-system.ts:533`, invoked at 1173–1175). It computes `now = yearIndex × 365 + day`, marks batches expired at `produced + shelfLifeDays`, applies a single 60% haircut to the output lots' `valueCents`, posts a `losses`/`inventory` write-down, and records one id-keyed notice per expiring/expired batch, mirroring each deadline onto `state.scheduled` through `recordNightNotice` (348–389). `disposeExpiredFinishedGood` (1308–1382) requires `batch.spoiled === true`, writes off remaining value, posts `LOT_DISPOSAL_COST_CENTS = 2,500` once behind `postOnceKeyedLedgerEntry`, removes the lot and batch, and leaves `batchSequence` monotonic `[source-verified]`.
+## Packaging status (finding VA-04)
 
-`valueAddedAlerts` (`observe-alerts.ts:2229`) publishes a single spoilage alert and per-batch pending-expiry alerts within `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`, with a correctly wrapped `deadlineDay` derived from the absolute expiry ordinal (2273–2282) `[source-verified]`.
+- **Live effect**: yes — `packaged` adds 7 days to shelf life and 3 c/kg to processing cost, and
+  persists `packagingState`.
+- **Missing state**: no packaging material/inventory, no catalog packaging product, no
+  per-product packaging rule, and the packaged flag is not surfaced in
+  `valueAddedObservation`/`finishedLots` (only via `get_value_added_status` raw batch spread).
+  A `packaged` finished lot is otherwise identical to an unpackaged one.
+- Fix location: `src/farmbench/engine/value-added-processing.ts` (`PROCESSING_LINES`,
+  `processValueAddedBatch`, `ValueAddedState`) and
+  `src/farmbench/engine/observe-alerts.ts#valueAddedObservation`.
 
-**Resolved since prior audit:** packaging state is no longer engine-only — the tool reads `packaged`, the schema advertises it, the engine persists it and changes shelf life, and the status tool discloses it `[source-verified]`. Not reported as open.
+## Gate assessment
 
-**Not re-probed:** the Night tick itself was not executed; the caller chain `runNightDomainPasses → advanceProcessingNight` is source-verified only.
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass — `advanceProcessingNight` has a Night caller; status readout is always visible |
+| Reachable | Pass for expiry/haircut/disposal; Partial for cold-chain shelf-life extension (VA-12) |
+| Executed | Not runtime-probed |
+| Effective | Pass for dated expiry + one-time haircut; Partial for packaging (flag-only, VA-04) |
+| Observable & recoverable | Pass — expiry deadline and spoilage alerts, `enablingTool` present; disposal precondition timing gap (VA-14) |
+| Settled & durable | Pass — write-down posts once and survives ticks; `spoiled` monotone |
+| Repeatable & economical | Not assessed — no run |

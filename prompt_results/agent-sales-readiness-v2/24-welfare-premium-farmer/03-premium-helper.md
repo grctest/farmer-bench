@@ -1,91 +1,80 @@
-# Stage 3 - Premium helper
+# 03 — Premium helper: does a score above 65 raise cash?
 
-**Question:** find live callers of `welfarePremiumMultiplier`; does a score above 65 raise cash?
+Stage question: find the live callers of `welfarePremiumMultiplier` and prove
+that a score above the 65 floor lifts the money an agent receives.
 
 ## The helper
 
-`src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier` (`livestock-welfare.ts:74-90`):
+`src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier` (line 74):
 
-```ts
-// score < 50
-0.9 + (score / 50) * 0.1                // 0.9 at 0, 1.0 at 50
-// score >= 50
-1 + max(0, (score - 65) / 35) * 0.08    // 1.0 through 65, 1.08 at 100
-```
+- `score < 50`: `round((0.9 + (score / 50) * 0.1) * 1000) / 1000` (0.9 → 1.0)
+- `score >= 50`: `1 + min(1, max(0, (score - 65) / (100 - 65))) * 0.08`
+  → `1.0` at 50–65, `1.05` at 87, `1.08` at 100.
 
-rounded to three decimals. `WELFARE_PREMIUM_FLOOR = 65` and `WELFARE_MAX_PREMIUM = 0.08` (`livestock-welfare.ts:24,27`).
+Constants: `WELFARE_MINIMUM_STANDARD = 50` (line 21),
+`WELFARE_PREMIUM_FLOOR = 65` (line 24), `WELFARE_MAX_PREMIUM = 0.08` (line 27).
 
-## Live callers (verified 1 by 1)
+## Live callers (no dead seam)
 
-| Caller | Line | What it does with the value | Reaches cash? |
-|--------|------|----------------------------|---------------|
-| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | 1073 | folded into `settlementStageMultiplier` (1226-1230), then `baseRevenueCents` (1242-1245), then the ledger (`livestockSaleBookValueEntries` / `postLedgerEntry`, 1487-1497) | **Yes** - cash or `receivables` |
-| `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` | 2795 | multiplies `priceCentsPerHead` (2796-2801), which becomes `revenueCents = head * price` (2872) and the posted proceeds (`livestockSaleBookValueEntries`, 2956-2972) | **Yes** - cash |
-| `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` auction branch | 411 | multiplies the auction base before the bid ladder and reserve (412-423) | **Yes** - cash through `auctionSale` |
-| `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` processor branch | 787 | `(acceptance.priceMultiplier / welfarePremiumMultiplier) * transportOutcome.payoutMultiplier` -> `amountCents` (782-798) | **Yes** - `receivables` |
-| `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` | 1016 | `priceMultiplier = 1 + welfarePremium - weightPenalty` (1017-1018); consumed by the processor branch above | **Yes** (via the caller) |
-| `src/farmbench/engine/livestock-processing.ts#processorTransportSettlement` | 1140 | `welfarePremiumMultiplier * transport.payoutMultiplier` -> `payoutMultiplier` (1138-1143), consumed by `send_to_processing` (`src/farmbench/tools/registry/markets.ts:1806-1833`) | **Yes** - `receivables` |
-| `src/farmbench/engine/livestock-welfare.ts#herdWelfare` | 213 | `WelfareReport.premiumMultiplier` - read by observation, `get_welfare_report` and certification card | No (readout) |
-| `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` | 4201 | observation readout | No (readout) |
-| `src/farmbench/tools/registry/markets.ts` `send_to_processing` result | 2000 | `publishedWelfareMultiplier` readout | No (readout) |
-| `src/farmbench/tools/livestock/registry-livestock-depth.ts` processor result | 889 | `welfareMultiplier` readout | No (readout) |
+| caller | path to cash / value |
+|---|---|
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts:1194-1195` | `welfareMultiplier` → `settlementStageMultiplier` (line 1348) → `baseRevenueCents` → `revenueCents` → ledger cash (via `sellLivestockProduct`, reached by `sell_product` at `markets.ts:1537` and `sell_direct` at `market-channels.ts:1119`) |
+| `src/farmbench/tools/livestock/registry-livestock.ts:2844-2850` | live-head `manage_livestock action=sell`: `priceCentsPerHead = round(procedureAdjustedSaleCents(...) * welfareMultiplier)` → `revenueCents` → cash |
+| `src/farmbench/tools/livestock/registry-livestock-depth.ts:412-418` | live-auction `manage_livestock action=auction`: `welfareAdjustedAuctionBaseCentsPerHead` → bid/payout |
+| `src/farmbench/engine/livestock-processing.ts:1056` | `processorDeliveryAcceptance`: `priceMultiplier = 1 + (welfarePremiumMultiplier(score) - 1) - weightPenalty`; called by `send_to_processing` (`markets.ts:2233`) and `manage_livestock action=processor_delivery` (`registry-livestock-depth.ts:677`) |
+| `src/farmbench/engine/livestock-processing.ts:1180` | `processorTransportSettlement`: `payoutMultiplier = welfarePremiumMultiplier(score) * transport.payoutMultiplier`; used by both processor outlets |
+| `src/farmbench/tools/registry/markets.ts:2507` | `publishedWelfareMultiplier` echoed in the `send_to_processing` response next to the applied `welfareMultiplier` |
+| `src/farmbench/engine/observe-alerts.ts:5061` | per-herd observation `welfare.premiumMultiplier` (readout only) |
+| `src/farmbench/engine/livestock-welfare.ts:213` | `herdWelfare().premiumMultiplier` (readout only; feeds the certification card) |
 
-## Verdict on the suspected seam
+The suspected "advisory-only seam" is **refuted**: the helper is multiplied into
+the settled amount, not just displayed.
 
-**Disproven - the premium is not advisory.**
+A second, distinct premium stacks on top of it: the
+`welfare_certified` **certification** program (`premiumPct: 8`) is multiplied in
+`settlementStageMultiplier` as `(1 + certificationPremiumPct / 100) *
+welfareMultiplier * ...` (`registry-livestock-sales.ts:1348-1352`). It requires
+enrolment and records, and is not the score-based premium.
 
-Probe P6 is the cleanest single-call proof at the processor door (seed 1, day 1):
+## Runtime evidence (`--seed 1`)
 
-```
-send_to_processing {species:'layer', headCount:10}
--> OK
-welfareScore: 80, welfareMultiplier: 1.034, publishedWelfareMultiplier: 1.034
-basePayoutCents: 1500 -> welfareBasePayoutCents: 1504
-processor standing 50 -> 52
-receivable PROC-0-1-1, due day 15
-```
-
-The +34c welfare premium is partly offset by the 3% transport shrink (-45c), but the welfare term is present and posted. Probe P3 shows the product path: 10 eggs at 320c/dozen -> `revenueCents: 277`, whereas the unmultiplied base is 267c (10/12 x 320), i.e. the 1.039 multiplier at score 82 is in the settled number.
-
-## Findings in this stage
-
-### F3 (Medium) - product welfare prices the species average, not the lot's source herd
-
-`sellLivestockProduct` builds `welfareHerds` as *every* herd of the product's species (`registry-livestock-sales.ts:702-705`) and computes `welfareScore` as a head-weighted average over them (`1056-1073`). But the same function already resolves the lot lineage into `lineageHerds` (`741-749`) and uses that for the sale gate (`750-755`). Consequences:
-
-- a sick herd drags down (or a healthy herd subsidizes) the premium on a lot that came from one herd;
-- the egg-housing premium is source-herd-aware (`eggSourceHerd`, `722-740`) while the welfare multiplier on the same sale is not - two prices for the same question.
-
-**Fix:** when `lineageHerds` is non-empty, compute `welfareScore` over `lineageHerds` instead of `welfareHerds` (`registry-livestock-sales.ts:1056-1073`); keep the species-wide average only as an untraceable-lot fallback, and publish which basis was used.
-
-### F1 (High) - the processed-lot welfare snapshot is only honoured for meat-chicken
-
-The code comment at `registry-livestock-sales.ts:1045-1047` states the intent: "A processed meat lot has no live herd left at sale time; its carried processing-time welfare score is the authority so a low-welfare batch cannot regain the premium simply by being processed before sale." The implementation collects `processedWelfareScores` only when `productId === 'meat-chicken'` (`1048-1055`). For `spent-hens`, `pork`, `lamb`, `graded-carcass`, `cull-cow` and `beef-calf` the carried `processingQuality.welfareScore` (written by `process_livestock`, `animal-care.ts:1403-1410`) is ignored: with no live herd the multiplier becomes 1.
-
-Probe P4 (seed 1):
+Arm `SELL_HIGH` (care actions push the herd to score 87 first):
 
 ```
-process_livestock {headCount:1, product:'spent-hens'} -> lot welfareScore 80
-sell_product {product:'spent-hens', qty:1}   -> OK, revenue 155c (1.034 applied)
-process_livestock {headCount:59}             -> herd gone
-sell_direct {channel:'direct_local', crop:'spent-hens', quantity:60} -> OK, revenue 9000c
-                                                (= 150c/head; 1.034 would be 9310c)
+welfareBeforeSale: score 87, band "excellent", premiumMultiplier 1.05
+sell_product { product:"eggs", quantity:12 }
+  -> priceCentsPerUnit 320 (catalog), welfareScore 87,
+     welfareMultiplier 1.05, revenueCents 336, frictionCents 1,
+     netRevenueCents 335
+  -> cash 9,857,694 -> 9,858,029 (delta +335)
 ```
 
-So a high-welfare batch loses its earned premium, and symmetrically a low-welfare batch escapes the below-50 penalty, once the herd is removed. The `meat-chicken` exception is the only reason the stated intent holds at all.
+Arm `PROCESSOR_HIGH`:
 
-**Fix:** derive `processedWelfareScores` from every sold lot with `processingQuality.welfareScore` (not just meat-chicken), take the minimum (worst lot), and use it whenever no live source herd remains (`registry-livestock-sales.ts:1048-1073`). `InventoryLotState.processingQuality` is already typed (`src/farmbench/engine/state/storage-state.ts:172`).
+```
+welfareScore 87, welfareMultiplier 1.05,
+deliveryAcceptance: { accepted:true, priceMultiplier:1.05 }
+payoutCents 1528 vs basePayoutCents 1500
+```
 
-### F7 (Medium) - pre-sale cull quotes omit the multipliers that settlement applies
+Baseline at score 80 (no care) is multiplier 1.034; the same 12-egg sale
+returns `320 × 1.034 = 331` (`net 330`). The premium is therefore a real,
+per-sale cash difference (5–16 cents per dozen at this scale; it scales with
+volume and is up to 8% at score 100).
 
-- `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` (`2587-2622`) applies `procedureSaleMultiplier` but **not** `welfarePremiumMultiplier`, while `sellLivestock` applies both (`2794-2801`).
-- `src/farmbench/tools/registry/quotes.ts#get_cull_quote` (`424-482`) does not even call `cullQuoteForHerd`: it re-derives from `DEFAULT_CULL_WEIGHT_KG` / `DEFAULT_CULL_PRICE_CENTS_PER_KG` and a caller `cullClass`, ignoring the herd's persisted weight, condition and class.
-- The observation `culls` slice (`src/farmbench/engine/observe-views.ts:1554-1587`) also publishes a quote with neither the procedure nor the welfare multiplier.
+## Verdict: pass
 
-The agent therefore sees a pre-sale cull number that can differ from settlement by both the procedure term (0.97..1.03) and the welfare term (0.9..1.08).
+- `welfarePremiumMultiplier` has live cash callers on every livestock sale path
+  (product, live-head, auction, processor delivery).
+- The score above 65 measurably raises quoted revenue and cash.
+- The score and the applied multiplier are returned in the sale response and in
+  the observation.
 
-**Fix:** make `get_cull_quote` and the `culls` slice call `cullQuoteForHerd` plus `welfarePremiumMultiplier`, ideally through one exported `cullSettlementQuote(state, herd)` that `sellLivestock` also uses.
+## Gaps / fixes
 
-## Verdict for the stage
-
-**Works.** The helper is live and value-bearing in five settlement paths. The fidelity gaps are F1 and F3 (which herd / which lot the score belongs to), not dead wiring.
+- **No pre-sale welfare-adjusted price.** The `sales.saleableLots` quote
+  (`netQuoteCentsPerUnit`) is the catalog base and does not include the welfare
+  multiplier; an agent must multiply `herds[].welfare.premiumMultiplier` itself.
+  Fix: add `welfareMultiplier` and `welfareAdjustedQuoteCentsPerUnit` to the
+  sale quote in `observe-views.ts` sales projection.
+- **Penalty-side weakness** is covered in [04-penalty-band.md](04-penalty-band.md).

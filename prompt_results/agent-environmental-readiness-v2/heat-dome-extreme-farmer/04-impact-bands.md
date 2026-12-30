@@ -1,45 +1,79 @@
-# Stage 4 - Impact bands
+# 4. Impact bands
 
-## What works (source-verified)
+Scope: do magnitude bands map to real stress on development, flowering, and
+yield rather than a notice-only message?
 
-- **The pollination band now reaches crop stress.** `evaluateCropKillGates`
-  (`src/farmbench/engine/crop-kill-gates.ts`, lines 140-188) multiplies the
-  flowering heat factor by `(1 - domeLossPerDay)` when a dome is active, the
-  crop is flowering, tMax exceeds the crop's heat threshold and the crop's own
-  hot-day minimum is met (172-187). `floweringHeatMinimumHotDays` reads the
-  per-crop `FLOWERING_HEAT_RULES` minimum, independent of dome arming (67-73).
-- The whole-field path supplies `activeDome?.impactBandMidpoint` to the gate
-  (`src/farmbench/engine/agronomy.ts`, lines 1620-1627 and 1913), and the
-  per-zone path supplies it to `advanceAllZones` (`crop-zones.ts`, lines
-  720-758; agronomy.ts 2117-2168).
-- `thermalQuality` (agronomy.ts:2020-2032) feeds `dailyQualityProduct` and
-  `dailyGrowthSufficiency` (`phenology.ts:831-859`, 1013-1024), so the band
-  reaches `biologicalYieldPerAcre` and therefore harvested bushels.
-- The dome's `tMaxUpliftC` raises tMax in agronomy settlement, which drives
-  heat stress, flowering heat rules, kill gates, ET and drydown
-  (`weather.ts:2098-2121`; agronomy.ts:1267-1274).
-- `extremeSeverityMidpoint('heat_dome', 'cornPollinationLossPerDay')` resolves
-  the published 5-10% band to 7.5%.
+## What works
 
-## Gaps for an agent
+- **Real state mutation on the settlement path.** `agronomy.ts` resolves the
+  day's weather with `{ events: state.events, tick: context.completedClock.ticks }`
+  so `activeHeatDomeUpliftC` adds the dome's published `tMaxUpliftC` (9 °C for
+  the high-severity catalog entry) to `tMaxC` and 0.4× that to `tMinC`. Verified
+  with a dispatched armed dome: `weatherForRunDay` without events gave
+  `tMaxC 10.5`; the agronomy path saw `19.5` (`runtime-probed`).
+- **Development / thermal stress.** The uplifted `tMaxC` feeds
+  `heatStressFactor(tMaxC, heatThreshold)` → `thermalQuality`, which is one of
+  the `advanceFieldCrop` quality channels that reduce `cumulativeQuality`.
+  `yieldPotentialPerAcre × cumulativeQuality` is the harvested quantity
+  (`phenology.ts`), so the dome does reach harvested bushels, not just a notice.
+- **Flowering stress.** `evaluateCropKillGates` (called from agronomy) consumes
+  `domeLossPerDay = activeDome.impactBandMidpoint`. When the stand is
+  `flowering` and `tMaxC > FLOWERING_HEAT_RULES[crop].thresholdC` and
+  `floweringHotDays >= floweringHeatMinimumHotDays`, it multiplies
+  `floweringHeatFactor` by `(1 - domeLossPerDay)`. A pure-function probe with a
+  corn stand at flowering, `tMaxC 36`, `domeLossPerDay 0.075` gave:
+  `hotDays 0 → factor 0.856`, `1 → 0.786`, `3 → 0.647`, `5 → 0.509`
+  (vs no-dome baseline `0.925` for day 1) (`runtime-probed`).
+- **Per-crop thresholds are decoupled** from the dome arming constant:
+  `floweringHeatMinimumHotDays(heatGroup)` reads `FLOWERING_HEAT_RULES`
+  (`corn 1`, `soybean 4`, `canola 1`, …), not
+  `HEAT_DOME_REQUIRED_HOT_DAYS`. `evaluateCropKillGates` also still applies the
+  lethal per-crop band (`killThresholdC 38` for corn).
+- **Zoned stands too.** The zoned path in `agronomy.ts` forwards
+  `domeLossPerDay: activeDome.impactBandMidpoint` into `advanceAllZones`.
 
-- **Severity and magnitude never scale the band.** `impactBandMidpoint` is the
-  same fixed 0.075 for every dome, natural or campaign, low or high severity
-  (events.ts:382-393, 851-862, 904-912). `EVENT_MAGNITUDES.heat_dome`
-  (0.7-1.3) and `eventMagnitude` are not consumed by any dome settlement
-  (N13).
-- **The livestock mortality band is dead metadata.**
-  `livestockHeatMortality: [0.015, 0.015]` is declared in
-  `CALIBRATED_EXTREMES` but has no reader anywhere in `src/` (N15).
-- **The flowering-heat alert ignores the dome band.**
-  `observe-alerts.ts` lines 1346-1377 recompute the crop-rule factor only, so
-  the alert can report a milder loss than agronomy applies (N12).
-- The band applies only to flowering stands with a `FLOWERING_HEAT_RULES`
-  group; development and grain-fill see only the temperature uplift. That is
-  defensible for a "pollination" band, but it means the catalogued band is not
-  a whole-season impact.
+## What is broken or missing
 
-## Verdict
+1. **Only agronomy sees the dome temperature.** `weatherForRunDay` applies the
+   uplift only when the caller passes both `events` and `tick`. Only
+   `agronomy.ts` does. Consequences verified by probe/source:
+   - `get_observation` (`observe-views.ts#projectWeatherView` →
+     `weatherForStateRead` without events) reported `weather.tMaxC 10.5` while
+     the settlement read saw `19.5` during an active dome. The agent's "today's
+     weather" card contradicts the event it is reading.
+   - `get_weather_forecast` and `forecastWeatherWithConfidence` never receive
+     `events`/`tick`, so the 7-day forecast cannot show the dome heat.
+   - `livestock.ts` (line ~427) and `bees.ts` (line ~1169) call
+     `weatherForRunDay` without `events`/`tick`, so the dome's catalogued
+     `affected_systems` of `livestock` and `apiary` never receive its heat.
+     `apiary-quality.ts` passes `events` but not `tick`, which still yields
+     uplift 0 in `resolveWeatherForDay`.
+2. **Impact band is fixed, not banded.** `armCatalogEvent`/`createEventSystem`
+   stamp `impactBandMidpoint = extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')`
+   = 0.075 for every dome; `EVENT_MAGNITUDES.heat_dome` (0.7–1.3) and the
+   event's `severity` -> magnitude mapping never modulate it. A "low" dome and a
+   "high" dome would do the same 7.5 %/day.
+3. **Interactions with `domeLossPerDay` are multiplicative on the flowering
+   factor only.** Development stress from `tMaxUpliftC` (thermalQuality) is
+   separate and can already drive `tMaxC 41 → thermalQuality 0.1`, which means
+   the dollar effect of a qualifying dome is dominated by thermal stress rather
+   than the calibrated 5–10 %/day pollination band.
 
-**Resolved for the old M1 (corn pollination band reaches quality/yield);
-partial for livestock and severity scaling.** No runtime probe was run.
+## Evidence
+
+- Runtime: dispatched armed dome (observation vs settlement tMax);
+  pure `evaluateCropKillGates` band probe; source trace of the agronomy weather
+  and quality channels.
+- Source: `src/farmbench/engine/weather.ts#activeHeatDomeUpliftC`,
+  `#resolveWeatherForDay`, `src/farmbench/engine/agronomy.ts` (uplift +
+  `domeLossPerDay` wiring), `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`,
+  `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`,
+  `src/farmbench/engine/phenology.ts` (yield × quality).
+- Docs: `lat.md/events-markets.md`, `lat.md/weather.md`, `lat.md/crops.md`
+  (yield and harvest).
+
+## Stage verdict
+
+**Fail (partial mechanics).** The band does mutate flowering and thermal stress
+and reaches harvest yield, but the uplift is invisible to observation/forecast
+and unreachable to livestock/apiary, and the band itself is fixed.

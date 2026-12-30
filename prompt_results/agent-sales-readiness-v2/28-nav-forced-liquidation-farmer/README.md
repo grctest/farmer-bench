@@ -1,88 +1,87 @@
-# NAV and forced liquidation — agent-sales-readiness-v2 (re-run)
+# The nav-forced-liquidation-farmer — sales-readiness audit
 
-Lens: **book-value buckets and bankruptcy haircuts must agree with what sales actually realize.**
-
-Persona: an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool
-surface: it builds assets that enter NAV, liquidates them through real sales, and checks that book
-buckets and haircuts match what is realized. It does not audit crop grading, livestock products or
-home life; book-to-realized-value transmission is the whole edge.
-
-No live model provider was invoked. The operator forbade the test suite for compute reasons, so **no
-tests were run**. Two targeted in-memory probes on seed 1 were executed (single `createRun`, no
-ticks); their numbers are reproduced below and cited by `file#symbol` everywhere else.
+Audit of `prompts/sales-prompts/28-nav-forced-liquidation-farmer.md` against the
+current tree, re-derived 2026-12-29 with source verification and a fixed-seed
+(`--seed 1`) dispatcher probe.
 
 ## Verdict
 
-**NOT AGENT-READY for this lens.**
+**Partially live, and not coherent end-to-end: book value, forced-liquidation
+haircuts and realized sale value do not agree.** Dual-basis NAV exists, is
+observable, and its haircuts are applied inside the scoring fold, but the
+haircut table is a hypothetical terminal mark that no sale path reads, and the
+three public NAV read surfaces publish three different totals for the same
+state.
 
-The NAV fold itself is coherent: `computeNav` and `forcedLiquidationNav` share one
-`navCore → collectRawSums → assembleNav` pipeline, consume the same bucket sums and pricers, differ
-only by the haircut table, and both reconcile through `reconcileNavBreakdown`. What is not ready is
-the liquidation contract around that fold:
+- **What works.**
+  - `computeNav` and `forcedLiquidationNav` share one bucket source
+    (`collectRawSums`) and one assembly (`assembleNav`), so for one state the
+    forced fold is the holding fold times `FORCED_LIQUIDATION_HAIRCUTS`
+    (verified: 40 ac growing stand marks 1,800,000c holding → 1,530,000c
+    forced = 0.85×; perennial 8,000,000c → 6,800,000c = 0.85×; whole-state
+    22,137,700c → 17,385,550c).
+  - `get_nav_breakdown` publishes both bases, per-bucket basis labels and a
+    reconciled identity (`balanced: true`, difference 0).
+  - `get_observation` carries `navBasis` and `finance.navCents`; `get_season_manifest`
+    publishes rankability counts; `RANKABLE_OUTCOMES` is `['completed', 'bankrupt']`.
+  - Caller-supplied sale prices are refused: `sell_spot` with
+    `priceCentsPerUnit` returns `CALLER_PRICING_IGNORED` with no cash move.
+  - Growing and perennial stand marks really enter NAV through
+    `growingCropValueCents` / `perennialStandValueCents`, and forced liquidation
+    really halves-hairs them (0.85).
+  - Ecosystem credits enter NAV through `ecosystemNavCents` and settle to cash
+    through `settle_ecosystem_credits`.
+- **Broken / missing.**
+  1. **HIGH — `FORCED_LIQUIDATION_HAIRCUTS` has no sale-path caller.** Its only
+     readers are `assembleNav`/`navCore`/`scoreFarmRun` inside `scoring.ts`. A
+     real 100 bu corn sale at book 50,000c realized 45,885c (engine quote), not
+     the forced mark of 42,500c. Haircuts are never applied to proceeds.
+  2. **HIGH — three public NAV surfaces disagree on the same state.**
+     `get_nav_breakdown` reports 22,102,280c, `get_insolvency_status` reports
+     22,137,700c, and `get_observation.finance.navCents` reports 22,143,014c
+     (a 40,734c spread) because of differing `openingState` and occupancy
+     adjustment handling.
+  3. **HIGH — `terminalSettlementPosting` never mutates state.** Its
+     `ledgerEntries` and `cashAfterCents` are written only to the attempt
+     manifest `terminalSettlement` field; nothing in `src/` consumes that
+     field, so a forced-liquidation payout never reaches the ledger or cash.
+  4. **MEDIUM — `buildObservation` exposes only one NAV number.** No NAV
+     components, book buckets, forced basis, haircut gap or rankability are in
+     the per-turn observation; the agent must make separate read calls.
+  5. **MEDIUM — `get_insolvency_status` is advisory only.** It returns
+     `advisoryOnly: true` and forces `payoutCents` to 0 while solvent; it is a
+     notice-only readout and its `navCents` uses yet another plain
+     `computeNav` that skips the occupancy adjustment.
+  6. **MEDIUM — forced ecosystem credit haircut (0.5) contradicts settlement.**
+     `settle_ecosystem_credits` pays the full `ecosystemSettlementCents`, so
+     the forced basis understates the cash the record actually settles at.
 
-- the terminal forced-liquidation payout is computed but never posted to the ledger, never enters
-  the score, and is not covered by the attempt content hash (`F1`);
-- ranking surfaces disagree about holding versus forced basis, and none ranks on realized payout
-  (`F2`);
-- `FarmScoreBreakdownSchema` rejects `serviceCreditCents`, a field `scoreFarmRun` really returns
-  (`F3`);
-- the flat haircuts are policy marks on book buckets, not outlet proceeds, and the seed-1 probe shows
-  them wrong in both directions per bucket (`F4`);
-- `buildObservation` can crash on a held flower bunch lot, and it publishes one NAV number with no
-  basis and no rankability (`F5`, `F16`).
+## Evidence summary
 
-## Stage documents
+| Check | Result |
+|---|---|
+| Source symbol anchors | 10 checked, 0 missing |
+| Cited source files | 5 checked, 0 missing |
+| lat.md references | 3 checked, 0 unresolved |
+| Fixed-seed dispatcher probes | 6 runs on `--seed 1` |
+| NAV surfaces agree | **no** (3 totals differ by up to 40,734c) |
+| Forced haircut applied to sale | **no** (45,885c realized vs 42,500c mark) |
+| Forced payout reaches ledger | **no** (manifest only) |
 
-| # | Stage | Document | Status | Headline |
-|---|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | PARTIAL | One unlabeled `navCents`; components only via `get_nav_breakdown`; no rankability read; flower-lot crash. |
-| 2 | Raw buckets | [02-raw-buckets.md](02-raw-buckets.md) | PARTIAL | One complete sum over owned assets with no double counts, but several buckets have no outlet and water rights are carried far below cost. |
-| 3 | Growing and perennial | [03-growing-and-perennial.md](03-growing-and-perennial.md) | PARTIAL | State-derived marks enter NAV, but no tool sells a standing crop or a stand; the 0.85 haircut is policy only. |
-| 4 | Ecosystem value | [04-ecosystem-value.md](04-ecosystem-value.md) | WORKS WITH CAVEATS | Verified credits really settle to cash; NAV double-deducts the paid registry fee and ignores the 2× clawback. |
-| 5 | Forced liquidation | [05-forced-liquidation.md](05-forced-liquidation.md) | NOT READY | Haircuts applied to book sums, not proceeds; no forced-sale tooling; bankruptcy blocks the sale tool the deadline names. |
-| 6 | NAV agreement | [06-nav-agreement.md](06-nav-agreement.md) | PARTIAL | Same fold and buckets, but the haircut table does not describe the special-cased math, and the NPC adjustment is cross-basis. |
-| 7 | Outcome | [07-outcome.md](07-outcome.md) | NOT READY | Both outcomes rank, but completed runs rank holding, bankrupt runs rank forced, and three consumers mix the two. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | NOT READY | Payout never settles; committed 365-day reference evidence is unprofitable with zero harvested crop lots; only single-step mechanic scenarios show cash. |
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.
+- `source-verified` — symbol exists, caller chain traced through `src/`.
+- `runtime-probed` — observed in a fixed-seed (`--seed 1`) dispatcher run.
 
-## Probe evidence (seed 1, `createRun`, canonical opening, no ticks)
+## Report contents
 
-Probe A — NAV bases and bucket split:
-
-| Bucket | Holding | Forced | Haircut |
-|---|---:|---:|---:|
-| inventory | 308,000 | 261,800 | 0.85 |
-| machinery | 5,130,000 | 3,847,500 | 0.75 |
-| structures | 9,992,382 | 4,996,191 | 0.5 |
-| livestock | 48,000 | 40,800 | 0.85 |
-| environmentalQuality | −2,859,382 | −1,445,691 | 0 declared |
-| **total** | **22,511,000** | **17,592,600** | gap **4,918,400** |
-
-Probe B — outlet comparison on the same opening:
-
-- `state.structures`: resale 6,500,000; `sell_structure` math nets **6,215,000**; the remaining
-  3,492,382 is registered infrastructure + manure facilities with no sale tool. The forced structures
-  bucket is 4,996,191.
-- machinery: NAV resale 5,130,000 = `machineSaleQuoteCents` for every opening machine; forced
-  3,847,500; `settle_machine_auction` math (no reserve) nets **9,451,950**.
-- inventory: all four opening lots (diesel 120,000; layer-ration 76,000; straw-bedding 12,000;
-  spare-parts 100,000) return `UNSELLABLE_CROP` from `spotQuoteForLot`; `trade_with_neighbour` can
-  move catalog products at a standing-adjusted catalog price, but that price is not the 0.85 haircut
-  and `spare-parts` is not a catalog product. Forced marks the bucket 261,800.
-
-## Committed 365-day evidence
-
-`docs/reference/scripted-year-baseline.json` is the only committed fixed-seed 365-day artifact. Its
-three attempts (seeds 1/2/3) are all `completed` and all unprofitable: terminal NAV 12,064,668 /
-7,602,436 / 18,512,657 against a 35,110,638 opening, with **0 harvested crop lots** on every seed.
-No committed 365-day artifact records a bankruptcy, a forced mark, or a terminal payout.
-
-## Evidence labels
-
-- **source-verified** — read in this checkout (`src/…`, `lat.md/…`).
-- **committed-artifact** — a committed reference artifact or JSON baseline.
-- **runtime-probed** — executed here: the two seed-1 probes above.
-- **historical** — CHANGELOG/lat.md narrative about a past change.
-
-No finding below rests on a test result.
+- [01-orientation.md](01-orientation.md) — observation surface and NAV/rankability exposure
+- [02-raw-buckets.md](02-raw-buckets.md) — `collectRawSums` bucket inventory
+- [03-growing-and-perennial.md](03-growing-and-perennial.md) — growing/perennial value and sale
+- [04-ecosystem-value.md](04-ecosystem-value.md) — ecosystem credit NAV and settlement
+- [05-forced-liquidation.md](05-forced-liquidation.md) — haircut table and realization gap
+- [06-nav-agreement.md](06-nav-agreement.md) — cross-surface NAV consistency
+- [07-outcome.md](07-outcome.md) — scoring basis and rankability
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — fixed-seed settlement evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — anchor and probe verification table

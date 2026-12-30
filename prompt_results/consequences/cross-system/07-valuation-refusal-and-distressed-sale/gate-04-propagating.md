@@ -1,27 +1,50 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: PASS** (one dead propagation seam: `delivery_miss` fund, F-07-04)
+**Verdict: Partially functional.** Real coupling exists across bins, buyer standing,
+elevator queue, processor capacity, collateral and shared NAV. Two missing propagation edges
+are source-verified: specialty/forage/product outlets do not consume buyer standing (F2),
+and the crop refusal stamp does not propagate to weaker outlets (F3).
 
-**Evidence class: source-verified**
+## Trace tuples
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days.
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | `sell_spot`, `settle_elevator`, `sell_direct`, `settle_specialty_contract`, `sell_product`, `schedule_delivery`, `haul_load`, `pledge_collateral`, `release_lien`, `send_to_processing`, `manage_livestock` |
+| Registration / availability predicate | Registered catalog; state/domain filtered |
+| Handler | Same handlers as Gate 1; `finance-credit.ts` for `pledge_collateral`/`release_lien`; `community.ts` for co-op/donation |
+| Engine mutation | `binGradeAfterMixing` + `moistureSpread` across lots sharing a structure; `applyDeliveryWindowMisses` standing change for one buyer; `unifiedElevatorQueueBu` / `unifiedQueueIdleCostCents` sharing NPC + farm slots; `processorSlotLedgerKey` per processor-day; `borrowingBaseFromState` / `eligibleCollateralCents`; `recordBuyerSale` on one buyer |
+| Scheduler / Night caller | `market-system.ts` Night: `applyDeliveryWindowMisses` mutates `counterpartyStanding`; `settleDueProcessing`; storage heating/degradation; `unifiedQueueIdleCostCents` in `settle_elevator` |
+| Persisted state | `inventory[].originStructureId`/`storageStructureId`; `extendedSystems.marketSalePaths.counterpartyStanding`; `elevator.settlements`; `extendedSystems.processorSlotLedger`/`processorDeliveryUsage`; `programsState.applications`; `reputation.counterparties` |
+| Observation / alert | Bin-mixing dockage in `saleableLots`; `buyerStanding` view and blacklist alert; `get_elevator_matrix`; `get_elevator_slots`; `get_processor_queue`; `get_nav_breakdown`; `get_market_standing` |
+| Recovery action | Splitting/drying a shared bin; appeal a blacklisted buyer; wait out processor capacity; release lien; re-run at a different buyer |
+| Buyer / disposal gate | Shared gates (except the F2/F3 gaps): `buyerStandingBlock` on main outlets; `sharedOutletLotBlock` on alternate outlets; `lienSaleGuard`; `fishLienSaleGuard` |
+| Ledger / NAV settlement | All propagated effects eventually post via `postLedgerEntry`; shared NAV is `computeNav`; `forcedLiquidationNav` for terminal |
+| Exact source symbol(s) | `src/farmbench/engine/elevator.ts#binGradeAfterMixing`; `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, `#unifiedQueueIdleCostCents`; `src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey`, `#processorBookedHead`; `src/farmbench/engine/lender.ts#eligibleCollateralCents`, `#borrowingBaseCents`; `src/farmbench/engine/scoring.ts#computeNav` |
+| Evidence class | `source-verified` |
 
-## Trace tuple
+## Propagation paths that are real
 
-| Refusal / degradation | Real spread path | Caller that makes it live | Persisted carrier |
-|---|---|---|---|
-| Refused or held lot | Same lot is refused at donation, neighbour sale, insurance, collateral, dairy, salvage and feed/slaughter outlets | `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` called by `src/farmbench/engine/community.ts#donationOutletDecision`, `#neighbourSaleBlock`, `src/farmbench/tools/registry/insurance.ts`, `src/farmbench/engine/lender.ts#collateralOutletLotDecision`, `src/farmbench/engine/dairy-operations.ts#milkOutletBlock`, `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` | lot hold/quarantine/grade/refusal stamp |
-| Withdrawal / disease | Whole herd, milk tank and processor/auction queue | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`; `src/farmbench/engine/dairy-operations.ts#bulkTankObservation` | treatment ticks, disease stamp, `clinicalSick`, tank temperature |
-| Co-stored wet lot | Sibling lots in the same bin heat and grade down | `src/farmbench/engine/drying.ts#applyCoStoredRiskIndexesNight` from `src/farmbench/engine/market-system.ts#createMarketSystem`; `#coStoredMycotoxinRisk` | `coStoredMateRiskIndexes` on each lot |
-| Missed delivery window | Buyer standing down, cash penalty, later sale prices worse | `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` on the Night pass; `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` | `counterpartyStanding`, cash/ledger; `delivery_miss:<buyer>` is read but never written (F-07-04) |
-| Processor load | Finite slot ledger defers or refuses the next load across herds/outlets | `src/farmbench/engine/livestock-processing.ts#withProcessorSlotBooking` in `src/farmbench/tools/registry/markets.ts` and `src/farmbench/tools/livestock/registry-livestock-depth.ts` | `processorSlotLedger[<processorId>:<year>-<day>]` |
-| Elevator ticket stream | One settlement row per lot/day; a replay cannot pay twice | `src/farmbench/engine/elevator.ts#persistElevatorSettlement`; `#elevatorSettlementTicketId` | `elevator.settlements` |
-| Collateral headroom | A refused or pledged lot pledges zero and cannot pad the borrowing base | `src/farmbench/engine/lender.ts#collateralOutletLotDecision`, `#eligibleCollateralFromState`, `#collateralAdvanceCents`, `#borrowingBaseFromState` | pledge markers; `collateral_value:<id>` funds derived by `#deriveCollateralFunds` |
-| Shared NAV | Every above moves `computeNav`/`forcedLiquidationNav` buckets | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationBreakdown` | canonical state -> hash |
+1. **Lot → bin mates:** `moistureSpread` reads every peer with the same
+   `originStructureId`/`storageStructureId` and applies `binGradeAfterMixing` to both.
+2. **Buyer → all later sales:** `applyDeliveryWindowMisses` writes one
+   `counterpartyStanding[buyer]`; `getBuyerStanding` blends it with reputation; every
+   `settledLotPriceCents` call using that buyer's score changes price.
+3. **Queue → all farm lots / NPC:** `unifiedElevatorQueueBu` combines farm + NPC bookings;
+   `unifiedQueueIdleCostCents` charges time in queue and `DELIVERY_DEFERRED` blocks.
+4. **Processor day → all processor deliveries:** `processorSlotLedgerKey` and
+   `processorBookedHead` bind daily capacity per processor; overflow is refused
+   (`DELIVERY_REJECTED`/no slot) before any head removal.
+5. **Pledge → borrowing base and sale guard:** the same `applications` markers feed
+   `eligibleCollateralCents` and `lienSaleGuard`; selling a pledged asset is refused until
+   release, and NAV retains the liability.
 
-## Gate checks
+## Missing propagation edges (findings)
 
-- **Refusal parity is structural, not remembered.** The seven-outlet vocabulary `SharedConsumptionOutlet` (`donation|neighbour_sale|feed_diversion|custom_slaughter|salvage|insurance|collateral`) routes every alternate outlet through the one block function; a refused lot cannot be laundered by switching channel.
-- **Cross-entity propagation is real.** Withdrawal blocks the whole herd's live sale, product sale, milk and processing; co-storage spreads moisture/mycotoxin risk to mates; a processor slot booked by one herd defers another; a lien on any fish lot blocks the fish sale (`fishLienSaleGuard` iterates every fish lot).
-- **NAV follows**. Haircuts apply in the forced basis and raw marks in the holding basis, reconciled by `#reconcileNavBreakdown` / `#assertNavBreakdownReconciles`.
-- **Gap.** The `delivery_miss` fund is a propagation branch that cannot fire: nothing writes it, so `getBuyerStanding.deliveryMissPenaltyCents` and `directDeliveryOutcome`'s miss read are permanently neutral, and the elevator's clear at `src/farmbench/tools/registry/logistics.ts` is a no-op. The live miss consequence is the standing delta and the cash penalty in `applyDeliveryWindowMisses` (F-07-04).
+- `settle_specialty_contract` ignores `buyerStandingBlock` and does not call
+  `recordBuyerSale` (F2) — buyer suspension does not propagate to this outlet.
+- `lotGradeHoldQuarantineBlock` reads `lot.refusalReason`, but no live path writes it (F3)
+  — a crop refusal does not propagate to donation/insurance/collateral.
+- `forcedLiquidationNav` is not executed by any outlet (F5) — forced distress does not
+  propagate into a sale.
+
+Outcome: **Partially functional**.

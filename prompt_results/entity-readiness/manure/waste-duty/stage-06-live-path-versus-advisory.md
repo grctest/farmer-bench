@@ -1,39 +1,43 @@
 # Stage 6 — Live path versus advisory
 
-**Verdict: Fully functional for caller wiring; the two callers are double-settling (F-WD-01).**
+_Evidence as of 2026-12-29. Seed `waste-duty-audit-2026`, ruleset `standard`, standard opening, horizon 365 days. Source-only; no runtime probe._
 
-Evidence frame: seed `1`, `standard`, default opening scenario, 365-day horizon (recorded, not executed). All rows **source-verified**.
+## Verdict
+
+**Partially functional.** Both Night paths are genuinely live: `advanceWasteNightTick` is called from `finance/lending-night.ts` (via the finance Night composer) and `wasteInspectionOutcome` is called from `automation.ts` (via `runNightAutomations` in the scheduler). But the two live paths overlap: they both charge spill liability and both emit inspection notices, producing a double/uncapped charge (WD-01) and duplicate notices (WD-08). Several documented helpers are never called by live code: `nextCollectionDay`, `wasteDutyTotalCents` and `expiredProductApplied` are only defined and re-exported.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Result |
-|---|---|---|---|
-| `advanceWasteNightTick` called from `finance/lending-night.ts` | `src/farmbench/engine/finance/lending-night.ts#covenantsNight :149-168`, call at `:168`; reached from `finance-system.ts#createFinanceSystem :192` (Night-only gate `:140-142`) | source-verified | Pass |
-| `wasteInspectionOutcome` called from `automation.ts` | `src/farmbench/engine/automation.ts#advanceWasteInspectionNight :452-495`, call at `:495`; reachable via `runNightAutomations :558`, invoked from `scheduler/index.ts#createSchedulerSystem :2307-2314` | source-verified | Pass |
-| `wasteInspectionOutcome` also called inside the Night duty path | `waste-system.ts#advanceWasteNightTick :710` | source-verified | Pass (dual path → F-WD-01) |
-| `advanceManureStorageNight` called from `finance-system.ts` | `finance-system.ts:186` | source-verified | Pass |
-| `manureStorageSafe` has live callers | `manure-storage.ts#manureAlerts :1200` and `tools/registry/manure.ts#applyManure :619`; public re-export at `public/engine.ts:621` | source-verified | Pass |
-| `manureReconciliation` has live callers | `manure-storage.ts:568` (Night fill), `:714` (`daysToFull`), `:1215` (alerts), `tools/registry/manure-storage.ts:221` (status) | source-verified | Pass |
-| `pollutionRiderPremiumCents`/`activatePollutionRider` are live, not re-export-only | `tools/registry/manure.ts:878,915`; `observe.ts:3879`; `advanceWasteNightTick :555,709` | source-verified | Pass |
-| Documented-but-uncalled helper honestly identified | `waste-system.ts:38` labels cadence provisional; `:255-259` labels per-tick cap provisional; `manure-application.ts` labels legacy winter ban as legacy; no documented waste helper is re-export-only | source-verified | Pass |
-| Single settlement authority | two independent liability postings for the same spill (see above) | source-verified | **Fail (F-WD-01)** |
+| Gate | Status | Evidence (class) |
+|---|---|---|
+| `advanceWasteNightTick` has a live caller | Pass | `finance/lending-night.ts:63` import, `:237` call inside `covenantsNight` with `clock.phase === 'night'` — source-verified |
+| `covenantsNight` runs in the Night composer | Pass | `finance-system.ts:190` inside `createFinanceSystem` (`clock.phase !== 'night'` returns state at `:139-141`) — source-verified |
+| `wasteInspectionOutcome` has a live caller | Pass | `automation.ts:54` import, `:513` inside `advanceWasteInspectionNight` — source-verified |
+| `advanceWasteInspectionNight` runs every Night | Pass | `automation.ts:576` inside `runNightAutomations`; `scheduler/index.ts:2326` calls `runNightAutomations` whenever `completedClock.phase === 'night'` — source-verified |
+| `advanceManureStorageNight` live caller | Pass | `finance-system.ts:184` — source-verified |
+| `manureStorageSafe` live callers | Pass | `manureAlerts` (`engine/manure-storage.ts:1181`) and `apply_manure` (`tools/registry/manure.ts:597`) — source-verified |
+| `manureReconciliation` live callers | Pass | `advanceManureStorageNight` (`:563`), `daysToFull` (`:710`), `manureAlerts` (`:1202`), `manage_manure status` (`:222`) — source-verified |
+| `wasteCollectionDue` live caller | Pass | `get_waste_status` (`tools/registry/operations.ts:149,157`) — source-verified |
+| `nextCollectionDay` live caller | **Fail** | defined `engine/waste-system.ts:148`; only re-exported (`public/engine.ts:695`, `public/engine-operations.ts:245`) — **WD-09** (source-verified) |
+| `wasteDutyTotalCents` live caller | **Fail** | defined `:477`; only re-exported — WD-09 (source-verified) |
+| `expiredProductApplied` live caller | **Fail** | defined `:408`; only re-exported — WD-09 (source-verified) |
+| Duplicate inspection / double liability | **Fail** | `advanceWasteInspectionNight` pays `outcome.liabilityCents` with no stamp every Night (`automation.ts:517-545`) while `advanceWasteNightTick` accrues the same spill via `wasteNightLiabilityAccrualCents` (`waste-system.ts:546-575`) — **WD-01** (source-verified) |
 
 ## Complete trace
 
-- **Public tools / actions:** none of the Night callers are agent-facing tools; the agent-facing actions (`apply_manure`, `manage_manure`, `collect_waste`, `contain_spill`, `activate_pollution_rider`) mutate state synchronously and are consumed by the Night passes.
-- **Registration / availability:** Night systems are assembled by `src/farmbench/engine/systems.ts#createStandardSystems` (`createSchedulerSystem :161`, `createFinanceSystem :205`); `runTick` (`tick.ts#runTick :83-120`) runs them in `CANONICAL_SYSTEM_ORDER :26-43` (scheduler slot 4, finance slot 14).
-- **Handler → engine mutation:** Night passes call the same engine helpers as the tool handlers (`wasteNightLiabilityAccrualCents`, `chargeWasteDuty`, `advanceManureStorageNight`, `pollutionRiderFor`), not parallel re-implementations.
-- **Scheduler / Night caller:** `runNightAutomations` runs at night in `createSchedulerSystem`; `covenantsNight` → `advanceWasteNightTick` runs at night in `createFinanceSystem`; `advanceManureStorageNight` runs there too at `:186`.
-- **Persisted state / invariants:** all Night mutations go through `postLedgerEntry` once-keys and `programsState.applications/funds`; `runTick` always runs `assertSummaryInvariants` (`tick.ts:109`) and `assertStateInvariants` by default (`:116-118`).
-- **Observation / alert:** Night notices (`COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE`, `WASTE_INSPECTION`, `MANURE_OVERFLOW`) carry enabling tools and surface through `get_notices`/`buildObservation`.
-- **Ledger / NAV settlement:** all charges are ledger-posted; NAV reads the same state (`scoring-nav-helpers.ts#manureFacilityNavValueCents`, `#complianceLiabilityNavValueCents`).
+- **Public tool / action and exact schema:** no direct caller; Night systems. `get_waste_status`/`get_spill_status` read the persisted state.
+- **Registration and availability predicate:** not tools; scheduler system `scheduler` (order 4) and finance system (order 14).
+- **Handler:** `runNightAutomations` (`engine/automation.ts:565`) → `advanceWasteInspectionNight` (`:470`) → `wasteInspectionOutcome`; `createFinanceSystem` (`engine/finance-system.ts:131`) → `covenantsNight` (`lending-night.ts:196`) → `advanceWasteNightTick`.
+- **Engine mutation:** ledger charges (fines/cash), `programsState.applications` stamps, `programsState.funds` cumulative liability, `notices` appends, `extendedSystems.waste` collection/spill state.
+- **Scheduler / Night caller:** `scheduler/index.ts:2326` (automation) and `finance-system.ts:190` (waste tick); both fire in the same Night tick.
+- **Persisted state and invariants:** `programsState.applications/funds` track `waste_liability_posted:{spillId}` and per-day inspection stamps; `state/invariants-waste.ts#assertWasteState` validates the spill/collection records.
+- **Observation / alert:** both paths append numbered notices; `get_observation` carries the notices; `observe-alerts.ts:5680-5683` maps the codes to enabling tools.
+- **Ledger / NAV settlement:** fines debit / cash credit; cash recomputed via `accountBalanceCents`; `payOrAccrue` books unpaid remainder to `accounts_payable`.
+- **Exact source symbols:** `advanceWasteNightTick`, `wasteInspectionOutcome`, `advanceWasteInspectionNight`, `runNightAutomations`, `covenantsNight`, `advanceManureStorageNight`, `wasteLiabilityStamp`, `wasteNightLiabilityAccrualCents`.
+- **Evidence class:** source-verified.
 
-## Notes
+## Status
 
-- "Helper only re-exported is not an implemented loop" test: `pollutionRiderPremiumCents` is re-exported in `observe.ts` but also **called** there (`:3879`) and in the rider tool (`:878`); `manureStorageSafe` is re-exported publicly but also called in two live paths. No finding for re-export-only helpers.
-- The automation path's `wasteInspectionOutcome` call is live but its liability post duplicates the finance path; this is the settlement defect F-WD-01, not a wiring absence.
-
-## Regression scenarios
-
-- Positive: with one recorded uncontained spill, a single Night tick produces exactly one capped, rider-aware `fines` debit and one set of spill notices; a facility at 50% fill advances one day of level without a duplicate generation estimate.
-- Negative: with `extendedSystems.waste` absent (minimal state), both Night paths are strict no-ops; with `pollutionRider` absent, `pollutionLiabilityCents` returns the full penalty.
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: partially verified

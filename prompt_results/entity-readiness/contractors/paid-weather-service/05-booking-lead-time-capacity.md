@@ -1,33 +1,40 @@
-# Stage 5 - Booking, lead time and capacity
+# Booking, lead time and capacity
 
-**Gate (Executable/repeatable):** subscription is idempotent by day; 0-day lag and 0 owner-hours are real; repeated calls cannot double-charge or invent capacity; free alternatives stay reachable when the paid service is not subscribed.
+## Scope
+
+Verify subscription is idempotent by day, that the 0-day lag and 0 owner-hours
+are real, and that repeated calls cannot double-charge 2,000¢ or invent a
+capacity limit. Check that the free alternatives remain reachable when the paid
+service is not subscribed.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Per-day read idempotency | `requestKey = 'advice:<source>:<topic>:<yearIndex>:<day>'`; a repeated key returns `DUPLICATE_ADVICE_REQUEST` before any charge (`src/farmbench/tools/registry/info-advice.ts:473-487`) | source-verified |
-| Dispatcher idempotency | `invokeToolDispatch` caches results by `idempotencyKey(name,args,callId)` and rejects a reused call id with different args (`src/farmbench/runner/dispatcher.ts:1012-1043`, `:1069`) | source-verified |
-| Subscription idempotency | `subscribe` refuses an active identical record with `ALREADY_ACTIVE`; caps at `MAX_SUBSCRIPTIONS` with `LIMIT_REACHED` (`src/farmbench/tools/registry/info-economy.ts:515-534`); `hasActiveSubscription` is the shared authority (`src/farmbench/engine/info-subscriptions.ts:149-158`) | source-verified |
-| 0-day lag and 0 owner-hours real | `lagDays` clamped to `>= 0`, `stalenessMultiplier = 1` (`info-advice.ts:539-544`, `:580`); `chargeAdviceHours` called with 0 (`:683-693`) | source-verified |
-| No capacity/inventory gate on advice | The handler has no machine, seed, acreage or crew check; only duplicate key, cash (for paid), owner hours (0) and topic/crop validation (`:345-510`) | source-verified |
-| Cash gate is zero-cost safe | `visitCostCents > 0 && cash < visitCostCents` skips free sources even at negative cash (`info-advice.ts:488-498`) | source-verified |
-| Free alternatives reachable without subscription | `extension_bulletin`/`neighbour_coffee` have `costCents: 0` and no `available`/`prerequisite` gate (`info-network.ts:53-70`; `info-advice.ts:236-244`) | source-verified |
-| Subscription fee is catalog-owned | `subscribe` rejects caller `noiseMultiplier`/`noise_multiplier` with `VALIDATION_ERROR` and derives cost from `subscriptionDefinition` (`info-economy.ts:477-508`) | source-verified |
+| Gate | Public surface / source symbol | Verified behaviour | Evidence class |
+|---|---|---|---|
+| Per-visit idempotency | `get_advice` `adviceRequestKeys` | resubmitting the same source/topic on the same day returns `DUPLICATE_ADVICE_REQUEST` (no ledger post) | source-verified |
+| Same-day ring cap | `info-advice.ts` `.slice(-24)` | cap can evict an earlier key and permit a repeat charge (PW-21) | source-verified |
+| Subscription idempotency | `info-economy.ts` `subscribe` + `info-subscriptions.ts#hasActiveSubscription` | a second `subscribe` for an active id returns `ALREADY_ACTIVE` before any charge | source-verified |
+| Subscription capacity | `subscribe` `MAX_SUBSCRIPTIONS = SUBSCRIPTION_CATALOG.length` (4) | one record per catalog offer; no per-farm cap beyond the four catalogue ids; no phantom capacity | source-verified |
+| 0-day lag | `PUBLISHED_ADVICE_SOURCES` (`lagDays: 0`) + `makePendingAdviceRequest` (`dueAt = addInfoDays(current, 0)`) | due date is same day, but the delivered signal only appears in `advanceAdviceNight` at Night (PW-17) | source-verified |
+| 0 owner-hours | `PUBLISHED_ADVICE_SOURCES` (`ownerHours: 0`) + `chargeAdviceHours(0)` | no hours are charged; however the pre-check `workedHoursToday + 0 > 16` can still refuse with `NO_OPERATOR` when the owner has already logged >16 h (PW-18) | source-verified |
+| Subscription lead time | `createActiveSubscription` | 365-day inclusive term, `startedAt = current`; no booking queue or wait | source-verified |
+| Free alternatives reachable | `get_advice` with `source: 'extension_bulletin'` / `'neighbour_coffee'` | accepted with no subscription; `coveredBySubscription` false and `costCents: 0`; no eligibility gate | source-verified |
+| Free alternatives on the gate | `weatherPending` | no `weatherSignalRequests` staged for the free sources (PW-02) | source-verified |
 
-## Trace
+## Analysis
 
-- **Public tool/action and exact schema:** `get_advice` (reads), `subscribe` (`subscriptionId`/`subscription`/`subscription_id`, domain `observe`, phase `*`), `get_subscriptions`, `get_advice` no-source response `sources[].coveredBySubscription`.
-- **Registration/availability predicate:** `subscribe` at order 80, `phase: '*'`, no prereq (`info-economy.ts:466-474`); `get_advice` at 54.
-- **Handler:** `infoAdviceToolEntries[0].invoke` and `infoEconomyToolEntries` `subscribe` (`info-economy.ts:475-580`).
-- **Engine mutation:** one ledger posting + one `AdviceRead` + one request key + one `weatherSignalRequests` per distinct paid read; subscription records and `payCash` once per 365-day term.
-- **Scheduler/Night caller:** `advanceAdviceNight` (finance-system Night).
-- **Persisted state and invariants:** `assertAdviceState` caps/bounds request keys and pending market requests (`invariants-extra.ts:1483-1495`); `assertSubscriptions` bounds catalog ids and unique records (`invariants.md:29`, committed-artifact).
-- **Observation/alert:** `get_subscriptions`, expiry alert with `inactiveOfferId` and `enablingTool: subscribe` (`info-advice.ts:408-431`).
-- **Ledger/NAV settlement:** 2,000¢ per read (debit `professional_fees`, credit `cash`) or 18,000¢ subscription via `payCash`; no double-post on duplicate call.
-- **Exact source symbols:** `adviceRequestKey`, `DUPLICATE_ADVICE_REQUEST`, `hasActiveSubscription`, `advisedVisitCostCents`, `chargeAdviceHours`, `idempotencyKey`.
-- **Evidence class:** source-verified; no dispatcher replay.
+- Subscription is idempotent per active id and cannot double-charge; cancellation
+  is non-destructive (`expiresYearIndex/Day` set to the current clock).
+- The paid per-read path charges once per source/topic/day; the 24-entry ring is
+  the only replay window, and it requires 24 distinct requests in one day.
+- `lagDays: 0` and `ownerHours: 0` are published and respected in the mutation
+  path, but the delivery is only at Night and the owner-hours gate still looks
+  at the absolute 16-hour cap.
 
-## Assessment
+## Outcome
 
-**Pass.** Idempotency is enforced at both the dispatcher and handler layers, the paid source truly consumes 0 lag and 0 owner hours, no capacity gate is invented, and the two free sources remain callable with no subscription. A bounded 24-entry request-key ring (`MAX_PENDING_ADVICE = 24`) is far above the five weather topics, so eviction-driven double charging is not a practical path.
+**Partially pass** — idempotency, capacity and free-source reachability hold;
+the two "0" promises (lag and owner-hours) are not fully real (PW-17, PW-18).
+
+Evidence class: `source-verified`. Runtime path not re-probed.
+

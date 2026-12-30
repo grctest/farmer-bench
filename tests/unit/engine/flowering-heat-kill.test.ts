@@ -13,6 +13,7 @@ import {
   floweringHeatKillMinimumHotDays,
   floweringHeatKillThresholdC,
 } from '../../../src/farmbench/engine/crop-kill-gates.ts';
+import { harvestFloweringHeatFactor } from '../../../src/farmbench/engine/crop-zones.ts';
 import { environmentalReadinessAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import {
   advanceCropStandTick,
@@ -225,6 +226,15 @@ describe('flowering heat alert', () => {
   test('no hot day raises no flowering alert', () => {
     expect(alertsFor(floweringStand())).toHaveLength(0);
     expect(alertsFor(floweringStand({ stage: 'vegetative' }))).toHaveLength(0);
+  });
+
+  test('a stale hot-day count past flowering raises no flowering alert', () => {
+    expect(
+      alertsFor(floweringStand({ stage: 'grain_fill', floweringHotDays: 3 })),
+    ).toHaveLength(0);
+    expect(
+      alertsFor(floweringStand({ stage: 'mature', floweringHotDays: 3 })),
+    ).toHaveLength(0);
   });
 
   test('the remedy is irrigation only when the field has a water system', () => {
@@ -520,4 +530,120 @@ test('standing shatter starts at the mature stage fraction', () => {
       yearIndex: 0,
     }),
   ).toBe(0);
+});
+
+describe('flowering heat settlement and the seed-1 lethal day', () => {
+  const state = buildStartingState(catalog);
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing starting field');
+
+  const cornStand = (overrides: Partial<CropStand> = {}): CropStand => ({
+    ...createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 46,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    }),
+    gddAccrued: 600,
+    stage: 'flowering',
+    ...overrides,
+  });
+
+  const tickWith = (
+    stand: CropStand,
+    day: number,
+    seed = '1',
+  ): CropStand | undefined =>
+    runTick(
+      {
+        ...state,
+        clock: clockAtTick((day - 1) * 4 + 3),
+        fields: state.fields.map((candidate, index) =>
+          index === 0 ? { ...candidate, cropStand: stand } : candidate,
+        ),
+      },
+      [createAgronomySystem(10)],
+      { seed },
+    ).fields[0]?.cropStand;
+
+  test('seed 1 day 143 reaches the corn kill threshold and kills a flowering stand', () => {
+    const local = weatherForField({
+      seed: '1',
+      yearIndex: state.clock.yearIndex,
+      day: 143,
+      fieldId: field.id,
+      profile: fieldWeatherProfileForField(field),
+    });
+    expect(local.tMaxC).toBeGreaterThanOrEqual(
+      FLOWERING_HEAT_RULES.corn.killThresholdC,
+    );
+    const settled = tickWith(cornStand(), 143);
+    expect(settled?.stage).toBe('failed');
+    expect(settled?.deathCause).toBe('heat');
+  });
+
+  test('a late-planted corn stand is not flowering on day 143 and survives', () => {
+    const settled = tickWith(
+      cornStand({
+        plantingDay: 97,
+        gddAccrued: 280,
+        stage: 'vegetative',
+      }),
+      143,
+    );
+    expect(settled?.stage).not.toBe('failed');
+    expect(settled?.deathCause).toBeUndefined();
+  });
+
+  test('a cool flowering day resets the hot-day counter to 0', () => {
+    let coolDay: number | null = null;
+    for (let day = 120; day <= 200; day += 1) {
+      const local = weatherForField({
+        seed: '1',
+        yearIndex: state.clock.yearIndex,
+        day,
+        fieldId: field.id,
+        profile: fieldWeatherProfileForField(field),
+      });
+      if (local.tMaxC <= FLOWERING_HEAT_RULES.corn.thresholdC) {
+        coolDay = day;
+        break;
+      }
+    }
+    if (coolDay === null) throw new Error('no cool day found');
+    const settled = tickWith(cornStand({ floweringHotDays: 3 }), coolDay);
+    expect(settled?.floweringHotDays).toBe(0);
+  });
+
+  test('a 33 C flowering day materially lowers the settled biological yield', () => {
+    const careful = cornStand({
+      stage: 'mature',
+      floweringHeatYieldFactor: 1,
+    });
+    const hot = cornStand({
+      stage: 'mature',
+      floweringHotDays: 1,
+      floweringHeatYieldFactor: 0.925,
+    });
+    expect(harvestFloweringHeatFactor(careful)).toBe(1);
+    expect(harvestFloweringHeatFactor(hot)).toBeCloseTo(0.925, 10);
+    expect(
+      harvestFloweringHeatFactor(careful) - harvestFloweringHeatFactor(hot),
+    ).toBeGreaterThan(0.05);
+  });
 });

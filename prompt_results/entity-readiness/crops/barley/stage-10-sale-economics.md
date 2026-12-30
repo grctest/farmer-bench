@@ -1,49 +1,66 @@
 # Stage 10 — Sale economics by quality grade
 
-Result: **partially functional**. Evidence class: `source-verified`.
+## Scope
 
-Feed bid 450¢/bu with a 150¢/bu malting premium. `settledLotPriceCents` is the
-shared price authority used by every outlet; caller prices are ignored. One
-outlet — `settle_elevator` — bypasses the persisted-grade/gate parity and can
-pay the malting premium on a feed-graded lot (BAR-H1).
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `sell_spot`, `sell_direct`, `sell_specialty_contract`, `settle_elevator`, forward/basis/HTA tools; `get_market_offers`, `get_elevator_matrix`. |
-| Reachable | pass | Lot id required; unit-aware channels; buyer capacity and lien gates. |
-| Executed | pass | Each outlet calls `settledLotPriceCents` and consumes one inventory lot with once-keys. |
-| Effective | pass | Grade, moisture dock, freight, shrink and standing move cash; feed/wet lots earn less. |
-| Observable | pass | Settlement previews, elevator ticket lines, lot quality readouts. |
-| Settled / durable | pass | Ledger postings, receivables and NAV survive ticks. |
-| Repeatable / economical | partial | Gate parity diverges between elevator and specialty/spot (BAR-H1). |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Shared price authority | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (476) | Engine market quote authoritative; lot value is a cost basis that can only reduce price; caller grade label overridden by persisted DON/germination/bruise/severe-moisture. | source-verified |
-| Callers (all outlets) | `tools/registry/markets-tool-sell-spot.ts:632`, `registry/markets.ts:807`, `registry/markets-specialty.ts:1266`, `registry/market-channels.ts:1204`, `registry/logistics.ts:1757`, `livestock/registry-livestock-sales.ts:678`, `engine/animal-enterprises.ts:1616`, `engine/flower-enterprise.ts:560`, `engine/lease-engine.ts:157`, `engine/markets.ts:874` | Ten call sites; no outlet re-derives price independently. | source-verified |
-| Grade discounts | `grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS`, `market-sale-paths.ts#GRADE_DISCOUNTS` (367), `#gradeDiscountFromPriceCents` (384), `#DEFAULT_GRADE_DISCOUNT` | Grade haircuts applied by every outlet through the shared call. | source-verified |
-| Malting premium | `market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU = 150`, `#MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40`; `specialty-contracts.ts#maltingBarleySettlementCents` | In-spec malting pays +150¢; failed spec pays feed −40¢. | source-verified |
-| Contract parity | `markets-specialty.ts:1455–1548` — `specsMet` requires `claim.specsMet === true && harvestedGrade === 'malting' && qualityMet && (!usesPersistedGates || passedSpec)` | Gate parity correct at the specialty outlet. | source-verified |
-| Elevator bypass | `tools/registry/logistics.ts:1826–1864` — if `cropId==='barley' && (lot.grade==='malting' || lot.grade==='feed')`, `specsMet` from `maltingContractClaimStatus` alone, then `price = maltingBarleySettlementCents(...).revenue / qty` | **BAR-H1:** no persisted-grade requirement, no `cumulativeQuality`, no `holdingDays`/overheat germination decay; feed-graded or long-held lots can still earn the premium at this outlet only. | source-verified |
-| Freight / shrink / dock | `elevator.ts#ScaleTicket`, `#PROVISIONAL_FREIGHT_CENTS_PER_KM`, `#ELEVATOR_HANDLING_CENTS_PER_BU`, `#buildSettlementTicket`, `market-sale-paths.ts#barleyMoistureDockCentsPerBu` | Charged by the elevator/spot paths; caller price keys echoed in `ignoredArgs`. | source-verified |
-| Contract fallback | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR = 0.8`, `market-sale-paths.ts#contractFallbackPriceCents`, `#contractSettlementMode` | No buyer → 0.8× spot/feed fallback; no money minted. | source-verified |
-| Lien / refusal | `lender.ts#lienSaleGuard`, `#lienSaleStatusForLot`, `market-sale-paths.ts#refusedSaleDisposal` | Pledged/refused lots cannot be sold; specific recovery codes. | source-verified |
+Feed bid 450 ¢/bu with a malting premium; `GRADE_DISCOUNTS`,
+`settledLotPriceCents`, `buildSettlementTicket` on **every** outlet; no
+caller-supplied price; freight/shrink/moisture dockage; `feed` vs `malting`
+cash gap; `contractSettlementMode` and `CONTRACT_FALLBACK_FACTOR = 0.8`; DON
+rejection not paid at malting.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| `settledLotPriceCents` + `GRADE_DISCOUNTS` applied by every outlet | ten call sites listed above | source-verified | pass |
-| Buyer cannot set price | `settledLotPriceCents`, `ignoredArgs` policy | source-verified | pass |
-| Freight/shrink/moisture charged by every outlet | `elevator.ts`, `market-sale-paths.ts` | source-verified | pass (elevator gate parity fails — BAR-H1) |
-| Feed/wet lot earns less than malting | `valueFactor` 0.7 vs 1.0–1.08, grade discounts, moisture dock | source-verified | pass at spot/contract; elevator can invert |
-| Rejected malting lot / DON cannot be paid malting | `cropQualityRefusal`, `maltingBarleyQuality`, specialty `specsMet` | source-verified | pass except elevator bypass |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | `sell_spot`, `settle_elevator`, `sign_specialty_contract` / `settle_specialty_contract`, `sell_direct`, `manage_coop` sale paths, `get_specialty_terms`, `get_elevator_matrix`. |
+| Reachable | pass | Buyer/standing and contract requirements; `settle_elevator` needs a hauled lot (`L-...-ELEV`) or lot id. |
+| Executed | pass | `settledLotPriceCents` called from `markets-tool-sell-spot.ts`, `logistics.ts` (elevator), `markets-specialty.ts`, `market-channels.ts`, `markets.ts`, `lease-engine.ts`, `animal-enterprises.ts`; `buildSettlementTicket` builds the ticket; malting premium applied in `settle_elevator` and `settle_specialty_contract`. |
+| Effective | **partial** | `GRADE_DISCOUNTS`: `malting: 0`, `feed: 0.12`, `sample: 0.15`; `barleyMoistureDockCentsPerBu` applied inside `settledLotPriceCents`; DON ≥50 resolves grade to `sample` (zero-payable) and `malting` with germination <95 resolves to `feed`; caller price keys ignored per anti-mint tests. **But** F-01/F-05 mean a dried in-spec lot can carry `feed` grade at spot while the elevator/specialty claim pays the malting premium. |
+| Observable | pass | Lot readout publishes `basePriceCentsPerUnit`, `gradeDiscountRate`, `netQuoteCentsPerUnit`, `proteinPct`, `maltingProteinBandPct`, `germinationPct`, `moisturePct`, `safeStorageMoisture*`, `mycotoxinRiskIndex`, `donRiskPct`, `fusariumRejected`, `blockedReason`/`blockedTool`; `cropQualityOutlook` (advisory storability/germination decay). |
+| Settled / durable | pass | `postLedgerEntry` posts cash once; elevator settlement idempotency by ticket id; `ALREADY_SETTLED` on replay; sublots consumed (`consumeInventoryQuantity`). |
+| Repeatable / economical | not probed | No fixed-seed run. |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | `sell_spot` (markets-tool-sell-spot.ts), `settle_elevator` (logistics.ts), `settle_specialty_contract` (markets-specialty.ts) |
+| Schema | `lotId`, quantity, buyer/channel; caller price/grade keys echoed as ignored; malting claim spec for specialty |
+| Registration | `tools/registry/markets-tool-sell-spot.ts`, `logistics.ts` order 54, `markets-specialty.ts` |
+| Availability | saleable lot (`assertLotSaleable` severe gate), buyer standing, phase; drying required above 15% |
+| Handler | price chain: `lotQualityPricingInputs` → `settledLotPriceCents` → `buildSettlementTicket` → `postLedgerEntry` |
+| Engine mutation | inventory decrement, lot removal/partial, elevator ticket record, cash |
+| Scheduler / Night | Night `market-system.ts` grain shrink/price aging; settlement on call |
+| Persisted state | `state.elevator.settlements`, ledger, inventory, `cropQualityOutlook` |
+| Observation / alerts | sell-quote preview, blocked reason + enabling tool, `get_elevator_matrix`, `get_market_report` |
+| Ledger / NAV | cash + receivables; inventory value reduced |
+| Evidence | `source-verified` |
+
+## Checks and outcomes
+
+- Feed floor: 450 ¢/bu catalog `base_price`; malting premium
+  `MALTING_PREMIUM_CENTS_PER_BU = 150`; feed discount
+  `MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40`; `GRADE_DISCOUNTS.feed = 0.12`,
+  `malting = 0`, `sample = 0.15`.
+- `settledLotPriceCents` refuses a lot whose `grade` resolves `sample` with
+  `zeroPayable`, applies DON ≥50 → `sample`, germination <95 on `malting` →
+  `feed`, and `barleyMoistureDockCentsPerBu`; lot book value is a cap, never a
+  floor.
+- `contractSettlementMode`: `CONTRACT_GATED_CROPS` includes `barley`;
+  `CONTRACT_FALLBACK_FACTOR = 0.8` multiplies settlement when no open
+  contract/buyer exists; `ipBackedContractFactor` only for soybean programmes.
+- Malting premium: `settle_elevator` re-evaluates `maltingContractClaimStatus`
+  from the harvest report (protein, current lot moisture, germination, DON,
+  fusarium) and `settle_specialty_contract` gates on
+  `MALTING_SPEC_REQUIRED` before paying `price + 150`.
+- Freight/handling/shrink: `settle_elevator` runs `wetLotSettlementAdjustment`,
+  `crackedGrainDockageCents`, inspection reveal, bin-mixing grade downgrade;
+  ticket lines include moisture_shrink, drying_charge, grade_discount,
+  cracked_grain_dockage, bin_mixing_dockage, mycotoxin_dockage, handling_fee,
+  freight.
 
 ## Findings
 
-- **BAR-H1 (High)** — elevator malting-premium bypass; outlet gate parity
-  broken and uncontracted lots can earn the premium.
+- F-01 (High) / F-05 (Medium): malting grade vs malting claim inconsistency
+  across outlets.
+- F-08 (Low): plan's protein spec differs from `MALTING_PROTEIN_BAND_PCT`.

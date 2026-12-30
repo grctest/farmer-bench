@@ -1,63 +1,92 @@
-# Stage 10 - Settlement, ledger and NAV
+# Stage 10 — Settlement, ledger and NAV
 
-**Result: Fully functional for the fee posting; Partially functional for
-durability.** The 50,000c fee posts exactly once through `postLedgerEntry` as a
-balanced `professional_fees`/`cash` entry, cash is recomputed from the same
-journal, NAV moves with cash in the same tick, and `scoreFarmRun` prices the
-expense through its cash mark. The only recharge path is the dedupe-key eviction
-in MA-103, not a second settlement path.
+## Question
 
-## Evidence matrix
+Does the 50,000 ¢ fee post once through `postLedgerEntry`; do cash and NAV
+reflect it at the same tick; does `scoreFarmRun` account for it; does the
+persisted signal survive `runTick` and the year boundary; and can any second
+path recharge the same report?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 10.1 | The fee posts through `postLedgerEntry` as debit `professional_fees` / credit `cash`, balanced, and cash is set from `accountBalanceCents(ledger, 'cash')`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 628-647, 686-690; `src/farmbench/engine/ledger.ts` line 117, `#postLedgerEntry` line 150, `#accountBalanceCents` line 418 | Pass |
-| 10.2 | Cash and the ledger cannot diverge: the invariant hub requires `accountBalanceCents(state.ledger, 'cash') === state.finance.cashCents`. | source-verified | `src/farmbench/engine/state/invariants.ts` lines 247-251, 1235 | Pass |
-| 10.3 | NAV reflects the fee in the same tick: `computeNav` marks `cash: state.finance.cashCents`, and the 50,000c expense has no offsetting asset. | source-verified | `src/farmbench/engine/scoring.ts` line 839, `#computeNav` line 1032 | Pass |
-| 10.4 | `scoreFarmRun` scores opening against terminal NAV, so the fee reduces `profitCents` by 50,000c (or the waived 0). No advice bucket is added to NAV. | source-verified | `src/farmbench/engine/scoring.ts#scoreFarmRun` lines 1291-1367 | Pass |
-| 10.5 | The ledger, the pending request and the delivered signal survive `runTick` and the year boundary (plain state fields; dates wrap via `addInfoDays`). | source-verified | `src/farmbench/engine/tick.ts#runTick` lines 83-120; `src/farmbench/engine/state/invariants.ts`; `src/farmbench/engine/market-advice.ts` lines 355-482 | Pass |
-| 10.6 | No second settlement path recharges the same report: reading a signal or a retained read is free, and Night delivery posts nothing. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 291-344; `src/farmbench/engine/market-advice.ts#advanceAdviceNight` lines 355-482 | Pass |
-| 10.7 | The dedupe key can be evicted while the same source/topic is re-bought, re-posting the fee for the same information (MA-103). | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 481-487, 707-710 | Fail (MA-103, High) |
-| 10.8 | The signal itself is not a NAV asset and carries no receivable; it is an expensed input. This is consistent (no double count) and means an unused signal leaves only the sunk fee. | source-verified | `src/farmbench/engine/scoring.ts#computeNav`; no advice bucket in `NAV_BUCKET_BASES` | Pass |
-| 10.9 | The subscription waiver posts no ledger entry (the `visitCostCents <= 0` branch keeps the ledger), so a waived read cannot mint a credit. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 628-631; committed test `tests/market-advice-settlement.test.ts` lines 382-415 | Pass |
+## Result
 
-## Full trace
+Gate **Settled and durable: pass** (one posting, no second path). Evidence
+class: `source-verified`.
 
-1. **Public surface.** `get_advice` (fee), `sell_spot`/basis/HTA (use).
-2. **Registration/availability.** As stage 1.
-3. **Handler.** Computes `visitCostCents`, posts the ledger entry, then charges
-   hours and persists the info state.
-4. **Engine mutation.** `ledger.postings` grows by one balanced entry; `cash`
-   falls; the signal is stored separately.
-5. **Scheduler/Night caller.** Delivery writes only info state, no ledger.
-6. **Persisted state and invariants.** The hub's cash/ledger equality and the
-   ledger balance assertion run on the next validated tick.
-7. **Observation/alert.** `costCents`, `publishedCostCents`, `subscriptionWaiver`.
-8. **Ledger/NAV settlement.** Cash -50,000, professional-fee expense +50,000;
-   NAV -50,000; `scoreFarmRun.profitCents` -50,000.
-9. **Repeat.** Each distinct day/topic/crop posts again; a fresh signal has no
-   once-key so it can be reused for several sales within its window.
+### One posting at request
 
-## Findings in this stage
+`info-advice.ts` calls:
 
-- **MA-103 (High)** - the only recharge path, via key eviction.
+```
+postLedgerEntry(state.ledger, state.clock, `Advice visit: ${source.id}`, [
+  { accountId: 'professional_fees', direction: 'debit', amountCents: visitCostCents },
+  { accountId: 'cash', direction: 'credit', amountCents: visitCostCents },
+])
+```
 
-## Gate summary
+- `cash` is an asset account: balance = decimal = `debitsCents - creditsCents`
+  (`ledger.ts#accountBalanceCents`), so crediting cash reduces it by 50,000.
+- `professional_fees` is an expense account: debiting increases it by 50,000.
+- `finance.cashCents` is immediately rewritten from
+  `accountBalanceCents(ledger, 'cash')`, so cash and ledger agree on the same
+  tick.
+- No `onceKey` is passed; single-posting relies on `adviceRequestKeys` in
+  front of the branch (stage 5). The committed test `MA-03` asserts a
+  duplicate does not add a posting.
+- `advanceAdviceNight` copies `costCents` onto the delivered `PriceSignal` for
+  display only; **it does not post a second entry**, and no consumer charges
+  again when a signal is read or referenced.
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass |
-| Effective | Pass (cash and NAV move) |
-| Observable and recoverable | Pass |
-| Settled and durable | Pass for the fee; Partial for dedupe durability |
-| Repeatable and economical | Partial |
+### NAV and scoring
 
-## Stage verdict
+- `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) computes
+  `profitCents = terminal.total - opening.total` where `NavBreakdown` includes
+  `cash`. The 50,000 ¢ cash credit therefore flows directly into terminal NAV
+  and profit at the same tick, with no separate adjustment needed.
+- `navCore` includes cash as the first asset; no special analyst asset or
+  liability is added, so the fee is not double-counted.
+- A signal-led sale adds the bounded price uplift (≤ 1 %) to the sale
+  revenue, which reaches cash through `sellSpotLot` /
+  `postLedgerEntry` in the sale tool.
 
-Fully functional for settlement: one balanced posting, one cash mark, one NAV
-effect, no mint and no second charge path. Dedupe durability is the caveat
-(MA-103).
+### Persistence across runTick and the year boundary
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+- All analyst state lives on `FarmState.extendedSystems.infoNetwork`
+  (`adviceReads`, `pendingAdviceRequests`, `deliveredSignals`,
+  `adviceRequestKeys`, `adviceOwnerHoursToday`, `adviceVisits`,
+  `lastAdviceYearIndex`, `lastForecastYearIndex/Day`), which is part of the
+  snapshot.
+- `runTick` (`engines/tick.ts`) runs `assertStateInvariants` by default after
+  every tick; the analyst state is validated by
+  `invariants-sensing-marketing-water.ts#assertInfoNetworkExtendedState` (reads)
+  and `invariants-extra.ts#assertAdviceState` (pending, keys, signals,
+  counters).
+- Year boundary: `addInfoDays` wraps day 365 → next year day 1;
+  `compareInfoDates` compares absolute days, so a request with `dueAt` in the
+  new year still resolves. `resetAdviceVisitsForYear` resets `adviceVisits`
+  when `lastAdviceYearIndex !== current.yearIndex`.
+
+### Evidence matrix
+
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Fee posts once via `postLedgerEntry` | `info-advice.ts` ledger block | source-verified | pass |
+| Cash and NAV agree same tick | `finance.cashCents` rewritten; NAV includes cash | source-verified | pass |
+| `scoreFarmRun` accounts for fee | `profitCents = terminal.total - opening.total` | source-verified | pass |
+| No second path recharges | `advanceAdviceNight` does not post; no consumer posts | source-verified | pass |
+| Persistence across runTick | state on `extendedSystems.infoNetwork` | source-verified | pass |
+| Persistence across year boundary | `addInfoDays`, `compareInfoDates`, `resetAdviceVisitsForYear` | source-verified | pass |
+
+## Trace record
+
+- Public tool: `get_advice` (charge), `sell_spot` (uplift).
+- Handler: `infoAdviceToolEntries`; consumers.
+- Engine mutation: `ledger`, `finance.cashCents`.
+- Night caller: `finance-system.ts#advanceAdviceNight`.
+- Ledger: `postLedgerEntry` (debit `professional_fees`, credit `cash`).
+- Scoring: `scoreFarmRun` / `navCore` include cash.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Passing.
+

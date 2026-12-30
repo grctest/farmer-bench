@@ -1,28 +1,30 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none. Under the operator constraint (no tests, no season runs) this stage cites the persisted-artifact shape instead of a `--seed 1` probe.
+Question: does a fixed-seed 365-day year produce observable evidence of correct waking, or is the mechanic cosmetic?
 
-**Contracts:** `lat.md/providers.md` ("multi-day sleep is reported as `simulatedDays`, not extra phases"), `lat.md/runner-internals.md#Turn transcripts`, `lat.md/scoring.md` (attempt manifests).
+Evidence class: `source-verified` + `runtime-probed` (seed 1 short sleeps) + committed artifact (`docs/reference/scripted-year-baseline.json`).
 
-## What works
+## Is the mechanic real or cosmetic?
 
-- The sleep settles real state: `advanceSleepDays` runs the ordinary phase cascade, each completed phase is committed through `commitSessionPhase` (dispatcher.ts -> phase-advance.ts 162-175), and the run resumes in the post-sleep state. It is not a cosmetic counter.
-- The provider day result reports `simulatedDays` from the clock difference (`src/farmbench/providers/session.ts` 155-159, 683-719), and the season attempt recomputes and persists it (`src/farmbench/season/attempt.ts` 624-664).
-- The attempt manifest's scored core includes `simulatedDays`, `providerDays`, `phasesCompleted` and `transcriptRounds` (`src/farmbench/season/manifests.ts` 30-73).
-- A stuck clock cannot loop forever: the guard in `advanceSleepDays` throws after `wakeInDays * MAX_END_DAY_TRANSITIONS` (phase-advance.ts 328-330), and bankruptcy is checked each iteration.
+It is real, not cosmetic:
 
-## What is broken or missing
+- `advanceSleepDays` (`src/farmbench/runner/phase-advance.ts:287-371`) calls `advanceInteractivePhase` → `advanceSessionPhase` for every simulated phase, so each skipped day still runs the normal four-phase tick cascade and writes the same snapshots/transcript entries (`lat.md/simulation.md#Sleep and multi-day advance`).
+- The outcome is returned to the agent in the tool result as `simulatedDays`, `reflectionsSkipped`, `wakeReason` (with `alertIds` on a critical wake), and `quietDay` (`dispatcher.ts:1708-1720`), so the wake is auditable in the transcript.
+- Probe evidence: a quiet 2-day sleep moved the clock from day 1 morning to day 3 morning (8 ticks) and reported `simulatedDays: 2, reflectionsSkipped: 2, wakeReason: completed`; a real withdrawal woke at `simulatedDays: 0` with `wakeReason: critical_alert`; an `interrupt: none` sleep through the same withdrawal simulated 2 days and cleared it. Ticks/snapshot state changes are observable via the returned clock and observation hash (`p04-sleep.out`).
 
-### F08 - Wake evidence is not durably recorded (Medium)
+## Is there year-scale evidence?
 
-- `wakeReason`, `requestedDays`, `reflectionsSkipped` and `clampedToDays` exist only in the in-memory tool envelope built at `dispatcher.ts` 1665-1679. They are never written to a store, event or manifest.
-- Transcript entries record only `tick`, `round`, `toolCalls` and `errorCode` (`src/farmbench/engine/observe.ts#TranscriptObservation` 2111-2116; `dispatcher-transcript.ts#recordTranscriptEntry` 101-115), not the tool result payload.
-- The only persisted aggregate is `simulatedDays` (attempt.ts 624-664, manifests.ts 47). A completed 10-day sleep, ten 1-day sleeps and a wake on day 2 followed by more sleeping all look the same in the season artifacts. Operator telemetry exposes tool-call counts and error codes, not wake causes (`sessionOperatorTelemetry`, dispatcher.ts 611-663).
-- Consequence: a fixed-seed 365-day year cannot be audited for *correct* waking from its artifacts; only the live conversation knows. The benchmark can score NAV but cannot verify the wake contract after the fact.
+No committed artifact exercises this path over 365 days:
 
-## Fixes
+- The only committed full-year artifact is `docs/reference/scripted-year-baseline.json` (seeds 1–3, `days: 365`, `driver: scripted_farm_year`, seed-1 `finalHash: 362bcd64…8c8b`, outcome `completed`). The scripted drivers (`runScriptedFarmYears` / `scripted.ts`) do not call `advanceSleepDays` or pass `wake_in_days`, so the reference year proves the 365-day simulation is stable but not that a wake-driven LLM year is exercised.
+- A live 365-day dispatcher year was intentionally **not** run: the measured seed-1 rate is roughly 8–10 s per simulated day (a 2-day sleep plus setup takes ~15–18 s), i.e. about an hour per year. This audit used short fixed-seed sleeps plus source verification; the limitation is recorded in [verification.md](verification.md).
 
-- Persist a bounded sleep record (requested days, simulated days, wake reason and alert ids/types, reflections skipped, horizon clamp) into the day log or the attempt manifest, and add it to the scored/provenance fields if it should be sealed.
-- Record the wake reason in the transcript entry or a provider attempt event.
-- Add a cheap deterministic dispatcher probe (no model): quiet start, inject a critical pen/withdrawal condition on day 2, request 5 days with `interrupt: critical`, assert `simulatedDays < 5` and the wake ids; repeat with `none` and assert 5. Given F01/F02, a zone-stress probe would currently fail and a withdrawal probe would wake immediately even on a clean farm.
+## What could still hide a defect at year scale
+
+- A critical alert that appears and clears within a simulated day between morning wake checks is never surfaced (see [04-wake-decision.md](04-wake-decision.md)); over 365 days this could silently drop rare pest/pen spikes.
+- `quietDayHint` ignores non-zone high alerts (see [06-quiet-hint.md](06-quiet-hint.md)); across a season, an agent relying on "quiet" before a long sleep could sleep through feed-reserve or cash-flow warnings.
+
+## Verdict
+
+**PARTIAL.** The mechanic is live, stateful and observable via the dispatcher result; year-scale wake evidence is only indirectly supported by the scripted reference year because a full live dispatcher year is impractical in this environment.
+

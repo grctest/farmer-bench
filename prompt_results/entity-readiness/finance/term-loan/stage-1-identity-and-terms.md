@@ -1,35 +1,106 @@
-# Stage 1 — Identity and terms (term loan)
+# Stage 1 — Identity and terms
 
-Verdict: **Fully functional with one finding (TL-A, High)**. All material claims are **source-verified**; runtime not re-probed.
+## Scope
 
-The instrument is `term loan` (Term loan, a longer-dated amortising loan). Its public identity is the set of finance tools that open, service, repay, refinance and disclose it; its terms live in `TermLoanState` and are derived from catalog/state authorities, not caller labels.
+`term loan` (Term loan, a longer-dated amortising loan). Verify that its terms are
+state-derived (`issueTermLoan` terms, `refinance_loan`, collateral requirements) and
+exposed by `get_credit_status`/`get_lender_status` with state-derived values; a
+caller-supplied rate, price, premium or deadline is a finding.
 
-## Evidence matrix
+Parameters: seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+Evidence class: `source-verified` only (no dispatcher probe).
 
-| Gate | Evidence (exact symbol) | Result |
-|---|---|---|
-| Exposed — exactly one registry entry | `name: 'request_credit'` at `src/farmbench/tools/registry/finance-credit.ts:174`; `name: 'get_credit_status'` at `src/farmbench/tools/registry/finance.ts:1262`; `name: 'repay_term_loan'` at `:636`; `name: 'refinance_loan'` at `:739`; aliases `record_collateral_pledge`/`record_lien_release` at `finance-credit.ts:1409/:1421`. `TOOL_BY_NAME` (`src/farmbench/tools/registry.ts:908`) throws on duplicate names at construction. | Pass |
-| Correct phase/domain | `request_credit` phase `M/A/E`, domain `finance`; `get_credit_status` phase `'*'`; all finance domain. | Pass |
-| Provider-visible / exported schema | `providerVisibleTools()` (`registry.ts:968`) filters only `placeholder`/`agentSafe`; none of these entries is a placeholder. `exportToolSchemas()` (`registry.ts:1157`) projects the generated schema. | Pass (with TL-A defect in generated schema surface) |
-| Schema admits every handler action/alias | `TOOL_ARG_ALIASES` and `REQUIRED_TOOL_ARGS` (`registry.ts:578-580`) cover `amountCents`/`amount`, `loanId`/`loan_id`. `normalizeToolArgKeys` (`registry-types.ts`) mirrors snake→camel. | Pass |
-| Terms state-derived | Principal capped by `creditProductCapCents` (`credit.ts:112`); rate by `creditRateBps` (`credit.ts:893`) + `guaranteePricingCents`; term by `CREDIT_PRODUCT_TERM_DAYS` (`credit.ts:817`); persisted under `creditDisbursementRateKey` (`credit.ts:846`) and read by `settleDueCreditDisbursements` (`finance.ts:960`). | Pass |
-| Caller rate/premium rejected or echoed | `request_credit` echoes `rating`, `CREDIT_RATE_TENOR_ARG_KEYS`, filing flags, `downPaymentPct`, `guaranteePct` in `ignoredArgs` (`finance-credit.ts:232-251`). **But** `premiumRate` is neither read nor echoed, and `PRICE_ARGS_USED_BY_TOOL['request_credit'] = ['premiumCents']` (`input-schema-fallbacks.ts:791`) falsely marks a premium key as handler-read. | **Fail — TL-A** |
-| `get_credit_status` exposes state-derived terms | `termLoans[]` with `id`, `balanceCents`, `annualInterestBps`, `dueYearIndex`, `dueDay`; `defaultedLoanId`, `lenderStandingScore`, `lenderStandingFactor` (`finance.ts:1462-1474`). | Pass (rate-quote caveat TL-E) |
-| Maturity validated | `issueTermLoan` (`finance.ts:439-455`) requires non-empty id, positive safe-integer balance, safe-integer rate ≥ 0, due year ≥ current year, due day 1..365, and due strictly after today when in the current year. | Pass |
-| Unique id | `issueTermLoan` throws `TypeError` on an existing id (`finance.ts:455`); `refinance_loan` uses `-refi-<seq>` and `ALREADY_REFINANCED` (`finance.ts:760-779`). | Pass |
+## Identity in the product surface
+
+There is no tool named `term_loan`. The entity is a financial record
+(`TermLoanState`, `src/farmbench/engine/state/finance-state.ts`) written by three
+authorities and read by two status tools:
+
+| Role | Tool / symbol |
+|---|---|
+| Open | `request_credit` (`product` ∈ `REQUESTABLE_CREDIT_PRODUCTS`) — `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` |
+| Close voluntarily | `repay_term_loan` — `src/farmbench/tools/registry/finance.ts#financeToolEntries` |
+| Roll maturity | `refinance_loan` — `src/farmbench/tools/registry/finance.ts#financeToolEntries` |
+| Issue (Night) | `settleDueCreditDisbursements` → `issueTermLoan` — `src/farmbench/engine/finance.ts` |
+| Read terms | `get_credit_status`, `get_lender_status`, `get_finance`, `get_upcoming_obligations` |
+
+Published terms are code constants, not a mutable catalog row:
+
+- `CREDIT_PRODUCTS` / `REQUESTABLE_CREDIT_PRODUCTS` (`src/farmbench/engine/credit.ts`,
+  `src/farmbench/tools/registry/finance-credit.ts`)
+- `CREDIT_PRODUCT_TERM_DAYS`: `equipment_term 1825`, `government_direct 2555`,
+  `government_direct_ownership 3650`, `government_guaranteed 1825`,
+  `storage_facility 2555`, `dealer_financing 1095`, `supplier_credit 90`
+- `BASE_LAG_DAYS`: 7/45/75/21/30/2/1 days (government direct rating-scaled 30/45/60)
+- `CREDIT_PRODUCT_CAPS_CENTS`: FSA calibrated caps for the three government products,
+  `COMMERCIAL_CREDIT_MAX_CENTS = 100_000_000` for the commercial products
+- `DEFAULT_PRIME_PCT = 8.0`, `RATING_SPREAD_PCT` (`A 2.5`, `B 4.0`, `C 6.0`)
+- `CALIBRATED_LENDERS` (`equipmentTerm.downPaymentPct 20`, `storage_facility` 15,
+  `fsaGuaranteed.federalGuaranteePct 90`) — `src/farmbench/engine/calibrated-finance.ts`
+- `REFINANCE_FEE_PCT = 0.01`, `REFINANCE_RATE_STEP_UP_BPS = 100`
+- `GUARANTEE_FEE_BPS = 150`, `GUARANTEE_RATE_DISCOUNT_BPS = 200`
+- `COVENANT_CHECK_DAY = 306`, `CURE_WINDOW_DAYS = 7`, `COVENANT_THRESHOLDS`,
+  `LENDER_COVENANTS` — `src/farmbench/engine/lender.ts`
+
+### State-derived exposure
+
+`get_credit_status` (`src/farmbench/tools/registry/finance.ts#financeToolEntries`,
+phase `*`) publishes `termLoans` (`id`, `balanceCents`, `annualInterestBps`,
+`dueYearIndex`, `dueDay`), `defaultedLoanId`, `lenderStandingScore`,
+`lenderStandingFactor`, `primePct`, `rateBps`, `authoritativeProduct`,
+`availabilityReason`, `nextDue` (30-day obligation wall). Caller `rating`/`product`/
+`amountCents`/rate keys are honoured only under `whatIf: true`, otherwise echoed in
+`ignoredArgs` (`CREDIT_RATE_TENOR_ARG_KEYS`). `get_lender_status` publishes the same
+`termLoans` list plus `covenants`/`covenantInputs`/`pledgedCollateral`. `get_finance`
+returns the raw `finance` record (including `termLoans`) in phase `*`.
+
+### Gaps recorded here
+
+- **TL-07 (High)** — no `amortisation` exists anywhere in `src/`; the loan is a single
+  maturity, interest capitalised into `balanceCents` nightly. Every commercial term is
+  1,095–3,650 days, so the entity has no payment term inside the 365-day horizon.
+- **TL-11 (Medium)** — `get_credit_status.rateBps` is
+  `creditRateBps(authoritativeProduct, authoritativeRating, DEFAULT_PRIME_PCT)` and does
+  not include the persisted `lenderStandingTermFactor` nor the guarantee discount that
+  `issueTermLoan`/`settleDueCreditDisbursements` actually charge.
+- **TL-18 (Low, recorded in stage 7)** — `authoritativeProduct` is hard-coded to
+  `equipment_term` (or `government_direct` after a denial), so the `availability`,
+  `decision` and `rateBps` readouts describe that product, not the caller's requested
+  product, outside `whatIf`.
 
 ## Complete trace
 
-- **Public tool / action / schema**: `request_credit` (`action: 'borrow_credit'`, no hand-written `inputSchema`; provider keys from `fallbackInputSchema` → `mutationToolArgKeys`); `get_credit_status` (`action: 'get_credit'`, hand-written `schemaWithExtraArgs('get_credit_status','finance',{amount})`); `repay_term_loan`; `refinance_loan`.
-- **Registration and availability predicate**: `financeCreditToolEntries` (`finance-credit.ts:170`) and `financeToolEntries` (`finance.ts:363`), spread into `TOOL_REGISTRY`; `guardedFinanceCreditToolEntries` (`finance.ts:323`) adds the duplicate-financing guard; no `available`/`prerequisite` gate hides these tools in `availableToolsForState` (`registry.ts:1054`).
-- **Handler**: `request_credit.invoke` (`finance-credit.ts:180`), `get_credit_status.invoke` (`finance.ts:1271`), `repay_term_loan.invoke` (`:642`), `refinance_loan.invoke` (`:744`).
-- **Engine mutation**: `creditDecision` (`credit.ts:385`) underwrites; `creditRateBps` + guarantee pricing set the persisted rate; `settleDueCreditDisbursements` (`finance.ts:960`) issues the loan; `issueTermLoan` (`finance.ts:435`) posts `cash`/`term_loan` balanced entries via `applyEffects`.
-- **Scheduler/Night caller**: `interestAccrualNight` (`lending-night.ts:63`) calls `settleDueCreditDisbursements`; composed by `createFinanceSystem` (`finance-system.ts:182`) only when `clock.phase === 'night'` (`finance-system.ts:140`).
-- **Persisted state and invariants**: `state.finance.termLoans` (`state/finance-state.ts:13`); `assertFinance` (`state/invariants.ts:1275`) validates each loan and requires `accountBalanceCents(ledger,'term_loan') === sum(termLoans.balanceCents)` (`:1266`).
-- **Observation/alert**: `get_credit_status` publishes the term list and standing; `namedDeadlines` (`observe-alerts.ts:694`) emits `term_loan:due:<id>`.
-- **Ledger/NAV settlement**: `postLedgerEntry` (`ledger.ts:150`) enforces balanced debits/credits; `computeNav` (`scoring.ts:829`) counts `termLoanDebt` (excluding land mortgages already in obligations).
-- **Exact source symbols / evidence class**: all cited symbols above; **source-verified**. No committed artifact or probe used.
+| Element | Detail |
+|---|---|
+| Public tools | `request_credit`, `repay_term_loan`, `refinance_loan`, `get_credit_status`, `get_lender_status`, `get_finance`, `get_upcoming_obligations` |
+| Registration | one entry per name in `financeCreditToolEntries` / `financeToolEntries`; no duplicate, no placeholder; phases `M/A/E` for writes, `*` for reads |
+| Availability | no `available` predicate; all reachable from the standard opening; `availableToolsForState` admits them in the declared phases |
+| Engine reads | `creditRatingFromApplications`, `creditProductAvailable`, `creditDecision`, `creditRateBps`, `lenderStandingTermFactor`, `creditProductCapCents`, `borrowingBaseFromState`, `computeNav` |
+| Night | `interestAccrualNight` calls `accrueTermLoanInterest` and `serviceDueTermLoans`; `covenantsNight` (only when `hasLenderExposure`) |
+| Persisted state | `finance.termLoans[]`, `finance.defaultedLoanId`, `programsState.applications`, `programsState.funds` (`credit_<id>_rateBps`, `credit_request_seq`, `refinance_seq`, `term_loan_default_settled:<id>`) |
+| Observation | `Observation.finance` (cash/debt/line only), `Observation.lender` (conditional), 14-day `cashFlow` wall, `lender:covenant` named deadline |
+| Ledger / NAV | `term_loan` liability ledger account; `computeNav` counts `termLoans` as debt; `assertStateInvariants` pins ledger `term_loan` to the sum of loan balances |
+| Evidence class | source-verified |
 
-## Finding at this stage
+## Evidence matrix
 
-**TL-A (High)** — see `findings-and-fixes.md`. `request_credit`'s provider-facing schema (built by `fallbackInputSchema`/`mutationToolArgKeys`, `registry.ts:392` and `:435`) keeps `premiumRate` because the token `rate` appears in the tool description, but the handler at `finance-credit.ts:180-595` never reads `premiumRate` and never adds it to `ignoredArgs`. `unsupportedToolArgs` (`runner/tool-validation.ts:134`) does not reject it because `handlerArgSurfaceFor` (`input-schema-fallbacks.ts:680`) uses the same broad `fallbackArgKeysFor` inventory, so a caller-supplied rate is silently discarded. `PRICE_ARGS_USED_BY_TOOL['request_credit'] = ['premiumCents']` (`input-schema-fallbacks.ts:791`) is stale: the handler reads no premium. This is a caller-supplied-rate surface the prompt explicitly treats as a finding.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | exactly one registry entry per tool; no placeholder or shadow registration; schema admits every handler argument aliases (see verification) |
+| Reachable | pass | `availableToolsForState(standardOpening, 'morning')` admits all tools from declared phases |
+| Executed | pass (source) | handlers call real engine functions; no caller-forged rate/deadline outside `whatIf` |
+| Effective | partial | terms are state-derived, but the displayed rate is not the charged rate (`TL-11`) and no amortising schedule exists (`TL-07`) |
+| Observable | partial | terms exposed by status tools, `get_finance`, obligation wall; observation does not carry them (`TL-12`) |
+| Settled / durable | pass | persistent state + balanced ledger; invariant pins ledger to loan sum |
+| Repeatable | partial | new one request per product per year, but the position cannot reach a payment term inside one year (`TL-07`) |
+
+## Findings
+
+- **TL-07 (High)** — instrument is an interest-capitalising bullet loan, not an amortising loan.
+- **TL-11 (Medium)** — quoted rate differs from charged rate.
+- **TL-18 (Low)** — `get_credit_status` results describe `equipment_term`/`government_direct` rather than the requested product.
+
+## What this stage cannot claim
+
+No dispatcher probe was run; `get_credit_status` output is read from source, not observed
+at runtime, and no fixed-seed 365-day run was executed.

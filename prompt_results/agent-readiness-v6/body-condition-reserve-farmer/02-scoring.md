@@ -1,47 +1,49 @@
-# Stage 2 — Scoring (`bodyConditionScore`, `bcsTrend`, `conditionScoreFromHealth`, `herdSufficiency`)
+# Scoring (body condition)
 
-**Stage verdict: Fully functional** (one low-severity consistency nit, BC-06). Body condition is derived from live persisted weight/health on every tick, bounded 1–5, and history is bounded and persisted; the trend is fitted from real scores and updated at Night.
+## Scope
+
+Trace body-condition derivation and bounded history per species and detail level; verify the trend starts from real scores and updates on Night.
+
+## Status
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Stage gates: **Exposed** ✓, **Reachable** ✓, **Executed** ✓, **Effective** ✓, **Observable** ~, **Settled** ✓, **Repeatable** ✓
+- Outcome: **partially functional** — condition is derived and the Night buffer is bounded, but growth-species condition is a weight-progress proxy that dominates `bcsTrend`, and the history appends the pre-drift score (F-07, F-06).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (source-verified) |
-|---|---|---|
-| Exposed | Pass | `get_herd_status.conditionScore` + `.bcsTrend` (`foundation.ts:451-453, 491`); `get_welfare_report.bcsTrend` for tracked herds (`animal-care.ts:899-901`); `herdDecisionProjection.nutrition.conditionScore` (`observe-alerts.ts:4225`). |
-| Reachable | Pass | Reads are phase `*`; no enabling seam beyond owning a herd, which the persona satisfies before tracking. |
-| Executed | Pass | `engine/livestock-depth.ts#bodyConditionScore` and `#bcsTrend`; `engine/livestock-reserves.ts#conditionScoreFromHealth`; `engine/livestock-tick-helpers.ts#herdSufficiency` — all called on the live tick path (`livestock-tick.ts:1508-1524`). |
-| Effective | Pass | Condition drives `settleMortality` (`dailyMortality` condition term), `deriveClinicalSick`, `cullValueCents` condition factor, `livestockNavValueCents`, and `conditionDrift` health/recovery. |
-| Observable / recoverable | Pass | `bcsTrend` publishes `direction`, `slopePerEntry`, `entries`, `note`; `reserveAlerts` emits a falling-condition alert (`conditionTrendIsFalling`, slope < -0.05) naming `get_herd_status`. |
-| Settled / durable | Pass | `conditionScore` persists on `HerdState`; `tickConditionOffset` and `conditionScoreHistory` persist; invariants bound history length to 14 and each score to 1–5 (`invariants-livestock.ts:158-167`). |
-| Repeatable / economical | Pass | Pure helpers; no RNG; no cash. Weight-based and health-derived paths coexist by species without forking NAV. |
+| Gate | Surface | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Exposed | `get_herd_status.bcsTrend`, `track_condition` | `foundation.ts#invokeE2`; `animal-care.ts#animalCareToolEntries` | `source-verified` | trend exposed for tracked herds; tool present |
+| Exposed | condition derivation | `livestock-depth.ts#bodyConditionScore`, `livestock-reserves.ts#conditionScoreFromHealth` | `source-verified` | both exported and called |
+| Reachable | `track_condition` | `available` + prerequisite | `source-verified` | reachable when a herd exists |
+| Executed | Night score update | `livestock-tick.ts` `herdSufficiency` → `tick.updateLivestock` → `nextBcsHistory` | `source-verified` | live path runs inside `advanceHerdForTick` |
+| Effective | condition drift | `livestock-reserves.ts#conditionDrift` called from `livestock.ts#updateLivestock` | `source-verified` | feed/water shortfall lowers condition; recovery +0.02/day |
+| Effective | bounded history | `livestock-depth.ts#nextBcsHistory` `.slice(-14)`; invariant `MAX_HERD_CONDITION_HISTORY = 14` | `source-verified` | bounded, capped at 14 |
+| Observable | trend read | `livestock-depth.ts#bcsTrend` | `source-verified` | least-squares slope with ±0.05 dead band; `steady` under 2 entries |
+| Settled | persistence | `HerdState.conditionScoreHistory` in `state/herd-state.ts`; `invariants-livestock.ts#assertLivestock` | `source-verified` | shape, length ≤ 14, values in 1..5 validated |
+| Repeatable | second cycle | Night append is per-night and idempotent by state | `source-verified` | buffer keeps rolling window |
 
 ## Complete trace
 
-- **Public tool / action and exact schema (source-verified).** `get_herd_status(herd_id, detail, cursor, limit)` closed schema; `get_welfare_report(herdId?)` generated schema; `manage_livestock action=reserves|inspect` reads the same herd (its schema gap is BC-04).
-- **Registration / availability predicate.** `foundationToolEntries`, `animalCareToolEntries`, `livestockToolEntries` — each once, all spread into `TOOL_REGISTRY` (`registry.ts:156/199/200/212`).
-- **Handler.** `herdStatus` (`foundation.ts:304`), `get_welfare_report` invoke (`animal-care.ts:884-918`), `manageLivestockDepth` (`registry-livestock-depth.ts:189`).
-- **Engine mutation / derivation (source-verified).**
-  - `bodyConditionScore(kgLive, kgTarget)` (`livestock-depth.ts:18-25`): ratios 0.9/0.8/0.7/0.6 → scores 5/4/3/2, else 1.
-  - `conditionScoreFromHealth(healthPct)` (`livestock-reserves.ts:124-129`): `1 + health/100*4`, clamped 1–5.
-  - `bcsTrend(scores)` (`livestock-depth.ts:44-77`): least-squares slope with ±0.05 dead band; `steady` with zero slope under two entries.
-  - `nextBcsHistory` (`livestock-depth.ts:149-162`): night-only, seeded-buffer-only, 14-entry cap.
-  - `herdSufficiency` (`livestock-tick-helpers.ts:259-384`): for species present in `growthRatioBySpecies`, `bodyConditionScore(avgWeightKg, capWeightKg)`; otherwise `conditionScoreFromHealth(nextHealthPct)`. Adds a smoothed, health/danger-derived `conditionOffset` (clamped to [-2,0]). Returns `conditionScore`, `feedSufficiency`, `waterSufficiency`.
-  - `conditionDrift` (`livestock-reserves.ts:136-188`): +0.02/day baseline, minus feed/water/thermal/disease/deficiency penalties; persists via `updateLivestock` (`livestock.ts:303-314`).
-- **Scheduler / Night caller.** `createLivestockSystem` (`livestock.ts:394`) supplies `advanceHerdForTick` (`livestock-tick.ts:727`); `createStandardSystems` (`systems.ts:152-219`) installs it when `options.animals` is present, which the dispatcher always supplies (`dispatcher.ts:442, 466`). Night BCS append at `livestock-tick.ts:1718-1725`.
-- **Persisted state / invariants.** `HerdState.conditionScore`, `conditionScoreHistory`, `tickConditionOffset`. `assertLivestock` → `assertHerdDepth` (`invariants-livestock.ts:240, 563`) and the history check at 158-167.
-- **Observation / alert.** `herdStatus` condition/bcsTrend, `herdDecisionProjection.nutrition`, `reserveAlerts` falling-condition alert, `care.ts#recordHerdDiagnostic` (documented in `lat.md/livestock-systems.md` as the bounded per-herd diagnostic history).
-- **Ledger / NAV settlement.** No posting from scoring helpers. `cullValueCents` (`livestock-breeding.ts:87-107`) applies `0.6 + (condition-1)/4*0.4`; terminal herd NAV rescales by surviving head/health/condition through `engine/zone-observability.ts#livestockNavValueCents` (documented, `lat.md/scoring.md`). `cull_livestock` passes persisted `herd.conditionScore ?? conditionScoreFromHealth(...)` (`animal-care.ts:1360-1365`) — BC-03 resolved.
-- **Exact source symbols (source-verified).** `livestock-depth.ts#bodyConditionScore|#bcsTrend|#nextBcsHistory|#feedHazard`; `livestock-reserves.ts#conditionScoreFromHealth|#conditionDrift|#conditionTrendIsFalling`; `livestock-tick-helpers.ts#herdSufficiency`; `livestock-tick.ts#advanceHerdForTick`; `livestock.ts#updateLivestock|#createLivestockSystem`; `livestock-breeding.ts#cullValueCents`; `livestock-sale-gate.ts#procedureAdjustedSaleCents`.
+- **Public surface:** `track_condition` (`M/A/E`) seeds/clears `conditionScoreHistory`; `get_herd_status` returns `bcsTrend`; `get_welfare_report` returns `bcsTrend` for a named herd. Observation `nutrition.conditionScore` reads the persisted value.
+- **Registration and availability:** `animalCareToolEntries` order 91.5 (`available: state.livestock.length > 0`, prerequisite `livestock`); `foundationToolEntries` order 130.
+- **Handler and engine mutation:** `animalCare.ts` handler seeds with persisted `conditionScore` or `conditionScoreFromHealth(healthPct)` (clamped 1..5) and confirms `mode` is `start|stop`. On Night, `livestock-tick.ts#advanceHerdForTick` computes `conditionScore` in `herdSufficiency` and passes it to `nextBcsHistory({history, conditionScore, head, night})`.
+- **Night caller:** `createLivestockSystem` in `livestock.ts` → `advanceHerdForTick` → `nextBcsHistory`; `conditionDrift` runs inside `updateLivestock` on every tick (night-gated rates via `stressLoad`).
+- **Persisted state and invariants:** `HerdState.conditionScore` (1..5) and `conditionScoreHistory` (`readonly number[]`, ≤ 14) are validated by `invariants-livestock.ts#assertLivestock`.
+- **Observation/alert:** `reserveAlerts` adds `reserve:condition:<herd>` when `conditionTrendIsFalling` (slope < −0.05) with `enablingTool: 'get_herd_status'`; observation nutrition publishes `conditionScore` and `conditionTrendFalling`.
+- **Ledger/NAV settlement:** condition enters `livestockNavValueCents` (condition ratio clamped ≤ 1.2×) and cull value via `defaultCullPriceCentsPerHead(conditionScore)` → `cullValueCents`.
+- **Repeatability and economy:** none of the reads mutate state; the Night append rolls the 14-entry window.
 
-## Which species use which condition authority
+## Species and detail behaviour
 
-| Path | Applies to | Source |
-|---|---|---|
-| `bodyConditionScore(avgWeightKg, capWeightKg)` | Species present in `growthRatioBySpecies` (calibrated growth curves: beef/dairy/feedlot/sheep/swine etc.) | `livestock-tick-helpers.ts:310-316` |
-| `conditionScoreFromHealth(nextHealthPct)` | Species with no growth-ratio entry (e.g. layer/broiler/working dog) | `livestock-tick-helpers.ts:310-313` |
-| Health/danger offset applied to both | All herds with damage or low health | `livestock-tick-helpers.ts:317-329` |
+- **Weight-based condition** (`GROWTH_RATIO` defined): `feedlot`, `swine`, `broiler`, `beef_cow_calf` — `bodyConditionScore(avgWeightKg ?? startWeight, marketWeightKg)`.
+- **Health-derived condition**: `layer`, `dairy_cow`, `sheep`, `guardian_dog` (and any species with no growth ratio) — `conditionScoreFromHealth(nextHealthPct)`, then the health-driven `conditionOffset` (down to −2).
+- **Detail level:** `herd` is the only authority that writes `conditionScore`; `cohort`/`individual` inherit the herd aggregate. Per-animal records do not carry a persisted condition drift (`livestock-detail-tick.ts` reads `bodyConditionScore` only to rank death candidates).
 
-## Notes / limitations
+## Findings referenced
 
-- History is bounded (14) and persisted; the Night append uses the sufficiency-derived score, while the persisted `conditionScore` is the post-drift value from `updateLivestock` (BC-06).
-- A fresh opening herd has no persisted `conditionScore`, so `track_condition mode=start` seeds `[]` (BC-05); the first real score arrives at the first Night.
-- This stage is source-verified, not runtime-probed.
+- F-07 (Medium) — growth-species condition is a weight-progress proxy; `bcsTrend` conflates growth with condition.
+- F-08 (Low) — `nextBcsHistory` appends the pre-drift `herdSufficiency` score while state persists the post-drift score (F-06).
+

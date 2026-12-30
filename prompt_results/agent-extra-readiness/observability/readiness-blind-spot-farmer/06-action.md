@@ -1,74 +1,82 @@
-# Stage 6 - Action
+# 06 — Action: can the named tool resolve the due chore?
 
-**Question:** can the named tool actually resolve the due chore and settle it in
-state?
+**Verdict: the tool works, but the readiness vocabulary does not reach it.**
 
-**Verdict: MOSTLY.** The underlying chores settle real state, but the ids the
-readiness row publishes are not the ids the tool accepts, and two care
-authorities account differently (H1, M1, M5, M6).
+## Contract
 
-## Design-doc expectations
+- `lat.md/community-welfare.md#Animal care` — `CARE_TASKS` / `CARE_TASK_SPECS` define the accepted
+  chore names and their hours/cost/health outcomes.
+- `lat.md/tools.md#Tool registry` — every agent mutation goes through the dispatcher and the
+  registry handler; a rejecting handler returns a closed-schema `VALIDATION_ERROR`.
 
-- `lat.md/community-welfare.md#Animal care`: care tasks are recorded, aged and
-  checked; `CARE_TASK_SPECS` publishes hours, cash cost and health delta.
-- `lat.md/livestock-systems.md#Routine procedures`: `manage_livestock`'s action
-  table dispatches routine procedures including `pen_cleaning`.
-- `lat.md/scheduler.md` (Work orders): "Routine care actions remain immediate
-  but increment a per-herd phase chore counter up to `HERD_CHORE_PHASE_CAP`".
+## Handler contract
 
-## Evidence
+`src/farmbench/tools/registry/animal-care.ts`:
 
-`husbandry_task` handler: `src/farmbench/tools/registry/animal-care.ts:360-880`.
-It validates `isCareTask` (396-404), gates water (405-443), operator (444-495)
-and crew hours (496-535), pays `CARE_TASK_SPECS.costCents`
-(care.ts:54-162) plus bound wages (536-560), calls
-`care.ts#recordCareTask` (515-592) and `care.ts#creditCareReserves` (615-703),
-and returns the post-action `careStatus` (860-870).
+- `husbandry_task` entry L370. `task` is accepted from `task`/`action`/`type` (L398).
+- L403: `if (!isCareTask(rawTask)) return VALIDATION_ERROR` — only ids in `CARE_TASKS`
+  (`src/farmbench/engine/care.ts:18`) pass.
+- `CARE_TASKS`: `feed, water, bedding, clean, pen_cleaning, vaccinate, deworm, foot_trim, shear,
+  inspect, vet, dispose, milking, tank_check, breeding, pond`.
+- `careStatus` reasons: `feed, water, bedding, pen_cleaning_due, vet, inspection,
+  feed_reserve_empty, water_reserve_empty` (`care.ts:409-436`).
+- Intersection that works verbatim: `feed`, `water`, `bedding`, `vet`.
+- Divergent: `pen_cleaning_due` → `pen_cleaning`; `inspection` → `inspect`;
+  `feed_reserve_empty` → `feed`; `water_reserve_empty` → `water`.
 
-Per published reason:
+Nothing in the codebase publishes that mapping. `rg -n "pen_cleaning_due|feed_reserve_empty|water_reserve_empty" src/` finds only `care.ts` and the game UI label map
+(`src/_astro/src/components/game/animals-desk.tsx:3389-3393`); there is no engine or registry resolver.
 
-| Readiness reason | Accepted task | Settles? | Notes |
-|---|---|---|---|
-| `feed` | `feed` | yes | stamps last-fed, credits one day of feed from a kg ration lot |
-| `water` | `water` | yes | stamps last water check, credits one day of water; needs working `water_system` |
-| `bedding` | `bedding` | yes | stamps last bedding; also clears `pen_cleaning_due` |
-| `pen_cleaning_due` | **not an id**; `pen_cleaning`/`clean`/`bedding` work | yes if translated | `pen_cleaning` is accepted (routine-husbandry.ts:364-365) but omitted from the description |
-| `vet` | `vet` | yes | health +5, costs 15,000 |
-| `inspection` | **not an id**; `inspect` works | yes if translated | stamps last inspection |
-| `feed_reserve_empty` | **not an id**; `feed` works | yes if ration lot covers the day | silent no-op credit when the lot is short (M5) |
-| `water_reserve_empty` | **not an id**; `water` works | yes | |
+## Runtime probe (`probes/probe-03-reason-to-task.seed1.out`)
 
-Additional action paths: `manage_livestock action=feed|water` (opening script
-uses this, scripted-day-loop.ts:34-56, 149-160), `manage_livestock
-action=pen_cleaning` (registry-livestock.ts:3628, routine-husbandry.ts:364-365),
-and `manage_workforce action=roster|run_round` for standing duties
-(workforce.ts:97-101, 527-585).
+Crafted multi-debt herd; the probe reads `readiness.herdCare[0].due` and feeds every reason back as `task`:
 
-## What works
+| `task` argument | Result |
+|---|---|
+| `feed` | `OK` |
+| `water` | `OK` |
+| `bedding` | `OK` |
+| `pen_cleaning_due` | `VALIDATION_ERROR` (`data: {task: "pen_cleaning_due"}`) |
+| `inspection` | `VALIDATION_ERROR` (`data: {task: "inspection"}`) |
 
-- Chores are real mutations: the care ledger, health delta, reserves, wages,
-  ledger postings and disposal/deadstock clearance all settle.
-- Idempotency is enforced (`careTaskClaimedThisTick`, care.ts:478-490; the
-  handler checks before paying at 536-547).
-- A successful call returns the updated `careStatus`, so the agent can see the
-  reason clear.
+Then the human-guessed mapping (`pen_cleaning`, `inspect`) succeeds:
 
-## What is broken or missing
+| `task` | Result |
+|---|---|
+| `feed` | `OK` |
+| `water` | `OK` |
+| `bedding` | `OK` |
+| `pen_cleaning` | `OK` |
+| `inspect` | `OK` |
 
-- Four reason ids are rejected with `VALIDATION_ERROR` (H1). `manage_workforce
-  roster` rejects them too.
-- `pen_cleaning` (the natural fix for `pen_cleaning_due`) is absent from the
-  tool description and there is no task enum (M1).
-- `husbandry_task` can return `OK` while `feed_reserve_empty` persists because
-  `creditCareReserves` silently no-ops on a short lot (care.ts:653-666, M5).
-- `husbandry_task` does not charge the per-herd phase chore overtime that
-  `manage_livestock` direct actions charge (`recordDirectHerdChore`,
-  registry-livestock.ts:355-365; herd-work.ts:143-190), and it does not clear a
-  matching standing duty (`runDutyRound`, workforce.ts:527-585) (M6).
+The probe also shows the handlers otherwise settle: `OK` responses carry the new `care` block, and
+the response `data` includes `costCents`, `hours`, `healthDelta`, `care` (see `probe-03` for the
+`feed` response: `lastFedDays: 0`, penalty recalculated from 2.25 → 1.25).
 
-## Fix
+## Handler-local blockers (these do name an alternative)
 
-Map reasons to tasks at the source (H1), publish the full task enum (M1),
-pre-check the reserve lot or return a partial-credit result (M5), and route
-both direct-care tools through one engine entry point that owns chore capacity
-and duty completion (M6).
+- operator unavailable / under-skilled → `PRECONDITION_FAILED`, `enablingTool: "hire_worker"`
+  (`animal-care.ts:475`);
+- no crew hours left → `PRECONDITION_FAILED`, `enablingTool: "assign_task"` (`:525-528`);
+- insufficient cash → `INSUFFICIENT_FUNDS`, `enablingTool: "borrow_operating_line"` (`:564`);
+- missing `water_system` / failed water system → `PREREQUISITE`, `enablingTool:
+  "repair_infrastructure_asset"` (`:440-445`);
+- `feed` credit with no ration lot → `PREREQUISITE`, `enablingTool: "order_input"` (`:582-587`);
+- duplicate same-tick task → `PRECONDITION_FAILED`, `reason: "care task already recorded for this
+  tick"` (`:548`).
+
+Those are good, but they are only discoverable after a failed call (see `04-alternative-paths.md`).
+
+## `husbandry_task` description/schema gap
+
+`exportToolSchemas()` exposes `task` as `{"type":"string"}` (verified via a one-off runtime read in
+this environment). The tool description lists only
+"feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose" — omitting
+`pen_cleaning`, `milking`, `tank_check`, `breeding` and `pond`. A native tool-caller cannot discover
+the accepted vocabulary from the schema.
+
+## Findings
+
+- **F1 (High)** — readiness reason codes are rejected as `task` ids.
+- **F8 (Low)** — the tool's `task` schema is an unenumerated string and its prose description omits
+  five real `CARE_TASKS`.

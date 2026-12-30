@@ -1,75 +1,44 @@
-# Stage 4 - Completeness check
+# 04 — Completeness check
 
-**Question:** does `validityEvidenceComplete` require both all mandatory sections and all
-passing?
+Does `validityEvidenceComplete` require both all mandatory sections and all passing?
 
-## What the docs promise
+## Implementation (`source-verified`)
 
-`lat.md/validity-evidence.md` § *Automated evidence assembly*: "validityEvidenceComplete
-therefore requires a publishable report with every mandatory gate id present by default;
-an explicit `requireAllGates: false` restores the legacy nine-result check".
-`lat.md/validity.md` § *Default and strict publication profiles*: the default profile
-requires `report.publishable`, satisfied verifiers and complete evidence; strict
-additionally requires V1-V13 among the passing gates.
+`src/farmbench/validity/evidence.ts#validityEvidenceComplete` (line 430):
 
-## What the code actually does
+```ts
+const report = validityReleaseReport(evidence, verifiers);
+if (!report.publishable) return false;
+if (!requireAllGates) return report.results.length >= 9;
+return missingMandatoryGateIds(presentGateIds(evidence)).length === 0;
+```
 
-`src/farmbench/validity/evidence.ts#validityEvidenceComplete` (evidence.ts:417-426):
+- `validityReleaseReport` (`src/farmbench/validity/gates.ts:702`) sets `publishable` only when `results.every(pass)` **and** `isStrictReleaseProfile(passedIds)` — i.e. all 13 gate ids V1–V13 must be present and passing.
+- `presentGateIds` (line 410) maps sections to ids and filters `STRICT_RELEASE_GATE_IDS`. `missingMandatoryGateIds` (line 538) filters `MANDATORY_GATE_IDS` (V1–V9 + V13, line 378).
+- Therefore `validityEvidenceComplete` is strictly stronger than "mandatory present": it requires all 13, including conditional V10–V12, to pass.
 
-1. `report = validityReleaseReport(evidence, verifiers)`; false unless `publishable`.
-2. `requireAllGates` default true: `missingMandatoryGateIds(presentGateIds(evidence))`
-   must be empty. `presentGateIds` (evidence.ts:397-414) checks section presence for
-   V1-V13, with `nightly` mapped to V11 and `disclosure` to V12.
-3. `requireAllGates: false`: returns `report.results.length >= 9`.
+## Live callers (`source-verified`)
 
-`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (publish-gate.ts:63-149)
-is the only production caller: `evidenceComplete = validityEvidenceComplete(evidence,
-verifiers)` (line 93), `strictGatesSatisfied = isStrictReleaseProfile(passing ids)`
-(lines 94-96), and `allowed = report.publishable && verifiersSatisfied && evidenceComplete
-&& !strictProfileFailed` (lines 98-102).
+- `validityEvidenceComplete` is called by exactly one production site: `src/farmbench/validity/publish-gate.ts:130`, with the verifiers from `createProductionVerifiers`. It feeds `allowed` (line 198) and the `evidenceComplete` field.
+- `scripts/validity-gates.ts#runCollection` does **not** call it. It re-derives `publishable` itself (`scripts/validity-gates.ts:707-712`): `report.publishable && verifiersSatisfied && performanceParity.pass && performance.pass`. The two paths can drift (e.g. performance parity blocks collection but is not a publication-gate condition).
+- `missingMandatoryGateIds` is also used by `src/_elysia/app/src/validity-summary.ts#buildEvidenceCompleteness` for the dashboard checklist.
 
-## Live-caller chain
+## Probes (`runtime-probed`)
 
-`src/farmbench/cli.ts#runCli` validity/publish route (cli.ts:275-314) →
-`evaluatePublicationGate(args, environment, profile)` → `validityEvidenceComplete` →
-`validityReleaseReport` → `evaluateValidityGates`. The public facet re-exports
-`validityEvidenceComplete` (`public/ops-validity.ts:48-55`).
+```
+partial evidence (v2 only):            validityEvidenceComplete = false
+automated evidence, no verifiers:      false
+automated evidence, real verifiers:    false (missing V1–V5/V8/V13/V11)
+near-complete (all gates except V12):  publishable=false, validityEvidenceComplete=false
+```
 
-## What works
+## Gaps
 
-- Default mode does exactly what the docs say: publishable report plus every mandatory id
-  present. Because `evaluateValidityGates` emits V13 even when absent, the presence check
-  is what catches a V13 that passed only through the executed-coverage verifier while its
-  evidence section is missing (gates.ts:501-507, 1098-1129).
-- Strict mode is applied by `evaluatePublicationGate` when the CLI passes `strict`
-  (which is the default: `requestedProfile === 'default' ? 'default' : 'strict'`,
-  cli.ts:277-280).
+1. **The documented legacy branch is dead.** `lat.md/validity-evidence.md` says `requireAllGates: false` restores the legacy nine-result check. Because the function returns early on `!report.publishable` (which already requires the strict 13-gate profile), the `requireAllGates === false` branch can never change a result. Probe: `validityEvidenceComplete(partial, { requireAllGates: false }) === false`.
+2. **Two policy implementations.** `runCollection` computes its own `publishable` (adding performance parity/suite and `verifiersSatisfied`), while `evaluatePublicationGate` uses `validityEvidenceComplete`. The collection verdict can be red for a reason the publication gate does not encode and vice versa.
+3. **No agent surface calls it.** The only in-season view is `get_validity_status`, which does not report completeness.
 
-## What is broken or missing for an AI agent
+## Status
 
-- **H1 (High):** the collection path does not use this policy. `runCollection` computes
-  `publishable = report.publishable && verifiersSatisfied && performanceParity.pass`
-  (validity-gates.ts:686-687) and never calls `validityEvidenceComplete` or
-  `isStrictReleaseProfile`. Two implementations of one policy can disagree; the release
-  record trusts the collection one (release.ts:304-313).
-- **M4 (Medium):** `requireAllGates: false` is vacuous - `evaluateValidityGates` always
-  returns at least ten results (V1-V9 + V13), so the branch is just `report.publishable`
-  and can report complete with `evidence.v13` absent.
-- **M7 (Medium):** `evaluatePublicationGate` always injects `v10` before checking
-  completeness (publish-gate.ts:172-183), so the documented conditional V10 is de facto
-  mandatory even in the default profile; without `--board` the V10 verifier returns null
-  and V10 fails (gates.ts:625-641).
-- **L1 (Low):** the mandatory set itself is private in `gates.ts` (325-336) and only
-  recoverable through `missingMandatoryGateIds([])`.
-
-## Fixes
-
-- Make `runCollection` call the same completeness function (and profile check) as the
-  publication gate, and use its verdict for `publishable` (H1).
-- Remove or rename the legacy mode (M4).
-- Inject V10 only when ranking evidence is supplied, and keep strict requiring it (M7).
-
-## Verdict
-
-Default and strict completeness work inside the publication gate. The collection path uses
-a parallel policy, and the legacy switch is a public trap.
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: fail-closed and correct in direction; the legacy option is dead and the two paths implement one policy twice.

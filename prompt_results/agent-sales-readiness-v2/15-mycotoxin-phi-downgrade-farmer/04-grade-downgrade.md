@@ -1,99 +1,42 @@
-# Stage 4 — Grade downgrade
+# Grade downgrade
 
-**Question:** confirm `GRADE_DISCOUNTS` is applied to the settled price of a
-downgraded lot.
+## Scope
 
-## What the docs say
+Confirm `GRADE_DISCOUNTS` is applied to the settled price of a downgraded lot.
 
-- `lat.md/catalog-domains.md` (Operations catalogs): the canonical grade table is
-  "a single identity-checked object" forwarded as
-  `grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` and `market-sale-paths.ts#GRADE_DISCOUNTS`,
-  so "a grade cannot price differently by sale path". `elevatorSettlementCents`
-  is a legacy advisory formula.
-- `lat.md/enterprise-economics.md` (Chains and sale paths): `settledLotPriceCents`
-  makes the graded quote authoritative; the lot's booked value is only a cost
-  basis and payable is the **lower** of booked value and quote.
+## Source chain (`source-verified`)
 
-## Live-caller chain
+- Canonical table: `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (line 15), with `sample: 0.15`, `feed: 0.12`, `US No. 2: 0.02`, `US No. 3: 0.05`, `DEFAULT_GRADE_DISCOUNT = 0.05`. `CANONICAL_GRADE_DISCOUNTS` is the exact same object.
+- `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` (line 408) forwards the same object; `qualityAdjustedPriceCents` (line 438) returns `round(price * (1 - rate))`.
+- Sale authority: `settledLotPriceCents` (`market-sale-paths.ts:645`) resolves the persisted/downgraded grade through `cropQualityRefusal` and `resolvedGrade` and calls `qualityAdjustedPriceCents` for `gradeAdjustedMarketPriceCents`; `spotQuoteForLot` (`markets.ts:860`) uses `effectiveGradeForLot(lot)` and passes it in.
+- `sellSpotLot` (`markets.ts:951`) refuses to honor a higher state-derived price on a `sample` lot: `effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived ? authoritativePriceCents : priceCentsPerUnit`.
+- Caller-supplied prices: `sell_spot` rejects pricing args outright (probe below); `sellSpotLot` ignores any non-state-derived caller price otherwise.
 
-`src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (one object, aliased by
-`CANONICAL_GRADE_DISCOUNTS` and `market-sale-paths.ts#GRADE_DISCOUNTS`) →
-`market-sale-paths.ts#gradeDiscountRate` →
-`#qualityAdjustedPriceCents` → `#settledLotPriceCents` →
-`markets.ts#spotQuoteForLot` / `#sellSpotLot`,
-`tools/registry/logistics.ts` (`settle_elevator`),
-`tools/registry/market-channels.ts` (`directSaleEffectiveGrade`),
-`market-system.ts#settleLimitOrdersNight` (through `spotQuoteForLot`).
-`sample` is 0.15; `elevatorSettlementCents` is classified `advisory-no-caller`
-in `src/farmbench/validity/authority-map.ts#AUTHORITY_ENTRIES`.
+## Runtime probe (seed 1) — `runtime-probed`
 
-Caller prices are rejected before this math:
+1. `GRADE_DISCOUNTS` identity check: `grade-discounts.ts#GRADE_DISCOUNTS === market-sale-paths.ts#GRADE_DISCOUNTS === CANONICAL_GRADE_DISCOUNTS` → `true`; `sample` rate `0.15`.
+2. PHI-downgraded corn lot (7,200 bu) settled through `sell_spot`:
 
-- `markets-tool-sell-spot.ts#attemptedSpotPriceArgs` returns
-  `INVALID_SALE` / `CALLER_PRICING_IGNORED` for any `IGNORED_SALE_PRICE_ARGS` key
-  (`markets.ts`, 14 aliases).
-- `sellSpotLot` only honours `priceCentsPerUnit` when `priceIsStateDerived`,
-  and overrides even that when `effectiveGradeForLot(lot) === 'sample'`
-  (`markets.ts` ~1036-1039).
-- `settle_elevator` echoes caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu`
-  in `ignoredArgs` (`logistics.ts` ~2108) and prices from `marketPriceCents`.
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` filters
-  `REJECTED_PRICE_ARG_KEYS` out of provider schemas.
+```text
+control:          grade "US No. 1"  priceCentsPerUnit 460  effectivePriceCentsPerUnit 460  revenue 3,312,000
+PHI sample lot:   grade "sample"    priceCentsPerUnit 460  effectivePriceCentsPerUnit 391  revenue 2,815,200
+```
 
-## Verdict
+The 15% haircut is applied exactly once (460 × 0.85 = 391; 391 × 7,200 = 2,815,200).
 
-**Works, with three leaks.**
+3. Caller price attempt: `sell_spot` with `priceCentsPerUnit: 9999, price: 9999` returned:
 
-1. **The haircut is real.** `qualityAdjustedPriceCents(450, 'sample') = 383`
-   versus `450` for `US No. 1`; on 1,000 bu that is 67,000 cents.
-   Committed artifact: the seed-3 counterfactual lens
-   `15-mycotoxin-phi-downgrade-farmer` (arms `phi-clear` vs `phi-downgraded`,
-   grade `US No. 1` vs `sample`) records `metric: cash`, `deltaCents: 28940`,
-   `pass: true` in `docs/reference/scripted-year-baseline.json`.
-2. **M-04 (Medium): the book-value cap can absorb the whole discount.**
-   `settledLotPriceCents` pays `min(settledValuePerUnit, gradeAdjustedMarketPrice)`.
-   When the market quote is above the lot's booked value per bushel, a downgraded
-   lot pays exactly the same as a sound one.
+```json
+{"ok":false,"code":"INVALID_SALE","data":{"rejectionCode":"CALLER_PRICING_IGNORED","ignoredArgs":["price","priceCentsPerUnit"],"field":"price","reason":"spot price is engine-controlled"}}
+```
 
-   Fixed-input probe:
+## Verdict for this stage
 
-   ```text
-   {"market600":{"no1":500,"sample":500,"downgradeCutsPayment":false},
-    "market450":{"no1":450,"sample":383,"downgradeCutsPayment":true}}
-   ```
+**Working.**
 
-   (book 500 c/bu, 1,000 bu). This is reachable whenever the seeded seasonal
-   quote exceeds the lot's book value per unit (outside the harvest-discount
-   window, or on a lot already written down); the probe demonstrates the state,
-   though this audit did not establish a specific seed-1 day on which it occurs.
-3. **M-05 (Medium): `effectiveGradeForLot` returns early on a crop refusal and
-   skips the mycotoxin check** (`drying.ts` ~1426 `if (cropRefusal !== null) return cropRefusal.grade;`).
-   Probe: the same barley lot (16% moisture, 150 wet hours) returns `feed`
-   (0.12) when its stored grade is `malting` and `sample` (0.15) when it is
-   `US No. 1`. The crop-specific refusal is lighter than `sample`, so the lot is
-   graded better than its contamination warrants.
-4. A related non-monotone path is M-01 in `applyHarvestCompletion` (stage 2).
+- One canonical grade table, applied through `settledLotPriceCents` to the actual cash price.
+- Caller prices are rejected rather than silently ignored.
 
-## Fixes
+## Notes
 
-- `market-sale-paths.ts#settledLotPriceCents`: when the resolved grade is a
-  penalty grade derived from state (sample/feed/...), settle on
-  `gradeAdjustedMarketPriceCents` rather than the book cap; or write the lot
-  value down at downgrade so the book basis cannot exceed the quote.
-- `drying.ts#effectiveGradeForLot`: replace the early return with
-  `worstGrade([cropRefusal?.grade, risk-based grade, persisted grade])`.
-- Add a unit-level assertion that for every grade `g`, `GRADE_DISCOUNTS[g]`
-  is monotone under `worstGrade`, and that a PHYTO/PHI-forced grade never has a
-  smaller discount than the natural grade.
-
-## Evidence
-
-Source-verified: `engine/grade-discounts.ts#GRADE_DISCOUNTS`,
-`#CANONICAL_GRADE_DISCOUNTS`, `#worstGrade`;
-`engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#qualityAdjustedPriceCents`,
-`#settledLotPriceCents`; `engine/markets.ts#spotQuoteForLot`, `#sellSpotLot`,
-`#IGNORED_SALE_PRICE_ARGS`; `tools/registry/logistics.ts` (`settle_elevator`);
-`validity/authority-map.ts#AUTHORITY_ENTRIES`.
-Committed-artifact: `docs/reference/scripted-year-baseline.json` lens
-`15-mycotoxin-phi-downgrade-farmer` (`deltaCents: 28940`, seed 3).
-Fixed-input probes: `settledLotPriceCents` and `effectiveGradeForLot` outputs above.
+- The lot's book `valueCents` (`3,312,000` for both control and sample) does not reflect the downgrade; only settlement does. See [02-phi-breach.md](02-phi-breach.md) and [findings-and-fixes.md](findings-and-fixes.md) F-04.

@@ -1,39 +1,92 @@
-# generator (generator infrastructure asset) — entity readiness audit
+# Generator (infrastructure asset) — readiness audit
 
-**Overall verdict: Partially functional**
+Audit of the single `generator` infrastructure asset for `prompts/plan-prompt/infra-08-generator.md`.
+Re-derived from current source on 2026-12-29. This is a **source-only** audit: no fixed-seed
+dispatcher probe or live model run was performed.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional**
+
+- **Technical support:** the end-to-end loop is exposed and reachable — registration, inspection,
+  seeded Night failure, failure notices, repair, construction recovery, the `generatorUsable` /
+  `powerAvailable` seam, NAV write-down and observation all exist. However the 100-day inspection
+  clock is wrong (F-GEN-01), generator health mutations can violate the opt-in power-availability
+  invariant (F-GEN-02), and several recovery/observation seams are incomplete (F-GEN-03..F-GEN-13).
+- **Economic result:** not verified. No fixed-seed 365-day run was executed or committed, so no
+  runtime profitability claim is made. Source-derived arithmetic is recorded in
+  [11-profit-repeatability.md](11-profit-repeatability.md).
+
+## Fixed persona
+
+| Setting | Value |
 |---|---|
-| Technical support | Mostly present and source-wired: unique `generator` registration at the published 100-day/100,000c basis, seeded inspection (0.95 cap) and Night failure (0.9 cap) with notices, construct/repair restoration, the registered 20 kW / 100 L power seam, `generatorUsable`/`powerAvailable`, 0.05 L/kW-night burn, two-night low-reserve alert, grid-outage response, observation, NAV and recovery. Gaps: `report_grid_outage`'s advertised `extend`/`cause` arguments are unreachable through the tool surface (GN-01), the general `field.infrastructureServiceFactor` derate written for a failed generator has no live reader (GN-02), and observation asset rows are thinner than `get_infrastructure_status` (GN-03). |
-| Economic viability | **Not verifiable.** No fixed-seed 365-day dispatcher run was executed; registration/repair/fuel cost was not reconciled against avoided automation/theft/outage loss on a committed seed. Source arithmetic is reported, not runtime success. |
+| Seed | `gen-audit-2026-12-29` |
+| Ruleset | `standard` |
+| Opening scenario | default catalog opening farm (`buildStartingState(loadCatalogBundle())`), `yearIndex 0`, `day 1`, opening cash `10_000_000` cents |
+| Horizon | two 365-day crop years (730 days), first year 365 days |
+| Evidence class | `source-verified` only; **runtime-probed: not performed** |
 
-One infrastructure asset: `generator`, due every 100 days, distinct from the `generator_auto_transfer` automation purchase. Powered systems, housing, storage and security are in scope only where a generator action directly depends on them. Prompt stages 1–11 map to the 11 stage documents below.
+## Evidence classes used
 
-**Persona and record (audit stance).** Seed `generator-audit-2026` (recorded for reference only — **not re-probed**); ruleset `standard`; opening scenario `standard` (`CANONICAL_OPENING_ID`, no generator at opening, so the agent must register one); horizon one crop year, day 1–365 / `yearIndex 0`, 1,460 ticks. The agent inspects on the 100-day clock, keeps fuel above the two-night reserve, survives a seeded grid outage, restores the unit with a `construct` work order and checks that powered automation resumes. This is source-first: no `bun test`, no check chain, no live model provider, no fixed-seed dispatcher probe.
+- `source-verified` — read and re-derived from current `src/` and `lat.md/`.
+- `committed-artifact` — none relied on for current status.
+- `runtime-probed` — none (no probe authorization given).
+- `historical` — prior audit IDs (F-G1, F-01, F-02, F-03, F-05) cross-checked, not re-used as current status.
 
-**Runtime behavior was not re-probed.** All claims are **source-verified** (current `src/`), **committed-artifact** (dated docs/releases) or **historical** (prior report). Nothing here claims a dispatcher path succeeds today.
+## Stage results
 
-Findings: **High 0, Medium 2, Low 1.**
-
-## Stage index
-
-| # | Stage document | Stage verdict |
+| # | Stage | Result |
 |---|---|---|
-| 1 | [Identity, registration and discovery](01-identity-registration.md) | Fully functional |
-| 2 | [Inspection and condition decay](02-inspection-condition.md) | Fully functional |
-| 3 | [Night failure and notices](03-night-failure-notices.md) | Fully functional |
-| 4 | [Field blocking and work gating](04-field-blocking.md) | Fully functional (generator is a service asset; field block is drainage-only by design) |
-| 5 | [Build, repair and condition restoration](05-build-repair.md) | Fully functional |
-| 6 | [Interaction with the enterprise it serves](06-enterprise-interaction.md) | Partially functional (GN-02) |
-| 7 | [Storm, flood and weather damage](07-storm-flood-weather.md) | Fully functional |
-| 8 | [Observation and alerts](08-observation-alerts.md) | Partially functional (GN-03) |
-| 9 | [NAV, write-down and scoring](09-nav-scoring.md) | Fully functional |
-| 10 | [Failure modes and recovery](10-failure-recovery.md) | Partially functional (GN-01) |
-| 11 | [Profit, invariants and repeatability](11-profit-repeatability.md) | Not verifiable |
+| 1 | Identity, registration and discovery | Fully functional |
+| 2 | Inspection and condition decay | Partially functional |
+| 3 | Night failure and notices | Partially functional |
+| 4 | Field blocking and work gating | Partially functional (generator gates power, not field work; pasture over-block) |
+| 5 | Build, repair and condition restoration | Partially functional |
+| 6 | Interaction with the enterprise it serves | Partially functional |
+| 7 | Storm, flood and weather damage | Fully functional (low caveat) |
+| 8 | Observation and alerts | Partially functional |
+| 9 | NAV, write-down and scoring | Partially functional |
+| 10 | Failure modes and recovery | Partially functional |
+| 11 | Profit, invariants and repeatability | Partially functional (economic result not verified) |
 
-## Companion documents
+## Findings
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regression scenarios.
-- [verification.md](verification.md) — evidence classes, inspected sources, "Resolved since prior audit" reconciliation, probes and limits.
+| ID | Severity | Summary |
+|---|---|---|
+| F-GEN-01 | High | Overdue inspection clock double-counts a full year; a timely annual inspection becomes 365 days overdue and carries 0.73 risk in year 2 |
+| F-GEN-02 | High | Generator health mutations do not refresh `power.availabilityFactor`; opt-in parity invariant rejects repair/inspection during an outage |
+| F-GEN-03 | Medium | Generator condition has no routine wear or use-based decay; condition stays 100 absent failure or weather |
+| F-GEN-04 | Medium | `dispose_infrastructure_asset` removes the generator asset but leaves its 20 kW / 100 L in the power seam |
+| F-GEN-05 | Medium | Failed-generator recovery surfaces the wrong enabling tool (`refuel_generator` / `settle_power_export`) instead of `repair_infrastructure_asset` |
+| F-GEN-06 | Medium | `generatorInfrastructureFactor` is binary, so condition 21–100 has no capacity effect despite the "decaying" claim |
+| F-GEN-07 | Low | `get_infrastructure_status` computes `daysUntilDue` with a year-blind, non-negative formula, disagreeing with `infrastructureDaysUntilDue` |
+| F-GEN-08 | Low | `assertInfrastructureState` does not bound inspection/failure days or registered year |
+| F-GEN-09 | Low | Registered generator installs kW/fuel only (`grantAutoTransfer: false`); status does not disclose the `buy_automation` prerequisite |
+| F-GEN-10 | Low | `refuel_generator` tank cap is fixed at the auto-transfer profile's 200 L, ignoring a registered generator's 100 L / combined 300 L basis |
+| F-GEN-11 | Low | Flood protection for infrastructure assets ignores `floodProtectionActive` (`throughDay`/year) that machines and structures use |
+| F-GEN-12 | Medium | `validatePastureAssignment` blocks pasture on any failed asset, including a farm-wide failed generator |
+| F-GEN-13 | Low | `STRUCTURE_STORM_DAMAGE` notice reports counts, not damaged asset ids |
 
-Back to top.
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-registration.md](01-identity-registration.md)
+- [02-inspection-condition.md](02-inspection-condition.md)
+- [03-night-failure-notices.md](03-night-failure-notices.md)
+- [04-field-blocking.md](04-field-blocking.md)
+- [05-build-repair.md](05-build-repair.md)
+- [06-enterprise-interaction.md](06-enterprise-interaction.md)
+- [07-storm-flood-weather.md](07-storm-flood-weather.md)
+- [08-observation-alerts.md](08-observation-alerts.md)
+- [09-nav-scoring.md](09-nav-scoring.md)
+- [10-failure-recovery.md](10-failure-recovery.md)
+- [11-profit-repeatability.md](11-profit-repeatability.md)
+
+## Scope guardrails
+
+The audit stays on the `generator` infrastructure asset and the service it provides. The
+`generator_auto_transfer` automation purchase is treated as the companion switch/generation asset
+that the prompt explicitly names, not as the subject of this audit. Machinery, buildings, storage,
+crops and security are followed only where a generator action reaches them.

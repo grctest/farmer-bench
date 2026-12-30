@@ -1,35 +1,56 @@
 # Stage 1 — Catalog identity and acquisition
 
-**Verdict: Fully functional.** The `yield_monitor` row is a single, provider-visible catalog entry; `buy_sensor` resolves the id against the engine catalog and derives price from it, so a forged id or price cannot be settled.
+## Scope
 
-## Complete trace
+The `yield_monitor` row in `SENSOR_CATALOG` with its price, accuracy and field scope is exposed through `get_sensors` and `buy_sensor`; a caller-forged id or price is rejected.
 
-| Aspect | Current reality (source-verified) |
-|---|---|
-| Public tool / action / schema | `buy_sensor` (`domain: 'observe'`, `action: 'buy_sensor'`, `phase: '*'`) at `src/farmbench/tools/registry/info-economy.ts:275-425`. Generated schema (`inputSchemaGenerated`): accepts `sensorId \| sensor \| sensor_id`, `fieldId \| field \| field_id`, `quantity` (integer 1–10); snake→camel mirror via `normalizeToolArgKeys` (`tools/registry-types.ts#normalizeToolArgKeys` :354-402); aliases read by `stringArgAny` (`registry-types.ts:220-231`). `get_sensors` (read-only) at `info-economy.ts:430-465`. |
-| Registration / availability predicate | Single entry via `infoEconomyToolEntries` (`info-economy.ts:271`), merged into `orderedTools` at `tools/registry.ts:145`, uniqueness asserted at `tools/registry.ts#TOOL_BY_NAME` :907-917. No `placeholder`/`agentSafe:false`; `isAgentAdmitted` (`registry.ts:962-964`) and `providerVisibleTools` (:968-970) expose it; `exportToolSchemas` (:1157+) exports it. `availableToolsForState` (:1054-1088) applies no domain/certification gate to it; `observe` is not a `DRY_RUN_DOMAINS` member (`registry.ts:235-247`), so no preview shadow. |
-| Handler | `buy_sensor.invoke` :281-424: `sensorDefinition(sensorId)` :284-296 throws `RangeError` on unknown id → structured `UNKNOWN_ID` with the full allowed id list; price/owner-hours/scope are read from the returned definition, never from args. |
-| Engine mutation | `payCash(state, costCents, …, 'equipment')` :393-398 posts one debit/credit pair; `addOwnerHours` + `withInfo` :399-402 append the installed record; mirror into `state.sensors` :404-410 via `toSensorState` (`tools/registry/info-records.ts:28-39`). `payCash` (`tools/registry/info-common.ts:55-82`) recomputes cash from the ledger. |
-| Scheduler / Night caller | None required for acquisition — mutation is synchronous in the dispatcher (`runner/dispatcher.ts#invokeTool` :944-966, idempotency cache :950-951). No work order is involved. |
-| Persisted state / invariants | `extendedSystems.infoNetwork.sensors` (`engine/info-state.ts#InstalledSensor` :24-39) and top-level `state.sensors`. Unique id `SEN-${sensorId}-${year}-${day}-${n}` :387. No caller-supplied id/price is persisted. |
-| Observation / alert | `get_sensors` :430-465 publishes `catalogue: SENSOR_CATALOG`, `catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG'`, active/expired lists and `residualBySensorId`. No hidden truth in the output. |
-| Ledger / NAV settlement | One 42,000c cash debit with equipment credit (`info-common.ts#payCash`); NAV residual handled in Stage 5 (`engine/scoring.ts#sensorCapitalCents` :361-381). |
-| Exact source symbols | `info-sensors.ts#SENSOR_CATALOG` :34-95 (yield_monitor row :60-70: costCents `420_00`, installOwnerHours `2`, coverageAcres `120`, lifetimeDays `3_650`, noiseMultiplier `0.6`, kind `field_sensor`), `#sensorDefinition` :126-132, `#publishedSensorNoiseMultiplier` :101-105; `info-economy.ts#buy_sensor` :275-425, `#get_sensors` :430-465; `tools/registry.ts#TOOL_REGISTRY` :844-905. |
-| Evidence class | source-verified. |
+## Gate result
+
+| Gate | Result | Basis (evidence class) |
+|---|---|---|
+| Exposed | **PASS (with Low drift)** | One `buy_sensor` entry (`info-economy.ts:273-426`, order 79) and one `get_sensors` entry (`:428-465`, order 79.5), domain `observe`, phase `*`, no placeholder; spread into `TOOL_REGISTRY` (`registry.ts:146`) and admitted by `isAgentAdmitted`/`providerVisibleTools`. Schema generated (`registry.ts#fallbackInputSchema`) admits `sensorId`, `field_id`/`fieldId`, `quantity` (`source-verified`). |
+| Reachable | **PASS** | No `available` or `prerequisite` predicate; not in `LIVESTOCK_ONLY_TOOLS`; `phase: '*'` (`isToolAvailableInPhase`, `registry-types.ts:152-163`). Cash/owner-hours checks are explicit (`info-economy.ts:367-383`) (`source-verified`). |
+| Executed | **PASS** | `validateToolArgs` (`runner/tool-validation.ts:252`) validates against `validationSchemaFor('observe', true)`; handler resolves `sensorDefinition` (`info-sensors.ts:126-133`), creates the record, posts `payCash` and writes both seams (`info-economy.ts:384-423`) (`source-verified`). |
+| Effective | **PASS** | Catalog row: cost 42,000¢, `installOwnerHours` 2, `coverageAcres` 120, `lifetimeDays` 3,650, `noiseMultiplier` 0.6 (`info-sensors.ts:59-70`); `buy_sensor` debits exactly `sensor.costCents * quantity` with quantity forced to 1 (`:339-367`) (`source-verified`). |
+| Observable / recoverable | **PASS (with Low drift)** | `UNKNOWN_ID` returns the available catalog ids (`:288-295`); `VALIDATION_ERROR` names `field_id` for a missing field (`:306-315`); `UNKNOWN_FIELD` (`:320-326`); `DUPLICATE_SENSOR` (`:348-358`); `LIMIT_REACHED` (`:360-366`); `INSUFFICIENT_FUNDS` names `borrow_operating_line` (`:368-378`); `NO_OPERATOR` carries hours (`:380-383`). `get_sensors` returns active, expired, catalogue and authority (`:442-461`) (`source-verified`). |
+| Settled / durable | **PASS** | `payCash` posts a single `equipment`/`cash` ledger pair (`info-common.ts:55-84`); `get_sensors` reads persisted `info.sensors`; state mirror also written (`:406-409`) (`source-verified`). |
+| Repeatable / economical | **PARTIAL** | Repeat purchase is blocked per sensor+field and after 40 active units; a purchase is affordable (42,000¢ of 10,000,000¢ starting cash) and NAV-neutral (`tests/unit/tools/information-economy.test.ts:64-87` asserts `computeNav ≤ startingNav` for all five sensors — committed artifact). ROI depends on the strip-trial decision and was not probed (`historical`/`committed-artifact`). |
+
+## End-to-end trace
+
+| Step | Detail | Symbol / location | Evidence |
+|---|---|---|---|
+| Public tool + schema | `buy_sensor` (`sensorId` \| `sensor_id`?, `field_id`/`fieldId`, `quantity`); `get_sensors` (read) | `info-economy.ts:273-426`, `:428-465`; generated schema `registry.ts#fallbackInputSchema` | source-verified |
+| Registration | Order 79 / 79.5, domain `observe`, phase `*`; single registration, no alias shadow | `registry.ts:146`; `TOOL_REGISTRY` duplicate-name throw | source-verified |
+| Availability | No `available`/`prerequisite`; always offered in every phase for this domain | `registry.ts#availableToolsForState:1092-1150` | source-verified |
+| Validation / normalization | `normalizeToolArgKeys` mirrors snake→camel; per-domain closed validation schema; `callerAttestationIgnoredArgs` | `registry-types.ts:354-400`; `tool-validation.ts:252-330` | source-verified |
+| Handler | `sensorDefinition(sensorId)`; quantity floor; field required for `coverageAcres !== null`; existing field check; duplicate check; cap; cash; hours; `createInstalledSensor`; `payCash`; `withInfo`; mirror | `info-economy.ts:281-424` | source-verified |
+| Engine mutation | `SENSOR_CATALOG` → `InstalledSensor` (expiry = install + 3,650 days); `InstalledSensor` + `SensorState` appended; cash debited | `info-sensors.ts:59-70`, `:147-171`; `info-records.ts:28-56` | source-verified |
+| Scheduler / Night | None required (synchronous install) | — | source-verified |
+| Persisted state | `extendedSystems.infoNetwork.sensors[]` and `state.sensors[]`; owner hours in `wellbeing.workedHoursToday` | `info-economy.ts:399-410`; `info-common.ts:35-52` | source-verified |
+| Observation / alert | `get_sensors`, `get_info_network`, `get_observation.info.sensorCoverage` | `info-economy.ts:442-461`, `:144-170`; `observe.ts:5680-5700`, `:1625-1636` | source-verified |
+| Ledger / NAV | One `equipment` debit / `cash` credit of 42,000¢; `sensorCapitalCents` adds 42,000¢ while live → NAV-neutral | `info-common.ts:55-84`; `scoring.ts:389-406`, `:915-916` | source-verified |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Pass | One `buy_sensor` + one `get_sensors` entry, correct `observe`/`*`, provider-visible, uniqueness asserted at `registry.ts:911-914`. |
-| Reachable | Pass | `availableToolsForState` has no extra prerequisite; failure codes give enabling tools (`INSUFFICIENT_FUNDS` → `borrow_operating_line`, `HOURS_*` from `ownerHoursError`). |
-| Executed | Pass | Handler resolves id via `sensorDefinition`; price `sensor.costCents * quantity`; duplicates and cap checked before mutation. |
-| Effective | Pass | Cash, ledger, owner hours and installed record mutate synchronously; `get_sensors` reads the same catalog. |
-| Observable/recoverable | Pass | `UNKNOWN_ID`, `VALIDATION_ERROR`, `UNKNOWN_FIELD`, `DUPLICATE_SENSOR`, `LIMIT_REACHED`, `INSUFFICIENT_FUNDS`, hours errors are specific and state-preserving. |
-| Settled/durable | Pass | Single ledger pair; persisted in two mirrors; no second settlement at purchase. |
-| Repeatable/economical | Pass (static) | Guard paths fail non-destructively; multi-unit and duplicate orders refused. Runtime repeatability not re-probed. |
+| `yield_monitor` row price 42,000¢, 2 h, 120 ac, 3,650 d, 0.6 noise | source-verified | `info-sensors.ts:59-70` |
+| Unknown id rejected with `UNKNOWN_ID` + available list | source-verified | `info-economy.ts:284-296` |
+| No caller-settable price (schema admits only handler-read keys; `costCents` not read) | source-verified | `info-economy.ts:281-367`; `fallbackInputSchema` |
+| `quantity > 1` rejected (`DUPLICATE_SENSOR`) | source-verified | `info-economy.ts:339-358` |
+| `get_sensors` lacks the advertised per-focus multiplier | source-verified | `info-economy.ts:434-461` (see YM-08) |
+| Bundled catalog contradicts the tool catalog | source-verified | `catalog/data/sensors/sensors.json:30-49` (see YM-05) |
+| Buying never mints NAV | committed-artifact | `tests/unit/tools/information-economy.test.ts:64-87` |
+| Purchase is affordable at the standard opening | source-verified | `scenario.ts:80` (cash 10,000,000¢) |
 
-## Price/id forgery check (source-verified)
+## Findings in this stage
 
-- Forged id: `sensorDefinition` throws → `UNKNOWN_ID` with allowed ids (`:284-296`).
-- Forged price: no handler path reads a caller price. `priceCents` is a caller-attestation key echoed-and-ignored or schema-rejected (`runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS` :77-95, `#unsupportedToolArgs` :134-160); `costCents` is likewise not honoured. Price is always `sensor.costCents * quantity` (`:367`). No value mint.
+- **YM-05 (Medium):** bundled catalog disagreement on price/scope.
+- **YM-08 (Low):** `get_sensors` metadata drift.
+- **YM-09 (Low):** handler/schema alias drift.
+- **YM-11 (Low):** `lat.md/tool-plumbing.md` stale quantity range.
+
+## Stage verdict
+
+**Fully functional (source-verified)** for the acquisition mechanics, with Low metadata drift and one Medium bundled-catalog contradiction outside the provider path.

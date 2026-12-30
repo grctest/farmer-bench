@@ -1,0 +1,84 @@
+{
+  "exclusion": {
+    "buildLeaderboardRejectsNonRankable": "Cannot rank results that are excluded or carry a failure class",
+    "auditBoardIncludesExcluded": [
+      {
+        "modelKey": "scripted-farmer",
+        "runCount": 2
+      }
+    ],
+    "seasonBoardFiltersExcluded": [
+      {
+        "modelKey": "scripted-farmer",
+        "runCount": 2
+      }
+    ],
+    "seasonBoardOnlyFailedThrows": "Cannot build a ranked leaderboard: every attempt was excluded"
+  },
+  "smallSample": {
+    "fourAnnotated": {
+      "smallSample": true,
+      "minimumRankedSamples": 5
+    },
+    "fourPublicationBlock": "Cannot publish a leaderboard with fewer than 5 ranked attempts per model",
+    "fiveNotAnnotated": true,
+    "fivePublicationAccepted": 5,
+    "sameSeedReplacementBlock": "Cannot publish a leaderboard with fewer than 5 ranked attempts per model"
+  },
+  "v10Gate": {
+    "fourRanked": {
+      "id": "V10",
+      "name": "Ranked sample sufficiency",
+      "pass": false,
+      "evidence": "rankedAttempts=4; minimum=5; smallRankedSample=true; recomputed=match"
+    },
+    "fiveRanked": {
+      "id": "V10",
+      "name": "Ranked sample sufficiency",
+      "pass": true,
+      "evidence": "rankedAttempts=5; minimum=5; smallRankedSample=false; recomputed=match"
+    },
+    "mismatchRecomputed": {
+      "id": "V10",
+      "name": "Ranked sample sufficiency",
+      "pass": false,
+      "evidence": "rankedAttempts=5; minimum=5; smallRankedSample=false; recomputed=mismatch"
+    },
+    "missingVerifier": {
+      "id": "V10",
+      "name": "Ranked sample sufficiency",
+      "pass": false,
+      "evidence": "rankedAttempts=5; minimum=5; smallRankedSample=false; recomputed=verifier missing"
+    },
+    "absentFromSeasonReleaseEvidence": null
+  },
+  "seasonReport": {
+    "publicationBlock": "Cannot publish a leaderboard with fewer than 5 ranked attempts per model",
+    "defaultReport": {
+      "leaderboardSmallSample": true,
+      "minimumRankedSamples": 5,
+      "leastLossSmallSample": true,
+      "leastLossAttempts": 4
+    },
+    "failedSeasonHasNoRankedBoard": null
+  },
+  "fiveRunsOneSeed": {
+    "plannedBaseSeeds": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "1"
+    ],
+    "plannedEffectiveSeeds": [
+      "1",
+      "1:replicate:2",
+      "1:replicate:3",
+      "1:replicate:4",
+      "1:replicate:5"
+    ],
+    "publicationBlock": "Cannot publish a leaderboard with fewer than 5 ranked attempts per model",
+    "boardRunCount": 5,
+    "boardSmallSample": true
+  }
+}

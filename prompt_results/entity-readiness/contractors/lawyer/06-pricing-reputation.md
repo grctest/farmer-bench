@@ -1,51 +1,38 @@
-# Stage 6 — Pricing and reputation
+# 06 — Pricing and reputation
 
-**Stage verdict: Pass** for the catalog price, caller non-adjustability, accuracy/bias application, no-conflict posture and single fee debit. Cancellation edge cases are scored under stage 8 (**LAW-14**).
+**Stage result: Fully functional** (source-verified; one low-severity modelling note).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. No runtime probe.
+The 30,000¢ fee is a catalog constant, debited once on a valid request and never caller-adjustable. The accuracy and bias constants shape the reply confidence (a low draw degrades the answer). The `conflict: false` flag is honest: the lawyer has no conflicted-interest path and sells no contract product. Cancellation and failure paths never mint cash.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | The lawyer-specific fee multiplier is 1: only the vet's persisted standing prices its booking | source-verified | consultation.ts:463-474 |
-| 2 | The fee is exactly `SPECIALISTS.lawyer.costCents` = 30,000¢, posted once as `professional_fees` debit / `cash` credit | source-verified | consultation.ts:69-76, 523-539; `ledger.ts:117, 150-266` |
-| 3 | Cash is re-derived from the ledger after the posting, not caller data | source-verified | consultation.ts:540-547; `ledger.ts#accountBalanceCents` :418-435 |
-| 4 | A caller cannot adjust fee, lag, accuracy or bias through the tool: the schema is closed and has no such properties; the handler reads none of them | source-verified | registry/consultation.ts:67-163; consultation.ts:367-586 (no cost/lag/accuracy reads) |
-| 5 | Accuracy and bias are applied to the reply: `skill = accuracy * briefQuality`, `confidence = skill − bias + (draw−0.5)*0.2` | source-verified | consultation.ts:621-631 |
-| 6 | The no-conflict flag is honest at the data level: `conflict:false` for the lawyer, persisted as `conflictOfInterest`, and no `conflictNoted` is written | source-verified | consultation.ts:69-76, 227, 518, 705 |
-| 7 | There is no lawyer counterparty record or lawyer-owned asset that the lawyer could be selling; the flag cannot be contradicted by state | source-verified | `reputation.ts#COUNTERPARTY` :16-40 (no lawyer); no lawyer entity elsewhere |
-| 8 | A refund before arrival posts the exact reverse entry; a forfeiture reclassifies the expense to `losses` without touching cash | source-verified | consultation.ts:1541-1578 |
-| 9 | Both cancel postings are balanced, and a second cancel on the same id cannot refund twice (record removed; `NOT_FOUND`) | source-verified | consultation.ts:1529-1645; ledger.ts:175-191, 438-477 |
-| 10 | The fee is flat regardless of brief quality, verdict or advice value | source-verified | consultation.ts:471-474, 497 |
-| 11 | Booking/reply/cancel do not move lawyer standing because no lawyer counterparty exists (see stage 11) | source-verified | consultation.ts:548-580, 765-786, 1605-1639 (only vet/agronomist/nutritionist) |
+| Fee is 30,000¢ | `SPECIALISTS.lawyer.costCents = 30_000` | source-verified | `src/farmbench/engine/consultation.ts:75` |
+| Fee debits once | one `postLedgerEntry` per booking; no `onceKey` needed because the handler runs once per accepted call | source-verified | `src/farmbench/engine/consultation.ts:559`; `src/farmbench/engine/ledger.ts:150` |
+| Cash unchanged on reject | all validation returns happen before `postLedgerEntry` | source-verified | `src/farmbench/engine/consultation.ts:379`–`:540` |
+| Fee not caller-adjustable | `costCents`/`lagDays`/`accuracy` are not read from args; the value comes only from `SPECIALISTS`; `assertConsultationState` requires exact equality with the catalog for the lawyer | source-verified | `src/farmbench/engine/consultation.ts:502`; `src/farmbench/engine/state/invariants-extra.ts:1805` || No standing multiplier for the lawyer | `feeMultiplier` is 1 for every specialist except vet and nutritionist | source-verified | `src/farmbench/engine/consultation.ts:502` |
+| Accuracy shapes quality | `skill = accuracy * briefQuality`; confidence falls with lower accuracy | source-verified | `src/farmbench/engine/consultation.ts:657`, `:659` |
+| Bias shapes quality | confidence subtracts `specialist.bias`; for the lawyer this lowers the mean by 0.03 (see note) | source-verified | `src/farmbench/engine/consultation.ts:659` |
+| Bias tilt for conflict | the suggestion draw is shifted only when `specialist.conflict === true`; the lawyer is `false`, so no tilt | source-verified | `src/farmbench/engine/consultation.ts:671` |
+| No-conflict honest | no other path sells a contract to the farmer or to the lawyer, and the lawyer has no `COUNTERPARTY` entry | source-verified | `src/farmbench/engine/reputation.ts:16`; `src/farmbench/engine/consultation.ts:75` |
+| Cancellation/failure never mint | refund reverses the exact fee (`professional_fees` credit / `cash` debit); post-arrival cancel reclassifies to `losses` with no cash leg; neither can exceed the fee | source-verified | `src/farmbench/engine/consultation.ts:1710` |
+| Accuracy means | a full brief (quality 1.0) yields confidence 0.71–0.91, i.e. a mean of 0.81, not the published 0.84 | source-verified | `src/farmbench/engine/consultation.ts:659` |
 
-## Full trace
+## Complete trace
 
-```
-request → feeMultiplier = 1 (lawyer)                         (consultation.ts:465-470)
-        → feeCents = max(1, round(30000 * 1)) = 30000        (:471-474)
-        → cash check                                          (:475-477)
-        → postLedgerEntry:
-             professional_fees debit 30000
-             cash               credit 30000                   (:523-539)
-        → finance.cashCents = accountBalanceCents(ledger,'cash') (:540-547)
-reply   → confidence/suggestion from 0.84 accuracy, 0.03 bias (:621-641)
-cancel  → before arrival: professional_fees credit / cash debit   (:1546-1564)
-        → on/after arrival: losses debit / professional_fees credit (:1565-1576)
-```
+- **Exposed:** status readout and tool description publish the fee, lag, accuracy, bias and conflict posture.
+- **Reachable:** the lawyer is bookable whenever cash ≥ 30,000.
+- **Executed:** `requestConsultation` computes `feeCents = max(1, round(30000 * 1)) = 30000` from `SPECIALISTS`, then posts `{professional_fees: debit 30000, cash: credit 30000}`.
+- **Engine mutation:** ledger + `finance.cashCents`. The reply confidence is `clamp(0.3, 1, round3((0.84 * briefQuality − 0.03 + (draw − 0.5) * 0.2)))`.
+- **Effective:** confidence drives `contractReviewVerdict`; a low confidence (< 0.60) turns into `seek_second_opinion` → `blocked`.
+- **Observable:** `status` reports `costCents`, `conflictOfInterest: false`, `confidence`, `suggestion`, `expiresDay`.
+- **Settled/durable:** the fee is already on the ledger; the record persists.
 
-## Gate assessment
+## Note (LAW-15, Low)
 
-| Gate | Result |
-|---|---|
-| Executed | Pass. |
-| Effective | Pass for the catalog price and the quality model. |
-| Observable | Pass — `costCents` is returned by request and status; `confidence`/`suggestion` by status and alerts. |
-| Settled | Pass (stage 10). |
-| Economical | Fail at the entity level (stage 12): a flat 30,000¢ fee buys no modelled upside. |
+The confidence formula subtracts `specialist.bias` for **every** specialist, including no-conflict ones. For the lawyer the effective mean is 0.84 − 0.03 = 0.81, so the published 0.84 accuracy is not the mean confidence of a good brief. This is a modelling/documentation mismatch rather than a money or gate bug. Proposed fix: subtract bias only for conflicted specialists, or document that bias is a confidence penalty for all sources.
 
-## Findings
+## Verdict
 
-- **LAW-14 (Medium)** — cancel on the arrival day forfeits the fee and discards a pending reply; the refund is derived from the record rather than the ledger.
-- **LAW-08 (High)** — flat fee with no contract binding and no positive outcome.
+Pricing, one-time debit, non-adjustability, accuracy/bias shaping and the no-conflict posture are correct. **Fully functional.**

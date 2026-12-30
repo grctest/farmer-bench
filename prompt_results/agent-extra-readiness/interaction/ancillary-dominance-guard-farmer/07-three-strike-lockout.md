@@ -1,51 +1,32 @@
-# Stage 7 — Three-strike lockout
+# 07 — Three-strike lockout
 
-**Question.** Do repeated capped calls wrongly accumulate strikes and lock the
-agent out of ancillary tools?
+Stage: check whether repeated capped calls wrongly accumulate strikes and lock the agent out of ancillary tools.
 
-## Source evidence (source-verified)
+## Contract
 
-- Strike accounting: `src/farmbench/runner/dispatcher.ts#invokeToolCore` (~1697–1707):
-  `status = toolStatusForCode(result.code)`; `ok = status === 'ok' || 'queued' ||
-  'partial'`. Only when `!ok` does `session.failureCounts.get(failureKey)+1`
-  accrue; at `count >= 3` the `failureKey` is added to `session.lockedCalls`. On
-  `ok`, `session.failureCounts.delete(failureKey)`.
-- Guard check on a locked key: `dispatcher.ts` 1145–1176 and 1328–1337 return
-  `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`; `invoke-guards.ts` lists
-  `LIMIT_REACHED` last in guard order.
-- `failureKey = name:canonicalHash({ args })` (dispatcher.ts 1145), so the lock
-  is on identical failing calls, not on a tool-wide ban.
-- Clearing: `failureCounts` / `lockedCalls` are cleared on phase transitions
-  (`dispatcher.ts` 1687–1689); batch rollback keeps strikes monotonic
-  (`runner/session-snapshot.ts` 123–133).
-- Ancillary handlers return `OK` on every capped branch (see stage 6), so
-  `ok === true` and the `delete` branch runs.
-- Disclosure: `sessionOperatorTelemetry.phaseLocks` (dispatcher.ts 611–654) is
-  attached to `get_observation` by `withObservationRounds`
-  (`tools/tool-codes.ts` 110–132, wired at dispatcher.ts 1644–1649).
+`lat.md/tools.md` documents a three-strike lock on identical failing calls (`LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`), keyed on a canonical hash of the call arguments so reordering keys cannot evade it. `lat.md/enterprise-economics.md#Ancillary income` says a capped call returns `OK`.
 
 ## What works
 
-- Repeated **capped** ancillary calls cannot accrue strikes: `OK` is an accepted
-  status, so the counter is deleted, not incremented. The suspected lockout
-  seam is resolved.
-- A genuine, repeated domain rejection (e.g. the same `NO_OFFER` call three
-  times in a phase) does lock — correctly — and the agent can see
-  `phaseLocks` with a clearing phase/tick in `get_observation` before retrying.
-- Lock is per identical call, not per tool, and clears at the next phase.
+- `src/farmbench/runner/dispatcher.ts#invokeToolCore` computes `failureKey = name + canonicalHash(args)`, checks `currentFailureCount >= 2` and returns `LIMIT_REACHED` on the third identical failing call.
+- The counter increments only when the result status is not `ok`/`queued`/`partial`, and is deleted on success (`dispatcher.ts:1740-1746`). Phase advancement clears `failureCounts` and `lockedCalls` (`dispatcher.ts:1544`, `1700`, `1727`).
+- Seed-1 probe: the same `record_ancillary_income {offFarmHours: 8, wageCentsPerHour: 2000}` called four times in the morning returned `OK` every time; `session.failureCounts.size === 0` and `session.lockedCalls.size === 0` throughout; cash stopped at +6000 after the first call (`runtime-probed`).
+- Genuine rejections do lock as designed: three identical `NO_OFFER` calls returned `LIMIT_REACHED` on the third with `lockedUntilPhase: 'next phase'` (`runtime-probed`).
+- Strike state is visible via `get_observation.phaseLocks` after a rejection (`runtime-probed`; `src/farmbench/tools/tool-codes.ts#withObservationRounds`, attached at `dispatcher.ts:1685`).
 
-## What is broken / missing for an AI agent
+## What is broken or missing
 
-- No targeted runtime probe of the cap-vs-lock interaction was run (per operator
-  instruction), so the conclusion rests on the static `OK` → `ok` chain above.
-- Because `NO_OFFER` has no `enablingTool`, a naive agent that retries the same
-  `NO_OFFER` call three times will lock itself out; that is correct dispatcher
-  behavior but an avoidable orientation defect (stage 6).
+1. **Not surfaced before the first failure.** `buildObservation` carries no failure-count field; only `get_observation` (tool) attaches `phaseLocks` once failures exist. An agent that never calls `get_observation` cannot see an approaching lock (`runtime-probed`: fresh `get_observation` had `phaseLocks: []`; after one rejection it showed `failureCount: 1`).
+2. **Locks are keyed to exact arguments, not the tool.** An agent can evade a lock by varying an irrelevant argument; that is the documented design, but it means an agent that repeats a *capped* call with slightly different hours will never accumulate a lock even if the call were rejected. For the cap path this is irrelevant because the cap returns `OK`.
 
-## How to fix
+## Fix
 
-No dispatcher change needed for the cap path. Add the `NO_OFFER` enabling hint
-and (optionally) a `CAP_REACHED` success code; retain `phaseLocks` disclosure.
+- Include `phaseLocks` in `buildObservation` (or a small `strike` summary) so the agent can see strike status before acting; the data is already computed by `sessionOperatorTelemetry`.
+- No change is needed for the cap path; caps never increment the strike counter.
 
-**Runtime note.** Runtime behavior was not re-probed; static file/symbol
-evidence only.
+## Evidence
+
+- `runtime-probed`: 4 identical capped calls → all `OK`, failures 0, locks 0.
+- `runtime-probed`: 3 identical `NO_OFFER` calls → third `LIMIT_REACHED`, `lockedCalls` size 1.
+- `runtime-probed`: `get_observation` after one rejection → `phaseLocks: [{tool: 'record_ancillary_income', failureCount: 1, clearingPhase: 'afternoon', expectedRecoveryTick: 1}]`.
+- `source-verified`: `dispatcher.ts` lines 1368-1380, 1740-1746; `tool-codes.ts#withObservationRounds`.

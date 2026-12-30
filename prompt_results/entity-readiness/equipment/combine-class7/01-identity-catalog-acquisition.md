@@ -1,48 +1,46 @@
-# Stage 1: Identity, catalog and acquisition
+# 01 — Identity, catalog and acquisition
 
-**Stage verdict: Partially functional** — all claims **source-verified** from current `src/`; no runtime probe was performed.
+**Stage verdict: Partially functional (source-verified).** Catalog identity,
+capabilities, tier, prices, lead time, used mint and the starting fleet are all
+implemented and wired; the starting `5,500,000¢` resale anchor is *not* the NAV
+value the engine stamps (`825,000¢`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | one catalog row `combine_class7`, one `buy_machine`/`get_machinery_status` registration |
-| Reachable | PASS | `availableToolsForState` admits phase `M/A/E` (`get_machinery_status` is `*`); cash/tier gates are state-derived |
-| Executed | PASS | `buy_machine` handler → `buyMachine`/ledger; idempotent replay by persisted order marker |
-| Effective | PASS | cash, fleet inventory, NAV and `fullConditionValueCents` all mutate from catalog values |
-| Observable and recoverable | **PARTIAL** | status shows condition/hours/resale quote but **not** the 350 bu tank (C7-TANK-OBS); resale anchor 5,500,000¢ disagrees with marked 825,000¢ (C7-OPEN-RESALE) |
-| Settled and durable | PASS | `postLedgerEntry`/`applyEffects` once per order; `assertStateInvariants` post-invoke |
-| Repeatable and economical | NOT VERIFIED | no seeded dispatcher run was executed |
+| Gate | Finding | Evidence | Class |
+|---|---|---|---|
+| Catalog row | `combine_class7`, name `Combine (used class 7)`, `kind: combine`, `tier: T1` | `src/farmbench/catalog/data/equipment.json` `machines[combine_class7]` | source-verified |
+| Operations | `harvest`, `unload_grain`, `transport_machine` listed; `EQUIPMENT_OPERATIONS` includes all three | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| Loader | `parseEquipmentCatalog` loads row; `validateMachine` admits kind/tier/capability and canonical scope; `combine_class7` loads once | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`; `catalog/loader.ts#buildCatalogBundle` cross-refs | source-verified |
+| Pricing | new 9,500,000¢, used 4,987,500¢, lease 213,750¢/month, lead 14 days, 350 bu tank, 32 L/h, 500 L tank | `equipment.json` row; `equipmentLeadTimeDays` (`#equipmentLeadTimeDays`) | source-verified |
+| `buy_machine` | price from catalog; used → condition 58 / 2,000 h (`USED_MACHINE_CONDITION`, `USED_MACHINE_ENGINE_HOURS`); lead 0 for used, 14 for new; machine id from persisted sequence | `tools/registry/machinery.ts` `buy_machine` invoke; `engine/machinery.ts#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS` | source-verified |
+| `lease_machine` | 12-month lease at `leaseMachineCostCents(monthly, 1)`, 11 scheduled payments, lead 14, no NAV asset (leased) | `tools/registry/machinery.ts` `lease_machine`; `engine/equipment-acquisition.ts#leaseMachineCostCents` | source-verified |
+| Status readout | `get_machinery_status` publishes `condition` 60, `engineHours` 4100, grounded, service clock, calibration, fuel, resale/quote; **does not publish `grainTankBu`/`grainTankCapacityBu`** | `tools/registry/machinery.ts` `get_machinery_status`; see CC7-03 | source-verified |
+| NAV consumption | opening state divides the 5,500,000 anchor by condition into `fullConditionValueCents` then recomputes resale via `realisticResaleValueCents`; NAV sums `machine.resaleValueCents` | `engine/scenario.ts#buildStartingState`; `engine/scoring.ts#collectRawSums` | source-verified |
+| Starting resale value | source arithmetic: 5,500,000 → appraisal = 5,500,000 × (1 − 0.6 wear − 0.2 age) × 0.75 = **825,000¢**, not 5,500,000¢ | `engine/machinery.ts#realisticResaleValueCents`; `engine/transaction-friction.ts#appraisalResaleCents` | source-verified |
 
-## End-to-end trace
+## Trace
 
-| Step | Current source (exact symbol) | Evidence |
-|---|---|---|
-| Catalog row | `src/farmbench/catalog/data/equipment.json#machines[combine_class7]`: name "Combine (used class 7)", kind `combine`, tier `T1`, `acres_per_hour` 4, `fuel_l_per_hour` 32, `fuel_capacity_l` 500, `grain_tank_bu` 350, `purchase_price_cents` 9,500,000, `used_price_cents` 4,987,500, `lease_cents_per_month` 213,750, `capabilities` `[harvest, unload_grain, transport_machine]`, `lead_time_days` 14 (committed-artifact read; parsed by source) | source-verified |
-| Load/validate | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` throws on duplicate IDs; `#validateMachine` checks header mount/crop scope and power/speed; `#assertOperationCoverage` requires every op in `EQUIPMENT_OPERATIONS` to have a chain | source-verified |
-| Operations list | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` contains `harvest`, `unload_grain`, `transport_machine` | source-verified |
-| Opening instance | `src/farmbench/engine/scenario.ts#createFarm` maps `starting_fleet`: condition 60, hours 4,100, derives `fullConditionValueCents = round(5,500,000×100/60) = 9,166,667` and stamps `resaleValueCents` with `withRecomputedResale` → ≈825,000; an invariant at lines 625–640 asserts the basis equals the anchor with condition divided out and resale never exceeds the anchor | source-verified |
-| Status read | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` → `get_machinery_status` (phase `*`) returns condition, engineHours, grounded, fuel/cold regime, `catalogResaleAnchorCents`, `resaleValueCents`, `saleQuoteCents`, `fullConditionValueCents`, `pumpRateLPerHour` (32) — but **no** `grainTankBu`/`grainTankCapacityBu` | source-verified |
-| Buy handler | `buy_machine`: catalog lookup, tier gate, `used` flag, options, `costCents` (9,500,000 new / 4,987,500 used + options), `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` = 14 for new, `LEAD_TIME_EXCEEDS_HORIZON` guard, `recommendationId` validated against persisted advice, caller `machineId` ignored | source-verified |
-| New/used mint | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines 1162–1196: new condition 100/hours 0/resale = cost; used `condition = USED_MACHINE_CONDITION` 58, `engineHours = 2000`, `fullConditionValueCents = purchase_price_cents`, `resaleValueCents = realisticResaleValueCents(...)` ≈ 2,066,250 (distinct from opening instance 60/4,100/825,000) | source-verified |
-| Lease | `lease_machine` uses `lease_cents_per_month` 213,750, `leaseMachineCostCents`, expiry stamps, `resaleValueCents: 0`; Night `repossessExpiredLeases` removes expired kit | source-verified |
-| Ledger/NAV | `src/farmbench/engine/equipment-acquisition.ts#buyMachine` adds fleet and debits cash (or honors `cashAlreadyPosted`), `recordPurchaseBasis`; `src/farmbench/engine/scoring.ts#rawNavSums` sums `machine.resaleValueCents`; `assertStateInvariants` runs post-invoke in `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified |
+| Layer | Detail |
+|---|---|
+| Public tool | `buy_machine` (`domain: machinery`, `action: buy`, phase `M/A/E`), `lease_machine`, `get_machinery_status` (phase `*`) |
+| Registration | `machineryToolEntries` (orders 43, 44, 68); no `placeholder`; provider-visible via `providerVisibleTools()` |
+| Schema | provider schema derived by `fallbackArgKeysFor` + `mutationToolArgKeys`; `used`/`options`/`recommendationId` added in `DEALER_HANDLER_ARG_KEYS` (COMMON-06 resolved) |
+| Handler | `buy_machine` → `applyEffects` posting `equipment`/`cash`; records `equipment_order:<key>` idempotency marker; used mints `condition: 58`, `engineHours: 2000`, `resaleValueCents` via `realisticResaleValueCents` |
+| Availability | `availableToolsForState` phase filter only; tier gate `machineTierAllowedFor` (T1 always allowed) |
+| Caller | direct tool call; Night `applyDeliveryNotices` announces arrival (`MACHINE_DELIVERED`) |
+| Persisted state | `machine.condition`, `engineHours`, `fullConditionValueCents`, `resaleValueCents`, `grainTankCapacityBu`/`grainTankBu`, `fuelTankL`/`fuelCapacityL`, `availableYearIndex/Day` |
+| Observation | `get_machinery_status` machine record; `catalogResaleAnchorCents` exposed alongside `resaleValueCents` |
+| Ledger / NAV | purchase posts `equipment` debit + `cash` credit (or financed term loan); NAV sums `resaleValueCents` |
+| Invariants | `engine/state/invariants-foundation.ts` bounds `condition`, `engineHours`, `resaleValueCents`, `grainTankBu ≤ grainTankCapacityBu`, combine settings bounds |
+| Fixed bug confirmed | COMMON-06 (`recommendationId` in schema) present in `DEALER_HANDLER_ARG_KEYS` |
 
-## Entity-specific checks
+## Findings touched
 
-- `combine_class7` appears exactly once in the catalog; `parseEquipmentCatalog` rejects duplicate IDs; `TOOL_BY_NAME` construction rejects duplicate tool names (`tools/registry.ts#TOOL_BY_NAME`).
-- The 5,500,000¢ value is **consumed as the derivation basis** for NAV (`scenario.ts`) and disclosed as `catalogResaleAnchorCents`; it is not hard-coded into a notice. It is not, however, the value NAV carries (C7-OPEN-RESALE).
-- Used mint (58/2,000 h) is distinct from the opening instance (60/4,100 h) and is not a copy of the catalog anchor.
-- `recommendationId` on `buy_machine` is admitted by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (COMMON-06 resolved).
+- **CC7-01 (High)** — starting resale anchor 5,500,000 vs stamped 825,000.
+- **CC7-03 (Medium)** — grain-tank state not observable.
 
-## Findings
+## Runtime
 
-- `C7-OPEN-RESALE` — **High** (catalog anchor 5,500,000¢ vs ≈825,000¢ NAV/sale quote). See findings-and-fixes.md.
-- `C7-USED-NAV` — **Medium** (used price 4,987,500¢ vs ≈2,066,250¢ minted NAV). See findings-and-fixes.md.
-- `C7-TANK-OBS` — **Medium** (350 bu tank absent from status). See findings-and-fixes.md.
+Not probed (no operator authorization). All statements are source-verified.
 
-## Resolved since prior audit
-
-- COMMON-06 (`recommendationId` absent from closed buy schema) is resolved in current source.
-
-Back to the [index](README.md).

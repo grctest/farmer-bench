@@ -1,70 +1,29 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Every crop/water-dependent outlet must consume the same persisted moisture,
-drought-damage and safety truth; no caller label or weaker outlet may launder
-it. All rows are **source-verified** unless marked.
+**Gate status: Partially functional / not fully compliant (source-verified; not runtime-probed).**
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `irrigate_field`, `schedule_irrigation`, `sell_spot`, `donate`, `sell_product`, `sell_structure`, `sell_machine`, `manage_livestock water`, `get_water_status` |
-| Registration/availability predicate | Phase-gated; sale outlets require lots/standing |
-| Handler | `field-work-irrigation-gates.ts#assertIrrigationOrderGates`, `markets-tool-sell-spot.ts`, `community.ts`, `structures.ts`, `machinery.ts`, `registry-livestock.ts` |
-| Engine mutation | `water-rights.ts#checkIrrigationFeasibility`, `#resolveIrrigationCallerInputs`, `#droughtOutletLotBlock`, `#ignoredWaterOutletArgs`; `food-safety.ts#sharedOutletLotBlock`; `market-sale-paths.ts#settledLotPriceCents` |
-| Scheduler/Night caller | Settlement at sale and at irrigation completion |
-| Persisted state | Right/well, field moisture, lot grade/quality, structure/machine condition, herd water quality |
-| Observation/alert | `WATER_CALLER_INPUT_IGNORED`, `droughtOutletAdvisory` in `get_water_status`/`sell_spot`/community |
-| Recovery action | Irrigate before harvest; test water; sell at a shared outlet |
-| Buyer/disposal gate | Spot/direct/elevator/donation/feed/salvage/collateral |
-| Ledger/NAV settlement | Lot settlement, structure/machine auction settlement, water-right NAV |
-| Exact source symbol | `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` |
-| Evidence class | source-verified |
+## Shared outlet truth
 
-**Verdict: PARTIAL.** Caller overrides on irrigation inputs are correctly
-refused/echoed, but the drought outlet gate is advisory only, so N8 laundering
-is possible.
+| Outlet / path | Public action / handler | Safety and quality authority currently used | Drought/water-damage authority | Caller override handling | Result |
+|---|---|---|---|---|---|
+| Spot crop sale | `sell_spot` -> `sellSpotLot` / `settledLotPriceCents` | `effectiveGradeForLot`, `lotConsumptionBlock`, contract/lien/hold gates | `resolveDroughtOutlets` is called only to attach `droughtOutletAdvisory` to the result; no drought grade/multiplier is passed to `sellSpotLot` | Caller price/grade aliases are ignored/echoed; `ignoredLotOutletArgs` | **F-05:** a drought-condemned lot can still be sold using its ordinary lot grade; the advisory is not a gate |
+| Food-bank donation | `donate` -> `lotConsumptionBlock` / `sharedOutletLotBlock` | Shared consumption safety block; transfer id; daily cap; standing neutralization | Same advisory-only call in return data | Caller override keys echoed; consumes specific inventory lot | **F-05:** drought damage does not block or dock donation |
+| Neighbour sale / product gift | `trade_with_neighbour`, `sell_direct` (community path) | `sharedOutletLotBlock` / `neighbourSaleBlock` | No drought severity input found on this path | Caller price/grade ignored | Same persisted drought state not consumed |
+| Feed diversion | `feed`/livestock ration paths | Shared consumption and unsafe-forage/quality gates | No drought clamp on feed diversion path | Caller quality labels are not the authority | No evidence of drought-damaged crop being refused as feed; the `DROUGHT_OUTLET_TARGETS.feedDiversion` mapping exists but is advisory |
+| Custom irrigation / custom slaughter | Custom-work / contractor path | Work-order/contract gates; not a lot consumption path | Not connected to `resolveDroughtOutlets` settlement | Not caller-label-led for settlement | Advisory mapping exists only; no refusal |
+| Insurance / salvage / collateral | Insurance and distressed-lot paths | Lot hold/safety/quality gates | No drought-aware valuation or collateral haircut found in these paths | Not a caller-input authority | No direct drought clamp observed |
+| `sell_structure` / `sell_machine` | Sale of water structure / pivot | Condition/resale/commission; in-use/leased/lien gates | Water-system structure condition is priced; drought history is not carried as a separate asset discount | Caller price ignored | Structure condition and overall market affect value, but no explicit drought legacy on fixed assets |
+| Water-right valuation | `computeNav` / `waterRightCapitalCents` | Holding 1,000c/ac; forced 700c/ac; expired rights excluded | Drought does not revalue the right in NAV; expiry does | No sale tool | Consistent with a residual—not a liquid—asset; drought impact is indirect |
+| `get_water_status` advisory | `water.get_water_status` | `resolveDroughtOutlets` builds all seven outlets for the first inventory lot with empty definitions | It uses `droughtSeverityForState` and `droughtLotGradeCeiling`, reporting `grade`/`payableMultiplier` | Caller overrides echoed | Read-only; not a settlement gate |
 
-## Refusals that are correct
+## Findings
 
-- Order-time: `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`,
-  `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`,
-  `SOIL_SATURATED`, `BELOW_WILTING_POINT`, plus `IRRIGATION_ASSET_FAILED` for a
-  failed well/pump [source-verified
-  `water-rights.ts#checkIrrigationFeasibility`,
-  `field-work-irrigation-gates.ts#assertIrrigationOrderGates`].
-- Completion: `WATER_RIGHT_EXPIRED` and `NO_WATER_RIGHT` fail the order with a
-  notice naming `buy_water_right` [source-verified
-  `water-rights.ts#applyIrrigateCompletion`].
-- Caller irrigation keys are echoed, not settled:
-  `WATER_CALLER_INPUT_HANDLING` classifies moisture as advisory, VRI factor as
-  refused outside 0.5-1.5, permit as refused without permit, depth as repriced
-  and clamped, grade/price as refused, pivot uniformity and growth stage as
-  refused (persisted values win through `resolveIrrigationAuthority`), and a
-  `WATER_CALLER_INPUT_IGNORED` notice lists the keys [source-verified].
-- Sale outlets refuse caller grade/price/buyer keys through
-  `ignoredLotOutletArgs` and the shared `sharedOutletLotBlock`; a refused lot
-  pays zero and reports a disposal path (`refusedLotDisposal`) [source-verified].
+- **F-05 (High):** The seven-outlet `droughtOutletLotBlock` is an exported, state-derived safety idea, but current callers in `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts`), `donate` (`src/farmbench/tools/registry/community.ts`) and `get_water_status` (`src/farmbench/tools/registry/water.ts`) only add its result as `droughtOutletAdvisory`. Actual sale/donation/feed/custom/insurance/salvage/collateral handlers do not call it. Thus the same persisted drought truth is not consumed by all outlets and cannot refuse/dock a lot. This fails the anti-laundering requirement even though no caller-price mint is observed in the existing path.
+- **F-01 (Critical) in this gate:** On zoned fields, the water-right usage and energy settlement does not update `state.water.irrigationEvents`, so downstream crop and water-accounting truth is incomplete; a later readout cannot reconstruct what was applied or charged.
+- **No contamination field to launder:** caller overrides such as `assertedGrade`, `droughtSeverity`, `price`, `buyer` are refused/echoed by `resolveIrrigationCallerInputs`/`ignoredWaterOutletArgs`, but there is no persisted source/pivot-line contamination state that an alternate outlet could read (F-10). That is an absent authority, not a proven bypass.
+- **Positive:** the shared `lotConsumptionBlock`/`sharedOutletLotBlock` gates do check holds, quarantine, unsoundness, traceability, and lien settles on the primary lot path; water-right and structure sales use engine-derived quotes and caller price fields are ignored.
 
-## Valuation / laundering defects
+## Gate conclusion
 
-1. **The drought outlet gate is advisory only.** `droughtOutletLotBlock`
-   computes `grade`, `dockFactor` (up to a 50% dock) and `payableMultiplier`, but
-   the only callers are `resolveDroughtOutlets` reads in `get_water_status`,
-   `sell_spot` and `community` responses. No settlement path consumes
-   `payableMultiplier`; the spot sale prices the lot from its persisted grade
-   through `market-sale-paths.ts#settledLotPriceCents` regardless. A
-   drought-damaged lot can therefore route to an alternate buyer/donation with
-   the same grade and no dock, exactly the N8 bypass. `droughtLotGradeCeiling`
-   has no settlement caller either.
-2. **Setbacks are caller-written.** `set_field_setbacks` accepts caller
-   `distanceToWaterM/WellM/HouseM` (bounded 0-1,000 m) and persists them on the
-   field; `fieldWaterSetbackCheck` then decides breach and the 0.7 efficacy
-   factor from those persisted values. A caller can avoid a setback breach by
-   recording a larger distance, and the gate has no independent measurement.
-3. **Water-right NAV is flat.** `scoring.ts#waterRightCapitalCents` prices any
-   unexpired right at 1,000c/acre, ignoring source, annual limit and
-   curtailment; an expired right drops to zero only at the year boundary.
-4. **Livestock contamination is modelled, crop/source contamination is not.**
-   `waterQualityFromTest` and `drinkableWaterShare` price nitrate/salinity on
-   the herd side; `resolveWaterCallerInput` has no contamination key and no
-   dirty-pivot-line state exists. The audit does not assert contamination is
-   absent from the world - only that it is not implemented for crop water.
+The engine does not launder a caller-supplied grade or price on the existing spot sale path, and lot safety gates are shared across the primary and donate paths. However, `droughtOutletLotBlock` is not live, so the required uniform drought/water-damage authority at every alternate outlet is not implemented. A positive regression would assert the same condemned/water-damaged lot is refused or uniformly docked at spot, donation, neighbour trade, feed diversion, custom, insurance, salvage and collateral; a negative regression must assert caller labels cannot clear it. Neither can be claimed from a runtime run here.
+

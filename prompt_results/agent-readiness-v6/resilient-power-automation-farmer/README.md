@@ -1,46 +1,73 @@
-# Agent readiness — the resilient-power and automation farmer (v6, source-only re-audit)
+# The resilient-power and automation farmer — FarmBench agent-readiness audit
 
-**Overall verdict: Partially functional.**
-**Technical support: Partially functional.** The continuity loop is live in source — purchased/infrastructure generators install capacity and fuel, `powerAvailable`/`generatorUsable` gate Night automation, `advancePowerNight` burns and posts fuel on a carried outage, irrigation timers create real `irrigate_run` work orders that settle water, carry-over re-validates paused orders, failed infrastructure blocks/derates the right seams, and NAV prices automation/sensor residuals once. Three gaps keep it short of fully functional: `report_grid_outage` is not expressible through the validated public tool surface, backup power is fail-open without a `generator_auto_transfer` asset, and a $1,000 infrastructure generator grants the same auto-transfer capacity as the $28,000 automation asset.
-**Economics: Not verifiable from source alone.** No fixed-seed 365-day dispatcher run was performed (the operator forbids tests and live providers). Static arithmetic can price the capital/fuel/outage legs but cannot establish persona profitability; neither seed 1 nor generic reference profitability is evidence for this persona.
+Audit of `prompts/scenario-prompts/39-resilient-power-automation-farmer.md` against
+current source and the current `lat.md/` implementation map. Re-derived from the
+current tree on 2026-12-29.
 
-## Evidence metadata (carried in every artifact)
+## Verdict
 
-- **seed** = `'farmbench'` — default opening seed, `src/farmbench/engine/scenario.ts#OPENING_SEED` (L313, used at L356/L390). Committed reference-year artifacts use seeds `1`/`2`/`3` with fallback `'3'` (`src/farmbench/runner/scenario-library.ts`), none used as evidence here.
-- **rulesetId** = `'realism_v1'` — `src/farmbench/engine/run-config.ts#resolveRunConfig` (L233).
-- **opening scenario** — default benchmark opening state from `src/farmbench/engine/scenario.ts#buildStartingState`; the registered 365-day driver is `farm-year-1y` (`src/farmbench/runner/scenario-library.ts`, `days: 365`). Opening cash is `STARTING_CASH_CENTS = 10_000_000` (scenario.ts L82), so the $28,000 generator and $12,000 controller are affordable.
-- **horizon** = 365 days / 4 phases per day / 1,460 ticks (root `README.md` L13; `src/farmbench/engine/clock.ts` phase roll).
-- **Evidence class**: every material claim below is **source-verified** (static file/symbol reads). No claim is labelled `runtime-probed`. No fixed-seed public-dispatcher probe was run (explicit operator constraint); runtime behavior was not re-probed. Committed artifacts are treated as **historical/committed-artifact** only, and prior reports as **historical** leads.
+**Partially functional** (source-verified; not runtime-probed).
 
-## Audit method and constraints
-
-1. Read the focused design docs first (`lat.md/land-water.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `lat.md/lat.md`, `provenance-integrity.md`) plus root `README.md` and `CHANGELOG.md`; all non-test `lat.md/*.md` were searched for power/automation statements. No `plans/` or `deferred/` material was used.
-2. Re-derived every status from current source before consulting any `agent-readiness*/`, `code-quality*/` or sales/environmental audit. Prior material (`prompt_results/agent-readiness-v6/metered-export-outage-lien-farmer/`) was consulted only as a historical lead after current findings were formed.
-3. No tests, check chains, CI, live model/provider, or fixed-seed dispatcher probe were invoked. No source, test, catalog, config, or `lat.md/` file was modified.
-4. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live production caller.
-
-## Documents
-
-| File | Stage / purpose |
+| Result | Value |
 |---|---|
-| [01-orientation.md](01-orientation.md) | Stage 1 — `get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status` |
-| [02-power.md](02-power.md) | Stage 2 — `buy_automation`, `report_grid_outage`, `refuel_generator` |
-| [03-automation-rules.md](03-automation-rules.md) | Stage 3 — `set_automation`, `buy_automation irrigation_controller`, `activate_work_order` |
-| [04-carry-over.md](04-carry-over.md) | Stage 4 — `get_work_order_resume`, `set_resume_conditions`, `resume_work_order` |
-| [05-capital-and-nav.md](05-capital-and-nav.md) | Stage 5 — `buy_automation`, `buy_sensor`, `get_nav_breakdown` |
-| [06-failure-drills.md](06-failure-drills.md) | Stage 6 — `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, housing/irrigation |
-| [07-profit.md](07-profit.md) | Stage 7 — profit reconciliation and separation from technical support |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact file/symbol fixes and positive/negative regressions |
-| [verification.md](verification.md) | Method, symbol coverage, evidence classes, resolved-since-prior-audit, limitations |
+| Overall verdict | Partially functional |
+| Technical support | Partially functional — every stage has a live registry entry, availability path, handler and engine seam; two Medium continuity defects and several Low contract drifts remain |
+| Economic result | Not established / not re-probed — source-derived arithmetic shows the backup capital is large relative to avoided outage cost; no fixed-seed 365-day run or no-backup control was executed |
 
-## Finding index (details in `findings-and-fixes.md`)
+## Provenance of the intended run
 
-| ID | Severity | One-line summary | Stage |
+- **Seed**: no seed was executed. A fixed-seed probe would have recorded one here;
+  none was authorised or run, so no seed number is claimed.
+- **Ruleset**: `realism_v1` — the only `RulesetId` published in
+  `src/farmbench/engine/state/advanced-systems-state.ts` (line 18).
+- **Opening scenario**: the canonical `createRun` opening farm
+  (`src/farmbench/engine/scenario.ts`) — Story County catalog opening parcels and
+  fields, opening cash `STARTING_CASH_CENTS`, and the catalog opening inventory.
+  No alternate opening scenario is selected by the public run surface.
+- **Horizon**: 365 crop-year days (`DAYS_PER_CROP_YEAR`), four phases per day
+  (`PHASE_WINDOWS`).
+- **Runtime behaviour**: not re-probed. Every claim below is `source-verified`
+  unless labelled otherwise.
+
+## Scope
+
+One narrow strategy: an uptime engineer who buys generator backup, automatic
+transfer, irrigation automation and standing Night rules, keeps generator fuel on
+hand, survives grid outages, and preserves automation across scheduler carry-over.
+Land expansion, livestock breeding, energy sales and post-death succession are out
+of scope.
+
+## Findings summary
+
+| Id | Severity | Area | Finding |
 |---|---|---|---|
-| RPA-01 | High | `report_grid_outage` handler args `days`/`cause`/`extend` are absent from the validated public surface | 2 |
-| RPA-02 | Medium | `generatorUsable` fails open without a `generator_auto_transfer` asset (M-39-1 polarity corrected) | 2, 5 |
-| RPA-03 | High | A $1,000 infrastructure `generator` grants the same 20 kW auto-transfer backup as the $28,000 automation asset | 2, 5 |
-| RPA-04 | Medium | Cancellations never post the advertised priced sunk cost — every caller passes `sunkCostCents: 0` | 4 |
-| RPA-05 | Low | `set_automation` provider schema omits `assetId`, so explicit controller binding is undiscoverable | 3 |
+| F-01 | Medium | Power | Backup power stays usable after the `generator_auto_transfer` asset is sold: `sellAutomationAsset` leaves `autoTransfer: true`, and `generatorUsable` returns true when the automation asset seam is absent (the prompt's still-open M-39-1) |
+| F-02 | Medium | Carry-over | Paused/stale-order cancellations never book a priced sunk cost: both `autoResumeDecision` cancel branches return `sunkCostCents: 0`, so `applyResumeCancel` posts nothing |
+| F-03 | Low | Schema | `schemaWithExtraArgs` bypasses read/mutation narrowing: `get_power_status`, `report_grid_outage` and `sell_automation` export 230–300+ provider properties, contradicting `lat.md/tool-catalog.md` |
+| F-04 | Low | Schema | `get_work_order_resume` description advertises legacy `pausedKind`/`windowOpen` input, but read-tool narrowing removes them from the exported schema and validation rejects them |
+| F-05 | Low | Power | `refuel_generator` caps the tank at the automation profile's 200 L only, while a registered `generator` infrastructure asset adds another 100 L to the same seam, producing `TANK_FULL` above 200 L |
+| F-06 | Low | Automation | `set_automation ruleType=irrigation_timer` accepts a rule with no `fieldId`; it is only rejected at Night (`field_missing`) with no advisory |
+| F-07 | Low | Invariants | `automationAssets.assets` IDs are not in the canonical `UNIQUE_ID_COLLECTIONS` uniqueness sweep (infrastructure assets have their own check; automation assets do not) |
+| F-08 | Low | Anchors | Four prompt-cited symbols are module-private (`invokeMoveHerd`, `automationCapitalCents`, `sensorCapitalCents`, `assembleNav`); they exist but are not exported, so the anchors resolve only as source text |
 
-**Counts:** Critical 0 · High 2 · Medium 2 · Low 1 · Resolved 3.
+See [findings-and-fixes.md](findings-and-fixes.md) for the full fix descriptions
+and positive/negative regression scenarios.
+
+## Report contents
+
+- [verification.md](verification.md) — evidence classes, anchor/symbol checks, schema inspection
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression scenarios
+- [01-orientation.md](01-orientation.md) — orientation tools and what they disclose
+- [02-power.md](02-power.md) — generator purchase, outage reporting, refuel and nightly burn
+- [03-automation-rules.md](03-automation-rules.md) — irrigation timer, controller, activation and settlement
+- [04-carry-over.md](04-carry-over.md) — carry-over, resume gates and standing-rule persistence
+- [05-capital-and-nav.md](05-capital-and-nav.md) — automation/sensor capital, residuals and haircuts
+- [06-failure-drills.md](06-failure-drills.md) — failed wells/pumps, barns, bins/silos and repair recovery
+- [07-profit.md](07-profit.md) — capital/service/fuel reconciliation and the no-backup control
+
+## Evidence classes used
+
+- **source-verified** — read directly from current `src/` and `lat.md/` in this pass (all findings and stage traces).
+- **committed-artifact** — none relied on.
+- **runtime-probed** — none (no dispatcher run, no live provider, no `bun test`).
+- **historical** — the prompt's prior-audit notes and the previously committed report are used only to preserve context and are not treated as current proof.

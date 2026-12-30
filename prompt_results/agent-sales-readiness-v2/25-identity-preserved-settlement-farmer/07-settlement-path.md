@@ -1,67 +1,80 @@
-# Stage 7 - Settlement path
+# Stage 7 — Settlement path
 
-Question: call the specialty settlement tool and confirm cash/receivables reflect the gate outcome.
+Call the specialty settlement tool and confirm cash/receivables reflect the gate outcome.
 
-**Verdict: PARTIAL.** Cash does reflect the gate outcome and posts through a balanced ledger entry.
-Receivables and standing do not exist on this path, and several contract terms are not enforced.
+## What works
 
-## Design intent (lat.md)
+`settle_specialty_contract` (`src/farmbench/tools/registry/markets-specialty.ts`, line 828)
+is a real, state-mutating handler:
 
-- `lat.md/marketing-channels.md`: settlement prices from engine state; a channel returns a specific
-  code rather than a generic error; identity-preserved premiums are capped.
-- `lat.md/finance.md` (Ledger): every money movement is a balanced posting; a posting that does not
-  balance is rejected.
-- `lat.md/compliance-trade.md`: the tool layer, not the pure helpers, posts the resulting cash.
+1. Validates lot existence, saleability (`assertLotSaleable`, `lotSettlementGuard`),
+   lien state, byproduct block, finished-good gate and flower cooling.
+2. Caps `quantity` at the lot's quantity and rejects a zero/negative quantity.
+3. Resolves the programme from the signed contract, persisted lot/field identity or caller
+   `contractKind`.
+4. When a `contractId` is supplied: verifies the contract is signed, all programme documents
+   are filed (`MISSING_DOCUMENT`), the lot has not already settled against it
+   (`ALREADY_SETTLED`) and the delivery day has arrived (`DELIVERY_WINDOW_NOT_OPEN`).
+5. Computes `specialtyIdentityGates` from state and **blocks** the sale with
+   `IDENTITY_GATES_FAILED` when any gate fails.
+6. On a passing gate, computes
+   `ipSettlementCents = identityPreservedSettlementCents(...)`, subtracts any honey oversupply
+   and shortfall, applies the certification premium, and posts a real ledger entry
+   (`cash` debit / `crop_sales` credit) through `postSpecialtySettlement`.
+7. Consumes the sold quantity from inventory and (when a contract was bound) marks the lot in
+   `contract.settledLotIds`.
 
-## What the code does (source-verified)
+Observed seed-1 evidence:
 
-`markets-specialty.ts#settle_specialty_contract`:
-
-- Resolves the lot, contract (optional), programme, unit and grade from persisted state.
-- Refuses a caller price: `priceCentsPerUnit` is echoed in `ignoredArgs`; `passedSpec`,
-  `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM`, `grade`,
-  `variety` are also ignored and echoed when supplied.
-- Applies the shared gates first: byproduct, `assertLotSaleable` (severe moisture, ornamental unit),
-  lien guard, finished-good gate, quantity cap at `lot.quantity`, malting spec/harvest grade,
-  florist grade and unit.
-- `postSpecialtySettlement` posts `cash` debit / `crop_sales` credit for `payableCents`, sets
-  `finance.cashCents` from the ledger balance, consumes the lot quantity, consumes or records a
-  processor slot, and appends the lot id to `contract.settledLotIds`.
-
-Seed-1 probe: `+48,500 c` cash for 100 bu (46,000 c market + 2,500 c premium), `payableCents`
-equal to the ledger delta, lot quantity reduced by 100.
+- Passing gate (ethanol): `settle.code: OK`, `payableCents: 41100`, `cashDelta: 41100`, and
+  `finance.cashCents` increased by the same amount; the contract recorded the lot in
+  `settledLotIds` (second attempt returned `ALREADY_SETTLED`).
+- Failing gate (ip_corn): `settle.code: IDENTITY_GATES_FAILED`, `settlementCents: 0`,
+  `cashDelta: 0` — the lot remained in inventory.
+- Caller price: `priceCentsPerUnit: 99999` was echoed in `ignoredArgs` and the settled
+  `priceCentsPerUnit` was 411 (engine market 386 + 25 premium).
+- Undeclared identity overrides (`passedSpec`, `cleanoutHoursLogged`, `offTypePct`,
+  `isolationDistanceM`) are rejected by the schema with `VALIDATION_ERROR`
+  ("must NOT have additional properties") — the handler cannot be handed a conforming record.
+- Missing contract documents returned `MISSING_DOCUMENT` with the exact missing list and
+  `enablingTool: 'file_specialty_document'`; an early delivery returned
+  `DELIVERY_WINDOW_NOT_OPEN` with `enablingTool: 'end_day'`.
 
 ## What is broken or missing
 
-1. **The contract is optional.** Omitting `contractId` skips the document completeness check, the
-   `ALREADY_SETTLED` check and the florist shortfall. The no-contract probe paid the same premium.
-2. **Delivery window not enforced.** Settlement never checks `contract.deliveryDay`/`deliveryYearIndex`.
-   The scheduled delivery item carries no quantity, so `market-system.ts#applyDeliveryWindowMisses`
-   (`(item.quantity ?? 0) > 1e-9`) skips it; no standing or cash penalty follows a missed
-   specialty delivery, despite the terms trap "Missed windows ... cost counterparty standing".
-3. **No buyer standing effect.** `markets-specialty.ts` never calls `getBuyerStanding`,
-   `recordSaleReputation` or `deliveryWindowStandingDelta`; the `buyer` argument is a free string
-   used only for slot keys.
-4. **No receivables.** Settlement is cash-only (`cash`/`crop_sales`); there is no deferred-payment or
-   receivable variant for a specialty delivery, so nothing lands in the receivables NAV bucket.
-5. **Certification premium is not prorated.** `postSpecialtySettlement` passes `data.quantity` to
-   `resolveCertificationSale`, but neither settlement branch puts `quantity` in `data`
-   (`settlementCents`, `lotId`, `identityGates` ... only). `resolveCertificationSale` therefore
-   reports `full published premium (no sale volume supplied)` and the acreage proration is skipped.
-6. **Malting receipt mismatch.** The malting branch pays `maltingSettlementCents` but reports
-   `settlementCents: amount` (the non-malting figure), so a ticket reconciling itemised net against
-   the posted amount sees a mismatch. `maltingBarleySettlementCents` also clamps the caller
-   discount with `perUnit: true`, i.e. 40 c total rather than 40 c/bu.
-7. **Slot cleanup is buyer-wide.** `postSpecialtySettlement` deletes every scheduled `SPEC-DELIV-*`
-   row with `productId === buyer`, not only the settled slot.
-8. **A conforming sale can be unreachable after the seed lot is consumed** (Stage 8).
+### 1. No premium is receipted as a receivable, and no buyer standing moves (MEDIUM)
 
-## Fixes
+Cash is the only holder of the value: `postSpecialtySettlement` posts cash and crop sales
+and nothing else. There is no accounts-receivable/contract-payment leg (so an agent cannot
+see a specialty contract as a receivable before delivery) and no buyer-standing update on
+late, missed or short delivery, despite the published traps. An agent also has no read tool
+for the contract after signing — the only feedback is the `specialty_delivery` deadline row.
 
-1. Require `contractId` for every premium programme (or record why a programme is contract-free),
-   and check the delivery window before posting.
-2. Give the contract delivery item a real quantity or a dedicated enforcement pass, and move
-   buyer standing on time/late/miss like the elevator window.
-3. Pass `quantity` into `data` so certification proration works, and report the actual payable in
-   `settlementCents` on the malting branch.
-4. Delete only the consumed reservation (match slot), and clamp the malting discount per bushel.
+### 2. The settlement accepts a contract only when the caller passes its id (HIGH, cross-ref Stage 2)
+
+A settlement without `contractId` bypasses the missing-document, already-settled and
+delivery-window checks entirely while still paying the premium (`NOCONTRACT` probe:
+`OK`, `cashDelta: 41100`, `contracts: null`).
+
+### 3. `contractKind` on the settle call can pick the programme (LOW)
+
+`const contractKind = typeof input['contractKind'] === 'string' ? input['contractKind'] : ...`
+(markets-specialty.ts lines 1110-1114) is used to resolve `programmeId` when no contract is
+bound. It will not mint a premium on its own (gates still run), but it lets the caller steer
+which programme's gate set and premium is applied to a lot.
+
+### 4. The response omits the realised unit price breakdown (LOW)
+
+`payableCents`, `priceCentsPerUnit`, `ipPremiumCentsPerBu` and `settlementCents` are present,
+but there is no `committedQuantity`/`remainingCommitment` after a partial settlement, so the
+agent cannot tell how much of a signed contract is left.
+
+## How to fix
+
+- Make contract binding mandatory for premium settlement; always enforce delivery window and
+  documents.
+- Add a contract read tool / observation slice (settled lots, remaining commitment, premium,
+  delivery window).
+- Add a receivable/prepayment leg for contracted specialty deliveries if the design intends
+  contract receivables, and a standing delta for missed/short deliveries.
+- Do not read `contractKind` at settlement; resolve the programme from persisted state only.

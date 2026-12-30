@@ -1,0 +1,3 @@
+$ bun src/farmbench/cli.ts publish --evidence prompt_results/agent-extra-readiness/validity/release-publication-seam/probes/probe-evidence-minimal.json
+publish refused: gates failed: V1,V2,V3,V4,V5,V6,V8,V9,V13,V10,V11
+error: script "farmbench" exited with code 1

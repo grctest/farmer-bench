@@ -1,89 +1,111 @@
 # Stage 3 — Tick advancement
 
-**Question:** does `advanceCompetitorArenaState` book units and update pressure
-once per tick, with no duplicate bookings?
+Audit date: 2026-12-28. Seed: `npc-prairie-audit-2026-12-28`. Ruleset: `realism_v1`.
+Opening: `standard`. Horizon: 365 days (1,460 ticks).
 
-**Verdict: Partially functional.** Idempotency, determinism and non-negative
-capacity pass. Owner attribution and the signed-return model fail.
+## Scope
 
-**Audit record:** seed `npc-prairie-audit-2026`, ruleset `realism_v1`, canonical
-`standard` opening, 365-day / 1,460-tick horizon. The tick itself reads no seed;
-the scenario clock is year 0 day 1 morning.
+`advanceCompetitorArenaState` books units and updates pressure once per tick,
+with no duplicate bookings.
 
 ## Evidence matrix
 
-| Gate | Catalog row / input | Arena handler | Engine mutation | Observation | Ledger / NAV effect | Exact symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | four definitions | `createCompetitorSystem(catalog)` → `advanceCompetitorArenaState` | one `TickSystem` named `competitors` | `get_elevator_slots`, `get_competitors`, observation `slices.elevator` | NAV adjustment later | `src/farmbench/engine/competitor-arena.ts#createCompetitorSystem` | source-verified | Pass |
-| Reachable | canonical tick set | installed by `createSession` and `endPhase` | runs in slot 13 of `CANONICAL_SYSTEM_ORDER` | every phase tick | none | `src/farmbench/runner/dispatcher.ts#createSession` (450–454); `src/farmbench/engine/facade.ts#endPhase` (304–319); `src/farmbench/engine/systems.ts#createStandardSystems` (201–203) | source-verified | Pass |
-| Executed once | completed clock | guard: if `lastUpdateYearIndex/Day === completedClock`, return the same state object | NAV/cash updated, slots rebuilt | `lastUpdateDay` advances | none directly | `advanceCompetitorArenaState` (lines 276–281) | source-verified; committed-artifact test `enh-competitor-arena-authority.test.ts#advancement is deterministic and idempotent` | Pass |
-| Effective | `DAILY_RETURN_BPS` 2/3/5 | `returnBps = daily + customWorkBps + capacityBps + round(noise·2)` | row NAV/cash compound | row NAV rises | none on farm ledger | `advanceCompetitorArenaState` (lines 282–318) | source-verified | Partial (no downside; see NP-09) |
-| Observable | row fields | summary | none | row + slots published | none | `#publicCompetitorRows`; `#competitorArenaSummary` | source-verified | Partial (ownerId; NP-05) |
-| Settled | persisted arena | idempotent clock guard | slots replaced, not appended | year boundary wraps | none | `#elevatorSlots` (lines 100–150) | source-verified | Pass (7-day window; NP-04) |
-| Repeatable | catalog + arena | canonical-hash noise, no RNG state | pure for a given arena+clock | same output | none | `#competitorJitter` | source-verified | Pass |
-| No duplicate bookings | four definitions | `bookedUnits` is recomputed from the catalog each tick, never added to | one value per slot id | one slot per day | none | `#elevatorSlots` (lines 116–124) | source-verified | Pass |
-| No negative capacity | 5,000 cap | `capacityUnits` fixed; `bookedUnits` clamped to cap | `farmBookedUnits` clamped to cap | available shown as `max(0, …)` | none | `src/farmbench/engine/state/invariants-advanced-systems.ts#assertCompetitors` (710–747) | source-verified | Pass for each field; sum can exceed the cap (NP-04) |
+| Gate | Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| Reachable | Competitor system is installed in the canonical system set | `createStandardSystems` `src/farmbench/engine/systems.ts:283-285`; `standardSystemNames` `:225`; `CANONICAL_SYSTEM_ORDER` `src/farmbench/engine/tick.ts:26-43` | source-verified | pass |
+| Reachable | Run-open default assembly attaches the competitor system | `endPhase` `src/farmbench/engine/facade.ts:314-317` | source-verified | pass |
+| Reachable | Dispatcher session assembly attaches the competitor system | `src/farmbench/runner/dispatcher.ts:463-467` | source-verified | pass |
+| Executed | Tick system delegates to the arena advance | `createCompetitorSystem` `src/farmbench/engine/competitor-arena.ts:331-338` | source-verified | pass |
+| Executed | Advance is idempotent on the same day (no duplicate booking) | `advanceCompetitorArenaState` `competitor-arena.ts:544-572`; `advanceCompetitorArenaOneDay` guard `:486-491` | source-verified | pass |
+| Executed | NAV and cash advance once per day with bounded ≥ 0 values | `advanceCompetitorDayEconomics` `competitor-arena.ts:430-467` | source-verified | pass |
+| Executed | Capacity never goes negative | `competitorBookedUnitsForPct` `:65-67`; `competitorElevatorQueueUnits` `:215-239` | source-verified | pass |
+| Settled | Arena timestamp and slots persist in state (and in the state hash) | `lastUpdateYearIndex` / `lastUpdateDay` `:533-536`; `stateHash` `facade.ts:447` | source-verified | pass |
+| Repeatable | Preview `advanceCompetitorArena` matches the engine tick | `advanceCompetitorArena` `src/farmbench/runner/competitors.ts:98-143` | source-verified; committed-artifact (`enh-competitor-arena-authority.test.ts`: "runner preview NAV equals the engine tick NAV") | pass |
+| Repeatable | Deterministic on a fixed seed/clock | `competitorJitter` + `advanceCompetitorDayEconomics` | source-verified; committed-artifact ("advancement is deterministic and idempotent") | **partly** — derived, not runtime-probed (NP-04 caveat) |
 
-## Full trace
+## Complete trace
 
-1. **Run open.** `createRun` seeds the arena (stage 1/2). Opening stamps are
-   `lastUpdateYearIndex: 0`, `lastUpdateDay: 1` and seven slots for days 1–7.
-2. **Tick assembly.** `createSession` builds `StandardSystemOptions` with
-   `competitors: createCompetitorSystem(catalog.competitors)` when the catalog
-   has the table; `standardSystemNames` includes `competitors`; `runTick` asserts
-   the set matches and calls it in canonical order after `supplyShocks`, before
-   `finance`.
-3. **Clock semantics.** `runTick` advances the clock first and passes the
-   pre-advance clock as `completedClock`; the competitor system prices the phase
-   that just closed. At day 1 all four phases are no-ops because the opening
-   stamp is day 1. From day 2's first phase the arena advances once, then no-ops
-   until the next day.
-4. **Engine mutation.** For each competitor:
-   - `behaviour` from the definition (`aggressive` for prairie);
-   - `daily = DAILY_RETURN_BPS[behaviour]` = 5;
-   - `capacityUnits = competitorBookedUnits(definition)` = `round(5000 × 55/100)` = 2,750;
-   - `customWorkBps = round(2750/5000 × 20)` = 11;
-   - `capacityBps = min(20, crew + machines + crops)` = `min(20, 5+9+2)` = 16;
-   - `phaseNoise = competitorJitter("central-iowa-shared-arena:npc-prairie:Y:D") × 2 ∈ [−2, 2)`;
-   - `returnBps = round(5 + 11 + 16 + phaseNoise)` = **32 ± 2 bps/day** (30–34).
-   NAV multiplies by `1 + returnBps/10,000`; cash by half that; both floor at 0.
-   For comparison: Hansen 21 ± 2, Orchard 14 ± 2, Willow 9 ± 2. The prairie row
-   is the fastest grower and no NPC can ever have a negative return: the
-   smallest possible daily return is 7 bps (Willow: 2 + 2 + 5 − 2), because the
-   non-noise terms dominate the ±2 noise.
-5. **Slots.** `elevatorSlots(catalog, completedClock.yearIndex, completedClock.day,
-   previous)` rebuilds seven slots. Per day: `bookedUnits = min(5000, 1750+1000+2750+500) = 5,000`.
-   `farmBookedUnits` is copied by slot id from the previous array (bounded 0…capacity);
-   `ownerId` is assigned from `ownerBookedUnits[index % 4]` (hansen, orchard,
-   prairie, willow, hansen, orchard, prairie).
-6. **Observation.** `get_elevator_slots` (`foundation.ts#elevatorSlotReport`) reports
-   `capacityUnits 35000`, `bookedUnits 35000`, `availableUnits 0` for the week;
-   the observation slice reports per-day rows with `ownerId`.
-7. **Ledger / NAV.** The tick posts nothing to the farm ledger. Its NAV effect on
-   the farm arrives later through `scoreFarmRun`'s occupancy adjustment
-   (stage 4, NP-10). The NPC NAV is display context only.
-8. **Idempotency evidence.** `tests/unit/engine/enh-competitor-arena-authority.test.ts`
-   (lines 80–90) asserts a repeated advance at the same completed clock returns
-   the identical arena and then the identical state object. That is a committed
-   expectation, not a run in this audit.
+1. **Catalog row.** `npc-prairie` (`competitors.json:31-45`) contributes
+   `behaviour = aggressive`, `labour_crew = 5`, `machine_count = 9`,
+   `crop_ids = ["corn","soybean"]` (2 crops), `contractor_capacity_pct = 55`.
 
-## Findings in this stage
+2. **Arena handler.** `createCompetitorSystem(catalog)` returns a `TickSystem`
+   named `competitors` whose `run` calls
+   `advanceCompetitorArenaState(state, catalog, context.completedClock)`.
 
-- **NP-05 (Medium):** `elevatorSlots` sets `ownerId` from the slot index while
-  `bookedUnits` is the aggregate of all four NPCs; the same calendar day changes
-  owner as the window slides, and `farm` is never named even when
-  `farmBookedUnits > 0`.
-- **NP-09 (Medium):** the live return formula is a one-way ratchet: every term
-  is non-negative except a ±2 bps noise, so no NPC can lose NAV on any day. The
-  runner's `advanceCompetitorArena` (price strength ±100, volatile multiplier)
-  has no production caller despite being the function `lat.md/runner-internals.md`
-  describes as the advance.
-- **NP-10 (Medium):** the occupancy adjustment derived from these slots
-  saturates at −20 bps.
+3. **Engine mutation.** `advanceCompetitorArenaState` (`:544-572`):
 
-## Limits
+   - returns the state unchanged when there is no arena (`:549`);
+   - computes `currentAbsolute` / `targetAbsolute` from
+     `(yearIndex * 365 + day - 1)` and returns unchanged when
+     `targetAbsolute <= currentAbsolute` (`:550-554`);
+   - advances one day at a time, bounded to 200 years, so a skipped/restored
+     clock reproduces the same day-by-day NAV path (`:556-568`);
+   - per day, `advanceCompetitorArenaOneDay` (`:476-542`) re-derives
+     `elevatorSlots`, refreshes `lastUpdateYearIndex`/`lastUpdateDay`, and
+     advances each competitor through `advanceCompetitorDayEconomics`.
 
-Tick determinism is derived from source (pure function of arena + completed
-clock, no RNG state), not runtime-probed. This preserves the earlier report's
-tick-determinism caveat (its NP-04): no fixed-seed tick trace was executed in
-this audit.
+   `advanceCompetitorDayEconomics` (`:430-467`):
+
+   ```text
+   customWorkBps = round(bookedCapacityUnits / 5000 * 20)
+   capacityBps   = min(20, crew + machineCount + cropCount)
+   phaseNoise    = competitorJitter(jitterKey) * 2
+   returnBps     = DAILY_RETURN_BPS[behaviour]
+                 + customWorkBps + capacityBps + phaseNoise + marketReturnBps
+   navCents      = max(0, round(navCents * (1 + returnBps / 10_000)))
+   cashCents     = max(0, round(cashCents * (1 + returnBps / 20_000)))
+   ```
+
+   `DAILY_RETURN_BPS` (`:97-105`) is the single canonical table
+   (conservative 2, balanced 3, aggressive 5) and is re-exported from
+   `runner/competitors.ts:20`.
+
+   Source-derived for `npc-prairie` (aggressive):
+
+   - `bookedCapacityUnits = round(5000 * 55 / 100) = 2750`
+   - `customWorkBps = round(2750 / 5000 * 20) = 11`
+   - `capacityBps = min(20, 5 + 9 + 2) = 16`
+   - deterministic mean daily return = `5 + 11 + 16 = 32 bps` plus
+     `phaseNoise` in `[-2, 2]` and `marketReturnBps` in `[-50, 50]`
+     (`competitorMarketReturnBps` `:133-154`, clipped by
+     `NPC_MARKET_RETURN_BAND_BPS = 50`).
+
+   No negative capacity: `competitorBookedUnitsForPct` clamps
+   `contractor_capacity_pct` to `[0, 100]`; `competitorElevatorQueueUnits`
+   caps pooled NPC units at `5000 - floor(5000 / (N + 1)) = 4000` for the
+   four-competitor catalog.
+
+4. **Observation.** Each day the tick exposes updated
+   `lastUpdateYearIndex`/`lastUpdateDay` and the refreshed
+   `elevatorSlots` window through `get_competitors`; the NAV effect is read via
+   `navFor`. The tick itself writes no ledger posting.
+
+5. **Ledger / NAV effect.** The arena's own NAV/cash are bytes in
+   `state.competitors` and move only through
+   `advanceCompetitorDayEconomics`. The farm ledger is untouched by the arena
+   tick; the farm sees the arena through the shared-gate reads (stage 4) and
+   the occupancy NAV bucket (stage 5).
+
+6. **Cadence.** The clock runs 4 phases/day. The arena system is invoked each
+   phase, and its `(yearIndex, day)` idempotence guard means only the first
+   invocation of a new day advances the arena — i.e. exactly one arena day per
+   simulated day, not four. That is the documented cadence and prevents
+   duplicate bookings.
+
+7. **Year boundary.** `elevatorSlots` (`:257-308`) keys slots as
+   `SLOT-<slotYear>-<day>` with `slotYear = yearIndex + floor((absolute-1)/365)`,
+   and `advanceCompetitorArenaState` steps absolute days, so the slot window and
+   arena timestamps cross the 365-day boundary without truncation.
+
+## Status
+
+- Evidence classes: `source-verified` (implementation), `committed-artifact`
+  (`tests/unit/engine/enh-competitor-arena-authority.test.ts`,
+  `tests/unit/contractmarket-fixes-elevator-slots.test.ts`,
+  `tests/perennial-provisional.test.ts`,
+  `tests/authority-constants.test.ts`,
+  `tests/unit/runner/drivers-scenarios-competitors.test.ts`).
+- Runtime probe: not performed.
+- Outcome: **functional** (source-verified); runtime determinism remains a
+  verification limit (the NP-04 caveat), not an open defect.

@@ -1,50 +1,38 @@
-# Stage 10 — Sale economics by quality grade
+# 10. Sale economics by quality grade
 
-**Verdict: fully functional.** Gates E/R/X/F/O/S/P pass. Evidence class:
-**source-verified**.
+## Scope
 
-## Public tool / action and schema
+1,050¢/bu spot reference, `spot_elevator`, `coop_contract`, `direct_csa`, `food_hub`, specialty oil programme, `specialtyCropEconomicsBand`, `settledLotPriceCents`, `buildSettlementTicket`, freight/shrink/moisture dockage, buyer standing, caller-price rejection, `sell_spot` `scheduleHaul:true`, and `sell_product` redirect.
 
-- `sell_spot` (`markets.ts#marketsToolEntries`, `markets-tool-sell-spot.ts`),
-  `settle_elevator`/`haul_load`/`schedule_delivery` (`logistics.ts`),
-  `sell_direct`/co-op/`direct_csa`/`food_hub` (`market-channels.ts`), specialty
-  delivery (`markets-specialty.ts`), contract tools (`markets.ts`). Caller price
-  keys (`priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu`, sale price
-  aliases) are filtered by `input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`
-  and echoed in `ignoredArgs`.
+## Run identity
+
+Seed `1`, ruleset `standard`, 40-acre `F-001`, 365 days. Source-verified only.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| 1,050¢/bu spot reference settles from persisted truth | `canola.json#base_price 1050/bu` → `markets.ts#createMarketState` overrides fallback 1800; `market-sale-paths.ts#settledLotPriceCents` single authority, called by spot/direct/elevator/specialty/logistics tools | source-verified |
-| Channels incl. specialty oil with own gates/spread | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.canola_oil` (120¢/bu spread, documents, gates); `markets-specialty.ts` routes canola oil lots, diversion `canola_feed_diversion` (lines 1160–1193) | source-verified |
-| `specialtyCropEconomicsBand` applied | `crop-quality.ts#specialtyCropEconomicsBand` (canola yieldSpread 0.16/costSpread 0.11) published in `getCropGuide`/`get_profit_levers` as advisory band; settlement uses `settledLotPriceCents` + specialty terms, not a second band | source-verified |
-| Contract & IP settlement, freight, shrink, moisture, liens, collections at every outlet | `elevator.ts#buildSettlementTicket`, `market-sale-paths.ts#settledLotPriceCents`, `lender.ts#lienSaleGuard` (all outlets), `marketing-contracts.ts#settleDueCollections`, `finance.ts` collections | source-verified |
-| Buyer cannot use caller price | `settled LotPriceCents` recomputes from state; `markets-tool-sell-spot.ts`, `logistics.ts`, `market-channels.ts` all call it and ignore price keys | source-verified |
-| `sell_spot scheduleHaul:true` agrees with `sell_product` redirect | `market-sale-redirect.ts#cropSaleRedirectFor` routes bushel lots to `sell_spot`/`settle_elevator`; `logistics.ts#scheduleHaulBooking` advisory; both use the same lot/unit truth | source-verified |
-| Buyer standing/reputation move price/terms within bands | `direct-channels.ts#directPremiumPct`×standing/100; `buyer-standing.ts#buyerStandingKey`; `elevator.ts#applyReputationTermsToSettlement` once per ticket; `options.ts#standingPriceFactor` | source-verified |
-| Lower grade / wetter lot earns less | `grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` forwarded to `market-sale-paths.ts#GRADE_DISCOUNTS`, `#gradeDiscountFromPriceCents`; moisture shrink/dockage in `settledLotPriceCents` | source-verified |
-| Specialty oil lot meets oil/FFA/identity thresholds | `specialty-contracts.ts#specialtyIdentityGates`/`#cleanoutComplete`/`#offTypeToleranceMet`, called from `market-system.ts#settle` (1599) and `markets-specialty.ts`; `markets-specialty.ts#CAN-16` canola oil diversion on identity failure | source-verified |
-| No phantom legume credit inflates economics | `crop-completion-harvest.ts` lot value has no legume credit for canola; `settledLotPriceCents` reads persisted lot only | source-verified |
+| Gate | Public tool / action | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Spot price | `sell_spot` | phase `E` | `markets-tool-sell-spot.ts` → `settledLotPriceCents`; catalog 1,050 | lot value/grade; buyer quote | `postLedgerEntry` cash, ticket | source-verified |
+| Channels | `sell_direct` / `sell_spot` / `sign_marketing_contract` | sales tools | `markets.json` channels accept `canola` (`spot_elevator`, `coop_contract`, `direct_csa`, `food_hub`); `direct_local` rejects | `market.channels` state | cash/receivable | source-verified |
+| Specialty oil | `settle_specialty_contract` | `M/A/E` | `specialty-contracts.ts#specialtyIdentityGates('canola_oil', …)` with persisted doc/cleanout/off-type/SKU; `settledLotPriceCents` | `lot.specialtyIdentity`; `programmeId:'canola_oil'`; +120¢/bu | premium or failed-lot price | source-verified |
+| Grade price | `settledLotPriceCents` | every outlet | grade table `elevator.ts#gradeDiscountTableCents`; mycotoxin/quality caps; caller price ignored | lot grade/moisture/value | cash | source-verified |
+| Moisture/shrink | `settle_elevator`/`sell_spot` | `E` | `buildSettlementTicket` + `elevatorScaleShrink` + drying fee (canola 10% gate, 13% severe) | ticket lines; `moisturePct` | cash | source-verified |
+| Freight / haul | `haul_load` / `scheduleHaul:true` | `E` | `scheduleHaulBooking`; elevator handling cents | haul receipt lot; `elevator` structure | ledger | source-verified |
+| Buyer standing | quote / sale | engine | `buyer-standing.ts#getBuyerStanding` / `reputationTermsMultiplier` applied once in quote | `state.reputation` | price/terms | source-verified |
+| Caller price | sale args | boundary | `settledLotPriceCents` uses engine quote; caller price in `ignoredArgs` | refusal/ignored | no caller cash | source-verified |
+| Product redirect | `sell_product` | `E` | `market-sale-redirect.ts#cropSaleRedirectFor('canola')` → `['sell_spot','settle_elevator']` for `bu` | redirect payload | n/a | source-verified |
+| Economics band | `get_crop_guide` | observation | `crop-quality.ts#specialtyCropEconomicsBand` (canola yield 0.16, cost 0.11 spread) | advisory | none (explicitly not a quote) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** sale tools in markets domain, phase M/A/E,
-  require an existing graded lot; `sell_product` redirects raw crop lots with a
-  unit-aware code.
-- **Handler → engine mutation:** each outlet calls `settledLotPriceCents` with
-  lot-carried quality inputs (`lotQualityPricingInputs`), checks liens, posts a
-  balanced cash/crop-sales ledger entry, decrements inventory once.
-- **Scheduler/Night:** `createMarketSystem` evening close and Night collections,
-  delivery-window misses, co-stored risk stamp.
-- **Persisted state/invariants:** lot grade/quality, receivables, ledger;
-  `assertStateInvariants`, lien guard, no double-sale via lot id consumed.
-- **Observation/alert:** sales slice, elevator matrix, buyer standing, refusal
-  codes (`NO_SUCH_LOT`, `NON_BUSHEL_LOT`, `CROP_QUALITY_REFUSED_CODE`).
-- **Ledger/NAV:** one posting per sale; receivables and NAV updated from the
-  same lot; cash balance reconciled via `accountBalanceCents`.
-- **Repeatability:** idempotency keys on tickets/order ids; replay cannot
-  re-sell a consumed lot.
+`settledLotPriceCents` is the single price authority for every outlet: it reads the lot's persisted grade/moisture/test weight/bruise/identity, caps the grade from state, applies the engine quote and buyer standing, and ignores caller price keys. `sell_spot` with `scheduleHaul:true` books a haul and returns `DELIVERY_SCHEDULED`; a lot not delivered otherwise returns `DELIVERY_REQUIRED`. Channel capability is enforced by `markets.json` (a channel that omits canola refuses it). The `canola_oil` programme pays a 120¢/bu premium only when persisted identity gates pass; a forged caller label cannot substitute. The quote is 1,050¢/bu from the catalog and the `settledLotPriceCents` waterfall reduces it for lower grade/wetness, not inflates it.
 
-No open finding unique to this stage.
+## Findings
+
+- CAN-A08 (Low): `canola` is not in `CONTRACT_DISCOUNTED_CROPS`, so no 0.8 unsigned fallback is published for canola.
+- CAN-A07 (Low): catalog-less fallback price is 1,800¢/bu.
+- CAN-A01 (High): a lower grade from disease cannot occur for canola because the disease path is absent.
+
+## Verdict
+
+**Partially functional.** The price authority, channels, specialty gates and settlement tickets are source-wired; the contract-fallback and fallback-price drift remain. No runtime probe.

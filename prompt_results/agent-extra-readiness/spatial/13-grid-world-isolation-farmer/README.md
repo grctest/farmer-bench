@@ -1,57 +1,93 @@
-# Grid-world-isolation farmer — agent-readiness audit
+# Prompt: The grid-world-isolation farmer
 
-**Lens:** run-scoped grid worlds keyed by `seed::fieldId` keep concurrent sessions' rasters and
-rollup caches isolated, and that isolation is observable through the public tool surface across a
-365-day season.
+Audit of `prompts/extra-prompts/spatial/13-grid-world-isolation-farmer.md` for the
+narrow lens: **run-scoped grid worlds keyed by seed and field keep concurrent
+sessions' rasters and rollup caches isolated and observable**. Re-derived from
+the current tree on 2026-12-29 with fixed seed `1` (`realism_v1`, 1 m grid).
 
-**Persona:** an AI agent running a fixed-seed (`--seed 1`) season through tools, opening two
-sessions on the same seed/field, mutating one and reading the other via `get_grid_status`.
+## Verdict
 
-**Method / constraint note:** this is a **source-verified** audit of the current checkout. Per the
-operator constraint, **no tests were run and no fixed-seed dispatcher/script probe was executed**.
-Runtime behavior was *not* re-probed; every claim below is tied to a live file/symbol chain or to a
-committed doc/artifact. Evidence labels: **source-verified** (read in this checkout),
-**committed-doc** (lat.md/README), **historical-lead** (prior report in this folder, treated only
-as a lead), **not-re-probed** (runtime probe skipped by instruction).
+**Partial pass — core world and rollup-cache isolation works through the public
+dispatcher path, but cross-session isolation breaks on the live zone-commit
+delta queue and on `get_grid_status` telemetry.**
 
-## Verdict: READY-WITH-GAPS
+What works (probe-backed):
 
-Each `createSession` allocates its own `GridWorld` with its own `Map` store and uniquely scoped
-`RollupCache`; `cachedZoneMean` keys carry `cache.scope` and per-grid object identity, so rasters
-and memo entries cannot collide across worlds. **But** the production zone-commit path still
-queues raster deltas into a **module-global map** keyed only by `fieldId::zoneId`, so a delta
-queued by one session can be drained into another session's raster; `get_grid_status` reads
-**process-global** last-tick stats; spatial telemetry is computed but dropped at the agent-facing
-status boundary; and the two named probe paths (`smoke`, `parallel-bench`) do not exercise world
-isolation at all.
+- `createSession` creates a fresh `GridWorld` (`store`, `rollupCache`, `lastStats`)
+  per session; two seed-1 sessions have distinct objects, distinct cache scopes
+  (`world-2`/`world-3`), and never touch the module-global `gridStore`
+  (probe 1, `dispatcher.ts:443`, `grid-tick.ts:355`).
+- Rasters key by `seed::fieldId` inside the per-session `Map`; the same key text
+  in two worlds is safe because the maps are separate (probe 1).
+- Mutating session A's moisture changes A's `gridLiveChecksum` and leaves B's
+  bytes/checksum and both canonical `stateHash` values untouched (probe 1).
+- Each world's `rollupCache` warms independently (`hits`/`misses`/`version`
+  per world), and the cache key includes scope, grid identity, geometry, strips
+  and version — not just field/zone/layer (probe 1,
+  `rollup-cache.ts:132-190`).
+- A tick's `markRollupDirty` uses `options.world.rollupCache`; session B's
+  version did not move when A ticked (probe 1, `grid-tick.ts:1868-1871`).
+- Dropping a world releases its cache from the `WeakRef` registry and surviving
+  sessions keep ticking independently (probe 3).
 
-## Stage documents
+Defects (see [findings-and-fixes.md](findings-and-fixes.md)):
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | World/cache identity surfaces only after the first grid entry exists; agent status payload drops spatial telemetry. |
-| 2 | World creation | [02-world-creation.md](02-world-creation.md) | `createSession` → `createGridWorld()` → fresh store + fresh `world-N` cache (live chain verified). |
-| 3 | Key isolation | [03-key-isolation.md](03-key-isolation.md) | `seed::fieldId` inside a per-world store; key isolation holds. |
-| 4 | Raster independence | [04-raster-independence.md](04-raster-independence.md) | Per-entry typed arrays are world-owned, but the global pending-delta queue breaks it for zone commits. |
-| 5 | Cache independence | [05-cache-independence.md](05-cache-independence.md) | Cache key includes scope + grid identity + version; live reader found. `cachedFieldRollup` has no live caller. |
-| 6 | Dirty signalling | [06-dirty-signalling.md](06-dirty-signalling.md) | Tick bump is world-scoped; `notifyZoneCommits` bumps every live cache. |
-| 7 | Disposal | [07-disposal.md](07-disposal.md) | Worlds are GC-friendly, but no live disposal hook clears the global queue. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Isolation mostly asserted by a test that uses different seeds; same-seed zone-commit leak untested. Named probes are dead ends. |
+- **F-01 (High):** zone-commit deltas are queued with no world scope from the
+  live scheduler path, and `drainZoneCommitDeltas` always drains the global
+  queue. A delta queued for one session's field was applied to another
+  session's raster (probe 2: mean N `96.03 → 146.09` in the wrong session).
+- **F-02 (Medium):** `get_grid_status` reads process-global `lastGridTickStats()`
+  rather than `context.gridWorld`, so session A reported another session's last
+  tick phase (`grid.ts:97`, probe 1).
+- **F-03 (Medium):** `get_grid_status` returns `liveGrid: null` before the first
+  phase tick, so no checksum, cache scope, version or bumps are visible while
+  the agent is orienting (`grid.ts:55-67`, probe 1).
+- **F-04 (Low):** `notifyZoneCommits` bumps every live cache (all sessions plus
+  the global singleton), not only the owning world (probe 1).
+- **F-05 (Low):** one session's operator telemetry lists every live session's
+  cache scope via `liveRollupCacheStats()` (probe 1).
+- **F-06 (Low):** `cachedFieldRollup` and `staleZoneMean` are published helpers
+  with no production caller (tests only).
+- **F-07 (Low):** the committed seed-1 full-year artifact has no grid checksum
+  or cache telemetry; no year-scale two-session isolation evidence exists.
+- **F-08 (Low):** `get_grid_status` exposes only cache scope/version/bumps,
+  hiding hits/misses/entries needed to observe cache independence.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes, including a **Resolved since prior audit** subsection.
+## Evidence summary
 
-## Design sources read (non-test lat.md + root README)
+| Check | Result | Evidence class |
+|---|---|---|
+| Per-session world/store/cache ownership | Pass | runtime-probed (`--seed 1`) |
+| `seed::fieldId` key isolation | Pass (within world) | runtime-probed |
+| Raster independence under mutation | Pass | runtime-probed |
+| Rollup cache independence | Pass | runtime-probed |
+| Tick dirty-signalling scoped to world | Pass | runtime-probed |
+| Zone-commit scoping | **Fail** (global queue drained by any world) | runtime-probed |
+| `get_grid_status` world telemetry scoping | **Fail** (global `lastStats`) | runtime-probed |
+| Pre-first-tick orientation | **Fail** (`liveGrid: null`) | runtime-probed |
+| Disposal / GC of a world | Pass | runtime-probed |
+| Year-scale isolation evidence | Not present (committed seed-1 artifact lacks spatial evidence; short probes only) | source-verified + probe limitation |
 
-`lat.md/spatial-realism.md` (Grid truth; Parallel determinism and caching), `lat.md/architecture.md`
-(Run lifecycle), `lat.md/spatial-internals.md`, `lat.md/runner-internals.md`, `lat.md/tools.md`,
-`lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/state-seams.md`,
-`lat.md/state-model.md`, `lat.md/simulation.md`, `lat.md/design-decisions.md`,
-`lat.md/scoring.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/public-api.md`,
-`lat.md/api-barrels.md`, `lat.md/invariants.md`, `lat.md/engine-support.md`,
-`lat.md/core-primitives.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md`,
-`lat.md/catalog-domains.md`, `lat.md/persistence.md`, `lat.md/provenance-integrity.md`,
-`lat.md/runner-scripts.md`, `lat.md/scripts-and-tooling.md`, `lat.md/season-workflows.md`,
-`lat.md/cli-commands.md`, `lat.md/cli-and-operations.md`, `lat.md/error-model.md`,
-`lat.md/lat.md`, plus README.md. Only the non-test docs were read; no `lat.md/tests/**`,
-`lat.md/.cache/**`, `plans/`, or `deferred/` docs were consulted.
+## Report contents
+
+- [verification.md](verification.md) — commands, probe outputs, anchor checks, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-world-creation.md](02-world-creation.md)
+- [03-key-isolation.md](03-key-isolation.md)
+- [04-raster-independence.md](04-raster-independence.md)
+- [05-cache-independence.md](05-cache-independence.md)
+- [06-dirty-signalling.md](06-dirty-signalling.md)
+- [07-disposal.md](07-disposal.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
+
+## Method
+
+- Evidence classes: `runtime-probed` (fixed-seed `--seed 1` dispatcher probes
+  plus `bun test` / `parallel-bench.ts`), `source-verified` (line-level code
+  and `lat.md` citations), `test-verified` (unit test results).
+- Full 365-day live dispatcher years were not run: each simulated day is too
+  expensive here (~10 s+ in the seed-1 world). Year-scale claims rely on the
+  committed `realism/bench/bench.json` seed-1 artifact plus the short
+  interleaved-session probes; the limitation is recorded in
+  [verification.md](verification.md).

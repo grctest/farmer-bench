@@ -1,49 +1,128 @@
-# Verification — cover mix
+# Verification — cover mix (`cover_mix`)
 
-## Evidence identity
+## Non-re-probed statement
 
-Seed `1`; ruleset label `standard` with engine truth `realism_v1`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; 365-day horizon, 730-day horizon for weed-seedbank and year-boundary legacy, `realism_v1` for zone/frost seams. Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, full checks, dispatcher probe or live provider were run, and no probe was authorized.
+No runtime behavior was re-probed. Under the audit contract's default, no fixed-seed
+public-dispatcher probe was executed, no operator authorization was requested or
+used, and no tests, lint, typecheck, `lat check`, full check chain or live provider
+was run. There is **no** `runtime-probed` evidence in this folder. Every
+behavioural claim is `source-verified` (current source and caller chain) or
+`committed-artifact` (shipped catalog JSON). Prior `prompt_results/` text is
+`historical` only and never used as proof of current behaviour.
 
-Evidence classes in this document: **source-verified** (current `src/farmbench/**` read), **committed-artifact** (catalog JSON, `lat.md/`, `README.md`, `CHANGELOG.md`), **runtime-probed** (none), **historical** (prior `prompt_results/` reports, used as leads only).
+## Sources read
 
-## Source-derived checks
+- `lat.md/` non-test docs (all directly under `lat.md/`, notably
+  `crops.md`, `crop-operations.md`, `tool-catalog.md`, `tool-plumbing.md`,
+  `tools.md`, `scoring.md`, `invariants.md`, `environmental-systems.md`,
+  `state-model.md`), root `README.md`, `CHANGELOG.md`.
+- Current source anchors listed in the prompt; every cited symbol was resolved
+  against the tree (table below).
+- Prior `prompt_results/consequences/crops/cover-mix/` reports as historical
+  leads only.
 
-1. **Catalog identity** [committed-artifact]: `src/farmbench/catalog/data/crops/cover_mix.json` — `gdd.base_c 0`, `upper_c 25`, `to_maturity_c_days 750`; window Sep 1–Oct 5; `interseed_allowed: true`; seed rates 70 rye / 16 crimson clover / 7 oilseed radish lb/ac; `typical_final_stand_fraction 0.6`; `nitrogen_credit_lb_ac 38`; `base_price: null`; `soil_service_credit_cents_ac 5000`; every provenance block `estimate`/`low`.
-2. **Crop id union** [source-verified]: `src/farmbench/catalog/schemas.ts#CROP_IDS` includes `cover_mix`; `#isCatalogCropId` is a membership guard only.
-3. **Seed population** [source-verified]: `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` with component rows 18,000/60,000/25,000 seeds per lb gives 2,395,000 planted seeds/ac and 1,437,000 final stand, inside the 1,000,000–5,000,000 band.
-4. **Stand and biomass** [source-verified]: `src/farmbench/engine/phenology.ts#COVER_MIX_FULL_BIOMASS_KG_HA` = 6,178; `#coverMixGddFraction` clamps GDD/maturity; `#coverMixBiomassKgHa` scales by fitness and returns 0 on failure; `#coverMixStageForStand` publishes dormancy/regrowth bands. The agronomy tick rewrites `field.forageKgHa` from biomass each tick [`src/farmbench/engine/agronomy.ts` 2057-2065].
-5. **Intercrop paths** [source-verified]: `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES.cover_mix` forage = `COVER_MIX_FULL_BIOMASS_KG_HA`; `#plantIntercrop` adds it at planting (193-194); `#grazeCoverCrop` enforces the 800 kg/ha floor (323-331), herd presence (296-317) and 21-day rest (283-295); `#terminateIntercrop` banks a fixed 43 kg/ha and never touches `weedSeedbank` (448-469).
-6. **Termination settlement** [source-verified]: `src/farmbench/engine/crop-operations.ts#applyCoverTermination` clears the field stand, writes history once per crop year, scales the N credit by biomass fraction, multiplies `weedSeedbank` by 0.85 (or 1.0 for removed residue), and posts 5,000¢/ac only when `field.cropStand?.cropId === 'cover_mix'` (1447-1574).
-7. **Zoned routing** [source-verified]: every opening field is given two zones [`src/farmbench/engine/scenario.ts` 322-375, 729-749]; `createTerminateWorkOrder` routes any field with zones to `createZonedTerminateWorkOrder` [`src/farmbench/tools/registry-work-orders.ts` 2602-2648]; zone commits terminate zone stands in `crop-zone-commit.ts` (1275-1285) after `applyFieldOperationCompletion` [`scheduler/index.ts` 2616-2669].
-8. **Weed seedbank** [source-verified]: `src/farmbench/engine/soil.ts#advanceWeedSeedbank` clamps 0..1; the only live caller is the agronomy tick [`agronomy.ts` 1481-1492] with `escaped`, `controlled: false`, `coverCrop` for `cover_mix`/`alfalfa`, `days: 1/4`.
-9. **No-sale guards** [source-verified]: `src/farmbench/engine/harvest.ts#harvestToInventory` throws on `handling_class === 'cover_crop'` or a null base price (808-816); `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` returns a zero payable with `unsellableCropRefusal` before counterparty terms (605-638); `src/farmbench/engine/crop-zones.ts#harvestZone` throws `UNSELLABLE_CROP` for a cover zone (1242-1246).
-10. **Service credit read** [source-verified]: `src/farmbench/engine/scoring.ts#soilServiceCreditCents` sums unique `cover_mix soil service credit:` memos (1159-1176) and is reported by `scoreFarmRun` (1349-1365); `src/farmbench/engine/ledger.ts` line 144 owns the memo constant.
-11. **Watermark** [source-verified]: `src/farmbench/engine/state/field-state.ts` line 130 declares `serviceCreditPostedYearIndex`; the only writes are `crop-operations.ts` 1562 and the only reads are `observability.ts` 1155-1160.
-12. **Residue fate** [source-verified]: `residueFate` is an optional parameter of `applyFieldOperationCompletion` (1602) threaded at 1627; none of the four call sites supplies it (`scheduler/index.ts` 2616-2622, `coop-system.ts` 1049, `custom-job-market.ts` 185, `hire-contractor.ts` 1208); `setStrawFate` writes `field.strawFate` only.
-13. **Grazing mint inputs** [source-verified]: `NOMINAL_FEED_VALUE_CENTS_PER_KG` = 30 (`livestock-reserves.ts`); `grazeCoverCrop` credits `addedFeedKg × 30` to `feedReserveValueCents` (`intercropping.ts` 392-404); `collectRawSums` adds herd `feedReserveValueCents` to the inventory NAV bucket (`scoring.ts` 771-779).
-14. **Rotation legacy** [source-verified]: `refinedRotationQualityFactor` grants ×1.02 after `cover_mix` (except canola) and `rotationWeedPressure` subtracts 0.05 (`crop-quality.ts` 643-678, 1752-1776); the planting tool calls `plantingRotationQuality` (`registry-work-order-planting.ts` 1537, 2112); `soilMemoryYieldFactor` prices the seedbank up to a 15% yield loss (`yield.ts` 377-386).
-15. **Prior findings** [historical]: F1 (seed-set clock) still open → F-07; F2 (unterminated marker) still open → F-08; F3 (grazing gate) open, unprobed, and bypassed on the interseed path → F-01.
+## Symbol resolution (all `source-verified`)
+
+| Prompt anchor | Resolved |
+|---|---|
+| `src/farmbench/catalog/data/crops/cover_mix.json` | committed artifact: 750 GDD 0/25, window Sep 1–Oct 5, `interseed_allowed: true`, rye 70 / clover 16 / radish 7 lb/ac, `nitrogen_credit_lb_ac: 38`, `base_price: null`, `soil_service_credit_cents_ac: 5000`, harvest kind `season`/`spring` |
+| `catalog/crops.ts#findCropDefinition` | yes (line 236); null guard via `isCatalogCropId` |
+| `catalog/schemas.ts#CROP_IDS`, `#isCatalogCropId` | yes; `cover_mix` in `CROP_IDS` |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes; `cover_mix` band 1,000,000–5,000,000 seeds/ac; rows 18k rye / 60k clover / 25k radish |
+| `catalog/grain-handling.ts` | yes; `cover_mix` handling class `cover_crop` (zero moisture / null drying gates) |
+| `engine/intercropping.ts#INTERCROP_PROFILES`, `#terminateIntercrop`, `#grazeCoverCrop`, `#intercropFactor`, `#intercropAlerts` | yes; `cover_mix` profile 4,600¢/ac, competition 0.6, N 43 kg/ha, forage `COVER_MIX_FULL_BIOMASS_KG_HA` (6,178) |
+| `tools/registry/intercropping.ts` | yes (`plant_intercrop` order 151, `graze_cover_crop` 152, `terminate_intercrop` 153, `get_intercrop_status` 154) |
+| `tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` | yes (module-private `const`, `['cover_mix','alfalfa']`) |
+| `tools/registry-work-order-planting.ts` | exists; `plant_intercrop` is **not** here — it lives in `registry/intercropping.ts` (prompt anchor imprecise) |
+| `engine/soil.ts#coverCropNitrogenCredit`, `#advanceWeedSeedbank` | yes (3% N concentration; escaped 0.06, controlled 0.18, cover 0.05 per day, 0..1 clamp) |
+| `engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor`, `#rotationPathogenPressure` | yes; `canola` is the only ineligible successor; `cover_mix` is a legume predecessor (line 706) |
+| `engine/scoring.ts#soilServiceCreditCents` | yes; memo-prefixed `other_income` credits, de-duped by memo |
+| `engine/state/field-state.ts` (`weedSeedbank`, `serviceCreditPostedYearIndex`) | yes |
+| `engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor` | yes |
+| `engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics` | yes; `cover_mix` optimal 258, 0.001/0.003 per day, min temp 4 °C, final day 278, void factor 0.7 |
+| `engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate` | yes; `COVER_MIX_FULL_BIOMASS_KG_HA = 6178`, `coverMixGddFraction`, `coverMixBiomassKgHa`, `coverMixStageForStand` |
+| `engine/harvest.ts#harvestToInventory` | yes; refuses `handlingClass === 'cover_crop'` or null base price |
+| `engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes; null base price → `UNSELLABLE_CROP` refusal |
+| `engine/elevator.ts#buildSettlementTicket` | yes |
+| `engine/food-safety.ts#traceabilityComplete` | yes |
+| `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState` | yes |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes |
+| `runner/tool-validation.ts#validateToolArgs` | yes |
+| `runner/dispatcher.ts#invokeTool` | yes |
+| `engine/tick.ts#runTick` | yes |
+| `engine/observe.ts#buildObservation` | yes; `FieldObservation.coverMix` typed; populated in `observe-views.ts` |
+| `engine/ledger.ts#postLedgerEntry` | yes; `SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit'` |
+| `engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun` | yes |
+| `engine/state/invariants.ts#assertStateInvariants` | yes |
+
+## Source-derived arithmetic checks
+
+- `FULL_BIOMASS`: `6178 kg/ha` (`COVER_MIX_FULL_BIOMASS_KG_HA`).
+- `N credit` full: `38 lb/ac × 1.12085 = 42.59 kg/ha` (rounded `42.6`).
+- `N` at 50% `biomassFraction`: `round(38 × 1.12085 × 0.5) = 21 kg/ha`.
+- `service credit` (whole field): `5,000 × field.acres` cents; 40 ac =
+  `200,000¢`. On a failed stand with `biomassFraction = 0` the credit is still
+  `200,000¢` (F11).
+- `residue` at full biomass: `round(6178 × 0.6) = 3,707 kg/ha`.
+- `weedSeedbank` on termination: `old × 0.85` (fixed).
+- `grazing`: floor `800 kg/ha`; consumption `min(avail − 800, 25 × head × days)` kg/ha;
+  feed value `NOMINAL_FEED_VALUE_CENTS_PER_KG` (`30¢/kg`) per consumed kg × acres;
+  labour cost `max(1, round(consumedKgHa × 0.4))` cents.
+- `interseed cover_mix`: `forageKgHa` + `6,178` immediately; `terminateIntercrop`
+  N `= 43` kg/ha flat; residue `= 0.6 × 6,178 = 3,707 kg/ha`.
+- `interseed seed cost`: `4,600 × field.acres` cents (plus labour on graze).
+- Zoned termination: `N = 0`, `service credit = 0` (F1).
+
+## Replay and duplicate-completion assertions (`source-verified`)
+
+- **Whole-field completion once**: `applyFieldOperationCompletion`
+  (`case 'terminate_cover'`) removes `field.cropStand` in the returned state;
+  a replayed `applyCoverTermination` with no `cropStand` computes
+  `wholeFieldCover = false`, `zonedCredit = 0` and returns state unchanged.
+- **History idempotence**: `withFieldHistoryOncePerCropYear` returns the field
+  unchanged when a `(crop_mix, yearIndex)` row exists.
+- **Ledger idempotence**: `soilServiceCreditCents` uses `uniqueBy(posting.memo)`
+  and the memo is `${SOIL_SERVICE_CREDIT_MEMO}: ${fieldId} year ${yearIndex}`, so
+  duplicate postings add no extra NAV.
+- **Work-order replay**: `scheduler/index.ts` only runs completion on a
+  transition to `complete`; `committedZones` guards zoned commits
+  (`applyZoneCompletion`); `applyZoneDECommit` `case 'terminate_cover'` returns
+  state if `zone.cropStand === undefined`.
+- **No harness faults**: tool refusals are returned as codes
+  (`UNPRICED_CROP`, `UNSELLABLE_CROP`, `PREDONDITION_FAILED`, `FIELD_OCCUPIED`,
+  etc.); `harvestZone`/`harvestToInventory` throw `ToolInputError`, which
+  `classifyToolError` maps to `VALIDATION_ERROR`.
+
+## Year-boundary assertions (`source-verified`, 730-day reasoning)
+
+- `clock.ts#advancePhase` only rolls `yearIndex += 1, day = 1`; it does not reset
+  `field.cropStand`, `forageKgHa`, `weedSeedbank`, `residueKgHa`, `fieldHistory`,
+  `serviceCreditPostedYearIndex` or the ledger.
+- A standing cover persists as `FIELD_OCCUPIED` for the next `plant_field`; no
+  silent clearing exists except a frost kill (`frostHardinessForCrop
+  ('cover_mix') = -8 °C`, `evaluateCropKillGates`).
+- `fieldHistory` keeps the last four seasons; the credit guard
+  (`hasHistoryRecordForCropYear`) and the ledger memo key include `yearIndex`, so
+  a new year is a new field-year (one credit per field-year, no cross-year
+  double-post).
+- Missing: `UNHARVESTED_HISTORY_MARKERS` has no `cover_mix` entry, so no rollover
+  marker or alert exists (F5).
 
 ## Authorized probe evidence
 
-None. No fixed-seed public-dispatcher probe was authorized for this audit, so no exact dispatcher calls, states or hashes are recorded. `PROBE_DIGEST_VERSION`/`assertProbeAuthorized` in `src/farmbench/engine/authorized-probe.ts` remain the only legitimate way to record one.
+None. No operator authorization was given or used; the probe section is
+intentionally empty.
 
-## Replay and year-boundary assertions (to run when authorized)
+## Known source/documentation discrepancies found
 
-| # | Assertion | Seed(s) | Horizon |
-|---|---|---|---|
-| R1 | Whole-field cover: plant in window, terminate → exactly one `cover_mix soil service credit: F-001 year N` posting and `serviceCreditPostedYearIndex === N`; second termination posts nothing. | 1, 2, 3 | 365 |
-| R2 | Zoned cover on F-001: the same sequence → currently **zero** service postings (expected failure F-02); after the fix, exactly one 200,000¢ posting. | 1, 2, 3 | 365 |
-| R3 | `plant_intercrop cover_mix` then same-day `graze_cover_crop` → currently succeeds and raises `feedReserveValueCents` (expected failure F-01); after the fix, refused with no reserve change. | 1, 2, 3 | 365 |
-| R4 | Never terminate: day-365 snapshot still carries the stand, `weedSeedbank`, residue and soil N; day-730 snapshot still carries them, and no named marker exists (F-08). | 1 | 730 |
-| R5 | `harvest_field` on a zoned mature cover → currently expected harness error (F-05); after the fix, a clean `enablingTool: terminate_crop` refusal. | 1 | 365 |
-| R6 | Attempt `sell_spot`, `sell_direct`, `donate` on a cover lot → no lot can be minted; `harvestToInventory` throws `UNSELLABLE_CROP`. | 1 | 365 |
-| R7 | `realism_v1` zone/frost seam: winterkill at −8 °C leaves a failed stand; termination pays zero biomass N but currently still pays the service credit (F-04). | 1 | 365 |
-| R8 | Replay a terminated cover from a pre-completion snapshot → identical state hash and identical ledger posting ids (no double post). | 1 | 365 |
-
-## Explicit non-re-probed statements
-
-- No dispatcher success is asserted for any tool; all reachability is source-derived.
-- Economic figures (5,000¢/ac service, 38 lb/ac N, 43 kg/ha intercrop N, 30¢/kg feed, 4,600 vs 8,835¢/ac seed) are catalog or source inputs, not realized outcomes.
-- Seeds `2` and `3` were not executed; the 730-day horizon was not executed; `realism_v1` zone/frost seams were not executed.
-- No `cover_mix` sale, no grazing bout, no termination and no year rollover was run in this audit.
+- Prompt lists `plant_intercrop` under `tools/registry-work-order-planting.ts`;
+  the live handler is in `tools/registry/intercropping.ts` (tool config) and
+  `engine/intercropping.ts#plantIntercrop` (engine).
+- `lat.md/crops.md` claims `terminateIntercrop` banks the catalog N credit
+  "including on zoned fields" and that `applyFieldOperationCompletion` accepts
+  `ResidueFate` when supplied; the latter is true in code but no live caller
+  passes it, and the zoned `terminate_cover` path never reaches
+  `applyCoverTermination`.
+- `crop-zones.ts#LEGUME_N_CREDIT_LB_AC.cover_mix = 30` is inconsistent with the
+  catalog's 38 lb/ac (F16).

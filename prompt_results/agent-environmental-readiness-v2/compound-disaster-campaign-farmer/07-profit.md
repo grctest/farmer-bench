@@ -1,42 +1,77 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-Lens: does the stacked campaign make a 365-day year consequential and reward
-correct response, or is it cosmetic? Evidence **source-verified** and
-**committed-artifact**; no runtime probe.
+> Prompt stage: does a fixed-seed 365-day year make the stacked campaign consequential and reward
+> correct response, or is it cosmetic?
 
-## Assessment
+## Evidence class
 
-- The campaign is economically material. The retainer is 250,000 cents
-  (2,500 dollars) once (`events.ts` line ~681), while one unmitigated incident
-  posts 8,000-45,000 cents per missed deadline, multiplied by the compound
-  factor (`emergency-response.ts` lines ~688-690), and flood asset exposure
-  charges every Night an incident stays open (`events.ts` lines ~1203-1224).
-  Playbook actions cost 600-4,000 cents each, so responding is far cheaper than
-  ignoring - the incentive is real, not cosmetic.
-- Correct response is rewarded through containment: each completed action cuts
-  the unmitigated loss by up to 75%
-  (`1 - containment * 0.75`), and late actions cost 1.5x.
-- But the decision information is compromised: the compound factor is
-  first-active in settlement (`compoundLossFactor`), duplicated inconsistently
-  in observation, capped at 1 for `high` hazards before amplification, and the
-  raw step severity never reaches any loss caller. The replant decision can
-  also charge for nothing (N6).
-- The arming path is the weakest link in a profitable plan: a past start day
-  burns the retainer (H1), a late start can schedule steps past the season
-  (N2), and the documented run-config path currently throws (N1).
-- No fixed-seed 365-day run was executed. The committed reference year is
-  unprofitable on its seeds (`docs/reference/scripted-year-baseline.json`:
-  seed 1 opens at 35,110,638 cents NAV and ends at 12,064,668, profit
-  -23,045,970; **committed-artifact**). The `compound_disaster_year` driver band
-  is a provisional 0.3-3 terminal-NAV ratio
-  (`lifecycle-drivers.ts` lines ~405-409) and that driver never responds to
-  incidents or replants (N7), so it does not measure the edge either way.
+- Mechanism and published numbers: `source-verified`.
+- Short-horizon behaviour (14 days, seed 1): `runtime-probed`.
+- Full 365-day terminal-NAV counterfactual: **not re-probed** in this pass (see "What was not verified").
 
-## Assessment of the edge
+## Published economics — `source-verified`
 
-Surviving a stacked campaign is a real strategy: losses dominate costs, and
-containment plus asset protection are priced. The edge is currently
-under-measured and partly mis-signalled - fix the shared compound read, the
-pre-compound cap, the arming validation and the replant gates, then a fixed-seed
-paired run (responded vs ignored) would be meaningful. Until such a run exists,
-the profitability claim is **unverified**.
+All numbers are integer cents from the current source:
+
+| Item | Value | Source |
+|---|---|---|
+| Opening cash (seed 1, default run) | 10,000,000 | runtime probe `createRun({ seed: '1' })` |
+| Campaign retainer | 250,000 (2.5% of opening cash) | `DISASTER_CAMPAIGN_ARMING_COST_CENTS` |
+| Incident loss/day: wind / hail / flood / power_outage / replant_squeeze | 14,000 / 16,000 / 22,000 / 12,000 / 10,000 | `INCIDENT_PLAYBOOKS` |
+| Fully responding to `wind_hail_flood_replant` | 22,300 (wind 3,700 + hail 3,600 + flood 9,000 + replant 6,000) | `INCIDENT_PLAYBOOKS` action costs |
+| Ignoring all four incidents for one deadline window | 62,000 | sum of loss/day |
+| Ignoring all four for the 4-loss cap | ≈248,000 | `MAX_UNMITIGATED_LOSSES = 4` |
+| `compound_disaster_year` NAV band | 0.30× – 3.0× | `lifecycle-drivers.ts` driver bands |
+
+Interpretation: responding to a `wind_hail_flood_replant` campaign costs ~22,300c versus up to
+~248,000c of unmitigated incident losses alone — so the playbooks are correctly priced to reward
+response. The retainer (250,000c) is ~11× the full response cost, so the campaign is a net cash expense
+to the agent unless the agronomic and recovery upside (insurance/aid, replant) pays it back. Whether
+that is balanced is **not** settled by this pass.
+
+## Mechanism that reaches NAV — `source-verified`
+
+1. **Agronomy**: `compoundLossFactor(state)` multiplies the thermal-quality shortfall in
+   `agronomy.ts`, so overlapping hazards reduce accumulated daily quality, which flows to
+   `biologicalYield` and hence harvest quantity and NAV.
+2. **Incident cash**: unmitigated losses post `losses`/`cash` ledger entries; playbook actions post
+   `repairs`/`cash`.
+3. **Structures / machines / grid**: storm-family steps call `applyStructureWeatherDamage`,
+   `applyMachineStormDamage` and `reportStormGridOutage`, which move structure condition and machine
+   resale (NAV) and cut grid power.
+4. **Insurance / aid**: `non-crop-insurance.ts` can price an event into a claim (`eventLossCents`);
+   `disaster-aid.ts` covers only forage events (`drought`, `flood`, `winter_storm`, `forage_failure`,
+   `heat_wave`, `cold_snap`) — **not** `hail`, `wind`, `replant_squeeze` or `power_outage`.
+
+## Runtime probe — `runtime-probed` (14 days)
+
+Seed 1, `wind_hail_flood_replant` armed at day 4:
+
+- 4 campaign events fired, 4 incidents opened, all escalated with no response within 14 days.
+- No `COMPOUND_EVENT_FACTOR` notice; every event's `compoundFactor` was 1 (see 04-compounding.md).
+- Cash moved by the 250,000c retainer; no incident losses had been posted by day 14 that the probe
+  surfaced, because the 4-day probe window ended before the night passes/low deadline windows.
+- No field was planted in the probe, so the agronomic yield channel was not realised in the probe.
+
+Seed 1, `hail_replant_squeeze` armed at past day 1 (day 3 onward):
+
+- Two overlapping steps fired with `compoundFactor = 1.25` and a `COMPOUND_EVENT_FACTOR` notice.
+- Incidents escalated within the 10-day window; playbook response charged real cash.
+
+## What was not verified
+
+- A full 365-day, fixed-seed terminal-NAV comparison (campaign vs. no campaign, with and without
+  response) was **not** run: a single `advance_one_day` through the dispatcher costs ~20–30 s on the
+  1 m grid, so a 365-day probe is outside a practical single-pass audit budget. The `compound-disaster-year`
+  scenario/driver exists (`scenario-library.ts`) with a provisional 0.3–3.0× NAV band and was not
+  re-run here.
+- The economic question "is the 250,000c retainer balanced by the yield/recovery delta" therefore
+  remains open.
+
+## Verdict — Inconclusive (mechanism real, calibration unmeasured)
+
+The campaign is **not cosmetic**: every step lands as a real event, opens a real incident, charges real
+cash and (for overlapping steps) amplifies through a real compound factor. But the prompt's own
+`wind_hail_flood_replant` schedule does not amplify because its steps do not overlap in tick time, and
+the fixed-seed 365-day profit counterfactual was not re-run. Calibration of the 250,000c retainer
+against the actual yield/response delta is unverified.

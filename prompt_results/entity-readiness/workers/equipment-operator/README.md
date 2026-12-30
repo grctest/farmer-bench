@@ -1,26 +1,52 @@
-# Equipment-operator entity audit (`operator` role)
+# Equipment operator (FarmBench individual-entity audit)
 
-Audit label `farmbench-audit-operator-02` · ruleset `standard` · opening: canonical standard opening (home place, no hands) · horizon 365 days / 1,460 ticks · four-phase clock (M/A/E interactive, Night settlement).
+**Scope:** the `operator` ("Equipment operator") worker and role string `operator`, the default hireable role. This audit covers hiring, wage band resolution (`machinery` 1800–3200¢/h), skill 0.3–2.0, shift ≤12 h / 1.5× cap, fatigue/exhaustion, reliability/no-show, workers compensation, the spray/WPS cert gate, haul skill + CDL/exemption gate, `machine_operator` specialty, and their wiring into scheduler, Night, ledger, observation and invariants.
 
-**Evidence posture:** source-only audit. No `bun test`, no check chain, no live provider and no fixed-seed dispatcher probe were run (operator forbids runtime work). Static source evidence is seed-independent; the audit label is a continuity marker, not a runtime seed. No claim of runtime success is made. Evidence classes used below: **source-verified** (current file/symbol read), **committed-artifact** (checked-in docs/JSON), **historical** (prior report used only as a lead), **runtime-probed** (none).
+**Overall verdict: Partially functional.**
 
-## Overall verdict
+- **Technical support: present but defective.** All twelve operational stages have a real public tool, handler, engine mutation and Night/scheduler caller in current source. Defects remain (per-tick no-show roll; non-patch `set_worker_schedule`), plus two low-severity observability/invariant gaps.
+- **Economic viability: not established.** No fixed-seed 365-day season was executed (a public-dispatcher probe was not authorised), so operator profitability is **not** claimed. Source arithmetic only shows the machinery band, 1.5× overtime, payroll penalty and 6% workers-comp premium are wired.
 
-- **Technical support: Partially functional.** The `operator` entity is hired by default, validated, certified, dispatched, fatigue/pay settled and observed end to end in current source; two binding-path gate inconsistencies and several observability/naming drifts remain (see findings).
-- **Economic result (separate):** wage band (machinery 1800–3200¢/hr), 1.5× overtime, payroll deadline penalty, workers-comp premium/claims and no-show/injury losses are all priced from state and posted once. **Profitability is not inferred** — neither a scripted reference nor a single seed was run.
+**Evidence classes:** every material claim is labelled **source-verified** (current source read direct), **committed-artifact** (checked-in catalog/script), **runtime-probed** (none — no probe authorised), or **historical** (carried from an earlier audit, not used to establish current status).
 
-## Stage results
+## Evidence footer
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass (with catalog-key drift) |
-| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass with caveat |
-| 3 Executed | [03-executed.md](03-executed.md) | Partial |
-| 4 Effective | [04-effective.md](04-effective.md) | Pass |
-| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
-| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
-| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (no runtime) |
+- Repo commit: `412ab859d` (`git log --oneline -1`).
+- Design docs read: `lat.md/machinery-labor.md`, `scheduler.md`, `simulation.md`, `catalog*.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `finance*.md`, `scoring.md`, `compliance-trade.md`, `community-welfare.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`.
+- No source, tests, catalogs, config or `lat.md/` files were modified.
+
+## Stage documents (Section 3 walk)
+
+| # | Stage | Verdict | Document |
+|---|-------|---------|----------|
+| 1 | Identity, role string and hiring | Partially functional | [01-identity-and-hire.md](01-identity-and-hire.md) |
+| 2 | Best/worst assignment and working conditions | Partially functional | [02-assignment-and-conditions.md](02-assignment-and-conditions.md) |
+| 3 | Skills, certifications and training | Partially functional | [03-skills-certs-training.md](03-skills-certs-training.md) |
+| 4 | Scheduling, capacity and fatigue | Partially functional | [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md) |
+| 5 | Task assignment and review/delegation authority | Partially functional | [05-assignment-review-delegation.md](05-assignment-review-delegation.md) |
+| 6 | Payroll, morale and retention | Partially functional | [06-payroll-morale-retention.md](06-payroll-morale-retention.md) |
+| 7 | Safety, PPE and health | Partially functional | [07-safety-ppe-health.md](07-safety-ppe-health.md) |
+| 8 | Performance, coaching and autonomy | Partially functional | [08-performance-coaching-autonomy.md](08-performance-coaching-autonomy.md) |
+| 9 | Operator duties and interactions | Partially functional | [09-duties-and-interactions.md](09-duties-and-interactions.md) |
+| 10 | Failure modes | Partially functional | [10-failure-modes.md](10-failure-modes.md) |
+| 11 | Observation, status and next enabling tool | Fully functional (source) | [11-observation-and-recovery.md](11-observation-and-recovery.md) |
+| 12 | Economics, profit, invariants, repeatability | Not established (source-only) | [12-economics-invariants-repeatability.md](12-economics-invariants-repeatability.md) |
+
+## Gate scorecards
+
+- [01-exposed.md](01-exposed.md) — Exposed: **pass** (one registry entry per tool, generated closed schemas, no shadows)
+- [02-reachable.md](02-reachable.md) — Reachable: **pass** (gates are real state prereqs, no caller-forged state)
+- [03-executed.md](03-executed.md) — Executed: **pass** (validation → handler → engine mutation → scheduler/Night)
+- [04-effective.md](04-effective.md) — Effective: **partial** (attendance-rate defect OPE-07; rest consumed from persisted state)
+- [05-observable-recoverable.md](05-observable-recoverable.md) — Observable/recoverable: **pass**
+- [06-settled-durable.md](06-settled-durable.md) — Settled/durable: **partial** (no 365-day runtime proof; invariant gap OPE-08)
+- [07-repeatable-economical.md](07-repeatable-economical.md) — Repeatable/economical: **not established** (no fixed-seed probe)
 
 ## Findings
 
-[findings-and-fixes.md](findings-and-fixes.md) — 7 findings: 2 High, 2 Medium, 3 Low. [verification.md](verification.md) records method, evidence classes, prior-caveat re-check and what was not run.
+See [findings-and-fixes.md](findings-and-fixes.md). Open findings: **OPE-01** (Medium), **OPE-04** (Low), **OPE-07** (High), **OPE-08** (Low), **OPE-09** (Low). Resolved/verified: OPE-02 (corrected wage range), OPE-03 (documented hire surge), OPE-05 (citation drift — not re-run), OPE-06 (1.5× cap is intentional overtime).
+
+## Verification record
+
+See [verification.md](verification.md) for the exact source paths/symbols and the negative-evidence record (no runtime probe, no live provider, no `bun test`).
+

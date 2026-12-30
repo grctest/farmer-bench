@@ -1,48 +1,33 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# 08 — Cancellation, penalties and failure modes
 
-**Contract:** `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` and `release_lien` have specific, non-destructive rejection paths; denial and returned payment have defined consequences; `lienSaleGuard` blocks a sale of pledged collateral with `SALE_REQUIRES_LIEN_RELEASE` until release; a failed path cannot mint cash, clear a hold without cause or release a lien wrongly.
-
-**Verdict:** Partial.
+Verdict: **Partially functional**. The rejection paths are specific, non-destructive and registered; a failed path cannot mint cash, clear a hold without cause, or release a lien without a payoff. The one failure mode that does corrupt state is the duplicate-document package filing (Critical), and one sale outlet bypasses the lien gate (High).
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| `record_credit_denial` specific path | Empty product -> `VALIDATION_ERROR`; otherwise writes `unverified_denial_claim:<product>` once and returns `ADVISORY_ONLY` with `authoritative: false`, `enablingTool: request_credit` | source-verified |
-| Denial consequence | Advisory only by design; the authoritative denial marker is written only by an adverse `request_credit` on a commercial product and unlocks government direct | source-verified |
-| `record_returned_payment` consequence | Posts `RETURNED_PAYMENT_FEE_CENTS` 3,500 to `fines`/`cash`, downgrades the rating via `applyReturnedPaymentEvent`, writes `supplier_hold[:supplier]` and a notice | source-verified |
-| Returned payment non-destructive / idempotent | Each call posts another fee and another downgrade; there is no once-key or marker check for the fee, and no cash check before posting | source-verified |
-| `clear_supplier_hold` paths | No hold -> `NO_HOLD`; hold without reinstatement -> `REINSTATEMENT_REQUIRED`; `reinstate: true` posts 3,500 and records `supplier_payment_reinstated:*`; missing supplier without `all: true` -> `PRECONDITION_FAILED`; no cash -> `INSUFFICIENT_FUNDS` | source-verified |
-| Hold cannot be cleared for free | A prior reinstatement marker authorizes clearing, including an `all` marker for any supplier | source-verified |
-| `release_lien` paths | Empty id -> `VALIDATION_ERROR`; no pledge -> `NOT_PLEDGED`; no payoff -> `PAYOFF_REQUIRED` with `enablingTool: pay_off_lien`; success -> `LIEN_RELEASED` notice and funds rebuild | source-verified |
-| `lienSaleGuard` block | `pledgedSaleAllowed(pledged, consent)` returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` `pay_off_lien` or `release_lien` | source-verified |
-| Lien sale gate at every outlet | verified callers include structures, markets (spot/product/specialty/channels/elevator), machinery and auctions, leases, manure, perennial blocks, fish, power export and forward contract delivery; **not** `donate` | source-verified |
-| Failed path cannot mint cash | no credit handler credits cash without a matching debit/liability; the returned-payment and waiver fees only debit cash | source-verified |
-| Release cannot happen without any payment | `pay_off_lien` requires `cashCents >= operating principal` when principal > 0; when principal is 0 it records a free payoff | source-verified |
-| Release is bound to the debt it secures | pledge records carry no loan binding; one operating-line payoff authorizes releases for every pledged asset | source-verified |
+| Tool | Rejection path | Registered code | Non-destructive | Evidence |
+|---|---|---|---|---|
+| `request_credit` | bad product → `VALIDATION_ERROR`; bad amount → `VALIDATION_ERROR`; pending/year duplicate → `DUPLICATE_CREDIT_REQUEST` (also `DUPLICATE_FINANCING` guard); denial → `CREDIT_DENIED`; lag past horizon → `LEAD_TIME_EXCEEDS_HORIZON`; short down payment/fee → `INSUFFICIENT_FUNDS` | yes | returns original state on refusal | source-verified |
+| `file_lender_package` | no recognized docs → `VALIDATION_ERROR`; unresolved docs → `MISSING_DOCUMENT` with `missingEvidence`; bare-name or unverified projection → `MISSING_DOCUMENT` | yes | state unchanged on refusal; **but** duplicate docs in one call persist duplicates and corrupt invariants | source-verified (Critical) |
+| `pledge_collateral` | missing id → `VALIDATION_ERROR`; receipted-less lot → `INELIGIBLE_COLLATERAL`; unknown asset → `UNKNOWN_COLLATERAL`; caller value ignored | yes | no mutation on refusal | source-verified |
+| `release_lien` | not pledged → `NOT_PLEDGED`; secured loan has balance → `PAYOFF_REQUIRED`; no payoff → `PAYOFF_REQUIRED` | yes | unchanged | source-verified |
+| `pay_off_lien` | not pledged → `NOT_PLEDGED`; short cash → `INSUFFICIENT_FUNDS`; missing bound loan → `PAYOFF_REQUIRED`; term repayment error → `INVALID_AMOUNT` | yes | no cash minting; posts only principal balance | source-verified |
+| `record_credit_denial` | empty product → `VALIDATION_ERROR`; repeat → idempotent | yes | advisory only; does not unlock underwriting | source-verified |
+| `record_returned_payment` | repeat same supplier/year → `ALREADY_SETTLED` | yes | posts 3,500¢ fee once; downgrades rating; sets hold | source-verified |
+| `clear_supplier_hold` | missing `all:true` for all-clears → `PRECONDITION_FAILED` (`EXPLICIT_ALL_REQUIRED`); no hold → `NO_HOLD`; no reinstatement → `REINSTATEMENT_REQUIRED`; short cash → `INSUFFICIENT_FUNDS` | yes | no mutation on refusal | source-verified |
+| `lienSaleGuard` | pledged + no release → `SALE_REQUIRES_LIEN_RELEASE` (with `enablingTool`) | yes | pure read; used by most outlets; **not** by `settle_negotiated_sale` / `trade_with_neighbour` sell | source-verified (High) |
 
-## Trace
+## Failure-mode trace
 
-- **Public tool/action and exact schema:** `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` (`supplierId`, `all`, `reinstate`), `release_lien`, `pay_off_lien`, `record_collateral_pledge`/`record_lien_release` aliases.
-- **Registration and availability predicate:** unconditional, phase `M/A/E`.
-- **Handler:** `finance-credit.ts` entries listed above.
-- **Engine mutation:** `recordLienPayoff`, `recordLienRelease`, `applyReturnedPaymentEvent`, `recordSupplierReinstatement`, `postLedgerEntry`.
-- **Scheduler/Night caller:** none for these tools; downstream Night covenant check reads the markers.
-- **Persisted state and invariants:** `applications` markers, `funds.collateral_value:*`, `finance.cashCents`; `assertProgramsState` validates markers/funds.
-- **Observation/alert:** `RETURNED_PAYMENT`, `SUPPLIER_HOLD_RELEASED`, `LIEN_RELEASED`, `COLLATERAL_PLEDGED` notices; `lenderObservation`.
-- **Ledger/NAV settlement:** returned-payment and reinstatement fees post balanced entries; payoff reduces `operating_loan` and cash.
-- **Exact source symbol:** `src/farmbench/engine/lender.ts#recordLienRelease`, `#lienSaleGuard`; `src/farmbench/tools/registry/finance-credit.ts#pay_off_lien`, `#record_returned_payment`, `#clear_supplier_hold`.
-- **Evidence class:** source-verified.
+1. **Returned payment.** `record_returned_payment` (`finance-credit.ts:1427`) posts `fines` debit / `cash` credit = `RETURNED_PAYMENT_FEE_CENTS` (3,500¢), applies `applyReturnedPaymentEvent` (rating steps down: A→B→C→D), records `supplier_hold` and `returned_payment:<year>:<supplier>` markers, and emits `NOTICE-RETURNED-PAYMENT`. A repeated call for the same supplier/year returns `ALREADY_SETTLED` with fee 0 (no double fee). `request_credit` for `supplier_credit` with that hold returns `CREDIT_DENIED` with reason `SUPPLIER_HOLD` and enabling tool `clear_supplier_hold`.
+2. **Clear hold.** `clear_supplier_hold` (`:1524`) requires either `reinstate: true` (posts `SUPPLIER_REINSTATEMENT_FEE_CENTS = 3,500` to `professional_fees`/`cash`, only if cash covers it) or a pre-existing `supplier_payment_reinstated:<id|all>` marker. It removes the matching hold(s), records the reinstatement marker, and emits `NOTICE-HOLD-CLEARED`. It cannot clear a hold without paying or having paid.
+3. **Lien release.** `release_lien` (`:1088`) requires a recorded pledge and either:
+   - a bound loan (`collateral_secured:<id>:<loanId>`) whose balance is inbound to zero (else `PAYOFF_REQUIRED`), or
+   - a posted payoff artifact (`lender_payoff:<id>`).
+   `pay_off_lien` (`:1211`) pays the bound term loan via `repayTermLoan` when bound, otherwise pays the full `operating_loan` principal; it returns `INSUFFICIENT_FUNDS` with `enablingTool: 'sell_spot'` when cash is short (it explicitly notes borrowing can't close the gap).
+4. **Failed paths cannot mint.** No failure path posts a ledger entry; only successful declined/returned fee paths post, and both have persisted markers plus exact amounts. `pay_off_lien` uses `accountBalanceCents(ledger,'operating_loan')` (not a caller amount) and reconciles `finance.debtCents` via `syncDebt`.
+5. **Duplicate package document path** (Critical): `file_lender_package` with repeated document names in one call persists duplicate application entries; the next `assertStateInvariants` throws. This is deterministic and reachable from a provider-valid arg array.
 
-## Assessment
+## Notes
 
-Rejections are specific and non-destructive: each refusal returns a code and the enabling tool, and no failed path mints cash. Two real defects remain:
-
-- **Lien release is not bound to the secured debt.** `pay_off_lien` pays the operating-line principal and stamps a payoff for one collateral id; after that, any other pledged id can be "paid off" at zero principal and released. A single payment therefore unlocks every pledge, including pledges made to secure other debt.
-- **Returned payment is repeatable.** Each call charges 3,500 cents and downgrades the rating again; there is no once-key. This cannot mint cash, but it is a repeatable penalty and can push cash negative.
-
-The supplier-hold path is otherwise sound: the hold blocks new supplier credit, clearing requires a paid reinstatement or a prior one, and the fee posts once per reinstatement marker.
-
-## Findings
-
-- LEND-01 (lien release not bound), LEND-12 (returned payment repeatable).
+- `record_returned_payment` is idempotent per supplier per year; an agent cannot be charged twice for the same returned payment, which also means a second distinct returned payment in the same year for the same supplier is silently absorbed.
+- `pay_off_lien` for an unbound pledge writes a payoff marker when operating principal is 0 (so `release_lien` can then succeed). The marker is not cleared when new debt is drawn afterwards, so an unbound collateral release is not tied to a debt balance; consider binding all pledges to a loan or invalidating the payoff marker on new draws.

@@ -1,0 +1,32 @@
+{
+  "seed": "1",
+  "boundedKeys": [
+    "bytes",
+    "critical",
+    "digest",
+    "limit",
+    "preview",
+    "truncated"
+  ],
+  "fields": {
+    "truncated": true,
+    "bytes": 633115,
+    "limit": 524288,
+    "digest": "0b9fb4c4e7c197f9c190abfa7f6835d9fef679a4ed9a38723c520a5ffa70ecbe",
+    "digestLength": 64,
+    "hasCritical": true,
+    "previewChars": 2000,
+    "previewStartsWithCritical": true
+  },
+  "verification": {
+    "actualJsonBytes": 633115,
+    "bytesMatchesSerialization": true,
+    "digestMatchesOriginal": true,
+    "digestMatchesJsonRoundTrip": true,
+    "digestIsRecomputableFromBoundedPayload": false,
+    "originalRecoverableFromTranscript": false,
+    "originalRetainedInIdempotencyCache": false
+  },
+  "previewTailIsRawSlice": true,
+  "undefinedValueThrowsInDigest": "Canonical JSON does not allow values of type undefined"
+}

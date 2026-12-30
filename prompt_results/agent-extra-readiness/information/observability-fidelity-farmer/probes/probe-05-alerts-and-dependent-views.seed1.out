@@ -1,0 +1,144 @@
+{
+  "seed": "1",
+  "alerts": {
+    "full": {
+      "alertIds": [
+        "reserve:feed:H-001",
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:planter_8row",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:check_brooder",
+        "species:H-001:collect_eggs",
+        "species:H-001:manage_litter",
+        "species:H-001:mortality_pickup"
+      ],
+      "addedIds": [],
+      "removedIds": [],
+      "containsFidelityLabelInAlert": false,
+      "unobservableCriticalAlerts": [],
+      "windowObservability": "full"
+    },
+    "noisy": {
+      "alertIds": [
+        "reserve:feed:H-001",
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:planter_8row",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:check_brooder",
+        "species:H-001:collect_eggs",
+        "species:H-001:manage_litter",
+        "species:H-001:mortality_pickup"
+      ],
+      "addedIds": [],
+      "removedIds": [],
+      "containsFidelityLabelInAlert": false,
+      "unobservableCriticalAlerts": [],
+      "windowObservability": "noisy"
+    },
+    "delayed": {
+      "alertIds": [
+        "reserve:feed:H-001",
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:planter_8row",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:check_brooder",
+        "species:H-001:collect_eggs",
+        "species:H-001:manage_litter",
+        "species:H-001:mortality_pickup"
+      ],
+      "addedIds": [],
+      "removedIds": [],
+      "containsFidelityLabelInAlert": false,
+      "unobservableCriticalAlerts": [],
+      "windowObservability": "delayed"
+    },
+    "missing": {
+      "alertIds": [
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:collect_eggs"
+      ],
+      "addedIds": [],
+      "removedIds": [
+        "reserve:feed:H-001",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:planter_8row",
+        "species:H-001:check_brooder",
+        "species:H-001:manage_litter",
+        "species:H-001:mortality_pickup"
+      ],
+      "containsFidelityLabelInAlert": false,
+      "unobservableCriticalAlerts": [
+        {
+          "id": "reserve:feed:H-001",
+          "severity": "high",
+          "enablingTool": "manage_livestock",
+          "deadlineDay": null,
+          "presentInPrompt": false
+        }
+      ],
+      "windowObservability": "missing"
+    }
+  },
+  "dependentViews": {
+    "omittedSeed": "probe-seed-3",
+    "fieldsShown": [],
+    "herdsShown": [],
+    "stillMentioningF001": [
+      "diversified",
+      "weather",
+      "alerts",
+      "settlementBasis"
+    ],
+    "stillMentioningH001": [
+      "welfareCertification",
+      "poultryNextActions",
+      "speciesChoreView",
+      "v6",
+      "alerts",
+      "settlementBasis"
+    ],
+    "alertsStillMentioningH001": [
+      "reserve:feed:H-001"
+    ]
+  }
+}

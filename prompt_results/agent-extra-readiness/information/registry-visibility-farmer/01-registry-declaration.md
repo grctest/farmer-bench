@@ -1,22 +1,53 @@
-# Stage 1 — Registry declaration
+# 01 — Registry declaration
 
-**Question (section 3.1):** does `TOOL_REGISTRY` declare the information tools for all phases?
+## Question
 
-## What works (source-verified)
+Does `TOOL_REGISTRY` declare the information tools for all phases?
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 844) is the immutable assembled superset. It spreads every domain group, sorts by `order`, wraps dry-run domains, and builds provider schemas. `src/farmbench/tools/registry.ts#TOOL_BY_NAME` (line 908) throws on a duplicate name at module load, so an info tool is registered exactly once.
-- `get_info_network` is declared in `src/farmbench/tools/registry/observe.ts#observeToolEntries` (line 1520-1535): `domain: 'observe'`, `phase: '*'`, `invoke` returns `{ state, code: 'OK', data: informationNetworkSnapshot(state) }`. It is a genuine read-only projection (no `readOnly: false`; `get_` prefix makes `isReadOnlyTool` true — `src/farmbench/tools/registry-types.ts#isReadOnlyTool`, line 131).
-- `scout_field_visit` is declared in `src/farmbench/tools/registry/info-economy.ts` (line 625-788): `domain: 'observe'`, `action: 'scout_visit'`, `phase: '*'`, and a state-mutating handler that calls `payCash`, `addOwnerHours`, appends to `info.scoutingHistory` and field scouting observations, returning `code: 'OK'`.
-- Both are front-loaded for discovery by `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES` (line 221): it explicitly lists `get_info_network` and all `infoEconomyToolEntries` names (which includes `scout_field_visit`). Doc backing: `lat.md/tool-domains.md#Registry groups`, `lat.md/tool-catalog.md#Observation and memory` and `#Info, compliance, and systems`, `lat.md/tools.md#Tool registry`.
+## Contract
+
+- `lat.md/tool-domains.md#Registry groups` — `TOOL_REGISTRY` is the immutable superset built from per-domain `OrderedToolDefinition[]`; every tool is registered once and never duplicated; `listTools` and `toolsForPhase` expose it.
+- `lat.md/tools.md#Tool registry` — `TOOL_REGISTRY` is the immutable catalog, `TOOL_BY_NAME` throws on duplicate construction, and the provider view is derived from admission.
+- `lat.md/tool-catalog.md#Observation and memory` — `observeToolEntries` owns the observation reads; `info-economy` owns sensors, subscriptions, scouting and forecasts.
+
+## Source trace
+
+| Symbol | Location | Role |
+|---|---|---|
+| `TOOL_REGISTRY` | `src/farmbench/tools/registry.ts:882` | sorted assembly of all domain entries, wrapped with dry-run/schema checks |
+| `observeToolEntries` | `src/farmbench/tools/registry/observe.ts:324` | spread into `orderedTools` at `registry.ts:135` |
+| `get_info_network` | `src/farmbench/tools/registry/observe.ts:1625` | order 60, `domain: 'observe'`, `phase: '*'`, no `available` predicate, handler returns `informationNetworkSnapshot(state)` |
+| `scout_field_visit` | `src/farmbench/tools/registry/info-economy.ts:709` | order 81, `domain: 'observe'`, `phase: '*'`, no `available` predicate, handler pays cash/owner hours and appends a scouting record |
+| `TOOL_BY_NAME` uniqueness check | `src/farmbench/tools/registry.ts:946` (construction) | module load throws on duplicate name |
+| `toolsForPhase` | `src/farmbench/tools/registry.ts:1075` | phase lookup via `TOOLS_BY_PHASE` (`registry.ts:1021`), `'*'` in every phase |
+
+Both declarations sit in the default `TOOLS_BY_PHASE` path via `TOOL_REGISTRY`; neither carries `placeholder: true` or `agentSafe: false`.
+
+## Probe evidence (`runtime-probed`, seed 1)
+
+`probes/probe-registry-visibility.seed1.out`:
+
+- `registry.inRegistry`: `get_info_network: true`, `scout_field_visit: true`.
+- `registry.inProviderVisible`: both `true`.
+- `registry.inExportedSchemas`: both `true`.
+- `registry.phasesDeclared`: both `"*"`.
+- `registry.duplicateDeclarations`: `[1, 1]` (one entry each).
+- `registry.placeholder`: both `false`.
+
+`probes/probe-alias-and-phase.seed1.out`: registry count 526 canonical names; provider-visible 533 (526 + 7 aliases); 0 placeholders.
+
+## What works
+
+- Both target information tools are declared exactly once, in the right domain, with wildcard phase and no state predicate that could hide them.
+- No duplicate or placeholder shadowing exists for either tool.
 
 ## What is broken or missing
 
-- Declaration alone does not make a tool callable. `phase: '*'` on `scout_field_visit` means the registry declares it in phases where dispatch refuses it (see stage 5/7). The declaration is not phase-correct for a mutation.
-- The docs describe the registry as "the immutable superset" but also as "what an agent can actually call" in some prose; `lat.md/tool-catalog.md` itself warns the catalog is a superset filtered later. The two advertised info tools are not phase-narrowed to their callable window.
+No defect at this stage. The declaration is broader than the provider view only by design (`*` phase + zero placeholders).
 
-## How to fix
+## Evidence classes
 
-- Change `scout_field_visit`'s declared phase in `src/farmbench/tools/registry/info-economy.ts` from `'*'` to the interactive windows (`'M/A/E'`) so the declaration matches its callable window, or (preferred, see stage 5/07) align discovery with the night gate in `availableToolsForSession`.
-- Add a load-time assertion (alongside `TOOL_BY_NAME` duplicate checks at `registry.ts:908-917`) that any non-read-only tool with `phase: '*'` is intentional, so future paid `get_*`/mutation tools cannot silently inherit an uncallable night declaration.
+`source-verified`: registry assembly and declaration sites listed above.
+`runtime-probed`: seed-1 registry/provider/schema membership assertions.
+`unit-test`: `tests/unit/tools/tool-name-surface.test.ts` (11 passing tests) asserts exported schema names equal provider-visible names and every alias dispatches.
 
-**Live-caller chain:** `observeToolEntries` (`observe.ts:312`) and `info-economy.ts` tool entries → spread into `TOOL_REGISTRY` (`registry.ts:844`) → `TOOL_BY_NAME` (`:908`) / `toolsForPhase` (`:1037`) → `availableToolsForState` (`:1054`) called by `dispatcher.ts#availableToolsForSession` (`:545`, call at `:547`).

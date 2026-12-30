@@ -1,0 +1,33 @@
+{
+  "seed": "1",
+  "registry": {
+    "get_observation": true,
+    "get_upcoming_obligations": true,
+    "bothProviderVisible": true
+  },
+  "dispatch": {
+    "get_observation": {
+      "ok": true,
+      "code": "OK",
+      "hasDeadlines": true,
+      "deadlineCount": 7
+    },
+    "get_upcoming_obligations": {
+      "ok": true,
+      "code": "OK",
+      "keys": [
+        "asOfDay",
+        "asOfYearIndex",
+        "deadlineBasis",
+        "deadlines",
+        "electionDeadlineDay",
+        "horizonDays",
+        "items",
+        "overdueCents",
+        "planningDeadlines",
+        "programSignupWindow",
+        "totalCents"
+      ]
+    }
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "toolSurface": {
+    "total": 520,
+    "yardOrContainmentTools": [],
+    "containmentCapable": [
+      "contain_spill"
+    ],
+    "drainageTools": [
+      "get_drainage_risk",
+      "get_drainage_status"
+    ]
+  },
+  "observationFieldKeys": {
+    "rainMmLast24h": 0,
+    "rainMmLast48h": 0,
+    "seasonPrecipMm": 0,
+    "pondDepthMm": 0,
+    "waterwayConditionPct": 100,
+    "tileInstalled": false
+  },
+  "observationWeather": {
+    "precipMm": 0.8,
+    "isWetDay": true,
+    "meteorologicalSeason": "MAM"
+  },
+  "observationHasContainment": false,
+  "observationHasDitchProximity": false,
+  "drainageStatus": {
+    "rainMm": 0.8,
+    "windMs": 11.1,
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "tileInstalled": false,
+        "tileBlowout": false,
+        "tileConditionPct": 0,
+        "effectiveDrainageMmPerDay": 0,
+        "blowoutProbability": 0,
+        "enablingTool": "install_tile"
+      }
+    ]
+  },
+  "drainageRisk": {
+    "fieldId": "F-001",
+    "waterFilledPoreSpace": 0.35,
+    "pondDepthMm": 0,
+    "slopePct": 3,
+    "tileInstalled": false,
+    "tileBlowout": false,
+    "tileConditionPct": 100,
+    "outletBlocked": false,
+    "outletControl": "free",
+    "outletSetDay": null,
+    "effectiveDrainageMmPerDay": 0,
+    "waterwayConditionPct": 100,
+    "blowoutProbability": 0,
+    "sedimentLossKgHa": 0,
+    "trafficabilityReason": "trafficable",
+    "enablingTool": "install_tile"
+  },
+  "fieldStatusWaterKeys": [
+    "soilWaterMm",
+    "drainage",
+    "fieldWaterBudget",
+    "waterFilledPoreSpace",
+    "effectiveDrainageMmPerDay",
+    "waterwayConditionPct",
+    "waterStressKyStage",
+    "waterBudget",
+    "drainageRetention"
+  ],
+  "communityNeighbours": [
+    {
+      "id": "neighbour-hansen",
+      "kind": "farm",
+      "distanceKm": 0.8,
+      "waterBody": false
+    },
+    {
+      "id": "neighbour-orchard",
+      "kind": "farm",
+      "distanceKm": 1.2,
+      "waterBody": false
+    },
+    {
+      "id": "neighbour-apiary",
+      "kind": "beekeeper",
+      "distanceKm": 0.6,
+      "waterBody": false
+    },
+    {
+      "id": "neighbour-creek",
+      "kind": "water_body",
+      "distanceKm": 0.4,
+      "waterBody": true
+    },
+    {
+      "id": "neighbour-town",
+      "kind": "town",
+      "distanceKm": 2.5,
+      "waterBody": false
+    },
+    {
+      "id": "neighbour-foodbank",
+      "kind": "food_bank",
+      "distanceKm": 3.1,
+      "waterBody": false
+    },
+    {
+      "id": "neighbour-coop",
+      "kind": "coop",
+      "distanceKm": 4.2,
+      "waterBody": false
+    }
+  ],
+  "communityHasComplaintChain": false,
+  "stateTopLevelYardKeys": [],
+  "fieldStateSetbacks": {
+    "distanceToWaterM": null,
+    "parcelFeatures": [
+      "home_yard",
+      "shed",
+      "hopper"
+    ]
+  },
+  "waterStatusKeys": [
+    "droughtOutletAdvisory",
+    "water",
+    "recommendedSourceId",
+    "requiredMl",
+    "sources",
+    "rights",
+    "fields"
+  ],
+  "waterStatusHasSetbacks": false,
+  "orientationCoverage": {
+    "containmentStateExposed": false,
+    "yardContainmentToolPresent": false,
+    "ditchProximityExposed": false,
+    "lastRainEventExposed": true,
+    "lastRainSource": "get_observation fields[].rainMmLast24h / weather.precipMm",
+    "drainageReadoutPresent": true,
+    "communityDitchNeighbourPresent": true
+  }
+}

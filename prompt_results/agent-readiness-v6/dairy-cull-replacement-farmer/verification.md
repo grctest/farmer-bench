@@ -1,60 +1,176 @@
 # Verification
 
-## Audit controls honored
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe, no test suite run, and no live model provider call were
+performed. The oracle is source reading; every material claim in the stage
+documents is labelled `source-verified` (or inherited `historical` for prior
+finding IDs).
 
-- **No tests run.** No `bun test`, `npm test`, CI, full check chain, or harness command was executed, per operator instruction.
-- **No subagents / nested helpers.** All work performed in this session.
-- **No live model / LLM API.** No provider invoked.
-- **No source-modified.** No code, tests, catalogs, config or `lat.md/` docs changed. Only report markdown in this folder was written.
-- **No fixed-seed dispatcher probe.** Not authorized. **Runtime behavior was not re-probed.** All findings are source-derived; none claims runtime success.
-- **Source-first.** Findings were formed from `lat.md/` design docs + root `README.md`/`CHANGELOG.md` first, then derived from current `src/farmbench`. The prompt's "Current implementation notes" were used only as historical leads (no earlier report existed in the target folder — it was created for this run).
+## Method
 
-## Run parameters for evidence
+1. Read the design docs the prompt names (livestock-systems, livestock,
+   enterprise-economics, events-markets, finance, tool-domains, tool-catalog,
+   tool-plumbing, state-seams, invariants, simulation, scoring) plus root
+   `README.md` and `CHANGELOG.md` first.
+2. Traced each stage from `TOOL_REGISTRY`
+   (`src/farmbench/tools/registry.ts:882`) through `availableToolsForState`
+   (`:1092`), `exportToolSchemas` (`:1208`), `normalizeToolArgKeys`
+   (`registry-types.ts`), `validateToolArgs` (`runner/tool-validation.ts:252`),
+   `invokeTool`/`invokeToolCore` (`runner/dispatcher.ts:961,1124`), the handler,
+   the engine mutation, the Night/tick caller, the observation builder,
+   ledger/NAV settlement and `assertStateInvariants`
+   (`engine/state/invariants.ts:256`) / `assertLivestock`
+   (`engine/state/invariants-livestock.ts:514`).
+3. Grepped every named helper for callers to separate "implemented helper" from
+   "live loop".
+4. Recorded the opening-scenario facts from `engine/scenario.ts` (the canonical
+   `standard` opening has one 60-head layer flock `H-001` and no dairy herd).
+5. No seed, ruleset, opening scenario or 365-day horizon was exercised; the
+   audit did not claim runtime terminal state or persona profitability.
 
-| Parameter | Value | Source |
+## Evidence-class breakdown
+
+| Class | Count / use |
+|---|---|
+| `source-verified` | All stage claims and findings in this pass |
+| `committed-artifact` | None available for this scenario |
+| `runtime-probed` | None |
+| `historical` | Prior finding IDs (DC-01/DC-02 and prior Medium F2) named only |
+
+## Resolved-item verification
+
+| Prior item | Code check | Status |
 |---|---|---|
-| Seed | N/A — no run executed | operator constraint; no dispatcher probe |
-| Ruleset | `realism_v1` (only ruleset) | `engine/run-config.ts:233` |
-| Opening scenario | default `createRun` opening | `engine/facade.ts#createRun` |
-| Livestock detail | `individual` (default) | `engine/run-config.ts#resolveLivestockDetail` 128-139 |
-| Horizon | 365 days / 4 phases / 1,460 ticks | `core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`; `lat.md/simulation.md#Phase clock` |
-| Committed artifact (lead only) | `docs/reference/scripted-year-baseline.json`, 120 lenses, seed 3 | `lat.md/scoring.md#NAV and counterfactual evidence`; **committed-artifact**, dated, not a persona run and not re-probed |
+| DC-01 first-herd lactation claim | `buyLivestock` (`registry-livestock.ts:3539`) strips `lactating`/`lactationDay` when no dairy herd exists; `dairyReplacementValuation` (`dairy-operations.ts:287`) prices from persisted state | resolved |
+| DC-02 "no live caller" | `replacementTargetForHerd` called by `foundation.ts:504` and `registry-livestock-depth.ts:971` | resolved (advisory residual DC-11, Low) |
+| Prior Medium F2 deadstock naming depopulate | `livestockSaleEnablingTool` (`livestock-sale-gate.ts:140`) maps `DEADSTOCK_NOT_SALEABLE` to `husbandry_task action:dispose`, a live action (`registry-livestock-followups.ts:1372`) | resolved (residual individual-scope dead-end DC-08, Low) |
 
-## Symbol-to-claim verification ledger
+## Stage evidence matrices
 
-| Verified claim | Class | Current symbol(s) |
-|---|---|---|
-| One registry, duplicate throws | source-verified | `tools/registry.ts#TOOL_BY_NAME` (912); `#TOOL_REGISTRY`, `#providerVisibleTools` (968), `#exportToolSchemas` (1157) |
-| Availability gating | source-verified | `tools/registry.ts#availableToolsForState` (1054), `LIVESTOCK_ONLY_TOOLS` (1041), `isAgentAdmitted` |
-| Schema/normalization/validation | source-verified | `registry.ts#fallbackInputSchema`/`#withRequiredArgs`/`#REQUIRED_TOOL_ARGS` (495), `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys` (354), `runner/tool-validation.ts#validateToolArgs`, `runner/dispatcher.ts#invokeToolCore` |
-| Orientation reads live | source-verified | `registry/foundation.ts#get_herd_status` (137) + `replacementTargetForHerd` (470); `registry-livestock-depth.ts#getGeneticsStatus` (911, call 955); `observe.ts#SalesCullObservation` (2267); `markets.ts#get_processor_queue` (2086) |
-| Cull value state-derived, caller ignored | source-verified | `livestock-breeding.ts#cullValueCents` (87), `#defaultCullPriceCentsPerHead` (145); `livestock-cohorts.ts#cullClassForHerd` (1511); `livestock-ration.ts#cullPriceCurve` (1451); `registry-livestock.ts#cullQuoteForHerd` (2587); `animal-care.ts#cull_livestock` (1057-1086) |
-| Night cull/dry-off drivers run | source-verified | `livestock-tick.ts#advanceHerdForTick`: `advanceHerdGestation` (783), `dairyTankTick` (1544), `updateLivestock` (1613); `dairy-operations.ts#shouldDryOff` (1109) |
-| Buy caps/cash/honest baselines | source-verified | `registry-livestock-sales.ts#buyLivestock` (1812), `HERD_CAPACITY_CAPS` (1636), `checkHousingCapacity` (1903), `getGeneticsStatus` id high-water via `appendHerdMovement`; `housing.ts#checkHousingCapacity` |
-| Dairy premium from persisted state | source-verified | `dairy-operations.ts#dairyReplacementValuation` (360); `registry-livestock.ts#buyLivestock` (3476, strip 3499-3508, call 3517) |
-| Arrival standstill / certificate / withdrawal | source-verified | `livestock-husbandry.ts#ARRIVAL_STANDSTILL_DAYS`=6 (1363), `#arrivalStandstill` (1378); `livestock-movements.ts#issueMovementCertificate` (258); `livestock-health.ts#checkLivestockSaleAllowed`; `livestock-sale-gate.ts#livestockSaleGate` (471) |
-| All-outlet gate parity | source-verified | 7 live callers of `livestockSaleGate` enumerated in `stage-5-cull-outlets.md` |
-| Auction/processor economics engine-derived | source-verified | `livestock-processing.ts#auctionFeeSchedule` (541), `#AUCTION_BID_SPREAD_FRACTION`=0.16 (42), `#DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`=500 (51), `#processorDailyCapacity` (73), `#withProcessorSlotBooking` (227), `#processorPickupFromSale` (489), `#processorDeliverySlots` (807) |
-| Settlement / NAV / invariants | source-verified | `engine/ledger.ts#postLedgerEntry`/`#accountBalanceCents`; `engine/livestock-value.ts#removeHeadAndValue` (140); `engine/scoring.ts#scoreFarmRun`/`#computeNav`; `state/invariants.ts#assertStateInvariants`; `state/invariants-livestock.ts#assertLivestock` |
-| Replacement pressure read-only | source-verified | `livestock-genetics.ts#replacementTargetForHerd` (609); callers `foundation.ts:470`, `registry-livestock-depth.ts:955` only |
-| Broken deadstock remedy | source-verified | `livestock-sale-gate.ts:134`; `registry-livestock-followups.ts:598`; `animal-care.ts:772-789` |
-| Procedure pricing shared | source-verified | `livestock-sale-gate.ts#procedureAdjustedSaleCents` (145), used `registry-livestock.ts:2617,2797`; `livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` (21, canonical 50) |
+| Stage | Main public tools | Evidence cls | Technical status | Economic status |
+|---|---|---|---|---|
+| 1 Orientation | `get_herd_status`, `get_genetics`, `get_observation`, `get_processor_queue` | source-verified | pass (gaps DC-10) | n/a |
+| 2 Cull signals | observation `sales.culls`, `manage_livestock action=sell`, `cull_livestock` | source-verified | partial (DC-03, DC-06) | class quote non-binding |
+| 3 Replacement sourcing | `buy_livestock` | source-verified | pass (DC-09 Low) | catalog price, premium from state |
+| 4 Arrival discipline | `livestockSaleGate` via all outlets | source-verified | partial (DC-05, DC-08) | gate-block returns before cash |
+| 5 Cull outlets | `cull_livestock`, `manage_livestock`, `send_to_processing`, `process_livestock`, `sell_product` | source-verified | partial (DC-03, DC-04, DC-06, DC-07) | outlet price inversion |
+| 6 Rate pressure | `get_herd_status.replacement`, `get_genetics` | source-verified | advice only (DC-11) | cadence left to agent |
+| 7 Profit | all of the above + `postLedgerEntry`, `scoreFarmRun`, invariants | source-verified | settlement pass | source arithmetic positive, not probed |
 
-## Claims deliberately not asserted
+## Gate summary
 
-- That any dispatcher path succeeds at runtime (no probe).
-- That seed 1 (or any seed) is profitable for this persona: published reference attempts on seed 3 are `profitable:false` (**committed-artifact** / **source-verified** via `lat.md/scoring.md`), and a different persona's profitability is not transferable.
-- That a second 365-day cycle completes without harness faults — requires a run.
-- Anything from `plans/` or `deferred/`, which were not read per prompt §1.
+| Gate | Result |
+|---|---|
+| Exposed | partial — DC-04 (auction / processor_delivery unadvertised), DC-07 (cull_livestock scope schema) |
+| Reachable | pass (with DC-05 standstill friction; DC-04 discoverability) |
+| Executed | pass — real handlers, synchronous mutations, scheduled processing |
+| Effective | partial — DC-03 outlet price inversion; class signal non-binding on cull_livestock |
+| Observable | partial — DC-06 no cull quote, DC-08 scoped deadstock, DC-10 no daily milk |
+| Settled / durable | pass — ledger, receivables, NAV, invariants, scoring |
+| Repeatable | pass — same herd row can restock and re-cull |
+| Economical | not established — no fixed-seed 365-day run executed |
 
-## Resolved since prior audit
+## Source symbol anchors
 
-- **DC-02 resolved:** `replacementTargetForHerd` has two live read callers (`foundation.ts:470`, `registry-livestock-depth.ts:955`). Not re-reported as open; residual downgraded to F4 (Low).
-- **DC-01 not reproducible at public facade:** first dairy herd strips caller `lactating`/`lactationDay`; restock echoes them in `ignoredArgs`; premium derived from persisted state via `dairyReplacementValuation`. Residual coupling reported as F1 (Low), not DC-01.
-- **Still-open item confirmed at current owner:** F2 at `livestock-sale-gate.ts#livestockSaleEnablingTool` line 134 (the agent-facing refusal hint still names `manage_livestock action:depopulate`, while the effective remedy is `husbandry_task task=dispose`).
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 7 |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 41 |
+| `src/farmbench/engine/livestock-breeding.ts#cullValueCents` | yes | yes | yes | 2 |
+| `src/farmbench/engine/livestock-breeding.ts#defaultCullPriceCentsPerHead` | yes | yes | yes | 16 |
+| `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` | yes | yes | yes | 18 |
+| `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` | yes | yes | yes | 12 |
+| `src/farmbench/engine/livestock-ration.ts#cullPriceCurve` | yes | yes | yes | 11 |
+| `src/farmbench/engine/dairy-operations.ts#shouldDryOff` | yes | yes | yes | 5 |
+| `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | 13 |
+| `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` | yes | yes | yes | 10 |
+| `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | yes | yes | yes | 22 |
+| `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` | yes | yes | yes | 9 |
+| `src/farmbench/engine/livestock-processing.ts#auctionFeeSchedule` | yes | yes | yes | 7 |
+| `src/farmbench/engine/livestock-processing.ts#AUCTION_BID_SPREAD_FRACTION` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-processing.ts#DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD` | yes | yes | yes | 2 |
+| `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale` | yes | yes | yes | 3 |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | yes | yes | yes | 5 |
+| `src/farmbench/engine/housing.ts#HOUSING_KINDS` | yes | yes | yes | 4 |
+| `src/farmbench/engine/housing.ts#HOUSING_FULL` | yes | yes | yes | 15 |
+| `src/farmbench/engine/housing.ts#checkHousingCapacity` | yes | yes | yes | 7 |
+| `src/farmbench/engine/livestock-genetics.ts#replacementRate` | yes | yes | yes | 28 |
+| `src/farmbench/engine/livestock-genetics.ts#replacementTargetForHerd` | yes | yes | yes | 5 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/observe.ts#SalesCullObservation` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | yes | yes | yes | 5 |
+| `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` | yes | yes | yes | 4 |
+| `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` | yes | yes | yes | 19 |
 
-## Final classification
+## Source files cited
 
-- **Overall verdict:** Partially functional.
-- **Technical support:** Partially functional — core buy/cull/replace/settle loop works; one recovery hint wrong (F2), two observability gaps (F3/F6), one advisory-only mechanic (F4), one structural premium-source coupling (F1), one advisory quote upgrade (F5).
-- **Economic result:** Not verifiable — unit economics source-derived; persona-season profitability not re-probed.
+- `src/farmbench/engine/dairy-operations.ts`
+- `src/farmbench/engine/housing.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/livestock-breeding.ts`
+- `src/farmbench/engine/livestock-cohorts.ts`
+- `src/farmbench/engine/livestock-genetics.ts`
+- `src/farmbench/engine/livestock-health.ts`
+- `src/farmbench/engine/livestock-husbandry.ts`
+- `src/farmbench/engine/livestock-processing.ts`
+- `src/farmbench/engine/livestock-ration.ts`
+- `src/farmbench/engine/livestock-sale-gate.ts`
+- `src/farmbench/engine/livestock-welfare.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants-livestock.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/livestock/livestock.ts`
+- `src/farmbench/tools/livestock/registry-livestock-depth.ts`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `src/farmbench/tools/registry-types.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/animal-care.ts`
+- `src/farmbench/tools/registry/markets.ts`
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
+
+## Summary
+
+- Anchors checked: 41; missing: 0
+- Runtime probes: 0; runtime success claims: 0
+- Findings: 1 High, 2 Medium, 7 Low
+- Overall verdict: **Partially functional** (technical support partial;
+  economic result source-derived and unprobed)
+

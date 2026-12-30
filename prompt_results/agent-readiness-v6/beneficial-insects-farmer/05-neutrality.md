@@ -1,62 +1,54 @@
-# Stage 5 — Neutrality
+# 05 Neutrality
 
-**Verdict: Fully functional.** Fields without releases, expired releases, winter/year rollover
-and an absent greenhouse seam are neutral and replay-stable: suppression is exactly 1 and no
-state or ledger change occurs. All rows are **source-verified** from current source; no runtime
-probe was run.
+## Scope
 
-Context (recorded, not run): seed `'1'`, ruleset `realism_v1`, opening `standard`, horizon 365
-days / 1,460 ticks.
+Verify fields without releases, expired releases, winter/year rollover, and absent greenhouse seams remain neutral and replay-stable.
+
+## Stage verdict
+
+**Partially functional (source-verified)** — the active-release predicate makes expired and prior-year field releases neutral, and an absent greenhouse seam is neutral. Two defects: at factor 1 the arithmetic wrapper is not a floating-point identity (BI-07), and greenhouse release records use absolute ordinals so they are not winter-killed at the year rollover (BI-05).
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `activeBeneficialReleaseView`, `beneficialCapSummary` and `beneficialFieldEligibility` use the shared active predicate. |
+| Reachable | Pass | Read-only reads. |
+| Executed | Pass | All neutrality claims are structural; no runtime probe. |
+| Effective | Partial | Expired and prior-year releases are excluded from settlement; the `withBeneficials` wrapper is applied even at factor 1 (BI-07). |
+| Observable and recoverable | Pass | Expired releases disappear from the active view and expiry alerts stop firing. |
+| Settled and durable | Partial | Greenhouse records persist across the year boundary and keep counting (BI-05). |
+| Repeatable and economical | Pass | Replay is deterministic (no RNG in the release path). |
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-| --- | --- | --- | --- |
-| No release → factor 1 | `beneficialSuppression` returns 1 when `strongest === 0` (`beneficials.ts:376-378`); `cropRelevantBeneficialSuppression` returns 1 when no relevant guild/no active (`:340`, `:347`) | source-verified | Pass |
-| Run without releases bit-identical | `beneficialFactor` defaults to 1 in `fieldPestQuality` (`agronomy.ts:1033`) and `withBeneficials(1)` is the identity (`:1060-1061`) | source-verified | Pass |
-| Expired release inactive | `isActiveBeneficialRelease` requires `releasedYearIndex === clock.yearIndex` and `day ≤ untilDay` (`beneficials.ts:75-84`) | source-verified | Pass |
-| Winter / year rollover | `clock` advances day 365 → day 1 next year; earlier-year records cannot satisfy the active predicate (`beneficials.ts:80`) | source-verified | Pass |
-| Cap not locked by old records | cap counts active records only (`beneficials.ts:149-154`, `invariants-extra.ts:488-493`) | source-verified | Pass |
-| Absent greenhouse seam neutral | `greenhouseSettlementDiseaseFactor` is bypassed when `field.greenhouseClimate === undefined` (`agronomy.ts:1743-1745` → factor 1); greenhouse checks `continue` on absent climate (`greenhouse-climate.ts:721-722`) | source-verified | Pass |
-| Deterministic replay | all factors derive from state + seeded clock, no wall-clock or caller labels (`agronomy.ts:915-917` seed key; `beneficials.ts` pure reads) | source-verified | Pass |
-| Second release cycle | a new-season release writes `[...active, release]`; `uniqueBeneficialReleaseId` scans all fields (`beneficials.ts:175-184`) | source-verified | Pass |
+| Scenario | Path | Neutral behaviour in current source | Source symbol | Evidence class |
+|---|---|---|---|---|
+| No releases on a field | `fieldPestSuppression` → `cropRelevantBeneficialSuppression` | `beneficialSuppression` returns exactly `1`; `withBeneficials` still computes `1 - (1 - q) * 1`, which can differ from `q` by one ULP (BI-07). | `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression`, `src/farmbench/engine/agronomy.ts#fieldPestQuality` | source-verified |
+| Release past `untilDay` | `isActiveBeneficialRelease` | `clock.day <= release.untilDay` fails; not counted in cap, not in view, not in suppression, not in alerts. | `src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease` | source-verified |
+| Prior crop year | `isActiveBeneficialRelease` | `release.releasedYearIndex === clock.yearIndex` fails; prior-year field releases are winter-killed and can be pruned by the next release. | `src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease`, `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
+| Year rollover, greenhouse | `activeGreenhouseBeneficialReleases` | Compares absolute `yearIndex * 365 + day` against `releasedOrdinal`/`expiresOrdinal`; a release made in December remains active into January — unlike the field record (BI-05). | `src/farmbench/engine/greenhouse-climate.ts#activeGreenhouseBeneficialReleases` | source-verified |
+| Absent greenhouse seam | `fieldPestQuality`, `greenhouseFor` | When `field.greenhouseClimate === undefined`, `diseaseFactor` is exactly `1` in agronomy; `manage_greenhouse` actions return NOT_FOUND/ENABLING_TOOL_REQUIRED; observation omits the greenhouse block. | `src/farmbench/engine/agronomy.ts#fieldPestQuality`, `src/farmbench/engine/greenhouse-climate.ts#greenhouseFor` | source-verified |
+| Absent greenhouse seam on climate enable | `enableGreenhouseClimate` | Requires `field.protectedStructure`, otherwise `PREREQUISITE`; nothing changes on refusal. | `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate` | source-verified |
+| Replay stability | `releaseBeneficials` etc. | No draw from any RNG stream; ids are deterministic; observation is deterministic. `uniform` is used only for greenhouse fault/weather tags, not release record content. | `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
+| Greenhouse record expiry | `advanceGreenhouseNight` | Recomputes `beneficialReleases` from active dated records nightly; expired records drop out and the count is corrected (resolved in prior wave). | `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` | source-verified |
 
-## Complete trace
+## Trace
 
-| Trace element | Reading |
-| --- | --- |
-| Tool / exact schema | no mutation; reads `get_observation`, `scout_field`, `manage_greenhouse action=status`. |
-| Registration / availability predicate | read tools are phase `'*'` or `M/A/E` with no hidden state prerequisite. |
-| Handler | none (state-derived evaluation in engine helpers). |
-| Engine mutation | release creation rewrites `field.beneficials = [...active, release]`, deliberately dropping earlier-year records (`beneficials.ts:200`); this is a bounded rewrite, not an accumulating log. |
-| Scheduler / Night caller | `advanceGreenhouseNight` rebuilds `beneficialReleases` from active dated records each night (`greenhouse-climate.ts:438-439`, `:510-511`), so an expired greenhouse release stops counting without any posting. |
-| Persisted state / invariants | `untilDay ≤ 365` (`invariants-extra.ts:504-513`); greenhouse counter equals active record count (`:1160-1168`); unique ids across all fields (`:499-502`). |
-| Observation / alert | expired releases are filtered from `activeBeneficialReleaseView` (`beneficials.ts:257-258`); expiry alert fires within 3 days (`observe-alerts.ts:1146-1158`). No notice is posted at rollover — silent but neutral (see BI-07 for the analogous spray case). |
-| Ledger / NAV settlement | no posting on expiry or rollover; the expense was posted once at release. |
-| Exact source symbols | `src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease`, `#beneficialSuppression`, `#cropRelevantBeneficialSuppression`, `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight`, `#activeGreenhouseBeneficialReleases`, `src/farmbench/engine/agronomy.ts#fieldPestQuality`, `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState`, `#assertGreenhouseState`. |
+1. **No release:** `beneficialSuppression` initialises `strongest = 0` and returns `1`; `cropRelevantBeneficialSuppression` returns `1`; `fieldPestQuality` still wraps the result in `withBeneficials`, which is an identity mathematically but not bit-exactly in IEEE-754 for many inputs (e.g. `1 - (1 - 0.1) !== 0.1`).
+2. **Expired release:** `isActiveBeneficialRelease` requires same `yearIndex`, `clock.day >= releasedDay`, `clock.day <= untilDay`. Every consumer (`activeBeneficialReleaseView`, `beneficialCapSummary`, `beneficialFieldEligibility`, `cropRelevantBeneficialSuppression`, `beneficialExpiryAlerts`, the invariant cap check) uses this predicate.
+3. **Year rollover:** the field release is keyed by `releasedYearIndex` and therefore inactive in the next year. `releaseBeneficials` rewrites `field.beneficials` to `[...active, new]`, pruning the inactive records.
+4. **Greenhouse year rollover:** `activeGreenhouseBeneficialReleases` falls back to absolute ordinals (`yearIndex * 365 + day`) for `beneficialReleaseRecords`. A 28-day record created late in year 0 remains active in year 1 until its ordinal expires, and `advanceGreenhouseNight` keeps its count.
+5. **Absent greenhouse seam:** `greenhouseClimate === undefined` leaves `diseaseFactor = 1` in `fieldPestQuality`; `greenhouseFor` returns `undefined`; `manage_greenhouse` actions return an error; observation has no `greenhouse` block.
+6. **Replay:** the release path and all beneficial observation fields are deterministic and seeded exclusively from state.
 
-## What source proves
+## Findings linked
 
-- The no-release path is the identity transform: `beneficialFactor = 1` → `withBeneficials(q) = q`
-  (`agronomy.ts:1060-1061`). This is the control arm the strategy compares against.
-- A late-season release is clipped at day 365 (`untilDay = min(365, day + persistenceDays − 1)`,
-  `beneficials.ts:183`), so its window is shorter but never negative; a day-365 release covers 1
-  day. The tool does not return `daysRemaining` for a clipped window, but the observation does.
-- Greenhouse counter recomputation from dated records (resolved M-61-1/L-61-2) is confirmed at
-  `greenhouse-climate.ts:510`, so an expired record cannot inflate the disease multiplier on a
-  later night.
+- BI-05 (Low): greenhouse releases survive year rollover.
+- BI-07 (Low): floating-point identity.
 
-## Negative / guard checks
+## Status
 
-- A previous-year release record cannot suppress current-year pests: the active predicate's
-  `releasedYearIndex === clock.yearIndex` gate (`beneficials.ts:80`) is shared by settlement,
-  cap counting and observation.
-- A field with no crop gets `fieldPestQuality` factor 1 (`agronomy.ts:1692-1694`) and no release
-  can be bought (`NO_ACTIVE_CROP`, `beneficials.ts:143-144`).
-- Replay stability rests on seeded pressure (`agronomy.ts:915-917`) and state-derived factors;
-  this audit does not claim a bit-identical replay was measured.
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: neutral for expired/absent paths with two low-severity deviations.
 
-## Findings touching this stage
-
-None open. The historical "winter truncation" observation is disclosed by source (shortened
-window) and is not counted as a current defect.

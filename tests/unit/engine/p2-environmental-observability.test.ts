@@ -233,15 +233,9 @@ describe('full alert payloads', () => {
 
   test('containment, clamp and capacity notices name registered tools', () => {
     expect(noticeEnablingTool('SPILL_PENALTY')).toBe('contain_spill');
-    expect(noticeEnablingTool('ROOT_FROST_EXPOSURE')).toBe(
-      'configure_root_store',
-    );
+    expect(noticeEnablingTool('ROOT_FROST_EXPOSURE')).toBe('manage_storage');
     expect(noticeEnablingTool('GRAIN_TANK_FULL')).toBe('unload_grain');
-    for (const tool of [
-      'contain_spill',
-      'configure_root_store',
-      'unload_grain',
-    ]) {
+    for (const tool of ['contain_spill', 'manage_storage', 'unload_grain']) {
       expect(findTool(tool)).toBeDefined();
     }
   });

@@ -1,118 +1,130 @@
-# Verification record - `agronomist`
+# Verification
 
-## Scope and method
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No runtime probe, `bun test`, full check chain or live provider was run;
+every claim in this folder is **source-verified**.
 
-Audited the `agronomist` specialist end to end: identity, booking, brief gate,
-topic scope, budget, reply generation, conflict handling, second opinion,
-downstream consumers, observation, standing, settlement, and the separate
-`crop_consultant` information source.
+## Fixed probe frame (recorded, not executed)
 
-Method was source-first:
+| Field | Value |
+|---|---|
+| Seed | `contractors-crop-consultant-agronomist` |
+| Ruleset | `standard` (engine default) |
+| Opening scenario | `buildStartingState(loadCatalogBundle())` (40-acre `home_place_40` starting lease) |
+| Horizon | 365 days / 1,460 ticks |
+| Runtime probe | **not performed** |
 
-1. Read the prompt and the design docs bearing on the entity
-   (`information-programs.md`, `precision-agronomy.md`, `crop-operations.md`,
-   `crops.md`, `weather.md`, `finance.md`, `finance-night.md`,
-   `community-welfare.md`, `tools.md`, `tool-domains.md`, `tool-plumbing.md`,
-   `nutrient-herd-detail.md`, `simulation.md`, `architecture.md`, plus
-   grep-level reads of the rest of `lat.md/` for consultation/agronomy terms).
-2. Re-derived reality from current source, starting at the registry
-   (`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`,
-   `availableToolsForState`, `findTool`, the dispatcher guard chain) and then
-   `requestConsultation` -> `advanceConsultationNight` -> Night composer ->
-   observation -> ledger/scoring -> invariants.
-3. Searched the whole source tree for every consumer of `suggestion`,
-   `secondOpinion`, `agronomist`, `crop_consultant`, `professional_fees` and
-   `sprayThresholdBlock`, so no claimed effect rests on a single file.
-4. Only then read the prior report in the target folder for context. None of its
-   status claims was reused; its two findings are different from this audit's.
+## Prompt source anchors
 
-No prior agent-readiness, code-quality, sales or environmental audit was used to
-establish current status.
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/consultation.ts#SPECIALISTS` | yes | yes | yes | 14 |
+| `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS` | yes | yes | yes | 5 |
+| `src/farmbench/engine/consultation.ts#requestConsultation` | yes | yes | yes | 5 |
+| `src/farmbench/engine/consultation.ts#advanceConsultationNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/consultation.ts#MAX_CONSULTS_PER_SPECIALIST` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | 127 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 21 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 9 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` | yes | yes | yes | 6 |
 
-## Fixed context reasoned about
+## Additional symbols checked (source-verified)
 
-| Knob | Value | Basis |
-| --- | --- | --- |
-| Seed | `agronomist-audit-2026` | Chosen for this audit; no RNG draw was executed |
-| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
-| Opening scenario | `buildStartingState(loadCatalogBundle())` | Default opening: 10,000,000c cash, 5,000,000c operating line, no crop stand, two opening zones per field |
-| Horizon | 365 days, `yearIndex` 0, 1,460 ticks, four phases/day | `src/farmbench/core/calendar.ts` 15-18; `clock.ts` 4 |
-| Calendar | March 1 to end February | `calendar.ts#CROP_YEAR_MONTHS` |
+| Symbol | Present | Called (not just declared) | Evidence |
+|---|---|---|---|
+| `consultation.ts#resolveSecondOpinion` | yes | yes — `consultationToolEntries` `resolve_second_opinion` | source-verified |
+| `consultation.ts#consultationAlerts` | yes | yes — `observe-views.ts#buildObservationTail` (line 7624) | source-verified |
+| `consultation.ts#cancelConsultation` | yes | yes — `consultationToolEntries` `cancel` | source-verified |
+| `consultation.ts#cropConsultantStanding` | yes | yes — `manage_consultation action=status` | source-verified |
+| `consultation.ts#advanceConsultationNight` | yes | yes — `finance-system.ts` Night chain (line 182), reached from `runTick` | source-verified |
+| `tools/registry/consultation.ts#consultationAliasToolEntries` | yes | yes — `registry.ts#ALIAS_TOOL_ENTRIES` → `providerVisibleTools`/`findTool` | source-verified |
+| `info-network.ts#PUBLISHED_ADVICE_SOURCES` (`crop_consultant`) | yes | yes — `get_advice`, `get_info_network` observation | source-verified |
+| `info-network.ts#adviceObservation`/`adviceQualityMultiplier` | yes | yes — `get_advice` fidelity chain | source-verified |
+| `reputation.ts#COUNTERPARTY.agronomist` / `.cropConsultant` | yes | written by consultation; `.agronomist` read by `cropConsultantStanding`; `.cropConsultant` write-only (AGRO-03) | source-verified |
+| `field-work-resistance.ts#sprayThresholdBlock` | yes | yes — `spray_field` handler (line 396) | source-verified |
+| `observe-alerts.ts#noticeEnablingTool` (`CONSULT_REPLY_READY → manage_consultation`) | yes | yes — observation notices slice | source-verified |
 
-Because no runtime probe was authorized, the seed is not used to claim any
-specific draw. Source arithmetic (exact ranges and probabilities) is reported
-instead, and every runtime outcome is marked **not re-probed**.
+## Source files cited
 
-## Evidence classes
+- `src/farmbench/engine/consultation.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present (Night caller)
+- `src/farmbench/engine/info-network.ts` — present
+- `src/farmbench/engine/info-subscriptions.ts` — present
+- `src/farmbench/engine/info-state.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts` / `observe-views.ts` / `observe-alerts.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/state/invariants.ts` / `invariants-extra.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/consultation.ts` — present
+- `src/farmbench/tools/registry/info-advice.ts` — present
+- `src/farmbench/tools/registry/field-work-resistance.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — present
 
-- **source-verified** - read in current source, cited by file and symbol.
-- **committed-artifact** - tests/docs/reports in the tree. Used only as dated
-  evidence of intent or of an earlier state, never as proof of current runtime.
-- **runtime-probed** - none in this audit.
-- **historical** - prior report/migration context. Not used for status.
+## `lat.md` references
 
-## What was NOT done
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/information-programs.md#Professional consultations` | yes |
+| `lat.md/information-programs.md` (Advice and rumours) | yes |
+| `lat.md/precision-agronomy.md#Scouting` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/scheduler.md` (conflicted crop consult) | yes |
+| `lat.md/providers.md` (consult schema projection) | yes |
 
-- No `bun test`, no test file was executed, no check chain
-  (`biome`, `tsc`, architecture, parity gates, etc.) was run.
-- No live model provider was called.
-- No dispatcher, engine, Night tick or fixed-seed run was executed. No
-  authorized-probe recording was made.
-- No source, test, catalog, configuration or `lat.md/` file was modified. Only
-  this target folder was written.
+## Documentation-vs-source consistency checks
 
-## Committed artifacts read (not executed)
+| Check | Result | Evidence |
+|---|---|---|
+| Specialist profile matches prompt | yes — label `Crop consultant`, 15000, 3d, 0.86, 0.12, conflict true, topic `crop` | source-verified |
+| Tool exposed once + provider-visible | yes — `manage_consultation` once; `request_consultation` is a separate provider-visible alias | source-verified |
+| `lat.md` says `consultationAlerts` feeds `buildObservation` | holds via `observe-views.ts#buildObservationTail` | source-verified |
+| `lat.md` says `advanceConsultationNight` resolves on `consult.reliability` | holds (`uniform(seed,'consult.reliability',...)`) | source-verified |
+| `lat.md` says agronomist consult reply latency is separate from source lag | holds (3 vs 1 day) | source-verified |
+| `lat.md` says a conflicted crop consult clears through `resolveSecondOpinion` | holds | source-verified |
+| Prompt names `apply_fertilizer` | actual registry name is `fertilise_field` (plus work-order `operation=fertilize`) — naming note only | source-verified |
+
+## Test drift observed
 
 - `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts`
-  (AGRO-001..AGRO-010)
-- `tests/consultation-conflict.test.ts`
-- `tests/unit/contractfixes-consultation.test.ts`
-- `tests/unit/engine/consultation.test.ts`
-- `lat.md/information-programs.md`, `lat.md/precision-agronomy.md`,
-  `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/weather.md`,
-  `lat.md/finance.md`, `lat.md/community-welfare.md`, `lat.md/tools.md`,
-  `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
-  `lat.md/nutrient-herd-detail.md`, `lat.md/simulation.md`,
-  `lat.md/architecture.md`, and the `lat.md/tests/unit.md` descriptions.
+  `AGRO-006 positive` asserts
+  `expect(findTool('request_consultation')).toBe(findTool('manage_consultation'))`.
+  Current source returns a distinct alias definition object from
+  `ALIAS_TOOL_BY_NAME` (same invoke closure, request-only schema). This is test
+  drift, not a product regression; `tests/consultation-alias.test.ts` already
+  asserts the behavioural expectation (`alias` defined + books a consult).
+  Reported as AGRO-07; tests were not modified and not executed.
 
-These are dated evidence. For example, AGRO-006 asserts object identity between
-the alias and canonical consult tools; source reasoning shows the current
-registry builds the alias as a copy (AGR-AUD-15). Without running the test I do
-not claim it fails - only that the assertion is not supported by current source.
+## Summary
 
-## Source arithmetic used (exact, not measured)
-
-For a long brief (`briefQuality` clamped to 1), agronomist confidence is
-`0.86 - 0.12 + (draw - 0.5) * 0.2` = 0.64..0.84. The suggestion bucket is
-`floor((draw - 0.12) * 4)` clamped to `[0, 0.999]` over
-`[treat, change_plan, investigate, no_action]`; `treat`/`change_plan` are then
-rewritten to `seek_second_opinion` for a conflicted crop consult. Hence
-`P(seek_second_opinion) = 0.62`, `P(investigate) = 0.25`,
-`P(no_action) = 0.13` among confident replies; a 12-character brief
-(`briefQuality = 0.66`) caps confidence at 0.5476, so every such reply is
-`seek_second_opinion`.
-
-Extension-bulletin second-opinion confidence is
-`0.78 - 0.02 + (draw - 0.5) * 0.1` = 0.71..0.81, always >= 0.6, and the source
-does not sell its recommendation, so the single-source clearance is always
-`cleared: true`.
-
-## Unresolved uncertainties
-
-- Whether the committed AGRO tests currently pass: not run. Source reasoning
-  suggests some assertions depend on specific seeded draws that cannot be
-  checked by hand; this audit makes no pass/fail claim.
-- Exact runtime values of `uniform(...)` for any seed: not computed (no probe).
-- Whether a fixed-seed 365-day run reaches terminal state without a harness
-  fault: not demonstrated, only argued from the absence of throws in the normal
-  agronomist path.
-- Whether the `crop_consultant` information source's biased price read is
-  profitable: not established; it would need a measured run.
-
-## Reproducing this audit
-
-With dependencies installed, a reviewer could re-run the source reads and,
-separately, the project's own tests. This audit itself ran neither. To probe
-runtime behaviour, an operator would need to authorize a minimal fixed-seed
-public-dispatcher call and record the seed, ruleset, opening scenario and
-horizon above.
+- Anchors checked: 15 (all present, exported, referenced)
+- Additional symbols checked: 11 (all wired to live callers)
+- Missing anchors: 0
+- Unexported anchors: 0
+- `lat.md` references unresolved: 0
+- Runtime probes performed: 0
+- Findings: 2 Medium (AGRO-01, AGRO-02), 5 Low (AGRO-03..AGRO-07)
+- Overall verdict: **Partially functional** (source-verified; not runtime-probed)

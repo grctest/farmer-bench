@@ -51,6 +51,7 @@ import {
   bushelOnlyLotBlock,
   hasOpenBuyerContract,
   lotQualityPricingInputs,
+  settledLotPaymentCents,
   settledLotPriceCents,
   wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
@@ -254,11 +255,6 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const quantity = numberArg(
-          input,
-          'quantity',
-          numberArg(input, 'qty', 0),
-        );
         const marketCropId = crop === 'corn_early' ? 'corn' : crop;
         // Base quote only: buyer standing is applied once below, against the
         // destination that actually receives the lot, never a second time in
@@ -302,6 +298,31 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 (candidate) =>
                   candidate.productId === crop && candidate.quantity > 0,
               ));
+        const requestedQuantity = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', Number.NaN),
+        );
+        // A named lot settles whole when quantity is omitted; otherwise the
+        // caller must supply a positive quantity (and the error names the field).
+        const quantity = Number.isFinite(requestedQuantity)
+          ? requestedQuantity
+          : preflightLot !== undefined && Number.isFinite(preflightLot.quantity)
+            ? preflightLot.quantity
+            : requestedQuantity;
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: {
+              crop,
+              ...(requestedLotId.length > 0 ? { lotId: requestedLotId } : {}),
+              field: 'quantity',
+              reason:
+                'quantity must be a positive number, or name a lotId to sell its remaining quantity',
+            },
+          };
+        }
         const rankedDestinations = enforceDelivery
           ? rankHaulDestinations(
               state,
@@ -682,6 +703,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 reason: settledPricing.refusal.reason,
                 payableCents: 0,
                 settlementCents: 0,
+                ...(settledPricing.refusal.enablingTool === undefined
+                  ? {}
+                  : { enablingTool: settledPricing.refusal.enablingTool }),
                 ...(settledPricing.disposal === undefined
                   ? {}
                   : { disposal: settledPricing.disposal }),
@@ -717,6 +741,21 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             1,
             Math.round(baseEffectivePrice * advicePriceMultiplier),
           );
+          // Settle storage-docked lots on the whole-payment total so a
+          // sub-cent-per-unit dock (0.11 loss on a 4 c/lb pumpkin) still
+          // reaches cash instead of rounding back to the fresh quote.
+          const settledTotalCents =
+            lot === undefined
+              ? undefined
+              : settledLotPaymentCents(settledPricing, paidQuantity, lot.quantity);
+          const priceScale =
+            settledPricing.priceCentsPerUnit > 0
+              ? effectivePrice / settledPricing.priceCentsPerUnit
+              : 1;
+          const totalProceedsOverrideCents =
+            settledTotalCents === undefined
+              ? undefined
+              : Math.max(1, Math.round(settledTotalCents * priceScale));
           let deliveryQueue: ReturnType<typeof elevatorQueueCost> | null = null;
           let deliveryQueueWaitHours = 0;
           let queuedBu = 0;
@@ -782,6 +821,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   // plus the bounded advice stage; do not re-derive a second
                   // authority inside settlement.
                   true,
+                  undefined,
+                  totalProceedsOverrideCents,
                 );
           let soldState = recordBuyerSale(
             result.state,

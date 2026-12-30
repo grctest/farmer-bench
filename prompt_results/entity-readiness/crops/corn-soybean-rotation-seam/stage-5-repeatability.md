@@ -1,42 +1,60 @@
-# Stage 5 — Repeatability
+# Stage 5 — Repeatability and invariants
 
-**Claim under test:** repeat corn → soybean → corn twice; missing or out-of-order
-history fails non-destructively and invariants hold at every hand-off.
+## What the design requires
 
-**Result: Not verifiable.** Source structure supports the claim (bounded, keyed,
-idempotent writes plus a fail-closed invariant gate), but no two-cycle runtime run was
-performed and no fixed-seed dispatcher probe was authorized. A source-only audit may
-establish a defect or an impossibility; it cannot claim runtime success.
+Repeat corn → soybean → corn twice; missing or out-of-order history fails
+non-destructively and invariants hold at every hand-off. Source: prompt §3.5.
 
-Evidence class: **source-verified** for the structural statements, **not re-probed**
-for runtime behavior.
+## Stage verdict
 
-## End-to-end trace
-
-| Gate | What was checked | Source symbol | Evidence |
-|---|---|---|---|
-| Exposed | The repeated cycle uses only the registered `plant_field` and `harvest_field` work-order tools plus reads; no special "reset rotation" tool exists or is needed. | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/tools/registry.ts#providerVisibleTools` | source-verified |
-| Reachable | Each cycle re-enters through `availableToolsForState` with no one-shot flag; work orders queue when capacity/seed/cash are short and expose actionable recovery codes. | `src/farmbench/tools/registry.ts#availableToolsForState`; `registry-work-order-planting.ts#createPlantingWorkOrder`; `registry-work-order-harvest.ts#createHarvestWorkOrder` | source-verified |
-| Executed | Harvest completion writes history through `withHarvestHistoryOncePerCropYear` (whole-field) or `mirrorHarvestZoneHistories` (zoned), both bounded to four seasons. Replay of a completion with the same `(cropId, yearIndex)` updates the existing row rather than appending. | `src/farmbench/engine/crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear`; `src/farmbench/engine/field-history.ts#withFieldHistory`, `#withFieldZoneHistories` | source-verified |
-| Effective | Each hand-off reads the persisted series: the corn→soybean break clears the corn streak (`consecutiveCornSeasons`), the soybean→corn successor gets the legume establishment credit (`legumePredecessorQualityCredit`), and the soybean N credit is banked into soil. The sequence logic is length-independent and works for any number of cycles. | `src/farmbench/engine/yield.ts#consecutiveCornSeasons`; `src/farmbench/engine/field-history.ts#plantingRotationQuality`, `#legumePredecessorQualityCredit`; `crop-completion-harvest.ts` legume credit | source-verified |
-| Observable / recoverable | Every cycle's result is visible in `get_field_status.fieldHistory` (last four rows) and in the nutrient-advice read; a missing or duplicate year is refused at the tool/invariant boundary with a specific error and unchanged state. | `src/farmbench/tools/registry/observability.ts` field view; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` | source-verified |
-| Settled / durable | `advanceClock` rolls day 365 into the next `yearIndex` without clearing `fieldHistory`; the four-row bound keeps two full corn-soybean cycles representable. The invariant gate rejects length > 4, duplicate/out-of-order years, non-finite yields and empty crop ids. | `src/farmbench/engine/clock.ts#advanceClock`; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` | source-verified |
-| Repeatable / economical | **Not verified.** No two-cycle run, no fixed-seed probe; the source only establishes that the path is repeatable and fail-closed, not that a 365-day run reaches terminal state without harness faults or that the cycle pays. | — | not re-probed |
+**Partially functional (source-verified, not runtime-probed).** The history
+store is bounded and ordered, and invalid `rotationAcceptance` input throws
+before any mutation. But the two-cycle path is **not exercised by any committed
+end-to-end test**, and the default zoned mode drops the continuous-corn ceiling
+(F-01) and hides the per-zone nutrient hand-off (F-04), so a repeat cycle would
+not demonstrate the advertised economics. Zoned repeat-cut history can violate a
+structural invariant (F-09).
 
 ## Evidence matrix
 
-| Claim | Symbol | Evidence class |
+| Claim | Evidence class | Source |
 |---|---|---|
-| History bounded and idempotent across cycles | `field-history.ts#withFieldHistory`, `#withFieldHistoryOncePerCropYear`, `#withFieldZoneHistories` | source-verified |
-| Year boundary preserves history | `clock.ts#advanceClock` (fields untouched) | source-verified |
-| Malformed history fails closed | `state/invariants-extra.ts#assertHistoryAndGradedLots` | source-verified |
-| Corn streak clears on soybean | `yield.ts#consecutiveCornSeasons` | source-verified |
-| Two full cycles observed at runtime | — | **not re-probed** |
+| `withFieldHistory` keeps the newest 4 rows in insertion order | source-verified | `src/farmbench/engine/field-history.ts#withFieldHistory` L24-57 |
+| Invariant rejects >4 rows, duplicate/out-of-order years, non-finite yield | source-verified | `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` L2619-2670 |
+| `rotationAcceptance` throws `RangeError` for non-integer/negative `currentYearIndex` | source-verified | `field-history.ts` L160-162 |
+| `hasHistoryRecordForCropYear` dedupes repeat calls per `(cropId, yearIndex)` | source-verified | `field-history.ts` L60-72, `withFieldHistoryOncePerCropYear` L92 |
+| Soybean credit does not stack on consecutive soybean | source-verified | `crop-completion-harvest.ts` L918-921; `crop-zone-commit.ts` L866-868 |
+| A second harvest completion is guarded by stand/zone clearing (throws) | source-verified | `crop-completion-harvest.ts` L666-680; committed test `crops-soybean.test.ts` L201-203 |
+| Zone history bounded to 4 and de-duplicated on merge | source-verified | `crop-zones.ts` L1640; `field-history.ts#withFieldZoneHistories` L624-655 |
+| `appendZoneHistory` does not dedupe by `(cropId, yearIndex)` | source-verified | `crop-zones.ts` L1631-1648 |
+| No end-to-end corn→soybean→corn→soybean test in `tests/` | committed-artifact (absence) | `tests/` search for the seam returns helper-level tests only (`tests/field-history.test.ts`, `tests/unit/w2-soil-timing.test.ts`, `tests/unit/entity-readiness/crops-soybean.test.ts`) |
 
-## Note on RS-A's effect on this stage
+## Complete trace (repeatability of the hand-off)
 
-Because the default zoned harvest path bypasses the continuous-corn ladder
-(stage 2, RS-A), a repeated corn→soybean→corn sequence on a standard `realism_v1`
-field would not demonstrate the documented 5/10/15% release-on-soybean behavior at
-harvest; it would demonstrate the separate compounded rotation multiplier in
-agronomy's `managementQuality`. This is a source-derived consequence, not a run.
+| Element | Reality | Source symbol |
+|---|---|---|
+| Public tool / action | `plant_field` → `harvest_field` repeated across 4 crop years; `end_phase`/`end_day` advance the clock | `field-work.ts`, `clock.ts` |
+| Schema / registration | closed schemas; phase `*`; no prerequisite | `field-work.ts` |
+| Handler | plant/harvest work orders, executed by the scheduler | `registry-work-order-planting.ts`, `registry-work-order-harvest.ts` |
+| Engine mutation | each harvest writes a history row at `completedClock.yearIndex` and settles nutrients; next planting reads the prior history | `crop-completion-harvest.ts`; `plantingRotationQuality` |
+| Scheduler / Night caller | scheduler D/E completion for both whole-field and zoned orders | `scheduler/index.ts` L2660-2691 |
+| Persisted state / invariants | history ≤4 rows; yearIndex ordered; soil pools non-negative; `assertStateInvariants` runs on save/night | `invariants.ts`; `invariants-extra.ts#assertHistoryAndGradedLots` |
+| Observation / alert | `get_field_status` shows last 4 history rows; no "next rotation" or penalty projection | `observability.ts` L1159 |
+| Ledger / NAV | each cycle posts seed expense and harvest revenue; rotation effects flow into lot quantity and NAV | `registry-work-order-planting.ts`; `crop-completion-harvest.ts` |
+| Evidence class | source-verified; committed-artifact (absence of an end-to-end test) | |
+
+## Why the cycle is not fully repeatable
+
+1. **Default-mode ceiling drop (F-01):** in the zoned settle path, the second,
+   third and fourth consecutive corn years receive no 5/10/15% yield-ceiling
+   penalty at harvest, so a repeated corn cycle is not priced as designed.
+2. **Hidden per-zone nutrient state (F04):** the hand-off lands in
+   `zoneSoils`, but the observable nutrient read (`get_nutrient_status`) reads
+   `field.soil`; the agent cannot see that the legume credit landed.
+3. **Missing end-to-end test:** no test drives two full corn→soybean cycles
+   through the scheduler; existing tests build synthetic mature stands and call
+   completion helpers directly (and use whole-field orders on zoned state).
+4. **Non-destructive failure:** invalid history input throws `RangeError`
+   before mutation; the duplicate harvest replay throws, matching the committed
+   test. This gate is healthy.
+

@@ -1,87 +1,45 @@
-# Stage 3 — Drainage assist
+# 03 Drainage assist
 
-**Stage verdict: Fully functional** at the engine/settlement level, with the
-CT-01 caveat that reopening is not honoured by every field-pass gate. Tile
-installation posts cash once; outlet block/unblock, controlled drainage, storm
-blowout, notice, repair work order and condition restoration are all live.
-**Evidence class: source-verified**; runtime not re-probed.
+Public tools: `install_tile` (`M/A/E`), `manage_water_ops` (`M/A/E`) with `outlet|block|unblock`, `repair_tile` (`M/A/E`).
 
-## Public surface, registration, availability
+## Evidence matrix
 
-| Tool / action | Exact source symbol | Registry | Phase / domain |
-|---|---|---|---|
-| `install_tile` | `tools/registry/field-work.ts#fieldWorkToolEntries` L1382 | order 19 | `M/A/E` / `field_work` |
-| `manage_water_ops` (`outlet`, `block`, `unblock`, `status`) | `tools/registry/water-operations.ts#waterOpsToolEntries` L85 | order 105.1 | `M/A/E` / `water` |
-| `repair_tile` | `tools/registry/infrastructure.ts#infrastructureToolEntries` L1044 | order 60.02 | `M/A/E` / `operations` |
-| `get_drainage_status` | `infrastructure.ts` L954 | order 60.01 | `*` / `operations` |
+| Gate | Public tool / action | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `install_tile` (field_work, order 19, `M/A/E`) | one registration; provider schema exposes `field_id`, `depthM`, `drainageCoefficientMmPerDay`, `tileCondition`, `waterwayCondition`, `waterwayFraction`, `wetSpotFraction` | `field-work.ts` → `installTile`, validates frozen ground, bounds, cash | none directly (agronomy consumes `field.drainage`) | writes `field.drainage`; `assertDrainageState` checks fractions, tile bounds, conditions and `trafficabilityGain ≤ 0.25` | `get_drainage_risk` / `get_field_status` | `structures` debit / `cash` credit via `postLedgerEntry`; tile capital also valued into NAV inside `structures` | `src/farmbench/engine/tile-drainage.ts#installTile` | source-verified |
+| Exposed | `manage_water_ops` (water, order 105.1, `M/A/E`) | one registration; action enum `frost\|trough\|heater\|pivot\|outlet\|block\|unblock\|status\|winterise` | `water-operations.ts` → `setDrainageOutlet` / `setDrainageBlocked` | `advanceWaterOpsNight` (Night, labor-system pass) resolves frost arms, not outlets | writes `drainage.outletControl`, `outletSetDay`, `outletBlocked` | `outletBlocked`/`outletControl` in `get_drainage_risk`, `manage_water_ops action=status` | free (cost 0) | `src/farmbench/engine/water-operations.ts#setDrainageOutlet` | source-verified |
+| Exposed | `repair_tile` (operations, order 60.02, `M/A/E`) | one registration | `infrastructure.ts` → `repairTileBlowout` | clears any bound `repair_tile` work order | writes `tileBlowout:false`, condition ≥0.9, waterway ≥0.9 | `repair_tile` OK; `get_drainage_risk` | `structures` debit / `cash` credit; `tileBlowoutRepairCostCents` = 8% of install | `src/farmbench/engine/tile-drainage.ts#repairTileBlowout` | source-verified |
+| Reachable | all three | require only fields/cash; `manage_water_ops outlet/block/unblock` require `field.drainage` (returns `NOT_FOUND` naming `install_tile` when absent) | — | — | — | `enablingTool` pointers | — | `water-operations.ts#setDrainageBlocked` | source-verified |
+| Executed | dispatcher | `validateToolArgs` enforces numeric bounds before handlers; `install_tile` validates design bounds in-handler | — | — | — | — | — | `tile-drainage.ts#validateTileSystem` | source-verified |
+| Effective | daily drainage | `dailyTileDrainageMm` = min(excess, effective coefficient × hours/24); effective = design × condition × (blowout?0.15:1) × (blocked?0.25:1) × outlet control × asset service factor | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` → `tileDrainageForSoilWater` → `updateSoilWithFlux` (sole soil-water writer) | — | `field.soil.waterMm` changes; WFPS recomputed | `DRAINAGE_NIGHT` notice once per field-night | none | `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` | source-verified |
+| Effective | trafficability gain | `drainageTrafficabilityGain` = min(0.25, 0.25×effective/design); consumed by `tileReopensField` and `pondDepthMmForField` | agronomy tick recomputes `field.trafficable`; Night persists gain via `drainageNightEffects` | `advanceDrainageNight` in `runNightAutomations` | `drainage.trafficabilityGain` persisted; invariants cap it at 0.25 | `get_field_status.trafficable` | none | `tile-drainage.ts#tileReopensField` | source-verified |
+| Effective | blowout | `stormTileBlowoutProbability` rolls only on storm nights (rain ≥25 mm or wind ≥15 m/s) and at most once per crop year (`tileBlowoutCooldownActive`) | `agronomy-field-weather.ts` Night branch → `applyTileBlowout` + `stampTileBlowoutSeason` | agronomy tick | writes `tileBlowout`, tile condition ×0.6, waterway ×0.7, `lastBlowoutYearIndex`, `tileBlowoutDetail`, queues a `repair_tile` work order | `NOTICE-TILE-BLOWOUT-<field>-<yr>-<day>` (deduped) with `code: TILE_BLOWOUT` | no direct ledger charge until `repair_tile` | `src/farmbench/engine/tile-drainage.ts#applyTileBlowout` | source-verified |
+| Observable & recoverable | alerts | blowout notice names `repair_tile`; `get_drainage_risk` sets `enablingTool` to `install_tile` / `repair_tile` / `manage_water_ops` | — | — | — | — | — | `agronomy-field-weather.ts` notice block | source-verified |
+| Settled & durable | maintenance | annual maintenance on crop-year day 1 (`acres×250` + `acres×waterwayFraction×1200` cents) posted to `utilities`; condition decay on day 1 is offset by the same upkeep write | `advanceDrainageNight` → `postLedgerEntry` | Night | `drainage` persists across tick/year | — | ledger `utilities`/`cash` | `src/farmbench/engine/automation.ts#advanceDrainageNight` | source-verified |
+| Effective | waterway constraint | `waterwayConveyanceShare` and `waterwaySedimentLossKgHa` feed erosion; `waterwayCondition` falls on blowout | agronomy erosion pass | — | `erosionLossKgHa` | `get_erosion_status` | soil debit only | `tile-drainage.ts#waterwaySedimentLossKgHa` | source-verified |
+| Repeatable | second wet-spell | cooldown key allows one blowout per crop year; repair clears state and does not re-arm | — | — | survives repair | — | repair cost posted once | `tile-drainage.ts#tileBlowoutCooldownActive` | source-verified |
 
-The prompt's map names `infrastructureToolEntries` as the owner of
-`install_tile`; in the current source `install_tile` is owned by
-**`field-work.ts`** (a moved symbol). The current owner is used here per the
-prompt's instruction. No duplicate registration found.
+## Trace
 
-## Exact schema / arguments observed
+- **Installation cost**: `tileInstallationCostCents(acres, system)` = `acres × system.installCostCentsPerAcre`. The handler builds `design` from `DEFAULT_TILE_SYSTEM` (12 mm/day, 95,000 c/ac) and only overrides `spacingM`, `depthM`, `drainageCoefficientMmPerDay` from caller input; `installCostCentsPerAcre` is never caller-controlled. Cash is checked before the ledger posting; a refusal leaves state untouched.
+- **Daily drainage**: the quarter-day flux in `settleFieldWeatherAndSoil` computes `tileDrainageForSoilWater` and passes it as `tileDrainageMm` into `updateSoilWithFlux`, which is the sole writer. The Night drainage seam computes the same curve as advice but does not write soil water a second time (documented and enforced).
+- **Effective coefficient**: design × tile condition × blowout (0.15) × blocked outlet (0.25) × controlled-outlet retention × infrastructure asset service factor.
+- **Trafficability gain**: capped at 0.25; `tileReopensField` accepts a field whose excess over 0.95 plant-available water fits within `min(effective coefficient, drainageCoefficient × gain/0.25)`.
+- **Blowout probability**: bounded ≤0.95; zero on dry/calm nights; once per field per crop year; `applyTileBlowout` reduces tile condition ×0.6 and waterway condition ×0.7 and queues a `repair_tile` work order; `NOTICE-TILE-BLOWOUT` is emitted; `repair_tile` charges 8% of install and restores both assets.
+- **Outlet**: `manage_water_ops action=block|unblock` toggles `outletBlocked` (effective coefficient ×0.25, blowout probability +0.08); `action=outlet mode=controlled|free` writes `outletControl` and `outletSetDay`.
+- **NAV**: installed tile is valued in `scoring.ts` inside `structures` at install basis × condition × (effective/design), with the forced-liquidation structures haircut of 0.5.
 
-- `install_tile`: `fieldId`/`field_id`; `spacingM`, `depthM`,
-  `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`,
-  `tileCondition`, `waterwayCondition` are **echoed in `ignoredArgs`**
-  (field-work.ts L1423–1431) — the system is the fixed `DEFAULT_TILE_SYSTEM`.
-- `manage_water_ops`: hand-written closed `waterOpsInputSchema` (water-operations.ts
-  L46–56) with `action`/`verb` ∈ `frost|trough|heater|pivot|outlet|block|unblock|
-  status|winterise`; `outlet` requires `mode` ∈ `free|controlled`; `block`/`unblock`
-  require `fieldId`/`field_id`.
-- `repair_tile`: `fieldId`/`field_id`; no caller cost accepted.
+## Defect (High)
 
-## Handler → engine mutation → Night caller
+- **CT-04a (High) — caller-chosen drainage design at a flat price.** The handler accepts `drainageCoefficientMmPerDay` anywhere in 1..50 and `spacingM`/`depthM` within bounds, but prices every design at the default 95,000 c/ac (`installCostCentsPerAcre` never changes). An agent can set 50 mm/day — 4.17× the default capacity — for the same cost, then immediately receive the maximum 0.25 trafficability gain and ~4× daily drainage. This is a caller-controlled economic advantage of exactly the kind the box-gates policy forbids; the tool description advertises "at catalog cost" while the design is caller-selected.
 
-| Step | Exact source symbol | What happens |
-|---|---|---|
-| Install | `field-work.ts#install_tile` L1388–1500 | Rejects missing/already-tiled/frozen (`soil.temperatureC <= 0`) fields; `installTile` (tile-drainage.ts L161) stamps `tileInstalled`, `tile`; cost `tileInstallationCostCents(acres, system)` (L1449); cash checked (`INSUFFICIENT_FUNDS` → `borrow_operating_line`); `postLedgerEntry` debits `structures`, credits `cash` (L1461–1473). No second charge on replay: already-tiled refusal. |
-| Daily drainage | `tile-drainage.ts#dailyTileDrainageMm` L206, `#tileDrainageForSoilWater` L230 | `effectiveDrainageCoefficientMmPerDay` L185 applies condition × blowout(0.15) × blocked outlet(0.25) × control × asset-service derate; drainage = min(excess, coefficient × hours/24). |
-| Live soil writer | `engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` L300–326 | Quarter-day flux uses `tileDrainageForSoilWater(..., hours: 6)` and `updateSoilWithFlux`; L327–339 emits one deduped `NOTICE-DRAINAGE-NIGHT-*` per field-night. This is the sole writer of tile drainage to soil water. |
-| Outlet control / block | `water-operations.ts` L281–345 → `engine/water-operations.ts#setDrainageOutlet`/`#setDrainageBlocked` + `tile-drainage.ts#setOutletBlocked` L171 | `outlet` sets `free|controlled`; `block`/`unblock` writes `outletBlocked` and returns `enablingTool: manage_water_ops action:unblock|block`. |
-| Blowout | `tile-drainage.ts#tileBlowoutProbability` L466, `#stormTileBlowoutProbability` L518, `#applyTileBlowout` L573 | Storm roll on `weather` stream in `agronomy-field-weather.ts` L173–248; sets `tileBlowout: true`, `outletBlocked:false`, condition ×0.6/×0.7; emits `NOTICE-TILE-BLOWOUT-*` (`TILE_BLOWOUT`) and queues a `construct`/`repair_tile` work order with engine-derived `repairCostCents`. |
-| Repair | `infrastructure.ts#repair_tile` L1050–1130; `tile-drainage.ts#repairTileBlowout` L592; `crop-interventions.ts#applyTileRepairCompletion` L178–214 | Refuses `NO_BLOWOUT`; cost `tileBlowoutRepairCostCents` (8% of install cost, L560–570); cash guard; posts ledger; restores `tileBlowout:false`, `outletBlocked:false`, `tileCondition ≥ 0.9`; completes any bound repair order with cost 0 (no double charge). |
-| Night gain/maintenance | `tile-drainage.ts#drainageNightEffects` L750–789 via `engine/automation.ts#advanceDrainageNight` L347–394 | Persists `trafficabilityGain` (= `drainageTrafficabilityGain` L369, capped 0.25) and decayed condition; posts annual maintenance once on day 1. `tileReopensField` L388–429 uses the persisted gain (derated by blowout/block) and refuses frozen ground. |
+## Other defects
 
-## Persisted state, invariants, observation, settlement
+- **CT-05 (Low).** `get_field_status.trafficabilityReason` / `get_drainage_risk.trafficabilityReason` use raw `soilTrafficabilityReason`, so a tile-reopened field reports `saturated` while `trafficable` is true.
+- **CT-08 (Low).** Tile condition never degrades across years: `decayTileCondition` subtracts 0.015 on day 1 and `advanceDrainageNight` immediately adds 0.015 back as "upkeep". The maintenance posting is unconditional (no service choice) and happens even with negative cash, so the only condition loss is a storm blowout.
+- **CT-09 (Low).** `install_tile` error code for a missing field is `VALIDATION_ERROR` while `repair_tile` returns `NOT_FOUND`, and `manage_water_ops` returns `NOT_FOUND` for missing `field.drainage` — three different codes for the same precondition.
 
-- **State:** `field.drainage` (`FieldDrainage`) carries `tileInstalled`, `tile`,
-  `tileCondition`, `tileBlowout`, `outletBlocked`, `outletControl`,
-  `outletSetDay`, `waterwayFraction/Condition`, `pondDepthMm`,
-  `trafficabilityGain`. `assertFieldDrainage` (tile-drainage.ts L432) bounds
-  fractions/gains; `engine/state/invariants.ts#assertStateInvariants` L143 calls
-  `assertDrainageState`; `invariants-extra.ts` L2288–2302 bounds
-  `trafficabilityGain ≤ 0.25`.
-- **Observation:** `get_drainage_status` (infrastructure.ts L954) and
-  `get_drainage_risk` (observability.ts L2449) publish the same persisted fields;
-  `get_drainage_risk` sets `enablingTool` to `repair_tile` or `install_tile`
-  (L2511–2512).
-- **Ledger/NAV:** install debits `structures`/credits `cash` (field-work.ts
-  L1461–1473); repair debits `structures`/credits `cash` (infrastructure.ts
-  L1072–1084); `computeNav` (`engine/scoring.ts#computeNav` L1032) includes
-  structures (forced haircut 0.5, L1057). Tile itself has no direct NAV bucket;
-  its value is realised through soil water → yield/grade, not a sale.
-- **Enabling tool:** notices name `repair_tile` / `manage_work_windows` through
-  `observe-alerts.ts#noticeEnablingTool` (L4562+).
+## Status
 
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — one entry per action; `manage_water_ops` closed action enum | Registry entries above |
-| Reachable | Pass — cash guards with named enabling tools; `M/A/E` only; Night mutations locked | Handlers |
-| Executed | Pass — install/drain/blowout/repair route to named engine helpers with live callers | L1388–1500, L173–248, L1050–1130 |
-| Effective | Pass — soil water pool changes via the sole writer; blowout derates coefficient/gain | `tileDrainageForSoilWater`, `effectiveDrainageCoefficientMmPerDay` |
-| Observable/recoverable | Pass — status reads, blowout notice, repair work order, block/unblock enabling hints | Notices + status tools |
-| Settled/durable | Pass — once-per-install/repair guards, balanced postings, invariants | `postLedgerEntry`, `assertDrainageState` |
-| Repeatable/economical | **Partial** — a second damp cycle works, but reopening is not honoured by all gates (CT-01); repair cost is 8% of install | Above |
-
-## Material claims
-
-- **source-verified**: the entire install → drain → blowout → notice → repair
-  chain and its Night callers; the 0.15/0.25 blowout/block derates; the 0.25
-  trafficability-gain cap.
-- **not re-probed**: no dispatcher call or seeded replay was executed.
-- **historical**: CT-03 (prior audit) is resolved; see README "Resolved since
-  prior audit".
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: **partial** — the whole settlement chain is live and durable, but the design-price mismatch is a real exploit and the tile-reopen benefit is lost at two booking gates (see stage 02).

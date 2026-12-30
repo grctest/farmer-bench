@@ -1,14 +1,25 @@
-# Gate 3 — Executed
+# Gate 03 — Executed
 
-**Verdict: Pass with caveat (FW-01)** [source-verified]. No runtime probe.
+Pass criteria: dispatcher validation, normalization and idempotency route to the real
+handler; synchronous actions mutate state; work orders bind qualified resources or queue
+with an actionable activation path; scheduler/Night systems actually run.
 
-| Check | Current source reality | Symbol | Class |
-|---|---|---|---|
-| Validation / normalization / routing | `validateToolArgs`/`normalizeToolArgKeys` then `invokeTool` route to the single handler; duplicate names rejected at build | `tools/registry.ts:907–917`; dispatcher path | source-verified |
-| Idempotency | `soil_test` `testId` deterministic and replay-checked; wage settlement once at Night; payroll capped at `wagesPayableCents` | `field-work.ts:1154,1264–1267`; `labor-system.ts:963–967`; `labor-payroll.ts:35–49` | source-verified |
-| Synchronous actions mutate state | Hire/train/assign/soil-test/scout/irrigate write workers, seams, fields, ledger, cash directly | stage 1–9 traces | source-verified |
-| Work orders bind qualified resources | `FIELD_WORK_MIN_SKILL` + specialty/cert + `workerAvailable` + daily shift cap; `delegateWorkOrder` non-mutating refusals | `scheduler/index.ts:306–355`; `delegation.ts:834–874` | source-verified |
-| Scheduler / Night actually run | `createLaborSystem` Night pass, `runNightDomainPasses`, `assertStateInvariants` every tick | `labor-system.ts:568+`, `#runNightDomainPasses:520–559`; `tick.ts:102–117` | source-verified |
-| Rejection path specific & non-destructive | Yes for all gates; **enabling tool inverted on `soil_test` worker refusal** (FW-01) | `field-work.ts:1194–1213` | source-verified — FW-01 |
+| Action | Handler → engine mutation | Evidence |
+|---|---|---|
+| hire | `hireWorker` appends `WorkerState`, `upsertWorkerSeam` writes reliability/no-show/comp, `postLedgerEntry` debits labor / credits cash | source-verified |
+| assign chore | `planChore` → `updateWorkerDay` (fatigue, pay), `choreHoursByOperator` seam, `recordOperatorHoursWorked` | source-verified |
+| soil test | `createSoilTestRecord` → append `field.soilTests` (+ `soilTestNitrateCredits` at Night) | source-verified |
+| scout | `scout_field` appends a noisy field observation (`scout_field` handler) | source-verified |
+| work order bind | `createSchedulerSystem` → `operatorQualifiedForOperation` → `runScheduler` | source-verified |
+| delegate | `delegateWorkOrder` sets `order.operatorId` and `WORK_ORDER_DELEGATED` notice | source-verified |
+| payroll | `createLaborSystem` Night → `settleWorkerPay` → `wagesPayableCents`, `pay_payroll` single debit | source-verified |
+| night passes | `runNightDomainPasses` (performance, delegation, work windows, herd, compliance, …) called from `createLaborSystem` on every Night | source-verified |
 
-See [stage-05](stage-05-assignment-review-authority.md), [stage-09](stage-09-duties-and-state-interactions.md), [stage-10](stage-10-failure-modes.md).
+- Dispatcher validation/phase gate/idempotency: `src/farmbench/runner/dispatcher.ts#invokeTool`
+  and `invokeToolCore` guard order (`source-verified`).
+- Every handler returns a replacement `FarmState` — the dispatcher commits it after
+  validation and idempotency checks (`source-verified`).
+- `runTick` advances the phase clock and runs the systems list, then asserts invariants
+  (`src/farmbench/engine/tick.ts#runTick`) (`source-verified`).
+
+Verdict: **pass** (source-verified).

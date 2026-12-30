@@ -1,74 +1,54 @@
-# Stage 7 — Crop and spray outcome (do per-cell values reach yield/spray?)
+# 07 — Crop and spray outcome
 
-## Intent from the docs
+Do per-cell values reach crop development/yield and any spray outcome, and does `driftExposure01` have any consumer at all?
 
-- `lat.md/state-model.md#NAV views` and `lat.md/scoring.md` — grid-enabled runs feed per-cell
-  closed quality into NAV through `grid-tick.ts#gridQualityFactorFor`.
-- `lat.md/weather.md#Field weather` — drift/hail damage feed crop and spray outcomes;
-  `driftSetbackDistanceM` + `driftDepositionFactor` are the priced seam behind label checks.
-- `lat.md/spatial-internals.md#Cell nutrient and spray health` — spray damage triggers above
-  1.5× label, capped at 0.5; deposit is coverage-capped.
+## Crop development and yield
 
-## What works (source-verified)
+| Question | Answer | Evidence |
+|---|---|---|
+| Does per-cell temperature reach crop development (GDD)? | **No.** `advanceAllZones` passes field-level `localWeather.tMinC/tMaxC` (`agronomy.ts:2162-2163`); the grid's `layers.gddAccum` is written (`grid-tick.ts:1138`) but never read by crop development. | source-verified |
+| Does per-cell weather reach yield at all? | **Yes, indirectly via `qDay`.** `gridQualityFactorFor(state, fieldId, zoneId)` (`grid-tick.ts:280`) multiplies `stand.cumulativeQuality` and `stand.biologicalYieldPerAcre` in `crop-completion-harvest.ts:735-760` and flower harvest in `crop-completion.ts:1434`; `observe-views.ts:4306` applies the same factor to explain numbers. | source-verified |
+| Does per-cell hail kill a stand? | **No.** Zone/field kill uses the scalar `hailIntensityByField` from `weather.ts#hailSwathIntensity` + `hailDamageForField` (`agronomy.ts:1810-1839`, `:2196`), a different swath geometry. The grid's per-cell swath only enters `physicalQuality`. | source-verified |
+| Does per-cell thermal quality reach `qDay`? | Yes, when `tMax` exceeds the crop `upperTempC` (`grid-tick.ts:1065-1071`), but in the seed-1 day-178 window thermal settled at 1 (probe 4). | source-verified + probe |
+| Hail swath → `qDay` → yield | Yes: swath-centre cell 0.916 vs 0.947, then zone mean factor 0.942 at harvest (probe 4). | runtime-probed |
 
-- **Crop yield/quality:** closed per-cell quality reaches settlement via
-  `grid-tick.ts#gridQualityFactorFor` (:274-287), which reads
-  `state.gridQuality.fields[fieldId].qDay` (or `qDayByZone[zoneId]`) clamped to [0,1]. Live
-  consumers:
-  - `engine/crop-completion-harvest.ts#applyHarvestCompletion:658-674` multiplies
-    `cumulativeQuality` and `biologicalYieldPerAcre` by `gridFactor` — the grain harvest path.
-  - `engine/crop-completion.ts:1429-1445` applies the same multiplier to flower-cut quality and
-    biological yield.
-  - `engine/observe-views.ts:3003` uses it in the field observation/explain view, so the
-    settled cause is at least internally consistent with the lot.
-  This is a real effect on a priced decision (yield and grade), not a notice.
-- **Spray outcome inside the grid:** `driftExposure01` has live consumers — exactly two, both in
-  `grid-tick.ts#updateDirtyChunks`: `driftRetention: 1 - delta.driftExposure01` at :1149
-  (default `sprayDepositCell` path) and :1187 (reserved-kernel input). Deposit is written to
-  `layers.sprayDeposit` (:1151/:1227), damage to `layers.damage01` (:1155), and both feed the
-  `physical` quality channel (:1152-1158). The drift value is therefore **not** consumerless.
-- The priced field-spray/drift seam described in the docs is also live and separate:
-  `weather.ts#driftDepositionFactor` is called by `crop-operations.ts#applySprayWorkOrder:1049`,
-  `bees.ts:250`, `crop-interventions.ts#applySprayDriftComplaints:294` and
-  `observe-views.ts:830`; `driftSetbackDistanceM` similarly (:1038/:224/:279/:821).
+## Spray outcome and `driftExposure01`
 
-## What is broken or missing for an agent
+`driftExposure01` has exactly one consumer chain:
 
-- **L4 — `driftExposure01` never reaches a spray *outcome* and drift is one-sided.** The only
-  consumers reduce deposit on the **same cell** (`grid-tick.ts:1149,1187`). No consumer credits
-  the lost product downwind: `spatial-nutrients-spray-health.ts#sprayDriftTransport` returns
-  `downwindDepositLPerAcre` (:638-639), but the grid-tick caller at :531-539 uses only
-  `driftLossFactor` and discards the downwind deposit. The separate priced spray seam
-  (`driftDepositionFactor`) does not read `driftExposure01` — it derives exposure from wind,
-  setback and distance. So per-cell drift changes crop quality, but no spray complaint,
-  efficacy verdict or neighbour deposit is priced from it.
-- **M3 (cross-reference) — per-cell thermal forcing does not reach crop *development*.** The
-  raster `gddAccum` is only read by opt-in reserved kernels (`reserved-kernels.ts:33,63,155`);
-  `agronomy.ts` never reads it. Stage/zone GDD progresses on scalar field weather. The effect
-  on yield is via the `qDay` multiplier at harvest, not via stage advancement.
-- **M1 (cross-reference)** — the agent cannot see the per-cell values that produced the harvest
-  haircut; see [01-orientation.md](01-orientation.md) and
-  [08-evidence-settlement.md](08-evidence-settlement.md).
+```
+grid-tick.ts:1153  sprayDepositCell({
+                     rateVsLabel: layers.sprayDeposit[cellIndex],
+                     nozzleCoverage: 1,
+                     driftRetention: 1 - delta.driftExposure01,   // :1156
+                   })
+```
 
-## How to fix
+`sprayDepositCell` (`kernels.ts:206`) sets `deposit = rate × nozzleCoverage × driftRetention` and `damage = rate > 1.5 ? min(0.5, (rate - 1.5) * 0.4) : 0`. The deposit is written back to `layers.sprayDeposit` (`grid-tick.ts:1158`) and damage to `layers.damage01` (`:1161`). The `sprayDeposit` layer is also the input on the next tick (`:1151`) and is fed by zone spray commits (`grid-tick.ts:586` from `crop-zone-commit.ts:2054`, `applied / label.maxRateLPerAcre`).
 
-- L4: thread `sprayDriftTransport.downwindDepositLPerAcre` into the downwind cells of the zone
-  strip (or the neighbouring field's raster) in `grid-tick.ts#applyZoneCommitDeltas`, and add a
-  `driftExposure01`-derived term to `crop-interventions.ts#applySprayDriftComplaints` if per-cell
-  drift is meant to price complaints. Keep the same-cell retention so existing hashes stay
-  stable unless the behaviour is explicitly opted in.
-- M3: either feed zone-mean `gddAccum` into the agronomy/zone GDD step through the rollup cache,
-  or document that raster GDD is advisory and only `qDay` settles.
-- M1: expose the settled `qDayByZone`/`nutrientQByZone` block through `get_grid_status` and
-  `get_field_status`.
+**Probe 4 shows the practical consequence:**
 
-## Evidence
+| Deposit | driftRetention | Damage with drift | Damage without drift |
+|---|---|---|---|
+| 1.0× label | 0.92 | 0 | 0 |
+| 2.0× label | 0.92 | 0.136 | 0.2 |
+| 2.0× label | 1.0 | 0.2 | 0.2 |
 
-- **source-verified** caller chains:
-  `grid-tick.ts#closeNightChunks:1433-1513` → `state.gridQuality` (`:1733-1740`) →
-  `grid-tick.ts#gridQualityFactorFor:274-287` →
-  `crop-completion-harvest.ts#applyHarvestCompletion:658` / `crop-completion.ts:1429`.
-- `driftExposure01`: `weather-field.ts#cellDelta:309-313` → `grid-tick.ts#updateDirtyChunks:1149,1187`
-  → `kernels.ts#sprayDepositCell:206-213` → `layers.damage01`/`physicalQuality` → `qDay`.
-- Negative evidence: `downwindDepositLPerAcre` has no consumer after
-  `spatial-nutrients-spray-health.ts#sprayDriftTransport:638`.
+So:
+
+- At a normal label-rate spray, `driftExposure01` changes only the deposit layer value and has **zero** effect on damage or quality.
+- It is priced only when the deposit exceeds 1.5× label, where it reduces the damage from 0.20 to 0.136 (a physical-quality effect of ~0.006 at the 0.10 sensitivity).
+- Wind speed (`windMs`) does not enter `driftExposure01` at all (see `02-seeded-cell-delta.md`), only wind direction.
+- No other system reads `sprayDeposit` or `driftExposure01` for crop, pest, neighbour, or water outcomes.
+
+## Verdict
+
+- **Crop yield:** per-cell weather reaches yield only through a zone/field-averaged `qDay` multiplier (hail 0.10 sensitivity; thermal 0.20). It does not reach crop development or stand kill.
+- **Spray:** `driftExposure01` is not advisory-only — it has a live consumer — but its priced effect is confined to over-label deposits, and the normal label-rate spray path is insensitive to drift exposure.
+
+## Fixes
+
+1. If drift is meant to be a real production risk, add a priced outcome beyond the over-label damage gate (e.g. off-target deposit on a neighbouring sensitive crop/water or a label-buffer cost), and make `driftExposure01` scale with `windMs`.
+2. Document explicitly in `lat.md/weather.md#Field weather` that drift exposure only affects over-label deposit damage, or raise the damage threshold's coupling to the pre-label deposit cost.
+3. Feed the per-cell temperature into crop development (or document that the 1 m weather grid is a quality-only channel and does not drive phenology).
+

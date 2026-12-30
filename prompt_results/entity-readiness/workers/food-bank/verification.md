@@ -1,51 +1,119 @@
-# Verification — `neighbour-foodbank`
+# Verification
 
-## Method
+Re-verified on 2026-12-30 against the current `src/` and `lat.md/` tree.
 
-1. Read the design docs first: root `README.md`, `CHANGELOG.md`, and the non-test Markdown directly under `lat.md/` (notably `community-welfare.md`, `crops.md`, `crop-operations.md`, `finance.md`, `marketing-channels.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`). `plans/` and `deferred/` were not used to establish current status.
-2. Adopted the food-bank donor persona with seed `farmbench-audit-foodbank-01`, ruleset `standard`, default opening farm, 365-day / 4-phase horizon. The persona assumes no seed-1 profitability and no fixed-seed dispatcher success.
-3. Re-derived reality from current source: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → dispatcher validation/normalization/idempotency → `donate`/`trade_with_neighbour` handlers → engine mutation → Night/finance composer → observation → ledger/NAV/scoring → `assertStateInvariants`.
-4. Searched for callers of every named helper/constant and for the prior finding IDs (`FB-M1..M3`, `FB-L1..L3`, `FB-A1`). The prior packet in this folder, `.audit-probe-work/synthesis/findings*.json` and `docs/issue-registry.json` were treated as **historical leads only**; every current finding was re-derived from source.
+## Evidence classes used
 
-## Evidence labels
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Read directly from current `src/` and/or non-test `lat.md/`. |
+| `committed-artifact` | Checked-in tests/docs; read, not executed. |
+| `runtime-probed` | **None.** No fixed-seed dispatcher run, no `bun test`, no live provider. |
+| `historical` | Prior audit notes only; never used for current status. |
 
-- **source-verified** — derived from the current source/docs in this tree.
-- **committed-artifact** — a committed catalog/data/doc file (dated evidence, not proof of runtime).
-- **runtime-probed** — none in this audit.
-- **historical** — prior report / findings-index material, used only as a lead.
-- Source-derived arithmetic was used only to establish the 10,000-receipt reachability and the alias/reservation disconnects, never to assert dispatcher success.
+## Fixed probe design (not executed)
 
-## Symbol resolution (all source-verified against the current tree)
+If a runtime probe is later authorised, use this fixed configuration so results
+are comparable:
 
-- `src/farmbench/catalog/community.ts#loadCommunityCatalog`, `#parseCommunityCatalog`, `#assertCommunityReferences` — present, load `data/community/neighbours.json`.
-- `src/farmbench/tools/registry/community.ts#communityToolEntries` — present; `get_reputation`, `get_community`, `trade_with_neighbour`, `donate` each registered exactly once (orders 83/84/85/87), no placeholder/available/prerequisite predicate.
-- `src/farmbench/engine/community.ts#findNeighbour`, `#counterpartyKindForNeighbour`, `#DONATION_COUNTERPARTY_KINDS`, `#TRADE_COUNTERPARTY_KINDS`, `#TOWN_DONATION_MAX_DISTANCE_KM`, `#deriveDonationTransferId`, `#resolveDonationLot`, `#resetFoodBankIntake`, `#neighbourSaleBlock`, `#communityReport`, `#adjustNeighbourStanding`, `#donationOutletDecision`, `#communityObservationBlock`, `#pricedStandingPoints` — all present.
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY` (no literal food-bank key; dynamic `neighbour:<id>` via `#recordCommunityReputation`), `#regulatorStandingView`, `#reputationReport`, `#adjustReputation` — present.
-- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#sharedOutletLotBlock`, `#lotGradeHoldQuarantineBlock`, `#UNSOUND_LOT_GRADES`, `#SharedConsumptionOutlet` — present; donation uses outlet `'donation'`.
-- `src/farmbench/engine/state/community-state.ts#FoodBankIntakeState`, `#DonationRecord`, `#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` (1,000), `#FOOD_BANK_INTAKE_PHASES` (M/A/E) — present.
-- `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake` — present; receipt cap 10,000 at line 92. Called by `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 193), dispatcher (line 1620), `runTick` (line 117).
-- `src/farmbench/engine/finance/lifecycle-night.ts#communityComplaintsNight` calls `#resetFoodBankIntake` (line 24); invoked by `src/farmbench/engine/finance-system.ts#createFinanceSystem` (line 159).
-- `src/farmbench/engine/ledger.ts#postLedgerEntry` (line 150), `src/farmbench/engine/scoring.ts#scoreFarmRun`/`computeNav` (NAV neutralization 629–653, inventory sum 771–779), `src/farmbench/engine/observe.ts#buildObservation` (line 4013), `src/farmbench/engine/tick.ts#runTick` (line 83) — present.
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket` — present; callers are `deliver_to_coop`, `trade_with_neighbour` (bushel sale) and logistics, **not** `donate`.
-- `src/farmbench/engine/market-sale-paths.ts#haulReservedQuantity`, `#cropShareReservedQuantity` — present with sale/logistics callers, **no** `donate` caller.
-- `src/farmbench/tools/input-schema-fallbacks.ts#COMMUNITY_COUNTERPARTY_ARG_KEYS.donate`, `#COMMON_TOOL_ARG_KEYS`; `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.donate`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys` — present.
+- Seed: `workers-food-bank`
+- Ruleset: `standard` (`configId: 'standard'`, `buildStartingState(catalog)`)
+- Opening scenario: default catalog opening (`neighbours` include
+  `neighbour-foodbank`, 3.1 km south, standing 50)
+- Horizon: 365 days / 1,460 phase ticks (4 phases/day)
+- Focus: 13 stages in this report, including a held-lot donation, a
+  quantity-changed replay, a capacity over-run and a second-cycle donation.
 
-## What was checked
+## Source symbol anchors
 
-- Catalogue identity: one `neighbour-foodbank` row, `food_bank`, 3.1 km south, standing 50; unique ids; `findNeighbour`; `get_community` exposure; food bank in `DONATION_COUNTERPARTY_KINDS`, not in `TRADE_COUNTERPARTY_KINDS`.
-- Provider surface: exactly one registration per tool; generated schema admits `product`/`productId`/`product_id`; handler reads only `product` (FB-M1). `product_id → productId` normalization does not reach the handler.
-- Preconditions: counterparty kind + town distance, `actingAs`/`ORG_OWNER_ID`, intake phase, replay id, intake capacity, disposal exit; safety gate via `lotConsumptionBlock`/`neighbourSaleBlock`; no reservation gate (FB-M2).
-- Standing: `neighbour:neighbour-foodbank` key via `get_reputation`, bounded `adjustNeighbourStanding`, band, `pricedStanding`, NAV neutralization, once-per-transfer receipts.
-- Capacity and durability: 1,000-unit daily cap restored each Night, integer quantity conservation, unbounded receipts against a 10,000-row hard invariant (FB-M3).
-- Cash boundary: product gift posts no `postLedgerEntry`/receivable; cash gift posts `charity`/`cash`; `buildSettlementTicket` never called by `donate`.
-- Observation: `get_community`, `get_reputation`, `communityObservationBlock`, `observe-views` donation history cap; full unbounded `communityReport.donations` (FB-L3); no `ignoredArgs` echo (FB-L2).
-- Failure paths: cash mint, double-sale, unsafe lot, replayed standing, capacity breach; reservation breach identified as the missing guard.
+| Anchor | File | Symbol | Used in |
+|---|---|---|---|
+| `src/farmbench/catalog/community.ts#loadCommunityCatalog` | present | present, exported | 01 |
+| `src/farmbench/engine/community.ts#findNeighbour` | present | present, exported | 01 |
+| `src/farmbench/engine/community.ts#counterpartyKindForNeighbour` | present | present, exported | 01 |
+| `src/farmbench/engine/negotiation.ts#counterpartyKind` | present | present, exported | 01 |
+| `src/farmbench/tools/registry/community.ts#communityToolEntries` | present | present, exported | 01,03,04 |
+| `src/farmbench/tools/registry/community.ts#FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT` | present | present, exported | 04,06 |
+| `src/farmbench/engine/community.ts#deriveDonationTransferId` | present | present, exported | 04 |
+| `src/farmbench/engine/community.ts#resolveDonationLot` | present | present, exported | 02,09 |
+| `src/farmbench/engine/community.ts#donationOutletDecision` | present | present, exported | 02,09 |
+| `src/farmbench/engine/community.ts#adjustNeighbourStanding` | present | present, exported | 03 |
+| `src/farmbench/engine/community.ts#resetFoodBankIntake` | present | present, exported | 04 |
+| `src/farmbench/engine/community.ts#communityReport` | present | present, exported | 01,03 |
+| `src/farmbench/engine/community.ts#communityObservationBlock` | present | present, exported | 08,13 |
+| `src/farmbench/engine/community.ts#TOWN_DONATION_MAX_DISTANCE_KM` | present | present, exported | 02 |
+| `src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS` | present | present, exported | 02 |
+| `src/farmbench/engine/community.ts#TRADE_COUNTERPARTY_KINDS` | present | present, exported | 01,10 |
+| `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` | present | present, exported | 02,07 |
+| `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` | present | present, exported | 02,07 |
+| `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` | present | present, exported | 07 |
+| `src/farmbench/engine/food-safety.ts#traceabilityComplete` | present | present, exported | 07 |
+| `src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | present | present, exported | 04 |
+| `src/farmbench/engine/state/community-state.ts#FOOD_BANK_INTAKE_PHASES` | present | present, exported | 04 |
+| `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake` | present | present, exported | 04,11,13 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | present | present, exported | 12,13 |
+| `src/farmbench/engine/finance/lifecycle-night.ts#communityComplaintsNight` | present | present, exported | 04,13 |
+| `src/farmbench/engine/tick.ts#runTick` | present | present, exported | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | present | present, exported | 08,13 |
+| `src/farmbench/engine/observe-views.ts#projectExternalities` | present | present | 08,13 |
+| `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | present | present, exported | 06,13 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | present | present, exported | 12 |
+| `src/farmbench/engine/scoring.ts#computeNav` | present | present, exported | 06,12 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | present | present, exported | 06,12 |
+| `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` | present | present, exported | 06 |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | present | present, exported | 10 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | present | present, exported | 03 |
+| `src/farmbench/engine/reputation.ts#recordCommunityReputation` | present | present, exported | 03 |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | present | present, exported | 03 (adjacent) |
+| `src/farmbench/tools/settlement-guard.ts#lotSettlementGuard` | present | present, exported | 02,10,11 |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | present | present, exported | 01,05 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | present | present, exported | 05 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | present | present, exported | 01,05 |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | present | present, exported | 01 |
+| `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES` | present | present, exported | 11 (FB-H1) |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | present | present, exported | 05 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | present | present, exported | 05,11 |
 
-## What was NOT run (operator instruction / no authorization)
+## Changed-source files named in the task brief
 
-- `bun test`, any test harness, the full check chain, CI, or a live model provider.
-- A fixed-seed public-dispatcher probe. **Runtime behavior was not re-probed.** All runtime claims are therefore `source-verified` structural evidence or `not verifiable`; no stage is claimed runtime-proven.
+All present in the current tree and read:
 
-## Confidence
+- `src/farmbench/engine/workforce.ts`
+- `src/farmbench/engine/delegation.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/labor-system.ts`
+- `src/farmbench/engine/work-windows.ts`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/engine/community.ts`
 
-Structural/source claims: high. Runtime success claims: none asserted. Economic profitability claims: none asserted beyond "product gift NAV-neutral, cash gift a real charity debit".
+`FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT` and `TOWN_DONATION_MAX_DISTANCE_KM` are
+exported and have live callers; `regulatorStandingView` is exported and used
+outside the donation path (verified present, not re-reported).
+
+## Design-document coverage
+
+- Read in full: `lat.md/community-welfare.md`, `lat.md/tool-catalog.md`
+  (community/markets sections), `lat.md/finance.md`, `lat.md/compliance-trade.md`,
+  `lat.md/events-markets.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`,
+  `lat.md/tool-domains.md` (settlement-guard paragraph), `README.md`,
+  `CHANGELOG.md` (remediation waves), `lat.md/invariants.md`.
+- Heading-indexed and keyword-swept for `donate|donation|food.bank|standing`:
+  the remaining non-test `lat.md/*.md` files.
+- Excluded as instructed: `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`,
+  `deferred/`.
+
+## Command / tool notes
+
+- No `bun test`, no full check chain, no live model provider was run.
+- No file under `src/`, `tests/`, `lat.md/`, catalogs or config was modified.
+- `prior/` and `probes/` (absent in this folder) were not touched.
+
+## Summary
+
+- Stage documents: 13 (sections 01–13).
+- Findings: 2 High (FB-H1, FB-H2), 4 Medium (FB-M1..M4), 6 Low (FB-L1..L6).
+- Overall verdict: **Partially functional** (source-only; runtime not re-probed).
+- Technical support: **Partially functional** (core loop wired; FB-H1/FB-H2
+  and FB-M1..M4 open).
+- Economic result: **Not established** (no fixed-seed 365-day run); source shows
+  no cash/receivable mint from a donation and donated standing neutralised.

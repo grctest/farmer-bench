@@ -1,40 +1,66 @@
-# The 16-row planter (`planter_16row`) — entity readiness audit
+# The 16-row planter — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Static (source-verified) audit of `planter_16row` ("Planter (16-row)") against
+`prompts/plan-prompt/equipment-15-planter-16row.md`. Re-derived from current
+source on 2026-12-29. No runtime probe was executed (see [verification.md](verification.md)).
 
-| Result | Summary |
-|---|---|
-| Technical support | The catalog row, T2/150 hp gates, `plant` work order, 12.2 m / 9 ac/h capacity, 365-day calibration consequences, wear/service/breakdown, repair, lay-up, cold start, plant-to-stand settlement, compaction, auction and recovery are all source-wired to live consumers. Residual gaps are confined to the *leased* unit's missing calibration stamp, the no-till coulter option having no live agronomic consumer, the used-unit NAV basis and a missing explicit 9 ac/h seed buffer disclosure. |
-| Economic viability | **Not established.** A used purchase mints roughly 1,413,750¢ of resale NAV against 3,412,500¢ cash paid; no fixed-seed 365-day run was executed (tests explicitly forbidden), and a single seed or a reference margin cannot prove entity profitability. |
+## Verdict
 
-One entity: `planter_16row` / "Planter (16-row)", a T2 tractor-drawn `plant` implement, `required_power_hp: 150`, `working_width_m: 12.2`, `acres_per_hour: 9`, `lead_time_days: 21`, absent from `starting_fleet`. All findings are **source-verified**; no dispatcher probe was run.
+**Partially functional** — the core plant-to-stand loop for `planter_16row` is
+wired end to end in current source (catalog → acquisition → attachment → work
+order → scheduler → completion → stand/compaction → wear/service/repair →
+resale/auction), and every prompt-named anchor resolves. Several advertised
+behaviours do not hold as described, and one live calibration gap makes a
+leased planter start overdue.
 
-## Persona, seed and horizon
+- Technical support: **present with named gaps** — 42/42 prompt anchors resolve;
+  see the nine open findings (Medium/Low) below.
+- Economic result: **not re-probed** — no fixed-seed dispatcher run was executed;
+  a source-only audit cannot assert profitability.
 
-- Persona: an agent running one 365-day season to plant a large acreage profitably inside the optimum window with one 16-row planter, buying or leasing the T2 unit 21 days ahead, matching a 150 hp tractor, verifying options, keeping calibration current, respecting trafficability/no-till gates, servicing/repairing, laying up in winter and disposing at auction.
-- Framing only (no runtime probe): fixed seed `planter16-audit-2026`, ruleset `standard`, opening scenario `standard`, horizon 365 crop days / four phases per day. This seed was **not** executed; every dynamic claim is marked "not re-probed".
-- Operator authorization for a fixed-seed dispatcher probe was not given, so runtime behavior was not re-probed (per hard constraint).
+## Open findings (full detail in [findings-and-fixes.md](findings-and-fixes.md))
 
-## Stage index
-
-| # | Stage document | Stage verdict |
+| ID | Severity | Finding |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Partially functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the crop enterprise](09-enterprise-interaction.md) | Partially functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| F-P16-01 | Medium | Planter's own condition does not scale planting rate (`plant` excluded from `conditionScalingAttachment`). |
+| F-P16-02 | Medium | A **leased** planter carries no calibration stamp, so it is overdue from day 0. |
+| F-P16-03 | Medium | `no_till_coulter` is option-only (weight + price); it adds no no-till capability. |
+| F-P16-04 | Medium | No seed buffer sized by 9 ac/h; requirement is target population × field acres. |
+| F-P16-05 | Low | Three exported auction constants (`AUCTION_HOURS_SCALE`, `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`) have zero callers; live auction uses the shared appraisal basis. |
+| F-P16-06 | Low | `zoneStandPlanterParity` is exported with zero callers. |
+| F-P16-07 | Low | Underpowered tractor and capability mismatch share `IMPLEMENT_INCOMPATIBLE`; only the reason string disambiguates. |
+| F-P16-08 | Medium | A used planter's `fullConditionValueCents` is the new list price, so buying used is immediately ~1.7 M c underwater versus a 3.41 M c purchase. |
+| F-P16-09 | Low | `calibrate_equipment` has no once-per-interval guard; repeated same-day calls re-charge 1 h each. |
 
-## Companion documents
+Resolved / do-not-re-report (confirmed in current source): COMMON-06
+(`recommendationId` fallback), COMMON-08 (`lay_up_machine` live), invariants run
+post-invoke, F-EQ-02 (odometer unconditional), planter stand/options + calibration
+labour pay, CAP-OBS (width/speed/ac-h on `get_machinery_status`), and the six-night
+cold-exposure cap (present: `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`).
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and positive/negative regressions, plus **Resolved since prior audit**.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+## Report contents
 
-Counts: **Critical 0, High 0, Medium 3, Low 1**. No finding claims runtime success.
+- [verification.md](verification.md) — seed/ruleset/opening/horizon record, evidence-class legend, anchor sweep
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fix + regression scenarios
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+
+## Method
+
+- Evidence classes: `source-verified` for every material claim in this pass.
+  No `runtime-probed` claims; no `committed-artifact` claims were relied on.
+- Every `src/...ts#symbol` was checked for file presence, export status and live
+  callers; zero-caller exports are called out explicitly.
+- Design intent was re-read from `lat.md/` (non-test docs) plus root `README.md`
+  and `CHANGELOG.md`; no `plans/` or `deferred/` files were used for status.
+

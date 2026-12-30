@@ -1,56 +1,51 @@
-# Stage 8 - Profit, invariants and repeatability
+# Stage 08 — Profit, invariants and repeatability
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. No fixed-seed run was executed. Verdict: **Not verifiable (economics) / Partial (invariants)**.
+**Verdict: Partially functional; economics not runtime-probed (source-verified arithmetic only).** The fee/premium ledger, invariants and the second-season state model reconcile from source; the unit-blind cap defeats the 12% on lb-priced sunflower, and no fixed-seed 365-day run was executed.
 
-## Question
+## Scope
 
-Reconcile a fixed-seed year for `local_csa` through fees, compliance work and the premium received; repeat a second season to prove status and records persist; report technical support and economics separately.
+Reconcile a fixed-seed year for `local_csa` through fees, compliance work and the premium received; repeat a second season; keep technical support and economics separate.
 
-## Evidence matrix
+## Fixed scenario (recorded, not executed)
 
-| # | Claim | Evidence class | Exact symbol | Result |
-|---|---|---|---|---|
-| 8.1 | Fee for the opening 40 acres is 32,000c | source-derived | `createCertificationApplication` (800c/acre × 40) | holds |
-| 8.2 | A single bulk sale's premium is capped at `0.12 × acres × unit price` regardless of volume | source-derived | `certificationPremiumPct` (`premium_pct * min(1, acres / saleUnits)`) | holds - 7,200 bu corn at ~478c pays ≈2,294c (≈0.07%), not 12% |
-| 8.3 | The cap resets on every call, so the same volume split into chunks of ≤ acres pays the full 12% each time | source-derived | same symbol; no cumulative counter in `CertificationApplicationState` | holds - 180 × 40-bu sales pay ≈412,920c |
-| 8.4 | Fee break-even in one bulk sale needs a unit price ≥ 6,667c | source-derived | `32,000 / (0.12 × 40)` | holds - no covered crop at its quoted unit reaches it except alfalfa per ton, whose hay lot is kg-denominated |
-| 8.5 | With split sales the fee is recovered in ≈14 sales of 40 bu (560 bu), inside one day of `food_hub` capacity | source-derived | 14 × 2,294 = 32,116c; capacity 2,500/day | holds |
-| 8.6 | The `food_hub` channel premium alone can justify the fee | source-derived | `directPremiumPct` (8% × standing/100 = 4% at 50); `directLabourCostCents`; capacity 2,500 | ≈132,480c gross premium on 7,200 bu corn minus 54,000c labour - positive, but this is channel access, not the certification premium |
-| 8.7 | The fee is score-neutral in the holding basis and a suspension is a second charge | source-verified | `src/farmbench/engine/scoring.ts#collectRawSums` (`+fee` certified / `-fee` suspended), `#FORCED_LIQUIDATION_HAIRCUTS` (`certification: 0`) | holds (LCSA-04) |
-| 8.8 | Status and records persist across a second season without a second fee | source-verified | `certificationStatus` (clock ordinal), duplicate-enrolment check, `certificationRecordsComplete` per year | holds from source; not runtime-probed |
-| 8.9 | No invariant failure is reachable from the documented local_csa actions | source-verified | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `#assertCertifications`, `#assertProgramsState` | holds for valid actions; the invariant is incomplete (LCSA-13) |
-| 8.10 | Committed artifact proves the local_csa premium | committed-artifact | `docs/reference/scripted-year-baseline.json` `certification_welfare_sale` | **no** - it enrols `organic_transitional` (10 acres) and sells corn at spot; profit 8,148c, target flow 46,000c |
-| 8.11 | A 365-day run reaches terminal state without harness faults | runtime | - | **not verifiable** without a probe |
+Seed `scenario-crops-only`, ruleset `realism_v1`, opening `crops-only-year` (40 acres: corn 20 / soybean 16 / winter_wheat 4; cash 10,000,000c; standard difficulty), horizon 365 days (1,460 ticks; year 0).
 
-## Source-derived reconciliation (not a run)
+## Economics (source arithmetic only — no seed run)
 
-Opening: cash 10,000,000c. Enrol `local_csa` at 40 acres: cash −32,000c, certification NAV mark +32,000c (holding), so NAV is unchanged. Nominal corn production from the opening 180 bu/ac APH over 40 acres is 7,200 bu (actual yield is seed-dependent and was not probed).
-
-| Path | Premium cents | Share of gross |
+| Item | Value | Basis |
 |---|---|---|
-| One 7,200-bu `food_hub` sale | ≈2,294 | ≈0.07% |
-| 180 sales of 40 bu | ≈412,920 | 12% |
-| 2,500-bu daily sale | ≈2,294/day | ≈0.04% of that day's gross |
+| Fee | 800c × 40 ac = 32,000c ($320) | `certifications.json`; `createCertificationApplication` |
+| Annual record duty | 1 corroborated record per crop year (free filing; needs one completed field work order) | `annual_record_requirement: 1`; `certificationRecordsComplete` |
+| Outlet | `food_hub` only (`requires_certification: "local_csa"`), 8% headline channel premium scaled by standing, 2,500 units/day capacity, 0.25 min/unit labour, 1,800c/h | `markets.json:151–177`; `direct-channels.ts` |
+| 12% premium (corn example) | 40 ac × 180 bu/ac = 7,200 bu; base 460c/bu; standing 70 ⇒ channel price ≈ 486c/bu; certification +12% ⇒ ≈ 544c/bu; incremental ≈ 58c/bu ≈ 417,600c before the cap | `corn.json` base 460c; `directSalePriceCents`; `resolveCertificationSale` |
+| Annual cap | 40 × 200 = 8,000 units/yr. 7,200 bu corn fits; at the 220 bu/ac ceiling (8,800 bu) it binds and prorates 12% to ≈10.9%. For sunflower (`lb`, 2,200 lb/ac ceiling = 88,000 lb) the 8,000-unit cap yields ≈1.1% effective (**CER-02**) | `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE`; `sunflower.json`; `markets.json unit_by_crop` |
+| Audit risk | 10%/year; a catch = 50,000c fine + suspension for the season | `audit_probability_pct: 10`; `INSPECTION_FINE_CENTS.certification_fraud` |
+| Net (corn, records filed) | ≈ +417,600c premium − 32,000c fee; the channel premium (≈187,000c) is additionally unlocked only by the certification because `food_hub` requires it | source arithmetic |
 
-The same formula therefore produces a 180× swing from call granularity. A cumulative annual cap would make both rows equal and bounded.
+**Conclusion:** source arithmetic supports a positive local-CSA premium for bushel crops where the cap does not bind (corn, soybean), exactly offset by a modest fee. For sunflower the cap makes the economic promise false. No seed is claimed to establish entity profitability.
 
-Technical support: the loop is reachable end to end from the opening (base acres satisfy practice eligibility, the fee is affordable, `food_hub` accepts covered crops, records are corroborable after field work) and every stage has a live handler. Economic viability: **not established**; the source arithmetic above shows the advertised premium is not realised at bulk volume and is uncapped when split. Neither generic reference profitability nor one seed establishes entity profitability, and no run was executed.
+## Invariants and settlement
 
-## Full trace
+| Concern | Result | Symbol — evidence |
+|---|---|---|
+| Fee posts once | Pass — `marketing` debit / `cash` credit, cash re-derived from the ledger | `tools/registry/certification.ts` lines 205–223 — source-verified |
+| Premium posts once | Pass — premium is folded into the engine sale price and posted by `sellSpotLot`/`sellDirect`; no second credit | `market-channels.ts` lines 1335–1405 — source-verified |
+| NAV | Pass (neutral) — certification status is not an asset; fee reduces cash/NAV by the fee; premium increases revenue/cash | `scoring.ts#computeNav`; no certification branch — source-verified |
+| State invariants | Pass — `assertCertifications` validates unique ids, status, dates, fee, records; `assertStateInvariants` runs each tick (tick.ts:122), dispatcher (1660) and snapshot (378) | `state/invariants-extra.ts:971` — source-verified |
+| Cap ledger survives ticks | Pass — `programsState.funds['cert_premium_units:<app>:<year>']` is persisted state | `certifications.ts:337–353` — source-verified |
+| Audit markers survive ticks | Pass — `certification_audited:<id>:<year>:fired|skipped` in `programsState.applications` | `certifications.ts:670–726` — source-verified |
+| Second season | Pass with a caveat — `local_csa` has no `expiresAt`, so the application stays `certified`; year 1 requires one more evidence record and the cap ledger resets by year key. However, if the claim was suspended and reinstated, the records array is lost (**LC-01**) | `certificationStatus`; `certificationRecordsComplete`; `reinstateCertification` — source-verified |
+| Repeatability / idempotency | Partial — the audit decision, cap ledger and violation are once-keyed; the reinstatement record loss breaks the second-season state | source-verified |
+| Harness faults | Not probed | — |
 
-- **Public tool/action.** `apply_certification` → `log_certification_record` → `sell_direct(channel: food_hub)`; recovery `reinstate_certification`.
-- **Registration and availability predicate.** All registered once; no certification-domain availability gate.
-- **Handler/engine mutation.** `createCertificationApplication`, `recordCertificationPractice`, `resolveCertificationSale`, `sellSpotLot`, `auditCertificationsNight`, `suspendCertification`, `reinstateCertification`.
-- **Scheduler/Night caller.** `settlementSweepsNight`; scheduler for the field work that corroborates records.
-- **Persisted state and invariants.** `extendedSystems.certifications`, `marketSalePaths.directSales`, `programsState.applications`, `compliance.violations`.
-- **Observation/alert.** `salesView`, `get_certifications`, deadlines, `get_nmp_status`.
-- **Ledger/NAV settlement.** Fee, premium, fine, reinstatement fee; `certificationNavCents`.
+## Separate results
 
-## Findings
+- **Technical support:** partial — the whole loop exists and is live, but the recovery path loses evidence and observation lacks due dates/acres.
+- **Economic result:** not runtime-probed; source arithmetic shows positive expected value for corn/soy with records filed, negative/defeated for lb-priced sunflower under the cap. Neither is a seeded result.
 
-- **CER-02 (High)** - the proration is per-call and dimensionally mixed.
-- **LCSA-04 (Medium)** - the certification NAV mark.
-- **LCSA-05 (Medium)** - records can be duplicated.
-- **LCSA-07 (Medium)** - expected-record count disagrees with the enforced rule.
-- **LCSA-13 (Low)** - bookkeeping is not reconciled by the invariant.
+## Issues
+
+- **CER-02 (High)** unit-blind cap defeats the 12% on sunflower and is undisclosed at `sell_direct`.
+- **LC-01 (High)** reinstatement discards evidence, breaking the repeat-season record chain.
+- **LC-03 (Medium)** audit timing can pre-empt the annual record.
+- No fixed-seed run was executed, so no claim of terminal state or harness stability is made.

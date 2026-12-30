@@ -1,0 +1,512 @@
+{
+  "seed": "1",
+  "hotWeekStartDay": 145,
+  "startCashCents": 9986550,
+  "endCashCents": 9777569,
+  "cashDeltaCents": -208981,
+  "totalIncidents": 0,
+  "workerInjuries": [],
+  "week": [
+    {
+      "day": 145,
+      "tMaxC": 34.7,
+      "heatFactor": 1.2160000000000002,
+      "safetyHeatFactor": 1.2160000000000002,
+      "exposureHeatFactor": 1.0560000000000003,
+      "activation": {
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-1",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 576,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": 576,
+          "lastProgressTick": 576,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "ppeReady": true,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "startOrder": {
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": null,
+          "operatorId": null,
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 576,
+          "status": "proposed",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": null,
+          "lastProgressTick": null,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 146,
+        "phase": "morning",
+        "ticks": 580
+      },
+      "workerFatigue": 0.8699999999999992,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9802397,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        }
+      ]
+    },
+    {
+      "day": 146,
+      "tMaxC": 29.7,
+      "heatFactor": 1,
+      "safetyHeatFactor": 1,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "NO_ORDER",
+        "data": null
+      },
+      "startOrder": {
+        "code": "SMOKE_RESTRICTED",
+        "data": {
+          "fieldId": "F-001",
+          "day": 146,
+          "restartDelayHours": 0,
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 147,
+        "phase": "morning",
+        "ticks": 584
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9798248,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        }
+      ]
+    },
+    {
+      "day": 147,
+      "tMaxC": 29.5,
+      "heatFactor": 1,
+      "safetyHeatFactor": 1,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "NO_ORDER",
+        "data": null
+      },
+      "startOrder": {
+        "code": "SMOKE_RESTRICTED",
+        "data": {
+          "fieldId": "F-001",
+          "day": 147,
+          "restartDelayHours": 0,
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 148,
+        "phase": "morning",
+        "ticks": 588
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9794102,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        }
+      ]
+    },
+    {
+      "day": 148,
+      "tMaxC": 28.7,
+      "heatFactor": 1,
+      "safetyHeatFactor": 1,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "OK",
+        "data": {
+          "id": "WO-002",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-1",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 588,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": 588,
+          "lastProgressTick": 588,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "ppeReady": true,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "startOrder": {
+        "code": "OK",
+        "data": {
+          "id": "WO-002",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": null,
+          "operatorId": null,
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 588,
+          "status": "proposed",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": null,
+          "lastProgressTick": null,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 149,
+        "phase": "morning",
+        "ticks": 592
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9789960,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        },
+        {
+          "id": "WO-002",
+          "status": "paused_operator",
+          "progressPct": 0,
+          "pausedReason": "operator_no_show"
+        }
+      ]
+    },
+    {
+      "day": 149,
+      "tMaxC": 28.1,
+      "heatFactor": 1,
+      "safetyHeatFactor": 1,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "NO_ORDER",
+        "data": null
+      },
+      "startOrder": {
+        "code": "LIGHTNING_WINDOW",
+        "data": {
+          "fieldId": "F-001",
+          "day": 149,
+          "restartDelayHours": 2,
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 150,
+        "phase": "morning",
+        "ticks": 596
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9785822,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        },
+        {
+          "id": "WO-002",
+          "status": "paused_operator",
+          "progressPct": 0,
+          "pausedReason": "operator_no_show"
+        }
+      ]
+    },
+    {
+      "day": 150,
+      "tMaxC": 38.5,
+      "heatFactor": 1.52,
+      "safetyHeatFactor": 1.52,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "NO_ORDER",
+        "data": null
+      },
+      "startOrder": {
+        "code": "SMOKE_RESTRICTED",
+        "data": {
+          "fieldId": "F-001",
+          "day": 150,
+          "restartDelayHours": 0,
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 151,
+        "phase": "morning",
+        "ticks": 600
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9781694,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        },
+        {
+          "id": "WO-002",
+          "status": "paused_operator",
+          "progressPct": 0,
+          "pausedReason": "operator_no_show"
+        }
+      ]
+    },
+    {
+      "day": 151,
+      "tMaxC": 37.6,
+      "heatFactor": 1.4480000000000002,
+      "safetyHeatFactor": 1.4480000000000002,
+      "exposureHeatFactor": 1,
+      "activation": {
+        "code": "NO_ORDER",
+        "data": null
+      },
+      "startOrder": {
+        "code": "LIGHTNING_WINDOW",
+        "data": {
+          "fieldId": "F-001",
+          "day": 151,
+          "restartDelayHours": 2,
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "advanceCode": "OK",
+      "clockAfter": {
+        "yearIndex": 0,
+        "day": 152,
+        "phase": "morning",
+        "ticks": 604
+      },
+      "workerFatigue": 0,
+      "workerInjury": null,
+      "workerIllness": null,
+      "cashCents": 9777569,
+      "incidents": 0,
+      "safetyNotices": [],
+      "orders": [
+        {
+          "id": "WO-001",
+          "status": "complete",
+          "progressPct": 100,
+          "pausedReason": null
+        },
+        {
+          "id": "WO-002",
+          "status": "paused_operator",
+          "progressPct": 0,
+          "pausedReason": "operator_no_show"
+        }
+      ]
+    }
+  ],
+  "ownerWorkload": {
+    "ownerActivate": {
+      "code": "OK",
+      "data": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 576,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 576,
+        "lastProgressTick": 576,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "ppeReady": true,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      }
+    },
+    "before": {
+      "ownerHoursBudget": 10,
+      "ownerHoursUsed": 0,
+      "ownerHoursCap": 12,
+      "ownerOvertimeMultiplier": 1.5,
+      "ownerOvertimeHours": 0,
+      "remainingHours": 12,
+      "remainingSustainableHours": 10,
+      "projectedHoursAfterBinding": 2
+    },
+    "after": {
+      "ownerHoursBudget": 10,
+      "ownerHoursUsed": 0,
+      "ownerHoursCap": 12,
+      "ownerOvertimeMultiplier": 1.5,
+      "ownerOvertimeHours": 0,
+      "remainingHours": 12,
+      "remainingSustainableHours": 10,
+      "projectedHoursAfterBinding": 2
+    },
+    "orders": [
+      {
+        "id": "WO-001",
+        "status": "complete",
+        "operatorId": null,
+        "progressPct": 100
+      }
+    ]
+  },
+  "drawReachability": [
+    {
+      "workerId": "W-1",
+      "minInjuryDraw": 0.0030299072673586336,
+      "minInjuryDay": 277,
+      "minErgonomicDraw": 0.008225349111026903,
+      "minErgonomicDay": 117,
+      "maxHazardInjuryHits": 0,
+      "maxHazardErgonomicHits": 0
+    },
+    {
+      "workerId": "W-2",
+      "minInjuryDraw": 0.00047764640020975246,
+      "minInjuryDay": 57,
+      "minErgonomicDraw": 0.0021271310607297034,
+      "minErgonomicDay": 163,
+      "maxHazardInjuryHits": 0,
+      "maxHazardErgonomicHits": 0
+    },
+    {
+      "workerId": "W-3",
+      "minInjuryDraw": 0.0015565107270530953,
+      "minInjuryDay": 56,
+      "minErgonomicDraw": 0.0012152531916308495,
+      "minErgonomicDay": 312,
+      "maxHazardInjuryHits": 0,
+      "maxHazardErgonomicHits": 0
+    },
+    {
+      "workerId": "W-4",
+      "minInjuryDraw": 0.00014890854096982764,
+      "minInjuryDay": 39,
+      "minErgonomicDraw": 0.006570377830998009,
+      "minErgonomicDay": 35,
+      "maxHazardInjuryHits": 0,
+      "maxHazardErgonomicHits": 0
+    }
+  ],
+  "maxHazardRates": {
+    "incidentAt41C": 0.00024079999999999997,
+    "ergonomicAt18h": 0.00038400000000000006
+  }
+}

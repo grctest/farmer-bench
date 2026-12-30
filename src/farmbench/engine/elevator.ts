@@ -847,7 +847,6 @@ export interface SettlementTicketInput {
   readonly gradeDiscountCents?: number;
   readonly crackedDockageCents?: number;
   readonly mixingDockageCents?: number;
-  readonly mycotoxinDockageCents?: number;
   readonly inspectionDockageCents?: number;
   readonly queueCostCents?: number;
   /** Elevator receiving handling fee in whole cents (see ELEVATOR_HANDLING_CENTS_PER_BU). */
@@ -910,7 +909,6 @@ export function buildSettlementTicket(
     ['grade_discount', input.gradeDiscountCents ?? 0],
     ['cracked_grain_dockage', input.crackedDockageCents ?? 0],
     ['bin_mixing_dockage', input.mixingDockageCents ?? 0],
-    ['mycotoxin_dockage', input.mycotoxinDockageCents ?? 0],
     ['inspection_defect', input.inspectionDockageCents ?? 0],
     ['queue_idle', input.queueCostCents ?? 0],
     ['handling_fee', input.handlingCents ?? 0],

@@ -1,30 +1,52 @@
 # Stage 1 — Orientation
 
-**Verdict:** **Partially functional.** Engine reads and observations are live and truth-derived, but the mutation tool the agent must use for every subsequent stage has an exported schema that omits the herd-targeting argument (CW-C1).
+Target run context for every claim below: seed `1`, ruleset `realism_v1`,
+livestock detail `individual`, opening scenario `buildStartingState` (one
+60-head layer herd), horizon 365 days / 1,460 ticks. Evidence is
+**source-verified** only; no runtime probe was authorized.
 
-**Evidence frame:** seed `1`; `realism_v1`; `individual`; opening `H-001` layer herd only (60 head, 48,000¢); 365 days / 4 phases / 1,460 ticks; no runtime dispatcher probe.
+## Scope
 
-## What the agent needs to discover
+`get_herd_status`, `get_observation`, `manage_livestock action=inspect`,
+`growth_curve`, and `reserves` should discover species, age, condition, health,
+feed/water cover, breeding status, gestation day, calving risk, and neonatal
+state; livestock tools should unlock only after ownership; cohort/individual
+paging must not hide sale or withdrawal blocks.
 
-Species, age, condition, health, feed/water cover, breeding status, gestation day, calving risk, neonatal state, and whether livestock tools are locked until ownership.
+## Evidence matrix
 
-## Complete trace
+| Requirement | Public tool/action + schema | Registration / availability | Handler | Engine/source of truth | Persisted state / invariants | Observation/alert | Evidence |
+|---|---|---|---|---|---|---|---|
+| Herd summary | `get_herd_status` (inputSchema: `herd_id`, `detail: herd\|cohort\|individual`, `cursor`, `limit<=25`) | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (order 130, phase `*`, read-only) | `herdStatus` in `foundation.ts` | reads `HerdState` + `damSideDystociaRisk`, `colostrumStatus`, `bcsTrend`, `careStatus` | no mutation; response fields `breeding.status/daysBred`, `dystociaRisk`, `colostrum`, `withdrawal`, `alerts` | `get_observation` also carries these views | source-verified |
+| Herd detail | `manage_livestock action=inspect` (`herdId`, optional `cohortId`/`animalIds`/`tag`) | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81, phase `M/A/E`, `available: state.livestock.length>0`, prerequisite `livestock`) | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | returns `HerdState` or scoped `individuals`/`cohorts` | `parseAnimalScope` rejects unknown ids | scoped response; no paging cap on this read | source-verified |
+| Age/condition/health | `get_herd_status` + `manage_livestock action=inspect` | same | same | `conditionScore` derived through `conditionScoreFromHealth` when absent; `avgWeightKg` may be `null` | `assertHerdDepth` validates `conditionScore` 1..5 and health 0..100 | `weightEstimated`, `conditionScore`, `healthPct` | source-verified |
+| Feed/water cover | `manage_livestock action=reserves` (`tMinC`, `heatedWater`) | same order 81 entry, dispatch to `manageLivestockDepth` | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | `reserveQualityReport`; live `feedReserveKg`/`waterReserveL`/`feedReserveValueCents` | no mutation; `get_herd_status` also computes `reserves` from persisted state | `reserves.alerts` + `get_herd_status.alerts` (`RESERVE_ALERT`) | source-verified |
+| Growth curve | `manage_livestock action=growth_curve\|age_class` | same | `manageLivestockDepth` | `speciesStageReport(species, ageDays, weightKg)` | **`ageDays` = `herd.daysSinceBirth ?? ageFromWeightDays(...) ?? 0`** — see F-01 | returns `ageClass`, `daysToMarket`, `dailyGainKg`, `feedConversionRatio`, `matureWeightKg` | source-verified |
+| Breeding status / gestation day | `get_herd_status.breeding` (`status`, `daysBred`); `get_observation` `calvingDue` | foundation + observe | `herdStatus`; `buildObservation`/`herdDetailView` | `HerdState.breeding`; scheduled `parturition` row | `breeding.daysBred` increments in `advanceHerdGestation` | `herd.breeding`, observation `calvingDue` with `dueDay`/`dueYearIndex`/`forecastOnly` (C-02 confirmed) | source-verified |
+| Calving risk | `get_herd_status.dystociaRisk`; `get_herd_status.alerts` `CALVING_RISK` | foundation | `herdStatus` | `src/farmbench/engine/care.ts#damSideDystociaRisk` | read-only | `CALVING_RISK` alert carries `enablingTool: manage_livestock`, `requires: assist_birth` | source-verified |
+| Neonatal state | `get_herd_status.colostrum`; `get_observation` colostrum | foundation + observe-views | `herdStatus` | `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus` | read-only; `colostrum.newborns/calvesFed/calvesMissed/reserveL` | `COLOSTRUM_WINDOW_OPEN` alert names `give_colostrum` | source-verified |
+| Withdrawal visibility in paged detail | `manage_livestock action=inspect` with `cohortId`/`animalIds` and `get_herd_status detail=individual` | registry + foundation | `manageLivestock`, `herdStatus` | `saleGateForHerd` / `checkLivestockSaleAllowed`; per-animal `withdrawal` fields | paging slices are returned with their own withdrawal fields; herd-level withdrawal is still published on `get_herd_status` | `withdrawal` stays on the herd record | source-verified |
+| Ownership gating | 9 tools hidden by `LIVESTOCK_ONLY_TOOLS` in `src/farmbench/tools/registry.ts#availableToolsForState` | `availableToolsForState` | — | `hasDomain(state,'livestock')` because `state.livestock.length > 0` | — | tool list omits `schedule_sync_protocol`, `transfer_embryo`, `sell_product` (except product inventory), `send_to_processing`, etc. | source-verified |
+| Ownership gating gap | `give_colostrum` | **Not in `LIVESTOCK_ONLY_TOOLS`**, no `available` predicate; phase `*` | `foundation.ts` → `manageLivestock action=colostrum` | `manageLivestock` returns `UNKNOWN_ID` when `herdId` missing | pre-ownership returns `UNKNOWN_ID` | advertised while farm has no livestock | source-verified (F-06) |
 
-| Gate | Public tool / action + exact schema | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_observation` (`cursor, days, from_day, limit, to_day, year_index, zone_id`); `get_herd_status` (`herd_id, detail, cursor, limit`); `manage_livestock` (`action` + 136 props, **no `herdId`**) | `observeToolEntries` order 0, phase `*`, readOnly; `foundationToolEntries` (herd reads, phase `*`); `livestockToolEntries` order 81, phase `M/A/E`, `available: state.livestock.length>0`, `prerequisite:'livestock'` | `buildObservation`; `herdStatus`; `manageLivestock` (`inspect` with no `herdId` returns all herds) | None (read-only except `manage_livestock` dispatch) | n/a (reads available in all phases) | `HerdState`, `state.scheduled`, ledger-derived care ages | `get_observation` projects fields, herds, alerts, deadlines, notices, opportunities | n/a | `engine/observe.ts#buildObservation`, `tools/registry/observe.ts#observeToolEntries`, `tools/registry/foundation.ts#herdStatus`, `tools/livestock/registry-livestock.ts#manageLivestock` | source-verified (schema introspection) + committed-artifact (`docs/reference/tools/livestock.json`) |
-| Reachable | Reads require no cash/inventory; `manage_livestock` requires livestock domain | `state.livestock.length>0` true at opening (`H-001`); `LIVESTOCK_ONLY_TOOLS` hides 9 mutation names until livestock domain — `manage_livestock` itself gated by `available` + `prerequisite` | `availableToolsForState` (registry.ts 1054–1088) applies phase + predicate + prerequisite; dispatcher rejects without `livestock` as `TOOL_NOT_AVAILABLE` with `enablingTool:'buy_livestock'` | — | — | — | — | — | `tools/registry.ts#availableToolsForState`, `runner/dispatcher.ts#invokeToolCore` (1264–1283) | source-verified |
-| Executed | Dispatcher validates against `validationInputSchema` (broad domain keys), then `normalizeToolArgKeys` mirrors `herd_id→herdId` | Phase `M/A/E` for mutations; `*` reads | `registry.ts#findTool`, `invokeToolCore` guard chain (round budget, call-id lock, phase, prerequisite, bankruptcy, validation) | Read-only | — | — | — | — | `runner/dispatcher.ts#invokeToolCore` (1084–1423) | source-verified |
-| Effective | `get_herd_status` publishes health, feed/water cover, BCS trend, `breeding.status`, `daysBred`, `gestationDays`, `calvingDate`, `calvingDue`, colostrum, withdrawal, newborn, dam-side dystocia risk; `growth_curve`/`reserves` actions dispatch to depth layer | — | `foundation.ts#herdStatus` (304–751) | — | — | `care.ts#careStatus`, `livestock-depth.ts#bodyConditionScore/#bcsTrend`, `livestock-nutrition.ts#colostrumStatus` | `herd:colostrum:*`, `herd:calving:*`, `COLOSTRUM_WINDOW_OPEN`, `CALVING_RISK` alerts with enabling tools | — | `engine/care.ts#careStatus`, `engine/livestock-depth.ts`, `engine/observe-alerts.ts` (3158–3166) | source-verified |
-| Observable/recoverable | All reads phase `*`, paged `get_herd_status` detail capped at 25 rows | — | — | — | — | — | `calving:${herd.id}:due` at ≤14 days, `calving:${item.id}:scheduled` at ≤14 days, colostrum window alert naming `give_colostrum` | — | `engine/observe-alerts.ts` (1894–1934), `foundation.ts` (527–550) | source-verified |
-| Settled/durable | n/a for reads; observation is rebuilt per round from state | — | — | — | — | `assertStateInvariants` on night close + snapshot reads; `assertLivestock` bounds | — | — | `engine/state/invariants.ts#assertStateInvariants`, `engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
-| Repeatable/economical | Idempotent reads; `manage_livestock action=inspect` is non-mutating | — | — | — | — | — | — | — | `registry-livestock.ts#manageLivestock` (262–264) | source-verified |
+## Functional gates
 
-## Findings touching this stage
+| Gate | Result |
+|---|---|
+| Exposed | Pass for `get_herd_status`, `inspect`, `reserves`, `growth_curve`; **partial** for `give_colostrum` (visible pre-ownership, F-06) |
+| Reachable | Pass — requires a purchased herd; all reads reachable |
+| Executed | Pass (source) — handlers are live and mutate nothing on reads |
+| Effective | Pass except `growth_curve` age (F-01) |
+| Observable and recoverable | Pass — alerts name enabling tools; paging keeps withdrawal |
+| Settled and durable | N/A (read-only stage) |
+| Repeatable | N/A |
 
-- **CW-C1 (Critical)** — the exported `manage_livestock` schema has no `herdId`, so the agent cannot target the herd it discovered. `get_herd_status` and `inspect` do disclose all herds; this blocks mutation, not discovery.
-- **CW-L3 (Low)** — `calvingDate` is an unrolled `day > 365` value while the adjacent `calvingDue` correctly carries `dueYearIndex` (C-02 resolved).
+## Findings triggered here
 
-## Gate result
-
-Exposed **FAIL** (mutation schema) · Reachable **PASS** · Executed **PASS** · Effective **PASS** · Observable **PASS** · Settled **PASS** · Repeatable **PASS**.
+- **F-01 (Critical)** — `growth_curve` (and descendent gates) read
+  `HerdState.daysSinceBirth` as the young-stock age. After an unassisted Night
+  calving the field is undefined or the dam's mature age (see stage 6).
+- **F-06 (Medium)** — `give_colostrum` is provider-visible before any livestock
+  ownership.
+- **F-09 (Low)** — `get_observation.calvingDue` can show a stale `BREED-` row
+  on rebreeding.

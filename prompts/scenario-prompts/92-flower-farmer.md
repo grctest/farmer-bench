@@ -12,6 +12,7 @@ Label every material claim **source-verified**, **committed-artifact**, **runtim
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/crops.md` — Crop development; Yield and harvest; Crop quality and rotation memory; the `flowering` phenology stage.
 - `lat.md/crop-operations.md` — Operation handlers; Quality grading; Hauling and storage; Specialty post-harvest and protected cultivation.
 - `lat.md/catalog-domains.md` and `lat.md/enterprise-economics.md` — Canonical crop IDs; Chains and sale paths; inventory units.

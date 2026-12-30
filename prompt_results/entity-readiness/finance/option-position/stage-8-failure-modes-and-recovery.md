@@ -1,18 +1,55 @@
-# Stage 8 — Failure modes and recovery (option)
+# Stage 8 — Failure modes and recovery
 
-Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
+**Scope.** Enumerate insufficient cash, ineligible collateral, a missed notice, a covenant breach, a
+caller-forged price, a duplicate settlement and a blocked sale. Verify each rejection is specific,
+non-destructive and recoverable without minting cash.
 
-| Failure mode | Specific, non-destructive behavior | Result |
-|---|---|---|
-| Insufficient cash | `open_option` checks `state.finance.cashCents + cashDeltaCents - feeCents < 0` → `INSUFFICIENT_FUNDS` with `requiredCents` and `enablingTool: borrow_operating_line`, original `state` returned (lines 1154–1163). Night margin calls charge cash even when low; no negative-cash mint because the ledger must balance and the operating-line sweep is a separate, published path. | Pass |
-| Ineligible contract/strike/id | `UNKNOWN_CONTRACT`; `VALIDATION_ERROR` for bad side, bad position id, duplicate id, bad strike (engine `RangeError` caught), bad expiry series, fractional quantity (OP-03 resolved). Each returns unchanged `state`. | Pass |
-| Missed notice / expiry | Expiry is auto-settled by Night (`advanceFinancialLifecycles`), so a missed manual `settle_option` is harmless; a second call returns `ALREADY_SETTLED` without mutation. | Pass |
-| Covenant breach | Option cash/NAV flows feed `computeNav` read by `covenantsNight`; breach has published day 306, 7-day cure and enabled tool `get_lender_status`. No option-specific destruction. | Pass |
-| Caller-forged price / premium / exercise / standing | Engine-close price and moneyness always used; `underlyingPriceCents`, `exercise`, `priceCentsPerUnit`, `premiumCentsPerUnit`, `volatilityPct`, `floorPriceCentsPerUnit` echoed in `ignoredArgs`; no caller `standingScore` read. | Pass |
-| Duplicate settlement | `settle_option` refuses non-open positions with `ALREADY_SETTLED`; Night skips non-open positions; ledger once keys on exchange fees (`option-exchange-fee:<id>:open|:settle`) prevent double fees. | Pass |
-| Blocked sale | Not applicable: no option position enters a lot-sale outlet; `lienSaleGuard` protects pledged lots at those outlets (stage 5). | Pass / N/A |
-| Margin-call recovery | Call is posted once and netted via `optionMarginCallCents`, but no `deposit_option_margin` tool exists; the notice has no `enablingTool` and observation maps `OPTION_MARGIN_CALL` to read-only `get_options`. A cash-poor farm can only borrow/sell through other tools (OPT-D). | Partial — OPT-D |
+**Outcome:** all applicable rejections are specific **result codes**, return the input state
+unchanged, name an enabling tool where one exists, and never post money. The two non-applicable
+cases (collateral pledge, blocked sale) are documented.
 
-**Trace (complete).** Public tools/actions: `open_option`, `settle_option`, `get_options`, `get_lender_status`, `borrow_operating_line`, `release_lien`/`pay_off_lien` (other domains). Registration/availability: all registered once; result codes `UNKNOWN_CONTRACT`, `UNKNOWN_POSITION`, `ALREADY_SETTLED`, `PRECONDITION_FAILED`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS` are in `tools/tool-codes.ts` so the dispatcher classifies them as domain refusals, not harness errors (`runner/dispatcher.ts` lines 1361–1382, 1555–1579). Handler: `advanced-systems.ts#openOptionTool.invoke`/`#settleOptionTool.invoke` early returns. Engine mutation: none on rejection paths; settlement/margin postings occur only after all guards. Scheduler/Night caller: `financial-lifecycle.ts#advanceFinancialLifecycles`, `market-system.ts#postOptionMarginCalls`, `finance/lending-night.ts#covenantsNight`. Persisted state/invariants: unchanged state on rejection; `assertStateInvariants` and `assertLedgerBalanced` on the next tick. Observation: notices `OPTION_AUTO_SETTLED`, `OPTION_MARGIN_CALL`, `COVENANT_BREACH`; enabling-tool map in `observe-alerts.ts`. Ledger/NAV settlement: no posting on rejection; fee once keys. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+## Failure-mode matrix
 
-Findings: OPT-D (Low, no cure path). The horizon trap (OPT-B) also has no recovery path for a short opened after its listed expiry: it cannot be manually closed before next year's expiry. See `findings-and-fixes.md`.
+| Failure mode | Where it hits | Code / behaviour | State changed? | Recovery path | Evidence class |
+|---|---|---|---|---|---|
+| Insufficient cash to open | `open_option` before any posting | `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`, `requiredCents` | no | borrow or reduce quantity/strike | source-verified |
+| Unknown contract | `open_option` | `UNKNOWN_CONTRACT` | no | use an id from `get_option_contracts` | source-verified |
+| Invalid side | `open_option` | `VALIDATION_ERROR` | no | use `long`/`short` | source-verified |
+| Strike out of range / non-integer | `openOptionPosition` → `validateStrike` throws → caught | `VALIDATION_ERROR` | no | choose within `minStrike..maxStrike` | source-verified |
+| Quantity non-positive / fractional | `requirePositiveQuantity` throws → caught | `VALIDATION_ERROR` (OP-03 no longer a harness error) | no | positive integer | source-verified |
+| Expiry outside listed series | `open_option` | `VALIDATION_ERROR` with `allowedSeries` | no | use the listed series or earlier | source-verified |
+| Duplicate position id | `open_option` (`takenPositionIds` across options+futures) | `VALIDATION_ERROR` with existing position and `enablingTool: 'open_option'` | no | choose another id | source-verified |
+| Caller-forged price / exercise / volatility | `open_option` | echoed in `ignoredArgs`, never used; price comes from `marketPrice` | no | none needed | source-verified |
+| Caller-forged settlement price | `settle_option` | `underlyingPriceCents` echoed in `ignoredArgs`; replaced by `marketPrice` | no | none needed | source-verified |
+| Duplicate settlement | `settle_option` on non-open | `ALREADY_SETTLED` with `status` | no | none needed; Night also ignores non-open | source-verified |
+| Unknown position | `settle_option` | `UNKNOWN_POSITION` | no | `get_options` | source-verified |
+| Early short settlement | `settle_option` before expiry | `PRECONDITION_FAILED` with expiry and `reason` | no | wait for expiry (Night auto-settles) | source-verified |
+| Missed expiry | Night `advanceFinancialLifecycles` | auto-settled at the engine close; `OPTION_AUTO_SETTLED` notice | position closed, cash posted once | none needed; non-destructive | source-verified |
+| Short margin call | Night `postOptionMarginCalls`/`advanceFinancialLifecycles` | posts `margin`/`cash`, increments `marginCents`, `OPTION_MARGIN_CALL` notice; cash may go negative and sweep to operating line | yes (intended) | fund cash / close the short at expiry | source-verified |
+| Covenant breach | `covenantsNight` (day 306) | farm-level; no option-specific gate | — | remedy via `get_lender_status` | source-verified |
+| Ineligible collateral | option positions cannot be pledged (`UNKNOWN_COLLATERAL`) | not reachable | n/a | n/a | source-verified |
+| Blocked sale | option settlement is not a lot sale; there is no venue that blocks it | n/a | n/a | n/a | source-verified |
+| Missing price for settlement | manual settle uses raw `marketPrice` (0) while Night falls back to strike | inconsistent (F-10, Low) | — | — | source-verified |
+
+## Trace
+
+- Every rejection returns `{ state, code, data }` with the **input** `state`, so nothing leaks
+  (verified in each `return` of `openOptionTool`/`settleOptionTool`).
+- Money postings happen only after all gates pass; the `postLedgerEntry` calls are balanced and the
+  exchange fee carries a stable once-key (`option-exchange-fee:<id>:open|settle`), so a retry cannot
+  post a second fee.
+- Night settlement is gated by `status !== 'open'` and `optionExpired`; a Night rerun sees settled
+  positions and does not re-post.
+
+## Findings relevant to this stage
+
+- **F-04 (Low)** — fractional quantity is a handler-level `VALIDATION_ERROR` only because the
+  schema leaves `quantity` untyped.
+- **F-10 (Low)** — manual settlement vs Night auto-settlement differ when the underlying price is
+  missing (0 vs strike fallback).
+
+## Status
+
+- Evidence class: `source-verified` only; runtime not re-probed.
+- Outcome: **fully functional** — specific, non-destructive rejections and a safe missed-deadline
+  path; no money is minted by a failure path.

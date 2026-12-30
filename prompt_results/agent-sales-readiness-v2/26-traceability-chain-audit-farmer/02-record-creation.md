@@ -1,144 +1,68 @@
-# 02 - Record creation
+# Stage 2 — Record creation
 
-Call `recordChainAudit`: is it exposed, and does it mutate a durable record?
+## Scope
 
-**Answer: exposed and durable, but not trustworthy.** The tool exists, writes
-into hashed farm state, and is validated by the invariant hub. Three defects
-make the written record misleading: engine callers persist `missing` even when
-they pass `complete`, the tool response echoes the requested status, and the
-bounded record list silently drops old evidence.
+Call `recordChainAudit`; is it exposed and does it mutate a durable record?
 
-## Docs cited
+## Exposure
 
-- `lat.md/compliance-trade.md` (Chain audit and verification; Records and
-  logbooks).
-- `lat.md/enterprise-economics.md` (Chains and sale paths).
-- `lat.md/invariants.md` (Advanced systems).
+- Tool: `record_chain_audit`, registered at `src/farmbench/tools/registry/foundation.ts:262`
+  (no phase gate, exposed in Morning/Afternoon/Evening; probe `TOOLS` confirms
+  `exposed: true`).
+- Handler: `foundation.ts#invokeFoundationTool` (`~1274–1342`) validates the
+  `dutyId` against `allDuties()`, validates `chainId` against the chain that
+  owns the duty, validates `evidenceTool` against `duty.toolNames`, then calls
+  `recordChainAudit(state, ...)`.
+- Engine: `src/farmbench/engine/chain-audit.ts#recordChainAudit` (line 165)
+  writes a `ChainAuditRecordState` row into `state.chainAudit.records`
+  (bounded by `MAX_CHAIN_AUDIT_RECORDS`) and `state.chainAudit.lastAuditDay`.
 
-## Exposure and durability (source-verified)
+## State-derived evidence contract
 
-- Entry: `src/farmbench/tools/registry/foundation.ts` lines 250-256,
-  `record_chain_audit`, domain `chains`, phase `*`.
-- Handler: `foundation.ts` lines 1161-1230. It validates `dutyId` against
-  `allDuties()`, validates the chain/duty pair, validates `evidenceTool`
-  against `duty.toolNames`, then calls `recordChainAudit`.
-- Writer: `src/farmbench/engine/chain-audit.ts#recordChainAudit` lines 117-191.
-  It writes `state.chainAudit.records` (sliced to
-  `MAX_CHAIN_AUDIT_RECORDS`) plus `lastAuditYearIndex`/`lastAuditDay`.
-- Persistence: `state.chainAudit` is a member of `ExtendedFarmSystems`
-  (`src/farmbench/engine/state/types.ts` line 536) so it is canonical-hashed and
-  saved with the run.
-- Validation: `src/farmbench/engine/state/invariants-advanced-systems.ts`
-  lines 321 and 1149-1181 bound the array and validate each row's id, chain,
-  duty, status, year/day and note length.
+`chain-audit.ts#dutyEvidenceFor` (line 107) accepts evidence from:
 
-So the answer to "does it mutate a durable record" is yes. The question is
-whether the record means what it says.
+1. a completed work order whose `operation` equals the duty id or is one of the
+   duty's `toolNames`; or
+2. for `value-added/cleanout`, `valueAddedProductionEvidence` (a live batch with
+   source-lot lineage).
 
-## What is broken or missing for an AI agent
+`recordChainAudit` downgrades `complete` to `missing` when `dutyEvidenceFor` is
+false, and returns the state unchanged when an `evidenceTool` is supplied that is
+not in `duty.toolNames`.
 
-### 1. Engine callers pass `complete` and persist `missing`
+## Fixed-seed evidence (`--seed 1`)
 
-`chain-audit.ts#dutyEvidenceFor` (lines 101-114) only accepts a **completed work
-order** whose `operation` equals the duty id or appears in `duty.toolNames`.
-Work-order operations are the closed list in
-`src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` (lines
-71-101). Most duty ids and tool names are not operations.
+Probe `run/probe-chain-audit-loop.ts`:
 
-Every other engine writer therefore records `missing`:
+- `AUDIT_NO_EVIDENCE`: `record_chain_audit {crop-season, plant, complete}` with
+  no completed work order → `code: OK`, response top-level `status: "complete"`,
+  **stored `record.status: "missing"`**, `recordsAfter: 1`.
+- A completed `plant` work order added to state → same call stores
+  `record.status: "complete"` (`AUDIT_WITH_EVIDENCE`).
+- Invalid duty id / wrong `evidenceTool` → `VALIDATION_ERROR`.
+- `get_chain_audit` before/after confirms the record persists: summary moves
+  from `complete:0, missing:31` to `complete:1, missing:30`; `lastAuditDay: 1`.
+- `ENGINE_NOOP_EVIDENCE_TOOL`: calling the engine seam with the `livestock-herd/records`
+  call site's arguments (`evidenceTool: 'manage_livestock'`) returns the same
+  state (`sameState: true`) because `manage_livestock` is not in that duty's
+  `toolNames` (`['get_document','file_report']`).
+- `AUDIT_VA_LABEL`: `value-added/label` claimed complete with
+  `evidenceTool: 'file_log_entry'` stores `missing` — there is no work-order
+  operation or special evidence for it.
 
-- Honey harvest: `src/farmbench/tools/livestock/registry-apiary-harvest.ts`
-  lines 373-404 call `recordChainAudit(..., {chainId:'apiary-season',
-  dutyId:'harvest-sell', status:'complete', evidenceTool:'manage_bees'})`.
-  `harvest-sell` is not a work-order operation, so the persisted row is
-  `missing` on every harvest.
-- Value-added batches: `src/farmbench/engine/value-added-processing.ts` line
-  1109 records `VALUE_ADDED_PRODUCTION_DUTY_ID` (`cleanout`) as complete with
-  `process_value_added_batch`; neither is a work-order operation.
-- Livestock paperwork: `src/farmbench/tools/livestock/registry-livestock-followups.ts`
-  lines 128-137, 357-366, 485, 807, 867, 916, 973 record `records` with
-  `manage_livestock`/`file_report`; `records` is not an operation.
+## Verdict
 
-The writes are not harmless: each one appends a `missing` row that consumes the
-64-record budget (Probe E).
+**Exposure and durable mutation work; evidence handling has two defects.**
 
-<a id="probe-c"></a>
-### Probe C - which duties a completed work order can evidence
+- The record is real: appended to `state.chainAudit.records`, visible through
+  `get_chain_audit` / `get_lifecycle_duties`, and rejected for unknown duties.
+- The tool response echoes the caller's `status` at top level even when the
+  engine downgraded the stored record. An agent reading `data.status` will
+  believe it recorded a complete duty that is actually `missing`.
+- Several in-engine callers (`registry-livestock-followups.ts` for
+  `livestock-herd/records` and `breed`; `registry-apiary-harvest.ts` for
+  `apiary-season/harvest-sell`) pass evidence tools that either silently no-op
+  the audit record or store `missing`, even when the underlying work was done.
 
-```
-crop-season/plant: evidenceableOps=[plant]
-crop-season/fertilize: evidenceableOps=[fertilize]
-crop-season/spray: evidenceableOps=[spray]
-crop-season/harvest: evidenceableOps=[harvest]
-crop-season/dry-store: evidenceableOps=[store_grain]
-... (all other chains) evidenceableOps=[]
-reachable duties via work-order evidence: 5/31
-```
+See findings F5 and F6 in [findings-and-fixes.md](findings-and-fixes.md).
 
-Method: for each chain/duty in
-`src/farmbench/engine/lifecycle-chains.ts#LIFECYCLE_CHAINS`, intersect
-`[duty.id, ...duty.toolNames]` with `WORK_ORDER_OPERATIONS`. This is exactly the
-predicate `dutyEvidenceFor` applies to `order.operation`.
-
-<a id="probe-f"></a>
-### 2. The tool response reports the requested status, not the persisted one
-
-`foundation.ts` lines 1219-1228 return `{status}` from the parsed input and
-`record: recorded.chainAudit?.records?.at(-1)`. Probe F (real handler, minimal
-state with no work orders):
-
-```
-record_chain_audit envelope:
-{"code":"OK","data":{"chainId":"crop-season","dutyId":"plant",
- "title":"Plant the selected variety in its window","status":"complete",
- "record":{"id":"AUD-0-1-plant","chainId":"crop-season","dutyId":"plant",
- "status":"missing","yearIndex":0,"day":1},"poultryNextActions":[]}}
-```
-
-One response says both `complete` and `missing`. An agent that reads the
-top-level field believes the duty is fixed.
-
-<a id="probe-e"></a>
-### Probe E - record retention and year scoping
-
-Starting from one real complete row (a completed `plant` work order), then
-adding 70 later audit rows on distinct days:
-
-```
-after evidencing plant: {"complete":1,"missing":30,"waived":0,"total":31} traceable= false
-after 70 distinct-day rows: {"complete":0,"missing":31,"waived":0,"total":31} records= 64 traceable= false
-plant row now: {"chainId":"crop-season","dutyId":"plant","status":"missing","yearIndex":0,"day":71}
-```
-
-`MAX_CHAIN_AUDIT_RECORDS` is `max(64, duties*2)` = 64 (`chain-audit.ts` lines
-34-37) and the writer keeps only the last 64 rows (line 186). Completed evidence
-is silently evicted by later noise.
-
-Separately, `chainAuditReport` (lines 44-73) matches the newest row per
-chain/duty **without filtering on year**. A complete row recorded in year 0 is
-reported as complete in year 1:
-
-```
-year 1 report reads year-0 plant record as:
-{"chainId":"crop-season","dutyId":"plant",... "status":"complete",
- "evidenceTool":"plant_field","yearIndex":0,"day":1}
-```
-
-Custody evidence therefore neither expires nor survives reliably - it is
-year-blind and budget-pruned at the same time.
-
-## How to fix
-
-- `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`: derive evidence from
-  the persisted operation that actually happened (work order, movement
-  certificate, value-added batch, harvest log, filed operations-log row), keyed
-  by duty, instead of requiring a work-order operation name match.
-- `chain-audit.ts#recordChainAudit`: keep one row per `(chainId, dutyId,
-  yearIndex)` (replace, not append), so daily noise cannot prune a year's
-  evidence and a prior year cannot satisfy the current one.
-- `src/farmbench/tools/registry/foundation.ts` lines 1219-1228: return
-  `record.status` (or omit the top-level `status`) so the response cannot
-  contradict the persisted row.
-- `registry-apiary-harvest.ts` line 373 and
-  `value-added-processing.ts` line 1109: pass the settled operation's real
-  evidence id once the evidence resolver accepts non-work-order operations.

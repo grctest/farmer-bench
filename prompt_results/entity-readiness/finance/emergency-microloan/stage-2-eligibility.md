@@ -1,42 +1,59 @@
-# Stage 2 — Eligibility (emergency microloan)
+# Stage 2 — Eligibility
 
-Verdict: **Fully functional**. Evidence class: **source-verified** (no runtime probe).
+## Scope
+
+A solvent farm with no distress cannot draw; an ineligible request returns a specific code and posts nothing.
+
+## End-to-end trace
+
+| Element | Finding | Source symbol | Evidence class |
+|---|---|---|---|
+| Public tool | `request_emergency_micro` | `src/farmbench/tools/registry/finance.ts` line 590 | source-verified |
+| Handler | Pre-checks an open micro-loan (`PRECONDITION_FAILED` / `OPEN_EMERGENCY_LOAN`, `enablingTool: 'repay_term_loan'`), then calls `emergencyMicroDistressReason(state)`. A null reason returns `NOT_ELIGIBLE` with `reason: 'NO_DISTRESS'` and `enablingTool: 'get_insolvency_status'` and returns the *same* `state` (no mutation, no ledger entry) | `src/farmbench/tools/registry/finance.ts` lines 626–657 | source-verified |
+| Distress gate | `emergencyMicroDistressReason` returns the first applicable reason: `NEGATIVE_CASH` when `cashCents < 0` or `negativeCashDays > 0`; `LOAN_DEFAULT` when `defaultedLoanId` is set; `MANDATORY_PAYMENT_FAILURE`; `INSOLVENT` when `insolventDays > 0`; `AT_CREDIT_LIMIT` when `debtCents >= operatingLineCents` and cash is under 10% of the line; otherwise `null` | `src/farmbench/engine/credit.ts#emergencyMicroDistressReason` line 285 | source-verified |
+| Engine mutation | `requestEmergencyMicro` re-clamps and issues the loan. It does **not** call the distress predicate itself; the gate lives at the registry handler | `src/farmbench/engine/finance.ts#requestEmergencyMicro` line 788 | source-verified |
+| Night caller | Not an eligibility path. The Night lending pass does call `serviceDueTermLoans` and `accrueEmergencyMicroInterest` from `interestAccrualNight` | `src/farmbench/engine/finance/lending-night.ts` lines 111–112; `src/farmbench/engine/finance-system.ts` line 180 | source-verified |
+| Observation | `emergencyMicroCreditObservation` returns `undefined` when `distressReason === null` and there are no micro loans; otherwise it publishes `distressReason`, `negativeCashDays`, `distressFeeThresholdDays`, `distressFeeCents`, `distressFeePosted` | `src/farmbench/engine/credit.ts#emergencyMicroCreditObservation` line 218 | source-verified |
+| Ledger effect | An ineligible draw returns `state` unchanged, so nothing is posted and no loan is created. A successful draw posts one cash debit / `term_loan` credit | `src/farmbench/tools/registry/finance.ts` lines 644–657; `src/farmbench/engine/finance.ts#issueTermLoan` line 483 | source-verified |
+| Supporting read | `get_insolvency_status` is a read-only solvency view and is phase `*`; it publishes `insolvent` and `reason` (including `loan_default`) | `src/farmbench/tools/registry/finance.ts` line 1862 | source-verified |
+
+### Gate behavior
+
+- A solvent farm with healthy cash, no arrears, no default and both counters at zero receives `NOT_ELIGIBLE` / `NO_DISTRESS` from the public handler. The handler returns the input `state` object, so the dispatcher sees no state change and nothing posts.
+- An ineligible request (or an open loan) is not routed into `requestEmergencyMicro`, so the engine cannot post a draw through this path.
+- `emergencyMicroDistressReason` reads derived finance state (`cashCents`, `negativeCashDays`, `defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `debtCents` vs `operatingLineCents`), not caller-supplied arguments.
+
+### Note on engine-level enforcement
+
+The engine export `requestEmergencyMicro` is intentionally not distress-gated: the committed unit test calls it directly on a fresh state and expects issuance (`tests/unit/engine/emergency-micro-loan.test.ts`). For an agent, the public `request_emergency_micro` path is the only production caller and it applies the gate first. This is a defense-in-depth observation, not a separate finding.
+
+### Potential mismatch on discovery
+
+With no loan and no distress, the observation slice is omitted. The agent can only learn the terms from the tool description or from `get_credit_status` (which currently does not publish micro terms). This is recorded as low finding EM-10 in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Gate assessment
+
+| Gate | Verdict | Note |
+|---|---|---|
+| Exposed | Pass (source-verified) | One tool path; `get_insolvency_status` is the disclosed enabling read |
+| Reachable | Pass at the public tool (source-verified) | Distress predicate is evaluated before the engine call |
+| Executed | Pass at the public tool (source-verified) | `NOT_ELIGIBLE` path returns unchanged state and posts nothing |
+| Effective | Pass at the public tool (source-verified) | The engine is only invoked after a non-null reason |
+| Observable / recoverable | Partial | Terms are visible only when distressed or carrying a loan (EM-10) |
+| Settled / durable | Not applicable to this stage | No state change on rejection |
+| Repeatable / economical | Pass (source-verified) | Rejected requests cannot mint cash or loans |
 
 ## Evidence matrix
 
-| Gate / claim | Source evidence | Result |
+| Claim | Evidence class | Source |
 |---|---|---|
-| Distress is a state-derived gate | `src/farmbench/engine/credit.ts#emergencyMicroDistressReason:268-286` reads `cashCents`, `negativeCashDays`, `defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `debtCents` vs `operatingLineCents` | Pass |
-| Solvent farm cannot draw | Handler `tools/registry/finance.ts:584-596`: `distressReason === null` → `code: 'NOT_ELIGIBLE'`, `reason: 'NO_DISTRESS'`, `enablingTool: 'get_insolvency_status'` | Pass (EM-01 resolved) |
-| Ineligible request posts nothing | The `NOT_ELIGIBLE` branch returns the input `state`; dispatcher commits an identical state | Pass |
-| No caller-forged cash / rate | Handler arguments are `amount`/`amountCents` only; distress and cap come from state/constants; `creditRatePct` emergency branch (`credit.ts:365-367`) is not a caller input | Pass |
-| Second concurrent draw refused | Handler `finance.ts:567-583` returns `PRECONDITION_FAILED` / `OPEN_EMERGENCY_LOAN` with `enablingTool: 'repay_term_loan'`; engine `finance.ts#requestEmergencyMicro:757-763` throws `LIMIT_REACHED` as a backstop | Pass |
-| Eligible request reaches engine only after gates | `finance.ts:597-598` calls `requestEmergencyMicro` after all guards | Pass |
-| Negative default outcome is non-crashing in source | All refusal branches return a result object; no `throw` on the eligibility path (engine throws are caught at `finance.ts:623-629`) | Pass |
+| Solvent farms get `NOT_ELIGIBLE` / `NO_DISTRESS` | source-verified | `src/farmbench/tools/registry/finance.ts:644-657` |
+| The five distress reasons are derived from state | source-verified | `src/farmbench/engine/credit.ts:285-303` |
+| Rejection returns unmodified state | source-verified | `src/farmbench/tools/registry/finance.ts:646-656` |
+| Engine-level draw is ungated (test relies on it) | committed-artifact | `tests/unit/engine/emergency-micro-loan.test.ts:56` |
+| Observation withholds terms on a healthy farm | source-verified | `src/farmbench/engine/credit.ts:220-226` |
 
-## Complete trace
+## Stage verdict
 
-| Stage element | Symbol / file | Effect | Class |
-|---|---|---|---|
-| Public tool | `request_emergency_micro` (`tools/registry/finance.ts:530`, phase `M/A/E`) | Sole draw opener | source-verified |
-| Handler | `finance.ts:536-596` | Validates amount, caps, blocks open loans, applies distress gate | source-verified |
-| Engine mutation | None on the ineligible path; on eligible path `finance.ts#requestEmergencyMicro:741` | No posting when refused | source-verified |
-| Night caller | `finance/lending-night.ts#interestAccrualNight:88` (does not create eligibility) | — | source-verified |
-| Observation | `credit.ts#emergencyMicroCreditObservation:211-218` returns `undefined` when neither distress nor micro debt is present; `get_insolvency_status` publishes the bankruptcy reason | Solvent farm stays neutral | source-verified |
-| Ledger effect | None on refusal | No cash/debt movement | source-verified |
-| Exact source symbol | `credit.ts#emergencyMicroDistressReason`, `#openEmergencyMicroLoan`; `finance.ts#request_emergency_micro` handler (`NOT_ELIGIBLE` / `PRECONDITION_FAILED`) | — | source-verified |
+**Source-verified pass at the public tool gate.** Eligibility is derived from persisted state and an ineligible request is non-mutating. The engine export remains intentionally ungated for direct callers; that is recorded as an observation rather than a defect. Runtime not re-probed.
 
-## Notes / caveats
-
-- The distress gate includes `AT_CREDIT_LIMIT` (`credit.ts:278-284`), so a farm at its
-  operating line with little cash is eligible even before cash goes negative. That is a
-  published last-resort rule, not an open finding.
-- `emergencyMicroDistressReason` is also reused by the observation (`credit.ts:214`),
-  so the gate and the agent's view share one authority.
-
-## Resolved since prior audit
-
-- EM-01 (prompt notes): the draw handler calls the distress predicate and returns
-  `NOT_ELIGIBLE` with `enablingTool: 'get_insolvency_status'` for a solvent farm.
-  Current source: `tools/registry/finance.ts:584-596`. Cross-checked and not
-  re-reported as open.

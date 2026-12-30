@@ -1,38 +1,34 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Real callers must reach stored contents, livestock, covered machines,
-automation, water, energy, neighbours and shared capacity.
+Evidence class: **source-verified** (no runtime probe).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `assign_herd_to_housing`, `lay_up_machine`, `store_grain`, `manage_livestock water`, `buy_automation`, `report_grid_outage`, `settle_energy_contracts`, `respond_to_incident`, `protect_flood_assets`. [source-verified] |
-| Registration/availability predicate | Housing/livestock/machinery/energy domain entries as registered; `assign_herd_to_housing` is livestock-domain, `lay_up_machine` machinery, `store_grain` storage, `manage_livestock` livestock, `buy_automation` operations. [source-verified] |
-| Handler | `housing.ts` (`assign_herd_to_housing`, `create_housing`), `machinery-logistics.ts#layUpToolEntry`, `storage.ts` (`store_grain`), `registry-livestock.ts` water action, `automation-assets.ts` via operations, `diversification.ts`, `emergency-response.ts`, `infrastructure.ts`. [source-verified] |
-| Engine mutation | `barnCapacityLossHead` + `FAILED_BARN_CAPACITY_LOSS_HEAD` (20) reduce usable housing at move time; `create_housing` refuses a failed barn (`HOUSING_FULL`, enabling `repair_structure`) and caps caller housing at `floor(barn.capacity / HOUSING_SQ_FT_PER_HEAD)` (20); `coveredShedForNightLayUp`/`layUpCoverActive` gate shed cover and `applyMachineColdExposure` resumes condition loss when the shed fails; `failedStorageSpoilageFactor` multiplies Night grain shrink (up to 2x) and grades the lot; `waterSystemStatus` returns `supplyL` from pump service, freeze fraction and heater, and the herd tick applies a care/health penalty when reserves are short (`livestock-tick.ts#herdHasTickReserves`); `powerAvailable` gates automation rules (`automation.ts#runNightAutomations`), vaccine-fridge temperature (`herd-work.ts#checkVaccineFridge`), digester build (`diversified-enterprises.ts#buildDigester`), security devices (`farm-security.ts`) and the optional NAV power bucket; `settleEnergyContracts` prices structure condition through `energyCapacityFactor`. [source-verified] |
-| Scheduler/Night caller | Scheduler Night -> `runNightAutomations`; labor Night -> herd work, incidents, greenhouse, water ops; market Night -> grain shrink; events -> storm/flood/outage. [source-verified] |
-| Persisted state | Failed barn asset/`barn` condition; machine `laidUp`/`layUpStructureId`/cold-exposure stamps; lot `quantity`/`valueCents`/`grade`/`storageQuality.storageLossPct`; power outage/fuel; automation execution log `power_unavailable`; energy site `lastSettledKwhGenerated`/`lastSettledConditionFactor`. [source-verified] |
-| Observation/alert | `HOUSING_FULL` with `failedBarns`, `NO_COVERED_SHED`, `MACHINE_COLD_EXPOSURE`, `SILO_HEATING`, `STOCK_WATER_FROZEN`/`WATER_SYSTEM_FAILED`/`STOCK_WATER_PUMP_FAILED`, `POWER_UNAVAILABLE`, `IRRIGATION_POWER_UNAVAILABLE`, greenhouse alerts, incident alerts. [source-verified] |
-| Recovery action | `repair_structure`, `repair_infrastructure_asset`, `refuel_generator`, `manage_livestock water repair/thaw`, `manage_greenhouse service`, `respond_to_incident`, `protect_flood_assets`. [source-verified] |
-| Buyer/disposal gate | Graded grain sale (`market-sale-paths.ts#settledLotPriceCents` / `GRADE_DISCOUNTS`); structure sale; energy settlement. [source-verified] |
-| Ledger/NAV settlement | Housing/move has no cash; lay-up posts 8,500c/machine (`MACHINE_LAY_UP_COST_CENTS`); grain shrink posts `storage`/`heating` losses against inventory (`market-system.ts#postMarketRealizedLoss`); outage burns generator fuel; energy settlement posts cash/other income; incidents post losses. [source-verified] |
-| Exact source symbol | `src/farmbench/engine/infrastructure-assets.ts#barnCapacityLossHead`; `power-system.ts#powerAvailable`; `infrastructure-assets.ts#failedStorageSpoilageFactor`. [source-verified] |
-| Evidence class | source-verified |
+## Propagating chains with live callers
 
-**Verdict: PARTIAL.**
+| Origin | Spread path | Consumer symbol |
+|---|---|---|
+| Failed `grain_bin` / `silo` asset | Night grain shrink uses `failedStorageSpoilageFactor(state, structureId)` → lot quantity loss → grade aging | `market-system.ts:652`, `crop-quality.ts:1401`, `observe-views-slices.ts:375` |
+| Failed `grain_bin` / `silo` | `store_grain` refuses new lots with `STRUCTURE_FAILED` | `tools/registry/storage.ts:2686` |
+| Failed `barn` structure / barn asset | housing capacity gate subtracts `FAILED_BARN_CAPACITY_LOSS_HEAD` → `HOUSING_FULL` | `tools/registry/housing.ts:471` |
+| Failed `machine_shed` structure | `coveredShedForNightLayUp` refuses winter lay-up; `layUpCoverActive` drops cover → `applyMachineColdExposure` damages exposed machines (cold-start / sprayer freeze) and `applyMachineStormDamage` no longer shelters them | `machinery-system.ts:2565-2600`, `1820-1880` |
+| Failed `water_system` structure or failed `pump`/`well` asset | `waterSystemStatus` sets `supplyL=0` → herd water gate; `workforce.ts:626` and `animal-care.ts:424` read the structure | `water-operations.ts:274`, `livestock-tick.ts:406` |
+| Failed protected structure | `protectedStructureConditionFactor` → 0, so `protectedYieldFactor`=1, `frostBufferC`=0, season extension=0, climate loop stops, `PROTECTED_STRUCTURE_FAILED` notice | `protected-cultivation.ts:101-200`, `greenhouse-climate.ts:470-600` |
+| Greenhouse climate fault / high humidity | `greenhouseSettlementDiseaseFactor` feeds disease loss at harvest | `agronomy.ts:1780`, `greenhouse-climate.ts:274` |
+| Grid outage | `powerAvailable` false → automation rules skipped, security cameras, milking (`livestock.ts:424`), milking parlour power, herd work (`herd-work.ts:822`), irrigation automation, digester build/settle, energy-site gates | `power-system.ts:268`, `automation.ts:595,656,725,798,854` |
+| Fuel contamination (once a writer exists) | `fuelLotExitGate`/`fuelLotOutletGate` refuse sale, collateral, insurance and burn; `stampMachineFuelQuality` (dead) would carry lot contamination to machine uplift — **F-02** | `fuel-pricing.ts:103,166`, `machinery.ts:2334` |
+| Tank leak | `applyYardTankLeak` posts containment/cleanup; the lot quantity is restored, no contamination stamp is applied | `machinery-system.ts:2314` |
+| Energy site / digester | `settleEnergyContracts` and `buildDigester` gate on `powerAvailable`; `settlePowerExport` refuses `GRID_DOWN` | `diversified-enterprises.ts:1348,1495`, `power-system.ts:741` |
+| Structure fire | `applyMachineFireDamage` + `applyFireFieldAndCrewLoss` propagate to bound crop stand, operator fatigue and machine condition | `events.ts:1046`, `events.ts#applyFireFieldAndCrewLoss` |
 
-Proven live spread: barn -> housing capacity; shed -> lay-up cover ->
-cold-soak condition; linked bin asset -> grain shrink/grade; pump/water ->
-herd water/health; power -> automation/vaccine/site/security; energy structure
-condition -> metered revenue; incidents -> unmitigated losses.
+## Propagation gaps
 
-Not reached by a real caller:
+- **F-01:** `perimeter_fence` condition is not an input to `predationRisk` (`predation.ts:376`) or
+  to livestock escape/rotation gates (`isFenceDown` reads `paddock.fenceOk`, a separate paddock seam).
+  So a failed fence structure produces no `predationRisk` consequence, no escape, and no compliance
+  event; it only wears and writes down NAV.
+- **F-02:** a contaminated diesel lot can never be created, so spread to machines/workers and the
+  refusal cascade never launches from live play.
+- **F-03:** `water_system` partial condition is not propagated; only total failure propagates.
 
-- `perimeter_fence` -> `predationRisk`/escape/compliance: `predationRisk`
-  reads herd controls, guardian herds, bedding and carcass hygiene, never the
-  fence structure (F-12-05).
-- Fuel contamination -> machines/workers: no producer of a contaminated lot
-  or machine stamp, and the burn outlet does not consult the gate (F-12-06).
-- Grid outage -> bulk-tank/flower-cooler cooling: `coolerFailure` comes only
-  from the `cooler_failure` event (F-12-10).
-- Protected structure condition -> protected yield/frost/climate: no reader
-  (F-12-11).
+## Evidence
+
+`source-verified`: callers listed in the table; `observe-views.ts:3673,7631`; `observe-alerts.ts`.

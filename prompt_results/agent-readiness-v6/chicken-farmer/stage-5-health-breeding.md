@@ -1,58 +1,101 @@
-# Stage 5 - Health and breeding
+# Stage 5 — Health and breeding
 
-**Verdict: Partially functional**
+Question: are disease, treatment, withdrawal, quarantine, standstill, movement
+certificates, and recovery reachable and enforced at every sale outlet for a
+poultry flock, and does breeding use the hatchery rather than gestation?
 
-Treatment, vaccination, disease reporting, standstills, movement certificates, health programmes and parasite controls all exist and persist state, and the shared sale gate enforces withdrawal/quarantine/standstill at every outlet I traced. Two defects matter for a poultry flock: deworming through `husbandry_task` records no treatment or withdrawal (CHK-10), and four species-relevant parasite actions are reachable only through the permissive `manage_livestock` dispatch because they are absent from the advertised action enum (CHK-14). Layers and broilers correctly do not breed by gestation; the hatchery is the reproduction path.
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** for the health/withdrawal seam; the
+main friction is that a movement certificate is required after purchase before
+any sale (F-06). No runtime probe was run.
 
-| Claim | Evidence class | Source |
+## Gate matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| `treat` records a treatment with a withdrawal clock, enforces dose/route precision, and blocks sale until withdrawal clears | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`; `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed` |
-| `call_vet` is a paid vet call that clears disease through a script and moves vet standing | source-verified | `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`; handler table `registry-livestock-husbandry.ts` (line 1597) |
-| `report_disease` orders a calibrated standstill; HPAI requires a live outbreak or approved evidence and cannot be declared on a healthy herd | source-verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`; `src/farmbench/engine/livestock-reportable.ts#orderStandstill` |
-| `movement` mints a certificate from persisted history and refuses under standstill/withdrawal; avian-ban evasion is priced and can expose a contacted flock | source-verified | `#movementFollowup`; `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` |
-| `standstill_status` reads the persisted standstill order | source-verified | `#standstillFollowup`; `src/farmbench/engine/livestock-reportable.ts#standstillStatus` |
-| `husbandry_task vaccinate` rolls vaccine efficacy from the persisted fridge excursion count and writes a vaccination only when the roll is below efficacy | source-verified | `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (lines 620-648); `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` |
-| `husbandry_task deworm` records a `deworm` care task and health credit but no `recordTreatment` call | source-verified (defect) | `animal-care.ts` (lines 91-96 `CARE_TASK_SPECS.deworm`, husbandry invoke); the only `recordTreatment` calls are parasites, herd work, health programme, nutrition, routine husbandry and dairy mastitis |
-| `manage_livestock drench` records a 48-tick withdrawal; herd-work drench records 56 ticks | source-verified | `src/farmbench/tools/livestock/registry-livestock-parasites.ts` (line 155); `src/farmbench/engine/herd-work.ts` (line 540) |
-| `fec_test`, `drench`, `fly_control`, `housing_check`, `programme_status` dispatch through `manage_livestock` but are absent from the advertised enum and tool description | source-verified | `registry-livestock-parasites.ts#handleParasiteActions` called from `registry-livestock-husbandry.ts` (line 94); `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts`, line 3597) |
-| `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status` are registered, herd-gated, and publish due work/coverage | source-verified | `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` |
-| Layers/broilers cannot breed by gestation; `breed` returns a validation reason naming the hatchery | source-verified | `registry-livestock-husbandry.ts#breedLivestock` (lines 232-246); `breedingSpeciesForHerd` returns null for layer/broiler |
-| The shared sale gate covers clinical sickness, arrival standstill, quarantine, material-vector episodes, control zones, withdrawal, deadstock, certificate and broiler maturity | source-verified | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Every outlet traced (live sell, cull, auction, process, processor delivery, product sale) calls the gate or the shared lot gate | source-verified | `registry-livestock.ts#sellLivestock`; `animal-care.ts#cull_livestock`/`process_livestock`; `registry-livestock-depth.ts` auction; `markets.ts#send_to_processing`/`sell_product` |
+| Exposed | yes — `manage_livestock` (treat/call_vet/report_disease/standstill_status/movement), `husbandry_task` (vaccinate/deworm), `schedule_health_programme`, `run_herd_diagnostic`, `quarantine_herd` | `MANAGE_LIVESTOCK_ACTIONS` `registry-livestock.ts:3660`; `herd-health.ts:24,54` |
+| Reachable | yes — all are `M/A/E` and only need a herd except the two health-programme tools | registry predicates |
+| Executed | yes — `treat` posts a withdrawal + `treatments[]`, `report_disease` sets quarantine/standstill, `vaccinate` calls `vaccinateHerd` | `registry-livestock.ts`, `engine/livestock-disease.ts` |
+| Effective | yes — `livestockSaleGate` and `lotFoodSafetyBlock` read persisted treatment/quarantine/standstill state at every outlet | `engine/livestock-sale-gate.ts` |
+| Observable & recoverable | yes — `standstill_status`, `get_herd_status` withdrawal/quarantine status; refusal carries `enablingTool` | `livestockSaleEnablingTool` (`livestock-sale-gate.ts:127`) |
+| Settled & durable | yes — withdrawal ticks count down; recovery clears the block | `withdrawalTicksRemaining` |
+| Repeatable | yes | — |
 
-## Trace
+## Traces
 
-| Route | Handler / engine mutation | Persisted state | Observation / ledger |
-|---|---|---|---|
-| `manage_livestock action=treat` | `treatLivestock` -> `assessTreatmentPrecision` -> `recordTreatment`; may clear mastitis at a curing dose; per-animal withdrawal stamps | `treatments`, `treatmentPrecision`, `individuals[].withdrawalUntil*` | Withdrawal readout in `get_herd_status`; sale gate blocks |
-| `manage_livestock action=call_vet` | `callVetLivestock`: posts fee, clears disease via script, moves standing | `treatments`, `disease`, `vetScripts`, standing | Ledger veterinary/cash |
-| `manage_livestock action=report_disease` | `reportDiseaseFollowup` -> `orderStandstill`; writes disease record, standstill days, control-zone miles for HPAI | `HerdState.disease` | `STANDSTILL_ORDER` notice; gate blocks |
-| `manage_livestock action=standstill_status` | `standstillStatus(herd)` read-only | none | Response only |
-| `manage_livestock action=movement` | `movementFollowup` -> `issueMovementCertificate`; appends a transfer movement with certificate id; evasion posts a fine and a violation | `movements`, `evasionMarker`, `extendedSystems.livestockEvasionFines` | Ledger fine; contacted herd may gain a disease record |
-| `husbandry_task task=vaccinate` | Cold-chain roll, `vaccinateHerd` on success, care record, crew-hour gate | `vaccinations`, `care` | Health credit; no cash beyond the 5,000c task cost |
-| `husbandry_task task=deworm` | `recordCareTask` only (1,500c, +1 health) | `care.recentTasks` | **No withdrawal** |
-| `manage_livestock action=fec_test/drench/fly_control/housing_check/programme_status` | `handleParasiteActions`: FEC records EPG and a plan; drench records a 48-tick treatment and resistance accumulator; fly control stamps a 90-day window; housing check stamps a date | `parasiteProgramme` | Drench withdrawal shows in the sale gate |
-| `schedule_health_programme` | `scheduleHealthProgramme` adds/reschedules a bounded task (max 12) | `healthProgramme.tasks` | Due alerts via `observe.ts` |
-| `run_herd_diagnostic` | `runHealthDiagnostic`: skill, due, cash gates; seeded noisy result; vaccinate route calls `vaccinateHerd`; mastitis/SCC writes a treatment | `healthProgramme` results, `treatments` | Ledger veterinary/cash; `get_herd_health_status` |
-| `manage_poultry action=set_eggs` (reproduction) | Hatchery path (see stage 3) | `poultryCycle.batches` | Hatch notices |
+### `manage_livestock` `treat` / `call_vet` / `report_disease` / `standstill_status`
 
-## Sale-outlet parity check
+| Field | Value |
+|---|---|
+| `treat` | schema `{action:'treat', herdId, product, doseMlPerHead?, route?, withdrawalTicks?}` — validation clamps caller-supplied withdrawal; writes `herd.treatments[]` with `withdrawalTicksRemaining`; ledger cost; clinical-sick cleared only via treatment; `CLINICAL_SICK` block cleared after a course |
+| `call_vet` | paid visit, advice/health improvement |
+| `report_disease` | `{pathogen, standstillDays, severity}` → `herd.quarantineUntilDay`/standstill radius, `diseaseControlZones`; poultry-specific HPAI with `POULTRY_HPAI_ANNUAL_RISK = 0.001` behind `poultryHpaiDrawEnabled` (`livestock-disease.ts:34-36`) gives the calibrated control-zone + depopulate response |
+| `standstill_status` | read of `arrivalStandstill`, `herdQuarantined`, `quarantineUntilDay`, standstill radius and control-zone membership |
+| Source symbols | `manageLivestock` dispatch (`registry-livestock.ts`), `vaccinateHerd`, `checkLivestockSaleAllowed`, `arrivalStandstill` (`livestock-husbandry.ts`) |
+| Evidence class | source-verified |
 
-| Outlet | Gate applied | Notes |
+### `husbandry_task` `vaccinate` / `deworm`
+
+| Field | Value |
+|---|---|
+| Handler | `husbandry_task` task enum (`animal-care.ts:377`); `vaccinate` calls `vaccinateHerd(herd, pathogen ?? 'respiratory', clock)` at `animal-care.ts:645`; cost 5000 c / 1 h (vaccinate), 1500 c / 0.5 h (deworm) from `CARE_TASK_SPECS` |
+| Effect | health delta +1, `careTasks` record; crew-hours capacity check at `:495-527` |
+| Observation | `herdDetailView` care coverage, `careTasks` |
+| Source symbol | `husbandry_task`, `CARE_TASK_SPECS`, `vaccinateHerd` |
+| Evidence class | source-verified |
+
+### `schedule_health_programme` / `run_herd_diagnostic`
+
+| Field | Value |
+|---|---|
+| Tools | `herd-health.ts:24` and `:54` (`M/A/E`) |
+| Catalogue | `HEALTH_TASKS` (vaccinate 2500 c / 365 d / skill 0.4, FEC 1200 / 90 d, SCC 800 / 30 d, lameness 900 / 30 d, pregnancy 1800 / 60 d); `MAX_HEALTH_TASKS_PER_HERD = 12`; vet-assistant certification gating; `coveragePct` |
+| Species filter | only SCC is dairy-gated (`herd-health-programme.ts:305`); a layer/broiler herd accepts the generic programme (vaccinate, lameness …) |
+| Effect | stores `herd.healthProgramme`, tasks become scheduled obligations the herd-work system checks; a missed task downgrades health |
+| Observation | `programme_status`-like coverage reported by `get_herd_status`; `herd-work.ts:240` names `run_herd_diagnostic` as enabling tool |
+| Source symbol | `scheduleHealthProgramme`, `runHerdDiagnostic` |
+| Evidence class | source-verified |
+
+### Species-only actions not on the poultry path
+
+`fec_test`, `drench`, `housing_check`, `programme_status` are not in
+`MANAGE_LIVESTOCK_ACTIONS` for the chicken farmer; `fly_control` is in the
+enum but is a general action. Nothing in the poultry path depends on them.
+
+### Breeding — the hatchery, not gestation
+
+- Layers and broilers reproduce only through `manage_poultry set_eggs` →
+  `advanceHatcheryNight` (21-day incubation, seeded `'hatchery'` RNG) →
+  `placeChicks` (`INCUBATION_DAYS=21`, `PULLET_REARING_DAYS=126`,
+  `BROILER_GROWOUT_DAYS=63`). No gestation/pregnancy path applies.
+- Economically the hatchery is dominated: an egg costs 120 c and hatches ~0.85
+  chicks (≈141 c/chick), then 126 days of rearing feed (0.11 kg × 38 c = 4.18
+  c/day ≈ 527 c) to point of lay ⇒ ≈ 668 c per layer, vs a bought point-of-lay
+  pullet at 350 c. For broilers the 63-day grow-out ends at 3.5 kg (see F-03).
+
+### Sale-gate parity (every outlet)
+
+`livestockSaleGate` (`engine/livestock-sale-gate.ts`, one function used by all
+outlets) evaluated in this order: `CLINICAL_SICK` → `WORKING_ANIMAL_NOT_SALEABLE`
+→ arrival standstill (`STANDSTILL_BLOCK`) → herd quarantine (`QUARANTINE_BLOCK`)
+→ `quarantineUntilDay` → material-vector episode → standstill radius →
+control zone → farm `diseaseControlZones` → avian control-zone unknown distance
+→ `saleGateForHerd` withdrawal → `DEADSTOCK_NOT_SALEABLE` →
+`CERTIFICATE_REQUIRED` → broiler maturity (`IMMATURE_BATCH`) → evasion fine.
+
+| Outlet | Gate applied | Source |
 |---|---|---|
-| `manage_livestock action=sell` | `liveHeadSaleGateBlock` -> `livestockSaleGate` + lot hold + apiary hold | Broiler maturity enforced |
-| `cull_livestock` | `liveHeadSaleGateBlock` | Same gate |
-| `manage_livestock action=auction` | `livestockSaleGate(allowImmatureLiveSale: true)` + lot hold | Maturity intentionally bypassed |
-| `process_livestock` | `livestockSaleGate` | No lot food-safety check (output is a new lot) |
-| `send_to_processing` | `livestockSaleGate` | Processor acceptance/welfare/slots on top |
-| `sell_product` (eggs, spent-hens, meat-chicken) | `livestockProductGateBlock` -> gate per lineage herd; lot withdrawal; residue; product-specific milk/honey/egg gates | Egg contamination refused by `lotFoodSafetyBlock` |
+| `sell_product` (eggs, spent-hens, meat-chicken lots) | `livestockProductGateBlock` loops the product's lineage herds through `livestockSaleGate`, plus `lotFoodSafetyBlock` (`LOT_QUARANTINED`, `FEED_SAFETY_HOLD`) and `lotSettlementGuard` | `registry-livestock-sales.ts` |
+| `send_to_processing` (carcass delivery) | delivery acceptance (`welfare ≥ 50`) and the sale gate via `livestockSaleGate` | `markets.ts:1870+` |
+| `process_livestock` | `livestockSaleGate` (maturity for broiler; quarantine/withdrawal/certificate) | `animal-care.ts:1340-1620` |
+| live `manage_livestock` `sell` / auction | `cullQuoteForHerd` + `livestockSaleGate`; state-derived cull class, caller premium rejected | `registry-livestock.ts:2770+` |
+| `cull_livestock` | `livestockSaleGate` | `animal-care.ts:1000+` |
 
-Recovery codes are specific and non-destructive: `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_ACTIVE`/`WITHDRAWAL_BLOCKED`, `CERTIFICATE_REQUIRED`, `IMMATURE_BATCH`, `CLINICAL_SICK`, `DEADSTOCK_NOT_SALEABLE`, each paired with an enabling tool by `livestockSaleEnablingTool`.
-
-## Findings touching this stage
-
-- **CHK-10 (Medium)** - `husbandry_task deworm` bypasses withdrawal.
-- **CHK-14 (Low)** - parasite actions are unadvertised and the advertised enum is dead.
-- **CHK-05 (High, evidence)** - no fixed-seed poultry health/breeding margin was run.
+**F-06 (Medium):** `buyLivestock` appends a purchase movement with no
+`certificateId`; `certificateForHerd` returns `null` until a movement
+certificate is issued (`CERTIFICATE_REQUIRED`, enabling tool
+`manage_livestock action=movement`). So after buying a flock the agent cannot
+sell eggs, processing, or live animals until it issues a movement — an
+undisclosed extra step (the prompt's setup list does not mention it). It is
+recoverable (the refusal names the enabling tool), hence Medium.

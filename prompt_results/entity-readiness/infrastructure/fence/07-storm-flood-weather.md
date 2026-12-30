@@ -1,33 +1,62 @@
-# Stage 7 — Storm, flood and weather damage
+# 7. Storm, flood and weather damage
 
-**Stage verdict: Fully functional**
+## Scope
 
-**Entity:** one `fence`. **Seed / ruleset / opening / horizon:** `fence-audit-140` / `standard` / `standard` / 365 days. All rows **source-verified**; damage caps are **committed-artifact** constants.
+Verify `applyStructureWeatherDamage` caps storm damage at
+`MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` and flood exposure at
+`MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` for `STRUCTURE_DAMAGE_EVENT_IDS`, and that
+a damaged fence feeds the same condition and service gates rather than a
+parallel book.
 
-## Complete trace
+## Verdict
 
-| Item | Record |
-|---|---|
-| Public tool / action | `protect_flood_assets` (`operations`, order 60) admits infrastructure asset ids (including a fence) and echoes `protectedInfrastructureAssetIds` (`infrastructure.ts:867–950`). Damage itself is event/Night-driven, not a direct tool call. |
-| Registration / availability predicate | `protect_flood_assets` requires a live/forecast flood or `payForSandbags: true`; validates ids against structures, machines and infrastructure assets (`:877–891`). |
-| Handler | `events.ts:1177–1202` collects all infrastructure asset ids as `exposedInfrastructureAssetIds` and calls `applyStructureWeatherDamage` for every triggered event whose id is in `STORM_DAMAGE_EVENT_IDS` or `STRUCTURE_DAMAGE_EVENT_IDS`; `events.ts:1203–1223` calls `applyFloodAssetExposure` on a flood night with an open flood incident. |
-| Engine mutation | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1307–1447`): severity clamped to `[0,1]`; `damagePct = round(min(MAX_STORM_STRUCTURE_DAMAGE_PCT = 40, severity×40))`; lowers each targeted asset's `conditionPct`, accumulates `stormDamagePct`, stamps `lastStormDamageEventId`, and calls `failedAssetStamp` when condition ≤20. `applyFloodAssetExposure` (`:1742–1950`): `damagePct = round(min(MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15, severity×15))`, plus up to `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10` from persisted drainage runoff, one charge per event id, and `failedAssetStamp` on crossing the threshold. |
-| Scheduler / Night caller | `events` system (slot 3 of `CANONICAL_SYSTEM_ORDER`), with the Night-only flood branch in the `events` wrapper (`events.ts#run`, `:1230–1249`). |
-| Persisted state / invariants | `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `floodProtected*`; bounded by `assertInfrastructureState`. |
-| Observation / alert | `STRUCTURE_STORM_DAMAGE` notice (`:1428–1441`) names structure and asset counts, write-down and enabling tools `repair_structure`/`repair_infrastructure_asset`; `FLOOD_ASSET_DAMAGE` notice (`:1931–1945`). `get_structure_status`/`get_infrastructure_status` expose condition and damage. |
-| Ledger / NAV settlement | Condition loss flows once into `scoring.ts#infrastructureAssetNavValueCents`; flood protection sandbagging posts 25,000c once via `SANDBAGGING_COST_CENTS`. |
-| Exact source symbols | `STRUCTURE_DAMAGE_EVENT_IDS` (`:114`), `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (`:123`), `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (`:126`), `applyStructureWeatherDamage` (`:1307`), `applyFloodAssetExposure` (`:1742`), `failedAssetStamp` (`:1286`), `events.ts:1189/1217`. |
+**Partially functional.** A storm lowers the fence's persisted `conditionPct`
+(40-point cap), accumulates `stormDamagePct`, stamps `lastStormDamageEventId`
+so one event charges once, and promotes the asset to `failed` once condition
+≤ 20 — the same `conditionPct`/`failed` fields the inspection, theft and pasture
+gates read. Flood exposure charges `unprotected` assets on an overdue flood
+night and is cleared by `protect_flood_assets`. Two scope defects: the storm
+pass hands *every* infrastructure asset to `applyStructureWeatherDamage`
+(`assetIds` = all assets), so a fire/hail/blizzard hits every fence regardless
+of field or location; and the flood cap is 15 + up to 10 runoff bonus = 25 for
+an asset tied to a field with persisted runoff stamps, not the published 15
+(FENCE-10).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source |
+| Gate | Result | Evidence class | Source |
 |---|---|---|---|
-| Exposed | PASS — protection tool admits fence ids; damage notices registered | source-verified | `infrastructure.ts:845`, `observe-alerts.ts` code map |
-| Reachable | PASS — event ids wired into the `events` system and flood branch | source-verified | `events.ts:1182–1222` |
-| Executed | PASS — severity→damage arithmetic and per-event idempotency | source-verified | `infrastructure-assets.ts:1325–1412`, `:1753–1901` |
-| Effective | PASS — a damaged fence feeds the same `failed`/condition gates as an inspection failure; no parallel book | source-verified | `failedAssetStamp` (`:1286`), `applyInfrastructureServiceDerates` |
-| Observable / recoverable | PASS — notice names ids/write-down and enabling tool; repair restores condition | source-verified | `infrastructure-assets.ts:1438` |
-| Settled / durable | PASS — one write-down via condition, event stamps survive ticks | source-verified | `scoring.ts:788` |
-| Repeatable / economical | PASS technically — one charge per event id; no double post | source-verified | `lastStormDamageEventId`/`lastFloodDamageEventId` guards |
+| Event ids | pass | source-verified | `STRUCTURE_DAMAGE_EVENT_IDS = ['fire','hail','derecho','blizzard','winter_storm']` (`infrastructure-assets.ts` 121–129); `events.ts` also accepts `STORM_DAMAGE_EVENT_IDS` (wind + outages, `events.ts` 429–433) |
+| Storm cap | pass | source-verified | `damagePct = round(min(MAX_STORM_STRUCTURE_DAMAGE_PCT, severity × 40))` (`infrastructure-assets.ts` 1510–1516) |
+| Per-event once | pass | source-verified | `lastStormDamageEventId === eventId` skips re-damage; `accumulatedStormDamagePct` keeps the running stamp |
+| Failure promotion | pass | source-verified | `failedAssetStamp` sets `failed`/`failedYearIndex`/`failedDay` at `conditionPct ≤ 20` |
+| Fence is targeted | **over-broad** | source-verified | `events.ts` 1178–1195 builds `exposedInfrastructureAssetIds` from every asset and passes it as `assetIds`; a fire in the barn damages every fence (FENCE-10) |
+| Flood cap | **exceeds 15** | source-verified | `applyFloodAssetExposure` `exposurePctFor` caps at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT` = 25 (`infrastructure-assets.ts` 1945–1950, 3053–3069) (FENCE-10) |
+| Flood protection | pass | source-verified | `protect_flood_assets` accepts infrastructure asset ids and echoes `protectedInfrastructureAssetIds` (`registry/infrastructure.ts` 925–1034; `protectAssetsFromFlood` 1865–1938) |
+| Same gates | pass | source-verified | `applyStructureWeatherDamage` and `applyFloodAssetExposure` mutate the same `conditionPct`/`failed` fields and call `applyInfrastructureServiceDerates`; no parallel ledger |
+| Service derate consumed | partial | source-verified | persisted `field.infrastructureServiceFactor` has no reader (FENCE-07); the live consumers are `theftExposureFactor` and `failedInfrastructureKinds` |
+| NAV | pass | source-verified | `infrastructureAssetNavValueCents` condition-prices the damaged asset; no second pricing path |
 
-**Finding links:** none.
+## Complete trace
+
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | passive (events tick); `protect_flood_assets` (`operations`, M/A/E, order 60); `get_infrastructure_status` reads the result | source-verified |
+| Exact schema | protect: `{ assetId: string (comma-separated), payForSandbags: boolean }`; flood protection stamps `floodProtected`, `floodProtectedThroughDay`, `floodProtectedYearIndex` | source-verified |
+| Availability predicate | events tick every phase; protect requires an active/forecast flood or `payForSandbags: true` (25,000c `SANDBAGGING_COST_CENTS`) | source-verified |
+| Dispatcher | `protect_flood_assets` -> handler validates every id against machines/structures/infrastructure assets before stamping | source-verified |
+| Handler | `registry/infrastructure.ts` 925–1034 | source-verified |
+| Engine mutation | `applyStructureWeatherDamage` (1495–1641) on storm events; `applyFloodAssetExposure` (1940–2168) on a Night with an open flood incident; `protectAssetsFromFlood` (1865–1938) | source-verified |
+| Scheduler/Night caller | `events.ts` system (`runTick` slot `events`) calls the two damage functions; flood exposure only when `clock.phase === 'night'` and an open `flood` incident exists (`events.ts` 1210–1226) | source-verified |
+| Persisted state & invariants | `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `failed`, `floodProtected*`; `assertInfrastructureState` bounds condition and failure-date pairing | source-verified |
+| Observation/alert | `STRUCTURE_STORM_DAMAGE` notice (`enablingTool` maps to `repair_structure`), `FLOOD_ASSET_DAMAGE` notice (`protect_flood_assets`); `assetWatch` publishes `floodExposed`, `stormDamagePct`, `repairCostCents` | source-verified |
+| Ledger/NAV settlement | no cash on damage; NAV drops once via condition × basis and the `failed` write-down; protection costs 25,000c when paid outside a flood window | source-verified |
+| Exact source symbols | `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `protectAssetsFromFlood`, `STRUCTURE_DAMAGE_EVENT_IDS`, `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT` | source-verified |
+
+## Notes
+
+- `STRUCTURE_STORM_DAMAGE`'s message names both `repair_structure` and
+  `repair_infrastructure_asset`, but the notice-to-tool map resolves the code to
+  `repair_structure` only. See FENCE-12.
+- Hail applies a per-field swath multiplier only when the asset has a `fieldId`;
+  an unscoped fence takes the full severity.

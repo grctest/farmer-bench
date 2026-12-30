@@ -1,50 +1,80 @@
 # Stage 1 — Orientation
 
-Question: does `get_safety_status` expose certifications, coverage, incidents and the enabling tools?
+**Question (prompt §3.1):** Does `get_safety_status` expose certifications, coverage,
+incidents and the enabling tools?
 
-## What works
+## What the tool is
 
-- **source-verified** `get_safety_status` (`src/farmbench/tools/registry/observe.ts:1446`, order 56)
-  now publishes `requiredCertifications` from `SAFETY_CERTIFICATIONS`, per-worker held
-  certifications (`workers`, lines 1481–1487), the PPE lines/stock/factor (`ppeStock`, `ppe`),
-  `heatFactor` from regime-aware `weatherForRunDay` (lines 1462–1475), per-worker
-  `strainExposure` from `workerStrainExposure`, the incident count as `hazards`, and the last five
-  safety/regulatory notices. This is the prompt's "status PPE factor" remediation claim, verified.
-- **source-verified** `get_worker_exposure` (`src/farmbench/tools/registry/labor.ts:2085`) returns
-  PPE allocation, heat factor, strain rate, incidents, reserve-adjusted crew capacity (including
-  `workWindowLabourStatus`) and a performance report for a named worker.
-- **source-verified** the readouts have actions behind them: `buy_ppe`
-  (`src/farmbench/tools/registry/compliance.ts:961`), `train_worker` /
-  `manage_workforce action=certify` (`src/farmbench/tools/registry/labor-training.ts:26`,
-  `src/farmbench/tools/registry/workforce.ts:262`), `rest_worker`
-  (`src/farmbench/tools/registry/labor.ts:817`), and
-  `schedule_safety_inspection` / `complete_safety_inspection`
-  (`src/farmbench/tools/registry/labor.ts:2136`, `:2217`).
-- **source-verified** lat.md `environmental-systems#Worker safety` documents the same safety
-  surface, and `compliance-trade#Employment compliance and PPE` documents `buy_ppe` and
-  `ppeHazardFactor`.
+- `get_safety_status` (order 56, domain `observe`, phase `*`, read-only) is
+  registered in [observe.ts:1548](../../../src/farmbench/tools/registry/observe.ts#L1548).
+- It reads `state.safety.incidents` (published as `hazards`), `ppeStatus(state)`
+  batch from [labour-compliance.ts:185](../../../src/farmbench/engine/labour-compliance.ts#L185),
+  the regime-aware daily temperature via `weatherForRunDay`,
+  `heatInjuryFactor` from [safety-system.ts:73](../../../src/farmbench/engine/safety-system.ts#L73),
+  and per-worker `workerStrainExposure` from
+  [safety-system.ts:42](../../../src/farmbench/engine/safety-system.ts#L42).
+- Docs: [environmental-systems.md](../../../lat.md/environmental-systems.md#worker-safety)
+  ("`get_safety_status` exposes required certifications, worker coverage, incident
+  count, and recent safety and regulatory notices") and
+  [compliance-trade.md](../../../lat.md/compliance-trade.md#employment-compliance-and-ppe).
 
-## Gaps
+## What works (runtime-probed, seed "1")
 
-- **source-verified** `hazards` is only `state.safety?.incidents ?? 0` (`observe.ts:1472`). The
-  only writers of that counter are `recordSafetyIncident` call sites in
-  `src/farmbench/engine/infrastructure-assets.ts` (storage explosion, bale-fire spread); the Night
-  heat/strain injury path never writes it (see [05-outcome.md](05-outcome.md)).
-- **source-verified** `recentNotices` filters only `SAFETY_INCIDENT`, `ROAD_RESTRICTED`,
-  `LABEL_VIOLATION` and `REGULATORY_BLOCK` (`observe.ts:1488–1496`), so `WORKER_INJURY`,
-  `WORKER_COMP_CLAIM`, `WORKER_ILLNESS` and `PPE_REQUIRED` are absent from the safety surface.
-- **source-verified** the only `enablingTool` is `buy_ppe` (`observe.ts:1479`). Required and held
-  certifications are listed, but there is no per-worker *missing* list pointing at
-  `train_worker` / `manage_workforce certify`; "coverage" is implied, not computed.
-- **source-verified** `get_worker_exposure` resolves temperature from raw
-  `dailyWeather(seed, state.clock.day)` (`labor.ts:2099`), not `weatherForStateRead` (carried F1).
+Probe: `probes/probe-orientation-heat.seed1.ts` → `.out`, `stage1`.
 
-## Fix
+| Field | Empty farm | After `hire_worker W-1` | After `buy_ppe gloves ×1` |
+|---|---|---|---|
+| `hazards` | 0 | 0 | 0 |
+| `ppeStock` | 0 | 0 | 1 |
+| `ppe.factor` | 1 | 1 | 0.8 |
+| `heatFactor` | 1 | 1 | 1 |
+| `requiredCertifications` | 4 certs | 4 certs | 4 certs |
+| `workers` | `[]` | `[{id:'W-1',role:'operator',certifications:[]}]` | same |
+| `strainExposure` | `[]` | `strainRate 0.00016` | `strainRate 0.000128` |
+| `enablingTool` | `buy_ppe` | `buy_ppe` | `buy_ppe` |
+| `recentNotices` | `[]` | `[]` | `[]` |
 
-- `src/farmbench/tools/registry/observe.ts#get_safety_status`: publish bounded incident rows
-  `{day, yearIndex, category, detail, kind}` from a shared incident record (see H1), add
-  `WORKER_INJURY` / `WORKER_COMP_CLAIM` / `WORKER_ILLNESS` to the notice filter, and add
-  `missingCertifications` per worker with `enablingTool: 'train_worker'` (exam path
-  `manage_workforce action=certify`).
-- `src/farmbench/tools/registry/labor.ts#get_worker_exposure`: resolve temperature through
-  `weatherForStateRead` with `state.climate` and `state.clock.yearIndex`.
+- Certifications and coverage are exposed (the four published certs plus each
+  employed worker's earned subset), PPE allocation and hazard factor update from
+  real state, and strain exposure reacts to bought PPE.
+- `get_worker_exposure` also exposes `incidents` and worker `exposure` plus capacity
+  (`capacity.ownerHours`), which is the useful companion read for the agent.
+
+## What is missing or misleading for an agent
+
+1. **No coverage summary.** The tool lists workers with their certs but publishes no
+   count (e.g. "1 of 2 certified for `equipment_training`"); the agent must derive
+   it. The prompt asks for coverage explicitly.
+2. **Incident count key is `hazards`, not `incidents`.** `get_worker_exposure`
+   publishes `incidents` for the same state field; two names for one counter makes
+   orientation error-prone.
+3. **`enablingTool` is a single string** (`'buy_ppe'`). It never points at
+   `manage_workforce` (certify), `schedule_safety_inspection`,
+   `get_worker_exposure`, or `hire_worker`, so the tool cannot navigate the agent
+   from a missing certification.
+4. **Worker-injury notices are filtered out.** `recentNotices` keeps only
+   `SAFETY_INCIDENT`, `ROAD_RESTRICTED`, `LABEL_VIOLATION`, `REGULATORY_BLOCK`
+   ([observe.ts:1590](../../../src/farmbench/tools/registry/observe.ts#L1590)).
+   `WORKER_INJURY` and `WORKER_COMP_CLAIM` never appear, and the Night injury roll
+   never bumps `hazards` (see [04-assignment-gate.md](04-assignment-gate.md)).
+5. **`strainExposure` uses scheduled `shiftHours`, not hours actually worked**
+   ([safety-system.ts:61](../../../src/farmbench/engine/safety-system.ts#L61)).
+   A worker who did zero hours still reports a full-shift strain rate.
+
+## Fixes
+
+- Add `incidents` (alias of `hazards`), `certificationCoverage` (per required cert:
+  certified/employed), and `enablingTools: { ppe: 'buy_ppe', certify:
+  'manage_workforce', inspection: 'schedule_safety_inspection', exposure:
+  'get_worker_exposure' }` to the `get_safety_status` payload in
+  `tools/registry/observe.ts#observeToolEntries` (order 56).
+- Include `WORKER_INJURY` and `WORKER_COMP_CLAIM` in the `recentNotices` filter.
+- Have `workerStrainExposure` take an optional `hoursWorked` (default
+  `shiftHours`) so `get_safety_status` can pass the day's booked hours.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Probe: `probes/probe-orientation-heat.seed1.ts` (exit 0)
+- Outcome: works; orientation gaps listed above (Low/Medium findings F1, F6, F7)
+

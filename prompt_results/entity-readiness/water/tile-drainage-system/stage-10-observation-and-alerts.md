@@ -1,35 +1,26 @@
-# Stage 10 — Observation and alerts — tile drainage system
+# Stage 10 — Observation and alerts
 
-**Verdict: Partially functional.** `get_water_status`, `fieldWaterBudgetView`, `irrigationWindowAdvice`, `buildObservation` and burst-pipe code sentences disclose rights/remaining litres/drought cut/window advice and the next enabling tool. One material friction: the winterisation alert fires on **every** field past day 280 with no `hasIrrigationSystem` gate, so dryland fields get a misleading "irrigation is not winterised" high-severity alert pointing at a tool that will refuse them (TD-02). Evidence class: **source-verified**.
+**Stage verdict: Partially functional (source-verified).** Most water/drainage
+state is disclosed; winterisation `dueCount` leaks dryland fields.
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema:** `get_water_status` (`water.ts#waterToolEntries`, order 103, phase `'*'`, optional `plannedMm`/`plannedAcres`); `get_field_status` (`observability.ts`, order 1.5) with `fieldWaterBudget`; `get_drainage_status` (stage 1); `manage_water_ops action:status`.
-- **Registration & availability predicate:** all phase `'*'` reads; single entries.
-- **Handler:** `water.ts:123-219` publishes rights, wells, use, drought severity, source availability/reliable flow/cost, `recommendedSourceId` or a `recommendationBlocked` with `enablingTool: buy_water_right`; `observability.ts:635` attaches `fieldWaterBudgetView` (rightsMl, usedMl, remainingMl, capacity, drought cut, `irrigationWindowAdvice`, winterisation, priority advisory).
-- **Engine mutation:** none (all read-only).
-- **Scheduler/Night caller:** `buildObservation` rebuilds per round; alerts in `observe-alerts.ts`, burst/blowout notices from Night agronomy/water-ops.
-- **Persisted state & invariants:** projects `state.water`, `field.soil`, `field.drainage`, weather/forecast seams; advisory slices labelled `settlementInput: false` (`observe.ts#ADVISORY_PROJECTION_BASIS`).
-- **Observation/alert:** `observation.fields[].waterBudget.remainingLitres`, `irrigationWindowAdvice`, `droughtSeverity`; `WATER_REJECTION_SENTENCES`; `PIPE_BURST_ACTIVE` → "repair it before watering" with `enablingTool: repair_burst_pipe` (`observe-alerts.ts:3314-3335`); `winterisation:${fieldId}` alert at `observe-alerts.ts:1285-1292` with `enablingTool: winterise_irrigation`.
-- **Ledger/NAV settlement:** none at this stage.
-- **Exact source symbols:** `water.ts#get_water_status`, `catalog/water.ts#selectWaterSource#waterSourceDroughtAvailability`, `water-rights.ts#irrigationWindowAdvice#fieldWaterBudgetView#winterisationStatus`, `observe.ts#buildObservation#ADVISORY_PROJECTION_BASIS`, `observe-alerts.ts:1275-1293#WATER_REJECTION_SENTENCES:3313`, `tools/registry/observability.ts#get_field_status`.
+| Readout | What it discloses | Evidence |
+|---|---|---|
+| `get_water_status` (order 103, phase `*`) | rights and remaining litres, well capacity, drought-adjusted capacity, per-field window advice, winterisation, burst state/deadline, projected energy cost, source recommendations | `tools/registry/water.ts:118-310` |
+| `get_drainage_status` (order 60.01, `*`) | per-field tile installed/blowout/condition, effective mm/day, service factor, outlet state/retention, waterway condition, storm blowout probability, enabling tool | `infrastructure.ts:1039-1148` |
+| `get_drainage_risk` (order 1.91, `*`) | WFPS, pond depth, slope, tile state, blowout probability (age-aware base), waterway sediment loss | `observability.ts:2607-2695` |
+| `get_field_status` | full persisted `drainage` copy, `fieldWaterBudget`, WFPS, trafficability reason, `tileInstallPreview` | `observability.ts:674-675`, `observe-views.ts:5634-5685` |
+| `buildObservation` | per-field `drainageRetention`, `effectiveDrainageMmPerDay`, `tileCapacityMmPerDay`, plus `FieldWaterServiceObservation` (annual limit, used/remaining ML, drought cut, tariff, curtailment, `nextRejectionCode`, enabling tool) | `observe.ts:6110-6125`, `observe.ts:1295-1340` |
+| Alerts | `TILE_BLOWOUT` notice + alert with `repair_tile`; WFPS waterlogging alert; winterisation alert gated by `hasIrrigationSystem`; `DRAINAGE_NIGHT`, `DRAINAGE_MAINTENANCE`, `YARD_RUNOFF_TO_DITCH` notices | `observe-alerts.ts:1470-1530`, `agronomy-field-weather.ts:322-340` |
+| Winterisation | `winterisationStatus` status + due day; `fieldWaterBudgetView` includes it; burst alerts exist | `water-rights.ts:1062-1113, 2158-2170` |
 
-## Evidence matrix
+## Findings
 
-| Gate | Status | Source evidence | Evidence class |
-|---|---|---|---|
-| Exposed | Pass | Multiple read tools, phase `'*'` | source-verified |
-| Reachable | Pass | No prerequisites; visible in any phase | source-verified |
-| Executed | Pass | `buildObservation` / handlers project persisted state | source-verified |
-| Effective | Pass | Rights limit, remaining litres, drought cut, window advice, due winterisation and next tools are disclosed; hidden scarcity is not withheld | source-verified |
-| Observable and recoverable | **Partial** | TD-02: dryland fields receive the winterisation alert and enabling tool they cannot use | source-verified |
-| Settled and durable | Pass | Read-only; no postings | source-verified |
-| Repeatable and economical | Pass | Deterministic projections; advisory labels prevent observations from entering settlement | source-verified |
-
-## Findings at this stage
-
-- TD-02 (Medium) — `observe-alerts.ts#fieldDecisionProjection` winterisation block at lines 1275-1293 has no `hasIrrigationSystem` gate.
-
-## Resolved since prior audit
-
-- None specific to observation; the winterisation/burst code sentences and `frostGuardActiveOn` reader are current source behavior (source-verified).
+- **F-07 (Low)** — `fieldDecisionProjection` (`observe-views.ts:4230-4244`)
+  computes `winterisation.dueCount` by filtering on
+  `winterisationStatus(...).overdue` only, without the `hasIrrigationSystem`
+  guard used by the alert (`observe-alerts.ts:1512-1524`), so every dryland
+  field is counted as due after day 280.
+- **F-06 (Low)** — `get_drainage_status.blowoutProbability` omits tile age
+  while the nightly roll and `get_drainage_risk` include it.

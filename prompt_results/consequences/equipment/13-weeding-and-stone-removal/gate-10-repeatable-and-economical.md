@@ -1,54 +1,53 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Whether a second season reaches a terminal state without harness faults and
-whether guard paths fail safely, with support cost separate from economic
-viability.
+**Result:** Not verified at runtime (source path present).
+**Evidence class:** `source-verified` (no runtime probe; no 730-day or `realism_v1` execution).
 
-| Trace field | Evidence |
+## Gate contract fields
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `start_work_order`/`activate_work_order`/`sell_machine`/`buy_machine`/`lease_machine` across two seasons; `get_nav_breakdown`. |
-| Registration/availability predicate | Persistent machinery domain; implements persist in `machinery.machines`. |
-| Handler | `scheduler.ts`; `machinery.ts#machineryToolEntries`; `machinery-auction.ts#auctionToolEntries`. |
-| Engine mutation | No year-boundary reset of implements, seedbank, stone, compaction, debt or history; wear and cold exposure continue; auction quotes age. |
-| Scheduler/Night caller | Same canonical system set every phase/year (`tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`). |
-| Persisted state | Machinery records, field state, ledger, obligations, history. |
-| Observation/alert | Year-stamped notices; machinery status; NAV breakdown. |
-| Recovery action | Buy/lease/repair/sell paths remain; `repossessExpiredLeases` removes expired leases. |
-| Buyer/disposal gate | `sell_machine`/auction refuse leased, liened and in-use units; `auctionSettlement` nets 3% commission + 15,000c transport; a failed reserve leaves cash untouched. |
-| Ledger/NAV settlement | `scoreFarmRun` returns both holding and forced bases; no second-season run was executed. |
-| Exact source symbol | `src/farmbench/engine/machinery.ts#auctionSettlement`; `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`. |
-| Evidence class | source-verified |
+| Public tool / action | `advance_one_day`, `end_day`, `end_phase`; full second-season loop via `start_work_order` / `activate_work_order` / `harvest_field` |
+| Availability predicate | always; year rollover handled by `clock` system |
+| Handler | `runTick` (`tick.ts`), `CANONICAL_SYSTEM_ORDER` (16 systems) |
+| Engine mutation | all persisted field/machine scalars advance; no harness branch |
+| Scheduler / Night caller | `clock` then `climate`, `events`, `scheduler`, `agronomy`, …, `machinery`, …, `scoring`, `observation` |
+| Persisted state | same as gate 5 |
+| Observation / alert | alerts are rebuilt from state each round, so a second season replays the same generation path |
+| Recovery action | same as gate 7 |
+| Buyer / disposal gate | same as gate 8 |
+| Ledger / NAV | `postLedgerEntry`, `computeNav` |
+| Exact source symbols | `tick.ts#CANONICAL_SYSTEM_ORDER` (27), `#runTick`, `machinery-system.ts#createMachinerySystem` (266) |
+| Evidence class | `source-verified` |
 
-**Verdict: PARTIAL / NOT VERIFIABLE at runtime.**
+## Determinism argument (source-only)
 
-Technical repeatability (source-derived):
+- Seed-derived draws for stone damage use `uniform(seed, 'stones.damage', day, coordinate(year,'harvest','field',fieldId))`; machine ignition/fire/spill draws use the `machinery` stream keyed by `(year, phase, machineId, ticks)`; `initialStoneLoadForTexture` takes a seeded `draw01` from `uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0)`.
+- `seed` is forwarded via `systemSeed(context)` in the tick pass, so a rerun with the same seed reproduces the same round sequence.
+- `weedSeedbank`/`stoneLoad` clamps are idempotent (a value already at the bound stays at the bound).
 
-- No code path resets implements, seedbank, stone, compaction, wear or debt at
-  the year boundary; `CANONICAL_SYSTEM_ORDER` is the same set every year, and
-  `assertSameSystemSet` would throw on a divergent set rather than silently
-  degrade.
-- Guard paths fail safely: missing catalog -> neutral legacy verdict;
-  unowned implement -> `UNKNOWN_MACHINE`/`IMPLEMENT_INCOMPATIBLE`; leased ->
-  `LEASED_MACHINE`; in-use -> `MACHINE_IN_USE`; liened ->
-  `SALE_REQUIRES_LIEN_RELEASE`; grounded -> `MACHINE_OUT_OF_SERVICE`.
-- Not verifiable: a 730-day or second-season run was not executed, so terminal
-  state and harness-fault absence are not measured.
+## Guard paths
 
-Economics (source-derived, per acre unless noted):
+| Guard | Failure mode | Safe? |
+|---|---|---|
+| `weedToolDecision` on `stage === 'large'` | returns `allowed: false` and `WEED_TOO_LARGE_FOR_MECHANICAL` | yes — no silent efficacy |
+| activation `WEED_PRESSURE_BELOW_THRESHOLD` | clean field | yes — refuses to charge for a no-op |
+| activation `BELOW_STONE_CEILING` | no stone to remove | yes |
+| `machineCapabilityVerdict` | no tractor / wrong hp / grounded | yes — fails closed |
+| `calibrationOverdue` | never-calibrated implement | yes for till; not reachable for the three implements (F-02) |
+| `implementFoulingPct` | no cleanout baseline → returns 0 | yes — never refuses a fresh implement |
 
-- Weed ladder: weeder 800c + 0.4 h/ac, hoe 1,400c + 0.6 h/ac, herbicide
-  2,800c + 0.1 h/ac. Mechanical weeding is the cheaper cash route, but it needs
-  400,000-900,000c of implement plus a 75 hp tractor.
-- Stone picker: 1,500,000c new, 787,500c used, 33,750c/month lease. Because
-  `stone_pick` is not implement-gated (F-13-04), the current engine lets the
-  agent skip that capital entirely, which makes the intended economics
-  unenforceable.
-- Repair quote is on the current resale basis; `repairNetNavCents` is normally
-  negative, so repair is a cost, not a NAV pump.
-- Automatic winter lay-up costs 8,500c per machine per protected winter.
-- No custom-hire service exists for weed or stone removal, so chemical
-  treatment is the only priced alternative.
+## Repeat / economy considerations
 
-Economic viability of a second season is therefore not established; support
-(implement acquisition, repair, lay-up, treatment) is priced separately from
-whether the enterprise profits.
+- **Second-season loop** — after rollover the field retains `stoneLoad`, `weedSeedbank`, `compaction`, `fieldHistory`; a fresh order for the following crop sees the previous season's seedbank and the `managementQuality` penalty with no manual reset needed.
+- **Cost separation from economics** — the support paths (alerts, observation, invariants) add no cash effects; every cent comes from `postLedgerEntry` in the operation/repair paths.
+- **Not executed** — no 365/730-day run, no seed 2/3 repeat and no `realism_v1` spatial run was performed; the spatial `weedSeedbank01` layer (`spatial/grid-tick.ts:970`) is source-read only and currently carries no cross-cell weed dispersal kernel, so zone/grid spread narrows rather than widens the claim.
+
+## Harness-fault watch
+
+- No `HARNESS_ERROR` path appears in the weeding/stone code; every rejection is a classified domain code (`BELOW_STONE_CEILING`, `HOE_NON_ROW_CROP`, `ROW_SPACING_MISMATCH`, `CANOPY_CLOSED`, `WEED_PRESSURE_BELOW_THRESHOLD`, `WEED_TOO_LARGE_FOR_MECHANICAL`, `IMPLEMENT_FOULED`, `CALIBRATION_NOT_APPLICABLE`, `CLEANING_NOT_APPLICABLE`). These are all registered codes in `tools/tool-codes.ts`.
+- `effects.ts#applyEffects` asserts invariants after each batch; a violation throws as a harness error rather than silently corrupting state.
+
+## Result
+
+Source path supports a clean second season; runtime repeatability is **not verified** in this pass.

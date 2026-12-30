@@ -1,0 +1,207 @@
+{
+  "seed": "1",
+  "profiles": {
+    "baseline": {
+      "outcome": "completed",
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "bootCash": 10000000,
+      "emittedCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "phasesCompleted": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "transcriptCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "toolCallTranslations": [],
+      "batchResults": [
+        {
+          "name": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358"
+        },
+        {
+          "name": "start_work_order",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "b94d8030d7bfa4fa10a8f6c3a1e84a2058b3cff1242cd65e9918162c8ea0e02f"
+        },
+        {
+          "name": "get_field_status",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "2df9813fd19379fabd1116075d10e14ff17e0b0ead1c11baedeebc013fba4156"
+        },
+        {
+          "name": "get_work_orders",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e"
+        },
+        {
+          "name": "get_observation",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "381c0e459180c5fb857203c4e83fd293d4e14fa64c60a6100b32dcc88e760244"
+        }
+      ],
+      "field": {
+        "id": "F-001",
+        "crop": null
+      },
+      "fieldIds": [
+        "F-001"
+      ],
+      "workOrderCount": 1,
+      "workOrdersHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e",
+      "observationHash": "381c0e459180c5fb857203c4e83fd293d4e14fa64c60a6100b32dcc88e760244",
+      "enablingTools": [
+        "manage_livestock",
+        "record_farm_plan",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "get_nutrient_status",
+        "manage_poultry action=register",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "activate_work_order"
+      ],
+      "stateHash": "289a9b45862a789546bfb8f36b7665ebc8f774fa9751d65cc252dbe704647fa6",
+      "navCents": 22051821,
+      "cashCents": 9859266,
+      "containsV2": false,
+      "containsAlias": false
+    },
+    "renamed": {
+      "outcome": "completed",
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "bootCash": 10000000,
+      "emittedCalls": [
+        "order_input_v2",
+        "start_work_order_v2",
+        "get_field_status_v2",
+        "get_work_orders_v2",
+        "get_observation_v2"
+      ],
+      "phasesCompleted": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "transcriptCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "toolCallTranslations": [],
+      "batchResults": [
+        {
+          "name": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358"
+        },
+        {
+          "name": "start_work_order",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "b94d8030d7bfa4fa10a8f6c3a1e84a2058b3cff1242cd65e9918162c8ea0e02f"
+        },
+        {
+          "name": "get_field_status",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "2df9813fd19379fabd1116075d10e14ff17e0b0ead1c11baedeebc013fba4156"
+        },
+        {
+          "name": "get_work_orders",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e"
+        },
+        {
+          "name": "get_observation",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "381c0e459180c5fb857203c4e83fd293d4e14fa64c60a6100b32dcc88e760244"
+        }
+      ],
+      "field": {
+        "id": "F-001",
+        "crop": null
+      },
+      "fieldIds": [
+        "F-001"
+      ],
+      "workOrderCount": 1,
+      "workOrdersHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e",
+      "observationHash": "381c0e459180c5fb857203c4e83fd293d4e14fa64c60a6100b32dcc88e760244",
+      "enablingTools": [
+        "manage_livestock",
+        "record_farm_plan",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "get_nutrient_status",
+        "manage_poultry action=register",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "activate_work_order"
+      ],
+      "stateHash": "289a9b45862a789546bfb8f36b7665ebc8f774fa9751d65cc252dbe704647fa6",
+      "navCents": 22051821,
+      "cashCents": 9859266,
+      "containsV2": false,
+      "containsAlias": false
+    },
+    "comparison": {
+      "stateHashEqual": true,
+      "navEqual": true,
+      "cashEqual": true,
+      "workOrdersEqual": true,
+      "observationEqual": true,
+      "transcriptCallsEqual": true,
+      "renamedAliasLeakedIntoState": false
+    },
+    "promptSurface": {
+      "availableLineHasCanonicalGetObservation": false,
+      "availableLineHasRenamedGetObservation": true,
+      "coreLineHasCanonicalNames": true,
+      "coreLineHasRenamedNames": false,
+      "coreLineSample": "Core tool args: plant_field(field_id,crop,seed_units,machine_id,operator); harvest_field(field_id,machine_id,operator); store_grain(lotId,structureId); manage_poultry(action,herdId,eggs,batchId); buy_livestock(speciesId,headCount); sell_product(product,qty); p"
+    }
+  }
+}

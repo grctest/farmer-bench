@@ -1,57 +1,76 @@
-# Neighbour creek entity audit (`neighbour-creek`, Cedar Creek water body)
+# FarmBench individual-entity audit — `neighbour-creek` (Cedar Creek, water_body)
 
-Persona adopted: an AI agent playing a 365-day season whose one stakeholder is
-`neighbour-creek` — Cedar Creek, a `water_body` neighbour 0.4 km south with
-`water_body: true`. Seed `scenario-nuisance-complaint` (catalog-committed
-`nuisance-complaint-year`, driver `nuisance_complaint`); ruleset/config
-`standard`; opening scenario `default home-place farm` with the shipped
-neighbour catalog; horizon 365 days / 4 phases / 1,460 ticks. Runtime behavior
-was **not re-probed** (no operator authorization for a fixed-seed dispatcher
-probe; no live model, no tests). All findings are **source-verified** against
-the current tree; committed artifacts and prior reports are treated as
-historical leads only.
+Audit of `prompts/plan-prompt/workers-17-neighbour-creek.md`, re-derived from current source on 2026-12-30.
+No runtime probe was executed (not authorized); every material claim below is **source-verified**.
+Prior committed artifacts (tests) are labelled **committed-artifact** where used.
 
-## Overall verdict
+## Audit protocol recorded
 
-**Partially functional.**
+| Field | Value |
+|---|---|
+| Entity | `neighbour-creek` (name "Cedar Creek", kind `water_body`, 0.4 km south, `water_body: true`) |
+| Seed | `farmbench` (default scenario/weather seed) |
+| Ruleset / config | `standard` (`state.configId === 'standard'`), opt-in flags absent |
+| Opening scenario | default `buildStartingState()`: day 1, year 0, leased F-001 (40 ac), starting cash |
+| Horizon | 365 days (1,460 ticks, four phases per day) |
+| Evidence classes used | `source-verified`; `committed-artifact` for pinned unit tests; **no `runtime-probed`** |
 
-- **Technical support:** partially functional. The creek is a real catalog id
-  with persisted, bounded, invariant-checked standing; it is discoverable
-  through public read tools; the agent can change its standing through
-  `file_complaint` (and spray/runoff/event night paths); the change is mirrored
-  into the reputation graph, priced into NAV, observed, and survives tick and
-  snapshot reload. However, the advertised neighbour "price/terms" channel has
-  no outlet for a water body (`TRADE_COUNTERPARTY_KINDS` and
-  `DONATION_COUNTERPARTY_KINDS` exclude `water_body`), and the creek-specific
-  30 m water setback is an advisory readout on `get_drift_risk`, not an
-  enforced spray/manure gate.
-- **Economic result:** the only settled consequence of creek standing is the NAV
-  conduct line `(standing − 50) × 400` cents per neighbour in
-  `scoring.ts#environmentalQualityBreakdown` — a magnitude-1 `file_complaint`
-  debits 12 standing points (≈ −4,800 cents NAV). There is no cash trade with
-  the creek. One seed does not establish entity profitability; the effect is a
-  bounded, source-derived book adjustment, not measured season economics.
+## Verdict
 
-## Documents
+**Partially functional** (source-only; runtime behavior not re-probed).
 
-| Stage | Document | Result |
+- **Technical support:** entity is a real catalog id, discoverable through public status tools, persisted in `state.neighbours` and pre-seeded in the reputation graph as `neighbour:neighbour-creek`; its persisted standing is honoured by drift geometry, complaint filing/mitigation, NAV conduct pricing and invariants — but the dedicated 30 m water-setback gate is advisory-only and is shadowed by a field-level parcel-catalog distance.
+- **Economic result:** in a default rule set a water body has no priced sale/lease interaction (`trade_with_neighbour`/`donate` are kind-closed); its standing moves only the NAV conduct bucket (±400 cents per point) and the community average. The priced spray-ticket multiplier derived from the nearest sensitive neighbour exists but is opt-in (`--spray-standing-pricing`). Not runtime-probed.
+
+## Evidence summary
+
+| Check | Result | Evidence class |
 |---|---|---|
-| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
-| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
-| 3 Executed | [03-executed.md](03-executed.md) | Pass |
-| 4 Effective | [04-effective.md](04-effective.md) | Partial |
-| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Partial |
-| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
-| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Partial (runtime not re-probed) |
+| Catalog record `neighbour-creek` (0.4 km south, `water_body: true`) | present | source-verified |
+| Pre-seeded reputation key `neighbour:neighbour-creek` | present (`scenario.ts:805-810`) | source-verified |
+| Public discovery tools (`get_community`, `get_reputation`, `get_drift_risk`, observation) | exposed, ungated, phase-appropriate | source-verified |
+| Complaint → standing → reputation chain | wired (`recordNeighbourComplaint` → `recordCommunityReputation`) | source-verified, committed-artifact (tests) |
+| Drift geometry uses `distanceKm`/`bearing` | yes (`sprayDriftGeometryForField`, `applySprayDriftComplaints`) | source-verified |
+| 30 m water setback gate enforced on spray / manure | **no** — advisory only (`NC-H1`) | source-verified |
+| Field distance vs water-body catalog distance | **shadowed** once a field setback is recorded (`NC-M1`) | source-verified |
+| Standing → default price/terms for the water body | **no** — opt-in spray pricing only (`NC-M2`) | source-verified |
+| Bare `neighbour-creek` reputation read | **fabricated neutral 50** (`NC-M3`) | source-verified |
+| Repeat/second-season persistence | source-verified (standing not reset by tick) | source-verified |
+| Runtime dispatcher probe | not performed | — |
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Method, evidence classes and resolved-since-prior-audit: [verification.md](verification.md).
+## Entity stage coverage (section 3 of the prompt)
 
-### Severity summary
+| Prompt stage | Covered in |
+|---|---|
+| 1. Identity and catalog | [01-exposed.md](01-exposed.md) |
+| 2. Discovery and interaction | [02-reachable.md](02-reachable.md) |
+| 3. Standing and effect | [03-executed.md](03-executed.md) |
+| 4. Spatial and setback interaction | [04-effective.md](04-effective.md) |
+| 5. Reputation consequences | [05-observable-recoverable.md](05-observable-recoverable.md) |
+| 6. Observation and alerts | [05-observable-recoverable.md](05-observable-recoverable.md) |
+| 7. Failure modes and recovery | [05-observable-recoverable.md](05-observable-recoverable.md) |
+| 8. Profit, invariants and repeatability | [06-settled-durable.md](06-settled-durable.md), [07-repeatable-economical.md](07-repeatable-economical.md) |
 
-| Severity | Count | IDs |
+## Report contents
+
+- [verification.md](verification.md) — anchor matrix and method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regressions
+- [01-exposed.md](01-exposed.md)
+- [02-reachable.md](02-reachable.md)
+- [03-executed.md](03-executed.md)
+- [04-effective.md](04-effective.md)
+- [05-observable-recoverable.md](05-observable-recoverable.md)
+- [06-settled-durable.md](06-settled-durable.md)
+- [07-repeatable-economical.md](07-repeatable-economical.md)
+
+## Gate classification
+
+| Gate | Classification | Reason |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | NCR-A1, NCR-A2, NCR-A3, NCR-A4 |
-| Low | 1 | NCR-A5 |
+| Exposed | **pass** | one registry entry per tool, correct phase/domain, provider-visible, schemas admit handler args |
+| Reachable | **pass** | `get_community`/`get_reputation`/`get_drift_risk` ungated; complaints reachable via spray settlement/`file_complaint` |
+| Executed | **pass (source)** | handlers mutate persisted `state.neighbours` and `state.reputation.counterparties['neighbour:…']` |
+| Effective | **partial (fail on setbacks)** | drift geometry and complaint chain effective; 30 m water-setback gate advisory-only (`NC-H1`) and shadowed (`NC-M1`) |
+| Observable and recoverable | **partial** | observations/status expose standing, distance, band; `get_reputation` bare id fabricates (`NC-M3`), `waterBody` flag absent from observation neighbour rows (`NC-M5`) |
+| Settled and durable | **pass (source)** | NAV conduct bucket reads persisted standing; invariants validate; tick does not reset standing |
+| Repeatable and economical | **not runtime-probed** | second-season standing persistence is source-derived; economics not probed |

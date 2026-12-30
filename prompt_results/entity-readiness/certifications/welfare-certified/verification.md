@@ -1,144 +1,129 @@
-# Verification - welfare certified audit
+# Verification — `welfare_certified` entity audit
+
+Date: 2026-12-28. Working tree: `/workspace/farmer-bench`.
 
 ## Method
 
-This is a **source-first, read-only audit** of the single entity
-`welfare_certified` against the checked-out FarmBench tree.
+- **Source-first**: findings were re-derived from the current `src/` tree before
+  reading any prior audit output (the earlier stub report in this folder was
+  replaced).
+- **Read**: all focus `lat.md` docs (`compliance-trade.md`,
+  `information-programs.md`, `marketing-channels.md`, `events-markets.md`,
+  `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`,
+  `tool-plumbing.md`, `tools.md`) plus `README.md`/`CHANGELOG.md` headings, and
+  the source files listed below.
+- **Commands used**: `rg`, `grep`, `sed`, `awk`, `wc` — static inspection only.
+- **Not run** (per prompt): `bun test`, the full check chain, a live model
+  provider, and any fixed-seed dispatcher probe. Runtime behaviour is therefore
+  **not re-probed** in this pass; no `runtime-probed` claims are made.
+- **No source, test, catalog, config or `lat.md/` file was modified.**
 
-Sequence actually followed:
+## Evidence classes used
 
-1. Read the audit prompt in full.
-2. Read the design documents: every non-test Markdown file directly under
-   `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root
-   `README.md` and `CHANGELOG.md`.
-3. Re-derived current behavior from source, starting at the certification
-   engine and tool registry and following every caller of the named helpers
-   (`certificationStatus`, `certificationUnreachableThisRun`,
-   `certificationCoversCrop`, `certificationPremiumPct`,
-   `certificationRecordsComplete`, `resolveCertificationSale`,
-   `recordWelfareReputation`, `auditCertificationsNight`,
-   `suspendCertification`, `reinstateCertification`).
-4. Checked the catalog rows, the opening state, the phase clock, the Night
-   composer, observation builders, invariants, scoring and the dispatch
-   boundary.
-5. Consulted prior audit folders only afterwards, to reconcile ids.
-
-No source, test, catalog, configuration or `lat.md/` file was modified.
-
-## Constraints observed
-
-| Constraint | Status |
+| Class | Meaning here |
 |---|---|
-| Do not run tests | no test was run |
-| Do not run the check chain | no check was run |
-| Do not call a live model provider | no provider was called |
-| Do not modify source/tests/catalogs/config/lat.md | none modified |
-| Runtime probe only with explicit authorization | not authorized, so none was made |
-| Work source-first before prior reports | done; prior folders consulted last |
+| `source-verified` | read from the current tree and traced to a caller / writer |
+| `committed-artifact` | committed test/doc artifact read as evidence, not executed |
+| `runtime-probed` | none in this pass |
+| `historical` | prior audit notes only, used to preserve IDs and confirm resolution |
 
-## Fixed framing
+## Fixed audit context (recorded for any evidence)
 
-- Seed: `1` (documented fixed-mode fallback in `settings.ts#resolveSeed`).
-- Ruleset: `realism_v1` (the only ruleset, `run-config.ts#resolveRunConfig`).
-- Opening: canonical `standard` opening (`scenario.ts#buildStartingState`):
-  40-acre starting lease, field `F-001`, 60 layers `H-001`, 10,000,000 cents
-  cash, 5,000,000-cent operating line.
-- Horizon: 365 days = 1,460 ticks, four phases per day, start year 0 day 1
-  morning (`core/calendar.ts`, `clock.ts#initialClock`).
+| Field | Value |
+|---|---|
+| Seed | `welfare-certification-livestock` (committed entity test seed) — not replayed |
+| Ruleset | default catalog bundle, schema_version 1 (`loadCatalogBundle()`) |
+| Opening scenario | `buildStartingState(catalog)` — F-001 40 acres, H-001 layer 60 head, 10,000,000c cash |
+| Horizon | 365 days; 4 playable phases/day (`M/A/E/N`) + reflection |
 
-No run was executed, so the seed is only the replay coordinate a future
-authorized probe would use.
+## Source symbol anchors
 
-## What was verified, and how
+All anchors below exist in the current tree and are exported unless noted.
 
-| Claim area | Class | Basis |
-|---|---|---|
-| `welfare_certified` catalog terms (8%, 1,500c/ac, 1 record, 20% audit, 0 transition, 9 product ids) | committed-artifact | `catalog/data/certifications/certifications.json` |
-| Catalog loader/cross-reference acceptance | source-verified | `catalog/certifications.ts`, `catalog/loader.ts` L632-660 |
-| Tool registration, phase, availability, schema | source-verified | `tools/registry/certification.ts`, `tools/registry.ts` |
-| Welfare enrolment gate | source-verified | `certifications.ts#certificationPracticeReady` L441-470 |
-| Opening welfare score 80 | source-derived arithmetic | `livestock-welfare.ts#herdWelfare` over the opening herd and housing defaults |
-| Fee posting and dated application record | source-verified | `certification.ts` L198-250; `certifications.ts#createCertificationApplication` |
-| Record evidence and corroboration | source-verified | `certifications.ts` L355-575; `certification.ts` L283-387 |
-| Seeded Night audit and suspension/fine | source-verified | `certifications.ts#auditCertificationsNight`; `lending-night.ts` L132-144 |
-| Sale premium and outlet filtering | source-verified | `certifications.ts#resolveCertificationSale`; seven sale call sites |
-| Processor standing movement | source-verified | `markets.ts` L1915; `reputation.ts#recordWelfareReputation` |
-| Observation surfaces | source-verified | `certification.ts` L400-505; `observe-views.ts` L1102-1157, L1622-1659; `compliance.ts` L972-990 |
-| Invariants and persistence | source-verified | `invariants-extra.ts#assertCertifications`, `#assertProgramsState`; `persistence-formats.md` |
-| NAV bucket | source-verified + committed-artifact | `scoring.ts` L861-870; CA-10 test |
-| Egg-revenue and fee arithmetic | source-derived arithmetic | catalog prices, animal product rate, opening state |
-
-## What is NOT verified
-
-- **No runtime behavior.** No tool call, tick, audit draw or sale was executed.
-  Every "pays", "suspends", "refuses" statement is a source reading, not an
-  observed outcome. The audit prompt's rule applies: source can prove an
-  impossibility or a defect, but it cannot prove a dispatcher path succeeds.
-- **No fixed-seed profitability.** The 365-day welfare season was not run. The
-  stage-8 numbers are ceilings from published constants and the opening state,
-  not a forecast.
-- **No test results.** Committed tests are cited only as dated artifacts about
-  intent; none was executed. One committed test (C-04 in
-  `tests/unit/admin-fixes-certification.test.ts`) appears inconsistent with
-  current source (`WEL-07`), which is a source-reading observation, not a test
-  failure claim.
-- **No calibration claim.** Egg price, layer production, fee and welfare
-  thresholds are provisional/estimate catalog values; this audit does not
-  establish their realism.
-
-## Prior-report reconciliation
-
-Prior folders under `prompt_results/entity-readiness/certifications/` were read
-only after the source pass.
-
-| Prior id | Prior claim | Current source | Disposition |
+| Anchor | Exists | Exported | Caller / consequence |
 |---|---|---|---|
-| CER-01 | bare observation counter contradicts the sale gate | `salesView` derives `recordsComplete` from `certificationRecordsComplete` (`observe-views.ts` L1633) | resolved (per prompt notes and re-read) |
-| CER-02 | proration not published in every sale result | outcome carries `prorationBasis`, but only the forage sale publishes it | **still open**, preserved |
-| CER-04/06 | missing program surface / shadow transitional definition | `get_certifications` and catalog transitional row present | resolved (per prompt notes) |
-| CER-05 | evidence-free record call increments the counter | `log_certification_record` refuses without field/herd, kind, day, year | resolved (per prompt notes) |
-| CER-07 | certified applications never expire or renew | no `expiresAt` writer; finance advertises a fake expiry | **still open**, preserved |
-| CER-09 | welfare transition not in-year | catalog `transition_years: 0` | resolved (per prompt notes) |
-| CER-10 | `recordWelfareReputation` has no callers | called by `send_to_processing` | resolved (per prompt notes) |
-| CER-11 | welfare enrolment gate asserted, not proven | welfare branch of `certificationPracticeReady` exists and is state-derived | **resolved in current source** (no runtime proof) |
-| CER-12/14 | no fixed-seed premium proof | still true | evidence gap, not a code finding |
+| `src/farmbench/engine/certifications.ts#certificationStatus` | yes | yes | `get_certifications`, `activeCertifications`, `auditCertificationsNight`, `reinstate_certification` |
+| `src/farmbench/engine/certifications.ts#certificationStatusFromState` | yes | yes | `welfareCertificationView`, `buildSalesObservationSlices` |
+| `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun` | yes | yes | `get_certifications`, `welfareCertificationView`, `apply_certification` |
+| `src/farmbench/engine/certifications.ts#certificationCoversCrop` | yes | yes | `certificationPremiumPct`, `resolveCertificationSale`, `get_certifications` |
+| `src/farmbench/engine/certifications.ts#certificationPremiumPct` | yes | yes | `resolveCertificationSale` |
+| `src/farmbench/engine/certifications.ts#certificationRecordsComplete` | yes | yes | `resolveCertificationSale`, `auditCertificationsNight`, `buildSalesObservationSlices`, `welfareCertificationView`, `get_certifications`, `log_certification_record` |
+| `src/farmbench/engine/certifications.ts#resolveCertificationSale` | yes | yes | `sellLivestockProduct`, `send_to_processing`, `market-channels`, `markets-tool-sell-spot`, `markets-specialty`, `logistics` |
+| `src/farmbench/engine/certifications.ts#certificationPracticeReady` | yes | yes | `apply_certification`; `grassFedCertificationView` |
+| `src/farmbench/engine/certifications.ts#certificationEvidenceCorroborated` | yes | yes | `log_certification_record` |
+| `src/farmbench/engine/certifications.ts#certificationAuditFires` | yes | yes | `certificationAuditDecision` |
+| `src/farmbench/engine/certifications.ts#certificationAuditDecision` | yes | yes | `auditCertificationsNight`, `resolveCertificationSale` |
+| `src/farmbench/engine/certifications.ts#suspendCertification` | yes | yes | `auditCertificationsNight`, `resolveCertificationSale` |
+| `src/farmbench/engine/certifications.ts#reinstateCertification` | yes | yes | `reinstate_certification` tool |
+| `src/farmbench/engine/certifications.ts#createCertificationApplication` | yes | yes | `apply_certification` |
+| `src/farmbench/engine/certifications.ts#recordCertificationPractice` | yes | yes | `log_certification_record` |
+| `src/farmbench/engine/certifications.ts#certificationExpectedRecords` | yes | yes | `get_certifications`, `welfareCertificationView`, `apply_certification` |
+| `src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION` | yes | yes | `certificationsWithTransitional` (catalog already defines the id) |
+| `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded` | yes | yes | `certificationPracticeReady` |
+| `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` | yes | yes | `certificationPracticeReady` |
+| `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | yes | yes | `certificationLowDriftTicketRecorded` |
+| `src/farmbench/engine/livestock-welfare.ts#farmMeetsWelfareStandard` | yes | yes | `certificationPracticeReady` |
+| `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` | yes | yes | Night composer → `auditCertificationsNight` |
+| `src/farmbench/engine/observe-views.ts#welfareCertificationView` | yes | yes | `buildObservation` |
+| `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` | yes | yes | `buildObservation` (`sales`) |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | provider loop |
+| `src/farmbench/engine/reputation.ts#recordWelfareReputation` | yes | yes | `send_to_processing` |
+| `src/farmbench/engine/reputation.ts#recordProcessorStanding` | yes | yes | `recordWelfareReputation` |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | `buildObservation` (`regulatorStanding`) |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | tick, dispatcher, persistence, facade |
+| `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` | yes | yes | invariant hub |
+| `src/farmbench/tools/registry/certification.ts#certificationToolEntries` | yes | yes | `TOOL_REGISTRY` (spread once) |
+| `src/farmbench/tools/registry/compliance.ts#reinstate_certification` | yes | — (tool entry) | registered compliance tool, order 77.5 |
+| `src/farmbench/tools/registry/markets.ts#send_to_processing` | yes | — (tool entry) | `resolveCertificationSale` (processor, uncapped) |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | yes | yes | `sell_product`, `sell_direct` |
 
-New findings `WEL-01`..`WEL-17` are documented in `findings-and-fixes.md`.
+## Source files read
 
-## Reproducing this audit later (not executed here)
+- `src/farmbench/catalog/data/certifications/certifications.json`
+- `src/farmbench/catalog/data/products/livestock.json`
+- `src/farmbench/catalog/loader.ts`, `src/farmbench/catalog/schemas.ts`
+- `src/farmbench/engine/certifications.ts`
+- `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/routine-husbandry.ts`
+- `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/buyer-standing.ts`
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/engine/state/compliance-state.ts`, `src/farmbench/engine/state/herd-state.ts`
+- `src/farmbench/engine/programs.ts` (spot-check), `src/farmbench/engine/fsa.ts` (spot-check)
+- `src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/registry/certification.ts`, `src/farmbench/tools/registry/compliance.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/tools/registry/markets-specialty.ts`, `src/farmbench/tools/registry/logistics.ts`, `src/farmbench/tools/registry/observe.ts`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts`, `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`
+- `tests/unit/engine/welfare-certification-livestock.test.ts` (committed artifact; read, not executed)
 
-An authorized fixed-seed probe would, on seed `1`, `realism_v1`, the standard
-opening, 365 days:
+## Committed-artifact check
 
-1. `get_certifications` and record `availablePrograms` for `welfare_certified`.
-2. `apply_certification {certification:'welfare_certified', acres:40}` and hash
-   the state; then `apply_certification` again to confirm `ALREADY_ENROLLED`.
-3. Perform one herd procedure (for example `manage_livestock action:tag_id` on
-   `H-001`) and `log_certification_record` with the same herd/day/year.
-4. Sell a covered product (eggs or spent hens) and compare cash to a no-cert
-   control; repeat at a 1-acre enrolment.
-5. Force an incomplete-record sale (or complete the audit draw) and observe
-   suspension, the 50,000-cent fine and the violation.
-6. `reinstate_certification`, then check whether `records` survived and whether
-   the next sale pays 8%.
-7. Cross the year boundary in a multi-year run and check the second-year record
-   requirement, the advertised audit schedule and the suspension-lapse reads.
+- `tests/unit/engine/welfare-certification-livestock.test.ts` covers: coverage
+  (product vs feed crop), processor premium, non-processor withholding, grain
+  exclusion, herd-based enrolment eligibility, observation card/herds, and a
+  milk processor sale reporting 8%. One assertion
+  (`prorationBasis` containing `'not acreage-prorated'`) does not match the
+  current response string (**CER-08**). This test was **not executed**.
 
-Each step should be compared against the source claims in the stage documents;
-a mismatch is evidence against that claim, not a reason to edit the source
-during the audit.
+## Checks performed
 
-## Limits
+| Check | Result |
+|---|---|
+| Registry duplicate check for `welfare_certified` certification tools | 3 handlers, one registration each, no placeholder |
+| Provider schema admits every handler alias (`certification`, `certificationId`, `certification_id`, `program`; record aliases) | yes (`CROSSFIX_HANDLER_ARG_KEYS`, `TOOL_ARG_ALIASES`) |
+| Phase/availability predicate for cert tools | `M/A/E` (and `*` for `get_certifications`); no state prerequisite |
+| `resolveCertificationSale` call sites | 7 call sites; livestock product + crop paths share the one authority |
+| `certificationRecordsComplete` callers | 6 live callers including the sale gate and observation |
+| `recordWelfareReputation` caller | 1 live caller (`send_to_processing`), standing read back |
+| `auditCertificationsNight` caller | Night `settlementSweepsNight` |
+| `expiresAt` writer | **none** (CER-11) |
+| `processorOutlet: false` call sites | only `sellLivestockProduct` alternate milk outlets (CER-13) |
+| Ledger / cash mirror | balanced entries; `assertStateInvariants` checks `accountBalanceCents('cash') === finance.cashCents` |
+| Invariant coverage of certification state | `assertCertifications` (shape/IDs/records bounds) at every phase boundary |
 
-- The repository is a single ruleset with a provisional catalog; many numbers
-  are estimate/low confidence. Findings about magnitudes are hedged accordingly.
-- Some findings (`WEL-04`, `WEL-09`, `WEL-13`) may be deliberate policy. They
-  are reported with their design-assertion evidence so an owner can decide,
-  rather than being presented as certain defects.
-- The audit could not inspect any private operator data or external market
-  source; no such source was needed for the source-level conclusions.
+## Summary
 
-## Environment note
-
-No test, check, provider or probe was run, so no harness version or runtime
-output is claimed beyond the source tree itself.
+- Anchors checked: 34; missing: 0; exported-only mismatches: none.
+- Runtime probes executed: 0.
+- Tests executed: 0.
+- Open findings: 5 Medium (CER-02, CER-03, CER-07, CER-11, CER-13) and 5 Low
+  (CER-08, CER-12, CER-14, CER-15, CER-16). Resolved: CER-01, CER-04, CER-05,
+  CER-06, CER-09, CER-10.

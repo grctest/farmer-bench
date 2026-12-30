@@ -1,53 +1,57 @@
 # Stage 9 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable** economically (no authorized fixed-seed probe); **Fully functional** on the source-level invariant/NAV mechanics that can be checked statically.
+## Recorded fixed-seed scenario
 
-Persona: seed `1`, standard ruleset/opening, 365-day / 1,460-tick horizon. **Runtime was not re-probed** (no test commands, no dispatcher probe). All claims below are source-verified or historical.
+- Seed `collateral-lien-audit-2026`, ruleset `realism_v1`, opening `buildStartingState(default catalog)` at year 0 day 1, horizon 365 days, repeat check year 1 (730 days).
+- Runtime probe: **not run** (no operator authorization). The arithmetic below is `source-verified` only; it establishes formulas and impossible/possible paths, not dispatcher success.
 
-## What the design says
+## Source-derived cash-flow reconciliation
 
-`lat.md/scoring.md#NAV and outcomes`: scoring is intentionally lien-agnostic (LC-16); pledged assets carry the same value in both NAV bases; a pledged stored lot is measured once; liens change recovery priority through `fsa.ts#insolvencyRecovery` in `terminalSettlementPayout`. `lat.md/invariants.md`: ledger cash equals `finance.cashCents`; `assertStateInvariants` runs on every tick and persisted read.
+For a pledged asset of state-resolved value `V` cents (rounded), the loop is:
 
-## Cash-flow reconciliation (source-level)
+1. `record_warehouse_receipt` — no ledger, no cash. `pledge_collateral` — no ledger, no cash; writes `collateral_value:<id> = V`.
+2. Borrowing headroom = `round(V × 60 / 100)` (`COLLATERAL_ADVANCE_PCT = 60`, `credit.ts:973`; `pledgedCollateralHeadroomCents`, `:1009`). This raises the line ceiling but is not cash and is not NAV.
+3. `borrow_operating_line(amount = A)` — cash +A, operating_loan +A (balanced; `finance.ts:311`); debt limit checked against `operatingLineCents + headroom` and the persisted `lenderLineLimitCents` (`finance.ts:402`).
+4. Each Night: `accrueInterest` applies `operatingLineRateBps` (prime 8.0% + rating spread, step-up, package spread, scaled by `lenderStandingTermFactor`, clamped to the calibrated commercial band) to the operating principal for one day (`lending-night.ts:72`, `:103`).
+5. `pay_off_lien` — cash −(operating_loan ledger balance), operating_loan −same (balanced); records `lender_payoff:<id>`; **no fee**. `release_lien` — no ledger; adds `lien_release:<id>`.
+6. Sale of the released lot (once it is age-safe) posts cash/revenue through the normal outlet; the lien guard is then allowed (`lienRelease` true).
 
-For one collateral cycle the only posted money movements are:
+Net cash over the loop is `+A − A − accrued interest = −interest`; there is no fee or rebate in the pledge/release path. The instrument therefore cannot create profit by itself; it can only enable the line and shift the cost of carry.
 
-1. `borrow_operating_line` draw — `finance.ts:434` → `engine/finance.ts#borrowOperatingLine` → balanced ledger debit `cash`/credit `operating_loan`; `cashCents` reconciled from ledger.
-2. `pay_off_lien` — `finance-credit.ts:1083–1100`: debit `operating_loan`, credit `cash` for `accountBalanceCents('operating_loan')`, then `syncDebt(state, remainingDebtCents)`. No interest or term loan is paid here (`:1039–1046`), so NAV cannot diverge from the ledger.
-3. Covenant waiver fee — `lender.ts:1157–1181`: debit `professional_fees`, credit `cash`, once per breach set; `waiverFeeCents = 25,000 × breaches` (`#covenantRemedy:546`).
-4. Pledge/release themselves post nothing (`finance-credit.ts:858–891`, `:957–991` are marker-only).
+## NAV and settlement parity
 
-All postings use integer cents and `ledger.ts#postLedgerEntry:150` rejects unbalanced entries; `assertStateInvariants` (`invariants.ts:127`) and `state/index.ts` reconcile `cashCents` with the ledger on every tick (`tick.ts:117`).
+- `computeNav` (`scoring.ts:1141`) does not read `collateral_value:` funds or `pledgedCollateralValueCents` (grep confirms no collateral/pledge reads in `scoring.ts` or `scoring-nav-helpers.ts`). A pledged stored lot is still valued once in the inventory bucket and is not double-counted as a second asset.
+- `pledgedCollateralValueCents` / `pledgedCollateralHeadroomCents` only size borrowing capacity; they do not add to NAV.
+- A clean year does not post a terminal forced-settlement entry; only the forced-liquidation basis calls `terminalSettlementPayout` (`scoring.ts`).
+- Pledged assets remain in `state.inventory`; the sale outlet removes them only after release, so inventory and cash stay balanced.
 
-## Invariants and NAV (source-verified)
+## State invariants
 
-- `scoring.ts#computeNav:1032` reads ledger balances; pledged inventory is not double-counted: `credit.ts#pledgedCollateralValueCents:962` only raises operating-line headroom at 60% (`COLLATERAL_ADVANCE_PCT = 60`), and `lender.ts#deriveCollateralFunds:773` rebuilds `collateral_value:` keys from live, un-released pledges.
-- `eligibleCollateralFromState:238` requires a warehouse receipt for stored-lot collateral (`hasWarehouseReceipt:169`), so an un-receipted lot contributes zero — verified source-level, no arithmetic needed.
-- Covenants are checked against `computeNav(state).total` at Night (`lending-night.ts:165`, `finance.ts:1524`); `navCents` is floored at 0 on exception (`finance.ts:1523–1527`).
-- Deadline reachability (source-derived arithmetic): day 275 (line due), day 306 (covenant check), day 313 (`306 + 7` cure-by) all lie inside the 365-day horizon — no impossibility. The 4-phase clock (`PHASES_PER_DAY = 4`, 1,460 ticks) advances through `tick.ts#runTick:83` and `systems.ts#createSystems:205`.
-- Persistence: markers live in `programsState.applications` (`collateral_pledge:`, `lien_release:`, `lender_payoff:`, `warehouse_receipt:`, `covenant_*`, `lender_cure_by:`), funds in `programsState.funds`; `invariants-extra.ts#assertProgramsState:1966` validates marker shape/year, `invariants-standing-reload.ts:12` pins standing keys across snapshot round-trip.
-- Year boundary: covenant markers are year-scoped (`covenant-markers.ts#covenantMarkerKey:35`), breach lists are filtered by year (`lender.ts:1085–1097`), and `recordLienRelease` clears stale collateral-sale markers (`lender.ts:807–811`) — so a clean year after payoff is structurally supported.
+- `runTick` (`tick.ts:83`, `:122`) calls `assertStateInvariants` (`state/invariants.ts:256`) after each tick; the ledger balance check rejects unbalanced postings, and `assertProgramsState` (`state/invariants-extra.ts`) rejects duplicate application keys.
+- No invariant validates collateral-specific marker ordering (`collateral_pledge` vs `lien_release`), so the permanent-release behavior in LIEN-06 is legal at the state boundary rather than caught.
+- `postLedgerEntry` remains the single cash authority; the payoff path posts a balanced `operating_loan`/`cash` pair.
 
-## Repeatability (source-level)
+## Repeatability and year boundary
 
-- Idempotent writers make a replay safe: `recordCollateralPledge` (`637`), `recordLienPayoff` (`697`), `recordLienRelease` (`794`), `pay_off_lien` `alreadyPaid` (`1028`), `recordWarehouseReceipt` (`178`).
-- A second-season path is structurally supported because markers carry year segments and rating/reputation persist in `state.reputation.counterparties`. **Not re-probed**: no second fixed-seed run was executed; persistence across an actual tick/year boundary is asserted from invariant code, not observed.
+`collateral_pledge:<id>`, `collateral_secured:<id>:<loanId>`, `lender_payoff:<id>` and `lien_release:<id>` are not year-scoped. On a second year:
 
-## Economic result
-
-**Not verifiable from source alone.** No authorized fixed-seed dispatcher probe was run and no tests were executed. The committed reference-year artifact (`docs/reference/scripted-year-baseline.json`, seed 3, three attempts `profitable: false` per `lat.md/scoring.md#NAV and counterfactual evidence`) is a dated committed artifact, not proof that today's source produces the same profitability, and it does not isolate the collateral instrument. Generic reference profitability cannot establish entity profitability. Neither technical support nor economic viability is claimed as runtime-probed.
+- the standing and rating persist (good);
+- the same asset cannot be re-pledged because `recordCollateralPledge` sees the old marker (LIEN-06);
+- a term loan pledged in year 0 and refinanced in year 1 cannot be released after repayment (LIEN-05).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
-|---|---|---|---|
-| Collateral/lien postings are balanced, integer-cent, once-only | `ledger.ts#postLedgerEntry:150`; `finance-credit.ts:1083`; `lender.ts:1157` | source-verified | pass |
-| No NAV double count for pledged lots | `scoring.ts#computeNav:1032`; `credit.ts#pledgedCollateralValueCents:962`; `lender.ts#deriveCollateralFunds:773` | source-verified | pass |
-| Invariants run on each tick | `tick.ts#runTick:83,117`; `invariants.ts#assertStateInvariants:127` | source-verified | pass |
-| Deadlines are within horizon | `lender.ts:51,105,108,546` (275/306/313 ≤ 365) | source-verified | pass |
-| Second-year persistence structurally supported | `covenant-markers.ts#covenantMarkerKey:35`; `reputation.ts` persistence | source-verified | pass |
-| 365-day fixed-seed run reaches terminal state without harness faults | — | not re-probed | not verifiable |
+| Check | Result | Evidence |
+|---|---|---|
+| Source-derived cash-flow path is balanced | Pass | `source-verified` |
+| NAV counts pledged asset once | Pass | `source-verified` |
+| Invariants run every tick | Pass | `source-verified` |
+| Position/standing persist across a year boundary | Pass (state persisted) | `source-verified` |
+| Same asset can be re-pledged the next year | **Fail — LIEN-06** | `source-verified` |
+| Refinanced term-loan pledge remains releasable | **Fail — LIEN-05** | `source-verified` |
+| Fixed-seed dispatcher run reaches terminal state | **Not runtime-probed** | — |
 
-## Findings in this stage
+## Verdict for this entity
 
-None that are source-verifiable; economic viability remains **Not verifiable** by design of this audit.
+**Partially functional.** Technical support exists for the single-season loop; the repeatability path is broken by the release/refinance defects. Economic result is unproven by this source-only pass: the instrument is a zero-fee credit gate, so generic reference profitability cannot establish its economics.
+

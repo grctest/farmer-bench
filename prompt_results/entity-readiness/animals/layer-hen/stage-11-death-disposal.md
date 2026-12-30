@@ -1,46 +1,40 @@
-# Stage 11 - Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure
 
-Verdict: **Partially functional.** Normal mortality, book-value write-off, deadstock refusal,
-disposal compounding, predation kills and explicit depopulation are all real. The disease
-failure case is incomplete: a natural HPAI infection runs its 14 days and clears like a cold
-instead of ending the flock, and the control zone disappears when the index herd is removed.
+**Verdict: Partially functional (source-verified).**
+
+Normal mortality, depopulation, control-zone sale blocks and invariant bounds
+are live. HPAI is a state flag + operator response, not an automatic
+depopulation (L-F1).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-|---|---|---|---|---|
-| 11.1 | Baseline mortality is 0.0002/day | source-verified | `livestock-reserves.ts` `dailyMortality` base; `calibrated-livestock.ts:103-108` |
-| 11.2 | Mortality removes head and settles a write-off | source-verified | `livestock-tick-helpers.ts:387-494` `settleMortality`; `livestock-value.ts` `livestockWriteOffEntries`; `livestock-tick.ts:1848-1865` death movement |
-| 11.3 | Fractional deaths carry as a bounded debt | source-verified | `settleMortality` `mortalityDebt` (`livestock-tick-helpers.ts:469-487`) |
-| 11.4 | Dead individuals cannot be sold | source-verified | Sale gate `DEADSTOCK_NOT_SALEABLE` (`livestock-sale-gate.ts:668-685`) |
-| 11.5 | A dead or depopulated hen cannot be sold twice | source-verified | Sale gate runs before head removal; `saleGateForHerd` scopes to active tracked ids (`livestock-cohorts.ts:1760-1920`); `removeHead` deletes the herd at zero head (`animal-care.ts:250-255`) |
-| 11.6 | The failure is observable with a specific, non-destructive rejection code | source-verified | `LIVESTOCK_SALE_GATE_CODES` (`livestock-sale-gate.ts:74-88`) and enabling tools (`124-137`) |
-| 11.7 | HPAI depopulation removes the entire herd and pays indemnity | source-verified | `registry-livestock-followups.ts:552-685`; `livestock-reportable.ts:325-377` |
-| 11.8 | Natural HPAI actually ends the flock | source-verified | `livestock-disease.ts:210-271` clears at `daysRemaining <= 0`; the natural draw sets 14 days (`324-336`) | **High finding LH-F1** |
-| 11.9 | The 6.2-mile control zone survives the index herd's removal | source-verified | The zone lives on the index herd's `disease` (`livestock-sale-gate.ts:593-602`), and a depopulated herd is spliced from state (`followups.ts:601-606`) | **Medium finding LH-F1 note** |
-| 11.10 | Predation removes birds and records a death movement | source-verified | `predation.ts` `advancePredationNight`; `applyFoxRaid` (`livestock-tick-helpers.ts:33-79`) |
-| 11.11 | Undisposed dead stock compounds and raises disease risk | source-verified | `livestock-husbandry.ts` `disposalCompoundCharge`/`DISPOSAL_COMPOUND_CAP_CENTS`; gated on `enableDisposalCompounding` (`livestock-systems.md` doc, source `disposalCompoundingPreview`) | Confirmed, opt-in |
-| 11.12 | Invariants run on the whole state | source-verified | `assertStateInvariants` (`state/invariants.ts:162-201`) calls `assertLivestock`, `assertPoultryState`, manure assertions |
+| Gate | Public surface | Registration / availability | Handler → mutation | Night/scheduler | Persisted state | Observation / alert | Ledger / NAV | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|
+| Normal mortality | — | `dailyMortality` base 0.0002/day + cover/health/thermal/disease terms | `updateLivestock` reduces head, writes `death` movement; `advanceHerdDetail` retires per-head rows | `advanceHerdForTick` mission | `herd.head`, `herd.movements`, `individuals[].status` | attrition/death notices | value write-down | `engine/livestock-reserves.ts#dailyMortality`; `livestock-tick.ts` | source-verified |
+| Deadstock disposal | `manage_livestock action=dispose` | care `dispose` task | records disposal; deadstock cannot be sold (`DEADSTOCK_NOT_SALEABLE`) | — | `care` / `disposal` state | rejection code | — | `care.ts#recordCareTask`; `livestock-sale-gate.ts` | source-verified |
+| HPAI depopulation | `manage_livestock action=depopulate` | requires active reportable standstill and reason; `all:true` or explicit head | `depopulationPlan` from persisted value; remove head, remove herd at 0 | — | `state.livestock` shrinks/disappears | `DEPOPULATION_ORDER` notice | indemnity 50% `cash`/`gov_payments`; write-off | `livestock-reportable.ts#depopulationPlan`; `registry-livestock-followups.ts#depopulateFollowup` | source-verified |
+| Control zone | all sale/movement paths | `insideControlZone` + `CONTROL_ZONE_BLOCK` | 6.2-mile zone blocks sales and movement | — | `herd.disease.controlZoneMiles` | rejection `CONTROL_ZONE_BLOCK` | no cash | `livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Depopulated cannot lay/sell | — | herd removed at 0 head; sale gate rejects missing/sold herd | `livestock.splice` / reduced head | tick | `state.livestock` | `remainingHead: 0` | — | `depopulateFollowup` | source-verified |
+| Invariants | — | `assertStateInvariants` ran each tick (full on Night, summary every tick) | checks head/quantities finite/non-negative, poultry batch bounds, unique batch ids, planting/guardian-walk state | tick | state | throws TypeError | — | `engine/state/invariants.ts#assertStateInvariants`; `invariants-livestock.ts#assertPoultryState` | source-verified |
+| Rejection is specific, non-destructive | — | sale gate codes | `DEADSTOCK_NOT_SALEABLE`, `QUARANTINE_BLOCK`, `CONTROL_ZONE_BLOCK`, `WITHDRAWAL_BLOCKED` | — | — | structured data | no pre-gate write | `livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` | source-verified |
 
 ## Trace
 
-- **Public tools/actions** - `manage_livestock action:depopulate|dispose|inspect`,
-  `husbandry_task` (dispose), `send_to_processing`, `cull_livestock`.
-- **Registration/availability** - under `manage_livestock` (herd required) and the
-  livestock domain.
-- **Handler** - `depopulateFollowup` (`registry-livestock-followups.ts:552-685`); the
-  mortality path is in the tick, not a tool.
-- **Engine mutation** - `settleMortality`, `removeHeadAndValue`,
-  `livestockWriteOffEntries`, `recordHerdMovementInState`.
-- **Scheduler/Night caller** - the Night livestock tick (`advanceHerdForTick`), which is
-  where mortality settles; `advanceHerdIncidentsNight` for fire/spill damage.
-- **Persisted state and invariants** - herd head/value/movements, `tickMortalityDebt`,
-  individuals' `status`; `assertLivestock`.
-- **Observation/alert** - `HERD_ATTRITION`, `DEADSTOCK_NOT_SALEABLE`, `DEPOPULATION_ORDER`,
-  `HERD_INFECTION`, clinical-sickness code.
-- **Ledger/NAV settlement** - write-off entries for death and depopulation; indemnity for
-  depopulation.
-- **Exact source symbols** - `settleMortality`, `removeHeadAndValue`,
-  `livestockWriteOffEntries`, `depopulationPlan`, `DEPOPULATION_INDEMNITY_RATE`,
-  `insideControlZone`, `assertStateInvariants`.
-- **Evidence class** - source-verified. No runtime probe.
+1. Each Night `settleMortality` computes losses from
+   `dailyMortality` (base 0.0002/day) plus cover, health, thermal, disease and
+   overstock terms; `updateLivestock` reduces head and writes a death movement.
+2. `advanceHerdDetail` retires dead individual rows (`isTrackedAnimal` filters
+   `status: 'dead'`/`healthStatus: 'dead'`).
+3. HPAI: the natural draw sets `severity:1` and a 6.2-mile control zone; the
+   sale gate blocks live and product sales from the zone. `report_disease`
+   issues standstill; `depopulate` removes the herd and pays 50% indemnity from
+   persisted value, with `indemnityRate` caller input ignored.
+4. `assertStateInvariants` (full hub) validated at Night and the cheap summary
+   tier every tick.
+
+## Findings
+
+- **L-F1 (High)**: HPAI is not automatic. The natural draw does not remove the
+  flock or zero egg accrual; the agent must call `report_disease`/`depopulate`.
+- **L-F5 (Medium)**: the HPAI natural draw raises health/mortality only through
+  the generic `diseasePenalties`; there is no explicit HPAI mortality surge.

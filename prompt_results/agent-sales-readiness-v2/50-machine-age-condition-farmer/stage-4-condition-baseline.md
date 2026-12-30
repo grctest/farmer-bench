@@ -1,45 +1,69 @@
-# Stage 4 - Condition baseline
+# Stage 4 — Condition baseline
 
-**Question:** `fullConditionValueCents` and `USED_MACHINE_CONDITION` - does the used baseline stay stable as hours accrue?
+## Scope
 
-**Status: works.** The full-condition basis is stamped once and is not re-derived from the drifting resale value.
+`fullConditionValueCents` and `USED_MACHINE_CONDITION`: does the used baseline
+stay stable as hours accrue?
 
-## What the docs promise
+## Verdict
 
-`lat.md/machinery-labor.md#Machinery wear` states each machine carries a stable `fullConditionValueCents` basis and that resale and repair quotes scale from that basis, not from current resale, so repairing a low-condition machine cannot compound NAV. `lat.md/scoring.md#Single-authority valuation adjustments` requires one authority per write.
+**Yes — the full-condition basis is fixed and survives condition and hour
+changes; the used baseline is live but gated behind tier certification.**
 
-## What the code does (live chain)
+`fullConditionValueCents` (`src/farmbench/engine/machinery.ts#fullConditionValueCents`)
+delegates to `assetFullConditionValueCents`, returning the stamped
+`fullConditionValueCents` (or `fullResaleValueCents`) and otherwise deriving it
+as `resaleValueCents × 100 / condition`.
 
-- `src/farmbench/engine/machinery.ts#fullConditionValueCents` (`machinery.ts:501-503`) -> `assetFullConditionValueCents` (`machinery.ts:492-498`): return the stamped `fullConditionValueCents` (or `fullResaleValueCents`), else derive `resaleValueCents*100/condition`.
-- Opening: `src/farmbench/engine/scenario.ts#buildStartingState` divides the catalog anchor by its stamped condition and passes it through `withRecomputedResale` (`scenario.ts:590-618`), with an invariant that the basis equals the anchor and resale never exceeds it (`scenario.ts:622-640`).
-- Purchase: `src/farmbench/tools/registry/machinery.ts` stamps `fullConditionBasisCents = used ? equipment.purchase_price_cents : costCents` (`machinery.ts:1162-1174`).
-- Every condition write: `withRecomputedResale` (`machinery.ts:561-574`) reads the basis and writes `fullConditionValueCents: fullCondition` plus a rescaled `resaleValueCents`.
-- `USED_MACHINE_CONDITION = 58` (`machinery.ts:654`) is only the arrival condition of a used listing; the used path sets condition 58 and 2,000 engine hours (`machinery.ts:1169-1170`).
+- Every condition write goes through `withRecomputedResale`
+  (`machinery.ts#withRecomputedResale`), which stamps the full-condition basis
+  and recomputes `resaleValueCents` from it. The basis itself never moves.
+- Seed-1 probe: `utility_tractor_75` (condition 65, 3,200 h) had
+  `fullConditionValueCents = 2,769,231`; after a 20-point repair the basis was
+  still `2,769,231` while `resaleValueCents` moved 337,500 → 441,346.
+
+`USED_MACHINE_CONDITION = 58` (`machinery.ts#USED_MACHINE_CONDITION`) is live in
+`buy_machine`: a used listing mints at `condition = 58`,
+`engineHours = USED_MACHINE_ENGINE_HOURS (2000)`, and
+`fullConditionValueCents = equipment.purchase_price_cents` (the new-price basis),
+with `resaleValueCents` already set to the haircut/hours-depreciated quote. The
+replay idempotency check also identifies used kit by
+`condition === USED_MACHINE_CONDITION`.
+
+Reachability caveat: `buy_machine` refused used purchases in the seed-1 probe
+with `TIER_NOT_QUALIFIED` (machine tier gated by
+`machineTierAllowedFor` → `manage_workforce` `certify` equipment training). The
+used baseline therefore requires a prerequisite certification before an agent can
+touch it.
 
 ## What works
 
-- Hours accrue through `applyMachineWear` (`machinery.ts:265-295`) while the basis is carried unchanged: resale falls through condition and hours factors, never by re-deriving the basis from the lower resale. This is the anti-compounding design the docs claim.
-- The opening-fleet invariant (`scenario.ts:622-640`) fails closed if the basis drifts from the catalog anchor.
-- A probe confirms the basis is stable across a repair: `utility_tractor_75` had `fullConditionValueCents` 2,769,231 before repair and resale moved 337,500 -> 441,346 from condition alone (P2).
+- The basis is stable: repairs and wear scale resale from the same full-condition
+  figure, so a damaged machine cannot "heal" its basis.
+- `fullConditionValueCents` is reachable at the readout
+  (`get_machinery_status`), in repair quotes, and at settlement.
 
-## What is broken or missing for an AI agent
+## What is broken for an agent
 
-1. **Legacy fallback can freeze a drifted basis.** For an unstamped machine `assetFullConditionValueCents` divides current resale by current condition; the first `withRecomputedResale` then stamps that derived number permanently. A save from before the basis existed inherits whatever drift its resale had.
-2. **Used machines inherit the new-machine basis.** `equipment.purchase_price_cents` is the new price (`machinery.ts:1162-1164`) while the used price is 52.5% of it. A used unit is therefore valued on the condition axis at 100% of new, before the hours/haircut factors - a generous basis that still collapses to about 22% of new after hours and haircut.
-3. **No invariant ties resale to basis and condition.** `src/farmbench/engine/state/invariants.ts:1568-1577` only bounds resale non-negative; a stale or bypassed resale write is not caught (see the varied-opening bypass in stage 5).
+- The used baseline is not reachable on day 1 without tier certification; a probe
+  call fails with `TIER_NOT_QUALIFIED` and only points at
+  `manage_workforce`/`certify`/`equipment_training` in `data`.
+- `USED_MACHINE_CONDITION` is only stamped at purchase; a used machine bought at
+  58 condition then wears below the baseline, which is expected.
 
 ## Fixes
 
-- Backfill `fullConditionValueCents` at load/migration in `src/farmbench/engine/state/opening-scenarios.ts`/the persisted-state parser instead of deriving it lazily from resale.
-- Record the provenance of the basis (`catalog-anchor`, `purchase`, `legacy-derived`) on `MachineState` so an audit can tell them apart.
-- Add an invariant that `resaleValueCents === realisticResaleValueCents(machine, machine.condition, basis)` within a documented tolerance, so any condition write that bypasses `withRecomputedResale` fails at the state gate.
+- Surface the tier-certification requirement explicitly in the
+  `TIER_NOT_QUALIFIED` `data` payload as an enabling tool action sequence (the
+  code already returns `manage_workforce`/`certify`/`equipment_training`; make
+  the observation row show `tierBlocked` so the agent sees it before calling).
+- No change needed to the basis arithmetic.
 
 ## Evidence
 
 | Claim | Evidence |
 |---|---|
-| Basis stable on write | source-verified: `machinery.ts:561-574` |
-| Opening basis | source-verified: `scenario.ts:590-640` |
-| Used arrival | source-verified: `machinery.ts:654,1162-1174` |
-| Basis preserved by repair | runtime-probed P2 |
-| No consistency invariant | source-verified: `state/invariants.ts:1568-1577` |
+| Basis stable across a repair | `runtime-probed` (`--seed 1`) — 2,769,231 before and after |
+| Condition write recomputes resale from the basis | `source-verified` — `withRecomputedResale` |
+| `USED_MACHINE_CONDITION = 58` live on buy path | `source-verified` — `buy_machine` literals |
+| Used purchase blocked by tier | `runtime-probed` (`--seed 1`, `TIER_NOT_QUALIFIED`) |

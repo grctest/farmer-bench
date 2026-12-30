@@ -11,6 +11,7 @@ import {
   planDryerBatch,
 } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
+import { lotBinTemperatureC } from './food-safety.ts';
 import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import {
   applyInfrastructureServiceDerates,
@@ -62,7 +63,7 @@ import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   advanceStoragePestsNight,
-  siloHeatingRisk,
+  siloHeatingRiskLots,
 } from './storage-logistics.ts';
 import { hailSwathIntensity } from './weather.ts';
 
@@ -129,6 +130,9 @@ export const STRUCTURE_DAMAGE_EVENT_IDS = [
 /** Maximum structure condition lost in one weather event. */
 export const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
+/** Maximum condition lost when compound overlap amplifies a storm to 2x. */
+export const MAX_COMPOUND_STORM_DAMAGE_PCT = MAX_STORM_STRUCTURE_DAMAGE_PCT * 2;
+
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
 export const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
 
@@ -137,6 +141,14 @@ export const FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10;
 
 export const COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5;
 export const COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5;
+
+/**
+ * Share of stored cold-chain contents spoiled by an unprotected flood night.
+ * Purpose: floodwater entering a cold store destroys stock, not just the shed
+ * condition. Owner: infrastructure/flood exposure. Sync: protected cold stores
+ * keep the same `COLD_STORE_FLOOD_PROTECTION_FACTOR` deduction applied above.
+ */
+export const COLD_STORE_CONTENTS_FLOOD_LOSS_PCT = 50;
 
 /**
  * Provisional stocking density (sq_ft per head) used to bound caller-created
@@ -163,6 +175,17 @@ export const SHED_SQ_FT_PER_IMPLEMENT = 200;
  * amount once per call; the ledger remains the only cash authority.
  */
 export const SANDBAGGING_COST_CENTS = 25_000;
+
+/**
+ * Per-asset emergency protection charge while a flood window is open. Purpose:
+ * active-window sandbagging is a priced emergency action, not a free fleet-wide
+ * flag. Owner: infrastructure/fixed-asset domain. Sync: the flood tool posts
+ * this per protected asset; the ledger remains the only cash authority.
+ */
+export const FLOOD_PROTECTION_COST_PER_ASSET_CENTS = 1_500;
+
+/** Maximum assets one `protect_flood_assets` call may protect. */
+export const MAX_FLOOD_PROTECTION_ASSETS_PER_CALL = 6;
 
 // @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
 /** Asset kinds tracked by the infrastructure inventory. */
@@ -712,10 +735,7 @@ export function floodProtectionActive(input: {
   readonly day: number;
 }): boolean {
   if (!input.protectedFlag) return false;
-  if (
-    input.throughDay === undefined ||
-    input.stampedYearIndex === undefined
-  ) {
+  if (input.throughDay === undefined || input.stampedYearIndex === undefined) {
     return false;
   }
   return (
@@ -1397,9 +1417,9 @@ export function failedStorageSpoilageFactor(
     ) {
       const structureFactor = flowerCoolerSpoilageFactor(structure);
       const assetId = structure.infrastructureAssetId ?? structure.id;
-      const asset = (
-        state.extendedSystems?.infrastructure?.assets ?? []
-      ).find((candidate) => candidate.id === assetId);
+      const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+        (candidate) => candidate.id === assetId,
+      );
       return asset?.failed === true
         ? Math.max(structureFactor, Math.min(2, 1 + FAILED_BIN_SPOILAGE_STEP))
         : structureFactor;
@@ -1510,13 +1530,13 @@ export function applyStructureWeatherDamage(
   readonly writeDownCents: number;
   readonly damagedAssetIds: readonly string[];
 } {
-  const severity = Math.max(0, Math.min(1, input.severity));
+  const severity = Math.max(0, Math.min(2, input.severity));
   if (severity <= 0) {
     return { state, damagedIds: [], writeDownCents: 0, damagedAssetIds: [] };
   }
   const damagePct = Math.round(
     Math.min(
-      MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      MAX_COMPOUND_STORM_DAMAGE_PCT,
       severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
     ),
   );
@@ -1579,7 +1599,7 @@ export function applyStructureWeatherDamage(
         : severity;
     const assetDamagePct = Math.round(
       Math.min(
-        MAX_STORM_STRUCTURE_DAMAGE_PCT,
+        MAX_COMPOUND_STORM_DAMAGE_PCT,
         localSeverity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
       ),
     );
@@ -1674,10 +1694,10 @@ export function applyMachineStormDamage(
     readonly seed?: string;
   },
 ): FarmState {
-  const severity = Math.max(0, Math.min(1, input.severity));
+  const severity = Math.max(0, Math.min(2, input.severity));
   const damagePct = Math.round(
     Math.min(
-      MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      MAX_COMPOUND_STORM_DAMAGE_PCT,
       severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
     ),
   );
@@ -1866,6 +1886,7 @@ export function protectAssetsFromFlood(
   state: FarmState,
   assetIds: readonly string[],
   throughDay = state.clock.day,
+  throughYearIndex = state.clock.yearIndex,
 ): {
   readonly state: FarmState;
   readonly protectedMachineIds: readonly string[];
@@ -1884,7 +1905,7 @@ export function protectAssetsFromFlood(
       ...machine,
       floodSafe: true,
       floodProtectedThroughDay: throughDay,
-      floodProtectedYearIndex: state.clock.yearIndex,
+      floodProtectedYearIndex: throughYearIndex,
     };
   });
   const structures = state.structures.map((structure) => {
@@ -1895,7 +1916,7 @@ export function protectAssetsFromFlood(
       ...structure,
       floodProtected: true,
       floodProtectedThroughDay: throughDay,
-      floodProtectedYearIndex: state.clock.yearIndex,
+      floodProtectedYearIndex: throughYearIndex,
     };
   });
   const assets = state.extendedSystems?.infrastructure?.assets;
@@ -1906,7 +1927,7 @@ export function protectAssetsFromFlood(
       ...asset,
       floodProtected: true,
       floodProtectedThroughDay: throughDay,
-      floodProtectedYearIndex: state.clock.yearIndex,
+      floodProtectedYearIndex: throughYearIndex,
     };
   });
   return {
@@ -1946,15 +1967,28 @@ export function applyFloodAssetExposure(
   readonly state: FarmState;
   readonly damagedIds: readonly string[];
   readonly coldStoreDamagedIds: readonly string[];
+  readonly spoiledLotIds: readonly string[];
+  readonly coldStoreContentsLossCents: number;
 } {
   const coldStoreDamagedIds: string[] = [];
+  const spoiledLotIds: string[] = [];
+  let coldStoreContentsLossCents = 0;
+  const coldStoreContentsLossPct = new Map<string, number>();
   const damagePct = Math.round(
     Math.min(
       MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
       Math.max(0, severity) * MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
     ),
   );
-  if (damagePct <= 0) return { state, damagedIds: [], coldStoreDamagedIds };
+  if (damagePct <= 0) {
+    return {
+      state,
+      damagedIds: [],
+      coldStoreDamagedIds,
+      spoiledLotIds,
+      coldStoreContentsLossCents,
+    };
+  }
   const exposurePctFor = (fieldId: string | undefined): number =>
     Math.min(
       MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT,
@@ -2051,6 +2085,13 @@ export function applyFloodAssetExposure(
       }
       damagedIds.push(structure.id);
       coldStoreDamagedIds.push(structure.id);
+      coldStoreContentsLossPct.set(
+        structure.id,
+        Math.round(
+          COLD_STORE_CONTENTS_FLOOD_LOSS_PCT *
+            (1 - COLD_STORE_FLOOD_PROTECTION_FACTOR),
+        ),
+      );
       return {
         ...applyStructureConditionWrite(
           cleared,
@@ -2068,7 +2109,13 @@ export function applyFloodAssetExposure(
       };
     }
     damagedIds.push(structure.id);
-    if (coldStore) coldStoreDamagedIds.push(structure.id);
+    if (coldStore) {
+      coldStoreDamagedIds.push(structure.id);
+      coldStoreContentsLossPct.set(
+        structure.id,
+        COLD_STORE_CONTENTS_FLOOD_LOSS_PCT,
+      );
+    }
     const condition = Math.max(0, structure.condition - exposurePct);
     return {
       ...applyStructureConditionWrite(cleared, condition),
@@ -2085,9 +2132,19 @@ export function applyFloodAssetExposure(
   });
   const originalAssets = state.extendedSystems?.infrastructure?.assets;
   const assets = originalAssets?.map((asset) => {
-    const wasProtected = asset.floodProtected === true;
+    const wasProtected = floodProtectionActive({
+      protectedFlag: asset.floodProtected === true,
+      ...(asset.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: asset.floodProtectedThroughDay }),
+      ...(asset.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: asset.floodProtectedYearIndex }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
     let cleared = asset;
-    if (wasProtected) {
+    if (asset.floodProtected === true) {
       const {
         floodProtected: _protected,
         floodProtectedThroughDay: _through,
@@ -2120,8 +2177,16 @@ export function applyFloodAssetExposure(
       ...failedAssetStamp(asset, conditionPct, clock),
     };
   });
+  const coldStoreLoss = applyColdStoreContentsFloodLoss(
+    state.inventory,
+    coldStoreContentsLossPct,
+  );
+  spoiledLotIds.push(...coldStoreLoss.spoiledLotIds);
+  coldStoreContentsLossCents += coldStoreLoss.lossCents;
+  const inventory = coldStoreLoss.inventory;
   const changed =
     damagedIds.length > 0 ||
+    inventory !== state.inventory ||
     machines.some(
       (machine, index) => machine !== state.machinery.machines[index],
     ) ||
@@ -2129,10 +2194,23 @@ export function applyFloodAssetExposure(
       (structure, index) => structure !== state.structures[index],
     ) ||
     assets?.some((asset, index) => asset !== originalAssets?.[index]) === true;
-  if (!changed) return { state, damagedIds, coldStoreDamagedIds };
+  if (!changed) {
+    return {
+      state,
+      damagedIds,
+      coldStoreDamagedIds,
+      spoiledLotIds,
+      coldStoreContentsLossCents,
+    };
+  }
+  const coldStoreNote =
+    coldStoreDamagedIds.length === 0 && coldStoreContentsLossCents === 0
+      ? ''
+      : `; cold stores damaged: ${coldStoreDamagedIds.join(', ') || 'none'} (${spoiledLotIds.length} stored lot(s) spoiled, ${coldStoreContentsLossCents}c)`;
   return {
     state: applyInfrastructureServiceDerates({
       ...state,
+      inventory,
       machinery: { machines },
       structures,
       ...(assets === undefined
@@ -2160,13 +2238,58 @@ export function applyFloodAssetExposure(
                 yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'FLOOD_ASSET_DAMAGE',
-                message: `Flood exposed ${damagedIds.length} unprotected asset(s); use protect_flood_assets before the next night`,
+                message: `Flood exposed ${damagedIds.length} unprotected asset(s)${coldStoreNote}; use protect_flood_assets before the next night`,
               },
             ],
           }),
     }),
     damagedIds,
     coldStoreDamagedIds,
+    spoiledLotIds,
+    coldStoreContentsLossCents,
+  };
+}
+
+/**
+ * Spoil a bounded share of inventory held inside flood-damaged cold stores.
+ * Purpose: floodwater entering a cold store writes down stored contents, not
+ * only the building. Owner: infrastructure/flood exposure. Sync: only lots
+ * stamped to a damaged cold-store structure are touched.
+ */
+function applyColdStoreContentsFloodLoss(
+  inventory: FarmState['inventory'],
+  lossPctByStructureId: ReadonlyMap<string, number>,
+): {
+  readonly inventory: FarmState['inventory'];
+  readonly spoiledLotIds: readonly string[];
+  readonly lossCents: number;
+} {
+  if (lossPctByStructureId.size === 0) {
+    return { inventory, spoiledLotIds: [], lossCents: 0 };
+  }
+  const spoiledLotIds: string[] = [];
+  let lossCents = 0;
+  let changed = false;
+  const mapped = inventory.map((lot) => {
+    const structureId = lot.storageStructureId;
+    if (structureId === undefined || structureId === null) return lot;
+    const lossPct = lossPctByStructureId.get(structureId) ?? 0;
+    if (lossPct <= 0) return lot;
+    const keep = (100 - lossPct) / 100;
+    const quantity = Math.max(0, Math.round(lot.quantity * keep * 100) / 100);
+    const valueCents = Math.max(0, Math.round(lot.valueCents * keep));
+    const written = lot.valueCents - valueCents;
+    if (quantity === lot.quantity && valueCents === lot.valueCents) return lot;
+    changed = true;
+    spoiledLotIds.push(lot.id);
+    lossCents += written;
+    return { ...lot, quantity, valueCents };
+  });
+  if (!changed) return { inventory, spoiledLotIds, lossCents };
+  return {
+    inventory: mapped,
+    spoiledLotIds,
+    lossCents,
   };
 }
 
@@ -3079,20 +3202,33 @@ export function applyStorageCombustionNight(
   for (const structure of next.structures) {
     const lots = lotsInStructure(next, structure.id);
     if (lots.length === 0) continue;
-    const heating = lots.filter((lot) =>
-      siloHeatingRisk(
-        typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
-        25,
-        lot.wetHoldingHours ?? 0,
-        lot.storageQuality?.handlingClass === 'oilseed',
+    // One temperature authority: each lot's own reading (or the published
+    // provisional 20 C), shared with the Night loss and the event gate.
+    const heatingIds = new Set(
+      siloHeatingRiskLots(
+        lots.map((lot) => ({
+          id: lot.id,
+          moisturePct: lot.moisturePct,
+          wetHoldingHours: lot.wetHoldingHours,
+          grainTemperatureC: lotBinTemperatureC(lot),
+          storageQuality: lot.storageQuality,
+        })),
       ),
     );
-    if (heating.length > 0 && lots.length > 1) {
+    const heating = lots.filter((lot) => heatingIds.has(lot.id));
+    const spreadTargets = lots.filter(
+      (lot) =>
+        !heatingIds.has(lot.id) &&
+        typeof lot.wetHoldingHours === 'number' &&
+        lot.wetHoldingLimitHours !== undefined,
+    );
+    if (heating.length > 0 && spreadTargets.length > 0) {
       const heatedIds = new Set(heating.map((lot) => lot.id));
+      const spreadIds = new Set(spreadTargets.map((lot) => lot.id));
       next = {
         ...next,
         inventory: next.inventory.map((lot) =>
-          lot.storageStructureId === structure.id && !heatedIds.has(lot.id)
+          lot.storageStructureId === structure.id && spreadIds.has(lot.id)
             ? {
                 ...lot,
                 wetHoldingHours: (lot.wetHoldingHours ?? 0) + 6,
@@ -3109,7 +3245,7 @@ export function applyStorageCombustionNight(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: STORAGE_HEATING_CONTAGION_CODE,
-        message: `Heating lot in ${structure.id} is warming ${lots.length - heating.length} co-stored lot(s); aerate or dry now with manage_storage`,
+        message: `Heating lot in ${structure.id} is warming ${spreadTargets.length} co-stored lot(s); aerate or dry now with manage_storage`,
         enablingTool: 'manage_storage',
       });
     }

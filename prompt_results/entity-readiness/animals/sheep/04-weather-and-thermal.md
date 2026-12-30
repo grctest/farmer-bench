@@ -1,44 +1,42 @@
-# Stage 04 — Weather and thermal conditions (good and bad)
+# Stage 04 — Weather and thermal conditions: good and bad
 
-**Verdict: partially functional.** Heat, humidity and flystrike are real, seeded and consequential for sheep, and shearing measurably relieves them. But the sheep gets no forward heat-window alert, so the agent is not told to shear or shelter before the event (SHEEP-05).
+Evidence class: `source-verified` (2026-12-28). Verdict: **Partially functional** — the thermal/flystrike model is live, but the sheep heat-window advisory is absent (SH-03).
 
-Context: seed `farmbench`, ruleset `realism_v1`, detail `individual`, opening `standard`, horizon 365 days. No runtime probe.
+## What is expected
+
+Daily temperature and humidity drive `heatIntakeFactor`; a hot humid spell with a full fleece raises intake loss and flystrike risk. `shearReliefActive` provides relief; `buildObservation` should warn the agent a heat window is coming so it can shear or shade.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Heat intake slides from 32 °C (0.95) to 38 °C (0.7 floor), humidity compounds it, ventilation/density/water adjust | source-verified | `src/farmbench/engine/livestock-ration.ts:920-992` |
-| Sheep heat-recovery share is 0.5 when shorn | source-verified | `livestock-ration.ts:994-1058` |
-| The husbandry path reads the seeded day's tMax, tMin, precip and relative humidity | source-verified | `src/farmbench/engine/livestock-husbandry.ts:196-240` |
-| Flystrike is not opt-in: hot ruminant season forces the discipline path | source-verified | `livestock-husbandry.ts:241-270` |
-| Sheep strike band is 0.4 health/day with 0.001 mortality; shorn is 0.15 with 0 mortality | source-verified | `livestock-husbandry.ts:735-759, 873-892` |
-| Wet bedding in freezing weather costs health for bedding-sensitive species | source-verified | `livestock-husbandry.ts:794-816, 584-594` |
-| Heat-window alerts exist for layers, broilers and feedlot, not sheep | source-verified | `src/farmbench/engine/observe-alerts.ts:1725-1748, 3103-3157` |
-| Shorn sheep are relieved; shear stamp does not relieve cattle | committed-artifact | `tests/unit/entity-readiness/animals-sheep.test.ts:318-375` |
-| Humidity reaches the intake curve | committed-artifact | `tests/unit/entity-readiness/animals-sheep.test.ts:409-421` |
+| Gate | Observation | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | Weather read tools (`get_weather` etc.) and the live tick use the seeded weather authority | `weatherForRunDay`, `dailyWeather` | source-verified |
+| Exposed | `manage_livestock action=shelter` (shelterKind), `microclimate`, `fly_control` | `MANAGE_LIVESTOCK_ACTIONS`; `registry-livestock-parasites.ts:251` | source-verified |
+| Reachable | `heatIntakeFactor` and `heatFactorForHerd` accept tMaxC, relativeHumidityPct, densityRatio, waterAvailable, shelterKind, shorn | `livestock-ration.ts:936`; `livestock-husbandry.ts:225` | source-verified |
+| Executed | `advanceHerdForTick` → `herdDiscipline` calls `heatFactorForHerd` with `shorn: herd.speciesId === 'sheep' && shearReliefActive(herd, clockOrdinal)` | `livestock-husbandry.ts:228–236` | source-verified |
+| Executed | Heat factor is folded into `gainMultiplier`/`yieldMultiplier` (production and growth), not text | `livestock-husbandry.ts` quiet/notes path | source-verified |
+| Executed | Flystrike season (`isFlySeason(tMaxC)`) forces the sheep husbandry path even with no opt-in seam | `livestock-husbandry.ts:243–247` | source-verified |
+| Executed | `flyControlFresh` (a `fly_control` window) and `shorn` reduce flystrike/stress; unshorn + no fly control = highest pressure | `livestock-husbandry.ts` ~828–900 | source-verified |
+| Effective | `shearReliefActive` reads `herd.care.lastShearYearIndex/lastShearDay`, 120-day `SHEAR_RELIEF_DAYS` window; shearing writes it via `recordCareTask` | `livestock-husbandry.ts:1863`; `care.ts:571` | source-verified |
+| Effective | Water freeze (`waterFreezeFraction`) and heat combine with water shortfall in `conditionDrift`/`dailyMortality` | `livestock-reserves.ts` | source-verified |
+| Observable | Observation publishes herd `heatDanger`, `thermalThreshold`, `welfare.band`, `wool.daysSinceShear` and `wool.clipTakenThisYear` | `observe-views.ts:6223`; `observe-alerts.ts:5291` | source-verified |
+| Observable | **Gap:** no sheep forward heat-window alert; only layers, feedlot, and broilers get one | `observe-alerts.ts` heat-window loop ~2018–2071 / ~3519–3571 | source-verified (SH-03) |
+| Settled | Heat-condition loss flows into production/condition/mortality and hence livestock book value and `scoreFarmRun` | `livestock-tick.ts` finalize | source-verified |
+| Repeatable | Seasonal cycle is deterministic from the seeded weather stream per crop year | `weatherForRunDay` | source-verified |
 
-## End-to-end trace
+## Good versus bad conditions (source)
 
-- **Exposed.** Weather is published through observation; `manage_livestock action:shelter` and `microclimate` set shelter/brooder/airflow; `husbandry_task shear` and `shear_wool` take the fleece.
-- **Reachable.** Sheep can be shorn once per year; shelter kind can be set on the herd.
-- **Executed.** `createLivestockSystem` resolves `runWx` once (`livestock.ts:426-431`) and passes it into `advanceHerdForTick` → `herdDiscipline` → `heatFactorForHerd` and `programmePenalties`.
-- **Effective.** Heat factor multiplies gain and yield; strike adds health and mortality; shear relief recovers half the lost intake and cuts the strike band from 0.4 to 0.15.
-- **Observable and recoverable.** Observation publishes heat and the wool state; the missing part is the forward warning for sheep.
-- **Settled and durable.** Weather is seed-addressed per day and replays identically; the shear stamp persists.
-- **Repeatable and economical.** Same seed reproduces the same hot days.
+- **Good:** moderate, dry weather (no heat factor), shorn within 120 days, a fresh `fly_control` window, steady water (catalog 5 L/head/day), adequate hay.
+- **Bad:** hot humid spell (≥32 °C) with a full fleece and no shelter → intake/gain/yield multiplier falls, condition drifts, heat mortality band can bite; flystrike pressure is highest in `SHEAR_HEAT_RELIEF_MONTHS` when `shorn` is false and `flyControlFresh` is false; drought empties the hay/water reserve budget.
+
+## Trace gap
+
+`buildObservation` → `domainObservationAlerts` iterates herds and emits `herd:heat_window:*` only for `layer`, `feedlot` and (separately) broilers. A sheep flock gets no `herd:heat_window:<id>:<day>` alert, so the agent must call the weather tool itself before it shears or shades. This is the one advertised capability missing from this stage.
 
 ## Findings
 
-### SHEEP-05 (Medium) — no sheep heat-window or shear opportunity alert
+- **SH-03 (Medium):** add a sheep branch to the heat-window loop in `observe-alerts.ts` using the same seeded forecast and a `shear_wool` / `manage_livestock action=shelter` enabling hint.
 
-`observe-alerts.ts` publishes forward heat windows for layers ("prepare shelter and ventilation before egg output falls", lines 1725-1748), broilers (3103-3131) and feedlot ("prepare shade and water", 3131-3157). Sheep have the highest strike band of any species (0.4 vs 0.2) and the largest shear-relief share (0.5), yet there is no sheep heat alert and no opportunity telling the agent to shear before the hot window. `grep` over `observe-alerts.ts` for `shear`/`fly` returns nothing; the only sheep-specific alert is the mineral warning.
+## Required verification
 
-Fix: add a sheep branch alongside the existing heat-window alert with `enablingTool: manage_livestock` (action `shelter`) and a companion `husbandry_task action:shear` opportunity when the flock is unshorn in season.
-Positive scenario: a forecast ≥ 32 °C with an unshorn flock raises the alert and shearing lowers the next day's heat factor. Negative scenario: a shorn flock or a mild forecast raises nothing.
-
-### Seasonal and drought notes
-
-- **Seasonality is real:** the fly penalty keys on `isFlySeason(tMaxC ≥ 27)` and the day's weather, not a cosmetic label.
-- **Wool quality is affected indirectly:** the fleece grade reads health and days since shear (`livestock-husbandry.ts:1943-1972`), so a struck, sick flock grades lower.
-- **Drought:** the pasture path applies a drought forage factor (`livestock.ts:469-485`); hay itself is purchased, so "drought empties the hay budget" is only indirect and is not separately enforced.
+A fixed-seed probe with a forecast ≥32 °C should show (a) an unshorn sheep herd's intake multiplier < 1, (b) a shorn herd's multiplier closer to 1, and (c) after the SH-03 fix, a sheep heat-window alert naming `shear_wool`.

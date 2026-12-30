@@ -1,74 +1,64 @@
-# Stage 5 - Relist cost
+# Stage 5 — Relist cost
 
-Question: `AUCTION_RELIST_COST_CENTS` - is the fee charged on a failed reserve,
-and is the relist tool reachable?
-
-## Design intent (the docs disagree with each other)
-
-- `lat.md/machinery-labor.md#Acquisition and auctions`: "`auctionToolEntries`
-  posts the flat failed-sale fee once at the failed settlement that marks a
-  listing `not_sold` (stamping `relistCostCents`), and relisting never charges it
-  again".
-- `lat.md/tool-catalog.md#Machinery and labor`: "a failed reserve leaves cash
-  untouched, and `relist_machine_auction` posts the 7,500-cent fee once as it
-  reopens the listing".
-
-Both cannot be true; the code follows the first (F49-11).
-
-## Code trace
-
-`src/farmbench/engine/machinery.ts` line 1829:
-`AUCTION_RELIST_COST_CENTS = 7_500`.
-
-Live callers:
-
-- `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`
-  (lines 234-263): `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0`;
-  `failedSaleFeeCents = feeAlreadyPaid ? 0 : (dealerQuote.relistFeeCents ??
-  AUCTION_RELIST_COST_CENTS)`; posts `contractor_expense` debit / `cash` credit,
-  then stamps `status: 'not_sold'` and `relistCostCents`.
-- `src/farmbench/engine/quote.ts#equipmentDealerQuote` (line 107) publishes
-  `relistFeeCents: AUCTION_RELIST_COST_CENTS`; this is the dealer quote used by
-  list/settle/relist.
-
-`src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction`
-(order 45.7, phase `M/A/E`, no availability predicate) accepts a `not_sold`
-listing, optional new reserve, re-checks lease/lien/bound-machine gates, sets
-`status: 'relisted'` and returns `relistFeeCents: 0`. It is reachable through the
-dispatcher (`OK` in the probe).
-
-## Probe (`--seed 1`, utility tractor, impossible reserve)
-
-```json
-{
-  "cashDeltaAfterFailure": -7500,
-  "relistFeeCents": 7500,
-  "relistCostCents": 7500,
-  "cashDeltaAfterRelist": -7500,
-  "secondFailure": { "firstGross": 934384, "secondGross": 934384,
-                     "secondFee": 0, "relistCost": 7500 }
-}
-```
-
-## What works
-
-- The fee is charged exactly once per listing, on the failed reserve, and the
-  relist action is reachable and free.
-- Forged caller `relistFeeCents` is ignored; the engine quote is authoritative.
-
-## What is broken or missing
-
-- `lat.md/tool-catalog.md` contradicts the code and `lat.md/machinery-labor.md`
-  (F49-11).
-- After the failure the listing is invisible in observation (F49-03), so the
-  agent must retain `listingId` to use the relist tool at all.
-- The fee is posted to `contractor_expense`, not an auction/marketing account
-  (F49-13).
-- Relisting on the same day cannot change the hammer: the noise coordinate is
-  `(seed, day, machineId)`, so a second settlement reproduces `934,384c`
-  exactly; only a changed reserve or a new day can change the outcome (F49-06).
+Question: `AUCTION_RELIST_COST_CENTS`: is the fee charged on a failed reserve, and
+is the relist tool reachable?
 
 ## Verdict
 
-**Works** mechanically; documentation and observability around it are
-inconsistent.
+**Pass.** The 7,500c failed-sale fee is charged once at the failed settlement, the
+relist tool is registered and reachable, and relisting charges nothing further.
+Two caveats: the relist does not itself advance the sale day, and the observation
+slice would report a static 7,500c even after the fee is paid (if it were not
+pruned).
+
+## Source trace
+
+- `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS = 7_500`.
+- Live callers: `src/farmbench/engine/quote.ts#equipmentDealerQuote` returns
+  `relistFeeCents: AUCTION_RELIST_COST_CENTS`; the settle handler reads
+  `dealerQuote.relistFeeCents ?? AUCTION_RELIST_COST_CENTS`;
+  `src/farmbench/engine/observe-views.ts` publishes it in the auction row;
+  `src/farmbench/tools/registry/machinery-auction.ts` description/implementation.
+- Failed reserve (`settle_machine_auction`): `feeOnceKey =
+  'auction-failed-fee:' + listingId`; posts a balanced
+  `contractor_expense` debit / `cash` credit; stamps `relistCostCents`; the
+  listing moves to `not_sold`; emits `MACHINE_AUCTION_UNSOLD` with
+  `enablingTool: 'relist_machine_auction'`.
+- `relist_machine_auction`: only accepts a `not_sold` listing, replaces an optional
+  reserve, sets status `relisted`, returns `relistFeeCents: 0`; it does not touch
+  cash or the ledger.
+- Second failure after relist: `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0`
+  → fee is 0 (documented "once per listing" behaviour).
+
+## Runtime probe (`--seed 1`)
+
+- Failed reserve on `MA-planter_8row-0`: cash **−7,500c**, `relistFeeCents: 7500`,
+  `relistCostCents: 7500`, `feeOnceKey:
+  'auction-failed-fee:MA-planter_8row-0'`, listing `not_sold`.
+- `relist_machine_auction {listingId, reservePriceCents: 0}`: `OK`, status
+  `relisted`, **`relistFeeCents: 0`**, cash delta **0**, reserve updated to 0.
+- `settle_machine_auction` after the relist: `OK`, `sold: true`, proceeds 698,605c;
+  total cash for the sequence was `10,000,000 − 7,500 + 698,605 = 10,691,105c`.
+
+Probe of the same-day relist trap: relisting and settling again on the same day
+reproduces the same day-keyed hammer (gross 735,675, noise −0.0191). Advancing one
+day (`end_phase` ×3 + `end_day`) and settling gives a fresh draw (gross 688,650,
+noise −0.0818). So "relist to try another sale day" only works if the agent also
+advances the clock; a same-day relist is a guaranteed repeat.
+
+## Caveat in observation
+
+`observe-views.ts` hard-codes `relistCostCents: AUCTION_RELIST_COST_CENTS` in the
+auction row regardless of the listing's accumulated `relistCostCents` (0 before a
+failure, 7,500 after). This is currently masked because the slice is pruned (stage
+1); it will need fixing alongside the slice fix.
+
+## Fixes
+
+1. In `src/farmbench/engine/observe-views.ts`, use
+   `listing.relistCostCents ?? 0` for the row instead of the constant, and include
+   `relistCostCents` in the settlement payload for symmetry.
+2. Optionally stamp `relistedForDay` on `relist_machine_auction` and make
+   `settle_machine_auction` refuse (or warn) until the next calendar day so the
+   tool's "another sale day" promise is enforced.
+

@@ -1,66 +1,249 @@
-# Findings and fixes
+# Findings and fixes — information ROI farmer
 
-Severity-ranked. All findings are **source-verified** with a file/symbol pair and the live caller chain where one exists. No fixed-seed dispatcher probe and no tests were run (operator constraint), so no finding claims an observed runtime result.
-
-## Confirmed working (not findings)
-
-- `get_value_of_information` is a pure descriptive read (`src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`, invoke returns `state` unchanged, `code: 'OK'`).
-- `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial` are registered in `src/farmbench/tools/registry.ts#orderedTools` (L145–L146), phase `'*'`, and post real ledger debits through `src/farmbench/tools/registry/info-common.ts#payCash` → `ledger.ts#postLedgerEntry`.
-- Three decision chains are statically live: sensor → `schedule_irrigation` depth; scouting → `sprayThresholdBlock` admissibility; paid advice → ≤1% `sell_spot` quote.
-- No "published helper with no live caller" was found among the named helpers: `settleStripTrialsNight` is called by `finance-system.ts#createFinanceSystem` (L189), `advanceSensorDriftNight` by `machinery-system.ts` (L682), `advanceAdviceNight` by `finance-system.ts` (L185).
+Severity-ranked, with the live-caller chain or seed-1 probe that proves each
+finding. Evidence classes: `runtime-probed (seed 1)` and `source-verified`.
 
 ---
 
-## F1 — MEDIUM: the lens's fixed-seed paid-vs-unpaid ROI A/B does not exist
+## HIGH — H1. On the default zoned field, crop stands live per zone so the scouting treatment and spray gate are bypassed
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` ~L1765–L1784 registers `v6-paid-weather-service-farmer` with `proxyLens(lotLens(...))` over a synthetic `weather_service` lot (18,000¢ vs 0¢) — a fidelity/fee proxy, not a purchase through `subscribe`/`buy_sensor`/`scout_field_visit`/`run_strip_trial`. The other advice-shaped lenses (`cash-bid-weight-advice-farmer` ~L1138, `advice-rumour-price-signal-farmer` ~L1161, `price-forecast-farmer` ~L1157) transform market-price paths, not information purchases. `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` and `infoValueToolEntries#get_value_of_information` are read-only (`invoke` returns `state` unchanged). Committed artifact `docs/reference/scripted-year-baseline.json` carries 120 lenses, none an information-purchase A/B.
-- **Live-caller chain that would be needed:** `runner/scenario-library.ts#runLensCounterfactual` (called by `#runV6PersonaCounterfactuals`) → careful/control arms → `lensMetric` → `pass = careful−control > 0`. No spec feeds a purchase into it.
-- **Why it matters:** the benchmark cannot say whether paid information beats its cost. Purchase prices are 12,000–65,000¢ (sensor), 18,000–60,000¢ (subscription), 1,500¢+25¢/acre (scout) and 5,000¢+40¢/acre/rep (trial); the settled effects are bounded (irrigation error ≤12 mm, advice sale ≤100 bps). Sign of ROI is unproven.
-- **Fix:** add a `LensCounterfactualSpec` (`info-roi-farmer`) in `src/farmbench/runner/lifecycle-drivers-environmental.ts` whose paid arm invokes the four real purchase tools via `src/farmbench/runner/dispatcher.ts#invokeTool` on `--seed 1`; run it through `runner/scenario-library.ts#runLensCounterfactual` with `metric: 'nav'` and a cash twin; publish with `publishLensCounterfactual` including both terminal hashes and the decision delta (irrigation `advisedMm`, spray work-order id, advice `signalRef`). Cite the artifact from `lat.md/scoring.md#NAV and counterfactual evidence`.
+**Evidence (runtime-probed, seed 1):** `probes/probe-10-zoned-field-bypass.seed1.out`.
 
-## F2 — MEDIUM: strip-trial winner is written to state but no tool consumes it at settlement
+- After planting `corn_early` on the default field `F-001`, the state is:
+  `afterPlant.fieldCropStandStage: null`, `afterPlant.zoneStages: ["emergence","emergence"]`.
+- `scout_field_visit` returns `code: OK` with a weed reading, and the persisted
+  scouting record has **no `treatment` field**:
+  `{ id: "SCOUT-F-001-0-103-1", focus: "weed", pressure: 0.167, uncertainty: 0.55, source: "walk" }`.
+- `scout_field` returns `NO_CROP` (`reason: "nothing to scout on bare ground"`)
+  because `field.cropStand` is undefined even though the zones carry a stand.
+- `spray_field` does not return `ENABLING_TOOL_REQUIRED`; it passes the
+  scouting gate and only fails later on the weather window
+  (`WORK_WINDOW_CLOSED / SMOKE_RESTRICTED`).
 
-- **Where:** `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision` is called only by `#settleStripTrialsNight` (L346–L355), which writes `infoNetwork.stripTrials[].recommendedVarietyId` and `state.stripTrials[].varietyId`. Live caller: `src/farmbench/engine/finance-system.ts#createFinanceSystem` L189 → `settleStripTrialsNight`.
-- **No consumer:** repo-wide grep of `stripTrials` shows reads only in `src/farmbench/tools/registry/info-economy.ts` (writer/read tool), `info-value.ts` (read), `state/types.ts` (shape) and `state/invariants-sensing-marketing-water.ts#assertStripTrials`. `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` resolves `varietyEffect.varietyId` from caller/catalog, never from `state.stripTrials`.
-- **Why it matters:** the trial's cost and owner hours buy an estimate the agent can read, but nothing turns the winning variety into a changed practice or input decision; `stripTrialAlerts` even points only to `get_trial_results`, not to the action that would use it.
-- **Fix:** in `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, when the caller omits a variety and a completed high-confidence trial exists for that field/crop/year, default from `state.stripTrials[].varietyId` and annotate `basis: 'strip_trial_high_confidence'`, `trialId`, `enablingTool: 'plant_field'`. In `strip-trials.ts#stripTrialAlerts`, add a `plant_field` hint when `status === 'complete'`. In `info-records.ts#toStripTrialState`, stop writing `varietyId: trial.varietyB` before a decision exists (rename to `candidateVarietyId`).
+**Root cause (source-verified):**
+- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
+  returns `null` immediately when `field.cropStand === undefined` (line 122).
+- `src/farmbench/tools/registry/info-economy.ts` (`scout_field_visit` invoke)
+  builds the `treatment` block only when `field.cropStand` is defined; the
+  zoned stand in `field.zones[].cropStand` is never read.
+- `src/farmbench/tools/registry/field-work.ts` (`scout_field` invoke) reads
+  `const stand = field.cropStand;` and returns `NO_CROP` when undefined.
+- Planting on a zoned field records the stand on the zones through
+  `src/farmbench/engine/crop-zone-commit.ts` (the work order carries
+  `zones: [Z-01, Z-02]`); `field.cropStand` is only set on the whole-field path.
+- The committed seed-1 reference artifact agrees at year scale:
+  `docs/reference/scripted-year-baseline.json` → seed 1 `harvestedCropLots: 0`
+  (the scripted loop watches `currentField.cropStand?.stage === 'mature'`).
 
-## F3 — LOW: status view omits sensor/scout/trial ownership and pricing; VOI has no discovery hint
+**Consequence for this lens:** on the default seed-1 farm a paid
+`scout_field_visit` cannot produce a treatment decision or gate a spray, so it
+cannot change a real agronomic decision. The information-ROI loop is broken at
+the default configuration.
 
-- **Where:** `src/farmbench/engine/observe.ts#buildObservation` info slice (~L4114–L4221) publishes `availableSubscriptions`, `adviceSources`, `adviceReads`, `pendingAdvice`, `subscriptionIds`, but no owned `sensors`, scouting or trial summary. Repo-wide grep finds `get_value_of_information` only in its own file — no alert/notice/opportunity hint names it. `src/farmbench/engine/profit-opportunities.ts` lists only `subscribe` (`paid_weather_service` ~L398) among info levers; `get_profit_levers` therefore cannot advertise `buy_sensor`, `scout_field_visit` or `run_strip_trial`.
-- **Why it matters:** a text-only agent cannot establish both A/B arms from one status read; it must know to call four extra read tools.
-- **Fix:** add `availableSensors`, per-field `scouting`, `trials` and `enablingTool: 'get_value_of_information'` to the `info` slice (all under `ADVISORY_PROJECTION_BASIS`); add the three missing levers to `profit-opportunities.ts` beside `paid_weather_service`.
-
-## F4 — LOW: a free field walk satisfies the same spray gate as a paid visit
-
-- **Where:** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` accepts both `scout_field` and `scout_field_visit` in `enablingTools`, and `matchingScout` treats `entry.source === 'walk'` as a valid pest read (L137–L150, L165–L218). `src/farmbench/tools/registry/field-work.ts#scout_field` writes a `source: 'walk'` entry with a `treatment` decision (L916–L955); `info-economy.ts#scout_field_visit` writes a `source: 'sensor'`-quality paid entry with the same treatment shape. Live caller chain for the gate: `field-work.ts#fieldWorkToolEntries` spray invoke L418 → `sprayThresholdBlock` → `createSprayWorkOrder`.
-- **Why it matters:** the paid visit buys precision, not admissibility; an agent can satisfy "scout before spray" for zero cash, weakening the paid-info ROI story.
-- **Fix:** either require `entry.source === 'sensor'` (or an `uncertainty` floor) in `sprayThresholdBlock#matchingScout` and drop the free walk from `enablingTools`, or document in `lat.md/precision-agronomy.md#Scouting` that the free walk is sufficient and stop implying the paid visit gates spray.
-
-## F5 — LOW: `get_value_of_information` has no machine-readable non-mutating marker
-
-- **Where:** `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` invoke (~L86–L211) returns `state` unchanged and `code:'OK'`, with only descriptive `data`. `src/farmbench/runner/dispatcher.ts#envelope` (L707–L753) emits `status/code/data/stateHash/navCents/rounds/availableTools` and no `stateChanged` for ordinary results (the field is used only for the dry-run `advance_one_day` branch at L1383–L1392).
-- **Fix:** add `stateChanged: false` to the VOI `data` payload (and optionally `kind: 'advisory'` per pricing row), matching `src/farmbench/tools/dry-run.ts#invokeDryRun` so schema-driven agents can prove the read was free.
-
-## F6 — LOW: the four purchases cannot be dry-run previewed
-
-- **Where:** `src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS` (L235+) wraps machinery, labor, markets, finance, leases, field_work, livestock, apiary, storage, operations and scheduler — not `observe`. `lat.md/tool-domains.md#Dry run` states read tools deliberately reject `dry_run`. The purchase tools live in `domain: 'observe'`.
-- **Why it matters:** an agent cannot preview the cash/NAV delta of a 12,000–65,000¢ purchase before committing, even though pricing is published.
-- **Fix:** wrap the four write entries individually with `src/farmbench/tools/dry-run.ts#withDryRun` rather than adding the whole `observe` domain, so `dry_run: true` returns a `DryRunPreview` on cloned state without making reads accept the flag.
-
-## F7 — LOW: purchase/benefit accounting is asymmetric across info tools
-
-- **Where:** `src/farmbench/tools/registry/info-common.ts#payCash` defaults to `professional_fees` (expensed immediately); `info-economy.ts#buy_sensor` passes `accountId: 'equipment'` (capitalized) while `subscribe`, `scout_field_visit` and `run_strip_trial` expense at purchase. `src/farmbench/engine/scoring.ts#sensorCapitalCents` and `info-sensors.ts#sensorResidualCents` write sensor residual down at expiry; `lat.md/information-programs.md#Sensors and subscriptions` describes prepaid 365-day subscriptions.
-- **Why it matters:** an A/B that compares terminal NAV compares immediate full cost against a season of accruing benefit; subscription prepayment is not amortized.
-- **Fix:** in the ROI analysis layer (not settlement), amortize prepaid subscription cost over `offer.durationDays` and disclose `professional_fees` vs `equipment` in the A/B report; optionally add a `prepaidInfoRemainingCents` advisory field via `buildObservation`'s `info` slice.
+**Fix.** Resolve the planted stand from both sources (whole field or zone) with
+one helper, e.g. `standingCropOnField(field)` from
+`src/farmbench/engine/crop-zone-commit.ts`, and use it in:
+- `field-work-resistance.ts#sprayThresholdBlock` (replace the `field.cropStand === undefined` early return),
+- `info-economy.ts` `scout_field_visit` (choose the stand from the field or its
+  zones; apply the treatment to each zone's scouting entry),
+- `field-work.ts` `scout_field` (same),
+- the scripted driver's `currentField.cropStand?.stage === 'mature'` check
+  (`src/farmbench/runner/scripted-day-loop.ts`, `selectScriptedYearTarget`).
 
 ---
 
-## Resolved since prior audit
+## HIGH — H2. A strip trial cannot reach a variety decision inside a 365-day season, and its `varietyId` seam has no consumer
 
-The prior report in this folder (dated 2026-12-16) is treated as a historical lead only. Re-verification against the current checkout (2026-12-18; no git history is available in this workspace) found:
+**Evidence (runtime-probed, seed 1):** `probes/probe-05-strip-trial-decision.seed1.out`.
 
-- **No prior finding was resolved in source.** F1 (trial winner), F2 (ROI unmeasured), F3 (VOI marker), F4 (free walk), F5 (accounting) all still hold; they are re-numbered F2, F1, F5, F4, F7 above with tighter file/symbol+caller evidence.
-- **Newly recorded:** orientation/discovery gap (F3) and absence of dry-run previews for the four purchases (F6).
-- **Confirmed still wired (not fixes, but verified):** `settleStripTrialsNight` remains called from `finance-system.ts#createFinanceSystem` L189; `advanceSensorDriftNight` from `machinery-system.ts` L682; `advanceAdviceNight` from `finance-system.ts` L185; all four purchase tools remain in `orderedTools` and `INFORMATION_DOMAIN_TOOL_NAMES`. The paid-advice → `sell_spot` cap (`ADVICE_SALE_PRICE_CAP_BPS = 100`) and the sensor → `schedule_irrigation` depth chain are present and unchanged.
-- Runtime behavior was **not re-probed** and no tests were run, so no prior or new finding is claimed as an observed `--seed 1` dispatch result.
+- `stripTrialYearHarvestDay(trial, 0) === 300`, so the earliest result lands at
+  day 300 — after the April–May planting window.
+- After one completed year `stripTrialEstimate` returns `confidence: "low"`
+  (1-year trial: mean +21.441; 2-year: +15.461; 3-year: +30.568).
+- `stripTrialVarietyDecision` returns `null` for every one- and two-year read;
+  only the 3-year trial reaches `confidence: "high"` at year index 3 (season 4),
+  returning `varietyId: "corn_full_110rm"`.
+- **No live consumer of `state.stripTrials[].varietyId`**: `rg stripTrials
+  src/farmbench` finds only the writer (`strip-trials.ts`), the type
+  (`state/types.ts`) and the invariant
+  (`invariants-sensing-marketing-water.ts`). `get_trial_results` recomputes from
+  `extendedSystems.infoNetwork.stripTrials` and never reads the public
+  `varietyId`.
+
+**Live caller chain:** `strip-trials.ts#settleStripTrialsNight` (called from
+`src/farmbench/engine/finance-system.ts`) → `stripTrialVarietyDecision` → writes
+`recommendedVarietyId` and `state.stripTrials[].varietyId`; nothing reads it.
+
+**Fix.**
+- `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision`: allow a
+  decision at `low`/`moderate` confidence (with the implied uncertainty band) so
+  a trial started early and read on day 300 can publish a winner in-season.
+- `src/farmbench/engine/strip-trials.ts#stripTrialYearHarvestDay`: return a first
+  result before the next planting window, or expose a provisional mid-season
+  estimate.
+- Wire `state.stripTrials[].varietyId` into the crop-guide recommendation and
+  the default `plant_field` variety so the trial reaches a settled input.
+- `src/farmbench/tools/registry/info-economy.ts#get_trial_results`: add an
+  explicit inputSchema (see M2) so the documented `fieldId` filter is callable.
+
+---
+
+## HIGH — H3. The default status view hides the information economy until after the first purchase
+
+**Evidence (runtime-probed, seed 1):** `probes/probe-01-orientation-exposures.seed1.out`,
+`probes/probe-04-orientation-postspend.seed1.out`, `probes/probe-08-info-network-catalogue.seed1.out`.
+
+- Day-1 `get_observation`: `observationInfoSlicePresent: false`, `infoKeys: []`;
+  `opportunitiesMentioningInfo: []`.
+- After `buy_sensor`: `infoPresent: true` with `availableSubscriptions` (4),
+  `adviceSources` (8), `sensorCoverage`, `noiseMultiplier`.
+- `catalogues.sensors` (5) carries `costCents` but no `enablingTool`;
+  the catalogue-level `enablingTool` is `"release_beneficials"`.
+- `get_profit_levers`: 42 levers, **0** information levers.
+- The only info opportunity in `profit-opportunities.ts` is `paid_weather_service`
+  (`subscribe`) and it is gated on the missing information seam.
+- Working alternative: `get_info_network` is free and returns the full catalogue
+  (`sensors` 5, `subscriptions` 4, `adviceSources` 8) on day 1
+  (`probe-08-info-network-catalogue.seed1.out`), and `get_value_of_information`
+  also exposes per-row prices + enabling tools.
+
+**Live caller chain:** `src/farmbench/engine/observe.ts#buildObservation`
+computes `const infoView = infoNetwork === undefined ? undefined : ...`
+(line 5632) and only spreads it when defined; the seam is created by
+`src/farmbench/tools/registry/info-common.ts#withInfo` on the first purchase.
+
+**Fix.**
+- `observe.ts#buildObservation`: emit the `info` slice (catalogue + counts)
+  unconditionally, or seed an empty `infoNetwork` in `createRun`.
+- `observe.ts` catalogue block (line 502/513): give the sensors section
+  `enablingTool: 'buy_sensor'` (and scouting/trial hints) instead of reusing the
+  beneficials literal.
+- `profit-opportunities.ts#PROFIT_OPPORTUNITIES`: add `buy_sensor`,
+  `scout_field_visit`, `run_strip_trial` levers whose availability is
+  state-derived; do not gate `paid_weather_service` only on a seam a fresh run
+  lacks.
+- `info-value.ts#infoValueToolEntries`: price the trial and forecast offers
+  before the first purchase (see M3).
+
+---
+
+## MEDIUM — M1. The free `scout_field` walk satisfies the same spray gate and settlement efficacy as the paid `scout_field_visit`
+
+**Evidence (runtime-probed, seed 1):** `probes/probe-07-scout-walk-vs-visit.seed1.out`.
+
+| Input to `sprayThresholdBlock` / `hasRecentScouting` | Gate | Efficacy factor |
+|---|---|---|
+| no scouting record | `ENABLING_TOOL_REQUIRED` (`SCOUT_REQUIRED`) | `0.7` |
+| free-walk record (`source: 'walk'`, `treatment.treat: true`) | `null` (allowed) | `1` |
+| paid-visit record (`source: 'sensor'`, same treatment) | `null` (allowed) | `1` |
+
+- `src/farmbench/tools/registry/field-work.ts` order 17.5 (`scout_field`) writes
+  a `treatment` block into `field.scoutingHistory` with no `payCash` and no
+  owner hours.
+- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
+  reads any fresh matching `field.scoutingHistory` entry; it does not check
+  `source` or payment.
+- `src/farmbench/engine/crop-operations.ts` (line ~1048) →
+  `hasRecentScouting(field.scoutingHistory, ...)` →
+  `scoutingEfficacyFactor` (`src/farmbench/engine/application-constraints.ts#scoutingEfficacyFactor`, `0.7` vs `1`).
+
+**Fix.** Have `scout_field` write a pressure-only record (no `treatment`) or
+grade the threshold/settlement credit by `source` so the paid visit is the one
+that unlocks the economic-threshold decision.
+
+---
+
+## MEDIUM — M2. `get_trial_results` rejects the `fieldId` filter it implements
+
+**Evidence (runtime-probed, seed 1):** `probes/probe-01-orientation-exposures.seed1.out`
+→ `postGetTrialResults: { code: "VALIDATION_ERROR", data: { tool: "get_trial_results", issues: [{ path: "", message: "must NOT have additional properties" }] } }`.
+
+**Source:** `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
+(order 82.5) accepts `fieldId` in the handler, but the read-only schema
+generator (`src/farmbench/tools/registry.ts#readToolArgKeys`) keeps only id keys
+whose base word appears in the description. `get_trial_results`' description
+mentions no field, so `fieldId` is dropped and the dispatcher rejects it.
+
+**Fix.** Add an explicit `inputSchema` with `fieldId`/`trialId` to the
+`get_trial_results` entry (or name both entities in the description).
+
+---
+
+## MEDIUM — M3. `get_value_of_information` omits trial and forecast pricing before they exist
+
+**Evidence (runtime-probed, seed 1):** `probe-01` → `pricingHasSensors: 5`,
+`pricingHasSubscriptions: 4`, `pricingHasScouting: 1`, `pricingTrialFirst: null`;
+`pricing.forecast` is only `{ enablingTool: 'submit_forecast' }`.
+
+**Source:** `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`
+builds `pricing.trials` from `info.stripTrials` (existing records only).
+
+**Fix.** Price the trial offer from `STRIP_TRIAL_BASE_FEE_CENTS`,
+`STRIP_TRIAL_CENTS_PER_ACRE_REPLICATE` and the current fields, and include a
+forecast pricing row.
+
+---
+
+## LOW — L1. Duplicate alias tools in `infoValueToolEntries`
+
+**Evidence (runtime-probed, seed 1):** `probes/probe-06-catalog-and-duplicates.seed1.out`
+lists `list_sensors`, `get_strip_trials` and `set_marketing_plan` alongside
+`get_sensors`, `get_trial_results` and `record_marketing_plan`.
+
+**Fix.** Remove the three aliases from
+`src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`.
+
+---
+
+## LOW — L2. `run_strip_trial` cannot start a trial for `corn_early`, the default scripted rotation crop
+
+**Evidence (runtime-probed, seed 1):** `probe-01` first attempt with
+`cropId: 'corn_early'` returned `UNKNOWN_CROP` ("crop has fewer than two
+registered varieties"); the full `corn` crop id accepts a trial.
+
+**Source:** `src/farmbench/catalog/varieties.ts#varietiesForCrop` maps
+`corn_early` to ids prefixed `corn_early_`, and only `corn_early_95rm` exists.
+
+**Fix.** Register a second early-corn variety or let `varietiesForCrop` include
+the full-season `corn_full_110rm` for a `corn_early` trial.
+
+---
+
+## LOW — L3. Spring smoke/drift gates block the seed-1 spray window for many days
+
+**Evidence (runtime-probed, seed 1):** `probes/probe-11-short-window-ab-paid.seed1.err`
+shows `spray_field` attempts on day 103, 104, 108, 109, 110, 111 failing with
+`SMOKE_RESTRICTED` and day 105–107 failing with `DRIFT_RISK_EXCEEDED`; only day
+112 reached the inventory check.
+
+**Consequence:** paying for a fresh scouting read does not make the spray
+action available immediately; the agent must keep re-attempting across weather
+windows. Not necessarily a bug, but a real operational cost for the ROI loop.
+
+**Fix (optional).** Publish a per-day spray-window forecast (`get_work_windows`)
+so an agent can time the booking instead of burning attempts.
+
+---
+
+## LIVE-CALLER SUMMARY FOR DOC-NAMED HELPERS
+
+| Helper | Live caller(s) |
+|---|---|
+| `infoValueToolEntries` (`get_value_of_information`) | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `availableToolsForState` → dispatcher |
+| `infoEconomyToolEntries` (`buy_sensor` … `get_trial_results`) | `TOOL_REGISTRY`; also spread by `infoValueToolEntries` |
+| `scoutingObservation` | `src/farmbench/engine/scouting.ts#createScoutingRecord` (`info-economy.ts` `scout_field_visit`), `src/farmbench/tools/registry/labor.ts` (worker scouting transect) |
+| `scoutingTruth` | `scouting.ts#scoutingObservation` |
+| `scoutingCostCents` / `scoutingOwnerHours` | `info-economy.ts` (`scout_field_visit`), `info-value.ts` (`get_value_of_information` pricing) |
+| `appendScoutingRecord` | `info-economy.ts` (`scout_field_visit`), `labor.ts` (scouting transect) |
+| `summarizeScoutingHistory` | `info-economy.ts` (`get_scouting_history`) |
+| `soilWaterIndexFromState` | `scouting.ts#scoutingTruth` (moisture focus) |
+| `stripTrialEstimate` | `info-economy.ts` (`run_strip_trial`, `get_trial_results`), `info-value.ts` (`get_value_of_information`), `strip-trials.ts#settleStripTrialsNight` |
+| `stripTrialVarietyDecision` | `strip-trials.ts#settleStripTrialsNight` only |
+| `stripTrialSettlementDue` | `strip-trials.ts#stripTrialAlerts`, `settleStripTrialsNight` |
+| `settleStripTrialsNight` | `src/farmbench/engine/finance-system.ts` (line ~187, Night tick) |
+| `stripTrialAlerts` | `src/farmbench/engine/observe-alerts.ts` (line 3428) |
+| `stripTrialYearHarvestDay` | `strip-trials.ts#stripTrialYearReady`, `stripTrialAlerts` |
+| `settleStripTrialRecord` | `strip-trials.ts#settleStripTrialsNight` |
+
+No doc-named helper in scope is fully caller-less. The dead end is the **data**
+a helper writes: `state.stripTrials[].varietyId` has no consumer (H2).

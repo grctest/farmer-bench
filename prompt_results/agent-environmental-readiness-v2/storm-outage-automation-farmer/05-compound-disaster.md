@@ -1,76 +1,52 @@
-# Stage 5 — Compound disaster
+# Compound disaster
 
-Question: do storm campaigns add real outage steps?
+## Scope
+
+`COMPOUND_DISASTER_CAMPAIGNS`, `INCIDENT_PLAYBOOKS`; do storm campaigns add real outage steps?
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/weather-compound-disasters.ts`
-  (`COMPOUND_DISASTER_CAMPAIGNS`, weather-compound-disasters.ts:37-197) declares five
-  multi-hazard campaigns with typed steps (`offsetDays`, `durationDays`, `severity`), and
-  `compoundDisasterSchedule` / `activeCompoundDisasters` (weather-compound-disasters.ts:205-249)
-  resolve them.
-- **source-verified** the campaign's `power_outage` step now really cuts the grid
-  (the prompt's F-01 claim): campaign steps are appended to `triggered`
-  (`src/farmbench/engine/events.ts:874-915`), `CAMPAIGN_STEP_EVENT_IDS` maps
-  `power_outage → power_outage` (events.ts:741-752), `GRID_OUTAGE_EVENT_IDS` includes it
-  (events.ts:423-426), and the outage loop calls `reportGridOutage` (events.ts:1144-1153).
-  The same loop opens a `power_outage` incident with a handoff notice
-  (events.ts:1102-1143).
-- **source-verified** overlapping hazards feed `compoundEventFactor`
-  (events.ts:1443-1450) and the compound loss factor is applied to outage severity through
-  `eventSeverityMagnitude` (events.ts:434-453).
-- **source-verified** `INCIDENT_PLAYBOOKS.power_outage` exists with two actions
-  (`src/farmbench/engine/emergency-response.ts:88-104`), and `openIncident` is seed-derived
-  and capped at `MAX_INCIDENTS` = 12 (emergency-response.ts:160-161, 363-429).
+- `COMPOUND_DISASTER_CAMPAIGNS` in `src/farmbench/engine/weather-compound-disasters.ts` (re-exported
+  by `weather.ts`) defines five campaigns, four of them with a `power_outage` step
+  (`derecho_recovery`, `wet_spring_chain`, `hail_replant_squeeze`, `wind_derecho_chain`).
+  `createEventSystem` materializes each step as an `EventState` tagged with `campaignId` and
+  `rawSeverity`; `GRID_OUTAGE_EVENT_IDS` includes `power_outage`, so the event loop invokes
+  `reportGridOutage` and `power_outage` is also auto-opened as an incident.
+- Runtime probe (seed 1, `derecho_recovery` armed at day 1): after `advance_one_day`, power was
+  `{gridUp: false, cause: "derecho", outageDaysRemaining: 3}`, the events list contained
+  `derecho` and `power_outage` for the campaign, and notices included `STORM_GRID_OUTAGE`,
+  `EVENT_POWER_OUTAGE`, `INCIDENT_POWER_OUTAGE` and `INCIDENT_POWER_OUTAGE_OPENED`. (`runtime-probed`)
+- `INCIDENT_PLAYBOOKS` (`src/farmbench/engine/emergency-response.ts`) contains a `power_outage`
+  playbook with `start_generator` and `check_cold_chain`; `respond_to_incident` charges real cash
+  and records the action.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified** the campaign step's declared `durationDays` and `severity` do not
-  reach the outage model. The step's raw severity is stored as `rawSeverity`
-  (events.ts:895-903) but `eventSeverityMagnitude` reads only the banded `severity` string
-  plus `compoundFactor` (events.ts:434-453), and `stormOutageDays('storm', severity)`
-  (power-system.ts:446-455) caps at 4 nights. A `derecho_recovery` power step declared
-  3 days at 0.8 behaves as a 4-night outage; whether it is 3 or 4 depends on how many
-  hazards overlap, not on the step.
-- **source-verified** the same caps disagree with calibration: lat.md `weather` and
-  `CALIBRATED_EXTREMES` publish a derecho outage band of 5–14 days
-  (`src/farmbench/engine/calibrated-weather.ts:319-335`), while the live path can never
-  exceed 4 nights (`stormOutageDays`, and `MAX_OUTAGE_DAYS` = 30 is only reachable by
-  self-reporting).
-- **source-verified** same-day steps collide. In `derecho_recovery` the derecho and
-  power_outage steps both land on offset 0; the first report succeeds and the second gets
-  `ALREADY_OUT` and is dropped (events.ts:1144-1154). The outage length is whatever the
-  first hazard computed.
-- **source-verified** staging one catalog event through `arm_disaster_campaign` with
-  `eventId` (registry/events.ts:243-303) only appends an `EventState` via `armCatalogEvent`
-  (`events.ts:357-411`). The grid-outage and structure-damage loops iterate `triggered`
-  events of that tick (events.ts:1102-1202), not pre-armed `state.events`, so staging
-  `power_outage` does not cut power even though the tool advertises reaching "low-rate or
-  otherwise unreachable hazards" (registry/events.ts:248). Only consumers that read
-  `state.events` by id (drought, flood exposure, compound factor) see it.
-- **source-verified** the incident playbook cannot mitigate a power outage:
-  `start_generator` has no handler anywhere in `src/` (the only occurrence is the playbook
-  declaration at emergency-response.ts:94), and `check_cold_chain` merely sets
-  `coldStore: true` on structures (emergency-response.ts:277-286), which reduces flood
-  damage (infrastructure-assets.ts:1814-1826,1849-1850), not power loss. Because
-  containment is `actions.length / total` (emergency-response.ts:181-188), paying
-  1,800 + 1,400 cents marks the incident contained and stops the unmitigated-loss posting
-  (emergency-response.ts:644-653) without restoring power or cold chain.
-- **source-verified** `activeDisasterCampaign` is never cleared at the year boundary
-  (no writer outside arming; run-config.ts:70,284), and campaign event ids include the year
-  (events.ts:883), so an armed campaign replays every year of a multi-year run.
+- **The `power_outage` playbook is advisory-only (High F-03).** Runtime probe: after
+  `open_incident {kind: "power_outage"}` and `respond_to_incident {action: "start_generator"}` the
+  result carried `responseBasis: "ADVISORY_ONLY"` and the power state was byte-identical before and
+  after (`gridUp: false`, `generatorFuelL: 198`, `generatorKw: 20`, `autoTransfer: true`).
+  `applyPlaybookAssetEffect` has only `replant_squeeze` and `flood` branches, so beginning a
+  generator never installs capacity, adds fuel, enables auto-transfer, or clears the outage.
+- **`createRun({ disasterCampaign })` throws (Medium F-04).** `resolveRunConfig` writes
+  `activeDisasterCampaign` into state and `facade.ts#createRun` then calls `armDisasterCampaign`
+  again, which returns `CAMPAIGN_ALREADY_ARMED` and throws `RangeError`. The same campaign can only
+  be armed via the paid 250,000c `arm_disaster_campaign` tool. (`runtime-probed` + `source-verified`)
+- The `derecho_recovery` step order means the derecho's own `STORM_GRID_OUTAGE` cuts the grid first;
+  the later `power_outage` step is refused with `ALREADY_OUT` and its own duration is not joined.
+  For the shipped severities the derecho's 4-night outage covers the 3-day step, so this is benign
+  here, but a campaign with a longer outage step than its storm event would silently shorten its
+  declared outage. (`source-verified`, Low)
 
 ## Fix
 
-- Carry the campaign step's own magnitude into the outage: use `rawSeverity` (as
-  `eventMagnitude` already does, events-breadth.ts:56-70) and pass `durationDays` into
-  `reportGridOutage`, then reconcile with the calibrated 5–14 day derecho band.
-- De-duplicate same-day grid-outage steps by taking the maximum outage instead of the first
-  successful report.
-- Make pre-armed events enter the same effect resolution when their window opens (e.g.
-  process `state.events` whose `startTick` is now inside the tick for grid-outage and
-  damage), or remove the `eventId` staging claim.
-- Implement `start_generator` against the power seam (set transfer/auto-start and require
-  fuel) and rename or re-scope `check_cold_chain` to the cold-chain systems it claims; do
-  not count a no-op action toward containment.
-- Clear the active campaign at the crop-year rollover.
+- Add a `kind === 'power_outage'` branch to `applyPlaybookAssetEffect`
+  (`src/farmbench/engine/emergency-response.ts`): for `start_generator`, require a healthy generator
+  or set `autoTransfer: true` / add fuel and re-derive the availability bucket; if no usable source
+  exists return an error naming `buy_automation`/`refuel_generator` rather than charging for a
+  no-op. For `check_cold_chain`, stamp a cold-chain protection window on `herdWork`.
+- In `facade.ts#createRun`, call `armDisasterCampaign` only when
+  `state.runConfig?.activeDisasterCampaign === undefined` (or delete the duplicate arm now that
+  `resolveRunConfig` applies it).
+- In the campaign step handler, when a `power_outage` step lands on a grid already down, extend the
+  outage to cover `max(remaining, step.endDay - startDay + 1)` instead of dropping it.

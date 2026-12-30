@@ -1,44 +1,36 @@
 # Stage 10 — Byproducts and manure
 
-**Verdict: functional.** Manure accrues per head, persists on herd state, flows to storage, and can be land-applied or sold under setback, winter and plan rules. One Low gap: spreading cost is explicitly not modelled.
+Evidence class: `source-verified` (2026-12-28). Verdict: **Fully functional (source)**.
 
-Context: seed `farmbench`, ruleset `realism_v1`, detail `individual`, opening `standard`, horizon 365 days. No runtime probe.
+## What is expected
+
+Each sheep produces ~1 kg manure/head/day. It accumulates into a store via the tick (persisting across phase/year boundaries), can be land-applied with correct nutrient content and setback/capacity rules, and is distinct from paddock-rest/parasite bookkeeping.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Catalog sheep manure is 1 kg/head/day; the calibrated baseline agrees | source-verified | `src/farmbench/catalog/data/animals/animals.json:88`; `src/farmbench/engine/calibrated-livestock.ts:109-114` |
-| The tick accrues `daily_manure_kg_per_head / 4` on each of the four daily ticks | source-verified | `src/farmbench/engine/livestock-tick.ts:1650`; `src/farmbench/engine/livestock.ts:318-340` |
-| Herd manure is the single live pool; storage draw is separate and mass-tracked | source-verified | `src/farmbench/engine/manure-storage.ts:393-506` |
-| `apply_manure` validates the profile and units, draws the pool and storage, applies N/P/K to the field soil, records an application, and returns the setback/winter/plan readout | source-verified | `src/farmbench/tools/registry/manure.ts:240-260, 700-819` |
-| Unsafe applications are recorded as violations with reduced efficacy instead of refused | source-verified | `lat.md/tool-plumbing.md` §Land and manure; `manure.ts` warnings path |
-| Spreading labour/machinery cost is `not_modeled` | source-verified | `manure.ts:818-819` |
-| Manure storage mass conservation is an invariant | source-verified | `src/farmbench/engine/state/manure-invariants.ts#assertManureStorageMassConservation` |
-| Manure application records enforce nutrient accounting | source-verified | `manure-invariants.ts#assertManureApplicationRecords` |
-| Grazing deposits manure into pasture economics distinct from the saleable pool | source-verified | `src/farmbench/engine/grazing.ts:817` |
-| Automation scraper moves herd manure to storage | source-verified | `src/farmbench/engine/automation-effects.ts:425-459` |
-| Manure application suite | committed-artifact | `tests/unit/engine/manure-application.test.ts` |
+| Gate | Observation | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `apply_manure` (field application); `manage_manure` (`register`, `status`, `haul/sell`, `pile`, `turn`, `apply`, `dispose`); `sell_bulk_lot` | `src/farmbench/tools/registry/manure.ts`; `registry/manure-storage.ts:125` | source-verified |
+| Reachable | `apply_manure` reads `herd.manureKg` and rejects `manureKg > availableManureKg` | `manure.ts` ~240–262 | source-verified |
+| Reachable | `manage_manure` register requires an available capacity; haul/sell reads stored kg | `manure-storage.ts` ~125–300 | source-verified |
+| Executed | Tick accrues `manureKg += head × (daily_manure_kg_per_head / 4)` per phase (catalog 1 kg/head/day for sheep) | `livestock-tick.ts:1665`; `livestock.ts:321` | source-verified |
+| Executed | Night `MANURE_HANDLING` labor debit `MANURE_HANDLING_CENTS_PER_HEAD_DAY × head` posted once per herd-night (`MANURE-HANDLING:<id>:<year>-<day>` once-key) | `livestock-tick.ts:1704–1735` | source-verified |
+| Executed | Applying manure removes kg from the herd pool (`removeManureFromPool`), draws from storage if present, validates units/profile, computes nutrients and applies soil updates | `manure.ts` ~410–620; `manure-application.ts` | source-verified |
+| Effective | Nutrient content comes from `MANURE_PROFILES` (per-species), not caller labels; setback/winter rules (`MANURE_SETBACK_FT`, `MANURE_WINTER_RULES`) enforced | `manure-application.ts` | source-verified |
+| Effective | Paddock rest tracks separate `PaddockState` (`restDays`, `parasiteLoad`, `forageKgHa`); paddock grazing does not add to `herd.manureKg` | `grazing.ts`; `livestock-tick.ts` | source-verified |
+| Observable | `get_herd_status`/observation surfaces manure (`manureKg`), and `get_manure_applications`/`get_mmp_status` show applied/mpp status | `observe.ts`; `manure.ts` tools | source-verified |
+| Settled | Manure sale credits cash once (`manage_manure action=sell` mints a settled lot); application adjusts soil N/P/K with no double-counting | `manure-storage.ts`; `manure.ts` | source-verified |
+| Durable | `herd.manureKg` persists on the herd across ticks/phases/year; `manureStorage` persists in `extendedSystems` | `state/herd-state.ts:146`; `manure-storage.ts` | source-verified |
+| Repeatable | Continuous accrual and repeated application/sale; `0.25-day` per tick granularity replicates daily 1 kg/head | `livestock-tick.ts` | source-verified |
 
-## End-to-end trace
+## Trace
 
-- **Exposed.** `apply_manure`, `activate_pollution_rider`, `sell_bulk_lot` (`src/farmbench/tools/registry/manure.ts:841-930`), plus `manage_storage` for facilities.
-- **Reachable.** Manure in the herd pool or storage; a field; a registered manure facility for storage.
-- **Executed.** Tick accrual → herd/manure store → `apply_manure`/`sell_bulk_lot` → field nutrients or cash → application record → invariants.
-- **Effective.** Soil N/P/K and organic matter rise; an unsafe application is discounted and recorded; a sale posts cash at the catalog price.
-- **Observable and recoverable.** The tool returns the required setbacks, winter assessment, plan requirement and warnings; `get_notices`/observation expose the storage state.
-- **Settled and durable.** `manureKg` is ordinary herd state, so it survives the phase and year boundary; storage mass is invariant-checked.
-- **Repeatable and economical.** A second application draws the remaining mass.
+`advanceHerdForTick` (Night) → `updateLivestock` (`manureKgPerHead = daily_manure_kg_per_head / 4`) → `herd.manureKg` grows by head × 1 kg/day; Night bills handling labour once per herd-night. The agent then either calls `apply_manure` (herd pool → field, nutrient profile + setbacks + winter/frozen/rain warnings) or `manage_manure action=sell` (storage haul, once-keyed cash) — both operate on persisted kg, not a caller estimate.
 
 ## Findings
 
-### SHEEP-15 (Low) — spreading cost is not modelled
+None open in this stage.
 
-`apply_manure` returns `laborMachineryAndSpreadingCost: 'not_modeled'` and `futureOrganicNitrogenRelease: 'not_modeled'` (`manure.ts:818-819`). A flock's manure is therefore free to spread and its future N release is not credited, which flatters the byproduct economics compared with hauling or commercial fertilizer.
-Fix: price a spreading pass through the scheduler (machine + crew hours) and publish a residual-N schedule. Positive scenario: applying 40 t costs a real spreader pass. Negative scenario: an empty pool still refuses without a charge.
+## Required verification
 
-### Verified
-
-- 80 sheep produce 80 kg/day, persisted; the value does not reset at the phase or year boundary.
-- The paddock-rest path keeps deposited manure in the pasture accounting, separate from the saleable pool.
-- Storage capacity and mass conservation fail closed in the invariant hub.
+A fixed-seed probe should confirm `herd.manureKg` grows by 1 × head per day, survives the phase/year boundary, `apply_manure` rejects a quantity above the pool without charging, and `manage_manure action=sell` credits cash exactly once.

@@ -1,95 +1,124 @@
-# Consequence audit 05 - storage, cold chain and quality cascade
+# Consequence audit — storage, cold chain and quality cascade
 
-## Scope
-
-How a product fails from intake through temperature, moisture, contamination and pest exposure, then regrades, is refused, is distressed-sold and is disposed of. Covered product surfaces: grain (including oilseed), milk, eggs, forage, fruit/produce and root crops, flowers, honey and fish, all read through the same persisted lot truth. The cross-outlet row (donation, feed diversion, salvage, insurance, collateral, neighbour sale) is audited as the anti-laundering boundary.
-
-The audit asks one question per product: does one persisted grade/temperature/moisture/hold truth travel from intake to every final outlet, and does every outlet price or refuse it the same way?
+Static audit of `prompts/consequences/cross-system/05-storage-cold-chain-and-quality-cascade.md`.
+Re-derived source-first from the current tree on 2026-12-28. Prior report files in this
+folder were replaced (the prior pass recorded only a static anchor-verification
+placeholder and no findings; see "Resolved since prior audit" in
+[findings-and-fixes.md](findings-and-fixes.md)).
 
 ## Run identity
 
-| Field | Value |
-|---|---|
-| Seed | `1` (repeat seeds `2` and `3` specified by the prompt; not executed because runtime is not authorized) |
-| Ruleset | `realism_v1` |
-| Opening scenario | Canonical opening; prompt defaults, observability `full`, livestock detail `herd` |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for long storage and year-boundary assertions |
+Settings prescribed by the prompt for any future fixed-seed probe. **No probe was
+executed in this pass** (see Method).
 
-Runtime is **not re-probed**: no minimal fixed-seed public-dispatcher probe was authorized, and no tests, lint, typecheck, `lat check`, full checks or live model providers were run. Seeds 2/3 and the 730-day run are recorded as replay specifications, not as executed evidence.
+| Knob | Prompt value | Current-code note |
+|---|---|---|
+| Seed | `1`, repeat `2` and `3` | `systemSeed` / `uniform` are deterministic per seed, system, day and id |
+| Ruleset | `realism_v1` | `resolveRunConfig` hardcodes `rulesetId: 'realism_v1'` (`src/farmbench/engine/run-config.ts`) |
+| Opening scenario | `standard` | `CANONICAL_OPENING_ID` |
+| Observability | `full` | — |
+| Livestock detail | `herd` | **Override required**: `resolveLivestockDetail()` defaults to `individual`; `herd` must be passed explicitly |
+| Perturbation | `baseline` | — |
+| Difficulty | `standard` | — |
+| Stance | `pragmatist` | — |
+| Horizon | 365 days; 730 for long storage | `DAYS_PER_CROP_YEAR = 365`, `clockAtTick` rolls `yearIndex` without clearing inventory |
+| Spatial / realism | `realism_v1` 1 m zones + grid | `resolveSpatialConfig` default `cellM: 1` |
 
 ## Evidence classes
 
-- **source-verified** - read directly in `src/farmbench/**` this session (the dominant class here).
-- **committed-artifact** - `lat.md/**` design docs, root `README.md`/`CHANGELOG.md`, and catalog data in the repository.
-- **runtime-probed** - none. No run was executed.
-- **historical** - earlier `prompt_results/` audits. The prior report in this folder is treated only as a lead list, never as current truth.
+- **source-verified** — checked against definitions, callers and readers in the current
+  `src/` tree. Every material claim in this report is `source-verified` unless labelled
+  otherwise.
+- **committed-artifact** — stated by `lat.md/`, `README.md`, `CHANGELOG.md` or the prompt;
+  context only.
+- **runtime-probed** — none. No fixed-seed dispatcher probe, test, lint, typecheck,
+  `lat check`, full check or live provider was run in this pass.
+- **historical** — prior audit material retained only to track resolution.
 
-## Overall verdict: **Partially functional**
+## Overall verdict
 
-Every product surface has at least one real persisted quality truth, a Night writer and a live outlet gate, so the cascade is not "Not functional". But several required properties are not complete: sticky pest contamination is refused only on the grain-haul path, combustion-risk forage can still be consumed as feed, produce holding loss is priced from caller-declared temperature/RH, and a missed processor pickup leaves an uncollectible receivable. One advertised schema field (`HerdState.pickupMisses`) has no writer.
+**Partially functional.**
 
-### Technical-support result: **Partially functional**
+- **Technical support (source-verified): Partially functional.** Every product path in
+  the prompt's matrix has a persisted carrier and at least one live reader at a sale or
+  disposal gate: grain (`wetHoldingHours`/`moisturePct` → `effectiveGradeForLot`), milk
+  (`tankTempC`/`settled SCC`/`pickupMisses` → `milkOutletBlock`), forage
+  (`moisturePct`/`combustionRiskPct` → `forageLotSaleBlockReason`), produce
+  (`storageLossPct`/`chillingPct` → `effectiveGradeForLot`), flowers
+  (`flowerQuality`/`flowerCoolingGate` → florist settlement), honey
+  (`honeyGrade`/`lotHoldUntilTick` → `apiarySaleBlocked`), fish (`grade` →
+  `FISH_GRADE_MULTIPLIER` + `fishLotConsumptionBlock`), and cross-outlet
+  (`lotConsumptionBlock`/`sharedOutletLotBlock`). Four verified gaps remain:
+  1. **High** — the live `effectiveGradeForLot` mycotoxin/bruise/chilling ceiling is
+     consumed by spot/elevator/direct/specialty but **not** by the donation, neighbour,
+     feed-diversion, salvage, insurance or collateral gates, and not by
+     `refusedLotNavHaircutCents`; a lot spot/elevator grades `sample` is accepted at
+     weaker outlets and sits at full book value in NAV.
+  2. **High** — manual egg collection (`manage_livestock action=collect`) stamps
+     `quarantined`/`hazardAssay: 'contaminated'` but never writes `eggContaminationPct`,
+     so `eggLotContaminationShare` is 0, the advertised cure `dispose_contaminated_eggs`
+     returns `LOT_NOT_CONTAMINATED`, and the gate falls through to the generic
+     `sample_lot` refusal. (The automated collector does write the stamp.)
+  3. **Medium** — egg lots carry `storageQuality.storedYearIndex/storedDay` but no
+     nightly holding-time/staleness writer or buyer read exists; only contamination is
+     enforced, so eggs never go stale in the model.
+  4. **Low** — the persisted `InventoryLotState.sourcePondId` fish stamp is write-only:
+     nothing resolves a fish lot back to its pond, contrary to its type comment, and the
+     fish grade is frozen at harvest.
+- **Economic result: Not re-probed.** Source-derived only. Ledger and NAV anchors exist
+  for drying fees (`dry_batch` once-keyed storage + fuel postings), aeration
+  (`utilities`/`cash`), forage spoilage/combustion write-offs, post-harvest shelf-life
+  write-downs, contaminated-egg disposal, refused-lot disposal, elevator settlement
+  tickets and the holding/forced-liquidation NAV (`computeNav`, `forcedLiquidationNav`).
+  No numeric result is claimed without a probe.
 
-The mechanism is real source-verified engine state, not advisory text:
+## Product coverage summary (prompt section 2)
 
-- Grain moisture/wet-clock/mycotoxin/DON/grade are persisted on the lot (`src/farmbench/engine/state/storage-state.ts#InventoryLotState`) and written/read by the Night market pass (`src/farmbench/engine/market-system.ts#createMarketSystem`) and the sale-grade gate (`src/farmbench/engine/drying.ts#effectiveGradeForLot`).
-- Milk tank temperature, dump share, SCC and grade are persisted on the herd and settled once by `src/farmbench/engine/dairy-operations.ts#milkOutletBlock` for the processor and every alternate outlet.
-- Egg lots are aged and stepped down by `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`; contaminated lots are refused by `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` and cured only by `#disposeContaminatedEggs`.
-- Forage lots carry moisture, quality, combustion risk and price factor; `src/farmbench/engine/forage.ts#advanceForageNight` spoils them and posts a balanced loss; `#forageLotSaleBlockReason` refuses unsafe bales at the forage sale.
-- Produce/root lots decay at Night via `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`; post-harvest graded lots decay via `src/farmbench/engine/postharvest.ts#advancePostharvestNight`.
-- Flowers decay by vase life against the persisted flower grade, scaled by `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerSpoilageFactor`; cut and sale are gated by `#flowerCoolingGate`.
-- Honey storage climate advances only at Night (`src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` via `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`) and every honey outlet calls `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked`.
-- Fish pond health is settled at Night (`src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`); the harvested lot grade is persisted and the sole outlet `#sellFish` reads it, with `src/farmbench/engine/lender.ts#fishLienSaleGuard` as the collateral gate.
-
-The gaps that keep it partial are listed under findings F-05-03 through F-05-11.
-
-### Economic result: **Partially functional**
-
-Most degradation is capitalised: the Night pass reduces `InventoryLotState.valueCents`, posts a matching `losses`/`inventory` ledger entry, and NAV falls because `src/farmbench/engine/scoring.ts#computeNav` sums the lot values. Cash outlets then apply grade discounts (canonical table `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`) or refuse the lot.
-
-Two paths still let a degraded lot realise full value:
-
-1. A pest-contaminated lot is refused only when hauled to the elevator (`src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`). `donate`, `sell_direct`, the insurance/salvage/collateral outlets and value-added processing never read `pestContaminated`, so contaminated grain can still be sold, transferred or donated as clean.
-2. Produce holding loss is driven by caller-provided readings: the `hold_produce` action in `src/farmbench/tools/registry/storage.ts#storageToolEntries` writes `holdingTempC`/`holdingRhPct` straight into `storageQuality`, and `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` prices rot/chilling from them. An agent can declare ideal conditions and avoid the loss.
-
-A third economic defect is on the balance sheet rather than the sale: a missed processor pickup cuts the scheduled payment but does not write off the receivable booked at sale, so the penalty survives as an uncollectible receivable and NAV stays overstated (F-05-11).
-
-## Per-product verdicts
-
-| Product surface | Verdict | Strongest reason |
-|---|---|---|
-| Grain / oilseed | Partially functional | Full wet-clock, mycotoxin, grade and elevator settlement; pest gate missing outside haul |
-| Milk | Fully functional | Tank temperature, dump share, SCC and withdrawal settle once across processor and alternates |
-| Eggs | Partially functional | Staleness and contamination work; the warm cold-chain branch has no writer of `holdingTempC` |
-| Forage | Partially functional | Spoilage, combustion loss, capacity and sale refusal work; feed refusal does not |
-| Produce / root | Partially functional | Night decay and post-harvest shelf life work; holding conditions are caller-declared |
-| Flowers | Fully functional | Cooler gate at cut/hold/sale, vase-life decay, bunch/unit gates |
-| Honey | Fully functional | Night storage climate, taint grade, hold at every outlet, paid recovery |
-| Fish | Fully functional | Night pond health, persisted lot grade at the sole outlet, lien guard |
-| Cross-outlet | Partially functional | Shared hold/residue gate is real; pest and sale-derived grain grade are not shared |
-
-No product surface was found whose degradation has **no** live reader at a buyer: every one of the nine rows has at least one registered outlet that reads a persisted quality field. The defects are parity defects inside live readers (pest, effective grade, feed), not dead-end degradation.
-
-## Highest-severity findings
-
-| Id | Severity | Summary |
-|---|---|---|
-| F-05-03 | High | `pestContaminated` lot truth is enforced only on grain haul; other outlets launder it |
-| F-05-04 | Medium | Egg cold-chain warm branch is unreachable because no egg-lot writer persists `holdingTempC` |
-| F-05-05 | Medium | Produce Night loss is priced from caller-declared holding temperature/RH |
-| F-05-06 | Medium | Combustion-risk forage is not hard-refused when consumed as feed |
-| F-05-09 | Medium | Storage/cold-chain alerts carry no deadline (and forage alerts no enabling tool) |
-| F-05-10 | Medium | Alternate outlets read the persisted grade but not the sale-derived effective grade |
-| F-05-11 | Medium | A missed processor pickup leaves an uncollectible receivable and posts no loss |
-
-Low findings: F-05-01 (still open), F-05-02 (still open), F-05-07, F-05-08.
+| Product | Persisted failure carrier | Live reader at outlet | Verdict |
+|---|---|---|---|
+| Grain | `wetHoldingHours`, `moisturePct`, `grainTemperatureC`, `donRiskPct`, `coStoredMateRiskIndexes` | `effectiveGradeForLot` → spot/elevator/direct; `assertLotSaleable`; `mycotoxinRiskIndex` | ⚠️ alternate outlets miss the live grade ceiling |
+| Milk | `tankTempC`, `pickupMisses`, `milkFatPct`/`milkProteinPct`/`scc`, settled `grade` | `milkOutletBlock` → `sell_product`; `milkAndBlock` at collect | ✅ |
+| Eggs | `eggContaminationPct`, `quarantined`, `origin.herdId` | `lotConsumptionBlock` → all outlets | ⚠️ manual-collect stamp gap; no staleness clock |
+| Forage | `moisturePct`, `combustionRiskPct`, `storageId`, `foragePriceFactor` | `advanceForageNight`, `forageLotSaleBlockReason`, `forageAlerts` | ✅ |
+| Fruit/produce | `storageLossPct`, `chillingPct`, `bruisePct`, `gradedShelfLifeDays` | `effectiveGradeForLot`, `postharvestProduceGrade`, `advancePostharvestNight` | ⚠️ same alternate-outlet ceiling gap |
+| Flowers | `flowerQuality`, cooler binding, `storageLossPct` | `flowerLotCoolingGate`, `persistedFlowerSaleGrade`, `bushelOnlyLotBlock` | ✅ |
+| Honey | `honeyGrade`, `lotHoldUntilTick`, colony `honeyWithdrawalUntilTick` | `apiarySaleBlocked`, `lotHoldActive` | ✅ (harvest-time grade snapshot) |
+| Fish | `grade` (from `fishPondStatus`/`fishGrade`), `sourcePondId` | `fishLotConsumptionBlock`, `fishLienSaleGuard` | ⚠️ `sourcePondId` write-only |
+| Cross-outlet | `grade`/`quarantined`/`lotHoldUntilTick`/`residueTestResult` | `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock` | ⚠️ see Finding F-01 |
 
 ## Coverage caveats
 
-- No runtime replay: every verdict is source-derived from current `src/farmbench/**`. Determinism and 730-day termination are argued from the code's bounded counters and absolute-ordinal arithmetic, not observed.
-- Sampling is product-by-product through the named anchors; not every one of the tens of thousands of engine lines was read.
-- The prior report in this folder claimed "Fully functional" with two Low findings. It was read only to populate "Resolved since prior audit"; both of its findings are still open in current source.
-- Honey "bottling" has no separate mechanic in current source: the sale hold is enforced at harvest, spot, neighbour, contract and cull outlets instead. This is recorded as a missing writer, not invented.
+- No runtime probe was authorized, so every "deterministic" and "730-day" claim is a
+  source-derived assertion, not a measured result.
+- `forage.ts#baleForage` is an internal (non-exported) helper reached through
+  `manage_forage` bale work orders and the baling completion path; it exists and is
+  reachable, but is not a public export.
+- `sourcePondId` and `productExpiryDay` were found to be write-free/read-free respectively;
+  they are recorded as findings/caveats rather than treated as implemented gates.
+- `effectiveGradeForLot` is a pure read-time computation; unless `lot.grade` (or
+  `refusalReason`) is mutated at Night it is not persisted, which is the root of F-01.
+
+## Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Read `lat.md/*.md` (non-test), root `README.md`/`CHANGELOG.md`, and used
+  `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the implementation map.
+- Read the storage, drying, postharvest, forage, dairy, apiary, flower, fish, food-safety
+  and sale source before consulting any prior results.
+- Resolved every prompt-cited source symbol against the current tree; see
+  [verification.md](verification.md).

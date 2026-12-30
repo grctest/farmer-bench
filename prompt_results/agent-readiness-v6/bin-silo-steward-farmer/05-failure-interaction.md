@@ -1,28 +1,76 @@
-# Stage 5 — Failure interaction (`inspect_infrastructure_asset`, `repair_infrastructure_asset`)
+# 05 — Failure interaction (`inspect_infrastructure_asset`, `repair_infrastructure_asset`)
 
-**Goal:** detect a failed bin/silo asset, see the Night spoilage multiplier and shrink postings, and restore the asset without duplicate repair charges.
-**Stage verdict:** **Fully functional.** Both tools are registered, provider-visible, and close the loop from inspection through Night shrink to repair, with once-keyed charging.
+Persona step: when a bin or silo asset fails, see the failure, know the
+spoilage multiplier it imposes, repair it once, and confirm the restoration.
+
+## Tools and schemas
+
+| Field | `inspect_infrastructure_asset` | `repair_infrastructure_asset` | Evidence |
+|---|---|---|---|
+| Domain/phase | `operations` / `M/A/E` | `operations` / `M/A/E` | source-verified |
+| Schema | closed; `assetId` required | closed; `assetId` required; optional `work_order_id`/`order_id` | `infrastructure.ts` |
+| Handler | `inspectInfrastructureAsset(state, assetId, context.seed)` | inline repair (or work-order completion) | source-verified |
+| Seed gate | requires `context.seed` else `VALIDATION_ERROR` | none | source-verified |
+| Codes | `OK` / `INSPECTION_DEFECT` | `OK` / `UNKNOWN_ID` | source-verified |
+| Observation | `get_infrastructure_status`, `grainStorageView.inspectionDue` | same | source-verified |
+
+## Trace
+
+1. Registration — `inspect_infrastructure_asset` (`order 59.x`) and
+   `repair_infrastructure_asset` are provider-visible and phase-gated to
+   `M/A/E`.
+2. Failure flags — `extendedSystems.infrastructure.assets` carries
+   `failed: boolean`, `kind` (`grain_bin` / `silo` / `flower_cooler` …) and
+   `dueDay`. `inspectInfrastructureAsset` rolls a condition/overdue failure from
+   the run seed and returns `INSPECTION_DEFECT` when it fails.
+3. Spoilage multiplier — `infrastructure-assets.ts#failedStorageSpoilageFactor`
+   returns `min(2, 1 + FAILED_BIN_SPOILAGE_STEP)` when the linked asset of a
+   `grain_bin` / `silo` is `failed`, else 1. It is consumed by the Night shrink
+   in `market-system.ts`:
+   `prepMultiplier = binPrepSpoilageMultiplier(...) × failedStorageSpoilageFactor(...)`.
+   It also feeds `aerationStorageServiced` (a failed structure below
+   `STRUCTURE_FAILED_CONDITION_PCT` refuses aeration) and `store_grain`'s
+   `STRUCTURE_FAILED` refusal (`enablingTool: 'repair_infrastructure_asset'`).
+4. Repair — `repair_infrastructure_asset` restores condition to 100 and posts
+   the recorded repair cost **once**; if a completed `work_order_id` is supplied
+   it restores through that work order instead of charging again (prevents a
+   duplicate repair charge). Failed `grain_bin`/`silo` assets are also repairable
+   through `repair_structure` in some flows, which shares state.
+5. Invariants — `assertStateInvariants` validates the structure list and
+   references; condition/basis bounds keep resale ≤ booked cost.
+6. Observation — `grainStorageView` surfaces `condition`, `stormDamagePct`,
+   `linkedAsset.inspectionDue`, and a `failed` status; the storage desk flips to
+   `failed`.
+7. Sale-side effects — a failed bin is not by itself a sale gate: sale pricing
+   reads persisted lot quality, not structure condition, so a lot in a failed bin
+   sells at the quality it actually decayed to (which is the intended
+   consequence of the 2× spoilage).
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `inspect_infrastructure_asset` (phase `M/A/E`, schema has `asset_id`→`assetId`); `repair_infrastructure_asset` (schema has `asset_id`, plus broad domain schema) | `infrastructureToolEntries` orders 59.92 / 59.93, domain `operations`; no duplicate | `inspectInfrastructureAsset` / `repairInfrastructureAsset` wrappers at `infrastructure.ts:261/301` | asset `failed`, `conditionPct`, repair cost | Night `advanceInfrastructureNight` rolls seeded failures | `extendedSystems.infrastructure.assets`; `assertInfrastructureState` | `INSPECTION_DEFECT`, `NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH` | repair posts cost once | `src/farmbench/tools/registry/infrastructure.ts#inspect_infrastructure_asset`, `#repair_infrastructure_asset`; `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`, `#repairInfrastructureAsset` | source-verified (static schema inspection confirmed `asset_id`) |
-| Reachable | inspection requires a non-empty run seed; repair requires an existing asset, cash ≥ repairCostCents, and failed or worn condition | no domain/livestock gate | construct-work-order path can restore without a second cash charge | — | — | asset state | enabling `borrow_operating_line` on insufficient cash | — | `infrastructure.ts:267-412` | source-verified |
-| Executed | dispatcher validation then handler; try/catch maps errors to typed codes | — | success returns replacement state; failure keeps original | — | — | — | `UNKNOWN_ID`, `VALIDATION_ERROR` specific | balanced repair post | `infrastructure.ts:288-294`, `405-411` | source-verified |
-| Effective | a failed grain_bin/silo raises Night shrink via `failedStorageSpoilageFactor(next, structure.id)` capped at 2× | — | — | Night shrink multiplies `prepMultiplier × failedStorageSpoilageFactor` | `createMarketSystem:630-632` | lot quantity/value shrunk; `storage` loss posted | no explicit failed-bin notice from this path, but `get_infrastructure_status` names the tool | `storage`/`inventory` loss | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`; `src/farmbench/engine/market-system.ts:622-682` | source-verified |
-| Observable / recoverable | status lists failed assets with `enablingTool: repair_infrastructure_asset`; inspection reports `failed` | — | — | — | — | — | codes specific and non-destructive | — | `infrastructure.ts#get_infrastructure_status` | source-verified |
-| Settled / durable | `repairInfrastructureAsset` sets condition to 100 and clears `failed`; the `NO_REPAIR_NEEDED` guard prevents a second charge | — | — | — | — | asset state persists | — | one repair charge | `infrastructure.ts:377-395` | source-verified |
-| Repeatable / economical | repeated `repair_infrastructure_asset` returns `PRECONDITION_FAILED: NO_REPAIR_NEEDED`; construct-order path posts `costCents: 0` and restores via work order | — | — | — | — | — | — | no duplicate charge | `infrastructure.ts:316-376`, `377-383` | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Inspect requires seed (deterministic) | yes | source-verified |
+| Failed flag read at Night | yes (`failedStorageSpoilageFactor`) | source-verified |
+| 2× spoilage cap | yes (`min(2, 1 + step)`) | source-verified |
+| Failed bin refuses `store_grain` | yes (`STRUCTURE_FAILED`) | source-verified |
+| Failed/damaged bin refuses aeration | yes (`aerationStorageServiced`) | source-verified |
+| Repair restores condition 100 | yes | source-verified |
+| Duplicate repair charge prevented | yes (work-order path) | source-verified |
+| Restoration observable | yes (`get_infrastructure_status`, desk) | source-verified |
+| Sale-side effect | indirect via persisted decay | source-verified |
+| Ledger posting balanced | yes (repair cost) | source-verified |
 
-## Full trace
+## Gate verdict for this stage
 
-- `inspect_infrastructure_asset` requires `context.seed` and calls `inspectInfrastructureAsset`; result code `INSPECTION_DEFECT` when a condition/overdue-driven failure rolls, else `OK`. **source-verified.**
-- `repair_infrastructure_asset` supports two routes: a completed `construct` work order bound to the asset (restores through `applyInfrastructureConstruction`, `costCents: 0`), or a cash repair via `repairInfrastructureAsset` with an explicit `NO_REPAIR_NEEDED` guard and cash check. **source-verified.**
-- At Night, `failedStorageSpoilageFactor(next, lot.storageStructureId)` resolves the structure's linked `grain_bin`/`silo`/`flower_cooler` asset and returns `min(2, 1 + FAILED_BIN_SPOILAGE_STEP)` when failed; it multiplies the prep multiplier in the single `grainNightShrinkLoss` call. **source-verified.**
-- `store_grain` refuses to place grain into a failed bin (`STRUCTURE_FAILED`) before any state change, naming `repair_infrastructure_asset`. **source-verified.**
-- No finding is raised against this stage; it is fully wired through the public surface. No dispatcher probe was run; "fully functional" is a source-derived classification, not a runtime claim.
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass (spoilage multiplier and refusal are live) |
+| Observable/recoverable | pass |
+| Settled/durable | pass |
+| Repeatable | pass |
 
-## Findings touched
-
-None. See [findings-and-fixes.md](findings-and-fixes.md).
+**Stage verdict: functional** (source-verified).

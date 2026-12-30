@@ -1,0 +1,13 @@
+{
+  "seed": "1",
+  "throughDay": 92,
+  "events": [
+    {
+      "day": 22,
+      "phase": "night",
+      "eventId": "forage_failure",
+      "eligible": false
+    }
+  ],
+  "eligibleCount": 0
+}

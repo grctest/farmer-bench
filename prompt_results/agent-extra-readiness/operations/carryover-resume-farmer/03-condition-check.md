@@ -1,61 +1,76 @@
-# Stage 3 — Condition check: does `resumeConditionsMet` gate on real state?
+# 3. Condition check — does `resumeConditionsMet` gate on real state?
 
-**Verdict: WORKS.** Every resumed order is re-validated against engine-derived field/weather and
-the cached work-window seam; caller-supplied observations are explicitly refused.
+**Verdict: works.** The gate is evaluated against engine-derived observations,
+and the caller cannot spoof the observed values through the tool boundary.
 
-## Design intent
+## What the design says
 
-`lat.md/scheduler.md#Carry-over and resume` calls `resumeConditionsMet` the encoder of "why an
-order can restart" and says `lat.md/scheduler.md#Economy, information and capacity` that "resume
-conditions are enforced in every path". `lat.md/tools.md#Agent tools#Tool contracts and perception`
-requires engine authority over caller values.
+`lat.md/scheduler.md#Carry-over and resume` says `resumeConditionsMet` encodes
+why an order can restart, and that decision order is: past-cap or closed window
+cancels, operator pauses hold, smoke/lightning/trafficability hold with an
+enabling tool, then unmet gates or a missing operator hold, and only then resume.
+`lat.md/tools.md#Tool contracts and perception` and
+`lat.md/runner-internals.md#Guards, limits, and validation` describe the
+boundary refusal of caller-supplied condition fields.
 
-## What works (source-verified)
+## What the code does
 
-- `carry-over.ts#resumeConditionsMet` (222–266) checks each attached gate against
-  `ObservedConditions`: soil temperature, soil moisture, wind, seven-tick rain sum, smoke index
-  and lightning window. An order with no gates passes. `requireObserved` (865–882) rejects
-  non-finite observations.
-- `scheduler/index.ts#observedConditionsForOrder` (543–585) derives those values from the
-  persisted `field.soil`, seeded `dailyWeather(seed, day)` for wind and the next seven days'
-  precipitation, and `state.extendedSystems.workWindow.today` for smoke/lightning (with a
-  `wildfire_smoke` event bump). Its comment records that a fresh per-day draw used to disagree
-  with the work-window gate and was replaced by the same cached seam — so the check and dispatch
-  gate share one source.
-- Live caller chains:
-  - Night: `createSchedulerSystem#run` → `autoResumePlan` (scheduler/index.ts:2466) →
-    `autoResumeDecision` → `resumeConditionsMet` (carry-over.ts:727).
-  - Dispatch/tick: `resumeWeatherPausedOrders` → `autoResumeDecision` (1831, 1933) with
-    `observed: observedConditionsForOrder(...)` (1842, 1945).
-  - Agent reads/mutations: `registry/scheduler.ts#resumeContextFor` (1545–1568) supplies
-    `observed: {...observedConditionsForOrder, ...observedWorkWindow}` to
-    `get_work_order_resume` (1225), `resume_work_order` (1388), `activate_work_order` (407) and
-    `get_night_resume_plan` (1490).
-  - Advisory forecast: `predictedClearTick` (carry-over.ts:506–521) →
-    `registry/scheduler.ts#get_action_capacity` (256) and `get_work_order_resume` (256–263).
-- `resume_work_order` refuses caller-supplied observations (`hasCallerObserved`,
-  registry/scheduler.ts:1345–1355), so an agent cannot forge a passing condition.
+- `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` checks each
+  present gate against an `ObservedConditions` record: `min_soil_temp` blocks
+  below the threshold, `max_soil_moisture` above, `wind_below` at/above the
+  threshold, `no_rain_next_ticks` above, `smoke_index_max` above, and
+  `lightning_clear: true` when a lightning window is open. A gapless order
+  returns `true`.
+- `#requireObserved` throws `RangeError` when any observed value is non-finite,
+  so a corrupted state fails loudly instead of silently clearing the gate.
+- Observations come from
+  `src/farmbench/engine/scheduler/index.ts#observedConditionsForOrder`: it reads
+  the field's persisted soil temperature and water, the seeded daily weather
+  (`dailyWeather(seed, day)`), a 7-day seeded rain accumulation, and the
+  Night-cached `workWindow.today` smoke/lightning seam plus a live wildfire-smoke
+  event. It is not a caller value.
+- The tool boundary rejects caller-supplied observed fields:
+  `src/farmbench/tools/registry/scheduler.ts#hasCallerObserved` checks
+  `soilTempC`/`soilMoistureMm`/`windMps`/`rainNextTicks` and `resume_work_order`
+  returns `VALIDATION_ERROR` unless `dry_run: true`.
+- `#resumeConditionsMet` is reached only through `#autoResumeDecision` (all
+  resume paths) and `src/farmbench/engine/commercial-helpers.ts` (a gateless
+  probe); `#predictedClearTick` is the advisory forecast reader.
 
-## What is broken or missing
+## Probe evidence — `runtime-probed (dispatcher)`
 
-- **F2 (high, cross-stage):** `machinery-system.ts#completeReadyRepairs` (1049–1098) resumes
-  `paused_operator` orders with `resumeWorkOrder` and **never calls `resumeConditionsMet`**. See
-  stage 7. This is the one path where real gates do not gate the resume.
-- **F10 (low):** when a gate fails, `autoResumeDecision` returns the generic
-  `FIELD_NOT_TRAFFICABLE` code (carry-over.ts:731) without naming which condition failed; only
-  the free-text `reason: 'resume conditions are not met'` distinguishes it from a trafficability
-  hold. The agent cannot target the gate it must wait for.
-- **F6 (medium):** the observation's `machineHoldRemainingDays` countdown is derived from a
-  different boundary than `isStale`, so an agent timing its gate-setting can misread readiness.
+`probes/probe-orientation-conditions.seed1.out`:
 
-## How to fix
+```json
+"gateDecision": {
+  "workOrderId": "WO-001", "allowed": false, "action": "hold",
+  "decisionCode": "FIELD_NOT_TRAFFICABLE",
+  "reason": "resume conditions are not met",
+  "sunkCostCents": 0, "autoCancelPausedDays": 21
+}
+"resumeWithUnmetGate": {
+  "code": "FIELD_NOT_TRAFFICABLE",
+  "data": { "workOrderId": "WO-001", "action": "hold",
+            "reason": "resume conditions are not met" }
+}
+```
 
-- Route the repair-completion path through `autoResumeDecision` (F2).
-- Add `failedCondition?: keyof ResumeConditions` to the `hold` decision and a distinct
-  `RESUME_GATES_UNMET` code (F10).
-- Keep `observedConditionsForOrder` as the single observation authority; do not add caller
-  overrides.
+Both the read-only check and the mutation path agree, and the mutation is
+refused — the gate is not advisory. After `set_resume_conditions action: clear`,
+`get_work_order_resume` returns `action: "resume"` and `resume_work_order` returns
+`OK` and the order becomes `active`.
 
-## Evidence labels
+## Gaps found here
 
-source-verified for all helpers and live caller chains; no runtime probe.
+1. **The hold code is misleading.** An unmet resume *condition* is reported as
+   `FIELD_NOT_TRAFFICABLE` rather than a gate-specific code. An agent that
+   branches on the code may reach for `advance_one_day` (trafficability) instead
+   of waiting for the soil/wind/rain gate. Fix: introduce a
+   `RESUME_CONDITIONS_UNMET` decision code (keep `FIELD_NOT_TRAFFICABLE` for the
+   actual trafficability hold).
+2. **The observation is only checked once per evaluation.** `rainNextTicks` is a
+   sum over the next 7 days, not a per-tick lookahead; `no_rain_next_ticks: 0`
+   therefore means "no rain in the next 7 days", not "no rain in the next tick".
+   The name is misleading in the published gate set. Fix or document.
+3. Nothing else was found: the gate is real, state-derived and spawns no
+   free-pass path through the tool boundary.

@@ -1,18 +1,27 @@
-# Stage documents — apple orchard block (legacy index stub)
+# Stage verdicts — apple perennial block
 
-The prior audit kept all 12 stages in one file. This re-run writes **one document per section-3 stage**, as required by the prompt. Use the index in [README.md](README.md#stage-index-one-document-per-section-3-stage):
+Source-first audit, 2026-12-29. All rows `source-verified`; runtime not
+re-probed.
 
-1. [Identity, catalog exclusion and discovery](stage-01-identity-catalog-discovery.md)
-2. [Establishment and block creation](stage-02-establishment-block-creation.md)
-3. [Training system and crop load](stage-03-training-system-crop-load.md)
-4. [Dormant pruning and annual work](stage-04-dormant-pruning-annual-work.md)
-5. [Multi-year maturation and bearing gate](stage-05-multi-year-maturation-bearing-gate.md)
-6. [Yield factor mechanics](stage-06-yield-factor-mechanics.md)
-7. [Harvest and grade](stage-07-harvest-and-grade.md)
-8. [Sale and outlet gates](stage-08-sale-and-outlet-gates.md)
-9. [NAV, value and removal](stage-09-nav-value-removal.md)
-10. [Alerts and observation](stage-10-alerts-and-observation.md)
-11. [Failure modes and recovery](stage-11-failure-modes-recovery.md)
-12. [Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md)
+| # | Stage | Verdict | Summary |
+|---|---|---|---|
+| 1 | Identity, catalog exclusion and discovery | Functional | `apple` exists in `PERENNIAL_PROFILES`; absent from `CROP_IDS`; guard + profile/status tools exposed |
+| 2 | Establishment and block creation | Functional | Empty-field/cash/training gates; one equipment/cash posting; `PERENNIAL-<fieldId>` structure at condition 100 |
+| 3 | Training system and crop load | Functional | Four systems with yield/cost factors; `thinFruit` bounded 0–100, windowed, once per year; overload penalty applies |
+| 4 | Dormant pruning and annual work | Functional | Wrap-aware 350–70 window and season guard; paid via `applyBlockWork`; unpruned block ×0.85 applied at harvest |
+| 5 | Multi-year maturation and bearing gate | Functional (by design) | `NOT_BEARING` while age < 4; `bearsWithinHorizon` and payback alert disclose that no apple sale fits one 365-day run |
+| 6 | Yield factor mechanics | Functional | Base, unprune, overload, biennial, noise, clamp and round terms all present; persisted via block state |
+| 7 | Harvest and grade | Functional | Grade thresholds 0.85/0.70/else at factors 1/0.85/0.65; `FRUIT-<field>-<year>` lot; once-per-year and history bound 4 |
+| 8 | Sale and outlet gates | Functional | `sellPerennialFruitLot` prices from lot book value, honours lien + refusal; other outlets refuse/dispose without minting |
+| 9 | NAV, value and removal | Partially functional | Value/removal structure logic is sound, but monthly structure wear means NAV is not undepreciated as stated (FY-APP-01) |
+| 10 | Alerts and observation | Functional | prune/thin alerts with late-severity and enabling tools; buildObservation surfaces age/load/due dates/next tool |
+| 11 | Failure modes and recovery | Functional (one Low gap) | Rejections are specific and non-destructive; occupancy guard omits intercrop (FY-APP-02), schema parity gaps (FY-APP-03) |
+| 12 | Profit, invariants and repeatability | Not runtime-probed | State fields are clock-relative and persist; source arithmetic shows a capital loss in year 1 with no bearing harvest |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+## Overall verdict
+
+**Partially functional** — the apple block is a complete, source-verified
+multi-year capital mechanic, but it cannot sell fruit in the scored 365-day
+horizon by design and its NAV basis is written down monthly, contrary to the
+stated undepreciated-asset description.
+

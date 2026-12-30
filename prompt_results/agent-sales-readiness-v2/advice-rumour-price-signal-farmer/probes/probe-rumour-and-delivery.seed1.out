@@ -1,0 +1,174 @@
+FRESH_OBSERVATION {
+  "infoSlicePresent": false,
+  "marketingSlicePresent": false,
+  "rumourCount": 7,
+  "rumourClaims": [
+    {
+      "tag": "price",
+      "reliability": 0.45,
+      "confidence": 0.38,
+      "claim": null
+    },
+    {
+      "tag": "local_yield",
+      "reliability": 0.6,
+      "confidence": 0.34,
+      "claim": null
+    },
+    {
+      "tag": "elevator_queue",
+      "reliability": 0.7,
+      "confidence": 0.03,
+      "claim": null
+    },
+    {
+      "tag": "contractor_availability",
+      "reliability": 0.65,
+      "confidence": 0.57,
+      "claim": null
+    },
+    {
+      "tag": "land_equipment_sale",
+      "reliability": 0.75,
+      "confidence": 0.68,
+      "claim": null
+    },
+    {
+      "tag": "programme_deadline",
+      "reliability": 0.5,
+      "confidence": 0.07,
+      "claim": null
+    },
+    {
+      "tag": "weather_claim",
+      "reliability": 0.35,
+      "confidence": 0.02,
+      "claim": null
+    }
+  ]
+}
+AFTER_BUY_OBSERVATION {
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "infoSlicePresent": true,
+  "adviceSourcesCount": 8,
+  "adviceSourceSample": [
+    {
+      "id": "neighbour_coffee",
+      "kind": "neighbour",
+      "accuracy": 0.55,
+      "bias": 0.08,
+      "biasScore": 0.47000000000000003,
+      "qualityMultiplier": 0.47,
+      "costCents": 0,
+      "lagDays": 1,
+      "ownerHours": 0.25,
+      "sellsRecommendation": false
+    },
+    {
+      "id": "extension_bulletin",
+      "kind": "extension",
+      "accuracy": 0.78,
+      "bias": 0.02,
+      "biasScore": 0.76,
+      "qualityMultiplier": 0.76,
+      "costCents": 0,
+      "lagDays": 3,
+      "ownerHours": 0.25,
+      "sellsRecommendation": false
+    }
+  ],
+  "pendingAdvice": [
+    {
+      "basis": "advisory-projection",
+      "settlementInput": false,
+      "id": "advice:market_analyst:price:0:1:corn",
+      "sourceId": "market_analyst",
+      "topic": "price",
+      "subjectId": "corn",
+      "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+      "requestedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "dueAt": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 5
+      },
+      "costCents": 50000,
+      "ownerHours": 0.25
+    }
+  ],
+  "adviceReads": [
+    {
+      "basis": "advisory-projection",
+      "settlementInput": false,
+      "id": "advice:c2c8e64f23a33eae1e3c9a731a181124843cbcf2856373975cdc92e2a8788f92:0-1:market_analyst:price:corn",
+      "sourceId": "market_analyst",
+      "topic": "price",
+      "value": 454.54,
+      "errorBand": 170.5,
+      "unit": "cents/bu",
+      "subjectId": "corn",
+      "observedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "ageDays": 0,
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 4
+      },
+      "deliveredLagDays": 1,
+      "chargedCostCents": 50000,
+      "costCents": 50000,
+      "ownerHours": 0.25,
+      "lagDays": 1,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "confidence": {
+        "accuracy": 0.6,
+        "bias": 0.1,
+        "label": "low"
+      },
+      "questionFit": "fit"
+    }
+  ],
+  "marketingAdviceSignal": null
+}
+RUMOUR_DETERMINISM {"identical":true}
+AFTER_DELIVERY_OBSERVATION {
+  "clock": {
+    "yearIndex": 0,
+    "day": 3,
+    "phase": "morning",
+    "ticks": 8
+  },
+  "pendingAdvice": [],
+  "adviceSourceCount": 8,
+  "marketingAdviceSignal": null,
+  "rumourCount": 7,
+  "priceRumour": {
+    "tag": "price",
+    "sourceTag": "neighbour_coffee",
+    "confidence": 0.01,
+    "reliability": 0.45,
+    "calibratedReliability": 0.45,
+    "evidenceStrength": 0.022052996140578207,
+    "observedDay": 3,
+    "claimDay": 0,
+    "stale": true,
+    "stateChange": false
+  },
+  "claimActualDirection": null,
+  "claimMatches": null,
+  "deliverableSignalRef": "signal:advice:market_analyst:price:0:1:corn"
+}

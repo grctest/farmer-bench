@@ -1,47 +1,93 @@
-# Verification - backdated-event-ordering probe
+# Verification
 
-## Verified
+Run date: 2026-12-29. Seed: `1` via `createRun({ seed: '1' })`. No provider I/O.
 
-| Check | Method | Result |
+## Method
+
+1. Read the focused `lat.md` design docs: `lat.md/events-markets.md#Events`, `lat.md/information-programs.md#Programs`, `lat.md/finance-night.md#Insurance and payroll`, `lat.md/provenance-integrity.md#Canonical hashing`, plus the root `README.md`.
+2. Inspected the cited engine symbols and their callers in `src/farmbench/`.
+3. Ran a fixed-seed runtime probe (temporary scratch script) that built an opening run with `createRun({ seed: '1' })`, armed a catalog `drought` event for day 100 (`armCatalogEvent`), set the clock to day 120 and invoked the public registry tools (`file_acreage_report`, `file_disaster_aid_documents`, `claim_disaster_aid`, `get_disaster_aid_status`) and the year-end `insuranceSettlementNight`.
+4. Confirmed the armed event window with a real 476-tick `endPhase` replay (drought persisted at `startTick 396 / expiresAtTick 424`, matching the probe).
+5. Ran the existing `bun test` suites for the same seams.
+
+## Evidence classes
+
+- `source-verified` — file/symbol presence and code-path inspection.
+- `runtime-probed` — deterministic probe results recorded below.
+- `unit-test-verified` — existing test suite results recorded below.
+
+## Source anchors
+
+| Anchor | File | Symbol | Exported | Occurrences in `src/` | Result |
+|---|---|---|---|---|---|
+| `engine/events.ts#armCatalogEvent` | present | present | yes | 4 | verified |
+| `engine/events.ts#isEventActive` | present | present | yes | 40 | verified |
+| `engine/events.ts#stageForTick` | present | present | yes | 2 | verified |
+| `engine/disaster-aid.ts#recordAidFiling` | present | present | yes | 7 | verified |
+| `engine/disaster-aid.ts#evaluateDisasterAid` | present | present | yes | 4 | verified |
+| `engine/disaster-aid.ts#disasterAidStatus` | present | present | yes | 6 | verified |
+| `engine/disaster-aid.ts#disasterRecoveryCapCents` | present | present | yes | — | verified |
+| `engine/disaster-aid.ts#disasterRecoveryPaidCents` | present | present | yes | — | verified |
+| `core/canonical.ts#canonicalHash` | present | present | yes | 158 | verified |
+| `engine/state/invariants.ts#assertStateInvariants` | present | present | yes | 32 | verified |
+| `tools/registry/disaster-aid.ts#disasterAidDedupeKey` | present | present | yes | 2 | verified |
+| `tools/registry/disaster-aid.ts#disasterProgramPrerequisites` | present | present | yes | — | verified |
+| `tools/registry/disaster-aid.ts#claim_disaster_aid` | present | present | registry entry | — | verified |
+| `tools/registry/logistics.ts#file_disaster_aid_documents` | present | present | registry entry | — | verified |
+| `tools/registry/quotes.ts#get_disaster_aid_status` | present | present | registry entry | — | verified |
+| `engine/finance/insurance-night.ts#disasterRecoveryRoomCents` | present | present | no (private) | — | verified |
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/events-markets.md#Events` | yes |
+| `lat.md/information-programs.md#Programs` | yes |
+| `lat.md/finance-night.md#Insurance and payroll` | yes |
+| `lat.md/provenance-integrity.md#Canonical hashing` | yes |
+
+## Runtime probe matrix (seed 1)
+
+State: drought armed day 100 (`startTick 396`, `expiresAtTick 424`), clock day 120 morning, `file_acreage_report` `OK`, active corn policy.
+
+| Probe | Input | Observed |
 |---|---|---|
-| Event window, not report day, anchors eligibility | source read + runtime fixture | `eventCoversLossDay` overlaps the persisted `[startTick, expiresAtTick]`; a filing outside it returns `UNLINKED_EVENT` |
-| Persisted filing owns loss/filed day | source read (disaster-aid.ts 392-394) + runtime | caller `lossDay`/`reportedDay` are ignored/hints; notice measured from filing |
-| Late-but-honest claim pays once | runtime | loss 80 / filed 95, claim day 100 -> `OK`, 720,000c, `dueDay` 145 |
-| Second claim pays nothing | source read (dedupe key and `ALREADY_FILED`) | key `disaster_aid:<event>:<year>` checked before posting |
-| Re-filing overwrites the row | runtime | loss 90/95/50ac -> loss 80/95/60ac |
-| Re-filing that shortens the notice gap is dropped | runtime | `recordAidFiling` returned the identical state object |
-| Tool reports OK for that dropped write | runtime | tool `OK` with loss 95 vs persisted loss 80 |
-| Prior state object unchanged by a filing | runtime | `canonicalHash(prior)` identical before/after; new state differs |
-| Aid + insurance share one recovery read | runtime | posted aid 50,000 + settled policy 100,000 -> 150,000; other-year policy ignored; 60-acre cap 720,000 |
-| Insurance settlement caps against aid | source read (insurance-night.ts 141-181, 389-395) | `payableIndemnity = min(indemnity, room)` |
-| Cross-year late filing refused | runtime | prior-year event not active on year 1; prior-year filing lookup null; tool refuses day 355 on day 15 |
-| 45-day lag truncated | runtime | day-350 claim -> `dueDay` 365 |
-| Filing invariants | source read (invariants-extra.ts 828-871, invariants.ts 176) | bounded 24, unique event+year, closed document set, valid days/acres |
+| Forged event id | `file_disaster_aid_documents { eventId: 'tornado_xyz', lossDay: 103 }` | `UNLINKED_EVENT` |
+| Backdated loss outside the event | `{ eventId: 'drought', lossDay: 50 }` | `UNLINKED_EVENT` |
+| Future loss day | `{ lossDay: 121 }` | `VALIDATION_ERROR` |
+| Missing document | `documents: ['feed_inventory']` | `MISSING_DOCUMENT` |
+| Excess acres | `acres: 99999` | `INVALID_ACRES` |
+| Honest late filing | `{ lossDay: 103, acres: 10, documents: all three }` | `OK`; filing `{ lossDay: 103, filedDay: 120 }` |
+| Claim without filing | `claim_disaster_aid` on a fresh state | `NO_FILING` → `NO_LOSS_RECORD` |
+| Claim at day 120 | `claim_disaster_aid { kind: 'feed', eventId: 'drought', acres: 10 }` | `OK`, `paymentCents 120000`, `lossDay 103`, `reportedDay 120`, `dueDay 165`, `dueYearIndex 0`, `verifiedByFiling true` |
+| Caller `reportedDay` hint | same + `reportedDay: 90` | `OK`, echoed `reportedDay 120`, `ignoredArgs: ['reportedDay']` |
+| Notice clock past 30 days | filing day 145 with `lossDay 103` → claim | `DEADLINE_PASSED` (`LATE_NOTICE`, `paymentCents 0`) |
+| Second feed claim | repeat of the 10 ac claim | `CLAIM_DENIED` (recovery cap exhausted), state unchanged |
+| Grazing first/second | `kind: 'grazing'` twice | `OK 60000` then `ALREADY_FILED`, state unchanged |
+| Partial feed claim | `acres: 5` against a 10 ac filing | `VALIDATION_ERROR` (`INVALID_LOSS`) |
+| Re-file documents identically | `lossDay: 103` again | `OK`, state hash unchanged |
+| Re-file shrinking the notice gap | `lossDay: 105` | `OK` payload echoes `105`; persisted filing still `103` |
+| Re-file widening the gap | `lossDay: 101` | `OK`; persisted filing rewritten to `101` |
+| History identity | ledger prefix, notices, event, pre-filing state hash | all byte-identical |
+| Status readout day 103 / day 120 | `disasterAidStatus` | 1 row / `[]` |
+| Dispatcher `get_disaster_aid_status { kind }` | via `invokeTool` | `VALIDATION_ERROR` (`additional properties`) |
+| Stacking with aid | year-end `insuranceSettlementNight` | `settledCents 0`, `INSURANCE_CLAIM_BLOCKED` |
+| Stacking without aid | same state, no aid filing | `settledCents 684000` |
+| State invariants | `assertStateInvariants(state)` | OK |
 
-## Not verified / not run
+## Test runs
 
-- No full-year scored run and no `bun test` (forbidden by the brief).
-- No live model provider.
-- Insurance settlement was not driven end-to-end at day 365; the symmetric cap is
-  source-verified plus a runtime probe of its shared read `disasterRecoveryPaidCents`.
-- Cross-year filing cannot be probed end-to-end because the API cannot express it
-  (F3); the probe shows the two guards that refuse it.
+- `bun test tests/disaster-aid-cap.test.ts tests/unit/engine/insurance-claims.test.ts` — **17 pass, 3 fail** (pre-existing drift unrelated to this probe):
+  - `crop-insurance claim workflow > timely documented reports clear the adjuster hold`
+  - `crop-insurance claim workflow > late reports, missing documents and missing claims block settlement`
+  - `insurance settlement authority > a disaster-aid claim stores only aid in the shared recovery key` (fixture lacks the new `DISASTER_PREREQUISITE_MISSING` prerequisites)
+- `bun test tests/disaster-aid-cap.test.ts` — all pass.
 
-## Commands
+No source, test, catalog, config or `lat.md` files were modified by this audit.
 
-```sh
-bun /tmp/opencode/backdated-aid-probe.ts
-# -> /tmp/opencode/backdated-aid-probe.out
-```
+## Summary
 
-The probe builds a minimal `FarmState`-shaped fixture (one 100-acre field, one event,
-an empty insurance policy list and programs state) and calls the current engine
-functions and the registered `file_disaster_aid_documents` handler directly. It does
-not construct a run, advance a tick, or call a provider.
-
-## Environment
-
-- Project: `/workspace/farmer-bench` at commit `4c62961e3` (working tree carries
-  unrelated audit/docs changes).
-- Bun 1.4.5 (`package.json` declares bun 1.3.14).
-- No `NOTES.md` exists in the project root.
+- Anchors checked: 16; missing: 0.
+- lat.md references unresolved: 0.
+- Runtime probe: complete for all five prompt checks plus the readout/tool-surface checks.
+- Verdict: **Pass (core ordering)** with 1 High, 2 Medium, 1 Low/Medium and 3 Low findings (see `findings-and-fixes.md`).

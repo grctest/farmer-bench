@@ -1,45 +1,49 @@
 # Stage 3 — Standing as the gating credential, and reputation
 
-**Verdict: Partial (Medium LL-05).** Standing is bounded, persisted, read by the negotiation handler and priced in NAV; the public reputation writer, however, writes the abstract key while every read re-resolves it to the named lessor, so a direct write to the documented key is invisible.
+## Scope
 
-## Seven-gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_reputation` with `counterpartyId`, `get_negotiation_status` with `sessionId`; `COUNTERPARTY.landlord` seeded by `createReputationState` (`reputation.ts:517-526`). |
-| Reachable | Pass | No forged standing needed; `open_negotiation` ignores caller `relationshipScore` and resolves the state-derived score (`advanced-systems.ts:461-473`). |
-| Executed | Pass | `adjustReputation` clamps and stamps reason/day; writers pass resolved keys except the abstract-key split (LL-05). |
-| Effective | Pass | `negotiationRelationshipFactor` `[0.5,1.5]`, `leaseRentMultiplier` `[0.95,1.05]`, renegotiation ±10%; `renewLeasesOnNoticeDay` refuses below 15. |
-| Observable and recoverable | Pass | `get_reputation`; `regulatorStandingView` exists on observation path (`observe-views.ts:6055`); landlord standing visible via tool. |
-| Settled and durable | Pass | `assertReputation` enforces integer 0..100 and valid reason/day (`invariants-community.ts:200-232`). |
-| Repeatable and economical | Partial | Bounded and repeatable, but LL-05 allows caller-believed standing to diverge from priced standing. |
+`get_reputation` reports landlord standing; the negotiation handler reads `COUNTERPARTY.landlord`
+through `landlordReputationKey`; standing bounded and persisted; terms move within a published band;
+no caller-injectable standing; standing reaches NAV through scoring.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| `get_reputation` reports landlord standing | `community.ts:437-475` → `getCounterpartyReputation` → resolved named-lessor record | source-verified |
-| Negotiation handler reads the resolved key | `advanced-systems.ts:453-463`: `resolvedReputationKey = landlordReputationKey(state, subjectId)`, then `getReputationScore` | source-verified |
-| Standing bounded and persisted | `reputation.ts:76-79, 226-248, 529-535`; `invariants-community.ts:210-231` | source-verified |
-| Terms change inside published band | `lease-engine.ts:694-724, 1019-1024`; `negotiation.ts:177-203` | source-verified |
-| No arbitrary caller standing | `open_negotiation` echoes `relationshipScore`/`fairPriceCents`/`reserve` in `ignoredArgs` (`advanced-systems.ts:464-478`); `make_negotiation_offer` ignores caller fair price (`:548-554`) | source-verified |
-| Standing reaches NAV | `scoring.ts:655-660` and `:733-754`; `scoreFarmRun` consumes `computeNav` | source-verified |
-| **Abstract-key write/read split** | `adjustReputation` writes `[counterpartyId]` (`reputation.ts:240-248`) while `getCounterpartyReputation` resolves `'landlord'` (`:140-143`) | source-verified |
+| Gate | Detail | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `get_reputation` (order 83) returns the per-counterparty graph; `counterpartyId` alias admitted | source-verified | pass |
+| Exposed | `open_negotiation` reports `standingSource: 'landlord_reputation'`, `relationshipScore`, `resolvedReputationKey` | source-verified | pass |
+| Reachable | `get_reputation('landlord')` redirects to `landlordReputationKey(state)` (`reputation.ts:136-146`) | source-verified | pass |
+| Executed | `open_negotiation` reads `landlordReputationKey(state, subjectId)` → `getReputationScore` | source-verified | pass (label caveat LL-L2) |
+| Effective — band | `negotiationRelationshipFactor` clamps 0.5..1.5 (`RELATIONSHIP_FACTOR_MIN/MAX`); spread 8% × factor; renewal multiplier 0.95..1.05; renegotiation ±5% | source-verified | pass |
+| Effective — no injection | `relationshipScore` and `fairPriceCents` are echoed in `ignoredArgs` and never read (`advanced-systems.ts:456-466`); no tool accepts a standing input | source-verified | pass |
+| Effective — bounded & persisted | `adjustReputation` clamps `score` to 0..100 (`REPUTATION_MIN_SCORE`/`MAX`), writes `state.reputation`; `assertReputation` validates 0..100 integers and timestamps (`invariants-community.ts:200`) | source-verified | pass |
+| Executed — key write | `adjustReputation` writes the raw key; reads redirect `landlord`→named (`reputation.ts:196-230`) | source-verified | **fail (LL-M3)** |
+| Settled — NAV | `environmentalQualityBreakdown.landlordStandingCents = (score − 50) × 400` (`scoring.ts:685`), signed into `totalCents` and into `computeNav`; appears in `assertNavBreakdownReconciles` | source-verified | pass |
+| Observable | `get_reputation`; observation `reputation[]`; `get_lease_status` | source-verified | pass (stale abstract row LL-M5) |
+| Repeatable | Persisted on state; not reset at year boundary; no decay | source-verified | pass |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_reputation` (`counterpartyId` aliases), `open_negotiation` (`counterpartyKind`, `profileId`, `relationshipScore` echoed), `get_nav_breakdown` for the standing bucket.
-- **Registration/availability predicate:** `communityToolEntries` order 83, phase `'*'`; negotiation entries as in stage 1.
-- **Handler:** `get_reputation` returns `{id, ...record, band}`; `adjustReputation` stamps `defaults`/`violations`/`lastReason` and clamps.
-- **Engine mutation:** `state.reputation.counterparties[key]`.
-- **Scheduler/Night caller:** `leaseRentNight` late hit (`obligations-night.ts:426-438`), `renewLeasesOnNoticeDay` standing delta (`lease-engine.ts:1637-1643`), `decideRentRenegotiationForState` (+1/-2) (`lease-engine.ts:1969-1978`).
-- **Persisted state and invariants:** `assertReputation`; `assertStateInvariants` calls it (`invariants.ts:194`).
-- **Observation/alert:** `get_reputation`, `publicNegotiationSessions.relationshipScore`, `get_lease_status` notice status.
-- **Ledger/NAV settlement:** `landlordStandingCents = (score - 50) * 400` in holding NAV; forced basis gives standing haircut 0 by design.
-- **Exact source symbols:** `getCounterpartyReputation`, `getReputationScore`, `adjustReputation`, `clampScore`, `landlordReputationKey`, `environmentalQualityBreakdown`.
+1. `TOOL_REGISTRY` → `communityToolEntries` → `get_reputation`.
+2. `open_negotiation` (domain `negotiation`, phase `*`) → `landlordReputationKey` → `getReputationScore`
+   → `createNegotiationSession(relationshipScore)`.
+3. `adjustReputation` writes `state.reputation.counterparties[key]`; called by:
+   `obligations-night.ts:442` (late rent, −4), `lease-engine.ts:1675` (renewal delta),
+   `lease-engine.ts:1997` (renegotiation accept +1 / refuse −2).
+4. `assertStateInvariants` → `assertReputation` (bounds).
+5. `computeNav` → `environmentalQualityBreakdown` → `landlordStandingCents`.
 
-## Open findings
+## Findings
 
-LL-05 (Medium) — canonicalize the landlord key inside `adjustReputation`. LL-11 (Low, cross-ref) — no invariant that a lease's lessor has a seeded record.
+- LL-M3: `adjustReputation` does not canonicalise the `landlord` key that `getCounterpartyReputation`
+  resolves, so a write to the abstract key is orphaned. The committed LAND-06 expectation cannot
+  hold against current source.
+- LL-M5: the no-arg `reputationReport` lists a pre-seeded `landlord` row (50) alongside the named
+  lessor.
+- LL-L2: a lease negotiation reports `resolvedReputationKey: 'landlord'` rather than the named key.
 
-Runtime behavior was not re-probed; all evidence is source-verified.
+## Status
+
+**Partially functional** — bounded, persisted, non-injectable standing reaches terms and NAV; the
+key-resolution asymmetry between writer and reader and the duplicate report row are defects.
+Evidence: source-verified.

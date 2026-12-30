@@ -1,79 +1,52 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** does `buildObservation` surface lot grade, buyer bids and any discount
-schedule before a sale?
+## What the persona needs
 
-## What the design docs say
+Before committing a graded grain lot, the agent needs to see the lot's grade, the grade-to-price haircut, the current engine quote, and the buyer terms or bid that will receive it.
 
-- `lat.md/events-markets.md#Markets and prices` (lines 9–15): every quote is state-derived
-  and can be re-read by settlement, observation and tools without recomputation drift;
-  `sell_spot` settles "the explicitly graded lot by id through `sellSpotLot`".
-- `lat.md/crops.md#Engine-authoritative settlement` (lines 209–217): `spotQuoteForLot` is
-  the single pre-sale quote chain used by settlement and observation; a grade downgrade
-  always cuts payable cash.
-- `lat.md/enterprise-economics.md#Chains and sale paths` (lines 39–41): the grade table is
-  the canonical `grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` table.
-- `lat.md/tools.md#Observations` (lines 25–41): sales and storage slices are bounded by
-  `SALES_SLICE_LIMIT`/`SALES_SLICE_CHAR_BUDGET`.
+## Docs intent
 
-## What the code shows
+- [[events-markets#Markets and prices]]: quotes are state-derived, re-readable and settled against inventory lots.
+- [[enterprise-economics#Chains and sale paths]]: the lot's settled value is `settledLotPriceCents`; buyer reputation is applied after the grade floor.
+- [[crops#Crops and soil#Harvest grading and settlement]]: grade is formed at harvest and persisted on the lot.
 
-- `src/farmbench/engine/observe.ts#buildObservation` assembles the sales view through
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` and attaches it at
-  `observe.ts` line 4353 (`{ sales: salesView }`).
-- For each saleable lot the slice publishes `grade` (line 1331), `gradeDiscountRate`
-  (1333, from `canonicalGradeDiscountRate`), `buyerStandingMultiplier` (1334),
-  `netQuoteCentsPerUnit` (1335), `spotQuoteCentsPerUnit`/`spotQuoteSource` from
-  `spotQuoteForLot` (1315, 1348–1349), moisture/test-weight/protein, dockage preview and
-  `enablingTool: 'sell_spot'` (1363).
-- Bound: `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_LIMIT` = 4 and
-  `#SALES_SLICE_CHAR_BUDGET` = 900 (lines 41, 48, 86). Only the first four lots by id are
-  shown, and slices are dropped to fit the character budget.
-- The full discount table is readable via the registered read-only
-  `src/farmbench/tools/registry/quotes.ts#getQualitySchedule` (`get_quality_schedule`,
-  phase `*`), which publishes `gradeDiscounts` and `canonicalGradeDiscounts`
-  (quotes.ts lines 390–391).
-- The authoritative per-lot quote is also readable via
-  `src/farmbench/tools/registry/quotes.ts#getSpotQuote` (`get_spot_quote`, phase `*`),
-  which returns `SpotLotQuote` from `src/farmbench/engine/markets.ts#spotQuoteForLot`
-  with `enablingTool: 'sell_spot'` (quotes.ts line 140).
-- Buyer bids/premia/basis are readable via the registered read-only
-  `src/farmbench/tools/registry/logistics.ts#getElevatorMatrix` (`get_elevator_matrix`,
-  phase `*`, lines 789–933), which prints each destination's premium, basis, discount and
-  drying cents. The observation slice itself only carries the standing multiplier, not
-  per-buyer bids.
+## Source trace
+
+- `buildObservation` in [observe.ts](/workspace/farmer-bench/src/farmbench/engine/observe.ts) calls `buildSalesObservationSlices` in [observe-views.ts](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1574).
+- `saleableLots` is built from `state.inventory.filter(qty>0).sort(byId).slice(0, SALES_SLICE_LIMIT)` ([observe-views.ts:1596](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1596)); `SALES_SLICE_LIMIT` is **4** ([observe-views-slices.ts:109](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:109)).
+- Each row carries `grade`, `gradeDiscountRate`, `basePriceCentsPerUnit`, `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`, `spotQuoteSource`, and `enablingTool`; the slice also publishes `gradeDiscountLadder` ([observe-views.ts:1617-1836](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1617)).
+- `spotQuoteCentsPerUnit` comes from `spotQuoteForLot` ([markets.ts:860](/workspace/farmer-bench/src/farmbench/engine/markets.ts:860)), so it reflects the grade floor and buyer standing.
+- The whole sales projection is pruned by a **900-character** budget (`SALES_SLICE_CHAR_BUDGET`, [observe-views-slices.ts:113](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:113)); `buyerTerms` is first in the prune order.
+
+## Fixed-seed runtime evidence (`--seed 1`)
+
+Probe `bun /tmp/grade-probe.ts orientation`, starting from the seed-1 opening state and injecting four graded corn lots:
+
+- `sales.saleableLots` rows (when the lot reaches the slice): US No. 1 → `gradeDiscountRate 0`, `spotQuoteCentsPerUnit 460`; US No. 2 → `0.02`, `451`; `sample` → `0.15`, `391`; `high moisture` → `0.12`, `405`.
+- `sales.gradeDiscountLadder` publishes all 33 canonical grades (e.g. `sample 0.15`, `high moisture 0.12`, `US No. 2 0.02`, `US No. 1 0`).
+- `sales.elevator` publishes queue/throughput and delivery slots, not per-buyer grain bids.
+- `sales.buyerTerms` is `null` on the first observation and remains absent from the budgeted observation after a sale (probe `POST_SALE`), because the 900-char budget prunes it.
+- When the injected lots used ids sorting after the four starter lots (`L-001` diesel, `L-002` layer ration, `L-003` straw bedding, `L-004` spare parts), the observation returned **only 1** saleable row while the unbudgeted slice had 4 (`ORIENTATION_COUNTS {"budgeted":1,"unbudgeted":4}`). `boundSalesSlices` trims floor arrays until the 900-char budget is met ([observe-views-slices.ts:183-193](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:183)). The injected grain rows were `null` until their ids were changed to sort first (`L-0001`…).
+- Buyer quote via an explicit tool: `manage_markets {"action":"bid","lotId":...}` returns `priceCentsPerUnit 451`, `bidCents 459`, `spreadCentsPerUnit 8`, `enablingTool: "sell_spot"` (probe `BIDS`).
 
 ## What works
 
-- Lot grade and its rate are visible before a sale, with the same table settlement reads.
-- The pre-sale quote is the same `spotQuoteForLot` chain that `sellSpotLot` consults.
-- Both the grade schedule and the buyer matrix have enabling read-only tools in every
-  phase, so the agent can orient without hidden state.
+- For a lot that makes it into the slice, grade, haircut rate, ladder, engine spot quote and the enabling `sell_spot` are all published before the sale.
+- `manage_markets action:'bid'` with a lot id anchors to `spotQuoteForLot` and publishes the settleable quote and the next tool.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for an agent
 
-- **Buyer bids are not in the observation.** The agent must call `get_elevator_matrix`
-  (or `sell_spot` with delivery enforcement) to compare destinations. That is a real
-  extra round in a 10-round phase, but the enabling tool exists, so this is a Low gap.
-- **Only four lots appear.** On a diversified farm with more than four stored lots, the
-  sales slice silently omits the rest (`SALES_SLICE_LIMIT = 4`); the agent must call
-  `get_spot_quote` per lot id. Low.
-- **The full discount schedule is out of band.** The observation shows only the per-lot
-  `gradeDiscountRate`; the published table (needed to reason about a future grade) is one
-  tool call away via `get_quality_schedule`. Low.
+1. **The 4-row cap hides harvested grain lots (High).** The seed-1 farm starts with four non-grain inventory lots; any harvested grain lot sorts after them and is silently dropped from `get_observation`. There is no `saleableLotsDropped` counter. An agent relying on the main observation will not see the graded grain it just harvested.
+2. **Buyer terms and bids are not in the observation (Medium).** `buyerTerms` is the first slice pruned by the 900-char budget, and per-buyer grain bids live only in separate tools (`get_market_standing`, `get_elevator_matrix`, `manage_markets bid`).
+3. **The only pre-sale buyer comparison tool (`get_elevator_matrix`) ignores grade (High).** See [04-buyer-quote.md](04-buyer-quote.md) — it advertises a higher settlement than `settle_elevator` pays.
 
-## How to fix
+## Fixes
 
-- Add a bounded `buyerBids` summary (top destination per crop with premium/basis) to the
-  sales slice, or raise `SALES_SLICE_LIMIT` when the char budget allows.
-- Include `gradeDiscountTable` (or a pointer with the top three bands) inside the sales
-  slice so an agent can plan a regrade without a separate call.
+- In [observe-views.ts](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1596), rank saleable lots by sale-readiness or persona-critical grain first, or exclude zero-value non-saleable consumables from the four-row slice; add a `saleableLotsDropped` count and a `get_inventory` pointer.
+- In [observe-views-slices.ts](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:104), keep a compact buyer standing/terms summary in `SALES_SLICE_FLOOR` (or publish a stable pointer to `get_market_standing`).
 
-## Evidence
+## Status
 
-Source-verified: `engine/observe.ts#buildObservation`,
-`engine/observe-views.ts#buildSalesObservationSlices`,
-`engine/observe-views-slices.ts#SALES_SLICE_LIMIT`, `engine/markets.ts#spotQuoteForLot`,
-`tools/registry/quotes.ts#getSpotQuote`, `#getQualitySchedule`,
-`tools/registry/logistics.ts#getElevatorMatrix`, `tools/registry.ts#TOOL_REGISTRY`.
-Docs: `lat.md/events-markets.md`, `lat.md/crops.md`, `lat.md/tools.md`.
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **partially working** — grade and price surface only when the lot survives the 4-row cap; buyer terms are not surfaced.
+

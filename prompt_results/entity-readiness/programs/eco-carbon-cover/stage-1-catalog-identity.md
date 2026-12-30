@@ -1,33 +1,66 @@
-# Stage 1: Catalog identity — `eco-carbon-cover`
+# Stage 1 — Catalog identity
 
-Verdict: **Pass (source-verified)** · Runtime behaviour **not re-probed**.
+## Scope
 
-The question is whether the catalog terms load and `ecosystemPracticeEligible` accepts only the covered practice/crop, rejecting a caller label.
+The `eco-carbon-cover` terms load and `ecosystemPracticeEligible` accepts only
+the covered practice, rejecting a caller label.
 
-## Complete trace
+## Verdict
 
-- **Public tool / schema.** `get_ecosystem_markets` (`src/farmbench/tools/registry/advanced-systems.ts#ecosystemTool`, order 117, name at `:310`, domain `ecosystem_markets`, action `get_status`, phase `'*'`, `readOnly: true`, description at `:315-316`). Its provider schema is generated from the fallback key table (`src/farmbench/tools/input-schema-fallbacks.json` → `get_ecosystem_markets`); no hand-written schema, no caller money or identity arguments. Handler reads `context.catalog.ecosystemMarkets.programs` and state records (`:318-332`).
-- **Registration / availability.** Included once in `advancedSystemsToolEntries` (`advanced-systems.ts:3096`) → `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `:844-905`, duplicate names throw at `:908-917`), admitted by `isAgentAdmitted` / `providerVisibleTools` (`:962-970`) and `availableToolsForState` (`:1054-1088`). No `prerequisite`, `placeholder` or `agentSafe: false` on this entry, so the opening-state agent can call it in every phase.
-- **Loader / validation.** `src/farmbench/catalog/data/ecosystem-markets/programs.json:5-20` carries `id: "eco-carbon-cover"`, `kind: "carbon"`, `practice: "cover_crop"`, `eligible_crop_ids: ["corn","soybean","winter_wheat"]`, `contract_years: 5`, `measurement: "model"`, `permanence_years: 10`, `registry_fee_cents_per_acre: 350`, `credit_price_cents: 1800`, `credit_unit: "tCO2e"`, provenance `estimate/low`. Loaded by `src/farmbench/catalog/ecosystem-markets.ts#loadEcosystemMarketCatalog` (`:30-36`) and validated by `parseEcosystemMarketCatalog` (`:39-63`, unique ids); bundle assembly rechecks eligible crops against `CROP_IDS` (`lat.md/catalog-loaders.md` and `src/farmbench/catalog/loader.ts#buildCatalogBundle`).
-- **Eligibility gate.** `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible` (`:143-154`) requires `program.practice === practice` AND `program.eligible_crop_ids.includes(cropId)`. It is called by `ecosystemEnrollmentRecord` (`:191-195`), which throws `RangeError` on mismatch. Caller-supplied `practice`/`cropId` are checked against catalog truth, never trusted as a label.
-- **Practice evidence vocabulary.** `src/farmbench/catalog/ecosystem-markets.ts#ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` (`:20-26`) maps `cover_crop → ['plant']`, used by `requiredActionsForPractice` (`ecosystem-markets.ts:266-276`).
-- **Engine mutation / settlement / NAV.** None at this stage; catalog load is read-only before `createRun` (`lat.md/catalog#Catalog bundle`).
-- **Observation.** `get_ecosystem_markets` returns the program-scoped records with `navCents` and `pendingClawbackCents` (`:319-346`); with no records it returns empty `records` and zero totals, which is honest for a fresh farm.
-- **Invariants.** Program ids are unique at parse time; no record seam is created yet, so `assertEcosystemMarkets` (`src/farmbench/engine/state/invariants-advanced-systems.ts#assertEcosystemMarkets`, `:1009-1035`) is a no-op until enrollment.
+**Partially functional.** The program row loads, the practice and crop gates
+fire inside the record constructor, and an ineligible practice is refused. The
+crop identity, however, is a caller-supplied string that is never bound to the
+field's persisted crop stand, so an agent can enroll a bare field under any
+listed crop.
 
 ## Evidence matrix
 
-| Gate | What current source shows | Symbol | Evidence class |
+| Check | Evidence | Anchor | Result |
 |---|---|---|---|
-| Exposed | Exactly one `get_ecosystem_markets` entry, phase `'*'`, read-only, provider-visible | `advanced-systems.ts:307-350`, `:3096`; `registry.ts:962-970` | source-verified |
-| Reachable | No prerequisite/domain/cash gate on the read tool; catalog available from bundle | `registry.ts:1054-1088`; `catalog/ecosystem-markets.ts:30-63` | source-verified |
-| Executed | Handler projects catalog programs and state records; no mutation | `advanced-systems.ts:317-348` | source-verified |
-| Effective | Terms are the published ones (0.35 rate, 1,800 c price, 350 c fee, 10-year permanence) | `catalog/data/ecosystem-markets/programs.json:5-20` | source-verified |
-| Observable | Totals and per-record `navCents`/`pendingClawbackCents` disclosed | `advanced-systems.ts:319-346` | source-verified |
-| Settled / durable | No posting at identity stage; catalog hash pins data | `lat.md/catalog#Catalog bundle` | source-verified |
-| Repeatable | Eligibility is a pure function of `program.practice` + crop id; a wrong label throws before any state change | `ecosystem-markets.ts:143-154`, `:191-195` | source-verified |
+| Program row loads with the published terms | `source-verified` | `src/farmbench/catalog/data/ecosystem-markets/programs.json`, `loadEcosystemMarketCatalog`, `parseEcosystemMarketCatalog` | Pass — id `eco-carbon-cover`, kind `carbon`, practice `cover_crop`, crops `corn`/`soybean`/`winter_wheat`, term 5, permanence 10, fee 350, price 1800, unit `tCO2e` |
+| Catalog cross-references validate | `source-verified` | `src/farmbench/catalog/loader.ts#assertEcosystemMarketReferences` | Pass (called while building the bundle) |
+| `ecosystemPracticeEligible` matches practice + eligible crop | `source-verified` | `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible` | Pass — requires `program.practice === practice` and `eligible_crop_ids.includes(cropId)` |
+| Ineligible practice refused at enrollment | `source-verified` | `ecosystemEnrollmentRecord` → `throw RangeError`, caught by both handlers → `VALIDATION_ERROR` | Pass (both `enroll_ecosystem_market` and `enroll_ecosystem_market_season`) |
+| Registry fee is catalog-derived, not caller-supplied | `source-verified` | `ecosystemRegistryFeeCents`, `ecosystemEnrollmentRecord` | Pass — `registry_fee_cents_per_acre × acres` |
+| Rate / price are catalog-derived, not caller-supplied | `source-verified` | `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR`, `ecosystemCreditPaymentCents` | Pass |
+| `cropId` binds to the field's persisted crop state | `source-verified` | enrollment handlers read `stringArg(input, 'cropId')`; no `state.fields[...].cropStand` read | **Fail (EC-04)** — caller label |
+| Program enumeration in the observation catalogue | `source-verified` | `src/farmbench/engine/observe-views.ts#ecosystemProgramCatalogue` | Pass for rows; **omits the 1-year season option (EC-08)** |
 
-## Notes
+## Full trace
 
-- A caller label such as `practice: "cover_crop_wrong"` or an ineligible crop cannot pass: both enrollment tools route through `ecosystemEnrollmentRecord`/`ecosystemEnrollmentRecordForSeason`, which call the gate. The season tool additionally runs `ecosystemFieldPracticeEligible` first but still throws on a wrong label (caught as `VALIDATION_ERROR`).
-- No finding at this stage. Prior audit's stage-1 "Pass" finding is unchanged but re-derived from current source, not carried over.
+- **Exposed** — `get_ecosystem_markets` (order 117, phase `*`, read-only),
+  `enroll_ecosystem_market` (123, `*`), `verify_ecosystem_credits` (124, `*`),
+  `settle_ecosystem_credits` (125, `*`) in
+  `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`;
+  `enroll_ecosystem_market_season` (order 24.4) and `cancel_ecosystem_enrollment`
+  (order 24.5) in `src/farmbench/tools/registry/programs.ts`. Exactly one
+  definition per name (`rg` over `src/`); no `placeholder`, no `agentSafe:false`,
+  no domain prerequisite. `TOOL_BY_NAME` would throw on a duplicate.
+- **Reachable** — no `available` predicate or `prerequisite` on any ecosystem
+  tool, so all six are admitted at the declared phases once
+  `isAgentAdmitted` passes (`providerVisibleTools`/`availableToolsForState`).
+- **Executed** — the practice/crop check lives in `ecosystemEnrollmentRecord`
+  (called by both enrollment handlers), not in the handler envelope, so both
+  paths enforce it. Nothing here mutates state on a failed check.
+- **Effective** — the catalog rate (0.35 c/ac-yr) and price (1,800 c) feed
+  `ecosystemCreditUnits` and `ecosystemCreditPaymentCents`, not the caller.
+- **Observable** — `ecosystemProgramCatalogue` publishes `id`, `name`, `kind`,
+  `practice`, `creditUnit`, `creditPriceCents`, `registryFeeCentsPerAcre`,
+  `contractYears`, `creditRatePerAcreYear`, `eligibleCropIds` in the observation
+  metadata. It does not publish the one-season alternative.
+- **Settled and durable** — catalog terms are read from the run bundle
+  (`ObservationOptions.catalog`) with the shipped file as fallback.
+- **Repeatable** — no per-run state in this stage.
+
+## What is missing
+
+- `cropId` is trusted as a caller label; `ecosystemPracticeEligible` never
+  reads `state.fields[...].cropStand`. An unplanted field can be enrolled as
+  `corn` (EC-04).
+- The observation catalogue advertises only `enroll_ecosystem_market`, not the
+  one-season contract (EC-08).
+
+## Next stage
+
+Enrollment persists one record per field and season and charges the published
+fee — see [stage-2-enrollment.md](stage-2-enrollment.md).

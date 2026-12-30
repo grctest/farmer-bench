@@ -170,7 +170,6 @@ describe('final-cross provider schemas', () => {
       'enroll_insurance',
       'register_infrastructure_asset',
       'inspect_infrastructure_asset',
-      'get_reputation',
       'share_equipment',
     ];
     for (const name of withAllOf) {
@@ -183,6 +182,23 @@ describe('final-cross provider schemas', () => {
     }
   });
 
+  test('get_reputation serves the whole reputation graph without an id', async () => {
+    const session = createSession(
+      await createRun({ seed: 'final-cross-schema-reputation' }),
+    );
+    const result = await invokeTool(session, 'get_reputation', {});
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      readonly counterparties?: unknown;
+      readonly community?: unknown;
+      readonly buyerStaff?: unknown;
+    };
+    expect(data.counterparties).toBeDefined();
+    expect(data.community).toBeDefined();
+    expect('buyerStaff' in data).toBe(true);
+    expect(session.harnessErrors).toHaveLength(0);
+  }, 120_000);
+
   test('high-value mutations reject empty calls with a named path', async () => {
     const session = createSession(
       await createRun({ seed: 'final-cross-schema-required' }),
@@ -194,7 +210,6 @@ describe('final-cross provider schemas', () => {
       'refinance_loan',
       'request_credit',
       'register_infrastructure_asset',
-      'get_reputation',
     ]) {
       const result = await invokeTool(session, name, {});
       expect(result.code, name).toBe('VALIDATION_ERROR');

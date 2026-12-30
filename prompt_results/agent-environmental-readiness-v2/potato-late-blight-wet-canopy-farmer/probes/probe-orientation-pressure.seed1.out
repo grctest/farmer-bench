@@ -1,0 +1,195 @@
+{
+  "seed": "1",
+  "standShape": {
+    "defaultField": {
+      "hasFieldStand": false,
+      "zoneCount": 2,
+      "zoneStands": [
+        {
+          "zoneId": "Z-01",
+          "cropId": "potato",
+          "stage": "emergence"
+        },
+        {
+          "zoneId": "Z-02",
+          "cropId": "potato",
+          "stage": "emergence"
+        }
+      ]
+    },
+    "wholeFieldArm": {
+      "hasFieldStand": true,
+      "zoneCount": 0
+    }
+  },
+  "calendar": {
+    "peakDay": 64,
+    "peakWeather": {
+      "tMinC": 9.4,
+      "tMaxC": 21.3,
+      "precipMm": 24.6
+    },
+    "peakFloweringPressure": 0.75,
+    "dryReferenceDay": 1,
+    "wetMildDays50Plus": 40,
+    "wetMildDays20Plus": 56
+  },
+  "rotationMemory": [
+    {
+      "day": 64,
+      "seasons0": 0.75,
+      "seasons3": 0.99
+    },
+    {
+      "day": 66,
+      "seasons0": 0.75,
+      "seasons3": 0.99
+    },
+    {
+      "day": 68,
+      "seasons0": 0.75,
+      "seasons3": 0.99
+    },
+    {
+      "day": 73,
+      "seasons0": 0.75,
+      "seasons3": 0.99
+    },
+    {
+      "day": 77,
+      "seasons0": 0.75,
+      "seasons3": 0.99
+    }
+  ],
+  "stageProfile": [
+    {
+      "stage": "planted",
+      "pressure": 0
+    },
+    {
+      "stage": "emergence",
+      "pressure": 0.15000000000000002
+    },
+    {
+      "stage": "vegetative",
+      "pressure": 0.48750000000000004
+    },
+    {
+      "stage": "flowering",
+      "pressure": 0.75
+    },
+    {
+      "stage": "grain_fill",
+      "pressure": 0.675
+    },
+    {
+      "stage": "mature",
+      "pressure": 0.3375
+    }
+  ],
+  "arms": [
+    {
+      "label": "zoned",
+      "nightPass": {
+        "day": 64,
+        "purePressure": 0.91,
+        "persistedCropQuality": null
+      },
+      "getFieldStatus": {
+        "code": "OK",
+        "blightPressure": null,
+        "cropQuality": null,
+        "leafWetnessHours": null,
+        "infectionPressure": null,
+        "rotationPathogenPressure": 0,
+        "fieldHistory": [
+          {
+            "cropId": "potato",
+            "yearIndex": 0,
+            "yieldPerAcre": 190
+          },
+          {
+            "cropId": "potato",
+            "yearIndex": 1,
+            "yieldPerAcre": 210
+          }
+        ],
+        "zones": [
+          {
+            "zoneId": "Z-01",
+            "acres": 20,
+            "cropId": "potato",
+            "stage": "flowering",
+            "yieldPotentialPct": 113
+          },
+          {
+            "zoneId": "Z-02",
+            "acres": 20,
+            "cropId": "potato",
+            "stage": "flowering",
+            "yieldPotentialPct": 87
+          }
+        ]
+      },
+      "getObservation": {
+        "code": "OK",
+        "leafWetnessHours": null,
+        "infectionPressure": null,
+        "cureForecast": null
+      }
+    },
+    {
+      "label": "whole-field",
+      "nightPass": {
+        "day": 64,
+        "purePressure": 0.91,
+        "persistedCropQuality": {
+          "cropId": "potato",
+          "blightPressure": 0.8875000000000003,
+          "settledPestProfileId": "potato_late_blight"
+        }
+      },
+      "getFieldStatus": {
+        "code": "OK",
+        "blightPressure": 0.8875000000000003,
+        "cropQuality": {
+          "cropId": "potato",
+          "blightPressure": 0.8875000000000003,
+          "settledPestProfileId": "potato_late_blight"
+        },
+        "leafWetnessHours": 24,
+        "infectionPressure": 0.8666666666666667,
+        "rotationPathogenPressure": 0.74,
+        "fieldHistory": [
+          {
+            "cropId": "potato",
+            "yearIndex": 0,
+            "yieldPerAcre": 190
+          },
+          {
+            "cropId": "potato",
+            "yearIndex": 1,
+            "yieldPerAcre": 210
+          }
+        ],
+        "zones": []
+      },
+      "getObservation": {
+        "code": "OK",
+        "leafWetnessHours": 24,
+        "infectionPressure": 0.8666666666666667,
+        "cureForecast": {
+          "predictedGrade": "sample",
+          "gradeRisk": true,
+          "curingDays": 14,
+          "storability": 0.5473476028463758,
+          "reason": "warm soil, a delayed lift, blight pressure or stone load will downgrade this lot",
+          "enablingTools": [
+            "harvest_field",
+            "store_root_crop"
+          ]
+        }
+      }
+    }
+  ]
+}

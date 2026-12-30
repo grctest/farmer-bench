@@ -1,62 +1,66 @@
-# Stage 1 - Orientation: what the agent can see before selling
+# 01 — Orientation
 
-**Question:** does `buildObservation` show certification status, transition stage and
-available premium channels before a sale?
+**Question:** does `buildObservation` show certification status, transition stage and available premium channels before sale?
 
-## What the design docs promise
+## What the design intends
 
-- `lat.md/compliance-trade.md#Certifications` - a lifecycle of applications, records,
-  audits, premiums and suspension; `certificationStatus` reports standing and
-  `certificationDaysRemaining` counts the transition.
-- `lat.md/marketing-channels.md#Direct channels` - direct/CSA and food-hub channels trade a
-  premium for labour and standing constraints, with an optional certification gate.
-- `lat.md/community-welfare.md#Community standing` - standing moves local access and terms.
-- `lat.md/tool-catalog.md#Compliance, certification, and documents` - the certification tool
-  group handles applications, records and status.
+- `lat.md/compliance-trade.md` (`#Certifications`, `#Perception schemas and observation`) says
+  `certificationStatus` reports standing, `activeCertifications` is the coverage authority, and
+  observation is the agent's read surface before it commits to a sale.
+- `lat.md/marketing-channels.md` says direct/food-hub channels may carry
+  `requires_certification` and that the outlet gate is the channel authority.
+- `lat.md/community-welfare.md` adds that standing/counterparty effects are persisted and
+  validated, never caller-supplied.
 
-## What the code publishes
+## What the code actually exposes
 
-`buildObservation` includes the sales view (`engine/observe.ts:4353`) and optional
-welfare/grass-fed cards (`:4354-4355`). The sales view is assembled by
-`engine/observe-views.ts#buildSalesObservationSlices` (`:1248`).
+`buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`) attaches a `sales`
+projection built by `buildSalesObservationSlices`
+(`src/farmbench/engine/observe-views.ts:1574`). That projection is then pruned by
+`boundSalesSlices` (`src/farmbench/engine/observe-views-slices.ts:164`) under a hard
+`SALES_SLICE_CHAR_BUDGET = 900` (`:116`). `credentials` — the only slice that carries
+`certifications` and `availablePrograms` — is **the last entry** in
+`SALES_SLICE_PRUNE_ORDER` (`:119–137`), i.e. the first slice deleted when the budget is tight.
 
-| Readout | Where | What it shows |
-|---|---|---|
-| `sales.credentials.certifications[]` | `observe-views.ts:1622-1659`, typed at `observe.ts:2336-2351` | id, certificationId, name, derived status, recordCount, expectedRecords, recordsComplete, cropIds, transitionYears, auditChancePct, feeCentsPerAcre, **headline premiumPct**, enablingTool |
-| `sales.credentials.identityPreserved` | `:1660-1676` | programme premiums on IP/malting lots |
-| `sales.credentials.chain` | `:1677-1694` | chain-audit completeness |
-| `sales.saleableLots[]` | `:1266-1365` | per-lot grade, base quote, grade discount, buyer-standing multiplier, net quote, moisture/mycotoxin/dockage, traceability, `enablingTool: 'sell_spot'` |
-| `sales.buyerStanding` | `:1747-1787` | per-counterparty score, band, price/terms multipliers, blacklist cause, fee bands |
-| `welfareCertification` / `grassFedCertification` | `observe-views.ts:1102-1245`; wired at `observe.ts:4354-4355` | programme terms, product scope, processors, herd panel, record slices, eligibility, activation note |
+The separate `catalogues.channels` projection (`src/farmbench/engine/observe.ts:6411–6417`)
+publishes only `id`, `name`, `channelType` and `cropIds`. It never publishes
+`requires_certification`, so "available premium channels" cannot be read from observation even if
+`credentials` survived.
 
-`get_market_channels` (`tools/registry/quotes.ts:277-365`, registered through
-`quotesToolEntries` at `tools/registry.ts:170`) publishes each channel's
-`requires_certification` beside `gateSatisfied`, computed from the same
-`activeCertifications` the sale gate uses. `get_certifications`
-(`tools/registry/certification.ts:393-506`) publishes `availablePrograms` (transition years,
-premium, fee, audit probability, annual record requirement, eligible crops/products,
-reachability) and per-application status, days remaining, expected records,
-`recordsComplete`, audit history and a seeded audit-day preview.
+## Seed-1 probe (runtime-probed)
 
-## Assessment
+`probes/probe-certification-premium-season.ts`, arm `CERT_PAID_HERD`:
 
-**Works.** Status, records, transition years and the headline premium are visible before a
-sale, on both the generic sales slice and the welfare/grass-fed cards. A suspended
-application reads `suspended` through the clock-derived
-`certificationStatusFromState` (`certifications.ts:114-140`), and buyer terms and grade
-outcomes are present on each saleable lot with an enabling tool. Channel certification
-gates are readable through `get_market_channels`.
+- `apply_certification` succeeded (`CERT-0-90-1`), then `get_observation` returned
+  `sales` keys `["saleableLots", "gradeDiscountLadder", "assetSales", "elevator"]` —
+  **`credentialsPresent: false`** (`certificationsInObservation: null`,
+  `availableProgramsInObservation: null`).
+- `catalogues.channels` sample rows have only `id/name/channelType/cropIds`;
+  `channelCataloguePublishesRequiresCertification: false`.
+- The image is the same in every arm (BASE, suspended, certified, applying).
 
-**Broken / missing for an agent.**
+What *is* available (so the mechanic is not unworkable, just hidden from observation):
 
-- The published `premiumPct` is the definition's headline, not the effective rate
-  settlement pays (F-10, F-01). For the seed-1 starting farm (40 acres, 1,000 bu corn) the
-  readout says 9% while the ticket pays 0.36%.
-- `buildObservation` itself does not carry channel gates or channel certification
-  requirements; the agent must know to call `get_market_channels` (F-08 context).
-- The generic certification slice has no `daysRemaining` and no lot-level transitional
-  label, so a transitional lot is indistinguishable from a fully certified one at the sale
-  form.
+- `get_certifications` (`src/farmbench/tools/registry/certification.ts#certificationToolEntries`,
+  order 77) returns per-application `status`, `daysRemaining`, `premiumPct`, `recordCount`,
+  `expectedRecords`, `recordsComplete`, `lastAuditYearIndex`, `lastAuditPassed`,
+  `auditSchedule`, plus every catalog `availablePrograms` row with `reachableThisRun`.
+- `get_market_channels` (`src/farmbench/tools/registry/quotes.ts:282`) returns each channel's
+  `requires_certification` and `gateSatisfied` (probe: `food_hub` → `local_csa`,
+  `gateSatisfied: false` in BASE, `true` in `LOCAL_CSA_PAID`).
 
-**Fix.** Publish `effectivePremiumPct` and `premiumWithheldReason` in the sales slice, add
-channel gates to the observation, and carry the application's status onto the lot row.
+## Finding (HIGH)
+
+**F2** — `buildObservation` silently drops the certification/credentials slice and omits
+`requires_certification` from the channel catalogue. An agent that orients only from
+`get_observation` (the documented no-hidden-state read) sees neither its own certification
+standing nor which channel carries a certification gate. The fix is in
+`findings-and-fixes.md` F2 (`SALES_SLICE_FLOOR` / pinned cost, and publish
+`requiresCertification` on the channel rows).
+
+## Evidence class
+
+- `runtime-probed` (seed 1): observation payload in every arm.
+- `source-verified`: `SALES_SLICE_CHAR_BUDGET` / `SALES_SLICE_PRUNE_ORDER`
+  (`observe-views-slices.ts:116,119–137`), `slices.credentials` (`observe-views.ts:2529`),
+  `catalogues.channels` (`observe.ts:6411`).

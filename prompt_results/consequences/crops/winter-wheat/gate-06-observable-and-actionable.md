@@ -1,45 +1,59 @@
 # Gate 6 — Observable and actionable
 
-**Verdict: Partial.** The underlying facts are published or publishable, but the winter-wheat-specific alerts the prompt requires (vernalization, winterkill, Fusarium window) are missing or unreachable, and one enabling-tool hint is not a tool.
+**Verdict: Partially functional** (source-verified).
 
-## Trace tuple
+`get_field_status` is rich and actionable for winter wheat: it publishes
+`vernalizationFraction`, `vernalizationSatisfied`, `stageHold` (with
+`reason`, `requiredChillingHours`, `chillingHours`), `sproutRiskPct`,
+`harvestWindowRunDays`, `yearOffset`, `requiresMultiYear` and the
+`harvestHorizonNotice` (enabling tool `season --days 730`). Night alerts cover
+flowering heat, standing shatter past maturity, generic leaf-wetness infection
+and storage aeration. Three actionable gaps remain: no Feekes/Fusarium
+spray-window alert (F4), no vernalization-hold / winterkill / sprout-risk /
+unharvested-carry-over alert (F5), and the whole-field DON signal never reaches
+the reads (F3).
 
-| Item | Evidence |
+## Required trace tuple
+
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | `get_field_status`, `get_observation`, `get_upcoming_obligations`, `scout_field`, `get_zone_detail`. |
-| Registration and availability predicate | All read-only, phase `*` (`observability.ts` order 1.5; `observe.ts` order 0). |
-| Handler | `getFieldStatus`/`getZoneDetail` (`tools/registry/observability.ts`), `buildObservation` (`engine/observe.ts`), `environmentalReadinessAlerts` (`engine/observe-alerts.ts`). |
-| Engine mutation | None (read-only projections). |
-| Scheduler/Night caller | Alerts are rebuilt each round from settled state. |
-| Persisted state | Read-only: `vernalizationHours`, stage, `infectionPressure`, `leafWetnessHours`, `shatterPct`, lot moisture/grade/DON/sprout, `wetHoldingHours`. |
-| Observation/alert | See the table below. |
-| Recovery action | Named by each alert/tool where present. |
-| Buyer/disposal gate | Not applicable. |
-| Ledger/NAV settlement | Not applicable (advisory basis, `settlementInput: false` where labelled). |
-| Exact source symbols | `vernalizationReadout`, `vernalizationSatisfied`, `cropSprayWindowAlert`, `CROP_SPRAY_WINDOWS`, `predictedHarvestMoistureFor`, `sproutDamagePctForHarvest`, `standingShatterPct`, `mycotoxinRiskIndex`. |
+| Public tool/action and schema | `get_field_status`, `get_inventory`, `get_storage_status`, `get_soil_report`, `get_observation`; action side `spray_field`, `harvest_field`, `manage_storage`, `season --days 730`. |
+| Registration / availability predicate | All read tools are phase `*`; mutation tools use their standard phase predicates. |
+| Handler | `observabilityToolEntries` / `observeToolEntries` / `storageToolEntries`; `buildObservation` (`observe.ts`) assembles alerts. |
+| Engine mutation | None (read-only); alerts are derived from persisted stand/lot state by `observe-views.ts` and `observe-alerts.ts`. |
+| Scheduler / Night caller | `createObservationSystem` runs in `CANONICAL_SYSTEM_ORDER` after `scoring`; alerts are recomputed from persisted truth, no hidden state. |
+| Persisted state | `state.notices` (de-duplicated alert notices), `field.cropStand`, `state.inventory` lots, `field.cropQuality`. |
+| Observation / alert | `vernalizationFraction`, `vernalizationSatisfied`, `stageHold`, `sproutRiskPct`, `harvestWindowRunDays`, `requiresMultiYear`, `harvestHorizonNotice`; alerts `crop:flowering_heat:<field>`, `crop:standing_shatter:<field>`, `crop:infection:<field>`, `storage:aeration:<lot>`. |
+| Recovery action | `spray_field` (missing wheat window alert, F4), `harvest_field`, `manage_storage` (`aerate`/`dry_batch`), `end_day` to the horizon. |
+| Buyer / disposal gate | Lot quality reads from `get_inventory` and the sale overlay; whole-field wheat lot lacks `donRiskPct` (F3). |
+| Ledger / NAV settlement | Read-only; no ledger posts. |
+| Exact source symbols | `tools/registry/observability.ts#observabilityToolEntries`; `engine/observe-views.ts#vernalizationReadout`; `engine/phenology.ts#stageHoldForStand`, `#vernalizationProgress`, `#vernalizationSatisfied`; `tools/harvest-gates.ts#harvestHorizonDaysForCrop`; `engine/observe-alerts.ts` (`crop:flowering_heat`, `crop:standing_shatter`, `crop:infection`, `cropSprayWindowAlert`); `engine/pests.ts#CROP_SPRAY_WINDOWS`; `engine/drying.ts#mycotoxinRiskIndex`. |
 | Evidence class | source-verified. |
 
-## What is disclosed
+## Alert inventory for winter wheat (source-verified)
 
-| Fact | Surface | Enabling tool | Verdict |
-|---|---|---|---|
-| Vernalization hours, required hours, shortfall, satisfied, basis | `get_field_status` (`observe-views.ts:743-759`; `observability.ts:1056-1073`) | `get_field_status` (the read itself) | Published, but only as a readout on request; no alert. |
-| Harvest horizon 730 and year offset | `get_field_status` `HARVEST_OUTSIDE_HORIZON` (`observability.ts:1075-1090`); planting result `requiresMultiYear` | `season --days 730` (a CLI command, **not a registered tool**) | Published, but the enabling-tool field names something the agent cannot call as a tool. |
-| Field sprout risk from predicted harvest moisture | `get_field_status` for `winter_wheat` (`observability.ts:1094-1111`) | `manage_harvest` | Published. |
-| Fusarium/head-blight window | none for wheat: `CROP_SPRAY_WINDOWS` covers dry_bean, barley, potato only (`pests.ts:1337-1392`); `cropSprayWindowAlert` returns null for wheat | n/a | **Missing.** |
-| Winterkill | no named alert; `crop:frost` fires only on persisted `frostDamagePct ≥ 0.2`, and a killed stand returns before telemetry is written (`agronomy.ts:1922-1935`) | `get_field_status` | **Partial.** The failed stage is visible on read; no alert names the cause or a recovery tool. |
-| Standing shatter | `crop:standing_shatter` (`observe-alerts.ts:1380-1397`) | `harvest_field` | Fires on the whole-field stand only; zone stands never set `shatterPct` (`crop-zones.ts` has no shatter write), so the default zoned path gets no alert. |
-| Infection disease pressure | `crop:infection` (`observe-alerts.ts:1398-1406`) | `get_spray_stop_status` | Published at pressure ≥ 0.5. |
-| Wet bin / silo heating | `WET_HOLDING_LIMIT` (`market-system.ts:532-547`), `SILO_HEATING` (`688-700`) | `manage_storage` | Published with realized loss cents. |
-| Bin entry safety | `get_bin_safety_status`, `binEntryAllowed` (`drying.ts:1863-1877`) | `manage_storage`, `assign_bin_observer` | Published and enforced. |
+| Signal | Present? | Detail |
+|---|---|---|
+| Vernalization hold | **No alert** (field-status read only) | `stageHoldForStand` is published in `get_field_status`, not in `state.notices` (F5). |
+| Winterkill / frost | **No dedicated alert** | `stage: 'failed'` / `deathCause` visible in `get_field_status`; no Night notice (F5). |
+| Wet Feekes / Fusarium window | **No wheat alert** | `CROP_SPRAY_WINDOWS` has `dry_bean`, `sunflower`, `barley`, `potato` — not `winter_wheat` (F4). A generic `crop:infection` fires at pressure ≥0.5 with enabling tool `get_spray_stop_status`. |
+| Flowering heat | yes | `crop:flowering_heat:<field>` with heat factor, threshold, projected flowering day, enabling tool `get_field_status`. |
+| Standing shatter | yes | `crop:standing_shatter:<field>` at `stage === 'mature'` and shatter ≥5% (high at ≥15%), enabling tool `harvest_field`. |
+| Sprout risk | **No alert** | `sproutRiskPct` in `get_field_status` only (F5). |
+| Wet bin / aeration | yes | `storage:aeration:<lot>` naming `manage_storage`; wet-holding/grade decay visible in `get_storage_status`. |
+| Horizon | yes | `harvestHorizonNotice` (`HARVEST_OUTSIDE_HORIZON`, enabling tool `season --days 730`). |
 
-## Actionability assessment
+## Actionability notes
 
-- The vernalization readout tells the agent *why* the stand is stalled but offers no action beyond reading again; there is no management action that adds chill, so that is honest.
-- The harvest-horizon notice gives a deadline and a horizon but its `enablingTool` is a CLI string, not a registered tool; `validateRegisteredToolReference` would classify it `UNKNOWN_TOOL` if it were routed through the alert normalizer. It is tool data, so it is not currently normalized — a text-only agent can still be misled.
-- The Feekes spray window has no alert for wheat even though the harvest settlement checks `sprayedAtHead`; the only signal is the generic infection alert, which names `get_spray_stop_status` and not the head-timing deadline.
-- The sprout readout is the strongest wheat-specific signal: it projects the harvest moisture and names `manage_harvest`.
+- Each existing alert names an enabling tool that resolves in the phase it is
+  needed: `harvest_field` (`*`), `get_field_status` (`*`), `manage_storage`
+  (M/A/E), `get_spray_stop_status` (read). No dangling tool references were
+  found.
+- The missing alerts are the ones that would make F2/F5 recoverable in time:
+  the Feekes window alert would let the agent book the head spray that
+  `fungicideSprayedAtHead` currently cannot recognise (F2), and a hold/sprout
+  alert would surface the shortfall before the window closes.
 
-## Verdict
-
-Observable, partially actionable. Missing: the winter-wheat spray-window rule, a winterkill alert with a recovery tool, and a registered enabling tool for the horizon notice.
+_Evidence identity: seed 1 (seeds 2/3 repeats), standard ruleset, full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365/730-day horizon; evidence class source-verified._

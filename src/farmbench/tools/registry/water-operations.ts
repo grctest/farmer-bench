@@ -1,11 +1,13 @@
 /** Agent tool for frost nights, stock water, pivot service and drainage. */
 
 import type { FarmState } from '../../engine/state/types.ts';
+import { effectiveDrainageCoefficientMmPerDay } from '../../engine/tile-drainage.ts';
 import {
   armFrostProtection,
   checkStockWater,
   installTroughHeater,
   MAX_FROST_ARMS_PER_NIGHT,
+  replantFieldWorkOrderAlias,
   servicePivot,
   setDrainageBlocked,
   setDrainageOutlet,
@@ -19,15 +21,19 @@ import {
   hasIrrigationSystem,
   winterisationStatus,
 } from '../../engine/water-rights.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import {
+  dailyWeather,
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
 import { createWinteriseIrrigationWorkOrder } from '../registry-work-orders.ts';
-import { schemaWithExtraArgs } from './schema-extras.ts';
 
 // @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 const WATER_OPS_ACTIONS = [
@@ -40,18 +46,32 @@ const WATER_OPS_ACTIONS = [
   'unblock',
   'status',
   'winterise',
+  'replant',
 ] as const;
 
 const waterOpsInputSchema: Record<string, unknown> = (() => {
-  const base = schemaWithExtraArgs('manage_water_ops', 'water', {
-    targetDay: { type: 'number' },
-    target_day: { type: 'number' },
-    forecastMinC: { type: 'number' },
-    forecast_min_c: { type: 'number' },
-  });
-  const properties = base['properties'] as Record<string, unknown>;
   const action = { type: 'string', enum: [...WATER_OPS_ACTIONS] };
-  return { ...base, properties: { ...properties, action, verb: action } };
+  return {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      action,
+      verb: action,
+      fieldId: { type: 'string' },
+      field_id: { type: 'string' },
+      herdId: { type: 'string' },
+      herd_id: { type: 'string' },
+      mode: { type: 'string' },
+      targetDay: { type: 'number' },
+      target_day: { type: 'number' },
+      forecastMinC: { type: 'number' },
+      forecast_min_c: { type: 'number' },
+      machineId: { type: 'string' },
+      machine_id: { type: 'string' },
+      operator: { type: 'string' },
+      operator_id: { type: 'string' },
+    },
+  };
 })();
 
 function winteriseTargetFieldId(state: FarmState): string {
@@ -90,12 +110,12 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_water',
       phase: 'M/A/E',
       description:
-        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot (uniformity only; it does not winterise), winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
+        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot (uniformity only; it does not winterise), winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, replant a failed stand with replacement seed, or read water-operations status.',
       inputSchema: waterOpsInputSchema,
       invoke: (
         state: FarmState,
         args: unknown,
-        context?: { seed?: string },
+        context?: ToolInvocationContext,
       ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -131,10 +151,25 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 ? forecastRaw
                 : undefined;
             const forecastDay = targetDay ?? state.clock.day;
+            // Seeded fallback resolves the field's own microclimate so the
+            // arming verdict agrees with get_weather_forecast /
+            // get_field_microclimate (FR-04).
+            const seededForecastMinC =
+              field === undefined
+                ? dailyWeather(seed, forecastDay).tMinC
+                : weatherForField({
+                    seed,
+                    ...(state.climate === undefined
+                      ? {}
+                      : { climate: state.climate }),
+                    yearIndex: state.clock.yearIndex,
+                    day: forecastDay,
+                    fieldId: field.id,
+                    profile: fieldWeatherProfileForField(field),
+                  }).tMinC;
             const eligibility = frostProtectionEligibility({
               ...(frostCropId === undefined ? {} : { cropId: frostCropId }),
-              forecastMinC:
-                forecastMinC ?? dailyWeather(seed, forecastDay).tMinC,
+              forecastMinC: forecastMinC ?? seededForecastMinC,
             });
             if (!eligibility.eligible) {
               return {
@@ -202,13 +237,19 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                       heated: true,
                       frozenFraction: 0,
                     },
+                    stockWaterClearDay: state.clock.day,
                   }
                 : herd,
             );
             return {
               state: { ...result.state, livestock },
               code: 'OK' as const,
-              data: { herdId, heated: true, frozenFraction: 0 },
+              data: {
+                herdId,
+                heated: true,
+                frozenFraction: 0,
+                costCents: result.data.costCents,
+              },
             };
           }
           case 'pivot': {
@@ -267,10 +308,14 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
-            const result = createWinteriseIrrigationWorkOrder(state, {
-              ...input,
-              fieldId: targetFieldId,
-            });
+            const result = createWinteriseIrrigationWorkOrder(
+              state,
+              {
+                ...input,
+                fieldId: targetFieldId,
+              },
+              context,
+            );
             return {
               state: result.state,
               code: result.code,
@@ -329,6 +374,25 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          case 'replant': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = replantFieldWorkOrderAlias(
+              state,
+              fieldId,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { ...result.data, enablingTool: 'get_field_status' },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { fieldId, ...(result.data ?? {}) },
+                };
+          }
           case 'status': {
             const ops = waterOpsFor(state);
             const nowOrdinal = cropDayOrdinal(
@@ -341,6 +405,17 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 cropDayOrdinal(arm.targetYearIndex, arm.targetDay) ===
                   nowOrdinal,
             );
+            const pendingArms = ops.frostArms.filter((arm) => !arm.resolved);
+            const pendingByTargetDay = [
+              ...new Set(pendingArms.map((arm) => arm.targetDay)),
+            ]
+              .sort((left, right) => left - right)
+              .map((targetDay) => ({
+                targetDay,
+                pending: pendingArms.filter(
+                  (arm) => arm.targetDay === targetDay,
+                ).length,
+              }));
             return {
               state,
               code: 'OK' as const,
@@ -356,6 +431,8 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                     MAX_FROST_ARMS_PER_NIGHT - pendingTonight.length,
                   ),
                   targetDay: state.clock.day,
+                  // Future-night capacity so a pre-armed target day is visible.
+                  pendingByTargetDay,
                 },
                 troughChecks: ops.troughChecks.slice(-3),
                 heatedTroughs: ops.heatedTroughs,
@@ -379,12 +456,26 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   })),
                 outlets: state.fields
                   .filter(
-                    (field) => field.drainage?.outletControl !== undefined,
+                    (field) =>
+                      field.drainage?.outletControl !== undefined ||
+                      field.drainage?.outletBlocked === true,
                   )
                   .map((field) => ({
                     fieldId: field.id,
                     mode: field.drainage?.outletControl ?? null,
                     setDay: field.drainage?.outletSetDay ?? null,
+                    outletBlocked: field.drainage?.outletBlocked === true,
+                    blockedSinceDay:
+                      field.drainage?.outletBlockedSinceDay ?? null,
+                    effectiveDrainageMmPerDay:
+                      field.drainage === undefined
+                        ? 0
+                        : Math.round(
+                            effectiveDrainageCoefficientMmPerDay(
+                              field.drainage,
+                              state.clock.day,
+                            ) * 10,
+                          ) / 10,
                   })),
                 alerts: waterOpsAlerts(state).map((alert) => alert.id),
               },

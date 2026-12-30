@@ -12,10 +12,16 @@ import {
   verifyEcosystemCreditsForYear,
   verifyEcosystemCreditsFromState,
 } from '../src/farmbench/engine/ecosystem-markets.ts';
+import { createRun } from '../src/farmbench/engine/facade.ts';
 import type { ImageryOrder } from '../src/farmbench/engine/imagery.ts';
+import { recordCompletedWorkOrder } from '../src/farmbench/engine/operations-log.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { createSoilTestRecord } from '../src/farmbench/engine/soil-test.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
 const programs = catalog.ecosystemMarkets?.programs ?? [];
@@ -278,5 +284,174 @@ describe('ecosystem evidence, term and conflict', () => {
     expect(fullTerm.termYears).toBe(carbon.contract_years);
     expect(ecosystemEnrollmentTermYears(fullTerm)).toBe(carbon.contract_years);
     expect(ecosystemEnrollmentTermYears({})).toBe(1);
+  });
+});
+
+describe('ecosystem practice evidence through the public dispatcher', () => {
+  test('a completed plant work order is accepted and verifies without operator filing', async () => {
+    const run0 = await createRun({ seed: 'eco-dispatcher-seam', catalog });
+    const corn = catalog.crops.crops.find((crop) => crop.id === 'corn');
+    if (corn === undefined) throw new Error('missing corn');
+    const rate = corn.planting.seed_rates[0];
+    if (rate === undefined) throw new Error('missing seed rate');
+    const field = run0.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const seedUnits = Math.ceil(rate.quantity * field.acres);
+    let run = {
+      ...run0,
+      state: {
+        ...run0.state,
+        clock: { ...run0.state.clock, day: 120, ticks: 119 * 4 },
+        inventory: [
+          ...run0.state.inventory,
+          {
+            id: 'L-TEST-SEED',
+            productId: 'seed-corn',
+            quantity: seedUnits,
+            unit: rate.unit,
+            valueCents: 500_000,
+          },
+        ],
+      },
+    };
+    let session = createSession(run);
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
+    const planted = await invokeTool(session, 'plant_field', {
+      fieldId: field.id,
+      cropId: 'corn',
+      seedUnits,
+      machine_id: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operatorId: 'W-owner',
+      trafficOverride: true,
+    });
+    expect(planted.code).toBe('OK');
+    run = session.run;
+    const plantedOrder = (run.state.workOrders ?? []).find(
+      (order) => order.operation === 'plant',
+    );
+    if (plantedOrder === undefined) throw new Error('missing plant order');
+    const completedOrder = {
+      ...plantedOrder,
+      status: 'complete' as const,
+      lastProgressTick: run.state.clock.ticks,
+    };
+    const completedState = recordCompletedWorkOrder(
+      {
+        ...run.state,
+        workOrders: (run.state.workOrders ?? []).map((order) =>
+          order.id === completedOrder.id ? completedOrder : order,
+        ),
+      },
+      completedOrder,
+    );
+    run = { ...run, state: completedState };
+    expect(
+      (run.state.workOrders ?? []).some((order) => order.status === 'complete'),
+    ).toBe(true);
+    const auto = (run.state.extendedSystems?.operationsLog ?? []).find(
+      (entry) => entry.action === 'plant',
+    );
+    expect(auto?.filedByAgent).toBe(false);
+
+    session = createSession(run);
+    const enrolled = await invokeTool(
+      session,
+      'enroll_ecosystem_market_season',
+      {
+        programId: 'eco-carbon-cover',
+        fieldId: field.id,
+        cropId: 'corn',
+        practice: 'cover_crop',
+        acres: 40,
+      },
+    );
+    expect(enrolled.code).toBe('OK');
+    const recordId = (enrolled.data as { record?: { id?: string } })?.record
+      ?.id;
+    if (recordId === undefined) throw new Error('missing record id');
+    const verified = await invokeTool(session, 'verify_ecosystem_credits', {
+      recordId,
+      fieldId: field.id,
+      loggedActions: ['plant'],
+      practice: 'cover_crop',
+    });
+    expect(verified.code).toBe('OK');
+  });
+
+  test('observation publishes the ecosystem slice and season option', async () => {
+    const run0 = await createRun({ seed: 'eco-observation-slice', catalog });
+    const field = run0.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const session = createSession(run0);
+    const observation = await invokeTool(session, 'get_observation', {});
+    expect(observation.code).toBe('OK');
+    const programmeRows = (
+      observation.data as {
+        catalogues?: {
+          ecosystemPrograms?: readonly {
+            seasonContractYears?: number;
+            seasonEnablingTool?: string;
+          }[];
+        };
+      }
+    )?.catalogues?.ecosystemPrograms;
+    expect(programmeRows?.length ?? 0).toBeGreaterThan(0);
+    expect(programmeRows?.[0]?.seasonContractYears).toBe(1);
+    expect(programmeRows?.[0]?.seasonEnablingTool).toBe(
+      'enroll_ecosystem_market_season',
+    );
+    const logged = await invokeTool(session, 'file_log_entry', {
+      action: 'plant',
+      targetId: field.id,
+    });
+    expect(logged.code).toBe('OK');
+    const enrolled = await invokeTool(
+      session,
+      'enroll_ecosystem_market_season',
+      {
+        programId: 'eco-carbon-cover',
+        fieldId: field.id,
+        cropId: 'corn',
+        practice: 'cover_crop',
+        acres: 40,
+      },
+    );
+    expect(enrolled.code).toBe('OK');
+    const withRecord = await invokeTool(session, 'get_observation', {});
+    const slice = (
+      withRecord.data as {
+        sales?: {
+          ecosystem?: { records?: readonly { enablingTool?: string }[] };
+        };
+      }
+    )?.sales?.ecosystem;
+    expect(slice?.records?.length).toBe(1);
+    expect(slice?.records?.[0]?.enablingTool).toBe('verify_ecosystem_credits');
+  });
+
+  test('catalog-term enrollment refuses over-claimed or unpracticed claims before charging', async () => {
+    const run = await createRun({ seed: 'eco-catalog-gate', catalog });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const session = createSession(run);
+    const before = session.run.state.finance.cashCents;
+    const refused = await invokeTool(session, 'enroll_ecosystem_market', {
+      programId: 'eco-carbon-cover',
+      fieldId: field.id,
+      cropId: 'corn',
+      practice: 'cover_crop',
+      acres: field.acres,
+    });
+    expect(refused.code).toBe('FIELD_PRACTICE_INELIGIBLE');
+    expect(
+      (refused.data as { enablingTool?: string } | undefined)?.enablingTool,
+    ).toBe('plant_field');
+    expect(session.run.state.finance.cashCents).toBe(before);
   });
 });

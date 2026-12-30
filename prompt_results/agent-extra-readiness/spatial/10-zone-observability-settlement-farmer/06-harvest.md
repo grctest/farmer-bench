@@ -1,56 +1,44 @@
-# Stage 6 — Harvest
+# Harvest
 
-Question: driving `harvestZone` per planned zone, does each planted zone settle a harvest?
+## Question
 
-## What works (source-verified)
+Drive `harvestZone` per planned zone; does each planted zone settle a harvest?
 
-- `src/farmbench/engine/crop-zones.ts#harvestZone` (`:1229-1486`) validates exactly one zone
-  (`zones.find(z => z.id === input.zoneId)`, `:1237`), enforces per-zone gates
-  (`UNSELLABLE_CROP`, `ZONE_NOT_MATURE`, `ZONE_FAILED`, `ZONE_PHI_BLOCKED`, `:1242-1270`), grades by
-  the ladder (`:1350-1383`) and mints one lot with a zone- and year-unique id
-  `L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}[-cutN]` (`:1392`). It returns the updated zones with
-  that zone returned to fallow (`:1476-1479`) and `zoneHistoryContributions` (`:1484`).
-- Live caller: `harvestZone` ← `src/farmbench/engine/crop-zone-commit.ts:1081` inside
-  `#applyZoneDECommit` harvest case (`:1006-…`), ← `src/farmbench/engine/scheduler/index.ts:1167`
-  for each newly completed zone. Whole-field harvest books only `harvestable` zones
-  (`registry-work-order-harvest.ts:718-722`), so skipped (immature/PHI/failed) zones are never in
-  the order and never settle.
-- `settleZonedHarvest` (`crop-zone-commit.ts:307`, caller `crop-zone-commit.ts:1065`) prices the same
-  exposure losses as whole-field harvest before `harvestZone` mints the lot; grade, moisture and
-  dockage are passed into the lot (`:1091-1112`). `lat.md/spatial-realism.md#Field zones` documents
-  this one-lot-per-zone contract; the code matches.
-- Committed flow evidence: `tests/unit/runner/zone-tools.test.ts:762` plants two zones (corn/soybean),
-  runs orders, matures both and harvests both → two distinct `L-<field>-Z-*` lots, each sold;
-  `:854` does the same through whole-field fan-out. (Read as committed artifact only; not run.)
+## Contract
 
-## What is broken / missing (Medium, finding F3 shared with plant)
+`lat.md/spatial-realism.md#Field zones` says zoned harvest mints one `CommodityLot` per harvested zone (`L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}`), and `harvestZone` gates on maturity, PHI and failure. `lat.md/crops.md#Crop development` describes the zoned harvest-ready rules.
 
-- `harvestZone` throws raw `TypeError` for `ZONE_NOT_FOUND`/`ZONE_NOT_MATURE`/`ZONE_FAILED`/
-  `ZONE_PHI_BLOCKED`/`FLOWER_QUALITY_MISSING` (`:1238-1308`) and `ToolInputError` for
-  `UNSELLABLE_CROP` (`:1243`); `classifyToolError` (`tool-codes.ts:1017-1026`) treats the
-  `TypeError`s as `HARNESS_ERROR`. The planner `planHarvestFanout` returns these as data codes
-  (`zone-fanout.ts:306-341`). Again, in the normal tool path the planner pre-filters, so this is a
-  helper-contract inconsistency visible to a direct probe rather than a routine agent failure.
-  Live chain: `harvestZone` → raw `TypeError` → `classifyToolError` → `HARNESS_ERROR`.
-- `crop-zone-commit.ts:1267-1272` wraps harvest-zone exceptions in a plain `Error`, also
-  harness-classified if it escapes a tick.
-- The whole-field path's skip visibility is stage 3: it is only in the tool result, not persisted.
+## What works
 
-## How to fix
+`probes/probe-04-harvest-settlement.seed1.ts` (seed 1):
 
-- Throw typed `FarmBenchError`/`ToolInputError` with the zone code from `harvestZone`, matching
-  `planHarvestFanout`; convert the `crop-zone-commit.ts` `Error` wrappers to typed errors that
-  preserve the cause.
-- Persist the mixed-field skip notice (stage 3 fix) so a partial harvest remains observable.
+- Planting both zones, holding both stands mature, and booking `harvest_field` with `zones: ['Z-01','Z-02']` returns `OK` and creates order `WO-002`.
+- The live order completes in 13 phases with `committedZones: ['Z-01','Z-02']` and `zoneProgress: { Z-01: 100, Z-02: 100 }`.
+- Two lots are minted, one per zone:
+  - `L-F-001-Z-01-corn-Y0` — 687 bu, grade `high moisture`, `valueCents: 296784`;
+  - `L-F-001-Z-02-corn-Y0` — 612 bu, grade `high moisture`, `valueCents: 264384`.
+- Both zones return to `standStatus: 'fallow'` with the stand cleared; a repeated harvest booking returns `ZONE_NOT_MATURE` and creates no additional lots (still 2).
+- The zone harvest commit is wired from the scheduler: `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` harvest branch calls `harvestZone` (line 1487) and `settleZonedHarvest`; it skips zones that are not harvest-ready.
+
+## What is broken or missing
+
+**Finding F-02 (Medium): an all-ineligible whole-field harvest still books an active order.**
+
+- In `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (line 606):
+
+  `const bookedIds = harvestable.length > 0 ? harvestable : scope.zoneIds;`
+
+  so a whole-field harvest where every zone is fallow or immature still books an order for all scope zones.
+- `probes/probe-05-empty-eligibility.seed1.ts` on seed 1 confirms: `harvest_field` on a fully fallow two-zone field returns `OK`, `zoneResults` both `ZONE_NOT_MATURE`, and books an `active` order with `zones: [Z-01, Z-02]`. In live play this burns machine/operator time and fuel for a pass that cannot settle any zone.
+
+## Recommended fix
+
+- Refuse (or do not book) a whole-field harvest when `harvestable.length === 0`, returning `NO_CROP`/`ZONE_NOT_MATURE` with the per-zone outcomes and the `MIXED_FIELD_USE_ZONE_TOOL` notice; keep the "book partial" behavior only when at least one zone is eligible.
+- Add the same regression fixture as F-01 covering the harvest path.
 
 ## Evidence
 
-- Source-verified caller chain `registry-work-order-harvest.ts:700/946` →
-  `scheduler/index.ts:1167` → `crop-zone-commit.ts:1081` → `crop-zones.ts#harvestZone`. No runtime
-  probe executed.
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`.
+- Probes: `probes/probe-04-harvest-settlement.seed1.ts`, `probes/probe-05-empty-eligibility.seed1.ts` (`.out` alongside).
+- Source: `src/farmbench/engine/crop-zones.ts#harvestZone` (line 1310), `#isZoneHarvestReady`; `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` harvest branch (line 1487); `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` line 606.
 
-## Resolved since prior audit
-
-- Prior "no committed flow test" is **partially resolved** by `zone-tools.test.ts:762/854`, but
-  those tests fast-forward maturity with a helper instead of driving `advanceAllZones` through
-  ticks (see findings-and-fixes F6).

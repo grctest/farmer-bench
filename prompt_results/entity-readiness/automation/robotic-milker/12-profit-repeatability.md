@@ -1,50 +1,112 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Verdict: Not verifiable (no 365-day run).** Technical support is partial; economic viability is **not established** and the labour-saving line is arithmetically negative as wired (RM-04).
+## Scope
 
-## Recorded frame
+Reconcile a fixed-seed 365-day year for `robotic_milker` through 18,000,000¢
+capital, 900,000¢ service, power and 4 h/day of labour saved, against the real
+effect; repeat a second season for condition/rule persistence and
+`assertStateInvariants`; report technical support and economic viability
+separately.
 
-Seed `1`, ruleset `realism_v1`, opening `buildStartingState` (10,000,000¢ cash, 60 layer head, no dairy herd), horizon 365 days (year 0). No run was executed, so no seed-level profitability is claimed.
+## Stage verdict
 
-## Recurring cash arithmetic (40 dairy head, 2× milking)
+**Partially functional / economic viability not established
+(source-verified; no runtime probe).** The state, invariants and repeatability
+machinery is present; the asset's own cash effect is a cost centre whose sole
+production effect is a stamp that is partly defeated (F-01).
 
-| Line | Cents per year | Exact source |
-|---|---|---|
-| Capital (one-time) | 18,000,000 | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.robotic_milker` |
-| Annual maintenance | 900,000 | same |
-| Hands-on labour: 1.5 h/day × 1,800¢/h | 985,500 | profile; `direct-channels.ts#DIRECT_LABOUR_CENTS_PER_HOUR`; `automation.ts#chargeAutomationLabourNight` |
-| Condition repair at ≤10%: 810,000¢ per 90 wear points = 9,000¢/point | up to 3,285,000 if executed nightly | `automation-profiles.ts#automationRepairCostCents`; `automation-assets.ts#serviceAutomationAsset` |
-| Grid electricity for 6 kW | 0 (unpriced) | no consumer of `POWER_BUY_CENTS_PER_KWH`; RM-17 |
-| Generator fuel during outage | ~1 L per carried outage night | `power-system.ts#generatorBurnForNight`, `#advancePowerNight` |
+## Fixed setup recorded
 
-Recurring cost is therefore about **1.89M¢/yr** with no Night execution, or about **5.17M¢/yr** if executed nightly and serviced at the due threshold, before capital.
-
-## What the asset returns
-
-- **Capacity.** `overheadReserveHoursForState` subtracts `automationLabourHoursForState().netHoursSavedPerDay` = 4 − 1.5 = 2.5 h/day, worth 4,500¢/day = 1,642,500¢/yr at the direct-labour rate if the hours are fully used.
-- **But RM-04 reverses it.** For a 40-cow 2× herd with a robot and no parlor, `parlorHoursForState` adds `parlorMilkingHours(40, 2)` = `40 × 2.5 × 2 / 40` = **5 h/day** to the crew reserve (`PARLOR_HOURS_PER_40_COWS = 2.5`), while the overhead reserve is reduced by only 2.5 h/day. Net reserved hours **increase by 2.5 h/day** versus no robot (5 − 2.5), i.e. −4,500¢/day of capacity. With a parlor already owned, the 5 h reserve is paid anyway and the robot's net effect is +2.5 h/day.
-- **Milk.** The robot mints no milk lot (RM-02). Its only production influence is to keep `missed` at 0, avoiding `missedMilkingFactor` (15% per session, capped 3) and missed-milking mastitis. That matters only on days without a collect, and RM-05 makes it stop working after the herd's first collect.
-- **Parlor bypass.** Without a parlor, the robot is the only way to collect milk at all (the parlor costs 9,000,000¢ and needs workers), so part of the 18M is an alternative to a 9M parlor plus its wage hours.
-
-Arithmetic conclusion: on the labour-saving justification alone the asset is negative (about 5.17M¢/yr cost against at most 1.64M¢/yr of capacity value, before the parlor-reserve inversion). It can only turn positive if it replaces a parlor **and** a hired milker **and** the avoided missed-milking/mastitis losses are large; source alone cannot settle that, and the stamp defect works against it. This is an arithmetic result, not a run result.
-
-## Invariants
-
-`assertStateInvariants` includes `assertLeverageState` (automation cap, kind, condition bounds) and `assertAutomation` (unique rule ids, known rule kinds, boolean enabled, date, trigger/amount bounds), and `assertPowerAvailabilityParity` (opt-in). Automation assets survive the next tick and the year boundary: the year roll changes only clock fields (`clock.ts#advancePhase`). No invariant validates `linkedId`, `assetId` references or `lastMaintenanceYearIndex` (Low robustness gap folded into RM-10/RM-15).
-
-## Repeatability
-
-A second season keeps condition, `serviceDue`, `lastMaintenanceYearIndex`, power state and rule bindings, so the same robot can run again. Whether a fixed-seed 365-day run reaches terminal state without harness faults is **not verifiable** without a run; the opt-in power-bucket invariant (RM-12) is the one source-derived path that can reject a legitimate action.
-
-## Technical vs economic result
-
-| Axis | Result |
+| Item | Value |
 |---|---|
-| Technical support | **Partially functional** — profile, gate, rule, Night pass, wear/service, power, observation, NAV/resale are wired; RM-04, RM-05, RM-08 High plus schema/observation gaps. |
-| Economic viability | **Not established** — negative on labour arithmetic; depends on parlor replacement and avoided losses; no run. |
+| Seed | `'farmbench'` (default `runNightAutomations` seed) |
+| Ruleset | `realism_v1` |
+| Opening | canonical opening farm (`buildStartingState`) |
+| Horizon | 365 days |
+| Probe | not run |
+
+## Evidence matrix
+
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| 18,000,000¢ capital | `AUTOMATION_ASSET_PROFILES.robotic_milker` | source-verified | Pass |
+| 900,000¢/yr maintenance | `chargeAutomationAnnualMaintenance` | source-verified | Pass (pro-rated install year; once/yr) |
+| 1.5 h/day still required | `chargeAutomationLabourNight` | source-verified | Pass (985,500¢/yr at 1,800¢/h) |
+| 4 h/day saved | `automationLabourHoursForState` → capacity reserve | source-verified | Pass (2.5 h/day net into `overheadReserveHoursForState`) |
+| 6 kW power gate | `installedAutomationLoadKw` | source-verified | Pass |
+| Real production delta | `autoMilking` + `livestock-tick` | source-verified | **Partial (F-01)** |
+| No milk lot from the milker | `autoMilking` | source-verified | Pass (honest stamp-only) |
+| Condition persists across years | persisted `conditionPct` | source-verified | Pass (static) |
+| Rule binding persists | persisted `state.automation.rules` | source-verified | Pass (static) |
+| Invariants accept the asset | `assertLeverageState` | source-verified | Pass (static) |
+
+## Cost / effect reconciliation (source arithmetic)
+
+- **Capital**: 18,000,000¢ one-time. A parlor costs 9,000,000¢ or 200,000¢/month
+  to lease (`catalog/data/equipment.json`), so the milker is twice the purchase
+  price of the parlor it replaces.
+- **Annual maintenance**: 900,000¢ per full year, charged once per asset-year
+  by the Night pass (install year pro-rated by remaining days).
+- **Still-required labour**: 1.5 h/day × 365 × 1,800¢/h = 985,500¢/yr debited
+  by `chargeAutomationLabourNight`.
+- **Power**: 6 kW of installed load; no grid kWh tariff is modelled, but any
+  outage must be carried by a ≥6 kW generator, burning fuel (`utilities`/`cash`).
+- **Capacity benefit**: `automationLabourHoursForState` reports 4 − 1.5 =
+  2.5 net hours/day, subtracted from the overhead reserve
+  (`capacity.ts#overheadReserveHoursForState`), so it raises schedulable crew
+  time rather than posting cash.
+- **Production benefit**: the milker creates no milk lot. It allows
+  `collect` without a parlor and, in principle, keeps `missedMilkings` at 0 so
+  `missedMilkingFactor` does not cut yield by 15% per missed session. F-01 means
+  that second benefit is lost once the herd has been collected once, which is
+  the normal dairy path.
+- **Conclusion**: on the 365-day source arithmetic the asset is a net cash cost
+  (≥1,885,500¢/yr of maintenance + labour before power) with no direct milk
+  revenue; only a parlor-avoidance and capacity case could justify it. A
+  runtime-probed fixed-seed run is required to establish profitability.
+
+## Full trace
+
+- **Public tool/action**: `buy_automation`, `set_automation`,
+  `get_automation_status`, `get_nav_breakdown`; `manage_livestock action:collect`.
+- **Exact schema**: as in stages 1–10.
+- **Registration / availability predicate**: phase `M/A/E` for purchase/service,
+  `*` for reads; no hidden state.
+- **Handler / engine mutation**: stages 2, 5, 6, 10.
+- **Scheduler / Night caller**: `scheduler` system → `runNightAutomations`;
+  ordered before `livestock` in `CANONICAL_SYSTEM_ORDER`.
+- **Persisted state / invariants**: `extendedSystems.automationAssets`,
+  `state.automation.rules`, `extendedSystems.power`,
+  `extendedSystems.lastAutomationNight`; `assertLeverageState` and
+  `assertAdvancedSystemsState` are invoked from
+  `state/invariants.ts#assertStateInvariants` after every tick (including the
+  year boundary).
+- **Observation / alert**: condition/service alerts (stage 6), status load
+  (stage 7), automation observation view (stage 9).
+- **Ledger / NAV settlement**: purchase, service, maintenance, resale and
+  generator-fuel postings; NAV bucket `automationAssets`; forced haircut 0.6.
+- **Exact source symbols**:
+  `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES`,
+  `src/farmbench/engine/automation-assets.ts#chargeAutomationAnnualMaintenance`,
+  `src/farmbench/engine/automation.ts#chargeAutomationLabourNight`,
+  `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState`,
+  `src/farmbench/engine/scoring.ts#computeNav`,
+  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- **Evidence class**: `source-verified` only.
 
 ## Findings
 
-- **RM-04 (High)** — parlor reserve inversion.
-- **RM-15 (Low)** — annual-maintenance timing and unguarded cash posting.
-- **RM-17 (Low)** — unpriced grid energy.
+- **F-01 (High)** — the yield-protection benefit is defeated for collected
+  herds; this is what makes a "standing rule with executed effect" not
+  profitable.
+- **F-07 (Low)** — labour upkeep still charges for worn-out/unpowered assets.
+
+## Regression scenarios
+
+- Positive: two consecutive 365-day seasons with the same seed keep the asset's
+  condition, `lastMaintenanceYearIndex` and `set_milking` rule; the invariant
+  hub accepts both seasons; maintenance posts once per year.
+- Negative: a fixed-seed run with a bound milker, no parlor and repeated
+  `collect` must show `missedMilkings === 0` after each Night; with F-01 open it
+  ends each uncollected night at `missedMilkings === milkings` and loses 15% per
+  session of yield.

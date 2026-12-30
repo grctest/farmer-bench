@@ -1,58 +1,76 @@
-# Stage 7 - Caller-price rejection
+# 07 — Caller-price rejection
 
-**Stage question:** is a caller-supplied curve price rejected in favour of the
-engine quote?
+**Question:** is a caller-supplied curve price rejected in favour of the engine
+quote?
 
-## Design intent (docs)
+**Verdict:** **Working.** Every price-bearing futures tool derives its price from
+the engine; forged prices do not move entry, exit or roll, and unknown price
+fields are rejected at the schema boundary on `roll_futures`/`close_position`.
+One minor echo gap exists on `buy_futures`.
 
-- `lat.md/marketing-channels.md`: every path prices from engine state.
-- `lat.md/tools.md#Tool contracts and perception` and
-  `lat.md/tool-domains.md#Ignored argument policy`: a declared argument is
-  honoured, echoed in `ignoredArgs`, or rejected; no argument is silently
-  ignored.
-- `lat.md/error-model.md#Tool result codes`: caller mistakes are
-  `VALIDATION_ERROR`, never harness faults.
+## Design intent
 
-## Evidence (source-verified)
+- `lat.md/events-markets.md#Markets and prices`: every quote is state-derived and
+  a forged quote cannot move cash.
+- `lat.md/marketing-channels.md`: caller terms are clamped/ignored and reported
+  in `ignoredArgs`; `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`
+  lists the caller-price aliases that are never authoritative.
 
-- `src/farmbench/tools/registry/markets.ts#buy_futures` reads only `crop`,
-  `deliveryDay`, `qty`/`quantityBu` and `side`; it never reads a price,
-  premium or mark argument, and it returns the engine `entryPriceCents`,
-  `quoteSource: 'engine-term-structure'` and `spotPriceCents`.
-- `src/farmbench/tools/registry/advanced-systems.ts#rollFuturesTool` derives
-  both legs from engine quotes and states "Prices are never caller-supplied".
-- `src/farmbench/tools/registry/markets.ts#close_position` derives the exit
-  from `futuresMarkPriceCents`; no caller price is read.
-- Schema side: `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`
-  filters `REJECTED_PRICE_ARG_KEYS` out of generated schemas unless a tool
-  genuinely reads the key (`PRICE_ARGS_USED_BY_TOOL` has no futures entry), so
-  `priceCents`, `markCents`, `premiumCents`, `underlyingPriceCents`, etc. are
-  not advertised for the futures tools.
-- Boundary side: `src/farmbench/runner/tool-validation.ts#validateToolArgs`
-  runs the closed schema through Ajv (`additionalProperties: false`), and
-  `#unsupportedToolArgs` rejects declared-but-unhonoured keys. On success,
-  `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs` appends any
-  attempted rejected price key to `ignoredArgs`, so a discarded value is
-  disclosed to the caller.
+## Source trace
+
+- `buy_futures` reads only `crop`, `qty`/`quantityBu`, `side`, `deliveryDay`; it
+  never reads a price field. `priceCents` is stripped/echoed by the dispatcher's
+  `src/farmbench/runner/tool-validation.ts`.
+- `close_position` computes `exitPrice = futuresMarkPriceCents(...)`, ignoring
+  any input price.
+- `roll_futures` computes both `exitPriceCents` and `entryPriceCents` from the
+  engine and has a closed schema that rejects unknown price keys.
+- `futuresQuoteCents` is the only quote authority; no tool accepts a price
+  override.
+
+## Runtime evidence (seed 1)
+
+From `probes/probe-futures-curve.seed1.ts`:
+
+- `BUY_NEAR_FORGED_PRICE` — `priceCentsPerBu: 1, entryPriceCents: 1` produced
+  `entryPriceCents: 470` (the curve quote) with `spotPriceCents: 460`. The forged
+  values did not change the entry, notional, margin or fee.
+- `SAME_INSTANT_ROUND_TRIP` — `close_position {positionId, priceCents: 1}` returned
+  `exitPriceCents: 458`, `pnlCents: 0`, and `ignoredArgs: ["priceCents"]`; the
+  cash return matched the engine mark minus the 229c fee.
+- `ROLL_CALLER_PRICE_REJECTED` — `roll_futures` with `entryPriceCents: 1,
+  exitPriceCents: 1` returned `VALIDATION_ERROR` ("must NOT have additional
+  properties").
+- `ROLL_CLEAN_ARGS` — without those fields the roll succeeded at engine quotes
+  (419 → 456), confirming the engine quote is the only price source.
+- `probe-futures-curve-yearwrap.seed1.ts` — a buy at day 300 priced d30 at the
+  engine 468c and stored it, with no caller price involved.
 
 ## What works
 
-- No caller-supplied curve price can set the entry, mark or exit. Price-like
-  keys are rejected by the schema or echoed in `ignoredArgs`; the engine quote
-  always settles.
-- Margin, fee and P&L are engine-derived from the quote.
+- Forged prices never influence futures entry, mark, close or roll.
+- `close_position` echoes the ignored `priceCents` alias back to the caller.
+- `roll_futures` fails closed on unknown price keys.
 
 ## What is broken or missing
 
-- **FC-08:** `crop_id`/`cropId` is advertised by the schema but not read by
-  `buy_futures`, so a legitimate id alias is effectively ignored with no
-  `ignoredArgs` disclosure - the same trust-surface class, though not a price.
-- The handlers themselves do not echo ignored price keys; they rely on the
-  dispatcher's generic echo. That is correct today but means a direct
-  `invokeDirectTool` caller bypassing the dispatcher gets no echo.
+- **Echo gap (low, F-05):** `buy_futures`'s generated schema accepts
+  `priceCentsPerBu` and `entryPriceCents`, and the handler silently ignores them
+  without adding them to `ignoredArgs`. An agent that supplies them sees
+  `ignoredArgs: null`, which can look like the price was used. The only alias
+  echoed on `buy_futures` is `priceCents`.
+- `buy_futures` also accepts a wide generic schema surface (many unrelated keys
+  such as `animal_id`, `policy_id`) that are harmless but noisy for an LLM.
 
 ## Fixes
 
-1. Accept `cropId` as an alias (FC-08).
-2. Keep relying on the dispatcher echo, or add explicit `ignoredArgs` to the
-   futures handlers so direct callers see the same disclosure.
+- Add `priceCentsPerBu`, `price_cents_per_bu`, `entryPriceCents` and
+  `entry_price_cents` to `CALLER_ATTESTATION_ARG_KEYS` /
+  `REJECTED_PRICE_ARG_KEYS` in `src/farmbench/runner/tool-validation.ts` (and
+  `IGNORED_SALE_PRICE_ARGS` in `src/farmbench/engine/markets.ts`) so the
+  dispatcher echoes them in `ignoredArgs`.
+- Prefer an explicit hand-written `inputSchema` for `buy_futures` listing only
+  `crop`, `qty`/`quantityBu`, `side`, `deliveryDay`.
+- Regression test: each price alias supplied to `buy_futures` is echoed and the
+  entry equals `futuresQuoteCents`.
+

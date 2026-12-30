@@ -1,37 +1,69 @@
-# Stage 4 — Assisted reproduction (schedule_sync_protocol, transfer_embryo, timed AI)
+# Stage 4 — Assisted reproduction
 
-**Stage verdict:** Partially functional. Both tools are exposed exactly once, correctly gated, and their engine mutations are real and seeded. Two defects remain: the embryo-donor stamp is never cleared (F-BG-09, High), and the sync-protocol cap counts completed records without pruning (BG-M1). Evidence: source-verified.
+`schedule_sync_protocol`, `transfer_embryo`, and
+`manage_livestock action=breed method=ai`; protocol IDs, breedable/open-herd
+prerequisites, costs, donor/recipient compatibility, seeded success, pending AI
+resolution, and duplicate protocol/transfer records.
+
+## Verdict
+
+**Partially functional** (source-verified; not runtime-probed).
+
+- All three tools exist, are livestock-only and registered once. Costs post to
+  `veterinary`/`cash`; success is seeded on `breeding.conception`; timed AI
+  resolves on Night via `advanceReproductionNight` (called from
+  `labor-system.ts#runNightDomainPasses`).
+- **Defects:** advertised `cosynch` is not an accepted id (`co_synch`)
+  (F-BG-04); ET is capped at 8 lifetime transfers with no archival (F-BG-06);
+  the ET donor stamp is cleared on Night birth without being applied to the calf
+  (F-BG-02); timed-AI resolution does not charge a straw/semen fee (noted
+  below).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `advancedReproductionToolEntries` registers `schedule_sync_protocol` (order 94.9, domain livestock, phase `M/A/E`), `transfer_embryo` (94.91), `get_advanced_reproduction_status` (94.92, `*`, readOnly) — exactly once each; `TOOL_REGISTRY` spreads the group at `registry.ts:211`. **source-verified** |
-| Exposed (schema) | Pass | Exported schemas carry `herd_id`, `protocol_id`, `donor_herd_id`, `recipient_herd_id` (commit artifact `docs/reference/tools/livestock-7.json`); fallback keys `REPRODUCTION_ID_ARG_KEYS` (`input-schema-fallbacks.ts#REPRODUCTION_HANDLER_ARG_KEYS` 244–257) plus generated table admit all handler aliases. **source-verified + committed-artifact** |
-| Reachable | Pass | `schedule_sync_protocol`/`transfer_embryo` are in `LIVESTOCK_ONLY_TOOLS` (`registry.ts#availableToolsForState` 1041–1078), so they appear only with a livestock domain. `scheduleSyncProtocol` requires breedable species (cow/ewe), open, age ≥ window, condition ≥ 2.5, cash, no unfinished protocol (`advanced-reproduction.ts#scheduleSyncProtocol` 164–187); feedlot rejected with `FEEDLOT_NOT_BREEDABLE`. **source-verified** |
-| Executed | Pass | Tool invokes engine `scheduleSyncProtocol`/`transferEmbryo` with context seed (`advanced-reproduction.ts` registry lines 27–84). Both post balanced vet/cash ledger entries and re-derive `finance.cashCents` (`#pay` 137–155). **source-verified** |
-| Effective | Pass | Sync books a `SyncProtocolRecord` with computed `aiDay`/`aiYearIndex`; Night AI resolves it with `syncProtocolConception` (weather + efficacy) and sets `bred` only if still open (281–330). Embryo transfer stamps donor EPDs/inbreeding on the recipient and adds a `forecastOnly` parturition row (412–478). **source-verified** |
-| Observable/recoverable | Pass | `advancedReproductionAlerts` emits actionable pending-AI alerts with `enablingTool: 'get_advanced_reproduction_status'` (BG-16 resolved). `get_advanced_reproduction_status` returns protocols/transfers/pending. **source-verified / historical** |
-| Settled/durable | Fail (donor stamp) | `embryoDonorGenetics` is set on successful transfer (`advanced-reproduction.ts:444`), read at `livestock-cohorts.ts#writeHerdCalvingGenetics:1433`, and **never cleared** → F-BG-09. **source-verified** |
-| Repeatable/economical | Partial | Protocol records never pruned; cap 8 (`FOUNDATION_BOUNDS.maxSyncProtocols`, `state/foundation-seams.ts:12`) is reached on `protocols.length`, so 8 completed protocols permanently block a 9th (BG-M1). Transfer records have no cap at all (BG-M3). |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed — tools registered once | Pass | `advanced-reproduction.ts#advancedReproductionToolEntries`: `schedule_sync_protocol` (94.9), `transfer_embryo` (94.91), `get_advanced_reproduction_status` (94.92); included once in `registry.ts:212` | source-verified |
+| Exposed — protocol id contract | **Fail** | `SYNC_PROTOCOLS` keys are `ovsynch`, `presynch`, `co_synch`; docs/description say `cosynch`; `isSyncProtocolId` uses `Object.hasOwn`, so `cosynch` → `UNKNOWN_PRODUCT`; status read does not publish the catalogue | source-verified |
+| Reachable — breedable/open/age/condition | Pass | `scheduleSyncProtocol` checks `breedable`, `isBreedingReady` (`breedingReady`), no unfinished protocol; `transferEmbryo` checks distinct herds, species match, recipient open, `isBreedingReady` | source-verified |
+| Reachable — cost & cash | Pass | `scheduleSyncProtocol` checks cash ≥ protocol `costCents`; `transferEmbryo` checks cash ≥ 250,000; `breed method=ai` checks `SEMEN_FEES_CENTS` | source-verified |
+| Executed — seeded success / pending AI | Pass | `advanceReproductionNight` calculates `syncProtocolConception` probability × protocol efficacy, rolls `breeding.conception`, marks protocol `completed`, sets `breeding.status='bred'` only if still open | source-verified |
+| Effective — donor/recipient compatibility | Partial | species class equality enforced; donor not required to be open/pregnant-free; `donorGeneticsStamp` reads donor ledger EPDs and `resolveCalvingGenetics` inbreeding | source-verified |
+| Effective — ET offspring inheritance | **Fail** | `transferEmbryo` stamps `embryoDonorGenetics`; `advanceHerdGestation` clears it at calving; Night detail birth (`livestock-detail-tick.ts`) never reads the stamp (F-BG-02) | source-verified |
+| Effective — duplicate protocol/transfer records | Pass | one unfinished protocol refused; ET transfer id includes global sequence; second ET to a now-bred recipient refused `BREEDING_NOT_READY` | source-verified |
+| Repeatable | **Fail (ET)** | `FOUNDATION_BOUNDS.maxEmbryoTransfers = 8` counted globally across herds; no pruning/archival (F-BG-06) | source-verified |
+| Observable — alert / enabling tool | Pass | `advancedReproductionAlerts` → `observe-views.ts` → `buildObservation`; `enablingTool: 'get_advanced_reproduction_status'`; status tool returns `pending` | source-verified |
+| Settled/durable | Pass | protocol/transfer costs balance on the ledger; protocol and transfer records persist on `herd.advancedReproduction` | source-verified |
 
 ## Complete trace
 
-- **Public tool / action / schema:** `schedule_sync_protocol(herdId, protocolId)`; `transfer_embryo(donorHerdId, recipientHerdId)`; `get_advanced_reproduction_status` (read-only).
-- **Registration / availability:** `advancedReproductionToolEntries`, `LIVESTOCK_ONLY_TOOLS` gate, `TOOL_BY_NAME` uniqueness assertion (`registry.ts#TOOL_BY_NAME` 908+). **source-verified**
-- **Handler:** `tools/registry/advanced-reproduction.ts` invoke bodies (27–43, 55–85); engine `advanced-reproduction.ts#scheduleSyncProtocol`, `#advanceReproductionNight`, `#transferEmbryo`, `#advancedReproductionAlerts`.
-- **Engine mutation:**
-  - `SYNC_PROTOCOLS`: ovsynch 10 d/32,000 c/1.05; presynch 14 d/26,000/1.0; cosynch 7 d/38,000/1.1 (`advanced-reproduction.ts:52–71`). ID `SYNC-<herd>-Y<year>-<n+1>`.
-  - Night AI: `syncProtocolConception` (`livestock-genetics.ts#syncProtocolConception` 877–915) uses `conceptionProbability` with `heatDetection:'synchronized'`, optional sire/SKU/tank; `advanceReproductionNight` passes no insemination by default, so SKU is `standard` and no sire is stamped. Success draw uses `rngPhaseCoordinate(yearIndex,'night','sync_ai',herdId)` on `breeding.conception` stream.
-  - Embryo transfer: cost 250,000 c, success 0.5 (`EMBRYO_TRANSFER_COST_CENTS`, `#EMBRYO_TRANSFER_SUCCESS` 77–80); donor genetics from `donorGeneticsStamp` reading `state.genetics.records` + `resolveCalvingGenetics` (336–359) — never from caller. Recipient gets `breeding: bred`, `embryoDonorGenetics: stamp`, and a transfer record with `donorGenetics`.
-- **Scheduler / Night caller:** `advanceReproductionNight` has a live Night caller (documented in `lat.md/livestock-systems.md#Advanced reproduction` and `lat.md/livestock.md#Detail levels`): it sets `bred` only when the herd is still open, so a natural service in the meantime is not overwritten. **source-verified (documented live caller; no runtime probe)**
-- **Persisted state / invariants:** `herd.advancedReproduction.protocols|transfers`, `herd.breeding`, `herd.embryoDonorGenetics`, `state.scheduled` (forecastOnly). `state/invariants-extra.ts#assertAdvancedReproduction` (652–674) validates protocol fields and `protocols.length <= 8`; no cap on transfers. **source-verified**
-- **Observation / alert:** `advancedReproductionAlerts` severity high when overdue; `enablingTool` fixed (BG-16). **source-verified / historical**
-- **Ledger / NAV settlement:** protocol and transfer fees debited `veterinary`, credited `cash`, balanced; cash from ledger. No NAV asset for a pending protocol (expense only). **source-verified**
-- **Evidence class:** source-verified; schemas also committed-artifact; BG-16 resolution historical.
+| Element | Detail |
+|---|---|
+| Public tools | `schedule_sync_protocol` (`protocolId`/`protocol_id`, `herdId`/`herd_id`); `transfer_embryo` (`donorHerdId`/`donor_id`, `recipientHerdId`/`recipient_id`); `get_advanced_reproduction_status` (`herdId`, `cursor`, `limit`) |
+| Exact schema | generated fallback differs: both include `protocol_id`/`donor_herd_id`/`recipient_herd_id`, `herd_id`, `action`; `limit`/`cursor` on status only |
+| Registration/availability | `advanced-reproduction` phase M/A/E, in `LIVESTOCK_ONLY_TOOLS` (`registry.ts`); status phase `*` |
+| Handler | `advancedReproductionToolEntries` invokes `scheduleSyncProtocol`, `transferEmbryo`, `advancedReproductionAlerts` |
+| Engine | `advanced-reproduction.ts#scheduleSyncProtocol`, `#advanceReproductionNight`, `#transferEmbryo`, `#advancedReproductionAlerts`, `#SYNC_PROTOCOLS`, `#EMBRYO_TRANSFER_COST_CENTS` (250000), `#EMBRYO_TRANSFER_SUCCESS` (0.5); `livestock-genetics.ts#syncProtocolConception`; `livestock-ration.ts#conceptionProbability` |
+| Night caller | `labor-system.ts#runNightDomainPasses` calls `advanceReproductionNight(next, clock, seed)` (~564) |
+| Persisted state | `herd.advancedReproduction.{protocols,transfers}`; `herd.breeding`; `herd.embryoDonorGenetics`; `scheduled` (`BREED-ET-...`, `forecastOnly:true`) |
+| Invariants | `invariants-extra.ts` validates protocols/transfers bounds and `isSyncProtocolId`; `assertGenetics` for ledger |
+| Observation/alert | `buildObservation` merges `advancedReproductionAlerts` (pending/overdue timed AI, high when overdue) |
+| Ledger/NAV | `pay()` posts `veterinary` debit / `cash` credit and sets `finance.cashCents`; ET cost 250,000 c; sync 26,000/32,000/38,000 c; AI semen 1,500/3,500/6,000 c |
+| Source symbols | `advancedReproductionToolEntries`, `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `advancedReproductionAlerts`, `SYNC_PROTOCOLS`, `syncProtocolConception`, `conceptionProbability` |
 
-## Notes
+## Notes and gaps
 
-- BG-15 (resolved): `ledgerBreedingCandidates` is the ledger-sourced candidate authority; reproduction does not trust caller EPDs — `donorGeneticsStamp` reads the persisted ledger. **source-verified / historical**
-- BG-17 (resolved): the public sale surface funnels through `livestockSaleGate` (stage 5). **historical**
-- F-BG-09 is the matching-audit still-open High finding: because the stamp is never cleared, `writeHerdCalvingGenetics` applies donor EPDs, `damId = donor.herdId` and `inbreedingCoefficient = donor.inbreedingPct` to **every** subsequent calf of that recipient herd, not just the transferred embryo. **source-verified**
+- The only discoverable protocol name is `cosynch` (docs + description), which
+  is rejected; the engine accepts `co_synch`. The status read does not return
+  `SYNC_PROTOCOLS`, so there is no way to learn the accepted ids/costs/efficacy
+  from a tool (F-BG-04).
+- Timed AI resolved by `advanceReproductionNight` charges no semen/straw fee
+  (`SEMEN_FEES_CENTS` is only spent via `manage_livestock action=breed method=ai`).
+  The 26k–38k protocol fee may be intended to cover the AI service; the source
+  does not document that coupling.
+- `embryoDonorGenetics` is cleared on successful calving (F-BG-09 as previously
+  described is fixed), but only the manual `parturition` path applies it to the
+  offspring; the live Night path drops it (F-BG-02).
+- ET transfer records are not length-checked by `invariants-extra.ts`; the
+  global cap is enforced only in `transferEmbryo`.
+- No runtime probe was run; see [verification.md](verification.md).

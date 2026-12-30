@@ -1,64 +1,43 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-Does a fixed-seed 365-day year reward guarding and hygiene and punish exposure,
-or is the predation loop cosmetic?
+Stage 7: does a fixed-seed 365-day year reward guarding and hygiene and punish exposure through losses, or is it cosmetic?
 
-## Assessment (source-verified)
+## Method
 
-- **Losses are real NAV hits.** Fox raids, predation-seam kills and disease
-  mortality remove head and write down herd value, with balanced ledger entries
-  (`src/farmbench/engine/livestock.ts` at ~577-590, ~671-681;
-  `src/farmbench/engine/predation.ts` at ~956-984). Carcass attractance and
-  disposal method feed back into both predation and disease
-  (`src/farmbench/engine/predation.ts` at ~424-431, ~1054-1073).
-- **Mitigations are real costs with real (if uneven) risk reduction.**
-  Controls cost 8,000-35,000 cents each and reduce the predation probability
-  multiplicatively (`PREDATOR_CONTROLS`, `predationRisk`); hygiene costs 1,200
-  cents and restores bedding/pests; guardian dogs are a capital animal plus
-  recurring walks and water; predator proofing costs 5,000 cents and fully
-  stops the fox-raid event for ranging poultry
-  (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts` at
-  ~1236-1251).
-- **The agent's edge is seasonal timing**, and the seasonal band is genuinely
-  seeded and live (`PREDATOR_PROFILES`, `predationRisk`). Guarding before a peak
-  lowers expected losses.
+Two layers:
 
-## Where the economics leak
+1. **Isolated predation year (probe P2):** seed 1, register `H-001`, run 365 `advancePredationNight` calls with the clock set to each day. Two arms: `unguarded` (registered, no controls, no hygiene) and `guarded` (electric fence 35,000c + night penning 8,000c at day 1, `checkBarnHygiene` every 14 days). This isolates the predation seam from the full 1,460-tick calendar.
+2. **Counterfactual lens:** `environmentalLensCounterfactual` for `seasonal-predation-farmer` in `src/farmbench/runner/lifecycle-drivers-environmental.ts`.
 
-- The **fox-raid event ignores installed controls and guardian dogs**
-  (`src/farmbench/engine/livestock-tick-helpers.ts` at ~43-63), so some of the
-  protection spend buys nothing against that hazard (`PF-7`).
-- **Housing is not priced into the predation seam**: a barn does not reduce
-  seam risk even though the alert recommends moving, and the guide's confinement
-  cost / predation rows are not charged (`PF-6`).
-- **Duplicate controls stack** to near-total protection (`PF-9`), so the
-  published efficacies understate what money can buy.
-- **The event cap** ends all predation after 24 events, so a long unguarded
-  stretch can make later guarding cosmetic (`PF-2`).
-- **Guardian deterrence is hard to reach and maintain**: the documented chain
-  fails without an undocumented dog-herd registration, and yard water care
-  expires every two days (`PF-1`).
+A full 365-day all-system run was **not** executed: one 40-tick run through `endPhase` took ~64 s, so a two-arm year would take ~40 min per arm. Evidence class `not-probed` for the all-system NAV lane.
 
-## Evidence state
+## Result: mechanics are live, but the incentive is inverted
 
-- No fixed-seed 365-day run was executed for this audit (operator compute
-  limit). Nothing here is **runtime-probed**.
-- The committed reference year is unprofitable on all three published seeds
-  (-23,045,970 / -27,508,202 / -16,597,981 cents profit) per
-  `lat.md/validity-evidence.md` (**committed-artifact**).
-- The published counterfactual lens named `seasonal-predation-farmer` does not
-  exercise the predation seam: it is a generic herd health/value patch
-  (`HEALTHY` vs `WEAK`) applied by `herdLens`
-  (`src/farmbench/runner/lifecycle-drivers-environmental.ts` at ~561-575,
-  ~762-771, ~932-935). It would pass even if the predation seam were deleted, so
-  the persona's own evidence lane does not prove this tech tree is consequential.
-  (Medium evidence gap; recorded here as part of `PF-3`/lens coverage.)
+| Arm | Controls | Hygiene rounds | Kills | Injuries | Head lost | Final head | Final value | Cash spent | Intro multiplier |
+|---|---|---|---|---|---|---|---|---|---|
+| unguarded | none | 0 | 6 | 7 | 6 | 54 | 43,200c | 0c | 1.367 |
+| guarded | fence + pen | 27 | 1 | 1 | 1 | 59 | 47,200c | 43,000c + 32,400c = 75,400c | 1.08 |
 
-## Verdict
+- Guarding saved 5 head ≈ **4,000c** of book value, while the control + hygiene menu cost **75,400c**. Even the cheapest control (`night_penning`, 8,000c, 0.45 efficacy) needs ~15 years to repay at the 60-head default scale.
+- A guardian dog costs **40,000c** (`purchase_price_cents_per_head` in `src/farmbench/catalog/data/animals/animals.json`), almost the whole 48,000c flock value.
+- So the mechanic is **not cosmetic** (kills, injuries, health, hygiene and introductions all move), but an agent optimizing NAV should leave the herd unguarded and unhygienic. The "guarded" arm is *worse* on cash by ~71,400c.
+- `predationIntroductionMultiplier` rises from 1.04 to 1.37 on the unguarded arm, but that only multiplies a ~1.1%/yr disease hazard, so it adds almost nothing to the economic case.
 
-**Consequential, not cosmetic - but the payoff curve is distorted.** Guarding
-and hygiene do reduce expected losses, yet the fox path ignores them, housing is
-free of predation effect, the event cap ends the hazard, and no committed
-counterfactual measures the predation seam itself. Fixing `PF-1`, `PF-2`,
-`PF-6`, `PF-7` and `PF-9` would make the edge legible and honest before any
-full-season profit claim is made.
+## What is broken or missing
+
+1. **Control and hygiene prices are not scaled to the herd or the annual loss.** `PREDATOR_CONTROLS` prices (fence 35,000c, penning 8,000c, lighting 18,000c, trap 10,000c) and `BARN_HYGIENE_COST_CENTS` (1,200c/round) are fixed cents, while the expected loss scales with herd value. At the default 60-head layer flock (48,000c, ~4,800c expected annual predation loss) no control pays back.
+   - **Fix:** express controls as per-head or per-herd-year costs, or scale the loss/control benefit with head count; make hygiene cheaper (or fold hygiene cost into a per-head care rate). Re-derive the default flock so at least one tier of control has a positive expected return over a year.
+
+2. **The `seasonal-predation-farmer` counterfactual is a static herd-health proxy, not a predation lane.**
+   - `src/farmbench/runner/lifecycle-drivers-environmental.ts` line ~937: `herdLens('seasonal-predation-farmer', 'herd health + value', HEALTHY, WEAK, ['guarded', 'preyed'])`, with `HEALTHY = { healthPct: 100, valueCents: 600_000, feedReserveValueCents: 40_000 }` and `WEAK = { healthPct: 45, valueCents: 200_000, feedReserveValueCents: 5_000 }` (lines ~767–776).
+   - It patches health/value directly and never touches the `predation` seam, controls, hygiene, range housing or a 365-day horizon. The "guarded vs preyed" arm therefore proves nothing about guarding. There is no scripted environmental driver referencing this lens.
+   - **Fix:** add a predation transform that (careful arm) registers predation, installs controls, sets `predatorProofed`, keeps bedding >90 and enforces range-vs-confined; (control arm) registers with no controls and drives bedding to 40/pests to 8. Run both over a year and compare head, ledger loss and terminal NAV.
+
+3. **No `profit` check runs on the actual predation seam.** The isolation probe needed a hand-written loop (`advancePredationNight`) because no scripted driver exercises the seam through tools over a year. An agent literally cannot learn from the benchmark that guarding is a net negative until it spends the cash.
+   - **Fix:** add a small `seasonal_predation` reference lane (or test) that plays the tool surface end to end and asserts the guarded arm's terminal NAV is at least as good as the unguarded arm before publishing the persona.
+
+## Evidence
+
+- `runtime-probed`: P2 (unguarded vs guarded 365-night isolation), P4 (hygiene cost 1,200c, bedding/pest reset), P7 (event cap freezes year 3).
+- `source-verified`: `PREDATOR_CONTROLS`, `BARN_HYGIENE_COST_CENTS`, `animals.json` guardian dog price, `lifecycle-drivers-environmental.ts` lens spec and `HEALTHY`/`WEAK` patches.
+- `not-probed`: full 365-day all-system NAV comparison (tick cost).

@@ -1,33 +1,73 @@
 # Gate 2 — Immediate and stateful
 
-**Verdict: Pass.** Each omission's first effect is a change to persisted stand, vernalization, field, work-order or lot state.
+**Verdict: Fully functional** (source-verified).
 
-## Trace tuple
+Every winter-wheat omission observed in this audit mutates persisted state on
+the first tick that resolves it — never a notice-only or display-only change.
 
-| Item | Evidence |
+## Required trace tuple
+
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | `plant_field`, `spray_field`, `fertilise_field`, `harvest_field`, `terminate_crop`, `manage_storage`, `store_grain`, `sell_spot`. |
-| Registration and availability predicate | Same registry entries as gate 1; all phase-legal in `M/A/E` (harvest is `*`). |
-| Handler | `createPlantingWorkOrder`, `createSprayWorkOrder`, `createFertilizerWorkOrder`, `createHarvestWorkOrder`, `createTerminateWorkOrder`, `manage_storage` actions. |
-| Engine mutation | `createCropStand` writes `vernalizationIncluded: true` and `vernalizationHours: 0` (`phenology.ts:472-473`); `advanceCropStandTick` adds the Night chill delta (`phenology.ts:725-768`); `advanceZoneTick` does the same per zone (`crop-zones.ts:793-799, 856-870`); kill writes `stage: 'failed'`, `deathCause`, `cumulativeQuality ≤ 0.02` (`agronomy.ts:1922-1935`, `crop-zones.ts:760-773`); harvest removes the stand and mints lots (`crop-completion-harvest.ts:452-471, 1407-1431, 1661-1666`; `crop-zones.ts:1476-1485`). |
-| Scheduler/Night caller | Agronomy system every phase; Night chill is credited only on the Night phase (`agronomy.ts:2001-2010`, `crop-zones.ts:856-860`); scheduler completion runs the harvest/terminate commits. |
-| Persisted state | Before planting: no stand, seed inventory and cash. After planting: stand with `vernalizationHours: 0`, `gddAccrued ≥ 0`, `stage: 'planted'`, `valuation`, `qualityHistory`; seed consumed or seed expense posted with `seedSettled: true`. After a cold Night: `vernalizationHours` rises. After a kill: `stage: 'failed'` with a death cause. After harvest: stand absent, grain lot `L-<order>` (or `L-<field>-<zone>-<crop>-Y<year>`) plus `L-<order>-STRAW[-<zone>]`, residue reduced, history row with yield. |
-| Observation/alert | `get_field_status` stand fields incl. `vernalization` readout; `crop:frost` alert only when persisted `frostDamagePct ≥ 0.2`; failed stand visible as `stage: failed`. |
-| Recovery action | `terminate_crop` on the failed stand, then `plant_field`; `manage_storage` for a wet lot. |
-| Buyer/disposal gate | None at the first mutation; sale gates read the lot later. |
-| Ledger/NAV settlement | Seed expense or seed inventory draw posts at booking; field work posts fuel/wear at completion; the stand enters NAV as growing crop; a failed stand prices at zero (`crop-valuation.ts:42-67`, `zone-nav.ts:28-33`). |
-| Exact source symbols | `createCropStand`, `advanceCropStandTick`, `stageForStandGdd`, `advanceZoneTick`, `evaluateCropKillGates`, `harvestZone`, `harvestToInventory`. |
+| Public tool/action and schema | `plant_field`, `spray_field`, `harvest_field`, `terminate_crop`, `manage_storage`; each returns a result envelope and books a persisted work order on acceptance. |
+| Registration / availability predicate | Standard `TOOL_REGISTRY` phase predicates; planting additionally validates window/frost/residual-herbicide predicates. |
+| Handler | `createPlantingWorkOrder`, `createSprayWorkOrder`, `createHarvestWorkOrder`, `createTerminateWorkOrder`, `storageToolEntries` handlers. |
+| Engine mutation | `applyPlantCompletion` → `createCropStand` (stand object with `vernalizationHours: 0`, `stage: 'planted'`); Night agronomy → `advanceStandDayWithClimate` / `advanceCropStandTick`; `applyHarvestCompletion` → `harvestToInventory` + `postHarvestLedger` (grain and straw lots); frost path → `evaluateCropKillGates` sets `stage: 'failed'`, `deathCause: 'frost'`. |
+| Scheduler / Night caller | `createSchedulerSystem` completes work orders; agronomy system runs each tick in `runTick`. |
+| Persisted state | `field.cropStand` (`stage`, `gddAccrued`, `vernalizationHours`, `cumulativeQuality`, `qualityHistory`, `infectionPressure`, `leafWetnessHours`, `shatterPct`, `deathCause`), `field.fieldHistory`, `state.inventory` lots, `state.ledger.postings`, `state.finance.cashCents`. |
+| Observation / alert | `get_field_status` reads the persisted stand fields; alerts are limited to the generic `crop:infection:<field>` at pressure ≥0.5 (F4/F5 gaps). |
+| Recovery action | `terminate_crop`, `harvest_field`, `manage_storage`, `spray_field`; each mutation posts once. |
+| Buyer / disposal gate | `settledLotPriceCents` / `buildSettlementTicket` read persisted lot grade/moisture/DON/sprout; `cropQualityRefusal` (no winter-wheat branch — see F3). |
+| Ledger / NAV settlement | `postLedgerEntry`; `computeNav` revalues the stand and inventory from the same state. |
+| Exact source symbols | `engine/phenology.ts#createCropStand`, `#advanceCropStandTick`, `#advanceStandDayWithClimate`, `#stageForStandGdd`, `#stageHoldForStand`; `engine/agronomy.ts#createAgronomySystem`, `#quarterlyCropGdd`, `#chillingHoursSincePlanting`, `#waterStressKyDiagnostics`; `engine/crop-kill-gates.ts#evaluateCropKillGates`, `#frostKillGate`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/harvest.ts#harvestToInventory`. |
 | Evidence class | source-verified. |
 
-## Omission-by-omission first effect
+## First persisted mutation per trigger (all source-verified)
 
-| Omission | First persisted mutation | Stateful? |
-|---|---|---|
-| Plant late (after Oct 5) | Stand created with lower `plantingFitness` from the calibrated late tiers (whole-field) or the legacy slope (zones); no refusal. | Yes — `plantingFitness` is persisted on the stand and prices yield. |
-| Warm autumn leaves vernalization short | `vernalizationHours` grows slower (3.6/night above 7 C soil); stage held `vegetative`. | Yes — irreversible counter persists across the year boundary. |
-| Miss Feekes spray | No spray record; at harvest `sprayedAtHead` false → disease grade/value factor. | Yes — the lot's grade snapshots the outcome. |
-| Winterkill | Stand `stage: 'failed'`, `deathCause: 'frost'`, quality collapses. | Yes — blocks harvest until terminated. |
-| No harvest past Jul 20 | Stand stays `mature`; `shatterPct` keeps rising at Night (whole-field) or the lot prices delay at the next zoned cut. | Yes — stand and its quality history persist. |
-| Damp bin | Lot gains `wetHoldingHours`, `storageQuality`, and shrinks/regrades at Night. | Yes — written on the lot, read by every outlet. |
+1. **Autumn planting** — `plant_field` → `applyPlantCompletion` →
+   `createCropStand` writes `field.cropStand` with `cropId: 'winter_wheat'`,
+   `vernalizationIncluded: true`, `vernalizationHours: 0`, `stage: 'planted'`,
+   `plantingDay`, `plantingYear`. Seed is consumed and the planting work order
+   cost posts. First mutation is the persisted stand + inventory/ledger.
+2. **Night chilling** — `advanceCropStandTick` with `phase: 'night'` adds the
+   chill delta to `vernalizationHours` and recomputes `stage` through
+   `stageForStandGdd`. The stand is held at `'vegetative'` when chill is short
+   and GDD would otherwise reach flowering.
+3. **Late planting** — `plantingDateYieldFactor` /
+   `calibratedPlantingYieldFactor` lower the stand's planting fitness at
+   completion; the stand records the reduced `yieldPotentialPerAcre` and
+   `cumulativeQuality` downstream. Persisted on the stand.
+4. **Winterkill / frost** — `evaluateCropKillGates` clamps
+   `gradedFrostFactor`/`cumulativeQuality` or writes `stage: 'failed'` with
+   `deathCause` in the stand. Persisted.
+5. **Drought at heading** — `quarterlyCropGdd` / ET deficit writes
+   `waterStressKyDiagnostics` and lowers `cumulativeQuality` through the daily
+   quality product; persisted in `qualityHistory`.
+6. **Anthesis heat** — `floweringHeatYieldFactor` lowers
+   `thermalQuality`; persisted in `qualityHistory`.
+7. **Fusarium / missed head spray** — `infectionPressure` and
+   `leafWetnessHours` persist on the stand; at harvest
+   `fusariumTimingAdjustment` writes a downgraded `grade` onto the lot.
+8. **Wet harvest / sprout** — `sproutDamagePctForHarvest` derives the sprout
+   share from realized moisture, delay and rain; `harvestToInventory` persists
+   `sproutDamagePct` and a `sprout_damaged`/`US No. 3` grade on the grain lot.
+9. **Damp bin** — `store_grain` stamps `storedDay`/`handlingClass` and the
+   wet-holding clock; Night `advanceWetHoldingClocks` /
+   `grainNightShrinkLoss` mutate `moisturePct`, grade and quantity.
+10. **Harvest** — `applyHarvestCompletion` mints the grain lot (and a paired
+    `straw-bedding` lot when `recoveredStrawKg > 0`), clears the stand, and
+    posts the harvest ledger entries. First mutation is the inventory lot plus
+    ledger posting.
 
-No first effect in this list is a notice-only change: every row writes a field, stand or lot that a later settlement reads.
+## Notes / caveats
+
+- The state changes are real and persisted; none is a helper-only or
+  notice-only effect.
+- `donRiskPct` is **not** written on the whole-field winter-wheat lot (F3);
+  the immediate disease grade change still persists, but the DON limb does not.
+- No winter-wheat-specific Night alert accompanies the persisted mutation
+  (F5).
+
+_Evidence identity: seed 1 (seeds 2/3 repeats), standard ruleset, full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365/730-day horizon; evidence class source-verified._

@@ -1,73 +1,44 @@
-# Stage 5 — Persistence
+# 05 — Persistence
 
-**Question:** take a snapshot; are all layers and channels written and restored
-byte-for-byte?
+## Question
 
-## Contract (docs)
+Take a snapshot; are all layers and channels written and restored byte-for-byte?
 
-- `lat.md/spatial-internals.md#Grid IO` (lines 73–79): `GridSnapshot` is a v1 record with
-  every `LAYER_NAMES` raster, `tickWeight`, `tickWeightThermal`, six `runningDayQ`
-  accumulators, `qDay`, dirty bits, FNV checksum and `checksumV2`; `restoreGrid` rejects
-  non-v1, requires `checksumV2`, validates lengths and throws on either checksum mismatch.
-- `lat.md/persistence-formats.md#Grid snapshots` (lines 49–57):
-  `persistGridSnapshots` writes records bound to a snapshot id in `grid-chunk-delta-v1`
-  wire form; `readLatestGridSnapshots` verifies `record_hash`;
-  `restoreGridSnapshotsForReplay` rebuilds via `restoreFieldGrid` + `decodeFieldDelta` and
-  returns `gridLiveChecksum`.
+## Answer
 
-## What works (source-verified)
+**Yes.** Snapshot and restore cover all 18 layers, all 6 accumulators, both weights, `qDay`, dirty bits and the two thermal fallback arrays, and verify them with `checksumV2`.
 
-`src/farmbench/engine/spatial/io.ts`:
+## Source verification
 
-- `snapshotGrid` (80–119) copies all 18 rasters (`for name of LAYER_NAMES`, 85–87), all six
-  accumulators (89–91), both weights, `qDay`, dirty bits, soil scalars; computes the FNV
-  checksum with `hashCells` over all 18 layers and `checksumV2` with
-  `gridSnapshotChecksumV2` (64–77) folding *every* persisted array including dirty bits.
-- `restoreGrid` (122–191) requires `version === 1` (126) and `checksumV2` (128–133),
-  reallocates with `allocFieldGrid`, validates each of the 18 layer lengths (153–159),
-  both weights (160–167), six channels (168–176), `qDay` (177–180), restores dirty bits,
-  and throws if the recomputed raster checksum or `checksumV2` differs (183–189).
-- `grid-tick.ts#snapshotFieldGrid:1967–1981` extends the record with thermal
-  unweighted/count arrays and `lastNightClosed`; `restoreFieldGrid:1988–2033` restores
-  them and reuses LOD warning flags.
+- `src/farmbench/engine/spatial/io.ts#snapshotGrid` iterates `LAYER_NAMES` and `QUALITY_CHANNELS`, copies the typed arrays into plain arrays, and adds `tickWeight`, `tickWeightThermal`, `qDay`, `dirtyBits`.
+- `src/farmbench/engine/spatial/io.ts#restoreGrid` validates geometry and every array length, restores all layers and accumulators, then requires `checksumV2` and verifies both `checksumV2` and the legacy layer checksum.
+- `src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid` extends the record with `thermalUnweighted` / `thermalCount`; `restoreFieldGrid` restores them.
+- `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots` encodes every key of `record.layers` (sorted) as a `grid-chunk-delta-v1` delta and writes the base record plus deltas; `readLatestGridSnapshots` and `restoreGridSnapshotsForReplay` read and restore them.
+- Live caller chain: `runner/session-commit.ts` → `snapshotFieldGrid`; `persistence/snapshot-storage.ts:107` → `persistGridSnapshots`.
 
-`src/farmbench/persistence/grid-snapshots.ts`:
+## Runtime probe (`--seed 1`)
 
-- `persistGridSnapshots` (40–69) stores the canonical full record plus its `record_hash`
-  in `grid_snapshot`; `encodeAllLayerDeltas` (71–83) iterates
-  `Object.keys(record.layers).sort()` — i.e. every layer name, not moisture alone — via
-  `encodeRecordFieldDelta` (`grid-tick.ts:2135`).
-- `readLatestGridSnapshots` (86–114) verifies `sha256HexUtf8(canonicalStringify(record))`
-  against the stored digest and fails closed with `PersistedDataError`.
-- `restoreGridSnapshotsForReplay` (228–267) restores the full record via
-  `restoreFieldGrid`, overlays each delta via `decodeFieldDelta`, re-verifies `checksumV2`
-  through `assertRestoredGridChecksum` (163–202), and returns `gridLiveChecksum(world)`.
-  **Live caller:** `src/farmbench/cli/commands/replay.ts#runReplay:356`.
-- `getGridStatus = gridSnapshotStatus` (161) is called by `get_grid_status`
-  (`tools/registry/grid.ts:172`) for observability.
+Direct snapshot round-trip on the 64×64 m field:
 
-**Verdict: byte-for-byte round-trip of all 18 layers + 6 channels + 3 weight/quality
-arrays + dirty bits is source-verified and integrity-checked.**
+- `snapshotFieldGrid` → `restoreFieldGrid` mismatch list: `[]` across 18 layers + 6 accumulators + `tickWeight` + `tickWeightThermal` + `qDay` + `thermalUnweighted` + `thermalCount`.
+- `checksum` and `checksumV2` round-trip identically.
+- In-memory `openRunStore(':memory:')` with a persisted session:
+  - `get_grid_status` reports `snapshotId: 5` and 18 `snapshotLayers`.
+  - `readLatestGridSnapshots` returns 1 record with all 18 layer keys and all 6 accumulator keys.
+  - `restoreGridSnapshotsForReplay` returns `restoredChecksum: c0730ab2`, equal to live `gridLiveChecksum: c0730ab2`.
 
-## What is broken or missing
+## What works
 
-- **L4 (Low).** The format is strictly v1: `restoreGrid:126` rejects any other version and
-  `:153–159` requires every current `LAYER_NAMES` entry. There is no layer map or neutral
-  default for a missing layer, so adding/removing a layer invalidates all prior records.
-- **L1 (Low, observability).** No tool exposes a layer-by-layer restore receipt: an agent
-  cannot see "restored N of M layers" or per-layer values after a replay; `snapshotLayers`
-  in `get_grid_status` reports dirty chunk ids and a delta checksum only.
+- Every layer and channel is written and restored byte-for-byte.
+- `checksumV2` makes tampering of non-raster arrays (weights, accumulators, `qDay`, dirty bits) detectable.
+- Snapshot layer metadata (layer name, dirty chunk ids, delta checksum) is visible through `get_grid_status` when a run store is attached.
+
+## What is broken or missing for an agent
+
+- The persisted snapshot is observable only as **metadata** through `get_grid_status`; an agent cannot read back per-layer values from the snapshot, so a restored layer at a surprising value cannot be diagnosed via tools.
+- `snapshotLayers` is present only when the session has a run store; a raw dispatcher session without persistence returns `[]`.
 
 ## How to fix
 
-- L4: introduce `version: 2` with a stored `layerNames` list; on restore, default an
-  absent layer to a neutral value and record the defaulting in a parity note, while
-  keeping the v1 path for legacy records. Since adding a layer also changes the hash
-  caller lists, update `LAYER_NAMES.map(...)` everywhere via a single helper.
-- L1: surface `gridSnapshotDeltaStats` (`grid-snapshots.ts:210–221`) and
-  `verifiedChecksums` per field in a new read tool or in `get_grid_status` when a store is
-  attached.
-
-## Evidence
-
-source-verified caller chains; no snapshot round-trip was executed at runtime.
+- On `get_grid_status`, when `snapshotLayers` is present, include a bounded per-layer checksum or mean for the restored snapshot so an agent can compare live vs persisted layer state.
+- Ensure the benchmark harness always attaches the run store to sessions so snapshot metadata is available to the agent.

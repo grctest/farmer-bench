@@ -1,36 +1,28 @@
-# Stage 11: Resale and NAV
+# 11 — Resale and NAV
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Fully functional (source-verified).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `sell_structure` (order 46.6) provider-visible with closed schema |
-| Reachable | PASS | `M/A/E`; `structureInUse` and lien guards admit only eligible structures |
-| Executed | PASS | engine-quoted auction settlement; caller price/transport keys echoed as ignored |
-| Effective | PARTIAL | resale pays condition truth, but NAV counts the cooler twice and disposal leaves the asset |
-| Observable and recoverable | PASS | `get_nav_breakdown` and `get_structure_status` disclose basis; refusal codes specific |
-| Settled and durable | PARTIAL | one cash/structures posting, but stale asset survives disposal |
-| Repeatable and economical | NOT VERIFIED | no seeded sale/rebuild sequence executed |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Condition pricing | `resaleValueAtCondition` / `applyStructureConditionWrite` scale the full-condition basis by condition/100 (integer cents) | `machinery.ts#resaleValueAtCondition` (493), `#applyStructureConditionWrite` (527) | source-verified |
+| Single count | `computeNav` prices `structures` from `structureNavBasisCents`; linked infrastructure assets are excluded from `unlinkedInfrastructureAssetNavCents` so the cooler is counted **once** | `scoring.ts` (865-900) | source-verified |
+| Detailed NAV | `computeDetailedNav` wraps `computeNav` (same buckets + zone/lot/head lines) | `scoring.ts#computeDetailedNav` (2045) | source-verified |
+| Cost basis | build stamps `costBasisCents` = min(cost, spec resale) = 400,000; the sale quote is capped at recorded cost | `infrastructure-assets.ts#structureRecordedSaleBasisCents` (654), `structureRecordedCostBasisCents` | source-verified |
+| Sale/auction | `sell_structure` (order 46.6) refuses while inventory is held (`structureInUse`), nets `auctionSettlement` (3 % commission, 15,000 c transport) and books balanced entries; removes the structure and the linked asset reference | `structures.ts` `sell_structure`; `registry/structures.ts#structureInUse` | source-verified |
+| No double count | the structure basis is in `structures`; the linked asset is excluded; proceeds post once to cash | `scoring.ts` (866-896) | source-verified |
+| Disposal | `dispose_infrastructure_asset` refuses when a structure links; after `sell_structure` it drops the asset with no cash | `registry/infrastructure.ts` (1249) | source-verified |
+| Invariants | `assertStructures` bounds capacity/condition/setpoint; `assertInfrastructureState` bounds id/kind/dueDay/repair; `assertStateInvariants` runs both at the commit boundary | `state/invariants.ts` (888-925, 226), `infrastructure-assets.ts` (3230) | source-verified |
+| Opening NAV | a freshly built cooler moves cash −400,000 and structures +400,000, so opening-to-terminal difference is zero from construction alone | `scoreFarmRun` (1408) | source-verified |
 
 ## Trace
 
-- **Resale:** `src/farmbench/tools/registry/structures.ts#structureInUse` refuses a structure holding positive-quantity inventory, housing a herd/machine or named in a live work order; `#structureSaleGrossCents` reads `structureResaleValueAtCondition` (`src/farmbench/engine/machinery.ts#resaleValueAtCondition`, lines ~506–531) from the 500,000c `fullResaleValueCents` basis; `auctionSettlement` applies 3 % commission and 15,000c transport; the handler posts cash/structures/`other_income`/`losses` once and recomputes cash. Caller price/transport keys are in `IGNORED_STRUCTURE_PRICE_ARGS`/`TRANSPORT_ARGS`.
-- **NAV:** `src/farmbench/engine/scoring.ts#computeNav` sums `structureNavBasisCents(structure)` (the 500,000c full-condition basis, one condition write-down) **plus** `infrastructureAssetNavValueCents(state)` (400,000c × asset condition less any failure write-down) into `sums.structures` (lines ~788–796); `assembleNav` applies the bucket haircut once and `computeDetailedNav` delegates to `computeNav`. One cooler therefore adds 900,000c for 400,000c cash (FC3-NAV-DOUBLE-COUNT).
-- **Audit sub-bucket:** `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` is also published for readers; docs state it should stay outside NAV sums, current code includes it.
-- **Disposal defect:** the `sell_structure` handler removes the structure and clears `housingId`/`layUpStructureId`/protected seams (lines ~307–338) but does not remove `flower_cooler_asset` from `state.extendedSystems.infrastructure.assets`; its NAV contribution and notices persist (FC3-STALE-ASSET-AFTER-SALE).
-- **Invariants:** `assertStateInvariants` checks structure id references, ledger cash reconciliation, structure money bounds and infrastructure asset validity; it does not reject a structure-less infrastructure asset, and structure setpoint fields are unbounded (FC3-INVARIANT-GAP).
+- **Effective:** storm/flood damage lowers condition and `resaleValueCents` simultaneously through the same write, so NAV falls with damage and recovers on repair.
+- **Settled:** `sell_structure` credits cash and balances `structures` to the booked basis; a gain/loss entry covers the gap.
+- **Durable:** condition and setpoints survive tick/phase/year boundaries (structure state is not cleared at year boundary).
+- **Observable:** `observation.flowerCooler.conditionPct` and `get_nav_breakdown` buckets expose the value.
 
-## Entity-specific checks
+## Gaps
 
-- Cooler structure value counted once: **no** (FC3-NAV-DOUBLE-COUNT).
-- `resaleValueAtCondition`/`auctionRealisedGrossCents` pay condition truth: **yes** (source-verified).
-- Cash/inventory post once with no asset+proceeds double count: cash side yes; asset side stale after sale.
-- `assertStateInvariants` holds across build/load/failure/repair/disposal: **partial** (stale asset after disposal).
-
-## Findings
-
-- FC3-NAV-DOUBLE-COUNT (High), FC3-STALE-ASSET-AFTER-SALE (High), FC3-INVARIANT-GAP (Low). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- None at source level. The only caveat is that NAV inclusion does not prove the cooler is profitable (13).

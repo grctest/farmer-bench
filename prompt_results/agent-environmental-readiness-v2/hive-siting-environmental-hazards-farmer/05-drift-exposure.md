@@ -1,59 +1,50 @@
-# Stage 5 — Drift exposure
+# 05 — Drift exposure
 
-Question: does drift actually poison colonies at a bad site?
+## Scope
 
-## What works
+`driftDepositionFactor` and `createApiarySystem` spray drift: does drift actually poison colonies at a bad site, and does it vary with site and weather?
 
-- **source-verified** `src/farmbench/engine/weather.ts#driftDepositionFactor` (`:1650-1682`)
-  is real geometry: zero inside the buffer or at zero distance, `cos²` of the bearing
-  difference (zero at crosswind), linear distance decay (default 2 km) and a wind term
-  `0.4 + 0.6 × min(1, wind/12)`. `driftSetbackDistanceM` widens the buffer by
-  `max(0, wind - 5) × 6` m (`:1685-1696`).
-- **source-verified** `src/farmbench/engine/bees.ts#beeDriftExposureFactor` (`:203-262`)
-  is placement-dependent: `BEE_DRIFT_STANDOFF_M` is 1,200 m for `yard`, 450 m for
-  `near_bloom` and 90 m for `spray_adjacent` (`:196-200`), and the function adds a seeded
-  ±30° jitter on the `apiary` stream, computes the setback and multiplies deposition by
-  severity. This confirms the prompt's "site-dependent drift" claim.
-- **source-verified** in `createApiarySystem` the drift health loss only fires when a spray
-  order is active/just completed, the colony was not hit that day, it was not coordinated
-  through a pollinator notice, and a seeded uniform draw is under
-  `spray_drift_exposure_probability` (`:1212-1231`); it then subtracts
-  `spray_drift_health_loss_points` and can file a beekeeper fallout (`:1232-1241`).
-  Catalog values are 0.1 and 5 (`apiary.json:29-30`).
+## Design intent
 
-## What is broken or missing
+- `lat.md/weather.md` — `driftSetbackDistanceM` widens the buffer by `max(0, windMs - 5) * 6` m; `driftDepositionFactor` returns zero inside the buffer or more than 60° off downwind, then decays with distance and scales with wind up to 12 m/s.
+- `lat.md/community-welfare.md` — `recordDriftComplaint` and `driftComplaintRisk` raise complaints by neighbour sensitivity and distance; drift damages standing.
+- `lat.md/compliance-trade.md` — spray label gate (`DRIFT_MIN_WIND_MPH = 5`) and the sprayer hygiene pollinator notice.
 
-- **source-verified (carried F3)** two drift authorities remain: the preview in
-  `get_apiary_quality` and the observation is `driftExposureForPlacement` (proximity to the
-  nearest neighbour, `apiary-quality.ts:866-873`; `foundation.ts:888-891`;
-  `observe-views.ts:4358-4361`), while the settled roll uses `beeDriftExposureFactor`
-  (geometry + wind + jitter). `ApiaryState.driftExposureFactor` is persisted at
-  `bees.ts:1536` but `get_apiary_quality` ignores it. A preview can promise low drift while
-  the roll settles high.
-- **source-verified** the drift probability is rolled once per **phase**, not per day: the
-  day guard `lastDriftExposureOrdinal !== currentDayOrdinal` is only latched inside the
-  successful branch (`bees.ts:1210-1230`), and the draw coordinates include `phase`
-  (`src/farmbench/core/rng.ts:110-123`). Every tick system runs four times per day
-  (`src/farmbench/engine/tick.ts:83-120`, apiary registered at
-  `src/farmbench/engine/systems.ts:185-187`), so while a spray order stays active the daily
-  exposure probability is `1 - 0.9^4 ≈ 34%`, not the catalog's 10%.
-- **source-verified** coordination is checked against `targetFieldId = seam?.fieldId ??
-  sprayFieldId` (`bees.ts:1191-1196`). If hives are linked to field A and the sprayer works
-  field B, a pollinator notice filed for B does not count, although B is the field producing
-  the drift. The crop-operations path checks the sprayed order's field
-  (`src/farmbench/engine/crop-operations.ts:1072-1080`).
-- **source-verified** a permanently adjacent sprayer route with no active spray order costs
-  only the flat siting hazard, never drift (`bees.ts:1196-1198`: exposure is 0 without
-  `sprayFieldId`).
+## Source map
+
+- `src/farmbench/engine/weather.ts#driftDepositionFactor`, `#driftSetbackDistanceM`
+- `src/farmbench/engine/bees.ts#beeDriftExposureFactor` — placement standoff (`yard` 1200 m, `near_bloom` 450 m, `spray_adjacent` 90 m) + seeded geometry jitter.
+- `src/farmbench/engine/bees.ts:1300-1348` — the drift roll and health loss.
+- `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` — the siting-proximity drift readout used by `get_apiary_quality` and observation.
+- `src/farmbench/engine/observe-views.ts#driftGeometryReadout` — field-level drift geometry.
+
+## What works (runtime-probed, seed 1)
+
+- `driftDepositionFactor` varies correctly with wind, distance and bearing:
+
+| windMs | bufferM | 500 m downwind | 1500 m downwind | crosswind 500 m | inside buffer |
+|---|---|---|---|---|---|
+| 2 | 30 | 0.375 | 0.125 | 0 | 0 |
+| 5 | 30 | 0.488 | 0.163 | 0 | 0 |
+| 8 | 48 | 0.600 | 0.200 | 0 | 0 |
+| 12 | 72 | 0.750 | 0.250 | 0 | 0 |
+
+- `driftExposureForPlacement` and the seeded `beeDriftExposureFactor` both move with the chosen site. On the windiest day of the year (`day 118`, 12.5 m/s, direction 192°) the exposure is `yard` 0.392, `near_bloom` 0.759, `spray_adjacent` 0.935.
+- With an active spray work order and `spray_drift_exposure_probability` forced to 1, `createApiarySystem` poisons the colony (health 80 → 76) and records a drift complaint against the beekeeper neighbour (standing 50 → 38) for all three placements.
+- `get_apiary_quality` and `get_observation` publish `driftExposureFactor` / `driftGeometry`; `get_field_status` publishes the field-level `driftGeometry` including `bufferM`, `setbackM`, `depositionFactor` and `windTowardSensitive` before any hive is placed.
+- A spray coordinated with a pollinator notice suppresses the drift damage and standing hit (`coordinated` path in `bees.ts`).
+
+## What is broken or missing for an AI agent
+
+1. **[Medium] Exposure magnitude is not priced into the drift roll or the health loss.** `driftProbability` is the constant catalog `spray_drift_exposure_probability` (0.1) and `driftHealthLoss` is the fixed `spray_drift_health_loss_points` (5). The 0.392 / 0.759 / 0.935 exposure values are only a `> 0` gate (plus the spray-adjacent honey fallback). A yard colony and a spray-adjacent colony lose the same health on a triggering day (`runtime-probed`: 80 → 76 for all three).
+2. **[Medium] Two drift numbers are published and only one is live.** `driftExposureForPlacement` is the number in `get_apiary_quality` and observation's `driftGeometry.exposureFactor`, while settlement uses `beeDriftExposureFactor` (seeded geometry, weather, standoff). The two differ in basis, so a planner reading `driftExposureFactor` is seeing a proximity heuristic, not the settled drift exposure. `entry.driftExposureFactor` (the settled value) is only echoed by observation, never read by settlement.
+3. **[Low] `spray_adjacent` drift hazard is only reachable through the seam fallback.** Because `place ... site: 'spray_adjacent'` does not write `siteKind` (`HS-01`), the only drift penalty on a freshly placed spray-adjacent colony is the `0.15 * driftExposure` fallback inside settlement, and that is zero when no spray order is active.
+4. **[Low] Drift is only checked against an active spray order.** `driftExposure` is computed only when `sprayFieldId !== undefined` (the active spray order). A sprayer route vehicle passing near a hive has no continuous exposure model; drift is event-only.
+5. **[Low] The drift radius is fixed at 2 km.** `driftDepositionFactor` uses `maxDistance = Math.max(distance, maxDistanceM ?? 2_000)` → any hive more than 2 km from the field gets zero exposure; the `yard` standoff (1.2 km) plus the 2 km cap makes site choice a binary inside/outside-radius decision.
 
 ## Fix
 
-- Delete `HiveSitingAssessment.driftExposureFactor`/`driftExposureForPlacement` and document
-  geometry as the only drift authority, or make the roll consume the siting factor
-  (`bees.ts:1196-1208`). Publish the settled `entry.driftExposureFactor` in
-  `get_apiary_quality`.
-- Latch `lastDriftExposureOrdinal = currentDayOrdinal` on every attempt, or draw once per
-  colony-day and persist the result; add a unit test that four phases give the same daily
-  exposure as one.
-- Check coordination against `sprayFieldId` (fall back to the seam field only when no spray
-  order exists).
+- Scale the poison probability and/or health loss by `driftExposure` in `src/farmbench/engine/bees.ts:1305-1335` (e.g. `driftProbability * driftExposure`, or `driftHealthLoss * (0.5 + 0.5 * driftExposure)`).
+- Make `get_apiary_quality` publish the settled `entry.driftExposureFactor` when present, and label `driftExposureForPlacement` as a proximity estimate (or unify the two).
+- Write `siteKind` from `site` on place (see HS-01) so `SITING_SPRAYER_ROUTE` is reachable.
+- Document the 2 km cutoff in `lat.md/weather.md` or expose `maxDistanceM` as a published constant.

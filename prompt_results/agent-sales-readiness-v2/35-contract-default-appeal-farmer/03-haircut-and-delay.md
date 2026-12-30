@@ -1,56 +1,48 @@
-# Stage 3 - Haircut and delay
+# Haircut and delay
 
-Status: **PARTIAL**. The 50% haircut is live and drives the posted amount. The 30-day delay
-drives nothing.
+## Scope
 
-## What the docs say
+Are `BUYER_DEFAULT_HAIRCUT_PCT` and `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` applied to the real cash timing and amount?
 
-- `lat.md/marketing-channels.md` - `BUYER_DEFAULT_HAIRCUT_PCT` prices a permanent default loss
-  at the published recovery rate; `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` is the delay before the
-  farm's collection attempt lands.
+## What the design says
 
-## What the code does (live path)
+- [[lat.md/marketing-channels]] — "with `BUYER_DEFAULT_HAIRCUT_PCT` pricing a permanent default loss at the published `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery rate".
+- A buyer default is a 50% permanent loss on the receivable (`BUYER_DEFAULT_HAIRCUT_PCT = 0.5`), with a 30-day collection delay (`BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30`).
 
-- `src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT = 0.5` (`:148`) is read
-  only at `marketing-contracts.ts:881-884`:
-  `haircutCents = buyerDefaults ? round(receivable * 0.5) : 0; paid = receivable - haircut`.
-- The posting (`:885-912`) debits `cash` for `paidCents`, debits `marketing` for `haircutCents`
-  and credits `receivables` for the full `receivableCents` - a balanced entry that realizes the
-  loss immediately on the payment day.
-- `BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30` (`:156`) is read only at `:944-946` to date a
-  collection item, and that item is created only when `recoverableCents > 0` (`:947-967`).
-  With recovery 0 it is never created; the `COLLECTION_PENDING` notice (`:1000-1010`) is
-  therefore unreachable and `BUYER_DEFAULT_WRITE_OFF` (`:1012-1023`) always fires instead.
+## Source truth
 
-## Runtime evidence (seed 1)
+| Constant | Value | Live use | Verdict |
+|---|---|---|---|
+| `BUYER_DEFAULT_HAIRCUT_PCT` (`marketing-contracts.ts:147`) | 0.5 | `settleDueForwardContracts` line 1023 multiplies `receivableCents` | applied only when a `buyer_default:` marker exists |
+| `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` (`marketing-contracts.ts:164`) | 30 | lines 1088 (collection due day) and 1150 (notice text) | never changes cash timing in practice |
+| `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` (`marketing-contracts.ts:171`) | 0 | line 1090 multiplies the haircut | forces `collectionBooking = []` |
 
-Probe `/tmp/opencode/probe-default-appeal.ts` on a 30,000c receivable:
+The haircut arithmetic is real: `haircutCents = Math.round(receivableCents * 0.5)`, `paidCents = receivableCents - haircutCents`, and the ledger posts `cash` debit `paidCents`, `marketing` debit `haircutCents`, `receivables` credit `receivableCents` (lines 1025-1060). The receivable is then zeroed and the contract is marked `settled`.
 
-```
-cash delta 15000
-blacklistedBuyers [ "probe_elevator" ]
-notices [ "BUYER_DEFAULT", "BUYER_DEFAULT_WRITE_OFF" ]
-```
+The delay is effectively a no-op: with `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0`, `recoverableCents` is 0 and no `collection` scheduled item is created (`marketing-contracts.ts:1090-1104`). The `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` value only appears in a `COLLECTION_PENDING` notice that can never be emitted.
 
-Half the receivable is paid in cash at the payment day; the other half is written off in the same
-entry. No 30-day cash timing exists.
+## Probe evidence (`--seed 1`)
 
-## What works
+- Probe `B3` (delivery day 10 morning): 100 bu corn deferred-pay → `receivableCents: 46000`.
+- Probe `D1` (crafted marker, payment day 20 evening): `cashDelta: 23000`, `acceptedReceivable: 46000`, `scheduledCollections: []`, notices `["BUYER_DEFAULT","BUYER_DEFAULT_WRITE_OFF"]` — the `WRITE_OFF` notice text says "permanently written off under the published buyer-default haircut".
+- Probe `B4` (live flow, no marker): `cashDelta: 46000` — the full receivable lands; the haircut constant is never consulted.
+- Probe `C1` (365-day walk): no collection row, no haircut.
 
-- The haircut constant genuinely drives the posted amount, the ledger balances, the receivable is
-  zeroed and the contract status is updated (`:920-935`).
-- NAV is affected: `receivables` is an asset priced at par (`src/farmbench/engine/scoring.ts:133`,
-  `:901`), so clearing it against 50% cash plus a marketing debit reduces NAV by the haircut.
+## Findings
 
-## What is broken or missing
+### F-01 (Critical) — the haircut is unreachable in live play
 
-- The delay is a published constant with no effect. An agent cannot observe a delayed receipt
-  because none exists.
-- The write-off is permanent, so the "collection attempt" is purely cosmetic even in the notice
-  text.
+`BUYER_DEFAULT_HAIRCUT_PCT` only drives the posted amount when `(next.programsState?.applications ?? []).includes(buyerDefaultKey(contract.id))` is true (`marketing-contracts.ts:1019-1025`). No code path in `src/` writes `buyer_default:` — see [04-blacklist.md](04-blacklist.md) and [findings-and-fixes.md](findings-and-fixes.md) F-01. Probe `B4` shows the live deferred-pay cycle paying 100% of the receivable; probe `C1` shows the 365-day walk never producing a default.
 
-## Fix
+**Fix:** add a real buyer non-payment event (a seeded draw from buyer standing inside `settleDueForwardContracts` when the payment is due) that writes `buyerDefaultKey(contract.id)` before the haircut read; keep the haircut arithmetic as-is.
 
-- Decide the intended model: (a) keep the permanent 50% loss, remove the delay/collection code and
-  say so in `marketing-channels.md`; or (b) add a real delayed collection with a calibrated
-  recovery share, so `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` moves cash timing.
+### F-07 (Medium) — the 30-day delay never changes cash timing
+
+`BUYER_DEFAULT_COLLECTION_DELAY_DAYS` is applied only to the due date of a `collection` row that is never created because `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (`marketing-contracts.ts:1087-1104`). A reader of the docs would expect a 30-day delayed receipt; the code delivers an immediate permanent write-off.
+
+**Fix:** publish the recovery in the observation (`buyerTerms` already has fee-bands; add `buyerDefaultHaircutPct`, `buyerDefaultCollectionDelayDays`, `buyerDefaultCollectionRecoveryPct`) so the agent sees the delay is zero-recovery; or calibrate a non-zero recovery so the delay is real.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **not in live play** — the haircut math is real and posts to the ledger, but the marker is never written; the delay constant has no cash effect because recovery is zero.

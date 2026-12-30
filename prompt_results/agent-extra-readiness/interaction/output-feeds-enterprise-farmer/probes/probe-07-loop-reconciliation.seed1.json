@@ -1,0 +1,189 @@
+{
+  "seed": "1",
+  "probe": "loop-reconciliation",
+  "opening": {
+    "cashCents": 10000000,
+    "lotCount": 6
+  },
+  "operations": {
+    "buildCanning": "OK",
+    "processTomato": "OK",
+    "buildWash": "OK",
+    "gradePotato": "OK",
+    "phaseCodes": [
+      "OK",
+      "OK",
+      "OK",
+      "PHASE_NOT_ALLOWED"
+    ],
+    "endDay": {
+      "code": "OK",
+      "data": {
+        "phase": "morning",
+        "day": 2
+      }
+    },
+    "afterOneDay": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "cashCents": 5390244,
+      "lotCount": 6,
+      "zeroQuantityLots": 0,
+      "canningLotStillPresent": true,
+      "gradedPotatoStillPresent": true,
+      "ledgerBalanced": true,
+      "ledgerError": null
+    }
+  },
+  "settlement": {
+    "sellCanning": {
+      "code": "OK",
+      "data": {
+        "product": "processed_canning",
+        "lotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+        "quantity": 90,
+        "priceCentsPerKg": 1200,
+        "revenueCents": 108000,
+        "ignoredArgs": []
+      }
+    },
+    "sellGraded": {
+      "code": "OK",
+      "data": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "A",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 463,
+        "marketQuoteUnit": "kg",
+        "effectivePriceCentsPerUnit": 236,
+        "grade": "A",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 97,
+        "paidQuantity": 97,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 22892,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "not_applicable",
+        "revenueCents": 22892,
+        "frictionCents": 57,
+        "netRevenueCents": 22835,
+        "deliveryEnforcementEnabled": false
+      }
+    },
+    "final": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "evening",
+        "ticks": 6
+      },
+      "cashCents": 5521079,
+      "lotCount": 4,
+      "zeroQuantityLots": 0,
+      "canningLotAfter": false,
+      "gradedPotatoAfter": false,
+      "ledgerBalanced": true,
+      "ledgerError": null
+    }
+  },
+  "committedSeed1ReferenceYear": {
+    "seed": "1",
+    "outcome": "completed",
+    "openingNavCents": 35110638,
+    "terminalNavCents": 12064668,
+    "profitCents": -23045970,
+    "profitable": false,
+    "harvestedCropLots": 0,
+    "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+  },
+  "limitation": "A full 365-day live dispatcher year is not replayed here (approx. 10s+ per simulated day). The committed docs/reference/scripted-year-baseline.json seed-1 attempt is cited instead; it reports 0 harvestedCropLots."
+}

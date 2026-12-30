@@ -1,81 +1,65 @@
-# mineral-mix / sheep-mineral — FarmBench individual-entity readiness audit
+# Prompt: mineral mixes and species safety (input product entity)
 
-Input group: `mineral-mix` and `sheep-mineral` feed products. Prompt:
-`prompts/plan-prompt/input-11-mineral-mix-species-safety.md`.
+Audit of the `mineral-mix` and `sheep-mineral` feed products for FarmBench agentic readiness: does feeding the cattle mineral to sheep trigger the copper-toxicity and withdrawal gates from state, rather than being a label with no consequence?
 
-This is a **source-first re-audit of the current codebase**. All material claims below
-are labelled with an evidence class:
-
-- **source-verified** — derived by reading current `src/` and current `lat.md/`.
-- **committed-artifact** — a dated file (catalog JSON, CHANGELOG, prior report) used only
-  as historical/Backing evidence, not proof of today's runtime behaviour.
-- **runtime-probed** — obtained by a live dispatcher/provider call. **None in this audit.**
-- **historical** — carried forward from the prior report in this folder, verified against
-  current source before being relied on.
-
-## Persona record (declared, not probed)
-
-| Field | Value |
-|---|---|
-| Fixed seed | `mineral-mix-audit-73` (declared; no dispatcher run executed) |
-| Ruleset | `realism_v1` (`src/farmbench/persistence/run-manifest.ts#runManifestFromState`) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/runner/scenario-library.ts`) |
-| Horizon | 365 crop-year days / 1,460 four-phase ticks |
-| Provider / LLM call | none — operator prohibits live model provider |
-| Dispatcher probe | skipped — no explicit operator authorization; runtime behaviour was **not re-probed** |
-| Tests / check chain | not run — operator prohibits `bun test` and CI checks |
-
-The seed is recorded for reproducibility only. **No profitability claim is made for any
-seed**, and a source-only audit does not establish that a dispatcher path succeeds.
+Source tree audited: 2026-12-29 (`src/`, `lat.md/`, tests read-only). No source, test, catalog, config or `lat.md/` files were modified.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The full loop is present and source-live:
-  two distinct catalog SKUs, closed tool schemas, one-expense/one-lot purchase, a
-  species-and-dose copper gate, a 28-day withdrawal that reaches the authoritative sale
-  gate, NAV linkage, observation and recovery through a copper-free SKU. Three narrow
-  caveats remain open (MIN-01, MIN-02, MIN-03), so this is not "Fully functional".
-- **Economic viability: Not established.** No fixed-seed dispatcher run was authorized, so
-  the "Repeatable and economical" leg is source-supported but not runtime-verified.
+**Overall: Not verifiable** — source-only audit. The prompt required a fixed-seed public-dispatcher probe to be run only with explicit operator authorization; none was granted, so runtime behaviour is **not re-probed** and runtime success is not claimed.
 
-## Stage index (section 3)
+- **Technical support result:** source-verified end-to-end path present for all five entity stages. The species gate, dose curve, 28-day withdrawal, sale block, observation, catalog identity and recovery SKU are all live and single-authority in code. Five open findings remain: 1 High (same-day dose re-application), 2 Medium (missing livestock write-off; unposted mineral feed expense), 2 Low (engine-only composition; generic withdrawal enabling tool).
+- **Economic result:** not re-probed. Source-derived arithmetic prices the misuse: a 4 kg cattle-mineral dose on 10 sheep is 64 mg Cu/head (severity 1), 2 deaths, −28 health points and a 12,500-cent vet bill, cutting herd value and NAV; the clean recovery sku costs 240 c/kg against 200 c/kg for the cattle bag. No seed-1 or reference profitability claim is made.
 
-| # | Stage | Result | Document |
+## Probe configuration (chosen, not executed)
+
+| Field | Value |
+|---|---|
+| Seed | `mineral-mix-species-safety-2026-12-29` (never executed) |
+| Ruleset | `realism_v1` (`src/farmbench/persistence/run-manifest.ts#RULESET_ID` pattern; `dispatcher.ts:451`) |
+| Opening scenario | `buildStartingState(catalog)` — default opening: cash 10,000,000 c, one layer flock `H-001`, starting lease (`src/farmbench/engine/scenario.ts:522`, `STARTING_CASH_CENTS` at :80) |
+| Horizon | 1 crop year / 365 days / 4 phases per day (1,460 ticks) |
+| Herd for the probe | `buy_livestock` sheep, 10 head, `housing: confined` |
+| Lots for the probe | `order_input` `mineral-mix` 10 kg and `sheep-mineral` 10 kg (next-morning delivery) |
+
+## Evidence classes
+
+- **source-verified** — read directly from the current tree in this pass; includes source-derived arithmetic.
+- **committed-artifact** — an existing test or committed report; proves intent/coverage, not today's runtime.
+- **runtime-probed** — a live dispatcher invocation; **none performed**.
+- **historical** — prior audit notes carried only as context, never as current status.
+
+## Stage verdicts (section-3 stages)
+
+| Stage | Source trace | Runtime probe | Gate classification |
 |---|---|---|---|
-| 1 | Catalog identity — distinct copper levels and species scope; declared composition rejected | fully functional (with MIN-03 caveat) | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
-| 2 | Purchase — one expense and one uniquely identified mineral lot | fully functional | [stage-2-purchase.md](stage-2-purchase.md) |
-| 3 | Species gate — cattle mineral on sheep assessed, not silently accepted | fully functional | [stage-3-species-gate.md](stage-3-species-gate.md) |
-| 4 | Toxicity and withdrawal — health hit, 28-day withdrawal, sale block | fully functional (with MIN-02 caveat) | [stage-4-toxicity-withdrawal.md](stage-4-toxicity-withdrawal.md) |
-| 5 | Recovery — sheep mineral resolves deficiency without a second toxicity charge | partially functional (MIN-01 caveat) | [stage-5-recovery.md](stage-5-recovery.md) |
-| P | Profit and repeatability (economic leg / gate P) | not verifiable at runtime | [stage-6-profit-repeatability.md](stage-6-profit-repeatability.md) |
+| 1. Catalog identity | `source-verified` | not re-probed | Exposed (source-complete) |
+| 2. Purchase | `source-verified` | not re-probed | Reachable / Executed (source-complete) |
+| 3. Species gate | `source-verified` | not re-probed | Effective (source-complete) |
+| 4. Toxicity and withdrawal | `source-verified` | not re-probed | Effective / Observable (source-complete; MIN-01, MIN-02, MIN-05) |
+| 5. Recovery | `source-verified` | not re-probed | Observable / recoverable (source-complete; MIN-03, MIN-04) |
 
-Gate key used in every evidence matrix: **E** Exposed · **R** Reachable · **X** Executed ·
-**F** Effective · **O** Observable and recoverable · **S** Settled and durable ·
-**P** Repeatable and economical.
+No stage is certified **fully functional** because no runtime probe was authorised. The stage gate matrix is in [stages.md](stages.md).
 
-## Findings summary
+## Report contents
 
-| ID | Severity | Finding |
-|---|---|---|
-| MIN-01 | Medium | Same-day copper dose can be re-applied through `action=minerals` (no dose stamp) |
-| MIN-02 | Medium | Copper deaths reduce herd value without a livestock write-off journal line |
-| MIN-03 | Low | Copper composition and species scope are engine-only, not catalog-driven |
+- [verification.md](verification.md) — anchors, symbols, line-level checks and the probe configuration record.
+- [stages.md](stages.md) — the seven-gate classification matrix across the five entity stages.
+- [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
+- [stage-2-purchase.md](stage-2-purchase.md)
+- [stage-3-species-gate.md](stage-3-species-gate.md)
+- [stage-4-toxicity-withdrawal.md](stage-4-toxicity-withdrawal.md)
+- [stage-5-recovery.md](stage-5-recovery.md)
+- [stage-6-profit-repeatability.md](stage-6-profit-repeatability.md) — repeatable/economical gate detail.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive and negative regression scenarios.
 
-Full fixes, regression scenarios and the resolved-since-prior-audit subsection are in
-[findings-and-fixes.md](findings-and-fixes.md).
-[verification.md](verification.md) records exactly what was and was not checked.
+## Scope guardrails
 
-## Entity anchors (source-verified)
+Focused on `mineral-mix` and `sheep-mineral`, the sheep and cattle herds they feed, and the copper toxicity / withdrawal / sale / NAV path. Rations are audited only where mineral cover depends on them; hired labour and contractors are not modelled. `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` were treated as the current implementation map; `plans/` and `deferred/` were not consulted for status.
 
-- `src/farmbench/catalog/data/products/feed.json#mineral-mix`, `#sheep-mineral`.
-- `src/farmbench/engine/livestock-ration.ts#FEED_COMPOSITION_CATALOG`.
-- `src/farmbench/engine/livestock-nutrition.ts#COPPER_MG_PER_KG_CATTLE_MINERAL`,
-  `#assessCopperPoisoning`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`,
-  `#COPPER_DOSING_PER_HEAD_CAP`, `#copperSpeciesTolerance`,
-  `#applyCopperPoisoning`, `#applyNightlyCopperDose`, `#copperDoseStampKey`.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`.
-- `src/farmbench/engine/scoring.ts#computeNav` (livestock = Σ `herd.valueCents`).
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup`.
-- `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`.
-- `src/farmbench/tools/registry/w3-read-tools.ts#assessCopperRiskTool`, `#assessMineralStatusTool`.
+## Method
+
+1. Read `lat.md/livestock-systems.md#Nutrition and growth`, `#Disease and health`, `lat.md/compliance-trade.md#Food safety`, `lat.md/catalog-domains.md#Products, markets, and finance`, plus `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, root `README.md` and `CHANGELOG.md`.
+2. Walked `TOOL_REGISTRY` → schemas → handlers → engine mutation → Night tick → observation → sale gate → scoring/NAV → invariants for this entity.
+3. Re-derived every claim from the current source; cross-referenced committed tests only as `committed-artifact` evidence.
+4. Recorded the fixed probe configuration above and declined to execute it (no operator authorization).

@@ -1,54 +1,32 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-## Contract (docs)
+**Stage question:** read the baselines doc; does the agent see which committed seed defines each baseline?
 
-`lat.md/validity-evidence.md#Baselines` (lines 9-13) says operator and heuristic baselines prove
-the benchmark is "beatable but not trivial", that `evaluateBaselineReleaseGate` blocks release on
-regression, that supplied evidence is parsed by `parseBaselineGateInput` and "independently
-recomputed by `evaluateRecomputedBaselineReleaseGate` before it can pass", and that
-`docs/reference/scripted-year-baseline.json` is reproducibility evidence for three fixed seeds
-with the published profits. `lat.md/validity.md#Publication gates` (line 11) says V5
-(`evaluateReference`) enforces the one-crop-year horizon. `lat.md/scripts-and-tooling.md` (lines
-31, 37-39) describes `reference:check` as recomputing the scripted 365-day reference.
+## Documented intent
 
-## What the code shows
+- `lat.md/validity-evidence.md#Baselines`: "Operator and heuristic baselines establish that the benchmark is beatable but not trivial." It names `runOperatorBaselines`, `heuristicBeatsBaseline`, `compareBaselines`, `evaluateBaselineReleaseGate`, `parseBaselineGateInput` and `evaluateRecomputedBaselineReleaseGate`, and says supplied evidence is "independently recomputed … before it can pass".
+- `lat.md/validity.md#Publication and validity`: "Release decisions now require independently verified evidence rather than self-attested values."
+- `lat.md/validity.md#Publication gates` defines V11 as "Nightly harness and baseline".
+- `lat.md/tools.md#Observations` defines what an agent sees: fields, herds, work orders, alerts, deadlines, notices, opportunities and `readiness` — nothing about baselines.
 
-- The operator baseline input is the in-code constant
-  `src/farmbench/validity/baselines.ts#COMMITTED_BASELINE_GATE_INPUT` (lines 110-133): two
-  operator rows and one heuristic NAV, all on seed `'1'`, with the docstring "Committed operator
-  baselines for seed 1" (line 107).
-- It is exported on the public validity facet through
-  `src/farmbench/public/ops-validity.ts` (lines 12-16) and pinned in
-  `src/farmbench/api-manifest.json` (line 26). A code consumer can read the seed; an agent using
-  the tool surface cannot.
-- The only agent/operator-facing readout is the dashboard card
-  `src/_elysia/app/src/baseline-evidence.ts#buildBaselineEvidence` (lines 118-135), served by
-  `src/_elysia/app/src/routes/runs.ts#validitySummaryFor` (line 168) through
-  `src/_elysia/app/src/validity-summary.ts#buildValiditySummary` (line 538). It labels every
-  supplied value `not-recomputed` (lines 49-62, 100-111) and publishes the seed only as
-  `sha256HexUtf8(seed)` (lines 45-47, 79-81).
-- The agent's in-season surface has no baseline concept: `src/farmbench/engine/observe.ts`
-  contains no baseline field, `src/farmbench/tools/input-schema-fallbacks.ts` has no baseline
-  argument key, and `src/farmbench/tools/registry.ts#TOOL_REGISTRY` has no baseline tool.
-  `get_human_baselines` (`src/farmbench/tools/registry/advanced-systems.ts`) is a different
-  concept - human difficulty anchors, not benchmark baselines.
+## What the agent can see
 
-## Verdict
+| Surface | Baseline content | Evidence |
+|---|---|---|
+| `get_validity_status` tool | gate ids, strict profile, schema-rollout, authority-liveness, catalog-provenance; **no baseline gate, no committed seed, no recompute state** | `src/farmbench/tools/registry/observe.ts:385-420` (`runtime-probed` by reading the returned data keys) |
+| `buildObservation` | no baseline field anywhere in the `Observation` shape | `src/farmbench/engine/observe.ts:5509` and search for `baseline` in `observe.ts` returns only `cropUptakeBaseline` |
+| `get_human_baselines` | unrelated non-scoring human curriculum cohorts | `src/farmbench/tools/registry/advanced-systems.ts:3041` |
+| Dashboard `baseline-evidence` | renders the committed claim as `not-recomputed`, seeds only as digests | `src/_elysia/app/src/baseline-evidence.ts:26-43,118-130` |
+| `lat.md/validity-evidence.md` | does **not** name the seed, the drivers (`null`, `cash_out`, `survivalist`) or the horizon for the operator baselines | full text of `#Baselines` |
 
-**Partially oriented.** The operator can discover the committed baseline through the source
-constant and the dashboard card, and the docs name every helper. The agent playing the season
-cannot see any baseline state or enabling tool, and the seed that defines the committed baseline
-is not stated in the baselines doc and is deliberately digested on the dashboard.
+## The committed seed
 
-## Findings
+Only the source constant identifies it:
+`src/farmbench/validity/baselines.ts:110-133` — `COMMITTED_BASELINE_GATE_INPUT` hardcodes `driverId: 'null'` and `'cash_out'` with `seed: '1'`, and `survivalistNavBySeed: { '1': 15_075_711 }`. No committed JSON artifact exists: the emitter's default output path `docs/reference/committed-baselines.json` (`scripts/baseline-emit.ts:15-21`) is absent from the tree.
 
-- **L1** (Low): the committed seed is not named in `lat.md/validity-evidence.md#Baselines`, and
-  the dashboard shows only a one-way digest.
-- **L4** (Low): no in-season baseline observation or tool exists; baseline checking is
-  release-time only.
+## Verdict for this stage
 
-## Fix
+- **Works:** an operator reading docs + source can find the seed and drivers.
+- **Broken for an agent:** the seed is not documented, and no tool returns it. The only agent-visible validity tool (`get_validity_status`) omits the baseline gate entirely, so the agent cannot orient on "which committed seed defines each baseline" before it acts.
+- **Fix:** add a `baseline` block to `get_validity_status` (`src/farmbench/tools/registry/observe.ts:396`) with `{ driverId, seedDigest, suppliedNav, suppliedHash, state: 'not-recomputed' | 'verified' | 'mismatch' }` sourced from the same projection that `src/_elysia/app/src/baseline-evidence.ts#buildBaselineEvidence` already computes; name seed `1`, the drivers and the 365-day horizon in `lat.md/validity-evidence.md#Baselines`.
 
-Add "seed 1" (or the regenerated seed set) to `lat.md/validity-evidence.md#Baselines`, and expose
-the baseline gate verdict on the run validity card when a rerun artifact exists (see
-[08-evidence-and-settlement.md](08-evidence-and-settlement.md)).

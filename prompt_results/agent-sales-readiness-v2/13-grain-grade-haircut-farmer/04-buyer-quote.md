@@ -1,98 +1,64 @@
-# Stage 4 — Buyer quote
+# 04 — Buyer quote and `sell_spot`
 
-**Question:** call `sell_spot`; is the engine-derived quote authoritative and is a
-caller-supplied price rejected?
+## What the persona needs
 
-## What the design docs say
+The engine must derive the spot quote from persisted state and grade, and any caller-supplied price or buyer must not be able to move the paid price.
 
-- `lat.md/events-markets.md#Markets and prices` (lines 9–15): `sellSpotLot` settles a
-  caller-supplied price at the authoritative grade-adjusted quote unless the caller marks
-  it engine-derived; sample-grade lots always settle at the engine quote.
-- `lat.md/tool-catalog.md` (lines 80–82): raw crop lots must use crop-sale channels and
-  caller price keys are ignored.
-- `lat.md/tools.md#Dispatcher sessions` (lines 17–23): the dispatcher enforces phase,
-  schema, idempotency and budgets before any handler runs.
+## Docs intent
 
-## What the code shows
+- [[events-markets#Markets and prices]]: `sell_spot` settles the explicitly graded lot by id through `sellSpotLot`; a caller price is ignored unless it is engine-derived.
+- [[events-markets#Markets and prices]]: spot is the bushel-denominated elevator outlet; `sell_spot` is exposed in the markets domain.
 
-- Exposure: `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
-  registers `sell_spot` (order 22, phase `E`), included in
-  `src/farmbench/tools/registry/markets.ts#marketsToolEntries` line 293 and therefore in
-  `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 169). The provider prompt lists it
-  as an evening-only tool (`providers/prompt.ts` line 147) and documents
-  `sell_spot: ['crop','lotId','qty','scheduleHaul']` (line 163).
-- Caller price refusal: `sell_spot` scans `IGNORED_SALE_PRICE_ARGS`
-  (`engine/markets.ts` lines 221–236: `priceCents`, `price`, `priceCentsPerUnit`, …) and
-  returns `INVALID_SALE` / `rejectionCode: 'CALLER_PRICING_IGNORED'` **before** any quote,
-  haul or ledger work (`markets-tool-sell-spot.ts` lines 249–261).
-- Quote derivation: `quote = marketPrice(state.market, marketCropId)` (line 271), then
-  `destQuote = round(quote × destStanding.priceMultiplier)` where
-  `destStanding = getBuyerStanding(state, deliveryDest)` (lines 325, 458–463). The comment
-  at 457–462 says standing is applied once on the destination score.
-- Settlement: `settledLotPriceCents(...)` (line 632) with `basePriceCentsPerUnit:
-  unitPrice`, `marketPriceCentsPerUnit: unitPrice`, the lot's persisted quality inputs
-  (`lotQualityPricingInputs`), and `deliveryMissPenaltyCents`; no `counterpartyScore` is
-  passed, deliberately (comment lines 670–673).
-- Anti-mint: `src/farmbench/engine/markets.ts#sellSpotLot` (line 932) resolves the
-  authoritative quote via `spotQuoteForLot` when no engine reference is supplied and
-  refuses `UNPRICED_CROP` (lines 1023–1031); a caller price never settles unless
-  `priceIsStateDerived` is true (lines 1032–1039). The tool passes `true` because the
-  price came from the canonical lot reader (lines 781–784).
-- Delivery loop: when delivery is enforced and the lot is not at the destination,
-  `sell_spot` either refuses `DELIVERY_REQUIRED` or, with `scheduleHaul:true`, creates a
-  haul booking and returns `DELIVERY_SCHEDULED` without selling
-  (`markets-tool-sell-spot.ts` lines 342–388; `logistics.ts#scheduleHaulBooking` line
-  593, code at line 771). The agent sells on a later evening after the haul completes.
-- Ledger: `sellSpotLot` posts `cash` (or `receivables`) debit, `storage` debit for drying,
-  `crop_sales` credit (lines 1055–1093) and consumes the named lot (line 1053).
+## Source trace
 
-- Provider schema surface: `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`
-  (line 1401) merges the recorded handler keys with `#COMMON_TOOL_ARG_KEYS` and filters
-  `#REJECTED_PRICE_ARG_KEYS` (line 752, built from `IGNORED_SALE_PRICE_ARGS` at line 7)
-  except for `#PRICE_ARGS_USED_BY_TOOL` (line 783, which does not list `sell_spot`). So a
-  schema-driven provider cannot even express a price argument for `sell_spot`.
+- Tool: `sellSpotToolEntries` in [markets-tool-sell-spot.ts](/workspace/farmer-bench/src/farmbench/tools/registry/markets-tool-sell-spot.ts) (phase `E`, name `sell_spot`), reachable through the dispatcher.
+- Price path: `marketPrice` → `settledLotPriceCents` ([markets-tool-sell-spot.ts:632](/workspace/farmer-bench/src/farmbench/tools/registry/markets-tool-sell-spot.ts:632)) → `sellSpotLot` with `priceIsStateDerived=true`.
+- `IGNORED_SALE_PRICE_ARGS` rejects caller pricing; `CALLER_SPOT_OVERRIDE_ARGS` (`destination`, `dest`, `venue`, `buyer`, `deliveryDay`, `deliveryYearIndex`) are echoed in `ignoredArgs`.
+- The separate read-only preview `getElevatorMatrix` in [logistics.ts:849](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:849) builds its quote from `marketPrice` + `destinationRealizedPriceCents` and never calls `settledLotPriceCents`/`spotQuoteForLot`.
+
+## Fixed-seed runtime evidence (`--seed 1`)
+
+Probe `bun /tmp/grade-probe.ts quote` (all calls at the evening phase, 1,000 bu corn):
+
+| Lot grade | Quote / effective price | Revenue | Cash delta (after friction) |
+|---|---:|---:|---:|
+| US No. 1 | 460c | 460,000 | 458,850 |
+| US No. 2 | 451c | 451,000 | 449,872 |
+| sample | 391c | 391,000 | 390,022 |
+| high moisture | 405c | 376,331 (966.25 paid bu, 15,000c drying) | 375,382 |
+
+- Caller price `{"priceCentsPerUnit": 99_999, "marketPriceCentsPerUnit": 99_999}` → `VALIDATION_ERROR` (schema rejects additional properties). No cash movement.
+- Caller buyer override `{"buyer":"someone","destination":"someone","deliveryDay":1}` → `OK` but the quote stayed at the engine 451c and the three fields were echoed in `ignoredArgs`.
+- `manage_markets {"action":"bid","lotId":...}` returned the authoritative US No. 2 quote 451c, `bidCents 459`, `spreadCentsPerUnit 8`, `enablingTool: "sell_spot"`.
+
+### Buyer comparison defect
+
+Probe `bun /tmp/grade-probe.ts matrix-settle` on a US No. 2 corn lot (1,000 bu):
+
+- `get_elevator_matrix` advertised `marketQuoteCentsPerBu: 460`, `realizedPriceCentsPerBu: 469`, `settlementCents: 469000`, `ticketLines: [{label:"gross", amountCents:469000}]`.
+- `settle_elevator` for the same lot and the matrix's own `dest:"coop_contract"` settled `rawQuoteCentsPerBu: 469`, `grade: "US No. 2"`, `gradeDiscountCents: 9380`, `priceCentsPerUnit: 460`, `settlementCents: 460000`, ticket lines `gross 469380`, `grade_discount -9380`.
+- Variance: **+9,000c overstatement** by the matrix; it omitted the entire 2% grade haircut.
 
 ## What works
 
-- `sell_spot` is exposed, phase-gated, schema-validated and reachable through the
-  dispatcher.
-- Caller prices are not merely ignored: the call is refused with a structured code.
-- The price is derived from persisted market state and destination standing; one
-  standing application, not two.
+- `sell_spot` is exposed, phase-gated and dispatcher-reachable.
+- The engine quote is authoritative; caller-supplied prices are rejected or ignored; grade flows into `effectivePriceCentsPerUnit` and cash.
+- `manage_markets action:'bid'` anchors to `spotQuoteForLot` and gives the agent a settleable quote.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for an agent
 
-- **Reported grade is not the pricing grade (Medium, F3).** The tool computes
-  `spotGrade = settlementGradeCapForLot(...)` (line 628) and returns `grade: spotGrade`
-  (line 920). `settlementGradeCapForLot` (`crop-quality.ts` line 2693) does not read
-  bruise, germination, refusal or co-storage, while `settledLotPriceCents` resolves those
-  again (bruise ≥ 25 → sample at `market-sale-paths.ts` lines 516–519). A bruised
-  US No. 1 lot is reported as `US No. 1` while it pays the sample price. `get_spot_quote`
-  returns the resolved grade, so the pre-sale read and the post-sale receipt disagree.
-- **Pre-grade price field (Low, F9).** `priceCentsPerUnit` in the result is the standing-
-  adjusted market quote *before* grade/book adjustment (line 914), while
-  `effectivePriceCentsPerUnit` (line 917) is what paid. An agent that reads the first as
-  the sale price overstates its proceeds.
-- **One sale per call, 10 rounds per phase.** With the haul hand-off, a wet lot needs at
-  least: dry (`manage_storage`), haul (`sell_spot` schedule), then sell (`sell_spot`).
-  That is reachable in a season but tight in one evening; no defect, plan around it.
+1. **`get_elevator_matrix` ignores lot grade (High).** It is the main pre-sale buyer comparison tool, but it advertises the gross quote and a settlement with no grade discount (probe: 469,000 vs 460,000). An agent routing by the matrix will be surprised by the lower settlement.
+2. **The matrix also ignores lot value cap, storage docks and buyer reputation.** `destinationRealizedPriceCents` only adds premium and basis to the market quote.
+3. **The matrix ranks destinations by net revenue that is not grade-adjusted**, so the chosen destination can change once rank is applied.
+4. **Buyer override arguments are accepted and ignored rather than rejected.** This is safe for price integrity but can mislead an agent that thinks `buyer`/`destination` is honoured.
 
-## How to fix
+## Fixes
 
-- Return `grade: settledPricing.grade` and add
-  `gradeAdjustedMarketPriceCents: settledPricing.gradeAdjustedMarketPriceCents`,
-  `settledValueCentsPerUnit`, `pricingSource: settledPricing.source` and
-  `gradeDiscountCents: priceCentsPerUnit − gradeAdjustedMarketPriceCents` to the
-  `sell_spot` result.
-- Rename `priceCentsPerUnit` to `marketQuoteCentsPerUnit` or document it beside
-  `effectivePriceCentsPerUnit`.
+- In [logistics.ts:849](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:849), call `spotQuoteForLot` / `settledLotPriceCents` for the lot and use `gradeAdjustedMarketPriceCents` as the base before applying destination premium/basis; rank with the graded quote.
+- Make `get_elevator_matrix` publish the same `buildSettlementTicket` lines the live settlement will produce (including `grade_discount` and any value-cap effect).
 
-## Evidence
+## Status
 
-Source-verified: `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`,
-`engine/markets.ts#sellSpotLot`, `#spotQuoteForLot`, `#IGNORED_SALE_PRICE_ARGS`,
-`engine/market-sale-paths.ts#settledLotPriceCents`,
-`engine/crop-quality.ts#settlementGradeCapForLot`, `engine/buyer-standing.ts`
-`getBuyerStanding`, `tools/registry/logistics.ts#scheduleHaulBooking`,
-`tools/registry.ts#TOOL_REGISTRY`.
-Docs: `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tools.md`.
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **`sell_spot` is working and safe; the pre-sale buyer matrix overstates graded settlements.**
+

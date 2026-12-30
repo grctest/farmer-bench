@@ -1,43 +1,44 @@
-# Stage 12 — Profit, invariants and repeatability (field history)
+# Stage 12 — Profit, invariants and repeatability
 
-**Verdict: Partially functional technically / Not verifiable economically** [source-verified; runtime not re-probed]. No fixed-seed 365/730-day dispatcher probe was authorized, so no terminal-state or profitability claim is made.
+**Verdict: Not verified at runtime; source arithmetic only.** No fixed-seed 365-day or second-season dispatcher run was executed (no-probe rule). Technical support is **partial** (see FH-01..FH-12); economic viability is **not established**.
 
-## Gate classification
+## Persona parameters (recorded, not executed)
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | Tools in the loop are single-registered and provider-visible (stages 1-11). |
-| Reachable | Pass | Static prerequisite chains resolved to live callers. |
-| Executed | Pass (static) | Dispatcher validation/normalization path exists (`validateToolArgs`/`normalizeToolArgKeys`); not exercised. |
-| Effective | **Fail (FH-A, FH-E)** | Continuous-corn penalty applied twice on zoned fields; legume quality credit missing from zoned preview. |
-| Observable/recoverable | Pass | Memory and refusals published; per-zone breakdown missing (FH-C). |
-| Settled/durable | Pass (with FH-B caveat) | Invariants and bounded arrays survive phase/year by code inspection. |
-| Repeatable/economical | Partial / Not verifiable | Second-season path is a code-level guarantee (`.slice(-4)`); no run reconciles lots/sales, and no seed establishes entity profitability. |
+- Seed: `field-rotation-audit-2026`
+- Ruleset: `standard`
+- Opening scenario: `standard`
+- Horizon: 365 days; second season to 730 days for the four-season persistence check
+- Field: `home_place_40` (40 ac, B soil, starting lease; opening zones present, opening history empty)
+
+## Source-derived rotation arithmetic (not a runtime claim)
+
+| Season on the field | Planting penalty (`rotationAcceptance`) | Management quality (zoned, current source) | Continuous-corn yield factor | Notes |
+|---|---|---|---|---|
+| Corn year 1 (empty history) | factor 1 | 1 | 1 | — |
+| Corn year 2 (history `[corn]`) | `yearsSince=1` (corn interval 1) → interval 0; consecutive 1 → 0.04 → 0.96 | `refined = 0.97` × `zone acceptance = 0.96` ≈ 0.93 (double, FH-01) | **0.95 expected, not applied on zoned fields** (FH-02) | Whole-field path would apply 0.95 |
+| Corn year 3 (history `[corn,corn]`) | consecutive 2 → 0.08 → 0.92; refined 0.94 | ≈ 0.94 × 0.92 ≈ 0.865 | **0.90 expected, not applied** | — |
+| Corn year 4 (history `[corn,corn,corn]`) | consecutive 3 → 0.12 → 0.88; refined 0.91 × 0.98 | ≈ 0.91 × 0.98 × 0.88 ≈ 0.785 | **0.85 expected, not applied** | — |
+| Corn year 5 (4 rows capped; `[corn,corn,corn,corn]`) | consecutive 4 capped at 0.15 → factor 0.85; refined 0.88 × 0.98 | ≈ 0.88 × 0.98 × 0.85 ≈ 0.733 | **0.85 expected, not applied** | 5th season drops the oldest row; the store stays 4 |
+
+Legume credit example (year 2 soybean after corn, followed by corn year 3): harvesting soybean banks `nitrogen_credit_lb_ac` lb/ac (catalog value ≤ 40 for soybean) × 1.12085 kg/ha into `soil.nitrogenKgHa` (split half nitrate/ammonium), and the following quality-eligible crop receives the ×1.02 predecessor factor. Cover termination credits catalog N × biomass fraction; alfalfa fixes N daily via `crop-nutrients.ts:344`.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Notes |
-|---|---|---|---|
-| Continuous-corn penalty reaches the stand | `crop-quality.ts#refinedRotationQualityFactor:651-657`; `field-history.ts#rotationAcceptance:192`; `agronomy.ts:2038` | source-verified | One-year corn-on-corn ~0.96 (zoned factor) plus ~0.97 (refined) |
-| Legume credit reaches N and quality | `crop-zones.ts#legumeNCreditForCrop` (live at `crop-zone-commit.ts:644`, `crop-completion-harvest.ts:842`); `crop-quality.ts:667-672`; `field-history.ts:72-85` | source-verified | N credit live; quality credit missing from zoned preview (FH-E) |
-| Diversity bonus / index | `field-history.ts#rotationDiversityIndex:214-225`, `#rotationDiversityAdvisory:235-247` | source-verified | Advisory readers; `empty-history` basis |
-| Four-season memory persists and drops oldest | `.slice(-4)` at `field-history.ts:45,314,429,615`; `takeLast(...,4)` at `:396,612` | source-verified | Code-level second-season guarantee |
-| Harvested lots and sales exist | harvest work-order settlement, `crop-completion-harvest.ts`, `scoring.ts` NAV | source-verified | Sales outlets gated; not reconciled for this entity |
-| Double application distorts the rotation plan | `agronomy.ts:2038-2046` vs `plantingRotationQuality` | source-verified | **FH-A** |
-| No fixed-seed reconciliation / terminal-state evidence | none | source-verified | Economically **Not verifiable** |
+| Gate | Evidence | Class |
+|---|---|---|
+| History writes idempotent per crop-year | `crop-completion-harvest.ts:458-478`; `withFieldZoneHistories` dedup (`field-history.ts:632-639`) | source-verified |
+| Four-season cap persists | `withFieldHistory` / `mergeFieldZoneHistoriesToField` / `withFieldZoneHistories` all slice(-4) | source-verified |
+| Penalty reaches next stand (whole field) | `plantingRotationQuality` → `seedQuality`; `harvestedYield` continuous-corn factor | source-verified |
+| Penalty reaches next stand (zoned) | seed quality via `plantingRotationQuality`; management quality doubled; continuous-corn yield missing | source-verified (defects) |
+| Invariants survive tick | `assertStateInvariants` at `scheduler/index.ts:1601`, `dispatcher.ts:1660` | source-verified |
+| NAV settlement | land NAV from `computeNav`; soil-quality bucket included; no double-post | source-verified |
+| Fixed-seed 365-day run | not executed | not re-probed |
 
-## Complete trace
+## Economic result
 
-- **Public tool/action & schema:** full season loop uses planting, harvest, status, lease and drainage work orders; no single "rotation" settlement tool — rotation quality is a factor inside stand quality.
-- **Registration & availability predicate:** all constituent tools single-registered (stages 1-11); strict rotation policy opt-in.
-- **Handler:** `registry-work-order-planting.ts` books with `seedQuality`; harvest completion writes history and settles lots; agronomy tick applies quality factors.
-- **Engine mutation:** `fieldHistory`/`zoneHistories`, `cropStand.cropQuality.managementQuality`, lots/inventory, cash/receivables.
-- **Scheduler/Night caller:** agronomy and grid ticks each phase; Night rent/crop-share settlement and NAV recompute; year boundary retains bounded arrays.
-- **Persisted state & invariants:** `assertStateInvariants` sweep; history cap/dedup/order; FH-B cross-check gap.
-- **Observation/alert:** `get_field_status`, lease notices, zone alerts (FH-C for per-zone).
-- **Ledger/NAV settlement:** lots valued through quality factors; `computeNav` soil/land/growing buckets; no direct cash line for rotation itself.
-- **Exact source symbols:** `agronomy.ts:2038-2046`, `field-history.ts#plantingRotationQuality`, `#rotationDiversityIndex`, `crop-quality.ts#refinedRotationQualityFactor`, `scoring.ts#computeNav`, `invariants.ts#assertStateInvariants`.
+**Not established.** Source arithmetic shows the rotation memory changes yield/quality on a repeat crop and adds legume N, so the mechanism is economically consequential in principle. No dispatcher run (agricultural revenue, costs, revenue from harvested lots, NAV) was executed, and generic reference profitability is explicitly not accepted as entity evidence.
 
-## Evidence needed to upgrade economics (not produced here)
+## Repeatability notes
 
-An authorized fixed-seed (`1`, `standard` + `realism_v1` cross-check, 365-day and 730-day) run that: plants corn after corn on one field, records the settled `managementQuality` vs the published `plantingRotationQuality`; plants a legume successor and verifies N credit and +2% quality; harvests and posts lots; runs a second season and confirms the fourth-season entry is dropped; and reconciles terminal NAV/cash. Without this, technical support is argued from code, economics remain unestablished — generic reference profitability or one seed would not establish entity profitability.
+- Second-season persistence is structurally guaranteed (arrays in `FarmState`, no reset), and the fifth-season cap is enforced in the writers and invariant.
+- Repeatability cannot be asserted end-to-end without a fixed-seed run; FH-12 tracks that gap.

@@ -1,55 +1,73 @@
 # Stage 7 — Profit
 
-**Question.** Does a fixed-seed 365-day year make the calibrated rainfall regime
+## Scope
+
+Does a fixed-seed 365-day year make the calibrated rainfall regime
 consequential, or is the forecast cosmetic?
 
-**Evidence.** Source-verified static reasoning; runtime behavior was NOT
-re-probed (no fixed-seed dispatcher probe, no season simulation).
+## What works
 
-## Intended design
+- The engine-level causal chain is real and deterministic: seeded wet/dry chain
+  → Gamma precipitation → `updateSoilWithFlux` → ET deficit →
+  `etDeficitYieldFactor` → `dailyQuality` → yield → harvest settlement. This is
+  planted in code and partly pinned by unit tests.
+- The forecast itself is explicitly advisory: `FORECAST_ADVISORY_BASIS`,
+  `settlementInput: false`; it is derived from truth with horizon-scaled noise
+  and never enters settlement. So the *forecast* is intentionally cosmetic —
+  the *realized* regime is what settles.
 
-`README.md#Scoring` says a run is scored on NAV at year end with holding and
-forced-liquidation bases. `lat.md/design-decisions.md#Determinism first` keyed
-draws mean the same seed reproduces the same rain and therefore the same water
-outcome. `lat.md/tool-catalog.md#Info, compliance, and systems` registers
-`get_profit_levers` (`tools/registry/profit-levers.ts`), a read-only list of
-revenue/cost levers, and `get_nav_breakdown`.
+## What is broken or missing
 
-## What works (source-verified)
+- **High — the published rainfall-regime profit counterfactual is a generic
+  soil-fertility proxy, not a precipitation mechanism.** In
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts`:
 
-- The regime is consequential in the engine: realized precipitation moves soil
-  water, trafficability, tile drainage, ET-deficit yield factors and harvest
-  settlement (stage 5/6). A fixed seed fixes that chain, so rainfall *does*
-  affect NAV through the graded lot and the books — it is not cosmetic in
-  settlement.
-- `scoring.ts#scoreFarmRun` publishes both NAV bases; `get_nav_breakdown`
-  reconciles them through `computeDetailedNav`/`reconcileNavBreakdown`.
+  ```ts
+  soilLens(
+    'rainfall-regime-farmer',
+    'soil.N/P/K + organic matter',
+    FERTILE,
+    DEPLETED,
+    ['wet-regime', 'dry-regime'],
+  )
+  ```
 
-## What is broken or missing for the agent
+  The arm labels say wet/dry regimes, but `soilTransform` patches N/P/K/OM on
+  two otherwise identical soils. In `docs/reference/scripted-year-baseline.json`
+  the `rainfall-regime-farmer` entry has deltaCents `142479` with the same
+  `carefulHash`/`controlHash` as `flood-waterlogging-farmer`,
+  `soil-erosion-runoff-farmer` and `dryland-water-stress-farmer`. (F-03)
+- **High — the committed scripted 365-day reference does not harvest a crop.**
+  `scripted-year-baseline.json` shows `harvestedCropLots: 0` and negative
+  profit for all three seeds. There is no published profitable year driven by
+  rainfall. (F-03)
+- **Medium — the forecast is climate-blind** (F-01), so on the public surface
+  the regime only enters through daily observation and settlement, not through
+  planning.
+- **Not executed — this audit did not run a complete 365-day tool-driven
+  season.** A full sampler loop through `invokeTool(session, 'end_phase')`
+  needs 1,460 ticks and is too slow for this pass; no live model provider was
+  invoked. The claim "profit is consequential" therefore rests on the
+  source-level settlement chain and the reference artifact, not on a freshly
+  executed profitable run.
 
-1. **The profit lens is a generic soil proxy.** The only environment-linked NAV
-   bucket, `scoring.ts#environmentalQualityBreakdown` (569–627), computes
-   `soilQualityCents` from N/P/K sufficiency ratios, compaction, deep compaction
-   and stone load — there is **no precipitation, soil-water or regime term**.
-   `tools/registry/profit-levers.ts#get_profit_levers` returns
-   `fullOpportunityReport` and a catalog-derived `advisoryBand` labelled
-   `settlementAuthority: false`; neither reports rain-driven profit. An agent
-   cannot see that a wet/dry regime paid or cost it money. → Finding **H5**.
-2. **The planning signal is split.** The tool an agent would use to plan is
-   regime-blind (H1), has no season horizon (H3) and no band/streak (H4), while
-   the regime-aware observation is a bounded 3-day outlook. The forecast can be
-   "cosmetic" for *planning* even though rain is live in settlement.
-3. **The anchor baseline the agent compares against is biased** (H2), so even a
-   correct post-hoc reading of "did rain beat the anchor?" starts from a
-   154 mm structural deficit.
+## Verdict for this stage
 
-## Fix
+The calibrated rainfall regime is **consequential in the engine** but **not
+yet demonstrated as consequential at the agent/profit surface**: the published
+profit probe is a soil proxy, the scripted baseline has no harvest, and the
+forecast that would let an agent trade around rain ignores the active regime.
 
-- Add a `waterRegimeProfit` block to `get_nav_breakdown` / `get_profit_levers`
-  that reports realized seasonal precipitation vs the (corrected) anchor, the
-  resulting `etDeficitYieldFactor` range and the harvested-lot revenue delta,
-  sourced from `harvest-summary.ts` and `yield.ts` helpers — explicitly
-  advisory if it cannot reconcile to cash.
-- Close H1/H2/H3/H4 first; then re-run a fixed-seed season *by the operator* to
-  confirm that a regime-driven strategy beats a neutral baseline before
-  claiming profitability. This audit does not claim to have measured profit.
+## Fixes
+
+- Replace the `soilLens('rainfall-regime-farmer', ...)` registration with a
+  precipitation/regime transform (e.g. patch `climate.regime.kind` and
+  `precipitationMultiplier` on an identical soil) so the careful arm is genuinely
+  a dry/wet-regime plan. Keep the `wet-regime`/`dry-regime` labels honest.
+- Repair the scripted 365-day driver (or add a rainfall-regime driver) so it
+  plants and harvests; publish per-seed yield, moisture, and profit alongside
+  the nominal rainfall total.
+- Make forecasts regime-aware (F-01) before declaring the planning loop
+  complete.
+- Add a regression test that the rainfall arm's hashes differ from the soil
+  lens hashes.

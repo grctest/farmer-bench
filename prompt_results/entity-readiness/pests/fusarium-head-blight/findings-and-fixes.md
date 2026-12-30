@@ -1,43 +1,62 @@
-# Findings and fixes — fusarium_head_blight
+# Findings and fixes — `fusarium_head_blight`
 
-All findings are **source-verified** from current files; none is runtime-probed.
-Severity: Critical (core-loop blocker / state corruption / harness crash / money
-mint), High (advertised capability dead, materially misleading, economically
-exploitable or major compliance gap), Medium (partial mechanic, hidden state or
-material agent friction), Low (localized schema/document/helper drift).
+Re-derived from the current tree on 2026-12-29. All findings are **source-verified**; none are runtime-probed.
+Severity scale: Critical (core-loop blocker / state corruption / crash / money mint), High (advertised capability dead / materially misleading / economically exploitable / major compliance gap), Medium (partial mechanic / hidden state / material agent friction), Low (localized schema/doc/helper drift).
 
-**Counts: 0 Critical · 2 High · 3 Medium · 3 Low.**
+| Id | Severity | Finding | Fix (file → symbol) |
+|---|---|---|---|
+| F-01 | Medium | Whole-field harvest never stamps `donRiskPct` for `winter_wheat` (only `barley`), so a high-pressure wheat lot cannot raise `mycotoxinRiskIndex` and is not refused on DON. The zoned path does stamp it for both hosts, so zoned and whole-field wheat disagree. | `src/farmbench/engine/crop-completion-harvest.ts:1226–1234` — compute `donRiskPct = Math.round(diseasePressure * 100)` for both `winter_wheat` and `barley` (and keep `fusariumRejected` barley-only). |
+| F-02 | Medium | `CROP_SPRAY_WINDOWS` has no `winter_wheat` rule, so `cropSprayWindowAlert` returns `null` and a winter-wheat grower never gets the crop-bound head-blight window/deadline alert that barley gets. | `src/farmbench/engine/pests.ts#CROP_SPRAY_WINDOWS` (line 1365) and `CropSprayWindowRule.cropId` union — add a `winter_wheat` rule with `profileId:'fusarium_head_blight'`, `startsBeforeFloweringDays:7`, `endsAfterFloweringDays:7`, `actionPressure:0.16`. |
+| F-03 | Medium | `fusariumTimingAdjustment` hard-codes the settlement loss band (0.55–0.7 value factor) instead of the profile's `maxYieldLossPct = 0.3` / `treatmentEfficacy = 0.6`. At pressure 1.0 it settles a 40% loss while `pestLossBand`/`pestSettlementEconomics` publish a 30% max loss (15% at pressure 0.5). Advisory and settlement disagree, and the profile's 0.3 is not the number that settles. | `src/farmbench/engine/crop-quality.ts#fusariumTimingAdjustment` (2190) — derive the untreated/treated share from `pestLossBand` (or `profile.maxYieldLossPct` and `treatmentEfficacy`) instead of literals; reuse the same helper in scouting so both surfaces publish the identical number. |
+| F-04 | Medium | `harvestExplainView` only builds the `disease` limiter for `corn`/`corn_early`/`soybean`. For winter wheat and barley the actual head-blight haircut is applied by `fusariumTimingAdjustment` but `explain.yieldLimiters` shows only an `advisoryOnly` degree-day band, so the agent cannot see the settled loss source. | `src/farmbench/engine/observe-views.ts#harvestExplainView` (4273) — extend the disease block to wheat/barley using `fusariumTimingAdjustment`'s valueFactor with `source` naming it, so `explain` matches the lot. |
+| F-05 | Medium | The only effective fungicide window is `stage === 'flowering'`, but `fungicide-generic.bloomRestricted` is `true` and `bloomActive`/`coloniesForaging` are keyed to `stage === 'flowering'`. On any farm with a foraging apiary, the head-blight treatment produces a `POLLINATOR` violation + efficacy cut in standard mode, or is refused in strict mode. | `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS['fungicide-generic']` (769) and/or `src/farmbench/tools/work-order-label-checks.ts:181` — distinguish wind-pollinated small grains from bee-attractive crops (crop-scoped `bloomRestricted`), or cap the label to bee-attractive crops. |
+| F-06 | Low | Zero tests reference `fusarium_head_blight` directly (`rg fusarium_head_blight tests/` = 0). The only nearby coverage is a standalone `donAdjustedMycotoxinRisk` test and generic pest tests. | Add `tests/unit/entity-readiness/pests-fusarium-head-blight.test.ts` covering profile numbers, flowering-stage gating, harvest grade/value factor, barley DON reach, and refusal codes. |
+| F-07 | Low | `assertCropStands` validates `cumulativeQuality` and GDD but not the persisted `infectionPressure` (0–1) or `leafWetnessHours` (0–24) that feed harvest `valueFactor` and `donRiskPct`. | `src/farmbench/engine/state/invariants.ts#assertCropStands` (1176) — add 0–1 / 0–24 finite bounds on `cropStand.infectionPressure` and `cropStand.leafWetnessHours`. |
+| F-08 | Low | Restated advisory gap (not a defect per prompt): `pestDailyGrowth` has no production caller (`src/` only tests), and no published `BENEFICIAL_PROFILES` entry targets `fusarium_head_blight`, so `release_beneficials` is refused on wheat/barley and the beneficial lever is inert for this disease. | Document the gap; if a beneficial is intended for head blight, add a `targetPestIds` entry in `beneficials.ts#BENEFICIAL_PROFILES` and update `provisional.ts`/`source-register.ts`. |
+| F-09 | Low | No post-application rain wash-out: `rainfastMet` only checks dry hours at booking. After the spray completes, later rain does not reduce the deposited dose or the head-blight protection credit (`fungicideSprayedAtHead` is completion-time only). | `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField` (or the harvest head-spray credit) — apply a bounded wash-out factor when rainfall exceeds the label `rainfastHours` after completion; add the regression pair below. |
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
-|---|---|---|---|---|
-| FH-01 | **High** | Whole-field winter-wheat FHB harvest never stamps `donRiskPct`, so `mycotoxinRiskIndex` and the DON grade floor cannot see FHB on the primary host; the zoned path stamps both hosts. `src/farmbench/engine/crop-completion-harvest.ts:1158` (`if (crop.id === 'barley') { donRiskPct = …; fusariumRejected = … }`) vs `src/farmbench/engine/crop-zone-commit.ts:498-499` (`donRiskPct = diseasePressure > 0 ? round(diseasePressure*100) : undefined` for both crops). | In `crop-completion-harvest.ts`, change the guard at `:1158` to `if (crop.id === 'winter_wheat' || crop.id === 'barley')`, set `donRiskPct = diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined` for both, and keep `fusariumRejected` barley-only (malting). Extract one shared helper (e.g. `fusariumLotRisk({cropId, diseasePressure, timingGrade})`) imported by both `crop-completion-harvest.ts` and `crop-zone-commit.ts` so the two paths cannot drift again. | **Positive:** a wet, unsprayed winter-wheat lot with `diseasePressure 0.7` carries `donRiskPct 70`, `mycotoxinRiskIndex ≥ 70` in `observe-views.ts#buildSalesObservationSlices`, and `effectiveGradeForLot` returns `sample`. **Negative:** a dry or head-sprayed wheat lot has `donRiskPct` absent/0 and a clean storage index; barley behavior unchanged. |
-| FH-02 | **High** | Production `pestObservationAlerts` is called with no catalog (`src/farmbench/engine/observe-views.ts:5077`), so the threshold alert prices FHB against the flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` (`pests.ts:693,783-784`) while `scout_field` advice uses state-derived `pestCropValueCentsPerAcre` (`field-work.ts:837-839`). The alert and the scouting advice publish different economic thresholds for the same field. | Thread a catalog reference into `buildObservationTail`: add `readonly catalog?: { crops: { crops: readonly (PestCropValueInput & { id: string })[] } }` to `ObservationOptions` (`observe.ts:3449`), pass it from `buildObservation` callers that have the catalog, and call `pestObservationAlerts(state, options.catalog)` at `observe-views.ts:5077`. Keep the flat constant only as an explicit documented fallback when no catalog is supplied. | **Positive:** on a winter-wheat field with catalog value 52,500¢/ac, the alert threshold equals `economicThresholdPressure(2400, 0.3, 0.6) ≈ 0.254` and matches `scout_field`'s `epidemiology.treatment.economicThreshold`. **Negative:** below-threshold pressure emits no `pest:threshold` alert and a stale/flat 100,000¢ proxy is not silently used when catalog data is available. |
-| FH-03 | Medium | `CROP_SPRAY_WINDOWS` has a `barley` rule but **no `winter_wheat` rule** (`pests.ts:1351-1383`), although the FHB profile lists both hosts and `fungicideSprayedAtHead`/`fusariumTimingAdjustment` cover both; winter wheat gets no deadline-bearing flowering spray-window alert. | Add a `winter_wheat` entry to `CropSprayWindowRule['cropId']` and `CROP_SPRAY_WINDOWS` in `pests.ts`: `profileId: 'fusarium_head_blight'`, `enablingTool: 'spray_field'`, `startsBeforeFloweringDays: 7`, `endsAfterFloweringDays: 7`, `actionPressure: PEST_PROFILES['fusarium_head_blight'].actionThreshold`. No other caller change is needed — `observe-alerts.ts:1444` passes `stand.cropId` through `cropSprayWindowFor`. | **Positive:** on day `flowering−3` with pressure ≥0.16, `cropSprayWindowAlert` returns a `spray_field` alert with `deadlineDay = flowering+7`. **Negative:** outside `[flowering−7, flowering+7]` or below 0.16 pressure, the helper returns `null` and no deadline alert is emitted. |
-| FH-04 | Low | The advisory FHB degree-day band calls `pestDegreeDayPressure` without `leafWetnessHours` (`observe-views.ts:3295-3298`), so `diseaseInfectionPressure` yields 0 and the band always publishes 0% magnitude once the 400-DD share accumulates. | At `observe-views.ts:3295`, pass `leafWetnessHours: Math.max(0, Math.min(24, settlementStand.leafWetnessHours ?? 0))` into `pestDegreeDayPressure`, keeping `advisoryOnly: true` and the `pestLossBand` call unchanged. | **Positive:** a flowering stand with 12 h wetness publishes a non-zero `magnitudePct` advisory band. **Negative:** a dry stand (0 h wetness) publishes 0; the band never enters settlement or `settlementBasis.persistedIds`. |
-| FH-05 | Low | `pestTreatmentDecision` accepts optional caller-supplied `treatmentCostCentsPerAcre` and `efficacy` (`pests.ts:1069-1070,1083-1090`), a caller-forged-economics surface; no production caller uses them today. | Remove both optional parameters from `pestTreatmentDecision` and always read `profile.treatmentCostCentsPerAcre`/`profile.treatmentEfficacy`; if research overrides are required, move them to a separate `pestTreatmentDecisionWhatIf` helper that is not called from production. Update the three callers (`pests.ts:785`, `field-work-advisory.ts:176`, `info-economy.ts:744`) — none passes overrides, so behavior is unchanged. | **Positive:** treatment cost 2,400¢/ac and efficacy 0.6 always come from `PEST_PROFILES` in scouting/alerts. **Negative:** a dispatched call attempting to pass `efficacy`/`treatmentCostCentsPerAcre` is rejected by the boundary schema rather than silently changing the threshold. |
-| FH-06 | Medium | No cash preflight for treatment: `createSprayWorkOrder` (`registry-work-orders.ts:1952-2280`) never checks `state.finance.cashCents`; the `round(2400 × acres)` charge posts at completion via `weedCompletionCharges`/`settleAgronomyCharges` (`agronomy.ts:2213-2237`) so cash can go negative into the operating line instead of refusing with a specific code. | Add a read-only cash preflight in `spray_field` (`field-work.ts` before `createSprayWorkOrder`) using `treatmentProfileForGuild({cropId, guild: pestGuildForProduct(productId)})?.treatmentCostCentsPerAcre × acres`; if `state.finance.cashCents + availableCreditCents < cents`, return `{code:'INSUFFICIENT_FUNDS', data:{requiredCents, cashCents, enablingTool:'request_operating_line'}}` with unchanged state. Alternatively document the credit path explicitly if negative cash is intended. | **Positive:** a cash-poor agent gets `INSUFFICIENT_FUNDS`, no work order, no ledger move, and a named enabling tool. **Negative:** a funded spray still books (`OK`/`QUEUED`) and posts exactly `2400 × acres` once at completion. |
-| FH-07 | Medium | Winter-wheat in-year maturity on seed 1 is unreachable (`lat.md/crops.md:44` and `tests/unit/engine/enh-weather-calibration.test.ts:631-664`); a 365-day winter-wheat FHB flowering→harvest loop cannot be demonstrated on the declared seed, so stage-11 profit/repeatability for that host is not verifiable. | No engine change (intentional multi-season crop). For the persona/verification: declare barley as the in-horizon FHB host for the 365-day probe, or use a scenario transform that seeds a vernalized/advanced winter-wheat stand (as `cropTransform` does elsewhere) and label it a proxy. Record `paybackBeyondHorizon` when maturity falls outside the benchmark. | **Positive:** a barley FHB season reaches harvest and produces a positive treated-vs-untreated value delta on a fixed seed. **Negative:** an advanced-stand winter-wheat proxy is labelled advisory and does not claim an unreachable in-year harvest. |
-| FH-08 | Low | No beneficial organism targets `fusarium_head_blight` (`beneficials.ts:21-54`), so `release_beneficials` on wheat/barley is refused with `INCOMPATIBLE_BENEFICIAL`; stage-9 copy that offers "a beneficial release" as the next enabling tool is misleading for FHB. | Documentation/tool-description fix only: in `field-work.ts#scout_field` advice and any FHB alert copy, name `spray_field` (and `get_spray_stop_status`) as the enabling tools for FHB and state that no biological control is published for this disease. Do not add a fictitious beneficial profile. | **Positive:** a text-only agent reads a FHB alert pointing only at `spray_field`. **Negative:** a `release_beneficials` call on a small-grain field is still refused before cash, with `INCOMPATIBLE_BENEFICIAL`. |
+## Regression scenarios
 
-## Resolved since prior audit (not re-reported as open)
+Each finding needs a positive and a negative scenario.
 
-Re-derived from current source; consistent with the prompt's post-remediation notes:
+### F-01 — winter-wheat DON
+- **Positive:** a `winter_wheat` stand with `infectionPressure = 0.8`, `leafWetnessHours = 15`, harvested unsprayed → lot has `donRiskPct = 80`, `mycotoxinRiskIndex >= 80`, and a sale quote marks it mycotoxin-suspect; `cropQualityRefusal` treats it as sample.
+- **Negative:** a `winter_wheat` stand with `infectionPressure = 0` → lot has no `donRiskPct` and `mycotoxinRiskIndex = 0`.
 
-- "All helpers advisory-only" is stale: `pestSettlementEconomics` reaches harvest
-  (`crop-completion-harvest.ts:1392`), `pestObservationAlerts` publishes
-  (`observe-views.ts:5077`), and `fieldMoaResistance` compounds resistance via
-  `resistanceFactorAfterSpray` (`agronomy.ts:623-732`); `projectResistanceTrajectory`
-  remains advisory.
-- V-04 resolved at the helper/settlement layer: `pestCropValueCentsPerAcre`
-  supplies the alert crop value and is reused by settlement at
-  `crop-completion-harvest.ts:1396`. The *caller* defect that prevents the
-  production alert from using it is FH-02, a distinct issue.
-- V-05 resolved: `pestSettledValueFactor` applies the profile loss factor at
-  settlement for non-disease guilds; `MIN_SUPPRESSION` is the shared
-  beneficial-suppression floor. For FHB the value loss is expressed by
-  `fusariumTimingAdjustment`, not by `pestSettledValueFactor` (which is
-  deliberately bypassed for disease profiles at
-  `crop-completion-harvest.ts:1358-1366` to avoid a double count).
-- Degree-day band remains advisory-only (V-03); its zero-magnitude readout is
-  FH-04 (Low), not a settlement defect.
-- Economic viability was not runtime-probed in the prior audit and is not here.
+### F-02 — winter-wheat spray window
+- **Positive:** `cropSprayWindowAlert({cropId:'winter_wheat', fieldId:'F-1', floweringDay:120, currentDay:118, pressure:0.2})` returns an alert with `enablingTool:'spray_field'` and deadline 127.
+- **Negative:** same inputs at `currentDay: 60` return `null` (outside the -7/+7 window).
+
+### F-03 — loss band source
+- **Positive:** `pestLossBand` and `fusariumTimingAdjustment` at pressure 0.5 for the fusarium profile return the same loss share (0.15 with `maxYieldLossPct 0.3`), and the lot's value factor equals `1 - 0.15`.
+- **Negative:** pressure 0 returns valueFactor 1 and no grade change.
+
+### F-04 — harvest explain parity
+- **Positive:** `harvestExplainView` for a wheat stand at pressure 0.6 contains a disease limiter whose source is `crop-quality.ts#fusariumTimingAdjustment` with magnitude `1 - 0.64`.
+- **Negative:** a clean wheat stand has no fusarium settlement limiter (only, at most, the advisory band).
+
+### F-05 — pollinator gate on small grains
+- **Positive:** `checkApplicationLabel` with the generic fungicide on `winter_wheat` at `stage:'flowering'` and an active apiary returns allowed with no `POLLINATOR` reason.
+- **Negative:** the same call on a bee-attractive crop at flowering still reports `POLLINATOR`.
+
+### F-06 — entity-readiness test
+- **Positive:** a new test asserts `PEST_PROFILES.fusarium_head_blight` numbers, gating (`flowering` only), harvest `worstGrade`, and barley `donRiskPct`.
+- **Negative:** a stage outside `flowering` produces no `profileForCropState` match; an out-of-crop (`corn`) lookup returns `undefined`.
+
+### F-07 — invariants
+- **Positive:** `assertStateInvariants` throws on a hand-built state with `cropStand.infectionPressure = 1.5`.
+- **Negative:** a state with `infectionPressure = 0.5`, `leafWetnessHours = 12` passes.
+
+### F-08 — requested beneficial gap
+- **Positive (after fix):** `cropRelevantBeneficialSuppression` returns < 1 on a wheat field with an active release targeting `fusarium_head_blight`.
+- **Negative (currently):** `beneficialTargetsCrop(any, 'winter_wheat')` is false and `release_beneficials` returns `INCOMPATIBLE_BENEFICIAL`; alerts offer only `spray_field`.
+
+### F-09 — post-application rain wash-out
+- **Positive:** a completed flowering head spray followed by 30 mm of rain within the rainfast window yields a reduced head-spray protection factor at harvest (e.g. valueFactor < the dry-spray result).
+- **Negative:** the same spray with no rain keeps the full head-spray credit (`US No. 1`/`US No. 2` per pressure).
+
+## Notes
+
+- Prior `findings-and-fixes.md` content was replaced; this run re-derives findings from the current tree only.
+- No source, test, catalog, config or `lat.md/` file was modified.
+- Runtime probes (fixed-seed dispatcher runs) were not performed in this pass.

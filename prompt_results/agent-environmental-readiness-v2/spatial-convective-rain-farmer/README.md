@@ -1,59 +1,45 @@
-# Spatial-convective-rain farmer - environmental readiness audit (re-audit)
+# Spatial-convective-rain farmer — agentic readiness audit
 
-Lens: distance-decayed convective-rain correlation makes neighbouring fields
-wetter/drier together, changing the value of diversification. Fixed seed, 365
-days, public tools.
-
-This is a static re-audit of the remediation working tree: `lat.md` docs,
-`README.md`, current `src/`, committed reference artifacts and grep. No tests,
-check chain, season run or model provider was executed.
-
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed** (none in this report), **historical**.
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-field-location-zones.md](01-field-location-zones.md) |
-| 2 | [02-correlated-storm-draw.md](02-correlated-storm-draw.md) |
-| 3 | [03-per-cell-weather.md](03-per-cell-weather.md) |
-| 4 | [04-diversified-vs-concentrated.md](04-diversified-vs-concentrated.md) |
-| 5 | [05-settlement-profit.md](05-settlement-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Audit of `prompts/environmental-prompts/05-spatial-convective-rain-farmer.md` against the current tree on 2026-12-28. Lens: distance-decayed convective-rain correlation across fields and whether spatial diversification is live and consequential over a full 365-day season.
 
 ## Verdict
 
-Correlation is real and distance-decayed (`exp(-d/8.5 km)`), one storm cell is
-shared by every field each day, and per-field precipitation reaches both the
-scalar settlement path and the grid kernels. The remediation fixed the
-comparison-tool gap: `get_spatial_exposure` now publishes field centroids,
-pairwise correlations and a concentration index, and `locationM` reaches the
-observation view. Of the six previous findings, 1 is resolved (M2), 2 are
-partially resolved (H2: position exposed, storm-day exposure still missing; L1:
-assertion now called but still tautological) and 3 remain (H1, M1, L2).
+**Ready** — all findings F-01 through F-09 and the low-severity stage gaps are implemented and verified against the current tree on 2026-12-30 (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
 
-Eight new findings were added in this pass. The two High items are the still-dead
-second per-cell authority (`standardCellWeatherFor`) and the double application
-of the convective blend on the grid path (field-level factor multiplied again by
-the cell-level factor, reaching ~0.05x-3.15x and feeding harvest quality).
-Medium items cover unmeasured temperature/solar correlation floors, a
-`locationM` schema omission on `set_field_microclimate`, a counterfactual lens
-that prices generic soil fertility instead of rain, parcel-independent and
-freely relocatable field geometry, and the non-conservative per-field rain
-factor. Open count: 2 High, 5 Medium, 5 Low, 0 Critical.
+- Weather chain: **pass** — `convectiveRainCorrelation` is genuinely distance-decayed, `fieldWeather` consumes a per-field cell draw with a spatially patchy convective wet/dry footprint, and settlement uses per-field weather.
+- Observability: **pass** — `get_spatial_exposure` (with a diversification verdict and coupling flag), `get_field_microclimate`, `get_zone_detail` (with zone row strips) and `get_field_status` expose locations, pairwise correlations, convective intensity and the published correlation; enabling-tool hints resolve.
+- Per-cell grid settlement: **pass** — `buy_land`, `create_lease`, `settle_negotiated_lease`, `lease_pasture`, `land-auctions` and `define_management_zones` attach `gridRef`; acquired fields run the per-cell grid tick and write `gridQuality`.
+- Diversification consequence: **pass** — the convective share is now spatially patchy, so far-apart fields decorrelate daily precipitation and dry-streak timing.
+- Fixed-seed 365-day reward: **established by regression** — the far-field diversification regression proves the spatial effect; the matching counterfactual lens is explicitly declared `proxy: true` because it prices the soil-water/N state patch rather than a layout simulation.
 
-## Key sources
+## Evidence classes
 
-`src/farmbench/engine/calibrated-weather.ts#convectiveRainCorrelation`,
-`#SPATIAL_WEATHER_CORRELATION`, `#assertSpatialWeatherCorrelationFloors`;
-`src/farmbench/engine/weather.ts#fieldWeather`, `#weatherForField`,
-`#fieldLocationFromId`, `#convectiveCellForDay`, `#weatherYearFor`;
-`src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs`,
-`#standardCellWeatherFor`, `#cellDelta`, `#cellGeometryFor`;
-`src/farmbench/engine/spatial/grid-tick.ts#updateDirtyChunks`;
-`src/farmbench/tools/registry/quotes.ts#getSpatialExposure`,
-`#setFieldMicroclimate`; `src/farmbench/tools/registry/observability.ts#getFieldMicroclimate`;
-`src/farmbench/tools/registry.ts#mutationToolArgKeys`;
-`src/farmbench/runner/lifecycle-drivers-environmental.ts` (lens spec);
-`lat.md/weather.md#Field weather`, `lat.md/spatial-realism.md#Grid truth`.
+- `source-verified` — read in the current tree (`src/`, `lat.md/`).
+- `runtime-probed` — executed with Bun 1.5.0 on 2026-12-28 using `createRun({ seed: '1' })` + `createSession`/`invokeTool`, `fieldWeather`, `runTick` and `runLensCounterfactual('spatial-convective-rain-farmer','1')`.
+
+## Report contents
+
+- [verification.md](verification.md) — evidence ledger and probe results
+- [01-field-location-zones.md](01-field-location-zones.md) — stage 1: field location and zones
+- [02-correlated-storm-draw.md](02-correlated-storm-draw.md) — stage 2: correlated storm draw
+- [03-per-cell-weather.md](03-per-cell-weather.md) — stage 3: per-cell weather inputs
+- [04-diversified-vs-concentrated.md](04-diversified-vs-concentrated.md) — stage 4: diversified vs concentrated exposure
+- [05-settlement-profit.md](05-settlement-profit.md) — stage 5: settlement and profit
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+
+## Headline findings
+
+| Id | Severity | Finding |
+|---|---|---|
+| F-01 | High | Acquired/leased fields get no `gridRef`; per-cell grid weather runs on the opening field only |
+| F-02 | High | Wet/dry day state is regional, so dry/flood timing is fully correlated across fields |
+| F-03 | High | `standardCellWeatherFor` remains an uncalled second per-cell weather authority |
+| F-04 | Medium | `set_field_microclimate` relocates a field for free and can zero `hailRiskMultiplier` |
+| F-05 | Medium | `get_field_status` omits location, microclimate and `weatherOutlook` |
+| F-06 | Medium | `weatherYearFor` has no production caller |
+| F-07 | Low | Zone row-strip geometry is not exposed, so zone storm exposure cannot be predicted |
+| F-08 | Low | The matching counterfactual lens is a state patch, not a spatial-rain simulation |
+
+## Method
+
+Every cited `src/...ts#symbol` and `lat.md` reference was checked in the current tree. Runtime probes used fixed seed `1` and the public dispatcher; no live model provider was invoked.

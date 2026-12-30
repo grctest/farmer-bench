@@ -1,85 +1,44 @@
-# Stage 2 · Yield and protein setup
+# 02 — Yield and protein setup
 
-## Scope
+## What the persona needs
 
-Trace `yieldPotential` and nitrogen supply into the season's quality outlook: what the stand can yield, and
-what the agent can know about protein before harvest.
+Before harvest, the agent needs to know that the season's growing quality and the nitrogen program will produce a saleable test weight and protein band, and that those two measurements are actually derived from the stand rather than a constant.
 
-Design references: `lat.md/crops.md#Yield and harvest`, `lat.md/crops.md#Nutrients and fertilizer`,
-`lat.md/nutrient-herd-detail.md#Uptake shapes`, `lat.md/precision-agronomy.md#Soil testing`.
+## Docs intent
 
-## Trace
+- [[crops.md#Yield and harvest]]: `yieldPotential` is the pre-stress ceiling (catalog max yield × soil class × planting fitness × seed quality × population); `biologicalYield` folds the stand's accumulated daily quality product onto it.
+- [[crops.md#Crop quality and rotation memory]]: grain test weight is realized from the crop's published grain-handling band and stand quality.
+- [[nutrient-herd-detail.md#Uptake shapes]]: `applyCropNutrientUptake` draws nitrogen over thermal time; `barleyProteinPctFromNitrogen` is the N→protein response surface.
 
-- `src/farmbench/engine/yield.ts#yieldPotential` (yield.ts:18-26) is
-  `catalogMaxYield × soilClassMultiplier × plantingFitness × seedQuality × populationFactor`. It takes no
-  nitrogen and no quality input by construction.
-- `src/farmbench/engine/yield.ts#biologicalYield` (yield.ts:29-34) folds the stand's accumulated
-  `cumulativeQuality` product onto that ceiling.
-- Whole-field call: `src/farmbench/engine/crop-completion.ts` (crop-completion.ts:1051-1072) →
-  `harvestedYield` at harvest.
-- Zoned call: `src/farmbench/engine/crop-zones.ts#plantZone` (crop-zones.ts:518-529) for the ceiling and
-  `#zoneHarvestYieldPerAcre` (crop-zones.ts:1189-1220) for settlement, which also uses
-  `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)`.
-- Nitrogen supply during growth: `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` draws
-  demand over thermal time and returns a Liebig sufficiency; `#nitrogenFruitSetFactor` only penalises
-  pumpkin/dry bean excess N and corn at VT.
+## Source trace
+
+- `yieldPotential` ([yield.ts:20](/workspace/farmer-bench/src/farmbench/engine/yield.ts:20)) takes **no** quality input; quality enters through `biologicalYield(potential, dailyQualityProduct)` ([yield.ts:32](/workspace/farmer-bench/src/farmbench/engine/yield.ts:32)) at harvest.
+- `grainTestWeightBand(cropId, cumulativeQuality)` ([crop-quality.ts:2936](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2936)) derives `base - 2 + quality*6` from the crop's catalog `test_weight_lb_per_bu` and sets `minTestWeightLbPerBu = base - 2` and `topGradeFloorLbPerBu = min(58, band.max)`.
+- `harvestTestWeightLbPerBu` ([crop-completion.ts:578](/workspace/farmer-bench/src/farmbench/engine/crop-completion.ts:578)) is the harvest consumer of the same band; `crop-completion-harvest.ts:1471` stores it on the lot and feeds `harvestGradeForCrop`.
+- The catalog band for barley is `48–48 lb/bu` ([grain-handling.json](/workspace/farmer-bench/src/farmbench/catalog/data/grain-handling.json)) so `base = 48`, `minTestWeight = 46`, `topFloor = 48`.
+- `grainMoistureBandsForCrop('barley')` returns `gradeCeilingPct 13`, `safeMaxPct 13`, `dryingGatePct 13.5`.
+
+## Fixed-seed runtime evidence (`--seed 1`)
+
+Probe `probe-quality-chain.ts` (pure helpers, no state):
+
+- `grainTestWeightBand('barley', 0.95)` → `{testWeightLbPerBu: 51.7, minTestWeightLbPerBu: 46, topGradeFloorLbPerBu: 48}`.
+- `grainTestWeightBand('barley', 0.15)` → `{testWeightLbPerBu: 46.9, minTestWeightLbPerBu: 46, topGradeFloorLbPerBu: 48}`.
+- `harvestGradeForCrop(barley, moisture 12, testWeight 51.7)` → `US No. 1`; the same at 46.9 → `US No. 2`.
+- So the stand's `cumulativeQuality` does move the realized test weight and flips the grade between US No. 1 and US No. 2.
 
 ## What works
 
-- Quality *does* price yield on both paths: a low `cumulativeQuality` stand yields less, and zoned harvest
-  uses the same `biologicalYield` formula as whole-field harvest. The field explain block
-  (`observe-views.ts#harvestExplainView`) publishes `yieldLimiters` and `qualitySplit` for whole-field stands,
-  and `get_field_status` publishes ET/Ky diagnostics and nutrient-uptake readouts.
-- Nitrogen demand is stage-shaped (`nutrient-demand.ts#cumulativeBetaUptake`) and capped by the actual soil
-  pool, so applying N does not mint uptake.
+- The test-weight band is genuinely derived from the stand's `cumulativeQuality` and is consumed by `harvestGrade` through `harvestGradeForCrop`.
+- Yield and quality are separable: `yieldPotential` is the pre-stress ceiling and `biologicalYield` applies the season's daily-quality product (crops.md documents this exactly).
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-### 2.1 `yieldPotential` is yield-only; nitrogen never enters the ceiling or the protein outlook
+1. **`light test weight` is unreachable from the live ladder (Medium).** `grainTestWeightBand` floors its derived value at `base - 2 = minTestWeightLbPerBu` exactly, while `harvestGrade` only reports `light test weight` when `testWeight < minTestWeight`. Because quality is clamped to `[0, 1]`, `derived >= min` always, so the 8% `light test weight` haircut in `GRADE_DISCOUNTS` is dead for every grain crop (probe: quality 0.15 gives 46.9 vs floor 46). A low-quality barley lot can only fall to US No. 2 (2% haircut). Fix: let the derived band span below the floor (e.g. `base - 3 + quality*6`, or raise the floor) so a light-test-weight lot is actually achievable from state.
+2. **Test weight has no independent score path (Low).** For barley, the realized ladder collapses to US No. 1 vs US No. 2 only; US No. 1 and US No. 2 differ by 2% of the market quote. If the persona's edge is test-weight discrimination, the second tier is narrow but real.
+3. **`yieldPotential` is not quality-calibrated (documented, not a defect).** The prompt asks whether it is "calibrated with quality, not yield alone"; in this codebase yield is calibrated from soil/planting/seed/population and quality is applied at `biologicalYield`. Do not add a second quality multiplier to `yieldPotential` — it would double-count the daily quality product.
 
-The function's inputs are exactly `catalogMaxYield, soilClassMultiplier, plantingFitness, seedQuality,
-populationFactor` (yield.ts:7-13). N affects yield only through the daily-quality product (sufficiency
-during growth), not through this ceiling. That is defensible as a design split, but it means there is no
-engine-side "quality outlook": nothing maps the season's N supply to expected protein before harvest.
+## Status
 
-### 2.2 The protein model is a function of applied N, not of N supply/uptake (medium)
-
-`src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` (crop-nutrients.ts:129-147) is
-`9.5 + (effectiveN − 60) × 0.022`, where `effectiveN = soilNSupplyLbAc + rate × timingUplift`. It never
-reads the stand's realized uptake (`stand.soilNutrientUptakeKgHa`, which `applyCropNutrientUptake` does
-maintain). Two barley stands that received the same N rate but took up very different amounts of N get the
-same protein. The doc itself tags the response surface provisional
-(`nutrientCalibrationHooks`, crop-nutrients.ts:155-185).
-
-### 2.3 The outlook read is whole-field-only (high)
-
-`get_field_status`'s `projectedGrainProteinPct` reads `field.cropStand` (observability.ts:743-754), which is
-absent for every zoned stand. `get_field_harvest_outlook` reads the same field stand (quotes.ts:1111-1154) and
-silently falls back to `cropId 'corn'` and quality `0.7` when it is missing. On the shipped farm the agent
-therefore sees a corn-flavoured outlook for a barley zone crop.
-
-### 2.4 The N guidance tool cannot express the season's N supply (medium; detail in stage 3)
-
-`get_malting_n_guidance` computes a rate band from `soilNSupplyLbAc` and timing, but the provider surface
-rejects both (probe in stage 3). Its answer is always the pre-plant / 20 lb/ac default, which is also the one
-timing that never records a protein program (stage 3).
-
-## Fix
-
-- `crop-nutrients.ts#barleyProteinPctFromNitrogen`: add an optional realized-uptake term and prefer persisted
-  `stand.soilNutrientUptakeKgHa.nitrogenKgHa` over the caller's rate when available.
-- `observability.ts#getFieldStatus`: read zone stands for `projectedGrainProteinPct`, or aggregate
-  acre-weighted and label the basis.
-- `quotes.ts#getFieldHarvestOutlook`: do not fall back to corn/0.7 without a reason field; resolve the zoned
-  stand or return `null` with `enablingTool: get_zone_detail`.
-- `yield.ts#yieldPotential`: if a quality ceiling is wanted, add an explicit optional term rather than
-  overloading `populationFactor`.
-
-## Evidence
-
-- File/symbol: `yield.ts#yieldPotential`, `#biologicalYield`; `crop-zones.ts#zoneHarvestYieldPerAcre`;
-  `crop-nutrients.ts#barleyProteinPctFromNitrogen`, `#nutrientCalibrationHooks`;
-  `observability.ts#getFieldStatus`; `quotes.ts#getFieldHarvestOutlook`.
-- Caller chain: `plant_field` → `registry-work-order-planting.ts#createPlantingWorkOrder` →
-  `crop-zones.ts#plantZone` → `crop-zone-commit.ts#applyZoneDECommit` (harvest) →
-  `crop-zones.ts#harvestZone` → `#zoneHarvestYieldPerAcre`.
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **working for US No. 1 / US No. 2**; the `light test weight` tier is unreachable.

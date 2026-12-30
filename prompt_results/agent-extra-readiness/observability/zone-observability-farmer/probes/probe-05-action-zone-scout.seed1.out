@@ -1,0 +1,69 @@
+{
+  "zoneOnlyCropTruth": {
+    "fieldCropStand": null,
+    "zoneCropStand": "corn",
+    "scoutCode": "NO_CROP",
+    "scoutData": {
+      "fieldId": "F-001",
+      "reason": "nothing to scout on bare ground"
+    }
+  },
+  "fieldWithStand": {
+    "alertBefore": {
+      "id": "ZONE_STRESS_ALERT:F-001:Z-01",
+      "severity": "critical",
+      "enablingTool": "scout_field",
+      "causeChain": [
+        "zone Z-01 stress max=80%",
+        "no zone scout on record; field scouting age applies",
+        "sensor noise preserved; only sensor-covered zones tighten reads"
+      ]
+    },
+    "scoutOk": true,
+    "scoutCode": "OK",
+    "scoutDataKeys": [
+      "advice",
+      "beneficialReleases",
+      "blightPressure",
+      "blightPressureSource",
+      "cropId",
+      "disease",
+      "expectedLossPct",
+      "fieldId",
+      "insects",
+      "irrigation",
+      "manureStorage",
+      "manureStorageEnablingTool",
+      "noiseMultiplier",
+      "outbreakActive",
+      "pestQuality",
+      "recentlyTreated",
+      "resistance",
+      "resistanceLimit",
+      "resistanceVisiblePressure",
+      "sprayLabelPolicy",
+      "stage",
+      "weedLadder",
+      "weedLadderNote",
+      "weedLadderSource",
+      "weeds",
+      "zoneId"
+    ],
+    "zoneAfter": {
+      "pestLevel": 0.78,
+      "diseaseLevel": 0.06,
+      "lastScoutedDay": 1,
+      "lastScoutedYearIndex": 0
+    },
+    "alertAfter": {
+      "id": "ZONE_STRESS_ALERT:F-001:Z-01",
+      "severity": "critical",
+      "causeChain": [
+        "zone Z-01 stress max=78%",
+        "last scouted y0d1",
+        "sensor noise preserved; only sensor-covered zones tighten reads"
+      ]
+    },
+    "stateChanged": true
+  }
+}

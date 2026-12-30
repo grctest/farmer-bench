@@ -1,33 +1,46 @@
-# Stage 2 — Work enabled and compatibility (power, mount, crop scope, options)
+# 2. Work enabled and compatibility (power, mount, crop scope, headers/options)
 
-**Stage verdict: Partially functional.** The sprayer binds only to spray-capable work through the shared capability gate, label/PHI/REI/buffer and hygiene gates are live, and a hired hand without the two spray credentials is refused with an actionable path. The advertised certification gate is bypassed by the default owner operator (SP-HIGH-01).
+## Scope
+
+The sprayer carries `spray` and `transport_machine`. Verify `checkMachineConfigure` binds it only to spray-capable work, the operator certification gates (`sprayer_applicator` + `wps_handler`) bind before a spray runs, a spray pass actually changes crop_protection state, label/PHI/REI and bee-hazard conditions are consumed, and a spray order with no qualified applicator queues with an actionable path.
 
 ## Evidence matrix
 
-| Check | Source symbol | Finding / evidence class |
-|---|---|---|
-| Capabilities | `equipment.json` row: `capabilities:["spray","transport_machine"]`, `mount:self_propelled`, `kind:sprayer` | Confirmed — `source-verified` |
-| Compatibility gate | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (#112): out-of-service, leased-past-term, laid-up, grounded, undelivered, due-service, cold-start, fuel-reserve, then catalog capability checks including `boundEquip?.capabilities.includes(order.operation)` (#577, #1003–1048) — a non-spray-capable tractor is refused while the sprayer binds | Confirmed — `source-verified` |
-| Configuration gate | `engine/machinery.ts#checkMachineConfigure` (#849) validates implement/crop/header fit and returns `IMPLEMENT_INCOMPATIBLE` on mismatch; `tools/registry/machinery-configure.ts#resolveFleetBinding` requires an owned fleet record | Confirmed — `source-verified` |
-| Certification gate (hired hand) | `engine/scheduler/index.ts#operatorQualifiedForOperation` (#275) requires `sprayer_applicator` + `wps_handler` for spray on a hired worker (#367–372); `tools/registry-work-order-activation.ts#activateOperationWorkOrder` returns `NOT_CERTIFIED` / `REGULATORY_BLOCK` (#367–402) | Confirmed — `source-verified` |
-| Certification gate (owner) | `scheduler/index.ts:282-297` returns `true` for `W-owner` on spray without any certification; `registry-work-order-activation.ts:317-318` explicitly says "owner exempt from certs"; `work-order-label-checks.ts:118-121,369-372` sets `applicatorCertified = true` for owner/empty operator | **SP-HIGH-01 (High, open)** — `source-verified` |
-| Queue when no qualified applicator | `createSprayWorkOrder` reserves inventory and returns `QUEUED` with `workOrderStatus:'queued'`, `enablingTool:'order_input'` on shortage (`tools/registry-work-orders.ts#createSprayWorkOrder` #2152–2180); activation `NOT_CERTIFIED` leaves the order unbound | Confirmed — `source-verified` |
-| Label / PHI / REI / bee & wind | `engine/application-constraints.ts#checkApplicationLabel`, `#CROP_PROTECTION_LABELS`, `#pollinatorAllowed` (#446), `#driftOffTarget` (#461); `tools/work-order-label-checks.ts#checkStandardSprayBlocks`/`#checkZoneSprayBlocks` refuse PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED (`LABEL_VIOLATION`); `engine/community.ts#sprayDriftDecision` at `SPRAY_DRIFT_RISK_TOLERANCE` 0.25 delegates to `application-constraints.ts#sprayDriftDecision` (`DRIFT_RISK_TOLERANCE` 0.35 default, tolerance explicitly overridden) | Confirmed — `source-verified` |
-| Hygiene / changeover | `engine/sprayer-hygiene.ts#changeoverReason`, `tools/registry-work-orders.ts:2021-2035` refuses `UNCLEANED_CHANGEOVER` unless override; `engine/crop-operations.ts#applySprayWorkOrder` stamps new residue | Confirmed — `source-verified` |
-| Crop state changes | `crop-operations.ts#applySprayWorkOrderCore` (#863) debits product inventory at the applied rate, posts `crop_protection`/`inventory`, writes stand quality/residue and efficacy stamps | Confirmed — `source-verified` |
+| Trace element | Value (source-verified on 2026-12-29) |
+|---|---|
+| Capability check | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` requires the bound catalog row (mount `self_propelled`) to carry the operation (`spray` / `transport_machine`); otherwise `NO_CAPABLE_EQUIPMENT`. A fleet-wide catalog entry cannot legalise an incapable unit |
+| Configure gate | `src/farmbench/engine/machinery.ts#checkMachineConfigure` — capability (`implementCapabilities.includes(operation)`), `required_power_hp`, header `mount`, loader gate, and switch-trip costing; a self-propelled sprayer needs no attachment (`required_power_hp` null) |
+| Public creation | `spray_field` (field-work registry, order 15) → `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`) |
+| Creation schema | `spray_field` schema/`inputSchema` admits `field_id`, `product_id`, `rate_l_ac`, `growthStageAtApplication`, `nozzleId`, `pressurePsi`, `boomHeightM`, `waterVolumeLPerAc`, `tankMixIds`, `expiredStockOverride`, `uncleanOverride`, ticket fields, `operatorId`, `machineId`; aliases normalised; `used` |
+| Label/PHI/REI/buffer | `sprayLegalContextWithBuffer` (`tools/work-order-planning.ts`) derives harvest day, hours since application, plant-back elapsed days and buffer distance from persisted state; `checkStandardSprayBlocks` / `checkZoneSprayBlocks` (`tools/work-order-label-checks.ts`) refuse `LABEL_VIOLATION` when PHI/REI/plant-back/setback is breached. `applySprayLabelChecks` records non-legal cuts (wind, max rate, pollinator, inversion, rainfast, temperature, annual rate, stage, RUP) as violations |
+| Bee hazard | `pollinatorNoticeActive` is checked; bloom spray without a pollinator notice is flagged (`applySprayLabelChecks`, `bloomSprayHiveRisk`). `pollinatorNoticeActive` and per-field `pollinatorCovered` feed `applySprayWorkOrder` |
+| Applicator certification gate (activation) | `src/farmbench/tools/registry-work-order-activation.ts` requires `sprayer_applicator` and `evaluateWorkSafety({task: 'pesticide_handling'})` (which needs `wps_handler`); failures are `NOT_CERTIFIED` / `REGULATORY_BLOCK`. The scheduler's `qualifiesOperator` (`scheduler/index.ts`) also requires both at dispatch time |
+| No-applicator behaviour | `createSprayWorkOrder` → `maybeActivateCropWorkOrder` → `bindRunnableCropWorkOrder`: if no qualified free operator, the order is `QUEUED` with `enablingTool: 'activate_work_order'` (or `NO_CAPABLE_EQUIPMENT` naming `activate_work_order`), never silently charged |
+| Effect on crop protection | `applySprayWorkOrder` (`src/farmbench/engine/crop-operations.ts`) debits `crop_protection` (inventory drawn by litres), writes `field.cropStand` treatment/pest state, resistance, plant-back/REI stamps and spray residue (`recordSprayResidue`) |
+| Scheduler dispatch | `createSchedulerSystem` (`scheduler/index.ts`) binds only `machineCapabilityVerdict`-clean, qualified orders; `auto-dispatch` respects capacity |
+| Observation | Observation publishes spray work orders, paused-reason alerts, `sprayStop` and field spray legality reads; `get_work_orders` / `get_field_status` expose label context |
+| Persisted state | `workOrders`, `fields[].spray*`, `sprayerHygiene` residue, `cropProtection` ledger account |
+| Invariants | `boundMachine` / machine reference invariants; `assertSprayerHygieneState` validates the residue/contamination caps |
 
-## Complete trace
+## Notes on `transport_machine`
 
-- **Public tool / schema.** `spray_field` (`tools/registry/field-work.ts#fieldWorkToolEntries`, order 15–16.5) and `createOperationWorkOrder` (`registry-work-orders.ts`, operation `spray`) accept `fieldId`, `productId`, `rateLPerAcre`/`rate_l_ac`, `growthStageAtApplication`, `machineId`, `operatorId`, `zoneId`/`zones[]`, strict-ticket and setup keys; fallback schema admits handler keys (`tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`).
-- **Registration / availability.** No `prerequisite` domain on spray entries; available from opening in their phases (`tools/registry.ts#availableToolsForState`). No placeholder/shadow registration (`TOOL_BY_NAME` throws on duplicates).
-- **Handler → engine mutation.** `createSprayWorkOrder` → validation (field/product/rate/stage/hygiene/zone/inventory/label) → `createWorkOrder`/`reserveWorkOrder` → queued proposal; `activateOperationWorkOrder` → `activateWorkOrder` with `machineCapabilityVerdict`; scheduler dispatch → `applySprayWorkOrder` completion.
-- **Scheduler / Night caller.** `scheduler/index.ts#createSchedulerSystem` binds a qualified operator and capable machine; `runScheduler` posts fuel/wear and gates completion; Night `machinery-system.ts#applyCalibrationConsequences` stamps over-application/overlap efficacy.
-- **Persisted state / invariants.** `state.workOrders[]` (status, machineId/operatorId, effectData with product/rate/stamps, zone progress); `state.fields[].cropStand` quality and resistance stamps; `state.inventory[]` lot quantities; `state.extendedSystems.sprayerHygiene`; `state/invariants.ts#assertFieldChemicalState` bounds spray resistance/carryover and `assertStateInvariants` requires a bound machine+operator for active orders (#956).
-- **Observation / alert.** `engine/observe.ts#buildObservation` surfaces proposed/paused work-order alerts with enabling tools; `NOT_CERTIFIED`, `LABEL_VIOLATION`, `UNCLEANED_CHANGEOVER`, `WORK_WINDOW_CLOSED` are registered codes (`tools/tool-codes.ts`).
-- **Ledger / NAV settlement.** `applySprayWorkOrderCore` posts `crop_protection`/`inventory` at applied rate; Night waste posting for overdue calibration is stage 4.
-- **Exact source symbols.** `machine-capability.ts#machineCapabilityVerdict`; `scheduler/index.ts#operatorQualifiedForOperation`, `#SPRAY_REQUIRED_CERTIFICATION`, `#WPS_REQUIRED_CERTIFICATION`; `registry-work-order-activation.ts#activateOperationWorkOrder`; `registry-work-orders.ts#createSprayWorkOrder`; `application-constraints.ts#checkApplicationLabel`, `#pollinatorAllowed`, `#sprayDriftDecision`.
+`EQUIPMENT_OPERATIONS` and `WORK_ORDER_OPERATIONS` include `transport_machine`, and `machineCapabilityVerdict` plus `isTruckOperation` accept it; however no provider-visible tool creates a `transport_machine` work order (see [findings-and-fixes.md](findings-and-fixes.md)). The machine's capability is therefore engine-reachable but not publicly creatable.
 
-## Findings and resolution notes
+## Gate verdicts
 
-- **SP-HIGH-01 (High, open)** — the exact gate the prompt demands ("a spray work order requires sprayer_applicator plus wps_handler before it binds") holds only for hired hands. The default `W-owner` operator binds and runs a spray pass with no credentials at three independent points (`scheduler/index.ts:282-297`; `registry-work-order-activation.ts:317-318`; `work-order-label-checks.ts:118-121,369-372`). `source-verified`.
-- Resolved/safe: a spray order with no qualified hired applicator does not apply chemical for free — activation refuses and the order stays queued with an actionable path (`source-verified`). The contractor fallback (`hire_contractor` service `spraying`) applies a real crop effect only with an explicit product/rate and PPE stock (`source-verified`).
+- **Exposed**: yes for `spray_field`; `transport_machine` is catalogue/engine only.
+- **Reachable**: yes — the fleet must own a delivered, serviceable sprayer and a `sprayer_applicator` + `wps_handler` operator.
+- **Executed**: yes — handler → capability/label gates → activation/dispatch → crop state.
+- **Effective**: yes — `crop_protection` ledger line, field treatment state, residue/REI/PHI stamps; label/PHI/REI and bee checks are consumed.
+- **Observable/recoverable**: yes — `QUEUED` with `activate_work_order`, `NOT_CERTIFIED`/`REGULATORY_BLOCK`, `LABEL_VIOLATION`.
+- **Settled/durable**: yes — work-order + field + hygiene state persisted; invariants check machine/hygiene references.
+- **Repeatable/economical**: static only.
+
+## Stage verdict
+
+**Functional (static)**, with the low-severity `transport_machine` exposure gap.
+
+## Findings
+
+- **`transport_machine` capability has no public create tool (Low)**.
+

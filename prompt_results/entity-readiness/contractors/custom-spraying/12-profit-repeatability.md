@@ -1,65 +1,44 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
-
-**Verdict: Not verifiable.** This stage asks for a fixed-seed 365-day reconciliation through quote, booking, penalty or honour, locked cost, the actual spray outcome and NAV, repeated to prove persistence. Without a runtime probe (not authorized) it cannot be established that the season reaches terminal state without harness faults, and the economics are not favorable on inspection. Source-derived reasoning can establish the guard paths and an economic impossibility; it cannot establish a successful terminal run.
+Status: **technical support partial; economic viability not established**. The quote/booking/settlement guard paths exist and the seed-addressed pool makes repeat runs deterministic in source, but the central booked-enablement loop is blocked for a no-rig farm (F0) and no fixed-seed 365-day run was authorised or executed.
 
 ## Evidence matrix
 
-| Check | Evidence | Class | Result |
-|---|---|---|---|
-| Guard: peak starvation | `bookContractor` refuses at/over capacity with `CONTRACTOR_UNAVAILABLE` (`src/farmbench/engine/contractor-capacity.ts:401-435`) | source-verified | Pass |
-| Guard: immediate use | Productless spray refused with `ENABLING_TOOL_REQUIRED` (`hire-contractor.ts:1012-1021`); with a product it is applied (CSP-02) | source-verified | Partial |
-| Guard: PHI/pollinator block | Blocks/records through `checkStandardSprayBlocks` and `applySprayLabelChecks` (`src/farmbench/tools/work-order-label-checks.ts:250-500`) | source-verified | Pass |
-| Guard: 0% capacity | `CONTRACTOR_UNAVAILABLE`; `contractorRate` throws at 0 (`commercial-helpers.ts:20-22`) | source-verified | Pass |
-| Guard: wrong phase | Dispatcher phase gate (`dispatcher.ts:1178-1192`) | source-verified | Pass |
-| Guard: cancellation | 25% + -3 (`coop-system.ts:740-816`); committed tests | source-verified / committed-artifact | Pass |
-| Pool reseeding persists | Seeded draws are pure functions of seed/service/week/year (`contractor-capacity.ts:142-196`), so every read of a week reproduces it; no history is stored | source-verified | Pass by construction |
-| Standing persists | `state.reputation` is hashed state (`reputation.ts:196-249`) | source-verified | Pass |
-| Quote history persists | Quotes are stateless projections; only the current week is derived, no history is persisted | source-verified | Not applicable / partial |
-| Invariants survive a booking | `assertScheduledItems` (`invariants-extra.ts:755-773`); ledger balance; NAV payable (`scoring.ts:1565-1575`) | source-verified | Pass |
-| A full season reaches terminal state without harness faults | Requires a run; none performed | not probed | Not verifiable |
-| Economic viability | See analysis below | source-derived | Not established; value proposition inverted |
+| Field | Evidence | Class |
+|---|---|---|
+| Deterministic pool | `contractorPoolCrewDays` keys `uniform` on seed, `'contractors'`, `yearIndex*365 + weekIndex*7`, and `rngPhaseCoordinate(yearIndex, 'Morning', service, weekIndex.toString())`; identical inputs reproduce identical pools | source-verified |
+| Deterministic share | `contractorBookedShare` uses the same keyed coordinate (index 1) and a Gaussian around `PEAK_WEEK.spraying = 16` with `SEASON_SPREAD_WEEKS = 3` | source-verified |
+| Standing persistence | Score lives in `state.reputation.counterparties.contractor`; a second booking reads the updated score through `contractorContext` | source-verified |
+| Quote persistence | Quote history is derived, not persisted; each read re-derives from seed/state. There is no tradeable history/ledger entry for quotes | source-verified |
+| Guard: peak starvation | `bookContractor` returns `CONTRACTOR_UNAVAILABLE` non-destructively when capacity is short; no cash or capacity is created | source-verified |
+| Guard: immediate use | Productless `hire_contractor service:spraying` returns `ENABLING_TOOL_REQUIRED` naming `spray_field`; no field effect | source-verified |
+| Guard: PHI/pollinator | `spray_field` applies `checkStandardSprayBlocks` and `applySprayLabelChecks`; blocks leave the booking in `scheduled` for retry/cancel | source-verified |
+| Guard: 0% capacity | `contractorRate` throws `CONTRACTOR_UNAVAILABLE` at 0% (guarded in quote surfaces); `bookContractor` refuses | source-verified |
+| Guard: wrong phase | `hire_contractor` is M/A/E; the dispatcher refuses other phases | source-verified |
+| Guard: cancellation | `cancel_contractor_booking` charges 25% and −3 standing; no field effect | source-verified |
+| Guard: bad booking id | `spray_field` does not validate the id; the real booking later forfeits (F4) | source-verified |
+| Booked fulfilment | Requires an owned sprayer/operator; the contractor crew-days are not bound (F0), so the nominal loop cannot reach settlement for a no-rig farm | source-verified |
+| Tick/year boundary | Due comparison uses absolute day `(dueYearIndex ?? clock.yearIndex)*365 + dueDay`; next-year bookings carry `dueYearIndex`; core `scheduled`/`ledger` persist | source-verified |
+| Fixed-seed 365-day run | No runtime probe executed. The proposed probe frame is in the README (`audit-custom-spray-001`, standard defaults, 365 days). Neither a reference profit nor one seed establishes this service's profitability | not re-probed |
 
-## Full trace
+## Trace
 
-- **Public tool/action and schema**: the whole loop `get_machinery_status` / `get_contractor_market` -> `hire_contractor` -> `spray_field` -> `cancel_contractor_booking` / Night settlement.
-- **Registration and availability**: machinery 43/71.9/72/72.5; field_work 15.
-- **Handler**: `hireContractorToolEntry`, `createSprayWorkOrder`, `settleDueContractorBookings`.
-- **Engine mutation**: scheduled booking, field spray state, ledger, reputation.
-- **Scheduler/Night caller**: `runNightDomainPasses` (`labor-system.ts:520-559`); scheduler dispatch.
-- **Persisted state and invariants**: all of the above; one aggregate `FarmState` validated at Night close (`src/farmbench/engine/tick.ts:83-120`, `src/farmbench/engine/facade.ts`).
-- **Observation/alert**: contractor block; notices.
-- **Ledger/NAV settlement**: settlement and NAV payable.
-- **Exact symbols**: `bookContractor`, `settleDueContractorBookings`, `settleBookingForfeiture`, `applySprayWorkOrder`, `scoreFarmRun`.
-- **Evidence class**: source-verified; nothing runtime-probed.
-
-## Economic analysis (source-derived, one fixed-seed paper walk)
-
-Let 100 acres at week 16, pool 40 crew-days, NPC booked share 0.8, standing 50:
-
-- Remaining 20% -> rate = 900 × (1 + 1.5 × 0.8²) = 900 × 1.96 = 1,764 -> ceiled to 1,770¢/acre.
-- Locked cost = 177,000¢ ($1,770). Crew-days = 10.
-- Honour path: pay $1,770, then apply the spray with the farm's own sprayer and operator (fuel, wear, operator hours, product cost on top).
-- No-booking path: the same farm spray without the contractor fee.
-- Cancel-after-spray: pay 25% = $442.50, save $1,327.50.
-- Rigless path: book, queue the spray forever (no machine), forfeit $442.50.
-- Immediate path: contractor sprays; at 20% remaining the same $1,770 is charged and the spray runs, but with the gate bypasses of CSP-02.
-
-So the service as specified is dominated for a farm with a rig by simply spraying, dominated by cancelling for a farm that sprays first, and unusable for a farm without a rig. The only economically sensible use is the immediate path - the one the specification rejects. No seed can establish profitability of a service that takes money without delivering crew-days into the field; I therefore report the economic result as **not established and structurally negative**, not as a measured loss.
-
-## Gate classification
-
-| Gate | Result |
+| Layer | Detail |
 |---|---|
-| Exposed | Pass |
-| Reachable | Pass with a rig; Fail rigless |
-| Executed | Partial |
-| Effective | Partial |
-| Observable/recoverable | Partial |
-| Settled/durable | Pass |
-| Repeatable/economical | Fail / not verifiable - repeatability of the pool is fine; the seasonal loop's economics are inverted and no terminal run was probed |
+| Public tool/action & schema | Full public surface traced in stages 1–11: `hire_contractor`, `cancel_contractor_booking`, `spray_field`, `get_machinery_status`, `get_contractor_market`, `get_shared_market`. |
+| Registration / availability predicate | Phase/state gates enumerated in stage 1/4. |
+| Handler | `hireContractorToolEntry`; `spray_field`; `settleDueContractorBookings`. |
+| Engine mutation | `state.scheduled` (booking), `fields` (spray effect), `ledger`/`finance` (settlement), `reputation` (standing). |
+| Scheduler / Night caller | `createSchedulerSystem` / `runNightDomainPasses` → `settleDueContractorBookings`; deterministic order in `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state & invariants | `assertStateInvariants` every tick (or Night close); `assertScheduledItems` for scheduled rows; `assertNoticeStableIdReemission`; ledger balance. |
+| Observation / alert | `buildObservation` contractor block; `CONTRACTOR_UNAVAILABLE`/`CONTRACTOR_BOOKING_FORFEITED`/`CONTRACTOR_BOOKING_SETTLED` notices; no spraying booking alert (F3). |
+| Ledger / NAV settlement | `scoreFarmRun` computes opening/terminal NAV including cash, liabilities and growing-crop value; `contractor_expense` reduces cash; a pending booking is a liability in `outstandingObligationsCents`. |
+| Exact source symbols | `engine/contractor-capacity.ts` pool/share/quote/book helpers; `engine/coop-system.ts#settleDueContractorBookings`, `#boundSprayApplication`; `engine/crop-operations.ts#applySprayWorkOrder`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`, `#outstandingObligationsCents`; `engine/state/invariants.ts#assertStateInvariants`; `engine/observe.ts#buildObservation`. |
+| Evidence class | source-verified (unless labelled not re-probed) |
 
-## Assessment
+## Repeatability assessment
 
-The deterministic scaffolding repeats correctly: the pool is a pure seeded function, standing persists, and settlement is once-only. What cannot be claimed is a successful 365-day custom-spraying cycle: the booked path never puts contractor crew-days in the field, the immediate path bypasses gates, and the cancel-after-use discount is economically dominant. A runtime probe under an authorized fixed seed is the only way to promote any of this from source-reasoned to observed, and none was run.
+- **Technical loop:** The quote → book → settle path is deterministic and guard paths fail safely in source. However, the actual `spray_field` fulfilment of a booked window requires an owned rig (F0) and a booking reaching due Night without a completed bound application is forfeited immediately (F10). A repeat run with the same seed reproduces the same capacity/price traps; it does not repair the missing enablement binding.
+- **Economic viability:** Not established. The 900¢/acre base and the quadratic rate are published constants, not an observed farm margin; a 365-day run could only be assessed with an authorised fixed-seed dispatcher probe. Without one, this report must not claim profit or loss.
+- **Second cycle:** Source supports a second booking in a later week/year (per-year pool key, next-year booking year index), but the same F0 blocker applies. No evidence was gathered on pool reseeding after a completed season because no run was executed.
+- **Guard failures that fail safely:** peak starvation, wrong phase, below-quote offer, productless immediate use, 0% capacity, and external-labour disabled all return non-destructive codes. The one unsafe guard is the rejected `bookingId` discovery at Night after chemical consumption (F4).

@@ -1,131 +1,265 @@
-# Findings and fixes
+# Findings and fixes — observability-fidelity farmer
 
-Severity-ranked, **source-verified only** (no tests, no dispatcher probe, no live model provider were run, per operator constraint). Every finding cites a file/symbol pair with its live caller chain. Prior-report items are treated as historical leads; see **Resolved since prior audit** at the end.
+Severity-ranked findings for the narrow fidelity lens (fidelity must be view-only,
+observable and correct). Each finding cites a checked-in probe output or a
+source file/symbol with its live caller chain.
 
-Severity key: **HIGH** = the audit lens fails on a live path; **MEDIUM** = a documented guarantee or observable correctness is wrong/limited on a live path; **LOW** = presentation honesty or dead-code hygiene.
-
----
-
-## F1 — HIGH: fidelity is projected into read-tool payloads and the level is disclosed in-band
-
-**Where / live chain**
-- `src/farmbench/runner/dispatcher.ts#invokeTool` lines 1047–1053 → `#observationWithSessionContext` (line 1048).
-- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` lines 63–98:
-  - non-`get_observation` reads → `applyAgentObservability(data, { level: session.observability, seed: session.run.seed, currentDay, currentYearIndex, protectedKeys? })` (lines 72–80);
-  - `get_observation` → `applyObservability(withTranscript, { level, seed })` (lines 91–94).
-- `src/farmbench/runner/observability.ts#applyObservability` lines 185–275 and `#applyAgentObservability` lines 351–375 / `#projectValue` 397–477 add `observability: { level, reportKey?, notes }` into the returned data (lines 202–209, 231–238, 266–274, 462–475). `Observation` declares this field at `src/farmbench/engine/observe.ts` lines 3441–3445.
-- `session.observability` is set in `dispatcher.ts#createSession` lines 502–505 from `options.observability ?? session.run.state.runConfig?.observability ?? 'full'`.
-
-**Observed result:** read payloads differ by level (noisy-scaled field/herd numbers, delayed-filtered notices/events, missing-dropped records) and literally contain `observability.level`. Mutation payloads are untouched (`dispatcher-transcript.ts` lines 69–70).
-
-**Why it matters:** the audit lens states fidelity edits only the prompt view and never tool payloads. It does edit tool payloads on a live dispatcher path. The project's own docs say otherwise (`lat.md/tools.md#Observations` line 7: "read-only results are projected through the session observability level"; `lat.md/providers.md#Fidelity and perturbation` lines 59–64). Canonical state is *not* mutated, so this is a presentation-layer leak, not a settlement leak — but under the stated lens it is the central failed guarantee.
-
-**Fix (exact):**
-1. Reconcile the contract. Option A (recommended for keeping partial observability meaningful): leave the projection but restate the lens/docs as "fidelity edits the agent's view (prompt **and** read payloads), never canonical state" — update this report's verdict accordingly. Option B (literal lens): remove the projection at `dispatcher-transcript.ts` lines 70–97 and rely only on `providers/prompt.ts#buildDayPrompt` line 540, accepting that a model can then read full state via tools.
-2. If keeping projection, stop emitting the raw `level` string to the agent: remove `level` from the `observability` metadata in `observability.ts` lines 202–209/231–238/266–274/471–475, or reinterpret it as an explicitly public "view mode" label with operator sign-off.
+Evidence classes: `runtime-probed (seed 1)` and `source-verified`.
 
 ---
 
-## F2 — MEDIUM: `missing` silently drops critical alerts/deadlines from generic read payloads
+## HIGH — H1. Noisy read-tool projection treats absolute-error metrics as percentages, producing impossible values and cross-tool contradictions
 
-**Where / live chain**
-- `src/farmbench/runner/observability.ts#MISSING_RECORD_KEYS` lines 300–324 includes `alerts`, `deadlines`, `notices`, `events`.
-- `#applyAgentObservability` lines 351–375 → `#projectValue` missing branch lines 397–418 filters ~20% of each such array (`unitDraw(...) >= 0.2`); root metadata lines 461–475 only says "Omitted records are excluded … sibling totals remain as originally reported."
-- Live caller: `dispatcher-transcript.ts#observationWithSessionContext` line 72 for every read tool except `get_observation`.
+**Evidence (runtime-probed, seed 1 + synthetic range probe):**
+`probes/probe-06-noise-magnitudes.seed1.out`,
+`probes/probe-02-tool-payloads.seed1.out`.
 
-**Expected behavior:** the prompt path discloses hidden critical alerts with id, severity, enabling tool and deadline (`providers/prompt.ts` lines 544–561, 937–939). Generic read payloads have no equivalent.
+- `healthPct` is declared with a ±3 **point** band in
+  `transformHerds`, but `applyAgentObservability` calls
+  `scaled(value, ..., 3)`, meaning `value × (1 ± 3)`.
+  Over 2,000 seeds a `healthPct: 100` read ranged from **−199.74 to 399.74**.
+- `soilTemperatureC` is declared as ±1 **°C** in `transformFields`, but the
+  read projection multiplies it by `1 ± 1`: a 20 °C reading ranged from
+  **0.02 to 39.98 °C**.
+- On the real seed-1 farm the same field/herd reports different noisy values
+  through different tools in the same session:
+  `get_observation` field soil water **134.44** vs `get_field_status`
+  **147.75**; `get_observation` herd health **97.9** vs `get_herd_status`
+  **98.82**.
+- Neither path clamps `healthPct` to `0..100`.
 
-**Fix:** in `applyAgentObservability`, add `alerts`/`deadlines` to a protected set (extend the `protectedKeys` mechanism at `observability.ts` lines 358, 409 and pass it from `dispatcher-transcript.ts` line 72), or emit a `droppedCritical` list mirroring `prompt.ts#unobservableCriticalAlerts` in the root `observability` metadata.
+**Root cause (source-verified):**
+- `src/farmbench/runner/observability.ts#transformFields` and
+  `transformHerds` use additive deltas (`noise(..., 3)`, `noise(..., 1)`).
+- `src/farmbench/runner/observability.ts#applyAgentObservability` shares the
+  same `NOISY_NUMERIC_KEYS` table (line 409) but uses
+  `scaled()` inside `projectValue`, interpreting each magnitude as a relative
+  multiplier. `scaled` is `value * (1 + noise)`.
+- The draw keys also differ: `applyObservability` keys by
+  `${level}:${yearIndex}:${runDay}:${seed}:water:${field.id}`, while
+  `applyAgentObservability` (legacy `keyMode`, the only live mode) collapses
+  to the leaf key, so the same field/herd gets a different factor in each
+  surface.
 
----
-
-## F3 — MEDIUM: `noisyScalars` and `keyMode` options have no live caller (dead knobs), and noise policy is inconsistent
-
-**Where / live chain**
-- `src/farmbench/runner/observability.ts#applyAgentObservability` declares `noisyScalars` and `keyMode` (lines 353–359, 371–372); `projectionLeafKey` 391–395; primitive-leaf noise gated on `noisyScalars` at lines 421–433; object-branch noise at lines 444–455 ignores it.
-- Grep of `src/` and `tests/`: **no caller ever passes `noisyScalars` or `keyMode`.** The only production caller is `dispatcher-transcript.ts` lines 72–80, which passes `level`, `seed`, `currentDay`, `currentYearIndex` and (for memory tools) `protectedKeys`.
-
-**Why it matters:** a published option that no caller can set is dead code; the primitive-leaf noise branch is unreachable in production, and changing `noisyScalars` would not change the object branch. The prompt explicitly calls out "a published helper with no caller is a defect to record."
-
-**Fix:** either wire both options from `dispatcher-transcript.ts#observationWithSessionContext` (add `noisyScalars: true` and an explicit `keyMode` per tool policy) and honour `noisyScalars` in the object branch at lines 444–455, or delete the options and the primitive-leaf path (lines 356–357, 371–372, 384–395, 421–433) to keep one noise convention.
-
----
-
-## F4 — MEDIUM: `reportKey` is a brute-forceable commitment, not a seed-hiding one-way function
-
-**Where / live chain**
-- `src/farmbench/runner/observability.ts#observabilityReportKey` lines 277–289 hashes `{ domain: 'farmbench-observability-report-v1', level, seed }` with `canonicalHash`.
-- Live caller: `#applyObservability` line 194 → `providers/prompt.ts#buildDayPrompt` line 540 and `dispatcher-transcript.ts#observationWithSessionContext` line 91; published in the payload `observability.reportKey`.
-- Test `tests/unit/runner/agent-surface.test.ts` lines 209–217 checks only hex shape, literal-substring absence and determinism.
-
-**Why it matters:** the salt is a fixed public constant in source. For a low-entropy seed such as `--seed 1` (the persona's seed), an observer can enumerate candidate seeds offline and confirm the hash. `lat.md/providers.md#Fidelity and perturbation` line 63 calls it a "one-way commitment" that keeps the raw seed out of the agent's view; that holds only against literal string inspection, not enumeration. Contrast `engine/season-seed.ts#commitSeasonSeed`, which the docs describe as salted.
-
-**Fix:** use a per-run random salt published with the key (e.g. `canonicalHash({ domain, level, salt: runId, seed })`), or drop the seed entirely and key on level + public `runId`. Remove the "keeps the raw seed out" claim, or strengthen the test to assert non-invertibility against a small candidate seed set.
-
----
-
-## F5 — LOW: `delayed` keeps the current-day transcript on one path but strips it on the other
-
-**Where / live chain**
-- `observability.ts#applyObservability` delayed branch lines 213–240 clears `notices`, `activity.postings`, `activity.events` and filters alerts, but does not touch `activity.transcript` — and `dispatcher-transcript.ts` lines 83–90 injects the current-day transcript into `activity.transcript` immediately before calling it (for `get_observation` and the prompt).
-- `observability.ts#CURRENT_DAY_KEYS` lines 291–298 includes `transcript` and `activity`; `#applyAgentObservability` strips them via `withoutCurrentDay` at lines 440–442.
-
-**Fix:** in the delayed branch of `applyObservability`, set `activity: { ...observation.activity, postings: [], events: [], ...(observation.activity.transcript ? { transcript: [] } : {}) }`, or document that `get_observation` intentionally keeps today's transcript.
+**Fix:**
+- Replace the `NOISY_NUMERIC_KEYS` reuse in `applyAgentObservability` with
+  metric-aware transforms: additive offsets for `healthPct` (±3 points) and
+  `soilTemperatureC` (±1 °C), relative factors for water/GDD/feed, with a
+  `0..100` clamp on `healthPct`.
+- Key both projections from the same helper (`observationKey` + entity id +
+  metric) so `get_observation`, `get_field_status`, `get_herd_status` and any
+  other read surface publish one consistent noisy value.
+- Add a parity test asserting `get_observation` and single-record reads return
+  the same projected values at every level.
 
 ---
 
-## F6 — LOW: `noisy` herd health is not clamped to 0..100
+## HIGH — H2. `missing` omits fields/herds but leaves dependent views and alerts that still name them
 
-**Where / live chain**
-- `observability.ts#transformHerds` lines 119–149 adds `noise(..., 3)` to `healthPct` and rounds to 0.1 without clamping (lines 129–135); the invariant hub bounds persisted `healthPct` to 0..100 (`lat.md/tools.md#Observations` / state invariants).
-- Live caller: `#applyObservability` line 200 → `prompt.ts` line 540 / `dispatcher-transcript.ts` line 91.
+**Evidence (runtime-probed):**
+`probes/probe-05-alerts-and-dependent-views.seed1.out`.
 
-**Fix:** `healthPct: Math.max(0, Math.min(100, Math.round((herd.healthPct + noise(...)) * 10) / 10))`.
+- With deterministic seed `probe-seed-3` (chosen because its 20% draw omits
+  both `F-001` and `H-001`), the projected view reports
+  `fieldsShown: []` and `herdsShown: []`, yet:
+  - `F-001` is still present in `diversified`, `weather`, `alerts`,
+    `settlementBasis`;
+  - `H-001` is still present in `welfareCertification`,
+    `poultryNextActions`, `speciesChoreView`, `v6`, `alerts`,
+    `settlementBasis`;
+  - alert `reserve:feed:H-001` is still published even though herd `H-001`
+    was omitted.
+- On the default seed 1, `missing` already drops 6 of 18 alerts, including
+  `reserve:feed:H-001`; the omission is drawn per alert id, so an alert about
+  an omitted object can survive while a different alert is dropped.
+
+**Root cause (source-verified):**
+- `src/farmbench/runner/observability.ts#applyObservability` missing branch
+  filters only `fields`, `herds`, `workOrders`, `notices`, `alerts`,
+  `deadlines`, `readiness.herdCare`, `advisoryProjection` and `parlourCrew`.
+  Everything else is inherited untouched from `...observation`.
+- `withoutRecord` filters alerts by the alert record's own id, not by the
+  field/herd ids embedded in the alert id or `data`.
+
+**Fix:**
+- Apply the existing `keptFieldIds` / `keptHerdIds` filters to every
+  dependent view that can mention them (`weather`, `diversified`,
+  `welfareCertification`, `poultryNextActions`, `speciesChoreView`, `v6`,
+  `settlementBasis`) or rebuild those slices from the kept records.
+- Filter alerts that reference omitted ids (e.g. extract `F-###`/`H-###` from
+  `alert.id`/`alert.data` and drop when omitted).
+- Add a regression test using a forced-omission seed asserting no dangling
+  field/herd ids remain anywhere in the serialized view and that no alert
+  references an omitted object.
 
 ---
 
-## F7 — LOW: the fabricated `noisy` alert has no enabling tool
+## HIGH — H3. Fidelity edits every read-tool payload, not only the prompt view; the prompt-view-only guarantee is violated at the tool boundary
 
-**Where / live chain**
-- `observability.ts#ambiguousAlerts` lines 162–177 pushes `{ id: 'observability:ambiguous-alert', kind: 'event', message: 'Conflicting records … re-check before acting.', severity: 'medium' }` with no `enablingTool`.
-- Live caller: `#applyObservability` line 201 → `prompt.ts` line 540 / `dispatcher-transcript.ts` line 91. It bypasses `noticeEnablingTool`, which normalizes all engine alerts (`engine/observe-alerts.ts` lines 4547–4661).
+**Evidence (runtime-probed, seed 1):**
+`probes/probe-02-tool-payloads.seed1.out`,
+`probes/probe-03-round-trip.seed1.out`.
 
-**Fix:** add `enablingTool: 'scout_field'` (or another registered read tool such as `get_observation`) to the fabricated alert, or route it through `noticeEnablingTool`/`resolveEnablingTool` so the hint is registry-validated.
+- All nine read tools probed (`get_observation`, `get_fields`,
+  `get_field_status`, `get_herd_status`, `get_finance`, `get_inventory`,
+  `get_market_prices`, `get_work_orders`, `get_nav_breakdown`) return
+  payloads that differ from `full` at every non-full level, even when the
+  underlying values are unchanged (`get_finance`, `get_nav_breakdown`).
+- Every non-full read payload carries an `observability` object with `level`,
+  `reportKey` and notes. The fidelity level is therefore embedded in the
+  agent-facing tool payload.
+- In contrast, write-tool payloads (`order_input`, `end_phase`, `end_day`)
+  do not carry the block and have identical data hashes across all levels
+  (`probes/probe-03-round-trip.seed1.out`).
+
+**Root cause (source-verified):**
+- `src/farmbench/runner/dispatcher.ts#invokeTool` calls
+  `runner/dispatcher-transcript.ts#observationWithSessionContext` for every
+  call. That function applies `applyAgentObservability` to every read-only
+  tool except `get_observation`, and `applyObservability` to `get_observation`
+  (lines 345 and 364).
+- `lat.md/providers.md#Fidelity and perturbation` documents this read
+  projection, so it is intentional in the current design — but it contradicts
+  the prompt's stated guarantee that fidelity edits *only the prompt view*.
+  The canonical-state half of the guarantee still holds (state hashes are
+  identical).
+
+**Fix (choose one contract explicitly):**
+- **Prompt-view-only:** move fidelity out of `invokeTool` /
+  `observationWithSessionContext`; return canonical read payloads from tools
+  and apply fidelity only in `buildDayPrompt` (or gate the read projection
+  behind a dedicated operator flag).
+- **Fidelity-scoped tool surface:** keep the projection, document it as part
+  of the contract, remove the `observability` metadata from the payload (or
+  make it opt-in), and fix H1/H2 so cross-tool results agree.
+- Whichever contract is chosen, add a test pinning either read-payload parity
+  or the documented projection.
 
 ---
 
-## F8 — LOW: `missing` leaves sibling totals as an inference channel
+## MEDIUM — M1. The observability neutrality check is self-attested and cannot fail
 
-**Where / live chain**
-- `observability.ts#applyObservability` missing branch lines 242–275 recomputes `fieldCount`, `workOrderCount`, `workOrderIds`, `noticeCount` but leaves NAV/finance/other aggregates unchanged; the note at line 468 says "sibling totals remain as originally reported."
-- `#applyAgentObservability` root metadata lines 466–470 carries the same note; live caller `dispatcher-transcript.ts` lines 72, 91.
+**Evidence (source-verified):**
+- `src/farmbench/validity/exploits.ts#observabilityNeutralityCheck` (line
+  1087) computes its result solely from `input.hiddenStateVisible` and
+  `input.stateChangedByObservation` booleans.
+- `runAdvancedSystemsExploitChecks` (line 1106) defaults both to `false`
+  (lines ~1135–1138).
+- `scripts/validity-gates.ts#runSelfCheck` calls
+  `runAdvancedSystemsExploitChecks()` with no observability input (line 379),
+  and `collectDominanceEvidence` likewise supplies only `option`.
+- Therefore `observability-state-neutrality` always passes regardless of
+  whether `applyObservability` mutates state or leaks hidden truth.
 
-**Fix:** recompute dependent totals from the visible subset and mark them partial, or keep the explicit note (already honest) and accept the count-inference channel as a documented limitation of `missing`.
+**Fix:**
+- Replace the boolean input with an executed probe: build a seed state,
+  capture `stateHash`, apply every fidelity level and call representative
+  read tools, then assert the hash is unchanged and compare projected vs raw
+  values to derive `hiddenStateVisible`. Use this in `runSelfCheck` and keep
+  the existing check id.
 
 ---
 
-## F9 — LOW: `runScenario` reports contradictory fidelity fields
+## MEDIUM — M2. Observability does not survive state persistence/reload, and `missing` cannot be represented in `runConfig`
 
-**Where / live chain**
-- `src/farmbench/runner/scenario-library.ts#runScenario` lines 792–806: `observabilityLevel = driver.runConfig?.observabilityLevel ?? scenario.observability ?? 'full'`; `observability = observabilityLevel === 'missing' ? 'full' : observabilityLevel`. Scenario validation allows only `full|noisy|delayed` (lines 665–668), but a driver config can supply `missing`, which `lifecycle-drivers.ts` lines 1142–1150/1186–1197 passes through to `createRun`.
-- Result fields: `observability` and `observabilityLevel` disagree, and both are published in the scenario result.
+**Evidence (runtime-probed, seed 1):**
+`probes/probe-07-fidelity-persistence.seed1.out`.
 
-**Fix:** either honour `missing` end-to-end (remove the `=== 'missing' ? 'full'` downgrade and the three-level restriction), or set `observability` to the effective level and add `observabilityDowngraded: true` when the driver requested an unsupported level. Document the mapping in `providers.md#Fidelity and perturbation`.
+- `applyRunProvenanceToState` with `observabilityLevel: 'noisy'` leaves
+  `state.runConfig.observability` at `full`; the live provenance reads
+  `noisy`, but after `JSON.parse(JSON.stringify(state))` it reads `full`, and
+  a session created from the reloaded state has `observability: 'full'`.
+- `src/farmbench/runner/run-provenance.ts#applyRunProvenanceToState` stores
+  the label in a non-enumerable, hash-exempt seam
+  (`__farmbenchRunProvenance`); `canonicalStringify` and persistence do not
+  serialize it.
+- `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` explicitly
+  tolerates a missing seam, masking the lost label.
+- `src/farmbench/engine/state/invariants-advanced-systems.ts` only allows
+  `full|noisy|delayed` in `runConfig.observability`, while
+  `runner/observability.ts#OBSERVABILITY_LEVELS` publishes four levels and
+  `runProviderDay` accepts all four.
+- `runner/scenario-library.ts#runScenario` maps a `missing` run-config label
+  back to `full`.
+
+**Fix:**
+- Persist the fidelity level in a serialized field (or have every resume path
+  rebuild `session.observability` from the attempt manifest/identity).
+- Add `missing` to the persisted `RunConfigState` invariant if it is a valid
+  state-level level; otherwise document it as session-only and ensure the
+  manifest/resume path round-trips it.
+- Add a persistence round-trip test for all four levels.
 
 ---
 
-## Resolved since prior audit
+## MEDIUM — M3. Published `observabilityReportKey` has no consumer, and two projection options have no live caller
 
-The prior report in this folder was read as a historical lead only. Status against the current checkout:
+**Evidence (source-verified):**
+- `rg observabilityReportKey src/farmbench` returns only
+  `runner/observability.ts` (definition and internal uses at lines 229, 473,
+  637) plus tests. No result record, manifest, leaderboard or scoreboard reads
+  `reportKey`.
+- Results actually group by the plain `observability` label via
+  `runner/results.ts#resultProvenanceIdentityKey` and
+  `runner/rankability.ts#rankabilityConfigurationKey`.
+- `applyAgentObservability` exposes `keyMode: 'unified'` and
+  `noisyScalars` options, but no live caller passes either (the dispatcher
+  uses the defaults).
+- `lat.md/providers.md#Fidelity and perturbation` says `reportKey` lets
+  results group by fidelity.
 
-- **Prior F1 ("`reportKey` is an unsalted hash of the run seed") — partially resolved.** `observability.ts#observabilityReportKey` (lines 277–289) now hashes a fixed domain salt with level and seed; the raw seed is no longer literally concatenated. The brute-force concern survives for guessable seeds and is re-rated **F4 (MEDIUM, nuance changed)**.
-- **Prior F2 (noisy herd health not clamped) — NOT resolved:** re-rated **F6 (LOW)**.
-- **Prior F3 (ambiguous alert names no enabling tool) — NOT resolved:** re-rated **F7 (LOW)**.
-- **Prior F4 (`noisyScalars` gate inconsistency) — NOT resolved and strengthened:** no live caller sets the option, so it is dead code — re-rated **F3 (MEDIUM)**.
-- **Prior F5 (`missing` sibling totals inference) — NOT resolved:** re-rated **F8 (LOW)**.
-- **Prior F6 (delayed view keeps current-day transcript) — NOT resolved:** re-rated **F5 (LOW)**.
-- **New this audit:** F1 (HIGH, read-tool projection — the prior report treated it as "by design", but the audit lens explicitly forbids tool-payload fidelity), F2 (MEDIUM), F9 (LOW).
+**Fix:**
+- Either store/consume `reportKey` in result provenance or stop publishing it
+  to the agent; update the `providers.md` sentence to say results group by
+  `provenance.observability`.
+- Remove the unused `keyMode`/`noisyScalars` options or document that they are
+  test-only.
 
-## Suspected seam verdict
+---
 
-The suspected seam — "fidelity may leak into tool payloads or alerts, so the view-only promise is violated even though the prompt text looks correct" — is **confirmed at the presentation layer**: read-tool payloads are projected and carry `observability.level`, and `noisy` adds a phantom alert. It is **not confirmed** in canonical state or settlement: no engine consumer reads the level, projection runs after the handler commits, and mutation payloads are untouched. Every published fidelity helper named in the docs (`applyObservability`, `applyAgentObservability`, `observabilityReportKey`, `buildObservation`, `fallbackArgKeysFor`, `toolArgSchema`, `noticeEnablingTool`, `visibleProfitOpportunities`, `assertOpportunityRelevanceCoverage`) has a live caller except the two dead options in F3.
+## MEDIUM — M4. The published per-level fidelity knobs (`noisePct`, `delayHours`, `missingRecordPct`, `ambiguousAlertPct`) are never read by the observation transform
+
+**Evidence (source-verified):**
+- `src/farmbench/engine/run-config.ts#resolveRunConfig` reads
+  `observability_levels` from `catalog/data/run-modes/modes.json` and writes
+  `noisePct` (8/5/0), `delayHours` (0/24/0), `missingRecordPct` (5/10/0) and
+  `ambiguousAlertPct` (50/25/0) into `state.runConfig`.
+- Those four fields are only validated by
+  `invariants-advanced-systems.ts`; no observation code reads them.
+- `runner/observability.ts` hardcodes the same magnitudes (8% water, 3% GDD,
+  1 °C, 3 points health, 5% feed, 20% missing, 50% ambiguous), so a catalog
+  edit or a different `noisePct` can never change the view.
+- `missing` is not present in the catalog's three-level
+  `observability_levels` list at all.
+
+**Fix:**
+- Either feed the catalog values into `applyObservability` (with a clear
+  source of truth for each metric's unit) or remove the unused config fields
+  and document the hardcoded constants. In either case, align the level list
+  with `OBSERVABILITY_LEVELS` and add a test proving a config change alters
+  the transform.
+
+---
+
+## LOW — L1. `applyObservability` noisy can produce `healthPct` outside 0..100
+
+`transformHerds` adds ±3 with no clamp; a herd at 98 can read 101. Clamp to
+0..100 (same as the fix for H1).
+
+## LOW — L2. Documentation mixes two fidelity taxonomies
+
+`lat.md/invariants.md` says observability is `full|noisy|delayed`, while
+`lat.md/providers.md#Fidelity and perturbation` calls the four-level set
+authoritative for the observation transform and provider session. Point both
+sections at the split and state which layer owns which set.
+
+## Notes (not defects)
+
+- `createSession` calls `enableMarketRhythm` and therefore changes the state
+  hash from the pre-session baseline (`779448e9…` → `05f4e207…`) identically
+  at all four fidelity levels. This is a session-boot state change, not
+  fidelity-derived; it is recorded so baseline comparisons use the right hash.
+- `buildDayPrompt` records `window.unobservableCriticalAlerts` (id, severity,
+  enabling tool, deadline) for hidden critical alerts. It is in the prompt
+  window evidence, not in the agent-visible prompt string, and is explicitly
+  marked `presentInPrompt: false`; no agent leak observed.

@@ -1,46 +1,56 @@
-# Vole vertebrate-pressure entity readiness — report index
+# Vole vertebrate pressure — FarmBench individual-entity audit
 
-Audit target: the single `vole` vertebrate pressure (Vole, peak day 30, spread 120,
-vulnerability window days 0–365, 0.05 damage/animal-day) as simulated end to end
-through a 365-day season.
+Audit of the single `vole` pressure and its controls for `prompts/plan-prompt/wildlife-04-vole.md`, re-derived from current source on 2026-12-30.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** (source-verified; runtime not re-probed).
 
-- **Technical support:** partially functional. The full seeded-pressure → threshold →
-  live damage → control → observation → settlement loop is present and wired in current
-  source. Two Medium and two Low defects remain; none blocks the core loop.
-- **Economic viability:** **Not verifiable.** No paired careful-vs-control run or
-  dispatcher probe was performed (operator forbids tests and runtime probes), so
-  profitability of vole control is not established. Source-derived arithmetic is
-  provided, but it cannot prove a seeded outcome.
+- **Technical support: Partially functional.** The seeded seasonal pressure, the threshold floor, the opt-in damage seam, the control catalogue/installation, the bounded observation/alert surface and the field invariants all exist and connect end to end in source. Three defects keep the loop from being complete: the economic guard is priced against a season-sum loss the live per-day quality path never approaches (VOLE-01), the public status/observation/install surface leaks hidden seeded pressure and an exact damage factor (VOLE-02), and the spatial-grid pest-quality channel omits wildlife (VOLE-03). Several schema-to-handler and disclosure drifts remain at Low severity.
+- **Economic result: Not viable as currently calibrated.** The threshold/payback guard assumes an 18% preventable loss share (`0.18 × exposureDays` capped) and reports a pressure-independent `9,760¢/acre` net benefit for `rodent_control` at any vole pressure above ~0.03. The live per-day path on corn reaches at most `~0.8%` season yield loss even at maximum pressure all season, and far less in a typical planting window because vole's peak day (30) precedes typical row-crop planting. Source-derived arithmetic, not a live run.
 
-## Analysis frame (source-only, not a runtime probe)
+## Audit inputs (fixed analysis scenario)
 
-| Item | Value |
-| --- | --- |
-| Seed | `farmbench` (the fallback seed used by the three wildlife tools when no session seed is supplied). Arithmetic below is seed-independent because `uniform` returns a value in `[0,1)`. |
-| Ruleset | Standard: no `strict` policy, default `field.wildlife.strictDamageGate` absent, default `CROP_STRESS_WEIGHTS`. |
-| Opening scenario | One planted host field (alfalfa / corn / soybean, e.g. 40 acres), day 1–149 of yearIndex 0, no initial `field.wildlife` seam, adequate cash and owner hours. |
-| Horizon | 365 days, yearIndex 0; a second season (yearIndex 1) is reasoned about statically for repeatability. |
-| Runtime status | **Not re-probed.** Fixed-seed dispatcher probe skipped per operator instruction; no `bun test`, no live model/provider call. |
+Because no operator authorization was given for a live run, all findings below are **source-verified** or **source-derived arithmetic**, not `runtime-probed`.
 
-Prior report in this folder was treated as a **historical lead only**. All current
-findings were re-derived from source. Evidence classes used: **source-verified**,
-**committed-artifact**, **runtime-probed** (none), **historical**.
+| Input | Value |
+|---|---|
+| Seed | `farmbench-vole-audit-2026` (analysis label only; no dispatcher run) |
+| Ruleset | `realism_v1` (the only published ruleset id) |
+| Opening scenario | default `buildStartingState` — `F-001`, 40 acres, two strip zones, 1 m `gridRef` |
+| Horizon | 365 days × four phases per day (morning/afternoon/evening/night) |
+| Runtime probe | not performed (no operator authorization) |
+| Prior reports | none present under `prior/`; `probes/` absent |
 
-## Documents
+## Findings at a glance
 
-| File | Stage / purpose |
-| --- | --- |
-| `stage-01-identity-profile.md` | Identity, profile constants and bounds |
-| `stage-02-seeded-pressure.md` | Seeded seasonal `vole` pressure |
-| `stage-03-threshold-floor.md` | Economic threshold floor |
-| `stage-04-live-damage.md` | Live damage path into crop quality/lot |
-| `stage-05-control-install.md` | `rodent_control` installation and suppression |
-| `stage-06-observation-alerts.md` | Observation, status and alerts |
-| `stage-07-failure-modes.md` | Rejections and recovery |
-| `stage-08-profit-invariants.md` | Profit reconciliation, invariants, repeatability |
-| `findings-and-fixes.md` | Ranked findings, exact fixes, regression scenarios, resolved items |
-| `verification.md` | What was checked, what was not, evidence ledger |
+| ID | Severity | Title | Stage |
+|---|---|---|---|
+| VOLE-01 | High | Threshold/payback prices an 18% loss the live per-day quality path never approaches | 3, 4, 8 |
+| VOLE-02 | High | Public status/observation/install surface leaks hidden seeded pressure and exact damage factor | 4, 6 |
+| VOLE-03 | Medium | Spatial-grid pest-quality channel omits wildlife damage | 4 |
+| VOLE-04 | Low | `enforcePayback` / `advisory_only` admitted in schema but ignored by handler | 5, 7 |
+| VOLE-05 | Low | Install result overwrites the product `controlId` with the `WC-*` record id | 5 |
+| VOLE-06 | Low | Out-of-season all-zero scout charges on an existing seam and points at `plant_field` | 6, 7 |
+| VOLE-07 | Low | Wildlife tools have no required-argument alternatives; status lacks an enabling-tool hint | 5, 6, 7 |
+| VOLE-08 | Low | Installing a control silently activates the hidden damage model; alerts ignore control targeting | 5, 6 |
+
+## Report contents
+
+- [README.md](README.md) — this index
+- [verification.md](verification.md) — method, evidence classes, anchor resolution
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-seeded-pressure.md](stage-02-seeded-pressure.md)
+- [stage-03-threshold-floor.md](stage-03-threshold-floor.md)
+- [stage-04-live-damage.md](stage-04-live-damage.md)
+- [stage-05-control-install.md](stage-05-control-install.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
+
+## Method
+
+- Every cited `src/...ts#symbol` was resolved against the current tree; no runtime dispatcher probe was executed.
+- Evidence classes used: `source-verified` for every structural claim, `source-derived arithmetic` for magnitudes, `committed-artifact` only where an existing test is named (not run).
+- No source, test, catalog, configuration or `lat.md/` file was modified.

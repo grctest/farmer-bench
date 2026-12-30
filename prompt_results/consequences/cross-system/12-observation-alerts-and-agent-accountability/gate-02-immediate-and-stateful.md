@@ -1,36 +1,31 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS**
-
-First damage changes persisted state and the observation reads that same truth rather than a parallel counter.
-
-## Chain under test
-
-One treatment on one herd. The first persisted damage is the bounded treatment record and its withdrawal window; every later read is derived from that record.
+**Verdict: Pass (source-verified).** The first damage mutates persisted state, and the next `buildObservation` reads that same truth.
 
 ## Trace tuple
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | Treatment through `manage_livestock` (action table) and the herd-health programme (`run_herd_diagnostic`); schema keys from `src/farmbench/tools/input-schema-fallbacks.ts` | committed-artifact (`lat.md/livestock-systems.md`); schema assembly source-verified in `tool-validation.ts:21` |
-| Registration/availability predicate | Herd-health tools carry the livestock prerequisite; `run_herd_diagnostic` is registered at `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` | committed-artifact (`lat.md/tool-catalog.md`) |
-| Handler | `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` and the livestock husbandry action table | committed-artifact |
-| Engine mutation | `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` posts a balanced veterinary/cash entry and records the diagnostic; `src/farmbench/engine/livestock-health.ts#recordTreatment` appends the treatment record | committed-artifact (`lat.md/livestock-systems.md#Preventive herd health`); `recordTreatment` source-verified |
-| Scheduler/Night caller | Night livestock tick and herd-health due-task alerts; dispatcher commits returned state invariants-checked | source-verified (commit path); committed-artifact (tick wiring) |
-| Persisted state | `HerdState.treatments[]`, `healthProgramme` seam, and the ledger postings; no shadow counter | source-verified (`livestock-health.ts`); committed-artifact (seam names) |
-| Observation/alert | `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` derives `withdrawal:<id>` from `#herdWithdrawalTicks` over `treatments`; `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` derives `withdrawal.ticksRemaining` from the same helper and adds the blocking clock from `src/farmbench/engine/observe-views.ts#herdWithdrawalClocks` | source-verified (`observe-alerts.ts:3171,4146-4313`) |
-| Recovery action | `get_herd_status`; treatment courses cannot be undone by a caller flag | source-verified (read path); committed-artifact (undo policy) |
-| Buyer/disposal gate | `#saleGateForHerd` inside `herdDecisionProjection` and `#livestockSaleGate` at the outlet both read persisted treatments | source-verified (`observe-alerts.ts:4178`; `livestock-sale-gate.ts:471`) |
-| Ledger/NAV settlement | Veterinary fee posts debit veterinary / credit cash; NAV reads the ledger and herd book value, not the alert | committed-artifact; ledger double-entry source-verified through `lat.md/finance.md` |
-| Exact source symbols | `recordTreatment`, `withdrawalTicksRemaining`, `herdWithdrawalTicks`, `saleGateForHerd`, `herdDecisionProjection` | source-verified |
-| Evidence class | source-verified for the read/derive path; committed-artifact for the Night handler wiring | - |
+| Field | Evidence |
+|---|---|
+| Public tool/action and schema | Any mutating tool (e.g. `harvest_field` → `harvest-gates.ts`; `manage_livestock` → livestock handlers). Schemas from `validateToolArgs`/`exportToolSchemas` |
+| Registration/availability predicate | `availableToolsForState`; dispatcher re-checks phase, prerequisite, bankruptcy and `availableToolsForSession` |
+| Handler | `tools/registry/field-work.ts#fieldWorkToolEntries`, `tools/livestock/registry-livestock.ts#manageLivestock` |
+| Engine mutation | Handler returns new `FarmState`; `dispatcher.ts#invokeToolCore` commits `session.run = nextRun` after `assertStateInvariants` and `assertNoCatalogReferences` |
+| Scheduler/Night caller | Tick progression in `engine/tick.ts`; observation reads post-tick state |
+| Persisted state | Same state object the observation reads: grades, health, inventory, cash, ledger |
+| Observation/alert | `buildObservation` derives alerts from the state (`domainObservationAlerts`, `fieldDecisionProjection`, `herdDecisionProjection`, `buildObservationTail`) |
+| Recovery action | `enablingTool` validated at alert construction (`finalizeAlert`, `domainAlert`) |
+| Buyer/disposal gate | Reads persisted grade/lot/withdrawal state (e.g. `harvest-gates.ts`, `livestock-sale-gate.ts`) |
+| Ledger/NAV settlement | `postLedgerEntry` inside handlers; `computeNav` from persisted state |
+| Exact source symbol | `dispatcher.ts#invokeToolCore`, `observe.ts#buildObservation`, `observe-alerts.ts#domainObservationAlerts` |
+| Evidence class | source-verified |
 
-## Proof
+## Supporting checks
 
-- `withdrawalTicksRemaining` is a pure function of the persisted record and the clock (`src/farmbench/engine/livestock-health.ts:176-186`); the alert and the projection both consume it, so a stale summary cannot diverge from the blocking truth.
-- `buildObservation` constructs `withdrawal` for each herd from `herdDecisionProjection` and then attaches the blocking clock's product and days remaining (`src/farmbench/engine/observe.ts:4443-4480`), so the observation names the same treatment the gate uses.
-- No second withdrawal counter exists: `herdWithdrawalActive` in `src/farmbench/engine/food-safety.ts:59-65` also reads `herd.treatments` directly.
+- `invokeToolInternal` snapshots `stateHash`/`navCents` before the call and decorates an unchanged-state failure receipt with `stateHashBefore`/`navCentsBefore`, proving state persistence at the wire.
+- The observation is a pure function of `FarmState`; there is no cached display state that could go stale between observation and settlement.
+- `applyObservability` returns a copy at every non-`full` level and never mutates canonical state (header comment and implementation confirm).
+- `stateHash` and `navBasis` travel with `get_observation`.
 
-## Gaps
+## Gaps logged
 
-None for statefulness.
+- `missing` observability filters derived rows (`applyObservability`) after the state is intact; the state truth is unchanged, only the disclosure is partial — tracked under Gate 6 and F-01.

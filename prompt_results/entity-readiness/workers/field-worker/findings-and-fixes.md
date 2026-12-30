@@ -1,137 +1,196 @@
-# Findings and fixes — field worker (`field` role)
+# Findings and fixes — field worker
 
-All findings below were re-derived from current source. Evidence class: **source-verified** unless marked otherwise. No runtime probe was performed.
+Re-derived from the current tree on 2026-12-30. Evidence class for every finding is
+`source-verified`; no fixed-seed dispatcher probe was executed. Ranked by the prompt's
+severity scale (Critical / High / Medium / Low). Every finding names the exact fix and a
+positive and a negative regression scenario.
 
-## Ranked summary
+## FW-01 — High — `soil_test` worker-rejection names the wrong enabling tool (inverted ternary)
 
-| ID | Severity | Finding | Status |
-|---|---|---|---|
-| FW-01 | **High** | Inverted enabling tool on the `soil_test` worker-availability refusal: the reason and the `enablingTool` are paired to opposite branches | Open (re-confirmed in current source) |
-| FW-02 | **Medium** | `get_action_capacity` never publishes `effectiveCrewHoursFactor` — the 1.25× ramp / 1.5× vague capacity throttle is consumed but hidden | Open |
-| FW-03 | **Medium** | `buildObservation` omits pending soil-test results and their `availableAt` due day; the latency is only visible through a separate read tool | Open |
-| FW-04 | **Low** | Per-assignment results expose `requestedHours`/`effectiveHours` but not the explicit 1.25× ramp and 1.5× vague multipliers | Open |
-| FW-05 | **Low** | `soil_test` result is precomputed at sampling and date-gated at read time; no Night pass "resolves" a pending result as the prompt wording implies | Open (design/disclosure nuance, not a loop blocker) |
+**Where:** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (the
+`soil_test` handler's `OPERATOR_EXHAUSTED` branch at `field-work.ts:1249`).
 
-Severity rubric: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift. No Critical or money-mint defect was found in the field-worker path.
-
----
-
-## FW-01 — High — inverted `soil_test` enabling tool
-
-**Evidence (source-verified).** `src/farmbench/tools/registry/field-work.ts#soil_test.invoke`, the worker-binding refusal at ~lines 1194–1213:
+**What the source does today:**
 
 ```ts
-if (worker !== undefined && (!worker.employed || !workerAvailable(worker, workerHours) || !workerWithinDailyCap)) {
-  return {
-    state,
-    code: 'OPERATOR_EXHAUSTED',
-    data: {
-      workerId: worker.id,
-      fatigue: worker.fatigue,
-      reason: workerWithinDailyCap
-        ? 'worker is not employed or rested'
-        : 'worker daily shift-hour limit would be exceeded',
-      enablingTool: workerWithinDailyCap ? 'set_worker_schedule' : 'hire_worker',
-    },
-  };
+data: {
+  workerId: worker.id,
+  fatigue: worker.fatigue,
+  reason: workerWithinDailyCap
+    ? 'worker is not employed or rested'
+    : 'worker daily shift-hour limit would be exceeded',
+  enablingTool: workerWithinDailyCap
+    ? 'set_worker_schedule'
+    : 'hire_worker',
+},
+```
+
+The boolean is inverted relative to the reason string: when the worker is within the
+daily cap but injured/ill/unemployed (the branch that needs `rest_worker` / `hire_worker`),
+the handler returns `set_worker_schedule`. When the daily cap is what blocked the call
+(the branch that needs `set_worker_schedule`), it returns `hire_worker`. A text-only agent
+that follows the hint takes the wrong next action and cannot recover on the next turn.
+
+**Required gate:** Observable and recoverable → "rejection codes are specific and
+non-destructive; retry and recovery paths work".
+
+**Fix:** swap the two arms so the tool matches the reason, e.g.:
+
+```ts
+enablingTool: workerWithinDailyCap ? 'rest_worker' : 'set_worker_schedule',
+```
+
+(Or split the two rejections into two branches: not-employed → `hire_worker`;
+injured/ill/rested → `rest_worker`; cap → `set_worker_schedule`.)
+
+**Positive regression:** bind a `soil_test` to an employed field hand with `fatigue 5`
+and `hours 4` past the 1.5× daily cap; expect `OPERATOR_EXHAUSTED` with
+`enablingTool === 'set_worker_schedule'`, and expect the enabling tool's argument shape to
+fix the block.
+**Negative regression:** bind a `soil_test` to an injured hand inside the daily cap; expect
+`OPERATOR_EXHAUSTED` with a rest/hire hint and **never** `set_worker_schedule`; the state
+must be unchanged (no ledger entry, no `soilTests` append).
+
+## FW-02 — Medium — readiness ramp days ignore the peak-phase extra days
+
+**Where:** `src/farmbench/engine/observe-alerts.ts#crewPayRampProjection` (`observe-alerts.ts:5565`).
+
+**Evidence (`source-verified`):** the projection calls
+
+```ts
+rampDaysRemaining: onboardingRampDaysRemaining(
+  worker,
+  state.clock.phase,   // 'morning' | 'afternoon' | 'evening' | 'night'
+  state.clock,
+),
+```
+
+`onboardingRampDays` (`src/farmbench/engine/labour-ramp.ts#onboardingRampDays`) treats the
+phase argument as a season phase and matches it against
+`ONBOARDING_PEAK_PHASES = ['planting', 'harvest', 'calving']`. The two vocabularies do not
+overlap, so the published `rampDaysRemaining` is always the 14-day base and never the
+16-day peak ramp. `capacityResourcesForState` uses `onboardingPhaseForDay(state.clock.day)`
+and does add the 2 peak days, so the observation and the capacity arithmetic disagree
+for up to 2 days in the planting/harvest/calving windows.
+
+**Fix:** server-side, pass the onboarding phase:
+`onboardingRampDaysRemaining(worker, onboardingPhaseForDay(state.clock.day), state.clock)`.
+`src/farmbench/engine/task-assignments.ts#onboardingPhaseForDay` is already imported in the
+scheduler/capacity path; re-export or import it in `observe-alerts.ts`.
+
+**Positive regression:** day 70 (planting window), skill-0.5 hand hired day 1; expect
+`rampDaysRemaining` to be `16 - 1 = ...` consistent with `capacityResourcesForState`'s
+`effectiveCrewHoursFactor < 1` for the same day. **Negative regression:** day 200
+(non-peak); expect the same 14-day base and no phase-vocabulary mismatch.
+
+## FW-03 — Medium — `verify_task` cannot review a field work order
+
+**Where:** `src/farmbench/engine/delegation.ts#verifyTask` (`delegation.ts:290`).
+
+**Evidence (`source-verified`):** when the `taskId` is not in `state.taskAssignments`, the
+handler searches only for a haul order:
+
+```ts
+const order = state.workOrders.find(
+  (candidate) => candidate.id === taskId && candidate.operation === 'haul',
+);
+```
+
+`plant`, `till`, `fertilize`, `spray`, `harvest`, `irrigate_run`, `mow_forage`, etc. never
+resolve, so the field worker's actual crop work has no review path. It is not scored by
+`advanceWorkerPerformanceNight` (that reads `taskAssignments`) and cannot be marked
+`reviewed_bad` by a foreman — which contradicts stage 5's "verifyTask routes field work
+under owner or foreman review where allowed".
+
+**Fix:** extend `verifyTask`'s work-order branch to accept any bound field work order
+(not only `haul`), stamp a review record on the operator seam (or a `workOrderReviews`
+seam), and feed `taskReviewScore`/quality grading; or add an explicit
+`delegate_work_order` → `verify_task` path for `work_order` ids. Keep the existing
+`TASK_NOT_REVIEWABLE` guard for terminal states.
+
+**Positive regression:** complete a `harvest` work order bound to a field hand, call
+`verify_task(taskId=<order id>, outcome='bad')` as the owner; expect `OK` and the review
+visible in `get_task_queue`/`get_worker_performance`. **Negative regression:** call
+`verify_task` with an unknown id or one bound to a different supervisor; expect
+`UNKNOWN_TASK`/`NOT_TASK_MANAGER` and no state change.
+
+## FW-04 — Medium — a `field` hire with no specialty cannot bind most crop work orders
+
+**Where:** `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` (`scheduler/index.ts:343`) and
+`src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`.
+
+**Evidence (`source-verified`):** every mapped crop operation requires an exact specialty:
+
+```ts
+if (requiredSpecialty !== undefined && effectiveSpecialty !== requiredSpecialty) {
+  return false;
 }
 ```
 
-`workerWithinDailyCap` is true when the daily 1.5× shift cap is NOT breached, so that branch is the "not employed / injured / ill / fatigued(≥90) / on leave" case. Its enabling tool is `set_worker_schedule`, which only changes `shiftHours`/`timeOffDays` (`src/farmbench/tools/registry/labor.ts#set_worker_schedule`) and cannot restore employment or clear an injury; the correct recovery is `rest_worker` (fatigue — `src/farmbench/tools/registry/labor.ts#rest_worker`, which books `timeOffDays`) or `hire_worker` (not employed). Conversely, when the daily cap IS breached the refusal names `hire_worker`, which does not lift the exhausted hand's cap; the correct hint is `set_worker_schedule` (raise shift within the published 12 h ceiling) or reassignment. The two hints are swapped relative to their own `reason` strings. This is the defect the prompt records as historical FW-01; it is present in current source.
+`SPECIALTY_FOR_OPERATION` maps `spray`, `till`, `plant`, `fertilize`, `harvest`, `haul`,
+`irrigate_run`, `construct`, `mow_forage`, `rake_forage`, `bale_forage`, `milking`, etc.
+A hand hired with `role: 'field'` and no specialty (the `hire_worker` default —
+`upsertWorkerSeam` never sets `specialty`) binds none of those; only unmapped operations
+(`weed`, `terminate_cover`, `winterise_irrigation`, `verify_field`, ...) remain. The path
+exists but requires `manage_workforce` with `specialty: 'machine_operator'` (minSkill 0.6);
+`hire_worker`'s description does not mention the specialty requirement, so a correct agent
+can hire a field hand and then find it cannot be bound to a harvest order (hidden state).
 
-**Impact.** The agent is actively misdirected on the one field action whose result latency it must plan around. A ramping/fatigued hand blocks the test and the refusal sends the agent to a tool that cannot unblock it. Materially misleading recovery on a headline capability (High), not a money mint.
+**Fix:** either (a) make `hire_worker` accept/describe `specialty` (or state its
+requirement in the description and return it as `enablingTool: 'manage_workforce'` on the
+binding rejection), or (b) scope `SPECIALTY_FOR_OPERATION` so non-spray field operations
+only need the 0.5 floor. Pick one and publish the prerequisite in the observation
+`qualifiedOperations` (already exposed) plus the hire response.
 
-**Exact fix.** In `src/farmbench/tools/registry/field-work.ts#soil_test.invoke`, replace the single `enablingTool` expression with a reason-derived mapping:
-- `!worker.employed` → `enablingTool: 'hire_worker'` (and `reason: 'worker is not employed'`),
-- `worker.injury !== undefined || worker.illness !== undefined || (worker.timeOffDays ?? 0) > 0` → `reason: 'worker is unavailable (injury/illness/leave)'`, `enablingTool: 'reassign'`-style guidance via `delegate_work_order` after recovery,
-- `worker.fatigue >= 90` → `enablingTool: 'rest_worker'` (reason `'worker is exhausted'`),
-- `!workerWithinDailyCap` → `enablingTool: 'set_worker_schedule'` (or a reassign hint), reason `'worker daily shift-hour limit would be exceeded'`.
+**Positive regression:** hire a field hand with `manage_workforce hire specialty:
+machine_operator` and bind a `harvest` order; expect `operatorQualifiedForOperation`
+true. **Negative regression:** hire a plain `field` hand and attempt to bind a `plant`
+order; expect a specific rejection naming `manage_workforce` (not a silent non-bind).
 
-Keep the non-destructive `{state, code:'OPERATOR_EXHAUSTED', data}` shape and add a `recoveryTools` list where multiple paths exist. Do not change the wage/hours settlement — the refusal must move no cash and book no hours.
+## FW-05 — Medium — published hire-market wage ask can exceed the role band
 
-**Positive regression.** With seed `farmbench-audit-field-01` (standard, opening no hands, 365 days), hire a `field` hand, drive `fatigue` to ≥90 (e.g. repeated 12 h `assign_task` cycles), then call `soil_test` with `workerId`: expect `OPERATOR_EXHAUSTED`, `data.reason` containing `exhausted`, `data.enablingTool === 'rest_worker'`. Call `rest_worker`, advance one night (12-point recovery branch) and retry: expect `code === 'OK'`, one `soilTests` record with `availableAt` 1–3 business days out.
+**Where:** `src/farmbench/engine/labour-management.ts#hireMarketCandidate` (`labour-management.ts:769`) and
+`src/farmbench/tools/registry/labor.ts#laborToolEntries` (`get_hire_market`).
 
-**Negative regression.** Hire a `field` hand with `shiftHours = 8`, book 12 h of other work the same day, then `soil_test` with `workerId` requiring more hours than remain under the 1.5× cap: expect `OPERATOR_EXHAUSTED`, `data.enablingTool === 'set_worker_schedule'`, no ledger entry, no fatigue/pay change, no `soilTests` row. An untested-but-cash-rich field still books a test with no `workerId` as before.
+**Evidence (`source-verified`):** `hireMarketCandidate` returns
+`wageAskCents = max(1, round((1500 + skill*600) * surge * upcharge))` with no band clamp.
+For a field hand at skill 1.0 in the harvest window (`surge = 1.4`), the published ask is
+`2100 * 1.4 = 2940` — above the field ceiling of `2600`. `hire_worker` clamps a *default*
+ask via `clampToBand`, but if the agent copies the published `wageAskCents` into
+`hourlyWageCents`, the handler returns `WAGE_OUT_OF_BAND` (`wage > max`). The market read is
+therefore not admissible, and the prompt notes say "supplied wage overrides remains
+authoritative".
 
----
+**Fix:** clamp `wageAskCents` to the role band inside `hireMarketCandidate` (or clamp the
+value returned by `get_hire_market`), so the published ask is always hirable:
+`wageAskCents: Math.min(max, Math.max(min, ...))`. Also clamp the `hire_worker` market
+default through the same helper.
 
-## FW-02 — Medium — ramp/vague capacity throttle is consumed but not disclosed
+**Positive regression:** at day 250 (harvest), pick the highest-skill field candidate and
+hire with `hourlyWageCents = candidate.wageAskCents`; expect `OK` and the wage inside
+`[1500, 2600]`. **Negative regression:** an explicit out-of-band wage (e.g. 3200) still
+returns `WAGE_OUT_OF_BAND` and no ledger entry (the band check is unchanged).
 
-**Evidence (source-verified).** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` computes `effectiveCrewHoursFactor = (effectiveWorkerCrew/employed) × clarityFactor` (lines 353–371), where `effectiveWorkerCrew` uses `1/onboardingHoursFactorForWorker` (the 1.25× ramp reciprocal, `src/farmbench/engine/labour-ramp.ts#onboardingHoursFactorForWorker`) and `clarityFactor = 1/(1 + vagueShare × (VAGUE_HOURS_MULTIPLIER−1))`. `phaseCapacity` consumes the factor at `capacity.ts:479`. But `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` publishes `crewHours`, `availableCrewHours`, `schedulableCrew`, `choreHoursReserved`, etc. and **omits** `effectiveCrewHoursFactor` (the symbol appears only in `capacity.ts`). The agent sees a visibly short capacity (the prompt's "visibly short" gate passes) but not the cause, so a plan that ignores the ramp cannot be corrected from the readout.
+## FW-06 — Low — `set_worker_schedule` silently cancels approved leave
 
-**Impact.** Hidden state / material planning friction (Medium): the mechanic is real and charged, but the agent cannot attribute the shortfall to onboarding or vague instructions.
+**Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries`
+(`set_worker_schedule` handler, `labor.ts:971`).
 
-**Exact fix.** In `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` result `data`, add:
-```ts
-rampCrewHoursFactor: 1 / (resources.effectiveCrewHoursFactor ?? 1) ... // or publish the components
-effectiveCrewHoursFactor: resources.effectiveCrewHoursFactor ?? 1,
-vagueClarityFactor: 1 / (1 + vagueShare * (VAGUE_HOURS_MULTIPLIER - 1)),
-vagueInstructionShareToday: vagueShare,
-```
-Better: export a single `crewCapacityFactors(state)` helper from `src/farmbench/engine/scheduler/capacity.ts` returning `{ onboardingFactor, clarityFactor, effectiveCrewHoursFactor }` and have both `capacityResourcesForState` and the tool call it, so there is one authority.
+**Evidence (`source-verified`):** `const timeOff = numberArg(input, 'timeOffDays', 0);`
+then the worker is rebuilt with `timeOffDays: timeOff`. A call that only changes
+`shiftHours` (e.g. 8 → 9) therefore writes `timeOffDays: 0`, destroying an approved leave
+booking and re-enabling a worker the agent deliberately rested.
 
-**Positive regression.** Hire one `field` hand inside the 14-day ramp and call `get_action_capacity`: expect `effectiveCrewHoursFactor < 1`, `rampCrewHoursFactor ≈ 1.25`, and `crewHours` reduced accordingly. After skill ≥ 0.8 (ramp ended) or day 15, expect `effectiveCrewHoursFactor === 1`.
+**Fix:** read the existing `assignedWorker.timeOffDays ?? 0` as the default rather than 0
+(and only include the field in the patch when the caller supplied it).
 
-**Negative regression.** Post a vague `assign_task` instruction (vague per `scoreTaskInstruction`) and expect `vagueInstructionShareToday > 0` and `clarityFactor < 1` on the same day; with only specific instructions expect both neutral. Owner-only farm (no hands) expects all factors `1`.
+**Positive regression:** book `timeOffDays: 3`, then call `set_worker_schedule` with only
+`shiftHours: 9`; expect `timeOffDays` still 3. **Negative regression:** explicitly passing
+`timeOffDays: 0` still clears the leave (the documented contract is preserved).
 
----
+## Notes on items reported elsewhere
 
-## FW-03 — Medium — pending soil tests absent from the consolidated observation
-
-**Evidence (source-verified).** `src/farmbench/engine/observe.ts#buildObservation` (and its `CrewReadinessObservation` / context builders at ~lines 1766–1861 and 4013+) contains no `soilTest`/`soilTests` reference at all (grep: no matches in that file). Pending/complete soil-test state is published only by `src/farmbench/tools/registry/observe.ts#get_soil_report` (~lines 945–1050), which exposes `status: 'pending'|'complete'`, `availableAt`, `ageDays`, `turnaroundBusinessDays`. The alert layer names `get_soil_report` only for compaction/water-stress reasons (`src/farmbench/engine/observe-alerts.ts:1620,2809,4601`), never for a newly filed pending test. So the main observation the agent reads every turn does not disclose the 1–3 day latency or the next enabling read; the agent must already know to call `get_soil_report`.
-
-**Impact.** Material agent friction against the prompt's stage-9/11 requirement that the observation disclose pending soil-test results and the next enabling tool so the agent can plan around the latency (Medium).
-
-**Exact fix.** In `src/farmbench/engine/observe.ts#buildObservationContext` (or `buildObservationTail`), add a bounded `pendingSoilTests` block derived from `state.fields[*].soilTests` filtered by `!soilTestResultAvailable(test, state.clock)` via `src/farmbench/engine/soil-test.ts#soilTestResultAvailable`, each row `{ fieldId, testId, sampledAt, availableAt, turnaroundBusinessDays, enablingTool: 'get_soil_report' }`, capped (e.g. 8 rows). Import the helper from `soil-test.ts` (the engine already imports many soil helpers). Mirror one row into `FieldObservation` for the requested field. Do not compute analyte values there — only availability metadata.
-
-**Positive regression.** Call `soil_test` on field F-1, then `get_observation`/`runTick` on the same day: expect a `pendingSoilTests` row with `fieldId='F-1'`, `availableAt` 1–3 business days later and `enablingTool='get_soil_report'`. On the due day expect the row drops and `get_soil_report` returns `status:'complete'`.
-
-**Negative regression.** A run with no tests publishes an empty/omitted `pendingSoilTests`; a matured test is never re-listed as pending; the block never leaks the modeled analytes before `availableAt`.
-
----
-
-## FW-04 — Low — per-assignment result omits explicit ramp/vague multipliers
-
-**Evidence (source-verified).** `src/farmbench/engine/task-assignments.ts#planChore` applies `VAGUE_HOURS_MULTIPLIER = 1.5` at line 1049 and `rampFactor = onboardingHoursFactorForWorker(...)` (1.25 while ramping) at line 1050, then returns `requestedHours`, `effectiveHours`, `onboarding`, `rampDaysRemaining`, `instructionQuality`, `vagueReasons` in `PlannedChore` (lines 1087–1118). It never emits `rampHoursMultiplier` or `vagueMultiplier`. This re-confirms the prior pack's FW-A1 (historical lead) at source level: the inefficiency is inferable from `effectiveHours/requestedHours` but not labeled.
-
-**Impact.** Localized disclosure drift (Low): the agent must compute the multiplier itself to budget the ramp.
-
-**Exact fix.** Extend `PlannedChore` (`src/farmbench/engine/task-assignments.ts:842+`) with `rampHoursMultiplier: rampFactor`, `vagueMultiplier: vague ? VAGUE_HOURS_MULTIPLIER : 1`, and `effectiveHoursFactor: rampFactor × (vague ? VAGUE_HOURS_MULTIPLIER : 1) × (attendance === 'late' ? 1 - LATE_ARRIVAL_HOURS_LOSS : 1)`. Populate them on every success branch including the `no_show` plan (factors 1, hours 0). Surface them in the `assign_task` tool's result data.
-
-**Positive regression.** A ramping `field` hand assigned a vague chore returns `rampHoursMultiplier: 1.25`, `vagueMultiplier: 1.5`, and `effectiveHours === requestedHours × 1.5 × 1.25`.
-
-**Negative regression.** A skilled post-ramp hand with a specific instruction returns all three factors `1`; a `no_show` plan returns `effectiveHours: 0` and neutral factors.
-
----
-
-## FW-05 — Low — soil-test result is date-gated, not Night-resolved
-
-**Evidence (source-verified).** `src/farmbench/engine/soil-test.ts#createSoilTestRecord` computes the seeded analytes (`measureComposite`, lines 391–415) at submission and stores `availableAt` (1–3 business days via `soilTestTurnaroundDays`/`addSoilTestBusinessDays`). `soilTestResultAvailable` (lines 441–449) is a pure date comparison, and no Night system mutates a `SoilTestRecord` to "resolve" it; `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts#runNightDomainPasses`) has no soil-test step. The observable effect matches the prompt (no instant answer), but the literal "pending result resolved by the night pass" mechanic is absent.
-
-**Impact.** Localized implementation/document drift (Low), not a functional blocker — the date gate cannot be bypassed by a caller and the pending state persists across the year boundary through `availableAt.yearIndex`.
-
-**Exact fix.** Either (a) document the actual design in `lat.md/precision-agronomy.md` and the `soil_test` tool description as "lab-analytes precomputed from sampled soil, released by a persisted availability date", or (b) if a Night resolution step is required, add `advanceSoilTestResultsNight(state, clock)` to `runNightDomainPasses` that stamps `resultResolvedAt` once when `soilTestResultAvailable` first turns true, and have reads consume that stamp (keeping `availableAt` as the authority). Option (a) is preferred; do not fabricate a second result authority.
-
-**Positive regression.** A test filed on day 10 with 2 business days turnaround reads `status:'pending'` before `availableAt` and `status:'complete'` on/after it; the analytes are identical across the boundary (same seed coordinate).
-
-**Negative regression.** Calling `get_soil_report` before `availableAt` never returns analyte values; re-reading after the due day does not change them; no extra ledger posting occurs at the due day.
-
----
-
-## Resolved since prior audit
-
-Re-derived from current source; not re-reported as open.
-
-| Prior item | Current status | Evidence |
-|---|---|---|
-| FW-A2 / prior caveat "soil-test latency not surfaced" | **Resolved** | `src/farmbench/tools/registry/field-work.ts#soil_test.invoke` result now includes `availableAt`, `turnaroundBusinessDays`, `resultAvailable` (lines 1350–1354); `src/farmbench/tools/registry/observe.ts#get_soil_report` publishes `status:'pending'|'complete'`, `availableAt`, `ageDays`, `turnaroundBusinessDays` (lines 980–1000). |
-| FW-A3 "FW-01 not re-confirmed (historical)" | **Re-opened as FW-01 (High)** | Inverted enabling tool is present at `field-work.ts:1209–1211` in current source; see FW-01 above. |
-| Per-role wage bands (`field` 1500–2600; machinery 1800–3200; livestock 1600–2800; logistics 1700–3000) | **Resolved / confirmed** | `src/farmbench/catalog/data/labour/labour.json`; `ROLE_WAGE_BAND` at `labour-management.ts:133–139`; `WAGE_OUT_OF_BAND` at `tools/registry/labor.ts:480–486`. |
-| Overtime multiplier | **Resolved / confirmed** | `labour.json#owner_operator.overtime_multiplier = 1.5`; `updateWorkerDay` (`labor.ts:178–198`) and `planChore` (`task-assignments.ts:1066–1075`). |
-| `orderHours = 0` at Night | **Resolved / confirmed** | `src/farmbench/engine/labor-system.ts:756–758`. |
-| Named-lessor standing in NAV | **Resolved / confirmed (out of entity scope; carried from prompt note)** | Listed as fixed in prompt §"Current implementation notes"; not re-derived because it is not a field-worker dependency. |
-| Supplier/buyer standing, certification gates | **Resolved / confirmed where field-relevant** | `CERT_EXAM_IDS`/`attemptCertification` (`workforce.ts:1032,1180`); spray cert gate at `task-assignments.ts:987–1005` and `scheduler/index.ts:328–355`. |
-| `MAX_SPEND_AUTHORITY_CENTS` bounds delegated spend | **Resolved / confirmed for the delegated path** | `workforce.ts#setSpendLimit` caps a foreman's limit at 10,000,000¢ (`:891`); `withinSpendAuthority` (`:977–988`) is checked by `delegateWorkOrder` (`delegation.ts:862–868`). The owner is intentionally unbounded. |
-| `regulatorStandingView` publishes standing on observation path | **Resolved / confirmed** | `reputation.ts#regulatorStandingView:492`, projected at `observe-views.ts:6055`. |
-
-No Critical finding and no money-mint path was found. The loop is technically supported end to end; economic viability remains unverified because no runtime season was run.
+- Per-role wage bands, the overtime multiplier, `orderHours = 0` at Night, standing in NAV,
+  and certification gates remain present in current source and are **not** re-reported.
+- No `Critical` finding was found: no core-loop blocker, no state corruption, no harness
+  crash and no money mint was traced in the field-worker paths.

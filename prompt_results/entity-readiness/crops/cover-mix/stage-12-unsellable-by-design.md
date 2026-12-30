@@ -1,44 +1,31 @@
 # Stage 12 — Unsellable and failed output — explicit
 
-**Result: not functional.** The benchmark does not state and enforce "no sale"
-uniformly: one live outlet mints cash from a cover-mix lot.
+**Verdict: Partially functional** (source-verified). No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Class |
-|---|---|---|
-| Plain-language disclosure in tools | `src/farmbench/tools/registry/observability.ts#getCropGuide` (`coverMixBulletin`: `unsellable: true`, `harvestMeans`, `economicLoop`, note) and `#getFieldStatus` bulletin | source-verified |
-| `settledLotPriceCents` refuses null base price | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (lines 605–623) | source-verified |
-| `buildSettlementTicket` has no crop guard | `src/farmbench/engine/elevator.ts#buildSettlementTicket` | source-verified |
-| `assertStateInvariants` has no cover-specific money guard | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (no `cover_crop`/`cover_mix` match) | source-verified |
-| `CONTRACT_FALLBACK_FACTOR` set excludes cover_mix | `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` | source-verified |
-| Failed/early termination reduces N (whole-field stand) | `src/farmbench/engine/crop-operations.ts#applyCoverTermination` (`biomassFraction` scaling) | source-verified |
-| Failed/early termination still earns flat credit (companion) | `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
-| Cash minted via forage bale sale | `src/farmbench/engine/forage.ts#baleForage`; `src/farmbench/tools/registry/markets.ts#sell_forage` | source-verified |
+| Claim | Source symbol | Evidence class |
+| --- | --- | --- |
+| No cash crop, no saleable lot by design | `cover_mix.json#base_price = null`; `grain-handling.json` `cover_crop` | source-verified |
+| "Harvest" = termination/grazing; "sale" = ecological service | `get_field_status` `coverMix.harvestMeans = 'termination_or_grazing'`, `economicLoop = 'soil_service_credit_plus_next_crop_credit'`; `get_crop_guide` `coverMixBulletin.note` | source-verified |
+| `harvestToInventory` refuses a cover-mix lot | `harvest.ts#harvestToInventory` throws `UNSELLABLE_CROP` on `handlingClass === 'cover_crop'` or `basePriceCentsPerUnit === null` | source-verified |
+| `settledLotPriceCents` / `buildSettlementTicket` cannot turn it into money | `market-sale-paths.ts#settledLotPriceCents`; no lot can exist | source-verified |
+| `assertStateInvariants` does not assert cover_mix money | `state/invariants.ts` + `state/invariants-extra.ts` (no cover_mix-specific money check; `applyNutrients` N-pool invariant only) | source-verified |
+| `CONTRACT_FALLBACK_FACTOR` / `contractSettlementMode` never apply to cover_mix | `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` excludes cover_mix; `contractSaleMode` returns `contract`, and no harvest path reaches settlement | source-verified |
+| Failed/winterkill stand still earns full service credit | `applyCoverTermination` posts `5000 × acres` regardless of `biomassFraction` (F2) | source-verified |
+| Grazing produces no cash sale (feed/manure only) | `intercropping.ts#grazeCoverCrop` returns feed reserve and manure, no lot | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed/Reachable:** the disclosure is good in the read tools, but a
-  `manage_forage` schedule + `sell_forage` call sequence is all an agent needs to
-  realize cash from the cover crop.
-- **Executed/Effective:** `harvestToInventory` and `settledLotPriceCents` (grain
-  path) correctly refuse the crop, but `sell_forage` bypasses both by relabelling
-  the biomass as `productId: 'hay'` with `cropId: 'hay'` at settlement.
-- **Settled/durable:** the bale sale posts cash and crop-sales revenue once; no
-  invariant detects that the underlying lot came from an unsellable crop.
-- **Failure paths:** whole-field N scales with biomass, so poor biomass reduces the
-  N credit, but the 5,000¢/ac service credit is flat (CM-08) and the companion
-  path's N is flat (CM-02). Winterkill that prevents termination yields no service
-  credit (the posting is inside `applyCoverTermination`), which is correct.
+- **Tools:** `get_crop_guide` / `get_field_status` explicitly declare `unsellable: true`, `harvestMeans`, `economicLoop`, `enablingTool: terminate_crop`.
+- **Engine enforcement:** lot-mint choke point (`harvestToInventory`), zoned `harvestZone`, and `settledLotPriceCents` (price authority) all block sale.
+- **Ledger/NAV:** the only money from this crop is the `postLedgerEntry` soil-service credit; it is a debit to `cash` / credit to `other_income` (not a buyer sale).
+- **Invariants:** no assertion preventing a future path from minting a cover_mix sale lot — the guarantee is the choke point, not an invariant.
 
-## Findings
+## Gaps
 
-- **CM-01 (Critical):** an unsellable crop is sold for cash — a money-mint-class
-  defect and a direct contradiction of the entity's defining property.
-- **CM-08 (Low):** flat service credit independent of biomass; poor stands still
-  earn the full 5,000¢/ac when termination is completed.
-- **CM-02 (High):** failed/early intercrop termination still banks the full flat N
-  credit and residue.
-- **Disclosure gap:** no tool states that an interseeded cover earns *no* service
-  credit; the guide's bulletin says the opposite in general terms. Folded into
-  CM-02's fix.
+- Failure paths do not reduce the service credit: a failed/zero-biomass stand still pays 5,000 ¢/ac (F2).
+- Zoned harvest booking can reach `harvestZone` and throw `UNSELLABLE_CROP` mid-tick (F8).
+- No explicit assertion in `assertStateInvariants` that a `cover_mix` inventory lot/ledger sale cannot exist.
+
+**Verdict: Partially functional.** The unsellable design is correctly enforced at lot mint and price authority, but the failure-credit semantics and a defensive invariant are missing.

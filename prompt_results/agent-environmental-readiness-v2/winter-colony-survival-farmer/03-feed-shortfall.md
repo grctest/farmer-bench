@@ -1,52 +1,76 @@
-# Stage 3 - Feed shortfall
+# Stage 3 — Feed shortfall
 
-Winter ration consumption, deficit settlement and starvation.
+## Scope
 
-Evidence: **source-verified** unless labelled. No runtime probe was run.
+Day-60 ration penalty, `beeFeedTicksRemaining`; does running out of feed actually kill or weaken colonies?
+
+## Design intent
+
+- `lat.md/livestock.md#Apiary#Winter ration and honey storage` — the calibrated 60 lb/hive reserve is the winter ration basis; a ration shortfall is a real loss driver.
+- `lat.md/nutrient-herd-detail.md` — reserves are derived from state and drive mortality, not caller-supplied flags.
+
+## Source trace (source-verified)
+
+- `src/farmbench/engine/bees.ts#winterFeedRationKg` ignores `winter_feed_target_kg` and returns `calibratedWinterRationKg()` = `60 lb / 2.20462 = 27.216 kg` (`calibrated-livestock.ts#calibratedWinterRationKg`). The catalog's 15 kg value is now advisory only, matching the other post-remediation note.
+- `src/farmbench/engine/bees.ts#createApiarySystem` consumes `calibratedRationKg / winterPhaseCount` each off-season tick (nectar season `nectar_season_start_day..end_day` = 60..240, so 736 off-season ticks). Honey is drawn first, then syrup; the shortfall accumulates in `winterFeedDeficitKg`.
+- `src/farmbench/engine/operational-rule-helpers.ts#beeFeedTicksRemaining` floors `reserveKg / dailyFeedKg` (returns `Infinity` when daily need is 0). Both the tick and `manageBeesFeed` use the same formula, so the published ETA matches the consumption clock.
+- `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`:
+  - computes `feedEtaTicks` for the next readout;
+  - increments `starvationTicks` while `!inNectarSeason && feedEtaTicks <= 0 && starvationTicks < starvationGraceTicks`, losing `0.25` health and `0.2%` population per tick (`WINTER_STARVATION_HEALTH_PER_TICK`, `WINTER_STARVATION_GRACE_TICKS = 28` in `bees.ts`);
+  - applies the **day-365 autumn settlement** and **day-60 spring settlement**: `shortfallFraction = min(1, winterFeedDeficitKg / calibratedRationKg)`; health loses `shortfallFraction * 100` points and population loses `shortfallFraction`; deficit and starvation counters reset.
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesFeed` adds syrup to `syrupReserveKg`, consumes the inventory lot, books the feed ledger entry, and returns `beeFeedTicksRemaining` and `winterRationKg`.
+- `src/farmbench/engine/bees.ts#apiaryAlerts` emits a feed ETA alert under 56 ticks and a dearth alert past the grace window.
+
+## Runtime probe (fixed seed `1`)
+
+**Day-60 settlement** — one newly established colony with no feed, credits defaulted, ticks day 1..61:
+
+```text
+day  1: health 80, pop 20000, deficit 0.0, eta 0
+day 10: health 95, pop 18831, deficit 1.5, starvationTicks 28 (cap)
+day 30: health 100, pop 18671, deficit 4.4
+day 59: health 100, pop 18439, deficit 8.7
+day 60 (night): health 68, pop 12545, deficit reset 0
+```
+
+8.7 kg of shortfall against the 27.2 kg ration produced `shortfallFraction ~0.32`: −32 health points and −32% population at the day-60 night settlement. Running out of feed demonstrably weakens colonies.
+
+**Managed feeding** — four colonies fed 30 kg syrup each at day 30:
+
+```text
+feed B-001..B-004: OK, beeFeedTicksRemaining = 202 at feed time
+winterFeedDeficitKg stayed 0 through day 365; survivors reached winter with
+full reserve and were then rolled by the winter curve.
+```
+
+Feeding also works through the real `order_input` path (the 160 kg order came back `PARTIAL_FILL`; the agent must read the delivered quantity before feeding all colonies).
 
 ## What works
 
-- **One ration basis.** `winterFeedRationKg` ignores the catalog target and
-  returns the calibrated 60 lb/hive reserve = 27.17 kg (bees.ts:98-105,
-  calibrated-livestock.ts:545-548); the tick, the feed tool and the feed ETA
-  all use it. Prior H1 is resolved.
-- Outside the nectar season (which runs day 60-240) each colony consumes
-  `calibratedRationKg / winterPhaseCount` per tick, honey first and syrup
-  second, and accumulates the unmet remainder into `winterFeedDeficitKg`
-  (bees.ts:1452-1476). Over 184 winter days the ration sums to the full
-  reserve.
-- `settleApiaryWinterAndStorage` (bees-winter-storage.ts:56-88) assesses the
-  deficit at **day 365 Night** and at **day 60 Night** (nectar-season start):
-  `shortfall = min(1, deficit / calibratedRationKg)` is subtracted as health
-  points and proportionally from population, then the deficit is cleared.
-- Between assessments, when the feed ETA is zero and the colony is outside the
-  nectar season, starvation adds 0.25 health and a 0.2% population decline per
-  tick for up to 28 ticks (7 days) (bees-winter-storage.ts:72-88,
-  bees.ts:84-87).
-- `manage_bees action=feed` consumes a sugar-syrup inventory lot, adds to
-  `syrupReserveKg` / value, resets forage dearth and returns `feedEtaTicks` and
-  `winterRationKg` (registry-livestock-bees-actions.ts:296-434). Sugar syrup is
-  orderable through `order_input` (product `sugar-syrup`, unit kg).
+- The live ration matches the calibrated 60 lb/hive band.
+- Feed ETA is consistent between the feed tool and the tick.
+- Deficit accumulation is persisted and both settlements (day 60 and day 365) are state-mutating and consequential.
+- `manage_bees feed` is priced, ledger-balanced, and reduces inventory.
 
-## Gaps for an agent
+## What is broken or missing
 
-- **The ETA is in days but named and thresholded as ticks**; the feed alert
-  fires at 56 days, not 14 - **N3, Medium**.
-- **`winterRisk` never compares stores to the 27.17 kg target**, and
-  `get_apiary_quality` omits `syrupReserveKg`, `winterFeedDeficitKg` and the
-  target - **N4, Medium**.
-- **Feeding requires whole kilograms** (`Number.isSafeInteger`) although the
-  target is 27.166 kg and the per-tick ration is fractional - **N11, Low**.
-- `starvationTicks` is only reset at the two assessments, not when the colony
-  is fed, so a second starvation spell in the same winter has no grace left
-  (bees-winter-storage.ts:56-70). Minor, not separately filed.
-- Honey is consumed before syrup, so feeding syrup does not protect a honey
-  crop the agent intends to harvest; the feed result does not say so. Minor,
-  not separately filed.
+1. **Per-tick starvation damage stops after 28 ticks (Low).**
+   `starvationTicks` only increments below `WINTER_STARVATION_GRACE_TICKS`, and the deficit settlement is the only later consequence. A colony that runs dry at day 241 loses 7 health points and ~5.5% population for the rest of winter until the day-365 settlement. That is intentional as a pre-settlement signal, but it makes mid-winter feed interruptions look almost harmless in the daily readout.
+   *Fix:* if continuous attrition is desired, reset `starvationTicks` only when fed rather than capping the debit, or scale `winterFeedDeficitKg` continuously into health. Otherwise document that the cap is the grace-window gate.
 
-## Verdict
+2. **`manageBeesFeed` splits the winter ration across all off-season ticks, but the feed ETA is shown year-round (Low).**
+   This is the same seasonal-signal issue as Stage 1: a summer harvest to zero honey reads as a zero-tick winter feed ETA.
+   *Fix:* suppress or qualify the feed alert outside the off-season.
 
-**Functional and consequential.** The ration basis is now the calibrated one,
-running out of feed lowers health and population, and the day-365 / day-60
-assessments can kill a colony. The remaining defects are in how the reserve and
-ETA are reported, not in whether feeding matters.
+3. **No warning that `order_input` can partially fill (Low).**
+   The agent requested 160 kg and received a partial fill; the probe only noticed by checking inventory. The order result carries the fill state, so this is a usability note, not a code defect.
+
+## Stage verdict
+
+**Live.** Running out of feed weakens colonies at the day-60/day-365 settlements and via the capped per-tick starvation debit; feeding through the public tool raises reserve and the published ETA tracks it.
+
+## Evidence
+
+- `source-verified`: `bees.ts#winterFeedRationKg`, `#createApiarySystem` ration section; `bees-winter-storage.ts#settleApiaryWinterAndStorage`; `operational-rule-helpers.ts#beeFeedTicksRemaining`; `registry-livestock-bees-actions.ts#manageBeesFeed`.
+- `runtime-probed`: seed `1`; day-60 deficit probe and 365-day fed arm.
+- `unit-test`: `tests/unit/engine/bees-w7-environmental.test.ts` — "an empty feed reserve weakens a winter colony within a week".

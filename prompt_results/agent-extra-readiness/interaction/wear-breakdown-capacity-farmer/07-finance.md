@@ -1,67 +1,63 @@
-# Stage 7 — Finance
+# 07 — Finance
 
-**Question.** Do wear, breakdown, lay-up and repair post real ledger cost rather than
-a notice-only record?
+## Scope
 
-**Docs consulted.** `lat.md/finance.md#Ledger` ("Every money movement is a balanced
-posting ... a posting that does not balance is rejected"), `lat.md/finance.md#Once-only
-settlement keys`, `lat.md/machinery-labor.md#Machinery wear` (repair debit basis,
-`postOnceKeyedLedgerEntry` guards), `lat.md/machinery-labor.md#Acquisition and
-auctions` (lay-up), `lat.md/machinery-labor.md#Shop, parts and preventive
-maintenance`.
+Do wear, breakdown, lay-up and repair post real ledger cost rather than a
+notice-only record?
 
-## What works (source-verified)
+## Contract (docs)
 
-- Global authority: `src/farmbench/engine/ledger.ts#postLedgerEntry` rejects
-  unbalanced postings, `#accountBalanceCents` derives `finance.cashCents`, and
-  `#postOnceKeyedLedgerEntry`/`#hasLedgerOnceKey` are the shared once-key guards.
-  `assertStateInvariants` reconciles ledger cash with `finance.cashCents`.
-- Postings attributable to this lens (all with live caller chains):
-  | Event | Posting | Live caller chain |
-  |---|---|---|
-  | Wear / decay | Recomputes `resaleValueCents` (NAV write, no cash) | `machinery.ts#withRecomputedResale` ← `applyMachineWear` ← `machinery-system.ts#createMachinerySystem#run` |
-  | Lay-up (tool) | `repairs` debit / `cash` credit 8,500¢ | `registry/machinery-logistics.ts#layUpToolEntry` → `postLedgerEntry` |
-  | Lay-up (Night) | `repairs` debit / `cash` credit 8,500¢ | `machinery-system.ts#createMachinerySystem#run` → `applyMachineLayUp` → `applyEffects#post` |
-  | Scheduled service due | `repairs` debit / `cash` credit `machineMaintenanceCostCents` | `machinery-system.ts#runScheduledMaintenance` (Night) |
-  | `repair_machine` | `repairs` debit `totalCents`, `cash` credit labour, `inventory` credit parts; once-keyed | `registry/machinery-repair.ts#repair_machine` → `postOnceKeyedLedgerEntry` |
-  | Shop `open` | pays quoted `repairQuoteCents` | `registry/shop.ts#shopToolEntries` → `shop.ts#openRepairJob` → `pay` |
-  | Machine fire | `losses` debit + cleanup quote | `machinery-system.ts#settleMachineFireLoss` / `emergency-response.ts#settleMachineFireCleanup` |
-- Repair and lay-up postings recompute `finance.cashCents` from the journal via
-  `accountBalanceCents` (repair handler line 454; lay-up handler line 1686), so the
-  payable/NAV readouts derive from the same entries — no independent counter.
-- Observation surfaces the repair finance posting indirectly through the ledger and
-  notices: `completeReadyRepairs` emits `REPAIR_COMPLETED` with
-  `enablingTool: 'get_machinery_status'`, and lay-up emits `MACHINE_LAID_UP`
-  quoting the 8,500¢. `get_financial_report`/`get_balance_sheet` expose the journal.
+- `lat.md/finance.md#Ledger`: costs post as double-entry ledger entries.
+- `lat.md/machinery-labor.md#Machinery wear`: `repair_machine` posts
+  `partsCents + labourCents` as the repairs debit; a fire cleanup posts once;
+  "Condition loss posts outOfService with readyTick, and losses with cash post
+  once per fire".
+- `lat.md/machinery-labor.md#Shop, parts and preventive maintenance`: the shop
+  `pay()` posts `repairs`/`cash`.
 
-## What is broken or missing for the agent
+## Runtime ledger evidence (seed 1)
 
-- **F1 (High) — breakdown itself posts nothing.** As detailed in stage 4, the
-  failure branch in `machinery-system.ts#createMachinerySystem#run` (lines 484–509)
-  mutates condition/state and pauses orders but has no `postLedgerEntry` /
-  `postOnceKeyedLedgerEntry`, and no `losses`/`repairs` line in that branch. The
-  finance consequence is deferred entirely to a discretionary `repair_machine`/
-  `manage_shop` call (or an unrelated due service). A broken, unrepaired machine is
-  a dead asset with no recognized loss — precisely the "slots silently removed
-  without a finance posting or notice" seam the prompt flags (the notice exists,
-  the posting does not).
-- **F3 (Medium)** — the automatic Night lay-up charge is a real posting the agent
-  cannot pre-price or decline through the documented `layUpRequested` signal (stage
-  5). It is not notice-only, but it is not agent-governed either.
-- Wear's cost is a NAV write, not a cash debit, which is consistent with the docs;
-  no separate wear-expense posting is expected.
+| Event | Probe | `repairs` debit | Cash moved | Memo |
+|---|---|---|---|---|
+| Work tick wear | probe-02 | **500c** | −500c | `WO-001 costs` |
+| Breakdown (tick 0) | probe-02 | 0c | 0c | *(none)* |
+| Breakdown auto-repair completion | probe-02 | 0c | 0c | `REPAIR_COMPLETED` notice only |
+| Grounding | probe-02 | 0c | 0c | *(no notice, no post)* |
+| Manual `repair_machine` | probe-04 | **54,409c** | −54,409c | `Equipment repair … (dealer)` |
+| Day-1 winter lay-up (10 units) | probe-03 | **85,000c** | −85,000c | `Winter lay-up <id>` ×10 |
+| Upkeep reserve (unrelated) | probe-03 | 1,593c | −1,593c | `Upkeep reserve` |
 
-## How to fix
+## What works
 
-- **F1:** add a once-keyed breakdown loss posting in the failure branch as specified
-  in stage 4 (`breakdown:${machineId}:${year}:${day}:${workshopJobId}`), debiting
-  `losses`/`repairs` and crediting `cash`/`accounts_payable` for the quote (or a
-  published fraction), with `enablingTool: 'repair_machine'` and an insurance-eligible
-  record. Guard with `hasLedgerOnceKey` before any condition write so a retry cannot
-  double-post.
-- **F3:** make lay-up an explicit agent action (honour `layUpRequested`) or document
-  the automatic charge and expose it as a traceable ledger line with an enabling
-  tool, so the agent can plan cash around it.
+- Wear has a real per-tick repair debit (`wearCents` in
+  `scheduler/index.ts` ~L2160-2226).
+- Manual repair charges the exact quote to `repairs` and credits `cash`.
+- Lay-up posts 8,500c per machine to `repairs`/`cash` and emits
+  `MACHINE_LAID_UP`.
+- Fires, spills, maintenance and shop jobs all have `repairs`/`cash` postings
+  (source-verified: `machinery-system.ts` L2650, `settleMachineSpills`,
+  `runScheduledMaintenance` L2918, `shop.ts#pay`).
 
-**Verdict for this stage:** repair/lay-up/service costs are real and once-keyed;
-breakdown cost is not (F1) → the top finance gap.
+## Gaps
+
+1. **Breakdown repair is free** (F2). The breakdown block computes a
+   `machineRepairQuote` for the downtime only and `completeReadyRepairs` clears
+   `outOfService` with no ledger entry. An agent can run the whole year and never
+   pay for a single breakdown repair — the largest structural finance hole in
+   this lens.
+2. **No breakdown notice** (F2): the agent has to poll `get_machinery_status`
+   to discover the failure; only `REPAIR_COMPLETED` appears.
+3. **Repair spend is not surfaced by the machinery tools** (F6):
+   `machineryConditionRepairProjection` (which computes `repairCashCents`) has
+   no caller outside `lifecycle-drivers-environmental.ts`. `get_machinery_status`
+   and `buildObservation` never show cumulative repair spend; the agent must use
+   `get_finance`.
+4. The 500c work-tick wear debit is small relative to a 54k repair; wear cash and
+   condition wear are separate ledgers (wear is cash-costed, condition is free
+   except through repair). Not a bug — worth stating so an agent does not expect
+   condition loss to be a liability.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: wear/repair/lay-up post real ledger cost; breakdown does not

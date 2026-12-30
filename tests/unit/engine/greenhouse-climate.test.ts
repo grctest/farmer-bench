@@ -7,8 +7,11 @@ import {
   enableGreenhouseClimate,
   GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
   GREENHOUSE_ENERGY_UNPAID_CODE,
+  GREENHOUSE_SCOUT_UNPAID_CODE,
   greenhouseAlerts,
   greenhouseDiseaseFactor,
+  greenhouseDiseaseFactorForDay,
+  greenhouseEnergyFactorForDay,
   greenhouseFor,
   releaseGreenhouseBeneficials,
   scoutGreenhouse,
@@ -18,6 +21,7 @@ import {
   accountBalanceCents,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   advanceProtectedNight,
   buildProtectedStructure,
@@ -30,6 +34,8 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { greenhouseToolEntries } from '../../../src/farmbench/tools/registry/greenhouse.ts';
 
 const SEED = 'greenhouse-tests';
 
@@ -412,5 +418,257 @@ describe('protected structure condition', () => {
     );
     expect(notice?.enablingTool).toBe('repair_structure');
     expect(next.ledger.postings).toEqual(failed.ledger.postings);
+  });
+});
+
+// @lat: [[crops#Greenhouse climate and IPM]]
+describe('greenhouse environmental-readiness regressions', () => {
+  test('F1 night pass keeps the advanced clock and bills once', async () => {
+    const { createRun } = await import('../../../src/farmbench/index.ts');
+    const { createSession, invokeTool } = await import(
+      '../../../src/farmbench/runner/dispatcher.ts'
+    );
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const fieldId = session.run.state.fields[0]?.id ?? '';
+    await invokeTool(session, 'build_protected_structure', {
+      fieldId,
+      structureKind: 'greenhouse',
+    });
+    await invokeTool(session, 'manage_greenhouse', {
+      action: 'enable',
+      fieldId,
+    });
+    await invokeTool(session, 'manage_greenhouse', {
+      action: 'climate',
+      fieldId,
+      mode: 'heat',
+      setpointC: 20,
+    });
+    await invokeTool(session, 'end_phase'); // afternoon
+    await invokeTool(session, 'end_phase'); // evening
+    expect(session.run.state.clock.phase).toBe('evening');
+    const result = await invokeTool(session, 'end_phase');
+    expect(result.code).toBe('OK');
+    expect(session.run.state.clock.day).toBe(2);
+    expect(session.run.state.clock.phase).toBe('morning');
+    const postings = session.run.state.ledger.postings.filter(
+      (posting) => posting.memo === `Greenhouse energy: ${fieldId}`,
+    );
+    expect(postings).toHaveLength(1);
+  });
+
+  test('F2 unpaid heat night falls back to closed mode', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const set = setGreenhouseClimate(initial, fieldId, 'heat', 20);
+    if (!set.ok) throw new TypeError('set failed');
+    const broke: FarmState = {
+      ...set.state,
+      finance: { ...set.state.finance, cashCents: 0 },
+    };
+    const next = advanceGreenhouseNight(broke, broke.clock, SEED);
+    expect(greenhouseFor(next, fieldId)?.mode).toBe('closed');
+    expect(greenhouseFor(next, fieldId)?.degreeHours).toBe(0);
+    expect(
+      next.notices.some(
+        (entry) => entry.code === GREENHOUSE_ENERGY_UNPAID_CODE,
+      ),
+    ).toBe(true);
+  });
+
+  test('F3 weather override drives disease and energy helpers', () => {
+    const weather = {
+      ...dailyWeather(SEED, 40),
+      tMinC: 0,
+      tMaxC: 10,
+      relativeHumidityPct: 90,
+    };
+    const energy = greenhouseEnergyFactorForDay(
+      SEED,
+      40,
+      { mode: 'heat', setpointC: 20 },
+      weather,
+    );
+    expect(energy).toBeCloseTo(2, 10);
+    const disease = greenhouseDiseaseFactorForDay(
+      SEED,
+      40,
+      { humidityPct: 90, mode: 'vent' },
+      weather,
+    );
+    expect(disease).toBeGreaterThan(1);
+  });
+
+  test('F4 status and observation publish the mode-scaled energy rate', async () => {
+    const state = enabled(structured(await base()));
+    const fieldId = state.fields[0]?.id ?? '';
+    const set = setGreenhouseClimate(state, fieldId, 'heat', 20);
+    if (!set.ok) throw new TypeError('set failed');
+    const tool = greenhouseToolEntries[0]?.tool;
+    if (tool === undefined) throw new TypeError('missing tool');
+    const result = tool.invoke(
+      set.state,
+      { action: 'status', fieldId },
+      {
+        seed: SEED,
+      },
+    );
+    const row = (result.data as { fields: readonly Record<string, unknown>[] })
+      .fields[0];
+    expect(row?.['energyRateCentsPerNight']).toBeGreaterThan(0);
+    const observation = buildObservation(set.state, {
+      navCents: 0,
+      seed: SEED,
+    });
+    const observed = observation.fields.find((field) => field.id === fieldId);
+    expect(
+      (observed?.greenhouse as Record<string, unknown> | undefined)?.[
+        'energyRateCentsPerNight'
+      ],
+    ).toBeGreaterThan(0);
+  });
+
+  test('F5 sticky-card pressure spans the achievable degree-hour range', async () => {
+    const baseState = enabled(structured(await base()));
+    const fieldId = baseState.fields[0]?.id ?? '';
+    let maxZero = 0;
+    let maxFull = 0;
+    for (let day = 4; day < 60; day += 1) {
+      const clock = { ...baseState.clock, day };
+      const withHours = (hours: number): FarmState => ({
+        ...baseState,
+        clock,
+        fields: baseState.fields.map((field) =>
+          field.id === fieldId
+            ? {
+                ...field,
+                greenhouseClimate: {
+                  ...field.greenhouseClimate!,
+                  degreeHours: hours,
+                  lastScoutDay: 0,
+                  lastScoutYearIndex: 0,
+                },
+              }
+            : field,
+        ),
+      });
+      const zero = scoutGreenhouse(withHours(0), fieldId, clock, SEED);
+      const full = scoutGreenhouse(withHours(30), fieldId, clock, SEED);
+      if (!zero.ok || !full.ok) throw new TypeError('scout failed');
+      maxZero = Math.max(
+        maxZero,
+        greenhouseFor(zero.state, fieldId)?.stickyCount ?? 0,
+      );
+      maxFull = Math.max(
+        maxFull,
+        greenhouseFor(full.state, fieldId)?.stickyCount ?? 0,
+      );
+    }
+    expect(maxZero).toBeLessThanOrEqual(10);
+    expect(maxFull).toBeGreaterThanOrEqual(20);
+  });
+
+  test('F6 short-cash scouting fails closed with a scout notice', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const state: FarmState = {
+      ...initial,
+      clock: { ...initial.clock, day: 5 },
+      finance: { ...initial.finance, cashCents: 0 },
+    };
+    const result = scoutGreenhouse(state, fieldId, state.clock, SEED);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('INSUFFICIENT_FUNDS');
+    expect(greenhouseFor(result.state, fieldId)?.stickyCount).toBe(0);
+    expect(
+      result.state.notices.some(
+        (notice) => notice.code === GREENHOUSE_SCOUT_UNPAID_CODE,
+      ),
+    ).toBe(true);
+  });
+
+  test('F7 greenhouse release mirrors the field record expiry', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const cropped: FarmState = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.id === fieldId
+          ? {
+              ...field,
+              cropStand: {
+                cropId: 'soybean',
+              } as FarmState['fields'][number]['cropStand'],
+            }
+          : field,
+      ),
+    };
+    const tool = greenhouseToolEntries[0]?.tool;
+    if (tool === undefined) throw new TypeError('missing tool');
+    const result = tool.invoke(
+      cropped,
+      {
+        action: 'beneficials',
+        fieldId,
+        beneficialId: 'lady_beetle',
+      },
+      { seed: SEED },
+    );
+    expect(result.code).toBe('OK');
+    const field = result.state.fields.find((item) => item.id === fieldId);
+    const fieldRelease = field?.beneficials?.at(-1);
+    const climateRecord =
+      field?.greenhouseClimate?.beneficialReleaseRecords?.at(-1);
+    if (fieldRelease === undefined || climateRecord === undefined) {
+      throw new TypeError('missing release records');
+    }
+    expect(climateRecord.expiresOrdinal).toBe(
+      fieldRelease.releasedYearIndex * 365 + fieldRelease.untilDay,
+    );
+  });
+
+  test('F8 observation disease factor scales by protected cover share', async () => {
+    const state = await base();
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const wide: FarmState = {
+      ...state,
+      fields: [{ ...field, acres: 40 }, ...state.fields.slice(1)],
+    };
+    const built = buildProtectedStructure(
+      wide,
+      field.id,
+      'greenhouse',
+      wide.clock,
+    );
+    if (!built.ok) throw new TypeError('build failed');
+    const enabledState = enableGreenhouseClimate(
+      built.state,
+      field.id,
+      built.state.clock,
+    );
+    if (!enabledState.ok) throw new TypeError('enable failed');
+    const humid: FarmState = {
+      ...enabledState.state,
+      fields: enabledState.state.fields.map((item) =>
+        item.id === field.id
+          ? {
+              ...item,
+              greenhouseClimate: {
+                ...item.greenhouseClimate!,
+                humidityPct: 98,
+              },
+            }
+          : item,
+      ),
+    };
+    const observation = buildObservation(humid, { navCents: 0, seed: SEED });
+    const row = observation.fields.find((item) => item.id === field.id);
+    const factor = (row?.greenhouse as Record<string, unknown> | undefined)?.[
+      'diseaseFactor'
+    ] as number;
+    expect(factor).toBeGreaterThan(1);
+    expect(factor).toBeLessThan(1.05);
   });
 });

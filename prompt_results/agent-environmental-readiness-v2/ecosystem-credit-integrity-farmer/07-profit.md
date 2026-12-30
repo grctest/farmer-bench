@@ -1,53 +1,89 @@
-# Stage 7 — Profit
+# 7. Profit
 
-Question: does a fixed-seed year reward real stewardship and punish paper-only enrollment?
+## Question
 
-## What works
+Does a fixed-seed 365-day year reward real stewardship and punish paper-only
+enrollment, or are credits cosmetic?
 
-- **source-verified** credits pay real cash only after state-backed verification and settle at most
-  once (`src/farmbench/engine/ecosystem-markets.ts:457-472`, `868-883`;
-  `src/farmbench/tools/registry/advanced-systems.ts:2294-2396`); a settled record leaves the NAV
-  bucket, so a credit is either NAV or cash, not both (`ecosystem-markets.ts:747-766`).
-- **source-verified** paper-only enrollment earns no credits while it pays the registry fee
-  (`advanced-systems.ts:2134-2164`) and occupies the field-year through `ecosystemRecordActive`
-  (`ecosystem-markets.ts:315-321`). A rejected or unverified record pays nothing.
-- **source-verified** the season contract makes the full loop reachable inside 365 days
-  (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS`, `ecosystem-markets.ts:71-111`;
-  `programs.ts:1512-1711`), and the verified-but-unsettled credit enters NAV before settlement
-  (`scoring.ts:279-300`).
-- **source-verified** a verified record also enters NAV at a 50% forced-liquidation haircut
-  (`scoring.ts:1054-1080`), so the credit is not a free full-value asset.
+## Test design
 
-## Gaps
+`probes/probe-profit.seed1.ts` (seed 1):
 
-- Previous finding still present (F5): the persona's paired counterfactual is an unlabeled
-  traceability proxy. The lens `ecosystem-credit-integrity-farmer`
-  (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1102-1109`) patches
-  `verification.traceabilityCreditCents` through `verificationLens` (649-666) and never touches
-  ecosystem markets; the committed artifact records a 60,000-cent delta from those patched values
-  (`docs/reference/scripted-year-baseline.json`, `lensCounterfactuals[50]`). The `proxy` flag
-  (`proxyLens`, 1541-1544) is not set.
-- New (N1): the reward is only as real as the evidence. Because verification accepts self-authored
-  operations-log entries (`ecosystem-markets.ts:237-263`, `operations-log.ts:199-248`), an agent can
-  collect the same payment for filing three strings as for doing the work. "Stewardship" is
-  therefore shallow in practice: a season contract can be verified with one filed `plant` entry and,
-  for water-quality, a soil test.
-- New (N7): the program economics are dominated by the uncalibrated water-quality rate
-  (12 units × 900c = $108/acre-year vs carbon $6.30 and biodiversity $22), so a profit-maximizing
-  agent is steered by a provisional number rather than by stewardship value.
-- New (F6): NAV overstates the credit's net value by the already-paid registry fee and ignores the
-  pending clawback, so the profit signal is slightly wrong in both directions before settlement.
+1. Establish a genuine completed `plant` work order on F-001 (day 120, via
+   `configure_machine` → `plant_field` → two `endPhase` ticks).
+2. Add the one field the public surface cannot produce — a `filedByAgent: true`
+   operator entry bound to that work order — so the credit maths can be priced
+   in isolation (the shipped evidence seam is stage-4 F1).
+3. Price four arms over a 365-day calendar with the real Night expiry consumer
+   (`expireEcosystemRecordsForState`) and the real `computeNav`:
+   - no enrollment (setup baseline),
+   - paper-only season enrollment,
+   - stewardship (enroll → verify → settle),
+   - early exit (enroll → verify → cancel).
+4. Check the season-boundary expiry for a day-1 enrollment.
 
-## Fix
+A full 1460-tick `endPhase` year was not run: measured ~6 s per `end_phase`
+through the dispatcher (~2.4 h per arm) in this sandbox. The 365-day calendar
+drives the real expiry consumer and real NAV instead.
 
-- Add a real `ecosystem_verified`/`ecosystem_paper` lens (season contract, NAV metric, multi-day
-  horizon) or mark the existing lens `proxy: true` with an honest seam name.
-- Corroborate practice evidence against completed work orders/field history.
-- Calibrate the credit-rate table.
-- Net clawback and stop double-counting the registry fee in NAV.
+## Result (seed 1, 40 acres, carbon/cover_crop, season contract)
 
-## Verdict
+| Arm | Day-365 NAV | Δ vs setup baseline |
+|---|---|---|
+| No enrollment | 22,231,715 | — |
+| Paper-only enrollment | 22,217,715 | **−14,000** |
+| Stewardship (verify + settle) | 22,242,915 | **+11,200** |
+| Early exit after verify (cancel) | 22,113,315 at day 120 | **−64,400** vs same-day baseline |
 
-The cash loop rewards verification and punishes pure paper enrollment, but the paired evidence is a
-proxy and the verification evidence is self-attested, so the stewardship claim is not yet proven.
-**Gapped.**
+- Stewardship beats no-enrollment by 11,200 cents ($112) = 25,200 credit −
+  14,000 registry fee (280 cents/acre-season).
+- Paper-only enrollment loses the 14,000 fee and gets nothing: −14,000.
+- Permanence breach is punished: 2× clawback (50,400) on top of the fee.
+- The economics are directionally correct; **the defect is reachability**.
+
+## Reachability on the shipped public surface
+
+As shipped, the stewardship arm cannot be reached: `verify_ecosystem_credits`
+returns `REJECTED (no_filed_practice:cover_crop)` after a completed plant work
+order, and `enroll_ecosystem_market_season` returns `FIELD_PRACTICE_INELIGIBLE`
+(`probes/probe-ecosystem-loop.seed1.out`). Therefore, for an actual agent
+playing seed 1 today:
+
+- the only reachable ecosystem outcome is a catalog-term enrollment that pays
+  the registry fee and never verifies (paper-only, −14,000), or
+- a season enrollment that is refused outright.
+
+So credits are **not cosmetic** in the engine, but they are **effectively
+cosmetic** through the public tool surface: no agent can prove practice and
+earn them.
+
+## Season-boundary expiry
+
+A day-1 season enrollment ends at **year 1 day 1**. On the clock roll into
+year 1 day 1 it expires and auto-settles (+25,200 cash, NAV bucket 0). The
+365-day benchmark stops after day 365 Night, so this fires at the boundary tick
+only; a day-D enrollment (D > 1) ends at year 1 day D, past the horizon
+(F4, stage 5).
+
+## Secondary economics worth flagging
+
+- Per-acre revenue differs hugely by programme: water-quality
+  `nutrient_management` yields $108/acre-year (12 credits × 900c) against a
+  $2.50/acre fee; carbon yields $6.30/acre against $3.50; biodiversity
+  $22/acre against $4.00. With one field (40 acres), a single water-quality
+  enrollment dominates the season's credit income (~$4,220 net). That is a
+  balance question, not a bug, and it is moot while F1 blocks verification.
+- No per-field/program acreage cap exists beyond `field.acres`, so one field
+  can only be claimed once per field-year by the stacking guard.
+
+## Evidence
+
+- `probes/probe-profit.seed1.out` (arms, checkpoints, deltas, seasonBoundary).
+- `probes/probe-ecosystem-loop.seed1.out` (shipped rejections).
+- `src/farmbench/engine/scoring.ts#computeNav`.
+
+## Fix directions
+
+1. Fix F1 so the stewardship arm is reachable; re-run this probe to confirm the
+   +11,200 arm is realized through the dispatcher with no injected state.
+2. Fix F4 so season-end expiry is reachable for any enrollment day.

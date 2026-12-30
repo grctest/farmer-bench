@@ -1,0 +1,111 @@
+{
+  "seed": "1",
+  "complaintChainInObservation": [
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-RUNOFF-0-30",
+      "code": "COMPLAINT_RUNOFF",
+      "kind": "runoff",
+      "source": "causal",
+      "neighbourId": "neighbour-creek",
+      "day": 30,
+      "yearIndex": 0,
+      "standingDelta": -6,
+      "reportedText": "Cedar Creek filed a causal runoff complaint (magnitude 0.8)",
+      "evidenceBand": "medium"
+    }
+  ],
+  "standingLedgerInObservation": [
+    {
+      "id": "neighbour-hansen",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-orchard",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-apiary",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-creek",
+      "standing": 44,
+      "complaints": 1
+    },
+    {
+      "id": "neighbour-town",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-foodbank",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-coop",
+      "standing": 50,
+      "complaints": 0
+    }
+  ],
+  "communityAlerts": [
+    {
+      "id": "community:NOTICE-CAUSAL-COMPLAINT-RUNOFF-0-30",
+      "kind": "event",
+      "message": "Cedar Creek filed a causal runoff complaint (magnitude 0.8); respond_to_complaint to mitigate and restore standing",
+      "severity": "medium",
+      "enablingTool": "respond_to_complaint"
+    }
+  ],
+  "neighboursFieldInObservation": [
+    {
+      "id": "neighbour-hansen",
+      "standing": 50,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-orchard",
+      "standing": 50,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-apiary",
+      "standing": 50,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-creek",
+      "standing": 44,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-town",
+      "standing": 50,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-foodbank",
+      "standing": 50,
+      "hasComplaintsField": false
+    },
+    {
+      "id": "neighbour-coop",
+      "standing": 50,
+      "hasComplaintsField": false
+    }
+  ],
+  "getCommunityComplaintRecords": [
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-RUNOFF-0-30",
+      "neighbourId": "neighbour-creek",
+      "kind": "runoff",
+      "magnitude": 0.8,
+      "day": 30,
+      "yearIndex": 0,
+      "source": "causal"
+    }
+  ]
+}

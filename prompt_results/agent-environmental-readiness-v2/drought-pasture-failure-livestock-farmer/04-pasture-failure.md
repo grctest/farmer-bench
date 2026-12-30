@@ -1,56 +1,48 @@
-# Stage 4 - Pasture failure
+# Stage 4 — Pasture failure
 
-Drought should wither standing forage and collapse regrowth, so the grazing herd
-runs on stored feed.
+## Scope
 
-## What works (source-verified)
+Do `isPastureGrowingSeason` and `paddockGrowthKgHa` actually wither the feed supply under drought, and does that feed into herd intake?
 
-- `src/farmbench/engine/grazing.ts` lines 143-148 define
-  `DROUGHT_FORAGE_FACTOR = 0.1` and `droughtForageFactor(drought)`; line 207
-  applies it in `paddockGrowthKgHa` (lines 186-209), which is also season-gated
-  by `isPastureGrowingSeason` (lines 168-180, growth days 1-245).
-- `src/farmbench/engine/livestock.ts#createLivestockSystem` line 403 resolves
-  drought, calls `advancePaddocksNight` with it on the Night pass (lines
-  450-460), and grows field pasture with `pastureGrowthKgHa(..., 
-  droughtForageFactor(drought))` (lines 462-486).
-- `src/farmbench/engine/forage.ts` withers standing grazed forage 2% per day
-  under drought (`DROUGHT_WITHER_SHARE_PER_DAY` line 155,
-  `witherGrazedForage` lines 158-167, applied lines 939-948).
-- Grazing intake draws standing biomass (`livestock-tick-helpers.ts#pastureIntake`
-  lines 129-168), and stocking density is measured over the same grazeable
-  acres (`housing-grazing.ts#grazeablePastureAcres` lines 120-139).
+## What the design says
 
-## Gaps for an agent
+- `lat.md/livestock-systems.md` (Housing and grazing): pasture grows Mar–Oct on the crop-year calendar; drought shrinks regrowth.
+- `lat.md/nutrient-herd-detail.md` (Reserves and mortality): pasture covers the daily feed need before reserves.
 
-- **Rotation rest bypasses drought** (Medium, new M4). `restHousingPaddock`
-  (`src/farmbench/tools/registry/housing.ts` lines 207-241) calls
-  `restPaddockGrowth` with only days and day-of-year; the helper defaults to
-  12 mm rain and 40 kg/ha N and no drought, producing ~21.6 kg/ha/day for seven
-  days (~151 kg/ha) during a declared drought, versus ~2.2 kg/ha/day on the
-  nightly drought path. `rotate_pasture` reaches it at `housing.ts` lines
-  752-757.
-- **Field growth is not season-gated** (Low, new L4).
-  `livestock.ts` lines 462-486 grow `field.forageKgHa` in every season using
-  day buckets (`<150` early, `<260` peak, else late); day 246-260 (November)
-  still gets the full peak factor, while paddock growth has stopped and
-  `winterRationForHousing` (`grazing.ts` line 605) treats the same days as
-  winter.
-- **A winter drought is invisible at paddock level** (Low, historical stage
-  note, still true): `paddockGrowthKgHa` returns 0 outside days 1-245, so a
-  drought event in the off-season only changes the field path and the event
-  list.
-- **Double dryness** (Low, historical stage note, still true): the drought
-  regime already multiplies precipitation by 0.7
-  (`regimes.json`), then the code multiplies regrowth by 0.1 and withers 2%/day.
+## What the code does
 
-## Fix
+- `src/farmbench/engine/grazing.ts#isPastureGrowingSeason` — true for crop-year days 1..245 (`PASTURE_GROWTH_START_DAY`/`PASTURE_GROWTH_END_DAY`), throws outside 1..365.
+- `src/farmbench/engine/grazing.ts#paddockGrowthKgHa` — returns 0 outside the growing season; otherwise `min(ceiling/30, 45 * min(water, nitrogen)) * droughtForageFactor(drought)` where `water = min(1, rain/25)` and `nitrogen = min(1, 0.4 + N/100)`.
+- `src/farmbench/engine/grazing.ts#DROUGHT_FORAGE_FACTOR = 0.1`; `droughtForageFactor(true) = 0.1`.
+- `src/farmbench/engine/grazing.ts#advancePaddocksNight` — applies `paddockGrowthKgHa` per paddock and passes `drought` through; occupied paddocks stop resting.
+- Field pasture path: `src/farmbench/engine/livestock.ts#createLivestockSystem` grows `field.forageKgHa` on night ticks for fields with `pastureAcres > 0` using `pastureGrowthKgHa(runWx.precipMm, field.soil.nitrogenKgHa, stage, droughtForageFactor(drought))`, capped at 4000 kg/ha.
+- Consumption: `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` draws up to 60% of the daily feed need from `field.forageKgHa` for beef/feedlot/sheep/dairy, reducing the reserve draw.
 
-Pass the resolved drought flag and actual precipitation into
-`restHousingPaddock`/`restPaddockGrowth`, gate the field growth with
-`isPastureGrowingSeason`, and consider using the regime's precipitation deficit
-instead of stacking a flat 0.1 on top of it.
+## Probe evidence (fixed seed)
 
-## Verdict
+- `isPastureGrowingSeason(120)` = true; `isPastureGrowingSeason(300)` = false.
+- `paddockGrowthKgHa({cropYearDay:120, rainMm:30, nitrogenKgHa:40, ceilingKgHa:3000})` = 36 kg/ha; with `drought:true` = 3.6 kg/ha (ratio 0.1).
+- `advancePaddocksNight` receives the drought flag and produces the same 0.1x regrowth.
 
-**Functional but leaky.** Drought collapses pasture in the nightly path, while a
-rotation move can regrow it at the non-drought rate.
+## What works
+
+- Growing season gate is exact (Mar–Oct; 1..245).
+- Drought withers pasture to 10% of normal regrowth in both the paddock and field paths.
+- Withering field forage reduces `pastureIntake`, pushing the herd onto its feed reserve, closing the loop.
+
+## What is broken or missing
+
+1. **Field pasture grows in winter** (F5): the `livestock.ts` field path uses a coarse `stage` (`early` < 150, `peak` < 260, `late` else) and never calls `isPastureGrowingSeason`, so field `forageKgHa` keeps growing at 0.4x on days 260–365 (Nov–Feb) while paddock growth correctly stops at day 245. This makes field forage a second, inconsistent pasture authority.
+2. **No pasture-state drought readout for the agent in `get_herd_status`**: `droughtForageFactor` in `get_herd_status` is regime-only (F2), so the agent cannot trust the herd card to know pasture is withering.
+3. **`severe_drought` does not wither pasture** (F1).
+
+## Fixes
+
+- `src/farmbench/engine/livestock.ts#createLivestockSystem`: gate the field pasture growth block with `isPastureGrowingSeason(context.completedClock.day)` (return 0 growth outside the season), or have it call `paddockGrowthKgHa` so there is one growth authority.
+- Fix `droughtForageFactor` in `foundation.ts#get_herd_status` (F2).
+- Include `severe_drought` in the drought flag (F1).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: pasture failure works; field-growth calendar is inconsistent.

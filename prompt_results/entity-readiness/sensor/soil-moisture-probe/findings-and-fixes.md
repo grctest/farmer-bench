@@ -1,76 +1,60 @@
-# Findings and fixes: soil-moisture probe
+# Findings and fixes — `soil_moisture_probe`
 
-Evidence: **source-verified**. No runtime probe, no tests, no live model provider. Severity ranking per the prompt: Critical / High / Medium / Low.
+All findings are `source-verified` on 2026-12-29. No runtime probe was executed.
 
-## Severity summary
+## SENS-01 — Critical — Exact soil water defeats the probe's noise band in the default run
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 1 | F-01 |
-| Medium | 1 | F-02 |
-| Low | 3 | F-03, F-04, F-05 |
+- **Reality:** `src/farmbench/engine/observe-views.ts#projectFieldBlocks` publishes `soilWaterMm: field.soil.waterMm` (line ~5003) and `fieldCapacityMm` (line ~5697) for every field; `get_field_status` publishes `soilWaterMm` at `src/farmbench/tools/registry/observability.ts:622`. `DEFAULT_OBSERVABILITY` is `full` (`src/farmbench/runner/run-provenance.ts`), so both are exact. The `schedule_irrigation` description ("the exact hidden moisture is never revealed") is false, and `0.75 × fieldCapacityMm − soilWaterMm` reproduces the advised depth exactly, with no probe and no scouting. The `noisy` level only perturbs by ±8% (`src/farmbench/runner/observability.ts:104`), still tighter than the probe band for normal fields.
+- **Why it is critical:** the entire entity exists to buy a better moisture decision; publishing the truth for free turns the purchase into a zero-return cosmetic line item and makes the audit's Effective gate fail.
+- **Fix (exact):** in `projectFieldBlocks` (`observe-views.ts`) stop publishing raw `soilWaterMm`; publish the sensor-derived `irrigationAdvice` only (plus a bounded, derived band, e.g. `soilWaterBandMm`), and have the observation field expose the band rather than the value. Same change in `observability.ts#getFieldStatus` — replace `soilWaterMm` with the advice/band. Alternatively gate the raw value behind `observability === 'noisy'|'delayed'` and default the standard run to `noisy` for water state. Keep `fieldCapacityMm` (it is a static soil property, not truth).
+- **Regression (positive):** a field at 60% capacity with a `soil_moisture_probe` installed: `get_observation.fields[i].irrigationAdvice.advisedMm` matches `clamp(round(0.75 × FC − (waterMm + noise)), 0, 50)` within ±1 mm and no exact `soilWaterMm` exists in the observation payload; buying the probe narrows the spread of `advisedMm` across seeds.
+- **Regression (negative):** assert no provider-visible observation (full, noisy, delayed) contains a `soilWaterMm` field equal to `field.soil.waterMm` when `observability === 'full'`; assert a caller cannot reconstruct the exact target from `get_observation` alone.
 
----
+## SENS-02 — High — One 3,500¢ recalibration permanently defeats drift
 
-## F-01 (High) — Free exact soil moisture defeats the paid-noise premise and the "hidden truth" contract
+- **Reality:** `moistureNoiseMultiplier` (`src/farmbench/engine/sensor-irrigation.ts:229`) computes `serviceNoise = max(baselineNoise, min(1, baselineNoise × (1 + drift) × accuracyFactor))` with `accuracyFactor = (1 − accuracy)/baselineNoise`. Fresh installs get `accuracy = 0.38` (`toSensorState`, `info-records.ts:51`); drift then erases all benefit by drift 1.0 (≈ day 50 at 0.02/day). `recalibrateSensor` (`sensor-irrigation.ts:353`) raises `accuracy` to 0.755 and never lowers it again, so after the first visit `serviceNoise` is floored back to 0.62 for any drift ≤ 1.0. The documented "repeated visits have diminishing returns" (`SENSOR_RECALIBRATION_DRIFT_RETAINED_SHARE` comment) is not what happens: one payment removes the mechanic forever.
+- **Fix (exact):** in `moistureNoiseMultiplier` stop using the `max(baselineNoise, …)` floor on the service term (floor only the final product at 0.15), and in `recalibrateSensor` cap `accuracy` at the install baseline `1 − baselineNoise` (it is a quality index that should not exceed the catalog best case). `sensorRecalibrationEffect` should still write drift toward zero; drift then re-degrades the sensor linearly.
+- **Regression (positive):** with the fix, a recalibrated sensor at drift 0.25 returns 0.62, at drift 0.5 returns ≈0.775, and at drift 1.0 returns 1.0 — repeated visits show diminishing returns; a second recalibration after 25 days costs 3,500¢ again.
+- **Regression (negative):** after one recalibration, advance 60 nights and assert `moistureNoiseMultiplier` is strictly greater than the catalog 0.62 and eventually 1.0; assert `accuracy` never exceeds `1 − noiseMultiplier` for the installed sensor.
 
-- **Where:** `src/farmbench/tools/registry/observe.ts#get_fields` (`:398` publishes `soil: { waterMm: soil.waterMm }`); `src/farmbench/engine/observe-views.ts#projectFieldBlocks` (`:3340` publishes `soilWaterMm: field.soil.waterMm` into `get_observation` via `:4529`); `src/farmbench/tools/registry/observe.ts#get_observation` (`:313–362`, order 0, phase `'*'`, read-only). Contract source: `lat.md/land-water.md` ("the exact hidden moisture is never published") and `src/farmbench/engine/sensor-irrigation.ts` header (`:1–7`).
-- **Why it matters:** the probe's entire advertised value is that an agent pays `24,000` cents + `1.5` owner-hours for a *better estimate* of root-zone moisture. Both free, always-available read tools publish the exact `field.soil.waterMm` that the noisy advice adds error to. An agent can ignore `schedule_irrigation`'s advice and irrigate optimally from `get_fields`, so the advertised capability is economically dead and materially misleading. This is a trust-boundary/oracle leak, not a cosmetic issue.
-- **Exact fix:** stop publishing raw `field.soil.waterMm` from the public observation/field-read surface. In `tools/registry/observe.ts#get_fields`, replace `waterMm: soil.waterMm` with a bounded, state-derived band (e.g. a coarse WFPS bucket or `soilWaterBand`) labelled with `ADVISORY_PROJECTION_BASIS` / `settlementInput: false`; in `engine/observe-views.ts#projectFieldBlocks`, replace `soilWaterMm: field.soil.waterMm` with the same derived band. Keep the per-zone `soilWaterMm` projection behind the same label. Make `sensorIrrigationAdvice` the authoritative agent-facing moisture read, and update the `get_fields` description (`:371`) which currently promises "operational soil moisture".
-- **Positive regression scenario:** with an active probe, the agent's best moisture estimate is a band whose width shrinks to the published `0.62` multiplier; buying the probe measurably tightens the band and improves the chosen `advisedMm`.
-- **Negative regression scenario:** without a probe, no tool returns exact `waterMm`; the band stays at the `BASE_MOISTURE_ERROR_MM = 12` width, and a forged caller moisture value cannot be settled (`WATER_CALLER_INPUT_HANDLING.moisture_reading_mm = 'advisory'`).
+## SENS-03 — Medium — Two divergent sensor seams; drift is invisible to half the surface
 
-## F-02 (Medium) — Drift and recalibration fidelity apply only to irrigation advice, not scouting/weather/market reads
+- **Reality:** `info.sensors` (`InstalledSensor`, `src/farmbench/engine/info-sensors.ts`) has no `drift`/`accuracy`; `sensorNoiseMultiplier` (`info-sensors.ts:203`) feeds `scout_field_visit`, `get_advice`, `run_strip_trial` and weather/market multipliers from it, so drift never reaches those reads. `state.sensors` (`SensorState`, `src/farmbench/engine/state/sensing-state.ts`) carries `drift`/`accuracy` and drives `sensorIrrigationAdvice`, `moistureSensorCoverage`, `recalibrate_sensor` and NAV. `get_sensors` (`info-economy.ts` order 79.5) lists only `info.sensors`, so an agent cannot see a sensor's drift or accuracy there; `get_observation.infoNetwork.sensorCoverage` uses the info seam too.
+- **Fix (exact):** single-source the service state on `SensorState` and have `get_sensors`/`sensorCoverage` join `state.sensors` by `id` to expose `drift` and `accuracy`; have `sensorNoiseMultiplier` apply the same `serviceNoise` correction (or deprecate the info-seam multiplier in favour of `moistureNoiseMultiplier` for moisture). Document the chosen authority in `lat.md/information-programs.md#Sensors and subscriptions`.
+- **Regression (positive):** after 50 nights with no service, `get_sensors` reports `drift: 1`, `accuracy: 0.38`, and `scout_field_visit` on focus `moisture` returns a noise multiplier equal to the unserviced irrigation multiplier (1.0), not 0.62.
+- **Regression (negative):** with a freshly installed probe, `get_sensors` and `scout_field_visit` both report 0.62; `recalibrate_sensor` updates the number reported by `get_sensors`.
 
-- **Where:** `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`:189–236`) normalizes published multiplier × drift × accuracy; `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (`:203–220`) multiplies the static catalog `noiseMultiplier` only. Live callers of the static path: `tools/registry/info-economy.ts#scout_field_visit` (`:679`), `#run_strip_trial` (`:982`), `tools/registry/observe.ts` (`weatherSensorMultiplier`, `:540`), `tools/registry/info-advice.ts` (`:547`), `tools/registry/field-work.ts` (`scoutingSensorMultiplier`, `:848`).
-- **Why it matters:** one installed probe presents two different fidelities — a drifted probe widens irrigation advice but still looks factory-fresh to moisture scouting, weather and market reads. The priced `recalibrate_sensor` fee therefore buys fidelity in only one lane, so the same hardware is inconsistently modelled and the agent is materially misled about what it purchased. Carried forward from the prior audit's F-01; still open in current source.
-- **Exact fix:** move the drift/accuracy normalization into `info-sensors.ts#sensorNoiseMultiplier` (make it accept the `state.sensors` seam and reuse the published-multiplier + `clampUnit` + `accuracyFactor` + `serviceNoise` math), then have `sensor-irrigation.ts#moistureNoiseMultiplier` delegate to it so there is one authority. Route all five callers above through that single helper, passing the persisted `state.sensors` rather than `info.sensors`.
-- **Positive regression scenario:** after `N` nights of `SENSOR_DRIFT_ACCRUAL_PER_DAY`, both the irrigation band and the moisture-scouting band widen to the same drifted multiplier.
-- **Negative regression scenario:** after a paid recalibration, both bands return to the catalog `0.62` baseline; no band ever falls below the `0.15` floor.
+## SENS-04 — Medium — `coverageAcres` (60) is published but never enforced
 
-## F-03 (Low) — `get_sensors` over-advertises and hides drift/accuracy
+- **Reality:** `SENSOR_CATALOG` publishes `coverageAcres: 60` for the probe; `buy_sensor` stores it and `get_sensors` shows it, but nothing compares `field.acres` to `coverageAcres` in acquisition or in `moistureNoiseMultiplier`/`sensorNoiseMultiplier`. A 200-acre field gets the full 0.62 multiplier from one 60-acre probe.
+- **Fix (exact):** in `buy_sensor` (or `createInstalledSensor`) optionally set `coverageAcres = sensor.coverageAcres`, and scale the service multiplier by `min(1, coverageAcres / field.acres)` in `moistureNoiseMultiplier` (or refuse/warn when `field.acres > coverageAcres`, returning `INSUFFICIENT_COVERAGE` with a `quantity` suggestion).
+- **Regression (positive):** a 60-acre field with one probe returns 0.62; a 120-acre field with one probe returns a multiplier between 0.62 and 1.0 consistent with the published coverage share; buying a second probe on a second field restores 0.62 there.
+- **Regression (negative):** assert the multiplier never drops below 0.62 for a field larger than coverage acres without a second unit, and that `get_sensors` continues to display the coverage value actually used.
 
-- **Where:** `src/farmbench/tools/registry/info-economy.ts#get_sensors` (`:434–435` description promises "the current observation-noise multiplier by focus"; handler `:436–464` returns only `sensors`, `expired`, `catalogue`, `catalogAuthority`, `residualBySensorId`). `recalibrate_sensor` names `get_sensors` as its enabling tool (`tools/registry/machinery-repair.ts:677/:692`), but the read does not surface `drift`/`accuracy` from `state.sensors`.
-- **Why it matters:** an agent following the advertised enabling tool cannot see which probe drifted or what band is currently active; the promised by-focus multiplier is absent. Material but localized agent friction and description/schema drift.
-- **Exact fix:** add `noiseMultiplierByFocus` to the `get_sensors` result, computed from `sensor-irrigation.ts#moistureNoiseMultiplier` (moisture) and `info-sensors.ts#scoutingSensorMultiplier`/`weatherSensorMultiplier`; merge `drift`/`accuracy`/`active` from `state.sensors` into each row keyed by sensor id. If that is not desired, correct the description at `:434–435` and point the enabling hint at the Night `SENSOR_DRIFT_DUE` notice instead.
-- **Positive regression scenario:** after a drift notice, `get_sensors` shows the drifted probe, its widened band by focus, and `recalibrate_sensor` resolves the same id.
-- **Negative regression scenario:** a fresh probe shows `drift: 0`, `accuracy: 0.38`, band `0.62`; no advertised field is missing from the result.
+## SENS-05 — Medium — `schedule_irrigation` advertises `mm`/`soilMoistureMm` and silently ignores them
 
-## F-04 (Low) — `createInstalledSensor` field-existence guard has no live caller
+- **Reality:** exported schema (`exportToolSchemas()`) contains `mm` and `soilMoistureMm`; the handler (`registry/crop-animal-expansion.ts` order 146.5) ignores both and derives `advisedMm` from `sensorIrrigationAdvice`. No `ignoredArgs` echo. An agent that passes an explicit depth gets a different one.
+- **Fix (exact):** either remove `mm`/`soilMoistureMm` from the declared surface (add a `schedule_irrigation` entry to `TOOL_ARG_KEYS_BY_NAME` / audit map) or echo them in `data.ignoredArgs` with the reason (matching the `WATER_CALLER_INPUT_IGNORED` pattern). Prefer the echo so a caller can see the requested vs advised depth.
+- **Regression (positive):** a `schedule_irrigation` call with `mm: 40` returns `data.ignoredArgs: ['mm']` and `data.advice.advisedMm` equal to the sensor-derived value; no `mm` is fed to `createIrrigateWorkOrder`.
+- **Regression (negative):** a `schedule_irrigation` call with only `fieldId` succeeds; exported schema for `schedule_irrigation` no longer lists `mm` if the echo is not implemented.
 
-- **Where:** `src/farmbench/engine/info-sensors.ts#createInstalledSensor` (`:147–171`) and `#sensorAppliesToField` (`:135–144`, the `farm.fields.some(...)` branch at `:143`); sole call site `tools/registry/info-economy.ts#buy_sensor` (`:385–392`) passes no `farm`; the tool's manual field check is `:316–327`.
-- **Why it matters:** the engine helper cannot, on its own, reject an unknown field for a field-scoped device — it relies entirely on the tool's duplicate check. Any future direct engine caller could bind a probe to a non-existent field. A helper/gate with no live caller is not an implemented loop (prompt §3).
-- **Exact fix:** pass `farm: state` to `createInstalledSensor` in `buy_sensor` (`:385–392`) so `sensorAppliesToField`'s existence branch is live; keep the tool's `UNKNOWN_FIELD` check as defense-in-depth or remove it in favour of the engine guard and translate the thrown `RangeError` to the registered code.
-- **Positive regression scenario:** a direct `createInstalledSensor({ sensorId: 'soil_moisture_probe', fieldId: 'NOPE', farm })` throws "requires a valid field assignment".
-- **Negative regression scenario:** a valid field id still installs and persists the binding; farm-wide devices (`coverageAcres === null`) remain unscoped.
+## SENS-06 — Low — `get_sensors` description promises a per-focus multiplier the payload never returns
 
-## F-05 (Low) — `sensorResidualCents` kind→catalog mapping is not one-to-one
+- **Reality:** `get_sensors` description says "plus the current observation-noise multiplier by focus". The invoke returns `{ sensors, expired, catalogue, catalogAuthority, residualBySensorId }` only; `field_id` in its exported schema is also ignored by the handler.
+- **Fix (exact):** either add `noiseByFocus` computed from `scoutingSensorMultiplier`/`weatherSensorMultiplier`/`marketSensorMultiplier` and `moistureNoiseMultiplier` into the `get_sensors` result, or trim the description; read the `field_id` arg (or stop advertising it).
+- **Regression (positive):** `get_sensors` returns `noiseByFocus: { moisture, nutrient, pest, weather, market }` whose values match the multiplier each tool would apply.
+- **Regression (negative):** calling `get_sensors` with `field_id: 'unknown-field'` (if the arg is kept) returns an empty sensor list or `UNKNOWN_FIELD`, never the unfiltered list.
 
-- **Where:** `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (`:272–284`): `soil_moisture`/`field_sensor`→`rain_gauge`, `imagery`→`market_terminal`; fallback consumer `scoring.ts#sensorCapitalCents` (`:366–379`).
-- **Why it matters:** the residual valuation is deliberately conservative (never above purchase cost) and is correct for `soil_probe` (→ `soil_moisture_probe`, 24,000c = purchase price), but a hand-written kind map can drift from `SENSOR_CATALOG` and does not identify the installed device. Reached only for records whose `sensorId` has no catalog definition.
-- **Exact fix:** derive the residual from `SENSOR_BY_ID.get(sensorId)?.costCents ?? 0` (one authority) instead of a second literal kind map; if a conservative floor is required for unknown ids, name it as a published constant with provenance. Keep `scoring.ts#sensorCapitalCents` preferring catalog-by-sensorId.
-- **Positive regression scenario:** a yield-monitor record with a known `sensorId` values at the yield-monitor catalog cost; probe values at 24,000c.
-- **Negative regression scenario:** no residual ever exceeds the paid catalog purchase cost; an unknown id contributes zero.
+## SENS-07 — Low — Exported schema and invariant coverage drift
 
----
+- **Reality:** `buy_sensor` exported schema lists `sensorId`/`field_id` only, while the handler accepts `sensor`/`sensor_id`/`fieldId`/`field`; `additionalProperties: false` means a strict provider cannot learn the accepted aliases. `assertSensors` does not assert `sensor.sensorId` resolves in `SENSOR_CATALOG` nor that `sensor.fieldId` exists in `state.fields`.
+- **Fix (exact):** add `buy_sensor` to `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`) with the handler's alias set so `aliasExpandedSchema` exposes both spellings; in `assertSensors` (`invariants-sensing-marketing-water.ts`) reject an unknown `sensorId` and a `fieldId` absent from `state.fields`.
+- **Regression (positive):** exported `buy_sensor` schema exposes both `sensorId` and `sensor_id` (and `field_id`/`fieldId`); a state with a sensor whose `sensorId` is not in `SENSOR_CATALOG` fails `assertInvariants` with a specific message.
+- **Regression (negative):** a valid bought probe passes the invariants unchanged; a `buy_sensor` with `sensor_id: 'soil_moisture_probe'` and `fieldId: <existing>` succeeds and produces a state that passes invariants.
 
-## Resolved since prior audit (do not re-report as open)
+## Resolved in current source (not open)
 
-Source-verified against current code; these were open or noted caveats in the matching/prior audit and are now resolved:
-
-1. **SM-01** — published `0.62` band reaches advice: `publishedSensorNoiseMultiplier` consumed at `sensor-irrigation.ts:215` (advice) and `:352` (recalibration).
-2. **SMP-01** — expired probes no longer reach the band: `sensorExpired` at `sensor-irrigation.ts:205`; NAV zeroes expired at `scoring.ts:378`.
-3. **SMP-02** — drift reaches the band: `sensor-irrigation.ts:220–232`, accrued nightly by `machinery-system.ts:682`, recovered by `recalibrate_sensor`.
-4. **SMP-03** — quantity stacking: `buy_sensor` rejects `quantity > 1` with `DUPLICATE_SENSOR` (`info-economy.ts:346`), so a single call cannot stack identical probes.
-5. **Catalog identity & price authoritative** — `sensorDefinition` + `sensor.costCents`; no caller price accepted.
-6. **NAV counted once** — `sensorResidualCents('soil_probe')` = 24,000c in `computeNav` via `sensorCapitalCents` (`scoring.ts:817/853`).
-7. **Field existence validated before cash** — `info-economy.ts:316–327` precedes `payCash` at `:393`.
-8. **Night drift caller live** — `machinery-system.ts:682`; **recalibration tool registered** — `machinery-repair.ts:649–733` (single entry).
-
-Not resolved (carried forward): prior F-01 → F-02 (Medium), prior F-02 → F-05 (Low). New: F-01 (High), F-03, F-04 (Low).
-
-## Scope notes (not findings)
-
-- No `sell_sensor`/sensor-resale or reassignment seam exists; `automation-assets.ts:761–762` publishes `sensorResale: false`, `sensorReassignment: false`. Documented as intentional in `lat.md/scheduler.md`; excluded from findings.
-- No fixed-seed 365-day dispatcher probe was run per operator instruction; runtime repeatability/economics are not claimed.
+- SM-01: `publishedSensorNoiseMultiplier` is consumed in `sensor-irrigation.ts` (`moistureNoiseMultiplier`, line 241).
+- SMP-01: expired probes are filtered by `sensorLive` → `sensorExpired` before the band.
+- SMP-02: drift reaches the band through `serviceNoise`.
+- SMP-03: `buy_sensor` refuses `quantity > 1` with `DUPLICATE_SENSOR`.

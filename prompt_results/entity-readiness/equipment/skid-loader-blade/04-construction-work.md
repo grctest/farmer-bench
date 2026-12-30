@@ -1,27 +1,71 @@
 # Stage 4 — Construction work enabled
 
-**Verdict: Partially functional.** A `construct` work order bound to `skid_loader_blade` does mutate structure condition (`applyStructureConstruction`, idempotent on `lastConstructWorkOrderId`) and resale value, and a non-construct job is refused. However the condition gain is a flat `CONSTRUCT_CONDITION_GAIN_PCT = 10` regardless of hours, load, fuel or attachment width — Critical EQ-C1. The trailing prompt phrase "used for grading and snow" has no snow-specific mechanic; `CONSTRUCT_SUB_TASKS` are only `grade/dig/lift/carry`.
+**Stage verdict: Partially functional (source-verified).** A construct work
+order does change structure condition, idempotently, and non-construct jobs are
+refused, but the condition gain is a flat 10 points unrelated to work volume
+(Critical, EQ-C1) and the attachment-suitability/overload gate is unreachable
+from the public work-order path (High, BLF-H1). No runtime probe was performed.
 
-**Persona:** seed `3`, `standard`, 365 days. **Runtime:** not re-probed.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days.
+
+## Requirement
+
+A `construct` work order bound to `skid_loader_blade` changes structure
+condition (`CONSTRUCT_CONDITION_GAIN_PCT = 10`, idempotent on
+`lastConstructWorkOrderId`); a non-construction job is refused.
 
 ## Evidence matrix
 
-| Gate | Public tool / action & schema | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `start_work_order` order 10 (`scheduler`, `M/A/E`) admits `operation`, `structureId`, `assetId`, `requiredAttachmentId`, `attachmentKind`, `conditionGain`, `trafficOverride` | single registration; schemaWithExtraArgs | `createOperationWorkOrder` builds `constructEffect` with `conditionGain = 10`, caller gain echoed `ignoredArgs` | `activate_work_order` binds machine/operator; completion via `applyFieldOperationCompletion` | work-order `effectData.kind = 'construct_structure'` | `get_work_orders`, work-order alerts | condition/resale uplift, no direct cash | `registry-work-orders.ts#createOperationWorkOrder` (822), `registry/scheduler.ts#start_work_order` (342) | source-verified | Pass |
-| Effective | n/a | n/a | `applyStructureConstruction` raises `structure.condition` by `gain`, recomputes `resaleValueCents`, stamps `lastConstructWorkOrderId`/`constructDay` | `crop-operations.ts#applyFieldOperationCompletion` calls it on completion | `structure.condition`, `resaleValueCents`, once-key | structure condition visible in `get_machinery_status`/observation structures | NAV +10% of full basis per order | `infrastructure-assets.ts#applyStructureConstruction` (1540), `crop-operations.ts` (1605–1613), `scoring.ts#structureNavBasisCents` (431) | source-verified | **Fail (EQ-C1)** |
-| Idempotent | n/a | n/a | `lastConstructWorkOrderId === workOrderId` → no-op; `condition >= 100` → no-op | completion replay safe | once-key persisted | n/a | single post | `infrastructure-assets.ts` (1568–1578) | source-verified | Pass |
-| Attachment gate | `requiredAttachmentId: 'skid_loader_blade'` / `attachmentKind: 'loader'` | `machine-capability.ts#machineCapabilityVerdict` | exact id/kind match required; construct sub-task suitability checked | activation refuses mismatch with `enablingTool: configure_machine` | order effect + bound attachment | rejection carries reason | n/a | `machine-capability.ts` (382–479), `application-constraints.ts` (1972) | source-verified | Pass |
-| Non-construct refused | `start_work_order construct` with no structureId/assetId | n/a | `VALIDATION_ERROR` 'construct requires a structureId or assetId' | n/a | none | specific rejection | n/a | `registry-work-orders.ts` (896–906) | source-verified | Pass |
+| Gate | Status | Class | Exact source |
+|---|---|---|---|
+| `construct` is a work-order operation | pass | source-verified | `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` includes `'construct'`; `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`) dispatches it |
+| Construct needs a target | pass | source-verified | `createOperationWorkOrder` returns `VALIDATION_ERROR` "construct requires a structureId or assetId" |
+| Structure target validated | pass | source-verified | unknown `structureId` → `UNKNOWN_STRUCTURE`; unknown `assetId` → `UNKNOWN_ASSET` |
+| Effect stores published gain | pass | source-verified | `constructEffect = { kind: 'construct_structure', structureId, conditionGain: CONSTRUCT_CONDITION_GAIN_PCT }`; a differing caller `conditionGain` is echoed in `ignoredArgs`; `CONSTRUCT_CONDITION_GAIN_PCT = 10` in `src/farmbench/engine/infrastructure-assets.ts` |
+| Completion mutates condition | pass | source-verified | `src/farmbench/engine/scheduler/index.ts` → `applyFieldOperationCompletion` (`src/farmbench/engine/crop-operations.ts`) → `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` |
+| Idempotent on work-order id | pass | source-verified | `applyStructureConstruction` returns `applied: false` when `structure.lastConstructWorkOrderId === input.workOrderId` |
+| One construct per structure per year | pass | source-verified | same function: `structure.constructYearIndex === clock.yearIndex` returns `applied: false` |
+| Condition bounded to 100 | pass | source-verified | `condition = min(100, condition + gain)`; basis re-derived from `fullResaleValueCents` |
+| Resale recomputed | pass | source-verified | `resaleValueCents = max(old, round(basis × condition / 100))`; `stormDamagePct` cleared at 100; `constructReady = machineId !== null` |
+| Non-construct job refused | pass | source-verified | `machineCapabilityVerdict` per-machine capability rule (`IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT` with `enablingTool: 'configure_machine'`) — a loader/blade can only run `construct` |
+| Attachment-scoped construct gate | pass (only when named) | source-verified | `machineCapabilityVerdict` enforces `effectData.requiredAttachmentId` and `effectData.attachmentKind` (`IMPLEMENT_INCOMPATIBLE`) |
+| Loader suitability / overload gate at activation | **fail (unreachable)** | source-verified | the branch requires `constructEffect.subTask !== undefined`; `createOperationWorkOrder` never reads `subTask` or `actualLoadT`, so the gate is dead on the public path (BLF-H1) |
+| Bare loader can grade without the blade | **fail** | source-verified | `skid_loader` itself has `capabilities: ['construct']` and all four `suitableConstructTasks`; without `requiredAttachmentId` nothing requires the blade |
+| Gain priced by work volume | **fail** | source-verified | `applyStructureConstruction` ignores acres/hours; a 1-acre job grants the full 10 points (EQ-C1) |
 
-## Complete trace
+## End-to-end trace
 
-- **Order creation.** `createOperationWorkOrder('construct', ...)` requires a `structureId` (structure condition) or `assetId` (infrastructure asset). It reads `callerConditionGain` only to flag `ignoredConditionGain` when it differs from 10, then stamps `constructEffect.conditionGain = CONSTRUCT_CONDITION_GAIN_PCT` (10), plus `requiredAttachmentId`/`attachmentKind` when supplied. The field must resolve and cannot be an energy site.
-- **Binding.** On `activate_work_order`, `machineCapabilityVerdict` rejects a blade-bound job whose `requiredAttachmentId` differs from the effective attachment id/kind (`IMPLEMENT_INCOMPATIBLE`, `enablingTool: configure_machine`), and for loader jobs runs `constructAttachmentGate` on the sub-task (blade can `grade` only) and the 1.2 t rating. An overload returns `LOADER_OVERLOAD` with `overloadRatio` and `wearUpliftPct`.
-- **Completion.** `applyFieldOperationCompletion` sees `operation === 'construct'` and `effectData.kind === 'construct_structure'`, and calls `applyStructureConstruction` with the stored `conditionGain`, the machine id, work-order id and completion clock. The helper returns early for an unknown structure, a non-positive gain, condition ≥ 100, or a replayed `lastConstructWorkOrderId`; otherwise it sets `condition = min(100, condition + gain)`, recomputes resale from the stable `fullResaleValueCents` basis, clears failed-storm stamps when condition reaches 100, and stamps the once-key. A parallel `applyInfrastructureConstruction` exists for infrastructure assets with the same flat 10-point gain.
-- **Settlement.** No cash posts in the completion; NAV rises through `structureNavBasisCents`/`resaleValueCents` by 10% of the full-condition basis per order. Because the gain is independent of hours/fuel/load, ten minimal orders can restore a structure from 0 to 100 — EQ-C1.
-- **Snow:** the blade's published construct task is grading only; no snow construct sub-task, weather or tool exists. This is informational (no tool advertises snow), not a finding.
+- **Exposed** — `start_work_order` (order 10, `scheduler`), `activate_work_order`
+  (order 12), `get_work_orders` (observe). `start_work_order` schema carries
+  `operation`, `structureId`, `requiredAttachmentId`, `attachmentKind`, `acres`.
+- **Reachable** — requires a field id (or defaults to the first trafficable
+  field), a known structure, an owned construct-capable machine, an operator
+  (`construct: 'machine_operator'`), and trafficable ground; a `trafficOverride`
+  flag prices forced work.
+- **Executed** — the scheduler advances the order with
+  `order.acres / order.areaRateAcH` hours; on completion
+  `applyStructureConstruction` writes condition and resale once.
+- **Effective** — NAV reads `structureNavBasisCents(structure)` from
+  `resaleValueCents` (`src/farmbench/engine/scoring.ts`). For the opening
+  structures, +10 points is roughly +285,714¢ (machine shed at 70%) to
+  +357,143¢ (barn at 70%) per structure per year.
+- **Observable** — `get_work_orders` shows the construct order and its
+  `effectData`; `get_machinery_status` shows blade condition/hours; observation
+  shows structure condition via `infrastructure.structures`.
+- **Settled and durable** — no cash posts on completion; the structure record,
+  `lastConstructWorkOrderId`, `constructYearIndex`, `lastConstructMachineId`
+  and `constructReady` are persisted state and survive ticks.
+- **Repeatable** — within a crop year the same structure is skipped; on the next
+  crop year (condition < 100) another construct is allowed.
+- **Economics** — a 1-acre construct job on the blade rate (~2.49 ac/h) is
+  ~0.40 h ≈ 2 L fuel, costing ~240–270¢ of fuel, for a 10-point structure gain
+  worth ~285,000–357,000¢. That is the Critical EQ-C1 exploit.
 
-**Finding(s):** EQ-C1 (Critical, open) — exact fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md#eq-c1--construct-condition-gain-is-flat-not-priced-by-work-performed).
+## Notes
 
-Back to the [pack index](README.md).
+- `construct_infrastructure` (non-structure assets) is a separate path: the
+  scheduler completion is a no-op and `manage_infrastructure` applies
+  `applyInfrastructureConstruction` after the order completes. The same annual
+  guard exists there.
+- No runtime probe was performed.

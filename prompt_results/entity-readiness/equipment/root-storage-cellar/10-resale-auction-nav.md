@@ -1,34 +1,35 @@
-# Stage 10 — Resale, auction and NAV
+# 10. Resale, auction and NAV
 
-**Verdict: Partially functional**
-
-## Claim under test
-
-The cellar is a fixed asset with condition-driven resale; `resaleValueAtCondition` and `auctionRealisedGrossCents` are live on a sell action; auction price comes from source truth; cash/receivables/NAV post once; a storm-damaged or failed cellar sells for less; the asset is removed on disposal; `scoreFarmRun` counts structure, stored cwt and receivable.
-
-## Complete trace
-
-| Gate | Finding | Evidence class |
-|---|---|---|
-| Exposed | `sell_structure` (machinery domain, `M/A/E`) is provider-visible; `structureResaleValueAtCondition`, `auctionSettlement`, `assetFullConditionValueCents` are live engine authorities (`structures.ts#structuresToolEntries:187–344`; `machinery.ts:506–532`). | source-verified |
-| Reachable | Sale by `structureId`; `UNKNOWN_STRUCTURE` for bad id; `structureInUse` blocks sale while the cellar holds inventory; `lienSaleGuard` blocks a liened structure (`structures.ts:199–244`). | source-verified |
-| Executed (price) | `structureSaleGrossCents` → `structureResaleValueAtCondition` → `resaleValueAtCondition` (full-condition basis × condition/100). `auctionSettlement(gross, AUCTION_TRANSPORT_CENTS)` applies the 3 % commission and flat transport; caller price/transport args are ignored and echoed. `bookValueCents = gross`, gain/loss posted to `other_income`/`losses`. | source-verified |
-| Effective | Condition writes down resale at storm/flood time via `applyStructureConditionWrite`; a damaged cellar therefore sells below a maintained one. On success the structure is filtered out of `state.structures`, and `clearProtectedStructureSeams`, herd `housingId` and machine `layUpStructureId` seams are cleaned (`structures.ts:307–338`). | source-verified |
-| Effective (NAV) | `collectRawSums` sums `lot.valueCents` (stored roots), `structureNavBasisCents(structure)` for every structure, and `receivables` from the ledger; structure/asset write-downs and the `structures` haircut flow into `scoreFarmRun` (`scoring.ts#collectRawSums:765–859`, `#scoreFarmRun:1291+`). | source-verified |
-| Settled once | One balanced ledger entry per sale; `assertStateInvariants` rejects any post-invoke state with a lot referencing a missing structure, preventing a double-sale leaving dangling inventory. | source-verified |
-
-## Defect / caveat
-
-- **RC-AUCTION-PATH (Low):** `auctionRealisedGrossCents` (seeded condition × hours × age × market-day noise) is a live caller on **machine** auctions (`machinery-auction.ts`, `quotes.ts`) but **not** on the cellar sale. The cellar uses deterministic `auctionSettlement` on `resaleValueAtCondition`. Price is still source truth (no caller label), but the advertised realised-auction path does not price structures, so a cellar sale has no auction-noise realization. This is informational, not a money-mint defect.
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `sell_structure` | cellar disposal | source-verified |
-| `structureResaleValueAtCondition` / `resaleValueAtCondition` | condition-driven resale | source-verified |
-| `auctionSettlement` | commission/transport settlement | source-verified |
-| `auctionRealisedGrossCents` | machine-only auction noise | source-verified |
-| `collectRawSums`, `scoreFarmRun` | NAV structure/inventory/receivable | source-verified |
+| Cellar resale follows condition | PASS | `sell_structure` (`structures.ts:219`) uses `structureResaleValueAtCondition` (`machinery.ts:514` → `resaleValueAtCondition`, `:493`) which scales a stable full-condition basis by `condition/100`; `min` with `structureSaleBasisCents`. |
+| Auction/sale price from source truth, not caller label | PASS | Price-like caller args (`priceCents`, `grossCents`, `marketValueCents`, `transportCents`) are ignored/reported; settlement via `auctionSettlement` (`machinery.ts:2218`, 3 % commission + transport). |
+| `auctionRealisedGrossCents` live on a sell action | PARTIAL | Live for machines (`machinery-auction.ts:70`); structures sell through `structureResaleValueAtCondition` instead. Condition-driven truth is applied; only the specific symbol is not the structure path. **RC-12** |
+| Storm-damaged/failed cellar sells for less | PASS | `applyStructureConditionWrite` reconciles `resaleValueCents` on every damage write; sale uses the same basis. Condition-0 → zero quote. |
+| Asset removed from inventory on disposal | PASS | `structures` array filtered at index; linked infrastructure/perennial/processing seams cleared; `structureInUse` refuses occupied/linked structures. |
+| Cash/NAV post once | PASS (with RC-07 caveat) | `postLedgerEntry` in `sell_structure`; NAV `structures` bucket from `state.structures` (`scoring.ts:884-890`), inventory bucket from `lot.valueCents` (`scoring.ts:852-857`), receivables from ledger. No double count. Without `costBasisCents` the `structures` account is not credited on sale (**RC-07**). |
+| `scoreFarmRun` counts structure + stored cwt + receivable | PASS | `structures` bucket, `inventory` (stored lots at `valueCents`), `receivables` buckets all in `assembleNav` (`scoring.ts`). |
 
-Back to the [pack index](README.md).
+## Complete trace
+
+- Public tool: `sell_structure` (`structures.ts:219`, domain `machinery`, M/A/E).
+- Gate order: exists → `structureInUse` (includes root lot occupancy, `structures.ts:105-125`) → `lienSaleGuard` → basis ceiling → `auctionSettlement`.
+- Engine write: remove structure entry; ledger entries cash debit, structures credit (only if booked basis), other_income credit for gain or losses debit.
+- NAV: `scoring.ts#collectRawSums`/`assembleNav`.
+- Invariants: `invariants.ts#assertStructures`.
+- Observation: `get_storage_status` publishes `condition` and `stormDamagePct`; no resale quote in the storage slice (NAV tool does).
+
+## Findings
+
+- **RC-07** (Medium) — missing `costBasisCents` makes sale proceeds all gain.
+- **RC-12** (Low) — `auctionRealisedGrossCents` not on the structure sale path.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: condition-driven sale and NAV live; accounting basis gap

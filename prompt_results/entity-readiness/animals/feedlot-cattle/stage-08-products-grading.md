@@ -1,39 +1,49 @@
-# Stage 8 - Products and quality grading
-
-**Verdict: partial.** Grade is derived from persisted pen truth at both carcass outlets and a better grade really pays more, but the two outlets price different pounds (62% dressed carcass versus live pounds), so the same pen is worth ~1.61x more through the process-then-sell route.
+# Stage 08 — Products and quality grading
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `send_to_processing` order 66, markets domain, M/A/E (`src/farmbench/tools/registry/markets.ts:1415-1424`); `process_livestock` order 92.5, livestock domain, M/A/E (`src/farmbench/tools/registry/animal-care.ts:1153-1164`); `sell_product` order 52 (`markets.ts:909-918`). | source-verified | pass |
-| Reachable | Both carcass routes need a live herd; `process_livestock` additionally needs the sale gate to clear and the feedlot readiness class to be `ready` (`animal-care.ts:1283-1331`); `send_to_processing` needs a processor slot and delivery acceptance (`markets.ts:1583-1615, 1750-1777`). | source-verified | pass |
-| Executed | `beefCarcassGrade` derives prime/choice/select/standard from persisted `avgWeightKg` share of 650 kg, capped by ration completeness, health and disease (`src/farmbench/engine/livestock-processing.ts:296-330`); `beefCarcassGradeForHerd` reads the herd fields (`332-345`). `send_to_processing` computes `weightLb = avgWeightKg * 2.20462`, then `payoutPerHead = round(weightLb * 0.62 * 210 * gradeMultiplier(grade))` (`markets.ts:1650-1695`). `process_livestock` mints a lot with `livestockProductLotAmounts`: for a `lb` product, `quantity = round(head * avgWeightKg / KG_PER_LB)` - live pounds - valued at 210c/lb (`src/farmbench/engine/animal-enterprises.ts:159-195`; `animal-care.ts:1332-1340`). `sell_product` then prices the lot through `settledLotPriceCents` using the persisted lot grade (`registry-livestock-sales.ts:646-701`). | source-verified | pass |
-| Effective | Grade moves price through `gradeMultiplier`: prime 1.0, choice 0.98, select 0.9, standard 0.72 (`src/farmbench/engine/grade-discounts.ts:15-22`; `src/farmbench/engine/market-sale-paths.ts:744-748`). Caller grade/weight args are ignored (`markets.ts:1726-1736`; `IGNORED_SALE_PRICE_ARGS`). **But the weight basis differs:** at 650 kg (1,433 lb), `send_to_processing` pays 1,433 x 0.62 = 888.5 lb x 210 = 186,577c/head before grade, while the processed lot carries 1,433 lb x 210 = 300,931c/head before grade. | source-verified | **fail on parity** |
-| Observable and recoverable | `payoutBasis` names "graded carcass at 62% dressing per head (grade)" for the processor route (`markets.ts:1695`); the processed lot persists `grade`, `processingQuality` (welfare, weight, health, disease) and herd provenance (`animal-care.ts:1403-1501`). | source-verified | pass |
-| Settled and durable | Processor route removes head/value and books a `processing` receivable settled by the Night market pass (`markets.ts:1871-1950`; `src/farmbench/engine/market-system.ts#settleDueProcessing`). Process route mints inventory, then `sell_product` posts cash; both use one balanced ledger and the shared grade table. | source-verified | pass |
-| Repeatable and economical | Grade is sticky on the lot: a later label cannot upgrade it (`registry-livestock-sales.ts:653-670`). The welfare multiplier is applied on top at both outlets (`markets.ts:1826-1833`; `registry-livestock-sales.ts:1072-1073`). | source-verified | pass |
+| Gate | Check | Evidence class | Source symbol | Result |
+|---|---|---|---|---|
+| Exposed | Feedlot sells `graded-carcass` (catalog price 210¢/lb) and `manure` | source-verified | `catalog/data/animals/animals.json:60-79`; `catalog/data/products/livestock.json:163` | Pass |
+| Exposed | `MEAT_DRESSING_SHARE.feedlot = 0.62` is the published carcass conversion | source-verified | `engine/livestock-processing.ts#MEAT_DRESSING_SHARE` | Pass |
+| Executed | `beefCarcassGrade` derives prime/choice/select/standard from persisted weight × market share, ration completeness, health and disease | source-verified | `livestock-processing.ts#beefCarcassGrade` | Pass |
+| Executed | A higher grade pays more via `gradeMultiplier` (prime 1.0, choice 0.98, select 0.90, standard 0.72) | source-verified | `engine/grade-discounts.ts#GRADE_DISCOUNTS`; `market-sale-paths.ts#gradeMultiplier` | Pass |
+| Executed | `beefCarcassGradeForHerd` reads `herd.avgWeightKg`, `herd.healthPct`, `herd.disease`, `herd.feedLot.components` — no caller label | source-verified | `livestock-processing.ts#beefCarcassGradeForHerd` | Pass |
+| Executed | `send_to_processing` computes carcass pounds with `dressingShareFor(feedlot)=0.62`, multiplies by catalog price and grade | source-verified | `tools/registry/markets.ts` lines ~2120-2190; `animal-enterprises.ts#livestockProductLotAmounts` | Pass |
+| Executed | `process_livestock` (animal-care) stamps the grade on the inventory lot and prices it with the same helper | source-verified | `tools/registry/animal-care.ts` lines ~1400-1445 | Pass |
+| Executed | `manage_livestock action=processor_delivery` computes payout from live-weight `auctionBookValueCentsPerHead` (×0.74) instead of the carcass-lb basis | source-verified | `tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead`; line ~765 | **Fail — FL-02** |
+| Effective | Grade is persisted on the lot / herd before sale; sale consumes the persisted grade | source-verified | `animal-care.ts#processLivestock` (`processingQuality`, `grade` on lot); `sellLivestockProduct` | Pass |
+| Effective | Caller `grade`, `avgWeightKg`, `weightKg`, price marks are ignored | source-verified | `markets.ts` `ignoredArgs`; `sellLivestockProduct` `ignoredCallerArgs` | Pass |
+| Effective | Carcass outlet checks readiness (`NOT_READY`) and clinical/withdrawal/quarantine gates | source-verified | `markets.ts` `cullClassForHerd` check; `livestockSaleGate` | Pass (`send_to_processing` only) |
+| Exposed | `processorDeliveryAcceptance` result returns `grade: input.carcassGrade ?? 'A'` | source-verified | `livestock-processing.ts:1089` | **Fail — FL-07** |
 
 ## Trace
 
-- **Public tool/action:** `send_to_processing` (`herdId`, `headCount`, `pickupDay`, `transportCondition`), `process_livestock` (`herdId`, `headCount`, `product`), `sell_product` (`product`, `qty`).
-- **Registration/availability:** markets group orders 52 and 66; livestock process at 92.5; all M/A/E.
-- **Handler:** `markets.ts#send_to_processing`; `animal-care.ts#process_livestock`; `registry-livestock-sales.ts#sellLivestockProduct`.
-- **Engine mutation:** herd head/value removal, scheduled receivable, ledger; or inventory lot + processing quality.
-- **Scheduler/Night caller:** market system `settleDueProcessing` for the receivable; the feedlot tick for the pen that produced the weight.
-- **Persisted state/invariants:** `scheduled[]`, `inventory[]`, herd movements, `processorSlotLedger`; `assertInventorySeams`.
-- **Observation/alert:** cull/readiness reason, payout basis, lot provenance.
-- **Ledger/NAV settlement:** receivable -> cash; inventory -> cash at sale; NAV counts livestock at 0.85 and inventory at its bucket haircut.
+1. `process_livestock` (animal-care) → `beefCarcassGradeForHerd` →
+   `livestockProductLotAmounts({ basePriceCents: 210, basePriceUnit:'lb',
+   headCount, avgWeightKg, grade, dressingShare: 0.62 })` → minted lot quantity
+   in carcass lb with the grade and `processingQuality` stamped.
+2. `send_to_processing` (markets) → `beefCarcassGradeForHerd` →
+   `livestockProductLotAmounts(...)` → `payoutPerHead` = value/head; the
+   receiver books a `processing` scheduled receivable; Night settles cash.
+3. `manage_livestock action=processor_delivery` (depth) → same gate and
+   acceptance, but payout per head = `auctionBookValueCentsPerHead ×
+   gradeMultiplier`, where `auctionBookValueCentsPerHead` uses live pounds ×
+   hard-coded 0.74 dressing.
+4. Grade evidence: weight share ≥0.95 → prime; ≥0.85 → choice; ≥0.7 → select;
+   incomplete ration or health <70 or disease → ceiling `standard`; 70–85
+   health → ceiling `select`.
 
-## Grading reality
+## Quantified disagreement (FL-02)
 
-- **Inputs that move the grade:** live weight (share of 650), ration completeness (grain+hay), health, any active disease. Nothing else.
-- **Herd at 650 kg, grain+hay, health 95, no disease:** `prime`.
-- **Herd at 650 kg, hay only:** `standard` (ration incomplete cap).
-- **Herd at 650 kg, disease active:** `standard`.
-- **Herd at 455-552 kg:** `select` by weight.
-- **Caller overrides:** none - a `grade` argument is echoed as ignored.
+At 650 kg live, `feedlot`:
+- `carcassWeightLb(650)` = 650 × 2.20462 × 0.62 ≈ 888.5 lb → prime pays
+  ≈ 186,585¢/head before lot-level terms.
+- `auctionBookValueCentsPerHead` = 650 × 2.20462 × 210 × 0.74 ≈ 222,700¢/head
+  → ~19% more for the same animal and grade.
 
-## Findings
+## Verdict
 
-- FB-F2: weight-basis disagreement between the two graded-carcass outlets.
+**Partially functional** — grading and the main carcass lot basis are
+state-derived and grade-priced, but the alternate carcass outlet settles on a
+different weight basis (FL-02).

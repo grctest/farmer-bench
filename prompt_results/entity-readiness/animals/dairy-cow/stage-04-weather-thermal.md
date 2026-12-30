@@ -1,31 +1,44 @@
-# Stage 4 - Weather and thermal: good and bad
+# Stage 4 — Weather and thermal: good and bad
 
-**Verdict: partial.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Heat stress cuts intake | `heatIntakeFactor` | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`: onset 32 °C, floor at 38 °C, humidity uplift bands, airflow relief, density penalty, water-unavailable penalty | source-verified | met as a helper |
-| Live path threads persisted temperature | yes | `livestock-tick.ts` calls `heatIntakeFactor(runWx.tMaxC)` only for the layer baseline; dairy heat enters `thermalFactor` -> `effectiveYieldMultiplier` and `effectiveDiscipline.mortalityRate` | source-verified | temperature yes |
-| Live path threads cooling/water/density | yes | The live call passes **only** `tMaxC`; `relativeHumidityPct`, `airflowHours`, `densityRatio`, `waterAvailable` are not supplied anywhere in the tick. `livestock-ration.ts` lines 1029-1042 (lever comparison) are an advisory helper, not the tick. | source-verified | **missed** (D-F6) |
-| Intake change flows into milk | yes | `effectiveYieldMultiplier` (thermal factor folded back) -> `#productUnitsPerHead` | source-verified | met |
-| Intake change flows into welfare | yes | `herdWelfare` health component reads `healthPct`, which the thermal path debits; thermal loss is also recorded as `realizedLossCents` | source-verified | met indirectly |
-| Cooling/shade intervention mutates state | yes | `manage_dairy action=service_cooler` writes `HerdState.cooler.capacityCPerTick`; `cool_tank` lowers tank now; `manage_livestock action=shelter/microclimate` records shelter and airflow; winter cold uplift for ruminants (`RUMINANT_COLD_UPLIFT`) raises feed need | source-verified | met |
-| Heat warning published with next tool | yes | `livestock-depth.ts#HEAT_DANGER_THI 80`, `COLD_DANGER_WINDCHILL_C -12`; observation alerts in `observe-alerts.ts` (dairy tank >3 °C alert, heat/cold alerts) | source-verified | met |
-| Cold/wet wind raises maintenance | yes | `livestock-tick.ts` ruminant cold uplift on feed need when `tMinC < 0`; `BEDDING_DRY_DAYS 7` wet-bedding penalty | source-verified | met |
+A lactating cow does best in moderate conditions with cooling and water; heat
+stress cuts intake and yield, and cold/wet wind raises maintenance demand.
 
 ## Trace
 
-- Tool: `manage_dairy` (`service_cooler`, `cool_tank`), `manage_livestock` (`shelter`, `microclimate`), `get_observation`.
-- Handler: `src/farmbench/tools/registry/animal-care.ts` (dairy), `registry-livestock.ts` (shelter).
-- Engine: `livestock-ration.ts#heatIntakeFactor`, `livestock-tick.ts` thermal reserve path (`thermalReserveForHerd`), `livestock-depth.ts` heat/cold bands, `dairy-operations.ts#nextTankTempC` (ambient conduction).
-- Night: `advanceHerdForTick` applies thermal health/mortality and tank warming.
-- Persisted: `HerdState.tankTempC`, `cooler`, `shelterKind`, `microclimate`, `healthPct`.
-- Observation: heat/cold alerts, tank warning.
-- Ledger/NAV: cooler service cost (cash), thermal realized loss (value), no separate weather ledger.
-- Invariants: health 0..100, tankTempC bounded.
+| Element | Evidence | Class |
+|---|---|---|
+| Heat intake curve | `livestock-ration.ts#heatIntakeFactor`: onset 32 °C, floor at 38 °C (`HEAT_BANDS`), humidity uplift 5/15/25 %, airflow relief up to +0.12, over-density penalty up to −0.15, water-absent −0.10, floor 0.35 | source-verified |
+| Shelter relief | `#heatFactorForHerd` + `shelterThermalRelief(shelterKind)`; `SPECIES_HEAT_RECOVERY_SHARE.dairy_cow = 0.5` | source-verified |
+| Tick consumption | `advanceHerdForTick` → `herdDiscipline` (weather from `weatherForRunDay`) → `yieldMultiplier` with heat, `healthPenalty`, `mortalityRate`, notices; tick also computes `thermalFactor`/`heatLossCents` and composes `effectiveYieldMultiplier` | source-verified |
+| Milk flow | `effectiveYieldMultiplier` passed into `productUnitsPerHead` → per-head milk units (`advanceHerdForTick`, line ~1592/1608) | source-verified |
+| Cold / wet | `herdDiscipline` reads weather and shelter; `assessColdWetNewborn` covers newborn risk; wind chill/`coldDanger` in `herdClimateProjection` | source-verified |
+| Observability | `observe-views.ts#herdClimateProjection` publishes `thi`, `windChillC`, `heatDanger`, `coldDanger`, `thermalThreshold`, `heatCeilingC`, `heatFertilityCeilingC`; `herdDetailView` carries `heatDanger`/`thermalThreshold`/ceilings | source-verified |
+| Intervention | `manage_livestock action=shelter` (`registry-livestock-followups.ts#shelterFollowup`) validates open/windbreak/shelter/barn, charges a one-off fee (0/8,000/22,000/60,000 ¢), and persists `herd.shelterKind`; consumed on the next tick | source-verified |
+| Ventilation / water | `manage_livestock action=microclimate` persists `ventilationAirflowHours`; `waterAvailabilityForHerd` derives drinkable share from freezing/quality/troughs | source-verified |
+| Fertility | `thiConceptionPenalty` is inside `gestationLossProbability` on the Night conception path (resolved; do not re-report) | source-verified |
+| Alert | **no** `herd:heat_window` alert for `dairy_cow` (only `layer`, `feedlot`, `broiler`) | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- The helper supports the levers the prompt asks for, but the live dairy path only supplies temperature; cooling and water change other state (capacity, reserves), not the intake factor. That is a wiring gap rather than a missing mechanic (D-F6).
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `shelter` and `microclimate` actions | source-verified |
+| Reachable | pass — shelter fee affordable, state mutable | source-verified |
+| Executed | wired — `herdDiscipline` reads persisted shelter/ventilation/water on each tick | source-verified |
+| Effective | pass — intake/yield/health changes; cooling and shelter have real effects | source-verified |
+| Observable / recoverable | **partial** — current THI/heatDanger published, but no dairy heat/cold alert with an enabling tool (F-05) | source-verified |
+| Settled / durable | pass — shelterKind persists; loss/delta settles in tick | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- **F-05 (Medium):** no forward heat-window (or cold-wet) alert for `dairy_cow`;
+  the observation exposes current-day THI/danger bands but not the seeded
+  forecast reminder that layers/feedlot/broiler receive.
+- Note: shelter is a one-off priced state change (not a per-tick notice), and
+  `shelterThermalRelief` is read on the next Night tick, so the intervention is
+  real and persisted.
+
+**Stage outcome:** source-verified as implemented; alert gap open.

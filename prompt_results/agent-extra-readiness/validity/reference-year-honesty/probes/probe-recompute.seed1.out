@@ -1,0 +1,52 @@
+{
+  "seed": "1",
+  "years": 1,
+  "driver": "dispatcher",
+  "allFields": true,
+  "allMatch": false,
+  "comparison": [
+    {
+      "field": "outcome",
+      "committed": "completed",
+      "recomputed": "completed",
+      "match": true
+    },
+    {
+      "field": "openingNavCents",
+      "committed": 35110638,
+      "recomputed": 22178500,
+      "match": false
+    },
+    {
+      "field": "terminalNavCents",
+      "committed": 12064668,
+      "recomputed": 9068938,
+      "match": false
+    },
+    {
+      "field": "profitCents",
+      "committed": -23045970,
+      "recomputed": -13109562,
+      "match": false
+    },
+    {
+      "field": "profitable",
+      "committed": false,
+      "recomputed": false,
+      "match": true
+    },
+    {
+      "field": "harvestedCropLots",
+      "committed": 0,
+      "recomputed": 0,
+      "match": true
+    },
+    {
+      "field": "finalHash",
+      "committed": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b",
+      "recomputed": "2ec0a165899958757545e536b45c083de542fd4480fc8d599d531d7443bcfe7d",
+      "match": false
+    }
+  ],
+  "ticks": 1460
+}

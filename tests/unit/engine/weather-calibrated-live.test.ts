@@ -6,6 +6,7 @@ import {
   AMES_ANCHOR,
   DEFAULT_ENABLED_EXTREME_PACK,
   isWhiplashSequence,
+  wetDayStationaryProbability,
 } from '../../../src/farmbench/engine/calibrated-weather.ts';
 import { resolveRunConfig } from '../../../src/farmbench/engine/run-config.ts';
 import type { FieldState } from '../../../src/farmbench/engine/state/types.ts';
@@ -26,7 +27,13 @@ describe('live calibrated weather generation', () => {
   test('wet-day amounts are heavy-tailed and multi-day spells occur', () => {
     const year = weatherYear('live-calibrated-seed');
     const wetDays = year.filter((day) => day.isWetDay === true);
-    expect(wetDays.length).toBeGreaterThan(90);
+    const expectedWetDays =
+      92 * wetDayStationaryProbability('MAM') +
+      92 * wetDayStationaryProbability('JJA') +
+      91 * wetDayStationaryProbability('SON') +
+      90 * wetDayStationaryProbability('DJF');
+    expect(wetDays.length).toBeGreaterThan(expectedWetDays * 0.8);
+    expect(wetDays.length).toBeLessThan(expectedWetDays * 1.2);
     expect(year.filter((day) => day.precipMm > 25).length).toBeGreaterThan(0);
     const hasSpell = year.some(
       (day, index) =>
@@ -213,6 +220,69 @@ describe('live spatial and microclimate weather', () => {
       profile: fieldWeatherProfileForField(field),
     });
     expect(composed.tMinC).toBeLessThan(regional.tMinC + 1);
+  });
+
+  test('far-apart fields decorrelate daily precipitation and dry streaks', () => {
+    const seed = 'spatial-decorrelation-seed';
+    const seriesFor = (
+      fieldId: string,
+      locationM: { readonly xM: number; readonly yM: number },
+    ): readonly number[] => {
+      const rain: number[] = [];
+      for (let day = 1; day <= 365; day += 1) {
+        rain.push(
+          fieldWeather(dailyWeather(seed, day), seed, fieldId, day, {
+            locationM,
+          }).precipMm,
+        );
+      }
+      return rain;
+    };
+    const pearson = (left: readonly number[], right: readonly number[]) => {
+      const meanLeft =
+        left.reduce((sum, value) => sum + value, 0) / left.length;
+      const meanRight =
+        right.reduce((sum, value) => sum + value, 0) / right.length;
+      let numerator = 0;
+      let leftVar = 0;
+      let rightVar = 0;
+      for (let index = 0; index < left.length; index += 1) {
+        const x = (left[index] ?? 0) - meanLeft;
+        const y = (right[index] ?? 0) - meanRight;
+        numerator += x * y;
+        leftVar += x * x;
+        rightVar += y * y;
+      }
+      return numerator / Math.sqrt(leftVar * rightVar);
+    };
+    const dryStats = (values: readonly number[]) => {
+      let wetDays = 0;
+      let streak = 0;
+      let maxDryStreak = 0;
+      for (const value of values) {
+        if (value > 0) {
+          wetDays += 1;
+          streak = 0;
+        } else {
+          streak += 1;
+          maxDryStreak = Math.max(maxDryStreak, streak);
+        }
+      }
+      return { wetDays, maxDryStreak };
+    };
+    const nearA = seriesFor('NEAR-A', { xM: 0, yM: 0 });
+    const nearB = seriesFor('NEAR-B', { xM: 200, yM: 0 });
+    const farA = seriesFor('FAR-A', { xM: 0, yM: 0 });
+    const farB = seriesFor('FAR-B', { xM: 12_000, yM: 0 });
+    const nearCorrelation = pearson(nearA, nearB);
+    const farCorrelation = pearson(farA, farB);
+    expect(nearCorrelation).toBeGreaterThan(0.9);
+    expect(farCorrelation).toBeLessThan(0.75);
+    expect(nearCorrelation - farCorrelation).toBeGreaterThan(0.2);
+    const farAStats = dryStats(farA);
+    const farBStats = dryStats(farB);
+    expect(farAStats.wetDays).not.toBe(farBStats.wetDays);
+    expect(farAStats.maxDryStreak).not.toBe(farBStats.maxDryStreak);
   });
 });
 

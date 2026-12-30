@@ -1,37 +1,85 @@
 # Stage 7 — Wear, service and breakdown
 
-**Stage verdict: Fully functional.** Evidence: source-verified. No runtime probe.
+**Status: Fully functional (source-verified)** for the implemented engine
+authorities; the only caveat is that the spreader's own condition does not feed
+its spread rate (F05, earlier stage).
 
-`applyMachineWear` computes `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1 + overloadUplift))` and persists hours/condition/resale. Service is due at 100 engine-hours or 500 km; `machineHoursUntilService` counts down truthfully; `runScheduledMaintenance` debits the condition-gain quote floored at the NAV it records. `breakdownHazard = min(0.25, 0.01 + 0.15×((100−condition)/100)×min(1,hours/10))`, uplifted by neglect and cold risk and capped at 0.6 on a live tick, with a disclosed `paused_operator` alert and `repair_machine` enabling tool. No corrosive-lime case is modelled (prompt asked "if modelled").
+## Wear
+
+- `applyMachineWear` (`src/farmbench/engine/machinery.ts#applyMachineWear`):
+  `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1 +
+  overloadUplift))`; condition is floored at 0, `engineHours` accumulates, and
+  resale is recomputed via `withRecomputedResale`.
+- `wearFactor` on a working tick is `(freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5)
+  × (1 + fuelQualityUplift) × (1 + foulingUplift)` (`machinery-system.ts`).
+  The spreader is a tractor-mounted implement (`fouledImplement` is limited to
+  tillage/plant, so no fouling branch on a spreader) and takes wear when it is
+  the `workingMachineId` (i.e. bound/configured as the attachment).
+- Fuel-quality uplift and `terrainFuelUplift`/`weatherWearMultiplier` are live.
+
+## Service
+
+- `MACHINE_SERVICE_INTERVAL_HOURS = 100` and
+  `MACHINE_SERVICE_DISTANCE_KM = 500`; `machineHoursUntilService(machine)` is
+  `max(0, 100 − (engineHours − lastServiceEngineHours))`.
+- `machineServiceOverdue` (machinery.ts) flags a service due; at Night
+  `runScheduledMaintenance` (`src/farmbench/engine/machinery-system.ts`) charges
+  the condition-gain repair quote, floored at the NAV uplift
+  (`machineMaintenanceCostCents` = max(quote, navGain)), resets the hour/odometer
+  clocks on completion, and emits `SERVICE_DUE` / `MAINTENANCE_DEFERRED` notices
+  with `enablingTool: 'schedule_maintenance'` (`schedule_maintenance`, phase `E`).
+- The scheduler's bind gate refuses an overdue machine with `DUE_SERVICE`
+  (`enablingTool: 'schedule_maintenance'`) for the power unit and attachments.
+- Odometer: `applyMachineOdometer` (`machinery-system.ts#applyMachineOdometer`)
+  runs unconditionally on every phase and every ruleset (the previously-known
+  ruleset-only gap is closed).
+
+## Breakdown
+
+- `breakdownHazard(machine, hours) = min(0.25, 0.01 + 0.15 × ((100 −
+  condition)/100) × min(1, hours/10))`.
+  `machineBreakdownProbability(base, { inRegime, neglectUplift, coldRisk })` adds
+  neglect (in regime) and cold risk, cap **0.6**.
+- `rollBreakdown` is called in the live machinery tick with the `machinery` RNG
+  stream (seeded, per-tick coordinates). A breakdown sets `outOfService`,
+  `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`,
+  `workshopJobId`, pauses active/reserved orders, reels `repairQuote.days`, and
+  emits an alert (`MACHINE_GROUNDED` / breakdown pause). A broken spreader
+  pauses the work order just like the tractor.
+- A grounded machine (<40 condition) has `machineWorkRateFactor = 0`, pauses
+  active orders, and its machineCapabilityVerdict refuses binding
+  (`MACHINE_OUT_OF_SERVICE`, `enablingTool: repair_machine`).
+- "Corrosive-lime case": no separate corrosive-lime wear multiplier exists in
+  the machinery engine; lime handling is not a modelled wear source; `fouling`
+  applies only to till/plant. This is a documented absence rather than a silent
+  bug.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/machinery.ts#schedule_maintenance` (1610); `get_machinery_status` | source-verified | `hoursUntilService`, `dueInKm`, `maintenanceScheduled`, `grounded` public. |
-| Reachable | Pass | `machineServiceOverdue` (747–755); `machineryNeglectUpliftWithLedger` | source-verified | Overdue clock or explicit booking; insufficient cash defers non-destructively. |
-| Executed | Pass | `machinery-system.ts#createMachinerySystem` wear + maintenance passes (438–497, 665–674, 2680–) | source-verified | Wear, breakdown roll and service on real ticks. |
-| Effective | Pass | `applyMachineWear`, `repairMachine`, `withRecomputedResale` | source-verified | Condition/hours/resale change; service restores to 100 and resets clocks. |
-| Observable/recoverable | Pass | `SERVICE_DUE`, `MACHINE_BREAKDOWN`, `MACHINE_GROUNDED` notices; `observe-alerts.ts` enabling-tool map (4422–4424) | source-verified | Named `repair_machine`/`activate_work_order`. |
-| Settled/durable | Pass | `runScheduledMaintenance` `applyEffects` posting; `machineMaintenanceCostCents` NAV floor | source-verified | Balanced posting; cannot mint NAV. |
-| Repeatable/economical | Pass (technical) | `applyMachineOdometer` unconditional (671) | source-verified | Resolved F-EQ-02; economics not claimed. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_machinery_status` (condition, hours, hours-until-service, km, calibration); `schedule_maintenance`; `repair_machine` | source-verified |
+| Reachable | `runScheduledMaintenance` + `applyDeliveryNotices` + breakdown in `createMachinerySystem` | source-verified |
+| Executed | `applyMachineWear` persisted each working tick; breakdown rolls seeded | source-verified |
+| Effective | condition/hours mutate; `machineWorkRateFactor` reads persisted condition; `outOfService` pauses orders | source-verified |
+| Observable | `SERVICE_DUE`, `MAINTENANCE_DEFERRED`, `MACHINE_GROUNDED`, breakdown pause notices with enabling tool | source-verified |
+| Settled | service cash posts once at Night (deferred if cash insufficient); no partial posting | source-verified |
+| Repeatable | deterministic wear and seeded breakdown | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema.** `schedule_maintenance` (machinery, `schedule_maintenance`, `M/A/E`); `get_machinery_status` (`*`); `repair_machine` (Stage 8). Fallback keys include `machineId`, `dry_run`.
-- **Registration and availability.** `machineryToolEntries` (maintenance at 47, status at 43); repair group at 46/46.5; all provider-visible.
-- **Handler.** `schedule_maintenance` stamps `maintenanceScheduled`; the Night pass charges the exact quote; `get_machinery_status` projects hours/odometer dues.
-- **Engine mutation.** `engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS = 100` (237), `#machineHoursUntilService` (240–247), `#machineMaintenanceCostCents = max(dealerRepairQuoteCents(gain), NAV uplift)` (253–262), `#applyMachineWear` (265–295), `#breakdownHazard` (301–311), `#machineBreakdownProbability` (317–335), `#MACHINE_SERVICE_DISTANCE_KM = 500` (657), `#machineServiceOverdue` (747–755), `#machineryNeglectUpliftPct` (763–773), `#COLD_WEAR_MULTIPLIER = 4` (167), `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (1609), `#coldStartFailureRisk`/`#COLD_START_UPSET_PCT` (1585–1595).
-- **Scheduler/Night caller.** `machinery-system.ts`: cold risk computed from `coldStartFailureRisk`/`sprayerWaterFreezeRisk` (368–373), wearFactor `freezing ? 4 : 0.5` (438–440), `machineBreakdownProbability` roll (423–437, 476–484), `applyMachineWear` with persisted weather (497), `outOfService`/`readyTick` from `machineRepairQuote`, `applyMachineOdometer` every phase (671), `runScheduledMaintenance` at Night (673, 2680+). `applyMachineColdExposure` caps annual nights (2643).
-- **Persisted state and invariants.** `machine.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `maintenanceScheduled`, `outOfService`, `readyTick`, `repairResumeWorkOrderIds`, `coldExposureCount`, `lastColdExposure*`, `mudWorkHours`, `weatherWearDeltaPct`; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `NOTICE-SERVICE-DUE`, `NOTICE-MAINTENANCE-DEFERRED`, `MACHINE_BREAKDOWN`, `MACHINE_GROUNDED`, `MACHINE_COLD_EXPOSURE`, `NOTICE-COLD-EXPOSURE-*`; `observe-alerts.ts` maps codes to enabling tools; `get_machinery_status` publishes `coldExposureApplicable`, `coldStartRiskPct`, `wear` stamps.
-- **Ledger/NAV settlement.** Service debits `machineMaintenanceCostCents` floored at NAV uplift via `applyEffects`; `withRecomputedResale` recomputes residual from stable `fullConditionValueCents`.
-- **Exact source symbols.** `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineHoursUntilService`, `#machineMaintenanceCostCents`, `#machineServiceOverdue`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (258–520, 650–690), `#runScheduledMaintenance` (2680+), `#applyMachineColdExposure` (2572–2677); `src/farmbench/engine/observe-alerts.ts` (4422–4427).
-- **Evidence class.** source-verified.
+- Night machinery pass → per-machine working/idle folding → `applyMachineWear`
+  → `breakdownHazard`/`machineBreakdownProbability` → `rollBreakdown` →
+  `machineRepairQuote` → pause → notices.
+- `runScheduledMaintenance` → `machineMaintenanceCostCents` → ledger post →
+  reset service clocks → notice.
+- `schedule_maintenance` (`src/farmbench/tools/registry/machinery.ts`, order 47)
+  sets `maintenanceScheduled`.
+- Persistence: `state.machinery.machines[*]` (`condition`, `engineHours`,
+  `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`).
 
-## Findings / resolved
+## Residual
 
-- No open finding in this stage.
-- Resolved since prior audit: LM-COLD-CAP (annual exposure cap) and F-EQ-02 (odometer every phase/ruleset) — see `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).
+- The spreader's condition is persisted and its wear is real, but unlike
+  till/weed it contributes no `productiveHours` scaling for `fertilize`
+  (F05) and is not read by the uniformity math (F01).

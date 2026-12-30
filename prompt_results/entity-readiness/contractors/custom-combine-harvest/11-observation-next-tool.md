@@ -1,38 +1,60 @@
-# Stage 11 - Observation and the next enabling tool
+# 11 — Observation and the next enabling tool
 
-**Gate (Observable/Recoverable):** `buildObservation` and `runTick` disclose the 8-week quotes, booked share, remaining crew-days, the booked week and field, the locked cost, the maturity of the stand and whether external labour is allowed; alerts name the exact gate that closed; the agent can see the next step (wait, rebook, raise the offer, switch to an owned combine, accept the penalty).
+## Scope
+
+Verify `buildObservation` and `runTick` disclose the service's 8-week quotes, booked share,
+remaining crew-days, the booked week and field, the locked cost, the maturity state of the
+stand and whether external labour is allowed, and that alerts name the exact gate that
+closed with an actionable next tool.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| 8-week combine quotes | `contractor.quotes.combineHarvest.weeks` length 8, `peakWeek: 30`, `nextWeekWithCapacity`, `nextAction: 'hire_contractor'` (`observe-views.ts:5570-5607`, `:5745-5752`) | source-verified |
-| Booked share and remaining | Each week row carries `poolCrewDays`, `bookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents` (`observe-views.ts:5524-5540`) | source-verified |
-| Booked week and field | Booking rows carry `weekIndex`, `fieldId`, `dueDay`, `dueYearIndex` (`observe-views.ts:5466-5474`) | source-verified |
-| Locked cost | `lockedCostCents: item.amountCents` (`observe-views.ts:5487`) | source-verified |
-| Maturity state | `standStage` (`observe-views.ts:5436-5438`, `:5488`) | source-verified |
-| External labour allowed | Top-level `allowExternalLabor` (`observe.ts:4376`); not repeated in the contractor slice | source-verified |
-| Score and band | `contractorScore`, `contractorBand`, `contractorAllocationFactor` (`observe-views.ts:5809-5811`) | source-verified |
-| Refusal alerts name the gate | `CROP_NOT_MATURE` data includes `enablingTool: 'advance_one_day'`; `CONTRACTOR_UNAVAILABLE` notices point at `get_contractor_market` (`hire-contractor.ts:558-579`, `:726-747`, `:846-860`); `NOTICE_TOOL_BY_CODE` maps them (`observe-alerts.ts`) | source-verified |
-| **No combine-harvest booking alert** | `tillBookingAlerts` covers only `till` (`observe-alerts.ts:2895-2930`); `contractorBookingAlerts` covers `baling`, `plant`, `drill` (`:2932-2990`) | source-verified |
-| **Booking quote disagrees with remaining** | `quotedRatePerAcre` is the seeded-only quote while `remainingCapacityPct` is standing/booked-adjusted (`observe-views.ts:5454-5495`) | source-verified |
-| **Booked share display is distorted** | `contractorMarketView` `bookedCrewDays = round(pool*(1-adjusted/100))`, where `adjusted` includes standing (`machinery.ts:472-488`) | source-verified |
-| Next-step coverage | Wait: `advance_one_day`; rebook: `get_contractor_market` / `hire_contractor`; raise offer: `quotedRatePerAcre` (but see above); switch to owned combine: not named by the contractor refusal; accept penalty: `cancel_contractor_booking` in booking alerts | source-verified |
-| Week attribution for multi-week bookings | Observation attributes the whole `crewDays` to the due-day week (`observe-views.ts:5435`, `:5518-5523`) while the booking gate splits across `startDay..endDay` (`hire-contractor.ts:131-138`) | source-verified |
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| Observation publishes the 8-week combine-harvest quote strip | source-verified, runtime-probed | probe `observationCombineWeek0` (8 rows), `observe-views.ts` `harvestWeeks` | PASS |
+| Quotes expose the seeded booked share and remaining capacity | source-verified | `quotes.combineHarvest.weeks[].bookedCrewDays` / `.remainingCapacityPct` / `.availableCrewDays` | PASS |
+| Quotes expose `nextWeekWithCapacity` and the peak week | source-verified | `observe-views.ts` `harvestNext` → `nextWeekWithCapacity(harvestWeeks…, 0)`, `peakWeek: PEAK_WEEK.combine_harvest`, `nextAction: 'hire_contractor'` | PASS |
+| Booked rows disclose week, field, crew-days, locked cost, rate and stand stage | source-verified | `contractorBookings` rows (`weekIndex`, `fieldId`, `crewDays`, `lockedCostCents`, `standStage`, `enablingTool`, `cancellationPenaltyCents`) | PASS |
+| Observation discloses `allowExternalLabor` | source-verified | `observe.ts:6038` `allowExternalLabor: externalLaborAllowed(state)` (typed at `observe.ts:3956`) | PASS |
+| Observation discloses the standing score and band | source-verified | `contractor.contractorScore`, `contractorBand`, `contractorAllocationFactor` | PASS |
+| Alerts name the exact closed gate and the next tool | source-verified | `observe-alerts.ts` (`CONTRACTOR_CROP_NOT_MATURE` → `hire_contractor`/`advance_one_day`; `CONTRACTOR_UNAVAILABLE` → `get_contractor_market`; `contractor:combine:<id>` → `harvest_field` or "wait for maturity" + `cancel_contractor_booking`) | PASS |
+| Observation capacity agrees with the booking gate | runtime-probed | probe week 0: observation 100% / 27 crew-days vs `get_machinery_status` 45.45% / 12 | **FAIL — CH-03** |
+| Observation per-booking quote uses the current crop year | source-verified | `observe-views.ts:8124` omits `clock.yearIndex` | **FAIL — CH-03** |
+| Observation callers that omit a seed fall back to `farmbench` | source-verified | `observe-views.ts:8202` `sprayingSeed = options.seed ?? 'farmbench'`; `runner/play.ts#buildObservation(state)` and `validity/performance.ts` call without a seed | **FAIL — CH-07** |
+| Observation names the enabling tool for a non-mature stand | source-verified | `observe-views.ts` `enablingTool = noticeEnablingTool('CONTRACTOR_CROP_NOT_MATURE') ?? null` | PASS |
 
-## Trace
+## End-to-end trace
 
-- **Tool/schema:** `buildObservation`, `get_machinery_status`, `get_contractor_market`, `get_shared_market`.
-- **Registration/availability predicate:** read tools phase `'*'`.
-- **Handler:** `buildObservation` -> `tailViews` -> `observe-views` contractor slice.
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** notices emitted by the hire and settlement paths.
-- **Persisted state/invariants:** notices and bookings are state-derived.
-- **Observation:** `Observation.contractor`, `Observation.allowExternalLabor`, alerts/deadlines/notices.
-- **Ledger/NAV settlement:** n/a.
-- **Exact source symbols:** `buildObservation`, `contractorBookings`, `harvestWeeks`, `contractorWeekQuote`, `contractorAdjustedRemainingPct`, `tillBookingAlerts`, `contractorBookingAlerts`.
-- **Evidence class:** source-verified.
+- **Public tool / action / schema**: `observe` (the observation envelope) / the tool result
+  observation; `get_machinery_status`; `get_contractor_market`; `get_shared_market`.
+- **Registration and availability predicate**: observation is always produced; the read
+  tools are `phase: '*'`.
+- **Handler**: `engine/observe.ts#buildObservation` → `engine/observe-views.ts`
+  (`buildObservationTail` contractor block) → `engine/observe-alerts.ts`
+  (`contractorBookingAlerts`).
+- **Engine mutation**: none (read-only).
+- **Scheduler / Night caller**: `runTick` re-builds observation for the new phase; Night
+  settlement notices feed `observe-alerts.ts`.
+- **Persisted state and invariants**: reads `state.scheduled`, `state.reputation`,
+  `state.fields`, `state.runConfig`.
+- **Observation / alert**: `contractor.quotes.combineHarvest.*`, `contractor.bookings[]`,
+  `contractor.contractorScore`, `allowExternalLabor`, `alerts[]`.
+- **Ledger / NAV settlement**: not applicable (read-only).
+- **Source symbols**: `engine/observe.ts#buildObservation`,
+  `engine/observe-views.ts` contractor block,
+  `engine/observe-alerts.ts#contractorBookingAlerts`,
+  `engine/observe-alerts.ts` `NOTICE_TOOL_BY_CODE` / `noticeEnablingTool`.
 
-## Assessment
+## Stage verdict
 
-Partial. The contractor slice is substantial: quotes, booking terms, maturity, capacity, standing and next action are visible, and the core refusals name a gate and an enabling tool. Gaps remain: there is no combine-harvest booking alert (CCH-M8), the booking's quoted rate contradicts its adjusted remaining capacity (CCH-M2), the market readout's booked figure is standing-distorted (CCH-M4), a multi-week booking is attributed to one week in observation (CCH-L6), and the week-30 window is invisible more than 8 weeks out (CCH-L1). A "switch to an owned combine" fallback is not part of any contractor refusal.
+**Partially functional (source-verified, partially runtime-probed).** The observation
+publishes the full eight-week surface, the standing state and the exact enabling tools.
+Its capacity arithmetic nevertheless disagrees with the booking gate (NPC share and
+immediate-hire markers omitted, per-booking year omitted — `CH-03`), and non-AI callers
+fall back to the `farmbench` seed (`CH-07`).
+
+## Findings
+
+- `CH-03` (Medium) — observation capacity ignores NPC arena share, immediate-hire markers
+  and the per-booking `yearIndex`.
+- `CH-07` (Low) — observation callers that omit a run seed fall back to `farmbench`.

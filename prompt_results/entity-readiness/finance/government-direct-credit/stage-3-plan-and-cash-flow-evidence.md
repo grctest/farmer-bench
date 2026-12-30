@@ -1,41 +1,39 @@
-# Stage 3 — Plan and cash-flow evidence (government direct credit)
+# Stage 3 — Plan and cash-flow evidence
 
-Verdict: **Fully functional**. Evidence class: **source-verified** (no runtime probe).
+**Requirement:** the farm plan and cash-flow inputs come from persisted state, not caller text.
 
-Both evidence inputs are read from persisted, year-stamped state. A bare caller name or boolean cannot satisfy either gate; the cash-flow projection requires a verified accountant artifact.
+**Outcome:** Partially functional (`source-verified`, not runtime-probed).
 
-## Gate levels
+## End-to-end trace
 
-- **Exposed** — Pass: `file_lender_package` (`finance-credit.ts:602`, order 21.65) and `record_farm_plan` (`farm-plan.ts#record_farm_plan`, order 97.1) are registered, phase `M/A/E`, provider-visible.
-- **Reachable / Executed / Effective** — Pass: `request_credit` derives `cashFlowProjectionFiled` and `farmPlanFiled` from `lenderFiledDocuments` / `extendedSystems.farmPlan.plans` / year-stamped `filed:` markers (`finance-credit.ts:252-266`). Caller booleans are echoed in `ignoredArgs` (`:238-243`).
-- **Observable / Recoverable** — Pass: a missing artifact returns `MISSING_DOCUMENT` with `enablingTool: 'manage_consultation'` (`:651-666`); `creditDecision` returns `FILING_REQUIRED` and the denial response names `file_lender_package`.
-
-## Complete trace
-
-| Layer | Value | Exact source symbol | Evidence |
+| Layer | Symbol | Observed behaviour | Evidence |
 |---|---|---|---|
-| Public tool | `file_lender_package`, `record_farm_plan`, `get_farm_plan_status` | `finance-credit.ts#file_lender_package` (`:602`), `farm-plan.ts#record_farm_plan` (`:22`) | source-verified |
-| Handler | Requires `lender_doc:cash_flow_projection:<consultId>` resolved through `resolveProjectionArtifact`; refuses a bare name; writes year-stamped `lender_doc:<year>:…` markers | `finance-credit.ts#file_lender_package` `:621-686` | source-verified |
-| Engine mutation | `resolveProjectionArtifact` checks accountant/finance/deliverable kind/quality; `verifiedProjectionDocumentKeys` is the read twin | `consultation.ts#resolveProjectionArtifact` (`:1711`), `#verifiedProjectionDocumentKeys` (`:1690`) | source-verified |
-| Night caller | none — filing is a tool-time state write; Night reads the same markers via `lenderFiledDocuments` for line terms | `lender.ts#lenderFiledDocuments` (`:592`) | source-verified |
-| Observation | `get_credit_status` publishes the same derived filing booleans | `finance.ts#get_credit_status` `:1284-1298` | source-verified |
-| Ledger effect | none (document filing moves no cash) | `finance-credit.ts#file_lender_package` `:703-731` | source-verified |
+| Public tool | `request_credit` (`src/farmbench/tools/registry/finance-credit.ts:239`) | Reads `farmPlanFiled` / `cashFlowProjectionFiled` from state (340-350); caller keys of the same name are added to `ignoredArgs` (317-322) | source-verified |
+| Cash-flow evidence | `lenderFiledDocuments` (`src/farmbench/engine/lender.ts:630`), `resolveProjectionArtifact` (`src/farmbench/engine/consultation.ts:1892`) | A `cash_flow_projection` requires a year-stamped `lender_doc:cash_flow_projection:<consultId>` marker whose consultation is an accountant finance deliverable with quality ≥ `MIN_PROJECTION_QUALITY` and `basisYearIndex === clock.yearIndex` | source-verified |
+| Writer | `file_lender_package` (`finance-credit.ts:745`) | Rejects a bare name or unresolved artifact with `MISSING_DOCUMENT`; persists only year-stamped verified keys | source-verified |
+| Farm-plan evidence | handler branch `finance-credit.ts:345-350` | True when `state.extendedSystems.farmPlan.plans` is non-empty, or `lenderFiledDocuments` includes `crop_plan` (crop plans filtered to the current year in `lenderDocumentEvidence`, 220-230), or a `COMPLIANCE_FILED_PREFIX farm_plan:` marker exists | source-verified |
+| Writer | `record_farm_plan` (`src/farmbench/tools/registry/farm-plan.ts:22`) → `recordFarmPlan` (`src/farmbench/engine/farm-plan.ts`) | Persists a year-stamped `FarmPlan` into `extendedSystems.farmPlan.plans` | source-verified |
+| Downstream | `creditDecision` (`src/farmbench/engine/credit.ts:437-447`) | `cashFlowProjectionFiled !== true || farmPlanFiled !== true` → `FILING_REQUIRED` | source-verified |
+| Readout | `get_credit_status` (`finance.ts:1355-1382`) | Re-derives both flags with the same helpers so a status query cannot report a different filing state | source-verified |
+| Engine mutation | none in this stage | evidence is read only | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
+| Check | Result | Evidence |
 |---|---|---|
-| Cash-flow evidence from state | `lenderFiledDocuments(applications, yearIndex).includes('cash_flow_projection')` or `filed:cash_flow_projection:` marker (`finance-credit.ts:256-260`) | Pass |
-| Farm-plan evidence from state | `extendedSystems.farmPlan.plans.length > 0` or filed `crop_plan` / `filed:farm_plan:` markers (`:261-266`) | Pass |
-| Caller booleans rejected | `cashFlowProjectionFiled`/`farmPlanFiled` pushed to `ignoredArgs` (`:238-243`) | Pass |
-| Verified projection artifact | `file_lender_package` resolves `lender_doc:cash_flow_projection:<consultId>` through `resolveProjectionArtifact`; a bare name returns `MISSING_DOCUMENT` | Pass |
-| Year scoping | `lenderFiledDocuments` filters markers by `yearIndex` (`lender.ts:592-609`) | Pass |
-| FILING_REQUIRED | `creditDecision` returns `FILING_REQUIRED` with the 14-day fallback when either filing is missing (`credit.ts:420-431`) | Pass |
+| Caller booleans cannot set the flags | Yes — `cashFlowProjectionFiled` / `farmPlanFiled` are echoed in `ignoredArgs` | source-verified |
+| Cash-flow projection requires a verified accountant artifact for the current year | Yes — `resolveProjectionArtifact` checks kind, quality and `basisYearIndex` | source-verified |
+| Farm plan is persisted state | Yes — `extendedSystems.farmPlan.plans` | source-verified |
+| Farm-plan flag is year-scoped | No — the branch tests only `plans.length > 0`, not `yearIndex === clock.yearIndex` (GDC-08) | source-verified |
+| `COMPLIANCE_FILED_PREFIX` farm-plan / cash-flow markers have a live writer | No — no writer in `src/`; the branches are dead fallbacks | source-verified |
+| The filing gates apply to `government_direct` | Yes | source-verified |
+| The filing gates apply to `government_guaranteed` | No — its `creditDecision` branch never checks either flag (GDC-01) | source-verified |
+| Evidence survives save/load | Yes — both are `programsState.applications` markers / `extendedSystems`, part of `FarmState` | source-verified |
 
-## Findings
+## Determination
 
-No finding at this stage. (The related two-authority divergence is tracked as GOV-24-03 in stage 5: `creditProductAvailable` omits the filing checks even though `creditDecision` applies them.)
+**Partially functional.** For `government_direct`, both evidence inputs are derived from
+persisted state and a bare caller boolean is non-authoritative; the accountant artifact path is
+properly fail-closed. The farm-plan branch is not year-scoped, and neither filing is required
+for the guaranteed product.
 
-## Resolved since prior audit
-
-- Verified projection artifact and state-derived filing gates are unchanged and remain closed; no re-report.

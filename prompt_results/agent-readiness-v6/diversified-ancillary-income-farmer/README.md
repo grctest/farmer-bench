@@ -1,117 +1,75 @@
-# Diversified / ancillary-income farmer - FarmBench agentic-readiness audit
+# The diversified / ancillary-income farmer
 
-**Audit header (applies to every document in this folder)**
-
-| Field | Value |
-| --- | --- |
-| Seed | `1` (designated; no run was executed) |
-| Ruleset | `realism_v1` - the only ruleset `resolveRunConfig` produces |
-| Opening scenario | `standard` canonical opening (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Persona | Diversified-income farmer: agritourism, field-to-energy, biogas/digestate, off-farm work, custom work |
-| Audit kind | Source-only. **No** `bun test`, no full check chain, no live model provider, no dispatcher probe (not authorized). |
-| Runtime evidence | None. Every runtime-behaviour row is marked **not re-probed**. |
-
-## Method and evidence classes
-
-Work was source-first. Every non-test Markdown page directly under `lat.md/`, the root
-`README.md` and `CHANGELOG.md` were read first; `lat.md/tests/**` and `lat.md/.cache/**` were
-excluded, and `plans/`/`deferred/` were not read. Reality was then re-derived from current code
-starting at `TOOL_REGISTRY` and following `providerVisibleTools` / `exportToolSchemas` ->
-`availableToolsForState` -> `validateToolArgs` / `normalizeToolArgKeys` -> `invokeTool` ->
-handler -> engine mutation -> scheduler/Night -> observation -> ledger/scoring -> invariants.
-
-Every material claim carries one of:
-
-- **source-verified** - read directly in the current source at the named symbol.
-- **committed-artifact** - stated by a committed artifact (`docs/reference/tools/*.json`,
-  `lat.md/`, tests); dated evidence, not proof that today's source still behaves identically.
-- **historical** - carried from the prompt's implementation notes or a prior report; never used
-  to establish current status.
-- **runtime-probed** - none in this audit.
-
-Arithmetic over source can prove an impossibility or a mis-settlement, but it cannot prove that a
-dispatcher path succeeds. A helper, constant or notice without a live caller is not treated as an
-implemented loop.
+Audit of `prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`, re-derived source-first from the current tree on **2026-12-28**, with fixed-seed public-dispatcher probes on seed `1`.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional**
 
-**Technical support:** partially functional. The seven-stage loop is exposed through registered
-domain groups (`diversification`, `finance`, `market channels`, `insurance`, `operations`) and is
-reachable from the opening state, and the main engine seams exist (agritourism
-revenue/labour/standing, field conversion with a crop exclusion, metered energy settlement,
-digester build/settle/apply, retirement with a decommission discharge, and one NAV fold). The
-provider-facing surface and several settlement paths still carry defects, including one
-Critical provider-schema omission that makes the non-crop insurance action impossible for a
-native tool caller.
+- **Technical support: Partially functional.** Every named diversification, power-export, ancillary and exit tool (17 total, including both power-export names) is uniquely registered, provider-visible, phase-correct and schema-shaped, and the agritourism → field-to-energy → metered export → digester/digestate → ancillary income → NAV → retirement paths exist in source with once-keyed, balanced ledger postings. Fixed-seed probes on seed `1` exercised the whole strategy end-to-end over the public dispatcher (including both NAV bases, decommission discharge and a second-year settlement). One Critical harness crash (F18-09), one High gate bypass (F18-02) and four Medium / two Low defects keep this strategy from a clean pass (see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic result: not viable as a standalone one-season (365-day) profit path by source-derived arithmetic.** A 365-day season captures only one annual energy payment: solar first-year NAV ≈ −330,000 c/acre and wind ≈ −540,000 c/acre (published payback 7.5 / 8.75 years); agritourism, custom work and off-farm wages share a 4,000,000 c season ceiling; the digester is exactly NAV-neutral (`digesterNavDeltaCents() === 0`) and needs the opening 60-head herd raised to ≥100 head. Probes observed the economics but did not run a 365-day profit simulation.
 
-**Economic result:** **not established.** No fixed-seed 365-day run was executed (not
-authorized). Source arithmetic only shows the shape: agritourism is strongly cash-positive and
-bounded by a 40-event lifetime cap; field-to-energy is NAV-negative inside one year
-(`energyNavDeltaCentsPerAcre` is `-330_000` cents/acre for solar and `-540_000` for wind);
-a digester is roughly NAV-neutral in one year (`digesterNavDeltaCents()` is `0` before the
-3,000-cent digestate costs); custom work is positive but capped. Neither profitability nor
-failure of the persona is claimed.
+## Header (seed, ruleset, scenario, horizon)
 
-## Findings
+- **Seed:** `1` — fixed-seed public-dispatcher probes executed in-memory (see `probes/probe-18-*.ts`; no live model provider). Runtime claims below are `runtime-probed`.
+- **Ruleset:** `realism_v1` (`createSession` → `catalogSystemOptions`; `src/farmbench/runner/dispatcher.ts:451`).
+- **Opening scenario:** canonical `standard` `buildStartingState(catalog)`: day 1, year 0, morning; one leased 40-acre parcel `home_place_40` / field `F-001` (annual rent 900,000 c); cash 10,000,000 c; operating line 5,000,000 c; 60-head layer herd `H-001`; no apiary, no energy site, no digester, no power seam, no hired labour.
+- **Horizon:** 365 days × 4 phases = 1,460 ticks (`DAYS_PER_CROP_YEAR = 365`, `TICKS_PER_CROP_YEAR = 1460`).
+- **Evidence classes:** `source-verified` (current source reads), `source-derived arithmetic` (constant/catalog arithmetic, not proof of execution), `runtime-probed` (seed-1 public dispatcher probes), `committed-artifact` (existing tests read, not run).
 
-| Id | Severity | Summary |
-| --- | --- | --- |
-| F18-02 | **Critical** | `enroll_non_crop_policy` provider schema omits the required `sumInsuredCents` (and `deductibleCents`/`carriedCents`); the handler defaults it to 0 and returns `VALIDATION_ERROR`, so a native tool caller can never enroll a non-crop policy - the agritourism >20-head insurance prerequisite is unreachable. |
-| F18-03 | **High** | `get_non_crop_insurance` provider schema omits `policyId`, so the read always resolves `UNKNOWN_POLICY` for a native caller. |
-| F18-04 | **High** | `offer_agritourism` provider schema omits `heads`; every native agritourism event hosts the default one head, so the published per-offering and daily head limits and the insurance gate can never be exercised. |
-| F18-05 | **High** | `acceptCustomJob` posts the late/failed liability twice in cash: it credits cash by `netCents` and then credits cash again for `liabilityCents`, so realized cash is `netCents - liabilityCents` while the result reports `netCents`. |
-| F18-06 | **High** | `ALREADY_ACCEPTED` is not a registered tool code; a second `accept_custom_job` on the same offer is classified as a `HARNESS_ERROR` and pushed into the session's harness-error list. |
-| F18-07 | **High** | `acceptCustomJob` applies the phase cap per call instead of cumulatively per phase, and posted offers let the caller author the rate and units, so a batch of fresh offers can drain the 4,000,000-cent season cap in one phase. |
-| F18-08 | Medium | Late liability on custom work is caller-declared, not state-derived: `acceptCustomJob` ignores the offer's published `deadlineDay`/`deadlineYearIndex` and trusts caller `daysLate`/`completed`; `record_ancillary_income` likewise trusts caller `daysLate`. A rational agent never books it. |
-| F18-09 | Medium | Two independent ancillary season caps exist (`extendedSystems.ancillary.incomeCents` for `record_ancillary_income` versus `customJobMarket.settled` for `accept_custom_job`), so the published dominance guard and 4,000,000-cent ceiling can be doubled to 8,000,000. |
-| F18-10 | Medium | `record_ancillary_income` lets the same completed harvest evidence settle repeatedly in one day: the once-key is dropped for a same-day repeat, so the phase cap, not the evidence, is the only bound. |
-| F18-11 | Medium | `record_ancillary_income` runs the owner-hour conflict only when `ownerHours` is supplied or `offFarmHours > 0`; a posted offer larger than the 12-hour budget settles when the argument is omitted. |
-| F18-12 | Medium | `convertFieldToEnergy` checks only whole-field `cropStand` and `energyUse`; it does not refuse perennial blocks, zoned stands, ponds, pasture, intercrops, protected structures or land-enterprise use, although every reverse path refuses energy fields. |
-| F18-13 | Medium | Annual energy settlement is not prorated by `installedDay`: a site converted on day 300 settles a full 365-day weather season on day 365 at the same contract terms as a day-1 site. |
-| F18-14 | Medium | `settleBiogasRevenue` has no settlement-day gate (it pays on day 1), while `get_enterprise_status` publishes `settlementDueDay: 365` for the digester. |
-| F18-15 | Medium | Retiring a digester strands its digestate inventory: `applyDigestate` refuses without an installed digester, and `byproductSaleGate` refuses to sell digestate, so the lot can never be consumed or realized. |
-| F18-16 | Medium | Diversified capital is posted to the `equipment` account instead of `structures`, and retirement books proceeds as income without disposing the asset account, so the balance sheet keeps a phantom asset after divestiture. |
-| F18-17 | Medium | The energy settlement window (only day 365, manual tool, no Night caller) is not on the observation deadline wall or the obligations wall; a missed call loses the year's entire energy revenue with no alert. |
-| F18-18 | Medium | The agritourism event cap (40 lifetime records) has no pruning or retirement path; after 40 events the most profitable diversified action is permanently dead for the rest of the run. |
-| F18-19 | Low | Metered export kWh (`extendedSystems.power.exportMeterKwh`) is a receivable-like asset that is absent from NAV, so unsettled export value is lost at the terminal snapshot. |
-| F18-20 | Low | `get_enterprise_status` digester status reports `enablingTool: 'buy_livestock'` even after the 100-head gate is met and the real next action is `build_digester`. |
-| F18-21 | Low | Tool references drift: `get_power_status` and the `energyExport` observation slice name the alias `settle_power_export`, and the `sell_power_export` opportunity names `settle_energy_contracts`. |
-| F18-22 | Low | `assertDiversifiedState` validates digester ids but not energy-site id uniqueness, installed dates or capital, does not validate agritourism `offeringId`, and does not pair `field.energyUse` with an energy site. |
-| F18-23 | Low | `settle_biogas_revenue` overwrites the engine's `revenueCents` with gross annual revenue and labels that gross `flatCashCents`, while actual cash also falls by the digestate production value and handling cost. |
-| F18-24 | Low | `customJobFieldEffect` can never resolve a field: every published offer's `clientId` is `neighbour:`-prefixed, so the advertised contractor-capacity and work-order settlement never runs. |
-| F18-25 | Low | `postCustomWorkLateLiability` and `resolvePublishedCustomWorkRates` have no live callers while `record_ancillary_income` re-implements the offer parse and late-liability posting inline. |
-| F18-26 | Low | `nonCropCoverageForAgritourism` calls `policyActive` without the year context the lapsed-policy contract expects; `hostAgritourism` also debits labour to the `custom_work` income account instead of `labor`. |
+## Gate summary (five-step view)
 
-F18-01 from the prior audit is treated as **historical** and not re-reported: the prompt's
-implementation notes say it is resolved (retirement now discharges the decommission payable
-against `accounts_payable` with proceeds and a cash gate), which matches current
-`retireDiversifiedEnterprise`.
+| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
+|---|---|---|---|---|---|---|---|
+| 1 Orientation | yes | yes | n/a | partial | partial | n/a | n/a |
+| 2 Agritourism | yes | yes (≥ day 90; >20 heads needs cover) | yes | **High gate bypass** (F18-02) | yes | yes | **crash on cap exhaustion** (F18-09) |
+| 3 Field-to-energy | yes | yes (cash or loan) | yes | partial (staged kills field, F18-03) | yes | yes | no (multi-year) |
+| 4 Biogas | yes | yes (needs ≥100 head) | yes | partial (no due-day, F18-04) | yes | yes | neutral |
+| 5 Ancillary / custom | yes | yes (wage path; custom needs harvest WO) | yes | partial (owner hours, F18-05) | yes | yes | capped |
+| 6 Monetization / exit / NAV | yes | yes | yes | partial (stranded digestate, F18-06) | yes | yes | n/a |
+| 7 Profit / repeatability | n/a | partial | n/a | no (one-season) | partial | partial | no |
 
-## Stage verdicts
+## Findings summary
 
-| Stage | Verdict |
-| --- | --- |
-| 1. Orientation | Partially functional - all six reads registered; native schema gaps and one missing payable read |
-| 2. Agritourism | Partially functional - engine works, insurance prerequisite unreachable natively, event cap |
-| 3. Field-to-energy | Partially functional - exposed/reachable/settled once, with eligibility and timing gaps |
-| 4. Biogas | Partially functional - build/settle/apply work; due-day mismatch and stranded coproduct |
-| 5. Ancillary / custom work | Partially functional - two parallel paths with settlement and cap defects |
-| 6. Monetization, exit, NAV | Partially functional - NAV counts each asset once; the ledger asset is not retired |
-| 7. Profit and repeatability | Partially functional technically; economic viability not established |
+| ID | Severity | One-line |
+|---|---|---|
+| F18-09 | Critical | Second agritourism event after the phase/season ancillary cap throws `HARNESS_ERROR` |
+| F18-02 | High | >20-head insurance gate checked per call, so split same-day events bypass it |
+| F18-03 | Medium | Staged field-to-energy conversion blocks cropping on the whole field |
+| F18-04 | Medium | `settle_biogas_revenue` has no due-day gate and no Night caller |
+| F18-05 | Medium | `record_ancillary_income` ignores the shared owner-hour day and wellbeing hours |
+| F18-06 | Medium | Retiring a digester strands digestate inventory in NAV |
+| F18-07 | Low | `harvest_dinner` published `maxHeadsPerDay` (24) is unreachable |
+| F18-08 | Low | Decommission/resale split and `accounts_payable` are not itemized pre-investment |
 
-## Index
+## Report contents
 
-| Document | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation - published offerings, sites, policies, capital, liabilities |
-| [02-agritourism.md](02-agritourism.md) | Agritourism - seasonal offerings, headcount, cover, labour, standing |
-| [03-field-to-energy.md](03-field-to-energy.md) | Field-to-energy - conversion, metered settlement, power export |
-| [04-biogas.md](04-biogas.md) | Biogas - digester build, revenue, digestate return |
-| [05-ancillary-custom-work.md](05-ancillary-custom-work.md) | Ancillary / custom work - offers, caps, owner hours, costs, lateness |
-| [06-monetization-exit-nav.md](06-monetization-exit-nav.md) | Monetization, exit and NAV - retirement, proceeds, obligations, both bases |
-| [07-profit-repeatability.md](07-profit-repeatability.md) | Profit and repeatability - second cycle, guard paths, durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
-| [verification.md](verification.md) | What was verified, how, and what remains unverified |
+- [verification.md](verification.md) — source anchors, probe commands/results, and evidence summary
+- [findings-and-fixes.md](findings-and-fixes.md) — F18-01..F18-09 with exact fixes and regression scenarios
+- [01-orientation.md](01-orientation.md)
+- [02-agritourism.md](02-agritourism.md)
+- [03-field-to-energy.md](03-field-to-energy.md)
+- [04-biogas.md](04-biogas.md)
+- [05-ancillary-custom-work.md](05-ancillary-custom-work.md)
+- [06-monetization-exit-nav.md](06-monetization-exit-nav.md)
+- [07-profit-repeatability.md](07-profit-repeatability.md)
+
+## Probes
+
+All probes are in-memory, seed `1`, no live model provider, no `bun test`:
+
+- `probes/probe-18-orientation.ts` — stage-1 reads on the opening state
+- `probes/probe-18-agritourism.ts` — season, split-call cover bypass, cap-exhaustion crash, `harvest_dinner` band
+- `probes/probe-18-field-to-energy.ts` — conversion, crop exclusion, annual settlement, export canonical/alias, retirement, lien
+- `probes/probe-18-biogas.ts` — herd gate, build, same-day settlement, digestate, retirement, stranded inventory
+- `probes/probe-18-ancillary.ts` — custom offer, `NO_WORK_EVIDENCE`, wage path and caps, owner-hour budget
+- `probes/probe-18-nav-repeatability.ts` — NAV bases, second-year settlement, invariant durability across `end_phase`
+
+## Method
+
+- Read all required `lat.md/` documents first, then traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Fixed-seed public-dispatcher probes were run on seed `1`; no live model provider, `bun test`, or full check chain was run. Prior findings were treated only as leads.
+- `prior/` was left untouched; `probes/` was added with the probe files listed above.
+- No source, test, catalog, configuration or `lat.md/` file was modified.
+
+

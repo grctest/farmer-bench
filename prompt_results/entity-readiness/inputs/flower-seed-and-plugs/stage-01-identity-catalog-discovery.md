@@ -1,40 +1,72 @@
 # Stage 1 — Identity, catalog and discovery
 
-**Result: partially functional.** Flower seed and plug SKUs and both target
-crops load with validated price/units; plug ids sit outside the planting seed
-identity (FLW-01, Critical).
+## Scope
 
-Gates: **E pass, R pass, X pass, F partial, O pass, S pass, P pass.**
+Verify that `loadProductCatalog`/`ProductCatalogSchema` load distinct flower seed and plug
+SKUs with validated price and units, that `CROP_IDS` admits `cut_flowers` and
+`sunflower_flowers` as crops, that `seed-*` ids validate through `isSeedProductId`, that a
+plug SKU is distinguishable from a seed SKU, and that no single generic SKU collapses the
+three crops (`cut_flowers`, `sunflower_flowers`, oilseed `sunflower`).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Four distinct flower SKUs (`seed-cut_flowers` 8c/seed, `seed-sunflower_flowers` 12c/seed, `plug-cut_flowers` 45c/cell, `plug-sunflower_flowers` 60c/cell), all `category: 'seed'`, provenance `estimate`/`low` | `src/farmbench/catalog/data/products/seed.json#products` (lines 246–308) | source-verified |
-| Product catalog loads category files, validates via TypeBox/Ajv, rejects duplicate ids and dangling index links | `src/farmbench/catalog/products.ts#loadProductCatalog`, `#ProductCatalogSchema` (177–193, 211–259), `#parseProductCatalog` (288+) | source-verified |
-| `CROP_IDS` is a closed 17-id union admitting `cut_flowers` and `sunflower_flowers`; `FLOWER_CROP_IDS` is a closed 2-id subset | `src/farmbench/catalog/schemas.ts#CROP_IDS` (44–62), `#FLOWER_CROP_IDS` (69), `#CropIdSchema` (83), `#isCatalogCropId` (92) | source-verified |
-| Both crops carry `category: 'flowers'`, `stand_life_years: 1`, cut plans, `bunch/ac` yield, `bunch` price, seeds/ac rates, `estimate`/`low` provenance; load validates windows/GDD/populations | `src/farmbench/catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#parseCropCatalog`, `#assertCanonicalGddUnits`; `src/farmbench/catalog/seed-populations.ts#assertSeedPopulations` | source-verified |
-| `isSeedProductId` admits only `seed-*`, `seed`, `*_seed`; plug ids are excluded | `src/farmbench/engine/input-market.ts#isSeedProductId` (517–523) | source-verified |
-| Plant order resolves a lot by exact `seed-<cropId>` (or `seed-<cropId>::variety`); no plug branch | `src/farmbench/engine/input-market.ts#seedProductIdForCrop` (1374–1376), `#seedLotsForPlantOrder` (1379–1393); `src/farmbench/tools/registry-work-order-planting.ts#resolveSeedInventory` (445–515) | source-verified |
-| Flower identity rejects oilseed `sunflower` | `src/farmbench/engine/flower-contract.ts#isFlowerCropId` (67–69) using `FLOWER_CROP_IDS` | source-verified |
-| No single generic SKU collapses the three crops: seed SKUs are `seed-cut_flowers`, `seed-sunflower_flowers`, `seed-sunflower`; oilseed keeps `lb` base | `src/farmbench/catalog/data/products/seed.json`, `src/farmbench/catalog/data/crops/sunflower.json`; `lat.md/flowers.md#Catalog identity and units` | source-verified |
+| Exposed (catalog) | PASS | `src/farmbench/catalog/schemas.ts#CROP_IDS` includes `cut_flowers`, `sunflower_flowers` (lines 44-64); `FLOWER_CROP_IDS` = both (line 69) |
+| Exposed (SKUs) | PASS | `src/farmbench/catalog/data/products/seed.json` has `seed-cut_flowers` (8 c/seed), `seed-sunflower_flowers` (12 c/seed), `plug-cut_flowers` (45 c/cell), `plug-sunflower_flowers` (60 c/cell) |
+| Schema validation | PASS | `src/farmbench/catalog/products.ts#InputProductSchema`/`ProductCategoryFileSchema` validate price (`base_price.amount_cents` integer ≥ 1, `unit` string) and `category: 'seed'` |
+| Crop contract | PASS | `src/farmbench/catalog/crops.ts#loadCropCatalog` → `#parseCropCatalog` → `#assertFlowerCropContract` forces `stand_life_years: 1`, `per_cut` GDD, cutting plan, `bunch/ac` yield and `bunch` price |
+| Distinct identity | PASS | ids are distinct strings; `seedProductIdForCrop` (`input-market.ts`) yields `seed-cut_flowers` / `seed-sunflower_flowers`, never the oilseed `seed-sunflower` |
+| Plug vs seed identity | **FAIL** | `src/farmbench/engine/input-market.ts#isSeedProductId` (lines 516-522) only matches `seed-*`, `seed`, `*_seed`; `plug-*` is excluded |
+| Constant conflict | **FAIL** | both plug SKUs carry `category: "seed"` in `seed.json`, so category-based checks (deposit) treat them as seed while `isSeedProductId` (cancel fee, `diversified-enterprises` sale refusal) does not |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `order_input` (`src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, order 51, phase `M/A/E`, `inputActionSchema('order_input')`). It resolves `product`/`item` against `context.catalog.products.products` — a caller-supplied id only selects a catalog row; price and unit come from the row. Flower seed/plug SKUs are discoverable through this catalog-backed surface and the `get_input_market` read tool.
-- **Registration and availability.** Single registration in `inputsToolEntries`; `TOOL_REGISTRY` throws on duplicate names at module load (`tools.md#Tool registry`). `availableToolsForState` applies phase, `available`, `prerequisite`, external-labor and livestock gates; `order_input` has no seed-specific state gate, so it is always provider-visible in `M/A/E`.
-- **Handler → engine mutation.** `order_input.invoke` → `placeInputOrder` (`input-market.ts#placeInputOrder`); flower SKUs use the normal `category === 'seed'` branch, which mints a named seed lot and stamps `specialtyIdentity.approvedSkuId = product.id` (lines 857–878).
-- **Scheduler/Night caller.** Delivery is applied by `deliverDueInputOrders` on morning ticks (see stage 4). Planting consumption/binding by `createPlantingWorkOrder` and `scheduler/index.ts` (see stage 5).
-- **Persisted state and invariants.** Catalog rows are validated at load; the product bundle is frozen (`catalog-loaders.md`), so an agent cannot mutate catalog truth. `state.inventory` lot carries `productId`, `quantity`, `unit`, `valueCents`, `seedLot`, `specialtyIdentity`.
-- **Observation/alert.** `get_input_market` publishes the quote and availability from catalog truth; unknown SKU → `UNKNOWN_ID`.
-- **Ledger/NAV settlement.** Order debits `prepaid_expenses` and credits `cash` once (stage 3); expense reaches NAV only at planting (stage 6).
-- **Exact source symbols.** As in the evidence matrix.
+1. `TOOL_REGISTRY` → `order_input` (`src/farmbench/tools/registry/inputs.ts:158`) resolves
+   the product from `context.catalog.products.products` (`find id === productId`).
+   `productId` aliases are only `product`/`item`; no crop-name lookup.
+2. `loadProductCatalog` → `ProductCatalogSchema` → `seed.json`; the manifest for
+   `coop_standard` (`src/farmbench/catalog/data/products/manifest.json`) lists `seed` and
+   loads via `src/farmbench/catalog/products.ts`.
+3. `CROP_IDS` is the closed 17-id union and `CropIdSchema` derives from it
+   (`src/farmbench/catalog/schemas.ts:83`).
+4. `src/farmbench/catalog/crops.ts#loadCropCatalog` loads one JSON per crop, checks filename
+   = id, calls `parseCropCatalog`, and `assertFlowerCropContract` (line 150) enforces flower
+   identity.
+5. `isSeedProductId` (line 516) has live callers in `src/farmbench/engine/diversified-enterprises.ts:338`
+   and `src/farmbench/engine/input-market.ts#cancelInputOrder` (line 420). It does not know
+   about the plug ids.
 
-## Finding
+## Findings
 
-**FLW-01 (Critical).** `plug-cut_flowers` and `plug-sunflower_flowers` are
-valid catalog products and are purchasable, but `isSeedProductId` excludes them
-and `seedProductIdForCrop`/`resolveSeedInventory` only accept `seed-<cropId>`.
-A plug lot therefore cannot satisfy a plant order, so the plug SKUs cannot
-complete a purchasing-to-planting loop. Exact fix and regressions:
-`findings-and-fixes.md#FLW-01`.
+- **FLW-04 (Critical)** — `plug-cut_flowers` and `plug-sunflower_flowers` are products,
+  but are not seed products by `isSeedProductId`; the seed-order/cancel/refusal paths
+  disagree with their `category: "seed"`.
+- **FLW-01 (Critical)** — the plug SKUs are catalog-visible and orderable, but the planting
+  identity path in `seedProductIdForCrop` (`seed-${cropId}`) cannot accept a plug lot.
+
+## Fixes
+
+- Add `productId.startsWith('plug-')` (or a shared `isSeedOrPlugProductId`) inside
+  `src/farmbench/engine/input-market.ts#isSeedProductId`, and use it consistently in
+  `cancelInputOrder`, `diversified-enterprises.ts:338` and the sale-refusal gate.
+- Add an explicit `form: 'seed' | 'plug'` or `seeds_per_unit` field to the flower product
+  rows in `src/farmbench/catalog/data/products/seed.json` and validate it in
+  `src/farmbench/catalog/products.ts#InputProductSchema`.
+- In `src/farmbench/catalog/crops.ts#loadCropCatalog`, add a seam check that every
+  `CROP_IDS` flower crop has at least one loadable `seed-*`/`plug-*` SKU with a compatible
+  unit.
+
+## Regression scenarios
+
+- Positive: `loadProductCatalog()` returns all four SKUs; `isSeedProductId('plug-cut_flowers')`
+  is true; ordering `plug-cut_flowers` shows a deposit and a restocking fee on cancel.
+- Negative: an unknown id (e.g. `seed-cut_flowers_hybrid` or `seed-sunflower_flowers_unit`)
+  is rejected with `UNKNOWN_ID`; a product with a `seeds` unit cannot be given a `cell`
+  unit without schema failure.
+
+## Status
+
+- Evidence class: **source-verified**
+- Runtime probe: not performed
+- Outcome: **Partially functional** (catalog exists; plug identity is inconsistent)

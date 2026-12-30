@@ -1,29 +1,54 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: PARTIAL** (F-07-02 collection once-key; F-07-05 elevator ticket id over-blocks)
+**Verdict: Partially functional.** Elevator tickets, machine auctions, disposal and custom
+job-market settlements are durable and once-keyed; the ledger is double-entry with
+invariant checks and snapshot verification. Two holes remain: same-day custom-work replay
+double-posts (F4) and livestock auction/processor delivery have no replay key (F6).
 
-**Evidence class: source-verified**
+## Trace tuples
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days.
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | `settle_elevator`, `settle_machine_auction`, `relist_machine_auction`, `record_ancillary_income`, `accept_custom_job` (market), `manage_livestock action:auction`, `send_to_processing`, `dispose_contaminated_eggs`, `manage_storage`, `close_period` |
+| Registration / availability predicate | Registered; phase-specific (`close_period` tax window) |
+| Handler | `logistics.ts` (elevator), `machinery-auction.ts`, `finance.ts` (ancillary income), `custom-job-market.ts`, `livestock/registry-livestock-depth.ts` |
+| Engine mutation | `elevatorSettlementTicketId` + `persistElevatorSettlement`; `machineAuctions[].status` (`sold`/`not_sold`); `customWorkCompletionKey` / `isCustomWorkSettled` / `recordCustomWorkSale`; `postLedgerEntry` with once-key; `processorSlotLedgerKey` capacity |
+| Scheduler / Night caller | `settleDueProcessing`; `settleDueForwardContracts`; `closePeriod` on filing; `applyDeliveryWindowMisses` (once per missed booking because the booking is removed) |
+| Persisted state | `elevator.settlements[]` (ticketId, lotId, year/day, netCents, lines, appliedGrade), `machineAuctions[]`, `programsState.funds[custom_work_settled:*]`, `ledger.postings` onceKeys, `scheduled[]` |
+| Observation / alert | Receipt/ticket data returned by tool, `get_nav_breakdown`, `stateHash`; `assertElevatorSettlements` checks duplicate ids |
+| Recovery action | N/A for ledger; duplicate ticket returns `ALREADY_SETTLED` (correct); custom work later-day `ALREADY_SETTLED` |
+| Buyer / disposal gate | Same gates; no bypass of settlement |
+| Ledger / NAV settlement | `assertLedgerBalanced` (debits = credits); `writeSnapshotImpl` deduplicates same tick/hash; `readLedgerRows` verifies row hashes; `computeNav` reads persisted ledger/cash; `close_period` whole-year once |
+| Exact source symbol(s) | `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`, `#persistElevatorSettlement`, `#settlementCashReconciliation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/finance.ts#customWorkCompletionKey`, `#isCustomWorkSettled`, `#recordCustomWorkSale`; `src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey`; `src/farmbench/engine/state/invariants.ts#assertElevatorSettlements`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#readLedgerRows`; `src/farmbench/engine/facade.ts#stateHash` |
+| Evidence class | `source-verified` |
 
-## Trace tuple
+## Verified once-only paths
 
-| Settlement | Id / once key | Duplicate handling | Ledger / NAV reconciliation |
-|---|---|---|---|
-| Elevator ticket | `SETTLE-<workOrderId>-<year>-<day>-<lotId>` (`src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`) | handler refuses a replay by derived id or echoed `ticketId` before lot lookup; `#persistElevatorSettlement` returns `replayed: true` | ticket net reconciled to posted cash by `src/farmbench/engine/elevator.ts#settlementCashReconciliation`; a variance returns `SETTLEMENT_RECONCILIATION_FAILED` with unchanged state |
-| Processor slot | `<processorId>:<year>-<day>` (`src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey`) | slot ledger booked before `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; capacity refusal happens first | head/value write-down asserts conservation |
-| Custom work | `custom_work_settled:<orderId>:<machineId>` (`src/farmbench/engine/finance.ts#customWorkCompletionKey`) | `#isCustomWorkSettled` plus ledger once key; the marker is persisted before the reputation posting | ancillary income capped by phase/season; liability to `losses` + `accounts_payable` |
-| Evasion fine | `settlement:livestock-evasion-fine:<movementId>` (`src/farmbench/engine/livestock-sale-gate.ts#livestockEvasionFineOnceKey`) | `#postEvasionFine` consults the journal first and heals a dropped observation map | fine debits `fines`, cash then payable |
-| Machine auction | listing id + `src/farmbench/engine/machinery.ts#auctionSettlement` | failed reserve marks `not_sold`, posts the flat failed-sale fee once; `relist_machine_auction` reopens without a second fee | net = gross - commission - transport, floored at zero |
-| Lien release | `lien_release:<collateralId>` (`src/farmbench/engine/lender.ts#recordLienRelease`) | requires pledge + payoff; idempotent on repeat | removes the covenant-sale marker |
-| Posting journal | `POST-######` monotonic sequence (`src/farmbench/engine/ledger.ts#postLedgerEntry`) | sequence from persisted high-water, `#hasLedgerOnceKey` / `#postOnceKeyedLedgerEntry` | `#assertLedgerBalanced`; a closed period rejects postings at or before its watermark |
-| Collection | `NOTICE-COLLECTION-<item.id>`; **no ledger once key** | idempotency rests only on removing the scheduled row in the same committed state | cash/marketing posting in `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` (F-07-02) |
-| Deferred payment | contract id + status transition | same structural pattern: `#settleDueForwardContracts` posts cash/receivables and zeroes `receivableCents` in one state write | buyer-default haircut applied when the marker is present |
+- **Elevator:** deterministic ticket id from lotId + yearIndex + day + work-order suffix;
+  partial settlement adds quantity + per-day index; a replay with the same lot or echoed
+  `ticketId` returns `ALREADY_SETTLED` before any lot lookup or ledger post; contract
+  `assertElevatorSettlements` rejects duplicate ticket ids at state invariants.
+- **Machine auction:** a second settlement sees `sold` -> `AUCTION_CLOSED` or `not_sold`
+  -> `NEEDS_RELIST`; `relist_machine_auction` does not re-charge the failed fee (7,500¢
+  posted once).
+- **Disposal/fines:** `refused-lot-disposal:<lotId>`, `contaminated-egg-disposal:<lotId>`,
+  `settlement:livestock-evasion-fine:<movementId>` all use `postOnceKeyedLedgerEntry`.
+- **Custom job market:** `recordCustomWorkSale` returns state early when
+  `isCustomWorkSettled(state, evidenceId)` is true and persists the completion marker.
+- **Snapshot/replay:** `writeSnapshotImpl` reuses an existing snapshot for the same
+  tick+hash; `readLedgerRows` validates per-row digests; `assertLedgerBalanced` runs on
+  invariants.
 
-## Gate checks
+## Holes (findings)
 
-- **Distressed proceeds and refusal fees post once.** The elevator ticket, slot ledger, custom work, evasion fine and disposal keys all guard their postings; `postLedgerEntry` rejects a closed period and reuses a once key.
-- **Durability.** Settlement rows and markers are canonical state, persisted by `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` and re-verified on read (`#parseSnapshotRow`, `#readLedgerRows`); replay restores the same frame. Year rollover does not clear any of them (gate 5).
-- **NAV survives replay.** `src/farmbench/engine/scoring.ts#computeNav` and `#forcedLiquidationNav` are pure folds of state; `#reconcileNavBreakdown` proves the parts sum to the total; `src/farmbench/engine/facade.ts#stateHash` is canonical.
-- **F-07-02.** `settleDueCollections` posts `cash`/`marketing` with `postLedgerEntry` and no `onceKey`. Normal snapshot replay restores the ledger and the scheduled row together, so no double-post is demonstrated; a restored-row/kept-ledger replay would double-post. Same pattern at deferred-payment settlement.
-- **F-07-05.** The ticket id omits quantity and destination while `quantity = Math.min(lot.quantity, input.quantityBu)` permits a partial settlement. A legitimate second partial load of the same lot on the same day derives the same id and is refused `ALREADY_SETTLED`. This over-blocks rather than double-pays, so it is safe but economically wrong.
+- **F4:** `record_ancillary_income` allows a same-day repeat of the same completion
+  evidence to post a second income/cash entry under no once-key; the evidence marker is
+  day-scoped (`settlementMarker = absoluteRunDay + 1`). Only later-day replays return
+  `ALREADY_SETTLED`.
+- **F6:** livestock `auction` and `send_to_processing` do not bind a persisted id to the
+  removal; a repeated identical call removes another head tranche (real head, not double
+  credit, but no replay guard for the auction result).
+- `sell_specialty_contract` uses contract `settledLotIds` (`ALREADY_SETTLED`) — the
+  duplicate-contract guard is fine; only the standing gate is missing (F2).
+
+Outcome: **Partially functional**.

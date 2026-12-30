@@ -1,72 +1,55 @@
 # Stage 5 — Economic threshold and treatment
 
-**Verdict: Fully functional.** The threshold formula is live in advisory/threshold
-paths (and the vertebrate floor), label/PHI/REI/buffer/scout/duplicate gates are
-enforced at booking, and the profile's 2,800¢/acre is charged once at Night from
-state. No caller-supplied efficacy or cost reaches settlement.
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `spray_field`, `scout_field`, `activate_work_order` registered once, provider-visible. |
-| R | pass | Reachable in M/A/E; queued orders have `activate_work_order` recovery path. |
-| X | pass | Booking validates rate/stage/changeover/inventory/label; Night settles the charge. |
-| F | pass | 2,800¢/acre debited from cash; spray reduces pressure in the field model. |
-| O | pass | Threshold, enabling tool and rejection codes published. |
-| S | pass | Ledger dedupe key `weed-order:<orderId>`; cash posted once. |
-| P | not re-probed | No fixed-seed run executed. |
+Verify `economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy))` is live (it sets the vertebrate pressure floor), and that a treatment through a spray work order respects label, PHI/REI/buffer and calibration gates and charges 2,800¢/acre from state. A caller-supplied efficacy or cost is a finding.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Threshold formula | `pests.ts#economicThresholdPressure` 1124–1161 | source-verified | `clamp(cost/(cropValue×maxLoss×efficacy),0,1)` with finite guards. |
-| Decision wrapper | `pests.ts#pestTreatmentDecision` 1065–1121 | source-verified | `treat = pressure≥threshold && preventableLoss>cost`; production callers pass no cost/efficacy override. |
-| Vertebrate floor | `wildlife.ts#economicThresholdForSpecies` 320–337 | source-verified | Live caller of `economicThresholdPressure`. |
-| Spray booking | `field-work.ts#spray_field` 370–464 | source-verified | Drift gate, `sprayThresholdBlock`, rate label cap, `duplicateSprayForField`. |
-| Work order | `registry-work-orders.ts#createSprayWorkOrder` 1952–2325 | source-verified | State stage, catalog product, changeover, inventory, `sprayLegalContextWithBuffer`, label checks. |
-| Label table | `application-constraints.ts#CROP_PROTECTION_LABELS` 695–768 | source-verified | `fungicide-generic`: 1.0 L/ac max, PHI 14, buffer 10 m, stage cutoff `grain_fill`; unscoped crop list ⇒ soybean eligible. |
-| Charge | `agronomy.ts#weedCompletionCharges` 776–840; caller 2213; `pests.ts#pestTreatmentChargeCents` 295–303 | source-verified | `profile.treatmentCostCentsPerAcre × acres` = 2,800 × acres; `settleAgronomyCharges` posts ledger + cash. |
-| Ledger guard | `agronomy.ts#weedChargeOrderTag` 740; `#ledgerRecordsWeedOrder` 744 | source-verified | Once-per-completed-order dedupe. |
+| Gate | Detail | Source | Evidence |
+|---|---|---|---|
+| Threshold formula | `economicThresholdPressure = clamp01(treatmentCostCentsPerAcre / (cropValue × maxYieldLossPct × treatmentEfficacy))`; returns 1 when preventable ≤ 0 | `pests.ts:1146-1184` | source-verified |
+| Live threshold callers | `pestTreatmentDecision` (`pests.ts:1122`) and the vertebrate floor `economicThresholdForSpecies` (`wildlife.ts:419`) | `pests.ts:1097-1144`, `wildlife.ts:415-428` | source-verified |
+| White-mould threshold | soybean crop value `70 × 1150 = 80,500¢/acre`; preventable `80,500 × 0.22 × 0.55 = 9,740.5¢/acre`; `economicThreshold = 2800 / 9740.5 ≈ 0.287` | `catalog/data/crops/soybean.json`, `pests.ts:715-725`, `pests.ts:1146-1184` | source-verified |
+| State-derived crop value | alert/scout economics use `pestCropValueCentsPerAcre(crop)` and fall back to `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE` with an explicit `provisional_flat_proxy` disclosure | `pests.ts:715-725`, `pests.ts:804-813`, `observe-alerts.ts:4616` | source-verified |
+| State-derived treatment cost | `pestTreatmentChargeCents(profile, acres) = round(profile.treatmentCostCentsPerAcre × acres)` = 2,800¢/ac for `white_mould` | `pests.ts:295-303`, `pests.ts:408` | source-verified |
+| Cost booking | night settlement `weedCompletionCharges` resolves the crop's disease profile via `treatmentProfileForGuild` and posts `pestTreatmentChargeCents`; the cost is never caller-supplied | `agronomy.ts:804-866`, `agronomy.ts:2419-2438` | source-verified |
+| Pre-booking funds gate | `createSprayWorkOrder` refuses with `INSUFFICIENT_FUNDS` (and `enablingTool: borrow_operating_line`) when cash + available credit < `pestTreatmentChargeCents` | `registry-work-orders.ts:2369-2390` | source-verified |
+| Scouting gate | `spray_field` calls `sprayThresholdBlock`: requires a fresh (≤45 day) matching-guild scouting read and ≥ action threshold, plus resistance < 0.9 | `field-work.ts:395-400`, `field-work-resistance.ts:118-263` | source-verified (F-01) |
+| Label / PHI / REI / buffer | `sprayLegalContextWithBuffer` + `checkStandardSprayBlocks` / `checkZoneSprayBlocks` refuse with `LABEL_VIOLATION`; `applySprayLabelChecks` records non-legal violations; `LABEL_RATE_EXCEEDED` for above-label rates; `driftSetbackDistanceM`/`sprayDriftDecision` hold high drift risk | `registry-work-orders.ts:2296-2350`, `application-constraints.ts:714-786`, `field-work.ts:370-388`, `application-constraints.ts:40-66` | source-verified |
+| Duplicate treatment | `duplicateSprayForField` refuses a second completed same-product pass within 7 days with `DUPLICATE_SPRAY` (completed passes only) | `field-work.ts:414-433`, `application-constraints.ts:1181-1216` | source-verified (F-11) |
+| Caller-forged efficacy/cost | `spray_field` schema admits no `efficacy` / `cost` keys; handler uses the profile and the catalog/state only | `input-schema-fallbacks.json` `tools.spray_field`, `pests.ts:1097-1144` | source-verified |
+| Stage window | `white_mould.susceptibleStages` gates treatment; no `CROP_SPRAY_WINDOWS` entry for soybean | `pests.ts:409`, `pests.ts:1365-1410` | source-verified (F-03) |
 
-## Complete trace
+## Trace
 
-- **Threshold:** `pestTreatmentDecision` uses `economicThresholdPressure` (1098) and
-  `pestLossBand` (1105). For white_mould at catalog soybean value the threshold is
-  `cost/(value×0.22×0.55)`; production callers (`info-economy.ts:744`,
-  `field-work-advisory.ts:176`, `pests.ts#pestObservationAlerts:785`) pass **only**
-  profile-derived cost/efficacy — no caller-supplied override. `pestTreatmentDecision`
-  *accepts* `treatmentCostCentsPerAcre?`/`efficacy?` overrides (1069–1090) but no
-  producer uses them; it is advisory-only, so no cash moves from the override.
-- **Reachability/exposure:** `spray_field` schema declares `product_id`, `rate_l_ac`,
-  optional setup/ticket/aliases (`registry.ts:501`, `input-schema-fallbacks.ts:234`);
-  `scout_field` at order 17.5 phase `'*'`.
-- **Execution/gates:** `spray_field` runs `sprayDriftDecision` → `PRECONDITION_FAILED`
-  with `get_drift_risk`; `sprayThresholdBlock` refuses without a fresh matching scout
-  (`ENABLING_TOOL_REQUIRED` / `SCOUT_REQUIRED`), stale scout, or below-threshold;
-  `labelRateExceeded` → `LABEL_RATE_EXCEEDED`; `duplicateSprayForField` (7-day window)
-  → `DUPLICATE_SPRAY`. `createSprayWorkOrder` refuses a caller stage that differs from
-  `field.cropStand.stage` (2004–2019), enforces inventory (2165), legal mirror
-  (PHI/REI/plant-back/buffer, 2204–2252) and unclean-changeover (2029).
-- **Effective/ledger:** Night agronomy `weedCompletionCharges` resolves the sprayed
-  guild via `pestGuildForProduct` (`fungicide-*` → disease) and
-  `treatmentProfileForGuild` → `white_mould`, charging `pestTreatmentChargeCents =
-  2,800 × acres` (835); `settleAgronomyCharges` debits cash (2231–2237) once behind
-  the order tag.
-- **Observation:** field status publishes `economicThreshold`, `actionThreshold`,
-  `pressureSource`; scouting publishes `profileId`/`economicThreshold` (info-economy 752–757).
+1. `scout_field` / `scout_field_visit` produces `epidemiology.treatment` from `pestTreatmentDecision` (threshold 0.287 for white_mould at catalog crop value).
+2. `spray_field` handler (phase `M/A/E`) first checks the work window, then `sprayDriftDecision` (refuses high wind with `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED`), then `sprayThresholdBlock`, then `LABEL_RATE_EXCEEDED`, then `DUPLICATE_SPRAY`, then `createSprayWorkOrder` (label/PHI/REI/zone blocks, cash check), then binds/queues a work order.
+3. On completion, `weedCompletionCharges` resolves the disease profile for soybean, charges `2,800¢ × acres` from the profile, and posts a single balanced ledger entry at Night; `ledgerRecordsWeedOrder` prevents a second charge.
+4. Applied price is calculated in the ledger by `settleAgronomyCharges`; over-rate, drift and contamination feed efficacy at completion.
+
+## Verdict
+
+**Partially functional (source-verified).** The economic threshold, state-derived crop value, 2,800¢/acre cost, label/PHI/REI/buffer/calibration gates and resistance gate are all live and accept no caller economics. Two defects block or mis-price the path: the free `scout_field` walk records a weed profile so `sprayThresholdBlock` refuses the fungicide (F-01), and the realised treated loss uses 0.3 (F-04) rather than the 0.55 the threshold math assumes.
 
 ## Findings
 
-- No new stage-5 finding. WM-02 concerns the *published alert crop value*, not the
-  treatment gate itself; WM-01 concerns the relief magnitude at harvest, not the
-  charge. The literal "charges 2,800¢/acre from state" is confirmed via the Night
-  `weedCompletionCharges` path (not at booking time).
+- F-01 (High): free `scout_field` cannot satisfy the fungicide gate on soybean.
+- F-04 (Medium): treatment efficacy mismatch between threshold math and live settlement.
+- F-11 (Low): duplicate check only sees completed sprays.
 
-## Resolved since prior audit
+## Loop trace (required fields)
 
-The prior "threshold live; label/PHI/REI enforced; 2,800c/ac from the profile;
-caller efficacy/cost ignored" verdict is re-confirmed from current source, with the
-added precision that the charge is settled at Night by `weedCompletionCharges`, not
-by the spray booking handler.
-
-**Evidence class:** **source-verified**; no runtime probe.
+| Element | Value | Source | Evidence |
+|---|---|---|---|
+| Public tool/action | `scout_field`, `scout_field_visit` (`observe`/`scout_visit`, `*`), `spray_field` | `field-work.ts:708`; `info-economy.ts:709`; `field-work.ts:348` | source-verified |
+| Exact schema | `spray_field` fallback keys + `ZONE_SCOPE_PROPERTIES`; `scout_field_visit` admits `focus` | `input-schema-fallbacks.json`; `schema-extras.ts` | source-verified |
+| Registration / availability predicate | order 15 / 17.5 / 81; phase gating (`spray_field` `M/A/E`); `availableToolsForState` | `registry.ts:1092` | source-verified |
+| Handler | `spray_field` → `createSprayWorkOrder`; `scout_field_visit` → `createScoutingRecord` | `field-work.ts:348`; `info-economy.ts:709-860` | source-verified |
+| Engine mutation | Night `weedCompletionCharges` posts `pestTreatmentChargeCents` (2,800¢/ac); no caller efficacy/cost accepted | `agronomy.ts:804-866`, `2419`; `pests.ts:295-303` | source-verified |
+| Scheduler / Night caller | agronomy Night settlement via `runTick`; work-order completion path | `tick.ts:88`; `agronomy.ts:2419` | source-verified |
+| Persisted state & invariants | work order + ledger posting tagged `weed-pass-order:<id>`; cash debit once per order | `agronomy.ts:780-801`, `2419-2438` | source-verified |
+| Observation / alert | `epidemiology.treatment` (threshold, treat), `pest:threshold` alert | `field-work-advisory.ts:184-199`; `pests.ts:749-828` | source-verified |
+| Ledger / NAV settlement | single balanced ledger entry `2,800 × acres` per completed spray | `agronomy.ts:804-866` | source-verified |
+| Exact source symbol | `economicThresholdPressure`, `pestTreatmentDecision`, `pestTreatmentChargeCents`, `sprayThresholdBlock` | `pests.ts:1146`, `1097`, `295`; `field-work-resistance.ts:118` | source-verified |
+| Evidence class | source-verified | — | — |

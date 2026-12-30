@@ -1,38 +1,68 @@
-# Stage 1: Identity, registration and discovery
+# 1. Identity, registration and discovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
 
-Persona: seed `gate-audit-140`, ruleset `standard`, opening `standard`, horizon 365 days. No dispatcher probe was performed.
+The asset kind is `gate` (a controllable entry point). Verify
+`INFRASTRUCTURE_ASSET_KINDS` includes `gate`, `addInfrastructureAsset` assigns
+`dueDay = input.dueDay ?? infrastructureDueDay(kind)` = 140 days and
+`infrastructureRegistrationCostCents` at the published basis,
+`assertInfrastructureState` bounds it (1–365 day, 0–100 condition, ≤100
+assets), and `get_infrastructure_status` exposes its condition and due day.
+Check the asset id is unique and no caller can forge a longer due day.
+
+## Verdict
+
+**Functional.** `gate` is one of the 13 published infrastructure kinds with a
+140-day due day and a published 100,000c registration basis. Registration is
+available in the interactive phases with no state or domain prerequisite,
+rejects unknown kinds/fields, duplicate ids and a full inventory without
+moving cash, and stamps `conditionPct: 100`. Callers cannot set `dueDay`,
+`conditionPct` or `repairCostCents` — the handler derives them and echoes the
+supplied keys in `ignoredArgs`. `get_infrastructure_status` and the observation
+project the asset.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | one `register_infrastructure_asset` / `inspect_infrastructure_asset` / `repair_infrastructure_asset` / `get_infrastructure_status` entry each in `infrastructureToolEntries`; names frozen-unique in `TOOL_BY_NAME` |
-| Reachable | PASS | `operations` domain, phase `M/A/E` (status `*`), no prerequisite; cash check and inventory cap enforced |
-| Executed | PASS | handler posts one capital ledger pair then calls `addInfrastructureAsset` |
-| Effective | PASS | condition 100, dueDay 140, repair basis 15,000c persisted; caller `conditionPct`/`dueDay`/`repairCostCents` ignored and echoed |
-| Observable and recoverable | PASS | status tool publishes condition/due day/overdue/failed/enabling tool |
-| Settled and durable | PASS | inventory bounded and uniqueness checked by `assertInfrastructureState` in the invariant hub |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Kind published | pass | source-verified | `INFRASTRUCTURE_ASSET_KINDS` includes `'gate'` (`infrastructure-assets.ts` 169–183) |
+| Due day | pass | source-verified | `INSPECTION_DUE_DAY.gate = 140` (`infrastructure-service.ts` 43–56); `infrastructureDueDay` (58–60) |
+| Registration basis | pass | source-verified | `infrastructureRegistrationCostCents('gate')` returns 100,000c (`infrastructure-service.ts` 69–80) |
+| Add guard and uniqueness | pass | source-verified | `addInfrastructureAsset` (`infrastructure-assets.ts` 882–941) rejects unknown kind, duplicate id, `>100` assets, unknown field, negative/unsafe repair cost; stamps `registeredYearIndex` |
+| Invariant bounds | pass | source-verified | `assertInfrastructureState` (`infrastructure-assets.ts` 3230–3377): `dueDay` 1–365, `condition()` 0–100, `≤ MAX_INFRASTRUCTURE_ASSETS` 100, unique ids, known kind/field, failure-date pairing |
+| Due-day forgery blocked | pass | source-verified | `register_infrastructure_asset` passes `dueDay: infrastructureDueDay(assetKind)` and echoes caller `dueDay` in `ignoredArgs` (`registry/infrastructure.ts` 144–270); `addInfrastructureAsset` uses `input.dueDay ?? infrastructureDueDay(kind)` |
+| Registration state | pass | source-verified | handler registers `conditionPct: 100`, `repairCostCents = round(costCents × 0.15) = 15,000c`, `dueDay: 140` |
+| Cash guard / rollback | pass | source-verified | `INSUFFICIENT_CASH` names `borrow_operating_line`; ledger write + `addInfrastructureAsset` are inside one `try` that returns the original state on throw |
+| Status exposure | pass | source-verified | `get_infrastructure_status` (order 59.94, phase `*`) spreads the asset and adds `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable` (`registry/infrastructure.ts` 446–501) |
+| Duplicate registry entry | pass | source-verified | one entry each for register / inspect / repair / status / dispose; all provider-visible, none placeholder, no alias |
+| Caller `registrationCostCents` forged | pass | source-verified | the handler never reads a caller cost; the asset's `registrationCostCents` is omitted and NAV falls back to `infrastructureRegistrationCostCents('gate')` = 100,000c — the same amount debited |
+| Opening state | note | source-verified | `buildStartingState` seeds only `grain_bin` and `silo` (`scenario.ts` 172–178), so a gate must be registered by the agent; no opening penalty for having none (GATE-02) |
 
 ## Complete trace
 
-- **Public tool / schema.** `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`: `register_infrastructure_asset` (order 59.91, domain `operations`, action `register_infrastructure`, phase `M/A/E`), `get_infrastructure_status` (59.94, phase `*`). Provider schema for the register action is closed (`fallbackArgKeysFor` + `COMMON_TOOL_ARG_KEYS`) and admits `kind`, `assetId`, `fieldId` plus the ignored keys `conditionPct`, `dueDay`, `repairCostCents` (`src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`, `#fallbackArgKeysFor`; `src/farmbench/tools/registry.ts#canonicalizeProviderSchema`).
-- **Availability.** `src/farmbench/tools/registry.ts#availableToolsForState` filters by `toolsForPhase`, `tool.available`, `tool.prerequisite` and `LIVESTOCK_ONLY_TOOLS`; the four infrastructure entries have no prerequisite or `available` predicate, so a correct agent can reach them in any interactive phase.
-- **Handler.** Register: validates `kind` against `INFRASTRUCTURE_ASSET_KINDS`, rejects unknown `fieldId` with `UNKNOWN_FIELD`, checks `MAX_INFRASTRUCTURE_ASSETS`, checks cash against `infrastructureRegistrationCostCents('gate') = 100_000`, posts `structures` debit / `cash` credit, then calls `addInfrastructureAsset` with `conditionPct: 100`, `dueDay: infrastructureDueDay('gate')` and `repairCostCents: max(1, round(cost × 0.15)) = 15_000`. The ignored caller keys are echoed in `ignoredArgs` — a caller cannot forge a longer due day.
-- **Engine mutation.** `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset` re-validates kind, duplicate id, cap, field existence, safe-integer non-negative repair cost, and `condition()` (0–100); it stamps `registeredYearIndex` so a never-inspected asset's overdue clock starts at registration. `src/farmbench/engine/infrastructure-service.ts#INSPECTION_DUE_DAY` maps `gate → 140` through `#infrastructureDueDay`; `#infrastructureRegistrationCostCents` quotes 100,000c for non-bin/silo/cooler kinds.
-- **Persistence / invariants.** `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState` enforces unique non-blank ids, ≤100 assets (`MAX_INFRASTRUCTURE_ASSETS`), known kind, real field, condition 0–100, safe-integer due day 1–365, safe-integer non-negative repair cost and paired inspection/failure dates. It is called from `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 233), which runs on night close and snapshot reads.
-- **Observation.** `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` projects every persisted asset with `dueDay`, `conditionPct`, `failed`, `repairCostCents`, `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable` and an `enablingTool`.
-- **Ledger / NAV.** Registration debits `structures` 100,000c and credits `cash` 100,000c; `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` prices the same basis at condition 100 so cash and NAV move symmetrically (see stage 9).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `register_infrastructure_asset` (`action: 'register_infrastructure'`, domain `operations`, phase `M/A/E`, order 59.91); `get_infrastructure_status` (phase `*`, order 59.94) | source-verified |
+| Exact schema | register: no hand-written schema; generated from `TOOL_ARG_KEYS_BY_NAME.register_infrastructure_asset = [['assetId','asset_id'], ['kind']]` + common keys (admits `assetId`/`asset_id`, `kind`, `fieldId`/`field_id`); required keys `assetId`/`asset_id` + `kind` (`registry.ts` 598); status: read tool narrowed to identity keys | source-verified |
+| Availability predicate | phase `M/A/E` for register/inspect/repair, `*` for status; no `available`, no `prerequisite`; `availableToolsForState` admits them unconditionally | source-verified |
+| Dispatcher | `invokeToolCore` → `normalizeToolArgKeys` → `validateToolArgs` (Ajv schema + ignored-argument policy) → handler; night mutations rejected with `PHASE_NOT_ALLOWED` | source-verified |
+| Handler | `registry/infrastructure.ts` 144–270: validates kind, optional field, inventory cap, cash; posts a balanced `structures` debit / `cash` credit; calls `addInfrastructureAsset` | source-verified |
+| Engine mutation | `addInfrastructureAsset` (`infrastructure-assets.ts` 882–941) appends the asset and re-runs `applyInfrastructureServiceDerates` | source-verified |
+| Scheduler/Night caller | no tick caller for registration; `advanceInfrastructureNight` via `runNightAutomations` (`automation.ts` 574) reads the persisted asset each Night | source-verified |
+| Persisted state & invariants | `extendedSystems.infrastructure.assets[i]` with `id`, `kind`, `fieldId?`, `conditionPct`, `dueDay`, `repairCostCents`, `registeredYearIndex`; checked by `assertInfrastructureState` inside `assertStateInvariants` (`state/invariants.ts:226`) | source-verified |
+| Observation/alert | `get_infrastructure_status`; `observation.infrastructure.assets` and `assetWatch` (`observe-views.ts` 3644–3740, 4099–4116) | source-verified |
+| Ledger/NAV settlement | `structures` debit / `cash` credit 100,000c; NAV prices the asset inside the `structures` bucket at `infrastructureRegistrationCostCents('gate') × condition/100` minus a single `failed` repair-cost write-down (`scoring-nav-helpers.ts#infrastructureAssetNavValueCents` 27–48; `scoring.ts` 877–886) | source-verified |
+| Exact source symbols | `INFRASTRUCTURE_ASSET_KINDS`, `addInfrastructureAsset`, `assertInfrastructureState`, `infrastructureDueDay`, `infrastructureRegistrationCostCents`, `infrastructureAssetNavValueCents` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- `gate` is present in `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts` line 168) — source-verified.
-- `dueDay = input.dueDay ?? infrastructureDueDay(kind)` resolves to 140 for `gate` (tool passes the engine value, ignoring caller input) — source-verified.
-- Unique id: the tool defaults `assetId` to `${kind}-${day}` but an explicit duplicate is rejected by both the handler path (`addInfrastructureAsset` throws → `VALIDATION_ERROR`) and the invariant — source-verified.
-- Bounds and registration cost basis are published constants, not caller inputs — source-verified.
+- There is no opening `gate` infrastructure asset; the opening infrastructure
+  inventory is only `grain_bin` and `silo`. A gate is therefore always an
+  agent-registered 100,000c purchase.
+- `registrationCostCents` is optional on the persisted asset and is not stamped
+  by the registration handler; the NAV fallback equals the amount debited
+  (100,000c for gate), so cash/NAV reconcile.
+- The default id is `${kind}-${day}`; a second gate registration on the same
+  day throws inside `addInfrastructureAsset` and is returned as
+  `VALIDATION_ERROR` with the cash rolled back (minor friction, no finding).
 
-## Findings
-
-- No stage-specific finding. Back to the [pack index](README.md).

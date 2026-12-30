@@ -1,251 +1,153 @@
-# Findings and fixes
+# Findings and fixes — price-forecast farmer
 
-Severity: **Critical** blocks the persona's core loop or corrupts published evidence;
-**High** blocks a documented mechanic or misstates value; **Medium** reachable but wrong
-or unobservable; **Low** provenance/evidence debt.
+Severity order: High (breaks the persona's economic goal), Medium (degrades
+observability or state correctness), Low (robustness/documentation).
 
-All findings are `source-verified` unless marked **probe** (lightweight pure-function
-probe, no test suite, no full season).
+## F-01 — High — No forecast-driven sale or settlement path
 
----
+**Evidence**
 
-## F1 (Critical) — A price forecast has no settlement path
+- `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` writes
+  `ForecastSubmission` rows via
+  `src/farmbench/tools/registry/info-economy.ts#submit_forecast` (line 1272).
+- Live readers of `extendedSystems.infoNetwork.forecastSubmissions` and
+  `state.forecasts` are only `submit_forecast`, `get_forecast_calibration`,
+  `get_value_of_information`, observation builders, alerts, invariants and the
+  transcript delta probe. A full `rg` over `src/farmbench` finds no call from
+  `markets-tool-sell-spot.ts`, `marketing-contracts.ts`, `market-advice.ts`,
+  `ledger.ts` or `buyer-standing.ts`.
+- `sell_spot` prices from `marketPrice` and an optional **advice** `signalRef`
+  (`markets-tool-sell-spot.ts` ~lines 178, 270). A forecast id passed as
+  `signalRef` returns `NOT_FOUND` / `UNKNOWN_ID`.
+- Seed-1 paired probe: identical 100-bu corn lot sold on day 4 evening with and
+  without a price forecast produced byte-identical `sell_spot` data and a cash
+  delta of 45,087¢ in both sessions.
+- `src/farmbench/validity/persona-lanes.ts` (`v6-price-forecast-timing-farmer`)
+  only asserts `forecast.forecastCalibrationReport`; there is no sale-mechanic
+  scenario covering price forecasts in `SALES_MECHANIC_SCENARIOS`.
 
-- **Where:** `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` and
-  `#forecastCalibrationReport`; `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
-  (`submit_forecast`, line 1191); `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`.
-- **Live-caller chain / evidence:** every engine consumer of `ForecastSubmission` is in
-  `marketing-plan.ts`; `state.forecasts` is read only by `observe.ts`, `observe-views.ts`,
-  `observe-alerts.ts` and `invariants-sensing-marketing-water.ts`. `sell_spot`
-  (`markets-tool-sell-spot.ts#sellSpotToolEntries`) reads only an advice `signalRef`
-  through `market-advice.ts#adviceSaleDecision`; `market-system.ts` contains no forecast
-  or marketing-plan reference; `scoring.ts` has no forecast/plan/infoNetwork bucket
-  (`NAV_BUCKET_PRODUCERS`, line 193; `ENVIRONMENTAL_QUALITY_PRODUCERS`, line 514).
-  `submit_forecast` posts no ledger entry (`info-economy.ts`, lines 1309–1335).
-- **Observed:** forecast accuracy never changes a sale price, a contract, a limit fill,
-  cash, receivables, NAV or buyer standing. The best an agent can do is manually time a
-  sale or type a limit price itself from its forecast. The marketing plan's
-  `targetPriceCentsPerUnit` (`info-state.ts`, line 116) is stored and displayed but read
-  by no execution path.
-- **Impact:** the forecast-driven-selling tech tree is a scored journal. The persona's
-  edge is unreachable from the system; the only priced information input is paid advice
-  (capped at 1%).
-- **Fix:** choose one of:
-  - (a) mint a state-derived `signalRef` from a delivered price forecast (freshness
-    window, subject match, `capBps <= ADVICE_SALE_PRICE_CAP_BPS`) and accept it in
-    `sell_spot`, `place_limit_order`, and HTA/basis rails, memoing the applied forecast;
-  - (b) declare forecasts scoring-only in the `submit_forecast` description, delete the
-    forecast-driven persona claims, and add an explicit `forecast_limit_order` tool that
-    derives a limit from `p50` bounded by `p10`/`p90`.
-  Either way add a forecast lever to `PROFIT_OPPORTUNITIES` and reserve a persona slot in
-  `PERSONA_CRITICAL_OPPORTUNITY_IDS` (`observe.ts`, line 134).
+**Fix (choose one, then align docs)**
 
-## F2 (High) — The persona's committed counterfactuals are caller-valued proxies
+- *Scope-honest option:* state explicitly in `lat.md/marketing-channels.md` and
+  the benchmark persona docs that price forecasts are calibration-only and do
+  not settle a sale.
+- *Live-link option:* extend `place_limit_order`
+  (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`) to accept a
+  `forecastRef`. Derive a bounded limit price from the persisted submission
+  (`value`/`p10`/`p90`) and stamp the resolved limit on the persisted order so
+  `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` settles a
+  forecast-conditional sale into cash. Bound any forecast-driven price shift
+  with a published cap mirroring `ADVICE_SALE_PRICE_CAP_BPS`. Add a paired
+  `--seed 1` full-year check to `SALES_MECHANIC_SCENARIOS` proving a different
+  cash/NAV outcome.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#marketLens`
-  (lines 718–744) and the `price-forecast-farmer` lens (lines 1157–1160);
-  `src/farmbench/validity/persona-lanes.ts#REAL_TOOL_PERSONA_LENSES` (lines 63, 106–112),
-  `#personaLotLane` (lines 140–171), `#directValueSeamProblems` (lines 198–224).
-- **Live-caller chain / evidence:** `marketLens` stuffs a synthetic corn lot and sets
-  `market.corn` to 530 vs 315 cents, then runs the sale steps; it never invokes
-  `submit_forecast`. `personaLotLane` injects `valueCents: 150_000` vs `20_000` and runs
-  only `end_phase`; the seam string
-  `forecast.forecastCalibrationReport via state-derived close` passes the gate because
-  `isStateDerivedSeam` only checks the `forecast.` prefix and the gate inspects step args,
-  not the transform that writes the caller value.
-- **Observed:** both artifacts report a positive careful-minus-control delta that has
-  nothing to do with forecast accuracy. They would pass identically for any persona.
-- **Impact:** published validity evidence for this persona is misleading; a reader would
-  conclude the forecast seam is priced and exercised.
-- **Fix:** replace with a paired lane that (i) submits a fixed forecast through
-  `submit_forecast`, (ii) sells via `place_limit_order` using the forecast-derived limit
-  in one arm and a fixed-day spot sale in the other, and (iii) records the cash delta.
-  Until F1 is fixed, mark the persona `not-evaluated` rather than `proxy: true` with a
-  forecast seam label.
+## F-02 — Medium — `state.forecasts` rows are never resolved
 
-## F3 (Medium) — Same-day hindsight forecasts are scored perfectly
+**Evidence**
 
-- **Where:** `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`
-  (lines 355–359 allow `targetAbsolute === currentAbsolute`) and
-  `#forecastCalibrationReport` (line 480 skips only `targetAbsolute > currentAbsolute`).
-- **Evidence (probe, seed 1):** corn closes day 1–5 are `502, 497, 500, 511, 515`. At
-  Night of day 1, after the close is recorded, a `price` forecast for day 1 with value
-  502 and interval [492, 512] reports `verified: 1, MAE: 0` (forecast 502, actual 502).
-  The close is recorded at the end of the evening phase by
-  `market-system.ts#createMarketSystem` (lines 512–517), before Night.
-- **Impact:** any agent can make its calibration look perfect by forecasting today at
-  Night (or after the close). Once F1 gives forecasts any value, this becomes an exploit.
-- **Fix:** reject `targetAbsolute <= currentAbsolute` in `createForecastSubmission`, or
-  require the matching `MarketCloseHistoryRecord` to have been recorded after the
-  submission's tick before scoring.
+- `submit_forecast` is the only writer of `state.forecasts`
+  (`info-economy.ts:1408`). No system writes `resolvedYearIndex`,
+  `resolvedDay`, `realizedValue` or `error`.
+- Seed-1 probe: after the day-3 target, `v6.forecast.resolvedCount` stayed `0`
+  and `spreadPct` stayed `0`; `sales.marketing.forecasts[*].resolved` is
+  therefore always `false`.
+- `src/farmbench/engine/observe-alerts.ts` (~lines 3700–3727) skips a forecast
+  only once resolved, so the "past its horizon" alert never clears.
+- `resolvedForecastOutcomes` (`observe-alerts.ts:3822`) and the tools-doc
+  claim in `lat.md/tools.md` (line 41) that resolved outcomes are published are
+  therefore dead.
 
-## F4 (Medium) — Forecast ids duplicate at the 400-entry retention cap
+**Fix**
 
-- **Where:** `src/farmbench/tools/registry/info-economy.ts` line 1292
-  (`FC-<year>-<day>-<length+1>`) with the fixed-length slices at lines 1309–1312 and
-  1327–1335; rejected by
-  `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertForecasts`
-  (unique ids) through `dispatcher.ts#invokeToolCore` (line 1620).
-- **Evidence (probe, seed-independent):** after 400 retained submissions the ids are
-  unique; two more submissions on day 201 leave 400 records but only 399 unique ids,
-  the last two both `FC-0-201-401`.
-- **Impact:** at the cap the retention scheme stops sliding and every further forecast is
-  rejected with `INVARIANT_VIOLATION` for the rest of the run.
-- **Fix:** allocate the suffix from a persisted high-water mark
-  (`core/ids.ts#nextSequenceAfter`) or from the maximum existing suffix.
+Add a bounded resolution step in the Night market pass (e.g.
+`createMarketSystem` after `recordMarketClose`) that, for each unresolved
+`state.forecasts` row whose target day is past, resolves the realized value from
+`market.closeHistory` (price) or `weatherForRunDay` (weather) and writes
+`resolvedYearIndex`, `resolvedDay`, `realizedValue` and `error`. The existing
+invariant in `assertForecasts` already accepts that shape. Reuse the same
+resolver as `forecastCalibrationReport` so the observation and calibration
+agree.
 
-## F5 (Medium) — A >10-year target passes the tool and fails the invariant
+## F-03 — Medium — Sales observation prunes the forecast slice at sale time
 
-- **Where:** `marketing-plan.ts#createForecastSubmission` (no upper bound on
-  `targetYearIndex`) versus `invariants-sensing-marketing-water.ts#assertForecasts`
-  (`horizonDays <= 3650`); `marketing-plan.ts#PRICE_HISTORY_MAX_DAYS = 3650`.
-- **Evidence (probe, seed 1):** a target of year 11, day 1 from year 0, day 1 yields
-  `horizonDays = 4015`.
-- **Impact:** a well-formed-looking call returns `VALIDATION_ERROR` with
-  `reason: INVARIANT_VIOLATION` and no actionable field, instead of a clear range error.
-- **Fix:** validate the 3650-day bound in `createForecastSubmission` and return a
-  `VALIDATION_ERROR` naming `targetYearIndex`/`targetDay` and the maximum.
+**Evidence**
 
-## F6 (Medium) — The public resolution seam has readers but no writer
+- `src/farmbench/engine/observe-views-slices.ts`: `SALES_SLICE_CHAR_BUDGET =
+  900`, `SALES_SLICE_PRUNE_ORDER` places `'marketing'` second, and
+  `SALES_SLICE_FLOOR` omits it while keeping `saleableLots`, `assetSales`,
+  `parkedOrders`, `customHire`, `elevator`.
+- Seed-1 probe after submitting two forecasts with a corn lot in inventory:
+  `sales` keys were `saleableLots, gradeDiscountLadder, assetSales, elevator`
+  — no `marketing` block, hence no forecast interval visible at sale time.
 
-- **Where:** `src/farmbench/engine/state/sensing-state.ts#ForecastRecordState`
-  (lines 88–103); readers `observe-alerts.ts#resolvedForecastOutcomes` (line 3393), the
-  horizon alert (lines 3283–3301), `observe.ts` lines 221–230 and 4113,
-  `observe-views.ts` lines 1998–2010; writer: none.
-- **Live-caller chain / evidence:** `toForecastRecordState`
-  (`info-records.ts`, lines 146–177) writes no resolution fields, and `submit_forecast`
-  only appends. `assertForecasts` requires the four resolution fields to be all-or-none
-  if present.
-- **Observed:** `resolvedForecastOutcomes` is always empty, `resolved` is always false,
-  `resolvedCount` and `spreadPct` are always 0, and a forecast past its horizon alerts
-  forever because the alert never sees a resolution stamp.
-- **Impact:** the agent gets no feedback on which forecasts have resolved inside the
-  observation; the only resolution view is `get_forecast_calibration`'s error list.
-- **Fix:** stamp resolution from the same Night pass that records the close (or lazily on
-  calibration read), or remove the fields and the four dead readers.
+**Fix**
 
-## F7 (High) — The bounded sales projection is empty on the opening farm
+Make a compact forecast summary a floor slice, or move `marketing` after
+`saleableLots`/`elevator` in the prune order, or add the agent's latest price
+forecast (subject, value, p10, p90) to the always-present `v6.forecast` block
+so it survives budgeting. Re-check the 900-char budget.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
-  (lines 1248–2040, called by `observe-views.ts` line 5338 → `observe.ts` line 4353);
-  `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_LIMIT` (4),
-  `#SALES_SLICE_CHAR_BUDGET` (900), `#SALES_SLICE_PRUNE_ORDER`, `#boundSalesSlices`
-  (lines 82–92).
-- **Evidence (probe, seed 1, opening state, no ticks):** the unbounded projection is
-  6,674 characters across `saleableLots`, `buyerStanding`, `assetSales`, `elevator`,
-  `buyerTerms`; the live bounded call returns `undefined`, so
-  `buildObservation(state).sales` is absent. After one real `submit_forecast` call the
-  unbounded projection is 6,919 characters and the bounded result is still `undefined`.
-  `boundSalesSlices` deletes whole slices in prune order until the JSON fits; with a
-  4-lot inventory it deletes every slice.
-- **Observed (secondary, same function):** forecast rows are sorted by **id** and kept
-  first four (lines 1980–1983), ids are lexicographic (`FC-0-1-1` < `FC-0-10-2`), rows
-  omit target day and unit, and the slice's single `enablingTool` falls back to
-  `get_advice` when no advice signal exists (lines 1986–1993).
-- **Impact:** the agent never sees saleable lots, buyer standing, elevator capacity,
-  marketing plan or forecast rows in the observation. For a forecast-led seller this
-  removes both the inventory side and the forecast side of the decision, leaving only
-  direct tool calls.
-- **Fix:** raise the budget above the measured payload (or bound per slice instead of
-  deleting slices), add `targetYearIndex`/`targetDay`/`unit` per forecast row, sort by
-  target date descending, use per-row enabling tools, and move `marketing` behind
-  `saleableLots` in the prune order.
+## F-04 — Medium — Forecast tools are not discoverable from docs/observation
 
-## F8 (Medium) — Difficulty's `forecastSkillPct` is persisted but never consumed
+**Evidence**
 
-- **Where:** `src/farmbench/runner/difficulty.ts#DIFFICULTY_TIER_CONFIGS`
-  (65/45/25) → `src/farmbench/engine/run-config.ts#resolveRunConfig` (line 290) →
-  `RunConfigState.forecastSkillPct` (`advanced-systems-state.ts`, line 50), validated by
-  `invariants-advanced-systems.ts` (line 523). No reader exists.
-- **Observed:** weather forecast error is a fixed `0.05 + 0.12 * horizonDays`
-  (`weather.ts#forecastErrorScale`), independent of difficulty, and no advice or
-  calibration path reads the knob.
-- **Impact:** a claimed difficulty lever is cosmetic; a price-forecast farmer gains
-  nothing from a different difficulty setting except capital and event frequency.
-- **Fix:** thread `forecastSkillPct` into `forecastWeatherWithConfidence`/advice noise
-  (with a golden review), or remove it from the tier config and docs.
+- A full `lat.md` grep finds no `submit_forecast` or
+  `get_forecast_calibration`; `lat.md/tool-catalog.md` has no info-forecast
+  entry.
+- `v6.forecast` in `observe.ts` (~line 930) publishes
+  `enablingTool: 'get_forecast_calibration'` only; no `submit_forecast`
+  opportunity exists in `observe.ts`/`observe-alerts.ts`.
+- Seed-1 probe: the tools were present in `availableToolsForState` (520 tools)
+  but the observation gave no pointer to the submission tool.
 
-## F9 (Low) — Documented forecast cap is 500, code is 400
+**Fix**
 
-- **Where:** `lat.md/marketing-channels.md#Marketing plans` (line 59) versus
-  `src/farmbench/engine/marketing-plan.ts#FORECAST_SUBMISSION_LIMIT` (line 41).
-- **Evidence:** `grep` shows the constant is 400 and the invariant imports it; the
-  `lat.md/.cache` parse of an older source records 500, i.e. the doc tracked an earlier
-  revision.
-- **Fix:** update the doc to 400 (or restore 500 and re-check the invariant).
+Document both tools in `lat.md/tool-catalog.md` and
+`lat.md/information-programs.md`. Add an observation opportunity
+`{ tool: 'submit_forecast', ... }` and publish an explicit
+`submitForecastTool: 'submit_forecast'` alongside `enablingTool` in the
+`v6.forecast` block.
 
-## F10 (Low) — The price replay fallback is dead and would diverge from the live close
+## F-05 — Low — `includeErrors` is dropped by the read-tool schema
 
-- **Where:** `src/farmbench/engine/marketing-plan.ts#marketClosesForDay` (lines 58–81),
-  reached only when `allowReplayFallback` is true (`#realizedMarketPriceCents`,
-  `#cachedPriceResolver`); no caller passes true.
-- **Evidence:** it starts from `createMarketState()` (default profiles) while the run opens
-  with catalog base prices (`scenario.ts`, lines 643–660, 781), and it omits price-spike
-  overlays (`market-system.ts`, lines 476–511) and market-report repricing
-  (`market-rhythm.ts`, line 234).
-- **Impact:** latent only. If enabled, it would score forecasts against a path the run
-  never traded.
-- **Fix:** seed it from the run's `basePricesCents` and replay the same overlays, or remove
-  the fallback and return `null` without a recorded close.
+**Evidence**
 
-## F11 (Low) — Weather calibration ignores the live climate regime and heat-dome uplift
+- `get_forecast_calibration` reads `input['includeErrors']`
+  (`info-economy.ts:1453`), but `readToolArgKeys`
+  (`src/farmbench/tools/registry.ts:352`) does not retain it and the closed
+  schema rejects it.
+- Seed-1 probe: `invokeTool(session, 'get_forecast_calibration', {
+  includeErrors: true })` returned `VALIDATION_ERROR` ("must NOT have
+  additional properties"); the no-arg call succeeds with `errors.slice(0, 10)`.
 
-- **Where:** `src/farmbench/tools/registry/info-economy.ts` lines 1315–1320 and
-  `info-value.ts` lines 152–163 call the calibration without `climate`; the heat-dome
-  uplift requires `events` and `tick` (`weather.ts`, lines 2098–2121).
-- **Impact:** on a non-neutral persisted regime or a heat-dome day, the scored weather
-  actual is not the weather the agent experienced. Price scoring is unaffected.
-- **Fix:** pass `state.climate`, `state.events` and `state.clock.ticks` through both
-  calibration tools.
+**Fix**
 
-## F12 (Low) — Two tool names write one marketing plan, and no lever points at forecasts
+Add `includeErrors` to the read argument allowlist / explicit input schema for
+`get_forecast_calibration` (bounded to a maximum page), or remove the dead
+handler branch and document that only the first 10 errors are returned.
 
-- **Where:** `record_marketing_plan` (`info-economy.ts`, line 1097) and
-  `set_marketing_plan` (`info-value.ts`, line 71) wrap the same handler.
-- **Evidence:** `infoValueToolEntries` spreads the `recordMarketingPlan` definition
-  under a second name.
-- **Impact:** duplicate verbs for one action; neither `PROFIT_OPPORTUNITIES` nor the
-  observation names `submit_forecast`.
-- **Fix:** register one name (or alias explicitly in the description), and add the
-  forecast lever (F1).
+## F-06 — Low — Forecast id collision at the 400-entry cap and doc cap mismatch
 
-## F13 (Low) — A market-report day rewrites the recorded evening close
+**Evidence**
 
-- **Where:** `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`
-  (line 234) called from `finance-system.ts#createFinanceSystem` (line 187) at Night.
-- **Evidence:** `recordMarketClose` filters the existing same-day record and re-pushes
-  post-report `pricesCents` (`markets.ts`, lines 81–97); the evening close was recorded
-  by `market-system.ts` earlier in the same day.
-- **Impact:** a forecast for a report day is scored against a price produced after the
-  evening sale window; the close history no longer distinguishes "evening quote" from
-  "post-report price".
-- **Fix:** record the report repricing under a distinct key/tick or apply it to the next
-  day's opening prices.
+- Id construction at `info-economy.ts:1373` uses
+  `(forecastSubmissions?.length ?? 0) + 1`; retained arrays are sliced to
+  `FORECAST_SUBMISSION_LIMIT = 400` (`marketing-plan.ts:41`). After 400 rows,
+  new ids repeat `FC-<year>-<day>-401` and `assertForecasts`
+  (`invariants-sensing-marketing-water.ts:317`) rejects duplicate ids.
+- `lat.md/marketing-channels.md#Marketing plans` says the cap is **(500)**.
 
-## F14 (Low) — The one-day spot/close lag is undocumented
+**Fix**
 
-- **Where:** `src/farmbench/engine/markets.ts#spotQuoteForLot` (line 864) reads
-  `state.market.pricesCents`; `stepMarketPrices` runs on the completed evening phase
-  (`market-system.ts`, lines 469–475); `sell_spot` is evening-only
-  (`markets-tool-sell-spot.ts`, line 131).
-- **Impact:** a spot sale on day D settles at day D−1's close, while a Night limit order
-  sees day D's close. An agent forecasting day D's close cannot capture it with a day-D
-  spot sale, and no doc says so.
-- **Fix:** document the lag in `lat.md/events-markets.md#Markets and prices` and the sale
-  tool description; define forecast targets as the next executable spot session.
+Derive a monotonic sequence from the maximum existing suffix (or a persisted
+counter) instead of list length. Correct the doc number to the constant.
 
----
+## Checked and not defective
 
-## Checked, no defect
-
-- `ForecastVariable` (info-state) includes `price`, and `isPriceForecastVariable` is the
-  single discriminator for validation, calibration and interval coverage.
-- A price submission requires a crop subject and a positive value, and an interval must
-  be ordered, contain the point and stay positive.
-- `forecastCalibrationReport` scores price against the recorded close when the live
-  resolver is supplied, and `forecastIntervalCoverageAllVariables` covers price intervals.
-- `stepMarketPrices` is the real evening close authority, and `recordMarketClose` has
-  live callers (`createMarketSystem`, `advanceMarketRhythmNight`).
-- Caller-supplied sale prices are rejected (`sell_spot`), ignored (`settle_elevator` lot
-  path, `place_limit_order` execution), or preview-only (`settle_elevator` legacy
-  calculator); the forecast's realized value comes only from the engine resolver.
+- `ForecastVariable` includes `'price'`; `isPriceForecastVariable` gates
+  validation and scoring (`info-state.ts:129,170`).
+- `stepMarketPrices` produces the evening close and `recordMarketClose` retains
+  it (`markets.ts:81,582`; `market-system.ts:489,533`).
+- Caller-supplied sale prices are rejected (`CALLER_PRICING_IGNORED`) and
+  forecast actuals are engine-derived from recorded closes.
+- Interval validation rejects inverted or non-positive price intervals.

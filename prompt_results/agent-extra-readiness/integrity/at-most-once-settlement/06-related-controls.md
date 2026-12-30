@@ -1,44 +1,36 @@
-# Stage 6 — Related controls
+# Related controls
 
-Question: trace `claimPayoutCents` and `settleEnergyContracts` through their live callers as at-most-once comparators. They are not the lens seam, but they show whether the ecosystem settlement pattern is the house style or an outlier.
+## Scope
 
-## A. `claimPayoutCents` (non-crop insurance)
+Trace `claimPayoutCents` and `settleEnergyContracts` via their live callers as at-most-once comparators, not as the lens seam.
 
-Helper: `src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents` (lines 118–149). It returns 0 when `alreadySettled === true`, when the notice window is missed, or when the policy is inactive; otherwise it applies coinsurance and deductible through `deductiblePayoutCents`.
+## `claimPayoutCents`
 
-Live callers (both in `src/farmbench/tools/registry/insurance.ts`):
+**Definition:** `src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents` (line 118) is a pure coinsurance/deductible payout calculator. Its at-most-once guard is the caller-supplied `alreadySettled` flag (return `0`), plus state-derived `annualCapCents` / `annualPaidCents`.
 
-1. **Read/preview** `get_non_crop_insurance` (tool at line 1109) → `claimPayoutCents` at line 1192. Before the call it derives `settledKey = nonCropSettledClaimKey(policyId, evidence.reference, yearIndex)` and `alreadySettled = isNonCropClaimSettled(state.programsState?.funds, ...)` (lines 1181–1191) and passes both into the helper. The preview therefore reports zero after a settled claim.
-2. **Settle** `claim_non_crop_loss` (tool at line 1442) → `claimPayoutCents` at line 1577. This call does not pass `alreadySettled`, but the handler returns `ALREADY_FILED` before pricing when `funds[settledKey] > 0` (lines 1547–1564). On payment it posts `cash` debit / `other_income` credit and writes `[settledKey]: 1` plus a claim-count increment in the same returned state (lines 1608–1645).
+**Live callers:**
 
-Marker helpers: `nonCropSettledClaimKey` (lines 374–380), `isNonCropClaimSettled` (lines 388–397). The marker is keyed by policy, state-derived loss reference and year, so a replayed claim on the same evidence pays zero; a different reference for the same incident would be a different key, which is why the reference must come from `deriveNonCropLossCents` (comment at lines 371–373).
+1. `src/farmbench/tools/registry/insurance.ts` — `get_non_crop_insurance` (line 1423, quote path) computes `alreadySettled` from `isNonCropClaimSettled(state.programsState.funds, policyId, reference, yearIndex)` and `annualPaidCents` from `nonCropAnnualPaidCents`, and returns `payoutCents` in the read.
+2. `src/farmbench/tools/registry/insurance.ts` — `claim_non_crop_loss` (line 1840, payment path). Before calling `claimPayoutCents`, it returns `ALREADY_FILED` when `funds[nonCropSettledClaimKey(...)] > 0`; after paying it stamps the settled claim key and annual paid key.
 
-Assessment: **at-most-once works**, with the same shape as ecosystem settlement (derived key + persisted marker + early return). It is slightly weaker than the ecosystem path because the ledger posting carries no once key; the marker and the posting are written in one atomic tool result, so a retry cannot repost. The preview and settle paths agree on the marker semantics (`> 0`).
+**Assessment:** the one-off payout is guarded by persisted claim-key state and an annual aggregate. It is a working comparator: the quote path and payment path read the same keys; a replay is refused with `ALREADY_FILED`. The relevant unit tests in `tests/unit/engine/credit-insurance-specialty-contracts.test.ts` pass (21/22 of the combined comparator run, the one failure being an unrelated code string in the diversified-enterprises test).
 
-## B. `settleEnergyContracts` (diversified enterprises)
+## `settleEnergyContracts`
 
-Engine: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (lines 896–1080). Live caller: the `settle_energy_contracts` tool (`src/farmbench/tools/registry/diversification.ts`, order 132, phase `M/A/E`), which prices the season's solar/wind resource from state weather and calls the engine (lines 261–296). `lat.md/enterprise-economics.md#Diversified enterprises` line 63 names it "the single kWh authority".
+**Definition:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (line 1061) is the single kWh/cash authority for converted energy sites. It selects only sites where `lastSettledYearIndex !== clock.yearIndex` and the site-year `energySettlementOnceKey` is absent from the ledger, requires `clock.day >= ENERGY_SETTLEMENT_DAYS`, applies the lien gate, and posts behind the once key.
 
-Mechanics:
+**Live callers:**
 
-- `due` filters sites where `lastSettledYearIndex !== clock.yearIndex` **and** no `energySettlementOnceKey(site, yearIndex)` exists (lines 902–910; key at lines 507–513).
-- It refuses before the published settlement day (`NOT_DUE`, `ENERGY_SETTLEMENT_DAYS`), so day-1 hindsight cannot bank a season of weather.
-- It posts one balanced `cash`/`other_income` entry per site-year with that site's once key (lines 990–1013), then writes `lastSettledYearIndex` and the settled weather readings (lines 1035–1055).
-- Only the contracted on-farm share is cashed here; the exported share is credited to the power-export meter and settled by `settle_power_export`/`sell_power_export` under `powerExportSettlementOnceKey` (`src/farmbench/engine/power-system.ts`, lines 620–626, 632+), so the same kWh is not paid twice. The tool pair is at `src/farmbench/tools/registry/diversification.ts`, orders 132.4/132.5.
+1. `src/farmbench/tools/registry/diversification.ts` — `settle_energy_contracts` (line 316) calls the engine with the same weather source and maps the result; the tool result includes `NOT_DUE`, `NO_ENERGY_SITES`, `ALREADY_SETTLED` and `SALE_REQUIRES_LIEN_RELEASE`.
+2. `src/farmbench/engine/systems.ts#settleEnergyAtYearEndNight` (line 180) — year-end Night pass on `ENERGY_SETTLEMENT_DAYS`, which also settles the export meter through `settlePowerExport`.
 
-Assessment: **the strongest of the three patterns** — due filter checks both the marker and the ledger once key before computing, and the marker is written only after the once-keyed posting. It has no "notice without posting" hole because it never announces a settlement it did not make.
+**Assessment:** at-most-once is enforced by both the per-site year stamp and the ledger once key, and both the manual and Night callers share the same key. A manual call followed by the year-end Night pass is a no-op. `lat.md/enterprise-economics.md#Diversified enterprises` and `lat.md/enterprise-economics.md#Final energy settlement guards` match the code. The energy tests pass; the combined test run reported one unrelated assertion mismatch in `diversified-enterprises.test.ts` (`INSUFFICIENT_CASH` vs `INSUFFICIENT_FUNDS`) that does not affect the once-key tests.
 
-## Comparison table
+## Why these are comparators, not the lens seam
 
-| Control | Derived key | Persisted marker | Pre-check before post | Notice only on real post |
-|---|---|---|---|---|
-| Ecosystem explicit | field-year once key | typed marker + note | yes (marker + key) | no notice at all |
-| Ecosystem lifecycle Night | field-year once key | typed marker + note | marker only, **not** the key | **no** |
-| Ecosystem sweep Night | field-year once key | typed marker + note | yes | yes |
-| Non-crop claim | policy/reference/year marker | funds marker | yes | yes |
-| Energy contract | site-year once key | `lastSettledYearIndex` | yes | n/a |
+Neither control pays ecosystem credits; both are independent once-key/state-guard designs in neighbouring domains. They demonstrate the project's intended settlement pattern and confirm the same architectural idiom used by `ecosystemSettlementOnceKey`, but a failure in either would not change the ecosystem-credit verdict.
 
-## Fixes
+## Status
 
-- Bring the ecosystem lifecycle pass up to the energy pattern: pre-check the once key, and only emit the notice/marker when the posting actually happened (F-04).
-- Consider giving the non-crop claim posting a once key for symmetry; not required while the tool result is atomic.
+- Evidence class: `source-verified` + comparator test run
+- Outcome: **both related controls guard at-most-once correctly; no ecosystem double-credit relevance**

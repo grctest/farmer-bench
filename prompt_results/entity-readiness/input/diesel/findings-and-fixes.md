@@ -1,29 +1,132 @@
-# Findings and fixes — diesel (current source re-audit)
+# Findings and fixes
 
-Severity counts (open): **Critical 0 · High 1 · Medium 4 · Low 3 · Total 8**.
-Ranking basis: a harness-level exception on a legal public action is High;
-silent bound/grade/rationing violations and systematic mispricing are Medium;
-advisory-only or attribution gaps with no present divergence are Low.
+Re-derived from current source on 2026-12-29 for the diesel entity. All findings below are **source-verified**; no runtime dispatcher probe was executed, so none is claimed as runtime-confirmed. Prior caveat IDs are retained where the behaviour is still visible in today's code.
 
-All findings below are **source-verified** from current `src/`; none were runtime-probed.
+## Ranked summary
 
-| ID | Severity | Finding (source symbol) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| **D-02** | **High** | A fractional delivery shortfall is passed to `fuelDeliveryCostCents`, which requires a safe integer and throws `RangeError`; the dispatcher classifies it as a harness error. `src/farmbench/tools/registry/machinery-logistics.ts:995,1013`; `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents:46-48`. Reachable when a machine tank is fractional (burn rounds to 2 decimals at `machinery-logistics.ts:954,1063-1065`) and yard stock is below `fill`. | In `machinery-logistics.ts`, round the shortfall before pricing: `const shortfallL = Math.max(0, Math.round(fill - fromYard));` and pass `shortfallL` to `fuelDeliveryCostCents`, `scheduleFuelDelivery` and the `TANK_CAPACITY` check; if `shortfallL === 0`, skip the delivery. Optionally relax `fuelDeliveryCostCents` to accept finite non-negative litres and round internally. Return a domain code (`INSUFFICIENT_FUEL`/`VALIDATION_ERROR`) rather than throwing for any future fractional caller. | With tank 194.63 L in a 200 L tank, 3 L of yard stock and `litres: 50`, the refuel returns `OK` with a whole-litre delivery and no harness error. | The same refuel with the current code throws `RangeError` from `fuel-pricing.ts:47`; expected after fix: no `harness: true` envelope and a whole-litre `delivery.litres`. |
-| **D-03** | Medium | Machine-tank top-up above capacity is silently truncated to `space` and returns `OK`; the structured `refuelTank(..., true)` / `TANK_OVERFILL` result exists but is not used by the live handler. `src/farmbench/tools/registry/machinery-logistics.ts:917,954,1063-1065`; `src/farmbench/engine/machinery.ts#refuelTank:613-643`, `#TANK_OVERFILL_CODE:597`. (Yard overfill already refuses with `TANK_CAPACITY`.) | At `machinery-logistics.ts:917`, replace `Math.min(litres, space)` with a `refuelTank(0, tankBefore + litres, capacity, true)` result check before any cash/lot write; when `ok === false`, return `code: TANK_OVERFILL` with `fuelTankL`, `capacity`, `overflowL`, `requestedL`, and `enablingTool: 'get_observation'`, leaving cash and litres untouched. Keep the pump/yard charge based only on the accepted litres. | `refuel` with tank 195/200 L and `litres: 50` returns `TANK_OVERFILL`, `overflowL: 45`, `fuelTankL: 195`, no cash debit and no litres added. | `refuel` with `litres: 5` on the same tank still returns `OK` with `fuelTankL: 200` and one balanced posting; a full tank still returns `TANK_FULL`. |
-| **D-04** | Medium | Work-order and TMR burn cash is priced as `burnLitres × (dieselQuote + 15c) × (1 - bulkRate(burnLitres))`, adding the yard delivery fee and applying the bulk-tier function to on-board burn. This contradicts `lat.md/machinery-labor.md#Fuel and logistics:29` ("the discount only applies to a delivered quantity, not to the machine's per-operation burn"). `src/farmbench/engine/machinery.ts#fuelConsumptionPosting:1345-1375`, `#deliveredFuelPriceCentsPerL:1378-1389`; live callers `src/farmbench/engine/scheduler/index.ts:2148,2155` and `src/farmbench/tools/registry/inputs.ts:1005-1008`. `deliveredFuelPriceCentsPerL` also omits the `Math.max(120, …)` floor used by `fuel-pricing.ts#fuelDeliveryCostCents:52`. | Add `export function fuelBurnPriceCentsPerL(dieselCentsPerL: number): number { return Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL); }` in `engine/fuel-pricing.ts`; change `fuelConsumptionPosting` (`machinery.ts:1365`) to price `burnLitres × (1 + qualityUplift) × fuelBurnPriceCentsPerL(dieselCentsPerL)`, and change `scheduler/index.ts:2151-2157` fallback to the same helper. Leave `deliveredFuelPriceCentsPerL` for delivered orders only. | An 8 L work-order burn at a 120c quote posts `fuel` debit of 960c (8 × 120), not 1,080c (8 × 135); a 1,000 L delivered order still nets 128,250c after the 5% tier. | Sub-floor quote (e.g. a catalog edited to 90c) still yields burn priced at 120c/L, and a delivered order still floors at 120c/L. |
-| **D-07** | Medium | Winter grade is a boolean overwrite, not a settled swap. The pump branch stamps `winterDiesel: pumpGrade === 'winter'` and clears `coldStartRiskPct` regardless of residual summer litres in the tank (`machinery-logistics.ts:955-958,987`); the yard branch re-stamps from `drawnGrade`, which can clear an existing winter stamp on a summer draw (`:1068-1071`). No litres are destroyed (D-01 is resolved), but grade truth is not reconciled with tank contents. | In `machinery-logistics.ts`, compute the resulting grade from both the existing tank state and the added lot grade: e.g. `const effectiveWinter = (fromYard > 0 ? drawnGrade === 'winter' : machine.winterDiesel === true) && (machine.winterDiesel === true || fill >= capacity - tankBefore);` and only clear `coldStartRiskPct` when `effectiveWinter` is true; otherwise set `coldStartRiskPct` from `coldStartFailureRisk(effectiveWinter, isFreezingSeason(state.clock.day))`. Add a `mixedGrade` disclosure field when the tank holds both grades. | A half-full summer tank topped with winter pump fuel reports `winterDiesel: false`, a nonzero cold-start risk and `mixedGrade: true`; a full winter tank with a full winter refuel stays `winterDiesel: true`. | A winter tank drawn down with summer yard fuel keeps `winterDiesel: true` while any winter litres remain, and `coldStartRiskPct` stays 0. |
-| **D-08** | Medium | An active rationing shock does not cap newly placed fuel deliveries. `refuel`→`scheduleFuelDelivery`/`orderYardFuel` never call `supplyShockRationingPct`; `revalidateSupplyShockExposure` only revalidates pending orders when a shock newly starts (`src/farmbench/engine/supply-shocks.ts:338-345,444,428-513`), so a shock active at order time passes the full requested litres while `get_input_market` advertises a rationed availability. | In `machinery-logistics.ts#orderYardFuel` and the machine shortfall branch, compute `const active = activeSupplyShocks(state.supplyShocks?.records, { yearIndex: state.clock.yearIndex, day: state.clock.day }); const capPct = supplyShockRationingPct(active, 'fuel'); const allowedL = Math.floor(litres * capPct / 100);` and use `allowedL` for the cost and scheduled `quantity`; post a `cash` debit / `prepaid_expenses` credit refund for the removed litres with a once key `FUEL-RATION-<deliveryId>`, and echo `rationingPct` in the tool result. | With an active 50% fuel rationing shock, a `refuel` yard order for 1,000 L schedules 500 L and refunds the difference; a `FUEL_RATIONED` notice names the real shortfall. | With no active shock, the same order schedules 1,000 L byte-identically to today; after the shock expiry date, a new order is unrationed. |
-| **D-06** | Low | Fuel economics are not attributable per enterprise/operation: the ledger has aggregate `fuel` and `fuel_expense` accounts (`engine/ledger.ts:96-97`) and NAV sums all inventory lots (`scoring.ts#collectRawSums:771-779`), but no per-machine, per-work-order or per-enterprise litre/cents report exists, so economic viability of bulk tiers cannot be established from the public surface. | Add `fuelLitres` and `fuelCents` to the `postWorkOrderCosts` result/`workOrder` effect data (`scheduler/index.ts:2127-2184`) and a read-only `get_fuel_report` tool that folds `inventory` diesel lots, `prepaid_expenses` fuel deliveries and the per-order litres/cents by `enterpriseId`/`machineId`; source it from the same ledger helpers used by `scoring.ts#computeNav`. | `get_fuel_report` shows 1,000 L @ 128,250c delivered and 8 L @ 960c burned for a named machine, and its totals reconcile to the `fuel`/`fuel_expense` ledger debits. | With no fuel activity the report is empty and NAV/scoring output is byte-identical. |
-| **D-09** | Low | The catalog's `quote_adjustments` for `diesel` (`fuel.json`: `yard-delivery-fee` 15c/L, `elevator-pump-surcharge` 20c/L) are parsed by `catalog/products.ts#ProductCatalogSchema:87-98` but have no consumer; the fees are hard-coded as `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L` and `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`. A catalog edit would not change any price. | Resolve the two adjustments once in `engine/systems.ts` (where `dieselProduct` is already found at `:92-94`) into a `DieselFeeQuote` passed to `scheduleFuelDelivery`, `orderYardFuel`, the pump branch and `observe.ts#buildObservation.fuel`; fall back to the current constants only when an adjustment id is absent (and log a provenance gap). | Editing `fuel.json#yard-delivery-fee` to 18c changes both the quoted and posted delivery cost to 138c/L base and the observation `deliveryFeeCentsPerL` to 18. | With the shipped catalog (15/20), every quoted/posted cent and every observation field is byte-identical to today. |
-| **D-10** | Low | `buildObservation.fuel.quoteCentsPerL` calls `dieselQuoteCentsPerL` without `catalogProduct` (`src/farmbench/engine/observe.ts:287-292`), so the board shows the 120c fallback rather than the published row; parity with the `refuel` handler quote (`machinery-logistics.ts:845-853`) breaks on a catalog change. | Pass the catalog diesel product into `buildObservation` from `get_observation`'s `context.catalog` (or add an optional `catalogProduct` argument to `buildObservation` and supply `context?.catalog?.products.products.find(p => p.id === 'diesel')` at `tools/registry/observe.ts:338-346`), matching the handler's call exactly. | With a catalog base of 150c and no shock, `get_observation.fuel.quoteCentsPerL` reports 150 and a subsequent `refuel` quotes 150. | With the shipped 120c catalog, the observation field stays 120 and no other observation key changes. |
+| ID | Severity | Status | One-line finding |
+| --- | --- | --- | --- |
+| D-02 | High | open | Fractional refuel shortfall throws `HARNESS_ERROR` from `fuelDeliveryCostCents` |
+| D-04 | High | open | Tankless/TMR burn is priced at the delivered price (fee + per-operation bulk tier) |
+| D-05 | High | open | `order_input` diesel bypasses the 2,000 L yard cap and delivers ungraded diesel that `refuel` refuses |
+| D-03 | Medium | open | Machine overfill is silently truncated and returns `OK`; `TANK_OVERFILL` is unregistered |
+| D-07 | Medium | open | Catalog `quote_adjustments` and `fuel_terminal` bulk tiers are duplicated as code constants and unused by the refuel path |
+| D-08 | Medium | open | `get_observation` `fuel.quoteCentsPerL` omits the catalog diesel row |
+| D-06 | Low | open | Fuel spend is fragmented across `fuel` and `fuel_expense`; no delivered-price component attribution |
+| D-09 | Low | open | `supplyShockRationingPct` has no clock guard and relies on callers pre-filtering |
+| D-01 | — | not reproducible | Full-tank winter swap destroying litres is not present in the current tree |
 
-## Resolved since prior audit (source-checked, not re-reported as open)
+No Critical finding was identified.
 
-| Prior ID | Prior claim | Current source evidence | Verdict |
-|---|---|---|---|
-| D-01 | Full-tank winter swap destroys litres | `tools/registry/machinery-logistics.ts:903-916` returns `TANK_FULL` before any grade write when `space <= 0`; no tool zeroes on-board diesel to switch season. | Resolved as stated; residual grade inconsistency re-reported as D-07. |
-| (catalog price authority) | Caller price could set diesel price | `input-schema-fallbacks.json` exposes no price key for `refuel`; `machinery.ts#dieselQuoteCentsPerL` reads `catalogProduct.base_price`. | Resolved. |
-| (volume-only tiers) | Tiers could stack or apply to non-delivered litres | `fuel-pricing.ts#fuelBulkDiscountRate:31-34` returns the first qualifying tier; `fuelDeliveryCostCents` uses delivered `litres`. | Resolved. |
-| (one-time posting) | A delivery could double-credit litres | `machinery-logistics.ts:1265-1272` stamps unique ids; `machinery-system.ts#deliverDueFuel:1149-1155` skips an existing lot id. | Resolved. |
-| (shock expiry) | An expired shock could keep taxing quotes | `supply-shocks.ts#activeSupplyShocks:88-96` filters on both status and expiry; registered in `systems.ts`. | Resolved. |
+---
+
+### D-02 — High — fractional refuel shortfall throws a harness error
+
+**Evidence:** source-verified. `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`: `tankBefore` and `space = capacity - tankBefore` are 2-decimal (burn and refuel round to 2 dp), `fill = Math.min(litres, space)` and `shortfall = fill - fromYard` can be fractional. `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` rejects a non-safe-integer `litres` with `RangeError`. `src/farmbench/tools/tool-codes.ts#classifyToolError` maps an unexpected `RangeError` to `HARNESS_ERROR`, failing the attempt. The pump branch has the same shape: `costCents = fill * (quote + 20)` is not rounded, so a fractional `fill` can reach `postLedgerEntry` with fractional cents.
+
+Reachable example (source arithmetic): a 200 L tank at 199.5 L, an empty yard tank, and `refuel` with `litres: 10` → `fill = 0.5`, `fromYard = 0`, `shortfall = 0.5` → `fuelDeliveryCostCents(0.5, 120)` throws.
+
+**Fix:** in `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, round the tank fill/shortfall to an integer litre (or make `fuelDeliveryCostCents` accept a finite fractional volume and round the result cents), and round `costCents` on the pump branch with `Math.round`. Keep the integer-only guard at the engine boundary only where a whole-litre contract is truly required.
+
+**Positive regression scenario:** machine tank 199.5/200 L, yard stock 0 L, refuel 10 L → call returns a clean domain result (either a 0.5 L or 1 L delivery or a `VALIDATION_ERROR` with the exact reason); no `HARNESS_ERROR`; cash and tank reconcile.
+**Negative regression scenario:** integer-litre yard refuel of 500 L still charges 66,150 c (132.30 c/L) and adds exactly 500 L; 1,000 L still charges 128,250 c.
+
+---
+
+### D-04 — High — burn is priced with the delivery fee and bulk tier
+
+**Evidence:** source-verified. `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` prices a tankless machine's `burnLitres` with `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL(burnLitres, quote)` — which adds `FUEL_DELIVERY_FEE_CENTS_PER_L` (15) and applies `fuelBulkDiscountRate(burnLitres)` as if the operation were a bulk delivery. `src/farmbench/engine/machinery.ts#fuelConsumptionPosting` does the same for the TMR mixer path (`src/farmbench/tools/registry/inputs.ts`). This is an economic authority error: operating burn is not a delivered purchase, and the tier is keyed on a single operation's litres rather than a delivery.
+
+Source arithmetic at the 120 c/L base: a 7 L/h tankless tractor hour is billed 7 × 135 = 945 c instead of 7 × 120 = 840 c (+12.5%); a 600 L operation would incorrectly receive the 2% tier on self-consumed fuel.
+
+**Fix:** add a burn-price helper in `src/farmbench/engine/machinery.ts` (e.g. `fuelBurnPriceCentsPerL(quote)` = shock/macro quote, no delivery fee or tier) and use it in `postWorkOrderCosts` and `fuelConsumptionPosting`; keep `deliveredFuelPriceCentsPerL` only for `orderYardFuel`/`scheduleFuelDelivery`.
+
+**Positive regression scenario:** a 1 h, 7 L/h tankless operation at the canonical 120 c/L quote posts `fuel` = 840 c and `burnLitres` = 7; a 500 L yard delivery still posts 66,150 c delivered.
+**Negative regression scenario:** an on-board-tank machine that refuels then burns posts no second fuel expense (`onBoardTank` guard remains), and the 1,000 L delivery keeps its 5% tier.
+
+---
+
+### D-05 — High — `order_input` is a second diesel path that bypasses the yard cap and grade stamp
+
+**Evidence:** source-verified. `src/farmbench/tools/registry/inputs.ts` (`order_input`) accepts `productId: 'diesel'` and calls `src/farmbench/engine/input-market.ts#placeInputOrder`. That path:
+- checks only `INPUT_STOCK_CAPS.fuel = 50_000` (`src/farmbench/engine/input-market.ts`), never `YARD_TANK_CAPACITY_L` (2,000);
+- schedules `kind: 'input_delivery'`, not `fuel_delivery`;
+- `deliverDueInputOrders` mints an inventory lot with no `fuelGrade` and no `storageStructureId: 'fuel_tank'`;
+- `refuelToolEntry` then refuses the lot in `consumeDiesel`/`persistedFuelGrade`: `VALIDATION_ERROR`, "drawn diesel lot has no persisted fuel grade".
+
+The path also skips the 15 c/L delivery fee and uses the supplier's catalog bulk discount rather than the yard delivery tier. It is an unadvertised duplicate delivery route that produces unusable diesel and breaks the 2,000 L bound.
+
+**Fix:** in `src/farmbench/tools/registry/inputs.ts` (`order_input`), reject `product.category === 'fuel'` with a domain code that redirects to `refuel` (the fuel-specific delivery path). Alternatively route it through `scheduleFuelDelivery` with the yard capacity check, delivery fee and `fuelGrade: 'summer'` stamp. Prefer the explicit redirect so one tool owns fuel delivery.
+
+**Positive regression scenario:** `order_input({productId: 'diesel', quantity: 100})` returns a rejection naming `refuel`; no scheduled item, no cash movement; `refuel({litres: 100})` still schedules one graded 100 L `fuel_delivery`.
+**Negative regression scenario:** a non-fuel input (e.g. `fertilizer-n`) keeps its current `order_input` delivery; a yard diesel order over the remaining capacity still returns `TANK_CAPACITY`.
+
+---
+
+### D-03 — Medium — machine overfill is silently truncated
+
+**Evidence:** source-verified. `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` computes `fill = Math.min(litres, space)` and continues to `code: 'OK'`; it never calls the `refuelTank(..., true)` overload that returns `TANK_OVERFILL`. `src/farmbench/engine/machinery.ts#TANK_OVERFILL_CODE` is `'TANK_OVERFILL'`, but that literal is absent from `src/farmbench/tools/tool-codes.ts`, so wiring the overload without registering the code would cause an unknown-code failure. No litres are minted (fill is clamped), but the gate contract ("a top-up above capacity rejects specifically") is unmet and the caller sees an `OK` for a different quantity than requested.
+
+**Fix:** in `refuelToolEntry`, use `const result = refuelTank(tankBefore, litres, capacity, true)`; on `!result.ok`, return `code: 'TANK_OVERFILL'` with `requestedL`, `spaceL`, `capacityL`, `fuelTankL` and an `enablingTool` pointer, before any ledger/inventory mutation. Register `TANK_OVERFILL` in `src/farmbench/tools/tool-codes.ts` (`CANONICAL_TOOL_ERROR_CODES` and `DOMAIN_REJECTION_CODES`).
+
+**Positive regression scenario:** `refuel({machineId, litres: capacity + 1})` returns `TANK_OVERFILL`, leaves tank, ledger and cash unchanged.
+**Negative regression scenario:** `refuel({machineId, litres: remainingSpace})` returns `OK` and fills exactly to capacity; `space === 0` still returns `TANK_FULL`.
+
+---
+
+### D-07 — Medium — catalog delivery fee and tier bands are not the live authority
+
+**Evidence:** source-verified. `src/farmbench/catalog/data/products/fuel.json` publishes `quote_adjustments` (`yard-delivery-fee` 15, `elevator-pump-surcharge` 20) and `src/farmbench/catalog/data/products/manifest.json` publishes `fuel_terminal.bulk_discounts` (500 → 200 bps, 1,000 → 500 bps). The field is parsed by `src/farmbench/catalog/products.ts` but has no consumer; the live values are `src/farmbench/engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L`, `src/farmbench/engine/machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`, and `#FUEL_BULK_DISCOUNT_TIERS`. Wholesale `order_input` reads the catalog supplier policy; the `refuel` path does not. A catalog edit would silently change one path but not the other.
+
+**Fix:** resolve the delivery fee, pump premium and bulk tiers from the loaded `ProductCatalog` in `refuelToolEntry`/`orderYardFuel`/`scheduleFuelDelivery` (and the observation fuel block), keeping the code constants only as documented fallbacks when no catalog is supplied. Add a catalog-loader or parity assertion that the diesel `quote_adjustments` and `fuel_terminal.bulk_discounts` equal the fallback constants.
+
+**Positive regression scenario:** editing only `fuel.json` `yard-delivery-fee` to 18 changes a 500 L yard delivery cost and the observation `deliveryFeeCentsPerL` to 18; the parallel shipment and `order_input` stay consistent.
+**Negative regression scenario:** a catalog with both the delivery fee and tier band present and equal to the published constants produces byte-identical costs to today (no accidental double-fee).
+
+---
+
+### D-08 — Medium — observation quote omits the catalog diesel row
+
+**Evidence:** source-verified. `src/farmbench/engine/observe.ts#buildObservation` (fuel block) calls `dieselQuoteCentsPerL({ yearIndex, day, supplyShocks, market })` without `catalogProduct`, while `refuelToolEntry` passes `context.catalog.products.products.find(p => p.id === 'diesel')`. With the shipped 120 c/L row the two agree, but a catalog base edit (the stated catalog authority) would split the displayed quote from the settlement quote.
+
+**Fix:** resolve the diesel row from `ObservationOptions.catalog` and pass `catalogProduct` into `dieselQuoteCentsPerL` in the observation fuel block (and any other observation quote helper).
+
+**Positive regression scenario:** with catalog base 150 c/L, `get_observation.fuel.quoteCentsPerL` equals the quote used by `refuel` at the same clock and shocks.
+**Negative regression scenario:** a catalog-less fixture still publishes the 120 fallback and the existing observation snapshot does not change.
+
+---
+
+### D-06 — Low — fuel economics are fragmented and not attributable
+
+**Evidence:** source-verified. `refuel` posts `fuel_expense` (`machinery-logistics.ts` pump and yard branches), while `postWorkOrderCosts` and TMR `fuelConsumptionPosting` post `fuel`. Both accounts exist (`src/farmbench/engine/ledger.ts`, rows `fuel` and `fuel_expense`). The `refuel` result exposes `costCents`/`effectiveCentsPerL`, and `orderYardFuel` exposes `discountRate`/`discountCents`, but there is no component breakdown of base price, shock multiplier, macro move, delivery fee and discount, and no per-machine/per-operation attribution. A fuel P&L requires summing two accounts.
+
+**Fix:** either consolidate fuel postings onto `fuel` (or map both in `buildFinancialReport`) and add a `fuelPricing` result block `{ catalogBaseCentsPerL, shockMultiplier, macroMovePct, deliveryFeeCentsPerL, bulkDiscountRate, deliveredCentsPerL }` to `refuel` and `get_observation.fuel`.
+
+**Positive regression scenario:** a financial report's total fuel expense equals the sum of all refuel/burn postings across both accounts; a machine refuel result attributes base, fee and discount, and their sum equals `costCents`.
+**Negative regression scenario:** a 0-delivery call still returns no attribution noise and no ledger posting.
+
+---
+
+### D-09 — Low — `supplyShockRationingPct` has no clock guard
+
+**Evidence:** source-verified. `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct(records, category)` tests only `record.status === 'active'`, not `supplyShockExpired(record, clock)`. Every current live caller (`placeInputOrder`, `revalidateSupplyShockExposure`, `market-rhythm.ts`) filters with `activeSupplyShocks` first, so no current live path taxes an expired shock — D-09 is a robustness/API-shape issue, not a live leak.
+
+**Fix:** accept an optional clock in `supplyShockRationingPct` and filter expired records when it is supplied; or document and enforce the active prefilter via a mandatory-aware helper name.
+
+**Positive regression scenario:** passing raw records including a shock on its expiry day and a clock at the expiry day yields 100% (no rationing).
+**Negative regression scenario:** an active shock inside its window still returns its cap.
+
+---
+
+### D-01 — prior caveat, not reproducible
+
+The cited prior caveat "full-tank winter swap destroys litres" is **not present** in the current tree: `refuelToolEntry` returns `TANK_FULL` when `space <= 0` and performs no drain or grade replacement; no other code path swaps a full tank's fuel. The remaining real limitation is that no grade-swap mechanism exists: winter protection requires available tank space, so a nearly full tank can only be blended by adding winter grade into the remaining space.
+
+---
+
+## Regression-test placement
+
+- D-02/D-03: a new unit test beside the fuel tool tests (cover fractional shortfall, overfill and pump rounding).
+- D-04: extend the scheduler/work-order cost test to assert `fuel` cents for a tankless operation equal `burn × undelivered quote`.
+- D-05: assert `order_input` rejects `diesel` and that `refuel` remains the sole graded delivery path.
+- D-07/D-08: loader observation test with a modified diesel base/fee.

@@ -1,49 +1,68 @@
-# Stage 2 — Stop rules
+# 02 — Stop rules
 
-Question: does rain or wind genuinely trigger a mid-job stop?
+**Question:** do `weatherForSprayStop` and `sprayStopBreach` genuinely compare a ticket
+cutoff with observed field weather and pause a mid-job spray when rain or wind exceeds it?
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/spray-ticket-terms.ts#weatherForSprayStop`
-  (`:245-257`) resolves field-local weather through
-  `fieldWeather(dailyWeather(seed, day), seed, fieldId, day)` and returns
-  `windKph: windMs * 3.6` plus `precipMm`.
-- **source-verified** `#sprayStopBreach` (`:260-277`) returns `breached` with reasons `wind`
-  when `windKph > rule.windKphMax` and `rain` when `precipMm > rule.rainRisk`; a ticket with
-  no stop rule never breaches.
-- **source-verified** the comparison uses the seeded weather, not a caller reading, and the
-  same helper feeds the scheduler pause (`src/farmbench/engine/scheduler/index.ts:630-637`),
-  completion pricing (`src/farmbench/engine/crop-operations.ts:1228-1245`) and the preview
-  tool (`src/farmbench/tools/registry/observability.ts:2857-2864`).
+- `weatherForSprayStop` (`src/farmbench/engine/spray-ticket-terms.ts:245`) reads the local
+  field weather (`fieldWeather(dailyWeather(seed, day), seed, fieldId, day)`) and publishes
+  `windKph = windMs * 3.6` and `precipMm`. It is a real per-field read, not a regional
+  constant.
+- `sprayStopBreach` (`spray-ticket-terms.ts:260`) compares `windKph > windKphMax` and
+  `precipMm > rainRisk`, returning the reason list. The comparison is configurable and real.
+- `runScheduler` re-evaluates the cutoff for active strict spray orders on every tick
+  (`src/farmbench/engine/scheduler/index.ts#strictStopRuleBreach:625`, called at line 1086
+  before work is charged, and at line 1440 before activation). A breach pauses the order
+  (`paused_weather`, `pausedReason: STOP_RULE_BREACHED`) and emits an action-facing
+  `STOP_RULE_BREACHED` effect that names `reschedule` and `resume_work_order`.
+- Seed-1 probes (`probes/probe-stop-rules.seed1.out`):
+  - Cutoffs `{windKphMax:10, rainRisk:0}`: day 1 (38.2 kph, 2.1 mm) → `breached: true`,
+    reasons `[wind, rain]`; day 111 (11.9 kph, 0 mm) → `breached: true`, `[wind]`;
+    day 118 (42.8 kph) → `[wind, rain]`; day 151 (39.2 kph, 56.1 mm) → `[wind, rain]`.
+  - Strict ticket (`strict: true`, complete ticket, `stopRule` present):
+    `spray_field` returns `QUEUED` with `strictTicketPolicy: true`; the next scheduler pass
+    emits `STOP_RULE_BREACHED` and the order is `paused_weather` / `STOP_RULE_BREACHED`.
+  - Advisory ticket (same cutoff, no strict policy): the order stays `active`, and the
+    scheduler emits zero `STOP_RULE_BREACHED` effects.
+  - No `stopRule` on the ticket: `sprayStopBreach` returns `breached: false` even at
+    999 kph / 999 mm.
+- `probes/probe-job-wiring.seed1.out`: once paused, `resume_work_order` returns `OK` and
+  moves it back to `active`; the next scheduler pass immediately re-pauses it
+  (`STOP_RULE_BREACHED` again). A resume cannot launder an active cutoff.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified** the comparison is against the day's *total* precipitation and wind, not
-  the conditions during the hours worked; a morning pass and a night pass on one day get
-  identical values (F6).
-- **source-verified** the weather is resolved from `dailyWeather` without the climate regime
-  and without the field's persisted microclimate profile, while field status uses
-  `weatherForStateRead` and the label gate uses `sprayDecisionWeather`
-  (`src/farmbench/engine/weather.ts:2052-2182`, `:991-...`;
-  `src/farmbench/engine/crop-operations.ts:848-860`). Wet/cool regimes raise wind 15–20 %
-  and a persisted elevation changes precipitation up to ±50 % (N4).
-- **source-verified** the rule is optional ticket metadata, so omitting it removes the whole
-  stop/breach path; no label-derived default cutoff exists
-  (`src/farmbench/engine/spray-ticket-terms.ts:264-265`, `:434-475`; N8).
-- **source-verified** the preview tool returns the formatted rule and breach reasons but not
-  the observed wind/precipitation values, so the margin over the cutoff is hidden
-  (`src/farmbench/tools/registry/observability.ts:2865-2894`; N10).
-- **source-verified** there is no soil/leaf-wetness, temperature or inversion stop; only wind
-  and rain.
+**Automatic pause is opt-in only.** `strictStopRuleBreach` returns
+`{ breached: false }` unless `order.strictTicketPolicy === true`, which is only set when the
+booking was made with `strict: true` / `ticketPolicy: 'strict'`
+(`src/farmbench/tools/registry-work-orders.ts#withStrictTicketPolicy:156`, applied at line
+2445). A normal (`advisory`) spray order with a `stopRule` keeps working through the cutoff
+and is only priced at completion (see stage 3). So an agent that speaks the stop rule but
+books a normal ticket gets no mid-job stop.
+
+**No mid-day stop on a partially completed work order unless the scheduler tick runs.** The
+check happens per scheduler pass (phase advance), not at the moment the weather changes;
+within a phase the order can still be charged. This is a granularity limit of the 4-phase
+day and is consistent with other scheduler gates, but it means "mid-job" is phase-grained.
+
+**Read-only preview is unreachable** (see stage 1): `get_spray_stop_status` cannot be asked
+"would this cutoff trip on day X" because the schema strips `stopRule` and `completionDay`.
 
 ## Fix
 
-- Resolve stop weather through the same authority as field status (`weatherForField` with
-  `seed`, `climate`, `yearIndex`, `day` and the field profile).
-- Resolve at the pass phase/round rather than the day total.
-- Derive a default stop rule from the label when the ticket omits one.
-- Publish observed values versus cutoffs in the preview.
+- Enforce `stopRule` whenever a spray order carries one: drop the `strictTicketPolicy`
+  guard in `src/farmbench/engine/scheduler/index.ts#strictStopRuleBreach` (make it an
+  unconditional weather-safety gate), keeping the strict-policy distinction only for the
+  ticket-completeness check in `scoreSprayTicketInstruction`.
+- Add a run-config seam (default enforce) if a benchmark needs to preserve advisory-only
+  runs.
+- Add a dispatcher regression test that books a **non-strict** order with a breached cutoff
+  and asserts the scheduler pauses it.
 
-## Evidence labels
+## Evidence
 
-**source-verified** = read in this checkout; **runtime-probed** = none (static audit).
+- `probes/probe-stop-rules.seed1.ts` / `.out`, `probes/probe-job-wiring.seed1.ts` / `.out`
+  (`runtime-probed`).
+- `source-verified`: `spray-ticket-terms.ts:245-278`, `scheduler/index.ts:625-655,1086-1100,1440-1460`,
+  `registry-work-orders.ts:156-176,2172-2200,2437-2445`.

@@ -1,32 +1,39 @@
-# Stage 5 — Field condition and trafficability (`hill_quarter_160`)
+# Stage 5 — Field condition and trafficability
 
-**Stage verdict: Fully functional.** The live soil path computes water stress and trafficability; the C-class slope/erosion and P/K runoff helpers are wired into agronomy, the Night and the observation tools, and the field condition is published in `get_field_status` before work is committed.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run).
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | pass | `get_field_status`, `get_erosion_status`, `get_field_microclimate`, `get_drainage_risk`, `get_soil_status` are single `observe` entries at `'*'` |
+| Reachable | pass | read tools; planting/tillage gates consult `soilTrafficabilityReason`/`isTrafficable` |
+| Executed | source-verified only | agronomy tick runs `updateSoilWithFlux`, trafficability and water stress each tick; no dispatch run |
+| Effective | pass (with caveat F5) | trafficability blocks/queues field work; `waterStress` reaches yield; erosion persists when `managedField` is true |
+| Observable & recoverable | pass | `trafficabilityReason`, `waterFilledPoreSpace`, `compaction`, `stoneLoad`, `hailDamagePct`, `erosionLossKgHa`; `get_erosion_status` names `get_soil_report` |
+| Settled & durable | pass | field state is persisted; `erosionLossKgHa` written on the field |
+| Repeatable & economical | not established | tillage/compaction trade-off is modelled; no fixed-seed run |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `isTrafficable`/`soilTrafficabilityReason` gate field work | source-verified | `soil.ts#isTrafficable:684`, `#soilTrafficabilityReason:466-476`; `registry-work-orders.ts:1061`, `registry-work-order-planting.ts:886` |
-| `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` and WFPS ceiling 0.75 | source-verified | `soil.ts:404,412` |
-| `waterStress` live path in `soil.ts` reaches agronomy quality | source-verified | `soil.ts#waterStress:673-680`; `agronomy.ts:1949` |
-| `updateSoilWithFlux` sole soil-water writer, reads tile drainage | source-verified | `soil.ts#updateSoilWithFlux:521-665`; `agronomy-field-weather.ts:312-319` |
-| `erosionLossKgHaPerYear` and `phosphorusPotassiumRunoffKgHa` reach yield/debit | source-verified | `agronomy.ts:1509,1534`; `observability.ts:2536-2560` |
-| `slopePctForField`/`coverFractionForField`/`runoffForField` are current erosion authorities | source-verified | `soil.ts:1373-1427`; `agronomy-field-weather.ts:81,158,300,356`; `automation.ts:351` |
-| Hail/frost-pocket microclimate published in field status | source-verified | `observability.ts:706-707`; `engine/frost-pocket-math.ts`; `FieldState.microclimate:261` |
-| Field condition published in `get_field_status` | source-verified | `observability.ts:588-706` |
+| Step | Public tool/action | Registration | Handler / engine | Night | Persisted state | Observation | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Trafficability | `get_field_status` | obs `'*'` | `soilTrafficabilityReason`, `isTrafficable` | `machinery-system.ts`, work-order gates | `field.trafficable` | `trafficabilityReason` string (`frozen`/`saturated`/`trafficable`), `waterFilledPoreSpace` | `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`, `#TRAFFICABILITY_MAX_WFPS = 0.75`, `#soilTrafficabilityReason`, `#isTrafficable` | source-verified |
+| Water stress | `get_field_status` | obs `'*'` | `waterStress(soil)` = 1 − available fraction | agronomy tick | `field.soil.waterMm` | `waterStress` index, `waterStressKyStage` | `soil.ts#waterStress`, `agronomy.ts` | source-verified |
+| Soil flux | — | agronomy tick | `updateSoilWithFlux` (infiltration, ponding, drainage, ET, leaching/denitrification) | `agronomy.ts:1559` | `field.soil` water/temperature/nutrients | `get_soil_status` | `soil.ts#updateSoilWithFlux` | source-verified |
+| Erosion | `get_erosion_status` | obs `'*'`, `readOnly` | `erosionLossKgHaPerYear`, `slopePctForField`, `coverFractionForField` | agronomy tick: computes `erosionRateKgHa`, writes `field.erosionLossKgHa`, debits soil at Night | `field.erosionLossKgHa` | `erosionLossKgHa`, `slopePct`, `coverPct` | `soil.ts#erosionLossKgHaPerYear`, `#slopePctForField`, `#coverFractionForField`, `agronomy.ts:1540-1570` | source-verified |
+| P/K runoff | `get_erosion_status` | same entry | `runoffForField` → `phosphorusPotassiumRunoffKgHa` | agronomy tick (managed fields) | soil P/K + `runoffPKgHa` read | `runoffPKgHa`, `runoffKKgHa` | `soil.ts#runoffForField`, `#phosphorusPotassiumRunoffKgHa` | source-verified |
+| Microclimate / frost pocket / hail | `get_field_microclimate` | obs `'*'` | `frostPocketOffsetForProfile`, `hailDamageForField`, `hailDamageFactor` | agronomy tick | `microclimate` on `extendedSystems`/weather | `frostPocketOffsetC` etc. | `agronomy-field-weather.ts:147-160`, `agronomy.ts:1826-1843`, `observability.ts:166` (frostPocket) | source-verified |
+| Compaction / crust / stone | `get_field_status` | obs `'*'` | `compaction`/`stoneLoad`/`crust` read and gates | agronomy `applyCompaction` (etc.) | `field.compaction`, `field.stoneLoad`, `field.cropStand.crustLossPct` | fields in `get_field_status` | `state/field-state.ts`, `observability.ts:720-750` | source-verified |
+| Microclimate publish | `get_field_microclimate` | obs `'*'` | `frostPocketOffsetForProfile` | — | — | microclimate JSON | `tools/registry/observability.ts` (`get_field_microclimate`) | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + exact schema.** `get_field_status`, `get_erosion_status`, `get_soil_report` and `get_weather_status` (domain `observe`, phase `*`, generated closed schemas accepting `fieldId`/`field_id` and paging args). Work-order tools (`plant_field`, `till_field`, `apply_lime`) admit `fieldId`, `trafficOverride`, etc. but `trafficOverride` cannot reset the soil's wetness (`registry-work-orders.ts:1061` applies `isTrafficable(field.soil) || trafficOverride` only as a caller override with recorded consequences).
-- **Registration and availability predicate.** Single registrations; read tools always admitted, field-work tools `M/A/E` with machinery/crew gates. No hidden prerequisite for hill quarter.
-- **Handler.** `get_field_status` builds a row with `trafficable`, `soilWaterMm`, `soilTempC`, `waterFilledPoreSpace`, `trafficabilityReason` from `soilTrafficabilityReason`, `stoneLoad`, `compaction`, `erosionLossKgHa`, `hailDamagePct`, `hailReplantRecommended` (`observability.ts:588-707`). `get_erosion_status` computes `slopePctForField(field)` and `coverPct` from the same helpers used by the engine (`observability.ts:2531-2560`).
-- **Engine mutation.** `updateSoilWithFlux` advances water/temperature/N pools one tick using precipitation, ET0, infiltration, drainage and tile capacity (`soil.ts:521-665`). `applyErosionSoilDebit` persists N/P/K/organic-matter loss; `erosionLossKgHaPerYear` and `phosphorusPotassiumRunoffKgHa` supply the rates. `waterStress` feeds `legacyWaterQuality` in agronomy (`agronomy.ts:1949`).
-- **Scheduler/Night caller.** `createAgronomySystem` runs the per-tick field pass and reads `isTrafficable`, `waterStress`, erosion and drainage relief (`agronomy.ts:124-142,1459,1509,1534,1823,1949,2019`). Night `automation.ts` computes `runoffForField` and `waterStress` for moisture/contamination effects (`automation.ts:351,599`).
-- **Persisted state and invariants.** `FieldState.soil`, `compaction`, `deepCompaction`, `erosionLossKgHa`, `residueKgHa`, `microclimate`, `rainMmLast24h/48h`, `seasonPrecipMm`, `drainage`. `assertSoilState` and `assertStateInvariants` bound these fields.
-- **Observation/alert.** `soilTrafficabilityReason` returns `frozen` (<2 °C), `saturated` (plant-available water ≥0.85 or WFPS ≥0.75) or `trafficable` (`soil.ts:466-476`), and the reason string is published. `get_field_status` publishes `hailDamagePct`/`hailReplantRecommended`; `Engine-support.md#Spatial readers` documents zone/pen alerts via `zoneBriefingAlerts`.
-- **Ledger/NAV settlement.** No direct cash posting for condition; effects reach NAV through the soil-quality bucket (Stage 4), crop yield loss at harvest and crop-insurance/*prevented-planting* paths where applicable.
-- **Exact symbols.** `soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`, `#TRAFFICABILITY_MAX_WFPS`, `#waterStress`, `#updateSoilWithFlux`, `#erosionLossKgHaPerYear`, `#phosphorusPotassiumRunoffKgHa`, `#slopePctForField`, `#coverFractionForField`, `#runoffForField`; `observability.ts:639,675,706`.
+- **F5 (Medium)** — `agronomy.ts#settleFieldWeatherAndSoil` gates erosion/runoff on `managedField = cropStand !== undefined || residueKgHa !== undefined || erosionLossKgHa !== undefined` (`agronomy-field-weather.ts:158-161`). A newly acquired `hill_quarter_160` has none of these, so `field.erosionLossKgHa` stays unset and `get_erosion_status` reports `erosionLossKgHa: 0`, `runoffPKgHa: 0`, `runoffKKgHa: 0` even though `slopePct` is computed as 6 from the C soil class. The field-status read therefore does not quantify the C quarter's erosion exposure before it is first planted.
+- For a managed C quarter, `erosionLossKgHaPerYear` with slope 6%, bare cover 0.1, 900 mm rain gives `2000 × 0.92 × 1.125 × 0.93 ≈ 1,925 kg/ha/yr`; cover/residue reduce that. Erosion is persisted at Night (`erosionRateKgHa / 365` + waterway sediment), so the C soil does carry a real erosion consequence once managed.
+- Trafficability reads are computed from `plantAvailableWaterFraction` (0.85) and field WFPS (0.75), and planting/tillage gates cite the reason. The waterlogged worst case is reachable and non-destructive.
 
-## Caveat
+## Stage verdict
 
-The C class is the catalog's only erosion signal on this parcel (`features: []`, no explicit slope row), so `slopePctForField` infers 6% from the `C` prefix. That is state-derived and deterministic, but the pre-acquisition auction read does not publish it (HQ-03); after acquisition `get_field_status`/`get_erosion_status` do.
+**Partially functional** — condition, trafficability, water stress, microclimate and managed erosion are live, but the low C soil's erosion exposure is not disclosed on a fresh parcel (F5).
+

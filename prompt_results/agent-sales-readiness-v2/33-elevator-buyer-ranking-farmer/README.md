@@ -1,56 +1,48 @@
-# Agent Sales Readiness v2 - 33 Elevator buyer ranking farmer
+# Prompt: The elevator buyer ranking farmer
 
-**Lens:** offers ranked by net revenue with caller-supplied basis; competitor occupancy may
-not touch the queue or price.
-**Run shape:** fixed seed `1`, public tool surface, 365-day season, no forwards, no co-op
-equity.
-**Verdict: FAIL - the buyer-ranking sales loop is not agent-ready.** The ranking math is
-deterministic and partly wired, but in a default run the NPC arena permanently occupies
-every receiving day, the rank tool cannot be driven for a crop/quantity, and the
-top-ranked buyer's settlement can self-reject on a one-cent reconciliation mismatch.
+Audit for `prompts/sales-prompts/33-elevator-buyer-ranking-farmer.md`. Re-derived from current source on 2026-12-29 with fixed-seed (`seed: '1'`) dispatcher probes.
 
-## Stage documents
+## Verdict
 
-| # | Stage | Verdict | One-line result |
-|---|-------|---------|-----------------|
-| 1 | [Orientation](01-orientation.md) | PARTIAL | Observation exposes slots, handling, freight and standing, but no per-buyer basis/premium ranking; the matrix's capacity read contradicts the booking gate. |
-| 2 | [Alternatives](02-alternatives.md) | PARTIAL | `elevatorBuyerAlternatives` is live through `rankHaulDestinations` and sorts by net revenue, but it never chooses the buyer in the haul/settle path. |
-| 3 | [Basis rejection](03-basis-rejection.md) | PARTIAL | `settle_elevator` ignores and echoes caller basis/price; `sell_spot` silently drops `basisCentsPerBu`/`premiumCentsPerBu`/`priceCentsPerBu` without an echo. |
-| 4 | [Competitor occupancy](04-competitor-occupancy.md) | BROKEN | NPCs book 5,000 bu/day at every destination every day (120% of the shared day), so elevator and spot receiving can never be booked. |
-| 5 | [Queue interaction](05-queue-interaction.md) | BROKEN | Occupancy reaches `queuedBu`/`deferredBu` but not `queueWaitHours` unless the queue exceeds one day's capacity; a 4,000-bu queue prices as zero wait. |
-| 6 | [Rank tool](06-rank-tool.md) | BROKEN | `get_elevator_matrix` is registered, but its provider schema omits `bushels`/`quantityBu`/`dest`, and the buyers it ranks may be unbookable. |
-| 7 | [Realized buyer](07-realized-buyer.md) | BROKEN | The ranked net never equals cash, and `settle_elevator` refuses a legitimate top-ranked sale with `SETTLEMENT_RECONCILIATION_FAILED` (variance 1 cent). |
-| 8 | [Settlement and evidence](08-settlement-and-evidence.md) | PARTIAL | Cash, tickets and buyer standing are real engine writes, but the full-year value path is gated by the bugs above and no 365-day replay was run under the compute constraint. |
+**Broken at the price-realization seam (high severity).** The buyer-ranking surface is live and genuinely net-revenue ordered — `get_elevator_matrix` exposes ranked offers, `rankHaulDestinations` calls `elevatorBuyerAlternatives`, `haul_load` carries the chosen buyer onto the received lot, and `settle_elevator` routes to that buyer and posts real cash. But the ranked buyer's premium/basis is **clipped to the lot's pre-sale book value** inside `settledLotPriceCents`, so realized cash does not match the quoted net revenue. A 500 bu probe ranked `direct_csa` at 278,280c (premium 101c/bu) yet paid 249,500c (500c/bu = book value, while reporting `realizedPriceCentsPerBu: 531`). A low-book lot (200c/bu) ranked at 531c/bu and paid 200c/bu. Competitor occupancy is also static catalog data: `createCompetitorSystem` advances rival NAV/cash only, never occupancy, and occupancy never moves the quoted basis or price.
 
-## Headline findings (full list in [findings-and-fixes.md](findings-and-fixes.md))
+- Technical support: 5/5 named anchors resolve with live caller chains (`elevatorBuyerAlternatives` via `rankHaulDestinations`); 1 published helper (`selectElevatorBuyer`) has no live caller.
+- Economic result: settlement posts real cash and reputation (50→52), but the ranking premium does not reach cash and holding NAV delta is 0. Ranking is **partly cosmetic** on the upside.
+- Fixed-seed loop: ranking → booking → haul (freight 2,220c) → receipt (`buyerId: direct_csa`) → `settle_elevator` (+249,500c) runtime-probed.
 
-1. **P0 - NPC saturation.** `src/farmbench/engine/competitor-arena.ts#elevatorSlots`
-   books `min(5,000, 35+20+55+10% of 5,000) = 5,000` bu on every slot. With
-   `src/farmbench/tools/registry/logistics.ts#schedule_delivery` adding the same 5,000 to
-   each destination's own capacity, `schedule_delivery` returns `SLOT_FULL` at
-   `elevator`/`spot_elevator` for any positive load on seed 1, day 1; among grain
-   channels only `coop_contract` (6,000 cap) accepts, up to 1,000 bu/day.
-2. **P0 - settlement self-reject.** `src/farmbench/tools/registry/logistics.ts`
-   `settle_elevator` reconciles a ticket whose shrink line is rounded independently of
-   the paid-quantity gross. At `coop_contract` (the top-ranked buyer) 2 of 10 moisture
-   levels probed returned `SETTLEMENT_RECONCILIATION_FAILED` with
-   `varianceCents: 1`, posting no cash and leaving the lot untouched.
-3. **P1 - rank tool unreachable/dishonest.** `get_elevator_matrix` is registered, but
-   `src/farmbench/tools/registry.ts#readToolArgKeys` strips `bushels`, `quantityBu`
-   and `dest` from its provider schema, so the documented crop/quantity mode returns
-   `VALIDATION_ERROR {bushels: 0}` or an additional-properties error. For 500 bu corn
-   the ranking puts `direct_csa` first, `sell_spot`'s `scheduleHaul` branch books it,
-   and `schedule_delivery` returns `SLOT_FULL` (2,000 cap vs 5,000 NPC booked) with no
-   destination override on `sell_spot`.
+## Evidence summary
 
-## Method and limits
+| Check | Result |
+|---|---|
+| `get_elevator_matrix` reachable, net-revenue ordered | `OK`; `sortedByNet: true`; buyers differ by premium/basis/freight/queue, same headline price |
+| `elevatorBuyerAlternatives` live caller | `logistics.ts:570` (`rankHaulDestinations`); `selectElevatorBuyer` zero live callers |
+| Caller basis in `settle_elevator` | Rejected (`ignoredArgs: ['priceCentsPerBu','basisCentsPerBu','premiumCentsPerBu']`); cash unchanged |
+| Caller basis in `sell_spot` | **Silently ignored** (`OK`, no `CALLER_PRICING_IGNORED`) for `basisCentsPerBu`/`priceCentsPerBu` |
+| Competitor day advance / rivals at 100% | **No change** to npc queue (4,000 bu) or any net revenue |
+| Rivals idle (0%) | npc 0; still no net-revenue change under 5,000 bu queue; spot remaining capacity 1,000→5,000 |
+| Occupancy when queue > 5,000 | Changes coop queue 6.486h vs 0, net 204,536 vs 233,723 |
+| Ranked queue vs actual haul queue | coop ranked 6.486h / 29,187c idle vs hauled 7h / 31,500c (2,313c mismatch) |
+| Realized buyer | Receipt `buyerId: direct_csa`; `settle_elevator` dest `direct_csa`; paid = book value, not 531 quote |
+| Low-book lot (200c/bu) | Paid 200c/bu (99,800c) while `realizedPriceCentsPerBu: 531` |
+| NAV / reputation | `navDeltaCents: 0`; buyer reputation 50→52 |
+| Full 365-day tick | Not run (~40 min at ~1.6 s/tick); loop runtime-probed, season claims source-verified |
 
-- All 60 non-test `lat.md` documents and `README.md` were read first; no `plans/`,
-  `deferred/`, `lat.md/tests/**` or cache docs were read.
-- Evidence is file/symbol pairs with live-caller chains, plus fixed-seed
-  (`--seed 1`) probes run through `createRun`/`createSession`/`invokeTool` on the
-  public dispatcher surface. Probe scripts are quoted in
-  [findings-and-fixes.md](findings-and-fixes.md).
-- No test suite, golden test or full 365-day replay was executed: the operator
-  forbids it for compute reasons. A full-year claim below is either code-proven
-  (constant over the clock) or explicitly marked as a per-call probe.
+## Report contents
+
+- [verification.md](verification.md) — anchor resolution and evidence classes
+- [probe-evidence.md](probe-evidence.md) — probe scripts, outputs and key values
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes
+- [01-orientation.md](01-orientation.md) — observation/market reads before a sale
+- [02-alternatives.md](02-alternatives.md) — `elevatorBuyerAlternatives` caller and ordering
+- [03-basis-rejection.md](03-basis-rejection.md) — caller basis vs engine quote
+- [04-competitor-occupancy.md](04-competitor-occupancy.md) — competitor system and occupancy
+- [05-queue-interaction.md](05-queue-interaction.md) — queue throughput in the ranking
+- [06-rank-tool.md](06-rank-tool.md) — `rankHaulDestinations` / `get_elevator_matrix`
+- [07-realized-buyer.md](07-realized-buyer.md) — which buyer receives grain and pays
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — cash, NAV and standing settlement
+
+## Method
+
+- Evidence classes: `runtime-probed` where a claim is tied to `run/probe-*.out.json`; `source-verified` for caller chains and doc/code claims.
+- Probes drive the public dispatcher (`createSession` / `invokeTool`) with `seed: '1'`, `spatial: { gridEnabled: false, zonesEnabled: false }`, a clock at day 200 (evening for the matrix, afternoon day 201 for the booking/haul), and injected corn lots to exercise the loop without a full harvest.
+- A full 1,460-tick season was not ticked; seasonal effects are source-verified only.

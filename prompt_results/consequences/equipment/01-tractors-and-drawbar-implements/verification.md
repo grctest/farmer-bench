@@ -1,80 +1,74 @@
-# Verification - tractors and drawbar implements
+# Verification
 
-Run identity: seed `1`, ruleset `standard`, observability `full`, livestock
-detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, horizon 365 days (730-day reasoning for year-boundary claims).
-Seeds `2` and `3` are specified by the audit contract but **not executed**.
-`realism_v1` seam runs are **not executed**.
+## Method and non-re-probe statement
 
-## Authorized probe evidence
+- Written 2026-12-28 against the current `src/` and `lat.md/` tree.
+- **No runtime probe was authorized or executed.** No tests, lint, typecheck,
+  `lat check`, full check chain or live providers were run. All runtime claims
+  in this report are source-derived (`source-verified`) and are labeled as such.
+- `lat.md/` docs read: every non-test Markdown file under `lat.md/` (excluding
+  `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`,
+  with `tool-catalog.md`, `tool-plumbing.md`, `tools.md` used as the tool map.
+- Prior `prompt_results/` (placeholder static report) was read only as a
+  historical lead and is fully superseded.
 
-**None.** No probe was authorized for this audit. No public-dispatcher call,
-seed run, test, lint, typecheck, `lat check`, full check chain or live provider
-was executed. Every statement below is source-derived.
+## Source anchors verified in this pass
 
-## Source-derived checks performed
+`source-verified`, file + symbol present and (where relevant) production caller
+found.
 
-| # | Check | Result | Anchor |
-|---|---|---|---|
-| 1 | Six asset rows exist with the audited ids and stats | Present | `src/farmbench/catalog/data/equipment.json` |
-| 2 | Opening fleet stamps condition/hours and resale basis | Present | `scenario.ts#buildStartingState` (lines 586-640) |
-| 3 | One shared capability gate used by activation and dispatch | Present | `scheduler/machine-capability.ts#machineCapabilityVerdict`; `registry-work-order-activation.ts` line 924; `scheduler/index.ts` line 1044 |
-| 4 | Power pairing refuses a 75 hp tractor on a 150 hp implement | Present | `machinery.ts#checkMachineConfigure` (lines 913-927); `machine-capability.ts` (781-798) |
-| 5 | Both halves of a pair can pause the same order | Present | `machinery-system.ts` lines 553-587 |
-| 6 | Wear is capped per pass | Present | `machinery.ts#applyMachineWear` (`Math.min(5, ...)`) |
-| 7 | Breakdown hazard and total are capped | Present | `#breakdownHazard` (0.25), `#machineBreakdownProbability` (0.6) |
-| 8 | Fuel never draws below the 5 L reserve and a dry draw stalls | Present | `machinery.ts#fuelBurnAgainstReserve`; `machinery-system.ts` lines 410-420, 511-517, 588-600 |
-| 9 | Service clock has a live binding consequence and a Night debit | Present | `machine-capability.ts` lines 246-256; `machinery-system.ts#runScheduledMaintenance` |
-| 10 | Calibration uplift is read by fuel and seedbed settlement | Present | `machinery-system.ts#regimeFuelUplift`; `crop-operations.ts` lines 1864-1878 |
-| 11 | Cold exposure skips out-of-service machines | Present (prior F-01-03 resolved) | `machinery-system.ts` lines 2622-2627 |
-| 12 | Lay-up protection accepts the following year | Present (F-01-01 open) | `machinery-system.ts#layUpProtectionActive` |
-| 13 | Explicit lay-up branch is unreachable | Present (F-01-02 open) | `machinery-system.ts` line 2443 |
-| 14 | Fuel reserve notice id has no day stamp | Present (F-01-04 open) | `machinery-system.ts` line 2331 |
-| 15 | Machine spill has no production writer | Confirmed (F-01-05) | repository search: `recordMachineSpill`/`containMachineSpill` only in `machinery.ts` |
-| 16 | Fuel expense is posted at refuel and again at burn | Confirmed (F-01-06) | `machinery-logistics.ts` lines 1079-1098; `scheduler/index.ts#postWorkOrderCosts` lines 2145-2197 |
-| 17 | Machine fuel-quality stamp has no caller | Confirmed (F-01-07) | repository search: `stampMachineFuelQuality` only in `machinery.ts` |
-| 18 | Auto-dispatch claims machines/operators but not attachments | Confirmed (F-01-08) | `scheduler/index.ts` lines 782-830, 1216-1274; `boundAttachmentIds` only in `registry-work-order-activation.ts` |
-| 19 | Fouling helpers have no consumer | Confirmed (F-01-09) | repository search: helpers only in `machinery-logistics.ts` |
-| 20 | No year-rollover reset of machinery state | Confirmed | `clock.ts#advancePhase` only advances the date |
-| 21 | Sale quote, auction hammer and forced NAV all price condition/hours | Present | `machinery.ts#machineSaleQuoteCents`, `#auctionRealisedGrossCents`; `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75` |
-| 22 | Once keys guard repair, fire, fire cleanup, spill, leak | Present | `ledger.ts`, `machinery-system.ts`, `emergency-response.ts` (table in gate 9) |
+| Anchor | Present | Live caller |
+|---|---|---|
+| `engine/scenario.ts#buildStartingState` / `STRUCTURES` | yes | same-module use |
+| `engine/machinery.ts#applyMachineWear` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#breakdownHazard`, `#rollBreakdown` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#machineGrounded`, `#machineWorkRateFactor` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#machineHoursUntilService`, `#machineServiceOverdue` | yes | `schedule_maintenance`, capability gate |
+| `engine/machinery.ts#machineryNeglectUpliftPct` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#machineFuelBurnL`, `#fuelBurnAgainstReserve` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#coldStartFailureRisk`, `#machineColdExposureLossPct` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairDowntimeDays` | yes | `repair_machine` |
+| `engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement` | yes | `sell_machine`, auction |
+| `engine/machinery.ts#recordMachineSpill`, `#containMachineSpill`, `#cleanMachineSpill`, `#machineSpillCleanupQuoteCents`, `#machineSpillSpreadShare` | yes | `machinery-system.ts` |
+| `engine/machinery.ts#applyMachineFireDamage`, `#stampMachineFuelQuality`, `#fuelQualityUpliftPct` | yes | fire: live; **fuel quality: no writer** |
+| `engine/machinery-system.ts#createMachinerySystem`, `#workingMachineId`, `#completeReadyRepairs` | yes | Night / scheduler |
+| `engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills` | yes | called internally by Night |
+| `engine/calibration.ts#CALIBRATION_KINDS`, `#calibrationOverdue`, `#tyreFuelUpliftPct`, `#cultivatorDepthFuelUpliftPct`, `#calibrationFuelUpliftPct` | yes | `machinery-system.ts`, `crop-operations.ts` |
+| `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#cleanImplementToolEntry` | yes | registered |
+| `engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob` | yes | `manage_shop` |
+| `engine/shop.ts#bookCustomHireReplacement` | yes | **no caller** (F-02) |
+| `engine/shop.ts#quoteCustomHireReplacement` / `quoteRepairReplacementCover` | yes | `shopAlerts` (observable) |
+| `tools/registry/machinery-repair.ts#repairToolEntries`, `tools/registry/machinery.ts#machineryToolEntries` | yes | registered |
+| `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`, `#advanceWorkOrder`, `#completeWorkOrder`, `#customHireWindowAvailable` | yes | scheduler |
+| `engine/scheduler/carry-over.ts#autoResumeDecision` | yes | scheduler tick |
+| `engine/scheduler/index.ts#createSchedulerSystem`, `#operatorQualifiedForOperation` | yes | Night / dispatch |
+| `engine/ledger.ts#postLedgerEntry` | yes | every reducer |
+| `engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun` | yes | end-of-run settlement |
+| `engine/emergency-response.ts#settleMachineFireCleanupsAtNight`, `#settleMachineFireCleanup`, `#MACHINE_FIRE_CLEANUP_COST_CENTS` | yes | Night |
+| `engine/emergency-response.ts#machineFireRecoveryQuoteCents` | yes | **no caller** (F-03) |
+| `engine/application-constraints.ts#constructAttachmentGate` | yes | `configure_machine`/activation |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry`, `#machinePhysicsForOrder` | yes | activated per order |
+| `engine/soil-grading.ts#compactionUplift` | yes | settlement + projectors |
+| `engine/tillage-policy.ts#tillagePolicyFor`, `#tillagePolicySettlement` | yes | agronomy/till completion |
 
-## Replay and idempotency assertions (source-derived)
+## Replay and year-boundary assertions (source-derived)
 
-1. Re-running the same Night tick after a reflection cannot double-post fire
-   loss or cleanup: both check `postings.some(p => p.onceKey === key)` before
-   posting.
-2. Replaying `repair_machine` with the same machine, tick and gain returns
-   `ALREADY_SETTLED` before any condition write.
-3. A second shop completion returns `ALREADY_CONTAINED`.
-4. `assertLedgerBalanced` rejects duplicate once keys, so a corrupted journal
-   fails closed.
-5. Work-order completion keeps `lastMachineId`, so the machinery pass prices
-   the final progress tick exactly once.
+1. `deepCompaction` carries by absolute ordinals (`deepCompactionCarryover`) and
+   is disclosed with its enabling tool; no day-365 reset.
+2. `laidUp` / `layUpYearIndex` is year-scoped: next winter re-runs
+   `applyMachineLayUp` and re-charges 8500 c (no phantom capacity).
+3. `coldExposureCount` is keyed by `lastColdExposureYearIndex` (resets), while the
+   condition and resale loss it caused **persists**.
+4. `calibrationDays` are absolute ordinals, so a 365-day interval stays overdue
+   into the next crop year until `calibrate_equipment`.
+5. `outOfService` / `readyTick`, repair jobs, spill records and `upkeep.items`
+   debt survive snapshot/replay; once-keys (`onceKey`) prevent a double posting.
+6. `repair_machine` after `sell_machine` is gated by `MACHINE_IN_USE` / missing
+   machine; NAV re-derives from persisted condition.
 
-## Year-boundary assertions (source-derived, not executed)
+## What was not verified
 
-1. `condition`, `engineHours`, `odometerKm`, `lastServiceEngineHours`,
-   `calibrationDays`, `fuelTankL`, `fuelGrade`, `winterDiesel`, `outOfService`,
-   `readyTick`, `spill`, `lastFireEventId` are unchanged by day 365 -> day 1.
-2. `field.compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`,
-   `weedSeedbank`, `seedbedQuality` and `lastTillageYearIndex/Day` persist and
-   still price the next harvest.
-3. `machineLaidUpForYear` is false in the next year while `layUpProtectionActive`
-   is true (F-01-01).
-4. `calibrationDays` are absolute ordinals, so the next year's overdue state is
-   computed correctly rather than reset.
-5. `coldExposureCount` restarts only because its year stamp differs - the
-   published annual cap, not healing.
-
-## Not re-probed
-
-- Runtime behaviour of any tool, work order, Night pass or settlement.
-- Seed repeats `2` and `3`, the 730-day horizon and `realism_v1` seams.
-- Whether a second season reaches a terminal state without a harness fault
-  (gate 10 is marked NOT VERIFIABLE at runtime for that reason).
-
-## Deliverable set
-
-README.md, gate-01 through gate-10, causal-chain-matrix.md,
-findings-and-fixes.md, verification.md.
+- No fixed-seed public-dispatcher probe (authorized? no) — thus no runtime
+  before/after state hash, no ledger hash, no measured economics.
+- No test/lint/typecheck/`lat check` was run.
+- No probe hashes to record; `probes/` and `prior/` were not touched.

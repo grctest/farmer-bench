@@ -1,69 +1,69 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-- Status: **value lands in cash when invoked, but the one-year NAV is negative
-  and the final-week observation crashes**, so the last-day settlement window is
-  not reliably reachable in a provider run.
-- Docs: `lat.md/enterprise-economics.md` (Final energy settlement guards),
-  `lat.md/scoring.md` (NAV and outcomes), `lat.md/tools.md` (Observations),
-  `lat.md/simulation.md` (Phase clock).
-- Seed: `1`. Probes: NAV before/after convert+settle+export at day 365;
-  `get_observation` on days 359, 360 and 365; direct `buildObservation` stack.
+**Question:** does a fixed-seed 365-day year show the value actually landing in
+cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## What works
+## Docs
 
-- The cash chain is real and once-keyed. Probe on a 1-acre solar site at day
-  365:
+- `lat.md/enterprise-economics.md` (Diversified enterprises / Energy lifecycle
+  / Final energy settlement guards) — metered energy, the contracted floor and
+  export split, NAV treatment and decommission.
+- `lat.md/weather.md` — the seeded daily weather resource the meter reads.
+- `SCORING` in `README.md` — NAV is the benchmark score.
 
-  | step | NAV cents | delta |
-  |---|---|---|
-  | opening | 22,619,000 | - |
-  | convert (900,000c capital, 540,000c structure, 90,000c payable) | 22,169,000 | -450,000 |
-  | `settle_energy_contracts` | 22,238,984 | +69,984 |
-  | `sell_power_export` | 22,308,976 | +69,992 |
-  | total | | **-310,024** |
+## Source trace
 
-  Cash moved 10,000,000 -> 9,239,976. Both revenue legs are weather-derived
-  (stage 2) and both are guarded by ledger once keys (stage 5).
-- The decommission payable is priced at par in both NAV bases through
-  `src/farmbench/engine/scoring.ts#outstandingObligationsCents` and discharged by
-  `retireDiversifiedEnterprise` (stage 7).
+- Settlement: `settleEnergyContracts` (`diversified-enterprises.ts:1061`),
+  manual caller `diversification.ts:289`, automatic caller
+  `systems.ts:146`.
+- Export: `creditPowerExportMeter` / `settlePowerExport`
+  (`src/farmbench/engine/power-system.ts:623`, `:741`), tool
+  `sell_power_export` (`diversification.ts:337`).
+- NAV: `computeNav` (`scoring.ts`), structure resale value is in
+  `state.structures`, decommission payable in `accounts_payable`.
 
-## What is broken or missing
+## Runtime evidence (`--seed 1`)
 
-1. **`buildObservation` throws for the last six days of every season.** Probe
-   `get_observation` (seed 1):
-   - day 359: OK
-   - day 360: `HARNESS_ERROR: day must be between 1 and 365` - stack
-     `dailyWeather` <- `v6ObservationViews` (`src/farmbench/engine/observe.ts`,
-     lines 568-570: `[0..6].map(offset => dailyWeather(seed, clock.day + offset))`
-     has no year wrap).
-   - day 365: `HARNESS_ERROR: targetDay must be between 1 and 365` - stack
-     `forecastWeather` <- `forecastWeatherWithConfidence` <-
-     `environmentalReadinessAlerts` (`src/farmbench/engine/observe-alerts.ts`,
-     lines 1728-1733: `clock.day + 1` passed as `targetDay`).
-   Since `src/farmbench/providers/prompt.ts#buildDayPrompt` reads
-   `src/farmbench/engine/observe.ts#cachedObservation` (prompt.ts line 523), a
-   provider day cannot be assembled in that window. The only day the energy
-   contract can settle is inside it.
-2. **No settlement evidence in the run record unless the agent acts.** With no
-   Night hook and no deadline, a run that does not call the tool records no
-   energy revenue, while the conversion write-down and the decommission payable
-   are already in NAV. The observation carries no energy deadline to act on
-   (stage 1), and after settlement the export meter is not priced in NAV until
-   `sell_power_export` is called.
-3. **The horizon and the asset life disagree.** The probed one-year NAV delta is
-   -310,024c per acre; at ~139,976c/acre/year of revenue the capital is
-   recovered in year three or later, outside the 365-day scored horizon. An
-   agent optimizing NAV is correct to never convert.
+`probes/probe-energy-loop.seed1.out`, 1-acre solar site (`F-001`), converted
+day 1 for 900,000c, settled at day 365:
 
-## Fix
+| Flow | Cents | Evidence |
+|---|---:|---|
+| Capital out | −900,000 | `conversion.cashAfter 9100000` |
+| Contracted on-farm revenue | +69,984 | `settlement.revenueCents` |
+| Exported energy (8,749 kWh @ 8c) | +69,992 | `powerExport.creditCents` |
+| Total energy cash, year 1 | +139,976 | sum of the two postings |
+| Decommission liability booked | 90,000 | `conversion.accountsPayable` |
+| Structure NAV value | 540,000 | `conversion.structure.resaleValueCents` |
+| Divestiture proceeds − liability | +450,000 | `retirement.cashDelta` |
 
-- Wrap the day arithmetic in `v6ObservationViews` and
-  `environmentalReadinessAlerts` onto the next year
-  (`absoluteRunDay`/`clockAtTick` already exist in `src/farmbench/core/calendar.ts`
-  and `src/farmbench/engine/clock.ts`), and add a regression probe for
-  `get_observation` on days 359-365.
-- Add a day-365 settlement deadline (or Night pass) and a persistent export
-  alert, so the cash chain does not depend on an unobservable final-day call.
-- Prorate or delay settlement to a year of operation (stage 5) and rebalance the
-  one-year economics (stage 4) if energy is meant to be a viable season lever.
+- Seed 2, identical 1-acre solar site: contracted 59,888 + export 59,896 =
+  119,784 → proves the settlement is resource-linked, not a flat figure.
+- Automatic year-end Night pass with a 1-acre wind site (no manual tool call):
+  the day-365 Night tick settled and `otherIncome` rose to 104,176
+  (contracted + exported wind revenue), with an `ENERGY_AUTO_SETTLED` notice.
+- Replay protection: a second `settle_energy_contracts` returns
+  `ALREADY_SETTLED` and posts nothing.
+
+Note: the audit did not run all 1,460 ticks (per operational cap). The year-end
+path was exercised by advancing the clock to the day-365 Night state and running
+the standard system set through `runTick`, plus direct dispatcher calls at
+day 365. The settlement is the same code path that a full year would reach.
+
+## What lands where
+
+- **Cash:** contracted revenue posts directly to cash (no receivable is
+  created); the export share posts to cash when `sell_power_export` runs (and
+  automatically in the year-end Night pass).
+- **NAV:** structure resale value is counted in the structures bucket; the
+  10% decommission payable is counted as a liability at conversion.
+- **Buyer standing:** energy contracts are not a buyer-standing channel; no
+  standing effect is expected or produced (out of this lens).
+
+## Verdict
+
+**Pass.** The mechanic is not cosmetic: capital leaves cash, weather-derived
+revenue lands in cash, the payable is carried in NAV, and divestiture debits
+cash for the decommission. The only caveat is reporting of the split
+(F-53-1).
+

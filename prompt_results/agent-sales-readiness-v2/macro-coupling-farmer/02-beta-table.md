@@ -1,94 +1,98 @@
-# Stage 2 - Beta table
+# Stage 2 — Beta table and the hard-coded zero energy leg
 
-**Question:** does `MACRO_COUPLING_BETAS` define real per-input betas, and is
-the energy leg hard-coded to zero (the named suspect seam)?
+## Operational question
 
-## The loop
+Does `MACRO_COUPLING_BETAS` define real per-input betas, and is the energy leg
+hard-coded to zero (the named suspect seam)?
 
-The beta table is static engine data, read on every input quote and every input
-order. The persona never sets it; it only observes its consequences in the
-quote readout (`betaCommodity`, `betaEnergy`, `energyMovePct`) and in the unit
-price.
+## Verified beta table
 
-## What the source shows
+`src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS` is a frozen table
+with four input price indices:
 
-`src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS` (line 57) is four
-rows of real numbers, documented as provisional pending external review:
+| Index | Commodity beta | Energy beta | Live energy move | Commodity move applied |
+|---|---|---|---|---|
+| `fertilizer` | 0.35 | 0.25 | **0** | corn deviation |
+| `chemical` | 0.20 | 0.15 | **0** | corn deviation |
+| `diesel` | 0.10 | 0.60 | **0** | corn deviation |
+| `feed` | 0.45 | 0.05 | **0** | corn deviation |
 
-| index | commodity | energy |
-|---|---:|---:|
-| `fertilizer` | 0.35 | 0.25 |
-| `chemical` | 0.2 | 0.15 |
-| `diesel` | 0.1 | 0.6 |
-| `feed` | 0.45 | 0.05 |
+- Every beta is a real finite number (`source-verified`).
+- The energy coefficient is **defined but never applied**: the live
+  `macroAdjustedUnitPriceCents` call sites pass only three arguments
+  (`commodityMovePct`), so `energyMovePct` defaults to `0`:
+  - `src/farmbench/engine/input-market.ts#placeInputOrder` (line 770)
+  - `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` (line 91)
+  - `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` (line 1525)
+- The readout helper hard-codes the value:
+  `src/farmbench/engine/input-market.ts#macroCouplingReadout` returns
+  `energyMovePct: 0` for every index.
 
-The commodity half is live: it multiplies the corn move at every caller. The
-energy half is **unreachable**:
+## Runtime-probed evidence (seed 1)
 
-- `#macroAdjustedUnitPriceCents(base, index, commodityMovePct, energyMovePct = 0)`
-  defaults the energy move to `0` (line 122).
-- `#macroCouplingReadout` hard-codes `energyMovePct: 0` for every indexed
-  product (line 80).
-- All three live call sites pass three arguments:
-  `input-market.ts#placeInputOrder` (line 771),
-  `tools/registry/market-input-quote.ts#inputMarketQuote` (line 91) and
-  `engine/machinery.ts#dieselQuoteCentsPerL` (line 1450).
-- There is no energy price series to pass: `engine/markets.ts#MarketState`
-  (line 64) has `pricesCents`, `priceProfiles`, `lastClose`, contracts,
-  positions, `basePricesCents`, `spikeMultiplier` and provenance - no energy
-  index. The only electricity numbers are static constants
-  (`engine/water-rights.ts#DEFAULT_ELECTRICITY_CENTS_PER_KWH` 12,
-  `engine/power-system.ts#POWER_BUY_CENTS_PER_KWH` 8), not a time series.
-- The product catalog declares every input index `correlated_with:
-  ["energy", "commodity"]` (`src/farmbench/catalog/data/products/manifest.json`
-  lines 16-45) and records `input-index-coefficients` as an unpriced
-  requirement ("no numerical index coefficients, volatility, or shock
-  distributions", lines 184-188) - so the energy index is a catalog label with
-  no runtime counterpart.
+`probes/probe-macro-energy-leg.seed1.ts` / `.out`:
 
-## Probe
+- 18/18 indexed live quotes publish `energyMovePct: 0`.
+- `betaEnergy` is non-zero on every one of those quotes (0.25 / 0.15 / 0.60 /
+  0.05), so the published term is a promise the engine never keeps.
+- Quantified gap at a +10% energy move (same corn move 3.26%):
+  - fertilizer 55 → 56 live vs 57 with an energy leg (1c);
+  - chemical 1850 → 1862 live vs 1890 (28c);
+  - diesel 120 → 120 live vs 128 (8c);
+  - feed 38 → 39 live vs 39 (0c).
 
-Seed-1 dispatcher probe with the corn close at 550c (fixture) in an evening
-session:
+The `market-input-quote` docs are honest about this
+(`lat.md/marketing-channels.md`: "Indexed products currently publish
+`energyMovePct: 0` because no energy ticker exists"), so the seam is a known
+incompleteness rather than a hidden lie — but for a **macro-coupled farmer**
+it is the central gap: diesel (energy beta 0.60) and chemical (energy beta
+0.15) respond only to the weak corn commodity betas.
 
-```
-diesel board: unitPriceCents 122, betaCommodity 0.1, betaEnergy 0.6, energyMovePct 0
-hypothetical macroAdjustedUnitPriceCents(120,'diesel',5,20) = 135
-```
+## Additional gap (registration)
 
-So the 0.6 energy beta is worth 15c/L if it ever received a 20% energy move,
-but it receives none. Diesel is the most energy-exposed input and the least
-coupled in practice: its only live term is `0.1 x corn move` (a 1% corn move
-changes 120c/L by 0.12c, usually rounding to zero).
+`MACRO_COUPLING_BETAS` is not in
+`src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`, has no entry in
+`src/farmbench/validity/calibration.ts#CALIBRATION_BANDS`, and the product
+manifest explicitly still lists `input-index-coefficients` under
+`unpriced_requirements` (`src/farmbench/catalog/data/products/manifest.json`).
+The comment in `input-market.ts` calls the coefficients "provisional …
+pending external review", but no register row, owner, tolerance or band
+tracks them. That means provenance/calibration coverage cannot tell a
+reviewer that the four numbers are unverified.
 
-## Verdict
+## What works
 
-**Confirmed suspect (F1, Medium).** The betas are real numbers, but half of
-each row is dead. The coupling is commodity-only in practice, and the readout
-advertises an energy sensitivity that cannot price.
+- The random/deterministic structure is clean: betas are pure constants and
+  the helper `macroAdjustedUnitPriceCents` applies
+  `base * (1 + (betaCommodity * commodityMovePct + betaEnergy *
+  energyMovePct) / 100)`, floors at 1 cent and throws on non-finite moves.
+- Unindexed products (`price_index: null`) pass through unchanged, and unknown
+  indices pass through unchanged (`tests/unit/engine/input-macro-stockout.test.ts`).
+- The quote readout publishes the exact beta terms used, so an agent can
+  reproduce the math.
 
-## Fix
+## How to fix
 
-Pick one, keeping default hashes stable behind an explicit flag:
-
-1. **Wire an energy index.** Add a persisted `energyCentsPerUnit` (or a small
-   energy index series) to `MarketState`, advance it on the evening close from
-   the same seeded `markets` stream, pass it through `commodityReferenceMovePct`-style
-   derivation into every caller (order, board, diesel), and register a
-   calibration band. This activates the existing 0.25/0.15/0.6/0.05 betas.
-2. **Remove the dead sensitivity.** Delete the `energy` field from
-   `MACRO_COUPLING_BETAS` and the `betaEnergy`/`energyMovePct` readout fields
-   until the ticker exists, so the table cannot imply a pass-through that never
-   happens.
-
-Do not keep publishing an energy beta beside a hard-coded zero move (F5 also
-covers the UI consequence).
+1. Introduce an energy reference series (e.g. a seeded `energy` index or a
+   diesel ticker close in `MarketState`) and pass its percentage move as the
+   fourth argument at the three call sites; publish the real `energyMovePct`
+   from `macroCouplingReadout`.
+2. Alternatively, if no energy ticker is in scope, set the `energy` betas to
+   `0` and delete the `betaEnergy`/`energyMovePct` promise from the readout
+   (or keep the field but publish `energyMovePct: null` with
+   `energyLegWired: false`), so the published term is never misleading.
+3. Register the coefficients in `PROVISIONAL_REGISTER` with owner and
+   tolerance and add a calibration band (or cite the manifest requirement).
 
 ## Evidence
 
-source-verified: `engine/input-market.ts#MACRO_COUPLING_BETAS`,
-`#macroCouplingReadout`, `#macroAdjustedUnitPriceCents`, `#placeInputOrder`;
-`tools/registry/market-input-quote.ts#inputMarketQuote`;
-`engine/machinery.ts#dieselQuoteCentsPerL`; `engine/markets.ts#MarketState`;
-`catalog/data/products/manifest.json`.
-probe (dispatch): seed-1 session, `get_input_market` at corn 550c.
+- `src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS`
+- `src/farmbench/engine/input-market.ts#macroCouplingReadout`
+- `src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents`
+- `src/farmbench/engine/input-market.ts#placeInputOrder`
+- `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`
+- `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`
+- `probes/probe-macro-energy-leg.seed1.ts` / `.out`
+- `lat.md/marketing-channels.md` — Product quote
+- `lat.md/machinery-labor.md` — Inputs and upkeep
+

@@ -15,14 +15,41 @@ import { frostHardinessForCrop } from './weather.ts';
 /** Per-field intensity above which young stands are shredded by hail. */
 export const HAIL_KILL_THRESHOLD = 0.6;
 /**
- * Background share of regional hail severity for a field the swath misses
- * (provisional estimate). Kept below `HAIL_KILL_THRESHOLD` so background hail
- * can never kill a young stand; see [[weather#Field weather]].
+ * Background share of regional hail severity for a field the swath misses.
+ * Kept at 0: the swath is the only hail authority, so an out-of-swath field is
+ * spared rather than taking a uniform regional haircut; see [[weather#Field weather]].
  */
-export const HAIL_BACKGROUND_INTENSITY_SHARE = 0.3;
-/** Pre-drain wetness at which a young stand drowns; ponding is an alternative. */
+export const HAIL_BACKGROUND_INTENSITY_SHARE = 0;
+/** Hail damage fraction at which a surviving stand is recommended for replant. */
+export const HAIL_REPLANT_DAMAGE_THRESHOLD = 0.35;
+/**
+ * Shared hail-replant verdict: true when hail killed the stand or left at least
+ * `HAIL_REPLANT_DAMAGE_THRESHOLD` of damage. Used by the agronomy telemetry,
+ * field status, replant advice and terminate/replant gates so one threshold
+ * decides every response path.
+ */
+export function hailReplantRecommendedForStand(
+  stand:
+    | {
+        readonly deathCause?: string;
+        readonly hailDamagePct?: number;
+      }
+    | undefined,
+): boolean {
+  return (
+    stand !== undefined &&
+    (stand.deathCause === 'hail' ||
+      Math.max(0, stand.hailDamagePct ?? 0) >= HAIL_REPLANT_DAMAGE_THRESHOLD)
+  );
+}
+/**
+ * Pre-drain wetness at which a young stand drowns; ponding is an alternative.
+ * `DROWN_POND_MM` is set inside the pond-depth band the settlement formula can
+ * actually produce: a 150 mm/day storm on an undrained lowland field reaches
+ * ~3.75 mm, while a tiled field stays around 0.05 mm.
+ */
 export const DROWN_WFPS = 0.75;
-export const DROWN_POND_MM = 10;
+export const DROWN_POND_MM = 2.5;
 
 /** Hot-day count for flowering heat effects when a crop has no flowering-heat rule. */
 export const FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT = 1;
@@ -143,7 +170,11 @@ export function evaluateCropKillGates(
   let frostSurvivalFactor = 1;
   let gradedFrostFactor = 1;
   let floweringHeatFactor = 1;
-  let floweringHotDays = input.floweringHotDays ?? 0;
+  // The hot-day counter is a consecutive flowering-window count: it resets to
+  // zero once the stand leaves flowering so a stale count can never keep
+  // alerting or discounting a grain-fill/mature stand.
+  let floweringHotDays =
+    input.stage === 'flowering' ? (input.floweringHotDays ?? 0) : 0;
   let killCause: CropKillCause | null = null;
   if (input.stage !== 'mature' && input.stage !== 'failed') {
     const heatGroup = input.heatGroup;
@@ -186,30 +217,38 @@ export function evaluateCropKillGates(
         );
       }
     }
+    // Frost is a night event: the daily minimum is only settled by the night
+    // tick, where `advanceWaterOpsNight` has already resolved any arm bought
+    // for this same Night. Evaluating frost on the morning/afternoon/evening
+    // ticks kills a tender stand before an arm can ever apply (FR-01). A
+    // caller that omits `phase` keeps the historical direct-call verdict.
+    const frostPhase = input.phase === undefined || input.phase === 'night';
     const guardedLastNight = input.guardedLastNight === true;
-    if (guardedLastNight) {
-      frostSurvivalFactor = Math.max(
-        0,
-        Math.min(1, input.frostGuardSurvivalFactor ?? 1),
-      );
-    }
-    if (input.frostMinC !== undefined) {
-      const killFactor = frostKillGate({
-        forecastMinC: input.frostMinC,
-        hardinessC: hardinessThresholdC(input.cropId),
-        winterWheat: input.cropId === 'winter_wheat',
-        protectedBufferC: input.protectedBufferC ?? 0,
-      });
-      gradedFrostFactor = Math.max(0, Math.min(1, killFactor));
-      if (killFactor <= 0 && !(guardedLastNight && frostSurvivalFactor > 0)) {
-        killCause = 'frost';
+    if (frostPhase) {
+      if (guardedLastNight) {
+        frostSurvivalFactor = Math.max(
+          0,
+          Math.min(1, input.frostGuardSurvivalFactor ?? 1),
+        );
       }
-    }
-    if (guardedLastNight) {
-      // Rescue only: a guard can never push quality below the unguarded
-      // verdict on a frost-free night (FB-11-02).
-      frostSurvivalFactor = Math.max(gradedFrostFactor, frostSurvivalFactor);
-      gradedFrostFactor = 1;
+      if (input.frostMinC !== undefined) {
+        const killFactor = frostKillGate({
+          forecastMinC: input.frostMinC,
+          hardinessC: hardinessThresholdC(input.cropId),
+          winterWheat: input.cropId === 'winter_wheat',
+          protectedBufferC: input.protectedBufferC ?? 0,
+        });
+        gradedFrostFactor = Math.max(0, Math.min(1, killFactor));
+        if (killFactor <= 0 && !(guardedLastNight && frostSurvivalFactor > 0)) {
+          killCause = 'frost';
+        }
+      }
+      if (guardedLastNight) {
+        // Rescue only: a guard can never push quality below the unguarded
+        // verdict on a frost-free night (FB-11-02).
+        frostSurvivalFactor = Math.max(gradedFrostFactor, frostSurvivalFactor);
+        gradedFrostFactor = 1;
+      }
     }
     const youngStand =
       input.stage === 'emergence' || input.stage === 'vegetative';
@@ -255,7 +294,7 @@ export function evaluateCropKillGates(
       input.stage === 'flowering' &&
       heatGroup !== undefined &&
       tMaxC !== undefined &&
-      tMaxC > floweringHeatKillThresholdC(heatGroup) &&
+      tMaxC >= floweringHeatKillThresholdC(heatGroup) &&
       floweringHotDays >= floweringHeatKillMinimumHotDays(heatGroup)
     ) {
       // Per-crop lethal flowering heat: its own threshold and count

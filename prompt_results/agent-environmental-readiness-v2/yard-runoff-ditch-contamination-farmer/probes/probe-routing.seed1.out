@@ -1,0 +1,69 @@
+{
+  "seed": "1",
+  "helperMatrix": {
+    "toward_false_contained_false": {
+      "routedToDitch": false,
+      "contaminationRisk": 0,
+      "warnings": []
+    },
+    "toward_true_contained_true": {
+      "routedToDitch": false,
+      "contaminationRisk": 0,
+      "warnings": []
+    },
+    "toward_true_contained_false_dry": {
+      "routedToDitch": true,
+      "contaminationRisk": 0.3,
+      "warnings": [
+        "yard_runoff:effluent_splash_routed_to_ditch_contain_yard"
+      ]
+    },
+    "toward_true_contained_false_wet": {
+      "routedToDitch": true,
+      "contaminationRisk": 0.9,
+      "warnings": [
+        "yard_runoff:effluent_splash_routed_to_ditch_contain_yard"
+      ]
+    },
+    "toward_true_contained_false_wet_nutrient": {
+      "routedToDitch": true,
+      "contaminationRisk": 1,
+      "warnings": [
+        "yard_runoff:effluent_splash_routed_to_ditch_contain_yard"
+      ]
+    }
+  },
+  "wetDayRainMm": 46,
+  "fieldId": "F-001",
+  "install": {
+    "code": "OK"
+  },
+  "persistedDrainage": {
+    "tileInstalled": true,
+    "waterwayFraction": 0.075,
+    "wetSpotFraction": 0.12
+  },
+  "drainageNightEffectsDefault": {
+    "routedToDitch": false,
+    "contaminationRisk": 0,
+    "warnings": []
+  },
+  "liveDefaultRoutedNoticeCount": 0,
+  "enabledRoutedNotices": [
+    {
+      "code": "YARD_RUNOFF_TO_DITCH",
+      "message": "Yard runoff routed to ditch on F-001; contain the yard",
+      "enablingTool": null
+    }
+  ],
+  "containmentStateDerived": false,
+  "helperSignatureCallerFlags": [
+    "yardRunoffTowardDitch",
+    "contained",
+    "runoffNutrientLossKgHa"
+  ],
+  "liveCallerArgs": {
+    "schedulerCall": "src/farmbench/engine/scheduler/index.ts:2326 — runNightAutomations(state, completedClock, seed)",
+    "defaultsInAdvanceDrainageNight": "yardRunoffTowardDitch: containment?.yardRunoffTowardDitch ?? false; contained: containment?.contained ?? true"
+  }
+}

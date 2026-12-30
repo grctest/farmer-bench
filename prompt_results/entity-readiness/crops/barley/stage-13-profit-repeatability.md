@@ -1,50 +1,73 @@
 # Stage 13 — Profit, invariants and repeatability
 
-Result: **not verifiable** from a source-only audit. Evidence class:
-`source-verified` for the plumbing; **no runtime probe** and no fixed-seed
-barley economics lane.
+## Scope
 
-The catalog's 95 bu/ac × 450¢/bu (~$427/ac gross) is a stale illustration and
-is not treated as realised revenue or a profitability claim.
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`, `get_observation`, `get_harvest_log`. |
-| Reachable | pass | Reads are phase `'*'`; no prerequisite. |
-| Executed | pass (static) | `runTick` drives agronomy → scheduler → market → finance Night systems. |
-| Effective | pass (static) | Ledger postings change cash/inventory/receivables/NAV. |
-| Observable | pass | Observation basis labels advisory vs persisted settlement inputs. |
-| Settled / durable | pass (static) | `assertStateInvariants`, `assertLedgerBalanced`, snapshots, year rollover. |
-| Repeatable / economical | **not verifiable** | No fixed-seed 365-day barley run executed; guard paths analysed statically only; no dispatcher probe authorised. |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Tick order | `src/farmbench/engine/tick.ts#runTick`, `systems.ts#createStandardSystems` | Agronomy (soil/GDD/stand/work orders) → scheduler → market Night → finance Night. | source-verified |
-| Observation | `observe.ts#buildObservation`, `observe-views.ts#harvestExplainView`, `observe-alerts.ts#fieldDecisionProjection` | Field/lot/alerts/deadlines/opportunities disclosed with basis. | source-verified |
-| Ledger | `ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#assertLedgerBalanced` | Balanced double-entry; seed/fertilizer/fuel/drying/freight/insurance/custom work and graded sale all post here. | source-verified |
-| Scoring | `scoring.ts#scoreFarmRun`, `#bankruptcyReason`, `#terminalSettlementPayout` | NAV includes inventory lots, receivables and liabilities; holding and forced-liquidation marks. | source-verified |
-| Invariants | `state/invariants.ts#assertStateInvariants`, `assertHarvestSummaryState`, `assertDryingBatchState`, `assertLedgerBalanced` | Lot ids, quantities, ledger and harvest summaries validated each tick. | source-verified |
-| Rotation memory | `field-history.ts#rotationAcceptance`, `crop-quality.ts#rotationPathogenPressure`, `#refinedRotationQualityFactor` | A second season on the same field re-derives Fusarium host pressure and legume credit. | source-verified |
-| Stubble / straw / mulch | `crop-completion.ts:996–1019`, `crop-completion-harvest.ts:1619–1629`, `yield.ts#MULCH_BONUS_LEG` | Residue and bonus persist across the year boundary. | source-verified |
-| Guard paths (static) | late plant → `FINAL_PLANTING_VOID_FACTOR`; protein overshoot → `maltingBarleyQuality`; wet harvest → severe gate/shrink; hot bin → `siloHeatingRisk` | All fail safely in source; not runtime-probed. | source-verified |
+Reconcile a fixed-seed 365-day barley year (90 lb/ac seed, 80 lb/ac N, lime,
+crop protection, fuel, drying, freight, insurance, custom work) through graded
+sale, receivables, inventory and NAV; 95 bu/ac × 450 ¢/bu (~$427/ac) is a stale
+catalog illustration; repeat a second season for rotation/Fusarium, stubble/straw
+residue and mulch bonus durability; guard paths (late planting, protein
+overshoot, wet harvest, hot bin) fail safely.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| Barley lot, protein-derived grade, receivable and NAV survive the next tick/year | `tick.ts#runTick`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `invariants.ts#assertStateInvariants` | source-verified (structural) | pass statically; not runtime-probed |
-| Second season proves rotation/Fusarium memory, stubble/straw and mulch durability | `field-history.ts`, `crop-quality.ts#rotationPathogenPressure`, `crop-completion.ts` | source-verified | pass statically; not runtime-probed |
-| Guard paths fail safely | `timing-curves.ts`, `crop-quality.ts`, `drying.ts`, `storage-logistics.ts` | source-verified | pass statically |
-| Technical support conclusion | — | source-verified | partially functional (BAR-H1/H2/H3) |
-| Economic viability conclusion | — | not re-probed | not verifiable — no fixed-seed barley lens |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | All producing/selling tools from stages 2–12; `scoreFarmRun`, finance/NAV reads. |
+| Reachable | pass | `createRun`/`buildStartingState` canonical opening; `runTick` loop; 365-day phase clock (`clock.ts`). |
+| Executed | pass (source) | `tick.ts#runTick` runs agronomy, market, machinery, finance, ledger and invariants each tick; `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. |
+| Effective | pass (structure) | Economic levers: malting premium (150¢/bu + grade discount 0 vs feed 0.12), protein pass/fail, moisture dock, storage shrink/spoilage, contract fallback 0.8, drying fuel. F-01/F-04 currently break the malting path (see below). |
+| Observable | pass | `get_farm_summary`, ledger, finance reports, `get_field_status`, `get_storage_status`, `get_market_report`, score/finance reads. |
+| Settled / durable | pass | Double-entry ledger, single-post keys, `assertStateInvariants` (occ 29), harvest summaries (4-year retention), year rollover state. |
+| Repeatable / economical | **not verified** | No fixed-seed run executed; no profitability claim made. |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | Full season via `plant_field`, `fertilise_field`, `spray_field`, `harvest_field`, `manage_storage`, `sell_spot`/`settle_elevator`/`settle_specialty_contract` |
+| Schema | per-stage schemas above |
+| Registration | `tools/registry.ts` (single registry, `exportToolSchemas`, `availableToolsForState`) |
+| Availability | `availableToolsForState` + phase locks + inventory/cash/machine capacity |
+| Handler | `invokeTool` → handler → engine mutation |
+| Engine mutation | all stage mutations plus `tick.ts#runTick` systems |
+| Scheduler / Night | `scheduler/work-orders.ts`, `runNightAutomations`, `market-system.ts` |
+| Persisted state | `FarmState` incl. fields, crop stands, inventory lots, ledger, `harvestSummaries`, `dryingBatches` |
+| Observation / alerts | `buildObservation` and domain tools |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun` (holding and forced-liquidation NAV) |
+| Evidence | `source-verified` |
+
+## Checks and analysis
+
+- Revenue reference: 95 bu/ac × 450¢ = $427.50/ac gross feed-bid illustration
+  only (`barley.json` yield ceiling/base price). Malting premium +150¢/bu
+  (~$142/ac at 95 bu) and feed grade discount −12% are realised only through
+  settlement; moisture dock and shrink reduce it.
+- Cost items all exist: seed (`products/seed.json` + seed lots), N fertilizer,
+  lime, crop protection, fuel, drying (`dryerBatchFuelGallons`), freight
+  (elevator handling fee), insurance, custom work (`manage_harvest`).
+- Invariants: `assertStateInvariants` recomputes references, loads and money
+  bounds; `assertHarvestSummaryState` and `assertDryingBatchState` enforce
+  harvest/drying records; no barley-specific invariant hole found.
+- Repeatability: field history retains 4 seasons; `rotationPathogenPressure`
+  loads `barley`'s Fusarium host group into a second barley year;
+  `stubble_crop` residue and `lastMulchYearIndex` persist; `straw_yielding` straw
+  lot minted annually.
+- Guard paths (source): late planting → `finalPlantingCoverage` `void_uninsured`
+  ×0.7; protein overshoot → `maltingBarleyQuality` feed; wet harvest → >15%
+  refusal until dried; hot bin → `siloHeatingRisk` + `grainNightShrinkLoss`.
+- **Blockers to a true malting profit path**: F-01 (field moisture locks feed
+  grading), F-04 (pre-plant N not in the protein program), F-02 (germination
+  always passes), F-03 (drying ceiling unforced). Under these, a fixed-seed run
+  cannot reliably demonstrate the malting-premium economics.
 
 ## Findings
 
-- **BAR-M2 (Medium)** — no fixed-seed barley economics lane; economic
-  viability and the three High defects' cash impact are not demonstrated by a
-  run. No dispatcher probe was performed (no operator authorization), so
-  runtime behavior is explicitly **not re-probed**.
+- F-01, F-02, F-03, F-04 (High); F-05 (Medium); F-06, F-07, F-08 (Low).
+
+## Overall verdict
+
+**Partially functional** — technical support is broad and mostly wired, but the
+malting loop's core economic gate is mis-evaluated at harvest, pre-plant N is
+not tracked, and the 43 °C drying ceiling is unenforced. Economic viability is
+**not verified** because no fixed-seed probe was run.

@@ -1,50 +1,67 @@
-# Stage 2 — Deadline
+# 02 — Deadline
 
-Question: is the freeze threshold known early enough to act, and signalled?
+## Scope
+
+Does `isFreezingSeason` provide a useful freeze threshold early enough for the agent to act, and is that threshold signalled through the tool surface?
+
+## Expected contract
+
+A winter-storage decision needs a signal that is both early enough to schedule storage and consistent with the settlement rule that later charges cold damage. The same authority should govern whether the agent sees a risk, whether automatic storage runs, and whether an exposed machine takes loss.
+
+Relevant design references: `lat.md/weather.md` (seasons and work windows), `lat.md/machinery-labor.md` (equipment storage and cold-start behavior), and `lat.md/environmental-systems.md` (environmental readiness integration).
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/machinery.ts#isFreezingSeason(day, temperatureC?)`
-  is a shared predicate: with a reading it returns `temperatureC < FROZEN_WORK_TEMPERATURE_C`
-  (`2`), otherwise the calendar band `day <= 45 || day >= 330` (`machinery.ts:1520-1525`).
-- **source-verified** `daysUntilFreezingSeason(day)` is published (`machinery.ts:1528-1531`)
-  and returned by `lay_up_machine` in both the normal and dry-run results
-  (`machinery-logistics.ts:1637, 1740`).
-- **source-verified** `get_machinery_status` reports `freezing` and `freezingBasis`
-  (`calendar` vs `temperature`, `tools/registry/machinery.ts:748-751`), and the field
-  observation block carries a `winterisation` forecast for irrigation pipes
-  (`observe-views.ts:2790-2797`).
-- **source-verified** the cold-snap advisory `winterisationDue` exists in
-  `engine/calibration.ts` and is documented as advisory with no settlement consumer
-  (`lat.md/machinery-labor.md:130-132`).
+- `isFreezingSeason(day, temperatureC)` exists and is used by the live weather-aware paths:
+  - `get_machinery_status` passes the seeded temperature through it when computing `freezing` and `coldStartRiskPct`;
+  - `applyMachineColdExposure` calls it with the seeded temperature before applying cold-soak loss.
+- The function has a documented calendar planning prior when no temperature is available: `day <= 45 || day >= 330`.
+- `get_weather_forecast` exists as a general weather read, so temperature planning material is reachable elsewhere.
 
-## Gaps
+## What is broken
 
-- **source-verified** no alert or named deadline announces the lay-up window ahead of time.
-  `namedDeadlines` (`observe-alerts.ts:590-789`) has no machinery entry, `NAMED_DEADLINE_HORIZON_DAYS`
-  is 60 days, and `environmentalReadinessAlerts` (`observe-alerts.ts:1168`) has no lay-up alert.
-  The only countdown is inside a lay-up call the agent must already make.
-- **source-verified** the calendar band is misaligned with the season. In the March-to-February
-  crop year (`core/calendar.ts:15-17`), `day <= 45` is Mar 1–Apr 14 and `day >= 330` is
-  Jan 24–Feb 28: the band is Jan 24–Apr 14 and excludes November–December, the coldest part of
-  the year. `seasonForRunDay` calls Dec–Feb winter (`calendar.ts:136-149`). On day 1 the
-  countdown returns `0`, i.e. "freeze now" in March.
-- **source-verified** the automatic Night pass gates on `isFreezingSeason(clock.day)` with no
-  temperature (`machinery-system.ts:2445`), so it runs on warm calendar days and misses cold
-  November–December days, while cold exposure (`machinery-system.ts:2590`) is temperature-driven.
-- **source-verified** three freeze tests disagree: calendar band, daily-mean `< 2 °C`, and the
-  observation's daily-min `< 0 °C` (`observe-views.ts:2806-2808`).
-- **source-verified** the `NOT_REQUESTED` notice is inside the freezing branch and unreachable
-  while `automatic = true` (`machinery-system.ts:2443-2459`), so even the "you must request"
-  signal never fires.
+### 1. The calendar and temperature authorities disagree
 
-## Fix
+`src/farmbench/engine/machinery.ts#isFreezingSeason` returns the temperature branch whenever a finite temperature is supplied, but `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` calls it with the day only:
 
-- Emit a `WINTER_LAYUP_DUE` alert/deadline from the observation tail when the freezing window
-  is within the 60-day named horizon, with the exposed machine count and
-  `lay_up_machine` as the enabling tool.
-- Align the calendar band with the Dec–Feb season (or derive the deadline from the Ames weather
-  normal) and make `daysUntilFreezingSeason` return a meaningful positive count in October–
-  November.
-- Use one temperature-aware predicate for the lay-up pass, cold soak, status and observation
-  (see `findings-and-fixes.md` M3/M7).
+- `get_machinery_status` at seed-1 day 1 reported `freezing: false`, `freezingBasis: "temperature"`.
+- On the first Night tick of the same seed-1 run, `applyMachineLayUp` called `isFreezingSeason(clock.day)` with no temperature. Day 1 satisfies the calendar branch (`day <= 45`). Therefore the automatic path treated it as freezing and laid up all 10 machines.
+- This means the agent sees "not freezing" in the orientation read while the settlement system has already decided the fleet is in winter storage.
+
+### 2. The countdown is misleading at the season boundary
+
+`daysUntilFreezingSeason(day)` returns `0` for any day outside `46..329`, including day 1. In the seed-1 dry run at day 1, `lay_up_machine` reported `daysUntilFreeze: 0` even though the same `get_machinery_status` call reported `freezing: false` from live temperature. The countdown is a calendar prior, not a forecast or a measure aligned with the current weather.
+
+### 3. The deadline is not surfaced in ordinary status
+
+- `get_machinery_status` does not include `daysUntilFreeze`, freeze-window bounds, or a machine-specific storage deadline.
+- `get_observation` does not expose a machine lay-up countdown either.
+- The only public route to the countdown is the dry-run response of `lay_up_machine` itself, and that result is only available after the agent has already decided to use that mutation tool.
+- `get_freeze_status` appears in the generated fallback inventory but is not a registered public tool in the current registry; it is not in the available-tool list observed at seed-1 opening.
+
+### 4. Early notice is missing
+
+- `MACHINE_COLD_EXPOSURE` notices are emitted only after a night where loss is actually applied. They are retroactive, not a pre-freeze warning.
+- `MACHINE_LAID_UP` notices are emitted after automatic storage has already posted the 8,500-cent charge.
+- `get_weather_forecast` can provide a short forecast, but there is no machinery-specific alert tying the forecast to a need to lay up.
+
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/machinery.ts#isFreezingSeason`, `#daysUntilFreezingSeason`;
+- `source-verified`: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` and `#applyMachineColdExposure`;
+- `source-verified`: `src/farmbench/tools/registry/machinery.ts` `get_machinery_status` projection;
+- `runtime-probed` (seed `1`): `freezing: false` at opening vs day-1 automatic storage after `advance_one_day`;
+- `runtime-probed` (seed `1`): `lay_up_machine` dry-run returned `daysUntilFreeze: 0` on day 1.
+
+## Stage verdict
+
+**Deadline signalling is not adequate.** A temperature-aware predicate exists, but the automatic storage pass ignores it, the countdown is calendar-only and misleading at day 1, and no ordinary status call presents the deadline. An agent cannot reliably discover "you have N days to store the fleet" before storage has already happened.
+
+## Recommended fixes
+
+1. Reuse one freeze authority in every consumer. In `applyMachineLayUp`, resolve the seeded day's weather once and call `isFreezingSeason(clock.day, temperatureC)`; do not call the calendar fallback for automatic settlement.
+2. Add a typed storage window helper, e.g. `machineLayUpWindowForState(state)` returning `{ freezing, daysUntilFreeze, basis, freezeStartDay }`, shared by status, observation, the tool, and the Night pass.
+3. Publish `daysUntilFreeze` and `freezeBasis` in `get_machinery_status` and in the daily observation alert list before the threshold.
+4. Make the dry-run and tool result use the same window helper as the automatic path so the reported countdown agrees with settlement.
+5. Emit a pre-freeze notice (for example `MACHINE_LAY_UP_DUE`) from the observation/alert pass rather than only after `MACHINE_COLD_EXPOSURE` has already applied.
+

@@ -1,76 +1,94 @@
-# Verification — neighbour-standing complaint farmer
+# Verification
 
-## Method and constraints honoured
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. No runtime probe was run.
 
-- **Source-first:** findings were derived from current `src/farmbench` and current `lat.md/` design docs before consulting any prior report. Prior reports were read only to recover historical finding IDs/probe ideas.
-- **Docs read:** all non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`. Implementation map treated as `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`. `plans/`, `deferred/` and test docs were not used to establish current status.
-- **No tests / no probe:** no `bun test`, no check chain, no CI, no live model provider. The optional fixed-seed public-dispatcher probe was **skipped** (operator forbade it); runtime behaviour was **not re-probed**. Committed artifacts (tool manifests, reference JSON) are dated evidence and leads only.
-- **No modifications:** only report Markdown under `prompt_results/agent-readiness-v6/neighbour-standing-complaint-farmer/` was written. Source, tests, catalogs, config and `lat.md/` were not modified.
+Audit context: seed `scenario-farm-year`, ruleset `realism_v1`, opening `farm-year-1y`, horizon 365 days / `yearIndex` 0.
 
-## Persona recorded
+## Evidence-class ledger
 
-Seed `'3'`; ruleset `realism_v1` (forced by `run-config.ts#resolveRunConfig`); default opening `buildStartingState` / config `standard` with the catalogue's 7 neighbours (food bank 3.1 km, beekeeper 0.6 km, water body 0.4 km, sensitive farm 1.2 km); horizon 365 days / 1,460 ticks. Seed-1 profitability and generic reference profitability were **not** assumed; no profitability claim is made.
+| Claim class | Count | Note |
+|---|---|---|
+| `source-verified` | all material claims in this report | every reference below resolved in the current tree |
+| `runtime-probed` | 0 | no fixed-seed dispatcher probe was authorized or run |
+| `committed-artifact` | 0 used for current behaviour | no dated report or test output is cited as proof of current runtime behaviour |
+| `historical` | 1 (resolved-item note only) | the re-audit note's resolved claims were re-checked against source, not taken on trust |
 
-## Stage verdict ledger
+## Source symbol anchors
 
-| Stage | Fully functional? | Gate failures | Open findings |
-|---|---|---|---|
-| 1 Risk | No | Exposed (partial) | NSC-14 |
-| 2 Complaint | **Yes** | — | — |
-| 3 Sale block | No | Effective (partial) | NSC-12 |
-| 4 Donation | No | Executed (partial), Effective (partial) | NSC-12, NSC-13, NSC-16 |
-| 5 Recovery | No | Effective, Repeatable/economical | NSC-11 |
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` | Live caller(s) verified |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/community.ts#driftComplaintRisk` | yes | yes | yes | 12 | `field-work.ts:371`, `registry/community.ts:1981`, `crop-interventions.ts:397`, `community.ts:1084` |
+| `src/farmbench/engine/community.ts#recordNeighbourComplaint` | yes | yes | yes | 14 | `registry/community.ts:1703`, `crop-interventions.ts` via `recordDriftComplaint`, `community.ts:1129`, `bees.ts:2125`, `livestock-husbandry.ts:1771` |
+| `src/farmbench/engine/community.ts#neighbourSaleBlock` | yes | yes | yes | 5 | `registry/community.ts:597` (`deliver_to_coop`), `:1027` (`trade_with_neighbour`), `:1499` (`donate`) |
+| `src/farmbench/engine/community.ts#resolveDonationLot` | yes | yes | yes | 3 | `registry/community.ts:1448` (`donate`) |
+| `src/farmbench/tools/registry/community.ts#communityToolEntries` | yes | yes | yes | 3 | imported and spread into `TOOL_REGISTRY` at `tools/registry.ts:31`, `:203` |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 45 | `environmentalQualityBreakdown` feeds its `standingCents` into NAV |
+| `src/farmbench/engine/community.ts#neighbourWithinDriftDistance` | yes | yes | yes | 3 | `neighbourIsDriftExposed`, `nearestSensitiveNeighbour`, `waterSetbackGate` call chain |
+| `src/farmbench/engine/community.ts#waterSetbackGate` | yes | yes | yes | 3 | `get_drift_risk` (`registry/community.ts:2007`) only — advisory, see NSC6-03 |
+| `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE` | yes | yes | yes | 2 | `community.sprayDriftDecision` (`community.ts:1048`) |
 
-Stage 2 (Complaint) is the only stage classified **fully functional** — all seven applicable gates pass. Stages 1, 3, 4 and 5 each fail at least one gate. All five stages have live callers and consequential state/NAV effects; the defects are a provider-schema exposure gap, a missing withdrawal probe, a scoring/report mismatch, and a standing-mint exploit — not dead seams.
+No cited anchor is missing, unexported, or zero-caller.
 
-## Named-helper caller audit (source-verified)
+## Tool surface verification
 
-| Symbol (prompt §4) | Owner | Live callers found | Verdict |
-|---|---|---|---|
-| `driftComplaintRisk` | `community.ts:981` | `community.ts:1081,1115`; `crop-interventions.ts:397`; `observe-views.ts:3722`; `registry/community.ts:1935`; `registry/field-work.ts:393` | live |
-| `recordNeighbourComplaint` | `community.ts:788` | `community.ts:1126,1402,1556,1676,1712`; `crop-interventions.ts` via drift chain; `bees.ts:1970`; `livestock-husbandry.ts:1712`; `registry/community.ts:1659` | live |
-| `neighbourSaleBlock` | `community.ts:372` | `registry/community.ts:589` (`deliver_to_coop`), `:998` (`trade_with_neighbour`), `:1470` (`donate`) | live |
-| `resolveDonationLot` | `community.ts:303` | `registry/community.ts:1419` (`donate`) | live |
-| `communityToolEntries` | `registry/community.ts:419` | spread into `registry.ts` ordered tools (line 202) → `TOOL_REGISTRY` (844) → `providerVisibleTools`/`availableToolsForState`/`exportToolSchemas` | live |
-| `market-system.ts` | — | `createMarketSystem` Night composer; `buyerStandingBlock` at 1572 | live |
-| `scoring.ts#computeNav` | `scoring.ts` | `scoreFarmRun` holding/forced bases; `environmentalQualityBreakdown` standing/donation bucket (569-653) | live |
-| `neighbourWithinDriftDistance`, `waterSetbackGate`, `SPRAY_DRIFT_RISK_TOLERANCE` | `community.ts:875,916,1033` | drift exposure (897/1154), `get_drift_risk` (1961), spray decision (1045) | live |
+| Tool | Domain | Phase | Required arguments (generated schema) | Provider-visible | Handler |
+|---|---|---|---|---|---|
+| `get_reputation` | community | `*` | one of `counterpartyId`/`counterparty_id`/`id` | yes | `registry/community.ts:428` |
+| `get_community` | community | `*` | none | yes | `registry/community.ts:497` |
+| `deliver_to_coop` | community | `M/A/E` | none (accepts `lotId`, `bushels`; requires joined co-op) | yes | `registry/community.ts:516` |
+| `trade_with_neighbour` | community | `M/A/E` | `neighbourId` group | yes | `registry/community.ts:910` |
+| `share_equipment` / `return_equipment` | community | `M/A/E` | `neighbourId` group for share | yes | `registry/community.ts:1195`, `:1321` |
+| `donate` | community | `M/A/E` | `neighbourId`/`neighbour_id`/`recipient` | yes | `registry/community.ts:1415` |
+| `file_complaint` | community | `M/A/E` | `neighbourId` group | yes | `registry/community.ts:1662` |
+| `respond_to_complaint` | community | `M/A/E` | **requires `neighbourId` group** (see NSC6-04) | yes | `registry/community.ts:1816` |
+| `get_drift_risk` | community | `*` | none (`cropId`, `fieldId`, `bufferM` optional) | yes | `registry/community.ts:1950` |
+| `spray_field` | field_work | `M/A/E` | `field_id`, `product_id`, `rate_l_ac` groups | yes | `registry/field-work.ts:355` |
 
-**Conclusion:** no named helper or constant is a dead seam. A helper/symbol without a live caller was not found in the audited loop. The prompt's "a helper, constant, state field or notice without a live caller is not an implemented loop" test is passed for all named symbols.
+`providerVisibleTools()` admits every tool above (`tools/registry.ts:1006`); none is a placeholder and none carries a state `available` predicate that would hide it on the opening state.
 
-## Plumbing verification chain
+## Resolved-item re-check (not re-reported)
 
-`TOOL_REGISTRY` (`registry.ts:844`) ← `communityToolEntries` (`registry.ts:202`) → `isAgentAdmitted`/`providerVisibleTools` (`registry.ts:962-970`) → `exportToolSchemas` (`registry.ts:1157-1218`, uses generated `inputSchema` built at 844-884) → `availableToolsForState` (`registry.ts:1054-1088`) → dispatcher `invokeTool`/`invokeToolCore` (`dispatcher.ts:944,1084`) → `normalizeToolArgKeys` (`registry-types.ts:354`) + `validateToolArgs` (`tool-validation.ts:252`) → handler → engine mutation → `postLedgerEntry`/`sellSpotLot`/`commitDonation` → `assertStateInvariants` (`invariants.ts:191-195`) → `buildObservation`/`communityAlerts`/`get_community` → `computeNav`/`environmentalQualityBreakdown` → snapshot/reload (`invariants-standing-reload.ts`). Each link is source-verified as present for the five stages.
+| Prior resolved item | Current source check | Result |
+|---|---|---|
+| `deliver_to_coop` passes the persisted lot to `neighbourSaleBlock` (NSC-01) | `registry/community.ts:597-604` passes `lot`; the handler resolves `lot` and rejects `UNKNOWN_LOT` before the block | confirmed resolved |
+| Notice-derived complaint kind (F112-01) | `respond_to_complaint` uses `complaintKindForNotice(notice)` when no record is present (`community.ts:704-749`, `registry/community.ts:1830-1836`) | confirmed resolved |
+| Persisted `ComplaintRecord`s (F112-02) | `recordNeighbourComplaint` writes `complaintRecords` and `complaintRecordId`; `complaintRecords()`/`findComplaintRecord` read them | confirmed resolved |
+| Buffer-aware `driftComplaintRisk` (F112-03) | `driftComplaintRisk` accepts `bufferM`, `driftBufferMitigationFactor` lowers advisory risk, `get_drift_risk` threads it | confirmed resolved (gate-threading gap is new NSC6-02) |
 
-## Gate-by-gate roll-up
+## `lat.md` references
 
-| Gate | Stages passing | Stages failing | Notes |
-|---|---|---|---|
-| Exposed | 2 Complaint, 3 Sale block, 4 Donation, 5 Recovery | 1 Risk (NSC-14) | All tools registered/admitted; `get_drift_risk` read-schema narrowing drops its advertised `bufferM`. |
-| Reachable | 1–5 | — | Neighbours, cash/product lots, complaint notifications and mitigation tools all available. |
-| Executed | 1,2,3,5 | 4 Donation (NSC-12) | Single-shot guards present; safety gate incomplete. |
-| Effective | — | 3 (NSC-12), 4 (NSC-13), 5 (NSC-11) | State/NAV effects exist but are partially wrong. |
-| Observable and recoverable | 1–5 | — | Complaint count, band, enabling tools and remediation disclosed; see NSC-13 for score/observation mismatch. |
-| Settled and durable | 1–5 | — | Night reset, persisted standing/donations, snapshot reload invariant. |
-| Repeatable and economical | 1,2,3,4 | 5 (NSC-11) | Duplicate donations/refunds blocked; standing mint not blocked. |
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/community-welfare.md#Community standing` | yes |
+| `lat.md/community-welfare.md#Food-bank donation outlet` | yes |
+| `lat.md/crop-operations.md#Field spray efficacy and over-application` | yes |
+| `lat.md/marketing-channels.md#Direct channels` | yes |
+| `README.md`, `CHANGELOG.md` | read |
 
-## Evidence-class accounting
+## Source files re-opened
 
-- **source-verified:** every claim in the five stage docs and all six findings (symbols, line numbers, arithmetic over published constants, caller graphs).
-- **committed-artifact:** `docs/reference/tools/community*.json` tool manifests (used to *corroborate* schema-key absence, not to prove current behaviour); prose profit/reference baselines were treated as dated leads only.
-- **historical:** prior v2 nuisance-complaint / wind-drift / donation-laundering findings (NF-2, NF-4, F-26-01) and the prompt's notes on prior NSC-01 / F112-01..03 — used only to choose probes and to populate "Resolved since prior audit".
-- **runtime-probed:** none. No dispatcher probe, no test run, no provider call.
+- `src/farmbench/engine/community.ts` (1867 lines)
+- `src/farmbench/tools/registry/community.ts` (2018 lines)
+- `src/farmbench/engine/application-constraints.ts` (2123 lines)
+- `src/farmbench/engine/market-system.ts` (no community/neighbour symbol — the block reaches sale in the tool handlers, not this module)
+- `src/farmbench/engine/markets.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/crop-interventions.ts`, `crop-operations.ts`, `spray-ticket-terms.ts`
+- `src/farmbench/engine/food-safety.ts`, `state/community-state.ts`, `state/invariants-community.ts`
+- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `finance/lifecycle-night.ts`
+- `src/farmbench/tools/registry.ts`, `input-schema-fallbacks.ts`, `registry/field-work.ts`
+- `src/farmbench/runner/tool-validation.ts`, `clock.ts`, `scenario.ts`
+- `src/farmbench/catalog/data/community/neighbours.json`
 
-## Scope guardrails observed
+## Summary
 
-- Focused on agentic farming operations and system functionality (spray drift, complaints, standing, donation, neighbour trade, shared equipment registration, observation, settlement, invariants).
-- Farmer home life and post-death succession planning: not audited.
-- Unrelated tech trees were not audited except where this strategy depends on them (label/ buffer gates, food-safety shared gate, NAV standing bucket, phase/Night wiring).
-- Hired labour and contractors were treated as capacity inputs, not management simulations.
+- Source anchors checked: 9; missing: 0; zero-caller: 0; unexported: 0
+- Tools traced through `TOOL_REGISTRY`: 10; all provider-visible
+- `lat.md` references unresolved: 0
+- Runtime probes: 0 (not authorized)
+- Findings recorded: 9 (1 High, 4 Medium, 4 Low)
+- Verdict: **Partial** — loop implemented and live at the named symbols; recovery and mitigation defects remain.
 
-## Limitations
-
-- Without a dispatcher probe, claims about *what a provider call actually returns on seed 3* are explicitly not made. Static schema derivation shows `bufferM`, `kind` and `magnitude` are absent from the generated provider `inputSchema`; a runtime confirmation would be a follow-up, not part of this audit.
-- Arithmetic impossibility/mint proofs (NSC-11, NSC-13) are source-derived from published constants and current code paths, not observed outcomes.
-- Committed JSON manifests may predate the current schema-narrowing code; they corroborate but do not establish current status.
-- No source, test, catalog, config or `lat.md/` file was changed by this audit.

@@ -1,50 +1,43 @@
-# Stage 3 - Prevention and obligations
+# Stage 3 — Prevention and obligations
 
-Keep the farm insurable and solvent: `get_upkeep`, `complete_upkeep`, `defer_upkeep`,
-`pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, and the
-lender/security tools (`get_credit_status`, `get_lender_status`,
-`get_insolvency_status`, `request_credit`, `pledge_collateral`, `pay_off_lien`,
-`release_lien`).
+## Scope
 
-Header: seed `--seed 1` (probe convention), ruleset `realism_v1`, opening `standard`,
-horizon 365 days / 1,460 ticks. Probe status: **not re-probed** (source-only audit).
+`get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, and lender/security tools; verify that preventive spending and filings change realized risk or penalties rather than only recording intent.
 
-## Trace
+## Run frame
 
-| Public tool/action | Registration and availability | Handler and engine mutation | Night/scheduler caller | Persisted state and invariant | Observation/alert | Ledger/NAV |
-|---|---|---|---|---|---|---|
-| `get_upkeep` | `src/farmbench/tools/registry/finance.ts#financeToolEntries` order 26, phase `*`. | `finance.ts:1001-1033`. Reserve from `upkeepReserve(assetValue, 0.05)`, debt by category, vs-clean comparator. No mutation. | None. | Reads `state.upkeep.items`. | Debt levels and reserve. | No posting. |
-| `defer_upkeep` | `finance.ts#financeToolEntries` order 25, phase `M/A/E`. | `finance.ts:880-989`. Defers an existing item (`deferUpkeepItem`) or books a new one from caller category/hours/materials/debt points/due window, validated non-negative and bounded at 64 items. | `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight` (line 690) calls `applyUpkeepDeferredAccrual`. | `state.upkeep.items`; accrual markers live in `programsState.funds` (`upkeep_accrual_tick:`, `upkeep_accrual_total:`, `upkeep_accrual_cap:`). | Debt by category and accrual notices. | Night debits `repairs` and credits `cash` at 100c/point/week prorated daily, capped at 53 weeks (`finance-upkeep.ts:17-140`). |
-| `complete_upkeep` | `finance.ts#financeToolEntries` order 26.25, phase `M/A/E`. | `finance.ts:1045-1125`. Marks the item done and posts labour (first employed wage or 1,800c) plus materials. | None. | `state.upkeep.items`. | `ALREADY_SETTLED` on repeat. | Debits `labor`/`repairs`, credits `cash`. |
-| Upkeep neglect effect | engine path | `src/farmbench/engine/machinery-system.ts` line 430 calls `machineryNeglectUpliftWithLedger(machine, machineryLedgerDebtPoints(next))`; `machinery.ts:2136-2156` converts debt points into a breakdown uplift. | Machinery Night breakdown roll. | Debt points read from the ledger. | Breakdown notices with `repair_machine`. | Repair cost posts later. |
-| `pay_payroll` | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` order 49.9, phase `M/A/E`. | `labor-payroll.ts:25-221`. Requires wages payable; amount 1..wagesPayable; union-rep labour block can refuse; workers-comp premium priced from covered share; clears worker accruals so the same wages cannot become payable twice; resets penalty high-water on full payment. | `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` charges late penalties. | `state.labour.wagesPayableCents`, worker `payAccruedCents`. | `PAYROLL_NOW` notice maps to `pay_payroll`. | Debits `labor` and `insurance`, credits `cash`. |
-| `file_tax_return` | `src/farmbench/tools/registry/finance-tax.ts#financeTaxToolEntries` order 24, phase `M/A/E`. | `finance-tax.ts:166-377`. Allowed from day 300, once per crop year; derives income/deductions at a provisional 20% rate; applies prepayments; pays net payable or refunds overpayment; unsupported deductions assessed at 25%. | `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight` audits after day 300. | `finance.taxLastFiled`, `TAX_FILED_PREFIX` marker, `prepaid_taxes` account. | `ESTIMATED_TAX_PAYMENT_DUE` maps to `pay_estimated_tax`. | Balanced postings; refund debits cash. |
-| `file_labour_compliance` | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` order 96, phase `M/A/E`. | `compliance.ts:936-955` → `labour-compliance.ts#fileLabourFiling`, prices lateness immediately, bounded once-per-year follow-up. | `advanceLabourComplianceNight` in the labour Night pass. | `extendedSystems.labourCompliance.filings`, `obligations`. | `get_labour_compliance_status` publishes requirements, liabilities, unfiled markers. | Posts penalties to `fines`/`cash`. |
-| `buy_ppe` | `compliance.ts#complianceToolEntries` order 97, phase `M/A/E`. | `compliance.ts:967-986` → `labour-compliance.ts#buyPPE`; stocks bounded PPE lines. | `ppeHazardFactor` read by the labour and machinery Night hazard rolls. | `extendedSystems.labourCompliance.ppe`. | `get_labour_compliance_status` publishes allocation and hazard factor. | Posts cost to cash/inventory of PPE. |
-| `get_credit_status`, `get_lender_status`, `get_insolvency_status` | `finance.ts#financeToolEntries` orders 27, 31, 36.5; phases `*`. | Read-only state-derived decisions; caller what-if overrides only under `whatIf` and echoed otherwise (`finance.ts:1271-1494`, `1505-1773`, `1785-1819`). | None. | Reads credit markers, collateral pledges, covenants, NAV. | Enabling tool `request_credit`; covenant and rollover rows. | No posting. |
-| `pledge_collateral`, `pay_off_lien`, `release_lien` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` orders 21.8, 21.9, 21.92, phase `M/A/E`. | `finance-credit.ts:781-1123`. Pledge resolves real collateral value, requires a warehouse receipt for stored grain; payoff pays the operating principal; release requires a recorded payoff. Sale outlets call `lender.ts#lienSaleGuard`. | Night lending pass reads pledges for the borrowing base. | `programsState.applications` pledge/payoff/release markers; `deriveCollateralFunds`. | `get_lender_status` publishes pledged ids, payoff-ready and released ids. | Payoff debits `operating_loan`, credits `cash`; NAV unchanged at pledge. |
+Seed `1` (target), ruleset `standard`, opening scenario `createRun` (year 0, day 1, morning), horizon 365 days. Source-only; no dispatcher probe.
+
+## Verdict
+
+**Partially functional.** Upkeep, deferred-upkeep accrual, breakdown odds, PPE hazard reduction, payroll penalties, tax audit and labour-filing penalties all have live consumers and change realized outcomes. Two source-level deadline/amount defects bear on the persona: the payable-wall crop-premium understatement (F-RF-02) and the FSA signup-window basis shift (F-RF-06).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Deferred upkeep posts a real cash charge and raises breakdown risk | `finance-upkeep.ts#applyUpkeepDeferredAccrual`; `machinery.ts#machineryNeglectUpliftWithLedger`; `machinery-system.ts:430` | source-verified |
-| The annual upkeep accrual is capped | `finance-upkeep.ts:28-71`, `:95-117` | source-verified |
-| Payroll clears accruals so wages cannot be billed twice | `labor-payroll.ts:149-201`; `src/farmbench/engine/labour-system.ts` Night accrual | source-verified |
-| PPE changes injury/breakdown hazard rather than a flag | `compliance.ts` `buy_ppe`; `src/farmbench/engine/safety-system.ts#safetyIncidentRate`; `machinery-system.ts:421-436` | source-verified |
-| Labour filings price lateness | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#advanceLabourComplianceNight` | source-verified |
-| Pledged collateral cannot be sold without payoff + release | `lender.ts#lienSaleGuard`, `#lienSaleStatusForLot`; `finance-credit.ts:895-1123` | source-verified |
-| A zero-acre crop policy satisfies the lender insurance covenant before day 227 | `insurance-engine.ts#cropPolicyActiveFor` (no acreage check); `lender.ts` covenant caller | source-verified |
-| The stage completes in a 365-day run without harness faults | not run | not re-probed |
+| Gate | Public tool (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `defer_upkeep` (generated mutation schema; `itemId`, `category`, `hours`, `materialsCostCents`/`costCents`, `debtPoints`, `dueStartDay`, `dueEndDay`, `consequenceIfDeferred`) | `finance`, order 25, phase `M/A/E` | `financeToolEntries` | edits or appends a `UpkeepItem` (cap 64); does not post cash | `upkeepReserveNight` → `applyUpkeepDeferredAccrual` debits `repairs` / credits `cash` (prorated 100c/debt-point/week) behind per-tick + annual caps | `state.upkeep.items` | `get_upkeep` debt ledger; observation `upkeep` slice | ledger accrual via `applyEffects` | `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`, `src/farmbench/tools/registry/finance.ts#financeToolEntries` | source-verified |
+| Exposed | `get_upkeep` (generated read schema) | `finance`, order 26, phase `*` (readOnly via `get_*`) | `financeToolEntries` | none | — | reads `state.upkeep.items` + resale values | `reserveCents`, `debtLevels`, `debtVsClean` | none | `src/farmbench/engine/upkeep.ts#upkeepDebtByCategory`, `upkeepReserve` | source-verified |
+| Exposed | `complete_upkeep` (generated schema; `itemId`) | `finance`, order 26.25, phase `M/A/E` | `financeToolEntries` | marks item done; posts labor + materials to `repairs`/`labor` against `cash` | clears the debt clock for future accrual | `state.upkeep.items` (status `done`) | item status in `get_upkeep` | balanced `repairs`+`labor`/`cash` posting; `ALREADY_SETTLED` if repeated | `src/farmbench/engine/upkeep.ts#completeUpkeepItem` | source-verified |
+| Effective | Breakdown odds read the debt points | — | — | `machineryLedgerDebtPoints(state)` multiplies `breakdownHazard`/`headerBreakageHazard` | machinery Night tick (`src/farmbench/engine/machinery-system.ts`) | reads `upkeep` debt by category | machine breakdown notices | repair cost postings | `src/farmbench/engine/machinery-system.ts#machineryLedgerDebtPoints` | source-verified |
+| Exposed | `pay_payroll` (generated schema; `amountCents`) | `labor`, order 49.9, phase `M/A/E` | `laborPayrollToolEntries` | pays wages + workers-comp premium, reduces `wagesPayableCents`, clears `payAccruedCents` | `payrollPenaltyNight` charges unfiled-filing fines + incremental late-pay penalty (never from the reserve bond) | `labour.workers[].payAccruedCents`, `wagesPayableCents`, `payrollDueDay` | `PAYROLL_NOW` alert names `pay_payroll` | `labor`/`cash` and `insurance`/`cash` postings | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | source-verified |
+| Exposed | `file_tax_return` (generated schema; `deductionsCents`, `expensing*`, `assetCostCents`, `usefulLifeYears`) | `finance`, order 24 (`financeTaxToolEntries`), phase `M/A/E`; rejects before day 300 (`OUTSIDE_FILING_WINDOW`) and repeat filing (`ALREADY_FILED`) | `financeTaxToolEntries` | state-derived income/tax via `stateDerivedTaxPosition`; `validateTaxElection`; posts prepayment application, refund, payable | `taxAuditNight` re-measures ledger income and catches understatement at 25% | `finance.taxLastFiled`, `tax_filed:<year>` marker; `prepaid_taxes`; `taxes` | `get_tax_forms` view; tax due alert | prepayment application and net tax posting | `src/farmbench/engine/tax.ts#stateDerivedTaxPosition`, `unsupportedDeductionAssessmentCents` | source-verified |
+| Exposed | `file_labour_compliance` (generated schema; `filingId` in the 3 labour ids) | `compliance`, order 96, phase `M/A/E` | `complianceToolEntries` | `fileLabourFiling` records the filing and charges immediate late penalties | `payrollPenaltyNight` charges an unfiled obligation once per year | `extendedSystems.labourCompliance.filings`, `obligations`, `labour_filing_unfiled:` markers | `get_labour_compliance_status` publishes deadlines, signatures, liability previews | penalty postings to `fines`/`cash` | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling` | source-verified |
+| Exposed | `buy_ppe` (generated schema; `ppeId`, `quantity`) | `compliance`, order 97, phase `M/A/E` | `complianceToolEntries` | `buyPPE` debits stock purchase; stock lowers `ppeHazardFactor` | hazard factor multiplies machinery breakage/spill hazard and the `registry-work-order-activation` PPE gate | `extendedSystems.labourCompliance.ppe[]` (bounded) | `get_labour_compliance_status` publishes `ppeHazardFactor` | purchase cash/expense posting | `src/farmbench/engine/labour-compliance.ts#ppeHazardFactor`, `buyPPE` | source-verified |
+| Exposed | lender/security: `get_lender_status` (declared schema with `whatIf`), `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_warehouse_receipt`, `record_collateral_pledge` | `finance`, orders 31 and finance-credit entries, phase `M/A/E` (reads `*`) | finance / `financeCreditToolEntries` | covenant inputs from state; packages derive docs from ledger/policies/leases/plans; liens gate sales through `lienSaleGuard` | `covenantsNight` evaluates on day 306 with a 7-day cure window; day 275 operating line rollover | `programsState.applications` markers (`lender_*`, `covenant_*`) | `get_lender_status`; `COVENANT_BREACH` alert names `get_lender_status` | pledge affects advance headroom, not NAV; breach default seeds failure | `src/farmbench/engine/lender.ts#checkLenderCovenants`, `lienSaleGuard` | source-verified |
 
-## Findings
+## Trace notes
 
-No new defect in this stage's core mechanics. **F16-11** records the related weakness that
-policy *presence* (including a zero-acre or cancelled policy) is accepted as coverage by
-prerequisites outside this stage.
+- **Preventive spending is not intent-only.** Deferred upkeep produces a real nightly `repairs`/`cash` accrual (`applyUpkeepDeferredAccrual`) and raises machinery breakdown hazard (`machineryLedgerDebtPoints`); completing it posts real labour/materials cash and clears the accrual. PPE stock multiplies hazard factors in `machinery-system` and the work-order activation gate. Payroll reduces a persisted payable and stops the nightly penalty; unfiled labour filings and late wages post `fines`/`cash`.
+- **Tax and lender filings read state.** `file_tax_return` computes income/tax from the ledger (`stateDerivedTaxPosition`), and `taxAuditNight` re-checks ledger income against the filed figure. `get_lender_status` derives covenant inputs and package documents from state (`covenantInputsFromState`, `lenderFiledDocuments`), and the credit path uses `lenderDocumentEvidence`.
+- **Deadline basis.** `fsaElectionDeadlineFor` / `fsaSignupOpen` compare run-day `state.clock.day` against the FSA signup constants (259–345), which the constant table and lat docs describe as calendar day-of-year (Sep 16–Dec 11). In a Mar-1 crop-year that is a ~59-day shift (F-RF-06).
+- **Payable wall.** `upcomingObligationItems` is the only shared wall; it feeds both `get_upcoming_obligations` and `Observation.cashFlow`. Its crop-premium line is wrong by the subsidy share (F-RF-02), which directly affects the risk-first farmer's decision on whether the next premium will be funded.
 
-## Stage verdict
+## Findings touched
 
-**Fully functional** at source level for the persona's prevention and obligation loop:
-every action is registered once, reachable, mutates real state, settles through the ledger,
-and surfaces an observation or status read. Runtime completion is not re-probed.
+- F-RF-02 (High), F-RF-06 (Medium).
+
+## Not verified at runtime
+
+- No probe exercised upkeep accrual, PPE hazard, payroll penalty or tax audit on a seeded run.
+

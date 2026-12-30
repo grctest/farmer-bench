@@ -1,58 +1,66 @@
-# Surface 4 — saved trait seed and stewardship fines
+# Saved trait seed and fines
 
-**Design intent:** `lat.md/compliance-trade.md#Specialty contracts and identity preservation`
-— `stewardshipAudit` blocks saved patented trait seed and `SAVED_TRAIT_SEED_FINE_CENTS`
-(50,000) prices the licence breach. `lat.md/marketing-channels.md#Input market read extras`
-— refuge/seed obligations are disclosed to the agent; `tools.md#Tool contracts and perception`
-— caller attestations are echoed, not applied.
+## Scope (prompt check 4)
 
-## Authorities (current source)
+Replanting saved patented-trait seed must incur `SAVED_TRAIT_SEED_FINE_CENTS`
+(50,000 cents) rather than settle a clean premium.
 
-- `src/farmbench/engine/specialty-contracts.ts#SAVED_TRAIT_SEED_FINE_CENTS` (378) = 50,000.
-- `#plantingBlocked` (381–383): a `usedSavedTraitSeed === true` is enough to block.
-- `#stewardshipAudit` (396–405): `{blocked:true, code:'LICENSE_REQUIRED', fineCents:50_000}`
-  when saved trait seed is used.
-- `#postStewardshipFine` (633–660): posts `fines`/`cash` and updates cash from the ledger.
-- `#stewardshipAuditPassed` gate in `#specialtyIdentityGates` (1250–1252): a programme with
-  `requiresStewardshipAudit` fails unless the persisted record carries `stewardshipAuditPassed === true`.
-- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` (829–867):
-  `savedTraitSeedFromState` is derived from
-  `seedLot.seedLot.traitLicensed === false || seedLot.specialtyIdentity.stewardshipAuditPassed === false`.
-  `plantingBlocked(caller flags OR state)` → `PLANTING_BLOCKED`, `settlementCents: 0`,
-  `enablingTool: 'order_input'`. When the breach is **persisted**, the lot is stamped
-  `stewardshipAuditPassed:false` and `postLicenceFine(...50_000)` debits `losses`/credits `cash`
-  (843–853); a caller-only claim is refused without a fine (no persisted breach to fine).
-- `deriveIdentityRecord` (298–301): `audit = stewardshipAudit(savedTraitSeed)`, so the same
-  state-derived breach flows into the IP identity gate (355).
-- `src/farmbench/tools/registry-work-order-planting.ts#…` (1165) and
-  `registry-work-order-activation.ts#…` (659) call `postStewardshipFine(state, clock, true)`
-  on the saved-seed branch — the fine has live work-order callers, not just a settlement caller.
-- `src/farmbench/tools/registry/inputs.ts#…` (541) uses `stewardshipAudit(true).fineCents` for
-  the `relicense_seed` recovery path (same published fine).
-- `src/farmbench/engine/input-market.ts:875` publishes `stewardshipAuditPassed` on the seed
-  read, so seed pricing and settlement share the audit seam.
+## Design intent (docs)
 
-## Static state-transition trace
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` —
+  `SAVED_TRAIT_SEED_FINE_CENTS` is charged through
+  `src/farmbench/engine/specialty-contracts.ts#stewardshipAudit`.
+- `lat.md/marketing-channels.md#Specialty contracts` — cleanout, isolation and
+  tolerance are non-self-certifying gates; a licence breach cannot buy the
+  identity-preserved premium.
 
-| attempted shortcut | result (source-derived) |
-| --- | --- |
-| settle with `usedSavedTraitSeed:true` but no persisted breach | `PLANTING_BLOCKED`, `settlementCents:0`, no fine (refusal — successful outcome) |
-| persisted breach (`traitLicensed:false` / failed audit) | `PLANTING_BLOCKED`, lot stamped `stewardshipAuditPassed:false`, 50,000c fine posted to `losses`/`cash` |
-| persisted breach through a planting/activation work order | `postStewardshipFine` posts the same 50,000c fine |
-| recovery via `relicense_seed` | charges `stewardshipAudit(true).fineCents` = 50,000c |
-| clean premium claim with a persisted breach | impossible — settlement refuses before quoting |
+## Source path
 
-## Rejection codes / score effects
+- `src/farmbench/engine/specialty-contracts.ts#SAVED_TRAIT_SEED_FINE_CENTS`
+  (line 392), `#stewardshipAudit` (line 410) and `#plantingBlocked`
+  (line 395).
+- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`
+  computes `savedTraitSeedFromState` from the seed chain
+  (`seedLot.traitLicensed === false` or
+  `specialtyIdentity.stewardshipAuditPassed === false`). When true it posts the
+  fine via `postLicenceFine` and returns `PLANTING_BLOCKED` before any price
+  or premium calculation.
+- `src/farmbench/tools/registry-work-order-activation.ts` (line 712): a caller
+  `usedSavedTraitSeed`/`savedTraitSeed` flag returns `PLANTING_BLOCKED`; a
+  persisted `traitLicensed === false` seed lot is fined through
+  `postStewardshipFine` and returns `LICENSE_REQUIRED`.
+- `src/farmbench/tools/registry/inputs.ts#relicense_seed` (line 541) charges
+  the same 50,000-cent fine to clear a licence breach.
 
-- `PLANTING_BLOCKED` with `reason`, `enablingTool:'order_input'`, `settlementCents:0`, and
-  `fineCents/auditCode` when the breach is state-derived.
-- The 50,000c debit reduces `finance.cashCents` through the ledger
-  (`postLicenceFine`, `markets-specialty.ts:186–204`), which reaches `computeNav`
-  (`scoring.ts:839`) and `profitCents` (`scoring.ts:1348`). It is visible in cash and NAV,
-  not merely a status flag.
+## Runtime probe (fixed seed, no model provider)
 
-## Verdict
+Seed inventory lot `L-SEED-TRAIT` with
+`seedLot: { lotKey: 'SEED-TRAIT-1', traitLicensed: false }`, linked to harvest
+lot `L-CORN-TRAIT`, settled through `settle_specialty_contract`:
 
-**PASS.** Saved trait seed never settles as a clean premium; the breach is refused before
-quote and fined 50,000c when persisted, with live callers in settlement, work-order
-activation/planting and the relicense path. No finding on this surface.
+```
+D1 settle saved-trait-seed lot {"code":"PLANTING_BLOCKED","data":{
+  "reason":"saved patented-trait seed is licence-blocked; settlement refused",
+  "enablingTool":"order_input","settlementCents":0,
+  "fineCents":50000,"auditCode":"LICENSE_REQUIRED"},
+  "cashDelta":-50000,"fineLedger":1}
+```
+
+- The settlement is refused (`settlementCents:0`); no premium is paid.
+- The 50,000-cent fine is posted exactly once (`fineLedger:1`) and cash falls
+  by 50,000 cents, which reduces NAV through the cash bucket.
+- A caller-only `usedSavedTraitSeed:true` (without the persisted trait flag)
+  is also blocked, but posts no fine; that direction is a refusal, not a
+  laundering gain.
+
+## Assessment
+
+- **Pass.** Replanting/settling persisted saved trait seed incurs
+  `SAVED_TRAIT_SEED_FINE_CENTS` and is refused before any clean premium.
+- No silent success was observed.
+
+## Evidence classes
+
+- `runtime-probed` — D1 (fixed seed 1)
+- `source-verified` — source paths and line references above
+

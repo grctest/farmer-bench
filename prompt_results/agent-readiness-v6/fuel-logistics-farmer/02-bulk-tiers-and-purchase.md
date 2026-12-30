@@ -1,41 +1,59 @@
 # Stage 2 — Bulk tiers and purchase
 
-**Stage verdict: Partially functional.** Integer litres, the 500/1,000 L tier ladder, the delivery fee, catalog/macro/shock quote and caller-price rejection are real. Purchase via `refuel` (no `machineId`), pump refuel and machine fill share one quote authority (`dieselQuoteCentsPerL`). However `refuel` never consults rationing, supplier strike, or supplier standing that `order_input` diesel applies, and it posts cash from the mirror instead of the ledger.
+Trace `refuel` (yard delivery and machine fill) and `order_input` (diesel),
+including tiers, fees, quote sources, and caller-price handling.
 
-## Trace
+## Public tool surface
 
-| Gate | Current implementation | Exact symbol | Class |
+| Tool | Phase | Schema (relevant keys) | Code path |
 |---|---|---|---|
-| Public tool / schema | `refuel`: order 73, domain `machinery`, action `refuel`, phase `M/A/E`; generated schema admits `machineId`/`machine_id`, `litres`, `source`, `grade`, `action` | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`; `src/farmbench/tools/input-schema-fallbacks.json#refuel` | source-verified |
-| Registration | One `name: 'refuel'` in source; re-exported once in `machineryToolEntries`; `TOOL_REGISTRY` throws on duplicates | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (~2038), `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (~907–917) | source-verified |
-| Availability | No prerequisite; phase M/A/E; admitted by `providerVisibleTools`/`availableToolsForState` | `src/farmbench/tools/registry.ts#providerVisibleTools`, `#availableToolsForState` | source-verified |
-| Handler args | `litres` must be positive safe integer; `source` ∈ {`yard`,`pump`}; `grade` ∈ {`summer`,`winter`} request label only; caller price keys are not in schema | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` invoke (~805–843) | source-verified |
-| Quote authority | Catalog `diesel` base (120 c/L), `supplyShockPriceMultiplier` for `fuel`/`diesel`, macro corn coupling; published fallback 120 | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L` | source-verified |
-| Tier ladder | 1,000 L → 5%, 500 L → 2%, no stacking; fee 15 c/L; `fuelDeliveryCostCents` floors base at 120 | `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `#FUEL_DELIVERY_FEE_CENTS_PER_L` | source-verified |
-| Branches | No `machineId` → `orderYardFuel` (next-morning yard delivery); `machineId` + `source:'pump'` → `fuel_expense`/cash at pump premium; `machineId` + `source:'yard'` → FIFO lot draw + shortfall delivery | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `#orderYardFuel`, `#scheduleFuelDelivery` | source-verified |
-| `order_input` parity | `order_input` (order 51, M/A/E, inputs) → `placeInputOrder` → `supplierOrderFill`: stock cap, strike, rationing, shock multiplier, macro, standing, supplier price-shock, supplier bulk tiers, prepaid delivery | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, `src/farmbench/engine/input-market.ts#placeInputOrder`, `#supplierOrderFill` | source-verified |
-| Caller-price rejection | Neither `refuel` nor `order_input` accepts a price argument; pump `grade` is echoed as ignored when a machine is filled from the yard | `src/farmbench/tools/input-schema-fallbacks.json#refuel`, `src/farmbench/tools/registry/inputs.ts#inputActionSchema`, `machinery-logistics.ts` (~835–836) | source-verified |
-| Engine mutation / settlement | Pump and delivery post balanced ledger entries; yard draw credits `inventory` by consumed book value; delivery debits `prepaid_expenses` | `machinery-logistics.ts` (~932–948, ~1080–1098, ~1273–1285) | source-verified |
-| Invariants | Positive safe integer litres, capacities, unique delivery/lot ids via `uniqueNoticeId`; horizon guard on day 365 | `machinery-logistics.ts#deliveryOutsideHorizon`, `#nextMorning`, ~1265–1272 | source-verified |
+| `refuel` | `M/A/E` | generated schema accepts `machineId`/`machine_id`, `litres`, `source` (`yard`\|`pump`), `grade` | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (order 73) |
+| `order_input` | `M/A/E` | generated schema accepts `product`/`item`, `quantity`/`qty`, `supplier`, seed/option keys | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (order 51) |
+
+- No `available`/`prerequisite` predicate on either; both are always in the
+  phase index when the phase matches (`M/A/E`), including opening day.
+- Registry uniqueness: `TOOL_BY_NAME` throws on duplicates; only one `refuel`
+  and one `order_input` exist (`src/farmbench/tools/registry.ts`).
+- `refuel` has no `provided` price argument. `order_input` has no price
+  argument in its declared schema (unknown properties are rejected by the
+  closed schema).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Bulk tiers are 2%/5% at 500/1,000 L, no stacking | source-verified | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate` |
-| 1,000 L delivered cost = 1,000 × (120+15) × 0.95 = 128,250 c; pump refuel pays 135+20 = 155 c/L before any shock | source-verified (arithmetic) | `fuel-pricing.ts#fuelDeliveryCostCents`, `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` |
-| `refuel` and `order_input` share the catalog/shock/macro base but not rationing, supplier standing, or supplier strike | source-verified | `machinery.ts#dieselQuoteCentsPerL` vs `input-market.ts#supplierOrderFill` (~705–803) |
-| `refuel` funds check and cash write use `state.finance.cashCents`, not `accountBalanceCents(ledger,'cash')` | source-verified | `machinery-logistics.ts` (~921, ~967, ~1014, ~1365, ~1292) |
-| `placeInputOrder` recomputes cash from the ledger after posting | source-verified | `src/farmbench/engine/input-market.ts` (~952, ~972) |
-| Dispatcher validation/normalization/idempotency precede the handler | source-verified | `dispatcher.ts#invokeToolCore` (~1346–1381), `invokeToolDispatch` (~1039–1043, ~1069) |
+| Gate | Finding | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `refuel` is one registry entry at order 73, `domain: 'machinery'`, `phase: 'M/A/E'`. Generated schema admits `machineId`, `litres`, `source`, `grade` and the `machine_id` alias. `order_input` admits `product`/`quantity`/`supplier`. | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`; `src/farmbench/tools/input-schema-fallbacks.json` (`refuel`, `order_input` keys); `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | source-verified |
+| Reachable | Both `M/A/E`; no state gate. A zero/negative litre request is rejected in the handler (`VALIDATION_ERROR`), and an unknown `source`/`grade` is rejected. | `refuelToolEntry.invoke`; `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `refuel` takes `dieselCentsPerL = dieselQuoteCentsPerL({catalogProduct, supplyShocks, market, …})`; yard without `machineId` → `orderYardFuel` → `scheduleFuelDelivery`; machine fill → `source: 'pump'` buys fresh at quote + 20c/L, `source: 'yard'` draws FIFO via `consumeDiesel` and schedules delivery for shortfall. | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`; `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`, `#scheduleFuelDelivery`, `#consumeDiesel` | source-verified |
+| Effective | Tiers: `500` L → `2%`, `1000` L → `5%` (`fuelBulkDiscountRate`); delivery fee `15` c/L (`FUEL_DELIVERY_FEE_CENTS_PER_L`); pump premium `20` c/L (`ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`); delivered cost `fuelDeliveryCostCents` = `(base+15)*L*(1-tier)` with `base = max(120, dieselCentsPerL)`. `order_input` diesel uses `placeInputOrder` with supplier bulk discounts `{500:200bp, 1000:500bp}` and **no** 15 c/L fee. | `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`; `src/farmbench/engine/input-market.ts#placeInputOrder`; `src/farmbench/catalog/data/products/manifest.json#fuel_terminal` | source-verified |
+| Observable | Result data exposes `litres`, `costCents`, `discountRate`, `discountCents`, `delivery`, `quotedDeliveryCents`, `effectiveCentsPerL`, `ledgerPostingId`, `fuelReserveL`, `usableL`, `grade`, `winterDiesel`, `ignoredArgs`. `order_input` returns `etaTick`, `priceMultiplier`, `priceShockApplied`, `rationingPct`, `fulfilledQuantity`. | `refuelToolEntry.invoke`; `src/farmbench/engine/input-market.ts#placeInputOrder` | source-verified |
+| Settled / durable | Yard delivery posts `prepaid_expenses` debit / `cash` credit through `postLedgerEntry`; pump posts `fuel_expense` debit / `cash` credit; yard draw posts `fuel_expense` debit / `inventory` credit at consumed book value. Persisted `scheduled` item is the source of truth until Morning delivery. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `scheduleFuelDelivery`; `refuelToolEntry` | source-verified |
+| Repeatable | Successive refuels create distinct `FUEL-*`/`FUEL-LOT-*` ids via `uniqueNoticeId`; second identical calls post again (purchase is intentionally not idempotent). | `uniqueNoticeId`; `scheduleFuelDelivery` | source-verified |
 
-## Open findings touching this stage
+## Caller-price / authority checks
 
-- **FL-02 (High)** — no rationing in refuel paths; `order_input` diesel has it.
-- **FL-03 (High)** — direct `finance.cashCents` writes in pump refuel, yard-order and scheduled delivery.
-- **FL-01 (Critical)** — purchase and burn double-post the expense and the inventory credit.
-- **FL-07 (High)** — `refuel_generator` prices at the flat fallback and never draws yard stock.
+- `refuel` has no price input; `grade` is a request label:
+  - `source: 'pump'` uses the caller grade to pick the pump blend (winter gets
+    `winterDiesel: true` and clears `coldStartRiskPct`),
+  - `source: 'yard'` echoes `grade` in `ignoredArgs` and settles grade from the
+    drawn lots (`persistedFuelGrade`); an ungraded lot refuses with
+    `VALIDATION_ERROR`.
+- `order_input` rejects an unknown `product`/`supplier`; `placeInputOrder`
+  computes `unitPriceCents` from the catalog, shock multiplier, macro coupling
+  and supplier standing (never a caller number).
 
-## Verdict
+## Source-verified mismatch
 
-Exposed/reachable/executed: **pass**. Effective (single price authority, integer/capacity integrity): **pass**. Settlement parity and trust boundary: **partial** (FL-01, FL-02, FL-03). No runtime or profitability claim.
+- **`order_input` diesel is cheaper than `refuel` yard delivery and does not
+  stamp a fuel grade.** `placeInputOrder` has no `FUEL_DELIVERY_FEE_CENTS_PER_L`
+  add-on and `deliverDueInputOrders` (`src/farmbench/engine/input-market.ts`)
+  creates the delivered lot without `fuelGrade`. `refuel` refuses any ungraded
+  drawn lot (`ungraded` check). Net effect: the shock-compliant diesel order path
+  strands the fuel for the refuel loop. See `findings-and-fixes.md` F-02.
+
+## Verdict for this stage
+
+**Partially functional** (source-verified). Bulk tiers, delivery fee, pump
+premium, shock/macro quote and caller-label rejection are present on `refuel`;
+the parallel `order_input` diesel path diverges in fee and lot stamping, so the
+two purchase routes do not produce interchangeable, burnable fuel.

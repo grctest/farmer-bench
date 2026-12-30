@@ -1,38 +1,60 @@
-# Stage 1 — Exposed
+# Stage 1 — Identity and catalog (Exposed gate)
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+Scope: `landlord-hansen` (landlord Hansen, named lessor of 40 acres) must be a real catalog
+id / counterparty key behind `LeaseAgreement.landlordId`, exposed by the catalog and the
+`counterparty` reputation graph, with persisted state — not a hard-coded display name.
+
+## Verdict
+
+**Fully functional (source-verified)** for identity. The id is a real catalog row, a named
+constant, the opening lease's `landlordId`, and a pre-seeded reputation key. One Low-grade
+drift: the catalog `acres: 40` is never read or validated against lease acreage (LHS-L2).
+
+## Complete trace
+
+| Trace item | Evidence |
+|---|---|
+| Public record | `src/farmbench/catalog/data/community/landlords.json` → `{ id: "landlord-hansen", name: "Hansen Family Farm Lessor", acres: 40 }` (`source-verified`) |
+| Catalog schema | `CommunityCatalogSchema.landlords` (`src/farmbench/catalog/schemas.ts:782-799`, fields `id`, `name`, `acres` only; `additionalProperties: false`) (`source-verified`) |
+| Catalog loader | `loadCommunityCatalog` (`src/farmbench/catalog/community.ts:12-23`) loads `landlords.json`, validates unique ids/non-empty names (`community.ts:58-67`) (`source-verified`) |
+| Constant | `NAMED_LANDLORD_ID = 'landlord-hansen'` (`src/farmbench/engine/lease-shared.ts:9`) (`source-verified`) |
+| Binding at opening | `buildStartingState` → `createLeaseAgreement({ leaseId: 'home_place_40', acres: 40, landlordId: NAMED_LANDLORD_ID })` (`src/farmbench/engine/scenario.ts:549-557`) (`source-verified`) |
+| Reputation seed | `createReputationState([...Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...neighbours])` (`scenario.ts:805-810`) — `landlord-hansen` exists at `score: 50` before any tool call (`source-verified`) |
+| Counterparty classification | `counterpartyKind('landlord-hansen')` → `'landlord'` (`src/farmbench/engine/negotiation.ts:53-58`) (`source-verified`) |
+| Reputation key resolution | `landlordReputationKey(state, leaseId)` returns the lease's `landlordId`, else `COUNTERPARTY.landlord` (`src/farmbench/engine/reputation.ts:161-177`) (`source-verified`) |
+| Persistence | `state.reputation.counterparties['landlord-hansen']` is a plain `CounterpartyReputationState` written by `adjustReputation` (`reputation.ts:196-243`); validated by `assertReputation` (`src/farmbench/engine/state/invariants-community.ts:199-229`) (`source-verified`) |
+| Committed artifact | `tests/unit/entity-readiness/workers-landlord.test.ts` `LAND-01` asserts the catalog row exists and `create_lease` binds `landlordId: 'landlord-hansen'` (`committed-artifact`, dated 2026; not re-run) |
 
 ## Evidence matrix
 
-| Check | Evidence (exact symbol) | Class |
+| Gate check | Result | Class |
 |---|---|---|
-| Named lessor is a real catalog id | `src/farmbench/catalog/data/community/landlords.json` row `id: landlord-hansen`, `name: Hansen Family Farm Lessor`, `acres: 40` | committed-artifact / source-verified |
-| Catalog loader validates uniqueness | `src/farmbench/catalog/community.ts:57-68` rejects duplicate landlord ids and empty names | source-verified |
-| Constant matches catalog id | `src/farmbench/engine/lease-shared.ts#NAMED_LANDLORD_ID = 'landlord-hansen'` (`:9`) | source-verified |
-| Opening lease binds the named id | `src/farmbench/engine/scenario.ts#buildStartingState` `:568-574` stamps `landlordId: NAMED_LANDLORD_ID` on the one `starting_lease` parcel (`catalog/data/parcels.json` `home_place_40`, 40 acres) | source-verified |
-| Reputation record is persisted, not a display name | `src/farmbench/engine/scenario.ts:811-815` seeds `createReputationState([...Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...])`; `reputation.ts#createReputationState` `:518-526`; `invariants-community.ts#assertReputation` `:199-232` | source-verified |
-| Generic key and named key are bridged on reads | `reputation.ts#COUNTERPARTY.landlord = 'landlord'` `:27`; `#getCounterpartyReputation` `:140-143` → `#landlordReputationKey` `:161-177` → `landlordId` | source-verified |
-| Negotiation classification | `src/farmbench/engine/negotiation.ts#counterpartyKind` `:52-57` classifies both `COUNTERPARTY.landlord` and `NAMED_LANDLORD_ID` as `landlord`; `catalog/data/negotiation/profiles.json` `neg-landlord-standard` has `counterparty_kind: landlord` | source-verified / committed-artifact |
-| Registry membership and uniqueness | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` `:844-905`; `landAuctionsToolEntries` `:206`, `communityToolEntries` `:202`, `leasesToolEntries` `:177`, `advancedSystemsToolEntries` `:207-209`; name index asserts uniqueness `:907-909` | source-verified |
-| Provider visibility | `registry.ts#isAgentAdmitted` `:962-964`, `#providerVisibleTools` `:968-970`; the landlord tools are non-placeholder and appear in `providerVisibleTools()` | source-verified |
-| **Exported schema of `decide_rent_renegotiation`** | `exportToolSchemas()` properties are only `action, verb, dry_run`; dispatch `validationInputSchema` properties include `requestId` and `id` but **not** `decision` or `answer`; both are `additionalProperties: false`. Handler reads `stringArgAny(input,'requestId','id')` and `stringArgAny(input,'decision','answer')` (`registry/land-auctions.ts:803-810`). | **source-verified (read-only schema reflection; no state/tick/provider call)** |
+| Exactly one registry/catalog entry for `landlord-hansen` | yes (one row) | `source-verified` |
+| Correct domain (`community.landlords`) | yes | `source-verified` |
+| Provider-visible? (identity is data, not a tool) | n/a — exposed via `get_reputation`, `get_lease_status`, observation | `source-verified` |
+| Opening lease carries `landlordId` | yes (`buildStartingState`) | `source-verified` |
+| Reputation state pre-seeded, persisted (not a display name) | yes | `source-verified` |
+| `acres: 40` tied to the lease relationship | no — never read | `source-verified` |
 
-## Full trace
+## Observation / alert path
 
-| Element | Value |
-|---|---|
-| Public tool / action | `get_reputation` (community, phase `*`), `get_lease_status` (leases, `M/A/E`), `give_lease_notice` / `terminate_lease` (leases), `request_rent_renegotiation` and `decide_rent_renegotiation` (leases, orders 108 / 108.5), `negotiate_lease` (community, order 89), `open_negotiation` (negotiation, order 119, `subjectKind: 'lease'`) |
-| Exact schema | `request_rent_renegotiation` provider props include `lease_id`, `proposedRentCents`, `proposedRentCentsPerAcre`, `requestedAnnualRentCents`, `requestedAnnualRentCentsPerAcre`; `decide_rent_renegotiation` provider props: **`action`, `verb`, `dry_run` only**; `get_reputation` provider props include `id`, `counterparty_id`; `get_lease_status` provider props include `lease_id`, `notice_id`. Generated by `registry.ts#fallbackInputSchema` `:435-465` and `#validationSchemaFor` `:260-279` from `input-schema-fallbacks.ts#fallbackArgKeysFor` `:1401-1419`. |
-| Registration / availability predicate | `TOOL_REGISTRY` name index; `isAgentAdmitted` (`placeholder !== true && agentSafe !== false`); phase `M/A/E` for lease/negotiation writes, `*` for reads |
-| Handler | `registry/land-auctions.ts:681-775` (request), `:787-858` (decide); `registry/community.ts:1693-1767` (negotiate_lease); `registry-types.ts#hasLeaseBindingAuthority` `:24-28` gates all three |
-| Engine mutation | None at request time except appending a pending `RentRenegotiationState`; decision would apply rent + standing via `lease-engine.ts#decideRentRenegotiationForState` `:1902-2014` |
-| Scheduler / Night caller | `finance-system.ts:168` → `obligations-night.ts#leaseRentNight` `:393`; `lending-night.ts#settlementSweepsNight:131` → `#renewLeasesOnNoticeDay`; `obligations-night.ts:401` → `expireRentRenegotiationsForState` |
-| Persisted state and invariants | `FarmState.leases.agreements[].landlordId`, `FarmState.reputation.counterparties['landlord-hansen']`, `landAuctions.renegotiations[]`; `invariants.ts#assertStateInvariants:194` → `assertReputation` 0..100 safe-int scores; `invariants-standing-reload.ts#assertStandingReloadRoundTrip:22-80` checks key/score survive snapshot reload |
-| Observation / alert | `tools/registry/observe.ts:1436` publishes `reputation: reputationReport(state)`; `observe-alerts.ts:783-800` publishes lease notice/renewal deadlines |
-| Ledger / NAV settlement | `obligations-night.ts:460-...` posts once-keyed `rent` debit; `scoring.ts#environmentalQualityBreakdown:657-660` prices `(landlordScore-50)*400` cents |
-| Exact source symbols | `NAMED_LANDLORD_ID`, `COUNTERPARTY.landlord`, `landlordReputationKey`, `createReputationState`, `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `fallbackInputSchema`, `validateToolArgs` |
-| Evidence class | source-verified (schema reflection is read-only and static with respect to game state) |
+`buildObservation` projects the whole reputation graph into `observation.reputation[]`
+(`src/farmbench/engine/observe-views.ts:8097-8112`, attached at
+`src/farmbench/engine/observe.ts:6442`). `landlord-hansen` therefore appears with
+`{ counterpartyId, score, band, defaults, violations, lastReason, lastUpdateYearIndex, lastUpdateDay }`
+(`source-verified`; the declared interface only names `counterpartyId/score/band`).
 
-## Assessment
+`get_reputation` (`src/farmbench/tools/registry/community.ts:427-500`, phase `*`, order 83)
+addresses `landlord-hansen` directly and `landlord` via the redirect in
+`getCounterpartyReputation` (`reputation.ts:136-148`) (`source-verified`).
 
-**Fail.** The identity half of the stage is strong: exactly one catalog row, one constant, an opening stamp, a seeded persisted record, one negotiation classification, and a unique provider-visible registration for each tool. The gate nevertheless fails because the **decision** tool's exported and dispatch schemas cannot express the two arguments its handler requires (`requestId` in provider schema; `decision`/`answer` in both). A correct provider cannot construct a valid call, so the advertised capability is dead — finding **LH-C1 (Critical)**. `negotiate_lease`, `request_rent_renegotiation`, `get_reputation`, `get_lease_status`, `give_lease_notice` and `open_negotiation` do satisfy the schema-admission part of the gate.
+## Ledger / NAV settlement
+
+`environmentalQualityBreakdown` prices `landlordStandingCents = (score − 50) × 400`
+(`src/farmbench/engine/scoring.ts:441, 684-686`), included in the signed quality total and
+the two NAV bases (`scoring.ts:760-777, 1025`). No ledger entry is created by identity itself.
+
+## Findings
+
+- **LHS-L2 (Low)** — `landlords[].acres` is unused; see [findings-and-fixes.md](findings-and-fixes.md).
+

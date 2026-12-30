@@ -1,38 +1,31 @@
-# Stage 1: Identity, catalog and discovery
+# 01 — Identity, catalog and discovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Fully functional (source-verified).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | one kind in `INFRASTRUCTURE_ASSET_KINDS`; one build tool branch; no shadow registration |
-| Reachable | PASS | `build_structure` is `operations`, phase `M/A/E`, provider-visible, closed schema includes `flower_cooler` |
-| Executed | PASS | handler routes to `buildFlowerCoolerStructure`; `addInfrastructureAsset` validates the kind |
-| Effective | PASS | distinct `bunch` capacity unit and id (`flower_cooler` structure / `flower_cooler_asset` asset) |
-| Observable and recoverable | PASS | `get_infrastructure_status` and `get_storage_status` are phase `*`/`M/A/E` |
-| Settled and durable | PASS | invariant hub validates asset kind uniqueness and structure references |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run; duplicate build is refused at source |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Asset kind | `flower_cooler` is the 13th entry of `INFRASTRUCTURE_ASSET_KINDS`; `addInfrastructureAsset` rejects unknown kinds, duplicate ids and the asset cap | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (line 182), `#addInfrastructureAsset` (line 882) | source-verified |
+| Distinct id space | structure id `flower_cooler`, linked asset id `flower_cooler_asset`; `buildFlowerCoolerStructure` throws on a duplicate structure **or** asset id | `#buildFlowerCoolerStructure` (line 727), `#flowerCoolerStructureTemplate` (line 683) | source-verified |
+| Shape | `StructureState` carries `bunchCapacity`, `holdingTempC`, `holdingRhPct`, `coldStore`, `infrastructureAssetId` (module augmentation) — no cwt/bu fields | `src/farmbench/engine/state/storage-state.ts#StructureState`; `infrastructure-assets.ts:89-100` | source-verified |
+| Registration | `build_structure` schema enum includes `flower_cooler`; required `structureKind`; `additionalProperties: false` | `src/farmbench/tools/registry/structures.ts#structuresToolEntries` (order 46.7) | source-verified |
+| Availability | domain `operations`, phase `M/A/E`, `placeholder` unset → `isAgentAdmitted` true; no `prerequisite` / `available` predicate | `src/farmbench/tools/registry.ts#isAgentAdmitted`, `#availableToolsForState` | source-verified |
+| Hold discovery | `manage_storage` action list contains `hold_flowers`; description names it | `src/farmbench/tools/registry/storage.ts#MANAGE_STORAGE_ACTIONS` (line 2289) | source-verified |
+| Inspection/repair | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `dispose_infrastructure_asset`, `repair_structure`, `sell_structure` all registered and provider-visible | `src/farmbench/tools/registry/infrastructure.ts`, `machinery-repair.ts`, `structures.ts` | source-verified |
+| Observation | `Observation.flowerCooler` projected from `flowerCoolerStructures`; alert `flower_cooler:<id>:COOLING_REQUIRED` | `src/farmbench/engine/observe.ts` (line 5554), `observe-alerts.ts#flowerCoolerAlerts` (line 3011) | source-verified |
 
 ## Trace
 
-- **Kind:** `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (line ~162–176) includes `'flower_cooler'` as a bounded literal; `#addInfrastructureAsset` (line ~730) rejects any kind outside that list, duplicate ids, and over-capacity inventories.
-- **Id space:** `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure` creates structure id `flower_cooler` and asset id `flower_cooler_asset` (spec `#FLOWER_COOLER_BUILD_SPEC` at line ~370); grain bins use `grain_bin_hopper`/`grain_bin` with `capacityUnit: 'bu'` (`#buildGrainBinStructure`), silos are a separate asset kind; root-cellar/produce storage uses `handling_class: 'produce'`. The cooler is not confused with them.
-- **Bunch capacity:** `src/farmbench/engine/state/storage-state.ts#StructureState` carries `bunchCapacity`, `holdingTempC`, `holdingRhPct` (lines ~34–36); build sets `capacity: 2_400`, `capacityUnit: FLOWER_SALE_UNIT` (`bunch`), `bunchCapacity: 2_400` — not cwt or bu.
-- **Template:** `src/farmbench/engine/scenario.ts#flowerCoolerStructureTemplate` publishes the same shape but has **no live caller** (FC3-TEMPLATE-DEAD); current build duplicates the literal instead of using the template.
-- **Registration and availability:** `src/farmbench/tools/registry/structures.ts#structuresToolEntries` registers `build_structure` at order 46.7 with a closed `inputSchema` whose `structureKind` enum includes `flower_cooler`; `src/farmbench/tools/registry.ts#availableToolsForState` admits it in `M/A/E` with no enterprise prerequisite. `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` exposes `get_infrastructure_status` (phase `*`) and `repair_infrastructure_asset`; `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes `manage_storage`/`get_storage_status`.
-- **Discovery:** `src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws on duplicate names at load; `providerVisibleTools` filters placeholders; no shadow/placeholder registration exists for the cooler build path.
-- **Invariant:** `src/farmbench/engine/state/invariants.ts#assertInfrastructureState` (called by the hub at line ~233) validates kind membership and unique ids.
+- **Exposed:** one registry entry per tool name (`TOOL_BY_NAME` throws on duplicates); no shadow/placeholder registration; `flower_cooler` is provider-visible through `build_structure`'s closed enum.
+- **Reachable:** a correct agent can discover the cooler from the `build_structure` enum, `get_storage_status` (`flowerLots`, `flowerEnablingTools`) and the `flower_cooler` observation slice.
+- **Executed:** the three build/inspect/hold handlers route to real engine writers (`buildFlowerCoolerStructure`, `inspectInfrastructureAsset`, `holdFlowers`), not to copies.
+- **Effective:** the unit-kind is what makes `flowerCoolerStructures` (which keys off `capacityUnit === 'bunch'` + `bunchCapacity > 0`) find it, and what `failedStorageSpoilageFactor`/`flowerCoolingGate` key off.
+- **Observable:** `flowerCooler` slice and the `flower_cooler` alert exist; a full cooler raises `flower_capacity:<id>:COOLER_FULL`.
+- **Durable:** the asset passes `assertInfrastructureState` (id, kind, dueDay 1..365, repair cost) and `assertStructures` (bunchCapacity ≥ 0, setpoint ranges).
+- **Repeatable:** id is unique so a rebuild is refused (see 12 / 02).
 
-## Entity-specific checks
+## Gaps
 
-- `flower_cooler` present in the tracked kind list: **yes** (source-verified).
-- Distinct id space from grain bins, silos, root cellars: **yes** (source-verified).
-- Bunch-denominated `StructureState`: **yes** (source-verified).
-- Template has a live caller: **no** (FC3-TEMPLATE-DEAD, Low).
-
-## Findings
-
-- FC3-TEMPLATE-DEAD (Low). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- Only one cooler can exist because `build_structure` hard-codes the id (FC-M3).
+- `observation.flowerCooler[].failed` reads structure condition only (FC-L2).

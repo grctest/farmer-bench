@@ -1,56 +1,83 @@
-# Stage 6 - Sale and profit
+# 6. Sale and profit
 
-**Verdict: Not functional** (source-verified; not runtime-probed).
-
-`sell_product` is the only outlet that can settle honey, and on an apiary-only farm it is neither advertised nor able to accept a freshly harvested honey lot. The channel gate, buyer standing, lot holds, residue guard, caller-price rejection, once-keyed settlement and NAV buckets are all implemented behind that door, but the persona cannot get through it.
+**Stage verdict: partially functional** — `sell_product` is reachable on an apiary-only farm, honours
+withdrawal/hold gates, buyer standing, channel capacity, grade and one-time balanced settlement, and
+the honey lot persists through the year boundary. Three defects: the oversupply discount is never
+applied and the buyer cap is per call (HNY-09), the grade is the worst across all honey inventory
+(HNY-12), and honey price aliases can be silently ignored (HNY-13). Economic viability for an
+apiary-only fixed seed is **not demonstrated** (HNY-01).
 
 ## Evidence matrix
 
-| Gate | Finding | Source | Evidence class |
-|---|---|---|---|
-| Exposed | `sell_product` is registered in the markets group | `src/farmbench/tools/registry/markets.ts` (`marketsToolEntries`) | source-verified |
-| Reachable | **fails**: `sell_product` is in `LIVESTOCK_ONLY_TOOLS` and is admitted only when `hasDomain(state,'livestock')` or value-added inventory exists; apiary activates `apiary`/`bees`, never `livestock` | `src/farmbench/tools/registry.ts:1041-1051,1058-1077`; `src/farmbench/engine/active-domains.ts:13-17` | source-verified |
-| Reachable | **fails**: even when callable, a harvested honey lot has no origin lineage, and honey is residue-tested, so the sale returns `TRACEABILITY_INCOMPLETE` | `src/farmbench/tools/livestock/registry-livestock-sales.ts:759-771`; `src/farmbench/engine/food-safety.ts:17-29,432-455`; `registry-apiary-harvest.ts:373-390` | source-verified |
-| Executed | the sale path validates product, unit, lots, channel, buyer gate, welfare, certification, residue draw and posts one balanced settlement | `registry-livestock-sales.ts:476-830,830-1518` | source-verified |
-| Effective | honey channels are `spot`/`auction`/`processor`; auction only inside days 60-240; buyer band caps channel lb (2000/500/100) and a suspended band blocks | `registry-livestock-sales.ts:566-605,1074-1154`; `src/farmbench/engine/apiary-quality.ts:999-1045` | source-verified |
-| Effective | caller prices and grade/standing attestations are rejected or echoed, never priced | `registry-livestock-sales.ts:205-217,483-530` | source-verified |
-| Effective | honey withdrawal/ residue holds are re-checked at sale, not only at harvest | `src/farmbench/tools/livestock/registry-apiary-harvest.ts:36-59`; `food-safety.ts:1024-1039` | source-verified |
-| Observable | `get_apiary_quality`, `get_food_safety_status` and observation publish grade, standing, hold countdowns and taint | `foundation.ts:778-900`; `observe.ts:4484-4516` | source-verified |
-| Recoverable | residue block names `clear_honey_residue`; withdrawal block names harvest-after-clear; channel cap names the saleable lb | `registry-apiary-harvest.ts:44-58`; `registry-livestock-sales.ts:1129-1153` | source-verified |
-| Settled/durable | one posting: proceeds debit, inventory book-value credit, margin to `livestock_sales`; lots are reduced in place; processor channel books `receivables` and the Night pass pays it | `src/farmbench/engine/livestock-value.ts:369-420`; `src/farmbench/engine/market-system.ts:1124-1173` | source-verified |
-| NAV | apiary value + honey inventory + honey-grade bucket feed `computeNav` | `src/farmbench/engine/scoring.ts:805-808,662-668` | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `sell_product` | `markets.ts` order 52, domain `markets`, phase `M/A/E`; `product`/`product_id`, `quantity`/`qty`, `channel`, `schedulePickup`, `pickup_day`, `pickupYearIndex` all in schema | `markets.ts` invoke → `registry-livestock-sales.ts#sellLivestockProduct` (481) | removes lb from honey lots FIFO, may schedule a processor pickup, posts ledger, updates reputation | pickup due day handled by `livestock.ts` Night and `market-system.ts#settleDueProcessing` | `inventory`, `scheduled`, `ledger`, `extendedSystems.marketSalePaths` | return data incl. `revenueCents`, `priceCentsPerUnit`, `honeyGradeMultiplier`, `buyerStandingPremiumPct` | see ledger row | `sellLivestockProduct`, `settleDueProcessing`, `livestockSaleBookValueEntries` | source-verified |
+| Reachable | apiary-only outlet | `availableToolsForState` (`registry.ts:1094-1135`): `sell_product` is in `LIVESTOCK_ONLY_TOOLS` but admitted when `hasDomain(state,'apiary')` | — | — | — | — | `manage_bees` description: "Honey sells through sell_product" | — | `active-domains.ts#activeDomains` (apiary when `state.apiary.length>0`) | source-verified |
+| Executed | withdrawal / hold gate | — | `honeyTradeBlocked` (harvest:38) → `apiarySaleBlocked` (food-safety.ts:1060) | no state change on refusal | — | `honeyWithdrawalUntilTick`, `chemicalResidueViolation` | `HONEY_WITHDRAWAL_ACTIVE` / `HONEY_RESIDUE_VIOLATION` with `enablingTool`, retryable | none | `apiarySaleBlocked`, `honeyTradeBlocked` | source-verified |
+| Executed | lot hold / food-safety gate | — | `lotFoodSafetyBlock(lots)` + `lotSettlementGuard` | no state change on refusal | — | `lotHoldUntilTick`, `residueTestResult` | specifc code + enabling tool | none | `lotHoldActive` (food-safety.ts:548) | source-verified |
+| Executed | channel gate | `channel` in `spot`/`auction`/`processor`; auction requires nectar season 60-240 | `sellLivestockProduct` (641-680) | none | auction season from catalog | — | `VALIDATION_ERROR` with `allowedChannels` / season bounds | none | `sellLivestockProduct` | source-verified |
+| Effective | grade and price | — | `honeyStateGrade` (238), `settledLotPriceCents` (market-sale-paths.ts:645) | price = min(lot value, grade-quoted 500 c/lb) then buyer-band premium | — | lot `grade`, `valueCents` | `honeyGradeMultiplier` | revenue | `honeyStateGrade`, `settledLotPriceCents`, `gradeMultiplier` | source-verified |
+| Effective | buyer standing/cap | — | `honeyGate` (1200-1280) using `derivedApiaryBuyerStanding` + `buyerChannelGate` | refused above cap or suspended | — | `apiary[].buyerStanding`, `extendedSystems.marketSalePaths.counterpartyStanding` | `BUYER_CHANNEL_CAP` / `BUYER_SUSPENDED` | premium % per band | `buyerChannelGate`, `derivedApiaryBuyerStanding` | source-verified |
+| Effective | oversupply | — | **not applied** in `sellLivestockProduct` (HNY-09); denominator only in `markets-specialty.ts:1541` | — | — | `honeyOversupplyDiscountCents` on lot | `honeyOversupplyDiscountCents` returned by harvest only | none | `honeyOversupplyDiscountForSale` | source-verified |
+| Effective | residue test | — | `residueTestAcrossLots` | on failure posts fine once and reduces buyer standing by 10 | — | `extendedSystems.marketSalePaths.residueFinePosted` | `RESIDUE_REJECTED` with fine cents | debit `fines` / credit `cash` | `residueTestAcrossLots` | source-verified |
+| Settled | ledger | — | `postLedgerEntry` + `livestockSaleBookValueEntries` (livestock-value.ts:369) | balanced: debit cash/receivables, credit inventory, margin to `livestock_sales`, shortfall to `losses` | — | ledger | — | cash + revenue; inventory − book; NAV at end | `livestockSaleBookValueEntries` | source-verified |
+| Settled | processor channel | `channel:'processor'` | `processorPickupFromSale` | books receivable, due day default +14, scheduled item | `livestock.ts` Night pickup miss draw; `market-system.ts#settleDueProcessing` pays cash | `scheduled[]` | `PROCESSING-*` | debit `receivables` on sale; debit `cash` / credit `receivables` on due day | `processorPickupFromSale`, `settleProcessingItems` | source-verified |
+| Durable | NAV / scoring | — | `computeNav` (`scoring.ts`), `scoreFarmRun` (1408) | n/a | — | `apiary` bucket = Σ `colony.valueCents`; `inventory`; `honeyGradeCents` adjustment; forced haircut 0.85 | — | `profitCents`, `terminal.total` | `navCore`, `scoreFarmRun` | source-verified |
+| Durable | invariants | — | `assertApiaryContracts` (invariants-livestock.ts:761), `assertApiaryDepth` | checked at every state assert | — | contract ids unique, live colonies for accepted, settlement re-derived | — | — | `assertApiaryContracts` | source-verified |
+| Repeatable | second cycle | — | second `harvest` on a later day → second `sell_product` | `lastHoneyHarvest*` gates only the day; lots are independent | — | fresh lot id `HNY-...` | — | each sale reconciled once | `harvestApiaryHoney`, `sellLivestockProduct` | source-verified |
 
-## Trace
+## Trace detail
 
-- **Public tool/action and schema.** `sell_product` with `product: honey_extracted`, `qty` (integer lb), optional `channel: spot|auction|processor`, `schedulePickup`, `pickupDay`. `manage_bees` `sell_honey|sell|trade` is not a sale path (HNY-19).
-- **Availability predicate.** Hidden by the livestock-domain gate above (HNY-07).
-- **Handler.** `marketsToolEntries` → `sellLivestockProduct`; honey is in `NON_ANIMAL_LIVESTOCK_PRODUCTS`, so no head is removed (`registry-livestock-sales.ts:193-203`).
-- **Engine mutation.** Inventory lots reduced by sold lb and book value; ledger posted; apiary standing/metadata updated at harvest only.
-- **Scheduler/Night caller.** Processor pickups settle on the Night `settleDueProcessing` pass; spot settles synchronously.
-- **Persisted state and invariants.** Lots must exist with matching unit; book value removed proportionally; ledger must stay balanced (`assertLedgerBalanced`).
-- **Observation/alert.** Channel cap, suspension, withdrawal, residue and lien refusals are specific and non-destructive.
-- **Ledger/NAV settlement.** Sale posts proceeds against removed book value; unsold honey stays in `inventory` and is haircut 15% on the forced basis (`scoring.ts:1054-1080`).
-- **Repeatable/economical.** Repeat sales are possible while quantity remains; buyer band caps one sale, not the day.
+- **Channel parity**: the same `honeyGate`, lot hold, residue test and withdrawal block run for
+  `spot`, `auction` and `processor`. `auction` only adds the nectar-season check (days 60-240); it has
+  no separate fee or price, so `auction` is `spot` plus a calendar check.
+- **Buyer standing**: `derivedApiaryBuyerStanding` (specialty-contracts.ts:137) computes score/band
+  from delivered contracts, missed contracts, residue violations and forced-treatment seam penalties.
+  The sale takes the worse of the persisted per-colony bands and the derived band, so a caller
+  cannot upgrade it. `buyerChannelGate` caps one sale at 100/500/2000 lb (watch/reliable/preferred).
+- **Channel capacity is per call** (HNY-09): no cumulative counter exists, so a lot larger than the
+  cap can be split across repeated `sell_product` calls at the full price; the oversized back half
+  never takes `HONEY_OVERSUPPLY_DISCOUNT_SHARE` (0.25) or carryover.
+- **Oversupply**: `resolveHoneyOversupply` is called by `harvestApiaryHoney` and
+  `honeyStorageEconomics` (registry-apiary-upkeep.ts:294); the lot carries
+  `honeyOversupplyDiscountCents`, but only `settle_specialty_contract`
+  (`markets-specialty.ts:1541`) subtracts `honeyOversupplyDiscountForSale`.
+- **Grade selection** (HNY-12): `settledLotGrade = worstGrade(all honey lots)`;
+  `productGrade = worstGrade([settledLotGrade, apiaryHoneyGrade])`. `lotId`/`inventoryLotId` are
+  in `ignoredCallerArgs`; the sale consumes inventory in array order.
+- **Caller price**: `PRODUCT_PRICE_ARGS` rejects `price`/`priceCents`/`unitPriceCents`/etc. with
+  `INVALID_SALE`; `priceCentsPerLb` is not in that set and is silently ignored (HNY-13).
+- **NAV durability**: `apiary` bucket sums colony `valueCents` (population-share × health × hive
+  value + syrup value), `inventory` sums honey lot value, `honeyGradeCents` adjusts grade, and the
+  forced-liquidation basis applies a 0.85 haircut (`FORCED_LIQUIDATION_HAIRCUTS). The apiary system
+  and scoring are both deterministic on persisted state, so values survive year boundaries.
 
-## Findings that block this stage
+## Economic reconciliation (source-derived bounds, not a probe)
 
-- **HNY-07 (Critical):** `sell_product` is not provider-visible on an apiary-only farm, so the only honey outlet is unreachable. Fix: admit `sell_product` when `hasDomain(state,'apiary')` (or when a `honey_extracted` lot exists) in `src/farmbench/tools/registry.ts#availableToolsForState`, keeping the existing livestock/value-added exceptions.
-- **HNY-08 (Critical):** `harvestApiaryHoney` mints `HNY-<year>-<day>-<phase>-<n>` with no `origin`, `seedLot`, `harvestReport` or `processedFromLotId`; `traceabilityComplete` therefore fails and honey is in `RESIDUE_TESTED_PRODUCTS`. The unit tests have to hand-patch `origin: {herdId:'H-001', ...}` before a honey sale succeeds (`tests/unit/runner/apiary-tools.test.ts:52-59`; `tests/unit/engine/apiary-hive-management.test.ts:62-78`), which is committed-artifact confirmation that no public path supplies it. Fix: stamp a typed apiary origin (or harvest report) on the lot in `harvestApiaryHoney`, or exempt `honey_extracted` from the generic traceability check because `apiarySaleBlocked` already owns its lineage/withdrawal gate - and keep the residue draw.
+Frame: seed not executed; `realism_v1`; standard opening; 365 days (1,460 ticks).
 
-## Economic result (source-derived arithmetic, not a run)
+- Establishment: up to `max_colonies` 30 × 25,000 c = 750,000 c; immediate NAV mark is 80% health
+  (600,000 c) and recovers toward 100% as health rises.
+- Honey: catalog nectar flow 0.08 kg/day at 20,000 population ≈ 0.16 kg/day at 100% health; the
+  calibrated band is 55–75 lb/hive/year (1,650–2,250 lb total), worth 825,000–1,125,000 c at the
+  500 c/lb grade-A quote.
+- Costs: winter ration 27.2 kg/hive (≈3,264 c for 30 hives at 120 c/kg) if the honey is harvested;
+  Varroa treatment 800 c/hive; water haul 8 c/hive/day (≈2,920 c/hive/year); extraction labour
+  8 h per 200 kg at the loaded owner rate; split 6,000 c; requeen 4,500 c; 25–35% calibrated
+  winter loss (or a year-end hive sale at `sell_hive` to realise the hive value before loss).
+- The only committed apiary driver (`apiary_season_loop`) is `inspect`-only, so there is no
+  committed fixed-seed margin and no argument that this persona is profitable. Both directions
+  are plausible from the constants, so the economic result is **not verifiable** without a probe.
 
-Assumptions: 30 colonies at the cap, nectar season 181 days, forage weather 0.6-0.8, colony near full health, one pollination contract, calibrated mid-points (`CALIBRATED_APIARY`: 55-75 lb surplus, 500c/lb local, 25-35% winter loss, 6,500-9,000c pollination/hive, 800c treatment, 60 lb winter reserve).
+## Status
 
-| Line | Per hive-year |
-|---|---|
-| Model honey yield `0.08 kg/day × (pop/10,000) × health × forage × 181` | ~31-41 lb (vs calibrated 55-75) |
-| Honey revenue at 500c/lb (if sellable) | ~15,500-20,500c |
-| Pollination revenue at the 7,750c midpoint | up to 7,750c |
-| Winter replacement cost (30% × 25,000c) | -7,500c |
-| Winter syrup (27.2 kg × 120c/kg) | -3,266c |
-| Varroa treatment (1-3 doses) | -800 to -2,400c |
-| Extraction labour (~1 h owner rate) | ~-1,800c |
-| **Net with honey + pollination** | **~+10,000 to +13,000c** |
-| **Net when only pollination can settle (current source)** | **~-5,000c plus hive capital** |
+- Exposed: **yes**.
+- Reachable: **yes** (apiary-only admission of `sell_product`).
+- Executed: **yes**.
+- Effective: **partial** (HNY-09 oversupply; HNY-12 grade; HNY-13 price alias).
+- Observable/recoverable: **yes** (holding/withdrawal codes name the enabling tool; grade and
+  standing readouts).
+- Settled/durable: **yes** (balanced postings; NAV includes apiary and inventory; year boundary).
+- Repeatable: **yes** for a second harvest/sale cycle; no full fixed-seed run was probed.
+- Evidence class: `source-verified` (plus source-derived arithmetic); no runtime probe.
 
-The honey line is unreachable today, so the apiary-only enterprise runs at a loss in year one and the second harvest/sale cycle has the same blocker. No fixed-seed apiary-only margin exists as evidence (**HNY-01** remains open); the only committed apiary artifacts are two single-seam seed-3 lens counterfactuals (`docs/reference/scripted-year-baseline.json`, entries 34 and 74).

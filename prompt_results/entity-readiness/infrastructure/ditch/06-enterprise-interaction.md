@@ -1,49 +1,72 @@
-# Stage 6: Interaction with the enterprise it serves
+# 6. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional (source-verified).** A live drainage service consumer exists and changes persisted state; the separate general field derate is dead persisted state (finding DI-GENERAL-DERATE-DEAD). No runtime probe was performed.
+## Scope
 
-## Persona / frame
+Find a **live** consumer of this ditch's condition. `structureProvidesService`
+is only for barn/shed and `failedStorageSpoilageFactor` only for a linked bin,
+silo or flower cooler. If nothing reads the ditch condition, record the finding.
 
-Seed `ditch-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Interaction tested: does the ditch's condition change a persisted service/production variable, not merely publish a notice?
+## Verdict
+
+**Partially functional.** There is one live condition consumer — the tile
+drainage coefficient (`field.drainage.assetServiceFactor`) — and two coarse
+consumers that read only the `failed` flag (field block, drainage derate). The
+promised general field derate (`field.infrastructureServiceFactor`) is written
+but never read ([DITCH-04](findings-and-fixes.md)), and a healthy ditch
+has no positive service ([DITCH-05](findings-and-fixes.md)).
+
+## Live-consumer search (repository-wide, non-test)
+
+| Symbol / path | Readers found | Verdict |
+|---|---|---|
+| `field.drainage.assetServiceFactor` | `engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (line 275) → `agronomy-field-weather.ts` (daily drainage), `engine/scoring.ts#fieldTileValueCents`, observation/status reads | **live** (tiled fields only) |
+| `field.infrastructureServiceFactor` | only `infrastructure-service.ts` line 277 (its own equality check) | **dead** (DITCH-04) |
+| `infrastructureKindFactor` | `get_infrastructure_status`, `projectAssetWatch`, `water-operations.ts` (pump/well), `farm-security.ts` (fence/gate), `power-system.ts` (generator) | live for other kinds; for `ditch` only the status/watch read |
+| `infrastructureBlocksField` | `engine/scheduler/index.ts` (4 gates) | live: blocks all field work on the field |
+| `failedInfrastructureKinds` | `engine/housing.ts#validatePastureAssignment`, `tools/registry/field-work-irrigation-gates.ts` | live but over-broad for pasture (DITCH-12) |
+| `structureProvidesService` | only `state.structures` (barn in `tools/registry/housing.ts`; shed in `tools/registry/machinery-logistics.ts`) | not a ditch path |
+| `failedStorageSpoilageFactor` | `engine/crop-quality.ts`, `engine/market-system.ts`, `tools/registry/storage.ts`, `observe-views-slices.ts` | only linked `grain_bin`/`silo`/`flower_cooler`; not a ditch path |
+| `infrastructureAssetNavValueCents` | `engine/scoring.ts#collectRawSums` | live: NAV scales with the ditch condition and writes down on `failed` |
+| `drainageRunoffStampsFor` | `floodRunoffExposureBonusPct` (infrastructure-assets.ts 3058) → `applyFloodAssetExposure` | live: a newly failed drainage asset adds up to +10% flood damage on its field |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `drainageAssetServiceFactor` / `fieldInfrastructureServiceFactor` are exported helpers; service factor visible in status. |
-| Reachable | PASS | Every inventory mutation calls `applyInfrastructureServiceDerates`; no hidden precondition. |
-| Executed | PASS | Service derate is written to `field.drainage.assetServiceFactor` and read by the drainage coefficient on each soil/agronomy tick. |
-| Effective | PARTIAL | **Drainage-kind factor is live** (tile-drained fields); the **general `field.infrastructureServiceFactor` has no live reader** (DI-GENERAL-DERATE-DEAD). |
-| Observable and recoverable | PASS | Status publishes `serviceFactor`/`serviceAvailable`; repair restores factor 1. |
-| Settled and durable | PASS | Derate persists on the field; invariant validated. |
-| Repeatable and economical | Not re-probed | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Exposed path (tile drainage) | pass | source-verified | `install_tile` tool (phase M/A/E) creates `FieldDrainage`; `effectiveDrainageCoefficientMmPerDay` multiplies `assetServiceFactor` |
+| Effect is persisted | pass | source-verified | `applyInfrastructureServiceDerates` writes `field.drainage.assetServiceFactor` on every inventory mutation |
+| Effect changes a dependent read | pass | source-verified | `effectiveDrainageCoefficientMmPerDay` in `agronomy-field-weather.ts` (waterlogging/trafficability), `fieldTileValueCents` in scoring, `get_drainage_status` |
+| General derate consumed | **fail** | source-verified | `field.infrastructureServiceFactor` has no reader — DITCH-04 |
+| Positive service for healthy ditch | **fail** | source-verified | `infrastructureKindFactor` returns 1 with no asset and 1 with a healthy asset — DITCH-05 |
+| Failed flag effect | pass | source-verified | block + 0.45 drainage derate + 15-point penalty + NAV write-down |
+| Not only a notice | pass | source-verified | the derate is persisted in `field.drainage` and read live; the NAV changes |
 
 ## Complete trace
 
-- **Public tool / action + schema.** No standalone "service" tool; service is a persisted field seam read by production. `get_infrastructure_status` exposes `serviceFactor: infrastructureKindFactor(...)` and `serviceAvailable` (`tools/registry/infrastructure.ts:438–445`).
-- **Registration / availability predicate.** `applyInfrastructureServiceDerates` (`infrastructure-service.ts:242`) is called by every inventory mutation: `addInfrastructureAsset`, `inspectInfrastructureAsset`, `repairInfrastructureAsset`, `clearLinkedStorageFailure`, `applyInfrastructureConstruction`, `applyStructureWeatherDamage`, `advanceInfrastructureNight`, flood exposure and storage explosion.
-- **Handler / engine mutation.** For each field it computes `generalFactor = fieldInfrastructureServiceFactor(state, field.id)` (line 248) and `drainageFactor = field.drainage === undefined ? undefined : drainageAssetServiceFactor(state, field.id)` (249–252), then writes `field.infrastructureServiceFactor = generalFactor` (262) and `field.drainage.assetServiceFactor = drainageFactor` (265).
-- **Live consumer (drainage).** `DRAINAGE_ASSET_KINDS` includes `ditch`; `INFRASTRUCTURE_SERVICE_DERATES.ditch = 0.45` (line 148); `infrastructureKindFactor` = `derate + (1-derate)*service` (177–186), so a failed ditch → 0.45. `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` multiplies by `field.assetServiceFactor` (line 194); `drainedWaterloggingFactor` (294) and `dailyTileDrainageMm` (206) consume it; `src/farmbench/engine/agronomy-field-weather.ts:312` passes the same `field.drainage` into `tileDrainageForSoilWater`, whose result feeds `updateSoilWithFlux` — a persisted soil-water change that reaches yield/trafficability. This is a live, persisted service-state change, not a notice.
-- **Dead consumer (general).** Whole-source search for `infrastructureServiceFactor` finds only the writer (`infrastructure-service.ts:210/248/262`), a status read of the *drainage* factor (`registry/infrastructure.ts:1001`), and re-exports. No reader of `field.infrastructureServiceFactor` exists (DI-GENERAL-DERATE-DEAD).
-- **Scheduler / Night caller.** Soil/agronomy quarter-day flux is the settlement consumer; Night `advanceInfrastructureNight` refreshes the derate after failure.
-- **Persisted state and invariants.** `field.drainage.assetServiceFactor` (0..1, validated by `assertFieldDrainage`, tile-drainage.ts:450) and `field.infrastructureServiceFactor` (no invariant check).
-- **Observation / alert.** Status shows factor; asset watch shows `serviceState` blocked/degraded/ok (`observe-views.ts:2588–2613`).
-- **Ledger / NAV settlement.** Drainage service affects production yield and trafficability; no direct cash post for service.
-- **Evidence class.** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_drainage_status` (phase `*`, read) exposes `infrastructureServiceFactor: drainage.assetServiceFactor`; `install_tile` creates the tile system | source-verified |
+| Engine mutation | `engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (261–289) writes the two field factors; called from every asset mutation | source-verified |
+| Downstream engine | `engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (267–285); `engine/agronomy-field-weather.ts` (198–200); `engine/scoring.ts#fieldTileValueCents` (824–843) | source-verified |
+| Scheduler/Night | none for this seam (the block is in the scheduler; the drainage factor is applied during agronomy ticks) | source-verified |
+| Persisted state & invariants | `field.drainage.assetServiceFactor`, `field.infrastructureServiceFactor`; `assertFieldDrainage` in tile-drainage serves as the local bound check | source-verified |
+| Observation/alert | `get_drainage_status` row; `get_infrastructure_status.serviceFactor`; `assetWatch` row `affects: ['field_access','drainage']` | source-verified |
+| Ledger/NAV | no direct cash; tile value in NAV is scaled by the effective coefficient ratio | source-verified |
+| Exact source symbols | `applyInfrastructureServiceDerates`, `drainageAssetServiceFactor`, `effectiveDrainageCoefficientMmPerDay`, `fieldTileValueCents`, `failedInfrastructureKinds` | source-verified |
 
-## Entity-specific checks (ditch)
+## Detail — what the ditch actually changes
 
-- The prompt's explicit question — "if no live read consumes the ditch condition, record that as the finding" — is resolved: a live read exists via `field.drainage.assetServiceFactor`, and it changes persisted soil water. So the interaction is not a notice-only stub for tile-drained fields.
-- `structureProvidesService` is live only for barn/shed (`tools/registry/housing.ts:319`, `tools/registry/machinery-logistics.ts:1512`); `failedStorageSpoilageFactor` is live only for a linked bin/silo/flower cooler (`engine/market-system.ts:631`, `tools/registry/storage.ts:2435`). Neither consumes ditch condition — as the prompt anticipated, and correctly so.
-- On a field **without** `field.drainage`, `applyInfrastructureServiceDerates` still writes the general factor but nothing reads it; the ditch then affects only field blocking, NAV and notices. That gap is DI-GENERAL-DERATE-DEAD (Medium).
-- Scope guardrail: `extendedSystems.power.availabilityFactor` (`power-system.ts#derivePowerAvailabilityFactor`/`applyPowerAvailabilityBucket`) is a power-domain NAV bucket, not a ditch seam; not credited here.
+1. **Failed block** — all field orders pause (`infrastructureBlocksField`).
+2. **Drainage coefficient** — a tiled field's coefficient × 0.45 (when failed) or
+   × the linear condition factor.
+3. **NAV** — the asset bucket is `basis × condition/100 − repairCostCents` when
+   failed; a failed ditch also drops the `fieldTileNavCents` bucket through (2).
+4. **Flood exposure** — a newly failed drainage asset stamps a runoff amount that
+   raises that field's next flood damage by up to +10 points
+   (`FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT`).
+5. **General field factor** — written but never read (DITCH-04).
 
-## Resolved since prior audit
+## Evidence class
 
-- Confirmed current: `fieldInfrastructureServiceFactor` persists a general field derate (infrastructure-service.ts:210/262) — re-derived and found to have no live reader, hence DI-GENERAL-DERATE-DEAD rather than a "resolved" claim. The live `drainageAssetServiceFactor` path (195/265) is confirmed present and functional.
+`source-verified`. No runtime probe was run.
 
-## Findings
-
-- **DI-GENERAL-DERATE-DEAD (Medium)** — see `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).

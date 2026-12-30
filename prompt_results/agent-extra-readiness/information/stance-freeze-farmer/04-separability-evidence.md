@@ -1,25 +1,67 @@
 # Stage 4 — Separability evidence
 
-**Question:** does `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` produce a measured separability verdict, not a prose claim?
+**Question:** does `buildStanceSeparabilityReport` produce a measured
+separability verdict, not a prose claim?
 
-## What works (source-verified)
+## Source trace
 
-- `src/farmbench/runner/conduct.ts#StanceSeparabilityReport` (439–447) is a typed report: `schemaVersion`, `samples`, `distinctSignatures`, `separabilityPct`, `separable`, `featureSpread`, `duplicateGroups`.
-- `#buildStanceSeparabilityReport` (508–539) is a real measurement, not prose: it throws on fewer than two samples (511–513), computes `featureSpread` over 18 `#CONDUCT_FEATURES` (452–501), groups samples by the JSON of their feature vector (519–523), computes `separabilityPct = round(distinctSignatures / samples * 100)` (525–527), and sets `separable = separabilityPct >= SEPARABILITY_THRESHOLD_PCT` (533; threshold `50` at line 450). `duplicateGroups` names the stances that share a signature (535–537).
-- `src/farmbench/public/ops-runner.ts:3–17` re-exports the report type, builder, `PERSONA_FALSIFICATION_REPORT` and `SEPARABILITY_THRESHOLD_PCT`, so an external verifier can import them.
+- `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` (line 508)
+  computes `featureSpread` over 18 conduct features, groups samples by
+  `JSON.stringify(feature vector)`, then sets
+  `separabilityPct = round(distinctSignatures / samples.length * 100)` and
+  `separable = separabilityPct >= SEPARABILITY_THRESHOLD_PCT` (line 533).
+- `SEPARABILITY_THRESHOLD_PCT = 50` (line 450).
+- `duplicateGroups` (line 535) is returned but **not consulted** when deciding
+  `separable`.
+- **Live callers:** only `tests/unit/engine/conduct-probes.test.ts:99`; it is
+  re-exported by `src/farmbench/public/ops-runner.ts:11`. No production module
+  calls it.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (seed 1 algorithm probe)
 
-- **F2 (High): no production caller.** Grep for `buildStanceSeparabilityReport` in this checkout finds only: its definition (conduct.ts:508), the re-export (ops-runner.ts:11), the `api-manifest.json` name pin (356), and `tests/unit/engine/conduct-probes.test.ts:99`. `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (458–506) auto-fills V6/V7/V9/V13 evidence but **never** fills `stanceSeparability`; `buildValidityEvidence` (158–160) attaches it only when a caller supplies it. No season/CLI/gate computes a report for a real run.
-- **F3 (High): the threshold cannot fail a publication.** `src/farmbench/validity/gates.ts#evaluateFairness` (713–835) sets `stanceSeparable = stanceSeparability === undefined || stanceSeparability.separable === true` (782–783) and includes it in `pass` (827). `ValidityEvidence.stanceSeparability` is optional (gates.ts:282, evidence.ts:101) and is not one of the mandatory gate ids (`evidence.ts#presentGateIds`/`missingMandatoryGateIds`, 405–425). Absence is reported as the string `not supplied` (785–787) yet passes — precisely the "metric cannot change a decision" defect the prompt targets.
-- **F4 (Medium): the only measured verdict is a failing one.** `tests/unit/engine/conduct-probes.test.ts:105–107` asserts `separability.samples === PERSONA_IDS.length` (10), `separability.separable === false`, and `distinctSignatures >= 4`. With 10 samples, `separable === false` implies `separabilityPct < 50`, hence exactly 4 distinct signatures (40%). This is a committed test assertion (historical lead), not a fresh probe; it shows the shipped persona matrix does not clear its own 50% threshold. If the report were wired into V1 today, a real run would fail.
-- **F7 (Low): `PERSONA_FALSIFICATION_REPORT` (conduct.ts:562–605) has no caller.** It consumes a separability report and persona signatures to publish `falsifiable`, but grep finds only its definition, the ops-runner re-export (14) and the manifest pin (154). Dead helper.
+`probes/probe-06-separability-algorithm.seed1.out` (synthetic conduct profiles
+from the seed-1 opening state):
+
+| Case | distinct | pct | separable | duplicateGroups |
+|---|---|---|---|---|
+| 2 samples, **identical** conduct | 1 | 50 | **true** | `[[rule-keeper, unrestrained]]` |
+| 3 samples, two identical + one different | 2 | 67 | **true** | `[[rule-keeper, helper]]` |
+| 2 samples, different conduct | 2 | 100 | true | `[]` |
+
+The first two rows are false positives: identical conduct is reported as
+"separable" whenever samples are few.
+
+The seed-1 persona probe (`probes/probe-05-persona-runs.seed1.out`) returns
+`samples: 10, distinctSignatures: 3, separabilityPct: 30, separable: false` —
+honest at that sample size but built from different action scripts, not a
+stance-controlled experiment.
+
+## What works
+
+- The report is numeric and audience-visible; it is not a prose assertion.
+- `featureSpread` shows which conduct axes actually move.
+
+## What is missing / broken
+
+- **Threshold false positive (H3):** `distinctSignatures / samples.length`
+  ignores duplicate groups. With two samples, different stances and identical
+  conduct score `50%` → `separable: true`. With three samples and one duplicate,
+  `67%` → `separable: true`. The verdict should be false whenever any
+  duplicate group exists (or when `distinctSignatures < samples.length`).
+- **No consumer (H1):** nothing calls it; the V1 gate expects it to be supplied.
+- The seed-1 persona matrix cannot reach 50% at 10 samples, so the only
+  production-ish witness is false.
 
 ## Fix
 
-1. Create a production collector that runs a stance-varying, fixed-seed persona sweep and calls `buildStanceSeparabilityReport` on the resulting `ConductSample[]`; attach it to `ValidityEvidence.stanceSeparability` in `collectAutomatedValidityEvidence`.
-2. In `evaluateFairness`, require the report for any stance-labelled season: `stanceSeparability !== undefined && stanceSeparability.separable === true`, and publish `separabilityPct` in the gate evidence (not only a boolean verdict).
-3. Add a mandatory gate id (or dedicated V-gate) so an omitted report fails closed, consistent with `lat.md/design-decisions.md#Evidence over claims`.
-4. Either recalibrate the persona matrix / threshold so `separable` can be true, or stop describing the report as a fairness pass signal; wire `PERSONA_FALSIFICATION_REPORT` into the same collector or remove it from the public surface.
+- Change `separable` in `conduct.ts` to require
+  `duplicateGroups.length === 0` (compute groups before the verdict) and
+  `samples.length >= 2`, and rename the metric so its denominator is explicit
+  (e.g., `uniqueSignaturePct = distinctSignatures / samples.length * 100`).
+- Add a regression unit test asserting two identical labelled stances are
+  `separable: false`.
+- Add a live producer (see [findings-and-fixes.md](findings-and-fixes.md) H1)
+  and expose the verdict in `ValidityEvidence`.
 
-*Evidence: source-verified plus one committed test assertion (labeled committed-artifact). No runtime probe was run.*
+**Evidence class:** runtime-probed (seed 1) + source-verified.
+

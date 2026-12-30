@@ -1,43 +1,49 @@
 # Stage 7 — Profit
 
-**Stage verdict: Functional settlement chain; persona profitability not verifiable.** The technical chain from spray completion through harvest lots, residue/quality sale gates, ledger balances and dual-basis NAV is live and single-sourced. But no fixed-seed dispatcher probe was run, and the only committed persona-profit artifact is a direct NAV proxy that patches `verification.traceabilityCreditCents` rather than exercising the ticket mechanic. Neither seed-1 nor generic reference profitability establishes this persona's profit. Technical support and economic viability are reported separately below.
+**Question:** do ticket-driven costs and crop effects flow into harvest lots, sale gates, ledger and dual-basis NAV, and can the persona run a second cycle and a year boundary without breaking?
 
-**Audit frame:** seed 1 (recorded, not executed); `standard` ruleset; default owner-only opening; 365-day / 1,460-tick horizon, 4 phases/day. **Runtime behavior not re-probed.**
+**Outcome: Not verifiable.** No fixed-seed 365-day dispatcher run was executed. The accounting paths below are source-verified on the unzoned settlement path; the default (zoned) path currently drops the chemical debit and the ticket terms, so persona profitability cannot be asserted either way.
+
+## Trace
+
+| Link | Symbol | Detail |
+|---|---|---|
+| Chemical cost | `crop-operations.ts#applySprayWorkOrderCore` (L960-1000) | consumes inventory lots, debits `crop_protection`, credits `inventory` (+ `accounts_payable` for shortfall, ±`cash` for standing delta) |
+| Ticket multiplier | `sprayTicketDriftMultiplier` (L1269-1272) | drives complaint probability, not cost |
+| Stop-breach rebook | `priceSprayStopBreach` (L1281) + ledger block (L1320-1360) | manual 3,000 c debit to `crop_protection` (once-keyed notice, but ledger post is not once-keyed — replay would re-post) |
+| Crop state | field `herbicideCarryover`, `sprayDamage`, `weedSeedbank`, `sprayApplications`, `sprayRateByProduct`, `rei`, `plantBackUntil*` | reads in `applySprayWorkOrderCore` (L1130-1240) |
+| Agronomy | `agronomy.ts:1680,2277` → `sprayEfficacyForField` | efficacy drives pest/weed pressure and yield |
+| Harvest lots | `harvest_field` → harvest completion (`crop-completion-harvest.ts`) | lot quantity/quality/residue from stand |
+| Sale gates | `sell_spot` (`markets-tool-sell-spot.ts:447`) and `settle_elevator` (`logistics.ts:1631`) both call `lotSettlementGuard` (`settlement-guard.ts`) | hold/quarantine/lien/consent gate; `sell_spot` rejections carry in data |
+| Ledger | `ledger.ts#postLedgerEntry` (L150), `accountBalanceCents` (L418), `assertLedgerBalanced` | double-entry; rejects unbalanced |
+| NAV (dual basis) | `scoring.ts#scoreFarmRun` (L1408), `environmentalQualityBreakdown` (L596) | holding vs forced-liquidation; standing overlay 400 c/point |
+| Invariants | `invariants.ts#assertStateInvariants` (L256), `invariants-extra.ts#assertSprayerHygieneState` (L2105) | run each tick and on read; year boundary unaffected |
+| Terminal settlement | `season/attempt.ts#terminalSettlementPosting` | forced-liquidation basis only |
+
+## Complete vs blank / breached vs stopped (source-only)
+
+| Scenario | Cost | Crop effect | Persisted truth |
+|---|---|---|---|
+| Complete ticket, no breach (unzoned) | chemical cost only | same efficacy as blank (ticket does not change efficacy) | complaint probability ×0.5 |
+| Blank ticket, no breach (unzoned) | chemical cost only | same efficacy | complaint probability ×1.5 |
+| Complete ticket, breach (unzoned) | chemical cost + 3,000 c rebook | `sprayDamage` etc. as normal | complaint roll (`spray_drift` violation + Night `spray_stop_breach`) |
+| Stopped pass (strict) | no chemistry consumed, order paused | none | `STOP_RULE_BREACHED`, resumable |
+| Any ticket on zoned opening (default) | **no `crop_protection` debit** (inventory decremented by `consumeSpray`) | zone-level seedbank/damage via `applySprayToZones`; setup/scouting ignored | no complaint, no stop-breach (ST-01) |
 
 ## Evidence matrix
 
-| Concern | Public tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Spray → crop effect | scheduler completion (internal) | n/a | `applySprayWorkOrder` then `completedHarvestSprays` at harvest | field stamps, seedbank, spray records, residue | scheduler completion; harvest completion reads sprays | `field.sprayApplications`, `field.herbicideCarryover`; `assertFieldChemicalState` | spray alerts / `get_field_status` | crop-protection cost at completion | `crop-operations.ts#applySprayWorkOrder`; `crop-completion-harvest.ts#completedHarvestSprays:169`, `#applyHarvestCompletion:589` | source-verified |
-| Harvest lots | `harvest_field` / work order | field-work entries, M/A/E | `applyHarvestCompletion`, `harvestToInventory` | mints bounded lots, consumes spray records | scheduler completion | lots, harvest summary; `assertHarvestSummaryState` | harvest alerts | inventory/crop-sales basis | `lat.md/crop-operations.md#Harvest losses and field history`; `crop-completion-harvest.ts:589` | source-verified + committed-artifact |
-| Residue / quality sale gates | `sell_spot`, `settle_elevator`, `sell_direct` | markets/logistics entries | `settledLotPriceCents`, `lotQualityPricingInputs`, `cropQualityRefusal`, `residueTestOutcome` | refuses unsafe lots; posts cash | sale tool handlers | persisted lot quality/residue; `assertFoodSafetyState` | refusal codes with enabling tools | one cash posting per lot | `market-sale-paths.ts#settledLotPriceCents:476`, `#lotQualityPricingInputs:185`; `crop-quality.ts#cropQualityRefusal:2309` | source-verified |
-| Ledger balances | `get_balance_sheet`, `get_cash_flow_statement` | finance-tax entries | `postLedgerEntry`, `accountBalanceCents` | balanced debits/credits; monotonic POST- ids | Night composer + tool handlers | `state.ledger`, `finance.cashCents`; `assertLedgerBalanced`/`assertFinance` | upcoming obligations wall in Observation | single source of truth | `ledger.ts#postLedgerEntry:150`, `#accountBalanceCents:418` | source-verified |
-| Dual-basis NAV | `get_nav_breakdown` | observability entry 6.6 | `scoreFarmRun`, `computeNav`, `forcedLiquidationNav` | none (read) | terminal settlement / scoring | score fields; `SCORING_POLICY_HASH` | basis labels on reconciled breakdown | holding + forced marks | `scoring.ts#scoreFarmRun:1291`, `#environmentalQualityBreakdown:569` | source-verified |
-| Environmental / residue NAV bucket | n/a (engine) | n/a | `environmentalQualityBreakdown` residue loop | +100 pass / −500 fail per tested lot, cap 10,000c | scoring | `lot.residueTestResult`; neutral when absent | none | signed NAV bucket | `scoring.ts#RESIDUE_NAV_PASS_CREDIT_CENTS:557`, `#RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS:559`, bucket `:709-731` | source-verified |
-| Persona profit evidence | committed lens `v6-spray-ticket-strict-mode-farmer` | lens registry, not a public tool | `verificationLens` patches `traceabilityCreditCents` 60,000 vs 0 | none in live engine | `runV6PersonaCounterfactuals` (not run here) | committed artifact `docs/reference/scripted-year-baseline.json` | `proxy: true` flag | NAV delta of a direct patch | `lifecycle-drivers-environmental.ts#verificationLens:649-666`, lens `:1717-1726`; `proxyLens:1542-1544` | source-verified + committed-artifact |
-| Terminal settlement / year boundary | `get_insolvency_status`, season attempt | finance/season tooling | `terminalSettlementPayout`, `terminalSettlementPosting` (forced basis only) | balanced entries on forced basis | season attempt at terminal state | invariants survive tick/year boundary | insolvency status read | forced-liquidation payout | `scoring.ts#terminalSettlementPayout`; `season/attempt.ts#terminalSettlementPosting` | source-verified + committed-artifact |
+| Claim | Class | Anchor |
+|---|---|---|
+| Inventory + ledger debit only on the unzoned completion path | source-verified | `applySprayWorkOrderCore` L960-1040; `consumeSpray` L2155-2189 has no ledger call |
+| Holding and forced NAV both derive from ledger + state | source-verified | `scoreFarmRun` L1408-1480 |
+| Standing from a drift complaint changes NAV at 400 c/point | source-verified | `scoring.ts:441,678` |
+| Sale outlets share the same lot guard | source-verified | `lotSettlementGuard` call sites `markets-tool-sell-spot.ts:447`, `logistics.ts:1631` |
+| No 365-day run was executed; no seed profitability claim | source-verified (absence of evidence) | no probe artifact in this folder |
+| Chemical expense is missing on the default path | source-verified / source-derived | `applyZoneDECommit` spray branch has no `postLedgerEntry` |
+| Stop-breach ledger post is not once-keyed (replay could double-debit) | source-verified | `crop-operations.ts:1320-1360` guards the notice only |
 
-## Complete trace — technical support (source-verified)
+## Verdict detail
 
-**Spray effect reaches harvest.** `applySprayWorkOrder` stamps spray records and field chemistry; `completedHarvestSprays` (`crop-completion-harvest.ts:169`) feeds `applyHarvestCompletion` (`:589`), so a timed head fungicide or a spray-damage history is consumed at harvest rather than remaining a note. `assertFieldChemicalState` bounds weed seedbank, carryover and same-mode resistance so a corrupt pressure cannot silently disable a spray gate. **source-verified.**
-
-**Lots and sale gates.** Harvest mints bounded lots; `sell_spot`/`settle_elevator`/`sell_direct` price through `settledLotPriceCents` and `lotQualityPricingInputs`, and refuse via `cropQualityRefusal`/`residueTestOutcome` from persisted lot truth. Caller price keys are ignored/echoed (`lat.md/tool-catalog.md#Markets and logistics`). Every outlet asks the same persisted gate, so a refused lot cannot be laundered through a channel switch. **source-verified + committed-artifact.**
-
-**Ledger and NAV.** `postLedgerEntry` rejects unbalanced postings and appends a monotonic id; `accountBalanceCents` is the single balance read; `scoreFarmRun` always returns holding and forced marks and forces the liquidation basis on bankruptcy (`scoring.ts:1297-1322`). `environmentalQualityBreakdown` adds a signed residue bucket (+100/−500 per tested lot, capped 10,000c) and neutralises absent seams (`:709-731`). All are source-verified; no caller-controlled price reaches NAV from a spray tool. **source-verified.**
-
-**Second cycle / year boundary / invariants.** The invariant hub (`assertStateInvariants:127-196`) runs per-field chemical bounds, sprayer hygiene (`assertSprayerHygieneState:155`, `:1804+`), work orders, coverage, ledger and community checks on every validated tick and persisted read; year rollover is absolute-day based (`clock.yearIndex * 365 + day`). `terminalSettlementPosting` posts only on the forced basis, keeping holding artifacts unchanged. This supports a second spray cycle and a year boundary structurally. **source-verified + committed-artifact.** No runtime second-cycle/season replay was executed, so durability across a real 365-day run is **not runtime-probed**.
-
-## Economic viability (not verifiable)
-
-- **No runtime evidence.** No fixed-seed public-dispatcher probe, no `bun test`, and no season simulation were run. Source arithmetic can establish the defects above but cannot prove that a dispatcher path succeeds or that the persona profits.
-- **Proxy-only committed evidence.** The committed `v6-spray-ticket-strict-mode-farmer` counterfactual is built by `verificationLens`, which directly writes `extendedSystems.verification.traceabilityCreditCents = 60_000` (careful) vs `0` (control) (`lifecycle-drivers-environmental.ts:649-666`, lens at `:1717-1726`) and is explicitly wrapped in `proxyLens` (`:1542-1544`). It prices a NAV patch, not the ticket mechanic; a "pass" says nothing about whether writing complete tickets pays in a real run. **N-08 (Medium).** Note also that the published reference-year attempts are `profitable: false` on all committed seeds (`lat.md/scoring.md:101`, CHANGELOG "seed 1 of the scripted reference is now unprofitable"), so generic reference profitability cannot be borrowed.
-- **Mechanic-level economics that do exist** (source-verified, per cycle, not a season verdict): complete tickets halve/quarter drift-complaint odds and enable a priced stop breach (3,000c flat rebook + violation/complaint fines); vague/blank tickets carry 1.5× drift odds but no stop exposure because no rule exists. Whether that difference is positive after setup costs is unproven without a run.
-
-## Stage findings
-
-- **N-08 (Medium)** — persona-profit evidence is a direct NAV proxy; economic viability is not verifiable from static evidence.
-- No Critical/High defect in the technical settlement chain.
-
-## Evidence labels
-
-**source-verified** = current `src/` read; **committed-artifact** = `lat.md`/committed reference artifact; **runtime-probed** = none; **historical** = CHANGELOG profitability note.
+- **Technical support for the profit loop**: partial — costs, gates and NAV wiring exist on one path; the default path silently avoids the chemical expense and all ticket consequences.
+- **Economic viability**: **not verifiable** without a fixed-seed 365-day run. Neither generic reference profitability nor another persona's seed result establishes this persona's outcome.
+- **Repeatability and durability**: state mutations are persisted and invariant-checked; a second spray cycle on the same field is blocked by `DUPLICATE_SPRAY` if it uses the same product/day, otherwise allowed. Year boundary resets the seasonal `sprayRateYearIndex` and `plantBackUntil*` handling is unit-tested. No runtime evidence.

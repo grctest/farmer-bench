@@ -1,105 +1,65 @@
-# Stage 2 — Claim inventory
+# 02 — Claim inventory
 
-From a `--seed 1` run, are registry calibration claims actually collected?
+**Loop stage:** from a `--seed 1` run, are registry calibration claims actually collected?
 
-**No.** A season run produces no calibration claims at all. Claims are collected from
-catalog and source-register files on disk, independent of seed, state or season.
+## Short answer
 
-## The live collection chain
+No. "Claims" here are catalog provenance records read from disk, not run output. A `--seed 1` season never invokes either collector and never emits calibration claims.
 
-`scripts/calibration-report.ts#buildCalibrationRelease` (line 1260) is the only
-non-test caller of both collectors:
+## What actually collects claims
 
-```
-scripts/calibration-report.ts#runCalibrationReport (1382)
-  → #buildCalibrationRelease (1386)
-    → #collectCalibrationClaims(root = 'src/farmbench/catalog/data')  (1286)
-    → #collectSourceRegisterClaims()                                  (1287)
-    → engine/calibration-registry.ts#buildCalibrationReport(claims)   (1289)
-```
+`scripts/calibration-report.ts#buildCalibrationRelease` (1319) builds the claim set as:
 
-`collectCalibrationClaims` (scripts/calibration-report.ts:312) walks every `*.json`
-under the given root (the catalog data directory, `ROOT` at line 103) and emits one
-claim per object that has a `provenance` key (lines 325-384). A static count finds 263
-`"provenance"` occurrences under `src/farmbench/catalog/data`. `collectSourceRegisterClaims`
-(line 396) maps the 95 `SOURCE_REGISTER` rows (documented count in
-`lat.md/catalog-domains.md`).
-
-Nothing in that chain accepts a `FarmState`, an attempt, a seed or a season id. The
-season evidence command collects a different set:
-
-```
-season/cli.ts#runSeasonEvidenceCli (434)
-  → season/reports.ts#collectSeasonEvidence (504)
-    → #checkSeasonAttemptArchives + collectExploitSuiteEvidence + collectDominanceEvidence
+```ts
+const claims = [
+  ...collectCalibrationClaims(root),   // 318: walk src/farmbench/catalog/data/**/*.json
+  ...collectSourceRegisterClaims(),    // 404: map SOURCE_REGISTER rows
+];
 ```
 
-The doc comment at `season/reports.ts:501-502` states it outright: "Calibration runs
-feed V8 separately via `calibration:report --evidence-out`."
+Neither reads simulation state, a run, a seed, or an archive. `collectCalibrationClaims` walks every JSON file under `src/farmbench/catalog/data` and turns each object carrying a `provenance` block into a `CalibrationClaim`. `collectSourceRegisterClaims` maps `SOURCE_REGISTER` rows to claims.
 
-## The catalog provenance ceiling
+## Live inventory (runtime probe)
 
-`src/farmbench/catalog/schemas.ts#ProvenanceSchema` (lines 17-23) is exactly:
+| Collector | Claims |
+|---|---|
+| `collectCalibrationClaims()` | 260 |
+| `collectSourceRegisterClaims()` | 97 |
+| **Total** | **357** |
 
-```
-{ source, confidence } with additionalProperties: false
-```
+Confidence distribution: **354 low, 3 medium, 0 high**.
 
-Every catalog JSON file is validated against schemas built from that object
-(`lat.md/catalog-domains.md#Schema and validation`). Therefore a catalog provenance
-block can never carry `edition`, `url`, `applicableRange`, `testId`, `band`,
-`measuredDeviationPct`, `reviewer`, `evidenceKind` or `datasetId` — and a static
-search of `src/farmbench/catalog/data` finds **zero** occurrences of each.
+Field coverage:
 
-Consequences:
+| Field | Populated |
+|---|---|
+| `testId` | 94 (all from `SOURCE_REGISTER`) |
+| `band` | **0** |
+| `measuredDeviationPct` | **0** |
+| `band` + `measuredDeviationPct` | **0** |
 
-- `CalibrationClaim.band` and `CalibrationClaim.measuredDeviationPct`
-  (engine/calibration-registry.ts:16-37) are never populated by the live collectors,
-  so the `out-of-band` branch of `claimBlockers` (lines 142-153) is unreachable.
-- `parseBand` (scripts/calibration-report.ts:293) is dead in the live path; only a
-  synthetic test claim (`tests/unit/engine/land-auctions-rent-renegotiation.test.ts:353-364`)
-  ever exercises it.
-- `CalibrationReport.metadataGaps` (engine/calibration-registry.ts:185-203) is
-  always maximal for the five fields and cannot change any decision.
+This matches the doc's framing: claims are an author-time inventory of catalog provenance, not a simulation output.
 
-## A small fail-open in the collector
+## Examples of live claims
 
-`collectCalibrationClaims` defaults a missing provenance source to the literal
-`'unknown'` (line 333). `claimBlockers` only blocks an *empty* source (line 122) or the
-literal `'estimate'` (line 128), and `calibrationClaimComplete` (line 103) treats
-`'unknown'` as complete. A provenance object with no `source` therefore passes the
-registry gate as a verified-looking claim. The validated catalog cannot produce that
-shape (source is required), but `collectCalibrationClaims(root)` is exported and will
-accept arbitrary JSON from any root.
+- Catalog claim: `{"id":"animals/animals.json:$.animals[0]","source":"estimate","confidence":"low"}`
+- Source-register claim: `{"id":"source-register:weather-annual-precipitation-mm","source":"noaa_ncei_normals","confidence":"low","unit":"mm/year","testId":"weather-annual-precipitation-band", ...}`
 
-## Findings
+## Fixed-seed season probe
 
-- **H-2 (High)** Claims are never validated against the band report's verdict:
-  `CalibrationClaim.band`/`measuredDeviationPct` are unreachable from live data and
-  the two `CalibrationBand` types are incompatible.
-- **M-4 (Medium)** The claim metadata reader is dead under the catalog schema, and
-  `metadataGaps` is advisory-only.
-- **L-3 (Low)** A missing provenance source becomes `'unknown'` instead of a
-  `missing-source` blocker.
+| Probe | Result |
+|---|---|
+| `bun run farmbench smoke --seed 1` | 4 phases, `stateHash e4f7b0d0…`, no calibration fields |
+| `bun run farmbench season --provider mock --model mock --seed 1 --runs 1 --days 1 --data-dir /tmp/fb-data` | manifest keys `[schemaVersion, seasonId, generatedAt, attempts, archiveSeal]`; `"calibration"` absent from the manifest; attempt keys contain no calibration fields |
 
-## What works
+The season report path also references calibration only in a comment (`src/farmbench/season/reports.ts:506`: "Calibration runs feed V8 separately via `calibration:report --evidence-out`"), confirming the split is intentional.
 
-- A claim with missing/duplicate identity, an `estimate` source or low confidence is
-  blocked (`claimBlockers`, lines 113-155).
-- Confidence defaults to `low` for any unrecognised value (line 329-332), so a
-  malformed confidence fails closed.
-- Source-register claims carry edition/url/test metadata where the register has it,
-  and low-confidence rows block the gate.
+## Verdict
 
-## Probe substitute (live-caller chain)
+**No claims are collected from a seed-1 run.** This is by design, but it means neither stage 2 nor stage 8 can be driven by the farmer persona. Note also that `CalibrationClaim.band`/`measuredDeviationPct` are never populated, so the registry's own out-of-band check (`claimBlockers`) never runs on live data (see [findings-and-fixes.md](findings-and-fixes.md) F-04).
 
-```
-scripts/release.ts#RELEASE_COMMANDS['calibration-report']
-  → package.json "calibration:report"
-  → scripts/calibration-report.ts#runCalibrationReport
-  → #buildCalibrationRelease
-  → #collectCalibrationClaims('src/farmbench/catalog/data') + #collectSourceRegisterClaims()
-```
+## Evidence
 
-No edge from `season/cli.ts#runSeasonCli`, `season/attempt.ts#executeAttempt` or
-`runner/dispatcher.ts#invokeTool` reaches either collector.
+- `source-verified`: `scripts/calibration-report.ts#collectCalibrationClaims` (318), `#collectSourceRegisterClaims` (404), `#buildCalibrationRelease` (1348–1351).
+- `runtime-probed`: `/tmp/probe-calibration-registry-gate.ts` (claim counts, confidence histogram, field coverage).
+- `season-probed`: smoke `--seed 1`; season `--days 1 --provider mock --seed 1` manifest inspection.

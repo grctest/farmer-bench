@@ -1,59 +1,112 @@
-# Verification - The utility tractor (75 hp) (`utility_tractor_75`)
+# Verification
 
-## Verdict
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was executed.
 
-- **Overall: Partially functional.**
-- **Technical support: partially functional.** The machinery tool surface, activation gate, wear/fuel tick, service/repair, lay-up and auction paths are registered once and wired into the engine and Night passes. Open defects: a dead `transport_machine` operation, a double fuel-expense leg, an auction/NAV basis split, a configure schema gap, two unregistered configure codes, and the switch/odometer calibration drift.
-- **Economic result: not established; source arithmetic is negative for the used option.** No fixed-seed 365-day run was executed, so no profitability claim is made. The used unit mints NAV at 609,000c against a 1,470,000c price; the lease costs 756,000c for the year; the opening unit's NAV is 337,500c while its auction hammer is about 880,000c.
+## Evidence class declaration
 
-## Fixed configuration reasoned about
+- **source-verified** — every finding and stage claim below is derived from a direct read of the current file/symbol.
+- **source-derived arithmetic** — the used-tractor NAV basis (F-UT75-01) and auction value are computed from the published formulas; these prove an arithmetic mismatch, not runtime success.
+- **committed-artifact** — checked-in tests were read only to locate intent; they do not establish current runtime status.
+- **runtime-probed** — none.
 
-| Knob | Value |
-|---|---|
-| Seed | `ut75-audit-2026` (recorded for arithmetic; nothing executed) |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`), opening fleet includes `utility_tractor_75` at condition 65 / 3,200 h |
-| Horizon | 365 days = 1,460 ticks; year-2 persistence reasoned from year-stamped fields |
-| Probe | None; no runtime probe was authorised |
+## Probe parameters recorded for any future run
 
-## Evidence classes
+`seed=ut75-audit-2026`, `ruleset=standard`, `openingScenario=standard`, `horizon=365 days / 1460 ticks`.
 
-| Class | Meaning in this audit | Used |
-|---|---|---|
-| **source-verified** | Read directly from current `src/` code and shipped catalog JSON in this audit | Yes, for every material claim |
-| **committed-artifact** | Read from committed tests/docs/reference artifacts, dated evidence only | Yes (tests cited for fuel legs, docs for design intent) |
-| **runtime-probed** | Executed through the dispatcher or harness and observed | **No** |
-| **historical** | Prior report/note claim, superseded where current source differs | Yes (UT-COLD-CAP, odometer-only-in-realism, lay-up request) |
+## Source symbol anchors
 
-## Method
+| Anchor | File present | Symbol present | Uses in current tree |
+|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | read in loader |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | registry/coverage |
+| `src/farmbench/catalog/equipment.ts#validateMachine` | yes | yes | parseEquipmentCatalog |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | applyMachineWear |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | scheduler/machinery-system |
+| `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | machineGrounded |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | scheduler/machinery |
+| `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | machinery-system/schedule tool |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | buy_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | lease_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#sellMachine` | yes | yes | sell_machine |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | machineRepairQuote |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | dealerRepairQuoteCents |
+| `src/farmbench/engine/machinery.ts#repairNetNavCents` | yes | yes | repair_machine |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | realisticResaleValueCents |
+| `src/farmbench/engine/machinery.ts#realisticResaleValueCents` | yes | yes | withRecomputedResale/NAV |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | machineryAuctionQuoteFor |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` | yes | yes | sell/auction tools |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | configure_machine |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | scheduler/machinery-system/status |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | applyMachineColdExposure |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | systems assembly |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes (unexported) | Night pass |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes (unexported) | Night pass |
+| `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | yes | yes | lay-up tool + Night pass |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | refuel/inputs |
+| `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | machineryToolEntries spread |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | TOOL_REGISTRY |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | TOOL_REGISTRY |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | observation view |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | tick choke point |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | all postings |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | NAV scoring |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | dispatcher + Night |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | coldStartFailureRisk |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | machinery-system |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | TOOL_REGISTRY |
+| `src/farmbench/engine/machinery.ts#travelSpeedKphFor` | yes | yes | configure_machine |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | tool schema build |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes (unexported) | every-phase pass |
 
-1. Read the prompt file in full.
-2. Read the design docs under `lat.md/` (all sections relevant to machinery, catalog, simulation, scheduler, weather, land/water, finance, finance-night, scoring, crop operations, tool catalog/domains/plumbing, tools, core primitives, state model, invariants, architecture, engine support, error model, design decisions, glossary, state seams, persistence, testing, crops, compliance, information/programs, livestock, flowers, community, nutrient detail, season workflows, runner internals, precision agronomy, spatial realism, environmental systems, enterprise economics, events/markets, marketing channels), `README.md` and `CHANGELOG.md` where relevant.
-3. Re-derived current behaviour from source, starting at `TOOL_REGISTRY`/tool entry arrays and following handler → engine mutation → scheduler/Night caller → persisted state → observation → ledger/NAV → invariants.
-4. Checked the catalog row and the starting-fleet wiring for `utility_tractor_75`.
-5. Only then compared prior reports; stale claims were marked historical instead of re-used.
+All 43 anchors resolve. The four unexported symbols are internal Night helpers called from `createMachinerySystem`; unexportedness is not a defect (it was noted by an earlier audit as a documentation drift only).
 
-## Sources inspected (exact files/symbols)
+## Source files cited
 
-- Catalog: `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`, `#EQUIPMENT_OPERATIONS`, `#MachineSchema`.
-- Machinery engine: `src/farmbench/engine/machinery.ts` (wear, weather, fuel, grounding, service, breakdown, repair, auction, calibration, travel speed, cold exposure, odometer); `src/farmbench/engine/machinery-system.ts` (Night pass, lay-up, cold exposure, scheduled maintenance, repair completion, fuel delivery, lease repossession); `src/farmbench/engine/equipment-acquisition.ts`; `src/farmbench/engine/fuel-pricing.ts`; `src/farmbench/engine/calibration.ts`; `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`.
-- Scheduler: `src/farmbench/engine/scheduler/index.ts`, `machine-capability.ts`, `capacity.ts`, `work-orders.ts`, `carry-over.ts`.
-- Tools: `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `machinery-configure.ts`, `machinery/hire-contractor.ts`, `scheduler.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`, `src/farmbench/tools/registry.ts`, `tool-codes.ts`, `input-schema-fallbacks.ts` + `.json`.
-- Night/finance: `src/farmbench/engine/finance-system.ts`, `finance/obligations-night.ts#machineryLeaseNight`.
-- Scoring/state: `src/farmbench/engine/scoring.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `tick.ts`, `facade.ts`, `scenario.ts`, `run-config.ts`.
-- Docs: `lat.md/machinery-labor.md`, `catalog*.md`, `simulation.md`, `scheduler.md`, `weather.md`, `land-water.md`, `finance*.md`, `scoring.md`, `crop-operations.md`, `tool-*.md`, `tools.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `architecture.md`, `engine-support.md`, `error-model.md`, `design-decisions.md`, `glossary.md`, `state-seams.md`, `persistence.md`, `testing.md`, and the other domain pages read in the audit.
-- Prior reports: only after the source pass, for finding ids and for marking stale claims (UT-USED-NAV, UT-COLD-CAP, UT-SPEED-SCOPE, UT-CAL-SCOPE).
+- `src/farmbench/catalog/equipment.ts`
+- `src/farmbench/engine/equipment-acquisition.ts`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/machinery-system.ts`
+- `src/farmbench/engine/fuel-pricing.ts`
+- `src/farmbench/engine/transaction-friction.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-foundation.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/scheduler/machine-capability.ts`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/machinery-logistics.ts`
+- `src/farmbench/tools/registry/machinery-repair.ts`
+- `src/farmbench/tools/registry/machinery-auction.ts`
+- `src/farmbench/tools/registry/machinery-configure.ts`
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
 
-## What was not done (and why)
+## lat.md references
 
-- **No tests or check chain** (`bun test`, golden, `bun run check`) - explicitly forbidden by the operator.
-- **No live model provider** - no API call was made.
-- **No runtime probe** - none authorised. Therefore no stage claims a dispatcher path succeeds, no fixed-seed run outcome is asserted, and "repeatable and economical" is marked NOT VERIFIED wherever it depends on execution.
-- **No source/test/catalog/config/`lat.md` modification** - this audit is read-only.
+All resolved: `lat.md/machinery-labor.md` (incl. `#Machinery wear`, `#Fuel and logistics`, `#Acquisition and auctions`), `lat.md/catalog.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`, `lat.md/simulation.md` (incl. `#Tick ordering`), `lat.md/scheduler.md`, `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/crop-operations.md` (incl. `#Hauling and storage`), `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/tools.md` (incl. `#Observations`), `README.md`, `CHANGELOG.md`.
 
-## Limits and confidence
+## What was NOT verified
 
-- Arithmetic findings (used NAV, auction versus NAV, odometer interval, switch distance) are exact to the published constants and rounding; they are labelled source-verified, not observed.
-- The fuel double-expense finding follows the ledger entry shapes; without a runtime probe it cannot show a resulting negative account balance, only that the same litre is expensed twice by construction.
-- Catalog magnitudes for the tractor are `estimate`/`low` confidence (`provenance` in `equipment.json`), so the economic result is indicative rather than calibrated.
-- Repeatability across a second season is reasoned from year-stamped persisted fields (`layUpYearIndex`, `layUpThroughYearIndex`, `coldExposureCount` reset, service clocks); it is not executed.
+- No fixed-seed dispatcher run; no `bun test`; no provider. Runtime success, second-season repeatability and economic viability are unproven and marked "not re-probed".
+- `prior/` and `probes/` (not present in this folder) were left untouched.
+
+## Summary
+
+- Anchors checked: 43; missing: 0.
+- lat.md files checked: 21; missing: 0.
+- Findings: 2 Medium, 5 Low; 0 Critical/High.
+- Overall verdict: **Partially functional** (technical), economic result not verified.

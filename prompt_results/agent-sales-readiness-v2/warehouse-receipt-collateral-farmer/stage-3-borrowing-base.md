@@ -1,31 +1,69 @@
 # Stage 3 — Borrowing base
 
-**Question.** Does `collateralAdvanceCents` expand available credit once per pledge, and does a duplicated or stale pledge fail closed?
+## Question
 
-**Verdict: PARTIAL.** The headroom path expands the draw ceiling once per live pledge and duplicate markers collapse. But `collateralAdvanceCents` does not read pledges at all (it prices receipted collateral), the same lot is priced by two separate collateral paths, and the ceiling persisted from the borrowing base is never recomputed after the collateral leaves.
+Does `collateralAdvanceCents` expand the available credit once per pledge, and
+does a duplicated or stale pledge fail closed?
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1).
+- Outcome: **Works; reporting lags the draw path.**
 
 ## What works
 
-- `borrow_operating_line` adds pledged headroom to both the persisted line limit and the operating-line cap (`src/farmbench/tools/registry/finance.ts`, `borrow_operating_line`, lines 388-432; engine `src/farmbench/engine/finance.ts#borrowOperatingLine` lines 274-312).
-- Headroom is `60% × Σ collateral_value:` for pledged, unreleased ids: `src/farmbench/engine/credit.ts#pledgedCollateralHeadroomCents` → `#pledgedCollateralValueCents`; `COLLATERAL_ADVANCE_PCT` is 60.
-- A duplicate pledge cannot double the value: markers are unique by id (`lender.ts#recordCollateralPledge` is idempotent) and funds are keyed `collateral_value:<id>` (`credit.ts#collateralValueKey`), rebuilt by `lender.ts#deriveCollateralFunds`.
-- A stale pledge on a vanished lot stops adding headroom: `deriveCollateralFunds` calls `resolveCollateralValueCents` and skips `null`; released ids are skipped too (`hasLienRelease`).
+- `collateralAdvanceCents` (`src/farmbench/engine/lender.ts:366`) advances
+  `ADVANCE_RATE_PCT` (0.60, `COLLATERAL_ADVANCE_PCT / 100`) on eligible
+  collateral. A 460,000c receipted lot yields `borrowingBaseCents: 276000`
+  (`probe-collateral-loop.seed1.out`).
+- The draw ceiling is enforced with pledged headroom in
+  `borrow_operating_line` (`src/farmbench/tools/registry/finance.ts:402`) and in
+  the Night auto-draw path (`src/farmbench/engine/finance/lending-night.ts:125`),
+  using `pledgedCollateralHeadroomCents(deriveCollateralFunds(state))`.
+- **Expansion is real and once-only**: in `probe-borrowing-base.seed1.out`,
+  drawing `operatingLine + 1` without a pledge was refused
+  (`LOAN_LIMIT_EXCEEDED`, `collateralHeadroomCents: 0`). After one pledge,
+  drawing `operatingLine + 276000` succeeded (`OK`).
+- **Duplicate pledge does not stack**: a second `pledge_collateral` returned
+  `alreadyPledged: true`, retained `borrowingHeadroomCents: 276000`, and the
+  next 1c draw was refused with `collateralHeadroomCents: 276000`
+  (`outstandingCents: 5276000`). `recordCollateralPledge` (`lender.ts:677`) is
+  idempotent behind `isCollateralPledged`.
+- **Stale / unknown security fails closed**: `pledge_collateral` on an
+  unreceipted stored lot returns `INELIGIBLE_COLLATERAL` with
+  `enablingTool: 'record_warehouse_receipt'` (`finance-credit.ts:1010`), and an
+  unknown id returns `UNKNOWN_COLLATERAL` via `resolveCollateralValueCents`
+  (`lender.ts:786`).
+- Caller `collateralValueCents` is ignored and echoed (`ignoredArgs:
+  ['collateralValueCents']`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **`collateralAdvanceCents` is not the pledge path.** It takes `EligibleCollateral` and advances on receipted grain, livestock-with-id, prepaid inputs, insured growing crops and land equity (`lender.ts#collateralAdvanceCents` → `#eligibleCollateralCents`). It has no pledge argument. The pledge-specific expansion is `credit.ts#pledgedCollateralHeadroomCents`. This is an authority split, not one function: an auditor looking at the named symbol sees only half the mechanism.
-2. **The same lot can be priced twice.** A receipted lot enters `borrowingBaseFromState` → `file_lender_package` persists `lender_line_limit` (`finance-credit.ts`, `file_lender_package`, lines 695-713), and the same lot, once pledged, adds 60% headroom on top at draw time (`finance.ts`, `borrow_operating_line`, line 397; `finance.ts#borrowOperatingLine`). Nothing reconciles the two valuations or excludes pledged lots from the borrowing base. With an operating line of 5,000,000 cents and a large receipted+pledged grain book, the effective ceiling is `operatingLine + 60% × pledged value` even though the borrowing base alone already maxed the line.
-3. **The persisted line limit is stale after collateral disposal.** `lender_line_limit:<year>:cents` is written only by `file_lender_package` (`lenderLineLimitFundKey`, single writer at `finance-credit.ts` line 710). `borrow_operating_line` reads it and never re-derives the borrowing base. An agent can receipt grain, file the package to raise the limit, sell the (unpledged) grain, and keep drawing against the old limit for the rest of the year. `get_lender_status` shows the live `lineLimit` beside the stale `persistedLineLimitCents`, so the discrepancy is visible but not enforced.
-4. **`request_credit` collateral is decorative.** `request_credit` records a pending pledge (`recordPendingPledge`) and at disbursement `settleDueCreditDisbursements` calls `recordCollateralPledge` (`src/farmbench/engine/finance.ts`, lines 998-1015), but the approved amount comes from `creditDecision` on rating and prerequisites only (`credit.ts#creditDecision`); no collateral value caps it. The pending pledge also bypasses the receipt gate that `pledge_collateral` enforces, because `recordPendingPledge` only checks non-blank strings and the disbursement does not call `resolveCollateralValueCents`.
-5. **`pledge_collateral` advertises livestock it cannot pledge.** The description says "grain, equipment or livestock", and `EligibleCollateral` carries `livestockWithIdCents`, but `resolveCollateralValueCents` searches only machinery, structures and inventory lots. A herd id returns `UNKNOWN_COLLATERAL`. Evidence: `src/farmbench/engine/lender.ts#resolveCollateralValueCents` vs the `pledge_collateral` description in `finance-credit.ts`.
-6. **The pledge is not bound to a loan.** `pledge_collateral` accepts `loanId` but only puts it in the notice text and result data; it persists no loan association (`finance-credit.ts`, `pledge_collateral`, lines 876 and 889). `pay_off_lien` therefore cannot know which debt the pledge secures (see stage 5).
-7. **Reported headroom can include a released lot.** `pledge_collateral` computes `borrowingHeadroomCents` with `pledgedCollateralHeadroomCents(funds)` and no applications list, so `pledgedCollateralValueCents` does not filter released ids; a re-pledged released lot is counted in the *reported* number even though the draw path (`borrow_operating_line`, which passes applications) excludes it. Evidence: `finance-credit.ts` lines 854-857 vs `finance.ts` lines 389-392.
+- **`get_lender_status` shows a zero borrowing base after calling
+  `pledge_collateral`** because `eligibleCollateralFromState` excludes pledged
+  lots (`lender.ts:266`) and the headroom is read only from funds at draw time.
+  See [stage-1-orientation.md](stage-1-orientation.md).
+- **`pledgedCollateralHeadroomCents` derives value from persisted funds, not
+  live state.** `deriveCollateralFunds` (`lender.ts:843`) rebuilds values from
+  `resolveCollateralValueCents` on each call, so it does refresh, but a caller
+  that writes a bogus `collateral_value:<id>` fund key through any other path
+  would still be filtered by `activeApplications`; confirm no direct fund
+  writer exists outside `pledge_collateral` (`grep` shows only
+  `deriveCollateralFunds` and the pledge handler).
+- **No stale-pledge invalidation on lot depletion.** If a pledged lot is
+  consumed/sold through a path that does not settle, the `collateral_pledge:`
+  marker and `collateral_value:` fund remain until `deriveCollateralFunds`
+  prunes. This is mitigated by `eligibleCollateralFromState` asking
+  `resolveCollateralValueCents`, but the raw fund key is still present until the
+  next derive.
 
-## How to fix it
+## Fix
 
-- Collapse the two valuations: in `lender.ts#eligibleCollateralFromState`, exclude lots that are pledged-and-unreleased, or in `finance.ts#borrow_operating_line` use `Math.max(persistedLimit, headroom)` instead of `persistedLimit + headroom`. Publish one `collateralCapacityCents` authority.
-- Re-derive the persisted limit at every draw and at Night: in `borrow_operating_line`, replace the raw `lenderLineLimitCents` with `Math.min(persisted, operatingLineLimit(tierCap, borrowingBaseFromState(state), packageStatus, band).limitCents)`; add a re-check to `src/farmbench/engine/finance/lending-night.ts#covenantsNight` so a disposed collateral item lowers the ceiling the same day.
-- In `credit.ts#creditDecision`/`request_credit`, cap `amountCents` by `pledgedCollateralHeadroomCents` when a collateral id is supplied; in `finance.ts#settleDueCreditDisbursements`, refuse a pending pledge whose `resolveCollateralValueCents` is `null` and clear the pending marker with an enabling tool.
-- Add a herd branch to `lender.ts#resolveCollateralValueCents` (`herd.valueCents` behind the animal-id/health evidence) or remove livestock from the `pledge_collateral` description and `EligibleCollateral`.
-- Persist the loan association: `collateral_loan:<collateralId>:<loanId>` in `programsState.funds` from `pledge_collateral`, and require it in `pay_off_lien`/`release_lien`.
-- In `pledge_collateral`, compute headroom with the post-pledge applications list so released ids are filtered.
+- Have `get_lender_status` report
+  `effectiveBorrowingBaseCents = borrowingBaseCents + collateralHeadroomCents`
+  and include `collateralHeadroomCents` in `lineLimit`
+  (`src/farmbench/tools/registry/finance.ts:1616-1700`).
+- On any lot-consuming settlement, delete the `collateral_value:` fund key and
+  keep the pledge marker so a re-pledge of a now-empty lot is rejected
+  (`lender.ts:843`).
+

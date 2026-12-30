@@ -1,93 +1,47 @@
-# Stage 2 — PHI breach
+# PHI breach
 
-**Question:** trace `phiViolated`; does harvesting inside a spray interval
-actually flag the lot and block or penalise its sale?
+## Scope
 
-## What the docs say
+Trace `phiViolated`; does harvesting inside a spray's pre-harvest interval flag the lot and block or penalize its sale?
 
-- `lat.md/compliance-trade.md` (Application label checks): the label gate is
-  "the single gate" and PHI is one of its reasons (`src/farmbench/engine/application-constraints.ts#checkApplicationLabel`).
-- `lat.md/tool-domains.md` (Work-order tools): the default blocking label set is
-  `PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED`
-  (`src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`).
-- `lat.md/spatial-realism.md` and `lat.md/crop-operations.md` describe zoned
-  harvest gates as `ZONE_NOT_MATURE`, `ZONE_PHI_BLOCKED`, `ZONE_FAILED`.
+## Source chain (`source-verified`)
 
-## Live-caller chain
+- `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` publishes `phiDays` per crop-protection product (e.g. `herbicide-broadleaf` 30 days).
+- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (lines 939-970) walks completed `spray` work orders on the same field, converts their `lastProgressTick` with `clockAtTick`, and compares `harvestAllowedOrdinal(appliedOrdinal, label.phiDays, harvestOrdinal)`.
+  - On a breach it sets `phiViolated = true` (line 965).
+  - At lot creation (line 1531) it forces `grade: phiViolated ? 'sample' : worstGrade([...])`.
+  - It persists `harvestReport.phiViolated: true` (line 1581).
+  - When `phiViolated` is true it calls `recordViolation(state, { kind: 'spray_label', fieldId })` (lines 1850-1890) instead of the clean return.
+- `recordViolation` (`src/farmbench/engine/compliance.ts:1122`) appends an uninspected violation; it does not block or price immediately.
+- Pricing happens at sale: `spotQuoteForLot` (`src/farmbench/engine/markets.ts:860`) calls `effectiveGradeForLot` (`src/farmbench/engine/drying.ts:1474`), which returns the persisted `sample` grade, and `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`) applies `qualityAdjustedPriceCents` — `sample` is a 15% haircut (`src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`).
+- The Night inspection lottery (`src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight`, line 14) inspects uninspected violations at a 10% nightly base probability and fines `INSPECTION_FINE_CENTS.spray_label = 5000` (`src/farmbench/engine/compliance.ts:870`), plus `recordViolationReputation` (`src/farmbench/engine/reputation.ts:277`).
 
-1. Whole-field harvest completes through the scheduler:
-   `src/farmbench/engine/scheduler/index.ts#runScheduler` →
-   `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
-   (line ~1738) → `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`
-   (line ~1833).
-2. Inside `applyHarvestCompletion` the PHI scan walks completed `spray` work
-   orders on the field (`crop-completion-harvest.ts` lines ~861-885):
-   `daysSince = harvestOrdinal - appliedOrdinal`, and
-   `daysSince >= 0 && daysSince < label.phiDays` sets `phiViolated`.
-3. `phiViolated` then:
-   - forces `grade: 'sample'` on the minted lot (line ~1446),
-   - stamps `harvestReport.phiViolated: true` (line ~1495),
-   - records a `spray_label` violation through
-     `src/farmbench/engine/compliance.ts#recordViolation` (lines ~1751-1790).
-4. The violation is priced by
-   `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight`:
-   a seeded nightly inspection at the published 10% base rate, multiplied by
-   `1 + 0.15 × repeat offences`, with `spray_label` fined 5,000 cents
-   (`src/farmbench/engine/compliance.ts`) times `1 + 0.25 × repeat`, posted
-   through `payOrAccrue` (so a cash-poor farm accrues the fine as a payable).
-5. The lot grade reaches price through `src/farmbench/engine/drying.ts#effectiveGradeForLot`
-   → `src/farmbench/engine/markets.ts#spotQuoteForLot` → `#sellSpotLot`.
+## Source divergence — zone harvest blocks, whole-field harvest downgrades
 
-## Verdict
+`src/farmbench/engine/crop-zones.ts#harvestZone` throws `ZONE_PHI_BLOCKED` when `isZonePhiBlocked(zone, day, yearIndex)` is true (lines 1347-1351) and hardcodes `const phiViolated = false; // blocked above` (line 1416). A zoned harvest therefore cannot breach PHI at all, while a whole-field harvest always succeeds and takes the `sample` haircut. Two harvest paths enforce the same rule differently.
 
-**Works, but the penalty is not monotone.**
+## Runtime probe (seed 1) — `runtime-probed`
 
-- The violation is *enforced at harvest*, not merely recorded: the lot is
-  minted `sample` and the violation is queued for inspection. A zoned harvest
-  inside PHI is hard-blocked earlier by `src/farmbench/engine/crop-zones.ts#harvestZone`
-  (`ZONE_PHI_BLOCKED`, published through `src/farmbench/engine/zone-fanout.ts`).
-- **M-01 (High): the PHI ternary can improve the lot.** The code is
-  `grade: phiViolated ? 'sample' : worstGrade([...])`, not
-  `worstGrade([phiViolated ? 'sample' : null, ...])`. `sample` carries a 0.15
-  haircut (`src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`) while
-  `sprout_damaged` is 0.25, `heat_damaged` 0.30, `smoke_damaged` 0.35, `C` 0.28
-  and `processing` 0.60. A wet, sprouted wheat lot harvested inside a PHI window
-  is therefore graded *better* than the same lot harvested legally.
+Harness: `createRun({ seed: '1' })`, a 40-acre mature corn stand (`createCropStand` + `stage: 'mature'`, day 250 evening, tick 998), then `applyCropWorkOrderCompletion` for harvest. Treated case adds a completed `spray_field` work order (`herbicide-broadleaf`, `lastProgressTick: 992` = day 249 morning). Both lots were sold through the dispatcher with `sell_spot` (`lotId`, `quantity`).
 
-  Fixed-input probe:
+| Case | Lot grade | `harvestReport.phiViolated` | Violation | `sell_spot` | Effective price | Revenue | Cash delta | NAV delta |
+|---|---|---|---|---|---|---|---|---|
+| No spray (control) | null (quoted US No. 1) | absent | none | OK | 460 c/bu | 3,312,000 c | +3,303,720 c | −8,267 c |
+| Spray day 249, harvest day 250 | `sample` | true | `spray_label` (uninspected) | OK | 391 c/bu | 2,815,200 c | +2,808,162 c | −503,032 c |
 
-  ```text
-  bun -e "import {GRADE_DISCOUNTS, worstGrade, DEFAULT_GRADE_DISCOUNT} from './src/farmbench/engine/grade-discounts.ts'; ..."
-  {"natural":"sprout_damaged","naturalDiscount":0.25,"sampleDiscount":0.15,
-   "phiForcedGrade":"sample","verdict":"PHI-violation IMPROVES the lot vs natural grade"}
-  ```
+- The PHI lot was **not blocked**; it settled at the sample-grade quote (460 × 0.85 = 391) and cost **495,558 c of revenue** (≈ $4,955.58) plus the sale friction difference.
+- `lot.valueCents` at harvest was identical for both (3,312,000 c), so pre-sale NAV is identical (25,621,440 c); the penalty is realized only at settlement (NAV delta −503,032 vs −8,267).
+- With `inspectionProbability: 1`, the recorded violation was inspected with `fineCents: 5000`, notice `INSPECTOR fined a spray_label violation (5000c)`, and a regulator reputation hit via `recordViolationReputation`.
 
-- **M-06 (Medium): PHI is invisible before harvest.** `harvest_field` is never
-  blocked or warned for PHI (`src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-  has no PHI gate), the observation publishes no `phiUntilDay`, and the zoned
-  path blocks while the whole-field path prices. The spray-side PHI check also
-  only evaluates a harvest day when a pending harvest order exists
-  (`src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer`),
-  so the two halves of the gate depend on different preconditions.
+## Verdict for this stage
 
-## Fixes
+**Working (penalized, not blocked) — with one path divergence.**
 
-- `crop-completion-harvest.ts#applyHarvestCompletion`: replace the ternary with
-  `worstGrade([phiViolated ? 'sample' : null, crackedDowngrade, maltingGrade, combinedGrade, sproutGrade, quality.grade, harvestMoistureGrade])`.
-- `registry-work-order-harvest.ts#createHarvestWorkOrder`: derive `phiUntilDay`
-  from the latest completed spray + `CROP_PROTECTION_LABELS` and return a
-  `PHI_ACTIVE` warning (or block with an explicit override, matching the zoned
-  gate).
-- `observe-alerts.ts#fieldDecisionProjection`: add `phiUntilDay`/`phiBlocked`
-  beside `sprayResistance.lastSpray` so the interval is a decision, not mental
-  arithmetic.
+- The prompt's "block or penalize" is satisfied by a real priced penalty that reaches cash.
+- The zoned-harvest path blocks the same action outright; an agent using default zoned fields gets `ZONE_PHI_BLOCKED` instead of the sample-grade lesson.
+- A held PHI lot is still carried at par in NAV until sold (see [findings-and-fixes.md](findings-and-fixes.md) F-04).
 
-## Evidence
+## Suggested fix
 
-Source-verified: `engine/crop-completion-harvest.ts#applyHarvestCompletion`,
-`engine/crop-completion.ts#applyCropWorkOrderCompletion`,
-`engine/scheduler/index.ts#runScheduler`, `engine/crop-zones.ts#harvestZone`,
-`engine/zone-fanout.ts`, `engine/compliance.ts#recordViolation`,
-`engine/finance/compliance-night.ts#inspectionLotteryNight`,
-`engine/application-constraints.ts#harvestAllowed`.
-Fixed-input probe: `grade-discounts.ts#GRADE_DISCOUNTS`/`#worstGrade` (output above).
+- Align the two harvest paths: either let whole-field harvest block PHI (matching `lat.md` zone semantics) or remove the `ZONE_PHI_BLOCKED` hard gate and let `harvestZone` stamp `phiViolated`/`sample` as whole-field harvest does.
+- Add a sample-grade valuation adjustment for held inventory so NAV reflects the already-persisted downgrade.

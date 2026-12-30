@@ -1,99 +1,53 @@
-# Stage 2 — Posting commit
+# 02 — Posting commit
 
-**Lens question:** does every committed ledger posting become fixed at commit? Trace
-`persistLedgerAndEvents` end to end and decide whether a later edit can change a stored row.
+Trace `persistLedgerAndEvents`; does it append rows in a way that fixes their content at commit?
 
-**Evidence label:** source-verified. No runtime probe was run; the operator brief restricts this
-run to static evidence.
+**Verdict:** Yes at the storage layer. Postings are inserted once with a canonical payload and a SHA-256 `row_hash`; re-inserting the same `posting_id` with a different payload throws `ledger posting <id> changed after commit`. One watermark blind spot was found (see `05-mutation-probe.md` and `findings-and-fixes.md` F1).
 
-## Contract
+## Docs that define intent
 
-- [[lat.md/persistence.md#Run store]]: "Every phase commit binds the serialized `FarmState` and its
-  `state_hash` to the day log, transcript slice and grid records for the same snapshot id."
-- [[lat.md/persistence-formats.md#Snapshot storage module]]: `persistLedgerAndEvents` "appends only
-  records newer than the per-run watermark and rejects any post-commit edit to a ledger posting or
-  event".
-- [[lat.md/design-decisions.md#Immutable state]]: engine state is treated as immutable; updates
-  spread into new objects instead of mutating in place.
-- [[lat.md/persistence-formats.md#Migrations module]]: v5 adds `state_hash` plus posting/event
-  watermarks; v10 adds per-row ledger/event hashes.
+- [[lat.md/persistence-formats.md#Snapshot storage module]]: "`persistLedgerAndEvents` appends only records newer than the per-run watermark and rejects any post-commit edit to a ledger posting or event."
+- [[lat.md/persistence-formats.md#Migrations module]]: v5 adds posting/event watermarks; v10 adds per-row hashes with dedup indexes.
+- [[lat.md/persistence.md]]: "a changed ledger or event row cannot match its per-row hash".
 
-## Implementation trace
+## Implementation (`source-verified`)
 
-1. Writer: `src/farmbench/engine/ledger.ts#postLedgerEntry` (lines 215–265) allocates a monotonic
-   `POST-` id from `nextPostingSequence`/highest existing id and returns
-   `postings: [...ledger.postings, posting]`. It never assigns into an existing element.
-2. Phase commit: `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (lines 162–174) calls
-   `src/farmbench/runner/session-commit.ts#commitSessionPhase`, which calls
-   `RunStore.commitPhase`.
-3. Transaction: `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (lines 1275–1307) wraps
-   day-log append, `writeSnapshotImpl`, transcript append and pruning in `db.transaction(...)`.
-4. Snapshot: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (lines 62–107)
-   calls `persistLedgerAndEvents` **before** serializing/hashing state and inserting the snapshot.
-   A throw therefore rolls the whole phase commit back.
-5. Append guard: `persistLedgerAndEvents` (lines 142–230):
-   - reads watermarks only on schema ≥ v5 (lines 148–152);
-   - starts at the watermark, or at 0 if the state array shrank below it (lines 155–160);
-   - inserts with `ON CONFLICT (run_id, posting_id) DO NOTHING` (lines 164–168);
-   - when the insert did nothing, reads the stored row and throws if `payload_json` or the stored
-     `row_hash` disagrees (lines 190–201);
-   - finally writes the new watermarks as the array lengths (lines 222–229).
-6. Reader: `snapshot-storage.ts#parseHashedRow` (lines 238–258) re-canonicalizes the decoded
-   payload and throws `PersistedDataError('ROW_HASH_MISMATCH')` on a null or mismatched digest;
-   `readLedgerRows` (lines 277–284) maps every row through it.
+`src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents`:
 
-## What works
+1. Reads the schema version (`readSchemaVersion`) to gate legacy behaviour (v5+ watermarks, v10+ row hashes).
+2. Reads `run_meta.posting_watermark` / `event_watermark` (or zeros when absent).
+3. Computes `postingStart = postings.length < watermark ? 0 : watermark` so a rollback that shrinks the array forces a full rescan.
+4. For each posting from `postingStart`:
+   - `payload = canonicalStringify(posting)`, `payloadHash = sha256HexUtf8(payload)`.
+   - `INSERT INTO ledger (...) VALUES (...) ON CONFLICT (run_id, posting_id) DO NOTHING`.
+   - When `changes === 0`, it re-reads the stored row and throws `Error('ledger posting ${id} changed after commit')` if either `existing.payload_json !== payload` or (`existing.row_hash !== null && existing.row_hash !== payloadHash`).
+5. Writes new watermarks via `writeWatermarks`.
 
-- The ledger table has no UPDATE or DELETE path in live code. A repository-wide search for
-  `UPDATE ledger`, `DELETE FROM ledger`, `REPLACE INTO` finds none; only the v10 `ALTER TABLE` and
-  the row-hash backfill touch it.
-- `ON CONFLICT DO NOTHING` is the right primitive: a second insert with the same primary key can
-  never replace the stored payload.
-- The equality guard turns a conflicting re-append into a hard failure instead of a silent
-  divergence.
-- Because the guard runs inside the `commitPhase` transaction, a rejected posting leaves no
-  partial rows and no watermark advance.
-- `truncateRunAfterImpl` deliberately retains ledger rows and resets watermarks to 0
-  (`run-store.ts:1173–1220`), so a rollback re-scans the whole prefix and re-persistence converges.
-- Reads verify the per-row digest, so a payload edit without a matching digest fails.
+The snapshot itself is written by `writeSnapshotImpl` in the same transaction (`commitPhaseImpl` in `src/farmbench/persistence/run-store.ts:1398-1444`), canonicalizing state once for both `state_json` and `state_hash`, and deduping on `(run_id, tick, state_hash)`.
 
-## What is broken or missing
+## Live-caller chain (`source-verified`)
 
-1. **The guard only covers the suffix above the watermark** (`snapshot-storage.ts:155–160`,
-   `184–221`). If an already-persisted posting is rewritten in state while the array stays the
-   same length or grows, `slice(postingStart)` skips it; the rewrite then enters the next
-   snapshot (which hashes whatever state it is given) while the ledger table keeps the original
-   row. Nothing on the read side reconciles the two copies. (Finding F3.)
-   - The two live in-place posting rewriters are
-     `src/farmbench/engine/agronomy.ts#withWeedOrderTags` (lines 754–769) and
-     `src/farmbench/engine/crop-plan.ts#withPostingFieldId` (lines 25–37). Both are safe today
-     only because each caller captures a count immediately before appending:
-     `agronomy.ts:2222–2226` (`settledLedger.postings.length - 1`) and
-     `crop-completion-harvest.ts:514–535`, `555–573` (`beforeStone`/`beforeRock`). Nothing
-     enforces that convention, and a caller that passes `0` would rewrite the whole journal.
-   - `src/farmbench/runner/reflection.ts#hasNonRoutinePosting` (lines 91–116) is a second
-     consumer that assumes append-only and only inspects the suffix.
-2. **Post-commit conflict errors are untyped.** Lines 199 and 218 throw plain `Error`, not
-   `PersistedDataError` with a stable code. (Finding F8.)
-3. **The row digest does not cover the `tick` column.** `row_hash` hashes `payload_json` only
-   (`snapshot-storage.ts:185–189`), while `readLedgerRows` orders by the unhashed `tick` column
-   (lines 277–282). (Finding F4.)
-4. **Persistence cadence in scored seasons is nightly.** `src/farmbench/season/attempt.ts`
-   opens the run with `snapshotMode: 'nightly'` (lines 496–509), and `commitPhaseImpl` only takes a
-   snapshot at tick 0, night, or the year tick (lines 1292–1296). Ledger/event rows for a whole day
-   are therefore written once at night; an intra-day in-memory rewrite before that commit has no
-   earlier persisted copy to be compared with.
+- `persistLedgerAndEvents` ← `writeSnapshotImpl` (`src/farmbench/persistence/snapshot-storage.ts:68`).
+- `writeSnapshotImpl` ← `commitPhaseImpl` (`src/farmbench/persistence/run-store.ts:1431`), `RunStore.writeSnapshot` (`run-store.ts:551`), `RunStore.createRun` (`run-store.ts:403`).
+- `commitPhaseImpl` ← `RunStore.commitPhase` (`run-store.ts:556`).
+- `RunStore.commitPhase` ← `commitSessionPhase` (`src/farmbench/runner/session-commit.ts:87`) ← `advanceSessionPhase` / `persistReflectionResolution` (`src/farmbench/runner/phase-advance.ts:162,204`) ← `advanceInteractivePhase` (`src/farmbench/runner/dispatcher.ts:814,1722`) ← `invokeTool` (`end_phase`/`end_day`).
+- Other commitPhase callers: `src/farmbench/cli/commands/run.ts:147` (`persistScoredRun`) and `src/farmbench/validity/performance.ts:599` (performance profile).
+- `persistLedgerAndEvents` also runs from `backfillNormalizedRecords` (`src/farmbench/persistence/run-store.ts:1230`) during migration, so legacy stores reconcile through the same guard.
+
+## Runtime evidence (`runtime-probed`)
+
+`probes/probe-postcommit.seed1.ts` (seed 1, 3 `end_phase` commits):
+- `ledgerPostingsBefore = 1`, after 3 phases `ledgerPostingsAfter = 19`, `ledgerRows = 19` — every posting was appended exactly once; no duplicates.
+- `snapshotRows = 5` after 5 distinct commits (initial + 3 phases + dedup check), each with a distinct `state_hash`.
+- Append-id collision (forcing a rescan with the same `posting_id` and a changed memo): `rejected: Error: ledger posting POST-000001 changed after commit`.
+- All 19 ledger rows verify on reload (`readLedgerEvidence` returned 19 without error).
+
+## What is missing / risky
+
+- **Watermark blind spot** (F1): when the in-memory `state.ledger.postings` is edited at an index below the watermark while its length stays at/above the watermark, the append loop never inspects that index. Probe: editing posting `POST-000001`'s memo and re-committing was `accepted`, the normalized `ledger` row stayed intact, and the new snapshot carried the rewritten memo. See `05-mutation-probe.md` and `findings-and-fixes.md` F1 for the fix.
+- No agent-facing path triggers `persistLedgerAndEvents` with an explicit "amend" request; the guard is exercised only by retries/rollbacks and tests.
 
 ## Fix
 
-- At commit, compare the **entire** state prefix with stored rows (the conflict branch already
-  does one indexed read per duplicate, so a full scan is bounded by journal size), or persist a
-  rolling chain digest per run and verify it on read.
-- On read, cross-check `readLedgerRows`/`readEventRows` against the newest snapshot's
-  `ledger.postings`/`events` and fail on a missing, extra or changed id.
-- Replace the `beforeCount` convention in `withWeedOrderTags`/`withPostingFieldId` with an
-  append-only helper that returns the tagged posting directly, so no caller can address an old
-  index.
-- Throw `PersistedDataError('ROW_HASH_MISMATCH', ...)` with run id, row id and a
-  retained-branch hint instead of a bare `Error`.
-- Include `tick`/`start_tick` in the row digest (see F4).
+- In `persistLedgerAndEvents`, when `hasRowHashes` and `postingStart > 0`, verify the existing prefix `state.ledger.postings.slice(0, postingStart)` against the stored `ledger` rows by index/id/content-hash before appending, throwing `PersistedDataError('ROW_HASH_MISMATCH', ...)`. Mirror the check for `state.events.slice(0, eventStart)`.
+- Add a read-time reconciliation helper used by `verifyRun` and `readSnapshotStates` (see `findings-and-fixes.md` F1/F4).

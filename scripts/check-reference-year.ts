@@ -2,6 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  erosionLossKgHaPerYear,
+  phosphorusPotassiumRunoffKgHa,
+} from '../src/farmbench/engine/soil.ts';
+import { TILLAGE_POLICIES } from '../src/farmbench/engine/tillage-policy.ts';
 import { COUNTERFACTUAL_LENSES } from '../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import {
   assertLensCounterfactualDelta,
@@ -18,11 +23,11 @@ import {
 } from '../src/farmbench/runner/scripted.ts';
 import {
   computeReferenceAttempts,
-  profitabilityFloorProblems,
   PUBLISHED_PROFITABILITY_FLOOR_CENTS,
-  recordDrift,
+  profitabilityFloorProblems,
   REFERENCE_SEEDS,
   readReferenceArtifact,
+  recordDrift,
   referenceYears,
 } from './reference-year-common.ts';
 
@@ -223,6 +228,53 @@ if (!Array.isArray(committed) || committed.length !== REFERENCE_SEEDS.length) {
   }
 }
 
+// Erosion lens: the tillage and rainfall tech tree must produce a real
+// positive effect, independent of the committed artifact's stale baseline.
+function erosionLensProblems(): string[] {
+  const erosionProblems: string[] = [];
+  const bare = erosionLossKgHaPerYear({
+    slopePct: 3,
+    annualRainMm: 805,
+    coverPct: 0.05,
+    residueKgHa: 0,
+  });
+  const conventional =
+    bare * (TILLAGE_POLICIES['conventional']?.erosionMultiplier ?? 1);
+  const noTill = bare * (TILLAGE_POLICIES['no_till']?.erosionMultiplier ?? 1);
+  if (!(noTill < conventional)) {
+    erosionProblems.push(
+      'erosion conservation effect is not positive: no-till does not cut the annual erosion rate',
+    );
+  }
+  const wet = phosphorusPotassiumRunoffKgHa({
+    phosphorusKgHa: 38,
+    potassiumKgHa: 200,
+    precipMm: 20,
+    slopePct: 3,
+    coverPct: 0.05,
+  });
+  const dry = phosphorusPotassiumRunoffKgHa({
+    phosphorusKgHa: 38,
+    potassiumKgHa: 200,
+    precipMm: 0,
+    slopePct: 3,
+    coverPct: 0.05,
+  });
+  if (
+    !(
+      wet.phosphorusKgHa + wet.potassiumKgHa >
+      dry.phosphorusKgHa + dry.potassiumKgHa
+    )
+  ) {
+    erosionProblems.push(
+      'rain-driven runoff effect is not positive: wet events do not lose more P/K than dry ticks',
+    );
+  }
+  return erosionProblems;
+}
+
+for (const problem of erosionLensProblems()) problems.push(problem);
+
 function profitText(cents: number): string {
   return `${cents < 0 ? '−' : '+'}${Math.abs(cents).toLocaleString('en-US')}`;
 }
@@ -358,8 +410,7 @@ if (!Array.isArray(committedScenarios)) {
       typeof scenarioBand.minTerminalNavRatio === 'number' &&
       typeof scenarioBand.maxTerminalNavRatio === 'number'
     ) {
-      const terminalNavRatio =
-        result.terminalNavCents / result.openingNavCents;
+      const terminalNavRatio = result.terminalNavCents / result.openingNavCents;
       if (
         terminalNavRatio < scenarioBand.minTerminalNavRatio ||
         terminalNavRatio > scenarioBand.maxTerminalNavRatio

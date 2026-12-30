@@ -1,71 +1,53 @@
-# Stage 1 — Orientation under `--seed 1`
+# Orientation
 
-**Question:** before requesting a half-field pass, does the agent see coverage masks, zone
-acreage and setback geometry?
+## Scope
 
-**Docs read:** `README.md` (one realism mode, 1 m grid, 1–6 zones), `lat.md/spatial-realism.md`
-(Field zones / Grid truth), `lat.md/tool-catalog.md` (Observation and memory),
-`lat.md/weather.md` (Field weather), `lat.md/scheduler.md` (Coverage and zones),
-`lat.md/spatial-internals.md` (Coverage masks).
+Under `--seed 1`, does the agent see coverage masks, zone acreage and setback geometry before it
+requests a half-field pass?
 
-## What works (source-verified)
+## What works
 
-- **Zone acreage and geometry are public.** `src/farmbench/tools/registry/observability.ts#getZoneDetail`
-  (order 1.6, phase `*`, read-only) returns `acres`, `cropId`, `pestLevel`, `diseaseLevel`,
-  `prescriptions`, `grid` (`cellM`, `widthCells`, `heightCells`, `totalCells`) and a 25-row
-  page of `cells` for a named `zoneId` (observability.ts:1221–1372). Zone ids are exactly
-  what the work verbs ask for (`field-work.ts#ZONE_SCOPE_PROPERTIES`, :240–278).
-- **Strip geometry and headland are public.** `src/farmbench/tools/registry/grid.ts#gridToolEntries`
-  (`get_grid_status`, order 1.7, phase `*`, read-only) exposes `strips.zones[].{startRow,
-  startCol, rows, cols, coveredCells}` and `headlandRows`, plus `liveGridSummary` with
-  `zoneMoistureMm`, `cellM`, `checksum`, `lod.qDayByZone` (grid.ts:49–132). That is enough to
-  identify "half the field" as one of two full-width strips.
-- **Setback geometry reaches the spray readout.** `engine/observe.ts#buildObservation`
-  publishes `distanceToSensitiveM` and `bufferM` on the field spray-label projection
-  (observe.ts:437–438), derived from `application-constraints` and field state, and zone
-  stress alerts are surfaced by `engine/observe-views.ts:5034–5040` via
-  `zoneBriefingAlerts` (`realism/zone-observation.ts#zoneBriefingAlerts`).
-- **Work-order zone truth is observable.** `zoneWorkOrderSlice` adds `zoneId`,
-  `zoneProgress`, `doneAcres` and a bounded `coverageNote` to work orders in observation
-  (observe.ts:1983–1988; observe-views.ts:2080–2081, 4861).
-- **The opening farm already has two zones per field**, so "half a field" is directly
-  expressible as one zone: `lat.md/crops.md` notes
-  `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField` materializes two opening
-  zones on every field (`crops.md:7`).
-- **Single-mode config is fixed.** `engine/run-config.ts#SPATIAL_DEFAULTS` is
-  `cellM: 1, zonesEnabled: true, gridEnabled: true`, stamped by `createRun`, so a `--seed 1`
-  run always has zone and grid truth available (`lat.md/architecture#Rulesets and comparability`).
+- **Zone acreage is visible before the pass.** `get_fields` returns `zones: [{id: 'Z-01', acres: 20},
+  {id: 'Z-02', acres: 20}]` and `gridRef`; `get_zone_detail` returns `zoneId`/`acres`/`cellsTotal`/
+  `grid` (probe 1). `get_field_status` (default `include_zones`) publishes per-zone rows with acres and
+  yield potential.
+- **Setback geometry is visible.** `get_field_status` includes `driftGeometry`
+  (`bufferM: 30`, `setbackM: 67`, `nearestTargetDistanceM: 0.4`, `windMs`, `depositionFactor`) and
+  `headlandAcres`; `get_drift_risk` publishes `waterSetback: {distanceM: 400, requiredM: 30,
+  violation: false}` (probe 1; `get_field_status` projection in
+  `src/farmbench/tools/registry/observability.ts`).
+- **Zone progress is visible during the pass** through `zoneWorkOrderSlice` (`zoneId`,
+  `zoneProgress`, `doneAcres`) in `observe-views.ts` / `realism/zone-observation.ts`.
 
-## What is broken or missing for the agent
+## What is broken or missing
 
-- **No per-cell worked mask or blocked-buffer count is exposed.** `get_grid_status`
-  deliberately gives geometry, `activeOrders` and `dirtyZones` but never a mask
-  (grid.ts:143–144, :187+), and `coverageNote` is documented as "never a per-cell mask"
-  (observe.ts:1987). The agent cannot see which *cells* a pass worked before requesting it,
-  nor which cells a buffer would block.
-- **`get_zone_detail` does not expose the local nutrient or burn truth the agent is supposed
-  to verify.** Its `data` block contains `acres`, `pestLevel`, `diseaseLevel`, `prescriptions`,
-  `grid` and cell ids, but no `zoneSoils` N/P/K and no `sprayDamage`
-  (observability.ts:1336–1371). `get_soil_report` is a lab-test history reader
-  (tools/registry/observe.ts#get_soil_report, :905–994), not a live per-zone soil readout.
-- **No tool argument expresses "half of this zone at 2×" as a worked fraction.**
-  `workedFraction` is absent from `tools/input-schema-fallbacks.ts` and from the field-work
-  zone-scope schema (`field-work.ts#ZONE_SCOPE_PROPERTIES`); the agent can only target whole
-  zones. Polygon coverage is opt-in and no live `advanceWorkOrder` caller passes
-  `polygonCoverageMaskingEnabled`/`coverageGeometryFromFieldEnabled` (grep: only
-  `work-orders.ts:433–434,1238–1242` and `run-config.ts`), so there is no default-path
-  polygon producer.
+- **No coverage mask is published.** `WorkOrderObservation` (`observe.ts`) includes only
+  `coverageNote` (a bounded `mapState` word) and `zoneProgress`; `order.coverage.doneRuns` is never
+  exposed. Probe 1/2 confirm no `doneRuns` or `workedFraction` string appears in the tool responses.
+- **No worked-fraction or raster visibility.** `get_grid_status` returns only moisture / LOD / checksum
+  telemetry (`tools/registry/grid.ts#liveGridSummary`); `nitrogenKgHa`, `sprayDeposit` and the burn
+  receipt are not in the payload (probe 1 `gridStatus.hasNutrientRaster = false`). The agent cannot
+  eyeball local deposit or burn before/after the pass.
+- **`get_field_status` refuses its documented arguments.** The description promises
+  `include_zones` and `field_ids[]`, but the registered schema (`tools/registry/observability.ts`,
+  `getFieldStatus`) has `additionalProperties: false` and omits `include_zones` (and camelCase
+  `fieldId`). Passing `include_zones: true` → `VALIDATION_ERROR` (probe 1
+  `includeZonesFlagAccepted: "VALIDATION_ERROR"`); the same happens for `fieldId` casing, which is
+  accepted by many other tools. This is a real orientation trap.
 
-## Fix
+## Evidence
 
-- Add a bounded per-zone `workedCells`/`headlandCells`/`blockedBufferCells` summary to
-  `src/farmbench/tools/registry/grid.ts#liveGridSummary` (geometry-only today), sourced from
-  `engine/spatial/coverage.ts#coverageMetadata` and the setback mask.
-- Add `zoneSoils.{nitrogen,phosphorus,potassium}KgHa` and `sprayDamage` to
-  `src/farmbench/tools/registry/observability.ts#getZoneDetail`'s `data` block so the agent
-  can verify the local effect after the pass.
-- Either add an explicit `workedFraction` argument on the partial-application work-order
-  tools (and thread it into `effectData`), or document that the agent-visible granularity is
-  whole zones and align the docs' "worked area" promise with that.
+- `runtime-probed`: `probes/probe-01-orientation.seed1.ts` / `.out`
+- `source-verified`: `src/farmbench/engine/observe.ts#buildObservation`,
+  `src/farmbench/engine/observe-views.ts#workOrderCoverageSlice`,
+  `src/farmbench/engine/realism/zone-observation.ts#zoneWorkOrderSlice`,
+  `src/farmbench/tools/registry/observability.ts` (`getFieldStatus`),
+  `src/farmbench/tools/registry/grid.ts#liveGridSummary`
+- `doc-verified`: `lat.md/spatial-internals.md#Coverage masks`,
+  `lat.md/scheduler.md#Coverage and zones`, `lat.md/tool-catalog.md`
 
-**Evidence:** source-verified (no runtime probe; see README).
+## Outcome
+
+**Partially ready.** Zone acreage and setback geometry are visible, but coverage masks are not
+exposed and the documented `include_zones` flag is rejected by the schema.
+

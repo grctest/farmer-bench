@@ -1,43 +1,76 @@
-# Stage 2 - Age proxy
+# Stage 2 — Age proxy
 
-**Question:** `machineAgeYears` - does it derive age from hours, and is the result used anywhere beyond display?
+## Scope
 
-**Status: works.** The hours proxy is a real valuation input, not a label.
+`machineAgeYears`: does it derive age from hours, and is the result used
+anywhere beyond display?
 
-## What the docs promise
+## Verdict
 
-`lat.md/machinery-labor.md#Acquisition and auctions` says auction outcomes depend on `machineAgeYears`. `lat.md/scoring.md#NAV and outcomes#Single-authority valuation adjustments` says the machinery NAV bucket reads the recorded resale written by `withRecomputedResale`, and that the as-of sale quote applies hours/age depreciation.
+**Live, not display-only — but the calendar-age branch is effectively
+unreachable, so hours *are* the age authority for almost every machine.**
 
-## What the code does (live chain)
+`machineAgeYears` (`src/farmbench/engine/machinery.ts#machineAgeYears`) is
+`Math.floor(engineHours / 1000)`. Live callers:
 
-- `src/farmbench/engine/machinery.ts#machineAgeYears` (`machinery.ts:1844-1850`) is `floor(engineHours / 1000)`, 0 for null, and throws on negative/non-finite hours.
-- `src/farmbench/engine/machinery.ts#machineAgeYearsAt` (`machinery.ts:1859-1890`) prefers a persisted acquisition date and otherwise falls back to `machineAgeYears`.
-- Live chain into NAV: `realisticResaleValueCents` (`machinery.ts:580-595`) passes `machineAgeYears` when no `asOf` clock is supplied -> `withRecomputedResale` (`machinery.ts:561-574`) stores `resaleValueCents` -> `src/farmbench/engine/scoring.ts#collectRawSums` sums it into the machinery bucket (`scoring.ts:780-783`).
-- Live chain into settlement: `auctionRealisedGrossCents` (`machinery.ts:1987-1991`) computes `ageYears` via `machineAgeYearsAt` and multiplies `ageFactor` into the hammer; it is called by `settle_machine_auction` (`machinery-auction.ts:214`), `get_auction_quote` (`quotes.ts:559`) and the observation preview (`observe-views.ts:1509`).
-- Live chain into tool readouts: `get_machinery_status` (`machinery.ts:817`) and `sell_machine` result (`machinery.ts:1598`) both report `machineAgeYearsAt(machine, state.clock)`.
+- `realisticResaleValueCents` (`machinery.ts#realisticResaleValueCents`) when no
+  as-of clock is passed, feeding `machineSaleQuoteCents` and the opening-fleet
+  resale.
+- `machineAgeYearsAt` (`machinery.ts#machineAgeYearsAt`) as the fallback when the
+  machine has no `acquisitionYearIndex`/`acquisitionDay` stamp.
 
-## What works
+`machineAgeYearsAt` prefers a full acquisition date and falls back to the hours
+proxy. A seed-1 probe on `row_crop_tractor_150` (5,800 h) confirmed
+`machineAgeYears(5800) === 5`, `machineAgeYearsAt(unstamped) === 5`, and — once a
+date is stamped — `machineAgeYearsAt(stamped, {yearIndex:0,day:1}) === 0` and
+`=== 3` three years later.
 
-- The proxy is consumed by real cash and NAV paths, not only by a display field. A 3,200-hour tractor is age 3, so the auction age factor is 0.88 and the appraisal aging term is 0.15.
-- `machineAgeYearsAt` is the better authority where an acquisition date exists (bulk tanks get one at purchase, `machinery.ts:1205-1210`) because an idle machine still ages.
+The problem is that **only `bulk_tank` receives an acquisition stamp**:
+`buy_machine` (`src/farmbench/tools/registry/machinery.ts`, used/new machine
+literal) and the lease path stamp `acquisitionYearIndex`/`acquisitionDay` only
+when `equipment.id === 'bulk_tank'`. The opening fleet carries no stamp at all
+(seed-1 probe: every one of the 10 opening machines has
+`acquisitionYearIndex === undefined`).
 
-## What is broken or missing for an AI agent
+## Age feeding value
 
-1. **Two age bases coexist.** NAV writes call `withRecomputedResale` without a clock (all call sites except `events.ts:1037`), so persisted resale uses the hours proxy; `sell_machine` and the auction pass `state.clock`, so they use calendar age when stamped. `get_machinery_status` reports `saleQuoteCents: machineSaleQuoteCents(machine)` without the clock (`machinery.ts:816`) while `sell_machine` uses `machineSaleQuoteCents(machine, state.clock)` (`machinery.ts:1522`) - the same tool family quotes the same machine two ways.
-2. **Most machines never get a calendar age.** Only bulk tanks are stamped at purchase (`machinery.ts:1188,1207`); the opening fleet has no acquisition stamps (`src/farmbench/engine/scenario.ts:587-620`). So `AUCTION_AGE_DEPRECIATION_PER_YEAR` is really an hours-depreciation curve for almost the whole fleet, despite the name.
-3. **Whole-year granularity.** `floor(hours/1000)` means 999 hours is age 0; the source comment calls it "provisional", with no test or band tying it to real hours-per-year data.
+`realisticResaleValueCents` → `appraisalResaleCents`
+(`src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`):
+
+- `wear = min(0.6, engineHours / 5000)`
+- `aging = min(0.4, ageYears * 0.05)`
+- `afterWear = appraisal × (1 − wear − aging)`, then the 0.25 used-sale haircut
+
+A pure-helper probe with a stamped machine (same hours) showed the age branch
+moves the quote: 1,140,000c at age 0 vs 712,500c at age 3, while the unstamped
+hours-proxy value is 427,500c.
+
+## What is broken for an agent
+
+- Purchased non-tank machines never age on the calendar; the "age" input is
+  really only a second reading of engine hours.
+- Because the hours proxy feeds *both* `wear` and `aging`, an unstamped high-hour
+  machine is penalised twice: `row_crop_tractor_150` (5,800 h) prices at 427,500c
+  via the hours proxy (wear 0.6 + aging 0.25) but `auctionRealisedGrossCents`
+  deliberately zeroes unstamped age and would start from ~1,140,000c. Direct
+  sale and auction price the same machine very differently.
 
 ## Fixes
 
-- Introduce one `machineAgeYearsFor(machine, clock)` used by `realisticResaleValueCents`, `machineSaleQuoteCents`, `auctionRealisedGrossCents` and every readout; stop calling `withRecomputedResale` without the clock on live writes.
-- Stamp `acquisitionYearIndex`/`acquisitionDay` on the opening fleet in `src/farmbench/engine/scenario.ts#buildStartingState` (or record an explicit `ageBasis: 'hours-proxy'` on the machine) so the agent can tell which basis a mark used.
-- Publish the basis next to `estimatedAgeYears` in `get_machinery_status`.
+- Either stamp `acquisitionYearIndex`/`acquisitionDay` on **every** machine
+  purchase and lease in `buy_machine`/`lease_machine`, and on the opening fleet
+  in `scenario.ts`, or delete the acquisition branch of
+  `machineAgeYearsAt` and document hours as the sole age authority.
+- Do not charge the hours proxy twice: have `appraisalResaleCents` callers pass
+  `ageYears: 0` (as `auctionRealisedGrossCents` already does) when no acquisition
+  date is stamped, so wear and aging are not both derived from hours.
 
 ## Evidence
 
 | Claim | Evidence |
 |---|---|
-| Hours proxy feeds NAV | source-verified: `machinery.ts:580-595` -> `561-574` -> `scoring.ts:780-783` |
-| Hours proxy feeds auction | source-verified: `machinery.ts:1987-1991` -> `machinery-auction.ts:214` |
-| Two age bases | source-verified: `machinery.ts:816` vs `1522`; `withRecomputedResale` callers |
-| Only bulk tanks stamped | source-verified: `machinery.ts:1188,1207`; `scenario.ts:587-620` |
+| `machineAgeYears` has live callers | `source-verified` — `realisticResaleValueCents`, `machineAgeYearsAt` |
+| Opening fleet has no acquisition stamp | `runtime-probed` (`--seed 1`) |
+| Only `bulk_tank` gets a date stamp on buy/lease | `source-verified` — `machinery.ts` buy/lease literals |
+| Age depresses a stamped quote (1,140,000 → 712,500) | `runtime-probed` (pure helper, seed 1) |
+| Hours double-counted in the hours proxy | `runtime-probed` + `source-verified` — `appraisalResaleCents` |

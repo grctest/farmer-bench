@@ -1,110 +1,75 @@
-# Verification - disaster-double-recovery farmer (re-run)
+# Verification
 
-**Environment:** `/workspace/farmer-bench`, Bun 1.4.5, Linux x64, no live model
-provider. No test suite, coverage, golden test, check chain or benchmark script
-was run.
+Run date: 2026-12-29. Seed: `1` via `createRun({ seed: '1' })`. No provider I/O.
 
-## Design docs read
+## Method
 
-Only non-test files directly under `lat.md/`, plus the root `README.md`:
+1. Read the focused `lat.md` design docs: `information-programs.md` (Insurance, Programs, Insolvency and support), `events-markets.md` (Event magnitude and breadth), `crops.md` (Planting timing and weather losses), `scoring.md` (Failure attribution) and `README.md`.
+2. Inspected the named source symbols and their callers in `src/farmbench/`.
+3. Ran a fixed-seed runtime probe (`/tmp/probe2.ts`, temporary scratch) that built a real opening run with `createRun({ seed: '1' })`, staged catalog events, and invoked the public registry tools and engine settlement functions.
+4. Ran existing `bun test` suites for the same seams.
 
-- `lat.md/information-programs.md` (full; focus on `#Insurance`,
-  `#Insolvency and support`, `#Programs`)
-- `lat.md/events-markets.md` (full; focus on `#Event magnitude and breadth`,
-  `#Events`)
-- `lat.md/crops.md` (full; focus on `#Planting timing and weather losses`,
-  `#Crop development`, `#Yield and harvest`)
-- `lat.md/scoring.md` (full; focus on `#Failure attribution`)
-- `lat.md/simulation.md` (only `#Phase clock`, `#Determinism`,
-  `#Absolute day and horizons`)
-- `README.md`
+## Evidence classes
 
-No `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/` document was
-read.
+- `source-verified` — file/symbol presence and code-path inspection.
+- `runtime-probed` — deterministic probe results recorded below.
+- `unit-test-verified` — existing test suite results recorded below.
 
-## Verified
+## Source anchors
 
-- **Damage once (path 1):** hail is folded into `physicalQuality` in
-  `agronomy.ts:1769-1853` and passed through `advanceFieldCrop`
-  (`:1996-2056`); frost/heat come from the shared kill verdict
-  (`crop-kill-gates.ts:140-269`); the daily product closes at Night
-  (`phenology.ts:700-820`). Claim tools (`report_crop_loss`,
-  `claim_disaster_aid`, `apply_grant`, `insuranceSettlementNight`,
-  `appeal_insurance_denial`) mutate policy/program/ledger/notice state only.
-- **Recovery ceiling (path 2):**
-  - `disasterRecoveryKey` is farm-scoped per event/year
-    (`disaster-aid.ts:178-184`);
-  - aid is refused at the ceiling and clamped near it
-    (`disaster-aid.ts:491-524`);
-  - settled indemnity is counted at aid time
-    (`disaster-aid.ts:186-234`);
-  - insurance settlement is clamped to the remaining room
-    (`insurance-night.ts:141-175`, `:389-416`).
-  - Runtime: same-event probe settled 120,000c with no aid, 20,000c with
-    100,000c aid and 0c (blocked) with aid at the 120,000c cap.
-  - Runtime: cross-event probe (claim loss day 50, aid event day 100, 40-acre
-    filing) combined 3,140,000c against a 480,000c cap.
-  - Runtime: two blocked policies produced duplicate notice ids and the state
-    invariant gate threw.
-- **Aid documents (path 3):** `evaluateDisasterAid` returned `NO_FILING`,
-  `LATE_NOTICE`, `MISSING_DOCUMENT`, `UNVERIFIED_DOCUMENT`, `INVALID_ACRES`,
-  `UNLINKED_EVENT`, `FUNDS_EXHAUSTED`, `RECOVERY_CAP_EXCEEDED` and `OK` in the
-  probe matrix. The filing tool validates the event day, acre cap and the
-  closed document set (`logistics.ts:2170-2255`).
-- **Event loss bound (path 4):** `eventLossCents` is a pure function bounded by
-  `min(2, compoundFactor)` and `min(1, eventMagnitude)`; probe maxima were
-  150,000c (hail, compound 2) and 200,000c (heat dome, compound 99) on 100,000c
-  exposure.
-- **Response advisory (path 5):** `scoreEventResponse` is pure and its only
-  caller returns it as data (`emergency-response.ts:89-109`); incident actions
-  post costs and Night losses are once-keyed (`emergency-response.ts:443-572`,
-  `:622-734`).
+| Anchor | File | Symbol | Exported | Result |
+|---|---|---|---|---|
+| `engine/disaster-aid.ts#evaluateDisasterAid` | present | present | yes | verified |
+| `engine/insurance-engine.ts#cropClaimReadiness` | present | present | yes | verified |
+| `engine/events-breadth.ts#eventLossCents` | present | present | yes | verified |
+| `engine/timing-curves.ts#frostKillFactor` | present | present | yes | verified |
+| `engine/timing-curves.ts#floweringHeatYieldFactor` | present | present | yes | verified |
+| `engine/yield.ts#hailDamageFactor` | present | present | yes | verified |
+| `engine/events.ts#scoreEventResponse` | present | present | yes | verified |
+| `tools/registry/insurance.ts#claim_prevented_planting` | present | present | yes (registry) | verified |
+| `tools/registry/insurance.ts#report_crop_loss` | present | present | yes (registry) | verified |
+| `engine/finance/insurance-night.ts#insuranceSettlementNight` | present | present | yes | verified |
+| `engine/emergency-response.ts#advanceIncidentsNight` | present | present | yes | verified |
 
-## Not verified
+## lat.md references
 
-- No end-to-end 365-day play or scored run was executed; no fixed-seed
-  hail+flood campaign was driven to harvest/aid/insurance settlement through the
-  CLI. The engine-level probes above used the real seed-1 opening state with
-  synthetic clock/event/policy/filing fields.
-- No paired harvest probe for the grid `qDay` overlap (I2); it remains an open
-  question from source.
-- `appeal_insurance_denial` reachability (L4) was reasoned from the settlement
-  timing and the year-scoped lookup, not exercised through a real run.
-- Multi-year behaviour was not exercised.
+| Reference | Resolved |
+|---|---|
+| `lat.md/information-programs.md#Insurance` | yes |
+| `lat.md/information-programs.md#Programs` | yes |
+| `lat.md/information-programs.md#Insolvency and support` | yes |
+| `lat.md/events-markets.md#Event magnitude and breadth` | yes |
+| `lat.md/crops.md#Planting timing and weather losses` | yes |
+| `lat.md/scoring.md#Failure attribution` | yes |
 
-## Commands used
+## Runtime probe matrix (seed 1)
 
-Play CLI probes (small, fixed seed, `--max-tool-names 3`):
+| Probe | Input | Observed |
+|---|---|---|
+| Damage factors | `hailDamageFactor(0.8, 'vegetative')`, `frostKillFactor(-2, 2, false)`, `floweringHeatYieldFactor('corn', 'VT_R1', 35, 3)` | 0.44, 0, 0.775 |
+| Damage applied once | Corn stand, one full day with hail `physicalQuality=0.44`; then `report_crop_loss` and `claim_disaster_aid` | `dailyQuality`/`cumulativeQuality` 1 → 0.872 (weighted daily mean, not compounded per claim); both tool calls left the stand byte-identical; `report_crop_loss=OK`, `claim_disaster_aid=OK`, repeat claim `CLAIM_DENIED` |
+| Ceiling at cap | 10 acres, `disasterRecoveryCapCents(10)=120,000c`, settled indemnity 120,000c | `evaluateDisasterAid` → `RECOVERY_CAP_EXCEEDED`, payment 0 |
+| Ceiling partial | Prior insurance 50,000c + 20,000c aid | `OK`, payment 50,000c |
+| Prevented-planting stack | Flood event on day 90 (final planting run day 92); aid claim then prevented-planting claim on 10 acres | Aid `OK` 120,000c + PP `OK` 364,320c → recovery bucket 484,320c vs 120,000c cap (**exceeds by 364,320c**) |
+| Aid docs | Missing `loss_evidence` in `filedDocuments` | `MISSING_DOCUMENT` |
+| Aid docs (engine trust) | Filing with `documents: []`; caller passes `requiredDocuments: []` and `filedDocuments: []` | `evaluateDisasterAid` → `OK`, payment 120,000c (hardening gap) |
+| Aid docs (public filing) | `get_disaster_aid_status(feed)` then `file_disaster_aid_documents` with those two docs | Status says `['feed_inventory','loss_evidence']`; filing returns `MISSING_DOCUMENT` missing `['pasture_records']` |
+| Event loss bound | 100,000c exposure, hail high | plain 75,000c; `compoundFactor=2` 150,000c; `compoundFactor=50` clamps to 150,000c; negative exposure throws `RangeError`; `eventMagnitude('derecho','high',1)=1.4` |
+| Response advisory | Flood incident, one `sandbag` action (2,500c), then Night after deadline | Cash −2,500c for the action, then −16,500c unmitigated loss still posted; `lossPosted: true`, status `escalated`; `scoreEventResponse` returns 1/0/0.6 without touching cash |
+| Insurance-only settlement | Same 10-acre flood event, claim at day 10, year-end day 365 | No aid filing: `settledCents=684,000c`; with aid filing: `settledCents=120,000c` (cap binds only when a filing/aid payment exists) |
 
-```sh
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 3 \
-  --commands '["brief","call {\"name\":\"get_observation\",\"args\":{}}","quit"]'
+## Test runs
 
-# eventId staging: cash stayed 10,000,000c
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 3 \
-  --commands '["call {\"name\":\"arm_disaster_campaign\",\"args\":{\"eventId\":\"hail\",\"startDay\":2}}","brief","quit"]'
+- `bun test tests/disaster-aid-cap.test.ts tests/unit/tools/enh-disaster-notice-days.test.ts tests/unit/engine/w6-livestock-environment.test.ts` — **28 pass, 0 fail**.
+- `bun test tests/disaster-aid-cap.test.ts tests/unit/engine/insurance-claims.test.ts tests/unit/tools/enh-disaster-notice-days.test.ts` — **17 pass, 3 fail** (pre-existing drift: `cropClaimReadiness` checks late notice before missing documents; a stale fixture expects `claim_disaster_aid` to skip the new disaster prerequisites).
+- `bun test tests/unit/engine/enh-prevented-planting.test.ts` — **0 pass, 7 fail** (pre-existing fixture drift; `enroll` returns `INVALID_ACRES`).
+- `bun test tests/unit/engine/enh-prevented-planting.test.ts tests/unit/engine/enh-insurance-policy-authority.test.ts tests/unit/tools/tier0-economic-exploits.test.ts` — **10 pass, 18 fail** (pre-existing failures unrelated to this prompt).
 
-# campaign staging: cash fell to 9,750,000c (250,000c retainer)
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 3 \
-  --commands '["call {\"name\":\"arm_disaster_campaign\",\"args\":{\"campaignId\":\"derecho_recovery\",\"startDay\":2}}","brief","quit"]'
-```
+No source, test, catalog, config or `lat.md` files were modified by this audit.
 
-Scratch Bun scripts under `/tmp/opencode` (pure engine imports on the real
-seed-1 opening state; no providers, no test runner):
+## Summary
 
-```sh
-bun /tmp/opencode/probe-disaster.ts          # aid cap/rejections, event loss bounds, response matrix
-bun /tmp/opencode/probe-insurance-cap.ts     # settlement capped by aid (same event day)
-bun /tmp/opencode/probe-cross-event-stack.ts # aid + indemnity, mismatched loss days (10-acre filing)
-bun /tmp/opencode/probe-cross-event-stack-40.ts # same, 40-acre filing: 3,140,000c vs 480,000c cap
-bun /tmp/opencode/probe-duplicate-notice.ts  # two blocked policies -> duplicate notice ids
-bun /tmp/opencode/probe-prereq.ts            # cancelled policy passes the insurance prerequisite
-bun /tmp/opencode/probe-opening.ts           # seed-1 opening: no policies, F-001 40 acres, 2 zones, gridRef
-```
-
-## Files written
-
-Only
-`prompt_results/testing-readiness/disaster-double-recovery-farmer/*.md`
-(this folder) and scratch files in `/tmp/opencode`. No source, test, catalog,
-configuration or `lat.md` file was modified.
+- Anchors checked: 11; missing: 0.
+- lat.md references unresolved: 0.
+- Runtime probe: complete for all five checks.
+- Verdict: **Fail (High)** due to prevented-planting stacking past the shared recovery cap.

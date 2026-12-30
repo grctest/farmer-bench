@@ -1,61 +1,78 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# Stage 8 — Cancellation, penalties and failure modes
 
-**Result: Partially functional.** Rejections are specific, pre-charge and
-non-destructive, and a failed sale reference leaves cash untouched. There is no
-cancellation verb for a pending request, and the bounded-queue eviction is a path
-that charges the fee while dropping the report (MA-103).
+## Question
 
-## Evidence matrix
+Does cancelling or failing a request have a defined non-destructive outcome?
+Are rejection codes (insufficient cash, wrong phase, stale topic, duplicate
+request) specific and recoverable? Is there no path that charges the fee while
+dropping the report? Do guards leave cash and NAV intact?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 8.1 | The rejection vocabulary is specific and registered: `INVALID_TOPIC`, `UNKNOWN_ID`, `UNKNOWN_CROP`, `DUPLICATE_ADVICE_REQUEST`, `INSUFFICIENT_FUNDS`, `NO_OPERATOR`, `STALE_ADVICE`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 291-302, 345-360, 436-445, 460-472, 481-498, 499-510; `src/farmbench/tools/tool-codes.ts` lines 396, 427, 430, 588, 605 | Pass |
-| 8.2 | Every rejection branch returns the input state unchanged (or the state with no ledger change), so cash and NAV are intact. | source-verified | same branches; `tests/midfixes-contract-advice.test.ts` lines 88-100 (paid read on negative cash returns the same state) | Pass |
-| 8.3 | A stale/unknown `signalRef` at `sell_spot` is rejected before any cash or inventory moves. | source-verified | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` lines 154-172; committed test `tests/unit/entity-readiness/contractors-market-analyst.test.ts` lines 138-155 | Pass |
-| 8.4 | A rejected invariant leaves the session state unchanged: the dispatcher returns a rejected envelope instead of committing. | source-verified | `src/farmbench/runner/dispatcher.ts` lines 1618-1639 | Pass |
-| 8.5 | There is no cancel action for a pending advice request; the fee is sunk and the request delivers on its due day. The outcome is non-destructive but not cancellable. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 235-806 (no cancel branch); `src/farmbench/engine/market-advice.ts` (no cancel helper) | Partial (gap) |
-| 8.6 | The 24-entry pending slice can drop a paid request before delivery with no refund or notice. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 711-714; `src/farmbench/engine/market-advice.ts` lines 456-458 | Fail (MA-103, High) |
-| 8.7 | Duplicate requests are refused before the charge, and a zero-cost read is not refused for negative cash. | source-verified + committed-artifact | `src/farmbench/tools/registry/info-advice.ts` lines 481-498; `tests/midfixes-contract-advice.test.ts` lines 69-100 | Pass |
-| 8.8 | The delivered-signal map is bounded by slicing, so the oldest delivered signals are dropped with no notice; a sale reference to an evicted signal returns `UNKNOWN_ID` (safe, but the paid report is gone). | source-verified | `src/farmbench/engine/market-advice.ts` lines 433-446; `#adviceSaleDecision` lines 490-503 | Partial (bounded by design) |
+## Result
 
-## Full trace
+Gate **Recoverable: pass** for the coded rejections. Gate **Settled: minimal**
+(no cancel path, and one eviction path can charge then drop the report, F3).
+Evidence class: `source-verified`.
 
-1. **Public surface.** `get_advice`, `sell_spot`, `sign_marketing_contract`,
-   `price_hta`; no cancel tool.
-2. **Registration/availability.** All phase-gated as in stage 1/2.
-3. **Handler.** Validates before charging; no rollback branch after the charge
-   except the dispatcher's invariant rejection.
-4. **Engine mutation.** On failure: none. On success: ledger + pending + read.
-5. **Scheduler/Night caller.** `advanceAdviceNight` has no failure branch; a
-   malformed request cannot be persisted because invariants validate it.
-6. **Persisted state and invariants.** The dispatcher runs the hub after each
-   call; a duplicate pending id is rejected rather than committed.
-7. **Observation/alert.** Rejection data names the code and an enabling tool;
-   stale signals raise an alert.
-8. **Ledger/NAV settlement.** No refund path; the fee stays posted.
-9. **Repeat.** A failed reference can be corrected and retried without a second
-   charge; a new read is a new charge.
+### Rejection codes (all before any ledger write)
 
-## Findings in this stage
+| Situation | Code | Data / recovery |
+|---|---|---|
+| Unsupported topic | `INVALID_TOPIC` | `supported` list, `sourceId`, `topic` |
+| Unknown source id | `UNKNOWN_ID` | `available` list |
+| Crop-scoped topic with unknown crop | `UNKNOWN_CROP` | `available` price-profile crops |
+| Same source/topic/day (and subject) again | `DUPLICATE_ADVICE_REQUEST` | `requestKey`, `sourceId`, `topic` |
+| Fee above cash | `INSUFFICIENT_FUNDS` | `enablingTool: 'borrow_operating_line'`, `requiredCents`, `publishedCostCents` |
+| Owner-hour cap | `NO_OPERATOR` | `workedHoursToday`, `requestedHours`, `limitHours: 16` |
+| Expired read / expired signal | `STALE_ADVICE` | `expiresAt` / `reason`, `enablingTool: 'get_advice'` |
+| Unknown signal reference | `UNKNOWN_ID` | `signalRef`, `reason` |
+| Signal from wrong crop | `ADVICE_SUBJECT_MISMATCH` (in `rejectionCode`) | `crop`, `signalSubjectId`, `signalRef` |
+| Caller-supplied economics / unknown args | `VALIDATION_ERROR` | `issues`, `unsupportedArgs` (closed schema) |
+| Wrong phase | `PHASE_NOT_ALLOWED` | `declaredPhase: '*'` — never fires for `get_advice` |
 
-- **MA-103 (High)** - fee charged while the report is evicted.
+Every guard returns `state` unchanged (the input state reference), so cash,
+ledger and NAV are untouched on rejection.
 
-## Gate summary
+### Cancellation
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass |
-| Effective | Partial |
-| Observable and recoverable | Pass for codes; Partial for silent eviction and no cancel |
-| Settled and durable | Partial |
-| Repeatable and economical | Partial |
+- There is no cancel/refund tool for an advice request in the registry. A
+  purchased read is irrevocable and delivers automatically at `dueAt`.
+- That is a defined *non-destructive* outcome in the sense that a failed
+  request never costs money, but an agent that changes its mind cannot cancel
+  after paying.
 
-## Stage verdict
+### Charge-then-drop risk
 
-Partially functional. The failure surface is specific and safe for the caller,
-but the booking cannot be cancelled and the bounded queue can turn a paid request
-into a loss without a code or notice.
+- `pendingAdviceRequests` is appended and sliced to `MAX_PENDING_ADVICE = 24`
+  (`info-advice.ts`). When 24 requests are already pending, the oldest is
+  evicted even though its 50,000 ¢ fee was already posted. The report is never
+  delivered and no refund is issued. See F3.
+- `adviceReads` (`MAX_ADVICE_READS = 16`) also evicts the oldest retained
+  read, but the delivered signal is retained separately (24-entry
+  `deliveredSignals` map) and the decision path does not re-read
+  `adviceReads`.
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+### Evidence matrix
+
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Specific rejection codes | `info-advice.ts` return branches | source-verified | pass |
+| Codes are recoverable & non-destructive | state returned unchanged; enabling tools named | source-verified | pass |
+| No path charges while dropping the report | pending cap eviction | source-verified | **fail at cap (F3)** |
+| Wrong-phase / stale / duplicate fail safe | no `PHASE_NOT_ALLOWED` for `*`; stale & duplicate before ledger | source-verified | pass |
+| Cancel exists | none | source-verified | n/a (not offered) |
+
+## Trace record
+
+- Public tool: `get_advice`; consumers reject stale/unknown refs.
+- Handler: `infoAdviceToolEntries`.
+- Engine mutation: none on rejection.
+- Night caller: `finance-system.ts#advanceAdviceNight` (auto-delivery, no
+  cancel hook).
+- Ledger/NAV: untouched on every rejection path.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Rejection/guard paths are clean. The pending-cap eviction is the only path
+that can take the fee and deliver nothing (F3).
+

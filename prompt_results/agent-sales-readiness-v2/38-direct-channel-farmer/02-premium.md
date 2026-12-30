@@ -1,77 +1,116 @@
-# Stage 2 - Premium
+# Stage 2 — Premium
 
-**Question:** do `directPremiumPct` and `directSalePriceCents` set an engine-derived price the
+Do `directPremiumPct` and `directSalePriceCents` set an engine-derived price the
 sale settles from?
 
-**Verdict: works for crops, with two honesty gaps; does not work for livestock products.**
-`directPremiumPct` is not a dead helper - it is called by `directSalePriceCents`, which
-`sell_direct` calls - but the final settled price is not always the channel price, and the
-animal-product branch never uses either helper.
+## Live caller chain
 
-## The live chain (source-verified)
+- `src/farmbench/engine/direct-channels.ts#directPremiumPct` (line 92) returns
+  `headlinePremiumPct * clamp(standing,0,100) / 100`.
+- It is called by `src/farmbench/engine/direct-channels.ts#directSalePriceCents`
+  (line 101), and by the read model
+  `src/farmbench/tools/registry/quotes.ts#getMarketChannels` (line 359) to
+  publish `effectivePremiumPct`.
+- `directSalePriceCents` is called once inside the live sale handler:
+  `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`
+  → `sell_direct` (line 1293), with
+  `basePrice` (market quote), `channelPremiumPct(channel.price_premium_pct)`, and
+  `standing = getBuyerStanding(state, channelId).score` (line 1056-1057).
+- The resulting `channelPrice` is handed to `settledLotPriceCents` as
+  `marketPriceCentsPerUnit` (lines 1305-1340), then the certification premium
+  (line 1352) and rounding become the `price` passed to `sellSpotLot` (line
+  1370), which posts the cash. `sellSpotLot` is given
+  `treatAsEngineDerived: true`, so the price is not re-derived a second time.
 
-1. `sell_direct` resolves the channel and lot, then
-   `channelPrice = directSalePriceCents(basePrice, channelPremiumPct(channel.price_premium_pct), standing)`
-   where `standing = getBuyerStanding(state, channelId).score`
-   (`src/farmbench/tools/registry/market-channels.ts`, lines 961-962 and 1192-1196).
-2. `directSalePriceCents` -> `directPremiumPct(headline, standing)`
-   (`src/farmbench/engine/direct-channels.ts`, lines 87-107): premium is
-   `headline * clamp(standing,0,100)/100`.
-3. `channelPrice` is passed as `marketPriceCentsPerUnit` to
-   `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts`, lines 476-718), which
-   applies grade adjustment, quality refusal, docks and the delivery-miss penalty.
-4. The result is passed to `sellSpotLot(..., priceIsStateDerived = true)`
-   (`src/farmbench/engine/markets.ts#sellSpotLot`, line 932 onward). With a state-derived price
-   and a non-sample grade, `settlementPriceCents = priceCentsPerUnit` (lines 1036-1039), so the
-   channel price is what posts to cash.
+So the headline premium is genuinely engine-derived, scaled once by standing, and
+settled from that price. No caller price reaches it.
 
-**runtime-probed (`_probe-seed1-dispatcher.ts`, seed 1):**
+## Runtime evidence (seed 1)
 
-| sale | standing | settled c/unit | base c/unit | labour | cash after |
-|---|---|---|---|---|---|
-| 500 bu corn | 50 | 511 | 460 | 22,500 | 10,233,000 |
-| 500 bu soybean | 52 | 1282 | 1150 | 22,500 | 10,851,500 |
-| 100 bu corn | 54 | 515 | 460 | 4,500 | 10,898,500 |
+`sell_direct` on `direct_csa`, 100 bu corn, standing 50:
 
-The premium is standing-scaled and real: 511 = round(460 x 1.11) at standing 50.
+| Field | Value |
+|---|---|
+| `basePriceCentsPerUnit` | 460 |
+| `priceCentsPerUnit` | 511 |
+| implied premium | `460 × (1 + 22×50/100/100) = 460 × 1.11 = 510.6 → 511` |
+| `revenueCents` | 51,100 |
+
+Probe (`probe-direct-channels.seed1.ts`, label `sale_100bu`):
+
+```json
+{"code":"OK","priceCentsPerUnit":511,"basePriceCentsPerUnit":460,
+ "standing":50,"nextStanding":48,"labourCents":4500,
+ "revenueCents":51100,"remainingCapacity":500}
+```
+
+A second sale after the blended standing moved to 52 (`probe-direct-channels-2.seed1.ts`,
+label `next_sale_after_standing_52`) prices at 513:
+
+```json
+{"standing":52,"price":513,"base":460}
+```
+
+That is `460 × (1 + 22×52/100/100) = 460 × 1.1144 = 512.6 → 513`. Standing
+does feed the next premium (about 2¢/bu per 2 standing points at this base).
+
+## Caller-supplied price and premium are refused
+
+- `priceCentsPerUnit` / `priceCents` are in
+  `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`. Passing
+  `priceCentsPerUnit: 999999` returns `OK` at the engine price with
+  `ignoredArgs: ["priceCentsPerUnit"]` (probe `caller_price_only`):
+
+  ```json
+  {"label":"caller_price_only","code":"OK","priceCentsPerUnit":511,
+   "ignoredArgs":["priceCentsPerUnit"],"basePriceCentsPerUnit":460}
+  ```
+
+- **`premiumPct` is not in `IGNORED_SALE_PRICE_ARGS`** and is not an accepted
+  argument, so `sell_direct { premiumPct: 75 }` fails validation with
+  `VALIDATION_ERROR` and the whole call is refused (probe label
+  `caller_supplied_price`). The caller premium is refused, which is the desired
+  outcome, but the error is the generic unsupported-argument rejection rather
+  than a price-rejection code.
 
 ## What is broken or missing
 
-1. **Livestock products pay the headline premium, unscaled by standing.**
-   `market-channels.ts`, lines 1032-1035: `premiumPct = channelPremiumPct(...)` then
-   `channelRevenue = round(baseRevenue * (1 + premiumPct/100))`. Neither `directPremiumPct` nor
-   `directSalePriceCents` is called, so a direct animal-product sale at standing 50 earns the
-   full 22% (or whatever the channel declares) instead of 11%. The standing update at lines
-   1092-1120 still runs, so standing moves but never prices that branch.
-2. **Negative premiums are clamped to zero.** `channelPremiumPct` ->
-   `clampPct` clamps to 0..200 (`direct-channels.ts`, lines 77-83 and 208-210). The catalog's
-   `flower_cull` channel declares `price_premium_pct: -60` (`markets.json`, lines 117-132) and
-   `get_market_channels` advertises -60, but the sale settles at 0.
-   **runtime-probed (helper):** `channelPremiumPct(-60)` returns `0`. The cull outlet pays the
-   full base price instead of the published 60% discount.
-3. **The channel premium can be swallowed by the lot's book value.**
-   `settledLotPriceCents` returns `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`
-   for ordinary crop lots (lines 681-708). A lot whose book value per unit is below the
-   un-premiumed quote settles at book value regardless of the direct premium. In the probe I had
-   to set the lot value above market to see 511; a harvest lot valued exactly at base price
-   settles at 460 and the 11% premium disappears. The premium only sets the *market component*,
-   not the settled price, for raw lots.
-4. **`basePrice` can be zero, then the sale refuses.** If neither the market nor the crop catalog
-   quotes the crop, `sell_direct` returns `INVALID_SALE` "no reference price available"
-   (`market-channels.ts:1171-1177`) - honest, but it means a direct channel cannot price a crop
-   the spot market does not quote even when the channel lists it.
+### 1. Livestock direct sales ignore standing in the premium (MEDIUM)
 
-## How to fix
+The `sell_direct` livestock branch (`sellDirectLivestockProduct`, lines
+1124-1137) computes:
 
-- Livestock branch: replace `channelRevenue = round(baseRevenue * (1 + premiumPct/100))` with
-  `directSalePriceCents(baseRevenuePerUnit, premiumPct, standing)` (or apply
-  `directPremiumPct` to the adjustment) so standing prices every direct sale, and echo
-  `standing`/`premiumPct` in the result.
-- Negative premiums: allow the clamp to span `-100..200` in `clampPct`, or reject negative
-  catalog premiums at catalog load (`src/farmbench/catalog/markets.ts#parseMarketCatalog`).
-  Ensure `directSalePriceCents` refuses a non-positive result with a typed code rather than a
-  `RangeError` from `sellSpotLot`.
-- Book-value cap: document it in the direct channel readout (or pass
-  `bookValueIsCostBasisOnly` only where the channel premium is meant to be authoritative). Right
-  now `directPremiumPct` is advertised as "the premium" but is only one input to the settled
-  price.
+```ts
+const premiumPct = channelPremiumPct(channel.price_premium_pct);
+const channelRevenue = Math.round(baseRevenue * (1 + premiumPct / 100));
+```
+
+It uses the raw headline premium and never calls `directPremiumPct` or
+`directSalePriceCents`. `standing` is read at line 1056 but only used for the
+`standing` / `nextStanding` readout and delta; it does not scale the paid
+premium. This is a source-verified defect (the seed-1 egg probe stopped at the
+unrelated `TRACEABILITY_INCOMPLETE` gate before settlement).
+
+**Fix.** Replace the livestock branch's premium math with
+`directSalePriceCents(baseRevenuePerUnit, channelPremiumPct(channel.price_premium_pct), standing)`
+(or apply `directPremiumPct(premiumPct, standing)` consistently) so a livestock
+product gets the same standing-scaled premium as a crop lot.
+
+### 2. Caller premium rejection is not labelled as a pricing rejection (LOW)
+
+Adding `'premiumPct'`, `'premiumPercent'`, `'premium_pct'` to
+`IGNORED_SALE_PRICE_ARGS` (or returning `CALLER_PRICING_IGNORED` like
+`sell_spot`) would let an agent distinguish "my premium was ignored, the engine
+price was used" from an unrelated schema error.
+
+## Evidence table
+
+| Check | Evidence class | Result |
+|---|---|---|
+| `directPremiumPct` drives `directSalePriceCents` and the channel read | `source-verified` (caller chain, lines above) | pass |
+| `directSalePriceCents` is the price `sellSpotLot` settles from | `source-verified` + `runtime-probed` (511 = 460×1.11) | pass |
+| Standing changes the next premium price | `runtime-probed` (511 @50 → 513 @52) | pass |
+| Caller-supplied price refused | `runtime-probed` (`caller_price_only` → ignoredArgs, engine price 511) | pass |
+| Caller-supplied premium refused | `runtime-probed` (`premiumPct` → VALIDATION_ERROR) | pass |
+| Livestock direct sale scales premium by standing | `source-verified` (`market-channels.ts:1130-1135`) | **fail** |
+

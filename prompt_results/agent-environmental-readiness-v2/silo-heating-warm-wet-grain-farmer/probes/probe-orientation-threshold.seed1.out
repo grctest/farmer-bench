@@ -1,0 +1,387 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "thresholds": {
+    "grain": {
+      "moisturePctAbove": 20,
+      "temperatureCAbove": 20,
+      "holdingHoursAbove": 24
+    },
+    "oilseed": {
+      "moisturePctAbove": 15,
+      "temperatureCAbove": 15,
+      "holdingHoursAbove": 12
+    }
+  },
+  "directRisk": {
+    "grainAt22_25C_30h": true,
+    "oilseedAt18_18C_18h_asOilseed": true,
+    "oilseedAt18_18C_18h_asGrain": false,
+    "grainAt20_20C_24h": false,
+    "grainAt20_1_20_1_24_1": true
+  },
+  "siloHeatingRiskLotsAt25C": [
+    "LOT-GRAIN-WET",
+    "LOT-GRAIN-UNMEASURED",
+    "LOT-OILSEED"
+  ],
+  "storageStatusCode": "OK",
+  "storageStatusLots": [
+    {
+      "lotId": "LOT-GRAIN-WET",
+      "moisturePct": 22,
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "siloHeatingRisk": true,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": true,
+      "status": "heating",
+      "grainTemperatureC": 25,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 18.859
+    },
+    {
+      "lotId": "LOT-GRAIN-UNMEASURED",
+      "moisturePct": 22,
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "siloHeatingRisk": true,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": true,
+      "status": "heating",
+      "grainTemperatureC": 25,
+      "grainTemperatureSource": "provisional_assumption",
+      "grainTemperatureIsEstimate": true,
+      "equilibriumMoisturePct": 18.859
+    },
+    {
+      "lotId": "LOT-OILSEED",
+      "moisturePct": 18,
+      "wetHoldingHours": 18,
+      "wetHoldingLimitHours": 48,
+      "mycotoxinRiskIndex": 14.4,
+      "siloHeatingRisk": true,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "oilseed": true,
+      "sampleGradeSuspected": false,
+      "status": "heating",
+      "grainTemperatureC": 18,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 18.859
+    },
+    {
+      "lotId": "LOT-DRY",
+      "moisturePct": 14,
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "mycotoxinRiskIndex": 0,
+      "siloHeatingRisk": false,
+      "nextDaySpoilagePct": 3,
+      "storageSensitive": true,
+      "sampleGradeSuspected": false,
+      "status": "dry_safe",
+      "grainTemperatureC": 20,
+      "grainTemperatureSource": "lot_reading",
+      "grainTemperatureIsEstimate": false,
+      "equilibriumMoisturePct": 18.859
+    }
+  ],
+  "storageStatusProvisional": 25,
+  "storageStatusBasis": "lot grainTemperatureC when recorded, else the labelled provisional warm-grain assumption; never air temperature",
+  "observationCode": "OK",
+  "observationStorageKeys": [
+    "active",
+    "structures",
+    "lots",
+    "binEntrySafety",
+    "drying"
+  ],
+  "observationLots": [
+    {
+      "lotId": "LOT-GRAIN-WET",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 22,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grainTemperatureC": 25,
+      "grade": "US No. 1",
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "sampleGradeSuspected": true,
+      "siloHeatingRisk": true,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    {
+      "lotId": "LOT-GRAIN-UNMEASURED",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 22,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grade": "US No. 1",
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "sampleGradeSuspected": true,
+      "siloHeatingRisk": true,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    {
+      "lotId": "LOT-OILSEED",
+      "productId": "canola",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 18,
+      "safeStorageMoistureMinPct": 8,
+      "safeStorageMoistureMaxPct": 10,
+      "grainTemperatureC": 18,
+      "grade": "US No. 1",
+      "wetHoldingHours": 18,
+      "wetHoldingLimitHours": 48,
+      "mycotoxinRiskIndex": 14.4,
+      "sampleGradeSuspected": false,
+      "siloHeatingRisk": true,
+      "oilseed": true,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 15,
+        "temperatureCAbove": 15,
+        "holdingHoursAbove": 12
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    {
+      "lotId": "LOT-DRY",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 14,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grainTemperatureC": 20,
+      "grade": "US No. 1",
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "mycotoxinRiskIndex": 0,
+      "sampleGradeSuspected": false,
+      "siloHeatingRisk": false,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "store_grain",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    }
+  ],
+  "observationHeatingRiskSummary": null,
+  "observationStructureRisk": [
+    {
+      "id": "barn",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "machine_shed",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "grain_bin_hopper",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "fuel_tank",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "water_system",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "perimeter_fence",
+      "status": "watch",
+      "riskSummary": {
+        "heating": false,
+        "sampleGradeSuspected": false,
+        "wetHolding": false
+      }
+    },
+    {
+      "id": "BIN-66",
+      "status": "heating",
+      "riskSummary": {
+        "heating": true,
+        "sampleGradeSuspected": true,
+        "wetHolding": true
+      }
+    }
+  ],
+  "observationLotByLot": {
+    "LOT-GRAIN-WET": {
+      "lotId": "LOT-GRAIN-WET",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 22,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grainTemperatureC": 25,
+      "grade": "US No. 1",
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "sampleGradeSuspected": true,
+      "siloHeatingRisk": true,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    "LOT-GRAIN-UNMEASURED": {
+      "lotId": "LOT-GRAIN-UNMEASURED",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 22,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grade": "US No. 1",
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72,
+      "mycotoxinRiskIndex": 72,
+      "sampleGradeSuspected": true,
+      "siloHeatingRisk": true,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    "LOT-OILSEED": {
+      "lotId": "LOT-OILSEED",
+      "productId": "canola",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 18,
+      "safeStorageMoistureMinPct": 8,
+      "safeStorageMoistureMaxPct": 10,
+      "grainTemperatureC": 18,
+      "grade": "US No. 1",
+      "wetHoldingHours": 18,
+      "wetHoldingLimitHours": 48,
+      "mycotoxinRiskIndex": 14.4,
+      "sampleGradeSuspected": false,
+      "siloHeatingRisk": true,
+      "oilseed": true,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 15,
+        "temperatureCAbove": 15,
+        "holdingHoursAbove": 12
+      },
+      "enablingTool": "manage_storage",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    },
+    "LOT-DRY": {
+      "lotId": "LOT-DRY",
+      "productId": "corn",
+      "quantity": 1000,
+      "unit": "bu",
+      "storageStructureId": "BIN-66",
+      "moisturePct": 14,
+      "safeStorageMoistureMinPct": 13,
+      "safeStorageMoistureMaxPct": 15,
+      "grainTemperatureC": 20,
+      "grade": "US No. 1",
+      "wetHoldingHours": 0,
+      "wetHoldingLimitHours": null,
+      "mycotoxinRiskIndex": 0,
+      "sampleGradeSuspected": false,
+      "siloHeatingRisk": false,
+      "oilseed": false,
+      "siloHeatingThresholds": {
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24
+      },
+      "enablingTool": "store_grain",
+      "storedYearIndex": 0,
+      "storedDay": 1
+    }
+  }
+}

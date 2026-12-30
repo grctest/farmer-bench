@@ -1,0 +1,63 @@
+{
+  "seed": "1",
+  "capacityKeys": [
+    "phase",
+    "sprayBillPricing",
+    "windowHours",
+    "crewHours",
+    "milkingHoursReserved",
+    "dutyHoursReserved",
+    "choreHoursReserved",
+    "choreReservationEnabled",
+    "choreHoursByOperator",
+    "overheadReserveHours",
+    "overheadReserveHoursPerDay",
+    "availableCrewHours",
+    "ownerHoursBudget",
+    "ownerHoursUsed",
+    "ownerHoursCap",
+    "ownerOvertimeMultiplier",
+    "ownerOvertimeHours",
+    "crew",
+    "effectiveCrew",
+    "machines",
+    "trucks",
+    "boundMachines",
+    "schedulableMachines",
+    "schedulableCrew",
+    "bindableCrew",
+    "schedulableBindableCrew",
+    "apiaryChoreCapacity",
+    "livestockChoreCapacity",
+    "workOrders",
+    "queued",
+    "pausedWeather",
+    "active",
+    "pausedOrders",
+    "resumeTelemetry",
+    "ownerStatus"
+  ],
+  "hasGoverningConstraint": false,
+  "hasBindingConstraint": false,
+  "createdOrder": {
+    "id": "WO-001",
+    "status": "proposed"
+  },
+  "activateWithAttachmentArg": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "activate_work_order",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "proposedOrderAfterPhaseTick": {
+    "id": "WO-002",
+    "beforeTick": "proposed",
+    "afterTick": "proposed"
+  }
+}

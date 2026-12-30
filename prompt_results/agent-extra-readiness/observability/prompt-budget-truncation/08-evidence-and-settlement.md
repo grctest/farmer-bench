@@ -1,110 +1,93 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-## What this stage must prove
+## Scope
 
-After a busy day, an auditor can answer from stored artifacts: which alerts, deadlines and
-enabling tools reached the agent, which were trimmed, and what the agent did in response.
-The contract is `lat.md/providers.md#Retries, telemetry, and evidence`,
-`lat.md/runner-internals.md#Turn transcripts`,
-`lat.md/persistence.md#Run store` and `lat.md/cli-commands.md#Replay, timeline, and diff`,
-plus the audit prompt's requirement to capture the per-run `transcript.json`.
+Does `transcript.json` show the agent received, and acted on, the deadline /
+enabling tool — or was it dropped from the prompt? Is the window evidence
+persisted and observable? (`prompts/.../12-prompt-budget-truncation-farmer.md`
+§3.8, §2).
+
+## What the contract says
+
+- Each attempt pushes a `TranscriptEntry` carrying prompt fingerprint, call
+  channel, token usage, latency and error code; provider errors end the day
+  instead of throwing (`lat.md/providers.md#Session loop`).
+- `report` and `timeline` attach/consume the `archive.json`/`transcript.json`
+  paths; `timeline` falls back to the persisted store transcript
+  (`lat.md/cli-commands.md#Replay, timeline, and diff`).
+- Provider turns are persisted for the operator dashboard's prompt-budget
+  review (`src/_elysia/app/src/routes/runs.ts:1009`).
 
 ## What works
 
-- Every provider round writes a `TranscriptEntry` carrying the prompt fingerprint, channel,
-  usage, latency, error code and the window evidence: `trimmedSections`,
-  `droppedCriticalAlertIds`, `budgetChars`, `maxPromptChars`, `toolSchemaChars`,
-  `outputReserveChars`, `truncated`, `alertsDropped`, `criticalAlertsDropped`,
-  `droppedDeadlineAlertIds`, `droppedCriticalEnablingTools` and `contextDegraded`
-  (`src/farmbench/providers/session.ts#promptWindowEvidence`, session.ts:524-557;
-  `TranscriptEntry`, session.ts:89-150).
-- Those turns are persisted through `ProviderTelemetryStore.recordProviderTurn(s)` into the
-  `provider_turn` table (`src/farmbench/persistence/run-store.ts`, run-store.ts:672-733),
-  and the attempt manifest carries `contextSource`, `contextTokens`, `contextDegraded`,
-  `contextError`, `transcriptRounds`, `providerDays`, `phasesCompleted` and usage
-  (`src/farmbench/season/attempt.ts#executeAttempt`, attempt.ts:598-620, 640-683).
-- The dispatcher transcript (tool name, round, phase, error code) is committed with every
-  phase (`src/farmbench/runner/session-commit.ts#commitSessionPhase`,
-  session-commit.ts:77-110), so the agent's calls are stored.
-- The dashboard prompt-budget view reads the window fields and discloses trimmed/truncated
-  turns, capped at `MAX_PROMPT_BUDGET_TURNS` = 50 rows and 12 ids per list
-  (`src/_elysia/app/src/prompt-budget.ts`, prompt-budget.ts:7-10, 41-124, 158-187).
-- `src/farmbench/runner/narrative.ts#exportTranscript` serializes recorded rounds without
-  re-invoking the model (narrative.ts:121).
+- **Window disclosure is persisted per turn.** `probe-07` runs a busy
+  late-season scripted day (day 260, paused `machine breakdown` work order) and
+  `result.transcript` carries `promptChars: 11999`, `trimmedSections`,
+  `truncated: true`, and the tool calls `["repair_machine",
+  "get_machinery_status"]` for the morning turn. The same fields feed
+  `promptBudgetView` in the dashboard transcript route.
+- **The agent received the alert and acted on it.** The prompt text in
+  `probe-07` contains the work-order alert naming both `repair_machine` and
+  `activate_work_order`; the scripted provider called `repair_machine`; the
+  state settles (`machine.outOfService === true`, `readyTick: 1040`,
+  `repairVendor: 'dealer'`, postings = 13). The call is recorded in the
+  transcript with `errorCode: null`.
+- A per-run transcript artifact in `TranscriptTimelineEntry[]` shape was
+  captured at `probes/probe-07-transcript.seed1.json` (4 turns), matching what
+  `runTimeline` expects from `${dir}/transcript.json`.
 
-## What is broken or missing for an AI agent (and its auditor)
+## What is broken or missing for an agent
 
-1. **`transcript.json` is consumed but never produced** (`PBT-05`).
-   `src/farmbench/cli/commands/report.ts#runReport` attaches
-   `transcriptPath: <dir>/transcript.json` unconditionally (report.ts:25), and
-   `src/farmbench/cli/commands/timeline.ts#runTimeline` tries to read it and falls back to
-   the store rows with a warning (timeline.ts:43-70). No run path writes it:
-   `exportTranscript` has no caller anywhere in `src/`, and `persistScoredRun`
-   (`src/farmbench/cli/commands/run.ts#persistScoredRun`) writes the store, manifest and
-   archive only. The audit prompt's stage-8 artifact therefore does not exist.
-2. **The prompt itself is never stored** (`PBT-05`, `PBT-06`). `provider_turn` keeps the
-   `TranscriptEntry` fields and a bounded tool-arg preview (`recordProviderTurn`,
-   session.ts:480-522), not the prompt text or the observation the agent saw. A
-   `promptFingerprint` can prove two prompts differed, not what they contained. Rebuilding
-   the prompt requires replaying `buildDayPrompt` against a restored snapshot, and no
-   replay command does that.
-3. **Provider-turn retention drops most of a 365-day season** (`PBT-06`).
-   `PROVIDER_TURN_RETENTION` is 5,000 rows per run (run-store.ts:114) and the oldest rows
-   are pruned on every insert (run-store.ts:672-733). At 40 rounds/day a full year is up to
-   14,600 turns, so early-season window evidence is gone from the archived `run.sqlite`;
-   nothing else keeps a copy (`attempt.ts` aggregates the transcript into counters only,
-   attempt.ts:598-620).
-4. **Reduced-observability losses are not recorded** (`PBT-04`).
-   `PromptWindow.unobservableCriticalAlerts` (prompt.ts:76-92, 545-561, 937-939) is not in
-   `promptWindowEvidence` and has no `TranscriptEntry` field, so a critical alert removed by
-   `--observability delayed|missing` (a live season flag, season/cli.ts:104, 769) leaves no
-   trace in the run artifacts.
-5. **Tool results are truncated in the conversation and never persisted**
-   (`PBT-07`). `src/farmbench/providers/conversation.ts#toolResultContent` slices every
-   result to `MAX_TOOL_RESULT_PREVIEW_CHARS` = 2,000 characters (conversation.ts:122-145;
-   limits.ts:23), while `boundToolResultData` only guarantees a front-loaded critical
-   section for results over 512 KiB (`src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`,
-   dispatcher-transcript.ts:246-281). Older rounds are then collapsed to 240 characters
-   and folded into summaries by `#trimConversation` (conversation.ts:238-304). The full
-   result is not written to the store, so once the conversation is trimmed it is
-   unrecoverable.
-6. **The bounded preview can lose its own critical tail** (`PBT-08`).
-   `#decisionCriticalPreview` preserves `alerts`/`deadlines` (top-level and under
-   `changes`) but not `notices`, work-order pauses or herd care objects
-   (dispatcher-transcript.ts:185-243). `criticalText` is then sliced to
-   `MAX_CRITICAL_RESULT_PREVIEW_CHARS` = 1,200 (dispatcher-transcript.ts:263-269;
-   limits.ts:26), which can cut the critical JSON mid-object, and the 2,000-character
-   conversation slice can cut it again.
-7. **Settlement is not linked to the prompt decision.** Transcript rows record the tool
-   names the agent called (session.ts:1294-1296) and the state changes settle normally, but
-   no artifact joins "deadline/alert shown in prompt N" to "tool called in round M" to
-   "ledger posting P". The dropped-id fields are the only bridge, and they exist only for
-   alerts.
-
-## How to fix
-
-- Wire `exportTranscript` into `persistScoredRun`/`finishManagedRun` (and the human session
-  finalizer) so `<runDir>/transcript.json` exists before `report`/`timeline` read it, or
-  remove the reads and publish the store path (`PBT-05`).
-- Persist a compact per-turn prompt evidence record (window fields, prompt hash, trimmed
-  section counts, dropped ids, unobservable records) in the archive, not only in a
-  pruned SQLite table (`PBT-04`, `PBT-06`).
-- Add `unobservableCriticalAlerts` and `contextFloorChars` to `TranscriptEntry`/the
-  manifest (`PBT-04`, `PBT-15`).
-- Apply the decision-critical preview before the 2,000-character cut for every oversized
-  result and persist a digest or the bounded preview with the phase commit (`PBT-07`,
-  `PBT-08`).
-- Emit per-turn `promptContentHash` (`PromptBuildOptions.promptContentHash`, prompt.ts:123-124)
-  so an archived prompt can at least be verified against a replay (`PBT-16`).
+- **`transcript.json` is consumed but never produced.** `report.ts:25` and
+  `timeline.ts:47` read `${dir}/transcript.json`; a repo-wide search finds no
+  writer (`Bun.write`/`writeFile` of a transcript). `timeline` silently falls
+  back to the stored transcript (`transcriptSource: 'store'`), so the file is
+  an optional artifact that no run creates. The prompt explicitly asks to
+  "capture the per-run `transcript.json` artifact used by the report and
+  timeline tooling" — in practice the persisted store transcript is the only
+  real source.
+- **`MAX_TRANSCRIPT_ENTRIES` (5,000) splices the oldest entries.** `probe-09`
+  pushes 5,001 entries and the first entry (the only `repair_machine` evidence)
+  is removed (`earliestEnablingToolEvidenceSurvived: false`). With persistence,
+  `session-commit.ts:102-108` does the same after a phase commit. Any
+  cross-day "why was that tool called" evidence past 5,000 calls is gone; only
+  the last entries survive, and today's prompt transcript is limited to the last
+  5 (`tool-transcript` → 2).
+- **An oversized read can lose its own critical preview.** `probe-08` shows
+  that when the critical slice exceeds 1,200 chars, `criticalPreviewText`
+  replaces arrays with `"N item(s)"` (e.g.
+  `CRITICAL: {"truncated":true,"alerts":"2 item(s)","deadlines":"8 item(s)",…}`),
+  dropping alert/deadline ids, and the raw `preview` tail is a char slice of
+  JSON (not parseable). For a 512 KiB cap this is rare for the current
+  observation (~98 KB day 1), but a large read can hit it.
+- **`MockProvider` cannot drive a day loop.** `probe-10` returns
+  `outcome: "agent_failure"`, `failureClass: "no_action_response"`,
+  `errorCode: "response is not valid JSON"` because `MockProvider` emits
+  `` `mock response to: …` `` rather than a fenced JSON call envelope. It is
+  therefore not a usable cross-check for the prompt window; `ScriptedProvider`
+  is.
+- **Year-scale evidence is limited.** No 365-day live dispatcher year was run
+  (see [verification.md](verification.md)). The committed seed-1 reference
+  artifact (`docs/reference/scripted-year-baseline.json`) records the scripted
+  farm year as `completed`, `terminalNavCents: 12064668`,
+  `profitCents: -23045970`, `harvestedCropLots: 0` — it is a scripted baseline,
+  not a prompt-window transcript, so it cannot confirm per-day trimming over a
+  full year.
 
 ## Evidence
 
-Source-verified: session.ts:89-150, 480-557, 1294-1296; prompt.ts:76-92, 123-124,
-545-561, 937-939; conversation.ts:122-145, 238-304; dispatcher-transcript.ts:185-281;
-limits.ts:23-26; run-store.ts:114, 672-733; session-commit.ts:77-110; attempt.ts:598-683;
-report.ts:25; timeline.ts:43-70; narrative.ts:121; season/cli.ts:104, 769;
-prompt-budget.ts:7-10, 41-124, 158-187.
-Live caller chain: `season/orchestration.ts#orchestrateSeason` →
-`season/attempt.ts#executeAttempt` → `providers/session.ts#runProviderDay`; persistence via
-`runner/session-commit.ts#commitSessionPhase` and `persistence/run-store.ts#recordProviderTurn`.
-No runtime probe was run; per the runner brief this audit is static.
+- `source-verified`: `src/farmbench/cli/commands/report.ts` (line 25),
+  `src/farmbench/cli/commands/timeline.ts` (lines 36-108),
+  `src/farmbench/runner/limits.ts#MAX_TRANSCRIPT_ENTRIES` (line 17),
+  `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (line
+  548), `src/farmbench/providers/mock.ts#MockProvider`.
+- `runtime-probed-seed1`: `probes/probe-07-evidence-and-settlement.seed1.ts` /
+  `.seed1.out` + `probes/probe-07-transcript.seed1.json`;
+  `probes/probe-08-bound-tool-result.seed1.ts` / `.seed1.out`;
+  `probes/probe-09-transcript-cap.seed1.ts` / `.seed1.out`;
+  `probes/probe-10-mock-crosscheck.seed1.ts` / `.seed1.out`.
+- `time-injected-seed1-state`: `probe-07` day-260 clock.
+- `committed-reference-artifact`: `docs/reference/scripted-year-baseline.json`.
+- Finding references: F5 (`transcript.json`), F6 (critical preview), F9
+  (canonicalHash crash), F10 (`MockProvider`).
+

@@ -1,43 +1,65 @@
-# Stage 7 — Replay probe
+# 07 — Replay probe
 
-Question: does a full replay produce each row exactly once, with no skips or duplicates?
+## Stage question
 
-## Two replay products
+Does a full replay produce each row exactly once, with no skips or duplicates?
 
-1. **Snapshot replay** (`replay-cursor.ts#openReplayCursor`, `#seekCursor`, `#stepCursor`; CLI `replay --frames`, `replay --resume`, `replay diff`): reads `state_snapshot` rows in id order, verifies each with `parseSnapshotRow`. One row → one frame; nothing is skipped or duplicated by construction (see stage 5).
-2. **Timeline replay** (`runner/timeline.ts#buildRunTimeline`, `runner/replay-cursor.ts#buildFullReplayTimeline`; CLI `timeline`): merges day logs, event evidence (with rowid `seq`) and transcript entries, sorted by tick → seq → id.
+## Source trace
 
-## What holds
+| Symbol | Location | Role |
+|---|---|---|
+| `openReplayCursor` | `src/farmbench/runner/replay-cursor.ts:76` | builds `ReplayFrame[]` from `store.readSnapshotStates(runId, {offset, limit})` |
+| `seekCursor` / `stepCursor` | `replay-cursor.ts:127,115` | frame navigation |
+| `diffFrames` | `replay-cursor.ts:176` | added/removed posting/event/notice ids, lots, work orders |
+| `buildFullReplayTimeline` | `replay-cursor.ts:320` | merges day logs, recorded events and transcript |
+| `readSnapshotStates` | `src/farmbench/persistence/run-store.ts:662` | parses every snapshot via `parseSnapshotRow` |
 
-- Snapshot frames are complete and ordered; paging keeps absolute indices.
-- Event evidence carries commit order (`EventEvidenceWithSeq`) and is hash-verified row by row.
-- The timeline never re-invokes the engine or model, and the seed is never exposed.
-- Frame diffs (cash/NAV/lot/work-order/posting/event/notice ids) are derived from two verified frames.
+### Live-caller chain
 
-## F-06 (Medium) — `replay --resume --until-day` cannot reach a past target
+- CLI: `src/farmbench/cli/commands/replay.ts:79,145` (`replay`, `replay --frames`,
+  `replay --diff`, `replay --resume`, `replay --probe`) and
+  `src/farmbench/cli/commands/timeline.ts:83`.
+- Dashboard: `src/_elysia/app/src/routes/runs.ts:602` (`/api/runs/:runRef/replay`)
+  and `:683` (`/replay/state`).
+- **Agent tool surface: none.** `Object.keys(TOOL_REGISTRY)` contains no tool
+  matching `replay|snapshot|checkpoint` (probe:
+  `toolNamesMatchingCursorSurface = []`). A provider-driven agent cannot replay
+  or diff its own committed frames.
 
-`cli/commands/replay.ts#runReplayResume` always restores the **newest** snapshot (`snapshots.at(-1)`), then seeks a `target` = last snapshot whose day ≤ `--until-day`, and advances only while `session.ticks < target.tick`. If `untilDay` is earlier than the newest snapshot, `target.tick` is already behind the restored state, the loop does zero work, and `resumedStateHash` (newest) is compared with `uninterruptedStateHash` (target) → `equal: false`; with `--strict` the command exits 1. The option is therefore only meaningful for the latest day, which makes the "strict replay" verification vacuous or always-failing. Fix: build the session from the target snapshot (or from the last snapshot at/before `untilDay`) and compare against that same snapshot, or document `--until-day` as forward-only and reject past days with exit 2.
+## Runtime probe (`--seed 1`)
 
-## F-14 (Low) — the grid cursor is bound to the newest snapshot, not the newest snapshot with grid rows
+- 17 committed snapshots replayed from the store.
+- 0 duplicate ticks.
+- `diffFrames` over consecutive frames reported 39 newly added posting ids, 0
+  repeated adds, 0 removed.
+- Cumulative posting ids over raw frames = 380 (full ledger in each frame), 40
+  unique — i.e. the frame payload is cumulative, so a naive consumer must diff
+  frames, not concatenate them.
+- Paged cursor (`offset 0 limit 5` then `offset 5 limit 5`) returned absolute
+  indices `[0..4]` and `[5..9]` with no overlap.
+- `seekCursor(stepCursor(cursor, 1), 1).position = 1`.
 
-`persistence/grid-snapshots.ts#latestGridSnapshotId` is `SELECT id FROM state_snapshot ... ORDER BY id DESC LIMIT 1`, and `readLatestGridSnapshots` reads only that id's rows. `get_grid_status`, `replay`, and the human-session restore all use it. If the newest snapshot has no grid rows, grid truth reads as empty rather than stale-but-usable:
+## What works
 
-- `_elysia/app/src/sessions/manager.ts#HumanSession.finalize` writes a terminal snapshot **without** grid records (`writeSnapshot(identity.runId, toolSession.run.state)` at line 1162), unlike `season/attempt.ts`, which passes `snapshotSessionGrid(session)` at the terminal and failure writes. After a mid-phase stop the terminal state differs from the last phase commit, so the terminal snapshot becomes the newest row and the grid view/restore for that run is empty.
-- The opening tick-0 snapshot likewise has no grid rows, so before the first phase commit `get_grid_status` reports a `snapshotId` with zero layers.
-- The AI attempt path is safe because both terminal writes include grid records.
+- Full replay is lossless and duplicate-free for phase-mode runs.
+- Paging, seeking and frame diffs behave correctly.
+- Every replay frame is hash-verified on read.
 
-Fix: resolve the newest snapshot **having** grid rows for the run (`SELECT MAX(snapshot_id) FROM grid_snapshot WHERE run_id = ?`), or always pass grid records on terminal writes.
+## What is broken or missing for an AI agent
 
-## F-15 (Low) — `seekCursor` assumes one frame per tick
+- **F4 (Medium):** replay is not part of the public tool surface. The persona in
+  the prompt ("reads back the append stream through replay") can only do this
+  after the run via the CLI or dashboard, not during the 365-day loop.
+- **F4 (Medium):** replay ignores the append cursor entirely (see
+  [05-row-parsing.md](05-row-parsing.md)); the docs imply a cursor-bounded
+  guarantee that the code does not implement.
 
-`replay-cursor.ts#seekCursor` binary-searches the last frame with `tick <= target` and assumes frames are totally ordered by tick. Frames are ordered by row id, and two commits can share a tick (a Night phase commit and a reflection commit both at the morning tick of the next day; see `persistReflectionResolution`). For a target equal to that tick, the search returns the later-inserted reflection frame rather than the night frame. Cash and NAV are identical in the usual case, but a diff anchored "at tick T" can select a different state than an operator expects. Fix: define a tie-break (e.g., last frame at tick T by id) and document it, or key frames by `(tick, id)`.
+## Fix
 
-## Duplicate-id risk in the timeline
+- Add a bounded read-only replay tool for agents (e.g. `get_replay_frame` by
+  tick/index, or `diff_replay_frames`), wired to `openReplayCursor`/`diffFrames`.
+  Because snapshots are read-only this does not mutate state and can be gated to
+  `*` phases.
+- If that is out of scope, scrub the doc wording so the cursor is not described
+  as the replay bound.
 
-`timeline.ts#buildRunTimeline` derives a day-log entry id from `yearIndex:day:phase:tick` only, not from the payload or row id. Two day logs for the same phase (possible after a crash-resume re-run, [F-05](../findings-and-fixes.md#f-05-medium)) render as two entries with the same id. Similarly `transcriptToTimeline` keys by `yearIndex:day:phase:round:tick`, so two calls recorded in the same round collapse to one id. Neither drops a row, but the ids are not unique keys.
-
-## Assessment
-
-Snapshot replay under the lens is lossless and duplicate-free. The cursor bugs are in the operator-facing seek/resume layer (F-06) and the grid binding (F-14), plus an ordering ambiguity (F-15). None corrupts scored evidence; F-06 makes a verification flag untrustworthy.
-
-Evidence: source-verified (`runner/replay-cursor.ts`, `runner/timeline.ts`, `persistence/grid-snapshots.ts`, `cli/commands/replay.ts`, `_elysia/app/src/sessions/manager.ts`, `season/attempt.ts`).

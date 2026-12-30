@@ -1,53 +1,38 @@
-# Stage 7 — Cancellation, penalties and failure modes
+# 7. Cancellation, penalties and failure modes
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` (F-001 40 acres; base locked cost 28,000c, penalty 7,000c) · horizon 365 days / 1,460 ticks. Runtime not re-probed.
+## Scope
 
-**Stage verdict: Partially functional.** The 25% term, standing hit and failure codes are correct, but recycled booking ids make the cancellation path fail after a cancel/rebook cycle.
+Verify the 25% cancellation penalty, −3 standing on cancellation, no minted grain/cash/crew-days, the documented failure paths, and that a cancelled recorded-only hire leaves no phantom delivery receivable.
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | `cancel_contractor_booking` is `domain:'machinery'`, `action:'cancel_booking'`, `phase:'M/A/E'`; accepts `bookingId`/`booking_id`/`id` (schema aliases). `hire_contractor` publishes `cancellationPct:0.25` and `cancellationPenaltyCents` on booking. | `machinery.ts:2118-2165`; `hire-contractor.ts:770-780` | source-verified |
+| **Reachable** | Cancellation available in M/A/E when external labour is allowed; probe cancelled a booked hauling window successfully. | `machinery.ts:2118-2125`; probe `cancellation` | runtime-probed |
+| **Executed** | `cancel_contractor_booking` resolves the scheduled `contractor_booking`, calls `settleBookingForfeiture`, which computes `lockedCost * 0.25`, posts `contractor_expense`/`cash` (or `postUncoveredObligation` if cash short), removes the scheduled item, emits `CONTRACTOR_BOOKING_FORFEITED`, and calls `adjustReputation(contractor, -3)`. | `machinery.ts:2128-2165`; `coop-system.ts:808-893`; `contractor-terms.ts` | source-verified + runtime-probed |
+| **Effective** | Probe: locked 28,000c → penalty 7,000c (25%); standing 50 → 47; one ledger posting; scheduled booking removed; no inventory/elevator change. `CONTRACTOR_CANCELLATION_PCT=0.25` is re-exported and read once from `contractor-terms.ts`. | probe `cancellation`; `contractor-terms.ts:1-24` | runtime-probed |
+| **Observable & recoverable** | Specific codes: `CONTRACTOR_UNAVAILABLE` (peak/exhaustion or horizon), `UNKNOWN_FIELD`, `VALIDATION_ERROR` (below-quote/fractional acres/same-day), `PHASE_NOT_ALLOWED` (dispatcher), `EXTERNAL_LABOR_DISABLED` (dispatcher), `UNKNOWN_BOOKING`; each is non-destructive and carries next-action data (`nextAvailableWeek`, `enablingTool`, `get_contractor_market` hint). A zero-capacity quote does not throw through the public path: `contractorWeekQuote` returns 0 and `bookContractor` returns structured `CONTRACTOR_UNAVAILABLE`. | `hire-contractor.ts:276-405,450-666`; `contractor-capacity.ts:414-465`; `dispatcher.ts:1219-1244`; `tool-codes.ts:96-102` | source-verified |
+| **Settled & durable** | Cancellation removes the row and posts the penalty once; repeat call resolves `UNKNOWN_BOOKING`; a settled booking is already removed. No receivable, inventory or drug/ticket movement is written. | `coop-system.ts:808-893`; probe `cancellation` | runtime-probed + source-verified |
+| **Repeatable & economical** | Cancelling a recorded-only hire never leaves a phantom delivery; the 25% penalty is the only cost. The `contractorRate` `RangeError('CONTRACTOR_UNAVAILABLE')` exists as a pure-helper guard, but public booking paths convert exhaustion to a structured result before calling it. | `commercial-helpers.ts:16-24`; `contractor-capacity.ts:235-266,426` | source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 7.1 | `CONTRACTOR_CANCELLATION_PCT = 0.25` | source-verified | `contractor-capacity.ts` (123); a second literal `CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25` in `coop-system.ts` (723) |
-| 7.2 | The penalty is 25% of the locked cost | source-verified | `cancellationPenaltyFromCostCents` → `cancellationPenaltyCents(cost, 1)` = `round(cost × 0.25)` (`contractor-capacity.ts:479-500`); `coop-system.ts#contractorBookingCancellationCents` (729–733) |
-| 7.3 | Cancelling charges the penalty and drops contractor standing by 3 | source-verified | `cancel_contractor_booking` (`machinery.ts:1983-2037`); `settleBookingForfeiture` (`coop-system.ts:740-816`): ledger 754–775 or `postUncoveredObligation` 776–784, `adjustReputation(-3)` 787–814 |
-| 7.4 | No grain, cash or crew-days are minted by a cancellation | source-verified | Only `contractor_expense` debit / cash credit (or AP) and item removal; no inventory or field write |
-| 7.5 | A cancelled recorded-only hire leaves no phantom delivery receivable | source-verified | The booking never creates a receivable or elevator lot; `state.elevator` is untouched (`coop-system.ts:1414-1426`) |
-| 7.6 | Peak exhaustion is a specific, recoverable refusal | source-verified | `CONTRACTOR_UNAVAILABLE` + `nextAvailableWeek` + notice (`hire-contractor.ts:558-579, 726-747`) |
-| 7.7 | Missing field / wrong phase / below-quote / external-labour-disabled refusals are specific | source-verified | `UNKNOWN_FIELD` (285–288); `PHASE_NOT_ALLOWED` (`dispatcher.ts:1178-1192`); `VALIDATION_ERROR` with `quotedRatePerAcre` (586–601, 755–771); `EXTERNAL_LABOR_DISABLED` (`dispatcher.ts:1194-1207`) |
-| 7.8 | No harness-survivable `RangeError` escapes the hire path | source-verified | `contractorRate` throws at 0% (`commercial-helpers.ts:20-22`) but every caller guards (`bookContractor` only calls it on success, `contractor-capacity.ts:401-405`; `contractorWeekQuote` guards at 350–353; `tilingRatePerAcre` floors at 1, `hire-contractor.ts:162-169`; `publishedRatePerAcreCents` guards, `machinery.ts:436-438`) |
-| 7.9 | Cancelling twice after a cancel/rebook cycle works | source-verified | **Fail**: booking ids omit the year and are drawn only from live bookings (`hire-contractor.ts:615-621`); `settleBookingForfeiture` appends the literal `NOTICE-CONTRACTOR-FORFEIT-${item.id}` (`coop-system.ts:796`) with no uniqueness check; the second cancel duplicates a notice id and `assertUniqueIds` (`state/invariants.ts:1394-1397`) rejects the returned state in the dispatcher (`dispatcher.ts:1618-1639`) → `VALIDATION_ERROR` `INVARIANT_VIOLATION`, booking not cancelled (HL-H2) |
-| 7.10 | A later booking with a recycled id still settles | source-verified | **Fail**: `settleDueContractorBookings` skips any due item whose `NOTICE-CONTRACTOR-BOOKING-${item.id}` already exists (`coop-system.ts:1154-1155`), and that notice persists across years; the item is never settled or removed (HL-H2) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| 25% constant | `contractor-terms.ts#CONTRACTOR_CANCELLATION_PCT` | source-verified | pass |
+| Penalty formula | `contractor-capacity.ts#cancellationPenaltyCents`, `contractorForfeitureCents` | source-verified | pass |
+| Cancel posts once / removes booking | `settleBookingForfeiture`; probe | runtime-probed | pass |
+| Cancellation standing −3 | `CONTRACTOR_BOOKING_CANCEL_STANDING`; probe 50→47 | runtime-probed | pass |
+| No grain/cash/crew minted | `settleBookingForfeiture`; probe | runtime-probed | pass |
+| Failure paths specific | `CONTRACTOR_UNAVAILABLE`, `UNKNOWN_FIELD`, `VALIDATION_ERROR`, `PHASE_NOT_ALLOWED`, `EXTERNAL_LABOR_DISABLED` | source-verified | pass |
+| No phantom receivable | cancellation posts no receivable; probe | runtime-probed | pass |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `cancel_contractor_booking` `{bookingId \| booking_id \| id}`; `hire_contractor` for the booking; `get_contractor_market` for quotes. |
-| Registration and availability predicate | `cancel_contractor_booking` is registered in `machineryToolEntries` (`machinery.ts:1983-2037`), phase `M/A/E`, not hidden by `availableToolsForState`, but dispatcher-gated by `EXTERNAL_LABOR_GATED_TOOLS` (HL-M... see findings). |
-| Handler | `cancel_contractor_booking` inline invoke; `settleBookingForfeiture` engine helper. |
-| Engine mutation | Ledger/AP, `scheduled` removal, `reputation` update, notice append. |
-| Scheduler/Night caller | Cancellation tool is synchronous; the Night lapse path is `settleDueContractorBookings`. |
-| Persisted state and invariants | `NOTICE-CONTRACTOR-FORFEIT-<id>`; `contractor_booking_deferrals:<id>` funds key is never cleared; `assertUniqueIds` on notices. |
-| Observation/alert | Cancel result returns `lockedCostCents`, `penaltyCents`, `cancellationPct`; booking alerts for till/bale/plant only. |
-| Ledger/NAV settlement | Penalty debits `contractor_expense`; if cash-poor at Night it becomes `accounts_payable`. |
-| Exact source symbols | `CONTRACTOR_CANCELLATION_PCT`, `cancellationPenaltyCents`, `cancellationPenaltyFromCostCents`, `settleBookingForfeiture`, `cancel_contractor_booking`. |
-| Evidence class | source-verified. |
+No open finding in this stage. The stale historical caveat HL-01 (immediate haul moving grain while labelled recorded-only) is not present in the current source/probe.
 
-## Detail
+## Stage verdict
 
-The penalty math is right and single-shot in the normal path: a 28,000c booking forfeits exactly 7,000c, the item is removed, and contractor standing falls from 50 to 47 (clamped 0..100). The Night lapse path posts the same 25% and the same −3, using accounts payable when cash is short, so lapsing is never cheaper than cancelling. A recorded-only hire leaves no receivable or elevator ticket behind.
+**Fully functional.** Cancellation, penalty, standing loss and all advertised failure paths behave as documented; cancellation is non-destructive to grain/inventory and leaves no phantom receivable.
 
-The cancellation *identity* is the weak point. Sequence reachable on day 1–3 of year 0:
-
-1. `hire_contractor {service:'hauling', fieldId:'F-001', startDay:5}` → booking `CONTRACTOR-hauling-5-1`.
-2. `cancel_contractor_booking` → penalty 25%, notice `NOTICE-CONTRACTOR-FORFEIT-CONTRACTOR-hauling-5-1`.
-3. Re-book the same service/day → the sequence is recomputed from live bookings only, so the id is `CONTRACTOR-hauling-5-1` again.
-4. `cancel_contractor_booking` → a second identical notice id is appended; the dispatcher's invariant check rejects the whole call.
-
-The agent is then left with a live booking it cannot cancel (only settle in full or let it lapse), and the deferred/expiry notices share the same id space. In a multi-year run the settlement-notice guard additionally disables settlement for the recycled id forever while NAV keeps counting its locked cost. The `contractor_booking_deferrals:<id>` counter is also shared across the reuse.
-
-## Findings raised
-
-- HL-H2 (High) — recycled booking identity corrupts notice ids and settlement.
-- HL-L3 (Low) — the public two-argument penalty helper prices a different basis.

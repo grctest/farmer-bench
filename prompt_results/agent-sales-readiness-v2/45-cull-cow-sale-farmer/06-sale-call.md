@@ -1,41 +1,33 @@
-# Stage 6 - Sale call
+# 06 — Sale call
 
-Question: call `sellLivestock` through the dispatcher; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
+**Question.** Call `sellLivestock` through the dispatcher; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
 
-Docs read: `lat.md/tools.md` (Tool registry; Dispatcher sessions; Tool contracts and perception), `lat.md/tool-domains.md` (Result codes; Dry run), `lat.md/tool-plumbing.md` (Livestock sales and processing), `lat.md/error-model.md` (Tool result codes).
+**Answer.** Yes for `manage_livestock action:sell` — reachable, engine-priced, caller price and class upgrade refused. But the same registry exposes a second cull-sale tool (`cull_livestock`) that settles a different, uncurved price.
 
-## Live caller chain (source-verified)
+## What works
 
-`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81, name `manage_livestock`, phase `M/A/E`, `available: state.livestock.length > 0`, `prerequisite: 'livestock'`)
--> `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `availableToolsForState`
--> `src/farmbench/runner/dispatcher.ts#invokeTool` (line 944) -> `invokeToolCore` guards (`ROUND_BUDGET -> PAYLOAD_TOO_LARGE -> UNKNOWN_TOOL -> TOOL_NOT_AVAILABLE -> BANKRUPT -> PHASE_NOT_ALLOWED -> LIMIT_REACHED`) -> `validateToolArgs`
--> `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (251) -> `LIVESTOCK_ACTION_HANDLERS.sell` (3638) -> `sellLivestock` (2720).
+- **Exposure / routing.** `manage_livestock` is registered in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81, available when `state.livestock.length > 0`) and `sell` is wired in `src/farmbench/tools/livestock/registry-livestock.ts#LIVESTOCK_ACTION_HANDLERS` (`sell: sellLivestock`). `sellLivestock` is module-private, which is correct for a handler; the tool is the public surface.
+- **Reachable via dispatcher (seed 1).** `invokeTool(session, 'manage_livestock', { action: 'sell', herdId: 'H-D1', head: 5, ... })` → `code: 'OK'`.
+- **Engine price is authoritative.**
+  - Caller `priceCentsPerHead: 1`, `priceCentsPerKg: 1`, `commissionBps: 500` → all echoed in `ignoredArgs`, not used.
+  - `priceSource: 'cull-value-default'`, `priceCentsPerHead: 74368` (state class `dairy_cow`, multiplier 0.6, welfare 1.023).
+  - Caller `cullClass: 'prime'` → `rejectedCullArgs: ['cullClass']`; only a *more discounted* class (or later `monthsLate`) is accepted, so a caller cannot inflate the price.
+- **Commission from standing, not caller.** `commissionBps: 200` from `auctionFeeSchedule({ head, repeatSeller })` using `getBuyerStanding(state, 'livestock_buyer')`; caller `commissionBps` ignored.
+- **Gate first.** `liveHeadSaleGateBlock` runs before any cash or head move (see 04).
+- **Settlement is real.** `revenueCents: 371840`, `commissionCents: 7437`, `netRevenueCents: 262735`; cash delta on the ledger = +262,735; herd removed (`head: 0`, `valueCents: 0`); a `sale` movement is appended (`{ kind: 'sale', head: 5, ... }`).
+- **`cull_livestock` also rejects caller price.** Seed-1 probe: `priceCentsPerHead: 1` echoed in `ignoredArgs`; pays `120¢/head` for a spent hen.
 
-The second public outlet is `src/farmbench/tools/registry/animal-care.ts` `cull_livestock` (order 92, same phase/availability/prerequisite, handler at 988).
+## What is broken or missing
 
-## What works (runtime-probed, seed 1)
+- **Two public cull-sale outlets price the same herd differently (`F-01`, critical).**
+  - `cull_livestock` (`src/farmbench/tools/registry/animal-care.ts`, order 92) is registered via `animalCareToolEntries` in `src/farmbench/tools/registry.ts` (line ~201) and available whenever livestock exists.
+  - On the same seed-1 high-SCC dairy cow (`avgWeightKg: 650`, `conditionScore: 2`): `cull_livestock` → 106,015¢/head (514,173 cash); `manage_livestock action:sell` → 65,072¢/head (309,287 net).
+  - `cull_livestock` skips `cullPriceCurve`, `catalogSpentHenPriceCents`, `welfarePremiumMultiplier`, `procedureSaleMultiplier`, `auctionFeeSchedule` and `recordSaleReputation`. It is a strict superset of value at the agent's fingertips: the agent picks the uncurved outlet.
+- **`cull_livestock` does not run the same bookkeeping.** No genetics `culled` records are written by `sellLivestock`, while `cull_livestock` appends one per head (`F-09`).
+- **Tool description gives no field list.** `manage_livestock`'s description lists `sell` as a bare action with no `transportCondition`/`transportHours`/`animalIds`/`cullClass` hints, and the action has no per-branch schema (`invoke` only; fallback keys from `src/farmbench/tools/input-schema-fallbacks.ts`).
+- **`get_cull_quote` names the wrong enabling tool** (`enablingTool: 'cull_livestock'`) rather than the outlet that honours its quote (`F-03`).
 
-- **Caller price is rejected.** `manage_livestock {action:'sell', herdId:'H-001', head:1, priceCentsPerHead:9_999_999}` returned `priceCentsPerHead: 124` - identical to the unpriced call - with `ignoredArgs: ['priceCentsPerHead']`. `sellLivestock` reads the value only to build `ignoredPriceArgs` (2742-2752). `cull_livestock` did the same: `ignoredArgs: ['priceCentsPerHead','transportCondition','transportHours']`.
-- **The call settles through the dispatcher.** The envelope carried a new `stateHash`, and `session.run.state.finance.cashCents` rose by exactly the reported net (118 cents; cull 116).
-- **Head and animal ids are validated.** `head <= 0`, `head > herd.head`, non-integer head -> `VALIDATION_ERROR`; `rawIds.length !== head` -> `VALIDATION_ERROR`; unknown ids -> `ANIMAL_NOT_FOUND`; dead ids -> `DEADSTOCK_NOT_SALEABLE`.
-- **Both tools are phase-gated and dry-run capable** (livestock is in `DRY_RUN_DOMAINS`, `tool-domains.md`), so a plan can be previewed without a commit.
-- Both are hidden until a livestock domain exists (`registry.ts#LIVESTOCK_ONLY_TOOLS` does not include these two, but `available` requires `state.livestock.length > 0`; the opening farm has one herd).
+## Status
 
-## What is broken or missing for an AI agent
-
-1. **Two public cull outlets with one name space.** `manage_livestock action:sell` and `cull_livestock` take overlapping arguments (`head`/`headCount`, `priceCentsPerHead`, `transport*`) but settle different prices (Stage 3). The schema for `cull_livestock` advertises `priceCentsPerHead`, `priceCentsPerKg`, `transport`, `transportCondition`, `transportHours` (`src/farmbench/tools/input-schema-fallbacks.json`) although the handler reads none of them for economics. The ignored-args policy makes that honest on the wire (`ignoredArgs`), but it still invites the agent to believe it is steering the sale.
-2. **The reported `priceCentsPerHead` is gross.** On the standard/4h sale the envelope says `priceCentsPerHead: 124` while `netRevenueCents: 118` (transport shrink applied). An agent that budgets `head x price` overstates proceeds by up to 29%.
-3. **No `enablingTool` on the caller-price echo.** The result reports `ignoredArgs` but not which tool/argument *would* price the sale (the answer is: none - the engine does), so a text-only agent may retry with another price spelling.
-4. **No counterparty.** The optional `counterpartyId` is only stamped on the movement row (2941-2943); no negotiation or contract is consulted, which matches the no-counterparty lens but means `counterpartyId` is an observational label, not a priced term.
-5. `MANAGE_LIVESTOCK_ACTIONS` advertises 31 actions; `sell` and the other table actions share one fallback schema, so the provider surface cannot tell an agent which arguments are honoured per action.
-
-## How to fix
-
-- Publish per-action argument lists (or action-scoped schemas) for `manage_livestock` and `cull_livestock`, and drop the price/transport keys from `cull_livestock`'s advertised surface if they are never honoured.
-- Return `priceCentsPerHead` (gross), `transportMultiplier`, `welfareMultiplier` and `netCentsPerHead` as separate fields.
-- Add an `enablingTool`/`note` to `ignoredArgs` echoes: "engine prices this sale; no caller price is accepted".
-
-## Evidence
-
-- source-verified: `livestock.ts#livestockToolEntries`; `registry.ts#LIVESTOCK_ONLY_TOOLS`/`availableToolsForState`; `dispatcher.ts#invokeTool`/`invokeToolCore`; `registry-livestock.ts#manageLivestock`/`sellLivestock`; `animal-care.ts` `cull_livestock`; `input-schema-fallbacks.json` (`manage_livestock`, `cull_livestock`).
-- runtime-probed (P1, seed 1): priced and unpriced sells both returned 124 with `ignoredArgs: ['priceCentsPerHead']`; `cull_livestock` echoed its price and transport args.
+- Evidence class: `source-verified` + `runtime-probed (seed 1)`
+- Outcome: **works on `manage_livestock action:sell`; broken by the duplicate `cull_livestock` outlet**.

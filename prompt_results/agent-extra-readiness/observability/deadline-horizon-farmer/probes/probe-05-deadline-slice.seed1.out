@@ -1,0 +1,192 @@
+{
+  "seed": "1",
+  "directMatchesDispatcher": true,
+  "count": 18,
+  "rows": [
+    {
+      "id": "filing:insurance_sales_closing",
+      "kind": "compliance_filing",
+      "daysUntil": -7,
+      "dueDay": 15,
+      "amountCents": null,
+      "enablingTool": "file_report",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "filing:property_tax_installment_1",
+      "kind": "compliance_filing",
+      "daysUntil": -7,
+      "dueDay": 31,
+      "amountCents": null,
+      "enablingTool": "file_report",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "insurance:rma:sales_closing",
+      "kind": "insurance_sales_closing",
+      "daysUntil": -7,
+      "dueDay": 15,
+      "amountCents": null,
+      "enablingTool": "enroll_insurance",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "labour_filing:guest_worker_plan:0",
+      "kind": "labour_filing",
+      "daysUntil": -7,
+      "dueDay": 120,
+      "amountCents": null,
+      "enablingTool": "file_labour_compliance",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "labour_filing:minimum_wage_report:0",
+      "kind": "labour_filing",
+      "daysUntil": -7,
+      "dueDay": 60,
+      "amountCents": null,
+      "enablingTool": "file_labour_compliance",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "labour_filing:pesticide_applicator_filing:0",
+      "kind": "labour_filing",
+      "daysUntil": -7,
+      "dueDay": 90,
+      "amountCents": null,
+      "enablingTool": "file_labour_compliance",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "lease_rent:lease-rent-home_place_40-0-1",
+      "kind": "lease_rent",
+      "daysUntil": -7,
+      "dueDay": 1,
+      "amountCents": 54000,
+      "enablingTool": "get_upcoming_obligations",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "lender:review:0",
+      "kind": "lender_review_window",
+      "daysUntil": -7,
+      "dueDay": 30,
+      "amountCents": null,
+      "enablingTool": "file_lender_package",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "safety:inspection:0",
+      "kind": "safety_inspection",
+      "daysUntil": -7,
+      "dueDay": 90,
+      "amountCents": null,
+      "enablingTool": "get_safety_status",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "tax:estimated:0:90",
+      "kind": "estimated_tax_payment",
+      "daysUntil": -7,
+      "dueDay": 90,
+      "amountCents": 0,
+      "enablingTool": "pay_estimated_tax",
+      "severity": "high",
+      "overdue": true
+    },
+    {
+      "id": "filing:acreage_report",
+      "kind": "compliance_filing",
+      "daysUntil": 7,
+      "dueDay": 137,
+      "amountCents": null,
+      "enablingTool": "file_report",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "insurance:rma:acreage_report",
+      "kind": "insurance_acreage_report",
+      "daysUntil": 7,
+      "dueDay": 137,
+      "amountCents": null,
+      "enablingTool": "file_acreage_report",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "insurance:rma:premium_due",
+      "kind": "insurance_premium_due",
+      "daysUntil": 38,
+      "dueDay": 168,
+      "amountCents": null,
+      "enablingTool": null,
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "tax:estimated:0:180",
+      "kind": "estimated_tax_payment",
+      "daysUntil": 50,
+      "dueDay": 180,
+      "amountCents": 0,
+      "enablingTool": "pay_estimated_tax",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "filing:lease_notice",
+      "kind": "compliance_filing",
+      "daysUntil": 55,
+      "dueDay": 185,
+      "amountCents": null,
+      "enablingTool": "file_report",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "lease:home_place_40:notice",
+      "kind": "lease_notice",
+      "daysUntil": 55,
+      "dueDay": 185,
+      "amountCents": null,
+      "enablingTool": "give_lease_notice",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "lease:home_place_40:renewal",
+      "kind": "lease_renewal",
+      "daysUntil": 55,
+      "dueDay": 185,
+      "amountCents": null,
+      "enablingTool": "get_lease_status",
+      "severity": "low",
+      "overdue": false
+    },
+    {
+      "id": "insurance:rma:dec10_cutoff",
+      "kind": "insurance_claim_cutoff",
+      "daysUntil": 155,
+      "dueDay": 285,
+      "amountCents": null,
+      "enablingTool": "report_crop_loss",
+      "severity": null,
+      "overdue": false
+    }
+  ],
+  "shortWindowRows": 10,
+  "longWindowRows": 7,
+  "beyond60Rows": [
+    "insurance:rma:dec10_cutoff"
+  ]
+}

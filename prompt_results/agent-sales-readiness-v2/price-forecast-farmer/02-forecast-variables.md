@@ -1,61 +1,70 @@
-# Stage 2 — Forecast variables
+# 02 — Forecast variables
 
-**Question:** does `ForecastVariable` include the `price` variable alongside the weather
-variables, and does a price forecast resolve against a real market close?
+## Source verification
 
-**Docs read:** `lat.md/information-programs.md` (forecasts and intervals),
-`lat.md/precision-agronomy.md` (forecast variables).
+`src/farmbench/engine/info-state.ts#ForecastVariable` (line 129) is:
 
-## What works
+```ts
+export type ForecastVariable =
+  | 'tMaxC'
+  | 'tMinC'
+  | 'precipMm'
+  | 'rainProbability'
+  | 'price';
+```
 
-- The information-economy union includes price:
-  `src/farmbench/engine/info-state.ts#ForecastVariable` =
-  `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'` (lines 129–134).
-- One discriminator owns every branch:
-  `src/farmbench/engine/info-state.ts#isPriceForecastVariable` (line 170) returns
-  `variable === 'price'` and is consumed by `createForecastSubmission`,
-  `forecastCalibrationReport`, `forecastIntervalCoverageAllVariables`
-  (`src/farmbench/engine/marketing-plan.ts`), `toForecastRecordState`
-  (`src/farmbench/tools/registry/info-records.ts`) and the observation tools
-  (`src/farmbench/tools/registry/info-economy.ts`, `info-value.ts`).
-- Price subjects resolve against the run market:
-  `src/farmbench/engine/marketing-plan.ts#isPriceForecastSubject` maps the subject
-  through `marketCrop` and requires a positive `market.pricesCents` quote;
-  `#priceForecastSubjects` publishes the allowed list back on a validation error
-  (`src/farmbench/tools/registry/info-economy.ts`, lines 1220–1233).
-- Realized values resolve against the real close:
-  `src/farmbench/engine/marketing-plan.ts#realizedMarketPriceCents` reads
-  `MarketCloseHistoryRecord` rows written by
-  `src/farmbench/engine/markets.ts#recordMarketClose` and returns the crop quote.
-- The public record preserves the quote unit:
-  `src/farmbench/tools/registry/info-records.ts#toForecastRecordState` stamps
-  `unit: 'cents/<marketPriceUnit>'` for a price forecast (lines 156–176).
+`isPriceForecastVariable` (`info-state.ts:170`) returns `variable === 'price'`
+and is the gate used by `createForecastSubmission`, `forecastCalibrationReport`
+and `forecastIntervalCoverageAllVariables`
+(`src/farmbench/engine/marketing-plan.ts`).
 
-## What is broken or missing for an AI agent
+`ForecastSubmission` (`info-state.ts:137`) carries `subjectId?: string` for the
+crop commodity and optional `p10`/`p90` bounds. The weather-only
+`ForecastVariable` in `src/farmbench/engine/weather.ts:228` is
+`keyof WeatherForecast['confidence']` and does not include `price`; the two
+types are unrelated. This is a documentation/naming sharp edge, not a live bug:
+the price path uses the `info-state` union end-to-end.
 
-1. **Two exported types named `ForecastVariable` disagree.**
-   `src/farmbench/engine/weather.ts` line 187 declares
-   `ForecastVariable = keyof WeatherForecast['confidence']` (weather only, no `price`),
-   while `src/farmbench/engine/info-state.ts` line 129 declares the five-member union.
-   They live in different modules, so nothing fails to compile, but the docs statement
-   "`ForecastVariable` includes price" is true only for the info-state type; an importer
-   that grabs the weather one gets a union with no price member. `lat.md/precision-agronomy.md`
-   discusses forecast variables without disambiguating the two.
-2. **`precision-agronomy.md` never mentions price forecasts.** Its only forecast content
-   is weather/GDD/pest related, so the one doc named by the prompt for "which forecast
-   variables are available" is silent about the new sales variable.
-3. **The public `ForecastRecordState` cannot express the target.** It carries
-   `yearIndex`/`day` set to the *submission* date (`toForecastRecordState` lines 163–164),
-   plus `horizonDays`, but no target year/day. Anything reading the public record must
-   re-derive the target as submission + horizon, and the marketing observation slice does
-   not even show the submission date.
+Subject resolution lives in
+`src/farmbench/engine/marketing-plan.ts#isPriceForecastSubject` and
+`#priceForecastSubjects` (lines 84–103): a price forecast needs a crop with a
+positive quote in the active run market, normalised through `marketCrop`.
+`realizedMarketPriceCents` (line 106) resolves the close for that same crop.
 
-## How to fix
+## Live caller chain
 
-- Rename the weather-local type (e.g. `WeatherForecastVariable`) or re-export the
-  info-state one; update `ForecastInterval.variable` in `weather.ts`.
-- Add `targetYearIndex`/`targetDay` (and keep `horizonDays`) to
-  `src/farmbench/engine/state/sensing-state.ts#ForecastRecordState` and stamp them in
-  `toForecastRecordState`.
-- Document price forecasts under `lat.md/precision-agronomy.md` (or explicitly cross-link
-  `lat.md/marketing-channels.md#Marketing plans`) so the variable list is complete.
+```
+submit_forecast (info-economy.ts:1272)
+  -> isPriceForecastSubject (marketing-plan.ts:94)
+  -> createForecastSubmission (marketing-plan.ts:330)
+  -> stores extendedSystems.infoNetwork.forecastSubmissions + state.forecasts
+get_forecast_calibration (info-economy.ts:1445)
+  -> forecastCalibrationReport (marketing-plan.ts:466)
+  -> isPriceForecastVariable -> cachedPriceResolver(closeHistory)
+get_value_of_information (info-value.ts:80)
+  -> realizedMarketPriceCents (marketing-plan.ts:106)
+  -> forecastIntervalCoverageAllVariables (marketing-plan.ts:628)
+```
+
+`src/farmbench/engine/info-network.ts` does **not** read or surface
+`ForecastVariable` or `ForecastSubmission`. Its market-rumour claim
+(`seededPriceRumourClaim`, line ~258) reads `market.closeHistory` directly but
+is a separate advice/rumour path. The live forecast-variable surface is
+`submit_forecast` / `get_forecast_calibration` in
+`src/farmbench/tools/registry/info-economy.ts`.
+
+## Runtime probe (`--seed 1`)
+
+| Call | Result |
+|---|---|
+| `submit_forecast { variable: 'price', subjectId: 'corn', value: 520, p10: 480, p90: 560, targetDay: 10 }` | `OK`, record persisted with `variable: 'price'`, `subjectId: 'corn'`, p10/p90 echoed |
+| `submit_forecast { variable: 'price', subjectId: 'notacrop', value: 520, targetDay: 3 }` | `VALIDATION_ERROR`, `field: 'subjectId'`, `allowed: ['corn','soybean','wheat',...]` |
+| `submit_forecast { variable: 'price', subjectId: 'corn', value: 520, p10: 600, p90: 500, targetDay: 3 }` | `VALIDATION_ERROR`, "forecast interval bounds must be finite and ordered" |
+| Same target day (day 1) at current day | `OK`; verification waits for that day's close |
+
+## Assessment
+
+The union includes `price` and a price forecast resolves against a real market
+close. What is missing is the rest of the sales tree: the variable is scored
+but never consumed by a sale (see
+[06-forecast-driven-sale.md](06-forecast-driven-sale.md)).

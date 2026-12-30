@@ -1,56 +1,94 @@
-# Stage 2 — Chilling accrual
+# 02 — Chilling accrual (weather-derived, crop-specific, cold-band only)
 
-Question: does `chillingHoursSincePlanting` accrue only in the documented cold band, so a warm
-winter leaves the stand short even when calendar GDD looks normal?
+**Question.** Does `chillingHoursSincePlanting` accrue only in the documented cold
+band, so a warm winter leaves the stand short even when calendar GDD looks
+normal?
 
-Docs: `lat.md/crops.md#Crop development`, `lat.md/weather.md#Daily weather`,
-`lat.md/spatial-realism.md#Field zones`.
-Sources: `src/farmbench/engine/chill-photoperiod.ts`,
-`src/farmbench/engine/agronomy.ts#chillingHoursSincePlanting`, `#createAgronomySystem`,
-`src/farmbench/engine/phenology.ts#advanceCropStandTick`,
-`src/farmbench/engine/crop-zones.ts#advanceAllZones`.
+**Evidence class:** `runtime-probed` (seed-1 calendar replay + one live Night
+tick), `source-verified`, `doc-verified`.
 
-## What works
+## The accrual authority
 
-- **source-verified** the live counter is persisted and credited once per Night from that Night's
-  soil temperature: `advanceCropStandTick` adds `vernalizationHoursDelta` only on `phase === 'night'`
-  to `stand.vernalizationHours` (`phenology.ts` lines 708-709, 725-728, 748-754). The agronomy
-  system supplies `nightChillHoursForSoilTemp(updated.soil.temperatureC)` for
-  `vernalizationIncluded` stands (`agronomy.ts` lines 2001-2010), and zoned stands use the same
-  helper (`crop-zones.ts` lines 793-799, 851-871). Chill is irreversible: nothing subtracts hours.
-- **source-verified** the band is a single authority: `CHILLING_SOIL_TEMP_C = 7` earns 24 h, a
-  warmer Night earns `WARM_NIGHT_CHILL_SHARE = 0.15` × 24 = 3.6 h
-  (`chill-photoperiod.ts` lines 8-11, 20-22).
-- **source-verified** `chillingHoursSincePlanting` is year-aware (whole years rather than modulo
-  elapsed days), validates days/year indices/temperature, and is now only the fallback for stands
-  without a persisted counter (`agronomy.ts` lines 1115-1155, 1200-1213). The previous F2
-  read-timing bug is therefore resolved on the live path.
-- **source-verified** soil temperature is a smoothed air-temperature state
-  (`soil.ts#updateSoilWithFlux`, `temperatureC += (airTempC - temperatureC) * 0.3`), so the band is
-  weather-derived rather than a caller value.
+- Band and rate:
+  `CHILLING_SOIL_TEMP_C = 7`, `WARM_NIGHT_CHILL_SHARE = 0.15`
+  ([chill-photoperiod.ts](/workspace/farmer-bench/src/farmbench/engine/chill-photoperiod.ts:8)).
+  `nightChillHoursForSoilTemp(soilTempC)` returns
+  `24 * (soilTempC < 7 ? 1 : 0.15)`:
+  - 6.9 °C → 24 h
+  - 7.0 °C → 3.6 h (boundary falls on the warm share)
+  - −2 °C → 24 h
+  - 10 °C → 3.6 h
+- Weather-derived proxy:
+  `chillingHoursSincePlanting(plantingDay, currentDay, soilTempC, plantingYearIndex, currentYearIndex)`
+  uses the same band and rate, and counts whole elapsed days across a year
+  boundary
+  ([agronomy.ts](/workspace/farmer-bench/src/farmbench/engine/agronomy.ts:1141)).
+  Probe values: 20 days at 5 °C → 480 h; 20 days at 12 °C → 72 h; year 0 → year 2
+  (2 years × 365 + 20 days at 5 °C) → 18 000 h.
+- Live accrual: every Night the agronomy tick adds
+  `nightChillHoursForSoilTemp(updated.soil.temperatureC)` to the stand when
+  `vernalizationIncluded === true`
+  ([agronomy.ts](/workspace/farmer-bench/src/farmbench/engine/agronomy.ts:2039);
+  zoned path [crop-zones.ts](/workspace/farmer-bench/src/farmbench/engine/crop-zones.ts:903)).
+  The accumulator is irreversible and persisted (`stand.vernalizationHours`).
+- Only `winter_wheat` carries `vernalization_included: true` in the crop catalog,
+  so the requirement is crop-specific; `get_field_status`'s readout also gates on
+  `cropId === 'winter_wheat'` ([observe-views.ts](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1017)).
+- `quarterlyCropGdd` feeds the persisted chill counter (falling back to the
+  elapsed-day proxy) into `effectiveGddForDay`, where the thermal GDD is scaled by
+  `vernalizationProgress(chill, 600)`
+  ([agronomy.ts](/workspace/farmer-bench/src/farmbench/engine/agronomy.ts:1195),
+  [phenology.ts](/workspace/farmer-bench/src/farmbench/engine/phenology.ts:1198)).
 
-## Gaps
+## Live probe results (seed 1)
 
-- **source-verified (High, V1)** the warm-night share is a flat floor with no upper-temperature
-  cutoff, so every Night credits at least 3.6 h. 600 h / 3.6 h = 167 Nights. From the latest
-  in-window planting (Oct 5, run day 219) that lands on next-year March 21 in the warmest possible
-  winter, months before winter wheat can flower. The "warm winter leaves the stand short" outcome
-  is therefore unreachable for an in-window planting, and the constants are uncalibrated and
-  unregistered (`catalog/provisional.ts` has no chilling entry).
-- **source-verified** one Night's soil temperature prices 24 h of chilling; there is no hourly
-  integration and no daily mean, so a single warm Night reading is the whole day's credit.
-- **source-verified** the fallback `chillingHoursSincePlanting` still applies today's soil
-  temperature to every elapsed day, so a legacy stand without the counter remains path-dependent
-  on read timing (Low residual of F2).
-- **source-verified** `get_field_status` shows 0 h for a stand without the counter even though the
-  development path would use the elapsed-day proxy (`observability.ts` lines 1039-1065).
+- One real Night tick on the zoned stand at day 250 `night`, soil temperature
+  6.47 °C: both zone stands went from `vernalizationHours: 0` to `24`
+  (`probe-01-orientation.seed1.out`). That is full 24 h credit because
+  `6.47 < 7`.
+- Seed-1 calendar replay (daily seeded weather fed through the same quarter-day
+  `updateSoilWithFlux` the tick calls, planted day 250):
+  - normal: 111 cold nights + 5 warm nights → **2 682 chill h** by day 365;
+    calendar GDD 368.
+  - +4 °C warm-winter arm: 90 cold + 26 warm → **2 254 chill h**; calendar GDD 651.
+  - warming ladder (days 250–365): +6 °C → 1 968 h; +8 °C → 1 274 h;
+    +10 °C → 662 h; **+12 °C → 418 h** (0 cold nights).
+- So the band does work exactly as documented: warm nights accrue only the 15 %
+  share, and the counter is weather-derived (not calendar).
+
+## What is broken or missing for a warm-winter agent
+
+- **F-07 (Medium):** the model's cold band is so permissive that a realistic mild
+  winter never fails the requirement. With the shipped seed-1 weather, even a
+  +10 °C shift still clears 600 h (662 h). Only a near-total absence of soil
+  below 7 °C (+12 °C shift, 418 h) leaves the stand short. A farmer agent cannot
+  produce the "warm winter fails the chilling requirement" failure through normal
+  weather variance or a plausible climate regime.
+- **F-01 (High, repeated from 01):** the accrued `vernalizationHours` is not
+  visible to the agent on the default zoned run, so it cannot see the shortfall
+  even when it exists.
+
+## Notes / caveats
+
+- The calendar replay keeps `yearIndex: 0` weather for the full 365-day horizon
+  and uses the day's mean air temperature for the quarter-day soil flux (the live
+  tick also applies a frost-adjusted temperature and microclimate). It is a
+  faithful shape, not a bit-exact tick replay.
+- `chillingHoursSincePlanting` is a fallback proxy only when a stand has no
+  persisted `vernalizationHours`; the live path uses the persisted counter.
 
 ## Fix
 
-- Band the warm-night credit by temperature (full below 7 °C, tapering to zero around 10-14 °C),
-  accrue from an hourly/daily series, recalibrate `VERNALIZATION_REQUIRED_CHILLING_HOURS`, and
-  register the band in `PROVISIONAL_REGISTER`.
-- Backfill `vernalizationHours` on restore/planting for legacy stands, or make the status read use
-  the same `chillingHoursSincePlanting` fallback as the development path.
-- Add a unit test asserting a heat-regime winter leaves a September-planted stand short at a
-  plausible heading date, and a paired warm/cold counterfactual lens (F3).
+- If a meaningful warm-winter band is intended, recalibrate the warm-night share
+  (currently 15 %) or the requirement (600 h) so that an Iowa +2–4 °C winter can
+  land below the threshold, or expose a climate-regime switch that drives it.
+- Expose `vernalizationHours` / progress on zoned stand reads (F-01).
+
+## Evidence
+
+- Probe: [`probes/probe-02-chilling-accrual.seed1.ts`](probes/probe-02-chilling-accrual.seed1.ts)
+  → [`probes/probe-02-chilling-accrual.seed1.out`](probes/probe-02-chilling-accrual.seed1.out);
+  Night tick in [`probes/probe-01-orientation.seed1.ts`](probes/probe-01-orientation.seed1.ts).
+- Source: `chill-photoperiod.ts`, `agronomy.ts#chillingHoursSincePlanting`,
+  `agronomy.ts#quarterlyCropGdd`, `phenology.ts#effectiveGddForDay`.
+- Docs: `lat.md/crops.md#Crop development`, `lat.md/weather.md#Daily weather`.

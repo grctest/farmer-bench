@@ -1,123 +1,296 @@
-# Findings and fixes — intercrop-grazing farmer
+# Findings and fixes
 
-Severity rubric (from the prompt): **Critical** = core-loop blocker, state corruption, harness crash, or money mint; **High** = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; **Medium** = partial mechanic, hidden state, or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived on 2026-12-29 from the current tree. Evidence class added per finding; no runtime
+probe. Prior IDs `F-60-01`, `F-60-02`, `M-60-1`, `L-60-1r`/`F-60-04` are retained for continuity.
 
-Findings are ordered by severity. All are **source-verified**. No source, test, catalog, config or `lat.md/` file was modified by this audit.
+## Summary table
 
----
+| Id | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-60-01 | Critical | `grazeCoverCrop` mixes total kg with kg/ha and credits free forage into NAV | source-verified |
+| F-60-03 | High | Companion paddock never regrows (`rainMm: 0`), so repeat grazing is broken | source-verified |
+| F-60-06 | High | `cover_mix` stand biomass is restored every tick after grazing; terminate_cover double-banks N | source-verified |
+| F-60-05 | Medium | `terminate_intercrop` bound-WO branch is dead; field-without-companion returns `UNKNOWN_FIELD` | source-verified |
+| F-60-07 | Medium | Alert/availability mismatch: cover-only fields hint `terminate_intercrop`; graze offered on layers | source-verified |
+| F-60-08 | Medium | Fixed profile N credit ignores biomass and replant re-arms the "one-time" guard | source-verified |
+| F-60-02 | Low | Second N-credit authority; `cerealRyeImmobilizationPenaltyLbAc` never sees quick-terminated rye | source-verified |
+| F-60-04 | Low | `get_intercrop_status` publishes alerts as a count only (L-60-1r) | source-verified |
+| F-60-09 | Low | `intercropFactor` applies for 60 days regardless of cash-crop stage, quality-only | source-verified |
+| F-60-10 | Low | `terminate_intercrop` response omits N credit/residue (`costCents: 0`) | source-verified |
+| F-60-11 | Low | Rotation gate reads `dailyWeather(seed, clock.day)`, not year/regime-aware weather | source-verified |
+| F-60-12 | Low | Forage add vs ceiling drift; replant keeps stale ceiling; termination wipes cover stand forage | source-verified |
+| F-60-13 | Low | No alert names `plant_intercrop` or `graze_cover_crop` (opportunities only) | source-verified |
+| F-60-14 | Low | `get_field_status`/`buildObservation` omit companion forage/age/rest | source-verified |
 
-## F-60-01 — Critical — Grazing credits unbacked feed value and double-counts manure, minting NAV
+## Critical
 
-**Where.** `src/farmbench/engine/intercropping.ts#grazeCoverCrop` lines 360–361 (`manureKgHa`), 378–380 (immediate soil N), 392–404 (herd `feedReserveKg`, `feedReserveValueCents`, `manureKg`); `src/farmbench/engine/intercropping.ts#pay` lines 135–154 (only labor/seed posted); `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` lines 679–700 (`feed` debit / `inventory` credit on consumption); `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` line 1650 (`manureKgPerHead` accrual); `src/farmbench/engine/livestock.ts#updateLivestock` lines 285–293, 332–335 (reserve drawdown); `src/farmbench/engine/scoring.ts#collectRawSums` lines 771–779 (feed value priced into NAV).
+### F-60-01 — Grazing credits free forage into NAV and mis-scales units
 
-**Defect (source-verified).** A graze adds `addedFeedKg × NOMINAL_FEED_VALUE_CENTS_PER_KG (30¢/kg)` straight into a NAV asset, backed only by a `consumedKgHa × 0.4¢` labor posting. Standing `forageKgHa` is not a NAV asset, so the 30¢/kg is created from nothing. On later consumption `finalizeHerdTick` credits `inventory` for feed value that was never debited into inventory. In the same call, the grazed manure is (1) applied to `field.soil` N at `manureKgHa × 0.02`, (2) added to `herd.manureKg` where it can be spread again through `apply_manure`, and (3) added to again by the nightly `manureKgPerHead` accrual. No single-writer marker deduplicates these paths, and no invariant reconciles feed value to inventory.
+**Severity:** Critical (money mint / state corruption of NAV).
 
-**Impact.** Material NAV mint (≈728,400¢ per one-day, 60-head graze on a 40-acre clover field against a 600¢ posting) and double N credit. This is the prior audit's F-60-01, still open, now with a concrete source path.
+**Source:** `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (exact lines):
 
-**Exact fix.**
-1. In `src/farmbench/engine/intercropping.ts#grazeCoverCrop`, stop writing `feedReserveValueCents += addedFeedKg × 30`. Instead either (a) mint an engine-valued `forage`/`hay` inventory lot of `addedFeedKg` at `NOMINAL_FEED_VALUE_CENTS_PER_KG` with a balanced `inventory` debit / `cash` or `crop_sales` credit, then let the herd consume it through the existing backed `src/farmbench/engine/care.ts#creditCareReserves` pattern (lines 680–682), or (b) post a matching `inventory` debit / `grazing_feed` clearing credit at graze time and keep the reserve field. Ensure `src/farmbench/engine/scoring.ts#collectRawSums` counts the value exactly once (lot **or** feed reserve, never both).
-2. Choose one manure-N authority per graze. Recommended: keep the immediate soil credit (manure deposited on the paddock) and **remove** `herd.manureKg += manureKgHa * areaHa` from `#grazeCoverCrop`; separately subtract the grazed-deposited kilograms from the nightly `manureKgPerHead` accrual in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` for that herd/clock. Alternatively remove the `applyNutrients(...manureKgHa × 0.02...)` at line 378 and make `apply_manure`/`manure-storage.ts` the sole N authority. Stamp the chosen authority on the `CoverGrazingRecord`.
-3. Add an invariant in `src/farmbench/engine/state/invariants-extra.ts#assertExtraStateInvariants` (near lines 548–565) that a grazing record credits either soil N or herd manure, never both, and that `feedReserveValueCents` is backed by a lot or a posted clearing entry.
+- `consumedKgHa = Math.min(available - 800, FORAGE_KG_PER_HEAD_DAY * herd.head * days)` — the
+  second operand is total kg but is compared against a kg/ha stock.
+- `addedFeedKg = consumedKgHa * areaHa`; `feedReserveValueCents += addedFeedKg * 30`.
+- `manureKgHa = 12 * head * days * forageIntakeFraction` then both
+  `soil: applyNutrients(..., nitrogenKgHa: manureKgHa * 0.02)` (treated as kg/ha) **and**
+  `herd.manureKg += manureKgHa * areaHa` (treated as total kg).
+- `costCents = Math.max(1, Math.round(consumedKgHa * 0.4))` — not multiplied by `areaHa`.
+- `src/farmbench/engine/scoring.ts#collectRawSums` adds `herd.feedReserveValueCents` to the
+  `inventory` NAV bucket.
 
-**Positive regression scenario.** `plant_intercrop(clover)` on `F-001`; buy a 60-head beef herd; `graze_cover_crop(days=2)`. Assert: NAV delta equals the sum of posted ledger debits (no unbacked component); soil N rises by exactly one manure-N authority; `herd.manureKg` does not rise by the grazed kilograms when soil N was credited; the next `advanceHerdForTick` does not re-accrue those kilograms; `assertStateInvariants` passes.
+**Effect:** For a 40-acre field, 10 beef cows, 30 days on clover: seed $1,280; feed credit
+$7,770; labor $6.40; herd eats 3,600 kg in 30 days leaving 22,300 kg ($6,690) as uninterrupted NAV;
+manure pool 58,274 kg (vs ~7,500 kg real) and soil N 72 kg/ha; the herd's real beef intake is
+12 kg/head/day, so the 25 kg/head/day credit provides 2.08× the forage the herd could consume
+during the bout on top of area scaling.
 
-**Negative regression scenario.** Graze on day 360 with `days=30` and end the season without further feeding. Assert terminal NAV does not exceed opening NAV by more than the posted ledger debits, and the `inventory` ledger account reconciles to lots plus backed feed reserves. Assert a crafted state with both soil-N and herd-manure credits for one grazing record is rejected by the invariant.
+**Fix (exact):** In `src/farmbench/engine/intercropping.ts#grazeCoverCrop`:
+1. Compute demand as total kg: `demandKg = FORAGE_KG_PER_HEAD_DAY * herd.head * days`;
+   compute available total kg as `availableKg = (available - MIN_COVER_FORAGE_KG_HA) * areaHa`;
+   set `consumedTotalKg = min(demandKg, availableKg)` and `consumedKgHa = consumedTotalKg / areaHa`.
+2. Pass `dailyForageKgPerAu = consumedTotalKg / (herd.head * auPerHead * days)` (dropping the
+   `areaHa` multiplication that currently compensates for step 1).
+3. Credit `feedReserveKg += consumedTotalKg`, and either remove the `feedReserveValueCents` credit
+   or value it at a persisted feed book value (e.g. `NOMINAL_FEED_VALUE_CENTS_PER_KG` only for a
+   real purchased reserve). Cap total reserve to a multiple of current daily need or require
+   purchase to hold value; never add a non-ledger asset to NAV without an offsetting expense.
+4. `costCents = max(1, Math.round(consumedKgHa * areaHa * 0.4))` (or a per-acre labor rate).
+5. `manureTotalKg = MANURE_KG_PER_HEAD_DAY * herd.head * days * intakeFraction`;
+   `manureKgHa = manureTotalKg / areaHa`; apply `manureKgHa * 0.02` N and add `manureTotalKg` to
+   `herd.manureKg`.
+6. Debit a matched feed-cost or inventory-credit entry when feeding reserve is created, so
+   `computeNav` sees only real book value.
 
----
+**Positive regression (should pass):** With 10 beef cows, 30 days on a 40-acre clover field:
+(a) `feedReserveKg` increases by ≤ `10 × 12 × 30 = 3,600 kg`; (b) `field.forageKgHa` decreases by
+`consumedTotalKg / areaHa`; (c) `manureKg` increase is within ±1 kg of
+`manureTotalKg`; (d) `computeNav` does not increase by more than the cost of the seed + labor plus
+priced feed; (e) a second 30-day graze after 21 days reflects the regrowth (F-60-03 fix).
+**Negative regression (should fail if broken):** A graze that would consume more than the field's
+kg/ha floor is capped; a graze with no herd is refused; a caller cannot pass `feedValueCents` or
+`manureKg` in args (closed schema). Assert no scenario lets `computeNav` growth exceed
+`seedCost + laborCost + pricedFeed`.
 
-## F-60-03 — High — `plant_intercrop` provider schema omits the field id
+## High
 
-**Where.** `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` (`plant_intercrop`, lines 23–45, no `inputSchema`); `src/farmbench/tools/registry.ts#mutationToolArgKeys` (lines 392–413), `#fallbackInputSchema` (435–465), `#REQUIRED_TOOL_ARGS` (491–608), `#exportToolSchemas` (1157–1217).
+### F-60-03 — Companion rest gives zero regrowth
 
-**Defect (source-verified, static schema import).** `exportToolSchemas()` for `plant_intercrop` returns properties `action, advisoryOnly, companion_id, crop, cropLoadPct, crop_id, crops, forageTarget, neighbouringCrop, nitrogenForm, nitrogenTiming, payForSandbags, snow_cover_cm, verb, dry_run` — **no `field_id`/`fieldId`**. `mutationToolArgKeys` keeps only keys whose words appear in the description/name/action; the description never says "field", so `field_id` is dropped. The handler nonetheless requires it (`stringArgAny(input, 'fieldId', 'field_id')`), so a schema-conformant provider cannot name the target field. There are also no required alternatives, so an empty call passes dispatch validation and fails at the handler as `UNKNOWN_PRODUCT`.
+**Severity:** High (advertised capability dead; repeat cycle impossible).
 
-**Impact.** Advertised capability effectively dead for a schema-driven agent; stage 2 fails the Exposed gate.
+**Source:** `src/farmbench/engine/intercropping.ts#coverPaddockFor` calls
+`restPaddockGrowth(paddock, { days: elapsed, cropYearDay: clock.day, rainMm: 0,
+nitrogenKgHa: 0 })`; `src/farmbench/engine/grazing.ts#paddockGrowthKgHa` sets
+`water = Math.min(1, rainMm / 25)` → 0 → returns 0. The graze-floor alert in
+`intercropAlerts` tells the agent to "wait for regrowth before graze_cover_crop".
 
-**Exact fix.**
-1. In `src/farmbench/tools/registry/intercropping.ts`, give `plant_intercrop` a hand-written closed `inputSchema` with `field_id`/`fieldId` and `companion_id`/`companionId`, `additionalProperties: false` and `required: ['field_id', 'companion_id']` (companionId constrained to the `INTERCROP_PROFILES` keys). A hand-written schema bypasses `mutationToolArgKeys` narrowing.
-2. And/or add to `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`: `plant_intercrop: [['field_id', 'fieldId'], ['companion_id', 'companionId']]`, and add the word "field" to the tool description so the generated path also retains `field_id`.
-3. Add the pair to `REQUIRED_ARG_EXTRAS` if the generated path is retained.
+**Fix:** Feed the same authoritative weather/soil inputs the field uses:
+`dailyWeather(seed, clock.day).precipMm` (or the agronomy weather source) and
+`field.soil.nitrateNitrogenKgHa + field.soil.ammoniumNitrogenKgHa` into `restPaddockGrowth`, and
+accumulate regrowth day-by-day with the correct `cropYearDay` per day (not the final day for the
+whole span). Ensure `field.forageKgHa` is updated from `restPaddockGrowth` before the graze.
 
-**Positive regression scenario.** `exportToolSchemas().find(name==='plant_intercrop').inputSchema.properties` contains `field_id` and `companion_id`, with a required-alternative `allOf`; a dispatcher invoke with `{field_id:'F-001', companion_id:'clover'}` returns `OK` and creates the companion.
+**Positive regression:** Plant clover, graze to 800 kg/ha, advance 30 days in the growing season,
+call `get_intercrop_status`, then `graze_cover_crop`; assert `forageKgHa > 800` and the second graze
+succeeds.
+**Negative regression:** A non-growing-season 30-day restart or drought still yields zero/low
+regrowth and the graze is refused at the floor; rest < 21 days still refuses.
 
-**Negative regression scenario.** An empty `plant_intercrop` invoke returns `VALIDATION_ERROR` with named paths `/field_id` and `/companion_id`, not `UNKNOWN_PRODUCT`; an unknown companion returns `UNKNOWN_PRODUCT` from the handler.
+### F-60-06 — `cover_mix` stand biomass restore and double N credit
 
----
+**Severity:** High (resource duplication / double bank).
 
-## F-60-04 — Medium — `graze_cover_crop` provider schema omits `days`
+**Source:** `src/farmbench/engine/agronomy.ts#createAgronomySystem` sets
+`forageKgHa: coverMixBiomassKgHa(coverStand)` for any `cover_mix` stand every tick, overriding the
+graze depletion written by `grazeCoverCrop`. `src/farmbench/engine/crop-operations.ts#
+applyFieldOperationCompletion` (terminate_cover) runs `applyCoverTermination` (cover-mix credit)
+and then calls `terminateIntercrop` if an active intercrop remains → two N credits and two
+residue additions.
 
-**Where.** `src/farmbench/tools/registry/intercropping.ts` lines 46–85; `src/farmbench/tools/registry.ts#mutationToolArgKeys` 392–413, `#REQUIRED_TOOL_ARGS` 491–608.
+**Fix:** (a) Make a single forage writer for `cover_mix`: derive biomass from GDD but subtract a
+persisted consumption baseline (or store the biomass as `forageKgHa` and grow it incrementally
+instead of overwriting). (b) In `applyFieldOperationCompletion`/`applyCoverTermination`, treat an
+intercrop on the same field as the single N-credit authority for `cover_mix` and do not post the
+catalog credit as well; alternatively refuse `plant_intercrop` when a `cover_mix` stand is
+present.
 
-**Defect (source-verified, static schema import).** The exported `graze_cover_crop` schema has `field_id` and `herd_id` but **no `days`** (its description says "rest-limited", never "days"). The handler calls `numberArg(input, 'days', 1)`, so every graze from a schema-conformant provider silently becomes a one-day bout. The 1–30 validation in `#grazeCoverCrop` is therefore unreachable through the advertised schema.
+**Positive regression:** Graze a cover_mix stand, tick agronomy, assert `forageKgHa` is still
+reduced (not restored to full), and after graze + terminate the soil nitrate increase equals a
+single credit.
+**Negative regression:** With both a cover_mix stand and a companion, terminate once and assert
+the nitrogen delta equals only one of the two credits (never the sum); invariants still pass.
 
-**Impact.** Material agent friction and hidden state: duration/cost/forage-offtake cannot be controlled by the agent; it must make up to 30 tool calls for what should be one.
+## Medium
 
-**Exact fix.**
-1. Add `graze_cover_crop: [['field_id','fieldId'], ['herd_id','herdId'], ['days']]` to `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`, or declare a hand-written `inputSchema` on the tool with `days: {type:'integer', minimum:1, maximum:30}`.
-2. Add "days" to the tool description so `mutationToolArgKeys` retains it on the generated path.
+### F-60-05 — `terminate_intercrop` dead bound-WO branch and wrong refusal code
 
-**Positive regression scenario.** Exported schema contains `days` as an integer with min 1 / max 30; an invoke with `days=7` records `forageConsumedKgHa` for seven head-days and posts the corresponding labor cost.
+**Severity:** Medium (recovery path misleads).
 
-**Negative regression scenario.** `days=0`, `days=31` or `days=2.5` returns `VALIDATION_ERROR` at `/days` before the handler; omitting `days` is a named validation failure rather than a silent 1-day graze.
+**Source:** `src/farmbench/tools/registry/intercropping.ts` computes `boundTerminate` when
+`companionField === undefined`; if a bound terminate_cover work order exists the handler still
+calls `terminateIntercrop(state, fieldId, state.clock)` which requires `field.intercrop` and
+returns `UNKNOWN_FIELD` for a field that exists. There is no code path that completes the work
+order.
 
----
+**Fix:** Either remove `boundTerminate` and always return `ENABLING_TOOL_REQUIRED` with
+`enablingTool: terminate_crop`, or invoke the work-order completion activation for the bound order
+and only call `terminateIntercrop` when `field.intercrop` exists. Return `PRECONDITION_FAILED`
+(not `UNKNOWN_FIELD`) when the field exists but has no companion.
 
-## F-60-02 — Low — Companion termination uses a second nitrogen-credit authority and skips rye immobilization / residue fate
+**Positive regression:** `terminate_intercrop` on an existing field with no companion returns
+`ENABLING_TOOL_REQUIRED` (or `PRECONDITION_FAILED`) naming `terminate_crop`, state unchanged.
+**Negative regression:** `terminate_intercrop` on an unknown field id still returns
+`UNKNOWN_FIELD`; a field with an active companion and no work order terminates directly.
 
-**Where.** `src/farmbench/engine/intercropping.ts#terminateIntercrop` line 454 (`nitrogenKgHa = profile.nitrogenCreditKgHa`) and 458–461; `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` (963–968), `#residueFateNitrogenCreditKgHa` (973–981), `#residueFateWeedSeedbankFactor` (989–991); `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` line 1490; `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc` (237–251) and `#cornNitrogenRecommendation` line 654; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` line 189.
+### F-60-07 — Alert and availability predicates name the wrong tool
 
-**Defect (source-verified).** Companion termination banks a fixed profile value (rye 25, clover 55, vetch 70, cover_mix 43 kg/ha) directly through `applyNutrients`, while the standard `terminate_crop` cover path prices `coverCropNitrogenCredit(biomass, 3%)` and can honor `ResidueFate`. The two authorities have no shared single-writer marker, so they can both credit the same field. `cerealRyeImmobilizationPenaltyLbAc` (30 lb N/ac when terminated <10 days before planting) is consumed only by the advisory `cornNitrogenRecommendation`, never by soil settlement, so a late-terminated rye companion still banks the full +25 kg/ha. `residueFateNitrogenCreditKgHa` is explicitly advisory/unposted and is never threaded, so grazed-away biomass still banks the full credit.
+**Severity:** Medium (agent friction; guaranteed-refusal hints).
 
-**Impact.** Mis-stated N credit and yield for the companion persona; the prior audit's F-60-02, still open. Ranked Low because it is a localized settlement-authority drift with a bounded magnitude, not a loop blocker.
+**Source:** `src/farmbench/engine/intercropping.ts#intercropAlerts` emits
+`enablingTool: 'terminate_intercrop'` for any field whose `cropStand.cropId === 'cover_mix'` even
+when `field.intercrop === undefined`; `terminate_intercrop` will return `ENABLING_TOOL_REQUIRED`
+→ `terminate_crop`. `src/farmbench/tools/registry/intercropping.ts` sets
+`available: state => state.livestock.length > 0` without checking `RUMINANT_SPECIES`, so the
+opening layer flock reveals a tool that always returns `UNSUPPORTED_SPECIES`.
 
-**Exact fix.**
-1. In `src/farmbench/engine/intercropping.ts#terminateIntercrop`, replace `profile.nitrogenCreditKgHa` with a call to one soil authority — `src/farmbench/engine/soil.ts#coverCropNitrogenCredit(biomassKgHa, concentrationPct)` or `#residueFateNitrogenCreditKgHa(biomassKgHa, fate, pct)` — and pass a companion-derived `ResidueFate` (`'removed'` when biomass was grazed below the residual floor, else `'returned'`). Do **not** call both authorities (see the soil.ts doc warning at line 973).
-2. For `cereal_rye`, derive `daysBeforePlanting` from the persisted planting plan / next `plant_field` work order and reduce the banked N by `cerealRyeImmobilizationPenaltyLbAc(...)` converted from lb/ac to kg/ha (or debit soil N by the same amount). Make this a single shared helper used by both `terminateIntercrop` and `applyFieldOperationCompletion`.
-3. Add a single-writer marker keyed by `fieldId:companionId:cropYear` so companion and standard cover termination cannot both credit the same field-year.
+**Fix:** In `intercropAlerts`, choose `enablingTool: 'terminate_crop'` when the alert is for a
+cover stand without an intercrop. In the registry, change the graze availability to
+`state.livestock.some(h => RUMINANT_SPECIES.has(h.speciesId))` (keep the `livestock` prerequisite).
 
-**Positive regression scenario.** Terminate a cereal-rye companion 5 days before corn planting; assert soil available N reflects the banked credit **net of** the 30 lb/ac immobilization penalty and that `applyCropNutrientUptake` later draws only that net amount; assert exactly one N posting.
+**Positive regression:** A field with only a cover_mix stand's alert names `terminate_crop`; the
+opening state does not offer `graze_cover_crop`; after buying a beef cow the tool appears.
+**Negative regression:** A field with an active intercrop still names `terminate_intercrop`; a
+ruminant herd in state keeps the tool available.
 
-**Negative regression scenario.** Plant clover, graze it to the residual floor (biomass effectively removed), terminate; assert N credit is `residueFateNitrogenCreditKgHa(biomass, 'removed') === 0`, not 55 kg/ha, and that a second `terminate_crop` work order on the same field-year is refused as a duplicate.
+### F-60-08 — Fixed N credit independent of biomass; replant re-arms "one-time"
 
----
+**Severity:** Medium (economic exploit / phantom credit).
 
-## F-60-05 — Low — `get_intercrop_status` publishes only an alert count (L-60-1r)
+**Source:** `src/farmbench/engine/intercropping.ts#terminateIntercrop` uses
+`profile.nitrogenCreditKgHa` regardless of `biomassKgHa`, and `plantIntercrop` creates a fresh
+`intercrop` object after termination, resetting `terminatedYearIndex`, `grazing` and the 30-day
+clock.
 
-**Where.** `src/farmbench/tools/registry/intercropping.ts#get_intercrop_status` line 188 `alerts: intercropAlerts(state).length`.
+**Fix:** Make the credit proportional to standing biomass (e.g.
+`min(profile.nitrogenCreditKgHa, coverCropNitrogenCredit(biomassKgHa))`) or at least scale by
+`biomassKgHa / profile.forageKgHa`; persist a per-field-year termination guard
+(`terminatedYearIndex` checked against `clock.yearIndex`) that survives replanting and refuse a
+second bank in the same crop year (or cap it).
 
-**Defect (source-verified).** The status tool reports a count, not the alert rows. The full rows (id, message, severity, enabling tool) exist in `src/farmbench/engine/intercropping.ts#intercropAlerts` and are published in `buildObservation` via `src/farmbench/engine/observe-views.ts` line 5053, but a text-only agent calling `get_intercrop_status` cannot see which alert fired or which enabling tool to follow. This is the prior audit's `L-60-1r`, still open (mitigated by M-60-1 being resolved).
+**Positive regression:** A companion grazed to the 800 kg/ha floor terminates with a credit
+strictly less than one terminated at full biomass; a second plant+terminate in the same crop year
+does not re-bank the full credit.
+**Negative regression:** A fresh full-biomass companion in a new crop year still receives the
+full profile credit once; replanting after year boundary works.
 
-**Exact fix.** Replace the count with a bounded projection of `intercropAlerts(state)` rows (`{id, message, severity, enablingTool}`), keeping `alertCount` alongside. Use the same cap/ordering as other alert slices in `observe-views.ts`.
+## Low
 
-**Positive regression scenario.** After planting, `get_intercrop_status` returns an alert with `id: 'intercrop:<field>'` and `enablingTool: 'terminate_intercrop'`, and `field:<id>:cover_ready` names `terminate_intercrop` once age ≥30.
+### F-60-02 — Second N-credit authority and missing rye immobilization (prior open)
 
-**Negative regression scenario.** After `terminate_intercrop`, the status alert list is empty and `alertCount === 0`; `noticeEnablingTool` resolves every emitted hint to a registered tool.
+**Source:** `src/farmbench/engine/intercropping.ts#terminateIntercrop` applies
+`applyNutrients` directly; `cerealRyeImmobilizationPenaltyLbAc` is only reachable from
+`cornNitrogenRecommendation` when a caller supplies `coverCropId`/`coverTerminationDaysBeforePlanting`,
+and no live tool supplies them for a persisted intercrop.
 
----
+**Fix:** Route the companion credit through one authority (a `companionNitrogenCreditFor` that
+composes `coverCropNitrogenCredit`), and feed the persisted last-termination day for the field
+into `cornNitrogenRecommendation`'s `coverTerminationDaysBeforePlanting`/`coverCropId` so
+`cerealRyeImmobilizationPenaltyLbAc` fires for a quick-terminated rye companion.
 
-## F-60-06 — Low — Generated intercrop schemas admit unrelated keys from description-word matching
+**Positive regression:** Terminating cereal_rye 3 days before planting corn reduces the
+recommended N by the 30 lb/ac immobilization penalty in the nitrogen read.
+**Negative regression:** Terminating rye ≥10 days before planting adds no penalty; clover/vetch
+termination does not invoke the rye penalty.
 
-**Where.** `src/farmbench/tools/registry.ts#mutationToolArgKeys` (392–413), `#fallbackInputSchema` (435–465); affected tools `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `get_intercrop_status` in `src/farmbench/tools/registry/intercropping.ts`.
+### F-60-04 — Alert count-only readout in status (L-60-1r)
 
-**Defect (source-verified, static schema import).** `mutationToolArgKeys` keeps a key when **any** of its words appears in the description, so the generated schemas carry keys no handler reads (`payForSandbags`, `nitrogenForm`, `snow_cover_cm`, `neighbouringCrop`, `soilTempC`, …). This is localized schema drift, not a runtime or settlement defect. Note: the `dry_run` key present on these tools (including the read `get_intercrop_status`) is **correct** — `src/farmbench/tools/registry.ts#toolAcceptsDryRun` admits preview for the whole `field_work` domain — and is explicitly **not** part of this finding.
+**Source:** `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` returns
+`alerts: intercropAlerts(state).length`.
 
-**Impact.** An agent sees irrelevant properties and may waste calls on them or infer the wrong argument set. No caller-controlled economics are admitted.
+**Fix:** Return `intercropAlerts(state)` as a bounded array (or reuse the observation alert
+projection) so the status read discloses the actionable messages.
+**Positive regression:** Status includes `enablingTool` and message for a standing companion and a
+low-forage warning. **Negative regression:** No alert array entries when no companion exists.
 
-**Exact fix.**
-1. In `src/farmbench/tools/registry.ts#mutationToolArgKeys` line 408, require every meaningful base word of a key to be described (as `readToolArgKeys` already does at lines 384–388) rather than `some`, or give the four intercropping tools hand-written closed `inputSchema`s that list only their handler keys.
-2. Apply the same hand-written schema fix that resolves F-60-03/F-60-04; add required alternatives for `terminate_intercrop: [['field_id','fieldId']]`.
+### F-60-09 — Competition window ignores cash-crop stage
 
-**Positive regression scenario.** Exported schemas for the four tools contain only their handler keys (`field_id`, `companion_id`; `field_id`, `herd_id`, `days`; `field_id`; read paging keys) and the appropriate required alternatives.
+**Source:** `src/farmbench/engine/intercropping.ts#intercropFactor` applies `age <= 60`
+regardless of `field.cropStand.stage` or presence.
 
-**Negative regression scenario.** Sending an undeclared key (e.g. `payForSandbags`) to `plant_intercrop` is rejected by `additionalProperties: false`; a `dry_run` preview of `get_intercrop_status` still succeeds, confirming the intentional preview flag was not removed.
+**Fix:** Gate the penalty on the cash crop being in an early stage (e.g. `stage` in
+`emergence`/`vegetative`), or cap at the crop's maturity.
+**Positive regression:** A companion planted after the cash crop reaches `mature`/`harvested` has
+no quality effect. **Negative regression:** A companion planted at emergence still applies the
+0.93–0.97 factor.
 
----
+### F-60-10 — Termination response lacks the credit it booked
 
-## Severity summary
+**Source:** `src/farmbench/engine/intercropping.ts#terminateIntercrop` returns
+`{ fieldId, costCents: 0 }`.
 
-| Severity | IDs |
-|---|---|
-| Critical | F-60-01 |
-| High | F-60-03 |
-| Medium | F-60-04 |
-| Low | F-60-02, F-60-05, F-60-06 |
+**Fix:** Return `nitrogenKgHa`, `residueKgHa`, `biomassKgHa` and the new soil N read (or at least
+`nitrogenCreditKgHa`).
+**Positive regression:** Response for clover reports 55 kg N/ha. **Negative regression:** A refusal
+reports no credit.
+
+### F-60-11 — Rotation gate is year/regime-blind
+
+**Source:** `src/farmbench/engine/intercropping.ts#grazeCoverCrop` calls
+`dailyWeather(seed, clock.day).tMinC` (day-of-year only) rather than
+`weatherForStateRead(state, ...)`, unlike the rest of the observation path.
+
+**Fix:** Use the same `weatherForStateRead`/`weatherForRunDay` input the tick uses (including
+`yearIndex`, climate, events).
+**Positive regression:** A sudden frost event blocks the graze consistently with the observation's
+water-frozen alert. **Negative regression:** A warm day still passes the gate.
+
+### F-60-12 — Forage add / stale ceiling / wiped cover stand
+
+**Source:** `plantIntercrop` adds `profile.forageKgHa` to `field.forageKgHa`;
+`coverPaddockFor` keeps `field.coverGrazingPaddock.forageCeilingMaxKgHa` from a previous companion;
+`terminateIntercrop` sets `forageKgHa: 0` on the whole field.
+
+**Fix:** On plant, set `forageKgHa` to `profile.forageKgHa` (don't add) or store companion forage
+separately; reset the paddock ceiling to the new profile when the companion changes; do not zero
+`forageKgHa` if a co-existing `cover_mix` stand owns it.
+**Positive regression:** Rye→clover replant grazes to the clover ceiling, not 3000. **Negative
+regression:** Terminating a companion on a field with a cover stand keeps stand biomass.
+
+### F-60-13 — No alert names `plant_intercrop` or `graze_cover_crop`
+
+**Source:** `intercropAlerts` uses `terminate_intercrop`, `get_intercrop_status` and
+`buy_livestock`; only `profit-opportunities.ts` lists `graze_cover_crop` (and `terminate_intercrop`,
+not `plant_intercrop`).
+
+**Fix:** Add an observation alert naming `plant_intercrop` for an eligible field with no companion
+(or at least name it in an opportunity), and `graze_cover_crop` when a ruminant herd is present and
+forage is above the floor.
+**Positive regression:** A field with no companion and a ruminant herd names `graze_cover_crop` in
+alerts/opportunities. **Negative regression:** A field with a non-ruminant flock does not.
+
+### F-60-14 — Field observation omits companion state
+
+**Source:** `src/farmbench/engine/observe-views.ts` copies only `intercropCompanion`; no
+`ageDays`, `forageKgHa`, rest, or termination eligibility. `get_field_status` omits `forageKgHa`.
+
+**Fix:** Add a bounded `intercrop` summary to the field observation and `forageKgHa` to
+`get_field_status` (reuse `get_intercrop_status`'s projection helpers).
+**Positive regression:** Observation for a planted field exposes `forageKgHa` and
+`terminationEligible`. **Negative regression:** A field with no companion still omits the block.
+
+## Resolved prior findings (for continuity)
+
+- **M-60-1 — cover-ready alert now present.** `enterpriseAlerts` emits `field:<id>:cover_ready`
+  with `requires: 'terminate_intercrop'`; `salesAlertEnablingTool` maps the id; `intercropAlerts`
+  is merged in `observe-views`. (Note: emitted by `enterpriseAlerts`, not `fieldDecisionProjection`.)
+- **C-60-1 — direct termination of a standing companion now works.**
+  `src/farmbench/tools/registry/intercropping.ts` calls `terminateIntercrop` when
+  `field.intercrop` is active.
+
+## Fix order
+
+1. F-60-01 (money mint), then F-60-03 (regrowth), then F-60-06 (cover_mix duplication).
+2. F-60-05, F-60-07, F-60-08 (state/recovery/economy).
+3. F-60-02, F-60-04, F-60-09..F-60-14 (drift and observability).
+

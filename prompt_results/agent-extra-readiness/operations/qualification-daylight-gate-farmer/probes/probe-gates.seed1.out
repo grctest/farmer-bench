@@ -1,0 +1,102 @@
+{
+  "A_unqualified_worker": {
+    "operatorQualified": false,
+    "activateCode": "REGULATORY_BLOCK",
+    "activateDetails": {
+      "id": "WO-001",
+      "workerId": "W-UNQUAL",
+      "operation": "till",
+      "required": "equipment_training",
+      "enablingTool": "manage_workforce",
+      "reasons": [
+        "equipment_operation needs equipment-specific training"
+      ]
+    },
+    "statusAfterActivationAttempt": "proposed",
+    "statusAfterDispatchTick": "active",
+    "operatorAfterTick": "W-owner",
+    "progressAfterTick": 0
+  },
+  "B_fatigued_worker": {
+    "fatigue": 90,
+    "operatorQualified": false,
+    "activateCode": "OPERATOR_EXHAUSTED",
+    "activateDetails": {
+      "operatorId": "W-FAT",
+      "fatigue": 90,
+      "enablingTool": "rest_worker"
+    },
+    "statusAfterActivationAttempt": "proposed",
+    "statusAfterDispatchTick": "active",
+    "operatorAfterTick": "W-owner",
+    "progressAfterTick": 0
+  },
+  "C_fatigued_owner": {
+    "fatigue": 90,
+    "operatorQualified": false,
+    "activateCode": "OPERATOR_EXHAUSTED",
+    "activateDetails": {
+      "operatorId": "W-owner",
+      "fatigue": 90,
+      "wellbeing": 64
+    },
+    "statusAfterActivationAttempt": "proposed",
+    "statusAfterDispatchTick": "queued",
+    "operatorAfterTick": "W-owner",
+    "progressAfterTick": 0
+  },
+  "D_daylight_activation_gap": {
+    "clockDay300Evening": {
+      "yearIndex": 0,
+      "day": 300,
+      "phase": "evening",
+      "ticks": 1198
+    },
+    "phaseCapacity": {
+      "fieldHours": 0,
+      "daylightHours": 8.945902331902255
+    },
+    "activateCode": "OK",
+    "statusAfterActivation": "active",
+    "operatorAfterActivation": "W-owner",
+    "eveningTick": {
+      "fieldHours": 0,
+      "status": "active",
+      "progressPct": 0
+    },
+    "nightTick": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 300,
+        "phase": "night",
+        "ticks": 1199
+      },
+      "fieldHours": 0,
+      "status": "active",
+      "progressPct": 0
+    },
+    "morningTick": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 301,
+        "phase": "morning",
+        "ticks": 1200
+      },
+      "fieldHours": 4.475499064870001,
+      "status": "active",
+      "progressPct": 58.65799169189422
+    }
+  },
+  "E_night_dispatch_no_lights": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 200,
+      "phase": "night",
+      "ticks": 799
+    },
+    "fieldHours": 0,
+    "statusAfterTick": "queued",
+    "operatorAfterTick": null,
+    "progressAfterTick": 0
+  }
+}

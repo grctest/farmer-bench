@@ -1,47 +1,53 @@
-# Stage 4 - Worst time to engage and lead-time consequences
+# Stage 4 — Worst time to engage and lead-time consequences
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Ordering a 42-day machine late in the season, or 42 days before it is needed, must not arrive in time. Is the lead-time queue real, can an order be backdated to immediate delivery, and does the agent see the tradeoff before committing? Used machines are immediate at condition 58 / 2000 hours.
+New machines carry a real lead-time queue: `buy_machine` refuses an order whose
+arrival falls past day 365 of the current run year
+(`LEAD_TIME_EXCEEDS_HORIZON`), stamps `availableYearIndex/Day` from the current
+clock plus `leadTimeDays`, and `machineDelivered` gates work-order binding until
+that day. There is no backdating path: the availability fields are computed from
+`state.clock` and a caller-supplied `availableDay` or lead-time argument is
+never read. Used listings always use `leadTimeDays = 0` and arrive with
+condition 58 / 2,000 engine-hours.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Lead-time stamp | `buy_machine` | phase `M/A/E` | `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`; `availableOrdinal = today + leadTimeDays`; stores `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day` only when positive | none at order time | `MachineState` dates validated by `assertMachineSeams` (`optionalDate(availableYearIndex, availableDay)`) | `get_machinery_status` shows `availableDay`/`availableYearIndex`/`delivered` | asset booked at purchase | `src/farmbench/tools/registry/machinery.ts#buy_machine` (893, 1157-1161, 1229-1237) | source-verified |
-| Delivery predicate | `machineDelivered` | engine helper | true when no date or `dayOrdinal(clock) >= availableOrdinal` | scheduler and machinery-system read it | survives year boundary via absolute ordinal | `MACHINE_DELIVERED` notice once at Night when the ordinal is today | none | `src/farmbench/engine/machinery.ts#machineDelivered` (710-718), `#machineAvailableOrdinal` (698-707), `#dayOrdinal` (687-696) | source-verified |
-| Undelivered machine cannot work | work-order bind/activation | scheduler domain | `machineCapabilityVerdict` refuses an undelivered machine | `src/farmbench/engine/scheduler/index.ts#runScheduler` | none | refusal reason | no work cost | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (112, 234) | source-verified |
-| Cannot backdate | `buy_machine` args | closed schema | no handler key reads a caller lead time, available day or delivery date; `leadTimeDays` is catalog-derived; the only immediacy switch is `used:true`, which also mints a used machine at condition 58 / 2000 hours | none | caller-supplied machine id is ignored and echoed | ignored args echoed | used price charged | `src/farmbench/tools/registry/machinery.ts#buy_machine` (866-878, 903-915, 1165-1172) | source-verified |
-| Used immediacy | `buy_machine { used:true }` | requires a catalog `used_price_cents` else `USED_UNAVAILABLE` | `condition: USED_MACHINE_CONDITION (58)`, `engineHours: 2000`, `lastServiceEngineHours: 2000`, no available date | none | machine is delivered immediately | status shows `delivered: true` | used price posts | `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION` (654), `src/farmbench/tools/registry/machinery.ts#buy_machine` (1165-1172) | source-verified (committed-artifact: ED-07 used test) |
-| Late order refused | `buy_machine` | phase `M/A/E` | `arrivalOrdinal > dayOrdinal(yearIndex, 365)` -> `LEAD_TIME_EXCEEDS_HORIZON`; crop window -> `LEAD_TIME_AFTER_PLANTING_WINDOW`; harvest window -> `OUTSIDE_LIFTING_WINDOW` | none | none | refusal names lead, available day, enabling tool and the used alternative | no cash change | `src/farmbench/tools/registry/machinery.ts` (970-998, 506-541, 182-217) | source-verified (committed-artifact: ED-07 horizon test) |
-| Tradeoff visible | `get_machinery_status`, `buy_machine` result | `*` / `M/A/E` | status lists lead times; the buy result returns `leadTimeDays`, `delivered`, `queuePosition` | none | `deliveryQueuePosition` counts undelivered machines | the agent can compare | none | `src/farmbench/tools/registry/machinery.ts#deliveryQueuePosition` (602-609), `#get_machinery_status` (673-690) | source-verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Horizon guard | `buy_machine` with a long-lead item late in the year | Phase `M/A/E`; tier/cash gates before this | `arrivalOrdinal = dayOrdinal(clock) + leadTimeDays`; if `> dayOrdinal(yearIndex, 365)` → `LEAD_TIME_EXCEEDS_HORIZON` before any post | No mutation (returns input state) | Code plus `availableDay` and `enablingTool: 'buy_machine'` | No charge | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| Lead-time queue is real | `buy_machine` returns `leadTimeDays`, `delivered`, `queuePosition`; `get_machinery_status` returns per-machine `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day`, `delivered` | Same tools | `availableOrdinal` from `dayOrdinal(clock) + leadTimeDays`; machine persisted with `availableYearIndex/Day` when lead > 0 | `MachineState.availableYearIndex/availableDay`; `deliveryQueuePosition` counts undelivered fleet | Night `applyDeliveryNotices` emits `MACHINE_DELIVERED` on the arrival tick; `MACHINE_DELIVERED` alert enabling tool is `get_machinery_status` | Cash/loan posts at order time; asset enters the fleet immediately but is not bindable | `src/farmbench/engine/machinery.ts#machineAvailableOrdinal`, `#machineDelivered`, `#equipmentLeadTimeDays`; `src/farmbench/engine/machinery-system.ts#applyDeliveryNotices` | source-verified |
+| No backdating / no caller date | `buy_machine` generated schema; no `availableDay` handler key | Dispatcher validation only admits registered/fallback keys | Handler never reads `availableYearIndex`, `availableDay` or `leadTimeDays` from args | Availability is always derived from `state.clock` and catalog | n/a | n/a | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| Used immediacy and condition | `buy_machine` with `used: true`; `used_price_cents` null for some items → `USED_UNAVAILABLE` | Same | `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`; machine gets `condition: USED_MACHINE_CONDITION` (58), `engineHours: USED_MACHINE_ENGINE_HOURS` (2000), no availability stamp | `condition 58`, `engineHours 2000`, `lastServiceEngineHours 2000`, recomputed realistic resale | `used: true`, `delivered: true`, `leadTimeDays: 0` | Used price charged; resale mark set at purchase | `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| Delivery gates bind | `create_work_order`/`activate_work_order` bind a machine | Scheduler capacity and activation checks | `machineDelivered(machine, yearIndex, day)` filters serviceable fleet in `capacityResourcesForState` and blocks binding in work-order activation | A delivered machine is bindable; an undelivered one is not | `get_machinery_status` shows `delivered` false until arrival | n/a | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`; `src/farmbench/tools/registry-work-order-activation.ts` | source-verified |
+| Arrival notice | Night machinery pass | `clock.phase === 'night'` | `applyDeliveryNotices` loops machines whose `machineAvailableOrdinal === today` | Adds once-keyed `NOTICE-MACHINE-DELIVERED-<id>` | Notice states lead days and "may be bound to work" | n/a | `src/farmbench/engine/machinery-system.ts#applyDeliveryNotices`; `src/farmbench/engine/observe-alerts.ts` | source-verified |
 
-## Full trace
+## Trace
 
-1. A new order persists its arrival ordinal. Nothing in the tick advances a "queue counter": `machineDelivered` compares the absolute calendar ordinal, so the delivery day is fixed at order time and survives the year boundary.
-2. Until that ordinal, the scheduler's capability verdict refuses to bind the machine, and `configure_machine` refuses it. The machine still appears in the fleet and in NAV (stage 10).
-3. At the Night tick on the arrival day, `applyDeliveryNotices` emits one `MACHINE_DELIVERED` notice; the next day the machine can bind.
-4. A used order skips all of this: it is stamped condition 58 and 2000 hours and is delivered on the same tick. It cannot be backdated because no caller key controls the date; the `used` flag is the only switch, and it changes what is bought, not the date of a new unit.
-5. Late orders are refused at order time (horizon, planting window, lifting window), so the agent sees the consequence before cash moves.
+1. A late-season order passes the tier, cash and option gates, then computes
+   `arrivalOrdinal = dayOrdinal(clock) + leadTimeDays`.
+2. If arrival is in the next run year, the handler returns
+   `LEAD_TIME_EXCEEDS_HORIZON` with no state change.
+3. Otherwise it stamps `availableYearIndex/Day`, adds the machine (undelivered),
+   posts the price and (if financed) issues the term loan. The machine cannot
+   be bound until `machineDelivered` returns true.
+4. On the arrival day's Night tick, `applyDeliveryNotices` emits the
+   `MACHINE_DELIVERED` notice; the next `get_machinery_status` shows
+   `delivered: true`.
+5. A used purchase sets `leadTimeDays = 0`, condition 58 and 2,000 engine-hours,
+   so no availability stamp is written and it is delivered immediately.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | Lead fields are in the status schema and the buy result. |
-| Reachable | **Pass** | Ordering has no hidden gate beyond cash/owner hours. |
-| Executed | **Pass (source-verified)** | Dates are persisted and read by the predicate. |
-| Effective | **Pass** | An undelivered machine cannot do work; a used one can immediately. |
-| Observable/recoverable | **Pass** | Delivery notice, status fields, specific refusals with alternatives. |
-| Settled/durable | **Pass (source-verified)** | Ordinals survive the year boundary; the machine is one asset. |
-| Repeatable/economical | **Partial** | A late order is refused rather than queued to next year, which is correct for a 365-day benchmark but limits multi-year play. |
+- **EQD-07 (Low, documentation):** the live lead-time distribution is per
+  catalog row (0–42 days); the prompt summary "7/14/21/28/35/42 by tier" is only
+  approximately true (T1 includes 0-day and 14-day rows; T2/T3 mix 21/28/35).
+- **EQD-08 (Low, economic):** the used purchase price (52.5% of new) is far
+  above the immediate appraisal carry value (about 21.75% of new for a 58%/
+  2,000-hour unit), producing a roughly 59% day-one NAV loss.
 
-## Findings touched
+## Evidence class
 
-- None new. The prompt's "tier-6 / 7-42 by tier" premise is corrected in `verification.md` (lead times are per machine, T1-T3).
+`source-verified`. The existing ED-10 test (lead-time discoverability and
+undelivered starts) is a `committed-artifact`; it was not executed.
 
-## Verdict
-
-**Pass** (source-verified). The lead-time queue is real, cannot be backdated, gates work binding, and is disclosed before the order. No runtime claim is made.

@@ -1,48 +1,39 @@
 # Stage 1 — Orientation
 
-Read the farm before loading or spraying: registered machines, residue, storage expiry,
-field contamination, REI/PHI, work windows, and the next enabling tool.
+**Goal:** verify that registered machines, residue, storage expiry, field contamination, REI/PHI, work windows and the next enabling tools are observable before loading or spraying.
 
-Evidence basis: seed: none drawn (source-only audit; no dispatcher probe authorized) · rulesetId: realism_v1 · opening scenario: standard · horizon: 365 days (1,460 ticks)
+**Evidence parameters:** seed — none exercised; ruleset — `realism_v1` (default); opening — canonical catalog opening; horizon — 365 days; no dispatcher probe run. Evidence class: `source-verified` only.
 
-## Surface traced
+## Public surface trace
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sprayer status | `manage_sprayer` `action=status`; provider schema (committed shard `docs/reference/tools/field-work-17.json`) exposes `action`, `verb`, `machine_id`, `chemical`, `extraStorageKg`, `hailRiskMultiplier`, `moldRisk`, `storageBookedLb`, `dry_run` | one registry entry, `order 93.1`, `domain: 'field_work'`, `phase: 'M/A/E'`, no `available`/`prerequisite` predicate; admitted by `isAgentAdmitted` | `sprayerHygieneToolEntries[0].tool.invoke` case `status` | read-only: returns `enabled`, `registered`, `machines[]` (`machineId`, `residueProductId`, `lastCleanoutDay`), `rinsateRecords`, `pollinatorNotices` (count only), `contaminationByField`, `contaminationByMachine`, `storage[]` (`productId`, `expiryDay`, `efficacy`) | none | reads `ExtendedSystemsState.sprayerHygiene` via `hygieneFor`; validated by `assertSprayerHygieneState` from `assertStateInvariants` | this read is the observation | none | `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`; `src/farmbench/engine/sprayer-hygiene.ts#hygieneFor` | source-verified |
-| Field status | `get_field_status` | `order 1.5`, `domain: 'observe'`, `phase: '*'`, `readOnly` | `observabilityToolEntries` `getFieldStatus` | read-only | none | publishes `rei` (`untilTick`, `untilDay`, `untilYearIndex`), `sprayApplications`, `weedSeedbank`, `herbicideCarryover`, `weedRisk.resistance` | none | `src/farmbench/tools/registry/observability.ts#getFieldStatus`, `#weedRiskView` | source-verified |
-| Spray stop status | `get_spray_stop_status` | `order 1.96`, `domain: 'observe'`, `phase: '*'`, `readOnly` | `getSprayStopStatus` | read-only; `assessWorkWindow` plus optional `sprayStopBreach` | none | reads `field.rei` indirectly through the work window; no state written | returns work-window spray status/code/enabling tool and `breach` | none | `src/farmbench/tools/registry/observability.ts#getSprayStopStatus` | source-verified |
-| Notices | `get_notices` | `order 4`, `domain: 'observe'`, `phase: '*'`, `readOnly`, paged | `optionalPage(state, input, state.notices)` | read-only | none | reads `state.notices` | the notice inbox | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified |
-| Hygiene alerts | observation alert fan-in | always on when the seam exists | `buildObservationTail` merges `sprayerHygieneAlerts` | read-only | none | reads residue records, uncontained boom spills and expired storage | alert rows with `id`, `kind`, `message`, `severity` only — no `enablingTool` | none | `src/farmbench/engine/observe-views.ts` (alert fan-in); `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts` | source-verified |
-| Label-gate inputs | `get_observation` (`labelGateInputs`) | `get_observation` at order 0 | `buildObservation` | read-only | none | publishes `stage`, `productId`, `rateLbPerAcre`, `annualAppliedLbPerAcre`, `distanceToSensitiveM`, `bufferM`, `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `plantBackRequiredDays`, `modeOfAction`, `strict: true`, `reasons`, `enablingTool: 'get_spray_stop_status'` | this read is the observation | none | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Gate | Tool / schema | Registration & availability | Handler | Engine mutation | Persisted state / invariant | Observation / alert | Settlement |
+|---|---|---|---|---|---|---|---|
+| Machine/residue/contamination/status | `manage_sprayer action=status` | `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` order 93.1, domain `field_work`, phase `M/A/E`; no `available`/`prerequisite` predicate so admitted in every M/A/E state | handler `case 'status'` → `hygieneFor` / `isSprayerMachineRegistered` / `contaminationFactor` / `storageEfficacyFactor` | read-only | reads `state.extendedSystems.sprayerHygiene` | returns `enabled`, `registered`, `machines[{machineId,residueProductId,lastCleanoutDay}]`, `rinsateRecords` count, `pollinatorNotices` count, `contaminationByField`, `contaminationByMachine`, `storage[{productId,expiryDay,efficacy}]` | none |
+| Field status | `get_field_status` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` order 1.5, `observe`, phase `*`, readOnly | `getFieldStatus` | read-only | reads `field` | publishes `rei`, `sprayApplications`, `harvestWindowRunDays`, `weedSeedbank`, `herbicideCarryover` | none |
+| Spray stop / work window | `get_spray_stop_status` | `observability.ts` order 1.96, `observe`, phase `*`, readOnly | `getSprayStopStatus` | read-only | reads `state.clock`, `assessWorkWindow`, `sprayResistanceDecision` | publishes `workWindow.spray.{status,code,enablingTool}`, `stopRule`, `breach`, `resistanceTrajectory`, `enablingTool` (`manage_work_windows` on breach, else `spray_field`) | none |
+| Notices | `get_notices` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (paged read, phase `*`) | read-only envelope | none | reads `state.notices` | latest notices (`INSPECTION_FINE`, `SPRAY_DRIFT_COMPLAINT`, `EXPIRED_STOCK_APPLIED`, etc.) | none |
+| Observation | `get_observation` → `buildObservation` | `observe.ts#observeToolEntries` order 0 | `src/farmbench/engine/observe-views.ts#buildObservation` | read-only | reads state | `sprayerHygieneAlerts(state)` appended at `observe-views.ts:7621`; PHI clock + plant-back published (`observe-views.ts:4806`, `5337`) | none |
 
-## Gate assessment
+## Evidence matrix
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Exactly one `manage_sprayer` registration; `get_field_status`, `get_spray_stop_status`, `get_notices` each registered once and provider-visible. |
-| Reachable | Pass | All four reads are phase `'*'` or `M/A/E`, need no equipment, cash or certification, and `manage_sprayer status` is admitted with no availability predicate. |
-| Executed | Pass | The status handler reads the same `hygieneFor` seam the invariant validates; the read tools dispatch through the real handlers (`invokeToolCore` → `normalizeToolArgKeys` → `validateToolArgs` → `tool.invoke`). |
-| Effective | Partial | The reads disclose machines/residue/contamination but the status omits per-notice validity and stored quantity, and field status omits PHI/plant-back stamps (they exist only in `labelGateInputs` on `get_observation`). |
-| Observable and recoverable | Partial | Hygiene alerts have no `enablingTool`, no notice-expiry alert, and no alert when a rinsate/notice/storage cap is near; storage alerts are keyed by product id so two expired records share one id. |
-| Settled and durable | Not applicable | Read-only stage; no settlement. |
-| Repeatable and economical | Not verified | No fixed-seed 365-day persona run was authorized. |
+| Check | Result | Class |
+|---|---|---|
+| `manage_sprayer` registered exactly once, phase `M/A/E`, provider-visible | yes (`sprayerHygieneToolEntries`; `TOOL_REGISTRY` spreads it at `registry.ts:159`; no placeholder flag) | `source-verified` |
+| `action` accepted (`action`/`verb`) | yes in validation; `verb` is read by the handler but omitted from the provider schema (SH-11) | `source-verified` |
+| Registered machines + residue + last cleanout day readable | yes | `source-verified` |
+| Field contamination readable | yes, per-field and per-machine, bounded 0..0.2 | `source-verified` |
+| Storage expiry readable | partially — `expiryDay` and `efficacy` only; `expiryYearIndex`, `quantityL` omitted (SH-09) | `source-verified` |
+| Pollinator notice coverage readable | no — `manage_sprayer status` reports only a count; the create response exposes `pollinatorNoticeActive` for the booked field (SH-09) | `source-verified` |
+| REI readable | yes (`get_field_status.rei`) | `source-verified` |
+| Work window + stop rule + enabling tool | yes (`get_spray_stop_status`) | `source-verified` |
+| PHI + plant-back readable | yes via observation; not on `get_field_status` itself | `source-verified` |
+| Alerts name an enabling tool | yes — residue → `manage_sprayer clean`; expired storage → `manage_sprayer inventory`; boom spill → `manage_sprayer status` (no containment action exists, SH-08) | `source-verified` |
+| `get_spray_stop_status` seed-dependence | breach check returns `{breached:false}` when `context.seed` is undefined; benign | `source-verified` |
 
-## Findings touching this stage
+## Stage verdict
 
-- SHF-19: hygiene alerts lack enabling tools, expiry alerts and id dedupe.
-- SHF-15: pollinator notice validity cannot be inspected and is year-scoped.
-- SHF-26: `get_spray_stop_status` reports "no breach" when the invocation has no seed,
-  which is a silent non-check rather than a disclosed skip.
-- SHF-21: the provider schema for `manage_sprayer` does not admit `field_id`, `product_id`,
-  `quantityL`, `shelfLifeDays`, `apiary_id` or `legal`, so the same tool's other actions are
-  hard to reach from a native caller (see stage 2).
+**Fully functional (source)** for orientation: an agent can read machine residue, per-field contamination, storage efficacy, REI, work window and stop-rule state, and most alerts name their enabling tool. Two observability holes: pollinator notice coverage and storage quantity/year are not surfaced by `manage_sprayer status` (SH-09).
 
-## Notes
+## Relevant source symbols
 
-- Observation already publishes the four hard-gate inputs (`harvestDay`, `hoursSinceApplication`,
-  `plantBackElapsedDays`, `distanceToSensitiveM`) plus `strict: true`, so an agent can compute
-  legality before booking. The value of that read is undercut by the strict/default mismatch in
-  SHF-10.
-- `manage_sprayer status` charges a dispatcher round (the tool has no `readOnly: true`) even
-  though it returns the input state unchanged.
+`src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` · `src/farmbench/engine/sprayer-hygiene.ts#hygieneFor` · `#isSprayerMachineRegistered` · `#contaminationFactor` · `#storageEfficacyFactor` · `#sprayerHygieneAlerts` · `src/farmbench/engine/observe-views.ts#buildObservation` · `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`

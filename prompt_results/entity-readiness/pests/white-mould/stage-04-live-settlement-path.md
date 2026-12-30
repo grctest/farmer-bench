@@ -1,77 +1,54 @@
 # Stage 4 — Live settlement path
 
-**Verdict: Partially functional.** Persisted white-mould pressure does reach crop
-quality and the harvested lot, but **not through `sclerotiniaHarvestSettlement`** —
-that path is explicitly dry-bean/sunflower only (WM-05). The soybean loss is booked
-through the generic corn/soy disease branch, and its treatment relief is a hard-coded
-0.3 pressure cut rather than the published 0.55 efficacy (WM-01).
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `advancePestPressure`, `diseaseInfectionPressure`, `sclerotiniaDiseasePressure` exported and reachable. |
-| R | pass | Reached from `agronomy.ts#createAgronomySystem` and harvest completion with state-derived inputs. |
-| X | pass | Agronomy runs each phase; harvest completion runs on the `harvest_crop` work-order completion. |
-| F | partial | Loss reaches the lot, but the sprayed relief term disagrees with the profile efficacy (WM-01). |
-| O | pass | Pressure stamped in `harvestReport.infectionPressure` and field status. |
-| S | pass | `cropStand.infectionPressure` and `cropQuality.settledPestProfileId` persist across ticks. |
-| P | not re-probed | No fixed-seed season replay executed. |
+Verify `advancePestPressure` (called from `agronomy.ts`), `diseaseInfectionPressure` via `crop-zones.ts`, and `sclerotiniaDiseasePressure` via `crop-completion-harvest.ts` (where applicable) actually change persisted crop/zone quality or yield for `white_mould`, not just an advisory figure.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Daily advance | `pests.ts#advancePestPressure` 87–116 | source-verified | Bounded basis-point accrual; called from `agronomy.ts:940`. |
-| Profile selection | `agronomy.ts` 1663–1678; `pests.ts#profileForCropState` | source-verified | `settledProfile` from pressure + stage; white_mould for soybean flowering/grain_fill. |
-| Infection driver | `crop-zones.ts#cropWeatherStress` 1913–1946 | source-verified | `diseaseInfectionPressure(...) * (recentFungicide ? 0.3 : 1)`. |
-| Persist | `agronomy.ts` 1980–1982, 2066–2081, 2081 | source-verified | Telemetry + `settledPestProfileId` stamped at Night. |
-| Sclerotinia path | `crop-completion-harvest.ts#sclerotiniaHarvestSettlement` 290–352 | source-verified | **Returns neutral for soybean** (guard at 305–312); used only for `dry_bean`/`sunflower` (1214–1223). |
-| Soybean disease branch | `crop-completion-harvest.ts` 1189–1213 | source-verified | `diseasePressure = stand.infectionPressure`; `profileForCropState` → `diseaseSeverityYieldFactor(pressure, profile.maxYieldLossPct)`. |
-| Value fold | `crop-completion-harvest.ts` 1367–1379, 1465–1469 | source-verified | `diseaseFactor` multiplies `settledValueFactor` → lot `valueCentsPerUnit`. |
-| Economics stamp | `crop-completion-harvest.ts` 1389–1398, 1580 | source-verified | `pestEconomics` recorded on lot; does **not** drive `valueCentsPerUnit` for diseases. |
+| Gate | Detail | Source | Evidence |
+|---|---|---|---|
+| `advancePestPressure` live | imported by agronomy; called inside `pestPressureComponents` on every agronomy tick | `agronomy.ts:95`, `966`; `pests.ts:87` | source-verified |
+| Whole-field quality write | `fieldPestQuality` → `pestPressureComponents` (with `white_mould` profile and stage) → `pestQ` → `advanceFieldCrop({pestQuality: pestQ})`; persisted in `cropQuality.pestQuality` | `agronomy.ts:1047-1135`, `1729-1795`, `2066` | source-verified |
+| Whole-field profile stamp | `cropQuality.settledPestProfileId = settledProfile.id` on Night when a profile is selected (white_mould on soybean flowering/grain_fill) | `agronomy.ts:2100-2113` | source-verified |
+| `diseaseInfectionPressure` persistence | `cropWeatherStress` → `withStandTelemetry` writes `stand.infectionPressure` and `leafWetnessHours` | `crop-zones.ts:2083-2112`, `agronomy.ts:2009-2015`, `crop-zones.ts:1949-1960` | source-verified |
+| Harvest settlement | soybean/corn branch: `diseasePressure = stand.infectionPressure`; `diseaseFactor = diseaseSeverityYieldFactor(pressure, profile.maxYieldLossPct)`; `diseaseGrade = factor < 0.92 ? 'US No. 2' : null`; folded into `settledValueFactor` and final lot grade | `crop-completion-harvest.ts:1255-1285`, `1446-1449`, `1540-1562` | source-verified |
+| Zoned parity | `crop-zone-commit.ts` mirrors the same soybean/corn branch and `diseaseValueFactor` per zone | `crop-zone-commit.ts:625-650` | source-verified |
+| `sclerotiniaDiseasePressure` | returned early for any crop other than `dry_bean`/`sunflower`; not applicable to soybean | `crop-completion-harvest.ts:297-323`, `pests.ts:683-712` | source-verified |
+| Invariants | `cropStand.cumulativeQuality` bounded 0..1 and quality accumulator bounded; `assertStateInvariants` runs each tick; `infectionPressure` itself is not bounded | `invariants.ts:1190-1210`, `256`; `tick.ts:122` | source-verified (F-09) |
 
-## Complete trace
+## Trace
 
-- **Sclerotinia path is not the soybean path.** `sclerotiniaHarvestSettlement`
-  checks `cropId !== 'dry_bean' && !== 'sunflower'` and returns
-  `{diseaseFactor:1, diseaseGrade:null, diseasePressure:0, sprayedProtectant:false}`
-  for every other crop (305–312). It also prices wetness with the
-  `dry_bean_sclerotinia` 12 h threshold (`pests.ts:680`), not white_mould's 16 h.
-  Its live caller is only the `dry_bean`/`sunflower` branch at 1214–1223.
-- **Actual soybean path:** in the `corn|corn_early|soybean` branch (1189–1213), when
-  `(stand.infectionPressure ?? 0) > 0`, `diseasePressure = stand.infectionPressure`;
-  `profileForCropState(crop.id, {weeds:0,insects:0,disease:diseasePressure}, {stage,
-  persistedProfileId: field.cropQuality?.settledPestProfileId})` resolves the profile.
-  The Night-stamped `settledPestProfileId` wins even if harvest stage is `mature`
-  (`pests.ts:546`), so white_mould's 0.22 max loss is used, not the 0.25 generic default.
-- **Engine mutation:** `diseaseFactor = diseaseSeverityYieldFactor(diseasePressure,
-  profile?.maxYieldLossPct)` (`yield.ts:457–468`: `1 − pressure × maxLoss`), grade
-  `US No. 2` when `diseaseFactor < 0.92` (1213), and `diseaseFactor` is a factor in
-  `settledValueFactor` (1372) → `valueCentsPerUnit` (1467).
-- **Treatment effect:** `cropWeatherStress` scales infection pressure by `0.3` when
-  a recent fungicide is present (`crop-zones.ts:1946`). The published 0.55 efficacy
-  is used only in `pestSettlementEconomics`/`pestLossBand` and stamped as
-  `pestEconomics`; `pestValueFactor` is forced to `1` for disease profiles
-  (`crop-completion-harvest.ts:1358–1366`). Hence the realized sprayed loss reduction
-  (~70%) differs from the stamped/advertised 55% — WM-01.
-- **Scheduler/Night:** agronomy stamps `settledPestProfileId` only at `phase === 'night'`
-  (2066–2069). Harvest settlement runs when a `harvest_crop` work order completes.
-- **Observation:** `harvestReport.infectionPressure` (1561–1563) and `get_field_status`
-  publish the same persisted pressure; `pestObservationAlerts` publishes a threshold alert.
+1. `runTick` (`tick.ts:83`) → agronomy system → per-field loop.
+2. `pestPressureComponents` seeds a `PestPressure` via `advancePestPressure`, selects `white_mould` via `profileForCropState`, and returns the disease component scaled by `pestDegreeDayShare` (stage-gated to `flowering`/`grain_fill`).
+3. `fieldPestQuality` folds the disease profile's pressure into a 0..1 quality, `advanceFieldCrop` persists it as a daily sample, and `seasonQualityIndex` updates `stand.cumulativeQuality` (`phenology.ts:867`, `1022`, `1071`).
+4. In parallel, `cropWeatherStress` writes `stand.infectionPressure` from `diseaseInfectionPressure` (GDD × leaf wetness × stage canopy × inoculum), reduced to 30% after a recent completed fungicide.
+5. On Night the field is stamped with `cropQuality.settledPestProfileId = 'white_mould'` (when the stage is susceptible).
+6. At harvest, the soybean branch reads persisted `stand.infectionPressure`, computes `diseaseSeverityYieldFactor`, and folds `diseaseFactor` into `settledValueFactor` and the lot grade.
+7. `assertStateInvariants` runs inside `runTick` before state is returned.
+
+## Verdict
+
+**Functional (source-verified).** `advancePestPressure` and `diseaseInfectionPressure` both reach persisted crop quality and the harvested lot's grade/value for soybean; the separate Sclerotinia path is correctly excluded for soybean. The known weaknesses are modelling/observation (F-04, F-05), not a missing caller.
 
 ## Findings
 
-- **WM-01 (High):** treatment relief at harvest uses a hard-coded 0.3 multiplier,
-  not `PEST_PROFILES.white_mould.treatmentEfficacy = 0.55`; `pestEconomics` stamped on
-  the lot disagrees with the realized value factor.
-- **WM-05 (Medium):** the "Sclerotinia settlement" live path does not cover soybean
-  white mould; prompt/doc framing is stale for this entity.
+- F-04 (Medium): live treated loss uses a 0.3 multiplier instead of `treatmentEfficacy` 0.55.
+- F-05 (Medium): `infectionPressure` is sticky / undecayed.
+- F-09 (Low): `infectionPressure`/`leafWetnessHours` are not bounded by the invariant sweep.
 
-Both fixes and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
+## Loop trace (required fields)
 
-## Resolved since prior audit
-
-The prior claim "sclerotiniaDiseasePressure → sclerotiniaHarvestSettlement" being the
-white-mould live path is **corrected**: it is live for dry bean/sunflower only. The
-prior "live settlement fully functional" verdict is qualified by WM-01/WM-05.
-
-**Evidence class:** **source-verified**; no runtime probe.
+| Element | Value | Source | Evidence |
+|---|---|---|---|
+| Public tool/action | `spray_field` (`field_work`/`spray`, `M/A/E`); `harvest_field` (`field_work`/`harvest`, `M/A/E`) | `field-work.ts:348`; `registry-work-order-harvest.ts` | source-verified |
+| Exact schema | `spray_field` fallback keys + `ZONE_SCOPE_PROPERTIES`; `harvest_field` required `fieldId` | `schema-extras.ts:17`; `registry.ts:882-930` | source-verified |
+| Registration / availability predicate | `TOOL_REGISTRY` order 15 / 18; phase-filtered by `availableToolsForState` | `registry.ts:1092` | source-verified |
+| Handler | `spray_field` invoke → `createSprayWorkOrder`; harvest completion → `applyHarvestCompletion` | `field-work.ts:348`; `crop-completion-harvest.ts:1290-1600` | source-verified |
+| Engine mutation | agronomy (`pestPressureComponents` / `fieldPestQuality`) → `cropQuality.pestQuality`; `cropWeatherStress` → `cropStand.infectionPressure`; harvest `settledValueFactor` and `grade` | `agronomy.ts:1688-1768`, `2066`, `2100-2113`; `crop-completion-harvest.ts:1255-1285`, `1450-1470` | source-verified |
+| Scheduler / Night caller | `advanceFieldCrop` via `runTick` → agronomy Night; `weedCompletionCharges` on Night | `tick.ts:88`; `agronomy.ts:2419` | source-verified |
+| Persisted state & invariants | `FieldState.cropStand.infectionPressure`; `cropQuality.settledPestProfileId`; `cropStand.cumulativeQuality` (0..1 invariant) | `invariants.ts:1190-1210` | source-verified |
+| Observation / alert | `get_disease_risk`, `pestIncidentAdvisory`, `crop:infection`, harvest report | `observe.ts:6152`; `observe-alerts.ts:1659` | source-verified |
+| Ledger / NAV settlement | harvest lot `valueCentsPerUnit` → `scoreFarmRun` inventory; treatment charge at Night | `scoring.ts:852-854`; `agronomy.ts:2419` | source-verified |
+| Exact source symbol | `advancePestPressure`, `diseaseInfectionPressure`, `sclerotiniaDiseasePressure`, `applyHarvestCompletion` | `pests.ts:87`, `1002`, `683`; `crop-completion-harvest.ts:297` | source-verified |
+| Evidence class | source-verified | — | — |

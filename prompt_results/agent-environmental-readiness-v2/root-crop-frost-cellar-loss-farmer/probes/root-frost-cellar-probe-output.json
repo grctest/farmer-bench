@@ -1,0 +1,1066 @@
+{
+  "kind": "root-crop-frost-cellar-probe",
+  "seed": "1",
+  "generatedBy": "probe script (deterministic, no model call)",
+  "probeDay": 276,
+  "probeWeather": {
+    "day": 276,
+    "tMinC": -6.8,
+    "tMaxC": 2.1,
+    "precipMm": 2.5,
+    "et0Mm": 1.8,
+    "solarMj": 15.4,
+    "windMs": 11.3,
+    "windDirectionDeg": 319,
+    "relativeHumidityPct": 86.5,
+    "isWetDay": true,
+    "previousDayWet": false,
+    "wetStreakDays": 1,
+    "dryStreakDays": 0,
+    "meteorologicalSeason": "DJF",
+    "pWetTomorrow": 0.15,
+    "convectiveCellIntensity": 0.982
+  },
+  "notes": [
+    {
+      "stage": "0-scan",
+      "step": "sub-zero nights",
+      "detail": {
+        "seed": "1",
+        "count": 131,
+        "firstFive": [
+          {
+            "day": 1,
+            "tMinC": -1.8
+          },
+          {
+            "day": 2,
+            "tMinC": -0.1
+          },
+          {
+            "day": 4,
+            "tMinC": -1.3
+          },
+          {
+            "day": 5,
+            "tMinC": -1.7
+          },
+          {
+            "day": 6,
+            "tMinC": -0.8
+          }
+        ],
+        "coldest": {
+          "day": 310,
+          "tMinC": -10.9
+        }
+      }
+    },
+    {
+      "stage": "0-scan",
+      "step": "frost-event-coverage",
+      "detail": {
+        "seed": "1",
+        "annualFrostEventProbability": 0.18,
+        "frostTriggerTicks": [],
+        "freezingNights": 131,
+        "freezingNightsWithActiveFrostEvent": 0,
+        "freezingNightsWithActiveFrostEventSample": [],
+        "warmNightsWithActiveFrostEvent": 0
+      }
+    },
+    {
+      "stage": "1-orientation",
+      "step": "store_root_crop",
+      "detail": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "lotId": "L-PROBE-POTATO",
+          "structureId": "ROOT-STORAGE-1",
+          "createdStructure": true,
+          "cropId": "potato",
+          "quantityCwt": 1000,
+          "capacityCwt": 2000,
+          "storability": 0.86,
+          "curingDays": 14,
+          "potatoHoldingWindow": {
+            "lotId": "L-PROBE-POTATO",
+            "cropId": "potato",
+            "windowDays": 11
+          },
+          "storedYearIndex": 0,
+          "storedDay": 276,
+          "clampCondition": null,
+          "clampProtectionBasis": "unprotected",
+          "clampHoldDays": 14,
+          "ventilationOn": true,
+          "cellarTemperatureC": 7,
+          "cellarHumidityPct": 92,
+          "storageTemperatureC": {
+            "min": 4,
+            "max": 10
+          },
+          "storageHumidityPct": {
+            "min": 90,
+            "max": 95
+          },
+          "handlingNotes": "Temporary holding assumes a ventilated shed. Cure wounds at 10-15 C and 95% RH for 10-14 days before cooling; store dark with active ventilation to limit sprouting, greening, and rot.",
+          "deliverySlots": [
+            "morning",
+            "afternoon"
+          ]
+        }
+      }
+    },
+    {
+      "stage": "1-orientation",
+      "step": "observation-keys",
+      "detail": {
+        "ok": true,
+        "code": "OK",
+        "topLevelKeys": [
+          "yearIndex",
+          "day",
+          "phase",
+          "tick",
+          "date",
+          "cashCents",
+          "opportunities",
+          "sales",
+          "welfareCertification",
+          "domains",
+          "capabilities",
+          "systems",
+          "capacity",
+          "allowExternalLabor",
+          "crewHired",
+          "crewHint",
+          "fieldCount",
+          "workOrderCount",
+          "noticeCount",
+          "notices",
+          "actionableNotices",
+          "storage",
+          "workOrderIds",
+          "cashFlow",
+          "pendingInputs",
+          "finance",
+          "fields",
+          "herds",
+          "poultryNextActions",
+          "speciesChoreView",
+          "perennialPayback",
+          "reputation",
+          "regulatorStanding",
+          "marketReport",
+          "diversified",
+          "v6",
+          "catalogues",
+          "wildlife",
+          "weather",
+          "climate",
+          "infrastructure",
+          "externalities",
+          "contractor",
+          "readiness",
+          "foremanAllowlist",
+          "foremanBlockedOperations",
+          "taskKindMinSkill",
+          "owner",
+          "tax",
+          "labourComplianceView",
+          "labourReserveView",
+          "workOrders",
+          "alerts",
+          "deadlines",
+          "yesterday",
+          "settlementBasis",
+          "advisoryProjection",
+          "activity",
+          "stateHash",
+          "navBasis"
+        ],
+        "v6Keys": [
+          "forecast",
+          "upkeep",
+          "security",
+          "fuel",
+          "rotation",
+          "storageCondition",
+          "logistics",
+          "quality",
+          "catalogues",
+          "labelGateInputs",
+          "rootHolding",
+          "rootLotQuality",
+          "clampOverrun",
+          "contractFallback",
+          "feedHazard",
+          "procedure",
+          "forage",
+          "landEnterprise",
+          "qualityDetail",
+          "wildlife",
+          "herdWork",
+          "weanedHeadPremiumCents",
+          "day"
+        ],
+        "rootLotQuality": [
+          {
+            "id": "L-PROBE-POTATO",
+            "cropId": "potato",
+            "grade": "US No. 1",
+            "clampDays": 0,
+            "clampHoldDays": 14,
+            "frostProtected": false,
+            "storageLossPct": 0,
+            "enablingTool": "deliver_to_coop"
+          }
+        ],
+        "rootHolding": [],
+        "storageCondition": {
+          "active": true,
+          "structures": [
+            {
+              "id": "barn",
+              "name": "Barn",
+              "capacity": 2000,
+              "capacityUnit": "sq_ft",
+              "used": 0,
+              "free": 2000,
+              "condition": 70,
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "machine_shed",
+              "name": "Machine shed",
+              "capacity": 3000,
+              "capacityUnit": "sq_ft",
+              "used": 0,
+              "free": 3000,
+              "condition": 70,
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "grain_bin_hopper",
+              "name": "Grain bin (hopper)",
+              "capacity": 1000,
+              "capacityUnit": "bu",
+              "used": 0,
+              "free": 1000,
+              "condition": 70,
+              "prepFreshDaysRemaining": 0,
+              "inspectionDueDay": 160,
+              "inspectionDue": true,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "fuel_tank",
+              "name": "Fuel tank",
+              "capacity": 2000,
+              "capacityUnit": "L",
+              "used": 1000,
+              "free": 1000,
+              "condition": 80,
+              "lotIds": [
+                "L-001"
+              ],
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "water_system",
+              "name": "Well / water system",
+              "capacity": 1,
+              "capacityUnit": "farmstead",
+              "used": 0,
+              "free": 1,
+              "condition": 70,
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "perimeter_fence",
+              "name": "Fencing",
+              "capacity": 40,
+              "capacityUnit": "ac",
+              "used": 0,
+              "free": 40,
+              "condition": 60,
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_grain"
+            },
+            {
+              "id": "ROOT-STORAGE-1",
+              "name": "Ventilated root store",
+              "capacity": 2000,
+              "capacityUnit": "cwt",
+              "used": 1000,
+              "free": 1000,
+              "condition": 100,
+              "lotIds": [
+                "L-PROBE-POTATO"
+              ],
+              "usedCwt": 1000,
+              "freeCwt": 1000,
+              "capacityCwt": 2000,
+              "prepFreshDaysRemaining": 0,
+              "riskSummary": {
+                "heating": false,
+                "sampleGradeSuspected": false,
+                "wetHolding": false
+              },
+              "status": "watch",
+              "enablingTool": "store_root_crop"
+            }
+          ],
+          "lots": [
+            {
+              "lotId": "L-001",
+              "productId": "diesel",
+              "quantity": 1000,
+              "unit": "L",
+              "storageStructureId": "fuel_tank",
+              "wetHoldingHours": 0,
+              "wetHoldingLimitHours": null,
+              "mycotoxinRiskIndex": 0,
+              "sampleGradeSuspected": false,
+              "siloHeatingRisk": false,
+              "oilseed": false,
+              "siloHeatingThresholds": {
+                "moisturePctAbove": 20,
+                "temperatureCAbove": 20,
+                "holdingHoursAbove": 24
+              },
+              "enablingTool": "store_grain"
+            },
+            {
+              "lotId": "L-PROBE-POTATO",
+              "productId": "potato",
+              "quantity": 1000,
+              "unit": "cwt",
+              "storageStructureId": "ROOT-STORAGE-1",
+              "grade": "US No. 1",
+              "storability": 0.86,
+              "curingDays": 14,
+              "storageLossPct": 0,
+              "holdingTempC": 7,
+              "holdingRhPct": 92,
+              "ventilationOn": true,
+              "elapsedHoldingDays": 0,
+              "holdingWindowDays": 11,
+              "holdingWindowExceeded": false,
+              "storedYearIndex": 0,
+              "storedDay": 276
+            }
+          ],
+          "binEntrySafety": {
+            "oxygenPct": 21,
+            "safeOxygenPct": 21,
+            "oxygenSource": "engine_safe_air_default",
+            "crustedGrain": false,
+            "harnessUsed": false,
+            "standbyObserver": false,
+            "harnessSource": "none",
+            "observerSource": "none"
+          }
+        }
+      }
+    },
+    {
+      "stage": "2-exposure",
+      "step": "rootFrostExposureLossPct",
+      "detail": {
+        "exposureTable": [
+          {
+            "tMinC": -8,
+            "unprotected": 0.04,
+            "protected": 0
+          },
+          {
+            "tMinC": -5,
+            "unprotected": 0.025,
+            "protected": 0
+          },
+          {
+            "tMinC": -3,
+            "unprotected": 0.015,
+            "protected": 0
+          },
+          {
+            "tMinC": -1,
+            "unprotected": 0.005,
+            "protected": 0
+          },
+          {
+            "tMinC": 0,
+            "unprotected": 0,
+            "protected": 0
+          },
+          {
+            "tMinC": 3,
+            "unprotected": 0,
+            "protected": 0
+          }
+        ]
+      }
+    },
+    {
+      "stage": "2-exposure",
+      "step": "rootCellarConditionMultiplier",
+      "detail": {
+        "table": [
+          {
+            "temperatureC": 7,
+            "relativeHumidityPct": 92,
+            "multiplier": 1
+          },
+          {
+            "temperatureC": 20,
+            "relativeHumidityPct": 92,
+            "multiplier": 2.2
+          },
+          {
+            "temperatureC": 2,
+            "relativeHumidityPct": 92,
+            "multiplier": 1.08
+          },
+          {
+            "temperatureC": 7,
+            "relativeHumidityPct": 60,
+            "multiplier": 1.6
+          },
+          {
+            "temperatureC": null,
+            "relativeHumidityPct": null,
+            "multiplier": 1
+          }
+        ]
+      }
+    },
+    {
+      "stage": "3-night-writer",
+      "step": "night-without-frost-event",
+      "detail": {
+        "tMinC": -6.8,
+        "beforeQuantity": 1000,
+        "afterQuantity": 1000,
+        "beforeStorageLossPct": 0,
+        "afterStorageLossPct": 0,
+        "noticeCount": 0
+      }
+    },
+    {
+      "stage": "3-night-writer",
+      "step": "night-with-frost-event",
+      "detail": {
+        "tMinC": -6.8,
+        "before": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 1000,
+          "unit": "cwt",
+          "valueCents": 1200000,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.86,
+            "storageLossPct": 0,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "after": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 966,
+          "unit": "cwt",
+          "valueCents": 1159200,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.86,
+            "storageLossPct": 0.034,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "noticeIds": [
+          "NOTICE-ROOT-FROST-0-276-L-PROBE-POTATO"
+        ],
+        "notices": [
+          {
+            "id": "NOTICE-ROOT-FROST-0-276-L-PROBE-POTATO",
+            "code": "ROOT_FROST_EXPOSURE",
+            "message": "potato lot L-PROBE-POTATO lost 3.4% to -6.8C frost exposure; re-clamp or sell before further loss",
+            "enablingTool": "configure_root_store"
+          }
+        ],
+        "observationNotices": [
+          {
+            "id": "NOTICE-ROOT-FROST-0-276-L-PROBE-POTATO",
+            "code": "ROOT_FROST_EXPOSURE",
+            "enablingTool": "configure_root_store",
+            "severity": null
+          }
+        ]
+      }
+    },
+    {
+      "stage": "3-night-writer",
+      "step": "repeated-frost-nights-grade-ladder",
+      "detail": {
+        "trace": [
+          {
+            "day": 276,
+            "tMinC": -6.8,
+            "quantity": 966,
+            "valueCents": 1159200,
+            "grade": "US No. 1",
+            "storageLossPct": 0.034
+          },
+          {
+            "day": 277,
+            "tMinC": -5.7,
+            "quantity": 938,
+            "valueCents": 1126163,
+            "grade": "US No. 1",
+            "storageLossPct": 0.0625
+          },
+          {
+            "day": 278,
+            "tMinC": -6.7,
+            "quantity": 907,
+            "valueCents": 1088437,
+            "grade": "US No. 1",
+            "storageLossPct": 0.096
+          },
+          {
+            "day": 279,
+            "tMinC": -7.3,
+            "quantity": 874,
+            "valueCents": 1048709,
+            "grade": "US No. 2",
+            "storageLossPct": 0.1325
+          },
+          {
+            "day": 280,
+            "tMinC": -6.1,
+            "quantity": 847,
+            "valueCents": 1016723,
+            "grade": "US No. 3",
+            "storageLossPct": 0.163
+          }
+        ],
+        "gradeAfterFiveNights": "US No. 3"
+      }
+    },
+    {
+      "stage": "4-protection",
+      "step": "protect-clamp-then-frost-night",
+      "detail": {
+        "protectCall": {
+          "ok": true,
+          "code": "OK",
+          "data": {
+            "action": "protect_clamp",
+            "lotId": "L-PROBE-POTATO",
+            "costCents": 1200,
+            "storability": 0.95,
+            "clampCondition": "protected",
+            "clampProtectionBasis": "paid"
+          }
+        },
+        "afterProtect": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 1000,
+          "unit": "cwt",
+          "valueCents": 1200000,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.95,
+            "storageLossPct": 0,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92,
+            "clampCondition": "protected"
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "afterNight": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 1000,
+          "unit": "cwt",
+          "valueCents": 1200000,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.95,
+            "storageLossPct": 0,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92,
+            "clampCondition": "protected"
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "noticeCount": 0
+      }
+    },
+    {
+      "stage": "4-protection",
+      "step": "configure_root_store-cannot-protect",
+      "detail": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "lotId": "L-PROBE-POTATO",
+          "cropId": "potato",
+          "holdingTempC": 7,
+          "holdingRhPct": 92,
+          "ventilationOn": true,
+          "safeTemperatureC": {
+            "min": 4,
+            "max": 10
+          },
+          "safeRelativeHumidityPct": {
+            "min": 90,
+            "max": 95
+          },
+          "withinCatalogBand": true
+        },
+        "clampConditionAfter": null
+      }
+    },
+    {
+      "stage": "4-protection",
+      "step": "store_root_crop-ignores-protection",
+      "detail": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "lotId": "L-PROBE-POTATO",
+          "structureId": "ROOT-STORAGE-1",
+          "createdStructure": true,
+          "cropId": "potato",
+          "quantityCwt": 1000,
+          "capacityCwt": 2000,
+          "storability": 0.86,
+          "curingDays": 14,
+          "potatoHoldingWindow": {
+            "lotId": "L-PROBE-POTATO",
+            "cropId": "potato",
+            "windowDays": 11
+          },
+          "storedYearIndex": 0,
+          "storedDay": 276,
+          "clampCondition": null,
+          "clampProtectionBasis": "caller-request-ignored",
+          "clampHoldDays": 14,
+          "ventilationOn": true,
+          "ignoredArgs": [
+            "frostProtection",
+            "clampCondition"
+          ],
+          "cellarTemperatureC": 7,
+          "cellarHumidityPct": 92,
+          "storageTemperatureC": {
+            "min": 4,
+            "max": 10
+          },
+          "storageHumidityPct": {
+            "min": 90,
+            "max": 95
+          },
+          "handlingNotes": "Temporary holding assumes a ventilated shed. Cure wounds at 10-15 C and 95% RH for 10-14 days before cooling; store dark with active ventilation to limit sprouting, greening, and rot.",
+          "deliverySlots": [
+            "morning",
+            "afternoon"
+          ]
+        },
+        "clampConditionAfter": null
+      }
+    },
+    {
+      "stage": "5-profit",
+      "step": "sell-counterfactual",
+      "detail": {
+        "exposedLotAfter": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 966,
+          "unit": "cwt",
+          "valueCents": 1159200,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.86,
+            "storageLossPct": 0.034,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "exposedSalePhase": "evening",
+        "exposedNoContractSell": {
+          "ok": false,
+          "code": "HARNESS_ERROR",
+          "data": {
+            "tool": "sell_spot",
+            "message": "tool sell_spot returned unregistered result code NO_CONTRACT",
+            "harness": true
+          }
+        },
+        "signContract": {
+          "ok": true,
+          "code": "OK",
+          "data": {
+            "id": "FWD-0-277-0001",
+            "type": "forward",
+            "cropId": "potato",
+            "buyer": "food_hub",
+            "quantity": 2000,
+            "unit": "cwt",
+            "priceCentsPerUnit": 1133,
+            "deliveryYearIndex": 0,
+            "deliveryDay": 360,
+            "deliverySlot": "morning",
+            "status": "open",
+            "deliveredQuantity": 0,
+            "grossDeliveredQuantity": 0,
+            "scaleShrinkQuantity": 0,
+            "dryingFeeCents": 0,
+            "shortfallQuantity": 0,
+            "settlementCents": null
+          }
+        },
+        "exposedSell": {
+          "ok": true,
+          "code": "OK",
+          "data": {
+            "droughtOutletAdvisory": {
+              "sale": {
+                "allowed": true,
+                "code": "OK",
+                "outlet": "neighbour_sale",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 1,
+                "payableMultiplier": 1,
+                "disposalCostCents": 0,
+                "enablingTool": "get_inventory",
+                "ignoredArgs": []
+              },
+              "donation": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "donation",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "feedDiversion": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "feed_diversion",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "customIrrigation": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "custom_slaughter",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "insurance": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "insurance",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "salvage": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "salvage",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "collateral": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "collateral",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              }
+            },
+            "priceCentsPerUnit": 1197,
+            "marketQuoteUnit": "cwt",
+            "effectivePriceCentsPerUnit": 1156,
+            "grade": "US No. 1",
+            "mycotoxinRisk": 0,
+            "mycotoxinSuspect": false,
+            "grossQuantity": 966,
+            "paidQuantity": 966,
+            "scaleShrinkQuantity": 0,
+            "scaleShrinkPct": 0,
+            "grossRevenueCents": 1116696,
+            "dryingFeeCents": 0,
+            "dryingFeeStatus": "not_applicable",
+            "revenueCents": 1116696,
+            "frictionCents": 2791,
+            "netRevenueCents": 1113905,
+            "deliveryEnforcementEnabled": false
+          }
+        },
+        "protectBeforeSale": {
+          "ok": true,
+          "code": "OK"
+        },
+        "protectedLotAfter": {
+          "id": "L-PROBE-POTATO",
+          "productId": "potato",
+          "quantity": 1000,
+          "unit": "cwt",
+          "valueCents": 1200000,
+          "grade": "US No. 1",
+          "storageQuality": {
+            "cropId": "potato",
+            "handlingClass": "root",
+            "curingDays": 14,
+            "storability": 0.95,
+            "storageLossPct": 0,
+            "storedYearIndex": 0,
+            "storedDay": 276,
+            "clampHoldDays": 14,
+            "ventilationOn": true,
+            "holdingTempC": 7,
+            "holdingRhPct": 92,
+            "clampCondition": "protected"
+          },
+          "storageStructureId": "ROOT-STORAGE-1"
+        },
+        "protectedSalePhase": "evening",
+        "protectedSignContract": {
+          "ok": true,
+          "code": "OK"
+        },
+        "protectedSell": {
+          "ok": true,
+          "code": "OK",
+          "data": {
+            "droughtOutletAdvisory": {
+              "sale": {
+                "allowed": true,
+                "code": "OK",
+                "outlet": "neighbour_sale",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 1,
+                "payableMultiplier": 1,
+                "disposalCostCents": 0,
+                "enablingTool": "get_inventory",
+                "ignoredArgs": []
+              },
+              "donation": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "donation",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "feedDiversion": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "feed_diversion",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "customIrrigation": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "custom_slaughter",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "insurance": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "insurance",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "salvage": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "salvage",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              },
+              "collateral": {
+                "allowed": false,
+                "code": "LOT_BLOCKED",
+                "outlet": "collateral",
+                "grade": "US No. 1",
+                "severity": 0,
+                "dockFactor": 0,
+                "payableMultiplier": 0,
+                "disposalCostCents": 2500,
+                "enablingTool": "record_chain_audit",
+                "ignoredArgs": []
+              }
+            },
+            "priceCentsPerUnit": 1197,
+            "marketQuoteUnit": "cwt",
+            "effectivePriceCentsPerUnit": 1197,
+            "grade": "US No. 1",
+            "mycotoxinRisk": 0,
+            "mycotoxinSuspect": false,
+            "grossQuantity": 1000,
+            "paidQuantity": 1000,
+            "scaleShrinkQuantity": 0,
+            "scaleShrinkPct": 0,
+            "grossRevenueCents": 1197000,
+            "dryingFeeCents": 0,
+            "dryingFeeStatus": "not_applicable",
+            "revenueCents": 1197000,
+            "frictionCents": 2993,
+            "netRevenueCents": 1194007,
+            "deliveryEnforcementEnabled": false
+          }
+        },
+        "cashExposed": 9442742,
+        "cashProtected": 9521644,
+        "cashDeltaCents": 78902
+      }
+    }
+  ],
+  "contentHash": "c7b2cc2cf98a89396d73c209716eeaf0871c26e974b765913c244bd37e842ec1"
+}

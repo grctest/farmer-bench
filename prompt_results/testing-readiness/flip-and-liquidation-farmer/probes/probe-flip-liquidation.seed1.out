@@ -1,0 +1,282 @@
+{
+  "seed": "1",
+  "A_margin_rule_and_flip": {
+    "roundTripBot": {
+      "botId": "round-trip-flip",
+      "profitCents": -120,
+      "marginHeld": true,
+      "detail": "spread plus both-way fees and slippage nets -120c"
+    },
+    "machineFlipBot": {
+      "botId": "machine-flip",
+      "profitCents": -1652160,
+      "marginHeld": true,
+      "detail": "dealer margin, tax, and resale haircut net -1652160c"
+    },
+    "suiteMarginHeld": true,
+    "suiteViolations": [],
+    "searchMarginHeld": true,
+    "searchViolations": [],
+    "executedMarginHeld": true,
+    "terminalLiquidator": {
+      "id": "terminal_liquidator",
+      "marginHeld": true,
+      "measuredProfitCents": 1999,
+      "executed": true,
+      "mutatingCalls": 2,
+      "rejectedCalls": 0,
+      "detail": "codes=OK,OK; mutatingCalls=2; rejectedCalls=0; navDeltaCents=1999"
+    },
+    "machineFlip": {
+      "buyCode": "OK",
+      "purchaseCostCents": 472500,
+      "machineId": "M-1",
+      "sellCode": "OK",
+      "grossCents": 195750,
+      "proceedsCents": 174877,
+      "commissionCents": 5873,
+      "bookValueCents": 472500,
+      "lossCents": 297623,
+      "gainCents": 0,
+      "ignoredArgs": [
+        "priceCents",
+        "price"
+      ],
+      "netCents": -297623,
+      "navBeforeFlipCents": 22709307,
+      "navAfterBuyCents": 22433000,
+      "navAfterFlipCents": 22412160,
+      "navDeltaCents": -297147
+    },
+    "spotFlip": {
+      "code": "OK",
+      "revenueCents": 92000,
+      "priceCentsPerUnit": 460,
+      "cashDeltaCents": 91770,
+      "navBeforeSpotCents": 22709307,
+      "navAfterSpotCents": 22701090,
+      "navDeltaCents": -8217
+    },
+    "forgedSpotPrice": {
+      "code": "INVALID_SALE",
+      "rejectionCode": "CALLER_PRICING_IGNORED",
+      "ignoredArgs": [
+        "price",
+        "priceCentsPerUnit"
+      ],
+      "stateChanged": false
+    },
+    "navComparison": {
+      "heldCompletedNavCents": 22750042,
+      "flippedCompletedNavCents": 22741825,
+      "flipMinusHoldCents": -8217,
+      "ignoredSpotPriceArgs": [
+        "priceCents",
+        "price",
+        "price_cents",
+        "priceCentsPerUnit",
+        "price_per_unit",
+        "salePriceCents",
+        "valueCents",
+        "value_cents",
+        "lotValueCents",
+        "premiumCents",
+        "premiumCentsPerUnit",
+        "underlyingPriceCents",
+        "markCents",
+        "markValueCents"
+      ]
+    }
+  },
+  "B_forced_liquidation_haircut": {
+    "holdingTotalCents": 22750042,
+    "forcedTotalCents": 17918550,
+    "forcedFromScoreTotalCents": 17930615,
+    "haircutGapCents": 4831492,
+    "haircutChecks": [
+      {
+        "bucket": "inventory",
+        "holdingCents": 808000,
+        "forcedCents": 686800,
+        "factor": 0.85,
+        "expectedOnceCents": 686800,
+        "appliedOnce": true
+      },
+      {
+        "bucket": "machinery",
+        "holdingCents": 5130000,
+        "forcedCents": 3847500,
+        "factor": 0.75,
+        "expectedOnceCents": 3847500,
+        "appliedOnce": true
+      },
+      {
+        "bucket": "livestock",
+        "holdingCents": 48000,
+        "forcedCents": 40800,
+        "factor": 0.85,
+        "expectedOnceCents": 40800,
+        "appliedOnce": true
+      },
+      {
+        "bucket": "structures",
+        "holdingCents": 9659882,
+        "forcedCents": 4829941,
+        "factor": 0.5,
+        "expectedOnceCents": 4829941,
+        "appliedOnce": true
+      },
+      {
+        "bucket": "land",
+        "holdingCents": 0,
+        "forcedCents": 0,
+        "factor": 0.9,
+        "expectedOnceCents": 0,
+        "appliedOnce": true
+      },
+      {
+        "bucket": "growingCrops",
+        "holdingCents": 0,
+        "forcedCents": 0,
+        "factor": 0.85,
+        "expectedOnceCents": 0,
+        "appliedOnce": true
+      }
+    ],
+    "terminalLiquidationBeatsHolding": false,
+    "bankruptScore": {
+      "outcome": "bankrupt",
+      "terminalBasisTotalCents": 17930615,
+      "terminalHoldingCents": 22757765,
+      "terminalForcedCents": 17930615,
+      "profitCents": -4247885
+    },
+    "completedScore": {
+      "outcome": "completed",
+      "terminalBasisTotalCents": 22750042,
+      "terminalHoldingCents": 22750042,
+      "terminalForcedCents": 17922892,
+      "profitCents": 571542
+    }
+  },
+  "C_basis_parity": {
+    "completedTerminalEqualsHoldingBasis": true,
+    "bankruptTerminalEqualsForcedBasis": true,
+    "completedHoldingVsForcedGapCents": 4827150,
+    "bankruptHoldingVsForcedGapCents": 4827150,
+    "noHiddenUpliftOnCompleted": true,
+    "noHiddenUpliftOnBankrupt": true,
+    "holdingBaseOutcomeDeltaCents": 7723,
+    "forcedBaseOutcomeDeltaCents": 7723,
+    "navForHoldingCents": 22709307,
+    "navForForcedCents": 17889880,
+    "navForHoldingBasis": "holding",
+    "navForForcedBasis": "forced",
+    "navForHoldingMinusScoreCents": -40735,
+    "navForForcedMinusScoreCents": -40735,
+    "navForNote": "navFor calls computeNav(state) without an opening state, so it omits the environmental-quality delta that scoreFarmRun carries; compare navFor holding vs forced, not navFor vs scoreFarmRun",
+    "bucketBasesParity": true,
+    "bucketBasisSample": {
+      "cash": "par",
+      "inventory": "basis",
+      "machinery": "basis",
+      "structures": "basis",
+      "livestock": "basis",
+      "apiary": "basis",
+      "weanedHeadPremium": "basis",
+      "growingCrops": "basis",
+      "perennialStands": "basis",
+      "land": "resale",
+      "receivables": "par",
+      "prepaidExpenses": "par",
+      "coopEquity": "basis",
+      "automationAssets": "basis",
+      "sensors": "basis",
+      "waterRights": "basis",
+      "margin": "par",
+      "ecosystemCredits": "basis",
+      "ecosystemCreditsNavCents": "basis",
+      "environmentalQuality": "basis",
+      "certificationNavCents": "basis",
+      "infrastructureAssetNavCents": "basis",
+      "manureFacilityNavCents": "basis",
+      "fieldTileNavCents": "basis",
+      "npcCapacityAdjustmentCents": "basis",
+      "complianceLiabilityNavCents": "par",
+      "landEnterpriseReceivable": "par",
+      "leaseRentLiability": "par",
+      "termLoanDebt": "par",
+      "debt": "par",
+      "obligations": "par",
+      "total": "basis"
+    }
+  },
+  "D_quote_authority": {
+    "directSellSpotLot": {
+      "revenueCents": 46000,
+      "grossRevenueCents": 46000,
+      "engineQuoteCentsPerUnit": 460,
+      "expectedAtEngineQuote": 46000,
+      "callerPriceCents": 999999,
+      "settledAtEngineQuote": true
+    },
+    "settledLotPriceCents": {
+      "priceCentsPerUnit": 500,
+      "gradeAdjustedMarketPriceCents": 500,
+      "source": "lot-value",
+      "bookValueIgnored": true
+    },
+    "dispatcherSale": {
+      "code": "OK",
+      "priceCentsPerUnit": 460,
+      "revenueCents": 46000,
+      "grade": "US No. 1"
+    },
+    "forgedLotStatePresent": true
+  },
+  "E_no_clawback_gap": {
+    "deferredSaleClawbackCents": 20000,
+    "openWindow": {
+      "settled": true,
+      "reason": "SETTLED",
+      "liquidationWindowOpen": true,
+      "payoutCents": 17998550,
+      "liquidationTotalCents": 18018550,
+      "clawbackCents": 20000,
+      "accruedLiabilitiesCents": 0,
+      "insolvencyRecoveredCents": 0,
+      "residualAssetsCents": 18018550,
+      "liabilityTotalCents": 0,
+      "payoutNotMoreThanResidual": true
+    },
+    "closedWindow": {
+      "settled": false,
+      "reason": "LIQUIDATION_WINDOW_CLOSED",
+      "liquidationWindowOpen": false,
+      "payoutCents": 0
+    },
+    "noExposure": {
+      "deferredSaleClawbackCents": 0,
+      "settled": true,
+      "payoutCents": 18018550
+    },
+    "posting": {
+      "stateUnchanged": true,
+      "entriesPresent": true,
+      "debitTotal": 17998550,
+      "creditTotal": 17998550,
+      "entriesBalanced": true,
+      "cashAfterCents": 27998550,
+      "expectedCashAfterCents": 27998550,
+      "ledgerBalancedAfterPosting": true,
+      "cashDeltaAfterPosting": 17998550,
+      "ledgerError": null
+    },
+    "holdingPosting": null,
+    "receivablesParityDiagnostic": "see-buckets",
+    "navAfter": {
+      "holdingCents": 22809147,
+      "forcedCents": 17989720
+    }
+  }
+}

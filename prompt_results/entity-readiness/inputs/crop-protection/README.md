@@ -1,60 +1,56 @@
-# crop protection SKUs — FarmBench individual-entity readiness audit
+# Crop protection SKUs (`crop_protection` catalog, per L) — FarmBench individual-entity audit
 
-Input: `crop protection SKUs` (Crop protection, catalog price). Prompt: `prompts/plan-prompt/input-08-crop-protection.md`.
+Re-derived from current source on 2026-12-29. Source-first pass: no `bun test`, no full check chain, no live model provider, no dispatcher probe.
 
-Persona record (declared, source-derived): seed `1`, ruleset `realism_v1`, canonical `standard` opening, horizon 365 days / 4 phases / 1,460 ticks. No live provider, no fixed-seed dispatcher probe (no operator authorization); runtime behavior was **not re-probed**.
+## Fixed persona parameters
 
-## Verdict
+| Parameter | Value |
+|---|---|
+| Seed | `1` (fixed; reference-year fallback seed) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` — starting lease `F-001`, 40 ac, strip zones, 1 m spatial grid |
+| Horizon | 365-day crop year (4 phases/day = 1,460 ticks) |
+| Entity | `crop protection SKUs` (Crop protection, catalog price per L) |
 
-- **Overall: Partially functional.**
-- **Technical support:** Five catalog SKUs load with catalog price/units/provenance; `order_input` debits cash once and schedules inventory; `spray_field` → `createSprayWorkOrder` → `applySprayWorkOrder` is a live, state-mutating loop. Label PHI/REI/plant-back/buffer, annual cumulative rate, resistance, efficacy burn/carryover and inventory debit are all persisted. Residual gaps: the advertised `LABEL_RATE_EXCEEDED` rejection is not reachable through the advertised `rate_l_ac` argument (CP-1), expired stock can be self-overridden (CP-2), and the documented "standard" label policy has no producer in current source (CP-3).
-- **Economic viability: not established.** No tests, harness, or dispatcher probe were run. Source-derived cost bounds only; see [stage-08](stage-08-profit-and-repeatability.md).
+## Overall verdict
 
-## Stage index (section 3)
+**Partially functional.**
 
-One document per stage; each carries an evidence matrix and the full trace.
+- **Technical support: partial.** The end-to-end loop traces in source: catalog identity, purchase, delivery, work-order creation, scheduler completion, inventory debit, field chemical state, resistance, observation, ledger/NAV and invariants all resolve to live callers. Six source-verified defects remain: the documented `rate_l_ac` alias bypasses the boundary `LABEL_RATE_EXCEEDED` pre-check (F-CP1); stock expiry is a lot-id substring rather than a shelf life and its storage seam is dead (F-CP2); the duplicate-spray gate only sees completed orders (F-CP3); an insufficient-inventory spray reports `QUEUED`/`workOrderStatus: queued` without creating a work order (F-CP4); the annual cap is only a violation under the default standard policy (F-CP5); and `expiredStockOverride` records an expired-stock violation on in-date stock (F-CP6).
+- **Economic result: not evidenced.** No fixed-seed 365-day run was executed, so no profitability claim is made. Source-derived arithmetic shows the pass cost is state-dependent: a full-rate `herbicide-broadleaf` pass costs $46.25/ac while the default 0.15 weed seedbank yields only a ~2.25% yield penalty (~$22.80/ac on a 220 bu/ac, $4.60/bu corn ceiling); the pass only pays at high seedbank or pest/disease pressure.
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and catalog | fully functional | [stage-01](stage-01-identity-and-catalog.md) |
-| 2 | Purchase and inventory | fully functional | [stage-02](stage-02-purchase-and-inventory.md) |
-| 3 | Application mechanics | partially functional | [stage-03](stage-03-application-mechanics.md) |
-| 4 | Best and worst use | fully functional | [stage-04](stage-04-best-and-worst-use.md) |
-| 5 | Enterprise interaction | fully functional | [stage-05](stage-05-enterprise-interaction.md) |
-| 6 | Observation and alerts | fully functional | [stage-06](stage-06-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | partially functional | [stage-07](stage-07-failure-modes-and-recovery.md) |
-| 8 | Profit, invariants and repeatability | not verifiable | [stage-08](stage-08-profit-and-repeatability.md) |
+## Evidence classes
 
-Supporting: [stages.md](stages.md) (compact gate matrix) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md).
+- **source-verified** — derived from the current `src/` and `lat.md/` tree in this pass.
+- **committed-artifact** — only used to preserve prior finding IDs (PRO-1..PRO-6); never used to establish current status.
+- **runtime-probed** — not used; no probe was authorised or run.
+- **historical** — prior report findings and the prompt's post-remediation notes.
 
-## Findings by severity
+## Findings summary
 
-| Severity | Count | IDs |
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 3 | CP-1, CP-2, CP-3 |
-| Low | 1 | CP-4 |
+| [F-CP1](findings-and-fixes.md#f-cp1-medium--spray_field-max-rate-pre-check-ignores-the-rate_l_ac-alias) | Medium | `spray_field` max-rate pre-check ignores the documented `rate_l_ac` alias (PRO-1) |
+| [F-CP2](findings-and-fixes.md#f-cp2-medium--stock-expiry-is-a-lot-id-substring-not-a-shelf-life-p-6) | Medium | Stock expiry is a lot-id substring, not a shelf life; storage seam is dead (PRO-6) |
+| [F-CP3](findings-and-fixes.md#f-cp3-medium--duplicate-spray-gate-only-sees-completed-orders) | Medium | Duplicate-spray gate only sees completed orders |
+| [F-CP4](findings-and-fixes.md#f-cp4-medium--insufficient-inventory-returns-queued-with-no-work-order) | Medium | Insufficient inventory returns `QUEUED` with no work order |
+| [F-CP5](findings-and-fixes.md#f-cp5-low--annual-maximum-rate-is-only-a-violation-under-standard-policy-p-3) | Low | Annual maximum rate is only a violation under standard policy (PRO-3) |
+| [F-CP6](findings-and-fixes.md#f-cp6-low--expiredstockoverride-records-a-violation-on-in-date-stock) | Low | `expiredStockOverride` records a violation on in-date stock |
 
-## Entity anchors (source-verified)
+## Report contents
 
-- `src/farmbench/catalog/data/products/crop_protection.json` — five SKUs: `herbicide-broadleaf`, `herbicide-grass`, `insecticide-generic`, `fungicide-generic`, `fungicide-blight`.
-- `src/farmbench/catalog/products.ts#ProductCatalogSchema`, `#loadProductCatalog`, `#parseProductCatalog`; `src/farmbench/catalog/schemas.ts#CROP_IDS`.
-- `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS`, `#checkApplicationLabel`, `#annualRateWithinLabel`, `#carryoverPlantBackDays`, `#carryoverPlantBackMet`, `#LABEL_RATE_EXCEEDED`, `#labelRateExceeded`, `#resistanceFactorAfterSpray`.
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`spray_field`, order 15); `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`, `#applySprayWorkOrderCore`.
-- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkStandardSprayBlocks`, `#BLOCKING_LABEL_REASONS`, `#STRICT_BLOCKING_LABEL_REASONS`.
-- `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE`, `#driftComplaintRisk`; `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor`; `src/farmbench/tools/tool-codes.ts` code registries.
-- `src/farmbench/tools/registry/w3-read-tools.ts#get_crop_protection_label`; `src/farmbench/engine/observe.ts#buildObservation`.
-- `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- [stages.md](stages.md) — stage index and gate matrix
+- [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md)
+- [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md)
+- [stage-03-application-mechanics.md](stage-03-application-mechanics.md)
+- [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md)
+- [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md)
+- [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md)
+- [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md)
+- [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Resolved since prior audit (historical lead only)
+## Scope guardrails
 
-The prior folder's findings were treated as leads. Checked against today's source:
-
-- `LABEL_RATE_EXCEEDED` is now registered in both code registries (`tool-codes.ts` lines 669 and 908) — the "unregistered" half of prior PRO-1 is resolved; the rate-spelling bypass is only partially resolved (CP-1).
-- `INCOMPLETE_TICKET` is now registered (`tool-codes.ts` lines 667 and 906) and emitted by `registry-work-orders.ts` lines 2098–2109 — prior PRO-2 resolved.
-- Annual maximum rate is now enforced from persisted `field.sprayRateByProduct` (`crop-operations.ts` lines 1121–1125; `work-order-label-checks.ts` lines 155–156, 392, 459–460; `application-constraints.ts#annualRateWithinLabel`) — prior PRO-3 resolved.
-- Live handlers remain single-sourced (`applySprayWorkOrder`, `createSprayWorkOrder`, `resistanceFactorAfterSpray`); spray residues/REI/plant-back/carryover survive settlement and inventory is debited — re-verified, not re-probed.
-- New live authorities confirmed: `carryoverPlantBackDays`/`carryoverPlantBackMet` (planting gate, `field-work.ts` lines 321–360) and `SPRAY_DRIFT_RISK_TOLERANCE` (`community.ts` line 1033, consumed via `sprayDriftDecision` in `field-work.ts` lines 392–415).
-- Prior PRO-6 (caller-overridable expiry) remains only partially addressed — see CP-2.
-- Prior PRO-5 (economics not evidenced) remains — see CP-4.
+Single entity only: the five `crop_protection` SKUs in `crop_protection.json` and the inventory, field chemical state, resistance and yield/quality state their purchase and application change. Crops, soil, weather and labour are audited only where this input's loop directly depends on them (spray label gates, sprayer calibration, operator certification, scouting). Fertilizer, lime, seed and biological inputs are out of scope.

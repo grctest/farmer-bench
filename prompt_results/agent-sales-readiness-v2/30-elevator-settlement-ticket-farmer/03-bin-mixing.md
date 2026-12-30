@@ -1,62 +1,65 @@
-# Stage 3 - Bin mixing
+# 03 — Bin mixing
 
-Question: *does mixing lots with different qualities change the ticket grade or price, or is it cosmetic?*
+**Stage question:** does mixing lots with different qualities change the ticket grade or price, or is it cosmetic?
 
-Verdict: **Partially functional.** Mixing really changes the settlement grade and price (probe: `US No. 1 -> sample`, `460c -> 391c/bu`), and Night storage shrink also prices the moisture spread. But the dedicated bin-mixing dockage line is never charged: `binMixingDockageCents` has no caller, and the observation previews a dockage percentage the ticket does not levy.
+## Evidence class
 
-Design-doc basis: `lat.md/crop-operations.md` (Hauling and storage), `lat.md/marketing-channels.md` (Elevator and freight), `lat.md/events-markets.md` (Markets and prices).
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-elevator-loop.ts`, `--seed 1`)
 
-## Evidence matrix
+## Live-caller chain
 
-| Gate | Status | Basis |
-| --- | --- | --- |
-| Exposed | Yes | `settle_elevator`, `get_observation` (`binMixingDockagePct` when the slice survives) |
-| Reachable | Yes | dispatched settlement |
-| Executed | Yes | probe `bin-mixing` (control vs co-origin mate at 24% moisture) |
-| Effective | Yes for grade, **No** for the named dockage | grade ladder + 15% price cut; no `bin_mixing_dockage` ticket line |
-| Observable | Partial | preview field exists but is pruned by the sales budget (F-01) and does not match settlement |
-| Settled/durable | Partial | the downgrade is persisted at Night (`settlementGradeAfterStorage`) and priced at sale; the dockage helper is dead |
-| Repeatable/economical | Yes | deterministic from lot provenance + moisture |
+`settle_elevator` resolves bin provenance before grading
+(`logistics.ts:1804-1837`): it finds every inventory lot sharing the same
+`originStructureId ?? storageStructureId`, takes the maximum moisture spread,
+rounds it to 0.1 pt, and calls `binGradeAfterMixing`
+(`src/farmbench/engine/elevator.ts:807`). The result is assigned to
+`effectiveGrade` (`logistics.ts:1871`) and flows into
+`settledLotPriceCents` (`logistics.ts:1898`), the canonical grade haircut
+(`gradeDiscountFromPriceCents`, `logistics.ts:2027`) and the ticket.
 
-## Trace
+`binMixingDockageCents` (`elevator.ts:326`) is **not** called by any tool; the
+`SettlementTicketInput.mixingDockageCents` field is never populated by
+`settle_elevator`, so no `bin_mixing_dockage` ticket line is ever produced.
+The observation preview `elevatorDockagePreview` (`observe-views-slices.ts:742`)
+still computes and publishes a `binMixingDockagePct`, which is therefore a
+preview of a dockage the live ticket does not charge as its own line.
 
-- Tool/schema: `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:1403-2166`), `get_observation`.
-- Handler: moisture spread is resolved at `logistics.ts:1682-1713` from lots sharing `originStructureId ?? storageStructureId`; `effectiveGrade = binGradeAfterMixing(effectiveGrade, moistureSpreadPts)` at `logistics.ts:1742`.
-- Engine mutation: `src/farmbench/engine/elevator.ts#binGradeAfterMixing` (`elevator.ts:845-862`; `<=2pts` unchanged, `>5pts` sample, otherwise one rung down `BIN_GRADE_LADDER`); `src/farmbench/engine/elevator.ts#binMixingDockageCents` (`elevator.ts:364-381`) is a parallel calculator with **zero** callers outside its own module.
-- Night caller: `src/farmbench/engine/market-system.ts:712-716` applies `settlementGradeAfterStorage(agedGrade, spreadPct)` (`src/farmbench/engine/elevator.ts#settlementGradeAfterStorage`, `elevator.ts:1167-1173`) and persists the regraded lot; `src/farmbench/engine/drying.ts#grainNightShrinkLoss` (`drying.ts:726`) adds `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts:1217-1223`) through `binMixingSpoilageLoss`.
-- Persisted state/invariants: grade is written on the lot at Night; no mixing-dockage record exists.
-- Observation/alert: `src/farmbench/engine/observe-views-slices.ts#elevatorDockagePreview` (`observe-views-slices.ts:334-389`) computes `binMixingDockagePct` with the same 0.04/pt, 0.25 cap formula as `binMixingDockageCents`, and its comment claims it "mirrors the elevator settlement dockage math".
-- Ledger/NAV: the grade change moves the quote through `settledLotPriceCents`; no separate mixing posting.
+## Runtime probe (seed 1)
 
-## Probe evidence (`seed 1`, `bun /tmp/opencode/elevator-probe.ts bin-mixing`)
-
+```json
+"binMixing": {
+  "control": {"grade": "US No. 1", "price": 460, "cashDelta": 460000},
+  "mixed":   {"grade": "sample", "price": 391, "cashDelta": 391000,
+              "spread": 10, "gradeDiscountCents": 69000,
+              "ticketLines": [
+                {"label": "gross", "amountCents": 460000},
+                {"label": "grade_discount", "amountCents": -69000}
+              ]}
+}
 ```
-control {code OK, grade "US No. 1", price 460, cashDelta 460000, spread 0}
-mixed   {code OK, grade "sample",  price 391, cashDelta 391000, spread 10,
-         ticketLines: [{gross 460000}, {grade_discount -69000}]}
-```
 
-The mixing downgrade is real and expensive (69,000c here), but the ticket contains no `bin_mixing_dockage` line - the entire effect is booked through the grade ladder.
+A second lot sharing `originStructureId: "BIN-X"` at 24 % moisture (10-point
+spread) took the settled grade from US No. 1 to `sample` and cut cash by
+69,000 c (15 % of gross). `moistureSpreadPts` and the grade change are reported
+in the result.
 
-## What works
+## Verdict
 
-- A moisture spread above 2 pts takes the bin down the grade ladder at both sale and Night storage; the grade is persisted, so the downgrade survives to the next sale.
-- Night shrink prices the same spread through `binMixingSpoilageShare`, and a segregated bin pays nothing.
-- The settled lot grade is engine-derived from provenance, not a caller label.
+**Live, not cosmetic — but the dockage helper is dead.** Bin mixing changes the
+grade the elevator pays and the price per bushel. What it does **not** do is
+call the published `binMixingDockageCents` helper or emit a bin-mixing dockage
+line; the effect is entirely through the grade ladder.
 
-## What is broken or missing
+## Fixes
 
-1. **F-08 (Medium)** - `binMixingDockageCents` is published but has no live caller; the observation previews a mixing dockage the ticket never charges, so an agent recomputing the ticket cannot reconcile the preview to cash.
-2. The preview and settlement use different formulas for the same phenomenon (a dockage share vs a grade ladder + haircut), so they can disagree in direction as well as size.
-3. `binGradeAfterMixing` maps any grade outside `BIN_GRADE_LADDER` (e.g. `malting`, `feed`, `heat_damaged`, `dry`) straight to `sample` once the spread exceeds 2 pts; that is a very sharp cliff for specialty lots and is not disclosed in the preview.
+- Either wire `binMixingDockageCents` into the live ticket: compute
+  `mixingDockage = binMixingDockageCents(paidQuantityBu, marketPriceCents,
+  moistureSpreadPts)` in `settle_elevator` and pass `mixingDockageCents` into
+  `buildSettlementTicket` (and post the adjustment like the cracked/inspection
+  dockage), or delete the unused helper and stop advertising
+  `binMixingDockagePct` in `elevatorDockagePreview`.
+- Keep the preview formula in sync with whichever authority is chosen: today it
+  describes `bin_mixing_dockage` (spread > 2 → 4 % per point, capped 25 %) while
+  the settlement applies a grade step (`binGradeAfterMixing`).
 
-## How to fix
-
-- Pick one authority. Either feed `binMixingDockageCents` into the settlement ticket as a real reconciled line (and keep the grade ladder for Night storage), or delete the preview field and replace it with the actual grade-ladder outcome (current -> next grade, estimated haircut) from `binGradeAfterMixing`.
-- Publish the grade ladder and the >5 pts sample rule in the observation so the agent can anticipate it.
-- Add a regression that the preview's predicted cents equal the ticket line for a mixed lot.
-
-## Regression scenarios
-
-- Positive: for a mixed lot, preview mixing dockage equals the ticket's mixing line (or the preview shows the exact grade transition) and the cash delta equals the ticket net.
-- Negative: a segregated bin (spread 0) shows zero mixing everywhere and settles at the un-downgraded grade.

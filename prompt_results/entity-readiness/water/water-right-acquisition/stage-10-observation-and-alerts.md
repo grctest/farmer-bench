@@ -1,34 +1,56 @@
 # Stage 10 — Observation and alerts
 
-**Verdict: Partially functional** · Evidence class: **source-verified**.
-
-`get_water_status`, `irrigationWindowAdvice`, `fieldWaterBudgetView`, `buildObservation`/`fieldDecisionProjection`, and the winterisation/burst alerts disclose the right, remaining litres, drought cut, window and next enabling tool. Residual gaps: expiry/acres are missing from the budget view and there is no expiry deadline row (WRA-4), and two capacity readouts misreport surface drought (WRA-2).
+Scope: `get_water_status`, `irrigationWindowAdvice`, `fieldWaterBudgetView`,
+`buildObservation`, and the winterisation/burst alerts disclose limit, remaining litres,
+drought cut, due winterisation and the next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence |
-|---|---|---|
-| `get_water_status` projects rights/remaining/window/winterisation/burst | `tools/registry/water.ts:121-311` | source-verified |
-| Drought cut + recommended source visible | `tools/registry/water.ts:152-225` | source-verified |
-| `fieldWaterBudgetView` live in field status | `tools/registry/observability.ts:635` | source-verified |
-| `fieldDecisionProjection` in `buildObservation` | `observe.ts:4413`; `observe-alerts.ts:3780-3883` | source-verified |
-| Expiry published in waterService (advisory) | `observe-alerts.ts:3878` | source-verified |
-| Winterisation / burst alerts + enabling tools | `observe-alerts.ts:1285-1293`; `water.ts#get_water_status:284-296`; `infrastructure.ts#get_winterisation_status:599-647` | source-verified |
-| Rejection code → sentence + enabling tool | `observe-alerts.ts#WATER_REJECTION_SENTENCES:3313`, `#waterRejectionEnablingTool:3333` | source-verified |
+| Surface | Exact source | What it discloses | Evidence | Pass |
+|---|---|---|---|---|
+| `get_water_status` | `tools/registry/water.ts` line 118 (order 103, `*`) | `water` (raw rights/wells/events), `rights[]` (`rightId`, `remainingLitres`), `fields[]` (`windowAdvice`, `winterisation`, `burst`, `burstUntilDay`, `repairDeadline`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, `projectedEnergyCostCents`), `sources[]` (drought factor, capacity, cost, recommended), `recommendedSourceId`, `recommendationBlocked` | source-verified | yes |
+| `irrigationWindowAdvice` | `water-rights.ts` line 957 | `weight`, `inPeakWindow`, `peakStages`, `stageWeights` | source-verified | yes |
+| `fieldWaterBudgetView` | `water-rights.ts` line 2173 → `observability.ts:670` | `rightsMl`, `usedMl`, `remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, `windowAdvice`, `winterisation`, `waterPriorityAdvisory` | source-verified | yes |
+| `buildObservation` water block | `observe-alerts.ts#fieldDecisionProjection` → `observe.ts:6153` | `waterBudget` (rightsMl, remainingLitres, sources, droughtSeverity, irrigation recap) and `waterService` (sourceId, kind, flowPerHour, annualLimitMl, usedMl, remainingMl, dailyCapacityMm, tariff, reliability, curtailment, status, nextRejectionCode/reason, pivot factor, droughtSeverity, priorityYear, expiresYearIndex, enablingTool) | source-verified | yes |
+| Next rejection + sentence | `WATER_REJECTION_SENTENCES` (`observe-alerts.ts:3742`), `waterRejectionEnablingTool` | every code maps to a sentence and a next tool | source-verified | yes |
+| Winterisation alert | `observe-alerts.ts` `winterisation:<field>` alert | due day, days left, repair cost 65,000c, 21-day window, `enablingTool: winterise_irrigation`, `basis: persisted-state` | source-verified | yes |
+| Burst alert / status | `get_water_status.fields[].burst`, `get_winterisation_status`, `BURST_PIPE` Night notice | active burst, until day, repair tool | source-verified | yes |
+| `waterOpsAlerts` | `water-operations.ts:1138` → `observe-views.ts:7632` | due frost arms, frozen troughs | source-verified | yes |
+| Expiry disclosed proactively | `fieldDecisionProjection.waterService.expiresYearIndex`; no expiry alert; `buy_water_right` response lacks it | partial | source-verified | partial (WRA-01) |
+| Drought cut applied to remaining-litres readout | `get_water_status` / `waterBudget` `remainingLitres` ignore the drought cut | no (WRA-03) | source-verified | no |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action + schema**: `get_water_status` (phase `'*'`), `get_field_status` (observability, phase `'*'`), `get_winterisation_status` (phase `'*'`); `get_observation`/`buildObservation` carries `waterService` advisory fields.
-- **Registration/availability**: each read registered once; `get_*` names are provider-visible and phase-unrestricted.
-- **Handler**: `get_water_status` reduces persisted rights to `remainingLitres`, computes per-field `wellCapacityMmAtAcres`, `pumpedTodayMm`, `windowAdvice`, `winterisation`, `burst`/`repairDeadline`, and a projected energy cost flagged advisory.
-- **Engine mutation**: none (read-only).
-- **Scheduler/Night caller**: `buildObservation` rebuilds per provider round; alerts/deadlines from notices and state.
-- **Persisted state/invariants**: observations are projections of state; `settlementInput: false` on advisory waterService.
-- **Observation/alert**: `nextRejectionCode` from a 1 mm `checkIrrigationFeasibility` probe, refined to `WATER_RIGHT_EXPIRED` when a held right is past expiry; every code maps to prose + enabling tool.
-- **Ledger/NAV settlement**: none.
-- **Exact source symbol**: `tools/registry/water.ts#get_water_status`, `water-rights.ts#fieldWaterBudgetView`, `#irrigationWindowAdvice`, `observe.ts#buildObservation`, `observe-alerts.ts#fieldDecisionProjection`.
+- **Exposed:** `get_water_status` and `get_field_status` are phase-`*`
+  prerequisite-free reads; the `buildObservation` projection is delivered to the agent
+  every tick (assembled at `observe.ts` line 6153).
+- **Reachable:** reads never require the water tool to be open; everything is derived
+  from persisted `state.water`, `state.fields`, `state.events`.
+- **Executed:** `fieldDecisionProjection` probes the real gate with `mm: 1` and reports the
+  first `checkIrrigationFeasibility` refusal, refined to `WATER_RIGHT_EXPIRED` when the
+  held right is past `expiresYearIndex`.
+- **Effective:** the projections use the same helpers as the gates
+  (`wellCapacityMm`, `droughtSeverityForState`, `pivotUniformityFactor`,
+  `irrigationWindowAdvice`, `winterisationStatus`), so display and settlement agree.
+- **Observable/recoverable:** `nextRejectionCode` → `WATER_REJECTION_SENTENCES` →
+  `enablingTool` gives the agent the next action.
+- **Settled/durable:** reads mutate nothing (`settlementInput: false`,
+  `basis: 'advisory-projection'`).
+- **Repeatable/economical:** the winterisation alert is gated on `hasIrrigationSystem`, so
+  dryland fields do not get spurious burst warnings.
 
-## Findings
+## Finding (hidden scarcity)
 
-- **WRA-4 (Low)** — `fieldWaterBudgetView` (`FieldWaterBudgetView`, `water-rights.ts:2114-2129`) does not include `expiresYearIndex` or the right's acres, and `buildObservation` has no water-right expiry deadline row (its deadline wall lists contract/insurance/certification/lease/compliance dates only). Expiry is nevertheless visible in `get_water_status` and `fieldDecisionProjection.waterService`.
-- **WRA-5 (Low)** — `get_water_status` reads `plannedMm`/`plannedAcres`, but `readToolArgKeys`/`READ_ARG_ALLOWLIST` (`registry.ts:303-335`) narrows `get_*` provider schemas to identity/filter/paging keys, so a schema-driven provider cannot pass those optional planning arguments.
+WRA-01 (Low): a right about to expire is not surfaced in an alert, and the `rights[]`
+summary in `get_water_status` plus the `buy_water_right` response omit
+`expiresYearIndex`/`acres`; an agent that only reads those summary rows can mis-time the
+renewal. The value exists in `waterService.expiresYearIndex` and in raw `water.rights`.
+
+WRA-03 (Medium residual): `remainingLitres` under a drought-excluded surface right
+overstates deliverable volume; combine with WRA-07 (wrong next tool on the resulting
+`WELL_CAPACITY_EXCEEDED`).
+
+## Outcome
+
+Observation is largely complete and consistent with settlement; the two residual gaps are
+recorded. Source-verified; runtime not re-probed.

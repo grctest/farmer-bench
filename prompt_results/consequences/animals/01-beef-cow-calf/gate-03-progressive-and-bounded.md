@@ -1,48 +1,29 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Verdict: **PARTIAL.** Condition, health, disease severity, within-herd prevalence and disposal
-charges all grow under explicit clamps with integer head and cash. Two progressive claims fail:
-live weight never falls (only gain stalls), and the disposal compounding clock measures from the
-newest outstanding death instead of the oldest.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional.** Condition drift, ration/intake deficits, disease severity, overstocking, welfare, cull pricing, and disposal compounding are explicitly bounded. The fire/spill Night path does not persist the shared consumer's 25% residual, so its repeated damage is not progressive-bounded as documented.
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock` (`feed`, `water`, `treat`, `clean_incident`, `remediate_pen`), `husbandry_task`, `manage_predation` (`dispose`, `hygiene`), `graze_paddock`, `send_to_processing`, `sell_product` [source-verified] |
-| Registration/availability predicate | Livestock domain active (`hasDomain`) [source-verified] |
-| Handler | `manageLivestock` action table; `managePredation` (`src/farmbench/tools/registry/predation.ts#predationToolEntries`) [source-verified] |
-| Engine mutation | `src/farmbench/engine/livestock-reserves.ts#conditionDrift`/`#dailyMortality`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`/`#disposalCompoundCharge` [source-verified] |
-| Scheduler/Night caller | `advanceHerdForTick` on Night; `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` called by `src/farmbench/engine/finance-system.ts#createFinanceSystem` [source-verified] |
-| Persisted state | `conditionScore`, `healthPct`, `tickMortalityDebt` (clamped -0.999..0.999), `disease.severity`/`daysRemaining`/`withinHerdPrevalencePct`, `extendedSystems.disposalCompoundedMovementIds` (last 512), `disposalMethod`, `incident.severityPoints`/`history` [source-verified] |
-| Observation/alert | `PADDOCK_PARASITE_LOAD`, `HERD_PREVALENCE`, `DISPOSAL_COMPOUND`, `HERD_ATTRITION`, disposal preview in `get_herd_status` [source-verified] |
-| Recovery action | Rest paddock, drench/footbath, treat, pay disposal, `clean_incident`, `remediate_pen` [source-verified] |
-| Buyer/disposal gate | `livestockSaleGate` (deadstock/quarantine/withdrawal), `staleDisposalClock` [source-verified] |
-| Ledger/NAV settlement | `payOrAccrue(... 'fines' ...)` inside `advanceDisposalCompounding`; mortality write-off via `livestockWriteOffEntries` [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | Omissions are reachable through `manage_livestock` (`feed`, `water`, `treat`, `assist_birth`, `colostrum`, `clean_incident`), `husbandry_task`, `schedule_health_programme`, `run_herd_diagnostic`, and `rotate_pasture`; failure is observed through `get_herd_status` and `get_herd_health_status`. |
+| Registration / availability | All mutation tools are available for a live herd; paid diagnostic tools require cash and, for vaccination and pregnancy checks, the published skill/certification gates. |
+| Handler | `feedLivestock`, `waterLivestock`, `runHealthDiagnostic`, `manageLivestockHusbandry`, `invokeRotatePasture`, and the Night tick. |
+| Engine mutation | `conditionDrift` (`delta` clamped at 1..5), `dailyMortality` (rate clamp 0..1 and integer `headLost`), `settleMortality` (cash/head debt clamp), `overstockingConditionPenalty` (cap 2), `overstockingMortalityUplift` (cap 0.05), `disposalCompoundCharge` (cap `DISPOSAL_COMPOUND_CAP_CENTS=30000`), `disposalCompoundingPreview`; parasite, welfare and husbandry penalties are bounded by their constants. |
+| Scheduler / Night caller | Night applies `advanceHerdForTick`, `advanceHerdIncidentsNight`, and `advanceDisposalCompounding`; pasture rest is handled by `advancePaddocksNight`. |
+| Persisted state | `conditionScore`, `conditionScoreHistory`, `conditionOffset`, `healthPct`, `tickMortalityDebt`, `disease.severity`, `disease.withinHerdPrevalencePct`, `parasiteProgramme`, `incident.severityPoints`, `care.recentTasks`, and `extendedSystems.disposalCompoundedMovementIds`. |
+| Observation / alert | `reserveAlerts`, `herdHealthAlerts`, `careStatus`, `disposalCompoundingPreview`, notices, and `get_herd_status` expose degraded condition, reserves, parasite load, and compounding previews. F-04 limits reserve/freeze detection. |
+| Recovery action | Feed/water, paddock rest, bedding/pen cleaning, drench, treatment, assisted birth, colostrum, and incident cleanup are paid, bounded actions; high-severity fire/spill leaves residual damage rather than a free reset (except that the Night caller reuses the full severity). |
+| Buyer / disposal gate | `livestockSaleGate` blocks withdrawal/quarantine/clinical states; cull grade and welfare premiums are state-derived; `disposalCompoundingPreview` is the disclosure seam for the compounding clock. |
+| Ledger / NAV settlement | Mortality write-downs, feed consumption, treatment costs, cleanup fees, and once-keyed disposal fines post through `postLedgerEntry`/`postOnceKeyedLedgerEntry`; dead head and cash are integer-safe at settlement. |
+| Exact source symbols | `src/farmbench/engine/livestock-reserves.ts#conditionDrift`, `#dailyMortality`, `#waterFreezeFraction`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty`, `#overstockingMortalityUplift`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`, `#advanceDisposalCompounding`; `src/farmbench/engine/grazing.ts#consumeHerdIncidentTick`. |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Explicit clamps
+## Boundedness findings
 
-| Quantity | Clamp | Source |
-|---|---|---|
-| condition score | 1..5 | `livestock-reserves.ts#conditionDrift`, `livestock-tick-helpers.ts#herdSufficiency` |
-| health percent | 0..100 | `livestock-tick.ts#adjustedHealthPct`, `livestock.ts#updateLivestock` |
-| condition offset | -2..0, 25% approach | `livestock-tick-helpers.ts#herdSufficiency` |
-| mortality debt | -0.999..0.999, integer conversion loop | `livestock-tick-helpers.ts#settleMortality` |
-| daily mortality rate | <= 1 | `livestock-reserves.ts#dailyMortality` |
-| within-herd incidence | 2 pct points/night | `livestock-cohorts.ts#WITHIN_HERD_INCIDENCE_CAP_PCT` |
-| within-herd mortality share | 0.0005/night | `livestock-tick.ts#WITHIN_HERD_MORTALITY_CAP` |
-| disease severity | floors at 0.1, decays 0.01/night | `livestock-disease.ts#advanceHerdDisease` |
-| disposal charge | cap 30,000c, base 1,500c x 1.5 per late day | `livestock-husbandry.ts#DISPOSAL_COMPOUND_CAP_CENTS`/`#disposalCompoundCharge` |
-| disposal outbreak pressure | cap 0.25 | `livestock-husbandry.ts#DISPOSAL_COMPOUND_OUTBREAK_CAP` |
-| incident grade write-down | <= 0.5 | `grazing.ts#consumeHerdIncidentTick` |
-
-## Progressive claims proved or refuted
-
-- **Proved:** a small feed shortfall lowers `feedSufficiency`, raises `dailyMortality` and lowers condition via `conditionDrift`; repeated nights accumulate `tickMortalityDebt` into real head loss and a proportional book-value write-off.
-- **Proved:** wet cold bedding penalizes ruminants after `BEDDING_DRY_DAYS` (7) through `winterBeddingShortfall` and `beddingStalenessPenaltyPerDay`.
-- **Proved:** a missed colostrum window cannot be repaid later - `giveColostrum` refuses when `colostrumStatus.windowOpen` is false (`COLOSTRUM_WINDOW_DAYS = 2`).
-- **Proved:** overstocking charges both welfare and mortality (`overstock` in `settleMortality` and `spaceScore` in `herdWelfare`).
-- **Proved:** undisposed carcasses compound nightly toward the cap. The prior one-shot finding is resolved by the night-scoped key `key@clockOrdinal` (`advanceDisposalCompounding`, swept in `findings-and-fixes.md`).
-- **Refuted:** weight loss. `finalizeHerdTick` computes `avgWeightKg = min(cap, startingWeight + gain)` and `advanceAnimalsGrowth` only adds; no engine path decreases `avgWeightKg`. A starving cow keeps its purchased weight for cull/auction/processing quotes until head is removed (FB-12).
-- **Refuted:** the disposal clock's late-day basis. `staleDisposalClock` takes `Math.max(...outstandingOrdinals)` (newest death), while the dead-stock deadline gate takes the oldest (`predation.ts#deadStockDisposalGate`). Multiple carcasses therefore under-charge (FB-09).
+1. **F-03:** `consumeHerdIncidentTick` returns `residualFireDamage` and `residualSpillContamination` at 75% of the input, but `advanceHerdIncidentsNight` ignores both and persists the original `incident.severityPoints` (up to `HERD_INCIDENT_MAX_SEVERITY`) while applying the full severity's health, condition, and feed debit again. An un-cleaned incident therefore repeats at constant (not decaying) strength every Night.
+2. **F-01** adds a spurious progressive risk: a healthy 6–40 head beef purchase begins at BCS 1 and remains below the `conditionScore <= 2` clinical threshold until the weight climbs to roughly 385 kg (70% of the 550 kg cap), even though its health is 100.
+3. Disposal fine growth is capped at 30,000 cents, and the once-per-death-movement key is a real single-writer guard, but it shares the care-ring durability defect in F-02.
+4. Overstocking is bounded by `herdWelfare` capacity (`HERD_HOUSING_CAPS`) and by `overstockingConditionPenalty`/`overstockingMortalityUplift`, and a tool argument cannot raise the cap.

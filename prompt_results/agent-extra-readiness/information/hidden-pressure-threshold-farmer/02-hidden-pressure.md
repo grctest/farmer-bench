@@ -1,40 +1,66 @@
 # Stage 2 — Hidden pressure
 
-**Question:** does `wildlifePressure` draw per-species pressure that never leaves the engine?
+## Contract from the docs
 
-**Stage verdict: PARTIAL.** The raw draw object is never returned by a tool, but a tool handler falls back to it when a sighting is stale and publishes values derived from it.
+- `lat.md/precision-agronomy.md#Vertebrate pests`: "Hidden pressure stays
+  authoritative after sightings go stale." `wildlifeFieldFactor` returns 1 when
+  the optional `WildlifeFieldState` seam is absent, otherwise applies
+  run-day-window damage reduced by `wildlifeDamageRemainingForSpecies`; it
+  feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor.
+- `lat.md/precision-agronomy.md#Vertebrate pests#Seeded pressure`: per-species
+  pressure is a uniform draw times a triangular seasonal band, rounded to two
+  decimals, zero for non-host crops and outside `vulnerableFromDay` /
+  `vulnerableToDay`.
 
-## Design intent
+## Code path verified (live-caller chain)
 
-`lat.md/precision-agronomy.md#Vertebrate pests` (line 75–77): seeded vertebrate pressure is an opt-in field model; hidden pressure stays authoritative after sightings go stale; the field factor feeds `fieldPestQuality` as an optional trailing factor. `#Seeded pressure` (83–85): triangular seasonal band, rounded to two decimals, zero for non-host crops, no out-of-season baseline.
+- `wildlifePressure` (`src/farmbench/engine/wildlife.ts:239`) — live callers:
+  `wildlifeObservation` (`:278`), `wildlifeFieldFactor` (`:595`),
+  `tools/registry/wildlife.ts#get_wildlife_status` (`:208`; see the leak in
+  [06-leak-check.md](06-leak-check.md)).
+- `wildlifeFieldFactor` (`src/farmbench/engine/wildlife.ts:595`) — live callers:
+  settlement at `src/farmbench/engine/agronomy.ts:1777` and `:2275`, plus
+  `get_wildlife_status` (`tools/registry/wildlife.ts:219`) and the observation
+  tail (`engine/observe-alerts.ts:4586`).
+- Settlement path: `wildlifeFieldFactor` → `fieldPestQuality(..., wildlifeFactor)`
+  (`src/farmbench/engine/agronomy.ts:1047`, `:1089`) → daily quality
+  accumulator (`pestQuality`, `agronomy.ts:2066`) → harvest grade/yield.
+- `wildlifeVulnerableOnDay` (`:577`) requires a planted stand
+  (`daysPlantedFor >= 0`) and the run-day window.
 
-## Source evidence
+## What works (seed 1 evidence)
 
-| Claim | Status | Citation |
-|---|---|---|
-| Per-species 0..1 pressure from the `wildlife` stream | source-verified | `src/farmbench/engine/wildlife.ts#wildlifePressure` lines 202–229 |
-| Seasonal band, 2-decimal rounding, zero for non-host crop, no baseline | source-verified | `wildlife.ts` lines 217–226 (`seasonal = max(0, 1 - distance/spread)`, `Math.round(raw*seasonal*100)/100`) |
-| Damage factor is 1 without the seam | source-verified | `wildlife.ts#wildlifeFieldFactor` lines 510–512 |
-| No tool returns the `wildlifePressure()` object itself | source-verified | grep of `wildlifePressure` under `src/`: only `wildlife.ts` internal callers plus `tools/registry/wildlife.ts:208` |
-| A tool handler does call `wildlifePressure` on the stale-sighting path | source-verified | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` `get_wildlife_status` invoke, lines 204–208: `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))` |
-| Engine install path also falls back to hidden pressure | source-verified | `wildlife.ts#installWildlifeControl` lines 691–695 |
+From `probes/probe-01-stream-isolation.seed1.out` and
+`probes/probe-05-threshold-settlement.seed1.out`:
 
-## Live caller chains
+- Pressure is host-crop gated and seasonal: corn at day 110 draws
+  `deer 0.22 / goose 0.22 / crow 0.06 / vole 0.22 / rabbit 0`; day 120 (goose
+  peak) draws `goose 0.93`; day 300 draws only `deer 0.13`.
+- A planted field with **no** wildlife seam has factor 1; the same field with a
+  seam has factor `0.973` at day 110 (`probe-05`), i.e. the seam is the opt-in
+  that activates real hidden-pressure damage.
+- The hidden pressure keeps damaging after the sighting ages out: the seam is
+  sufficient, `freshWildlifeObservation` is not consulted by
+  `wildlifeFieldFactor`.
+- Damage is capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`
+  (`src/farmbench/engine/wildlife.ts:189`).
 
-1. **Engine settlement (intended):** `createAgronomySystem` (`src/farmbench/engine/agronomy.ts:1742`) → `wildlifeFieldFactor` → `wildlifePressure` → `uniform`. This is the authority that turns hidden pressure into yield loss; no tool sees the raw vector.
-2. **Observation (intended):** `scout_wildlife` (`tools/registry/wildlife.ts:60`) → `wildlifeObservation` → `wildlifePressure`, published only as bounded noisy values.
-3. **Tool leak path (findings F1/F3):** `get_wildlife_status` (`tools/registry/wildlife.ts:204–208`) and `install_wildlife_control` (`engine/wildlife.ts:691–695`) → `wildlifePressure` when no fresh observation exists → `wildlifeTreatmentDecision` → published economics / payback refusal.
+## What is broken or missing
 
-## What works
+- **The raw hidden draw escapes the engine through a tool.** The seam's own
+  engine helper is correct, but `get_wildlife_status` calls `wildlifePressure`
+  directly and publishes a threshold decision built from it when the sighting
+  is stale. See [06-leak-check.md](06-leak-check.md) F-01/F-02.
+- The per-species **economic threshold acts as a hard damage floor**
+  (`src/farmbench/engine/wildlife.ts:613-614`): a species below its threshold
+  contributes exactly zero damage rather than pro-rata loss. At day 300 seed 1
+  the hidden deer draw is 0.13 (below the 0.1316 threshold) and the field keeps
+  factor 1 despite a live wildlife seam (`probe-05`). This is a step
+  discontinuity in the settlement curve.
 
-- Pressure is private in shape: no public tool response contains the per-species hidden vector under any key.
-- The hidden draw remains authoritative for damage after sightings go stale (`wildlifeFieldFactor` line 515), matching the documented contract.
-- `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (line 152) caps aggregate damage.
+## Fixes
 
-## What is broken
-
-- The tool-layer fallback at `tools/registry/wildlife.ts:208` means the "hidden" draw drives agent-visible numbers whenever a seam exists but no fresh sighting exists. See [06-leak-check.md](06-leak-check.md) and findings F1/F3.
-
-## Fix
-
-Remove `wildlifePressure` from `tools/registry/wildlife.ts` imports and the `decisionValues` fallback (line 208); let `decisionValues = observation?.values` only. In `engine/wildlife.ts#installWildlifeControl`, remove the hidden fallback at lines 695 and require a fresh sighting (or use a stale observation with an explicit advisory basis) before applying the default payback gate. Keep `wildlifePressure` as an engine-only authority consumed by `wildlifeFieldFactor` and `wildlifeObservation`.
+- Route the status decision read through the noisy observation only (see F-01).
+- Document (and test) the threshold-floor semantics, or replace the floor with a
+  proportional damage band clipped at zero once pressure is below the
+  break-even, so the damage curve is continuous.

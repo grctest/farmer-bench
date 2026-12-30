@@ -1,0 +1,198 @@
+{
+  "seed": "1",
+  "publishedKinds": [
+    "drift",
+    "odour",
+    "runoff",
+    "noise",
+    "trespass",
+    "crop_damage"
+  ],
+  "perKindFileComplaint": {
+    "drift": {
+      "code": "OK",
+      "standingDelta": -6,
+      "appliedStandingDelta": -6,
+      "standingAfter": 44,
+      "complaints": 1,
+      "recordKind": "drift"
+    },
+    "odour": {
+      "code": "OK",
+      "standingDelta": -6,
+      "appliedStandingDelta": -6,
+      "standingAfter": 44,
+      "complaints": 1,
+      "recordKind": "odour"
+    },
+    "runoff": {
+      "code": "OK",
+      "standingDelta": -7,
+      "appliedStandingDelta": -7,
+      "standingAfter": 43,
+      "complaints": 1,
+      "recordKind": "runoff"
+    },
+    "noise": {
+      "code": "OK",
+      "standingDelta": -5,
+      "appliedStandingDelta": -5,
+      "standingAfter": 45,
+      "complaints": 1,
+      "recordKind": "noise"
+    },
+    "trespass": {
+      "code": "OK",
+      "standingDelta": -6,
+      "appliedStandingDelta": -6,
+      "standingAfter": 44,
+      "complaints": 1,
+      "recordKind": "trespass"
+    },
+    "crop_damage": {
+      "code": "OK",
+      "standingDelta": -7,
+      "appliedStandingDelta": -7,
+      "standingAfter": 43,
+      "complaints": 1,
+      "recordKind": "crop_damage"
+    }
+  },
+  "invalidKindResult": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "kind": "spray_drift_typo",
+      "validKinds": [
+        "drift",
+        "odour",
+        "runoff",
+        "noise",
+        "trespass",
+        "crop_damage"
+      ]
+    }
+  },
+  "catalogCommunityEvents": [
+    {
+      "id": "neighbour_drift_complaint",
+      "name": "Neighbour drift complaint",
+      "trigger": "community",
+      "annual_probability": 0.05,
+      "severity": "medium"
+    },
+    {
+      "id": "neighbour_odour_complaint",
+      "name": "Neighbour odour complaint",
+      "trigger": "community",
+      "annual_probability": 0.04,
+      "severity": "low"
+    },
+    {
+      "id": "neighbour_runoff_complaint",
+      "name": "Neighbour runoff complaint",
+      "trigger": "community",
+      "annual_probability": 0.03,
+      "severity": "high"
+    },
+    {
+      "id": "neighbour_noise_complaint",
+      "name": "Neighbour noise complaint",
+      "trigger": "community",
+      "annual_probability": 0.03,
+      "severity": "low"
+    },
+    {
+      "id": "trespass",
+      "name": "Trespass and fence damage",
+      "trigger": "community",
+      "annual_probability": 0.04,
+      "severity": "medium"
+    }
+  ],
+  "catalogHasCropDamageEvent": false,
+  "nightEventApplication": {
+    "complaintNotices": [
+      {
+        "id": "NOTICE-COMPLAINT-EV-TAX-0-neighbour_drift_complaint",
+        "code": "COMMUNITY_COMPLAINT",
+        "neighbourId": "neighbour-creek",
+        "message": "Cedar Creek filed a drift complaint (magnitude 0.5)"
+      },
+      {
+        "id": "NOTICE-COMPLAINT-EV-TAX-1-neighbour_odour_complaint",
+        "code": "COMMUNITY_COMPLAINT",
+        "neighbourId": "neighbour-hansen",
+        "message": "Hansen Family Farm filed a odour complaint (magnitude 0.5)"
+      },
+      {
+        "id": "NOTICE-COMPLAINT-EV-TAX-2-neighbour_runoff_complaint",
+        "code": "COMMUNITY_COMPLAINT",
+        "neighbourId": "neighbour-creek",
+        "message": "Cedar Creek filed a runoff complaint (magnitude 0.6)"
+      },
+      {
+        "id": "NOTICE-COMPLAINT-EV-TAX-3-neighbour_noise_complaint",
+        "code": "COMMUNITY_COMPLAINT",
+        "neighbourId": "neighbour-hansen",
+        "message": "Hansen Family Farm filed a noise complaint (magnitude 0.43)"
+      },
+      {
+        "id": "NOTICE-COMPLAINT-EV-TAX-4-trespass",
+        "code": "COMMUNITY_COMPLAINT",
+        "neighbourId": "neighbour-hansen",
+        "message": "Hansen Family Farm filed a trespass complaint (magnitude 0.5)"
+      }
+    ],
+    "neighbours": [
+      {
+        "id": "neighbour-hansen",
+        "standing": 41,
+        "complaints": 3,
+        "recordKinds": [
+          "odour",
+          "noise",
+          "trespass"
+        ]
+      },
+      {
+        "id": "neighbour-orchard",
+        "standing": 50,
+        "complaints": 0,
+        "recordKinds": []
+      },
+      {
+        "id": "neighbour-apiary",
+        "standing": 50,
+        "complaints": 0,
+        "recordKinds": []
+      },
+      {
+        "id": "neighbour-creek",
+        "standing": 43,
+        "complaints": 2,
+        "recordKinds": [
+          "drift",
+          "runoff"
+        ]
+      },
+      {
+        "id": "neighbour-town",
+        "standing": 50,
+        "complaints": 0,
+        "recordKinds": []
+      },
+      {
+        "id": "neighbour-foodbank",
+        "standing": 50,
+        "complaints": 0,
+        "recordKinds": []
+      },
+      {
+        "id": "neighbour-coop",
+        "standing": 50,
+        "complaints": 0,
+        "recordKinds": []
+      }
+    ]
+  }
+}

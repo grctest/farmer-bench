@@ -1,28 +1,36 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
 import { kilogramsPerHectareToPoundsPerAcre } from '../core/units.ts';
+import { fieldMoaResistance } from '../engine/agronomy.ts';
+import { fishPondForField } from '../engine/animal-enterprises.ts';
 import {
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
   firstTankMixConflict,
   stageAllowed,
 } from '../engine/application-constraints.ts';
-import { fieldMoaResistance } from '../engine/agronomy.ts';
-import { fishPondForField } from '../engine/animal-enterprises.ts';
+import { hailReplantRecommendedForStand } from '../engine/crop-kill-gates.ts';
 import {
-  pestGuildForProduct,
-  pestTreatmentChargeCents,
-  treatmentProfileForGuild,
-} from '../engine/pests.ts';
-import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
+  MIN_BALE_RESIDUE_KG_HA,
+  nitrogenRetentionBreakdownForOrder,
+} from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
-import { isFertilizerProductId } from '../engine/fertilizer.ts';
+import { isEventActive } from '../engine/events.ts';
+import {
+  fertilizerNutrientApplication,
+  isFertilizerProductId,
+} from '../engine/fertilizer.ts';
 import type { StrictPolicy } from '../engine/field-history.ts';
 import { forageFieldCutThisYear } from '../engine/forage.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
-import { COMBINE_SETTING_WINDOWS, machineDelivered } from '../engine/machinery.ts';
+import {
+  COLD_WEAR_MULTIPLIER,
+  COMBINE_SETTING_WINDOWS,
+  isFreezingSeason,
+  machineDelivered,
+} from '../engine/machinery.ts';
 import {
   ADVICE_SALE_PRICE_CAP_BPS,
   adviceSaleDecision,
@@ -43,6 +51,11 @@ import {
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
+import {
+  pestGuildForProduct,
+  pestTreatmentChargeCents,
+  treatmentProfileForGuild,
+} from '../engine/pests.ts';
 import { frostBufferC } from '../engine/protected-cultivation.ts';
 import { sprayStandingPricingEnabledFor } from '../engine/run-config.ts';
 import {
@@ -57,7 +70,7 @@ import {
   WORK_ORDER_OPERATIONS,
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
-import { isTrafficable, prescriptionRatePerAcre } from '../engine/soil.ts';
+import { prescriptionRatePerAcre } from '../engine/soil.ts';
 import { stoneCeilingByCrop } from '../engine/soil-grading.ts';
 import {
   soilTestNitrateCredit,
@@ -69,6 +82,7 @@ import {
   sprayTicketEffectFields,
 } from '../engine/spray-ticket-terms.ts';
 import {
+  bindPollinatorNoticeToOrder,
   changeoverReason,
   pollinatorNoticeActive,
 } from '../engine/sprayer-hygiene.ts';
@@ -82,6 +96,7 @@ import {
   nextAuditId,
   scoreWorkInstruction,
 } from '../engine/task-assignments.ts';
+import { fieldWorkable } from '../engine/tile-drainage.ts';
 import {
   tillageConflictReason,
   tillageSystemForbids,
@@ -92,7 +107,11 @@ import {
   WINTERISATION_COST_CENTS,
   winterisationStatus,
 } from '../engine/water-rights.ts';
-import { frostHarvestGate } from '../engine/weather.ts';
+import {
+  fieldWeatherProfileForField,
+  frostHarvestGate,
+  frostPocketOffsetForProfile,
+} from '../engine/weather.ts';
 import { workWindowGateForOrder } from '../engine/work-windows.ts';
 import {
   headlineSkips,
@@ -230,11 +249,19 @@ export function coverTerminationEligible(
  * zone status says so, so legacy zone state carrying only `standStatus` works.
  */
 export function terminationAllowedForStand(
-  stand: { readonly cropId?: string; readonly stage?: string } | undefined,
+  stand:
+    | {
+        readonly cropId?: string;
+        readonly stage?: string;
+        readonly deathCause?: string;
+        readonly hailDamagePct?: number;
+      }
+    | undefined,
   standStatus?: string,
 ): boolean {
   if (stand === undefined) return true;
   if (stand.stage === 'failed' || standStatus === 'failed') return true;
+  if (hailReplantRecommendedForStand(stand)) return true;
   return coverTerminationEligible(stand as { readonly cropId: string });
 }
 
@@ -318,7 +345,8 @@ function createZonedTerminateWorkOrder(
         cropId:
           (notCover.cropStand as { cropId?: string } | undefined)?.cropId ??
           null,
-        reason: 'termination requires a failed stand or a bankable cover crop',
+        reason:
+          'termination requires a failed stand, a hail-damaged stand at the replant threshold, or a bankable cover crop',
       },
     };
   }
@@ -1058,7 +1086,7 @@ export function createOperationWorkOrder(
           ),
           accuracy:
             weatherSignal.accuracy ?? weatherSignal.observation.accuracy,
-          standingEffect: 'none' as const,
+          standingEffect: 'advice-error-band' as const,
           advisoryOnly: weatherSignal.topic === 'heat',
           heatRisk:
             weatherSignal.topic === 'heat' &&
@@ -1097,7 +1125,12 @@ export function createOperationWorkOrder(
   const windowGate = workWindowGateForOrder(
     state,
     operation,
-    isTrafficable(field.soil) || trafficOverride,
+    trafficOverride ||
+      fieldWorkable(
+        field,
+        state.clock.day,
+        isEventActive(state.events, 'flood', state.clock.ticks),
+      ),
   );
   if (windowGate.code !== 'OK') {
     return {
@@ -1135,7 +1168,14 @@ export function createOperationWorkOrder(
           resolution.signal.topic === 'frost' &&
           frostHarvestGate({
             cropId: field.cropStand?.cropId ?? '',
-            forecastMinC: resolution.signal.observation.value,
+            // The delivered signal is a regional observation; layer the field's
+            // own pocket/elevation offset so a cold pocket gates under the same
+            // sky, and subtract the published error band so a weaker advisor
+            // standing (wider band) gates conservatively.
+            forecastMinC:
+              resolution.signal.observation.value +
+              frostPocketOffsetForProfile(fieldWeatherProfileForField(field)) -
+              Math.max(0, resolution.signal.observation.errorBand),
             protectedBufferC: frostBufferC(field),
           }).gated,
       );
@@ -1378,6 +1418,10 @@ export function createOperationWorkOrder(
         : []),
     ]),
   ];
+  const previewFreezing = isFreezingSeason(
+    state.clock.day,
+    field.soil.temperatureC,
+  );
   return {
     state: {
       ...withAudit,
@@ -1387,6 +1431,14 @@ export function createOperationWorkOrder(
     code: 'OK',
     data: {
       ...withSeams,
+      wearPreview: {
+        freezing: previewFreezing,
+        baseWearFactor: previewFreezing ? COLD_WEAR_MULTIPLIER : 0.5,
+        trafficOverride: trafficOverride === true,
+        note: previewFreezing
+          ? `cold-season work applies COLD_WEAR_MULTIPLIER ${COLD_WEAR_MULTIPLIER} (8x the warm 0.5 factor)`
+          : null,
+      },
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       ...(zoneRequest.ignoredArgs === undefined
         ? {}
@@ -1433,6 +1485,30 @@ export function createFertilizerWorkOrder(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+
+  const windowGate = workWindowGateForOrder(
+    state,
+    'outdoor',
+    input['trafficOverride'] === true ||
+      fieldWorkable(
+        field,
+        state.clock.day,
+        isEventActive(state.events, 'flood', state.clock.ticks),
+      ),
+    { activeEvents: state.events, completedTick: state.clock.ticks },
+  );
+  if (windowGate.code !== 'OK') {
+    return {
+      state,
+      code: windowGate.code,
+      data: {
+        fieldId,
+        day: windowGate.day,
+        restartDelayHours: windowGate.restartDelayHours,
+        enablingTool: windowGate.enablingTool,
+      },
+    };
   }
 
   const productId = stringArgAny(input, 'productId', 'product_id', 'product');
@@ -1928,6 +2004,33 @@ export function createFertilizerWorkOrder(
   });
   spilledState = recordedSpill.state;
   const spillRecord = recordedSpill.spill;
+  const createdOrder = booked.state.workOrders.at(-1);
+  const retention =
+    createdOrder === undefined
+      ? null
+      : nitrogenRetentionBreakdownForOrder({
+          state: spilledState,
+          order: createdOrder,
+          productId,
+          ...(growthStageAtApplication === undefined
+            ? {}
+            : { growthStageAtApplication }),
+          ...(incorporationPlanned === undefined
+            ? {}
+            : { incorporationPlanned }),
+          ...(productId !== 'fertilizer-n'
+            ? {}
+            : { nitrogenForm: fallNitrogen?.form ?? 'urea' }),
+          ...(fallNitrogen === null
+            ? {}
+            : { persistedRetentionFactor: fallNitrogen.retentionFactor }),
+        });
+  const effectiveNutrient = fertilizerNutrientApplication(
+    productId as Parameters<typeof fertilizerNutrientApplication>[0],
+    rateValue,
+    1,
+    retention?.retentionFactor ?? 1,
+  );
   // Recorded audit note: what the spreader metered against the plan, plus
   // the spill when one was metered. Warnings stay as-is; this is the book.
   // REALISM (D): whole-field rate on heterogeneous zones books with a
@@ -1952,6 +2055,29 @@ export function createFertilizerWorkOrder(
       ...asRecord(booked.data),
       rateSource: typeof requestedRate === 'number' ? 'manual' : 'prescription',
       effectiveRateLbPerAcre: rateValue,
+      effectiveNutrientKgHa: {
+        nitrogenKgHa:
+          Math.round((effectiveNutrient.nitrogenKgHa ?? 0) * 100) / 100,
+        phosphorusKgHa:
+          Math.round((effectiveNutrient.phosphorusKgHa ?? 0) * 100) / 100,
+        potassiumKgHa:
+          Math.round((effectiveNutrient.potassiumKgHa ?? 0) * 100) / 100,
+      },
+      ...(retention === null
+        ? {}
+        : {
+            retentionFactors: {
+              retentionFactor:
+                Math.round(retention.retentionFactor * 1000) / 1000,
+              splitNitrogenEfficacyFactor:
+                Math.round(retention.splitNitrogenEfficacyFactor * 1000) / 1000,
+              ureaIncorporationEfficacyFactor:
+                Math.round(retention.ureaIncorporationEfficacyFactor * 1000) /
+                1000,
+              persistedRetentionFactor:
+                Math.round(retention.persistedRetentionFactor * 1000) / 1000,
+            },
+          }),
       ...(creditedNRecommendation === undefined
         ? {}
         : { creditedNRecommendation }),
@@ -2079,12 +2205,9 @@ export function createSprayWorkOrder(
   );
   const ownedUnit = (id: string) =>
     state.machinery.machines.find(
-      (candidate) =>
-        candidate.machineId === id || candidate.equipmentId === id,
+      (candidate) => candidate.machineId === id || candidate.equipmentId === id,
     );
-  const unknownUnitId = callerUnitIds.find(
-    (id) => ownedUnit(id) === undefined,
-  );
+  const unknownUnitId = callerUnitIds.find((id) => ownedUnit(id) === undefined);
   if (unknownUnitId !== undefined) {
     return {
       state,
@@ -2095,9 +2218,7 @@ export function createSprayWorkOrder(
   const resolvedUnits = callerUnitIds
     .map((id) => ownedUnit(id))
     .filter(
-      (
-        machine,
-      ): machine is FarmState['machinery']['machines'][number] =>
+      (machine): machine is FarmState['machinery']['machines'][number] =>
         machine !== undefined,
     );
   const undeliveredUnit = resolvedUnits.find(
@@ -2461,8 +2582,23 @@ export function createSprayWorkOrder(
   );
   const moaResistance = fieldMoaResistance(flagged.workOrders, fieldId);
   const weedSeedbank = field.weedSeedbank ?? 0.15;
+  // Bind one live notice to the booked order so a single notice cannot cover
+  // every spray on the field for its whole 30-day window.
+  const bookedOrder = booked.state.workOrders.find(
+    (order) => !state.workOrders.some((before) => before.id === order.id),
+  );
+  const boundState =
+    bookedOrder === undefined
+      ? booked.state
+      : bindPollinatorNoticeToOrder(
+          booked.state,
+          fieldId,
+          bookedOrder.id,
+          state.clock,
+        );
   return {
     ...booked,
+    state: boundState,
     data: {
       ...asRecord(booked.data),
       ...(sprayZones.ignoredArgs === undefined
@@ -2471,9 +2607,10 @@ export function createSprayWorkOrder(
       ...(warnings.length > 0 ? { warnings } : {}),
       standingMultiplier: pricedSprayStandingMultiplier(state),
       pollinatorNoticeActive: pollinatorNoticeActive(
-        state,
+        boundState,
         fieldId,
         state.clock,
+        bookedOrder?.id,
       ),
       resistance: Math.round(moaResistance * 100) / 100,
       seedbankPct: Math.round(weedSeedbank * 1000) / 10,
@@ -2601,6 +2738,7 @@ export function createIrrigateWorkOrder(
 export function createWinteriseIrrigationWorkOrder(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -2694,35 +2832,35 @@ export function createWinteriseIrrigationWorkOrder(
     };
   }
   // One balanced utilities/cash posting for the priced close-out. It is booked
-  // once per crop year because an already-winterised field returns above;
-  // both the direct and queued completion paths settle the same fee.
-  const ledger = postLedgerEntry(
-    created.state.ledger,
-    created.state.clock,
-    `Winterise irrigation: ${fieldId}`,
-    [
-      {
-        accountId: 'utilities',
-        direction: 'debit',
-        amountCents: WINTERISATION_COST_CENTS,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: WINTERISATION_COST_CENTS,
-      },
-    ],
-  );
-  const paid = {
-    ...created,
-    state: {
-      ...created.state,
+  // once per crop year because an already-winterised field returns above and
+  // only after any machine activation accepts, so a refused capability never
+  // strands a fee on a paused order.
+  const postWinteriseFee = (base: FarmState): FarmState => {
+    const ledger = postLedgerEntry(
+      base.ledger,
+      base.clock,
+      `Winterise irrigation: ${fieldId}`,
+      [
+        {
+          accountId: 'utilities',
+          direction: 'debit',
+          amountCents: WINTERISATION_COST_CENTS,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: WINTERISATION_COST_CENTS,
+        },
+      ],
+    );
+    return {
+      ...base,
       ledger,
       finance: {
-        ...created.state.finance,
+        ...base.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
-    },
+    };
   };
   const machineId = stringArgAny(input, 'machineId', 'machine_id');
   const operatorId = stringArgAny(
@@ -2732,11 +2870,35 @@ export function createWinteriseIrrigationWorkOrder(
     'operator_id',
   );
   if (machineId.length > 0 && operatorId.length > 0) {
-    const activated = maybeActivateCropWorkOrder(input, undefined, paid, {
+    const activated = maybeActivateCropWorkOrder(input, context, created, {
       requireRunnable: false,
     });
+    if (activated.code !== 'OK' && activated.code !== 'QUEUED') {
+      // Drop the unactivated proposal so a capability refusal leaves no
+      // stranded order and no fee; the field was never winterised.
+      const createdOrderId = created.state.workOrders.at(-1)?.id;
+      const refusedState =
+        createdOrderId === undefined
+          ? activated.state
+          : {
+              ...activated.state,
+              workOrders: activated.state.workOrders.filter(
+                (order) => order.id !== createdOrderId,
+              ),
+            };
+      return {
+        ...activated,
+        state: refusedState,
+        data: {
+          ...asRecord(activated.data),
+          ...view,
+          winterisationCostCents: 0,
+        },
+      };
+    }
     return {
       ...activated,
+      state: postWinteriseFee(activated.state),
       data: {
         ...asRecord(activated.data),
         ...view,
@@ -2744,26 +2906,29 @@ export function createWinteriseIrrigationWorkOrder(
       },
     };
   }
-  const order = paid.state.workOrders.at(-1);
-  if (order === undefined) return paid;
+  const paidState = postWinteriseFee(created.state);
+  const order = paidState.workOrders.at(-1);
+  if (order === undefined) return { ...created, state: paidState };
   const completedOrder = {
     ...order,
     status: 'complete' as const,
     progressPct: 100,
   };
-  const workOrders = [...created.state.workOrders];
+  const workOrders = [...paidState.workOrders];
   workOrders[workOrders.length - 1] = completedOrder;
   const stamped = applyWinteriseCompletion(
-    { ...paid.state, workOrders },
+    { ...paidState, workOrders },
     completedOrder,
-    paid.state.clock,
+    paidState.clock,
   );
   return {
     state: stamped,
     code: 'OK',
     data: {
-      ...asRecord(paid.data),
+      ...asRecord(created.data),
       ...view,
+      status: 'complete',
+      progressPct: 100,
       winterised: true,
       completed: true,
       winterisationCostCents: WINTERISATION_COST_CENTS,
@@ -2808,7 +2973,8 @@ export function createTerminateWorkOrder(
       data: {
         fieldId,
         cropId: field.cropStand.cropId,
-        reason: 'termination requires a failed stand or a bankable cover crop',
+        reason:
+          'termination requires a failed stand, a hail-damaged stand at the replant threshold, or a bankable cover crop',
       },
     };
   }
@@ -2968,16 +3134,35 @@ function activateCropWorkOrderCore(
       : view;
   }
   // Pure capacity failures stay queued so the scheduler can bind a freed slot;
-  // bad work is never performed just because it was booked.
+  // bad work is never performed just because it was booked. Name the real
+  // prerequisite (laid-up machine, missing spreader, etc.) instead of always
+  // blaming phase capacity (F06).
   const workOrders = [...proposed.state.workOrders];
   const index = workOrders.findIndex((candidate) => candidate.id === order.id);
-  if (index >= 0) workOrders[index] = queueWorkOrder(order, 'phase_capacity');
+  const activatedData = asRecord(activated.data);
+  const capacityCodes = new Set([
+    'MACHINE_BUSY',
+    'OPERATOR_BUSY',
+    'PHASE_CAPACITY',
+  ]);
+  const queuedReason = capacityCodes.has(activated.code)
+    ? 'phase_capacity'
+    : activated.code;
+  if (index >= 0) workOrders[index] = queueWorkOrder(order, queuedReason);
   const state = { ...proposed.state, workOrders };
   return withActivationView(
     {
       state,
       code: 'QUEUED',
-      data: { ...asRecord(activated.data), queuedReason: activated.code },
+      data: {
+        ...activatedData,
+        queuedReason,
+        pausedReason: queuedReason,
+        enablingTool:
+          typeof activatedData['enablingTool'] === 'string'
+            ? activatedData['enablingTool']
+            : 'activate_work_order',
+      },
     },
     state,
     order.id,

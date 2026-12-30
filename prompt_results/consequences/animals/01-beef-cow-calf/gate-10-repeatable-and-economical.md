@@ -1,42 +1,30 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Verdict: **NOT VERIFIED.** No second season or second beef herd was executed (runtime not probed).
-Source review finds no harness fault in the beef path and bounded state, but repeatability and
-cost-per-outcome can only be asserted from a committed run artifact, which this audit does not have.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional; runtime reproducibility not verified.** The seed-addressed RNG, deterministic daily system, guarded sale/processing residual tests, and scheduler paths are deterministic in source. A second season is not reachable as a healthy beef enterprise without first overcoming F-01, and the economic result was not runtime-probed.
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | Full set from gates 1-9 [source-verified] |
-| Registration/availability predicate | Livestock domain; caps per species [source-verified] |
-| Handler | `manageLivestock`, `buyLivestock`, care/health/predation/housing handlers [source-verified] |
-| Engine mutation | `advanceHerdForTick`, `updateLivestock`, `settleMortality`, `advanceHerdGestation`, `advanceHerdDisease`, `advanceDisposalCompounding` [source-verified] |
-| Scheduler/Night caller | `createStandardSystems` -> canonical order; `createFinanceSystem` Night [source-verified] |
-| Persisted state | Bounded: care 20 tasks, procedures 20, movements 256, genetics 400, vaccinations 5, health episodes 64, disposal keys 512, BCS history 14, individuals capped at 2,500 [source-verified] |
-| Observation/alert | Same readouts as gate 6 [source-verified] |
-| Recovery action | Same as gate 7 [source-verified] |
-| Buyer/disposal gate | Same as gate 8 [source-verified] |
-| Ledger/NAV settlement | Same as gate 9 [source-verified] |
-| Evidence class | Source-verified for structure; **runtime-probed: none** |
+| Public tool/action and schema | The normal loop is `buy_livestock` → `manage_livestock`/`husbandry_task` chores → `rotate_pasture` → `schedule_health_programme`/`run_herd_diagnostic` → `get_herd_status` → `sell`/`send_to_processing`/`process_livestock` → `end_phase`/day and `end_season`; `get_run_config` exposes run provenance. |
+| Registration / availability | Same live-herd and cash/skill predicates as earlier gates; repeat seeds are an external run configuration, not a tool argument. |
+| Handler | `createLivestockSystem`, `advanceHerdForTick`, `buildStartingState`, `createRunner`/runner loop, `systemSeed`, and the Night finance close. |
+| Engine mutation | Deterministic draws use seed+stream+year+day+phase coordinates; no wall-clock or nondeterministic source is read in the audited paths. The same persisted state produces the same sale gate/grade/ledger decision. |
+| Scheduler / Night caller | The scheduling loop runs the same phases each day; Night handles gestation, disease, incidents, disposal, and finance. `resetColostrumForYear` is the only explicit year-boundary mutator in the audited nutrition path. |
+| Persisted state | All audit-relevant state is in named serializable facets; `extendedSystems` has bounded settlement/incident keys; `movements` and `individuals` have bounded tables. |
+| Observation / alert | `get_run_config`, get-status tools, and `get_herd_health_status` disclose the state; `buildObservation` is deterministic apart from explicit seed-driven neighbour/pest figures. |
+| Recovery action | A second season can use the same paid actions; there is no auto-heal at year rollover. F-01 requires many days of growth before the herd returns to condition 3, so `economic viability` cannot be assumed from a clean purchase. |
+| Buyer / disposal gate | Seeded sale/processing refusal tests depend on `seed`; the gate is deterministic for a fixed seed/state. |
+| Ledger / NAV settlement | Ledger once keys are deterministic; `disposalCompoundingPreview` is read-only and matches the Night writer in a fixed state. F-02 can create a duplicate future charge if the care ring is exhausted. |
+| Exact source symbols | `src/farmbench/engine/system-seed.ts#systemSeed`; `src/farmbench/engine/livestock.ts#createLivestockSystem`; `src/farmbench/engine/scenario.ts#buildStartingState`; `src/farmbench/engine/clock.ts#initialClock`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts` (bounded facets). |
+| Evidence class | `source-verified` for determinism structure; no runtime probe for seeds 1/2/3, 730-day carry-over, or the `realism_v1` seam. |
 
-## Source-derived repeatability checks
+## Repeatability and economic observations
 
-| Check | Result |
-|---|---|
-| Deterministic draws | All stochastic livestock draws are addressed on named streams (`livestock`, `herd.individual`, `health.treatment`, `breeding.conception`, `husbandry.routine`, `disposal.avian`, `predation`) via `uniform`/`headDraw`; inputs are sorted by id before per-head draws [source-verified] |
-| State growth bounded across years | Yes - every retained collection has a published cap; feed/water/stock are quantities, not unbounded lists [source-verified] |
-| Year rollover | `clock.ts#advancePhase` rolls day 365 to year+1 day 1 with ticks monotonic; no livestock reset [source-verified] |
-| Second calving cycle | A bred beef herd advances `breeding.daysBred` nightly to 283 and calves; a second cycle requires re-breeding, gated on condition/health (and see FB-01: a bought herd is BCS 1 for months) [source-verified] |
-| Harness faults reachable from caller input | Caller errors are classified as `VALIDATION_ERROR` by `tool-codes.ts#classifyToolError`; engine `RangeError`s are thrown only on state invariants that the boundary already checks [source-verified] |
-| Guard paths fail safely | Purchase above cap returns `HOUSING_CAP_EXCEEDED`; below minimum `BATCH_BELOW_MINIMUM`; unknown herd `UNKNOWN_HERD`; sale gate returns a code without removing cash or head; insufficient cash returns `INSUFFICIENT_FUNDS` [source-verified] |
-| Support cost separate from economic viability | The benchmark's provider/token cost is outside the farm economy; the farm economic verdict (gate 8/9, README) is separate from the harness support cost [source-verified] |
-
-## Why the verdict is NOT VERIFIED
-
-- The prompt requires seeds 1/2/3 and a 730-day carry-over run; none was executed and no committed
-  beef run artifact exists in this repository slice that this audit may cite.
-- The prior folder's reports are historical only and cannot prove current repeatability.
-- Source shows no obvious non-termination: head is a non-negative integer that only falls through
-  settlement, and every per-tick collection is capped. But "no harness fault in a real run" is an
-  empirical claim that source reading cannot settle.
+- The first-season technical loop is complete enough to reach sale/processing and a terminal state, but an otherwise healthy 6-head beef purchase gets `conditionScore=1`, `clinicalSick=true`, and a `CLINICAL_SICK` refusal until roughly 385 kg live weight. The source-estimated grow-to-sale period is materially longer than the nominal 365-day plan, so the economic baseline is not viable without F-01's fix.
+- A second season is structurally reachable (state facets persist and year indices roll), but no fixed-seed probe or 730-day replay was run. The 25% residual inconsistency in F-03 and the disposal-care-ring eviction in F-02 are the main durability risks across year boundaries.
+- The support cost is modelled separately from the economic result: care-account debits and payroll/automation paths are on the ledger, while the audit's support assessment is limited to whether the public tools are present, deterministic, and safely gated. Both are reported separately in this audit.
+- Fixed seeds `2` and `3` and the 730-day carry-over were not executed; no positive replay claim is made.
+- Guard paths fail safely: an insufficient-cash care/cleanup/processing call returns `INSUFFICIENT_FUNDS` with the enabling financing tool and mutates nothing; a wrong-species `/` missing head call returns `VALIDATION_ERROR`/`PRECONDITION_FAILED` without a ledger post.

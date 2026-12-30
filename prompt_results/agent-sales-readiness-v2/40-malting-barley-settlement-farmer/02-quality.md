@@ -1,71 +1,31 @@
-# Stage 2 — Quality: does `maltingBarleyQuality` compute the spec from real crop state?
+# Quality
 
-## What the docs say
+## Scope
 
-- `lat.md/crops.md:104-110` (Crop quality and rotation memory): `maltingBarleyQuality`
-  grades specialty lots, reads the 9–12.5% protein band, and rotation history prices
-  pathogen/weed pressure through `refinedRotationQualityFactor`.
-- `lat.md/crop-operations.md:23-25` (Nutrient uptake and settlement):
-  `barleyProteinPctFromNitrogen` links the N program to quality, with top-dress N
-  weighted 1.6 and side-dress 1.2, feeding the malting band.
+Does `maltingBarleyQuality` compute the spec from real crop state, not a displayed label?
 
-## What the code actually does
+## What works
 
-`src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` (lines 1929-1979) accepts
-`proteinPct`, `moisturePct`, `germinationPct`, optional `cumulativeQuality`, `donRiskPct`
-and `fusariumRejected`. It rejects protein outside `MALTING_PROTEIN_BAND_PCT`
-(`{min: 9, max: 12.5}`, line 1903), moisture above 13.5, germination below 95,
-Fusarium/DON ≥ 50, and requires `cumulativeQuality ≥ 0.75`; it returns
-`grade: 'malting' | 'feed'`, a `valueFactor` (0.95-1.08 in spec) and a `reason`.
+- `maltingBarleyQuality` (`src/farmbench/engine/crop-quality.ts:2114`) takes protein, moisture, germination, optional cumulative quality and DON/fusarium risk and returns `accepted`, `grade` and `valueFactor`. It rejects protein outside 9–12.5%, moisture above 13.5%, germination below 95%, DON >= 50, any Fusarium rejection, or cumulative quality < 0.75.
+- The harvest caller `maltingBarleyHarvestSettlement` (`src/farmbench/engine/crop-completion-harvest.ts:373`) derives protein from the recorded N program through `barleyProteinPctFromNitrogen`, moisture from the harvest reading and germination from the persisted seed lot (`resolvedSeedGerminationPct`, `crop-completion.ts:382`). No caller grade or protein is read.
+- The same helper is shared by the zoned path (`src/farmbench/engine/crop-zone-commit.ts:700`), so the two harvest shapes cannot drift.
+- `maltingContractClaimStatus` and `cropQualityRefusal` re-run the helper on persisted state, so a caller grade label cannot clear the gate.
+- Probe `HELPER_QUALITY` confirms: 11% protein / 12% moisture / 96% germination → `{accepted: true, grade: "malting", valueFactor: 1.08}`; 14% protein → feed with reason "protein outside malting band (9-12.5%)"; 15% moisture → feed; 92% germination → feed; DON 50 → feed.
 
-Live-caller chain (all three callers are production code):
+## What is broken or missing
 
-- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (line 992)
-  calls it at harvest with:
-  - protein from `field.proteinInputs` (`barleyProteinPctFromNitrogen`,
-    `src/farmbench/engine/crop-nutrients.ts:129-147`);
-  - moisture from the weather/drydown estimate (`estimateHarvestMoisture`, line 755);
-  - germination from `resolvedSeedGerminationPct(resolvedSeedLotForHarvest(...), clock)`
-    (`src/farmbench/engine/crop-completion.ts:365-399`);
-  - `cumulativeQuality: stand.cumulativeQuality` (the geometric daily quality product,
-    which includes `refinedRotationQualityFactor` from
-    `src/farmbench/engine/agronomy.ts:2038-2046`).
-  The result sets `maltingFactor` (lot value) and `maltingGrade`, which enters
-  `worstGrade([...])` for the lot grade (`crop-completion-harvest.ts:1446-1464`).
-- `src/farmbench/engine/crop-quality.ts#cropQualityRefusal` (line 2387) calls it in the
-  shared sale refusal matrix consumed by
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 526).
-- `src/farmbench/engine/specialty-contracts.ts#maltingContractClaimStatus` (line 481)
-  calls it for contract claims, consumed by
-  `src/farmbench/tools/registry/markets-specialty.ts:1455` and
-  `src/farmbench/tools/registry/logistics.ts:1833`.
+- **The default certified seed cannot pass the germination gate.** `mintOrderedSeedLot` defaults certified dealer seed to `germinationPct: 92` (`src/farmbench/engine/input-market.ts:544`), while `maltingBarleyQuality` requires >= 95 (`crop-quality.ts:2151`). A correctly fertilized, in-band crop still grades feed. Probe `SEED_ORDER` (no caller field) → `seedLotGerminationPct: 92`.
+- **A caller can mint a passing seed lot.** `order_input` accepts `germinationPct`, `vigor` and `purity` from the caller (`src/farmbench/tools/registry/inputs.ts:286-348`), stores them verbatim, and `resolvedSeedGerminationPct` reads them into the harvest. Probe `SEED_ORDER` with `germinationPct: 99` → `seedLotGerminationPct: 99`.
+- **Zoned harvest ignores the nitrogen program.** `applyFertilizerWorkOrder` records `field.proteinInputs` only when `field.cropStand?.cropId === 'barley'` (`src/farmbench/engine/crop-operations.ts:621-622`), which is never true on a zoned field. `crop-zone-commit.ts:692-699` builds `zoneProteinInputs` with `nitrogenRateLbAc: 0` from zone soil N only, so the applied N rate/timing cannot move the harvested protein on the default 2-zone farm.
+- **No recorded N program forces feed even when soil N is in band.** When `proteinInputs` is absent, `maltingBarleyHarvestSettlement` returns `factor: 0.7, grade: "feed", proteinPct: undefined` (`crop-completion-harvest.ts:419-425`). Probe `HARVEST_CHAIN no_program` → feed; `n_0` (soil N 85 lb/ac) → 10.05% malting. `get_malting_n_guidance` advertises a rate band starting at 18 lb/ac and never says an N pass is mandatory.
+- **`valueFactor` does not reach cash.** The in-band value factor (up to 1.08) raises the harvest lot's `valueCents`, but `settledLotPriceCents` caps the payable at `min(lot value, grade-adjusted quote)` (`src/farmbench/engine/market-sale-paths.ts:846-870`). The paid malting price is flat: probe `SETTLE_IN_SPEC` paid 600 c/bu for 11% protein; a 12.4% in-band lot would pay the same.
 
-So this is not a displayed label: the result stamps the lot grade and value at harvest
-and gates settlement afterwards.
+## Evidence
 
-## What works / what is broken / fix
+- Source: `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` (line 2114), `src/farmbench/engine/crop-completion-harvest.ts#maltingBarleyHarvestSettlement` (line 373), `src/farmbench/engine/crop-zone-commit.ts` (lines 689-708), `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (line 621), `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` (line 544).
+- Probe (seed 1): `helpers`, `seedGermination`, `harvestChain` in [probes/malting-probe.ts](probes/malting-probe.ts).
 
-- Works: protein, moisture, DON/Fusarium and cumulative quality are real persisted
-  inputs; the band matches the docs; the same helper decides harvest grade and sale claim.
-- Broken or weak:
-  1. **Germination is not a property of the harvested grain.** It is the planted seed
-     lot's germination (default 92 for certified dealer seed,
-     `src/farmbench/engine/input-market.ts:539-593`), decayed only by seed storage and
-     age. With the default seed order the harvest germination is 92 < 95, so a default
-     malting attempt can never pass; the caller can also declare `germinationPct` on
-     `order_input` (`src/farmbench/tools/registry/inputs.ts:285-349`). In-season frost,
-     sprout, rain or disease never change it.
-  2. **Harvest grade and lot moisture can disagree.** The quality gate uses
-     `harvestMoisturePct`, but the lot stores `settledHarvestMoisturePct` =
-     harvest moisture + excess-N drydown uplift (`crop-completion-harvest.ts:755-776`),
-     so a lot can earn a malting grade at 13.4% and later fail the claim at 13.6%.
-  3. **Only synthetic N builds the protein spec.** `applyFertilizerWorkOrder`
-     (`src/farmbench/engine/crop-operations.ts:613-673`) writes `proteinInputs` only for
-     a nitrogen fertilizer product applied while a barley stand exists. Manure,
-     legume credits, mineralised soil N and pre-plant N never produce a spec, so an
-     organic or pre-plant-only program is forced to `maltingFactor 0.7` / feed
-     (`crop-completion-harvest.ts:1003-1007`).
+## Status
 
-- Fix: derive harvest germination from the harvested stand (or persist a measured lot
-  germination and decay it), use the settled moisture for the quality gate, and credit
-  all nitrogen supply (or state in the terms that only in-season synthetic N counts).
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **partial** — the quality computation is real, but the seed-quality input and the zoned nitrogen input make the in-spec outcome unreachable (and caller-mintable) on the shipped farm.

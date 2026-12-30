@@ -1,0 +1,13 @@
+{
+  "runCap": 512,
+  "cases": {
+    "overlapping": {
+      "directError": "coverage runs must be sorted and non-overlapping",
+      "stateError": "work order WO-T coverage is invalid: coverage runs must be sorted and non-overlapping"
+    },
+    "tooMany": {
+      "directError": "coverage runs exceed the run cap",
+      "stateError": "work order WO-T coverage is invalid: coverage runs exceed the run cap"
+    }
+  }
+}

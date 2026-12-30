@@ -12,8 +12,9 @@ import {
   nearestSensitiveNeighbour,
   recordNeighbourComplaint,
 } from './community.ts';
+import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, payOrAccrue } from './ledger.ts';
-import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
+import { FEC_VALID_DAYS, HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import {
   assessBrooder,
   assessBunkSpace,
@@ -37,7 +38,14 @@ import {
   deadStockConditionSeverity,
   deadStockDeadlineHours,
 } from './waste-system.ts';
-import { waterOpsFor } from './water-operations.ts';
+import {
+  type EffectiveWaterHeatingInput,
+  effectiveWaterHeated,
+  stockWaterHeated,
+  waterOpsFor,
+} from './water-operations.ts';
+
+export { type EffectiveWaterHeatingInput, effectiveWaterHeated };
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -102,6 +110,8 @@ export interface HerdDiscipline {
   readonly yieldMultiplier: number;
   readonly notices: readonly string[];
   readonly coldWetRisk?: ReturnType<typeof assessColdWetNewborn>;
+  /** Which young-stock hazard drove the head loss (for detail attribution). */
+  readonly deathCause?: 'cold_wet' | 'brooder' | 'creep';
 }
 
 /** Default dam weights (kg) when no live weight is tracked. */
@@ -151,6 +161,52 @@ function newbornHeadFor(herd: HerdState, untrackedFallbackHead = 1): number {
   return Math.max(0, Math.min(herd.head, Math.floor(cohort)));
 }
 
+/** Window (days) a tracked newborn cohort stays a suckling juvenile. */
+export const NEWBORN_COHORT_WINDOW_DAYS = 21;
+/** Recurring creep-lamp energy/labour cost per farrowing herd-night (cents). */
+export const CREEP_WARMTH_CENTS_PER_DAY = 150;
+
+/**
+ * Days since the herd's most recent birth or chick placement, derived from the
+ * persisted birth stamps and poultry batch placement dates. Undefined when the
+ * herd has never recorded a young cohort. One authority for the cold-wet (7d),
+ * brooder (21d) and creep (21d) windows.
+ */
+export function newbornAgeDaysFor(
+  herd: Pick<
+    HerdState,
+    'colostrum' | 'lastFarrowingYearIndex' | 'lastFarrowingDay' | 'poultryCycle'
+  >,
+  clockOrdinal: number,
+): number | undefined {
+  const stamps: number[] = [];
+  if (
+    herd.colostrum?.lastBirthYearIndex !== undefined &&
+    herd.colostrum?.lastBirthDay !== undefined
+  ) {
+    stamps.push(
+      herd.colostrum.lastBirthYearIndex * 365 + herd.colostrum.lastBirthDay,
+    );
+  }
+  if (
+    herd.lastFarrowingYearIndex !== undefined &&
+    herd.lastFarrowingDay !== undefined
+  ) {
+    stamps.push(herd.lastFarrowingYearIndex * 365 + herd.lastFarrowingDay);
+  }
+  for (const batch of herd.poultryCycle?.batches ?? []) {
+    if (
+      batch.placementYearIndex !== undefined &&
+      batch.placementDay !== undefined &&
+      batch.birdCount > 0
+    ) {
+      stamps.push(batch.placementYearIndex * 365 + batch.placementDay);
+    }
+  }
+  if (stamps.length === 0) return undefined;
+  return Math.max(0, clockOrdinal - Math.max(...stamps));
+}
+
 /** Writes a fresh footbath stamp; paired with the footbath husbandry action. */
 export function recordFootbath(herd: HerdState, clock: SimClock): HerdState {
   const programme: ProgrammeWithFootbath = {
@@ -178,8 +234,18 @@ export function herdDiscipline(
     readonly clockOrdinal: number;
     readonly calved?: boolean;
     readonly calvedSwine?: boolean;
+    /**
+     * Age of the youngest birth/placement cohort in days, from the persisted
+     * birth or batch-placement stamp. Drives the 7-day cold-wet window and the
+     * 21-day brooder/creep windows; falls back to `herd.daysSinceBirth`.
+     */
+    readonly newbornAgeDays?: number;
+    /** Newborn head added by the calving this tick (creep/cold-wet fallback). */
+    readonly birthGain?: number;
     /** Persisted climate when available; absent in unit tests (year regime). */
     readonly climate?: FarmState['climate'];
+    /** Resolved trough heating for the tick (herd/paddock/water-ops authority). */
+    readonly waterHeated?: boolean;
   },
 ): HerdDiscipline {
   const quiet: HerdDiscipline = {
@@ -191,10 +257,18 @@ export function herdDiscipline(
     yieldMultiplier: 1,
     notices: [],
   };
+  // Age of the youngest cohort (birth/placement stamp when provided, else the
+  // legacy herd age field). Cold-wet gates at 7 days, brooder/creep at 21.
+  const youngAgeDays = input.newbornAgeDays ?? herd.daysSinceBirth;
   const newborn =
-    input.calved === true ||
-    (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 7);
+    input.calved === true || (youngAgeDays !== undefined && youngAgeDays <= 7);
   const calvedSwine = input.calvedSwine === true && herd.speciesId === 'swine';
+  // Concrete litter on the calving tick: prefer the newborn cohort for risk
+  // head-counts instead of falling back to the whole herd.
+  const birthFallback =
+    input.birthGain !== undefined && input.birthGain > 0
+      ? input.birthGain
+      : undefined;
   // Weather is required input: unit tests without a seed fail loudly instead
   // of silently running under mild defaults.
   const resolved = weatherForRunDay({
@@ -274,6 +348,7 @@ export function herdDiscipline(
   let healthPenalty = 0;
   let mortalityRate = 0;
   let headLost = 0;
+  let deathCause: HerdDiscipline['deathCause'] | undefined;
   let gainMultiplier = heatFactor;
   let yieldMultiplier = heatFactor;
 
@@ -444,34 +519,35 @@ export function herdDiscipline(
   // Thermal micro-environments.
   if (
     herd.brooderTempC !== undefined &&
-    herd.daysSinceBirth !== undefined &&
-    herd.daysSinceBirth <= 21 &&
+    youngAgeDays !== undefined &&
+    youngAgeDays <= 21 &&
     (herd.speciesId === 'broiler' || herd.speciesId === 'layer')
   ) {
-    const brooder = assessBrooder(herd.brooderTempC, herd.daysSinceBirth);
+    const brooder = assessBrooder(herd.brooderTempC, youngAgeDays);
     if (brooder.code !== 'BROODER_OK') {
       healthPenalty += brooder.healthPenalty;
       // Only the tracked young cohort is exposed; an untracked flock gets a
       // zero cohort rather than losing 2% of every bird in the herd.
-      const brooderHead = newbornHeadFor(herd, 0);
+      const brooderHead = newbornHeadFor(herd, birthFallback ?? 0);
       headLost += Math.min(
         brooderHead,
         Math.ceil(brooderHead * brooder.mortalityRate),
       );
       notices.push(brooder.note);
+      deathCause ??= 'brooder';
     }
   }
   const creepDue =
     herd.speciesId === 'swine' &&
-    (calvedSwine ||
-      (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 21));
+    (calvedSwine || (youngAgeDays !== undefined && youngAgeDays <= 21));
   if (creepDue) {
-    const pigletHead = newbornHeadFor(herd, herd.head);
+    const pigletHead = newbornHeadFor(herd, birthFallback ?? herd.head);
     const creep = assessCreepZone(herd.creepZoneWarmed === true, pigletHead);
     if (creep.code === 'CREEP_CHILLED') {
       headLost += Math.min(pigletHead, creep.pigletLossHead);
       healthPenalty += 1;
       notices.push(creep.note);
+      deathCause ??= 'creep';
     }
   }
 
@@ -499,7 +575,7 @@ export function herdDiscipline(
   // winterisation event state) already cuts intake in the tick; here intake
   // loss is logged as the leading indicator before health moves.
   if (herd.waterQuality !== undefined) {
-    const heated = effectiveWaterHeated({ herd });
+    const heated = input.waterHeated ?? effectiveWaterHeated({ herd });
     const frozenShare = waterFreezeFraction(weather.tMinC, heated);
     if (frozenShare > 0) {
       notices.push(
@@ -567,6 +643,7 @@ export function herdDiscipline(
       beddingDry,
       tMinC: weather.tMinC,
       precipMm: weather.precipMm,
+      windMs: resolved.windMs,
       newborn,
     });
     coldWetRisk = coldWet;
@@ -575,11 +652,12 @@ export function herdDiscipline(
       gainMultiplier *= coldWet.outputMultiplier;
       yieldMultiplier *= coldWet.outputMultiplier;
       if (newborn && coldWet.newbornLossShare > 0) {
-        const cohort = newbornHeadFor(herd);
+        const cohort = newbornHeadFor(herd, birthFallback ?? 1);
         headLost += Math.min(
           cohort,
           Math.max(1, Math.ceil(cohort * coldWet.newbornLossShare)),
         );
+        deathCause ??= 'cold_wet';
       }
       notices.push(coldWet.note);
     }
@@ -608,8 +686,9 @@ export function herdDiscipline(
     mortalityRate,
     gainMultiplier: Math.round(gainMultiplier * 1000) / 1000,
     yieldMultiplier: Math.round(yieldMultiplier * 1000) / 1000,
-    notices: notices.slice(0, 3),
+    notices: notices.slice(0, 8),
     ...(coldWetRisk === undefined ? {} : { coldWetRisk }),
+    ...(deathCause === undefined ? {} : { deathCause }),
   };
 }
 
@@ -702,34 +781,6 @@ export const WINTER_BEDDING_SHORTFALL_HEALTH = 0.4;
 /** Winter bedding-shortfall output debit for ruminants. */
 export const WINTER_BEDDING_SHORTFALL_OUTPUT = 0.9;
 
-/** Inputs to the single effective-heating decision for stock water. */
-export interface EffectiveWaterHeatingInput {
-  readonly herd: Pick<HerdState, 'id' | 'waterQuality'>;
-  readonly housing?: {
-    readonly paddocks?: readonly { readonly waterHeated?: boolean }[];
-  } | null;
-  readonly waterOps?: {
-    readonly heatedTroughs?: readonly string[];
-  } | null;
-}
-
-/**
- * One heating authority shared by grazing and the live tick: a trough is
- * protected when the herd heater, a housing paddock heater or the water-ops
- * heated-trough list marks it warm.
- */
-export function effectiveWaterHeated(
-  input: EffectiveWaterHeatingInput,
-): boolean {
-  return (
-    input.herd.waterQuality?.heated === true ||
-    (input.housing?.paddocks ?? []).some(
-      (paddock) => paddock.waterHeated === true,
-    ) ||
-    (input.waterOps?.heatedTroughs ?? []).includes(input.herd.id)
-  );
-}
-
 export interface WelfareSpeciesBand {
   readonly beddingSensitive: boolean;
   readonly flyStrike: number;
@@ -808,8 +859,7 @@ export function winterBeddingShortfall(input: {
   if (
     !beddingSensitiveSpecies(input.speciesId) ||
     input.tMinC >= 0 ||
-    input.beddingAgeDays === null ||
-    input.beddingAgeDays <= BEDDING_DRY_DAYS
+    (input.beddingAgeDays !== null && input.beddingAgeDays <= BEDDING_DRY_DAYS)
   ) {
     return { active: false, note: null };
   }
@@ -820,7 +870,7 @@ export function winterBeddingShortfall(input: {
 }
 
 /** FEC validity window (days): blind drenching past this is resistance farming. */
-export const FEC_VALID_DAYS = 60;
+export { FEC_VALID_DAYS };
 
 /** Fly-control window length (days) per treatment. */
 export const FLY_WINDOW_DAYS = 90;
@@ -1930,22 +1980,48 @@ export function stockWaterOutage(
   state: FarmState,
   herd: Pick<
     HerdState,
-    'id' | 'waterReserveL' | 'waterQuality' | 'stockWaterClearDay'
+    'id' | 'waterReserveL' | 'waterQuality' | 'stockWaterClearDay' | 'paddockId'
   >,
   day: number,
 ): boolean {
+  // An empty reserve is not an outage: the source is what failed. A working
+  // source must always allow a refill from zero.
+  const structure = state.structures.find((item) => item.id === 'water_system');
+  const condition = structure?.condition ?? 100;
+  const serviceFactor = Math.min(
+    infrastructureKindFactor(state, 'pump'),
+    infrastructureKindFactor(state, 'well'),
+  );
+  if ((structure !== undefined && condition <= 0) || serviceFactor <= 0) {
+    return true;
+  }
   const checks = waterOpsFor(state).troughChecks.filter(
     (entry) => entry.herdId === herd.id && entry.day <= day,
   );
   const latest = checks[checks.length - 1];
-  if (
-    latest !== undefined &&
-    !latest.clear &&
-    herd.stockWaterClearDay !== day
-  ) {
-    return true;
+  const clearedToday =
+    herd.stockWaterClearDay === day ||
+    (latest?.clear === true && latest.day === day);
+  const heated = stockWaterHeated(state, herd, day);
+  return latest !== undefined && !latest.clear && !clearedToday && !heated;
+}
+
+export function stockWaterOutageRemedy(state: FarmState): string {
+  const structure = state.structures.find((item) => item.id === 'water_system');
+  if (structure !== undefined && structure.condition <= 0) {
+    return 'repair_structure';
   }
-  return herd.waterQuality !== undefined && (herd.waterReserveL ?? 0) <= 0;
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  if (
+    assets.some(
+      (asset) =>
+        (asset.kind === 'pump' || asset.kind === 'well') &&
+        asset.failed === true,
+    )
+  ) {
+    return 'repair_infrastructure_asset';
+  }
+  return 'manage_water_ops';
 }
 
 /** Cap for per-herd ammonia (ppm); simple bounded barn-atmosphere readout. */

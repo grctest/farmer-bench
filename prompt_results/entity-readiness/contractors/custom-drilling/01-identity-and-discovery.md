@@ -1,67 +1,54 @@
-# Stage 1 — Identity, service ID and how the agent discovers it
+# Stage 1 — Identity, service ID and discovery
 
-Run basis: see [README.md](README.md) (seed `scenario-custom-hire-operator`, ruleset `realism_v1`,
-canonical opening, 365-day horizon). **Not runtime-probed.**
+## Verdict
 
-## Verdict: Partial
+**Fully functional** (source-verified), with Low drift F-11.
 
-The service identity and every named constant are correct in source, and the two contractor tools are
-registered exactly once. Discovery is incomplete: `get_shared_market` cannot be asked for `drill`
-(its enum/handler allowlist omits the service even though the tool defaults to drill), and the
-`hire_contractor` provider schema does not admit every argument its description and handler support.
+## Scope
+
+Verify `drill` is a distinct published service with the documented constants
+and display name, is exposed once with a complete schema, is discoverable via
+the market tools, and is hidden when external labour is disallowed.
+
+## End-to-end trace
+
+| Layer | Source | Detail | Evidence |
+|---|---|---|---|
+| Service id | `src/farmbench/engine/contractor-capacity.ts#ContractorService` (line 19), `#CONTRACTOR_SERVICE_IDS` (line 31) | Union and published id list include exactly one `drill` | source-verified |
+| Display name | `contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS` (line 55) | `drill: 'Custom drilling'` | source-verified |
+| Base rate | `contractor-capacity.ts#BASE_RATE_CENTS` (line 109) | `drill: 2800` (plant is `3200`) | source-verified |
+| Peak week | `contractor-capacity.ts#PEAK_WEEK` (line 123) | `drill: 6` | source-verified |
+| Spread | `contractor-capacity.ts#SEASON_SPREAD_WEEKS` (line 127) | `3` | source-verified |
+| Pool base | `contractor-capacity.ts#BASE_POOL_CREW_DAYS` (line 139) | `drill: 20` (plant is `30`) | source-verified |
+| Enabling tool | `contractor-capacity.ts#CONTRACTOR_SERVICE_ENABLING_TOOL` (line 89) | `drill: 'plant_field'` | source-verified |
+| Operation mapping | `hire-contractor.ts` `opMap` (~line 902) | `drill: 'plant'` (shared with `plant`) | source-verified |
+| Tool registration | `machinery.ts#machineryToolEntries` → `hireContractorToolEntry` (order 72), `getContractorMarketToolEntry` (order 71.9), `cancel_contractor_booking` (order 72.5) | Single occurrence for each tool name; `TOOL_REGISTRY` throws on duplicate names | source-verified |
+| Schema | `registry.ts#exportToolSchemas` + `input-schema-fallbacks.ts#fallbackArgKeysFor` | Generated closed schema for `hire_contractor`; required alternatives `(service|operation)` and `(fieldId|field_id)`; includes `startDay`, `endDay`, `bookOnly`, `acres`, `boundaryId`, `grade`, `cancellationPct`, `cropId`, `seedUnits`, `seedUnit`, `seedLotId`, `rateCentsPerAcre`, `rate`, spray/haul extras | source-verified |
+| Availability (phase) | `hire_contractor` phase `M/A/E`; `get_contractor_market` phase `*`; `cancel_contractor_booking` phase `M/A/E` | Dispatcher `isToolAvailableInPhase` → `PHASE_NOT_ALLOWED` | source-verified |
+| Availability (external labour) | `hire-contractor.ts` `available: externalLaborAllowed` + `registry.ts#availableToolsForState` (line ~1109) + `tool-codes.ts#EXTERNAL_LABOR_GATED_TOOLS` + dispatcher gate | `hire_contractor` hidden from provider list and rejected `EXTERNAL_LABOR_DISABLED` when `allowExternalLabor === false` | source-verified |
+| 8-week quote surface | `machinery.ts#contractorMarketView` (line 446), `get_machinery_status` (line 644), `get_contractor_market` (line 2080) | Both publish rows for all 9 `CONTRACTOR_SERVICES` with 8 weeks each (`weeks`, `poolCrewDays`, `bookedCrewDays`, `seededBookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents`) | source-verified |
+| Shared market source | `foundation.ts#sharedMarketReport` (line ~965) | `contractorSource` is `npc_arena` when competitors exist else `seeded_regional_market`; `drill` is in `PUBLISHED_CONTRACTOR_SERVICES` (`advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES`) | source-verified |
+| Distinct from `plant` | `BASE_RATE_CENTS`/`BASE_POOL_CREW_DAYS`/labels | `drill` 2800/20 vs `plant` 3200/30; separate service ids and pools; not an alias | source-verified |
 
 ## Evidence matrix
 
-| Check | Source evidence | Class | Result |
-| --- | --- | --- | --- |
-| Service id is exactly `drill` | `src/farmbench/engine/contractor-capacity.ts#ContractorService` (union member), `#CONTRACTOR_SERVICE_IDS` | source-verified | Pass |
-| Display name "Custom drilling" | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS`; duplicated in `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICE_LABELS` | source-verified | Pass (duplicated) |
-| `BASE_RATE_CENTS.drill = 2800` | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS`; read through `#contractorBaseRateCents` | source-verified | Pass |
-| `PEAK_WEEK.drill = 6` | `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK`; consumed only by `#contractorBookedShare` | source-verified | Pass |
-| `SEASON_SPREAD_WEEKS = 3` | `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS` | source-verified | Pass |
-| `BASE_POOL_CREW_DAYS.drill = 20` | `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS`; consumed by `#contractorPoolCrewDays` | source-verified | Pass |
-| Operation is `plant` | `src/farmbench/tools/registry/machinery/hire-contractor.ts` `opMap.drill = 'plant'`; `CONTRACTOR_SERVICE_ENABLING_TOOL.drill = 'plant_field'` | source-verified | Pass |
-| `hire_contractor` registered once, machinery domain, phase M/A/E | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` (order 72); one grep hit | source-verified | Pass |
-| `get_contractor_market` registered once, phase `*` | `src/farmbench/tools/registry/machinery.ts#getContractorMarketToolEntry` (order 71.9) | source-verified | Pass |
-| Complete provider schema for `hire_contractor` | `src/farmbench/tools/registry.ts#fallbackInputSchema` + `#withRequiredArgs`; `src/farmbench/tools/input-schema-fallbacks.ts` has no `bookOnly`, `boundaryId`, `grade` or `rateCentsPerAcre` | source-verified | **Fail (partial surface)** — see CD-16 |
-| `get_machinery_status` publishes 8 weeks of quotes | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` calls `contractorMarketView(state, seed, 8)` | source-verified | Pass |
-| `get_contractor_market` publishes 8 weeks | same `contractorMarketView(state, seed, 8)` in the 71.9 entry | source-verified | Pass |
-| `get_shared_market` exposes drill capacity | `src/farmbench/tools/registry/foundation.ts#get_shared_market` validates `service` against `src/farmbench/tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES`, which omits `drill` and `baling`; the description says "per-service capacity (tiling included)" and "default drill" | source-verified | **Fail** — see CD-07 |
-| `contractorSource` is `npc_arena` or `seeded_regional_market` | `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary`; surfaced by `sharedMarketReport` and `get_competitors` | source-verified | Pass |
-| `hire_contractor` hidden when external labour is disallowed | `hireContractorToolEntry.tool.available = externalLaborAllowed`; `src/farmbench/tools/registry.ts#availableToolsForState` line "hire_contractor && !externalLaborAllowed"; dispatcher `EXTERNAL_LABOR_GATED_TOOLS` | source-verified | Pass |
-| `drill` is not an alias of `plant` | distinct ids, distinct `BASE_RATE_CENTS` (2800 vs 3200), distinct `BASE_POOL_CREW_DAYS` (20 vs 30); they share the `plant` operation and `plant_field` by design | source-verified | Pass |
-
-## Full trace
-
-1. **Public tool/action.** `hire_contractor` (`machinery`/`hire_contractor`, phase `M/A/E`, order 72),
-   `get_contractor_market` (`machinery`, phase `*`, order 71.9), `get_machinery_status`
-   (`machinery`, phase `*`, order 43), `get_shared_market` (`competitors`, phase `*`, order 136).
-2. **Registration.** Entries are spread into `src/farmbench/tools/registry.ts#TOOL_REGISTRY` and
-   sorted by fractional order; a duplicate name would throw at module load, and each name appears
-   exactly once.
-3. **Availability predicate.** `availableToolsForState` applies phase first, then
-   `tool.available(state)` (`externalLaborAllowed` for `hire_contractor`), then the explicit
-   `hire_contractor` check and livestock-only gating. `get_machinery_status`,
-   `get_contractor_market` and `get_shared_market` have no availability predicate.
-4. **Dispatcher.** `invokeToolCore` repeats the external-labour gate through
-   `EXTERNAL_LABOR_GATED_TOOLS`, then validates args with `validateToolArgs`.
-5. **Handler.** `hireContractorToolEntry.invoke` resolves `service`/`operation`, validates it against
-   its local nine-service array, and dispatches to the booking or immediate branch.
-6. **Engine mutation.** Service constants come from `contractor-capacity.ts`; capacity and rate from
-   `contractorPoolCrewDays`, `contractorBookedShare`, `contractorRemainingCapacityPct` and
-   `contractorRate`.
-7. **Scheduler/Night.** Bookings persist on `state.scheduled` and settle in
-   `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` from the labour Night pass.
-8. **Persisted state.** `ScheduledItemState` with `kind: 'contractor_booking'`, `productId: 'drill'`,
-   `supplierId: fieldId`, `quantity: crewDays`, `amountCents: lockedCostCents`,
-   `contractorSpec {service, fieldId, weekIndex, crewDays, acres, startDay, endDay, ratePerAcreCents}`.
-9. **Observation.** `src/farmbench/engine/observe-views.ts` builds `contractor.bookings` and
-   `contractor.quotes.drill`; `get_machinery_status` and `get_contractor_market` publish the market.
-10. **Ledger/NAV.** No cash moves at booking; the locked cost is charged at Night (or 25% on
-    forfeiture). NAV marks the pending booking as a liability (see CD-01, Stage 9).
+| Claim | Evidence class | Source |
+|---|---|---|
+| `drill` id/constants/label are the live values | source-verified | `contractor-capacity.ts` lines 19–140 |
+| `drill` registered once with complete schema | source-verified | `machinery.ts`, `hire-contractor.ts`, `registry.ts`, `input-schema-fallbacks.ts` |
+| `get_machinery_status` publishes 8 drill weeks | source-verified | `machinery.ts` `contractorMarketView` + `status` data |
+| `get_shared_market` publishes `contractorSource` | source-verified | `foundation.ts#sharedMarketReport` |
+| `hire_contractor` hidden when external labour off | source-verified | `registry.ts#availableToolsForState` + dispatcher |
+| `CONTRACTOR_SERVICES` is exported | not exported | F-11 |
 
 ## Findings
 
-- CD-07 (Medium): `get_shared_market` rejects an explicit `drill` service.
-- CD-16 (Medium): provider schema omits described arguments.
-- CD-17 (Low): duplicated service list and label tables.
+- **F-11 (Low):** `CONTRACTOR_SERVICES` is module-local and holds ids only;
+  labels live in `CONTRACTOR_SERVICE_LABELS`.
+- **F-09 (Low):** next-year quotes use the current year's seeded pool.
+
+## Notes
+
+- `drill` is distinct from `plant` by identity/rate/pool, but shares the
+  `plant` work-order operation and `plant_field` enabling tool (F-13).
+

@@ -1,40 +1,43 @@
-# Stage 1: Identity, catalog and acquisition
+# 01 — Identity, catalog and acquisition
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (catalog row is **committed-artifact**); no runtime probe.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | one `planter_16row` row, one `buy_machine`/`lease_machine` entry, one registry name index that throws on duplicates |
-| Reachable | PASS | T2 gate `machineTierAllowedFor`; cash/owner-hours/lead-honesty checks all state-derived |
-| Executed | PASS | handler → `buyMachine` → `applyEffects` ledger → machine mint; once-key replay guard |
-| Effective | PASS | cash debited once, machine record created with condition/hours/basis, activation after lead |
-| Observable and recoverable | PASS | `get_machinery_status` publishes lead/delivery/price; specific `TIER_NOT_QUALIFIED`, `USED_UNAVAILABLE`, `LEAD_TIME_EXCEEDS_HORIZON` codes |
-| Settled and durable | PASS | ledger `equipment`/`cash` pair, NAV from `resaleValueCents`, invariants at post-invoke |
-| Repeatable and economical | NOT VERIFIED | no seed executed; used-basis economics finding below |
+| Gate | Tool / symbol | Evidence | Class |
+|---|---|---|---|
+| Catalog identity | `src/farmbench/catalog/data/equipment.json` row `planter_16row` | `name: "Planter (16-row)"`, `kind: planter`, `tier: T2`, `mount: tractor`, `required_power_hp: 150`, `working_width_m: 12.2`, `acres_per_hour: 9`, `implement_weight_kg: 4500`, `capabilities: ["plant"]`, `crop_scope: []`, `lead_time_days: 21` | source-verified |
+| Prices | same row | new `6,500,000`, used `3,412,500`, lease `146,250`/mo | source-verified |
+| Loader | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | resolves the single row; enforces unique ids + orphan/coverage; no second `planter_16row` entry anywhere in `src/` | source-verified |
+| Operations | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | `plant` is a published operation; the row's capability list is `["plant"]` | source-verified |
+| Purchase handler | `src/farmbench/engine/equipment-acquisition.ts#buyMachine` + `src/farmbench/tools/registry/machinery.ts` `buy_machine` | validates equipment id, tier, options, lead, cash; appends machine; posts one `equipment`/`cash` ledger pair | source-verified |
+| Used arrival | `src/farmbench/tools/registry/machinery.ts` (`USED_MACHINE_CONDITION`, `USED_MACHINE_ENGINE_HOURS`) | `condition: 58`, `engineHours: 2000`, `lastServiceEngineHours: 2000`, used delivers same tick (`leadTimeDays: 0`) | source-verified |
+| Lead time | `equipmentLeadTimeDays` + `machineDelivered` | 21-day lead for new; refused with `LEAD_TIME_EXCEEDS_HORIZON` if arrival falls past day 365; activation waits on `machineDelivered` | source-verified |
+| T2 gate | `machineTierAllowedFor` | `TIER_NOT_QUALIFIED` unless the agent is qualified; `enablingTool: manage_workforce`, `action: certify`, `certification: equipment_training` | source-verified |
+| Lease | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` + `lease_machine` | `MACHINE_LEASE_MONTHS = 12`; month 1 debited, 11 scheduled `lease_payment`; `leased: true`, `resaleValueCents: 0`; `sell_machine` refuses with `LEASED_MACHINE`; `repossessExpiredLeases` removes it at expiry | source-verified |
+| Idempotency | `equipmentOrderKey` + `programsState.applications` replay marker | repeated identical same-day order returns `idempotentReplay: true` with no second debit | source-verified |
+| Observation | `get_machinery_status` | publishes equipmentCatalog row incl. working width/speed/ac-h, delivery state, queue position | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `buy_machine` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, order 44, domain `machinery`, phase `M/A/E`, action `buy`) reads `equipmentId`, optional `used`, `factoryOptions`/options aliases, `machineId` (ignored), `recommendationId` (alias admitted by `input-schema-fallbacks.ts#fallbackArgKeysFor`, line 1371), `financed`. `lease_machine` (order 68) reads `equipmentId`, `months`, options. `get_machinery_status` (order 43) is the read.
-- **Registration / availability.** `TOOL_REGISTRY` assembles `machineryToolEntries`; `TOOL_BY_NAME` throws on duplicate names at construction; `providerVisibleTools`/`availableToolsForState` phase-filter to `M/A/E`. No placeholder/shadow registration for these verbs.
-- **Handler.** `buy_machine` resolves the catalog row from `context.catalog.equipment.machines`, checks `machineTierAllowedFor(state, 'T2')` → `TIER_NOT_QUALIFIED` with enabling tool `manage_workforce certify equipment_training` (lines 853–865). `machineTierAllowedFor` admits T2 only via persisted `operatorQualifiedTiers` (no writer in `src/`) or an employed worker holding `equipment_training` (`equipment-acquisition.ts`, lines 33–45) — a real, seeded exam path (`workforce.ts#attemptCertification`).
-- **Mutation.** `used = true` → price 3,412,500¢, condition `USED_MACHINE_CONDITION = 58`, 2,000 engine hours, `leadTimeDays = 0`; new → 6,500,000¢, condition 100, `equipmentLeadTimeDays = 21` (catalog `lead_time_days`). `fullConditionBasisCents` = new list price for used, `costCents` for new (lines 1162–1195). Cash/equipment ledger pair posts once (lines 1250–1267) and `buyMachine` appends the machine with `cashAlreadyPosted: true` (`equipment-acquisition.ts#buyMachine`, lines 48–75). Owner hours 0.25 charged (line 1046, 1271–1279). Idempotency: `equipment_order:` marker + `nextMachineId` prevent double-mint (lines 902–957). `LEAD_TIME_EXCEEDS_HORIZON` refuses an order that cannot deliver inside 365 days (lines 970–985); leased machines get `leased: true`, expiry stamps and `resaleValueCents: 0` (lines 1858–1871).
-- **Scheduler / Night.** Delivered flag uses `machineDelivered(machine, clock)` from `availableYearIndex/Day`; `repossessExpiredLeases` removes leased units at expiry (`machinery-system.ts`, lines 1618–1656), so a lease never becomes a free permanent asset — it is barred from auction (`machinery-auction.ts`, line 50).
-- **Persisted state and invariants.** Machine fields: `fullConditionValueCents`, `purchaseCostCents`, `condition`, `engineHours`, `lastServiceEngineHours`, `leadTimeDays`, `availableYearIndex/Day`, `calibrationDays` (buy path only — see stage 4). `assertStateInvariants` runs post-invoke (`runner/dispatcher.ts`) and at `runTick` (`tick.ts:117`).
-- **Observation / alert.** `get_machinery_status` publishes `workingWidthM = 12.2`, `workingSpeedKph = null`, `acresPerHour = 9`, dealer prices, lead times (lines 643–687); rejection codes carry enabling tools.
-- **Ledger / NAV.** Ledger `equipment` debit / `cash` credit of `costCents`; NAV counts `machine.resaleValueCents` (`scoring.ts#computeNav`, lines 780–784).
-- **Exact symbols / evidence.** `catalog/equipment.ts#parseEquipmentCatalog` (unique id, operation coverage, tractor power), `data/equipment.json` row (price/lead/power/width/rate — committed-artifact), `machinery.ts#equipmentLeadTimeDays`/`#USED_MACHINE_CONDITION`, `equipment-acquisition.ts#buyMachine`/`#machineTierAllowedFor`. **Source-verified.**
+`buy_machine` → `equipmentOrderKey` replay check → duplicate/id guards →
+`LEAD_TIME_EXCEEDS_HORIZON` horizon guard → `EQUIPMENT_ACQUISITION_OWNER_HOURS`
+(0.25 h) → `applyEffects` posts `equipment` debit / `cash` credit →
+`state.machinery.machines` gains the machine. New machines are stamped
+`calibrationDays` at purchase (`tools/registry/machinery.ts:1290` via
+`deliveredCalibrationDays`), so a **purchased** planter is not calibration-overdue
+on day 0. A **leased** planter is not stamped (F-P16-02).
 
-## Entity-specific checks
+## Findings tied to this stage
 
-- Catalog ID resolves **once**: duplicate-ID throw in `parseEquipmentCatalog` (lines 197–204); `EQUIPMENT_OPERATIONS` contains `plant` (line 11) and the row's `capabilities: ["plant"]`.
-- Prices 6,500,000 / 3,412,500 / 146,250 and 21-day lead read directly from the committed row (lines 128–137).
-- T2 gate is live and non-bypassable by caller args; certification path is reachable via a hired, employed worker.
-- Caveat (finding `PL16-USED-BASIS`, Medium): the used unit's minted NAV is ~1,413,750¢ against 3,412,500¢ paid (stage 10). Does not block acquisition wiring.
+- **F-P16-02** (Medium) — `lease_machine` builds the machine without
+  `calibrationDays`; `calibrationOverdue` treats a missing stamp as overdue.
+- **F-P16-08** (Medium) — for a used planter `fullConditionValueCents` is the new
+  list price (`equipment.purchase_price_cents`), so `resaleValueCents` after the
+  shared appraisal/haircut is ~1.7 M c versus a 3.41 M c purchase price.
 
-## Findings
+## Verdict rationale
 
-- `PL16-USED-BASIS` **Medium** — see [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+Every prompt-specified catalog value, lead, T2 gate, cash-once debit and
+lease-return path is present and live in current source. The two caveats are
+recorded findings; neither breaks the acquisition loop itself.

@@ -1,32 +1,38 @@
-# Stage 7 — Repair and parts
+# 7. Repair and parts.
 
-**Verdict: Partially functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+`repair_structure` must restore condition and clear `stormDamagePct` only when condition reaches full. Verify `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the barn and shed with matching provider-visible schemas, that partial repairs reduce damage proportionally rather than granting a free full reset, and that parts and labour post to the ledger once.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| `repair_structure` provider-visible with matching schema | `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` (742–744), entry at 499–505; included via `machineryToolEntries` 1608 | source-verified | pass |
-| Repair restores condition and clears `stormDamagePct` only at full condition | `machinery-repair.ts` 574–618: proportional reduction for partial repair, zero at `repairedCondition >= 100` | source-verified | pass |
-| Partial repairs reduce damage proportionally | `stormDamagePct = round(stormDamagePct * (100 - repairedCondition) / lossBefore)` (602–610) | source-verified | pass |
-| Parts and labour post to the ledger once | `applyEffects` `post` entry (`repairs` debit / `cash` credit) at 619–636 | source-verified | pass |
-| Storm-broken barn can reach repair | `PRECONDITION_FAILED` requires `constructReady` + completed construct order + delivered, non-grounded, construct-capable machine (`machinery-repair.ts` 522–560) | source-verified | partial → BS-REPAIR-LOADER-GATE |
-| Second claim in same tick cannot mint condition or clear damage twice | Condition capped at 100; cost proportional; no once-key stamp but repeated calls only pay to reach full | source-verified | pass (bounded) |
-| Opening fleet can satisfy the loader precondition | `catalog/data/equipment.json#starting_fleet` (1001–1062) has no construct-capable machine; catalog construct rows exist at 429/458/487/516/935/962/990 | source-verified | fail → BS-REPAIR-LOADER-GATE |
+| `repair_structure` is registered once | `repairToolEntries` entry at `machinery-repair.ts:502`, spread into `machineryToolEntries` (`registry/machinery.ts:1729`) | source-verified | Passes |
+| `repairStructureToolEntries` is the prompt's cited anchor | `machinery-repair.ts:742`, a filtered slice | source-verified | **Helper is not the registration path**: zero production callers, only tests (`tests/unit/entity-readiness/equipment-greenhouse.test.ts`). No defect in behaviour; the anchor is a test seam |
+| Provider-visible schema admits the handler's args | Generated fallback schema (`tools/registry.ts:fallbackInputSchema`) + `handlerArgSurfaceFor('repair_structure')` from `input-schema-fallbacks.json` → `structure_id`, `conditionGain`, `action`; `validateToolArgs` accepted both `structureId` and `structure_id` | source-verified + in-process source evaluation | Passes |
+| Caller cannot exceed 25 points per call | `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25` (`machinery-repair.ts:48`), `boundedGain = min(conditionGain, 25)` | source-verified | Passes |
+| Cost is resale-proportional from a stable basis | `basis = assetFullConditionValueCents(structure)`; `costCents = round(basis * gainApplied / 100)`; ledger `repairs` debit / `cash` credit | source-verified + in-process source evaluation | Passes; 25 pts on the opening barn cost 892 857c |
+| Partial repair reduces storm damage proportionally | `stormDamagePct = round(old * (100 - repairedCondition) / (100 - conditionBefore))`; full condition → 0 | source-verified + in-process source evaluation | Passes; 40 → 26 after 30 → 55 (BMS-12 asserts 29 after a +20 repair) |
+| Storm damage cleared only at full condition | `repairedCondition >= 100 ? 0 : proportional` | source-verified | Passes |
+| Second claim in the same tick cannot mint | `repair_structure` sets `constructReady: false`; the next call returns `PRECONDITION_FAILED` | source-verified + in-process source evaluation | Passes |
+| Precondition: completed construct work order + loader | `repair_structure` requires `status === 'complete'`, `operation === 'construct'`, `effectData.kind === 'construct_structure'`, `structure.lastConstructWorkOrderId`, a delivered, grounded-checked, non-laid-up machine with `construct` capability | source-verified + in-process source evaluation | Passes; returns `PRECONDITION_FAILED` with `enablingTool: start_work_order`, `followUpTool: activate_work_order` |
+| Cost once per claim | single `applyEffects` post inside the handler; no Night re-charge | source-verified | Passes |
+| Full repair clears linked storage failure | `clearLinkedStorageFailure(posted, structure, clock)` | source-verified | Passes |
 
-## Complete end-to-end trace
+## Reachability caveat (F-BMS-02)
 
-- **Public tool / action and schema.** `repair_structure` (domain `machinery`, phase `M/A/E`, order 46.5) reads `structureId`/`structure_id` and `conditionGain` (default 20, capped by `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT`). Its provider schema is generated from the description plus the domain fallback keys, which admit `structureId` (`input-schema-fallbacks.ts` line 945). Enabling tools published on rejection: `start_work_order` then `activate_work_order`.
-- **Registration and availability predicate.** `repairStructureToolEntries` is the filtered structure-only slice of `repairToolEntries`; the full group is spread into `machineryToolEntries` (line 1608) and thus into `TOOL_REGISTRY` (line 189). Unique-name assertion guarantees one entry.
-- **Handler.** Validates structure id, finds a completed `construct` order matching `structure.lastConstructWorkOrderId`, verifies `constructReady`, a delivered, non-grounded, in-service construct-capable loader, validates `conditionGain`, checks cash, computes `costCents = max(1, round(basis * gainApplied / 100))`, scales `stormDamagePct`, and clears linked storage failure at full condition.
-- **Engine mutation.** `applyStructureConditionWrite` stamps the stable basis and recomputes resale; `clearLinkedStorageFailure` is called only at full condition.
-- **Scheduler / Night caller.** The prerequisite construct work order is created by `registry-work-orders.ts` lines 838–895 and completed by the scheduler; `applyStructureConstruct` (`infrastructure-assets.ts` 1597+) sets `constructReady`.
-- **Persisted state and invariants.** `constructReady`, `lastConstructWorkOrderId`, `lastConstructMachineId`, `stormDamagePct`, condition and resale persist on `state.structures`; `assertStateInvariants` bounds condition and validates ledger balance.
-- **Observation / alert.** `get_structure_status` publishes condition, capped `stormDamagePct`, `cause` and `enablingTool: repair_structure`; asset-watch rows point damaged structures to `repair_structure` (`observe-views.ts` 2583).
-- **Ledger / NAV settlement.** One `repairs`/`cash` posting; NAV recovers through `structureWriteDownCents` as condition rises, from the same stable basis used for pricing, so a low-condition repair cannot compound NAV.
-- **Evidence class.** **source-verified**; catalog machine rows are **committed-artifact**.
+`repair_structure` requires a `construct` work order completed on the same structure. Only `skid_loader*` (and specialist `tmr_mixer` / `milking_parlor` / `bulk_tank` rows) carry `construct` in `src/farmbench/catalog/data/equipment.json`; the opening fleet has **none**. `applyStructureConstruction` also refuses a second construct gain in the same crop year (`constructYearIndex === clock.yearIndex`). Observed in-process:
 
-## Notes
+- construct order 1: `applied: true`, condition +10, `constructReady: true`
+- construct order 2 (same year): `applied: false`
+- repair after the order: +25 max, then `constructReady: false`
 
-The mechanic itself is faithful: partial repairs reduce the recorded storm damage proportionally and only a full-condition repair clears it; cost is derived from the full-condition basis, not the written-down resale. The reachability caveat is that no opening fleet machine carries `construct`, so a freshly storm-broken barn cannot be repaired until the agent buys a loader and books, activates and completes a construct work order. The enabling tools are published, so this is material friction rather than a dead capability.
+So in-year restoration is capped at **+35 condition points** and needs a purchased loader (skid_loader 3 000 000c new / 1 575 000c used + bucket 150 000c / 75 000c) before the first repair.
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation + committed-artifact
+- Runtime probe: not performed
+- Outcome: **partially functional** (repair math correct; reachability throttled)
+

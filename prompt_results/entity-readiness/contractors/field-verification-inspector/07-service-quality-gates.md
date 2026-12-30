@@ -1,33 +1,44 @@
-# Stage 7 — Service quality: effect-data comparisons for all eight kinds
+# 07 — Service quality and gates
 
-**Verdict: Fail.** Seven of eight kinds have live comparisons against persisted effect data and published bounds; `calibration_check` is dead (VER-H1), and the bin-probe moisture source can grade the wrong lot (VER-M3).
+**Stage verdict: Partial.** Seven of the eight check kinds have live comparisons over persisted effect/state data. `calibration_check` has no live comparison in current source (FVI-05). `verify_ecosystem_credits` genuinely requires agent-filed, work-order-corroborated operations-log evidence and refuses a claim with none.
 
-## Evidence matrix (one live comparison path per kind)
+## Evidence matrix
 
-| Check kind | Comparison in `evaluateVerificationCheck` | Source | Evidence class |
+| Gate | Result | Evidence (source symbol) | Class |
 |---|---|---|---|
-| `dig_check` | plant effect present; planter depth presence; down-force 40–150 psi; plate/meter crop token; tender cleanout; skill ≥ 0.5 | `verification.ts:473-517` | source-verified |
-| `stand_count` | plant effect; depth + population target; plate/meter token; tender; skill | `verification.ts:314-353` | source-verified |
-| `coverage_check` | spray effect; `SPRAYER_BOUNDS` pressure/boom/carrier; nozzle presence | `verification.ts:519-549`; `foundation-seams.ts#SPRAYER_BOUNDS` | source-verified |
-| `spray_card` | same sprayer comparisons + calibration overdue | `verification.ts:354-391` | source-verified |
-| `loss_check` | harvest effect; `COMBINE_BOUNDS` concave/fan/speed; no-settings finding | `verification.ts:550-576`; `foundation-seams.ts#COMBINE_BOUNDS` | source-verified |
-| `bin_probe` | harvest effect; combine bounds; moisture vs 15%; calibration | `verification.ts:422-463` | source-verified |
-| `feed_audit` | persisted ration components fed vs expected; skill | `verification.ts:392-421`; `verificationReadingsForOrder:140-158` | source-verified |
-| `calibration_check` | only `input.calibrationOverdue === true` adds a finding — never supplied for this kind | `verification.ts:464-472`; `calibrationKindForCheck:46-59`; `scheduler.ts:741-820` | source-verified |
-| Ecosystem evidence | state-backed `filedByAgent` rows and required practice actions | `ecosystem-markets.ts#verifyEcosystemCreditsFromState:633-678`, `#ecosystemEvidenceValid:237-263`, `#ecosystemFieldPracticeEligible:279-312` | source-verified |
+| Exposed | Pass | Check kinds enumerated in `VERIFY_CHECK_KINDS`; ecosystem tools registered | source-verified |
+| Reachable | Pass | `verify_field` reachable; ecosystem enroll/verify reachable after completed work + bound log | source-verified |
+| Executed | Pass | `evaluateVerificationCheck` compares `effectData` against `COMBINE_BOUNDS`/`SPRAYER_BOUNDS` and planter rules; `verifyEcosystemCreditsFromState` validates state evidence | source-verified (no runtime probe) |
+| Effective | Partial | Bounds/records drive PASS/ISSUE; `calibration_check` always passes (FVI-05); skill/machine gate uses verifier (FVI-03); missing-record gate binds wrong order (FVI-04) | source-verified |
+| Observable and recoverable | Partial | `reasons` strings name exact failures; rework hours flat 1; rework path incomplete (FVI-06) | source-verified |
+| Settled and durable | Pass | Outcomes/records persisted in extended state; credit settlement unreachable (FVI-01) | source-verified |
+| Repeatable and economical | Partial | Second check on new work order works; leftover gates block credit (FVI-01/FVI-06) | source-verified |
 
-## Complete trace
+## Check-kind coverage
 
-- **Tool/action & schema:** `verify_field` `checkKind` (stage 1); `verify_ecosystem_credits` `fieldId`/`loggedActions`/`practice` (`advanced-systems.ts:2204-2215`).
-- **Registration/availability:** as stage 1.
-- **Handler:** `scheduler.ts:804-824` assembles machine/effect/skill/calibration/readings; `advanced-systems.ts:2258-2266` calls the state-backed verifier.
-- **Engine mutation:** bounds constants pinned in `foundation-seams.ts#COMBINE_BOUNDS`/`#SPRAYER_BOUNDS` (state-seams.md:25-27); calibration ages from `machine.calibrationDays` via `calibrationOverdue` (`calibration.ts:293-319`); moisture from persisted inventory lot (`verification.ts:125-139`).
-- **Scheduler/Night:** inline completion; no Night re-check.
-- **Persistence/invariants:** outcome rows; `assertVerificationState` admits only `VERIFY_CHECK_KINDS` (`invariants-extra.ts:2196-2213`).
-- **Observation/alert:** reasons returned in result and notice (stages 2, 5).
-- **Ledger/NAV:** downstream corrections (stage 10).
-- **Evidence class:** source-verified static; no runtime probe.
+| Check kind | Effect compared | Bounds / logic | Live? |
+|---|---|---|---|
+| `dig_check` | `plant_crop` | depth present; downForce 40-150 psi; plate/meter contains crop; tender flag; skill ≥ 0.5; common condition/record | Yes (skill from verifier) |
+| `stand_count` | `plant_crop` | depth present; population target present; plate/meter; tender; skill ≥ 0.5; common condition/record | Yes; issue follow-up invalid (FVI-02) |
+| `coverage_check` | `spray_field` | nozzle present; pressure 15-120 psi; boom height 0.3-1.5 m; water 20-400 L/ac | Yes |
+| `spray_card` | `spray_field` | same `SPRAYER_BOUNDS` + calibration-overdue check | Yes (calibration only if machine has calibrationDays) |
+| `loss_check` | `harvest_crop` | cylinder concave 0-30 mm, fan 400-1500 rpm, ground speed 2-12 kph; at least one setting required | Yes |
+| `bin_probe` | `harvest_crop` | same `COMBINE_BOUNDS`; persisted moisture reading ≤ 15 | Yes (lot not field-scoped, FVI-07) |
+| `feed_audit` | none (standalone) | persisted ration fed vs expected components | Yes (threshold 1 component shortfall; missing spec fails) |
+| `calibration_check` | none (standalone) | only `calibrationOverdue === true` | **No** — handler never supplies true (FVI-05) |
 
-## Findings
+## Trace
 
-- VER-H1 (High), VER-M3 (Medium), VER-L2 (Low).
+- **Public tools.** `verify_field` (`scheduler`), `verify_ecosystem_credits` (`ecosystem_markets`).
+- **Registration/availability.** `schedulerToolEntries` and `advancedSystemsToolEntries`; no prerequisite; phase M/A/E and `*`.
+- **Handlers.** `verify_field` handler builds the effect/readings/record inputs and calls `evaluateVerificationCheck`; `verify_ecosystem_credits` handler calls `verifyEcosystemCreditsFromState`.
+- **Engine mutation.**
+  - `evaluateVerificationCheck` emits reasons from `COMBINE_BOUNDS`, `SPRAYER_BOUNDS`, planter depth/skill, plate/meter, tender, combine/sprayer settings, ration counts, persisted moisture.
+  - `verifyEcosystemCreditsFromState` → `ecosystemEvidenceValid` (with state) checks field/practice and corroborated actions; `ecosystemFieldPracticeEligible` → `evaluatePracticeEvidence` requires `filedByAgent: true`, `advisory !== true`, correct `targetId`, and requires each required action; `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` maps cover_crop→plant, nutrient_management→fertilize, habitat_strip→plant.
+- **Scheduler/Night caller.** Verification is synchronous; no tick caller for the check itself. Night settlement/nav reads ecosystem records separately.
+- **Persisted state/invariants.** `assertVerificationState` validates check kinds and record shape; `assertEcosystemMarketsState` (in invariants) validates records elsewhere. Stand_count follow-up order breaks plant invariant (FVI-02).
+- **Observation/alert.** `get_verification_status` returns fields; `domainObservationAlerts` emits `verification:audit_readiness`; `get_ecosystem_markets` returns records.
+- **Ledger/NAV.** `recordVerificationOutcome` credit path; ecosystem settlement path via `settle_ecosystem_credits`.
+- **Evidence gate for ecosystem credits.** Caller must supply `loggedActions` (schema) and the handler passes an evidence object; with no `loggedActions`, `ecosystemEvidenceValid` returns false and the handler returns `REJECTED` (`invalid_evidence`). `corroboratedPracticeAction` requires a retained current-year log row bound to a completed work order on the field; `evaluatePracticeEvidence` further requires `filedByAgent: true`. A hand-typed note cannot clear it.
+- **Findings.** FVI-03, FVI-04, FVI-05, FVI-07, FVI-11, FVI-13.
+- **Runtime status.** Not re-probed.

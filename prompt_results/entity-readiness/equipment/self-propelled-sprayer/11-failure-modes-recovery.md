@@ -1,35 +1,44 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Partially functional.** Every enumerated failure has a specific, registered, non-destructive code with an actionable next tool, and a rejected spray order rolls back without consuming chemical/hours/cash/inventory. The exceptional case is the uncertified owner, which is not refused at all (SP-HIGH-01).
+## Scope
 
-## Evidence matrix
+Enumerate and verify: breakdown, empty tank, overdue calibration (`SPRAYER_UNCALIBRATED`), uncertified applicator, drift/bee-hazard rejection, grounded field, cold-start refusal, missing parts, lien-blocked sale; check each code is specific, non-destructive and names the next tool.
 
-| Failure mode | Rejection code / source | Enabling tool / evidence class |
-|---|---|---|
-| Breakdown / out of service | `MACHINE_OUT_OF_SERVICE` (`machine-capability.ts:123-129,185-196`), `outOfService`/`readyTick` (`machinery-system.ts:476-510`) | `repair_machine` → `activate_work_order` — `source-verified` |
-| Empty tank | `FUEL_EMPTY` at/below 5 L (`machine-capability.ts:290-304`), `FUEL_RESERVE_LOW`/dry pause (`machinery-system.ts:411-419`) | `refuel` — `source-verified` |
-| Overdue calibration | `SPRAYER_UNCALIBRATED` notice (`machinery-system.ts:1302-1311`) | `calibrate_equipment` (`observe-alerts.ts:4430`) — `source-verified` |
-| Uncertified hired applicator | `NOT_CERTIFIED`/`REGULATORY_BLOCK` (`registry-work-order-activation.ts:367-402`), spray gate (`scheduler/index.ts:367-372`) | `manage_workforce certify sprayer_applicator/wps_handler` — `source-verified` |
-| **Uncertified owner** | owner exempt at `scheduler/index.ts:282-297`, `registry-work-order-activation.ts:317-318`, `work-order-label-checks.ts:118-121,369-372` | no gate fires — **SP-HIGH-01 (High, open)** — `source-verified` |
-| Drift / bee hazard | `LABEL_VIOLATION` (`work-order-label-checks.ts`), `DRIFT_RISK_EXCEEDED` (`application-constraints.ts#sprayDriftDecision`), `pollinatorAllowed` #446 | hold/recheck wind, `manage_sprayer notify` — `source-verified` |
-| Grounded field | `WORK_WINDOW_CLOSED` with reason codes (`weather.md`, `registry/field-work.ts`), `TRAFFICABILITY` | `manage_work_windows`/`install_tile` — `source-verified` |
-| Cold-start refusal | `COLD_START_REFUSED` (`machine-capability.ts:270-289`) | `refuel grade=winter` — `source-verified` |
-| Missing parts | `PARTS_UNAVAILABLE` (`registry/machinery-repair.ts:253-261`), `partsStatus:'ordered'` on breakdown | `order_parts`/wait — `source-verified` |
-| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`lender.ts#lienSaleGuard`, called by `sell_machine`/auction) | `pay_off_lien` → `release_lien` — `source-verified` |
-| Non-destructive rejection | Handlers return the original `state` on refusal; `invokeToolCore` commits only on success; `classifyToolError` keeps agent errors out of `HARNESS_ERROR` (`tools/tool-codes.ts`, `runner/dispatcher.ts`) | `source-verified` |
+## Failure-mode matrix
 
-## Complete trace
+| Failure | Code(s) | Emitted by | Non-destructive? | Next tool |
+|---|---|---|---|---|
+| Breakdown | `MACHINE_BREAKDOWN` / `MACHINE_OUT_OF_SERVICE` | `createMachinerySystem`, `machineCapabilityVerdict`, `repair_machine` | yes (state mutation is the breakdown itself; not a rollback path) | `repair_machine`, `schedule_maintenance` |
+| Empty tank | `FUEL_EMPTY`, `FUEL_RESERVE_LOW` | `machineCapabilityVerdict`, `createMachinerySystem`, `lowFuelReserveObservation` | yes — pause before wear/hours | `refuel` |
+| Overdue calibration | `SPRAYER_UNCALIBRATED` notice; over-application stamped on effect | `applyCalibrationConsequences` | n/a — consequence, not refusal | `calibrate_equipment` |
+| Uncertified applicator | `NOT_CERTIFIED`, `REGULATORY_BLOCK` | `registry-work-order-activation.ts`; scheduler `qualifiesOperator` | yes — no state mutation | `manage_workforce` (`certify`), `hire_worker` |
+| Drift/wind | `LABEL_VIOLATION` (`WIND_SPEED`, `DRIFT_OFF_TARGET`, `BUFFER` …) | `checkStandardSprayBlocks`, `checkZoneSprayBlocks`, `checkApplicationLabel` | yes — returns before any state mutation | recompute timing/setup; `spray_field` retry |
+| Bee hazard | `POLLINATOR` warning / `LABEL_VIOLATION` (strict) | `applySprayLabelChecks`; `manage_sprayer notify` is the pollinator-notice path | yes | `manage_sprayer notify` |
+| Grounded field | `FROZEN_GROUND`; trafficability pause in `createMachinerySystem` | machinery system | yes — order paused, field state untouched | `get_field_status`; retry |
+| Cold-start refusal | `COLD_START_REFUSED` | `machineCapabilityVerdict` | yes | `refuel` (winter grade) |
+| Missing parts | `PARTS_UNAVAILABLE` (yard) / `partsStatus: ordered` (dealer, adds delay) | `repair_machine` | yes — refuses before cash moves | `manage_shop` order parts / `repair_machine` dealer |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` | yes | `pay_off_lien`, `release_lien` |
+| No capable unit | `NO_CAPABLE_EQUIPMENT`, `MACHINE_NOT_DELIVERED`, `DUE_SERVICE`, `MACHINE_LAID_UP`, `MACHINE_OUT_OF_SERVICE` | `machineCapabilityVerdict`, `createSprayWorkOrder` | yes | `buy_machine`, `schedule_maintenance`, `unlay_machine`, `repair_machine` |
+| Tank/mix/setup | `SPRAYER_SETUP_OUT_OF_BOUNDS`, `TANK_MIX_TOO_LARGE`, `TANK_MIX_INCOMPATIBLE`, `EXPIRED_STOCK`, `INSUFFICIENT_INVENTORY` → `QUEUED` | `createSprayWorkOrder` | yes | `order_input`, adjust setup |
 
-- **Public tool / schema.** All recovery tools (`refuel`, `calibrate_equipment`, `repair_machine`, `lay_up_machine`, `manage_workforce`, `release_lien`, `activate_work_order`) are registered once and exposed in M/A/E or `*`.
-- **Registration / availability.** Codes are registered in `tools/tool-codes.ts#TOOL_RESULT_CODES` (`NOT_CERTIFIED` #338, `COLD_START_REFUSED` #177, `FUEL_EMPTY` #234, `TIER_NOT_QUALIFIED` #204, `WORK_WINDOW_CLOSED` #702, `LEAD_TIME_EXCEEDS_HORIZON` #302).
-- **Handler → engine mutation.** Refusals return early with the unchanged `state`; accepted recoveries mutate through the normal engine helpers.
-- **Scheduler / Night caller.** Paused orders revalidated each tick (`scheduler/index.ts`), Night `completeReadyRepairs`/`runScheduledMaintenance` clear out-of-service, `applyMachineColdExposure` clears stale risk after a thaw.
-- **Persisted state / invariants.** No mutation on rejected calls; `assertStateInvariants` runs on post-invoke state from `runner/dispatcher.ts:1620` (`source-verified`).
-- **Observation / alert.** `buildObservation` publishes notices/deadlines/paused-order alerts with enabling tools; `noticeEnablingTool` normalizes hints.
-- **Ledger / NAV settlement.** No posting on rejection; recovery postings balanced once.
-- **Exact source symbols.** `machine-capability.ts#machineCapabilityVerdict`; `registry-work-order-activation.ts#activateOperationWorkOrder`; `scheduler/index.ts#operatorQualifiedForOperation`; `tools/tool-codes.ts#classifyToolError`; `runner/dispatcher.ts#invokeToolCore`.
+## Rollback / non-destructiveness
 
-## Findings and resolution notes
+- `createSprayWorkOrder` performs all label/stock/cash/setup checks before `createOperationWorkOrder`; any refusal returns `{ state, code, data }` with the original state (no inventory, hours or cash moved).
+- `activateOperationWorkOrder` validates capability and capacity before mutating the order to `reserved`; a failed activation leaves the order `queued` with an enabling tool (or drops an out-of-scope proposal).
+- `buy_machine` rejects `LEAD_TIME_EXCEEDS_HORIZON` / `TIER_NOT_QUALIFIED` before posting; a failed check leaves cash unchanged.
+- A thrown handler error is classified by `classifyToolError` (`VALIDATION_ERROR` vs `HARNESS_ERROR`) and the dispatcher rejects the call; `invokeBatch` treats each call atomically.
+- The dispatcher caches idempotent call results and locks repeated failing calls (`LIMIT_REACHED`, `lockedUntilPhase`), so a repeated rejection cannot mutate state.
 
-- **SP-HIGH-01 (High, open)** — "uncertified applicator" is not a failure mode for the default owner; three separate code paths treat owner as certified. `source-verified`.
-- **Resolved since prior audit:** "invariants only at effect/tick boundaries" — `runner/dispatcher.ts:1620` calls `assertStateInvariants(nextState)` on post-invoke state (`source-verified`).
+## Gate verdicts
+
+- **Observable/recoverable**: yes — every enumerated rejection names the next tool.
+- **Non-destructive**: yes — source-verified that refusal paths return the input state before mutation.
+
+## Stage verdict
+
+**Fully functional (static)**.
+
+## Findings
+
+None open in this stage.
+

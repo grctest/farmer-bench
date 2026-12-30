@@ -1,33 +1,76 @@
-# Stage 1 — Sampling
+# Stage 1 — Sampling (`soil_test`)
 
-Question: does `soil_test` charge the composite cost and record sampling conditions?
+## Contract from the docs
 
-## Documented contract
+- `lat.md/precision-agronomy.md#Soil testing`: each composite costs
+  `SOIL_TEST_COST_CENTS_PER_COMPOSITE` = 1,500¢; `soilTestCompositeCount` is
+  `max(1, ceil(acres/20))` standard (15 cores, 15 cm) or `/2.5` with 7 cores in
+  `precision_grid`. `assessSoilTestSamplingConditions` flags recent fertilizer or
+  manure (<28 days, invalidates all analytes), WFPS > 0.9 or >50 mm rain in 7
+  days (invalidates nitrate) and doubles uncertainty. The `soil_test` tool
+  validates but ignores caller-supplied `samplingConditions`, deriving them from
+  farm state via `soilTestSamplingConditions`.
 
-`lat.md/precision-agronomy.md#Soil testing` promises a 1,500¢ per-composite charge, `max(1, ceil(acres/20))` composites in standard mode (`/2.5` for `precision_grid`), 15 cores (7 for grid) at 15 cm, and condition assessment by `assessSoilTestSamplingConditions`. The same doc states that the tool "validates but ignores caller-supplied `samplingConditions`" and derives them from farm state through `field-work-advisory.ts#soilTestSamplingConditions`.
+## Code path verified (live-caller chain)
 
-## Live caller chain
+`soil_test` tool → `fieldWorkToolEntries` (`src/farmbench/tools/registry/field-work.ts:1072`)
+→ `soilTestSamplingConditions` (`src/farmbench/tools/registry/field-work-advisory.ts:297`)
+→ `createSoilTestRecord` (`src/farmbench/engine/soil-test.ts:355`)
+→ `soilTestCompositeCount` (`src/farmbench/engine/soil-test.ts:229`),
+`assessSoilTestSamplingConditions` (`:260`),
+`soilTestTurnaroundDays` (`:320`), `addSoilTestBusinessDays` (`:328`).
 
-`soil_test` is registered in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (order 18, `name: 'soil_test'`, lines 1030–1377) and spread into `TOOL_REGISTRY` via `src/farmbench/tools/registry.ts` line 153 (uniqueness asserted at lines 907–917). Its `invoke`:
+The tool then posts a ledger entry (`professional_fees` debit / `cash` credit)
+and persists the `SoilTestRecord` on `field.soilTests`.
 
-1. Validates `fieldId`, `zoneId`, seed, `samplingMode` (lines 1068–1130).
-2. Parses but discards caller `samplingConditions` (lines 1131–1147; echoed as `ignoredArgs: ['samplingConditions']` at line 1356).
-3. Derives conditions from state: `soilTestSamplingConditions(state, field.id, field.soil, context.seed)` (lines 1148–1153), implemented at `src/farmbench/tools/registry/field-work-advisory.ts#soilTestSamplingConditions` (lines 291–360).
-4. Calls `createSoilTestRecord` (`src/farmbench/engine/soil-test.ts`, lines 353–437) with field acres, soil, clock, seed, mode and derived conditions.
-5. Checks cash (lines 1232–1242), posts a `Soil testing` ledger entry debiting `professional_fees` and crediting `cash` (lines 1243–1259), and deducts `test.costCents` from `finance.cashCents` (lines 1283–1286).
-6. Persists `soilTests: [...existing, test]` on the field (line 1313) and returns `costCents`, `compositeCount`, `warnings`, `invalidatedAnalytes`, `uncertaintyMultiplier`, `availableAt`, `resultAvailable: false` (lines 1325–1373).
+## What works (seed 1 runtime evidence)
 
-`createSoilTestRecord` sets `costCents = compositeCount * SOIL_TEST_COST_CENTS_PER_COMPOSITE` (soil-test.ts line 427; constant 1,500 at line 17), stores `samplingConditions`, `warnings`, `invalidatedAnalytes` and `uncertaintyMultiplier` (lines 428–435), and computes `uncertaintyMultiplier = warnings.length === 0 ? 1 : SOIL_TEST_CONDITION_UNCERTAINTY_MULTIPLIER` (lines 383–384).
+From `probes/probe-01-sampling-turnaround.seed1.out`:
 
-## What works (source-verified)
-
-- The composite cost is both checked and posted; it is not a notice-only result.
-- Sampling conditions are recorded on the `SoilTestRecord`, derived from completed fertilizer work orders, manure application records, soil water/saturation and seven-day field weather (`field-work-advisory.ts` lines 318–359). A caller cannot attest good conditions.
-- `assertSoilTestRecord` (soil-test.ts lines 654–775) validates `costCents === expectedCount * 1_500`, core counts, warning/condition consistency and composite metadata; it runs from `src/farmbench/engine/state/invariants.ts` line 693 on every state assertion (tick, dispatcher, persistence).
+- `soil_test` is registered and callable through the dispatcher.
+- 40-acre field, standard mode → `compositeCount: 2`, `compositeAreasAcres:
+  [20, 20]`, `coresPerComposite: 15`, `costCents: 3000`
+  (`2 × 1500`). Cash delta is exactly `-3000`; the ledger posting is
+  `professional_fees` 3000 / `cash` 3000 (`POST-000002`, memo `Soil testing`).
+- `samplingConditions` are derived from state and persisted:
+  `{ daysSinceFertilizerApplication: null, daysSinceManureApplication: null,
+  waterContentFraction: 0.14, saturationFraction: 0.4,
+  precipitationPastSevenDaysMm: 0, precipitationHistoryDays: 0 }`.
+- Caller-supplied `samplingConditions` are validated, then ignored and echoed:
+  the response contains `ignoredArgs: ['samplingConditions']` and
+  `samplingConditionsSource: 'field_state'`, and the stored record keeps the
+  state-derived conditions (not the caller's).
+- No instant ground truth: the sampling response has `resultAvailable: false`,
+  `appliedNitrateCreditKgHa: 0`, and field `soil.nitrateNitrogenKgHa` is
+  unchanged (55 before and after).
+- `precision_grid` charges `16 × 1500 = 24000¢` for 40 acres (`probe-02...`,
+  `compositeCount: 16`, `costCents: 24000`) and returns `prescriptionsPending:
+  true` instead of the published zones.
 
 ## What is broken or missing
 
-- **F3 — heavy-rain invalidation skipped in the opening week.** `field-work-advisory.ts#soilTestSamplingConditions` sets `firstHistoryDay = Math.max(0, currentAbsoluteDay - 7)` (line 298) and returns `precipitationHistoryDays: currentAbsoluteDay - firstHistoryDay` (line 358). `assessSoilTestSamplingConditions` only applies the >50 mm check when `precipitationHistoryDays === 7` (soil-test.ts lines 301–313). On run days 1–7 the history length is 0–6, so heavy rain is silently summed but never invalidates nitrate.
-- **F2 (partial) — the agent cannot choose sampling conditions.** The only accepted `samplingConditions` argument is ignored; `scout_field_visit` does not change any of the state inputs the derivation reads. See [04-noisy-reading.md](04-noisy-reading.md).
+- **`scout_field_visit` cannot vary sampling conditions.** The prompt persona
+  suggests varying sampling conditions with `scout_field_visit`, but
+  `soilTestSamplingConditions` reads only `workOrders` (completed `fertilize`
+  orders), `manureApplicationRecords`, `soil.waterMm` and recent weather. In
+  `probe-04-pending-and-scout.seed1.out`, a `scout_field_visit` on day 1 leaves
+  the stored conditions byte-identical and leaves `soil.waterMm` at 140.
+  Sampling-condition variation is real and state-derived, but no agent action
+  besides applying fertilizer/manure (or waiting for rain) can move it.
+- **`soil_test` carries a dead instant-credit branch.** `field-work.ts:1307`
+  computes `resultsAvailable` immediately after `createSoilTestRecord`, which is
+  always false because turnaround is ≥1 business day; the branch that calls
+  `soilTestNitrateCredit` and `applyNutrientFlux` at sampling time is unreachable
+  in normal play. Harmless today, but it is dead wiring around the exact credit
+  contract the audit is checking.
 
-No runtime probe was run; all statements above are source-verified.
+## Fixes
+
+- Documentation/tests: state explicitly that sampling conditions are
+  state-derived (fertilizer/manure timing, soil water, weather) and that
+  `scout_field_visit` is observation-only. Optionally add a read-only
+  `get_soil_sampling_conditions` preview so an agent can time a sample without
+  guessing.
+- Remove the unreachable `nitrateCredit` / `applyNutrientFlux` branch at
+  sampling time from `fieldWorkToolEntries`' `soil_test` handler, or gate it
+  clearly behind a record that is already available.

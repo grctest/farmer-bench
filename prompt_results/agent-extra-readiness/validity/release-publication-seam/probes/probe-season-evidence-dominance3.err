@@ -1,0 +1,2 @@
+$ bun src/farmbench/cli.ts season evidence --season "probe-seed1-365" --data-dir "/tmp/rps-probe/data365" --dominance-seeds "3"
+--dominance-seeds must be a positive safe integer.

@@ -1,0 +1,73 @@
+{
+  "seed": "1",
+  "noChange": {
+    "firstDeltaKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "date",
+      "fromTick",
+      "toTick"
+    ],
+    "secondDeltaKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "date",
+      "fromTick",
+      "toTick"
+    ],
+    "firstHasChanges": false,
+    "firstHasFinanceDelta": false,
+    "secondHasChanges": false,
+    "secondHasFinanceDelta": false
+  },
+  "changeDelta": {
+    "keys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "date",
+      "fromTick",
+      "toTick",
+      "noticeCountDelta",
+      "noticesDroppedDelta",
+      "financeDelta",
+      "changes"
+    ],
+    "noticeCountDelta": 1,
+    "financeDelta": {
+      "cashCents": -324
+    }
+  },
+  "newDay": {
+    "dayBeforeAdvance": 1,
+    "dayAfterAdvance": 2,
+    "isFullView": true,
+    "topLevelKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "tick",
+      "date",
+      "cashCents",
+      "opportunities",
+      "sales",
+      "welfareCertification",
+      "domains",
+      "capabilities",
+      "systems",
+      "capacity",
+      "allowExternalLabor",
+      "crewHired"
+    ],
+    "noticeCount": 18,
+    "workOrderCount": 0,
+    "finance": {
+      "cashCents": 9859023,
+      "debtCents": 0,
+      "operatingLineCents": 5000000,
+      "navCents": 22057502
+    }
+  }
+}

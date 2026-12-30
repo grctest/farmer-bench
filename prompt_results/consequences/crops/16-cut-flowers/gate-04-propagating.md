@@ -1,37 +1,58 @@
 # Gate 4 — Propagating
 
-**Gate verdict: Partially functional.** Real coupling exists to cooler capacity, rotation pathogen pressure, florist headroom, receivables/cash and co-held lots, but the two default-path seams (zone quality neutral; failed-cooler state not shared by `sell_direct`) break propagation of the primary neglect and cold-chain failures.
+**Verdict: Partially functional** (source-verified).
 
 ## Trace tuple
 
-| Field | Value |
+| Element | Evidence |
 |---|---|
-| Public tool / action & schema | `manage_bees` (apiary), `harvest_field`, `manage_storage action=hold_flowers`, `sell_direct`, `settle_florist_demand`, `build_structure`/`repair_structure`, `create_planting_work_order` (successor crop). |
-| Registration / availability | `apiaryToolEntries#manage_bees` (order 82), `fieldWorkToolEntries`, `storageToolEntries`, `marketChannelsToolEntries`, `structuresToolEntries`. |
-| Handler | `evaluateCropKillGates` (`agronomy.ts:1869`), `rotationPathogenPressure` (`crop-quality.ts:1722`), `flowerCoolerCapacityGate` (`infrastructure-assets.ts:506`), `flowerDemandHeadroom` (`flower-enterprise.ts:447`), `settledLotPriceCents` (`market-sale-paths.ts:476`). |
-| Engine mutation | `stand.infectionPressure`, `foldedQuality`, `cumulativeQuality`; `lot.grade`, `storageStructureId`; `settlements[]`; `cash`/`crop_sales`/`losses` ledger. |
-| Scheduler / Night caller | Daily agronomy tick (`agronomy.ts#createAgronomySystem`), Night decay (`crop-quality.ts:1264`), Night cooler energy (`market-system.ts:551`), Night notices. |
-| Persisted state | `fieldHistory[]`, `zoneSoils`, `structures[].condition`, `extendedSystems.flowerDemand.settlements`, `inventory[]`. |
-| Observation / alert | `flowerCoolerAlerts` (`COOLING_REQUIRED`, `COOLER_FULL`, `FLOWER_BUNCH_ONLY`), `fieldDecisionProjection`, `get_flower_enterprise_budget`. |
-| Recovery action | Rent hive, change rotation, build/repair cooler, settle/dispose, re-cut in a later window. |
-| Buyer / disposal gate | `flowerCoolingGate` at `sell_direct` (`market-channels.ts:799`), headroom at `settle_florist_demand`. |
-| Ledger / NAV | Cash and receivables from sale; losses from disposal; cooler operating debits feed enterprise cost stack. |
-| Evidence | **source-verified**. |
+| Public tool / action and schema | `plant_field`, `harvest_field`, `manage_storage`, `build_structure`, `sell_direct`, `update_worker` / `hire_worker`, hive placement |
+| Registration / availability predicate | Bee, cooler, labour and buyer capacity are read from persisted state, not caller arguments |
+| Handler | `bees.ts#pollinationFactor`, `infrastructure-assets.ts#flowerCoolerCapacityGate`, `labor.ts#postFlowerCutLabour`, `flower-enterprise.ts#flowerDemandHeadroom` |
+| Engine mutation | Hive placement changes `effectiveHives` → `pollinationFactor` → `cumulativeQuality`; cooler capacity blocks the next lot; labour postings are keyed per `field:zone:cut`; demand settlement consumes headroom |
+| Scheduler / Night caller | `agronomy.ts` daily pollination, `market-system.ts:572` cooler operating cost, `labor-system.ts:566` flower enterprise night notices |
+| Persisted state | `extendedSystems.apiary` (hives), `structures[]` (cooler `bunchCapacity`), `inventory[].storageStructureId`, `extendedSystems.flowerDemand.settlements[]`, `extendedSystems.flowerCutLabour.postings[]`, `field.fieldHistory` |
+| Observation / alert | `flowerCoolerAlerts` (`COOLER_FULL`, `COOLING_REQUIRED`), hive deficit observation, `FLOWER_SETTLEMENT` notices |
+| Recovery action | Add hive, build/repair cooler, hire a crew, `hold_flowers` |
+| Buyer / disposal gate | `settle_florist_demand` headroom; `sell_direct` daily channel capacity |
+| Ledger / NAV settlement | Cooler cost pool allocated across flower crops by bunch activity (`allocateCents`); cut labour per crop-year-cut; `growingCropValueCents` per stand |
+| Exact source symbol | `CROP_POLLINATION.cut_flowers = [0.5, 0.25]` (`pollination-crops.ts:46`), `flowerCoolerCapacityGate` (`infrastructure-assets.ts:564`), `flowerCoolerLoadBunches` (`:430`), `flowerActivityWeights` (`flower-enterprise.ts`) |
+| Evidence class | `source-verified` + `committed-artifact` |
 
-## Real propagation paths
+## Propagation paths that are live
 
-1. **Bees/hive → stand → grade** — `POLLINATION_EFFECT_SENSITIVITY.light` and `CROP_POLLINATION.cut_flowers=[0.5,light]` (`bees.ts:594-637`); `pollinationFactor` (`bees.ts:688-713`) enters `advanceCropStandTick` and scales `biologicalYieldPerAcre` (`phenology.ts:818-824`) on whole fields. Propagation to *grade* is broken (F6) and absent on zones (F1), so a missing hive cannot reliably lower a bunch's grade.
-2. **Diseased predecessor → successor stand** — `ROTATION_PATHOGEN_HOST_GROUPS.cut_flowers='sclerotinia'` (`crop-quality.ts:1669`), sharing the group with `sunflower`, `dry_bean`, `sunflower_flowers` (`:1664-1667`). `rotationPathogenPressure` (`:1722-1735`) compares host groups across `fieldHistory`, and `refinedRotationQualityFactor` multiplies by `1 − 0.08×pressure` (`:675`). Live reader: whole-field management quality via `refinedRotationQualityFactor` (`agronomy.ts:2038`); zoned path neutral (F1). **Exact host membership verified.**
-3. **Cooler capacity → other lots** — `flowerCoolerLoadBunches` sums `lot.quantity` of lots with `storageStructureId === coolerId` (`infrastructure-assets.ts:401-415`); `flowerCoolerCapacityGate` refuses an over-capacity hold with `COOLER_FULL` (`storage.ts:1803-1806`). Contention forces a later lot to fail `hold_flowers`, which leaves it unheld and (on the zoned path) decaying at no-cooler rates. Whole-field lots bypass this because they are minted with setpoints but no structure id (F2).
-4. **Cooler condition → all held lots at settlement** — `flowerLotHoldingFailed` returns true if the stamped structure is missing, wrong unit/capacity, below `STRUCTURE_FAILED_CONDITION_PCT`, or its asset failed (`infrastructure-assets.ts:554-576`); `settleFloristDemand` then forces `cull` (`flower-enterprise.ts:523-524`). **Not shared** with `sell_direct` (F16) — a second buyer reads different truth.
-5. **Florist headroom → other settlements** — `settlements` rows are keyed `${Y}:${cropId}:${d}` (`:496`) and summed per crop/year to derive headroom (`:454-460`); a second same-day call returns `ALREADY_SETTLED` (`:498-500`). But `sell_direct` does not read this seam at all (F17).
-6. **Receivables/NAV → co-held lots** — `salePostings` and `cropRevenueCents` (`flower-enterprise.ts:223-251`) read ledger credit `crop_sales` per crop; the shared cooler pool is allocated across both flower crops by bunch activity (`flowerCoolerAllocation:350-368`) so failure of one crop's cooler changes the other's reported cost line. The leftover-lot value bug (F5) corrupts this NAV view.
+1. **Bees / hive** — `cut_flowers` is in `CROP_POLLINATION` with 0.5 hives/ac
+   and sensitivity 0.25 (`POLLINATION_EFFECT_SENSITIVITY.light`). An unmet hive
+   deficit moves `pollinationFactor` as low as 0.9625 (min 1 − 0.15 × 0.25),
+   which flows into the daily quality accumulator and therefore into
+   `cumulativeQuality` and the harvested grade. A missing hive cannot silently
+   become a premium bunch.
+2. **Shared cooler capacity** — a second lot that exceeds `bunchCapacity`
+   (2,400) is refused with `COOLER_FULL` by `flowerCoolerCapacityGate`, so the
+   later lot must sell via `flower_cull` or be disposed. The first lot's hold
+   moves the estimate for every other flower crop that shares the cooler.
+3. **Cutting crew / labour** — `postFlowerCutLabour` keys by
+   `flowerCutPostingKey = ${cropId}:${yearIndex}:${cut}[:scope]` and checks the
+   daily shift cap (`OPERATOR_EXHAUSTED`) and PPE (`PPE_REQUIRED`), so a crew
+   already at its shift cap blocks a later cut on the same day.
+4. **Florist demand headroom** — `settleFloristDemand` consumes the seeded annual
+   `floristDemandCapBunches` shared across both flower crops' settlements, so
+   `sunflower_flowers` sales reduce the crop's headroom in the same year.
+5. **Rotation pathogen pressure** — `ROTATION_PATHOGEN_HOST_GROUPS.cut_flowers =
+   'sclerotinia'` (`crop-quality.ts:1767`) groups `cut_flowers` with `sunflower`,
+   `dry_bean`, `canola` and `sunflower_flowers`. `rotationPathogenPressure`
+   (`:1820`) is consumed by `refinedRotationQualityFactor` (`:712`) with a −8 %
+   factor cap and again by `harvestQualityOverlay` (`:1957`), so a sclerotinia
+   host predecessor lowers successor stand quality.
+6. **Neighbouring fields** — `fieldHistory` is per field; the pressure is
+   per-field by design (no shared-field vector). `rotationWeedPressure` is
+   likewise per field.
 
-## Per-entity verdict (gate 4)
+## Propagation gaps
 
-| Entity | Propagation verdict |
-|---|---|
-| Crop | Rotation host membership real and live on whole-field; zoned path drops it (F1). |
-| Stand | Cut counter/cut crew shared across whole/zoned via `flowerCutCycleForYear`, but crew/PPE gate missing on zoned (F4). |
-| Bunch lot | Cooler capacity and condition propagate through real persisted ids; whole-field lots escape (F2/F16). |
-| Florist outlet | Headroom persists and dedupes; second outlet bypasses it (F17). |
+- The flower cooler cost pool is split by bunch activity only *within the
+  flower crops*; a grain silo failure does not price a flower lot through
+  `failedStorageSpoilageFactor` when the lot is unstamped (F-01 has the same
+  root).
+- No propagation seam carries a flower stand's disease into a neighbouring
+  field: `infectionPressure` is 0 for `cut_flowers` (F-05).

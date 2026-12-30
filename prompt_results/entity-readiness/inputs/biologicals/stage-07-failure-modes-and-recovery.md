@@ -1,91 +1,56 @@
-# Stage 7 — Failure modes and recovery
+# 7. Failure modes and recovery
 
-**Stage verdict: partially functional.** Insufficient cash, unknown field/product,
-record cap, duplicate same-day application and over-application are specific,
-non-destructive and recoverable. Two named failure modes are not: an
-out-of-window application is turned into a harness fault (BIO-1), and the
-prepaid-treated-seed path can corrupt the record-cap invariant (BIO-2). Expired
-records have no recovery path (BIO-3).
+## Scope
 
-## Gate result
+Enumerate insufficient inventory or cash, out-of-window application, wrong crop
+or unit, caller-forged rate, and duplicate application. Verify each rejection is
+specific, non-destructive and recoverable.
 
-| Gate | Result | Basis |
-|------|--------|-------|
-| Exposed | pass | All failure branches are on the one registered tool; codes are distinct in the engine. |
-| Reachable | pass | Each branch is reachable by a well-formed call in `M/A/E`. |
-| Executed | fail for out-of-window | `OUT_OF_WINDOW` unregistered → dispatcher `HARNESS_ERROR`. |
-| Effective | pass for other branches | Rejections return the original state object; no posting. |
-| Observable and recoverable | fail for out-of-window | Harness-tagged rejection poisons the attempt's failure class. |
-| Settled and durable | pass | No cash/inventory mutation on any rejection; idempotent same-day acknowledgement. |
-| Repeatable and economical | pass | Retry after the window closes or after borrowing cash works; no money mint found. |
+## Reality matrix
 
-## Failure-mode matrix
+| Failure | Path | Result | Non-destructive | Recoverable | Class |
+|---|---|---|---|---|---|
+| Insufficient cash | `applySoilAmendment`: `state.finance.cashCents < cashRequiredCents` → `{ok:false, code:'INSUFFICIENT_FUNDS'}` | Dispatcher aliases to `INSUFFICIENT_CASH` (registered), status `rejected`, `rawCode: INSUFFICIENT_FUNDS` | Yes — returns original state | Yes — free cash / buy fewer acres | `source-verified` |
+| Insufficient inventory (partial lot) | `consumeAmendmentInventory` returns `null`; `requireInventory !== true`, so the handler silently charges full cash instead of rejecting | `OK`, full cash charge, partial lot retained | Yes (no corruption) | Yes, but agent is not told | `source-verified` (BIO-12) |
+| Insufficient inventory with `requireInventory` | `{ok:false, code:'MISSING_INVENTORY'}` | `MISSING_INVENTORY` is **not** registered in `tool-codes.ts` → would become `HARNESS_ERROR` | Yes | Same as BIO-1 | `source-verified`; unreachable from the public tool (no caller passes `requireInventory`) |
+| Out-of-window (flowering / grain_fill / mature) | `amendmentApplicationInWindow` → `{ok:false, code:'OUT_OF_WINDOW'}` | `OUT_OF_WINDOW` is **not** registered → dispatcher emits `HARNESS_ERROR` and records a harness fault (`dispatcher.ts:1615`) | Yes — state unchanged | Yes — retry in a valid stage, but the agent sees a fault not a rejection | `source-verified` (BIO-1) |
+| Wrong crop / no crop | No crop gate exists; an application to any field (including a field with no stand) is accepted | `OK` | n/a | n/a | `source-verified` — acceptable for these biologicals, not a rejection |
+| Wrong unit | `consumeAmendmentInventory` matches only `lot.unit === 'acre'`; a non-acre lot is ignored and the cash path is used | `OK` charging cash | Yes | Yes | `source-verified` |
+| Caller-forged rate / price / quantity | Schema is closed (`additionalProperties: false`); handler reads only `fieldId`/`amendmentId`; price comes from catalog; acres from the field | No caller value can change the charge or the effect | n/a | n/a | `source-verified` |
+| Duplicate application (same id, same day) | Idempotency guard in `applySoilAmendment` returns `{ok:true, costCents:0}` unmutated | `OK`, `costCents: 0` | Yes | Yes | `source-verified` |
+| Record cap reached | `records.length >= 6` → `RECORD_CAP_EXCEEDED` (registered) | `rejected` | Yes | **No** — expired records are never pruned, so once six lifetime applications exist the field is permanently blocked (BIO-3) | `source-verified` |
+| Unknown product / unknown field | `UNKNOWN_PRODUCT` / `UNKNOWN_FIELD` (both registered) | `rejected` | Yes | Yes | `source-verified` |
 
-| Scenario | Engine result | Code registered? | Effect on state | Recovery | Evidence class |
-|----------|---------------|------------------|-----------------|----------|----------------|
-| Insufficient cash (`applySoilAmendment`) | early return before posting | `INSUFFICIENT_FUNDS` — yes | original state | borrow / wait; retry | source-verified |
-| Insufficient inventory when `requireInventory` is true | `MISSING_INVENTORY` | **no** (latent: tool never sets the flag) | original state | `order_input` then retry | source-verified |
-| Unknown field | `UNKNOWN_FIELD` | yes | original state | use a real field id | source-verified |
-| Unknown product | `UNKNOWN_PRODUCT` | yes | original state | use a published id | source-verified |
-| Record cap (6) | `RECORD_CAP_EXCEEDED` | yes | original state | no prune path exists (BIO-3) | source-verified |
-| Out-of-window stage | `OUT_OF_WINDOW` | **no** → `HARNESS_ERROR` | original state, but harness fault appended | none that preserves rankability (BIO-1) | source-verified |
-| Duplicate same-day application | `ok`, `costCents: 0` | `OK` | original state (no second record/charge) | intentional no-op | source-verified |
-| Over-application (3rd active same id) | posts 900¢/acre penalty, returns `overApplicationPenaltyCents` | `OK` | record + ledger + cash once | alert + stop stacking | source-verified |
-| Caller-forged rate / price / quantity | no such arguments; acres and catalog price are state-derived | n/a | n/a | n/a | source-verified |
-| Wrong crop / unit | no crop gate (crop-agnostic biological); units fixed to `acre` by field acres | n/a | n/a | n/a | source-verified |
-| Prepaid treated seed with a full record list | `recordPrepaidAmendment` appends a 7th record | n/a (no code) | invariant violation at next validated tick (BIO-2) | none | source-verified |
+## Notes
 
-## Evidence matrix (dispatcher escalation)
+- `INSUFFICIENT_FUNDS` → `INSUFFICIENT_CASH` is an intentional alias
+  (`src/farmbench/tools/tool-codes.ts:69`); the response carries `rawCode`.
+- `OUT_OF_WINDOW` and `MISSING_INVENTORY` are missing from
+  `TOOL_RESULT_CODE_LITERALS` / `CANONICAL_TOOL_ERROR_CODES` /
+  `BOUNDARY_RESULT_CODES` / `ERROR_CODE`; `isKnownToolCode` therefore returns
+  false and `dispatcher.ts:1615` pushes a `HARNESS_ERROR`.
+- No state is mutated before any of the rejections above, so all failures are
+  non-destructive; the defects are classification (`BIO-1`, `BIO-16`), silent
+  fallback (`BIO-12`) and permanent blocking (`BIO-3`).
+- **BIO-16 (Low):** `apply_soil_amendment`'s generated schema has
+  `required: null` (no required field list) and `get_amendment_status` likewise;
+  a call missing `fieldId` or `amendmentId` yields `UNKNOWN_FIELD` /
+  `UNKNOWN_PRODUCT` rather than `VALIDATION_ERROR`.
 
-| Claim | Source symbol / file | Evidence class |
-|-------|----------------------|----------------|
-| Registered-code check happens after handler invocation | `runner/dispatcher.ts` (1555–1588) | source-verified |
-| Unregistered code pushes a harness fault and returns `HARNESS_ERROR` with `harness: true` | `runner/dispatcher.ts` (1575–1588), `#pushHarnessError` | source-verified |
-| `isKnownToolCode` union excludes `OUT_OF_WINDOW` and `MISSING_INVENTORY` | `tool-codes.ts#isKnownToolCode` (989–997), `#TOOL_RESULT_CODES` | source-verified |
-| A single harness fault ends the day as `agent_failure` / `harness_error` | `providers/session.ts` (1358–1360) | source-verified |
-| `harness_error` is non-rankable and forces a same-seed replacement | `runner/rankability.ts#shouldExcludeFromRanking`, `season/attempt.ts#seasonFailureClass` (design `scoring.md`) | source-verified (design doc) |
-| `recordPrepaidAmendment` has no cap/penalty guard | `soil-amendments.ts#recordPrepaidAmendment` (440–476) | source-verified |
-| `assertStateInvariants` rejects a 7th record on the next validated tick | `state/invariants-extra.ts` (514–517) | source-verified |
-| No pruning of expired records anywhere in `src/farmbench` | only two `.amendments =` writes found (soil-amendments.ts:356, 474) | source-verified |
+## End-to-end trace (stage 7)
 
-## Complete trace
+| Gate | Evidence |
+|---|---|
+| Exposed | All paths enter via the two registered amendment tools. |
+| Reachable | Every failure case is reachable with normal tool calls (except `MISSING_INVENTORY`). |
+| Executed | Rejections are produced by early returns in `applySoilAmendment`; duplicates by the idempotency guard. |
+| Effective | State is unchanged on every rejection (verified by code path: all `ok:false` arms return `state`). |
+| Observable | Rejections return codes; `OUT_OF_WINDOW` is misclassified as `HARNESS_ERROR`. |
+| Settled | No ledger posting on rejection. |
+| Repeatable | All recoverable except the 6-record permanent cap. |
 
-- **Public tool/action and exact schema.** One mutation tool
-  (`apply_soil_amendment`) and one read tool (`get_amendment_status`); no
-  separate "apply at stage X" action. Rejection is conveyed by result code, not
-  by a different tool.
-- **Registration and availability predicate.** All branches share the same
-  registration. `phase: 'M/A/E'` prevents Night mutation; a read-only status
-  tool is available in reflection.
-- **Handler.** `apply_soil_amendment` returns `result.code` verbatim for failure
-  branches (line 78). That is the direct cause of BIO-1; a registered code would
-  be classified as `rejected` by `toolStatusForCode`, while the unregistered one
-  is reclassified by the dispatcher.
-- **Engine mutation.** All early returns happen before `postLedgerEntry`, so no
-  cash/inventory is moved on rejection; the returned `state` is the original
-  reference. The over-application branch is the only penalized success.
-- **Scheduler/Night caller.** No work-order scheduling for this action; the
-  only Night interaction is the invariant sweep and alert projection. BIO-2's
-  seventh record would fail `assertStateInvariants` at the next validated
-  (Night) tick, i.e. a delayed crash rather than an immediate refusal.
-- **Persisted state and invariants.** Cap, id validity and date bounds are
-  enforced by `invariants-extra.ts#assertSoilAmendmentState`; the prepaid path
-  violates the cap, which is why it is a state-corruption finding.
-- **Observation / alert.** Rejection codes are specific except for the
-  harness-tagged case; `get_amendment_status` and expiry/over-applied alerts give
-  the agent the next enabling tool for the recoverable cases. A wrong-crop call
-  is intentionally not refused because these products are crop-agnostic.
-- **Ledger / NAV settlement.** Rejections post nothing; the only charged path
-  is the single over-application posting. No duplicate charge was found.
-- **Exact source symbols.** `soil-amendments.ts#applySoilAmendment`,
-  `#recordPrepaidAmendment`; `tool-codes.ts#isKnownToolCode`,
-  `#DOMAIN_REJECTION_CODES`; `dispatcher.ts:1575`; `providers/session.ts:1358`;
-  `invariants-extra.ts:514`.
+## Verdict (stage 7)
 
-## Findings
-
-- BIO-1 (Critical) — `OUT_OF_WINDOW` (+ latent `MISSING_INVENTORY`) unregistered.
-- BIO-2 (High) — prepaid path bypasses cap and penalty; can fail the invariant hub.
-- BIO-3 (Medium) — expired records never pruned, so the cap has no recovery.
-- BIO-5 (Low) — `seedTreatment` flag has no production writer, making the
-  treated-seed failure/recovery path unreachable from tools.
+**Partially functional** (source-verified). Most rejections are specific and
+non-destructive; `OUT_OF_WINDOW` is misclassified (BIO-1), partial inventory is
+silently bypassed (BIO-12), and the record cap is unrecoverable (BIO-3).

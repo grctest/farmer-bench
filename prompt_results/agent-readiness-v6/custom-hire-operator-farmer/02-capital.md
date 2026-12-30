@@ -1,51 +1,81 @@
-# Stage 2 — Capital (machinery, fuel, maintenance, repair, shop)
+# 02 Capital
 
-> **Audit configuration.** `rulesetId = realism_v1` · opening scenario `standard` (`CANONICAL_OPENING_ID`) · horizon 365 days / 1,460 ticks · **seed: none executed** in this source-only audit (fixed settings fallback `'1'`). No tests, full check chain, dispatcher probe or live model provider were run.
+Stage tools: `buy_machine` (`M/A/E`), `lease_machine` (`M/A/E`), `refuel` (`M/A/E`), `schedule_maintenance` (`E`), `repair_machine` (`M/A/E`), `manage_shop` (`M/A/E`, `due`/`order`/`open`/`complete`/`upgrade`/`status`).
 
-Persona: the operator assembling and keeping a working fleet. The persona starts with the catalog starting fleet (10 units, including `combine_class7`, `row_crop_tractor_150`, `planter_8row`, `grain_truck_25t`, `sprayer_pull_60ft`), 10,000,000¢ cash and a yard diesel lot.
+## Context record
 
-## Gate verdicts
+- Evidence re-derived: 2026-12-28 (source-only).
+- Seed: not re-probed; code default `farmbench`; shipped persona scenario seed `scenario-custom-hire-operator`.
+- Ruleset: `realism_v1`.
+- Opening scenario: `custom-hire-operator-year` (`runner/scenario-library.ts:93-101`).
+- Horizon: 365 days × 4 phases.
+- Evidence classes: **source-verified** (no runtime probe, no committed artifact).
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | **Pass** | `buy_machine`, `lease_machine`, `refuel`, `schedule_maintenance`, `repair_machine`, `manage_shop` are each registered once. |
-| Reachable | **Pass with gates** | All reachable from the opening; T2/T3 acquisition requires `equipment_training` via an employed worker or exam (`machineTierAllowedFor`, equipment-acquisition.ts 33), and shop work requires ordered parts and bay hours. |
-| Executed | **Pass** | Handlers perform real ledger and machinery mutations; maintenance executes at Night (`machinery-system.ts` line 673 `runScheduledMaintenance`). |
-| Effective | **Pass with caveats** | Wear, fuel, downtime and repairs are real; `manage_shop upgrade` is free, and shop repairs do not capture paused orders. |
-| Observable / recoverable | **Partial** | Refusals carry enabling tools and quotes; a shop repair's paused work orders are not auto-resumed (manual `activate_work_order` remains). |
-| Settled / durable | **Pass** | Ledger postings are balanced and cash is recomputed from the journal; machine state persists with invariants. |
-| Repeatable / economical | **Pass technically**; economics covered in Stage 7. |
+## Exposure and registration
+
+| Tool | phase | domain | registry | availability | schema |
+|---|---|---|---|---|---|
+| `buy_machine` | `M/A/E` | `machinery` | `tools/registry/machinery.ts:874` | none | generated fallback (76 props) |
+| `lease_machine` | `M/A/E` | `machinery` | `tools/registry/machinery.ts:1802` | none | generated fallback (47 props) |
+| `refuel` | `M/A/E` | `machinery` | `tools/registry/machinery-logistics.ts:774` | none | generated fallback (40 props) |
+| `schedule_maintenance` | `E` | `machinery` | `tools/registry/machinery.ts:1733` | none | generated fallback (34 props) |
+| `repair_machine` | `M/A/E` | `machinery` | `tools/registry/machinery-repair.ts:57` | none | hand-written schema (5 props) |
+| `manage_shop` | `M/A/E` | `machinery` | `tools/registry/shop.ts:27` | none | generated fallback (19 props) |
+
+All six are registered once, non-placeholder, `agentSafe !== false`; `availableToolsForState` adds no `available`/`prerequisite` gate for any of them. `schedule_maintenance` is deliberately blocked outside `evening` (`isToolAvailableInPhase`, `tools/registry-types.ts:152`).
+
+## Trace
+
+### Acquisition — `buy_machine` / `lease_machine`
+
+- Handler: `machinery.ts:880` (`buy_machine` invoke) and `:1808` (`lease_machine` invoke), both requiring `context.catalog.equipment.machines` (returns `CATALOG_UNAVAILABLE` when absent).
+- Gates, in order: tier qualification (`machineTierAllowedFor`, `engine/equipment-acquisition.ts:38` → `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce`), used-listing availability, factory-option validation, `latePlantingWindowVerdict` (`machinery.ts:~525`; only fires when a crop scope/explicit crop is given), machine-id issuance through `nextMachineId` (caller `machineId` is ignored and echoed in `ignoredArgs`), `duplicateEquipmentAcquisition` (`DUPLICATE_EQUIPMENT`, enabling `sell_machine`), daily idempotency marker `equipment_order:` in `programsState.applications`.
+- Lead time: new kit observes `equipmentLeadTimeDays`; used kit delivers same tick. `lease_machine` rejects `LEAD_TIME_EXCEEDS_HORIZON` (`machinery.ts:~1875`) — `buy_machine` has no equivalent horizon guard (verified by inspection of the buy handler, which only uses `leadTimeDays` for delivery depth/queue position).
+- Financing: `buy_machine` optionally routes through the shared `dealer_financing` credit product (`machinery.ts:880` description + `dealerQuote`); the ledger leg is posted after the credit check, and `buyMachine` (`engine/equipment-acquisition.ts:49`) owns the asset-side insertion (`recordPurchaseBasis` for tax basis).
+- Lease: first month debited via `leaseMachineCostCents` (`engine/equipment-acquisition.ts:159`); 11 remaining payments written as `kind: 'lease_payment'` scheduled items (`machinery.ts:1971`) and settled by the Night obligation pass (`engine/finance/obligations-night.ts:503-575`, `'lease_payment'` in the settled-kind list at `:54`). Leased kit carries no equity and is repossessed at stored expiry.
+- Owner hours: `EQUIPMENT_ACQUISITION_OWNER_HOURS.buy/.lease = 0.25` (`engine/equipment-acquisition.ts:27`).
+
+### Fuel — `refuel`
+
+- Handler `machinery-logistics.ts:780`: validates positive integer `litres`; yard fill reads the 2,000 L tank, falls back to a next-morning delivery when the yard runs short, adds bulk tiers (2 % at 500 L, 5 % at 1,000 L) and an elevator-pump premium; winter grade protects cold starts.
+- Persisted fuel lots carry `fuelGrade`, `fuelContaminationPct`, `fuelQualityStamp` (opening lot `engine/scenario.ts:72-82`), and `machineFuelBurnL` (`engine/machinery.ts:1627`) is the single burn authority.
+
+### Maintenance — `schedule_maintenance`
+
+- Handler `machinery.ts:1739`: rejects unknown machine (`UNKNOWN_MACHINE`), already-scheduled (`MAINTENANCE_ALREADY_SCHEDULED`), and not-due (`SERVICE_NOT_DUE`) where due is `machineServiceOverdue` or `odometerKm >= MACHINE_SERVICE_DISTANCE_KM`; then stamps `maintenanceScheduled: true`.
+- Execution: `createMachinerySystem` (`engine/machinery-system.ts:266`) calls `runScheduledMaintenance` (`:725`, definition `:2829`) which also auto-services any overdue machine. It charges `machineMaintenanceCostCents`, heals to 100 via `repairMachine`, resets `lastServiceEngineHours`/`odometerKm`, and when cash is short clears the flag and emits `MAINTENANCE_DEFERRED` (no partial posting). A `SERVICE_DUE` notice names `schedule_maintenance`.
+- So maintenance does execute at Night, and it is not opt-in: an overdue machine is serviced automatically.
+
+### Repair — `repair_machine` and `manage_shop`
+
+- `repair_machine` (hand-written schema, `machineId`, `conditionGain`, `express`) quotes the engine-computed cost, sets downtime (`readyTick`, `outOfService`), express +50 % / one day shorter, yard-vs-dealer vendor gates (skill gate, half cash, parts on hand) — see `machinery-repair.ts:57-120` and `repairDowntimeDays`.
+- `manage_shop` (`shop.ts:27-131`):
+  - `due`: `maintenanceDue(state)` + `shopAlerts`.
+  - `order`: `orderParts` (`engine/shop.ts:...`) with lead time; `UNKNOWN_PRODUCT`/validation on bad part id.
+  - `open`: requires `partId in SHOP_PARTS`, then `openRepairJob` (`engine/shop.ts:308`) which enforces one open job per machine (`JOB_ALREADY_OPEN`), `MAX_REPAIR_JOBS` (`RECORD_CAP_EXCEEDED`), bay hours (`CAPACITY_EXCEEDED`), at least one part on hand (`INSUFFICIENT_INVENTORY`), and cash (`INSUFFICIENT_FUNDS`); it debits the quote, consumes the part, stamps `outOfService`, `readyTick` and `workshopJobId`.
+  - `complete`: `completeRepairJob` (`engine/shop.ts:434`) refuses `NOT_FOUND`, `ALREADY_CONTAINED`, `NOT_READY` (before `readyDay`), keeps the machine down until the last open job completes, and applies `repairMachine` condition gain plus `lastServiceEngineHours`/`odometerKm` reset for service jobs.
+  - `upgrade`: bounded `upgradeShopBayHours`; `status`: parts, jobs, bay hours and `bayCapacitySource`.
+- `createMachinerySystem` nightly pass also calls `applyMachineWear` (`engine/machinery.ts:252`, with `COLD_WEAR_MULTIPLIER = 4` at `:154`) and `machineFuelBurnL` when the farm's own machines run.
+
+## Critical wiring result for this persona
+
+`acceptCustomJob` never binds the operator's own fleet: `customJobFieldEffect` (`engine/custom-job-market.ts:220`) books an *external* contractor crew and constructs the work order with `machineId: null, operatorId: null` (`:291-292`). No `applyMachineWear`, `machineFuelBurnL`, `repair_machine`, or `schedule_maintenance` cost is ever incurred by a custom job. Conversely, every capital item a custom-hire operator buys or leases is invisible to the service revenue loop.
 
 ## Evidence matrix
 
-| Tool / action | Exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `buy_machine` | Generated fallback (`equipmentId`, `used`, `financed`, `options`, `recommendationId`, …). | `machineryToolEntries` order 44, phase `M/A/E`. Gates: catalog id, `machineTierAllowedFor`, used availability, options, lead-time window, lifting window, owner-hours ≤ 16/day, financing limit, cash, duplicate equipment. | Inline `invoke`. | Adds a `MachineState`, posts cash/equipment and optional term loan; stamps delivery ordinals. | Delivery notices in `machinery-system` Night pass (`applyDeliveryNotices`, line 687/2233); availability gates binding. | `machinery.machines`, `programsState.applications` order key, `finance.termLoans`; invariants validate machines and cash = ledger. | `get_machinery_status`, delivery notice. | Balanced purchase/financing postings. | `src/farmbench/engine/equipment-acquisition.ts#buyMachine` (48), `#machineTierAllowedFor` (33); `tools/registry/machinery.ts#buy_machine`. | source-verified |
-| `lease_machine` | Generated fallback. | Order 68, phase `M/A/E`. Gates: catalog lease price, tier qualification, options, lead time. | Inline `invoke`. | Adds leased machine, posts first month, schedules 11 `lease_payment` items; stores expiry. | `machineryLeaseNight` settles `lease_payment`; `repossessExpiredLeases` at Night. | Machine lease stamps, `scheduled`, term loans none; leased units barred from auction. | Status shows lease expiry. | Balanced lease postings. | `equipment-acquisition.ts#leaseMachineCostCents` (102); `tools/registry/machinery.ts#lease_machine`. | source-verified |
-| `refuel` | Generated fallback (`machineId`, `litres`, `source`, `grade`). | `machinery-logistics` `refuelToolEntry` order 73, phase `M/A/E`. | Inline `invoke`. | Fills machine tank from yard lots FIFO or elevator pump; schedules next-morning fuel delivery for shortfall. | Fuel delivery Night pass; yard-tank leak Night pass. | Machine `fuelTankL`/`winterDiesel`, inventory lots, `scheduled` `fuel_delivery`, prepaid expense. | Reserve/usable litres returned; cold-start notices. | Fuel expense / inventory / cash postings. | `engine/machinery.ts#refuelTank`, `#machineFuelBurnL` (1552); `tools/registry/machinery-logistics.ts#refuelToolEntry`. | source-verified |
-| `schedule_maintenance` | Generated fallback (`machineId`). | `machineryToolEntries` order 47, phase `E` only. Refuses unknown machine, already scheduled, service not due. | Inline `invoke`. | Sets `maintenanceScheduled: true`; quote is `machineMaintenanceCostCents(machine)`. | `machinery-system.ts#runScheduledMaintenance` (line 2680, called at Night line 673) charges the exact quote, repairs to full condition, resets hour/km clocks, defers on insufficient cash with a notice. | Machine service clocks; cash/repairs ledger. | `SERVICE_DUE`, `MAINTENANCE_COMPLETED`, `MAINTENANCE_DEFERRED` notices. | Balanced repairs/cash posting. | `machinery-system.ts#runScheduledMaintenance`; `tools/registry/machinery.ts#schedule_maintenance`. | source-verified |
-| `repair_machine` | **Hand-written** TypeBox (`machineId`, `conditionGain`, `vendor`, `workerId`, `express`). | `repairToolEntries` order 46, phase `M/A/E`. Gates: machine exists, not full, no pending repair, yard skill/parts, cash, once-key. | Inline `invoke`. | `machineRepairQuote`, `repairMachine`, sets `outOfService` + `readyTick`, persists `repairResumeWorkOrderIds`, consumes parts. | `machinery-system.ts#completeReadyRepairs` (1049, called at line 269) resumes exactly the recorded orders. | Machine condition/resale, inventory parts, ledger; `assertStateInvariants` before return. | Quote + `publishedQuoteCents` audit basis + downtime. | repairs debit = parts + labour; cash credit labour, inventory credit parts. | `engine/machinery.ts#machineRepairQuote`, `#repairMachine`, `#pausedWorkOrderIdsForMachine`; `tools/registry/machinery-repair.ts#repair_machine`. | source-verified |
-| `manage_shop` (`due`/`order`/`open`/`complete`/`upgrade`/`status`) | Generated fallback; `hours` is **absent** from the provider key set (it lives only in `ENV_READINESS_HANDLER_ARG_KEYS`, not `COMMON_TOOL_ARG_KEYS`). | `shopToolEntries` order 112.1, phase `M/A/E`. | `invoke` switch (shop.ts registry lines 40–133). | `orderParts` buys parts with lead time; `openRepairJob` consumes a part, books 4 bay hours, sets machine `outOfService`/`readyTick`, pays the quote; `completeRepairJob` applies `repairMachine` after the ready day and clears service; `upgradeShopBayHours` raises `bayHours` at **zero cost** (`costCents: 0`). | No Night caller for shop jobs; completion is agent-driven. `openRepairJob` does not set `repairResumeWorkOrderIds`. | `extendedSystems.shop` (parts/jobs/bayHours) bounded by 12 lines/jobs and 64 bay hours. | `shopAlerts` publishes due/ready/replacement rows. | repairs/cash on order/open; completion posts nothing. | `engine/shop.ts#orderParts` (179), `#openRepairJob` (308), `#completeRepairJob` (426), `#upgradeShopBayHours` (138); `tools/registry/shop.ts#manage_shop`. | source-verified |
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | six tools, one registration each, upright domain/phase |
+| Reachable | pass | no availability/prerequisite gate blocks a fresh farm |
+| Executed | pass | handlers route to engine authorities; Night callers exist for maintenance (`runScheduledMaintenance`) and lease payments (`obligations-night`) |
+| Effective | **fail for the persona** | capital state never feeds `acceptCustomJob`; no fuel/wear/repair cost is posted for custom work |
+| Observable and recoverable | pass | `get_machinery_status`, `manage_shop due/status`, notices for service due/deferred/completed; specific rejection codes |
+| Settled and durable | pass | asset + ledger + tax basis via `buyMachine`/`recordPurchaseBasis`; lease payments settled at Night; repossessed at expiry |
+| Repeatable and economical | not established | source arithmetic only; no runtime probe |
 
-## Complete trace
+## Stage findings
 
-1. **Registry/schema.** `machineryToolEntries` is spread into `TOOL_REGISTRY`; `repairToolEntries`, `hireContractorToolEntry` and `refuelToolEntry` are spread inside it. `repair_machine` is the only stage-2 tool with a hand-written closed `inputSchema`; the rest are generated from `fallbackArgKeysFor` (registry.ts 1401–1420). `manage_shop` advertises `upgrade` in prose but its provider key set has no `hours`, so a schema-driven caller cannot express the upgrade amount even though the handler reads `input['hours']` (shop.ts registry line 103).
-2. **Availability.** No stage-2 tool declares a `prerequisite`, so all are visible from the opening in their declared phases. The enabling path for T2/T3 machines is real: `manage_workforce certify` books a seeded exam (`workforce.ts#attemptCertification`) or a hired hand carries `equipment_training`.
-3. **Execution.** Purchases/leases mutate machines and the ledger and schedule future payments; refuel moves real diesel lots and schedules delivery; maintenance is executed by the Night machinery pass; repair posts cash and downtime and records resume-on-repair ids.
-4. **Effective gates.** Lead times are checked against the horizon, financing is a real term loan, duplicate equipment is refused, and a machine that cannot arrive before the final planting day is refused. Fuel grade is lot-derived for yard draws and caller-chosen only for the elevator pump purchase. Maintenance charges the same quote it prints.
-5. **Observation.** `get_machinery_status` reports condition, hours, out-of-service, maintenance status, lease expiry, fuel/cold state and contractor quotes; `manage_shop due/status` and `shopAlerts` report due/ready/replacement rows.
-6. **Ledger/NAV.** Every mutation posts a balanced entry and recomputes `finance.cashCents` from the journal. Machine NAV is the recorded resale basis; repairs price from the stable full-condition basis so a repair cannot compound NAV.
+- **F26-06 (High)** — The custom-hire revenue loop is decoupled from the operator's fleet: `customJobFieldEffect` hires regional contractor capacity (`bookContractor`) and creates a machine-less work order (`machineId: null`), so a bought/leased machine, its fuel, maintenance and repair costs never enter a custom job. The persona's entire capital stage cannot feed its revenue stage, and machinery purchase can never be repaid by custom work.
+- **F26-07 (Low)** — `buy_machine` has no `LEAD_TIME_EXCEEDS_HORIZON` guard equivalent to `lease_machine` (`machinery.ts:~1875`); a new machine ordered late in the 365-day run can be charged for equipment that arrives after the horizon. (Source-verified asymmetry; no probe.)
+- **F26-08 (Low)** — `schedule_maintenance` is `E` only while `manage_shop open` (a `service` job via `openRepairJob`) is `M/A/E`; the same service is reachable through two tool surfaces with different phase windows and two different downtime/cost paths (flat Night service vs bay-gated shop job).
 
-## Resolved since prior audit
-
-- **Prior CH-13 (Low, resolved).** `COLD_WEAR_MULTIPLIER` (`engine/machinery.ts#COLD_WEAR_MULTIPLIER`, line 167) now has live consumers: `machinery-system.ts#createMachinerySystem` (line 439), `tools/registry/inputs.ts` (line 997) and `tools/livestock/registry-livestock.ts` (line 1840). It is no longer a dead export.
-
-## Helper liveness notes
-
-- `bookCustomHireReplacement` (paid downtime cover) is exported but has no registered tool caller; `manage_shop` only quotes replacement cover in alerts. `quoteRepairReplacementCover` reads `state.contractorCapacityPct`, which has no engine writer in the opening, so the pool signal defaults to 100% (24 combine crew-days).
-- `COLD_WEAR_MULTIPLIER` is now consumed (see above).
-
-## Findings
-
-- **CH-12** (Medium) — free `manage_shop upgrade`; `hours` missing from the provider schema; `openRepairJob` does not record paused work orders for resume-on-repair.
-- **CH-05** (High, cross-cutting) — immediate `hire_contractor` capacity is not persisted; see Stages 3/4.

@@ -1,0 +1,13 @@
+reflection close: OK
+day 1 (1/evening -> 2/morning) code=OK night=1 -> R-irrigate:true:needs_activation | R-feed:false:no_execution_seam; irrigateOrders=1; changed=true; notices=20
+reflection close: OK
+day 2 (2/evening -> 3/morning) code=OK night=2 -> R-irrigate:false:already_scheduled | R-feed:false:no_execution_seam; irrigateOrders=1; changed=true; notices=27
+reflection close: OK
+day 3 (3/evening -> 4/morning) code=OK night=3 -> R-irrigate:false:already_scheduled | R-feed:false:no_execution_seam; irrigateOrders=1; changed=true; notices=34
+reflection close: OK
+day 4 (4/evening -> 5/morning) code=OK night=4 -> R-irrigate:false:already_scheduled | R-feed:false:no_execution_seam; irrigateOrders=1; changed=true; notices=41
+reflection close: OK
+day 5 (5/evening -> 6/morning) code=OK night=5 -> R-irrigate:false:already_scheduled | R-feed:false:no_execution_seam; irrigateOrders=1; changed=true; notices=48
+total irrigation work orders: 1
+lastAutomationNight stamp: {"yearIndex":0,"day":5,"executions":[{"ruleId":"R-irrigate","kind":"irrigation_timer","applied":false,"reason":"already_scheduled"},{"ruleId":"R-feed","kind":"auto_feeder","applied":false,"reason":"no_execution_seam"}]}
+notice count: 48 automation notices: 15

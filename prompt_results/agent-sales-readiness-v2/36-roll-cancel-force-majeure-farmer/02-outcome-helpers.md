@@ -1,52 +1,41 @@
-# Stage 2 — Outcome helpers
+# 02 — Outcome helpers
 
-Question: do `contractRollOutcome`, `contractCancelOutcome` and `forceMajeureClaimStatus` have live
-callers, or are they dead decision helpers?
+**Question:** do `contractRollOutcome`, `contractCancelOutcome` and `forceMajeureClaimStatus` have live callers?
 
-## Caller map
+## Verdict
 
-| Helper | Definition | Live callers |
+**Yes — all three are on live settlement paths. The suspected dead/advisory seam does not exist in the current tree.**
+
+## Live-caller chains (source-verified)
+
+| Helper | Live callers | Reference |
 |---|---|---|
-| `contractRollOutcome` | `src/farmbench/engine/marketing-contracts.ts:1526-1575` | `src/farmbench/tools/registry/advanced-systems.ts#rollForwardContractTool` (1489) — registered as `roll_forward_contract` (`advancedSystemsToolEntries`, 3077–3086). |
-| `contractCancelOutcome` | `marketing-contracts.ts:1592-1645` | `advanced-systems.ts#cancelForwardContractTool` (1821) — registered as `cancel_forward_contract`. |
-| `forceMajeureClaimStatus` | `marketing-contracts.ts:1659-1684` | `advanced-systems.ts#claimForceMajeureTool` (1989); `tools/registry/quotes.ts#getContractTerms` (756); `tools/registry/compliance.ts#getForceMajeure` (836); internal `marketing-contracts.ts#fileForceMajeureRecord` (270). |
+| `contractRollOutcome` | `roll_forward_contract` tool handler | `src/farmbench/engine/marketing-contracts.ts:1620` → `src/farmbench/tools/registry/advanced-systems.ts:1530` (inside `roll_forward_contract`, `advanced-systems.ts:1472`) |
+| `contractCancelOutcome` | `cancel_forward_contract` tool handler | `marketing-contracts.ts:1686` → `advanced-systems.ts:1864` (inside `cancel_forward_contract`, `advanced-systems.ts:1825`) |
+| `forceMajeureClaimStatus` | `claim_force_majeure` tool handler; `get_contract_terms`; `get_force_majeure`; `fileForceMajeureRecord` | `marketing-contracts.ts:1759` → `advanced-systems.ts:2032`; `quotes.ts:794`; `compliance.ts:847`; `marketing-contracts.ts:299` |
 
-All three are **live**, not dead: the "advisory-only helper" suspicion is disproved at the caller
-level. Whether those callers can commit is a different question (stages 4–6): the roll caller is
-unreachable at validation, and the cancel/claim callers are rejected by the invariant gate after the
-handler runs.
+Every helper is exported and every caller reads the helper's result into either a state mutation or a cash posting:
 
-Related helper with a live caller: `forceMajeureReconciliationCents`
-(`marketing-contracts.ts:111-116`) is called by `settleDueForwardContracts` (1049).
+- `contractRollOutcome`'s `feeCents` is posted to the ledger (marketing debit / cash credit) at `advanced-systems.ts:1556-1580`, and its `priceDeltaCents`/`newPriceCentsPerUnit` rewrite the contract (`advanced-systems.ts:1591-1606`).
+- `contractCancelOutcome`'s `feeCents` and spread are split into two balanced ledger postings (`advanced-systems.ts:1893-1943`), and the contract is rewritten via `cancelledForwardTerms` (`advanced-systems.ts:1945`).
+- `forceMajeureClaimStatus`'s `granted` gates relief: `CLAIM_DENIED` leaves the contract `open` (`advanced-systems.ts:2033-2045`), while a granted claim rewrites it via `relievedForwardTerms` (`advanced-systems.ts:2049-2055`).
 
-## Findings
+The derived helper `forceMajeureReconciliationCents` (`marketing-contracts.ts:110`) is also live: it is called by `settleDueForwardContracts` (`marketing-contracts.ts:1191`) when a relieved contract reaches its delivery day, and posts the reconciliation debit (verified in [08-settlement-and-evidence.md](08-settlement-and-evidence.md)).
 
-### H1 [High] `isRelievedOrCancelledStatus` is published for a consumer that does not exist
+## What is broken or missing for an AI agent
 
-- **Where:** `src/farmbench/engine/info-state.ts:151-167` defines `EXCUSED_CONTRACT_STATUSES`
-  (`['relieved','cancelled']`), `isExcusedContractStatus` and the alias
-  `isRelievedOrCancelledStatus`, documented as "Alias used by the state-invariant owner".
-  The state-invariant owner (`src/farmbench/engine/state/invariants.ts#assertMarket`, 1752–1856)
-  never imports it; its status whitelist at 1805 is
-  `['open','pending_payment','settled','defaulted']`.
-- **Why it matters:** the two tools that produce excused statuses
-  (`advanced-systems.ts:1902-1911`, `2006-2015`) are guaranteed to produce an invalid state. The
-  helper that was supposed to keep the invariant in sync is an orphan, which is exactly how the
-  mismatch escaped.
-- **Evidence:** source-verified (grep over `src/` finds callers only in `advanced-systems.ts` for
-  `isExcusedContractStatus`; zero for `isRelievedOrCancelledStatus`).
-- **Fix:** use the predicate in `assertMarket` (see stage 5/6 findings) or delete the alias and stop
-  documenting a consumer that does not exist.
+1. **The roll helper is reachable only behind a schema defect.** Although `contractRollOutcome` runs correctly, the enclosing `roll_forward_contract` handler is blocked for a natural call because the generated provider schema requires `positionId`/`position` (`src/farmbench/tools/registry.ts:592`), which the handler never reads. See [04-roll.md](04-roll.md) and finding F-01.
+2. **`contractCancelOutcome`'s in-band `cancelFeeCents` override is a total, not a per-bushel rate.** The helper compares the caller value to `cancelBand.minCentsPerBu * quantity` / `maxCentsPerBu * quantity` (`marketing-contracts.ts:1712-1720`), while the tool argument name reads like a per-bushel fee. Passing `cancelFeeCents: 10` on 100 bu is classified out-of-band and ignored (`runtime-probed`, `### 4b`).
+3. **A dead positive-spread branch.** Because `contractCancelOutcome` floors the buyback at the contract price (`marketing-contracts.ts:1729-1732`), `netCents + feeCents` can never be positive, so the `spreadCents > 0` ledger branch in `cancel_forward_contract` (`advanced-systems.ts:1884-1896`) is unreachable.
 
-### H2 [Low] Helpers price but do not own the state patch
+## How to fix
 
-- **Where:** `contractRollOutcome` / `contractCancelOutcome` return economics only; the handlers
-  rebuild the contract patch themselves (`advanced-systems.ts:1550-1566`, `1902-1911`).
-- **Why:** the helper's `netCents` and the persisted contract can drift (the cancel handler derives
-  `spreadCents = outcome.netCents + outcome.feeCents` separately at 1848).
-- **Fix:** return the contract patch from the helper and have the handler apply it once.
+- Fix the `roll_forward_contract` required-argument group (finding F-01); the helper itself needs no change.
+- Document `cancelFeeCents` as a **total** in the tool schema (`advanced-systems.ts:1825`) or change the helper to take `feeCentsPerUnit` like the roll helper.
+- Keep the unreachable branch or remove it; do not let it imply cancellation can pay cash.
 
-## Verdict for the stage
+## Evidence classes
 
-Helper liveness **passes**; the supporting predicate is orphaned (**H1**), which directly enables the
-cancel/claim blockers.
+- `source-verified`: the four caller sites and the helper bodies listed above.
+- `runtime-probed`: `roll_forward_contract` (`### 3b`, `feeCents: 400`), `cancel_forward_contract` (`### 4`, `feeCents: 1250`), `claim_force_majeure` (`### 5a`, `### 5d`), reconciliation (`### 6`, `reconciliationCents: 1250`).
+- `documented`: `lat.md/marketing-channels.md#Forward contracts and collections` ("contractRollOutcome and contractCancelOutcome ignore out-of-band fee overrides; the cancel buyback is floored at the contract price") and `lat.md/compliance-trade.md#Compliance and trade integrity`.

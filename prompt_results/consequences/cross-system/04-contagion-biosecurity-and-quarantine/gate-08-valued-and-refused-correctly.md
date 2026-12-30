@@ -1,39 +1,36 @@
-# Gate 08 - Valued and refused correctly
+# Gate 08 — Valued and refused correctly
 
-**Verdict: Partial** (source-verified)
+## Verdict
 
-Every live-animal and livestock-product outlet traces through one `livestockSaleGate`, and donation/neighbour/insurance/collateral/feed outlets share `sharedOutletLotBlock`. Three refusals are incomplete: egg lots are not held after collection (F-04-06), a prevalence-only disease is not quarantined (F-04-12), and a material episode can be shed by herd replacement (F-04-05).
+**Partial** (source-verified). One authoritative sale gate feeds live sale, cull, auction, processing, product sale and processor delivery; lot food-safety and apiary holds feed donation/neighbour/salvage/insurance/collateral outlets. Two holes: `rehome_livestock` bypasses every gate, and alternate consumption outlets do not resolve source-herd withdrawal/residue from state.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `sell_product`, `send_to_processing`, `manage_livestock action=sell`, `cull_livestock`, `manage_livestock action=auction/processor_delivery`, `donate`, `clear_honey_residue`, `dispose_contaminated_eggs` |
-| Registration and availability predicate | `sell_product`/`send_to_processing` gated by `LIVESTOCK_ONLY_TOOLS` until the livestock domain exists (product sale also opens for value-added inventory); `cull_livestock` and `manage_livestock` require the livestock domain |
-| Handler | `registry-livestock-sales.ts#sellLivestockProduct`; `src/farmbench/tools/registry/markets.ts` `send_to_processing`; `registry-livestock.ts#sellLivestock`, `#liveHeadSaleGateBlock`; `src/farmbench/tools/registry/animal-care.ts#animalCareEntries`; `registry-livestock-depth.ts` auction/processor delivery; `src/farmbench/engine/community.ts#resolveDonationLot` |
-| Engine mutation | Gate is read-only except `postEvasionFine`; sale removes head/value via `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` and posts ledger entries
-| Scheduler/Night caller | `src/farmbench/engine/market-system.ts#settleDueProcessing`; Night herd tick for mortality
-| Persisted state | `HerdState.disease`, `treatments`, `clinicalSick`, `quarantineUntilDay`, `materialVectorEpisodeIds`; `InventoryLotState.grade/quarantined/lotHoldUntilTick/residueTestResult`; `FarmState.healthEpisodes`; `extendedSystems.livestockEvasionFines` |
-| Observation/alert | Sale refusals publish `code`, `reason`, `enablingTool`, withdrawal cause; `get_food_safety_status`; lot badge `lienSaleStatusForLot` |
-| Recovery action | Treat/vet/quarantine/dispose/regrade; lien release for pledged lots
-| Buyer/disposal gate | `livestockSaleGate` (`CLINICAL_SICK`, `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_BLOCKED`, `WITHDRAWAL_ACTIVE`, `COHORT_MIXED_WITHDRAWAL`, `TRACEABILITY_INCOMPLETE`, `DEADSTOCK_NOT_SALEABLE`, `CERTIFICATE_REQUIRED`, `IMMATURE_BATCH`, `ANIMAL_NOT_FOUND`); `lotFoodSafetyBlock`; `livestockResidueTest`; `livestockLotWithdrawalBlock`; `sharedOutletLotBlock`; `apiarySaleBlocked`
-| Ledger/NAV settlement | Proceeds to cash/receivables; book value removed; evasion fine to `fines`/cash/`accounts_payable`; residue fine to `fines`; refusal pays zero |
-| Exact source symbol | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool` |
-| Evidence class | source-verified |
+| Public tool / action and schema | `manage_livestock action=sell`; `cull_livestock`; `manage_livestock action=auction` / `process_livestock`; `send_to_processing`; `sell_product`; `sell_livestock_product`; `rehome_livestock`; `euthanize_livestock`; donation (`donate_to_food_bank`/community), `trade_with_neighbour`, `collect_waste`, `insurance` claim, `salvage`, `collateral`, `feed_diversion`, `custom_slaughter`. |
+| Registration and availability predicate | Livestock sale/auction/cull need live herds; processor requires a slot; product sale requires inventory; donation requires a food-bank intake window; `rehome_livestock` `available: state.livestock.length > 0`. |
+| Handler | Sale gate callers: `registry-livestock.ts:2698`; `registry-livestock-sales.ts:424` (product gate), `:1521` (scheduled pickup); `registry-livestock-depth.ts:286` (auction), `:529`; `animal-care.ts:1307` (`process_livestock`); `markets.ts:2013` (`send_to_processing`); `animal-care.ts:1027` (`cull_livestock` via `liveHeadSaleGateBlock`). |
+| Engine mutation | `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:494`) returns `{allowed, code, enablingTool, ...}`; `lotFoodSafetyBlock` (`:175`); `livestockResidueTest` (`:196`); `livestockLotWithdrawalBlock` (`:244`); `lotConsumptionBlock` (`src/farmbench/engine/food-safety.ts:928`); `sharedOutletLotBlock` (`:1016`); `apiarySaleBlocked` (`:1060`). |
+| Scheduler / Night caller | Night processor pickups settle via `settleDueProcessing` (`src/farmbench/engine/market-system.ts`), which re-reads the sale-gate certificate carried onto the pickup item. |
+| Persisted state | `HerdState.disease`, `quarantineUntilDay`, `treatments`, `clinicalSick`, `evasionMarker`, `materialVectorEpisodeIds`; `InventoryLotState.lotHoldUntilTick`, `residueTestResult`, `grade`, `quarantined`, `refusalReason`; `apiary[].honeyWithdrawalUntilTick`. |
+| Observation / alert | `saleGate` decision projection; `withdrawal` alert; `apiary_hold` alert; `disposal` slice. |
+| Recovery action | Enabling tool mapping in `livestockSaleEnablingTool` (`src/farmbench/engine/livestock-sale-gate.ts:127`): `treat`, `standstill_status`, `movement`, `dispose`, `inspect`, `feed`. |
+| Buyer / disposal gate | `livestockSaleGate` is the single authority; `lotConsumptionBlock` | `sharedOutletLotBlock` is the lot authority; `honeyTradeBlocked` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:29`) is the honey authority. |
+| Ledger / NAV settlement | Sale proceeds post only after a cleared gate (`registry-livestock-sales.ts`, `markets.ts`); `refusedLotDisposal` routes refused lots to `lotDisposalCostCents`; `weanedHerdNavCents` supplies the NAV basis; `computeNav` reads herd value. |
+| Exact source symbols | `LIVESTOCK_SALE_GATE_CODES`, `livestockSaleGate`, `livestockSaleEnablingTool`, `lotFoodSafetyBlock`, `livestockResidueTest`, `livestockLotWithdrawalBlock`, `lotConsumptionBlock`, `SharedConsumptionOutlet`, `sharedOutletLotBlock`, `apiarySaleBlocked`, `honeyTradeBlocked`, `procedureAdjustedSaleCents`. |
+| Evidence class | `source-verified` |
 
-## Proof
+## Outlets verified to refuse the same truth
 
-- **One authority**: the seven call sites are auction (`registry-livestock-depth.ts`), processor delivery (`registry-livestock-depth.ts`), product sale (`registry-livestock-sales.ts#livestockProductGateBlock`), scheduled pickup (`registry-livestock-sales.ts`), live cull (`registry-livestock.ts#liveHeadSaleGateBlock`), `cull_livestock` (`animal-care.ts`) and `send_to_processing` (`markets.ts`). No live outlet was found that removes head without it.
-- **Order is deliberate**: clinical sickness first (nothing can clear it by a grade), then arrival standstill, herd quarantine, bought-in quarantine, material episode, ASF radius, HPAI zone, withdrawal, deadstock, certificate, broiler maturity. A diseased or withdrawn animal is refused before head removal.
-- **Caller attestations are ignored**: `IGNORED_MOVEMENT_CLEAR_FLAGS` lists `certificateOnFile`, `clearStandstill`, `quarantineCleared`, `withdrawalCleared`, and the gate reads only state.
-- **Donation parity**: `donate` resolves a lot and passes `sharedOutletLotBlock`, which reads grade/hold/quarantine, traceability, residue state and unsound grades. Donated standing is neutralised in NAV so a gift books no credit.
-- **Gap 1**: an egg lot minted during withdrawal has no hold; after expiry the same gate and residue draw see it as clean (F-04-06).
-- **Gap 2**: a pen with infected animals but `quarantined: false` passes the quarantine leg (F-04-12).
-- **Gap 3**: a replaced herd is outside the material episode keyed to the old herd id (F-04-05).
-- **Gap 4**: honey residue clearance can read another colony's lot (F-04-08).
-- **Honey**: `livestockLotWithdrawalBlock` returns `null` for `honey_extracted` by design; the apiary clock and residue flag are the honey authority, checked at spot, auction, processor, neighbour and donation outlets.
+- **Live sale / cull / auction / processing / processor delivery / product sale** all call `livestockSaleGate` before head, inventory, cash or receivables move. The codes checked include `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_BLOCKED`, `WITHDRAWAL_ACTIVE`, `COHORT_MIXED_WITHDRAWAL`, `CLINICAL_SICK`, `TRACEABILITY_INCOMPLETE`, `DEADSTOCK_NOT_SALEABLE`, `CERTIFICATE_REQUIRED`, `IMMATURE_BATCH` (`src/farmbench/engine/livestock-sale-gate.ts:76-95`).
+- **Premium relabel** — caller-supplied `grade`, `priceCentsPerHead`, `priceCentsPerKg`, `transport`, capacity and certificate values are ignored/echoed (`ignoredArgs`) across `cull_livestock`, `process_livestock`, `send_to_processing`, `sellLivestockProduct`; nursery/new-grades come from state.
+- **Lot outlets** — `lotConsumptionBlock` runs `lotGradeHoldQuarantineBlock` (contaminated eggs, active lot hold, quarantined lot, unsound grade, refusal reason) before residue/traceability. `sharedOutletLotBlock` adds bushel-only enforcement for insurance/salvage/collateral. `apiarySaleBlocked` blocks honey while any colony withdrawal or residue violation is active.
+- **Processor capacity** — `processorDeliveryAcceptance` refuses when `bookedHead + requestedHead > dailyCapacityHead`, keyed by `processorSlotLedgerKey` (`src/farmbench/engine/livestock-processing.ts:225`), and `withProcessorSlotBooking` records the booking once (`:272`).
 
-## Gate-specific regressions
+## Refusal gaps
 
-- Positive: diseased herd -> every outlet (auction, processor, product, cull, send_to_processing) returns the same gate code and removes no head.
-- Negative: clean herd -> outlets settle; a caller `withdrawalCleared: true` changes nothing.
+1. **`rehome_livestock` bypass** — the handler (`src/farmbench/tools/registry/animal-care.ts:1782`) removes head and records a transfer without consulting `livestockSaleGate`, `lotFoodSafetyBlock` or `lotConsumptionBlock`. A quarantined, clinically sick, withdrawing or dead-stock herd can be rehomed out, and `removeHead` is called without the requested `animalIds`, so the wrong animals may leave. (Finding F1.)
+2. **Alternate-outlet withdrawal/residue gap** — `lotConsumptionBlock` only tests residues when `options.seed` is supplied and defaults `withdrawalActive` to `false` (`src/farmbench/engine/food-safety.ts:955-970`). `donationOutletDecision` (`community.ts:292`), `neighbourSaleBlock` (`community.ts:404`), `insuranceOutletLotDecision` (`insurance.ts:122`), `droughtOutletLotBlock` (`water-rights.ts:491`), `dairy-operations.ts:868`, `fishLotConsumptionBlock` (`animal-enterprises.ts:1638`) do not pass `withdrawalActive`, so a residue-required lot with no persisted residue result can pass when no seed is present. (Finding F6.)
+3. **Material-vector episode is permanently refused** — fail-closed but not recoverable (Finding F2).
+

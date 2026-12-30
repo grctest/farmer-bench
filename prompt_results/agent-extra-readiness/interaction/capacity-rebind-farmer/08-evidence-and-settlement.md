@@ -1,57 +1,55 @@
-# Stage 8 — Evidence and settlement
+# 08 Evidence and settlement — what the fixed-seed year can and cannot show
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; committed-artifact: `docs/reference/scripted-year-baseline.json`;
-runtime-probed: none (fixed-seed dispatcher probe skipped by operator order).
+**Verdict:** purchases settle and capacity rebinds in short fixed-seed probes; the committed 365-day seed-1 artifact does not exercise any capacity purchase and is loss-making, so the year-scale capacity-rebind claim is unverified.
 
-Question: does a fixed-seed 365-day year produce observable evidence that purchases
-rebind slots and raise throughput, or is capacity cosmetic?
+**Evidence:** `source-verified`, `artifact` (`docs/reference/scripted-year-baseline.json`), `runtime-probed` (`probe-01`–`probe-04`).
 
-## What works
+## Settlement of purchases and work
 
-- **Capacity is observable every phase.** The observation `capacity` slice
-  (`src/farmbench/engine/observe-views.ts:5323-5336`, typed at
-  `src/farmbench/engine/observe.ts:2715-2722`) and `get_action_capacity`
-  (`src/farmbench/tools/registry/scheduler.ts:190-336`) are both state-derived on
-  each call.
-- **Purchases settle through the ledger.** `buy_machine` posts an equipment/cash
-  pair (`src/farmbench/tools/registry/machinery.ts:1250-1267`) and persists the new
-  machine (`:1268-1280`); `hire_worker` persists an employed worker
-  (`src/farmbench/tools/registry/labor.ts:622-645`). Both are real state mutations
-  that the derivation reads (stage 4), so a paired snapshot would show different
-  `phaseCapacity` inputs (`capacity.ts:457-504`).
-- **The committed reference year exercises the public tool surface.**
-  `docs/reference/scripted-year-baseline.json` records scenario outcomes and NAV/
-  profit metrics, checked by `scripts/check-reference-year.ts`; a wiring regression
-  in the tool/dispatch path would drift it.
-- **Work completed after dispatch settles** via `recordCompletedWorkOrder` and the
-  fuel/wear ledger in `src/farmbench/engine/scheduler/index.ts:2537-2560`, so
-  throughput is not cosmetic once it dispatches.
+- `buy_machine` posts the purchase cost through the ledger and updates cash (`registry/machinery.ts`, `buyMachine` / accounting helpers); used purchases arrive the same tick (`leadTimeDays: 0`), new purchases carry catalog lead time. Probe 01 confirms `TIER_NOT_QUALIFIED` before an `equipment_training` cert and `OK` after.
+- `hire_worker` posts the hiring cost (5,000¢ base, surge-adjusted) and creates an employed worker with onboarding ramp (`registry/labor.ts`); probe 01 shows `hiringCostCents: 6856`, `onboardingDays: 16` for the seed-1 candidate.
+- Work-order progress lands through the scheduler: `createSchedulerSystem` posts fuel and wear costs and advances `progressPct`; probe 02 shows both expanded orders at ~72% after a single `end_phase` with their bound machines.
 
-## What is broken or missing
+## Year-scale evidence
 
-- **No isolated rebind evidence artifact (finding L4).** The reference year reports
-  NAV/profit, not slots or a paired ±1-machine comparison; the `metric` entries in
-  `docs/reference/scripted-year-baseline.json` are `nav`/`profitCents`. A capacity
-  regression that still produced the same NAV could pass unnoticed.
-- **No per-phase dispatched/settled history on the wire (finding M1).** The agent
-  can read current slots and queue depth but cannot reconstruct how many orders
-  dispatched or completed in a phase, so it cannot compare before/after throughput
-  from tool-visible signals alone.
-- **This re-run did not re-probe runtime.** Per operator constraint no fixed-seed
-  dispatcher probe was executed; the conclusion that the central guarantee holds
-  rests on static file/symbol chains, not on an observed `--seed 1` before/after
-  result.
+The only committed seed-1 full-year artifact is `docs/reference/scripted-year-baseline.json`:
 
-## Fix
+```json
+{
+  "seed": "1",
+  "outcome": "completed",
+  "openingNavCents": 35110638,
+  "terminalNavCents": 12064668,
+  "profitCents": -23045970,
+  "profitable": false,
+  "harvestedCropLots": 0,
+  "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+}
+```
 
-- Add a focused paired scripted scenario (same seed, baseline vs +1 delivered
-  machine / +1 hand) that reports `phaseCapacity`, `dispatchSlots`, dispatched and
-  settled counts per phase, and commit its artifact next to
-  `docs/reference/scripted-year-baseline.json`.
-- Add per-phase funnel fields to `get_action_capacity`
-  (`src/farmbench/tools/registry/scheduler.ts:265-334`) sourced from
-  `src/farmbench/engine/scheduler/index.ts:2528-2560`.
-- If runtime verification is later authorized, run the `--seed 1` before/after
-  dispatcher probe this audit was instructed to skip, and record the observed
-  slot and completion counts.
+Two facts limit its usefulness for this lens:
+
+1. The scripted driver (`src/farmbench/runner/scripted.ts#runScriptedFarmYears` and `runner/lifecycle-drivers.ts`) does not call `hire_worker`, `buy_machine`, `lease_machine`, or `get_action_capacity`. `rg` over `src/farmbench/runner/` finds no capacity purchase or capacity read. The reference year therefore cannot demonstrate capacity rebinding or throughput uplift.
+2. The seed-1 year ends with a 23,045,970¢ loss and zero harvested crop lots. Whether that reflects an unprofitable benchmark design or an incomplete scripted plan, it does not evidence a profitable 365-day season in which capacity investment pays for itself.
+
+A live 365-day dispatcher year was not run in this audit for cost reasons (~10 s+ per simulated day); this limitation is recorded in [verification.md](verification.md).
+
+## Evidence map
+
+| Claim | Evidence |
+|---|---|
+| `capacityResourcesForState` is live, not cached | `source-verified` (`capacity.ts:350-425`, `scheduler/index.ts:2309-2323`) + `probe-01`/`probe-03` |
+| `phaseCapacity` tracks resource counts | `source-verified` (`capacity.ts:470-518`) + `probe-01`/`probe-03` |
+| Buying/hiring mutates state and raises capacity | `probe-01`, `probe-02`, `probe-03` |
+| Rebinding raises same-window dispatch | `probe-02` (1 → 2 orders; 72.1%/72.3% progress) |
+| Defaults are fallback only | `probe-01` base-override (9/9/9 → 1/10/1) |
+| Observation/action drift | `probe-01` (10 vs 11 after yard-only purchase) |
+| No governing-constraint surface | `probe-04` keys + `rg` (only `capacity.ts`) |
+| Winter lay-up zeroes idle capacity | `probe-03` (day-2 morning `machines: 0`) |
+| Year-scale capacity purchase | **missing** — artifact has no purchase path and is loss-making |
+
+## Fixes
+
+- Add a committed fixed-seed capacity-expansion scenario to the reference suite (buy a used implement/tractor, hire and qualify a hand, run a fixed window) and publish the dispatch/progress delta beside the reference attempts.
+- At minimum, add a deterministic reduced-horizon (e.g. 30-day) capacity-expansion reference that proves throughput uplift and settlement at a scale runnable in CI.
+- Correct `lat.md/scheduler.md:49` ("floor/fallback") and wire `capacityTruthView` so the year-scale claim is backed by an observable constraint.

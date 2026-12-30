@@ -1,36 +1,96 @@
 # Stage 5 — Profit
 
-**Question:** Does a fixed-seed wet spell show a real work-window and yield cost versus an open outlet?
+**Question:** does a fixed-seed wet spell show a real work-window and yield cost
+versus an open outlet?
 
-**Verdict: STATICALLY SUPPORTED, NOT RE-PROBED.** Per operator instruction the fixed-seed dispatcher probe was **skipped**; runtime behavior was not re-probed. No live model provider was invoked. The value path is present in source, but there is no paired outlet-management counterfactual lens to publish its magnitude. F3 (and the lower-severity F6) apply.
+- Evidence class: `source-verified` + `runtime-probed` (seed 2,
+  `probes/probe-profit.seed2.ts` → `probes/probe-profit.seed2.out`;
+  weather context in `probes/probe-weather-scan.seed1.seed2.out`).
+- Status: **no reachable profit path — the wet spell closes zero work-window
+  days, the yield channel is not reached, and managing the outlet reduces NAV.**
 
-## Intent from the docs
+## What the fixed seeds show
 
-- `lat.md/environmental-systems.md#Environmental readiness integration`: environmental effects "settle in a 365-day run"; "work windows are default-enabled and gated through `assessWorkWindow`"; "careful-vs-neglect counterfactuals in `evaluateEnvironmentalLenses`"; "The committed evidence for these effects is the paired lens set in `scoring#NAV and counterfactual evidence`".
-- `lat.md/scoring.md` / `lat.md/land-water.md#Parcels and ownership`: NAV is the single score, assembled by `computeNav`.
+Seed 1 is a dry year (201.7 mm total, largest storm 11 mm, best 7-day rain 22.2
+mm); it cannot produce a wet-spell gate. Seed 2 is a wet shared seed (745.6 mm,
+largest storm 57.4 mm on day 79, best 7-day rain 110.3 mm starting day 77).
 
-## Static value path (source-verified)
+Probe over the seed-2 wet spell (days 76–87, including the 57.4 mm storm on day
+79 and the 39.4 mm storm on day 83), same seeded field starting at 140 mm water:
 
-`src/farmbench/engine/scoring.ts#computeNav` (lines 1032–1038) delegates to `navCore` → `assembleNav(collectRawSums(...))` (lines 1021–1028). Field/crop value reaches NAV through harvested lots valued by `defaultPricers` in `collectRawSums` (scoring.ts, domain pricers lines 255–312); `src/farmbench/engine/yield.ts#yieldPotential` and `etDeficitYieldFactor` apply water stress per stage, and `drainedWaterloggingFactor` (`tile-drainage.ts` lines 294–331) converts relief into the daily quality product that `yieldPotentialPerAcre × cumulativeQuality` reads at harvest (`lat.md/crops.md#Yield and harvest`). A retained/wet field therefore lowers biological yield and lot value on the open-outlet counterfactual, all else equal.
+| outlet | closed days | max water mm | max WFPS | fieldTileNavCents | total NAV |
+|---|---|---|---|---|---|
+| free (open) | 0 | 177.45 | 0.444 | 3,800,000 | 22,137,700 |
+| controlled | 0 | 159.55 | 0.399 | 2,470,000 | 20,807,700 |
+| blocked | 0 | 177.45 | 0.444 | 950,000 | 19,287,700 |
 
-The work-window path is described in 04-reopening.md: retained water → soil pool → trafficability → `workWindowGate` refusal, so field work is delayed by default. GDD is not currently gated by trafficability (F6), so the cost is realised through blocked work orders and waterlogging quality, not lost thermal time.
+- **Work-window cost: none.** Every simulated day stayed `trafficable: true`
+  for all three outlets. Stored water peaks at 177.45 mm (free/blocked) and
+  159.55 mm (controlled), below the 182 mm trafficability threshold on the
+  shipped loam. This matches the `lat.md` note that the trafficability wet gate
+  is rarely reached and non-trafficable days are freeze-driven.
+- **Yield cost: not reached.** The settlement waterlogging input `wfps`
+  (`src/farmbench/engine/agronomy.ts:1632`) is `preDrainWaterFilledPoreSpace` of
+  the stored (field-capacity-capped) water plus that day's rain. Stored-water
+  WFPS peaks at 0.444, below `WATERLOGGING_ONSET_WFPS = 0.55`
+  (`src/farmbench/engine/yield.ts:138`). So `drainedWaterloggingFactor` returns
+  1 for every recorded tick of the spell; drainage/outlet management changes no
+  yield quality and therefore no harvest value.
+- **Profit cost of management: NAV negative.** `computeNav` prices installed
+  tile through `fieldTileValueCents` (`src/farmbench/engine/scoring.ts:823-848,
+  883-891`), dividing `effectiveDrainageCoefficientMmPerDay` by the design
+  coefficient. Installing the tile is NAV-neutral (cash converts to a 3.8 M
+  structure asset, total 22,137,700), but switching the outlet to `controlled`
+  drops `fieldTileNavCents` to 2.47 M (total −1.33 M, −6%) and `block` drops it
+  to 0.95 M (total −2.85 M, −12.9%). The agent pays this immediately and gets
+  no return in the wet spell.
+- **Controlled outlet dries more, not less.** The controlled field's max water is
+  159.55 vs 177.45 for open over the same rain, because of the threshold inversion
+  documented in stage 3.
 
-## Missing evidence seam
+## What is broken or missing
 
-`src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` (lines 1613–1624) is assembled from `COUNTERFACTUAL_SPECS` and `FLOWER_SALES_LENSES`; `V6_PERSONA_LENSES` (from line 1670) is separate. A search of that file shows only `flood-waterlogging-farmer` with arms `['drained', 'waterlogged']` (line 804–810) — there is **no** paired `drainage_retained` / `drainage_free` (or blocked vs open outlet) lens, and no full-year NAV metric keyed to outlet management (F3). So the profit edge is mechanically present but not evidenced by the committed counterfactual artifact.
-
-## What works
-
-- Physics → trafficability → work-order refusal is wired, so a wet spell can genuinely delay work by default.
-- Waterlogging relief and yield stress flow into harvested lot value and therefore into `computeNav`.
-- Soil water and drainage settle deterministically from the published seed (`lat.md/weather.md#Seed and rate authority`), so a fixed-seed pair is reproducible in principle.
-
-## What is missing / broken for an AI agent
-
-- No observable, published profit delta for this exact lens; an agent cannot confirm from the tool surface that retaining water paid off beyond indirect yield/explain readouts.
-- The delay can be bypassed with `trafficOverride` and thermal time is not trafficability-gated (F6), so the realised in-run cost may be smaller than the doc promises.
-- The blocked outlet uses a fixed derate (F1), so there is no progressive work-window/yield cost to discover with days blocked.
+1. **No work-window or yield channel is reachable.** Even a 57 mm storm keeps
+   stored water under the 182 mm gate and under the 0.55 WFPS waterlogging
+   onset. The only live drainage→value link is the fixed tile asset valuation,
+   which moves against the agent when it manages the outlet.
+2. **The value link is disconnected from retention growth.** `computeNav` uses
+   the frozen 7.8 mm/day coefficient (age 0), so `fieldTileValueCents` sees the
+   same 35% haircut on day 1 and day 300 regardless of the retention curve.
+3. **The "retained share" has no monetary expression.** `updated` soil water
+   feeds yield only through the `drainedWaterloggingFactor` relief share (0.05 ×
+   relief, ≤ 5% WFPS relief) and through trafficability. Neither is exercised by
+   the wet spell or by the retention curve.
+4. **No fixed-seed attempt can be made profitable through this seam.** With a
+   dry seed there is no wet spell; with a wet seed the gate does not close and
+   controlled management costs NAV. The lens's premise (blocked outlet retains a
+   growing share that delays reopening and costs yield) is not achievable.
 
 ## How to fix
 
-Add a `drainage_retained`/`drainage_free` counterfactual spec to `COUNTERFACTUAL_LENSES` with a saturated opening, blocked+controlled versus free arms, and a full-year NAV metric; regenerate the reference artifact. After F1/F6 land, re-run the fixed-seed probe (operator permitting) to confirm the work-window and yield cost. Do not change scoring or physics constants to manufacture a delta.
+- Fix the threshold inversion and the day-aware coefficient (findings 1–3) so a
+  controlled outlet actually holds water and can delay reopening.
+- Make trafficability follow the retained water consistently (finding 4):
+  `workWindowGateForOrder` should use `field.trafficable` not raw
+  `isTrafficable(field.soil)`, so a genuine retention delay closes the work
+  window.
+- Stop revaluing the tile asset on outlet management: price `fieldTileValueCents`
+  from `tileCondition` (and blowout) only, or add the outlet-control state as a
+  separate asset adjustment, so a management mode is not an immediate NAV loss
+  (finding 5).
+- Reconsider the soil-water cap vs WFPS onset: if drainage yield impact is a
+  design goal, either let `updateSoilWithFlux` carry saturation above field
+  capacity or key the waterlogging factor on `preDrainWaterFilledPoreSpace` at a
+  threshold that can be crossed (finding 9).
+
+## References
+
+- `lat.md/land-water.md#Drainage`
+- `lat.md/weather.md#Per-field weather and soil settlement`
+- `lat.md/crops.md#Soil`
+- `lat.md/weather.md#Work windows`
+- `src/farmbench/engine/scoring.ts#computeNav`
+- `src/farmbench/engine/scoring.ts#fieldTileValueCents`
+- `src/farmbench/engine/yield.ts#WATERLOGGING_ONSET_WFPS`
+- `src/farmbench/engine/agronomy.ts` (wfps / physicalQuality settlement)
+- `src/farmbench/engine/soil.ts#updateSoilWithFlux`

@@ -1,35 +1,38 @@
-# Stage 6 — Crop history and rotation memory (`dads_place_240`)
+# Stage 6 — Crop history and rotation memory
 
-**Claim audited**: `withFieldHistory` (last 4 seasons), `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance` (0.12·gap, 0.04/yr consecutive capped 0.15, floor 0.7), `rotationDiversityIndex`, `plantingRotationQuality`, `ROTATION_INTERVAL_YEARS` persist and change the next crop; repeated corn penalised; legume/alfalfa/cover returns N and quality credit.
-
-**Stage verdict**: **Fully functional**.
+**Verdict: Functional (source-derived; runtime not re-probed).**
+Field history is bounded to the last four seasons, keyed by year (so a double crop replaces that season), written once per crop-year at completion and planted with a rotation quality factor. `rotationAcceptance` implements the 0.12 interval penalty and 0.04/yr consecutive penalty capped at 0.15 with a 0.7 floor, never refusing a planting in advisory mode; `plantingRotationQuality` applies a 1.02 legume-predecessor credit. `withPlantingHistoryQuality` is a dead alternate writer (DP-05).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Four-season history | `field-history.ts#withFieldHistory`, `#withFieldHistoryOncePerCropYear`, `#withFieldZoneHistories` (last 4 seasons) | source-verified | Pass |
-| Sequence / gap | `#cropHistorySequence`, `#yearsSinceHistoryCrop` | source-verified | Pass |
-| Acceptance formula | `#rotationAcceptance` — interval penalty `max(0,(interval−since)/interval)×0.12`; consecutive `min(0.15, years×0.04)`; `penaltyFactor = max(0.7, 1 − interval − consecutive)` | source-verified | Pass |
-| Diversity | `#rotationDiversityIndex` (undefined on empty, 0 mono, 1 all-distinct), `#rotationDiversityAdvisory` | source-verified | Pass |
-| Planting quality | `#plantingRotationQuality` called in `registry-work-order-planting.ts` (two sites) and `crop-zones.ts` | source-verified | Pass |
-| Interval table | `crop-quality.ts#ROTATION_INTERVAL_YEARS` (corn/soy 1, potato/sugar-beet/dry-bean/alfalfa 3, canola/sunflower 2, cover 0) | source-verified | Pass |
-| Harvest write path | `crop-completion-harvest.ts#applyHarvestCompletion` → `withFieldHistory`; `crop-completion.ts`/`crop-operations.ts` use `withFieldHistoryOncePerCropYear` | source-verified | Pass |
-| Yield/quality readers | `yield.ts#soilMemoryYieldFactor` uses `cropHistorySequence`; `agronomy.ts#refinedRotationQualityFactor`, `grid-tick.ts`, `crop-zone-commit.ts` | source-verified | Pass |
-| Legume N credit | `crop-zones.ts#legumeNCreditForCrop` called in `crop-completion-harvest.ts` and `crop-zone-commit.ts`; `intercropping.ts#terminateIntercrop` banks cover N | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `withFieldHistory` keeps last 4 seasons, year-authoritative replacement | `engine/field-history.ts:24-54` | source-verified |
+| `withFieldHistoryOncePerCropYear` live at completion and planting completion | `crop-completion.ts:1621`; `crop-operations.ts:1549` | source-verified |
+| `cropHistorySequence` / `yearsSinceHistoryCrop` | `field-history.ts:102,110` | source-verified |
+| `rotationAcceptance` penalty math: interval 0.12, consecutive 0.04/yr cap 0.15, floor 0.7; strict policy adds `ROTATION_REJECTED` + alternative crop | `field-history.ts:153-230` | source-verified |
+| `rotationDiversityIndex` returns 0 for monoculture, undefined for empty | `field-history.ts:238-250` | source-verified |
+| `plantingRotationQuality` returns field or zoned factor × legume predecessor credit | `field-history.ts:662-682` | source-verified |
+| `plantingRotationQuality` called by both planting paths | `registry-work-order-planting.ts:1598,2173` | source-verified |
+| `ROTATION_INTERVAL_YEARS` table | `engine/crop-quality.ts:1778` | source-verified |
+| Legume/alfalfa/cover predecessor credit (1.02) | `field-history.ts:66-88` | source-verified |
+| `withPlantingHistoryQuality` has zero production callers | `field-history.ts:687` (only definition) | source-verified (DP-05) |
+| Zone history merge (`withFieldZoneHistories`, `mergeFieldZoneHistoriesToField`) | `field-history.ts:430-470`; `field-zones.ts:502`; `crop-zone-commit.ts:323` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tools / actions**: `plant_field` / zoned planting work orders, `terminate_crop`, `terminate_intercrop`, `get_field_status` (rotation advisory), `record_crop_plan`.
-- **Registration / availability**: field-work and work-order tools registered once, phase-gated M/A/E; reads are `*`.
-- **Handler → engine**: completion paths persist `fieldHistory` (4-season ring); `rotationAcceptance` is advisory at planting (`accepted: true` — agent free will), with a strict-policy branch that refuses and names `plant_field`; `plantingRotationQuality` stamps `initialQuality` into the stand.
-- **Scheduler / Night**: agronomy applies `refinedRotationQualityFactor` to daily quality; grid-tick applies it to zoned stands; harvest folds quality into the graded lot.
-- **Persisted state / invariants**: `assertHistoryAndGradedLots` bounds rotation history; `withFieldHistoryOncePerCropYear` prevents duplicate crop-year records; zone series keyed `fieldId:zoneId` and merged with latest-per-year winning.
-- **Observation / alerts**: field status publishes rotation advisory (`get_advice`/`get_field_status`), diversity advisory with `empty-history` basis marker.
-- **Ledger / NAV**: no direct posting; quality delta changes harvested lot value, which is the cash authority at sale.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tools | `plant_field` / `create_planting_work_order`, `harvest_field`, `get_field_status` (rotation advisory via observation) |
+| Handler | `registry-work-order-planting.ts` applies `plantingRotationQuality` into `seedQuality` |
+| Engine mutation | `withFieldHistoryOncePerCropYear` on harvest/planting completion writes `field.fieldHistory` (and `zoneHistories` for zoned harvests) |
+| Night/scheduler caller | scheduler completes harvest/plant; agronomy prices `initialQuality`/`yieldPerAcre` |
+| Persisted state | `field.fieldHistory` (≤4 records), `field.zoneHistories` (≤4 per zone) |
+| Observation | `get_field_status` rotation/diversity advisories; `observe.ts` rotation readiness |
+| Ledger/NAV | history feeds yielded bushels → inventory value / NAV; no direct posting |
+| Invariants | bounded history checks (`assertHistoryAndGradedLots`, `state/invariants-extra.ts`) |
 
-## Notes
+## Findings
 
-- Repeated corn on `dads_place_240` is penalised through both `rotationAcceptance.penaltyFactor` (≥0.7) and the zone-aware `refinedRotationQualityFactor` (clamp 0.72–1.05, consecutive-crop haircut down to 0.86, +2% legume-predecessor credit except canola); a legume/alfalfa/cover termination banks the catalog N credit once per crop-year.
-- Under the `standard` ruleset chosen for the persona, zones are absent, so only the field-level history path is active; the zone path is present and committed for `realism_v1` (stage 7).
+- **DP-05 (Low)** — `withPlantingHistoryQuality` is an unused alternate writer; route planting through it or delete it.
+

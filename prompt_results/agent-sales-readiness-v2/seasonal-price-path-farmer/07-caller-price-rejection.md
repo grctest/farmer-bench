@@ -1,65 +1,51 @@
-# Stage 7 — Caller-price rejection: does a forged price lose to the engine quote?
+# 7. Caller-price rejection
 
-## What the docs promise
-
-`lat.md/events-markets.md#Markets and prices`: `sellSpotLot` settles a
-caller-supplied price at the authoritative grade-adjusted quote unless the
-caller marks it as engine-derived, and sample-grade lots always settle at the
-engine quote. `lat.md/tool-domains.md#Ignored argument policy`: every declared
-argument is honoured, echoed, or rejected; no argument is silently ignored.
-`lat.md/compliance-trade.md#Perception schemas and observation`: caller price
-keys are filtered from provider schemas.
-
-## What the code does
-
-Three independent layers:
-
-1. **Provider schema filter.** `input-schema-fallbacks.ts#fallbackArgKeysFor`
-   removes `REJECTED_PRICE_ARG_KEYS` (the union of
-   `markets.ts#IGNORED_SALE_PRICE_ARGS`, livestock product-price aliases and
-   finished-good aliases) unless the tool genuinely reads the key in
-   `PRICE_ARGS_USED_BY_TOOL`.
-2. **Tool handler.** `markets-tool-sell-spot.ts#attemptedSpotPriceArgs` matches
-   `IGNORED_SALE_PRICE_ARGS`; a present price key returns
-   `INVALID_SALE` with `rejectionCode: 'CALLER_PRICING_IGNORED'`,
-   `ignoredArgs` and `reason: 'spot price is engine-controlled'` before any
-   inventory or cash mutation.
-3. **Engine settlement.** `markets.ts#sellSpotLot` computes
-   `spotQuoteForLot` and uses it unless `priceIsStateDerived` is true (and the
-   grade is not `sample`). Default is `false`, so a direct caller price never
-   settles.
-
-The elevator path has the same policy: `logistics.ts` reads caller
-`priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` into local variables but
-settles from `marketPriceCents`/`settledLotPriceCents`.
-
-## Probe result (`--seed 1`)
-
-`probes/probe-spot-sale.ts`:
-
-```
-callerPriceRejection: {
-  code: "INVALID_SALE",
-  rejectedPriceArgs: ["priceCents"],
-  cashUnchanged: true
-}
-settledSale: { priceCentsPerUnit: 460, grossRevenueCents: 46000 }
-engineDirectCallerPrice: {
-  callerPriceCents: 999999,
-  settledRevenueCents: 46000,
-  settledGrossCents: 46000
-}
-```
+**Question:** does a forged caller-supplied price get rejected in favour of the engine-derived quote?
 
 ## Verdict
 
-**Pass.** A forged price is rejected at the tool, and even a direct engine call
-with a 999,999c price settles at the 460c authoritative quote.
+**Works at both layers.** The tool rejects any caller pricing key before mutation, and the engine's `sellSpotLot` refuses to settle a caller price unless the engine itself marked it state-derived.
 
-## Notes
+## Source trace
 
-- `priceIsStateDerived = true` is passed only by engine-owned callers
-  (`sell_spot` after its canonical quote, direct channels, limit fills, forward
-  delivery), so the escape hatch is not agent-reachable with a value.
-- Legacy key aliases (`price`, `price_cents`, `salePriceCents`, `valueCents`,
-  `markCents`, …) are all in `IGNORED_SALE_PRICE_ARGS`.
+- Alias list: `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (line 221) covers `priceCents`, `price`, `priceCentsPerUnit`, `salePriceCents`, `valueCents`, `premiumCents`, `markCents` and variants.
+- Tool gate: `markets-tool-sell-spot.ts:98` (`attemptedSpotPriceArgs`) and `:244-254` return `code: 'INVALID_SALE'`, `rejectionCode: 'CALLER_PRICING_IGNORED'`, `ignoredArgs`, `field`, and `reason: 'spot price is engine-controlled'` before quantity, quote or ledger work.
+- Engine gate: `sellSpotLot` (`markets.ts:951`) computes `settlementPriceCents = (effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived) ? authoritativePriceCents : priceCentsPerUnit;` (around lines 1040-1046). `sell_spot` passes `priceIsStateDerived = true` only after it has derived the price from state; a direct engine call defaults to `false`.
+- Anti-mint tests also cover this: `tests/unit/anti-mint.test.ts` ("caller prices never change cash across sale and value paths").
+
+## Fixed-seed dispatcher probe (`probes/probe-spot-sale.ts`, `--seed 1`)
+
+```json
+{
+  "seed": "1",
+  "clock": { "day": 1, "phase": "evening", "yearIndex": 0 },
+  "engineQuoteCents": 460,
+  "callerPriceRejection": {
+    "code": "INVALID_SALE",
+    "status": "rejected",
+    "rejectedPriceArgs": ["priceCents"],
+    "cashUnchanged": true
+  },
+  "settledSale": {
+    "code": "OK", "priceCentsPerUnit": 460, "effectivePriceCentsPerUnit": 460,
+    "grossRevenueCents": 46000, "revenueCents": 46000,
+    "frictionCents": 115, "cashDeltaCents": 45885,
+    "buyerStandingBefore": 50, "buyerStandingAfter": 51
+  },
+  "engineDirectCallerPrice": {
+    "callerPriceCents": 999999, "settledRevenueCents": 46000,
+    "settledGrossCents": 46000,
+    "note": "caller price ignored because priceIsStateDerived defaults to false"
+  }
+}
+```
+
+Both a forged `sell_spot({ priceCents: 999_999 })` and a direct `sellSpotLot(..., 999_999)` settle at the 460c engine quote, with identical cash.
+
+## Caveat
+
+`src/farmbench/tools/input-schema-fallbacks.json` still advertises `priceCents` for `sell_spot` (the generated fallback lists `"sell_spot": [... "priceCents" ...]`). This is the intended rejection path, but the published schema invites the argument. It is harmless because the handler fails closed before mutation; recommend noting it in the tool description (tool description already says "engine-controlled elevator spot quote" but not explicitly "price args are rejected").
+
+## Evidence class
+
+`runtime-probed` (`probes/probe-spot-sale.ts`, seed 1) + `source-verified` (tool gate, engine gate, anti-mint tests).

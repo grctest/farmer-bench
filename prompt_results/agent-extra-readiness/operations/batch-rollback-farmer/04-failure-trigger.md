@@ -1,55 +1,69 @@
-# Stage 4 — Failure trigger
+# 04 — Failure trigger
 
-Question: does a mid-batch failing step abort deterministically and skip later calls?
+## Question
 
-## Verdict
+Does a mid-batch failing step abort deterministically and skip later calls?
 
-**No.** A failing step is a normal rejected envelope; the loop continues and the failure is not used
-to restore anything.
+## What the implementation does
 
-## What works
+- `invokeToolCore` (`src/farmbench/runner/dispatcher.ts`, line 1124) classifies
+  failures deterministically: schema/guard rejections return a rejected
+  envelope without committing state; a thrown domain error becomes
+  `VALIDATION_ERROR`; a programming fault becomes `HARNESS_ERROR` and is
+  appended to `session.harnessErrors`.
+- Failure keys are `name:canonicalHash(args)`; identical failing calls increment
+  `failureCounts`, and the third identical failure adds the key to
+  `lockedCalls` and answers `LIMIT_REACHED` with `lockedUntilPhase: 'next
+  phase'`. The key is order-insensitive because it hashes canonical JSON.
+- **The batch loop does not branch on `result.ok`.** `invokeBatch` iterates
+  every call (`for (const call of calls)`) and pushes each result; there is no
+  `break`, `return`, or restore on failure.
+- The only whole-batch refusals are structural and happen before any call runs:
+  a misplaced `end_phase`/`end_day`
+  (`PHASE_ADVANCEMENT_NOT_FINAL`) and a batched certification exam
+  (`VALIDATION_ERROR`). Those emit N rejection envelopes and skip every call
+  deterministically.
 
-- **source-verified** failures are deterministic, typed envelopes: `rejectedToolEnvelope`
-  (`dispatcher.ts:763`) and the guard chain in `invokeToolCore` (:1084-1462) return
-  `{ ok:false, code, data }` rather than throwing, so a replay of the same seed/calls produces the same
-  sequence. A thrown handler fault is classified to `HARNESS_ERROR` and retained in
-  `session.harnessErrors` (:1079), also deterministically.
-- **source-verified** the failure's envelope carries `stateHashBefore`/`navCentsBefore` when the
-  rejected call left state unchanged (`invokeToolInternal:988-993`), so the agent can see a no-op
-  refusal on the wire.
-- **source-verified** `isCertificationExamCall` isolation (:1756-1763) and the misplaced-clock check
-  (:1770-1784) do short-circuit the whole batch *before* any call runs — but these are pre-flight
-  validation, not failure-trigger rollback.
+## Probe evidence
 
-## Gaps
+`probes/probe-intra-batch-rollback.seed1.out`:
 
-- **The loop never inspects `result.ok`.** `dispatcher.ts#invokeBatch:1812-1822` pushes each result and
-  continues; there is no `break`, no `restoreSessionMutable`, and no `failedIndex`/`rolledBack` marker.
-  Live caller chain: `providers/session.ts:1191` → `invokeBatch:1812` → `invokeToolInternal` (failing
-  call returns `{ok:false}`) → next iteration still runs.
-- A later call can therefore act on the side effects of an earlier failed or successful call — e.g. a
-  failing `activate_work_order` with a fee/cooldown followed by another order that consumes the newly
-  reserved machine — and the partial effects are committed as-is. `lat.md/machinery-labor.md:99`
-  justifies exam isolation by saying "batch rollback cannot erase those consequences", but there is
-  no batch rollback to erase them; the actual reason is per-call atomicity.
-- **Resolved-then-diverged docs:** the prior audit's `lat.md/tools.md` promised rollback "on the first
-  failure so a rejected batch leaves no phantom phase". The working tree now says the opposite
-  (`tools.md:23`, "one rejection never discards the others' effects", "no batch-level rollback path").
-  Meanwhile `lat.md/tools.md:3` and `lat.md/runner-internals.md:41-45` still promise transactional
-  batches. An agent reading the docs gets two incompatible contracts.
+- `batchResults`: `[OK, VALIDATION_ERROR, OK]`.
+- The failing middle step did not stop the batch: the later
+  `start_work_order(mulch)` created `WO-002`.
+- `observations.failedStepSkippedLaterCall = false`,
+  `observations.batchAbortedOnFailure = false`.
+- Pre-batch work orders `0`; post-batch work orders `2` — nothing was rolled
+  back.
+
+## What is broken or missing
+
+If the intended contract is "a failed step aborts the batch deterministically
+and later calls are skipped and rolled back", the live code does the opposite:
+it continues and commits later effects on top of the earlier ones. Even a
+failure that returns a typed envelope is treated as ordinary per-call feedback
+(`lat.md/tools.md#Dispatcher sessions` documents that "one rejection never
+discards the others' effects"), and the provider loop
+(`src/farmbench/providers/session.ts`) continues the round unless the phase
+closed or the clock moved.
 
 ## Fix
 
-- Decide the contract. For this lens the intended one is atomic rollback: on the first `!result.ok`,
-  call `restoreSessionMutable(session, snapshot)` (after extending the snapshot per stage 2), stop
-  dispatching later calls, and return the envelopes up to and including the failure with
-  `rolledBack: true` and `failedIndex` set on the rolled-back rows. Keep failure counts and locked
-  calls monotonic (already implemented in `restoreSessionMutable:122-134`).
-- If the independent-application semantics are kept deliberately, delete the transactional claims at
-  `lat.md/tools.md:3` and `lat.md/runner-internals.md:41-45`, delete the dead `rolledBack`/`failedIndex`
-  fields, and stop describing `restoreSessionMutable` as implementing transactional batches.
+In `invokeBatch` (`src/farmbench/runner/dispatcher.ts#invokeBatch`):
 
-## Evidence
+1. Track the first failed envelope while iterating.
+2. On failure, call `restoreSessionMutable(session, snapshot)` to undo mutations
+   from earlier steps (see F1 in [findings-and-fixes.md](findings-and-fixes.md)).
+3. Emit rejection envelopes for the remaining calls (for example
+   `SKIPPED_AFTER_FAILURE`) so the N-calls-in / N-envelopes-out contract still
+   holds, and set `failedIndex` / `rolledBack` on the failed receipt.
+4. Alternatively, if independent-call semantics is the intended product,
+   remove the batch-rollback claim from `lat.md/runner-internals.md` and the
+   unused `rolledBack` / `failedIndex` fields so the contract is honest.
 
-source-verified (`dispatcher.ts:1812-1822`), working-tree (`lat.md/tools.md:21,23`), historical
-(prior report + stale `lat.md/.cache` copy of old tools.md). No runtime probe.
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (dispatcher)`.
+- Outcome: failure classification is deterministic; **abort-and-skip is not
+  implemented** (finding F2).
+

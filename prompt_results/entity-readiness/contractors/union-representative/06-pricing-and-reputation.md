@@ -1,48 +1,57 @@
-# Stage 6 - Pricing and reputation
+# 06 — Pricing and reputation
 
-**Stage question (section 3.6):** verify the 5,000c fee debits once on a valid request (the cheapest specialist), that accuracy 0.80 and bias 0.06 shape advice quality, and that the conflict posture is honest. Check the fee is not caller-adjustable and that cancellation or failure never mints cash back or leaves a phantom debit.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())` (cash 10,000,000c); horizon 365 days. Source-only; runtime **not re-probed**.
+Verify the 5,000¢ fee debits once on a valid request (cheapest specialist),
+that accuracy 0.80 and bias 0.06 shape advice quality, that the conflict
+posture is honest, that the fee is not caller-adjustable, and that
+cancellation/failure never mints cash back or leaves a phantom debit.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Exposed | Fee is the catalog fee | `SPECIALISTS.union_rep.costCents = 5_000` (`consultation.ts` :77-84); cheapest of the six | source-verified |
-| Reachable | Fee not caller-adjustable | Neither schema declares a fee/cost argument (`registry/consultation.ts` :67-163, :365-375); `feeCents` derives from `SPECIALISTS` only (:463-474) | source-verified |
-| Executed | One debit | `postLedgerEntry(..., [{professional_fees debit 5000},{cash credit 5000}])` once per accepted request (`consultation.ts` :523-539); `postLedgerEntry` validates balance and accounts (`ledger.ts` :150-266) | source-verified |
-| Executed | Cash updated in the same state | `finance.cashCents = accountBalanceCents(ledger,'cash')` (:543-547); the invariant requires ledger cash == `finance.cashCents` (`invariants.ts` :247-251) | source-verified |
-| Effective | Accuracy/bias shape quality | `skill = accuracy * briefQuality`; `confidence` subtracts `bias` and adds the draw band (`consultation.ts` :621-631). `union_rep.conflict` is false, so `biasShift = 0` (:635-636): bias lowers confidence but never tilts the suggestion bucket | source-verified |
-| Effective | Conflict posture | `conflictOfInterest: false` persisted from `SPECIALISTS` (:518); `conflictNoted` is written only when `specialist.conflict` (:705). No `COUNTERPARTY` key exists for the union rep (`reputation.ts` :16-40) | source-verified |
-| Observable | Fee and bands visible | Status returns `costCents/lagDays/accuracy/bias/conflict/topics` (`registry/consultation.ts` :226-237); pending alert carries `costCents` (`consultation.ts` :1440) | source-verified |
-| Settled | Cancel is a true reversal or disclosed forfeiture | Before arrival: professional_fees credit / cash debit of the same fee (`consultation.ts` :1546-1564) and record removed. On/after arrival: losses debit / professional_fees credit, cash unchanged (:1565-1576). No path credits cash without removing the fee expense | source-verified |
-| Settled | No mint | Refund cash equals the original 5,000 credit; forfeiture posts no cash leg. `postLedgerEntry` rejects unbalanced entries (`ledger.ts` :175-191) | source-verified |
-| Settled | No phantom debit | The record is appended in the same state as the posting; a rejected invariant means the dispatcher does not commit the next state (`dispatcher.ts` :1618-1639) | source-verified |
+| Fee = 5,000¢ | `SPECIALISTS.union_rep.costCents = 5_000`; no standing multiplier branch for `union_rep` → `feeMultiplier === 1` | source-verified | `src/farmbench/engine/consultation.ts:83-90`, `:493-507` |
+| Cheapest specialist | min(25k, 15k, 12k, 20k, 30k, 5k) = 5k | source-verified | `src/farmbench/engine/consultation.ts:42-90` |
+| Not caller-adjustable | schemas have no fee field; `costCents` is derived from the catalog | source-verified | `src/farmbench/tools/registry/consultation.ts:82-155`, `:371-400`; `consultation.ts:493-507` |
+| Debit once, balanced | one `postLedgerEntry` on accept: `professional_fees` debit / `cash` credit both 5,000c | source-verified | `src/farmbench/engine/consultation.ts:557-576` |
+| Cash reconciliation | `finance.cashCents = accountBalanceCents(ledger,'cash')` at the same write | source-verified | `src/farmbench/engine/consultation.ts:571-578` |
+| Accuracy/bias applied | `skill = accuracy * briefQuality`; `confidence = clamp(0.3,1, round((skill - bias + (draw-0.5)*0.2)*1000)/1000)`; bias 0.06 subtracted | source-verified | `src/farmbench/engine/consultation.ts:652-666` |
+| Conflict honest | `conflict: false`, stamped `conflictOfInterest: false`, enforced by invariant | source-verified | `src/farmbench/engine/consultation.ts:89`, `:535`; `invariants-extra.ts:1809` |
+| Cancellation refund | before arrival: reverse entry (`professional_fees` credit / `cash` debit) | source-verified | `src/farmbench/engine/consultation.ts:1710-1765` |
+| Cancellation forfeiture | at/after arrival day but unresolved: `losses` debit / `professional_fees` credit (no cash change) | source-verified | `src/farmbench/engine/consultation.ts:1710-1765` |
+| Failed request leaves no debit | all validations return the input state before `postLedgerEntry` | source-verified | `src/farmbench/engine/consultation.ts:375-525` |
+| Reputation effect | none — no `adjustReputation` for `union_rep` | source-verified | `src/farmbench/engine/consultation.ts` (search `COUNTERPARTY.`) |
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep`, `manage_consultation` (`registry/consultation.ts` :59-163, :358-412).
-- **Registration/availability:** `TOOL_REGISTRY` (`registry.ts` :844), `M/A/E`.
-- **Dispatcher:** `invokeToolCore` (`dispatcher.ts` :1084); schema (:1361-1381); invariant gate (:1618-1639).
-- **Handler:** `requestConsultation` (`consultation.ts` :367-586); `cancelConsultation` (:1529-1645).
-- **Engine mutation:** record + ledger + cash (:507-547); cancel reversal (:1579-1604).
-- **Night caller:** `advanceConsultationNight` (`finance-system.ts` :184) - no fee movement.
-- **Persisted state/invariants:** `ConsultationRecord.costCents`; `assertConsultationState` exact-fee check (`invariants-extra.ts` :1587-1592); cash/ledger parity (`invariants.ts` :247).
-- **Observation/alert:** status and `consultationAlerts`.
-- **Ledger/NAV:** `professional_fees` expense (`ledger.ts` :117); cash in NAV (`scoring.ts` :1291).
-- **Symbols:** `SPECIALISTS`, `requestConsultation`, `cancelConsultation`, `postLedgerEntry`, `accountBalanceCents`, `assertConsultationState`.
+- **Exposed:** fee is a catalog constant, surfaced in `status.specialists[]`
+  and in both descriptions.
+- **Reachable:** any M/A/E request with cash ≥ 5,000.
+- **Executed:** `feeMultiplier = 1` ⇒ `feeCents = 5000`;
+  `state.finance.cashCents < feeCents` ⇒ `INSUFFICIENT_FUNDS` before posting.
+- **Effective:** the fee reduces cash by 5,000c, and NAV by the same amount via
+  `navCore`'s `cash: state.finance.cashCents`.
+- **Observable:** `status` shows `costCents`; the ledger is queryable.
+- **Settled:** one balanced posting; cancel reversal/forfeiture uses a second
+  balanced posting without creating or destroying cash (forfeit only moves the
+  expense classification).
 
-## Reality vs intent
+Source-derived arithmetic:
 
-Pricing is honest and rigid: 5,000c, fixed, cheapest, not caller-adjustable, debited once, with a clean reversal before arrival and a disclosed forfeiture after. The accuracy/bias model is applied, but for a non-conflicted specialist the 0.06 bias only lowers confidence; it never steers the recommendation. The conflict flag is defensible under the engine's definition ("sells what it recommends"), yet a union representative is institutionally adverse to the farm's wage position and that interest is not modelled or disclosed anywhere - there is no counterparty, no standing and no conflict note.
+- `briefQuality = clamp(0.5, 1, 0.6 + len/200)`; with `len = 12`,
+  `briefQuality = 0.66`, `skill = 0.528`, `confidence ∈ [0.368, 0.568]` →
+  almost always below 0.6 ⇒ `seek_second_opinion` (blocking).
+- With `len ≥ 80`, `briefQuality = 1.0`, `skill = 0.80`,
+  `confidence ∈ [0.64, 0.84]` → confident.
+- So for `union_rep` (no conflict) `bias` always subtracts 0.06 from confidence
+  and the action draw is unbiased (no conflict shift).
 
-The decisive economic fact is outside the fee mechanics: the 5,000c buys no positive outcome (UR-03). NAV falls by exactly 5,000 at booking and never recovers from any advice-driven benefit, because none exists.
+## Verdict
+
+**Fully functional** (source-verified; not runtime-probed).
 
 ## Findings
 
-- **UR-03 (High)** - the 5,000c fee is economically dominated: no benefit path, only a possible payroll block.
-- **UR-12 (Low)** - standing-neutrality and conflict posture are not documented.
-
-## Stage verdict
-
-**Partial.** Fee settlement and reversal are correct; the price is not justified by any value the advice can deliver.
+- None at this stage. (The economic downside of the pricing model is captured
+  in URN-02.)

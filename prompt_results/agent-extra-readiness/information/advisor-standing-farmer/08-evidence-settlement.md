@@ -1,36 +1,34 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does the standing band change cash or state through advice, or is it display-only?
+## Question
 
-**Verdict: DISPLAY-ONLY — no counterfactual cash/state change is committed by a band change through advice.**
+Does the standing band change cash or state through advice, or is it display-only?
 
-## Documented intent
+## Result: display-only.
 
-- `lat.md/engine-support.md:23–25`: both advisory helpers "write no state or post a settlement"; evidence rows (`recordExploitEvidence`) are append-only records and touch no NAV, score or cash.
-- Lens: a live trust signal should settle a price, fee, term or work order.
+## Source chain
 
-## Source reality (source-verified)
+- Free `get_advice` (`src/farmbench/tools/registry/info-advice.ts:405-462`) returns `state` unchanged — no ledger entry, no clock advance, no work order.
+- Paid `get_advice` charges `visitCostCents` derived from the source's `costCents` and active subscription (`info-advice.ts:720-740`, `:757-780`); the standing band is not part of the cost computation (`standing` is read at line 411 only to pass into `advisorAdvice`).
+- `standingEffect: 'none'` is hard-coded on both the free and paid payloads (`info-advice.ts:434`, `:799`) and on delivered signals (`market-advice.ts:453`, etc.).
+- No settlement path imports `advisories.ts`; the weighted value never reaches a ledger entry, a buyer price, or a work order.
 
-- Free `get_advice` (`src/farmbench/tools/registry/info-advice.ts:389–435`) returns `state` unchanged — no ledger entry, no cash/NAV mutation. `standing` and `appliedWeighting` are pure read fields.
-- Paid `get_advice` does mutate state, but only through a **standing-independent** chain: `visitCostCents = advisedVisitCostCents(source.id, source.costCents, subscriptions, current)` (446–451), ledger post to `professional_fees`/`cash` (628–647), owner-hour charge (682–693), and `pendingAdviceRequests`/`adviceReads` append (711–723). None of these reads `STANDING_WEIGHT`, `standingRating`, `standing` or `appliedWeighting`.
-- `standingRating`/`advisorAdvice` themselves are pure (`advisories.ts:38–51, 66–113`); no `postLedgerEntry`, no `adjustReputation`, no work-order call.
-- `get_standing` (`observe.ts:1422–1440`) returns state unchanged; `reputationReport`/`communityReport` are read-only.
-- No engine system consumes the band for settlement: `STANDING_WEIGHT` has no caller beyond `advisorAdvice`; `appliedWeighting` terminates in the UI (`journal-panel.tsx:501`) and a UI fixture.
-- Delivered advice settlement (`market-advice.ts#...`) can move a `sell_spot` quote through `capBps` (published `ADVICE_SALE_PRICE_CAP_BPS`), but `capBps` is sourced from `ADVICE_SALE_PRICE_CAP_BPS`/signal fields (`info-advice.ts:334–337,747`; `market-advice.ts:409`), never from the standing weight.
+## Runtime probe (seed 1)
 
-## Live-caller chain (including callers)
+`probes/probe-weighting-effect.seed1.ts`:
+- paid `crop_consultant` read: `costCents: 15000` and `cashAfterCents: 9985000` in both good and poor bands (identical);
+- `standingEffect: "none"` in both;
+- free `get_advice`: cash unchanged (`cashAfterCents` equal in all three bands in `probe-standing-advice.seed1.out`);
+- no work-order, ledger, or state divergence other than the echoed band/weight.
 
-- `get_advice.invoke` (`info-advice.ts:239`) → `advisorAdvice` (384) → `appliedWeighting` (399/735). Terminal consumers: `journal-panel.tsx#StandingChip` (501), `journal-panel.test.ts:36`. **No settlement chain.**
-- `get_standing.invoke` (`observe.ts:1417`) → `standingRating` (1423) → payload; state passed through unchanged.
-- Contrast live settlement chain: sale → `market-sale-paths.ts:631` → `reputationPriceMultiplier` → cash. **Standing is absent from this chain.**
+## Year-scale evidence
 
-## What works / what is broken
+The committed seed-1 reference artifact (`docs/reference/scripted-year-baseline.json`) records a 365-day scripted year outcome (`outcome: completed`, `terminalNavCents: 12064668`, `profitCents: -23045970`, `harvestedCropLots: 0`). That scripted driver does not consult `standingRating` or `STANDING_WEIGHT` (source-verified: no reference in `src/farmbench/runner/`), so the artifact cannot show a standing-band effect — it only corroborates that the annual season runs while the band is unused.
 
-- Works: paid advice correctly charges cash/time and stages a signal; reputation-driven sales settle live.
-- Broken: a band change never changes cash, NAV, credit terms, fee, work order or state through advice. The lens's "live signal" requirement fails at settlement.
+## Verdict
 
-## How to fix
+The standing band is a read-only, display-only overlay on advice. Changing it moves no cash and no state through advice or settlement.
 
-Route the applied weight into a settlement term: e.g. multiply the staged advice's `capBps` by `1/standingWeight` (worse standing → tighter usable price band) in `info-advice.ts#get_advice.invoke`/`market-advice.ts#...`, or feed the band into `buyer-standing.ts` terms as in stage 6, and publish the committed delta in both `get_advice` and `get_field_status`. If it must remain informational, state that explicitly in `lat.md/engine-support.md#Advisories and evidence` and remove "weighting" wording from the tool surface.
+## Fix
 
-See [F1](../findings-and-fixes.md#f1--high-standing-weight-never-changes-advice-a-decision-or-a-settlement) and [F4](../findings-and-fixes.md#f4--low-standing-band-disconnected-from-the-live-reputationterms-system).
+If the benchmark intends a live trust signal, route the weighted band into the settlement-impacting decision chain (e.g. price-signal sale cap/error band in `market-advice.ts` → `adviceSaleDecision`), and change `standingEffect: 'none'` to the actual effect. Otherwise document it explicitly as advisory-only display. See `findings-and-fixes.md` F1/F5.

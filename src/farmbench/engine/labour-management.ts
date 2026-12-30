@@ -283,12 +283,7 @@ export function resolveNightEmergency(input: {
     0,
     Math.floor(loss.stockLostHead ?? (input.kind === 'night_calving' ? 1 : 0)),
   );
-  const productLostUnits = Math.max(
-    0,
-    Math.floor(
-      loss.productLostUnits ?? (input.kind === 'cooler_failure' ? 1 : 0),
-    ),
-  );
+  const productLostUnits = Math.max(0, Math.floor(loss.productLostUnits ?? 0));
   const repairBillCents = Math.max(
     0,
     Math.floor(

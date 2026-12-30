@@ -1,88 +1,75 @@
-# Stage 4 - Failed-attempt handling
+# 04 Failed-attempt handling
 
-If a harness-failed attempt is injected, does it stay excluded, and can it be
-replaced into ranking?
+## Scope
 
-## Documented contract
+Trace replacing a harness-failed attempt; does it become rankable or stay
+excluded?
 
-- `lat.md/season-workflows.md#Cost and closure reporting`: "a `harness_error`
-  additionally needs a started-or-finished same-seed replacement, which
-  `replaceHarnessFailedAttempt` creates only for an *archived* harness failure
-  and never changes the seed."
-- `lat.md/scoring.md#Failure attribution`: only `harness_error` triggers a
-  same-seed replacement; a context overflow is excluded without consuming a
-  replacement slot.
-- `lat.md/validity-evidence.md#Errata and retention`:
-  `retention.ts#assertReplacementOnlyForHarnessError` allows replacement only
-  for a failed attempt with `failureClass === 'harness_error'`, on the same
-  seed, linked by `replacementOfRunId`, with original evidence retained.
+## Contract and live callers
 
-## Static injection trace
+- `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt` (line 283) only
+  replaces an archived `failed` attempt whose `failureClass === 'harness_error'`,
+  preserves the original seed, and appends a `declared` replacement with
+  `replacementOfRunId`.
+- `src/farmbench/season/orchestration.ts:534-563` finds unreplaced harness
+  failures after the first pass, creates a `:replacement` run id, starts it and
+  re-settles its manifest.
+- `src/farmbench/season/manager.ts#assertSeasonCloseable` (line 390) refuses to
+  close a season whose harness failure has no started-or-finished same-seed
+  replacement.
+- `src/farmbench/runner/rankability.ts#requiresSameSeedReplacement` returns
+  true only for `harness_error`; V2 (`gates.ts:977`) enforces it.
 
-A harness crash in `src/farmbench/season/attempt.ts#executeAttempt` is thrown
-as `AttemptHarnessFailure` (823-827); `season/orchestration.ts#orchestrateSeason`
-records it once (434-457) and builds a manifest through
-`attempt.ts#recordHarnessFailure`, giving `outcome: 'agent_failure'`,
-`failureClass: 'harness_error'`, `excludedFromRanking: true`. The manifest is
-sealed and written. `season/reports.ts#buildSeasonLeaderboard` filters it out.
-`#seasonErrataAnnotations` (419-444) then labels it
-`unreplaced-harness-error`, and `#writeSeasonReport` -> `#assertReplacementEvidence`
-(624-716) validates only replacement chains that already exist.
+## Runtime probe (`--seed 1`)
+
+`probes/probe-replace-harness-attempt.seed1.out`:
+
+| Probe | Observed |
+|---|---|
+| plan one seed-1 attempt, start, fail `harness_error`, archive | close refused: `requires a started or finished same-seed replacement` |
+| `replaceHarnessFailedAttempt` | original `replacedByRunId` set; replacement `status: declared`, `replacementOfRunId` set, same `seed` and same `baseSeed` |
+| close before replacement starts | still refused |
+| start + complete replacement on the same seed | `assertSeasonCloseable` succeeds (`completed: 1, failed: 1, replaced: 1`) |
+| `isRankable` on the failed original | `false` (stays excluded) |
+| `isRankable` on the completed replacement | `true` |
+| replace a non-harness failure (`agent_failure`) | throws `Only an archived harness_error attempt can be replaced` |
+| replace the same failure twice | throws `was already replaced` |
+
+## Observed on a real fixed-seed season
+
+`probes/probe-season-year.seed1.out`: the orchestrator created and ran a
+`:replacement` for each harness failure; both the original and the replacement
+failed with the same score-card schema error, so both stayed excluded
+(`excludedFromRanking=True`, `simulatedDays=None`).
 
 ## What works
 
-- The failed attempt is preserved and excluded; it cannot rank through
-  `isRankable` because `failureClass` is set.
-- `season/manager.ts#replaceHarnessFailedAttempt` (280-338) is a careful
-  validator: it refuses a non-harness failure, an unarchived failure, a second
-  replacement, a duplicate replacement id, and it copies the original
-  `seed`/`baseSeed`/`seedIndex`/`runNumber` into the new declared attempt.
-- `#assertSeasonCloseable` (374-431) re-checks model key, seed equality and
-  the `replacementOfRunId` link, and refuses a still-`declared` replacement.
+- A harness failure cannot enter ranking and cannot be closed without a
+  same-seed replacement.
+- A successful replacement is rankable; the failed original stays excluded.
+- The replacement is recorded on the original (`replacedByRunId`) and carries
+  `replacementOfRunId`, so the pairing is auditable.
+- A replacement's own failure ends the chain (no infinite replacement); the V2
+  gate still pins `replacementSeedSame`.
 
-## What is broken
+## What is broken or missing
 
-- **RB-01 (High).** The replacement loop is not wired in the shipped path.
-  `replaceHarnessFailedAttempt` has no production caller (grep: only
-  `season/manager.ts`, `public/ops-season.ts`, and a unit test). The close
-  check `assertSeasonCloseable` is only reached from
-  `orchestration.ts#closeSeasonArchiveContent` (557-580), which runs only when
-  `OrchestrationOptions.archiveContentReader` is supplied (orchestration.ts:176,
-  531-533); no caller sets it, and `season/cli.ts` never does. So the
-  documented "harness error needs a replacement" guarantee is never enforced
-  by `farmbench season`, and the CLI offers no command to create the
-  replacement. A harness failure is simply excluded (or, with the default
-  1-run season, later fails the small-sample report gate).
-- **RB-02 (High).** The V2 gate's replacement check cannot see a real harness
-  failure. `src/farmbench/validity/gates.ts#evaluateOutcomes` (838-878) calls
-  `requiresSameSeedReplacement(outcome.status)` and ignores
-  `OutcomeHandlingEvidence.failureClass` (declared at gates.ts:108, documented
-  as "Classified failure carried from the attempt manifest"). A
-  manifest-derived row for a harness crash has `status: 'agent_failure'`
-  (see `attempt.ts#recordHarnessFailure` and `DAY_OUTCOME_TO_FARM_OUTCOME`), so
-  `requiresSameSeedReplacement` is false and no replacement is demanded.
-  `RunOutcomeStatus` includes `'harness_error'`, but no `FarmOutcome` value
-  does, so that branch is unreachable from attempt evidence.
-- **RB-13 (Low).** `validity/retention.ts#assertReplacementChain` (99-110)
-  calls `assertReplacementOnlyForHarnessError` with
-  `sameSeed: failed.seasonId === replacement.seasonId`. The helper's contract
-  is "same seed". `season/reports.ts#assertReplacementEvidence` compensates
-  with its own `failed.seed !== replacement.seed` check (712-714), but the
-  exported retention helper alone would accept two different seeds in one
-  season.
+- Nothing in the replacement logic itself. It is blocked in practice only by
+  the P0 score-card schema defect (every attempt, original and replacement,
+  fails before scoring).
+- `replaceHarnessFailedAttempt` is exported on the ops surface
+  (`src/farmbench/public/ops-season.ts`) but has no CLI/agent-facing way to
+  force a replacement outside `orchestrateSeason`; that is acceptable for a
+  benchmark harness, not an agent tool.
 
-## Fix
+## Fixes
 
-1. In `orchestrateSeason`, after the worker loop, declare a same-seed
-   replacement for every archived `harness_error` (reusing
-   `replaceHarnessFailedAttempt`) and re-run those attempts, or expose
-   `farmbench season replace --season <id> --failed <runId>` and require it
-   before close. Call `assertSeasonCloseable(live)` unconditionally before
-   writing the manifest, not only in the archive-content branch.
-2. `gates.ts#evaluateOutcomes`: use
-   `requiresSameSeedReplacement(outcome.failureClass ?? outcome.status)` and
-   derive `excluded` from `shouldExcludeFromRanking({ outcome: status,
-   failureClass })`; add a verifier that re-reads the manifest instead of
-   trusting `replacementSeedSame`.
-3. Give `RetainedEvidenceRecord` a `seed` field and compare seeds inside
-   `assertReplacementChain`.
+- No replacement-specific change required.
+- Add a regression test that composes the real lifecycle: a harness failure
+  whose replacement is a rankable `completed` manifest produces one ranked
+  sample (not two) on the board.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed`.
+

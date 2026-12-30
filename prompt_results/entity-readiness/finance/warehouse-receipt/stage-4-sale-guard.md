@@ -1,34 +1,47 @@
-# Stage 4 — Sale guard (warehouse receipt)
+# Stage 4 — Sale guard
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (persona seed `1`, `standard`, 365-day horizon; runtime not re-probed).
+**Verdict: Partially functional** — the lien is a hard guard across the main grain outlets and no forgeable release argument exists, but `sell_spot` has a lot-selection bypass under delivery enforcement and the limit-order night fill names the wrong enabling tool.
 
-## Trace
+Scenario: seed `warehouse-receipt-audit-1`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days. No runtime probe; all rows `source-verified` unless noted.
 
-| Step | Current source |
-|---|---|
-| Guard authority | `src/farmbench/engine/lender.ts#lienSaleGuard` (844–849) → `#lienSaleDecision` (856–871): `pledgedSaleAllowed(isCollateralPledged, hasLienRelease)`; when blocked adds `enablingTool = hasLienPayoff ? 'release_lien' : 'pay_off_lien'`. `#pledgedSaleAllowed` alone omits the hint (945–957) — WR-2026-05. |
-| Lot badge | `#lienSaleStatusForLot` (893–914) shares `lienSaleDecision`, returning `pledged`, `payoffReady`, `releaseRequired`, `saleBlocked`, `code`, `enablingTool`; an unpledged lot is never blocked. |
-| Public grain outlet (spot) | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` guard block 218–248: checks `lienSaleGuard` over `[resolvedLotId, crop]`, refusal code `SALE_REQUIRES_LIEN_RELEASE` with `reason`, `lotId`, `enablingTool: lien.enablingTool`. **Target mismatch:** `resolvedLotId` uses a different inventory filter than the settlement `lot` (404–417) under delivery enforcement — WR-2026-01. |
-| Public grain outlets (direct/delivery) | `src/farmbench/tools/registry/market-channels.ts#lienSaleStatusForLot` callers at 715, 766, 818, 1010 feed `pledgedLotRefusal` (helper near 107–120) so badge and refusal agree and carry the enabling tool. |
-| Forward contracts | `src/farmbench/engine/marketing-contracts.ts` line 1187 checks `lienSaleGuard` per candidate lot before delivery; blocked bushels are reported in the `CONTRACT_DEFAULT` notice at 1443–1447 with `enablingTool: 'pay_off_lien'`. |
-| Other outlets | `structures.ts`, `machinery.ts`, `machinery-auction.ts`, `manure.ts`, `leases.ts`, `diversification.ts`, `markets-specialty.ts`, `market-system.ts`, `perennial-blocks.ts`, `animal-enterprises.ts`/`crop-animal-expansion.ts` (`fishLienSaleGuard`) all call the same guard. Three omit the hint — WR-2026-04. |
-| Forged release | `hasLienRelease`/`hasLienPayoff` read only `programsState.applications`; no caller argument can pass the gate. `release_lien` requires a posted payoff (finance-credit.ts 930–940). |
-| Persisted state / invariants | Applications markers; `assertStateInvariants → assertProgramsState`; no posting on refusal (dispatcher exposes `stateHashBefore`). |
-| Observation / alert | `observe-alerts.ts#SALE_REQUIRES_LIEN_RELEASE → 'release_lien'` (4435); `core/errors.ts` code/message; `LenderObservation#pledgedLots[].lienReleased` / `payoffReady`. |
-| Ledger / NAV settlement | A blocked sale returns before `sellSpotLot`/`sellProduct`, so no cash, inventory or NAV movement. |
+## What must be true
+
+`lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` at every current sale outlet with an `enablingTool`, and a forged release argument never passes the gate.
+
+## End-to-end trace
+
+| Trace element | Source reality | Evidence |
+|---|---|---|
+| Public tools | `sell_spot`, `sell_direct`, `settle_elevator`, `sign_marketing_contract` (forward delivery), limit orders at Night, and disposable/co-op/loan-sale outlets where grain can leave inventory. | `source-verified` |
+| Schema | None of the sale tools accept a lien-release or pledge flag; `dry_run` is a preview only. | `source-verified` |
+| Availability | Sale tools are phase-gated (`sell_spot` evening; `sell_direct` M/A/E; `settle_elevator` M/A/E); the guard itself is state-based and always applied in the handler. | `source-verified` |
+| Guard symbol | `lienSaleGuard(applications, id)` → `lienSaleDecision` → `pledgedSaleAllowed` plus state-derived `enablingTool` (`pay_off_lien` when no payoff, else `release_lien`). `lienSaleStatusForLot` gives the same answer for consumed-lot outlets. | `src/farmbench/engine/lender.ts#lienSaleGuard`, `#lienSaleDecision`, `#lienSaleStatusForLot` |
+| `sell_spot` | Precheck lines 214–240 resolves first lot for crop (or named lot), then checks `[lotId, crop]`; returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool`. Actual lot selection occurs later with a delivery filter (`storageStructureId === 'elevator' || deliveryDest`). | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` |
+| `sell_direct` | Resolves the sale lot and checks `lienSaleStatusForLot(state, lot.id)` before settlement; refused/ungradeable disposal also checks the lien first. | `src/farmbench/tools/registry/market-channels.ts` |
+| `settle_elevator` | `lienSaleStatusForLot(state, lotId)` returns `SALE_REQUIRES_LIEN_RELEASE` and the derived enabling tool before any ticket settlement. | `src/farmbench/tools/registry/logistics.ts` |
+| Forward delivery | `contract` delivery checks `lienSaleGuard` on each candidate lot before sale; pledged lots remain unsold and name `pay_off_lien`. | `src/farmbench/engine/marketing-contracts.ts` |
+| Limit orders (Night) | `settleLimitOrdersNight` checks `lienSaleGuard` before filling; on block it returns `SALE_REQUIRES_LIEN_RELEASE` but hard-codes `enablingTool: 'release_lien'` even when no payoff exists. | `src/farmbench/engine/market-system.ts` |
+| Scheduler / Night | Night limit-order settlement and background disposals call the guard; `sell_spot`/`settle_elevator` are synchronous. | `source-verified` |
+| Observation / alert | `buildSalesObservationSlices` exposes per-lot `pledged`, `payoffReady`, `lienReleased`, `lienTool`; `observe-alerts.ts` maps `SALE_REQUIRES_LIEN_RELEASE` to `release_lien` as a fallback. | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` |
+| Ledger / NAV | Blocked sales return the original state object; no ledger posting and no inventory change. | `source-verified` |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Guard returns structured code | Pass | `pledgedSaleAllowed` + `lienSaleDecision`. |
-| Enabling tool on guard result | Pass | `lienSaleDecision` adds `pay_off_lien` / `release_lien`. |
-| All grain outlets enforce the guard | **Fail under delivery enforcement** | WR-2026-01: `sell_spot` guards a differently-resolved lot id than it settles. |
-| Every outlet echoes `enablingTool` | Partial | Grain outlets pass; three non-grain outlets drop it — WR-2026-04. |
-| Forged release argument | Pass | State-only release/payoff markers. |
-| Badge/guard agreement | Pass | Shared `lienSaleDecision` in `lienSaleStatusForLot`. |
-| Exact-id-only lookup | Caveat | `isCollateralPledged` checks the exact id; `sell_spot` also checks the crop key, and the documented pending-pledge alias never resolves to a real lot id. |
+| Gate | Check | Result | Evidence |
+|---|---|---|---|
+| Exposed | Sale outlets exist and are provider-visible | Pass | `source-verified` |
+| Reachable | A blocked sale is reachable after `pledge_collateral` | Pass — committed test asserts `SALE_REQUIRES_LIEN_RELEASE` for spot and elevator | `tests/collateral-receipt.test.ts` (`committed-artifact`) |
+| Executed | `sell_spot` names the pledged lot and its enabling tool | Pass for the named-lot path and the no-delivery path | `source-verified` |
+| Effective | The guard applies to the lot actually sold | **Partial / Fail (WR-06)** — with delivery enforcement on, the precheck picks the first crop lot ignoring `storageStructureId`, while actual settlement can pick a different elevator/destination lot. A pledged elevator lot behind an unpledged first lot can sell. | `markets-tool-sell-spot.ts` precheck vs lot selection |
+| Effective | `sell_direct`, `settle_elevator`, forward, Night limit orders all gate | Pass for lot-specific gates; Night limit-order `enablingTool` is wrong (WR-10) | `source-verified` |
+| Effective | A forged release argument cannot pass | Pass — no sale tool accepts a release/consent argument; only the persisted `lien_release:` marker clears the guard | `source-verified` |
+| Effective | `enablingTool` is always state-correct | **Partial (WR-10)** — `settleLimitOrdersNight` hard-codes `release_lien`; the main outlets use `lien.enablingTool` | `src/farmbench/engine/market-system.ts` |
+| Settled | Blocked sale leaves state, cash and inventory untouched | Pass — handlers return the pre-sale state | `source-verified` |
+| Repeatable | Retry after release succeeds | Pass once a `lien_release:` marker exists | `source-verified` |
 
-## Fix / regression
+## Defects (open)
 
-WR-2026-01 (High): guard the same resolved lot id used by settlement. WR-2026-04/05 (Low): propagate `enablingTool` at every outlet and from the public helper. Positive/negative regression pairs are in `findings-and-fixes.md`.
+- **WR-06 (High):** `sell_spot` precheck and the actual lot selection can disagree when delivery enforcement is on, allowing a pledged lot to be sold.
+- **WR-10 (Low):** limit-order Night refusal always reports `release_lien`, even before a payoff artifact exists.
+
+See [findings-and-fixes.md](findings-and-fixes.md#wr-06) and [WR-10](findings-and-fixes.md#wr-10).

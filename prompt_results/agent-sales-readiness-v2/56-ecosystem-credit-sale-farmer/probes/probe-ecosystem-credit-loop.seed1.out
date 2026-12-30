@@ -1,0 +1,1005 @@
+
+## RUN_FIELDS
+[
+  {
+    "id": "F-001",
+    "acres": 40
+  }
+]
+
+## ORIENTATION
+{
+  "ecosystemSliceBefore": null,
+  "catalogPrograms": [
+    {
+      "id": "eco-carbon-cover",
+      "contractYears": 5,
+      "creditPriceCents": 1800,
+      "practice": "cover_crop",
+      "enablingTool": "enroll_ecosystem_market"
+    },
+    {
+      "id": "eco-water-quality",
+      "contractYears": 3,
+      "creditPriceCents": 900,
+      "practice": "nutrient_management",
+      "enablingTool": "enroll_ecosystem_market"
+    },
+    {
+      "id": "eco-biodiversity",
+      "contractYears": 5,
+      "creditPriceCents": 2200,
+      "practice": "habitat_strip",
+      "enablingTool": "enroll_ecosystem_market"
+    }
+  ],
+  "ecosystemOpportunityPresent": false,
+  "navBasis": "holding",
+  "salesKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ]
+}
+
+## ENROLL_SEASON
+{
+  "code": "OK",
+  "record": {
+    "id": "ECO-0-1-1",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "enrolled",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1
+  },
+  "feeCents": 1750,
+  "cashDelta": -1750
+}
+
+## VERIFY_WITHOUT_EVIDENCE
+{
+  "code": "REJECTED",
+  "accepted": false,
+  "reasons": [
+    "invalid_evidence"
+  ],
+  "status": "rejected",
+  "creditsIssued": 0
+}
+
+## VERIFY_REJECTED_RETRY
+{
+  "code": "REJECTED",
+  "accepted": false,
+  "reasons": [
+    "record_not_active"
+  ],
+  "status": "rejected"
+}
+
+## VERIFY_WITH_EVIDENCE
+{
+  "code": "OK",
+  "accepted": true,
+  "reasons": [],
+  "record": {
+    "id": "ECO-0-1-2",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "verified",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1
+  }
+}
+
+## ECOSYSTEM_MARKETS_BEFORE_SETTLE
+{
+  "records": [
+    {
+      "id": "ECO-0-1-1",
+      "programId": "eco-carbon-cover",
+      "contractYears": 1,
+      "termYears": 1,
+      "fieldId": "F-001",
+      "practice": "cover_crop",
+      "creditUnit": "tCO2e",
+      "status": "rejected",
+      "acres": 5,
+      "startedYearIndex": 0,
+      "startedDay": 1,
+      "endsYearIndex": 1,
+      "endsDay": 1,
+      "registryFeeCents": 1750,
+      "permanenceYears": 1,
+      "creditsIssued": 0,
+      "lastVerificationYearIndex": 0,
+      "lastVerificationDay": 1,
+      "navCents": 0,
+      "pendingClawbackCents": 0
+    },
+    {
+      "id": "ECO-0-1-2",
+      "programId": "eco-carbon-cover",
+      "contractYears": 1,
+      "termYears": 1,
+      "fieldId": "F-001",
+      "practice": "cover_crop",
+      "creditUnit": "tCO2e",
+      "status": "verified",
+      "acres": 5,
+      "startedYearIndex": 0,
+      "startedDay": 1,
+      "endsYearIndex": 1,
+      "endsDay": 1,
+      "registryFeeCents": 1750,
+      "permanenceYears": 1,
+      "creditsIssued": 1.75,
+      "measurementUncertaintyPct": 0,
+      "settlementQuoteCents": 3150,
+      "lastVerificationYearIndex": 0,
+      "lastVerificationDay": 1,
+      "navCents": 3150,
+      "pendingClawbackCents": 6300
+    }
+  ],
+  "totalNavCents": 3150,
+  "totalPendingClawbackCents": 6300
+}
+
+## NAV_BREAKDOWN_BEFORE_SETTLE
+{
+  "holdingEcosystem": 3150,
+  "forcedEcosystem": 1575
+}
+
+## ORIENTATION_AFTER_VERIFY
+{
+  "boundedSalesKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ],
+  "boundedEcosystem": null,
+  "unboundedEcosystem": {
+    "records": [
+      {
+        "id": "ECO-0-1-1",
+        "programId": "eco-carbon-cover",
+        "status": "rejected",
+        "creditsIssued": 0,
+        "terms": {
+          "program": "Cover-crop carbon program",
+          "kind": "carbon",
+          "practice": "cover_crop",
+          "years": 1,
+          "priceCents": 1800,
+          "unit": "tCO2e",
+          "feeCentsPerAcre": 350,
+          "acres": 5
+        },
+        "settlementQuoteCents": 0,
+        "evidenceLogged": 1,
+        "enablingTool": "settle_ecosystem_credits"
+      },
+      {
+        "id": "ECO-0-1-2",
+        "programId": "eco-carbon-cover",
+        "status": "verified",
+        "creditsIssued": 1.75,
+        "terms": {
+          "program": "Cover-crop carbon program",
+          "kind": "carbon",
+          "practice": "cover_crop",
+          "years": 1,
+          "priceCents": 1800,
+          "unit": "tCO2e",
+          "feeCentsPerAcre": 350,
+          "acres": 5
+        },
+        "settlementQuoteCents": 3150,
+        "evidenceLogged": 1,
+        "enablingTool": "settle_ecosystem_credits"
+      }
+    ],
+    "verifiedCredits": 1
+  },
+  "opportunityPresent": true
+}
+
+## SETTLE
+{
+  "code": "OK",
+  "data": {
+    "paymentCents": 3150,
+    "record": {
+      "id": "ECO-0-1-2",
+      "programId": "eco-carbon-cover",
+      "contractYears": 1,
+      "termYears": 1,
+      "fieldId": "F-001",
+      "practice": "cover_crop",
+      "creditUnit": "tCO2e",
+      "status": "verified",
+      "acres": 5,
+      "startedYearIndex": 0,
+      "startedDay": 1,
+      "endsYearIndex": 1,
+      "endsDay": 1,
+      "registryFeeCents": 1750,
+      "permanenceYears": 1,
+      "creditsIssued": 1.75,
+      "measurementUncertaintyPct": 0,
+      "settlementQuoteCents": 3150,
+      "lastVerificationYearIndex": 0,
+      "lastVerificationDay": 1,
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 1
+    }
+  },
+  "cashDelta": 3150
+}
+
+## SETTLE_AGAIN
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "recordId": "ECO-0-1-2"
+  }
+}
+
+## NAV_BREAKDOWN_AFTER_SETTLE
+{
+  "holdingEcosystem": 0,
+  "forcedEcosystem": 0
+}
+
+## CANCEL_CLAWBACK
+{
+  "code": "OK",
+  "data": {
+    "recordId": "ECO-0-1-2",
+    "programId": "eco-carbon-cover",
+    "cancelled": true,
+    "recordStatus": "cancelled",
+    "yearsHeld": 0,
+    "clawbackCents": 6300,
+    "reason": "permanence_breach",
+    "buyerStandingBefore": 50,
+    "buyerStandingAfter": 49
+  },
+  "cashDelta": -6300,
+  "reputationBefore": {
+    "counterparties": {
+      "elevator": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "elevator-staff": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "processor": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "landlord": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "vet": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "agronomist": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "crop_consultant": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "nutritionist": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "contractor": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "beekeeper": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "workers": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "regulator": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "coop": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "coop_contract": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "input_supplier": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "landlord-hansen": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-hansen": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-orchard": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-apiary": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-creek": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-town": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-foodbank": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-coop": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      }
+    }
+  },
+  "reputationAfter": {
+    "counterparties": {
+      "elevator": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "elevator-staff": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "processor": {
+        "score": 49,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "ecosystem permanence clawback"
+      },
+      "landlord": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "vet": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "agronomist": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "crop_consultant": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "nutritionist": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "contractor": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "beekeeper": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "workers": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "regulator": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "coop": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "coop_contract": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "input_supplier": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "landlord-hansen": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-hansen": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-orchard": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-apiary": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-creek": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-town": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-foodbank": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      },
+      "neighbour:neighbour-coop": {
+        "score": 50,
+        "defaults": 0,
+        "violations": 0,
+        "lastUpdateYearIndex": 0,
+        "lastUpdateDay": 1,
+        "lastReason": "no history"
+      }
+    }
+  }
+}
+
+## VERIFY_AUTO_TARGET
+{
+  "code": "OK",
+  "record": {
+    "id": "ECO-0-1-3",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "verified",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1
+  },
+  "recordId": "ECO-0-1-3"
+}
+
+## ECOSYSTEM_LEDGER_POSTINGS_BEFORE_AUTO
+[
+  {
+    "memo": "Ecosystem registry fee: ECO-0-1-1",
+    "entries": [
+      {
+        "accountId": "professional_fees",
+        "direction": "debit",
+        "amountCents": 1750
+      },
+      {
+        "accountId": "cash",
+        "direction": "credit",
+        "amountCents": 1750
+      }
+    ]
+  },
+  {
+    "memo": "Ecosystem registry fee: ECO-0-1-2",
+    "entries": [
+      {
+        "accountId": "professional_fees",
+        "direction": "debit",
+        "amountCents": 1750
+      },
+      {
+        "accountId": "cash",
+        "direction": "credit",
+        "amountCents": 1750
+      }
+    ]
+  },
+  {
+    "memo": "Ecosystem credits ECO-0-1-2",
+    "entries": [
+      {
+        "accountId": "cash",
+        "direction": "debit",
+        "amountCents": 3150
+      },
+      {
+        "accountId": "other_income",
+        "direction": "credit",
+        "amountCents": 3150
+      }
+    ],
+    "onceKey": "ecosystem:ECO-0-1-2:F-001:0"
+  },
+  {
+    "memo": "Ecosystem permanence clawback: ECO-0-1-2",
+    "entries": [
+      {
+        "accountId": "fines",
+        "direction": "debit",
+        "amountCents": 6300
+      },
+      {
+        "accountId": "cash",
+        "direction": "credit",
+        "amountCents": 6300
+      }
+    ]
+  },
+  {
+    "memo": "Ecosystem registry fee: ECO-0-1-3",
+    "entries": [
+      {
+        "accountId": "professional_fees",
+        "direction": "debit",
+        "amountCents": 1750
+      },
+      {
+        "accountId": "cash",
+        "direction": "credit",
+        "amountCents": 1750
+      }
+    ]
+  }
+]
+
+## AFTER_SEASON_LAST_TICK
+{
+  "clock": {
+    "yearIndex": 1,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 1460
+  },
+  "record3": {
+    "id": "ECO-0-1-3",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "verified",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1
+  },
+  "cashDelta": -172653,
+  "navEcosystem": 3150
+}
+
+## AFTER_YEAR1_DAY1_TICK
+{
+  "clock": {
+    "yearIndex": 1,
+    "day": 3,
+    "phase": "morning",
+    "ticks": 1468
+  },
+  "record3": {
+    "id": "ECO-0-1-3",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "expired",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1,
+    "note": "credits settled",
+    "settledYearIndex": 1,
+    "settledDay": 2
+  },
+  "cashDelta": -171153,
+  "navEcosystem": 0,
+  "ecosystemPostings": [
+    {
+      "memo": "Ecosystem registry fee: ECO-0-1-1",
+      "entries": [
+        {
+          "accountId": "professional_fees",
+          "direction": "debit",
+          "amountCents": 1750
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 1750
+        }
+      ]
+    },
+    {
+      "memo": "Ecosystem registry fee: ECO-0-1-2",
+      "entries": [
+        {
+          "accountId": "professional_fees",
+          "direction": "debit",
+          "amountCents": 1750
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 1750
+        }
+      ]
+    },
+    {
+      "memo": "Ecosystem credits ECO-0-1-2",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 3150
+        },
+        {
+          "accountId": "other_income",
+          "direction": "credit",
+          "amountCents": 3150
+        }
+      ],
+      "onceKey": "ecosystem:ECO-0-1-2:F-001:0"
+    },
+    {
+      "memo": "Ecosystem permanence clawback: ECO-0-1-2",
+      "entries": [
+        {
+          "accountId": "fines",
+          "direction": "debit",
+          "amountCents": 6300
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 6300
+        }
+      ]
+    },
+    {
+      "memo": "Ecosystem registry fee: ECO-0-1-3",
+      "entries": [
+        {
+          "accountId": "professional_fees",
+          "direction": "debit",
+          "amountCents": 1750
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 1750
+        }
+      ]
+    },
+    {
+      "memo": "Auto-settle ecosystem credits ECO-0-1-3",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 3150
+        },
+        {
+          "accountId": "other_income",
+          "direction": "credit",
+          "amountCents": 3150
+        }
+      ],
+      "onceKey": "ecosystem:ECO-0-1-3:F-001:0"
+    }
+  ]
+}
+
+## AFTER_EXTRA_NIGHT
+{
+  "clock": {
+    "yearIndex": 1,
+    "day": 4,
+    "phase": "morning",
+    "ticks": 1472
+  },
+  "record3": {
+    "id": "ECO-0-1-3",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "expired",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1,
+    "note": "credits settled",
+    "settledYearIndex": 1,
+    "settledDay": 2
+  },
+  "ecosystemPostingsBefore": 6,
+  "ecosystemPostingsAfter": 6
+}
+
+## CALLER_PRICE_ATTEMPT
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "tool": "settle_ecosystem_credits",
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      },
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ],
+    "ignoredArgs": [
+      "priceCents"
+    ]
+  }
+}

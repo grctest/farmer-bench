@@ -1,33 +1,47 @@
-# Stage 4 — Compliance and deadlines (`pit`)
+# Stage 4 — Compliance and deadlines
 
-All statements **source-verified**; no runtime probe.
+## Scope
+
+Verify `MMP_ANIMAL_UNIT_THRESHOLD = 500`, `MMP_INITIAL_FILING_FEE_CENTS = 25,000` and `manureManagementAnnualFeeCents` gate a pit over the threshold, and that a missed deadline produces a specific, dated, non-destructive penalty with a valid enabling tool.
 
 ## Evidence matrix
 
-| Gate | Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|---|
-| Exposed | `get_mmp_status` (read, phase `*`) and `file_report` (M/A/E) with `report_type=mmp|mmp_annual_update|mmp_initial|construction_review`; alerts name `file_report`. | `tools/registry/compliance.ts#get_mmp_status` `:777-798`, `#file_report` `:483-549`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` `:4512-4515`. | source-verified | Pass |
-| Reachable | Filing requires a live animal catalog and `mmpRequired`; pit capacity feeds `manureStorageAnimalUnits` into the same AU authority. Below threshold the tool returns `PREREQUISITE` with `statusTool:'get_mmp_status'`. | `manure-management.ts#manureStorageAnimalUnits` `:45-56`, `#manureManagementStatus` `:204-325`; `compliance.ts#fileManureManagementPlan` `:70-89`. | source-verified | Pass |
-| Effective | `MMP_ANIMAL_UNIT_THRESHOLD = 500`, `MMP_INITIAL_FILING_FEE_CENTS = 25_000`, `manureManagementAnnualFeeCents` = clamp(15c/AU, 1,500–50,000c). A >500-AU pit (capacity >12,500 kg at 0.04 AU/kg, cost >15,000c) triggers them. | `manure-management.ts:17-25`, `#manureManagementAnnualFeeCents` `:328-341`, `#MANURE_STORAGE_AU_PER_KG_CAPACITY` `:35-36`. | source-verified | Pass |
-| Cadence authority | `mmpCadenceStatus` is the live filing-cadence authority used by `manureManagementStatus`; `mmpCadenceWindow` derives due/overdue years. | `manure-management.ts#mmpCadenceStatus` `:152-180`, `#mmpCadenceWindow` `:98-142`, call at `:269`; `lat.md` "Current implementation notes" (prompt) cross-checked. | source-verified | Pass |
-| Executed / Night caller | `sweepMmpDeadlines` posts a 10%-of-fee late penalty capped at 45,000c once per due year and a construction-review penalty at ≥1,000 AU; called from the Night lending tail. | `compliance.ts#sweepMmpDeadlines` `:628-...` (`MMP_LATE_PENALTY_PCT` `:568`, cap `:571`, `CONSTRUCTION_REVIEW_AU_THRESHOLD` `:574`); `finance/lending-night.ts:126`. | source-verified | Pass |
-| Specific, dated, non-destructive, actionable | Notice `MMP_ANNUAL_UPDATE_LATE` carries due year, penalty and date; `noticeEnablingTool` maps it to `file_report`; filing records a dated plan/fee and clears the requirement. | `compliance.ts:688-698`; `observe-alerts.ts:4513`; `compliance.ts#complianceRequirements` `:997-1010`; `compliance.ts#fileManureManagementPlan` `:186-220`. | source-verified | Pass |
-| Ledger / NAV | Filing fee debits `professional_fees`, credits `cash`; late penalty debits `fines`, credits `cash`; retained filing fee is a bounded obligations NAV bucket until retention year passes. | `tools/registry/compliance.ts:209-216`; `compliance.ts:664-680`; `scoring-nav-helpers.ts#complianceLiabilityNavValueCents` `:64-74`. | source-verified | Pass |
+| Gate | Trace |
+|---|---|
+| Threshold / AU derivation | `mmpApplicable(au) = au > 500`; `manureStorageAnimalUnits` converts registered capacity by `1 / beef_cow_calf.manureKgPerHeadPerDay` (= 1/25 AU per kg), so **any pit of 12,501 kg or more** is over the threshold regardless of the herd. `effectiveAnimalUnits = max(catalog+storage design AU, live herd AU)` (`source-verified`). |
+| Fees | `manureManagementStatus` sets `initialFilingFeeQuoteCents = 25,000` when required and unpaid; `manureManagementAnnualFeeCents` = `min(50,000, max(1,500, round(au × 15)))`; construction permit adds 25,000¢ at ≥1,000 AU. `fileManureManagementPlan` collects `25,000 + constructionPermitFeeQuoteCents` on the initial filing and `annualFeeDueCents` on an annual update (`source-verified`). |
+| Filing workflow | `file_report` (`report_type=mmp|mmp_initial|mmp_annual_update`) → `fileManureManagementPlan`: refuses below threshold (`PREREQUISITE`), refuses annual before initial, refuses duplicate initial with `ALREADY_FILED`, requires cash, posts `professional_fees` debit / `cash` credit, stamps `initialFiledAt`, `anniversaryDayOfCropYear`, `anniversaryMonth`, filings and `recordsRetainedThroughYearIndex` (`source-verified`). |
+| Deadline sweep | `sweepMmpDeadlines` (Night, via `settlementSweepsNight` in `lending-night.ts`) reads `mmpCadenceWindow(plan, clock, 30)`, and for each `overdueYear` unpaid past the 30-day grace posts `min(45,000, round(annualFee × 0.1))` to `fines`, stamps `mmp_penalized:<year>`, appends `MMP_ANNUAL_UPDATE_LATE` and applies −2 regulator reputation (`source-verified`). `noticeEnablingTool` maps `MMP_ANNUAL_UPDATE_LATE` → `file_report` (`source-verified`). |
+| Readout | `get_mmp_status` publishes `mmpRequired`, `effectiveAnimalUnits`, `initialFilingStatus`, `initialFilingFeeQuoteCents`, `annualFeeQuoteCents`, `annualFeeDueCents`, `annualFeeDueYearIndices`, `annualUpdateStatus`, `constructionPermitReviewRequired`, `constructionPermitFeeQuoteCents`, `annualUpdateCadence`, and `facilityWarnings` (`source-verified`). |
+| Live cadence authority | `mmpCadenceStatus` is called by `manureManagementStatus`; `mmpCadenceView` is called by `manureAlerts`, `manage_manure status` and `manureReadinessObservation` (`source-verified`). |
+| Persisted state | `extendedSystems.compliance.manureManagementPlan` (`initialFiledAt`, `anniversaryDayOfCropYear`, `anniversaryMonth`, `lastAnnualFeePaidYearIndex`, `filings[]`); `programsState.applications` penalty markers; `programsState.funds`; notices (`source-verified`). |
+| Invariants | `assertManureManagementPlanState` validates clock stamps, fee paid only with filing, retention year, and filing ordering (`src/farmbench/engine/state/manure-invariants.ts`). |
+| Observation / alert | `complianceRequirements` emits `mmp:annual_update` rows with `dueDay`, `status`, `enablingTool: file_report`, `evidenceRequired` and `recordId`; `manureAlerts` emits `manure:mmp_overdue` with year list and penalty; `get_mmp_status` reports `required_not_filed` when an initial filing is owed (`source-verified`). |
+| Ledger / NAV | Filing fee posts `professional_fees` debit / `cash` credit; late penalty posts `fines`; `complianceLiabilityNavValueCents` carries the retained filing fee exposure for the retention window (`source-verified`). |
+| Waste duty obligations (pit-adjacent) | `WASTE_DUTY_REGULATIONS.manure_storage` (8,000¢ cost) exists; `wasteCollectionDue` and `get_waste_status` disclose the persisted pickup authority; `advanceWasteNightTick` emits a dated `COLLECTION_MISSED` notice with `enablingTool: collect_waste` but **no cash penalty** (PIT-11); `advanceWasteNightTick` also samples dead-stock and uncontained-spill duties and charges sampled duties once per day (`source-verified`). |
+| Evidence class | `source-verified`; `tests/manure-compliance.test.ts` and `tests/unit/engine/manure-storage.test.ts` are `committed-artifact`, not executed. |
 
-## Complete trace
+## Trace
 
-- **Public tool / exact schema.** `get_mmp_status` has no declared args (generated fallback read schema; `phase:'*'`). `file_report` accepts `report_type` (string aliases `reportType`, `report_type`), `year_index`/`yearIndex` for construction review; `phase:'M/A/E'`, `domain:'compliance'`. **source-verified.**
-- **Registration / availability predicate.** Both are admitted registry entries; `file_report` MMP branch is catalog-dependent (`context.catalog.animals`) and returns `VALIDATION_ERROR` when absent. **source-verified.**
-- **Handler.** `fileManureManagementPlan` (`:65-...`): computes `manureManagementStatus`, refuses below threshold, refuses annual before initial or when no fee due, computes `feeCents` (initial `25,000 + construction permit fee`; annual `status.annualFeeDueCents`), checks cash, writes a dated `ManureManagementPlanFiling` with `animalUnitCapacity = effectiveAnimalUnits`, `facilityInstanceIds` including storage facility ids, `manureApplicationRecordIds`, retention `yearIndex+5`, `submissionStatus:'simulation_recorded_unverified'`, posts the fee, stamps `initialFiledAt`/`anniversaryDayOfCropYear`/`lastAnnualFeePaidYearIndex`. `construction_review` branch records `construction_review:<year>:passed`. **source-verified.**
-- **Engine mutation / Night caller.** `sweepMmpDeadlines` uses `mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS=30)`; per overdue year not already stamped `mmp_penalized:<year>`, posts penalty, emits `NOTICE-MMP-LATE-<dueYear>` (`MMP_ANNUAL_UPDATE_LATE`), applies −2 regulator reputation, and stamps the year once. Construction review at ≥1,000 AU checked once/year, penalised once (`CONSTRUCTION_REVIEW_PENALTY_CENTS=25,000`). Invoked at `finance/lending-night.ts:126`. **source-verified.**
-- **Persisted state / invariants.** `extendedSystems.compliance.manureManagementPlan`, `programsState.applications` (penalty/construction stamps), ledger; `state/manure-invariants.ts#assertManureManagementPlanState` `:128-320` validates filing kind, dates, covered years, AU applicability, fee>0, retention and record references; called from `state/invariants.ts:675`. **source-verified.**
-- **Observation / alert.** `get_mmp_status` returns full status incl. `annualFeeDueCents`, `annualUpdateStatus`, `constructionPermitReviewRequired`; `mmpCadenceView` (`manure-storage.ts:1290-1360`) publishes `overduePenaltyCents`, `penalizedUnpaidYears`; `manureAlerts` emits `manure:mmp_overdue` with `enablingTool:'file_report'` (`:1225-1244`); `buildObservation` publishes MMP cadence with `enablingTool:'get_mmp_status'` (`observe.ts:3857-3873`). **source-verified.**
-- **Ledger / NAV settlement.** Fee and penalty postings are balanced; NAV carries the filing fee in obligations only while retained. Replay is idempotent via application stamps. **source-verified.**
+- **Public tools/actions:** `get_mmp_status`, `file_report` (`report_type=mmp|mmp_initial|mmp_annual_update|construction_review`), `get_waste_status`, `collect_waste`, `get_notices`.
+- **Availability:** all phase `*` except `file_report` and `collect_waste` (`M/A/E`).
+- **Handlers:** `complianceToolEntries` (`fileManureManagementPlan`, `get_mmp_status`); `operationsToolEntries` (`collect_waste`, `get_waste_status`).
+- **Engine mutations:** `fileManureManagementPlan`; `sweepMmpDeadlines`; `advanceWasteNightTick`.
+- **Night caller:** `settlementSweepsNight` → `sweepMmpDeadlines` (financed tail); `advanceWasteNightTick` inside `lending-night.ts`.
+- **Persisted state:** `compliance.manureManagementPlan`, `programsState.applications`, `notices`, `ledger`, `finance.cashCents`.
+- **Invariant:** `assertManureManagementPlanState`; ledger balance invariant.
+- **Observation / alert:** `complianceRequirements`; `manureAlerts`; `get_mmp_status`; `get_waste_status.nightSweep`.
+- **Ledger / NAV:** `professional_fees`, `fines`, `cash`; `complianceLiabilityNavValueCents`.
+- **Exact symbols:** `MMP_ANIMAL_UNIT_THRESHOLD`, `MMP_INITIAL_FILING_FEE_CENTS`, `MMP_ANNUAL_FEE_CENTS_PER_AU`, `MMP_ANNUAL_FEE_MIN_CENTS`, `MMP_ANNUAL_FEE_CAP_CENTS`, `manureManagementAnnualFeeCents`, `manureManagementStatus`, `mmpCadenceStatus`, `mmpCadenceWindow`, `manureStorageAnimalUnits`, `sweepMmpDeadlines`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS`, `MMP_ANNUAL_UPDATE_GRACE_DAYS`, `complianceRequirements`, `WASTE_DUTY_REGULATIONS`, `wasteCollectionDue`, `advanceWasteNightTick`.
+- **Evidence class:** `source-verified`.
+
+## Findings touching this stage
+
+- **PIT-01 (High):** no initial-MMP deadline or penalty; `sweepMmpDeadlines` returns early when no plan exists and `complianceRequirements` only emits MMP rows after a plan exists. A >500 AU pit can stay `required_not_filed` all season at no cost.
+- **PIT-02 (Medium):** `mmpCadenceWindow` begins due years at `initialFiledAt.yearIndex + 1`; with the standard starting state and a year-0 filing, no annual fee or late penalty can become due inside the 365-day scored horizon.
+- **PIT-11 (Low):** missed waste collection produces only a notice, not a priced penalty.
+- **PIT-06 (Low):** `get_waste_status` does not expose the duty/regulation set and `collect_waste` defaults to `container_return`, so `manure_storage` is charged only when the caller names it or inspection samples it.
 
 ## Verdict
 
-**Pass.** Thresholds, fees, due dates, once-only penalties, actionable notices and durable filings are all live. (Economics of a specific pit year not established — see stage 9.) **source-verified.**
-
-## Resolved since prior audit
-
-Prior "cadence + penalty" row matches current source; the prompt's post-remediation note that `mmpCadenceStatus` is the live authority is confirmed at `manure-management.ts:152-180` and its call at `:269`. **historical** lead only.
+**Partially functional** — initial fee gate, filing and annual-update penalty machinery are live, but the initial-filing deadline is unenforced and the annual fee/penalty cannot fire inside one 365-day run.

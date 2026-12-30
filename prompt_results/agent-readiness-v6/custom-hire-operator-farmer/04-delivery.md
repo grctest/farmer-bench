@@ -1,55 +1,77 @@
-# Stage 4 — Delivery (what actually executes)
+# 04 Delivery
 
-> **Audit configuration.** `rulesetId = realism_v1` · opening scenario `standard` (`CANONICAL_OPENING_ID`) · horizon 365 days / 1,460 ticks · **seed: none executed** in this source-only audit (fixed settings fallback `'1'`). No tests, full check chain, dispatcher probe or live model provider were run.
+## Context record
 
-Persona: the operator who has booked work and now expects field effects, machine/fuel/wear postings and timeliness to settle. This stage separates three things that look alike at booking time: immediate `hire_contractor` (executes now), future `hire_contractor` bookings (`startDay`/`bookOnly`, execute at Night when due), and `accept_custom_job` (settles revenue now; may or may not create a production order).
+- Evidence re-derived: 2026-12-28 (source-only).
+- Seed: not re-probed; code default `farmbench`; shipped persona seed `scenario-custom-hire-operator`.
+- Ruleset: `realism_v1`.
+- Opening scenario: `custom-hire-operator-year` (`runner/scenario-library.ts:93-101`).
+- Horizon: 365 days × 4 phases.
+- Evidence classes: **source-verified**.
 
-## Gate verdicts
+## What executes when a custom job is accepted
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | **Pass** | All entries registered once. |
-| Reachable | **Pass** | Immediate and future hire paths reachable; accept reachable. |
-| Executed | **Fail** for `accept_custom_job`; **Pass** for `hire_contractor` | Accept's field-effect helper cannot bind any field; hire applies real effects. |
-| Effective | **Fail** for accept; **Pass with caveats** for hire | Accepted jobs change cash but not fields, machines, fuel or wear. |
-| Observable / recoverable | **Partial** | Refusal and settlement notices exist; accepted jobs have no delivery readout or recovery path. |
-| Settled / durable | **Partial** | Cash posts once per offer id; no production settlement on the sell side. |
-| Repeatable / economical | **Fail** on neighbour demand; see Stage 7. |
+`acceptCustomJob` (`engine/custom-job-market.ts:498`) performs its field effect **synchronously inside the tool call**, not through the scheduler or a Night pass.
+
+`customJobFieldEffect` (`:220`) does the following for a field-service offer:
+
+1. Resolves `service = FIELD_SERVICE_CONTRACTOR[offer.service]` (`:227`) — `till`, `combine_harvest`, `spraying`.
+2. Looks up `const field = state.fields.find(f => f.id === offer.fieldId)` — **the operator's own field** (`offer.fieldId` came from `targetFieldForService` at `:351`, which reads `state.fields`).
+3. Books external capacity with `bookContractor` (`contractor-capacity.ts:382`) against the regional pool using the current week.
+4. Builds a `ScheduledItemState` with `kind: 'custom_work'` (`:273`, due today, `amountCents = crewCostCents`) and appends it to `state.scheduled`.
+5. Builds the work order via `contractorBookingWorkOrder` (`engine/coop-system.ts:924`, status `'complete'`), then overrides `machineId: null` and `operatorId: null` (`:291-292`).
+6. Applies the effect:
+   - `combine_harvest` with a crop stand and a catalog: `applyCropWorkOrderCompletion` (`crop-completion.ts:1743`) → `applyHarvestCompletion` (`crop-completion-harvest.ts:666`), which harvests **the operator's own field** and creates the operator's own grain lots in `state.inventory`.
+   - `till`: `applyFieldOperationCompletion` (`crop-operations.ts:1645`) → till branch, which compacts/loosens the operator's own field and incorporates lime. There is no guard against tilling a field with a growing crop stand (only `stage === 'failed'` is cleared, `crop-operations.ts:1930+`).
+   - `spraying`: **no field effect at all** — neither branch matches; the crew is still booked and charged.
+
+## Qualification, machine, fuel and wear
+
+- No operator's machine is bound (`machineId: null`). `applyMachineWear` (`engine/machinery.ts:252`) and `machineFuelBurnL` (`:1627`) are only called for orders that bind the farm's own machines, so a custom job posts no fuel, wear, or repair cost.
+- No employed worker is bound (`operatorId: null`); the only cost is the contractor crew charge posted as `contractor_expense` against `cash` (`custom-job-market.ts:826-849`).
+- There is no per-machine qualification gate because no machine is used: an operator with zero machinery can accept and "deliver" custom jobs.
+
+## Timeliness
+
+- Lateness is derived from the offer's persisted deadline (`custom-job-market.ts:530-537`); `acceptCustomJob` applies `customWorkLateLiabilityCents` and `customWorkStandingHit` immediately — there is no separate later "completion" event to be late against.
+- `completed` and `daysLate` are caller inputs on `accept_custom_job` (`registry/market-channels.ts:1553-1564`).
+
+## Night and scheduler callers
+
+- **Custom jobs have no Night caller.** The only caller of `acceptCustomJob` is the tool registry (plus `validity/exploits.ts`). Grep across `src/farmbench/runner/` finds no `accept_custom_job` or `quote_custom_job` call.
+- `settleDueContractorBookings` (`engine/coop-system.ts:1208`) is called from the Night labour pass (`engine/labor-system.ts:582`) and handles `kind === 'contractor_booking'` only. The `kind: 'custom_work'` scheduled row written by `customJobFieldEffect` is never matched by it, by `assertScheduledItems` (`state/invariants-extra.ts:806-895`, which validates only `contractor_booking`, `grant_payment`, `input_delivery`), or by scoring (`engine/scoring.ts:1686` filters `contractor_booking`).
+- `hire_contractor` future bookings do execute: `settleDueContractorBookings` charges the locked cost once, applies the field effect, removes the row, and handles deferral/forfeiture with `CONTRACTOR_BOOKING_DEFERRED`, `CONTRACTOR_CROP_NOT_MATURE`, `CONTRACTOR_BOOKING_EXPIRED`, `CONTRACTOR_BOOKING_WINDOW_MISSED`, `CONTRACTOR_TILLAGE_CONFLICT` notices.
+
+## Crash path: zone-level crop stands
+
+`acceptCustomJob` accepts a `custom_harvest` offer when either `field.cropStand` **or** a zone's `cropStand` is mature (`:587-600`). `customJobFieldEffect` builds `effectData = { kind: 'harvest_crop', cropId: stand.cropId, contractorCombine: true }` from the zone stand if needed (`:246-262`), but `applyHarvestCompletion` begins with
+
+```
+if (order.operation !== 'harvest' || order.acres !== field.acres ||
+    field.cropStand?.cropId !== crop.id) {
+  throw new TypeError(`harvest work order ${order.id} cannot be applied`);
+}
+```
+
+(`engine/crop-completion-harvest.ts:681-686`). With a field whose crop stand exists only inside `zones` (the shape produced by zone-commit planting, `engine/crop-zone-commit.ts:1340`, and the opening two-strip layout: `engine/scenario.ts:296-345`), `field.cropStand` is `undefined`, so the acceptance throws. `invokeToolCore` catches handler throws and converts them to `HARNESS_ERROR` with `harness: true` and records a harness error (`runner/dispatcher.ts:1597-1620`). The state is not committed (the throw precedes the return), but the run records a harness fault.
 
 ## Evidence matrix
 
-| Path | Public tool/action | Handler → engine mutation | Qualified resource | Machine / fuel / wear posting | Timeliness | Night caller | Persisted state | Observation | Ledger/NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sell neighbour job | `accept_custom_job` | `acceptCustomJob` → `customJobStanding`, `customJobFieldEffect` (never binds) | None: synthetic `machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'` even if reached | None. No fuel, wear, labour or contractor cost is posted. | `daysLate`/`completed` are caller values; offer deadline never read. | None. | `customJobMarket` accepted/settled rows. | Not shown after acceptance. | cash/custom_work + losses/cash (double liability). | `custom-job-market.ts#acceptCustomJob` (325–543); `#customJobFieldEffect` (133–198); `#FIELD_SERVICE_CONTRACTOR` (99–103). | source-verified |
-| Sell posted job | `record_ancillary_income` | Inline handler → `completedHarvestWorkEvidence`, cap seam, ledger. | Requires a completed harvest work order bound to a machine; does not create one. | Caller-declared `fuel/labor/wear/travel` are posted as costs; nothing derives them. | `daysLate`/`completed` caller values. | None. | `ancillary` cap state, completion marker, reputation. | `customHire` cap slice. | Balanced net posting. | `finance.ts#record_ancillary_income`; `#completedHarvestWorkEvidence`; `finance.ts registry` (2758–3235). | source-verified |
-| Buy capacity now | `hire_contractor` | `hireContractorToolEntry` → `applyCropWorkOrderCompletion` / `applySprayWorkOrder` / `contractorTileInstallEffect` / `applyFieldOperationCompletion`. | Contractor crew quoted from the regional pool; own machine not worn. | No machine wear/fuel on owned kit (documented); crew cost is the cash posting. | Immediate. | None needed. | Completed contractor work order, field state, ledger. | Result data names effect. | `contractor_expense` (or `structures`) / cash. | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`; `coop-system.ts#contractorTileInstallEffect` (901). | source-verified |
-| Buy capacity later | `hire_contractor` with `startDay`/`bookOnly` | Appends `contractor_booking`; `settleDueContractorBookings` applies the effect and charges at Night. | Contractor crew, field must be ready; harvest defers if not mature; spray/plant need the bound enabling order. | No owned-machine wear; crew cost posted at settlement. | Window end (`endDay`) enforced at Night with 25% forfeiture; three deferrals then forfeiture. | `engine/labor-system.ts#runNightDomainPasses` (line 520) → `settleDueContractorBookings` (line 550), itself called at line 1174 in the Night pass. | `scheduled` booking + written spec; deferral counters. | `CONTRACTOR_BOOKING_*` notices. | `contractor_expense` (or `structures`) / cash. | `engine/coop-system.ts#settleDueContractorBookings` (1138), `#contractorBookingFieldEffect` (982), `#contractorBookingWorkOrder` (854). | source-verified |
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `accept_custom_job` single registration; schema admits all handler keys |
+| Reachable | partial | reachable, but neighbour harvest requires the operator's own mature crop |
+| Executed | partial | till/harvest do mutate state, synchronously; spraying does nothing; zone harvest throws |
+| Effective | **fail for the persona** | no neighbour field exists — the field effect mutates the operator's own land and harvests the operator's own grain |
+| Observable and recoverable | partial | `NO_WORK_EVIDENCE`/`CROP_NOT_MATURE`/`CONTRACTOR_UNAVAILABLE` are specific and reversible; no observation of deliverable offers; no alert on jobs |
+| Settled and durable | partial | work order + ledger persist; orphan `custom_work` scheduled row never settles/prunes |
+| Repeatable and economical | not established | no runtime probe |
 
-## Complete trace
+## Stage findings
 
-### `accept_custom_job`
+- **F26-13 (Critical/High — core-loop defect)** — Neighbour custom work is executed on the **operator's own field** (`targetFieldForService`, `custom-job-market.ts:351`; `customJobFieldEffect`, `:220`). A `custom_harvest` offer requires the operator's own field to be mature and then harvests it into the operator's own inventory; a `custom_tillage` offer tills the operator's own soil. The simulated "neighbour field" does not exist, so the persona can never perform harvest service for a neighbour, and when it does, it is double-paid (own grain + custom_work revenue).
+- **F26-14 (High)** — Zone-only crop stands crash `accept_custom_job` (`HARNESS_ERROR`, `crop-completion-harvest.ts:681`): the handler reads a zone stand to decide maturity and build `effectData`, but the completion path requires `field.cropStand`.
+- **F26-15 (Medium)** — Every accepted field custom job leaves a `kind: 'custom_work'` row in `state.scheduled` that no caller settles or prunes. It is ignored by `settleDueContractorBookings`, `assertScheduledItems` and NAV scoring, and accumulates over the season (state bloat without semantics).
+- **F26-16 (Medium)** — `custom_spraying` is a dead/mis-specified branch: `FIELD_SERVICE_CONTRACTOR` maps it to `spraying`, `customJobFieldEffect` books capacity and charges crew cost, but no spraying field effect or spray product settlement occurs, and no published offer produces it.
+- **F26-17 (Medium)** — `accept_custom_job` has no per-machine qualification gate and no fleet involvement; a zero-machinery operator can "deliver" custom work (see F26-06), and `completed`/`daysLate` are caller-declared rather than derived from work evidence.
 
-- **Exposed.** One entry, order 78.6, `markets`, `M/A/E`, generated schema.
-- **Reachable.** Any phase M/A/E, no prerequisites.
-- **Executed.** `acceptCustomJob` runs and posts cash. The only production-order branch is `customJobFieldEffect`, reached only when `completedCleanly`.
-- **Field binding (F26-01 resolved, deeper defect remains).** `FIELD_SERVICE_CONTRACTOR` (lines 99–103) now keeps the ordered service mapping (`custom_harvest → combine_harvest`, `custom_tillage → till`, `custom_spraying → spraying`) rather than replacing every service with `till`; this resolves F26-01 as stated. But line 145–148 still resolves the field with `state.fields.find(candidate => candidate.id === offer.clientId || candidate.parcelId === offer.clientId)`. `offer.clientId` is `neighbour:<id>` in both offer sources; field ids are `F-###` and parcel ids are catalog parcel ids (opening: `F-001`, `home_place_40`). The predicate is unsatisfiable for every offer and every field, so the function returns `{state, workOrderId: null, capacityPct: null}`.
-- **Even if it bound.** `contractorBookingWorkOrder` (coop-system.ts 854–894) maps `combine_harvest → harvest` and `spraying → spray` with no `effectData`; `applyFieldOperationCompletion` (crop-operations.ts 1656–1665) returns the state unchanged for every operation outside construct/haul/repair/forage/till/mulch/roll/weed/stone_pick/bale_straw. So harvest and spray would still deliver no field effect; only till would.
-- **Capacity.** The helper calls `bookContractor` with `seed: 'farmbench'` (not the run seed) and no `bookedCrewDaysForWeek`, then discards the booking. The constructed `ScheduledItemState` (`CJ-<offerId>`) is never appended to `state.scheduled`. No cash is posted for the crew.
-- **Timeliness.** `acceptCustomJob` never reads `offer.deadlineDay`/`deadlineYearIndex`. Lateness exists only if the caller passes `daysLate > 0`.
-- **Settlement.** Ledger posts net revenue and a separate liability cash credit (Stage 5). `customJobMarket` rows persist and are validated by `assertExtendedSystemsState`.
-- **Observable/recoverable.** After acceptance, `quote_custom_job` reports `accepted: true`; observation shows nothing; there is no cancel/refund path.
-
-### `hire_contractor`
-
-- **Immediate.** Validates service, field, trafficability/tillage/energy/enterprise gates, capacity, rate, cash. For harvest it requires a mature stand and a crop-scoped header; it synthesises a completed order and calls `applyCropWorkOrderCompletion`. For spray it consumes real product inventory and applies label checks. For till/tiling it applies the field/drainage effect. Then it posts the contractor cost and a completed contractor work order, and moves contractor reputation +2.
-- **Immediate capacity.** `bookContractor` is consulted with `bookedCrewDaysForWeek(state, service, week)` (hire-contractor.ts 716–725), which counts only `contractor_booking` scheduled items. An immediate hire appends no such item, so repeated immediate hires in one week are each checked against the pristine pool.
-- **Future.** The tool appends a `contractor_booking` item with locked cost and spec, rejects a same-day start, overlapping windows for the same field/service, over-horizon weeks and caller cancellation terms other than 25%. At Night, `settleDueContractorBookings` charges the locked cost, applies the field effect, or defers/forfeits (stale >7 days or past 3 deferrals → 25% forfeiture and −3 contractor standing).
-- **Timeliness.** Window end (`endDay`) enforced at Night with 25% forfeiture; harvest defers while immature without incrementing the deferral counter, so it can defer daily until the window-miss check.
-- **Observation.** `CONTRACTOR_BOOKING_SETTLED/DEFERRED/EXPIRED/WINDOW_MISSED` notices and `get_contractor_market`.
-
-## Findings
-
-- **CH-01** (Critical) — the sell-side delivery helper has no reachable field binding and no delivery/cost settlement.
-- **CH-05** (High) — immediate capacity not persisted; fixed seed in the custom-job capacity quote.
-- **CH-06** (High) — no repeatable neighbour delivery cycle.
-- **CH-12** (Medium) — shop repair completion does not resume paused orders the way direct repair does.

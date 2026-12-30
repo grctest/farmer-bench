@@ -1,105 +1,382 @@
-# Findings and fixes — gate (gate infrastructure asset)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Each finding names the exact current source authority to change and a paired positive/negative regression scenario. All findings are **source-verified** from 2026-12-18 source; none is runtime-probed. The prior audit's only open item (`GT-STATUS-FIELD-PARITY`) is re-verified below as GT-03.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/plan-prompt/infra-06-gate.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| GT-01 | Medium | Open | Completed `construct_infrastructure` work order does not restore gate condition; the second tool call is undisclosed |
-| GT-02 | Medium | Open | Persisted `field.infrastructureServiceFactor` (includes gate) has no settlement consumer |
-| GT-03 | Low | Open | Observation asset-watch rows carry fewer fields than `get_infrastructure_status` (prior `GT-STATUS-FIELD-PARITY`) |
-| GT-04 | Low | Open | Pasture block for a failed gate names no failed asset id or kind |
-| GT-05 | Low | Open | Published gate theft uplift 0.2 is realized as ~0.06; disclosure drift |
+Method: static source verification. Evidence class `source-verified` only —
+runtime behaviour was not re-probed. Every finding below names an exact
+file/symbol, the fix, a positive regression scenario and a negative regression
+scenario.
 
----
+## Severity index
 
-## GT-01 — Completed `construct_infrastructure` work order does not restore gate condition
-
-**Severity:** Medium (partial mechanic / hidden enabling step / material agent friction)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** A `start_work_order` call with `operation: 'construct'` and `assetId` of a gate creates `effectData.kind: 'construct_infrastructure'` with the published +10 gain, but when that order completes, `applyFieldOperationCompletion` returns state unchanged for any construct effect other than `construct_structure`. The only way to apply the gain is a *second* call to `repair_infrastructure_asset` with `work_order_id`, a route mentioned only in that tool's description; no notice, status row or asset-watch hint points to it. The agent that scheduled the construct sees no condition change and no next step.
-
-**Evidence.** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (843–869) writes `construct_infrastructure`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (1605–1613) handles only `construct_structure`; `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` (1066–1152) is called only from `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries#repair_infrastructure_asset` (345–353); `src/farmbench/engine/observe-views.ts#projectAssetWatch` (2603–2610) advertises only `repair_infrastructure_asset` for a degraded/failed gate.
-
-**Fix.** In `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, add a branch for `effectData?.kind === 'construct_infrastructure'` that calls `applyInfrastructureConstruction(state, { assetId: effectData.assetId, workOrderId: order.id, machineId: order.lastMachineId ?? order.machineId ?? undefined, clock: completedClock })` and returns its state. Separately, make the second-step explicit when it is still required: in `src/farmbench/engine/observe-views.ts#projectAssetWatch` (and/or `advanceInfrastructureNight` notices), set `enablingTool: 'repair_infrastructure_asset'` with an `enablingArgs.work_order_id` for a gate with a completed `construct_infrastructure` order whose `lastConstructWorkOrderId` is unset. Keep the idempotency guard on `lastConstructWorkOrderId`.
-
-**Regression scenarios.**
-- Positive: a failed gate at condition 20 gets a completed bound `construct_infrastructure` order; after the scheduler completes it, `conditionPct` is 30, `failed` clears, `lastConstructWorkOrderId` equals the order id, and a second completion is a no-op.
-- Negative: an order with `status: 'failed'` or `effectData.assetId` pointing at a different gate leaves condition and cash unchanged and returns `PRECONDITION_FAILED` from `repair_infrastructure_asset`.
-
----
-
-## GT-02 — Persisted general field derate has no settlement consumer
-
-**Severity:** Medium (advertised partial mechanic / persisted dead seam)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** `fieldInfrastructureServiceFactor` derives a general field service factor from every kind present on the field — including `gate` — and `applyInfrastructureServiceDerates` persists it on `field.infrastructureServiceFactor`. No consumer in `src/farmbench/` reads that field for settlement; the sibling drainage field `field.drainage.assetServiceFactor` *is* read by tile drainage. Consequently the "general field derate" changes stored state for a failed gate but changes no production, quality or economic variable. The gate's actual live consequence is theft uplift and pasture blocking (both verified), not this derate.
-
-**Evidence.** `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` (210–233), `#applyInfrastructureServiceDerates` (242–271), `#infrastructureKindFactor` (177–186); exhaustive grep finds no read of `infrastructureServiceFactor` outside the writer, while `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (194) reads `assetServiceFactor`. Corroborated by `ux_playwright/specs/plan-prompt/infra-01-ditch.e2e.ts` and `infra-02-culvert.e2e.ts` ("the persisted field.infrastructureServiceFactor has no reader").
-
-**Fix.** Either (a) wire the seam: have `src/farmbench/engine/agronomy.ts`/`src/farmbench/engine/crop-operations.ts` read `field.infrastructureServiceFactor` into the same yield/trafficability factor that tile drainage reads `assetServiceFactor`, so a failed gate derates field work; or (b) if no such service is intended, stop persisting/advertising the general factor as a service interaction and restrict `applyInfrastructureServiceDerates` to the drainage field that has a real consumer. Update `lat.md/land-water.md#Farm utilities#Infrastructure inventory and power` to match the chosen behaviour.
-
-**Regression scenarios.**
-- Positive: with a failed field-scoped gate, a work-order or yield read that consumes the field factor shows a value below the healthy-field value, and repairing the gate restores it to 1.
-- Negative: a farm with no infrastructure assets leaves `field.infrastructureServiceFactor` absent/1 and the standard opening hash unchanged (the writer already early-returns when the inventory is empty).
+| ID | Severity | Summary |
+|---|---|---|
+| GATE-01 | High | Annual overdue clock never resets after an on-time inspection |
+| GATE-02 | High | Gate economics negative; absence is free |
+| GATE-03 | Medium | No passive condition decay; fresh inspection risk is 0 |
+| GATE-04 | Medium | `daysUntilDue` not year-aware in status / `gates` desk |
+| GATE-05 | Medium | Completed `construct_infrastructure` order does not restore condition |
+| GATE-06 | Medium | Construct route unreachable from the opening fleet |
+| GATE-07 | Medium | `field.infrastructureServiceFactor` has no live reader |
+| GATE-08 | Medium | Failed gate blocks pasture assignment only, not crop field work |
+| GATE-09 | Medium | Re-inspecting an already-failed gate can return `OK { failed: false }` |
+| GATE-10 | Medium | `PASTURE_ASSET_FAILED` refusal does not name the failed asset |
+| GATE-11 | Low | `dispose_infrastructure_asset` leaves stale field derates |
+| GATE-12 | Low | Notice-code registry drift for infrastructure codes |
+| GATE-13 | Low | Observation `assets` rows omit overdue / enabling fields |
+| GATE-14 | Low | Inspection RNG coordinate omits `yearIndex` |
+| GATE-15 | Low | Docs overstate realized gate theft uplift (0.2 vs 0.06) |
+| GATE-16 | Low | Flood exposure can reach 25%, not the stated 15% cap, with runoff bonus |
 
 ---
 
-## GT-03 — Observation asset-watch rows carry fewer fields than `get_infrastructure_status`
+## GATE-01 — Annual overdue clock never resets after an on-time inspection (High)
 
-**Severity:** Low (localized schema/observation drift; prior audit ID `GT-STATUS-FIELD-PARITY`)  
-**Status:** Open (historical lead re-verified as still present)  
-**Evidence class:** source-verified; prior status **historical**
+- **Problem:** `infrastructureOverdueDays` computes
+  `(clock.yearIndex − lastInspectedYearIndex) × 365 + clock.day − dueDay`.
+  A gate registered (or inspected) in year 0 on day ≤140 is therefore overdue
+  again from day 141 of the *same* year, and at year 1 day 1 reads
+  `226` overdue days (Night risk `≈0.45`). A healthy, on-time gate can fail
+  before its next due day, and `get_infrastructure_status` keeps recommending
+  `inspect_infrastructure_asset`.
+- **Source:** `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`
+  (lines 87–100); also `#infrastructureDaysUntilDue` (106–117). Consumers:
+  `advanceInfrastructureNight` (3398), `inspectInfrastructureAsset` (1088),
+  `registry/infrastructure.ts:458`, `observe-views.ts:3699/3720`.
+- **Fix:** Make the due origin the *next* due day after the last inspection:
+  `const dueYear = lastInspectedYearIndex !== undefined && lastInspectedYearIndex === registeredYearIndex ? ... `
+  — concretely, keep an `originYear = lastInspectedYearIndex ?? registeredYearIndex`
+  and a `next due absolute day = originYear*365 + dueDay`, then advance the due
+  point by `365` while it is in the past before subtracting, so an inspection
+  at year 0 day 100 yields `nextDue = 1*365 + 140` and `overdue = 0` until then.
+  Mirror the same origin logic in `infrastructureDaysUntilDue`.
+- **Positive regression:** gate registered year 0 day 1 → inspected year 0 day
+  100 → year 1 day 1 reports `overdueDays === 0`, `daysUntilDue === 139`, and
+  `advanceInfrastructureNight` rolls no failure risk.
+- **Negative regression:** year 1 day 141 reports `overdueDays === 1` and the
+  Night failure risk includes `1 × 0.002`; a never-inspected gate registered
+  year 0 still reads `overdueDays === 1` at year 0 day 141 (behaviour kept).
 
-**Claim.** The `observation.infrastructure.assetWatch` row for a gate publishes `assetId`, `kind`, `condition`, `serviceState`, `enablingTool`, `affects` and `pausedWorkOrderIds`, but not the due day, overdue days, failed stamp, repair cost or block code that `get_infrastructure_status` publishes for the same persisted asset. The agent must open a second tool to learn when the gate is due.
+## GATE-02 — Gate economics negative; absence is free (High)
 
-**Evidence.** `src/farmbench/engine/observe-views.ts#projectAssetWatch` (2588–2695) vs `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` (424–469); `src/farmbench/engine/observe.ts#Observation.infrastructure` (3112). The current implementation notes explicitly retain this caveat.
+- **Problem:** Registration is `100,000c`, repair is `15,000c`
+  (`round(100,000 × 0.15)`). The only live consequences of gate state are
+  (a) theft exposure via `theftUpliftForKind` and (b) a pasture-assignment
+  block. No code penalises a farm without a gate: `theftUpliftForKind` returns
+  `0` when no gate asset exists (`infrastructureKindFactor` → 1), and
+  `validatePastureAssignment` only checks failed assets. A failed gate raises
+  the realized theft loss by only 6%: `0.2 × (1 − 0.7)` because the kind floor
+  is `0.7`; with the theft catalog event at `annual_probability 0.05` and
+  `severity: low` (2,500c base), the expected avoided loss is `≈7.5c/yr`.
+  The expected return on a 100,000c gate is therefore negative; the
+  profit-maximising agent never registers one.
+- **Source:** `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents`
+  (69–80), `#INFRASTRUCTURE_SERVICE_DERATES` (`gate: 0.7`, 165–182),
+  `src/farmbench/engine/farm-security.ts#theftUpliftForKind` (86–93),
+  `src/farmbench/engine/finance/transfers-night.ts#theftNight` (198–290),
+  `src/farmbench/catalog/data/events/events.json` (`theft` row).
+- **Fix:** Either give a healthy gate an economic role that absence does not
+  have — e.g. make `validatePastureAssignment` / field-access gates require a
+  serviceable field gate (`failedInfrastructureKinds` split into
+  `missing` vs `failed`), or scale `THEFT_UPLIFT_BY_ASSET.gate` and the
+  `theftExposureFactor` floor so a failed gate is materially costly and a
+  registered gate saves more than its annualised capital cost — and document
+  the intended reference value. Do **not** simply document the negative
+  economics as acceptable.
+- **Positive regression:** a farm with no gate incurs a stated penalty (e.g.
+  pasture assignment refused with a specific `GATE_REQUIRED` code, or a higher
+  baseline theft factor), and one failed gate raises a high-severity theft
+  loss materially above the healthy case.
+- **Negative regression:** a healthy gate has an uplift of exactly 0 and no
+  theft penalty; an unknown kind has no uplift; the `theftExposureFactor`
+  remains capped at 2.
 
-**Fix.** Extend `AssetWatchView` in `src/farmbench/engine/observe.ts` with optional `dueDay`, `overdueDays`, `failed`, `repairCostCents` and `blockingCode`, and populate them in `src/farmbench/engine/observe-views.ts#projectAssetWatch` from `infrastructureOverdueDays`, the persisted asset and `infrastructureFieldGate` — the same authorities the status tool uses. Cap string/detail size consistently with the existing row limits.
+## GATE-03 — No passive condition decay; fresh inspection risk is 0 (Medium)
 
-**Regression scenarios.**
-- Positive: for a failed gate, the asset-watch row and `get_infrastructure_status` agree on `dueDay`, `overdueDays`, `failed`, `repairCostCents` and enabling tool.
-- Negative: a healthy gate with no paused orders shows no `blockingCode` and a null/healthy enabling tool in both readouts.
+- **Problem:** `structuresWearNight` only wears `state.structures` and
+  manure-storage facilities; infrastructure assets are untouched. A gate
+  registered at `conditionPct: 100` has inspection risk
+  `min(0.95, 0 + overdue × 0.002)` = `0` whenever on time, so the 140-day
+  inspection cannot fail in a clean year and condition never decays without
+  weather or a failed inspection.
+- **Source:** `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+  (only `state.structures` and manure storage); `inspectInfrastructureAsset`
+  risk at `infrastructure-assets.ts:1089`; no writer lowering
+  `InfrastructureAssetState.conditionPct` except failure (`-15`), weather/flood.
+- **Fix:** Include infrastructure assets in the monthly wear pass (e.g. the
+  same 0.5-point step) or add a documented per-kind wear rate in
+  `infrastructure-service.ts`, and call it from `structuresWearNight` /
+  `advanceInfrastructureNight`.
+- **Positive regression:** a gate left uninspected for 365 days has
+  `conditionPct < 100` and a non-zero inspection risk before the due day.
+- **Negative regression:** a freshly registered gate at `conditionPct: 100`
+  is not worn on day 1 and still has risk 0 on its due day.
 
----
+## GATE-04 — `daysUntilDue` is not year-aware (Medium)
 
-## GT-04 — Pasture block for a failed gate names no failed asset id or kind
+- **Problem:** `get_infrastructure_status` and the `gates` desk projection
+  compute `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)`, which
+  clamps to 0 and ignores the year, contradicting the year-aware
+  `overdueDays`. At year 1 day 10 with due day 140 the status shows
+  `daysUntilDue === 130` and `overdueDays === 235` (after GATE-01 the two
+  numbers can disagree in sign and magnitude).
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts:459`;
+  `src/farmbench/engine/observe-views.ts:4130`; correct helper
+  `infrastructure-service.ts#infrastructureDaysUntilDue` (106–117).
+- **Fix:** Replace both `Math.max(0, asset.dueDay - state.clock.day)` sites
+  with `infrastructureDaysUntilDue(state, asset)` (and either allow negative
+  values or expose `Math.max(0, ...)` only as a separate `daysOverdue`).
+- **Positive regression:** year 1 day 1 after a year-0 inspection reports the
+  same `daysUntilDue` in status, `assetWatch` and `gates`.
+- **Negative regression:** `daysUntilDue === -overdueDays` whenever overdue;
+  no cross-year sign flip.
 
-**Severity:** Low (specificity of an actionable rejection)  
-**Status:** Open  
-**Evidence class:** source-verified
+## GATE-05 — Completed `construct_infrastructure` order mutates nothing (Medium)
 
-**Claim.** `validatePastureAssignment` refuses all assignments on a field with any failed infrastructure kind — including `gate` — with code `PASTURE_ASSET_FAILED` and `enablingTool: 'repair_infrastructure_asset'`, but the result carries no `failedAssetIds` or `failedKinds`. By contrast `infrastructureFieldGate` names the failed ids and kinds for drainage blocks. The agent must cross-reference status to learn which gate failed.
+- **Problem:** `applyFieldOperationCompletion` returns `state` unchanged for
+  `operation === 'construct'` unless the effect is `construct_structure`. The
+  `construct_infrastructure` work order therefore completes without applying
+  its `conditionGain`; `applyInfrastructureConstruction` is called only from
+  `repair_infrastructure_asset` when a `work_order_id` is supplied. An agent
+  that reasonably stops after the work order sees no restoration.
+- **Source:** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+  (1645–1665); `src/farmbench/tools/registry-work-orders.ts:851–905`;
+  `src/farmbench/tools/registry/infrastructure.ts:340–420`;
+  `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction`
+  (1241–1335).
+- **Fix:** Add a `construct_infrastructure` branch beside the
+  `construct_structure` branch in `applyFieldOperationCompletion` that calls
+  `applyInfrastructureConstruction(state, { assetId: effectData.assetId,
+  workOrderId: order.id, machineId: order.lastMachineId ?? order.machineId,
+  clock: completedClock })`, retaining the existing idempotency checks; keep
+  `repair_infrastructure_asset(work_order_id)` idempotent.
+- **Positive regression:** completing one `construct` order bound to a
+  condition-60 gate raises it to 70 and emits `INFRASTRUCTURE_CONSTRUCTED`
+  once; re-running the completion helper is a no-op.
+- **Negative regression:** a failed/cancelled work order or an `assetId` that
+  does not match the bound effect grants no condition.
 
-**Evidence.** `src/farmbench/engine/housing.ts#validatePastureAssignment` (572–604), calling `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds` (1234). Live consumers: `src/farmbench/tools/registry/housing.ts#invokeAssignPasture`, `src/farmbench/tools/registry/field-work.ts#manage_pasture`, `src/farmbench/tools/registry/leases.ts#lease_pasture` (all sharing `validatePastureAssignment`).
+## GATE-06 — Construct route unreachable from the opening fleet (Medium)
 
-**Fix.** In `src/farmbench/engine/housing.ts#validatePastureAssignment`, derive the failed assets with the same filter as `failedInfrastructureKinds` (kind list + `fieldId === fieldId || fieldId === undefined`) and add `failedAssetIds` and `failedKinds` to the rejection result; mirror the wording of `infrastructureFieldGate.data`. Keep the code `PASTURE_ASSET_FAILED` and the enabling tool unchanged.
+- **Problem:** `machineCapabilityVerdict` requires a fleet `construct`
+  capability. The opening fleet contains none, and the only construct-capable
+  machines are the skid-loader variants (3,000,000c new, 1,575,000c used) and
+  specialist structures (TMR mixer, parlour, bulk tank). Construct is therefore
+  effectively unreachable for restoring a gate; and `applyInfrastructureConstruction`
+  clears `failed` only when the resulting condition exceeds
+  `STRUCTURE_FAILED_CONDITION_PCT` (20), so a failed gate at condition 0 needs
+  three crop years of construct jobs (one gain per `constructYearIndex`).
+- **Source:** `src/farmbench/catalog/data/equipment.json` (`skid_loader*`,
+  starting_fleet has no `construct`); `machine-capability.ts:405–520`;
+  `infrastructure-assets.ts:1270–1295` (construct-year and >20 restore).
+- **Fix:** Either add a low-cost hand/labour construct path for small
+  infrastructure assets, surface the requirement and cost at
+  `construct` work-order creation (e.g. a `NO_CAPABLE_EQUIPMENT` hint naming
+  `buy_machine` vs `repair_infrastructure_asset`), or make `repair_infrastructure_asset`
+  the documented canonical path and drop the misleading construct condition
+  gain for infrastructure assets.
+- **Positive regression:** with a capable machine bound, `start_work_order
+  operation=construct assetId=<gate>` becomes dispatchable and its completion
+  restores condition (after GATE-05).
+- **Negative regression:** with no construct-capable machine the order is
+  refused with `NO_CAPABLE_EQUIPMENT` and a specific enabling tool, with no
+  state change.
 
-**Regression scenarios.**
-- Positive: a failed `gate-<id>` on a field blocks `assign_pasture` with `PASTURE_ASSET_FAILED`, `failedAssetIds: ['gate-<id>']`, `failedKinds: ['gate']`, `enablingTool: 'repair_infrastructure_asset'`.
-- Negative: after repair (or on a field with no failed assets), the same assignment succeeds and no failed ids are echoed.
+## GATE-07 — `field.infrastructureServiceFactor` has no live reader (Medium)
 
----
+- **Problem:** `applyInfrastructureServiceDerates` writes
+  `field.infrastructureServiceFactor` from `fieldInfrastructureServiceFactor`
+  for every field, including the gate's contribution. A repository-wide search
+  finds no reader other than the writer's own equality comparison. So the
+  general derate is persisted but changes no settlement or production read;
+  the only live consumers of gate condition are theft, pasture blocking, NAV
+  and status reads.
+- **Source:** `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`
+  (230–250), `#applyInfrastructureServiceDerates` (262–292);
+  `src/farmbench/engine/infrastructure-service.ts:16` (field declaration).
+- **Fix:** Read `field.infrastructureServiceFactor` in a live field settlement
+  (e.g. work-window / trafficability / drainage-adjacent yield factor) or
+  remove the field from `FieldState` to avoid a false capability signal.
+- **Positive regression:** a failed field-scoped gate writes the derated
+  `field.infrastructureServiceFactor` and a live read (e.g. trafficability or
+  `effectiveDrainageCoefficientMmPerDay` if gated by access) reflects it.
+- **Negative regression:** a healthy gate leaves the factor at 1 and changes
+  no settlement.
 
-## GT-05 — Published gate theft uplift 0.2 is realized as ~0.06
+## GATE-08 — Failed gate blocks pasture assignment only (Medium)
 
-**Severity:** Low (localized disclosure/constant drift)  
-**Status:** Open  
-**Evidence class:** source-verified
+- **Problem:** `infrastructureBlocksField` checks
+  `DRAINAGE_ASSET_KINDS = ['ditch','culvert','lane','field_entrance']`,
+  which excludes `gate`. The scheduler therefore does not pause crop work on a
+  field whose only failed asset is a gate, and
+  `field-work-irrigation-gates.ts` only refuses wells/pumps. Only
+  `validatePastureAssignment` (via `failedInfrastructureKinds`) blocks, and
+  only pasture. Per `lat.md/land-water.md` this matches the written design, but
+  it caps the access interaction the audit asks about.
+- **Source:** `infrastructure-service.ts:184–190` (`DRAINAGE_ASSET_KINDS`),
+  `infrastructure-assets.ts:1438–1455` (`infrastructureBlocksField`),
+  `housing.ts:572–604` (`validatePastureAssignment`),
+  `registry/field-work-irrigation-gates.ts:40–60`,
+  `engine/scheduler/index.ts:981/1265/1835/1913`.
+- **Fix:** Decide and encode the contract: either add `gate` (and `fence`)
+  to a field-scoped access-block set in a re-opened
+  `infrastructureBlocksField` / `infrastructureFieldGate` so a failed field
+  gate pauses crop work with the existing `FIELD_BLOCKED_BY_GATE` path, or
+  state in `lat.md` that only drainage/access kinds block crop work and remove
+  the "field blocking" expectation for gate.
+- **Positive regression:** a failed field-scoped gate pauses a crop work order,
+  names the gate id/kind with `repair_infrastructure_asset`, and the order
+  resumes after repair.
+- **Negative regression:** a failed barn/pump/generator does not block field
+  work; an unscoped gate blocks only pasture, not crop work, per the chosen
+  contract.
 
-**Claim.** `THEFT_UPLIFT_BY_ASSET.gate = 0.2` is documented as the uplift "for a failed gate", but `theftUpliftForKind` multiplies it by `1 − infrastructureKindFactor`. A fully failed gate has `infrastructureKindFactor = 0.7` (derate floor 0.7), so the realized exposure multiplier is `1 + 0.2×0.3 = 1.06`, i.e. ~6%, not 20%. **The theft consequence itself is live and is not the finding** — only the magnitude disclosure is.
+## GATE-09 — Re-inspecting an already-failed gate can return `OK` (Medium)
 
-**Evidence.** `src/farmbench/engine/farm-security.ts#THEFT_UPLIFT_BY_ASSET` (76–78), `#theftUpliftForKind` (86–93), `#theftDeterrenceFactor` (481–522); `src/farmbench/engine/infrastructure-service.ts#INFRASTRUCTURE_SERVICE_DERATES` gate 0.7 (145–161) and `#infrastructureKindFactor` (177–186); `lat.md/land-water.md#Farm security` line 114.
+- **Problem:** `inspectInfrastructureAsset` returns
+  `failed: draw < risk`, not `asset.failed === true`. Re-inspecting an
+  already-failed gate recomputes the draw (without charging a second −15
+  because `newlyFailed` is false) and can return `code: 'OK'` with top-level
+  `failed: false` while the persisted asset remains `failed: true`. An agent
+  reading the code may think the gate is healthy.
+- **Source:** `infrastructure-assets.ts#inspectInfrastructureAsset`
+  (1075–1140); consumer `registry/infrastructure.ts:496–509`.
+- **Fix:** Return `failed: asset.failed === true` (and/or only emit
+  `INSPECTION_DEFECT` when the asset is failed), keeping `newlyFailed` for the
+  −15 penalty; document that an already-failed asset stays failed.
+- **Positive regression:** re-inspecting a failed gate always returns
+  `failed: true` and `code: 'INSPECTION_DEFECT'` with no second −15.
+- **Negative regression:** a healthy gate that passes its draw returns
+  `failed: false` and `code: 'OK'`; the −15 still applies only on the first
+  failure.
 
-**Fix.** Make the published figure and the realized figure agree: either change `THEFT_UPLIFT_BY_ASSET` to hold the realized share (e.g. gate 0.06, fence 0.14, given the 0.7/0.6 derate floors) and adjust the clamp, or keep the constants and rewrite `theftUpliftForKind` docs plus `lat.md/land-water.md#Farm security` to state they are nominal maxima scaled by `(1 − kindFactor)`. Do **not** remove the live theft read.
+## GATE-10 — Pasture refusal does not name the failed asset (Medium)
 
-**Regression scenarios.**
-- Positive: a fixed state with one failed gate and no other perimeter assets publishes the same theft-exposure factor through `get_security_status`, the asset watch and `theftNight`'s loss multiplier, and the published constant matches that factor.
-- Negative: a healthy gate (condition 100, `kindFactor` 1) contributes exactly zero uplift, and repairing a failed gate restores the pre-failure deterrence factor.
+- **Problem:** `validatePastureAssignment` returns
+  `{ ok: false, code: 'PASTURE_ASSET_FAILED', enablingTool: 'repair_infrastructure_asset' }`
+  without the failed asset ids or kinds. The agent must call
+  `get_infrastructure_status` to discover which gate blocked the assignment.
+- **Source:** `src/farmbench/engine/housing.ts#validatePastureAssignment`
+  (572–604) and its callers `registry/housing.ts#invokeAssignPasture`
+  (1029–1068), `registry/field-work.ts:1690–1735`.
+- **Fix:** Include `failedAssetIds` and `failedKinds` from
+  `failedInfrastructureKinds` / the asset list in the refusal data (the
+  structured `infrastructureFieldGate` already produces these for drainage
+  kinds).
+- **Positive regression:** assigning pasture to a field with a failed gate
+  returns the gate id and kind in the `PASTURE_ASSET_FAILED` payload.
+- **Negative regression:** an unblocked field returns `OK` with no failed
+  asset list.
 
----
+## GATE-11 — `dispose_infrastructure_asset` leaves stale field derates (Low)
 
-Back to the [pack index](README.md).
+- **Problem:** the dispose handler filters the asset out of
+  `extendedSystems.infrastructure.assets` without calling
+  `applyInfrastructureServiceDerates`. Any field-scoped
+  `field.infrastructureServiceFactor` / `field.drainage.assetServiceFactor`
+  (and gate's contribution to the former) remains stale until another
+  inventory mutation runs.
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts#dispose_infrastructure_asset`
+  (1249–1305); `infrastructure-service.ts#applyInfrastructureServiceDerates`
+  (262–292).
+- **Fix:** Run `applyInfrastructureServiceDerates` on the post-filter state
+  before returning.
+- **Positive regression:** disposing a failed field-scoped gate clears the
+  field's derated factor back to the remaining inventory's value.
+- **Negative regression:** disposing an unlinked gate on another field leaves
+  that field's factor untouched.
+
+## GATE-12 — Notice-code registry drift (Low)
+
+- **Problem:** `INFRASTRUCTURE_CONSTRUCTED` and `INFRASTRUCTURE_INSPECTION_DUE`
+  are emitted but are not present in `NOTICE_TOOL_BY_CODE` or the severity
+  sets (`INFRASTRUCTURE_INSPECTION_DUE` defaults to `low`); the per-kind codes
+  `INFRASTRUCTURE_FAILED_<KIND>` (e.g. `INFRASTRUCTURE_FAILED_GATE`) are also
+  absent. The emitted notices carry an explicit `enablingTool`, so an agent
+  sees the tool, but code-driven lookups (`noticeEnablingTool(code)`) return
+  `undefined` and notice-severity consumers do not treat an inspection-due
+  notice as actionable.
+- **Source:** `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+  (line ~5609), `HIGH_SEVERITY_NOTICE_CODES` (5759);
+  `infrastructure-assets.ts:3509–3530` / `1320`.
+- **Fix:** Add `INFRASTRUCTURE_INSPECTION_DUE: 'inspect_infrastructure_asset'`
+  and `INFRASTRUCTURE_CONSTRUCTED: 'get_infrastructure_status'`, add
+  `INFRASTRUCTURE_INSPECTION_DUE` to `MEDIUM_SEVERITY_NOTICE_CODES`, and add a
+  prefix-aware mapping for `INFRASTRUCTURE_FAILED_`.
+- **Positive regression:** `noticeEnablingTool('INFRASTRUCTURE_INSPECTION_DUE')`
+  returns `inspect_infrastructure_asset`; an inspection-due alert has `medium`
+  severity.
+- **Negative regression:** an unknown code returns `undefined` and keeps the
+  default severity.
+
+## GATE-13 — Observation `assets` rows omit fields (Low)
+
+- **Problem:** `projectInfrastructureView` maps `infrastructure.assets` rows
+  to `id`, `kind`, `conditionPct`, `dueDay`, `daysUntilDue`, `failed`,
+  `floodProtected*` — omitting `overdueDays`, `lastInspected*`, `serviceFactor`,
+  `repairCostCents` and `enablingTool`, all of which `get_infrastructure_status`
+  and `assetWatch` publish.
+- **Source:** `src/farmbench/engine/observe-views.ts` lines 4099–4116.
+- **Fix:** Add the missing fields (mirroring the status projection) or point
+  consumers at the `gates`/`assetWatch` slices from the same observation.
+- **Positive regression:** `buildObservation(state).infrastructure.assets` row
+  exposes `overdueDays` and `enablingTool` matching
+  `get_infrastructure_status`.
+- **Negative regression:** an asset without a field still emits its row with
+  null field-scope fields and no crash.
+
+## GATE-14 — Inspection RNG coordinate omits `yearIndex` (Low)
+
+- **Problem:** `inspectInfrastructureAsset` draws on
+  `uniform(seed, 'machinery', state.clock.day, 'infrastructure:' + assetId, 0)`.
+  The Night roll includes `clock.yearIndex`
+  (`infrastructure-night:${yearIndex}:${asset.id}`), but the inspection does
+  not, so inspecting the same asset on the same day-of-year in different
+  years repeats the identical draw (correlated failure outcomes).
+- **Source:** `infrastructure-assets.ts#inspectInfrastructureAsset` (1094–1102);
+  contrast `advanceInfrastructureNight` (3400–3406).
+- **Fix:** Include `state.clock.yearIndex` in the coordinate, e.g.
+  `infrastructure:${clock.yearIndex}:${assetId}`.
+- **Positive regression:** year 0 and year 1 inspections on the same day with
+  the same seed return independent draws.
+- **Negative regression:** the same day/asset in one year still replays
+  identically.
+
+## GATE-15 — Docs overstate realized gate theft uplift (Low)
+
+- **Problem:** `lat.md/land-water.md` says `THEFT_UPLIFT_BY_ASSET` "adds 0.35
+  for a failed fence and 0.2 for a failed gate". Because `theftUpliftForKind`
+  multiplies by `(1 − infrastructureKindFactor)` and the gate kind floor is
+  `0.7`, a failed gate actually adds only `0.06` (1.0 → 1.06). The `gates`
+  desk publishes the realized `gateUpliftPct: 6`, so the agent-facing readout
+  is correct while the doc is misleading.
+- **Source:** `lat.md/land-water.md#Farm security`; `farm-security.ts` (76–93,
+  101–107); `observe-views.ts:4144` (`gateUpliftPct`).
+- **Fix:** Reword the doc to say the table value is scaled by the condition
+  factor and the realized failed uplift is `0.06` for gate (0.14 for fence), or
+  raise the realized uplift in code if 0.2 was intended.
+- **Positive regression:** doc value and `theftUpliftForKind(state,'gate')`
+  agree for a failed gate.
+- **Negative regression:** a healthy gate still reports uplift 0.
+
+## GATE-16 — Flood exposure can reach 25%, not 15% (Low)
+
+- **Problem:** `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` is the base cap, but
+  `applyFloodAssetExposure` uses `exposurePctFor(fieldId)`, which adds
+  `floodRunoffExposureBonusPct(state, fieldId)` up to
+  `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10`. An unprotected gate (or any asset)
+  on a field with persisted drainage-runoff stamps can lose up to 25 condition
+  points in one flood night, exceeding the 15% the audit prompt assumes.
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`
+  (1940–1969; constants 133, 136), `#floodRunoffExposureBonusPct`.
+- **Fix:** Either expose the runoff bonus as a separate documented budget
+  (`flood runoff exposure +X%`) in status/notes so the 15% base is not read as
+  the effective cap, or fold the bonus into `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`.
+- **Positive regression:** an asset with no runoff stamps loses exactly the
+  base 15% at severity 1; one with runoff stamps loses the base plus the
+  documented bonus (≤25%).
+- **Negative regression:** a protected or already-stamped asset takes no
+  flood damage; a replay of the same flood event id is a no-op.
+
+

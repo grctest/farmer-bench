@@ -1,44 +1,44 @@
-# Worker illness and reassignment - audit report
+# Testing prompt: Worker illness and reassignment
 
-Prompt: `prompts/testing_prompts/04-worker-illness-reassignment-farmer.md`
-Output: `prompt_results/testing-readiness/worker-illness-reassignment-farmer/`
+Audit report for `prompts/testing_prompts/04-worker-illness-reassignment-farmer.md`. Re-derived from the current tree on 2026-12-28 by source tracing plus a fixed-seed subset probe (no live model provider, no full season).
 
-## Overall verdict
+## Verdict
 
-**PASS WITH FINDINGS (technical)** - the seeded illness path is deterministic, the ill
-hand is excluded from assignment, queued work is rebound (not duplicated), and the
-absence recovers on a bounded Night clock. The gaps are agent-facing ergonomics
-(misleading remedy hints, an incomplete observation type, a notice without a tool or
-duration), not economic leaks.
+**Supported** — the seeded Night illness roll, availability gate, refusal with an unchanged order, reassignment to a qualified hand, Night recovery, and observation/invariant surfaces all resolve in current source and in the fixed-seed probe.
 
-**Economic result:** no leak found. An ill hand simply books zero hours that day
-(`labor-system.ts` sets `hoursWorked = 0` when `illness !== undefined`), so no wage is
-minted and no ledger entry is posted for the absence. There is no exploit in this
-surface; the risk is an agent wasting rounds on a wrong recovery hint.
+- Technical support: all five continuity steps have `source-verified` anchors; onset, availability, refusal, reassignment, recovery, observation and invariants were also `runtime-probed` at seed `271`.
+- Residual findings are guidance/test-harness issues, not gate holes; see [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Fixed scenario
 
-| Item | Value |
-| --- | --- |
-| Seed | `1` |
-| Ruleset | default single mode (`realism_v1`, 1 m grid, individual livestock) |
-| Opening | canonical starting farm (`createRun({seed:'1'})`) plus two hired operator hands `W-A`, `W-B` |
-| Horizon | one crop year (365 days, 4 phases); illness is bounded to 2-4 nights |
-| Seeded onset | `W-B` on day 169 (`W-A` has no onset in the year) |
-| Duration draw | `W-B` onset `daysRemaining: 2` |
+| Field | Value |
+|---|---|
+| Seed | `271` |
+| Ruleset / config | `standard` (`buildStartingState(catalog)`, `configId: "standard"`) |
+| Opening | Year 0, day 1, morning, `ticks = 0`; no workers; field `F-001` |
+| Horizon | 3 Night ticks (ticks 3, 7, 11) covering onset and recovery |
+| Workers | `W-F1` (field, skill 1), `W-H` (operator, skill 1, `equipment_training` for probe qualification) |
+| Work order | `WO-ILL`, `verify_field`, field `F-001`, 10 acres, queued |
 
-## Documents
+## Evidence summary
 
-- [continuity-path.md](continuity-path.md) - step-by-step trace: onset, availability,
-  reassignment, recovery, observation and invariants, with evidence class per claim.
-- [findings-and-fixes.md](findings-and-fixes.md) - 1 Medium, 6 Low, 3 Info findings with
-  exact symbols, fixes and positive/negative regression scenarios.
-- [verification.md](verification.md) - what was probed, what was only source-read, and
-  the probe commands.
+| Check | Result |
+|---|---|
+| Source symbol anchors | 12 checked, 12 present in tree |
+| lat.md references | 5 checked, 5 resolved |
+| Fixed-seed probe | onset, refusal, reassignment, recovery all pass |
+| Invariant validation | passes after onset, reassignment, and recovery |
+| Existing unit tests | `workers-field-worker.test.ts`: 22 pass / 0 fail; `workers-foreman.test.ts` illness-reassignment test blocked at setup (`CATALOG_REQUIRED`) |
 
-## Method summary
+## Report contents
 
-Source-first in `src/farmbench`, then targeted in-process probes driving the real
-dispatcher and the real labor Night pass (`createLaborSystem().run`) on the fixed
-seed. `bun test` was not used (forbidden). The full 365-day provider loop was not run;
-the onset night was reached by running the labor subsystem at the seeded day instead.
+- [continuity-path.md](continuity-path.md) — per-step source trace and probe results
+- [findings-and-fixes.md](findings-and-fixes.md) — findings and positive/negative regression scenarios
+- [verification.md](verification.md) — anchor ledger, probe results and test outcomes
+
+## Method
+
+- Evidence classes: `source-verified` for every continuity step; `runtime-probed` for the fixed-seed subset run against the public `find_tool`/`hire_worker`/`delegate_work_order` handlers and the Night system.
+- Source anchors were checked for file presence, symbol presence, export status, and identifier occurrences across `src/`.
+- The fixed scenario used no live model provider and did not run a season. The probe lives in `/tmp` and left `src/`, tests, catalogs, config and `lat.md/` untouched.
+

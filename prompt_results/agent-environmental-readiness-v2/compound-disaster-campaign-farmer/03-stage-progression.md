@@ -1,51 +1,70 @@
-# Stage 3 - Stage progression
+# 03 — Stage progression
 
-Lens: does each hazard fire in sequence, is it visible, and does the state it
-writes survive? Evidence **source-verified**; no runtime probe.
+> Prompt stage: does each hazard fire in sequence, and are active campaigns visible to the agent?
 
-## What works
+## Design intent (from lat.md)
 
-- On a Night tick, `events.ts#createEventSystem` (lines ~874-915) materialises
-  due campaign steps as events with a deterministic id
-  `EV-<year>-campaign-<campaign>-<kind>-<startDay>`, deduped against existing
-  events (line ~884), duration in ticks (`durationDays * 4`), a severity label,
-  `affectedSystems: ['events','agronomy']`, `campaignId` and `rawSeverity`.
-- Steps are ordered by the schedule; the sequence of a campaign is deterministic.
-- Campaign events feed real systems downstream: the market price-spike read
-  (`market-system.ts` lines ~460-496), grid outage and structure/machine storm
-  damage (`events.ts` lines ~1144-1202), flood asset exposure
-  (lines ~1203-1224), incident auto-opening (lines ~1102-1143), the disaster
-  desk view (`disaster-recovery-view.ts`) and the heat-dome agronomy read
-  (`agronomy.ts` lines ~1621-1627).
-- Notices are emitted per event plus one `COMPOUND_EVENT_FACTOR` notice when the
-  factor exceeds 1 (`events.ts` lines ~1063-1095), and the notice code maps to
-  the `get_events` enabling tool (`observe-alerts.ts` line ~4493).
+- `lat.md/events-markets.md#Events` — `createEventSystem` rolls, stages and lifecycle-tracks events;
+  `isEventActive` gates on inclusive `startTick` / exclusive `expiresAtTick`; shadowed event types are
+  converted into incidents when they land.
+- `lat.md/tool-catalog.md#Info, compliance, and systems` — `eventsToolEntries` inspects active events.
 
-## Re-audit status
+## Source verification — `source-verified`
 
-- Previous Medium "severity label is coarse (0.7 and 0.74 collapse)" - still
-  true for settlement, but **partially addressed** for observation: the label
-  is still derived from 0.75/0.4 thresholds (lines ~895-900) while
-  `rawSeverity` is persisted, and `summarizeEventBreadth` now interpolates it.
-  Priced channels still read the label (M1).
-- New: campaign events repeat every year because the armed campaign is never
-  cleared and step ids include `yearIndex` (N8).
-- New: a step whose `startDay > 365` can never fire (N2), and `activeStages` in
-  `get_disaster_campaign` is schedule-derived so it reports such stages as
-  active anyway (N3).
+`src/farmbench/engine/events.ts#createEventSystem` (lines ~874–900) maps a campaign step kind to a
+catalog event id via `CAMPAIGN_STEP_EVENT_IDS`:
 
-## Gaps for an agent
+```
+derecho→derecho, flood→flood, drought→drought, heat_wave→heat_dome, power_outage→power_outage,
+price_spike→price_spike, fuel_shortage→fuel_shortage, hail→hail, wind→wind, replant_squeeze→replant_squeeze
+```
 
-- No catch-up: a step missed because the campaign was armed after its start
-  day had already passed is skipped forever with no notice.
-- No per-step settlement record linking the fired event to the incident it
-  opened beyond the shared `eventId`; the incident board carries it, the event
-  readout does not.
-- `affectedSystems` is generic (`events`, `agronomy`) for every campaign step,
-  so an agent cannot tell from the event which system (market, power, flood)
-  is actually implicated; it must map `kind` itself.
+On a night tick where `step.startDay === clock.day` it pushes an `EventState`:
 
-## Verdict
+- id `EV-<year>-campaign-<campaignId>-<kind>-<startDay>`, `campaignId`, `rawSeverity`,
+- `startTick = clock.ticks`, `expiresAtTick = clock.ticks + durationDays * 4`,
+- severity bucket derived from `step.severity` (≥0.75 high, ≥0.4 medium, else low),
+- `affectedSystems: ['events', 'agronomy']`.
 
-**Functional**: stages fire in order and are visible. Loss/visibility edges
-remain (N2, N3, N8, M1).
+Every campaign event also flows into the ordinary event machinery: an `EVENT_<ID>` notice, `incidentKind`
+mapping (`flood`, `hail`, `wind`/`derecho`→wind, `replant_squeeze`, `power_outage`/storms) →
+`openIncident` with `{eventId, severity, deadlineTick: event.expiresAtTick}`, plus grid-outage and
+structure/machine damage for storm-family ids.
+
+## Runtime probe — `runtime-probed`
+
+Fixed seed 1, `wind_hail_flood_replant` armed at day 4, 14 days advanced:
+
+```
+day 4 pre-advance: stages=wind            hazards=1 compound=1
+EVENT day 4  wind             sev=medium raw=0.65 compound=1
+day 5 pre-advance: stages=hail            hazards=2 compound=1.25
+EVENT day 5  hail             sev=high   raw=0.80 compound=1
+day 6 pre-advance: stages=flood           hazards=2 compound=1.25
+EVENT day 6  flood            sev=medium raw=0.70 compound=1
+day 7 pre-advance: stages=flood           hazards=1 compound=1
+day 8 pre-advance: stages=replant_squeeze hazards=2 compound=1.25
+EVENT day 8  replant_squeeze  sev=high   raw=0.75 compound=1
+day 9-10 pre-advance: stages=replant_squeeze hazards=1 compound=1
+day 11+ pre-advance: stages=none
+incidents: wind | hail | flood | replant_squeeze  (all escalated, 0 actions)
+```
+
+Sequence and visibility are correct:
+
+- each hazard fires on its scheduled day, in order;
+- `get_disaster_campaign` publishes `schedule`, `activeStages`, `activeHazardCount`, `compoundFactor`;
+- `get_observation.weather.stormOutlook` publishes the remaining schedule (up to 6 steps) with
+  `active` and `daysUntilStart`;
+- incidents auto-open for every step (4/4 in the probe), with `eventId`, `severity`, `deadlineTick`.
+
+## Verdict — Working
+
+Stage progression is live and observable through the public tool surface. Minor gaps:
+
+- `get_disaster_campaign` keeps reporting `active: true` after the final step ends (no `finished` flag).
+- `get_observation.alerts` (probe) carries no campaign-specific alert before the first step; the only
+  pre-onset signal is `weather.stormOutlook`, which an agent must look for explicitly.
+- Incident auto-open stores the event's `expiresAtTick` as `deadlineTick`, while the playbook deadline
+  (`openedDay + profile.deadlineDays`) can be shorter (e.g. hail 1 day vs a 1-day event): the two are
+  not reconciled (see `findings-and-fixes.md` F7).

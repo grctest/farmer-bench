@@ -1,0 +1,58 @@
+{
+  "seed": "1",
+  "climateDisabled": {
+    "clocks": [
+      "OK:day1:afternoon:ticks1",
+      "OK:day1:evening:ticks2",
+      "OK:day1:night:ticks3",
+      "OK:day2:morning:ticks4",
+      "OK:day2:afternoon:ticks5",
+      "OK:day2:evening:ticks6"
+    ],
+    "energyPostings": [
+      {
+        "memo": "Protected structure: Greenhouse on F-001",
+        "day": 1,
+        "phase": "morning",
+        "amountCents": 6000000
+      },
+      {
+        "memo": "Protected-structure energy",
+        "day": 1,
+        "phase": "night",
+        "amountCents": 900
+      }
+    ]
+  },
+  "climateEnabled": {
+    "clocks": [
+      "OK:day1:afternoon:ticks1",
+      "OK:day1:evening:ticks2",
+      "OK:day1:night:ticks3",
+      "OK:day1:night:ticks3",
+      "OK:day1:night:ticks3",
+      "OK:day1:night:ticks3"
+    ],
+    "energyPostings": [
+      {
+        "memo": "Protected structure: Greenhouse on F-001",
+        "day": 1,
+        "phase": "morning",
+        "amountCents": 6000000
+      },
+      {
+        "memo": "Greenhouse energy: F-001",
+        "day": 1,
+        "phase": "night",
+        "amountCents": 4800
+      },
+      {
+        "memo": "Greenhouse energy: F-001",
+        "day": 1,
+        "phase": "night",
+        "amountCents": 4800
+      }
+    ],
+    "humidityPct": 72.48412
+  }
+}

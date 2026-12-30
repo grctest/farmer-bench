@@ -1,51 +1,60 @@
-# Stage 2 — Condition scaling: `resaleValueAtCondition` and `fullConditionValueCents`
+# Stage 2 — Condition scaling
 
-## Design intent
+Trace `resaleValueAtCondition` and `fullConditionValueCents`; does condition actually move the quote?
 
-`lat.md/machinery-labor.md#Machinery wear`: "Each machine now carries a stable `fullConditionValueCents` basis; resale value and repair quotes scale from that basis rather than from the current resale value, so repairing a low-condition machine cannot compound NAV." `lat.md/machinery-labor.md#Acquisition and auctions` adds the deliberate split: `resaleValueAtCondition` ignores hours, `realisticResaleValueCents` adds them.
+## Code path
 
-## The code chain (all live)
+- `fullConditionValueCents(machine)` (`src/farmbench/engine/machinery.ts:488`)
+  returns the stamped `fullConditionValueCents` basis via
+  `assetFullConditionValueCents` (`machinery.ts:463`), falling back to
+  `resaleValueCents * 100 / condition`.
+- `resaleValueAtCondition(asset, condition)` (`machinery.ts:493`) is
+  `round(fullCondition * clamp(condition,0,100) / 100)`.
+- `realisticResaleValueCents` (`machinery.ts:569`) feeds the condition-scaled
+  figure into `appraisalResaleCents`
+  (`src/farmbench/engine/transaction-friction.ts:122`): wear `min(0.6, engineHours/5000)`,
+  aging `min(0.4, ageYears*0.05)`, then the retained
+  `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` (`machinery.ts:1974`).
+- `machineSaleQuoteCents` (`machinery.ts:1982`) is `realisticResaleValueCents(machine, machine.condition, asOf)`.
+- `withRecomputedResale` (`machinery.ts:550`) is the single condition write used
+  by wear/repair/cold exposure.
 
-```
-sell_machine (tools/registry/machinery.ts:1522)
-  -> machineSaleQuoteCents(machine, state.clock)          machinery.ts:1905
-    -> realisticResaleValueCents(machine, condition, asOf) machinery.ts:580
-      -> resaleValueAtCondition(machine, condition)        machinery.ts:506
-        -> assetFullConditionValueCents(machine)           machinery.ts:492
-          -> fullConditionValueCents(machine)              machinery.ts:501
-      -> appraisalResaleCents({ wear, aging, haircut })     transaction-friction.ts:122
-```
+## Live callers
 
-`fullConditionValueCents` also has non-sale callers: repair quotes (`shop.ts:346`), auction settlement (`machinery-auction.ts:213`), non-crop insurance (`non-crop-insurance.ts:578`), dryer valuation (`machinery.ts:2069–2075`) and the sale result payload (`machinery.ts:1593`). `resaleValueAtCondition` also prices structure sales (`structureResaleValueAtCondition`, `machinery.ts:527`) and the dryer. Neither helper is a published-but-uncalled ornament.
+- `sell_machine` handler (`src/farmbench/tools/registry/machinery.ts:1562`,
+  `:1650-1700`) calls `machineSaleQuoteCents` and
+  `resaleValueAtCondition` for the reported `conditionAppliedCents`.
+- `get_machinery_status` (`machinery.ts:850-865`) publishes
+  `resaleValueCents`, `fullConditionValueCents`, `conditionAtResaleCents`,
+  `saleQuoteCents`.
+- `observe-views` asset-sales slice (`observe-views.ts:2798`) calls
+  `realisticResaleValueCents`.
+- `applyMachineWear` → `withRecomputedResale` (machinery wear path).
+- No documented helper is callerless.
 
-## What works (measured)
+## Probe (`--seed 1`, fixed)
 
-On seed `1`, `combine_class7` (condition 60, 4,100 h), `resaleValueAtCondition` is exactly linear in condition:
+Condition ladder on opening `combine_class7` (full-condition basis 9,166,667c):
 
-| condition | quote (¢) |
-| --- | --- |
+| condition | `resaleValueAtCondition` |
+|---|---|
 | 100 | 9,166,667 |
 | 75 | 6,875,000 |
 | 50 | 4,583,334 |
 | 25 | 2,291,667 |
 | 0 | 0 |
 
-So condition really moves the quote, from the stable basis, with no double application: at condition 60 the condition-applied figure is 5,500,000¢ and the sale result echoes that same number as `conditionAppliedCents`.
+At the machine's actual condition 60 it is 5,500,000c; the 0.82 hours-wear
+clamps at 0.6, aging is 0.20 (4 years), and the 0.25 haircut yields
+`5,500,000 * (1 - 0.6 - 0.2) * 0.75 = 825,000` — exactly the `grossCents` that
+`sell_machine` returned. Repair economics:
+`conditionGain 20` → `dealerRepairQuoteCents 165,000`, `repairValueGainCents
+275,000`; `conditionGain 40` → 330,000 vs 550,000.
 
-But the condition-scaled number is **not** what the machine fetches. `realisticResaleValueCents` then applies wear `min(0.6, hours/5000)`, aging `min(0.4, age×0.05)` and the 25% used haircut (`USED_MACHINE_SALE_HAIRCUT_PCT`, machinery.ts:1897) through `appraisalResaleCents` (transaction-friction.ts:122–137). For the combine: 5,500,000 → **825,000¢** (wear 0.6 + aging 0.2 consumes 80% of the basis, then the haircut takes another 25%). The sale gross equals that 825,000¢ exactly.
+## Verdict
 
-This is documented behaviour, not a bug: `lat.md/machinery-labor.md` says the helpers are separate published pieces, not one combined settlement helper.
+**Pass.** Condition is a live scalar on the quote, applied exactly once
+(probe gross 825,000 matches `machineSaleQuoteCents(machine)`), and condition
+writes recompute resale through one writer. Evidence: `runtime-probed` (seed 1)
++ `source-verified`.
 
-## What is broken or missing for an AI agent
-
-1. **The intermediate `conditionAppliedCents` reads like a quote.** The sale result and status view publish `conditionAppliedCents`/`conditionAtResaleCents` (5,500,000¢) beside the actual gross (825,000¢). An agent that reconciles against the condition-only figure is off by 6.7×. The names are accurate but the magnitude gap is not explained at the call site.
-2. **Repairing for resale can never pay at this calibration.** Measured on the same combine:
-   - gain 20: dealer repair quote **1,100,000¢** vs resale gain **275,000¢**;
-   - gain 40: quote **2,200,000¢** vs resale gain **550,000¢**.
-
-   `dealerRepairQuoteCents` prices the gain off the pre-haircut condition value (`machinery.ts:1062–1072`) while `repairValueGainCents` prices the same gain through wear, aging and the haircut (`machinery.ts:1078–1091`). For any machine with wear+aging+haircut > 0 the repair costs more than the resale it creates, so the persona's "buys and repairs a machine" step is a guaranteed loss.
-
-## How to fix
-
-- Keep one quote chain but publish it as a chain: `conditionAppliedCents → afterHoursAgeCents → grossCents` in the sale result and `get_machinery_status`, with each step labelled.
-- Price repair against the same basis the sale realizes (`repairQuoteCents(realisticResaleValueCents(...), gain, express)`), or cap a resale-driven repair quote by `repairValueGainCents` so a repair cannot cost more than the value it creates. Today `machineMaintenanceCostCents` (machinery.ts:253–262) already floors a *service* price at the NAV uplift; the general repair quote lacks that guard.

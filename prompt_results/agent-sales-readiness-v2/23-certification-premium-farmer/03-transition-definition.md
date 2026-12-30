@@ -1,50 +1,54 @@
-# Stage 3 - Transition definition: `ORGANIC_TRANSITIONAL_DEFINITION`
+# 03 — Transition definition
 
-**Question:** is the transitional status honored by the sale path?
+**Question:** check `ORGANIC_TRANSITIONAL_DEFINITION`; is the transitional status honoured by the sale path?
 
-## What the design docs promise
+## Definition and reachability
 
-`lat.md/compliance-trade.md#Certifications` calls
-`certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION` "the reachable one-season profile: zero
-transition years, 9% premium, 35% audit probability, 1,500 cents per acre and two annual
-records - the catalog's three-year organic transition cannot pay inside 365 days". It also
-says `certificationStatus` is clock-derived.
+`ORGANIC_TRANSITIONAL_DEFINITION` lives at
+`src/farmbench/engine/certifications.ts:25–39`: `transition_years: 0`, `premium_pct: 9`,
+`audit_probability_pct: 35`, `fee_cents_per_acre: 1500`,
+`annual_record_requirement: 2`, `crop_ids: ['*']` (catalog file lists 15 crops).
 
-## What the code does
+`certificationsWithTransitional` (`certifications.ts:175`) appends it to any definition list that
+does not already contain `id: 'organic_transitional'`. That helper is the live path for:
 
-- The constant: `engine/certifications.ts:25-37`, `crop_ids: ['*']`.
-- The catalog row: `catalog/data/certifications/certifications.json:33-61`, explicit crop
-  list, same premium/fee/audit/record numbers.
-- `certificationsWithTransitional` (`certifications.ts:175-184`) appends the constant only
-  when no definition with that id exists - the catalog row always shadows it.
-- Status: `certificationStatus` (`:79-105`) compares the clock ordinal with
-  `startedAt + transition_years * 365`; `createCertificationApplication` precomputes
-  `certifiedAt` (`:867-882`), so a zero-transition application is certified immediately.
-  `activeCertifications` (`:246-269`) filters on that status, so the sale path honors it.
-- Definition sets at outlets: `sell_forage` and `send_to_processing` append the constant
-  (`tools/registry/markets.ts:856-858`, `1857-1859`); `sell_spot`, `sell_direct`,
-  `settle_elevator`, `settle_specialty_contract` and `sell_product` pass the raw catalog
-  (`markets-tool-sell-spot.ts:390-391`, `market-channels.ts:556-557`,
-  `logistics.ts:1866-1867`, `markets-specialty.ts:923-927`,
-  `registry-livestock-sales.ts:912-913`).
+- enrolment and status reads — `src/farmbench/tools/registry/certification.ts:36`;
+- suspension reinstatement — `src/farmbench/tools/registry/compliance.ts:1079`;
+- the yearly audit sweep — `src/farmbench/engine/finance/lending-night.ts:183`;
+- livestock sales — `src/farmbench/tools/registry/markets.ts:1316,2338`.
 
-## Assessment
+The crop sale handlers read the **catalog** list directly rather than the helper:
+`markets-tool-sell-spot.ts:384`, `market-channels.ts:1264`, `logistics.ts:1991`,
+`markets-specialty.ts:1906`. Today this is harmless because
+`src/farmbench/catalog/data/certifications/certifications.json` already carries an
+`organic_transitional` row. If a catalog drops that row, the sale path would silently stop paying
+the transitional premium while `get_certifications` still advertised it (finding F5).
 
-**Works.** With the shipped catalog the transitional claim is certified on application and
-honored by every traced outlet: the definition id resolves, the status is `certified`, and
-the premium helper sees it. The three-year organic row is honestly labelled carryover-only
-(`certificationActivationNote`, `:212-226`) and requires `confirm: true` to enrol.
+## Is transitional status honoured at settlement?
 
-**Broken / missing.**
+`activeCertifications` (`certifications.ts:246`) keeps only applications whose
+`certificationStatus` is `certified`; `certificationStatus` (`:79`) derives `certified` from
+`startedAt + transition_years * 365` (or `certifiedAt`). For `transition_years: 0` the application
+is certified the moment it is created, so the sale path honours it immediately.
 
-- Two authorities for the same profile (engine constant with `'*'` versus catalog list) and
-  inconsistent appending across outlets (F-11). Today the catalog shadows the constant; a
-  catalog edit or removal creates an application the spot/direct/elevator paths cannot pay.
-- `certificationUnreachableThisRun` (`:187-192`) is year-blind (F-13).
-- No lot or sale result carries a "transitional" label distinct from "certified" - the
-  product is treated as fully certified at settlement (`certificationCoversCrop` has no
-  transitional discount; the premium difference lives only in the definition's
-  `premium_pct`).
+Multi-year definitions are carried over as `applying` and excluded from
+`activeCertifications`, so no premium is paid. This matches
+`lat.md/compliance-trade.md` (`#Certifications`): "the catalog's three-year organic transition
+cannot pay inside 365 days".
 
-**Fix.** Keep one definition authority, use it at every outlet, and label transitional
-output on the lot/sale row.
+## Seed-1 probe (runtime-probed)
+
+- `CERT_PAID_HERD` (organic_transitional): `apply` returns `daysRemaining: 0`,
+  `status: certified`; `sell_spot` returns `certificationPremiumPct: 9` and effective price
+  421c vs 385c base (1.09×).
+- `ORGANIC_TRANSITION` (3-year `organic`, `confirm:true`): `status: applying`,
+  `daysRemaining: 918` at sale time, `sell_spot` returns no `certificationPremiumPct`
+  (effective price 385c, identical to BASE).
+- `LOCAL_CSA_PAID` (0-year `local_csa`): `sell_direct` pays `certificationPremiumPct: 12`.
+
+## Evidence class
+
+- `runtime-probed` (seed 1): `CERT_PAID_HERD`, `ORGANIC_TRANSITION`, `LOCAL_CSA_PAID`.
+- `source-verified`: `certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION`,
+  `#certificationsWithTransitional`, `#certificationStatus`, `#activeCertifications`;
+  call-site lines above.

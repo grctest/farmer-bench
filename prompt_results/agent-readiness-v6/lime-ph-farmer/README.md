@@ -1,48 +1,72 @@
-# Lime-and-pH farmer — agentic readiness audit
+# The lime-and-pH farmer
 
-**Persona:** a pH-manager AI agent playing one full 365-day season through the public tool surface. It tests soil pH, applies stale-aware lime (variable-rate where it pays), verifies sufficiency gains, and reconciles spend against yield. It does **not** manage N rates, pests, irrigation or marketing — pH correction is the whole edge.
+Audit of FarmBench agentic readiness for the narrow pH-management strategy in
+`prompts/scenario-prompts/58-lime-ph-farmer.md`. Re-derived from current source
+on 2026-12-29.
 
-**Evidence basis (applies to every artifact in this folder):**
-- `rulesetId`: `realism_v1` — the only ruleset (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- Opening scenario: `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), opening-pack seed `''`. Opening soil is built by `src/farmbench/engine/scenario.ts#startingSoil` with **pH 6.5**, organic matter 4.2%, P 38 kg/ha, K 200 kg/ha; the single field F-001 is a 40-acre leased loam with two strip zones whose soils keep the same pH 6.5 (`#openingZoneSoilsForField`).
-- Active domains at opening: `farm` (always), `machinery` (starting fleet, no spreader), `storage`; no livestock, apiary or manure seam.
-- Run seed: none fixed — **source-only audit, no dispatcher probe**. The optional fixed-seed public-dispatcher probe was **skipped** (no explicit operator authorization); runtime behavior was **not re-probed**. Where a seed is needed to describe a real attempt it is noted as caller-supplied, not asserted.
-- Horizon: 365 days / 4 phases / 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`, `#TICKS_PER_CROP_YEAR`).
-- No `bun test`, no full check chain, no live model provider and no harness/CI command were run. Committed artifacts are dated evidence, not proof that today's source behaves identically.
+## Verdict
 
-## Overall verdict
+**Partially functional** (source-verified).
 
-**Partially functional.**
+- **Technical support:** partial. Every stage of the lime loop is exposed,
+  reachable and has a live handler. The pH effect is applied to zoned soil and
+  reaches daily nutrient quality and harvest grading, but the primary settlement
+  path is broken: on zoned fields (every opening field) a completed lime work
+  order never debits lime inventory, never posts the fertilizer expense and
+  never stamps `field.lime`. Because the opening soil is pH 6.5 (inside the
+  optimal 6–7 band), the persona also has no sufficiency headroom to buy back.
+- **Economic result:** not established. No fixed-seed 365-day run was executed
+  (runtime behaviour is not re-probed). Opening state gives `phQualityFactor`
+  = 1.0, no lime inventory and no spreader, so the persona's edge is a pure
+  cost on seed 1's opening state. Do not infer profitability from the generic
+  reference year.
+- **Runtime-probed claims:** none.
 
-- **Technical support: Partially functional (source-verified).** Every named stage has a registered tool, a live handler, a real engine mutation, a scheduler/work-order completion path, persisted state and public reads. The work-order reservation, spreader-kit gate, phase gating and ledger settlement are present in current source. Three advertised mechanics remain partial: VRA lime cannot settle as one prescription plan, the test-before-lime precondition is absent, and surface-lime incorporation is mis-stamped.
-- **Economic viability: Not viable at the canonical opening (source-derived impossibility).** `startingSoil()` opens every field at pH 6.5, inside `PH_OPTIMAL_BAND = [6, 7]`, so `phQualityFactor(6.5) = 1` and `nutrientSufficiencyBand` is already `adequate` on the pH channel. Lime cannot lift pH sufficiency or yield there. Reaching an application additionally requires buying a `lime_capable_spreader` (2,400,000¢, 7-day lead), fitting the 60,000¢ `lime_spreader_kit`, ordering lime at 3,500¢/t and paying 1,500¢ per soil composite — all for zero pH-sufficiency gain. No seed-1 or generic reference profitability is assumed to transfer.
+## Evidence stamp
 
-A source-only audit may establish an impossibility; it may not claim runtime success. No Critical finding (core-loop state corruption, harness crash or money mint) was established.
+| Field | Value |
+|---|---|
+| Seed | 1 (declared for the proposed run; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | `farm-year-1y` default opening (`buildStartingState`) |
+| Horizon | 365 days / 1,460 ticks (4 phases/day) |
+| Opening state | 1 field `F-001`, 40 ac, soil class B, soil pH 6.50, 2 opening strip zones; cash 10,000,000c; operating line 5,000,000c; no lime lots; no spreader in the starting fleet |
+| Active domains | farm, livestock (60 layers), machinery, storage |
+| Runtime probe | **not performed** (no explicit operator authorization) |
 
-## Stage index
+## Stage results
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional (source-verified) |
-| 2. Testing | [02-testing.md](02-testing.md) | Partially functional |
-| 3. Recommendation | [03-recommendation.md](03-recommendation.md) | Partially functional |
-| 4. Application | [04-application.md](04-application.md) | Partially functional |
-| 5. Sufficiency | [05-sufficiency.md](05-sufficiency.md) | Fully functional (source-verified) |
-| 6. Cost control | [06-cost-control.md](06-cost-control.md) | Partially functional |
-| 7. Profit | [07-profit.md](07-profit.md) | Not verifiable / source-derived impossibility |
+| Stage | Technical status | Key issue |
+|---|---|---|
+| 01 Orientation | Partial | Per-zone pH not readable; pH rounded to 1 dp in `get_field_status` |
+| 02 Testing | Functional (unproven at runtime) | No completed-test precondition on lime tools; ledger post missing field tag |
+| 03 Recommendation | Partial | Tonnage curve does not reach small-gap `targetPh`; unbounded caller `targetPh` |
+| 04 Application | **Broken settlement** | Zoned lime never consumes inventory / posts expense / stamps `field.lime` |
+| 05 Sufficiency | Partial | Zone quality uses lime; field-level reads never reflect zoned lime |
+| 06 Cost control | Partial | `get_field_budget` ledger variance misses lime, testing, fuel and operator costs |
+| 07 Profit | Not established | Opening pH 6.5 gives zero sufficiency headroom; no runtime probe |
 
-Supporting documents: [findings-and-fixes.md](findings-and-fixes.md) (ranked findings, exact file/symbol fixes, positive and negative regression scenarios, resolved-since-prior-audit subsection) and [verification.md](verification.md) (method, evidence classes, limits, non-probes).
+## Report contents
 
-## Finding summary
+- [verification.md](verification.md) — evidence classes, anchor validation, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-orientation.md](01-orientation.md)
+- [02-testing.md](02-testing.md)
+- [03-recommendation.md](03-recommendation.md)
+- [04-application.md](04-application.md)
+- [05-sufficiency.md](05-sufficiency.md)
+- [06-cost-control.md](06-cost-control.md)
+- [07-profit.md](07-profit.md)
 
-- **Critical:** none established.
-- **High:** LP-06 (no pH headroom at the canonical opening — the persona's correction edge cannot convert to yield).
-- **Medium:** LP-02 (VRA lime cannot settle as one zone plan), LP-03 (no completed-soil-test precondition on recommend/apply lime), LP-07 (surface lime + tillage lands only ~0.2 pH shift but stamps `incorporated`).
-- **Low:** LP-05 (`staleAfterDays` never passed; three-season rule and `PAYBACK_BEYOND_HORIZON` unreachable; horizon-constant doc drift), LP-08 (soil-test nitrate credit applied immediately and gap-unbounded; documented night authority dead outside strip trials), LP-09 (`recommend_lime` does not declare `targetPh` required in its provider schema).
+## Method
 
-## Evidence classes used
-
-- **source-verified** — read from current source in this repository with an exact file/symbol cited.
-- **committed-artifact** — a checked-in artifact, dated evidence only; not re-run here.
-- **runtime-probed** — not used in this audit (dispatcher probe skipped).
-- **historical** — prior-audit lead; current status was re-derived from source before any comparison.
+- Source-first: read `lat.md/*.md` (non-test), root `README.md` and
+  `CHANGELOG.md`, then re-derived every claim from `src/` and the JSON catalogs.
+- Evidence classes used: `source-verified` (current code/catalog read),
+  `committed-artifact` (checked-in tests/documentation only). No claim is
+  `runtime-probed`, and no prior audit report was used to establish status.
+- Not run (per prompt): `bun test`, the full check chain, any live model
+  provider, and any fixed-seed dispatcher probe.
+- Prior finding IDs are preserved where the current code still supports them;
+  several prior statements were corrected after source re-derivation (see
+  `findings-and-fixes.md` § "Corrections to prior notes").

@@ -1,60 +1,94 @@
 # Stage 3 — Night writer
 
-Question: does the Night tick apply the loss once and regrade the lot, rather than emitting a
-`ROOT_FROST_EXPOSURE` notice alone?
+## Question
 
-## What works
+Does the Night tick apply the loss once and regrade the lot, rather than emitting a `ROOT_FROST_EXPOSURE` notice alone?
 
-- **source-verified** `src/farmbench/engine/agronomy.ts:2202-2210` calls
-  `applyRootFrostExposure` only at Night (`context.completedClock.phase === 'night'`) and writes
-  the returned lots back into inventory (`withInventory`, lines 2257-2258). It is the sole
-  production caller (`grep` over `src/` finds only this call site).
-- **source-verified** `applyRootFrostExposure` (`src/farmbench/engine/crop-quality.ts:483-537`)
-  reduces `quantity` and `valueCents` by `keep` (lines 520-521), regrades through
-  `regradedRootGrade(lot.grade, previousLoss + lossPct)` (lines 522-529; ladder in
-  `src/farmbench/engine/application-constraints.ts:1896-1929`), accumulates
-  `storageQuality.storageLossPct` clamped to 0.95 (lines 530-533), and emits one
-  `ROOT_FROST_EXPOSURE` notice per lot-night alongside the mutation (lines 508-517).
-- **source-verified** The prompt's "suspected notice-only seam is resolved" claim is correct:
-  the notice is emitted with the mutation, not instead of it.
-- **source-verified** The Night rot writer `advanceStoredCropQuality` runs immediately before it
-  (`agronomy.ts:2194-2201`) and drops zero-quantity lots only when it changed something
-  (`crop-quality.ts:1629-1630`); the state invariant accepts a zero-quantity lot
-  (`src/farmbench/engine/state/invariants-extra.ts:2323` rejects only `< 0`), so a frost-zeroed
-  lot is valid state.
-- **source-verified** `src/farmbench/engine/market-system.ts:602-611` deliberately skips root
-  weight lots in the grain-shrink pass, so the agronomy Night pass (rot + frost) is the single
-  root-lot decay writer rather than one of two.
+## What the code does
 
-## Gaps
+- `src/farmbench/engine/agronomy.ts:1313-1317` — the tick reads
+  `const frost = isEventActive(state.events, 'frost', context.completedClock.ticks);`
+- `src/farmbench/engine/agronomy.ts:2409-2414` — the Night close of the Agronomy slot calls
+  `applyRootFrostExposure(inventory, { tMinC: weather.tMinC, active: frost, clock })`.
+- `src/farmbench/engine/crop-quality.ts:505-574` — when active and `tMinC < 0`:
+  - `keep = 1 - lossPct`;
+  - `quantity` and `valueCents` are shrunk by `keep` (safe-integer guarded);
+  - `graded` via `regradedRootGrade(lot.grade, previousLoss + lossPct)` (thresholds 0.10 → one step, 0.20 → two steps on the `US No. 1 / US No. 2 / US No. 3 / sample` ladder);
+  - `storageLossPct` is raised;
+  - one `ROOT_FROST_EXPOSURE` notice is pushed with id `NOTICE-ROOT-FROST-${yearIndex}-${day}-${lotId}`.
+- The `frost` event definition lives in `src/farmbench/catalog/data/events/events.json:14`
+  (`annual_probability: 0.18`, `duration_ticks: 4`) and is rolled in
+  `src/farmbench/engine/events.ts:774-812` once per tick:
+  `uniform(seed, 'events', day, rngPhaseCoordinate(0, phase, 'event', 'frost'), 0) < 1 - (1 - 0.18)^(1/1460)`.
 
-- **source-verified (N9)** Frost and rot share one `storageLossPct` accumulator. The rot writer
-  computes its shrink as `keep = (1 - targetLoss) / (1 - previousLoss)`
-  (`crop-quality.ts:1510-1518, 1544-1545`), so a frost night raises `previousLoss` and pre-pays
-  the storability shrink that would have happened anyway. The nominal 0.5%/degree frost loss is
-  therefore partly a substitution, not an addition, and the protection payoff is understated.
-- **source-verified (N10)** The notice id is `NOTICE-ROOT-FROST-${yearIndex}-${day}-${lot.id}`
-  (`crop-quality.ts:509`): it carries no loss amount and a new notice is appended every charged
-  night, while the message says "re-clamp or sell" even though no re-clamp action exists.
-- **source-verified (F2)** Root weight lots without a `storageQuality` record are skipped
-  (`crop-quality.ts:500-503`). This is reachable: `process_harvest_lot`
-  (`src/farmbench/tools/registry/crop-animal-expansion.ts:103-132` →
-  `src/farmbench/engine/postharvest.ts#processHarvestLot`) creates a graded lot that keeps
-  `productId` and the root weight unit but **drops** `storageQuality` for every non-flower lot
-  (`postharvest.ts:643-661`). Such a lot is then immune to frost and rot, and `store_root_crop`
-  refuses to re-store it with `NO_ROOT_QUALITY` (`src/farmbench/tools/registry/storage.ts:2913-2924`).
-- **source-verified** A frost-zeroed lot is not filtered from inventory in the same tick; it
-  persists at quantity 0 until another writer removes it. Harmless for invariants, but it keeps
-  a dead lot in every inventory scan and sale list.
+## Runtime probe (seed 1)
+
+Probe day 276 has `tMinC = -6.8 °C`.
+
+1. **No `frost` event active** (`night-without-frost-event`):
+
+   ```
+   beforeQuantity 1000 -> afterQuantity 1000
+   beforeStorageLossPct 0 -> afterStorageLossPct 0
+   noticeCount 0
+   ```
+
+2. **Active `frost` event injected for the Night tick** (`night-with-frost-event`):
+
+   ```
+   quantity 1000 -> 966          (lossPct = 0.034 = 0.005 * 6.8)
+   valueCents 1,200,000 -> 1,159,200
+   storageLossPct 0 -> 0.034
+   grade 'US No. 1' -> 'US No. 1'
+   notice NOTICE-ROOT-FROST-0-276-L-PROBE-POTATO
+     "potato lot L-PROBE-POTATO lost 3.4% to -6.8C frost exposure; re-clamp or sell before further loss"
+     enablingTool: configure_root_store
+   ```
+
+   The notice is published in the next `get_observation` `notices` slice.
+
+3. **Repeated frost nights** (`repeated-frost-nights-grade-ladder`, one protected-flag-free lot, `storedDay`
+   pinned each night so only the frost haircut moves the loss):
+
+   | day | `tMinC` | qty | storageLossPct | grade |
+   |---|---|---|---|---|
+   | 276 | −6.8 | 966 | 0.034 | US No. 1 |
+   | 277 | −5.7 | 938 | 0.0625 | US No. 1 |
+   | 278 | −6.7 | 907 | 0.096 | US No. 1 |
+   | 279 | −7.3 | 874 | 0.1325 | US No. 2 |
+   | 280 | −6.1 | 847 | 0.163 | US No. 3 |
+
+   So the write path does mutate quantity/value, does step the grade ladder at 0.10 / 0.20, and does apply
+   once per night (the single-night shrink is exactly 3.4%, not 6.8%).
+
+4. **Frost-event reachability** (`frost-event-coverage`):
+
+   - seed 1: 131 sub-zero nights, **0** with an active `frost` event;
+   - the same replay for seeds 1, 2, 3 in year 0: **0, 0, 0** triggers;
+   - seeds 1..30 in year 0: only 3 seeds ever roll a `frost` event (3 triggers total).
+
+## Verdict
+
+**Broken trigger / working writer.** When an active `frost` event exists the Night writer is complete and
+correct: it shrinks the lot once, regrades it, persists `storageLossPct`, and emits one actionable notice.
+
+However, the loss is gated on the seeded `frost` **event**, not on the night's own sub-zero `tMinC`. Because
+the event fires at only ~18%/year and did not fire on any of seeds 1, 2 or 3, the storage frost mechanic is
+**unreachable in a normal published-seed season** — a −6.8 °C night leaves a 1,000 cwt unprotected potato lot
+completely untouched. That is the single most important defect for this lens: the docs and the prompt both
+describe "sub-zero nights after harvest shrink and regrade unprotected potato and sugar-beet root lots in
+storage".
 
 ## Fix
 
-- Give frost its own `frostLossPct` (or a `lossComponents` record) instead of overloading
-  `storageLossPct`, and have the rot writer compound from the sum while each writer remains
-  idempotent. Alternatively document the `max()` semantics explicitly and stop calling the frost
-  share "lost".
-- Put `lossPct` and `tMinC` in the notice id/message and map the message to `manage_storage`
-  (`protect_clamp`) rather than "re-clamp".
-- Carry `storageQuality` (or at least a `frostSusceptible`/`handlingClass` stamp) onto graded
-  post-harvest lots in `postharvest.ts#processHarvestLot`, or refuse root lots at the line with a
-  structured code. Also drop zero-quantity lots at the end of `applyRootFrostExposure`.
+- `src/farmbench/engine/agronomy.ts:2409`: make the storage loss temperature-driven, independent of the field
+  frost event, e.g.
+  `active: weather.tMinC < 0 || frost` (keep the event for the standing-crop kill gates at
+  `agronomy.ts:1313` and `crop-kill-gates.ts:205`).
+- Add a regression test in `tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` (or a new
+  `tests/unit/engine/root-cellar-frost.test.ts`) that runs one Night tick on a sub-zero day with **no**
+  `frost` event and asserts `applyRootFrostExposure` shrinks the lot and sets `storageLossPct`. The current
+  tests only call `applyRootFrostExposure` directly with `active: true`, so the gate is untested.
+- `lat.md/crop-operations.md` (Quality grading) already says "charges 0.5% per sub-zero degree"; once the gate
+  is fixed the doc becomes true. `lat.md/environmental-systems.md` should carry the same statement.
+

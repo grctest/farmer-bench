@@ -1,0 +1,49 @@
+{
+  "seed": "1",
+  "startWorkOrder": {
+    "ok": true,
+    "code": "OK"
+  },
+  "workOrderAlert": {
+    "id": "work_order:WO-001",
+    "message": "till order WO-001 is paused by a machine breakdown — call repair_machine, then activate_work_order with machine_id and operator to resume",
+    "enablingTool": "repair_machine"
+  },
+  "alertEnablingToolsInToolLine": [
+    [
+      "manage_livestock",
+      true
+    ],
+    [
+      "record_farm_plan",
+      true
+    ],
+    [
+      "repair_machine",
+      true
+    ],
+    [
+      "get_nutrient_status",
+      true
+    ],
+    [
+      "manage_poultry action=register",
+      false
+    ],
+    [
+      "register_species_detail",
+      true
+    ]
+  ],
+  "repairMachineInToolLine": true,
+  "activateWorkOrderInToolLine": true,
+  "schemaChars": 1816083,
+  "modelDerivedWindow": {
+    "contextSource": "model-context:32768",
+    "contextTokens": 32768,
+    "promptChars": 3999,
+    "maxPromptChars": 0,
+    "toolSchemaChars": 1816083,
+    "truncated": true
+  }
+}

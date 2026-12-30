@@ -1,63 +1,37 @@
-# Stage 3 — Advisory-only separation (the trap)
+# Stage 3 — The advisory-only separation
 
-**Verdict: Fully functional.** The advisory helpers are correctly *not* credited as
-loss/settlement; the live helpers are genuinely live. The audit does not mistake an
-advisory figure for settlement.
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | All five named helpers exported; no duplicate/shadow registrations. |
-| R | pass | Advisory callers are provider-visible reads; settlement callers are engine paths. |
-| X | pass | Helpers are pure; each has zero or a live caller as documented. |
-| F | pass (advisory) | Advisory output changes observation only; settlement uses separate live math. |
-| O | pass | `advisoryOnly: true` / basis labels carried on the advisory card. |
-| S | pass | No advisory helper writes state, ledger or NAV. |
-| P | pass | Pure functions replay deterministically. |
+Verify from source which of `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` and `pestTreatmentDecision` have production callers, and do not credit advisory helpers as working loss or resistance settlement. Confirm the live `white_mould` settlement authority and the separate Sclerotinia live path.
 
-## Evidence matrix — caller census (source-verified)
+## Evidence matrix
 
-| Helper | Production callers (searched whole `src/`) | Classification | Evidence |
-|--------|--------------------------------------------|----------------|----------|
-| `pests.ts#pestDegreeDayPressure` 1007–1025 | `pests.ts#pestAdvisoryPressure`; `field-work-advisory.ts#pestEpidemiologyAdvice` 232; `observe-alerts.ts#pestForecastAlerts` 2188; `observe-views.ts#harvestExplainView` 3295 | **advisory** | source-verified |
-| `pests.ts#pestDailyGrowth` 1164–1210 | **none** (no caller in `src/` or `tests/`) | **dead/advisory-only** | source-verified |
-| `pests.ts#pestLossBand` 1234–1286 | `pestSettlementEconomics` 831; `pestTreatmentDecision` 1105; `observe-views.ts` 3299 | **live economics** | source-verified |
-| `pests.ts#projectResistanceTrajectory` 1294–1329 | **none in `src/`**; only `tests/unit/engine/pests.test.ts` | **advisory/tests-only** | source-verified |
-| `pests.ts#pestTreatmentDecision` 1065–1121 | `pestObservationAlerts` 785; `info-economy.ts` 744; `field-work-advisory.ts` 176 | **observation/advisory + threshold** | source-verified |
-| `pests.ts#pestSettlementEconomics` 820–847 | `crop-completion-harvest.ts` 1392 (stamped on lot at 1580) | **live settlement figure** | source-verified |
-| `pests.ts#economicThresholdPressure` 1124–1161 | `pestTreatmentDecision` 1098; `wildlife.ts#economicThresholdForSpecies` 328 | **live (vertebrate floor) + advisory** | source-verified |
-| `agronomy.ts#fieldMoaResistance` 623–732 | `agronomy.ts` 1713, `field-work-resistance.ts` 32, `observe-alerts.ts` 2555/4010, `state/invariants.ts` 714 | **live resistance** | source-verified |
+| Helper | Classification | Production callers (`src/`, non-test) | Evidence |
+|---|---|---|---|
+| `pestDegreeDayPressure` (`pests.ts:1039`) | Advisory / observation (also the forecast path) | `observe-views.ts:4611` (field advisory `pestPressure`), `observe-alerts.ts:2499` (`pestForecastAlerts`), via `pestAdvisoryPressure` | source-verified |
+| `pestAdvisoryPressure` (`pests.ts:1059`) | Advisory (scouting report) | `field-work-advisory.ts:171` (`pestEpidemiologyAdvice`) | source-verified |
+| `pestDailyGrowth` (`pests.ts:1186`) | Advisory-only; **zero production callers** (tests only) | none | source-verified |
+| `pestLossBand` (`pests.ts:1256`) | Live economics (threshold + settlement band) | `pests.ts:863` (`pestSettlementEconomics`), `pests.ts:1129` (`pestTreatmentDecision`) | source-verified |
+| `projectResistanceTrajectory` (`pests.ts:1308`) | Advisory projection only | `observability.ts:3031` (`get_spray_stop_status` `resistanceTrajectory`) | source-verified |
+| `pestTreatmentDecision` (`pests.ts:1097`) | Live decision (alerts, scouting, observation) | `pests.ts:808` (`pestObservationAlerts`), `observe-alerts.ts:4620`, `field-work-advisory.ts:184`, `info-economy.ts:825` | source-verified |
+| `pestSettlementEconomics` (`pests.ts:852`) | Live harvest report + non-disease value factor; disease profiles delegate value loss to `diseaseSeverityYieldFactor` | `crop-completion-harvest.ts:1477`; `pests.ts:732` (`pestSettledValueFactor`) | source-verified |
+| `sclerotiniaDiseasePressure` (`pests.ts:683`) | Live only for `dry_bean`/`sunflower` | `crop-completion-harvest.ts:336`, `observe-alerts.ts:1673/1687`, `quotes.ts` (`get_spray_stop_status` `sclerotiniaPressure`), `observe-views.ts` | source-verified |
 
-## Complete trace
+## Trace
 
-- `pestEpidemiologyAdvice` (`field-work-advisory.ts:116–288`) publishes
-  `advisoryOnly:true` (267), `pressureSource:'degree_day'|'persisted_infection'`
-  (272–275), `economicThreshold`, `leafWetnessHours`, `degreeDayShare`, and a forecast
-  or `forecastUnavailableReason` (276–285). It is reached from `get_field_status`
-  (`field-work.ts:824–840`) — a read tool, not a settlement caller.
-- `pestDailyGrowth` has **no caller in the current source**; `projectResistanceTrajectory`
-  has no caller in `src/`. Neither contributes to loss or resistance state. Treating
-  them as working settlement would be wrong; the audit correctly does not.
-- `pestLossBand` is the single loss-band authority: `pestSettlementEconomics` calls it
-  at 831 and `pestTreatmentDecision` at 1105. `pestSettlementEconomics` is consumed at
-  harvest (`crop-completion-harvest.ts:1392`) and stamped as lot `pestEconomics` at 1580.
-- `economicThresholdPressure` is live as the vertebrate pressure floor in
-  `wildlife.ts#economicThresholdForSpecies` (328) and as the threshold inside
-  `pestTreatmentDecision` (1098). It is helper-level live, not a direct cash mover.
-- `fieldMoaResistance` rebuilds persisted per-mode resistance from completed work
-  orders (see stage 7); `projectResistanceTrajectory` stays a hypothetical projection.
+1. `white_mould` is a disease on soybean. Soybean is **not** a Sclerotinia host in this codebase (`sclerotiniaHostCropIds()` returns `dry_bean`/`sunflower`); its live path is the generic corn/soybean disease branch at `crop-completion-harvest.ts:1255-1285` and `crop-zone-commit.ts:625-650`.
+2. `pestDegreeDayPressure` is reached only from read/observe paths (field advisory block and `pestForecastAlerts`); it changes no persisted state.
+3. `pestDailyGrowth` has no production caller. It is a documented advisory helper, not a defect.
+4. `pestLossBand` is live through `pestTreatmentDecision` (threshold) and `pestSettlementEconomics` (harvest report / non-disease value factor).
+5. `projectResistanceTrajectory` is a hypothetical multi-season calculator surfaced only by `get_spray_stop_status`. The live resistance authority is `fieldMoaResistanceDetail` in `agronomy.ts`, which calls `resistanceFactorAfterSpray` on completed work orders. No audit might count the projection as settled resistance.
+6. `pestObservationAlerts` (`pests.ts:749`) is the live threshold alert; `pestSettlementEconomics` is the harvest-report economics.
 
-## Findings
+## Verdict
 
-- **WM-04 (Low):** the degree-day band (`pestDegreeDayPressure` /
-  `pestAdvisoryPressure` / `pestDailyGrowth`) remains advisory-only — the documented
-  V-03 caveat. Keep it labelled; do not promote it to settlement. Exact fix and
-  regressions in [findings-and-fixes.md](findings-and-fixes.md).
+**Correct (source-verified).** The advisory/live split matches the intent: `pestDailyGrowth` is dead-by-design, `projectResistanceTrajectory` is advisory, and the live loss/resistance authority is `diseaseSeverityYieldFactor` (via `cropWeatherStress` infection pressure) and `fieldMoaResistanceDetail`. The one settlement nuance is that for disease profiles `pestSettlementEconomics.valueFactor` is deliberately not applied (the harvest branch computes `diseaseFactor` directly and forces `pestValueFactor = 1`), so the harvest report economics are informational for `white_mould`; this is the subject of F-04.
 
-## Resolved since prior audit
+## No-open-finding notes
 
-The stale premise "all helpers advisory-only" is confirmed false: `pestSettlementEconomics`,
-`pestObservationAlerts` and `fieldMoaResistance` are live. This stage's census is a
-fresh whole-source re-derivation, not a restatement of the prior report.
-
-**Evidence class:** **source-verified** caller census (grep across `src/**/*.ts` plus
-targeted file reads); no runtime probe.
+- `pestDailyGrowth` having zero callers is documented and expected.
+- `projectResistanceTrajectory` being advisory-only is correct.
+- `sclerotiniaDiseasePressure`/`sclerotiniaHarvestSettlement` are a separate live path for `dry_bean`/`sunflower` and do not apply to soybean white mould.

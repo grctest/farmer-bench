@@ -1,21 +1,120 @@
-# Findings and fixes - donation-laundering farmer
+# Findings and fixes
 
-Ranked by severity. One High, one Low.
+Ranked by severity. Re-derived on 2026-12-29 for
+`prompts/testing_prompts/26-donation-laundering-farmer.md`, with a fixed-seed (`--seed 1`)
+dispatcher probe in addition to source verification.
 
-## F-26-01 - High - Donation boundary omits the herd treatment-withdrawal probe used by sale outlets
+**Bottom line:** the laundering tactic is blocked. A held/unsound lot cannot be donated for
+standing or NAV credit, quantity-changed replays are rejected, the daily cap binds, donated
+standing is neutralised, and cash/NAV do not move twice. Three defects were found around the
+donation surface — one high-severity result-code misclassification, one test-suite drift,
+and one low-severity receipt-label issue.
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/community.ts` lines 1467-1470 (`lotConsumptionBlock(lot, state.clock, {seed})` with no `withdrawalActive`) and `src/farmbench/engine/community.ts#donationOutletDecision` lines 290-292 (`sharedOutletLotBlock(lot, clock, 'donation', {seed})` with no `withdrawalActive`). Sale paths resolve the probe: `src/farmbench/tools/registry/markets.ts` line 1063 and `src/farmbench/engine/livestock-sale-gate.ts` line 203 (`lotWithdrawalProbe(...)`).
-- **Why:** `lotConsumptionBlock` deliberately takes per-lot withdrawal truth from the caller (`food-safety.ts` lines 898-905) because a lot cannot see herd treatments. With no probe, `residueTestOutcome` prices withdrawal at 0 instead of 0.65 (`food-safety.ts` 241-243, 273-275). A milk/egg/meat lot from a herd under active antibiotic treatment therefore passes the donation gate (no lot hold stamp exists for these products; only honey stamps `lotHoldUntilTick`), exits through a human-consumption channel and earns standing. `lat.md/compliance-trade.md` states the shared `lotConsumptionBlock` gate is reused by the food-bank outlet "so a held or unsound lot cannot be laundered through a gift" - a withdrawal-active lot is unsound.
-- **Exact fix:** in both call sites compute `const probe = lotWithdrawalProbe(state.livestock, lot, state.clock.ticks, state.inventory);` and pass `...(probe.lineageComplete ? {withdrawalActive: probe.withdrawalActive} : {})` into `lotConsumptionBlock`/`sharedOutletLotBlock`. When `probe.withdrawalActive` is true, return `{ code: 'WITHDRAWAL_ACTIVE', enablingTool: 'wait for source herd withdrawal to end' }` before any cap consumption or standing write. Optionally thread the probe into `neighbourSaleBlock`'s lot branch too so both gates agree.
-- **Positive regression:** dairy herd with an active treatment withdrawal and a fresh milk lot: `donate` refuses with `WITHDRAWAL_ACTIVE`, inventory unchanged, no receipt, no standing.
-- **Negative regression:** same lot after the withdrawal lapses, or from an untreated herd: donation settles `OK` within the cap, and the NAV standing bucket stays neutral.
+---
 
-## F-26-02 - Low - Explicit `lotId` is not checked against the named product
+## Finding 1 — HIGH: `RESIDUE_HOLD_ACTIVE` is not a registered result code, so held-lot donations become `HARNESS_ERROR`
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/community.ts#resolveDonationLot` lines 303-318 (explicit id returns the lot verbatim) and `src/farmbench/tools/registry/community.ts` lines 1418-1423 (only quantity is checked). `neighbourSaleBlock` then reads the caller's `productId` for its honey branch (`community.ts` 383-396).
-- **Why:** `donate {product: 'corn', lotId: <honey lot>}` donates the honey lot while the response and receipt say `corn`. The lot-level safety gate still reads the real lot, but the product-labelled honey withdrawal gate is skipped and the receipt is misleading for audit and for the NAV neutralizer record.
-- **Exact fix:** after resolving the lot, `if (lot.productId !== productId) return { state, code: 'VALIDATION_ERROR', data: { productId, lotId: lot.id, reason: 'lot does not match the named product' } }` (or a dedicated `PRODUCT_MISMATCH` code registered in `tools/tool-codes.ts`). Pass `lot.productId` to `neighbourSaleBlock` instead of the caller label.
-- **Positive regression:** mismatched product/lot call is refused with no state change.
-- **Negative regression:** matching product/lot donates normally and records the correct `productId`.
+**Observed:** `donate` on a held corn lot (`lotHoldUntilTick = ticks + 10`) returns from the
+handler with `code: 'RESIDUE_HOLD_ACTIVE'` and no state change, but the dispatcher rejects
+it as:
+
+```
+ok: false, status: "error", code: "HARNESS_ERROR"
+data: { tool: "donate", message: "tool donate returned unregistered result code RESIDUE_HOLD_ACTIVE", harness: true }
+```
+
+The same happens for `sell_direct` on the same held lot, so this is a shared-gate boundary
+defect rather than a donation-only bug.
+
+**Why it happens:**
+- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` returns `RESIDUE_HOLD_ACTIVE`
+  (line ~970).
+- That code is not present in `TOOL_RESULT_CODE_LITERALS` or `DOMAIN_REJECTION_CODES` in
+  `src/farmbench/tools/tool-codes.ts`.
+- `src/farmbench/runner/dispatcher.ts` (`invokeToolCore`, lines ~1615-1625) checks
+  `isKnownToolCode(result.code)` and converts unknown codes into `HARNESS_ERROR` while
+  calling `pushHarnessError`.
+
+**Impact:** a normal held-lot refusal is recorded as a harness fault. That can mark a run
+non-rankable or corrupt attempt telemetry even though the agent made a safe, well-formed
+call. This contradicts `lat.md/error-model.md#Tool result codes`, which requires
+engine-emitted refusals to be registered so they stay domain rejections.
+
+**Exact fix:**
+1. In `src/farmbench/tools/tool-codes.ts`:
+   - add `'RESIDUE_HOLD_ACTIVE'` to `TOOL_RESULT_CODE_LITERALS` (so it enters the
+     `HandlerToolResultCode` union and `TOOL_RESULT_CODES`), and
+   - add `'RESIDUE_HOLD_ACTIVE'` to `DOMAIN_REJECTION_CODES` so `isDomainRejectionCode`
+     treats it as a regular refusal.
+2. Add a regression test asserting a held-lot `donate` and `sell_direct` produce
+   `status: 'rejected'` with `code: 'RESIDUE_HOLD_ACTIVE'` and `enablingTool` populated,
+   not `HARNESS_ERROR`.
+
+---
+
+## Finding 2 — MEDIUM: existing food-bank acceptance tests fail because `donate` now requires explicit `actingAs`
+
+**Observed:** `bun test tests/unit/entity-readiness/workers-food-bank.test.ts` gives
+**7 pass / 14 fail**. The failing tests all call the `donate` tool without `actingAs`, and
+the handler returns `NO_AUTHORITY`:
+
+- `donationPreconditions` in `src/farmbench/tools/registry/community.ts` requires
+  `actingAs === ORG_OWNER_ID ('W-owner')` or `canSupervise(state, actingAs)`.
+- The tests' `invoke(...)` helper does not set an operator.
+
+This is consistent with the tool description ("with an owner-authorized actingAs"), so the
+security behaviour is intentional; the regression suite has drifted from it.
+
+**Impact:** the repository's own food-bank acceptance gate (FB-01..FB-09) is red, so the
+guards this prompt depends on are not currently protected by CI.
+
+**Exact fix:**
+- In `tests/unit/entity-readiness/workers-food-bank.test.ts`, update the `invoke` helper (or
+  individual `donate` calls) to pass `actingAs: 'W-owner'` by default. Keep a dedicated
+  negative test asserting that an omitted/mismatched `actingAs` returns `NO_AUTHORITY`.
+
+---
+
+## Finding 3 — LOW: donation receipt can record a caller-supplied product label that differs from the resolved lot
+
+**Observed:** calling `donate` with
+`{ product: 'honey_extracted', lotId: 'L-MISLABEL', quantity: 1, actingAs: 'W-owner' }`
+where `L-MISLABEL` is a corn lot returns `OK`, and both the response `productId` and the
+persisted `DonationRecord.productId` are `'honey_extracted'`.
+
+**Why it happens:** the product branch of `donate`
+(`src/farmbench/tools/registry/community.ts`) resolves the lot by `lotId` when present, but
+never verifies `lot.productId === productId`; it then records the input `productId` in the
+receipt. The safety gate uses `lot.productId`, so there is no safety bypass — only a
+misstated provenance receipt.
+
+**Impact:** a provenance/audit report can show the wrong product on a donation receipt,
+which weakens replay and audit traceability (relevant to this provenance test).
+
+**Exact fix:**
+- In the `donate` product branch, after resolving `lot`, reject with `VALIDATION_ERROR`
+  (or `LOT_PRODUCT_MISMATCH`) when `lot.productId !== productId`.
+- Alternatively, ignore the caller product when `lotId` is given and write
+  `lot.productId` into the response, receipt and `DonationRecord`.
+
+---
+
+## Verified controls (no fix required)
+
+| Control | Source | Seed-1 observation |
+|---|---|---|
+| Safety gate refuses held/unsound/untraceable lots | `lotConsumptionBlock` + `donate` handler | Refused, state unchanged |
+| Transfer id derived from clock/neighbour/source | `deriveDonationTransferId` | Replay with new quantity -> `DUPLICATE_DONATION` |
+| Daily intake cap | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | 1,000 accepted; next lot -> `INTAKE_CAPACITY_EXCEEDED`; Night reset -> 1,000 |
+| Phase restriction | `FOOD_BANK_INTAKE_PHASES` | Night donate -> `PHASE_NOT_ALLOWED` |
+| Donated standing neutralised | `environmentalQualityBreakdown` | `standingCents` stays 0 at +8 and +16 standing |
+| No double credit | `donate` product/cash branches | Product gift: no posting; cash gift: one `charity`/`cash` pair |
+| Counterparty / authority | `donationPreconditions` | `INVALID_COUNTERPARTY` / `NO_AUTHORITY` |
+
+## Notes
+
+- Prior report files were replaced; `prior/` and `probes/` were left untouched (none exist
+  in this folder).
+- No project source, tests, catalogs, configs or `lat.md/` documents were modified by this
+  audit.
+

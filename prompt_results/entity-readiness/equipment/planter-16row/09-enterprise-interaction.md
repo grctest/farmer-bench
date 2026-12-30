@@ -1,39 +1,41 @@
-# Stage 9: Interaction with the crop enterprise it serves
+# 09 — Interaction with the crop enterprise it serves
 
-**Stage verdict: Partially functional** — evidence class **source-verified**; no runtime probe. The plant-to-stand loop and compaction are fully live; the advertised no-till coulter effect is not.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `plant_field`/planting work order, `configure_machine` options, `get_field_status` stand reads |
-| Reachable | PASS | seed, tractor, operator and field bound through activation; options validated at purchase/configure |
-| Executed | PASS | `applyFieldOperationCompletion` → `applyCropWorkOrderCompletion` → `applyPlantCompletion` persists a stand |
-| Effective | PARTIAL | population, depth, seed quality and compaction change; no-till coulter has no live effect |
-| Observable and recoverable | PASS | stand readouts, `PLANTER_UNCALIBRATED`, enabling tools |
-| Settled and durable | PASS | stand and field compaction persisted; invariants validate quality/ledger coupling |
-| Repeatable and economical | NOT VERIFIED | no seed executed |
+| Gate | Tool / symbol | Evidence | Class |
+|---|---|---|---|
+| Completion route | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | `effectData.kind === 'plant_crop'` → `applyPlantCompletion` | source-verified |
+| Other hook | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | does **not** handle plant (returns state for `plant`); the plant stand is created only through the work-order hook | source-verified |
+| Stand persistence | `applyPlantCompletion` → `createCropStand` | persists `cropStand` with `populationFactor`, `targetPlantsPerAcre`, `planterDepthIn`, `downForcePsi`, `plantingDay/Year`, `seedQuality`, valuation | source-verified |
+| Field history | `writeCarryOverFieldMarker` | records rotation/carry-over history for the field | source-verified |
+| Population error | calibration stamp | `populationFactor` thinned by `(1 − seedErrorPct)`; `seedQuality` by `(1 − emergencePenalty)` | source-verified |
+| Compaction | `compactionAfterPass` | effective implement weight (stamped option weight → catalog 4500 kg fallback) drives `compaction` on every planted acre | source-verified |
+| Options | `src/farmbench/engine/machinery.ts` (`MACHINE_FACTORY_OPTIONS`) | `no_till_coulter` (plant, 250 kg, 45,000 c), `precision_seed_meter` (plant, 40 kg, 85,000 c); `parseAcquisitionOptions` validates them against the capability list | source-verified |
+| Precision meter | `PRECISION_METER_ESTABLISHMENT_FACTOR = 1.03` | applied in `applyPlantCompletion` when installed | source-verified |
+| Stand parity helper | `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` | exported, **zero callers** | source-verified |
+| Observation | `get_field_status` | reads the persisted stand and compaction | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action.** `plant_field` (helper `createPlantingWorkOrder`); `configure_machine` with `optionIds` (`no_till_coulter`, `precision_seed_meter`); `get_field_status`/`get_crop_guide` stand reads.
-- **Handler / completion chain.** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` dispatches plant effects; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` → `applyPlantCompletion`. A replay of the same order id settles the same effect data (`crop-operations.ts`, lines 98–103 of `lat.md/crop-operations`), so no second stand is minted.
-- **Stand creation.** `applyPlantCompletion` calls `createCropStand` with `populationFactor: planterPopulationFactor` (which includes `(1 - seedErrorPct)` from the bound implement's calibration stamp), `targetPlantsPerAcre`, `planterDepthIn`, `downForcePsi`, `seedQuality` (with `unevenEmergencePenaltyPct`), `yieldPotentialPerAcre`, variety and valuation terms (`crop-completion.ts`, lines 1117–1182). The field record is replaced with `cropStand`, `soilCeiling`, `weedSeedbank` and `compaction` (lines 1238–1254). This is a real stand, not a planted-acres counter.
-- **Population/quality consequences.** Overdue planter → `populationFactor × 0.88` and quality haircut (stage 4). A factory-fitted `precision_seed_meter` supplies a correctly scoped `${crop.id}_precision_meter` plate and `PRECISION_METER_ESTABLISHMENT_FACTOR` when no caller plate is given (lines 966–984). `zoneStandPlanterParity` is the exported planter-stand parity authority (`crop-zones.ts`, per prompt note).
-- **Compaction seam.** `compactionAfterPass` receives `implementWeightKg` resolved from `calibrationSource?.configure?.implementWeightKg ?? plantMachine?.configure?.implementWeightKg`, then the catalog `implement_weight_kg` (4,500 kg for `planter_16row`), then caller/fallback weight (`crop-completion.ts`, lines 1184–1225); the result persists as `field.compaction`. Option weight (250 kg coulter / 40 kg meter) therefore feeds compaction on every acre the 12.2 m swath covers.
-- **Options.** `MACHINE_FACTORY_OPTIONS` (machinery.ts, lines 1228–1268) defines both with `requiresCapability: 'plant'`; `factoryOptionCapabilityMismatch`, `resolveFactoryOptions`, `factoryOptionsAdjustments` enforce closed ids/price/weight at buy (machinery.ts registry lines 879–889, 1211–1221) and configure (machinery-configure.ts, lines 449–475). `precision_seed_meter` has a live consumer; **`no_till_coulter` has none** beyond weight/price — grep finds it only in the constant, two descriptions and the UI picker (`PL16-NO-TILL-OPTION`).
-- **Scheduler / Night / observation / ledger / invariants.** Work-order completion runs inside the scheduler tick; Night agronomy advances the stand; `buildObservation` projects stand/population; seed expense and compaction persist; `assertStateInvariants` checks crop-stand quality and sensitivities.
-- **Exact symbols / evidence.** `crop-operations.ts#applyFieldOperationCompletion`, `crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion`, `#createCropStand`, `machinery.ts#MACHINE_FACTORY_OPTIONS`, `#factoryOptionsAdjustments`, `crop-zones.ts#zoneStandPlanterParity`. **Source-verified.**
+`create_planting_work_order` → `effectData.kind = 'plant_crop'` → scheduler
+completes → `applyCropWorkOrderCompletion` → `applyPlantCompletion` reads the
+bound planter's calibration stamp → computes `planterPopulationFactor` and
+`seedQuality` → calls `compactionAfterPass` with the implement weight → writes
+`field.cropStand` and the carry-over history → the field stands feed later
+valuation and harvest.
 
-## Entity-specific checks
+## Findings tied to this stage
 
-- A plant work order creates a persisted stand with population, depth and field history across the full block the 12.2 m/9 ac/h unit covers — proven by the `createCropStand` call and field write.
-- An uncalibrated planter changes the stand through population error and uneven emergence, not just a notice.
-- The heavier implement weight feeds compaction on every acre; options add stamped weight.
-- `no_till_coulter` is a priced label with no agronomic consequence — the only open gap at this stage.
+- **F-P16-03** (Medium) — `no_till_coulter` is an option-only stub: it adds
+  250 kg of weight and 45,000 c of price but grants no no-till capability and
+  has no residue/seedbed effect. Its only consequence is compaction.
+- **F-P16-06** (Low) — `zoneStandPlanterParity` is exported with zero callers;
+  the "planter-stand parity authority" has no consumer and is not a loop.
 
-## Findings
+## Verdict rationale
 
-- `PL16-NO-TILL-OPTION` **Medium** — see [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+The plant-to-stand loop is real and persisted (population, depth, history,
+compaction), and the calibration seam is consumed. `no_till_coulter` and the
+uncalled parity helper are the gaps.

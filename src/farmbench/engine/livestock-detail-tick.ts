@@ -53,6 +53,11 @@ export interface HerdDetailTickInput {
   readonly stillborn?: number;
   /** Head lost to mortality this tick (before births). */
   readonly deaths: number;
+  /**
+   * Portion of `deaths` attributed to the young-stock hazard (cold-wet,
+   * brooder, creep). Those are taken from the youngest active animals first.
+   */
+  readonly newbornHeadLost?: number;
   readonly milkingsPerDay?: 2 | 3;
   readonly sireId?: string;
   /** Feed sufficiency 0..1 scaling per-head gain. */
@@ -408,11 +413,43 @@ export function advanceHerdDetail(
     const remainingDeaths = Math.max(0, Math.floor(input.deaths));
     const deadIds: string[] = [];
     if (remainingDeaths > 0) {
-      const candidates = [...animals]
-        .sort((firstAnimal, secondAnimal) =>
-          compareCodeUnits(firstAnimal.id, secondAnimal.id),
-        )
-        .map((animal, headIdx) => ({
+      const sortedAll = [...animals].sort((firstAnimal, secondAnimal) =>
+        compareCodeUnits(firstAnimal.id, secondAnimal.id),
+      );
+      const indexById = new Map(
+        sortedAll.map((animal, index) => [animal.id, index]),
+      );
+      const activeCandidates = sortedAll.filter(
+        (animal) =>
+          (animal.status === 'active' || animal.status === undefined) &&
+          animal.healthStatus !== 'dead',
+      );
+      // Young-stock hazard losses (cold-wet/brooder/creep) retire the youngest
+      // active animals first, so the detail table matches the cohort the model
+      // meant to expose rather than generic vulnerability ordering.
+      const newbornWanted = Math.max(
+        0,
+        Math.min(
+          activeCandidates.length,
+          remainingDeaths,
+          Math.floor(input.newbornHeadLost ?? 0),
+        ),
+      );
+      const newbornSelectedIds = new Set(
+        [...activeCandidates]
+          .sort((first, second) => {
+            const ageDifference =
+              (first.ageDays ?? Number.MAX_SAFE_INTEGER) -
+              (second.ageDays ?? Number.MAX_SAFE_INTEGER);
+            if (ageDifference !== 0) return ageDifference;
+            return compareCodeUnits(first.id, second.id);
+          })
+          .slice(0, newbornWanted)
+          .map((animal) => animal.id),
+      );
+      const candidates = activeCandidates
+        .filter((animal) => !newbornSelectedIds.has(animal.id))
+        .map((animal) => ({
           animal,
           tieBreak: headDraw(
             input.seed,
@@ -421,15 +458,10 @@ export function advanceHerdDetail(
             input.day,
             input.phase,
             herd.id,
-            headIdx,
+            indexById.get(animal.id) ?? 0,
             MORTALITY_SELECTION_DRAW_INDEX,
           ),
         }))
-        .filter(
-          ({ animal }) =>
-            (animal.status === 'active' || animal.status === undefined) &&
-            animal.healthStatus !== 'dead',
-        )
         .sort((first, second) => {
           const riskDifference =
             mortalityHealthRisk(second.animal) -
@@ -448,9 +480,14 @@ export function advanceHerdDetail(
             compareCodeUnits(first.animal.id, second.animal.id)
           );
         });
-      const selectedDeadIds = new Set(
-        candidates.slice(0, remainingDeaths).map(({ animal }) => animal.id),
+      const remainingNeed = Math.max(
+        0,
+        remainingDeaths - newbornSelectedIds.size,
       );
+      const selectedDeadIds = new Set(newbornSelectedIds);
+      for (const { animal } of candidates.slice(0, remainingNeed)) {
+        selectedDeadIds.add(animal.id);
+      }
       deadIds.push(...[...selectedDeadIds].sort(compareCodeUnits));
       animals = animals.map((animal) => {
         if (selectedDeadIds.has(animal.id)) {

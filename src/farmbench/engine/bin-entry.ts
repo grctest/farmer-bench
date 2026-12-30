@@ -9,8 +9,12 @@ import {
   mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
 } from './drying.ts';
+import {
+  authorizeStorageEntry,
+  type StorageEntrySafety,
+} from './infrastructure-assets.ts';
 import { usablePPEQuantity } from './labour-compliance.ts';
-import { postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
@@ -38,6 +42,14 @@ export interface BinEntrySafetyState {
  * never supply this value: an agent-attested oxygen reading is not evidence.
  */
 export const BIN_ENTRY_SAFE_OXYGEN_PCT = 21;
+
+/** Priced bin-atmosphere probe fee: oxygen is measured, never caller-supplied. */
+export const BIN_ATMOSPHERE_PROBE_COST_CENTS = 1_500;
+
+/** Oxygen percent lost per wet-holding hour of grain respiration, capped. */
+const BIN_OXYGEN_DEPLETION_PER_WET_HOUR = 0.05;
+/** Lowest oxygen a sealed bin probe can read. */
+const BIN_OXYGEN_FLOOR_PCT = 12;
 
 /** State-derived, caller-independent confined-space safety inputs. */
 export interface ResolvedBinEntrySafety {
@@ -243,24 +255,7 @@ export function performBinEntry(
   if (!gate.allowed) {
     // A refused entry is the safe outcome, not an exposure: file a denial
     // notice with the reasons instead of booking the $50 incident cost.
-    next = {
-      ...next,
-      notices: [
-        ...next.notices,
-        {
-          id: uniqueNoticeId(
-            `NOTICE-BIN-ENTRY-DENIED-${clock.yearIndex}-${clock.day}`,
-            next.notices,
-          ),
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'BIN_ENTRY_DENIED',
-          enablingTool: 'manage_storage',
-          message: `Bin entry ${lotId} denied: ${gate.reasons.join('; ')}`,
-        },
-      ],
-    };
+    next = appendBinEntryDeniedNotice(next, lotId, gate.reasons, clock);
   }
   next = recordBinEntry(
     next,
@@ -289,6 +284,135 @@ export function performBinEntry(
         ? {}
         : { ignoredArgs: safety.ignoredArgs }),
     },
+  };
+}
+
+/**
+ * Records one `BIN_ENTRY_DENIED` notice so both entry surfaces leave the same
+ * audit trail when a confined-space or dust-load gate refuses them.
+ */
+function appendBinEntryDeniedNotice(
+  state: FarmState,
+  lotId: string,
+  reasons: readonly string[],
+  clock: SimClock,
+): FarmState {
+  return {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-BIN-ENTRY-DENIED-${clock.yearIndex}-${clock.day}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'BIN_ENTRY_DENIED',
+        enablingTool: 'manage_storage',
+        message: `Bin entry ${lotId} denied: ${reasons.join('; ')}`,
+      },
+    ],
+  };
+}
+
+/**
+ * Shared entry gate every public bin-entry surface calls: when the lot sits in
+ * a bin/silo, the structure dust-load refusal is authoritative and a refusal
+ * files a denial row plus notice before any atmosphere measurement; otherwise
+ * the confined-space path in `performBinEntry` runs unchanged.
+ */
+export function gateAndPerformBinEntry(
+  state: FarmState,
+  input: Readonly<Record<string, unknown>>,
+  air: {
+    readonly airTemperatureC: number;
+    readonly relativeHumidityPct: number;
+  },
+  clock: SimClock,
+  safety: ResolvedBinEntrySafety = resolveBinEntrySafety(state, input),
+): {
+  readonly state: FarmState;
+  readonly code:
+    | 'OK'
+    | 'ENTRY_DENIED'
+    | 'UNKNOWN_LOT'
+    | 'STORAGE_ENTRY_REFUSED';
+  readonly data: Readonly<Record<string, unknown>>;
+} {
+  const rawLotId = input['lotId'] ?? input['lot_id'];
+  const lotId = typeof rawLotId === 'string' ? rawLotId : '';
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot?.storageStructureId === undefined) {
+    return performBinEntry(state, input, air, clock, safety);
+  }
+  const crustedGrain =
+    lot.wetHoldingLimitHours !== undefined &&
+    (lot.wetHoldingHours ?? 0) > lot.wetHoldingLimitHours;
+  const safetyInputs: StorageEntrySafety = {
+    oxygenPct: safety.oxygenPct,
+    crustedGrain,
+    harnessUsed: safety.harnessUsed,
+    standbyObserver: safety.standbyObserver,
+  };
+  const authorization = authorizeStorageEntry(
+    state,
+    lot.storageStructureId,
+    safetyInputs,
+    clock,
+  );
+  if (!authorization.allowed) {
+    const risk = binDustFireRisk(
+      lot,
+      lot.grainTemperatureC ?? air.airTemperatureC,
+      lot.grainHumidityPct ?? air.relativeHumidityPct,
+    );
+    let next = appendBinEntryDeniedNotice(
+      authorization.state,
+      lotId,
+      authorization.reasons,
+      clock,
+    );
+    next = recordBinEntry(
+      next,
+      {
+        lotId,
+        allowed: false,
+        reasons: authorization.reasons,
+        dustFireRiskIndex: risk,
+      },
+      clock,
+    );
+    return {
+      state: next,
+      code: 'ENTRY_DENIED',
+      data: {
+        lotId,
+        structureId: lot.storageStructureId,
+        allowed: false,
+        reasons: [...authorization.reasons],
+        dustLoadPct: authorization.dustLoadPct,
+        dustFireRiskIndex: risk,
+        recorded: true,
+        crustedGrain,
+        ...(safety.ignoredArgs.length === 0
+          ? {}
+          : { ignoredArgs: safety.ignoredArgs }),
+      },
+    };
+  }
+  const result = performBinEntry(
+    authorization.state,
+    input,
+    air,
+    clock,
+    safety,
+  );
+  return {
+    state: result.state,
+    code: result.code,
+    data: { ...result.data, dustLoadPct: authorization.dustLoadPct },
   };
 }
 
@@ -390,15 +514,12 @@ export function recordBinEntry(
     lot.quantity,
     Math.round(lot.quantity * BIN_DUST_FIRE_QUANTITY_LOSS_SHARE),
   );
-  // The ledger must see both halves of the event: the value damage and the
-  // book value of the bushels destroyed, so per-bushel value and the inventory
-  // account stay consistent with physical stock.
-  const unitValueCents = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
-  const quantityLossValueCents = Math.round(quantityLoss * unitValueCents);
+  // One published loss budget: the fire/hazard write-down is the stated share
+  // of lot value, and the destroyed bushels come out of physical stock as part
+  // of that same write-down rather than adding a second charge on top.
   const lossCents = Math.min(
     lot.valueCents,
-    Math.round(lot.valueCents * BIN_DUST_FIRE_LOSS_SHARE) +
-      quantityLossValueCents,
+    Math.round(lot.valueCents * BIN_DUST_FIRE_LOSS_SHARE),
   );
   if (lossCents <= 0 && quantityLoss <= 0) return next;
   const ledger = postLedgerEntry(
@@ -439,6 +560,109 @@ export function recordBinEntry(
     ],
   };
   return next;
+}
+
+/**
+ * Priced bin-atmosphere probe: measures oxygen inside a stored grain bin from
+ * the wet-holding respiration hours of its lots and persists the reading as
+ * `binEntrySafety.oxygenPct`. Purpose: the low-oxygen confined-space gate is
+ * reachable from a real play-through without accepting a caller-supplied value.
+ */
+export function probeBinAtmosphere(
+  state: FarmState,
+  structureId: string,
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly probed: boolean;
+  readonly costCents: number;
+  readonly oxygenPct: number | null;
+  readonly structureId: string;
+} {
+  const structure = state.structures.find(
+    (candidate) => candidate.id === structureId,
+  );
+  if (structure === undefined || structure.capacityUnit !== 'bu') {
+    return {
+      state,
+      probed: false,
+      costCents: 0,
+      oxygenPct: null,
+      structureId,
+    };
+  }
+  if (state.finance.cashCents < BIN_ATMOSPHERE_PROBE_COST_CENTS) {
+    return {
+      state,
+      probed: false,
+      costCents: 0,
+      oxygenPct: null,
+      structureId,
+    };
+  }
+  const lots = state.inventory.filter(
+    (lot) => lot.storageStructureId === structureId,
+  );
+  const wetHours = lots.reduce(
+    (peak, lot) =>
+      Math.max(
+        peak,
+        typeof lot.wetHoldingHours === 'number' &&
+          Number.isFinite(lot.wetHoldingHours)
+          ? lot.wetHoldingHours
+          : 0,
+      ),
+    0,
+  );
+  const oxygenPct = Math.max(
+    BIN_OXYGEN_FLOOR_PCT,
+    Math.min(
+      BIN_ENTRY_SAFE_OXYGEN_PCT,
+      Math.round(
+        (BIN_ENTRY_SAFE_OXYGEN_PCT -
+          wetHours * BIN_OXYGEN_DEPLETION_PER_WET_HOUR) *
+          10,
+      ) / 10,
+    ),
+  );
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Bin atmosphere probe ${structureId}`,
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: BIN_ATMOSPHERE_PROBE_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: BIN_ATMOSPHERE_PROBE_COST_CENTS,
+      },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        binEntrySafety: {
+          ...state.extendedSystems?.binEntrySafety,
+          oxygenPct,
+        },
+      },
+    },
+    probed: true,
+    costCents: BIN_ATMOSPHERE_PROBE_COST_CENTS,
+    oxygenPct,
+    structureId,
+  };
 }
 
 /** Validates bin-entry state. */

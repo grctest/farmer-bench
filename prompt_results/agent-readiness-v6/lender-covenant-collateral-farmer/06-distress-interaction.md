@@ -1,39 +1,62 @@
-# Stage 6 — Distress interaction (`request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold`, `record_credit_denial`)
+# Stage 6 — Distress interaction and denial provenance
 
-**Gate result:** Partially functional — caps, period interest, holds and provenance are wired; one caller-authority asymmetry is flagged. No runtime probe; all claims **source-verified**.
+**Stage verdict:** Partially functional. Emergency micro-credit is state-gated and capped; returned-payment consequences and supplier hold clearing are live; and only an adverse `request_credit` decision writes the authoritative commercial-denial marker. However, `record_returned_payment` can be used as a free caller-controlled rating lever to manufacture a subsequent commercial denial, the overdraft-distress counter is off by one night, and the commercial underwriting screen uses inaccurate proxies.
 
-## Evidence matrix
+## Distress tool matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✔ | All four tools in `financeToolEntries`/`financeCreditToolEntries`: `request_emergency_micro` (`finance.ts:530`), `record_returned_payment` (`finance-credit.ts:1128`), `clear_supplier_hold` (`:1210`), `record_credit_denial` (`:738`) | source-verified |
-| Reachable | ✔ | Phase `M/A/E`; no prereq tool; `request_emergency_micro` has a state-derived distress gate (`finance.ts:584-595`) | source-verified |
-| Executed | ✔ | `requestEmergencyMicro` (`finance.ts:741`) issues one capped term loan with unique id; `applyReturnedPaymentEvent` (`credit.ts:935`) downgrades rating; `postLedgerEntry` posts fee; `clear_supplier_hold` posts reinstatement fee when `reinstate:true` | source-verified |
-| Effective | ✔ partial | Distress reason, 8%/10-day charge, rating event, supplier hold and hold clearing all mutate persisted state; but the agent can self-inflict a downgrade/hold via `record_returned_payment` → [RATING-01] | source-verified |
-| Observable | ✔ | Rejections are specific: `NOT_ELIGIBLE`/`NO_DISTRESS`, `OPEN_EMERGENCY_LOAN`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED/EXPLICIT_ALL_REQUIRED`, `NO_HOLD`, `REINSTATEMENT_REQUIRED`, `ADVISORY_ONLY` | source-verified |
-| Settled | ✔ | Balanced `fines`/`cash` and `professional_fees`/`cash` postings; `accrueEmergencyMicroInterest` posts `interest`/`term_loan` once per 10-day period (`finance.ts:572-634`); over-draft distress posts `fines`/`cash` once per year (`credit.ts:706-776`) | source-verified |
-| Repeatable | ✔ | Open micro-loan blocks a second draw; `emergency_micro_seq` + reuse loop prevent id collision (`finance.ts:768-786`); `supplierReinstatementKey` idempotent (`lender.ts:1396-1404`); hold keys dedupe in applications | source-verified |
+| Surface | Registration and inputs | Handler / engine mutation | Persistence and constraints | Evidence |
+| --- | --- | --- | --- | --- |
+| `request_emergency_micro` | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; finance, `M/A/E`; `amountCents` / `amount` | Calls `emergencyMicroLoanDrawCents`, `openEmergencyMicroLoan`, `emergencyMicroDistressReason`, then `src/farmbench/engine/finance.ts#requestEmergencyMicro` | Capped at 500,000c; only when cash negative, a loan default, mandatory payment failure, insolvency days, or at the credit limit; posts a base-rate-zero term loan with prefix `EMERG-MICRO-`; 10-day due date; one open emergency loan at a time | source-verified |
+| Emergency period charge | `src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest` | Called by `interestAccrualNight` | 8% of current balance every 10 days (about 292% annual equivalent); tracked by `microInterestChargedThroughDay`; ledger debit to interest, credit to term loan; no daily compounding | source-verified |
+| `record_returned_payment` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; optional `supplierId` | Posts `RETURNED_PAYMENT_FEE_CENTS` (3,500c) to fines/cash, calls `applyReturnedPaymentEvent`, records a supplier hold and notice | One returned-payment marker per year per supplier or `all`; rating moves one tier down; supplier credit is blocked while held | source-verified |
+| `clear_supplier_hold` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; `supplierId` or `all: true`, `reinstate: true` | If not already reinstated, posts `SUPPLIER_REINSTATEMENT_FEE_CENTS` (3,500c) to professional fees/cash; clears matching hold and records reinstatement | Required `all: true` when no supplier id; requires payment or an existing reinstatement marker; emits `SUPPLIER_HOLD_RELEASED` | source-verified |
+| `record_credit_denial` | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; finance, `M/A/E`; `product` | Writes `unverified_denial_claim:<product>` only returning `ADVISORY_ONLY` | Never sets `commercial_denial:`; authoritative denial can only be written by an adverse `request_credit` outcome | source-verified |
+| `applyOverdraftDistress` | `src/farmbench/engine/credit.ts#applyOverdraftDistress`; called by `covenantsNight` | Posts 10,000c fines/cash once per year and applies an `overdraft` rating event | Requires `cashCents < 0`, debt at the operating line, and `negativeCashDays >= 3`; marker `distress_fee:<year>` prevents repeat | source-verified |
 
-## Emergency micro
+## Denial provenance and government-credit authority
 
-- Distress gate `emergencyMicroDistressReason` (`src/farmbench/engine/credit.ts:268`) accepts `NEGATIVE_CASH`, `LOAN_DEFAULT`, `MANDATORY_PAYMENT_FAILURE`, `INSOLVENT`, or `AT_CREDIT_LIMIT` (debt at line + cash < 10% of line). A healthy farm gets `NOT_ELIGIBLE` (`finance.ts:584-595`).
-- Cap `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000c` (`credit.ts:88`, applied by `emergencyMicroLoanDrawCents`, `:501`); flat `EMERGENCY_MICRO_PERIOD_PCT = 8%` per `EMERGENCY_MICRO_PERIOD_DAYS = 10` (~292% annual equivalent, `:125-139`); charge is stamped by `microInterestChargedThroughDay` and runs once per period in `accrueEmergencyMicroInterest` (`finance.ts:590-607`), not every Night.
-- Term loan id `EMERG-MICRO-<year>-<day>-<seq>` with cross-year maturity disclosed (`finance.ts:764-767`, `:803-820`).
+`commercialDenialOnRecord` scans for any `commercial_denial:` application marker. The only writers found in current source are the denied branches of `request_credit` when the product is in `COMMERCIAL_CREDIT_PRODUCTS` (`equipment_term`, `dealer_financing`, `supplier_credit`), the rating is not D, and the reason is not `SUPPLIER_HOLD`.
 
-## Returned payment, supplier holds, reinstatement
+`record_credit_denial` writes `unverified_denial_claim:` and explicitly reports `authoritative: false`. It does not satisfy the commercial-denial gate. This part is **source-verified and correct**.
 
-- `record_returned_payment` posts a 3,500c `fines`/`cash` fee, applies one rating step down (`applyReturnedPaymentEvent`), and writes `supplier_hold` (or `supplier_hold:<supplierId>`) plus a `credit_rating:<X>` marker (`finance-credit.ts:1134-1203`). No evidence/corroboration is required — [RATING-01].
-- `clear_supplier_hold` requires either a prior paid reinstatement marker or `reinstate:true` plus 3,500c cash (`finance-credit.ts:1263-1327`); clearing all holds requires `all:true` (`:1229-1240`).
-- `supplierHoldOnRecord` feeds `creditProductAvailable` so a held supplier blocks `supplier_credit` (`credit.ts:806-808`) and `request_credit` refuses with reason `SUPPLIER_HOLD` (`finance-credit.ts:319-329`).
+### LCF-05 — Self-triggered returned-payment lever manufactures an authoritative denial
 
-## Denial provenance / government-credit unlock authority
+`record_returned_payment` has no prerequisite payment, invoice, due date, or cash-state check. Any agent can call it in M/A/E. On an A/B farm it:
 
-Source-verified: `record_credit_denial` writes only `unverified_denial_claim:<product>` and returns `ADVISORY_ONLY` with `authoritative:false` (`finance-credit.ts:754-774`). The only writer of `commercial_denial:<product>` is an adverse `request_credit` for a commercial product (`finance-credit.ts:338-347`); `commercialDenialOnRecord` (`credit.ts:912-918`) is the sole gate read by `creditDecision` for `government_direct` (`credit.ts:401-419`). A caller-claimed denial therefore cannot unlock government credit — the authority boundary holds.
+1. posts the 3,500c fee;
+2. downgrades the rating one tier (for example B → C);
+3. adds a supplier hold.
 
-The path to a genuine denial is source-reachable: degrade to rating C (e.g. via a damaging event), request `equipment_term` → `RATING_TOO_LOW` denial → `commercial_denial:equipment_term` marker → `government_direct` becomes available subject to filed projection/farm plan and the 30/45/60-day lag.
+The agent can then request `equipment_term` at rating C, which `creditDecision` refuses with `RATING_TOO_LOW`; `request_credit` records `commercial_denial:equipment_term`. With a filed cash-flow projection and farm plan, `government_direct` becomes available at a materially lower rate. This is an economically exploitable, caller-controlled path from a self-initiated "returned payment" to an FSA direct-credit unlock. It is **High**, source-verified.
 
-## Overdraft distress
+The fix must tie the rating event and denial provenance to a real shortfall or failed obligation (for example a scheduled payment that could not be funded at its due time), or exclude self-reported `record_returned_payment` rating changes from satisfying the `commercialDenialOnRecord` prerequisite until an independent denied-payment event corroborates it. A positive regression should show a genuine due-payment failure unlocking government direct; a negative regression should reject `record_returned_payment` followed by a manufactured request.
 
-`applyOverdraftDistress` (`credit.ts:706`) requires cash<0 and debt at the operating line for `OVERDRAFT_DISTRESS_DAYS = 3`, charges 10,000c once per year (`distress_fee:<year>` marker) and applies one rating downgrade; `covenantsNight` calls it after rollover (`lending-night.ts:167`). `negativeCashDays`/`insolventDays` counters are maintained in `covenantsNight` (`:176-181`) and feed `bankruptcyReason`.
+### LCF-08 — Underwriting screen uses state-inaccurate proxies
 
-Fixes & regressions: see [RATING-01](findings-and-fixes.md).
+`request_credit` and `get_credit_status` compute:
+
+- `workingCapitalRatio = cash / max(1, operatingDebt)`;
+- `debtToAsset = operatingDebt / max(1, NAV)`;
+- `dscr = cash / NAV`.
+
+They omit term loans, accounts payable, taxes payable, accrued interest, lease obligations, and operating income. `CALIBRATED_LENDERS.denialTriggers` defines working-capital, debt-to-asset, and DSCR thresholds, but these are not the outputs of a balance-sheet/income-statement calculation. In particular, `cash / NAV` is not DSCR and is below 1.15 for most asset-heavy farms, so the commercial-denial screen can be satisfied by an unrelated proxy while the real debt-service relationship is never measured. This is **Medium**, source-verified. Fix by sharing a state-derived underwriting helper over `covenantInputsFromState` plus `buildFinancialReport`, including current liabilities and all debt; regression should distinguish a genuinely strong farm from a leveraged one.
+
+### LCF-09 — Overdraft-distress timing and threshold mismatch
+
+`covenantsNight` calls `applyOverdraftDistress` **before** incrementing `negativeCashDays` (`src/farmbench/engine/finance/lending-night.ts#covenantsNight`). Therefore the fee fires on the fourth night, not the third, even though `OVERDRAFT_DISTRESS_DAYS` is 3. In addition, the counter increments only when cash is below `-200,000` but the distress gate checks `cashCents < 0`; a continuous `-50,000` overdraft is never counted and never triggers the fee. The counter name and the fee description imply any persistent negative cash at the line. This is **Medium**, source-verified. Fix by incrementing/updating the counter before the distress evaluation and aligning the threshold with the documented overdraft condition.
+
+## Gate assessment
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | All listed tools are in the finance/finance-credit registry and phase-open. |
+| Reachable | Pass for micro and returned payment; partial for overdraft | Micro is distress-gated; returned payment is unrestricted; overdraft counter is wrong. |
+| Executed | Pass | Handlers mutate ledger, rating markers, supplier holds, and loan state. |
+| Effective | Partial | Micro and supplier holds are state-backed; returned-payment lever can be used to manufacture denial provenance; underwriting proxies are not real financial ratios. |
+| Observable and recoverable | Pass | Refusal/fee/rating/hold results return enabling tools; `get_credit_status` and `get_lender_status` summarize state. |
+| Settled and durable | Pass | Ledger postings, rating markers, hold markers, and period-interest stamps survive ticks. |
+| Repeatable and economical | Partial | Micro-loan cap and once-per-period charge are guarded; the rating/denial path is gameable. No runtime probe. |
+
+## Evidence class
+
+All claims in this file are **source-verified**. No fixed-seed run was performed.

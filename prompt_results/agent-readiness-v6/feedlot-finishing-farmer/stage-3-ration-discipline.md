@@ -1,45 +1,31 @@
-# Stage 3 — Ration discipline (component completeness and switch loss)
+# Stage 3 — Ration discipline
 
-**Claim under test:** `evaluateRation` and `rationSwitchPenalty` enforce component completeness and switch loss across the documented transition days.
+**Expertise:** `evaluateRation` and `rationSwitchPenalty` must enforce component completeness and switch loss across the documented transition days.
+
+## Verdict
+
+**Partially functional.** Component completeness is live at both the feed handler and the Night tick and bites realised gain and carcass grade. The ration-switch acidosis penalty is live, but the caller can suppress it by passing `transitionDays ≥ 7` (FF-03). The rejection that should let an agent recover from an incomplete ration advertises an opt-in key that the closed schema rejects (FF-10).
 
 ## Evidence matrix
 
-| Claim | Current source symbol | Evidence class | Gate(s) |
-|---|---|---|---|
-| Feedlot complete ration = cattle-grain + hay; silage substitute; all shipped SKUs | `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS:68-72`, `RATION_PRODUCTS:15-28` | source-verified | Reachable, Effective |
-| `evaluateRation` scores completeness, returns `outputMultiplier` 1 / 0.85 / 0.6 / 0.5 and missing components | `livestock-ration.ts#evaluateRation:195-279` (forbidden `:222-239`) | source-verified | Executed, Effective |
-| Completeness is applied to Night gain via `herdDiscipline` | `src/farmbench/engine/livestock-husbandry.ts:280-315` (`rationOutput` into `gainMultiplier`) | source-verified | Effective |
-| Incomplete ration is refused at the feed handler unless caller opts into the haircut | `src/farmbench/tools/livestock/registry-livestock.ts:655-675` (`RATION_INCOMPLETE` + `allowIncompleteRation`) | source-verified | Observable, recoverable |
-| `rationSwitchPenalty`: 7-day window from persisted change stamp, 0.6 health/day | `livestock-ration.ts#RATION_TRANSITION_DAYS = 7` (`:438`), `#rationSwitchPenalty:444-456`; `livestock-husbandry.ts:355-370` | source-verified | Effective |
-| The persisted change stamp is written **only when `abrupt === true`**, and `abrupt = rationChanged && transitionDays < 7` | `registry-livestock.ts:689-696` (`transitionDays`, `abrupt`), `:983-988` (stamp) | source-verified | Executed (FL-02) |
-| Observation card reports switch penalty from the same persisted stamp | `src/farmbench/engine/observe-alerts.ts:4080-4114` | source-verified | Observable |
-| Cattle phase is a Night, age-derived discipline; feed handler only declares phase | `livestock-husbandry.ts:334-354`; `registry-livestock.ts:829-841` | source-verified | Effective (FL-01) |
+| Gate | Requirement | Public tool / schema | Registration & availability | Handler → engine mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | Required components and phase are published | `get_livestock_guide` (species `feedlot`) → `ration.required = ['cattle-grain','hay']`, `substitutes = ['silage']` | `get_livestock_guide` order 81.15, phase `*`, read-only | `livestockGuide` reads `SPECIES_RATIONS` | — | returned directly | — | `tools/livestock/livestock.ts#livestockGuide`; `engine/livestock-ration.ts#SPECIES_RATIONS` (37-87) | source-verified | **Pass** |
+| Reachable | Feed can be bought and delivered | `buy_inputs` (`cattle-grain`, `hay`, `silage`); `manage_livestock action=feed` | `manage_livestock` visible with livestock; `components` is in the generated schema | `feedLivestock` resolves the lot, validates `quantityKg ≤ lot.quantity`, and requires each declared component to have a backed kg lot (otherwise `INSUFFICIENT_INVENTORY` with the missing component) | `feedLot.components` = `[...new Set([lot.productId, ...components])]` | feed response returns `rationComplete`, `rationCompleteness`, `missingComponents`, `outputMultiplier` | Each declared component lot is debited an equal share; primary lot carries the remainder; `feedReserveValueCents` credited at lot value × hazard factor | `registry-livestock.ts#feedLivestock` (583-650, 857-900) | source-verified | **Pass** |
+| Executed — completeness | A missing required line changes output, not just a notice | `manage_livestock action=feed` | `rationPolicy`/`allowIncompleteRation` are *not* schema-admitted (FF-10) — the default path accepts an incomplete mix and records it | `evaluateRation('feedlot', components, ageDays)`; `missing = required - fed`; `substituteOnly`; `outputMultiplier` 1 / 0.7 / 0.45; 0.5 for forbidden | persists `herd.feedLot.components`; Night re-evaluates the **persisted** list (not the caller's claim) in `herdDiscipline` | Night notice `incomplete feedlot ration (missing hay): growth checked`; `herdRationProjection` publishes `complete`, `missing`, `outputMultiplier` in `get_herd_status` | Gain multiplier lowers `avgWeightKg`; also gates `beefCarcassGrade` (`!ration.complete → ceiling 'standard'`, 28% haircut) | `livestock-ration.ts#evaluateRation` (195-278); `livestock-husbandry.ts:283-337`; `livestock-processing.ts#beefCarcassGrade` (360-373) | source-verified | **Pass** |
+| Executed — switch penalty | Abrupt ration changes pay acidosis across the 7-day transition | `manage_livestock action=feed` accepts `transitionDays` | — | **FF-03:** `abrupt = rationChanged && transitionDays < 7`; the `lastRationChange*` stamp is written **only when `abrupt`**. A caller who changes components and sends `transitionDays: 7` (or any value ≥ 7) never stamps the change, so `rationSwitchPenalty` never activates | `lastRationChangeYearIndex/Day` persisted only on an `abrupt` switch; `RATION_TRANSITION_DAYS = 7`, `healthPenaltyPerDay = 0.6` | `get_herd_status` `ration.switchPenalty` shows `active`/`daysLeft` (when stamped) and the notice `abrupt ration switch still settling: acidosis watch` | 0.6 health/day for 7 days; no direct cash | `registry-livestock.ts:670-702, 953-962`; `livestock-ration.ts#rationSwitchPenalty` (444-460); `livestock-husbandry.ts:357-371` | source-verified | **Fail — FF-03** |
+| Effective — persisted truth | The Night multiplier reads persisted components, not the caller | — | — | `herdDiscipline` calls `evaluateRation(herd.speciesId, feedLot.components, herd.daysSinceBirth)` — persisted only | — | same | same | `livestock-husbandry.ts:283-300` | source-verified | **Pass** |
+| Recoverable — opt-in rejection | A refusal names a usable enabling argument | `manage_livestock action=feed` `RATION_INCOMPLETE` response includes `optInArg: 'allowIncompleteRation'` | `allowIncompleteRation`/`rationPolicy`/`allowHazard` are **absent** from `fallbackArgKeysFor('manage_livestock')` and `VALIDATION_ARG_KEYS` | **FF-10:** the handler reads the keys, but `validateToolArgs` rejects them as unknown properties on the closed schema; the agent cannot follow the rejection's own advice | — | rejection text directs to an unusable input | — | `registry-livestock.ts:651-678, 733-742`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (1594); `tools/registry.ts#VALIDATION_ARG_KEYS` (676) | source-verified | **Fail — FF-10** |
+| Observable | Ration state visible before/after feeding | `get_herd_status` `ration` projection; `manage_livestock action=inspect` | read paths | `herdRationProjection` uses the same `evaluateRation` and `rationSwitchPenalty` | — | `complete`, `missing`, `substituteOnly`, `outputMultiplier`, `switchPenalty.daysLeft` | — | `observe-alerts.ts:4907-4975` | source-verified | **Pass** |
 
-## Complete end-to-end trace
+## Arithmetic / behaviour notes (source-verified)
 
-- **Public tool / exact schema:** `manage_livestock action=feed` with `components` (ration SKU ids), `rationId`, `inventoryLotId`, `quantityKg`, `phase`, `transitionDays`/`transition_days`, `bunkCmPerHead`, `moldRisk`, `allowIncompleteRation`, `allowHazard`. `manage_livestock action=reserves`/`growth_curve` and `get_observation` expose the ration card. Registration: `src/farmbench/tools/livestock/livestock.ts:88-102` (one entry, phase M/A/E, `available: state.livestock.length > 0`, `prerequisite: 'livestock'`).
-- **Registration & availability predicate:** as stage 2; no shadow/placeholder registration for these actions; provider schema admits the feed arguments via `fallbackArgKeysFor`.
-- **Handler:** feed branch `registry-livestock.ts#manageLivestock/feed` (`:600-1054`). Computes `rationChanged` from prior `feedLot.components`/`rationId` (`:677-688`), reads caller `transitionDays` (`:689-693`), sets `abrupt = rationChanged && transitionDays < 7` (`:696`), runs `assessFeedHazard` with `abruptSwitch: abrupt` (`:720-725`), and writes `lastRationChangeYearIndex`/`lastRationChangeDay` **only if abrupt** (`:983-988`). Declared `phase` is written to `feedLot.phase` (`:797-802,979`) but — by design — not discounted in the feed handler; the Night pass discounts it.
-- **Engine mutation:** `feedLot` seam (components, phase, bunk, quality, lastRationChange), `feedReserveKg`/`feedReserveValueCents`, `healthPct -= healthPenalty`, inventory lot debits, optional copper poisoning stamps; all in `registry-livestock.ts:940-997`.
-- **Scheduler / Night caller:** `herdDiscipline` (`livestock-husbandry.ts:240-371`) called from `advanceHerdForTick` (`livestock-tick.ts:855`). It calls `evaluateRation(species, components, daysSinceBirth)` (`:281-285`), multiplies `gainMultiplier` by the completeness output factor (`:292-293`), applies the cattle-phase factor (`:337-354`), and calls `rationSwitchPenalty` with `lastChangeOrdinal` derived from the persisted stamps (`:355-370`) to add a health penalty. The observation card (`observe-alerts.ts:4080-4114`) reuses the same helper/stamps.
-- **Persisted state & invariants:** `feedLot.components`, `feedLot.phase`, `feedLot.lastRationChangeYearIndex`/`Day`, `rationOutputDebitPct`, `bunkCmPerHead`; night invariant gate validates livestock seams.
-- **Observation / alert:** `RATION_INCOMPLETE` refusal names `manage_livestock action=feed` + `allowIncompleteRation` (`registry-livestock.ts:659-673`); night notices `incomplete feedlot ration ... growth checked` (`livestock-husbandry.ts:311-313`) and `abrupt ration switch still settling: acidosis watch` (`:369`); observation card publishes `components`, `phase`, `daysLeft`, `healthPenaltyPerDay` (`observe-alerts.ts:4121-4124`).
-- **Ledger / NAV settlement:** incomplete/forbidden feed cuts Night gain (and thus future sale weight); abrupt switch adds health penalty (hazard `valueFactor 0.85` at feed time, `:409-416`); feed value debited to `feed` / credited to `inventory` at Night. No caller price enters.
-- **Exact source symbol (owners):** `src/farmbench/engine/livestock-ration.ts#evaluateRation, rationSwitchPenalty, RATION_TRANSITION_DAYS`; `src/farmbench/tools/livestock/registry-livestock.ts:689-696,983-988`; `src/farmbench/engine/livestock-husbandry.ts:280-370`.
+- `feedlot` required = `['cattle-grain','hay']`, substitutes = `['silage']`.
+- A hay-only fill is `complete: false`, `substituteOnly: false`, `outputMultiplier: 0.45` → Night `gainMultiplier` 0.45. A cattle-grain-only fill with no silage in the mix is `missing hay`, 0.45.
+- Sorting waste: grain inclusion above 60% cuts credited kg (up to 25% at 100% grain) via `sortingWastePct`; the high-grain bin also loses completeness, so the single-component shortcut is doubly penalised.
+- `RATION_TRANSITION_DAYS = 7`, `healthPenaltyPerDay = 0.6`. The same persisted stamp is used by the Night tick and the `get_herd_status` projection, so the readout cannot disagree with the tick once stamped.
 
-## Gate verdict
+## Findings
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass — one `manage_livestock` entry, schema admits all feed arguments including both alias spellings |
-| Reachable | Pass — feed SKUs in catalog, opt-in haircut path disclosed |
-| Executed | Pass — handler → seam → Night discipline |
-| Effective | **Partial** — completeness bites; switch loss is caller-suppressible (FL-02); phase discipline misfit for feedlot (FL-01) |
-| Observable and recoverable | Pass — refusal codes, enabling tools, night notices, observation card |
-| Settled and durable | Pass — stamps persisted and re-read consistently by Night and observation |
-| Repeatable and economical | Technical support Pass with FL-01/FL-02 distortion; economic viability not re-probed |
-
-## Findings touching this stage
-
-- **FL-02 (Medium, still open):** caller `transitionDays >= 7` prevents the `lastRationChange` stamp; `rationSwitchPenalty` then sees `null` and reports no loss for an instant ration swap. The documented 7-day switch loss is not enforced.
-- **FL-01 (Medium, still open):** the Night cattle-phase factor (part of ration discipline) is derived from `cattlePhaseForAgeDays(daysSinceBirth)` (cow-calf 90/365-day cut-offs), not from a feedlot finishing curve.
+- FF-03 (Medium) — caller `transitionDays` suppresses the ration-switch penalty.
+- FF-10 (Medium) — the `RATION_INCOMPLETE` opt-in argument is not schema-admitted.

@@ -1,0 +1,82 @@
+{
+  "seed": "1",
+  "maskTruth": {
+    "cells": 161800,
+    "cellsW": 200,
+    "cellsH": 809,
+    "halfWorkedCells": 81000,
+    "workedFraction": 0.5006180469715699
+  },
+  "coverageFixed": {
+    "twoZoneHalfField": false
+  },
+  "orderSeed": "PARTIAL_FILL",
+  "plant": "OK",
+  "orderFertilizer": "PARTIAL_FILL",
+  "smokeRetries": 1,
+  "booked": {
+    "code": "OK",
+    "workOrder": {
+      "id": "WO-002",
+      "acres": 20,
+      "zones": [
+        {
+          "id": "Z-01",
+          "acres": 20
+        }
+      ],
+      "zoneId": "Z-01",
+      "zoneProgress": {
+        "Z-01": 0
+      },
+      "coverage": {
+        "cellM": 10,
+        "doneRuns": [],
+        "doneAcres": 0
+      }
+    }
+  },
+  "settled": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 122,
+      "phase": "afternoon",
+      "ticks": 485
+    },
+    "status": "complete",
+    "zoneProgress": {
+      "Z-01": 100
+    },
+    "doneAcres": 20,
+    "orderAcres": 20,
+    "committedZones": [
+      "Z-01"
+    ],
+    "zoneApplicationLog": {
+      "WO-002:Z-01": [
+        {
+          "zoneId": "Z-01",
+          "fieldId": "F-001",
+          "workOrderId": "WO-002",
+          "productId": "fertilizer-n",
+          "kind": "fertilizer",
+          "ratePerAcre": 250,
+          "rateUnit": "lb/ac",
+          "workedFraction": 1,
+          "yearIndex": 0,
+          "day": 122
+        }
+      ]
+    },
+    "zoneN": {
+      "Z-01": 282.7,
+      "Z-02": 95
+    }
+  },
+  "observation": {
+    "code": "OK",
+    "hasDoneRuns": false,
+    "hasCoverageNote": false,
+    "hasWorkedFraction": false
+  }
+}

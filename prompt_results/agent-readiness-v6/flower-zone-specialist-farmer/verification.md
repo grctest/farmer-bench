@@ -1,47 +1,101 @@
-# Verification — what was checked, how, and what was not
+# Verification
 
-## Scope and constraints honoured
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run and no source, test, catalog, config or `lat.md/` file was modified.
 
-- Read the non-test design docs under `lat.md/` (implementation map, spatial, crops, crop-operations, scheduler, invariants, state-seams, scoring, tool-catalog, tool-plumbing, tool-domains, flowers, validity, lat.md) plus root `README.md` and `CHANGELOG.md`. Did **not** read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
-- Worked source-first: current findings were derived from `src/farmbench` before consulting any prior report or the prompt's "current implementation notes"; those notes were then checked against source and are summarized in `README.md#Resolved since prior audit`.
-- **No tests or test commands** (`bun test`, harnesses, CI) were run.
-- **No fixed-seed public-dispatcher probe** was performed (operator authorization absent). Runtime behaviour is **not re-probed**. No live model/provider/LLM API was invoked.
-- **No subagents** were spawned.
-- No source, test, catalog, config or `lat.md/` file was modified. Only the eleven report markdown files in this folder were written.
+Audit header: seed `--seed 1` (recorded, not probed), ruleset `realism_v1`, canonical 365-day opening (`F-001` 40 ac, two 20-ac zones), active domains `farm`/`livestock`/`machinery`/`storage`, 1,460-tick horizon.
 
-## Evidence class per claim
+## Source symbol anchors
 
-| Claim class | Label used | Example in this report |
-| --- | --- | --- |
-| Derived by reading current source symbols and their live callers | **source-verified** | `harvestZone` mints `L-{field}-{zone}-{crop}-Y{n}[-cutN]` with `cutNumber` and `bunch` unit (`crop-zones.ts:1391-1431`); `bindRunnableCropWorkOrder` has a live caller (`registry-work-orders.ts:2686`). |
-| Dated artifact whose provenance is recorded, not proof of today's behaviour | **committed-artifact** | `docs/reference/scripted-year-baseline.json` / CHANGELOG statements about profitability; cited only as context for economic viability, never as proof of this persona. |
-| Requires a seeded dispatcher run | **runtime-probed** | None. Every stage that needs a live run is marked as such; no success is claimed from arithmetic alone. |
-| Lead from an earlier report or prompt note | **historical** | ZO-04/ZO-05/ZO-06/AUD-03 leads; each re-derived from current source before being classified. |
+Occurrence counts are identifier matches across `src/`.
 
-## What was verified (source-verified)
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 10 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 8 |
+| `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` | yes | yes | yes | 3 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 40 |
+| `src/farmbench/engine/field-zones.ts#createFieldZones` | yes | yes | yes | 5 |
+| `src/farmbench/engine/field-zones.ts#FIELD_ZONES_MIN` | yes | yes | yes | 9 |
+| `src/farmbench/engine/field-zones.ts#FIELD_ZONES_MAX` | yes | yes | yes | 10 |
+| `src/farmbench/engine/field-zones.ts#ZONE_ACRES_TOLERANCE` | yes | yes | yes | 8 |
+| `src/farmbench/engine/field-zones.ts#zoneAcresTotal` | yes | yes | yes | 4 |
+| `src/farmbench/engine/field-zones.ts#fieldZonesYieldFactor` | yes | yes | yes | 2 |
+| `src/farmbench/engine/field-zones.ts#assertFieldZones` | yes | yes | yes | 9 |
+| `src/farmbench/engine/crop-zones.ts#plantZone` | yes | yes | yes | 5 |
+| `src/farmbench/engine/crop-zones.ts#validateZonePlant` | yes | yes | yes | 5 |
+| `src/farmbench/engine/crop-zones.ts#harvestZone` | yes | yes | yes | 3 |
+| `src/farmbench/engine/crop-zones.ts#fieldRollupCropId` | yes | yes | yes | 4 |
+| `src/farmbench/engine/zone-fanout.ts#parseZoneScope` | yes | yes | yes | 8 |
+| `src/farmbench/engine/zone-fanout.ts#planPlantFanout` | yes | yes | yes | 3 |
+| `src/farmbench/engine/zone-fanout.ts#planHarvestFanout` | yes | yes | yes | 3 |
+| `src/farmbench/engine/zone-fanout.ts#mixedFieldNotice` | yes | yes | yes | 9 |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | 7 |
+| `src/farmbench/engine/crop-zones.ts#withStandTelemetry` | yes | yes | yes | 3 |
+| `src/farmbench/engine/phenology.ts#dailyQualityProduct` | yes | yes | yes | 8 |
+| `src/farmbench/engine/postharvest.ts#lotQuantityKg` | yes | yes | yes | 4 |
+| `src/farmbench/engine/value-added-processing.ts#rawLotQuantityKg` | yes | yes | yes | 4 |
+| `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` | yes | yes | yes | 19 |
+| `src/farmbench/engine/storage-logistics.ts#isRootWeightUnit` | yes | yes | yes | 20 |
+| `src/farmbench/engine/postharvest.ts#processHarvestLot` | yes | yes | yes | 9 |
+| `src/farmbench/engine/value-added-processing.ts#gradedLotSaleGate` | yes | yes | yes | 14 |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | 32 |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` | yes | yes | yes | 7 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 43 |
+| `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `src/farmbench/engine/state/nav.ts#detailedNavSync` | yes | yes | yes | 1 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` | yes | yes | yes | 1 |
+| `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | yes | yes | yes | 3 |
 
-| Area | Current source evidence | Result |
-| --- | --- | --- |
-| Registry assembly & provider surface | `tools/registry.ts#TOOL_REGISTRY`, `providerVisibleTools():968`, `availableToolsForState():1054`; one registration each for `get_zone_detail` (`observability.ts:1221`, phase `*`), `get_zone_alerts` (`:1523`, phase `*`), `get_field_status` (`:498`), `get_management_zones` (`advanced-systems.ts:2766`), `define_management_zones` (`:2658`). | Pass (schema/domain/phase parity for these entries). |
-| Dispatcher guards | `runner/tool-validation.ts#validateToolArgs:252`, `tools/registry-types.ts#normalizeToolArgKeys:354`, `runner/dispatcher.ts#invokeTool:944` / `invokeToolCore:1084`. | Pass (live guard chain present). |
-| Zone bounds and atomic writer | `field-zones.ts#FIELD_ZONES_MIN:31`, `MAX:34`, `ZONE_ACRES_TOLERANCE:41`, `zoneAcresTotal:46`, `assertFieldZones:73`, `fieldZonesYieldFactor:175` (called at `:554`), `createFieldZones:463`, builders at `:315`/`:382`. | Pass. |
-| Planting fan-out and binding | `zone-fanout.ts#parseZoneScope:82`, `planPlantFanout:192`, `mixedFieldNotice:148`; `crop-zones.ts#validateZonePlant:330`, `plantZone:485`; `registry-work-order-planting.ts:1851-2163` (scope, fanout, effectData); `registry-work-order-zones.ts#bindRunnableCropWorkOrder:274` with live caller `registry-work-orders.ts:2686`; D/E commit `crop-zone-commit.ts#applyZoneDECommit` plant case (~867-960) passes flower `cuttingPlan` and `bunch` `yieldUnit`. | Pass. |
-| Cut counts and distinct lot ids | `zone-fanout.ts#planHarvestFanout:269`; `crop-zones.ts#isZoneHarvestReady:896` (delegates flowers to `flowerStandHarvestReady`), `harvestZone:1229`, `zoneHarvestYieldPerAcre:1189`, `fieldRollupCropId:1540`; `crop-zone-commit.ts` harvest case (1006-1125) passes state-derived `flowerGrade`/`flowerQuality`; scheduler callers `scheduler/index.ts:1167,2661`. | Pass for structure; see FZ-01 for the dropped cooler gate. |
-| Units and no bushel fallback | `flower-contract.ts#FLOWER_SALE_UNIT:25`, `flowerBunchesToPounds:87`; `postharvest.ts#lotQuantityKg:229` (bunch → net-weight lb, no `bu` fallback for flowers); `value-added-processing.ts#rawLotQuantityKg:263`; `storage-logistics.ts#isRootWeightUnit:136`, `consumeInventoryQuantity:873`; `market-channels.ts:594-663` unit gate; `market-sale-paths.ts#settledLotPriceCents:476`. | Pass. No `bu` fallback or root-weight conversion of a flower lot was found in these paths. |
-| Repeat-cut lifecycle | `flower-contract.ts#flowerHarvestReady:130`, `createFlowerCuttingState:162`; `phenology.ts#flowerCutCycleForYear`; `crop-zones.ts#assertFlowerCutRolloverReplay:1137`, cut reset at 1451-1474; catalog windows in `cut_flowers.json` (4 cuts Jun–Sep) and `sunflower_flowers.json` (3 cuts Jul–Sep). | Pass structurally (same gates/units/ladder per zone, distinct `-cutN` ids). **Not runtime-probed.** |
-| Quality derivation | `phenology.ts#dailyQualityProduct:831`; `crop-quality.ts#harvestQualityOverlay` flower branch (920-959) → `flower-quality.ts#evaluateFlowerQuality:85` → `flowerHarvestGrade:56` / `advanceFlowerQuality:153`. | Pass with FZ-05 (heat term unwired at the caller). |
-| Lot and sale integrity | `postharvest.ts#processHarvestLot:500` (rejects re-graded lots, `ALREADY_GRADED`, `INVALID_UNIT`); `value-added-processing.ts#gradedLotSaleGate:481`; `flower-quality.ts#persistedFlowerSaleGrade:235`; `market-channels.ts` unit/grade/cooling gates (594-813). | Pass. |
-| Observation and durability | `zone-observability.ts#buildZoneAlerts:559` + flower line 637-657; `observe.ts#buildObservation:4013`; `observe-alerts.ts#domainObservationAlerts:3003`; `ledger.ts#postLedgerEntry:150`; `scoring.ts#scoreFarmRun:1291`; `state/nav.ts#detailedNavSync:84`; `state/invariants.ts#assertStateInvariants` (flower stand check 1141-1174). | Pass with FZ-03/FZ-04/FZ-06. |
-| Flower heat presence | `timing-curves.ts#FLOWERING_HEAT_RULES:585` includes `cut_flowers`/`sunflower_flowers` (657-674); `crop-zones.ts#floweringHeatGroup:1744` + `advanceZoneTick:725-755`; kills applied via `crop-kill-gates.ts`. | Branch present (prior "missing" item resolved); only the grade-term wiring gap FZ-05 remains. |
+**Zero-caller anchors in `src/` (declaration only):** `state/nav.ts#detailedNavSync` (test-only wrapper around `scoring.ts#computeDetailedNav`, FZ-13) and `crop-zones.ts#zoneStandPlanterParity` (no caller, FZ-04).
 
-## What was NOT verified / not claimed
+## Source files cited
 
-1. **Runtime success of any dispatcher path.** With the fixed-seed probe skipped, this report does not claim that a zoned flower work order actually books, binds, settles and sells on seed 1. Every "Executed"/"Effective" conclusion is structural (live caller + mutation code present), not observed.
-2. **Profitability.** No persona-specific NAV or cash result was computed. Committed artifacts (CHANGELOG; `scoring.md` counterfactual section) state only seed 3 is profitable in the published reference and that seed 1 is unprofitable overall; they are **committed-artifact** evidence and do not establish this persona's economics. Economic viability is reported as **Not verifiable**, separately from technical support.
-3. **Repeat-cut timing feasibility.** `cut_flowers` needs 650 GDD per cut × 4 cuts and `sunflower_flowers` 720 × 3 within one 365-day year (`catalog/data/crops/*.json`). Four 650-GDD cycles plus re-establishment days is close to or above a typical Iowa seasonal GDD budget; whether a fixed seed actually reaches cut 4 inside the horizon is a seeded-weather question that cannot be answered without a runtime probe. It is recorded as an open verification question, **not** as a formal finding or a proven impossibility.
-4. **Callers outside `src/farmbench`** (e.g. the `_astro` UI) were not audited except where a symbol count needed disambiguation; the persona surface is the public tool registry and engine.
-5. **The five "advertised capability" gates for flowers that are genuinely out of scope** under the prompt's scope guardrails (whole-farm rotation, fertility, pest control, value-added lines beyond a zone cut) were not audited.
+All present: `src/farmbench/engine/crop-quality.ts`, `crop-zones.ts`, `field-zones.ts`, `ledger.ts`, `market-sale-paths.ts`, `observe-alerts.ts`, `observe-views.ts`, `observe.ts`, `phenology.ts`, `postharvest.ts`, `scheduler/index.ts`, `scoring.ts`, `state/invariants.ts`, `state/nav.ts`, `storage-logistics.ts`, `value-added-processing.ts`, `zone-fanout.ts`, `zone-observability.ts`, `infrastructure-assets.ts`, `flower-contract.ts`, `flower-quality.ts`, `flower-enterprise.ts`, `crop-zone-commit.ts`, `crop-completion.ts`, `labor.ts`, `registry/dispatcher.ts`, `runner/tool-validation.ts`, `registry-types.ts`, `registry-work-order-zones.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry/advanced-systems.ts`, `registry/structures.ts`, `registry/storage.ts`, `registry/markets.ts`, `registry/market-channels.ts`, `registry/observability.ts`, `registry/field-work.ts`.
 
-## Reproducibility note
+## lat.md references
 
-Line numbers are from the current checkout at audit time and are leads, not stable anchors; symbol names are authoritative. A re-run should re-grep each symbol's live callers before re-reporting FZ-02/FZ-05, and must not re-open the resolved ZO-05/ZO-06/AUD-03 items listed in `README.md`.
+| Reference | Resolved |
+|---|---|
+| `lat.md/spatial-realism.md` | yes |
+| `lat.md/spatial-internals.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/flowers.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/validity.md` | yes |
+
+## Tool-surface checks
+
+| Check | Result | Evidence class |
+|---|---|---|
+| Zone tools in `TOOL_REGISTRY` and `providerVisibleTools` | `get_management_zones` (115), `define_management_zones` (115.5), `get_zone_detail` (1.6), `get_zone_alerts` (4.5), `get_field_status` (1.5), `build_structure` (46.7) | source-verified |
+| Availability predicates | no prerequisite domain on zone tools; phases `*` (except `build_structure` M/A/E) | source-verified |
+| Schema parity | zone args (`zoneId`/`zones`/`zoneIds`/`zoneAcres`) present on plan/harvest work-order schemas; `zone_id → zoneId` normalized | source-verified |
+| Handlers wired | `managementZonesTool`, `defineManagementZonesTool`, `getZoneDetail`, `getZoneAlerts`, `getFieldStatus` invoked from registry | source-verified |
+| Scheduler/Night wiring | `runScheduler` → `applyZoneDECommit` → `plantZone`/`harvestZone`; agronomy tick → `advanceAllZones` | source-verified |
+| Invariants after Night | `tick.ts` calls `assertStateInvariants`; zone flower ledger validated by `flowerCutLedgerError` | source-verified |
+| Runtime probe | not executed | — |
+
+## Summary
+
+- Anchors checked: 43
+- Missing anchors: 0
+- Zero-caller anchors in `src/`: 2
+- Unexported anchors: 0
+- `lat.md` references unresolved: 0
+- Runtime-probed claims: 0

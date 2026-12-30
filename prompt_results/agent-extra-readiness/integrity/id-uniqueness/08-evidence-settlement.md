@@ -1,35 +1,31 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-## Is there committed pivot evidence?
+## What the loop needs
 
-No fixed-seed sell/re-buy pivot probe exists. What the repository has is adjacent:
+A fixed-seed 365-day year with a sell/re-buy pivot should show no collisions, or record any recycled id at settlement. If a full year cannot be run in the audit environment, use committed seed-1 reference artifacts plus short probes and say so.
 
-- `src/farmbench/runner/scripted.ts#runScriptedFarmYears` drives the public tools for the committed `docs/reference/scripted-year-baseline.json`, but it dry-and-delivers grain; it does not sell and re-buy livestock or machines.
-- `tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts` (IP-10, line 557) asserts by *source string* that financed re-buy uses `equipment_purchase_seq` and `equipment-loan-${machineId}-${sequence}` and that a collision returns `DUPLICATE_FINANCING` rather than a harness fault.
-- `tests/unit/tools/machinery-labour-configuration.test.ts` line 275 asserts a starting-fleet re-buy is refused as `DUPLICATE_EQUIPMENT` before cash moves; lines 290–335 sell and re-buy a combine/planter and expect a fresh issued id.
-- No test snapshots id sets per validated tick, and no test asserts that a retired id never reappears.
+## Committed seed-1 year artifacts (read, not rerun)
 
-These are committed-artifact evidence that the machinery family was thought about; they are not a pivot probe.
+- `docs/reference/scripted-year-baseline.json`: `driver: scripted_farm_year`, `ruleset: standard`, `days: 365`, seeds 1/2/3. Seed 1: `outcome: completed`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `finalHash: 362bcd64…5fec`. The artifact records score and hash only; it carries no id sets and the scripted driver does not perform a sell/re-buy pivot.
+- `realism/bench/bench.json` is the tick-benchmark payload, not an id-set artifact.
+- No committed artifact records "recycled ids at settlement", and none can answer the pivot question directly.
 
-## What settlement records
+## Short fixed-seed pivot evidence (seed 1)
 
-`persistence` commits each phase's `FarmState`, its `state_hash`, the transcript slice and grid rows (`lat.md/persistence.md#Run store`). Manifests seal attempt content (`season/manifests.ts#attemptContentHash`) and archives root the artifact tree (`persistence/archive.ts#buildRunArchive`). Nothing records:
+- Baseline → sell layer (all) → re-buy layer → buy/sell/re-buy used machine → `assertStateInvariants` passed after every step; `stateUniquenessChecks` remained `unique: true` for all 20 rows.
+- `stateProbeAudit` uniqueness row remained `ok: true, '20 collections unique'`.
+- The only cross-collection overlap (`home_place_40` parcel/lease) is present at opening and is not introduced by the pivot.
+- The latent machine-id recycle was found only by a synthetic reference-cleanup check (see [04-re-buy-pivot.md](04-re-buy-pivot.md) and F1), not by the normal sell/re-buy path.
 
-- an id retirement log or per-family high-water beyond the five persisted marks;
-- an id-set snapshot history an operator could diff across a pivot;
-- a settlement field naming a recycled id.
+## Limitation recorded
 
-So even a full 365-day run that re-minted an id would leave no direct artifact of the reuse unless the reuse caused a later invariant failure or an obviously wrong readout. The `replay` diff (`runner/replay-cursor.ts#diffFrames`) compares added/removed posting, event and notice ids between frames, which would show a notice id disappearing and reappearing, but nothing asserts that.
+A full 365-day live dispatcher run was **not** executed: the environment costs ~10 s+ per simulated day (~1.5 h+ for 365 days). This report therefore uses a fixed-seed (`seed 1`) short pivot probe, source verification, and the committed seed-1 reference artifact. The conclusion "no recycled ids in the twelve collections over a year" is supported by source analysis (high-water / reference scanners) plus short probes, not by a full-year live trace; the notice/`effects.emit` and machine-reference-recycle defects are independent of horizon length and were reproduced directly.
 
-## What happens at settlement if a recycled id bites
+## What is broken / missing for an AI agent
 
-- If the duplicate coexists in one state, the tool call is rejected (`VALIDATION_ERROR`/`INVARIANT_VIOLATION`) or, from a Night system, the attempt fails as `harness_error` (stage 7).
-- If the old referent settled first, settlement succeeds and the run continues with an aliased id: an old notice, ledger memo, term-loan id or funds key now names a different entity. No settlement record flags it.
+- The year-scale evidence pipeline publishes hashes and NAV, not per-collection id sets or an id-collision ledger, so an operator cannot prove from settled artifacts that no id was recycled during a scored year.
+- `stateProbeAudit`/`stateUniquenessChecks` are available on the Integrity desk read paths but are not stamped into settlement evidence.
 
-## Reproducing this statically vs dynamically
+## Evidence class
 
-Per the runner brief, this audit is static. The equivalent of the prompt's `--seed 1` dispatcher probe is the chain of file/symbol facts in stages 3–4, e.g.: `markets.ts#place_limit_order` mints from `scheduled.length`, `market-system.ts#settleLimitOrdersNight` removes rows, and `invariants.ts#assertUniqueIds` rejects a collision. A future probe would only need to place three limit orders, let two settle, and place a fourth; or sell and re-buy the highest field after harvesting once, and compare `harvestSummaries[].fieldId`.
-
-## Evidence verdict
-
-The uniqueness claims that are true are backed by code and by the high-water invariants. The claims that are false or unproven share one cause: no family keeps a retirement record, so neither the invariant nor the settled evidence can tell a new entity from a recycled id.
+`committed-reference` + `runtime-probed` (seed 1 short) + `source-verified`.

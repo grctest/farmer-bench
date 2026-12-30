@@ -1,100 +1,149 @@
-# Verification — regenerative no-till / cover-crop farmer
+# Verification
 
-Audit parameters for every matrix in this report: seed `1` (fixed, **no run executed**); ruleset
-`realism_v1` (1 m grid, zones + grid; F-001 has 2 opening zones); opening `buildStartingState`
-(F-001, 40 leased ac, $100,000 cash, $50,000 operating line, 60-head layer herd out of scope,
-10-machine fleet); horizon 365 days / 1,460 ticks. No fixed-seed public-dispatcher probe was run —
-**runtime behavior was not re-probed**.
+Static re-verification on 2026-12-28 against the current `src/`, `lat.md/`, `README.md` and `CHANGELOG.md` tree. No runtime probe was run.
 
-## Method
+## Audit header
 
-1. Read the persona-critical design docs directly (list below) and cross-scanned **all** non-test
-   `lat.md/*.md` for persona terms; root `README.md` and `CHANGELOG.md` were read in full.
-2. Treated prior stage docs in this folder as **historical leads only** — no prior finding was
-   carried forward without re-deriving it from current source.
-3. Re-derived reality from current code starting at handler → engine mutation → scheduler/Night →
-   observation → ledger/NAV → invariants; searched for live callers of every named helper; checked
-   caller economics, idempotency, schema aliases, field attribution, phase/horizon boundaries and
-   tick/year persistence.
-4. Produced source-derived arithmetic only where it proves an impossibility (e.g. the published
-   fall-to-spring cover window exceeding a day-1-start horizon). No runtime success is claimed.
+| Field | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` (standard difficulty, full observability, `cellM: 1` zones + grid) |
+| Opening scenario | Canonical `buildStartingState`: `F-001` (40 ac, 2 strip zones), flock `H-001`, cash `10,000,000 c` |
+| Horizon | 365-day crop year (1,460 ticks) |
+| Evidence classes | `source-verified`, `committed-artifact`, `runtime-probed`, `historical` |
+| Runtime probes | none (operator authorization absent) |
 
-Constraints honored: no `bun test`/test harness/CI; no subagents; no live model provider; no source,
-test, catalog, config or `lat.md/` modification.
+## Source symbol anchors
 
-## Sources read
+`callers` is the number of distinct `src/` files matching the identifier (`rg -o -w`).
 
-**Design docs read in full:** `README.md`, `CHANGELOG.md`, and `lat.md/{tool-catalog, tool-plumbing,
-tools, crops, crop-operations, nutrient-herd-detail, land-water, environmental-systems,
-enterprise-economics, scheduler, simulation, state-seams, marketing-channels, finance, scoring}.md`.
-`lat.md/web-client.md`, `operator-dashboard.md`, the livestock/bees/flowers docs and test-index docs
-were consulted by targeted search only; they are out of scope for this crop-only persona.
+| Anchor | Present | Declared / exported | `src/` files |
+|---|---|---|---|
+| `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES` | yes | yes | 5 |
+| `src/farmbench/engine/tillage-policy.ts#tillagePolicyFor` | yes | yes | 10 |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | 11 |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | 3 |
+| `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` | yes | yes | 5 |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | 19 |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | 4 |
+| `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | 8 |
+| `src/farmbench/engine/field-history.ts#rotationPenaltyForFieldZone` | yes | yes | 4 |
+| `src/farmbench/engine/field-history.ts#rotationAcceptance` | yes | yes | 13 |
+| `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` | yes | yes | 6 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | 12 |
+| `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES` | yes | yes | 12 |
+| `src/farmbench/engine/intercropping.ts#plantIntercrop` | yes | yes | 3 |
+| `src/farmbench/engine/intercropping.ts#terminateIntercrop` | yes | yes | 5 |
+| `src/farmbench/engine/intercropping.ts#intercropFactor` | yes | yes | 5 |
+| `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` | yes | yes | 3 |
+| `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` | yes | yes | 13 |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | 5 |
+| `src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor` | yes | yes | 7 |
+| `src/farmbench/engine/soil-amendments.ts#amendmentWaterFactor` | yes | yes | 7 |
+| `src/farmbench/engine/soil-amendments.ts#amendmentNitrogenCredit` | yes | yes | 5 |
+| `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries` | yes | yes | 3 |
+| `src/farmbench/engine/crop-plan.ts#recordCropPlan` | yes | yes | 3 |
+| `src/farmbench/engine/crop-plan.ts#cropPlanBudget` | yes | yes | 6 |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | 6 |
+| `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` | yes | yes | 33 |
+| `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | yes | yes | 5 |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | 7 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 32 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | yes | yes | 3 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | 43 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | 5 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | 40 |
+| `src/farmbench/engine/soil.ts#coverFractionForField` | yes | yes | 7 |
+| `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` | yes | yes | 6 |
+| `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | yes | yes | 3 |
 
-**Source files read in full or in the cited sections:**
-`engine/{crop-plan, tillage-policy, crop-nutrients, intercropping, soil-amendments}.ts` (full);
-`engine/{soil, crop-operations, agronomy, crop-zones, crop-zone-commit, crop-quality, field-history,
-crop-completion-harvest}.ts` (cited sections);
-`tools/registry/{intercropping, soil-amendments, field-work, inputs, observability, field-work-resistance}.ts`
-and `tools/{registry-work-orders, registry-work-order-harvest, input-schema-fallbacks}.ts` (cited sections);
-`engine/state/invariants.ts` and `invariants-extra.ts` (cited sections).
+## Zero-caller / dead-symbol audit
 
-## Evidence-class ledger
+| Symbol | `src/` files | Note |
+|---|---|---|
+| `tillagePolicyFor` | 10 | live in crop-operations, agronomy, scheduler, coop |
+| `fieldWorkToolEntries` | 3 | wired into registry |
+| `intercroppingToolEntries` | 3 | wired into registry |
+| `soilAmendmentToolEntries` | 3 | wired into registry |
+| `terminateIntercrop` | 5 | live via tool + terminate_cover completion |
+| `withPostingFieldId` | 1 (definition) + 2 call sites in `crop-completion-harvest.ts` | confirms F22-01 |
+| `latestCropPlan` | 1 call site (`field-work.ts:2072`) | confirms F22-05 |
+| `COVER_MIX_NITROGEN_CREDIT_LB_AC` | read from catalog `cover_mix.json` (38 lb/ac) | confirms whole-field cover path |
 
-| Class | Used in this audit? | Notes |
-| --- | --- | --- |
-| **source-verified** | Yes — all 19 findings and every stage matrix | Derived from current files/symbols and source arithmetic; exact lines cited. |
-| **historical** | Yes — leads only | Prior stage docs preserved finding IDs; none establishes current status. |
-| **committed-artifact** | Referenced, not used as proof | `docs/reference/*` and prior reports are dated evidence; they cannot prove today's source behaves identically, and no new artifact was generated. |
-| **runtime-probed** | No | Operator prohibited tests and declined the fixed-seed dispatcher probe. No claim of runtime success, cash-once, or persona profitability. |
+No prompt-anchored symbol had zero live callers beyond its declaration. The only dead branch found is the `amend` guard in `recordCropPlan` (F22-02) and the doc-only `till`-terminates-cover claim (F22-06).
 
-## Section-4 symbol checklist (current source)
+## Cited source files
 
-| Symbol | Current state | Evidence |
-| --- | --- | --- |
-| `tillage-policy.ts#TILLAGE_POLICIES`, `#tillagePolicyFor` | Live; 5 systems, conventional default | source-verified |
-| `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason`, `#assertTillageSystem` | Live; no_till/strip_till refuse till/plow | source-verified |
-| `crop-operations.ts#applyFieldOperationCompletion` | Live; residue retention/compaction lines 1889/1955, `terminate_cover` at 1621 | source-verified |
-| `field-work.ts#fieldWorkToolEntries` | Live; persona tools at orders 11, 15, 15.1, 16, 17.5, 18, 24.5/24.7/24.8 | source-verified |
-| `soil.ts#coverCropNitrogenCredit` | Live; called from `crop-operations.ts#applyCoverTermination` line 1490 | source-verified |
-| `soil.ts#applyNutrients` | Live; many callers incl. intercropping 378/460, crop-operations 576/1395 | source-verified |
-| `crop-nutrients.ts#applyCropNutrientUptake` | Live whole-field (agronomy 1433); **not** reached from zone tick | source-verified — F22-02 |
-| `crop-nutrients.ts#settleCropNutrientsAtHarvest` | Live; capped by available pool | source-verified |
-| `crop-nutrients.ts#amendmentNitrogenCreditPerTick` | Live; amortised, applied to `field.soil` only | source-verified — F22-04 |
-| `field-history.ts#rotationAcceptance`, `#rotationPenaltyForFieldZone` | Live; callers in planting, crop-zones, field-history | source-verified |
-| `crop-quality.ts#refinedRotationQualityFactor`, `#harvestGradeForCrop` | Live; rotation at agronomy 2038/grid-tick 982, grade at crop-completion-harvest 1456 | source-verified |
-| `crop-completion.ts#applyCropWorkOrderCompletion` | Live; scheduler 2689, coop-system 1012, contractor 985 | source-verified |
-| `intercropping.ts#INTERCROP_PROFILES`, `#plantIntercrop`, `#terminateIntercrop`, `#intercropFactor` | Live; flat companion N at terminateIntercrop 454 | source-verified — F22-B/F22-05 |
-| `tools/registry/intercropping.ts#intercroppingToolEntries` | Live; orders 151–154; alerts as count at 188 | source-verified — F22-11/F22-12 |
-| `soil-amendments.ts#AMENDMENT_PROFILES`, `#applySoilAmendment`, `#amendmentUptakeFactor`, `#amendmentWaterFactor`, `#amendmentNitrogenCredit` | Live; whole-field consumers only | source-verified — F22-04/F22-13 |
-| `soil-amendments.ts#recordPrepaidAmendment` | Now has live producer at `crop-completion.ts` 1264; cap bypassed | source-verified — F22-14 |
-| `crop-plan.ts#recordCropPlan`, `#cropPlanBudget`, `#cropPlanLedgerVariance`, `#postingFieldId`, `#withPostingFieldId` | Live; structured fieldId read fixed; only 2 emitters | source-verified — F22-01/F22-06 |
-| `registry-work-orders.ts#createOperationWorkOrder` | No-till refusal at line 967 with reason | source-verified |
-| `registry-work-order-planting.ts#createPlantingWorkOrder` | Live; rotation verdict at 1514 | source-verified |
-| `scheduler/index.ts#runScheduler` | Live; completion/capacity gates | source-verified |
-| `state/invariants.ts#assertStateInvariants`, `invariants-extra.ts#assertExpansionState` peers | Live; crop-plan ids at 471–483, tillage at 2226 | source-verified |
-| `observe.ts#buildObservation` | Live; cover window display block at 1103 | source-verified — F22-10 |
-| `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | Live; over-advertises `order_input` product aliases | source-verified — F22-07 |
-| `runner/dispatcher.ts#invokeTool` | Live; guards and post-handler invariants; not re-probed | source-verified (static) |
-| `soil.ts#coverFractionForField`, `#nitrateLeachingKgHa`, `crop-quality.ts#harvestGradeForCrop` | New/live; callers confirmed | source-verified |
+- `src/farmbench/engine/agronomy.ts` — present
+- `src/farmbench/engine/crop-completion.ts` — present
+- `src/farmbench/engine/crop-nutrients.ts` — present
+- `src/farmbench/engine/crop-operations.ts` — present
+- `src/farmbench/engine/crop-plan.ts` — present
+- `src/farmbench/engine/crop-quality.ts` — present
+- `src/farmbench/engine/field-history.ts` — present
+- `src/farmbench/engine/intercropping.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/soil-amendments.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/tillage-policy.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry-work-order-planting.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/intercropping.ts` — present
+- `src/farmbench/tools/registry/soil-amendments.ts` — present
+- Additional files traced: `src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/tools/registry/inputs.ts`, `src/farmbench/engine/scenario.ts`, `src/farmbench/engine/crop-zone-commit.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-quality.ts`.
 
-## Resolved-since-prior-audit verification
+## Schema-parity checks (source-verified)
 
-| Prior item | Current verification | Disposition |
-| --- | --- | --- |
-| F22-01 memo-substring attribution | `cropPlanLedgerVariance` line 263 reads `postingFieldId(posting) === plan.fieldId` | Resolved; attribution gap remains (F22-01) |
-| F22-03 no zoned cover N credit | `crop-operations.ts#zonedCoverTerminationNitrogenKgHa` and `crop-zones.ts#terminateZoneCover` | Partially resolved; service credit remains (F22-03) |
-| F22-08 repeated whole-field N posting | `hasHistoryRecordForCropYear`, `withFieldHistoryOncePerCropYear`, `serviceCreditPostedYearIndex` | Resolved |
-| F22-14 prepaid seed-treatment has no producer | `crop-completion.ts` line 1264 calls `recordPrepaidAmendment` | Partially resolved; cap bypass remains (F22-14) |
-| New symbols are dead helpers | All three have live callers | Resolved |
+| Tool | Exported schema source | Required/relevant args covered | Verdict |
+|---|---|---|---|
+| `set_tillage_system` | generated `fallbackInputSchema` + extras | `fieldId`/`field_id`, `tillageSystem`/`system` | pass |
+| `record_crop_plan` | generated from `input-schema-fallbacks.json` | field, crop, six budget numbers, notes; **no `amend`** | gap (F22-02) |
+| `get_field_budget` | generated read schema | `fieldId`/`field_id` | pass |
+| `plant_field` | declared `schemaWithExtraArgs` + zone scope | crop, seed, machine/operator, zone scope | pass |
+| `plant_intercrop` | generated schema | field, companion id | pass (note F22-07 catalog gap) |
+| `apply_soil_amendment` | generated schema | field, amendment id; unmodelled keys echoed | pass |
+| `get_amendment_status` | generated read schema (description names "field") | `fieldId`/`field_id` retained | pass |
+| `terminate_intercrop` | generated schema | field id | pass |
+| `get_intercrop_status` | generated read schema | no args read by handler | pass |
+| `scout_field` / `spray_field` / `fertilise_field` / `irrigate_field` | declared/generated schemas | full arg surfaces | pass |
+| `harvest_field` | declared schema | combine settings, header, frost override, acres | pass |
+| `sell_spot` | declared schema | lot/crop/quantity; price keys ignored | pass |
 
-## Limits
+## lat.md references
 
-- No dispatcher invocation, test, or model provider was run; dispatcher admission, idempotency and
-  cash-once are argued from static validation/guard code only.
-- Source arithmetic can establish an impossibility (fall-to-spring window beyond the horizon) but
-  cannot prove a seeded path succeeds or that seed 1 is profitable.
-- The opening's layer herd makes `graze_cover_crop` visible but it is out of scope and
-  `UNSUPPORTED_SPECIES`; no livestock/bees/processing/greenhouse path was audited except where it
-  supplies an amendment or sale path (none required here).
-- Committed artifacts and prior profitability figures are dated evidence and were not treated as
-  proof of current persona economics.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/scoring.md` | yes |
+
+## Checks not run (by instruction)
+
+- No `bun test`, no full `bun run check`, no live model provider, and no fixed-seed public-dispatcher probe (no operator authorization).
+- Committed artifacts (golden/reference outputs) were not treated as proof of today's source behaviour; runtime behaviour remains **not re-probed**.
+
+## Summary
+
+- Anchors checked: 37
+- Missing anchors: 0
+- Zero-caller prompt anchors: 0
+- lat.md references unresolved: 0
+- Open findings: 3 Medium (F22-01, F22-B, F22-04) + 4 Low (F22-02, F22-05, F22-06, F22-07)

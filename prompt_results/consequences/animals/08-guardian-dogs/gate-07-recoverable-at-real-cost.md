@@ -1,65 +1,46 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: Partially functional.**
+**Verdict: Partially met** (source-verified; no runtime probe).
 
-Most care, yard, protection, disposal and replacement actions are reachable and priced. The two
-advertised seam recoveries - reassigning a guardian and settling a bite liability - are not.
+Every required recovery has a paid public action with a bounded gain: feed, water, vet, walk, yard repair, yard watering, reassignment, predator control, carcass disposal and replacement. Three defects break the "charged once and does not erase history" contract: same-phase repeat disposal/husbandry charges without a second effect (M1), interleaved species chores bypass the one-claim guard (M2), and there is no unassign/reassign path (M4).
 
-## Trace tuple
+## Complete trace tuple
 
-- **Tool/schema**: `perform_species_chore`, `manage_predation`, `manage_livestock`,
-  `husbandry_task`, `issue_vet_script`, `buy_livestock`.
-- **Availability**: `M/A/E`; livestock domain active.
-- **Handler**: `registry/species-husbandry.ts`, `registry/predation.ts`,
-  `registry-livestock.ts`, `registry/animal-care.ts`, `registry-livestock-sales.ts`.
-- **Engine**: `species-husbandry.ts#performSpeciesChore`, `#guardianWalkReduction`;
-  `predation.ts#installPredatorControl`, `#checkBarnHygiene`, `#chooseDisposalMethod`;
-  `care.ts#recordCareTask`, `#recordDisposalCareTask`;
-  `livestock/call-vet.ts#callVetLivestock`; `livestock-value.ts#removeHeadAndValue`.
-- **Scheduler/Night caller**: recovery writes happen in the agent phase; Night consumes the
-  persisted stamps (`labor-system.ts#runNightDomainPasses`).
-- **Persisted state**: stamps/reserves/siting/controls/carcass disposition/head/value.
-- **Observation/alert**: gate 6.
-- **Recovery action**: table below.
-- **Buyer/disposal gate**: gate 8.
-- **Ledger/NAV**: each row posts cash and changes herd/NAV state once (except the noted repeats).
-- **Evidence class**: source-verified.
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | `perform_species_chore` (`walk_guardian_dogs` 800, `water_yard` 400, `repair_yard` 12,000); `manage_livestock` (`feed`, `water`, `treat`); `manage_predation` (`install` controls 8,000-35,000; `hygiene` 1,200 + bedding/clean; `dispose` 400/600/1,800); `buy_livestock` restock (40,000 + starter feed); `husbandry_task` (`feed|water|bedding|clean|vet|dispose`); `euthanize_livestock`. |
+| Registration / availability predicate | `M/A/E`; `manage_livestock`/`husbandry_task`/disposal require `state.livestock.length > 0`; `manage_predation` needs a registered herd; assignment requires a live, healthy, freshly walked, well-sited dog. |
+| Handler | `performSpeciesChore`, `recordCareTask`, `checkBarnHygiene`, `chooseDisposalMethod`, `installPredatorControl`, `buyLivestock`, `assignGuardian`. |
+| Engine mutation | Health, care stamps (feed/water/vet/bedding/dispose), `yardSiting`, `feedReserveKg`/`waterReserveL`, walk stamp, `predation.controls`, `predation.beddingConditionPct`/`pestCount`, `head`/`valueCents`, `care.recentTasks`. |
+| Scheduler / Night caller | `advancePredationNight` applies nightly decay so recovery is required again; `advanceSpeciesChoresNight` decays litter and emits missed-chore notices; `advanceHerdForTick` applies care health effects. |
+| Persisted state | Recovered fields are the same gate-5 fields; recovery never resets `epidemiology` history, health history, or `predation.events`. |
+| Observation / alert | `speciesChoreAlerts` names due/missed chores with cost and health delta; `predationAlerts` names carcass deadline; `predationRiskView.recovery` lists `dispose-carcasses`, `install-protection`, `assign-guardian`, `clean-barn`, `treat-injuries`, `restock` (`freeRestock:false`). |
+| Recovery action | All step tools are registered and callable; `predationRecoveryPath` publishes them from persisted state. |
+| Buyer / disposal gate | `chooseDisposalMethod` pays the per-method fee and records a `dispose` task; `husbandry_task action=dispose` is a second disposal outlet; `livestockSaleGate` blocks live sale. |
+| Ledger / NAV settlement | Each recovery posts a balanced ledger pair; NAV reflects restored health/head through `livestockNavValueCents`. |
+| Exact source symbol | `SPECIES_CHORES` (`species-husbandry.ts:182`), `performSpeciesChore` (`:281`), `guardianWalkReduction` (`:605`), `predationRecoveryPath` (`predation.ts:563`), `chooseDisposalMethod` (`:750`), `checkBarnHygiene` (`:797`), `recordCareTask` (`care.ts:515`), `careTaskClaimedThisTick` (`care.ts:478`). |
+| Evidence class | source-verified |
 
-## Recovery menu
+## Recovery cost / bounded gain
 
-| Action | Public call | Cost (source) | Bounded gain | Residual damage |
-|---|---|---|---|---|
-| Walk | `perform_species_chore choreId=walk_guardian_dogs` | 800 c | Walk freshness restart; +1 health (capped 100) | Health/yard/assignment unchanged; later phases can pay again |
-| Yard water | `perform_species_chore choreId=water_yard` | 400 c | +40 L, `yardSiting.water=true`, water care stamp | Secured/sheltered unchanged |
-| Yard repair | `perform_species_chore choreId=repair_yard` | 12,000 c | Secured+sheltered true | Needs `housing==='confined'` or `housingId`; does not restore walk |
-| Feed | `manage_livestock action=feed` with a real feed lot | Inventory value | Reserve + care stamp | Requires owned feed |
-| Water | `manage_livestock action=water` | No cash; ≤1 day need | Reserve + care stamp | Requires a working water source |
-| Vet (disease) | `manage_livestock action=call_vet` after `issue_vet_script` | Vet-visit script fee + 8,000 c × reputation multiplier | Closes disease/quarantine, +10 health | **Does not stamp `care.lastVet*`**, so the care "vet overdue" reason persists |
-| Vet care task | `husbandry_task task=vet` | 15,000 c (`CARE_TASK_SPECS.vet`) | +5 health and a vet care stamp | No disease clearance |
-| Hygiene | `manage_predation action=hygiene` | 1,200 c | Bedding 95, pests re-rolled, care stamps | Repeats in the same phase charge again before the care guard |
-| Predator controls | `manage_predation action=install` | 8,000-35,000 c | Efficacy 0.25-0.7, decays to 0.3 floor over 730 d | Cap 8 controls; trapping needs `permit:true` |
-| Carcass disposal | `manage_predation action=dispose method=...` | 400/600/1,800 c | Clears one carcass, sets method (attractance/disease factors) | Repeats charge again; no carcass required |
-| Guardian assignment | `manage_predation action=assign_guardian` | 0 c | One-time link | **No unassign/reassign exists** (`GD-NO-UNASSIGN`) |
-| Bite liability | none | - | - | **Unreachable** (`GD-BITE-UNREACHABLE`) |
-| Replacement | `buy_livestock species=guardian_dog` | 40,000 c + 45 c starter feed | New head | Restock into a retained herd keeps the old walk stamps |
+| Action | Cost (source) | Bounded gain | Residual damage / limits |
+|---|---|---|---|
+| `walk_guardian_dogs` | 800 ¢ | Refreshes `guardianWalk*`; +1 health (cap 100); 30-day linear freshness, 0.55 ceiling | Does nothing unless the dog herd has `predation` registered (H2); repeated claims stack health up to 100 |
+| `water_yard` | 400 ¢ | `waterReserveL += 40`, `yardSiting.water=true`, fresh water-can stamp (2 days) | Required for any deterrence even after purchase, because purchase sets `siting.water` but no water-care stamp (H2) |
+| `repair_yard` | 12,000 ¢ | `secured=true`, `sheltered=true`, preserves water | Refused for a `range`-purchased dog with no `housingId` (`PRECONDITION_FAILED`; must `move_herd` first — L4) |
+| `manage_livestock feed` | care cost + kg of `cattle-grain` | Refreshes `lastFed`; restores health | Needs a ration lot; `careStatus` treats >1 day as a health penalty |
+| `manage_livestock water` | care cost | Refreshes `lastWaterCheck`; `waterReserveL` | Needs a working `water_system` |
+| `manage_livestock treat` | treatment cost | Health/condition for injury | Withdrawal window blocks later sales |
+| `manage_predation install` | 8,000-35,000 ¢ | Multiplicative efficacy 0.25-0.7, decaying to 0.3 over 730 days | Capped at 8 controls; `guardian_dog` is not installable |
+| `manage_predation hygiene` | 1,200 + bedding + clean | Bedding → 95, pests → 0-5 | 14-day overdue alert after; decays 1.5/night |
+| `manage_predation dispose` | 400 (compost) / 600 (bury) / 1,800 (render) | Clears one carcass per `dispose` record | Repeat same phase pays again without clearing a second carcass (M1) |
+| `buy_livestock` restock | 40,000 + starter feed | Replaces head on the same dog herd id | Does not restore the walk stamp (must re-walk) and does not reset health |
+| `euthanize_livestock` | vet script + vet fee + disposal | Removes a dog at real cost | No cash mint |
 
-## Required proofs
+## Idempotence / retry findings
 
-- Reachable paid action with bounded gain and residual damage: **met** for care/water/repair/
-  hygiene/controls/disposal/replacement.
-- Yard repair must run through the paid chore path and restore deterrence only for a fit, freshly
-  walked dog: **met** - `repair_yard` writes `yardSiting` only; `guardianWalkReduction` still
-  applies freshness, head, health and water gates.
-- Reassignment: **not met** - `guardianHerdIds` has one writer (`assignGuardian`, append) and no
-  removal anywhere in `src/farmbench`.
-- Retries cannot double-charge or double-heal: **partially met** - `performSpeciesChore` guards
-  before paying; `chooseDisposalMethod` and `checkBarnHygiene` pay before `recordCareTask`, whose
-  same-tick guard then no-ops, so a same-phase retry charges cash twice for one effect
-  (`GD-DOUBLE-CHARGE-DISPOSAL`).
-
-## Evidence
-
-Source-verified: `species-husbandry.ts#SPECIES_CHORES` lines 176-240 and `performSpeciesChore`
-lines 275-595; `predation.ts` lines 695-817; `care.ts` lines 511-592, 745-752;
-`livestock/call-vet.ts`; `registry/animal-care.ts` husbandry task table;
-`registry-livestock-sales.ts#buyLivestock`.
+- **M1** — `chooseDisposalMethod` pays (`pay`) before `recordDisposalCareTask`; `recordCareTask` is a no-op if a `dispose` task already exists in the same phase. A second same-phase `dispose` with two carcasses pays again and clears nothing. The same pattern exists in `husbandry_task` (pay before `recordCareTask` at `animal-care.ts:599-609`).
+- **M2** — the species chore guard only checks `detail.lastChoreId === choreId`; interleaving two chore ids in one phase lets both run repeatedly (health +1 and 800 ¢ per walk; 400 ¢ per water).
+- **M4** — no `unassign_guardian`; a dog assigned to one herd cannot be moved to another; `GUARDIAN_ALREADY_ASSIGNED` is permanent.
+- **H2** — assignment cannot complete until the dog has a fresh water-care stamp; `assign_guardian` returns `GUARDIAN_WALK_STALE` for the missing water condition, so the agent retries the 800 ¢ walk instead of watering.
+- **L4** — `repair_yard` requires `housing === 'confined' || housingId !== undefined`; a dog bought with `housing: 'range'` needs `move_herd` into a housing before repair can run.

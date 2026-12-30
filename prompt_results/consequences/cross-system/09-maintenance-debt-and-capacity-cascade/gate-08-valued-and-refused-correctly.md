@@ -1,47 +1,33 @@
-# Gate 08 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Gate goal:** repair/resale/auction/collateral consume the same condition and history; a caller price or condition cannot mint value.
+## Required proof
+
+Repair/resale/auction/collateral consume the same condition and history; caller price or condition cannot mint value.
 
 ## Trace tuple
 
-| Field | Value |
-|---|---|
-| Public tool/action and schema | `repair_machine`, `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`, `record_collateral_pledge`, `release_lien`, `pay_off_lien`, `get_insolvency_status` |
-| Registration / availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; phase-only |
-| Handler | `src/farmbench/tools/registry/machinery.ts:1466-1604` (`sell_machine`); `src/farmbench/tools/registry/machinery-auction.ts:27-513`; `src/farmbench/tools/registry/finance-credit.ts:780-892` (`record_collateral_pledge`), `:895-995` (`release_lien`), `:1000-1130` (`pay_off_lien`) |
-| Engine mutation | Machine removed from fleet on sale (`#sellMachine`), listing status written, pledge/release markers appended to `programsState.applications` |
-| Scheduler / Night caller | Auction settlement and sale are interactive; forced liquidation is read by `src/farmbench/engine/scoring.ts#forcedLiquidationNav` (`:1242`) and `#terminalSettlementPayout` |
-| Persisted state | `machine.resaleValueCents`, `fullConditionValueCents`, `engineHours`, `acquisitionYearIndex/Day`, `machineAuctions[].status/realisedPriceCents/relistCostCents`, `programsState.applications` (`collateral_pledge:`/`lien_release:`/`lien_payoff:`), `funds[collateral_value:*]` |
-| Observation / alert | Sale result echoes `ignoredArgs`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents`, `lossCents` (`machinery.ts:1586-1602`); lien refusals name `release_lien`/`pay_off_lien` (`lender.ts:844-871`) |
-| Recovery action | `release_lien` after `pay_off_lien`; repair before sale |
-| Buyer / disposal gate | `sell_machine` refuses leased kit, pledged collateral without release, and a machine held by a live work order; `settle_machine_auction` repeats in-use and lien checks before posting; forced liquidation applies the published haircuts |
-| Ledger / NAV settlement | Sale books `cash` debit against `equipment` credit plus `other_income`/`equipment_disposal_loss` (`machinery.ts:1531-1582`); auction settlement nets 3% commission and 15,000c transport (`machinery.ts:2106-2125`); NAV reads `machine.resaleValueCents` (`scoring.ts:780-783`) and the forced basis applies `machinery: 0.75` (`scoring.ts:1054-1080`) |
-| Exact source symbol | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` (`:1905`), `#auctionRealisedGrossCents` (`:1954`), `#auctionSettlement` (`:2106`); `src/farmbench/engine/lender.ts#lienSaleGuard` (`:844`), `#resolveCollateralValueCents` (`:706`) |
-| Evidence class | source-verified |
+| Valuation / refusal | Public action | Formula / authority | Caller-supplied label? | Ledger / NAV effect | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|
+| Repair quote | `repair_machine` (or `dry_run: true`) | `dealerRepairQuoteCents(machine, gain, express)` = `repairQuoteCents(realisticResaleValueCents(machine, condition), gain, express)`; yard labour half + parts value; `machineRepairQuote` total | no caller price; `conditionGain` is bounded to 100 and the resulting `conditionGainApplied` is recomputed from state; no caller condition | quote backs the `repairs` debit; `repairValueGainCents` uses the same resale basis | `machinery.ts#repairQuoteCents`, `#dealerRepairQuoteCents`, `#machineRepairQuote`, `#repairValueGainCents`, `#repairNetNavCents` | source-verified |
+| Repair vs replace | compare `repairNetNavCents` (returned by `repair_machine` / preview) with `machineSaleQuoteCents` (returned by `get_machinery_status.saleQuoteCents` and `sell_machine`) | both from `realisticResaleValueCents`: condition once via `resaleValueAtCondition`, hours/age depreciation via `appraisalResaleCents`, single `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; leased machines worth 0 | no caller value accepted; `sell_machine` echoes price-like keys in `ignoredArgs` | sale posts `cash` debit, `equipment` credit capped at ledger balance, gain `other_income` / loss `equipment_disposal_loss` | `machinery.ts#machineSaleQuoteCents`, `#realisticResaleValueCents`, `#machineBookValueCents`; `registry/machinery.ts#sell_machine` | source-verified |
+| Auction | `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` | `auctionRealisedGrossCents` = `appraisalResaleCents(book*condition, engineHours, ageYears, 0.25)` × seeded `machinery.auction` noise (`AUCTION_MARKET_NOISE_PCT`); reserve via `auctionMeetsReserve`; settlement `auctionSettlement` (3% commission + transport) | no caller price; reserve is a listing floor, not settlement | proceeds ledger with gain/loss and auction clearing | `machinery.ts#auctionRealisedGrossCents`, `#auctionMeetsReserve`, `#auctionSettlement`; `registry/machinery-auction.ts` | source-verified |
+| Collateral / lien | `record_collateral_pledge`, `pay_off_lien`, `release_lien`, `sell_machine`, auctions | `lienSaleGuard(applications, collateralId)` (machine id or equipment id checked by `sell_machine`); `machinery` NAV partition is lien-agnostic (LC-16); `pledgedCollateralValueCents` advances headroom at 60% | caller cannot release by sale; `SALE_REQUIRES_LIEN_RELEASE` names `pay_off_lien` or `release_lien` | pledged asset still held in NAV; no minting by pledge | `lender.ts#lienSaleGuard`, `#pledgedCollateralValueCents`; `registry/machinery.ts#sell_machine` | source-verified |
+| Forced liquidation | `computeNav` / `forcedLiquidationNav` | `FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75`, applied to the recorded resale value | no | terminal only; holding run posts nothing | `scoring.ts#computeNav`, `#forcedLiquidationNav`, `#FORCED_LIQUIDATION_HAIRCUTS` | source-verified |
+| Upkeep debt valuation | `defer_upkeep`, `get_upkeep` | `assetDebtHaircutPct` = `min(0.3, points*0.001)`; **published only in `v6.upkeep`, not posted to resale or NAV** | **F2**: caller supplies `debtPoints`, `hours`, `materialsCostCents`; `complete_upkeep` charges from those values | advisory only; `complete_upkeep` posts labour+materials | `upkeep.ts#assetDebtHaircutPct`; `observe.ts#v6ObservationViews`; `registry/finance.ts#defer_upkeep`, `#complete_upkeep` | source-verified |
+| Caller attestation stripping | all permissive tools | `CALLER_ATTESTATION_ARG_KEYS` (grade/moisture/health/price aliases) echoed as `ignoredArgs`, not settled; closed schemas reject unknown keys | no attested value is authoritative | none | `runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `#callerAttestationIgnoredArgs` | source-verified |
 
-## Same-condition / same-history consumption
+## Anti-laundering checks
 
-| Outlet | Basis read | Caller price/condition |
-|---|---|---|
-| NAV holding | `machine.resaleValueCents` (written only by `#withRecomputedResale`) | not possible |
-| Direct sale | `#machineSaleQuoteCents` = `#realisticResaleValueCents` (condition once, hours/age, 25% haircut) then `#auctionSettlement` | `IGNORED_SELL_MACHINE_PRICE_KEYS` echoed in `ignoredArgs` (`machinery.ts:1468-1470`) |
-| Auction | `bookCents = #fullConditionValueCents`, then `conditionFactor * hoursFactor * ageFactor * noise`; reserve gates the gross | reserve is a listing term; hammer is seeded engine value; no caller price |
-| Collateral | `#resolveCollateralValueCents` = machine `resaleValueCents` | `collateralValueCents` echoed as ignored (`finance-credit.ts:800-807`) |
-| Forced liquidation | `FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75` on the same bucket | n/a |
-
-The repair quote is also state-derived: `#machineRepairQuote` reads machine condition and `#dealerRepairQuoteCents` uses `resaleValueAtCondition(machine, machine.condition)`; `conditionGain` is a paid requested amount, clamped by `100 - condition`, never a condition write.
-
-## Refusals verified
-
-- A pledged machine cannot be sold or auctioned until a lien release is recorded (`lienSaleGuard` at `machinery.ts:1489-1503` and `machinery-auction.ts:192-207`, `:456-471`).
-- Leased machines cannot be sold or auctioned (`machinery.ts:1478-1487`; `machinery-auction.ts:50-56`).
-- A machine bound to a live order is refused with `MACHINE_IN_USE` (`machinery.ts:1504-1519`).
-- A failed auction reserve posts the flat fee once and relisting never recharges it (`machinery-auction.ts:234-290`, `:489-505`).
-
-## Valuation gap
-
-Deferred-upkeep debt is not consumed by any valuation: `src/farmbench/engine/upkeep.ts#assetDebtHaircutPct` has no production caller (only public exports at `src/farmbench/public/engine.ts:303` and `src/farmbench/public/engine-finance.ts:253`), so a debt-laden machine carries the same NAV, sale quote and collateral value as a clean one of equal condition. `lat.md/machinery-labor.md:69` describes the 30% haircut as live. The separate, documented NAV-vs-sale-quote split (`lat.md/scoring.md:23`) is a known valuation difference, not re-derived here.
+- Repair to 100, sale, ownership transfer, work-order cancellation, caller-supplied condition/price and a second repair claim cannot mint value:
+  - `repair_machine` clamps gain to 100 and re-derives resale from the full-condition basis; `repairMachine` cannot set condition above 100; `conditionGainApplied` is engine-computed.
+  - `sell_machine` uses `machineSaleQuoteCents(machine, state.clock)` and ignores price arguments; `machineBookValueCents` caps the `equipment` credit at the live ledger balance; `sell_machine` refuses leased, bound, herd-referenced, lien-pledged, contaminated-sprayer machines.
+  - Work-order cancellation does not refund or heal the machine; `cancelWorkOrder` releases bindings only.
+  - `complete_upkeep` clears the debt (`status: done`) but posts the actual labour + materials ledger debit; it cannot erase the fact that a deferral happened from ledger history.
+- **Gap (F2):** `defer_upkeep` accepts caller-supplied `debtPoints`, `hours` and `materialsCostCents`; a caller can create a dormant ledger with arbitrary points (driving breakdown odds and the annual cap) or zero-cost "complete upkeep". This is a caller-side debt authority, not a price-mint, but the debt number and its clearing cost are not state-derived.
+- **Gap:** `assetDebtHaircutPct` is advisory-only — deferred upkeep debt does not lower machinery resale or NAV despite the published helper's promise.
 
 ## Verdict
 
-**PASS with one gap.** Every live outlet consumes persisted condition/history and discards caller price labels, and liens refuse disposal. Deferred-upkeep debt is the one history element no outlet consumes.
+**Functional on valuation/refusal; Partially functional on debt.** Repair, sale, auction, collateral and forced liquidation all consume the same written-down resale basis and ignore caller price/condition. The deferred-upkeep ledger is caller-defined and its valuation haircut is advisory.
+
+- Evidence class: source-verified (no runtime probe).

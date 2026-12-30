@@ -1,37 +1,50 @@
-# Stage 3: Floor
+# Stage 3 — Maintenance floor and margin call
 
-Verdict: **Pass (fully functional)** · Evidence class: **source-verified**
+Scope: `futuresMaintenanceFloorCents` applies the standing-aware floor and
+triggers a call only when equity is below it.
 
-The floor computation itself is correct and standing-aware. The two defects in the *call lifecycle* that consume this floor (deadline crossing the year boundary, and a call surviving a recovery) are tracked as F1 and F3 in [findings-and-fixes.md](findings-and-fixes.md) and detailed under Stage 4.
+## Result — Partially functional (`source-verified`)
 
-## Complete seam trace
+## End-to-end trace
 
-| Item | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Public tool | Floor published by `get_futures_positions` and the observation position book; no caller can supply a floor | `quotes.ts:705-707`; `observe-views.ts:1394-1398` | source-verified |
-| Handler | `futuresMaintenanceFloorCents(state, position, mark)` = `round(notional × _MAINTENANCE_MARGIN_RATE × standingFactor)` | `market-system.ts#futuresMaintenanceFloorCents:1231-1240` | source-verified |
-| Mutation | Pure read; no state or ledger change | same | source-verified |
-| Night caller | `enforceFuturesMaintenance` computes `floor` from the just-marked position and calls only when `equity < floor` | `market-system.ts#enforceFuturesMaintenance:1349-1363` | source-verified |
-| Observation | `maintenanceFloorCents`, `marginCallAmountCents = max(0, floor − equity)`, `marginCallRisk = equity < floor` | `observe-views.ts:1394-1413` | source-verified |
-| Ledger effect | None from the floor itself; a breached floor leads to a deposit (Stage 4) or a balanced liquidation (Stage 5) | `market-system.ts:1401-1408` | source-verified |
-| Constants | `_MAINTENANCE_MARGIN_RATE = FUTURES_MAINTENANCE_MARGIN_RATE = 0.06`; neutral standing 50 yields factor 1 | `markets.ts:136`, `:156`; `market-system.ts:1237-1239` | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool | no direct command; the call appears as a `MARGIN_CALL` notice and in `get_futures_positions` / `Observation.sales.marketPositions` |
+| Handler | `enforceFuturesMaintenance` (`src/farmbench/engine/market-system.ts:1418-1515`, internal) |
+| Mutation | computes `equity = marginCents + unrealized`; `floor = futuresMaintenanceFloorCents(next, position, mark)`; if `equity < floor` and no deadline, sets `marginCallDeadlineDay = clock.day + FUTURES_MARGIN_CURE_DAYS` (3), `marginCallYearIndex`, and pushes a `MARGIN_CALL` notice with `enablingTool: FUTURES_MARGIN_ENABLING_TOOL` (`deposit_futures_margin`) |
+| Night caller | `createMarketSystem` (`market-system.ts:576`) immediately after `markFuturesToMarket` |
+| Floor authority | `futuresMaintenanceFloorCents` (`market-system.ts:1308-1318`): `notional × 0.06 × (1 + (50 − standing)/500)`; standing is processor reputation; neutral 50 → 1.0 |
+| Observation | notice (`MARGIN_CALL`) is in `state.notices`; `get_futures_positions` and `Observation.sales.marketPositions` publish `maintenanceFloorCents`, `equityCents`, `marginCallRisk`, `marginCallAmountCents`, `marginCallDaysLeft` |
+| Ledger effect | none at call time; liquidation posts through `futuresSettlementEntries` |
+| Symbols | `futuresMaintenanceFloorCents`, `enforceFuturesMaintenance`, `FUTURES_MARGIN_CURE_DAYS`, `FUTURES_MARGIN_ENABLING_TOOL` |
+| Evidence class | `source-verified` |
 
-## Evidence matrix
+## Gate check
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Floor appears in quote/observation readouts (`quotes.ts:705`, `observe-views.ts:1394`) |
-| Reachable | Pass | Any open position at Night supplies a floor (`market-system.ts:1362`) |
-| Executed | Pass | `notional = round(mark × quantityBu)` × 6% × standing factor (`:1236-1239`) |
-| Effective | Pass | `standingFactor = (1 + (50 − score)/500)` from `getReputationScore(state, COUNTERPARTY.processor)`, so low standing widens the floor (`:1237-1239`) |
-| Observable | Pass | `marginCallRisk`, `marginCallAmountCents`, `maintenanceFloorCents` disclosed (`observe-views.ts:1410-1413`) |
-| Settled | Pass | Pure computation; no posting |
-| Repeatable | Pass | Deterministic over state and mark |
+| Gate | Result |
+|---|---|
+| Exposed | Pass — the floor is published by the position readouts and the notice names the cure tool |
+| Reachable | Pass — an adverse mark below the standing-aware floor opens a call |
+| Effective | Pass — the floor is computed from state reputation and engine mark; no caller amount |
+| Observable and recoverable | Partial — `FMN-07` wrong readout enabling tool; `FMN-06` observation slice can be pruned; notice itself is present |
+| Repeatable | Pass — one notice/deadline while below floor (guarded by `marginCallDeadlineDay === undefined`) |
+| Correct deadline | **Fail** — `FMN-04` (year-boundary truncation) and `FMN-03` (deadline survives a recovery) |
 
-## Trace and notes
+## Defects observed
 
-- The enforced floor (`enforceFuturesMaintenance:1362`) and both readouts (`observe-views.ts:1394`, `quotes.ts:706`) call the **same function** with the same standing authority. At the Night enforcement moment the mark used is the one just persisted by `markFuturesToMarket` (`:554`), matching the same-day readout recomputation; the floor arithmetic therefore reconciles at enforcement time.
-- The trigger condition `equity < floor` (`:1363`) is state-derived and never a caller amount.
-- Divergence caveat is confined to the **deposit cure check**, which uses a persisted prior-Night mark while the readout/enforcement use a fresh mark; recorded as F2, not as a floor-formula defect.
-
-Findings: none in the floor formula; see F1, F2, F3 in [findings-and-fixes.md](findings-and-fixes.md).
+- **FMN-03 (Medium):** when `equity >= floor` the loop `continue`s without
+  clearing `marginCallDeadlineDay`/`marginCallYearIndex`. A position that
+  recovers then dips again after the old date is liquidated without a fresh
+  call or window (`market-system.ts:1441-1442`).
+- **FMN-04 (Medium):** `overdue` treats any `clock.yearIndex !==
+  marginCallYearIndex` as overdue. A day-365 call stores deadline 368 (allowed
+  by `invariants.ts:2115`) but liquidates at year 1 day 1 instead of day 3
+  (`market-system.ts:1443-1445`).
+- **FMN-07 (Low):** `get_futures_positions` always advertises `close_position`;
+  the observation slice always advertises `buy_futures` (`quotes.ts:753`,
+  `observe-views.ts:1948`). Neither names `deposit_futures_margin` when a call
+  is live.
+- **FMN-08 (Medium):** the observation slice uses persisted `unrealizedCents`
+  when present while `markCents` and `maintenanceFloorCents` are recomputed
+  live, so `equityCents`/`marginCallRisk` can be stale intraday
+  (`observe-views.ts:1853-1868`).

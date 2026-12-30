@@ -1,0 +1,67 @@
+{
+  "seed": "1",
+  "startDay": 32,
+  "windowDays": 45,
+  "policies": {
+    "maintained": {
+      "policy": "maintained-14h",
+      "lightHours": 14,
+      "moltDay": null,
+      "days": 45,
+      "eggsCollectedUnits": 2001,
+      "eggsSoldUnits": 2001,
+      "eggLotsPosted": 45,
+      "collectCodes": {
+        "OK": 45
+      },
+      "eggRevenueCents": 55190,
+      "feedCostCents": 11833,
+      "cashAfterCents": -22232,
+      "eggInventoryLeftUnits": 0,
+      "navTotalCents": 22106028,
+      "finalLayMultiplier": 1
+    },
+    "shortDay": {
+      "policy": "short-day-8h",
+      "lightHours": 8,
+      "moltDay": null,
+      "days": 45,
+      "eggsCollectedUnits": 0,
+      "eggsSoldUnits": 0,
+      "eggLotsPosted": 0,
+      "collectCodes": {
+        "INSUFFICIENT_INVENTORY": 45
+      },
+      "eggRevenueCents": 0,
+      "feedCostCents": 11833,
+      "cashAfterCents": -77283,
+      "eggInventoryLeftUnits": 0,
+      "navTotalCents": 22046477,
+      "finalLayMultiplier": 0
+    },
+    "molted": {
+      "policy": "maintained-14h-molt",
+      "lightHours": 14,
+      "moltDay": 10,
+      "days": 45,
+      "eggsCollectedUnits": 703,
+      "eggsSoldUnits": 703,
+      "eggLotsPosted": 45,
+      "collectCodes": {
+        "OK": 45
+      },
+      "eggRevenueCents": 18959,
+      "feedCostCents": 11833,
+      "cashAfterCents": -60854,
+      "eggInventoryLeftUnits": 0,
+      "navTotalCents": 22067406,
+      "finalLayMultiplier": 0.94
+    }
+  },
+  "delta": {
+    "revenueMaintainedVsShortCents": 55190,
+    "revenueMoltedVsMaintainedCents": -36231,
+    "unitsMaintainedVsShort": 2001,
+    "eggLotsMaintainedVsShort": 45
+  }
+}

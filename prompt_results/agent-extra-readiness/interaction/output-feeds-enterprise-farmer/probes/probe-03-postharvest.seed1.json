@@ -1,0 +1,84 @@
+{
+  "seed": "1",
+  "probe": "specialty-postharvest",
+  "build": {
+    "code": "OK",
+    "lineId": "POST-0-1"
+  },
+  "process": {
+    "code": "OK",
+    "data": {
+      "costCents": 2500,
+      "premiumCents": 3492,
+      "lotId": "L-RAW-TOMATO-GRADED"
+    },
+    "sourceRemoved": true,
+    "gradedLot": {
+      "id": "L-RAW-TOMATO-GRADED",
+      "productId": "tomato",
+      "unit": "kg",
+      "quantity": 97,
+      "valueCents": 22892,
+      "grade": "A",
+      "preProcessingGrade": "A",
+      "gradedAtYearIndex": 0,
+      "gradedAtDay": 1,
+      "gradedShelfLifeDays": 7,
+      "gradedSpoiled": false,
+      "sourceLotId": "L-RAW-TOMATO"
+    },
+    "gradedLotCount": 1
+  },
+  "noDoubleMint": {
+    "secondPassOnGradedLot": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "process_harvest_lot",
+        "message": "tool process_harvest_lot returned unregistered result code ALREADY_GRADED",
+        "harness": true
+      }
+    },
+    "processConsumedSourceAgain": {
+      "code": "NOT_FOUND",
+      "data": {
+        "rawCode": "UNKNOWN_ID"
+      }
+    }
+  },
+  "partialPass": {
+    "code": "OK",
+    "data": {
+      "costCents": 97500,
+      "premiumCents": 136188,
+      "lotId": "L-RAW-BIG-GRADED"
+    },
+    "rawRemainderQuantity": 600,
+    "rawRemainderValueCents": 120000
+  },
+  "zeroQuantityResidue": {
+    "count": 0,
+    "lots": []
+  },
+  "postharvestStatus": {
+    "code": "OK",
+    "lines": [
+      {
+        "id": "POST-0-1",
+        "kind": "wash_pack"
+      }
+    ],
+    "capacityRemainingKgByLine": {
+      "POST-0-1": 0
+    },
+    "gradedLots": [
+      {
+        "id": "L-RAW-TOMATO-GRADED",
+        "productId": "tomato"
+      },
+      {
+        "id": "L-RAW-BIG-GRADED",
+        "productId": "tomato"
+      }
+    ]
+  }
+}

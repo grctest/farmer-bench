@@ -1,32 +1,35 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: PARTIAL**
-
-**Evidence class: source-verified structure; runtime not re-probed.**
-
-A second recovery cycle reaches a terminal state for treatment, drying, repair and cull/remove chains without harness faults. The residue-failure chain does not: the lot has no terminal state (neither sale nor disposal), so capital and the NAV write-down persist indefinitely.
+**Verdict: Partially functional (source-verified); economic result not verifiable without a runtime probe.** A second recovery cycle reaches a terminal state without a harness fault in source: every refusal is a typed code, every success is a deterministic state transition, and no recovery path throws on a repeated or out-of-order call. The economics are bounded by the gates above; the outstanding gaps are F1 (field contamination never priced at sale) and F2 (treatment course cash-free).
 
 ## Trace tuple
 
-| Chain | First cycle | Second cycle | Terminal state | Harness fault? | Economic result | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|
-| Treat → wait withdrawal → sale | treatment recorded, sale blocked | a second course extends the longest withdrawal; no double-heal beyond cap | sold or culled | none | Withdrawal is the cost; generic treatment is free (M-05) | `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | source-verified |
-| Disease → recover | 14-day course, may clear | re-infection possible | disease cleared; clinical flag may stick (M-02) | none | Recovery possible without treatment but the flag is not | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | source-verified |
-| Spray → clean → spray | residue stamped | second load after clean changeover passes | compatible spray | none | 4,000c per clean; repeat clean charges again (L-05) | `src/farmbench/engine/sprayer-hygiene.ts#changeoverReason` | source-verified |
-| Wear → repair → work | repair posts once | second repair after new wear posts a new job | machine back in service | none | Repair can be NAV-positive below 75% condition (M-03) | `src/farmbench/engine/machinery.ts#repairNetNavCents` | source-verified |
-| Shop open → complete | job charged, machine down | second open on the same machine is accepted (M-04) | machine in service after the first completion | none | Paid twice for one downtime | `src/farmbench/engine/shop.ts#openRepairJob` | source-verified |
-| Wet lot → dry → sell | batch charged once, grade repriced | a second dry is `ALREADY_DRY` | sold | none | Cost is real; wet history lost (L-03) | `src/farmbench/engine/drying.ts#dryGrainLot` | source-verified |
-| Failed stand → replant → harvest | new stand at current fitness | one harvest per stand | harvested | none | Lost window is sunk | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` | source-verified |
-| Partial cull → restock → sell | proportional write-down | replacement inherits stamps | sold | none | No value mint; replacement carries prior loss | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` | source-verified |
-| Block establish → remove | structure NAV released as cash | re-establish blocked in the same year | removed | none | Salvage ≤ carried basis | `src/farmbench/engine/perennial-blocks.ts#removeBlock` | source-verified |
-| Dead stock → dispose | one disposal clears one carcass | repeating pays again per carcass | clean | none | Fee per carcass; pre-paying with no death is wasted (L-06) | `src/farmbench/engine/care.ts#pairedDisposalClear` | source-verified |
-| Residue failure → ? | failed result persisted | `run_residue_test` refuses (`alreadyTested`); processing consumes the lot (H-02) | **none** | none | Stranded capital (H-01) | `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest` | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | All recovery and exit tools in gate 1; strict schema rollout rejects unknown keys with `VALIDATION_ERROR`; permissive tools echo `ignoredArgs` |
+| Registration/availability predicate | `availableToolsForState` filters by phase/domain; `validateToolArgs` enforces the declared schema and ignored-arg policy before dispatch |
+| Handler | Every handler returns a `ToolInvocationResult` with `{state, code, data}`; no handler raises for a repeat call unless its own input is malformed (caught by validation as `VALIDATION_ERROR`) |
+| Engine mutation | Repeating an action is either blocked by a state gate or idempotent via once keys; the state after the second call is byte-stable where refused |
+| Scheduler/Night caller | Night passes are deterministic; once-keyed; repeated ticks do not double-apply |
+| Persisted state | `ledger.postings`, `programsState`, herd/lot/machine/block records; bounded slices (`treatmentPrecision.slice(-16)`, `yieldHistory` caps) prevent runaway state |
+| Observation/alert | Every terminal state publishes a readout (`get_observation`, `get_nav_breakdown`, `get_food_safety_status`, `get_machinery_status`) |
+| Recovery action | A second cleanout (`alreadyClean` cost 0), second rinsate (`ALREADY_CONTAINED`), second repair (`REPAIR_ALREADY_PENDING`/`ALREADY_SETTLED`), second dry (`ALREADY_DRY`/`replayed`), second residue test retest limit, second residence test (`alreadyTested`) all reach a terminal code |
+| Buyer/disposal gate | Refused lots always terminate in a disposal path (`refusedLotDisposal` / `dispose_residue_failed_lot`); saleable stock terminates in a sale path; dead stock terminates in `dispose` |
+| Ledger/NAV settlement | All costs are integer cents; `assertLedgerBalanced` and `assertStateInvariants` guard every mutation; no recovery can leave a negative cash balance beyond the `INSUFFICIENT_FUNDS` gate |
+| Exact source symbol(s) | `runner/tool-validation.ts#validateToolArgs`, `#callerAttestationIgnoredArgs`; `runner/dispatcher.ts#invokeTool`; `ledger.ts#postOnceKeyedLedgerEntry`; `state/invariants.ts#assertStateInvariants`; `sprayer-hygiene.ts#cleanSprayer`; `machinery.ts#repairMachine`; `drying.ts#dryGrainLot`; `food-safety-residue-lab.ts` (`run_residue_test` retest cap) |
+| Evidence class | `source-verified`; economic result `not verifiable` |
 
-## Technical support versus economics
+## Support cost vs economic viability
 
-- **Technical support:** sound. No exception, invariant failure or harness fault was found in the second-cycle paths; refusals are typed domain codes, not `HARNESS_ERROR`.
-- **Economic viability:** mixed. Recovery is usually net-cost (withdrawal, drying, cleanout, disposal) and sometimes NAV-positive (repair below 75% condition). The residue-failure chain is economically terminal without being technically terminal, which is the worst combination: the run continues, but the asset can never settle.
+- **Support-cost evidence (separate):** the code has a reachable terminal code for every repeated recovery attempt and a typed refusal before any invalid settlement; no harness throw path was found on the audited recovery handlers. This is a technical-support result, not an economic one.
+- **Economic viability (source-derived, not observed):**
+  - `manage_livestock treat` costs no cash until chore overtime (F2), so its economic viability is artificially high.
+  - `drench` (1,500c), `cleanSprayer` (fixed cleanout), `repair_machine` (quote on resale basis), `manage_storage dry` (rate + fuel), `run_residue_test` (2,500c + possible fine) and disposal (per-method fee) each carry a real cash cost.
+  - `manage_shop open` quotes on full-condition basis (F4), potentially overpricing the same repair relative to `repair_machine`.
+  - A contaminated field has no sale-side economic penalty today, so the cheapest strategy is to ignore field contamination (F1).
+- **Harness behaviour:** `invokeTool` returns a state hash and NAV before/after on unchanged calls, so a repeated recovery is observable and does not throw. `closePeriodAtRoundLimit` and idempotency caching do not alter recovery state.
 
-## Why the verdict is not PASS
+## Coverage caveats
 
-The gate asks for a second cycle that reaches a terminal state. For a lot carrying a persisted failed residue result that is not true on any product without a dedicated disposal tool. The exact fix is in `findings-and-fixes.md` (H-01).
+- There is no executed second-cycle run, no seed-2/3 comparison, and no 730-day run; repeatability and economics are inferred from source, not measured.
+- With F1/F2/F4 unresolved, the "economical" half of this gate cannot be marked fully functional.

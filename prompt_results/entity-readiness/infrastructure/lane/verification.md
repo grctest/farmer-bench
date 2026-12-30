@@ -1,54 +1,98 @@
-# Verification — lane (field-access lane infrastructure asset)
+# Verification — `lane`
 
-## What was verified
+Re-derived 2026-12-29 against the current `src/` and `lat.md/` trees. **No dispatcher probe was run** (no operator authorization); every result here is `source-verified` or source-derived arithmetic. `runtime-probed`: none.
 
-Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
+## 1. Named source anchors
 
-This pack is a **source-only** audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed and **no fixed-seed public-dispatcher probe was authorized** (the operator forbade tests to save compute), so runtime behavior was **not re-probed** and no dispatcher success is claimed anywhere. Committed artifacts are dated evidence, not proof that today's source behaves identically.
+| Anchor | File | Symbol | Exported | Callers/exports resolve |
+|---|---|---|---|---|
+| `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | yes | yes | yes | yes (registry, invariants, watch) |
+| `#infrastructureDueDay` | yes | yes | yes | yes (registry → `addInfrastructureAsset`) |
+| `#addInfrastructureAsset` | yes | yes | yes | yes (registry, bin build) |
+| `#assertInfrastructureState` | yes | yes | yes | yes (`state/invariants.ts` line 226) |
+| `#inspectInfrastructureAsset` | yes | yes | yes | yes (registry) |
+| `#advanceInfrastructureNight` | yes | yes | yes | yes (`automation.ts` line 574) |
+| `#repairInfrastructureAsset` | yes | yes | yes | yes (registry) |
+| `#clearLinkedStorageFailure` | yes | yes | yes | yes (`registry/machinery-repair.ts` `repair_structure` path, line 639) |
+| `#applyStructureConstruction` | yes | yes | yes | yes (`crop-operations.ts` completion) |
+| `#applyInfrastructureConstruction` | yes | yes | yes | yes (registry claim branch) |
+| `#infrastructureBlocksField` | yes | yes | yes | yes (scheduler lines 987/1265/1835/1913) |
+| `#failedInfrastructureKinds` | yes | yes | yes | yes (`housing.ts`, `field-work-irrigation-gates.ts`) |
+| `#failedInfrastructureCount` | yes | yes | yes | yes (spoilage helper) |
+| `#structureProvidesService` | yes | yes | yes | yes (`registry/housing.ts`, `registry/machinery-logistics.ts`) |
+| `#failedStorageSpoilageFactor` | yes | yes | yes | yes (`market-system.ts`, `crop-quality.ts`, `registry/storage.ts`) |
+| `#barnCapacityLossHead` | yes | yes | yes | yes (`registry/housing.ts`) |
+| `#applyStructureWeatherDamage` | yes | yes | yes | yes (`events.ts` line 1189) |
+| `#applyFloodAssetExposure` | yes | yes | yes | yes (`events.ts` line 1217) |
+| `#protectAssetsFromFlood` | yes | yes | yes | yes (`registry/infrastructure.ts` line 1017) |
+| `#STRUCTURE_DAMAGE_EVENT_IDS` | yes | yes | yes | yes (`events.ts` line 1184) |
+| `#MAX_STORM_STRUCTURE_DAMAGE_PCT` | yes | yes | yes | yes (storm cap) |
+| `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT` | yes | yes | yes | yes (flood cap) |
+| `#CONSTRUCT_CONDITION_GAIN_PCT` | yes | yes | yes | yes (work-order effect, construction) |
+| `#FAILED_BIN_SPOILAGE_STEP` | yes | yes | yes | yes (`failedStorageSpoilageFactor`) |
+| `#MAX_INFRASTRUCTURE_ASSETS` | yes | yes | yes | yes (registry + add) |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureServiceFactor` | yes | yes | yes | yes (registry status) |
+| `#infrastructureKindFactor` | yes | yes | yes | yes (watch, status, drainage) |
+| `#drainageAssetServiceFactor` | yes | yes | yes | yes (`applyInfrastructureServiceDerates`) |
+| `#fieldInfrastructureServiceFactor` | yes | yes | yes | written; **no reader** (LANE-05) |
+| `#applyInfrastructureServiceDerates` | yes | yes | yes | yes (all inventory mutations except dispose) |
+| `#infrastructureOverdueDays` | yes | yes | yes | yes (status, watch, inspection, Night) |
+| `#infrastructureDaysUntilDue` | yes | yes | yes | yes (watch) |
+| `#infrastructureFieldGate` | yes | yes | yes | yes (scheduler, status) |
+| `#infrastructureFailureCode` | yes | yes | yes | yes (Night notices) |
+| `#infrastructureAssetNavCents` | yes | yes | yes | yes (delegates to scoring nav) |
+| `#STRUCTURE_FAILED_CONDITION_PCT` | yes | yes | yes | yes (service threshold) |
+| `#INFRASTRUCTURE_SERVICE_DERATES` | yes | yes | yes | yes (`infrastructureKindFactor`) |
+| `#DRAINAGE_ASSET_KINDS` | yes | yes | yes | yes (gate, drainage) |
+| `src/farmbench/engine/power-system.ts#powerAvailable` | yes | yes | yes | yes (does not read lane) |
+| `#generatorUsable` | yes | yes | yes | yes (does not read lane) |
+| `#advancePowerNight` | yes | yes | yes | yes (Night) |
+| `#derivePowerAvailabilityFactor` | yes | yes | yes | consumer confirmed (`applyPowerAvailabilityBucket` in opt-in `enablePowerAvailabilityBucket` path) |
+| `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor` | yes | yes | yes | yes (theft night; does not read lane) |
+| `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` | yes | yes | yes | yes (TOOL_REGISTRY) |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | yes |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | yes |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | yes |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | yes |
 
-## Persona / frame used for evidence
+## 2. Source files cited
 
-- Seed `lane-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days per crop year (two years for the repeatability stage). No runtime probe: the seed/ruleset/scenario frame is the static analysis lens only.
-- Asset: one `lane` with `infrastructureDueDay('lane') === 150`, a drainage-kind field-access lane (`INFRASTRUCTURE_SERVICE_DERATES.lane = 0.75`, `DRAINAGE_ASSET_KINDS` includes `lane`).
+`src/farmbench/engine/infrastructure-assets.ts`, `infrastructure-service.ts`, `events.ts`, `automation.ts`, `tick.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `scoring.ts`, `scoring-nav-helpers.ts`, `state/invariants.ts`, `scheduler/index.ts`, `tile-drainage.ts`, `housing.ts`, `power-system.ts`, `farm-security.ts`, `crop-operations.ts`, `crop-quality.ts`, `market-system.ts`, `tools/registry/infrastructure.ts`, `tools/registry/field-work-irrigation-gates.ts`, `tools/registry-work-orders.ts`, `tools/registry/housing.ts`, `tools/registry/storage.ts`, `tools/registry/structures.ts`. All present.
 
-## Source and corpus inspected
+## 3. `lat.md` docs read and referenced
 
-Shared corpus read once for this session: the non-test Markdown directly under `lat.md/` (notably `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `state-model.md`, `invariants.md`, `simulation.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, and the other module/catalog docs), plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were excluded from current-status establishment. Prior reports in the target folder and sibling infrastructure packs were read as historical leads only.
+Read all non-test top-level docs required by the prompt: `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `state-model.md`, `invariants.md`, `simulation.md`, plus `README.md` and `CHANGELOG.md`. All exist; no `plans/` or `deferred/` consulted.
 
-Pack-specific source inspected (current `src/`):
+## 4. Source-derived arithmetic checks
 
-- `src/farmbench/engine/infrastructure-assets.ts` — `INFRASTRUCTURE_ASSET_KINDS`, `InfrastructureAssetState`, `CONSTRUCT_CONDITION_GAIN_PCT = 10`, `STRUCTURE_DAMAGE_EVENT_IDS`, `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, `MAX_INFRASTRUCTURE_ASSETS = 100`, `addInfrastructureAsset` (730), `inspectInfrastructureAsset` (909), `clearLinkedStorageFailure` (975), `repairInfrastructureAsset` (1003), `applyInfrastructureConstruction` (1066), `failedInfrastructureCount` (1156), `structureProvidesService` (1181), `FAILED_BIN_SPOILAGE_STEP = 0.25` (1188), `failedStorageSpoilageFactor` (1203), `failedInfrastructureKinds` (1234), `infrastructureBlocksField` (1247), `applyStructureWeatherDamage` (1307), `applyStructureConstruction` (1540), `protectAssetsFromFlood` (1670), `applyFloodAssetExposure` (1742), `assertInfrastructureState` (3021), `advanceInfrastructureNight` (3167).
-- `src/farmbench/engine/infrastructure-service.ts` — `STRUCTURE_FAILED_CONDITION_PCT = 20`, `INSPECTION_DUE_DAY.lane = 150`, `infrastructureDueDay` (58), `infrastructureRegistrationCostCents` (69), `infrastructureOverdueDays` (87), `INFRASTRUCTURE_SERVICE_DERATES.lane = 0.75` (150), `DRAINAGE_ASSET_KINDS` (164), `infrastructureKindFactor` (177), `drainageAssetServiceFactor` (195), `fieldInfrastructureServiceFactor` (210), `applyInfrastructureServiceDerates` (242), `infrastructureFailureCode` (274), `infrastructureFieldGate` (302), `infrastructureAssetNavCents` (336).
-- `src/farmbench/tools/registry/infrastructure.ts` — `infrastructureToolEntries` (131): register (135), inspect (261), repair (301), status (418), protect_flood_assets (845).
-- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (822) — `construct_infrastructure` effect keyed by `assetId`.
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (1596) and `src/farmbench/engine/crop-completion.ts` (1754) — construct completion paths.
-- `src/farmbench/engine/scheduler/index.ts` — field gate (964–995), Night automation call (2307–2314), work-order completion (2616–2622).
-- `src/farmbench/engine/events.ts` — storm asset wiring (1177–1202) and Night flood exposure (1216–1222).
-- `src/farmbench/engine/automation.ts#runNightAutomations` (547–557).
-- `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (185–219) — live drainage consumer.
-- `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (27), `src/farmbench/engine/scoring.ts` (788–796, 949–1013).
-- `src/farmbench/engine/observe-views.ts#projectAssetWatch` (2544–2696), `ASSET_WATCH_AFFECTS_BY_KIND` (2452), `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` (4562–4581).
-- `src/farmbench/engine/tick.ts#runTick` (83), `src/farmbench/engine/state/invariants.ts` (233).
-- `src/farmbench/tools/registry.ts` — `providerVisibleTools` (968), `availableToolsForState` (1054), `exportToolSchemas` (1157), `TOOL_ARG_ALIASES` (583–586); `src/farmbench/tools/input-schema-fallbacks.ts:184` and `src/farmbench/tools/input-schema-fallbacks.json` (committed-artifact schema check).
-- Committed-artifact cross-check: `docs/reference/tools/operations-2.json` (provider schema shape for `register_infrastructure_asset`) — used only as a dated schema artifact, not as proof of runtime behavior.
+| Check | Computation | Result |
+|---|---|---|
+| Due day for a new lane | `infrastructureDueDay('lane')` | 150 |
+| Registration basis | `infrastructureRegistrationCostCents('lane')` | 100,000c |
+| Repair cost | `max(1, round(100_000 × 0.15))` | 15,000c |
+| Year-0 inspection risk, condition 100, not overdue | `min(0.95, 0×0.3 + 0×0.002)` | 0.0 → an inspection cannot fail (LANE-02) |
+| Year-1 overdue after a year-0 inspection (day 150) | `(1−0)×365 + 150 − 150` | 365 → Night risk 0.73 (LANE-01) |
+| Failed-lane NAV | `round(100_000 × 85/100) − 15_000` | 70,000c |
+| Storm cap at severity 1 | `round(min(40, 1×40))` | 40% |
+| Flood cap at severity 1 | `round(min(15, 1×15))` | 15% |
+| Failed drainage factor | `INFRASTRUCTURE_SERVICE_DERATES.lane` | 0.75 |
 
-## Probes
+## 5. Provider schema check (`exportToolSchemas()`, read-only one-off Bun evaluation)
 
-None. No dispatcher probe was authorized and no test command was run. Every dynamic path (registration, inspection draw, Night failure, construct claim, repair, storm/flood wiring, scheduler gate, NAV fold) is marked **not re-probed**; conclusions rest on static file/symbol/constant evidence.
+| Tool | Exported provider properties | Note |
+|---|---|---|
+| `register_infrastructure_asset` | ~300-key generated vocabulary (`asset_id`, `kind`, `fieldId`, `conditionPct`, `dueDay`, `repairCostCents`, …) | LANE-13 |
+| `inspect_infrastructure_asset` | `asset_id`, `dry_run` | fine (alias-expanded validation admits `assetId`) |
+| `repair_infrastructure_asset` | `work_order_id`, `order_id`, `asset_id`, `dry_run` | fine |
+| `get_infrastructure_status` | `days`, `fromDay`, `inventoryLotId`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | fine |
+| `protect_flood_assets` | `payForSandbags`, `asset_id`, `dry_run` | fine |
+| `get_drainage_status` | `days`, `field_id`, `fromDay`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | fine |
+| `dispose_infrastructure_asset` | `assetId`, `dry_run` | fine |
 
-## Limits
+Phase gating: `register/inspect/repair/dispose` are `M/A/E`; `get_infrastructure_status` is `*`; all are `isAgentAdmitted` (no placeholder, no `available`/`prerequisite` gate).
 
-- Source inspection proves registration, wiring, arithmetic, dispatch reachability predicates and invariant presence; it cannot prove that a seeded dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
-- Economic conclusions are arithmetic on published catalog/engine constants (100,000c registration, 15,000c repair, free inspection, 0.75 drainage floor, NAV basis/write-down), not a profitable seed; generic reference profitability does not establish lane profitability.
-- The three findings are source-verified static defects/frictions; no claim is made that they manifest in an executed run.
+## 6. What is not verified
 
-## Evidence classes used
-
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, handlers, engine mutations, formulas, constants, gates, invariants, NAV fold, observation projection |
-| committed-artifact | committed tool-schema artifact (`docs/reference/tools/operations-2.json`) and input-schema fallback JSON, treated as dated evidence only |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs and prompt remediation notes cross-checked in "Resolved since prior audit" |
-
-Back to the [pack index](README.md).
+- No fixed-seed dispatcher run (`seed`, `ruleset`, opening scenario, 365-day horizon) was executed; post-remediation runtime behaviour is not claimed.
+- Committed test/snapshot artifacts were read as `committed-artifact` context only; they were not re-run (`bun test` prohibited).
+- The economic verdict is source-derived, not measured.

@@ -1,58 +1,78 @@
 # Verification — grape vineyard block
 
-## Evidence contract and limits
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree. **No runtime probe was executed.** No tests, lint, typecheck, `lat check`, full checks or live providers were run.
 
-- **No runtime probe was authorized or performed.** No fixed-seed public-dispatcher probe, no `bun test`, `npm test`, lint, typecheck, `lat check`, full checks, build or live model provider was run. The instruction to skip the dispatcher probe was followed; **runtime behavior was not re-probed**. Every material claim is **source-verified** from current `src/farmbench/**` or **committed-artifact** from current `lat.md/**`, root `README.md` and `CHANGELOG.md`. Prior `prompt_results/**` were consulted only as historical leads.
-- No source, test, catalog, config or `lat.md/` file was modified. Only this report folder was written.
-- Seed `1`, ruleset `realism_v1`, opening `standard` (`F-001` 40 ac, 10,000,000¢ cash + 5,000,000¢ line), observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days; 730/1,095 days considered for multi-year claims. Seeds `2`/`3` are noise-only in `perennialBlockFactor` (`rng.ts:99-123`), but no seed-2/3 execution is claimed.
+## Sources read in this pass
 
-## Source-derived checks performed
+- `lat.md/` — the non-test top-level Markdown tree (57 files), grep-routed to every `perennial|vineyard|grape|orchard` section (`crops.md`, `crop-operations.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `scoring.md`, `invariants.md`, `design-decisions.md`, `environmental-systems.md`, `land-water.md`, `flowers.md`, `livestock-systems.md`, `spatial-realism.md`, `web-client.md`), plus `lat.md/lat.md`.
+- Root `README.md` and `CHANGELOG.md`.
+- Source (full read): `src/farmbench/engine/perennial-blocks.ts` (2,009 lines), `src/farmbench/tools/registry/perennial-blocks.ts` (734 lines), `src/farmbench/catalog/schemas.ts` (CROP_IDS), `src/farmbench/engine/water-rights.ts` (frost tables), `src/farmbench/engine/water-operations.ts` (`frostHarvestGateForField`), `src/farmbench/engine/weather.ts` (`FROST_CROP_HARDINESS_C`, `frostHardinessForRunDay`, `frostHarvestGate`), `src/farmbench/engine/crop-quality.ts` (`ROTATION_PATHOGEN_HOST_GROUPS`, `rotationPathogenPressure`, `perennialBlockHealthFactor`), `src/farmbench/engine/scoring.ts` (structure NAV + refused-lot haircut), `src/farmbench/engine/food-safety.ts` (`UNSOUND_LOT_GRADES`, `lotGradeHoldQuarantineBlock`), `src/farmbench/engine/finance/structure-wear-night.ts`, `src/farmbench/engine/machinery.ts` (`applyStructureConditionWrite`), `src/farmbench/engine/agronomy.ts` (winter-injury caller), `src/farmbench/engine/state/invariants-extra.ts` (perennial-block invariant), `src/farmbench/engine/labor.ts` (owner-hour band), `src/farmbench/engine/labor-system.ts` (worked-hour reset), `src/farmbench/engine/lender.ts` (`lienSaleGuard`), `src/farmbench/engine/observe-alerts.ts` / `observe-views.ts` / `observe.ts`, and the registry callers in `structures.ts`, `field-work.ts`, `market-channels.ts`, `community.ts`, `value-added-processing.ts`, `market-sale-redirect.ts`, `machinery-repair.ts`.
+- Committed tests inspected (not run): `tests/unit/final-assets-perennial.test.ts`, `tests/unit/engine/enh-slice-14.test.ts`, `tests/perennial-provisional.test.ts`.
 
-| Check | Source anchor | Result |
+## Anchor verification (45 prompt anchors)
+
+All 45 `src/...#symbol` anchors cited by the prompt resolve to an existing file and symbol in the current tree; none missing.
+
+| Group | Anchors | Result |
 |---|---|---|
-| grape identity | `perennial-blocks.ts#PERENNIAL_PROFILES:130-145`, `#isPerennialCropId:264-266`; `schemas.ts#CROP_IDS:44-62`, `#isCatalogCropId:92-94` | grape is a block id, label `Vineyard`, absent from `CROP_IDS`; no annual crop id invented. |
-| Profile facts | `perennial-blocks.ts:132-144` | 700 chill, dormancy 345–60 (wrap), thin 110–170, bearing 3, biennial 0.07, target load 70, 2,200,000¢/acre, 28,000¢ prune, 26,000¢ thin, 8,000 lb/acre @ 80¢/lb — all verified as published. |
-| Training systems | `#TRAINING_SYSTEMS:234-239`, `#TRAINING_SYSTEM_FACTORS:242-252` | pergola 1.15/1.18, spur_pruned 0.96/0.92; consumed by `perennialBlockValueCents:285` and `harvestBlock:1005-1007`, not merely disclosed. |
-| NAV structure id and basis | `#blockStructureId:274-276`, `#perennialBlockValueCents:279-292`, `#establishBlock:480-487`, `scoring.ts#structureNavBasisCents:430-454` | `PERENNIAL-<fieldId>`, condition 100, resale = establishment × cost factor; NAV prices full basis minus one write-down. |
-| Care windows and once guards | `#inWindow:355-357`, `#careSeasonStartYear:366-374`, `#pruneBlock:524-535`, `#thinFruit:579-587` | Wrap-aware prune season; prune once per season, thin once per year; out-of-window call rejected with unchanged state. |
-| Care ledger | `#applyBlockWork:612-645`, `ledger.ts#postLedgerEntry:150-...` | One balanced `labor`/cash posting per care success; no posting on rejection. |
-| Yield history/biennial | `#recordBlockYield:648-688`, `#boundedYieldHistory:906-925`, `#perennialBlockFactor:1497-1505`, `MAX_BLOCK_YIELD_HISTORY=261` | History ≤4; advisory/skipped filtered from mean; **advisory can evict real history (F5)**; `boundedYieldHistory` used only in backfill. |
-| Bearing gate | `#harvestBlock:977-987` | `NOT_BEARING` until age 3; age = yearIndex − establishedYearIndex + 1; no bearing/yield override in the tool schema. |
-| Grade/value/settlement | `#harvestBlock:1004-1080`, `#sellPerennialFruitLot:1150-1248`, `storage-logistics.ts#consumeInventoryQuantity:873-917` | Factor→grade→book value→cash; quantity/value integer; full consumption deletes lot; retries see `NO_SUCH_LOT`. |
-| Refusal/disposal | `#FRUIT_REFUSED_GRADES:295`, `#FRUIT_QUALITY_REFUSAL_CODE:298`, `#FRUIT_INSTANT_SALE_BASIS:308-312`, `#isFruitInstantSaleBasis:323-328`, `#disposePerennialFruitLot:1257-1318` | `sample` refused at sale; relabel rejected; disposed once at 2,500¢ to `losses`. |
-| Lien coverage | `lender.ts#lienSaleGuard:844-849`; `perennial-blocks.ts:1182-1185,1353-1368`; `community.ts#donate:1420-1510` | Sale and removal guarded; **donation and disposal unguarded (F2)**. |
-| Frost | `weather.ts#FROST_CROP_HARDINESS_C:55-83` (grape −2 at 79); `water-rights.ts:1280-1288` (grape provisional at 1284); `perennial-blocks.ts#blockWinterInjuryPctForCold:733-751`, `#winterInjuryStampedField:760-777`; `agronomy.ts:1370-1375,2082-2088`; `water-operations.ts#frostHarvestGateForField:810-842` | Live Night injury stamp with disclosure and paid prune recovery; **harvest gate has no caller (F9)**; first-cold-not-coldest (F11). |
-| Disease | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1652-1677` (grape `orchard_replant` at 1675), `#rotationPathogenPressure:1722-1749`, `#perennialBlockHealthFactor:2591-2597`; `perennial-blocks.ts#recordBlockDiseasePressure:790-812`, `#orchardReplantSuccessorPressure:819-846`, `#removeBlock:1391-1416` | Replant succession path live but base case zero; **no live disease writer / no in-season spread (F3)**. |
-| Nightly wear / repair | `finance/structure-wear-night.ts#structuresWearNight:15-32` (caller `finance-system.ts:161`); `machinery-repair.ts#repair_structure:508-561` | 0.5 condition/month on all structures; block structure cannot be repaired (F8). |
-| Observation | `perennial-blocks.ts#perennialBlockAlerts:1648-1785`, `#perennialBlockView:1524-1602`; `tools/registry/perennial-blocks.ts:619-705`; `observe-views.ts:5049`; `observe-alerts.ts:3904` | Alerts fan into `buildObservation` and status; **nextTool can be out of window (F12)**; payback alert has no enabling tool (F16). |
-| Owner-hour cap | `tools/registry/perennial-blocks.ts#PERENNIAL_OWNER_HOURS:31-33`, `#perennialCapacityGate:42-64`, `#chargePerennialHours:67-87`; `labor.ts#OWNER_OPERATOR_BANDS:522-523`, `labour.json max_hours_per_day:12` | 4/2/2/3/2 hours per action; cap 12; advisory-only if the `wellbeing` seam is absent. |
-| Tool registration/dry-run | `tools/registry.ts:89,159,235-253`; `tools/dry-run.ts:27-78`; `tools/registry/perennial-blocks.ts:138-707` | Perennial entries registered in `TOOL_REGISTRY`, phase M/A/E and `*` reads; `dry_run` preview supported generically. |
-| Affordability | `perennial-blocks.ts:435-438`; `scenario.ts:82-83,708-710`; `run-modes/modes.json` | 88,000,000¢ vs 15,000,000¢; every difficulty tier ≤10,000,000¢ → `INSUFFICIENT_FUNDS` (F1). |
+| Profile / identity | `PERENNIAL_PROFILES`, `PerennialCropId`, `isPerennialCropId`, `isTrainingSystem`, `TRAINING_SYSTEMS`, `TRAINING_SYSTEM_FACTORS`, `MAX_BLOCK_YIELD_HISTORY`, `CROP_IDS` | all present; `grape` absent from `CROP_IDS` |
+| Establishment / NAV | `establishBlock`, `perennialBlockValueCents`, `blockStructureId`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav` | all present |
+| Care | `pruneBlock`, `thinFruit`, `applyBlockWork`, `inWindow`, `perennialBlockToolEntries`, `perennialCapacityGate`, `chargePerennialHours`, `careWindowData`, `PERENNIAL_OWNER_HOURS` | all present |
+| Yield / biennial | `perennialBlockFactor`, `perennialQualityFactorForField`, `recordBlockYield`, `recordBlockSkippedYear`, `harvestBlock`, `rngPhaseCoordinate`, `uniform` | all present; `recordBlockSkippedYear` has **no caller** |
+| Sale / removal | `sellPerennialFruitLot`, `FRUIT_REFUSED_GRADES`, `disposePerennialFruitLot`, `FRUIT_DISPOSAL_COST_CENTS`, `removeBlock`, `lienSaleGuard`, `consumeInventoryQuantity` | all present |
+| Observation / seams | `perennialBlockView`, `perennialBlockAlerts`, `buildObservation`, `FROST_CROP_HARDINESS_C`, `FROST_HARDINESS_PROVISIONAL_CROP_IDS`, `frostHarvestGateForField`, `rotationPathogenPressure`, `ROTATION_PATHOGEN_HOST_GROUPS` | all present |
 
-## Arithmetic assertions (source-derived, integer cents)
+## Zero-caller / partial-caller symbols (source-verified)
 
-- Bearing factor at 1 acre, open_center, year 2, clean care: `0.25 + 3/(3×1.5) = 0.9167`; with mean noise ×0.985 ⇒ ≈0.903 → US No. 1. Quantity `round(1×8000×0.903×1.0) = 7,224 lb`; value `round(7224×80×1.0) = 577,920¢`.
-- Missed prune: additional ×0.85 ⇒ 0.7792×0.985 ≈ 0.767 → US No. 2 (×0.85), ≈6,140 lb, ≈417,520¢; ~160,400¢ value loss with no ledger entry for the omission.
-- Overload at load 100: `1 − min(0.25, 30×0.005) = 0.85`; the 0.25 cap cannot bind because the tool validates ≤100.
-- Biennial: history `[0.6,0.9]` → last 0.9 > mean 0.75 → ×0.93; advisory/skipped entries excluded by the filter at 1497-1499.
-- Frost: −5 °C vs −2 °C hardiness → 3 °C × 25 = 75% injury → `×(1−0.5) = ×0.5`; prune clears the stamp once.
-- Structure wear: 0.5 condition/month → 94 after 12 months; resale from full basis 2,200,000¢ → 2,068,000¢; removal credits equipment only that amount, stranding 132,000¢ (F7).
-- Refused lot NAV: 1 acre at clamp 0.6 → `8000×0.6×80×0.65 = 249,600¢` counted in NAV until 2,500¢ disposal (F6).
+| Symbol | Callers in `src/` (excluding tests) | Consequence |
+|---|---|---|
+| `recordBlockSkippedYear` | none (definition only) | skipped-year marker is written only by `backfillSkippedYears` inside a later `harvestBlock` |
+| `recordBlockDiseasePressure` | none (definition only) | block disease can only come from `establishBlock`'s successor path |
+| `frostHarvestGateForField` | `harvest_perennial_block` handler (resolved since prior audit) | harvest gate is live |
+| `perennialQualityFactorForField` | `observability.ts:615` (with `context?.seed`) | seed threaded (resolved since prior audit) |
+| `blockStandHealth01` | internal to `perennial-blocks.ts` (factor + view) | live |
+| `winterInjuryStampedField` | `agronomy.ts:1402` (Night) | live |
 
-## Replay and year-boundary assertions
+## Source-derived arithmetic checks
 
-- Duplicate care in the same prune season / thin year → `PRECONDITION_FAILED`, state and ledger unchanged.
-- Duplicate `harvest_perennial_block` in one year → `ALREADY_HARVESTED` (field year mark) or `DUPLICATE_LOT`→`PRECONDITION_FAILED` (lot id); no second lot or yield record.
-- Duplicate `sell_perennial_fruit`/disposal → `NO_SUCH_LOT` after full consumption; no second cash or loss posting.
-- Duplicate `remove_perennial_block` → `UNKNOWN_STRUCTURE`/`NO_PERENNIAL_BLOCK`; no second salvage posting.
-- Day 365 (year 0) and day 730 (year 1): grape age 1 then 2 → `NOT_BEARING`; no reset of care stamps, history, age, condition or unharvested status; structure resale only decays via monthly wear; first bearing opportunity is day 731+ (year 2). `PERENNIAL_RUN_HORIZON_YEARS = 1`.
-- Advisory record cannot consume the real harvest record (`recordBlockYield:660-671` advisory-collision rule), but can evict real history via slice (F5) — asserted as a defect, not verified at runtime.
+| Check | Result |
+|---|---|
+| `CROP_IDS` has 17 ids and no `grape` | yes (`schemas.ts:44-62`) |
+| `establishBlock` cost for `grape` on `F-001` 40 ac | 88,000,000¢ (`open_center`), 80,960,000 (`spur_pruned`), 92,400,000, 103,840,000; opening cash 10,000,000 + line 5,000,000 → `INSUFFICIENT_FUNDS` |
+| Prune / thin cost 40 ac | 1,120,000¢ / 1,040,000¢ |
+| `perennialBlockFactor` age 3 (pruned, load 70, no noise) | `0.25 + 3/4.5 = 0.916666…` → rounded 0.917 |
+| ×0.85 missed prune | 0.779 |
+| × overload at 100 (max reachable 0.15) | 0.662 |
+| × frost 50% → clamp | 0.331 → 0.600 |
+| Payback years from the profile | `ceil(2,200,000 / 640,000) = 4` bearing years |
+| structure wear | 0.5 condition per 30 days → 12/year → condition 94 (year 1), 82 (year 3); resale = condition% of basis |
+| harvest quantity / value, 10 ac, factor 0.917, open_center | 73,360 lb → US No.1 → 5,868,800¢ |
+| bearing year for a year-0 establish | `age = yearIndex - 0 + 1`; age 3 at `yearIndex 2` (day ≥ 731) → 1,095-day horizon, not 730 |
 
-## Historical reconciliation
+## Year-boundary assertions (source-derived, not runtime-probed)
 
-- Prior folder `prompt_results/consequences/crops/grape-vineyard/` was read after current source derivation. All prior F1–F19 remain open in current source; none was resolved by a later commit. The prior "Resolved as no-defect" training cost factor remains no-defect. Full mapping is in `findings-and-fixes.md#Resolved since prior audit`.
-- No claim from `plans/`, `deferred/` or old prompt prose was used to establish current status.
+- **No reset on rollover:** no path rewrites `perennialBlock`, `field.lastPerennialHarvestYearIndex`, `field.lastPerennialRemovalYearIndex`, `state.structures`, or the inventory lots at the 365-day boundary. The only reset is `extendedSystems.wellbeing.workedHoursToday = 0` in the wellbeing night pass (`labor-system.ts:452`).
+- **Prune season wrap:** `careSeasonStartYear` maps days ≥345 to the current year and days <345 to `yearIndex − 1`; a prune on day 350 of year N and on day 50 of year N+1 both satisfy the same season id, and a harvest on day 200 of year N+1 checks that season.
+- **Thin year guard:** `lastThinYearIndex === clock.yearIndex`; the window (110–170) does not wrap, so the guard expires exactly at the year boundary.
+- **Yield history:** appends are capped at 4 by `.slice(-4)`; `backfillSkippedYears` uses the sort-and-trim `boundedYieldHistory` and keeps the current harvest.
+- **Structure:** the 0.5/30-day wear continues across the year boundary; `fullResaleValueCents` is stamped on the first write and is not reset.
+- **Block age:** recomputed from `clock.yearIndex - establishedYearIndex + 1`; never stored.
 
-## Overall verification result
+## Replay / duplicate-call assertions (source-derived, not runtime-probed)
 
-**Source-verified, not runtime-probed.** The vineyard block is a real, registered, stateful engine entity with live care, harvest, sale, refusal, disposal, removal and observation paths, but 19 named findings (one Critical, two High, ten Medium, six Low) prevent a "Fully functional" verdict. Economic monetisation inside 365/730 days is source-impossible and the canonical opening cannot afford establishment; both are disclosed by status tools. Overall verdict: **Partially functional**, with technical support **Partial** and economic result **Not functional inside the scored horizon**.
+- **Establish twice:** second call `PRECONDITION_FAILED` (`field.perennialBlock !== undefined`), no ledger line.
+- **Prune twice in a season:** `PRECONDITION_FAILED` (`lastPruneSeasonStartYear` guard), no second `labor` posting.
+- **Thin twice in a year:** `PRECONDITION_FAILED` (`lastThinYearIndex` guard).
+- **Harvest twice:** `ALREADY_HARVESTED` (field mark and real yield-history row) or `DUPLICATE_LOT` if the inventory id exists.
+- **Sell twice:** second call `NO_SUCH_LOT` (lot consumed); one `cash`/`crop_sales` posting.
+- **Dispose twice:** second call `NO_SUCH_LOT`; one 2,500¢ posting.
+- **Remove twice:** second call `NO_PERENNIAL_BLOCK`; one structure removal and one salvage posting.
+- **Snapshot replay:** all stamps are plain JSON on `field`/`structures`/`inventory`/`ledger`; the guards read the persisted stamps, so a replay cannot double-post. Not runtime-probed.
+
+## Explicit non-re-probed statements
+
+- No fixed-seed public-dispatcher probe was authorised or performed. No `seed 2`/`seed 3` repetitions, no 730-day or 1,095-day replay, and no harness-fault measurement were run.
+- No test file, build, typecheck, lint, or `lat check` was executed.
+- Every claim in this report is **source-verified** (or explicitly marked committed-artifact / historical / divergence-from-prompt). No **runtime-probed** claim is made.
+- The "Not verifiable" alternative for the runtime dimension is retained: technical and economic verdicts are source-derived conclusions, not measured outcomes.
+

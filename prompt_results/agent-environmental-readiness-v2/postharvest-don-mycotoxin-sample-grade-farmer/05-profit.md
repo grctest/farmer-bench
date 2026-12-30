@@ -1,61 +1,62 @@
-# Stage 5 — Profit: does the sample dockage reach cash once, and does a cool dry bin show a real counterfactual advantage?
+# Stage 5 — Profit
 
-**Questions (prompt §3.5):** (a) does the sample dockage reach cash once; (b) does a cool dry bin
-show a real counterfactual advantage?
+## Scope
 
-## (a) Dockage reaches cash once — WORKS (source-verified)
+Does the sample dockage reach cash once, and does a cool dry bin show a real
+counterfactual advantage?
 
-- `sell_spot` derives the effective grade through `settlementGradeCapForLot`
-  (`markets-tool-sell-spot.ts:608-628`) and prices the lot with `settledLotPriceCents(...)`
-  (`:632-674`), passing `grade: spotGrade`. The grade discount is applied once in the quote; the
-  lot's `valueCents` already embeds harvest quality, so no caller price enters.
-- `settle_elevator` calls `effectiveGradeForLot` and builds an engine-authoritative ticket
-  (`logistics.ts:1741`). `buildSettlementTicket` (`elevator.ts:922`) collects line items once —
-  `grade_discount`, `cracked_grain_dockage`, `bin_mixing_dockage`, `mycotoxin_dockage`,
-  `inspection_defect`, `handling`, `freight` (`:946-960`) — and guards against double-applying
-  reputation (`:969-975`: passing both a pre-adjusted price and a multiplier throws). There is a
-  single receipt key per payment, so retries cannot post a second cash credit
-  (`lat.md/marketing-channels.md#Elevator and freight`).
-- NAV is consistent with the single-source grade table: `settlementGradeCapForLot` uses
-  `GRADE_DISCOUNTS['sample']` (`crop-quality.ts:2721-2726`) and `computeNav` (`scoring.ts:1032`)
-  marks inventory from persisted lot book value via `lotNavLines` (`zone-observability.ts:281-303`).
-  Forced-liquidation applies the one published inventory haircut (0.85) via
-  `FORCED_LIQUIDATION_HAIRCUTS` (`scoring.ts:1054`). A sale does not double-credit NAV.
-- No separate `mycotoxinDockageCents` producer exists in `src/`; the only occurrences are the
-  ticket input and line (`elevator.ts:888`, `:951`). The dockage is delivered through the single
-  grade cap, which is why it posts once.
+## What the design docs promise
 
-## (b) Cool dry bin counterfactual — PARTIAL (finding F2, Medium)
+- `lat.md/marketing-channels.md#Elevator and freight` — `buildSettlementTicket`
+  prices the load and posts one settlement; `spotQuoteForLot` is the single quote
+  chain.
+- `lat.md/crop-operations.md#Hauling and storage` — one persisted lot quality and
+  one grade; `gradeDiscountFromPriceCents` prices the sample grade.
+- `lat.md/scoring.md#NAV and outcomes` — held inventory is marked to the outlet quote
+  and a sample lot is worth less than a clean one.
 
-The **mechanics** for a real counterfactual exist in state:
-- `dry_batch` / Night dryer (`drying.ts#planDryerBatch`, `dryerBatchFuelGallons`, `dryGrainLot`)
-  remove moisture and restart the aging clock; `clearWetClockIfDry` (`drying.ts:435`) clears the
-  wet clock at a profile's safe-moisture ceiling; `aeratedMoisturePct` (`:1209`) and
-  `withAerationMetadata` let an aerated lot approach a lower equilibrium that can only reduce the
-  index (`mycotoxinRiskIndex:1347-1354`). A cool dry bin therefore genuinely settles at a better
-  grade/cash than a warm wet held bin.
-- The scripted driver dries a wet lot before `sell_spot` precisely because elevator acceptance
-  otherwise fails (`lat.md/runner-scripts.md#Scripted runs and runners#Scripted farm driver`).
+## What the code does (source-verified)
 
-The **published evidence** for the advantage is missing:
-- `COUNTERFACTUAL_SPECS` in `src/farmbench/runner/lifecycle-drivers-environmental.ts` contains
-  proxy lenses that set lot grade/value directly: `13-grain-grade-haircut-farmer` (`:1190`),
-  `14-moisture-shrink-drying-farmer` (`:1197`), `15-mycotoxin-phi-downgrade-farmer` (`:1204`),
-  `ambient-humidity-aeration-farmer` (`:1114`). None drives
-  moisture × bin-temperature × wet-hours × DON through `mycotoxinRiskIndex` and sells the lot
-  through the public tools, so no paired *warm-wet held vs cool-dry bin* NAV/cash delta is
-  published. (Committed-artifact check: the registry is source-visible; no runtime re-probe was
-  performed.)
+- `src/farmbench/engine/elevator.ts#buildSettlementTicket` builds
+  `gross − grade_discount − moisture_shrink − drying − … = net`; the only live deposit
+  of sample dockage is `gradeDiscountCents` (15% at `GRADE_DISCOUNTS.sample`).
+- `src/farmbench/engine/elevator.ts:850,913` declares/prints a `mycotoxin_dockage`
+  line from `mycotoxinDockageCents`, but no caller passes it — the line is dead.
+- `src/farmbench/engine/scoring.ts#computeNav` values grain inventory through the
+  outlet quote, so a sample lot marks lower.
+- Wet-holding dynamics: `advanceWetHoldingClocks` (storage-logistics.ts:959) adds
+  `elapsedHours` each Night; `createMarketSystem` runs it after the nightly close.
 
-## How to fix
+## Runtime evidence (runtime-probed)
 
-Add a paired lens to `COUNTERFACTUAL_SPECS` with arms `grain_warm_held` / `grain_dried` (or
-`grain_cool_dry`), `metric: 'nav' | 'cash'`, an opening transform setting `moisturePct`,
-`grainTemperatureC`, `wetHoldingHours` and `donRiskPct` on a grain lot, and a `sell_spot` settlement
-step; regenerate `docs/reference/scripted-year-baseline.json` so the cool-dry-minus-warm-wet delta
-is recorded and pinned. (Optional, Low: consider re-marking storage-acquired `sample` grade into
-the holding NAV line, which currently uses book `lot.valueCents`.)
+`probes/probe-profit.seed1.out` (seed 1, 100 bu winter wheat at the elevator):
 
-**Intent cited:** `lat.md/scoring.md#NAV and counterfactual evidence`,
-`lat.md/marketing-channels.md#Elevator and freight`, `lat.md/crop-operations.md#Hauling and storage`.
-**Evidence:** source-verified + committed-artifact; no runtime probe.
+| Policy | Grade | Price/bu | Ticket | Cash delta |
+|---|---|---|---|---|
+| Warm wet (16%, 30 °C, 60 h) | `sample` | 510 | gross 60,000 − `grade_discount` 9,000 = 51,000 | **51,000** |
+| Cool dry (12%, 15 °C, 0 h) | `US No. 1` | 600 | gross 60,000 | **60,000** |
+
+- **Once:** the warm-wet settlement posts exactly one `grade_discount` line
+  (−9,000c) and one ledger posting (`cash` +51,000 / `crop_sales` −51,000); the cash
+  delta equals `netRevenueCents`. No `mycotoxin_dockage` line is present.
+- **Counterfactual advantage:** the cool dry bin is worth **+9,000c** over the same lot
+  held warm and wet (15% sample haircut). The advantage is real and reaches cash.
+- **Night accumulation:** across four Night passes the wet clock climbed
+  69 → 78 → 87 → 96 h and the composed index climbed 61 → 69 → 77 → 85, so holding the
+  wet lot really deteriorates.
+- **Remedy unreachable (blocking):** every public way to move the lot to the cool dry
+  state fails with `VALIDATION_ERROR / INVARIANT_VIOLATION — Canonical JSON does not
+  allow values of type undefined`:
+  - `manage_storage action=dry` (16% → 13.5%, day 300),
+  - `manage_storage action=dry_batch` (16% → 13.5%, day 300),
+  - `manage_storage action=aerate` (24 h on dry air, day 143; equilibrium 10.4%).
+  The lot's moisture stays 16% and its wet clock stays at 60 h after each attempt.
+  The cause is `drying.ts#clearWetClockIfDry` writing explicit `undefined` fields
+  (`wetHoldingHours: undefined`, `wetHoldingLimitHours: undefined`), which canonical
+  JSON rejects.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **dockage reaches cash exactly once and the cool-dry advantage is real,
+  but the drying/aeration remediation for a wet-clock lot crashes** (F-02, F-07)

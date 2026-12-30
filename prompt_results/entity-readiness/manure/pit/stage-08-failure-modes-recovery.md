@@ -1,33 +1,40 @@
-# Stage 8 — Failure modes and recovery (`pit`)
+# Stage 8 — Failure modes and recovery
 
-All statements **source-verified**; no runtime probe.
+## Scope
 
-## Evidence matrix
+Enumerate overflow, missed collection, expired dead-stock deadline, setback breach, winter ban, insufficient spreader capacity and a caller-forged nutrient value. Verify each rejection is specific, non-destructive and recoverable without minting cash or nutrients.
 
-| Failure | Specific / non-destructive behavior | Next enabling tool & recovery | Exact source symbol | Result |
-|---|---|---|---|---|
-| Overflow | `MANURE_OVERFLOW` notice with facility id, day/year; fine 12,000c (pit) posted once per episode via `manureOverflowMarks`; mark clears below 90% fill. | `manage_manure` (haul/sell/pile to free headroom). Lawful cure reduces `levelKg`; no nutrient mint. | `manure-storage.ts#advanceManureStorageNight` `:590-623`; `observe-alerts.ts:4512`. | Pass |
-| Missed collection | `COLLECTION_MISSED` notice with last pickup and due day; stamped once per due ordinal in `programsState.applications`. | `collect_waste`; registered and checked by `get_waste_status`. | `waste-system.ts#advanceWasteNightTick` `:499-540`; `observe-alerts.ts:4516`; `tools/registry/operations.ts:226`. | Pass |
-| Expired dead-stock deadline | Night inspection computes `deadStockDeadlineHours(0.5)` = 48 h from the 24–72 h band, charges `dead_stock` duty once/day via `chargeWasteDuty`, emits `WASTE_INSPECTION`; separate `DEAD_STOCK_OVERDUE` notice from predation. | `get_waste_status` / `manage_predation`; disposal via `husbandry_task dispose` retires the record. | `waste-system.ts#deadStockDeadlineHours` `:379-389`, `#advanceWasteNightTick` `:679-755`; `predation.ts:1043`; `observe-alerts.ts:4520`. | Pass |
-| Setback breach | `manureSetbackCheck` returns specific `setback_breach:*` warnings; application still commits at 0.5 efficacy and records `manure_runoff` for the lottery. | `get_manure_applications` / `get_mmp_status`; agent may move to a compliant field or accept the priced risk. | `manure-application.ts#manureSetbackCheck` `:646-703`; `manure.ts:559-598`. | Pass |
-| Winter ban | `manureWinterSpreadAssessment` gives `snow_covered_ground`/`frozen_ground` reasons; 0.5 efficacy + `manure_window` violation; caller boolean ignored and echoed. | `get_waste_status`/`get_mmp_status` readouts; **the sole state-issued exemption (`emergency_dnr_variance`) has no writer — H-01**. | `manure-application.ts#manureWinterSpreadAssessment` `:204-280`, `#manureVarianceActive` `:182-192`; `manure.ts:471-515`, `:479-482`. | **Partial (H-01)** |
-| Insufficient spreader / haul capacity | `INSUFFICIENT_INVENTORY` when `kg > facility.levelKg`; `CAPACITY_EXCEEDED` when `acres > field.acres`; `RECORD_CAP_EXCEEDED` at 24 hauls/year and 12 windrows; `INSUFFICIENT_FUNDS` with `borrow_operating_line`. State unchanged on every refusal. | `manage_manure` with a smaller whole-kg quantity, another field/later day, or borrow. | `manure-storage.ts#haulManure` `:764-786`, `#buildCompostPile` `:876-886`; `manure.ts:264-277`; `compliance.ts#fileManureManagementPlan` `:147-158`. | Pass |
-| Caller-forged nutrient value | No caller nutrient number is read; profile/species/units come from state + catalog; `validateManureProfile`, `validateManureApplicationRecordUnits` and the record invariant reject bad identities; forged `animal_unit_capacity`/variance/weather are echoed in `ignoredArgs`. | Re-call with valid ids/method; state unchanged on validation failure. | `manure.ts:418-447`, `:453-495`, `:681-701`; `manure-application.ts:348-430`; `manure-invariants.ts#assertManureApplicationRecords` `:27-125`. | Pass |
+## Matrix
 
-## Complete trace
+| Failure mode | Behaviour | Recoverable? | Evidence |
+|---|---|---|---|
+| Overflow | `advanceManureStorageNight` accepts up to headroom, clamps level, removes unaccepted `clampLossKg` from the herd pool, debits `MANURE_STORAGE_KINDS[kind].overflowFineCents` (pit 12,000¢) once per facility episode, emits `MANURE_OVERFLOW` → `manage_manure`. | Yes: haul/pile/apply to clear level; mark clears at ≤90% fill. | `source-verified` |
+| Missed waste collection | `advanceWasteNightTick` emits one `COLLECTION_MISSED` notice per due ordinal, spanning year rollovers, with `enablingTool: collect_waste`; no cash penalty. | Yes: `collect_waste collected:true` resets `lastCollectionDay`; same-day repeat is idempotent. | `source-verified` |
+| Expired dead-stock deadline | `deadStockDeadlineHours` 24–72 h; the Night sweep flags overdue dead stock and samples the waste inspection, charging `dead_stock` (22,000¢) only if sampled. Not pit-specific; included because it shares the waste duty seam. | Yes: disposal task clears the death count. | `source-verified` |
+| Setback breach | `manureSetbackCheck` returns `breach: true`, `efficacyFactor: 0.5`; handler records a `manure_runoff` violation and cuts applied nutrients; does not block. | Yes: retry on a compliant field or accept reduced efficacy; violation feeds inspection lottery. | `source-verified` |
+| Winter ban | `manureWinterSpreadAssessment` / `isWithinProvisionalWinterManureBan` sets `winterProhibited`, cuts efficacy ×0.5, records `manure_window`; caller `emergency_dnr_variance` is ignored; a persisted variance via `issue_dnr_variance` lifts it. | Yes: wait for window or use the state-issued variance; caller attestation cannot clear it. | `source-verified` |
+| Insufficient spreader capacity | **Not implemented.** `apply_manure` mutates immediately; no spreader/work-order capacity check exists and `laborMachineryAndSpreadingCost: 'not_modeled'`. | n/a | `source-verified` |
+| Caller-forged nutrient value | Nutrients are derived by `calculateManureNutrients` from herd species and `manureKg`; no nutrient argument is read. Forged `animalUnitCapacity`, `water_class`, `snow_cover_cm`, `ground_frozen`, `emergency_dnr_variance` are echoed in `ignoredArgs` or not in the schema. | n/a — no mint. | `source-verified` |
+| Insufficient inventory / unknown ids | Haul/pile require `kg <= facility.levelKg`; apply requires `manureKg <= herd.manureKg`; missing facility/windrow/field returns `NOT_FOUND`/`UNKNOWN_FIELD`; state unchanged. | Yes. | `source-verified` |
+| Compost not ready | `applyFinishedCompost` returns `NOT_READY` until `turnCount >= 3` and age ≥ 60 days; `turnCompost` returns `PREREQUISITE` if <7 days since last turn. | Yes: turn then wait. | `source-verified` |
+| Same-day duplicate compost | Two cured windrows on the same field/day: `applySoilAmendment` no-ops at cost 0, linear nutrient add still occurs for the second — **PIT-05 (Medium)**. | Cost bypass; field nutrients double-add. | `source-verified` |
+| Duplicate register / cap | Duplicate facility id returns `ALREADY_CONTAINED`; >12 facilities `RECORD_CAP_EXCEEDED`; >24 hauls/year `RECORD_CAP_EXCEEDED`; no state change. | Yes. | `source-verified` |
 
-- **Public tool / exact schema.** Same tools as stages 1/3/5 plus `collect_waste`, `contain_spill`, `file_report`, `borrow_operating_line`, `get_waste_status`, `get_mmp_status`; all are admitted registry entries. **source-verified.**
-- **Registration / availability predicate.** Refusal paths execute inside the handler after dispatcher validation; idempotency stamps live in `programsState.applications` and `manureOverflowMarks`. **source-verified.**
-- **Handler / engine mutation on refusal.** `ManureResult` failures return the original `state` object (e.g., `manure-storage.ts:750-786`); `applyManure` validation failures return `{ state, code, data }` without writing soil/records; the one intentional `throw` is after unit validation of an internally built record (`:697-701`), a fail-closed guard, not caller-driven state corruption. **source-verified.**
-- **Scheduler / Night caller.** Waste/MMP penalties and notices post in `finance/lending-night.ts:126,168`; overflow/cure in `finance-system.ts:186`; all use once-per-coordinate stamps. **source-verified.**
-- **Persisted state / invariants.** `manureOverflowMarks` must name live facilities (`invariants-extra.ts:1419-1426`); `lastHerdKg ≥ 0` (`:1406-1414`); application records must satisfy nutrient and date identities (`manure-invariants.ts:27-125`). **source-verified.**
-- **Observation / alert.** All failure notices carry codes mapped by `noticeEnablingTool` (`observe-alerts.ts:4512-4521`); `manage_manure status` returns specific result codes and alert ids. **source-verified.**
-- **Ledger / NAV settlement.** Fines/duties debit `fines`/`utilities` and credit `cash` once per stamp; no path mints cash or nutrients on a rejection. **source-verified.**
+## Rejection specifics observed
+
+- `NOT_FOUND`, `UNKNOWN_FIELD`, `UNKNOWN_ID`, `INSUFFICIENT_INVENTORY`, `VALIDATION_ERROR`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `PREREQUISITE`, `NOT_READY`, `UNSUPPORTED`, `OUT_OF_WINDOW` are all in `TOOL_RESULT_CODES` (`src/farmbench/tools/tool-codes.ts`) (`source-verified`).
+- `apply_manure` validates malformed `hours_to_incorporation` before writing soil/manure/compliance state (`source-verified`).
+
+## Trace
+
+- **Tools:** `manage_manure`, `apply_manure`, `issue_dnr_variance`, `collect_waste`, `contain_spill`, `file_report`.
+- **Handlers / engine:** `manureStorageToolEntries`, `applyManure`, `issueManureVariance`, `advanceManureStorageNight`, `advanceWasteNightTick`, `manureSetbackCheck`, `manureWinterSpreadAssessment`.
+- **Persisted state:** facilities/level, marks, violations, notices, ledger/cash.
+- **Invariants:** `assertManureStorageState`; `assertManureApplicationState`; ledger.
+- **Observation:** warnings, alerts, notices, `get_mmp_status`, `get_waste_status`.
+- **Exact symbols:** `manureStorageSafe`, `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureVarianceActive`, `recordViolation`, `advanceWasteNightTick`, `deadStockDeadlineHours`, `pollutionLiabilityCents`, `manureStorageFor`.
+- **Evidence class:** `source-verified`.
 
 ## Verdict
 
-**Partial.** Six of seven failure/recovery paths are specific, non-destructive and recoverable. The winter-ban "sole exemption" is unreachable (H-01), so a compliant agent cannot lift that efficacy cut in-run.
-
-## Resolved since prior audit
-
-Prior "Pass" row covered these guards; current source confirms them. H-01 is newly identified from the absence of any `manureVariances` writer and was not in the prior report. **historical** lead only.
+**Partially functional** — overflow, setback, winter, forged-attestation and id/state-recovery paths are specific and non-destructive; insufficient spreader capacity does not exist as a failure mode.

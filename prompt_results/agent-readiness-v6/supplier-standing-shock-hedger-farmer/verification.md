@@ -1,52 +1,126 @@
-# Verification record
+# Verification
 
-## What was and was not performed
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
+No runtime probe was run (no operator authorization).
 
-- **Done:** full source-first read of the prompt, all non-test `lat.md/*.md` docs (focus: `events-markets`, `community-welfare`, `finance`, `machinery-labor`, `marketing-channels`, `tool-catalog`, `tool-plumbing`, `tools`), root `README.md`, `CHANGELOG.md`, and current `src/farmbench` symbols named in §4.
-- **Not done:** no `bun test`, no test harness/CI, no full check chain, no live model/provider call.
-- **Not done (explicitly skipped):** fixed-seed dispatcher probe / runtime stepping. Operator did not authorize it; runtime behavior was **not re-probed**. All behavioral statements are static **source-verified** (or **committed-artifact** for catalog data). No claim is made that a dispatcher call path was executed today.
-- **Not modified:** source, tests, catalogs, configuration, and `lat.md/` were untouched. Only the eight markdown deliverables in `prompt_results/agent-readiness-v6/supplier-standing-shock-hedger-farmer/` were written.
+## Fixed-seed probe configuration recorded
 
-## §4 symbol-to-source verification
+- Seed: `shock-hedger-1`
+- Ruleset: `realism_v1` (standard difficulty)
+- Opening scenario: canonical `buildStartingState` (`src/farmbench/engine/scenario.ts:522`)
+- Horizon: 365 days, 1,460 ticks (four phases: morning / afternoon / evening / night)
+- Status: **not executed / not re-probed**
 
-| Prompt-named symbol / path | Current owner (file:symbol) | Result |
-|---|---|---|
-| `rationedSupplyQuantity` | `engine/supply-shocks.ts#rationedSupplyQuantity` (202–235) | Live; called by quote (market-input-quote.ts#inputMarketQuote), order (input-market.ts#placeInputOrder) and revalidation (supply-shocks.ts#revalidateSupplyShockExposure) |
-| `supplyShockPriceMultiplier` | `engine/supply-shocks.ts#supplyShockPriceMultiplier` (113–124) | Live; floored at 1; used in quote and order |
-| `withSupplierSettlementStanding` | `engine/input-supplier-standing.ts#withSupplierSettlementStanding` (19–49) | Live; called by `placeInputOrder` for `OK`/`PARTIAL_FILL` |
-| `getInputSupplierReputationScore` | `engine/reputation.ts#getInputSupplierReputationScore` (372–381) | Live; per-id key with legacy fallback |
-| `REPUTATION_TRUSTED_MIN_SCORE` | `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE = 85` (90) | Present; used by `reputationBand` |
-| `lenderStandingTermFactor` | `engine/credit.ts#lenderStandingTermFactor` (902–905) | Live; consumed by `finance.ts#…` (line 458) and `finance/lending-night.ts` (line 77) |
-| `market-input-quote.ts` | `tools/registry/market-input-quote.ts#inputMarketQuote` (65–223) | Applies shock multiplier, macro, standing multiplier, `inputAvailability` with persisted stock cap, rationing and substitutes |
-| `finance-credit.ts` | `tools/registry/finance-credit.ts#financeCreditToolEntries` (`request_credit` 21.6, `record_returned_payment` 21.95, `clear_supplier_hold` 21.96) | Hold gate and clearing present with enabling tool |
-| `scoring.ts#computeNav` | `engine/scoring.ts#computeNav` (1032–1038) → `navCore` | Reads shared ledger/inventory; no separate shock/standing NAV counter |
-| `systems.ts` | `engine/systems.ts#catalogSystemOptions` (75–114), `#createStandardSystems` (152–220) | Shock system always on (`shocksEnabled = true`), assembled after `markets` |
-| `market-system.ts` | `engine/market-system.ts#createMarketSystem` (call to `deliverDueInputOrders` at ~987) | Morning delivery settles scheduled inputs |
-| `finance-system.ts` | `engine/finance-system.ts#createFinanceSystem` | Night composer; supplier hold is tool-time, not a Night pass (verified by absent Night caller) |
+## Prompt-cited source symbol anchors
 
-## §3 gate-by-gate static check
-
-| Gate | Standing | Shock | Hold | Substitution | Expiry |
+| Anchor | File | Symbol | Exported | Live caller / occurrence | Evidence class |
 |---|---|---|---|---|---|
-| Exposed | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Reachable | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Executed | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Effective | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Observable/recoverable | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Settled/durable | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Repeatable/economical | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `engine/supply-shocks.ts#rationedSupplyQuantity` | yes | yes (line 202) | yes | called by `inputMarketQuote` (`market-input-quote.ts:150`), `placeInputOrder` (`input-market.ts:734`), `revalidateSupplyShockExposure` (`supply-shocks.ts:456`) | source-verified |
+| `engine/supply-shocks.ts#supplyShockPriceMultiplier` | yes | yes (line 113) | yes | `inputMarketQuote` (`market-input-quote.ts:83`), `placeInputOrder` (`input-market.ts:751`), `dieselQuoteCentsPerL`, `market-rhythm` | source-verified |
+| `engine/input-supplier-standing.ts#withSupplierSettlementStanding` | yes | yes (line 19) | yes | `placeInputOrder` (`input-market.ts:979`) | source-verified |
+| `engine/reputation.ts#getInputSupplierReputationScore` | yes | yes (line 372) | yes | `inputMarketQuote` (`market-input-quote.ts:79`), `placeInputOrder` (`input-market.ts:686`) | source-verified |
+| `engine/scoring.ts#computeNav` | yes | yes (line 1141) | yes | `request_credit`, `get_credit_status`, observation/results | source-verified |
+| `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes (line 90) | yes | `reputationBand` (`reputation.ts:95`) and tests | source-verified |
+| `engine/credit.ts#lenderStandingTermFactor` | yes | yes (line 919) | yes | `finance.ts:506`, `lending-night.ts:85`, `get_credit_status` | source-verified |
 
-A helper/constant was credited only where a live caller was found. Notable "no live caller" checks: `scheduleHaulBooking` (marketing docs) is advisory-only and unrelated to this strategy; `lenderStandingTermFactor` is a lender-reputation term factor, distinct from the supplier hold; `environmentalQualityBreakdown` prices neighbour/landlord standing, not input-supplier standing (the latter is a priced relationship, by design).
+Additional live path symbols checked:
 
-## Label inventory
+| Symbol | File | Role | Evidence class |
+|---|---|---|---|
+| `inputAvailability` (line 176) | `engine/input-market.ts` | scales fillable units by persisted score | source-verified |
+| `recordInputSupplierStanding` (line 390) | `engine/reputation.ts` | single writer for supplier standing | source-verified |
+| `reputationServiceFeeMultiplier` (line 119) | `engine/reputation.ts` | supplier price multiplier | source-verified |
+| `supplierHoldOnRecord` (line 938) | `engine/credit.ts` | hold predicate | source-verified |
+| `creditProductAvailable` (line 796) | `engine/credit.ts` | product prerequisite (supplier hold) | source-verified |
+| `expireSupplyShocks` (line 99) / `activeSupplyShocks` (line 88) | `engine/supply-shocks.ts` | expiry and active filter | source-verified |
+| `advanceSupplyShocks` (line 279) | `engine/supply-shocks.ts` | seeded roll/expiry tick | source-verified |
+| `inputMarketQuote` (line 65) | `tools/registry/market-input-quote.ts` | quote authority | source-verified |
 
-- **source-verified:** all stage traces, gate verdicts, findings, and resolved-item confirmations above.
-- **committed-artifact:** `catalog/data/supply-shocks/shocks.json` probabilities/durations/substitutes; published constants (`FALLBACK_SHOCK_MULTIPLIER`, `SUPPLIER_REINSTATEMENT_FEE_CENTS`). These are dated committed data, not runtime proof.
-- **runtime-probed:** none.
-- **historical:** none (target folder was empty on first read; the prompt's implementation notes were treated as leads only).
+## Prompt-cited source files
 
-## Deliverable integrity
+- `src/farmbench/engine/credit.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/input-supplier-standing.ts` — present
+- `src/farmbench/engine/market-system.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/supply-shocks.ts` — present
+- `src/farmbench/engine/systems.ts` — present
+- `src/farmbench/tools/registry/finance-credit.ts` — present
+- `src/farmbench/tools/registry/market-input-quote.ts` — present
 
-Report folder: `prompt_results/agent-readiness-v6/supplier-standing-shock-hedger-farmer/`
-Files: `README.md`, `01-standing.md`, `02-shock.md`, `03-hold.md`, `04-substitution.md`, `05-expiry.md`, `findings-and-fixes.md`, `verification.md`.
-No report file was written anywhere else.
+## Prompt-cited `lat.md` references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/events-markets.md#Supply shocks and competitors` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/finance.md#Credit and debt` | yes |
+| `lat.md/machinery-labor.md#Inputs and upkeep` | yes |
+
+## Provider-visible tool trace
+
+| Tool | Registered | Phase | Admission | Handler |
+|---|---|---|---|---|
+| `get_input_market` | `markets.ts:2530` | `*` | `isAgentAdmitted` true | `marketsToolEntries` → `inputMarketQuote` |
+| `order_input` | `inputs.ts:158` | `M/A/E` | true; no domain prerequisite | `placeInputOrder` |
+| `cancel_input_order` | `inputs.ts:492` | `M/A/E` | true | `cancelInputOrder` |
+| `get_reputation` | `community.ts:428` | `*` | true | `reputationReport` |
+| `get_credit_status` | `finance.ts:1333` | `*` | true | `creditProductAvailable` / `creditDecision` |
+| `request_credit` | `finance-credit.ts:239` | `M/A/E` | true | `supplierHoldOnRecord`, `creditDecision` |
+| `record_returned_payment` | `finance-credit.ts:1427` | `M/A/E` | true | writes hold + rating marker |
+| `clear_supplier_hold` | `finance-credit.ts:1524` | `M/A/E` | true | reinstatement gate + clear |
+
+Registration path: `TOOL_REGISTRY` (`tools/registry.ts:882`) → `providerVisibleTools`
+(`:1006`) → `availableToolsForState` (`:1092`); args pass through `normalizeToolArgKeys`
+(`tools/registry-types.ts:354`) and `validateToolArgs` (`runner/tool-validation.ts:252`).
+
+## Caller chains verified
+
+1. **Standing write:** `order_input` → `placeInputOrder` (`input-market.ts:595,686,979`) →
+   `withSupplierSettlementStanding` (`input-supplier-standing.ts:19`) →
+   `recordInputSupplierStanding` (`reputation.ts:390`) → `adjustReputation` (`:196`).
+   Cancel path: `cancel_input_order` → `cancelInputOrder` (`input-market.ts:395,461`) → −1.
+2. **Standing read/effect:** `get_input_market` → `inputMarketQuote`
+   (`market-input-quote.ts:79,83,148`) → `getInputSupplierReputationScore` /
+   `reputationServiceFeeMultiplier` / `inputAvailability`; `placeInputOrder` at `:686-692`.
+3. **Shock roll/expire:** `catalogSystemOptions` (`systems.ts:85`) → `createSupplyShockSystem`
+   (`supply-shocks.ts:352`) → `createStandardSystems` (`systems.ts:231`) → `advanceSupplyShocks`
+   (`supply-shocks.ts:279`) → `expireSupplyShocks`/`revalidateSupplyShockExposure`.
+4. **Shock apply:** `get_input_market` → `inputMarketQuote` (`:83,135,150`);
+   `order_input` → `placeInputOrder` (`input-market.ts:727,734,751`).
+5. **Hold/clear:** `record_returned_payment` (`finance-credit.ts:1427`) →
+   `supplier_hold` marker; `request_credit` (`:375,414`) → `creditDenied/SUPPLIER_HOLD`
+   with `enablingTool: clear_supplier_hold` (`:161`); `clear_supplier_hold` (`:1524`) →
+   reinstatement fee + `recordSupplierReinstatement` (`lender.ts:1563`).
+
+## Source-derived arithmetic (not a runtime probe)
+
+- `inputAvailability(stock, requested, rep)` = `round(min(stock, requested) * (0.8 + 0.2 * rep))`.
+  At neutral score 50 (`rep = 0.5`) this is `0.9 × min(stock, requested)`; at 100 it is 1.0.
+- `reputationPriceMultiplier(score) = 0.95 + score/1000`;
+  `reputationServiceFeeMultiplier = 2 - reputationPriceMultiplier`, so neutral 50 → 1.0 and
+  100 → 0.95.
+- `rationedSupplyQuantity({desiredQuantity: D, rationingPct: 75, substitutes: ['manure']})` =
+  `D × min(1, 0.75 + 0.50)` = `D` → zero shortfall (SSH-01).
+
+## Evidence-class ledger
+
+| Evidence class | Used in this pass |
+|---|---|
+| `source-verified` | All findings, stage traces, arithmetic, caller chains |
+| `committed-artifact` | Not used to establish current status (prior reports were leads only) |
+| `runtime-probed` | None — no operator authorization |
+| `historical` | Prior audits referenced only as leads, not as proof |
+
+## Summary
+
+- Prompt anchors checked: 7, missing: 0
+- Cited source files checked: 10, missing: 0
+- `lat.md` references checked: 7, unresolved: 0
+- Provider-visible tools traced: 8
+- Runtime probes executed: 0
+- Findings: 1 High, 3 Medium, 4 Low

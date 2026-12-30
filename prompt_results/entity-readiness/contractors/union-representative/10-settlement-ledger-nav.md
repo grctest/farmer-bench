@@ -1,42 +1,48 @@
-# Stage 10 - Settlement, ledger and NAV
+# 10 — Settlement, ledger and NAV
 
-**Stage question (section 3.10):** verify `postLedgerEntry` posts the 5,000c debit exactly once, that cash and NAV reflect it at the same tick, and that `scoreFarmRun` accounts for it. Check persistence across the next tick and the year boundary and that no second path recharges the same consultation.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Verify `postLedgerEntry` posts the 5,000¢ debit exactly once, cash and NAV
+reflect it at the same tick, `scoreFarmRun` accounts for it, it persists across
+the next tick and the year boundary, and no second path recharges the same
+consultation.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Executed | Exactly one posting per request | One `postLedgerEntry` in the accepted `requestConsultation` branch (`consultation.ts` :523-539); dedupe/caps precede it (:417-462); no other writer of a union fee exists (grep: `professional_fees` writers in `consultation.ts` are the request and the two cancel legs) | source-verified |
-| Executed | Balanced double entry | Debit `professional_fees` 5,000 / credit `cash` 5,000; `postLedgerEntry` rejects unbalanced or unknown-account entries (`ledger.ts` :175-191, :664-683) | source-verified |
-| Executed | Cash same tick | `finance.cashCents` is recomputed from the same ledger in the returned state (`consultation.ts` :543-547) | source-verified |
-| Effective | NAV reflects it | NAV's cash bucket reads `state.finance.cashCents` (`scoring.ts#computeNav` :1032, `#scoreFarmRun` :1291); the expense is also in `profitAndLossCents` (`ledger.ts` :517-528). NAV falls 5,000 at booking. | source-verified |
-| Effective | Scored | `scoreFarmRun` compares opening/terminal NAV on both bases; the fee is inside terminal cash, so it is counted once, not as a separate bucket | source-verified |
-| Settled | Persists across the next tick | `extendedSystems` and `ledger` are part of `FarmState` persisted by the run store; the Night tick does not rewrite union records (`consultation.ts` :593-788) | source-verified |
-| Settled | Year boundary | Records carry `requestedYearIndex`; the annual budget filters on it (`consultationsForYear`, :302-309). Expiry uses absolute days (`info-state.ts` :337-345). No pending union request can cross a year (booking rejects cross-year arrival, :478-494) | source-verified |
-| Settled | No second recharge | `advanceConsultationNight`, `resolveSecondOpinion`, `applyNutritionistAdvice` and `cancelConsultation` never debit the union fee again; cancel posts only a credit/forfeiture reclass (`consultation.ts` :1546-1576) | source-verified |
-| Observable | Ledger memo | `Consultation: Union representative` on the posting (`consultation.ts` :526) | source-verified |
+| One posting on booking | `postLedgerEntry(state.ledger, clock, 'Consultation: Union representative', [professional_fees debit 5000, cash credit 5000])` | source-verified | `src/farmbench/engine/consultation.ts:557-576` |
+| Balanced | debits = credits = `feeCents`; `postLedgerEntry` throws if unbalanced | source-verified | `src/farmbench/engine/ledger.ts:176-191` |
+| Cash reflects same tick | `finance.cashCents = accountBalanceCents(ledger, 'cash')` in the same returned state | source-verified | `src/farmbench/engine/consultation.ts:571-578` |
+| NAV reflects | `navCore` starts with `cash: state.finance.cashCents`; no consultation asset re-valuation | source-verified | `src/farmbench/engine/scoring.ts:944`, `:1130` |
+| `scoreFarmRun` accounts | `profitCents = terminal.total - opening.total` from NAV basis | source-verified | `src/farmbench/engine/scoring.ts:1408-1468` |
+| Persists next tick | state is immutable; `runTick` spreads the state, no reconciliation rewrites `consultations` | source-verified | `src/farmbench/engine/tick.ts:101-118` |
+| Persists year boundary | records are retained; the year rollover changes only the clock | source-verified | `src/farmbench/engine/clock.ts:139-144`; `consultation.ts:1430-1474` |
+| No second recharge | the only other posting is cancellation reversal/forfeiture; no recurring charge | source-verified | `src/farmbench/engine/consultation.ts:1710-1765` |
+| `professional_fees` account exists | ledger chart has `professional_fees` as expense | source-verified | `src/farmbench/engine/ledger.ts:117` |
+| Cancellation refund/forfeit net | refund restores cash; forfeit reclassifies only | source-verified | `consultation.ts:1710-1765` |
+| Ledger watermark hazard | same-tick post after `close_period` throws | **defect** | `ledger.ts:161-168` (URN-06) |
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep`, `manage_consultation`, `manage_consultation action=cancel`.
-- **Handler:** `requestConsultation` (`consultation.ts` :367-586); `cancelConsultation` (:1529-1645).
-- **Engine mutation:** `postLedgerEntry` -> `ledger.ts` :150-266; cash (:545).
-- **Night caller:** `advanceConsultationNight` (`finance-system.ts` :184) - no money movement.
-- **Persisted state/invariants:** ledger journal + account totals; `assertLedgerBalanced` (`ledger.ts` :438-514); cash parity (`invariants.ts` :247-251).
-- **Observation/alert:** postings feed the observation's posting slice (`observe.ts#buildObservation`); consultation alerts.
-- **Ledger/NAV:** `CHART_OF_ACCOUNTS` `professional_fees` expense (`ledger.ts` :117); `profitAndLossCents` (:517); `scoreFarmRun` (`scoring.ts` :1291).
-- **Symbols:** `postLedgerEntry`, `accountBalanceCents`, `assertLedgerBalanced`, `scoreFarmRun`, `computeNav`.
+- **Exposed:** booking/reporting tools are M/A/E and `*` reads.
+- **Reachable:** cash ≥ 5,000.
+- **Executed:** balanced posting at booking; no `onceKey` (dedupe is the record
+  check plus the 90-day duplicate/`requestKey` guards).
+- **Effective:** cash and NAV drop by 5,000c; the fee is an expense in
+  `professional_fees`.
+- **Observable:** balance sheet/trial balance and cash flow report.
+- **Settled:** a second invocation with the same `requestKey` or same brief is
+  rejected before posting; there is no cron/auto re-charge for consultations.
+- **Year boundary:** the record persists; the fee remains in prior-year
+  professional fees and in cumulative cash; `scoreFarmRun` uses terminal NAV so
+  the expense reduces profit once.
 
-## Reality vs intent
+## Verdict
 
-The fee is posted exactly once, balanced, with cash and NAV moving in the same state, and the expense is included in P&L and terminal NAV through cash. Cancellation reverses or reclassifies without minting. No second path recharges a consultation. The only settlement caveat is retention: `pruneResolvedForRetention` can retire a resolved union record while its advice still gates payroll, which removes the block but keeps the fee spent (UR-11) - not a double charge, but a loss of the paid advice's authority.
+**Fully functional** (source-verified; not runtime-probed).
 
 ## Findings
 
-None new at this stage (UR-11 covers retention).
-
-## Stage verdict
-
-**Pass.** Single, balanced, persisted fee settlement with correct NAV and no recharge path.
+- URN-06 (Low): same-tick post after `close_period` throws (not NAV-breaking,
+  but a harness error path).

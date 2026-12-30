@@ -1,36 +1,85 @@
-# Stage 2 — Reachable
+# Stage 2 — Discovery and interaction (Reachable gate)
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+Scope: can an agent discover `landlord-hansen` through an observation/status tool and
+initiate the documented interaction (a lease with the lessor, a rent renegotiation, a
+lease notice) through a public tool, without hidden state or caller-forged values?
 
-## Evidence matrix
+## Verdict
 
-| Check | Evidence (exact symbol) | Class |
-|---|---|---|
-| Discovery of the named lessor | `registry/community.ts#get_reputation` `:423-485`: full report via `reputationReport(state)` (`:481`) includes `landlord-hansen`; named lookup `get_reputation(id='landlord-hansen' | 'landlord')` resolves through `reputation.ts#getCounterpartyReputation` `:140-143` | source-verified |
-| Discovery of the lease/lessor binding | `registry/leases.ts#get_lease_status` `:1894-1956` publishes each agreement's `landlordId` (from `_elysia/app/src/sessions/observation.ts:1905-1907` projection too), `noticeFiledDay`, `noticeMissed`, `upcomingRent`, `settlements` | source-verified |
-| Interaction: rent request | `registry/land-auctions.ts#request_rent_renegotiation` `:675-776`: phase `M/A/E`, owner binding gate, `UNKNOWN_LEASE`/`LEASE_TERMINATED` codes, reads resolved standing score, returns `quotedOffer` + `enablingTool: decide_rent_renegotiation` | source-verified |
-| Interaction: community-side lease request | `registry/community.ts#negotiate_lease` `:1687-1767`: same authority gate, standing-derived `discountPct` (score ≥ 65), creates pending request, names `decide_rent_renegotiation` as enabling tool | source-verified |
-| Interaction: notice / termination / negotiation | `registry/leases.ts#give_lease_notice` `:1961-2021`, `#terminate_lease` `:2028+`; `registry/advanced-systems.ts#open_negotiation` `:378+` with `subjectKind: 'lease'` and `landlordReputationKey(state, subjectId)` standing resolution at `:453-463` | source-verified |
-| **Broken enabling tool** | The tool named by both request tools cannot accept `decision`/`answer`; see [01-exposed.md](01-exposed.md) LH-C1. A correct agent can reach `pending` but cannot reach `decided` through the public surface. | source-verified |
-| No caller-forged standing | `get_reputation` derives `band` from `reputationBand(record.score)` (`:473`); `renegotiateLeaseRent` clamps `landlordScore` to 0..100 and derives fair rent from state (`:1019-1023`); `adjustReputation` clamps and ignores caller labels | source-verified |
-| Opening prerequisites | `scenario.ts:568-574` creates exactly one active lease on `home_place_40`; `reputation: createReputationState([... NAMED_LANDLORD_ID ...])` `:811-815`; `STARTING_LEASE_ANNUAL_RENT_FACTOR=0.12` (`:88`) with catalog 22,500 c/ac → 108,000 c/yr, two 54,000 c installments | source-verified / committed-artifact |
+**Partially functional (source-verified).** Discovery and the request tools are reachable,
+but the only tool that answers a rent renegotiation (`decide_rent_renegotiation`) cannot be
+dispatched: its arguments are not in the closed dispatch schema. The advertised enabling
+tool therefore dead-ends at the 14-day expiry sweep.
 
-## Full trace
+## Public tool / action surface
 
-| Element | Value |
-|---|---|
-| Public tool / action | `get_reputation`, `get_lease_status` → `request_rent_renegotiation` / `negotiate_lease` → **`decide_rent_renegotiation` (unreachable)** → `get_land_auctions` (pending request read) |
-| Exact schema | `request_rent_renegotiation`: lease id + proposed/rented rent keys admitted (see 01). `decide_rent_renegotiation`: no `decision`/`answer` in provider or dispatch schema. `get_lease_status`: `lease_id`, `notice_id`, paging keys. |
-| Registration / availability predicate | `hasLeaseBindingAuthority(managerId)`: `(managerId ?? ORG_OWNER_ID) === ORG_OWNER_ID` (`registry-types.ts:24-28`); omitted id means owner, so opening-state calls reach the handlers. Phase `M/A/E`; reads `*`. |
-| Handler | `registry/land-auctions.ts:681-775` / `:787-858`; `registry/community.ts:1693-1767` |
-| Engine mutation | Pending request appended to `state.landAuctions.renegotiations` with `decisionDueYearIndex/Day` from `rentRenegotiationDeadline`; no rent or standing change until decision |
-| Scheduler / Night caller | `expireRentRenegotiationsForState` is called on Night (`obligations-night.ts:401`) and the decision path enforces the same expiry (`lease-engine.ts:1919-1937`) |
-| Persisted state and invariants | `RentRenegotiationState` shape includes `id`, `leaseId`, `proposedRentCents`, `status: 'pending'`, decision deadline; unique id from `renegotiations.length + 1` (`land-auctions.ts:744`, `community.ts:1738`) |
-| Observation / alert | `observe-alerts.ts:783-800` covers lease notice/renewal but not the renegotiation decision deadline (LH-L2) |
-| Ledger / NAV settlement | None until decision; on acceptance `withLeaseAnnualRent` updates agreement and parcel rent, standing +1 |
-| Exact source symbols | `availableToolsForState` (tool-phase index in `registry.ts#TOOLS_BY_PHASE:983`), `hasLeaseBindingAuthority`, `rentRenegotiationDeadline`, `RentRenegotiationState`, `landlordReputationKey` |
-| Evidence class | source-verified |
+| Tool | Domain / phase / order | Admitted? | Evidence |
+|---|---|---|---|
+| `get_reputation` | community / `*` / 83 | yes (agentSafe, not placeholder) | `registry/community.ts:427-500`; `TOOL_REGISTRY` admission `registry.ts:1005-1010` |
+| `get_lease_status` | leases / `*` / 29.6 | yes | `registry/leases.ts:2227-2293` |
+| `create_lease` | leases / `M/A/E` / 28 | yes | `registry/leases.ts:541-691` |
+| `settle_negotiated_lease` | leases / `M/A/E` / 28.5 | yes | `registry/leases.ts:693-841` |
+| `give_lease_notice` | leases / `M/A/E` / 29.7 | yes | `registry/leases.ts:2294-2359` |
+| `terminate_lease` | leases / `M/A/E` / 29.8 | yes | `registry/leases.ts:2361-2454` |
+| `request_rent_renegotiation` | leases / `M/A/E` / 108 | yes | `registry/land-auctions.ts:820-923` |
+| `decide_rent_renegotiation` | leases / `M/A/E` / 108.5 | **no** — validation rejects `decision` | `registry/land-auctions.ts:926-1009`; `tool-validation.ts:290-335` |
+| `negotiate_lease` | community / `M/A/E` / 89 | yes | `registry/community.ts:1730-1812` |
+| `open_negotiation` | negotiation / `*` / 119 | yes | `registry/advanced-systems.ts:368-...` |
 
-## Assessment
+Availability predicate: none of the lease/community tools declare `available`/`prerequisite`
+gates in `availableToolsForState` (`registry.ts:1092-1157`); they are admitted by phase and
+`isAgentAdmitted` only (`source-verified`).
 
-**Partial.** Discovery (lessor id, standing band, lease/notice status) and the request/quote/notice steps are reachable with no caller-forged economics: standing and rent are derived from persisted state and catalog. The gate fails at the enabling-tool step: the published `enablingTool: decide_rent_renegotiation` cannot be invoked with a decision, so a correct agent stalls at `pending` until the Night expiry sweep (LH-C1). The dual request tools (`request_rent_renegotiation`, `negotiate_lease`) are both owner-authorised; the omitted-manager default (`ORG_OWNER_ID`) means no delegated-manager hidden state, but it also means there is no landlord-side decision authority (LH-H1).
+## Registration → dispatch trace
+
+1. `TOOL_REGISTRY` (`registry.ts:883-936`) builds each generated schema. `decide_rent_renegotiation`
+   has no hand-written `inputSchema` and no `REQUIRED_TOOL_ARGS` entry, so its
+   `validationInputSchema` is `validationSchemaFor('leases', true)` — a **closed**
+   `additionalProperties: false` schema over `VALIDATION_ARG_KEYS` (`registry.ts:261-280, 675-700`).
+2. `VALIDATION_ARG_KEYS` is the union of `ALL_TOOL_ARG_KEYS`, `TOOL_ARG_KEYS_BY_NAME`,
+   `REQUIRED_TOOL_ARGS`, `CONDITIONAL_REQUIRED_TOOL_ARGS` and a short literal list
+   (`registry.ts:676-699`). `decision` and `answer` appear in none of them; `requestId` is
+   admitted only because the consultation required-argument group names it
+   (`registry.ts:650-656`). `src/farmbench/tools/input-schema-fallbacks.json` `all` contains
+   neither `decision` nor `requestId` (checked directly).
+3. `validateToolArgs` compiles `tool.validationInputSchema ?? tool.inputSchema`
+   (`src/farmbench/runner/tool-validation.ts:290-306`) and rejects unknown properties. A
+   dispatcher call carrying `{ requestId, decision: 'accept' }` therefore fails with a
+   schema `additionalProperties` error, and without `decision` the handler returns
+   `VALIDATION_ERROR` (`registry/land-auctions.ts:955-961`).
+4. `invokeTool` → `availableToolsForState` → `validateToolArgs` → `tool.invoke` (`dispatcher.ts`
+   `invokeToolCore`) is the only path; the handler is never reached for a schema-valid call.
+
+## Engine side (the interaction exists and mutates)
+
+- `request_rent_renegotiation` creates a pending `RentRenegotiationState` (status `pending`,
+  `decisionDueDay = day + 14`) on `state.landAuctions.renegotiations`
+  (`registry/land-auctions.ts:861-921`), priced by `renegotiateLeaseRent`
+  (`lease-engine.ts:1031-1109`) from `commodityCycleIndex(pos)` and the resolved landlord score.
+- `negotiate_lease` (`registry/community.ts:1757-1811`) creates a pending request with a
+  standing-derived discount (`score >= 65` → up to 5%).
+- `decideRentRenegotiationForState` (`lease-engine.ts:1934-2047`) applies the decision,
+  adjusts standing (`accept` +1, `refuse` −2) and rewrites the agreement/parcel rent.
+- `expireRentRenegotiationsForState` (`lease-engine.ts:1893-1933`) is called by `leaseRentNight`
+  (`finance/obligations-night.ts:393-410`) and closes pending requests past their deadline.
+- Nothing else calls `decideRentRenegotiationForState`.
+
+## Discovery trace
+
+- `get_reputation` (phase `*`) returns `{ counterparties: reputationReport(state) }`, which
+  includes `landlord-hansen` with `score`/`band` (`reputation.ts:461-486`).
+- `get_lease_status` returns the agreement spread, including `landlordId: 'landlord-hansen'`,
+  installments, notice/renewal days and pending lease settlements (`registry/leases.ts:2229-2286`).
+- `buildObservation`'s `reputation[]` row exposes the same standing (`observe-views.ts:8097`).
+
+## Ledger / settlement
+
+No ledger posting on discovery. `request_rent_renegotiation` posts nothing until a decided
+accept ("No rent or standing moves yet", `land-auctions.ts:883-885`).
+
+## Findings
+
+- **LHS-C1 (Critical)** — `decide_rent_renegotiation` is not dispatchable. See
+  [findings-and-fixes.md](findings-and-fixes.md).
+- **LHS-M3 (Medium)** — no landlord-specific next enabling tool on lease discovery.
+

@@ -1,55 +1,47 @@
-# Stage 4 — Daylight gate
+# Daylight gate
 
-**Question:** are only operators inside daylight hours considered for binding?
+## Scope
 
-**Contract (`lat.md`):**
-- `lat.md/scheduler.md#Capacity` — "`fieldHours` is the phase window's overlap with daylight,
-  and night needs `nightLights`"; `createSchedulerSystem` "dispatches against the same budget
-  reported by `get_action_capacity`".
-- `lat.md/scheduler.md#Scheduling loop` — the scheduler "honors daylight".
-- `lat.md/environmental-systems.md#Worker safety` — night-work exposure is tracked per hand and
-  charged through fatigue/recovery; heat/ergonomic limits are separate hazard gates.
+Are only operators inside daylight hours considered for binding?
 
-## What works (source-verified)
+## Contract
 
-- `engine/scheduler/capacity.ts#phaseCapacity` (:457-504): `fieldHours = window.interactive ?
-  overlapWithDaylight(start, end, daylightHoursForRunDay(day)) : (nightLights ? windowHours : 0)`
-  (:485-490). `overlapWithDaylight` (:1085-1099) derives sunrise/sunset from the day's daylight
-  hours and clamps to zero. `daylightHoursForRunDay` is the calendar authority (`core/calendar.ts`).
-- `createSchedulerSystem` (scheduler/index.ts:2282) computes `capacity` once (:2306) and passes
-  `capacity.fieldHours` into `runScheduler` (:2530), so reporting and dispatch share one budget.
-- **Queued binding** in `runScheduler` is gated by `if (fieldHours > 0)` (:1209); when false no
-  queued order binds at all. `availableOperatorIds(state, fieldHours, clock)` (:1235) is the
-  candidate pool and passes `fieldHours` to `workerAvailable` (:2004).
-- **Active progress** uses `orderFieldHours = Math.min(fieldHours, remainingCrewHours/slots)`
-  (:838-841), `hours = orderFieldHours - switchDebit` (:1093-1094) and an explicit `hours === 0`
-  no-progress branch (:1102-1105). Night overtime is bounded by `availableOperatorIds` (:889-903).
-- **Resume** returns early when `fieldHours === 0` (:1713), and observation publishes
-  `daylightLegal = phaseCapacity(...).fieldHours > 0` (observe-views.ts:2114-2116).
-- `get_observation.date.daylightHours` is published (observe-alerts.ts:341, observe.ts:4336).
+- `lat.md/scheduler.md#Scheduling loop`: "The scheduler assigns qualified operators, honors daylight, and supports preemption."
+- `lat.md/scheduler.md#Capacity`: `fieldHours` is the phase window's overlap with daylight; night needs `nightLights`.
+- `phaseCapacity` (`src/farmbench/engine/scheduler/capacity.ts:470-518`) computes `fieldHours` from `overlapWithDaylight(...)` for interactive phases (morning 06-12, afternoon 12-17, evening 17-21) and `windowHours` only when `nightLightsForState` is true (`src/farmbench/engine/scheduler/capacity.ts:338`).
+- `createSchedulerSystem` passes `capacity.fieldHours` into `runScheduler` (`src/farmbench/engine/scheduler/index.ts:2547`).
+- Queue dispatch is guarded by `if (fieldHours > 0)` (`src/farmbench/engine/scheduler/index.ts:1224`), and an active order's hours are `Math.min(fieldHours, ...)` (`src/farmbench/engine/scheduler/index.ts:854`), so zero daylight yields zero progress.
+- `get_observation` publishes per-phase `daylightHours`/`fieldHours` and per-order `daylightLegal` (`src/farmbench/engine/observe-views.ts:7938-7951`, `3065`).
 
-**Live-caller chain:** `engine/systems.ts#createStandardSystems` (:161) → `createSchedulerSystem`
-(:2282) → `runScheduler` (:2528) → queue gate (:1209) / active gate (:838-841, :1094, :1102) /
-resume gate (:1713); tool surfaces `get_action_capacity` (registry/scheduler.ts:194) and
-`get_observation` (registry/observe.ts:316).
+## Runtime evidence (seed 1)
 
-## What is broken or missing
+Probes: `probes/probe-gates.seed1.ts|out`, `probes/probe-orientation.seed1.ts|out`.
 
-- **Design nuance (not a defect):** the gate is a phase-level *hours* budget shared by all
-  operators, not a per-operator daylight window. With installed `nightLights`, operators may bind
-  at Night under the 1.5x overtime band — documented as intended in `lat.md/scheduler.md#Capacity`.
-  There is no evidence of a non-daylight operator binding an order at a dark phase.
-- **F5 (Low):** `get_action_capacity` does not expose `fieldHours`, `daylightHours`,
-  `nightLights` or `bindingAllowed`. At Night without lights an agent reading `crewHours` sees a
-  positive number while `fieldHours = 0` means no bind is possible. The daily `daylightHours` is
-  visible elsewhere in the observation, so this is a *capacity-tool labelling* gap, not a hidden
-  rule.
+- Day 1: daylight `10.9948 h`; morning fieldHours `5.4974`, afternoon `5`, evening `0.4974`, night `0`.
+- Day 300 evening (deep winter): daylight `8.9459 h`, `fieldHours: 0`. A qualified owner calling `activate_work_order` received `code: "OK"` and the order became `status: "active"`, `operatorId: "W-owner"`.
+  - Evening scheduler tick: `fieldHours: 0`, status `active`, `progressPct: 0`.
+  - Night scheduler tick: `fieldHours: 0`, status `active`, `progressPct: 0`.
+  - Day 301 morning: `fieldHours: 4.4755`, status `active`, `progressPct: 58.66`.
+- Day 200 night with no lighting: `fieldHours: 0`; a queued order stayed `queued` with `operatorId: null` and `progressPct: 0` after dispatch.
 
-## Fix
+## What works
 
-Add `daylightHours`, `fieldHours`, `nightLights` and `bindingAllowed: fieldHours > 0` to
-`get_action_capacity`'s `data` block (registry/scheduler.ts:268-334), sourced from the same
-`capacity = phaseCapacity(state.clock, resources)` at :213. Keep the dispatch gate at
-scheduler/index.ts:1209 unchanged.
+- The live scheduler's queued dispatch and per-tick progress budget both honor daylight. `fieldHours` is derived from the one shared `phaseCapacity` authority and is re-derived once per tick.
+- Night work without installed lighting is blocked; queued orders stay queued.
+- Daylight is observable before binding through `get_observation.capacity` and after binding through `workOrders[].daylightLegal`.
 
-**Evidence:** source-verified; no runtime probe (per operator constraint).
+## What is broken or missing for an AI agent
+
+**Daylight gate is not enforced at explicit activation (Finding F1).**
+
+- `activateOperationWorkOrder` (`src/farmbench/tools/registry-work-order-activation.ts`) never checks `phaseCapacity(...).fieldHours`; only the dispatcher's queue loop does. A caller can move to a winter evening (an allowed `M/A/E` tool phase with `fieldHours = 0`) and explicitly activate a qualified operator and machine.
+- The result is `status: "active"` with no work, and the operator/machine remain held through the evening and night. Nothing pauses the order or tells the agent it is outside daylight.
+- `nightlyOperatorRelease` only releases operators from paused orders (`src/farmbench/engine/scheduler/carry-over.ts:493-503`); an active daylight-bound order is not paused at night. An agent reading `status: active` and `daylightLegal: false` must infer that no progress can happen.
+- There is no `NO_DAYLIGHT`/`DAYLIGHT_WINDOW_CLOSED` refusal code in the activation path.
+
+The probe also demonstrates this gap is reachable through the public tool surface: the only prerequisite is a winter evening clock, which `end_phase` reaches normally.
+
+## Verdict
+
+**Works in the dispatch/progress path; leaks at explicit activation.** Day-by-day work is daylight-gated, but a legal tool call can still bind an operator outside daylight and report the order active.
+

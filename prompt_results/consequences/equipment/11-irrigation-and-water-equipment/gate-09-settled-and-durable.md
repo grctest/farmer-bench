@@ -1,69 +1,28 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Water/energy use, repairs, fines, crop sales, receivables, liabilities and NAV
-must post once and survive replay/year rollover. All rows are **source-verified**
-unless marked.
+**Gate status: Partially functional (source-verified; not runtime-probed).**
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Every water mutation plus `sell_structure`, `sell_machine`, `sell_spot`, `end_phase`/`end_day` |
-| Registration/availability predicate | Phase-gated |
-| Handler | `water-rights.ts`, `water-operations.ts`, `infrastructure.ts`, `structures.ts`, `machinery.ts` |
-| Engine mutation | `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`; `finance.cashCents` recomputed from the ledger |
-| Scheduler/Night caller | `finance-system.ts#createFinanceSystem`; `tick.ts#runTick` invariant hub |
-| Persisted state | Ledger postings, cash, rights/wells, field water, assets, structures, machines |
-| Observation/alert | `get_balance_sheet`, `get_nav_breakdown`, notices |
-| Recovery action | n/a |
-| Buyer/disposal gate | Sale postings are balanced |
-| Ledger/NAV settlement | See posting table |
-| Exact source symbol | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` |
-| Evidence class | source-verified |
+## Settlement and NAV ledger
 
-**Verdict: PASS with one duplicate-charge risk.** Every live posting is
-balanced and once-guarded; a pending winterisation order can be re-booked.
+| Transaction | Persisted trigger | Ledger posting | NAV effect | Once-only / replay evidence | Source |
+|---|---|---|---|---|---|
+| Irrigation pumping (unzoned) | `applyIrrigateCompletion` with `appliedMm` and a real right/well | Debit `utilities`, credit `cash` for `irrigationEnergyCostCents(appliedMm, order.acres, well, tariff)`; event stores `volumeMl`, `energyKwh`, `costCents` | Cash down; crop yield/soil water up; water-right asset remains residual; no double count found | Event id `IRR-<orderId>` from an order completion; no additional once-key necessary because completion is one-shot; **zoned path posts nothing (F-01)** | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` — **source-verified** |
+| Water-right purchase | `buy_water_right` | Debit `land`, credit `cash` | Cash down; `waterRightCapitalCents` adds holding 1,000c/ac, forced 700c/ac; **purchase cost is not matched to a separate water-right asset account in the ledger** | Replaying the same call is not explicitly once-keyed by a `buy_water_right` marker; duplicate purchase behavior is a current risk, but it requires a second successful call and re-buys the right | `src/farmbench/tools/registry/water.ts#buy_water_right`, `src/farmbench/engine/scoring.ts#waterRightCapitalCents` — **source-verified** |
+| Winterisation | `createWinteriseIrrigationWorkOrder` | Debit `utilities`, credit `cash` 6,000c | Cash down; no asset; prevents future 65,000c burst | `status.winterised` and pending-order checks reject duplicates; `ALREADY_WINTERISED`/`ALREADY_BOOKED`; cost is posted before optional work-order completion | `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` — **source-verified** |
+| Burst pipe repair | Night agronomy + `repair_burst_pipe` | Debit `repairs`, credit `cash` 65,000c | Cash down; condition not reduced; burst stamp cleared on repair | `burstIrrigationRepairOnceKey` and `burstCostPosted` make the Night and tool paths agree; second repair does not charge again | `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges`; `src/farmbench/tools/registry/infrastructure.ts#repair_burst_pipe` — **source-verified** |
+| Pivot service | `servicePivot` | Debit `repairs`, credit `cash` 6,000c | Cash down; condition/resale unchanged; uniformity up | At 100 returns `ALREADY_CONTAINED`; no per-day once-key but each call is a discrete paid service | `src/farmbench/engine/water-operations.ts#servicePivot` — **source-verified** |
+| Structure repair | `repair_structure` | Debit `repairs`, credit `cash` `basis × gain / 100` | Cash down; structure condition/resale up; structure NAV recovers through condition write | `constructReady` gate and `STRUCTURE_AT_FULL_CONDITION`; unknown duplicate idempotency beyond state guard | `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` — **source-verified** |
+| Infrastructure repair | `repair_infrastructure_asset` | Debit `repairs`, credit `cash` recorded repair cost | Cash down; asset NAV condition/failed state restored | Direct path skips failed repair when cash insufficient; a construct work order path applies construction and avoids a second cash charge | `src/farmbench/tools/registry/infrastructure.ts`, `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` — **source-verified** |
+| Stock-water freeze | `checkStockWater` | Debit `utilities`, credit `cash` 600c when frozen and payable | Cash down; no water system condition change | `StockWaterRecord` bounded to 24; repeated checks can charge on each frozen call, which is a real repeated service cost; no year stamp (F-11) | `src/farmbench/engine/water-operations.ts#checkStockWater` — **source-verified** |
+| Structure/pivot sale | `sell_structure` / `sell_machine` | Proceeds credit cash; book value credit/structures/equipment; gain/loss to `other_income`/`losses` | Asset removed; NAV drops by its prior carrying value and gains/losses reconcile | `auctionSettlement` applies commission/transport; sale gate clears active/leased/lien/occupancy state; repeated sale cannot find the item | `src/farmbench/tools/registry/structures.ts#sell_structure`, `src/farmbench/tools/registry/machinery.ts#sell_machine` — **source-verified** |
+| Water-right expiry | Cross-year `waterRightCapitalCents` | No cash posting | Expired right excluded from NAV | Expiry check uses persisted `expiresYearIndex`; no reset by rollover | `src/farmbench/engine/scoring.ts#waterRightCapitalCents` — **source-verified** |
 
-## Postings
+## Settlement audit findings
 
-| Event | Debit | Credit | Once guard |
-|---|---|---|---|
-| Irrigation pumping | `utilities` energy | `cash` | One posting per completion; `finance.cashCents` from ledger |
-| Winterisation | `utilities` 6,000 | `cash` | Field winter stamp checked before posting (but see duplicate risk) |
-| Burst repair (Night) | `repairs` 65,000 | `cash` | `postOnceKeyedLedgerEntry` key `settlement:burst-irrigation-repair:<field>:<year>` |
-| Burst repair (tool, if unposted) | `repairs` 65,000 | `cash` | `burstCostPosted` marker |
-| Pivot service | `repairs` 6,000 | `cash` | Condition 100 guard |
-| Trough heater | `repairs` 3,500 | `cash` | `heatedTroughs` membership |
-| Ice-breaking | `utilities` 600 | `cash` | Only when frozen and affordable |
-| Pivot purchase | `equipment` (or loan-funded) | `cash`/loan | `equipmentOrderKey` per purchase intent per day |
-| Water right | `land` | `cash` | Purchase once per call; `usedMl` carried |
-| Water-system repair | `repairs` | `cash` | Condition write |
-| Structure sale | `cash` + `losses` | `structures` + `other_income` | Balanced auction settlement |
-| Well/pump registration | `structures` 100,000 | `cash` | Duplicate id refused by `addInfrastructureAsset` |
-| Well/pump repair | `repairs` | `cash` | Condition/failure guard |
+- **F-01 (Critical):** the primary zoned path has no irrigation ledger entry, no event, no `usedMl` update and no energy/NPV accounting at all. It is not an idempotency issue; it is an absent posting on a live path. Unzoned `applyIrrigateCompletion` is a correct single settlement seam.
+- **F-06 (High):** the 8,000c burst-spill cleanup and reportability settlement are not in the public repair path; only the Night 65,000c repair is settled. A helper that is not called cannot satisfy the gate.
+- **Water-right purchase replay:** no explicit `onceKey` or purchase marker is visible in the `buy_water_right` handler; a retry or duplicate successful call re-posts the purchase (if it also passes the current cash check). This is a durability/cost risk, not a free-mint path. No runtime retry was tested.
+- **NAV:** water-right capital value is a residual estimate (1,000c/ac, 700c/ac forced) and is excluded after expiry; structure condition is priced through `structureWriteDownCents` and `applyStructureConditionWrite`; infrastructure NAV uses registration cost × condition; pivot sale uses `machineSaleQuoteCents`/`auctionSettlement`; no duplicate counting was found in the source paths inspected.
+- **Invariants:** `assertStateInvariants` validates water rights, wells, events and soil `field.soil`, but its `assertSoils` pass does not walk `zoneSoils` (F-01). A malformed/overfilled zoned soil can persist past the Night gate without a subsystem error.
+- **Replay/year:** no replay or 730-day probe was run. `assertLedgerBalanced` and the investment fields were inspected statically, not re-executed.
 
-NAV reads the same state: machinery resale, structure condition basis,
-`infrastructureAssetNavCents`, and `waterRightCapitalCents` (1,000c/acre,
-expired rights excluded). `assertStateInvariants` enforces ledger cash =
-`finance.cashCents` and `usedMl <= annualLimitMl + 1e-9`
-[source-verified `lat.md/invariants.md`, `src/farmbench/engine/state/invariants.ts`].
-
-## Replay and durability
-
-- The dispatcher idempotency key combines `callId` with a content hash of tool,
-  args, phase and round (`runner/dispatcher.ts#invokeTool`), so a retried call
-  with identical content cannot replay a stale result or double-apply
-  [committed-artifact `lat.md/tools.md`].
-- Burst repair, pivot service and heater install all consult persisted markers
-  before posting.
-- Year rollover does not reset structure/machine condition, failed assets,
-  sensor drift, burst stamps (absolute day) or water-right expiry; only the
-  annual `usedMl` allocation resets on the next irrigation (Gate 5).
-
-## Duplicate-charge risk
-
-`createWinteriseIrrigationWorkOrder` guards only on the **completion stamp**
-(`winterisationStatus(...).winterised`). While a winterise order is pending
-(activated with a machine/operator, or queued), a second `winterise_irrigation`
-or `manage_water_ops winterise` call creates another order and posts another
-6,000c; `createOperationWorkOrder` has no pending-order dedupe. A cancelled or
-auto-cancelled order keeps the fee with no stamp. See `findings-and-fixes.md`
-FB-11-09.

@@ -1,49 +1,33 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question.** Before acting, does the agent see the ancillary cap, remaining
-dominance headroom, and strike status?
+Stage: does the public observation surface the ancillary cap, remaining dominance headroom, and strike status before the agent acts?
 
-## Source evidence (source-verified)
+## Contract
 
-| Fact | File / symbol | Live chain |
-|------|---------------|-----------|
-| Ancillary offers + season headroom are projected | `src/farmbench/engine/observe-views.ts` `buildObservationTail` `customHire` slice (~1833–1854) | `buildObservation` (`engine/observe.ts`) → observation views → `get_observation` |
-| Slice type declares only `capCents` (season remainder) | `src/farmbench/engine/observe.ts` `Observation.customHire` (~2424–2436) | consumed by prompt `buildDayPrompt` |
-| Season remainder source | `src/farmbench/engine/ancillary-income.ts#seasonAncillaryRemainingCents` (~32–37) | called by `observe-views.ts` (~1850) |
-| Strike/lock state disclosed on observation | `src/farmbench/runner/dispatcher.ts#sessionOperatorTelemetry` (~611–654) → `src/farmbench/tools/tool-codes.ts#withObservationRounds` (~110–132), wired at `dispatcher.ts` 1644–1649 | `get_observation` tool result gains `phaseLocks[]` and `rounds` |
-| Per-phase counters persisted but not projected | `src/farmbench/engine/state/types.ts` `ExtendedSystemsState.ancillary` (~219), written at `tools/registry/finance.ts` 3192–3201, checked at `engine/state/invariants-extra.ts` 2790–2831 | no observation consumer |
+`lat.md/enterprise-economics.md#Ancillary income` makes the phase and season caps part of the public ancillary contract, and `lat.md/error-model.md` makes rejections distinguishable from successes. The observation builder is `src/farmbench/engine/observe.ts#buildObservation`; the sales slices are assembled by `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, and per-round strike telemetry is attached to `get_observation` by `src/farmbench/tools/tool-codes.ts#withObservationRounds`.
 
 ## What works
 
-- `get_observation` carries `phaseLocks` (tool name, `failureCount`,
-  `clearingPhase`, `expectedRecoveryTick`) plus `rounds` — strike status is
-  visible before the agent calls an ancillary tool. This closes the prior
-  report's strike-disclosure gap.
-- When custom-work offers exist, `observation.customHire.offers` lists
-  `offerId`, `rateCents`, `units`, `licenceRequired` and
-  `enablingTool: record_ancillary_income`; `capCents` reports remaining season
-  headroom.
+- `record_ancillary_income`, `quote_custom_job`, `accept_custom_job`, `post_custom_offer`, `get_profit_levers` and `get_owner_status` are all advertised in the morning tool list (`source-verified`: `src/farmbench/tools/registry.ts#availableToolsForState`; `runtime-probed`).
+- `get_profit_levers` lists the `custom_work` lever pointing at `record_ancillary_income` (`runtime-probed`, seed 1: 42 levers including `custom_work`).
+- `get_observation` attaches `rounds` and `phaseLocks`. After one `NO_OFFER` rejection, a seed-1 probe returned `phaseLocks: [{tool: 'record_ancillary_income', failureCount: 1, clearingPhase: 'afternoon', expectedRecoveryTick: 1}]` (`runtime-probed`; wiring at `src/farmbench/runner/dispatcher.ts` `withObservationRounds` call and `src/farmbench/tools/tool-codes.ts#withObservationRounds`).
+- After a capped call, the state carries an `ANCILLARY_DOMINANCE` notice in `state.notices` (`runtime-probed`; code at `src/farmbench/engine/finance-system.ts#ANCILLARY_DOMINANCE_NOTICE_CODE`).
 
-## What is broken / missing for an AI agent
+## What is broken or missing
 
-- **Conditional slice.** `customHire` is emitted only when
-  `publishedCustomWorkOffers(state).length > 0` (`observe-views.ts` 1842). On a
-  fresh opening with no posted offer, the ancillary block is absent entirely.
-- **Null before first settlement.** `capCents` is `null` while
-  `extendedSystems.ancillary === undefined` (1847–1850), i.e. the agent cannot
-  see the $40,000 ceiling until after it has already booked income.
-- **Wrong headroom for cap-farming.** The persona farms the **per-phase** cap,
-  but observation publishes only the **season** remainder. Neither
-  `phaseCapCents`, `remainingPhaseCapCents` nor `recordedThisPhaseCents` appears
-  in `Observation`, although the handler returns them in tool data and the
-  invariant enforces them.
+1. **No ancillary offers or cap headroom in the default observation.** On a fresh seed-1 run, `buildObservation(...).sales` contains `saleableLots`, `gradeDiscountLadder`, `assetSales`, `elevator` — and no `customHire` key at all (`runtime-probed`). The cause is a split offer authority: `observe-views.ts` builds `slices.customHire` from `src/farmbench/engine/finance.ts#publishedCustomWorkOffers`, which reads only `custom_offer:` entries on `programsState.applications`, while the neighbour offers returned by `quote_custom_job` come from `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers`. The observation therefore reports "no custom hire" while `quote_custom_job` returns 3 offers.
+2. **Even when an offer is posted, only a misnamed season remainder is shown.** With a posted `custom_offer:` entry, `sales.customHire` appears but its `capCents` is `null` until the first ancillary call (because `extendedSystems.ancillary` is absent), and after a call it is the remaining *season* cap (`3994000`), not a cap or phase headroom (`runtime-probed`). The phase cap (`6000/9000/4500`) and the remaining phase headroom are never exposed before a call.
+3. **Strike status only exists after a failure.** `phaseLocks` does not show a clean tool; an agent learns it is near a lock only after its first rejection, and only if it calls `get_observation`. The raw `buildObservation` projection has no strike field.
 
-## How to fix
+## Fix
 
-Always publish an `ancillary` observation slice with neutral defaults:
-`phaseCapCents`, `remainingPhaseCapCents`, `recordedThisPhaseCents`,
-`seasonCapCents`, `remainingSeasonCapCents`, `dominanceTripped`, and enabling
-tools (`post_custom_offer`, `record_ancillary_income`, `quote_custom_job`).
-Drop the `offers.length > 0` gate; keep strike disclosure via `phaseLocks`.
+- In `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, build `slices.customHire` from `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` (or have one offer enumerator that both callers share), and always emit an ancillary block, for example:
+  `{ phase, phaseCapCents, recordedThisPhaseCents, remainingPhaseCapCents, seasonIncomeCents, seasonCapCents, remainingSeasonCapCents, dominance: 'ok' | 'capped' | 'blocked' }` — sourced from `extendedSystems.ancillary` and `phaseAncillaryCapCents`.
+- Rename `customHire.capCents` to `remainingSeasonCapCents` and return the cap separately.
+- Keep the `phaseLocks` telemetry on `get_observation`; consider mirroring it into `buildObservation` so prompt-level observations carry strike state too.
 
-**Runtime note.** No dispatcher probe was run; disclosure above is static.
+## Evidence
+
+- `runtime-probed`: seed-1 fresh observation — `sales` keys `saleableLots, gradeDiscountLadder, assetSales, elevator`; `sales.customHire` absent; `quote_custom_job` returned 3 neighbour offers at the same state.
+- `runtime-probed`: posted-offer probe — `customHire.capCents` `null` before the first ancillary call, `3994000` after.
+- `source-verified`: `observe-views.ts` import of `publishedCustomWorkOffers` from `./finance.ts`; `finance.ts#publishedCustomWorkOffers` filters `custom_offer:` only; `custom-job-market.ts#publishedCustomJobOffers` also publishes neighbour offers.

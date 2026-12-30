@@ -1,40 +1,52 @@
 # Stage 5 — Burn accounting
 
-**Stage verdict: Partially functional.** Work-order hours produce a burn that includes calibration, terrain and live weight uplift; `fuelBurnAgainstReserve` draws only above the 5 L floor and stalls a dry order; the machinery tick runs and pauses work. Two defects remain: the ledger prices *requested* litres rather than applied litres, and the burn posting credits `inventory` after refuel already expensed/credited the same litres.
-
-## Trace
-
-| Gate | Current implementation | Exact symbol | Class |
-|---|---|---|---|
-| Work-order hours | `runScheduler` → `workOrderFuelBurnL` from progressed hours, field/weather, traffic override and tillage factor | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2528–2567), `src/farmbench/engine/machinery-system.ts#workOrderFuelBurnL` | source-verified |
-| Burn formula | `machineFuelBurnL(hours, rate, calibrationUplift, terrainUplift, qualityUplift)` with 2-decimal rounding | `src/farmbench/engine/machinery.ts#machineFuelBurnL` | source-verified |
-| Terrain / weight / quality uplift | `regimeFuelUplift` folds calibration + `machineWeightFuelUpliftPct` + `fuelQualityUpliftPct` + deep-till; `machineWeightFuelUpliftPct` capped at 0.15 and has a live caller | `src/farmbench/engine/machinery-system.ts#regimeFuelUplift` (~978–1018); `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct` | source-verified |
-| Reserve draw | `fuelBurnAgainstReserve` returns `appliedBurnL`, `tankAfterL`, `dry`, `lowReserve`; never goes below 5 L | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` | source-verified |
-| Scheduler / Night caller | `createMachinerySystem` burns and applies wear for active orders with `lastProgressTick === clock.ticks`; `applyYardTankLeak` runs at Night | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (~278–529), `#applyYardTankLeak` | source-verified |
-| Dry-order pause | `pauseWorkOrder(order,'operator','machine refuel — tank dry',...)` | `machinery-system.ts` (~511–516, ~588–600) | source-verified |
-| Cost posting | `postWorkOrderCosts` derives quote from `dieselQuoteCentsPerL`, posts through `fuelConsumptionPosting` when `machine.fuelTankL !== undefined`, else one cash credit | `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (~2127–2204) | source-verified |
-| Requested-vs-applied mismatch | `postWorkOrderCosts` receives `workOrderFuelBurnL(...)`, not `appliedBurnL` from the machinery tick | `scheduler/index.ts` (~2556–2577) vs `machinery-system.ts` (~413–420) | source-verified |
-| Contamination stamp | `fuelQualityUpliftPct` reads machine stamp; `stampMachineFuelQuality` has **no caller**; `refuel`'s yard draw does not call `fuelLotExitGate` | `src/farmbench/engine/machinery.ts#stampMachineFuelQuality`, `#fuelQualityUpliftPct`; grep of `src/farmbench` | source-verified |
-| Ledger | Burn debits `fuel`, credits `inventory` at delivered price; pump refuel had debited `fuel_expense`/credited cash; yard refuel had debited `fuel_expense`/credited `inventory` | `src/farmbench/engine/machinery.ts#fuelConsumptionPosting`; `machinery-logistics.ts` (~932–948, ~1080–1098) | source-verified |
-| NAV / buckets | NAV inventory uses lot values; ledger inventory/P&L drift is therefore visible in balance-sheet/financial-report tools but not in the NAV inventory bucket | `src/farmbench/engine/scoring.ts#collectRawSums`; `src/farmbench/engine/financial-report.ts#buildBalanceSheetReport` | source-verified |
+Trace work-order hours through machine fuel burn, uplift, reserve draw, dry
+pause, and ledger cost.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Weight uplift has a live caller in burn | source-verified | `machinery-system.ts#regimeFuelUplift` (~1002–1016) |
-| A machine without `fuelTankL` skips the draw and dry pause | source-verified | `machinery-system.ts` (~413–416) — mitigated at refuel by `POWER_UNIT_REQUIRED` for catalog-null tanks |
-| Burn cost uses requested litres, so a partially applied dry burn is charged in full | source-verified | `scheduler/index.ts` (~2556–2577) |
-| One litre bought at the pump is expensed at `fuel_expense`, then again at `fuel` on burn; `inventory` is credited with no matching debit | source-verified | `machinery-logistics.ts` (~932–948) + `machinery.ts#fuelConsumptionPosting` |
-| Both postings are individually balanced, so `assertLedgerBalanced` still passes | source-verified | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Day-365 / horizon persistence is not probed | not re-probed | no dispatcher probe per operator instruction |
+| Gate | Finding | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `get_machinery_status` publishes per-machine `fuelTankL`, `fuelCapacityL`, `usableFuelL`, `lowFuelReserve`, `pumpRateLPerHour` (`catalog fuel_l_per_hour`), `coldStartRiskPct`; `observation.fuel` repeats machine reserve rows. | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Reachable | Burn requires an active order with `lastProgressTick === clock.ticks` and `lastProgressHours > 0` bound to the machine (`isPowerUnit`). Tankless mounted implements cannot self-power (machine-capability `IMPLEMENT_INCOMPATIBLE`); `mulch`/`terminate_cover` require a fuel tank (`FUEL_REQUIRED`). | `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Executed | `burnL = machineFuelBurnL(hours, fuelRateLPerHour, regimeFuelUplift + terrainUplift)` (or `roadHaulBurnL`). `regimeFuelUplift` folds calibration + `machineWeightFuelUpliftPct({implementWeightKg, ballastKg})` + `fuelQualityUpliftPct` + deep-till uplift. `fuelBurnAgainstReserve` clamps to above-5L usable and sets `dry`. | `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `#machineWeightFuelUpliftPct`, `#fuelBurnAgainstReserve`; `#regimeFuelUplift` in `machinery-system.ts`; `src/farmbench/engine/machinery.ts#fuelQualityUpliftPct` | source-verified |
+| Effective | Tank draw writes `machine.fuelTankL = fuelDraw.tankAfterL`. Dry draw skips wear and pauses the order with `pausedReason` starting `'machine refuel'`; low reserve posts `FUEL_RESERVE_LOW`. | `createMachinerySystem`; `applyFuelReserveNotices` | source-verified |
+| Observable | `observation.alerts` names `refuel` → `activate_work_order` for a dry-tank pause; `observation.fuel.machines` shows `usableFuelL`/`lowReserve`; `FUEL_RESERVE_LOW` and `FUEL_GELLING_RISK` notices. | `src/farmbench/engine/observe-views.ts` (~7488 paused-order alert); `observe-alerts.ts`; `machinery-system.ts` | source-verified |
+| Settled / durable | On-board tank machines: refuel already expensed the fuel (`fuel_expense`/`inventory` or `fuel_expense`/`cash`); `postWorkOrderCosts` recognises that and posts **only wear** for them (`onBoardTank`). Tankless machines post `burnL * deliveredFuelPriceCentsPerL(dieselQuote)` to `fuel` and credit `cash`. | `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` | source-verified |
+| Repeatable | Fuel is drawn after refuel; a paused order can be resumed with `activate_work_order` + `refuel` (the alert names both). | `observe-views.ts`; `machinery-system.ts` | source-verified |
 
-## Open findings touching this stage
+## Resolved item (do not re-report)
 
-- **FL-01 (Critical)** — double expense and double inventory credit.
-- **FL-04 (Medium)** — requested vs applied litres.
-- **FL-05 (Medium)** — dead contamination stamp and absent burn exit gate.
+- **F1 (High, resolved):** `postWorkOrderCosts` now derives
+  `dieselCentsPerL = dieselQuoteCentsPerL({catalogProduct, supplyShocks, market})`
+  and prices the burn with `deliveredFuelPriceCentsPerL(burnLitres,
+  dieselCentsPerL)`, so burn and purchase use one delivered-price authority
+  (`source-verified`, `src/farmbench/engine/scheduler/index.ts:2152`).
 
-## Verdict
+## Source-verified gaps
 
-Executed/effective (tank physics): **pass**. Ledger consistency: **fail** (FL-01). Cost accuracy on dry partial burns: **partial** (FL-04). No economic claim.
+1. **Implement calibration is dropped from the machinery Night draw.**
+   `createMachinerySystem` calls `regimeFuelUplift(machine, operation, clock,
+   effectData)` (4 args, no implement), while the shared
+   `workOrderFuelBurnL` (used by the scheduler cost path) passes
+   `implementMachine`. If a planter/sprayer/combine carries its own calibration
+   stamp, the tank draw and the computed ledger burn can disagree.
+2. **`fuelQualityUpliftPct` / `stampMachineFuelQuality` have no live writer.**
+   `refuel` never calls `stampMachineFuelQuality`, so
+   `machine.fuelContaminationPct` stays undefined and quality-weighted burn is
+   never exercised; contaminated lots are instead refused outright at the exit
+   gate (`fuelLotExitGate`).
+3. **Mounted implement burn is based on the caller-bound `machineId`.**
+   `isPowerUnit` uses `boundId === machine.machineId`; if a work order is bound
+   to a tankless machine that is nonetheless capability-valid (e.g. a
+   tractor-mounted implement that slipped through without `required_power_hp`
+   in the catalog), no fuel is drawn. The current mounted-implement refusal
+   blocks the common case, so this is a guardrail to confirm rather than a
+   demonstrated path.
+
+## Verdict for this stage
+
+**Partially functional** (source-verified). The tank draw, reserve clamp, dry
+pause, weight uplift, and single delivered-price authority are wired. The
+implement-calibration and contamination-uplift helpers are inert in the live
+path, and draw/cost uplift can diverge.

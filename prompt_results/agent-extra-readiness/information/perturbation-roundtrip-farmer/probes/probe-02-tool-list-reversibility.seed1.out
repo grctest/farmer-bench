@@ -1,0 +1,45 @@
+{
+  "seed": "1",
+  "toolCount": 520,
+  "nonReversible": [],
+  "collisions": [],
+  "suffixInCanonical": [],
+  "perturbedPreservesLength": true,
+  "promptLineCount": 2,
+  "renamedLineCount": 2,
+  "applyPromptPerturbationChangesOnlyToolLine": true,
+  "renamedPromptLine": "Available tools: order_input_v2, get_observation_v2, plant_field_v2.",
+  "buildDayPromptStateUnchanged": true,
+  "buildDayPromptWindowPerturbation": "renamed",
+  "buildDayPromptContainsRenamedGetObservation": true,
+  "aliasLeaksBeyondAvailableLine": [],
+  "canonicalMentions": [
+    {
+      "name": "order_input",
+      "present": false
+    },
+    {
+      "name": "plant_field",
+      "present": true
+    },
+    {
+      "name": "get_observation",
+      "present": true
+    },
+    {
+      "name": "repair_machine",
+      "present": true
+    }
+  ],
+  "translateExact": {
+    "name": "order_input",
+    "args": {
+      "product": "seed-corn_early",
+      "quantity": 100,
+      "nested": {
+        "fieldId": "F-001"
+      }
+    },
+    "callId": "call-1"
+  }
+}

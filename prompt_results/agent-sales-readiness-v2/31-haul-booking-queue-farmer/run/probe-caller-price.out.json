@@ -1,0 +1,11 @@
+{
+  "code": "OK",
+  "realizedPriceCentsPerBu": 469,
+  "settlementCents": 225310,
+  "cashDelta": 225310,
+  "ignoredArgs": [
+    "priceCentsPerBu",
+    "basisCentsPerBu",
+    "premiumCentsPerBu"
+  ]
+}

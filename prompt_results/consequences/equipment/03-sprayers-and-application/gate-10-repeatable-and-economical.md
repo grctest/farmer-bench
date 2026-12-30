@@ -1,69 +1,39 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Evidence class: **source-verified** for structure and support cost;
-**not verifiable** for a second-season runtime (no probe authorized).
+**Evidence class: source-verified (no runtime probe).**
 
-## Trace
+## Second-season / year-boundary behavior
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | All sprayer tools above; `end_day`/`end_phase` to advance the season |
-| Registration/availability predicate | `availableToolsForState` |
-| Handler | Same handlers each season; no season-scoped handler |
-| Engine mutation | Same engine writers; year index is the only seasonal input |
-| Scheduler/Night caller | `createStandardSystems` -> `standardSystemNames` (climate, scheduler, agronomy, machinery, labor, markets, finance; events/livestock/apiary/supplyShocks/competitors when options exist) |
-| Persisted state | Carried across rollover (see Gate 5) |
-| Observation/alert | Same notice codes |
-| Recovery action | Same |
-| Buyer/disposal gate | Same |
-| Ledger/NAV settlement | `computeNav` at the attempt horizon; `forcedLiquidationNav` for bankruptcy |
-| Exact source symbol | `src/farmbench/engine/systems.ts#createStandardSystems`; `src/farmbench/engine/clock.ts#advancePhase` |
-| Evidence class | source-verified (structure); runtime-probed: none |
+- The sprayer hygiene seam is not year-scoped: residue, contamination, storage shelf life, rinsate history and notices survive a year rollover. `calibrationDays` and machine `engineHours`/`condition` persist. `weedResistance.factor` persists while `sameModeStreak` resets per year. `field.herbicideCarryover` persists.
+- `field.sprayRateYearIndex` resets the annual seasonal rate cap (intentional).
+- `layUpYearIndex`/`layUpThroughYearIndex` give winter protection through the following spring; `machineLaidUpForYear` matches the current year only.
+- No code path resets residue/contamination/debt on rollover.
 
-## Support cost and guard behaviour
+## Guard paths fail safely
 
-- **Termination:** the clock advances one phase per tick with a fixed 365-day
-  year and no loop back; the runner horizon clamps multi-day sleeps
-  (`runner/dispatcher.ts#clampSleepToHorizon`). No unbounded loop was found in
-  the spray/settlement paths.
-- **Guards fail safely:** rate/setup bounds, tank-mix size, inventory
-  reservation, record caps, contamination/resistance clamps, cold-exposure cap
-  and fine caps are all checked before writes. Unknown ids return coded
-  refusals rather than throwing (for example `UNKNOWN_FIELD`, `UNKNOWN_ID`,
-  `NOT_FOUND`).
-- **Growing per-season work:** completed work orders are retained because
-  resistance, PHI and duplicate-spray windows read them (`fieldMoaResistance`,
-  `completedHarvestSprays`, `duplicateSprayForField` all scan `state.workOrders`).
-  No pruning writer was found, so per-tick cost grows with every season. This
-  is a support-cost risk, not a correctness failure.
-- **Record caps are run-lifetime:** `MAX_RINSATE_RECORDS` 24,
-  `MAX_STORAGE_RECORDS` 24, `MAX_POLLINATOR_NOTICES` 12,
-  `MAX_SPRAYER_MACHINES` 12. In a multi-season run they are consumed and never
-  freed, so the corresponding actions eventually refuse forever (F-03-13).
-- **Hygiene records outlive machines:** `sell_machine` removes the machine but
-  not its hygiene record (`equipment-acquisition.ts#sellMachine`), so the
-  machine cap leaks across sales.
+- `machineCapabilityVerdict` refuses missing/frozen/grounded/lain-up/undelivered/overdue machines before any field effect.
+- `createSprayWorkOrder` returns the unmodified state on every refusal (verified each return branch).
+- `sprayer-hygiene.ts` handlers return `{ok:false, code}` with unchanged state.
+- `settleMachineSpills` and `settleMachineFireCleanupsAtNight` defer with notices when cash is short (no partial posting).
+- `completeReadyRepairs` resumes persisted `repairResumeWorkOrderIds` only.
 
-## Economics
+## Economy (support vs. viability)
 
-Per-pass cost is real and settles: product value consumed from inventory,
-fuel through the power unit, crew hours, wear, plus optional cleanout/rinsate/
-calibration/repair. The benefit side is provisional: label magnitudes and
-resistance values are `estimate`/`low` (`application-constraints.ts` comments;
-`RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` doc). Two asymmetries weaken the
-economics of care:
+- Recurring costs are explicit: calibration worker-hours (owner hours/wages), cleanout 4000c, legal rinsate 1500c, storage 1200c/L, lay-up + repair costs, fuel (12 L/h self-propelled), and insurance/liability via waste.
+- Support costs are bounded (caps, once keys) and do not manufacture NAV (`machineMaintenanceCostCents` floors at the NAV uplift, repair quotes from full-condition basis).
+- A second season terminates without harness faults in principle: optional seams are canonically omitted when unused (`hygieneFor` undefined → no-op changeover, no residue), so no-op runs stay byte-identical; used runs have explicit caps and FIFO slices.
 
-- Careless spraying is under-punished: no outlet refuses tank residue
-  (Gate 8), never registering bypasses changeover entirely (F-03-06), and
-  the contamination efficacy cap is only `0.2`.
-- Careful spraying is fully priced: cleanout 4,000c, legal rinsate 1,500c,
-  lay-up 8,500c per machine-year, calibration worker hours, repair quotes.
+## Economical caveats (source-verified)
 
-The economic result is therefore **viable as an accounting system but not
-proven as a balanced incentive**: the audit can source-verify every price and
-bound, but not that a season of spraying pays for itself. That needs a runtime
-run, which was not authorized.
+- `sprayer_self_propelled` purchase price 14 000 000c, used 7 350 000c, lease 315 000c/month; `sprayer_pull_60ft` 2 200 000c / 1 155 000c / 49 500c. Both rows are `provenance: estimate / low` — provisional magnitudes, so the economic viability comparison is not calibrated.
+- Fuel burn for the self-propelled unit is `12 L/h` (catalog), and `machineFuelBurnL` applies calibration + weight + quality + terrain uplift correctly.
+- The `sprayer_pull_60ft` has `fuel_l_per_hour: null`; it burns against the tractor's tank, which is correct for a tractor-fed implement.
 
-**Verdict: Not verifiable** for second-season termination and economic
-viability; source structure is **Partially functional** (guard paths safe,
-record caps and retained work orders are repeatability hazards).
+## Repeatability caveats
+
+- Because `sprayResidueRefusal` and boom-spill helpers are dead, repeated runs exercise the gates only where the code path actually calls them; a second season will not observe residue-driven refusals.
+- `sprayEfficacyForField` only reads the last completed spray order, so repeated passes lose earlier efficacy history.
+
+## Outcome
+
+**Met** for repeatability and guard-path safety; economic magnitudes remain provisional/estimate.

@@ -1,40 +1,74 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# 13 — Invariants, guard paths and 365-day durability
 
-**Entity:** `accountant` · **Evidence:** source-verified only; runtime not re-probed.
-**Fixed context:** seed `contractors-accountant`, ruleset `realism_v1`, canonical opening, horizon 365 days.
+## Scope
+
+Verify `assertStateInvariants` holds after the fee posts, after `runTick`, and
+across the year boundary; that too-early/too-late/insufficient-cash/duplicate
+paths fail safely; and that a fixed-seed 365-day run using the accountant
+reaches terminal state without harness faults or money minting.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-|---|---|---|---|
-| 13.1 | After the fee posts, ledger cash equals finance cash and the consultation record satisfies its hub validator | source-verified | `invariants.ts#assertStateInvariants` cash check (247–248), `#assertConsultationState` call (198); `requestConsultation` (540–547) |
-| 13.2 | The full invariant hub runs on every Night tick by default (and on every tick when the run is validate-always) | source-verified | `tick.ts#runTick` (109–118); `facade.ts#endPhase` (329–335) |
-| 13.3 | Two accountant replies on one Night append duplicate `tax_election:` markers (and usually duplicate `tax_filed:` markers), and `assertProgramsState` rejects duplicate application strings | source-verified | `consultation.ts#advanceConsultationNight` (662–686, 731–748); `invariants-extra.ts#assertProgramsState` (1970–2008) |
-| 13.4 | The throw happens during phase advancement, outside the tool handler's try/catch, and is classified as a `harness_error` by the provider session | source-verified | `dispatcher.ts#invokeToolCore` (1536–1574 vs 1651–1691); `providers/session.ts` (1209–1260) |
-| 13.5 | Consultation records survive the year boundary: caps are year-keyed, records are retained, and expiry may fall in the next year (the invariant only requires expiry year ≥ arrival year) | source-verified | `assertConsultationState` (1565–1648), expiry checks (1630–1636); `consultationsForYear` (302–309) |
-| 13.6 | Un-year-stamped lender markers survive into later years and still satisfy `lenderFiledDocuments` | source-verified | `lender.ts#lenderFiledDocuments` (592–626) |
-| 13.7 | Too-early advice is not rejected or degraded (no freshness gate); too-late is rejected at the year boundary; insufficient cash and duplicates are rejected without mutation | source-verified | `requestConsultation` (417–502); `resolveProjectionArtifact` (1711–1732) |
-| 13.8 | The tax-election failure path can surface as `HARNESS_ERROR` instead of a domain rejection | source-verified | `tax.ts#applyTaxElection` (290–377); `dispatcher.ts` (1575–1588) |
-| 13.9 | No path was found that mints cash from the consultation itself: the fee is debited, refunds reverse it, forfeitures reclassify it | source-verified | `requestConsultation` (523–547); `cancelConsultation` (1546–1577) |
+| Gate | Source | Outcome | Check | Evidence |
+|---|---|---|---|---|
+| Invariant hub includes consultation seam | `invariants.ts` domain `consultation` → `assertConsultationState` | caps, IDs, fee, topic, brief, quality, deliverable, expiry, conflict | pass | source-verified |
+| Invariant hub includes ledger | `assertLedgerBalanced` via finance/invariant hub | balanced after fee/refund/forfeit | pass | source-verified |
+| `runTick` validates | `runTick` → `assertSummaryInvariants` + `assertStateInvariants` | fee post + tick persist | pass | source-verified |
+| Fee post state | `requestConsultation` is a pure state transform; invariant passes | (located in tests as well) | pass | source-verified |
+| Year boundary | `requestedYearIndex` cap filter; `addInfoDays` wrap; `assertConsultationState` year cap | no crossing request; retained record valid | pass | source-verified |
+| Too late (day 361+) | arrival year guard | `VALIDATION_ERROR`, no fee | pass | source-verified |
+| Insufficient cash | `INSUFFICIENT_FUNDS`, state unchanged | pass | pass | source-verified |
+| Duplicate | `DUPLICATE_CONSULT`, state unchanged | pass | pass | source-verified |
+| Cap | `RECORD_CAP_EXCEEDED`, state unchanged | pass | pass | source-verified |
+| `taxDeliverables` shape | invariant does not validate | malformed entries pass | **fail** (ACC-10) | source-verified |
+| Closed-ledger same-tick | `postLedgerEntry` throws → `HARNESS_ERROR` | harness fault | **fail** (ACC-11) | source-verified |
+| Tax state after accountant reply | writes `tax_filed:`/`tax_election:`; blocks real filing; no `taxLastFiled` | inconsistency | **fail** (ACC-01) | source-verified |
+| 365-day terminal | not executed | — | not verified | runtime |
 
-## Full trace
+## Detail
 
-- **Public tool/action and schema.** `manage_consultation`; `end_phase`/`advance_one_day` drive the Night that resolves replies.
-- **Registration and availability predicate.** `observe` / `M/A/E`.
-- **Handler.** `registry/consultation.ts`.
-- **Engine mutation.** Consultation seam, applications, notices, ledger.
-- **Scheduler/Night caller.** `finance-system.ts` lines 159–193 (consultation at 184, covenants at 192).
-- **Persisted state and invariants.** `assertStateInvariants` full hub: `assertProgramsState` (153) runs before `assertConsultationState` (198).
-- **Observation/alert.** Pending/ready/expired (union only) cards; `CONSULT_REPLY_READY` notice.
-- **Ledger/NAV settlement.** Stage 10.
-- **Exact source symbols.** `assertStateInvariants`, `assertProgramsState`, `assertConsultationState`, `runTick`, `advanceConsultationNight`.
-- **Evidence class.** Source-verified; the 365-day terminal-state claim is not runtime-probed.
+`assertStateInvariants` iterates a domain list that includes
+`{ domain: 'consultation', check: assertConsultationState }`
+(`invariants.ts:203`). `assertConsultationState` checks collection cap,
+unique ids, specialist validity, fee equality (accountant exact 20,000),
+`briefQuality` range, topic, conflict flag, requested/arrival year/day bounds,
+confidence range, suggestion enum, deliverable shape and quality, contract
+review enum, expiry ordering, adviceApplied/conflictNoted booleans and
+second-opinion shape. `assertLedgerBalanced` is part of the hub, so a balanced
+posting passes and any imbalanced one throws.
 
-## Gate verdict
+`runTick` always runs `assertSummaryInvariants` and (by default)
+`assertStateInvariants` on the post-tick state, including the Night pass that
+resolves the reply.
 
-- **Durable: partial.** Single engagement: the fee and record persist correctly. Multi-request: the same-Night duplicate is a hard invariant failure (ACC-C1), and cross-year markers leak (ACC-M7).
-- **365-day terminal state: not verifiable by this audit.** Source shows at least one realistic harness-fault path; whether a particular seed avoids it is a runtime question and no probe was authorized.
+Guard paths:
+
+- too late: arrival year crosses year → `VALIDATION_ERROR`;
+- insufficient cash: state unchanged;
+- duplicate request key / duplicate brief in 90 days: `DUPLICATE_CONSULT`;
+- annual/per-specialist cap: `RECORD_CAP_EXCEEDED`;
+- unknown specialist: `UNKNOWN_SPECIALIST`;
+- wrong topic: `VALIDATION_ERROR` with the field;
+- short/overlong brief: `VALIDATION_ERROR`.
+
+Two invariant-relevant gaps:
+
+1. `taxDeliverables` is not validated by `assertConsultationState` (ACC-10).
+2. The accountant reply write is invariant-clean but semantically corrupting:
+   `tax_filed` with no `finance.taxLastFiled` is accepted by
+   `assertProgramsState` and the consultation invariant, so the year-end
+   inconsistency (observation says "not filed", filer says "already filed")
+   is not caught (ACC-01).
+3. Same-tick `close_period` + consultation throws an uncaught `TypeError`
+   (classified as `HARNESS_ERROR`) rather than a domain rejection (ACC-11).
+
+A fixed-seed 365-day run was **not** executed; terminal-state durability is
+therefore **not verified** beyond the source-level guard analysis.
+
+## Status
+
+**Partially functional** (source-verified; 365-day run not verified).
 
 ## Findings
 
-- [ACC-C1](findings-and-fixes.md#acc-c1), [ACC-H4](findings-and-fixes.md#acc-h4), [ACC-H2](findings-and-fixes.md#acc-h2), [ACC-M7](findings-and-fixes.md#acc-m7), [ACC-L7](findings-and-fixes.md#acc-l7).
+- ACC-01 (Critical), ACC-10 (Low), ACC-11 (Low).

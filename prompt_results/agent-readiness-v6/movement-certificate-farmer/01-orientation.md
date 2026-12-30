@@ -1,44 +1,85 @@
 # Stage 1 — Orientation
 
-**Stage verdict: Partially functional.** Premises IDs, movement history, certificate ids and paging cursors are visible through live public reads. Active standstill clocks are only partially disclosed: the arrival standstill is in `get_observation`, but the `standstill_status` tool and sale-gate enabling hints report only disease quarantine, so bought-in quarantine, control-zone and material-vector gates are invisible before a move or sale.
+Question: before a move or a sale, can a compliant mover see premises IDs,
+movement history, certificates, paging cursors and active standstill clocks
+through the public read surface, without hidden state?
 
-## Public tools / actions and exact schemas
+## Stage verdict
 
-| Read | Registration | Schema / args | Handler | Evidence |
-|---|---|---|---|---|
-| `get_observation` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (name at line 316), phase `*`, provider-visible | generated read schema; `action` allowed by description | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| `get_herd_status` | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (order 130), phase `*`, declaration at lines 137-170 | hand-written schema: `herd_id`, `detail` enum `herd|cohort|individual`, `cursor` (min 0), `limit` (1..25, default 25); `additionalProperties` open in declaration | `herdStatus` (foundation.ts:304), `invokeE2` dispatch at :1062 | source-verified |
-| `get_livestock_movements` | foundation.ts order 131, phase `*`, lines 172-178 | **no declared schema**; generated fallback admits `herdId/herd_id`, `cursor`, `limit`, `action` and common filters | foundation.ts:1108-1140 | source-verified |
-| `manage_livestock action=standstill_status` (aliases `standstill`) | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81, domain `livestock`, phase `M/A/E`, `available: state.livestock.length > 0`, `prerequisite: 'livestock'` | generic action tool (no declared schema); action alias table `registry-livestock-followups.ts:1600-1604` | `standstillFollowup` (followups.ts:537-549) → `standstillStatus` | source-verified |
-| `get_chain_audit` | foundation.ts order 132, domain `chains`, phase `*` | generated read schema | foundation.ts:1158-1160 → `chainAuditReport` | source-verified |
+**Partially functional (source-verified)** — every read is exposed and
+reachable, and the observation carries the arrival standstill clock, but the
+dedicated standstill read reports the arrival standstill as inactive (MC-4) and
+`get_livestock_movements` cannot be filtered to one herd through its schema
+(MC-7). No runtime probe was run.
 
-## Registration / availability predicates
+## Gate matrix
 
-- `TOOL_REGISTRY` is built once from `orderedTools` and sorted (`registry.ts#TOOL_REGISTRY`, :844-905); `TOOL_BY_NAME` throws on any duplicate name (:907-917). No duplicate registration of any movement read was found (source-verified).
-- `providerVisibleTools()` filters `placeholder !== true && agentSafe !== false` (:962-970). Foundation reads are registered as live entries with real `invoke` handlers (`foundationToolEntries`, :1315-1340) — they are **not** placeholders despite the `PLACEHOLDER_TOOLS` constant name; the `NOT_IMPLEMENTED` branch is only an unknown-name fallback.
-- `availableToolsForState` applies phase, `tool.available`, `tool.prerequisite` (`hasDomain`), and the `LIVESTOCK_ONLY_TOOLS` gate (registry.ts:1041-1087). `get_herd_status`, `get_livestock_movements` and `get_chain_audit` carry no `available`/`prerequisite`, so they are always reachable in any phase with any domain state.
-- `validateToolArgs` normalizes snake/camel keys (`normalizeToolArgKeys`) then validates against `tool.validationInputSchema ?? tool.inputSchema` (`runner/tool-validation.ts:252-306`). For generated read tools this is `aliasExpandedSchema(inputSchema)`, so both spellings of published keys pass.
-
-## Trace
-
-- **Handler → engine → persisted state:** `invokeE2('get_livestock_movements')` calls `movementReport(herd)` and `movementPage(herd, cursor, limit)` (`livestock-movements.ts#movementPage`, :413-432). `movementPage` clamps cursor to `>=0` and limit to `1..200` (default 50), returns `movements`, `nextCursor`, `total`. Certificates in the response are page-local (`page.movements.map(m => m.certificateId)`), matching the design doc. `movementReport` (`livestock-movements.ts:788-804`) publishes `herdId`, `premisesId` (`defaultPremisesId`), `standstill` = `herd.disease?.quarantined === true`, full movement list and all certificate ids — but the tool uses only the paged fields for the wire response.
-- **Observation:** `buildObservation` publishes per-herd `standstill: { daysRemaining, quarantined }` built in `observe-alerts.ts:4166-4169, 4314-4317` from `arrivalStandstill(herd.movements, ordinal)` (no `purchaseOnFile` argument) plus `disease.quarantined`. A `biosecurity:standstill:<herdId>` alert is emitted from `arrivalStandstill` at `observe-alerts.ts:3226`. Withdrawal clocks come from `herdWithdrawalClocks` (`observe-views.ts`). The herd detail projection (`herdDetailView`, `observe-views.ts:4042-4066`) copies `standstill` only when the source field exists, so observation truncation cannot invent a standstill.
-- **Ledger / NAV:** reads mutate nothing; no posting (source-verified).
-- **Invariants:** `assertStateInvariants` (`state/invariants.ts#assertStateInvariants`, :127) calls `assertLivestock` (:162) which bounds `herd.movements` to 256 rows and validates ids/head/date (`invariants-livestock.ts:339-380`) and `assertCareLedgers` (:208).
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | One registry entry per name; phase `*`/`M/A/E`; provider-visible; duplicate index throws on collision |
-| Reachable | Pass | No domain/cash/inventory prerequisite on reads; `availableToolsForState` admits them |
-| Executed | Pass | Handlers call `movementPage`/`movementReport`/`chainAuditReport`/`standstillStatus` directly |
-| Effective | Pass (partial) | Movement history/certs/cursors disclosed; `standstill` field is disease-only and omits arrival/bought-in/control-zone/material-vector gates |
-| Observable & recoverable | Partial | Arrival clock visible in `get_observation`; `standstill_status` under-reports — see MV-F4 |
-| Settled & durable | Pass | Read-only; state invariants bound the underlying records |
-| Repeatable & economical | Pass | Paged reads are stable across rounds; no cost |
+| Exposed | yes — `get_observation`, `get_herd_status`, `get_livestock_movements`, `manage_livestock action=standstill_status`, `get_chain_audit` are each registered once | `foundation.ts:1428`; `livestock.ts:131`; `registry.ts:944` (unique-name assertion) |
+| Reachable | yes — all four foundation reads are phase `*` with no availability predicate; `manage_livestock` is `M/A/E` and needs `state.livestock.length > 0` | `foundation.ts:1435`; `livestock.ts:137-138` |
+| Executed | yes — handlers read persisted state; `get_livestock_movements` returns one page plus page-local certificates and `nextCursor` | `foundation.ts:1221-1255`; `livestock-movements.ts:413` |
+| Effective | partial — premises ID, movement count, certificates and the herd `standstill` object are published, but the arrival clock is only present on the observation path | `observe-alerts.ts:4999,5376`; `foundation.ts:508` |
+| Observable & recoverable | partial — observation herd alerts name `get_livestock_movements`; refusal payloads name the enabling tool; `standstillStatus` misreports the arrival block (MC-4) | `observe-alerts.ts:3646-3656`; `livestock-sale-gate.ts:127-148` |
+| Settled & durable | n/a — read-only stage | — |
+| Repeatable | yes — paging cursor and total are state-derived (`movementPage` clamps limit 1..200) | `livestock-movements.ts:413-436` |
 
-## Notes / linked findings
+## Traces
 
-- MV-F4 (Medium): `standstillStatus` and the enabling hints for structural sale blocks point agents to a read-only status tool that reports `active:false` for arrival/bought-in/control-zone/material-vector gates.
-- No Critical/High finding at this stage; the orientation reads themselves are live and correctly paged.
+### `get_observation` (`*`)
+
+| Field | Value |
+|---|---|
+| Handler | `buildObservation` (`observe.ts:5509`) |
+| Herd movement view | latest movement + `certificateId` + `hasCertificate` (`observe-views.ts:6633-6660`); `standstill: {daysRemaining, quarantined}` from `herdDecisionProjection` (`observe-alerts.ts:5376`), where `daysRemaining` is the arrival clock |
+| Alerts | `biosecurity:standstill:<herdId>` (severity `high`, enabling `get_livestock_movements`) when `arrivalStandstill` blocks (`observe-alerts.ts:3646-3656`) |
+| Observation | `herds[].standstill.daysRemaining` is the only channel that reports the 6-day arrival clock; `standstillStatus` does not |
+| Evidence class | source-verified |
+
+### `get_herd_status` (`*`, domain `livestock`)
+
+| Field | Value |
+|---|---|
+| Handler | `herdStatus` (`foundation.ts:315`) invoked at `foundation.ts:1161` |
+| Movement fields | `premisesId`, `movements` (count), `certifications` (all cert ids), `standstill: standstillStatus(herd)` (`foundation.ts:497-508`) |
+| Gap | `standstill` is disease-only; a freshly purchased herd inside its 6-day arrival standstill reads `{active:false, movementBlocked:false}` (MC-4) |
+| Paging | `detail=herd|cohort|individual`, `cursor`/`limit` (detail capped at 25) |
+| Evidence class | source-verified |
+
+### `get_livestock_movements` (`*`, domain `livestock`)
+
+| Field | Value |
+|---|---|
+| Handler | `foundation.ts:1221`; reads `herdId`, `cursor`, `limit` |
+| Response | per matching herd: `herdId`, `premisesId`, `standstill` (disease-only), `certificates` (page-local), `movements`/`page`, `nextCursor`, `total` |
+| Paging | `movementPage` clamps cursor ≥ 0 and limit 1..200; default 50 (`livestock-movements.ts:413`; `HERD_MOVEMENT_PAGE = 50`) |
+| Gap | provider schema rejects `herdId`/`herd_id` → the call always returns every herd (MC-7) |
+| Evidence class | source-verified |
+
+### `manage_livestock action=standstill_status` (`M/A/E`)
+
+| Field | Value |
+|---|---|
+| Handler | `standstillFollowup` (`registry-livestock-followups.ts:541`) → `standstillStatus` (`livestock-reportable.ts:359`) |
+| Response | `active`, `pathogen`, `daysRemaining`, `reportable`, `movementBlocked`, optional `controlZoneMiles` / `standstillRadiusMiles` |
+| Gap | reads only `herd.disease`; the arrival standstill and `quarantineUntilDay` are not reported (MC-4, MC-6) |
+| Evidence class | source-verified |
+
+### `get_chain_audit` (`*`, domain `chains`)
+
+| Field | Value |
+|---|---|
+| Handler | `foundation.ts:1271` → `chainAuditReport` (`chain-audit.ts:45`) |
+| Response | `rows`, `records`, `summary{complete,missing,waived,total}`, `lastAudit*`, `traceable` |
+| Reality | `traceable` is always `false` on a livestock run because livestock duties cannot complete (MC-2, stage 5) |
+| Evidence class | source-verified |
+
+## Notes
+
+- `get_livestock_movements` and the other foundation reads are advertised in
+  every phase. `manage_livestock` (which owns `standstill_status` and
+  `movement`) is only offered in `M/A/E`, so standstill reads are unavailable
+  during Night/reflection.
+- No read in this stage mutates state; none of the five is a placeholder-marked
+  shadow registration.
+

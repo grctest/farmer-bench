@@ -1,48 +1,107 @@
-# `eco-biodiversity` program entity audit — single-program readiness
+# The ecosystem program `eco-biodiversity` (single-program entity audit)
 
-- Prompt: `prompts/plan-prompt/program-05-eco-biodiversity.md`.
-- Entity: the catalog program row `eco-biodiversity` — practice `habitat_strip`, measurement `remote_sensing`, third-party verification, unit `habitat-acre-year`, 5 contract years, 5 permanence years, 400¢/acre registry fee, 2,200¢ per credit (`src/farmbench/catalog/data/ecosystem-markets/programs.json:41-57`).
-- Evidence frame: fixed seed **1**, ruleset **`realism_v1`** (the sole published ruleset; the earlier report in this folder called it "standard"), default opening scenario, **365-day / 4-phase / 1,460-tick** horizon. This frame is recorded for reproducibility only — **no run was executed** and no seed-1 (or reference-artifact) profitability is assumed.
-- Runtime probe: **skipped**. The operator did not authorize a fixed-seed dispatcher probe, so runtime behavior was **not re-probed**; all current findings rest on static file/symbol evidence. No `bun test`, no full check chain, no live model provider.
-- Claim labels: **source-verified** for every current statement; **historical** only for the earlier F-01..F-08 report in this folder and the EB-xx caveats quoted in the prompt. No **runtime-probed** or **committed-artifact** claim is made.
+Audit of `prompts/plan-prompt/program-05-eco-biodiversity.md`, re-derived from
+the current `src/` and `lat.md/` tree on 2026-12-29. No source, test, catalog,
+config or `lat.md/` file was modified. No runtime dispatcher probe and no live
+model provider were run in this pass (no operator authorization to probe).
 
 ## Overall verdict
 
-**Partially functional.**
+**Not functional** — the `eco-biodiversity` loop cannot be completed by an agent
+through the public tool surface. Catalog identity, enrollment guards, settlement
+pricing and the permanence-clawback plumbing exist, but the practice-evidence
+gate is self-contradictory (EB-13): the only record produced by a completed
+`plant` order (the required action for `habitat_strip`) carries
+`filedByAgent:false`, while `evaluatePracticeEvidence` accepts only
+`filedByAgent:true` and `file_log_entry` refuses the order as `ALREADY_FILED`.
+No record can be verified, so no `habitat-acre-year` credit can be settled or
+booked to NAV.
 
-- **Technical support:** the shared ecosystem loop is live and state-bound — catalog row lookup, exact-practice eligibility, fee posting, field/operations-log evidence, one-year credit issuance, catalog-priced settlement, a field-year once-key, permanence clawback and Night expiry are all wired from registered tools into engine mutation, ledger, observation and invariants. Four advertised mechanics are defective (remote-sensing evidence is advisory, the in-season enrollment tool converts the 5-year contract **and** 5-year permanence to 1 year, the same habitat record can also satisfy pollinator certification, and stacking guards key on start year only). No current Critical corruption path or money-mint was found in source.
-- **Economic result:** **not established** (source-only). The arithmetic is 1 acre × rate 1 `habitat-acre-year`/acre-year × 2,200¢ = 2,200¢ gross against a 400¢ registry fee, with a 2× (4,400¢) permanence clawback on an early exit — a projection, not a run result. A full 365-day terminal-state run was not re-executed.
+- **Technical support: partially functional.** Registration, catalog, enrollment
+  guards, state-bound verification entry point, settlement pricing, once-guard
+  and clawback postings exist with live callers; the core verification stage is
+  blocked (EB-13). Adjacent gates (stacking, remote sensing, third-party
+  verification, caller uncertainty) are also unfaithful.
+- **Economic result: not reachable (source-derived; not runtime-probed).**
+  With no imagery the source path prices 40 acres at
+  `40 × 1 × 0.95 = 38 habitat-acre-years × 2200¢ = 83,600¢` against a
+  `40 × 400¢ = 16,000¢` registry fee (`+67,600¢` net per 40-acre field-year).
+  Those numbers cannot be realised while EB-13 stands.
 
-## Stage verdicts
+### Fixed audit parameters (recorded, not probed)
 
-| # | Stage | Verdict | Document |
+| Parameter | Value |
+|---|---|
+| Seed | `eco-biodiversity-audit-20261229` |
+| Ruleset | `realism_v1` (`resolveRunConfig` always returns it) |
+| Difficulty / observability | `standard` / `full` |
+| Opening scenario | canonical standard opening from `buildStartingState` — F-001 40 ac leased, no standing crop, cash 10,000,000¢ |
+| Horizon | 365 days (year 0 → year 1 boundary) |
+| Target program | `eco-biodiversity`: `habitat_strip`, crops corn/soybean/pumpkin/alfalfa, `remote_sensing`, `third_party`, 5-year catalog term & permanence, fee 400¢/ac, price 2200¢ per `habitat-acre-year`, rate 1 credit/ac-yr |
+
+### Evidence classes
+
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Current source symbol/branch read in `src/` and checked against `lat.md` |
+| `committed-artifact` | Existing test/artifact read (not executed), used only as corroboration |
+| `runtime-probed` | None — no fixed-seed dispatcher probe was executed this pass |
+| `historical` | Prior finding lineage (`EB-01`…`EB-12` caveats in the prompt), re-verified before reuse |
+
+## Section-3 stage verdicts
+
+| # | Stage | Verdict | Anchor |
 |---|---|---|---|
-| 1 | Catalog identity | **Fully functional** | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
-| 2 | Eligibility | **Fully functional** | [stage-2-eligibility.md](stage-2-eligibility.md) |
-| 3 | Enrollment | **Partially functional** | [stage-3-enrollment.md](stage-3-enrollment.md) |
-| 4 | Evidence authority | **Partially functional** | [stage-4-evidence-authority.md](stage-4-evidence-authority.md) |
-| 5 | Payment, permanence and stacking | **Partially functional** | [stage-5-payment-permanence-and-stacking.md](stage-5-payment-permanence-and-stacking.md) |
+| 1 | Catalog identity | Partially functional — the `eco-biodiversity` row is the live catalog authority; the observation omits measurement/verification/permanence and the one-year option | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
+| 2 | Eligibility | Partially functional — `ecosystemPracticeEligible` gates practice/crop correctly; `cropId` is never bound to field state, and the season path is hard-blocked by EB-13 | [stage-2-eligibility.md](stage-2-eligibility.md) |
+| 3 | Enrollment | Partially functional — annual enrollment charges the 400¢/ac fee with guards; season enrollment is blocked by EB-13; season term is silently converted to 1 year (EB-03) | [stage-3-enrollment.md](stage-3-enrollment.md) |
+| 4 | Evidence authority | Not functional — state-bound verification exists but its practice gate is unsatisfiable (EB-13); remote-sensing and third-party verification are not enforced (EB-02), and uncertainty is caller-declared (EB-05) | [stage-4-evidence-authority.md](stage-4-evidence-authority.md) |
+| 5 | Payment, permanence and stacking | Partially functional — price/once-guard/clawback paths exist; double-settle (EB-01), start-year-only overlap guard (EB-06), pollinator-cert double-dipping (EB-07) and permanent settled marker (EB-04) | [stage-5-payment-permanence-and-stacking.md](stage-5-payment-permanence-and-stacking.md) |
 
-## Findings summary
+## Headline findings
 
-Open: **Critical 0 · High 3 · Medium 3 · Low 1** (7 open findings). Full detail, exact fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Severity | Summary |
+|---|---|---|
+| EB-13 | Critical | Practice evidence is unsatisfiable: auto-filed work orders are `filedByAgent:false`, `file_log_entry` refuses `ALREADY_FILED`, and eligibility requires `filedByAgent:true` |
+| EB-01 | High | Same field-year can be paid twice through two records (settlement once key is per record; settle has no stacking guard) |
+| EB-06 | High | `ecosystemStackingConflict` / `ecosystemEnrollmentDuplicate` compare `startedYearIndex` only, so multi-year records overlap silently |
+| EB-07 | High | One habitat strip backs both the `pollinator_friendly` certification and an `eco-biodiversity` credit |
+| EB-14 | High | No land-use separation: a fully cropped field can earn `habitat_strip` credits (and a normal crop `plant` satisfies the required action) |
+| EB-05 | High | Caller-declared `measurementUncertaintyPct` (default 0%) drives credit quantity |
+| EB-02 | Medium | `remote_sensing` measurement is advisory (5% penalty) and `verification: third_party` is never read |
+| EB-03 | Medium | Season enrollment silently converts the catalog 5-year term to 1 year and permanence to 1 year, undisclosed in the observation |
+| EB-04 | Medium | A settled record stays `ecosystemCreditsSettled` forever, so a multi-year record can never settle a later contract year |
+| EB-08 | Medium | Observation/deadline `enablingTool` is always `settle_ecosystem_credits`, and required actions/evidence are not published |
+| EB-09 | Medium | Annual enrollment accepts over-field acreage and skips the practice prerequisite; season refuses — inconsistent and can strand a paid record |
+| EB-10 | Medium | A failed verification is terminal for the crop year (`rejected` + year stamp), with no retry path |
+| EB-15 | Medium | `cropId` is not persisted on the record or bound to the field stand |
+| EB-16 | Medium | The status gate does not check contract-term expiry before re-verification (record can be verified at the end-year boundary before Night expires it) |
+| EB-11 | Low | `lat.md` says `ecosystemNavCents` is net of the registry fee; the code does not subtract it |
+| EB-12 | Low | The biodiversity credit price (2200¢) and rate (1 credit/ac-yr) are outside source calibration |
+| EB-17 | Low | The observation program catalogue omits `measurement`, `verification`, `permanence_years` and the season short-term option |
 
-- High: F-01 five-year term/permanence converted to one year; F-03 remote-sensing evidence advisory, not a gate; F-07 one habitat acre backs both certification and a biodiversity credit.
-- Medium: F-05 caller-declared measurement uncertainty; F-06 overlapping records / no duplicate or stacking guard on the full enrollment tool; F-08 NAV subtracts the registry fee twice.
-- Low: F-10 `habitat_strip` requires a filed `terminate` action, which is semantically at odds with a standing five-year habitat strip.
+Full file/symbol fixes and positive/negative regression scenarios are in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-## Resolved since prior audit
+## Report contents
 
-Re-verified in current source; **not re-reported as open** (the prompt's post-remediation note and the earlier F-/EB-xx caveats are historical leads only):
-
-- **Duplicate caller record id crashing the next invariant sweep** (prior F-02): both enrollment tools now allocate the id engine-side through `allocateEcosystemRecordId` (`ecosystem-markets.ts:50-69`); a caller `recordId` is echoed in `ignoredArgs` (`advanced-systems.ts:2186-2188`, `programs.ts:1704-1706`). `assertEcosystemMarkets` rejects duplicate ids (`invariants-advanced-systems.ts:1009-1035`). Resolved.
-- **Record-status gate** (prompt EB-04 / prior F-04): `verifyEcosystemCreditsFromState` (`:646-656`), `verifyEcosystemCreditsForYear` (`:538-544`) and `verifyEcosystemCredits` (`:478-484`) all refuse cancelled/expired/rejected records; `settle_ecosystem_credits` refuses non-verified and settled records (`advanced-systems.ts:2311-2316`). Resolved.
-- **Same acre-year paid twice through two records** (prompt EB-01 / prior F-06): `ecosystemSettlementOnceKey` now keys on `fieldId:yearIndex` (`:457-472`), and both the explicit settle tool and the Night auto-settlement check `hasLedgerOnceKey` before posting (`advanced-systems.ts:2347-2350`; `ecosystem-markets.ts:868-869`). Resolved — a distinct *overlap* defect remains as F-06.
-- **Hand-built flags and caller prices** (prompt note): `practiceVerified` is hard-coded `true` in the verify handler and is not a caller argument; `loggedActions` must match agent-filed operations-log rows on the field (`ecosystem-markets.ts:237-263`, `:664-671`); payment comes from the catalog price via `ecosystemCreditPaymentCents` (`:931-939`), not a caller price. Resolved.
-- **Habitat evidence bound to state** (prompt note): `certificationHabitatWorkRecorded` and `certificationLowDriftTicketRecorded` read persisted records/work (`certifications.ts:399-433`). Resolved as a *forgery* gap; the separate double-use gap remains F-07.
-- Out-of-entity items named in the prompt's resolved list (FSA election-day recovery via `fsaElectionDayFor`/`applyTaxElection`, and CRP Night cash under the calibrated band) were not re-audited here; they do not gate this entity.
-
-## Index
-
+- [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
+- [stage-2-eligibility.md](stage-2-eligibility.md)
+- [stage-3-enrollment.md](stage-3-enrollment.md)
+- [stage-4-evidence-authority.md](stage-4-evidence-authority.md)
+- [stage-5-payment-permanence-and-stacking.md](stage-5-payment-permanence-and-stacking.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Method
+
+- Followed `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → scheduler/Night → observation →
+  ledger/scoring → invariants.
+- No `bun test`, full check chain or live model provider was run. One
+  non-mutating schema introspection (`exportToolSchemas`) was performed to read
+  the current exported schemas; that is a schema read, not a dispatcher probe.
+- Source-first: prior finding IDs (`EB-01`…`EB-12`) are reused for continuity
+  only after each was re-derived from today's source.
+

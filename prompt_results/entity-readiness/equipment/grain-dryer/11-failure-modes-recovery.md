@@ -1,49 +1,43 @@
-# Stage 11: Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Stage verdict: Partially functional** — **source-verified**; no runtime probe.
+## Scope
+
+Distinct failures: fuel out, overheat > 60 °C, out-of-band calibration, full
+destination bin, broken burner, double claim. Each must fail non-destructively
+with a specific code and a recovery path; invariants must hold.
+
+## Failure matrix
+
+| Failure | Code | Non-destructive | Recovery path | Live? |
+|---|---|---|---|---|
+| Fuel out | `NO_DRYER_FUEL` | yes (lot unchanged, no fee) | `manage_storage action=refuel_dryer` + `suggestedAmountCents` | yes, when a persisted tank exists |
+| Overheat > 60 °C | none | — | impossible: `setDryingAirTempC` clamps to ceiling | **no** (GD-04) |
+| Out-of-band calibration | none | — | no calibration action | **no** (GD-06) |
+| Full destination bin | `UNSAFE_STORAGE` | yes | `redirect: ['store_grain']`, `build_structure` | yes |
+| Broken burner | `DRYER_BROKEN` | yes | names `repair_infrastructure_asset` (wrong surface) | **gate only** (GD-03) |
+| Double claim | `replayed: true` | yes | once-key `dryerBatchOnceKey` / `dryerBatchFeeOnceKey` | yes |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line` | yes |
+| Non-grain lot | `NON_GRAIN_LOT` | yes | `store_grain` | yes |
+| Already dry | `ALREADY_DRY` | yes | — | yes |
+
+## Trace
+
+| Gate | Tool / action | Registration | Handler | Engine mutation | Invariants | Observation | Settled | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Fuel gate | `dry_batch` | `storageToolEntries` 25 | `dryBatch` | pre-check before `recordDryingBatch` | `assertDryingBatchState` | `requiredGallons`, `availableGallons` | no double post | `src/farmbench/tools/registry/storage.ts#dryBatch` | `source-verified` |
+| Double claim | `dry_batch` replay | same | `dryBatch` | `hasLedgerOnceKey(dryerBatchOnceKey)` short-circuit | `assertDryingBatchState` | `replayed: true` | once-keys | `src/farmbench/engine/drying.ts#dryerBatchOnceKey` | `source-verified` |
+| Capacity overflow | `dry_batch` | same | `dryBatch` | accepted slice only; overflow untouched | drying batch record | `CAPACITY_EXCEEDED` | accepted slice only | `src/farmbench/tools/registry/storage.ts#dryBatch` | `source-verified` |
+| Invariants | dispatcher post-invoke | `runner/dispatcher.ts` | `assertStateInvariants` | `assertDryerAssetState`, `assertDryingBatchState` | both listed in `invariants.ts` | — | — | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | `source-verified` |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PARTIAL | Specific codes exist (`NO_DRYER_FUEL`, `DRYER_BROKEN`, `ALREADY_DRY`, `UNSAFE_STORAGE`, `INSUFFICIENT_FUNDS`); no overheat/calibration/full-bin-specific dryer code. |
-| Reachable | PARTIAL | Fuel/cash/ALREADY_DRY paths reachable; broken/overheat/out-of-band paths require an injected/unreachable dryer state. |
-| Executed | PARTIAL | Each rejection returns the original `state` unchanged (non-destructive). |
-| Effective | PARTIAL | Refuel + recalibrate paths incomplete (GD-REFUEL-SCHEMA, GD-CALIBRATION); repair path dead (GD-RECOVERY). |
-| Observable and recoverable | FAIL | Recovery enabling tools are wrong or undeclared for three of six failure modes. |
-| Settled and durable | PASS | Once keys prevent double fuel/fee posting; `assertStateInvariants` runs post-invoke and at tick close. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; guard paths not exercised at runtime. |
+| Gate | Result |
+|---|---|
+| Non-destructive rejection | yes for implemented codes |
+| Specific code | yes for implemented codes |
+| Recovery path works | yes for fuel/full-bin/cash/double-claim; no for broken dryer; absent for overheat/calibration |
+| Invariants conserve bushels/moisture | yes (dry-matter formula + integer rounding) |
 
-## Failure-mode trace
+## Status
 
-| Failure | Rejection code (source) | Non-destructive? | Recovery | Status |
-|---|---|---|---|---|
-| Fuel runs out | `NO_DRYER_FUEL` (`storage.ts#1361-1376`, #1495-1510; `automation-effects.ts#885-895` `AUTOMATION_NO_DRYER_FUEL`) | Yes — returns original `state` | `refuel_dryer` via `refuelDryer` (#635-708), posts one fuel line | **Broken:** provider schema lacks `amountCents` (GD-REFUEL-SCHEMA) and no dryer exists (GD-06) |
-| Overheat >60 °C | No refusal; heat damage is applied (`storage.ts#1265-1271`, #1344-1359), grade `heat_damaged`, value haircut | Mutates lot intentionally | "Cool": lower `state.dryer.airTemperatureC` | **Partial:** damage applied on public path; crop-specific ceiling skipped on Night/direct path (GD-HEAT-CROP) |
-| Out-of-band calibration | None — `assertDryerAssetState` only coarse-bounds rate/condition | N/A | No calibration action | **Broken** (GD-CALIBRATION) |
-| Full destination bin | `UNSAFE_STORAGE` (`storage.ts#1292-1307`) with `redirect: ['store_grain']` | Yes | Move/store grain via `store_grain`/`move` | **Works** |
-| Broken burner / dryer | `DRYER_BROKEN` (`storage.ts#1209-1220`) / `AUTOMATION_DRYER_UNSERVICED` (#803-812) | Yes | Named `repair_infrastructure_asset` / `manage_storage` — neither can repair a dryer | **Broken** (GD-RECOVERY) |
-| Double claim on one batch | `replayed: true` (`storage.ts#1400-1406`; Night `hasLedgerOnceKey` #936-938), once keys `dryerBatchOnceKey`/`dryerBatchFeeOnceKey` | Yes — unchanged state | Idempotent by design | **Works** |
-
-## Complete trace
-
-- **Invariants.** `assertStateInvariants` (`invariants.ts#127-236`) calls `assertDryingBatchState` (drying.ts#347-369) and `assertDryerAssetState` (invariants-extra.ts#1230-1259). It conserves bushels/moisture bounds through the lot/batch writers and rejects duplicate batch ids, missing-lot live batches and impossible status. Dispatcher runs it post-invoke (`dispatcher.ts#1620`); `runTick` runs it at tick close (`tick.ts#117`).
-- **Non-destructive rejections.** `dryBatch` short-circuits before any inventory/ledger mutation on reserved lot, non-grain, missing profile, broken dryer, already dry, unsafe destination, fuel shortfall and insufficient funds (#1157-1391). Each returns the same `state` reference.
-- **Wet clock consistency.** `advanceWetHoldingClocks` runs each phase window in `market-system.ts#528` with elapsed hours; a rejected batch leaves the clock untouched and Night continues to age the wet lot, emitting `WET_HOLDING_LIMIT` at the limit (#532-546).
-- **Evidence class:** source-verified.
-
-## Entity-specific checks
-
-- Six distinct failures with specific codes? **Four have codes; overheat is a damage outcome, out-of-band calibration has none.**
-- Recovery paths: refuel (broken schema), cool (works), recalibrate (absent), move grain (works), repair (dead), double-claim (idempotent).
-- `assertStateInvariants` prevents double fuel/grade posting? **Yes** via once keys + batch-state validator.
-- Clock consistent across the tick? **Yes.**
-
-## Findings
-
-- **GD-RECOVERY — High** — broken dryer cannot be repaired.
-- **GD-REFUEL-SCHEMA — Medium** — refuel recovery not invocable from the advertised schema.
-- **GD-CALIBRATION — Low** — no out-of-band code/calibration action.
-- **GD-HEAT-CROP — Medium** — crop-specific overheat handling incomplete.
-
-Back to the [pack index](../README.md).
+- Outcome: **Partially functional**. Findings GD-03, GD-04, GD-06, GD-12.

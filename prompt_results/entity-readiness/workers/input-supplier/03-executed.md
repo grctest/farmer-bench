@@ -1,37 +1,71 @@
-# Stage 3 — Executed (dispatch, handler, idempotency, scheduler)
+# Stage 3 — Standing and effect
 
-**Gate.** Dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+## Scope
 
-**Stage result: Pass with defect** — the loop executes, but NEW-01's root cause (standing credited at placement, not at delivery) lives here.
+Verify `DEFAULT_REPUTATION_SCORE = 50`, `reputationBand`, `reputationPriceMultiplier`,
+`reputationTermsMultiplier` and `adjustReputation` change real price, terms or service
+fees from `input_supplier`'s persisted standing, not a caller label.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Dispatch validation + normalization | `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys:354`; `runner/dispatcher.ts#invokeToolCore` (per `lat.md/tool-domains.md`) | source-verified |
-| Handler reached | `inputs.ts:165-486` calls `placeInputOrder` at :395-418 | source-verified |
-| State mutated synchronously | `input-market.ts:851-1024`: scheduled item, ledger, seed lot, standing credit | source-verified |
-| Standing credit at placement | `input-market.ts:977-986` → `input-supplier-standing.ts#withSupplierSettlementStanding:19-49` | source-verified → NEW-01 |
-| Idempotency keys | `input_supplier_settled:<orderId>` (`input-supplier-standing.ts:9-11,26-28`); `input_supplier_cancelled:<orderId>` (`input-market.ts:454-475`) | source-verified |
-| Delivery runs in tick | `deliverDueInputOrders:1050-1135` gated to morning; called `market-system.ts:987`; `tick.ts#runTick:102-104` runs all systems | source-verified |
-| Cancel path reachable by public tool | `cancel_input_order` `inputs.ts:489-512` → `cancelInputOrder:396-511` | source-verified |
-| Observer of late delivery | `input-market.ts:1117-1131` `NOTICE-INPUT-LATE-<orderId>`; `inputs.ts:429-471` `INPUT_ETA_REVISED` | source-verified |
-| Seed consumption path | `input-market.ts#requireSeedInventoryForPlantOrder:1421-1483`, `#consumeSeedInventoryForPlantOrder:1489-1548` (work-order id once-key) | source-verified |
+| Gate | Symbol | Behaviour | Evidence |
+|---|---|---|---|
+| Neutral default | `src/farmbench/engine/reputation.ts:65` `DEFAULT_REPUTATION_SCORE = 50`; `defaultCounterpartyReputation` | new/unseen record scores 50 | `source-verified` |
+| Bands | `reputation.ts:93` `reputationBand` | 85+ trusted, 65+ good, 35+ neutral, 15+ watch, else blacklisted | `source-verified` |
+| Price multiplier | `reputation.ts:103` `reputationPriceMultiplier` | 0.95..1.05 (neutral 1.0) | `source-verified` |
+| Terms multiplier | `reputation.ts:109` `reputationTermsMultiplier` | 0.90..1.10 | `source-verified` (not consumed by input quotes — INS-03) |
+| Service-fee multiplier | `reputation.ts:119` `reputationServiceFeeMultiplier` | `2 − price` = 1.0 → 0.95 (better) / 1.05 (worse) | `source-verified` |
+| Bounded write | `reputation.ts:196` `adjustReputation` | clamps 0..100, rejects non-finite delta and empty id | `source-verified` |
+| Supplier write authority | `reputation.ts:390` `recordInputSupplierStanding` | writes per-id key and mirrors legacy key | `source-verified` |
+| Supplier reader | `reputation.ts:372` `getInputSupplierReputationScore` | per-id key if present, else legacy `input_supplier` | `source-verified` |
+| Quote effect | `market-input-quote.ts:80-81, 130-133` | `unitPriceCents = round(unitPrice × reputationServiceFeeMultiplier(score))`; availability `inputAvailability(orderStock, capUnits, score/100)` | `source-verified` |
+| Order effect | `input-market.ts:686-689, 797-801` | `placeInputOrder` re-derives the same multiplier from state, applies to unit price and fill | `source-verified` |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input` (action `order_input`, `inputs`, M/A/E) and `cancel_input_order` (action `cancel_input_order`, `inputs`, M/A/E). Dispatch rejects `dry_run` outside `DRY_RUN_DOMAINS` per `lat.md/tool-domains.md`; `inputs` is not in that list, so no dry-run path is advertised here.
-- **Registration and availability predicate.** As stage 2: one entry each, admitted in M/A/E, no placeholders, no alias shadow entries for these names.
-- **Handler.** `inputs.ts#invoke`: product/supplier resolution, refuge and seed options, COD, `placeInputOrder`; returns `result` directly or attaches an ETA-revision notice on a rationed/short fill. `cancel_input_order` validates `orderId` then calls `cancelInputOrder`.
-- **Engine mutation.** `placeInputOrder`: standing read at :686-690, availability at :691-704, shocks/strike :705-797, service-fee price :798-803, cost/discount :804-849, ledger :921-933, scheduled item :907-920, then standing credit :977-986. `cancelInputOrder`: refund/fee ledger :424-453, flat `−1` standing dock :454-475, cancel marker and notice :484-500.
-- **Scheduler/Night caller.** `deliverDueInputOrders` commits inventory, clears the scheduled item and posts inventory/prepaid at :1078-1132; called only from the market system's morning branch (`market-system.ts:987`). No standing write on delivery.
-- **Persisted state and invariants.** `state.scheduled[]`, `state.inventory[]`, `state.ledger.postings`, `state.finance.cashCents`, `state.reputation.counterparties`, `programsState.applications`; `tick.ts:109,117` and `invariants.ts` hub after every tick.
-- **Observation/alert.** `SEED_REFUGE_SHORTFALL` notice (`input-market.ts:954-966`), `INPUT_ETA_REVISED` (`inputs.ts:451-470`), `INPUT_ORDER_CANCELLED` (`input-market.ts:490-500`), `INPUT_DELIVERY_LATE` (`input-market.ts:1117-1131`), and `SEED_INVENTORY_SHORTAGE` alerts (`input-market.ts:1574+`).
-- **Ledger/NAV settlement.** Placement debits `prepaid_expenses` / credits `cash`; delivery debits `inventory` / credits `prepaid_expenses`; cancellation debits `cash` (refund) and optionally `marketing` (restocking fee) / credits `prepaid_expenses`. All postings balanced via `postLedgerEntry`.
-- **Exact source symbols.** `runner/dispatcher.ts#invokeToolCore`, `tools/registry-types.ts#normalizeToolArgKeys`, `tools/registry/inputs.ts#inputsToolEntries`, `engine/input-market.ts#placeInputOrder`, `#cancelInputOrder`, `#deliverDueInputOrders`, `engine/input-supplier-standing.ts#withSupplierSettlementStanding`, `#inputSupplierSettlementKey`, `engine/market-system.ts` morning call site, `engine/tick.ts#runTick`.
-- **Evidence class.** source-verified; runtime not re-probed. No dispatcher call was executed in this audit.
+1. **Discovery/quotation** — `get_input_market` → `inputMarketQuote`
+   (`tools/registry/market-input-quote.ts:65`) resolves `supplier` from
+   `product.supplier_id`, reads `getInputSupplierReputationScore(state, supplier.id)`
+   and multiplies the quote by `reputationServiceFeeMultiplier(score)`. The read and
+   write paths both compute the multiplier locally from state (raw multiply by the
+   per-100 score, then `reputationServiceFeeMultiplier` in each path), so the quote and
+   the order agree (`source-verified`).
+2. **Purchase** — `order_input` → `placeInputOrder` performs product/category validation
+   (`supplier does not offer this product category`), computes
+   `supplierStandingFactor = score/100`, calls `inputAvailability`
+   (`0.8 + 0.2 × reputation`), prices through the macro/shock chain then
+   `reputationServiceFeeMultiplier`, and writes the order, ledger posting, `scheduled`
+   row and `supplierStandingDelta`.
+3. **Standing write** — `placeInputOrder` calls `withSupplierSettlementStanding`
+   (`input-supplier-standing.ts:19`) which credits `+2` for `costCents ≥ 50_000` else
+   `+1` and stores the `input_supplier_settled:<orderId>` marker. **Note: the credit is
+   applied at placement, not at delivery.**
+4. **Cancel** — `cancelInputOrder` refunds `amount − feeCents` (fee is 0 for non-seed
+   products), removes the scheduled row, writes `INPUT_ORDER_CANCELLED` notice, and
+   docks `-1` once via the `input_supplier_cancelled:<orderId>` marker.
+5. **Effect is real but not caller-controlled** — no tool argument writes a supplier
+   score or band; `order_input` and `get_input_market` compute the multiplier from
+   persisted state; `get_reputation` returns the stored record.
 
-## Assessment
+## Source-derived arithmetic (`source-verified`, not runtime)
 
-- Executed: **Pass** — validation/normalization lead to the real handlers; state and ledger mutate; delivery is driven by a real morning system; markers make re-delivery/re-cancel no-ops.
-- Defect: **NEW-01 (High)** — `withSupplierSettlementStanding` is invoked at placement (`input-market.ts:977-986`) while cancellation only docks a flat `−1`; the credit is therefore not tied to settlement. See findings-and-fixes.md for the exact fix.
+At neutral 50: multiplier `1.000`, availability factor `0.90`.
+At 75: `reputationServiceFeeMultiplier(75) = 2 − (0.95 + 0.075) = 0.975`
+(a $1,000 input falls to $975); availability factor `0.95`.
+At 100: `0.950`; availability factor `1.00`.
+
+## Findings in this stage
+
+- **NEW-01 (High)** — place→cancel mints standing: place credits `+2` at `costCents ≥
+  50_000`, cancel docks only `−1`, and non-seed cancellations refund in full. Net `+1`
+  per cycle at no cost. `source-verified`.
+- **SSH-02 (High)** — flat `+1` per order with `seed-corn` priced at 1c lets an agent
+  mint standing with 1-cent orders (no per-day cap).
+- **INS-03 (Low)** — `reputationTermsMultiplier` is not applied to supplier terms; the
+  only term gate (`supplierRequiresCashOnDelivery`) reads credit rating, not standing.
+
+## Verdict
+
+**Partially functional.** The standing → price/availability mechanic is real and
+state-derived, but two economic exploits (NEW-01, SSH-02) make the standing variable
+forgeable, and the terms seam is absent.

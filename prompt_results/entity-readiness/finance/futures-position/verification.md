@@ -1,38 +1,137 @@
-# Verification and limits — futures position
+# Verification
 
-## Checked (source-first)
+Date: 2026-12-29. Entity: `futures position` (Futures, cash-settled
+marked-to-market position with margin). Prompt:
+`prompts/plan-prompt/finance-05-futures-position.md`.
 
-- Design docs: all non-test `lat.md/*.md` (focused reads on `finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`), root `README.md`, `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` excluded; `plans/` and `deferred/` not used for status.
-- Constants and math: `src/farmbench/engine/markets.ts` (lines 129–158, 165–213, 700–767) — `FUTURES_INITIAL_MARGIN_RATE`, `FUTURES_MAINTENANCE_MARGIN_RATE` + underscore aliases, `FUTURES_CARRY_BPS_PER_DAY`, `FUTURES_CONVERGENCE_DAYS`, `EXCHANGE_FEE_BPS`, `postExchangeFee`, `futuresQuoteCents`, `futuresMarkPriceCents`.
-- Lifecycle: `src/farmbench/engine/market-system.ts` (lines 549–558, 1180–1244, 1248–1436, 1471–1473, 1834–1884, 1947–2098) — `futuresSettlementEntries`, `futuresMaintenanceFloorCents`, `depositFuturesMargin`, `enforceFuturesMaintenance`, `futuresMarginAssetCents`, `markFuturesToMarket`, `settleExpiredFutures`; `src/farmbench/engine/systems.ts#createStandardSystems` wires `createMarketSystem` unconditionally; `src/farmbench/engine/tick.ts#runTick` calls `assertStateInvariants` every tick.
-- Tools: `src/farmbench/tools/registry/markets.ts#buy_futures/#close_position/#deposit_futures_margin`; `src/farmbench/tools/registry/quotes.ts#getFuturesCurve/#getFuturesPositions`; generated closed schemas in `src/farmbench/tools/input-schema-fallbacks.json`; alias/normalization in `src/farmbench/tools/registry-types.ts`; admission, phase index and schema export in `src/farmbench/tools/registry.ts#TOOL_BY_NAME/#providerVisibleTools/#availableToolsForState/#exportToolSchemas`; dispatch validation and idempotency in `src/farmbench/runner/dispatcher.ts#invokeToolCore` and `src/farmbench/runner/tool-validation.ts#validateToolArgs`.
-- Cross-instrument and perception: `src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS/#COVENANT_CHECK_DAY/#lienSaleGuard`; `src/farmbench/engine/reputation.ts#COUNTERPARTY/#reputationPriceMultiplier/#reputationTermsMultiplier/#reputationServiceFeeMultiplier/#recordDefaultReputation/#getReputationScore`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines/#noticeEnablingTool`; `src/farmbench/engine/observe-views.ts` and `observe-views-slices.ts`; `src/farmbench/tools/registry/finance.ts#get_upcoming_obligations`.
-- Settlement/invariants: `src/farmbench/engine/ledger.ts#postLedgerEntry` (once-key + balance checks), `src/farmbench/engine/scoring.ts#computeNav` (margin asset at par; `accounts_payable` in obligations), `src/farmbench/engine/state/invariants.ts#assertUniqueIds`.
-- Adjacent math named by the prompt confirmed present: `options.ts#optionPremiumCentsPerUnit/#shouldExerciseOption/#settleOptionPosition/#standingPriceFactor`, `insurance-engine.ts#createInsurancePolicy/#indemnityCents`, `negotiation.ts#createNegotiationSession`. Scope guardrail confirmed: `scoreEventResponse` is advisory and was not treated as a payout.
+## What was checked
 
-## Not run
-
-- No `bun test`, check chain, CI or test harness of any kind (operator prohibition).
-- No live model provider / LLM API.
-- No fixed-seed dispatcher probe: no operator authorization, so runtime behavior was **not re-probed**. All current findings rely on static file/symbol evidence.
-- `src/farmbench/runner/scripted.ts#futures_options_settlement` and the season/golden artifacts were read only as **committed-artifact** leads; they are not evidence that today's source behaves identically.
-- No source, test, catalog, config or `lat.md/` file was modified; only the 12 report files in `prompt_results/entity-readiness/finance/futures-position/` were written.
+1. Read every non-test Markdown file directly under `lat.md/` (excluding
+   `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and
+   `CHANGELOG.md`. Treated `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`
+   and `lat.md/tools.md` as the current implementation map. Did not read
+   `plans/` or `deferred/` for status.
+2. Recorded the persona configuration: seed `3`, `standard` ruleset, canonical
+   `standard` opening (`buildOpeningState`), horizon 365 days / 1,460 ticks.
+3. Re-derived the instrument from current source:
+   `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+   `availableToolsForState` / `isToolAvailableInPhase` →
+   `validateToolArgs` / `normalizeToolArgKeys` → `invokeToolCore` →
+   handler → engine mutation → Night caller → observation → scoring →
+   invariants.
+4. Traced all six futures tools and every settlement/write path:
+   `buy_futures`, `close_position`, `roll_futures`, `deposit_futures_margin`,
+   `get_futures_positions`, `get_futures_curve`.
+5. Traced the engine authorities:
+   `futuresQuoteCents`, `futuresMarkPriceCents`, `futuresSettlementEntries`,
+   `futuresMaintenanceFloorCents`, `depositFuturesMargin`,
+   `enforceFuturesMaintenance`, `markFuturesToMarket`, `settleExpiredFutures`,
+   `nextFuturesPositionId`, `openPositionMarkToMarketCents`,
+   `futuresMarginAssetCents`, `nightlyPositionMarks`.
+6. Checked cross-instrument symbols named by the prompt:
+   `lienSaleGuard`, `COVENANT_CHECK_DAY`, `COVENANT_THRESHOLDS`,
+   `createInsurancePolicy`, `indemnityCents`, `optionPremiumCentsPerUnit`,
+   `shouldExerciseOption`, `settleOptionPosition`, `createNegotiationSession`,
+   `COUNTERPARTY`, `reputationPriceMultiplier`,
+   `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`,
+   `recordDefaultReputation`, `runTick`, `postLedgerEntry`, `computeNav`,
+   `assertStateInvariants`.
+7. Checked result-code registration for every literal returned on the futures
+   path against `src/farmbench/tools/tool-codes.ts`.
 
 ## Evidence classes
 
-| Class | Use in this audit |
+| Class | Use in this pass |
 |---|---|
-| source-verified | All nine stage traces, all six findings, and all resolved-since-prior-audit confirmations |
-| committed-artifact | `scripted.ts#futures_options_settlement` and CHANGELOG entries, cited only as dated leads |
-| runtime-probed | none |
-| historical | Prior report in this folder (FUT-A/FUT-B/FUT-C notes and prompt FUT-01..FUT-03), cross-checked against current source |
+| `source-verified` | All current-state claims in all stage documents and findings |
+| `committed-artifact` | Dated 2026-12 probe outputs under `prompt_results/agent-sales-readiness-v2/...`; cited only as historical context and as a hint for defects, never as proof of current runtime behavior |
+| `runtime-probed` | None — no dispatcher probe was executed |
+| `historical` | Prior audit IDs FUT-01/FUT-02/FUT-03 and earlier probe outputs |
 
-## Source-derived arithmetic (not a runtime claim)
+## What was not run
 
-- Initial margin = `round(round(qty × entryPrice) × 0.08)`, fee = `max(1, round(notional × 1 / 10,000))`, charged once at open and once at close/expiry.
-- Settlement: for P&L ≥ 0, debits `cash = margin + P&L`, credits `margin = margin`, `other_income = P&L`; for P&L < 0, debits `marketing = -P&L`, credits `margin = margin` plus `accounts_payable = max(0, -P&L - margin)`, and `cash = max(0, margin + P&L)`. Both branches balance, so an adverse hedge cannot mint cash or throw an unbalanced-ledger error.
-- Deferred quotes accrue `0.6 / 10,000 × daysToExpiry`; the mark equals spot at expiry (`remaining <= 0`), so a same-instant round trip is flat on the mark but negative after two fees, and a deferred long must beat carry plus fees. This is source arithmetic, not evidence of any seed's profitability.
+- No `bun test`, no full check chain, no build, no typecheck.
+- No live model provider.
+- No fixed-seed public-dispatcher probe (this audit was not given explicit
+  operator authorization for one).
+- No source, test, catalog, configuration or `lat.md/` file was modified.
 
-## Confidence
+## Source anchors re-verified (present and live)
 
-High on FUT-04, FUT-05, FUT-06, FUT-08 and FUT-09 (direct reads of the exact lines named); medium on FUT-07 (design intent vs persisted-key choice, no economic exploit found); not verifiable on economics.
+- `src/farmbench/engine/markets.ts`: `FUTURES_INITIAL_MARGIN_RATE`,
+  `FUTURES_MAINTENANCE_MARGIN_RATE`, `FUTURES_CARRY_BPS_PER_DAY`,
+  `FUTURES_CONVERGENCE_DAYS`, `_MAINTENANCE_MARGIN_RATE`,
+  `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS`, `EXCHANGE_FEE_BPS`,
+  `exchangeFeeCents`, `postExchangeFee`, `futuresQuoteCents`,
+  `futuresMarkPriceCents`, `ForwardMarketingContract`, `FuturesPosition`.
+- `src/farmbench/engine/market-system.ts`: `futuresSettlementEntries`,
+  `futuresMaintenanceFloorCents`, `FUTURES_MARGIN_CURE_DAYS`,
+  `FUTURES_MARGIN_ENABLING_TOOL`, `depositFuturesMargin`,
+  `enforceFuturesMaintenance`, `markFuturesToMarket`, `settleExpiredFutures`,
+  `nextFuturesPositionId`, `futuresMarginAssetCents`,
+  `openPositionMarkToMarketCents`, `nightlyPositionMarks`, `createMarketSystem`.
+- `src/farmbench/tools/registry/markets.ts`: `buy_futures`, `close_position`,
+  `deposit_futures_margin`.
+- `src/farmbench/tools/registry/quotes.ts`: `get_futures_curve`,
+  `get_futures_positions`.
+- `src/farmbench/tools/registry/advanced-systems.ts`: `roll_futures`.
+- `src/farmbench/engine/reputation.ts`: `COUNTERPARTY`,
+  `reputationPriceMultiplier`, `reputationTermsMultiplier`,
+  `reputationServiceFeeMultiplier`, `recordDefaultReputation`,
+  `getReputationScore`.
+- `src/farmbench/engine/tick.ts`: `runTick`, `CANONICAL_SYSTEM_ORDER`.
+- `src/farmbench/engine/ledger.ts`: `postLedgerEntry`, `assertLedgerBalanced`.
+- `src/farmbench/engine/scoring.ts`: `computeNav`, `forcedLiquidationBreakdown`.
+- `src/farmbench/engine/state/invariants.ts`: `assertStateInvariants`,
+  `assertFuturesPositions`.
+- `src/farmbench/engine/lender.ts`: `lienSaleGuard`,
+  `lienSaleStatusForLot`, `COVENANT_CHECK_DAY`, `COVENANT_THRESHOLDS`,
+  `covenantInputsFromState`, `checkLenderCovenants`.
+- `src/farmbench/engine/insurance-engine.ts`: `createInsurancePolicy`,
+  `indemnityCents`.
+- `src/farmbench/engine/options.ts`: `optionPremiumCentsPerUnit`,
+  `shouldExerciseOption`, `settleOptionPosition`.
+- `src/farmbench/engine/negotiation.ts`: `createNegotiationSession`.
+- `src/farmbench/engine/observe-views.ts` / `observe-views-slices.ts` /
+  `observe-alerts.ts` / `observe.ts`: `buildSalesObservationSlices`,
+  `boundSalesSlices`, `SALES_SLICE_PRUNE_ORDER`, `SALES_SLICE_FLOOR`,
+  `namedDeadlines`, `buildObservation`.
+
+## Result-code audit detail
+
+| Futures path | Literal | Registered? |
+|---|---|---|
+| `buy_futures` | `OK`, `INVALID_HEDGE`, `NON_BUSHEL_LOT`, `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` | yes |
+| `close_position` | `OK`, `UNKNOWN_POSITION` | yes |
+| `roll_futures` | `OK`, `UNKNOWN_POSITION`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS` | yes |
+| `deposit_futures_margin` | `OK`, `UNKNOWN_POSITION` | yes |
+| `deposit_futures_margin` | `INVALID_DEPOSIT` | **no** (FUT-04) |
+| `get_futures_curve` | `OK`, `VALIDATION_ERROR`, `NON_BUSHEL_LOT` | yes |
+| `get_futures_positions` | `OK` | yes |
+
+## Verdict derivation
+
+- **Technical support → Partially functional.** The core instrument loop exists
+  and its settlement math is balanced, but the margin-call cure path can
+  produce a harness fault (FUT-04), a recovered position keeps a stale deadline
+  (FUT-06), the default observation can hide a call (FUT-08), and the curve
+  read rejects the handler's natural arguments (FUT-05). These are
+  source-verified defects, not runtime-probed failures.
+- **Economic result → not established.** No fixed-seed 365-day dispatcher run
+  was performed. The instrument is a hedge (zero-sum price exposure plus 1 bp
+  per side, 0.6 bp/day carry and margin opportunity cost), so a generic
+  reference profit cannot establish entity profitability. The committed 2026-12
+  seed-1 probe is historical and is not treated as current evidence.
+- **Runtime status → not re-probed.** All behavioral claims are source-derived;
+  no claim of runtime success is made.
+
+## Limitations
+
+- A source-only audit can establish a defect or an impossibility, but cannot
+  prove a dispatcher path succeeds end to end. Any check that depends on seed
+  draws, wall-clock provider behavior or exact market paths remains unverified.
+- The `get_futures_curve` schema finding (FUT-05) is derived from the schema
+  construction rules in `registry.ts` plus the recorded key table; it was not
+  re-confirmed with a live Ajv validation call.
+- The historical probe directory was read for context only. Its outputs are
+  dated and may not reflect the current tree.

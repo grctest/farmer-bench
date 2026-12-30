@@ -1,65 +1,49 @@
-# Stage 8 — Settlement and evidence
+# Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in
-cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Scope
 
-## What the docs say
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-- `lat.md/scoring.md` (NAV and outcomes; Rankability and validity gates): NAV is
-  the score, both holding and forced bases are always carried, and the residue
-  bucket is part of the environmental-quality breakdown.
-- `lat.md/finance.md` (Ledger; Night settlement): every movement is a balanced
-  posting; no subsystem mints or loses cents.
-- The lens's documented promises are in `lat.md/compliance-trade.md`,
-  `lat.md/crops.md` and `lat.md/catalog-domains.md`, and the stage documents above.
+## What is proven to settle (`runtime-probed`, seed 1)
 
-## Where the value lands (source-verified chains)
+| Seam | Evidence | Lands in |
+|---|---|---|
+| PHI downgrade | `sell_spot` on the PHI lot: revenue 2,815,200 vs 3,312,000 control; cash delta 2,808,162 vs 3,303,720; NAV delta −503,032 vs −8,267 | cash (ledger `crop_sales`), NAV |
+| Wet-held mycotoxin | `sell_spot` wet lot: 333,757 vs 458,850 dry; sample grade 391 vs 460; scale shrink + drying fee | cash, drying expense |
+| Violation inspection | `inspectionLotteryNight` with probability 1: `fineCents: 5000`, notice `INSPECTOR fined a spray_label violation (5000c)`, regulator reputation hit | cash (`fines`), `reputation.regulator` |
+| Detection over a year | `runDetectionSweep` 365 days / 20 planted `spray_label` / 10%: 842 inspected/fined, 5,512,500 c total | cash, regulator standing |
+| Caller price rejection | `sell_spot` with `price` / `priceCentsPerUnit`: `INVALID_SALE` / `CALLER_PRICING_IGNORED` | prevents minting |
+| Residue lab | traceable clean lot: 1,500 c fee posted and persisted result; untraceable failure: 30,000 c fine + 1,500 c fee posted | cash (`professional_fees`, `fines`), persisted lot state |
 
-| Value carrier | Chain |
-|---|---|
-| **Cash** | `markets.ts#sellSpotLot` (grade-adjusted quote, drying fee, shrink) → ledger `cash`/`crop_sales`; `logistics.ts` (`settle_elevator`) → settlement ticket → cash; `marketing-contracts.ts` forward delivery → `cash` or `receivables` |
-| **Receivables** | `marketing-contracts.ts` deferred-pay delivery posts `settlementAccount: 'receivables'` (~1313-1315) |
-| **NAV** | `scoring.ts#environmentalQualityBreakdown` residue bucket (+100 pass / −500 fail, ±10,000 cap) and inventory book value reduced by Night shrink/heating loss |
-| **Buyer standing** | `buyer-standing.ts#recordBuyerSale` on a settled spot sale; `registry-livestock-sales.ts` −10 on a residue rejection; `market-system.ts#applyDeliveryWindowMisses` for missed windows |
-| **Compliance** | `recordViolation` → `inspectionLotteryNight` fine → `fines`/`cash` |
+## What does *not* land
 
-So the mechanic is not cosmetic: a sample downgrade changes the settled cents
-whenever the grade-adjusted quote binds, a PHI breach queues a priced violation,
-and a residue failure rejects the sale and posts a fine.
+- **Residue-test rejection of a lawful sale**: unreachable for traceable saleable lots (see [06-residue-test.md](06-residue-test.md)); the `RESIDUE_REJECTED` sale response, the 30,000 c fine at sale and the `livestock_buyer` −10 standing dock never trigger on a normal path.
+- **Grain traceability**: not a gate at `sell_spot`; a bare corn lot sold at full price, so incomplete lineage has no acceptance or price consequence for crops ([05-traceability.md](05-traceability.md)).
+- **Held-lot NAV**: `sample`/PHI lots keep their book `valueCents` (3,312,000 in both probe arms) and are carried at par in `state.inventory` NAV until a sale occurs. `refusedLotNavHaircutCents` only haircuts refused/unsound lots, not `sample` ([findings-and-fixes.md](findings-and-fixes.md) F-04).
 
-## Verdict
+## 365-day season status — blocker
 
-**Value lands, but the evidence base is thin.**
+A full 1,460-tick dispatcher season was **not** executed. Measured cost on this machine:
 
-- No committed `--seed 1` 365-day dispatcher probe exists for this lens, and none
-  was run here: the operator forbids the test suite and a full-year run is
-  compute-heavy. This audit therefore cites source chains plus pure-function
-  probes, and marks no claim as runtime-probed.
-- The only committed fixed-seed evidence is the seed-3 proxy lens
-  `15-mycotoxin-phi-downgrade-farmer` (`+28,940` cents cash, `pass: true`), which
-  proves grade→cash transmission but not PHI or wet-holding behaviour.
-- NAV does not mark a sample-grade lot down before sale: inventory stays at book
-  value and only the small residue bucket moves. An agent holding a
-  sample-grade lot sees an unchanged NAV until settlement, then a cash drop.
+- `createRun({ seed: '1' })`: ~635 ms.
+- `advance_one_day` from day 1 morning: **15,349 ms** (second measurement 17,348 ms in the wet-clock probe).
+- Extrapolated 365-day dispatcher season: ≈ 93 minutes (1,460 ticks ≈ 90–95 min), matching the ~2.75 s/tick observation in the sibling audit `13-grain-grade-haircut-farmer`.
 
-## Recommended evidence additions
+Mitigations actually run instead:
 
-1. A committed dispatcher probe (seed 1) for three arms: `phi_clear`,
-   `phi_breach`, `wet_held_then_dried`, asserting lot grade, settled cash,
-   violation count and NAV at day 365. Keep it out of the golden canary.
-2. Extend the sale lens table with a real state transform (spray record +
-   wet-holding clock) instead of a grade stamp.
-3. Publish `effectiveGrade` and the co-storage-adjusted risk in the observation
-   so the probe's assertions can read the same value settlement uses.
+1. Deterministic seed-1 dispatcher state harnesses for PHI harvest, wet-held sale, traceability and residue-lab paths (each `createSession` + `invokeTool` on the real engine state).
+2. One real `advance_one_day` tick to confirm the wet-holding clock advances (0 → 24 h; risk 43.2) inside the live phase/tick loop.
+3. A recorded `spray_label` violation pushed through the real `createFinanceSystem` night pass to confirm the fine and reputation effect.
+4. `runDetectionSweep` over 365 simulated nights for the inspection-lottery economics.
 
-## Evidence
+## Verdict for this stage
 
-Source-verified: `engine/markets.ts#sellSpotLot`;
-`engine/buyer-standing.ts#recordBuyerSale`;
-`tools/registry/logistics.ts` (`settle_elevator`); `engine/marketing-contracts.ts`
-(forward/deferred settlement); `engine/scoring.ts#environmentalQualityBreakdown`;
-`engine/finance/compliance-night.ts#inspectionLotteryNight`;
-`tools/livestock/registry-livestock-sales.ts` (residue rejection);
-`engine/market-system.ts#applyDeliveryWindowMisses`.
-Committed-artifact: `docs/reference/scripted-year-baseline.json` (lens 15,
-seed 3). Runtime-probed (season): none.
+**Mechanics settle real money for PHI and mycotoxin; residue rejection and grain traceability are cosmetic/dead; the full-year dispatcher run is blocked by tick cost.**
+
+- The value does land in cash, ledger expense, held-lot persistence and regulator/buyer standing on the paths that are reachable.
+- The agent-facing consequence chain is not fully closed for residue and crop traceability.
+
+## Evidence classes
+
+- `runtime-probed`: all figures above.
+- `source-verified`: caller chains and constants in the linked stage files.

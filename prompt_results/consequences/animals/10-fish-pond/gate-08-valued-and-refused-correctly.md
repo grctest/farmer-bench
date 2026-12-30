@@ -1,69 +1,54 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Fish lots must consume the same grade, dead-stock and quantity truth at every
-outlet, with no premium relabel or weaker-outlet bypass.
+**Verdict: pass (with minor gaps).** Fish lots are graded at harvest from persisted health, sold only through `sell_fish`, and refused when dead, unpayable or pledged. There is no alternate premium outlet and no caller price.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `harvest_fish_pond` (order 151), `sell_fish` (152, markets); no fish buyer channel. |
-| Registration and availability predicate | Both unconditional in `M/A/E`; `sell_fish` also runs the tool-level lien guard. |
-| Handler | `harvestFishPond` -> graded lot; `sellFish` -> lien guard, dead guard, inventory, per-lot consumption block, graded quote. |
-| Engine mutation | Harvest clears the pond and appends the lot; sale consumes lots and posts cash. |
-| Scheduler/Night caller | The harvest order is the scheduler's hook and it is settlement-skipped (`scheduler/index.ts:2671-2706`); the tool is the only lot producer. |
-| Persisted state | Lot `{id, productId:'fish', quantity, unit:'lb', valueCents, grade, sourcePondId}` (`animal-enterprises.ts:1368-1382`); sale removes or reduces it. |
-| Observation/alert | `fishOutletRefusalAlerts` (`observe-alerts.ts:2598-2620`) surfaces `fishLotConsumptionBlock` per lot id; pond grade alert (`1935-1957`). |
-| Recovery action | `sample_lot` / `get_food_safety_status` for a blocked lot (no fish-specific recovery path). |
-| Buyer/disposal gate | `fishLienSaleGuard` (`engine/lender.ts:924-934`) plus `sellFish` refusals `INVALID_QUANTITY`, `DEAD_FISH_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `UNSOUND_LOT`, `RESIDUE_HOLD_ACTIVE`, `TRACEABILITY_INCOMPLETE`. `buyerChannelGate` is honey-only and not used. |
-| Ledger/NAV settlement | Sale: cash debit / `livestock_sales` credit for the settled revenue; inventory lot value removed. |
-| Exact source symbols | `fishGrade` (367-373), `FISH_GRADE_HEALTH_THRESHOLDS` (143-146), `FISH_GRADE_MULTIPLIER` (109-113), `fishProvisionalPrice` (81-108), `harvestFishPond` (1287-1449), `fishLotConsumptionBlock` (1540-1545), `sellFish` (1548-1655), `settledLotPriceCents` (`market-sale-paths.ts:476-718`), `GRADE_MULTIPLIERS` (`market-sale-paths.ts:729-737`), `fishLienSaleGuard` (`lender.ts:924-934`). |
-| Evidence class | source-verified; committed-artifact for `fish-cents-per-lb` in `PROVISIONAL_REGISTER`. |
+| Public tool/action and schema | `sell_fish` (`quantityLb`), `harvest_fish_pond` (`pondId`, `workOrderId`) |
+| Registration and availability predicate | `TOOL_REGISTRY`; `M/A/E`; no prerequisite |
+| Handler | `crop-animal-expansion.ts#sell_fish`, `#harvest_fish_pond` |
+| Engine mutation | `sellFish` (inventory + ledger); `harvestFishPond` (inventory + pond + work order) |
+| Scheduler/Night caller | harvest order via `scheduler/index.ts` |
+| Persisted state | `inventory[].valueCents`, `.grade`, `.quantity`; `ledger`; pond grade readout |
+| Observation/alert | `fishOutletRefusalAlerts`; pond grade alert; status `estimatedHarvestLb` |
+| Recovery action | `manage_fish_pond` care; `harvest_fish_pond`; `release_lien`/`pay_off_lien` |
+| Buyer/disposal gate | `sell_fish` + `fishLienSaleGuard` (`lender.ts`) + `fishLotConsumptionBlock` (`food-safety.ts`) |
+| Ledger/NAV settlement | cash / `livestock_sales`; inventory removed; NAV inventory drops |
+| Exact source symbol | `animal-enterprises.ts#fishGrade`, `#harvestFishPond`, `#sellFish`, `#fishLotConsumptionBlock`; `lender.ts#fishLienSaleGuard`; `market-sale-paths.ts#settledLotPriceCents` |
+| Evidence class | `source-verified` |
 
 ## Grade and price truth
 
-- Harvest grade is state-derived from health: A at >= 85, B at >= 70, else C
-  (367-373, 143-146). An immature harvest is further capped at B above half
-  growth and C below it (1339-1349).
-- Harvest value is `round(lb * fishProvisionalPrice().centsPerLb *
-  FISH_GRADE_MULTIPLIER[grade])` (1350-1354). The catalog row
-  `fish-cents-per-lb` is the runtime authority (`PROVISIONAL_REGISTER`,
-  `catalog/provisional.ts:829-837`); the 500c constant is fallback only.
-- Sale re-reads the lot grade and applies the **fish** multiplier to the market
-  quote, then calls `settledLotPriceCents` with the general grade label
-  `US No. 1` (neutral) and `payable = min(book value per lb, graded quote)`
-  (1599-1623; `market-sale-paths.ts:686-708`). A and C therefore reach cash at
-  1.1x and 0.85x, and the general `GRADE_MULTIPLIERS` table is not applied twice.
-- `sell_fish` accepts no caller price; the engine ignores extra args.
+- `fishGrade(healthPct)`: A >= 85, B >= 70, else C (`FISH_GRADE_HEALTH_THRESHOLDS`).
+- `FISH_GRADE_MULTIPLIER`: A 1.1, B 1, C 0.85 - a **separate** table from `GRADE_MULTIPLIERS`/`GRADE_DISCOUNTS`.
+- Harvest: `valueCents = round(quantityLb * 500 * multiplier[grade])`, where `quantityLb = round(survivors * 1.5 * growthFactor)` and `growthFactor = min(1, growthDays/120)`.
+- Immature downgrade: `growthDays < 60 -> C`, `< 120 -> B`, capped at the health grade.
+- Sale: `sellFish` prices each lot at `min(harvest book per-lb, 500 * multiplier[lot.grade])` via `settledLotPriceCents` with `grade: 'US No. 1'` (0 haircut). A caller cannot set grade or price.
+- Price authority: `fishProvisionalPrice()` reads `PROVISIONAL_REGISTER` (`fish-cents-per-lb` = 500, `source: 'catalog'`); the literal 500 is only the fallback.
 
-## Refusals
+## Refusal matrix
 
-| Case | Result | Evidence |
-|---|---|---|
-| Non-positive / non-integer lb | `INVALID_QUANTITY` | 1553-1555 |
-| Pledged fish lot | `SALE_REQUIRES_LIEN_RELEASE` from both tool and engine | `animal-enterprises.ts:1559-1568`; `crop-animal-expansion.ts:672-682`; committed regression `tests/unit/engine/crop-animal-expansion.test.ts:467-491` |
-| Any fish lot with grade `dead` or quantity <= 0 | `DEAD_FISH_NOT_SALEABLE` | 1570-1583 - **no persisted producer** (FB-FISH-14) |
-| More lb than available | `INSUFFICIENT_INVENTORY` | 1584-1586 |
-| Held/quarantined/unsound lot | `UNSOUND_LOT` / `RESIDUE_HOLD_ACTIVE` | `fishLotConsumptionBlock` -> `food-safety.ts:590-625` (codes unregistered, FB-FISH-03) |
-| Grade C | **Saleable** at 0.85x | 109-113; committed `animal-enterprises-fish-grade.test.ts:40-61` |
+| Trigger | Code | Where | State changed? |
+|---|---|---|---|
+| quantity not a positive integer | `INVALID_QUANTITY` | `sellFish` | no |
+| quantity > available fish lb | `INSUFFICIENT_INVENTORY` | `sellFish` | no |
+| any fish lot zero-quantity or `grade:'dead'` | `DEAD_FISH_NOT_SALEABLE` | `sellFish` | no (engine never mints such a lot - F-21) |
+| pledged fish lot without release | `SALE_REQUIRES_LIEN_RELEASE` | `fishLienSaleGuard` in `sell_fish` + `sellFish` | no |
+| lot hold / quarantine / unsound grade | `RESIDUE_HOLD_ACTIVE` / `UNSOUND_LOT` | `fishLotConsumptionBlock` | no |
+| harvest without order | `WORK_ORDER_REQUIRED` | `harvestFishPond` | no |
+| harvest with inactive/foreign order | `WORK_ORDER_NOT_ACTIVE` | `harvestFishPond` | no |
+| harvest of unstocked pond | `POND_NOT_STOCKED` | `harvestFishPond` | no |
+| harvest before any growth | `NOT_READY` | `harvestFishPond` | no |
+| harvest with zero survivors | `NO_SURVIVORS` | `harvestFishPond` | no |
+| out-of-season stock/harvest | `OUT_OF_SEASON` | `stockFishPond` / `harvestFishPond` | no |
 
-## No bypass
+## Anti-laundering
 
-- `fish` is not a catalog product (grep of `catalog/data` finds no `fish`), so
-  `sell_product` cannot price it.
-- Donation/insurance/salvage/collateral route through `sharedOutletLotBlock`;
-  the fish lot carries no origin, seed lot, harvest report or processed-from
-  id, so `traceabilityComplete` is false and those outlets refuse
-  `TRACEABILITY_INCOMPLETE` (`food-safety.ts:432-455, 980-1002`). This is
-  fail-closed, not a weaker outlet.
-- There is no fish buyer channel; the honey `buyerChannelGate`
-  (`apiary-quality.ts:1015`) has no fish caller.
-- The lot `productId` and `grade` are persisted state; no public tool relabels
-  a fish lot or raises its grade.
-
-## Gate verdict
-
-**Partially functional.** Grade valuation and the lien gate are coherent and
-reach both the tool and the engine, but no fish lot can be produced through
-public tools (FB-FISH-01), the dead-stock refusal is not state-backed
-(FB-FISH-14), and the shared refusal codes are unregistered (FB-FISH-03).
+- `sell_product` on a fish lot redirects to `sell_spot` (dead crop outlet) - no cash, but wrong enabling path (F-14).
+- `donate` consumes `lotConsumptionBlock` + `lotSettlementGuard`; grade C is a lawful donation, no cash minted; a crafted `dead` lot is not caught by `UNSOUND_LOT_GRADES` (F-21).
+- `sell_structure` deletes a stocked pond without a fish gate (F-01) - the biggest bypass.
+- `buyerChannelGate` is honey-only and deliberately not applied to fish.
+- No fish catalog product exists, so `sell_spot`/`settle_elevator`/`sell_direct` cannot price fish.
+- `fishLienSaleGuard` is the implemented fish buyer guard (not the honey gate).

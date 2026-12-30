@@ -1,194 +1,247 @@
-# Findings and fixes - irrigation winterisation (re-audit)
+# Findings and fixes — irrigation-winterisation farmer
 
-Verdict **READY-WITH-GAPS**. The winterisation chain is live end to end: a real day-280 deadline,
-two winterise verbs that stamp the field, a deterministic Night burst, a once-keyed 65,000c repair,
-and a 21-day irrigation lock with a repair tool that clears it. The remaining gaps are a fee posted
-before the order can fail to bind (High), a pivot-service verb that still does not winterise, a
-nominal winterisation lens that measures soil fertility instead, a calendar-gated burst, an
-unreachable spill-containment path, and a farm-wide winterisation alert that fires on dryland
-fields.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/50-irrigation-winterisation-farmer.md`.
+Method: source reading plus a fixed-seed runtime probe
+(`probes/probe-winterisation.seed1.ts` → `probes/probe-winterisation.seed1.out`, seed `1`).
+No live model provider was called.
 
-This re-audit is **static** - lat.md docs, README, prior report and `src/` were read; no tests,
-check chains or 365-day simulations were run. **No runtime probe was run.**
+Severity: **Critical** = breaks the loop or corrupts the economics; **High** = makes a
+documented mechanic unreachable or misreports a result; **Medium** = calibration or
+observability defect; **Low** = polish.
 
-## Resolved since previous audit
+| ID | Severity | One-line finding |
+|---|---|---|
+| F-01 | High | The `irrigation-winterisation-farmer` profit lens is a 1-day soil-fertility transform; it never touches `winterisedYearIndex`/`burstUntilDay` |
+| F-02 | Medium | Machine-activated `winterise_irrigation` drops `context`, posts 6,000 c before the capability check, then strands the order paused on an incapable machine |
+| F-03 | Medium | `servicePivot` on a home-yard dryland field manufactures `pivotUniformityPct` and the burst liability its own guard comment says it prevents |
+| F-04 | Medium | `get_observation` `infrastructure.winterisation.dueCount` is ungated by `hasIrrigationSystem` → counts dryland fields after day 280 |
+| F-05 | Medium | `manage_water_ops` closed schema omits the camelCase `fieldId`/`machineId` keys; the winterisation unit test is red (4/5) |
+| F-06 | Low | Immediate `winterise_irrigation` response reports `status: "proposed"` while the persisted work order is `complete` |
+| F-07 | Low | `lat.md` tool catalogue does not list `winterise_irrigation`, `get_winterisation_status` or `repair_burst_pipe` |
+| F-08 | Low | `src/farmbench/engine/weather.ts#weatherYearFor` is exported but has zero references in `src/`, `tests/` or `scripts/` |
 
-- **`burstUntilDay` typing (prompt claim, not a numbered finding) - resolved.** `FieldState` now
-  declares `burstUntilDay?: number` at `src/farmbench/engine/state/field-state.ts:267`, and
-  `winterisedYearIndex`/`winterisedDay` at `208-209`; `get_water_status` reads them without a cast
-  (`src/farmbench/tools/registry/water.ts:294-296`). Some call sites still cast redundantly
-  (`infrastructure.ts:633-638`, `667-673`; `water-operations.ts:973`), which is harmless.
-- **"Stale profitability prose" (prompt claim) - no counterpart found.** No prior numbered finding
-  of this lens matches it. The only stale prose corrected in this pass is the previous stage-6
-  claim that an expired, unrepaired burst was never charged - Night posts the repair at burst time
-  (`agronomy.ts:2177-2237`), so it was charged; see [06-recovery.md](06-recovery.md).
-- **No prior numbered finding is fully resolved.** F1, F2 and F4 are partially resolved; F3 and F5
-  are unchanged. Evidence for each is in the open list below.
+Resolved since the matching audit (verified in this pass): `servicePivot` no longer claims to
+winterise and points at `winterise_irrigation`; the dedicated priced close-out exists and
+settles 6,000 c once per crop year; the Night burst is deterministic and prints `burstUntilDay`
+as a typed number; `buy_water_right` + `winterise_irrigation` + burst + `repair_burst_pipe`
+works end-to-end on the dispatcher.
 
-## Open findings
+---
 
-### W1 [High] Winterise fee posts before the order can bind, and a retry charges again
+## F-01 (High) — profit lens does not price winterisation
 
-- **Where:** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`
-  (`2448-2599`): fee at `2526-2542`, activation at `2561-2573` (only when both
-  `machine_id` and `operator_id` are supplied); `#activateCropWorkOrderCore` (`2656-2784`) can
-  return `IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT` (`2734-2767`) or `QUEUED` (`2729-2783`).
-- **Why:** 6,000c is debited and, on a failed or still-unrun activation, the field is not stamped
-  winterised. A second call passes `winterisationStatus(...).winterised === false` and charges
-  another 6,000c. The starting fleet has no pivot and only `irrigation_pivot` carries the
-  `winterise_irrigation` capability (`src/farmbench/catalog/data/equipment.json:545`), so passing
-  an advertised `machine_id`/`operator_id` (visible in the `manage_water_ops` schema) plausibly
-  pays and fails. With only one of the two supplied, the code skips activation and completes the
-  order directly, silently ignoring the id.
-- **Fix:** post the fee after successful activation/completion, or key it once per field-year
-  (mirror `burstIrrigationRepairOnceKey`) with a persisted marker and refund/reuse on failure.
-  Return `chargePosted` and the fee, and never leave a paid-but-unstamped field.
-- **Evidence:** source-verified.
+**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` (the
+`soilLens('irrigation-winterisation-farmer', 'soil.waterMm + N', FERTILE, DEPLETED,
+['winterised','burst'])` entry, lines 1072–1078); `soilLens`/`soilTransform` (lines 432–445);
+`FERTILE`/`DEPLETED` (lines 751–766); `src/farmbench/runner/scenario-library.ts#runLensCounterfactual`
+(`days ?? spec.horizonDays ?? 1`).
 
-### F1 [Medium] `servicePivot` still does not winterise
+**What is wrong.** The lens titled for this prompt applies a soil N/P/K transform. Its arms are
+named `winterised`/`burst` but neither sets `winterisedYearIndex` nor `burstUntilDay`, and the
+seam claims `soil.waterMm + N` while `FERTILE`/`DEPLETED` never touch `waterMm`. Because
+`soilLens` sets no `horizonDays`, `runLensCounterfactual` runs **1 day** with no winterise step.
+`runtime-probed` on seed 1: both arms have `soil.waterMm = 140`; neither touches winterisation;
+`navDeltaCents = 131,788` and `pass: true` come from soil fertility value, not winterisation.
 
-- **Status: Partially resolved.** `src/farmbench/engine/water-operations.ts#servicePivot`
-  (`662-724`) still only raises pivot uniformity. The remediation added a `winterise` action to
-  `manage_water_ops` (`src/farmbench/tools/registry/water-operations.ts:34-44`, `257-280`) and an
-  overdue-only warning `winterisation_overdue:pivot_service_does_not_winterise`
-  (`registry/water-operations.ts:215-255`). The warning appears only after day 280, and pivot
-  service costs the same 6,000c as winterisation.
-- **Fix:** have `servicePivot` stamp winterisation in the frost-risk window (or refuse and redirect),
-  and echo `winterisation` on every pivot result.
-- **Evidence:** source-verified.
+**Fix.**
+1. Replace the entry with a dedicated paired winterisation transform:
+   - careful arm: on an irrigated field set `winterisedYearIndex: 0, winterisedDay: 270`
+     and post the 6,000 c `utilities`/`cash` ledger entry;
+   - control arm: set `burstUntilDay: 306, burstCostPosted: true` and post the 65,000 c
+     `repairs`/`cash` ledger entry;
+   - add `horizonDays: 365`.
+2. If the soil lens is still wanted, register it under a distinct id (e.g.
+   `soil-fertility-farmer`) rather than reusing the winterisation prompt id.
+3. Regression: the careful arm has `winterisedYearIndex` set and the control arm has
+   `burstUntilDay` set; `deltaCents >= 59,000` (6,000 c close-out vs 65,000 c burst).
 
-### F2 [Medium] The winterisation lens does not measure winterisation
+**Evidence class:** `runtime-probed` (lens run) + `source-verified`.
 
-- **Status: Partially resolved.** A lens id now exists -
-  `soilLens('irrigation-winterisation-farmer', 'soil.waterMm + N', FERTILE, DEPLETED,
-  ['winterised', 'burst'])` at `src/farmbench/runner/lifecycle-drivers-environmental.ts:1067-1073` -
-  but `soilLens` (`427-441`) only patches `field.soil` from `FERTILE`/`DEPLETED` (`746-761`). It
-  never touches `winterisedYearIndex`, `winterisedDay`, `burstUntilDay`, the 65,000c repair or the
-  irrigation lock, has no forced freeze and no day advance. `PAIRED_ENVIRONMENTAL_LENSES`
-  (`1827-1860`, 365-day paired lenses) has no winterisation entry. The committed
-  `docs/reference/scripted-year-baseline.json` lens result (seed 3, +142,479c NAV, pass) is
-  therefore a soil-fertility delta, not the winterisation payoff.
-- **Fix:** implement a dedicated transform (winterised stamp vs absent, forced post-day-280 freeze,
-  365-day horizon) that prices the repair and lost irrigation days, then regenerate the baseline.
-- **Evidence:** source-verified (registry/transform) + committed-artifact (baseline).
+---
 
-### F3 [Medium] Burst requires day > 280, so an early hard freeze cannot burst
+## F-02 (Medium) — machine-activated close-out charges then strands the order
 
-- **Status: Still present.** `src/farmbench/engine/water-rights.ts#burstPipeOutcome` (`1093-1112`)
-  requires `overdue`, and `winterisationStatus` (`1062-1076`) sets `overdue` only when
-  `day > WINTERISATION_DEADLINE_DAY` (280). `agronomy-field-weather.ts:270-276` supplies the cold
-  trigger, but the calendar term wins first.
-- **Fix:** allow `!winterised && coldSnap && (overdue || tMinC < -5)`, and publish the hard-freeze
-  threshold in the status tool.
-- **Evidence:** source-verified.
+**Where:** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`
+(charge at ~2695–2722, `maybeActivateCropWorkOrder(input, undefined, paid, ...)` at line 2735);
+`src/farmbench/tools/registry/field-work.ts` (`winterise_irrigation` invoke drops `context`,
+line 483); `src/farmbench/tools/registry/water-operations.ts` (`case 'winterise'` drops context).
 
-### W2 [Medium] Burst spill containment is unreachable; the read view can never show a containment
+**What is wrong.** The 6,000 c ledger entry posts before activation, and activation receives
+`context === undefined`, so `catalog?.equipment` is undefined and
+`machineCapabilityVerdict` is skipped at activation
+(`registry-work-order-activation.ts:999`). Passing the starting tractor
+(`row_crop_tractor_150`, which lacks `winterise_irrigation`) returns `code: OK`, order
+`status: active`, and `cashDelta: 6000`. On the next Night the scheduler pauses it:
+`pausedReason: "IMPLEMENT_INCOMPATIBLE:machine lacks winterise_irrigation capability"`; the
+field stays unwinterised, and a retry returns `ALREADY_CONTAINED` (`ALREADY_BOOKED`) with no
+refund. Only the catalog `irrigation_pivot`
+(`src/farmbench/catalog/data/equipment.json:545`, 12,000,000 c) carries the capability.
 
-- **Where:** `src/farmbench/engine/water-operations.ts#clearBurstWithSpillContainment` (`964-1078`),
-  `#applyBurstSpillContainmentIfEnabled` (`1080-1089`), `#burstSpillContainmentView` (`926-957`),
-  `#waterSystemStatus` (`269-316`); `repair_burst_pipe` in
-  `src/farmbench/tools/registry/infrastructure.ts:653-752` clears the stamp directly.
-- **Why:** no tool or Night path calls the containment writer, so the 8,000c cleanup, the waste
-  spill record, the reportable-spill notice and the soil-water credit never happen and the view is
-  always empty. `lat.md/land-water.md:130` describes the caller as reachable. Prior irrigation
-  equipment audits recorded the same gap as FB-11-04.
-- **Fix:** expose a `manage_water_ops` action (e.g. `contain_spill`) that calls the helper, or run
-  containment from `repair_burst_pipe` when enabled, and publish the view in the result.
-- **Evidence:** source-verified.
+**Fix.**
+1. Thread `context` into `createWinteriseIrrigationWorkOrder(state, args, context)` from both
+   call sites (`field-work.ts:483` and `water-operations.ts:256`) and forward it to
+   `maybeActivateCropWorkOrder(input, context, paid, ...)`.
+2. Move the `postLedgerEntry` call to **after** the activation/capability decision; on
+   `IMPLEMENT_INCOMPATIBLE` / `NO_CAPABLE_EQUIPMENT`, return refusal with `cashDelta === 0`.
+3. Or explicitly delete the partially-created order and reverse the ledger entry.
 
-### W3 [Medium] Winterisation alert and observation `dueCount` fire on fields with no irrigation system
+**Regression:** (positive) no-machine `winterise_irrigation` charges 6,000 c and stamps;
+(negative) tractor activation returns `IMPLEMENT_INCOMPATIBLE`, `cashDelta === 0`, no live
+winterise order.
 
-- **Where:** `src/farmbench/engine/observe-alerts.ts:1275-1293` (`environmentalReadinessAlerts`,
-  per-field loop from `1174`); `src/farmbench/engine/observe-views.ts:2938-2950` (`dueCount`).
-- **Why:** neither is gated by `hasIrrigationSystem`, so from day 281 every field - including the
-  opening `F-001` before any water right exists, and any dryland parcel bought later - raises a
-  high-severity "not winterised ... call winterise_irrigation" alert and is counted due. The status
-  tool shows no such field (`infrastructure.ts:607-615`) and the winterise tool refuses it with
-  `NO_IRRIGATION_SYSTEM` (`registry-work-orders.ts:2459-2472`). The enabling hint is a dead end.
-- **Fix:** apply the same `hasIrrigationSystem({water, fieldId, pivotUniformityPct})` predicate in
-  both places, and include the field ids in the observation block.
-- **Evidence:** source-verified.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-### F4 [Low] Status and notices omit cost / lock fields
+---
 
-- **Status: Partially resolved.** `get_winterisation_status`
-  (`src/farmbench/tools/registry/infrastructure.ts:599-647`) now publishes `burstActive`,
-  `burstUntilDay` and `burstRepairCostCents`, and `get_water_status` adds `burst`, `burstUntilDay`
-  and `repairDeadline` (`water.ts:294-296`). Still missing: `closeOutCostCents` (6,000),
-  a named `irrigationLocked` (derivable from `burstActive`), and the `BURST_PIPE` notice carries no
-  cost or deadline (`agronomy-field-weather.ts:290-297`). `FieldWaterBudgetView`
-  (`water-rights.ts:2113-2257`) has winterisation but no burst fields, so `get_field_status` cannot
-  answer "is my pipe burst?".
-- **Fix:** add `closeOutCostCents`, `irrigationLocked` and `burstCostPosted` to the status tool,
-  put `repairCostCents`/`burstUntilDay` in the notice, and add burst fields to the budget view.
-- **Evidence:** source-verified.
+## F-03 (Medium) — `servicePivot` manufactures a system on a home-yard dryland field
 
-### F5 [Low] Flat repair cost with no persisted origin marker
+**Where:** `src/farmbench/engine/water-operations.ts#servicePivot` (lines 693–702).
 
-- **Status: Still present.** `BURST_PIPE_REPAIR_COST_CENTS = 65_000`
-  (`src/farmbench/engine/water-rights.ts:1041`) is flat regardless of acres or system value. The
-  repair tool now reports `settledFrom`/`chargePosted` in its immediate result
-  (`infrastructure.ts:741-749`), but nothing persists whether the bill was recorded or synthesised
-  (`src/farmbench/engine/agronomy-charges.ts:46-59`), and the ledger memo has no origin.
-- **Fix:** scale by acres within a published band and stamp the origin on the field, notice and
-  ledger memo.
-- **Evidence:** source-verified.
+**What is wrong.** The guard is
+`hasIrrigationSystem(...) || (field.parcelFeatures !== undefined &&
+parcelSupportsIrrigation(field.parcelFeatures))`. `parcelSupportsIrrigation` returns true for
+`home_yard`, so the default dryland `F-001` passes, is charged 6,000 c, and receives
+`pivotUniformityPct = 95`. `hasIrrigationSystem` then returns `true` and the field acquires the
+day-280 deadline and the 65,000 c burst liability. The comment above the guard says the check
+exists to prevent exactly this. `runtime-probed`: before `hasSystem false` → after `hasSystem
+true`, `pivot 95`.
 
-### W4 [Low] No pre-deadline winterisation warning
+**Fix.** Drop the `parcelSupportsIrrigation` OR term (or require a persisted water right/well),
+leaving the `hasIrrigationSystem` check the comment describes. If a home-yard farmstead well is
+a valid system, it should be created by `ensureFieldWater`/`buy_water_right` rather than by a
+pivot service.
 
-- **Where:** `src/farmbench/engine/observe-alerts.ts:1285` (alert only when `overdue`).
-- **Why:** the agent learns about the deadline only after it passes, even though the observation
-  already computes `forecastMinC`/`freezeRiskTonight` (`observe-views.ts:2044-2075`).
-- **Fix:** emit a medium `WINTERISATION_DUE` alert from day 270 or when the field-local forecast is
-  below 0, with `daysRemaining` and the enabling tool.
-- **Evidence:** source-verified.
+**Regression:** (negative) `manage_water_ops action:pivot` on dryland `F-001` returns
+`NO_IRRIGATION_SYSTEM` and leaves `pivotUniformityPct` undefined; (positive) after
+`buy_water_right` it succeeds.
 
-### W5 [Low] `get_winterisation_status` advertises `fieldId` but ignores it
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-- **Where:** provider schema from `src/farmbench/tools/input-schema-fallbacks.ts`
-  (`TOOL_ARG_KEYS_BY_NAME.get_winterisation_status = ['action','fieldId','field_id']`) versus
-  `src/farmbench/tools/registry/infrastructure.ts:599` (`invoke: (state) => ...`).
-- **Fix:** accept and filter on `fieldId` (echoing it), or remove it from the recorded surface.
-- **Evidence:** source-verified.
+---
 
-### W6 [Low] `totalBurstRepairCostCents` is dead in production while lat.md says settlement uses it
+## F-04 (Medium) — observation `dueCount` ignores `hasIrrigationSystem`
 
-- **Where:** `src/farmbench/engine/water-rights.ts:1114-1122`; `lat.md/crop-operations.md:136`
-  says "the sum is taken by totalBurstRepairCostCents"; `src/farmbench/engine/agronomy-charges.ts:60`
-  sums inline. Only `tests/unit/engine/w8-integration-hooks.test.ts:15` calls it.
-- **Fix:** use the helper in `settleAgronomyCharges`, or delete it and correct the doc.
-- **Evidence:** source-verified.
+**Where:** `src/farmbench/engine/observe-views.ts#projectInfrastructureView` lines 4230–4245
+(`dueCount: state.fields.filter((field) => winterisationStatus(...).overdue).length`).
 
-### W7 [Low] Machine winterisation is a second, disconnected winterisation authority
+**What is wrong.** The per-field alert and `get_winterisation_status` both gate on
+`hasIrrigationSystem`, but the observation aggregate does not. On seed 1 day 281 with no water
+right, `get_observation.infrastructure.winterisation.dueCount === 1` while
+`get_winterisation_status.fields === []`.
 
-- **Where:** `src/farmbench/engine/calibration.ts#winterisationDue` (`247-257`) and
-  `#machineWinterisationDue` (`436-483`, freeze calendar days 45-330); emitted by
-  `src/farmbench/engine/machinery-system.ts:2878-2927` only when
-  `machineWinterisationGateEnabled` is passed, and `lat.md/machinery-labor.md:130-132` states the
-  live factory passes neither flag.
-- **Why:** the agent-facing story has two different winterisation calendars (machines vs
-  irrigation) and the machine one is advisory-only and normally invisible.
-- **Fix:** either wire the flag and state the machine consequence, or keep it out of the agent
-  surface and name it as internal calibration; document the two calendars in one place.
-- **Evidence:** source-verified.
+**Fix.** Wrap the `dueCount` predicate with the same `hasIrrigationSystem({ water, fieldId,
+...(pivotUniformityPct) })` gate used in `observe-alerts.ts:1508` and
+`tools/registry/infrastructure.ts:640`.
 
-### W8 [Low] The 21-day irrigation lock lands in the off-season
+**Regression:** seed 1, day 281, no water right → `dueCount === 0`; after `buy_water_right` →
+`dueCount === 1`.
 
-- **Where:** `src/farmbench/engine/water-rights.ts:1043-1044` (`BURST_REPAIR_WINDOW_DAYS = 21`)
-  combined with the day-280 deadline; `src/farmbench/engine/weather.ts:240-257` monthly normals.
-- **Why:** a burst needs `overdue` (after early October) and `tMinC < 0` (more likely November or
-  December), so the lock mostly covers post-harvest weeks. The yield consequence the old stage-7
-  text claimed is unmeasured and likely small; the real penalty is the flat 65,000c bill.
-- **Fix:** tie the deadline to the freeze forecast (F3) or add a late-season irrigation use case,
-  and measure the lock in the lens instead of asserting it.
-- **Evidence:** source-verified (constants/weather normals); the economic size is unmeasured.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-### W9 [Low] `winterise` without `fieldId` silently picks a field
+---
 
-- **Where:** `src/farmbench/tools/registry/water-operations.ts:58-82` (`winteriseTargetFieldId`)
-  and `257-280`.
-- **Why:** with several irrigated fields, one call can charge 6,000c on a field the agent never
-  named, and only one field is winterised per call.
-- **Fix:** require `fieldId` when more than one irrigated field exists, or echo the chosen field
-  and the reason, and offer an `all` mode that reports each result.
-- **Evidence:** source-verified.
+## F-05 (Medium) — `manage_water_ops` closed schema omits camelCase keys
+
+**Where:** `src/farmbench/tools/registry/water-operations.ts#waterOpsInputSchema`
+(lines 45–55); `src/farmbench/tools/input-schema-fallbacks.ts` (`manage_water_ops` entry,
+line 794); test `tests/unit/water-fixes-winterisation.test.ts:127`.
+`schemaWithExtraArgs('manage_water_ops', 'water', ...)` exposes only `field_id` / `machine_id`;
+the builder adds `action` and `verb`, so `fieldId` and `machineId` are absent from
+`inputSchema.properties`. Runtime `stringArgAny` accepts both forms, so this is a red unit test
+plus a schema/description mismatch, not a hard runtime rejection.
+
+**Fix.** Add the camelCase keys explicitly to `waterOpsInputSchema.properties`:
+`fieldId`, `field_id`, `machineId`, `machine_id`, `operator`, `operator_id`, `herdId`,
+`herd_id`, `mode`, `targetDay`, `target_day`, `forecastMinC`, `forecast_min_c`.
+
+**Regression:** the existing test `the closed schema advertises the winterise action and its
+args` passes; assert both key sets are present.
+
+**Evidence class:** `runtime-probed` (schema inspected) + `source-verified`.
+
+---
+
+## F-06 (Low) — immediate close-out returns a `proposed` status for a completed job
+
+**Where:** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`
+(immediate path ~2745–2775); the response is built from `paid.data` (the created `proposed`
+order) while the persisted order is replaced with `completedOrder`.
+
+**What is wrong.** Response `data.status === "proposed"` and `data.completed === true`, while
+`state.workOrders[0] === { status: 'complete', progressPct: 100 }`. Agent-facing inconsistency.
+
+**Fix.** Build the response `data` from `completedOrder` (or set `status: 'complete'` and
+`progressPct: 100` in the returned payload).
+
+**Evidence class:** `runtime-probed`.
+
+---
+
+## F-07 (Low) — `lat.md` tool catalogue drift
+
+**Where:** `lat.md/tool-catalog.md` / `lat.md/tool-domains.md` (water group); new tools are
+registered in `src/farmbench/tools/registry/field-work.ts:471`
+(`winterise_irrigation`), `src/farmbench/tools/registry/infrastructure.ts:624`
+(`get_winterisation_status`) and `:684` (`repair_burst_pipe`) but are not named in the
+catalogue; `lat.md/land-water.md` mentions `repair_burst_pipe` and the engine symbols but not
+the `winterise_irrigation` tool.
+
+**Fix.** Add the three tools to the water/infrastructure tool group listing in
+`lat.md/tool-catalog.md` and the `winterise_irrigation` action to the
+`lat.md/land-water.md#Irrigation hazards and frost` / `#Water operations` prose.
+
+**Evidence class:** `doc-verified` + `source-verified`.
+
+---
+
+## F-08 (Low) — `weatherYearFor` has zero callers
+
+**Where:** `src/farmbench/engine/weather.ts#weatherYearFor` (line 1782). Counted across `src/`,
+`tests/` and `scripts/`: 1 occurrence (the declaration). Its sibling `weatherYear(seed)` is
+also a full-year builder; `weatherYearFor` adds climate/catalog awareness but is never wired.
+
+**Fix.** Either use `weatherYearFor` in a climate-aware caller (e.g. the year-path callers of
+`weatherYear`), or remove it to avoid a dead exported API (the tree has a
+`scripts/check-unused-exports.ts` gate). This was also the single zero-caller anchor in the
+prior pass.
+
+**Evidence class:** `source-verified` (identifier count).
+
+---
+
+## Cross-cutting evidence
+
+- `probes/probe-winterisation.seed1.ts` / `probes/probe-winterisation.seed1.out` (seed 1).
+- `tests/unit/water-fixes-winterisation.test.ts`: 4 pass, 1 fail (F-05).
+- `lat.md/land-water.md` (Irrigation hazards and frost), `lat.md/weather.md` (field weather /
+  per-field settlement), `lat.md/machinery-labor.md`, `lat.md/tool-domains.md`,
+  `lat.md/tool-catalog.md` (all `doc-verified`).
+
+
+---
+
+## Implementation status
+
+All eight findings were implemented at the root cause and verified with targeted checks.
+No guard, test or schema was weakened.
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#winterisationLens` (replaces the `soilLens('irrigation-winterisation-farmer', …)` entry; sets `winterisedYearIndex`/`winterisedDay` + 6,000 c `utilities`/`cash` on the careful arm, `burstUntilDay`/`burstCostPosted` + once-keyed 65,000 c `repairs`/`cash` on the control arm; `horizonDays: 365`) | `tests/unit/water-fixes-winterisation.test.ts` (`the lens prices the winterised vs burst ledger difference`: stamps set, `computeNav` delta = 59,000 c); `runLensCounterfactual('irrigation-winterisation-farmer', '1', 2)` → `deltaCents: 59000`, `pass: true` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (accepts `context`; capability activation runs before any ledger post; refused proposals are dropped); `src/farmbench/tools/registry/field-work.ts` and `src/farmbench/tools/registry/water-operations.ts` (thread `context`) | `tests/unit/water-fixes-winterisation.test.ts` (`a machine without the capability is refused before any fee posts`: `IMPLEMENT_INCOMPATIBLE`, cashDelta 0, no ledger posting, no winterise order) |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/water-operations.ts#servicePivot` (removed the `parcelSupportsIrrigation` OR term; `hasIrrigationSystem` is the sole gate) | `tests/unit/water-fixes-winterisation.test.ts` (`servicePivot refuses a dryland field even with a home_yard parcel feature` → `NO_IRRIGATION_SYSTEM`, `pivotUniformityPct` undefined); `tests/unit/engine/enh-slice-10b.test.ts` (parcel-feature test updated to the corrected contract) |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectInfrastructureView` (`dueCount` now gated by `hasIrrigationSystem`) | `tests/unit/water-fixes-winterisation.test.ts` (`observation dueCount ignores dryland fields past the deadline` → 0 dryland / 1 with `WR-F-001`) |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/water-operations.ts#waterOpsInputSchema` (explicit camelCase + snake_case keys); `src/farmbench/tools/registry.ts#canonicalArgKeys`/`canonicalizeProviderSchema` (declared aliases are preserved; generated schemas still collapse) | `tests/unit/water-fixes-winterisation.test.ts` (5/5, incl. `the closed schema advertises the winterise action and its args`); `tests/vra-schema.test.ts` (9/9); `tests/unit/tools/schema-surface.test.ts` (3/3) |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (immediate response built with `status: 'complete'`, `progressPct: 100`) | `tests/unit/water-fixes-winterisation.test.ts` (`the immediate response reports the persisted completed order`) |
+| F-07 | Low | Implemented and verified | `lat.md/tool-catalog.md` (water group lists `winterise_irrigation`, `get_winterisation_status`, `repair_burst_pipe`); `lat.md/land-water.md#Irrigation hazards and frost` (names the close-out and repair tools) | Source/doc check: all three tool names and registry anchors resolved |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/weather.ts` (removed zero-caller `weatherYearFor`); `lat.md/precision-agronomy.md` (re-pointed its reference to `weatherForRunDay`) | `rg -n "weatherYearFor" src tests scripts lat.md --glob '!lat.md/.cache/**'` → 0 hits |
+
+### Intentional golden delta
+
+`docs/reference/scripted-year-baseline.json` still records the old 1-day soil-transform result for
+`irrigation-winterisation-farmer` (seed 3, `deltaCents: 142479` plus its old careful/control
+hashes). The lens was intentionally replaced with the 365-day winterisation close-out pair
+(6,000 c vs 65,000 c; expected delta ≥ 59,000 c), so those recorded values are stale. Per the
+operator directive the golden artifact was **not** regenerated; this note records the intentional
+value change.

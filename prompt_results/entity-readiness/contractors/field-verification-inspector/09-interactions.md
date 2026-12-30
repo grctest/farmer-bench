@@ -1,34 +1,27 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# 09 — Interaction with fields, herds, machines and staff
 
-**Verdict: Pass with findings.** Checks read field work orders, herd ration specs, machine condition/calibration and worker skill; they create no field-work order of their own except a proposed replant cure, but they do accrue checker labour. Two evidence-source details are weak (VER-M3, VER-L1).
+**Stage verdict: Partial.** Verification reads persisted field/harvest effect data, machine and ration/inventory state, and does not directly rewrite crop stand or livestock state. It does create verify work orders (and consumes machine/operator capacity for field checks), writes a replant order on stand_count issues (currently invariant-invalid), and applies indirect consequences to inventory value and neighbour standing. It also pays a verifier wage when a hired worker is used.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Reads field work-order effect data | `scheduler.ts:810`; `verification.ts#verificationEvidenceForState:225-250` | source-verified |
-| Binds no new field-work order; only a `-V` audit order + proposed replant cure | `scheduler.ts:846-854, 964-1003` | source-verified |
-| Reads machine condition/calibration from persisted machine | `verification.ts#verificationResourcesForOrder:175-209` | source-verified |
-| Reads operator skill from persisted workers; accrues checker pay/fatigue | `verification.ts:181-189`; `scheduler.ts:924-948` | source-verified |
-| Feed audit reads persisted herd ration/spec, not caller | `verification.ts#verificationReadingsForOrder:140-158` | source-verified |
-| Bin probe reads first inventory lot matching crop | `verification.ts:125-139` | source-verified |
-| Spray-card/feed records from persisted log | `verification.ts#verificationEvidenceForState:235-249`; `operations-log.ts#loggedWorkOrderIdsFor:175-187` | source-verified |
-| Declared caller reading args silently discarded | `scheduler.ts:650-657, 1144-1169`; `tool-validation.ts#unsupportedToolArgs:134-160` | source-verified |
-| Bin spoil dock mutates inventory lot value | `scheduler.ts:1056-1078` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | Tools registered; check kinds read effect data | source-verified |
+| Reachable | Pass | Complete orders and state readings accessible | source-verified |
+| Executed | Pass | Reads `prior.effectData`, `state.inventory`, herd/ration state, machine/operator state | source-verified (no runtime probe) |
+| Effective | Partial | It reads real records; but reads the verifier's machine/skill rather than the work's (FVI-03); bin moisture unscoped (FVI-07); writes inventory value (bin probe) and neighbour standing (spray card) | source-verified |
+| Observable and recoverable | Partial | `get_verification_status`/`get_records_status`/work-order readouts expose outcomes and created orders | source-verified |
+| Settled and durable | Partial | New verify work order persisted; stand_count replant order rejected by invariant; inventory rounding dock persisted | source-verified |
+| Repeatable and economical | Partial | Creates new work orders; consumes capacity for field checks; standalone bypasses capacity (FVI-09) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` (stage 1).
-- **Registration/availability:** as stage 1.
-- **Handler:** field lookup (`UNKNOWN_FIELD`, `:825-834`), zone scoping (`:684-700`), checker pay (`:924-948`), downstream (`:956-1107`).
-- **Engine mutation:** `evaluateVerificationCheck` is pure over state; mutations are confined to the handler (ledger, inventory value, neighbour standing on failed spray card at `:1004-1027`, work orders, outcomes). No direct crop-stand or herd-state mutation; the replant cure is a proposal, not an applied stand change.
-- **Scheduler/Night:** `-V` order completed inline; proposed replant not activated here.
-- **Persistence/invariants:** outcomes and work orders validated by the hub; inventory value dock keeps lot value positive (`Math.max(1, …)` cut).
-- **Observation/alert:** result data reports `spoilageDockedCents`, `followUpOrderId`, `downstreamCode`.
-- **Ledger/NAV:** ration correction and recalibration postings; inventory dock changes NAV inventory bucket directly.
-- **Evidence class:** source-verified.
-
-## Findings
-
-- VER-M3 (Medium): first-match lot selection for bin-probe moisture.
-- VER-L1 (Low): caller reading args declared but not echoed in `ignoredArgs`.
+- **Fields.** `verify_field` reads the prior order's `effectData` (`plant_crop`, `spray_field`, `harvest_crop`) and `prior.fieldId`; it does not mutate `field.cropStand` or soil directly. It can create a `plant` work order on `stand_count` issue (invalid, FVI-02).
+- **Herds / rations.** `verificationReadingsForOrder` for `feed_audit` scans `state.livestock` for a herd with `feedLot.components`/`rationId`, reads `state.rationSpecs`; it does not mutate the herd. It picks the first qualifying herd, not a caller-named herd.
+- **Machines.** Handler resolves the caller `machineId` for non-standalone checks (condition > 0, not out-of-service, capacity via `activateOperationWorkOrder`) and reads `machine.calibrationDays` when present. It does not use `lastMachineId` (FVI-03). `calibration_check` never resolves a machine (FVI-05).
+- **Staff.** Operator must exist and be employed (or `W-owner`), fatigue < 90. For hired workers the handler adds `verifyPay = (0.5 + issue reworkHours?) * hourlyWageCents` to `worker.payAccruedCents` and adds 2 fatigue; it does not increase `wagesPayableCents`. `workerSkill` is used for the gate — as the verifier's skill (FVI-03).
+- **Work orders.** Every call allocates an id and creates a complete `verify_field` work order (`effectData.kind: 'verify_field'`). Non-standalone binds a machine/operator through activation; standalone uses `STANDALONE-AUDIT` without capacity. This contradicts the prompt's "binds no new work order, labour or machine capacity".
+- **Crop/livestock mutation.** No direct crop stand or herd mutation. Indirect: bin_probe reduces matching inventory `valueCents` by 5%; spray_card reduces a neighbour's standing by 5 and increments complaints; feed_audit books a cash cost; calibration_check books a cash cost; stand_count creates a plant order.
+- **Reads real records / not caller labels.** `evaluateVerificationCheck` reads `effectData` and state-derived readings; caller `rationComponentsFed`/`grainMoisturePct` are unused. `verify_ecosystem_credits` calls `ecosystemEvidenceValid(..., state)` and `ecosystemFieldPracticeEligible`, which corroborate against completed work orders and log entries.
+- **Findings.** FVI-02, FVI-03, FVI-07, FVI-09.
+- **Runtime status.** Not re-probed.

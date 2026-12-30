@@ -1,39 +1,44 @@
-# Stage 3 — Acreage, deadlines and records (`crp`)
+# Stage 3 — Acreage, deadlines and records
 
-**Verdict: Partial.** A timely current-year acreage report is required and the day-137 cutoff is enforced non-destructively, but the check is not crop- or parcel-scoped and the published 5% spot-check tolerance is never applied to CRP.
-
-Evidence frame: seed `1`, `standard`, default opening, 365-day horizon (recorded, not executed). All current claims are **source-verified**; no runtime probe.
+Verify enrolment day 30, acreage-report day 137, CRP payment day (`crpPaymentDay()`, fallback `CRP_PAYMENT_DAY`) and `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` are enforced through real tools, with a specific non-destructive missed-deadline path.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
+| Constant / gate | Source | Value / behaviour | Evidence class |
 |---|---|---|---|
-| Day-137 acreage deadline enforced by a real tool | `tools/registry/finance.ts#file_acreage_report:1931-1996` (`DEADLINE_PASSED`, `reason: ACREAGE_REPORT_LATE`, code registered `tool-codes.ts:915`) | source-verified | Pass |
-| Filing is current-year only, idempotent, retains earliest day | `finance.ts:1966-1978, 2006-2052`; `programs.ts#acreageReportKey:963`, `#parseAcreageReportKey:977` | source-verified | Pass |
-| `enroll_crp` requires a timely filed report | `leases.ts:2166-2188` (`MISSING_ACREAGE_REPORT`, `enablingTool: file_acreage_report`) | source-verified | Pass (scope gap below) |
-| Report must cover the parcel's crop / acres (5% tolerance) | `leases.ts:2167-2175` (any current-year crop, no parcel link); `programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT:923`, `#acreageSpotCheck:1748-1796` (ARC/PLC only) | source-verified | **Fail (CRP-03)** |
-| Payment day `crpPaymentDay()` / `CRP_PAYMENT_DAY` published | `calibrated-finance.ts:392-399`; `observe.ts#get_programs:1395,1400`; `observe-alerts.ts:1014-1016` | source-verified | Pass (post-enrollment only — CRP-05/06) |
-| Enrollment deadline day 30 is ARC/PLC-only, not applied to CRP | `programs.ts#FSA_ENROLMENT_DEADLINE_DAY:123`, `#fsaEligibility:362-367`; `leases.ts#enroll_crp` (no day-30 check) | source-verified | Pass (CRP must not inherit day 30) |
-| AGI ceiling / payment limit not applied to CRP | `programs.ts:319,321` used only in `#fsaEligibility:350-382`; CRP path `leases.ts:2140-2188` | source-verified | Pass |
-| Missed-deadline path is specific and non-destructive | `finance.ts:1979-1996`, `leases.ts:2176-2187` (input state returned unchanged) | source-verified | Pass |
+| Enrolment deadline | `src/farmbench/engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY` (from `FSA_DEADLINE_BASIS_DAY`) | **30** | source-verified |
+| Enrolment deadline enforcement | `enroll_crp` | **not checked** — no `FSA_ENROLMENT_DEADLINE_DAY` or `fsaSignupOpen` read | source-verified |
+| Signup window | `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES` | 259–345, exposed by `fsaSignupOpen` | source-verified |
+| Acreage report deadline | `src/farmbench/engine/programs.ts#FSA_ACREAGE_REPORT_DEADLINE_DAY` | **137** | source-verified |
+| Acreage report enforcement | `src/farmbench/tools/registry/finance.ts` `file_acreage_report` | refuses late filing with `DEADLINE_PASSED` + `reason: 'ACREAGE_REPORT_LATE'`, no state mutation | source-verified |
+| CRP report prerequisite | `enroll_crp` | requires **some** current-year report (`filedDay <= 137`); any crop, not tied to the parcel | source-verified |
+| Spot-check tolerance | `src/farmbench/engine/programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT` | **5**; used only by `acreageSpotCheck` in `postFsaArcPlc`/`fsaPaymentReadout` (ARC/PLC), never for CRP | source-verified |
+| CRP payment day | `src/farmbench/engine/finance/transfers-night.ts#crpPaymentDay` | 275 (from `paymentMonth=10`) | source-verified |
+| Legacy payment day | `src/farmbench/engine/calibrated-finance.ts#CRP_PAYMENT_DAY` | 200, still a live sweep trigger | source-verified |
+| Missed-deadline path | `file_acreage_report` / `enroll_crp` | report lateness = non-destructive `DEADLINE_PASSED`; enrolment has no deadline path at all | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Exposed** — `file_acreage_report` (finance, order 36.11, phase `M/A/E`), `enroll_crp` (leases, order 30), `get_programs` (observe, `*`, order 30). One registry entry each; no placeholder. `source-verified`.
-- **Reachable** — the enabling chain in a season is: win auction (days 120–135) → `file_acreage_report` by day 137 → `enroll_crp` before the payment sweep. The 2-day window after auction close is tight but source-feasible; no dispatcher probe was run. `source-verified` for feasibility only.
-- **Executed** — `file_acreage_report` validates crop/acres/year, enforces `state.clock.day <= 137`, replaces prior report keys and writes `acreage_report:<year>:<crop>:<acres>[:<day>]`, a day marker and `complianceFiledKey` evidence (`finance.ts:1997-2060`). `enroll_crp` then scans all applications with `parseAcreageReportKey`, requiring only `report.yearIndex === state.clock.yearIndex` and a timely/undefined filed day (`leases.ts:2167-2175`). `source-verified`.
-- **Effective** — the persisted report marker unlocks enrollment; no filed-vs-cover acreage comparison is performed for CRP, so `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` is inert on this path. `source-verified`.
-- **Observable and recoverable** — a late filing returns `DEADLINE_PASSED` with deadline basis, signup window and `ACREAGE_REPORT_LATE` reason; enrollment returns `MISSING_ACREAGE_REPORT` naming `file_acreage_report`. Re-filing before the cutoff is idempotent; after the cutoff it is closed for that year (matching the ARC/PLC correction caveat recorded elsewhere), with an unenrolled parcel still recoverable via `unenroll_crp`. `source-verified`.
-- **Settled and durable** — report keys and `complianceFiledKey` survive ticks; validated by `assertProgramsState`/invariants. No CRP-specific settlement uses the filed acres. `source-verified`.
-- **Repeatable and economical** — each crop year needs a new timely report; no run proves the chain. `source-verified` / `not verifiable`.
+- **Public tool / action**: `file_acreage_report` (`domain: 'finance'`, phase `M/A/E`); `enroll_crp` (`domain: 'leases'`, phase `M/A/E`).
+- **Registration / availability**: both registered once, provider-visible, no state predicate.
+- **Handler**: `src/farmbench/tools/registry/finance.ts` (order around 20-series, name `file_acreage_report`), `src/farmbench/tools/registry/leases.ts` order 30.
+- **Engine mutation**: `file_acreage_report` appends `acreage_report:<year>:<crop>:<acres>:<day>` and a compliance `acreage_report` evidence marker; `enroll_crp` appends `crp:<parcelId>`.
+- **Scheduler / Night caller**: `crpRentalNight` reads the enrolment key at the payment day; `postFsaArcPlc` (ARC/PLC only) reads the report for the spot check.
+- **Persisted state / invariants**: `programsState.applications`; `assertProgramsState` checks shape; the report's year/crop/acres are parsed by `parseAcreageReportKey`.
+- **Observation / alert**: `get_programs` reports `acreage_report` / `crp_rental` deadlines; `namedDeadlines` emits `crp:rental`.
+- **Ledger / NAV settlement**: none for the report; CRP payment at stage 5.
+- **Exact source symbols**: `FSA_ENROLMENT_DEADLINE_DAY`, `FSA_ACREAGE_REPORT_DEADLINE_DAY`, `FSA_ACREAGE_SPOT_TOLERANCE_PCT`, `acreageSpotCheck`, `crpPaymentDay`, `CRP_PAYMENT_DAY`, `parseAcreageReportKey`, `acreageReportTimely`.
 
-## Findings at this stage
+## Source-derived arithmetic finding (impossibility)
 
-- **CRP-03 (Medium)** — acreage report not parcel/crop-scoped and no 5% spot check on CRP.
-- **CRP-05 (Medium)** — payment-day timing and pre-enrollment disclosure (also stages 5/7).
+With the published enrolment deadline enforced (day 30), the canonical opening cannot reach CRP:
 
-## Resolved since prior audit
+- Opening state holds only the leased, non-eligible `home_place_40`.
+- The only `program_eligible` parcel, `crp_ready_strip_35`, is only obtainable through land auction `auction_crp_ready_sale`, which opens **day 120** and closes **day 135** (`src/farmbench/catalog/data/land-auctions/auctions.json`).
+- Day 120 > day 30, so an agent that could only acquire the parcel at day 120 can never satisfy a day-30 enrolment deadline in the same year.
 
-- Prompt caveat "acreage/deadline gates" is partially resolved: a real, non-destructive day-137 gate is live in `file_acreage_report` and `enroll_crp` — but the gate remains unscoped, so it is re-registered as CRP-03 rather than closed.
-- Prior F-04's "not parcel- or crop-scoped, spot tolerance not applied" is **re-verified still open** as CRP-03 (`historical` lead confirmed).
-- The prior audit's claim that `get_programs` omits the payment day is **resolved**: `observe.ts:1395` publishes `crpPaymentDay()` (`source-verified`); the remaining readout gaps are CRP-05/CRP-06.
+This is a static impossibility from the current catalog + constants, not a runtime observation. Either the deadline gate (CR-01) and the auction window must be aligned, or CRP needs an eligible opening parcel.
+
+## Stage verdict
+
+**Partially functional.** The day-137 acreage-report deadline is enforced non-destructively; the payment day is derived from the calibrated month. The day-30 enrolment deadline is not enforced at all, the signup window does not gate CRP enrolment, the acreage report is not tied to the enrolled parcel, and the 5% spot-check tolerance is never applied to CRP.

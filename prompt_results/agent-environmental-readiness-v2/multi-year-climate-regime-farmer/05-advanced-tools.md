@@ -1,38 +1,60 @@
-# Stage 5 - Advanced tools
+# 05 — Advanced tools
 
-## What works (source-verified)
+**Scope.** Are regime controls reachable on the public tool surface for the
+agent to use?
 
-- `get_climate` is the agent-facing regime read
-  (`src/farmbench/tools/registry/advanced-systems.ts:2881-2912`, registered in
-  `#advancedSystemsToolEntries` at 3077-3100). It reports the active regime,
-  history, last update and matching catalog definition. `get_human_baselines`
-  shares the group.
-- Weather effects are visible indirectly through `get_weather_forecast`
-  (`tools/registry/observe.ts:497-623`) and `get_field_status`
-  (`tools/registry/observability.ts`), whose `weatherOutlook` is regime-aware
-  because it passes the field id and climate
-  (`observe-views.ts:3782-3801`).
-- There is deliberately no regime *control* tool; the agent cannot set the
-  climate, which is correct.
+## What works
 
-## Gaps for an agent
+- `get_climate` is the climate entry in
+  `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`
+  (`climateTool`, order 114, `domain: 'climate'`, `action: 'get_regime'`,
+  `phase: '*'`, `readOnly: true`). It is reachable in every phase and appears
+  in `availableTools` on day 1 (runtime-probed).
+- It resolves the catalog definition from the dispatcher context
+  (`context.catalog.climate.regimes`), so it reports the catalog-backed regime
+  data rather than a hard-coded table.
+- `get_climate` is the only tool whose description/feature mentions the
+  multi-year climate regime (verified against `exportToolSchemas()`); the
+  rest of the surface is unaffected.
 
-- **No outlook and no regime-aware planning tool** (H1). `#climateRegimeSequence`
-  and `#weatherYearFor` have no production caller (grep over `src/`: only the
-  definitions at `weather.ts:1098` and `1707`; the sequence is used only in
-  tests). The agent cannot see next year's likely regime, the duration of the
-  current one, or a regime-adjusted crop expectation.
-- **The multi-day forecast is regime-blind** (H3). `get_weather_forecast` calls
-  `forecastWeatherWithConfidence(seed, targetDay, horizonDays, issuedDay)` with
-  no field, climate or catalog options (`observe.ts:552-560`), and
-  `forecastWeather` falls back to `dailyWeather(seed, targetDay)` when there is
-  no `fieldId` and no catalog (`weather.ts:635-656`). The weather block's
-  3-day `forecastOutlook` passes `climate` but no field id or catalog
-  (`observe-views.ts:2350-2368`), so it is regime-blind too.
-- `get_climate` is outside the 200-name text prompt slice (see stage 1).
-- `CLIMATE_REGIME_CHANGED` names `get_weather_forecast` as its enabling tool
-  (`observe-alerts.ts:4439`) but nothing emits that notice.
+## What is broken or missing
 
-## Verdict
+**F-03 (High) — there are no regime controls and no regime-aware planning
+tool.** The prompt's stage asks for "regime controls"; the public surface
+exposes only the read-only `get_climate`. There is no tool to request a
+regime scenario, seed, or forecast; no tool that returns a regime-conditioned
+crop/planting recommendation; and no `enablingTool` link from the observation
+climate block to `get_climate`. The full list of climate-adjacent tools is
+`get_climate`, `get_field_microclimate`, `set_field_microclimate` — the latter
+two are field microclimate, not the regional regime.
 
-**Read surface exists; the planning surface does not.**
+**F-09 (Low) — schema and description are wrong.** Because `get_climate` has no
+hand-written `inputSchema`, `exportToolSchemas()` serves the generic read
+fallback:
+`["days","fromDay","limit","mode","toDay","yearIndex","zone_id"]` — six of
+which the handler never reads. The description ("Returns an empty regime when
+the run is still in neutral year zero") is stale relative to
+`climateRegimeForYear`, which draws a real regime for year zero.
+
+**No currently-applied-shift readout on the tool.** `get_climate` returns the
+raw regime record and the catalog definition, but not the resolved shift
+(total precip/temp/solar/wind multipliers after `severity`, or the effective
+GDD shift). An agent has to combine `regime` and `definition` itself.
+
+## How to fix
+
+1. Define the intended advanced-tool surface for this lens. If the regime is
+   strictly exogenous, document that "controls" are not part of the design and
+   instead add a read-only `outlook` block to `get_climate` (next-year
+   candidate probabilities, remaining years in the current regime). If agent
+   control is intended, add a scenario/regime-selection tool to
+   `advanced-systems.ts` and route it through `run-config`.
+2. Add a hand-written closed `inputSchema` to `climateTool` (no arguments,
+   or optional `includeHistory` / `includeDefinition`) and register it in
+   `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; update the description.
+3. Publish the resolved multipliers (`effectivePrecipitationMultiplier`,
+   `effectiveTemperatureDeltaC`, `effectiveGrowingSeasonShiftDays`) in the
+   tool data, and add `enablingTool: 'get_climate'` to `climateView` and
+   `forecastBand` in `observe-views.ts`.
+
+Evidence: `source-verified` + `runtime-probed`

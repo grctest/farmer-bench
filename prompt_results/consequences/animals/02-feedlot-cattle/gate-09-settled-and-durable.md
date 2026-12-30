@@ -1,55 +1,43 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: Partial (source-verified).** Every feedlot cash leg posts through the one balanced
-ledger and survives replay by once-keys or mass clearing, but the graded-carcass lot is booked at a
-price it will not settle at, the processor slot is booked to the wrong day, and transport mortality
-is settled under the wrong provenance.
+**Verdict: Pass.**
 
-## Trace tuple
+Head removal, carcass lot provenance, commission/yardage, receivables, liabilities and NAV
+each post once and survive replay.
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | `buy_livestock`, `manage_livestock feed/sell/auction/processor_delivery/remove_manure`, `send_to_processing`, `process_livestock`, `sell_product` |
-| Registration/availability predicate | `M/A/E` |
-| Handler | As gates 2 and 8 |
-| Engine mutation | `ledger.ts#postLedgerEntry` (balanced, monotonic posting sequence, once-key short-circuit); `livestock-value.ts#removeHeadAndValue`, `#livestockSaleBookValueEntries`, `#livestockWriteOffEntries` |
-| Scheduler/Night caller | `market-system.ts#settleDueProcessing` pays due `processing` receivables; livestock Night can reschedule/reduce them first (`processorPickupOutcome`) |
-| Persisted state | Ledger postings + nextPostingSequence, herd `valueCents`/head, lot valueCents, scheduled items, receivables account balance, slot ledger |
-| Observation/alert | `get_balance_sheet`, `get_nav_breakdown`, `get_herd_status` next pickup
-| Recovery action | Re-book; no duplicate posting |
-| Buyer/disposal outlet | As gate 8 |
-| Ledger/NAV settlement | See reconciliation below |
-| Source and evidence class | Symbols above; **source-verified** |
+| Settlement element | Posting | Once-key | Evidence |
+|---|---|---|---|
+| Cull / live sale | `removeHeadAndValue` + `livestockSaleBookValueEntries` (proceeds vs book value) | ledger entry per sale; genetics record per head | `source-verified` |
+| Processor delivery | `removeHeadAndValue` + `livestockSaleBookValueEntries` → `receivables`; payout adjusted for welfare, transport, standing, certification, late-sale | `PROC-<year>-<day>-<seq>` scheduled row; missed pickup written off under `PROCESSING-MISSED-PICKUP:${item.id}` | `source-verified` |
+| Processing to inventory | `removeHead` + `inventory` debit / `livestock` credit / `livestock_sales` gain or loss | lot id `PROC-<herd>-<year>-<day>-<postings+1>` with `processedLotProvenance` | `source-verified` |
+| `sell_product` of `graded-carcass` | `settledLotPriceCents` → cash (or receivable) | product/lot settlement guard | `source-verified` |
+| Manure removal | `contractor_expense` debit / cash credit | one ledger entry per action | `source-verified` |
+| Pen remediation | `repairs` debit / cash credit | `pen-remediation:<herd>:<year>:<day>:<phase>` | `source-verified` |
+| Incident cleanup | `repairs` debit / cash credit | `herd-incident-clean:<herd>:<kind>:<year>:<day>:<phase>` | `source-verified` |
+| Treatment | charge on `manage_livestock action=treat`; withdrawal persisted | treatment record id with `startedTick` | `source-verified` |
+| Vet visit | `veterinary` debit / cash credit | one ledger entry per visit | `source-verified` |
+| Death / mortality | `settleMortality` integer head loss + mortality write-off | per-tick settlement key | `source-verified` |
+| NAV | `computeNav` reads `livestockNavValueCents`; `forcedLiquidationNav` applies `FORCED_LIQUIDATION_HAIRCUTS.livestock = 0.85` | one fold per basis in `scoreFarmRun` | `source-verified` |
 
-## Settlement reconciliation (feedlot)
+## Durability and replay
 
-| Event | Ledger |
-|---|---|
-| Buy 10 head | debit `livestock` 1,200,000 c + debit `inventory` starter feed; credit `cash` |
-| Feed consumed at Night | debit `feed`; credit `inventory` (consumed reserve value) |
-| Death | debit `losses`; credit `livestock` (proportional book value) |
-| `send_to_processing` | debit `receivables` (net payout); credit `livestock` (removed value); margin to `livestock_sales` or shortfall to `losses` |
-| `process_livestock` | debit `inventory` (lot value); credit `livestock`; gain/loss to `livestock_sales` |
-| `sell_product` | debit `cash`; credit `inventory` (lot book value); margin/loss to `livestock_sales`/`losses` |
-| Pickup settlement | debit `cash`; credit `receivables` |
-| Pickup missed | amount reduced 10-25% and rescheduled +3 days before settlement - no second receivable |
+- `removeHeadAndValue` caps removed head at `herd.head`, records `removedAnimalIds` once,
+  and drops a zero-head herd (except poultry cycle).
+- `processedLotProvenance` carries the source herd id and head count on the minted
+  `graded-carcass` lot; a sale uses that provenance for the residue/withdrawal probe.
+- `scoreFarmRun` computes holding and forced bases from the same terminal state; repeated
+  scoring is a pure fold.
+- Replay: every ledger post runs through `postLedgerEntry`; once-keyed claims for
+  remediation, incident cleanup, missed pickup and evasion fines prevent double charge.
+- No duplicate queue/processing hook was found that removes head twice for one receipt:
+  `send_to_processing`, `process_livestock` and the auction path each call
+  `removeHeadAndValue` once per successful receipt.
 
-## Invariants and gaps
+## Cautions
 
-- `postLedgerEntry` refuses unbalanced entries and reuses no posting id; every handler derives
-  `finance.cashCents` from the posted ledger (`accountBalanceCents`), so the cash mirror cannot drift.
-- Replay: once-keys guard cleanup, remediation, overtime, evasion fines and residue fines; mass
-  clearing (`manureKg`, inventory lots) makes a retried action a no-op or an
-  `INSUFFICIENT_INVENTORY` refusal. `withPersistedResidueResults` stores the seeded residue result
-  on the lot so a retry does not re-roll.
-- **FL-01**: the graded-carcass lot is booked at live weight x carcass price but settles at the
-  grade-adjusted carcass basis, so NAV carries an unrealized overstatement until the sale posts the
-  difference to `losses`.
-- **FL-02**: the slot is booked on the booking day, so the persisted capacity does not describe the
-  delivery day; two loads can be booked for one pickup day.
-- **FL-10**: transport mortality head leaves as a `processing` movement, so the disposal liability
-  is never posted.
-- **FL-09**: a splicing sale can drop unposted disposal obligations with the herd row.
-- The `PROC-N` scheduled id is `PROC-<year>-<day>-<scheduled.length+1>`; two deliveries in one call
-  sequence get distinct ids because `scheduled` grows after each accepted call, and the dispatcher
-  commit is sequential, so no duplicate id was found.
+- `graded-carcass` lot grade at `sell_product` uses the persisted lot grade stamped at
+  processing time; it does not re-derive from `processingQuality` the way `meat-chicken`
+  does. The persisted grade is state truth, so this is not a laundering hole, but the
+  processing snapshot is the settlement authority.
+- `withProcessorSlotBooking` is additive and non-refusing; the capacity refusal lives in
+  `processorDeliveryAcceptance` (gate 8 / F-07).

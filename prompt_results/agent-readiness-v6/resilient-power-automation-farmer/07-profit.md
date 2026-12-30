@@ -1,28 +1,67 @@
 # Stage 7 — Profit
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static arithmetic only; no runtime probe).
+Verdict: **Economic result not established (source-derived arithmetic; no runtime
+probe, no fixed-seed 365-day run, no no-backup control executed)**
 
-**Stage verdict: Not verifiable from source alone (technical support separately Partially functional).** Source arithmetic can price the resilience capital, fuel, maintenance and NAV legs and prove the ownership costs are non-trivial, but it cannot establish a 365-day persona profit or loss. No fixed-seed dispatcher run was performed (operator constraint). Neither seed 1 profitability nor generic reference profitability is evidence for this persona.
+Technical support is separated from economics. The uptime loop is implemented
+throughout; whether it returns more than it costs is a function of outage
+frequency, crop value, and the scale of the operation, none of which a static
+audit can establish.
 
-## Source-derived cost/value reconciliation
+## Evidence matrix
 
-| Leg | Source authority | Static arithmetic (source-verified) | Notes |
+| Reconcile line | Source authority | Value / formula | Evidence |
 |---|---|---|---|
-| Generator capital (intended path) | `automation-profiles.ts#generator_auto_transfer.capitalCents = 2_800_000`; `buyAutomationAsset` → `equipment`/`cash` posting | 2,800,000c ($28,000) cash out at purchase; holding NAV residual `capital × condition/100` (`scoring.ts:349–359`), forced basis 0.6× (`FORCED_LIQUIDATION_HAIRCUTS.automation`) | Condition stays 100 unless a carried outage night wears it (`automation.ts:244–260`), so a no-outage season preserves the residual. |
-| Generator capital (cheap path) | `infrastructure-service.ts#infrastructureRegistrationCostCents` flat 100,000c; `infrastructure.ts:229–236` | 100,000c ($1,000) for the same 20 kW and `autoTransfer:true`, 100 L seed instead of 200 L — **RPA-03** | Makes the intended capital gate economically irrelevant; the residual is priced at registration cost, not the automation capital. |
-| Irrigation controller | `automation-profiles.ts#irrigation_controller.capitalCents = 1_200_000`, `minScale 40`, `needsPivot` | 1,200,000c ($12,000); annual maintenance 90,000c; 2 kW load; residual at condition × capital | Requires a tracked pivot and, for actual water, a water right + operator — dependencies outside this persona's narrow edge. |
-| Annual maintenance | `automation-assets.ts#chargeAutomationAnnualMaintenance` (L435–493), once per asset-year on day 1 | Generator 160,000c + controller 90,000c = 250,000c/yr on the intended path | Debited `utilities`, credited `cash`; stamped by `lastMaintenanceYearIndex`. |
-| Residual labour | `automation.ts#chargeAutomationLabourNight` (L271–299) via `automationLabourHoursForState` | Generator 0.1 h/day × `DIRECT_LABOUR_CENTS_PER_HOUR`; controller 0.25 h/day | Actual cents depend on the published labour rate; not re-derived here because it is outside the persona's claimed advantage. |
-| Night fuel burn | `power-system.ts#generatorBurnForNight = generatorKw × 0.05 L`, floor 1 L; `generatorNightFuelLitres` ceil; `fuelDeliveryCostCents = 135c/L` before bulk tiers | At 20 kW: **1 L/night = 135c** charged `utilities`/`cash` only on a carried outage night; a 3-day background outage costs ~405c | Background roll probability 0.25/year, 3 days (`events.ts:94, 97`); storms add bounded 1..4 day outages (`stormOutageDays`). |
-| Refuel | `infrastructure.ts#refuel_generator` (L770–838) | 100 L = 13,500c ($135) at base rate; 1,000 L tier = 5% discount | No upper bound on litres; stockpiling is paid, not free. |
-| Protected yield / avoided shrink | `runNightAutomations` timer → `irrigate_run` → `applyIrrigateCompletion`; `failedStorageSpoilageFactor` → `grainNightShrinkLoss` | Irrigation preserves soil water only when a right, pivot, operator and power exist; failed bin/silo penalty up to 1.25× per asset, 2× cap | Both are "avoided loss" mechanics, not new revenue; their counterfactual value needs a run to quantify. |
-| NAV continuity bucket | `scoring.ts:680–687`, `power-system.ts#applyPowerAvailabilityBucket` (opt-in only) | `powerContinuityCents = -automationCapitalCents × (1 - availabilityFactor)`; neutral (0) unless `enablePowerAvailabilityBucket` is set | An outage only writes down NAV on the opt-in path; default scoring is unchanged. |
+| Generator capital | `AUTOMATION_ASSET_PROFILES.generator_auto_transfer.capitalCents` | 2,800,000c | source-verified |
+| Generator annual service | same profile `annualMaintenanceCents` | 160,000c/yr (pro-rated in the install year by `chargeAutomationAnnualMaintenance`) | source-verified |
+| Generator capacity / fuel | same profile | 20 kW; 200 L reserve; `generatorBurnForNight(20) = max(1, round(20*0.05*100)/100) = 1 L/night` | source-verified |
+| Outage fuel cost | `advancePowerNight` → `fuelDeliveryCostCents(litres)` | 1 L · (120c/L + 15c/L) = 135c/night (no bulk tier below 500 L); a 30-night outage = 30 L = 4,050c; `MAX_OUTAGE_DAYS = 30` | source-verified |
+| Controller capital / service | `irrigation_controller` profile | 1,200,000c; 90,000c/yr; 2 kW draw; needs pivot; ≥40 pivot acres | source-verified |
+| Automation labour upkeep | `direct-labor` rate × `labourHoursStillRequiredPerDay` summed per asset | e.g. generator 0.1 h/day; controller 0.25 h/day, charged once per farm day (`chargeAutomationLabourNight`) | source-verified |
+| Residual NAV after buying generator | `scoring.ts#automationCapitalCents` | holding: cash −2,800,000, automation +2,800,000 → net 0; forced: automation × 0.6 = 1,680,000 → −1,120,000 vs no-backup | source-verified |
+| Protected yield (no-backup control) | `automation.ts#runNightAutomations` power gate | outage → `power_unavailable` / `IRRIGATION_POWER_UNAVAILABLE`, the rule does not create a water order; the exact yield loss is not computed here | source-verified |
+| Avoided shrink | `automation.ts#applyAutomationEffect` (`grain_dryer_controller` with energy bill) | only if a dryer controller is also bought; not part of the generator/irrigation path | source-verified |
+| Cash reconciliation | `finance.cashCents` = ledger `cash` balance; equipment debits are not cash | ledger entries recompute cash via `accountBalanceCents` | source-verified |
 
-## Verdict separation
+## Source-derived arithmetic
 
-- **Technical support: Partially functional.** The continuity mechanics above are live in source, but RPA-01 (outage tool not callable through the public surface), RPA-02 (fail-open backup) and RPA-03 (price/gate bypass) prevent an honest "fully functional" claim.
-- **Economics: Not verifiable from source alone.** A fixed-seed 365-day run — including an outage/no-backup control and a repeated-outage path — would be needed to quantify avoided shrink/protected yield and to determine whether the resilience capital amortises. It was not run. Static arithmetic proves the ownership costs are positive and bounded, not that the persona is profitable or unprofitable.
+- Automation purchase: `equipment` debit 2,800,000c, `cash` credit 2,800,000c.
+  Holding NAV change = 0; forced NAV change = −1,120,000c.
+- One 30-night outage with the generator: 30 nights × 1 L = 30 L × 135c = 4,050c
+  `utilities`/`cash`; the ``availabilityFactor`` outage write-down only applies under
+  the opt-in bucket (`enablePowerAvailabilityBucket`).
+- Running cost of the backup package over the horizon: 2,800,000c capital +
+  160,000c/yr maintenance + ~73c/day labour (0.1h × `DIRECT_LABOUR_CENTS_PER_HOUR`)
+  + 4,050c for a 30-night outage. The no-backup control pays none of that but loses
+  the irrigation the rule would have proposed.
+- An irrigation timer’s avoided loss must exceed the capital + maintenance + fuel to
+  be rational for this persona: ~2.96M c of generator costs plus ~1.29M c for the
+  controller (total ~4.25M c) against the value of the water that would otherwise
+  be missed. Source does not quantify that yield delta for any seed.
 
-## Findings at this stage
+**Conclusion**: technical support is verifiable from source; economic viability is
+**not established**. Neither the generic reference profitability nor any prior
+report establishes this persona's profitability, and no seed-1 or other fixed-seed
+run was performed.
 
-- None new. RPA-03 is the material economic finding; it is registered in Stages 2 and 5 and detailed in `findings-and-fixes.md`.
+## Gates
+
+| Gate | Result | Notes |
+|---|---|---|
+| Protect continuity without outages | Pass (source) | `powerAvailable` + rule gate skip irrigation when unpowered and report it |
+| Survive a repeated outage | Pass (source) | `report_grid_outage` bound 1..30; fuel burns nightly; exhaustion notice names `refuel_generator` |
+| Avoided-loss accounting | Partial | Automation/fuel costs post truthfully; the value of protected yield/shrink is not modelled in one place |
+| No-backup control comparison | Not executed | Requires a fixed-seed runtime probe |
+| Persona profitability | Not established | Requires runtime seeds, not source arithmetic |
+
+## Supporting observations
+
+- The backup package's capital is dominated by the generator (2.8M c) and the
+  controller (1.2M c); the per-night fuel cost (135c) and maintenance (160k/yr) are
+  small by comparison, so the economic question is whether the farm has a crop
+  season where an outage lands during a moisture-critical window.
+- `automationCapitalCents` includes the condition-scaled residual, so a run that
+  buys backup and then sells it recovers `condition% × capital` (not a pure loss in
+  the holding basis); forced liquidation is the 0.6 haircut.
+- The 30-night outage cap means the modelled worst single outage consumes 30 L of a
+  200 L reserve, leaving two further worst-case outages before fuel exhaustion.

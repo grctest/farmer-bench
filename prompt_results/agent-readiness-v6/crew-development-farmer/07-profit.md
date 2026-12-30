@@ -1,49 +1,56 @@
-# Stage 7 — Profit
+# 07 — Profit
 
-**Stage verdict: Not verifiable** for economic viability; **Partially functional** for technical support of settlement and repeatability.
+**Verdict: Not verifiable economically (source-verified wiring only; no 365-day run).**
 
-All crew costs and the crew's output effect have live posting/settlement paths in current source, but no fixed-seed 365-day crew run was executed (operator constraint: no tests, no dispatcher probe, no live provider). Source arithmetic can establish cost and multiplier shapes; it cannot establish that a high-skill crew earns a positive margin.
+Technical support for the cost/benefit chain is traced below. Economic viability for this persona is **not** established: no fixed-seed season was executed, and neither seed 1 nor the generic reference year may be used as evidence here.
 
-## Public surface and availability
+## Cost and benefit chain (all source-verified)
 
-Relevant worker-record tools: `hire_worker` (`labor.ts:314`), `manage_workforce` (`workforce.ts:33`), `train_worker` (`labor-training.ts:22`), `pay_payroll`/`set_workers_comp` (`labor-payroll.ts:19,227`), `delegate_work_order` (`registry/delegation.ts:274`), `verify_task` (`:66`), `get_worker_performance` (`labor-performance.ts:109`). All phase `M/A/E` except the read tools (`*`); `pay_payroll` and `hire_worker` require external labor where gated. **source-verified**.
-
-## Evidence matrix
-
-| Gate | Verdict | Evidence (class) |
-|---|---|---|
-| Exposed | Pass | all listed tools registered once, provider-visible, correct phase **source-verified** |
-| Reachable | Pass | hire needs catalog wage bands and cash; training/cert need cash and employed hand; payroll needs a positive `wagesPayable` bill **source-verified** |
-| Executed | Pass | see trace below **source-verified** |
-| Effective | Pass (technical) | crew skill/performance/fatigue multiply realized harvest value via `workerSkillFactor` (`crop-completion-harvest.ts:1367-1379`); PPE lowers Night injury hazard (`labour-compliance.ts#ppeHazardFactor:185`, read by `labor-system.ts:287` and `machinery-system.ts:425-426`); certification halves hazard rate (`safety.ts#certifiedRateMultiplier:7`) **source-verified** |
-| Observable/recoverable | Pass | `readiness` publishes `payAccruedCents`, `withheldPayCents`; `get_worker_performance` publishes `reviewWithheldCents` with `enablingTool: 'verify_task'`; `get_upcoming_obligations` includes wages payable in the payable wall (`finance.md#Ledger`) **source-verified** |
-| Settled/durable | Pass | hiring/training/exam/duty costs post balanced ledger entries and recompute cash from `accountBalanceCents`; Night accrues `wagesPayableCents`; `pay_payroll` is one-shot and clears accrual to prevent a second payable (`labor-payroll.ts:149-207`); NAV includes unsettled wages (`scoring.ts:1554-1584`); ledger `postLedgerEntry` rejects unbalanced postings (`ledger.ts`) **source-verified** |
-| Repeatable/economical | **Not verifiable** | no runtime season; source arithmetic below; **CD-09** shows standby wages accrue on weather-paused orders that hold no operator **source-verified** |
-
-## Source-derived economics (no profitability claim)
-
-| Item | Published value / shape | Source |
-|---|---|---|
-| Hire | 5,000c base, peak surge 1.25–1.4, plus low-reliability upcharge | `labour-management.ts:546-566,671-684` |
-| Training | 12,500c per +0.1 skill, cap 2.0 | `labor-training.ts:30` body; `labour-management.ts:508-535` |
-| Certification exam | 6,000c, base pass 0.7 scaled by skill/floor, 7-day retry, max 12 attempts | `workforce.ts:59-62,1013-1122` |
-| Wages | hourly wage from catalog band (1,500–3,200c/h shape), 1.5× shift cap, overtime multiplier | `labour-management.ts`, `labor.ts#updateWorkerDay` |
-| Payroll premium | 6% of covered pay; workers-comp deductible 5,000c per covered claim | `labour-management.ts:578-590` |
-| Duty costs | per `CARE_TASK_SPECS` (e.g. vaccinate 5,000c/1h) | `care.ts`, `workforce.ts#pay:319-340` |
-| Crew output factor | `(0.9 + performance*0.1 + skillBonus) * (1 - fatigueDebit)`, skillBonus ≤ 0.1, fatigueDebit ≤ 0.2 | `workforce.ts#workerSkillFactor:1190-1208` |
-| Wage floor / crew cost scale | 1,500c/h floor; a full 10-hand 8h/day season ≈ 43,800,000c vs ~10,000,000c opening cash | sibling audit LCF-05 (historical, committed baseline `docs/reference/scripted-year-baseline.json`) |
-
-The output multiplier spans roughly 0.8–1.1; reaching the top requires skill 2 and a clean review record, which costs 15 training sessions (18,750c) from a 0.5 start plus exams. Whether that premium covers the wage/comp/training bill on 365 days depends on acreage, yield and price — none of which is established by source alone. **source-verified arithmetic; economic verdict Not verifiable.**
+| Flow | Amount / rule | Symbol | Ledger / settlement |
+|---|---|---|---|
+| Hire | `max(5,000, 5,000×surge×reliabilityUpcharge)`; surge 1.25 calving / 1.35 planting / 1.40 harvest | `hiringCostCents`, `HIRE_SURGE_MULTIPLIERS` | debit `labor` / credit `cash` in `hire_worker` |
+| Wage | band-clamped `hourlyWageCents`, `shiftHours` ≤ 12, 1.5× OT | `hire_worker`, `ROLE_WAGE_BAND` | `updateWorkerDay` accrues `payAccruedCents`; Night `settleWorkerPay` adds to `wagesPayableCents` |
+| Payroll | `pay_payroll` (exact) → debit `labor` + comp premium to `insurance` / credit `cash`; late penalty compounds 2%/day after 7 days | `labor-payroll.ts`, `payrollPenaltyCents` | paid once; second call cannot move cash |
+| Workers' comp | covered: `min(5,000, claim)`; uncovered: `medical + 2/3 × dailyWage × daysLost` (15,000 minor / 60,000 major) | `workersCompClaimCents`, `workersCompFarmCostCents` | Night `insurance` / `cash` posting, once per claim |
+| Training | 12,500c per session, +0.1 skill | `TRAINING_COST_CENTS`, `trainWorker` | `professional_fees` / `cash` |
+| Certification exam | 6,000c per attempt; failure keeps the fee, 7-day cooldown, 12-attempt cap | `attemptCertification` | `professional_fees` / `cash` |
+| Review withholding | task-hours × `hourlyWageCents` escrowed on failed critical work | `failedTaskWithholdingCents`, `settleWorkerPay` | moved to `withheldPayCents`; released to `wagesPayableCents` on `ok` review |
+| Duty cost | `CARE_TASK_SPECS[task].costCents` per completed care duty | `workforce.ts#runDutyRound`, `advanceStandingDuties` | debit care expense / credit `cash` |
+| Attendance penalty | no-show docks a full day's pay, late half | `advanceStandingDuties` | reduces `payAccruedCents` (so lowers the payroll bill) |
+| Output quality | `workerSkillFactor` (0.9 + 0.1·performance + skill≤0.1 bonus) × (1 − fatigue debit ≤0.2) multiplies harvest lot value | `workforce.ts#workerSkillFactor` ← `crop-completion-harvest.ts` | settled at harvest into inventory value |
+| Output quantity / capacity | crew = `1 + employed` hands; onboarding ramp (14 days + 2 in peak) reduces effective crew-hours; chore and duty hours reserved | `capacityResourcesForState`, `onboardingRampFactor` | scheduler dispatch |
+| Terminal NAV | `wagesPayableCents` + `withheldPayCents` are counted as payables, not double-counted with `accounts_payable` | `scoring.ts#computeNav` | scoring basis |
 
 ## Trace
 
-- Hire → `hire_worker` posts hiring cost to ledger and writes `workerSeams.reliabilityScore`/`noShowProb`/`workersCompCovered` (`labor.ts:647-752`). Training/exam → `professional_fees`/cash postings. Duty → care expense/cash posting (`workforce.ts#pay`).
-- Night → `createLaborSystem` accrues pay to `wagesPayableCents`, quotes late penalty, posts comp claims to insurance/cash (`labor-system.ts:1016-1063`); failed critical review withholds before accrual settles (`:959-983`).
-- Payroll → `pay_payroll` debits `labor`, credits `cash`, optionally debits `insurance` for the premium, reduces `wagesPayableCents` and clears per-worker accrual once (`labor-payroll.ts:113-207`).
-- Output → work-order completion calls `applyCropWorkOrderCompletion` (`crop-completion.ts:1738-1845`) → `applyHarvestCompletion` in `crop-completion-harvest.ts`, which multiplies realized lot value by `workerSkillFactor(state, order.operatorId)` (`:1379`). **source-verified**.
-- Year boundary → `clock.advancePhase` rolls day 365 into the next `yearIndex` (`lat.md/simulation.md#Phase clock`); duty/completion and exam cooldown arithmetic use absolute-day ordinals (`yearIndex*365 + day`), so they survive the boundary. **source-verified**.
+- **Exposed / Reachable.** Every money-moving path is a registered tool (`hire_worker`, `pay_payroll`, `train_worker`, `manage_workforce`, `assign_task`, `set_worker_schedule`, `fire_worker`) with a phase gate and integer-cent arguments. `hire_worker` is additionally gated by `externalLaborAllowed`; `assign_task` and `delegate_work_order` require an employed hand.
+- **Executed → settled.** Each debit is a balanced `postLedgerEntry` pair and updates `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`; Night settlement posts only what was not already posted (same-day payroll draws down `payAccruedCents`, and the Night pass cannot re-bill it).
+- **Effective.** The economic levers a crew developer would pull (skill, specialty, certification, roster, spend cap, review discipline) change: harvest lot value (`workerSkillFactor`), which operations a hand can bind (`operatorQualifiedForOperation`), chore quality (`gradeTaskWork`), no-show probability (`noShowProbFor`), and whether a critical ticket pays (`settleWorkerPay`).
+- **Observable.** `get_upcoming_obligations` and `Observation.cashFlow` include `wagesPayableCents`; `get_worker_performance` reports the withheld escrow; `get_action_capacity` reports reserved duty/chore hours.
+- **Repeatable.** Year boundary: `attemptCertification` cooldown, `lastDoneYearIndex/Day`, `hiredYearIndex`, and `payrollDueYearIndex` all use year-stamped or absolute-day arithmetic. A second assignment→review→payroll cycle reuses the same keys; `lastScoredTaskId` and `lastScoredHaulId` prevent re-scoring across years; `retireSettledTaskAssignments` bounds ticket history.
+- **Durability.** All seams are hashed state (`workerSeams`, `extendedSystems.standingDuties`, `taskAssignments`, `labour.wagesPayableCents`); invariants bound scores and counters; `assertWithholdingReconciled` keeps the escrow consistent after a release.
 
-## Notes / limitations
+## Economic arithmetic (source-derived; **not** a settlement or profitability claim)
 
-- No fixed-seed seed-1 crew reference artifact exists for this persona; the generic reference year and seed-1 baseline are not proof of crew profitability. This is reported separately from technical support per the prompt.
-- No test suite, check chain, replay or model provider was invoked; no runtime NAV/terminal state was observed.
+Using the published constants only:
+
+- Two `machine_operator` hands at the opening (skill 0.6, 8 h, wage band floor → typical `hourlyWageCents` 1,860 from `1500 + 0.6×600` at the market floor) cost roughly `0.6 × 8 × 1,860 ≈ 8,900c/day` per hand plus 6% comp; two specialists ≈ 18,900c/day before OT.
+- Reaching `machine_operator` from the opening `skill 0.3–0.5` market candidate (off-peak 0.5–1.7 range) needs at least 0–3 training sessions (0–37,500c) and possibly a 6,000c `equipment_training` exam (0.7 pass at floor skill ⇒ ~1.4 attempts ≈ 8,600c expected).
+- 40 ac `F-001` at the opening soil and typical corn price: the incremental yield gain from `workerSkillFactor` is at most ~+10% (performance 1.0 vs 0.85 ⇒ 0.9 + 0.1 = 1.0 vs 0.985; skill +0.1 bonus) and a fatigue of 50 costs 0.0, fatigue 90 costs 0.2 ⇒ up to ~20% lot-value swing. That is the only source-verified lever by which crew quality changes output; whether it clears two wages plus cert fees on a given seed is a run-time question.
+- **Not verifiable**: profitability for `--seed 1`, for this persona, or in this ruleset can only be established by an executed 365-day run (not authorized here).
+
+## Evidence matrix
+
+| Claim | Result | Evidence class |
+|---|---|---|
+| Every crew cost posts once through the ledger | ✅ | source-verified |
+| Wages and withheld pay included in NAV once | ✅ | source-verified |
+| Review discipline affects pay (withholding/release) | ✅ | source-verified |
+| Worker quality changes harvest value | ✅ | source-verified |
+| Year boundary arithmetic | ✅ | source-verified |
+| 365-day profitability for seed 1 / persona | ❌ not run | not verifiable |
+
+## Findings
+
+The incomplete pieces that matter for this stage are CW-05 (spend-authority proxy could let an over-cap job through and break a margin guard) and CW-06 (manual `run_round` can inflate duty hours → extra wage accrual). See [findings-and-fixes.md](findings-and-fixes.md).
+

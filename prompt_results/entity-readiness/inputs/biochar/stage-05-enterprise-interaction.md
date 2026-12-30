@@ -1,45 +1,58 @@
-# Stage 5 — Interaction with the enterprise (biochar)
+# Stage 5 — Interaction with the enterprise
 
-Result: **fully functional**. All claims **source-verified**; no dispatcher probe.
+**Verdict: Partially functional** (the persisted record reaches harvest yield
+and value through quality; the water-holding claim never reaches soil water or
+leaching; nothing reaches livestock/herd state).
 
-## Complete trace
+## Scope
 
-| Item | Source evidence | Class |
-|------|-----------------|-------|
-| Public tool/action | `apply_soil_amendment` (cause), `harvest`/`sell_*` outlets consume the resulting yield/quality | source-verified |
-| Handler → engine | `applySoilAmendment` appends `field.amendments` record | source-verified |
-| Effect authority | `src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor` (479–492) and `#amendmentWaterFactor` (494–506), both gated by `isActiveAmendment` | source-verified |
-| Consumer | `src/farmbench/engine/agronomy.ts#createAgronomySystem`: uptake multiplies `physicalQualityRaw` (1844); water multiplies `waterQuality` into `advanceFieldCrop` (2011–2016) | source-verified |
-| Slow N | `src/farmbench/engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick` (42–59) amortizes `nitrogenCreditKgHa / (durationDays×4)`; biochar profile N = 0, so no N effect | source-verified |
-| Scheduler/Night | `agronomy` tick slot in `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` runs the consumer each phase | source-verified |
-| Persisted state | factor read from `field.amendments` + `clock`, i.e. persisted truth, not a caller label | source-verified |
-| Observation | `get_amendment_status` and observation `amendmentProfile` publish the same factors | source-verified |
-| Ledger/NAV | quality/yield flows to harvest lots and sales, then `src/farmbench/engine/scoring.ts#scoreFarmRun`; soil condition is a book-only overlay with no forced-liquidation asset value (line 910–913) | source-verified |
+Verify the input's effect reaches yield, quality or herd state at the right
+stage and that dependent reads consume persisted truth rather than the caller's
+claimed application.
 
-## Findings of the check
+## Evidence matrix
 
-- Effect reaches yield/quality at the correct stage: uptake enters quality at
-  harvest-grade computation; water enters crop development via `advanceFieldCrop`. ✔
-- Dependent reads consume persisted truth: both factors take `FieldState` +
-  `SimClock`, never a caller-supplied `uptakeFactor`/`waterFactor`. ✔
-- No caller-labelled "I applied biochar" shortcut exists; only the record counts. ✔
-- Scope note: `src/farmbench/engine/varieties.ts#varietiesForCrop/#rankVarieties` and
-  `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre/#seedPopulationForCrop`
-  exist but are not touched by a biochar application; per the scope guardrail they
-  are out of scope and were not audited. Their presence is source-verified.
-- Economic consequence (yield gained vs 9,800¢/acre cost) is **not** established by
-  source arithmetic — see stage 8 / B-3.
+| Gate | Symbol / call site | Observation | Evidence class |
+|---|---|---|---|
+| Persisted effect read | `soil-amendments.ts#amendmentUptakeFactor` ← `agronomy.ts` L1879 | `createAgronomySystem` reads `field.amendments` from persisted `FieldState` each tick; no caller argument | source-verified |
+| Water quality path | `agronomy.ts` L2048 `waterQuality: min(1, waterChannel * … * amendmentWaterFactor(field, completedClock))` | feeds daily quality, never `SoilState.waterMm` | source-verified |
+| Quality → yield | `crop-completion-harvest.ts` `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)` | cumulative quality (average daily quality) is a yield multiplier at harvest | source-verified |
+| Quality → value | `crop-completion-harvest.ts` `settledValueFactor = quality.valueFactor * …` | harvested lot carries the realized value factor; sale settlement reads the lot | source-verified |
+| Persisted-truth gate | `harvestQualityOverlay` reads persisted `stand`/`field` | no caller grade/quality label is honoured; `tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS` echoes `grade`/`moisturePct`/`priceCents` only | source-verified |
+| N credit path | `crop-nutrients.ts#amendmentNitrogenCreditPerTick` → `agronomy.ts` L1451 | biochar has `nitrogenCreditKgHa: 0`, so this path is neutral for biochar | source-verified |
+| Soil water / leaching | `soil.ts#updateSoilWithFlux`, `#nitrateLeachingKgHa` | no amendment input; biochar does not alter drainage, leaching, field capacity or soil pH | source-verified (B-3) |
+| Herd / livestock | n/a | no path from field amendments to herd state | source-verified |
+| Cross-boundary reads | `observe-alerts.ts` `fieldDecisionProjection.amendmentProfile` | recomputed from `field.amendments`, `isActiveAmendment` and the profiles on every observation | source-verified |
 
-## Evidence matrix (E/R/X/F/O/S/P)
+## Full trace
 
-| Gate | Status | Note |
-|------|--------|------|
-| E Exposed | pass | effect authorities are exported and called |
-| R Reachable | pass | no hidden prerequisite between application and effect |
-| X Executed | pass | agronomy system runs in canonical tick |
-| F Effective | pass | persisted record changes the intended variable |
-| O Observable | pass | factors disclosed in status/observation |
-| S Settled | pass | scoring consumes ledger/harvest truth |
-| P Repeatable | pass | effect recurs while the record is active |
+1. **Write.** `applySoilAmendment` persists `AmendmentRecord` on
+   `state.fields[i].amendments`; the ledger debits `fertilizer` (expense).
+2. **Read on tick.** `createAgronomySystem` (`agronomy.ts`) recomputes the field
+   quality each tick:
+   - `physicalQualityRaw` multiplies `amendmentUptakeFactor(field, completedClock)`
+     → `physicalQuality` (clamped to [0,1]);
+   - `waterQuality` multiplies `amendmentWaterFactor(field, completedClock)`.
+   Both are aggregated into `cropStand.cumulativeQuality`.
+3. **Harvest settlement.** `crop-completion-harvest.ts` reads the persisted
+   `stand.cumulativeQuality`:
+   - `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)`
+     sets harvested yield;
+   - `quality.valueFactor` enters `settledValueFactor`, stamped onto the
+     harvested inventory lot.
+4. **Sale settlement.** Sale tools settle the lot from persisted quality factors
+   (not caller labels); no amendment-specific gate exists after harvest.
+5. **Observation.** The field's `amendmentProfile` and the amendment alerts are
+   derived from the same persisted records.
+6. **Effect boundary.** The only enterprise variables reachable from biochar are
+   the harvest quality components (physical, water). There is no persisted soil
+   effect (water/pH/OM/leaching) and no herd effect.
 
-No findings opened at this stage.
+## Gate result
+
+- **Reaches yield/quality at the right stage**: yes, through quality at every
+  tick and at harvest.
+- **Consumes persisted truth**: yes — no caller-claimed application or grade is
+  read.
+- **Reaches soil state (water holding)**: no (B-3).
+- **Reaches herd state**: n/a (not applicable to a field amendment).

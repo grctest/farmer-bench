@@ -1,0 +1,75 @@
+{
+  "seed": "1",
+  "before": [
+    {
+      "id": "lease_rent:lease-rent-home_place_40-0-1",
+      "daysUntil": -7,
+      "enablingTool": "get_upcoming_obligations"
+    },
+    {
+      "id": "filing:lease_notice",
+      "daysUntil": 55,
+      "enablingTool": "file_report"
+    },
+    {
+      "id": "lease:home_place_40:notice",
+      "daysUntil": 55,
+      "enablingTool": "give_lease_notice"
+    },
+    {
+      "id": "lease:home_place_40:renewal",
+      "daysUntil": 55,
+      "enablingTool": "get_lease_status"
+    }
+  ],
+  "fileReport": {
+    "ok": true,
+    "code": "OK",
+    "applications": [
+      "filed:lease_notice:130",
+      "lease_notice:home_place_40:130:0",
+      "lease_notice:home_place_40:130"
+    ]
+  },
+  "afterFile": [
+    {
+      "id": "lease_rent:lease-rent-home_place_40-0-1",
+      "daysUntil": -7,
+      "enablingTool": "get_upcoming_obligations"
+    },
+    {
+      "id": "lease:home_place_40:notice",
+      "daysUntil": 55,
+      "enablingTool": "give_lease_notice"
+    },
+    {
+      "id": "lease:home_place_40:renewal",
+      "daysUntil": 55,
+      "enablingTool": "get_lease_status"
+    }
+  ],
+  "giveLeaseNotice": {
+    "ok": true,
+    "code": "OK",
+    "timely": true
+  },
+  "afterGive": [
+    {
+      "id": "lease_rent:lease-rent-home_place_40-0-1",
+      "daysUntil": -7,
+      "enablingTool": "get_upcoming_obligations"
+    },
+    {
+      "id": "lease:home_place_40:notice",
+      "daysUntil": 55,
+      "enablingTool": "give_lease_notice"
+    },
+    {
+      "id": "lease:home_place_40:renewal",
+      "daysUntil": 55,
+      "enablingTool": "get_lease_status"
+    }
+  ],
+  "leaseNoticeClearedByGive": false,
+  "complianceFilingClearedByGive": true
+}

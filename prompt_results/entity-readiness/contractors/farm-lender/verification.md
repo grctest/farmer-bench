@@ -1,55 +1,70 @@
-# Verification - `farm_lender` re-audit
+# Verification
 
-## Configuration record
+Re-derived on 2026-12-28 against the current `src/` and `lat.md/` tree. No `bun test`, full check chain, live model provider, or public-dispatcher probe was run.
 
-| Knob | Value | Basis |
-|---|---|---|
-| Seed | `3` | The committed reference-artifact seed (`lat.md/scoring.md`); no run executed |
-| Ruleset | `realism_v1` | Sole ruleset (`lat.md/architecture.md`) |
-| Opening scenario | `standard` | Canonical opening (`lat.md/state-model.md`) |
-| Horizon | 365 days / 1,460 ticks | One crop year |
-| Difficulty / observability | defaults (`standard` / `full`) | No run configuration was resolved for a probe |
+## Evidence classes used
 
-No fixed-seed season, dispatcher probe or test was run in this audit. All runtime behavior is marked **not re-probed**. The configuration is recorded so a future authorized probe is reproducible.
+- `source-verified` — every material claim in this report (code read plus, where noted, a direct handler-level sanity call outside the dispatcher).
+- `committed-artifact` — not used (no committed artifacts were relied on).
+- `runtime-probed` — not used.
+- `historical` — not used.
 
-## Evidence classes
+## Prompt-cited anchors
 
-- **source-verified** - read directly in current source under `src/` (symbols and line numbers cited in the stage documents).
-- **committed-artifact** - `lat.md/*.md`, `CHANGELOG.md`, committed tests and the previous report folder; dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - none in this audit.
-- **historical** - the earlier pass's conclusions and the CHANGELOG's remediation claims.
+| Anchor | File present | Symbol present | Exported | Live callers |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` | yes | yes | yes | `finance.ts` (`guardedFinanceCreditToolEntries`), `registry.ts` |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | schema export / tests |
+| `src/farmbench/engine/lender.ts#lenderPackageStatus` | yes | yes | yes | `finance-credit.ts`, `finance.ts`, `lender.ts` |
+| `src/farmbench/engine/lender.ts#lenderReviewWindowOpen` | yes | yes | yes | `finance-credit.ts`, `finance.ts`, `lender.ts` |
+| `src/farmbench/engine/lender.ts#covenantResults` | yes | yes | yes | `lender.ts`, `finance.ts` |
+| `src/farmbench/engine/lender.ts#checkLenderCovenants` | yes | yes | yes | `lending-night.ts` |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | sale outlets (`markets*.ts`, `machinery.ts`, `structures.ts`, `leases.ts`, `diversification.ts`, `settlement-guard.ts`, etc.) |
+| `src/farmbench/engine/lender.ts#guaranteePricingCents` | yes | yes | yes | `finance-credit.ts`, `lender.ts` |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | finance/lender handlers |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | runner/validity/tests |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | dispatcher/prompt |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | runner |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | dispatcher + `runTick` |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | `reputationBand` |
+| `src/farmbench/engine/lender.ts#warehouseReceiptKey` | yes | yes | yes | `recordWarehouseReceipt`, `finance-credit.ts` |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | yes | `finance.ts`, `lending-night.ts` |
+| `src/farmbench/engine/credit.ts#emergencyMicroDistressReason` | yes | yes | yes | `credit.ts` observation |
 
-Arithmetic in the stage documents (borrowing base zero at opening, `operatingLineLimit(5_000_000, 0, complete) = 0`, 10.5% line rate) is source-derived arithmetic: it can prove an impossibility or an exact computed value, but it cannot prove a dispatcher path succeeds.
+## Additional symbols traced
 
-## Sources read
+- `lender.ts`: `lenderFiledDocuments`, `operatingLineLimit`, `covenantInputsFromState`, `operatingLineRollover`, `rolloverOperatingLine`, `lenderStandingBand`, `lenderReadoutExtras`, `resolveCollateralValueCents`, `collateralOutletLotDecision`, `lienSaleStatusForLot`, `recordCollateralPledge`, `recordLienRelease`, `hasLienPayoff`, `collateralSecuredLoanId`, `supplierReinstatementKey`.
+- `credit.ts`: `creditDecision`, `creditProductAvailable`, `creditRateBps`, `creditPledgeView`, `pledgedCollateralValueCents`, `pledgedCollateralHeadroomCents`, `commercialDenialOnRecord`, `supplierHoldOnRecord`, `hasPendingCreditDisbursement`, `creditAbsoluteDay`, `creditYearAndDay`.
+- `finance.ts`: `borrowOperatingLine`, `repayOperatingLine`, `issueTermLoan`, `settleDueCreditDisbursements`, `recordOperatingLinePayoffCredit`, `accrueInterest`.
+- `finance-credit.ts`: `lenderDocumentEvidence`, `guardedFinanceCreditToolEntries` (in `finance.ts`), `creditAliasInvoke`.
+- `finance/lending-night.ts`: `operatingLineRateBps`, `interestAccrualNight`, `covenantsNight`, `settlementSweepsNight`.
+- `engine/finance/lending-night.ts` `covenantsNight` and `observe-alerts.ts` deadlines (`lender:review`, `lender:line`, `lender:covenant`).
+- `covenant-markers.ts`: `COVENANT_BREACH_PREFIX`, `COVENANT_WAIVER_PREFIX`, `LENDER_CURE_BY_PREFIX`, `COVENANT_DEFAULT_PREFIX`, `COVENANT_CAPEX_FUNDS_KEY`, `COVENANT_NEW_DEBT_MARKER`, `COVENANT_COLLATERAL_SALE_MARKER`, `covenantMarkerKey`, `hasCovenantMarker`, `withCovenantMarker`, `withoutCovenantMarker`.
 
-Design documents (`lat.md/` non-test Markdown): `finance`, `finance-night`, `enterprise-economics`, `catalog-loaders`, `catalog`, `catalog-domains`, `compliance-trade`, `invariants`, `scheduler`, `scoring`, `providers`, `tool-plumbing`, `tool-catalog`, `tool-domains`, `tools`, `lat`, `simulation`, `architecture`, `state-model`, `state-seams`, `events-markets`, `marketing-channels`, `validity`, `design-decisions`, `community-welfare`, `information-programs`, `land-water`, `machinery-labor`, `error-model`, `runner-internals`, `agent-memory`, `api-barrels`, `core-primitives`, `glossary`, plus the root `README.md` and `CHANGELOG.md`. The two large UI-only documents (`web-client`, `operator-dashboard`) and the remaining peripheral domain documents were not read line-by-line; they are outside the lender relationship, and the lender-relevant content was cross-checked by searching the whole `lat.md/` tree for lender/credit/covenant/collateral references. This is recorded as a limitation rather than claimed as full coverage.
+## Registry/schema checks (runtime inspection of the registry module)
 
-Primary source files traced: `src/farmbench/engine/lender.ts` (all 1,454 lines), `src/farmbench/engine/credit.ts` (all 1,087 lines), `src/farmbench/tools/registry/finance-credit.ts` (all 1,430 lines), `src/farmbench/tools/registry/finance.ts` (the operating-line, status and deadline handlers), `src/farmbench/engine/finance.ts` (borrow/repay/interest/term-loan/disbursement), `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/covenant-markers.ts`, `src/farmbench/engine/state/invariants-extra.ts` (`assertProgramsState`), `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/scoring.ts` (NAV sums and bankruptcy), `src/farmbench/engine/observe.ts` (`lenderObservation`), `src/farmbench/engine/observe-alerts.ts` (named deadlines), `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts` (projection artifact), `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/catalog/finance.ts`, `src/farmbench/catalog/data/realism/lenders.json`, `src/farmbench/engine/scenario.ts` (opening state), `src/farmbench/tools/registry.ts`, and the sale-outlet call sites.
+- `exportToolSchemas()` counts for the seven required credit tools: each **1**. `providerVisibleTools()` total 533, no duplicate tool names.
+- `availableToolsForState(standardState, 'morning')` contains all of: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold`, `pay_off_lien`, `record_warehouse_receipt`, `record_collateral_pledge`, `record_lien_release`, `get_lender_status`, `get_credit_status`.
+- `file_lender_package` schema exposes `documents`, `doc`, `documentIds`, `projectionArtifactId`; `get_lender_status` exposes `whatIf`, `filedDocuments`, overrides; `clear_supplier_hold` exposes `all`, `reinstate`; `request_credit` exposes `amountCents`/`amount`.
+- `required` is absent on these generated schemas; `REQUIRED_TOOL_ARGS` still applies at dispatch for `request_credit` and `file_lender_package`.
 
-## What was not run
+## Direct handler-level sanity calls (not dispatcher/provider)
 
-- No `bun test`, no `bun run check`, no full check chain.
-- No live model provider and no dispatcher probe (no operator authorization).
-- No fixed-seed 365-day season.
+1. `financeCreditToolEntries` → `file_lender_package` with `{documents:['balance_sheet','balance_sheet']}` on the standard opening: returns `OK` with duplicate `lender_doc:0:balance_sheet`; `assertStateInvariants` throws `program application lender_doc:0:balance_sheet is invalid`. (Confirms C-1.)
+2. `record_warehouse_receipt` → `file_lender_package` (incomplete) → `pledge_collateral` on the same lot: persisted limit 36,480¢, headroom 45,600¢ → effective ceiling 82,080¢ on a 76,000¢ lot. (Confirms H-3.)
+3. `file_lender_package` with five of six documents on the standard opening: `packageComplete:false`, `missingEvidence` includes `prior_year_tax_return`, `lineLimit` 4,000,000¢ at spread 1 pt, band `WATCH`. (Confirms H-2/H-2 arithmetic.)
 
-## Re-verification of the earlier pass and the remediation notes
+These are handler-level sanity calls, not a public-dispatcher fixed-seed run; they are not counted as runtime-probed benchmark evidence.
 
-The existing report folder from the earlier pass was read first and then replaced. Its conclusions were treated as historical only. Current-source status of each previously claimed item:
+## lat.md references
 
-| Earlier claim / caveat | Current-source status |
-|---|---|
-| L-3: `get_lender_status` applies day/rating/tierCap/guarantee overrides only when `whatIf === true` and labels persisted spread/limit | **Verified resolved** in `finance.ts#get_lender_status`: all overrides sit inside `if (whatIf)`; `persistedLineLimitCents`/`persistedSpreadPts` are published; non-what-if calls echo the keys in `ignoredArgs` |
-| Covenant, package, lien, guarantee and standing mechanics are live and code-driven | **Verified with caveats**: package terms, covenant fees and lien gates are live (stages 2, 7, 10); the collateral-sale covenant input has no writer; three standing bands are term-identical |
-| Catalog names lenders but the engine keeps no matching named-provider identity | **Still present**: only `namedLenderFromCatalog` (first lender) is surfaced; no binding to the `'lender'` reputation key or the `farm_lender` advice source |
-| Covenant/consent markers are not year-scoped | **Partly stale**: covenant breach/waiver/cure and new-debt/collateral markers are year-scoped via `covenantMarkerKey` and validated by `assertProgramsState`; the `lender_consent:new_debt` marker is still unyear-stamped (LEND-09) |
-| Pledged grain is double-counted in the draw ceiling | **Still present** (LEND-02) |
-| Lien release is not bound to the secured debt | **Still present** (LEND-01) |
-| Full terms depend on a paid accountant artifact | **Still present**: `cash_flow_projection` requires a verified accountant consult (20,000¢, 5-day lag, quality >= 0.5), and the artifact is not year-bound (LEND-13) |
-| No runtime probe was performed | **Still true**: runtime not re-probed |
+All cited design documents were read and resolved:
 
-## Method notes
+- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog.md`, `lat.md/compliance-trade.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/scheduler.md`, `lat.md/scoring.md`, `lat.md/providers.md`, `lat.md/lat.md`, `lat.md/tools.md`, plus root `README.md` and `CHANGELOG.md`.
 
-- Every finding was re-derived from current source before being written; no finding relies on the earlier report.
-- Severity follows the prompt's definitions; no Critical finding is claimed because no state corruption, harness crash or money mint was found.
-- Positive and negative regression scenarios are proposed in `findings-and-fixes.md`; they were not executed.
+## What remains unverified
+
+- Whether a fixed-seed 365-day dispatcher run reaches a terminal state without harness faults.
+- Whether the credit path is economically profitable across seeds (and whether the incomplete-package 80% limit is a binding constraint in practice).
+- Whether the committed golden canaries still match after current state (not rerun).
+- Whether `operating_line_pre_freeze` restoration is reachable in a real year-1 run.

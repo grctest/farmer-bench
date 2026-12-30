@@ -1,49 +1,108 @@
-# Findings and fixes: yield monitor
+# Findings and fixes — yield monitor
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current statements are **source-verified**; no runtime probe, no tests, no provider call. Prior-folder text is **historical**.
+Re-derived from the current tree on 2026-12-29 for `prompts/plan-prompt/sensor-04-yield-monitor.md`.
 
-## Severity ranking
+Method: static source verification. Evidence class `source-verified` only — runtime behaviour was not re-probed. Seed 1, `realism_v1`, standard opening, 365-day horizon, `full` observability.
 
-| Severity | Definition | IDs |
-|---|---|---|
-| Critical | core-loop blocker, state corruption, harness crash, money mint | none |
-| High | advertised capability dead, materially misleading, economically exploitable, major compliance gap | YM-01 |
-| Medium | partial mechanic, hidden state, material agent friction | YM-02, YM-05 |
-| Low | localized schema/document/helper drift | none |
+## Open findings
 
-## Resolved since prior audit (do not re-report as open)
+### YM-01 — Advertised per-pass yield observations do not exist — **High**
 
-These were open or stale in the prior report/folder; current source resolves them. Re-derived from source, not from committed artifacts.
+- **Where:** `src/farmbench/engine/info-sensors.ts:68-69` (`SENSOR_CATALOG` description: "Per-pass yield and stand observations; makes strip-trial results more precise."); absent consumers in `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/yield.ts`, `src/farmbench/engine/observe-views.ts` (`harvestExplainView`), `src/farmbench/engine/harvest-summary.ts`.
+- **What:** the monitor's published `noiseMultiplier: 0.6` is consumed only by `sensorNoiseMultiplier` calls for `['field_sensor']`: `run_strip_trial` (`info-economy.ts:1061-1072`), `scout_field` (`field-work.ts:857`) and `scout_field_visit` pest/weed/stand (`info-economy.ts:760-769`). There is no per-pass yield observation, no harvest-yield estimate and no `get_field_status` yield read that imports or consults `info-sensors`. Harvest settlement (`applyHarvestCompletion`) is sensor-blind by design.
+- **Impact:** the main advertised capability of the entity — improving the agent's per-pass yield knowledge — is dead. The only yield-relevant benefit is strip-trial precision, which requires the agent to also pay for a strip trial and wait up to 3 seasons for the confidence gate.
+- **Fix:** either
+  - (a) add a real yield observation seam (e.g. a `get_harvest_yield_estimate`/`field.observedYield` read built from `harvestedYield` plus a seeded error scaled by `sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current)`), or
+  - (b) correct the catalog description to state only "tightens strip-trial and pest/stand scouting noise".
+  Prefer (a) if the benchmark intends monitoring as a yield-information purchase; otherwise (b) so the catalog is not materially misleading.
+- **Regression scenario (positive):** with a `yield_monitor` on field `F-1`, the published yield observation for `F-1` has a strictly smaller stated error/band than with no monitor, and the canonical post-harvest yield is unchanged.
+- **Regression scenario (negative):** with no monitor (or an expired monitor), the yield observation band equals the baseline; the observation never exposes the internal yield draw to more than the published band.
 
-1. **Prior F-01 — "advertised strip-trial precision not wired" → RESOLVED (partial).** `run_strip_trial` computes `noiseMultiplier = max(0.15, sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current) * subscriptionNoiseMultiplier(...))` at `src/farmbench/tools/registry/info-economy.ts:979-991` and passes it into `createStripTrialRecord` (:994-1004). Because the installed yield monitor has `kind: 'field_sensor'` (`info-sensors.ts:62`), its 0.6 multiplier reaches `strip-trials.ts#trialYearResult` plot error (`strip-trials.ts:465`). The prior report's exact claim is stale. YM-01 below is narrower: it concerns only the "per-pass yield observations" clause, which remains unimplemented.
-2. **YM-03 — `quantity > 1` bypasses duplicate guard → RESOLVED.** `info-economy.ts:339-358` explicitly refuses `quantity > 1` with `DUPLICATE_SENSOR` before any mutation.
-3. **YM-04 — lifetime `MAX_SENSORS` cap over unpruned expired records → RESOLVED.** `info-economy.ts:359-366` caps on `activeInstalled.length + quantity`; `activeSensors` filters expired units (`info-sensors.ts:174-187`).
-4. **RESOLVED-S1/S2/S3 hold (re-verified).** `strip-trials.ts#trialYearResult` :441-528 publishes only `meanYieldA/B`, `difference`, `standardError`, 80% CI; the hidden `trueYieldA/B` (:463-464) and per-plot draws never appear in a tool result or prompt. `scouting.ts#scoutingObservation` publishes noisy values + bands only.
-5. **Shared noise authority (re-verified).** `publishedSensorNoiseMultiplier` (`info-sensors.ts:101-105`) is consumed by `sensor-irrigation.ts:215` and `:352`, replacing caller-visible accuracy claims for the kinds it accepts.
-6. **Residual NAV-neutral (re-verified).** `scoring.ts#sensorCapitalCents` :361-381 prices the yield_monitor at `definition.costCents = 42,000` by `sensorId` and zeroes it at catalogue expiry; `get_sensors.residualBySensorId` (`info-economy.ts:449-460`) reports the same 42,000c.
+### YM-02 — `scout_field_visit` moisture kinds disagree with `sensorKindsForFocus('moisture')` — **Medium**
 
-## YM-01 (High) — advertised per-pass yield observations do not exist
+- **Where:** `src/farmbench/engine/info-sensors.ts:223-234` (`sensorKindsForFocus('moisture') = ['weather_station','soil_probe','field_sensor']`); `src/farmbench/tools/registry/info-economy.ts:760-769` (`scout_field_visit` inline ternary).
+- **What:** `scout_field_visit` implements its own focus→kind map that drops `field_sensor` for `moisture`, so a `yield_monitor` (or `rain_gauge`) on the field does not tighten a moisture visit even though the published helper advertises `field_sensor`. `sensorKindsForFocus` is only consumed by `scoutingSensorMultiplier` (itself only called with `'pest'` at `field-work.ts:857`), so the helper is not the live moisture authority.
+- **Impact:** the same hardware gives different precision on two observation tools; an agent reading the helper's mapping would mis-price the monitor for moisture scouting.
+- **Fix:** replace the inline ternary in `scout_field_visit` with `scoutingSensorMultiplier(info.sensors, focus, field.id, current)` so `sensorKindsForFocus` is the single authority, and pin the mapping in a unit test.
+- **Regression scenario (positive):** a monitor on `F-1` tightens `scout_field_visit(focus:'moisture')`, and a `weather_station` does too.
+- **Regression scenario (negative):** `market_terminal` never tightens `scout_field_visit`; `nutrient` uses only `soil_probe`; `pest`/`weed`/`stand` use only `field_sensor`.
 
-- **Where:** catalog description `src/farmbench/engine/info-sensors.ts:68-69` ("Per-pass yield and stand observations; makes strip-trial results more precise."). Source-wide search of `src/farmbench` finds no per-pass yield tool, field, or output: only the description itself (grep for `per.pass|pass yield|yield observation|per_pass` returns `info-sensors.ts:69` plus unrelated perennial-block/appliance hits). `providers/prompt.ts#buildDayPrompt` has no sensor section. Stand observations exist via `scout_field_visit(focus=stand)` and strip-trial mean-yield bands via `get_trial_results`, but neither is a per-pass yield reading.
-- **Why it matters:** the agent pays 42,000c and 2 owner-hours for a headline data product the tool surface never delivers; this is a materially misleading advertised capability (High), even though the secondary strip-trial clause is genuinely wired.
-- **Exact fix (choose one; do both for belt-and-braces):**
-  1. Implement the advertised product: add a `get_yield_monitor_read` entry to `infoEconomyToolEntries` in `src/farmbench/tools/registry/info-economy.ts` that resolves an active `yield_monitor` via `duplicateActiveSensor`/`activeSensors`, reads the seeded per-pass yield from the same yield authority used at harvest (`src/farmbench/engine/yield.ts#harvestedYield`), perturbs it by `publishedSensorNoiseMultiplier('yield_monitor')`, and publishes only a bounded value + `errorBand` with `basis: 'advisory-projection'` and `settlementInput: false`. Never publish the un-noised draw or let the read enter settlement.
-  2. Or make the catalog honest: change `SENSOR_CATALOG[yield_monitor].description` at `src/farmbench/engine/info-sensors.ts:68-69` to e.g. `"Improves stand scouting and strip-trial precision; no per-pass yield feed."` and update `lat.md/information-programs.md#Sensors and subscriptions` wording accordingly.
-- **Positive regression:** with an active yield monitor installed on field F, a per-pass read for F returns a noisy yield band whose width is driven by 0.6 (option 1); or (option 2) the exported `SENSOR_CATALOG` description contains no `per-pass` token and a schema/doc test asserts advertised capabilities match implemented tools.
-- **Negative regression:** with no monitor on F, the per-pass read refuses with `NO_SENSOR` and enabling tool `buy_sensor`; canonical harvest yield and NAV are identical with and without the monitor in both cases.
+### YM-05 — Bundled sensor catalog contradicts `SENSOR_CATALOG` for `yield_monitor` — **Medium**
 
-## YM-02 (Medium) — moisture-focus sensor authority disagreement
+- **Where:** `src/farmbench/catalog/data/sensors/sensors.json:30-49` vs `src/farmbench/engine/info-sensors.ts:59-70`.
+- **What:** the shipped bundle declares `yield_monitor` with `cost_cents: 220000`, `install_days: 1`, `accuracy_pct: 90`, `noise_pct: 6`, `outage_probability_pct: 4`, `coverage_acres: 0` (farm-wide) and 10 supported crops. The provider tool catalog (`SENSOR_CATALOG`) declares `costCents: 42000`, `installOwnerHours: 2`, `coverageAcres: 120` (field-bound), `noiseMultiplier: 0.6`, `lifetimeDays: 3650`, and no supported-crop restriction. The game dashboard reads the bundle (`observe.ts:6411` → `context.desks.catalogues.sensors`, rendered by `_astro/src/components/game/info-desk.tsx:1430`), while every agent tool reads `SENSOR_CATALOG`.
+- **Impact:** operators see a $2,200 farm-wide monitor in the office UI and an agent buys a $420 field-bound one; accuracy/scope provenance differs between surfaces. Materially misleading and a calibration-integrity gap.
+- **Fix:** make the bundle the source of `SENSOR_CATALOG` (load/parse and derive `costCents`, `noiseMultiplier`, `coverageAcres`, `lifetimeDays`) and reconcile the row; or delete the duplicate sensor rows from the bundle and project `SENSOR_CATALOG` into the game desk. Add a test asserting the two catalogs agree for every id.
+- **Regression scenario (positive):** for every `SENSOR_CATALOG` id, the bundle row has the same price, coverage and noise; the info desk shows 42,000¢ and a 120-acre field scope for the yield monitor.
+- **Regression scenario (negative):** an unknown bundle row is rejected at load; changing `SENSOR_CATALOG` without the bundle (or vice versa) fails the parity test.
 
-- **Where:** three conflicting maps: `src/farmbench/engine/info-sensors.ts#sensorKindsForFocus` :227-229 includes `field_sensor` for `moisture`; `src/farmbench/tools/registry/info-economy.ts#scout_field_visit` :683-684 uses only `['weather_station','soil_probe']` for `moisture`; `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` :198-203 accepts only `soil_probe`/`soil_moisture`/`weather_station`. The `sensorKindsForFocus('moisture')` branch is dead: its only consumer `scoutingSensorMultiplier` is called once, at `src/farmbench/tools/registry/field-work.ts:848`, with focus hardcoded `'pest'`.
-- **Why it matters:** an agent relying on the helper/docs expects a moisture benefit from the monitor; the live moisture handlers give none. Hidden-state/friction defect, not a mint.
-- **Exact fix:** designate one moisture authority. Preferred: export a `moistureSensorKinds()` constant from `src/farmbench/engine/info-sensors.ts` and use it in all three places — have `sensorKindsForFocus('moisture')` return it, have `info-economy.ts:683-684` import it instead of its inline array, and either add `field_sensor` to `sensor-irrigation.ts#moistureNoiseMultiplier`'s allow-list (:198-203) or document why field-scope yield monitors are excluded from irrigation advice. If the intended rule is exclusion, delete the `field_sensor` entry from `info-sensors.ts:228` and remove any doc claim of monitor-driven moisture reads.
-- **Positive regression:** with only a yield monitor installed, `get_sensors` reported moisture multiplier and the multiplier used by `scout_field_visit(focus=moisture)` agree numerically (both 0.6 or both 1.0 after the chosen rule).
-- **Negative regression:** with no installed sensor, all three paths return multiplier 1; with only a rain gauge (also `field_sensor`), behavior matches the chosen rule and no path reports a benefit it does not apply.
+### YM-07 — `coverageAcres: 120` is dead metadata; field scope is field-id only — **Medium**
 
-## YM-05 (Medium) — bundled sensor catalog disagrees on price and scope
+- **Where:** `src/farmbench/engine/info-sensors.ts:65,135-145,203-220`; `src/farmbench/tools/registry/info-economy.ts:306-335`.
+- **What:** `coverageAcres` is stored on the installed record and displayed in `get_sensors`/`get_observation`, but `sensorNoiseMultiplier` applies a field sensor to any field it is bound to regardless of the field's acres. A 1,000-acre field gets the monitor's 0.6 multiplier identically to a 120-acre field.
+- **Impact:** the catalogued coverage is advisory-only; agents cannot know whether the monitor covers the whole field, and a large-field farm gets full benefit for one unit.
+- **Fix:** either gate the benefit by acres (`scale` or skip a field device whose `field.acres > coverageAcres`) or clearly label `coverageAcres` as advisory in the catalog description and `get_sensors`.
+- **Regression scenario (positive):** a monitor installed on a field larger than 120 acres either reports reduced/no benefit or the observation explicitly says coverage is partial.
+- **Regression scenario (negative):** a ≤120-acre field keeps the 0.6 multiplier; an unbound field device is still rejected.
 
-- **Where:** `src/farmbench/catalog/data/sensors/sensors.json:31-53` vs `src/farmbench/engine/info-sensors.ts:60-70`. Same id `yield_monitor`: bundled kind `yield_monitor`, cost 220,000c, coverage 0, accuracy 90/noise 6, ten `supported_crop_ids`; engine kind `field_sensor`, cost 42,000c, coverage 120, noiseMultiplier 0.6, lifetime 3,650 days. `loadSensorCatalog` (`catalog/sensors.ts:9-13`) loads the bundle at `catalog/loader.ts:273` and exports it at `public/catalog.ts:133`, but no live tool reads `context.catalog.sensors`; both sensor tools declare `catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG'`.
-- **Why it matters:** two published catalogs advertise a 5× price difference and different field scope for the same instrument. No live money effect today (the engine catalog is the authority), but this is materially misleading provenance and a future-integration hazard.
-- **Exact fix:** make the engine catalog the single authority for `yield_monitor`: update `catalog/data/sensors/sensors.json:31-53` to `kind: 'field_sensor'`, `cost_cents: 42000`, `coverage_acres: 120`, `noise_pct: 40` (or add a documented conversion from `noiseMultiplier 0.6` to the bundled `noise_pct` scale), and add `install_days: 2` to match `installOwnerHours: 2`; or, if the bundle is a separate legacy dataset, add an explicit `authority: 'engine'` marker and stop exporting the conflicting row from `public/catalog.ts`. Add a catalog-consistency check that asserts every shared id has equal price and scope across both catalogs.
-- **Positive regression:** a catalog-consistency check comparing all shared ids between `SENSOR_CATALOG` and the bundled `sensors.json` passes, and `buy_sensor('yield_monitor')` debits the same 42,000c that every published catalog advertises.
-- **Negative regression:** deliberately change the bundled price to 220,000c; the consistency check fails and no tool ever charges the changed value (price still 42,000c from the engine catalog).
+### YM-06 — Expired sensor records are never pruned; invariant ceiling is 400 — **Low**
+
+- **Where:** `src/farmbench/tools/registry/info-economy.ts:336-366,399-402`; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:68,86-88`.
+- **What:** `activeInstalled` is used for the duplicate guard and the 40-device cap (YM-04 resolved), but every byte of installed history remains in `infoNetwork.sensors` (and `state.sensors`). `assertSensors` throws if the array exceeds 400 entries, so a long multi-year run that replaces expired hardware (e.g. 1,460-day probes) can grow past the invariant and crash the harness. Within a 365-day horizon no sensor expires (min lifetime 1,460 days), so this is latent.
+- **Fix:** prune expired entries in the Night sweep (mirroring `pruneExpiredSubscriptions`) or raise/derive the boundary from the cap; whichever, validate in `assertSensors`.
+- **Regression scenario (positive):** after an install is past expiry and a Night tick runs, the expired record is dropped (or retained under a bounded history) and the array stays under the invariant.
+- **Regression scenario (negative):** an active record is never pruned; the expired-replace path still allows a fresh install.
+
+### YM-08 — `get_sensors` promises a per-focus multiplier it never returns; `residualBySensorId` is not a residual — **Low**
+
+- **Where:** `src/farmbench/tools/registry/info-economy.ts:434-461`.
+- **What:** the description says "plus the current observation-noise multiplier by focus", but the payload contains only `sensors`, `expired`, `catalogue`, `catalogAuthority`, `residualBySensorId`. `residualBySensorId` is keyed by install id (`SEN-...`) and reports the full catalog `costCents`, not a remaining-lifetime residual.
+- **Impact:** an agent pricing the monitor's effect on yield/trial reads gets no effective number; it must reconstruct from the catalog multipliers.
+- **Fix:** add a `noiseMultiplierByFocus` built from `sensorKindsForFocus` × `scoutingSensorMultiplier`, and label/re-key `residualBySensorId` as catalog cost (or compute a live residual).
+- **Regression scenario (positive):** after installing a yield monitor on `F-1`, `get_sensors` returns a field-scouting multiplier of 0.6 and the monitor's cost keyed by `sensorId`.
+- **Regression scenario (negative):** with no hardware, `get_sensors` returns the full catalog and no fabricated per-focus entries; an expired device appears only under `expired`.
+
+### YM-09 — Handler/schema alias drift on `buy_sensor` — **Low**
+
+- **Where:** `src/farmbench/tools/registry/info-economy.ts:283,305`; generated schema `src/farmbench/tools/registry.ts:449-479`; validation `src/farmbench/tools/registry.ts:261-279` (`validationSchemaFor(domain, true)`).
+- **What:** the handler reads `sensorId`/`sensor`/`sensor_id` and `fieldId`/`field`/`field_id`. The provider schema advertises `sensorId`, `field_id` and `quantity`; `sensor` and `sensor_id` are not in `VALIDATION_ARG_KEYS`, so a call using them is rejected at the boundary even though the handler would accept them. Conversely `field` is accepted via `ALL_TOOL_ARG_KEYS` without being declared in the provider schema.
+- **Fix:** align the handler to the declared surface (drop `sensor`/`sensor_id`, or add them to `TOOL_ARG_KEYS_BY_NAME`/aliases and the exported schema), and either declare `field` or stop reading it.
+- **Regression scenario (positive):** every accepted spelling appears in the exported schema; `buy_sensor({ sensor_id: 'yield_monitor', field_id: 'F-1' })` succeeds and charges once.
+- **Regression scenario (negative):** an unknown `{ sensor: 'gold_station' }` returns `UNKNOWN_ID` (no silent purchase); no alias bypasses the duplicate guard.
+
+### YM-10 — `sensorResidualCents` is a kind-keyed fallback that duplicates the catalog lookup — **Low**
+
+- **Where:** `src/farmbench/engine/info-sensors.ts:272-284` (`field_sensor → 'rain_gauge'`, `yield_monitor → 'yield_monitor'`); `src/farmbench/engine/scoring.ts:389-406`.
+- **What:** `sensorCapitalCents` first finds the definition in `SENSOR_CATALOG` by `sensorId`; only an unknown id falls through to `sensorResidualCents(sensor.kind)`. Because `sensorResidualCents` keys on kind, a `field_sensor` mirror with an unknown id would be valued at the rain-gauge price (18,000¢) rather than 42,000¢. Two residual authorities exist.
+- **Fix:** derive residual by `sensorId` only (`sensorDefinition(sensor.sensorId).costCents`) and delete the kind map, or document the kind map as legacy-only.
+- **Regression scenario (positive):** a known yield_monitor values at 42,000¢; an unknown sensor id values at 0/withheld rather than a wrong catalog sibling.
+- **Regression scenario (negative):** no sensor id ever values above its own catalog purchase cost.
+
+### YM-11 — `lat.md/tool-plumbing.md` still claims quantity 1-10 — **Low**
+
+- **Where:** `lat.md/tool-plumbing.md:71` vs `src/farmbench/tools/registry/info-economy.ts:297-358`.
+- **What:** the doc says `buy_sensor` "limits quantity to 1-10", but the handler rejects any `quantity > 1` with `DUPLICATE_SENSOR` (one active unit per sensor and scope). The accepted quantity range is 1 only.
+- **Fix:** update the doc to state the one-unit rule and that `quantity > 1` is a duplicate, or restore multi-unit purchase support (which would need the duplicate rule redefined).
+- **Regression scenario (positive):** doc and handler agree; `buy_sensor({ quantity: 2 })` returns the documented code.
+- **Regression scenario (negative):** `buy_sensor({ quantity: 1 })` still succeeds once; `quantity: 0`/`11` returns `VALIDATION_ERROR`.
+
+### YM-12 — Observation `sensorCoverage` includes expired sensors — **Low**
+
+- **Where:** `src/farmbench/engine/observe.ts:5680-5700` vs `src/farmbench/tools/registry/info-economy.ts:442-447`.
+- **What:** `get_sensors` and `informationNetworkSnapshot` filter with `activeSensors`; the observation's `info.sensorCoverage` uses the unfiltered `infoNetwork.sensors` for `installedCount` and the first 8 `sensors` entries, so an expired monitor can still appear as if installed.
+- **Fix:** use `activeSensors(infoNetwork.sensors, current)` for `installedCount` and the row list, and publish `expiredCount` separately.
+- **Regression scenario (positive):** after expiry, the monitor is absent from `sensorCoverage.sensors` and counted under `expiredCount`.
+- **Regression scenario (negative):** an active monitor still appears with the same fields; no other observation field changes.
+
+## Resolved in current source (checked, not open)
+
+- **YM-03 (resolved):** `quantity > 1` is rejected by the duplicate branch (`info-economy.ts:339-358`).
+- **YM-04 (resolved):** `MAX_SENSORS` is checked against `activeSensors(...)` (`info-economy.ts:336,360`), so expired entries do not consume the cap.
+- **RESOLVED-S1/S2/S3 (hold):** `stripTrialEstimate` publishes noisy plot means and 80% bands (`strip-trials.ts:173-236`), never `trueYieldA/B` (`:463-464`).
+- **Shared noise authority:** `publishedSensorNoiseMultiplier` (`info-sensors.ts:101`) is consumed by `moistureNoiseMultiplier` (`sensor-irrigation.ts:241`) and recalibration (`:379`).
+- **NAV neutrality:** residual equals catalog cost; `sensorCapitalCents` never values above catalog cost (`scoring.ts:389-406`).
+
+## Adjacent not-in-scope notes
+
+- `sensorCapitalCents` carries the full 42,000¢ while live with no depreciation curve; deliberate ("at or below cost"), economics note only.
+- `toSensorState` (`info-records.ts:28-56`) maps `rain_gauge → soil_moisture` and non-rain field devices → `yield_monitor`; correct for this entity, no action.

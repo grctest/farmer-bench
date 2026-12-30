@@ -1,57 +1,107 @@
-# Prompt budget truncation - agent readiness audit
+# The prompt-budget-truncation farmer — audit report
 
-**Lens.** The final prompt-window trimming preserves decision-critical alerts,
-deadlines and enabling tools - and that this slice is live, observable and
-lossless through the public tool surface and the 365-day season.
+Narrow systems-lens audit of FarmBench: **does final prompt-window trimming
+preserve decision-critical alerts, deadlines and enabling tools, end-to-end
+through the public tool surface and the 365-day season?**
 
-**Persona.** An AI agent playing a full season through tool calls. The intended
-probe was a fixed-seed (`--seed 1`) season with the deterministic
-`ScriptedProvider` (cross-checked with `MockProvider`), driving a busy
-late-season day whose prompt overflows the discovered window and capturing
-`transcript.json`. Per the runner brief, no test, benchmark or season simulation
-was run: evidence here is source- and artifact-level, and the probe is replaced
-by file/symbol live-caller chains.
+- Prompt: `prompts/extra-prompts/observability/12-prompt-budget-truncation-farmer.md`
+- Tree audited: current checkout, re-derived 2026-12-29
+- Method: `lat.md` design docs + current `src/` trace + fixed-seed `--seed 1`
+  `ScriptedProvider` / `MockProvider` probes + clock-injected seed-1 late-season
+  states + the committed seed-1 reference artifact
+- No live model provider was called; no full 365-day live dispatcher year was
+  run (see [verification.md](verification.md)).
 
-**Verdict: READY-WITH-GAPS.** The window is discovered with honest degraded
-labels, the trim order is explicit and recorded, the alert step keeps a
-deadline floor, and the floor cut keeps the nearest alerts, deadlines and
-critical enabling tools. The notice slice is lexicographic rather than
-newest/actionable, the floor payload covers only alerts and deadlines, the
-reduced-observability accountability field is dead, and the post-run evidence
-chain (`transcript.json`, prompt text, provider-turn retention) cannot answer
-what the agent saw.
+## Verdict
 
-**Finding counts:** Critical 0, High 5, Medium 8, Low 5 (18 total).
+**Partial — trimming is live and observable, but it is not lossless for
+decision-critical content on a realistic window.**
 
-## Stage documents
+What works:
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Registry and dispatcher route every call; the text tool line shows 200 of 517 tools and the native schema payload (~1.56M chars) is not checked against context. |
-| 2 | Window discovery | [02-window-discovery.md](02-window-discovery.md) | Explicit > model context x4 > 12k fallback, all labelled; schema chars uncounted on the default path; deterministic adapters advertise context 0. |
-| 3 | Prompt assembly | [03-prompt-assembly.md](03-prompt-assembly.md) | Alerts, deadlines and the tool line render before trimming; the first cut then takes the lexicographic notice tail. |
-| 4 | Overflow detection | [04-overflow-detection.md](04-overflow-detection.md) | `overflow` ends the day as `context_overflow` before any provider call; the floor can leave the prompt over budget while reporting no overflow. |
-| 5 | Trim steps | [05-trim-steps.md](05-trim-steps.md) | Thirteen ordered steps; the first is the least protected, and the largest observation sections have no step. |
-| 6 | Deadline survival | [06-deadline-survival.md](06-deadline-survival.md) | Nearest 8 deadlines and 8 deadline alerts are protected; rows past 8 and notice-carried deadlines are silently lost. |
-| 7 | Enabling-tool survival | [07-enabling-tool-survival.md](07-enabling-tool-survival.md) | Enabling tools lead the slice and validate against the live registry; the floor cut can chop the tool line itself. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Window fields reach provider turns, but `transcript.json` is never written, the prompt is never stored, and turns are pruned at 5,000. |
+- `get_observation` and the enabling tools (`activate_work_order`,
+  `repair_machine`, `get_upcoming_obligations`, `file_report`,
+  `enroll_insurance`, `manage_livestock`) are registered, provider-visible and
+  dispatcher-reachable on a seed-1 run (`probe-01`).
+- `discoverObservationChars` prefers an explicit budget, then the adapter's
+  listed `contextTokens * 4`, then a 12,000-char fallback that is correctly
+  flagged `degraded` (`fallback:empty-list`, `fallback:invalid-context`,
+  `fallback:list-error`) (`probe-02`).
+- `buildDayPrompt` renders alerts, deadlines and the text `Available tools:`
+  line before any trimming; the untrimmed prompt contains every alert and
+  deadline id (`probe-03`).
+- The trim ladder runs in the documented order and reports each applied step
+  in `window.trimmedSections` (`probe-04`: `notices → alerts → infrastructure →
+  externalities → tool-transcript → opportunities → weather → reputation →
+  yesterday`).
+- On a day whose deadline list fits the floor's slice (day 1, 7 deadlines), the
+  approaching deadline and its enabling tool survive the final prompt text and
+  the tool line; a scripted day acts on `repair_machine` and the repair settles
+  (`probe-05`, `probe-07`).
+- Enabling-tool survival in the text line is strong because `visibleToolNames`
+  is built from the untrimmed ranked observation; `repair_machine`,
+  `activate_work_order`, `pay_estimated_tax` etc. stay in the 200-name slice
+  even when the alert/notice that named them was trimmed (`probe-06`).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for all 18 findings with severities,
-evidence and exact fixes.
+What is broken or missing for an agent:
 
-## Key static measurements
+- **The discovered window is unusable with a real model listing.** The native
+  tool schema payload is 1,816,083 chars (520 tools), which exceeds every
+  realistic model context (even 128k tokens = 512,000 chars). `maxPromptChars`
+  computes to 0 and the prompt collapses to the 4,000-char floor every round
+  (`probe-06`).
+- **The deadline floor drops every upcoming deadline once ≥ 8 overdue rows
+  exist** (from roughly day 100 on seed 1). Overdue days are clamped to -7 and
+  sort first, so `truncatePromptToFloor`'s `deadlines.slice(0, 8)` retains only
+  overdue rows and drops the lone approaching deadline (`probe-05`, day 260).
+- **The notice trim step keeps the last 25 by id**, undoing the engine's
+  actionable-first notice selection: 50 actionable low-id notices + 50 passive
+  high-id notices become 25 passive notices (`probe-04`), and the floor cut then
+  removes notices altogether.
+- **The final floor cut is not named in `window.trimmedSections`** — only
+  `truncated: true` is recorded — and `window.overflow` is false after a
+  successful floor cut, so the window record under-reports how much was cut
+  (`probe-04`, `probe-05`, `probe-07`).
+- **`transcript.json` is read by `report`/`timeline` but never written** by the
+  engine or CLI; `timeline` silently falls back to the persisted store
+  transcript (`probe-07`, source-verified).
+- **Oversized tool results can lose critical details**: `boundToolResultData`'s
+  `criticalPreviewText` degrades a large critical slice to `"N item(s)"`
+  counts, dropping alert/deadline ids, and the raw preview tail is a char-slice
+  of JSON (`probe-08`).
+- **`MockProvider` cannot drive a day loop** — its non-JSON text ends the day as
+  `agent_failure` / `no_action_response` (`probe-10`).
 
-- `docs/reference/tools.json`: **517** registered tools.
-- From `docs/reference/tools/*.json`: average tool name 17.41 chars; a 200-name slice is
-  **3,878** chars; all 517 names would be **10,051** chars; the approximate
-  `exportToolSchemas` payload is **1,556,000** chars (~389k tokens).
-- Default 12k window with no counted schemas: `maxPromptChars` = 12,000 - 0 - 2,048 =
-  **9,952** (output reserve 512 tokens x 4).
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
+and exact file/symbol fixes.
 
-## Evidence labels
+## Evidence classes
 
-- **source-verified** - read in this checkout (file#symbol plus line).
-- **committed-artifact** - measured from a committed artifact (`docs/reference/tools.json`,
-  `docs/reference/tools/*.json`).
-- **runtime-probed** - none; the runner brief forbids tests, benchmarks and long seasons,
-  and no cheap probe was indispensable.
+| Class | Where used |
+|---|---|
+| `source-verified` | docs + provider/runner call chains with file/symbol/line references |
+| `runtime-probed-seed1` | dispatcher/runtime probe on a fresh `--seed 1` run (`probe-01`, `02`, `03`, `04`, `06`, `08`, `09`, `10`) |
+| `time-injected-seed1-state` | seed-1 state with an injected clock `day` 260 (documented in [verification.md](verification.md)) (`probe-04`, `05`, `06`, `07`) |
+| `committed-reference-artifact` | `docs/reference/scripted-year-baseline.json` seed-1 attempt for year-scale context |
+
+## Report contents
+
+- [01-tool-exposure.md](01-tool-exposure.md) — are the observe and enabling tools registered, routed and callable?
+- [02-window-discovery.md](02-window-discovery.md) — how is the budget chosen; degraded 12k fallback behaviour
+- [03-prompt-assembly.md](03-prompt-assembly.md) — alerts, deadlines and `Available tools:` rendered before trimming
+- [04-overflow-detection.md](04-overflow-detection.md) — the busy late-season day where the prompt exceeds its window
+- [05-trim-steps.md](05-trim-steps.md) — the ordered trim ladder and what each cut does
+- [06-deadline-survival.md](06-deadline-survival.md) — does the approaching deadline survive the final prompt text
+- [07-enabling-tool-survival.md](07-enabling-tool-survival.md) — does the deadline's enabling tool survive the text tool line
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — transcript evidence and state settlement
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [verification.md](verification.md) — probes, artifacts, source anchors and the 365-day limitation
+
+## Probe inventory
+
+All probe scripts and captured outputs live under
+`prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/`
+(`*.seed1.ts` / `*.seed1.out` / `*.seed1.err`) plus
+`probe-07-transcript.seed1.json`. Every probe pins `seed = '1'`. No live model
+provider was called.
+

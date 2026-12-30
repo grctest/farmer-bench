@@ -1,96 +1,242 @@
 # Findings and fixes
 
-Severity-ranked. All findings are **source-verified** in the current checkout. No tests or runtime probes were executed (operator constraint); the fixed-seed dispatcher/CLI probe was skipped and runtime behavior was not re-probed — conclusions rely on static file/symbol evidence and live-caller chains.
-
-| Id | Severity | Title |
-|---|---|---|
-| F1 | HIGH | Production profile-parity verifier missing; V12 passes `profileParity=not supplied` |
-| F2 | MEDIUM | `renamed` rewrites only the `Available tools:` line; text cheat-sheet/native schemas disagree |
-| F3 | MEDIUM | Documented "field labels" rewrite is absent — the label half of the lens is untestable |
-| F4 | MEDIUM | Only committed parity test is vacuous for mutations (baseline gets `UNKNOWN_TOOL`) |
-| F5 | LOW | `unitsHint` never enabled; hectare-conversion path dormant |
-| F6 | LOW | `rewordMap` published with no live caller; `reworded` is hint-only |
-| F7 | LOW | `reordered` is presentation-only (no state semantics) |
-| F8 | LOW | No committed `--seed 1` baseline-vs-renamed hash artifact; default CLI probe cannot exercise translation |
+Severity-ranked findings for the perturbation round-trip audit, re-derived
+from the current tree on 2026-12-29. Each finding cites either a
+file/symbol pair with its live caller chain or a fixed-seed probe output.
 
 ---
 
-## F1 — HIGH: production profile-parity verifier missing; V12 passes vacuously
+## H1 — Profile-parity verification is not implemented or wired, and the gate memoizer drops its arguments
 
-- **Where:** `src/farmbench/validity/gates.ts#ValidityVerifiers.verifyProfileParity` (lines 138–141) and `#requireProfileParity` (line 161); consumer `src/farmbench/validity/gates.ts#evaluateDisclosure` (lines 670–710), reached from `#evaluateValidityGates` V12 wiring (lines 590–601); producer `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (lines 137–155) omits both.
-- **Live caller chain:** `scripts/release.ts`/`scripts/validity-gates.ts` → `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` → `gates.ts#evaluateValidityGates:478` → `gates.ts#evaluateDisclosure:595` → `verifyProfileParity` = `undefined`. Repo-wide grep finds no other definition and no caller setting `requireProfileParity`.
-- **Observed result (static):** `evaluateDisclosure` line 691 sets `profilePass = !requireProfileParity` = `true`; line 692 sets `profileDetail = 'not supplied'`; lines 693–705 consult the verifier only when `disclosure.profile` is present, which the release path does not supply. V12 passes as `profileParity=not supplied`.
-- **Why it matters:** this is the exact guarantee the lens asks for — an independent recomputation that fails closed on a canonical mismatch between profiles. Today a baseline-vs-renamed divergence would not block publication. It contradicts `lat.md/validity.md#Independent verifiers` (line 69) and `lat.md/design-decisions.md` (line 63).
-- **Fix:** add `verifyProfileParity` to the `verifiers` object returned by `createProductionVerifiers`, comparing independently sourced hashes (`baselineHash === perturbedHash`, both non-empty) from `ProductionVerifierInput.profileHashes`; return null/false when absent. Set `requireProfileParity: true` on the release path when a profile pair is used; forward it through `publish-gate.ts#evaluatePublicationGate` and check it in `production-verifiers.ts#productionVerifiersSatisfied`.
+**Severity: High.** Independent verification of baseline-vs-renamed canonical
+state cannot run in production; a naive verifier would even pass a mismatch.
 
-## F2 — MEDIUM: `renamed` renames only the `Available tools:` line
+**Evidence**
 
-- **Where:** `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` (lines 230–236) regex-replaces only `^Available tools: (.*)\.$`; `src/farmbench/providers/prompt.ts#renderCoreToolSignatures` (line 982) emits canonical `${name}(...)`; `src/farmbench/providers/prompt.ts#providerToolsForSession` (line 1083) renames native schemas via `perturbedToolName`.
-- **Live caller chain:** `session.ts#runProviderDay` → `prompt.ts#buildDayPrompt` (`render()` at line 673) → `applyPromptPerturbation`; native path `providerToolsForSession:1070` → adapter tool list.
-- **Observed result (static):** under `renamed` a text-only model sees `plant_field_v2` in `Available tools:` but `plant_field(...)` in `Core tool args:`; native tool schemas carry `plant_field_v2`. Enabling-tool hints and template prose stay canonical.
-- **Why it matters:** the profile does not consistently test name-independence; a model can simply use canonical names from the cheat-sheet. It does **not** cause state divergence (both forms translate to the same canonical tool), so this is a test-fidelity gap, not a mutation defect.
-- **Fix:** apply `perturbedToolName` to every tool-name occurrence in the assembled text prompt, or document `renamed` explicitly as an `Available tools:`-line-only profile in `lat.md/runner-internals.md#Replay timelines and perturbation`.
+- `src/farmbench/validity/gates.ts#ValidityVerifiers` (lines 145–160) declares
+  `verifyProfileParity(baselineHash, perturbedHash): boolean`.
+- `src/farmbench/validity/gates.ts#evaluateDisclosure` (lines 771–809) calls it
+  and defaults `requireProfileParity = true`, so V12 fails closed when it is
+  missing.
+- `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`
+  (lines 166–187) constructs the production `ValidityVerifiers` object without
+  `verifyProfileParity`.
+- No implementation of `verifyProfileParity` exists anywhere else in `src/`;
+  no caller constructs `ValidityEvidence.disclosure.profile`.
+- `src/farmbench/validity/gates.ts#memoizeVerifiers` (lines 545–562) wraps
+  every function-valued hook in `() => value()`, discarding arguments.
+- Probe: `probes/probe-04-profile-parity-gate.seed1.out` records
+  `"received": [null, null]` for a verifier supplied with
+  `baselineHash: "h-base"` and `perturbedHash: "h-other"`; the mismatch case
+  returned `"pass": true` because the equality checker saw
+  `undefined === undefined`.
 
-## F3 — MEDIUM: documented "field labels" rewrite is absent
+**Impact:** V12's "Seed disclosure and prompt parity" gate cannot validate the
+perturbation round trip on the release path. The same wrapper also drops
+`verifyArchive(runId)` (called at `gates.ts` line 1012) and returns `null`,
+which is a broader verifier bug outside this prompt's lens but directly in the
+same gate family.
 
-- **Where:** `lat.md/providers.md#Fidelity and perturbation` (lines 59–61) claims the profile "rewrites names and field labels while translating calls back"; the prompt §1 repeats it. In `src/farmbench/runner/perturbation.ts`, `#perturbedToolList` (135–140) and `#perturbedToolName` (108–116) suffix only tool names, `#applyPromptPerturbation` (222–257) edits one prompt line plus hint lines, and `#translatePerturbedCall` (180–201) restores only tool name + units + key order. No argument field name is ever rewritten.
-- **Live caller chain:** `prompt.ts:673` → `applyPromptPerturbation`; `session.ts:1118` → `translatePerturbedCall` → `invokeBatch(session.ts:1191)`.
-- **Observed result (static):** for every shipped profile, `translatePerturbedCall` copies argument keys verbatim; there is no field-name inverse to exercise. The "label" half of the renamed-tool/label lens is therefore unverified.
-- **Why it matters:** a future field-name mistranslation could not be detected by any current profile, because none produce renamed labels.
-- **Fix:** either add a deterministic reversible field-label map used at prompt/schema projection and inverted in `translatePerturbedCall` (e.g. `canonicalFieldName`), or correct `lat.md/providers.md` to say only tool names, units and display order are perturbed.
+**Fix**
 
-## F4 — MEDIUM: the only committed parity test is vacuous for mutations
+1. In `src/farmbench/validity/gates.ts#memoizeVerifiers`, only memoize
+   zero-argument hooks. Pass argument-taking hooks through, or memoize by
+   argument key:
 
-- **Where:** `tests/unit/providers/provider-observability.test.ts#renamed tool aliases translate back without changing state parity` (lines 43–73). The fixed response at lines 49–50 is `get_observation_v2` for both sessions; baseline is created without `perturbation` (default `baseline`, lines 52–56), renamed with `'renamed'` (lines 57–65).
-- **Live caller chain:** test → `src/farmbench/providers/session.ts#runProviderDay` → `translatePerturbedCall` (`session.ts:1118`) → `invokeBatch` (`session.ts:1191`) → `src/farmbench/runner/dispatcher.ts#invokeToolCore:1084` → `findTool:1146` → `UNKNOWN_TOOL` branch (1149–1176).
-- **Observed result (static):** baseline's `canonicalToolName('get_observation_v2','baseline')` leaves the name unchanged (no suffix configured), so `findTool` misses and the call is rejected; renamed strips to canonical `get_observation`, a read-only call. Both leave state unchanged, so the `stateHash` equality at lines 70–72 passes without any mutation. The test asserts no outcome-code equality and no mutating tool.
-- **Why it matters:** the benchmark's only committed round-trip parity assertion cannot detect the failure mode this lens targets — a translated mutation that lands differently across profiles.
-- **Fix:** send the correctly-perturbed call to each profile (baseline `get_observation`, renamed `get_observation_v2`), add at least one mutating tool with identical canonical args (e.g. `end_phase` or a cash/work-order tool), and assert equal outcome codes plus equal `stateHash`.
+   ```ts
+   // verifyArchive: memoize per runId
+   // verifyProfileParity: memoize per `${baselineHash}\0${perturbedHash}`
+   ```
 
-## F5 — LOW: `unitsHint` never enabled; hectare-conversion path dormant
+2. In `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`,
+   add a `verifyProfileParity` implementation that compares recomputed
+   canonical hashes (re-read persisted run states and recompute `stateHash`, or
+   re-run the fixed-seed probe) and returns `true` only when both are present
+   and equal.
+3. In the season/validity evidence assembler, populate
+   `ValidityEvidence.disclosure.profile` with the two independently recomputed
+   hashes rather than operator-supplied literals.
+4. Add unit tests for: supplied verifier receives both hashes; mismatch fails;
+   missing verifier fails; `verifyArchive` receives the run id.
 
-- **Where:** `src/farmbench/providers/session.ts:1118` and `src/farmbench/runner/play.ts:225` call `translatePerturbedCall(call, perturbation)` with `unitsHint` defaulting to `false` (`perturbation.ts:183`); `#translateMetricAreas` (150–174) converts only explicit `area_hectares`/`areaHectares`, while the `AREA_KEYS` loop is gated on `unitsHint`; `src/farmbench/providers/prompt.ts:627` shows hectares via `displayAreaFields` and tells the model to submit acres.
-- **Live caller chain:** `runProviderDay` → `translatePerturbedCall:1118` → `invokeBatch:1191` → tool handler settlement.
-- **Observed result (static):** if a model emits a hectare number under an existing `acres` key, no conversion occurs and settlement prices a ~2.47× area.
-- **Fix:** pass `unitsHint = (perturbation === 'units')` at both call sites, or require an explicit `area_hectares` key and reject out-of-band `acres` values.
-
-## F6 — LOW: `rewordMap` published with no live caller
-
-- **Where:** `src/farmbench/runner/perturbation.ts#rewordPromptText` (212–219), reachable only via `#applyPromptPerturbation(..., rewordMap)` (253–255); `src/farmbench/providers/prompt.ts#BuildDayPromptOptions.rewordMap` (line 125) forwarded at line 676. Repo-wide grep finds no caller that supplies it.
-- **Live caller chain (to the dead branch):** `runProviderDay` → `buildDayPrompt:673` → `applyPromptPerturbation:676` → `rewordPromptText:254` — unreachable because `options.rewordMap` is always undefined.
-- **Observed result (static):** `reworded` only adds the "wording may differ" hint (lines 238–242); the instruction is never paraphrased.
-- **Fix:** supply a deterministic `rewordMap` from run config, or remove the option/branch and document `reworded` as hint-only.
-
-## F7 — LOW: `reordered` is presentation-only
-
-- **Where:** `src/farmbench/runner/perturbation.ts#translatePerturbedCall` calls `#reverseKeys` (192–194); `#reorderSchemaProperties` (305–315) reverses displayed properties; `prompt.ts#renderCoreToolSignatures` uses `perturbedParameterOrder` (977–981).
-- **Live caller chain:** `session.ts:1118` → `invokeBatch:1191`; `prompt.ts:1085` → adapter schemas.
-- **Observed result (static):** JS object key order does not affect handler reads, so no state semantics are exercised; the profile tests display order only.
-- **Fix:** keep as a display-only profile and label it as such in `lat.md/runner-internals.md#Session snapshots and perturbation`; no state change needed.
-
-## F8 — LOW: no committed `--seed 1` hash artifact; default CLI probe cannot exercise translation
-
-- **Where:** grep of `scripts/` finds no baseline-vs-renamed perturbation probe; `lat.md/validity-evidence.md` has no perturbation lens/golden. The prompt's literal probe uses default driver `noop_loop` (`src/farmbench/cli/commands/run.ts:197–202`), which issues only canonical `end_phase`/`end_day` with empty args (`src/farmbench/runner/dispatcher-scripted.ts:88–98`), so `translatePerturbedCall` is never called.
-- **Live caller chain:** `cli.ts run --perturbation renamed` → `run.ts:264–271,318–328` → `runDispatcherNoopYears:40–110` → `invokeTool` on clock tools only.
-- **Observed result (static):** equal terminal hashes would be trivially explained by non-enumerable provenance (`run-provenance.ts:130–153`), not by a verified call round trip.
-- **Fix:** add a deterministic scripted probe at seed 1 that runs one identical call script — including a mutation — under both profiles, records `snapshot(run).stateHash` and canonical call hashes to a committed JSON artifact, and wires it to `disclosure.profile` for F1's verifier.
+**Live-caller chain for the relevant symbols:**
+`evaluateValidityGates` (gates.ts:568) → `evaluateDisclosure` (gates.ts:771)
+→ `verifyProfileParity`; and `createProductionVerifiers` → release/season
+publication paths.
 
 ---
 
-## Suspected seam verdict
+## H2 — The public `run` CLI cannot exercise the perturbation round trip for deterministic drivers
 
-The suspected seam — a translated call targeting the wrong tool or field and silently changing the compared run — is **not present** in current source: names are restored exactly, argument keys are copied verbatim, the dispatcher resolves the canonical name via `findTool`, and no canonical tool ends in `_v2`. The real failures are the missing independent verifier (F1), the partial/unimplemented perturbation surfaces (F2, F3), a vacuous parity test (F4), and the absence of any committed cross-profile evidence (F8).
+**Severity: High.** The prompt's requested `run --seed 1 --perturbation ...`
+comparison is vacuous without a live model.
 
-## Resolved since prior audit
+**Evidence**
 
-Prior report in this folder (historical lead only) listed F1–F5. Re-checked against current source:
+- `src/farmbench/cli/commands/run.ts#runRunCommand` (lines 276–340):
+  - `scripted_farm_year` passes `{ observability, transformState }` to
+    `runScriptedFarmYears`; it never passes `perturbation` (lines 318–329).
+  - `src/farmbench/runner/scripted.ts#ScriptedRunOptions` (lines 147–160) has
+    no `perturbation` field.
+  - `noop_loop` passes `perturbation` to
+    `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears`, but
+    that runner only stamps provenance and loops on `end_phase`/`end_day`
+    (lines 60–110), with no prompt build and no `translatePerturbedCall`.
+  - Only `--driver ai` forwards `--perturbation` to `runSeasonCli`
+    (`run.ts` lines 250–260), which requires a provider/model.
+- `lat.md/providers.md#Fidelity and perturbation` presents the profile as a
+  provider-boundary interface; the deterministic CLI path is not that
+  boundary.
 
-- **None of the prior findings are resolved.** All remain open.
-- F1 (prior: verifier unimplemented) — **still open**; `createProductionVerifiers` still omits `verifyProfileParity`; `evaluateDisclosure` still defaults `profilePass = !requireProfileParity`.
-- F2 (prior: list-only rename) — **still open**; cheat-sheet at `prompt.ts:982` still canonical.
-- F3 (prior: units hint dormant) — **still open**; call site moved from line 1111 to line 1118 but behavior unchanged; `translateMetricAreas` is a module-local function (not exported), so the historical "`translateMetricAreas` exported symbol" wording is corrected here.
-- F4 (prior: `reordered` inert) — **still open**.
-- F5 (prior: no committed hash diff) — **still open**; `scripts/` still has no profile probe.
-- Line numbers shifted slightly (`session.ts` 1111 → 1118). All findings above were re-derived from current source rather than carried over.
+**Impact:** a user or benchmark runner who follows the CLI instruction cannot
+observe any translated call or state difference attributable to perturbation.
 
-**New findings not in the prior audit:** F3 (documented field-label rewrite absent), F4 (committed parity test is vacuous for mutations), and the observation that the prompt's default-driver CLI probe cannot exercise translation (folded into F8).
+**Fix**
+
+1. Add `readonly perturbation?: PerturbationProfileId` to
+   `ScriptedRunOptions` and pass it through `runScriptedFarmYears` to the
+   scripted session / dispatch path.
+2. Add a deterministic scripted provider driver (or a `run` subcommand) that
+   emits the perturbed tool names and runs the pair at a fixed seed, printing
+   `stateHash`, `navCents`, and read-tool hashes for both profiles.
+3. In `run.ts`, forward `resolvedPerturbation` to the scripted branch and
+   reject/annotate deterministic paths that receive a perturbation they cannot
+   apply.
+
+**Live-caller chain:** `runRunCommand` → `runScriptedFarmYears` /
+`runDispatcherNoopYears`; both are direct CLI entry points.
+
+---
+
+## H3 — Renamed prompt names are inconsistent, and the truncation marker is corrupted
+
+**Severity: High (interface correctness / model confusion).**
+
+**Evidence**
+
+- `src/farmbench/providers/prompt.ts#buildDayPrompt` builds
+  `Available tools: <names> (+<N> more in native schemas).` (lines ~657–666).
+- `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` (lines
+  231–238) matches the whole line, splits on `, ` and passes every chunk to
+  `perturbedToolList`, including the final `last_tool (+320 more in native schemas)`
+  chunk.
+- `src/farmbench/providers/prompt.ts#renderCoreToolSignatures` (lines
+  1002–1043) renders canonical names from `CORE_TOOL_ARGUMENTS` and never
+  applies the profile.
+- `PROMPT_TEMPLATE_LINES` and observation alert `enablingTool` values are
+  canonical under `renamed`.
+- Probes:
+  - `probes/probe-03-prompt-surface.seed1.out`:
+    `availableLineTail: "… store_grain (+320 more in native schemas)_v2."`,
+    `corruptedMoreMarker: true`, `plant_field_canonical_in_core: true`,
+    `plant_field_renamed_in_core: false`.
+  - `probes/probe-01-roundtrip-provider-day.seed1.out`: `enablingTools` are
+    canonical (`repair_machine`, `manage_livestock`, …) under both profiles.
+
+**Impact:** an agent sees canonical and renamed names together, is given a
+malformed tail for the tool list, and can ignore the alias surface entirely.
+Because `canonicalToolName` is permissive, canonical calls still succeed,
+hiding the issue from naive state-parity tests.
+
+**Fix**
+
+1. Build the available-tool list as structured names and append the
+   `(+N more …)` marker after the alias mapping, or have
+   `applyPromptPerturbation` split the marker off before calling
+   `perturbedToolList`.
+2. Add `visibleToolName(name, perturbation)` and apply it inside
+   `renderCoreToolSignatures`, template tool references and prompt-side alert
+   projection (`enablingTool`). Keep state and observation builders canonical.
+3. Add a probe/test asserting: (a) every tool name in the final prompt is
+   either a visible alias or a clearly-marked non-tool phrase; (b) the
+   `(+N more …)` marker is intact.
+
+**Live-caller chain:** `runProviderDay` → `buildDayPrompt` →
+`applyPromptPerturbation`/`renderCoreToolSignatures`; `playBriefing` →
+`buildDayPrompt`.
+
+---
+
+## M1 — Successful provider rounds drop alias→canonical translation evidence
+
+**Severity: Medium.** The state is correct, but the audit record of the
+translation is lost on normal runs.
+
+**Evidence**
+
+- `src/farmbench/providers/session.ts#runProviderDay` computes
+  `toolCallTranslations` at lines 1129–1136.
+- It is spread into the transcript entry only in the batch-error branch
+  (lines 1254–1272). The success entry (lines 1300–1330) has
+  `toolCalls: toolNames` but no `toolCallTranslations`.
+- `probes/probe-01-roundtrip-provider-day.seed1.out`: the renamed adapter
+  emitted `order_input_v2`, … and the transcript recorded canonical
+  `order_input`, … with `toolCallTranslations: []`.
+
+**Impact:** a transcript consumer cannot tell that a `_v2` call was translated
+on the successful path, contradicting the comment at session.ts lines 1130–1132
+("so the translation is visible to the transcript instead of being dropped").
+
+**Fix:** add the same conditional spread used in the error branch to the
+success transcript entry.
+
+**Live-caller chain:** `executeAttempt` → `runProviderDay` → transcript
+persistence; pinned by probe 1.
+
+---
+
+## L1 — Renamed profile also accepts un-suffixed canonical names
+
+**Severity: Low (design strictness, not state corruption).**
+
+**Evidence:** `src/farmbench/runner/perturbation.ts#canonicalToolName`
+(lines 119–134) returns the name unchanged when the suffix is absent; probe 1
+shows canonical calls also dispatch successfully under `renamed`.
+
+**Impact:** the renamed profile cannot detect an agent that ignores the renamed
+tool list; however, it does not change canonical state.
+
+**Fix (if strictness is intended):** under the `renamed` profile, reject
+un-suffixed agent-supplied call names (while still accepting internal
+dispatcher calls), returning `UNKNOWN_TOOL` or a dedicated
+`ALIAS_REQUIRED` code. Alternatively document the permissive behavior as
+intentional.
+
+---
+
+## L2 — `units` hectare translation is keyed to undeclared argument names
+
+**Severity: Low (not a renamed-round-trip defect).**
+
+**Evidence:** `src/farmbench/runner/perturbation.ts#translateMetricAreas`
+(lines 152–175) only maps `area_hectares` / `areaHectares`; no live tool schema
+declares those keys, and the `units` prompt hint says to submit `acres`.
+`displayAreaFields` does convert displayed area fields.
+
+**Fix:** align the input convention with the declared schema (e.g. accept
+`acres` when `areaUnit === 'hectares'` is paired with an explicit unit hint, or
+publish and document declared hectare fields).
+
+---
+
+## Related observations (not scored as independent findings)
+
+- `scripts/unused-exports-baseline.json` lists
+  `src/farmbench/runner/perturbation.ts:displayArea` and
+  `perturbedParameterOrder` as unused, but both have live callers
+  (`displayAreaFields`, `renderCoreToolSignatures`). The baseline is stale.
+- `src/farmbench/validity/gates.ts#memoizeVerifiers` also breaks
+  `verifyArchive`'s `runId` argument (see H1); this affects V3 as well as V12.
+
+---
+
+## Summary table
+
+| ID | Severity | Area | Summary |
+|---|---|---|---|
+| H1 | High | Verifier | No production `verifyProfileParity`; memoizer drops verifier args |
+| H2 | High | CLI reachability | Deterministic `run` drivers cannot exercise perturbation |
+| H3 | High | Prompt surface | Mixed canonical/renamed names; corrupt `(+N more …)` marker |
+| M1 | Medium | Evidence | Success transcript omits `toolCallTranslations` |
+| L1 | Low | Profile strictness | Canonical names accepted under `renamed` |
+| L2 | Low | Units profile | Undeclared hectare argument keys |

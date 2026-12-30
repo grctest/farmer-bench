@@ -1,91 +1,83 @@
-# Stage 7 - Tools: are the co-op actions exposed to the dispatcher?
+# Stage 7 — Tool exposure and price authority
 
-**Question:** do the `src/farmbench/tools/registry/finance.ts` finance tools expose the co-op actions
-to the dispatcher?
+*Do the finance/community registries expose the co-op actions to the dispatcher,
+and are caller-supplied prices rejected in favour of the engine quote?*
 
-**Stage verdict: PASS WITH FINDINGS.** All nine co-op tools are registered once and are admitted in
-M/A/E (two reads also at Night). No co-op tool is a placeholder or has an `available`/`prerequisite`
-gate. The gaps are schema/description mismatches and one missing dry-run path, not reachability.
+## Source-verified
 
-## Tool inventory (source-verified)
+| Tool | Registry file / symbol | Line |
+|---|---|---|
+| `get_coop_status` | `src/farmbench/tools/registry/observe.ts` | 1641 |
+| `get_coop_equity` | `src/farmbench/tools/registry/finance.ts#financeToolEntries` | 2190 |
+| `join_coop` | `src/farmbench/tools/registry/finance.ts` | 2241 |
+| `coop_capital_call` | `src/farmbench/tools/registry/finance.ts` | 2354 |
+| `schedule_coop_capital_call` | `src/farmbench/tools/registry/finance.ts` | 2518 |
+| `record_coop_failure` | `src/farmbench/tools/registry/finance.ts` | 2628 |
+| `leave_coop` | `src/farmbench/tools/registry/finance.ts` | 2686 |
+| `pay_coop_call` | `src/farmbench/tools/registry/finance.ts` | 2757 |
+| `deliver_to_coop` | `src/farmbench/tools/registry/community.ts#communityToolEntries` | 516 |
 
-| Tool | Domain | Phase | Registered at | Backing action |
-|---|---|---|---|---|
-| `get_coop_status` | observe | `*` | `tools/registry/observe.ts:1539` | equity/haircut/shares/patronage read |
-| `get_coop_equity` | finance | `*` | `tools/registry/finance.ts:2083` | equity/haircut/departure read |
-| `join_coop` | finance | M/A/E | `finance.ts:2128` | buys shares, posts `coop_equity`/`cash` |
-| `coop_capital_call` | finance | M/A/E | `finance.ts:2220` | pays an outstanding call |
-| `schedule_coop_capital_call` | finance | M/A/E | `finance.ts:2384` | schedules the engine-derived call |
-| `record_coop_failure` | finance | M/A/E | `finance.ts:2494` | files the failure marker |
-| `leave_coop` | finance | M/A/E | `finance.ts:2531` | forfeits equity, starts cooldown |
-| `pay_coop_call` | finance | M/A/E | `finance.ts:2602` | pays a defaulted call's write-down |
-| `deliver_to_coop` | community | M/A/E | `tools/registry/community.ts:511` | grain sale + patronage split |
+Both entry sets are spread into the dispatcher's registry in
+`src/farmbench/tools/registry.ts` (finance at line 169, community at line 203).
 
-Assembly: `src/farmbench/tools/registry.ts:168` spreads `financeToolEntries`,
-`:202` spreads `communityToolEntries`; `TOOL_BY_NAME` throws on a duplicate name, so the single
-registration is structural.
+Price authority:
 
-## Probe evidence (runtime-probed, `--seed 1`)
+- `deliver_to_coop` ignores caller `price` / `priceCentsPerBu` and prices from
+  `spotQuoteForLot(state, lot.id, COOP_DELIVERY_BUYER_ID)` plus the published
+  channel premium (`community.ts` ~line 703–727).
+- `REJECTED_PRICE_ARG_KEYS` in
+  `src/farmbench/tools/input-schema-fallbacks.ts` (line 941) carries the shared
+  rejected-price list; tools that honour an arg must echo it or the dispatcher
+  returns `VALIDATION_ERROR` (see the `get_coop_equity` probe).
 
-`availableToolsForState(state, phase)` on a fresh run:
+## Runtime-probed (`--seed 1`)
 
-```
-morning/afternoon/evening: get_coop_equity, join_coop, coop_capital_call,
-  schedule_coop_capital_call, record_coop_failure, leave_coop, pay_coop_call,
-  get_coop_status, deliver_to_coop
-night: get_coop_equity, get_coop_status
-```
+`run/probe-coop-season.output.txt`:
 
-## Findings
+- The dispatcher's `availableTools` contained all nine co-op tools
+  (`get_coop_status`, `get_coop_equity`, `join_coop`, `coop_capital_call`,
+  `schedule_coop_capital_call`, `record_coop_failure`, `leave_coop`,
+  `pay_coop_call`, `deliver_to_coop`).
+- `get_coop_equity` with `{equityCents: 999999, haircutPct: 0.99}` returned
+  `VALIDATION_ERROR` (`unsupportedArgs: ["equityCents"]`) instead of echoing a
+  caller value; with `{}` it returned the engine value `valueCents: 85000`.
+- `deliver_to_coop` with `{priceCentsPerBu: 999, price: 999}` returned `OK`
+  with `priceCentsPerBu: 45` (engine quote), `ignoredArgs: ["price",
+  "priceCentsPerBu"]`, and `revenueCents: 225000`.
+- `schedule_coop_capital_call` with `{callPct: 0.5, dueDay: 2}` returned
+  `ignoredArgs: ["callPct", "dueDay"]` and the derived `callPct: 0.1`,
+  `dueDay: 15`.
+- `pay_coop_call`, `record_coop_failure` and `leave_coop` were all reachable;
+  `record_coop_failure` returned `OK` and `leave_coop` returned `OK` in the
+  gating probe. `pay_coop_call` was confirmed registered and its no-debt path
+  returns `NO_DEFAULT` by source inspection.
 
-### T1 [Medium] The co-op channel readout names `sell_spot`, but only `deliver_to_coop` pays the co-op premium and patronage
-`get_market_channels` (`tools/registry/quotes.ts:280-364`) lists `coop_contract` with
-`enablingTool: 'sell_spot'` (`:355-356`, the ternary only distinguishes `direct`). `sell_spot`
-settles the ordinary spot quote for its destination (`markets-tool-sell-spot.ts:458-463`) and never
-applies the channel premium or patronage, while `deliver_to_coop` does both. The ranked haul board
-also shows the co-op's 2% premium (`logistics.ts:498-506`), so an agent that follows the readout
-sees a premium that settlement will not pay.
-**Fix:** set the enabling tool per channel type (`coop` -> `deliver_to_coop`), and either include
-the co-op premium in `sell_spot` settlement when the destination is the co-op or exclude the co-op
-from the spot ranking so the two paths cannot be confused.
+## What works
 
-### T2 [Low] `deliver_to_coop` has no dry-run preview
-`DRY_RUN_DOMAINS` (`tools/input-schema-fallbacks.ts:328-340`) contains `finance` but not
-`community`, so the finance co-op tools can be previewed while the only grain-delivery tool cannot.
-The settlement (price, premium eligibility, patronage split, booking consumption) is only visible
-in the result after the sale.
-**Fix:** add `community` to `DRY_RUN_DOMAINS` (the `withDryRun` wrapper already clones state) or
-register a read-only `quote_coop_delivery` that returns `spotQuoteForLot(..., coop_contract)`, the
-premium eligibility and the projected split without mutating.
+- All nine co-op actions are registered and reachable through the dispatcher.
+- Caller-supplied prices, call percentages and due dates are rejected/ignored;
+  the engine-derived quote/terms are used.
+- `get_market_channels` and `get_market_offers` list `coop_contract` and the
+  published 2% channel premium.
 
-### T3 [Low] `record_coop_failure` silently ignores its advertised `yearIndex`
-The generated schema advertises `yearIndex`/`year_index` for this tool
-(`tools/input-schema-fallbacks.json`, `record_coop_failure`), but the handler takes no arguments
-(`finance.ts:2500`) and echoes nothing. Probed: `record_coop_failure {yearIndex: 7}` returned
-`OK {key:"coop_failure:0", yearIndex:0}` - the caller value vanished. That violates the ignored-arg
-policy (`lat.md/tool-domains.md#Ignored argument policy`) because `handlerArgSurfaceFor` derives the
-"honoured" surface from the same table, so the dispatcher does not catch it.
-**Fix:** read the argument (and validate it equals the current year) or drop it from the schema;
-never leave a declared key unread and un-echoed.
+## What is broken or missing for an agent
 
-### T4 [Low] Doc says `communityToolEntries` registers the co-op surface
-`lat.md/community-welfare.md#Cooperatives` says "The cooperative tool surface is registered by
-`communityToolEntries`". In fact seven of nine tools are in `finance.ts`, one in `observe.ts`, and
-only `deliver_to_coop` is in `community.ts`.
-**Fix:** correct the doc and split/own the registrations deliberately.
+1. **`get_market_channels` labels the `coop_contract` channel
+   `enablingTool: "sell_spot"`.** Only `deliver_to_coop` records patronage-
+   eligible `deliveredBushels`; the generic spot path does not. An agent that
+   follows the channel's advertised enabling tool can sell to the co-op channel
+   and miss the patronage pool entirely.
+   *Fix:* in `src/farmbench/tools/registry/quotes.ts` (the `get_market_channels`
+   row builder, `enablingTool: isDirectChannel ? 'sell_direct' : 'sell_spot'`,
+   ~line 394), use `deliver_to_coop` when `channel.channel_type === 'coop'`; or
+   exclude `coop_contract` from the spot-destination ranking.
 
-### T5 [Low] Two overlapping co-op read tools
-`get_coop_status` and `get_coop_equity` both return equity, haircut value, haircut %, shares and
-cooldown (the first adds cash patronage and call fields). Neither exposes the outstanding call or
-patronage due.
-**Fix:** keep one membership read with the full field set (see [01-orientation.md](01-orientation.md)).
+2. **Co-op tool gating inconsistency** (covered in Stage 6 / F1): the tools are
+   reachable but do not all gate on `coopMembershipActive`.
 
-## Verified working
+## Fix summary
 
-- **runtime-probed** 9/9 tools are admitted by the dispatcher in their phases.
-- **source-verified** No co-op tool carries an `available` or `prerequisite` gate, and none is in
-  `PLACEHOLDER_TOOL_NAMES`.
-- **runtime-probed** `deliver_to_coop` refuses caller price/premium keys at the schema boundary
-  (`VALIDATION_ERROR: must NOT have additional properties`), and the handler also collects
-  `standing/premium/price/priceCentsPerBu` into `ignoredArgs` (`community.ts:561-566`) if they ever
-  reach it.
+| Severity | Location | Fix |
+|---|---|---|
+| P2 | `src/farmbench/tools/registry/quotes.ts` (`get_market_channels` row builder) | Report `deliver_to_coop` for the `coop` channel |
+| P1 (shared) | `src/farmbench/tools/registry/{finance,community}.ts` | Gate co-op mutation tools on `coopMembershipActive` |

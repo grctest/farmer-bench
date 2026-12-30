@@ -1,35 +1,72 @@
 # Gate 1 — Triggerable and reachable
 
-**Verdict: Partial.** Every omission has a public trigger, but the harvest consequence is only reachable on a 730-day run, and no runtime evidence proves the stand matures inside its year-1 window.
+**Verdict: Partially functional** (source-verified).
 
-## Trace tuple
+The public winter-wheat workflow is reachable: `plant_field` books an autumn
+stand inside the Aug 25–Oct 5 window (optimal Sep 1–20), Night agronomy advances
+GDD and chilling, `spray_field` books a fungicide, `harvest_field` and the
+contractor combine gate maturity and the catalog window, `terminate_crop`
+clears a failed stand, `manage_storage`/`store_grain` handle the damp bin, and
+the sale tools consume the resulting lots. The 730-day horizon guard is explicit
+and a 365-day attempt is refused safely. The reachability defects are the
+year-offset window pinning (a second winter-wheat season planted in year 1
+cannot reach a year-2 harvest, F1) and the absence of a winter-wheat
+spray-window alert (F4). The Feekes premium/grade protection is also
+unreachable (F2).
 
-| Item | Evidence |
+## Required trace tuple
+
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | `plant_field` (`field_work`, phase `M/A/E`, field-work.ts order 11; accepts `field_id`, `crop_id`, zone scope, `frostOverride`, `replant`, `seedLotId`, seed rate/population). `spray_field` (15), `fertilise_field` (16), `terminate_crop` (15.2), `harvest_field` (17, phase `*`), `manage_storage` (25), `store_grain` (26), `sell_spot` (22), `sell_direct` (market-channels 466), `sell_product` (52), `sell_bulk_lot` (19.2), `end_phase`/`end_day`/`advance_one_day` (clock 78–79). |
-| Registration and availability predicate | `TOOL_REGISTRY` sorts every group; `availableToolsForState` filters by phase and `available(state)` predicates. `plant_field`, `harvest_field`, `terminate_crop`, `manage_storage`, `sell_spot`, `sell_direct` and `sell_bulk_lot` are not herd-gated; `sell_product` is herd-gated except when processed inventory or value-added lines exist (`registry.ts` `LIVESTOCK_ONLY_TOOLS`). Zone scope is advertised on the five whole-field verbs. |
-| Handler | `createPlantingWorkOrder` → `createZonedPlantingWorkOrder` (default, zones present) or the whole-field branch (`registry-work-order-planting.ts`); `createHarvestWorkOrder` → `createZonedHarvestWorkOrder` (default) or the whole-field branch (`registry-work-order-harvest.ts`); `createTerminateWorkOrder` (`registry-work-orders.ts:2602`). |
-| Engine mutation | `plantZone`/`applyPlantCompletion` → `createCropStand`; `advanceAllZones`/`advanceFieldCrop` each tick; `harvestZone`/`applyHarvestCompletion`; `advanceStoredCropQuality` and `market-system` Night storage passes. |
-| Scheduler/Night caller | `createSchedulerSystem` → `runScheduler` completion → `applyZoneDECommit` for zoned D/E orders (`scheduler/index.ts:2657-2669`) or `applyCropWorkOrderCompletion` (`scheduler/index.ts:2689`); Night storage in `createMarketSystem` (`market-system.ts:549-755`). |
-| Persisted state | `FieldState.zones[].cropStand` / `FieldState.cropStand` with `vernalizationHours`, `gddAccrued`, `stage`, `qualityHistory`, `predictedFloweringDay`; zone/field `fieldHistory`; inventory lots with `grade`, `moisturePct`, `sproutDamagePct`, `donRiskPct`, `storageQuality`, `wetHoldingHours`. |
-| Observation/alert | `get_field_status` publishes vernalization progress/satisfied/shortfall (`observability.ts:1056-1073`), `HARVEST_OUTSIDE_HORIZON` with `requiredAbsoluteDay` and `enablingTool: 'season --days 730'` (`observability.ts:1075-1090`), and wheat `sproutRiskPct` (`observability.ts:1094-1111`). Whole-field standing shatter alert (`observe-alerts.ts:1380-1397`); `crop:infection` (`1398-1406`). No winter-wheat spray-window alert. |
-| Recovery action | `spray_field`, `manage_storage` (`dry_batch`, `aerate`, `prep_bin`, `bait`, `move`), `terminate_crop` (failed stand only), replant via `plant_field replant:true`, harvest. |
-| Buyer/disposal gate | `settledLotPriceCents` (grade/moisture/DON/sprout/contract), `assertLotSaleable` (severe moisture), `storagePestBuyerGate` on haul, `refusedSaleDisposal`, food-bank donation gate. |
-| Ledger/NAV settlement | Seed expense once (`seedSettled`), work-order fuel/wear, harvest lot + straw lot, `harvestSummaries`, `computeNav` inventory + growing crop. |
-| Exact source symbols | `createPlantingWorkOrder`, `createZonedPlantingWorkOrder`, `createHarvestWorkOrder`, `createZonedHarvestWorkOrder`, `createCropStand`, `advanceZoneTick`, `advanceFieldCrop`, `stageForStandGdd`, `harvestZone`, `applyHarvestCompletion`, `applyZoneDECommit`. |
-| Evidence class | source-verified; catalog magnitudes committed-artifact. |
+| Public tool/action and schema | `plant_field` (order 11, phase `*`), `spray_field` (order 15, phase M/A/E), `harvest_field` (order 17, phase `*`), `terminate_crop` (phase M/A/E), `manage_storage` (order 25, phase M/A/E), `store_grain` (order 26, phase M/A/E), `get_field_status` (order 1.5, phase `*`), `sell_spot`/`sell_direct`/`sell_product`/`donate`, `end_day`. |
+| Registration / availability predicate | `TOOL_REGISTRY` / `exportToolSchemas` (`tools/registry.ts`) assemble `fieldWorkToolEntries` and `storageToolEntries`; availability is the phase predicate plus field-stage predicates (e.g. planting refuses an untrafficable field / residual herbicide plant-back / perennial block). `plant_field` accepts `zoneId`/`zones[]`. |
+| Handler | `createPlantingWorkOrder` (`registry-work-order-planting.ts`), `createSprayWorkOrder` (`registry-work-orders.ts`), `createHarvestWorkOrder` (`registry-work-order-harvest.ts`), `createTerminateWorkOrder`; `plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`, `plantingFrostStandFails` (`work-order-planning.ts`). |
+| Engine mutation | `applyCropWorkOrderCompletion` → `applyPlantCompletion` / `applySprayCompletion` / `applyHarvestCompletion` (`crop-completion*.ts`); `createCropStand` sets `cropStand.cropId='winter_wheat'`, `vernalizationIncluded:true`, `vernalizationHours:0`; Night agronomy advances GDD/chill through `advanceStandDayWithClimate` / `advanceCropStandTick`. |
+| Scheduler / Night caller | `createSchedulerSystem` (`engine/scheduler/index.ts`) in `CANONICAL_SYSTEM_ORDER`; `runTick` (`engine/tick.ts`). `advanceFieldCrop` calls `advanceCropStandTick` with the Night chilling delta. |
+| Persisted state | `field.cropStand` (`stage`, `gddAccrued`, `cumulativeQuality`, `vernalizationHours`, `qualityHistory`, `shatterPct`, `deathCause`, `infectionPressure`, `leafWetnessHours`), `field.fieldHistory`, `state.inventory` (grain `winter_wheat` + `straw-bedding` lots), `state.ledger.postings`, `state.finance.cashCents`. |
+| Observation / alert | `get_field_status` publishes `vernalizationFraction`, `vernalizationSatisfied`, `stageHold`, `sproutRiskPct`, `harvestWindowRunDays`, `yearOffset`, `requiresMultiYear`; no winter-wheat spray-window alert (F4) and no Night hold/winterkill/sprout alert (F5). |
+| Recovery action | `terminate_crop` + replant after failure; `harvest_field` inside the window; `manage_storage` aeration/dry; `spray_field` at the head window (premium path unreachable by F2). |
+| Buyer / disposal gate | `settledLotPriceCents` → `buildSettlementTicket` → `sell_spot` / `sell_direct` / `sell_product` / `deliver_to_coop` / `donate`; `cropQualityRefusal`, `GRADE_DISCOUNTS`, `LOT_OUTLET_OVERRIDE_KEYS`; straw `straw-bedding` is a separate inventory product. |
+| Ledger / NAV settlement | `postLedgerEntry` inside `crop-completion*.ts`; `computeNav` values a live annual stand via `growingCropValueCents` and inventory at value; harvest converts stand → lots; the horizon guard is `requiredHarvestHorizonDays('winter_wheat', 1) = 730`. |
+| Exact source symbols | `core/calendar.ts#CROP_YEAR_MONTHS`, `#runDayFromCalendarDate`; `catalog/crops.ts#cropCalendarWindow`; `tools/harvest-gates.ts#harvestWindowBlock`, `#harvestHorizonDaysForCrop`; `engine/run-config.ts#requiredHarvestHorizonDays`, `#HARVEST_HORIZON_REQUIREMENTS`; `engine/phenology.ts#stageForStandGdd`, `#stageHoldForStand`, `#advanceCropStandTick`, `#advanceStandDayWithClimate`, `#vernalizationProgress`, `#vernalizationSatisfied`; `chill-photoperiod.ts#nightChillHoursForSoilTemp`. |
+| Evidence class | source-verified (no dispatcher probe). |
 
-## Reachability analysis
+## Reachability check by path
 
-1. **Autumn plant is reachable in year 0.** The catalog window Aug 25–Oct 5 is run days 178–219 on the March-based crop calendar (`core/calendar.ts#runDayFromCalendarDate`). Planting outside it is not refused: `outsideCatalogWindowWarning` only annotates (`work-order-planning.ts:267-289`), and the calibrated late tiers still price the stand. The zoned path does not even emit that warning (finding F5).
-2. **The cross-year harvest is reachable only on a multi-year run.** `winter_wheat` harvest is Jul 5–20 with `year_offset: 1` (`catalog/data/crops/winter_wheat.json:45-58`): year-1 run days 127–142, which the harvest guard compares as one-based absolute days 492–507 on the March-based calendar (the prompt's 551–566 is the January-based equivalent). `HARVEST_HORIZON_REQUIREMENTS.winter_wheat` is `730` (`run-config.ts:96-98`), and the CLI and result schema admit horizons up to `3,650` days (`season/cli.ts:726-727`, `runner/results.ts:181,206`). The default season horizon is `365` (`season/manager.ts#SEASON_HORIZON_DAYS`), so the default run cannot reach it. The planting tool discloses `requiredHorizonDays: 730`, `horizonDays: 730`, `requiresMultiYear: true` (`registry-work-order-planting.ts:1727-1763`, `2254-2277`) but does not refuse the booking.
-3. **Un-vernalized through year two is reachable in principle.** Chill is a persisted counter (`phenology.ts:748-768`), and stage is held at `vegetative` until `vernalizationProgress >= 1` (`phenology.ts:650-675`). A warm autumn/winter that never satisfies 600 h leaves the stand vegetative; in a 730-day run a second winter can satisfy it. Whether the shipped seed's soil-temperature series actually keeps a stand un-vernalized through the year-1 window is weather-dependent and was not probed (**not verifiable** without a runtime).
-4. **In-year maturity is pinned unreachable by a committed test.** `tests/unit/engine/enh-weather-calibration.test.ts:631` (“no in-year maturity on seed 1, with or without light”) is committed-artifact evidence that a winter-wheat stand does not mature within year 0. Cross-year maturity is consistent with that, but the exact maturity day in year 1 is not pinned by any committed artifact.
-5. **The zoned harvest path has no calendar gate.** `createHarvestWorkOrder` returns early to `createZonedHarvestWorkOrder` whenever the field has zones (`registry-work-order-harvest.ts:260-263`), which every opening field does (`scenario.ts:729-750`). The year-offset window check lives only after that branch (`registry-work-order-harvest.ts:322-365`), so the default path can harvest a mature zone stand on any day, including before Jul 5 or after Jul 20 (finding F5).
+- **Autumn planting**: `withinPlantingWindow` is not a hard block; planting
+  outside the catalog window emits `outside_catalog_window` but still books,
+  and late planting is priced by the calibrated tiers. Reachable.
+- **Un-met vernalization**: `stageForStandGdd` returns `'vegetative'` and
+  `stageHoldForStand` reports `reason: 'vernalization_chilling_short'`; the
+  mechanics are live. Default-weather reachability of a *fully* unmet chill was
+  not probed.
+- **Winterkill**: `plantingFrostStandFails` and `evaluateCropKillGates` are
+  live; `FROST_CROP_HARDINESS_C` sets winter wheat at -5 °C. Reachable with a
+  sufficiently cold night.
+- **Fusarium / missed Feekes spray**: the disease path is live
+  (`PEST_PROFILES.fusarium_head_blight`, `infectionPressure`,
+  `fusariumTimingAdjustment`), but the head-spray protection is unreachable
+  (F2) and there is no spray-window alert (F4).
+- **Harvest in year 1**: `harvestWindowBlock` admits absolute days 492–507 in
+  year index 1; a 730-day horizon is required. Reachable for a year-0 planting.
+- **Second cross-year season**: **not reachable** — F1 pins the window to
+  absolute year 1, so a year-1 planting is blocked in year 2.
+- **Damp bin / storage**: `store_grain` + `manage_storage` (`dry_batch`,
+  `aerate`), Night `advanceStoredCropQuality` / `grainNightShrinkLoss`, and
+  the wet-holding clocks are live.
 
-## Required proof
+## Verdict by dimension
 
-- Plant, spray, store and sell orders are publicly reachable: **yes** (source-verified).
-- Harvest order reachable in a 730-day run: **yes by state math and committed baseline intent** (`docs/reference/consequence-wheat-730d-baseline.json`), **not runtime-probed**.
-- Harvest reachable in the default 365-day run: **no** (source-derived; valid finding per the prompt even without a probe).
-- Un-vernalized and cross-year cases reachable in a 730-day run: **state machine yes; exact weather realization not verifiable**.
+- Immediate damage: pass (frost/dropout/quality mutations live).
+- Delayed degradation: pass (shatter/sprout/storage accrual live).
+- Propagation: pass (shared resources/lots).
+- Persistence: pass across Day 365.
+- Observation: partial (passive field status; missing alerts).
+- Paid recovery: partial (replant/dry live; Feekes spray unreachable).
+- Valuation/refusal: pass with F3 caveat.
+- Settlement: pass (source) except second-season window (F1).
+
+_Evidence identity for this gate: seed 1 (seeds 2/3 repeats), standard ruleset,
+full observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365-day horizon / 730-day cross-year; evidence class
+source-verified._

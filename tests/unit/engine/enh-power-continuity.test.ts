@@ -40,6 +40,7 @@ interface PowerReadout {
     readonly assetId: string;
     readonly kind: string;
     readonly loadKw: number;
+    readonly reason: string;
   }[];
   readonly pausedAutomationAssetIds: readonly string[];
 }
@@ -287,8 +288,18 @@ describe('power continuity', () => {
 
     const readout = powerReadout(reported.state);
     expect(readout.pausedAutomation).toEqual([
-      { assetId: 'AUTO-ASSET-1', kind: 'auto_feeder', loadKw: 3 },
-      { assetId: 'AUTO-ASSET-3', kind: 'security_camera', loadKw: 0.5 },
+      {
+        assetId: 'AUTO-ASSET-1',
+        kind: 'auto_feeder',
+        loadKw: 3,
+        reason: 'power_unavailable',
+      },
+      {
+        assetId: 'AUTO-ASSET-3',
+        kind: 'security_camera',
+        loadKw: 0.5,
+        reason: 'power_unavailable',
+      },
     ]);
     expect(readout.pausedAutomationAssetIds).toEqual([
       'AUTO-ASSET-1',

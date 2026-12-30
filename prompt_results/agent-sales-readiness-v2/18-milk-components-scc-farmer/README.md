@@ -1,35 +1,46 @@
-# 18 - The milk-components-scc-farmer
+# Prompt: The milk-components-scc-farmer
 
-Audit of FarmBench through the narrow sales lens **components, SCC tiers and cold-chain breaks decide saleable milk value**, for an AI agent playing a full 365-day season on the public tool surface.
-
-- Scenario: `agent-sales-readiness-v2` (re-run).
-- Seed convention: fixed seed, `--seed 1` where a probe needed a run.
-- Ruleset: the single `realism_v1` mode (1 m grid, individual livestock), as pinned by `lat.md/architecture.md` and `lat.md/simulation.md`.
-- Evidence rule: every finding cites a file/symbol pair with its live-caller chain, or a fixed-input/fixed-seed probe. No test suite was run (operator constraint).
+Sales/valuation audit of `prompts/sales-prompts/18-milk-components-scc-farmer.md` against the current tree. Re-derived 2026-12-29 with static tracing and fixed-seed (`seed 1`) dispatcher probes.
 
 ## Verdict
 
-**Partially ready - the milk cash path is real, but the spoilage half of the cold-chain story and the season-scale evidence are not.**
+**Blocked end-to-end over a 365-day season — the component/SCC/grade/spoilage settlement mechanics are live and real, but a newly-started dairy farm cannot reach continuous milk sales for a full year.**
 
-What is genuinely live: herd SCC and milk components are derived from persisted state every Night, `milkSettlementMultiplier` (which calls `sccPriceAdjustmentCentsPerCwt`, `butterfatPriceAdjustmentCentsPerCwt` and `proteinPriceAdjustmentCentsPerCwt`) is persisted on each collected lot, and `sellLivestockProduct` settles that multiplier into a real cash or receivable posting. Caller-supplied prices are rejected. Tank warmth is priced too, through the dump share and the Night full-dump loss.
+- **What works:** `milkComponentPricing`, `milkSettlementMultiplier`, `milkGrade`, `milkSpoilageShare`, `milkAndBlock`, `sccPriceAdjustmentCentsPerCwt` and `sellLivestockProduct` all have live callers and change real settlement. Butterfat/protein and SCC tiers move the payable amount; spoilage and warm-tank shares cut it; caller prices are rejected; processor sales land in `receivables`; sales update buyer standing. Big structures are in place and no doc-named helper is dead.
+- **What blocks the 365-day loop:** (1) calving crashes the Night tick (`embryoDonorGenetics: undefined` breaks canonical JSON), which is the only way a fresh herd can start lactating because `buy_livestock` strips a first-herd lactation claim; (2) a mastitis treatment posts a withdrawal that blocks milking, so missed milkings re-add mastitis on the next Night and the herd can never leave the SCC>400 / withdrawal cycle; (3) automatic winter lay-up blocks the milking parlor and bulk tank in days 1–45 and 330–365; (4) the observation misquotes milk and hides its lot behind the 4-lot sale slice; (5) the collect-time 4 °C gate dumps the whole bucket while the sale advertises a graded 4–9 °C partial dump.
 
-What is not real: the documented cold-chain spoilage term cannot reduce cash on any sale that the same handler admits; milk grade is a display label with no settlement effect; the catalog milk price (42c/lb = $42/cwt) contradicts the calibrated Class III base ($18.50/cwt) that every component/SCC adjustment is normalised against; raw milk in inventory never ages; and the only "dairy" lifecycle driver calls `manage_livestock inspect` and never milks or sells, so no fixed-seed 365-day dairy evidence exists.
+## Fixed-seed probe evidence (seed 1)
 
-## Stage documents
+| Probe | Outcome |
+|---|---|
+| Full-season best-effort agent (365 days) | 14 milk sales / 107,355 c revenue landed in cash; first sale day 44; `saleBlocked` {STANDSTILL 5, WITHDRAWAL 25, CLINICAL_SICK 13}; `collectBlocked` {withdrawal 44, TANK_FULL 2, tank_warm 27}; 11 mastitis treatments; 90 `draw_machine_from_layup` calls; herd dead by day ~110; run halted day 314 (bankrupt) |
+| Calving (`daysBred 275`, seed 1) | day 8 Night tick throws `TypeError: Canonical JSON does not allow values of type undefined` at `livestock[1].embryoDonorGenetics` |
+| First-herd lactating purchase | `buy_livestock {species:'dairy_cow', head:6, lactating:true, lactationDay:100}` → `lactationDay: 0`, `ignoredArgs: ["lactating","lactationDay"]` |
+| Winter lay-up | used parlor bought day 1 is `laidUp: true` after night 1; `collect` → `MACHINE_OUT_OF_SERVICE` |
+| Component pricing | 500 lb collect fat 3.47 / protein 2.98 → component ×0.943, net ×0.963; pure curve 0.865 (low) / 1.022 (ref) / 1.175 (high) |
+| SCC tier | scc 50 net 0.963 → revenue 9542; scc 400 net 0.900 → 8841; scc 800 collect `SCC_DUMPED`; pure ladder +40 c/cwt ≤100k, −75 at 350–500k, reject ≥750k |
+| Spoilage | 5 °C / 1 day uncollected → `milkSpoilageShare 0.4` + `tankDumpShare 0.2`, revenue 4541; 6.4 °C / 2 days → 1.0 → revenue 0 → `INVALID_SALE` |
+| Caller price | `sell_product {priceCents:4444}` → `INVALID_SALE` ("product price is catalog-controlled") |
+| Processor channel | revenue 9542 booked to `receivables`, cash unchanged |
+| Observation | `sales.saleableLots` shows 0 milk lots (4-lot id-sorted cap); a synthetic milk lot quotes `base 0`, `gradeDiscountRate 0.28`, `netQuote 1`, `enablingTool sell_spot` |
 
-1. [01-orientation.md](./01-orientation.md) - what the agent can see before sale: components, SCC, grade, cold chain.
-2. [02-component-pricing.md](./02-component-pricing.md) - `milkComponentPricing`: do butterfat/protein change the payable amount?
-3. [03-scc-adjustment.md](./03-scc-adjustment.md) - `sccPriceAdjustmentCentsPerCwt` callers and whether an SCC tier changes cash.
-4. [04-milk-grade.md](./04-milk-grade.md) - `milkGrade` / `milkSettlementMultiplier`: are grades applied at settlement?
-5. [05-spoilage.md](./05-spoilage.md) - `milkSpoilageShare`: does a cold-chain break become lost volume and money?
-6. [06-product-sale.md](./06-product-sale.md) - `sellLivestockProduct`: engine quote used, caller prices rejected.
-7. [07-milk-and-block.md](./07-milk-and-block.md) - `milkAndBlock`: milk output and block reasons, and whether both settle.
-8. [08-settlement-and-evidence.md](./08-settlement-and-evidence.md) - does value land in cash, receivables, NAV or buyer standing over a year?
+## Report contents
 
-Cross-stage severity ranking and exact fixes: [findings-and-fixes.md](./findings-and-fixes.md).
+- [01-orientation.md](01-orientation.md) — observation of components, SCC tier, grade, cold chain
+- [02-component-pricing.md](02-component-pricing.md) — `milkComponentPricing` and butterfat/protein
+- [03-scc-adjustment.md](03-scc-adjustment.md) — `sccPriceAdjustmentCentsPerCwt` live callers and tiers
+- [04-milk-grade.md](04-milk-grade.md) — `milkGrade` and `milkSettlementMultiplier` at settlement
+- [05-spoilage.md](05-spoilage.md) — `milkSpoilageShare` from a cold-chain break to money
+- [06-product-sale.md](06-product-sale.md) — `sellLivestockProduct` engine quote and price rejection
+- [07-milk-and-block.md](07-milk-and-block.md) — `milkAndBlock` gate and dumped output
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — 365-day evidence: cash, receivables, NAV, standing
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchor table, probe fixtures, and raw observed outputs
 
-## Probes recorded in this run
+## Method
 
-- **P1** - fixed-seed registry probe (`seed: '1'`, `createRun` + `availableToolsForState`): `sell_product` is available on the opening farm, **not** available with a raw milk lot and no herds, and available again with a `processed_*` lot. See [findings-and-fixes.md](./findings-and-fixes.md#probes).
-- **P2** - fixed-input pure-function probe of `milkSettlementMultiplier`, `milkGrade`, `milkSpoilageShare`, `milkAndBlock`: components/SCC move the multiplier, and spoilage is only positive at tank temperatures the sale gate refuses.
-- **P3** - fixed-input probe of the payable cap: `milkSettlementMultiplier` returns 1.277 while `milkOutletBlock` publishes a 1.25 ceiling.
+- Docs read: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/environmental-systems.md`, `README.md`.
+- Evidence classes: `source-verified` (file/symbol + live-caller chain) and `runtime-probed` (fixed-seed dispatcher, `seed 1`).
+- Probe harnesses live in `/tmp/probe18/`; each run is invoked from the repo root with `bun`. Probes exercise `invokeTool` (public dispatcher). State fixtures used to isolate a mechanic are named in the relevant stage doc.
+- Probe conveniences: `session.roundsUsed` reset per day, `failureCounts`/`lockedCalls`/`idempotency` cleared between calls so the phase round budget and repeated-call locks did not mask behaviour.
+

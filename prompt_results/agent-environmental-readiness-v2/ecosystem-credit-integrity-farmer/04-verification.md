@@ -1,47 +1,136 @@
-# Stage 4 — Verification
+# 4. Verification
 
-Question: are credits checked against practice?
+## Question
 
-## What works
+`verifyEcosystemCredits`, `verifyEcosystemCreditsForYear`; are credits checked
+against practice?
 
-- **source-verified** `verify_ecosystem_credits` (`src/farmbench/tools/registry/advanced-systems.ts:2195-2292`)
-  calls `verifyEcosystemCreditsFromState` (`src/farmbench/engine/ecosystem-markets.ts:633-744`).
-  Evidence must resolve to a real field, stay within its acreage, and match agent-filed operations
-  (`ecosystemEvidenceValid`, 237-263); the practice check reads required actions per practice
-  (`requiredActionsForPractice`, 265-276; `evaluatePracticeEvidence`,
-  `src/farmbench/engine/verification.ts:594-626`).
-- **source-verified** the state-backed path rejects CRP conflicts, field-year stacking conflicts, and
-  already-settled field-years, and `verifyEcosystemCreditsForYear` allows one verification per crop
-  year (`ecosystem-markets.ts:535-626`, `680-715`).
-- **source-verified** `ecosystemEvidenceKind` makes soil-test programs require a current-year filed
-  soil test; remote-sensing programs get a 5% advisory when imagery is missing rather than a silent
-  pass (`ecosystem-markets.ts:353-393`, `582-609`).
-- **source-verified** the certification path corroborates habitat and low-drift work through
-  `certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded`
-  (`src/farmbench/engine/certifications.ts:373-433`, gating at 490-516).
+## What the design says
 
-## Gaps
+`lat.md/marketing-channels.md#Ecosystem markets` says
+`verifyEcosystemCreditsFromState` is the integrity path — evidence must resolve
+to a real field and filed operations, `ecosystemEvidenceKind` selects a
+current-year soil test or fresh imagery for soil-test / remote-sensing
+programmes, and the one-year helper allows only one verification per crop year.
 
-- Previous gap still present (F4): verification is agent-invoked only. No Night sweep verifies due
-  records, and there is no periodic re-verification; an unverified record simply expires unpaid.
-- New (N1): the "filed operations" evidence is self-authored. `file_log_entry`
-  (`src/farmbench/tools/registry/records.ts:21-52`) writes arbitrary `action`/`targetId` entries with
-  `filedByAgent: true` (`src/farmbench/engine/operations-log.ts:199-248`), and
-  `ecosystemEvidenceValid` accepts exactly those (254-262). Machine-filed entries for completed work
-  orders are `filedByAgent: false` (92-112) and do not count. The certification path's
-  `certificationEvidenceCorroborated` (`certifications.ts:533-575`) shows the stronger pattern.
-- New (N3): the claimed crop is never persisted or re-checked at verification; `cropId` is only a
-  one-time enrollment argument (`ecosystem-markets.ts:191`, state type 294-319).
-- New (N4): a record enrolled above field acreage can never pass `ecosystemEvidenceValid` (`253`).
+## What exists and what the integrity path checks
 
-## Fix
+`verifyEcosystemCreditsFromState` (engine) and the `verify_ecosystem_credits`
+tool (`advanced-systems.ts`, order 124) run, in order:
 
-- Corroborate each claimed action against a completed work order or field history, not the free-text log.
-- Persist `cropId` and require the field's stand/history for it in the claim year.
-- Add a Night verification sweep with recorded skipped draws.
-- Reject over-acreage enrollment up front.
+1. record active (`enrolled`/`pending`/`verified`, or a `rejected` record from a
+   prior year);
+2. `ecosystemEvidenceValid(evidence, record, state)` — evidence names the
+   record's field, its `loggedActions` match the record practice, the field
+   exists, `record.acres <= field.acres`, and each action is corroborated by a
+   **completed work order** on that field this year
+   (`corroboratedPracticeAction`, which ignores prior-year log entries);
+3. `ecosystemFieldPracticeEligible` — required action set from
+   `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` (cover_crop→plant,
+   nutrient_management→fertilize, habitat_strip→plant), `evaluatePracticeEvidence`;
+4. `ecosystemStackingConflict` (one field-year claim), `crpConservationConflict`;
+5. `hasLedgerOnceKey` (field-year settled);
+6. `verifyEcosystemCreditsForYear` — evidence mandatory, soil-test programme
+   requires a current-year `SoilTestRecord`, remote-sensing misses cap at 5 %
+   advisory uncertainty, one verification per crop year.
 
-## Verdict
+The integrity *intent* is genuinely state-backed: caller-supplied
+`loggedActions` / `practice` cannot substitute for filed state, and the tool
+wires `state` through.
 
-Verification is state-backed and year-bounded, but its evidence authority is agent-authored and its
-crop binding is absent. **Gapped.**
+## The blocking defect (Critical, F1)
+
+The two evidence gates disagree about what a filed record is:
+
+| Gate | Accepts |
+|---|---|
+| `ecosystemEvidenceValid#corroboratedPracticeAction` | any `operationsLog` entry bound to a completed work order (`filedByAgent` ignored) |
+| `ecosystemFieldPracticeEligible` → `evaluatePracticeEvidence` | only `operationsLog` entries with `filedByAgent === true` bound to a field/action |
+
+A completed plant work order is auto-logged by
+`operations-log.ts#recordCompletedWorkOrder` with `filedByAgent: false` and the
+work-order id. The public `file_log_entry` tool can never upgrade it:
+
+- with `workOrderId` → `ALREADY_FILED` (an entry for that order already exists);
+- without `workOrderId` → `NO_WORK_EVIDENCE` (recordable actions require a
+  completed work order).
+
+So the second gate always fails. Runtime proof
+(`probes/probe-ecosystem-loop.seed1.out`):
+
+- `practiceWork`: plant order `WO-001` **complete**, log entry
+  `{action: plant, workOrderId: WO-001, filedByAgent: false}`;
+- `fileBoundEvidence.code = ALREADY_FILED`;
+- `fileUnboundEvidence.code = NO_WORK_EVIDENCE`;
+- `seasonEnrollmentAfterPractice.code = FIELD_PRACTICE_INELIGIBLE`;
+- `verificationAsShipped.code = REJECTED`, reasons
+  `["no_filed_practice:cover_crop", "missing_practice_action:plant"]`.
+
+That is the "paper-only" failure mode the audit was looking for, inverted: the
+system correctly refuses paper claims, but it also refuses **real** completed
+stewardship because it cannot record agent-filed evidence against a work order.
+
+Downstream, when accepted evidence is present (probe injects one
+`filedByAgent: true`, work-order-bound entry), the rest of the verification
+chain is correct: `verify_ecosystem_credits` returns `OK`, `status: verified`,
+`creditsIssued: 14`, `settlementQuoteCents: 25200`, and a repeat verification in
+the same crop year is a no-op (`already_verified_this_year`).
+
+## Related defect (High, F2)
+
+The at-most-once settlement key `ecosystemSettlementOnceKey`
+(`src/farmbench/engine/ecosystem-markets.ts`) is
+`ecosystem:${record.id}:${fieldId}:${yearIndex}` — the record id makes it
+per-record, not per field-year, despite its own comment ("even when two records
+claim the same field-year"). With two records on one field-year, both settle:
+
+- probe `/tmp` check reproduced via the dispatcher: `ECO-A -> OK`,
+  `ECO-B -> OK`, cash +50,400 cents (two payments for one field-year);
+- and `ecosystemCreditsNavCents` still counts the second record
+  (`tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` fails at its
+  `toBe(0)` assertion).
+
+This is a correctness hole in the verification/settlement integrity boundary.
+The enrollment guards normally prevent two active records for one field-year via
+the tools, so this is a defence-in-depth failure rather than a reachable
+double-enroll — but the ledger key is documented as the authority and the
+existing tests demand it.
+
+## Other gaps
+
+- Failing repo tests treat this as a regression:
+  `tests/ecosystem-evidence.test.ts` (4 failures),
+  `tests/unit/engine/enh-slice-15b.test.ts` (2),
+  `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` (5),
+  `tests/unit/engine/ecosystem-settlement-once.test.ts` (3).
+- Verification output is clear and actionable (`reasons`, `accepted`,
+  `record.status`), but a `REJECTED` response carries no enabling tool hint.
+
+## Evidence
+
+- `probes/probe-ecosystem-loop.seed1.out` →
+  `practiceWork`, `fileBoundEvidence`, `fileUnboundEvidence`,
+  `seasonEnrollmentAfterPractice`, `verificationAsShipped`,
+  `downstreamWithAcceptedEvidence.verify`.
+- `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState`,
+  `#ecosystemEvidenceValid`, `#ecosystemFieldPracticeEligible`,
+  `#verifyEcosystemCreditsForYear`, `#ecosystemSettlementOnceKey`.
+- `src/farmbench/engine/operations-log.ts#fileOperationsLog`,
+  `#recordCompletedWorkOrder`.
+- `src/farmbench/engine/verification.ts#evaluatePracticeEvidence`.
+
+## Fix directions
+
+1. Align the evidence contract. Either:
+   - in `ecosystemFieldPracticeEligible`, build `filedActions` from the same
+     corroborated work-order set as `ecosystemEvidenceValid` (a completed work
+     order is the evidence); **or**
+   - in `operations-log.ts#fileOperationsLog`, allow an operator filing when the
+     existing bound entry is machine-filed (`filedByAgent === false`), replacing
+     it in place (keep one entry per work order).
+   The first is minimal and matches the docs; the second preserves the
+   "agent must file its own record" requirement.
+2. Drop `record.id` from `ecosystemSettlementOnceKey` when `fieldId` and the
+   claim year are present: `ecosystem:${fieldId}:${yearIndex}`.
+3. Return an `enablingTool` (`plant_field`, `file_log_entry`) on
+   `FIELD_PRACTICE_INELIGIBLE` / `REJECTED` evidence failures.

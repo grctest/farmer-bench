@@ -1,50 +1,64 @@
-# Agent-readiness audit — the mineral-and-copper-safety farmer
+# Audit: the mineral-and-copper-safety farmer
 
-**Overall verdict: Partially functional** (source-verified, static audit).
+Source audit for `prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`, re-derived from the current `src/` and `lat.md/` tree on **2026-12-29**.
 
-- **Technical support:** Partially functional. The mineral-reading and dosing chain is live end to end (registry → follow-up handler → nutrition engine → Night tick → observation → ledger → NAV), but two current defects break single-dose idempotence and make copper withdrawal tier-dependent.
-- **Economic viability: Not verifiable.** No runtime probe was authorized, no persona-specific fixed-seed lens exists for a trace-mineral balancer, and the committed scripted-year reference is unprofitable on all three seeds. Source arithmetic shows balancing preserves/avoids herd-value loss only; it creates no direct revenue line.
+## Overall verdict
 
-## Evidence basis and provenance
+**Partially functional**
 
-| Item | Value |
+- **Technical support: partially functional.** The mineral-balance and copper-toxicity engine loop is source-wired end to end (orientation → balancing → Night mineral pass → copper poisoning → withdrawal → sale gate → observation → ledger/NAV). The two previously raised "resolved" items (caller-forged deficiency flags, hazard helpers with no live tick caller) are refuted by the current source. However, one advertised read-only diagnostic (`assess_copper_risk`) cannot be called through the public dispatcher with the quantity it requires, and the still-open attribution-cap issue (MN-01) plus per-head withdrawal visibility gaps remain.
+- **Economic result: not re-probed.** No fixed-seed public-dispatcher or 365-day probe was run (operator authorization was not supplied). The opening scenario and rule defaults below describe the source paths; they are not a profitability claim.
+
+## Evidence classes used
+
+| Class | Meaning in this report |
 |---|---|
-| Audit mode | Source-only static read of current `src/farmbench` + design docs. No test command run. No dispatcher probe run (runtime behavior **not re-probed**). |
-| Label legend | **source-verified** = read from current source in this session; **committed-artifact** = dated repo artifact used only as a historical/provenance lead; **historical** = prior audit text used only as a lead; **runtime-probed** = none. |
-| Ruleset (canonical) | `realism_v1`, livestock detail `individual` — `src/farmbench/engine/run-config.ts#resolveRunConfig` (line 233) and `#resolveLivestockDetail` (line 139). |
-| Horizon | 365 days / 4 phases (1,460 ticks) — `lat.md/simulation.md`, `lat.md/finance.md`. |
-| Opening scenario | Canonical FarmBench opening from `createRun`; no mineral-specific opening scenario is committed. Prior audit leads used seed 1 (colostrum v6 pack) and the scripted reference uses seeds 1/2/3 (`docs/reference/scripted-year-baseline.json`, committed-artifact). |
-| Generic profitability | Committed reference: seeds 1–3 all `profitable: false` (profit −23,045,970 / −27,508,202 / −16,597,981 cents) — `lat.md/validity-evidence.md` (committed-artifact). This does **not** establish or refute persona profitability. |
+| `source-verified` | Re-derived from the current `src/` tree and the referenced `lat.md/` docs. |
+| `committed-artifact` | A dated artifact already in the repo. None used to establish current status. |
+| `runtime-probed` | A fixed-seed dispatcher run. **None performed.** |
+| `historical` | Prior audit text used only as a lead. |
 
-## Stage index
+## Fixed inputs recorded for this audit
 
-| Stage | Doc | Gate result |
-|---|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) | Fully functional (one Low disclosure drift) |
-| 2 Balancing | [02-balancing.md](02-balancing.md) | Fully functional (mechanical) |
-| 3 Deficiency evidence | [03-deficiency-evidence.md](03-deficiency-evidence.md) | Fully functional (caller-forging refuted) |
-| 4 Copper assessment & consequence | [04-copper-assessment-consequence.md](04-copper-assessment-consequence.md) | Partially functional (MC-01) |
-| 5 Withdrawal & sale gates | [05-withdrawal-sale-gates.md](05-withdrawal-sale-gates.md) | Partially functional (MC-02) |
-| 6 Hazard & condition interplay | [06-hazard-condition-interplay.md](06-hazard-condition-interplay.md) | Fully functional |
-| 7 Cost, profit, repeatability | [07-cost-profit-repeatability.md](07-cost-profit-repeatability.md) | Partially functional / economic result not verifiable |
+| Field | Value |
+|---|---|
+| Horizon | 365 days / 1,460 ticks (four phases per day) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Simulation config id | `standard` (`src/farmbench/engine/scenario.ts`) |
+| Opening scenario | Canonical starting state: `STARTING_CASH_CENTS = 10,000,000`, one layer herd `H-001` (60 head), no mineral inventory lots, no sheep herd; a sheep herd must be bought and mineral ordered |
+| Livestock detail default | `individual` (`run-config.ts`), so the per-head stamp branch of `applyCopperPoisoning` is the default path |
+| Seed | No fixed-seed probe executed; source paths are seed-independent except the copper dose curve constants |
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — orientation reads (`assess_mineral_status`, `get_herd_status`, `get_welfare_report`, `track_condition`)
+- [02-balancing.md](02-balancing.md) — `manage_livestock action=minerals` and aliases
+- [03-deficiency-evidence.md](03-deficiency-evidence.md) — `set_mineral_deficiencies` and state-derived flags
+- [04-copper-assessment-consequence.md](04-copper-assessment-consequence.md) — copper risk read, poisoning commit, cap, consequences
+- [05-withdrawal-sale-gates.md](05-withdrawal-sale-gates.md) — withdrawal persistence, every outlet, codes, release
+- [06-hazard-condition-interplay.md](06-hazard-condition-interplay.md) — feed hazards, Night hazard path, condition/mortality
+- [07-cost-profit-repeatability.md](07-cost-profit-repeatability.md) — costs, ledger, NAV, repeatability
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [verification.md](verification.md) — evidence inventory, symbol/schema checks, limits
 
 ## Findings summary
 
-| ID | Severity | Title |
-|---|---|---|
-| MC-01 | High | Minerals-path copper dose is not stamped or already-dosed-guarded; Night can poison the same flock twice |
-| MC-02 | Medium | 100-head attribution cap yields different sale-gate outcomes by detail tier; group withdrawal not backed by state |
-| MC-03 | Low | Mineral-deficiency alert publishes `supplement_minerals`, which is not a registered tool |
-| MC-04 | Low | `assess_mineral_status` still labels state-derived flags as caller-reported; mineral aliases undeclared |
+| Id | Severity | Summary | Evidence |
+|---|---|---|---|
+| F-01 | High | Public read-only `assess_copper_risk` schema drops its required `quantityKg`; every useful call is rejected or returns `VALIDATION_ERROR`. Observation alerts point agents at this tool. | source-verified |
+| F-02 | Medium | MN-01 residual: the 100-head copper attribution cap yields detail-tier-dependent sale-gate outcomes, the documented group withdrawal is not backed by state, and head can be reduced beyond the marked dead head. | source-verified |
+| F-03 | Medium | Per-head copper withdrawal stamps are invisible to `get_herd_status`, `get_food_safety_status`, `herdWithdrawalActive` and `herdWithdrawalTicks` (treatments only), so readout and sale gate disagree in the default individual detail. | source-verified |
+| F-04 | Medium | `applyNightlyCopperDose` re-poisons daily from the same standing `herd.minerals.inventoryKg` without consuming it and posts no vet bill. | source-verified |
+| F-05 | Medium | No-individual copper toxicity mints a treatment id from `(herd, tick, quantityKg)` only; two same-tick doses produce duplicate treatment IDs and re-book vet/deaths. | source-verified |
+| F-06 | Low | Per-head copper withdrawal stamp is one day longer than the 28-day treatment clock (`day*4` convention). | source-verified |
+| F-07 | Low | Mineral consumption debits inventory without a `feed`/expense ledger posting (feed consumption does post one). | source-verified |
+| F-08 | Low | `manage_livestock` schema drops the feed `allowHazard` / `allowIncompleteRation` / `rationPolicy` opt-ins, so the handler's hazard override branches are unreachable. | source-verified |
 
-Counts: **0 Critical, 1 High, 1 Medium, 2 Low**.
+Previously reported items that current source refutes: caller-forged deficiency flags (now derived in `deficienciesFollowup`) and hazard helpers without live tick callers (`feedHazardTrigger`/`assessFeedHazard`/`feedHazardHealthFactor` are live). See [findings-and-fixes.md](findings-and-fixes.md).
 
-All material claims in these documents are **source-verified** unless explicitly labelled otherwise.
+## Method
 
-## Resolved since prior audit (do not re-report as open)
-
-Checked against current `src/farmbench`; older line numbers were leads only.
-
-- **Caller-forged deficiency flags — refuted.** `src/farmbench/tools/livestock/registry-livestock-followups.ts#deficienciesFollowup` (lines 894-935) derives flags from state via `src/farmbench/engine/livestock-nutrition.ts#deriveMineralDeficiencies` (lines 288-298) and echoes caller `deficiencyFlags`/`flags`/`deficiencies` in `ignoredArgs`. `mineralsFollowup` (line 746) treats `clearDeficiencies` as ignored. `mineralStatus`/`mineralBalanceReport` (lines 215-235, 348-369) read only persisted flags. Note: the engine helper `setMineralDeficiencies` (lines 272-281) does not itself validate against a published set; the live callers only pass state-derived or already-filtered flags, so no caller-forging path is live. MC-04 concerns only the stale disclosure text, not a forging path.
-- **Hazard helpers have no live tick caller — refuted.** `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger` → `#feedHazardLotNotice` (lines 91-142) is called from `src/farmbench/engine/livestock-tick.ts` line 1474; `src/farmbench/engine/livestock-ration.ts#assessFeedHazard` is called from `registry-livestock.ts` line 720; `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor` is called from `livestock-tick.ts` line 1464. `conditionDrift` and `dailyMortality` have live callers in `livestock.ts#305` and `livestock-tick-helpers.ts#448`.
-- **Prior audit artifacts** (`prompt_results/agent-readiness-v6/colostrum-neonatal-farmer/03-minerals.md`, `04-copper-safety.md`, `findings-and-fixes.md`) were read as **historical** leads only. Their CN-H and CN-I are re-derived below as MC-01 and MC-03; their CN-I wording is unchanged in current source.
+- Read: all non-test Markdown directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`. Key docs used: `livestock-systems.md`, `nutrient-herd-detail.md`, `livestock.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `validity-evidence.md`.
+- `src/` was treated as the authority. `lat.md` claims were cross-checked; where a `lat.md` symbol path was stale, the current owner was used (for example `manageLivestockFollowups` now lives in `src/farmbench/tools/livestock/registry-livestock-followups.ts`).
+- Schema presence was checked by building the live registry/validator (`TOOL_REGISTRY`, `exportToolSchemas`, `validateToolArgs`) read-only. This is a source/validation check, not a fixed-seed dispatcher probe.
+- No `bun test`, full check chain, or live model provider was run. No `src/`, test, catalog, config or `lat.md` file was modified.

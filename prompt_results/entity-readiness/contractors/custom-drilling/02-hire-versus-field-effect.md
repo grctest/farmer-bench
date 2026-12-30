@@ -1,57 +1,52 @@
-# Stage 2 — What the hire actually does versus what it only records
+# Stage 2 — What it does vs what it only records
 
-Run basis: see [README.md](README.md). **Not runtime-probed.**
+## Verdict
 
-## Verdict: Partial
+**Partially functional** (source-verified). The hire records cost/capacity only
+and correctly redirects to `plant_field`; the enabling path is present and
+seed/soil gated, but it still depends on an owned plant-capable machine (F-01).
 
-The hire is correctly an enabling-tool case, not a drilling action: a drill hire never creates a
-stand, and immediate drill use is rejected with `ENABLING_TOOL_REQUIRED` pointing at `plant_field`.
-But the reverse link is missing. `plant_field` does not need the booking, and the booking does not
-provide the machine/operator capacity `plant_field` needs. On the audit persona (no drill owned) the
-booking cannot be converted into a drilled stand.
+## Scope
+
+Verify that hiring alone creates no stand, that immediate drill use is rejected
+and redirected to `plant_field`, that the observation names that exact tool,
+that `plant_field` inside the booking window consumes seed and establishes the
+stand, and that a paid hire cannot book cost forever without a path to enable.
+
+## End-to-end trace
+
+| Layer | Source | Detail | Evidence |
+|---|---|---|---|
+| Immediate-use rejection | `hire-contractor.ts` lines 294–310 | `drill` (and `plant`) with no `bookOnly`/`startDay` returns `ENABLING_TOOL_REQUIRED`, `data.enablingTool: 'plant_field'`, and appends a notice via `withContractorRefusalNotice` naming `plant_field` | source-verified |
+| Booking persist | `hire-contractor.ts` lines 746–780 | Creates a `contractor_booking` scheduled item with `productId:'drill'`, `supplierId: fieldId`, `amountCents`, `acres`, `weekIndex`, `ratePerAcreCents`, `contractorSpec`; no cash moves at booking | source-verified |
+| Enabling tool | `field-work.ts` `plant_field` (order 11, phase `*`) → `registry-work-order-planting.ts#createPlantingWorkOrder` (line 668) | Validates booking via `contractorBookingForPlanting` (line 256): same field, `productId` in `drill`/`plant`, open window, written crop/seed terms, no prior `plant_crop` with the same `bookingId` | source-verified |
+| Work order binding | `plant_field` → `createOperationWorkOrder` → `maybeActivateCropWorkOrder(..., {requireRunnable:true})` → `registry-work-order-zones.ts#bindRunnableCropWorkOrder` (line 274) | Requires a free owned machine; no machine ⇒ `NO_CAPABLE_EQUIPMENT` (line 518). The booking id is **not** used to supply the machine (F-01) | source-verified |
+| Stand creation | `registry-work-order-planting.ts#createPlantingWorkOrder` + `crop-completion.ts` `applyCropWorkOrderCompletion` | `plant_crop` order carries `bookingId`; when it completes, the stand is created with `seedQuality`, `populationFactor`, `standFraction`; seed consumed via `consumeSeedInventoryForPlantOrder` | source-verified |
+| Night settlement | `labor-system.ts#runNightDomainPasses` (line 582) → `coop-system.ts#settleDueContractorBookings` (line 1208) | Only charges when `boundPlantApplication` (line 1032) finds a complete `plant_crop` order with the same field + `bookingId`; otherwise defers via `deferAwaitingEnablement` (line 1164) up to 3 times, then forfeits 25% | source-verified |
+| Paid-but-unenabled path | `coop-system.ts#deferAwaitingEnablement` (line 1164) | Notice `CONTRACTOR_BOOKING_AWAITING_ENABLEMENT` names `plant_field`; after 3 deferrals, `settleBookingForfeiture` retires the item with 25% and −3 | source-verified |
+| Observation names tool | `observe-views.ts` lines 8100–8190 | `enablingTool: 'plant_field'` and `nextEnablingTool: 'plant_field'` on drill bookings; `enablingApplied` flag | source-verified |
+| Alert names tool | `observe-alerts.ts` `plantAlerts` (line ~3291) | Alert says "use plant_field with the booking id before settlement, or cancel_contractor_booking to forfeit …" | source-verified |
 
 ## Evidence matrix
 
-| Check | Source evidence | Class | Result |
-| --- | --- | --- | --- |
-| Hire alone does not create a stand | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` returns `state` for `plant`/`drill` (the bound `plant_field` order is the only stand path) | source-verified | Pass |
-| Immediate drill use is rejected | `src/farmbench/tools/registry/machinery/hire-contractor.ts` (immediate branch: `immediateEnabling = {plant: 'plant_field', drill: 'plant_field'}`) | source-verified | Pass |
-| Rejection names exactly `plant_field` | result `data.enablingTool` and `ENABLING_TOOL_REQUIRED` notice via `withContractorRefusalNotice`; code is registered in `src/farmbench/tools/tool-codes.ts` | source-verified | Pass |
-| Booking is required for drilling | **not enforced**: `src/farmbench/tools/registry-work-order-planting.ts#contractorBookingForPlanting` returns `{ok: true, bookingId: ''}` when no booking id is supplied | source-verified | Fail (by design, but contradicts "enabling") |
-| Booking must match field, service (`drill`/`plant`) and window | `#contractorBookingForPlanting` checks `supplierId`, service, `dueDay..endDay`, and `BOOKING_ALREADY_USED` | source-verified | Pass (legacy path) |
-| `plant_field` inside the window consumes seed and establishes a drilled stand | seed gate `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` + consumption `#consumeSeedInventoryForPlantOrder`; stand applied by the zoned/whole-field plant completion | source-verified | Pass **only when an owned plant-capable machine and operator bind** |
-| Hired crew-days stand in for an unavailable owned drill/operator | no contractor read in `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, or `src/farmbench/engine/scheduler/machine-capability.ts`; `plant_field` calls `maybeActivateCropWorkOrder({requireRunnable: true})` | source-verified | **Fail** — see CD-02 |
-| A paid hire can never become drilling | on the no-drill farm the booking reaches `deferAwaitingEnablement` three times and then `settleBookingForfeiture` (25%, −3 standing), never a stand | source-verified | **Fail for the persona** — see CD-02, CD-12 |
-
-## Full trace
-
-1. **Immediate hire.** `hire_contractor {service:'drill'}` with no `startDay`/`bookOnly`:
-   `hireContractorToolEntry.invoke` returns `ENABLING_TOOL_REQUIRED` with
-   `data.enablingTool = 'plant_field'` and appends a `NOTICE-CONTRACTOR-REFUSAL-…` notice. No field is
-   read, no capacity is drawn, no cash moves.
-2. **Future booking.** `hire_contractor {service:'drill', fieldId, startDay}`: the handler validates
-   the field and acres, quotes the week through `bookContractor`, and appends a
-   `contractor_booking` item to `state.scheduled`. No work order, no stand, no cash.
-3. **Enabling plant.** `plant_field` with `bookingId`/`contractorBookingId`: the booking gate
-   validates id/field/service/window/reuse, then a normal plant order is created. The order is
-   activated only against an owned machine with the `plant` capability and a real operator
-   (`bindRunnableCropWorkOrder` → `activateOperationWorkOrder` → `machineCapabilityVerdict`). Seed is
-   consumed only once the order binds. The booking id is copied into `effectData.bookingId`.
-4. **Night settlement.** `settleDueContractorBookings` looks for a completed `plant_crop` order with
-   the same booking id and field (`boundPlantApplication`). Found → charge `amountCents`
-   (rate × acres) to `contractor_expense`/cash, +2 standing, remove the booking. Not found →
-   `deferAwaitingEnablement` (due day +1, deferral counter +1); the third deferral forfeits 25% and
-   applies −3 standing.
-5. **Persisted state.** The stand lives on `field.cropStand`/zone stands; the booking on
-   `state.scheduled`; the deferral counter in `programsState.funds['contractor_booking_deferrals:<id>']`.
-6. **Observation.** Bookings expose `enablingApplied` by searching completed plant orders with the
-   booking id; the alert for plant/drill bookings names `plant_field`.
-7. **Ledger/NAV.** No posting at booking. At Night, either the full locked cost or the 25% forfeiture
-   posts (or an accounts-payable liability when cash is short).
+| Claim | Evidence class | Source |
+|---|---|---|
+| Hire alone creates no stand | source-verified | `hire-contractor.ts` booking branch (no field mutation) |
+| Immediate drill rejected and redirected to `plant_field` | source-verified | `hire-contractor.ts` lines 294–310 |
+| Observation/notice names `plant_field` | source-verified | `observe-views.ts`, `observe-alerts.ts`, `withContractorRefusalNotice` |
+| `plant_field` consumes the persisted booking | source-verified | `contractorBookingForPlanting`, `effectData.bookingId` |
+| Night charges only when the bound plant completed | source-verified | `settleDueContractorBookings` + `boundPlantApplication` |
+| Enabling works without owned machine | **fails** | `bindRunnableCropWorkOrder` → F-01 |
+| `drill` has distinct agronomy from `plant` | **no** | same `plant_field`/row planter → F-13 |
 
 ## Findings
 
-- CD-02 (High): booked crew-days do not substitute for a machine/operator or scheduler capacity.
-- CD-11 (Medium): the booking does not pre-check plantability.
-- CD-12 (Medium): a pending/cancelled plant order blocks re-use and the booking then forfeits.
-- CD-13 (Medium): zoned plant accepts `bookingId` in the gate but stamps only `contractorBookingId`.
+- **F-01 (High):** a booked drill cannot be enabled by a farm without an owned
+  plant-capable machine; the crew-days do not substitute for the binding.
+- **F-13 (Low):** no drill-specific agronomic effect.
+
+## Notes
+
+- A paid hire is not a permanent sink: the 3-deferral path forfeits it at 25%
+  with −3 standing instead of charging it forever.
+

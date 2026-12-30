@@ -1,33 +1,44 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 06 — Planting calendar: right, too early, too late
 
-**Result: partially functional** (CF-A5 Medium — no final-planting-day row; CF-A6 Low — no rotation-interval row). Gates E/R/X/F/P pass; O/S partial.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `plant_field` / `createPlantingWorkOrder`, `get_crop_guide`, `get_field_status`, `order_input` (seed/plug SKU), `manage_harvest`, `get_insurance_status`. |
-| Exposed / schema | Planting order requires crop/field/acres; variety validated before zoned/legacy path (`registry-work-order-planting.ts#createPlantingWorkOrder`); no caller date override. |
-| Reachable | `plantingWindowsForCrop` prefers `calibratedPlantingCropForCrop`/`CALIBRATED_PLANTING_WINDOWS`, falls back to `PLANTING_SLOPES`, and uses the catalog `window`/`optimal_window` for `cut_flowers` (Apr 1–May 20 / Apr 10–May 5). |
-| Handler / engine | `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `soilTemperatureGate`/`calibratedPlantingSoilTempGate`, `crustingEmergenceLossFraction`, `replantTriggered`, `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR`, `CONTRACT_FALLBACK_FACTOR=0.8`. `applyPlantCompletion` folds date fitness × late insurance × seed quality × population × final-stand fraction (0.82) into `yieldPotentialPerAcre` and creates the flower cut ledger. |
-| Replant / insurance | Replant path rebinds seed, labour and machine via a new planting work order (`scheduler/index.ts#runScheduler` consumes seed once on bind); `insurance-engine.ts#preventedPlantingClaimKey` dedupes claims, `#settleDuePreventedPlanting` refuses an unplanted acre. |
-| Persisted state / invariants | `stand.plantingDay/plantingYear/plantingFitness`, seed lot exit gate, cut ledger cycle start; invariant checks on stand and cut ledger. |
-| Observation / alert | `plantingWindowDeadlines` emits `planting_window` deadlines with `enablingTool:'plant_field'`; `get_crop_guide.cropGuide.finalPlantingDay` — **null for `cut_flowers`** (CF-A5); `outsideCatalogWindowWarning` is non-blocking. |
-| Ledger / NAV | Seed expense posts on bind; prevented-planting indemnity posts through insurance night; NAV reads standing-crop value scaled by remaining cuts. |
-| Evidence | **source-verified**. |
+Planting slope, soil-temperature gate, final planting coverage, four cuts preserved, replant work order, prevented-planting path.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| `PLANTING_SLOPES.cut_flowers` is live | `timing-curves.ts#155`, `#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor` | source-verified |
-| Catalog window published | `tools/work-order-planning.ts#plantingWindowsForCrop`, `cut_flowers.json#planting.window/#optimal_window` | source-verified |
-| Soil-temperature gate / crusting / replant | `timing-curves.ts#soilTemperatureGate/#crustingEmergenceLossFraction/#replantTriggered` | source-verified |
-| Final-stand fraction reaches yield (resolved) | `crop-completion.ts#1025-1026` | source-verified |
-| Final-planting day for flowers — **missing** | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS` (960-975) / `#FINAL_PLANTING_DAYS` (982), `#finalPlantingDayForCrop` (994) | source-verified |
-| Rotation interval for flowers — **missing** | `crop-quality.ts#ROTATION_INTERVAL_YEARS` (1680-1696); default `?? 1` at 1728 | source-verified |
-| Four cuts survive the horizon | Source arithmetic: Apr/May planting + 650 C-days/cut + Jun–Sep windows + reset at `crop-completion.ts#1631` = four monthly cuts before day 365 | source-verified |
+| Exposed | pass | `plant_field`, `get_crop_guide`, `get_field_status` |
+| Reachable | pass | planting window Apr 1–May 20 (`catalog` row); optimum Apr 10–May 5 |
+| Executed | pass | `plantingDateYieldFactor` + `soilTemperatureGate` applied at planting (`crop-completion.ts` line ~853, `crop-zones.ts` line ~381) |
+| Effective | partial | early/late slope exists (optimalDay 112, 0.003/day early, 0.006/day late) and soil gate at 5 °C; **no final planting date** (`finalPlantingCoverage` → `no_deadline_priced`, F-09) |
+| Observable | partial | crop guide `finalPlantingDay: null`; `plantingWindow` published |
+| Settled/durable | pass | planting fitness persisted on the stand |
+| Repeatable | pass | replant path exists (`replant` work order via `createHarvestWorkOrder`/`createPlantingWorkOrder`) and re-creates the stand |
 
-**Findings:** CF-A5 (Medium), CF-A6 (Low) — exact fixes in `findings-and-fixes.md`.
-The fourth cut is not made impossible by a cut-window/horizon conflict; the missing rows
-remove pricing/insurance signals rather than breaking the loop.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `plant_field` → `createPlantingWorkOrder` | source-verified |
+| Schema | `{fieldId, cropId, varietyId?, seedRate?}` | source-verified |
+| Registration | `src/farmbench/tools/registry-work-order-planting.ts` | source-verified |
+| Availability predicate | planting window in catalog; soil temp ≥ 5 °C (slope); trafficable; population band | source-verified |
+| Handler | `applyPlantCompletion` → `createCropStand` + `createFlowerCuttingState` | source-verified |
+| Engine mutation | `plantingFitness` multiplies `yieldPotentialPerAcre`; `soilTemperatureGate` blocked vs penalised | source-verified |
+| Scheduler/Night caller | `applyFieldOperationCompletion`; agronomy tick | source-verified |
+| Persisted state/invariants | `stand.plantingDay`, `yieldPotentialPerAcre`, `flowerCutting.cycleStartDay` | source-verified |
+| Observation/alert | field status `gddFraction`, `standGddAccrued`; planting-window warning via `outsideCatalogWindowWarning` | source-verified |
+| Ledger/NAV | seed expense posts at booking (`seedExpenseCents`), seed SKU consumption | source-verified |
+| Exact symbols | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` (cut_flowers at line 155), `#plantingDateYieldFactor`, `#soilTemperatureGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`; `src/farmbench/tools/registry-work-order-planting.ts` | source-verified |
+
+## Detail
+
+- `PLANTING_SLOPES.cut_flowers = { optimalDay: 112, lossPerDayEarly: 0.003, lossPerDayLate: 0.006, minSoilTempC: 5 }` — early cold planting and late planting both reduce fitness; late planting also compresses the four-cut GDD budget (see stage-04 arithmetic).
+- `FINAL_PLANTING_DAYS` has no `cut_flowers` entry (`NON_RMA_FINAL_PLANTING_DAYS` lists cover_mix etc., not flowers) → `finalPlantingCoverage('cut_flowers', …)` returns `no_deadline_priced` (F-09).
+- Prevented-planting insurance: `cropPolicyActiveFor` explicitly returns `false` for `isFlowerCropId` (no RMA bushel policy for ornamental bunches), so prevented-planting indemnity is N/A by design; the harvest path still checks `preventedPlantingEncumbranceAcresForCrop`.
+- Replant: `replant` work order re-binds seed/labour/machine and produces a new stand through `applyPlantCompletion` (not a notice).
+
+## Status
+
+**Partially effective** — slope + soil gate live; no final planting deadline (F-09). Evidence: `source-verified`; runtime not probed.

@@ -1,43 +1,60 @@
-# Stage 7 — Repeatable and economical
+# Repeatable and economical — second cycle, arithmetic and verdict split
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+Covers the **Repeatable and economical** gate and the repeatability/economics half of section-3
+**stage 8**. Evidence class: `source-verified`; no runtime probe was performed.
 
-**Verdict:** Technical support **Pass** (source-derived); economic viability **Not established** (runtime not re-probed). Evidence class: source-verified for mechanics; no runtime-probed claims.
+## Repeatability
 
-## Repeatability evidence matrix
+- `send_to_processing` is stateless with respect to the processor beyond persisted
+  `reputation`, `scheduled`, `processorSlotLedger` and `processorDeliveryUsage`; a second delivery
+  on a later day re-reads the updated base score and creates a fresh `PROC-` scheduled row.
+- Because `state.reputation` is carried across crop-year rollover with no reset, a second season
+  starts with the previous season's standing; a second delivery therefore prices from that standing.
+- A missed pickup reschedules the same row (+3 days) and is retried at Night; the same delivery can
+  be retried. `get_processor_queue` reports remaining capacity, and the slot ledger blocks an
+  over-capacity load before head is removed.
+- **Not executed**: no fixed-seed 365-day run was run, so "terminal state without harness faults"
+  and "second season works" are source-extrapolated, not runtime-probed.
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| Standing persists across seasons | `reputation.ts#adjustReputation` writes into `state.reputation.counterparties`; `scenario.ts#buildStartingState` seeds once; `tick.ts#runTick` carries state forward; no year-boundary reset of `reputation` exists in `reputation.ts` | source-verified |
-| A second processor delivery reads the updated score | `markets.ts:1922–1925` re-reads `getBuyerStanding` after `recordWelfareReputation`; the next `send_to_processing` reads at 1428 | source-verified |
-| Per-processor repeat caveat | `resolveProcessorReputationKey` always falls back to base `processor` (`reputation.ts:345–354`), so repeated cycles move the shared base score, not a per-processor score — PROC-M1 | source-verified |
-| Guard paths fail safely | `UNKNOWN_HERD`, `VALIDATION_ERROR`, `BUYER_SUSPENDED`, capacity/welfare refusals all return `state` unchanged (`markets.ts:1430–1478`, `buyer-standing.ts:222–235`, `livestock-processing.ts:966–1019`) | source-verified |
-| Idempotent retry | `dispatcher.ts#invokeTool` failure-key/call-id lock; `market-system.ts#settleProcessingItems` removes the due item after posting, so a second Night pass cannot re-collect | source-verified |
-| Terminal state reachable in a full season | `tick.ts#CANONICAL_SYSTEM_ORDER` (26–43) runs 16 systems per phase; `runTick` (83–120) is the canonical choke point used by the run/season harness; circuit is pure state transformation with invariants | source-verified (structure), **not** runtime-probed |
-| No harness faults in a 365-day run | Not re-probed; this audit does not execute a run and no fixed-seed dispatcher probe was authorized | not verified |
+## Economic arithmetic (source-derived, not a profitability verdict)
 
-## Economics — reported separately
+With `price = 0.95 + score/1000`, `terms = 0.90 + score/500`, default 50 and
+`lag = max(1, round(14 / terms))`:
 
-| Question | Result | Evidence class |
-|---|---|---|
-| Does processor standing change payout/terms numerically? | Yes, source-derived: price multiplier `0.95 + score/1000` applied at `markets.ts:1832`; terms multiplier `0.9 + score/500` applied at `markets.ts:1439` (14-day base lag) | source-verified arithmetic |
-| Is the processor sale profitable for the farm? | **Not established.** No fixed-seed 365-day run was executed; payout depends on herd value/weight, welfare grade, certification, transport and catalog price, none of which were aggregated over a season in this audit | not verified |
-| Does one seed prove entity profitability? | No. The prompt explicitly forbids treating one seed or generic reference profitability as proof | not verified |
+| Standing | Band | Price multiplier | Terms multiplier | Default pickup lag |
+|---|---|---|---|---|
+| 0..14 | blacklisted | 0.95 | 0.90 | 16 days (sale refused) |
+| 15..34 | watch | 0.95..0.984 | 0.90..0.968 | 16..14 days |
+| 35..64 | neutral | 0.985..1.014 | 0.97..1.028 | 14 days |
+| 65..84 | good | 1.015..1.034 | 1.03..1.068 | 14..13 days |
+| 85..100 | trusted | 1.035..1.05 | 1.07..1.10 | 13 days |
 
-`lat.md/scoring.md#Evidence and counterfactual lanes` records committed careful-vs-control lens counterfactuals on seed 3 as a **committed-artifact**; it is dated evidence, not proof that today's source produces the same 365-day outcome. No such artifact was used to claim processor profitability here.
+- Standing gain from a welfare-compliant delivery: `min(3, 1 + floor((welfare - 50)/20))` per
+  call, independent of head count; a below-standard score cannot reach the write (gate rejects
+  first). A pickup miss docks `min(6, 3 * misses)`.
+- Because the gain is per call, 17 one-head deliveries at welfare ≥90 raise the standing from 50
+  to 100 (the cap), while one 60-head delivery raises it by only 3. Combined with an unbounded
+  number of `sell_product` calls each adding `recordSaleReputation` (+1 or +2), the trust band can
+  be farmed cheaply. PR-M3.
+- Processor standing has **no NAV value** (only neighbours and landlord are priced in
+  `environmentalQualityBreakdown`), so the economic result is the realised sale price, pickup lag
+  and access effect, not a balance-sheet mark.
+- A processor standing below 15 blocks `send_to_processing` entirely (`BUYER_SUSPENDED`), so the
+  price/terms floor is not actually realisable on that outlet; the 0.95/0.90 row is the block.
+- **No generic reference profitability** is asserted here, and one seed or a reference run would
+  not establish entity profitability.
 
-## Complete trace
+## Technical support vs economics
 
-- **Public tool/action:** `send_to_processing(process)` repeated; `rehome_livestock` and ecosystem clawback as alternate standing writers.
-- **Exact schema / registration / availability:** `01-exposed.md`.
-- **Handler:** `markets.ts#marketsToolEntries` order 66.
-- **Engine mutation:** as in `03-executed.md` / `04-effective.md`.
-- **Scheduler/Night caller:** `market-system.ts#settleDueProcessing`.
-- **Persisted state / invariants:** `reputation`, `scheduled`, `ledger`, NAV via `scoring.ts#computeDetailedNav`.
-- **Observation / alert:** `buyerTerms`, `get_reputation`, `get_processor_queue`.
-- **Ledger/NAV:** once-keyed receivable and Night cash collection.
-- **Evidence class:** source-verified (technical), not verified (economic / runtime).
+- **Technical support: partially functional** (source-verified). The main loop works on the
+  `send_to_processing` path; the other two processor outlets bypass standing, the per-id key is
+  inert, and observation misdirects the agent. See [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result: not established.** No fixed-seed 365-day run was executed. Source arithmetic
+  shows bounded multipliers and a repeatable settlement loop, and identifies a cheap volumed-split
+  standing farm (PR-M3), but it does not establish a positive or negative processor-entity return.
 
-## Assessment
+## Status
 
-Technically repeatable and guard-safe from source. Economic viability is explicitly not claimed: no run was executed, and the operator forbade a fixed-seed dispatcher probe. This stage does not upgrade the overall verdict beyond Partially functional.
+- **Repeatable and economical: partial by source trace.** Repeatable structure exists; economics
+  are not runtime-probed; PR-M3 is an economic exploit on the standing scale.
+

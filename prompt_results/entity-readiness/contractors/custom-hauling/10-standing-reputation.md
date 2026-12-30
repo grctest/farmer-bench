@@ -1,46 +1,37 @@
-# Stage 10 — Standing and reputation consequences
+# 10. Standing and reputation consequences
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` (contractor standing 50) · horizon 365 days / 1,460 ticks. Runtime not re-probed.
+## Scope
 
-**Stage verdict: Fully functional.** +2/−3, persistence, the 0.8/1.0/1.2 mapping and the observation surface are all present and single-writer; the pricing leak is recorded under stage 5.
+Verify +2 for honouring and −3 for cancellation, `0.8 + standing/250` (0→0.8, 50→1.0, 100→1.2) capacity mapping, persistence and observation/status surfacing.
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | `COUNTERPARTY.contractor='contractor'`; `getCounterpartyReputation`; `adjustReputation`; `reputationBand` with `REPUTATION_TRUSTED_MIN_SCORE=85`; `contractorAllocationFactor`; `reputationAdjustedContractorCapacityPct`. | `src/farmbench/engine/reputation.ts:16-40,85-100,136-154,196-243`; `contractor-capacity.ts:561-591` | source-verified |
+| **Reachable** | Contractor reputation is seeded in `createReputationState(Object.values(COUNTERPARTY))`; read from persisted state in `contractorContext`. | `scenario.ts:805-806`; `hire-contractor.ts:166-184` | source-verified |
+| **Executed** | Immediate honour calls `adjustReputation(contractor, +2)`; Night settlement calls `adjustReputation(contractor, +2)`; cancellation calls `adjustReputation(contractor, -3)`. Probe: immediate → 52; Night settlement 50→52; cancellation 50→47. | `hire-contractor.ts:1484-1508`; `coop-system.ts:1559-1586,868-885`; probe `immediateHaul`, `cancellation`, `nightSettlement` | runtime-probed |
+| **Effective** | `contractorAllocationFactor` returns `0.8 + score/250` clamped 0..100 score (0→0.8, 50→1.0, 100→1.2); `reputationAdjustedContractorCapacityPct` multiplies remaining capacity and clamps 0..100. The scoring is persisted and used in the next quote. `/contractorMarket`/observation expose the updated score. | `contractor-capacity.ts:561-591`; `observe-views.ts:8514-8517`; probe `bookedHire.observationContractorScore` | source-verified + runtime-probed |
+| **Observable & recoverable** | Observation exposes `contractorScore`, `contractorBand`, `contractorAllocationFactor`; booking rows expose `standingOnSettle:2`, `standingOnCancel:-3`; `get_contractor_market` returns `contractorScore`; `get_shared_market` returns `contractorScore`. | `observe-views.ts:8514-8525`; `machinery.ts:2100-2110`; `foundation.ts:1062-1065` | source-verified + runtime-probed |
+| **Settled & durable** | Reputation record is persisted on `state.reputation.counterparties.contractor`; `adjustReputation` bounds 0..100 and stamps day/year/reason; survives snapshots because it is part of FarmState. | `reputation.ts:196-243` | source-verified + runtime-probed |
+| **Repeatable & economical** | Standing changes affect capacity/queue priority (not the raw charge directly), so quote displays can disagree with charges through F-03; the reputation mechanics themselves are repeatable and bounded. | probe `quoteConsistency`; `contractor-capacity.ts` | runtime-probed + source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 10.1 | Honouring a booking grants +2 | source-verified | `coop-system.ts` (1427–1454) `adjustReputation(COUNTERPARTY.contractor, 2, 'contractor booking honoured')`; immediate path `hire-contractor.ts` (1262–1276) `+2 'contractor job honoured'` |
-| 10.2 | Cancellation or lapse applies −3 | source-verified | `settleBookingForfeiture` (`coop-system.ts:787-814`); `cancel_contractor_booking` reuses it (`machinery.ts:2017-2022`) |
-| 10.3 | The score is clamped 0..100 and persisted | source-verified | `reputation.ts#adjustReputation` (196–249), `#clampScore`; `REPUTATION_MIN_SCORE`/`MAX` (77–79) |
-| 10.4 | `reputationAdjustedContractorCapacityPct` reads the updated score on the next booking | source-verified | `hire-contractor.ts#contractorContext` (144–153) reads `getCounterpartyReputation` at each call; `contractorAllocationFactor` (522–527) |
-| 10.5 | 0/50/100 maps to 0.8/1.0/1.2 | source-verified | `0.8 + score/250` (526); pinned by `tests/contractor-quote.test.ts` (not run) |
-| 10.6 | The score is surfaced in `buildObservation`/status | source-verified | `observe-views.ts` (5809–5811): `contractorScore`, `contractorBand` (`reputationBand`), `contractorAllocationFactor`; `get_contractor_market` returns `contractorScore` and `cancellationPct` (`machinery.ts:1974-1976`); `get_labour_status` exposes `crewPool`/recorded bookings |
-| 10.11 | Trusted band uses the persisted shared threshold | source-verified | `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` = 85 (90), `#reputationBand` (93–100) |
-| 10.7 | The score moves once per booking | source-verified | Settlement removes the item after the adjust; notice guard blocks replay |
-| 10.8 | Standing is applied to capacity only | source-verified | **Fail** (stage 5): it also prices the rate (HL-M1) |
-| 10.9 | A booking is bounded so standing cannot be farmed without limit | source-verified | 32 live bookings (`FOUNDATION_BOUNDS.maxContractorTerms`); +2 each → at most +64 from 50 |
-| 10.10 | The +2/−3 are the only standing moves on this service | source-verified | No other `adjustReputation(COUNTERPARTY.contractor, ...)` in the hire/settlement path (grep of `src/farmbench` shows the two writers above) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| +2 honouring | `CONTRACTOR_BOOKING_SETTLE_STANDING` / immediate `adjustReputation(...,2)` | source-verified + runtime-probed | pass |
+| −3 cancellation | `CONTRACTOR_BOOKING_CANCEL_STANDING` | runtime-probed | pass |
+| 0.8/1.0/1.2 factor | `contractorAllocationFactor`, `reputationAdjustedContractorCapacityPct` | source-verified | pass |
+| Persisted state | `adjustReputation`, `state.reputation` | source-verified + runtime-probed | pass |
+| Surfaced in observation/status | `buildObservation`, `get_contractor_market`, `get_shared_market` | source-verified + runtime-probed | pass |
+| Score → capacity on next quote | `contractorAdjustedRemainingPct` | source-verified + runtime-probed | pass (price display mismatch F-03) |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `hire_contractor`, `cancel_contractor_booking`, `get_contractor_market`, `get_observation`. |
-| Registration and availability predicate | As stage 1. |
-| Handler | `hireContractorToolEntry`; `cancel_contractor_booking`; `settleDueContractorBookings`. |
-| Engine mutation | `adjustReputation` writes `reputation.counterparties.contractor`. |
-| Scheduler/Night caller | Night settlement applies the honour; the tool applies the immediate honour. |
-| Persisted state and invariants | `CounterpartyReputationState {score, defaults, violations, lastUpdateYearIndex, lastUpdateDay, lastReason}`. |
-| Observation/alert | `contractorScore`/`contractorBand`/`contractorAllocationFactor`; `get_contractor_market.contractorScore`. |
-| Ledger/NAV settlement | Reputation itself is not valued into NAV (`reputation.ts` header note); it changes price/terms/access |
-| Exact source symbols | `COUNTERPARTY.contractor`, `adjustReputation`, `getCounterpartyReputation`, `reputationBand`, `REPUTATION_TRUSTED_MIN_SCORE`, `contractorAllocationFactor`, `reputationAdjustedContractorCapacityPct`. |
-| Evidence class | source-verified. |
+- **F-03 (High)** is a cross-stage issue: standing-affecting adjusted remaining is used in the published quote, while the charge stays on raw remaining. Standing capacity mapping itself is correct.
 
-## Detail
+## Stage verdict
 
-Opening standing is 50 (neutral). One honoured booking takes it to 52; a cancellation to 47. With the 32-booking cap, a run that honours everything can reach 100 and a run that forfeits everything can reach 0. The observation publishes the score, band and allocation factor every round, so an agent can plan around a damaged relationship.
+**Fully functional.** Standing changes are persisted, applied once per event, bounded, exposed to the agent, and feed the next capacity calculation; only the quote-vs-charge basis mismatch (F-03) distorts the economic presentation.
 
-The one flaw is that the score also moves the rate (stage 5). At score 100 the same week is ~11% cheaper at mid-capacity; at score 0 it is ~11% dearer. That contradicts the "priority signal" documentation, but the standing mechanics themselves (moves, persistence, bounds, disclosure) are complete.
-
-## Findings raised
-
-- HL-M1 (Medium) — standing prices the rate as well as capacity (owned by stage 5).

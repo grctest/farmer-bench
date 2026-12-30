@@ -1,57 +1,70 @@
-# Stage 4 - Penalty band
+# 04 — Penalty band: does a score below 50 apply a real penalty?
 
-**Question:** does a score below 50 apply a real penalty at settlement, not just a label?
+Stage question: is a score below `WELFARE_MINIMUM_STANDARD` (50) a real cash
+penalty at settlement, or just a label?
 
-## What the docs promise
+## Source trace
 
-- `lat.md/livestock-systems.md#Welfare and husbandry`: `WELFARE_MINIMUM_STANDARD` is 50, "the no-discount floor"; bands step 85/65/50/30.
-- `lat.md/livestock-systems.md#Movement, processing, and reportables`: "Processor acceptance requires welfare score 50; non-processor live and cull outlets can settle below that score with a welfare discount rather than a universal minimum gate."
+`welfarePremiumMultiplier` (see [03-premium-helper.md](03-premium-helper.md))
+returns, for `score < 50`:
 
-## The curve (probe, seed 1)
-
-Calling `welfarePremiumMultiplier` directly:
-
-| score | 0 | 30 | 49 | 50 | 65 | 66 | 85 | 100 |
-|-------|---|----|----|----|----|----|----|-----|
-| multiplier | 0.900 | 0.960 | 0.998 | 1.000 | 1.000 | 1.002 | 1.046 | 1.080 |
-
-The below-50 band is a genuine cash haircut (up to -10%), but it is very shallow near the floor: at 49 it is only -0.2%, at 45 -1%.
-
-## Where the band is applied
-
-| Outlet | Evidence | Band applied? |
-|--------|----------|---------------|
-| `sell_product` (product sale) | `registry-livestock-sales.ts:1073` -> `1226-1245` | Yes |
-| `manage_livestock action:sell` | `registry-livestock.ts:2794-2801` | Yes |
-| Auction (`manage_livestock action:auction`) | `registry-livestock-depth.ts:411-423` | Yes |
-| `send_to_processing` | `livestock-processing.ts:1140` via `markets.ts:1806-1833` | Yes |
-| Processor delivery (`manage_livestock action:processor_delivery`) | `registry-livestock-depth.ts:786-798` | Yes |
-| `sell_direct` (livestock product) | delegates to `sellLivestockProduct`, `market-channels.ts:1021` | Yes |
-| `cull_livestock` | `animal-care.ts:1047-1086` | **No** |
-
-## Findings in this stage
-
-### F4 (Medium) - `cull_livestock` settles without the welfare band
-
-`cull_livestock` (`src/farmbench/tools/registry/animal-care.ts:980-1151`) computes `transportWelfare({..., welfareScore: herdWelfare(state, herd).score})` (`1047-1052`) and then `payoutCents = priceCentsPerHead * headCount * transport.payoutMultiplier` (`1084-1086`). But `transportWelfare` (`src/farmbench/engine/livestock-welfare.ts:328-374`) never uses `welfareScore` in `payoutMultiplier`: the multiplier is built from `conditionMultiplier`, `shrinkPct` and `mortalityPct` (`354-366`), and `welfareScore` only feeds the informational `welfareDelta` (`370`). `cull_livestock` never calls `welfarePremiumMultiplier`.
-
-Fixed-seed probe P8 (seed 1, same herd H-001, 1 head):
-
-```
-cull_livestock                -> priceCentsPerHead 120, payoutCents 116   (120 x 0.97 transport)
-manage_livestock action:sell  -> priceCentsPerHead 124 (= round(120 x 1.034)), netRevenueCents 118
+```ts
+Math.round((0.9 + (bounded / WELFARE_MINIMUM_STANDARD) * 0.1) * 1000) / 1000
 ```
 
-The 120c base is identical; only the second outlet applies the welfare band. This contradicts the documented "cull outlets ... settle ... with a welfare discount" for the non-processor band and makes `cull_livestock` a welfare-blind escape hatch (it is also the `enablingTool` advertised by `get_cull_quote`, `quotes.ts:477`).
+So the band maps 0 → 0.900, 25 → 0.950, 43 → 0.986, 49 → 0.998, 50 → 1.000.
+Every live sale path in [03-premium-helper.md](03-premium-helper.md) applies this
+multiplier (`sellLivestockProduct` settlement stage, `sellLivestock` live-head,
+`auction`, `processorDeliveryAcceptance`, `processorTransportSettlement`), so a
+sub-50 herd is repriced wherever it sells.
 
-**Fix:** in `cull_livestock`, multiply `payoutCents` by `welfarePremiumMultiplier(herdWelfare(state, herd).score)` (or route it through the shared `cullQuoteForHerd` + band seam) and publish `welfareScore`/`welfareMultiplier` in the result.
+## Runtime evidence (`--seed 1`, arms `SELL_LOW` / `PROCESSOR_LOW`)
 
-### F10 (Low) - the below-floor discount is shallow enough to be profitably ignored
+The probe patches `H-001` into a genuine below-50 state (before the sale call):
 
-At 49 the band is -0.2%, at 40 -4%, at 30 -4% (the "poor" band edge). Daily feed/water/care has real cost, so an agent optimising cash could rationally let a herd slide just under 50 at non-processor outlets. The processor floor is the only hard consequence. This is a calibration observation, not a wiring bug.
+```
+score 43, band "poor", meetsMinimumStandard false, premiumMultiplier 0.986
+components: space 10, housing 12, health 8, bedding 3, scc 10, care 0, procedure 0.5
+issues: ["overstocked","confined","low health","stale bedding","care overdue"]
+```
 
-**Fix (deliberate, hash-affecting):** either widen the below-50 curve (e.g. 0.75 at 0) or publish the discount explicitly in every sale result so the agent sees the number it paid. Do not change silently: it moves golden hashes.
+Then the normal public sale tools run unchanged:
 
-## Verdict for the stage
+| arm | sale | welfareScore | multiplier | revenue / cash |
+|---|---|---|---|---|
+| `SELL_HIGH` | 12 eggs | 87 | 1.05 | 336 revenue, +335 cash |
+| `SELL_LOW` | 12 eggs | 43 | 0.986 | 316 revenue, +315 cash |
+| `PROCESSOR_LOW` | `send_to_processing` 10 head | 43 | — | `DELIVERY_REJECTED` |
 
-**Partial.** The penalty is real in five settlement paths and at the processor gate, but `cull_livestock` omits it and the curve is shallow. A below-50 herd is priced with a discount almost everywhere - not everywhere, and not steeply.
+The below-50 eggs sale pays **316c vs 320c base** — the penalty exists and is
+applied at settlement, but it is only 1.4% at score 43.
+
+## Verdict: partial — the band is real but nearly flat
+
+- **Works.** The negative band is live, not a label: score 43 lowered revenue
+  from 320 to 316 and cash from 320 to 315 on the same lot; at the processor
+  the same score is rejected outright (see
+  [05-minimum-standard.md](05-minimum-standard.md)).
+- **Finding H-1 (high, calibration).** The penalty curve is almost flat:
+  a herd 1 point below the standard (49) is discounted **0.2%**, and a herd at 0
+  gets the full 10%. The step from 49 (0.998) to 65 (1.0) is effectively
+  invisible to an agent comparing sale quotes, so "below 50 penalizes" is
+  economically weak unless the agent also hits the processor floor.
+  Fix: steepen the band, e.g. `0.85 + (score / 50) * 0.12` (0.85 → 0.97) or a
+  stepped curve (`<30: 0.80`, `30–49: 0.90–0.97`), and publish a band table in
+  `lat.md/livestock-systems.md#Welfare and husbandry`.
+- **Finding M-3 (medium, reachability).** A 60-head, correctly spaced layer
+  flock cannot reach the penalty band through care neglect alone: the floor is
+  space 25 + housing 12 + scc 10 + bedding 3 + health 0 + care 0 = 50 exactly.
+  Crossing below 50 requires overstocking (`space → 0–10`), a high-SCC dairy
+  herd, or a negative procedure record. In the seed-1 window the penalty band is
+  therefore only reachable by a deliberately overstocked herd (the probe's
+  `head: 1400` patch).
+  Fix: either lower the space ceiling contribution for confinement/overstock
+  (e.g. drop `housingScore` for `confined` from 12 to 8) or raise
+  `WELFARE_MINIMUM_STANDARD` relative to the achievable floor; document the
+  reachable range beside the constant.
+- **Finding L-1 (low, observability).** The pre-sale `sales.saleableLots` quote
+  does not include the welfare multiplier either way (see
+  [03-premium-helper.md](03-premium-helper.md)); the agent sees only the herd
+  `premiumMultiplier`. A below-50 multiplier is easy to miss.

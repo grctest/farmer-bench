@@ -1,56 +1,52 @@
-# Stage 11: Failure modes and recovery
+# Stage 11 — Failure modes and recovery
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Partially functional (source-verified; one Low hint mismatch, one High
+economic defect noted elsewhere).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Every rejection is a registered result code on a registered tool. |
-| Reachable | PASS | Each failure is reachable from source (scale at opening, duplicate after purchase, outage via `report_grid_outage`, wear via worked Nights). |
-| Executed | PASS | Handlers return before posting or mutating on each refusal. |
-| Effective | PARTIAL | Codes are specific and non-destructive; several carry no enabling tool or a phantom one. |
-| Observable and recoverable | PARTIAL | Scale/cap/cash/duplicate are readable; no-dryer and worn-asset remedies misdirect. |
-| Settled and durable | PASS | No failed automation mints inventory or cash; the once keys block replays. |
-| Repeatable and economical | PARTIAL | Retry after adding land/cash works; dryer and worn-asset recovery do not. |
+| Failure | Layer / code | Non-destructive | Next path | Evidence |
+|---|---|---|---|---|
+| Scale below 60 acres | `automation-assets.ts#buyAutomationAsset` → `SCALE_NOT_MET` | yes (returns input state) | `currentScale`/`minScale` in data; tool reports `enablingTool: get_automation_status` (weak) | source-verified |
+| Asset cap (20) | `buyAutomationAsset` → `RECORD_CAP_EXCEEDED` | yes | `enablingTool: sell_automation` | source-verified |
+| Insufficient cash | `buyAutomationAsset` → `INSUFFICIENT_FUNDS` | yes | `enablingTool: borrow_operating_line` | source-verified |
+| Duplicate purchase | `buyAutomationAsset` → `ALREADY_INSTALLED` (mapped `PRECONDITION_FAILED`) | yes | asset already exists; `reason: ALREADY_INSTALLED` | source-verified |
+| Unknown asset kind | `buy_automation` → `UNKNOWN_PRODUCT` | yes | `allowed` via get status profiles | source-verified |
+| Unbound/ambiguous rule | `automation.ts#runNightAutomations` → `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | yes | advisory names `set_automation` with `assetId`/distinct `ruleId`; worn-out names `service_automation`; none names `buy_automation` | source-verified |
+| No power / load > backup | `automation.ts#runNightAutomations` → `power_unavailable` + `POWER_UNAVAILABLE` | yes | `refuel_generator` / `buy_automation`; `get_power_status` | source-verified |
+| Worn-out (0 %) | `automation-assets.ts#assetsForRuleKind` excludes; advisory | yes | `service_automation` | source-verified |
+| No persisted dryer | `automation-effects.ts#autoGrainDrying` → `AUTOMATION_NO_DRYER` | yes | `manage_storage` (`set_drying_temp` / `dry_batch`) | source-verified |
+| Dryer out of service / condition 0 | `autoGrainDrying` → `AUTOMATION_DRYER_UNSERVICED` | yes | `manage_storage` (note), `service_automation` (stale map) | source-verified |
+| Dryer tank short | `autoGrainDrying` → `AUTOMATION_NO_DRYER_FUEL` | yes | `manage_storage` (refuel_dryer) | source-verified |
+| Drying cash short | `autoGrainDrying` → `AUTOMATION_NO_CASH` | yes | map says `pay_payroll` (wrong); message says metered fuel unaffordable | source-verified |
+| Replay of same Night | `autoGrainDrying` once key → no second settle | yes | idempotent | source-verified |
+| Second purchase of same kind | `ALREADY_INSTALLED` before ledger | yes | none needed | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status`, `manage_storage`. |
-| Registration/availability predicate | Operations/storage/infrastructure entries as registered; no hidden gates. |
-| Handler | `buyAutomationAsset`, `setAutomation`, `serviceAutomationAsset`, `reportGridOutage`, `refuelDryer`. |
-| Engine mutation | Failure branches return the original `state` reference before ledger or asset writes. |
-| Scheduler/Night caller | Worn/no-power/no-dryer branches log executions and notices without wearing the asset. |
-| Persisted state/invariants | No partial writes; ledger stays balanced. |
-| Observation | Codes plus `data` reasons; `POWER_UNAVAILABLE`, `AUTOMATION_NO_DRYER`, `AUTOMATION_RULE_ADVISORY`, condition alerts. |
-| Ledger/NAV settlement | No posting on refusal; once keys prevent double posting on retry. |
-| Exact source symbol | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`, `#serviceAutomationAsset`; `src/farmbench/engine/automation.ts#runNightAutomations`. |
-
-## Entity-specific checks
-
-| Failure | Rejection and visibility | Recovery | Non-destructive? |
-|---|---|---|---|
-| Scale not met | `SCALE_NOT_MET`; data has `currentScale`, `minScale`, `scaleBasis`, `capitalCents` | Acquire field acres | Yes |
-| Cap exceeded | `RECORD_CAP_EXCEEDED`; data echoes the kind profile | Sell another automation asset | Yes |
-| Insufficient cash | `INSUFFICIENT_FUNDS`; data echoes the profile | Borrow/earn; no enabling tool named | Yes |
-| Duplicate purchase | `PRECONDITION_FAILED`, `reason: ALREADY_INSTALLED`, `enablingTool: get_automation_status` | Service or sell the existing one | Yes |
-| Unbound/advisory rule | `AUTOMATION_RULE_ADVISORY`; execution `no_execution_seam` | `set_automation` with `assetId`/`ruleId` | Yes (adds a notice) |
-| No power | `power_unavailable`; `POWER_UNAVAILABLE` | `get_power_status`, `refuel_generator`, `report_grid_outage` | Yes |
-| Worn-out condition | `AUTOMATION_ASSET_WORN_OUT` alert | Alert says `service_automation`; notice map says `buy_automation` | Yes |
-| Failed Night execution | `applied:false` with a reason, persisted in `lastAutomationNight` | Reason text; no dedicated retry verb | Yes |
-| No dryer | `AUTOMATION_NO_DRYER` | `manage_storage` (manual drying) | Yes |
-
-- **No mint on failure.** Every refusal returns before `postLedgerEntry`; the Night effect's replay guard (`hasLedgerOnceKey(dryerBatchOnceKey)`) prevents a re-run from double-charging fuel or double-drying.
-- **Actionable path gaps.** `INSUFFICIENT_FUNDS` names no enabling tool; `AUTOMATION_NO_DRYER` cannot be resolved for the controller; a worn asset's notice points to a refused purchase.
-- **Rule failure is not silent.** The execution log and the advisory notice both persist, and `get_power_status`/`get_automation_status` expose the last Night.
-
-## Findings
-
-- `GDC-06` **Medium** - worn-out map.
-- `GDC-07` **Medium** - advisory recovery text.
-- `GDC-10` **Medium** - dryer recovery hints.
-- `GDC-18` **Low** - stale rules after sale.
-
-Back to the [pack index](README.md).
+- All purchase rejections return `{state, code}` with the original `state`; the
+  tool returns `state` unchanged and a structured `data` block. No ledger entry,
+  no asset mintage, no cash change.
+- Night failures are logged as `executions` entries with `applied: false` and a
+  specific `reason`; each also appends a notice with `enablingTool` (where
+  built). No inventory, cash or condition change occurs on a failed effect
+  (`executeAutomationAsset` only wears when `didWork`).
+- **GDC-F2 (Low):** scale refusal's `enablingTool: get_automation_status` is
+  read-only; the true remedy is `create_lease` or `buy_land`. The data still
+  discloses `minScale`, `scaleBasis`, `currentScale`, so the agent can discover
+  the gap, but the next tool is not named.
+- **GDC-F3 (Low):** `AUTOMATION_NO_CASH` maps to `pay_payroll` (a payroll
+  settlement tool) in `NOTICE_TOOL_BY_CODE`; the correct recovery is
+  `borrow_operating_line` (or selling grain). The note carries no
+  `enablingTool`, so the bad map entry is the visible hint.
+- **GDC-F5 (Low):** `AUTOMATION_DRYER_UNSERVICED` map entry points at
+  `service_automation` and `AUTOMATION_NO_DRYER_FUEL` at the yard `refuel` tool;
+  the notice bodies say `manage_storage` and the notes supply `enablingTool:
+  manage_storage`. Map entries should be corrected to `manage_storage`.
+- No failed automation path mints inventory or cash: all effects either return
+  the same state object (no-op) or return a freshly-built state whose only money
+  movement is the metered fuel ledger entry (which is only posted on the
+  success pass).
+- One economic failure path remains: the overflow-batch fuel under-billing
+  (`GDC-F1`, stage 05) means a "successful" Night can bill less fuel than the
+  manual authority — an economic exploit, not a crash.

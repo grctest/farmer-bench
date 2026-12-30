@@ -1,38 +1,61 @@
-# Farm lender credit relationship entity audit (`farm_lender`)
+# The farm lender — FarmBench individual-entity audit
 
-Re-audit of one counterparty relationship: the `farm_lender` credit surface in FarmBench. Source-only audit (no tests, no check chain, no live provider, no dispatcher probe were run). Seed `3` · ruleset `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks (recorded for any future probe; no run was executed).
+Audit of the `farm_lender` credit relationship against `prompts/plan-prompt/contractors-17-farm-lender.md`. Re-derived from current source on 2026-12-28.
 
-## Verdict
+## Overall verdict
 
-**Overall: Partially functional.**
+**Partially functional** — the core credit relationship is real, state-driven and mostly wired end to end (package → limit/spread, covenants → fee/step-up, pledge → lien release sale gate, guarantee pricing, ledger/NAV settlement). Four material gaps keep it from fully functional: full terms cannot be reached in year 0, two sale outlets bypass the lien gate, pledged collateral is double-counted in the draw ceiling after a post-filing pledge, and duplicate package document input corrupts state.
 
-- **Technical support: Partially functional.** The credit tools are registered once, provider-visible, reachable without hidden state, and several of them genuinely mutate terms, cash and sale eligibility. High defects remain in enforcement and durability: lien release is not bound to the secured debt, pledged grain is counted twice in the draw ceiling, one covenant has no writer, the donation outlet bypasses the lien gate, a complete filing can zero the draw ceiling, Night borrowing bypasses the persisted limit, and a rollover freeze is irreversible.
-- **Economic: Not verifiable.** No fixed-seed 365-day run was executed (operator constraint), so no profitability claim is made in either direction. Source-derived arithmetic shows the package can reduce the line to zero on the canonical opening farm and a frozen line is never restored, so economic value is not established.
+- **Technical support:** wired but incomplete (one Critical, three High, seven Medium, five Low; see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic viability:** **not verified**. No fixed-seed dispatcher or provider probe was run. The cost-of-credit arithmetic below is source-derived only.
 
-## Stage results
+## Audit frame (fixed and recorded)
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-service-discovery.md](01-identity-service-discovery.md) | Partial |
-| 2 | What it does versus what it records | [02-effects-vs-records.md](02-effects-vs-records.md) | Partial |
-| 3 | Best time to engage | [03-best-time-window.md](03-best-time-window.md) | Partial |
-| 4 | Worst time and window consequences | [04-worst-time-window-consequences.md](04-worst-time-window-consequences.md) | Partial |
-| 5 | Booking, lead time and capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Partial |
-| 6 | Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Partial |
-| 7 | Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partial |
-| 8 | Cancellation, penalties and failure modes | [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) | Partial |
-| 9 | Interaction with fields, herds, machines and staff | [09-cross-domain.md](09-cross-domain.md) | Partial |
-| 10 | Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Pass (with LEND-12) |
-| 11 | Standing and reputation | [11-standing-reputation.md](11-standing-reputation.md) | Partial |
-| 12 | Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable (economics); Partial (repeatability) |
-| 13 | Invariants, guard paths and 365-day durability | [13-invariants-guard-paths-durability.md](13-invariants-guard-paths-durability.md) | Partial |
-
-## Findings
-
-[findings-and-fixes.md](findings-and-fixes.md) - **0 Critical, 7 High, 13 Medium, 6 Low** (26 total).
-
-High: LEND-01 lien release not bound to secured debt · LEND-02 pledged grain double-counted · LEND-03 collateral-sale covenant has no writer · LEND-04 donation bypasses lien guard · LEND-05 complete filing can zero the line · LEND-06 Night borrowing bypasses package limit · LEND-07 rollover freeze irreversible.
+- Seed: canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`).
+- Ruleset: `realism_v1` defaults.
+- Opening scenario: canonical standard (yearIndex 0, day 1, morning); starting cash 10,000,000¢, operating line 5,000,000¢.
+- Horizon: 365 days (yearIndex 0, days 1–365) for the benchmark season.
+- Evidence classes: `source-verified` for every claim in this report; no `runtime-probed` claim was made. Two direct handler-level sanity invocations (not dispatcher, not provider) were used only to corroborate the duplicate-document and double-count source readings and are called out where used.
 
 ## Method
 
-[verification.md](verification.md) - evidence rules, sources read, configuration, what was not run, and how prior findings were re-verified. This folder replaces the earlier pass's stage documents (`01-exposed` … `07-repeatable-economical`), which were removed.
+- Read-only audit. No `src/`, test, catalog, config or `lat.md/` file was modified.
+- Read the non-test `lat.md/` docs, `README.md`, `CHANGELOG.md` and the current source under `src/farmbench/engine/{lender,credit,finance,ledger,scoring,observe,tick,reputation,covenant-markers}.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/{finance,finance-credit}.ts`, `src/farmbench/tools/registry.ts` and the sale outlets.
+- Traced registry → dispatch schema → availability → handler → engine mutation → Night/scoring → observation → invariants for each stage.
+- Did **not** run `bun test`, the full check chain, a live model provider, or a public-dispatcher probe (not authorized).
+
+## Report contents
+
+- [verification.md](verification.md) — anchor and check verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-identity-service-discovery.md](01-identity-service-discovery.md)
+- [02-effects-vs-records.md](02-effects-vs-records.md)
+- [03-best-time-window.md](03-best-time-window.md)
+- [04-worst-time-window-consequences.md](04-worst-time-window-consequences.md)
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md)
+- [09-cross-domain.md](09-cross-domain.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-guard-paths-durability.md](13-invariants-guard-paths-durability.md)
+
+## One-line verdict per stage
+
+| # | Stage | Verdict |
+|---|---|---|
+| 1 | Identity, service ID, discovery | Partially functional |
+| 2 | Effects vs records | Fully functional (except lien gate outlet bypass, see 9) |
+| 3 | Best time to engage | Partially functional (year-0 full terms unreachable) |
+| 4 | Worst time / window consequences | Partially functional |
+| 5 | Booking, lead time, capacity | Partially functional |
+| 6 | Pricing and reputation | Partially functional |
+| 7 | Service quality and gates | Partially functional |
+| 8 | Cancellation, penalties, failure modes | Partially functional |
+| 9 | Interaction with other domains | Partially functional |
+| 10 | Settlement, ledger, NAV | Fully functional |
+| 11 | Standing and reputation | Partially functional |
+| 12 | Profit and repeatability | Not verifiable (source-only) |
+| 13 | Invariants, guard paths, 365-day durability | Partially functional |

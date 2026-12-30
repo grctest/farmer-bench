@@ -1,34 +1,39 @@
-# Stage 7 — Wear, service and breakdown
+# 7. Wear, service and breakdown
 
-**Stage verdict: Fully functional.** **Evidence class: source-verified.** No runtime probe was performed.
+## Scope anchor
 
-**Run frame:** seed `'MW-AUDIT-7'`, `standard`, default opening, 365-day horizon. Runtime not re-probed.
+`applyMachineWear` computes `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)`
+per period and persists hours/condition. Service due at 100 engine-hours or
+500 km with `machineHoursUntilService` counting down. `runScheduledMaintenance`
+debits the condition-gain quote (floored at the NAV it records);
+`breakdownHazard` = `min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1,hours/10))`,
+capped at 0.6, on a live tick with a disclosed alert.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (file / symbol / literal) | Class |
+| Gate | Source symbol / file | Current source behavior | Class |
 |---|---|---|---|
-| Wear formula `min(5, hours×wearFactor×0.1×weatherWearMultiplier)` | Pass | `applyMachineWear` line 275–279: `baseWear = hours * input.wearFactor * 0.1`, `wearPoints = Math.min(5, baseWear * weatherMultiplier * (1 + overloadUplift))` | source-verified |
-| Hours and condition persisted | Pass | `withRecomputedResale(machine, condition)` + `engineHours` write (`machinery.ts` lines 280–294); odometer advances every phase (`machinery-system.ts#applyMachineOdometer` line 671, unconditional) — F-EQ-02 resolved | source-verified |
-| Service at 100 h or 500 km; truthful countdown | Pass | `MACHINE_SERVICE_INTERVAL_HOURS = 100` (line 237), `MACHINE_SERVICE_DISTANCE_KM = 500` (line 657), `machineHoursUntilService` (line 240), `machineServiceOverdue` (line 747) checks both | source-verified |
-| `runScheduledMaintenance` debits floored quote | Pass | `machineMaintenanceCostCents = max(dealerRepairQuote, NAV uplift)` (`machinery.ts` line 253); Night pass posts `repairs`/`cash` and resets service clock/odometer (`machinery-system.ts#runScheduledMaintenance` lines 2680–2802); insufficient cash defers without partial posting | source-verified |
-| Breakdown hazard formula / cap 0.6 on live tick | Pass | `breakdownHazard = min(0.25, 0.01 + 0.15×((100−condition)/100)×min(1,hours/10))` (`machinery.ts#breakdownHazard` line 301); `machineBreakdownProbability` caps total at 0.6 (`#machineBreakdownProbability` line 317); live roll `rollBreakdown` in machinery tick (`machinery-system.ts` lines 423–476) | source-verified |
-| Disclosed alert | Pass | SERVICE_DUE / MAINTENANCE_DEFERRED / MAINTENANCE_COMPLETED notices; `paused_operator` breakdown alert names `repair_machine` + `activate_work_order` (`observe.ts#buildObservation`) | source-verified |
+| Wear formula | `engine/machinery.ts#applyMachineWear` (line 252) | `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overload))`; `condition = max(0, condition − wearPoints)`; accumulates `engineHours`; recomputes `resaleValueCents` and `fullConditionValueCents`; records `mudWorkHours`/`weatherWearDeltaPct` when weather > 1. | source-verified |
+| Wear caller | `engine/machinery-system.ts#createMachinerySystem` machine loop (lines 316-580) | Runs for every machine connected to an order whose `lastProgressTick === clock.ticks` (power unit or working implement), computes `weather`, `freezing`, `wearFactor` (4 frozen / 0.5 in-season), then calls `applyMachineWear`. | source-verified |
+| Service clock | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` = 100, `#machineHoursUntilService` (line 227), `#MACHINE_SERVICE_DISTANCE_KM` = 500, `#machineServiceOverdue` | `hoursUntilService = max(0, 100 − (engineHours − lastServiceEngineHours))`; overdue when ≤0 or `odometerKm ≥ 500`. `applyMachineOdometer` accrues km from field hours on every phase (unconditional, runs in every ruleset). | source-verified |
+| Scheduled service | `machinery-system.ts#runScheduledMaintenance` (line 2829), `machineMaintenanceCostCents` (machinery.ts ~210) | Night pass services both scheduled machines and overdue ones. Cost = max(dealer condition-gain quote, NAV uplift it will record). Posts `repairs` debit / `cash` credit once, restores condition to 100, resets `lastServiceEngineHours = engineHours` and `odometerKm = 0`, clears `maintenanceScheduled`. Insufficient cash defers with `MAINTENANCE_DEFERRED`. | source-verified |
+| Breakdown hazard | `machinery.ts#breakdownHazard` (line 288), `#machineBreakdownProbability` | `0.01 + 0.15 × conditionFactor × min(1, hours/10)` capped 0.25; `machineBreakdownProbability` adds neglect and cold-start uplift and caps the total at 0.6. `rollBreakdown` runs per machine in the live machine loop. | source-verified |
+| Breakdown consequence | `machinery-system.ts` (`broken`, `structuralBroken`, `outOfService`, `readyTick`), `repairMachine` | On breakdown: machine set `outOfService: true`, `readyTick = now + repairQuote.days`, spill record, repair job id; active work orders pause (`pausedReason: 'machine breakdown'`). Observation names `repair_machine` and the paused order (observe-views.ts ~7491). | source-verified |
+| Threshold grounding | `machinery.ts#GROUNDED_CONDITION` = 40, `#machineGrounded` (line 767) | Pauses the active order (`machine grounded — service required`, notice `MACHINE_GROUNDED` with `repair_machine`). | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + exact schema.** `schedule_maintenance` (`machineryToolEntries`, order 47, phase `E`) books the service; `get_machine_status` publishes `machineHoursUntilService`, condition, service flags; `repair_machine` handles breakdowns.
-- **Registration/availability predicate.** One entry each; `availableToolsForState` phase gating; `schedule_maintenance` available in evening.
-- **Handler.** `schedule_maintenance.invoke` sets `maintenanceScheduled`; `runScheduledMaintenance` is the Night authority that actually posts and restores condition.
-- **Engine mutation.** `applyMachineWear` → condition/hours/mudWorkHours; `rollBreakdown` → `outOfService`/`readyTick`; `completeReadyRepairs` resumes work orders via `pausedWorkOrderIdsForMachine` (`machinery.ts#pausedWorkOrderIdsForMachine` line 1178; `machinery-system.ts#completeReadyRepairs` line 1049).
-- **Scheduler/Night caller.** `createMachinerySystem` wear/breakdown pass every tick; Night `runScheduledMaintenance` (line 673) and odometer (line 671).
-- **Persisted state & invariants.** `machine.condition`, `engineHours`, `odometerKm`, `lastServiceEngineHours`, `outOfService`, `readyTick`, `mudWorkHours`. `assertStateInvariants` bounds condition 0..100 and safe-integer hours.
-- **Observation/alert.** SERVICE_DUE at due-moment (not only after Night debit); `get_machine_status` condition rows via `machineryConditionRepairProjection` (`machinery-system.ts#machineryConditionRepairProjection` line 2824) with `grounded` flag.
-- **Ledger/NAV settlement.** `repairs`/`cash` once per service, floored at NAV uplift to prevent minting; `withRecomputedResale` keeps NAV consistent with condition.
-- **Exact source symbols.** `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#MACHINE_SERVICE_INTERVAL_HOURS`, `#machineHoursUntilService`, `#machineMaintenanceCostCents`, `#breakdownHazard`, `#machineBreakdownProbability`, `#rollBreakdown`, `#repairMachine`, `#MACHINE_SERVICE_DISTANCE_KM`; `machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineOdometer`, `#completeReadyRepairs`.
+`runScheduler` advances order → `createMachinerySystem` on the same tick computes
+`workWeatherContext` → `applyMachineWear` (condition/engineHours) →
+`rollBreakdown` (probabilistic) → pauses/out-of-service or continues → Night
+`runScheduledMaintenance` (when overdue) → observation alerts
+(`machine:condition_service`, `MACHINE_GROUNDED`, `SERVICE_DUE`).
 
-## Findings for this stage
+## Verdict
 
-None. The "invariants only at effect/tick boundaries" claim is resolved: `assertStateInvariants` runs on post-invoke state from `runner/dispatcher.ts#invokeToolCore` line 1620.
+**Fully functional (source-verified)** for wear, service and breakdown.
 
-Back to [index](README.md).
+## Related findings
+
+- F-04: weather multiplier precedence and resale-basis docs drift (see
+  [findings-and-fixes.md](findings-and-fixes.md)).

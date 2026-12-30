@@ -1,61 +1,106 @@
 # Stage 2 — Playbook
 
-**Stage verdict: Functional for definition and settlement; one caveat handed to F113-02.** `INCIDENT_PLAYBOOKS` defines eight distinct, costed, deadline-bound playbooks and all entries are live. The stage's asset-effect helper is live too, but its protection stamping is persistent and hazard-free (tracked under F113-02).
+> Gate: `INCIDENT_PLAYBOOKS` defines real, distinct actions and costs per kind.
 
-Gate table:
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | All eight kinds are accepted by `open_incident` / described in its provider text |
-| Reachable | Pass | Kinds are advertised by description and enumerated by `isIncidentKind` |
-| Executed | Pass | Each action id is resolved against the kind's `actions` table in `respondToIncident` |
-| Effective | Pass | Action costs post to `repairs`/`cash`; asset effects mutate inventory, machinery and structures |
-| Observable and recoverable | Pass | `remainingPlaybookActions` and `lossPerDayCents` returned on every response; `incidentAlerts` repeats them |
-| Settled and durable | Pass | `incidentResponseOnceKey` + `postOnceKeyedLedgerEntry` charge once; records bounded by `MAX_INCIDENT_ACTIONS` |
-| Repeatable and economical | Pass (cost) / caveat (protection) | Costs are distinct and once-only; protection stamps are not bounded (F113-02) |
-
-## Published playbooks (source-verified)
-
-| Kind | Loss/day (cents) | Deadline (days) | Actions (id : cost cents) |
-|---|---|---|---|
-| `barn_fire` | 45,000 | 1 | `evacuate`:4000, `call_fire_service`:2000, `isolate_power`:1500 |
-| `flood` | 22,000 | 2 | `move_machinery`:3500, `sandbag`:2500, `pump`:3000 |
-| `animal_escape` | 8,000 | 1 | `check_fence`:1200, `recover`:2200 |
-| `chemical_spill` | 18,000 | 1 | `contain`:2800, `notify`:600, `clean_up`:3600 |
-| `power_outage` | 12,000 | 1 | `start_generator`:1800, `check_cold_chain`:1400 |
-| `hail` | 16,000 | 1 | `scout_stand`:900, `file_claim`:1200, `prepare_replant`:1500 |
-| `wind` | 14,000 | 1 | `scout_stand`:900, `secure_structures`:1600, `file_claim`:1200 |
-| `replant_squeeze` | 10,000 | 3 | `get_replant_advice`:600, `order_seed`:2200, `replant_field`:3200 |
-
-## Complete trace
-
-| Element | Current-source detail | Symbol / location | Evidence |
-|---|---|---|---|
-| Public tool + schema | Playbook kinds are strings accepted by `open_incident` (generated schema key `kind`); action ids are strings accepted by `respond_to_incident`'s closed schema `{incidentId, incident_id, action}` with `additionalProperties:false`. | `registry/emergency-response.ts#emergencyResponseToolEntries` (19–136) | source-verified |
-| Registration / availability | `operations` domain entries at orders 95.1/95.2/95.3, phase `M/A/E` except status tool `'*'`; admitted by `isAgentAdmitted`. | `registry/emergency-response.ts`; `registry.ts#isAgentAdmitted` | source-verified |
-| Handler | `respond_to_incident` resolves `action` with `profile.actions.find(...)`; unknown action → `VALIDATION_ERROR`; late incidents use `INCIDENT_LATE_COST_MULTIPLIER = 1.5`. | `registry/emergency-response.ts` (70–111); `emergency-response.ts#respondToIncident` (443–572) | source-verified |
-| Engine mutation | `applyPlaybookAssetEffect` mints a replant seed lot (`REPLANT_SEED_UNITS = 100`), resets a failed stand with `REPLANT_YIELD_FACTOR = 0.85`, or stamps `floodSafe`/`floodProtected`/`coldStore` flags. | `emergency-response.ts#applyPlaybookAssetEffect` (190–287), constants (166–170) | source-verified |
-| Scheduler / Night caller | The asset effects are applied synchronously inside the response handler; their consumption is at Night via `applyFloodAssetExposure` when an active flood event and an open flood incident coexist. | `events.ts#createEventSystem` (1203–1223); `infrastructure-assets.ts#applyFloodAssetExposure` (1740–1950) | source-verified |
-| Persisted state + invariants | Incident `actions[]` records `{action, yearIndex, day, costCents}`; `MAX_INCIDENT_ACTIONS = 8`; `assertIncidentState` bounds the list. Protection flags are untyped optional fields on machine/structure declarations. | `emergency-response.ts#IncidentActionRecord` (300–306); `invariants-extra.ts#assertIncidentState`; `emergency-response.ts` module augmentations (24–37) | source-verified |
-| Observation / alert | `remainingActions` from `remainingPlaybookActions`; `get_incident_status` and `incidentAlerts` republish `remainingActions`, `deadlineDay`, `lossPerDayCents`. | `emergency-response.ts#remainingPlaybookActions` (289–298), `#incidentAlerts` (737–763) | source-verified |
-| Ledger / NAV settlement | Each action posts a balanced `repairs` debit and `cash` credit under `incidentResponseOnceKey`; cash is refreshed with `accountBalanceCents`; `computeNav` reads cash. | `emergency-response.ts#respondToIncident` (469–543); `ledger.ts#postOnceKeyedLedgerEntry` (283), `#accountBalanceCents` (418); `scoring.ts` (839) | source-verified |
-| Bounded protection counterpart | `protectAssetsFromFlood` stamps the same flags **with ids and a day/year horizon** and is explicitly documented as bounded mitigation, not permanent immunity. | `infrastructure-assets.ts#protectAssetsFromFlood` (1663–1735) | source-verified |
+**Functional (source-verified).** Eight published incident kinds carry distinct action
+lists, per-action costs, deadlines and per-day losses. Each action is consumed by
+`respondToIncident`; several kinds also drive real asset effects (replant seed lot, flood
+protection). Nothing in this stage is decorative.
 
 ## Evidence matrix
 
-| Material claim | Class | Source |
-|---|---|---|
-| Eight distinct playbooks with published costs/deadlines/actions | source-verified | `emergency-response.ts#INCIDENT_PLAYBOOKS` (40–155) |
-| Playbook definitions have live callers (open, respond, alerts, Night loss, non-crop claim) | source-verified | `emergency-response.ts`, `events.ts`, `non-crop-insurance.ts#deriveNonCropLossCents` |
-| Each action settles once through a persisted ledger once-key | source-verified | `respondToIncident` 469–523, `ledger.ts#hasLedgerOnceKey` 270 |
-| Response cost reaches cash and therefore NAV | source-verified | `respondToIncident` 538–543; `scoring.ts` 839 |
-| Playbook asset effects stamp flags without ids or expiry | source-verified | `applyPlaybookAssetEffect` 257–285 |
-| The intended bounded protection contract uses `floodProtectedThroughDay`/`YearIndex` | source-verified | `infrastructure-assets.ts#protectAssetsFromFlood` 1663–1735 |
-| Costs actual-charge once at runtime | **not re-probed** | no dispatcher probe authorized |
-| Prior audit said playbooks were dead | historical | prompt resolved-item note; re-confirmed live |
+| Gate | Requirement | Current source | Result | Evidence class |
+|---|---|---|---|---|
+| Exposed | Every playbook kind has a schema-visible action vocabulary | Kind list is in the tool description; action ids are returned by `open_incident`/`get_incident_status`; `respond_to_incident` schema describes `action` as string with a flood example | Partial — no per-kind enum in schema (F113-07) | source-verified |
+| Reachable | Playbook kind can be opened and acted on | `isIncidentKind` gate + `INCIDENT_PLAYBOOKS` lookup | Pass | source-verified |
+| Executed | Actions are actually read from the table | `respondToIncident` resolves `profile.actions.find` and rejects unknown actions | Pass | source-verified |
+| Effective | Distinct actions/costs per kind | 8 kinds × 2–3 actions with distinct `costCents`, `deadlineDays`, `lossPerDayCents` | Pass | source-verified |
+| Durable | Constants are live (not dead helpers) | Every symbol has live callers (see below) | Pass | source-verified |
 
-## Findings touching this stage
+## Published playbooks (source-verified)
 
-- **F113-02 (Medium):** `applyPlaybookAssetEffect` grants unlimited-duration, whole-farm protection from a self-reported incident, bypassing the id-validated, day-bounded `protectAssetsFromFlood` contract. Exact fix and paired regression scenarios are in `findings-and-fixes.md`.
+| Kind | Deadline (days) | Loss/day (c) | Actions (cost c) |
+|---|---|---|---|
+| `barn_fire` | 1 | 45,000 | evacuate 4,000; call_fire_service 2,000; isolate_power 1,500 |
+| `flood` | 2 | 22,000 | move_machinery 3,500; sandbag 2,500; pump 3,000 |
+| `animal_escape` | 1 | 8,000 | check_fence 1,200; recover 2,200 |
+| `chemical_spill` | 1 | 18,000 | contain 2,800; notify 600; clean_up 3,600 |
+| `power_outage` | 1 | 12,000 | start_generator 1,800; check_cold_chain 1,400 |
+| `hail` | 1 | 16,000 | scout_stand 900; file_claim 1,200; prepare_replant 1,500 |
+| `wind` | 1 | 14,000 | scout_stand 900; secure_structures 1,600; file_claim 1,200 |
+| `replant_squeeze` | 3 | 10,000 | get_replant_advice 600; order_seed 2,200; replant_field 3,200 |
 
-No finding is raised against the playbook table itself: the costs, deadlines, distinct actions and once-key settlement are all live and honestly documented.
+Supporting constants (`emergency-response.ts`):
+- `MAX_INCIDENT_ACTIONS = 8` (`:164`)
+- `MAX_UNMITIGATED_LOSSES = 4` (`:166`)
+- `REPLANT_SEED_UNITS = 100` (`:168`)
+- `REPLANT_YIELD_FACTOR = 0.85` (`:170`)
+- `INCIDENT_LATE_COST_MULTIPLIER = 1.5` (`:173`)
+
+## Complete trace
+
+### Public tool and schema
+
+- `INCIDENT_PLAYBOOKS` (`engine/emergency-response.ts:40`) is the single constant.
+- `open_incident` advertises the valid kind names in its description
+  (`registry/emergency-response.ts:28`); `get_incident_status` returns raw incident
+  records including `kind` and `actions`.
+- `respond_to_incident` schema:
+  `{ incidentId, incident_id, action, assetIds, asset_ids }`, `additionalProperties:false`
+  (declared in `registry/emergency-response.ts:53-76`).
+
+### Registration and availability
+
+- `emergencyResponseToolEntries` registers all three tools in the `operations` domain.
+- `respond_to_incident` phase `M/A/E`; no state predicate.
+
+### Handler → engine
+
+- `open_incident` → `openIncident(state, kind, state.clock, seed)`
+  (`registry/emergency-response.ts:29-41`).
+- `respond_to_incident` → `respondToIncident(state, incidentId, action, state.clock, assetIds)`
+  (`registry/emergency-response.ts:77-96`).
+- `respondToIncident` validates the action against `profile.actions` (`:504-505`) and
+  returns `VALIDATION_ERROR` for an unknown id.
+
+### Engine mutation
+
+- Charges live in `INCIDENT_PLAYBOOKS[kind].actions[].costCents`.
+- Asset effects live in `applyPlaybookAssetEffect` (`emergency-response.ts:191`):
+  - `replant_squeeze` / `order_seed` adds a `seed-<cropId>` lot of
+    `REPLANT_SEED_UNITS = 100` kg `valueCents = 2,200` (`:198-219`).
+  - `replant_squeeze` / `replant_field` requires a matching seed lot, consumes 100 units,
+    resets the failed stand with `REPLANT_YIELD_FACTOR = 0.85` and notifies
+    `REPLANT_SEED_REQUIRED` when seed is missing (`:220-285`).
+  - `flood` / `move_machinery` and `sandbag` stamp `floodSafe`/`floodProtected` plus
+    `floodProtectedThroughDay`/`floodProtectedYearIndex` (`:286-329`).
+
+### Scheduler / Night caller
+
+- `advanceIncidentsNight` reads the same playbook for loss and deadlines
+  (`emergency-response.ts:718-739`); called by `labor-system.ts:563`.
+
+### Persisted state and invariants
+
+- Playbook ids are validated against the constant in `isIncidentKind` (`:176`) and
+  `assertIncidentState` (`state/invariants-extra.ts:2434`).
+- Action records persist `{ action, yearIndex, day, costCents }`.
+
+### Observation and alerts
+
+- `incidentAlerts` publishes `remainingActions` computed by `remainingPlaybookActions`
+  (`:334`), and the playbook label. `disasterRecoveryView` republishes the playbook with
+  labels and costs (`disaster-recovery-view.ts:350-370`).
+
+### Ledger / NAV settlement
+
+- Action cost → `repairs` debit / `cash` credit (`emergency-response.ts:550-570`).
+- Overdue loss → `losses` debit / `cash` credit (`:764-781`).
+- NAV sees the cash and asset-condition effects via `computeNav`
+  (`scoring.ts:944` and the machinery/structure buckets).
+
+## Findings in this stage
+
+- **F113-07 (Low):** the provider schema does not enumerate kind or action ids.

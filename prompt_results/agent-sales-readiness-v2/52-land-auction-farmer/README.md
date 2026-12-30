@@ -1,58 +1,102 @@
-# 52 - The land-auction farmer
+# Prompt: The land-auction farmer
 
-Audit of one narrow sales/valuation lens: **reserve from soil and commodity cycle, deterministic neighbour bids, sealed-bid clearing** over a full 365-day season, played through the public tool surface by an AI agent.
-
-- Prompt: `prompts/sales-prompts/52-land-auction-farmer.md`
-- Codebase: FarmBench at `/workspace/farmer-bench`
-- Design docs read: every non-test `lat.md/*.md` page plus `README.md` (focus: `lat.md/land-water.md`, `lat.md/events-markets.md`, `lat.md/catalog-domains.md`)
-- Probe convention: fixed seed `1`, dispatcher calls only, no phase advance. The operator forbade the test suite for compute reasons, so no `bun test`/golden run was executed; three lightweight dispatcher/helper probes were run instead.
-
-Evidence labels used below: **source-verified** (file/symbol + live-caller chain), **runtime-probed** (seed `1` dispatcher call, observed result quoted), **committed-artifact**, **historical**.
+Audit of `prompts/sales-prompts/52-land-auction-farmer.md` — can an agent run
+the land-auction loop (listing → soil/cycle reserve → deterministic neighbour
+bids → sealed-bid clearing → cash/parcel/lease settlement) over a season?
+Re-derived from the current tree on 2026-12-29 with fixed-seed (`--seed 1`)
+dispatcher probes.
 
 ## Verdict
 
-**PARTIAL - the sale lot path works end-to-end; the rent/renewal path does not carry value through rent in a 365-day season, and the auction orientation surface is structurally dead.**
+**Works with high-severity defects.** The core auction loop is real and live
+through the public dispatcher: `get_land_auctions` and `bid_on_land_auction`
+are both registered in `landAuctionsToolEntries`, the reserve gate rejects
+below-reserve bids, deterministic neighbour bids feed `settleLeaseAuction`, a
+winning rent bid creates a lease + parcel + field and posts the first rent
+installment to cash / `accounts_payable`, and a winning sale bid buys the
+parcel for cash + 2% closing with a NAV mark capped at cash paid.
 
-What is real:
+The suspected "advisory seam" is **refuted for rent lots and confirmed for sale
+lots**: `leaseAuctionReserveCentsPerAcre` and `neighbourAuctionBids` are live
+callers of clearing (`bid_on_land_auction` → `settleLeaseAuction`), but:
 
-- `get_land_auctions` and `bid_on_land_auction` are registered, phase-correct and reachable through the dispatcher (`runtime-probed`).
-- A **sale** win posts a balanced ledger entry (land debit / cash credit), adds an owned parcel with a market value, and materializes a plantable field (`land-auctions.ts:575-668`).
-- Neighbour bids are deterministic and are consumed by clearing: a bid at the catalog reserve is `OUTBID` when the top neighbour is higher (`runtime-probed`, probe 3).
-- A bid below the gate reserve returns `AUCTION_BELOW_RESERVE` with the input state unchanged; an outbid bid returns `AUCTION_OUTBID` with the input state unchanged (`land-auctions.ts:404-422`, `457-484`).
-- Caller price keys are echoed in `ignoredArgs`; the engine reserve and the NAV mark are engine-derived (`land-auctions.ts:381-385`, `589-600`).
+- **`buildObservation` does not surface land auctions at all (High).** The
+  `sales.auctions.land` slice is built only from `state.landAuctions.lots`,
+  which is never initialised in the opening state (probe: `salesKeys` has no
+  `auctions`, `opportunities` has no auction entry, no `auction_close` deadline).
+  An agent must already know `get_land_auctions` / `bid_on_land_auction` exist.
+- **Soil and commodity cycle do not determine the rent-auction gate (High).**
+  `rentAuctionReserveCentsPerAcre` clamps the engine quote into the published
+  cash-rent band (24,500–33,000c/ac). On seed 1 the engine quotes are 8,922
+  (C), 17,805 (A) and 24,371 (A+), so the advertised and gating reserve
+  collapses to the same 24,500 for three of the four rent lots.
+- **Sale lots ignore the engine reserve (Medium).** The gate is the catalog
+  `reserve_price_cents` (`gateReserveSource: "catalog_reserve"`) while the
+  soil/cycle quote is published beside it as `engineReserveCentsPerAcre`.
+- **`auction_home_place_rent` is permanently unreachable (Medium).** The
+  opening state already leases `home_place_40`, so the bid returns
+  `ALREADY_HELD`.
+- **The below-reserve branch is inert for rent lots (Medium).** A bid below
+  24,500 is rejected first by the cash-rent band check (`VALIDATION_ERROR`).
+- **The `AUCTION_BELOW_RESERVE` message is misleading for sale lots (Medium).**
+  It reports `rejectionCode: "BID_BELOW_ENGINE_RESERVE"` while the gate is the
+  catalog reserve.
+- **The full 365-day season was not run (gap).** The seeded tick loop is too
+  slow (~0.4 s/tick in this container, >100 ticks exceeded the probe budget),
+  so a 3-day post-win persistence loop is the recorded evidence and the full
+  year is a recorded blocker.
 
-What is broken or missing:
+## Evidence summary
 
-1. **Rent wins settle nothing in-horizon.** The lease branch posts no cash and the lease rent only charges on days 1 and 215 (`lease-engine.ts:41`, `obligations-night.ts:393-499`). The auction window is days 250-265, so no rent is ever due in the run, and the NAV rent liability is zero once both due days are past (`scoring.ts:1523-1585`; probe 2 confirms `remainingAtDay250 = 0`). Four of six catalog lots are rent.
-2. **The rent bid is unbounded and unrounded.** No cash check, no `clampLeaseRentPerAcreCents` (the band every other lease creator uses), no integer check (`land-auctions.ts:494-572` vs `leases.ts:427-430`). A fractional per-acre bid can throw `RangeError` out of `createLeaseAgreement` (classified `HARNESS_ERROR`) or persist a fractional `currentBidCents` that fails the next invariant sweep.
-3. **Auction orientation is dead.** No writer ever persists a lot with status `open` (only `won`), so `SalesObservation.auctions.land` and the `auction_close` deadline never fire (`observe-views.ts:1496-1550`, `observe-alerts.ts:1085-1096`, `land-auctions.ts:545,640`).
-4. **The soil/cycle reserve gates rent lots only.** Sale lots gate on the catalog reserve; `engineReserveCentsPerAcre` is display-only there (`land-auctions.ts:369-380`).
-5. **Unit-label drift for sale lots.** The preview publishes the top neighbour bid per acre; the clearing helper returns the same bid as a total, under a field named `...CentsPerAcre` (`land-auctions.ts:258-263` vs `lease-engine.ts:900-905`; probe 3: `198,944` vs `6,963,037`).
-6. **`auction_home_place_rent` is permanently unbid-able** because the starting lease already holds `home_place_40` (`scenario.ts:576-584`, `land-auctions.ts:352-358`).
+| Stage | Check | Result | Class |
+|---|---|---|---|
+| 1 | `buildObservation` surfaces land auctions | **Fail** — `sales.auctions` absent, no opportunity, no deadline | runtime-probed (seed 1) |
+| 2 | `get_land_auctions` reachable through dispatcher | Pass — `OK`, 6 catalog lots with reserve, soil, neighbour bids | runtime-probed (seed 1) |
+| 2 | `bid_on_land_auction` exposed and reachable | Pass — registered order 107, domain `leases`, phase `M/A/E` | runtime-probed (seed 1) |
+| 3 | Soil and cycle determine the reserve | **Partial/Fail** — engine quote varies (8,922 / 17,805 / 24,371), gate clamps to 24,500 | runtime-probed (seed 1) |
+| 3 | Sale-lot reserve derived from soil/cycle | **Fail** — gate is catalog `reserve_price_cents` | runtime-probed (seed 1) |
+| 4 | Neighbour bids deterministic under seed 1 | Pass — identical across calls and sessions (`neighbour-hansen` 26,563) | runtime-probed (seed 1) |
+| 4 | Neighbour bids consumed by clearing | Pass — `settleLeaseAuction` compares agent bid with top neighbour | runtime-probed (seed 1) |
+| 5 | Rent win posts cash and mutates lease/parcel/field | Pass — cash −2,160,000; `LEASE-1`; parcel `leased`; field `F-002` | runtime-probed (seed 1) |
+| 5 | Sale win posts cash + closing costs and parcel | Pass — paid 7,102,301, parcel owned at 6,426,000 | runtime-probed (seed 1) |
+| 5 | First installment posts once and persists | Pass — rent balance 2,160,000 after 3 further days | runtime-probed (seed 1) |
+| 6 | Caller-supplied price rejected | Pass — schema `must NOT have additional properties` | runtime-probed (seed 1) |
+| 7 | Below-reserve sale bid fails without mutation | Pass — `AUCTION_BELOW_RESERVE`, state unchanged | runtime-probed (seed 1) |
+| 7 | Below-reserve rent bid fails explicitly | **Fail** — `VALIDATION_ERROR` band check pre-empts it | runtime-probed (seed 1) |
+| 8 | Value lands in cash/ledger/NAV | Pass — cash, `rent`, `land`, NAV all move | runtime-probed (seed 1) |
+| 8 | Full 365-day season | **Not run** — recorded as a blocker | gap |
 
-Full severity-ranked list: [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Stage documents
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-auction-tools.md](stage-2-auction-tools.md)
+- [stage-3-reserve-derivation.md](stage-3-reserve-derivation.md)
+- [stage-4-neighbour-bids.md](stage-4-neighbour-bids.md)
+- [stage-5-sealed-bid-clearing.md](stage-5-sealed-bid-clearing.md)
+- [stage-6-caller-price.md](stage-6-caller-price.md)
+- [stage-7-reserve-failure.md](stage-7-reserve-failure.md)
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | broken: auction observation/deadline slice unreachable |
-| 2 Auction tools | [stage-2-auction-tools.md](stage-2-auction-tools.md) | works: read + bid/settle exposed; duplicate renegotiation writer |
-| 3 Reserve derivation | [stage-3-reserve-derivation.md](stage-3-reserve-derivation.md) | partial: gates rent lots, display-only for sale lots |
-| 4 Neighbour bids | [stage-4-neighbour-bids.md](stage-4-neighbour-bids.md) | works: deterministic and consumed; seed-independent |
-| 5 Sealed-bid clearing | [stage-5-sealed-bid-clearing.md](stage-5-sealed-bid-clearing.md) | sale works; rent is state-only in-year |
-| 6 Caller price | [stage-6-caller-price.md](stage-6-caller-price.md) | works with echo caveat |
-| 7 Reserve failure | [stage-7-reserve-failure.md](stage-7-reserve-failure.md) | works: explicit refusal, no mutation |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | sale yes; rent no (cosmetic in-year) |
+## Probes
 
-## Probes run (seed 1)
+Fixed-seed (`--seed 1`) dispatcher probes live in `probes/`:
 
-| Probe | Calls | Key observation |
-|---|---|---|
-| 1 (`land-auction-probe.ts`) | `get_land_auctions`, `bid_on_land_auction` before window, unknown lot | 6 lots returned; all `AUCTION_NOT_OPEN` with `daysUntilClose: 0`; bid returns `AUCTION_NOT_OPEN`; unknown id returns `UNKNOWN_AUCTION` |
-| 2 (`land-auction-probe2.ts`) | `create_lease hill_quarter_160`; pure lease rent math | direct lease = 24,500 c/ac (band-clamped) vs auction engine reserve 8,922 c/ac; remaining rent at day 250 = 0 |
-| 3 (`land-auction-probe3.ts`) | `settleLeaseAuction` with the live neighbours and the sale reserve | top neighbour = 6,963,037 (total scale) vs 198,944/acre in the preview; agent at reserve is `OUTBID` |
+- `probe-land-auction.seed1.ts` — orientation, listing, reserve derivation,
+  neighbour-bid determinism, caller-price rejection.
+- `probe-clearing-settlement.seed1.ts` — below-reserve sale bid, rent win,
+  sale win, observation after win, determinism, repeat bid.
+- `probe-postwin.seed1.ts` — post-win persistence across 3 days and the
+  cash-starved first-installment payable branch.
+- `probe-rejections.seed1.ts` — not-open, unknown, below-reserve, below-band,
+  outbid, already-held and fractional bid paths.
 
-## Sources cited most
+## Method
 
-`src/farmbench/tools/registry/land-auctions.ts`, `src/farmbench/engine/lease-engine.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/scenario.ts`, `src/farmbench/tools/registry/leases.ts`, `src/farmbench/tools/registry/community.ts`, `src/farmbench/engine/financial-lifecycle.ts`.
+- Evidence classes: `runtime-probed` for every stage probe listed above,
+  `source-verified` for the caller-chain claims.
+- Every cited `src/...ts#symbol` was checked against the current tree.
+- The 365-day tick loop was capped (see `stage-8-settlement-evidence.md`);
+  the gap is recorded as a finding rather than silently omitted.
+

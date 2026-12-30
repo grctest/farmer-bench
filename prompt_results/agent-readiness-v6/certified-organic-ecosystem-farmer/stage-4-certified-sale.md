@@ -1,44 +1,48 @@
-# Stage 4 - Certified sale
+# Stage 4 — Certified sale
 
-**Verdict: Partially functional.**
-Every crop outlet that settles a lot resolves the certification premium through the same `resolveCertificationSale` authority, caller prices are ignored, and a missing-record claim is withheld rather than paid. The premium's magnitude is wrong (unit-mismatched proration, Stage 2), `sell_spot`/`settle_elevator`/`sell_direct` feed a different definition source than the other outlets, and the committed artifact shows no premium actually paid.
+## Scope and fixture
 
-## Evidence matrix
+Harvest and sell through `sell_spot`, `sell_direct`, `settle_elevator`, or contract outlets; trace `resolveCertificationSale` and `certificationRecordsComplete` so the premium is paid only for eligible crops with complete records, caller prices cannot override it, and every outlet enforces the same gate.
 
-| Outlet | Public tool - provider schema keys (relevant) | Registration / phase | Certification call | Settlement | Premium applied | Source | Evidence class |
-|---|---|---|---|---|---|---|---|
-| Spot | `sell_spot` - `crop, crop_id, crops, dry_run, moisturePct, shrinkPct, soilMoistureMm, spotCheck, ...` (schema generated; source COMMON adds `quantity`, `lotId`) | `sellSpotToolEntries` order 22, phase `E` | `resolveCertificationSale` with `definitions = context.catalog.certifications` (no transitional fallback), `saleUnits: quantity` | `sellSpotLot(..., engineDerivedPrice=true)` | `baseEffectivePrice = settledPricing.priceCentsPerUnit * (1 + pct/100)` | `markets-tool-sell-spot.ts:388-402, 691-697, 757-785` | source-verified |
-| Direct / CSA | `sell_direct` - `channel, deliveryDay, deliveryDays, delivery_slot, dry_run, enforceDelivery, product, product_id, premiumChannel, priceCentsPerBu, ...` | `marketChannelsToolEntries` order 78, phase `M/A/E` | `resolveCertificationSale` with raw catalog `definitions` and `outletCertification` from the channel, `saleUnits: quantity` | `sellSpotLot` | `price = settledPrice * (1 + pct/100)` | `market-channels.ts:556-558, 1179-1190, 1243` | source-verified |
-| Elevator | `settle_elevator` - `lot_id, quantity, quantity_bu, dryingCents, discountCents, ...` | `logisticsToolEntries` order 54, phase `M/A/E` | `resolveCertificationSale` with raw catalog definitions, `saleUnits: quantity` | `sellSpotLot` with certified price | `price = price * (1 + pct/100)`; ticket line `certificationPremiumCents` | `logistics.ts:1864-1890, 2050-2095` | source-verified |
-| Forage | `sell_forage` | `marketsToolEntries`, phase `M/A/E` | `resolveCertificationSale` with `certificationsWithTransitional(...)`, `saleUnits: quantity` | `sellSpotLot` | `pricePerKg * (1 + pct/100)` | `markets.ts:854-870` | source-verified |
-| Specialty contract | `settle_specialty_contract` | `specialtyMarketToolEntries` | `resolveCertificationSale` with `certificationsWithTransitional(...)` | contract settlement | `Math.round(payable * (1 + pct/100))` | `markets-specialty.ts:1758-1782` | source-verified |
-| Livestock product / processor | `sell_product`, `send_to_processing` | `marketsToolEntries` | `resolveCertificationSale` with `certificationsWithTransitional(...)`, `processorOutlet: true`, no `saleUnits` | processor payout | `settledPayoutCents * (1 + pct/100)` | `markets.ts:1855-1870, 1970-1975` | source-verified |
+Fixture: seed `certified-organic-audit`; ruleset `standard`; opening `standard`; horizon 365 days, year 0. No dispatcher probe; `source-verified`.
 
-## Gate parity (source-verified)
+## Stage verdict
 
-All six outlets call `resolveCertificationSale`, which:
-- selects only active (clock-certified) applications that cover the crop/product;
-- applies the `local_csa` outlet-match rule and the livestock processor-outlet rule;
-- computes the payable premium twice: `eligiblePremiumPct` (without records) and `premiumPct` (with `requireRecords: true`), so `certificationRecordsComplete` gates the payment;
-- runs the seeded audit for every active but incomplete application and can suspend it, zero the premium (`paidPct = fraudCaught ? 0`), record a `certification_fraud` violation, post the fraud fine, and emit `CERTIFICATION_PREMIUM_WITHHELD`;
-- returns `premiumWithheldReason` naming the incomplete/suspended applications.
+**Partially functional.** The premium gate is implemented through one shared authority (`resolveCertificationSale`) and invoked from every crop/livestock sale path; caller prices are rejected or echoed; records completeness is required for the premium. The remaining parity risk is that sale paths read the raw catalog definitions rather than the `certificationsWithTransitional` fallback used by enrollment (COEF-10, Low); the premium is correctly withheld until records are complete.
 
-Caller prices are ignored at every outlet: `sell_spot` and `settle_elevator` pass caller price/basis/premium keys through `ignoredArgs`, and the settled-lot price is engine-derived (`settledLotPriceCents`).
+## Gate summary
 
-## Defects
+| Gate | Result | Note |
+|---|---|---|
+| Exposed | Pass | `sell_spot` (markets-tool-sell-spot, phase `E`), `sell_direct` (market-channels, `M/A/E`), `settle_elevator` (logistics, `M/A/E`), `sell_product` / `sell_forage` (markets), `settle_specialty_contract` (markets-specialty) all expose crop/lot/quantity plus optional `signalRef`/`scheduleHaul` where relevant. |
+| Reachable | Pass | Standard opening has `F-001` corn/soy/wheat and machinery; a sale needs an inventory lot and, for `sell_direct`, an active certification where the channel declares one. |
+| Executed | Pass | Each outlet calls `resolveCertificationSale({state, definitions, cropId, seed, clock, saleUnits, ...})` and applies the returned premium to the engine-derived price; writeback is the same `programsState.funds` cap ledger. |
+| Effective | Pass | `certificationPremiumPct(requireRecords:true)` skips any application whose `certificationRecordsComplete` is false; `certificationCoversCrop` bounds crop/product; `certificationOutletMatches` gates `local_csa` to a matching declared channel; livestock-product certs are withheld at non-processor outlets. |
+| Observable | Pass | Every sale result reports `certificationPremiumPct`, plus `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds`, `enablingTool: log_certification_record`; observation `sales.credentials` shows the same `recordsComplete`. |
+| Settled/durable | Pass | Premium is embedded in the price passed to `sellSpotLot` (no separate weekend/NAV instrument); cumulative eligible units persist in `programsState.funds['cert_premium_units:<app>:<year>']`. |
+| Repeatable | Pass | The cap is cumulative per application-year; chunking sales cannot multiply the premium; a second year reinitialises the year key. |
 
-1. **Proration units** (`certifications.ts:324-331`): `acres / saleUnits`. A 100-bu sale on 10 certified acres pays 0.9% of the 9%; 1-bu sales pay the full 9% each. No cumulative cap exists, so chunking recovers the full premium on an unlimited volume (High).
-2. **Definition-source split**: `sell_spot`, `settle_elevator`, `sell_direct` and `compile_audit_packet` use the raw catalog list while the other outlets call `certificationsWithTransitional`. Today the catalog contains `organic_transitional`, so results agree; if the catalog row were removed, some outlets would keep paying while others would not (Low/Medium).
-3. **Committed artifact shows no premium.** In `docs/reference/scripted-year-baseline.json`, `certification_welfare_sale` (apply `organic_transitional` on 10 acres, sell 100 bu) reports `profitCents: 8,148` and terminal NAV `35,168,686`, exactly the same as the uncertified `pulse_grain_sale`. With no filed records the premium is correctly withheld, but the artifact provides no evidence that a positive premium settles, and the 15,000-cent fee is not visible in NAV (committed-artifact; Medium as evidence gap).
-4. **Cross-program collateral**: one incomplete application can suspend and zero the premium in the sale result for every active claim covering that crop, even a fully compliant one (the `paidPct` is global to the sale). This is fail-closed but materially punitive (Medium).
-5. **`local_csa` premium only at `sell_direct`**: only that path passes `outletCertification`, which is correct while the only certified channel is direct, but `sell_spot`/`settle_elevator` never pass outlet identity, so a future certified outlet on those paths would silently not pay (Low).
+## Trace matrix
 
-## Verdict rationale
+| Outlet | Registration & availability | Handler / schema | Certification gate | Price authority / caller override | Ledger / NAV | Source symbol — evidence |
+|---|---|---|---|---|---|---|
+| `sell_spot` | `markets-tool-sell-spot.ts` order 22, domain `markets`, phase `E`; `crop`/`cropId`/`crop_id`, `quantity`/`qty`, `lotId`/`lot_id`, `signalRef`, `scheduleHaul`; dry-run admitted | sell_spot handler | `resolveCertificationSale` (no outlet declaration; `local_csa` cannot pay on spot), `saleUnits = quantity`, `requireRecords` | rejects any spot-price key with `INVALID_SALE`/`CALLER_PRICING_IGNORED`; quote from `marketPrice` × destination standing; premium `settledPricing.priceCentsPerUnit × (1 + pct/100)`; `sellSpotLot(..., trustedPrice=true)` disables anti-mint re-derivation | `sellSpotLot` posts cash/revenue and decrements the lot; ledger keyed once | `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (line 123), `certifications.ts#resolveCertificationSale` — `source-verified` |
+| `sell_direct` | `market-channels.ts` order 78, domain `markets`, phase `M/A/E`; channel, crop, quantity, lotId; price keys admitted only as echoes | sell_direct handler | first `CERTIFICATION_REQUIRED` gate when `channel.requires_certification` (must be an active definition of that id; food_hub requires `local_csa`); then `resolveCertificationSale` with `outletCertification = channel.requires_certification` | caller price keys returned in `ignoredArgs`; `directSalePriceCents(base, channelPremiumPct, standing)` then `settledLotPriceCents`; premium applied to the engine price; channel capacity checked in channel units (`directSalesCounterKey`) | `sellSpotLot` + `direct labour` ledger + standing delta | `tools/registry/market-channels.ts#marketChannelsToolEntries` (line 499) — `source-verified` |
+| `settle_elevator` | `logistics.ts` order 54, domain `logistics`, phase `M/A/E`; lotId/ticketId (legacy quantityBu/priceCentsPerBu is preview-only) | settle_elevator handler | `resolveCertificationSale` with `cropId = marketCrop`, `saleUnits = quantity` after the hauled-lot/drying/grade/malting chain | caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` are ignored/echoed; price = canonical lot settlement + malting + certification; `sellSpotLot(..., trustedPrice=true)`; ticket adds a `certificationPremiumCents` line | settlement ticket reconciles to posted cash; replay blocked by persisted ticket id | `tools/registry/logistics.ts#settle_elevator` (1486), `engine/elevator.ts#buildSettlementTicket` — `source-verified` |
+| `sell_product` (livestock) | `markets.ts` order 52, domain `markets`, phase `M/A/E` | sell_product handler | processor path calls `resolveCertificationSale({cropId: CULL_PRODUCT_BY_SPECIES[species] ?? species, processorOutlet:true})`; non-processor sales of livestock products use the same authority with `processorOutlet` absent (withholding welfare/grass-fed per `certificationPremiumPct`) | caller price keys are ignored via `PRODUCT_PRICE_ARGS`; base from catalog/processor quote | processor settlement posts a receivable; certification premium rides the payout | `tools/registry/markets.ts#sell_product` (1372), `tools/livestock/registry-livestock-sales.ts` (~1012) — `source-verified` |
+| `sell_forage` | `markets.ts` order 51.9, domain `markets` | sell_forage handler | `resolveCertificationSale` with the lot's provenance crop (`marketCropId`) | caller price keys ignored; `settled.priceCentsPerUnit × (1 + pct/100)` | `sellSpotLot` posts cash | `tools/registry/markets.ts#sell_forage` (1125) — `source-verified` |
+| Contract outlet | `settle_specialty_contract` (markets-specialty.ts order 33), plus market contracts | handler | `resolveCertificationSale` at `markets-specialty.ts:1906`; contract lot price comes from `specialty-contracts.ts` | contract price is engine-derived; caller discounts are clamped; premium applied to the contract settlement price | contract settlement posts cash/receivable once | `tools/registry/markets-specialty.ts#settle_specialty_contract` (~1906) — `source-verified` |
 
-- Exposed: yes, one entry each.
-- Reachable: yes - the transitional claim certifies on application and the sale tools are available in-season (spot is evening-only).
-- Executed: yes - premium stage, sale, ledger posting.
-- Effective: partially - premium is paid only with records, but its size is unit-mismatched and chunkable.
-- Observable/recoverable: the sale reports `certificationPremiumPct`, `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds` and `enablingTool: log_certification_record`.
-- Settled/durable: sale revenue posts once through `sellSpotLot`; lot removal and cash agree.
-- Repeatable/economical: not demonstrated (Stage 7).
+## Premium eligibility and cap detail (source-verified)
+
+- `certificationCoversCrop(definition, cropId)` returns true for listed `product_ids`; livestock-product definitions (`welfare`, `grass_fed`) never cover their feed `crop_ids`. `organic`/`organic_transitional` cover the listed crop ids (`organic_transitional` uses `['*']`).
+- `certificationPremiumPct` takes the maximum active rate; `requireRecords:true` drops any application whose records are incomplete; `local_csa` additionally requires `outletCertification === 'local_csa'`.
+- `resolveCertificationSale` computes `enrolledAcres = max(active application acres)`, uses `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE = 200` to compute `capUnits`, reads `programsState.funds['cert_premium_units:<app>:<year>']`, and pays `basePaidPct × eligibleUnits / saleUnits`. Cumulative units are written back to that fund key, so splitting a sale cannot multiply the premium.
+- If an audit fires on an incomplete claim during a sale, `basePaidPct` becomes 0 (no premium) and the application is suspended; the sale still proceeds at the un-certified price and the result discloses `premiumWithheldReason`. This is a deliberate "greenwashing is detectable and priced" design.
+- Fixture arithmetic: a 40 ac certified corn crop at the catalog APH 180 bu/ac = 7,200 bu, base quote 460c/bu = 3,312,000c; the 9% transitional premium is ≈298,080c gross on a full-yield sale (cap 40 ac × 200 = 8,000 bu, so the cap does not bind). `local_csa` (12%) on a declaring direct channel is higher than `organic_transitional` (9%) and the two are not summed (max only).
+
+## Findings
+
+- COEF-10 (Low): raw vs transitional catalog definitions parity across sale outlets.
+- COEF-01 / COEF-02 (High) surface at the sale boundary too (audit timing and record double-counting).
+

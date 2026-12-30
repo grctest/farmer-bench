@@ -1,0 +1,38 @@
+{
+  "seed": "1",
+  "shortCashNight": {
+    "endCodes": [
+      "OK",
+      "OK",
+      "OK"
+    ],
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "cashCents": 0,
+    "postingsAdded": 18,
+    "greenhouseEnergyPostings": 0,
+    "energyUnpaidNotices": [
+      {
+        "code": "GREENHOUSE_ENERGY_UNPAID",
+        "message": "Greenhouse energy on F-001 skipped: 4800 cents due, cash -85000; free cash or switch to a cheaper mode",
+        "enablingTool": "manage_greenhouse action=status"
+      }
+    ],
+    "climate": {
+      "mode": "heat",
+      "setpointC": 20,
+      "humidityPct": 71.524,
+      "targetHumidityPct": 70,
+      "degreeHours": 0,
+      "stickyCount": 0,
+      "lastScoutYearIndex": 0,
+      "lastScoutDay": 1,
+      "beneficialReleases": 0,
+      "beneficialReleaseRecords": []
+    }
+  }
+}

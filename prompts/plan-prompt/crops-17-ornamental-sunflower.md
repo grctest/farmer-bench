@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/crops.md` — Soil; Crop development; Yield and harvest; Planting timing and weather losses; Crop quality and rotation memory; Nutrients and fertilizer; Tillage strategy; pollination-dependent crops and bloom-stage cutting.
 - `lat.md/crop-operations.md` — Interventions; Nutrient uptake and settlement; Hauling and storage; Quality grading; Valuation; Harvest losses and field history for cut stems.
 - `lat.md/catalog.md`, `lat.md/catalog-domains.md` — Crop catalog IDs and display names, the distinction between oilseed grain-handling and cut-flower bunch handling, pollination flags, rotation intervals and specialty programmes.

@@ -1,68 +1,68 @@
-# Stage 4 — Feeding and health
+# 04 — Feeding and health
 
-**Verdict: Partially functional.**
+## Scope
 
-Feed, water, minerals, treatment, vet calls, TMR mixing, the preventive-health programme,
-herd-work days and routine procedures all have live handlers and engine callers. Ration and
-growth helpers are consumed by the live tick rather than being advisory-only. The gaps are
-discovery/readout level and there is no runtime proof.
+`mix_tmr`, `manage_livestock` `feed`/`water`/`minerals`/`treat`/`call_vet`,
+`schedule_health_programme`/`run_herd_diagnostic`, `manage_herd_work`
+`schedule`/`weigh`/`drench`/`trim`, and species-appropriate `manage_livestock`
+`dehorn`/`castrate`/`tag_id`/`hoof_trim`/`dental`; trace ration phase changes,
+reserve cover, BCS, vaccine cold chain, withdrawal, resistance, biosecurity,
+movement certificates, and standstill recovery.
+
+## Stage verdict
+
+**Fully functional (source-verified).** All feeding, health-programme, herd-work
+and routine-procedure actions exist with real Night callers, paid ledger entries and
+bounded records. Health/withdrawal gates feed the unified sale gate. Residual
+friction is limited to discovery of the routine-procedure routine-skill gate and
+the fact that the `herd-work` fridge is only created by a powered farm.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `mix_tmr` (`src/farmbench/tools/registry/inputs.ts:598`); `manage_livestock` actions `feed`, `water`, `minerals`, `treat`, `call_vet`, `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental` (`registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`); `schedule_health_programme`/`run_herd_diagnostic`/`get_herd_health_status` (`herd-health.ts` 94.1–94.3); `manage_herd_work` (`src/farmbench/tools/registry/herd-work.ts:92`) | source-verified |
-| Reachable | Pass | Herd mutations require an owned herd; `mix_tmr` and `manage_herd_work` need the livestock domain; phases `M/A/E`; `get_herd_health_status` is `*` | source-verified |
-| Executed | Pass (code) | `evaluateRation` (`src/farmbench/engine/livestock-ration.ts`) is consumed by the husbandry tick; `rationSwitchPenalty` is called live at `src/farmbench/engine/livestock-husbandry.ts:363` (0.6 health/day while inside `RATION_TRANSITION_DAYS`) and in alerts; `weightAtAgeKg` is called by `livestock-cohorts.ts:293,703`, `livestock-detail-tick.ts:259` and the sale gate; `reserveCoverageDays`/`dailyMortality` feed `reserveQualityReport` and the tick | source-verified |
-| Effective | Partial | Dairy ration is component-authoritative: a bare `tmr-ration` label is a 0.75 substitute until components are recorded (`evaluateRation`); a missing component lowers `outputMultiplier` to 0.5–0.75. `runHealthDiagnostic` (`herd-health-programme.ts:209`) gates skill → due → cash, posts `veterinary`/`cash`, records a seeded result, converts a measured SCC > 250k into mastitis plus a withdrawal treatment, and only writes a vaccination when the cold-chain roll beats `vaccineEfficacy` (fridge excursions from `advanceHerdWorkNight`). Herd work completion is gated by due day and remaining phase crew hours (`herdWorkCompletionGate`, `herdWorkPhaseHours`), and drenching reuses `drenchEfficacy` with a resistance accumulator | source-verified |
-| Observable / recoverable | Pass | `get_herd_status` publishes ration status, bunk space, drench resistance, fridge excursions, BCS trend, minerals and colostrum with enabling tools; `get_herd_health_status` publishes due tasks and coverage; health alerts name `run_herd_diagnostic`; `herdHealthAlerts` escalates > 30 days overdue to high | source-verified |
-| Settled / durable | Pass (code) | Vet costs post once through the ledger and cash is re-derived (`accountBalanceCents(ledger,'cash')`); treatments persist on the herd and drive the withdrawal chain; herd-work sessions are bounded (`MAX_HERD_SESSIONS` 24) and pruned | source-verified |
-| Repeatable / economical | Not re-probed | No run; feed cost vs milk/gain not measured | not re-probed |
+| Gate | Action | Registration → availability | Handler / engine | Night caller | Persisted state | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `mix_tmr` | inputs registry (`src/farmbench/tools/registry/inputs.ts:598`), `LIVESTOCK_ONLY_TOOLS` | `TMR_COMPONENTS` mix; mutation creates tmr lot | `advanceHerdForTick` consumes ration | `inventory` tmr lot (`tmrMix`) | source-verified |
+| Exposed | `feed` | `LIVESTOCK_ACTION_HANDLERS` (`registry-livestock.ts:3694`) → `feedLivestock` | `evaluateRation`, `rationSwitchPenalty`, `assessBunkSpace` | `finalizeHerdTick` | `herd.feedLot.components`, `feedReserveKg` | source-verified |
+| Exposed | `water` | `waterLivestock` | `waterSystemStatus`, `waterFreezeFraction` | `waterAvailabilityForHerd` | `herd.waterReserveL` | source-verified |
+| Exposed | `minerals` | `minerals` in `LIVESTOCK_ACTION_HANDLERS` | `mineralStatus` | — | `herd.mineralState` | source-verified |
+| Exposed | `treat` | `treatLivestock` | `recordTreatment`, `withdrawalTicksRemaining` | `withdrawalTicksRemaining` | `herd.treatments` | source-verified |
+| Exposed | `call_vet` | `callVetLivestock` | paid vet script; `assessTreatmentPrecision` | — | `herd.vetScripts` / ledger | source-verified |
+| Exposed | `schedule_health_programme` | `herdHealthToolEntries` (`registry/herd-health.ts:24`) | `programme` schedule, negative | `runHealthDiagnostic` | `herd.healthProgramme` | source-verified |
+| Exposed | `run_herd_diagnostic` | `herdHealthToolEntries` (:54) | `runHealthDiagnostic` (`herd-health-programme.ts`) | `health.treatment` stream + `vaccineEfficacy` | `herd.vaccinations`, diagnostics | source-verified |
+| Exposed | `manage_herd_work schedule` | `herdWorkToolEntries` (`registry/herd-work.ts:92`) | `scheduleHerdWorkDay` (`herd-work.ts`) | `advanceHerdWorkNight` (fridge) | `extendedSystems.herdWork.sessions` | source-verified |
+| Exposed | `weigh` / `drench` / `trim` | same group | `runWeighSession` / `runDrenchDecision` / `runHoofTrimSession` | session completion | `avgWeightKg`, `drenchResistance`, `fecEpg` | source-verified |
+| Exposed | `dehorn`/`castrate`/`tag_id`/`hoof_trim`/`dental` | `HUSBANDRY_ACTION_HANDLERS` → `routineProcedureHusbandry` | `ROUTINE_PROCEDURES`, `routineOperatorSkill` | — | `routine` records | source-verified |
 
-## Full trace
+## Trace detail
 
-1. **`manage_livestock action=feed|water`** → core handler table
-   (`LIVESTOCK_ACTION_HANDLERS`, `registry-livestock.ts:3631`); feed accepts
-   `components`, `rationId`, `inventoryLotId`, `quantityKg`, `bunkCmPerHead`,
-   `transitionDays`, `moldRisk`, and cohort/animal scoping through `parseAnimalScope`.
-   The Night tick consumes feed reserve (`livestock-tick.ts#finalizeHerdTick`) and
-   `livestock-husbandry.ts#herdDiscipline` derives gain/yield multipliers.
-2. **`mix_tmr`** (`inputs.ts`) → TMR lot with components, grain share, calibration debit,
-   frozen/soaked feed and pad traffic read from the lot (`Observation.tmrMixing`).
-3. **`treat` / `call_vet`** → husbandry handlers; `assessTreatmentPrecision`
-   (`livestock-husbandry.ts`) gates dose/route/species, `recordTreatment`
-   (`livestock-health.ts`) persists a withdrawal course; `callVetLivestock`
-   (`engine/livestock/call-vet.ts`) posts the fee and clears disease through a vet script.
-4. **`manage_livestock action=dehorn|castrate|tag_id|hoof_trim|dental|pen_cleaning`** →
-   `routineProcedureHusbandry` → `applyRoutineProcedure`
-   (`src/farmbench/engine/routine-husbandry.ts`) gated on `routineOperatorSkill` and cash,
-   posting cost and appending a bounded record with a seeded complication on
-   `husbandry.routine`.
-5. **`schedule_health_programme`** → `scheduleHealthProgramme` writes/updates one bounded task
-   (cap 12) due now.
-6. **`run_herd_diagnostic`** → `runHealthDiagnostic` (see above). A named non-owner worker must
-   be available and be a `stockperson`; vaccination and pregnancy checks need the
-   `vet_assistant` certification when certifications are supplied.
-7. **`manage_herd_work schedule|weigh|drench|trim`** → `src/farmbench/engine/herd-work.ts`;
-   `scheduleHerdWorkDay` prices hoof trim 3,000 c/4 h, weigh 1,500/2 h, drench 2,000/3 h,
-   rejects past days, and completion records a direct chore under the per-herd phase allowance
-   (`HERD_CHORE_PHASE_CAP`) with overtime posting (`herdChoreOvertimeCostCents`).
-8. **Night**: `advanceHerdWorkNight` warms an unpowered fridge toward 20 °C (excursion at
-   9 °C), `advanceSpeciesChoresNight`, disease/SEIR and mortality run in
-   `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`.
-9. **Ledger/NAV**: vet, routine, overtime and herd-work costs post to `veterinary`/`cash` or
-   `labour`/`cash`; reserves enter inventory NAV and herd value enters livestock NAV.
+- **Ration and phase changes:** `evaluateRation` (`livestock-ration.ts`) scores a mix
+  against the phase needs (lactation/gestation/growth); `rationSwitchPenalty`
+  charges an abrupt transition; `thermalBandsForDay`/`heatIntakeFactor` adjust for
+  weather. `weightAtAgeKg` (`livestock-growth.ts`) gives age-structured weight, and
+  `reserveCoverageDays` (`livestock-reserves.ts`) projects cover; `dailyMortality`
+  applies shortage mortality.
+- **Forage consumption:** `applyForageWorkOrderCompletion` (`forage.ts`) applies a
+  harvest work order; winter top-ups cover only the remaining need and only
+  consumed stored-feed value is charged.
+- **Vaccine cold chain:** `advanceHerdWorkNight` warms the fridge on power loss
+  (4 °C target, 9 °C excursion); `vaccineEfficacy` = `max(0, 1 - excursions*0.1)`.
+  `runHealthDiagnostic` rolls on `health.treatment` and treats a vaccination as
+  effective only under the returned efficacy.
+- **Withdrawal and resistance:** `recordTreatment` writes `herd.treatments`;
+  `withdrawalTicksRemaining` (max over courses) is the sale gate input.
+  `runDrenchDecision` moves `drenchResistance` by +0.05 / -0.02 / +0.01 and stamps
+  the product's `defaultWithdrawalTicks`.
+- **Biosecurity and standstill:** `advanceHerdDisease` uses vaccination coverage +
+  hygiene; `arrivalStandstill` blocks quick resale; `report_disease` starts a
+  standstill that clears through `standstillStatus`.
+- **Movement certificates:** `manage_livestock action=movement` records a movement
+  certificate; the sale gate refuses `CERTIFICATE_REQUIRED` without one.
+- **Herd work allowance:** `recordDirectHerdChore` caps `HERD_CHORE_PHASE_CAP`
+  chores per phase and prices overtime at 2 h loaded wage.
+- **Routine procedures:** `routineProcedureHusbandry` gates on species (swine
+  denies dehorn/hoof_trim/dental) and on the operator skill.
 
-## Findings and leads
+## Gaps
 
-- **Low (F-04-01)**: `get_herd_health_status` defaults to the first herd without a hint that it
-  did so (it does echo `herdId`).
-- **Low (F-03-02)** shared with stage 3: `nextDueDay` year loss.
-- **Medium (F-04-02)**: vaccination coverage is only written on a cold-chain success, and the
-  fridge excursion counter is advanced by the Night herd-work pass; the tool result reports
-  `vaccineEffective:false` but the herd keeps zero coverage and the alert path does not name
-  the power/fridge repair tool. An agent sees the failure but not the fix.
+- No cattle-only 365-day feed budget/margin exists (COW-01).
 
-## Not verified
-
-Feed intake, BCS drift, vaccine outcome and mortality were not executed (`not re-probed`).

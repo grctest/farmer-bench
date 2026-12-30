@@ -1,40 +1,39 @@
-# Stage 6 — Wear, service and breakdown
+# 6. Wear, service and breakdown.
 
-**Stage verdict: Fully functional** (wear and damage are live; the failure threshold disagreement is FS-WATER-THRESHOLD carried into Stage 8).
+## Scope
 
-## Public tool / action and schema
-
-- `repair_structure` (`src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`, order 46.5, `M/A/E`, provider-visible schema with `structureId`/`structure_id`/`conditionGain`) is the service action for both utilities.
-- `manage_water_ops action:'trough'|'heater'` mitigates freeze; `protect_assets` / `manage_infrastructure` (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`) reaches `protectAssetsFromFlood`.
-- No dedicated `service_fuel_tank`/`service_water_system` tool exists; service is the generic structure repair path (prerequisite caveat FS-REPAIR-PREREQUISITE in Stage 7).
-
-## Handler → engine mutation → persisted state
-
-- Monthly wear: `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` applies −0.5 condition every 30th day to every structure, using `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` so resale recomputes from one basis; this reaches both utilities.
-- Event damage: `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` reduces `structure.condition` and stamps `stormDamagePct`/`lastStormDamageDay`/`cause`; `#applyFloodAssetExposure` reduces condition for exposed assets and clears protection after one exposure night. Live callers in `src/farmbench/engine/events.ts` (~1189–1222).
-- Pump failure: `waterSystemStatus` reads failed pump assets from `state.extendedSystems.infrastructure.assets` and `infrastructureKindFactor(state,'pump')`; a failed pump stops stock water (Stage 2). Infrastructure failures are rolled by `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`.
-- Condition writes are single-authority: `applyStructureConditionWrite` stamps `fullResaleValueCents`, so a written-down asset cannot mint NAV on repair.
-
-## Scheduler / Night caller
-
-`src/farmbench/engine/finance-system.ts#createFinanceSystem` runs the structure-wear pass in the fixed Night order; `src/farmbench/engine/tick.ts#runTick` runs `events` before `finance`; `src/farmbench/engine/labor-system.ts` runs `advanceWaterOpsNight`.
-
-## Observation / alert / ledger / NAV
-
-Storm/flood damage notices are emitted by the event and infrastructure paths; `FUEL_RESERVE_LOW` and `STOCK_WATER_*` notices disclose operational failure. Condition write-down flows into `src/farmbench/engine/scoring.ts#structureWriteDownCents` when a `fullResaleValueCents` basis is stamped. Priced leak settlement uses `src/farmbench/engine/fuel-pricing.ts#postFuelTankLeakCostOnce` (850¢/L containment + 1,200¢/L cleanup, once per tank/year/day) when a low-condition tank leaks.
-
-## Exact source symbol
-
-`src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` · `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`/`#applyFloodAssetExposure`/`#advanceInfrastructureNight` · `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` · `src/farmbench/engine/water-operations.ts#waterSystemStatus`.
+Both utilities age and can fail: pumps, lines, tank seals and trough heaters. Verify condition decays from use and weather, `applyStructureWeatherDamage` reaches the tank and water system through live callers, a failed water system actually stops stock water, and service actions are reachable with cost/time and an observable specific code.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Condition decays from use/weather through live callers | source-verified | `#structuresWearNight`, `#applyStructureWeatherDamage` | Pass |
-| Storm/flood damage reaches both utilities | source-verified | `events.ts` callers, no structureIds filter | Pass |
-| Failed pump stops stock water | source-verified | `waterSystemStatus` → `herdHasTickReserves` | Pass |
-| Service action reachable with cost and delay | source-verified | `repair_structure` requires a completed construct work order (delay) and a priced gain | Pass (prereq caveat FS-REPAIR-PREREQUISITE) |
-| Failed utility observable with a specific code | source-verified | `WATER_SYSTEM_FAILED`/`STOCK_WATER_PUMP_FAILED` notices; not in `manage_water_ops status` | Pass (observation drift FS-WATER-OBSERVABILITY) |
+| `fuel_tank` condition drives a real nightly cost | `applyYardTankLeak` (`src/farmbench/engine/machinery-system.ts:2314`) → `fuelTankLeakSettlement` → `tankLeakLossLitres`: 0 above condition 40, `(40 - condition) * 2` integer litres below 40, priced 850c/L + 1200c/L | source-verified | Passes below condition 40; the opening condition-80 tank does not leak (and leaks net-restored litres — FTW-10). Duplicate formula in `fuelTankLeakLitres` disagrees (FTW-14) |
+| Water system condition decays from use/weather | No direct wear path; storms/floods reduce `structure.condition` via `applyStructureWeatherDamage`/`applyFloodAssetExposure` | source-verified | Passes for weather; no working-use decay (no daily service interval) |
+| Storm weather damage reaches both utilities | `events.ts:1189` calls `applyStructureWeatherDamage` with `assetIds` and no `structureIds`/`fieldId`, so all structures (including tank/water) are damaged (up to 40 pts/event) | source-verified | Passes when a structure-damage storm/fire/derecho/blizzard/winter_storm triggers |
+| Flood exposure reaches both utilities | `events.ts:1217` `applyFloodAssetExposure` on an open flood night (up to 15 pts/event, per event id) | source-verified | Passes |
+| A failed water system stops stock water | `waterSystemStatus.failed = condition <= 0 || pump/well factor <= 0`; supply 0 | source-verified | Partially: only at condition 0, not the shared 20-point threshold (FTW-02). Pump/well infra failures do zero supply |
+| Failed water observable with a specific code | `WATER_SYSTEM_FAILED`, `STOCK_WATER_PUMP_FAILED`, `STOCK_WATER_FROZEN` in `livestock-tick.ts` | source-verified | Passes, but `WATER_SYSTEM_FAILED` fires only at condition 0 |
+| Tank failure breaks fuel supply | A tank at condition 0 still allows yard delivery and refuel (capacity comes from a constant) | source-verified | **Fails** — FTW-01: the tank structure never gates supply |
+| Service/repair reachable with cost | `repair_structure` at resale-proportional cost, capped 25 pts; `manage_livestock water repair` full restore | source-verified | Reachability blocked for opening utilities (FTW-03) |
+| Wear invariant covers fuel/water records | `assertStructures`, `assertStorageAssignments`, `assertWaterOpsState` | source-verified | Passes for shape/capacity; no litres-conservation invariant beyond the capacity check |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+- **Exposed**: weather events are automatic; `repair_structure`, `manage_livestock water repair`, `repair_infrastructure_asset` (pump/well) and `protect_flood_assets`.
+- **Reachable**: storms/floods are seeded calendar events; repair reachability depends on construct order (FTW-03).
+- **Executed**: `events` Night/phase tick applies damage → `applyStructureConditionWrite` recomputes resale from the stable basis; Night `applyYardTankLeak` prices the weep once per day.
+- **Effective**: condition and resale fall; the water reserve supply falls only at condition 0; the tank leaks cash but its litres are restored.
+- **Observable**: notices `... damaged N structures` with `repair_structure`, `FUEL_TANK_LEAK`, `get_structure_status` shows stormDamagePct/cause.
+- **Settled**: leak costs post through `postFuelTankLeakCostOnce` (once per year/day); storm damage posts no cash (NAV write-down only).
+- **Repeatable**: damage accumulates (capped at lost condition) and resets on repair to 100.
+
+## Findings
+
+- FTW-01 (Critical), FTW-02 (High), FTW-03 (High), FTW-10 (Low).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **partially functional** — weather damage and leak cost are live; water failure threshold and tank supply gating are not.

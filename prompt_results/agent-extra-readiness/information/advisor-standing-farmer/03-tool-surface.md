@@ -1,44 +1,32 @@
-# Stage 3 — Tool surface
+# 03 — Tool surface
 
-**Question:** do `get_advice`, `get_info_network` and `get_standing` surface both the band and the advice?
+## Documented contract
 
-**Verdict: PARTIAL — only `get_advice` shows both; `get_standing` shows the band only; `get_info_network` shows neither.**
+The prompt asks whether `get_advice`, `get_info_network` and `get_standing` surface both the standing band and the advice.
 
-## Documented intent
+## Source
 
-- `lat.md/tool-catalog.md` (118): `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` sells information; `lat.md/information-programs.md:13` names `get_advice` as the enabling tool beside freshness alerts.
-- `lat.md/information-programs.md#Advice and rumours` (15): `RumourItem` publishes `reliability` and `evidenceStrength`; `lat.md/web-client.md:924` describes a rumour board with a published reliability band.
-- Lens: one public surface should expose the standing band together with the weighting actually applied.
+- `get_advice` — `src/farmbench/tools/registry/info-advice.ts:271`, registered at `src/farmbench/tools/registry.ts:145`.
+- `get_standing` — `src/farmbench/tools/registry/observe.ts:1519`, registered at `registry.ts:135`.
+- `get_info_network` — `src/farmbench/tools/registry/observe.ts:1625`, delegates to `informationNetworkSnapshot` in `src/farmbench/tools/registry/info-economy.ts:144`.
 
-## Source reality (source-verified)
+## Observed payload shapes (seed 1, `probes/probe-standing-advice.seed1.out`)
 
-| Tool | Route | Publishes band? | Publishes advice/weight? | Source |
-|------|-------|-----------------|--------------------------|--------|
-| `get_advice` | `observe/get_advice` (order 54) | Yes: `standing` (398, 734) | Yes: `lines`/`advice` (394–395) and `appliedWeighting` (399, 735) | `info-advice.ts:239–803` |
-| `get_standing` | `observe/get_standing` (order 55) | Yes: `standing` (1432) plus `reputation` (1436), `community` (1437) | **No** `appliedWeighting`, no advice lines | `observe.ts:1414–1442` |
-| `get_info_network` | `observe/get_info_network` (order 60) | **No** | **No** — `informationNetworkSnapshot` returns rumour count, flags, visits, sensors, subscriptions, scouting, trials, marketing plan, forecast submissions, catalogue | `observe.ts:1520–1535`; `info-economy.ts#informationNetworkSnapshot:144–182` |
+| Tool | Band surfaced | Weighting surfaced | Advice surfaced |
+|---|---|---|---|
+| `get_advice` (free) | `standing` | `appliedWeighting` | `advice`, `lines`, `sources` |
+| `get_advice` (paid) | `standing` | `appliedWeighting` | `observation`, `accuracy`, `bias` |
+| `get_standing` | `standing` + per-counterparty `reputation[].band` | none | none |
+| `get_info_network` | none (`hasStanding: false`) | none | none |
 
-`signalRef` reads (`info-advice.ts:313–343`) publish `standingBand` (341) for grounded topics such as `buyer_reputation` (`market-advice.ts:293–301`) but no advice weight. Rumours with reliability are published by `get_observation` via `seededBriefingRumours` (`observe.ts:351`), not by `get_info_network`.
+The `get_info_network` snapshot keys are `rumours, knowledgeFlags, adviceVisits, sensors, installedSensorCount, subscriptions, scouting, stripTrials, marketingPlan, marketingPlanEvaluation, forecastSubmissions, catalogue` — no standing, no weighting, no advice read. It is an info-network inventory, not an advice readout.
 
-## Live-caller chain (including callers)
+## Findings
 
-- agent → `get_advice` → `standingRating` (379) + `advisorAdvice` (384) → payload (389–435 / 730–802).
-- agent → `get_standing` → `standingRating` (1423) + `reputationReport` (1436) + `communityReport` (1437).
-- agent → `get_info_network` → `informationNetworkSnapshot` (`info-economy.ts:144`).
+- `get_standing` exposes a band but no weighting; `get_advice` exposes both but no per-source band. `get_info_network` exposes neither. There is no single call that shows "advisor band → weighting → resulting advice" end-to-end.
+- The `standing` field on `get_advice` is the farm credit band, while the `standingBand` field on a `buyer_reputation` or delivered price signal is the *buyer* reputation band from `reputationBand` (`src/farmbench/engine/reputation.ts:93`). Two different concepts share the word "standing" across payloads without disambiguation. Probe output for `topic=buyer_reputation` shows `standing: "good"` beside `standingBand: "neutral"`.
+- The `get_advice` input schema (`info-advice.ts:278`) has no `standing`/weighting argument, so an agent cannot test or override the weighting through the public tool; it can only observe the farm's current finance state.
 
-## What works
+## Fix
 
-- `get_advice` surfaces the band and the applied weighting number side by side, satisfying stage 3 for that tool alone.
-- `get_standing` surfaces the band with the reputation/community trust reports.
-
-## What is broken or missing for an AI agent
-
-- An agent starting from `get_info_network` sees no standing band, no weighting and no advice; it must discover the other two tools.
-- `get_standing` omits the weighting and the advice text, so it cannot show *what was applied*, only *what band exists*.
-- `get_info_network` publishes `rumours` as a bare count (148), losing per-rumour `reliability` that `get_observation` does publish.
-
-## How to fix
-
-In `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot` (144), import `standingRating`/`advisorAdvice` and add `standingBand`, `appliedWeighting` and the latest retained advice lines. Add `appliedWeighting` to `get_standing`'s data at `observe.ts:1431`. Optionally surface full `RumourItem[]` (with `reliability`) in the snapshot instead of a count.
-
-See [F3](../findings-and-fixes.md#f3--medium-get_info_network-surfaces-neither-the-band-nor-the-advice-weighting).
+Add `standing` and `appliedPrecisionBandCents` to `informationNetworkSnapshot` (or clearly document `get_info_network` as network-only), and rename the two standing concepts in payloads (`creditStanding` vs `counterpartyStanding`). See `findings-and-fixes.md` F2 and F3.

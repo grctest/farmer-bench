@@ -1,61 +1,65 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Met (source-verified), with one unbounded-in-practice check.** Every degradation channel has an explicit
+clamp and settles in integer quantities; the GVW bound is effectively non-binding (F-03).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | repeated `haul_load`; hold a wet lot; overload attempt; `refuel`; `calibrate_equipment kind=tyres` |
-| Registration/availability predicate | phase `M/A/E`; calibration applicable kinds for a truck are only `tyres` (`src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`) |
-| Handler | `src/farmbench/tools/registry/logistics.ts#haul_load`; `.../machinery-logistics.ts#calibrateToolEntry` |
-| Engine mutation | `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` (tank draw via `fuelBurnAgainstReserve`), `src/farmbench/engine/machinery.ts#applyMachineWear` (cap 5 points/pass), `#breakdownHazard` (cap 0.25, uplifted total cap 0.6), `src/farmbench/engine/market-system.ts` Night wet-holding/shrink, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#grainQualityDecayBu`, `#siloHeatingRisk` |
-| Scheduler/Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/market-system.ts` Night pass |
-| Persisted state | condition, engineHours, odometerKm, fuelTankL, wetHoldingHours, storageLossPct, grade, co-storage risk stamps |
-| Observation/alert | `FUEL_RESERVE_LOW`, `WET_HOLDING_LIMIT`, `SILO_HEATING`, `MACHINE_GROUNDED`, `CALIBRATION_STATUS` |
-| Recovery action | `refuel`, `repair_machine`, `schedule_maintenance`, `manage_storage dry_batch`/bait, `calibrate_equipment` |
-| Buyer/disposal gate | grade after aging/mixing feeds `effectiveGradeForLot` at every outlet |
-| Ledger/NAV settlement | fuel cost per progressed order (`postWorkOrderCosts`), repair once-keyed, storage shrink reduces lot value |
-| Exact source symbol | `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`, `#chargedRoadKm`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`; `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` |
-| Evidence class | source-verified |
+## Wear and hours
 
-## Bounds that hold
+- `applyMachineWear` (`src/farmbench/engine/machinery.ts`): `wearPoints = min(5, hours × wearFactor × 0.1 ×
+  weatherMultiplier × (1 + overloadWearUplift))`, condition floored at 0. `engineHours` accumulates.
+- `machineWorkRateFactor(condition)` → 0 below `GROUNDED_CONDITION` (40), 0.8–0.9 in 40–69, 1.0 at 70+.
+- Odometer: `accumulateMachineOdometerKm` (10 km per field hour) and road distance from `chargedRoadKm`; the 500 km
+  (`MACHINE_SERVICE_DISTANCE_KM`) and 100 h (`MACHINE_SERVICE_INTERVAL_HOURS`) clocks feed
+  `machineServiceOverdue` → `DUE_SERVICE` refusal until serviced.
 
-- Payload bushels are `Math.floor((payloadTons * 2000) / 56)`; axle pounds are
-  integers (`Math.ceil(loadLb / 3)`); wet-holding hours are integer-phase
-  increments; mycotoxin risk is clamped to 0..100 and grades `sample` at 50
-  (`SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`); wear is capped at 5 points per pass;
-  breakdown probability is capped at 0.6; the fuel tank never draws below the
-  5 L reserve; the spill record is capped at 50 L (unreachable).
-- Repeated hauls progressively wear the truck, burn fuel, advance the odometer,
-  accumulate wet-holding hours and can drive the lot to `sample` grade. Delayed
-  wet grain gets more mycotoxin risk monotonically with hours, warmth and moisture.
-- Overload does **not** accelerate wear: an overload is refused before the order
-  exists, so the "overload accelerates wear" chain is refuted for the truck -
-  there is no accepted overloaded trip to wear it out.
+## Fuel
 
-## Bounds that do not hold (finding F-05-03)
+- `roadHaulBurnL` (`machinery-system.ts`): `distanceKm × fuel_l_per_km × truckLoads × (1 + terrainUplift)`, rounded to
+  0.01 L. For `grain_truck_25t` (0.35 L/km) at the 18 km elevator that is 6.30 L/load before uplift.
+- Uplift stack is clamped to 1 by `regimeFuelUplift` (tyres 8%, planter 8%, sprayer 5%, combine 5%, cultivator 3%,
+  weight and fuel-quality ≤ 10%).
+- `fuelBurnAgainstReserve` keeps `FUEL_TANK_RESERVE_L` (5 L) untouchable; `dry` when requested burn exceeds usable.
+- `fuelQualityUpliftPct` is bounded 0..0.10 at 100% contamination.
 
-The haul's progressed distance is field geometry, not road distance
-(`src/farmbench/engine/physics.ts#planOperation` called from
-`planOperationCapacity`/`planForZoneRequest`). Consequences, all source-verified:
+## Breakdown and fire
 
-- Fuel burn = `chargedRoadKm(order) * 0.35 L/km * truckLoads` where
-  `chargedRoadKm` is the field-plan distance progressed. A 40-acre opening field
-  (200 m x 809 m, default 6 m width) plans ~28.2 km per pass; the road haul is
-  18 km one way. A 10-acre field plans ~7.5 km; a 100-acre field ~69 km.
-- Order duration = `plan.timeHours` from acres / (6 m * 6 kph * 0.8), so one truck
-  load takes ~5.6 field hours on the opening field regardless of bushels moved.
-- Odometer = `lastProgressHours * 10 km/h` for every machine
-  (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`), so the
-  500-km service clock is driven by field hours, not the km actually driven.
-- `roadHaulBurnL` ignores the calibration/fuel-quality/weight uplift that the
-  hours-based burn applies, so overdue truck tyres, contaminated fuel and ballast
-  do not change road-haul burn (`calibration.ts#tyreFuelUpliftPct` has no caller at
-  all; `machinery.ts#stampMachineFuelQuality` has no caller) (F-05-08).
+- `breakdownHazard` cap 0.25; `machineBreakdownProbability` caps the uplifted total at 0.6.
+- `machineryNeglectUpliftWithLedger` derives debt points from overdue hours plus ledger machinery debt; capped via
+  `neglectUpliftPct`.
+- `coldStartFailureRisk` = 0.25 in freezing weather on summer fuel; `machineColdExposureLossPct` bounded at 8% and
+  charged at most 6 nights per machine-year (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`).
+- Night fire rate: 0.02 per machine-year converted over 365 nights
+  (`1 - (1 - 0.02) ** (1/365)`), conditional on the machine working this tick.
+- `MACHINE_FIRE_LOSS_BY_SEVERITY` = 15 / 25 / 35 condition points; `MACHINE_FIRE_DOWNTIME_DAYS` = 5.
 
-## Verdict
+## Wet holding and quality
 
-**Partially functional.** Degradation is monotone and clamped for wet holding,
-quality, wear and breakdown, but the road-haul distance/time basis is not the haul
-route, so fuel, duration, odometer and wear are not proportional to the load or
-the trip actually made.
+- `advanceWetHoldingClocks(inventory, elapsedHours)` increments `wetHoldingHours` only where the lot already carries
+  `wetHoldingLimitHours`; a limit crossing raises a one-shot notice.
+- `mycotoxinRiskIndex(moisture, grainTemperatureC, wetHoldingHours, context)`; `MYCOTOXIN_RISK_COEFFICIENT` 0.02
+  over 14% moisture and 10 °C; at index 50 (`SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`) `effectiveGradeForLot` grades the lot
+  `sample` at every outlet.
+- Drying conserves dry matter: `output = qty × (100 − moisture)/(100 − target)`; `MAX_DRYER_BUSHELS_PER_CALL` 5,000.
+
+## Debt / penalty
+
+- Delivery-window miss: `applyDeliveryWindowMisses` (`market-system.ts`) charges
+  `quantity × DELIVERY_MISS_PENALTY_CENTS_PER_BU` (8c/bu) once and removes the booking; standing delta
+  `-min(15, 5 + ceil(daysLate))`.
+- Missed-window penalty is capped by the published `clampStanding` 0..100 on standing.
+
+## Bounds table
+
+| Quantity | Constant | Value |
+|---|---|---|
+| Truck payload | `equipment.json` `payload_tons` | 25 short tons = 50,000 lb → 892 bu |
+| GVW | `CALIBRATED_MACHINERY.grossVehicleWeightLb` | 80,000 lb |
+| Spring axle | `CALIBRATED_MACHINERY.springFrostAxleLimitLb.max` | 15,000 lb/axle × 3 axles = 45,000 lb → 803 bu |
+| Tank | `equipment.json` `fuel_capacity_l` | 300 L |
+| Reserve | `FUEL_TANK_RESERVE_L` | 5 L |
+| Handling fee | `ELEVATOR_HANDLING_CENTS_PER_BU` | 3 c/bu |
+| Spill | `MACHINE_SPILL_MAX_L` | 50 L |
+| Spill containment | `MACHINE_SPILL_CONTAIN_COST_CENTS` | 2,800 c |
+| Spill cleanup | `MACHINE_SPILL_CLEANUP_BASE_CENTS` + 15c/L | 3,600 c base |
+
+Evidence class: **source-verified**.

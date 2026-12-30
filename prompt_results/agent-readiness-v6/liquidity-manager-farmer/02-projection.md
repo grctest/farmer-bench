@@ -1,104 +1,39 @@
-# Stage 2 - Projection
+# 02 — Projection
 
-Trace horizon-sorted known payables, cash on hand, shortfall and historical ledger cash flow. This stage
-explicitly records what `project_cash_flow` does **not** model.
+## Scope
 
-## Metadata
+`project_cash_flow` (`*`) and `get_financial_report` (`*`): horizon-sorted known payables, cash on hand, shortfall, and historical ledger cash flow.
 
-| Item | Value |
-| --- | --- |
-| `rulesetId` | `realism_v1` |
-| Opening scenario | `standard` |
-| Horizon | 365 days / 1,460 ticks |
-| Seed | None - source-only audit |
+> Evidence provenance — audit date 2026-12-29; runtime **not re-probed**. Committed artifact: seed `1`/`2`/`3`, rulesetId `realism_v1`, opening scenario `farm-year-1y`, horizon 365 days. All claims below are `source-verified`.
 
-## Tools in this stage
+> **Explicit limitation.** `project_cash_flow` is **payables-only**. It does not model receivables, scheduled income (sales, patronage, FSA/ARC, insurance indemnities, crop-share receipts), or future harvest cash. Its `historicalLedgerCashFlow` is the ledger's *already-posted* cash-flow statement (`buildCashFlowReport`) — history, not a forecast. It must not be presented as a full cash forecast.
 
-| Item | Detail |
-| --- | --- |
-| Tool / action | `project_cash_flow` (`project_cash_flow`), `get_financial_report` (`get_financial_report`) |
-| Exported schema | `project_cash_flow`: `horizon_days` (1-365), `dry_run`; `get_financial_report`: `from_day`, `to_day`, `cursor`, `limit`, plus unrelated common keys |
-| Registration | `finance.ts` order 26.6 (phase `*`, `readOnly: true`); `observe.ts` order 6.5 (phase `*`) |
-| Availability predicate | None; both available every phase |
-| Handler | `finance.ts` 1197-1257; `observe.ts` 194-306 |
-| Engine mutation | None (read-only) |
-| Night caller | None (the same `upcomingObligationItems` is called from `upcomingObligations` reads and from `observe-views.ts` 5285 for `Observation.cashFlow`) |
-| Persisted state and invariants | None written |
-| Observation / alert | `cashFlow` block every round plus the high-severity `cash_flow:payable_wall` alert |
-| Ledger / NAV settlement | Reads `finance.cashCents` and the ledger journal only |
-| Source symbols | `src/farmbench/tools/registry/finance.ts#project_cash_flow`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/financial-report.ts#buildCashFlowReport` |
-| Evidence class | source-verified |
+## Stage verdict
 
-## What `project_cash_flow` actually computes
+**Partially functional (source-verified).** The payable wall is correct and reachable; the shortfall calculation and the ledger leg exist. Two material limitations: (1) the projection's own credit headroom is not the same figure used by the observation/borrow gate (LM-01); (2) the basis is payables-only (LM-05), so income-scheduled tight windows are under-forecast.
 
-```
-obligations = upcomingObligationItems(state, requestedHorizon)   // obligations-night.ts 66-315
-projectedBalanceCents = state.finance.cashCents - obligations.totalCents
-shortfallCents = max(0, -projectedBalanceCents)
-critical = projectedBalanceCents < 0
-historicalLedgerCashFlow = buildCashFlowReport(state.ledger)      // whole journal, no window
-```
+## Evidence matrix
 
-**`project_cash_flow` is payables-only.** It does not model receivables, scheduled income, incoming
-credit-disbursements, crop sales, or government payments. Its `basis` field is the literal `payables_only` and
-`receivablesModeled` is `false`. The `historicalLedgerCashFlow` leg is a historical journal total (it includes
-the opening capital posting), not a forecast. It must never be presented as a full cash forecast, and an agent
-should treat `critical: false` as "no known payable exceeds cash", not as "the farm will stay solvent".
+| Gate | Item | Source | Evidence |
+|---|---|---|---|
+| Exposed | `project_cash_flow` | `finance.ts` order 26.6, phase `*`, `readOnly:true`, closed schema (`horizonDays`/`horizon_days`/`dry_run`) | source-verified |
+| Exposed | `get_financial_report` | `observe.ts` order 6.5, phase `*`; generated read schema exposes `days`,`from_day`,`to_day`,`category`,`monthly` | source-verified |
+| Reachable | both | `*` phase; no availability predicate; read-only night-callable | source-verified |
+| Executed | `project_cash_flow` | `upcomingObligationItems(state, requested)` → `{items,totalCents,overdueCents,horizonDays,asOfYearIndex,asOfDay}`; `projectedBalanceCents = cashCents − totalCents`; `shortfallCents = max(0,−projectedBalanceCents)`; `critical = projectedBalanceCents < 0`; `coveredByLineCredit = projected<0 && projected+lineHeadroom≥0`; `basis = CASH_FLOW_PROJECTION_BASIS`, `receivablesModeled:false` | source-verified |
+| Executed | `get_financial_report` | `financialReportTool` → `buildFinancialReport` over `state.ledger`; validation of `monthly`/window exclusivity, `category` must be `income`/`expense`/P&L account | source-verified |
+| Effective | payable ordering | `upcomingObligationItems` sorts by `dueYearIndex*365+dueDay`, then kind, then id; overdue items only when still unpaid (lease rent checks `settlement:lease-rent:` and `uncovered_obligation` once keys) | source-verified |
+| Observable | projection | `Observation.cashFlow` is computed from the same `upcomingObligationItems(state,14)` and uses `min(nominalLine, persistedLine+pledgedHeadroom)`; emits a `critical` finance alert only when `obligations.totalCents > cash + lineHeadroom` naming `project_cash_flow` | source-verified |
+| Settled / durable | ledger leg | `buildCashFlowReport` aggregates the same `cashFlowCents` account set as the ledger; no posting | source-verified |
 
-## What the payable wall contains
+## Complete trace
 
-`upcomingObligationItems` collects, for the horizon:
+1. **`project_cash_flow`** — `finance.ts` order 26.6 (`phase:'*'`, `readOnly:true`). Hand-written closed schema accepts `horizonDays` / `horizon_days` (1..365, default 30) and `dry_run`. At dispatch, `normalizeToolArgKeys` mirrors `horizon_days`→`horizonDays`; `validateToolArgs` compiles the dispatch schema. The handler rejects non-integer/out-of-range horizons with `VALIDATION_ERROR`. It then calls `upcomingObligationItems(state, requested)` — the same authority used by `get_upcoming_obligations` and the observation — and `buildCashFlowReport(state.ledger)` for the historical leg. Output fields include `basis`, `receivablesModeled:false`, `obligations`, `cashOnHandCents`, `projectedBalanceCents`, `availableCreditCents`, `projectedBalanceWithCreditCents`, `shortfallCents`, `critical`, `coveredByLineCredit`, and both `historicalLedgerCashFlow`/`ledgerCashFlow`.
+2. **`get_financial_report`** — `observe.ts` order 6.5, handler `financialReportTool`. It validates `monthly` (boolean), `category` (income/expense/P&L account id), and window rules (`monthly` exclusive with day window; `from_day`/`to_day` paired; `days` trailing). `buildFinancialReport` totals ledger postings between absolute day bounds and labels months from a fixed table; it opens no second ledger and never posts.
+3. **Night linkage.** Nothing here posts; both are `*` reads. The underlying `upcomingObligationItems` also feeds `Observation.cashFlow` in `buildObservation` (`observe-views.ts`) and `get_upcoming_obligations`; the `cashFlow:payable_wall` alert is raised in `observe-views.ts` with `severity:'critical'`, `enablingTool:'project_cash_flow'`.
+4. **Shortfall arithmetic (source-derived).** `shortfallCents` is computed from cash alone and ignores both credit sources; `availableCreditCents` uses `operatingLineCents − debtCents` only. This disagrees with the observation's `lineHeadroomCents = min(nominalHeadroom, persistedLineLimit + pledgedCollateralHeadroom − debt)` (LM-01). A farm whose package ceiling is below the nominal line sees `coveredByLineCredit:true` from this tool but a `critical` `cashFlow` alert / `LOAN_LIMIT_EXCEEDED` refusal at draw time; the reverse skew (`critical:true` while the observation's cover includes pledged headroom) is also possible.
 
-- wages payable (payroll deadline or now);
-- scheduled `contractor_booking`, `lease_payment`, `coop_capital_call` and crop-share items;
-- defaulted co-op call payables recorded on the applications seam;
-- recorded `state.obligations` rows;
-- every term loan's **full balance** at its due date (overdue flagged);
-- crop-insurance premiums (farmer-paid share) until `premiumDueDay`, and non-crop renewal premiums until their renewal day;
-- fixed/crop-share lease rent installments for the current and next year, with paid installments removed via ledger once keys;
-- property-tax installments;
-- a recorded `mandatoryPaymentFailure`.
+## Findings surfaced
 
-Items are sorted by absolute due day, then kind, then id, and summed. Past-due scheduled items stay on the wall
-with `overdue: true`.
+- **LM-01 (Medium)** — projection ignores the persisted lender ceiling and pledged-collateral headroom; `critical`/`coveredByLineCredit` disagree with observation and `borrow_operating_line`.
+- **LM-05 (Medium, V34-03 carried)** — payables-only basis is honestly disclosed (`basis:'payables_only'`, `receivablesModeled:false`) but remains incomplete for income-scheduled windows.
 
-## Findings
-
-**LM-06 (Medium) - the wall and projection omit recurring Night cash charges and accounts payable.**
-`upcomingObligationItems` has no row for the nightly upkeep reserve
-(`upkeepReserveNight` -> `upkeepReserve(machinery+structures resale, 0.05/365)` in `finance-system.ts` 180 and
-`obligations-night.ts` 644-694), no row for inventory carry under supply shocks
-(`inventoryCarryChargeNight`, `finance-system.ts` 62-108), and no row for `accounts_payable` or `taxes_payable`
-ledger balances. On the canonical opening fleet (machinery resale 18,800,000c + structures 6,500,000c =
-25,300,000c) the nightly upkeep reserve alone is `round(25,300,000 * 0.05/365) = 3,466c`, i.e. about 104,000c
-per 30-day projection and 1,265,090c per year - a certain cash debit the projection never shows. Worse,
-`postUncoveredObligation` (`obligations-night.ts` 342-389) books an unpaid lease-rent shortfall to
-`accounts_payable`, and the wall then *drops* that installment because `pastUnpaid` is false once the
-uncovered-obligation once key exists (`obligations-night.ts` 229-241). The unpaid debt is real but leaves the
-wall. Fix: add wall rows for the prorated upkeep reserve and carry (derived from the same helpers), add
-`accounts_payable` + `taxes_payable` rows, and keep an uncovered installment on the wall while its payable
-remains. Regression: (positive) open a standard run, project 30 days, and assert `payableCents` includes
-`3,466 * 30` of upkeep reserve; (negative) a lot with no payables must still project zero shortfall, and a paid
-lease installment must not reappear.
-
-**LM-07 (Medium) - `get_financial_report`'s exported schema omits implemented modes.** The handler accepts
-`days` (default 30), `category` (`income`/`expense`/account id) and `monthly` (`observe.ts` 194-306), and the tool
-description advertises them. They are absent from `fallbackArgKeysFor('get_financial_report')` (the generated
-table has no such keys and `COMMON_TOOL_ARG_KEYS` does not add them), so `readToolArgKeys` cannot keep them and
-the closed exported schema rejects them with `VALIDATION_ERROR`. The only expressible window is
-`from_day`/`to_day` inside the current crop year. Fix: add `days`, `category` and `monthly` to
-`TOOL_ARG_KEYS_BY_NAME['get_financial_report']` (or to a per-tool allowlist) and pin the schema in
-`tests/unit/tool-schema-parity.test.ts`. Regression: (positive) a dispatcher call
-`get_financial_report {monthly: true}` returns monthly rows; (negative) an unknown `category` is still a
-structured `VALIDATION_ERROR`.
-
-**LM-06b (Low) - premium deadlines disappear after the due day.** In `upcomingObligationItems` a crop premium is
-skipped once `state.clock.day > policy.premiumDueDay` (183-194), and a non-crop premium once past its renewal
-day (195-218), even when the premium was never paid. If the insurance billing night drove cash negative instead
-of collecting, the unpaid premium is no longer visible on the wall. Fix: keep the row while
-`premiumBilledYearIndex !== yearIndex` (unbilled/unpaid) and mark it overdue.
-
-**V34-03 (historical lead, still open).** The prompt's implementation notes record payables-only projection as
-disclosed but incomplete. Current source agrees: the disclosure is explicit (`basis`, `receivablesModeled`), and
-the omissions above are the current, source-verified shape of the incompleteness. This report re-derived it;
-no prior report was used to establish it.

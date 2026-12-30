@@ -1,33 +1,30 @@
-# Stage 6: Wear, service and breakdown
+# 6. Wear, service and breakdown
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
+## Scope
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `schedule_maintenance` entry and status readouts |
-| Reachable | PASS | gate reads state hours/odometer, not caller values |
-| Executed | PASS | Night `runScheduledMaintenance` posts and resets clocks |
-| Effective | PASS | condition/resale restored, hours/km reset, cash debited |
-| Observable and recoverable | PASS | `SERVICE_DUE`, `MAINTENANCE_DEFERRED`, enabling `schedule_maintenance` |
-| Settled and durable | PASS | one repairs/cash posting; invariants post-invoke |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+100 h / 500 km service clock, maintenance pricing, breakdown hazard with 0.6 cap, breakdown out-of-service and order pausing, and `schedule_maintenance` recovery.
 
 ## Trace
 
-`machineHoursUntilService` (`src/farmbench/engine/machinery.ts:240`) uses `MACHINE_SERVICE_INTERVAL_HOURS = 100` (`:237`); `machineServiceOverdue` (`:747`) also checks `odometerKm ≥ MACHINE_SERVICE_DISTANCE_KM = 500` (`:657`). `schedule_maintenance` (`src/farmbench/tools/registry/machinery.ts:1612`) refuses when not due with `SERVICE_NOT_DUE` and the two thresholds. Night `runScheduledMaintenance` (`src/farmbench/engine/machinery-system.ts:2680`) prices via `machineMaintenanceCostCents` (machinery.ts:253: condition-gain dealer quote floored at the NAV uplift), refuses to post when cash is short (`MAINTENANCE_DEFERRED`), restores condition through `repairMachine`, resets `lastServiceEngineHours`/`odometerKm`, and clears `maintenanceScheduled`. The odometer is accumulated on every tick (`applyMachineOdometer`, machinery-system.ts:2361), so the 500 km clock is reachable in every ruleset.
+| Gate | Public tool/action | Registration / availability | Handler | Engine mutation | Scheduler / Night | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Service clock | `schedule_maintenance` | order 47, phase `E` | `machineHoursUntilService` | remaining = max(0, 100 − (engineHours − lastServiceEngineHours)); `machineServiceOverdue` also fires at `odometerKm >= 500` | Night | `lastServiceEngineHours`, `odometerKm` | `hoursUntilService`, `dueInKm`, `SERVICE_DUE` | — | `engine/machinery.ts#machineHoursUntilService`, `#machineServiceOverdue` | source-verified |
+| Service price | `schedule_maintenance` | phase `E` | `machineMaintenanceCostCents` | max(dealer repair quote for 100−condition, NAV gain) | Night `runScheduledMaintenance` debits same amount | — | cost returned | `repairs` debit / cash credit | `machineMaintenanceCostCents`, `runScheduledMaintenance` | source-verified |
+| Service gate | `schedule_maintenance` | phase `E` | handler | `SERVICE_NOT_DUE` unless overdue; `MAINTENANCE_ALREADY_SCHEDULED`; sets `maintenanceScheduled:true` | Night heals to 100, resets `lastServiceEngineHours`, `odometerKm:0` | `maintenanceScheduled` | `MAINTENANCE_DEFERRED` if cash short | — | `tools/registry/machinery.ts` (schedule_maintenance) | source-verified |
+| Breakdown hazard | Night | — | `breakdownHazard` | `min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10))`; `machineBreakdownProbability` adds neglect + cold risk capped at 0.6 | `rollBreakdown` seeded `machinery` stream | — | — | — | `engine/machinery.ts#breakdownHazard`, `#machineBreakdownProbability` | source-verified |
+| Breakdown outcome | Night | — | `rollBreakdown` | sets `outOfService:true`, `readyTick = readyTickAfterDays(ticks, repairQuote.days)`, `partsStatus`, `workshopJobId`; pauses bound orders (`machine breakdown`) | Night pause pass | `outOfService`, `readyTick`, `repairTimeDays` | pause reason `machine breakdown`; recovery `repair_machine` | — | `engine/machinery-system.ts` | source-verified |
+| Downtime rule | — | — | `repairDowntimeDays` | base 2 if `conditionGain <=20` else 4, + parts delay (0/2/5) − express − yard, floored 1 | — | — | — | — | `engine/machinery.ts#repairDowntimeDays` | source-verified (F-01) |
 
-`breakdownHazard` (machinery.ts:301) = `min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10))`; `machineBreakdownProbability` (`:317`) layers neglect and cold uplift, capping at 0.6. `rollBreakdown` (`:446`) draws on the seeded `machinery` stream. A breakdown sets `outOfService: true`, `readyTick` from `repairDowntimeDays` and `repairResumeWorkOrderIds`; bound orders pause with 'machine breakdown' and the observation names `repair_machine` and `activate_work_order` (`machinery-system.ts:476-509,553-569`; `lat.md/tools.md#Observations`). `machineGrounded` (`:722`) below 40 stops work and `machineWorkRateFactor` returns 0 (`:375-382`).
+## Evidence matrix
 
-## Entity-specific checks
+| Claim | Evidence class | Source |
+|---|---|---|
+| Service at 100 h or 500 km | source-verified | `machineHoursUntilService`, `machineServiceOverdue` |
+| Maintenance cost floored at restored NAV | source-verified | `machineMaintenanceCostCents` |
+| Hazard formula and 0.6 cap | source-verified | `breakdownHazard`, `machineBreakdownProbability` |
+| Breakdown sets `outOfService` and pauses orders | source-verified | `machinery-system.ts` breakdown + pause path |
+| "5 days if condition < 20" is not implemented | source-verified | `repairDowntimeDays` (F-01) |
 
-- Opening 5,800 h / 55 condition: service clock starts at last-service hours; hours accumulate from field work.
-- A breakdown pause is non-destructive and resumable after `readyTick` via `completeReadyRepairs` (machinery-system.ts:1049).
-- `get_machinery_status` publishes `hoursUntilService`, `dueInKm`, `outOfService`, `readyTick` and `grounded`.
+## Stage verdict
 
-## Findings
-
-- No stage-specific open finding.
-
-Back to the [pack index](README.md).
+**Partially functional** — service, hazard, breakdown and pausing are real; the documented condition-based 5-day readiness is missing (F-01).

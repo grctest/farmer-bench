@@ -1,0 +1,225 @@
+{
+  "seed": "1",
+  "baseline": {
+    "capacity": {
+      "code": "OK",
+      "machines": 10,
+      "schedulableMachines": 10,
+      "boundMachines": 0
+    },
+    "machines": [
+      {
+        "condition": 65,
+        "engineHours": 3200,
+        "outOfService": false,
+        "readyTick": null,
+        "repairTimeDays": null,
+        "partsStatus": null,
+        "repairVendor": null,
+        "repairResumeWorkOrderIds": [],
+        "grounded": false,
+        "laidUp": false
+      },
+      {
+        "condition": 55,
+        "engineHours": 5800,
+        "outOfService": false,
+        "readyTick": null,
+        "repairTimeDays": null,
+        "partsStatus": null,
+        "repairVendor": null,
+        "repairResumeWorkOrderIds": [],
+        "grounded": false,
+        "laidUp": false
+      }
+    ]
+  },
+  "afterWorkTick": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "ticks": 1
+    },
+    "activate": {
+      "code": "OK"
+    },
+    "order": {
+      "status": "paused_operator",
+      "pausedReason": "machine breakdown",
+      "progressPct": 65.4984754773707,
+      "lastProgressHours": 4.997415651205992
+    },
+    "tractor": {
+      "condition": 54.7501292174397,
+      "engineHours": 5804.997415651206,
+      "outOfService": true,
+      "readyTick": 8,
+      "repairTimeDays": 2,
+      "partsStatus": "in_stock",
+      "repairVendor": "dealer",
+      "repairResumeWorkOrderIds": [],
+      "grounded": false,
+      "laidUp": false
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 9,
+      "schedulableMachines": 8,
+      "boundMachines": 1
+    },
+    "repairsDebitDeltaCents": 500,
+    "repairsDebitMemoDelta": [
+      {
+        "memo": "WO-001 costs",
+        "cents": 500
+      }
+    ],
+    "notices": [],
+    "breakdownNoticePresent": false
+  },
+  "afterRepairComplete": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "evening",
+      "ticks": 2
+    },
+    "tractor": {
+      "condition": 54.7501292174397,
+      "engineHours": 5804.997415651206,
+      "outOfService": false,
+      "readyTick": null,
+      "repairTimeDays": null,
+      "partsStatus": null,
+      "repairVendor": null,
+      "repairResumeWorkOrderIds": [],
+      "grounded": false,
+      "laidUp": false
+    },
+    "order": {
+      "status": "paused_operator",
+      "pausedReason": "machine breakdown"
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 10,
+      "schedulableMachines": 9,
+      "boundMachines": 1
+    },
+    "repairsDebitDeltaCents": 0,
+    "noticeCodes": [
+      "REPAIR_COMPLETED"
+    ]
+  },
+  "groundedMachine": {
+    "capacity": {
+      "code": "OK",
+      "machines": 9,
+      "schedulableMachines": 8,
+      "boundMachines": 1
+    },
+    "status": {
+      "machineId": "utility_tractor_75",
+      "equipmentId": "utility_tractor_75",
+      "condition": 30,
+      "engineHours": 3200,
+      "outOfService": false,
+      "hoursUntilService": 100,
+      "dueInHours": 100,
+      "odometerKm": null,
+      "dueInKm": null,
+      "maintenanceScheduled": false,
+      "combineSettings": null,
+      "grounded": true,
+      "delivered": true,
+      "availableDay": null,
+      "availableYearIndex": null,
+      "readyTick": null,
+      "partsStatus": null,
+      "repairTimeDays": null,
+      "repairVendor": null,
+      "repairResumeWorkOrderIds": [],
+      "fuelTankL": 70,
+      "fuelCapacityL": 70,
+      "winterDiesel": false,
+      "inFuelRegime": true,
+      "coldExposureApplicable": true,
+      "fuelReserveL": 5,
+      "usableFuelL": 65,
+      "lowFuelReserve": false,
+      "setupHint": null,
+      "freezing": false,
+      "freezingBasis": "temperature",
+      "coldStartRiskPct": 0,
+      "leased": false,
+      "leaseExpiryYearIndex": null,
+      "leaseExpiryDay": null,
+      "leaseRemainingDays": null,
+      "laidUp": false,
+      "layUpYearIndex": null,
+      "layUpDay": null,
+      "sprayerLayUp": null,
+      "mudWorkHours": 0,
+      "weatherWearDeltaPct": 0,
+      "floodSafe": false,
+      "calibrationDays": {},
+      "calibration": {
+        "rows": [
+          {
+            "kind": "tyres",
+            "lastCalibratedDay": null,
+            "dueDay": null,
+            "overdueDays": null,
+            "overdue": true
+          }
+        ],
+        "overdueKinds": [
+          "tyres"
+        ]
+      },
+      "installedFieldId": null,
+      "applicationRateMmPerHour": null,
+      "pumpRateLPerHour": 7,
+      "payloadTons": null,
+      "attachmentId": null,
+      "headerId": null,
+      "configure": null,
+      "installedOptions": [],
+      "parlorStalls": null,
+      "parlorSessionCows": null,
+      "linerHours": null,
+      "vacuumKpa": null,
+      "milkCapacityL": null,
+      "milkUsedL": null,
+      "bulkTankUsedL": null,
+      "catalogResaleAnchorCents": 1800000,
+      "resaleValueCents": 337500,
+      "fullConditionValueCents": 2769231,
+      "bookValueCents": 2769231,
+      "saleQuoteCents": 155769,
+      "estimatedAgeYears": 3,
+      "conditionAtResaleCents": 830769
+    },
+    "observation": {
+      "machineId": "utility_tractor_75",
+      "coldStartRiskPct": 0,
+      "laidUp": false,
+      "freezing": true,
+      "mudWorkHours": 0,
+      "condition": 30,
+      "grounded": true,
+      "available": false,
+      "layUpStructureId": null,
+      "enablingTool": "repair_machine"
+    }
+  },
+  "groundedActivation": {
+    "code": "MACHINE_OUT_OF_SERVICE",
+    "data": {
+      "machineId": "utility_tractor_75",
+      "reason": "grounded_until_serviced",
+      "condition": 30
+    }
+  }
+}

@@ -1,0 +1,254 @@
+{
+  "seed": "1",
+  "catalogProduceProfiles": [
+    {
+      "crop_id": "pumpkin",
+      "short_term_holding_hours": {
+        "min": 168,
+        "max": 336
+      },
+      "safe_storage_temperature_c": {
+        "min": 10,
+        "max": 13
+      },
+      "safe_storage_relative_humidity_pct": {
+        "min": 70,
+        "max": 75
+      },
+      "ideal_harvest_moisture_pct": {
+        "min": 80,
+        "max": 85
+      }
+    }
+  ],
+  "profileResolution": [
+    {
+      "cropId": "pumpkin",
+      "resolves": true,
+      "storage_window_hours": {
+        "min": 168,
+        "max": 336
+      },
+      "safe_temperature_c": {
+        "min": 10,
+        "max": 13
+      },
+      "safe_relative_humidity_pct": {
+        "min": 70,
+        "max": 75
+      },
+      "produceHoldingDays": 14
+    }
+  ],
+  "nonProduceResolution": {
+    "corn": null,
+    "not_a_crop": null
+  },
+  "lossCurve": {
+    "inBandCoolHumid11_5C72_5RH": [
+      {
+        "hours": 0,
+        "lossPct": 0,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 24,
+        "lossPct": 0.0157,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 48,
+        "lossPct": 0.0314,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 72,
+        "lossPct": 0.0471,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 120,
+        "lossPct": 0.0786,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 168,
+        "lossPct": 0.11,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 240,
+        "lossPct": 0.1571,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 336,
+        "lossPct": 0.22,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 504,
+        "lossPct": 0.22,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      }
+    ],
+    "warm20C80RH": [
+      {
+        "hours": 0,
+        "lossPct": 0,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 24,
+        "lossPct": 0.1457,
+        "grade": null,
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 48,
+        "lossPct": 0.2914,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 72,
+        "lossPct": 0.3071,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 120,
+        "lossPct": 0.3386,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 168,
+        "lossPct": 0.37,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 240,
+        "lossPct": 0.4171,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 336,
+        "lossPct": 0.48,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      },
+      {
+        "hours": 504,
+        "lossPct": 0.48,
+        "grade": "rotted",
+        "chilled": false,
+        "chillingPct": 0
+      }
+    ],
+    "chilled4C72_5RH": [
+      {
+        "hours": 0,
+        "lossPct": 0,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 0
+      },
+      {
+        "hours": 24,
+        "lossPct": 0.1357,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 12
+      },
+      {
+        "hours": 48,
+        "lossPct": 0.2714,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 72,
+        "lossPct": 0.2871,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 120,
+        "lossPct": 0.3186,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 168,
+        "lossPct": 0.35,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 240,
+        "lossPct": 0.3971,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 336,
+        "lossPct": 0.46,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      },
+      {
+        "hours": 504,
+        "lossPct": 0.46,
+        "grade": "chilled",
+        "chilled": true,
+        "chillingPct": 24
+      }
+    ]
+  },
+  "callerLabelCannotSelect": {
+    "spoofHoldCode": "OK",
+    "spoofHoldGrade": null,
+    "spoofHoldTempC": 11.5,
+    "ignoredGrade": true,
+    "cornHoldCode": "NON_PRODUCE_CROP",
+    "cornHoldData": {
+      "cropId": "corn"
+    }
+  }
+}

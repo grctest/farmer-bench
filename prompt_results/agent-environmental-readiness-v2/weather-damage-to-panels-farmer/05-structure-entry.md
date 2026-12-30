@@ -1,51 +1,72 @@
-# Stage 5 — Structure entry
+# 05 — Structure entry
 
-Question: does a damaged structure reduce energy capacity, and does the settlement price that damage?
+## Scope
 
-Status vs previous audit: unchanged. Damage does derate output, but the settlement is a
-single end-of-year snapshot and the floor ignores condition.
+`convertFieldToEnergy` structure entry; does a damaged structure reduce energy
+capacity?
 
-## What works
+## What the docs promise
 
-- **source-verified** `convert_field_to_energy`
-  (`src/farmbench/engine/diversified-enterprises.ts:683-845`) records a solar/wind site,
-  appends a structure `{id: site.id, name: '<tech> energy installation', capacity: acres,
-  condition: 100, resaleValueCents: capital × DIVERSIFIED_RESALE_SHARE (0.6)}`
-  (`800-810`), books capital and a 10% decommission liability behind once keys, and writes
-  the field `energyUse` seam so cropping stops.
-- **source-verified** `settleEnergyContracts`
-  (`diversified-enterprises.ts:896-1080`) is the single kWh authority: it meters each site
-  once per site-year behind a ledger once key, looks the structure up by site id
-  (`954`), multiplies generated kWh by `energyCapacityFactor(condition)` (`955,960`), pays the
-  on-farm contracted share and credits only the export share to the export meter
-  (`1062-1065`), which `sell_power_export`/`settle_power_export` cashes
-  (`src/farmbench/engine/power-system.ts:524-565,632-757`).
-- **source-verified** the structure is repairable through the ordinary `repair_structure`
-  path (after a completed loader construct work order on it), and `energyPaybackYears` can
-  price condition when given a site (`diversified-enterprises.ts:384-425`).
+`lat.md/enterprise-economics.md` says `convertFieldToEnergy` "records a solar/wind
+site on the field and as a structure (so NAV and forced-liquidation haircuts
+apply)", and `settleEnergyContracts` is the single kWh authority. It also says
+`get_enterprise_status` publishes structure condition.
 
-## Gaps
+## Source evidence (`source-verified`)
 
-- **F4 [Medium]** A missing site structure reads as condition 100:
-  `structureById.get(site.id)` then `structure?.condition ?? 100`
-  (`diversified-enterprises.ts:954-955`; same fallback in `diversification.ts:480`).
-- **F6 [Low]** The contracted floor pays a destroyed array: at condition 0,
-  `kwhGenerated = 0` but revenue is still `annualRevenue × 0.4 × 0.5`
-  (`diversified-enterprises.ts:105,969-983`).
-- **N5 [Medium]** Settlement is a single day-365 snapshot: `ENERGY_SETTLEMENT_DAYS = 365`
-  (`280`), a `clock.day < 365` refusal (`920-932`), and a full 365-day solar/wind total
-  (`937-939`). `site.installedDay` is never consulted, so a site converted on day 364 banks a
-  full year at day 365; there is no settlement-due alert; a missed day-365 call loses the
-  year because the once key is year-scoped (`508-513`); and the day-365 condition prices the
-  whole year (`955`).
-- **N9 [Low]** Settlement data publishes only `settlements[0].conditionFactor`
-  (`diversified-enterprises.ts:1076`), and the condition-aware payback branch has no caller
-  (`834`; `diversification.ts:458`).
+- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (line
+  823) appends an `EnergySite` (`id: ENERGY-…`, `fieldId`, `technology`, `acres`,
+  `capacityKw`, `performanceRatio`, …) and a matching structure record in
+  `state.structures` (line ≈963): `{ id: site.id, name: "${tech} energy
+  installation", capacity: acres, condition: 100, resaleValueCents:
+  round(capitalCents * DIVERSIFIED_RESALE_SHARE) }` where
+  `DIVERSIFIED_RESALE_SHARE = 0.6` (line 295).
+- `settleEnergyContracts` (line 1060) looks the structure up by `site.id`, reads
+  `energyCapacityFactor(structure?.condition ?? 100)` (line ≈1141) and scales
+  `resourceKwh` by it:
+  `kwhGenerated = round(resourceKwh * conditionFactor)`. Revenue is
+  `max(floorCents, contractedKwh * buyCentsPerKwh)` with
+  `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`.
+- `energyCapacityFactor` (line 136) = `clamp(condition / 100, 0, 1)`.
+- `get_enterprise_status` (`tools/registry/diversification.ts`, order 136)
+  publishes `energySiteStatus[].condition` and `.conditionFactor`.
+- The energy site does **not** feed on-farm power: `power-system.ts` has no
+  `energySites` reader; the site is settled only through metered contracts/export.
 
-## Fix
+## Runtime probe (`runtime-probed`)
 
-- Treat a missing structure as condition 0 or refuse (`PRECONDITION_FAILED`) (F4).
-- Scale the floor by `conditionFactor` or withhold below a service threshold (F6).
-- Prorate the season by `installedDay`, alert on the settlement day, and allow an un-settled
-  prior year to settle (N5).
-- Publish per-site condition factor, generated kWh and revenue (N9).
+Seed `1`, starting state with cash topped up, `convertFieldToEnergy(state,
+'F-001', 'solar', clock)`:
+
+- result `ok: true`, `siteId: ENERGY-0-1`, `capitalCents: 36_000_000`,
+  `annualRevenueCents: 4_800_000`, `paybackYears: 7.5`;
+- structure created at `condition: 100`, `resaleValueCents: 21_600_000`;
+- `applyStructureWeatherDamage('hail', severity 1)` → `ENERGY-0-1` condition
+  `100 → 60`, `stormDamagePct: 40`, `cause: 'hail'`;
+- `energyCapacityFactor(60)` = `0.6`;
+- `settleEnergyContracts` on an artificially day-360 clock returned `NOT_DUE`
+  (settlement day 365), so the on-wire revenue impact was not exercised in the
+  probe, but the code path reads the damaged condition.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Outcome: **Works — a damaged structure does reduce energy capacity factor.**
+
+## Gaps and fixes
+
+1. **The energy contract floor blunts the capacity hit.** At condition 0 the
+   site still pays 40 % of contracted revenue. That may be intended (a contracted
+   floor), but an agent comparing repair cost to revenue impact will find the
+   incentive weak. Publish the floor share and last-settled factor in
+   `get_enterprise_status` (already published) and consider scaling the floor
+   with `conditionFactor` when the installation is failed.
+2. **`get_structure_status` uses `energyCapacityFactor` for every structure**
+   even when it is not an energy installation; harmless today but misleading in
+   the API. Scope `capacityFactor` to energy/digester structures or document it
+   as "generic condition factor".
+3. **No storm-hardening option** exists for panels (only `floodProtected`), so
+   the "survive hail" edge is pure repair-after-the-fact. Consider a
+   `harden_structure` tool or a hail-protection flag that raises the swath
+   damage threshold.
+

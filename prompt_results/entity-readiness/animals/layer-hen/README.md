@@ -1,72 +1,89 @@
-# Layer hen (`layer`) entity-readiness audit - index
+# Laying hen (`layer`) entity-readiness audit
 
 Prompt: `prompts/plan-prompt/animals-01-layer-hen.md`
-Date: 2026-12-18
-Mode: source-first, source-only audit of the current tree. No runtime probe was performed (no
-operator authorization was given), so no claim of runtime success is made.
+Re-derived source-first on 2026-12-28 against the current tree. No fixed-seed
+runtime probe was executed (no explicit operator authorization); every claim is
+`source-verified` unless labelled otherwise.
 
-Run parameters recorded for any evidence used: single fixed mode `rulesetId = realism_v1`,
-livestock detail `individual` (`resolveRunConfig`/`resolveLivestockDetail`), default opening
-scenario (`buildStartingState`), horizon 365 days / four phases per day. No seed was executed;
-economic figures below are source-derived arithmetic, not a seeded run.
+## Reference run used for arithmetic
 
-## Overall verdict
+- Seed: `farmbench` (default), ruleset `realism_v1`, opening scenario default
+  365-day season, horizon 365 days / 1,460 ticks.
+- Flock: one `layer` herd of 60 head (`starter_head`), housed `coop + range`,
+  fed `layer-ration`, lifecycle registered (`manage_poultry action=register`).
 
-**Partially functional.** The core layer loop is real and wired source-end-to-end: catalog
-identity, capped purchase with cash settlement, housing/density pressure, ration scoring,
-thermal intake loss, egg accrual from the daily tick, egg collection with persisted grades,
-range-housing egg premium at sale, withdrawal sale gates, spent-hen classification and cull
-pricing, manure accumulation and draw, mortality settlement, Night poultry passes, and the
-state invariants all exist as live callers. The gaps are concentrated in the catastrophic and
-grading edges: a natural HPAI infection is a curable 14-day disease that never creates a
-control zone, depopulation or indemnity; several published helpers are dead; egg sale quality
-and housing premium are resolved herd-wide instead of lot-by-lot; and hatchery placement can
-bypass the species housing cap when a facility is bound.
+## Verdict
 
-Technical support: **Partially functional** (see the stage verdicts).
-Economic viability: **Not verified.** A full-lay source budget is plausible-positive, but no
-fixed-seed 365-day run was executed, and one seed could not establish profitability anyway.
+**Partially functional** — the laying-hen loop is broadly present and wired end
+to end in source (catalog → acquisition → housing/premium → ration → weather →
+health/HPAI → life cycle → chores → eggs/grade → cull/spent hen → manure →
+mortality → score/NAV), with specific, live defects open. A source-only audit
+cannot claim the dispatcher path succeeds.
 
-## Documents
+- **Technical support: Partially functional** (source-verified). 40/40 prompt
+  source anchors resolve (one definition-site drift, L-F6); 17/17 `lat.md`
+  references resolve. Open findings below (1 High, 4 Medium, 4 Low).
+- **Economic viability: Not verified.** No fixed-seed 365-day run was executed
+  in this pass. Generic reference profitability (`EGG_CENTS_PER_DOZEN` = 320,
+  `purchase_price_cents_per_head` = 350, spent hen = 150) is catalog data, not a
+  flock-profit proof.
 
-| Stage | Document | Verdict |
+## Stage verdicts
+
+| # | Stage | Verdict | Evidence |
+|---|---|---|---|
+| 01 | Identity, catalog, acquisition | Fully functional (source) | [stage-01](stage-01-identity-acquisition.md) |
+| 02 | Housing and siting | Partially functional | [stage-02](stage-02-housing-siting.md) |
+| 03 | Ration and nutrition | Partially functional | [stage-03](stage-03-ration-nutrition.md) |
+| 04 | Weather and thermal | Fully functional (source) | [stage-04](stage-04-weather-thermal.md) |
+| 05 | Health and biosecurity | Partially functional | [stage-05](stage-05-health-biosecurity.md) |
+| 06 | Breeding and lifecycle | Partially functional | [stage-06](stage-06-breeding-lifecycle.md) |
+| 07 | Daily management chores | Fully functional (source) | [stage-07](stage-07-daily-chores.md) |
+| 08 | Products and grading | Fully functional (source) | [stage-08](stage-08-products-grading.md) |
+| 09 | Sell or cull, price by quality | Fully functional (source) | [stage-09](stage-09-sell-cull.md) |
+| 10 | Byproducts and manure | Fully functional (source) | [stage-10](stage-10-manure.md) |
+| 11 | Death, disposal, disease failure | Partially functional | [stage-11](stage-11-death-disposal.md) |
+| 12 | Profit, invariants, repeatability | Partially functional | [stage-12](stage-12-profit-invariants.md) |
+
+## Findings at a glance
+
+| Id | Severity | Summary |
 |---|---|---|
-| 1 | [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md) | Functional |
-| 2 | [stage-02-housing-siting.md](stage-02-housing-siting.md) | Partially functional |
-| 3 | [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md) | Partially functional |
-| 4 | [stage-04-weather-thermal.md](stage-04-weather-thermal.md) | Partially functional |
-| 5 | [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md) | Partially functional |
-| 6 | [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md) | Partially functional |
-| 7 | [stage-07-daily-chores.md](stage-07-daily-chores.md) | Functional |
-| 8 | [stage-08-products-grading.md](stage-08-products-grading.md) | Partially functional |
-| 9 | [stage-09-sell-cull.md](stage-09-sell-cull.md) | Partially functional |
-| 10 | [stage-10-manure.md](stage-10-manure.md) | Functional |
-| 11 | [stage-11-death-disposal.md](stage-11-death-disposal.md) | Partially functional |
-| 12 | [stage-12-profit-invariants.md](stage-12-profit-invariants.md) | Not verifiable (economics), functional (invariants) |
+| L-F1 | High | HPAI natural draw does not zero lay or auto-depopulate; flock keeps laying while infected until operator action |
+| L-F2 | Medium | `poultryCycle` is an opt-in seam; a bought layer never enters the photoperiod/molt/age curve without `manage_poultry action=register` |
+| L-F3 | Medium | `layerFeedIndex` seasonality is charged only on the `manage_livestock action=feed` cost path, not in the nightly tick |
+| L-F4 | Medium | `poultryFlockObservation.daysToMolt` reports `0` for any laying flock and the enabling action is always `molt`, conflating "laying" with "molt due" |
+| L-F5 | Medium | `advanceHerdDisease` reset of humid/heat exposure and no explicit HPAI mortality surge (severity 1 only feeds generic penalty) |
+| L-F6 | Low | Prompt anchor drift: `callVetLivestock` is defined in `engine/livestock/call-vet.ts`, not exported from `registry-livestock-husbandry.ts` |
+| L-F7 | Low | `survivorsAfterDays` has no live caller outside `cohortSurvivorProjection` (re-exported only); advisory |
+| L-F8 | Low | `dailyOutput` observation row is catalogue-derived (`dailyOutputBasis: 'catalogue-reference'`), not persisted tick output |
+| L-F9 | Low | `housing: 'range'` on a herd with no bound paddock/siting still earns the 1.12 egg premium |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - 1 High, 9 Medium, 11 Low.
-Verification notes: [verification.md](verification.md).
+Exact fixes and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
 
-The files from the earlier 2026-12-16/17 run of this same prompt were preserved under
-`prior/` before this audit was written.
+## Report contents
 
-## Evidence classes used
+- [verification.md](verification.md) — anchor, file and reference verification matrix.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios.
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-housing-siting.md](stage-02-housing-siting.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-thermal.md](stage-04-weather-thermal.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-sell-cull.md](stage-09-sell-cull.md)
+- [stage-10-manure.md](stage-10-manure.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
 
-- **source-verified** - read directly in the current source tree.
-- **committed-artifact** - shipped data file (catalog JSON) in the tree.
-- **runtime-probed** - none in this audit.
-- **historical** - earlier documentation only; used only for context, never for status.
+## Method
 
-## What "fully functional" would require
-
-Per the shared contract, a stage passes only when it is Exposed, Reachable, Executed,
-Effective, Observable and recoverable, Settled and durable, and Repeatable and economical.
-Stage documents list every gate with its evidence. A helper, constant or notice with no live
-caller is recorded as not an implemented loop.
-
-## Not re-probed
-
-Every dynamic claim (dispatcher acceptance, seeded outcomes, ledger balances after a tick,
-365-day completion) is marked **not re-probed** and rests on source reading only. The prompt
-explicitly forbids running the test suite, the full check chain or a live model provider
-without authorization.
+- Evidence classes: `source-verified` (current file/symbol read), `committed-artifact`
+  (none newly relied on), `runtime-probed` (none), `historical` (prior reports only
+  used for finding ids; not for status).
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `invokeTool` → handler → engine mutation →
+  scheduler/Night → observation → ledger/scoring → invariants.
+- `prior/` and `probes/` were left untouched.

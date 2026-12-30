@@ -1,59 +1,180 @@
-# Findings and fixes — `grape` vineyard block
+# Findings and fixes — grape vineyard block
 
-Severity rubric (from the prompt): Critical = core-loop blocker, state corruption,
-harness crash or money mint; High = advertised capability dead, materially
-misleading, economically exploitable or major compliance gap; Medium = partial
-mechanic, hidden state or material agent friction; Low = localized schema,
-documentation or helper drift.
+Re-derived from current source on 2026-12-29. All evidence is
+`source-verified`; no runtime probe was executed.
 
-All findings are **source-verified** (or explicitly marked historical). No
-runtime probe was performed, so no finding claims a dispatcher success/failure.
-Counts: **Critical 0 · High 2 · Medium 4 · Low 10**.
+Ranking scale: **Critical** (core-loop blocker, state corruption, harness crash,
+money mint), **High** (advertised capability dead, materially misleading,
+economically exploitable, major compliance gap), **Medium** (partial mechanic,
+hidden state, material agent friction), **Low** (localized schema/document/helper
+drift).
 
-## Findings table
+## Resolved items (do not re-report as open)
 
-| ID | Severity | Finding (class) | Exact file / symbol fix | Positive / negative regression |
-|---|---|---|---|---|
-| **PG-01** | High | Three-year bearing gate makes a grape sale impossible inside a 365-day run (`PERENNIAL_RUN_HORIZON_YEARS = 1`, `bearingAgeYears = 3`). Source-verified arithmetic; product decision, honestly disclosed. | Keep the honest disclosure (`get_perennial_profiles.noMonetizationPath`, `get_perennial_status.paybackBeyondHorizon`, `perennialBlockView.bearsWithinHorizon`) and score the block as a capital asset. If in-horizon monetization is required, add a multi-year attempt horizon or a *separate tagged provisional* fast-bearing grape profile; never silently lower `bearingAgeYears`. Files: `engine/perennial-blocks.ts#PERENNIAL_PROFILES.grape`, `#harvestBlock:980-987`, `tools/registry/perennial-blocks.ts:589-591`. | **+** a multi-year attempt reaches `establishedYearIndex + 2`, harvests a `FRUIT` lot and sells it once. **−** a year-0 grape `harvest_perennial_block` returns `NOT_BEARING`, mints no lot and posts no cash. |
-| **PG-02** | High | A pledged refused (`sample`) fruit lot can be destroyed by paid disposal through `donate`/processing without `lienSaleGuard`; forced-sale and the dedicated sale do guard. Major compliance gap (source-verified). | In `engine/perennial-blocks.ts#disposePerennialFruitLot` (`:1257-1318`) call `lienSaleGuard(state.programsState?.applications ?? [], lot.id)` before the posting; on refusal return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: hasLienPayoff ? 'release_lien' : 'pay_off_lien'`. The existing callers in `tools/registry/community.ts:1442` and `tools/registry/value-added-processing.ts:53-63` then inherit the gate. | **+** pledged sample FRUIT lot via `donate` is refused, cash/inventory unchanged; after `pay_off_lien`+`release_lien` it disposes once for 2,500¢. **−** unpledged sample lot still disposes at 2,500¢ with no revenue minted. |
-| **PG-03** | Medium | `daysPastWindow` reports false lateness before a plain window opens (grape thin day 50 → "245 day(s) late"), inflating severity (source-verified). | In `engine/perennial-blocks.ts#daysPastWindow` (`:1621-1627`) return `0` when `day < start` for a plain (`start <= end`) window and compute lateness only after `end`; keep the wrap-around branch. Consumers: `#perennialBlockAlerts:1689,1705`. | **+** day-50 thin alert carries no "late" text and severity `low`; window still shown as opening day 110. **−** day-200 thin alert says "30 day(s) late" with severity `medium`. |
-| **PG-04** | Medium | `perennialBlockView.nextTool` names prune/thin even when that window is closed, sending the agent to a guaranteed `PRECONDITION_FAILED` (source-verified). | In `engine/perennial-blocks.ts#perennialBlockView` (`:1582-1595`), gate each branch with `inWindow(state.clock.day, start, end)`; when care is due but the window is closed, return `end_day` plus `nextPruneOpenDay`/`nextThinOpenDay`. Consumers: `tools/registry/observability.ts:578-587`, `engine/observe-alerts.ts:3904-3921`. | **+** day-100 unpruned grape → `nextTool: 'end_day'` with next open 345. **−** day-350 unpruned grape → `prune_perennial_block`, and that call succeeds. |
-| **PG-05** | Medium | `thinFruit` charges 26,000¢/ac and burns the once-per-year guard when the requested load equals the block's existing/target load (establishment load = 70). Paid no-op (source-verified). | In `engine/perennial-blocks.ts#thinFruit` (`:566-609`) reject `Math.round(cropLoadPct) === (block.cropLoadPct ?? profile.targetCropLoadPct)` with `NO_OP` and `data: {cropLoadPct, currentLoadPct, targetCropLoadPct}` before `applyBlockWork`; surface the code in `tools/registry/perennial-blocks.ts:333-355`. | **+** `thin_perennial_fruit cropLoadPct=70` on a fresh block is refused `NO_OP`, cash and history unchanged. **−** `cropLoadPct=100` charges once, sets load 100 and applies the overload haircut at harvest. |
-| **PG-06** | Medium | Payback disclosure is asymmetric: `realizableValue*` uses base yield×price while `establishmentCost*` applies the training `costFactor`; pergola (1.15 yield / 1.18 cost) and spur_pruned (0.96 / 0.92) are mispriced to the agent (source-verified). | Multiply `realizableValueCents` by `TRAINING_SYSTEM_FACTORS[block.trainingSystem].yieldFactor` (and label any quality factor advisory) in `tools/registry/perennial-blocks.ts#get_perennial_status:642-668` and `engine/observe-alerts.ts#perennialPaybackAlerts:1129-1131`; recompute `paybackBeyondHorizon` from the corrected pair. | **+** pergola block reports `acres × 8000 × 80 × 1.15`; spur_pruned reports ×0.96. **−** `open_center` stays byte-identical at `acres × 8000 × 80`. |
-| **PG-07** | Low | `removeBlock` result field `navBasisCents` is the undepreciated `fullResaleValueCents`, but net NAV already includes the condition write-down and equals `salvageValueCents` (source-verified). | In `engine/perennial-blocks.ts#removeBlock:1376-1380,1451-1461` rename the field to `fullConditionBasisCents` (keeping it as disclosure) and set `navBasisCents = carriedSalvageCents`; update `tools/registry/perennial-blocks.ts#get_perennial_status` and `lat.md/scoring.md` wording. | **+** a worn block removal reports `navBasisCents === salvageValueCents`. **−** no double credit; `removalHaircutCents` remains a disclosed full-basis comparison. |
-| **PG-08** | Low | "Salvage is age-based" is false: `removeBlock` has no age term and credits structure resale only. The claim is absent from current `lat.md/` but persists in the audit prompt and earlier report (historical + source-verified). | Correct the claim in `prompts/plan-prompt/perennial-02-vineyard-grape.md:59` (and sibling perennial prompts) and the prior `findings-and-fixes.md` lead; keep `engine/perennial-blocks.ts#removeBlock` unchanged and keep `tools/registry/perennial-blocks.ts:513` "no age adjustment". | **+** prompt/docs state salvage = current structure resale, no age term. **−** an age-based salvage expectation test fails against source. |
-| **PG-09** | Low | `PERENNIAL_PROFILES.grape.chillHours = 700` has no consumer and is not published by `get_perennial_profiles`; the world's vernalization authority is the separate `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` for annual stands (source-verified). | Either add `chillHours` to the `get_perennial_profiles` row and block view as a catalog-derived advisory field, or remove the field from `PERENNIAL_PROFILES` and `lat.md/crops.md:146`; do not conflate it with `phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`. | **+** the grape profile read discloses 700 as advisory, catalog-derived. **−** no block settlement path uses it as a gate. |
-| **PG-10** | Low | `recordBlockDiseasePressure` (`:790-812`) and `recordBlockSkippedYear` (`:854-896`) are exported with no live caller; skipped markers are written internally by `backfillSkippedYears` (source-verified). | Wire both to a public tool/Night caller, or label them advisory/test-only in `lat.md/crops.md:150-152`; keep the single-writer invariant (one ledger posting / one history row). | **+** a tool/Night path records disease pressure and `#perennialBlockFactor` consumes it. **−** no phantom history row or ledger move on replay. |
-| **PG-11** | Low | `water-operations.ts#frostHarvestGateForField:810` has no live caller although `lat.md/crops.md:152,167` and `lat.md/weather.md:27` present it as the pure-block frost harvest gate (source-verified). | Call it from `harvestBlock`/`get_field_status` for block-only fields (using `FROST_CROP_HARDINESS_C.grape = -2` and the protected buffer), or correct the doc claims. | **+** a frosty night refuses a grape harvest with a specific code and enabling tool. **−** a normal day is never falsely blocked. |
-| **PG-12** | Low | No invariant ties a block to exactly one `PERENNIAL-<fieldId>` structure; `establishBlock` would append a duplicate id over a stale structure from a broken removal (source-verified). | In `establishBlock:405-438` reject `state.structures.some(s => s.id === blockStructureId(fieldId))` with `PRECONDITION_FAILED`; add a block↔structure check in `engine/state/invariants-extra.ts#assertCropAnimalCareState:530-547`. | **+** a stale structure + no block refuses establishment. **−** a normal establish creates exactly one structure and passes invariants. |
-| **PG-13** | Low | Block refusals (`NOT_BEARING`, `ALREADY_HARVESTED`, establishment `PRECONDITION_FAILED`) carry only a bare code (source-verified). | Add `ageYears`, `yearsToBearing`, `nextHarvestYearIndex` and `enablingTool: 'end_day'` (or the care tool) to the failure `data` in `engine/perennial-blocks.ts#harvestBlock/#establishBlock/#pruneBlock/#thinFruit`, and pass it through `tools/registry/perennial-blocks.ts` failure branches. | **+** a year-1 grape harvest rejection names the first bearing year and the next tool. **−** state is unchanged on rejection. |
-| **PG-14** | Low | `sell_perennial_fruit` drops the lien enabling tool from its refusal (source-verified). | In `engine/perennial-blocks.ts#sellPerennialFruitLot:1182-1185` return `enablingTool: lien.enablingTool` in failure data; forward it in `tools/registry/perennial-blocks.ts:435-438`. | **+** a pledged lot sale returns `pay_off_lien`/`release_lien`. **−** an unpledged lot still sells at book value once. |
-| **PG-15** | Low | `nextWindowOpen` reports a stale `nextOpenDay` while a care window is open (source-verified). | In `engine/perennial-blocks.ts#nextWindowOpen:1634-1645`, when `inWindow(day, startDay, endDay)` return `{nextOpenDay: day, nextOpenYearIndex: yearIndex, windowOpen: true}`; otherwise keep the current next-open logic. | **+** a day-50 prune alert says the window is open until day 60. **−** a day-100 alert reports next open day 345. |
-| **PG-16** | Low | A paid prune sets `lastFrostInjuryYearIndex`, so a later cold in the same crop year cannot re-stamp injury (`blockWinterInjuryPctForCold:744`), leaving genuine later damage unpriced (source-verified). | Add a `frostInjuryClearedOnDay` stamp on the prune and let `blockWinterInjuryPctForCold` accept a new cold after that day while keeping one posting per cold; or explicitly document the one-stamp-per-year rule in `lat.md/crops.md:150`. | **+** a freeze after pruning stamps injury and drags the factor until the next paid recovery. **−** same-day replay still posts at most one injury stamp. |
+From the prompt's post-remediation notes, verified resolved in current source:
 
-## Resolved since prior audit (do not re-report as open)
+- **P-01/P-02:** `record_block_yield` rejects non-finite / <0 / >1 `yieldScore`
+  (`tools/registry/perennial-blocks.ts:513-527`) and `recordBlockYield` clamps
+  `score = min(1, round(score×100)/100)` (`perennial-blocks.ts:673`).
+- **P-03/P-04:** `crop_id` alias is declared for `establish_perennial_block`
+  (`tools/registry/perennial-blocks.ts:154` and `tools/registry.ts:603-607`)
+  and the owner-hour gap is disclosed (`ownerHourGateDisclosure`, registry
+  `:101-128`).
+- **Grape chilling authority:** `VERNALIZATION_REQUIRED_CHILLING_HOURS` exists in
+  `phenology.ts`; the grape profile's `chillHours: 700` is published on the block
+  card via `perennialBlockView.chillRequiredHours`.
 
-- **P-01/P-02 (score validation and clamp).** `tools/registry/perennial-blocks.ts:478-489`
-  rejects non-finite/<0/>1 `yieldScore`; `engine/perennial-blocks.ts#recordBlockYield:659,681`
-  rejects negative scores and clamps the persisted score to ≤1. Source-verified.
-- **P-03/P-04 (`crop_id` alias; owner-hour gap disclosure).** The establish schema
-  admits `crop_id` (`tools/registry/perennial-blocks.ts:156,182-184`) and
-  `REQUIRED_TOOL_ARGS` includes it; `ownerHourGateDisclosure` reports
-  `enforced: true|false` with a `reason` when the wellbeing seam is absent
-  (`:89-107`). Source-verified.
-- **Chilling/phenology authority.** `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`
-  (`:201`) exists and `#stageForStandGdd` (`:650-657`) consumes it. Source-verified;
-  not re-reported. PG-09 above is a distinct, narrower claim about the unused
-  *perennial profile* `chillHours` field.
-- **Prior PG-02 (NAV full basis vs worn removal resale).** Resolved in net NAV
-  terms: `scoring.ts#structureNavBasisCents:430-437` sums the full basis into
-  `structures`, `#structureWriteDownCents:439-458` puts `resale − full` into
-  `environmentalQuality`, and `assembleNav:929-942` preserves the write-down, so
-  net NAV equals the same `resaleValueCents` that `removeBlock` credits. Source-verified
-  arithmetic. The residual `navBasisCents` naming issue is PG-07.
-- **Prior PG-03 (age-based salvage).** Source has no age term; current `lat.md/`
-  does not assert age-based salvage, so the defect survives only in the prompt
-  and older reports (PG-08).
-- **Prior H-01 (provider schemas omit field id).** All nine perennial tools
-  expose field id keys and `REQUIRED_TOOL_ARGS` alternatives; single-registration
-  grep passed. Source-verified.
+## Open findings
+
+### F-1 — `sell_perennial_fruit` has no declared schema or required-arg alternative
+
+- **Severity:** Low
+- **Evidence:** source-verified. `src/farmbench/tools/registry/perennial-blocks.ts:451-468`
+  defines `sell_perennial_fruit` with no `inputSchema`; `src/farmbench/tools/registry.ts:603-612`
+  has no `REQUIRED_TOOL_ARGS` entry for it.
+- **Effect:** the exported provider schema is generated from
+  `fallbackArgKeysFor` + `COMMON_TOOL_ARG_KEYS`, so `lotId` is *admitted* but no
+  argument is *required*. An empty call reaches the handler and returns
+  `NO_SUCH_LOT` (a domain answer) rather than the boundary `VALIDATION_ERROR`
+  used by its sibling mutations. The only fruit-settlement outlet therefore has a
+  weaker contract than every other perennial tool.
+- **Fix:** add a closed `inputSchema` to the `sell_perennial_fruit` entry in
+  `src/farmbench/tools/registry/perennial-blocks.ts` declaring `lotId`/`lot_id`
+  (string, required via `allOf.anyOf`), and add
+  `sell_perennial_fruit: [['lotId', 'lot_id']]` to `REQUIRED_TOOL_ARGS` in
+  `src/farmbench/tools/registry.ts` next to `harvest_perennial_block`.
+- **Positive regression:** `sell_perennial_fruit` with a harvested US No. 1 lot
+  posts `cash`/`crop_sales` once and consumes the lot; exported schema contains
+  the `lotId` property.
+- **Negative regression:** `sell_perennial_fruit` with `{}` returns
+  `VALIDATION_ERROR` naming `/` (or the missing `lotId` branch) and no ledger
+  line is written.
+
+### F-2 — No invariant pins a block to its `PERENNIAL-<fieldId>` structure
+
+- **Severity:** Medium
+- **Evidence:** source-verified. `src/farmbench/engine/state/invariants-extra.ts:582-600`
+  validates the block payload but never checks that `structures[]` contains
+  `blockStructureId(field.id)`, nor that a `PERENNIAL-*` structure has a block.
+- **Effect:** a block whose structure is absent (corrupt load, future code path)
+  passes invariants and then makes `remove_perennial_block` return
+  `UNKNOWN_STRUCTURE`; the asset used to carry NAV silently disappears from the
+  block card while the block still claims `netBookValueCents` (recomputed from
+  the profile, not from the structure). Recoverable, but hidden state.
+- **Fix:** in `assertCropAnimalCareState` (or a sibling `assertPerennialStructureState`
+  in `invariants-extra.ts`), assert for every field with a `perennialBlock` that
+  `state.structures` contains exactly `blockStructureId(field.id)`, and for every
+  `PERENNIAL-*` structure that a matching block exists. Throw a `TypeError` on
+  mismatch.
+- **Positive regression:** establish a `grape` block, then run
+  `assertStateInvariants` → passes; remove the block → the structure is gone and
+  the invariant still passes.
+- **Negative regression:** construct a state with a block and no structure, call
+  `assertStateInvariants` → throws naming the field id.
+
+### F-3 — `lat.md` tool list omits `sell_perennial_fruit` and `get_perennial_profiles`
+
+- **Severity:** Low
+- **Evidence:** source-verified. `lat.md/crops.md:146` enumerates the tools as
+  `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`,
+  `get_perennial_status`, `harvest_perennial_block`, `remove_perennial_block`,
+  `record_block_yield` — while the registry also exposes `sell_perennial_fruit`
+  (`perennial-blocks.ts:451`) and `get_perennial_profiles` (`:582`).
+- **Effect:** an agent reading only the docs cannot learn the sale outlet name or
+  the pre-commitment profile read.
+- **Fix:** append both names to the tool list in `lat.md/crops.md:146`; keep the
+  existing sentences linking `sellPerennialFruitLot` and `PERENNIAL_PROFILES`.
+- **Positive regression:** doc grep for each `perennialBlockToolEntries` name
+  finds it in `lat.md/crops.md`.
+- **Negative regression:** adding a new registry entry without updating the doc
+  is caught by the same grep check.
+
+### F-4 — `perennialBlockView` declared return type omits fields it returns
+
+- **Severity:** Low
+- **Evidence:** source-verified. `perennialBlockView` (`perennial-blocks.ts:1523`)
+  declares a return type that lacks `bearingYearIndex`, `trainingSystemYieldFactor`
+  and `structureValueCents`, but the implementation returns all three
+  (lines 1647-1737) and `observe-alerts.ts:4372-4450` reads them.
+- **Effect:** the type contract disagrees with the runtime object; consumers typed
+  off the return type lose those fields. The runtime object is correct so the
+  observation still shows them. Under strict excess-property checking this is
+  also a `tsc` error (the full typecheck was not completed in this pass — the run
+  timed out at 900 s with no output).
+- **Fix:** add the three readonly members to the return object type in
+  `perennialBlockView` (same names/types as the returned values).
+- **Positive regression:** `const view = perennialBlockView(state, field); view.bearingYearIndex`
+  type-checks and equals `establishedYearIndex + bearingAgeYears - 1`.
+- **Negative regression:** type-level check `keyof NonNullable<typeof view>` includes
+  all three names.
+
+### F-5 — Lien and quality refusals lose their `enablingTool` at the tool boundary
+
+- **Severity:** Medium
+- **Evidence:** source-verified. `sellPerennialFruitLot` returns only `{ ok:false, code }`
+  (`perennial-blocks.ts:1177-1182`), and the `sell_perennial_fruit` handler maps it
+  to `data: { lotId }` (`tools/registry/perennial-blocks.ts:463-466`).
+  `removeBlock` builds `data: { fieldId, structureId, reason, enablingTool: 'pay_off_lien' }`
+  (`perennial-blocks.ts:1386-1394`), but the `remove_perennial_block` handler
+  returns `data: { fieldId }` (`tools/registry/perennial-blocks.ts:573`),
+  discarding the engine's payload.
+- **Effect:** the agent gets a specific code but not the tool that clears it,
+  unlike prune/thin (`careWindowData`) and owner-hour gate (`enablingTool: 'end_day'`).
+- **Fix:** pass `result.data` through the rejection branch in both handlers
+  (`{ state, code: result.code, data: { ...result.data } }`) and add
+  `enablingTool: 'donate'` (or `'sell_spot'`, the paid-disposal route) to the
+  `QUALITY_REFUSED` return in `sellPerennialFruitLot`.
+- **Positive regression:** pledge the fruit lot, call `sell_perennial_fruit` →
+  `SALE_REQUIRES_LIEN_RELEASE` with `data.enablingTool` set; unpledged `sample`
+  lot → `QUALITY_REFUSED` with an actionable disposal tool.
+- **Negative regression:** rejection payload contains no caller-controlled
+  amounts and no state mutation.
+
+### F-6 — `get_perennial_status` duplicates the structure-id literal
+
+- **Severity:** Low
+- **Evidence:** source-verified. `tools/registry/perennial-blocks.ts:666` builds
+  `const structureId = \`PERENNIAL-${field.id}\`` instead of importing
+  `blockStructureId` (which is the single authority, `perennial-blocks.ts:273`).
+- **Effect:** drift risk if `blockStructureId` changes; the rest of the codebase
+  already uses the helper.
+- **Fix:** import `blockStructureId` in `tools/registry/perennial-blocks.ts` and
+  use it at line 666.
+- **Positive regression:** status reports the same id that `removeBlock` resolves.
+- **Negative regression:** no literal `PERENNIAL-` remains in the registry file.
+
+### F-7 — No test covers the `grape` block specifically
+
+- **Severity:** Low
+- **Evidence:** committed-artifact / source-verified. `tests/unit/asset-fixes-perennial.test.ts`
+  (196 lines) and `tests/unit/final-assets-perennial.test.ts` (246 lines) exercise
+  P-01..P-05 but contain no `grape` occurrence; no test asserts the 3-year bearing
+  gate, the 345–60 prune window, the 110–170 thin window, the 8,000 lb/acre × 80 ¢
+  economics, or the `PERENNIAL-<fieldId>` structure value for `grape`.
+- **Effect:** a regression that changes the `grape` profile (e.g. wrong
+  bearingAgeYears, wrong chillHours, wrong establishment cost) would not fail a
+  test.
+- **Fix:** add a unit test in `tests/unit/asset-fixes-perennial.test.ts` (or a new
+  file) covering: establish grape → `PRECONDITION_FAILED` context; harvest in
+  year 0 → `NOT_BEARING`; prune at day 350 then day 10 → second call refused;
+  thin at day 120 with `cropLoadPct: 80` → `cropLoadPct` persisted; structure id
+  and value at 2,200,000 ¢; removal after harvest in the same year → salvage 0.
+- **Positive regression (proposed):** the scenario above passes and leaves
+  `assertStateInvariants` green.
+- **Negative regression (proposed):** tampering `bearingAgeYears` to 1 or the
+  establishment cost to 0 trips the test.
+
+## Summary
+
+| ID | Severity | Area |
+|---|---|---|
+| F-1 | Low | sale-tool schema parity |
+| F-2 | Medium | block↔structure invariant |
+| F-3 | Low | doc tool list |
+| F-4 | Low | return type drift |
+| F-5 | Medium | rejection actionability |
+| F-6 | Low | structure-id duplicated literal |
+| F-7 | Low | missing grape regression test |
+
+No Critical or High findings: no money mint, no bypass sale, no state
+corruption, no harness throw found on the `grape` loop.

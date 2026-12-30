@@ -1,0 +1,185 @@
+{
+  "artifactPath": "docs/reference/scripted-year-baseline.json",
+  "topLevelFields": [
+    "allFields",
+    "attempts",
+    "days",
+    "driver",
+    "kind",
+    "lensCounterfactuals",
+    "mechanicBands",
+    "mechanicScenarios",
+    "ruleset",
+    "scenarioSeed",
+    "schemaVersion",
+    "seeds",
+    "years"
+  ],
+  "attemptCount": 3,
+  "attemptSeeds": [
+    "1",
+    "2",
+    "3"
+  ],
+  "attemptFields": [
+    "finalHash",
+    "harvestedCropLots",
+    "openingNavCents",
+    "outcome",
+    "profitCents",
+    "profitable",
+    "seed",
+    "terminalNavCents"
+  ],
+  "requiredFieldPresence": [
+    {
+      "field": "finalHash",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+        },
+        {
+          "seed": "2",
+          "value": "381dffcf99a9440d7d9da851eee7e6f3021819df1b9ba4857ebe82d9a11f0021"
+        },
+        {
+          "seed": "3",
+          "value": "69d35cfb6795f6d74cf24e08e6ebb1dc0030e9fec9fe28093d1a67007d75a9a8"
+        }
+      ]
+    },
+    {
+      "field": "outcome",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": "completed"
+        },
+        {
+          "seed": "2",
+          "value": "completed"
+        },
+        {
+          "seed": "3",
+          "value": "completed"
+        }
+      ]
+    },
+    {
+      "field": "openingNavCents",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": 35110638
+        },
+        {
+          "seed": "2",
+          "value": 35110638
+        },
+        {
+          "seed": "3",
+          "value": 35110638
+        }
+      ]
+    },
+    {
+      "field": "terminalNavCents",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": 12064668
+        },
+        {
+          "seed": "2",
+          "value": 7602436
+        },
+        {
+          "seed": "3",
+          "value": 18512657
+        }
+      ]
+    },
+    {
+      "field": "profitCents",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": -23045970
+        },
+        {
+          "seed": "2",
+          "value": -27508202
+        },
+        {
+          "seed": "3",
+          "value": -16597981
+        }
+      ]
+    },
+    {
+      "field": "profitable",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": false
+        },
+        {
+          "seed": "2",
+          "value": false
+        },
+        {
+          "seed": "3",
+          "value": false
+        }
+      ]
+    },
+    {
+      "field": "harvestedCropLots",
+      "presentInAllAttempts": true,
+      "values": [
+        {
+          "seed": "1",
+          "value": 0
+        },
+        {
+          "seed": "2",
+          "value": 0
+        },
+        {
+          "seed": "3",
+          "value": 0
+        }
+      ]
+    }
+  ],
+  "floorCents": 1,
+  "ruleset": "standard",
+  "days": 365,
+  "years": 1
+}
+{
+  "validationResults": [
+    {
+      "name": "duplicate-seed",
+      "rejected": true,
+      "error": "reference-year artifact has duplicate seeds"
+    },
+    {
+      "name": "bad-seal",
+      "rejected": true,
+      "error": "reference-year artifact seal does not match its content"
+    },
+    {
+      "name": "missing-finalHash",
+      "rejected": true,
+      "error": "Invalid reference-year artifact: /attempts/0 must have required property 'finalHash'"
+    }
+  ]
+}

@@ -1,84 +1,101 @@
-# Verification — diesel (current source re-audit)
+# Verification
 
-## What was read (source-first)
+Verification pass on 2026-12-29 against the current `src/` and `lat.md/` tree. Source-first, no source/test/catalog/config edits.
 
-1. Prompt `prompts/plan-prompt/input-12-diesel.md` in full.
-2. Design docs first: all design intent sections of `lat.md/*.md` relevant to this
-   entity, especially `lat.md/machinery-labor.md#Fuel and logistics`,
-   `lat.md/catalog-domains.md#Products, markets, and finance`,
-   `lat.md/events-markets.md#Supply shocks and competitors`,
-   `lat.md/finance.md#Ledger`, plus `lat.md/tool-catalog.md`,
-   `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/scheduler.md`,
-   `lat.md/web-client.md`, `lat.md/land-water.md`, `lat.md/compliance-trade.md`,
-   and root `README.md` / `CHANGELOG.md`. Test-spec pages under `lat.md/tests/**`
-   were consulted only as committed-artifact leads, never to establish current
-   status. `plans/` and `deferred/` were not read.
-3. Prior report in `prompt_results/entity-readiness/input/diesel/` was read as a
-   historical lead only and overwritten.
-4. Current source, re-derived from `TOOL_REGISTRY` outward:
-   - `tools/registry.ts#TOOL_REGISTRY:844`, `#availableToolsForState:1054`;
-     `tools/registry/machinery.ts:2038` and `tools/registry/machinery-logistics.ts#refuelToolEntry:796`.
-   - `tools/registry/machinery-logistics.ts#refuelHandler:805-1163`,
-     `#orderYardFuel:1323-1398`, `#scheduleFuelDelivery:1241-1320`.
-   - `catalog/data/products/fuel.json`, `catalog/products.ts#ProductCatalogSchema:73`,
-     `engine/systems.ts:88-104`.
-   - `engine/fuel-pricing.ts` (full), `engine/machinery.ts#refuelTank`,
-     `#fuelBurnAgainstReserve`, `#machineFuelBurnL`, `#dieselQuoteCentsPerL`,
-     `#deliveredFuelPriceCentsPerL`, `#fuelConsumptionPosting`,
-     `#lowFuelReserveObservation`, cold authorities at `:167`, `:1585`.
-   - `engine/machinery-system.ts#createMachinerySystem:258`,
-     `#deliverDueFuel:1125`, burn/reserve pass `:413-527`.
-   - `engine/scheduler/index.ts#postWorkOrderCosts:2127`, caller `:2570`.
-   - `tools/registry/inputs.ts:940-1040` (TMR burn),
-     `tools/registry/market-input-quote.ts:134-157` (advisory rationing).
-   - `engine/supply-shocks.ts#supplyShockExpired`, `#activeSupplyShocks`,
-     `#expireSupplyShocks`, `#supplyShockRationingPct`,
-     `#revalidateSupplyShockExposure`, `#createSupplyShockSystem`;
-     `engine/systems.ts:101-104`.
-   - `engine/observe.ts#buildObservation.fuel:266-302`,
-     `tools/registry/observe.ts#get_observation:316`.
-   - `engine/ledger.ts#CHART_OF_ACCOUNTS:68-97`,
-     `engine/state/invariants-foundation.ts:326-332`,
-     `engine/scoring.ts#collectRawSums:766-779` / `#computeNav:1032`,
-     `engine/scenario.ts#OPENING_DIESEL_LOT:70-80`.
-   - Committed tests read as dated evidence only: `tests/fuel-pricing.test.ts`,
-     `lat.md/tests/unit-engine.md`, `lat.md/tests/unit-root.md`.
+## Method and evidence classes
 
-## Configuration recorded for evidence
+- **Source-verified:** read directly from current source and catalogs; arithmetic used to prove an impossibility or a price, not to claim a dispatcher path succeeds.
+- **Runtime-probed:** not used. No fixed-seed public-dispatcher probe was run (operator authorization was not provided), so no runtime success is claimed.
+- **Committed-artifact / historical:** the prior report in this folder and the committed reference artifact (`docs/reference/scripted-year-baseline.json`, `docs/reference/consequence-wheat-730d-baseline.json`) were not used to establish current status; prior caveat IDs are retained for continuity only.
+- **Read-only catalog load:** `loadCatalogBundle()` was executed read-only to confirm the `diesel` row and `fuel_terminal` policy load with the expected values. This does not invoke the dispatcher or a session.
 
-| Item | Value |
-|---|---|
-| Seed | `1` (declared fixed lens; no run executed) |
-| Ruleset | `realism_v1` (`run-config.ts#resolveRunConfig:233`) |
-| Opening | canonical opening, `standard` difficulty; 1,000 L summer clean diesel `L-001`, 10,000,000c cash |
-| Horizon | 365-day crop year, 4 phases/day |
-| Dispatcher probe | **Not performed** — no explicit operator authorization. Runtime behavior was not re-probed; no claims labelled `runtime-probed`. |
+## Audit profile
 
-## Evidence classes used
+- Seed `3`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks.
+- Opening diesel: `OPENING_DIESEL_LOT` (`L-001`, 1,000 L, `summer`, clean, `fuel_tank`, 120,000 cents) in `src/farmbench/engine/scenario.ts`.
+- The canonical standard opening was used as the comparison basis; seed 1 profitability was not assumed.
 
-- **source-verified** — all current claims in the stage documents and findings table.
-- **committed-artifact** — checked-in tests / `lat.md/tests/**` specs, read but not re-run.
-- **historical** — prior report in this folder; used only for finding-ID continuity and the "Resolved since prior audit" checks.
-- **runtime-probed** — none.
+## Documents read
 
-## What was deliberately not done
+All non-test Markdown directly under `lat.md/` plus `README.md` and `CHANGELOG.md` were read, with particular attention to:
 
-- No `bun test`, `npm test`, check chain, CI check or test harness of any kind (operator forbidden).
-- No live model provider / LLM API and no fixed-seed dispatcher probe.
-- No source, test, catalog, config or `lat.md/` modification; only report markdown written, and only to `prompt_results/entity-readiness/input/diesel/`.
+- `lat.md/machinery-labor.md#Fuel and logistics`
+- `lat.md/catalog-domains.md#Products, markets, and finance`
+- `lat.md/events-markets.md#Supply shocks and competitors`
+- `lat.md/finance.md#Ledger`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/scheduling`-equivalent (`scheduler.md`), `lat.md/scoring.md`, `lat.md/marketing-channels.md` (input quote derivation), `lat.md/invariants.md`
 
-## Result
+No `plans/` or `deferred/` file was used to establish current status.
 
-- **Overall: Partially functional.**
-- Technical support: **Partially functional** — identity, volume-bound pricing with a
-  120c/L floor, one-time delivery under a unique lot, reserve-bounded state-derived
-  burn, cold-weather authorities, shock expiry, observation and ledger/NAV settlement
-  are source-live; open: D-02 (High), D-03/D-04/D-07/D-08 (Medium),
-  D-06/D-09/D-10 (Low).
-- Economic result: **Not established** — attribution gap D-06 and no runtime probe;
-  source-only arithmetic proves no free litres or sub-floor delivered price on the
-  delivery path, but cannot prove a dispatcher path succeeds or that the tier is
-  economical.
-- Resolved since prior audit: D-01 litre destruction on a full-tank winter swap
-  (replaced by D-07 grade-overwrite caveat), plus catalog price authority,
-  volume-only tiers, one-time posting and active-only shock expiry.
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+| --- | --- | --- | --- | --- |
+| `src/farmbench/engine/fuel-pricing.ts#fuelBulkDiscountRate` | yes | yes | yes | 8 |
+| `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` | yes | yes | yes | 18 |
+| `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L` | yes | yes | yes | 13 |
+| `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` | yes | yes | yes | 9 |
+| `src/farmbench/engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L` | yes | yes | yes | 11 |
+| `src/farmbench/engine/machinery.ts#refuelTank` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L` | yes | yes | yes | 20 |
+| `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
+| `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct` | yes | yes | yes | 9 |
+| `src/farmbench/engine/supply-shocks.ts#activeSupplyShocks` | yes | yes | yes | 11 |
+| `src/farmbench/engine/supply-shocks.ts#supplyShockExpired` | yes | yes | yes | 4 |
+| `src/farmbench/engine/supply-shocks.ts#expireSupplyShocks` | yes | yes | yes | 2 |
+| `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` | yes | yes | yes | 4 |
+| `src/farmbench/engine/supply-shocks.ts#revalidateSupplyShockExposure` | yes | yes | yes | 2 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
+
+No cited symbol is missing, unexported where the prompt relies on it, or dead beyond its declaration.
+
+## Files / callers checked
+
+- `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` — the diesel entry point; caller of `dieselQuoteCentsPerL`, `fuelDeliveryCostCents`, `refuelTank`, `consumeDiesel`, `orderYardFuel`, `scheduleFuelDelivery`.
+- `src/farmbench/tools/registry/inputs.ts` (`order_input`, `mix_tmr`) — second diesel path and TMR burn.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#deliverDueFuel`, `#workOrderFuelBurnL`, `#fuelRateLPerHour`.
+- `src/farmbench/engine/scheduler/index.ts#runScheduler`, `#postWorkOrderCosts`.
+- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`.
+- `src/farmbench/engine/observe.ts#buildObservation` (fuel block).
+- `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` (`fuel`, `fuel_expense`).
+- `src/farmbench/engine/scoring.ts#computeNav` (inventory / prepaid NAV buckets).
+- `src/farmbench/engine/input-market.ts#placeInputOrder`, `#deliverDueInputOrders`.
+- `src/farmbench/catalog/data/products/fuel.json`, `src/farmbench/catalog/products.ts`, `src/farmbench/catalog/loader.ts`.
+
+## Catalog load evidence
+
+Read-only `loadCatalogBundle()` result:
+
+- `diesel`: `base_price.amount_cents = 120`, `unit = "L"`, `price_index = "diesel"`, `supplier_id = "fuel_terminal"`, `quote_adjustments = [{yard-delivery-fee, 15}, {elevator-pump-surcharge, 20}]`, provenance `low` / `13 §3 additional operational anchors`.
+- `fuel_terminal`: next-morning, `daily_reference`, `bulk_discounts = [{500, 200 bps}, {1000, 500 bps}]`, `price_shock_events = true`.
+
+Source-verified; no dispatcher session was opened.
+
+## Prior caveat disposition
+
+| Prior caveat | Current finding | Evidence |
+| --- | --- | --- |
+| D-01 full-tank winter swap destroys litres | **not reproducible** | `refuelToolEntry` returns `TANK_FULL` when `space <= 0`; no drain/swap path exists in `src/`. |
+| D-02 fractional shortfall throws harness error | **open (High)** | `fuelDeliveryCostCents` requires safe-integer litres; fractional `shortfall` from `space` reaches it; `classifyToolError` → `HARNESS_ERROR`. |
+| D-03 overfill silently truncated | **open (Medium)** | `fill = Math.min(litres, space)` proceeds to `OK`; `TANK_OVERFILL` unregistered. |
+| D-04 burn priced with delivery fee and bulk tier | **open (High)** | `postWorkOrderCosts` and `fuelConsumptionPosting` use `deliveredFuelPriceCentsPerL` on burn litres. |
+| D-06 economics not attributable | **open (Low)** | Two fuel expense accounts; no component or machine attribution. |
+
+New in this pass: **D-05** (High, `order_input` diesel bypass), **D-07** (Medium, catalog/code fee and tier duplication), **D-08** (Medium, observation quote omits catalog), **D-09** (Low, `supplyShockRationingPct` clock gap).
+
+## What was not done
+
+- No `bun test`, full check chain, or live model provider (per prompt).
+- No fixed-seed public-dispatcher probe (no explicit operator authorization).
+- No source, test, catalog, config or `lat.md/` modification.
+- Prior reports in this folder were replaced; `prior/` and `probes/` (absent) were not touched.
+
+## Conclusion
+
+The anchors, catalog row, quotes and main fuel loop are present in current source. The audit establishes the defects listed in [findings-and-fixes.md](findings-and-fixes.md) and does **not** claim runtime success; the overall verdict is **Partially functional (source-verified)**.

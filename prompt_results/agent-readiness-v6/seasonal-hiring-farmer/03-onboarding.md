@@ -1,40 +1,54 @@
-# Stage 3 — Onboarding
+# Stage 3 — Onboarding (`onboardingRampDays`)
 
-**Persona action:** hire ahead of peaks, honour the 14-day (+2 in planting/harvest/calving) onboarding ramp, recover after it, and re-hire repeatedly without corrupting the readout.
+**Goal:** trace `onboardingRampDays` into task planning and observable crew state; verify elapsed-day behaviour for low-skill hires, peak-phase extensions, recovery after the ramp and repeated hires; a constant remaining-days read with no completion path is not a ramp.
 
-**Stage verdict:** **Fully functional (H-03 resolved).** The ramp is a real elapsed-day state machine, not a constant: it slows chore hours, feeds scheduler capacity, and is published by the hire tool, observation and task planning. The only caveat is that SH-02 lets a default hire start at skill 1.0 and therefore skip the ramp entirely.
+**Stage status: Partially functional (source-verified).** The ramp is a real elapsed-day mechanism with a completion path and it reaches both `planChore` and the scheduler capacity factor (`capacityResourcesForState`). The hire response is correct. The observation readout is wrong in peak windows: `crewPayRampProjection` passes the time-of-day phase (`state.clock.phase`) into `onboardingRampDaysRemaining`, so the 2-day peak extension is dropped (F-03, Medium).
 
-## Gate table
+## Public surface
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | `rampDaysRemaining` in `hire_worker` result (`registry/labor.ts:743-747`) and in `CrewReadinessObservation.payrollOverdueDays/rampDaysRemaining` (`observe.ts:1851`). |
-| Reachable | Pass | Derived from persisted `hiredDay`/`hiredYearIndex` on `WorkerState`; no hidden status tool. |
-| Executed | Pass | `engine/labour-ramp.ts#onboardingRampDays:55-65`, `#onboardingRampDaysRemaining:68-78`, `#onboardingHoursFactorForWorker:87-95`; `task-assignments.ts#planChore:1036-1050`; `scheduler/capacity.ts:353-358`. |
-| Effective | Pass | Still-ramping hands are charged 1.25× hours (`ONBOARDING_HOURS_MULTIPLIER`), capped by the 1.5× shift cap (`:1053-1065`), and discounted in capacity (`1 / factor`). Skill ≥ 0.8 ends the ramp. |
-| Observable and recoverable | Pass | `rampDaysRemaining` published in hire result, `readiness` (`observe-alerts.ts:4350`) and `plan` data (`task-assignments.ts:1117`); it decreases to 0 with elapsed days. |
-| Settled and durable | Pass | `hiredDay`/`hiredYearIndex` persist on the worker; cross-year via `elapsedHireDays` absolute arithmetic (`labour-ramp.ts:49-51`); fatigue/pay effects post through the Night labour pass. |
-| Repeatable and economical | Pass (caveat) | Repeats per worker (stamp per hire); a default hire starting at skill 1.0 skips the cost (SH-02). |
+| Item | Value |
+|---|---|
+| Tool exposing the ramp | `hire_worker` returns `onboardingDays` and `rampDaysRemaining`; `get_observation.readiness.crew[].rampDaysRemaining` and `get_worker_performance` |
+| Engine authority | `src/farmbench/engine/labour-ramp.ts#onboardingRampDays`, `#onboardingRampDaysRemaining`, `#onboardingHoursFactorForWorker`, `#elapsedHireDays` |
+| Consumers | `task-assignments.ts#planChore`, `scheduler/capacity.ts#capacityResourcesForState`, `observe-alerts.ts#crewPayRampProjection`, `tools/registry.labor.ts` hire response |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / exact schema:** `hire_worker` (`registry/labor.ts:314`) reports `onboardingDays: onboardingRampDays(worker, clockDerivedSeasonPhase)` and `rampDaysRemaining: onboardingRampDaysRemaining(worker, clockDerivedSeasonPhase, state.clock)` (`:742-747`). `assign_task` (`registry/labor.ts:1116`) charges the ramp through `planChore`. `get_action_capacity` (`registry/scheduler.ts:194`) reports the discounted crew-hours budget.
-- **Registration & availability predicate:** single `hire_worker` entry, `available: externalLaborAllowed`; ramp helpers are engine-only (not separate tools). `get_observation` is phase `*`.
-- **Handler → engine mutation:** `planChore` computes `rampPhase = onboardingPhaseForDay(state.clock.day)`, `rampFactor = onboardingHoursFactorForWorker(...)`, `rampDays = onboardingRampDaysRemaining(...)` (`task-assignments.ts:1036-1047`), multiplies `effectiveHours *= rampFactor` (`:1050`), computes pay with 1.5× overtime (`:1066-1075`) and returns `onboarding` and `rampDaysRemaining` in the plan (`:1116-1117`). The chore is persisted with hours/fatigue/pay seams (`registry/labor.ts:1359-1484`).
-- **Scheduler / Night caller:** `capacityResourcesForState` reduces effective worker crew by `1 / onboardingHoursFactorForWorker` (`scheduler/capacity.ts:353-358`); Night labour pass accrues fatigue/pay (`labor-system.ts:778-782`) and recovers 12 fatigue points nightly (`labor.ts#NIGHT_FATIGUE_RECOVERY_POINTS:371`).
-- **Persisted state and invariants:** `worker.skill`, `worker.hiredDay`, `worker.hiredYearIndex`, `worker.fatigue`, `worker.payAccruedCents`, `workerSeams.choreHoursToday`; bounds enforced by `state/invariants.ts` and `state/invariants-extra.ts`.
-- **Observation / alert:** `crewPayRampProjection` publishes `rampDaysRemaining` computed against `state.clock.phase` (`observe-alerts.ts:4342-4356`); hire result publishes it against the clock-derived phase. A hand at skill ≥ 0.8 reports 0.
-- **Ledger / NAV settlement:** ramp hours raise payable wages (not cash until `pay_payroll`); the extra hours are a real cost, not a posted fee at hire. `wagesPayableCents` is an obligations-bucket NAV liability (`scoring.ts:1551-1583`).
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | constants and helpers exported; hire response publishes `onboardingDays` + `rampDaysRemaining` | `labour-ramp.ts:6,24,27,55,68,87`; `labor.ts:737-746` | source-verified |
+| Ramp definition | skill `>= 0.8` → 0 days; else 14 + 2 when the day-derived phase is `planting`/`harvest`/`calving` | `onboardingRampDays` (`labour-ramp.ts:55`) | source-verified |
+| Elapsed day source | `elapsedHireDays` uses persisted `hiredYearIndex`/`hiredDay` and `(year*365 + day)` deltas, clamped ≥ 0 | `elapsedHireDays` (`labour-ramp.ts:34`) | source-verified |
+| Completion path | `onboardingRampDaysRemaining = max(0, total - elapsed)` — a low-skill hire reaches 0 after 14 (or 16) elapsed days | `onboardingRampDaysRemaining` (`labour-ramp.ts:68`) | source-verified |
+| Repeated hires | each hire stamps its own `hiredDay`; independent ramps; no shared counter | `labor.ts:621-623`; `elapsedHireDays` | source-verified |
+| Task planning | `planChore` multiplies `effectiveHours` by `onboardingHoursFactorForWorker` (1.25 while remaining > 0), returns `onboarding` + `rampDaysRemaining` on the plan | `task-assignments.ts:1087-1101,1171` | source-verified |
+| Scheduler capacity | `capacityResourcesForState` sums `1/onboardingHoursFactorForWorker` per employed hand into `effectiveCrewHoursFactor`, which multiplies crew hours | `capacity.ts:356-405, 492-515` | source-verified |
+| Hire-time readout | `onboardingDays` and `rampDaysRemaining` use the day-derived phase (`onboardingPhaseForDay`) | `labor.ts:737-746` | source-verified |
+| Observation readout | `crewPayRampProjection` publishes `rampDaysRemaining` but passes `state.clock.phase` (`morning`/`afternoon`/`evening`/`night`) as the phase argument | `observe-alerts.ts:5445-5479` | source-verified (F-03) |
+| Recovery after ramp | once remaining = 0, `onboardingHoursFactorForWorker` returns 1 → chore hours and crew capacity return to full | `labour-ramp.ts:87` | source-verified |
+| Persisted state / invariants | `hiredDay`/`hiredYearIndex` on `WorkerState`; `assertLabourWorkers` covers skill/fatigue bounds | `state/invariants-foundation.ts:405-451` | source-verified |
+| Ledger / NAV settlement | the ramp changes crew hours and chore pay only through the normal pay path (no ramp-specific ledger line); hire cost is posted once at hire (stage 2) | `labor.ts:178`; `scoring.ts` | source-verified |
+
+## Reproduced arithmetic (source only)
+
+A skill-0.5 hire on day 60 (planting window):
+
+- `hire_worker` → `onboardingDays = 16`, `rampDaysRemaining = 16`.
+- `onboardingRampDaysRemaining(worker, 'morning', clock)` (what the observation calls) → `14`.
+- `planChore` and `capacityResourcesForState` call with `onboardingPhaseForDay(60) = 'planting'` → 16 and the 1.25 multiplier.
+- On day 74 the observation reports `rampDaysRemaining = 0` while the chore planner and capacity still charge the 1.25 factor for two more days.
+
+Confirmed with a pure-function introspection (`bun -e`) on the exported helper: `16` vs `14`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Symbol |
+| Check | Result | Class |
 |---|---|---|
-| Ramp 14 days, +2 peak, skill 0.8 completion | source-verified | `labour-ramp.ts:6,21,24,27-31,55-65` |
-| Elapsed-day interpolation across year boundary | source-verified | `labour-ramp.ts#elapsedHireDays:34-52` |
-| 1.25× hours while ramping, published in plan | source-verified | `labour-ramp.ts#onboardingHoursFactorForWorker:87-95`; `task-assignments.ts:1036-1050,1116-1117` |
-| Capacity discount from ramp | source-verified | `scheduler/capacity.ts:353-358` |
-| Ramp published by hire tool and observation | source-verified | `registry/labor.ts:742-747`; `observe-alerts.ts:4350`; `observe.ts:1851,4630` |
-| Default hire skips ramp | source-verified | SH-02; `registry/labor.ts:418-424`; `labour-ramp.ts:59-60` |
-
-Runtime behavior was **not re-probed**.
+| Low-skill hire gets a 14-day ramp | pass | source-verified |
+| Peak-phase extension (+2) applied in planning and capacity | pass | source-verified |
+| Ramp completes by elapsed days (not a constant) | pass | source-verified |
+| Recovery after ramp restores full hours/capacity | pass | source-verified |
+| Repeated hires get independent ramps | pass | source-verified |
+| Hire response publishes ramp days | pass | source-verified |
+| Observation publishes the same ramp days in a peak window | **fail (F-03)** | source-verified |
+| Runtime probe | not run | — |

@@ -8,15 +8,14 @@ import {
   beneficialReleasedToday,
   beneficialTargetsCrop,
   isBeneficialId,
-  MAX_BENEFICIAL_RELEASES_PER_FIELD,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import {
-  activeGreenhouseBeneficialReleaseCount,
   disableGreenhouseClimate,
   enableGreenhouseClimate,
   fieldHasBeneficialTarget,
   greenhouseAlerts,
+  greenhouseEnergyRateForDay,
   greenhouseFor,
   greenhouseSettlementDiseaseFactor,
   releaseGreenhouseBeneficials,
@@ -25,9 +24,13 @@ import {
   serviceGreenhouseClimate,
   setGreenhouseClimate,
 } from '../../engine/greenhouse-climate.ts';
-import { protectedCoverAcres } from '../../engine/protected-cultivation.ts';
+import {
+  protectedCoverAcres,
+  protectedCoverShare,
+} from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { transplantAlerts } from '../../engine/transplants.ts';
+import { dailyWeather, weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -180,16 +183,6 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
-            if (
-              activeGreenhouseBeneficialReleaseCount(climate, state.clock) >=
-              MAX_BENEFICIAL_RELEASES_PER_FIELD
-            ) {
-              return {
-                state,
-                code: 'RECORD_CAP_EXCEEDED',
-                data: { fieldId, beneficialId },
-              };
-            }
             const lotId = stringArgAny(input, 'lotId', 'lot_id');
             const paid = releaseBeneficials(
               state,
@@ -204,7 +197,21 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
             if (!paid.ok) {
               return { state, code: paid.code, data: { fieldId } };
             }
-            const result = releaseGreenhouseBeneficials(paid.state, fieldId);
+            // Mirror the single field record's expiry into the climate seam so
+            // the pest-suppression and disease-pressure windows cannot diverge.
+            const recorded = (
+              paid.state.fields.find((candidate) => candidate.id === fieldId)
+                ?.beneficials ?? []
+            ).find((release) => release.id === paid.releaseId);
+            const expiresOrdinal =
+              recorded === undefined
+                ? undefined
+                : recorded.releasedYearIndex * 365 + recorded.untilDay;
+            const result = releaseGreenhouseBeneficials(
+              paid.state,
+              fieldId,
+              expiresOrdinal === undefined ? {} : { expiresOrdinal },
+            );
             return result.ok
               ? {
                   state: result.state,
@@ -222,6 +229,29 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                   .filter((field) => field.greenhouseClimate !== undefined)
                   .map((field) => {
                     const climate = greenhouseFor(state, field.id);
+                    const weather =
+                      weatherForStateRead({
+                        seed,
+                        climate: state.climate,
+                        yearIndex: state.clock.yearIndex,
+                        day: state.clock.day,
+                      }) ?? dailyWeather(seed, state.clock.day);
+                    const coverShare =
+                      field.protectedStructure === undefined
+                        ? 1
+                        : protectedCoverShare(field);
+                    const diseaseFactor =
+                      climate === undefined
+                        ? 1
+                        : 1 +
+                          (greenhouseSettlementDiseaseFactor(
+                            seed,
+                            state.clock.day,
+                            climate,
+                            weather,
+                          ) -
+                            1) *
+                            coverShare;
                     return {
                       fieldId: field.id,
                       coveredAcres: protectedCoverAcres(field),
@@ -233,14 +263,16 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       stickyCount: climate?.stickyCount ?? 0,
                       beneficialReleases: climate?.beneficialReleases ?? 0,
                       fault: climate?.fault ?? null,
-                      diseaseFactor:
+                      energyRateCentsPerNight:
                         climate === undefined
-                          ? 1
-                          : greenhouseSettlementDiseaseFactor(
+                          ? null
+                          : greenhouseEnergyRateForDay(
                               seed,
                               state.clock.day,
                               climate,
+                              weather,
                             ),
+                      diseaseFactor,
                       nextTool:
                         climate !== undefined &&
                         climate.fault !== undefined &&

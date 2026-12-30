@@ -1,32 +1,27 @@
-# Stage 6 — Pricing and reputation (5,000¢ clean-audit credit)
+# 06 — Pricing and reputation
 
-**Verdict: Fail.** The published credit is exactly 5,000¢, is not caller-adjustable, and an ISSUE_FOUND never pays — but the credit is structurally unreachable because its chain-audit gate can never be satisfied (VER-C1).
+**Stage verdict: Not functional (as a payable service).** The advertised clean-audit credit is exactly 5,000¢, is not caller-adjustable, and `ISSUE_FOUND` cannot pay it. But the gate that would pay it can never become true in the current source (FVI-01), so the effective price is 0¢. No reputation or buyer-standing input can override a failed check or mint the credit.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Credit exactly 5,000¢ | `verification.ts#CLEAN_AUDIT_CREDIT_CENTS:686`; `cleanAuditCreditCents:911-913` | source-verified |
-| No caller price argument in schema | `scheduler.ts:626-659` (no credit/price key) | source-verified |
-| ISSUE_FOUND cannot pay | `verification.ts:899-906` (`outcomes.every(PASS)`, `!openIssue`), `:911-913` | source-verified |
-| Credit posts once on 0→5,000 transition, not twice | `verification.ts:791, 800-833` | source-verified |
-| Reputation/standing cannot override the gate | `verification.ts#verificationFieldsFor:841-908` (reads no reputation) | source-verified |
-| Gate includes `chainAuditReport(...).traceable` | `verification.ts:855, 906` | source-verified |
-| Chain traceability requires all duties `complete`, but many have no work-order evidence path | `chain-audit.ts#chainAuditReport:41-98`, `#dutyEvidenceFor:101-114`, `#recordChainAudit:117-146`; `lifecycle-chains.ts:105-235`; `scheduler/work-orders.ts#WORK_ORDER_OPERATIONS:71-101` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `cleanAuditCreditCents` not a tool arg; `get_verification_status` readout; `verify_field` Scheduler | source-verified |
+| Reachable | Partial | Credit depends on `auditReady`; `auditReady` is unreachable because `chainAuditReport.traceable` is impossible (FVI-01) | source-verified |
+| Executed | Partial | `recordVerificationOutcome` contains the single 5,000¢ posting branch; branch never triggers | source-verified (no runtime probe) |
+| Effective | Not functional | No state path can produce `creditCents === CLEAN_AUDIT_CREDIT_CENTS && cleanAuditCreditCents(state) === 0` in a normal run; constant and gate exist but dead | source-verified |
+| Observable and recoverable | Partial | `get_verification_status` reports `cleanAuditCreditCents` and `unmetPrerequisites` (`chain_duties`) but no way to satisfy them | source-verified |
+| Settled and durable | Partial | Posting path uses `postLedgerEntry` (cash debit, other_income credit) and `accountBalanceCents`; unreachable; no second payer exists | source-verified |
+| Repeatable and economical | Not functional | The economic reward cannot be earned; not inferred from any reference seed | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` has no credit/amount argument; `verify_ecosystem_credits` has no amount argument (`advanced-systems.ts:2204-2215`).
-- **Registration/availability:** as stage 1.
-- **Handler:** `recordVerificationOutcome` computes `creditCents = cleanAuditCreditCents(next)` and posts only when it equals 5,000, the prior state's value was 0, and no settlement year exists (`verification.ts:791-833`).
-- **Engine mutation:** balanced `cash`/`other_income` ledger entry, recomputed `finance.cashCents`, `traceabilityCreditCents` and `creditSettlementYearIndex` (`verification.ts:805-832`).
-- **Scheduler/Night:** no Night path re-pays; `creditSettlementYearIndex` survives ticks and years.
-- **Persistence/invariants:** `assertVerificationState` requires the stored book credit to equal `cleanAuditCreditCents` when outcomes exist (`invariants-extra.ts:2217-2223`).
-- **Observation/alert:** `get_verification_status` publishes `cleanAuditCreditCents` and `unmetPrerequisites` (`records.ts:105-112`); no `buildObservation` slice (VER-M2).
-- **Ledger/NAV:** cash based; NAV book bucket neutralized after settlement (`scoring.ts:689-707`).
-- **Evidence class:** arithmetic/unreachability is source-derived, not runtime-probed.
-
-## Findings
-
-- VER-C1 (Critical): repair chain-audit traceability gating so the credit is earnable.
-- VER-H2 (High): no rework-clearing producer compounds the pricing failure after any ISSUE.
+- **Published price.** `CLEAN_AUDIT_CREDIT_CENTS = 5000` (`verification.ts:686`). `cleanAuditCreditCents(state)` returns `CLEAN_AUDIT_CREDIT_CENTS` only when `verificationFieldsFor(state).auditReady`; otherwise 0. No tool accepts a credit-cent argument.
+- **Eligibility gates.** `verificationFieldsFor`: `outcomes.length > 0`, `missingRecords === 0`, `!yearMissingRecords`, `!openIssue`, `outcomes.every(finding === 'PASS')`, `operationsLogCoverage === 100`, `chainAuditReport.traceable`. All are state-derived.
+- **Issues don't pay.** Any `ISSUE_FOUND` breaks `outcomes.every(PASS)` and/or `openIssue`; no caller label can set `auditReady`.
+- **Standing / reputation.** `verification.ts` imports no reputation state and never modifies `state.reputation` on a pass. No buyer/agent reputation override exists. A `spray_card` issue does reduce one neighbour's standing by 5 (see [11-standing.md](11-standing.md)); a fail cannot silently improve standing.
+- **Payment path.** Only `recordVerificationOutcome` posts `Clean audit credit ${record.key}`: debit `cash`, credit `other_income`, update `finance.cashCents`, stamp `creditSettlementYearIndex`. `settled = previous?.creditSettlementYearIndex !== undefined` prevents any second payment across years.
+- **Why it never pays.** `auditReady` requires `chainAuditReport(state).traceable`, which requires all 31 `LIFECYCLE_CHAINS` duties to have a `complete` `chainAudit` record. `recordChainAudit` marks `complete` only when `dutyEvidenceFor` finds a completed work order matching the duty id or a `duty.toolNames` value as a work-order operation. `soil-test`, `sell`, `acquire`, etc. have no such path, so at least one duty is always missing → `traceable` false → `auditReady` false → credit 0. See FVI-01.
+- **Ledger/NAV.** If reachable, 5,000¢ posts once; `traceabilityCreditCents` would be set and `environmentalQualityBreakdown` would exclude it once `creditSettlementYearIndex` is set to avoid double-counting. As implemented, neither state appears.
+- **Findings.** FVI-01, FVI-06, FVI-12.
+- **Runtime status.** Not re-probed.

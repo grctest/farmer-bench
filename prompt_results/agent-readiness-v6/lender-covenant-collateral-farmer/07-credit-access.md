@@ -1,35 +1,76 @@
-# Stage 7 — Credit access (applications → disbursements → term loans → interest → cash/debt → NAV)
+# Stage 7 — Credit access, settlement, and NAV reconciliation
 
-**Gate result:** Fully functional technically; economic viability **not verifiable**. No runtime probe; all claims **source-verified** unless labelled.
+**Stage verdict:** Partially functional. The credit application, scheduled-disbursement, term-loan, operating-line, interest, fee, ledger, and NAV paths are implemented and wired. The access read has a D-rating disagreement, pending disbursement visibility is incomplete, and the Night term-loan servicing path can bypass the persisted lender line limit.
 
-## Evidence matrix
+## Credit access trace matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✔ | `request_credit` (`finance-credit.ts:174`), `borrow_operating_line` (`finance.ts:367`), `repay_operating_line` (`:489`), `repay_term_loan` (`finance.ts:636`), `request_emergency_micro` (`finance.ts:530`), `refinance_loan` in finance entries | source-verified |
-| Reachable | ✔ | `M/A/E`; product list `REQUESTABLE_CREDIT_PRODUCTS` (`:111-121`); `get_credit_status` names `request_credit` as the single loan opener (`finance.ts:1476`) | source-verified |
-| Executed | ✔ | Handler → `creditDecision` → scheduled `credit_disbursement` → Night `settleDueCreditDisbursements` (`finance.ts:960`) → `issueTermLoan` (`finance.ts:435`) | source-verified |
-| Effective | ✔ | Cash/debt term-loan state changes post balanced ledger entries; `creditDisbursementRateKey` persists approved rate; `hasPendingCreditDisbursement` prevents duplicate loans | source-verified |
-| Observable | ✔ | `get_credit_status` reports pending cents, term loans, rating, rate, lag, settlement day, next/last application day, `borrowingBaseCents`, line cap, `nextDue`; `CREDIT_DISBURSED` notice | source-verified |
-| Settled | ✔ | `issueTermLoan` posts `cash`/`term_loan` once (`:468-495`), unique id guard (`:455`); `assertStateInvariants` and NAV reconciliation in scoring | source-verified |
-| Repeatable | ✔ | Scheduled item removed at settlement (`:1026-1028`); rate/pledge funds keys cleared once (`:1016-1019`); monotonic `credit_request_seq` (`finance-credit.ts:435-448`) | source-verified |
+| Element | Exact source and registration | Mutation / settlement | Persistence and invariants | Observation / next action | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `request_credit` | `src/farmbench/tools/registry/finance-credit.ts#request_credit`; finance, `M/A/E`; products: equipment, government direct/ownership/guaranteed, storage, dealer, supplier | Validates product/amount; computes cap and down payment; runs `creditProductAvailable` and `creditDecision`; posts down payment/guarantee fee; appends a `credit_disbursement` scheduled item when approved | Rate in `programsState.funds`; one pending per product via `hasPendingCreditDisbursement`; `credit_request:<product>:<year>` blocks a second approved request; `debt` is not increased until disbursement; `ledger` stays balanced | Returns `scheduledId`, product, amount, rate, lag, due year/day, loan id, guarantee fee, and ignored arguments | source-verified |
+| Scheduled disbursement | `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`; called by `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | On due day, calls `issueTermLoan` with the stored rate and product term, optionally applies a pending collateral pledge, removes the scheduled row, and emits `CREDIT_DISBURSED` | Term loan id `CREDIT-<product>-<scheduledId>`; rate is persisted in funds and then moved to the loan; loan maturity is computed by `creditYearAndDay`; due schedule item is removed; no duplicate cash/debt | The financing becomes visible in `get_credit_status.termLoans`; a notice records the disbursement | source-verified |
+| `issueTermLoan` | `src/farmbench/engine/finance.ts#issueTermLoan` | Validates id/balance/rate/due date, rejects duplicate id, applies lender-standing term factor, posts cash/term_loan | `TermLoanState` persisted on `finance.termLoans`; ledger `term_loan` must equal loan balances in `assertFinance` | Future loan payment appears in `get_upcoming_obligations` | source-verified |
+| Operating line draw | `src/farmbench/tools/registry/finance.ts#borrow_operating_line`; `src/farmbench/engine/finance.ts#borrowOperatingLine` | Checks persisted line limit plus collateral headroom and tier cap plus headroom; posts cash/operating_loan and increases `finance.debtCents` | Ledger `operating_loan` plus accrued interest equals `finance.debtCents` in the invariant hub; one-year consent marker logic is year-scoped | Returns amount and consent result; `get_credit_status` publishes line cap, persisted limit, debt, and rate | source-verified |
+| Interest and servicing | `src/farmbench/engine/finance.ts#accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`; caller `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | Daily operating-line interest, daily term-loan interest, periodic emergency-micro interest, and due loan servicing run in order | Interest posts to `interest`/`accrued_interest` or capitalizes into term-loan balance; due loan payments are removed from term loans; default is recorded once per loan id | `get_credit_status` and `get_lender_status` publish term loans and defaulted loan id | source-verified |
+| Ledger / NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#collectRawSums`, `computeNav`, `assertNavBreakdownReconciles` | Every loan, fee, interest, and payment is a balanced posting; `scoreFarmRun` uses the same state fold | NAV debt = operating principal + accrued interest + non-mortgage term loans; land mortgage is in obligations (not double-counted); reconciliation asserts `total = assets - liabilities` | `get_credit_status`, `get_lender_status`, `get_nav_breakdown`, and scoring all read the same state | source-verified |
+| `get_credit_status` | `src/farmbench/tools/registry/finance.ts#get_credit_status`; phase `*` | Read-only projection of rating, threshold decisions, pending totals, line rate, term loans, next application/settlement hint | No mutation; can disagree with the mutation path on D rating | Returns `request_credit` as the enabling tool | source-verified |
 
-## Reconciliation across clean, breached and denied seasons
+## Defects and reconciliation gaps
 
-**Clean season (source-derived).** `request_credit` caps the request at `creditProductCapCents`, computes `navCents = computeNav(state).total`, applies `commercialDenialReason` and `fsaFallbackProduct` (`finance-credit.ts:284-300`), then `creditDecision` approves for A/B/C. Approved amount is capped by `COMMERCIAL_CREDIT_MAX_CENTS`; a guarantee fee, if any, posts immediately; a `credit_disbursement` scheduled row carries the approved rate. At the due day, `settleDueCreditDisbursements` issues a term loan (`CREDIT-<product>-<scheduledId>`) at the stored rate and matures it by `CREDIT_PRODUCT_TERM_DAYS`. `interestAccrualNight` (`lending-night.ts:63-103`) accrues line interest at prime + rating spread + step-up + package spread, term interest, micro interest, services due term loans, settles disbursements, and sweeps negative cash into the line up to `operatingLineCents - debtCents`. `covenantsNight` then checks covenants, rolls the line and applies distress.
+### LCF-03 — Automatic term-loan servicing bypasses the approved line limit
 
-**Breached season.** At day 275 the line may freeze (`rolloverOperatingLine`, `lender.ts:1264`); at day 306 breaches are charged (`covenantRemedy`: 25,000c × count fee, 1-point step-up, cure-by 313), and an uncured breach past 313 posts a covenant default and `recordLoanDefaultConsequences` (`lender.ts:1229-1238`) which downgrades the rating and hits lender standing (`credit.ts:667-677`). The step-up is applied to Night line interest (`lending-night.ts:71-85`) and reset only when breaches clear (`lender.ts:1119-1127`). Rating and standing then feed future `creditRateBps`/`lenderStandingTermFactor` (`credit.ts:893-905`, `issueTermLoan` at `finance.ts:458-467`).
+`src/farmbench/engine/finance.ts#serviceDueTermLoans` computes:
 
-**Denied season.** `creditDecision` returns `approved:false` with a machine reason; only adverse commercial applications write `commercial_denial:<product>` (`finance-credit.ts:338-347`); no scheduled row, no loan, no cash. `creditProductAvailable` reports availability reasons consistently with the decision (`credit.ts:779-810`). `record_credit_denial` remains provenance-only and cannot unlock government credit.
+- `requiredDrawCents = max(0, loan.balanceCents - cash)`;
+- `availableCreditCents = max(0, finance.operatingLineCents - finance.debtCents)`;
 
-**NAV / ledger.** `computeNav`/`computeDetailedNav` read posted ledger balances; scoring is lien-agnostic and a pledged lot is measured once (scoring.md §NAV and outcomes; no collateral-value reference in `scoring.ts`). `assertNavBreakdownReconciles` and `assertStateInvariants` are the reconciliation guards; `terminalSettlementPosting` only posts on the forced basis (`season/attempt.ts`, scoring.md §Optional NAV buckets).
+and calls `borrowOperatingLine` for `min(requiredDrawCents, availableCreditCents)`.
 
-## What remains unverifiable
+It does **not** consult `lenderLineLimitCents`, the persisted `lenderLineLimitFundKey` ceiling, or `pledgedCollateralHeadroomCents`. By contrast, `borrow_operating_line` and the negative-cash draw in `interestAccrualNight` do check the persisted limit plus headroom. A farm with a lower approved package limit can therefore have a due term loan paid by an automatic operating-line draw above that limit. This is a **High**, source-verified limit bypass in the core credit path.
 
-- No fixed-seed 365-day dispatcher run was executed (operator forbade tests; no authorization for the optional probe). Therefore **no claim of runtime success, repeatability to terminal state, or persona profitability is made**.
-- Published artifacts are dated evidence only: `docs/reference/scripted-year-baseline.json` carries 120 lens counterfactuals on seed 3 with all three reference attempts `profitable:false` (scoring.md §NAV and counterfactual evidence) — **committed-artifact**, for other lenses, not this persona. Seed 1 profitability or generic reference profitability is explicitly not evidence of this persona (prompt §2).
-- Source-derived **impossibility checks only**: guarantee disbursement past day 365 is refused (`LEAD_TIME_EXCEEDS_HORIZON`, `finance-credit.ts:383-409`); capex marker resets on day 1; cure-by 313 lies inside the 365-day horizon. These prove certain branches are reachable/unreachable in principle, not that a dispatcher path succeeds.
+The fix is to route the servicing draw through one shared operating-line capacity helper that checks both the persisted package limit and pledged headroom, and to apply the same one-year consent/no-new-debt rule if the line is expanded. Positive regression: a due term loan with a 100,000c approved line caps the auto-draw at 100,000c and defaults the remainder. Negative regression: no due loan, no draw.
 
-**Seed / ruleset / opening / horizon disclosure:** no seed was executed. The benchmark's canonical frame used by committed artifacts is a 365-day horizon, standard ruleset and the committed opening state; reference counterfactuals fall back to seed `'3'` (`LENS_COUNTERFACTUAL_FALLBACK_SEED`, scoring.md). These are **committed-artifact** facts, not runtime evidence for this audit.
+### LCF-04 — D-rated credit access read can disagree with application
 
-Fixes & regressions: none originating in this stage; cross-stage findings apply ([LEND-01], [SCHEMA-01], [PLEDGE-01]).
+`get_credit_status` rewrites D to C (`authoritativeRating`, `rating`) before calling `creditProductAvailable` and `creditDecision`. `request_credit` checks `ratingRaw === 'D'` and refuses with `NO_NEW_CREDIT` without calling `creditDecision` (`src/farmbench/tools/registry/finance-credit.ts#request_credit`). A D-rated farmer can therefore see a status result built on a C rating while the actual application is guaranteed to fail. The `recordedRating` field reports D, but the headline `rating`, `approved`, and `rateBps` are misleading. **High**, source-verified. Fix: short-circuit the status read for D with the same `NO_NEW_CREDIT` result or compute both recorded and hypothetical decisions separately without substituting C.
+
+### LCF-07 — Pending disbursements are not enumerated
+
+`get_credit_status` computes `pendingCents` from `state.scheduled` and then uses that total as `amountCents`; it never returns the pending rows, product, due date, pledge, or scheduled id. `get_lender_status` does not list them either. `get_upcoming_obligations` excludes `credit_disbursement` because it is a receivable, not a payable.
+
+`src/farmbench/engine/credit.ts#creditPledgeView` attempts to expose pending pledges, but:
+
+- it reads `credit_<scheduledId>_pledge` from `programsState.funds`;
+- no production writer sets that key (`request_credit` uses `recordPendingPledge`, which writes `collateral_pledge_pending:<scheduledId>:<collateralId>` in applications);
+- the view is only returned from `file_tax_return` (`src/farmbench/tools/registry/finance-tax.ts`), not from a credit-status read.
+
+This is a **Medium** observability defect: the agent can apply for credit but cannot inspect the scheduled disbursement details from the lender status surface. Fix: return pending `credit_disbursement` rows from `get_credit_status`/`get_lender_status`, and derive `creditPledgeView.pledgedIds` from the pending-pledge applications (or add the missing writer if the funds-key design is retained). Regression: after an approved request, status returns the pending id/product/due/pledge; after Night settlement, the pending row is absent and the term loan is present.
+
+### LCF-08 in the access path
+
+The underwriting screen used by both `request_credit` and `get_credit_status` uses cash/operating-debt for working capital and cash/NAV for DSCR rather than a state-derived balance-sheet/income calculation. This is detailed in [06-distress-interaction.md](06-distress-interaction.md) and is **Medium**. It also means the reported commercial-denial screen can be wrong for a term-loan borrower because `finance.debtCents` excludes `termLoans`.
+
+## Cash, debt, receivables, and NAV reconciliation
+
+- `postLedgerEntry` rejects unbalanced postings; every loan, fee, interest accrual, and repayment posts balanced debits and credits.
+- `assertStateInvariants` enforces `ledger.cash === finance.cashCents`, `ledger.term_loan === sum(term loans)`, and `finance.debtCents === operating_loan + accrued_interest` once those accounts are non-zero.
+- `collectRawSums` excludes land-mortgage loans from the term-loan debt bucket because the parcel mortgage is already in obligations.
+- `reconcileNavBreakdown` and `assertNavBreakdownReconciles` assert that the reported NAV equals assets minus liabilities; the published `termLoanDebt`, `debt`, and `obligations` are included in that same identity.
+- On approval, no cash or debt is posted until disbursement; on disbursement, cash and term_loan increase; on interest, accrued_interest/capitalized balance increases; on repayment, both sides decrease. The source does not expose a second settlement writer for approved credit.
+
+No runtime probe was run, so the audit records this as **source-verified** settlement behavior rather than measured end-of-season success.
+
+## Gate assessment
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | All credit/loan tools are registered and phase-open; errors name next tools. |
+| Reachable | Pass | Most products have state-derived prerequisites; the year-zero package issue affects rollover, not issuing new credit. |
+| Executed | Pass | Handler → scheduled item → Night settlement → term loan is a real path; loan IDs and due dates are persisted. |
+| Effective | Partial | Interest, fees, principal, and rates move through ledger; D-status mismatch and servicing limit bypass weaken effective credit governance. |
+| Observable and recoverable | Partial | Term loans and defaulted ids are visible; pending disbursement details are not, and the status D rule is misleading. |
+| Settled and durable | Pass | Balanced ledger postings, term-loan/ledger invariant, one pending disbursement per product, and NAV reconciliation are present. |
+| Repeatable and economical | Partial | Repeat categories are guarded; full-season profitability cannot be established from source alone and was not runtime-probed. |
+
+## Evidence class
+
+All claims in this file are **source-verified**. No fixed-seed public-dispatcher probe was run.

@@ -1,87 +1,397 @@
-# Findings and fixes — pump (water pump infrastructure asset)
+# Findings and fixes — pump
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired positive/negative regression scenario. All findings are **source-verified**; none were runtime-probed.
+Re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/infra-07-pump.md`. Evidence classes used:
+`source-verified` (read in this pass), `committed-artifact` (existing tests or
+reports, not re-executed), and `historical` (changelog or prior-audit statement).
+No `runtime-probed` claim is made (no operator authorization).
 
-| ID | Severity | Status | Title |
+Ranking: **Critical** = core-loop blocker, state corruption, harness crash or
+money mint; **High** = advertised capability dead, materially misleading,
+economically exploitable or major compliance gap; **Medium** = partial mechanic,
+hidden state or material agent friction; **Low** = localized schema/document/
+helper drift.
+
+## Summary
+
+| ID | Severity | Summary | Evidence |
 |---|---|---|---|
-| PU-GENERAL-DERATE-DEAD | Medium | Open | Persisted `field.infrastructureServiceFactor` (which includes the pump derate) has no live consumer |
-| PU-ACTIVE-IRRIGATION-BLOCK | Medium | Open | Pump failing after dispatch yields a "blocked" Night notice but no settlement-time irrigation block |
-| PU-STATUS-FIELD-PARITY | Low | Open (carry-over from prior audit) | Observation `AssetWatchView` rows omit due day / overdue days / service detail exposed by `get_infrastructure_status` |
-
-No Critical or High findings were source-verified in this pass.
-
----
-
-## PU-GENERAL-DERATE-DEAD — persisted general field derate has no live consumer
-
-**Severity:** Medium
-**Status:** Open
-**Evidence class:** source-verified
-
-**Claim.** `applyInfrastructureServiceDerates` persists `field.infrastructureServiceFactor` from `fieldInfrastructureServiceFactor`, which multiplies `infrastructureKindFactor` over every in-scope asset kind — including `pump`. No engine system, tool, or scheduler gate reads `field.infrastructureServiceFactor`; the only references in `src/` are the field-state declaration, the writer, and its own helper. The implementation note "fieldInfrastructureServiceFactor persists a general field derate, so service no longer depends only on tile drainage" is therefore only half-realized: the *drainage* field derate (`drainage.assetServiceFactor`) is live through `effectiveDrainageCoefficientMmPerDay`, but the *general* field derate that carries the pump is dead.
-
-**Evidence.**
-- `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (lines 242–271) writes `field.infrastructureServiceFactor` and `field.drainage.assetServiceFactor`.
-- `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` (lines 210–233) folds the pump kind into the persisted value via `infrastructureKindFactor`.
-- Whole-tree search of `src/` finds `infrastructureServiceFactor` only at: the `FieldState` declaration (`infrastructure-service.ts#16`), the helper, the writer, and tool-level reads of the *function* `infrastructureServiceFactor(state, kind, fieldId)` in `src/farmbench/tools/registry/infrastructure.ts` (lines 25, 445, 1001) — none read the persisted `field.infrastructureServiceFactor`.
-- Contrast: `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (line 194) *does* read the persisted `field.drainage.assetServiceFactor`.
-
-**Impact.** Not a core-loop blocker: pump service is enforced through live hard gates (`waterSystemStatus` stock water; `failedInfrastructureKinds` irrigation order gate; `pumpDependentOrdersGate`/`applyPumpDependentOrderExposure` Night notice; `infrastructureAssetNavValueCents` NAV). It is a dead advertised derate — a persisted state field with no live caller — which the audit treats as not an implemented mechanic.
-
-**Exact fix.** Either:
-1. Add a live consumer: in `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility` / `#applyIrrigateCompletion`, scale `wellCapacityMm` (or the delivered `appliedMm`) by `field.infrastructureServiceFactor ?? 1` so the persisted pump derate changes water actually booked; **or** in `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` multiply the general factor alongside `assetServiceFactor`.
-2. If no consumer is wanted, stop persisting `field.infrastructureServiceFactor` in `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (lines 256–263) and correct the documentation claim rather than leaving a dead write.
-
-**Regression scenarios.**
-- Positive: register a pump on field F, fail it at Night, and assert a consumer (irrigation capacity) observes a derated factor < 1 from `field.infrastructureServiceFactor`; repair and assert it returns to 1.
-- Negative: a healthy pump yields factor 1 and no consumer changes; an asset-free field leaves `field.infrastructureServiceFactor` absent and all consumers bit-identical.
+| PUMP-01 | High | Annual overdue clock never resets after an on-time inspection; next year reads 365+ days overdue | source-verified |
+| PUMP-02 | High | Pump failure after dispatch does not block an active irrigation order (notice only) | source-verified |
+| PUMP-03 | High | Negative economics: absence already means full service; a pump only adds capex/failure risk | source-derived arithmetic |
+| PUMP-04 | Medium | No passive condition decay; an on-time pump at 100% never degrades | source-verified |
+| PUMP-05 | Medium | `field.infrastructureServiceFactor` is persisted but has no live reader | source-verified |
+| PUMP-06 | Medium | Construct route idle and unreachable with the opening fleet; completion needs a second call | source-verified |
+| PUMP-07 | Medium | `get_infrastructure_status.daysUntilDue` naive; observation asset rows omit overdue/repair/enabling | source-verified |
+| PUMP-08 | Medium | Flood exposure can reach 25%; storm/flood damage targets every asset farm-wide | source-verified |
+| PUMP-09 | Medium | Healthy pump asset-watch row points at `get_water_status`, which hides pump state | source-verified |
+| PUMP-10 | Low | Low-condition stock-water failure misattributed; stock-water pump scope ignores `fieldId` | source-verified |
+| PUMP-11 | Low | Inspection RNG key omits `yearIndex`; same day-of-year repeats the draw | source-verified |
+| PUMP-12 | Low | Default-id collision, dispose skips derate, two notice codes unmapped | source-verified |
 
 ---
 
-## PU-ACTIVE-IRRIGATION-BLOCK — failed pump yields a "blocked" notice but no settlement-time block
+## PUMP-01 — Annual overdue clock does not reset after an inspection (High)
 
-**Severity:** Medium
-**Status:** Open
-**Evidence class:** source-verified
+**Where:**
+`src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`
+(lines 87–99) and `#infrastructureDaysUntilDue` (lines 106–119); consumers
+`inspectInfrastructureAsset` (`infrastructure-assets.ts` 1085),
+`advanceInfrastructureNight` (3395), `get_infrastructure_status`
+(`registry/infrastructure.ts` 458) and `projectAssetWatch`
+(`observe-views.ts` 3699–3721).
 
-**Claim.** `assertIrrigationOrderGates` refuses *new* irrigation orders when a failed pump/well is in scope. But a pump that fails *after* an order is dispatched is only handled by `applyPumpDependentOrderExposure`, which emits a `PUMP_DEPENDENT_ORDER_BLOCKED` notice whose text says the order "is blocked … use repair_infrastructure_asset". No settlement-time gate consults pump state: the scheduler's work-order execution/resume gates call `infrastructureBlocksField`, which blocks only `DRAINAGE_ASSET_KINDS` (ditch/culvert/lane/field_entrance), and `applyIrrigateCompletion` re-checks only burst pipe, water right and well capacity. The order therefore still books water under a notice that claims it is blocked — a materially misleading, partial mechanic.
+**What happens:** `origin = lastInspectedYearIndex ?? registeredYearIndex` and
+`overdue = max(0, (clock.yearIndex − origin) × 365 + clock.day − dueDay)`.
+For `pump` (`dueDay = 110`): register on year 0 day 1, inspect on year 0 day
+110 (`overdue = 0`, safe). On year 0 day 111 the helper already reports
+1 day overdue. On year 1 day 110 (the next annual due day) the helper reports
+`(1 − 0) × 365 + 110 − 110 = 365` days overdue, so the Night failure roll uses
+`risk = min(0.9, 0 + 365 × 0.002) = 0.73` — a 73% chance of failure on the
+first Night of the next annual cycle even though the pump was inspected on time
+last year and is at 100% condition. `infrastructureDaysUntilDue` returns `-365`
+at the due day. A pump registered after day 110 (e.g. day 200) begins 90 days
+overdue (`risk = 0.18` on its first Night). The committed tests
+`tests/unit/r45-agent3-due-date.test.ts` and `asset-fixes-infrastructure.test.ts`
+(F-05) pin the cumulative arithmetic, not a recurring annual deadline.
 
-**Evidence.**
-- `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` (lines 40–60) — order-time block, code `IRRIGATION_ASSET_FAILED`.
-- `src/farmbench/engine/infrastructure-assets.ts#applyPumpDependentOrderExposure` (lines 2799–2837) — Night notice, message "Irrigation order … is blocked by … failed pump(s)" (lines 2828–2830), no state mutation beyond the notice.
-- `src/farmbench/engine/scheduler/index.ts#...` (lines 969–994, 1809–1820, 1887–1896) — pauses/resumes only on `infrastructureBlocksField`, which excludes pump (`src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField`, lines 1247–1257).
-- `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (lines 1726–1894) — settlement checks `applyBurstFromField`, `ensureFieldWater`, `wellCapacityMm`; no `pumpDependentOrdersGate`.
-- `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` (lines 302–327) explicitly excludes pump from field-work blocks.
+**Fix:** model `dueDay` as a recurring annual deadline in the single helper.
+Compute the deadline from the moment the annual due day was last satisfied:
+`anchorYear = lastInspectedYearIndex ?? registeredYearIndex`;
+`deadline = (lastInspectedYearIndex !== undefined && (lastInspectedDay === undefined || lastInspectedDay <= dueDay) ? anchorYear + 1 : anchorYear) * 365 + dueDay`;
+then `overdue = max(0, clockAbsoluteDay − deadline)` and
+`daysUntilDue = deadline − clockAbsoluteDay`. Use the same helper in
+`inspectInfrastructureAsset`, `advanceInfrastructureNight`,
+`get_infrastructure_status` and `projectAssetWatch`.
 
-**Impact.** Medium: new-order gating and stock water are correct, so the pump is not a notice-only failure overall; the defect is specifically that the advertised mid-order irrigation block is notice-only and the notice overstates the enforced reality.
-
-**Exact fix.** In `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, before `ensureFieldWater`, call `pumpDependentOrdersGate(state, field.id)`; when `blocked`, fail/pause the order with a specific non-destructive code (`PUMP_DEPENDENT_BLOCKED`) carrying `failedPumpAssetIds`, `failedWellAssetIds` and `enablingTool: 'repair_infrastructure_asset'`, and book no water/energy. Optionally add the same gate to `src/farmbench/engine/scheduler/index.ts` work-order pause/resume checks, and make the `applyPumpDependentOrderExposure` message state that the order will fail at completion rather than that it "is blocked".
-
-**Regression scenarios.**
-- Positive: dispatch an irrigation order, fail its pump at Night, advance to completion — the order fails/pauses with `PUMP_DEPENDENT_BLOCKED`, no water/energy is booked, and the notice names the repair tool; after `repair_infrastructure_asset` the same order completes and books water.
-- Negative: with no failed pump/well in scope, `applyIrrigateCompletion` is bit-identical to today (permit, well capacity, soil gates unchanged); a failed pump on a different field does not block this field's order.
+- **Positive regression:** register a pump on year 0 day 1, inspect on day 110,
+  advance to year 1 day 110 → `overdueDays === 0`, `daysUntilDue === 0`; on day
+  111 → `overdueDays === 1` and risk `0.002` (not 0.73).
+- **Negative regression:** a pump never inspected still accumulates overdue
+  across the year boundary (year 1 day 110 reports ≥365 and a >0 risk), so the
+  fix does not erase neglect.
 
 ---
 
-## PU-STATUS-FIELD-PARITY — observation asset rows are thinner than `get_infrastructure_status`
+## PUMP-02 — Pump failure after dispatch does not block an active irrigation order (High)
 
-**Severity:** Low
-**Status:** Open (carry-over from prior audit; finding ID preserved)
-**Evidence class:** source-verified
+**Where:** `src/farmbench/engine/infrastructure-assets.ts#pumpDependentOrdersGate`
+(2881–2912) and `#applyPumpDependentOrderExposure` (3006–3048);
+`src/farmbench/engine/scheduler/index.ts` (only `infrastructureBlocksField`,
+1835/1913/1265 — `DRAINAGE_ASSET_KINDS` only, `failedInfrastructureKinds` not
+used); `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`
+(1726–1830 — no pump/well infrastructure check).
 
-**Claim.** `get_infrastructure_status` discloses per-pump `dueDay`, `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable`, `waterServiceAvailable` and blocking detail. The observation's `assetWatch` row for the same persisted pump exposes only `assetId`, `kind`, `condition`, `serviceState`, `affects`, `enablingTool`, `pausedWorkOrderIds` — no due day, overdue days or service factor. An agent that relies on the per-turn observation cannot see the 110-day due date without an extra status call; hidden due dates are agent friction.
+**What happens:** `pumpDependentOrdersGate` is advertised as "one authority
+blocking crop irrigation and stock water", but its only caller is
+`applyPumpDependentOrderExposure`, which **only appends a notice**. New orders
+are refused by `assertIrrigationOrderGates` (`IRRIGATION_ASSET_FAILED`), but an
+`irrigate_field` order that is already `active` or `reserved` when the pump
+fails is not paused by the scheduler (`infrastructureBlocksField` excludes
+`pump`), and `applyIrrigateCompletion` never checks the pump asset. The order
+therefore completes, applies water to the field and books the electricity
+charge; the agent only sees a `PUMP_DEPENDENT_ORDER_BLOCKED` notice. No test
+references `PUMP_DEPENDENT_ORDER_BLOCKED` or `pumpDependentOrdersGate`.
 
-**Evidence.**
-- `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` / `get_infrastructure_status` (lines 418–470) — full field set.
-- `src/farmbench/engine/observe.ts#AssetWatchView` (lines 2662–2670) and `src/farmbench/engine/observe-views.ts#projectAssetWatch` (lines 2544–2614) — reduced field set.
-- `src/farmbench/engine/observe.ts#buildObservation` (line 4013) assembles the observation containing `assetWatch`.
+**Fix:** call `pumpDependentOrdersGate` in the scheduler dispatch/resume path
+for `order.effectData?.kind === 'irrigate_field'` (pause with
+`WORK_ORDER_PAUSED` / a pump-specific pause reason naming
+`repair_infrastructure_asset`), and re-check it inside
+`applyIrrigateCompletion`, failing the order without booking water or energy
+when either the well or the pump is failed. Keep the Night notice as the
+exposure log, not the only consequence.
 
-**Impact.** Low: the information is reachable through `get_infrastructure_status`, so this is localized projection drift, not a lost capability.
+- **Positive regression:** start an `irrigate_field` order, fail the field's
+  pump before completion → the order pauses (or fails at settlement) and the
+  field's `soil.waterMm` and the energy ledger are unchanged.
+- **Negative regression:** a failed pump scoped to another field does not block
+  this field's order; a healthy pump lets the order complete and apply water.
 
-**Exact fix.** Extend `src/farmbench/engine/observe.ts#AssetWatchView` with optional `dueDay`, `overdueDays`, `daysUntilDue`, `serviceFactor` and `serviceAvailable` for infrastructure rows, and populate them in `src/farmbench/engine/observe-views.ts#projectAssetWatch` (lines 2588–2613) using `infrastructureOverdueDays` and `infrastructureKindFactor`, respecting `MAX_ASSET_WATCH_ROWS`.
+---
 
-**Regression scenarios.**
-- Positive: for one pump, the observation row and `get_infrastructure_status` agree field-by-field on condition, due day, overdue days and service factor.
-- Negative: a healthy pump with no paused orders shows `serviceState: 'ok'` and an empty `pausedWorkOrderIds` in both readouts, and no due-day field on a field-free legacy farm.
+## PUMP-03 — Negative economics: absent pump already yields full service (High)
 
-Back to the [pack index](README.md).
+**Where:** `src/farmbench/engine/infrastructure-service.ts#infrastructureKindFactor`
+(197–206) returns `1` when no matching asset exists;
+`src/farmbench/engine/water-operations.ts#waterSystemStatus` (274–329) builds
+`pumpServiceFactor` from that helper; `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents`
+(69–78) prices `pump` at 100,000c; the register handler sets
+`repairCostCents = round(cost × 0.15) = 15,000c`
+(`registry/infrastructure.ts` 236); the standard opening
+(`src/farmbench/engine/scenario.ts#OPENING_INFRASTRUCTURE`, 803–811) has no
+`pump` asset.
+
+**What happens:** with **no** pump asset, `infrastructureKindFactor('pump')`
+returns 1, `waterSystemStatus.pumpServiceFactor = 1`, and
+`failedInfrastructureKinds` returns `[]`, so irrigation orders and stock water
+behave exactly as if a healthy pump existed. Registering a pump costs 100,000c
+and creates state that can fail (inspection/Night/storm) and then block
+irrigation and stock water. There is no irrigation or stock-water uplift for
+owning one. A storm on any of the 5 structure-damage events can also write down
+its NAV (up to 40%). `dispose_infrastructure_asset` is therefore always weakly
+dominant to keeping it.
+
+**Fix (design-level):** either make the pump the single required supply
+authority (absent/`condition <= 20` pump ⇒ no irrigation and no stock water, so
+a healthy pump is a real precondition rather than an optional extra), or return
+the registration fee / remove the paid pump as a separate purchase. Do not
+leave a paid asset whose only effect is added failure risk.
+
+- **Positive regression (if absence is made consequential):** a farm with no
+  pump cannot `irrigate_field` until one is registered, and registration unlocks
+  service (positive NPV).
+- **Negative regression:** a farm with a healthy pump still has service factor
+  1 with no double counting; `dispose` on a non-linked pump leaves the
+  surgical states consistent.
+
+---
+
+## PUMP-04 — No passive condition decay (Medium)
+
+**Where:** `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+(14–49) loops `state.structures` and `manureStorage.facilities` only;
+`extendedSystems.infrastructure.assets` has no older-wear writer (only
+inspection, Night failure, storm/flood damage and repair write `conditionPct`).
+
+**What happens:** a pump at `conditionPct 100` that the agent inspects on time
+each year computes `risk = ((100−100)/100)×0.3 + 0×0.002 = 0` every year, so it
+never degrades and never fails. Condition only changes when a failure roll has
+already happened or a storm hits. The prompt asks for condition decay; there is
+no passive wear channel for infrastructure.
+
+**Fix:** add a monthly (or per-30-day) decrement for infrastructure assets in
+`structuresWearNight` (e.g. mirror the 0.5-point structure wear) so condition
+drifts and inspection risk becomes non-zero with age.
+
+- **Positive regression:** advance 30 day-ticks → a registered pump's condition
+  drops by the published step and its inspection risk rises above 0; a repair
+  or construct restores it.
+- **Negative regression:** the decrement does not run twice in one day and does
+  not push condition below 0; assets with no seam stay byte-identical.
+
+---
+
+## PUMP-05 — `field.infrastructureServiceFactor` has no live reader (Medium)
+
+**Where:** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates`
+(262–291) writes `field.infrastructureServiceFactor` from
+`#fieldInfrastructureServiceFactor` (230–253); repository-wide search finds no
+consumer of `field.infrastructureServiceFactor` (only the writer's own equality
+check).
+
+**What happens:** a failed pump (or any failed asset) writes
+`field.infrastructureServiceFactor = 0` on its field, but no field settlement,
+trafficability check, work-window gate or yield read consumes it. The service
+derate therefore has no effect beyond the stock-water read
+(`waterSystemStatus` calls `infrastructureKindFactor` directly, not the field
+value).
+
+**Fix:** read `field.infrastructureServiceFactor` in a live field settlement
+(e.g. work-window/trafficability coefficient or an irrigation/agronomy derate),
+or remove the persisted field so the read model does not promise a mechanic
+that does not exist.
+
+- **Positive regression:** fail a field-scoped pump → `field.infrastructureServiceFactor < 1`
+  and a live field read (work window, irrigation capacity, or yield) reflects
+  the derate; repair restores it to 1.
+- **Negative regression:** a pump with no field scope affects every field's
+  derate; an absent pump leaves the factor at 1.
+
+---
+
+## PUMP-06 — Construct route idle and unreachable with the opening fleet (Medium)
+
+**Where:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+(851–920) creates `construct_infrastructure`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+(1649–1663) applies `construct_structure` at completion but returns `state`
+unchanged for `construct_infrastructure`; the gain is applied only by a second
+`repair_infrastructure_asset` call with the completed order id
+(`registry/infrastructure.ts` 339–390 → `applyInfrastructureConstruction`,
+`infrastructure-assets.ts` 1241–1326). `machineCapabilityVerdict`
+(`scheduler/machine-capability.ts` 425–500) requires a `construct`-capable
+machine/attachment; the opening fleet has none (only `skid_loader`
+3,000,000c and `skid_loader_bucket` 150,000c carry `construct`).
+
+**What happens:** with the starting fleet, the construct repair path cannot be
+started at all. If the agent buys a loader, it still must make the work order
+complete and then separately call `repair_infrastructure_asset` with
+`work_order_id` to obtain the 10-point gain (one gain per crop year). The
+parallel `construct_structure` path applies its gain automatically, so the two
+construct paths behave differently.
+
+**Fix:** apply `construct_infrastructure` in
+`applyFieldOperationCompletion` (mirroring `construct_structure`), and either
+allow a cheaper construct-capable path (e.g. the existing tractor + a priced
+attachment) or document the 3,000,000c machine requirement in the status tool's
+`enablingTool`.
+
+- **Positive regression:** complete a bound `construct_infrastructure` order on
+  a pump → condition rises by exactly `CONSTRUCT_CONDITION_GAIN_PCT` (10) in
+  that completion, with no cash posting and no double gain on replay.
+- **Negative regression:** a second construct in the same crop year is a no-op;
+  a work order bound to a different asset cannot restore this one
+  (`PRECONDITION_FAILED`).
+
+---
+
+## PUMP-07 — Status countdown is naive and observation asset rows are sparse (Medium)
+
+**Where:** `src/farmbench/tools/registry/infrastructure.ts` line 459:
+`daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)` — day-of-year
+subtraction, clamped to 0; `src/farmbench/engine/observe-views.ts` 4099–4110
+(`observation.infrastructure.assets` rows carry only
+`id, kind, conditionPct, dueDay, daysUntilDue, failed, floodProtected`).
+
+**What happens:** on year 1 day 5 with `dueDay = 300`,
+`get_infrastructure_status` reports `daysUntilDue = 295` while the asset watch
+(`infrastructureDaysUntilDue`) reports `-70` (and the existing test
+`r45-agent3-due-date.test.ts` pins the watch value). `overdueDays` in the
+status row is year-aware, so the same row is internally inconsistent. The
+`observation.infrastructure.assets` row omits `overdueDays`, `repairCostCents`
+and `enablingTool`; the `assetWatch` rows carry them, so the data is reachable
+only through the other sub-view.
+
+**Fix:** use `infrastructureDaysUntilDue(state, asset)` in
+`get_infrastructure_status` (do not clamp to 0; a negative value means
+overdue), and add `overdueDays`, `repairCostCents` and `enablingTool` to the
+`assets` rows.
+
+- **Positive regression:** after the New Year boundary, status
+  `daysUntilDue` equals the watch value and keeps the sign.
+- **Negative regression:** an inspected-on-time pump shows a positive countdown
+  and `overdueDays === 0`.
+
+---
+
+## PUMP-08 — Flood cap can be exceeded and storm damage is farm-wide (Medium)
+
+**Where:** `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`
+(1946–2088) builds `exposurePctFor` as
+`min(MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT, damagePct + floodRunoffExposureBonusPct(state, fieldId))`
+(15 + 10 = 25); `src/farmbench/engine/events.ts` (1174–1200) passes
+`assetIds = all infrastructure asset ids` to `applyStructureWeatherDamage` for
+every `STORM_DAMAGE_EVENT_IDS`/`STRUCTURE_DAMAGE_EVENT_IDS`.
+
+**What happens:** the published `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` is
+described as "maximum condition lost on an overdue flood night", but a pump on
+a field with persisted drainage runoff can lose up to 25%. Separately, storm
+damage applies to every infrastructure asset on the farm regardless of which
+field the storm belongs to (the field filter in `applyStructureWeatherDamage`
+is bypassed whenever `assetIds` is supplied, which `events.ts` always does).
+
+**Fix:** cap the applied `localDamagePct` at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`
+(the runoff bonus should not exceed the published maximum), and filter
+`exposedInfrastructureAssetIds` to assets whose `fieldId` matches the event's
+field (or leave `assetIds` undefined so `applyStructureWeatherDamage`'s
+`fieldId` branch applies).
+
+- **Positive regression:** a knee-deep flood on a runoff field never reduces a
+  pump below `100 − MAX_FLOOD_EXPOSURE_DAMAGE_PCT`; a storm scoped to another
+  field leaves this pump's condition unchanged.
+- **Negative regression:** an unprotected pump on a flooded field still loses
+  its full 15% once per `eventId`.
+
+---
+
+## PUMP-09 — Healthy pump watch row points at a status tool that hides pump state (Medium)
+
+**Where:** `src/farmbench/engine/observe-views.ts` `STATUS_TOOL_BY_WATCH_KIND.pump`
+(3610–3619) = `'get_water_status'`; `get_water_status`
+(`src/farmbench/tools/registry/water.ts` 118–305) returns water rights,
+`state.water.wells`, catalog sources and per-field water budgets, but no
+`extendedSystems.infrastructure` pump row, condition, service factor or
+`failed` flag.
+
+**What happens:** the asset-watch row for a healthy pump tells the agent its
+next status tool is `get_water_status`; calling it reveals nothing about the
+pump asset. The pump's condition/due day is only in `get_infrastructure_status`
+or the observation sub-views. This is the "enabling tool does not reach the
+state" friction the audit is looking for.
+
+**Fix:** add the pump/well infrastructure rows (or at least condition, due day,
+serviceFactor, `failed`, `enablingTool`) to `get_water_status`, or map the
+pump watch row to `get_infrastructure_status`.
+
+- **Positive regression:** a healthy pump watch row's `enablingTool` resolves to
+  a tool whose output contains that pump's `conditionPct` and `dueDay`.
+- **Negative regression:** a failed pump row continues to point at
+  `repair_infrastructure_asset`.
+
+---
+
+## PUMP-10 — Low-condition stock-water failure is misattributed; pump scope ignores field (Low)
+
+**Where:** `src/farmbench/engine/water-operations.ts#waterSystemStatus`
+(274–329): `failed = (structure !== undefined && condition <= 0) || serviceFactor <= 0`,
+while `failedPumpAssetIds` lists only `asset.failed === true`; `pumpServiceFactor` uses
+`infrastructureKindFactor(state, 'pump')` with no `fieldId`.
+
+**What happens:** a pump whose condition is ≤ 20 (`infrastructureServiceFactor`
+returns 0 at the threshold) makes `water.failed` true, but `failedPumpAssetIds`
+is empty, so the herd-tick notice takes the `WATER_SYSTEM_FAILED` branch and
+tells the agent to `repair_structure` instead of naming the pump. Also, a pump
+scoped to a single field still cuts the farm's stock-water supply (the helper
+is field-agnostic), even though other pump consumers are field-scoped.
+
+**Fix:** derive `failedPumpAssetIds` from `infrastructureKindFactor`/condition
+(not only the `failed` stamp) so the message and `enablingTool` name the pump;
+pass the yard/farm scope explicitly if that is intended, or only count
+farm-unscoped pumps for the yard supply.
+
+- **Positive regression:** pump at condition 15 (not stamped failed) → stock
+  water reports `failed`, `failedPumpAssetIds` includes the pump, and the notice
+  names `repair_infrastructure_asset`.
+- **Negative regression:** a field-scoped pump failure does not zero stock water
+  for an unrelated yard unless the design declares farm-wide supply.
+
+---
+
+## PUMP-11 — Inspection RNG key omits the crop year (Low)
+
+**Where:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`
+line 1092: `uniform(seed, 'machinery', state.clock.day, 'infrastructure:' + assetId, 0)`.
+The Night roll (`advanceInfrastructureNight` line 3405) uses
+`'infrastructure-night:${clock.yearIndex}:${asset.id}'`.
+
+**What happens:** the inspection outcome draw is keyed only by `clock.day`, so
+year 1 day 110 draws the same value as year 0 day 110. For a pump inspected on
+the same day each year, the outcome repeats deterministically (mitigated
+somewhat because the risk changes with condition and overdue).
+
+**Fix:** include `state.clock.yearIndex` in the inspection key, mirroring the
+Night stream.
+
+- **Positive regression:** two identical inspections at the same day in
+  consecutive years draw independently and records differ.
+- **Negative regression:** same-seed replays of the same year/day remain
+  byte-identical.
+
+---
+
+## PUMP-12 — Local drift (Low)
+
+**Where/summary:**
+
+- Default registration id `stringArg(input,'assetId') || `${kind}-${state.clock.day}``
+  (`registry/infrastructure.ts` 165) collides for a second `pump` registered on
+  the same day → `addInfrastructureAsset` throws, the `try` returns
+  `VALIDATION_ERROR` with cash rolled back (no money loss, just friction).
+- `dispose_infrastructure_asset` (`registry/infrastructure.ts` 1249–1305)
+  removes the asset without calling `applyInfrastructureServiceDerates`, leaving
+  stale `field.infrastructureServiceFactor` and `field.drainage.assetServiceFactor`.
+- `INFRASTRUCTURE_FAILED_PUMP` (from `infrastructureFailureCode`) and
+  `INFRASTRUCTURE_INSPECTION_DUE` have no `NOTICE_TOOL_BY_CODE` entry; the
+  emitted notices carry `enablingTool`, so the notice flow still works, but a
+  notice reconstructed from code alone would lose the tool.
+- `applyInfrastructureServiceDerates` is not called by every inventory mutation
+  (disposal), only on add/repair/damage paths.
+
+**Fix:** suffix/fail clearly on id collision, call
+`applyInfrastructureServiceDerates` at the end of `dispose_infrastructure_asset`,
+and register the two notice codes in the tools map.
+
+- **Positive regression:** dispose a failed pump → derived field factors return
+  to 1 in the same call and the nav sub-bucket drops.
+- **Negative regression:** registering two pumps in one day fails with a clear
+  duplicate-id code, not a silent overwrite.
+

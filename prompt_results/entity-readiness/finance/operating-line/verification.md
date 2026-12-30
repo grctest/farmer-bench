@@ -1,47 +1,114 @@
-# Verification and limits
+# Verification
 
-Prompt: `prompts/plan-prompt/finance-01-operating-line.md`.
-Audit date: 2026-12-17. Repo: working tree of `/workspace/farmer-bench` at `4c62961e3` plus uncommitted post-remediation edits.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days. **No runtime
+dispatcher probe was executed**; the evidence class for every claim is
+`source-verified` unless labelled otherwise. Read-only helper introspection was used
+only to enumerate registered tool definitions and confirm pure-function outputs; it is
+not a dispatcher probe.
 
-## What was done
+## Source symbol anchors
 
-- Read the assigned prompt end to end, then the entity-relevant design docs: `lat.md/finance.md` and `lat.md/finance-night.md` in full, plus the finance-relevant passages of `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/enterprise-economics.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/architecture.md`, `lat.md/catalog.md`, `lat.md/marketing-channels.md`, `lat.md/land-water.md`, `lat.md/runner-internals.md` located by grep/`lat` search across every non-test Markdown file directly under `lat.md/`; read root `README.md` and searched `CHANGELOG.md`.
-- Traced the operating line end to end in current source: `credit.ts`, `finance.ts`, `finance/lending-night.ts`, `finance/obligations-night.ts`, `finance-system.ts`, `lender.ts`, `covenant-markers.ts`, `reputation.ts`, `property-tax.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `tick.ts`, `clock.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `runner/invoke-guards.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, and the sale outlets calling the lien guard.
-- Cross-checked committed artifacts only as dated context: `docs/reference/scripted-year-baseline.json`, and current unit tests that pin behavior (`covenant-marker-cure.test.ts`, `enh-slice-03.test.ts`, `enh-slice-03b.test.ts`, `final-finance-schema-deadlines.test.ts`, `standing-pricing.test.ts`). Tests were **read, never run**.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/farmbench/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/finance.ts#borrowOperatingLine` | yes | yes | yes | 9 |
+| `src/farmbench/engine/finance.ts#repayOperatingLine` | yes | yes | yes | 6 |
+| `src/farmbench/engine/finance.ts#accrueInterest` | yes | yes | yes | 6 |
+| `src/farmbench/engine/finance.ts#requestEmergencyMicro` | yes | yes | yes | 3 |
+| `src/farmbench/engine/credit.ts#creditDecision` | yes | yes | yes | 13 |
+| `src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT` | yes | yes | yes | 18 |
+| `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_CAP_CENTS` | yes | yes | yes | 9 |
+| `src/farmbench/engine/credit.ts#creditProductAvailable` | yes | yes | yes | 11 |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/credit.ts#applyOverdraftDistress` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance/lending-night.ts#operatingLineRateBps` | yes | yes | yes | 6 |
+| `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance/lending-night.ts#covenantsNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#OPERATING_LINE_DUE_DAY` | yes | yes | yes | 20 |
+| `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY` | yes | yes | yes | 17 |
+| `src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS` | yes | yes | yes | 12 |
+| `src/farmbench/engine/lender.ts#CURE_WINDOW_DAYS` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#checkLenderCovenants` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#rolloverOperatingLine` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | 41 |
+| `src/farmbench/engine/lender.ts#lienSaleStatusForLot` | yes | yes | yes | 17 |
+| `src/farmbench/engine/lender.ts#recordCollateralPledge` | yes | yes | yes | 5 |
+| `src/farmbench/engine/lender.ts#recordLienRelease` | yes | yes | yes | 3 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | 149 |
+| `src/farmbench/engine/reputation.ts#LENDER_REPUTATION_KEY` | yes | yes | yes | 9 |
+| `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` | yes | yes | yes | 12 |
+| `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` | yes | yes | yes | 16 |
+| `src/farmbench/engine/reputation.ts#reputationServiceFeeMultiplier` | yes | yes | yes | 12 |
+| `src/farmbench/engine/reputation.ts#recordDefaultReputation` | yes | yes | yes | 5 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 45 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 9 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 29 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 24 |
+| `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | yes | yes | yes | 4 |
+| `src/farmbench/engine/finance-system.ts#createFinanceSystem` | yes | yes | yes | — |
 
-## What was not done (constraints honored)
+## Source files cited
 
-- **No tests or check chain were run** (no `bun test`, no golden tests, no `bun run check`), per the operator's explicit prohibition.
-- **No live model provider** was started or called.
-- **No dispatcher probe** was run; there was no operator authorization. The optional minimal fixed-seed probe in the prompt was therefore skipped.
-- **No file outside this output directory was modified.** The audit is read-only against `src/`, `tests/`, catalogs, configuration and `lat.md/`.
+- `src/farmbench/engine/finance.ts`
+- `src/farmbench/engine/credit.ts`
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/lender.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/finance/obligations-night.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/calibrated-finance.ts`
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/tools/registry/finance-credit.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/settlement-guard.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/runner/dispatcher.ts`
 
-## Evidence classification
+## lat.md references
 
-| Class | Used | Notes |
-|---|---|---|
-| source-verified | Yes, primary | Every finding is based on current `src/` symbols read in this snapshot. |
-| committed-artifact | Yes, context only | `scripted-year-baseline.json` (declares `ruleset: "standard"`, dated), and committed tests pinning behavior. Never used to establish current status. |
-| runtime-probed | No | No runtime probe authorized. No claim of runtime success is made. |
-| historical | Yes, context only | CHANGELOG statements and prior audit IDs cited by the prompt; not used to establish status. |
+`lat.md/tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`,
+`finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`,
+`enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`,
+`simulation.md`, `state-model.md`, `persistence.md`, `error-model.md`,
+`architecture.md`, `compliance-trade.md`, `community-welfare.md`, `catalog-domains.md`,
+`runner-internals.md`, `runner-scripts.md`, `scripts-and-tooling.md`, `validity-evidence.md`
+all exist and were read for this audit; no unresolved path was found.
 
-## Fixed persona record
+## Registration / exposure checks (pure introspection)
 
-Seed `1`; ruleset `realism_v1`; standard difficulty and standard opening scenario (40 leased acres, 10,000,000¢ cash, 5,000,000¢ operating line, zero debt); horizon 365 days / 1,460 ticks. Any arithmetic in the stage documents is source-derived from published constants, not a measured run.
+- `TOOL_REGISTRY` contains exactly one entry each for `borrow_operating_line`,
+  `repay_operating_line`, `get_credit_status`, `get_lender_status`, `pledge_collateral`,
+  `release_lien`, `pay_off_lien`, `file_lender_package`, `request_emergency_micro`.
+- None is marked `placeholder`; none carries an `available` state predicate.
+- `availableToolsForState(standardOpening, 'morning')` includes all of the above;
+  `availableToolsForState(standardOpening, 'night')` exposes only the read tools from this
+  set (`get_credit_status`, `get_lender_status`), matching the declared `M/A/E` phases.
+- `providerVisibleTools()` includes the three principal line tools.
 
-## Limits of the conclusions
+## Pure-arithmetic proofs (source-verified)
 
-- A source-only audit can establish that a defect or impossibility exists, but cannot establish that a dispatcher path succeeds at runtime.
-- Economic viability is **not verifiable** here: no run was executed, and the line is a cost-bearing liquidity source with no revenue of its own. The committed scripted baseline is not entity-specific and predates the current ruleset label.
-- Severity is an audit judgment against the prompt's rubric (Critical/High/Medium/Low), not a runtime measurement.
+- `operatingLineRateBps` for every rating `A|B|C|D` and lender score `0|50|100` on the
+  standard opening returned `875` bps (pure helper evaluated; no dispatcher run). The
+  source algebra is conclusive: the smallest possible pre-clamp value is
+  `8.0 + 2.5 × 0.9 = 10.25%`, above `CALIBRATED_LENDERS.commercialOperating.maxRatePct`
+  `8.75`, so `[min 7.75, max 8.75]` always returns the ceiling.
+- `accrueInterest` integer-cent arithmetic: `1,000,000¢` at `875 bps` posts
+  `round(1,000,000 × 875 / (10,000 × 365)) = 240¢` per Night; 365 Nights = `87,600¢`.
 
-## Deliverable check
+## What was NOT verified
 
-| Required | File |
-|---|---|
-| README index | [README.md](README.md) |
-| One document per stage (1-9) | `stage-1-…` through `stage-9-…` |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification | this file |
-
-Output directory: `prompt_results/entity-readiness/finance/operating-line/` (the prompt's own target; no earlier audit folder was written).
+- No `bun test`, no full check chain, no live model provider.
+- No fixed-seed public-dispatcher probe (not authorized); therefore no claim that a
+  dispatcher call succeeds, that a 365-day run reaches a terminal state, or that the
+  opening-to-year-end hash is stable.
+- No committed artifact was used to establish today's status.

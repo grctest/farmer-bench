@@ -1,30 +1,50 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-**Question:** does `buildObservation` surface saleable young-stock animals and their catalog product ids?
+## Scope
+
+Does `buildObservation` surface saleable young-stock animals and their catalog product ids?
 
 ## What the docs say
 
-- [[livestock#Herds]]: `get_herd_status` publishes ledger-derived care ages, and herd detail carries health, feed, products, withdrawal, capacity and poultry batches.
-- [[tools#Observations]]: `buildObservation` projects fields, herds, alerts, deadlines, notices and postings into one `Observation`; advisory slices are labelled with an `ObservationBasis`.
-- [[agent-memory#Agent memory]]: the observation is the agent's only per-round truth, so anything not surfaced there must be discovered by a tool call.
+- `lat.md/livestock.md#Detail levels` and `lat.md/livestock-systems.md#Weaning and young-stock sale` describe the wean → process → sale chain.
+- `lat.md/tool-plumbing.md#Tool plumbing` says `speciesForLivestockProduct` picks the herd species whose welfare prices a product and that the mapping is engine-authoritative.
+- `lat.md/tool-catalog.md` frames `get_observation` as the agent's orientation surface.
 
-## What the code does
+## Source trace
 
-- `HerdObservation` is a narrow pick of `HerdState`: `id`, `speciesId`, `head`, health, feed, water, `avgWeightKg`, lactation, tank temperature, `shelterKind` and `daysSinceBirth` (`src/farmbench/engine/observe.ts:1402-1418`). It has no `weanedHead`, `sowHead`, `weanedCalfProductId` or wean-readiness field.
-- `HerdDetailView` is a further pick from `HerdObservation` (`src/farmbench/engine/observe.ts:1631-1663`), so it cannot add a field the herd record does not carry.
-- The only young-stock number in observation is a farm-wide total: `weanedHeadPremiumCents` from `totalWeanedHeadPremiumCents(state.livestock, state.inventory)` (`src/farmbench/engine/observe.ts:657`, returned at `:716`).
-- `get_herd_status` publishes `daysSinceBirth` under its `newborn` block (`src/farmbench/tools/registry/foundation.ts:641`) but not the weaned count or product id.
-- The profit-opportunity catalog surfaces the herd-product lever as `manage_livestock` and the processing lever as `send_to_processing` (`src/farmbench/engine/profit-opportunities.ts:143-146`, `:167-170`); there is no wean -> process -> `sell_product` young-stock lever.
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5509) assembles the observation payload from the sales slices built by `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1574).
+- `buildSalesObservationSlices` builds `saleableLots` from `state.inventory` sorted by id and **sliced to `SALES_SLICE_LIMIT = 4`** (`src/farmbench/engine/observe-views-slices.ts:109`), then `boundSalesSlices` prunes it again under a **900-character budget** (`SALES_SLICE_CHAR_BUDGET`, `observe-views-slices.ts:114`). Because each lot row is large, the floor slice is trimmed down to a single row.
+- The saleable-lot quote is derived from `finishedGoodPriceCentsPerKg(lot.productId) ?? market?.pricesCents[lot.productId] ?? 0` (`observe-views.ts:1632-1652`). Livestock products have no `market.pricesCents` entry, so `basePriceCentsPerUnit` is `0` and `netQuoteCentsPerUnit` clamps to `1`.
+- The observation's `herds` slice comes from `HerdObservation`; neither `weanedHead` nor a `saleProductId` is published by `observe.ts`, and `get_herd_status` does not return `weanedHead` either.
+- The only young-stock readout is a farm-level `weanedHeadPremiumCents` in the observation extras (`observe.ts:899-958`).
 
-## Assessment
+## Runtime evidence (`runtime-probed`, seed 1)
 
-**Works:** herds, head, weight, health and days-since-birth are readable; the farm-wide weaned premium is visible in the observation tail; saleable inventory lots are listed (stage 6 of `buildSalesObservationSlices`, see 08).
+`probes/probe-observation.ts`:
 
-**Broken or missing for an AI agent:**
-- No per-herd `weanedHead`, no `weanedCalfProductId`, no wean-ready flag and no "calves at weaning weight" alert. The agent sees a lump premium but cannot tell which herd or head earned it, or which catalog product a species would produce.
-- The catalog product id appears only inside a *refusal* payload (`weanedCalfProductId` on the sale gate, `src/farmbench/engine/livestock-sale-gate.ts:488-492`), i.e. after the agent already attempted something.
-- The one processing opportunity points at `send_to_processing`, not at the wean/`process_livestock`/`sell_product` chain.
+- With two inventory lots `beef-calf` (grade A) and `piglet` (grade A, ids `L-000A`/`L-000P`) at the front of the sort, `get_observation` returns `sales.saleableLots` of length **1**, containing only `beef-calf` — the piglet lot is trimmed by the 900-character `boundSalesSlices` budget; without the id prefix the starter inventory (`L-001..L-004`) occupies the slice and the young-stock lots are dropped entirely.
+- When a `beef-calf` lot is forced to the front of the slice, it is reported as `{basePriceCentsPerUnit: 0, netQuoteCentsPerUnit: 1, spotQuoteCentsPerUnit: 0, sellable: true}` — a thousandth of the 150,000¢/head it actually settles at.
+- After injecting a weaned herd, `get_observation` contains only the scalar `weanedHeadPremiumCents: 30000` inside an extras block; there is no per-herd weaned count and no product id. `get_herd_status` for the same herd omits `weanedHead` entirely.
+- The bounded `opportunities` list contains no young-stock sale lever; `livestock_processing` points at `send_to_processing`, which is the carcass/cull outlet, not `process_livestock`.
 
-**Fix:** add `weanedHead`, `weanedCalfProductId`, `sowHead` and a wean-gate readiness object (eligible/reason/minAge/minWeight) to `HerdObservation` and `HerdDetailView`, raise a `WEAN_READY` alert naming `manage_livestock action:wean`, and split the herd-product profit lever into feed/care, wean, process and sell. All values already exist in state or are computed by `weanEligibility`.
+## What works
 
-**Evidence:** source-verified.
+- Herd records, head counts, average weight and species are visible in `get_observation.herds`.
+- After a `wean` call the farm-level `weanedHeadPremiumCents` moves, so a careful agent can detect that weaning happened.
+
+## What is broken or missing for an AI agent
+
+- **F-01 (High): young-stock lots are dropped from `sales.saleableLots` by the 4-lot cap and, when shown, are misquoted at 1¢.** The observation cannot be used to plan the sale price, which is the core of this lens.
+- **F-03 (Medium): per-herd weaned state and the mapped sale product id are not published.** The agent must remember the `wean` response and know which of `beef-calf` / `piglet` to call `process_livestock` with.
+- **F-04 (Medium): no young-stock opportunity or enabling-tool hint is surfaced.** The only related lever points at a different outlet.
+
+## Fix
+
+- In `buildSalesObservationSlices`, route livestock-product lots through `livestockProductBaseQuoteCents`/`settledLotPriceCents` instead of the crop market register, and prioritise livestock product lots in the bounded slice.
+- Add `weanedHead` and `weanedSaleProductId` to `HerdObservation` and mirror them in `get_herd_status` (`src/farmbench/tools/livestock/registry-livestock.ts`).
+- Add a `young_stock_sale` `ProfitOpportunity` in `src/farmbench/engine/profit-opportunities.ts` naming `manage_livestock`, `process_livestock` and `sell_product`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **partial** — herds are observable; saleable young-stock product value is not.

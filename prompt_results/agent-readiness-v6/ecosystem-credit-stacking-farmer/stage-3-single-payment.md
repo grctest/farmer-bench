@@ -1,47 +1,84 @@
 # Stage 3 — Single payment
 
-**Verdict: Partially functional.** Verification is capped at one year per record, and every payment path writes one typed settlement marker plus one ledger once-key `ecosystem:<fieldId>:<year>`. The remaining gap is that two Night authorities decide independently which record settles and at what price (EC-05, Medium).
+## Scope
 
-## Intent from the design docs (source-verified)
+`verifyEcosystemCreditsForYear` and `ecosystemCreditPaymentCents` pay once per
+verified program-year with no caller price and no cross-program duplicate.
 
-`lat.md/marketing-channels.md#Ecosystem markets` says settlement "stamps typed year/day fields alongside the note once-guard", that `ecosystemCreditPaymentCents` settles cash with no caller price, and that `ecosystemStackingConflict`/`ecosystemEnrollmentDuplicate` "guard one claim per field-year and one enrollment per program-field-year". `lat.md/enterprise-economics.md#Chains and sale paths` establishes the general rule that the engine quote, not a caller price, is authoritative.
+## Verdict
+
+**Fully functional at source level for one season.** Payment pricing is engine-
+derived, verification is once-per-crop-year per record, cross-program stacking
+is blocked by the shared enrollment guard, and settlement is once-only through
+a ledger once-key. One cross-year stacking weakness remains (F5, Medium).
 
 ## Evidence matrix
 
-| Item | Public tool / action + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state + invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Per-year verify | `verify_ecosystem_credits` | order 124, phase `*` | `verifyEcosystemCreditsForYear` | writes `lastVerificationYearIndex/Day`, one year of credits, quote | — | record + invariant | result reasons | no cash | `ecosystem-markets.ts#verifyEcosystemCreditsForYear` (L535-626) | source-verified |
-| Price | none (engine helper) | engine | `ecosystemCreditPaymentCents(program,credits)` | none | — | `credit_price_cents` from catalog; caller cannot pass a price | — | `round(credits × credit_price_cents)` | `ecosystem-markets.ts#ecosystemCreditPaymentCents` (L931-939) | source-verified |
-| Explicit settle | `settle_ecosystem_credits` — `recordId` (schema key present) | order 125, phase `*` | `settleEcosystemTool` | marker `settledYearIndex/Day` + note | none | `ecosystemCreditsSettled`, once-key | `NOTICE-ECOSYSTEM-SETTLED-<id>` only on auto paths | debit `cash`, credit `other_income`, once key | `advanced-systems.ts#settleEcosystemTool` (L2294-2396) | source-verified |
-| Night settle A | engine-side | `expireEcosystemRecordsForState` via `sweepComplianceFilings` (`compliance.ts:321`) | auto-settle at term end | same ledger post + notice | **yes (compliance Night)** | marker + once-key | `ECOSYSTEM_CREDITS_SETTLED` | same | `ecosystem-markets.ts#expireEcosystemRecordsForState` (L834-928) | source-verified |
-| Night settle B | engine-side | `advanceFinancialLifecycles` (`financial-lifecycle.ts:246-315`) | auto-settle at term end | same ledger post + notice | **yes (finance Night)** | marker + once-key | `ECOSYSTEM_CREDITS_SETTLED` | same, but price from `program` and **no CRP check** | `financial-lifecycle.ts:246-315` | source-verified |
-| Once-key | none (engine helper) | engine | `ecosystemSettlementOnceKey(record,year)` | none | — | `ecosystem:<fieldId>:<year>` (falls back to `record.id` when no field/year) | — | `postLedgerEntry` refuses a repeated key | `ecosystem-markets.ts#ecosystemSettlementOnceKey` (L457-472), `ledger.ts:169-174` | source-verified |
-| NAV carry | scoring | `ecosystemCreditsNavCents` (read) | `defaultEcosystemCreditsCents` / pricers | read only | — | verified, unsettled, not ledger-settled | `get_nav_breakdown` | holding at par, forced-liquidation haircut 0.5 | `ecosystem-markets.ts#ecosystemCreditsNavCents` (L747-766), `scoring.ts:279-310,820-822` | source-verified |
+| Gate | Public tool / action | Exact schema keys | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Source | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Verify once/year | `verify_ecosystem_credits` (`verify`) | `recordId` (required), `field_id`, `loggedActions`, `practice` | registry 1; phase `*`; no predicate | `verifyEcosystemTool` (`advanced-systems.ts:2299`) | `verifyEcosystemCreditsForYear` (`ecosystem-markets.ts:651`) returns the record unchanged when `lastVerificationYearIndex === yearIndex` | n/a | `lastVerificationYearIndex`/`lastVerificationDay` typed marker | `already_verified_this_year` | no payment at verify | `ecosystem-markets.ts:651–756` | source-verified |
+| No caller price | `settle_ecosystem_credits` (`settle`) | `record_id` | registry 1; phase `*`; no predicate | `settleEcosystemTool` (`advanced-systems.ts:2398`) | `ecosystemCreditPaymentCents(program, credits)` (`:1070`) uses `program.credit_price_cents`; no price argument on the tool or record | explicit tool; Night expiry caller `expireEcosystemRecordsForState` (`:973`) and `advanceFinancialLifecycles` (`financial-lifecycle.ts:246`) | `settlementQuoteCents` fixed at verify; `ecosystemSettlementMarker` sets typed year/day + note | `ECOSYSTEM_CREDITS_SETTLED` notice | `cash` debit / `other_income` credit with once-key; NAV excludes settled | `ecosystem-markets.ts:532`, `:1070`, `:550` | source-verified |
+| Once-only settlement | `settle_ecosystem_credits` | `record_id` | same | same | checks `ecosystemCreditsSettled(record)` and `hasLedgerOnceKey` on `ecosystemSettlementOnceKey` | same | typed `settledYearIndex`/`settledDay` | `ALREADY_SETTLED` | one posting per `ecosystem:<id>:<field>:<year>` | `ecosystem-markets.ts:516`, `:573`; `advanced-systems.ts:2423–2490` | source-verified |
+| Cross-program duplicate | both enroll tools | see stage 1 | both call `ecosystemEnrollmentGuards` | — | `ecosystemStackingConflict` (`:398`) blocks a second active record on the same field/start year | n/a | active record set | `PROGRAM_CONFLICT` | no fee on reject | `ecosystem-markets.ts:398–470` | source-verified |
 
-## Full trace (source-verified)
+## Full trace
 
-1. `verifyEcosystemCreditsForYear` guards `lastVerificationYearIndex === input.yearIndex` (L599-601) so one record issues one year's credits. It rejects cross-program conflicts (L566-581), missing soil test (L583-594), and sets advisory uncertainty for missing imagery (L595-609).
-2. `ecosystemCreditPaymentCents` (L931) is the single price authority: `round(credits × program.credit_price_cents)`. No handler arg carries a price.
-3. Every payment path writes `ecosystemSettlementMarker` (typed `settledYearIndex`/`settledDay` + note mirror, L434-444) and posts the ledger with `ecosystemSettlementOnceKey`. The explicit tool (`advanced-systems.ts:2347-2352`) checks `ecosystemCreditsSettled`, CRP conflict, once-key, and `paymentCents>0` before posting. The compliance-Night path repeats all of those (`ecosystem-markets.ts:850-869`). `postLedgerEntry` itself refuses a duplicate key, so cross-path double payment is impossible.
-4. Multiple records on the same field-year still cannot pay twice: the once-key uses `fieldId:year`, not `record.id`. `ecosystemCreditsNavCents` filters any record whose field-year key is already in the ledger (L751-757), so NAV also drops both after one payment.
+1. **Verify once.** `verifyEcosystemCreditsForYear` (`:651`) requires mandatory
+   evidence, checks CRP conflict, cross-record stacking conflict, soil-test
+   evidence, and returns the existing record unchanged when
+   `record.lastVerificationYearIndex === input.yearIndex`. `verifyEcosystemCreditsFromState`
+   also refuses with `FIELD_YEAR_SETTLED` when the settlement once-key already
+   exists for the current year.
+2. **Pricing.** `verifyEcosystemCredits` (`:591`) computes
+   `creditsIssued = ecosystemCreditUnits(program, acres, 1, uncertainty)` and
+   stores `settlementQuoteCents = ecosystemCreditPaymentCents(program, creditsIssued)`.
+   `ecosystemCreditPaymentCents` (`:1070`) multiplies by
+   `program.credit_price_cents` and throws on negative/NaN credits. No public
+   tool accepts a price or credit quantity.
+3. **Settlement.** `settle_ecosystem_credits` requires `status === 'verified'`,
+   rejects a conflict with a filed CRP conservation record, refuses when a
+   once-key is already in the ledger, then posts
+   `cash` (debit) / `other_income` (credit) with the once-key and writes
+   `ecosystemSettlementMarker` (note plus typed year/day).
+4. **Night settlement.** Both
+   `expireEcosystemRecordsForState` (`:973`, called by
+   `settlementSweepsNight` → `sweepComplianceFilings`) and
+   `advanceFinancialLifecycles` (`financial-lifecycle.ts:246`, called by
+   `financialLifecyclesNight`) auto-settle an expiring verified record with the
+   same once-key and marker, so a second caller cannot pay twice.
+5. **No cross-program duplicate (in-season).** Both enrollment paths call
+   `ecosystemEnrollmentGuards`; a verified record remains `active`
+   (`ecosystemRecordActive` includes `verified`), so a second program on the
+   same field-year is refused while it is active.
 
-## Resolved item (do not re-report)
+## Gaps
 
-- **Settlement once-guard is a note marker** — resolved. The note is now only a legacy mirror; dedupe is the typed ledger once-key `ecosystemSettlementOnceKey` used by all three paths (`ecosystem-markets.ts:400-408,457-472`; `advanced-systems.ts:2347-2372`; `ecosystem-markets.ts:868-883`; `financial-lifecycle.ts:279-280`). Current source confirmed.
+- **F5 (Medium):** the stacking guard keys on `startedYearIndex === yearIndex`.
+  An active record enrolled in year 0 (e.g. a multi-year catalog contract, or a
+  one-year record not yet expired) is not seen as a conflict when a new record
+  starts in year 1, and `verifyEcosystemCreditsFromState` also scans
+  `state.clock.yearIndex`. Both records can verify and settle in year 1 for the
+  same field-year. Scenario: year 0 enroll+verify+settle A on F-001, do not
+  cancel; year 1 re-enroll B on F-001 (allowed because A's `startedYearIndex`
+  is 0); verify B and re-verify A before A's `endsDay` — two payments for the
+  same field-year. Fix `ecosystemStackingConflict` to match active records
+  whose term covers `yearIndex` (or `startedYearIndex <= yearIndex`).
 
-## Open finding
+## Economic arithmetic (source-verified, not a probe)
 
-**EC-05 (Medium): two Night authorities disagree.** `advanceFinancialLifecycles` (`financial-lifecycle.ts:246-315`) and `expireEcosystemRecordsForState` (`ecosystem-markets.ts:834-928`) both run each Night and both settle/expire ecosystem records. They differ:
-- price: financial-lifecycle uses `ecosystemSettlementCents(record, program)` with `options.ecosystemPrograms ?? []`; the ecosystem pass uses the quote fixed at verification (`ecosystemSettlementCents(record)`).
-- conflict: the ecosystem pass checks `crpConservationConflict` (L862-867); financial-lifecycle checks none.
-- ordering: whichever runs first decides. If financial-lifecycle sees a verified record with no program, it marks it `expired` without paying (L298-313); the ecosystem pass then sees the previous status `expired` and refuses to pay (L850-856). The shared once-key prevents double pay, but it cannot resurrect a missed payment. The source comment "One settlement price shared by the explicit tool and both Night passes" (`ecosystem-markets.ts:410-415`) is not accurate today.
+For the opening 40-acre field (`F-001`) on the standard ruleset:
 
-Fix/regressions: `findings-and-fixes.md#EC-05`.
+| Program | Credits (40 ac, 1 yr) | Price | Gross | Registry fee | Gross margin |
+|---|---|---|---|---|---|
+| carbon cover | 14 | 1800 c/tCO2e | 25,200 c | 14,000 c | +11,200 c ($112) |
+| water quality | 480 | 900 c/lb-N | 432,000 c | 10,000 c | +422,000 c ($4,220) |
+| biodiversity | 40 | 2200 c/ac-yr | 88,000 c | 16,000 c | +72,000 c ($720) |
 
-## Gate assessment
+These are engine-derived from catalog constants; input (seed/fertilizer) costs
+are not included. Water-quality dominates the enterprise, and its price/source
+is only low-confidence (F9).
 
-- **Exposed/Reachable/Executed:** pass — one explicit settle tool, two Night callers, single price function, single once-key.
-- **Effective:** partial — price and conflict truth differ by caller (EC-05).
-- **Settled/durable:** pass — one ledger post per field-year; NAV reads the same marker.
+## Confidence
 
-**Evidence class:** all rows source-verified; no runtime probe. `docs/reference/**` artifacts were not consulted as proof of today's behaviour.
+`source-verified` for verification, pricing, settlement and idempotency; the
+fixed-seed 365-day dispatcher run was not executed.

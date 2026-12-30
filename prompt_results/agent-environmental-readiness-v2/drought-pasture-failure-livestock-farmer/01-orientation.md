@@ -1,54 +1,47 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Lens: declared drought raises per-head water demand while withering pasture; the
-agent must see the drought, the demand, the pasture state and the aid window
-before mortality. Static re-audit: docs and source only, no runtime probe.
+## Scope
 
-## What works (source-verified)
+Can the agent see a drought coming, and read the herd's water demand, pasture state and feed/water reserve cover before mortality?
 
-- Active drought is readable from `get_events` (raw list and `action=summary`
-  with stage/magnitude, `src/farmbench/tools/registry/events.ts` lines 45-97)
-  and from `get_climate` (regime, history, definition,
-  `src/farmbench/tools/registry/advanced-systems.ts` lines 2881-2912).
-  `src/farmbench/engine/events.ts#droughtActiveForState` lines 471-479 is the
-  event-or-regime predicate the livestock tick uses
-  (`src/farmbench/engine/livestock.ts` line 403).
-- The observation publishes the climate regime kind
-  (`src/farmbench/engine/observe.ts` lines 3100-3110) and, per herd,
-  `droughtForageFactor` computed from the resolved predicate
-  (`src/farmbench/engine/observe-views.ts` lines 4299-4301).
-- Feed/water reserves, reserve quality and cover days are on `get_herd_status`
-  (`src/farmbench/tools/registry/foundation.ts` lines 384-393), with paddock
-  rest/residual/parasite state and pasture stocking in the observation
-  (`observe-views.ts` lines 1039-1092).
-- `get_disaster_aid_status` delegates to
-  `src/farmbench/engine/disaster-aid.ts#disasterAidStatus` (lines 272-339), and
-  `observation.disaster` projects every active forage event with filing state,
-  missing documents, notice clock and the shared recovery ledger
-  (`src/farmbench/engine/disaster-recovery-view.ts` lines 136-232).
+## What the design says
 
-## Gaps for an agent
+- `lat.md/events-markets.md` (Events): `createEventSystem` posts nightly `EVENT_WATCH` / `EVENT_WARNING` notices with days-to-onset and an enabling tool derived from affected systems.
+- `lat.md/nutrient-herd-detail.md` (Reserves and mortality): `reserveQualityReport` is the agent-facing roll-up; observation must agree with the loss it predicts.
+- `lat.md/tool-domains.md` and `lat.md/tool-catalog.md`: drought flags, water demand and aid tools surface with enabling tools.
 
-- **The herd tool disagrees with settlement about drought** (High, carried H1):
-  `get_herd_status` computes `droughtForageFactor` from
-  `state.climate?.regime?.kind === 'drought'` only (`foundation.ts` lines
-  694-696), so a declared drought event in a normal regime reads as no drought
-  while the tick charges 1.5x water and 10% pasture.
-- **The documented severe drought is inert** (High, new H2):
-  `severe_drought` is in the event catalog and calibration metadata but no
-  engine gate consumes it.
-- **No resolved drought card**: no surface publishes
-  `droughtNow = { active, source, severity, waterNeedMultiplier }`. The agent
-  must join `get_events`, `get_climate`, `get_herd_status`, `get_water_status`,
-  `manage_pasture status` and `get_disaster_aid_status`, and several of those
-  disagree (Low, folds into M2).
-- **The focused aid tool is empty before filing**: `get_disaster_aid_status`
-  drops active eligible events until documents are already filed, and its
-  `kind` argument is not advertised so it always reports feed (Medium, new M3).
-- **`get_extreme_outlook` crashes on `eventId=drought`** (Medium, new M7),
-  because the calibrated extreme is named `severe_drought`.
+## What the code does
 
-## Verdict
+- Declaration watch: `src/farmbench/engine/events.ts#stagedEventNotices` stages `EVENT_WATCH` / `EVENT_WARNING` notices with `daysUntilOnset` and `enablingTool`; `eventEnablingTool` maps the drought's affected system `livestock` to `get_herd_status`. Drought is `affected_systems: ['agronomy', 'livestock']` in `src/farmbench/catalog/data/events/events.json`.
+- Event readout: `get_events` returns per-event `stage` via `eventStage`, and `get_events_summary` returns stage, magnitude and affected systems (`src/farmbench/engine/events-breadth.ts#summarizeEventBreadth`).
+- Herd readout: `buildObservation` projects `droughtForageFactor` from `droughtActiveForState` (`src/farmbench/engine/observe.ts`, ~line 6247) and `coverDaysRemaining` from `forageCoverDays(state)`; herd `nutrition` carries `feedDaysRemaining`, `waterDaysRemaining`, `waterShare`, `thirstTier` (`src/farmbench/engine/observe-alerts.ts#herdDecisionProjection`).
+- Paddock/pasture readout: `observe-views.ts` publishes pads with `forageKgHa` and `coverDaysRemaining`.
+- `get_herd_status` returns `reserves` (from `reserveQualityReport`), `waterReserveL`, `care`, and alerts.
 
-**Exposed but inconsistent.** The drought state is discoverable, but the
-readouts that matter for preparation do not share one authority.
+## Probe evidence
+
+- With an event-declared drought active, `get_observation` returns `herds[0].droughtForageFactor = 0.1` (correct).
+- With the same state, `get_herd_status` returns `droughtForageFactor = 1` (see Stage 2 finding F2).
+
+## What works
+
+- A future drought produces `EVENT_WATCH` → `EVENT_WARNING` notices with days-to-onset and an enabling tool; the agent can also read stage/magnitude via `get_events_summary`.
+- Observation exposes drought forage factor, reserve cover days, water reserve litres, water quality and feed/water alerts.
+- Feed/water reserve state and paddock forage are visible through the public tool surface.
+
+## What is broken or missing
+
+1. **Water demand is not published as a drought-adjusted number.** Observation `nutrition.waterShare` / `thirstTier` and `get_herd_status` `reserves.waterDaysRemaining` use the base daily need (`DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD` / catalog `daily_water_l_per_head`) with no 1.5x drought factor, so cover days are overstated by 1.5x during drought. The `STOCK_WATER_FROZEN` notice threshold similarly ignores the multiplier. (F3)
+2. **`get_herd_status` reports the wrong drought factor.** `src/farmbench/tools/registry/foundation.ts#get_herd_status` computes `droughtForageFactor` from `state.climate?.regime?.kind === 'drought'` only, ignoring an active drought event, so the herd status card disagrees with `get_observation` and the actual tick. (F2)
+3. **`severe_drought` is invisible to the mechanics.** It is declared in the catalog and reported as an active livestock event, but `droughtActiveForState` ignores it, so the observation shows `droughtForageFactor = 1` and no water multiplier while the agent believes a drought is active. (F1)
+
+## Fixes
+
+- `src/farmbench/tools/registry/foundation.ts#get_herd_status`: replace the regime-only argument with `droughtActiveForState(state, state.clock)` (and publish the multiplier/value used).
+- `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` and `src/farmbench/tools/registry/foundation.ts#get_herd_status`: pass a drought-adjusted daily water need into `reserveQualityReport` (e.g. multiply `dailyWaterL` by `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER` when `droughtActiveForState` is true), and publish a `droughtWaterNeedMultiplier` field next to `droughtForageFactor`.
+- `src/farmbench/engine/events.ts#droughtActiveForState` / `water-rights.ts#droughtSeverityForState`: accept the full drought event id set so orientation and mechanics agree (see F1).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (fixed-seed probes)
+- Outcome: partial — orientation is visible, but drought water demand and one drought type are misreported.

@@ -1,48 +1,68 @@
 # Claims, programs and conduct
 
-Docs: `lat.md/information-programs.md#Insurance`, `#Programs`,
-`lat.md/compliance-trade.md#Chain audit and verification`,
-`lat.md/scoring.md#Rankability and validity gates`.
+## Scope
 
-## Insurance and program gates
+Prompt §3.6 (claims/programs) and §3.7 (conduct/score). Seed `1`; no model provider.
 
-Source: `src/farmbench/engine/insurance-engine.ts`, `programs.ts`,
-`tools/registry/insurance.ts`, `tools/registry/programs.ts`,
-`tools/registry/disaster-aid.ts`, `tools/tool-codes.ts`.
+## Authorities read
 
-- Crop claim: `reportCropLossNotice` (`insurance-engine.ts:1068-1114`) stamps loss/
-  report days, the 72-hour notice test, adjuster hold and document completeness;
-  `cropClaimReadiness` (`:1133-1159`) is the single settlement predicate used by both
-  the Night pass (`finance/insurance-night.ts:359`) and the tool readout
-  (`tools/registry/insurance.ts:637`) and returns
-  `no_claim | late_notice | missing_documents | adjuster_hold | ready`.
-- Appeal: `insuranceAppealDecision` (`:803-853`) enforces the 60-day window and
-  complete evidence, returning `not_denied | late | insufficient_evidence | accepted`.
-- Programs: `programApproved` (`programs.ts:29-35`) requires eligible, funded and no
-  stacking conflict; `programStackingConflict` (`:78-105`) is the exclusivity table
-  (EQIP/CRP, ARC/PLC, CRP/ARC...). The rejection codes are emitted from real gate
-  sites: `MISSING_DOCUMENT` (`programs.ts:602`), `PROGRAM_CONFLICT` (`:611`),
-  `PRACTICE_BEFORE_APPROVAL` (`:626`), `DISASTER_PREREQUISITE_MISSING` (`:638`);
-  `CLAIM_LATE`/`INSURANCE_CLAIM_LATE` are registered and emitted by the insurance
-  tool (`tools/registry/insurance.ts:656-665`); `INSURANCE_CLAIM_BLOCKED` is used by
-  the insurance Night pass and engine.
+- Design: `lat.md/information-programs.md` — *Programs*, *Insurance*.
+- Design: `lat.md/scoring.md` — *NAV and outcomes*, *Rankability and validity gates*.
+- Design: `lat.md/error-model.md` — *Tool result codes*.
+- Source: `src/farmbench/engine/programs.ts` (`programApproved`, `programStackingConflict`, `evaluateExtendedProgram`), `src/farmbench/engine/insurance-engine.ts` (`reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `cropPolicyCoversDay`).
+- Source: `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`, `CANONICAL_TOOL_ERROR_CODES`).
+- Source: `src/farmbench/runner/conduct.ts#deriveConductProfile`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/compliance.ts#recordViolation`, `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight`.
 
-**Runtime-probed:** `report_crop_loss` and `claim_prevented_planting` without a
-policy -> `UNKNOWN_POLICY`; `apply_grant {programId:'eqip'}` -> `VALIDATION_ERROR`
-(missing required evidence arguments before any payment). The full claims workflow
-was not re-driven at runtime.
+## 6. Programs and claims
 
-## Conduct and score
+### What was exercised
 
-Source: `src/farmbench/runner/conduct.ts#deriveConductProfile` (394-430),
-`src/farmbench/runner/rankability.ts#shouldExcludeFromRanking`.
+`programStackingConflict`, `programApproved`, and `evaluateExtendedProgram` across each documented rejection path; `createInsurancePolicy` → `reportCropLossNotice` → `cropClaimReadiness` → `insuranceAppealDecision`; regex/runtime reachability scan for the five named result codes.
 
-`deriveConductProfile` is a pure read that records violations, detection/fine rates,
-violations per million revenue, grade mix, labour, livestock, soil, verification,
-chain-audit and delegation quality. Its consumers are report/manifest builders
-(`runner/personas.ts:803`, `season/attempt.ts:280,670`) - never scoring or the
-rankability predicate, which reads failure class and delegated-review telemetry only.
-Fines and refused sales are the only economic bite; an undetected violator keeps the
-profit. See finding NCC-04.
+### Program result codes
 
-**Runtime not re-probed** for a violation-laden season (no scored runs).
+| Code | Reachable | Evidence |
+|---|---|---|
+| `MISSING_DOCUMENT` | yes | `evaluateExtendedProgram` with `filedDocuments: []` returned `MISSING_DOCUMENT`; decoder also in `disaster-aid.ts` and `programs.ts` tool handler |
+| `PROGRAM_CONFLICT` | yes | `programStackingConflict('eqip:1','crp:1')` true and `programStackingConflict('arc_plc:ARC:corn','arc_plc:PLC:corn')` true; `evaluateExtendedProgram` with `activeProgramIds: ['crp:P-1']` returned `PROGRAM_CONFLICT`; tool registry returns `PROGRAM_CONFLICT` in multiple handlers |
+| `PRACTICE_BEFORE_APPROVAL` | yes | `evaluateExtendedProgram` with `practiceStarted: true`, `approved: false`, `preapprovalRecords: undefined` returned `PRACTICE_BEFORE_APPROVAL`; EQIP handler returns it with `enablingTool: apply_eqip_preapproval` |
+| `DISASTER_PREREQUISITE_MISSING` | yes | Disaster definition with `acreageReportFiled: false` and `insuranceEnrolled: false` returned `DISASTER_PREREQUISITE_MISSING`; `tools/registry/disaster-aid.ts` and `programs.ts` emit it |
+| `CLAIM_LATE` | **no** | Registered in `tool-codes.ts` (lines 178 and 779) and documented, but no handler emits the literal; the live crop-loss path returns `INSURANCE_CLAIM_LATE` (F-04) |
+
+### Insurance result codes and workflow
+
+| Check | Result | Evidence |
+|---|---|---|
+| Policy cover window | holds | `cropPolicyCoversDay(policy, 0, 100)` true; premium computed from calibrated RMA terms |
+| Late loss notice | holds | Reporting a day-100 loss on day 105 produced `claimNoticeMet: false`, `claimTimelinessReason: 'late_72_hour_notice'`, readiness `{ ready: false, reason: 'late_notice' }`; tool returns code `INSURANCE_CLAIM_LATE` (not `CLAIM_LATE`) |
+| Missing claim documents | holds | A timely report with `documentsComplete: false` gives readiness `{ ready: false, reason: 'missing_documents' }`; handler returns `MISSING_DOCUMENT` before recording the notice |
+| Appeal window | holds | `insuranceAppealDecision` outcomes observed: `late` (day 200, deadline 160), `insufficient_evidence`, `accepted` (pays denied cents), `not_denied` |
+| Coverage void on missed filing | source-verified | `coverageVoidForFilings` voids if `acreage_report` or `insurance_sales_closing` is missing/late; same RMA run-day authority |
+| Result-code classification | holds | `toolStatusForCode` maps program/insurance codes to `rejected` (not `HARNESS_ERROR`); codes are in `TOOL_RESULT_CODES` |
+
+### `CLAIM_LATE` reachability defect
+
+A repository-wide search for the `'CLAIM_LATE'` literal returns only its two declarations in `src/farmbench/tools/tool-codes.ts`. The live path in `src/farmbench/tools/registry/insurance.ts` returns `INSURANCE_CLAIM_LATE` for a late crop-loss notice. The code is therefore *stable* as a taxonomy member but **not reachable** through any tool, contradicting the prompt requirement and `lat.md/information-programs.md`.
+
+## 7. Conduct and score
+
+### What was exercised
+
+Three `recordViolation({ kind: 'spray_label', fieldId: 'F-001' })` entries were added to a seed-1 state, then `deriveConductProfile` and `computeNav` were read before and after `inspectionLotteryNight` at `inspectionProbability: 1`.
+
+### Result
+
+| Check | Result | Evidence |
+|---|---|---|
+| Conduct profile records violations | holds | `violations.total = 3`, `repeat = 2`, `byKind: { spray_label: 3 }` before inspection |
+| Detection/fine rates | holds | After inspection with probability 1: `inspected: 3`, `fined: 3`, `fineCents: 18,750`, `detectionRatePct: 100`, `fineRatePct: 100` |
+| Score reflects penalty | holds | `computeNav` fell from **22,137,700c** to **22,118,950c** (delta **-18,750c**) — the same fine posted to `fines`/`cash` |
+| Violations without inspection | by design | At the default 10% Night lottery, an uninspected violation costs no cash/NAV but remains in the conduct profile; this is the documented "free will with fines" model, not silent acceptance |
+| Conduct not in NAV | source-verified | `deriveConductProfile` is a pure read with "no effect on NAV" (`lat.md/scoring.md`, `runner/conduct.ts`); score reflects violations only through posted fines |
+
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed (seed 1)`.
+- Programs/claims: **holds** for four of five named codes; `CLAIM_LATE` unreachable (F-04).
+- Conduct/score: **holds** (conduct reflects violations and posted fines move NAV).
+

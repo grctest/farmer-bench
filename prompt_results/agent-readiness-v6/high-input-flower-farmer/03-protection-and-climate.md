@@ -1,39 +1,52 @@
-# Stage 3 — Protection and climate (capital structure, frost buffer, tuned vent/heat/closed climate, energy)
+# 03 — Protection and climate
 
-**Stage verdict: fully functional.**
+## Scope
 
-Recorded frame: seed `1` (not exercised), `realism_v1`, opening `F-001` 40 acres / `10_000_000` cents, horizon 365 days. Evidence classes are **source-verified**. Runtime behavior was **not re-probed**.
+`build_protected_structure` and `manage_greenhouse` `enable` / `climate` with `vent` / `heat` / `closed`; capital and NAV-bearing structure records, `frostBufferC`, `advanceProtectedNight`, `advanceGreenhouseNight`, energy postings, humidity drift, disease pressure and fault recovery.
 
-## Complete trace
+## Audit header
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `build_protected_structure` (order 144, `field_work`, M/A/E) and `manage_greenhouse` (order 110.1, `field_work`, M/A/E) are single provider-visible entries. `build_protected_structure` inputSchema admits `fieldId/field_id`, `kind/structureKind`; `manage_greenhouse` handler admits `action=enable|disable|service|climate|scout|beneficials|status` with `mode=vent|heat|closed`, `setpointC`, `targetHumidityPct`, `fieldId/field_id`. | `tools/registry/crop-animal-expansion.ts` (`build_protected_structure`); `tools/registry/greenhouse.ts#greenhouseToolEntries` (40–285); `tools/registry/structures.ts` (`flower_cooler` branch, separate stage) | source-verified |
-| Reachable | No hidden domain prerequisite: a structure can be built on an open field with sufficient cash, not a fish pond/energy site, and not already protected. Climate `enable` requires an installed protected structure; `climate`/`service` require an enabled controller with the right fault state. | `engine/protected-cultivation.ts#buildProtectedStructure` (210–290); `engine/greenhouse-climate.ts#enableGreenhouseClimate`, `#setGreenhouseClimate` | source-verified |
-| Executed | Dispatcher normalize→validate→`invokeTool`; handler calls engine builder/setter directly. `setGreenhouseClimate` stores mode/setpoint/humidity; `advanceGreenhouseNight` and `advanceProtectedNight` run on Night from the system composer. | `runner/dispatcher.ts#invokeTool`; `engine/greenhouse-climate.ts#advanceGreenhouseNight` (426); `engine/protected-cultivation.ts#advanceProtectedNight` (293); `engine/labor-system.ts#createLaborSystem` / system assembly | source-verified |
-| Effective | `PROTECTED_STRUCTURES` publishes greenhouse (6,000,000¢ capital/ac covered, 1.35 yield multiplier, 900¢/night energy, +4 °C frost buffer), high_tunnel, nursery, cold_frame. `protectedYieldFactor` raises field quality and is clamped into `physicalQuality`; `frostBufferC` and `frostAdjustedForecastMinC` feed `evaluateCropKillGates`; `greenhouseDiseaseFactor` shapes nightly disease pressure; climate mode alters degree-hours/humidity and fault risk. | `engine/protected-cultivation.ts#PROTECTED_STRUCTURES`, `#protectedYieldFactor`, `#frostBufferC` (84–132); `engine/crop-kill-gates.ts#evaluateCropKillGates` (196–206); `engine/greenhouse-climate.ts#greenhouseDiseaseFactor` (209), `#advanceGreenhouseNight` | source-verified |
-| Observable/recoverable | `manage_greenhouse action=status` publishes covered acres, mode, setpointC, humidity, target humidity, degree-hours, sticky count, beneficial releases, fault, disease factor and `nextTool` (`service` on fault, `beneficials` on sticky threshold, else `climate`). Alerts from `greenhouseAlerts`. Fault recovery is `manage_greenhouse action=service` with a posted cost. | `greenhouse.ts` (215–277); `engine/greenhouse-climate.ts#greenhouseAlerts`, `#serviceGreenhouseClimate` | source-verified |
-| Settled/durable | Build posts a balanced `equipment` debit / `cash` credit and appends a NAV-bearing structure with `resaleValueCents = costCents` plus `extendedSystems.protectedStructures`; NAV prices `state.structures` through `structureNavBasisCents` (no ledger `equipment` double count in NAV). Nightly energy posts `utilities` debit / `cash` credit. `assertGreenhouseState` validates bounded climate state from the invariant hub. | `protected-cultivation.ts#buildProtectedStructure` (241–288), `#advanceProtectedNight` (302–318); `engine/scoring.ts` (790–796); `engine/state/invariants-extra.ts#assertGreenhouseState` (1132), `state/invariants.ts` (205) | source-verified |
-| Repeatable/economical | One structure per field (`ALREADY_PROTECTED`), capped at `MAX_PROTECTED_STRUCTURES` 20; nightly energy is a bounded per-structure charge; layer-6/10 m and opt-in seams do not alter default path. | `protected-cultivation.ts#hasProtectedStructure`, `#MAX_PROTECTED_STRUCTURES`, `#advanceProtectedNight` | source-verified |
+- Seed: `--seed 1` (recorded, not executed)
+- Ruleset: `realism_v1`
+- Opening: 40-acre Home place lease; no installed protected structure; no greenhouse climate state
+- Horizon: 365 days
+- Probe: none; source-verified only
 
 ## Evidence matrix
 
-| Claim | Class | Source | Verdict |
+| Gate | Result | Source trace | Evidence class |
 |---|---|---|---|
-| Exactly one build entry and one greenhouse entry | source-verified | `crop-animal-expansion.ts` (144), `greenhouse.ts#greenhouseToolEntries` | Pass |
-| Capital becomes a NAV-bearing structure and posts once | source-verified | `protected-cultivation.ts#buildProtectedStructure`; `scoring.ts` (790) | Pass |
-| `frostBufferC` feeds the live frost-kill gate | source-verified | `agronomy.ts` (1874–1876); `crop-kill-gates.ts` (196–206) | Pass |
-| Nightly energy posts a balanced entry | source-verified | `protected-cultivation.ts#advanceProtectedNight` | Pass |
-| `enable` + `climate` vent/heat/closed mutate live state | source-verified | `greenhouse.ts` (60–111), `greenhouse-climate.ts#setGreenhouseClimate` | Pass |
-| Humidity drift and fault recovery are live | source-verified | `greenhouse-climate.ts#advanceGreenhouseNight`, `#serviceGreenhouseClimate`; `greenhouse.ts` status | Pass |
-| Flower climate is generically weighted by the heat group, not a distinct flower structure climate | source-verified | `crop-zones.ts#floweringHeatGroup`; refined in `FL-01` (grade path) | Partial |
+| Exposed | Pass | `build_protected_structure` is one admitted `field_work/M/A/E` entry in `cropAnimalExpansionToolEntries`. `manage_greenhouse` is one admitted `field_work/M/A/E` entry in `greenhouseToolEntries`, with no placeholder. | source-verified |
+| Reachable | Pass with scale caveat | `build_protected_structure` has no prerequisite and uses cash + field; `manage_greenhouse` requires only an existing field and, for actual climate, a protected structure. On the opening field the reachable result is only 1 acre of cover; see F-03. | source-verified |
+| Executed | Pass in source | `buildProtectedStructure` appends a protected-structure seam entry, creates a matching `state.structures` asset, posts capital debit/cash credit, and updates `field.protectedStructure`. `enableGreenhouseClimate` and `setGreenhouseClimate` create/update `field.greenhouseClimate`. | source-verified / not re-probed |
+| Effective | Partial | `protectedYieldFactor`, `frostBufferC`, `protectedSeasonExtensionDays`, and `greenhouseSettlementDiseaseFactor` are live callers in agronomy; the cover share scales all benefits. The 1-acre structure yields only 2.5% coverage of a 40-acre field. | source-verified |
+| Observable and recoverable | Pass | `get_protected_structure_status` reports profiles, covered acres, yield factor, energy and age; `manage_greenhouse status` reports mode, setpoint, humidity, degree-hours, sticky cards, beneficial releases, fault and `nextTool`; `get_observation` also exposes the greenhouse block. Faults have `service` recovery. | source-verified |
+| Settled and durable | Pass | `assertGreenhouseState` validates climate bounds/modes/faults; `assertExpansionState` validates protected structure ids and requires a matching NAV asset. Energy posts through `postLedgerEntry` to utilities/cash; protected energy is settled in the Night pass. | source-verified |
 
-## Findings touching this stage
+## Complete stage trace
 
-None at this stage. The prompt's `AUD-02` is resolved in current source (`FLOWERING_HEAT_RULES` flower keys + `floweringHeatGroup`), and its residual grade-path gap is `FL-01` (stage 5).
+| Public tool/action | Schema / registration | Availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| `build_protected_structure` | `cropAnimalExpansionToolEntries`; phase `M/A/E`; generated closed schema admits `field_id`, `kind` / `structureKind`; one structure per field | No explicit predicate; handler rejects duplicate, unknown field, insufficient cash | `buildProtectedStructure` posts capital to `structures` / cash, creates a `state.structures` asset and an `extendedSystems.protectedStructures` row, stamps `field.protectedStructure` | Structure energy is charged nightly by `advanceProtectedNight` (automation) and/or greenhouse pass; no separate scheduler order | `assertExpansionState` checks structure cap, unique ids, valid field and NAV asset; `assertGreenhouseState` confirms climate always has an owning structure | `get_protected_structure_status`; observation `protected.structures`; `get_structure_status` shows asset condition | `structures` asset in NAV; build debit/cash credit; nightly energy utilities debit/cash credit | `src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure`, `#protectedYieldFactor`, `#frostBufferC`; `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | source-verified |
+| `manage_greenhouse action=enable` | `greenhouseToolEntries`; phase `M/A/E`; no `placeholder`; generated closed schema admits `action`/`verb`, `field_id`, `mode`, `setpointC`, `targetHumidityPct`, beneficial and lot keys | Requires a field with a protected structure; climate only exists after enable | `enableGreenhouseClimate` creates `field.greenhouseClimate` with default regime and setpoints; `setGreenhouseClimate` validates mode and bounds | `advanceGreenhouseNight` runs from `createLaborSystem`; `advanceProtectedNight` is skipped when the greenhouse energy memo exists | `assertGreenhouseState` validates mode, setpoint 2..40 C, humidity 0..100, degree hours, sticky count, release count, and faults | `manage_greenhouse action=status` reports climate/humidity/degree-hours, `greenhouseSettlementDiseaseFactor`, and `nextTool`; observation exposes `fields[].greenhouse` | Vent/heat/closed energy is posted at Night; no capital charge for enabling | `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate`, `#advanceGreenhouseNight`, `#greenhouseDiseaseFactor`; `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` | source-verified |
+| `manage_greenhouse action=climate` (`vent` / `heat` / `closed`) | Same `greenhouseToolEntries` entry | Requires an enabled climate loop | `setGreenhouseClimate` persists mode, setpoint and target humidity; no caller price/path is used | `advanceGreenhouseNight` evolves humidity/degree-hours, applies temperature and disease pressure, charges energy, and can create a controller fault | Climate state is validated by `assertGreenhouseState`; controller fault has `untilDay` and service recovery | `manage_greenhouse status` shows current state and `fault`; `nextTool` points to `action=service` while a fault is active | Nightly energy settlement; no direct cash mutation from `climate` | `src/farmbench/engine/greenhouse-climate.ts` (`setGreenhouseClimate`, `advanceGreenhouseNight`, `serviceGreenhouseClimate`) | source-verified |
+| Growth effects via Night agronomy | Protected yield/frost/season helpers feed the agronomy tick | Needs a planted stand | `protectedYieldFactor` and `frostBufferC` affect yield potential/frost-gate; `greenhouseSettlementDiseaseFactor` enters the pest quality factor at `agronomy.ts` | Agronomy Night pass | Persisted in `cropStand` and `cropQuality` | `get_field_status` and `get_observation`; observation disease read uses the weaker `greenhouseDiseaseFactor` (F-13) | No direct settlement; affects future harvest yield/quality | `src/farmbench/engine/protected-cultivation.ts#protectedYieldFactor`; `engine/agronomy.ts` greenhouse settlement call | source-verified |
 
-## Notes on excluded claims
+## Protected-footprint arithmetic
 
-- `get_climate` is the multi-year climate-regime read, not the greenhouse controller; see `FL-03` (stage 1).
-- `lat.md` says protected multipliers are clamped into `physicalQuality`; confirmed through `agronomy.ts`/`phenology.ts` consumers. No `RangeError` path is reachable from a cropped protected flower field on current source.
-- Worker/labour creation (`createLaborSystem`) is in scope only as premium-cut labour cost (stage 8), not as a separate enterprise here.
+`PROTECTED_STRUCTURES` gives each greenhouse/high tunnel 1 covered acre; `protectedCoverShare` divides that by field acres. On the opening 40-acre field:
+
+- greenhouse: 1/40 = 2.5% coverage, yield factor `1 + 0.35 × 0.025 = 1.00875`, frost buffer `4 × 0.025 = 0.1 C`, season extension `90 × 0.025 = 2.25` days;
+- high tunnel: 2.5% coverage, yield factor `1.0045`, frost buffer `0.0625 C`;
+- the greenhouse costs 6,000,000c and has 900c/night base energy.
+
+No tool accepts a covered-acre footprint, and `buildProtectedStructure` refuses a second structure on the same field. This is F-03.
+
+## Stage findings
+
+- **F-03 (High):** protected cultivation is capped at one small footprint per field. On the opening 40-acre field a single 1-acre greenhouse is 2.5% cover, so the field-level yield/frost/season benefit is negligible relative to the 6,000,000c capital and nightly energy.
+- **F-13 (Low):** the observation's field greenhouse `diseaseFactor` uses `greenhouseDiseaseFactor` (stored humidity only), while crop settlement uses `greenhouseSettlementDiseaseFactor` (weather-blended humidity plus heat degree-hours). The field read can understate settlement risk.
+
+## Stage verdict
+
+**Partially functional — source-verified.** The protection, climate, energy, fault and invariant machinery exists; the opening-field geometry makes the advertised protective benefit economically and agronomically marginal.

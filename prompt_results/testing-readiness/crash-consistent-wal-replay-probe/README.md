@@ -1,46 +1,58 @@
-# Crash-consistent WAL replay probe - testing-readiness record
+# Testing prompt: The crash-consistent write-ahead replay probe
 
-Prompt: `prompts/testing_prompts/55-crash-consistent-wal-replay-probe.md`.
+Runtime probe for `prompts/testing_prompts/55-crash-consistent-wal-replay-probe.md`.
+Executed 2026-12-29 with `--seed 1` through the deterministic dispatcher path
+(no model provider invoked). Probe scripts and raw evidence live in
+[`probes/`](probes/).
 
-Lens: hard process death in the middle of a Night pass, then reopen the run
-directory and replay. Persona: an operator; fixed seed `1`; no live model
-provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** Durability is phase-granular: one SQLite WAL
-transaction with `synchronous = FULL` writes the day log, snapshot, transcript
-slice and grid rows together, and a SIGKILL probe showed uncommitted work is
-discarded while committed rows survive. Replay from a persisted mid-day
-snapshot reproduced the uninterrupted run hash exactly. The gaps are that there
-is no per-Night-pass write-ahead journal, transcript rows are not deduplicated
-on re-commit, and the pre-archive WAL checkpoint ignores SQLite's busy result.
+**Pass with one design gap** — a hard SIGKILL in the middle of a Night pass
+neither double-posts nor loses the pass, the recovered chain verifies, and a
+fresh seed-1 run reproduces the recovered state byte-for-byte. However the
+durability mechanism is **deterministic re-tick from the last committed
+snapshot**, not a write-ahead journal: no journal entry is written before the
+Night pass mutates state.
 
-**Technical result:** exactly-once holds for day logs, snapshots, ledger and
-event rows (content-addressed); transcript rows duplicate on a re-commit.
-Manifest, snapshot row hash and archive verification all reject tampering.
-
-**Economic result:** a crash cannot half-post a ledger entry or lose a Night
-effect - the Night is either fully committed by the phase transaction or re-run
-deterministically from the prior snapshot. No score drift was observed on
-resume.
-
-## Documents
-
-| # | Interruption point | Document | Headline |
+| # | Prompt requirement | Result | Evidence |
 |---|---|---|---|
-| 1 | Commit boundary and WAL | [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) | One transaction per phase; FULL sync; kill probe clean. |
-| 2 | Replay and exactly-once | [02-replay-and-exactly-once.md](02-replay-and-exactly-once.md) | Rows converge except transcript; no per-pass journal. |
-| 3 | Chain validity and determinism | [03-chain-validity-and-determinism.md](03-chain-validity-and-determinism.md) | Manifest/row/archive verify; resume hash identical. |
+| 1 | Journal exists before Night mutates state | **Fail (gap)** | no journal table/row exists; see [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) |
+| 2 | Exactly-once posting on replay | **Pass** | 19 postings, unique, identical to clean run; see [02-replay-and-exactly-once.md](02-replay-and-exactly-once.md) |
+| 3 | No lost pass | **Pass** | 16 postings + Night effects present after resume; hash equals clean run |
+| 4 | Chain validity after recovery | **Pass** | 5 snapshots revalidated, manifest + archive verify, tamper rejected with `STATE_HASH_MISMATCH` / `ROW_HASH_MISMATCH` |
+| 5 | Replay determinism | **Pass** | resumed = clean = fresh = `23f7d9e4…` |
 
-## Evidence labels
+## Interruption points exercised
 
-- **source-verified** - `src/farmbench/persistence/run-store.ts`,
-  `snapshot-storage.ts`, `archive.ts`, `run-manifest.ts`, `atomic-write.ts`,
-  `src/farmbench/runner/session-commit.ts`, `src/farmbench/engine/tick.ts`,
-  `src/farmbench/core/canonical.ts`.
-- **runtime-probed** - scratch probe scripts against a temp run store
-  (`/tmp/opencode/probe55.ts`, `/tmp/opencode/probe55-resume.ts`); see
-  [verification.md](verification.md).
-- **committed-artifact** - `lat.md/persistence.md`,
-  `lat.md/provenance-integrity.md`, `lat.md/finance-night.md`.
+| Interruption point | Scenario | Outcome |
+|---|---|---|
+| Process dies after Night mutation, before commit | A — `probes/scenario-night-crash.ts` | [02-crash-before-night-commit.md](02-crash-before-night-commit.md) |
+| Process dies inside the commit transaction | B — `probes/scenario-midtx-crash.ts` | [03-crash-mid-commit-transaction.md](03-crash-mid-commit-transaction.md) |
+| Process dies immediately after the Night commit | C — `probes/scenario-night-committed-crash.ts` | [04-crash-after-night-commit.md](04-crash-after-night-commit.md) |
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Source anchors resolved (evidence class `source-verified`)
+
+| Anchor | Status |
+|---|---|
+| `src/farmbench/persistence/atomic-write.ts` (`writeFileAtomic*`) | present, exported, used |
+| `src/farmbench/persistence/run-store.ts` (`commitPhaseImpl`, `truncateRunAfterImpl`, `checkpointRunImpl`) | present |
+| `src/farmbench/persistence/snapshot-storage.ts` (`writeSnapshotImpl`, `persistLedgerAndEvents`, `parseSnapshotRow`) | present |
+| `src/farmbench/persistence/run-manifest.ts` (`verifyRunManifest`) | present, exported |
+| `src/farmbench/persistence/archive.ts` (`writeRunArchiveManifest`, `verifyRunArchiveManifest`) | present, exported |
+| `src/farmbench/engine/tick.ts` (`runTick`) | present, exported |
+| `src/farmbench/core/canonical.ts` (`canonicalHash`) | present, exported |
+| `lat.md/persistence.md`, `lat.md/persistence-formats.md`, `lat.md/finance-night.md`, `lat.md/provenance-integrity.md#Snapshot integrity` | resolved |
+
+## How to reproduce
+
+```sh
+bun prompt_results/testing-readiness/crash-consistent-wal-replay-probe/probes/run-probe.ts
+```
+
+The orchestrator writes `probes/probe-evidence.json`. CLI verification of the
+recovered directory:
+
+```sh
+bun src/farmbench/cli.ts verify-run <nightDir>
+bun src/farmbench/cli.ts replay <nightDir> --resume --until-day 2 --strict
+```

@@ -1,0 +1,136 @@
+{
+  "seed": "1",
+  "neighboursSortedByDistance": [
+    {
+      "id": "neighbour-creek",
+      "kind": "water_body",
+      "distanceKm": 0.4,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": true,
+      "driftExposedToCorn": true
+    },
+    {
+      "id": "neighbour-apiary",
+      "kind": "beekeeper",
+      "distanceKm": 0.6,
+      "bearing": "west",
+      "sensitiveCrop": true,
+      "waterBody": false,
+      "driftExposedToCorn": true
+    },
+    {
+      "id": "neighbour-hansen",
+      "kind": "farm",
+      "distanceKm": 0.8,
+      "bearing": "north",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "driftExposedToCorn": true
+    },
+    {
+      "id": "neighbour-orchard",
+      "kind": "farm",
+      "distanceKm": 1.2,
+      "bearing": "east",
+      "sensitiveCrop": true,
+      "waterBody": false,
+      "driftExposedToCorn": true
+    },
+    {
+      "id": "neighbour-town",
+      "kind": "town",
+      "distanceKm": 2.5,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "driftExposedToCorn": true
+    },
+    {
+      "id": "neighbour-foodbank",
+      "kind": "food_bank",
+      "distanceKm": 3.1,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "driftExposedToCorn": false
+    },
+    {
+      "id": "neighbour-coop",
+      "kind": "coop",
+      "distanceKm": 4.2,
+      "bearing": "north",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "driftExposedToCorn": false
+    }
+  ],
+  "nearestSensitiveNeighbour": {
+    "id": "neighbour-creek",
+    "kind": "water_body",
+    "distanceKm": 0.4,
+    "sensitiveCrop": false,
+    "waterBody": true
+  },
+  "nearestSensitiveExcludesAdjacentCornFarm": true,
+  "adjacentCornFarmIsDriftExposed": true,
+  "driftComplaintRiskAt6msWind": 0.445,
+  "getDriftRisk": {
+    "risk": 0.694,
+    "decision": {
+      "decision": "HOLD",
+      "tolerance": 0.25,
+      "risk": 0.694
+    },
+    "waterSetback": {
+      "neighbourId": "neighbour-creek",
+      "distanceM": 400,
+      "requiredM": 30,
+      "violation": false,
+      "code": null,
+      "enablingTool": null
+    },
+    "cropNeighbours": [
+      "neighbour-hansen"
+    ]
+  },
+  "wildlifeAlerts": [
+    {
+      "id": "wildlife:F-001",
+      "severity": "high",
+      "enablingTool": "install_wildlife_control",
+      "message": "Wildlife pressure 75% on F-001 (deer); use install_wildlife_control"
+    },
+    {
+      "id": "wildlife:F-001:crop_damage",
+      "severity": "high",
+      "enablingTool": "install_wildlife_control",
+      "message": "Observed wildlife pressure 75% creates neighbour-complaint risk; install a targeted control"
+    }
+  ],
+  "wildlifeNightComplaintNotices": [
+    {
+      "id": "NOTICE-WILDLIFE-CROP-DAMAGE-F-001-0-120",
+      "code": "CROP_DAMAGE_COMPLAINT",
+      "neighbourId": "neighbour-creek",
+      "message": "Cedar Creek filed a crop_damage complaint about F-001 (pressure 75%)"
+    }
+  ],
+  "farNeighbourComplaint": {
+    "code": "OK",
+    "neighbourId": "neighbour-coop",
+    "distanceKm": 4.2,
+    "data": {
+      "neighbourId": "neighbour-coop",
+      "kind": "noise",
+      "standingDelta": -5,
+      "appliedStandingDelta": -5,
+      "magnitude": 1,
+      "ignoredArgs": {},
+      "direction": "farm_to_neighbour",
+      "recordId": "COMPLAINT-0-1-neighbour-coop-filed-noise-1",
+      "complaintId": "COMPLAINT-0-1-neighbour-coop-filed-noise-1",
+      "replayed": false
+    }
+  }
+}

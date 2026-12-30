@@ -1,70 +1,80 @@
 # Stage 1 — Booking
 
-**Persona intent.** With cash and a real question, book any of the six specialists through the
-public tool surface; the published fee/lag/accuracy is the only price, and a caller cannot forge
-a fee or a reply.
+**Verdict: Fully functional** (all applicable gates pass; `source-verified`).
 
-**Evidence basis.** chosen seed `farmer-bench-111-second-opinion` (not consumed); rulesetId
-`realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks. No dispatcher probe was run.
-
-**Stage verdict: Fully functional.** All seven applicable gates pass on source evidence: the tool
-is provider-visible with a closed schema, phase-admitted, state-reachable, posts a single
-state-derived ledger fee, persists a bounded record, is invariant-checked, is observed, and is
-annual-budgeted.
-
-## Gate classification
-
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | `manage_consultation` (order 92.6), `request_consultation` alias (92.61), `consult_union_rep` (92.65) are in `providerVisibleTools()` (`tools/registry.ts:968-970`) with closed schemas. |
-| Reachable | Pass | Phase `M/A/E`, no prerequisite; standard opening has 10,000,000 cents (`scenario.ts:82`) and a layer herd (`scenario.ts:223-237`), so every specialist/topic pair is bookable from day 1. |
-| Executed | Pass | `requestConsultation` charges `SPECIALISTS[id].costCents`, grades the brief, stamps arrival via `addInfoDays`, and posts a `professional_fees`/`cash` ledger pair (`consultation.ts:367-586`). |
-| Effective | Pass | Fee/reply/brief-quality are state-derived; no caller argument enters them. |
-| Observable and recoverable | Pass | `manage_consultation action=status` publishes fees, lags, accuracy, bias, conflicts, topics, budgets and every request; `cancel` refunds before arrival. |
-| Settled and durable | Pass | One ledger posting per booking; cash set from `accountBalanceCents`; record persisted under `extendedSystems.consultations.requests`; `assertConsultationState` runs in `invariants.ts:198`. |
-| Repeatable and economical | Pass | 24/year global cap, 6/specialist/year, 12-char brief floor, 24 retained records, 90-day expiry; caps reset by `requestedYearIndex`. |
+A paid specialist consultation can be booked through the public surface, for a
+published state-priced fee, with a graded brief, while the annual shared and
+per-specialist caps hold. No caller-supplied fee or reply can enter the record.
 
 ## Evidence matrix
 
-| Function | Public tool/action & schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbols | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Book any specialist | `manage_consultation` `action=request` with `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`; closed object schema (`additionalProperties:false`), `allOf` requires action-or-verb and, for `request`, specialist + topic + brief | `consultationToolEntries`, order 92.6, domain `observe`, phase `M/A/E`, no prerequisite; `TOOL_REGISTRY` wraps declared schema with `aliasExpandedSchema` | `invoke` switch `case 'request'` reads only specialist/topic/brief/requestKey and calls `requestConsultation(state, …, state.clock, …)` | posts one ledger pair, derives cash, appends `ConsultationRecord`, adjusts vet/agronomist/nutritionist standing, sets reply day | reply resolution at Night (`finance-system.ts:184`) | `extendedSystems.consultations.requests`; `assertConsultationState` (`invariants-extra.ts:1565-1648`) | `manage_consultation action=status` result + `consultationAlerts` pending card (`consultation.ts:1463-1480`) | `professional_fees` debit / `cash` credit once; NAV holds via cash (`scoring.ts:1032`, no consultation bucket) | `tools/registry/consultation.ts:59-210`; `engine/consultation.ts:367-586` | source-verified |
-| Published fee/lag/accuracy | `status` returns `specialists[]` = `{id,label,costCents,lagDays,accuracy,bias,conflict,topics}` | same | `SPECIALISTS` table | fee = `Math.max(1, round(costCents × feeMultiplier))`; vet multiplier from `reputationServiceFeeMultiplier(getReputationScore(vet))` | n/a | catalog constant; `assertConsultationState` checks fee within ±10% for vet, exact for others | `status.specialists`, alerts carry `costCents` | fee is the only cash effect at booking | `engine/consultation.ts:36-85, 463-474`; `engine/reputation.ts:90-100` (`REPUTATION_TRUSTED_MIN_SCORE` drives the band) | source-verified |
-| Alias name | `request_consultation` (alias of `manage_consultation`, action forced to `request`) | `consultationAliasToolEntries` order 92.61 → `ALIAS_TOOL_ENTRIES` → `providerVisibleTools()` and `availableToolsForState()` (`registry.ts:947-955, 1082-1087`) | delegates to canonical `invoke` with `{...args, action:'request'}` | identical to canonical | same | same | same | same | `tools/registry/consultation.ts:415-444`; `tools/registry.ts:933-970` | source-verified |
-| Direct union-rep booking | `consult_union_rep` with `brief`\|`question`, `requestKey`/`key`/`letterId` | `consultationToolEntries`, order 92.65, phase `M/A/E` | calls `requestConsultation(state,'union_rep','labour',…)` | same as booking; 5,000c, 1-day lag | same | same record shape | same | same | `tools/registry/consultation.ts:358-412` | source-verified |
-| Scope/quality gates | `topic` must be in `CONSULT_TOPICS` and in `SPECIALIST_TOPICS[id]`; `health` needs a herd; brief ≥ `MIN_BRIEF_CHARS` | handler-side, after schema validation | `VALIDATION_ERROR` on any violation, no state change | none on rejection | n/a | invariant re-checks topic ids, brief length, briefQuality 0.5–1 | rejection result names the failing field | no fee posted on rejection | `engine/consultation.ts:383-415, 144-169`; `invariants-extra.ts:1596-1605` | source-verified |
-| Duplicate / caps | `requestKey` dedupe, identical brief within 90 days, 24/year, 6/specialist/year, 24 retained | handler-side | `DUPLICATE_CONSULT` / `RECORD_CAP_EXCEEDED` before any ledger write | none on rejection | n/a | `consultationsForYear`, `pruneResolvedForRetention`, invariant grouped cap | `status` publishes `requestsUsed`, `perSpecialistUsed`, lifetime counts | no fee on rejection | `engine/consultation.ts:416-462, 499-502`; `invariants-extra.ts:1575-1577, 1641-1647` | source-verified |
-| Caller-forged fee/reply | no `feeCents`/`confidence`/`suggestion` property in the closed schema; `validateToolArgs` enforces `validationInputSchema = aliasExpandedSchema(inputSchema)` | `runner/tool-validation.ts:252-319`; `tools/registry.ts:868-874` | handler reads no price/confidence argument; `requestConsultation` signature has no fee parameter | n/a | n/a | n/a | n/a | n/a | `tools/registry/consultation.ts:67-86`; `engine/consultation.ts:367-374`; `tools/registry.ts:873` | source-verified |
+| Gate | Claim | Evidence | Class |
+|---|---|---|---|
+| Exposed | `manage_consultation` is provider-visible with a closed schema | `src/farmbench/tools/registry/consultation.ts:61-63`, `src/farmbench/tools/registry.ts:150`, `providerVisibleTools` at `registry.ts:1006` | source-verified |
+| Exposed | `request_consultation` alias is provider-visible and routes to the same handler | `registry/consultation.ts:499-502`, `registry.ts:987`, `CONSULTATION_TOOL_ALIASES` at `registry/consultation.ts:33` | source-verified |
+| Exposed | `consult_union_rep` is a direct, provider-visible booking tool | `registry/consultation.ts:369-371` | source-verified |
+| Exposed | Schema rejects unknown args; request requires specialist/topic/brief via `allOf`+`anyOf` | `registry/consultation.ts:72-158`, `requestConsultationSchema` at `:437-491` | source-verified |
+| Reachable | No `available` predicate / prerequisite; phase `M/A/E` | `registry/consultation.ts:66,374`; `availableToolsForState` at `registry.ts:1092` | source-verified |
+| Reachable | Fee charged from `SPECIALISTS`, cash must cover it | `consultation.ts#requestConsultation` at `engine/consultation.ts:375`, fee at `:502-508`, funds check `:504-506` | source-verified |
+| Executed | Published fee, lag, accuracy, bias and conflict for all six specialists | `SPECIALISTS` at `engine/consultation.ts:42-91` | source-verified |
+| Executed | Brief graded from retained text (bounded 0.5..1.0) and arrival set via `addInfoDays` | `engine/consultation.ts:509-535` | source-verified |
+| Executed | Fee posts once to ledger (`professional_fees` debit, `cash` credit) | `engine/consultation.ts:559-575` | source-verified |
+| Effective | Caller-forged fee/reply rejected: no fee/confidence/suggestion fields in schema; register derives all | `registry/consultation.ts:72-102`; `engine/consultation.ts:502` | source-verified |
+| Effective | Annual cap 24 and per-specialist cap 6 (per requested year) | `MAX_CONSULTATIONS` `:103`, `MAX_CONSULTS_PER_SPECIALIST` `:109`; checks `:477-492` | source-verified |
+| Effective | Duplicate brief window 90 days; duplicate `requestKey` rejected | `DUPLICATE_BRIEF_WINDOW_DAYS` `:117`; checks `:445-476` | source-verified |
+| Observable | `status` publishes fees/lags/accuracy/bias/conflict/topics and usage counters | `registry/consultation.ts:242-281` | source-verified |
+| Settled/durable | Record persisted under `extendedSystems.consultations`; invariant re-checks caps, fee band, brief quality, schema fields | `ConsultationState` `engine/consultation.ts:272-279`; `assertConsultationState` `invariants-extra.ts:1785`; wired `invariants.ts:203` | source-verified |
+| Repeatable/economical | Caps reset by `requestedYearIndex`; max spend is bounded | `engine/consultation.ts:477-492`; fee table `:42-91` | source-verified (arithmetic) |
 
-## Trace details
+## Complete trace
 
-1. **Provider surface.** `TOOL_REGISTRY` is assembled at `tools/registry.ts:844-905`; a declared
-   schema is canonicalized and `validationInputSchema` is the alias-expanded form of that same
-   schema (`:868-874`), so unknown fee/reply keys are rejected at validation, not merely ignored.
-   `normalizeToolArgKeys` (`tools/registry-types.ts:354`) mirrors snake_case into camelCase without
-   deleting the original, which is why `specialist_id`, `second_id` aliases work.
-2. **Dispatcher admission.** `invokeToolCore` (`runner/dispatcher.ts:1084+`) checks round budget,
-   serializability, 64 KiB args, a canonical-hash failure key with three-strike lock, `findTool`,
-   `isAgentAdmitted`, phase, external-labor/dry-run flags, prerequisites, then `validateToolArgs`.
-   The consultation tool is admitted in M/A/E and has no prerequisite.
-3. **Fee authority.** Fee is `SPECIALISTS[id].costCents` times a vet-only standing multiplier
-   (`consultation.ts:463-474`). `requestConsultation` accepts no fee argument; the tool schema
-   exposes no fee property; the invariant bounds the stored fee to the published table
-   (`invariants-extra.ts:1587-1592`). A caller-forged fee cannot be admitted.
-4. **Brief grading.** `briefQuality = clamp(0.6 + len/200, 0.5, 1)` (`consultation.ts:495-497`),
-   stored on the record and re-checked by the invariant; it caps the eventual reply skill at the
-   published accuracy, so a long brief cannot manufacture certainty.
-5. **Settlement once.** `postLedgerEntry` is called once at booking (`:523-539`) and
-   `finance.cashCents` is replaced from the posted ledger (`:540-547`); there is no second fee
-   posting at Night. Cancellation before arrival refunds the same derived cost
-   (`cancelConsultation`, `:1529+`); after the reply is due the fee is forfeited by design.
-6. **Durability / year boundary.** Records carry `requestedYearIndex`; the shared 24-cap and the
-   6-per-specialist cap are counted per year (`:451-462`), while retained records survive across
-   years and are pruned only when over 24 (`:327-364`). `addInfoDays` wraps dates on the same
-   365-day algebra used by all info artifacts.
+- **Public tool / action / schema**: `manage_consultation` with
+  `action=request` (or `verb=request`), optional alias `request_consultation`,
+  and direct `consult_union_rep`; schema fields `specialistId|specialist_id`,
+  `topic|subject`, `brief|question`, `requestKey|key`, `letterId` (union only);
+  `additionalProperties: false`.
+- **Registration / availability**: `TOOL_REGISTRY` includes
+  `consultationToolEntries` (`registry.ts:150`); aliases added at `:987`;
+  `providerVisibleTools()` (`:1006`) exposes both; `availableToolsForState`
+  filters only by phase (`M/A/E`) because no `available`/`prerequisite` is set.
+- **Handler**: `consultationToolEntries[0].tool.invoke`
+  (`registry/consultation.ts:159-360`) resolves action and calls
+  `requestConsultation`; `consult_union_rep` (`:385`) calls
+  `requestConsultation(state, 'union_rep', 'labour', …)`.
+- **Engine mutation**: `requestConsultation`
+  (`engine/consultation.ts:375-627`) validates specialist/topic/scope/livestock,
+  brief length (12..4,000), request key, 90-day duplicate, caps, cash, horizon;
+  computes `briefQuality` and expiry; appends a `ConsultationRecord`;
+  `postLedgerEntry` posts the fee; reputational adjustments for vet/agronomist/
+  nutritionist.
+- **Scheduler / Night caller**: none for booking; replies resolve later via
+  `advanceConsultationNight` (see stage 2).
+- **Persisted state / invariants**: `extendedSystems.consultations.requests`
+  (`ConsultationState`); `assertConsultationState` validates ids, caps, catalog
+  fees (vet/nutritionist stand-priced band), brief quality, arrival/expiry dates.
+- **Observation / alert**: `consultationAlerts` (stage 2) reports pending
+  requests; `manage_consultation action=status` reports request status and
+  budget counters; `consultEnablingTool` names the next tool.
+- **Ledger / NAV**: `professional_fees` debit and `cash` credit in
+  `postLedgerEntry`; `finance.cashCents` recomputed via `accountBalanceCents`;
+  cash flows into NAV via `computeNav` (`engine/scoring.ts:1141`, cash line
+  `:944`).
+- **Exact source symbols**: `SPECIALISTS`, `MAX_CONSULTATIONS`,
+  `MAX_CONSULTS_PER_SPECIALIST`, `MIN_BRIEF_CHARS`, `STALE_ADVICE_DAYS`,
+  `requestConsultation`, `consultationToolEntries`, `consultationAliasToolEntries`.
+- **Evidence class**: source-verified.
 
-## Not established
+## Arithmetic bounds
 
-- Whether any fixed-seed run can book profitably through this rail; needs an authorised run.
-- Dispatcher admission at runtime was not re-probed — classification rests on the static guard
-  chain and closed schema, per the prompt's source-first rule.
+Fees: vet 25,000; agronomist 15,000; nutritionist 12,000; accountant 20,000;
+lawyer 30,000; union_rep 5,000 cents. A worst-case 24-consult year is
+24 × 30,000 = 720,000 cents ($7,200), 7.2% of the 10,000,000-cent opening cash.
+The per-specialist cap is 6 per requested year; the shared cap is 24 per
+requested year.
+
+## Residual notes (not blocking)
+
+- Specialist visits consume cash only; there is no owner-hour cost in
+  `requestConsultation` unlike `get_advice`, so the strategy's time budget is
+  under-priced. Low severity; not required by the prompt.
+

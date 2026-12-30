@@ -1,4 +1,5 @@
 import { uniqueNoticeId } from '../core/ids.ts';
+import { extremeSeverityMidpoint } from './calibrated-weather.ts';
 import { droughtActiveForState, isEventActive } from './events.ts';
 
 export {
@@ -270,8 +271,11 @@ export function updateLivestock(
   const productionSufficiency = Math.min(feedSufficiency, waterSufficiency);
   const feedReserveKg = group.feedReserveKg - feedConsumedKg;
   const waterReserveL = group.waterReserveL - waterConsumedL;
+  // Fractional rations (winter cold uplift) draw whole-kilogram lots, so the
+  // tick need can carry a float tail the reserve cannot exactly match.
   const starved =
-    group.feedReserveKg < feedNeeded || group.waterReserveL < waterNeeded;
+    group.feedReserveKg + 1e-9 < feedNeeded ||
+    group.waterReserveL + 1e-9 < waterNeeded;
   const shortfallMortalityRate =
     (1 - feedSufficiency) * 0.02 + (1 - waterSufficiency) * 0.035;
   const effectiveMortalityRate = Math.min(
@@ -420,8 +424,11 @@ export function createLivestockSystem(
         context.completedClock.ticks,
       );
       const coolerFailure =
-        isEventActive(state.events, 'cooler_failure', context.completedClock.ticks) ||
-        !powerAvailable(state);
+        isEventActive(
+          state.events,
+          'cooler_failure',
+          context.completedClock.ticks,
+        ) || !powerAvailable(state);
       const seed = systemSeed(context);
       // Single regime-aware weather source for the tick.
       const runWx = weatherForRunDay({
@@ -429,22 +436,58 @@ export function createLivestockSystem(
         climate: state.climate,
         yearIndex: context.completedClock.yearIndex,
         day: context.completedClock.day,
+        events: state.events,
+        tick: context.completedClock.ticks,
       });
       const night = context.completedClock.phase === 'night';
+      const heatDomeMortality = isEventActive(
+        state.events,
+        'heat_dome',
+        context.completedClock.ticks,
+      )
+        ? extremeSeverityMidpoint('heat_dome', 'livestockHeatMortality')
+        : 0;
       let ledger = state.ledger;
-      // Bedding draw for every housed species, peaking in winter at 1.5x the 0.5 kg/day
-      // baseline. Consumed farm-wide once per tick; a shortfall costs health, never blocks.
-      const beddingNeedKg = state.livestock.reduce((total, herd) => {
-        if (herd.head <= 0) return total;
+      // Bedding draw for housed species, peaking in winter at 1.5x the 0.5
+      // kg/day baseline. Range stock does not consume indoor bedding; the draw
+      // is allocated in herd order so a shortfall can name the herds that ran
+      // short instead of one farm-wide boolean.
+      const beddingNeeds: { readonly id: string; readonly needKg: number }[] =
+        [];
+      for (const herd of state.livestock) {
+        if (herd.head <= 0) continue;
+        if ((herd.housing ?? 'confined') === 'range') continue;
         const ration = winterRationForHousing({
           speciesId: herd.speciesId,
           housing: herd.housing ?? 'confined',
           cropYearDay: context.completedClock.day,
           tMinC: runWx.tMinC,
         });
-        return total + Math.ceil((herd.head * ration.beddingKgPerHeadDay) / 4);
-      }, 0);
-      let beddingShort = false;
+        const needKg = Math.ceil((herd.head * ration.beddingKgPerHeadDay) / 4);
+        if (needKg > 0) beddingNeeds.push({ id: herd.id, needKg });
+      }
+      const beddingShortHerdIds: string[] = [];
+      {
+        let availableKg = state.inventory.reduce(
+          (total, lot) =>
+            lot.productId === 'straw-bedding'
+              ? total + Math.max(0, lot.quantity)
+              : total,
+          0,
+        );
+        for (const entry of beddingNeeds) {
+          if (availableKg + 1e-9 < entry.needKg) {
+            beddingShortHerdIds.push(entry.id);
+          }
+          availableKg = Math.max(0, availableKg - entry.needKg);
+        }
+      }
+      const beddingShortByHerd = new Set(beddingShortHerdIds);
+      const beddingNeedKg = beddingNeeds.reduce(
+        (total, entry) => total + entry.needKg,
+        0,
+      );
+      let beddingShort = beddingShortByHerd.size > 0;
       let inventory = state.inventory;
       let fields = state.fields;
       let paddocks = state.paddocks;
@@ -460,7 +503,7 @@ export function createLivestockSystem(
           ),
         });
       }
-      if (night) {
+      if (night && isPastureGrowingSeason(context.completedClock.day)) {
         const stage =
           context.completedClock.day < 150
             ? 'early'
@@ -530,7 +573,10 @@ export function createLivestockSystem(
           code: isPastureGrowingSeason(context.completedClock.day)
             ? 'BEDDING_SHORT'
             : 'WINTER_BEDDING_SHORT',
-          message: 'Bedding ran short; housed stock health is slipping',
+          message:
+            beddingShortHerdIds.length > 0
+              ? `Bedding ran short for ${beddingShortHerdIds.join(', ')}; bedding-sensitive stock health is slipping`
+              : 'Bedding ran short; housed stock health is slipping',
         });
       }
       const GROWTH_RATIO = CALIBRATED_GROWTH_RATIO;
@@ -552,6 +598,7 @@ export function createLivestockSystem(
         context,
         animalById,
         beddingShort,
+        beddingShortHerdIds: beddingShortByHerd,
         night,
         runWx,
         foxRaid,
@@ -562,6 +609,7 @@ export function createLivestockSystem(
         livestockCoverFactor,
         livestockDetail,
         seed,
+        heatDomeMortality,
         heatedTroughs:
           state.extendedSystems?.waterOps?.heatedTroughs?.slice() ?? [],
         growthRatio: GROWTH_RATIO,

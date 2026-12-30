@@ -1,58 +1,213 @@
 # Findings and fixes
 
-Severity-ranked. All findings are source-verified in this checkout; **no fixed-seed dispatcher probe was run** and no test command was executed. "Schema-constant inspection" means the derived `TOOL_REGISTRY` was read via a read-only import (no tool call, no model, no settlement), used only to confirm the static `fallbackInputSchema` derivation.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/extra-prompts/information/17-agent-memory-archival-recall-farmer.md`.
 
-## F1 — HIGH: `get_memory`'s generated schema omits every archive/recall selector, so `paginateMemoryArchive` is unreachable from the agent tool surface
+Evidence classes: `source-verified`, `engine-probed`, `dispatcher-probed`.
+Seed-1 probes live in `probes/` and their outputs are cited per finding.
 
-- **Where:** `src/farmbench/tools/registry.ts#fallbackInputSchema` / `#readToolArgKeys` (lines 435–465, 345–389) → generated `inputSchema`/`validationInputSchema` for `get_memory` (lines 844–905); `src/farmbench/tools/input-schema-fallbacks.json#tools.get_memory` (generic vocabulary lacking `archive`, `section`, `entry_id`, `refs`); enforced by `src/farmbench/runner/tool-validation.ts#validateToolArgs` (lines 252–327) and `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line 1362).
-- **Live-caller chain:** agent `get_memory({archive:true})` / `{section:'notes',entry_id:'x'}` / `{action:'recall',refs:[…]}` → `invokeToolCore` → `validateToolArgs` compiles the closed (`additionalProperties:false`) `validationInputSchema` → Ajv `VALIDATION_ERROR` returned at lines 1363–1380 → **handler never runs**. The intended chain `src/farmbench/tools/registry/memory.ts#readMemory` (lines 320–328) → `src/farmbench/engine/memory.ts#paginateMemoryArchive` (lines 742–763) is dead from the dispatcher.
-- **Schema-constant inspection:** `get_memory` provider props = `["cursor","days","from_day","limit","to_day","year_index","zone_id"]`; validation props = same plus camel aliases; `additionalProperties: false`. `archive`, `section`, `entry_id`, `refs`, `action` all absent.
-- **Why it matters:** the core contract — page archived values back by section and entry id with reason and stamp — cannot be exercised by an agent that conforms to the published schema. The only reachable route is the unfiltered full dump, which can be truncated at 512 KiB (`runner/dispatcher-transcript.ts#boundToolResultData`, `runner/limits.ts#MAX_TOOL_RESULT_BYTES`).
-- **Fix:** in `src/farmbench/tools/registry/memory.ts#memoryToolEntries`, add a hand-written `inputSchema` to `get_memory` declaring `action` (enum incl. `recall`), `refs` (string array), `section` (`MemorySection` enum), `entry_id` (string), `archive` (boolean), `cursor`/`limit` (integers), `additionalProperties:false`; and add an `AUDITED_TOOL_ARG_KEYS['get_memory']` honoured entry in `src/farmbench/tools/input-schema-fallbacks.ts` (or extend `TOOL_ARG_KEYS_BY_NAME['get_memory']` in the JSON) so `tool-validation.ts#unsupportedToolArgs` does not reject them. A hand-written schema bypasses `fallbackInputSchema` (registry.ts lines 856–874).
+## F1 — Critical — `get_memory` schema drops `archive`, `section`, `entry_id`, `action` and `refs`, so archive recall and ref recall are unreachable
 
-## F2 — HIGH: `update_memory`'s schema hides/censors the documented patch arguments; `scratchpad`, `deleteSection`, `confirm_delete` are rejected and guarded deletes can never be confirmed
+**Evidence**
 
-- **Where:** `src/farmbench/tools/registry.ts#fallbackInputSchema` / `#mutationToolArgKeys` (lines 435–465, 392–413); `input-schema-fallbacks.json#tools.update_memory`; `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` / `#VALIDATION_ARG_KEYS` (registry.ts lines 638–653); enforced at `runner/dispatcher.ts#invokeToolCore` line 1362.
-- **Live-caller chain:** agent `update_memory({scratchpad:'…'})`, `{deleteSection:'notes'}`, or `{patch:{…},confirm_delete:true}` → `invokeToolCore` → `validateToolArgs` → Ajv on the closed domain-wide `validationInputSchema` → `VALIDATION_ERROR`; handler `tools/registry/memory.ts#update_memory` (lines 422–509) → `parseMemoryPatch` → `applyMemoryPatch` never runs.
-- **Schema-constant inspection:** `update_memory` provider props = `["action","collateralValueCents","collateral_value_cents","limit","verb"]`. Its validation schema contains `patch`, `section`, `value`, `archive`, `entry_id`, `refs`, `cursor`, `limit` but **not** `scratchpad`, `deleteSection`, `confirm_delete` (confirmed absent from `raw.all` and all handler-key sets).
-- **Why it matters:** (a) the documented within-day scratchpad write and legacy `deleteSection` are unreachable; (b) the `CONFIRM_REQUIRED` gate at `tools/registry/memory.ts` lines 491–499 (deletes >3 entries or any entry with an open ref) can never be satisfied, so those deletions are permanently blocked; (c) `patch`/`section`/`value` pass Ajv and are skipped by `unsupportedToolArgs` (not declared in provider `inputSchema`, tool-validation.ts line 151) but are invisible in the published schema, so a schema-conformant agent cannot discover the structured patch form.
-- **Fix:** in `src/farmbench/tools/registry/memory.ts#memoryToolEntries`, add a hand-written `inputSchema` to `update_memory` declaring `patch` (object), `confirm_delete` (boolean), `section` (`MemorySection` enum), `value` (string), `deleteSection` (`MemorySection` enum), `scratchpad` (string), `additionalProperties:false`, and name the arguments in the description. Add honoured entries in `AUDITED_TOOL_ARG_KEYS['update_memory']` (`input-schema-fallbacks.ts`) and add `scratchpad`/`deleteSection`/`confirm_delete` to `ALL_TOOL_ARG_KEYS`/`VALIDATION_ARG_KEYS` (or use the hand-written `validationInputSchema`) so they survive both Ajv and the ignored-argument policy.
+- `probe-01-archive-recall-and-patch.seed1.out`:
+  `get_memory {archive:true}` → `VALIDATION_ERROR` (additional property);
+  `{archive:true, section:'plans'}` and `{..., entry_id:'p1'}` →
+  `VALIDATION_ERROR` (2 and 3 additional properties);
+  `{section:'plans'}` → `VALIDATION_ERROR`;
+  `{action:'recall', refs:['F-001']}` → `VALIDATION_ERROR`;
+  `{cursor:0, limit:50}` → `VALIDATION_ERROR` (`limit must be <= 25`).
+  The directly invoked handler with the same args returns `OK` with 3 archive
+  items and correct reasons.
+- `probe-02-archive-overflow.seed1.out`:
+  `get_memory {archive:true}` → `VALIDATION_ERROR`; the default `get_memory {}`
+  returns all 1,000 archive entries.
 
-## F3 — MEDIUM: scratchpad overwrite through `applyMemoryPatch` is not archived (silent memory loss)
+**Live caller chain**
 
-- **Where:** `src/farmbench/engine/memory.ts#applyMemoryPatch` line 633 (`scratchpad: patch.scratchpad ?? memory.scratchpad`), versus `lat.md/agent-memory.md#Updates and patches` ("archives every previous value it overwrites or deletes").
-- **Live-caller chain:** `tools/registry/memory.ts#update_memory` (lines 422–509) → `parseMemoryPatch` (line 423) → `applyMemoryPatch(memory, parsed.patch, {yearIndex, day})` (lines 501–504). (Currently gated by F2; becomes live as soon as `scratchpad` is declared.)
-- **Why it matters:** the only memory-loss path in `applyMemoryPatch` that is silent; an overwritten scratchpad note cannot be recalled from the archive.
-- **Fix:** when `patch.scratchpad !== undefined && patch.scratchpad !== memory.scratchpad`, append `{section:'notes', entryId:'scratchpad', value: memory.scratchpad, archivedAt, reason:'overwritten'}` via the existing `archiveValue(...)` helper before line 633, accumulating overflow as in `clearScratchpad` (lines 653–672).
+1. `src/farmbench/tools/registry/memory.ts#memoryToolEntries` defines
+   `get_memory` without an `inputSchema`.
+2. `src/farmbench/tools/registry.ts#TOOL_REGISTRY` builds the schema with
+   `fallbackInputSchema` over `src/farmbench/tools/input-schema-fallbacks.json`
+   (`tools.get_memory`: no `archive`, `section`, `entry_id`, `action`, `refs`).
+3. `src/farmbench/tools/registry.ts#readToolArgKeys` keeps only keys in
+   `READ_ARG_ALLOWLIST` or id-family keys matching the description. `archive`,
+   `refs`, `entry_id` and `action` are dropped; the resulting exposed schema is
+   only `cursor, days, from_day, limit, mode, to_day, year_index, zone_id`.
+4. `src/farmbench/tools/registry.ts#isReadTool` matches `get_memory` (`/^get_/`),
+   so `validationInputSchema` becomes `aliasExpandedSchema(inputSchema)` — the
+   dispatcher rejects anything outside that closed set before the handler runs.
 
-## F4 — LOW: identical structured rewrite with reordered keys churns the archive
+**Fix**
 
-- **Where:** `src/farmbench/engine/memory.ts#applyMemoryPatch` line 607 (`JSON.stringify(previousEntry) !== JSON.stringify(entry)`) and `#parseMemoryEntry` lines 255–265 (preserves caller key order).
-- **Why it matters:** the documented "identical re-write creates no churn" fails when the caller sends the same fields in a different order, producing spurious archive entries and consuming the 1,000-entry bound.
-- **Fix:** compare with `src/farmbench/core/canonical.ts#canonicalStringify` (sorts keys; lines 198–199, 217) instead of `JSON.stringify`.
+Give both memory tools an explicit `inputSchema` in
+`src/farmbench/tools/registry/memory.ts#memoryToolEntries`, using
+`schemaWithExtraArgs` from `src/farmbench/tools/registry/schema-extras.ts`
+(the pattern already used by other tools), e.g. for `get_memory`:
 
-## F5 — LOW: archive has no byte budget
+```ts
+import { schemaWithExtraArgs } from './schema-extras.ts';
+// inside get_memory tool object:
+inputSchema: schemaWithExtraArgs('get_memory', 'memory', {
+  section: { type: 'string', enum: [...MEMORY_SECTIONS] },
+  entry_id: { type: 'string', minLength: 1 },
+  archive: { type: 'boolean' },
+  action: { type: 'string', enum: ['recall'] },
+  refs: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
+  cursor: { type: 'integer', minimum: 0 },
+  limit: { type: 'integer', minimum: 1, maximum: 200 },
+}),
+```
 
-- **Where:** `src/farmbench/engine/memory.ts#MEMORY_ARCHIVE_ENTRY_LIMIT` = 1,000 (line 46) with up to 4,000-char legacy values; `src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory` lines 321–329 re-serializes the whole memory object on every commit.
-- **Why it matters:** a long run's snapshots can grow by megabytes; bounded by count, not size. Observability is intact.
-- **Fix:** add a total character/byte cap to `appendArchiveEntry` and publish it in `get_memory`'s description and `lat.md/agent-memory.md#Archival`.
+(and the equivalent explicit `inputSchema` for `update_memory`, see F2).
+If the generated-schema path is preferred instead, add the missing keys to
+`tools.get_memory` in `src/farmbench/tools/input-schema-fallbacks.json` **and**
+add `archive`, `refs`, `entry_id` to `READ_ARG_ALLOWLIST` in
+`src/farmbench/tools/registry.ts`, and keep `action` from being dropped when the
+memory description no longer matches `/Actions?:/`.
 
-## F6 — LOW: archive cursor semantics under overflow are undocumented
+**Regression scenario** (must pass after fix):
 
-- **Where:** `src/farmbench/engine/memory.ts#paginateMemoryArchive` lines 749–755 (numeric cursor over a filtered array) vs `#appendArchiveEntry` lines 53–64 (oldest dropped).
-- **Why it matters:** a held cursor is only valid for the retained suffix; retained entries are not actually skipped because only the oldest drop, but callers cannot rely on this from the docs.
-- **Fix:** document suffix-only cursor validity in `lat.md/agent-memory.md#Archival` or key pages by archive entry identity.
+- Seed 1, two `update_memory` writes to `plans`, then
+  `get_memory {archive:true}` returns `OK` with the overwritten value, reason
+  `overwritten` and the clock stamp;
+  `get_memory {archive:true, section:'plans', entry_id:'p1'}` filters to that
+  entry; `get_memory {action:'recall', refs:['<known id>']}` returns matches.
+- `probe-01` and `probe-02` must change from `VALIDATION_ERROR` to `OK`.
 
-## Resolved since prior audit
+## F2 — Critical — `update_memory` rejects `deleteSection`, `scratchpad` and `confirm_delete`
 
-The prior report in this folder (treated as a historical lead only) contained four findings. Source verification in the current checkout yields:
+**Evidence**
 
-- **Prior F1 (MEDIUM, scratchpad overwrite not archived) — STILL OPEN.** Confirmed at `memory.ts#applyMemoryPatch` line 633; kept as F3 above, with an added reachability caveat (F2).
-- **Prior F2 (LOW, overflow count only visible when archive is paged) — RESOLVED / NOT A GAP.** `get_memory` no-arg returns the full `MemoryState` including `archiveOverflowCount` (`tools/registry/memory.ts` lines 317–318, 398–410); `paginateMemoryArchive` returns `overflowCount` (`memory.ts` line 759); and the operator desk surfaces `archiveOverflowCount` (`src/_elysia/app/src/sessions/memory-desk.ts` line 119). Loss is observable without a filtered archive query. (The separate inability to *page* the archive is now F1.)
-- **Prior F3 (LOW, archive size can occupy megabytes) — STILL OPEN.** Kept as F5.
-- **Prior F4 (LOW, cursor semantics under overflow implicit) — STILL OPEN.** Kept as F6.
-- **Newly discovered this re-run (missed by the prior audit):** F1 and F2 — the generated tool schemas block the archival-recall and patch arguments at the dispatcher boundary. These are the highest-severity findings and change the prior "READY-WITH-GAPS" verdict to **NOT READY**.
+- `probe-01`: `update_memory {deleteSection:'notes'}`,
+  `{scratchpad:'scratch text'}` and `{patch:{...}, confirm_delete:true}` all
+  return `VALIDATION_ERROR` (`must NOT have additional properties`). Direct
+  handler calls to `update_memory` with `deleteSection` / `scratchpad` return
+  `OK`.
+- `probe-05-confirm-delete-deadend.seed1.out`: deleting four `notes` entries
+  returns `CONFIRM_REQUIRED`, then the confirming call with `confirm_delete:true`
+  returns `VALIDATION_ERROR`; all four entries remain. The confirmation path is
+  a dead end.
 
-## Verdict
+**Live caller chain**
 
-The engine-level archival contract holds for sections, structured entries, overflow and persistence, with one silent-loss exception (F3) and two low-level hygiene issues (F4–F6). However, the agent cannot reach `paginateMemoryArchive`, cannot write the scratchpad, and cannot confirm a guarded delete because of the schema-generation gap (F1–F2). Fixing F1–F2 first is required before the loop can be exercised by an agent; F3 must be fixed before scratchpad rewrites are honest.
+- `src/farmbench/tools/registry/memory.ts#memoryToolEntries` (no `inputSchema`).
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` uses
+  `validationSchemaFor('memory', true)` for the non-read tool; its property set
+  comes from `VALIDATION_ARG_KEYS` (`src/farmbench/tools/registry.ts`), which has
+  generic `section`, `value`, `patch` but not `deleteSection`, `scratchpad` or
+  `confirm_delete`.
+- The exported `update_memory` schema likewise omits `section`, `value`,
+  `patch`, `deleteSection`, `scratchpad` and `confirm_delete`, so a provider
+  reading the advertised schema cannot even offer them.
+
+**Fix**
+
+Declare an explicit `inputSchema` for `update_memory` (same mechanism as F1)
+containing:
+
+- `patch`: object (nested section → entry id → entry or `null`),
+- `confirm_delete`: boolean,
+- `section`: enum `MEMORY_SECTIONS`,
+- `value`: string with `maxLength: MEMORY_SECTION_CHARACTER_LIMIT`,
+- `deleteSection`: enum `MEMORY_SECTIONS`,
+- `scratchpad`: string with `maxLength: MEMORY_SCRATCHPAD_CHARACTER_LIMIT`.
+
+With an explicit `inputSchema`, `TOOL_REGISTRY` validates against
+`aliasExpandedSchema(inputSchema)` instead of the broad domain schema, so all
+documented forms reach `parseMemoryPatch`. Alternatively add the three keys to
+`VALIDATION_ARG_KEYS` and to the `tools.update_memory` fallback list, but the
+explicit schema is the durable fix and also fixes discovery.
+
+**Regression scenario**:
+
+- Seed 1: `update_memory {scratchpad:'s'}` → `OK`, `get_memory {}` shows the
+  scratchpad.
+- Seed 1 with four notes: delete all four → `CONFIRM_REQUIRED`; repeat with
+  `confirm_delete:true` → `OK`, entries gone, archive holds four `deleted`
+  records.
+- `update_memory {deleteSection:'notes'}` → `OK` and archives the legacy value
+  with reason `deleted`.
+
+## F3 — Medium — the reachable default `get_memory` response embeds the whole archive
+
+**Evidence**
+
+- `probe-02-archive-overflow.seed1.out`:
+  `get_memory {}` returns `archiveLength: 1000` and
+  `includesWholeArchive: true`.
+- `src/farmbench/tools/registry/memory.ts#readMemory` returns the raw `memory`
+  object when `query.paginated` is false (no query / empty query), and
+  `MemoryState.archive` is a full array with no projection or cap.
+- `lat.md/agent-memory.md#Archival` says an agent should "retrieve old notes
+  linearly without loading them into the active prompt on every turn".
+
+**Fix**
+
+In `readMemory` (`src/farmbench/tools/registry/memory.ts`), when returning the
+unpaginated summary, omit the archive (and expose only its length/overflow
+count), e.g. `{ ...memory, archive: undefined, archiveLength: memory.archive?.length, archiveOverflowCount: ... }`;
+keep the full array reachable only through `archive: true` once F1 lands.
+Also consider removing the 25-item cap on `get_memory.limit` for archive pages
+or raising it to the 200 used by other readers.
+
+**Regression scenario**: after filling 1,000 archive entries,
+`get_memory {}` payload contains no full archive array but reports its length
+and `archiveOverflowCount`; `get_memory {archive:true}` pages it.
+
+## F4 — Low — documentation drift: `end_day` is not the scratchpad-clearing trigger
+
+**Evidence**
+
+- `probe-03-scratchpad-lifecycle.seed1.out`: `end_day` at morning returns
+  `NOT_IN_REFLECTION` (`"end_day only closes the reflection window"`); the
+  day-changing clear happens on `advance_one_day` (scratchpad `""`, archive
+  snapshot written).
+- `lat.md/agent-memory.md#Scratchpad lifecycle` says clearing "fires only after
+  the day actually changes and the phase closes without reflection — an
+  `end_day` trigger, or a night close ...". The code path in
+  `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` still checks
+  `triggerTool === 'end_day'`, which is only reachable from
+  `advance_one_day` and reflection close.
+
+**Fix**
+
+Update the sentence in `lat.md/agent-memory.md#Scratchpad lifecycle` to name
+`advance_one_day` (and the reflection-close `end_day` path) as the callers, and
+align the parameter naming/comment in `phase-advance.ts#advanceSessionPhase` so
+the trigger name no longer suggests the reflection-only `end_day` tool.
+
+**Regression scenario**: doc grep plus `probe-03` reproduces both the
+`NOT_IN_REFLECTION` rejection and the `advance_one_day` clear.
+
+## F5 — Low — scratchpad archive stamp records the new day, not the day the note was live
+
+**Evidence**
+
+- `probe-03`: scratchpad written on day 1 is archived as
+  `{section:'notes', entryId:'scratchpad', value:'scratch-day-1',
+  reason:'deleted', archivedAt:{yearIndex:0, day:2}}`.
+- `src/farmbench/runner/phase-advance.ts#clearRunScratchpad` stamps from
+  `run.state.clock`, and `advanceSessionPhase` calls it on the already-advanced
+  state (`advanced`) after `endPhase` crossed midnight.
+
+**Fix**
+
+Pass the pre-advance clock into `clearRunScratchpad` (add a `stamp` option, and
+in `advanceSessionPhase` supply `completedClock` for the stamp while still
+clearing on `advanced`). That records the day the discarded note was live.
+
+**Regression scenario**: seed 1, scratchpad written on day 1, `advance_one_day`
+→ archive entry `archivedAt.day === 1`.
+
+## Notes (not defects)
+
+- Passive tick changes make `reflectionEligible` true after a phase advance
+  (observed `false → true` on seed-1 morning → afternoon in `probe-03`). That is
+  consistent with `recordReflectionActivity`'s documented event/notice/posting
+  triggers, but it means the "night close without reflection" clear path is
+  uncommon in practice; the clear still happens through `advance_one_day`.
+- `update_memory` alone does not count as reflection (confirmed in `probe-03`:
+  `reflectionEligible` stayed `false`), matching
+  `src/farmbench/runner/reflection.ts#recordMemoryWriteActivity`.
+- No source, test, catalog or `lat.md` files were modified by this audit.

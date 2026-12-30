@@ -1,31 +1,40 @@
-# Stage 2 — Acquisition and tenure (`home_place_40`)
+# Stage 2 — Acquisition and tenure
 
-Verdict: **Partially functional**. The buyout flips tenure, retires the lease and posts cash/ledger once, and `computeNav` values owned land while pricing leased rent as a liability; but the buyout price is derived from another parcel's minimum catalog price (HP40-03) and the parcel mortgage balance is never reconciled with its term-loan twin (HP40-04). Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
-
-## Paths exercised for this parcel
-
-- Starting lease: `buy_land { parcelId: 'home_place_40' }` is the only acquisition path, because `purchase_price_cents_per_acre` is `null`. `isBuyout` is true only while `held.tenure === 'leased' && parcel.starting_lease === true`.
-- Sale: after the buyout, `sell_land { parcelId: 'home_place_40' }` is the only exit; it is refused while a growing annual stand occupies `F-001`.
+**Verdict: Partially functional (source-derived; runtime not re-probed).**
+`buy_land` flips the starting lease to owned and posts cash/NAV/mortgage once. The buyout quote is wrong: it is the cheapest price of an unrelated catalog parcel, not a home_place_40 valuation. A financed parcel mortgage is not reconciled with the term-loan once serviced or refinanced.
 
 ## Evidence matrix
 
-| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `buy_land` (`leases`, order 29, `M/A/E`), schema requires `parcelId`/`parcel_id`, optional `financed`, `amountCents`, `dry_run` | always available; `dry_run` wrapped because `leases` is in `DRY_RUN_DOMAINS` | inline handler | posts ledger, updates `land.parcels`, retires lease, may add term loan | none | `LandParcelState.tenure` flips `leased`→`owned`, `annualRentCents: null`, `marketValueCents` set, `mortgageBalanceCents` set when financed | result reports `buyout`, `retiredLeaseIds`, `downPaymentCents`, `mortgageCents`, `quoteSource` | debit `land` total; credit `cash` down payment; credit `term_loan` mortgage | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`buy_land`, 29) | source-verified |
-| Exposed | `sell_land` (order 29.2, `M/A/E`) | always available | inline handler | posts ledger, removes parcel and every field with that `parcelId`, pays off mortgage loans | none | parcel disappears; lien guard runs first | reports `salePriceCents`, `costBasisCents`, `capitalGainCents`, `closingCostsCents`, `netCashCents`, `mortgagePayoffCents`, `ignoredArgs` | cash = `netCash − mortgagePayoff`; `professional_fees` closing; `term_loan` payoff; `land` credit `min(basis, quote)`; `other_income` gain | `leases.ts#leasesToolEntries` (`sell_land`, 29.2) | source-verified |
-| Reachable | both tools need no hidden state | cash 10,000,000¢ covers the 7,344,000¢ buyout on day 1, or `financed: true` with the 80% LTV floor | `parcelMinimumDownPaymentCents` overrides a lower caller down payment and reports `downPaymentOverridden` | — | — | no invariant blocks it | `ALREADY_HELD` on a repeat buy; `UNKNOWN_PARCEL` on a repeat sale | `src/farmbench/engine/parcel-transfers.ts#parcelMinimumDownPaymentCents`, `#PARCEL_MAX_LTV_PCT` (80) | source-verified |
-| Effective | pricing | `parcelClosingCostsCents` = 2% (`PARCEL_CLOSING_COST_PCT`); sale net deducts the same 2% | `parcelSaleQuoteCents` reads `marketValueCents`; `parcelCostBasisCents` prefers the catalog per-acre price, else `marketValueCents`; `parcelCapitalGainCents` floors at 0 | `revaluedLandQuoteCents` bounded at 3%/yr up to 10 years | basis recorded via `recordPurchaseBasis(landBasisKey(parcel.id))` | no caller price accepted (ignored args echoed) | owned parcels enter `landMarketValueCents`; leased parcels enter `contractedLeaseRentCents` | `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents`, `#parcelCostBasisCents`, `#parcelCapitalGainCents`, `#parcelSaleQuoteCents`, `#parcelSaleNetCashCents`, `#revaluedLandQuoteCents` | source-verified |
-| Settled | NAV | `computeNav`→`collectRawSums` | `landMarketValueCents` skips `tenure !== 'owned'`; `outstandingObligationsCents` adds `parcels[].mortgageBalanceCents`; `termLoanDebt` excludes `land-mortgage-*` ids | `lender.ts#landMortgageLoanId` | invariant `assertLand` requires owned market value and forbids a leased mortgage | `get_nav_breakdown` / `assetSales` expose owned quotes | mortgage counted once through obligations, not again through `termLoanDebt` | `src/farmbench/engine/scoring.ts#computeNav`, `#landMarketValueCents`, `#outstandingObligationsCents`, `#contractedLeaseRentCents` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| `PARCEL_CLOSING_COST_PCT = 2`, closing-cost quote | `src/farmbench/engine/parcel-transfers.ts:11,83-89` | source-verified |
+| `parcelCostBasisCents` includes purchase closing costs, falls back to market value | `parcel-transfers.ts:121-144` | source-verified |
+| `parcelSaleQuoteCents` / `parcelSaleNetCashCents` | `parcel-transfers.ts:146-162` | source-verified |
+| `parcelCapitalGainCents` floors taxable gain at zero | `parcel-transfers.ts:91-119` | source-verified |
+| Starting-lease buyout flips tenure to owned, retires the lease, stops rent | `leases.ts:965-1198` (`buy_land`) | source-verified |
+| Buyout price source | `leases.ts:203-218` (`startingLeaseBuyoutPricePerAcreCents` takes `Math.min` of every catalog sale price) | source-verified |
+| Buyout arithmetic for this parcel | `min = 180,000` (crp_ready_strip_35, C soil) × 40 = 7,200,000 + 144,000 closing = 7,344,000c | source-verified (source arithmetic) |
+| Financed purchase enforces 80% LTV floor | `parcel-transfers.ts:61-81`; `leases.ts:1018-1041` | source-verified |
+| Ledger posts once: `land` debit, `cash` credit, `term_loan` credit | `leases.ts:1052-1098` | source-verified |
+| Owned parcel earns `marketValueCents` in NAV; leased parcel contributes contracted rent only | `scoring.ts:1623-1638` (`landMarketValueCents` filters `tenure === 'owned'`), `scoring.ts:1646-1663` (`contractedLeaseRentCents`) | source-verified |
+| Mortgage liability in NAV comes from `parcel.mortgageBalanceCents`; term-loan twin excluded | `scoring.ts:1673-1680`, `scoring.ts:930-940` | source-verified |
+| Mortgage balance is never updated after loan service/refinance | only writer is `leases.ts:1109`; `serviceDueTermLoans`/`refinance_loan` never touch `parcel.mortgageBalanceCents` | source-verified |
 
-## Source-derived arithmetic
+## Trace
 
-- Buyout price per acre = `min` of every non-null catalog purchase price = 180,000¢ (CRP-ready strip 35, a C-class 35-acre parcel) → 7,200,000¢ + 2% closing = 7,344,000¢. This is unrelated to the 40-acre B-class home place.
-- If financed at the 80% floor: down 1,468,800¢, mortgage 5,875,200¢.
-- A same-year buy then sale loses two 2% closing charges: 7,344,000 → 7,197,120 net cash.
+| Element | Evidence |
+|---|---|
+| Public tool | `buy_land` (leases, phase M/A/E, order 29; hand-written schema `parcelId|parcel_id`, `financed`, `amountCents`, `dry_run`; requires one of `parcelId`/`parcel_id`) |
+| Handler | `src/farmbench/tools/registry/leases.ts:933-1205` |
+| Engine helpers | `parcelClosingCostsCents`, `parcelMinimumDownPaymentCents`, `revaluedLandQuoteCents`, `landMortgageLoanId`, `recordPurchaseBasis` |
+| Persisted state | `state.land.parcels` (tenure owned, marketValueCents, mortgageBalanceCents), `state.finance.termLoans`, `state.finance.cashCents`, `state.ledger`, `programsState.applications` (land basis), retired agreement `terminated: true` |
+| Invariants | owned parcel must have market value; leased parcel cannot carry mortgage (`invariants.ts:1839-1848`) |
+| Observation | `get_field_status` still lists field; parcel features preserved on buyout; `sell_land` observation only for owned |
+| NAV | `land += marketValueCents`; `obligations += mortgageBalanceCents`; rent liability removed when lease retired |
+| Sale path | `sell_land` (leases, M/A/E, order 29.2) uses `parcelSaleQuoteCents`/`parcelCostBasisCents`/`parcelCapitalGainCents`; removes parcel/field; blocks growing crops, work orders and installed machines |
+| Import check | `buy_land` is exported through `leasesToolEntries` and provider-visible (`providerVisibleTools`); no duplicate registration |
 
 ## Findings
 
-- **HP40-03 (High, source-verified)** Starting-lease buyout priced from another parcel's minimum published price.
-- **HP40-04 (High, source-verified)** `LandParcelState.mortgageBalanceCents` is written once at purchase (`leases.ts`, `buy_land`) and never updated when the mortgage term loan is repaid (`src/farmbench/engine/finance.ts#repayTermLoan`) or partially paid; NAV keeps subtracting the stale balance through `outstandingObligationsCents` forever.
-
-Tenure semantics themselves pass: owned parcels earn market value in `computeNav`, leased parcels contribute only the remaining contracted rent as a liability, and a repeat buy/sale is refused.
+- **HP-01 (High): starting-lease buyout priced from another parcel's minimum.** `startingLeaseBuyoutPricePerAcreCents` returns the minimum `purchase_price_cents_per_acre` across the whole catalog. For `home_place_40` that is 180,000¢/ac from `crp_ready_strip_35` (C soil, 35 ac, program_eligible), giving 7,344,000c for a 40-ac B-class home place with a yard/shed/hopper; the next B-class parcel is 790,000¢/ac (`dads_place_240`). This is materially misleading and economically exploitable. Fix: add a parcel-local buyout basis (e.g. `buyout_price_cents_per_acre` or soil/feature-valued `revaluedLandQuoteCents` from a published land-value band) and expose its source on the result. Regression: removing/reordering an unrelated parcel must not change the home_place_40 quote; quote must reflect B-class home ground.
+- **HP-08 (Medium): parcel mortgage never reconciles to the term loan.** `buy_land` writes both `parcel.mortgageBalanceCents` and a `finance.termLoans` record (`land_mortgage:<parcelId>`), while NAV subtracts the parcel field and ignores the term-loan twin. `serviceDueTermLoans`/`refinance_loan` reduce or replace the term loan without writing the parcel field. Within a 365-day horizon the 3,650-day loan is not due, so no single-season drift is observed; a second season, payoff or refinance leaves a stale NAV liability. Fix: derive the parcel mortgage from live `landMortgageLoans`, or update `parcel.mortgageBalanceCents` in the loan service/refinance path. Regression: after a simulated payoff/refinance, NAV obligations equal the live term-loan balance and zero when paid.

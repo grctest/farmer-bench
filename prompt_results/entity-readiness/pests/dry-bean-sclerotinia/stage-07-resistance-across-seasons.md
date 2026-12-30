@@ -1,61 +1,37 @@
 # Stage 7 — Resistance across seasons
 
-Verdict: **fully functional** (source-verified; no runtime probe).
+**Stage verdict: Fully functional for the field-level (whole-field) path; one low-severity zoned approximation (SCL-11).**
+Evidence: source-verified.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon.
+## Live resistance path
 
-## Gate matrix
+- `resistanceFactorAfterSpray(current, { underDosed, sameModeStreak, tankMixConflict })` — `src/farmbench/engine/application-constraints.ts:1814-1838`:
+  - `underDosed` adds `RESISTANCE_UNDERDOSE_INCREMENT = 0.15` (`application-constraints.ts:1803`)
+  - `sameModeStreak >= RESISTANCE_SAME_MODE_TRIP` (2, `application-constraints.ts:1800`) adds `0.1 * (streak - 1)` — the first two passes add nothing and the third adds 0.1
+  - `tankMixConflict` adds `0.05`
+  - clamped to `[0, 1]`.
+- `agronomy#fieldMoaResistance` / `fieldMoaResistanceDetail` (`agronomy.ts:535-645`) rebuilds resistance from completed spray work orders per mode of action in completion order. `underDosed` and `tankMixConflict` come from `sprayResistanceFlags` (`agronomy.ts:507-533`), which read the persisted `effectData.rateLPerAcre` and `tankMixIds`; `tankMixConflict` uses `firstTankMixConflict`. Prior-year, same-mode orders are carried in by `priorYearSpraysByMode` and the streak resets at a year boundary; mechanical weed passes relieve 0.1.
+- `agronomy.ts:1737` passes `Math.min(0.5, fieldMoaResistance(state.workOrders, field.id))` into `fieldPestQuality`, where it reduces the post-spray pressure suppression while the spray is recent. Once resistance reaches `RESISTANCE_SPRAY_GATE = 0.9` (`application-constraints.ts:1812`), `sprayThresholdBlock` refuses another pass.
+- `spatial-nutrients-spray-health.ts:867-876` is the live zoned path; it calls the same helper.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `resistanceFactorAfterSpray`, `fieldMoaResistance`, `projectResistanceTrajectory` exported |
-| Reachable | pass | field resistance read on every agronomy tick and by scouting/status tools |
-| Executed | pass | `fieldMoaResistance` rebuilds from completed work orders and feeds `fieldPestQuality` efficacy |
-| Effective | pass | higher same-mode resistance lowers the post-spray quality reset (`agronomy.ts` lines 1076–1085) |
-| Observable / recoverable | pass | `scout_field` publishes resistance via `sprayResistanceDecision`; `observe-alerts.ts` publishes resistance alerts |
-| Settled / durable | pass | prior-year resistance carried by `priorYearSpraysByMode`; invariants bound factor 0..1 |
-| Repeatable / economical | pass (static) | same-mode streak resets at year boundaries, accumulated factor persists |
+`projectResistanceTrajectory` (`pests.ts:1308`) is only read by `get_spray_stop_status` (`observability.ts:3031`) and is correctly advisory.
+
+## Cross-season persistence
+
+Completed work orders are never pruned by the tick or year boundary, so a year-2 `fieldMoaResistance` still sees year-1 same-mode orders. A second season of dry bean therefore inherits the mode history, and `landed` pressure is also reinforced by `fieldHistory` through the inoculum term in `cropWeatherStress`.
+
+## Findings
+
+- **SCL-11 (Low).** The zoned path passes `sameModeStreak: (zone.sprayApplications ?? 0) >= 2 ? 2 : 0`, which is a count of all sprays rather than a same-mode streak, and hardcodes `tankMixConflict: false`. On a zoned field alternation does not clear the trip and an antagonistic tank mix is not counted.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| `RESISTANCE_SAME_MODE_TRIP = 2` | `application-constraints.ts#RESISTANCE_SAME_MODE_TRIP` line 1774 | source-verified |
-| `RESISTANCE_UNDERDOSE_INCREMENT = 0.15` | `application-constraints.ts` line 1777 | source-verified |
-| +0.05 tank-mix conflict | `application-constraints.ts#resistanceFactorAfterSpray` line 1804 | source-verified |
-| Same-mode streak trip ≥2 | `resistanceFactorAfterSpray` lines 1801–1803 (`0.1 × (streak − trip + 1)`) | source-verified |
-| Live in `agronomy.ts` | `fieldMoaResistance` lines 623–732 calls `resistanceFactorAfterSpray` at 669 and 720; consumed at `agronomy.ts:1713` in `fieldPestQuality` | source-verified |
-| Live in `spatial-nutrients-spray-health.ts` | line 860 calls `resistanceFactorAfterSpray` | source-verified |
-| Prior-year carry persists, streak resets | `fieldMoaResistance` lines 628–675 (`priorYearSpraysByMode`, per-year `lastPriorMode`/`priorStreak` reset at year change) | source-verified |
-| Advisory trajectory has no caller | `grep projectResistanceTrajectory` → only its own definition | source-verified |
-| Invariant bound | `state/invariants.ts` lines 714–716 rejects resistance outside [0,1] | source-verified |
-
-## Complete trace
-
-- **Public tool / action & schema:** `scout_field`, `get_field_status`, and the
-  `field-work-resistance.ts#sprayResistanceDecision` read path; no direct
-  "set resistance" mutation exists (correct — resistance is derived from work).
-- **Registration & availability:** resistance helpers are engine exports; advisory
-  reads are spread into `scout_field` and field status.
-- **Handler:** completed spray orders carry `effectData` with product id and
-  tank-mix flags; `sprayModeOfAction`/`sprayResistanceFlags` derive the mode and
-  under-dose/conflict flags from state/product catalog (not caller labels).
-- **Engine mutation:** resistance is recomputed (not stored as a mutable scalar) —
-  it is a pure fold over persisted completed work orders, hence durable by replay.
-- **Scheduler / Night caller:** agronomy tick calls `fieldMoaResistance` each pass;
-  Night stamps nothing extra.
-- **Persisted state / invariants:** persisted work orders; `assertStateInvariants`
-  bounds the derived factor.
-- **Observation / alert:** `observe-alerts.ts:2555` and `:4010` publish resistance
-  readouts/alerts.
-- **Ledger / NAV:** resistance lowers post-spray efficacy, which can lower realized
-  yield/quality and thus lot value and NAV — no separate posting.
-- **Exact symbols:** `engine/application-constraints.ts#resistanceFactorAfterSpray`,
-  `#RESISTANCE_SAME_MODE_TRIP`, `#RESISTANCE_UNDERDOSE_INCREMENT`;
-  `engine/agronomy.ts#fieldMoaResistance`; `engine/pests.ts#projectResistanceTrajectory`
-  (advisory only).
-
-## Findings referenced
-
-- None. This stage does not re-report the advisory-only `projectResistanceTrajectory`
-  (DBS-05 covers the advisory family generally).
+| Gate | Claim | Source symbol | Class | Result |
+|---|---|---|---|---|
+| Executed | same-mode repeat compounds resistance | `application-constraints.ts:1814-1838`, `agronomy.ts:535-645` | source-verified | pass |
+| Executed | under-dose and tank-mix conflict add increments | `agronomy.ts:507-533` | source-verified | pass |
+| Effective | resistance lowers post-spray suppression | `agronomy.ts:1737`, `fieldPestQuality` | source-verified | pass |
+| Effective | resistance >= 0.9 blocks another pass | `sprayThresholdBlock` (`field-work-resistance.ts`) | source-verified | pass |
+| Durable | resistance carries into next year | `priorYearSpraysByMode` (`agronomy.ts:535`), no work-order pruning | source-verified | pass |
+| Advisory separation | trajectory is hypothetical | `observability.ts:3031` only | source-verified | pass |
+| Zoned accuracy | mode-aware streak and tank-mix flags | `spatial-nutrients-spray-health.ts:872-876` | source-verified | **fail (SCL-11)** |

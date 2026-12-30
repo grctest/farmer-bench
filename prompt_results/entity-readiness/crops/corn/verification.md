@@ -1,29 +1,140 @@
-# Verification - corn
+# Verification
 
-## What was read
-- All non-test Markdown under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`),
-  root `README.md` and `CHANGELOG.md`, read once and reused.
-- `prompts/plan-prompt/crops-01-corn.md` in full.
-- Source anchors cited per stage: `catalog/data/crops/corn.json`,
-  `catalog/data/crops/corn_early.json`, `catalog/schemas.ts`, `catalog/crops.ts`,
-  `catalog/seed-populations.ts`, `engine/yield.ts`, `engine/varieties.ts`,
-  `engine/specialty-contracts.ts`, `engine/harvest.ts`, `engine/harvest-moisture.ts`,
-  `engine/drying.ts`, `engine/storage-logistics.ts`, `engine/market-sale-paths.ts`,
-  `engine/elevator.ts`, `engine/grade-discounts.ts`, `engine/scoring.ts`,
-  `engine/timing-curves.ts`, `engine/crop-completion.ts`, `engine/scheduler/*`.
+Static verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Evidence class: `source-verified` only. No runtime probe, `bun test`, check chain, or
+provider call was executed.
 
-## Evidence used
-- Persona record: seed `1`, ruleset `realism_v1`, canonical opening `standard`,
-  horizon 365 days. This is a declared configuration, not a run.
-- Committed artifact: `docs/reference/scripted-year-baseline.json` (unprofitable on
-  all three seeds) is cited only as dated evidence for the economics caveat.
+## Method
 
-## What was not done
-- No `bun test`, no full check chain, no live model provider, no dispatcher probe
-  (no operator authorization was given). All behavioural claims are therefore
-  source-verified rather than runtime-probed.
+1. Read the required `lat.md/` design docs and root `README.md` / `CHANGELOG.md`.
+2. Enumerated every `src/...ts#symbol` anchor named by the prompt and verified file
+   presence, symbol presence, export status and identifier occurrence counts across `src/`.
+3. Traversed the public surface: `TOOL_REGISTRY` → `availableToolsForState` →
+   `exportToolSchemas`/`fallbackArgKeysFor` → handler → engine mutation →
+   scheduler/Night → observation → ledger/NAV → invariants, recording the source symbol
+   for each stage document.
+4. Checked the §4 specific-symbol list and the post-remediation notes; none of the
+   resolved items were re-filed.
 
-## Result
-- Overall verdict: **Partially functional**.
-- Technical support: complete shared loop, provisional magnitudes.
-- Economic viability: not established (CR-05).
+## Source symbol anchors
+
+| Anchor | File | Symbol | Exported | Callers/occurrences (src) |
+|---|---|---|---|---|
+| `catalog/crops.ts#loadCropCatalog` | yes | yes | yes | 4 |
+| `catalog/schemas.ts#CROP_IDS` | yes | yes | yes | 6 |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | 11 |
+| `engine/varieties.ts#VARIETIES` | yes | yes | yes | 4 |
+| `engine/varieties.ts#varietiesForCrop` | yes | yes | yes | 3 |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes | yes | 22 |
+| `engine/phenology.ts#createCropStand` | yes | yes | yes | 10 |
+| `engine/phenology.ts#gddForDay` | yes | yes | yes | multiple |
+| `engine/phenology.ts#stageForGdd` | yes | yes | yes | multiple |
+| `engine/phenology.ts#stageForStandGdd` | yes | yes | yes | 2 |
+| `engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | yes | **1 (declaration only — F-05)** |
+| `engine/phenology.ts#effectiveGddForDay` | yes | yes | yes | 3 |
+| `engine/phenology.ts#dailyQualityProduct` | yes | yes | yes | 4 |
+| `engine/phenology.ts#predictedFloweringDayFor` | yes | yes | yes | live |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | yes | 17 |
+| `engine/timing-curves.ts#calibratedPlantingYieldFactor` | yes | yes | yes | live (crop-completion) |
+| `engine/timing-curves.ts#calibratedPlantingSoilTempGate` | yes | yes | yes | 3 |
+| `engine/timing-curves.ts#crustingEmergenceLossFraction` | yes | yes | yes | 7 |
+| `engine/timing-curves.ts#replantTriggered` | yes | yes | yes | 5 |
+| `engine/timing-curves.ts#floweringHeatYieldFactor` | yes | yes | yes | 4 |
+| `engine/timing-curves.ts#finalPlantingCoverage` | yes | yes | yes | live |
+| `engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes | yes | live |
+| `engine/timing-curves.ts#greenSnapFactor` | yes | yes | yes | **1 (declaration only — F-03)** |
+| `engine/timing-curves.ts#contractSettlementMode` | yes | yes | yes | live |
+| `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | yes | yes | yes | live |
+| `engine/timing-curves.ts#MULCH_BONUS_CROPS` | yes | yes | yes | live |
+| `engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes | 8 |
+| `engine/yield.ts#waterStressFactor` | yes | yes | yes | 10 (advisory) |
+| `engine/yield.ts#continuousCornYieldFactor` | yes | yes | yes | 2 |
+| `engine/yield.ts#consecutiveCornSeasons` | yes | yes | yes | 2 |
+| `engine/yield.ts#harvestedYield` | yes | yes | yes | live |
+| `engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes | 4 |
+| `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | yes | 5 |
+| `engine/crop-nutrients.ts#nitrogenFruitSetFactor` | yes | yes | yes | 2 |
+| `engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | yes | 3 |
+| `engine/nutrient-demand.ts#betaUptakePeak` | yes | yes | yes | 2 |
+| `engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | yes | 5 |
+| `engine/soil.ts#dailyDenitrificationLossKgHa` | yes | yes | yes | 3 |
+| `engine/soil.ts#nutrientMassBalance` | yes | yes | yes | 4 |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | yes | 10 |
+| `engine/harvest.ts#combineLossFromSettings` | yes | yes | yes | 5 |
+| `engine/harvest.ts#headerMismatchOutcome` | yes | yes | yes | 4 |
+| `engine/harvest.ts#rockIngestionOutcome` | yes | yes | yes | 4 |
+| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | yes | 2 (via calibrated wrapper) |
+| `engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` | yes | yes | yes | 3 |
+| `engine/drying.ts#estimateDrying` | yes | yes | yes | 9 |
+| `engine/drying.ts#planDryerBatch` | yes | yes | yes | 4 |
+| `engine/drying.ts#dryerBatchFuelGallons` | yes | yes | yes | 3 |
+| `engine/drying.ts#aerationEquilibriumMoisturePct` | yes | yes | yes | 4 |
+| `engine/drying.ts#mycotoxinRiskIndex` | yes | yes | yes | 51 |
+| `engine/crop-quality.ts#grainGradeAfterDrying` | yes | yes | yes | 4 |
+| `engine/crop-quality.ts#grainGradeAfterStorageDays` | yes | yes | yes | 5 |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | yes | 3 |
+| `engine/storage-logistics.ts#siloHeatingRisk` | yes | yes | yes | 37 |
+| `engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | yes | yes | 2 |
+| `engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | live |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | 32 |
+| `engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | 13 |
+| `engine/specialty-contracts.ts#identityPreservedSettlementCents` | yes | yes | yes | 5 |
+| `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` | yes | yes | yes | 3 |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 14 |
+| `engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes | 11 |
+| `engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes | 2 |
+| `engine/weather.ts#cropCoefficient` | yes | yes | yes | 3 |
+| `engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` | yes | yes | yes | 2 |
+| `engine/weather.ts#dailyWeather` | yes | yes | yes | 96 |
+| `engine/weather.ts#weatherYearFor` | yes | yes | yes | **1 (declaration only — F-01)** |
+| `engine/phenology.ts#solarGddModifier` | yes | yes | yes | 2 |
+| `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | yes | 7 |
+
+Zero-caller helpers (beyond declarations): `weatherYearFor`, `greenSnapFactor`,
+`advanceStandDayWithClimate`.
+
+## Source files cited
+
+All present: `src/farmbench/catalog/crops.ts`, `catalog/schemas.ts`,
+`catalog/seed-populations.ts`, `catalog/data/crops/corn.json`, `catalog/data/crops/corn_early.json`,
+`catalog/data/varieties/varieties.json`, `catalog/data/equipment.json`,
+`catalog/data/grain-handling.json`, `catalog/data/markets/markets.json`,
+`engine/varieties.ts`, `engine/specialty-contracts.ts`, `engine/phenology.ts`,
+`engine/timing-curves.ts`, `engine/yield.ts`, `engine/soil.ts`, `engine/soil-grading.ts`,
+`engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `engine/fertilizer.ts`,
+`engine/crop-interventions.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`,
+`engine/crop-completion-harvest.ts`, `engine/harvest.ts`, `engine/harvest-moisture.ts`,
+`engine/drying.ts`, `engine/storage-logistics.ts`, `engine/crop-quality.ts`,
+`engine/elevator.ts`, `engine/market-sale-paths.ts`, `engine/reputation.ts`,
+`engine/agronomy.ts`, `engine/agronomy-field-weather.ts`, `engine/weather.ts`,
+`engine/crop-kill-gates.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`,
+`engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`,
+`engine/state/invariants-extra.ts`, `engine/scheduler/work-orders.ts`,
+`tools/registry.ts`, `tools/registry/observability.ts`, `tools/registry/field-work.ts`,
+`tools/registry-work-order-planting.ts`, `tools/registry-work-order-harvest.ts`,
+`tools/registry/markets-tool-sell-spot.ts`, `tools/registry/markets-specialty.ts`,
+`tools/registry/market-channels.ts`, `tools/registry/logistics.ts`, `tools/registry/storage.ts`,
+`tools/registry/community.ts`, `tools/input-schema-fallbacks.ts`, `tools/harvest-gates.ts`.
+
+## lat.md references
+
+All resolved: `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`,
+`lat.md/weather.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/scheduler.md`,
+`lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+`lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+`lat.md/tool-plumbing.md`, `README.md`, `CHANGELOG.md`.
+
+## Summary
+
+- Anchors checked: 78
+- Missing anchors: 0
+- Zero-caller anchors: 3 (`weatherYearFor`, `greenSnapFactor`, `advanceStandDayWithClimate`)
+- Unexported anchors: 0
+- `lat.md` references unresolved: 0
+- Runtime probes: 0

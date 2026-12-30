@@ -1,36 +1,60 @@
-# Stage 2: Preapproval
+# Stage 2 — Preapproval
 
-Verdict: **Partial** · Evidence class: **source-verified**.
+## Claim under audit
 
-Frame: seed 7, `standard`, default opening, 365-day horizon (recorded only; no dispatcher probe). Runtime chronology was **not** re-probed; the defect below is proved by reading the key format and the claim checks.
+The practice must be approved before work begins; a retroactive application
+fails with a specific code.
+
+## End-to-end trace
+
+| Step | Evidence |
+|---|---|
+| Public tool | `apply_eqip_preapproval` (`src/farmbench/tools/registry/programs.ts:1412`) precedes `apply_grant` (`:505`). |
+| Handler | `apply_eqip_preapproval` invoke (`programs.ts:1418`–`1505`): validates known `fieldId` and non-empty `practice`, refuses duplicate with `ALREADY_PREAPPROVED`, refuses `crp_planting` violation with `CONSERVATION_NONCOMPLIANCE`, refuses stacking with `PROGRAM_CONFLICT`, then appends `eqip_preapproval:<year>:<field>:<practice>`. |
+| Mutation | `programsState.applications += eqip_preapproval:<yearIndex>:<fieldId>:<practice>` (`programs.ts:1430`–`1435`). Key builder `eqipPreapprovalKey` (`:214`). |
+| Claim-side gate | `apply_grant` builds `practiceWorkOrderIds` from **all** `status === 'complete'` work orders on the field (`:830`–`838`), then: (a) if any exist and `${!preapproved}` → `PRACTICE_BEFORE_APPROVAL` (`:907`–`920`); (b) if none, and not preapproved → `VALIDATION_ERROR` with `enablingTool: 'apply_eqip_preapproval'` (`:921`–`935`). |
+| Engine gate | `evaluateExtendedProgram` (`src/farmbench/engine/programs.ts:613`–`627`) has a `PREAPPROVAL_REQUIRED` branch keyed on `preapprovalRecords`/`preapprovalKey`, and a `PRACTICE_BEFORE_APPROVAL` branch on `practiceStarted && !approved`. The registry never supplies `preapprovalRecords`, so only the registry branch is ever exercised (EQ-09). |
+| Night caller | None (preapproval is a pure state marker; no Night job consumes it). |
+| Observation | `apply_grant` rejections disclose `enablingTool: 'apply_eqip_preapproval'` and the reason; success returns `preapproved: true`, `fieldId`, `practice`, `practiceWorkOrderIds` (`:1080`). |
+| Ledger effect | None — preapproval posts no ledger entry. |
+| Primary symbols | `apply_eqip_preapproval`, `eqipPreapprovalKey`, `eqipPreapproved`, `eqipPreapprovedPractices`, `evaluateExtendedProgram`. |
+
+## The gap (EQ-03, High)
+
+`apply_eqip_preapproval` does **not** inspect `state.workOrders`, field history or
+the ledger for already-completed practice work, and the persisted marker
+carries no day (`eqip_preapproval:<year>:<field>:<practice>`). A retroactive
+sequence therefore succeeds:
+
+1. complete a work order on `F-001`;
+2. call `apply_grant` for `eqip` → `PRACTICE_BEFORE_APPROVAL` (correct);
+3. call `apply_eqip_preapproval` → `OK` (no check for existing work);
+4. call `apply_grant` again → `preapproved === true`, `practiceStarted === true`
+   → gate `practiceWorkOrderIds.length > 0 && !preapproved` is false → `OK`.
+
+Committed test evidence makes the loophole explicit:
+`tests/unit/engine/wave-i-certifications-programs.test.ts:219`–`250` installs a
+completed work order, observes `PRACTICE_BEFORE_APPROVAL`, then calls
+`apply_eqip_preapproval` **after** the work, and asserts the follow-up
+`apply_grant` returns `OK` (evidence class: `committed-artifact`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Exact source symbol |
-|---|---|---|---|
-| Exposed | Pass | `apply_eqip_preapproval` is a registered programs tool at order 24.2 with a generated closed schema admitting `fieldId` and `practice`. | `src/farmbench/tools/registry/programs.ts:1406-1515`; `src/farmbench/tools/input-schema-fallbacks.ts:1206`, `:1343` |
-| Reachable | Pass | Requires a known field id and a non-empty practice; refuses `crp_planting` noncompliance and CRP stacking conflict; echoes caller `eligibleCostCents`, `acres`, `approved` as ignored. | `registry/programs.ts:1415-1451`, `:1472-1489` |
-| Executed | Pass (shape) | Appends `eqip_preapproval:<yearIndex>:<fieldId>:<practice>` to `programsState.applications`; once per year/field/practice. | `registry/programs.ts#eqipPreapprovalKey` (`:215-221`), `:1447-1471`, `:1490-1508` |
-| Effective | **Fail** | The claim tests only for the *existence* of the exact key. No issue day is stored and no comparison is made to the completed work-order completion tick, so a preapproval obtained after the work satisfies the gate. | `registry/programs.ts:843-850`, `:901-926`, `:990-993`; `src/farmbench/engine/programs.ts:621-627` |
-| Observable | Partial | Claim returns `preapproved: true`; repeat returns `ALREADY_PREAPPROVED`; the raw preapproval key is visible through `get_programs`. No derived EQIP status/due-day row exists. | `registry/programs.ts:1143-1149`, `:1453-1470`; `registry/observe.ts:1382` |
-| Settled | Pass | Preapproval posts no cash or ledger entry. | `registry/programs.ts:1490-1508` |
-| Repeatable | Pass | Exact key is deduplicated per year/field/practice. | `registry/programs.ts:258-268`, `:1453-1471` |
-
-## Complete trace
-
-| Element | Value | Symbol |
+| Gate | Result | Evidence class |
 |---|---|---|
-| Public tool | `apply_eqip_preapproval` → `apply_grant` (practice claim) | `registry/programs.ts:1406`, `:502` |
-| Handler | Preapproval writes the marker; claim reads it via `eqipPreapproved` | `registry/programs.ts:1415-1508`, `:843-850` |
-| Mutation | `programsState.applications += eqip_preapproval:<year>:<field>:<practice>` | `registry/programs.ts:1447-1451`, `:1490-1497` |
-| Night caller | None for preapproval; the claim's `grant_payment` is settled by `grantReceiptsNight` | `engine/finance-system.ts:174`; `engine/finance/transfers-night.ts:260` |
-| Observation | `preapproved` in claim data; `get_programs` raw `applications`; `ALREADY_PREAPPROVED` on repeat | `registry/programs.ts:1143-1149`, `:1453-1470`; `registry/observe.ts:1382` |
-| Ledger effect | None at this stage | `registry/programs.ts:1490-1508` |
-| Evidence class | source-verified | all of the above |
+| Preapproval keyed to field, practice and year | yes | source-verified |
+| Duplicate preapproval rejected (`ALREADY_PREAPPROVED`) | yes | source-verified |
+| Claim with no preapproval and completed work rejected with `PRACTICE_BEFORE_APPROVAL` | yes, at claim time | source-verified |
+| Claim refused while work exists without preapproval | yes | source-verified |
+| Preapproval refused once practice work exists | **no** — EQ-03 | source-verified + committed-artifact |
+| Preapproval precedes work enforced in ordering | **no** — marker has no day | source-verified |
+| `PREAPPROVAL_REQUIRED` reachable from public tool | no (EQ-09) | source-verified |
 
-## Findings
+## Status
 
-- **EQ-03 (High):** a retroactive preapproval defeats `requiresApprovalBeforePractice`. Sequence proved from source: complete a work order on day 40 → call `apply_eqip_preapproval` on day 60 → call `apply_grant` on day 70. `practiceWorkOrderIds.length > 0` is true and `preapproved` is true, so the `PRACTICE_BEFORE_APPROVAL` branch (`:901`) is skipped; `practiceStarted && !approved` is false in `evaluateExtendedProgram` (`:621-627`). Payment posts. Fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
-- **EQ-07 (Medium):** the practice is only a non-empty string (`:1436-1445`); no conservation-practice catalog, acreage or cost expectation is bound. Any label can be preapproved and later used as a claim key.
-- Conservation enforcement at this stage checks only `crp_planting` (stage 3, EQ-06).
-- **Historical:** the prior report's F-01 and F-02 are re-confirmed as EQ-03 and EQ-07; nothing in the current source closes them.
+- Evidence class: `source-verified` only; committed test evidence cited as
+  `committed-artifact`. Not re-probed at runtime.
+- Outcome: **Partially enforced — gate is evadable.** The `PRACTICE_BEFORE_APPROVAL`
+  code exists and fires when state has work and no preapproval, but preapproval
+  can be obtained after the work, so ordering is not enforced.
+

@@ -1,40 +1,71 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable**
+**Status: not verifiable (no fixed-seed run); invariants are wired.**
+Evidence class: `source-verified` for wiring; `runtime-probed` none.
 
-Seed/ruleset/opening/horizon (recorded, **not executed**): `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365, four phases/day. Runtime probe forbidden by operator instruction.
+## Persistence and settlement across ticks
 
-## What source can establish
+- `runTick` (`src/farmbench/engine/tick.ts:83`) advances the clock, runs the
+  system list in fixed order (livestock before machinery), calls
+  `assertSummaryInvariants` after every tick and `assertStateInvariants` when
+  validation is on (`tick.ts:109-122`).
+- `advanceHerdForTick` persists `tankTempC` on the herd every tick; the dairy
+  cooling path is part of the livestock system; `createMachinerySystem` runs the
+  Night pass (odometer, service, lay-up, cold exposure, lease repossession).
+- `postLedgerEntry`/`postOnceKeyedLedgerEntry`
+  (`src/farmbench/engine/ledger.ts:150+`) balance every entry; cash is recomputed
+  from the ledger (`accountBalanceCents`) in the paid handlers.
+- `assertStateInvariants` also runs on post-invoke state in
+  `src/farmbench/runner/dispatcher.ts:1660`, so a bad tool state is rejected.
+- `tankTempC` is bounded −50..100 by `assertHerdMilkingState`
+  (`invariants-livestock.ts:107-109`); the tank machine flows through the
+  generic machinery invariants.
 
-| Gate | Evidence class | Exact source / reality |
+## Profit accounting (source trace)
+
+- Purchase: `equipment` debit / `cash` credit once.
+- Lease: `rent` debit / `cash` credit month 1, 11 future `lease_payment`
+  schedule items, expiry repossesses.
+- Repair: `repairs` debit (parts+labour), `cash` credit for labour, `inventory`
+  credit for yard parts, once-keyed.
+- Lay-up: `repairs` debit / `cash` credit 8,500¢ once per year.
+- Dump: `losses` debit / `livestock_sales` credit (net P&L zero; F-TANK-07).
+- Sale: `cash` debit, `equipment` credit, `other_income`/`equipment_disposal_loss`
+  balancing; auction also subtracts commission and transport.
+- NAV (`scoreFarmRun` → `collectRawSums`, `scoring.ts:852-864`) sums machine
+  `resaleValueCents`; leased machines carry zero, so no double counting.
+
+## Age / year-boundary persistence
+
+- `applyMachineOdometer` runs every phase in every ruleset
+  (`machinery-system.ts:723`), resetting on service.
+- `acquisitionYearIndex`/`acquisitionDay` are stamped for the tank so calendar
+  age flows into `realisticResaleValueCents` and `auctionRealisedGrossCents`.
+- `tankTempC` is not reset at the year boundary; it persists on the herd.
+- `calibrationDays` persists across the year; a thermostat calibrated once
+  lapses after 180 days.
+
+## Repeatability / economic result
+
+- A second-year cycle is structurally supported: the tank persists, the lease
+  can be re-acquired, service/repair/lay-up can repeat.
+- **No fixed-seed 365-day run was performed.** The prompt requires explicit
+  operator authorization for any runtime probe; none was given. Therefore no
+  profitability, terminal-state or no-harness-fault claim is made. Generic
+  reference profitability is not evidence for this entity.
+
+## Evidence matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed / reachable / executed / effective / observable / settled | source-verified | Stages 1–11 trace every stage to a registered tool, handler, engine mutation, Night pass, observation and ledger/NAV posting. Source establishes wiring, arithmetic and gate reachability. |
-| Invariants hold at boundaries | source-verified | `engine/tick.ts#runTick` (83) calls `assertSummaryInvariants` every tick and `assertStateInvariants` (117); `runner/dispatcher.ts` runs `assertStateInvariants` on post-invoke state (1620) plus `assertNoCatalogReferences` (1625); `engine/ledger.ts#assertLedgerBalanced` / `postLedgerEntry` keep postings balanced. |
-| Durable across phase/year | source-verified | Herd `tankTempC`, `productUnits`, `cooler` stamps, machine `condition`/`resaleValueCents`/`calibrationDays`, lay-up `layUpThroughYearIndex = year+1`, lease expiry and repair `readyTick` are all persisted state read by the next tick; `machineAgeYearsAt` computes age from the acquisition stamp. |
-| NAV includes tank and milk | source-verified | `scoring.ts#rawNavSums` machinery fold (780) and inventory fold (771–774); `#scoreFarmRun` (1291) applies holding vs forced basis; leased tanks contribute 0. |
-| Guard paths fail safely | source-verified | Refusals return the original state with a named code (stages 7/11); `postOnceKeyedLedgerEntry`/`hasLedgerOnceKey` and `repairLedgerOnceKey` prevent double posting; `auctionHammerWithReserve` + failed-sale once-fee prevent a second settlement. |
+| Invariants on tick and post-invoke | Pass | `runTick` and `dispatcher.ts:1660`. |
+| Ledger balanced, integer cents | Pass | `postLedgerEntry` / once-keyed helpers. |
+| NAV includes tank | Pass | `scoring.ts:862`. |
+| Persist across tick/year | Pass | `tankTempC`, `calibrationDays`, acquisition age. |
+| 365-day surface without harness faults | Not verifiable | No runtime probe. |
+| Economic viability | Not verifiable | No fixed-seed run. |
 
-## What source cannot establish (hence Not verifiable)
+## Finding
 
-- **No fixed-seed 365-day run was executed.** The prompt's reconciliation — purchase/lease, maintenance, repairs, lay-up and dumped milk against shipped-milk receipts and ending NAV — requires an actual run, which was forbidden. No runtime success is claimed.
-- **Second-year persistence not executed.** The claim that temperature, condition and service history persist into year 2 is source-plausible (persisted seams above) but was not observed across a year boundary.
-- **Economic viability not established.** A used purchase mints at ~574,200¢ against 1,100,000¢ paid (BT-USED-NAV), and neither one seed nor a generic reference dairy margin proves this tank profitable. Technical support and economic viability are reported separately in the [README](README.md).
-- **Guard-path drive not executed.** Rejection codes and once-keys are source-verified but were not exercised through a dispatcher.
-
-## Source-derived arithmetic (committed-artifact + source-verified)
-
-| Quantity | Value | Basis |
-|---|---|---|
-| New / used / lease price, lead | 2,200,000¢ / 1,100,000¢ / 50,000¢ per month / 14 days | `equipment.json:973` |
-| Used mint at purchase (day 1, age 0) | `2,200,000 × 0.58 × (1 − 0.4 hours wear) × 0.75 ≈ 574,200¢` | `transaction-friction.ts#appraisalResaleCents`; `machinery.ts#realisticResaleValueCents` |
-| Warm-tank thresholds | target 3 °C, safe max 4 °C, full dump 9 °C; failure +3 °C/tick; ambient 20 °C | `dairy-operations.ts:184–198` |
-| Cooler capacity needed at 20 °C | `(20 − 3) × 0.12 = 2.04 °C/tick` (`service_cooler` installs min(5, max(1.5, 2.04)) = 2.04); default 1.5 equilibrates near 7.5 °C | `dairy-operations.ts#requiredCoolerCapacityCPerTick`, `#servicedCoolerCapacityCPerTick` |
-| Cooler-failure event | annual p 0.25, 2 ticks → 3 → 6 → 9 °C (full dump reachable in one event) | `events.json#cooler_failure`; `dairy-operations.ts#nextTankTempC` |
-| Cold-exposure bound | ≤8%/night, ≤6 nights/year | `machinery.ts#machineColdExposureLossPct`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` |
-| Auction net | gross × (1 − 0.03) − 15,000¢; ±10% noise; 4%/yr age dep with 0.4 floor; 7,500¢ relist on failure | `machinery.ts#auctionRealisedGrossCents`, `#auctionSettlement`, constants |
-
-## Required fix to make this stage verifiable (not performed here)
-
-Authorize a fixed-seed dispatcher probe: run seed `audit-bulk-tank-2026`, opening `standard`, 365 days, recording buy/lease → bind → collect → cool/fail → dump → service/repair → lay-up → auction → terminal NAV; repeat a second year and drive each guard path. Until then the verdict stays **Not verifiable**.
-
-Back to [pack index](README.md).
+- **F-TANK-07 (Low):** the dump ledger pair nets to zero P&L, so the loss is
+  visible but does not reduce profit.

@@ -1,32 +1,76 @@
 # Stage 1 — Orientation
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Fully functional (source-verified).** The five read tools are registered, provider-visible, `*`-phase and state-derived; none mutates state. Reference guidance is correctly labelled as advisory, not as this farm's economics.
 
-**Stage verdict: Fully functional.** All five orientation reads are registered exactly once, phase `'*'`, provider-visible, and derive their answers from persisted state/catalog or published programme terms. They disclose enabling tools and prerequisites. They are guidance, not proof of this farm's economics.
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default (`configId: standard`), 365-day horizon. Evidence class: `source-verified` only; runtime probe not performed.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
+| Requirement | Anchor | Evidence | Result |
 |---|---|---|---|
-| `get_specialty_terms` exists, phase `*`, markets domain | source-verified | `src/farmbench/tools/registry/markets-specialty.ts:759-803` (`order: 32`, `name/action: get_specialty_terms`, `phase: '*'`); assembled at `src/farmbench/tools/registry.ts:84,171` | Exposed |
-| `get_crop_guide` exists, phase `*`, read-only | source-verified | `src/farmbench/tools/registry/observability.ts:1674` (`name: 'get_crop_guide'`), phase `'*'` per `lat.md/tool-catalog.md:15` | Exposed |
-| `get_input_market` exists | source-verified | `src/farmbench/tools/registry/markets.ts:2023` (`name: 'get_input_market'`); quote/ETA projections in `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` / `#scheduledInputEta` (lat.md/marketing-channels.md:79-105) | Exposed |
-| `get_field_status` exists, phase `*` | source-verified | `src/farmbench/tools/registry/observability.ts:498`; `lat.md/tool-catalog.md:13,15` | Exposed |
-| `get_profit_levers` exists and publishes the specialty-lever hint | source-verified | `src/farmbench/tools/registry/profit-levers.ts:21`; `src/farmbench/engine/profit-opportunities.ts:50-55` (`specialty_sale` → `settle_specialty_contract`, requires a specialty contract and matching lot) | Exposed |
-| No hidden availability prerequisite on the five reads | source-verified | `availableToolsForState` (`src/farmbench/tools/registry.ts:1054-1088`) applies only `available`/`prerequisite`/external-labor/livestock gates; the five entries declare none in their registry literals | Reachable |
-| Observation surfaces deadlines including specialty deliveries | source-verified | `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts:590-672`) scans signed specialty contracts; `buildObservation` (`src/farmbench/engine/observe.ts`) publishes them | Observable |
-| Provider schemas express handler keys | committed-artifact | `src/farmbench/tools/input-schema-fallbacks.json`: `get_specialty_terms` includes `programmeId`/`programme`; `get_malting_n_guidance` handler keys `fieldId`/`nitrogenTiming`/`soilNSupplyLbAc`/`seedLotId` are in `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:917-918,1199-1254,1401-1420`) | Executed |
+| Programme terms readable | `src/farmbench/tools/registry/markets-specialty.ts#get_specialty_terms` (order 32, phase `*`) | Registry entry, all-programme list and single-programme read | Pass |
+| Terms include documents, SKUs, premium, traps | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | `documents`, `approvedSkuIds`, `premiumCentsPerBu`, `deliveryDay`, `obligations`, `traps` | Pass |
+| Unknown programme is recoverable | `get_specialty_terms` catch branch | returns `UNKNOWN_PROGRAMME` with echoed id | Pass |
+| Crop guide readable | `src/farmbench/tools/registry/observability.ts#get_crop_guide` (order 7.5, phase `*`) | Registered read-only guide over catalog crops | Pass |
+| Input market readable | `src/farmbench/tools/registry/markets.ts#get_input_market`, `market-input-read.ts#inputMarketExtras` | Quotes, ETA, `refugeTerms`, in-transit exposure | Pass |
+| Field state readable | `src/farmbench/tools/registry/observability.ts#get_field_status` (order 1.5, phase `*`) | Field stand, trafficability, soil, protein inputs | Pass |
+| Profit levers readable | `src/farmbench/tools/registry/profit-levers.ts#get_profit_levers` (order 151.5, phase `*`) | `settle_specialty_contract` lever published | Pass with caveat (F25-14) |
+| Provider-visible and available | `src/farmbench/tools/registry.ts#providerVisibleTools`, `#availableToolsForState` | Module import: all five present in `providerVisibleTools` and in the morning/night available lists | Pass |
+| No hidden state or magic oracle | handlers read `state` and `context.catalog` only | no ledger/inventory mutation in reads | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tools/actions and schemas.** `get_specialty_terms` (markets, `phase: '*'`, action `get_specialty_terms`, order 32; `programmeId`/`programme` aliases in provider schema). `get_crop_guide` (observe, `'*'`, read-only). `get_input_market` (markets, `'*'`; input quote and scheduled-ETA projections are pure over state/catalog). `get_field_status` (observe, `'*'`). `get_profit_levers` (observe/info, `'*'`), publishing `specialty_sale` with `tool: settle_specialty_contract`.
-- **Registration and availability predicate.** All five are spread into `TOOL_REGISTRY` and sorted by `order` (`registry.ts:841-852`); none declares `available`, `prerequisite`, `placeholder`, or `agentSafe:false`, so `providerVisibleTools()` and `availableToolsForState(state, phase)` admit them in any phase from the opening farm.
-- **Handler → engine mutation.** All five are read-only projections. `get_specialty_terms` returns `SPECIALTY_PROGRAMME_TERMS` (`specialty-contracts.ts:667-1029`) or the programme id list; no ledger, inventory or state write. `get_profit_levers` reads `visibleProfitOpportunities`; `get_input_market` reads `inputMarketObservation` + quote helpers; `get_field_status` reads field/stand truth. No handler mutates the live run (dispatcher commits only handler-returned replacement state).
-- **Scheduler/Night caller.** None. These are perception tools.
-- **Persisted state and invariants.** Reads only. Programme terms are a constant table; `get_specialty_terms` for an unknown id returns `UNKNOWN_PROGRAMME` (non-destructive).
-- **Observation/alert.** `buildObservation` publishes deadlines and opportunities; `noticeEnablingTool` (`observe-alerts.ts`) normalises hints so `settle_specialty_contract` resolves as a registered id.
-- **Ledger/NAV settlement.** None by design; `lat.md/tools.md:37` labels advisory numbers with `settlementInput: false`.
-- **Exact source symbols.** `specialtyProgrammeTerms`, `SPECIALTY_PROGRAMME_TERMS`, `visibleProfitOpportunities`, `inputMarketQuote`, `scheduledInputEta`, `buildObservation`, `namedDeadlines`.
-- **Repeatability/economics.** Repeatable reads; no cost. Guidance is explicitly not evidence of persona profitability (`lat.md/compliance-trade.md:71-77`, prompt §2).
+### `get_specialty_terms` (`*`)
 
-**Recovery.** Unknown programme id → `UNKNOWN_PROGRAMME` with the id echoed; the agent can re-read the programme list with a no-argument `get_specialty_terms`. No destructive path.
+- **Schema (provider-visible):** generated from `fallbackArgKeysFor('get_specialty_terms')` and narrowed for read tools: `action`, `programme`, `programme_id`, `dry_run`. The handler also accepts `programmeId` as a direct read (`stringArgAny`), although canonicalisation drops the camel duplicate in favour of `programme_id`.
+- **Registration / availability:** `markets-specialty.ts`, order 32, domain `markets`, phase `*`; no `available` or `prerequisite` predicate; provider-visible.
+- **Handler:** reads `programmeId`/`programme`; returns `SPECIALTY_PROGRAMME_TERMS.map(...)` when empty or `specialtyProgrammeTerms(id)`.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** none written.
+- **Observation/alert:** none.
+- **Ledger/NAV:** none.
+- **Evidence class:** `source-verified`.
+
+### `get_crop_guide` (`*`)
+
+- **Schema:** read-tool generated schema with `crop_id`, paging keys and `action`.
+- **Registration/availability:** `observability.ts`, order 7.5, `readOnly: true`, phase `*`.
+- **Handler:** reads catalog crop definitions; advisory only.
+- **Mutation:** none. **Night:** none. **Ledger/NAV:** none.
+- **Evidence class:** `source-verified`.
+
+### `get_input_market` (`*`)
+
+- **Schema:** read-tool generated keys (`supplier_id`, `inputProductId`, `cursor`, `limit`, `from_day`, `to_day`, `year_index`, `zone_id`, `action`); non-applied filters are echoed in `ignoredArgs` by `ignoredMarketReadArgs`.
+- **Registration/availability:** `markets.ts`, order 73.x, phase `*`.
+- **Handler:** `inputMarketQuote` for each catalog product plus `inputMarketExtras`.
+- **Engine mutation:** none; quote path re-runs seeded strike/shock draws without mutating.
+- **Observational value:** in-transit cents, scheduled count, `seedShortageAlerts`, `refugeTerms` (`requiredRefugePct: 0.2`, `enablingTool: order_input`), market rhythm/events.
+- **Evidence class:** `source-verified`. Note: the refuge terms are published although no programme currently makes them applicable (F25-04).
+
+### `get_field_status` (`*`)
+
+- **Schema:** read-tool generated keys including `field_id`, `field_ids`, `zone_id`, paging keys.
+- **Registration/availability:** `observability.ts`, order 1.5, phase `*`.
+- **Handler:** projects stand, trafficability, soil, crop protection and `proteinInputs` (including malting guidance readout).
+- **Mutation:** none. **Ledger/NAV:** none.
+- **Evidence class:** `source-verified`.
+
+### `get_profit_levers` (`*`)
+
+- **Schema:** explicit `{ focus?: string }` (`additionalProperties: false`).
+- **Registration/availability:** `profit-levers.ts`, order 151.5, domain `finance`, `readOnly: true`, phase `*`.
+- **Handler:** `visibleValidatedProfitOpportunities(state)` plus `fullOpportunityReport(state)` and an optional catalog `advisoryBand` tagged `settlementAuthority: false`.
+- **Caveat:** relevance for `sell_specialty_ip` reads `extendedSystems.specialtyContracts` and a flat `lot.programmeId` (`profit-opportunities.ts`), neither of which is the live seam (`signedSpecialtyContracts` / `lot.specialtyIdentity.programmeId`). A signed IP corn lot can therefore fail to expose the lever. Recorded as F25-14 (Low).
+- **Evidence class:** `source-verified`.
+
+## Findings identified in this stage
+
+- F25-11 (schema omits `fieldId` on `get_malting_n_guidance`) is traced in [04-production.md](04-production.md).
+- F25-14 (stale profit-lever relevance seams), Low.
+
+## Result
+
+Orientation data is discoverable without hidden state; reference documents are clearly separated from settlement authority. No blocker in this stage.
+

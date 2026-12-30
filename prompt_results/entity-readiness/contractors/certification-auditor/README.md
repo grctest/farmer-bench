@@ -1,76 +1,67 @@
-# Certification auditor program relationship audit (`certification_auditor`)
+# Certification auditor — FarmBench individual-entity audit
 
-Fresh-campaign re-audit of FarmBench agentic readiness for one verification
-counterparty: the six certification programs (transition years, audit
-probabilities, premiums, per-acre costs), the seeded-audit design and the fact
-that no inspector can be hired, the Night and sale audit paths, record
-completeness, false-claim suspension, reinstatement, and resolution of a
-certified sale.
-
-## Fixed audit context
-
-| Item | Value |
-|---|---|
-| Seed | `farmbench-audit-certification-auditor-02` |
-| Ruleset | `realism_v1` (the only ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks (one crop year) |
-| Runtime probe | **None performed.** No operator authorisation; the run was not executed and runtime behaviour is marked *not re-probed*. |
-
-The seed is the fixed context for a future probe; no fixed-seed run was executed
-in this audit.
+Source-first audit of `prompts/plan-prompt/contractors-19-certification-auditor.md`, re-derived from the current tree on 2026-12-28. The earlier static-anchor report files in this directory were replaced. `prior/` and `probes/` (if present) were not touched.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** Enrollment, dated records, the
-  seeded Night audit, sale-time audit, suspension, paid reinstatement and
-  certified-sale premium resolution all exist and are wired end to end
-  (source-verified). The audit is evadable with repeated records, the run seed
-  is returned by `compile_audit_packet`, that same tool is an on-demand audit
-  with weaker consequences, and several status/outlet/schema paths diverge.
-- **Economic: Not established** (no fixed-seed run). Source arithmetic shows the
-  premium is not a stable function of enrolled acres: a token-acre livestock
-  enrollment buys the full 8%/10% premium on every product sale (Critical),
-  crop premiums divide acres by sale units per call (bulk sales lose almost
-  everything; split sales recover the full rate), and three-year `organic`
-  cannot certify inside 365 days so its fee is an in-year loss by design.
+**Partially functional** (source-verified; no runtime probe was performed).
 
-## Findings
+- **Technical support:** **Partially functional.** The certification counterparty is wired end to end: six catalog programs with the published terms, seeded annual audit draws at Night and on sale/packet paths, a live record-completeness gate, suspension and reinstatement, certified-sale premium resolution across every crop, forage, specialty, direct, elevator and livestock sale outlet, once-only ledger settlement, scoring/NAV inclusion and invariant registration. Two source-verified defects block a clean end-to-end season: a duplicate audit-outcome marker that trips `assertProgramsState` after a sale/packet draw ahead of Night (CA-01, Critical), and filed records being erased by `reinstate_certification` (CA-02, High). Duplicate dated records can also satisfy completeness and evade the audit (CA-03, High).
+- **Economic result:** **Not verified.** No fixed-seed dispatcher probe was run (no operator authorization). Source-derived arithmetic: the 3-year `organic` program cannot pay inside a 365-day season (carryover only); `organic_transitional` (9% premium, 1,500¢/acre, 2 records/year) breaks even at ~33.3 units/acre at a 500¢/unit price; `local_csa` (12%, 800¢/acre) at ~13.3 units/acre — see [12-profit-repeatability.md](12-profit-repeatability.md). One seed or one price would not establish entity profitability.
+- **Overall verdict:** **Partially functional.**
 
-18 open: **1 Critical, 4 High, 8 Medium, 5 Low**. Previous finding CERT-06
-(prompt terms vs catalog) is resolved: the prompt's six program rows now match
-`src/farmbench/catalog/data/certifications/certifications.json` exactly.
+## Configuration recorded for this audit
 
-Full detail: [findings-and-fixes.md](findings-and-fixes.md).
+| Item | Value |
+|---|---|
+| Fixed seed (declared) | `certification-auditor-2026-12-28` |
+| Ruleset | `standard` |
+| Opening scenario | `buildStartingState` over the standard catalog bundle |
+| Horizon | 365 days (year 0, day 1..365); year-1 carryover considered for `organic` |
+| Runtime probe | **not performed** |
 
-## Documents
+## Evidence classes used
 
-| §3 stage | Document | Result |
+- `source-verified` — read from current `src/` on 2026-12-28.
+- `committed-artifact` — checked-in catalog JSON / test files.
+- `historical` — prior reports / operator notes (never used to establish current status).
+- `runtime-probed` — **none** in this audit.
+
+## Report contents
+
+- [verification.md](verification.md) — anchors, commands/outputs, what was and was not run.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
+- [01-identity-discovery.md](01-identity-discovery.md) — six programs, tool registration, missing `hire_inspector`.
+- [02-real-effects-vs-records.md](02-real-effects-vs-records.md) — certified sale resolution versus record-only certification.
+- [03-best-time-engage.md](03-best-time-engage.md) — transition lead times, unreachable programs, eligibility readout.
+- [04-worst-time-audit-consequences.md](04-worst-time-audit-consequences.md) — incomplete records, false claims, suspension and fine.
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) — seeded audits, no capacity, idempotent enrolment, integer cents.
+- [06-pricing-reputation.md](06-pricing-reputation.md) — premium/cost arithmetic and standing limits.
+- [07-service-quality-gates.md](07-service-quality-gates.md) — Night audit, completeness, suspension/reinstatement.
+- [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) — lapse, failure, recovery.
+- [09-fields-herds-machines-staff.md](09-fields-herds-machines-staff.md) — record coupling, no labour dependency, outlet parity.
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) — ledger posting, cash/NAV, scoring, persistence.
+- [11-standing-reputation.md](11-standing-reputation.md) — standing neutrality.
+- [12-profit-repeatability.md](12-profit-repeatability.md) — cost/risk versus premium, carryover.
+- [13-invariants-guards-durability.md](13-invariants-guards-durability.md) — invariants, guards, 365-day durability.
+
+## Findings at a glance
+
+| ID | Severity | Summary |
 |---|---|---|
-| 1 Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Pass with discovery gaps (CERT-04, CERT-05) |
-| 2 What it does vs. records | [02-real-effects-vs-records.md](02-real-effects-vs-records.md) | Pass with outlet gap (CERT-16) |
-| 3 Best time to engage | [03-best-time-engage.md](03-best-time-engage.md) | Partial (CERT-15, CERT-14) |
-| 4 Worst time and audit consequences | [04-worst-time-audit-consequences.md](04-worst-time-audit-consequences.md) | Partial (CERT-01, CERT-02) |
-| 5 Booking, lead time, capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Partial (CERT-09, CERT-19) |
-| 6 Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Partial technically; economic Fail (CERT-10, CERT-11) |
-| 7 Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partial (CERT-01, CERT-02, CERT-09) |
-| 8 Cancellation, penalties, failure modes | [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) | Partial (CERT-12, CERT-13, CERT-18) |
-| 9 Fields, herds, machines, staff | [09-fields-herds-machines-staff.md](09-fields-herds-machines-staff.md) | Pass with caveats (CERT-16) |
-| 10 Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Pass with caveat (CERT-07) |
-| 11 Standing and reputation | [11-standing-reputation.md](11-standing-reputation.md) | Pass; standing-neutral flagged (CERT-17) |
-| 12 Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable at runtime; economics not established (CERT-10, CERT-11, CERT-12) |
-| 13 Invariants, guards, 365-day durability | [13-invariants-guards-durability.md](13-invariants-guards-durability.md) | Not verifiable at runtime; source paths hold (CERT-19) |
+| CA-01 | Critical | Duplicate audit-outcome marker crashes `assertProgramsState` after a pre-Night sale/packet draw |
+| CA-02 | High | `reinstate_certification` erases the filed `records` array |
+| CA-03 | High | Duplicate dated records satisfy completeness and evade the audit |
+| CA-04 | Medium | `expectedRecords` disagrees with `certificationRecordsComplete` for multi-year programs |
+| CA-05 | Medium | Livestock-product premium is volume-capped despite the "not volume-capped" readout |
+| CA-06 | Medium | Reinstated incomplete claim is re-suspended at sale but skipped at Night (inconsistent recovery) |
+| CA-07 | Medium | `apply_certification` defaults `acres` to all-farm acreage and never previews practice readiness |
+| CA-08 | Medium | Night audit suspension emits no notice; `lastAuditPassed` is false on skipped draws |
+| CA-09 | Low | Stale `certification_reinstatement` deadline after a suspension lapses; wrong year rollover |
+| CA-10 | Low | `reinstateCertification` forces `lastAuditPassed: true` even when status is still `applying` |
+| CA-11 | Low | `assertCertifications` does not validate suspension dates or record dedupe |
+| CA-12 | Low | `apply_certification` schema advertises ignored `answers`/`notes`; no required-alternative clause |
+| CA-13 | Low | `compile_audit_packet` defaults to enforcing a draw and skips the violation/fine path |
+| CA-14 | Low | Transitional-definition handling differs between read/write/sale paths |
 
-Method and claim limits: [verification.md](verification.md).
-
-## Evidence classes
-
-- **source-verified** - read directly in the current source tree; current status.
-- **committed-artifact** - a checked-in test, catalog JSON, generated tool
-  reference or changelog entry; dated evidence, not proof that today's source
-  behaves identically.
-- **runtime-probed** - none in this audit.
-- **historical** - prior audit notes or prompt annotations; context only.
-
-Output path: `prompt_results/entity-readiness/contractors/certification-auditor/`.
+The operator-note caveat that the audit-schedule readout lists per-day draws is **not current**: `seededAuditSchedule` returns only `basis`, `bookable`, `seedBound` and `auditProbabilityPct`.

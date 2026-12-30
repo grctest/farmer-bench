@@ -1,42 +1,128 @@
-# Verification record: grazing disaster aid
+# Verification
 
-## What was checked and how
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe was run (no explicit operator authorisation); no `bun test`, full
+check chain, or live model provider was invoked.
 
-- **Method:** source-first static audit. No `bun test`, no full check chain, no live model provider and no dispatcher probe (none authorized). **Runtime behavior was not re-probed.**
-- **Evidence frame (recorded, not executed):** seed **7**, `standard` ruleset, default opening scenario (no pre-existing pasture assignment, aid filing, acreage report or insurance policy), horizon **365 days / 1,460 ticks / 4 phases per day**. No seed-1 or reference profit figure is used as evidence.
-- **Labels:** **source-verified** for all current statements; **historical** only for quoted prior-audit leads. There are no **runtime-probed** or **committed-artifact** claims. Source-derived arithmetic (e.g., `350 + 45 → 365`, the `earliestFiledDay` guard) proves structural impossibility/defect but not dispatcher success.
-- **Design docs read first:** `lat.md/information-programs.md` (`#Programs`, `#Insurance`, `#Final program readout`), `lat.md/environmental-systems.md` (`#Weather, physics and reachability`, `#Fail-closed gates and recovery`), `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`, `lat.md/finance-night.md`, plus the implementation map `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and root `README.md` / `CHANGELOG.md`. No `plans/` or `deferred/` was used to establish status.
+Evidence classes in this report: **source-verified** (current files read here),
+**committed-artifact** (existing tests/docs inspected, not executed), **historical**
+(prompt notes / prior report naming, not treated as current evidence), **runtime-probed**
+(none).
 
-## Source files inspected (symbols)
+## Audit identity
 
-- `src/farmbench/engine/disaster-aid.ts` — `DISASTER_AID_KINDS:8`, `FORAGE_DISASTER_EVENTS:13`, `DISASTER_AID_RATES_CENTS:23`, `DISASTER_AID_POOLS_CENTS:36`, `DISASTER_AID_NOTICE_DAYS:43`, `DISASTER_AID_DOCUMENT_IDS:46`, `DISASTER_AID_LAG_DAYS:53`, `AidFiling:61`, `aidFilingFor:78`, `recordAidFiling:90`, `farmAcreageForAid:132`, `eventCoversLossDay:143`, `disasterEventActiveOnDay:168`, `disasterRecoveryKey:177`, `insuredRecoveryCentsForEvent:186`, `disasterRecoveryPaidCents:221`, `disasterRecoveryCapCents:236`, `aidRequiredDocuments:240`, `disasterAidStatus:271`, `evaluateDisasterAid:378` (notice `:410`, cap `:491`, due day `:542`).
-- `src/farmbench/tools/registry/disaster-aid.ts` — `disasterProgramPrerequisites:45`, `disasterAidDedupeKey:72`, `disasterAidToolEntries:81` / `claim_disaster_aid:85` (kind `:93`, verified acres `:139`, required docs `:154`, evaluate call `:166`, dedupe `:248`, ledger/state write `:257-308`).
-- `src/farmbench/tools/registry/logistics.ts` — `file_disaster_aid_documents:2167-2257`.
-- `src/farmbench/tools/registry/programs.ts` — `DISASTER_PROGRAMS:81` (`grazing_disaster:109`, `feed_disaster:96`), `apply_grant:506` (disaster redirect `:545-560`), stacked disaster path `:562-752`.
-- `src/farmbench/engine/programs.ts` — `programStackingConflict:78`, `programStackingAllowed:108`, `evaluateExtendedProgram:557`, `extendedProgramPaymentCents:654`.
-- `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight:260-326`; `src/farmbench/engine/finance-system.ts:164` (insurance settlement), `:174` (grant receipts).
-- `src/farmbench/engine/finance/insurance-night.ts` — `disasterRecoveryRoomCents:141-175`, `insuranceSettlementNight:177`, cap application `:389-421`.
-- `src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet:101` (and absence of any `disasterRecovery` symbol).
-- `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss:1442-1521`.
-- `src/farmbench/tools/registry/quotes.ts#getDisasterAidStatus:912-945`; `src/farmbench/tools/registry/events.ts#eventsToolEntries:45-98`.
-- `src/farmbench/catalog/data/events/events.json` — catalog event ids and probabilities (drought `:5`, flood `:50`, heat_wave `:158`, cold_snap `:176`, forage_failure `:221`, winter_storm `:230`, heat_dome `:167`, blizzard `:275`, severe_drought `:311`).
-- `src/farmbench/tools/registry.ts:39,181` (registry assembly); `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion:844-859` (live caller `:872`); `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS/#REPLANT_YIELD_FACTOR:168-170`.
+- Seed: fixed reference `grazing-aid-audit-2026-12-29` (no probe executed)
+- Ruleset: default
+- Opening scenario: default `buildStartingState(catalog)` — one 40-acre field `F-001`
+  with `pastureAcres` optional/absent until set by `setPastureAcres`
+- Horizon: 365 days × 4 phases (1,460 ticks)
+- Persona: AI agent limited to the public tool surface
 
-## Verdict reconciliation
+## Source symbol anchors (prompt section 4)
 
-| Stage | Verdict | Decisive evidence |
-|---|---|---|
-| 1 Program identity | Partial | Own rate/pool/seeded constants, caller amount rejected; `kind` is caller-trusted (GD-H1) |
-| 2 Event authority | Partial | Allowlist enforced on both paths and events observable; severe hazards omitted (GD-M2) |
-| 3 Evidence | Partial | Filing/claim consistency enforced; documents and acres self-attested (GD-H2, GD-H3, GD-L1) |
-| 4 Lag and dedupe | Partial | Notice clock and event dedupe sound; lag clamped and re-filing backdates (GD-M1, GD-M3) |
-| 5 Payment and stacking | Partial | One pool payment, one receipt, feed and crop-insurance bounded; non-crop cover uncapped (GD-L4) |
+| Anchor | Line | Exported | Used by |
+|---|---|---|---|
+| `engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` | 13 | yes | `eventCoversLossDay` 176; `disasterRecoveryView` 203 |
+| `engine/disaster-aid.ts#DISASTER_AID_RATES_CENTS` | 23 | yes | claim handler 543; `DISASTER_PROGRAMS` 116 |
+| `engine/disaster-aid.ts#DISASTER_AID_MAX_RATE_CENTS` | 31 | yes | `disasterRecoveryCapCents` 262 |
+| `engine/disaster-aid.ts#DISASTER_AID_POOLS_CENTS` | 36 | yes | claim handler 166; `disasterAidPoolRemaining` 276 |
+| `engine/disaster-aid.ts#DISASTER_AID_NOTICE_DAYS` | 44 | yes | `evaluateDisasterAid` 435; `disasterAidStatus` 352 |
+| `engine/disaster-aid.ts#DISASTER_AID_LAG_DAYS` | 54 | yes | `evaluateDisasterAid` 567; response 331 |
+| `engine/disaster-aid.ts#DISASTER_AID_DOCUMENT_IDS` | 47 | yes | filing 2336; `evaluateDisasterAid` 446 |
+| `engine/disaster-aid.ts#REQUIRED_AID_DOCUMENTS` | 57 | yes | filing 2361; claim 157 |
+| `engine/disaster-aid.ts#recordAidFiling` | 116 | yes | filing handler 2372 |
+| `engine/disaster-aid.ts#aidFilingFor` | 104 | yes | claim 123; status 320 |
+| `engine/disaster-aid.ts#farmAcreageForAid` | 158 | yes | filing 2343; claim 177; status 311 |
+| `engine/disaster-aid.ts#eventCoversLossDay` | 168 | no (module fn) | `disasterEventActiveOnDay` 199; `insuredRecoveryCentsForEvent` 234 |
+| `engine/disaster-aid.ts#disasterEventActiveOnDay` | 194 | yes | filing 2350; evaluate 426; status 316; insurance-night 149 |
+| `engine/disaster-aid.ts#disasterRecoveryKey` | 203 | yes | evaluate 516; insurance registry 1086; recovery view |
+| `engine/disaster-aid.ts#insuredRecoveryCentsForEvent` | 211 | yes | `disasterRecoveryPaidCents` 255; recovery view 265 |
+| `engine/disaster-aid.ts#disasterRecoveryPaidCents` | 247 | yes | evaluate 522; recovery view 264 |
+| `engine/disaster-aid.ts#disasterRecoveryCapCents` | 261 | yes | evaluate 528; status 351; recovery view 260 |
+| `engine/disaster-aid.ts#aidRequiredDocuments` | 265 | yes | status 309; recovery view 329 |
+| `engine/disaster-aid.ts#disasterAidPoolRemaining` | 272 | yes | status 310; recovery view 323 |
+| `engine/disaster-aid.ts#disasterAidStatus` | 297 | yes | `quotes.ts` 964; recovery view 322 |
+| `engine/disaster-aid.ts#evaluateDisasterAid` | 404 | yes | claim handler 169 |
+| `tools/registry/disaster-aid.ts#disasterAidToolEntries` | 84 | yes | `tools/registry.ts` 182 |
+| `tools/registry/disaster-aid.ts#disasterProgramPrerequisites` | 46 | yes | claim 140 |
+| `tools/registry/disaster-aid.ts#disasterAidDedupeKey` | 76 | yes | claim 251 |
+| `tools/registry/disaster-aid.ts` `claim_disaster_aid` | 87 | n/a | registry |
+| `tools/registry/logistics.ts` `file_disaster_aid_documents` | 2304 | n/a | registry |
+| `tools/registry/quotes.ts` `get_disaster_aid_status` | 950 | n/a | registry |
+| `tools/registry/programs.ts#DISASTER_PROGRAMS` | 81 (`grazing_disaster` 108) | no (module const) | `apply_grant` 561; `close_program_documents` 1846 |
+| `engine/finance/transfers-night.ts#grantReceiptsNight` | 290 | yes | `finance-system.ts` 172 |
+| `engine/finance/insurance-night.ts#disasterRecoveryRoomCents` | 140 | no (module fn) | `insuranceSettlementNight` 425 |
+| `engine/disaster-recovery-view.ts#disasterRecoveryView` | 198 | yes | `observe-views.ts` 3107 |
+| `engine/non-crop-insurance.ts#claimNoticeMet` | 101 | yes | `evaluateDisasterAid` 435 |
+| `engine/forage.ts#setPastureAcres` | 172 | yes | bounds `pastureAcres` to `field.acres` |
 
-Overall: **Partially functional** — 0 Critical, 3 High, 3 Medium, 4 Low.
+## New / renamed symbols from the prompt notes
 
-## Limits
+| Symbol | File | Exported | Evidence class |
+|---|---|---|---|
+| `applyReplantFieldCompletion` | `engine/water-operations.ts` 890 | yes | source-verified |
+| `REPLANT_SEED_UNITS` | `engine/emergency-response.ts` 168 | yes | source-verified |
+| `activeHazardCount` | `engine/events.ts` 1397 | yes | source-verified |
+| `compoundLossFactor` | `engine/events.ts` 1428 | yes | source-verified |
 
-- No 365-day run was executed, so reachability of a specific seed's event, the cash receipt on its due day and final NAV are not proven; they are inferred from live registrations and deterministic symbol traces only.
-- Stacking with feed aid and crop insurance was traced by symbol and arithmetic, not exercised; non-crop insurance was checked by absence of a shared-cap reference.
-- Provisional rate and pool constants (`disaster-aid.ts:22`, `:35`) mean even a clean runtime payment would not establish economic calibration.
-- Prior reports in the target folder were treated as historical leads; every current claim was re-derived from present source, and the prompt's post-remediation "resolved" items were re-verified rather than accepted (see the Resolved subsection in [findings-and-fixes.md](findings-and-fixes.md)).
+These symbols belong to other entities in the post-remediation wave; none is on the
+grazing-aid payment path.
+
+## Source files cited
+
+- `src/farmbench/engine/disaster-aid.ts`
+- `src/farmbench/engine/disaster-recovery-view.ts`
+- `src/farmbench/engine/finance/transfers-night.ts`
+- `src/farmbench/engine/finance/insurance-night.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/non-crop-insurance.ts`
+- `src/farmbench/engine/forage.ts`
+- `src/farmbench/engine/events.ts`
+- `src/farmbench/engine/calibrated-weather.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/catalog/data/events/events.json`
+- `src/farmbench/tools/registry/disaster-aid.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/tools/registry/programs.ts`
+- `src/farmbench/tools/registry/quotes.ts`
+- `src/farmbench/tools/registry/insurance.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/tool-codes.ts`
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/information-programs.md` (`## Programs`, 33–39) | yes |
+| `lat.md/environmental-systems.md` (`## Fail-closed gates and recovery`, 75–79; drought hazards 69–73) | yes |
+| `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` (29–35) | yes |
+| `lat.md/finance-night.md` (`## Transfers and compliance`, 35–37) | yes |
+| `lat.md/tool-catalog.md` (disaster aid status / read-only tools) | yes |
+| `lat.md/tool-plumbing.md` (83–85, `disasterAidToolEntries`) | yes |
+| `lat.md/tools.md` (49, discovery/quote tools include disaster aid) | yes |
+
+## Committed-artifact reference (observed, not executed)
+
+- `tests/disaster-aid-cap.test.ts` — shared recovery cap, pool and status assertions.
+- `tests/unit/w3-insurance.test.ts` (311–314) — `disasterAidDedupeKey` stability.
+- `tests/unit/engine/enh-insurance-policy-authority.test.ts` (271) — published
+  30-day disaster-aid notice.
+
+## Result-code registration check
+
+`ALREADY_FILED`, `DEADLINE_PASSED`, `DISASTER_PREREQUISITE_MISSING`, `NO_LOSS_RECORD`,
+`FUNDS_EXHAUSTED`, `CLAIM_DENIED`, `INVALID_ACRES`, `UNLINKED_EVENT`,
+`VALIDATION_ERROR`, `MISSING_DOCUMENT` are present in
+`src/farmbench/tools/tool-codes.ts` (source-verified), so the claim and filing
+refusals cannot degrade into `HARNESS_ERROR`.
+
+## Summary
+
+- Prompt anchor symbols resolved: all
+- New/renamed symbols resolved: all
+- Zero-caller anchors on the grazing path: 0
+- lat.md references unresolved: 0
+- Runtime probes: 0 (not authorised)
+- Overall verdict: **Partially functional** (source-verified)
+

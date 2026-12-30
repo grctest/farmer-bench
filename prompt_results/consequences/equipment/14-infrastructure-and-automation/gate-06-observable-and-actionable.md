@@ -1,26 +1,43 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Read tools: `get_infrastructure_status`, `get_structure_status`, `get_drainage_status`, `get_power_status`, `get_automation_status`, `get_sensors`, `get_winterisation_status`, `get_bin_safety_status`; `buildObservation` projects alerts/deadlines/notices. |
-| Registration/availability predicate | Reads are phase `*`; every alert's `enablingTool` is normalized through `observe-alerts.ts#noticeEnablingTool`/`resolveEnablingTool` so a text-only agent never sees a phantom tool. |
-| Handler | `infrastructure.ts`, `operations.ts`, `info-economy.ts`, `water-operations.ts`, `predation.ts`. |
-| Engine mutation | Alerts are derived, not stored separately: `automationAssetConditionAlerts`, `lowGeneratorReserveAlert`, `waterOpsAlerts`, `predationAlerts`, `farm-security.ts#securityAlerts` read the same persisted state the gates read. |
-| Scheduler/Night caller | Notices are emitted on the Night pass that creates the state (`advanceInfrastructureNight`, `advancePowerNight`, `advanceSensorDriftNight`, `advancePredationNight`, `advanceWaterOpsNight`). |
-| Persisted state | Notice ids carry year/day/asset; `lastDueNoticeYearIndex` and `lastFailureNoticeYearIndex` bound re-emission to once per asset per crop year, cleared by repair. |
-| Observation/alert | `INFRASTRUCTURE_INSPECTION_DUE` (enabling `inspect_infrastructure_asset`); `INFRASTRUCTURE_FAILED` and `INFRASTRUCTURE_FAILED_<KIND>` with `failedAssetIds` and enabling `repair_infrastructure_asset`; `PUMP_DEPENDENT_ORDER_BLOCKED`; `POWER_UNAVAILABLE`; `OUTAGE_FUEL_EXHAUSTED`; `SENSOR_DRIFT_DUE`; `PREDATION_EVENT`; `DEAD_STOCK_OVERDUE`; `STORAGE_DUST_WARNING`; `DRAINAGE_RUNOFF_PERSISTED`; `AUTOMATION_ASSET_WORN_OUT`/`AUTOMATION_SERVICE_DUE`; `GENERATOR_LOW_RESERVE`; `security:perimeter-asset-failed`. |
-| Recovery action | Every emitted infrastructure notice names its next tool; the status rows also publish `enablingTool` from failed/overdue state. |
-| Buyer/disposal gate | Status rows expose `serviceAvailable`, `blockingCode` and `failedAssetIds` so a refusal can be traced to the same asset. |
-| Ledger/NAV settlement | None directly; the alerts precede repair postings. |
-| Exact source symbol | `infrastructure-assets.ts#advanceInfrastructureNight`; `automation-assets.ts#automationAssetConditionAlerts`; `power-system.ts#lowGeneratorReserveAlert`; `water-operations.ts#waterOpsAlerts`; `predation.ts#predationAlerts`; `farm-security.ts#securityAlerts`; `observe-alerts.ts#noticeEnablingTool`. |
-| Evidence class | source-verified |
+**Required proof**: infrastructure due notices, `automationAssetConditionAlerts`, `lowGeneratorReserveAlert`, `waterOpsAlerts`, `predationAlerts` disclose cause, ids and deadline in time.
 
-## Timing and content
+**Verdict**: Partially functional (source-verified).
 
-- Due notices fire the first Night at or after `dueDay` when the asset was not inspected that year; failure notices fire on the Night the failure is stamped (or the next Night for storm/flood-promoted failures), then once per year.
-- The notices carry cause (kind/asset id), affected ids (`failedAssetIds`) and the enabling tool. The explicit numeric deadline is not embedded in the notice; it is published by `get_infrastructure_status` as `overdueDays`/`daysUntilDue`, and the repair tool resolves the episode.
-- Automation and power alerts are published on status tools and (for power) the observation tail; the low-reserve alert covers the positive-but-insufficient case because a dry generator is already a `generator_refuel` deadline.
+## Observed surfaces
 
-## Verdict
+| Surface | Source symbol | Contents | Enabling tool | Evidence |
+|---|---|---|---|---|
+| Infrastructure due notice | `advanceInfrastructureNight` | `INFRASTRUCTURE_INSPECTION_DUE`, message `kind id inspection due`, per-year stamp | `inspect_infrastructure_asset` | source-verified |
+| Infrastructure failure notice | `advanceInfrastructureNight` | `INFRASTRUCTURE_FAILED` plus `INFRASTRUCTURE_FAILED_<KIND>`, `failedAssetIds` | `repair_infrastructure_asset` | source-verified |
+| Infrastructure status / asset watch | `infrastructureToolEntries` (`get_infrastructure_status`), `projectAssetWatch` | condition, due day, overdue days, service factor, blocking code, failed ids, paused orders | repair / inspect | source-verified |
+| Drainage status | `get_drainage_status` | tile condition, blowout, outlet blocked/control, retention %, blowout probability | `install_tile`, `repair_tile`, `manage_water_ops` | source-verified |
+| `waterOpsAlerts` | `water-operations.ts#waterOpsAlerts` | unresolved frost arms (high, deadline day) and frozen troughs (medium) | `manage_water_ops action:frost/trough` | source-verified |
+| `predationAlerts` | `predation.ts#predationAlerts` | low bedding, high pests, hygiene overdue, undisposed carcass with deadline hours, kill/injury events | `manage_predation`, `manage_livestock` | source-verified |
+| `automationAssetConditionAlerts` | `automation-assets.ts#automationAssetConditionAlerts` | service due ≤10%, worn out ≤0, id, kind, cost, `serviceDueDay` | `service_automation` | source-verified |
+| `lowGeneratorReserveAlert` | `power-system.ts#lowGeneratorReserveAlert` | fuel L, nights remaining, `runsOutDay` when <2 nights | `refuel_generator` | source-verified |
+| Outage fuel exhausted notice | `advancePowerNight` | `OUTAGE_FUEL_EXHAUSTED` | `refuel_generator` | source-verified |
+| `POWER_UNAVAILABLE` notice | `runNightAutomations` | asset id + kind | `refuel_generator` | source-verified |
+| `SENSOR_DRIFT_DUE` notice | `sensor-irrigation.ts#advanceSensorDriftNight` | sensor ids, enabling tool | `recalibrate_sensor` | source-verified |
+| Energy settlement notice | `systems.ts#settleEnergyAtYearEndNight` | `ENERGY_AUTO_SETTLED` | `settle_energy_contracts` | source-verified |
+| Greenhouse fault | `greenhouseAlerts` | protected-structure failure / residual debit | `service_greenhouse` | source-verified |
+| Observation fan-in | `observe.ts#buildObservation` → `observe-views` `alertFanIn` | all of the above merged, sorted, enabling tool inferred | — | source-verified |
 
-**PASS.** Cause, ids and next action are disclosed before irreversible loss, from the same state the gates read (source-verified). The only weakness is that the due notice itself does not embed the numeric deadline.
+## Gaps
+
+- **No alert for a blocked tile outlet** (`waterOpsAlerts` has no outlet/block row; F6). The only observation is the manual `get_drainage_status`/water-desk field.
+- **No escape/predation alert when fence/gate fails** (F1).
+- **No notice/deadline for a digester revenue due** (F7); a missed `settle_biogas_revenue` is silent.
+- `lowGeneratorReserveAlert` is published only when a power seam exists and `fuel > 0`; a zero-fuel generator is covered by a `generator_refuel` deadline elsewhere (`get_power_status` message says so) — the alert itself returns undefined for zero fuel.
+- Infrastructure due notices have a day (`dueDay`) but no explicit `deadlineDay` field; the asset watch exposes `overdueDays`/`daysUntilDue`.
+
+## Severity / actionable timing
+
+- Infrastructure due: emitted on the due night (in time before failure roll on the same night? `advanceInfrastructureNight` rolls failure first and then emits; so a same-night failure notice is emitted instead of a "before loss" warning). The prior night carries no warning until `overdueDays > 0` after due day. That means a due-day failure can occur before an actionable due notice; F1 in the prompt's list (deadline notice in time) is only partially met. This is worth noting as an observation-timing gap.
+- Automation alerts fire at ≤10 condition, before worn out (0); good.
+- Generator reserve <2 nights, before exhaustion; good.
+- Water ops and predation alerts carry severity and enabling tools; good.
+
+## Evidence
+
+Source-verified. No runtime probe.

@@ -1,77 +1,72 @@
-# Beef cow-calf (`beef_cow_calf`) entity readiness
+# The beef cow-calf operator (FarmBench individual-entity audit)
 
-Source-first, read-only audit of FarmBench for the single entity **`beef_cow_calf`**
-("Beef cow-calf"), per `prompts/plan-prompt/animals-03-beef-cow-calf.md`.
+Static audit of the `beef_cow_calf` ("Beef cow-calf") animal for
+`prompts/plan-prompt/animals-03-beef-cow-calf.md`, re-derived from the current
+`src/` and `lat.md/` trees on 2026-12-28.
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support:** Supported end to end in source for the main loop
-  (acquisition → pasture/hay barn → hay+mineral ration → THI fertility → breeding
-  and 283-day gestation → Night calving with dystocia → colostrum action →
-  dehorn/castrate/tag routines → weaning → calf/cull sale → manure → death and
-  disposal). Defects below break several advertised gates. **No runtime probe was
-  authorized or performed**, so no runtime success is claimed.
-- **Economic result:** **Not established.** A source-only audit cannot prove
-  herd profitability, and two High findings (wean gate, growth ceiling)
-  materially distort the herd's feed-cost-to-gain and calf-value economics.
-  Neither the scripted reference year nor a single seed speaks for this herd.
+**Partially functional** — the cow-calf loop is wired end to end at source level
+(catalog → purchase → ration → breeding/gestation → calving → disease/withdrawal
+→ weaning → culling → sale → manure → settlement), but several advertised
+mechanics are not consequential and the runtime path was not re-probed.
 
-## Recorded scenario (reasoned about, not run)
+- Technical support: **source-verified** for the core loop; 10 open findings
+  (1 High, 6 Medium, 3 Low); 0 anchor files/symbols missing.
+- Economic result: **not re-probed.** No fixed-seed 365-day run was executed and
+  no seed/ruleset/opening scenario was assembled. No profitability claim is made
+  from the opening scenario or reference artifacts.
 
-| Field | Value |
-| --- | --- |
-| Seed | `beef-cow-calf-audit-7` (chosen for this audit; no runtime probe) |
-| Ruleset | `realism_v1` (the only ruleset; livestock detail `individual`) |
-| Opening scenario | canonical `standard` opening, difficulty `standard`, observability `full` |
-| Horizon | 365 days / 1,460 ticks (one crop year, four phases/day) |
+Evidence class: this pass is **source-verified only**; `runtime-probed` is
+absent and `committed-artifact` is used only to note that committed tests exist.
 
-## Finding counts
+## Findings at a glance
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 2 |
-| Medium | 5 |
-| Low | 4 |
-| **Total** | **11** |
+| Id | Severity | Summary |
+|---|---|---|
+| F-01 | High | `parturition (assist)` writes `lambingKitReady`; no engine reader changes the dystocia roll |
+| F-02 | Medium | Beef cow-calf has no forward-looking THI heat-window alert |
+| F-03 | Medium | 450-day breeding-age gate cannot fire for a purchased beef herd (no age recorded) |
+| F-04 | Medium | Breed handler's rebreeding-interval gate reads lifetime age, not the calving stamp |
+| F-05 | Low | `get_calf_quote` is registered but documented nowhere in `lat.md/` |
+| F-06 | Low | Prompt's `#callVetLivestock` anchor points at the importing module, not the declaring one |
+| F-07 | Medium | Sire `weaning_weight`/`yearling_weight` EPDs never reach the live per-head growth call |
+| F-08 | Low | `get_cull_quote` honours caller weight/class/months while advertising a state-derived quote |
+| F-09 | Medium | Confined-vs-pasture manure capture share is a dead seam; tick books the full 25 kg/head/day |
+| F-10 | Medium | Old-age (lifespan 2,920 d) mortality has no live consumer for beef cow-calf |
 
-## Three most important findings
+Details, exact fixes and positive/negative regression scenarios are in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-1. **BF-01 (High)** — The weaning gate reads the herd's (dam's) `daysSinceBirth`
-   and whole-herd `avgWeightKg`, not the calf's age/weight, so a newborn is
-   instantly weanable on any herd with a recorded age (and never weanable on an
-   ageless herd).
-2. **BF-02 (High)** — The published *daily* growth ceiling (`cohortGrowthPotentialKg`)
-   is applied on every phase tick, so fed cattle gain up to ~4x the published
-   peak daily gain and reach market weight far earlier than the 540-day curve.
-3. **BF-04 (Medium)** — The 60-day voluntary rebreeding wait is measured from the
-   dam's lifetime age (or skipped when no age is recorded) instead of days since
-   calving, so the 343-day target calving interval is not enforced after a
-   natural Night calving.
+## Stage reports
 
-## Index
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-housing-siting.md](stage-02-housing-siting.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-thermal.md](stage-04-weather-thermal.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-sell-cull.md](stage-09-sell-cull.md)
+- [stage-10-manure.md](stage-10-manure.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
 
-| Document | Section-3 stage |
-| --- | --- |
-| [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md) | 1. Identity, catalog and acquisition |
-| [stage-02-housing-siting.md](stage-02-housing-siting.md) | 2. Housing and siting: best and worst |
-| [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md) | 3. Ration and nutrition: good and bad |
-| [stage-04-weather-thermal.md](stage-04-weather-thermal.md) | 4. Weather and thermal conditions |
-| [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md) | 5. Health and biosecurity |
-| [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md) | 6. Breeding and lifecycle timing |
-| [stage-07-daily-chores.md](stage-07-daily-chores.md) | 7. Daily management chores |
-| [stage-08-products-grading.md](stage-08-products-grading.md) | 8. Products and quality grading |
-| [stage-09-sell-cull.md](stage-09-sell-cull.md) | 9. When to wean, sell or cull |
-| [stage-10-manure.md](stage-10-manure.md) | 10. Byproducts and manure |
-| [stage-11-death-disposal.md](stage-11-death-disposal.md) | 11. Death, disposal and disease failure |
-| [stage-12-profit-invariants.md](stage-12-profit-invariants.md) | 12. Profit, invariants and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](verification.md) | Method, evidence classes, limits, stale prompt notes |
+## Cross-cutting artefacts
 
-## Evidence classes
+- [verification.md](verification.md) — anchor resolution, cited files, lat.md
+  references, evidence-class ledger.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact
+  file/symbol fixes and regression scenarios.
 
-Every material claim in the stage documents is labeled **source-verified**
-(current `src/`), **committed-artifact** (catalog JSON, `lat.md`, `CHANGELOG.md`),
-**runtime-probed** (none here), or **historical** (prior reports). Runtime
-behavior is **not re-probed** throughout: no tests, check chain or model
-provider were run, per the operator constraint.
+## Method
+
+- Source-first: current `src/farmbench/**` and the non-test `lat.md/` docs were
+  read before any prior audit artefact.
+- No `bun test`, no full check chain, no live model provider, no dispatcher
+  probe were run (no explicit operator authorization was provided for a
+  fixed-seed probe).
+- Every position below is a file path and source symbol; the evidence class is
+  recorded per row in each stage's evidence matrix.
+- `prior/` and `probes/` were left untouched (neither exists in this folder).

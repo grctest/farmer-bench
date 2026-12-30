@@ -1,70 +1,43 @@
 # Stage 4 — Live settlement path
 
-**Verdict: Not functional (entity-specific).** The named live helpers exist and
-are called, but none of them changes persisted potato state on behalf of
-`potato_pvy` or `potato_blackleg`. Potato quality and harvest settlement are
-late-blight-specific; `sclerotiniaHarvestSettlement` is dry-bean/sunflower only;
-`settledPestProfileId` is always `potato_late_blight`. (PP-02 High, PP-03 High.)
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `advancePestPressure`, `diseaseInfectionPressure`, `sclerotiniaDiseasePressure`, `sclerotiniaHarvestSettlement` exported. |
-| R | pass (generic) / fail (entity) | Called from `agronomy.ts:940`, `crop-zones.ts:1934`, `crop-completion-harvest.ts:328` respectively — but with non-provisional or non-potato profiles. |
-| X | pass (generic) / fail (entity) | Agronomy runs each tick; harvest settlement runs on `harvest_crop` completion. |
-| F | fail | No persisted PVY/blackleg pressure → quality → lot value chain. |
-| O | partial | Blight pressure is visible (`harvestReport`, field status); no PVY/blackleg value is published as settlement input. |
-| S | fail (entity) | `settledPestProfileId` always `potato_late_blight`; no per-profile pressure field persisted. |
-| P | not re-probed | No fixed-seed season executed. |
+Whether `advancePestPressure` (from `agronomy.ts`), `diseaseInfectionPressure` (from
+`crop-zones.ts`) and `sclerotiniaDiseasePressure` (from `crop-completion-harvest.ts`, where
+applicable) actually change persisted crop/zone quality or yield for `potato_pvy` /
+`potato_blackleg`.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Daily advance caller | `agronomy.ts#pestPressureComponents` 889–997, call at 940 | source-verified | Profile-agnostic growth; profile only filters guild/stage/`pestDegreeDayShare`. |
-| Infection caller | `crop-zones.ts:1913-1946` | source-verified | `profileForCropState` without `includeProvisional`; no profile at emergence → `infectionPressure = 0`. |
-| Quality mutation | `agronomy.ts#fieldPestQuality` 1021–1108; Night stamp 1541–1570, 1663–1678, 2067–2078 | source-verified | Floor from settled profile (late blight); `cropQuality.blightPressure` from `potatoBlightPressure`. |
-| Sclerotinia path | `crop-completion-harvest.ts#sclerotiniaHarvestSettlement` 290–352, hard-coded `dry_bean_sclerotinia` at 328–332 | source-verified | Reachable only for `dry_bean`/`sunflower` at 1214–1223; not applicable to potato. |
-| Potato disease branch | `crop-completion-harvest.ts:1165-1188` | source-verified | `potatoBlightPressure` → `potatoBlightProtectantWindow` → `potatoBlightTimingAdjustment`; `diseasePressure = blightPressure`. |
-| Settlement stamp | `crop-completion-harvest.ts:1348-1398, 1580` | source-verified | `settlementProfile` resolves to late blight; `pestEconomics` stamped on lot; `pestValueFactor = 1` for diseases. |
-| Provenance note | `pests.ts:442-444` | source-verified | "their grade effects need a dedicated persisted pressure channel and are not claimed." |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| `advancePestPressure` is invoked in the tick | PASS | `agronomy.ts:966` inside `pestPressureComponents` | source-verified |
+| `diseaseInfectionPressure` is invoked in the tick | PASS | `crop-zones.ts:2087` inside `cropWeatherStress` | source-verified |
+| `sclerotiniaDiseasePressure` applies to potato | N/A | `sclerotiniaAffectsCrop('potato') === false`; hosts are `dry_bean`/`sunflower` (`pests.ts:669`) | source-verified |
+| Profile used by the tick's disease pressure is provisional | **FAIL** | `profileForCropState` in `crop-zones.ts:2070` and `agronomy.ts:1701`/`2227` omits `includeProvisional` | source-verified |
+| Persisted pressure reflects a provisional profile | **FAIL** | `cropStand.infectionPressure` is only written from `cropWeatherStress` (`agronomy.ts:2013`). At potato `emergence` it is 0; at `vegetative`+ it is late-blight psyllid-free late blight; proven by the selector trace | source-verified |
+| Harvest quality/yield consumes a provisional profile | **FAIL** | `crop-completion-harvest.ts` potato branch (`1170-1260`) uses `potatoBlightPressure` → `potatoBlightProtectantWindow` → `potatoBlightTimingAdjustment`; `settlementProfile` (`1433`) is `profileForCropState` without provisional and resolves to `potato_late_blight` | source-verified |
+| Zoned harvest consumes a provisional profile | **FAIL** | `crop-zone-commit.ts` has wheat/barley, dry-bean/sunflower, corn/soybean disease branches only; potato has no zoned disease branch | source-verified |
+| Night stamp of settled profile | PASS (for late blight only) | `agronomy.ts:2111` stamps `cropQuality.settledPestProfileId = settledProfile.id`; `settledProfile` never resolves to a provisional key | source-verified |
 
-## Complete trace
+## Trace
 
-- **`advancePestPressure` reaches state, but not for these profiles.** Called at
-  `agronomy.ts:940` inside `pestPressureComponents`; its growth inputs
-  (943–968) are day/field-seeded constants, not PVY/blackleg's DD/wetness bands.
-  The resulting disease pressure feeds `fieldPestQuality` (1090–1107), whose
-  floor is `pestQualityFloor(selectedProfile)` where `selectedProfile` is the
-  settled profile passed at `agronomy.ts:1752` — late blight for potato
-  (0.5 max loss, not 0.30/0.28).
-- **`diseaseInfectionPressure` reaches `cropWeatherStress`, but not for these
-  profiles.** `crop-zones.ts:1918-1924` resolves a disease profile via
-  `profileForCropState` without `includeProvisional`. At `emergence` (the only
-  PVY/blackleg-susceptible stage) late blight is filtered out and no profile
-  survives, so `infectionPressure = 0` (1931–1933). At other stages late blight
-  supplies the 10 h threshold and 320 DD.
-- **`sclerotiniaDiseasePressure` / `sclerotiniaHarvestSettlement` do not apply.**
-  Both are bound to `PEST_PROFILES['dry_bean_sclerotinia']`
-  (`pests.ts:680`, `crop-completion-harvest.ts:332`) and the harvest branch is
-  gated `crop.id === 'dry_bean' || crop.id === 'sunflower'` (1214).
-- **Harvest settlement:** the potato branch (1165–1188) uses
-  `blightPressure` from `field.cropQuality?.blightPressure`
-  (`crop-completion-harvest.ts:1106-1119`), which is stamped by
-  `potatoBlightPressure` in agronomy (1541–1552, 1567–1570). This is a genuine
-  live persisted-pressure channel — but for late blight only. PVY/blackleg have
-  no equivalent.
-- **Economics:** `pestSettlementEconomics` is called at 1392 with
-  `settlementProfile` = late blight. Even if a provisional profile were forced,
-  `pestValueFactor` is short-circuited to 1 for `kind === 'disease'` (1358–1366),
-  and the `pestEconomics` object is only attached to the lot (1580).
-- **Scheduler/Night:** resistance/quality/resistance stamps occur at
-  `phase === 'night'` (`agronomy.ts:1564-1570`, 2067–2078); harvest settlement
-  fires on work-order completion. Runtime execution was not re-probed.
+Public tool → internal state:
 
-## Findings
+- `scout_field` (`field-work.ts:708`) → `pestProfileForCrop(..., includeProvisional: true)` may
+  return `potato_pvy` at `emergence` → only writes a `scoutingHistory` record and a
+  `tuple(treatment)`; no `cropStand` or `cropQuality` field is written for that profile.
+- Tick (`tick.ts#runTick` → agronomy system) → `cropWeatherStress` → `diseasePressure` from
+  late blight only → `advanceFieldCrop` persists quality.
+- Harvest (`crop-completion-harvest.ts#applyHarvestCompletion`) → potato branch uses the bespoke
+  `potatoBlightPressure` band; `settlementProfile` → `potato_late_blight`; `pestSettlementEconomics`
+  uses late blight's cost/efficacy/loss and feeds `settledValueFactor` (`drying`/`grading`).
+- Ledger: `pestTreatmentChargeCents(profile, acres)` is called only for `profile` from
+  `treatmentProfileForGuild`, which filters `provisional !== true` (`pests.ts:605`).
+- No persisted state is written for `potato_pvy` or `potato_blackleg` on any path; the only
+  durable trace is a scouting record whose `treatment.profileId` may name `potato_pvy`.
 
-- PP-02 (High) — add a persisted per-profile pressure channel.
-- PP-03 (High) — add a disease settlement branch that consumes it.
+## Stage verdict
 
-See [findings-and-fixes.md](findings-and-fixes.md#findings-and-fixes) for exact
-fixes and regressions. Runtime behaviour was not re-probed; no dispatcher probe.
+**Not functional** — neither key changes persisted crop or zone quality, yield, lot grade or
+ledger. This is the core-loop blocker for the entity.

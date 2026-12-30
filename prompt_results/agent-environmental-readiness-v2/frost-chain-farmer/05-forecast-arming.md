@@ -1,49 +1,75 @@
-# Stage 5 - Forecast arming
+# 05 — Forecast arming
 
-Lens: can the agent arm protection ahead of a cold night, and does the night
-advance consume it correctly? Evidence is **source-verified**; no runtime probe.
+## Scope
 
-## What works
+Can the agent arm protection ahead of a cold night, and does the night advance
+consume it correctly?
 
-- `src/farmbench/engine/water-operations.ts#armFrostProtection` (lines 354-459)
-  books a priced Evening arm: 18,000 cents via `pay(...)` to `crop_protection`
-  (`FROST_PROTECTION_COST_CENTS`, `water-rights.ts` line 1382), refuses
-  insufficient cash, an already-armed field for the same night
-  (`ALREADY_CONTAINED`), a full night (`CAPACITY_EXCEEDED`) or a full record set
-  (`RECORD_CAP_EXCEEDED`), and stores target year/day plus the crop and forecast.
-- `manage_water_ops action:frost` (`registry/water-operations.ts` lines 106-168)
-  is the public entry (phase M/A/E), gated by
-  `frostProtectionEligibility` (tender standing crop, forecast within
-  hardiness + 3 C).
-- `#advanceWaterOpsNight` (lines 463-541) resolves due arms at Night against the
-  seeded `tMinC`, marks them resolved, stamps the field guard and publishes a
-  `FROST_PROTECTION_RESULT` notice.
-- Capacity is real and visible: `MAX_FROST_ARMS_PER_NIGHT = 4` (line 76),
-  enforced per target night, reported in the arm result (`capacityUsed`,
-  `capacity`) and in `action:status` (`frostArmCapacity`).
-- Record retention is bounded: `retainedFrostArms` prunes resolved/expired arms
-  (lines 345-351, 470-478) and `MAX_FROST_ARM_RECORDS = 24` (line 78) is
-  mirrored by the state invariant (`invariants-extra.ts` line 1340). The former
-  M3 finding is **resolved**.
+## What works (`runtime-probed`)
 
-## Gaps for an agent
+- `manage_water_ops { action:'frost', fieldId }` reaches `armFrostProtection`
+  (`water-operations.ts:370`). On seed 1 it returns `OK`, charges
+  `FROST_PROTECTION_COST_CENTS = 18_000`, and stores a record with
+  `targetDay` (default current day) (P7).
+- `frostProtectionEligibility` (`water-rights.ts:1409`) refuses a bare field
+  (`CROP_NOT_FROST_TENDER`) and a forecast above `hardiness + 3 °C`
+  (`NO_FORECAST_FROST`). `targetDay` accepts a future day within the year.
+- Per-night capacity: `MAX_FROST_ARMS_PER_NIGHT = 4` counts pending arms for the
+  same target ordinal; a duplicate field returns `ALREADY_CONTAINED` and the 5th
+  returns `CAPACITY_EXCEEDED` (`water-operations.ts:406-432`).
+- `advanceWaterOpsNight` (`water-operations.ts:479`) resolves due arms against
+  the seeded `tMinC`, calls `frostProtectionOutcome`, marks them `resolved`,
+  stamps `frostGuardOrdinal` / `frostGuardSurvivalFactor`, and emits a
+  `FROST_PROTECTION_RESULT` notice (P3). It is called from both the agronomy
+  night tick (`agronomy.ts:1294`) and the labor night pass
+  (`labor-system.ts:578`); a resolved arm is not re-charged or re-resolved.
+- `frostProtectionOutcome` returns `survivalFactor` 0.85 (when `tMinC <= 0`) or
+  0.7, and the kill gate treats a same-night guard as a rescue
+  (`crop-kill-gates.ts`: `max(gradedFrostFactor, survivalFactor)`), so a warm
+  night is never penalised (P5).
+- Resolved/past records are pruned by `retainedFrostArms` (`ordinal >= now`);
+  probe P7 shows `frostArms` empty two days later.
+- `manage_water_ops status` publishes `frostArmCapacity` and `frostGuards`.
 
-- **Consumption is one night late.** The arm resolves against day D's
-  temperature but the guard is read by agronomy on day D+1 (H1, stage 3).
-- **A weaker arm can be paid for and discarded.** If yesterday's guard is
-  stronger than tonight's outcome, `advanceWaterOpsNight` keeps the old stamp,
-  marks the new arm resolved and still publishes the notice; the new guard is
-  never read (N2).
-- **Two arms for one field on one day collide on id** (`FROST-<year>-<day>-<field>`,
-  line 428) and fail the Night invariant on duplicate ids (N8).
-- **Eligibility ignores stand stage**, so an arm on a failed or mature stand
-  costs 18,000 and can never matter (N4).
-- No cancel action: an arm for a future day is sunk even if the forecast warms,
-  and `action:status` counts capacity only for today's target, not future-dated
-  arms (Low).
+## What is broken or missing for an AI agent
+
+1. **The arm cannot save a stand on the frost day (FR-01).** The kill gate runs
+   on the morning tick using the daily minimum; the arm resolves only at night.
+   Probe P3: arm on day 20 → `advance_one_day` → the stand is already `failed`
+   and the guard resolves onto a dead stand.
+2. **Guard predicate mismatch (FR-03).** `advanceWaterOpsNight` stamps
+   `frostGuardOrdinal = now` (the night it resolves) and agronomy checks
+   `ordinal === now`. `frostGuardActiveOn` (`water-rights.ts:2102`, used by
+   `get_observation` and `manage_water_ops status`) uses `ordinal === now - 1`.
+   Probe P4: after a guard at ordinal 20, day 21 reads
+   `{ armed: true, day: 21 }` while agronomy kills a day-21 stand. The
+   observation also computes `day = (ordinal % 365) + 1`, so ordinal 20 displays
+   as day 21.
+3. **Regional forecast (FR-04).** Arming eligibility and resolution use
+   `dailyWeather(seed, targetDay).tMinC`
+   (`registry/water-operations.ts:132`, `water-operations.ts:507`), not
+   `weatherForField`, so the forecast the agent reads from
+   `get_field_microclimate` (localWeather) does not match the arming verdict.
+4. **No proactive arming prompt (FR-06).** There is no alert for a forecast
+   freeze; `waterOpsAlerts` only warns for arms already due
+   (`water-operations.ts:1155`), so an agent must poll the forecast itself.
+5. **Soybean cannot be protected (FR-02).** `frostProtectionEligibility` returns
+   `CROP_NOT_FROST_TENDER` for soybean (P9).
+6. **Caller-supplied eligibility forecast.** `manage_water_ops frost` accepts
+   `forecastMinC` and uses it for eligibility
+   (`registry/water-operations.ts:123-137`); the outcome still uses seeded truth,
+   so the exploit is only wasted spend, not a free guard.
+
+## Docs vs code
+
+`lat.md/land-water.md` "Water operations" says arming is a priced Evening arm
+resolved against actual temperature using `frostProtectionOutcome`. The code
+matches; the `frostGuardActiveOn` doc ("a guard stamped for the previous
+crop-year night still protects today", `water-rights.ts:2097`) is not what
+agronomy implements.
 
 ## Verdict
 
-**Reachable and functional as a purchase**, but the night consumption has an
-off-by-one, a silent discard case and an id-collision crash path; the former
-record-growth problem is fixed.
+**Partial.** Arming, charging, capacity and night resolution are live and
+functional; the guard is defeated by the morning kill and the readout predicate
+disagrees with the gate.

@@ -1,20 +1,37 @@
 # Gate 5 — Persistent
 
-**Verdict: Partial.** Soil N credit, weed seedbank, pathogen pressure, lot moisture/grade, wet-holding clocks and debts all survive phase and year boundaries. The unharvested soybean stand survives as a stand but writes no rotation memory, so its consequence is not persisted as history (F1).
+**Verdict: Partially functional.** Soil N, seedbank, pathogen pressure, compaction, lot moisture/grade and receivables survive tick/phase/year boundaries. The unharvested soybean carry-over marker does not (F2).
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | Any season followed by day-365 rollover and the next season's actions. |
-| Registration and availability predicate | No tool needed for persistence; `advancePhase` rolls the clock (`clock.ts#advancePhase`, day 365 → year+1 day 1). |
-| Handler | `crop-completion.ts#applyHarvestCompletion`, `soil.ts`, `market-system.ts`. |
-| Engine mutation | The legume credit is written into `field.soil` N pools at harvest (`applyHarvestCompletion`, half nitrate/half ammonium); `advanceWeedSeedbank` keeps `weedSeedbank`; `refinedRotationQualityFactor` reads up to four seasons of history; storage records persist on lots. |
-| Scheduler/Night caller | `runTick` at day 365 night; no annual-stand expiry exists except the perennial stand-life branch in `advanceFieldCrop`. |
-| Persisted state | `field.soil.nitrogenKgHa`/`nitrateNitrogenKgHa`/`ammoniumNitrogenKgHa`, `weedSeedbank`, `fieldHistory`/`zoneHistories` (last four seasons), lot `storageQuality`/`grade`/`moisturePct`, `wetHoldingHours`, ledger balances, term loans. |
-| Observation/alert | Next-season rotation readiness, soil report, storage status. |
-| Recovery action | Rotate, cover crop, amend, dry, sell. |
-| Buyer/disposal gate | Persisted lot quality is read by every outlet (`effectiveGradeForLot`). |
-| Ledger/NAV settlement | Soil N is a NAV component (`scoring.ts#environmentalQualityBreakdown`); lots and liabilities persist into the next-year opening. |
-| Exact source symbol | `clock.ts#advancePhase` (no stand clear); `crop-completion-harvest.ts:837-858` (SB-01 credit); `soil.ts#advanceWeedSeedbank`; `field-history.ts#withFieldHistory` (four-season bound); `market-system.ts` storage aging; `state/invariants.ts#assertStateInvariants`. |
-| Evidence class | source-verified. |
+Evidence class: `source-verified`.
 
-**Year-boundary facts.** `advanceFieldCrop` clears only a perennial stand at the end of its stand life; an annual soybean `cropStand` is never cleared at rollover, so it persists into year 1 (and blocks a new planting until harvested, replanted or terminated). The N credit lives in the soil pool and is not reset. `fieldHistory` is bounded to four seasons, so rotation memory is retained for four years but not forever. No silent reset of lot moisture, grade, seedbank or receivables was found in the rollover path. What is missing is the inverse: an unharvested stand leaves *no record*, so its rotation consequence is not persisted (F1).
+## Required trace tuple
+
+| Element | Evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action | `harvest_field`, `plant_field`, `manage_storage`, `end_day` | `fieldWorkToolEntries`, `storageToolEntries` | source-verified |
+| Handler | `advanceFieldCrop` boundary backfill; `writeCarryOverFieldMarker`; `grainNightShrinkLoss`; `grainGradeAfterStorageDays` | `crop-completion.ts:1934`, `scheduler/carry-over.ts:33`, `drying.ts:803`, `crop-quality.ts:3022` | source-verified |
+| Scheduler / Night | day 365 Night boundary; each tick's soil/storage pass | `runTick` | source-verified |
+| Persisted state | `fieldHistory` (4-year bounded), `soil`, `weedSeedbank`, `compaction`, `cropStand`, `inventory` lot moisture/grade/storageQuality, `ledger`, `receivables` | `FarmState` | source-verified |
+| Observation | `get_field_status`, `get_inventory`, `get_nav_breakdown` | `buildObservation` | source-verified |
+| Recovery | `manage_storage`, `plant_field` | Gate 7 | source-verified |
+| Buyer gate | `assertLotSaleable` | `elevator.ts:408` | source-verified |
+| Ledger / NAV | spoilage write-down; NAV via `computeNav` | `scoring.ts:1141` | source-verified |
+
+## Boundary assertions
+
+- **Soil N credit:** written to `field.soil` at harvest; persists across ticks and seasons because `soil` is part of the field record and is not reset at year rollover.
+- **Weed seedbank & compaction:** stored on `field`; `advanceWeedSeedbank` and compaction uplifts persist.
+- **Pathogen pressure:** computed from bounded `fieldHistory` (4 seasons); persists for four years.
+- **Lot moisture/grade:** `grainGradeAfterStorageDays` degrades `grade`; `grainNightShrinkLoss` reduces quantity; `mycotoxinRiskIndex` rises with hours. All persisted on `inventory[]`.
+- **Unharvested stand:** `advanceFieldCrop` at day 365 Night calls `writeCarryOverFieldMarker(field, stand.cropId, yearIndex)` (`crop-completion.ts:1937`). For soybean this is a no-op because `unharvestedHistoryMarkerForCrop('soybean') === undefined` (F2): no no-yield row, no `unharvestedCarryoverFitnessFactor` haircut (returns 1), no `field:unharvested` notice. The stand object itself remains on the field and blocks a new planting (`FIELD_OCCUPIED` / `REPLANT_REQUIRED`) — it never becomes phantom inventory or a phantom N credit.
+
+## Year-boundary checks
+
+- **No phantom inventory/credit:** harvest is the only writer of `inventory` lots and the legume N credit; an unharvested stand therefore mints neither.
+- **No silent reset:** seedbank, compaction, soil N, receipts and lot conditions are all field/inventory properties that survive `yearIndex++`.
+- **History bound:** `assertHistoryAndGradedLots` rejects `fieldHistory.length > 4`, duplicate/out-of-order years, and invalid yields (`invariants-extra.ts:2629`).
+
+## Positive / negative checks
+
+- **Positive:** at day 365/730 a prior soybean harvest's soil N and field history still read back; a stored wet lot's grade has decayed.
+- **Negative (F2):** an unharvested soybean stand at day 365 writes no history row and no unharvested notice; `unharvestedCarryoverFitnessFactor` stays 1.

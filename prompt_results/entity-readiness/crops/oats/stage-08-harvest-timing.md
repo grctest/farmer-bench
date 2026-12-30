@@ -1,35 +1,44 @@
-# Stage 8 — Harvest timing: right, too early, too late (oats)
+# Stage 08 — Harvest timing: right, too early, too late
 
-**Stage result: partially functional** (OA-03, Medium — window advisory only).
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_crop_guide` publishes `harvest.window` Jul 5–25; `get_field_status` publishes predicted harvest moisture, stage, maturity and a harvest enabling tool. | `observability.ts#getCropGuide`, `#getFieldStatus` ~1189–1198; `w3-read-tools.ts#predictedHarvestMoistureFor` | source-verified |
-| Reachable | `harvest_field` books a work order; outside-catalog-window is a **non-blocking** warning, not a refusal (OA-03). | `work-order-planning.ts#outsideCatalogWindowWarning` (266–289); `registry-work-order-harvest.ts` 625–665 | source-verified |
-| Executed | Harvest completion calls `estimateHarvestMoisture`, `harvestTestWeightLbPerBu`, `moistureCoupledHarvestLossPct`, `daysBeforeMaturityForStand` and shatter/lodging stress paths. | `crop-completion-harvest.ts` 755, 807, 1384; `crop-completion.ts#estimateHarvestMoisture` (602), `#daysBeforeMaturityForStand` (587); `harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified |
-| Effective | Moisture model: typical 14–18%, ideal 12.5–13%, safe 12–13%, severe 16%, 32 lb/bu — all from the oats grain-handling profile. | `catalog/data/grain-handling.json#oats` (72–91); `crop-completion.ts#estimateHarvestMoisture` 650–690 | source-verified |
-| Effective | Too early → high moisture, drying fee/dockage, shrink and immature-grain dock; too late → shatter/lodging, sprout, and mould risk via the 32 lb/bu mould coefficient. | `harvest.ts#moistureDiscountCents`, `#drydownMoisture`; `harvest-moisture.ts#moistureCoupledHarvestLossPct`; `yield.ts#lodgingStressFactor`; `drying.ts#mycotoxinCoefficientForProfile` (50/32 → 1.56) | source-verified |
-| Effective | The named `estimateFieldHarvestMoisturePct` is **not** the live authority (OA-05, Low); `estimateCalibratedHarvestMoisturePct` in the same module drives settlement and the 7-day forecast. | `harvest-moisture.ts#estimateFieldHarvestMoisturePct` (30, no callers), `#estimateCalibratedHarvestMoisturePct` (270, called `crop-completion.ts` 678, `quotes.ts` 1132, `w3-read-tools.ts` 194) | source-verified |
-| Effective | 32 lb/bu used in lot bushel accounting/grade (not inherited 56/60): `grainTestWeightBand` derives 30–36 lb/bu, `harvestGradeForCrop` uses crop band and floor 32. | `crop-quality.ts#grainTestWeightBand` (2754), `#topGradeFloorForCrop` (2733); `crop-completion-harvest.ts` 1382–1463 | source-verified |
-| Observable | Drydown forecast visible before booking the combine (`predictedHarvestMoisture` in field status, 7-day horizon). | `w3-read-tools.ts#predictedHarvestMoistureFor`; `observability.ts` 1190 | source-verified |
-| Settled | Moisture/dock/grade persisted on the lot once per completion; grade flows through `settledLotPriceCents`/`GRADE_DISCOUNTS`; no cash mint on rejection. | `crop-completion-harvest.ts#applyHarvestCompletion`; `market-sale-paths.ts#settledLotPriceCents`; `grade-discounts.ts#GRADE_DISCOUNTS` | source-verified |
+Jul 5–25 window; 14–18% typical field moisture, 12.5–13% ideal, 12–13% safe; 32 lb/bu;
+16% severe gate; `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`,
+`drydownMoisture`, `moistureDiscountCents`, shatter/lodging loss; drydown forecast shown
+before booking the combine.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Jul 5–25 window published | source-verified | `oats.json`, `getCropGuide` |
-| OA-03: window advisory, not enforced | source-verified | `work-order-planning.ts#outsideCatalogWindowWarning`, `registry-work-order-harvest.ts` 625 |
-| 14–18 / 12.5–13 / 12–13 / 16% and 32 lb/bu | source-verified | `grain-handling.json#oats` |
-| early/late penalties priced | source-verified | `harvest.ts`, `harvest-moisture.ts`, `drying.ts` |
-| drydown forecast visible | source-verified | `predictedHarvestMoistureFor` |
-| 32 lb/bu in lot accounting | source-verified | `crop-quality.ts#grainTestWeightBand`, `harvestGradeForCrop` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Harvest window | `harvest_field` | work-order harvest | `harvestWindowBlock` called, but returns null for oats (only `dry_bean`/`sugar_beet`/year-offset) | — | window published in `get_field_status` | `tools/harvest-gates.ts#harvestWindowBlock` | source-verified | **Defect F-01** |
+| Field moisture model | harvest completion | — | `estimateHarvestMoisture` from profile 30–32 maturity, drydown, rewet, weather | lot `moisturePct` | `get_field_status` 7-day moisture forecast | `crop-completion.ts#estimateHarvestMoisture`, `harvest-moisture.ts#estimateFieldHarvestMoisturePct` | source-verified | Pass — uses oats profile |
+| Drydown forecast | `get_field_status` | read-only | `drydown` block with rate band and projected dates | — | observation | `observe-views.ts:4648` | source-verified | Pass |
+| Moisture-coupled loss | harvest completion | — | `moistureCoupledHarvestLossPct` (0.4/pt above safe, 0.5/pt below dry-shatter, 0.3/day delay) | lot qty | harvest summary | `harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified | Pass |
+| Shatter / lodging | harvest completion | — | `shatterLossFactor`, `standingShatterPct`, `lodgingStressFactor` | lot loss | harvest summary | `timing-curves.ts#shatterLossFactor`, `yield.ts#lodgingStressFactor` | source-verified | Pass |
+| Test weight / grade | harvest completion | — | `grainTestWeightBand('oats')` → 32 lb/bu base; `harvestGradeForCrop`; 13% ceiling | lot `testWeight`, `grade` | lot readout | `crop-quality.ts#grainTestWeightBand`, `harvestGradeForCrop` | source-verified | Pass — 32 lb/bu not 56/60 |
+| Severe moisture gate | sale outlets | every outlet | `assertLotSaleable` → 16% oats gate; `ELEVATOR_REJECTED` | lot moisture | enabling tool `manage_storage` | `engine/elevator.ts#assertLotSaleable` | source-verified | Pass |
+| Moisture discount | settlement | — | profile drying fee/shrink fields are `null` for oats; `wetLotSettlementAdjustment` returns `unavailable` when rates absent | — | settlement readout | `market-sale-paths.ts#wetLotSettlementAdjustment` | source-verified | Partial — no elevator drying fee/shrink from profile |
 
-## Notes
+## End-to-end trace
 
-The absence of a hard window gate is a deliberate cross-crop design (`outsideCatalogWindowWarning`
-is documented as non-blocking); it is reported as OA-03 because the prompt treats the
-oats harvest window as a defining trait and the current source does not enforce it.
+1. **Exposed** — `harvest_field` exists; `get_field_status` publishes the harvest window
+   and 7-day moisture forecast; `get_crop_guide` publishes moisture bands.
+2. **Reachable** — a mature, trafficable oats field can be booked; the agent can see
+   moisture and drydown before committing.
+3. **Executed** — harvest completion computes moisture from the exact oats profile
+   (30–32% maturity, 14–18% typical, 12.5–13% ideal), drydown, weather, and applies
+   shatter/delay losses.
+4. **Effective** — harvesting too wet lowers grade/drydown cost; too late adds shatter
+   and delay loss; the 32 lb/bu test weight drives grade bands, not a 56/60 default.
+5. **Observable** — moisture, drydown, test weight, grade and loss shares are published
+   in field status and the harvest explain block.
+6. **Settled/durable** — moisture and grade persist on the lot and feed every outlet.
+7. **Repeatable** — the same profile is used on replant/next year.
+
+## Assessment
+
+The moisture/grade model is live and 32 lb/bu-correct, but the Jul 5–25 window is
+advisory for oats (F-01). Also the oats grain-handling profile leaves elevator drying
+fee and shrink rates `null`, so an in-band 14–16% lot has no elevator drying charge from
+the profile (F-01 areas). Those two are the meaningful harvest-timing gaps.

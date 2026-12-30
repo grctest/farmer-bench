@@ -1,35 +1,32 @@
-# Stage 10 - Standing and reputation consequences
+# Stage 10 — Standing and reputation consequences
 
-**Gate:** +2 for honouring and -3 for cancellation from `bookContractor`/`cancellationPenaltyCents`; `reputationAdjustedContractorCapacityPct` reads the updated score on the next booking; 0/50/100 standing maps to 0.8/1.0/1.2 capacity; the score is persisted and surfaced in `buildObservation`/status.
+Evidence class for this stage: **source-verified** only.
 
-**Basis:** seed `farmbench`, ruleset `realism_v1`, canonical `standard` opening, 365 days / 1,460 ticks. Source-only; runtime not re-probed.
+## Verdict
+
+**Partially functional.** The +2/−3 deltas, the `0.8 + score/250` capacity factor, persisted score and its surfacing are all real. One readout drift lets a booking be repriced against year-0 capacity (F-03).
 
 ## Evidence matrix
 
-| # | Claim | Evidence (current source) | Class |
-|---|---|---|---|
-| 10.1 | Honouring gives +2 | Settlement: `adjustReputation(..., COUNTERPARTY.contractor, 2, 'contractor booking honoured', clock)` (`src/farmbench/engine/coop-system.ts:1427-1454`); immediate hire also +2 (`hire-contractor.ts:1262-1276`) | source-verified |
-| 10.2 | Cancellation/lapse gives -3 | `settleBookingForfeiture` (`coop-system.ts:785-815`) | source-verified |
-| 10.3 | The score is bounded and persisted | `adjustReputation` clamps through `clampScore` and writes `state.reputation.counterparties` (`src/farmbench/engine/reputation.ts:196-249`); invariant bounds 0..100 (`invariants-community.ts:199-229`); `COUNTERPARTY.contractor = 'contractor'` (`reputation.ts:32`) | source-verified |
-| 10.4 | The next booking reads the updated score | `contractorContext` calls `getCounterpartyReputation(state, 'contractor')` on each invocation (`hire-contractor.ts:144-153`); `getCounterpartyReputation` falls back to neutral 50 (`reputation.ts:136-147`) | source-verified |
-| 10.5 | 0/50/100 maps to 0.8/1.0/1.2 | `contractorAllocationFactor = 0.8 + score/250` (`contractor-capacity.ts:522-527`), applied by `reputationAdjustedContractorCapacityPct` (535-547) | source-verified (arithmetic) |
-| 10.6 | The score is surfaced in observation | `contractorScore`, `contractorBand` (`reputationBand`), `contractorAllocationFactor` in the observation contractor block (`observe-views.ts:5809-5811`); `get_contractor_market` returns `contractorScore` (`machinery.ts:1974-1975`); `get_shared_market` returns `contractorScore` (`foundation.ts:1002-1009`) | source-verified |
-| 10.7 | Trusted band uses the shared constant | `REPUTATION_TRUSTED_MIN_SCORE = 85` (`reputation.ts:90`) feeds `reputationBand` (92-100), published as `contractorBand` | source-verified |
-| 10.8 | Standing is not valued into NAV | `reputation.ts` header: "Nothing here is valued into NAV; it only changes prices, terms and access" (`reputation.ts:1-5`) | source-verified |
+| Check | Reality in current source | Basis |
+|---|---|---|
+| +2 on honour | immediate path `adjustReputation(..., 2, 'contractor job honoured')` (`hire-contractor.ts:1484-1504`); booked settlement `CONTRACTOR_BOOKING_SETTLE_STANDING` = 2 (`contractor-terms.ts:11`, `coop-system.ts:1565-1573`) | source-verified |
+| −3 on cancel/lapse | `CONTRACTOR_BOOKING_CANCEL_STANDING` = −3 (`contractor-terms.ts:14`) used by `settleBookingForfeiture` (`coop-system.ts:820-867`) | source-verified |
+| Next booking reads updated score | `contractorContext` re-reads `getCounterpartyReputation(state, 'contractor').score` on every call (`hire-contractor.ts:168-190`); `bookContractor` receives it via spread `contractorContext(...)` | source-verified |
+| Factor mapping 0/50/100 → 0.8/1.0/1.2 | `contractorAllocationFactor` (`contractor-capacity.ts:561-566`) | source-verified |
+| Factor applied to capacity only | `reputationAdjustedContractorCapacityPct` scales remaining pct (`:574-586`); `contractorAvailableCrewDays` caps at physical free days (`:504-517`); rate uses raw quote (`bookContractor` `:426-432`) | source-verified |
+| Score persisted | `adjustReputation` writes `state.reputation.counterparties[counterpartyId]` with score, last reason and day/year (`reputation.ts:196-247`); seeded neutral 50 via `DEFAULT_REPUTATION_SCORE` (`:62`) | source-verified |
+| Surfaced in observation/status | observation `contractorScore`, `contractorBand`, `contractorAllocationFactor` (`observe-views.ts:8106-8109`, `8516`); `get_contractor_market` returns `contractorScore` (`machinery.ts:2104`); observation `contractor.bookings[].standingOnSettle/standingOnCancel` (`observe-views.ts:8187-8190`) | source-verified |
+| Trusted band uses shared constant | `REPUTATION_TRUSTED_MIN_SCORE = 85` (`reputation.ts:91-93`) feeds `reputationBand` (`:96-103`); observation publishes `contractorBand` from it | source-verified |
+| Booking readout uses current-year quote | **No** — `contractorWeekQuote(options.seed ?? 'farmbench', service, weekIndex)` omits `yearIndex` (`observe-views.ts:8124-8129`) and the yearly booking filter in the strip ignores `dueYearIndex`, so a cross-year booking is shown with a year-0 quote and deducted from this year's strip (F-03) | source-verified (gap) |
 
-## Full trace
+## Trace
 
-- **Public tool / action / schema:** `hire_contractor`, `cancel_contractor_booking`, `get_contractor_market`, `get_shared_market`, `get_machinery_status`, `get_reputation`.
-- **Registration / availability predicate:** machinery group.
-- **Handler:** `adjustReputation` callers in `settleDueContractorBookings`, `settleBookingForfeiture` and the immediate hire branch.
-- **Engine mutation:** one reputation record write per event.
-- **Scheduler / Night caller:** labor Night pass for the booking path; immediate path in the tool.
-- **Persisted state / invariants:** `state.reputation.counterparties['contractor']` with `score`, `defaults`, `violations`, `lastUpdateYearIndex`, `lastUpdateDay`, `lastReason`; `assertReputation`.
-- **Observation / alert:** observation contractor block; `get_reputation` read.
-- **Ledger / NAV settlement:** none (reputation is not a NAV asset).
-- **Exact source symbols:** `COUNTERPARTY`, `DEFAULT_REPUTATION_SCORE`, `REPUTATION_TRUSTED_MIN_SCORE`, `reputationBand`, `adjustReputation`, `getCounterpartyReputation`, `contractorAllocationFactor`, `reputationAdjustedContractorCapacityPct`.
-- **Evidence class:** source-verified.
+- `adjustReputation` ← `hire_contractor` (immediate), `settleDueContractorBookings` (honour), `settleBookingForfeiture` (cancel/lapse).
+- Factor read in `contractorAdjustedRemainingPct` (`contractor-capacity.ts:481-498`) and `contractorAvailableCrewDays` (`:504-517`).
+- Observed in `buildObservation` (`observe.ts:4677`, `5616`, `6490`) and `get_contractor_market`.
 
-## Assessment
+## Notes
 
-**Pass.** The +2/-3 protocol is applied exactly once per event on live paths, the score is persisted and validated, the next booking reads it, and the 0.8/1.0/1.2 mapping is exact. The score is disclosed in every contractor readout. The only structural note is that standing has no NAV value, so the +2 benefit is purely future capacity/rate access.
+- Reputation is a priority/allocation signal, not a price signal: the rate is computed from the unadjusted market remaining pct. This matches the prompt intent ("standing ... capacity only").
+- Standing does not enter NAV (`reputation.ts` header comment: "Nothing here is valued into NAV").

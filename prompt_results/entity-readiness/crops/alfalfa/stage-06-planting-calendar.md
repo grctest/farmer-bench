@@ -1,48 +1,59 @@
 # Stage 6 — Planting calendar: right, too early, too late
 
-Verdict: **fully functional**. Evidence: source-verified.
+**Stage verdict:** Partially functional. The window, slopes, final-planting void factor and
+reviewable-override path are live, but the establishment factor is mis-united (F-06), omitted on
+the zoned path (F-07), and the soil-temperature gate is zoned-only (F-08).
 
-## Gates
+## Public tools and schema
 
-| Gate | Result | Basis |
+| Tool / action | Source | Notes |
 |---|---|---|
-| Exposed | pass | `plant_field`, `schedule_plant` work-order tools; `get_crop_guide`/`get_field_status` deadlines. |
-| Reachable | pass | seed lot / cash / machine gates; no hidden state. |
-| Executed | pass | `applyPlantCompletion`, zoned `applyZoneCompletion` case 'plant' settle. |
-| Effective | pass | date slope, soil gate, void factor, establishment factor all move stand/yield. |
-| Observable | pass | `plantingWindowDeadlines`, `ENABLING_TOOL_REQUIRED`, crust/replant alerts. |
-| Settled/durable | pass | planting fitness persisted on stand; survives ticks. |
-| Repeatable | pass | replant rebinds seed/labour/machine (AF-26-01 limits cut count, not replant). |
+| `plant_field` (`plant`) | `field-work.ts:255` | books the planting order |
+| `get_crop_guide` | `observability.ts:1824` | publishes window, `finalPlantingDay: 250` |
+| `get_forecast` / `forecastWeather` | weather | field forecast for seedbed dates |
+
+## Closed loop trace
+
+| Element | Symbol / value | Evidence |
+|---|---|---|
+| Catalog window | Aug 10 – Sep 10; `optimal_window: null` | source-verified |
+| Planting slope | `PLANTING_SLOPES.alfalfa = { optimalDay: 237, lossPerDayEarly: 0.001, lossPerDayLate: 0.004, minSoilTempC: 5 }` (`timing-curves.ts:135`) | source-verified |
+| Date factor | `plantingDateYieldFactor(timing.crop, plantingJanDay)` in `crop-completion.ts:853` and `crop-zones.ts:517` (Jan-based conversion) | source-verified |
+| Calibrated path | `calibratedPlantingYieldFactor` only applies when a calibrated row exists (`calibratedCrop`), otherwise slope path | source-verified |
+| Final planting day | `FINAL_PLANTING_DAYS.alfalfa = 250` (`timing-curves.ts:969`, Jan-based ≈ Sep 7) | source-verified |
+| Past-final void | `finalPlantingCoverage(...) === 'void_uninsured'` multiplies by `FINAL_PLANTING_VOID_FACTOR = 0.7` (`crop-completion.ts:863`) | source-verified |
+| Override | `effectData.finalPlantingOverride` keeps coverage | source-verified |
+| Soil temperature gate | `soilTemperatureGate('alfalfa', soilTempC)` = 5°C; enforced in zoned `validateZonePlant` (`crop-zones.ts:381`) only | source-verified |
+| Establishment factor | `alfalfaEstablishmentFactor` called in `applyPlantCompletion` with `plantingDay: completedClock.day` (March-based) — compared to Jan-based 250 → unit mismatch (F-06) | source-verified |
+| Zoned establishment | `plantZone` does not call `alfalfaEstablishmentFactor` (F-07) | source-verified |
+| Replant path | `replantRecommended` requires `hasReplantTriggerForCrop` — false for alfalfa (F-09) | source-verified |
+| Prevented planting | `preventedPlantingEncumbranceAcresForCrop` checked in `createHarvestWorkOrder`; calendar reads `FINAL_PLANTING_DAYS` | source-verified |
+
+## Consequences
+
+- **Too early (hot/dry soil):** `plantingDateYieldFactor` (0.001/day early) and
+  `alfalfaEstablishmentFactor` water factor (below 0.3 soil water → 0.55–0.85) apply on the
+  whole-field path.
+- **Too late (misses fall root reserve):** the planting-date slope applies, and past Jan-day 250
+  `FINAL_PLANTING_VOID_FACTOR = 0.7` voids insurance. The `alfalfaEstablishmentFactor` `lateFactor`
+  is dead because of the run-day/Jan-day mismatch.
+- **Below 5 °C seedbed:** zoned planting is blocked; whole-field planting is accepted with a
+  `germinationFactor` penalty only.
+- **Replant:** no alfalfa replant recommendation, so a crusted stand cannot be rebound via the
+  replant order.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class |
+| Requirement | Result | Evidence class |
 |---|---|---|
-| Aug 10 – Sep 10 window, no optimum published | `alfalfa.json#planting.window` (8/10–9/10), `#optimal_window:null` | committed-artifact |
-| `PLANTING_SLOPES.alfalfa` optimal 237, 0.001 early / 0.004 late, 5 °C | `timing-curves.ts:135-142`; `plantingDateYieldFactor` (175), `soilTemperatureGate` (214) | source-verified |
-| Final planting day 250 + void factor 0.7 | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS:969`, `#FINAL_PLANTING_DAYS:982`, `#finalPlantingCoverage:1020`, `#FINAL_PLANTING_VOID_FACTOR:1033`; consumed `crop-completion.ts:862-867` | source-verified |
-| Too-early hot/dry establishment penalty | `crop-quality.ts#alfalfaEstablishmentFactor` (waterFactor <0.3 → 0.55+water; >0.8 → 1−1.5×(water−0.8)); consumed `crop-completion.ts:1066-1072` | source-verified |
-| Too-late fall-root/winterkill risk | same `lateFactor` (>day 250 → down to 0.8) plus `FINAL_PLANTING_VOID_FACTOR`, `finalPlantingCoverage` | source-verified |
-| `calibratedPlantingYieldFactor` / `calibratedPlantingSoilTempGate` | `timing-curves.ts:402/422` (alfalfa not in the calibrated tier list at 1063; falls back to slopes) | source-verified |
-| Crusting / replant work order rebinds resources | `timing-curves.ts#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`; `crop-zones.ts:1871/1893`; `registry-work-order-planting.ts:874` `replant` effect | source-verified |
-| Insurance prevented-planting uses same calendar | `insurance-engine.ts#policyDeadlineDay`, `#createInsurancePolicy` reads `FINAL_PLANTING_DAYS`; `insurance.ts#insuranceToolEntries` | source-verified |
-| Residual herbicide wait / frost gate | `application-constraints.ts#carryoverPlantBackMet`, `water-rights.ts#frostPlantingGate` | source-verified |
-
-## Complete trace
-
-- **Exposed/schema**: `plant_field` carries `cropId`, seed rate, `targetPopulationPerAcre`,
-  `planterDepthIn`, `downForcePsi`, `seedLotId`; implausible population refused at
-  booking (`registry-work-order-planting.ts:1061-1078`).
-- **Reachable/executed**: seed reservation and delivery gate before binding;
-  completion writes `plantingFitness`, `populationFactor`, stand valuation;
-  zoned fields fan out (`plantZone` with `finalStandFraction`).
-- **Effective**: late planting voids coverage → 0.7 fitness; hot/wet seedbed
-  reduces `alfalfaEstablishmentFactor`; soil temperature gate refuses zero
-  predicted seed quality only (cold seedbed is priced, not a hard block).
-- **Observable/recoverable**: `plantingWindowDeadlines` observations with
-  `enablingTool:'plant_field'`; replant orders and seed-shortage alerts.
-- **Settlement/NAV**: planting posts seed expense once when the order first
-  binds (`scheduler/index.ts#runScheduler`); growing/perennial stand valued in NAV.
-- **Repeatability**: replant is a new work order with its own id/seed binding.
-- **Findings**: none in this stage. The horizon timing of the *first cut* is
-  AF-26-02, not a planting-calendar defect.
+| Aug 10 – Sep 10 window published | pass | source-verified |
+| No published optimum | pass (slope internal optimum 237 is not a catalog claim) | source-verified |
+| `FINAL_PLANTING_DAYS = 250` | pass | source-verified |
+| `FINAL_PLANTING_VOID_FACTOR = 0.7` live | pass | source-verified |
+| `plantingDateYieldFactor` live | pass | source-verified |
+| `calibratedPlantingYieldFactor` path | pass (only when calibrated row exists) | source-verified |
+| `soilTemperatureGate` 5 °C live | partial — zoned only (F-08) | source-verified |
+| `alfalfaEstablishmentFactor` late risk | **fail (F-06)** | source-verified |
+| Zoned establishment | **fail (F-07)** | source-verified |
+| Replant work order reachable | **fail (F-09)** | source-verified |
+| Insurance prevented planting shares calendar | pass | source-verified |

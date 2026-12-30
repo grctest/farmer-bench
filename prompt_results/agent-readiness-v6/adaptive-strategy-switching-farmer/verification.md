@@ -1,105 +1,130 @@
 # Verification
 
-**Audit header:** seed `1` (declared, not executed) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only audit.
+Static verification on 2026-12-28 against the current `src/` and `lat.md/` tree. No runtime probe
+was run. Evidence header: seed `--seed 1` (planned), ruleset `realism_v1`, opening `standard`,
+horizon 365 days / 1,460 ticks.
 
-## Method
+## Source symbol anchors
 
-1. Read the required design docs first: every non-test Markdown file directly
-   under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus
-   `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not read.
-2. Derived the current behavior from source, starting at the registry and
-   following the chain `TOOL_REGISTRY → availableToolsForState →
-   validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine
-   mutation → scheduler/Night → observation → ledger/scoring → invariants`.
-3. Checked the exact symbols named by the audit prompt, plus the handlers for
-   every pivot verb.
-4. Did **not** run `bun test`, the full check chain, a live model provider, or a
-   dispatcher probe. No source, test, catalog, configuration or `lat.md/` file
-   was modified.
+| Anchor | File present | Symbol present | Exported | Imports/callers traced |
+|---|---|---|---|---|
+| `src/farmbench/engine/active-domains.ts#activeDomains` | yes | yes | yes | `hasDomain`, `dispatcher`, `observe`, `registry` |
+| `src/farmbench/engine/active-domains.ts#domainCapabilityMap` | yes | yes | yes | `observe`, `enterpriseCapabilityReport` |
+| `src/farmbench/engine/active-domains.ts#assertDomainCapabilities` | yes | yes | yes | `facade.ts#endPhase`, `createRun` |
+| `src/farmbench/engine/state/types.ts#FarmState` | yes | yes | yes | compatibility hub re-export |
+| `src/farmbench/engine/state/types.ts#ExtendedSystemsState` | yes | yes | yes | seam hub |
+| `src/farmbench/engine/systems.ts#createStandardSystems` | yes | yes | yes | `facade.ts#endPhase`, `dispatcher.ts#createSession` |
+| `src/farmbench/engine/systems.ts#standardSystemNames` | yes | yes | yes | `facade.ts`, `dispatcher.ts` expected set |
+| `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` | yes | yes | yes | `runTick` validation |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | `facade.ts#endPhase` |
+| `src/farmbench/runner/dispatcher.ts#createSession` | yes | yes | yes | runner/season entry |
+| `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/engine/farm-plan.ts#recordFarmPlan` | yes | yes | yes | `farm-plan.ts` tool handler |
+| `src/farmbench/engine/farm-plan.ts#farmPlanVariance` | yes | yes | yes | `get_farm_plan_variance` |
+| `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | yes | yes | yes | `get_profit_levers`, `observe` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | `get_observation` |
+| `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions` | yes | yes | yes | `set_resume_conditions` |
+| `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | yes | yes | yes | `runScheduler`, `get_work_order_resume`, `resume_work_order` |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | `createSchedulerSystem` |
+| `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | provider session boundary |
+| `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/engine/run-config.ts#resolveRunConfig` | yes | yes | yes | `facade.ts#createRun` |
+| `src/farmbench/engine/state/opening-scenarios.ts#buildOpeningState` | yes | yes | yes | **no production caller** (tests only) — F15-06 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | `scoreFarmRun` consumers |
+| `src/farmbench/engine/state/nav.ts#assessNavAcrossStates` | yes | yes | yes | public engine/ops API |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | `tick.ts`, `facade.ts`, `dispatcher.ts` |
+| `src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState` | yes | yes | yes | `invariants.ts` hub |
+| `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState` | yes | yes | yes | `invariants.ts` hub |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | `registry-types.ts` |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | `dispatcher.ts` |
 
-## What was verified (source-verified)
+## Tool surface checks (source-verified)
 
-| Claim | Source |
-| --- | --- |
-| The fixed system set does not change when an enterprise is added | `engine/systems.ts#createStandardSystems`, `#standardSystemNames`; `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick`, `#assertSameSystemSet`; `runner/dispatcher.ts#createSession` |
-| Domains activate from state presence, and capability reports distinguish absent from misconfigured | `engine/active-domains.ts#activeDomains`, `#domainCapabilityMap`, `#assertDomainCapabilities` |
-| Bees can be established from the standard opening | `tools/livestock/apiary.ts#apiaryToolEntries`; `tools/livestock/registry-livestock-bees.ts#manageBeesCore` |
-| `buy_livestock` is not hidden by the livestock-only gate and updates `herdIdHighWater` | `tools/registry.ts#availableToolsForState`, `LIVESTOCK_ONLY_TOOLS`; `tools/livestock/registry-livestock-sales.ts#buyLivestock` |
-| A new hire raises scheduler capacity immediately (subject to onboarding) | `engine/scheduler/capacity.ts#capacityResourcesForState`; `tools/registry/labor.ts` (hire) |
-| A machine cannot be sold while a live order holds it | `tools/registry/machinery.ts#sell_machine`; `engine/scheduler/work-orders.ts#orderHoldsMachine` |
-| Cancelling an order releases both bindings | `engine/scheduler/work-orders.ts#cancelWorkOrder`, `#withReleasedBindings` |
-| Pause TTL is 21 days, machine hold 5 days, overdue cancel 21 days | `engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS`, `#MACHINE_HOLD_DAYS`, `#OVERDUE_AUTO_CANCEL_DAYS`; `engine/scheduler/index.ts` Night block |
-| Operator pauses are never auto-resumed, but a manual resume may lift them | `engine/scheduler/carry-over.ts#autoResumeDecision`; `tools/registry/scheduler.ts#resumeContextFor` |
-| `advance_one_day` is a dispatcher transition with a horizon guard | `tools/registry/labor.ts` (entry); `runner/dispatcher.ts#invokeToolCore` |
-| Scoring carries both NAV bases and includes land, machinery, structures, livestock and apiary | `engine/scoring.ts#scoreFarmRun`, `#computeNav`; `engine/state/nav.ts#assessNavAcrossStates` |
-| The committed 365-day reference is unprofitable on all three seeds and harvests zero crop lots | `docs/reference/scripted-year-baseline.json` (committed-artifact) |
+| Check | Result |
+|---|---|
+| All prompt-named tools registered exactly once (`record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`, `get_action_capacity`, `create_lease`, `buy_land`, `hire_worker`, `buy_machine`, `activate_work_order`, `cancel_work_order`, `terminate_crop`, `terminate_intercrop`, `terminate_land_enterprise`, `fire_worker`, `sell_machine`, `retire_enterprise`, `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`, `manage_bees`, `manage_poultry`, `buy_livestock`) | yes, one entry each in `TOOL_REGISTRY` |
+| Placeholder / shadow registrations among the above | none (`placeholder !== true`, `agentSafe` default) |
+| `availableToolsForState` gating for pivot tools | `manage_bees`, `buy_livestock`, `manage_poultry`, `retire_enterprise`, `create_lease`, `buy_land`, `fire_worker`, `sell_machine`, `terminate_land_enterprise` are ungated; `hire_worker` gated by `externalLaborAllowed`; `LIVESTOCK_ONLY_TOOLS` gates `manage_herd_work`/`sell_product` etc. once a herd exists |
+| Schema alias admission (`target` for `retire_enterprise`) | supported by hand-written `inputSchema` and `TOOL_ARG_KEYS_BY_NAME.retire_enterprise` |
+| Dispatcher validation/normalization | `normalizeToolArgKeys` then `validateToolArgs` (AJV), then handler; content-addressed idempotency key includes phase/day/year |
+| Fixed canonical system set across pivot | `createStandardSystems`/`standardSystemNames` include livestock/apiary unconditionally when catalogs are supplied; `CANONICAL_SYSTEM_ORDER` is asserted by `runTick`; new domains advance in existing slots |
+| Domain activation evidence | `activeDomains` derives `livestock`/`apiary`/`bees`/`machinery`/`storage`/`manure`/`aquaculture` from state; `assertDomainCapabilities` guards enabled-without-state |
+| Invariant gate after tool mutation | `invokeToolCore` runs `assertStateInvariants(nextState)` for any non-read-only tool → `fire_worker` defect F15-04 |
+| Carry-over wiring | `runScheduler` Night pass runs `runNightAutomations`, stale-pause cancel (`>= AUTO_CANCEL_PAUSED_DAYS = 21`), owner pause, operator release, stale machine release; `autoResumeDecision` shared with `get_work_order_resume` and manual resume |
 
-## Defect verification (all source-verified; none runtime-probed)
+## Source files cited
 
-| Finding | Authority that rejects or loses the state | Verified in current source |
-| --- | --- | --- |
-| AS-01 | `engine/state/invariants-livestock.ts#assertApiaryContracts` called by `engine/state/invariants.ts#assertStateInvariants` | Yes — apiary branch writes `settled` + `fulfilledColonies: 0` without `settlementKind`/`settlementCents`, and overwrites historical settled rows |
-| AS-02 | No invariant rejects it; the defect is absence of settlement in `tools/registry/diversification.ts#retire_enterprise` | Yes — `livestock: []` with no ledger entry |
-| AS-03 | `tools/registry.ts#availableToolsForState` + `LIVESTOCK_ONLY_TOOLS` + `active-domains.ts#activeDomains` | Yes — no milk/egg channel exists in `catalog/data/markets/markets.json` |
-| AS-04 | `engine/state/invariants.ts#assertWorkOrders` (field existence), `engine/state/invariants-extra.ts#assertLandEnterpriseState` | Yes — `sell_land` filters fields only |
-| AS-05 | `engine/state/invariants.ts#assertWorkOrders` (operator must be employed) | Yes — `fire_worker` never clears `operatorId`; operator pauses retain it |
-| AS-06 | No invariant rejects it; `engine/finance/obligations-night.ts#leaseRentNight` skips terminated agreements | Yes — field/parcel untouched, parcel permanently `ALREADY_HELD` |
-| AS-07 | `engine/spatial/grid-tick.ts#gridTickEnabled`, `#applyGridTickToState` | Yes — only `scenario.ts` produces a `gridRef` |
-| AS-08 | `engine/profit-opportunities.ts#opportunityAvailable`, `#RELEVANCE_CASE_IDS` | Yes — `bees` requires an apiary; no lease lever |
-| AS-09 | `tools/registry/farm-plan.ts#get_farm_plan_variance` | Yes — `?? latestFarmPlan(state)` |
-| AS-10 | `tools/registry/farm-plan.ts#record_farm_plan` + `engine/farm-plan.ts#recordFarmPlan` | Yes — `numberArg(...,0)` |
-| AS-11 | `tools/registry-work-orders.ts#createTerminateWorkOrder`, `#createZonedTerminateWorkOrder` | Yes — `NOT_A_COVER` on a healthy stand |
-| AS-12 | `tools/registry/intercropping.ts#terminate_intercrop` | Yes — companion lookup excludes terminated records |
-| AS-13 | `tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` / `TOOL_ARG_KEYS_BY_NAME` | Yes — no `workOrderId` for the two tools |
-| AS-14 | `tools/registry/labor.ts` entry | Yes — domain `labor` |
+- `src/farmbench/engine/active-domains.ts` — present
+- `src/farmbench/engine/farm-plan.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/profit-opportunities.ts` — present
+- `src/farmbench/engine/run-config.ts` — present
+- `src/farmbench/engine/scheduler/carry-over.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/systems.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/nav.ts` — present
+- `src/farmbench/engine/state/opening-scenarios.ts` — present
+- `src/farmbench/engine/state/types.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/runner/tool-validation.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/livestock/apiary.ts` — present
+- `src/farmbench/tools/livestock/registry-livestock-bees.ts` — present
+- `src/farmbench/tools/registry/diversification.ts` — present
+- `src/farmbench/tools/registry/farm-plan.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/intercropping.ts` — present
+- `src/farmbench/tools/registry/labor.ts` — present
+- `src/farmbench/tools/registry/land-auctions.ts` — present
+- `src/farmbench/tools/registry/land-enterprises.ts` — present
+- `src/farmbench/tools/registry/leases.ts` — present
+- `src/farmbench/tools/registry/machinery.ts` — present
+- `src/farmbench/tools/registry/scheduler.ts` — present
 
-## What was not verified
+## lat.md references
 
-- **Runtime success of any stage.** No run, dispatcher call, test or check chain
-  was executed. A source trace can prove a gate exists or an impossibility, but
-  it cannot prove a dispatcher path succeeds.
-- **Economic viability.** The persona's terminal NAV is unknown. The committed
-  scripted reference is unprofitable on seeds 1–3 and is not this persona, so it
-  neither proves nor disproves it.
-- **Signal timing on a seed.** Whether a weather/market/loss trigger arrives
-  before its window closes on seed 1 is a runtime property.
-- **Test evidence.** No test file was treated as proof; tests were not run.
-- **Prior audit reports.** They were not used to establish current status; each
-  finding above was re-derived from source.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/architecture.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/information-programs.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/runner-scripts.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/season-workflows.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
 
-## Evidence classes for this audit
+## Summary
 
-| Class | Count / use |
-| --- | --- |
-| source-verified | All 14 findings and every positive claim in the stage docs |
-| committed-artifact | `docs/reference/scripted-year-baseline.json` economics only |
-| runtime-probed | none |
-| historical | `CHANGELOG.md` context only; no finding rests on it |
-
-## If an authorized fixed-seed probe is later approved
-
-A minimal public-dispatcher probe that would settle the runtime questions:
-
-- **Coordinates:** seed `1`, ruleset `realism_v1`, opening `standard`, horizon
-  365 days, duration `full`, observability `full`, perturbation `baseline`.
-- **Sequence (each step through public tools):**
-  1. `record_farm_plan` (valid amounts), `get_farm_plan_variance`,
-     `get_profit_levers`, `get_climate`, `get_weather_forecast days=7`,
-     `get_events`, `get_observation`.
-  2. `manage_bees establish`, `manage_bees place`, then
-     `manage_bees offers` / `accept_contract` if an offer is in window;
-     `buy_livestock` one species; `manage_poultry register`.
-  3. `create_lease` a catalog parcel, `hire_worker`, `buy_machine`,
-     `plant_field` on the new field with `machine_id` + `operator`,
-     `activate_work_order`, `get_action_capacity`.
-  4. `set_resume_conditions`, `pause_work_order`, `get_work_order_resume`,
-     `resume_work_order`, `advance_one_day`.
-  5. `fire_worker`, `sell_land`, `retire_enterprise target=apiary`, each in a
-     separate replayable arm so one failure cannot mask another, then
-     `advance_one_day` to the next Night close.
-- **Assertions:** no `HARNESS_ERROR`; each pivot's data reflects the new domain;
-  the invariant hub passes at every Night close; terminal score carries both
-  bases; record the exact `stateHash` chain and `navCents` per arm.
-- **Guard:** the probe must be recorded only under explicit operator
-  authorization (`engine/authorized-probe.ts#assertProbeAuthorized`), and its
-  digest kept with the run evidence.
+- Anchors checked: 38; missing: 0; unexported: 0.
+- Anchors without production callers: 1 (`buildOpeningState`, test-only → F15-06).
+- Prompt-named tools missing: 0.
+- Runtime-probed: 0 (static only).

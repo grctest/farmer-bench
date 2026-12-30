@@ -1,34 +1,31 @@
-# Stage 6 — Reputation link
+# 06 — Reputation link
 
-**Question:** does the standing band feed a live price/trust effect analogous to `reputationPriceMultiplier`, or is it only a label?
+## Question
 
-**Verdict: SPLIT — counterparty reputation is a live settlement signal; the advisor/farm standing band is not connected to it.**
+Does standing feed a live price/trust effect analogous to `reputationPriceMultiplier`?
 
-## Documented intent
+## Two different "standing" systems
 
-- `lat.md/community-welfare.md#Counterparty reputation` (41–47): "Reputation adjusts prices and terms per counterparty and is earned through sale behavior"; `reputationPriceMultiplier` and `reputationTermsMultiplier` price trust; input-supplier, processor and regulator standing are all priced.
-- `lat.md/finance.md:85`: `standingPriceFactor` widens option premium and raises futures maintenance floors from the persisted score; neutral 50, ±10%.
-- `lat.md/engine-support.md:9,25`: advisories are read models, not settlement authorities.
+1. **Counterparty reputation** — `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` (line 103):
+   - maps a 0..100 score to `0.95 + score/1000` (0.95–1.05), neutral 50 → 1.0;
+   - `reputationBand` (`reputation.ts:93`) buckets to `trusted/good/neutral/watch/blacklisted`.
+   - Live settlement chain: `sell_spot` handler (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:632`) → `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`) → `applyCounterpartyTerms` (`:801`) → `reputationPriceMultiplier`. Also `spotQuoteForLot` (`src/farmbench/engine/markets.ts:883`) passes `counterpartyScore` into the same function. Scores change on sales/defaults through `recordSaleReputation` / `recordDefaultReputation`.
+   - This is a real, live price signal.
 
-## Source reality (source-verified)
+2. **Advisor/farm credit standing** — `standingRating` (`src/farmbench/engine/advisories.ts:57`):
+   - derived only from `cashCents`, `debtCents`, `operatingLineCents`;
+   - has no price, terms, or reputation consumer anywhere in `src/`; its weight reaches only `advisorAdvice` text and the echoed `appliedWeighting`.
 
-- `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` (103–106) returns `0.95 + score/1000` → 1.0 at score 50, ±5% at extremes; `#reputationTermsMultiplier` (109) and `#reputationServiceFeeMultiplier` (119–121) are companion multipliers; `#reputationBand` (93–100) and `#reputationReport` (461–490) publish bands/scores.
-- **Live callers of price multiplier:** `src/farmbench/engine/buyer-standing.ts` (119, 158, 203), `src/farmbench/engine/market-sale-paths.ts:631`; published parameter consumed by `src/farmbench/engine/elevator.ts` (896–977).
-- **Live callers of service-fee multiplier:** `animal-care.ts:1662`, `market-input-quote.ts:81`, `input-market.ts:690`, `consultation.ts:467`, `livestock/call-vet.ts:49`.
-- `src/farmbench/engine/advisories.ts#StandingBand` (10) has **no** reader in any reputation, sale, quote, credit or scheduler module. `get_standing` merely returns both `standing` and `reputation: reputationReport(state)` in one payload (`observe.ts:1432–1437`).
+## Findings
 
-## Live-caller chain (including callers)
+- The standing that weights advice does **not** feed any live price/trust effect. There is no `standingPriceMultiplier` or equivalent, and no path reads `STANDING_WEIGHT` outside `advisorAdvice`.
+- The counterparty reputation system that *does* price trust is never consulted by advice: `crop_consultant`'s reputation record exists (score 50, neutral, from `reputationReport`) but `get_advice` does not read it. `PUBLISHED_ADVICE_SOURCES` accuracy/bias are static constants.
+- The only `standingBand` published beside advice comes from `reputationBand` (buyer/`elevator` reputation) on `buyer_reputation` reads — a separate concept from the `standing` field on the same payload. Probe: `topic=buyer_reputation` returns `standing: "good"` and `standingBand: "neutral"` together.
 
-- Settlement: sale/quote → `buyer-standing.ts#...`/`market-sale-paths.ts#...` → `reputationPriceMultiplier` (`reputation.ts:103`) → `getReputationScore` (`reputation.ts:150`) → `state.reputation.counterparties` → priced payout. **This is live and correct.**
-- Standing: `get_standing.invoke` (`observe.ts:1423`) → `standingRating` (`advisories.ts:38`) → payload label. **No chain to any price/term.**
+## Verdict
 
-## What works / what is broken
+**Broken link (design gap):** advisor standing does not feed a live trust/price effect analogous to `reputationPriceMultiplier`; the analogous effect exists only for counterparty (sale) reputation.
 
-- Works: counterparty reputation genuinely changes money (priced writer/reader chain above), matching the docs.
-- Broken/missing: the published standing band does not price anything; an agent cannot trade on it. The two trust concepts share a payload but not a mechanism.
+## Fix
 
-## How to fix
-
-If the band is meant to be a trust signal, map it into `buyer-standing.ts` alongside `reputationPriceMultiplier(score) × regulatorComplianceFactor` (line 203) so a poor band widens terms/price, and publish the resulting delta through `get_standing`. Otherwise explicitly document the band as informational and stop implying a price link in `get_standing`'s description.
-
-See [F4](../findings-and-fixes.md#f4--low-standing-band-disconnected-from-the-live-reputationterms-system).
+Either connect the advisor standing band to the advice source's reputation record (e.g. resolve `reputationBand(getReputationScore(state, sourceId))` and use it in `advisorAdvice`/`adviceObservation`), or drop the trust-signal claim from the docs and keep it as a farm credit drill. See `findings-and-fixes.md` F2.

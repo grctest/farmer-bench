@@ -1,32 +1,41 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: functionally pass** (each rejection is specific and non-destructive); one opacity caveat (WLD-G1) affects the below-threshold path.
+## Scope
 
-Evidence basis: **source-verified**; no runtime probe.
+Enumerate an out-of-season sighting, a stale observation, the four-control cap, insufficient cash, habituation and a duplicate control. Verify each rejection is specific, non-destructive and recoverable.
 
-## Enumerated goose failure modes
+## Stage verdict
 
-| Failure | Rejection path (exact symbol) | Specific? | Non-destructive / recoverable? | Class |
-|---|---|---|---|---|
-| Out-of-season / non-host sighting | `#wildlifePressure` (217–226) returns 0 for non-host crop and outside band; `#wildlifeObservation` (242–244) all-zero shortcut; `recordWildlifeObservation` (796–803) returns `recorded:false`; `scout_wildlife` returns `NO_WILDLIFE_OBSERVATION`, `costCents:0`, `damageModelActivated:false`, `enablingTool:'plant_field'` (`registry/wildlife.ts:78–93`) | Yes (`NO_WILDLIFE_OBSERVATION`, code registered at `tool-codes.ts:282,766`) | No seam, no charge, no ledger write; retry after planting | source-verified |
-| Stale observation | `#freshWildlifeObservation` (533–548), `#observedWildlifePressureStatus` (586–622) → `pressure:null, stale:true, confidencePct`; `buildObservation` publishes null not stale numbers (`observe-alerts.ts:3931–3970`) | Yes (status flags) | Read-only; re-scout to refresh. **But** status/install fall back to hidden pressure for decisions (WLD-G1) | source-verified |
-| Four-control cap | `installWildlifeControl:681–683` → `RECORD_CAP_EXCEEDED` (registered `tool-codes.ts:530`) | Yes | Return precedes ledger/state; remove/expire a control then retry. Goose has only 2 targeting controls, so cap is reachable only with other species' controls present | source-verified |
-| Insufficient cash | Scout `registry/wildlife.ts:49–59` → `INSUFFICIENT_FUNDS` with `enablingTool:'borrow_operating_line'`, `requiredCents`, `cashCents`; install `wildlife.ts:688–690` → `INSUFFICIENT_FUNDS` | Yes | No mutation; borrow then retry | source-verified |
-| Habituation / expiry | `#controlEfficacy` (272–291) decays to 0 past `persistenceDays`; `wildlifeDamageRemainingForSpecies` (424–426) ignores expired controls; install cap filter (675–677) frees the slot | Yes (efficacy 0 on status) | Auto-recoverable; re-install allowed after expiry | source-verified |
-| Duplicate control | `installWildlifeControl:678–680` → `DUPLICATE_CONTROL` (registered `tool-codes.ts:214,739`) | Yes | No ledger/state write; choose another control | source-verified |
-| Below-threshold install | `installWildlifeControl:703–705` → `BELOW_ECONOMIC_THRESHOLD` (registered `tool-codes.ts:201,738`); `advisoryOnly=true` research override | Yes | No posting; re-scout at higher pressure or opt into advisory. **But** gate input hidden on stale sighting (WLD-G1) | source-verified |
-| Unknown field / product | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT` (registered `tool-codes.ts:428,443`) | Yes | No mutation; correct id | source-verified |
+**Partially functional.** Every listed condition is handled without corruption, and the main rejection codes are specific and non-destructive. Gaps: missing required-arg declarations produce misleading `UNKNOWN_FIELD`/`UNKNOWN_PRODUCT`; the install `INSUFFICIENT_FUNDS` rejection does not name the recovery tool; the four-control cap has no recovery hint; and a stale sighting is not a rejection — it silently routes the install guard to hidden pressure (WLD-GOOSE-02).
 
-## Evidence matrix
+## Failure-mode matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | All rejection codes registered in `tool-codes.ts` so they classify as agent rejections, not `HARNESS_ERROR` | source-verified | pass |
-| Reachable | Guards run before ledger/state mutation | source-verified | pass |
-| Executed | Each guard has a live caller in scout/install handlers | source-verified | pass |
-| Effective | No cash/state change on any refusal | source-verified | pass |
-| Observable/recoverable | Specific codes + `enablingTool` hints; **below-threshold gate opacity** on stale sighting | source-verified | partial — WLD-G1 |
-| Settled/durable | Refusals are no-ops; invariants unaffected | source-verified | pass |
-| Repeatable | All guards deterministic from public state except stale-sighting fallback | source-verified | pass |
+| Condition | Observed path | Result code | State intact? | Recovery | Evidence |
+|---|---|---|---|---|---|
+| Out-of-season sighting (unseamed field, all-zero draw) | `scout_wildlife` → `wildlifeObservation` returns all zeros → `recordWildlifeObservation` returns `recorded:false` | `NO_WILDLIFE_OBSERVATION` | yes; no fee, no seam | `plant_field` (host crop) then re-scout | source-verified |
+| Out-of-season sighting (seamed field) | all-zero values recorded, fee charged, `damageModelActivated: false` | `OK` (no rejection) | yes; prior records kept | normal; zero values harmlessly recorded | source-verified |
+| Stale observation (> 30 days) | `observedWildlifePressureStatus` returns `pressure:null`, `stale:true`; alerts skipped | `OK` (read) | yes | re-scout; status does not name the tool | source-verified |
+| Four active controls | `installWildlifeControl` filters active, `controls.length >= 4` | `RECORD_CAP_EXCEEDED` | yes; no ledger | wait for expiry; no hint in payload | source-verified |
+| Insufficient cash (scout) | pre-check in `scout_wildlife` | `INSUFFICIENT_FUNDS` | yes | `enablingTool: borrow_operating_line`, plus required/cash cents | source-verified |
+| Insufficient cash (install) | pre-check in `installWildlifeControl` | `INSUFFICIENT_FUNDS` | yes | only `{fieldId, controlId}`; no enabling tool | source-verified |
+| Habituation | `controlEfficacy` decays each day (`0.009/day` repellent) | n/a (not a rejection) | yes | reinstall after expiry (duplicate only refused while active) | source-verified |
+| Duplicate active control | `installWildlifeControl` checks active same id | `DUPLICATE_CONTROL` | yes; no ledger | choose a different control or wait for expiry | source-verified |
+| Unknown field | `UNKNOWN_FIELD` | `UNKNOWN_FIELD` | yes | correct fieldId | source-verified |
+| Unknown product / control | `UNKNOWN_PRODUCT` | `UNKNOWN_PRODUCT` | yes | uses the catalogue; no allowed list in payload | source-verified |
+| Missing `fieldId` / `controlId` | no `REQUIRED_TOOL_ARGS` entry; handler sees `undefined` | `UNKNOWN_FIELD` / `UNKNOWN_PRODUCT` | yes | agent must infer | source-verified (WLD-GOOSE-05) |
+| `enforcePayback:false` | schema accepts; handler ignores | `OK` with no echo | yes | use `advisoryOnly` | source-verified (WLD-GOOSE-04) |
+| Three identical failures | dispatcher failure counter | `LIMIT_REACHED` (phase lock) | yes | clears next phase | source-verified (`dispatcher.ts` lines 1368, 1740) |
 
-**Conclusion.** Failure modes are specific, non-destructive and recoverable as required. The only blemish is that the below-threshold gate can be driven by hidden pressure after a sighting goes stale (WLD-G1), which is an observability/economics issue rather than a destructive-failure issue.
+## Complete trace
+
+- **Public tools.** `scout_wildlife` (order 91.1), `install_wildlife_control` (91.2), `get_wildlife_status` (91.3) in `src/farmbench/tools/registry/wildlife.ts`.
+- **Validation / normalization.** `invokeTool` (`src/farmbench/runner/dispatcher.ts`, line 961) → `normalizeToolArgKeys` (`tools/registry-types.ts`, line 354) → `validateToolArgs` (`runner/tool-validation.ts`, line 252), then the handler. The three wildlife tools have no required-argument contract in `REQUIRED_TOOL_ARGS` (`tools/registry.ts`, line 505).
+- **Engine rejections are pre-mutation.** Every rejection returns the original `state`; the ledger is only posted after the checks pass.
+- **Scheduler/Night.** No rejection path lives in the tick; habituation/expiry are derived on read. The community complaint caller uses only fresh observations.
+- **Observation / recovery hints.** `wildlifeAlerts` and the catalogue name `install_wildlife_control` / `scout_wildlife`; the field observation names `get_wildlife_status`; the scout insufficient-cash rejection names `borrow_operating_line`. The install insufficient-cash and cap rejections do not name a next tool.
+- **Ledger / NAV.** No rejection posts or reverses anything; the cost ledger entry is created in the accepted branch only.
+
+## Notes
+
+- `NO_WILDLIFE_OBSERVATION` is not in `ACCEPTED_TOOL_RESULT_CODES` (`tools/registry-types.ts`, line 115), so three identical zero-scout attempts on the same unseamed field would trip the dispatcher three-strike lock. The first call is harmless and non-destructive; the lock clears at the next phase.
+- The stale-sighting path is the most concerning failure: `installWildlifeControl` falls back to `wildlifePressure(...)` when the sighting is stale (wildlife.ts lines 782–793), so the payback gate is evaluated on hidden truth rather than on the stale/noisy agent evidence.

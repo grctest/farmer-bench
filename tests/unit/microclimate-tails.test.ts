@@ -7,6 +7,7 @@ import {
 } from '../../src/farmbench/engine/greenhouse-climate.ts';
 import { estimateCalibratedHarvestMoisturePct } from '../../src/farmbench/engine/harvest-moisture.ts';
 import { buildObservationContext } from '../../src/farmbench/engine/observe-views.ts';
+import { microclimateGridCouplingEnabledFor } from '../../src/farmbench/engine/run-config.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   cellWeatherInputs,
@@ -26,6 +27,11 @@ import {
   weatherForField,
   weatherForRunDay,
 } from '../../src/farmbench/engine/weather.ts';
+import {
+  harvestFrostOutcome,
+  harvestFrostRefusal,
+} from '../../src/farmbench/tools/harvest-gates.ts';
+import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit#Unit test suite#microclimate-tails]]
 const SEED = 'microclimate-tails-seed';
@@ -38,16 +44,26 @@ function opened() {
 const awaitCatalog = await loadCatalogBundle();
 
 describe('microclimate catalog seeding', () => {
-  test('opening fields receive deterministic catalog profiles', () => {
+  test('opening fields receive deterministic non-neutral catalog profiles', () => {
     const state = opened();
     const field = state.fields[0];
     expect(field?.microclimate).toBeDefined();
     expect(field?.microclimate).toEqual(
       microclimateForIdentity(field?.id ?? '', field?.parcelId ?? ''),
     );
-    expect(field?.microclimate?.frostPocketOffsetC).toBe(0);
+    // The identity hash draws from the non-neutral catalog slots, so the
+    // opening field is never the neutral benchmark loam.
+    const neutral = MICROCLIMATE_CATALOG.find(
+      (entry) => entry.id === 'benchmark-loam',
+    );
+    expect(field?.microclimate).not.toEqual({
+      relativeElevationM: neutral?.relativeElevationM ?? 0,
+      frostPocketOffsetC: neutral?.frostPocketOffsetC ?? 0,
+      drydownRatePctPerDay: neutral?.drydownRatePctPerDay ?? 0,
+      hailRiskMultiplier: neutral?.hailRiskMultiplier ?? 1,
+    });
     expect(microclimateForIdentity('F-002', PARCEL)).not.toEqual(
-      microclimateForIdentity('F-003', PARCEL),
+      microclimateForIdentity('F-004', PARCEL),
     );
     expect(
       MICROCLIMATE_CATALOG.some(
@@ -60,15 +76,21 @@ describe('microclimate catalog seeding', () => {
     const state = opened();
     const field = state.fields[0];
     const regional = dailyWeather(SEED, 180);
-    expect(
-      fieldWeather(regional, SEED, field?.id ?? '', 180, field?.microclimate),
-    ).toEqual(fieldWeather(regional, SEED, field?.id ?? '', 180));
+    const neutral = {
+      relativeElevationM: 0,
+      frostPocketOffsetC: 0,
+      drydownRatePctPerDay: 0,
+      hailRiskMultiplier: 1,
+    };
+    expect(fieldWeather(regional, SEED, field?.id ?? '', 180, neutral)).toEqual(
+      fieldWeather(regional, SEED, field?.id ?? '', 180),
+    );
     expect(frostPocketOffsetForProfile()).toBe(0);
   });
 });
 
 describe('field microclimate tails', () => {
-  const low = microclimateForIdentity('F-002', PARCEL);
+  const low = microclimateForIdentity('F-001', PARCEL);
   const ridge = microclimateForIdentity('F-003', PARCEL);
   const days = Array.from({ length: 7 }, (_, index) => 200 + index);
 
@@ -224,8 +246,7 @@ describe('field microclimate tails', () => {
 });
 
 describe('standard cell weather', () => {
-  const low = microclimateForIdentity('F-002', PARCEL);
-  const ridge = microclimateForIdentity('F-003', PARCEL);
+  const low = microclimateForIdentity('F-001', PARCEL);
 
   test('a bounded read returns correlated, deterministic per-cell values', () => {
     const day = 200;
@@ -292,37 +313,145 @@ describe('standard cell weather', () => {
     expect(relocated.correlation).not.toBe(plain.correlation);
   });
 
-  test('cell inputs read the wired standard cell weather authority', () => {
+  test('cell inputs apply the CellWeatherDelta on the settlement path', () => {
     const day = 200;
     const weather = dailyWeather(SEED, day);
-    const standard = standardCellWeatherFor({
-      seed: SEED,
-      fieldId: 'F-003',
-      weather,
-      day,
-      widthM: 20_000,
-      lengthM: 20_000,
-      cols: 4,
-      rows: 4,
-      col: 1,
-      row: 1,
-      profile: ridge,
-    });
     const wired = cellWeatherInputs(
       weather.precipMm / 4,
       weather.tMinC,
       weather.tMaxC,
       {
-        tempDeltaC: 42,
-        precipFactor: 42,
+        tempDeltaC: 0.4,
+        precipFactor: 0.8,
         hailSwath01: 0,
         driftExposure01: 0,
       },
-      standard,
     );
-    expect(wired.precipMm).toBe(standard.precipMm);
-    expect(wired.tMinC).toBe(standard.tMinC);
-    expect(wired.tMaxC).toBe(standard.tMaxC);
+    expect(wired.precipMm).toBeCloseTo((weather.precipMm / 4) * 0.8, 10);
+    expect(wired.tMinC).toBe(Math.round((weather.tMinC + 0.4) * 10) / 10);
+    expect(wired.tMaxC).toBe(Math.round((weather.tMaxC + 0.4) * 10) / 10);
+  });
+});
+
+describe('field-microclimate readiness contracts', () => {
+  test('harvest frost gate resolves the field pocket and names its override tool', () => {
+    const openedState = opened();
+    const field = openedState.fields[0] as FieldState;
+    const state = { ...openedState, clock: { ...openedState.clock, day: 226 } };
+    const neutral = {
+      ...field,
+      microclimate: {
+        relativeElevationM: 0,
+        frostPocketOffsetC: 0,
+        drydownRatePctPerDay: 0.6,
+        hailRiskMultiplier: 1,
+      },
+    };
+    const pocket = {
+      ...field,
+      microclimate: {
+        relativeElevationM: -12,
+        frostPocketOffsetC: -3,
+        drydownRatePctPerDay: 0.6,
+        hailRiskMultiplier: 1,
+      },
+    };
+    const neutralGate = harvestFrostOutcome({
+      state,
+      field: neutral,
+      cropId: 'corn',
+      seed: '1',
+    });
+    const pocketGate = harvestFrostOutcome({
+      state,
+      field: pocket,
+      cropId: 'corn',
+      seed: '1',
+    });
+    expect(neutralGate.gated).toBe(false);
+    expect(pocketGate.gated).toBe(true);
+    const refusal = harvestFrostRefusal('F-001', 'corn', pocketGate);
+    expect(refusal.data['enablingTool']).toBe('harvest_field');
+    expect(refusal.data['overrideArg']).toBe('frostOverride');
+  });
+
+  test('set_field_microclimate charges a survey and clamps the profile range', () => {
+    const state = opened();
+    const result = findTool('set_field_microclimate')?.invoke(
+      state,
+      {
+        fieldId: 'F-001',
+        frostPocketOffsetC: -9,
+        hailRiskMultiplier: 0,
+        drydownRatePctPerDay: 0,
+      },
+      { catalog: awaitCatalog, seed: '1' },
+    );
+    expect(result?.code).toBe('OK');
+    const row = result?.data as {
+      readonly costCents: number;
+      readonly microclimate: {
+        readonly frostPocketOffsetC: number;
+        readonly hailRiskMultiplier: number;
+        readonly drydownRatePctPerDay: number;
+      };
+    };
+    expect(row.costCents).toBe(15_000);
+    expect(row.microclimate.frostPocketOffsetC).toBe(-3);
+    expect(row.microclimate.hailRiskMultiplier).toBe(0.25);
+    expect(row.microclimate.drydownRatePctPerDay).toBe(0.01);
+    expect(result?.state.finance.cashCents).toBe(
+      state.finance.cashCents - 15_000,
+    );
+  });
+
+  test('grid coupling defaults on and the status reads publish the profile', () => {
+    expect(microclimateGridCouplingEnabledFor(undefined)).toBe(true);
+    expect(
+      microclimateGridCouplingEnabledFor({
+        microclimateGridCouplingEnabled: false,
+      } as never),
+    ).toBe(false);
+    const state = opened();
+    const statusTool = findTool('get_field_status');
+    if (statusTool === undefined) throw new Error('status tool missing');
+    const status = statusTool.invoke(
+      state,
+      {},
+      { catalog: awaitCatalog, seed: '1' },
+    );
+    const statusRow = (
+      status.data as { fields: readonly Record<string, unknown>[] }
+    ).fields[0];
+    expect(statusRow?.['microclimate']).toBeDefined();
+    expect(statusRow?.['localWeather']).toBeDefined();
+    const microTool = findTool('get_field_microclimate');
+    if (microTool === undefined) throw new Error('microclimate tool missing');
+    const micro = microTool.invoke(
+      state,
+      {},
+      { catalog: awaitCatalog, seed: '1' },
+    );
+    const microRow = (
+      micro.data as {
+        microclimates: readonly Record<string, unknown>[];
+      }
+    ).microclimates[0];
+    expect(microRow?.['explicit']).toBe(true);
+    expect(microRow?.['cellWeather']).toBeDefined();
+    const outlookTool = findTool('get_field_harvest_outlook');
+    if (outlookTool === undefined) throw new Error('outlook tool missing');
+    const outlook = outlookTool.invoke(
+      state,
+      { fieldId: 'F-001' },
+      { catalog: awaitCatalog, seed: '1' },
+    );
+    const outlookRow = (
+      outlook.data as {
+        fields: readonly Record<string, unknown>[];
+      }
+    ).fields[0];
+    expect(outlookRow?.['predictedMoisturePct']).toBeNull();
   });
 });
 

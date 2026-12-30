@@ -1,37 +1,44 @@
-# Stage 1 — Identity, catalog and acquisition
+# Identity, catalog and acquisition
 
-**Stage verdict: Partially functional** (mechanics complete; one acquisition-NAV distortion, MP-USED-NAV).
+## Scope
+
+Verify the `milking_parlor` catalog identity ("Milking parlor (6-stall)"), its
+specialist T1 `construct` classification, 9,000,000¢ new / 4,500,000¢ used /
+200,000¢ lease / 28-day lead, the used arrival state (condition 58, 2,000 h),
+single debit/activation after lead time, specialist gating, and that a lease
+cannot mint a permanent free asset or a duplicate row.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Exactly one `milking_parlor` row; 9,000,000¢ new / 4,500,000¢ used / 200,000¢ per month / 28 d lead; `specialist`, `T1`, `construct`, `stalls: 6` | `src/farmbench/catalog/data/equipment.json` (lines 944–971); `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`, `#assertOperationCoverage` | committed-artifact + source-verified | Pass |
-| Duplicate ids and unknown starting-fleet references rejected at load | `catalog/equipment.ts#parseEquipmentCatalog` (lines 197–219) | source-verified | Pass |
-| `construct` operation has a live machine chain | `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#assertOperationCoverage` | source-verified | Pass |
-| `buy_machine` debits cash once; used arrives at condition 58 / 2,000 h; new and specialist kit observe the catalog lead; duplicates refused; intent idempotent | `tools/registry/machinery.ts#machineryToolEntries` (buy, lines 831–1312); `engine/equipment-acquisition.ts#buyMachine` | source-verified | Pass |
-| `lease_machine` debits month 1 and schedules 11 more; leased kit cannot mint a permanent free asset or duplicate | `tools/registry/machinery.ts#machineryToolEntries` (lease, lines 1681–1942); `engine/equipment-acquisition.ts#leaseMachineCostCents` | source-verified | Pass |
-| Specialist tier gate admits a qualified agent and names `manage_workforce action:certify` on refusal | `buy_machine`/`lease_machine` → `equipment-acquisition.ts#machineTierAllowedFor` | source-verified | Pass |
-| Used NAV at acquisition is ≈1,957,500¢ against a 4,500,000¢ price | `tools/registry/machinery.ts` lines 1162–1196; `engine/machinery.ts#realisticResaleValueCents`, `#resaleValueAtCondition`, `#USED_MACHINE_CONDITION`, `#USED_MACHINE_SALE_HAIRCUT_PCT`; `engine/transaction-friction.ts#appraisalResaleCents`; `engine/scoring.ts:780` | source-verified arithmetic | **MP-USED-NAV (Medium)** |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `src/farmbench/catalog/data/equipment.json` carries exactly one `"id": "milking_parlor"` row: `name: "Milking parlor (6-stall)"`, `kind: "specialist"`, `tier: "T1"`, `mount: "self_propelled"`, `capabilities: ["construct"]`, `stalls: 6`, `purchase_price_cents: 9000000`, `used_price_cents: 4500000`, `lease_cents_per_month: 200000`, `lead_time_days: 28`. `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` rejects duplicate ids and validates via `MachineSchema` (which admits `stalls` 1–100). `EQUIPMENT_OPERATIONS` includes `construct`. Evidence: source-verified. |
+| Reachable | Pass | `machineryToolEntries` registers `buy_machine`, `lease_machine`, `sell_machine`, `configure_machine`, `schedule_maintenance`; `buy_machine`/`lease_machine` are provider-visible machinery tools. `machineTierAllowedFor` admits T1 without a certificate. `duplicateEquipmentAcquisition` blocks a second parlor with `DUPLICATE_EQUIPMENT` and `enablingTool: 'sell_machine'`. Evidence: source-verified. |
+| Executed | Pass | `buy_machine` issues `machineId` from `nextMachineId` (caller `machineId` is ignored and echoed), charges `used ? used_price_cents : purchase_price_cents`, posts one balanced `equipment`/`cash` ledger entry via `applyEffects`, then calls `buyMachine(posted, machine, costCents, { cashAlreadyPosted: true })` so cash is debited exactly once. `lease_machine` posts month 1 and schedules months 2–12 from `leaseMachineCostCents`, stamps `leased: true`, `leaseExpiry*` and `fullConditionValueCents`; `repossessExpiredLeases` removes it at expiry. Evidence: source-verified. |
+| Effective | Pass | `used` purchase stamps `condition: USED_MACHINE_CONDITION` (58) and `engineHours: USED_MACHINE_ENGINE_HOURS` (2000) in the `buy_machine` handler; `resaleValueCents` is `realisticResaleValueCents(...)`. Lead time stamps `availableYearIndex/Day`; `machineDelivered` gates delivery. `parlorLeaseExpired` refuses collect after the lease term. Evidence: source-verified. |
+| Observable & recoverable | Pass | Acquisition data returns `purchasePriceCents`, `used`, `leadTimeDays`, `delivered`, `queuePosition`, `ownerHours`; lease returns `monthlyCents`, `totalLeaseCents`, `leaseExpiry*`. `sell_machine`/`manage_dairy` expose the unbind path for a herd-bound parlor. Evidence: source-verified. |
+| Settled & durable | Pass | One ledger posting; `recordPurchaseBasis` records the basis. Machine survives ticks in `state.machinery.machines`. `scoreFarmRun` sums `machine.resaleValueCents` into NAV (leased machines carry 0 resale). Evidence: source-verified. |
+| Repeatable | Pass (source) | A second acquisition after selling the first passes the duplicate gate; a lease cannot be sold (`LEASED_MACHINE`) and is repossessed at expiry. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `buy_machine` (`machinery`, `buy`, phase `M/A/E`) and `lease_machine` (`machinery`, `lease`, `M/A/E`) are single entries in `machineryToolEntries`; `TOOL_REGISTRY` asserts name uniqueness at construction (`tools/registry.ts#TOOL_REGISTRY`, lines 844–917) and `providerVisibleTools()` filters placeholders/admission (lines 962–969). `recommendationId` is admitted by `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (COMMON-06 resolved); caller `machineId` is echoed in `ignoredArgs` and never authoritative.
-- **Availability predicate.** Catalog rows come from `context.catalog.equipment`; `machineTierAllowedFor` gates T1; `availableToolsForState` and phase gating are in `tools/registry.ts`.
-- **Handler/mutation.** Buy computes `costCents` from used/new price, checks cash, posts one `equipment`/`cash` ledger pair via `applyEffects`, then calls `buyMachine(..., { cashAlreadyPosted: true })`, which appends the machine without a second cash debit (`equipment-acquisition.ts#buyMachine`, lines 48–75). `nextMachineId(state)` issues identity; `equipmentOrderKey`/`equipmentOrderMarker` make a repeated identical same-day intent an idempotent replay. Used mint: `condition: 58`, `engineHours: 2000`, `fullConditionValueCents = 9,000,000`, `resaleValueCents = realisticResaleValueCents(...)`.
-- **Scheduler/Night.** `machineDelivered` / `machineAvailableOrdinal` suppress binding until `dayOrdinal + 28`; `machinery-system.ts#applyDeliveryNotices` emits `MACHINE_DELIVERED`. Lease stamps `leaseExpiryYearIndex/leaseExpiryDay`; Night lease-return removes the asset.
-- **Persisted state/invariants.** `state.machinery.machines[]`; `scoring.ts:780` sums `machine.resaleValueCents` into NAV; leased kit has `resaleValueCents: 0` and lease rent is excluded from liabilities to avoid double counting (`scoring.ts:102`, `:240`).
-- **Observation/alert.** `get_machinery_status` publishes `fullConditionValueCents`, `resaleValueCents`, `saleQuoteCents`, `bookValueCents`, `conditionAtResaleCents`, `delivered`, `availableDay`, `leadTimeDays`, `leased`, `leaseRemainingDays`, `queuePosition` at buy time.
-- **Settlement.** One ledger pair per purchase via `applyEffects`; idempotency marker on `programsState.applications`; no duplicate `DUPLICATE_EQUIPMENT`/`DUPLICATE_MACHINE` path posts cash.
-- **Repeat/economics.** A second buy of the same equipment id returns `DUPLICATE_EQUIPMENT` with `enablingTool: 'sell_machine'`; a lease on an owned parlor is likewise refused. Technical acquisition is repeatable; economics are distorted for used units (MP-USED-NAV), and no runtime year was executed.
+`buy_machine`/`lease_machine` (`src/farmbench/tools/registry/machinery.ts`) →
+`equipmentLeadTimeDays`/`machineTierAllowedFor` (`equipment-acquisition.ts`) →
+`applyEffects` post → `buyMachine` or `machinery.machines` append → persisted
+`MachineState` with `parlorStalls: 6`, `fullConditionValueCents`, availability
+stamp → `machineDelivered` gate read by `collect` and scheduler capacity →
+`scoreFarmRun` NAV (`engine/scoring.ts` line ~862 sums `resaleValueCents`).
 
-### MP-USED-NAV arithmetic (source-verified)
+## Verdict
 
-`resaleValueAtCondition(9,000,000, 58) = 5,220,000`; `appraisalResaleCents` then applies `wear = min(0.6, 2000/5000) = 0.40`, `aging = min(0.4, 2×0.05) = 0.10`, haircut `0.25`: `5,220,000 × 0.50 × 0.75 = 1,957,500`. The 4,500,000¢ used price already encodes condition/hours/age, so the appraisal discounts them a second time. Fix and regressions in `findings-and-fixes.md`.
+**Fully functional** (source-verified). No finding specific to this stage.
 
-## Resolved since prior audit
+## Notes
 
-- COMMON-06 (`recommendationId` schema) — resolved in `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`.
-- Prior pack's "Fully functional" stage-1 verdict is narrowed here by MP-USED-NAV.
+- `specialist` is not a qualification tier in `machineTierAllowedFor`; the only
+  gate is T2/T3. Since the parlor is T1 it is admitted to any agent without a
+  certificate, which matches the current tier rule rather than a
+  specialist-domain qualification gate.
+- `used` purchase is immediate (`leadTimeDays = 0`), so the 28-day lead applies
+  to new and leased units only — as documented in the buy/lease descriptions.
 
-Back to [pack index](README.md).

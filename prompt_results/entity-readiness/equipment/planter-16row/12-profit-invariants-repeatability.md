@@ -1,43 +1,63 @@
-# Stage 12: Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** — evidence class **source-verified** for wiring/arithmetic; no runtime probe.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
-## Evidence matrix
+## Recorded probe configuration (not executed)
 
-| Gate | Status | Evidence |
+- Seed: `planter-16row-audit-2026`
+- Ruleset: `standard`
+- Opening scenario: `standard` (canonical opening)
+- Horizon: 365 days (1 crop year)
+- Runtime probe: **not performed** — this is a source-only audit. No fixed-seed
+  dispatcher run was executed, so no runtime or profitability claim is made.
+
+## Technical support
+
+| Check | Symbol | Evidence | Class |
+|---|---|---|---|
+| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | runs every validated tick and post-invoke (`runner/dispatcher.ts`), incl. machine/field/ledger/stand checks | source-verified |
+| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` | every acquisition/repair/service/lay-up/sale posts one balanced entry with once keys | source-verified |
+| Tick | `src/farmbench/engine/tick.ts#runTick` | canonical multi-system order (machinery pass included); summary invariants always | source-verified |
+| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | NAV includes machinery `resaleValueCents` and receivables | source-verified |
+| Year boundary | `runTick` / `repossessExpiredLeases` / calibration day arithmetic | condition, calibration stamps, compaction and lay-up persist across `yearIndex` | source-verified |
+| Second cycle | stage-01..11 loops | a second year re-uses the same acquisition, calibration, planting and disposal paths | source-verified (by construction; not executed) |
+
+Reconciliation (structural, not measured): a new planter is 6.5 M c (21-day lead),
+a lease is 146,250 c/mo (12 months = 1.755 M c/yr, returning at expiry) and a
+used unit is 3,412,500 c. The 9 ac/h capacity covers more ground in the good
+window than an 8-row unit, but the breakdown hazard (capped 0.25→0.6) and the
+`machineWorkRateFactor`, `weatherWearMultiplier` and calibration/overdue penalties
+are the only structural risks present; the planter's own worn condition does not
+slow throughput (F-P16-01), so the assumed "larger exposure to breakdown per
+acre" is under-modelled on the rate axis.
+
+## Economic result
+
+**Not established.** Source-only. No fixed-seed 365-day run was executed, and a
+generic reference margin would not prove `planter_16row` profitability. The
+following facts are structural and verified, but they do not establish profit:
+purchase/lease prices; 21-day lead; 9 ac/h; 4500 kg (plus option weights) into
+`compactionAfterPass`; 365-day/1 h calibration; 12% population error when
+overdue; 100-hour service interval; breakdown hazard; 3% + 15,000 c auction
+netting; used-basis NAV haircut.
+
+## Open findings (all carried from earlier stages)
+
+| ID | Severity | Summary |
 |---|---|---|
-| Exposed | PASS | all acquire/operate/settle tools registered |
-| Reachable | PASS | gates and enabling tools present |
-| Executed | NOT VERIFIED | no dispatcher run was executed (explicitly forbidden) |
-| Effective | PARTIAL | source shows real acres/stand/cash effects; no fixed-seed evidence |
-| Observable and recoverable | PASS | status, notices, enabling tools |
-| Settled and durable | PASS (source) | `runTick` → `assertStateInvariants`; ledger once-keys; canonical snapshots |
-| Repeatable and economical | NOT VERIFIED | no 365-day year run; no second-year replay |
+| F-P16-01 | Medium | Planter condition does not scale planting rate (`plant` excluded). |
+| F-P16-02 | Medium | Leased planter is calibration-overdue from day 0. |
+| F-P16-03 | Medium | `no_till_coulter` is option-only. |
+| F-P16-04 | Medium | No seed buffer sized by 9 ac/h. |
+| F-P16-08 | Medium | Used planter `fullConditionValueCents` is the new list price. |
+| F-P16-05 | Low | Three auction constants have zero callers. |
+| F-P16-06 | Low | `zoneStandPlanterParity` has zero callers. |
+| F-P16-07 | Low | Shared `IMPLEMENT_INCOMPATIBLE` code for underpower. |
+| F-P16-09 | Low | No once-per-interval calibration guard. |
 
-## Reconciliation available from source (not a runtime result)
+## Verdict rationale
 
-- **Acquisition → planting → settlement chain.** Buy/lease → T2 + 150 hp gate → 21-day delivery → calibration stamp (buy path) → `areaRateAcH = 9` work order → seed once-key → stand + compaction → wear/breakdown/repair → lay-up/cold exposure → resale/auction → NAV. Every leg has a live caller as traced in stages 1–11.
-- **9 ac/h advantage vs breakdown exposure.** More acres per productive hour means a larger block is exposure when a mid-window breakdown pauses the order (`scheduler/index.ts#runScheduler`, 1108–1115; `repairDowntimeDays` up to 4 + 5 parts days in planting peak). This is a source-derived risk asymmetry, not a measured profit.
-- **Condition/calibration/compaction persist.** `machine.condition`/`calibrationDays` and `field.compaction` are written into `FarmState`; `runTick` validates via `assertStateInvariants` (`tick.ts:117`) and dispatcher validates post-invoke state; canonical envelopes hash snapshots across the year boundary (`state-model.md#Canonical envelopes`).
-- **Ledger/NAV.** `postLedgerEntry` posts balanced entries with once-keys; `scoreFarmRun`/`computeNav` fold machinery, standing crops, receivables and cash into holding and forced-liquidation marks (`scoring.ts`).
-- **Invariants and guard paths.** `assertStateInvariants` runs at tick and post-invoke; repair, buy, sell, auction handlers call it directly or rely on the dispatcher. Negative paths in stage 11 return unchanged state.
-
-## Why verdict is Not verifiable
-
-- The operator forbade all tests and any fixed-seed dispatcher probe. No `bun test`, no harness, no live model provider was run.
-- Source can establish the wiring, the arithmetic impossibility `LEAD_TIME_EXCEEDS_HORIZON` (day + 21 > day 365) and the used-basis NAV gap, but it cannot prove that a seeded 365-day path reaches terminal state without harness faults, that a second year reproduces condition/calibration/compaction, or that the entity is profitable.
-- Neither seed 1 nor a reference margin establishes entity profitability; one seed is not a distribution.
-
-## Findings relevant to this stage
-
-- `PL16-USED-BASIS` **Medium** — economic result distorted at acquisition (stage 10).
-- `PL16-LEASE-CAL-DEBT`, `PL16-NO-TILL-OPTION`, `PL16-SEED-BUFFER` — technical gaps that a full-season repeat would expose; see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Proposed verification when authorized (not executed)
-
-1. Fixed seed `planter16-audit-2026`, ruleset `standard`, opening `standard`, 365-day horizon; acquire the T2 planter on day ≤344, qualify via hired `equipment_training`, order input seed, match the 150 hp tractor.
-2. Assert per-plant: seed debited once, `createCropStand` population matches calibrated rate, compaction increases with 4,500 kg + option weight, `areaRateAcH = 9`.
-3. Drive guard paths: underpowered tractor, untrafficable/frozen field, empty seed, overdue calibration, grounded/broken planter, failed cold start, rejected repair, failed auction reserve.
-4. Repeat year 2 and assert condition, `calibrationDays` and `field.compaction` persist; assert `assertStateInvariants` and once-keys hold across the boundary. Report technical support and economic viability separately with ≥5 seeded attempts before any profit claim.
-
-Back to the [pack index](README.md).
+Invariants, ledger, tick and scoring seams are live and the loop is structurally
+repeatable. The rate-axis modelling gap (F-P16-01) and the calibration/lease gap
+(F-P16-02) prevent a "fully functional" verdict; runtime support and economic
+viability remain unverified.

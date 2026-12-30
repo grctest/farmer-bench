@@ -1,41 +1,50 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-Evidence: **source-verified** stages 2-6 plus **committed-artifact**
-`docs/reference/scripted-year-baseline.json`; **historical** where it cites the
-previous report. No fixed-seed 365-day run was executed for this audit, so no
-profit number is claimed.
+Stage 7: does a fixed-seed 365-day year make swath placement consequential so field location changes the bottom line, or is hail cosmetic?
 
-## Assessment
+## What the 365-day ledger shows (`runtime-probed`)
 
-- **The edge exists but is narrow.** Field location changes the stand hail
-  intensity through a genuine farm-plane swath (`weather.ts` ~1576-1625), and
-  the damage is stage-weighted into `cumulativeQuality` and harvest. Two fields
-  kilometres apart can receive different hail intensity, and a young stand can
-  be killed.
-- **The edge is weakened on four fronts.**
-  1. The 30% background share gives every field damage on a hail day (H3).
-  2. Grid settlement uses a one-day `qDay` snapshot, so the per-cell swath is
-     mostly cosmetic (H1).
-  3. Zone stands take no partial hail damage and zoned harvest skips the grid
-     factor (H4).
-  4. `hailDamagePct`, the alert and the replant flags are unit-mixed, so the
-     response signal cannot rank fields (H2).
-- **The agent cannot see the swath.** Geometry is unpublished (M3) and the
-  microclimate geometry/risk input is free to edit (M2), so an agent can either
-  dodge the hazard for free or fail to identify it from a forecast wind.
-- **The benchmark's own hail lens does not test this.** `hail-swath-farmer`
-  is a generic crop-yield counterfactual (`lifecycle-drivers-environmental.ts`
-  ~851-854 via `cropLens` ~529-543 and `cropTransform` ~313-322), and
-  `paired-hail-farmer` is marked `proxy: true` (~1848-1853). It cannot
-  demonstrate that swath placement changes the bottom line.
-- **Baseline profitability is unproven.** The reference scripted year is the
-  committed baseline (`docs/reference/scripted-year-baseline.json`); this audit
-  did not run it. Hail is a loss channel, partially offset by insurance.
+- **Seed 1 has no hail in year 0.** The event roll in `events.ts#createEventSystem`
+  (`annual_probability 0.20` from `events.json`) produces zero hail ticks over the
+  365-day year-0 calendar; the first seed-1 hail is year 2 day 311 (P6). The
+  prompt suggests `--seed 1`, so the canonical 365-day season contains no hail
+  event to test swath placement at all.
+- With only one starting field (`F-001`), even an armed hail day gives the agent
+  nothing to compare until it acquires more land.
+- **The matching counterfactual lens fails.** `runLensCounterfactual('hail-swath-farmer','1')`
+  returned `navDeltaCents: 0`, `pass: false` (P7). The lens is
+  `cropLens('hail-swath-farmer', 'growing crops yield', 160, 50, ['unhailed','hailed'])`
+  in `src/farmbench/runner/lifecycle-drivers-environmental.ts:856`: a state patch
+  of `yieldPotentialPerAcre` (via `cropTransform` → `pairedCropStand`) that is not
+  propagated through `cumulativeQuality` at the default 1-day horizon.
+- Even a live hail event is nearly cosmetic (P5): a non-lethal hail day moves
+  season yield by ~0.01–0.02%. Only a stand kill (binary) has real economic
+  weight, and for seeded `medium` hail that requires `swath ≥ 0.857` at
+  `emergence`/`vegetative`.
+- Hail also cannot produce a differentiated field-location edge because the
+  background share puts every field at 0.3 of regional intensity (P4).
 
-## Assessment of the edge
+## Verdict for the stage
 
-Swath placement is consequential in the stand channel, but only partially
-legible and only partially carried to settlement. The cheapest improvements:
-publish swath geometry and field distance, make the background share calibrated
-or zero, fix the damage units, carry grid quality across the season, and make
-the benchmark lens actually arm a hail event.
+**Not established / largely cosmetic.**
+
+| Question | Answer |
+|---|---|
+| Does swath placement change the bottom line? | Only if a young stand dies (`HAIL_KILL_THRESHOLD`); non-lethal hail ≈ 0.01–0.02% yield. |
+| Is the effect field-location dependent? | The swath is directional, but the 0.3 floor and season averaging flatten it. |
+| Does the fixed-seed 365-day season exercise it? | Seed 1 year 0: **no hail event**. |
+| Does the matching lens pass? | No — `delta 0`, `pass: false`. |
+
+## Fixes
+
+- Recalibrate the hail yield path so a hit matters (F-02): carry a cumulative hail
+  loss instead of a season-averaged daily channel.
+- Remove the background floor so unhit fields are spared (F-01).
+- Choose a seed with a hail event in the scored year for the audit (e.g. seed 8
+  day 341, or seed 4 year 1) or make the annual hail roll fire in year 0 for
+  seed 1.
+- Fix the `hail-swath-farmer` lens to run an actual year-long counterfactual on
+  `hailSwathIntensity`, not a `yieldPotentialPerAcre` state patch at a 1-day
+  horizon (F-03).
+- Allow high-severity hail outside compound campaigns so the kill gate is
+  reachable (F-09).

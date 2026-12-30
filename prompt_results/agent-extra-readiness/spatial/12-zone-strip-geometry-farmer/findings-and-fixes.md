@@ -1,162 +1,55 @@
-# Findings and fixes — zone-strip geometry
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The row-strip geometry itself is proportional, headland-safe and
-zero-row-neutral, and Night close consumes it through a live settlement chain. But the same zone
-acres are mapped to *columns* by work-order coverage, so zone work and zone quality touch
-different cells; strip geometry is invisible on the opening phase; and the documented acres-weighted
-zone/field rollup helpers are advisory-only or dead.
+Severity-ranked findings for
+`prompts/extra-prompts/spatial/12-zone-strip-geometry-farmer.md`, re-derived
+from source plus fixed-seed (`--seed 1`) probes on 2026-12-29.
 
-All findings are **source-verified** in this checkout with a file/symbol pair and a live-caller
-chain. Per operator instruction, no tests were run and no fixed-seed dispatcher probe was
-re-executed; runtime behaviour was not re-probed.
+Each finding cites a file/symbol pair with its live-caller chain and/or a probe
+output in `probes/`.
 
-## Severity summary
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| F-01 | **Medium** | **Strip geometry is invisible before the first tick.** `get_grid_status` → `liveGridSummary` (`src/farmbench/tools/registry/grid.ts:52`) resolves `gridEntryFor` (`src/farmbench/engine/spatial/grid-tick.ts:811`), which returns `undefined` until `applyGridTickToState` calls `ensureFieldGrid`. During the opening Morning phase an agent therefore gets `liveGrid: null` / `strips: null`, so per-zone strip rows, covered cells and headland rows cannot be seen before the first `end_phase`. | `probes/probe-01-orientation.seed1.out`: `gridBeforeTick.liveGridIsNull: true`, `strips: null`; `gridAfterOneDay.strips.zones.Z-01.rows: 405`. | In `liveGridSummary`, when `gridEntryFor` is `undefined` but the field has `gridRef` and `zones`, derive the strip rows from persisted geometry without allocating a raster (refactor `zoneStripsForField` to take `{ rows, cols }` or wrap `gridRef` as the field-grid geometry) and return `strips`/`headlandRows` with `moistureMm`/`zoneMoistureMm` null. Add a test that calls `get_grid_status` before any tick on a 70/30 field and asserts non-empty strips. |
+| F-02 | **Medium** | **Stale "standard is grid-free" gate and failing wiring tests.** `lat.md/spatial-realism.md` says `gridTickEnabled` "returns false for `standard`", but `gridTickEnabled` (`src/farmbench/engine/spatial/grid-tick.ts:612`) has no ruleset check and `buildStartingState` always attaches zones + `gridRef` (`src/farmbench/engine/scenario.ts:725–744`). Standard runs now allocate a 161,800-cell grid and take the zone-strip path. Two `grid-tick-wiring.test.ts` cases fail: "standard state returns by reference…" (`gridTickEnabled` true) and "standard 4-tick run…" (30.1 s, 5 s timeout, `gridEntryFor` defined). | `bun test tests/unit/engine/grid-tick-wiring.test.ts`: 14 pass, 4 fail; failure 1 line 166 expected `false` received `true`; failure 2 line 187 `gridEntryFor` defined + timeout. | Align docs and tests with the single-realism contract: update `lat.md/spatial-realism.md` and the two "standard" tests (and raise the 5 s tick budget to cover a real grid). If `standard` must stay grid-free, reintroduce an explicit ruleset check in `gridTickEnabled` and stop `buildStartingState` from attaching `gridRef`/zones for standard. |
+| F-03 | **Low** | **`headlandAcres` is a published helper with no live caller.** `src/farmbench/engine/field-zones.ts#headlandAcres` (58) is cited in `lat.md/spatial-realism.md#Field zones`, but a `src/` scan finds no caller; `describeFieldZones` recomputes `Math.max(0, field.acres - total)` inline at `field-zones.ts:552`. `get_grid_status` exposes only `headlandRows`, not acres. | `rg -n "headlandAcres\\(" src/` → declaration only; `src/farmbench/engine/field-zones.ts:552` inline duplicate; `probes/probe-03-live-dispatcher.seed1.out` (`headlandRows: 81`). | Have `describeFieldZones` call `headlandAcres(field.acres, zones)` (or delete the export and its doc anchor). Add `headlandAcres` to the `get_grid_status` strips payload so the agent sees both units. |
+| F-04 | **Low** | **`zoneIndexCache` key omits field/grid geometry.** `closeNightChunks` caches per-zone cell indices under `zoneKey` = `zones.map(z => `${z.id}:${z.acres}`).join('|')` (`grid-tick.ts:1358–1386`). A change to `field.acres` or grid dimensions with an unchanged zone list would reuse stale cell indices. (New `GridFieldEntry` objects reset the cache, and `restoreFieldGrid` resets it at 2040–2041, so this is a narrow coherence risk.) | Source-verified at `grid-tick.ts:1358–1362`; probe 3 shows normal allocation is correct. | Include `fieldAcres`, `grid.rows`, `grid.cols` in `zoneIndexCacheKey` (or clear on any `field.acres` mutation) and add a test that mutates `field.acres` on a live entry. |
+| F-05 | **Low** | **`get_grid_status` geometry payload is undocumented.** `lat.md/tool-plumbing.md#Live grid summary` lists `cellM`, `checksum`, `moistureMm` and `zoneMoistureMm`, but not the `strips.zones[*].{startRow,startCol,rows,cols,coveredCells}` and `strips.headlandRows` fields that `liveGridSummary` actually returns (`tools/registry/grid.ts:75–116`). | Source-verified; probes 1, 3, 5 show the payload. | Document the `strips` object (including `headlandRows`) in `tool-plumbing.md`, and document that `checksum` is the last-Night/alloc digest while `liveChecksum` is current. |
+| F-06 | **Low** | **No committed year-scale geometry evidence, and no default uneven case.** `realism/bench/bench.json` is a seed-1 1,460-tick grid year but records only timing/hash; `docs/reference/scripted-year-baseline.json` is `standard` and records no `qDay`. The seed-1 opening field is an equal 20/20 split, so a default run never exercises 70/30 weighting. | `probes/probe-04-live-caller-and-evidence.seed1.out` (`hasQDayField: false` for both artifacts); probe 1 (`Z-01 20 ac / Z-02 20 ac`). | Add a committed seed-1 zoned reference year with non-equal zone acreage and final `qDayByZone`/strip summary. |
+| F-07 | **Low** | **`farmbench smoke` cannot be used for this audit.** `bun run farmbench smoke --seed 1` returns `m0_noop_clock_smoke` and explicitly says "does not run farm mechanics"; it has no zone configuration input. The prompt's suggested probe harness therefore cannot configure uneven zones. | `bun src/farmbench/cli.ts smoke --seed 1` output; `probes/probe-05-public-zone-config.seed1.ts` uses `define_management_zones` instead. | Extend smoke (or add a `probe zones` command) with a zone plan input that runs at least one dispatcher day, or revise the prompt to use `define_management_zones` + `advance_one_day`. |
 
-| Severity | IDs | Count |
-|---|---|---|
-| High | F1 | 1 |
-| Medium | F2, F3 | 2 |
-| Low | F4, F5, F6 | 3 |
+## Positive controls (what is correct)
 
----
+- `zoneStripsForField` (`grid-tick.ts:638`) is proportional, full-width,
+  contiguous, headland-safe and returns `[]` for zero-row zones
+  (probes 2, 3, 5).
+- `closeNightChunks` (`grid-tick.ts:1333`) consumes the strips and
+  `qDayRollup` (`spatial-nutrients-spray-health.ts:1216`) defaults empty
+  inputs to 1 (probe 3).
+- `hashCells` (`grid.ts:283`) covers the strip-indexed raster (probe 2).
+- `gridQualityFactorFor` (`grid-tick.ts:280`) is live in harvest completion
+  (`crop-completion-harvest.ts:735`, `crop-completion.ts:1434`) and scoring;
+  NAV moves with zone quality (probe 4).
+- `get_grid_status` exposes strip ranges and headland rows after the first tick
+  (probes 1, 3, 5).
 
-## F1 [High] Two incompatible zone→cell layouts: row strips vs column coverage
+## Regression coverage to add
 
-- **Where:** `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField` (:632–688) and
-  `#closeNightChunks` (:1326–1510, strip walk :1364–1376) vs
-  `src/farmbench/engine/scheduler/work-orders.ts#coverageColumnSlices` (:985–1009) and
-  `#rasterizeOrderCoverage` (:1018–1044).
-- **Live-caller chain (quality):** `dispatcher.ts#createSession` gridWorld (:431) →
-  `systems.ts#createStandardSystems` (:175–181) → `agronomy.ts#createAgronomySystem`
-  `applyGridTickToState(...{world})` (:2261–2265) → `grid-tick.ts#closeNightChunks` (:1714) →
-  `zoneStripsForField` (:1357) → `qDayRollup` (:1482) → `state.gridQuality` (:1733–1740, :1861–1863)
-  → `grid-tick.ts#gridQualityFactorFor` (:274–287) → `crop-completion.ts:1429`,
-  `crop-completion-harvest.ts:658`, `observe-views.ts:3003` (harvest quality / NAV).
-- **Live-caller chain (coverage):** zone work-order tools → `WorkOrderCoverage` →
-  `work-orders.ts#advanceWorkOrder` (:1246–1260) → `rasterizeOrderCoverage` →
-  `coverageColumnSlices` → `DirtyChunks` → same grid kernels → same Night close.
-- **Why it matters:** a 70/30 field gets 70/30 *rows* in quality/burn/moisture and 70/30 *columns*
-  in work coverage. Headland is the bottom rows in one and trailing columns in the other. A zone's
-  "worked" cells are not its "quality" cells, so the lens guarantee — acres map to one correct,
-  non-overlapping strip set that rolls up honestly — is violated end-to-end. This is the prior
-  audit's F1, still open.
-- **Fix:** define one canonical zone→cell mapping (rows or columns) in a single module; have both
-  `zoneStripsForField` and `advanceWorkOrder` call it with the real field geometry
-  (`coverageGridForOrder` currently synthesizes a square grid, :930–978). Store the canonical strip
-  list on the grid entry/work order and derive both `cellsByZone` and `coverage.dirtyChunks` from it.
-  Add a source/CLI parity probe that asserts per-zone covered cells == per-zone quality cells and
-  that headland cells coincide.
+- **Positive:** 28/12 ac on 809 rows → `566/243`; `qDayByZone` has both zones;
+  `fieldQDay` weights by acres; NAV changes when one zone's `qDay` moves.
+- **Positive:** 28/8 ac on 809 rows → 728 covered, 81 headland; field `qDay`
+  excludes headland.
+- **Positive:** 39.99/0.01 ac → `Z-02 === []`, `qDayByZone.Z-02 === 1`,
+  `fieldQDay` unchanged by an unmeasured zone.
+- **Negative:** zone acres over `fieldAcres + 0.01` throws `RangeError`.
+- **Negative:** headland tail row never appears in any strip; strip ranges never
+  overlap; cached zone cells recompute after `field.acres` changes.
+- **Observability:** `get_grid_status` returns strip rows before the first
+  `end_phase`.
 
-## F2 [Medium] Strip geometry is `null` in `get_grid_status` until the first grid tick
+## Notes
 
-- **Where:** `src/farmbench/tools/registry/grid.ts#liveGridSummary` (:49–63: `gridEntryFor` at :62,
-  `if (entry === undefined) return null` at :63) and `#gridToolEntries` (:134–157).
-- **Live-caller chain:** agent invokes `get_grid_status` in Morning → `dispatcher.ts#invokeToolCore`
-  builds toolContext with `seed`/`gridWorld`/`rollupCache` (:1537–1554) →
-  `grid.ts#gridToolEntries.invoke` (:145) → `liveGridSummary` (:217) → `gridEntryFor`. A fresh
-  `createSession` creates an empty `gridWorld` (:431); `ensureFieldGrid`
-  (`grid-tick.ts#ensureFieldGrid` :729–800, store write :799) first runs inside
-  `applyGridTickToState`, i.e. after the first `end_phase`.
-- **Why it matters:** on the opening phase the agent sees gridRef geometry in `data.grids[].grid`
-  (:216) but `liveGrid: null` — no strip row ranges, no `coveredCells`, no `headlandRows`, no
-  per-zone moisture. The prompt's stage-1 "before it acts" requirement fails on day 1.
-- **Fix:** in `createSession` eagerly call `ensureFieldGrid` for every field with `gridRef`+`zones`,
-  or make `liveGridSummary` derive geometry from `field.gridRef` via
-  `src/farmbench/engine/spatial/grid.ts#gridGeometryFor` when no live entry exists and return
-  `strips` with `live: false` instead of `null`.
-
-## F3 [Medium] Documented zone/field rollup helpers have no live settlement caller
-
-- **Where:** `src/farmbench/engine/spatial/layers.ts#zoneMean` (:249–271) and `#fieldRollup`
-  (:277–293); `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean` (:153–172)
-  and `#cachedFieldRollup` (:177–191).
-- **Live-caller chain:** `zoneMean` ← `cachedZoneMean` (:167) ← `grid.ts#liveGridSummary` (:72–79)
-  → advisory `get_grid_status` only. `fieldRollup` ← `cachedFieldRollup` (:190) ← **no live caller in
-  `src/`** (only `tests/unit/parallel-rollup-cache.test.ts` :16, :97–108). `lat.md/spatial-realism.md#Parallel
-  determinism and caching` (:37) names both as live memoized rollups. Settlement instead uses
-  `qDayRollup` (`spatial-nutrients-spray-health.ts#qDayRollup` :1203–1227) via
-  `closeNightChunks` (:1482).
-- **Why it matters:** the published acres-weighted rollup that docs present as the zone/field
-  aggregation is not the one that reaches NAV; a reader treating `zoneMean`/`cachedFieldRollup` as
-  authoritative would be misled. Per prompt §4, a published function with no caller is a defect.
-- **Fix:** either route `closeNightChunks`/`gridQualityFactorFor` through `cachedFieldRollup` so the
-  memoized acres-weighted rollup is live, or explicitly mark `fieldRollup`/`cachedFieldRollup` as
-  test/advisory-only in `lat.md` and remove them from any public facet. Keep `zoneMean` either
-  advisory-labelled in the tool response or wire it into settlement.
-
-## F4 [Low] Zone index cache key omits geometry and field acres
-
-- **Where:** `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks` :1351–1355
-  (`zoneKey = zones.map(z => \`${z.id}:${z.acres}\`).join('|')`), used at :1354–1356.
-- **Live-caller chain:** `applyGridTickToState` (:1714) → `closeNightChunks` →
-  `zoneStripsForField` only on a cache miss (:1357). `ensureFieldGrid` reuses the same entry when
-  `cellM` and cell count match (:760–767), so `zoneIndexCache` persists across ticks.
-- **Why it matters:** a change to grid rows/cols/`cellM` or field acres with an unchanged zone
-  signature would serve stale per-zone cell indices. Low because the grid geometry is frozen per
-  run and field acres are normally fixed; the seam is nonetheless incomplete.
-- **Fix:** include `entry.cellM`, `grid.rows`, `grid.cols`, `fieldAcres` and `weightTotal` in
-  `zoneIndexCacheKey`.
-
-## F5 [Low] Strip readout omits the acreage inputs and headland cell detail
-
-- **Where:** `src/farmbench/tools/registry/grid.ts#liveGridSummary` :69–92 (`zoneMoistureMm`,
-  `strips.zones`) and :127–130 (`headlandRows` only).
-- **Live-caller chain:** `get_grid_status` → `liveGridSummary` (:217) → `zoneStripsForField` (:68).
-- **Why it matters:** the agent sees row ranges and `coveredCells` but not each zone's `acres`,
-  its share of the field, or which cells are headland. Verifying a 70/30 mapping or headland
-  exclusion from one tool call is impossible; `headlandRows` is a count, not cell indices/acres.
-- **Fix:** add `acres`, `share`, `weightTotal`, and per-zone `headlandCells`/`headlandAcres` to the
-  `strips` block; echo the field acres used by `zoneStripsForField`.
-
-## F6 [Low] Zero-row positive-acre zones weight the field mean at neutral quality
-
-- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup` :1213–1225
-  (empty cells → mean `1`, field mean weights by `zoneAcres`), fed strip cell lists by
-  `grid-tick.ts#closeNightChunks` :1473–1482, published as `state.gridQuality` (:1733–1740).
-- **Live-caller chain:** as F1 quality chain. `zoneMean`'s empty case
-  (`layers.ts#zoneMean` :269) and `closeNightChunks` nutrient default (:1483–1487) are also neutral.
-- **Why it matters:** a squeezed zone with zero rows still contributes `1 × zoneAcres` to the field
-  mean, diluting it toward optimistic neutral; no agent-facing signal distinguishes "no cells"
-  from "healthy". The prompt's suspected "silently drops from rollups" does **not** happen — the
-  zone stays present and neutral — and the behaviour is explicitly documented, hence Low.
-- **Fix:** weight the field mean by covered rows/cells (keeping acreage only for scoring), or emit
-  a `zeroRowZones` notice in `liveGridSummary` and Night stats so the neutral value is explained.
-
----
-
-## Verified working (source-only, not re-probed)
-
-- `zoneStripsForField` apportions rows by acreage with largest-remainder rounding and tiles
-  `[0, usableRows)` without drop/duplicate (`grid-tick.ts` :632–688).
-- Tail rows are headland and excluded from every strip (`usableRows`, :650–656, :676–687);
-  `liveGridSummary` publishes `strips.headlandRows` (`grid.ts` :127–130).
-- A zero-row zone returns `[]` (`grid-tick.ts` :680–684) and is neutral in `zoneMean`
-  (`layers.ts#zoneMean` :269) and `qDayRollup` (`:1213–1218`).
-- Strips index `row * cols + col` (`grid-tick.ts` :1372, `layers.ts` :264) and strip writes are
-  covered by `hashCells` through `gridLiveChecksum` (`grid-tick.ts` :295–319) and snapshots
-  (`io.ts` :110, :183).
-- Night close consumes strips through a live settlement chain into `state.gridQuality` and
-  `gridQualityFactorFor` (`grid-tick.ts` :1714–1740, :1861–1863; `crop-completion.ts` :1429).
-- `define_management_zones` lets the agent author uneven acreage through the public tool surface
-  (`advanced-systems.ts` :2658–2763).
-
-## Resolved since prior audit
-
-The prior report in this folder (dated 2026-12-16) is treated as a historical lead only. Re-checking
-current source:
-
-- **Prior F5 — "Headland is not published": RESOLVED.** `src/farmbench/tools/registry/grid.ts#liveGridSummary`
-  now publishes per-strip `coveredCells` (:89) and `strips.headlandRows = grid.rows - coveredRows`
-  (:127–130). The current tool also receives `gridWorld`/`seed`/`rollupCache` from the dispatcher
-  (`dispatcher.ts` :1546–1547), so `liveGrid` is populated in agent sessions after a tick.
-- **Prior F1 — rows vs columns mismatch: NOT resolved.** Still present in current source; carried
-  forward as F1 (High).
-- **Prior F2 — incomplete zone index cache key: NOT resolved.** Still `id:acres`; carried forward
-  as F4 (Low).
-- **Prior F3 — "remainder rule differs": RECLASSIFIED, not a defect.** `lat.md/spatial-realism.md#Field
-  zones` (:13) explicitly specifies largest-remainder rounding, and `zoneStripsForField`
-  (`:661–675`) implements it. The prompt's "final zone takes leftover" wording is an expectation
-  mismatch, not a code bug; no fix needed, only a tool-description clarification (stage 3).
-- **Prior F4 — zero-row zones inflate field mean: RECLASSIFIED as documented/neutral (F6, Low).**
-  The zone is not dropped and cannot crash; the field-mean dilution by configured acres remains as
-  documented behaviour.
+- Prior placeholder report contents were overwritten.
+- No `prior/` directory existed in this folder; `probes/` was created for this
+  pass (it did not exist before).
+- No full 365-day live dispatcher year was run; see
+  [verification.md](verification.md).

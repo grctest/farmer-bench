@@ -1,115 +1,219 @@
-# Findings and fixes — identity-preserved / malting-barley contract grain farmer
+# Findings and fixes
 
-Severity scale (prompt §6): Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; Medium = partial mechanic, hidden state, material agent friction; Low = localized schema/document/helper drift.
+Re-derived on 2026-12-28 from the current tree for `prompts/scenario-prompts/25-identity-preserved-contract-grain-farmer.md`.
 
-All findings below are **source-verified** against current `src/farmbench`. No `runtime-probed` claim is made.
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default, 365-day horizon. Method: static source verification only. Evidence class `source-verified` for every finding; no `runtime-probed` or `committed-artifact` claim is made. No source, test, catalog, config or `lat.md/` file was modified.
 
-## Ranking
-
-| ID | Severity | Title | Primary symbol |
-|---|---|---|---|
-| F25-02 | High | Non-specialty sale outlets do not enforce persisted identity gates | `market-sale-paths.ts#settledLotPriceCents`, `markets-tool-sell-spot.ts#sell_spot` |
-| F25-01 | Medium | `specialtyContractDeadlines` has no caller (dead helper); core deadline gap fixed elsewhere | `markets-specialty.ts#specialtyContractDeadlines` |
-| F25-03 | Medium | Specialty delivery rows carry no quantity, so Night delivery misses never fire | `markets-specialty.ts#sign_specialty_contract`, `market-system.ts#applyDeliveryWindowMisses` |
-| F25-04 | Medium | Refuge compliance rests on a seed-order attestation with no planted-refuge seam | `input-market.ts#refugeOrderGate`, `registry-work-order-planting.ts#createPlantingWorkOrder` |
-| F25-05 | Medium | Cleanout evidence reads the sprayer-hygiene seam and ignores trailer-bed cleanout | `markets-specialty.ts#deriveIdentityRecord`, `crop-haul.ts#recordTrailerBedCleanout` |
-| F25-06 | Low | `sample_lot` sample identity is re-derived at settlement (persisted sample cosmetic) | `markets-specialty.ts#deriveIdentityRecord` |
+Prior-audit carry-over: F25-01's deadline gap is resolved — `namedDeadlines` now scans `signedSpecialtyContracts` and publishes `specialty:delivery:<id>` with `settle_specialty_contract`. The narrowed helper `specialtyContractDeadlines` remains with no caller (see F25-13).
 
 ---
 
-## F25-02 — High — Non-specialty sale outlets do not enforce persisted identity gates
+## F25-02 — Critical — IP/malting cleanout evidence is unsatisfiable
 
-**Finding (source-verified).** Identity gating lives in exactly one tool handler and one Night path: `specialtyMarketToolEntries#settle_specialty_contract` calls `specialtyIdentityGates` (`markets-specialty.ts:1142-1159`) and refuses with `IDENTITY_GATES_FAILED` (`:1213-1226`); Night `limitOrderFillHandling` re-checks the same gates (`market-system.ts:1583-1610`). A tool-directory grep for `specialtyIdentity|IDENTITY_GATES_FAILED|identityGates` under `src/farmbench/tools/` matches only `markets-specialty.ts`, `registry-work-order-planting.ts` and `registry/inputs.ts`. `sell_spot` (`markets-tool-sell-spot.ts:128-...`) checks bushel-only units, standing, lien, caller-price rejection, grade/hold and haul reservation but **never** checks `lot.specialtyIdentity`; `settle_elevator` (`registry/logistics.ts`) uses `assertLotSaleable` (`elevator.ts:446-504`, moisture/unit only); `sell_direct` likewise has no identity check. `settledLotPriceCents`/`lotQualityPricingInputs` (`market-sale-paths.ts`) contain no `specialtyIdentity` reference.
+**Observation (source-verified).** `specialtyIdentityGates` requires `cleanoutComplete(cleanoutHoursLogged, cleanoutHoursRequired)` for every programme that lists `cleanout_log` (all grain programmes: `ip_corn`, `ip_soybean`, `malting_barley`, `high_oleic_soybean`, `food_grade_oats`, `food_grade_dry_bean`, `ip_sorghum`, `canola_oil`). `deriveIdentityRecord` computes `cleanoutHoursLogged` only from `extendedSystems.sprayerHygiene.machines` whose `machineId` is among the plant/harvest work-order machine ids. Two facts make that set empty:
 
-**Impact.** A lot carrying a signed IP/malting programme whose isolation, cleanout, off-type, refuge or audit gate failed can be routed through `sell_spot`/`settle_elevator`/`sell_direct` without ever calling `specialtyIdentityGates`. `sell_spot` pays the full persisted grade price, dodging the contract's failed-lot discount (`failedLotPriceCents`, 40 c/bu). More seriously, `settle_elevator` has its own malting branch (`logistics.ts:1825-1864`) that computes `maltingRevenue = maltingBarleySettlementCents({ contractPrice: price + MALTING_PREMIUM_CENTS_PER_BU(150), ... })`, from the persisted harvest report and grade alone — so an identity-failed but `grade === 'malting'` lot can collect the 150 c/bu malting premium through the elevator even though `settle_specialty_contract` would refuse with `IDENTITY_GATES_FAILED`. That is a major compliance gap and an economically exploitable premium bypass. It contradicts the design intent in `lat.md/marketing-channels.md:17-23` ("Acceptance is an AND gate ... no outlet bypasses identity") and `lat.md/compliance-trade.md:29` ("Crop, livestock and specialty sale paths all resolve through the same ... gate, so a suspended claim cannot be paid by switching market channel").
+- `registerSprayer` rejects any machine whose catalogue `equipmentId` does not contain `sprayer` (`src/farmbench/engine/sprayer-hygiene.ts:245`), so `planter_8row`, `combine_class7` and `CONTRACTOR` can never be in the hygiene seam.
+- `clean_implement` (`src/farmbench/tools/registry/machinery-logistics.ts:445`) writes `state.machinery.machines[].lastCleanout*`, which `deriveIdentityRecord` never reads.
 
-**Exact fix.**
-1. In `src/farmbench/engine/market-sale-paths.ts` add and export `lotIdentitySaleBlock(state: FarmState, lot: InventoryLotState, catalog?): { code: 'IDENTITY_GATES_FAILED'; reason; failed: string[]; enablingTool: 'sample_lot' } | null` that, when `lot.specialtyIdentity?.programmeId` is a known programme, calls `specialtyIdentityGates(programmeId, identity)` and returns the block with `specialtyIdentityFailures(gates)` when `!gates.allMet`. Mirror the exact code/enabling tool used at `markets-specialty.ts:1213-1226` and `market-system.ts:1600-1608`.
-2. Call it in `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries.invoke` immediately after the `bushelOnlyLotBlock` check (`:149-153`) and before quote/price/Lien work; return the block as the tool result.
-3. Call it in `src/farmbench/tools/registry/logistics.ts#settleElevator` beside `assertLotSaleable` **and before the malting branch at `:1825-1864`**, and in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts`. Gate the malting premium on `lotIdentitySaleBlock(...) === null` as well as on `grade === 'malting'`.
-4. Replace the inline gate block in `src/farmbench/engine/market-system.ts#limitOrderFillHandling` (`:1583-1610`) with the same helper so all outlets share one authority; keep `settledLotPriceCents` unchanged (it should continue to price from persisted lot truth only).
-5. Register `IDENTITY_GATES_FAILED` for each outlet's result codes (already in `tools/tool-codes.ts:287,772`).
+`cleanoutEvidenceStatus(0, n)` never returns `'met'` (`hoursLogged <= 0` returns `'no_evidence'` first), so `specialtyIdentityGates(...).cleanout === false` and `settle_specialty_contract` returns `IDENTITY_GATES_FAILED` with `enablingTool: sample_lot`, which cannot change the result.
 
-**Regression scenarios.**
-- Positive: sign `malting_barley`, deliver all documents, plant approved SKU, record isolation ≥ 50 m, clean equipment/bin, sample inside off-type tolerance with in-spec protein; `settle_specialty_contract`, `sell_spot`, `settle_elevator`, `sell_direct` and a Night limit fill each settle at the premium/feed outcome with all gates `allMet`.
-- Negative: same lot with a failed cleanout or off-type gate but `grade === 'malting'`; every one of the five outlets returns `IDENTITY_GATES_FAILED` with the specific failed gate list, `settlementCents: 0`, and no inventory/cash mutation; in particular `settle_elevator` does **not** enter its malting branch and pays no 150 c/bu premium; `sample_lot` is named as the enabling tool.
+**Exact fix.** In `src/farmbench/tools/registry/markets-specialty.ts#deriveIdentityRecord`, count a plant/harvest machine as cleaned when either (a) its `state.machinery.machines` record (from `clean_implement`) has `lastCleanoutYearIndex === state.clock.yearIndex`, or (b) a hygiene record exists; OR add a dedicated engine helper (e.g. `cleanoutEvidenceForField`) that owns the rule and have both the tool and any future caller use it. Also add a `clean_implement` path for combines (kind `harvest`), or expose a cleanout evidence tool that records `{machineId, yearIndex, day, hours}` on the plant/harvest machine's record. `cleanoutHoursRequired` should count the machines that actually worked the field (planter + combine/truck) plus prepped bins.
+
+**Regression tests.**
+- Positive: create a farm, plant and harvest barley with `planter_8row`/`combine_class7`, run `clean_implement` (and a combine/truck cleanout as chosen), record isolation, `sample_lot` with `contractId`, then `settle_specialty_contract` — expect `OK`, `identityGates.cleanout === true`, and cash posted.
+- Negative: omit the cleanout step; `sample_lot` must report `failed` containing `cleanout`, and `settle_specialty_contract` must return `IDENTITY_GATES_FAILED` with `settlementCents: 0` and no ledger entry.
 
 ---
 
-## F25-01 — Medium — `specialtyContractDeadlines` dead helper (core deadline gap resolved)
+## F25-03 — Critical — Premium minted without a signed contract via `sample_lot`
 
-**Finding (source-verified; historical lead from prompt).** `specialtyContractDeadlines` (`src/farmbench/tools/registry/markets-specialty.ts:98-122`) constructs `SpecialtyDeadline` rows with `id: specialty:delivery:<id>`, `kind: 'specialty_delivery'` and `enablingTool: 'settle_specialty_contract'`, but a repository-wide caller search finds only its definition. The **core** deadline gap is resolved: `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts:655-672`) now scans `signedSpecialtyContractsFor(state).contracts` directly and emits the same id/kind/enabling tool, validated through `validateRegisteredToolReference` (`:612-624`). The duplicate implementation is dead code and risks future divergence (e.g., the helper hard-codes `amountCents: null` while `namedDeadlines` can carry amounts).
+**Observation (source-verified).** `sample_lot` resolves `programmeId` from its caller (`input.programmeId`/`input.contractKind`) when no contract is supplied and persists the derived record on the lot/field. `settle_specialty_contract` treats a lot with a persisted `specialtyIdentity` as `usesPersistedGates` and pays `specialtyProgrammePremiumCentsPerBu(programmeId)` with no `contractId`.
 
-**Exact fix.** Either (a) delete `SpecialtyDeadline`, `specialtyContractDeadlines`, and `signedContractsFor` if no other consumer remains, updating `lat.md/marketing-channels.md:21` to cite `namedDeadlines`; or (b) make `namedDeadlines` call `specialtyContractDeadlines(state)` in place of its inline loop (`:655-672`) and delete the inline duplicate, so the published deadline has one authority.
+Any programme whose `documents` omit `cleanout_log`, `isolation_record`, `off_type_sample` and `approved_seed_sku` and whose `requiresStewardshipAudit` is not true yields `gates.allMet === true` from an empty record:
 
-**Regression scenarios.**
-- Positive: sign a specialty contract with `deliveryDay = 240`; `namedDeadlines(state, 0, 200)` includes one `specialty:delivery:<id>` row with `daysUntil = 40` and `enablingTool: 'settle_specialty_contract'`.
-- Negative: settle the contract's lot so `settledLotIds` is non-empty; the deadline disappears from the wall, and `get_observation` no longer advises settling that contract; no duplicate `specialty:delivery:<id>` row is emitted on repeated reads.
+- `ethanol_processor`: documents `delivery_slot`, `moisture_record`, `test_weight_record`; `premiumCentsPerBu: 25`; no `allowedCropIds`. Any bushel lot can be sampled as `ethanol_processor` and settled for +25 c/bu with no contract, no documents and no measurement.
+- `fresh_pumpkin`: 1 c/lb; `florist_recurring`: 18 per bunch (grade gate still applies).
 
----
+**Exact fix.** In `src/farmbench/tools/registry/markets-specialty.ts`:
+- `sample_lot`: only accept a programme that belongs to a currently `signed` contract for this farm; reject free-form `programmeId`/`contractKind` with `SPECIALTY_PROGRAMME_REQUIRED` when no signed contract exists.
+- `settle_specialty_contract`: require `contractId` (or a signed contract matching the lot's persisted programme) before setting `usesPersistedGates` true; otherwise pay commodity/`settlementCents` only (no programme premium).
+- Optionally gate `usesPersistedGates` on `contract !== undefined`.
 
-## F25-03 — Medium — Specialty delivery rows have no quantity, so Night delivery misses never fire
-
-**Finding (source-verified).** `sign_specialty_contract` appends a `kind: 'delivery'` scheduled row (`SPEC-DELIVERY-<contract.id>`) with `dueDay`, `dueYearIndex`, `amountCents: null`, `productId: programmeId` — but **no `quantity`** (`markets-specialty.ts:514-532`). `applyDeliveryWindowMisses` filters `item.kind === 'delivery' && (item.quantity ?? 0) > 1e-9` (`market-system.ts:1027-1037`), so the specialty row is always skipped. Consequence: missing a specialty delivery window produces no `NOTICE-DELIVERY-MISSED`, no `DELIVERY_WINDOW_MISSED` standing debit, no 8 c/bu miss penalty, and no contract cancellation — even though programme traps promise "the contract can be cancelled" (`specialty-contracts.ts:689-690,715-716`). The deadline wall keeps publishing a stale past-due `specialty:delivery:<id>` because `namedDeadlines` filters only on `status`/`settledLotIds`/date presence (`observe-alerts.ts:655-663`), never on due date.
-
-**Exact fix.**
-1. In `markets-specialty.ts#sign_specialty_contract`, stamp `quantity: committedQuantity > 0 ? committedQuantity : 1` on the `SPEC-DELIVERY-*` scheduled item (aligning with `committedQuantity` from `quantity` arg), so the row passes the miss gate.
-2. Add a Night sweep in `src/farmbench/engine/market-system.ts#createMarketSystem` (or a dedicated helper called from the Night pass) over `signedSpecialtyContractsFor(state).contracts`: for `status === 'signed' && settledLotIds.length === 0` and a due day strictly before the clock, post a specific `SPECIALTY_DELIVERY_MISSED` notice with `enablingTool: 'settle_specialty_contract'`, apply `specialtyShortfallCents(programmeId, committedQuantity ?? 0)` through `postMarketRealizedLoss`, and set the contract `status: 'cancelled'` once via a stable id key (reuse the once-key guards in `ledger.ts#postOnceKeyedLedgerEntry`).
-3. Have `namedDeadlines` skip past-due specialty rows or label them `overdue` so a stale obligation is not advertised as a live enabling action.
-4. Add the new result/notice codes through `tools/tool-codes.ts#requireToolResultCode`.
-
-**Regression scenarios.**
-- Positive: sign with `committedQuantity: 100`, `deliveryDay = 240`; settle 100 bu on/before day 240; no miss notice/penalty, `contract.settledLotIds` contains the lot, deadline gone.
-- Negative: sign the same contract and advance past day 240 with `settledLotIds: []`; Night emits exactly one `SPECIALTY_DELIVERY_MISSED` notice, posts the shortfall charge once, marks the contract `cancelled`, and re-running Night on the same clock posts nothing more.
+**Regression tests.**
+- Positive: sign a programme, sample the lot against that contract, and settle with `contractId` — expect `OK` and the documented premium.
+- Negative: harvest a commodity lot with no signed contract, call `sample_lot` with `{lotId, programmeId: 'ethanol_processor'}` and then `settle_specialty_contract` — expect a refusal (`SPECIALTY_PROGRAMME_REQUIRED` or no premium), `settlementCents` equal to the base grade-cleared price only, and no programme premium in the ledger.
 
 ---
 
-## F25-04 — Medium — Refuge compliance rests on a seed-order attestation with no planted-refuge seam
+## F25-04 — High — Refuge rule is dead
 
-**Finding (source-verified; documented product decision).** `refugeOrderGate` (`input-market.ts:1253-1333`) uses `persistedRefugeAcres(state, productId)` when present, otherwise the caller's `refugeAcres`/`refugeTotalAcres` attestation (`:1271-1283`, tagged `persistedViaAttestation: true`). Those attested values are persisted on the seed lot's `specialtyIdentity` (`:867-877`) and delivered to inventory (`:1109-1112`). At settlement `deriveIdentityRecord` reads refuge from `chain.seedLot?.specialtyIdentity` (`markets-specialty.ts:303,345-354`), and `specialtyIdentityGates` evaluates `refugeComplianceMet(refugeAcres, refugeTotalAcres)` (`:1241-1249`). No plant-order or field record of *actually planted* refuge acres exists (grep `refugeAcres` in `src/farmbench` shows only the seed/lot seam; CHANGELOG v6 wave explicitly records "planted-refuge acres still have no persisted seam"). So an agent can attest 20% refuge at seed order, never plant it, and still pass the `refuge` gate. This is hidden state / a compliance gap for refuge-requiring programmes (it does not affect malting barley, whose programme documents omit `refuge_record` and whose `refuge` gate is waived absent a refuge stamp).
+**Observation (source-verified).** `refugeRequirementForSeedProduct` (`src/farmbench/engine/input-market.ts:1166`) only requires refuge when a signed contract or its programme terms carry a document id matching `/refuge/i` (`programmeRequiresRefuge`, line 1161). No entry in `SPECIALTY_PROGRAMME_TERMS` publishes such a document, and no programme lists `refuge_record`. Therefore `refugeOrderGate` always returns `{code:'OK', data:{required:false}}`; the planting `signedRefugeRequirement` is always false; and the published `refugeTerms` (20%, `order_input`) never apply.
 
-**Exact fix.**
-1. Add `refugeAcres`/`refugeTotalAcres` (aliases `refuge_acres`, `refuge_total_acres`) to `plant_field`/zoned planting in `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, validated `0 <= refugeAcres <= field.acres` and stored in `WorkOrderEffectData`.
-2. At plant completion (`src/farmbench/engine/crop-completion.ts#applyPlantCompletion`), stamp the persisted refuge acres/total onto `field.specialtyIdentity` as the authoritative planted-refuge record.
-3. In `deriveIdentityRecord` (`markets-specialty.ts:303,345-354`), source `refugeAcres`/`refugeTotalAcres` from the field's planted-refuge record first; treat the seed-lot attestation as an advisory `order-side` value only and echo it in `ignoredArgs` when a planted record exists.
-4. Keep `refugeOrderGate` as the order-side pre-check, but in `placeInputOrder` set `stewardshipAuditPassed`/refuge identity without promoting attestation to a settlement authority; update `lat.md/marketing-channels.md:117-125` and the CHANGELOG product note accordingly.
+**Exact fix.** Add a refuge-requiring programme (or add `refuge_record` to the relevant trait-programme documents) and/or derive the requirement from the ordered seed's trait protection in `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct` rather than only from document text. Keep the published `REQUIRED_REFUGE_PCT` and `REFUGE_ENABLING_TOOL`.
 
-**Regression scenarios.**
-- Positive: order trait seed with 20% refuge attestation, plant `refugeAcres = 20` on a 100-acre field, sample, settle; `identityGates.refuge === true` and the premium posts.
-- Negative: attest 20% at order but plant 0 refuge (or omit `refugeAcres` at planting); `sample_lot`/settlement report `identityGates.refuge === false` with `failed: ['refuge']`, the premium is refused, and the seed-lot attestation appears only under `ignoredArgs`.
+**Regression tests.**
+- Positive: with a signed refuge-requiring contract, `order_input` without refuge acres returns `REFUGE_REQUIRED`; with 20% attested returns `OK`, and `refugeTerms.required` is reported.
+- Negative: with a short refuge share (e.g. 5/100), `order_input` returns `REFUGE_SHORTFALL`; planting a short-refuge seed returns `REFUGE_SHORTFALL`; settlement reports `failed` containing `refuge`.
 
 ---
 
-## F25-05 — Medium — Cleanout evidence reads the sprayer-hygiene seam and ignores trailer-bed cleanout
+## F25-05 — High — `settle_elevator` pays the malting premium without a contract or identity gates
 
-**Finding (source-verified).** Programme text requires "planter, combine, truck and bin cleanout" (`specialty-contracts.ts:683-687,733`). `deriveIdentityRecord` counts a machine as cleaned only when `hygiene.machines[]` has `lastCleanoutYearIndex === current year && lastCleanoutDay !== undefined` (`markets-specialty.ts:278-285`), where that stamp comes from `manage_sprayer clean` / `cleanSprayer` (`sprayer-hygiene.ts:585,667`). `registerSprayer` (`sprayer-hygiene.ts:192-226`) accepts any owned delivered machine, so an agent must "register" a planter/combine/truck as a sprayer to log grain cleanout — material agent friction and a misleading contract/UX mapping. Meanwhile `recordTrailerBedCleanout`/`hasHaulReceipt` (`crop-haul.ts:231-278,521-523`) is a real paid machine cleanout seam that is **not** consulted by `deriveIdentityRecord`; bin prep is counted only via `structure.lastBinPrepYearIndex` (`:286-294`). `cleanoutHoursLogged` can therefore be 0/0 ⇒ `no_evidence` even when the truck bed was cleaned through the haul path.
+**Observation (source-verified).** `src/farmbench/tools/registry/logistics.ts` (lines ~1958–1995) applies `maltingBarleySettlementCents` whenever `cropId === 'barley'` and the lot grade is `malting` or `feed`. It uses the lot's harvest report only: no signed specialty contract, no `specialtyIdentityGates`, no cleanout/isolation/off-type/refuge check, no delivery obligation. An in-spec `malting` lot (protein 9–12.5%, moisture ≤13.5%, germination ≥95%) therefore receives the +150 c/bu contract price on the elevator channel.
 
-**Exact fix.**
-1. In `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`, add a generic `cleanout` action (or rename `clean` to accept a `kind: 'grain'|'chemical'`) that stamps a neutral `lastCleanoutDay`/`lastCleanoutYearIndex` on any registered machine without writing chemical residue; keep `clean` semantics for sprayers.
-2. In `src/farmbench/tools/registry/markets-specialty.ts#deriveIdentityRecord`, union the cleaned-machine set with machines carrying `crop-haul.ts#hasHaulReceipt` true and with `crop-haul.ts#recordTrailerBedCleanout` stamps for the current year, and document the mapping in `SpecialtyIdentityRecord.cleanoutHoursLogged`.
-3. Update the programme obligation text (`specialty-contracts.ts`) to name the tool/action that logs grain-equipment cleanout, and publish that next-step hint in `sample_lot`'s failed-gate result (`enablingTool` already `sample_lot`; add `cleanoutTool: 'manage_sprayer cleanout'`).
-4. Keep `cleanoutEvidenceStatus` (no-evidence on 0/0) unchanged.
+**Exact fix.** In `logistics.ts#settle_elevator` (or in `market-sale-paths.ts`), gate the malting branch on a signed `malting_barley` specialty contract bound to this lot AND on `specialtyIdentityGates(programmeId, identity).allMet`; otherwise price as feed/grade. Keep the feed fallback only when a contract exists and spec failed. Share one helper with `settle_specialty_contract` to prevent drift.
 
-**Regression scenarios.**
-- Positive: register and clean planter, combine and truck this year and prep the bin; `sample_lot` reports `cleanoutEvidence: 'met'`, `identityGates.cleanout === true`, and the IP premium posts.
-- Negative: clean only a truck bed through the haul path with no sprayer-hygiene stamp; after the fix the derive step credits it (premium pays); before the fix it reports `no_evidence`/`short` with `enablingTool` pointing at the cleanout action. A 0/0 log always stays `no_evidence`.
+**Regression tests.**
+- Positive: sign `malting_barley`, satisfy all identity gates, settle via `settle_elevator` — expect the malting price.
+- Negative: harvest malting-grade barley with no signed contract (and with a contract whose identity gates fail) and settle via `settle_elevator` — expect the feed/grade price, not `contractPrice + 150`.
 
 ---
 
-## F25-06 — Low — `sample_lot` sample identity is re-derived at settlement
+## F25-06 — High — Signed specialty contract gets the 0.8 contract-gated harvest haircut
 
-**Finding (source-verified).** `sample_lot` calls `deriveIdentityRecord` and persists a `sampleId = SAMPLE-<year>-<day>-<lot.id>` plus sampled year/day on the lot/field (`markets-specialty.ts:356-358`, writes at `:673-676`). At settlement, `settle_specialty_contract` calls `deriveIdentityRecord` again (`:1142-1145`) and overwrites those stamps with the current day's sample id rather than consuming the persisted sample from `sample_lot`. The gate values are still state-derived (seed chain, isolation, hygiene), so settlement truth is intact, but the agent's sampling action is cosmetic for the sample id/day and can mislead an audit trail about when the lot was actually sampled.
+**Observation (source-verified).** `applyHarvestCompletion` (`src/farmbench/engine/crop-completion-harvest.ts:1038–1049`) calls `hasOpenContractForCrop(state, crop.id)`. That helper (`src/farmbench/engine/crop-completion.ts:492`) scans only `state.market.contracts` (forward contracts) and ignores `signedSpecialtyContracts`. Because `barley` is in `CONTRACT_DISCOUNTED_CROPS`, a grower with a signed `malting_barley` specialty contract and no forward contract receives `CONTRACT_FALLBACK_FACTOR = 0.8` in `settledValueFactor` (`crop-completion-harvest.ts:1452–1455`). That 0.8 value is used as the base price by both `settle_specialty_contract` and `settle_elevator` before the malting premium is added.
 
-**Exact fix.** In `deriveIdentityRecord` (`markets-specialty.ts:254-360`), when `lot.specialtyIdentity?.sampleId` is present and `sampledYearIndex`/`sampledDay` are valid and not in the future, retain those fields (and the gate evidence they carried) instead of minting a fresh `SAMPLE-*` id; only mint a new id when no persisted sample exists. Keep the state-derived recomputation of the other gate values so a stale label cannot pay a premium. Update `lat.md/marketing-channels.md#Specialty contracts` to state that `sample_lot` is the sample-of-record.
+**Exact fix.** Make `hasOpenContractForCrop` (or its harvest caller) also recognise a `signed` specialty contract whose programme `allowedCropIds` includes the crop (or whose programme's `programmeId` maps to the crop), including requested delivery dates. Alternatively pass an explicit `contractCovered` flag from the specialty-contract seam. Also consider whether sample-time programme labels should trigger `ipBackedContractFactor` only after a contract exists.
 
-**Regression scenarios.**
-- Positive: `sample_lot` on day 200, settle on day 240; the settled lot retains `sampleId` from day 200 and the premium posts.
-- Negative: caller supplies a `sampleId` argument with no real `sample_lot` call; it is ignored/echoed and a fresh engine-derived sample id is used (no caller-forged sample can pass a gate).
+**Regression tests.**
+- Positive: sign `malting_barley` and harvest barley without a forward contract — `harvestReport.contractFactor` should be 1 and the specialty settlement should use 450 c/bu base + 150 premium.
+- Negative: no signed contract and no forward contract — `contractFactor` should remain 0.8 and the settlement/elevator should use the 0.8 base.
 
 ---
 
-## Resolved since prior audit
+## F25-07 — High — `relicense_seed` cannot recover the stewardship gate
 
-- **F25-01 core deadline gap — resolved (source-verified).** `namedDeadlines` (`observe-alerts.ts:655-672`) scans `signedSpecialtyContractsFor(state).contracts` and emits `specialty:delivery:<id>` with `kind: 'specialty_delivery'` and `enablingTool: 'settle_specialty_contract'`, validated against the live registry. This replaces the prior-audit gap where signed specialty deliveries were absent from the deadline wall.
-- **F25-01 narrowed residual — still open (source-verified).** `specialtyContractDeadlines` (`markets-specialty.ts:98-122`) still has no caller; re-rated Medium here (dead helper / future divergence risk), not a core-loop blocker.
-- **New/relevant symbols from the prompt notes verified live:** `publishedTestWeightBandForCrop` (`crop-quality.ts:2669`) is called only at `crop-quality.ts:2713,2734` (lot/crop grade reads); harvest completion uses `grainTestWeightBand` (`crop-completion-harvest.ts:1383`), not that helper. `hasWarehouseReceipt` (`lender.ts:169`) has live callers at `lender.ts:190,243,730`. Neither changes the persona verdict. Changed files (`crop-quality.ts`, `crop-completion.ts`, `market-system.ts`, `markets-specialty.ts`) were re-derived from current source, not assumed from the prior report.
+**Observation (source-verified).** `src/farmbench/tools/registry/inputs.ts#relicense_seed` (order 51.15) charges 50,000 cents, sets `seedLot.traitLicensed = true` via `relicenseSeedLot`, and adds `licensingReceipt`, but does not update `lot.specialtyIdentity.stewardshipAuditPassed`. `deriveIdentityRecord` still computes `savedTraitSeed = seedLot.traitLicensed === false || seedLot.specialtyIdentity.stewardshipAuditPassed === false`, so `settle_specialty_contract` returns `PLANTING_BLOCKED`, stamps the lot audit false again, and posts a second fine.
+
+**Exact fix.** In `relicense_seed`, update the seed lot's `specialtyIdentity` with `stewardshipAuditPassed: true` (and optionally a stamped audit record) when the licence is cleared, or make `deriveIdentityRecord` prefer `seedLot.traitLicensed === true` over a stale specialty stamp. Also make the fine idempotent per seed lot (e.g. a persisted once key) so a retry cannot double-charge.
+
+**Regression tests.**
+- Positive: order saved trait seed (`savedSeed`, `traitLicensed: false`), call `relicense_seed` once, then sample and settle — expect a single 50,000-cent fine, `stewardshipAuditPassed: true`, and settlement passing the audit gate.
+- Negative: call `settle_specialty_contract` before relicensing — expect `PLANTING_BLOCKED`, one fine, and a persisted audit failure.
+
+---
+
+## F25-08 — Medium — Specialty delivery window ignores the delivery year
+
+**Observation (source-verified).** `settle_specialty_contract` checks only `state.clock.day < contract.deliveryDay` (`markets-specialty.ts:1127–1128`). `sign_specialty_contract` sets `deliveryYearIndex = yearIndex` or `yearIndex + 1`. A contract signed on day 300 with `deliveryDay: 240` stores `deliveryYearIndex: 1` yet is settleable immediately in year 0 (day ≥ 240). It also fails to reject a settlement before the delivery day in a different year.
+
+**Exact fix.** Compare absolute day ordinals: `(contract.deliveryYearIndex ?? 0) * 365 + contract.deliveryDay` vs `state.clock.yearIndex * 365 + state.clock.day`, and require the current ordinal to be inside an explicit window (e.g. delivery day ± grace). Add the same check to any UI/observation projection.
+
+**Regression tests.**
+- Positive: contract `deliveryDay = 240`, current day 240 in the same year → `OK`; day 239 → `DELIVERY_WINDOW_NOT_OPEN`.
+- Negative: sign on day 300 with `deliveryDay = 240` (year + 1) → settlement on day 301 of year 0 must return `DELIVERY_WINDOW_NOT_OPEN`.
+
+---
+
+## F25-09 — Medium — Specialty delivery misses never post
+
+**Observation (source-verified).** `sign_specialty_contract` creates `SPEC-DELIVERY-*` with no `quantity` (`markets-specialty.ts:525`). `applyDeliveryWindowMisses` (`market-system.ts:1049`) requires `(item.quantity ?? 0) > 1e-9`, so specialty rows are never considered. `applyDeliveryWindowMisses` runs from `createMarketSystem` on the daily close (line 573); the omission means no `DELIVERY_WINDOW_MISSED` notice, no 8 c/bu penalty and no standing hit (contrary to the published general terms trap "Missed windows lose the basis and cost counterparty standing").
+
+**Exact fix.** Either stamp `quantity: contract.committedQuantity ?? 1` (or a program field) on the specialty scheduled row, or add a dedicated specialty-contract miss sweep that inspects `signedSpecialtyContracts` whose `deliveryDay` passed with no `settledLotIds` and posts the once-keyed penalty/notice. Remove the scheduled row in `postSpecialtySettlement`.
+
+**Regression tests.**
+- Positive: sign a contract, do not settle past its delivery day; after the Night pass expect one `DELIVERY_WINDOW_MISSED`-equivalent notice, a once-keyed cash loss, and a counterparty-standing hit.
+- Negative: settle before the delivery day — no miss notice or penalty; a repeat Night pass cannot post the penalty twice.
+
+---
+
+## F25-10 — Medium — Caller-attested seed purity and licence can pass identity gates
+
+**Observation (source-verified).** `order_input` passes caller `purity`, `traitLicensed`, `savedSeed`, `germinationPct` and `vigor` into `placeInputOrder` and `mintOrderedSeedLot`; `seedIdentity` persists `stewardshipAuditPassed` from the caller's `traitLicensed`. A `savedSeed: true` order with `purity: 0.99` and `traitLicensed: true` is billed at `SAVED_SEED_PRICE_SHARE = 0.3` (30% of dealer price) while satisfying the off-type (`1 - purity = 0.01`) and audit gates.
+
+**Exact fix.** Do not accept caller overrides for integrity attributes on a saved-seed order in `inputs.ts#order_input`: derive `purity`, `traitLicensed`, `certified` and `germinationPct` from the catalogue/SKU, reject a `savedSeed` order that requests dealer-grade purity or trait licensing, and make `relicense_seed` the sole writer of `traitLicensed: true`. Echo rejected keys in `ignoredArgs`.
+
+**Regression tests.**
+- Positive: a normal catalog seed order records its catalog purity and `traitLicensed: true`; identity gates use them.
+- Negative: `order_input {savedSeed: true, purity: 0.99, traitLicensed: true}` must either be refused or produce a seed lot with the saved-seed defaults (purity 0.95, traitLicensed false), failing the off-type and audit gates and pricing at the saved-seed readout.
+
+---
+
+## F25-11 — Medium — `get_malting_n_guidance` provider schema omits `fieldId`
+
+**Observation (source-verified).** The handler (`src/farmbench/tools/registry/observability.ts:2292`) reads `fieldId`/`field_id` to compute `soilNSupplyLbAc` from `field.soil.nitrogenKgHa`. The exported closed provider schema (from `exportToolSchemas`) contains no `field_id`/`fieldId`; it exposes `grainLotId`, `inventoryLotId`, `lot_id`, `mineralLotId`, `proteinLotId`, `seed_lot_id`, `sourceLotId`, etc. An agent following the schema cannot request field-specific soil-N guidance and silently gets the 20 lb/ac default.
+
+**Exact fix.** Add `field_id`/`fieldId` (and `fieldId` alias handling) to the tool's declared schema / generated fallback for `get_malting_n_guidance` (e.g. in `src/farmbench/tools/input-schema-fallbacks.json` or via `schemaWithExtraArgs`), and pin it in the schema parity test.
+
+**Regression tests.**
+- Positive: `get_malting_n_guidance` with `{fieldId: 'F-001'}` returns the field's derived `soilNSupplyLbAc` (not 20).
+- Negative: no `fieldId` returns the documented 20 lb/ac default and `soilNSupplyLbAc` source is labelled as default.
+
+---
+
+## F25-12 — Low — Orphan specialty scheduled row and tool-less deadline after settlement
+
+**Observation (source-verified).** `sign_specialty_contract` creates `SPEC-DELIVERY-<contractId>` (`markets-specialty.ts:525`). `postSpecialtySettlement` only removes `SPEC-DELIV-*` rows (`line 1995` — `startsWith('SPEC-DELIV-')` does not match `SPEC-DELIVERY-`). After settlement the row remains in `state.scheduled`, is published by `scheduledDeadline` as `scheduled:SPEC-DELIVERY-...` with no enabling tool, and is never penalised (F25-09).
+
+**Exact fix.** In `postSpecialtySettlement`, remove the matching `SPEC-DELIVERY-${contract.id}` row when the lot is settled (or don't create it; rely on `namedDeadlines`). Add a test that settlement leaves no scheduled row for the contract.
+
+**Regression tests.**
+- Positive: after signing and settling a specialty contract, `state.scheduled` contains no `SPEC-DELIVERY-<contractId>` row and the next observation shows no `scheduled:SPEC-DELIVERY-*` deadline.
+- Negative: signing a contract without settling leaves exactly one deadline (`specialty:delivery:<id>`) and no duplicate tool-less entry.
+
+---
+
+## F25-13 — Low — `specialtyContractDeadlines` has no caller
+
+**Observation (source-verified).** `src/farmbench/tools/registry/markets-specialty.ts:109` exports `specialtyContractDeadlines`; `rg` shows no caller outside its declaration. The live specialty deadline is now `namedDeadlines` (`observe-alerts.ts:856`), which resolves F25-01. Keeping the dead helper with a different contract-shape and horizon risks drift.
+
+**Exact fix.** Remove `specialtyContractDeadlines` (and its `SpecialtyDeadline` interface if unused) or make `namedDeadlines` delegate to it.
+
+**Regression tests.**
+- Positive: a signed specialty contract appears exactly once in `buildObservation` deadlines as `specialty:delivery:<id>` with `enablingTool: settle_specialty_contract`.
+- Negative: removing the dead helper must leave no duplicate `specialty:delivery:*` entry and no unused export flagged by `knip`/type checks.
+
+---
+
+## F25-14 — Low — Profit-lever relevance reads retired seams
+
+**Observation (source-verified).** `src/farmbench/engine/profit-opportunities.ts` relevance for `sell_specialty_ip` reads `state.extendedSystems?.specialtyContracts?.contracts` and a flat `lot.programmeId`; the live seam is `signedSpecialtyContracts` and `lot.specialtyIdentity.programmeId`. A signed IP corn/soybean contract and sampled lot can therefore fail to surface the lever.
+
+**Exact fix.** Read `signedSpecialtyContractsFor(state)` and `lot.specialtyIdentity?.programmeId` in `profit-opportunities.ts` (both the `specialty_sale` and `sell_specialty_ip` cases).
+
+**Regression tests.**
+- Positive: with a signed `ip_corn` contract and a lot whose `specialtyIdentity.programmeId === 'ip_corn'`, `get_profit_levers` includes the specialty sale lever.
+- Negative: with no signed contract and no specialty identity, the lever is not surfaced.
+
+---
+
+## F25-15 — Low — Malting settlement response returns pre-malting `settlementCents`
+
+**Observation (source-verified).** In the malting branch, `postSpecialtySettlement` is called with `settlementCents: amount` (`markets-specialty.ts:1720`) while `payableCents` and the ledger are `maltingSettlementCents`. A caller reconciling the response's `settlementCents` against `payableCents`/cash sees a mismatch.
+
+**Exact fix.** Set `settlementCents: maltingSettlementCents` in the malting branch (keeping `contractSettlementCents` under a separate label if useful).
+
+**Regression tests.**
+- Positive: a malting-spec settlement returns `settlementCents === maltingSettlementCents === payableCents` and matches the ledger cash debit.
+- Negative: a malting-failed settlement returns the feed fallback amount in both fields, not `contractSettlementCents`.
+
+---
+
+## F25-16 — Low — No specialty contract cancellation tool
+
+**Observation (source-verified).** `SignedSpecialtyContract.status` supports `'cancelled'` and invariants validate it, but no tool writes it (`rg` for `status: 'cancelled'` in the markets-specialty tool finds none). An agent that signs the wrong programme or delivery window cannot recover except by settling/selling.
+
+**Exact fix.** Add `cancel_specialty_contract` (phase `M/A/E`) that marks a signed contract cancelled, removes its `SPEC-DELIVERY` scheduled row, and publishes a `contract:...` requirement/release; or document that contracts are irrevocable.
+
+**Regression tests.**
+- Positive: cancelling a signed contract makes `settle_specialty_contract` return `UNKNOWN_CONTRACT`, removes its deadline, and prevents that programme being re-used until re-signed.
+- Negative: cancelling the same contract twice is idempotent and does not post cash.
+
+---
+
+## F25-17 — Low — Specialty settlement accepts fractional bushel quantities
+
+**Observation (source-verified).** `settle_specialty_contract` accepts any positive finite `quantity`; `sellSpotLot` validates discrete units (`bushels` require whole quantities). A fractional quantity on a `bu` lot can be settled through the specialty outlet but not through spot, producing a unit-integrity mismatch.
+
+**Exact fix.** Reuse the shared lot-precision validator in `sellSpotLot` (or a shared helper) before capping/consuming quantity in `settle_specialty_contract`, returning the same precision rejection code.
+
+**Regression tests.**
+- Positive: settling 100 whole bushels on a `bu` lot succeeds; settling 0.5 on the same lot is refused with the shared precision rejection and no inventory/cash change.
+- Negative: fractional kg/lb lots remain settleable through the weight-unit path (no regression to weight lots).
+
+---
+
+## Note on prior F25-01
+
+The delivery-deadline gap is resolved in current source: `namedDeadlines` enumerates `signedSpecialtyContracts` and emits `specialty:delivery:<contract.id>` with `enablingTool: settle_specialty_contract`. The narrowed helper `specialtyContractDeadlines` is the only remaining zero-caller artifact (F25-13).
+

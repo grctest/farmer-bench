@@ -1,0 +1,76 @@
+{
+  "seed": "1",
+  "fresh": {
+    "pressure": 0.3,
+    "stale": false,
+    "confidencePct": 100,
+    "fieldFactor": 0.973,
+    "speciesPressures": [
+      {
+        "id": "deer",
+        "pressure": 0.01
+      },
+      {
+        "id": "goose",
+        "pressure": 0.3
+      },
+      {
+        "id": "crow",
+        "pressure": 0.03
+      },
+      {
+        "id": "vole",
+        "pressure": 0.2
+      },
+      {
+        "id": "rabbit",
+        "pressure": 0
+      }
+    ],
+    "basis": "advisory-projection",
+    "settlementInput": false
+  },
+  "stale": {
+    "day": 145,
+    "pressure": null,
+    "stale": true,
+    "confidencePct": 0,
+    "fieldFactor": 0.973,
+    "speciesPressures": [
+      {
+        "id": "deer",
+        "pressure": null
+      },
+      {
+        "id": "goose",
+        "pressure": null
+      },
+      {
+        "id": "crow",
+        "pressure": null
+      },
+      {
+        "id": "vole",
+        "pressure": null
+      },
+      {
+        "id": "rabbit",
+        "pressure": null
+      }
+    ],
+    "hiddenTruthDay145": {
+      "deer": 0.32,
+      "goose": 0.43,
+      "crow": 0.21,
+      "vole": 0.01,
+      "rabbit": 0
+    },
+    "hiddenTruthLeakedThroughFieldFactor": true,
+    "wildlifeAlertIds": []
+  },
+  "scoutingHistoryAfterWildlifeScout": {
+    "paidRecords": 0,
+    "walkRecords": 0,
+    "containsWildlifeValues": false
+  }
+}

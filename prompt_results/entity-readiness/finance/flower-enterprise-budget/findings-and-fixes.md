@@ -1,116 +1,257 @@
-# Findings and fixes — flower enterprise budget (re-run)
+# Findings and fixes
 
-Re-derived from current source (working tree at HEAD `4c62961e3`). Every finding is **source-verified** unless stated. Prior report in this folder was used as a historical lead only.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/finance-08-flower-enterprise-budget.md` (entity:
+`flower_enterprise_budget`). Evidence in this document is **source-verified**
+unless a row says otherwise; no runtime dispatcher probe was executed.
 
-Severity key: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift.
+Prior IDs FBE-02/FBE-04 (helpers present, no live caller), FBE-07/08/09
+(cost stack, demand cap, lien) were cross-checked against today's source and
+are retained where still open. FBE-03, FBE-05 and FBE-06 are resolved by current
+source and are not re-opened.
 
----
+## Summary
 
-## FBE-01 — High — the annual demand cap is enforced at one outlet only
+| Id | Severity | Status | Finding |
+|---|---|---|---|
+| FBE-07 | High | open | Flower enterprise cost stack omits seed/plug, fertility, cutter hire/machinery and grading line costs |
+| FBE-08 | High | open | Annual florist demand cap bypassed by `sell_direct` / finished-good outlets |
+| FBE-09 | High | open | `settleFloristDemand` skips the lien and shared lot-settlement guards |
+| FBE-10 | Medium | open | Partial settlement re-grades leftovers to cull with no ledger write-down; culled bunches not in cull share |
+| FBE-11 | Medium | open | Budget components not year-scoped (revenue memo-matched, cooler build capex counted, prior-year cost leakage) |
+| FBE-12 | Medium | open | Observation lacks per-cut revenue/cost rows |
+| FBE-13 | Medium | open | Grading-line (`flower_grading`) costs/premium not attributed to the flower margin |
+| FBE-14 | Low | open | `cropSaleRedirectFor` sends raw flower lots to `sell_spot` (which rejects them) and omits `settle_florist_demand` |
+| FBE-15 | Low | open | `settleFloristDemand` returns OK with zero sold and writes the once-key when the market price is absent |
+| FBE-16 | Low | open | `SALE_REQUIRES_LIEN_RELEASE` is a member of `ERROR_CODES`, not a named export at the cited anchor |
 
-- **Where:** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`/`#flowerDemandHeadroom` are called only by `src/farmbench/tools/registry/diversification.ts#settle_florist_demand`. The other flower sale outlets (`market-channels.ts#sell_direct` → `markets.ts#sellSpotLot`, `sell_spot`, `sell_product`, forward-contract settlement) never read `flowerDemandHeadroom`; they use channel capacity (e.g. `florist_direct` 2,400 bunch/day) only.
-- **Why:** a buyer can sell arbitrarily many bunches through a direct channel, so the 120–480 bunch/crop/year "demand headroom" published in `flowerEnterpriseBudget` is not a market bound. The enterprise can realise far more revenue than the cap while the observation still reports headroom, and the cap cannot force cull on over-supply.
-- **Exact fix:** add one shared demand-consumption gate — e.g. `consumeFloristDemand(state, cropId, bunches, yearIndex)` called by `settledLotPriceCents` entry points for every flower outlet (`market-channels.ts`, `markets-tool-sell-spot.ts`, `markets.ts#sellSpotLot`, contract settlement) as well as `settleFloristDemand`; refuse `CAPACITY_EXCEEDED` and return `enablingTool` when headroom is exhausted, and record the sale in `extendedSystems.flowerDemand.settlements` with the same `${yearIndex}:${cropId}:${day}` key. If the cap is intended only for the held-bunch channel, rename it to `heldFloristDemandCapBunches` and remove it from the enterprise budget/observation so it is not read as a market bound.
-- **Positive regression:** selling `cap + 1` bunches of `cut_flowers` via `sell_direct`, `sell_spot` and `settle_florist_demand` each returns the same `CAPACITY_EXCEEDED` with the same enabling tool, and `flowerDemandHeadroom.settledBunches` advances by exactly the sold count on every path.
-- **Negative regression:** a below-cap sale at each outlet settles, posts cash once, and leaves headroom equal to `cap - sold` regardless of which outlet was used.
-- **Evidence class:** source-verified (call-site grep across `src/`).
+Resolved / not re-reported: FBE-03 (margin publication — live via
+`flowerEnterpriseObservation` in `buildObservation`), FBE-05 (cooler counted
+once in `computeNav`), FBE-06 (florist demand cap live in
+`floristDemandCapBunches`/`settleFloristDemand`).
 
-## FBE-02 — High — budget postings are not year-scoped
-
-- **Where:** `flower-enterprise.ts#salePostings` (memo `endsWith(': cropId')`), `#cullLossPostings` (memo prefix `Flower disposal: cropId (`), `#labourLedgerPostings` (memo prefix `Flower cut labour (`) and `#coolerPostingCostCents` filter only memo text, never posting year. `cropRevenueCents(state, cropId)` takes no year; `flowerEnterpriseBudget` passes `yearIndex` only to the labour *state* seam and headroom, while `revenueCents`, `cullLossCents`, `labourLedgerCents` and `coolerCents` are all-year.
-- **Why:** prior-season revenue, disposal and labour leak into the current margin; a year-2 budget can look profitable from year-1 sales, and year-1 costs can suppress a genuinely profitable year 2. The `yearIndex` argument on `flowerEnterpriseBudget`/`flowerEnterpriseObservation` and on `get_flower_enterprise_budget` is therefore misleading.
-- **Exact fix:** give `postLedgerEntry` callers a year-stamped memo (or read `posting.day`/clock year persisted on each posting) and filter each posting reader by `yearIndex`; e.g. `salePostings(state, cropId, yearIndex)` filters `posting.yearIndex === yearIndex`, and persist per-year aggregate seams for revenue/cooler/cull/labour that `flowerEnterpriseBudget` sums. `cropRevenueCents` must take `yearIndex` and be called with it at `flower-enterprise.ts:853`.
-- **Positive regression:** year-2 `revenueCents` equals the sum of year-2 `crop_sales` credits only; a year-1 sale posting does not change year-2 `marginCents`.
-- **Negative regression:** with no year-2 activity but year-1 postings present, year-2 revenue/costs/margin are all zero and the observation publishes an empty-by-crop view.
-- **Evidence class:** source-verified.
-
-## FBE-03 — High — cooler capital build is expensed in every year's margin
-
-- **Where:** `flower-enterprise.ts#coolerPostings` matches both `Build flower cooler` and `FLOWER_COOLER_OPERATING_MEMO_PREFIX`; `#coolerPostingCostCents` sums the `cash` credit of both. `infrastructure-assets.ts#buildFlowerCoolerStructure` posts the one-time 400,000c build (debit `structures`, credit `cash`) and creates the NAV asset; `#postFlowerCoolerOperatingCost` posts nightly operating cost. `flowerCoolerAllocation`/`coolerCostCents` spread the whole historical pool across crop-years.
-- **Why:** the 400,000c capital basis is simultaneously capitalised as a structure/infrastructure asset (NAV) and re-expensed in every annual budget; all prior years' operating nights are also re-expensed. The reported net margin is not an annual operating result, and the cooler is counted on both sides of the books.
-- **Exact fix:** split `coolerPostings` into `build` and `operating`; include only `operating` postings whose clock year equals `yearIndex` in `coolerCostCents(state, yearIndex)`, and add a separate `coolerDepreciationCents` line derived from the capital basis over its service life (never the full build). `flowerCoolerAllocation` should allocate the year's operating/depreciation pool, not `coolerCostCents(state)`.
-- **Positive regression:** a year-2 budget never contains the year-1 `Build flower cooler` posting; its cooler line equals that year's operating nights plus one year of depreciation.
-- **Negative regression:** replaying the same Night twice does not increase the cooler line (the `onceKey` already prevents the posting), and a second season does not re-expense the build.
-- **Evidence class:** source-verified.
-
-## FBE-04 — High — the cost stack omits seed/plug, fertility and cutter hire
-
-- **Where:** `flower-enterprise.ts#FlowerCostProvenance.line` is exactly `'labour' | 'cooler' | 'packing' | 'cullLoss'` and `flowerEnterpriseBudget` builds `costStack` with only those four rows (`flower-enterprise.ts:871-896`). `catalog/economics.ts#seedCostCentsPerAcre`/`#nitrogenCostCentsPerAcre` are catalog indicators consumed by `tools/registry/observability.ts#cropEconomicIndicators`, never by the budget. `equipment-acquisition.ts#leaseMachineCostCents` is consumed only by `tools/registry/machinery.ts` (lease tool) and its memos are not matched by `labourLedgerPostings`. `lat.md/machinery-labor.md` explicitly defers cutter hire to the flower enterprise, which has not implemented it.
-- **Why:** the headline "net margin" excludes seed/plug, fertility and Machine-hire costs that the prompt requires and that exist as real ledger paths elsewhere; margin overstates profitability.
-- **Exact fix:** extend `FlowerCostProvenance.line` with `'seedPlug' | 'fertility' | 'hire'`; in `flowerEnterpriseBudget`, sum seed/plug and fertilizer postings scoped to `cropId`/`yearIndex` (e.g. memos stamped `Planting seed: <cropId>` / `Nutrient application: <cropId>`), and add a hire line reading `lease_machine`/contractor postings whose work order carries `effectData.cropId === cropId`. Preserve per-line `ledgerPostingIds`. If any input is genuinely absent, publish it as an explicit zero-cost line with a provenance flag rather than silently omitting it.
-- **Positive regression:** a planted flower acre with catalog seed/fertility costs and a leased `flower_cutter` shows three additional cost rows and a strictly lower `marginCents` than the same run without them.
-- **Negative regression:** a caller-supplied `seedCostCents: 0`/`fertILITY: 0`/`priceCents` argument on any tool is ignored and does not reduce the cost stack (economics stay state/ledger-derived).
-- **Evidence class:** source-verified (literal `costStack`, call-site greps).
-
-## FBE-05 — High — `settle_florist_demand` published schema omits the arguments its handler reads
-
-- **Where:** `tools/registry/diversification.ts#settle_florist_demand` has no hand-written `inputSchema`; its public schema is generated by `tools/registry.ts#fallbackInputSchema` → `#mutationToolArgKeys`, which keeps only keys whose words appear in the tool description. The handler reads `cropId`/`crop`/`crop_id` and `quantity`/`qty` (`diversification.ts:608-618`), but the generated schema (committed artifact `docs/reference/tools/markets-18.json`, modified in working tree) lists only `action`, `verb`, `allowCapacityRegression`, `animal_unit_capacity`, `capacityBuPerHour`, `incorporated_within_24h_same_date`, `priceCentsPerBu`, `price_basis`, `seed_lot_id`, `unsoldLb`, `dry_run` — none of the real arguments.
-- **Why:** an agent following the published tool surface cannot supply a crop or a bunch quantity; invoking the tool with schema-valid args yields `cropId === ''`, `requestedBunches === 0`, and `settleFloristDemand` returns `UNKNOWN_ID`. The only demand-cap caller is therefore unusable through the advertised schema (the permissive `validationInputSchema` would accept guessed args, but the agent cannot see them).
-- **Exact fix:** add an explicit closed `inputSchema` on the tool with `properties: { action, cropId, crop_id, crop, quantity, qty }` (all optional; `additionalProperties: false`), mirroring `get_flower_enterprise_budget`'s explicit fallback row in `tools/input-schema-fallbacks.json`. Alternatively, rewrite the description to contain the words `crop`, `quantity` and `qty` so the generator keeps them, and add the missing keys to the fallback bank. Regenerate `docs/reference/tools/markets-18.json` via the sanctioned script.
-- **Positive regression:** `exportToolSchemas()` for `settle_florist_demand` lists `cropId`/`crop` and `quantity`/`qty`, and an agent call `{crop_id: 'cut_flowers', quantity: 100}` settles within headroom.
-- **Negative regression:** a caller `priceCents`/`capacityBunches` is still reported under `ignoredArgs` and never changes settlement.
-- **Evidence class:** source-verified derivation + committed-artifact confirmation (`markets-18.json`). Runtime not re-probed.
-
-## FBE-06 — High — the florist settlement outlet does not honour liens
-
-- **Where:** `flower-enterprise.ts#settleFloristDemand` filters held lots only by product/unit/`isFlowerLot`/quantity and posts a sale; it never calls `lender.ts#lienSaleGuard` or `#lienSaleStatusForLot`. Every other consumed-lot sale outlet does (`market-channels.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `markets-specialty.ts`, `logistics.ts`, `perennial-blocks.ts`), returning `SALE_REQUIRES_LIEN_RELEASE` (`core/errors.ts`).
-- **Why:** a pledged flower lot can be sold through `settle_florist_demand` without payoff or release — a compliance gap and an exploitable path that mints cash from encumbered collateral.
-- **Exact fix:** in `settleFloristDemand`, before taking any bunch, filter candidate lots through `lienSaleStatusForLot(state, lot.id)`; if any candidate is `saleBlocked`, return a `fail('SALE_REQUIRES_LIEN_RELEASE', { enablingTool })` result with no state mutation and no settlement key written. Mirror the badge in `buildObservation`/lot views so the agent sees the same code.
-- **Positive regression:** a pledged `cut_flowers` lot with no release is refused by `settle_florist_demand` with `SALE_REQUIRES_LIEN_RELEASE` and `enablingTool: 'pay_off_lien'|'release_lien'`; after release the same call settles.
-- **Negative regression:** an unpledged flower lot settles unchanged, and a refused call leaves `flowerDemand.settlements`, inventory and ledger byte-identical.
-- **Evidence class:** source-verified.
-
-## FBE-07 — High — leftover bunches are regraded to cull but keep their original `valueCents`
-
-- **Where:** `flower-enterprise.ts#settleFloristDemand` inventory `flatMap` (`flower-enterprise.ts:583-613`) returns `{...lot, quantity: leftover, grade: 'cull', storageQuality.…grade: 'cull'}` without scaling `valueCents`. The canonical `storage-logistics.ts#consumeInventoryQuantity` does scale it (`valueCents - round(valueCents * take / quantity)`), and `scoring.ts#collectRawSums` sums `lot.valueCents` into NAV `inventory`. No disposal cost is posted for these auto-culled leftovers (only `disposeFlowerLot` posts `losses`).
-- **Why:** after a partial sale the remaining cull lot carries the pre-sale total book value at a reduced quantity, inflating NAV and the lot's cost basis; the "cull loss" line in the budget stays zero unless the agent separately pays disposal. This is stale-asset state corruption that survives the tick and year boundary.
-- **Exact fix:** in the leftover branch compute `valueCents: Math.max(0, Math.round(lot.valueCents * leftover / lot.quantity))` (and scale any `weanedPremiumCents` similarly), then reprice the remainder to the cull-grade basis (e.g. `Math.round(leftover * unitPriceCents * (1 - GRADE_DISCOUNTS.cull))`). Optionally post the unsold-cull disposal cost through the shared `disposeFlowerLot` authority so `cullLossCents` reflects the real loss.
-- **Positive regression:** selling 100 of a 400-bunch lot leaves a 300-bunch cull lot with exactly 3/4 of the original `valueCents`, and `computeNav` inventory falls by the sold+downgrade amount.
-- **Negative regression:** a full-quantity sale removes the lot entirely (no stale zero-quantity row), and a replayed settlement key does not change `valueCents` again.
-- **Evidence class:** source-verified.
-
-## FBE-08 — Medium — demand cap is annual, far below cut yield, and documented as daily
-
-- **Where:** `floristDemandCapBunches(state, cropId, yearIndex)` draws `uniform(seed, 'marketing', yearIndex, 'florist-demand:${cropId}', 0)` — keyed by year, not day — and `flowerDemandHeadroom` sums settlements for the whole year; `settleFloristDemand` keys once per `${yearIndex}:${cropId}:${day}`. `lat.md/flowers.md:51,61` call it "daily florist demand"/"daily florist cap". Catalog yields are 12,000 bunch/ac × 4 cuts (`cut_flowers`) and 5,400 bunch/ac × 3 cuts (`sunflower_flowers`); the cap is 120–480 bunches/crop/year.
-- **Why:** source-derived arithmetic: even at one acre, one cut of `cut_flowers` yields 12,000 bunches versus a maximum annual cap of 480 — under 4% of a single cut. The capped channel cannot absorb the enterprise's output; with FBE-01 the cap is also bypassable. Published "daily" semantics mislead the agent about how much can be sold before cull.
-- **Exact fix:** either key the draw by day (`florist-demand:${cropId}:${day}`) and reset headroom per day (matching the docs), or relabel the cap/cap constants as annual in `lat.md/flowers.md`, `diversification.ts#settle_florist_demand` description and `flowerEnterpriseBudget`, and set a cap derived from expected annual bunch yield rather than a fixed 120–480.
-- **Positive regression:** observation `demandCapBunches` matches the number of bunches actually sellable in the period described by its label.
-- **Negative regression:** a year with zero settlements still shows the full published cap and zero `settledBunches`, with no negative headroom.
-- **Evidence class:** source-verified (doc/code mismatch and yield arithmetic).
-
-## FBE-09 — Medium — `provenanceGaps` has no live caller
-
-- **Where:** `src/farmbench/catalog/economics.ts#provenanceGaps` is exported by `public/catalog.ts` and `api-manifest.json` but has no engine/tool caller; `flowerEnterpriseBudget`/`flowerEnterpriseObservation` publish no provenance/confidence field even though both flower crops' entire economics provenance is `estimate`/`low` (`cut_flowers.json`, `sunflower_flowers.json`).
-- **Why:** the agent cannot see from the budget or observation that the bunch prices/yields are provisional, so it may treat the headline margin as calibrated. A helper without a live caller does not implement the declared-provenance leg of stage 1.
-- **Exact fix:** add `provenance: { source, confidence, gaps: CropProvenanceGap[] }` to `FlowerEnterpriseBudget`/`FlowerEnterpriseObservation`, populated via `provenanceGaps(catalogCrop)` for each flower crop, and surface it in `get_flower_enterprise_budget` output.
-- **Positive regression:** the observation for a `cut_flowers` budget lists `estimate`/`low` gaps for yield/economics/nitrogen.
-- **Negative regression:** a crop with fully sourced economics yields an empty `gaps` array and no fabricated confidence.
-- **Evidence class:** source-verified.
-
-## FBE-10 — Medium — cooler resale structure and registered infrastructure basis are both summed into NAV `structures`
-
-- **Where:** `buildFlowerCoolerStructure` appends a structure (`fullResaleValueCents`/`resaleValueCents` = 500,000) and an infrastructure asset (`flower_cooler_asset`, basis `FLOWER_COOLER_CAPITAL_CENTS` = 400,000 via `infrastructure-service.ts#infrastructureRegistrationCostCents`). `scoring.ts#collectRawSums` computes `structures = sum(structureNavBasisCents(structure) for all structures) + infrastructureAssetNavValueCents + …`, so one physical cooler contributes 500,000 + 400,000. The inline comment ("priced here once … excluded from totals") is contradicted by `navAssetTotalCents`, which includes the whole `structures` bucket.
-- **Why:** same asset valued twice; holding NAV overstates the cooler by the registration basis, and the forced-liquidation haircut (0.5) is applied to the inflated sum. The prompt's remediation note records FBE-05 as resolved, so this is a residual concern rather than a re-report of that finding.
-- **Exact fix:** in `collectRawSums`, skip structures whose `infrastructureAssetId` resolves to a registered asset (or zero their `structureNavBasisCents`) so `infrastructureAssetNavValueCents` is the sole NAV mark; keep the resale value only as an advisory field in the structure recoil/observation. Update the comment at `scoring.ts:1004-1007` to match what `navAssetTotalCents` actually sums.
-- **Positive regression:** building one cooler increases `computeNav().structures` by exactly one basis (400,000 at full condition, condition-scaled thereafter), not two.
-- **Negative regression:** a farm with no infrastructure assets but with ordinary structures keeps an unchanged `structures` bucket.
-- **Evidence class:** source-verified; needs runtime confirmation of the exact delta (not re-probed).
-
-## FBE-11 — Low — revenue reader can miss an advised spot sale
-
-- **Where:** `flower-enterprise.ts#salePostings` requires `posting.memo.endsWith(': ${cropId}')`. `markets-tool-sell-spot.ts` builds `saleMemo = 'Spot sale: ${crop}${saleMemoSuffix}'`; when an advice signal adds a suffix, the memo no longer ends with the crop id and the posting is excluded from `cropRevenueCents`.
-- **Why:** a legitimate flower spot sale can be absent from the budget's revenue/margin (and its posting id) depending on an unrelated advice flag.
-- **Exact fix:** stamp every sale posting with a year+crop tag on the posting object (see FBE-02) and filter on that instead of memo text; as an immediate guard, change `salePostings` to match `posting.memo.startsWith('Spot sale: ${cropId}') || …` for all known sale memo prefixes.
-- **Positive regression:** a flower spot sale with an advice suffix appears in `flowerEnterpriseBudget.revenuePostingIds` and `revenueCents`.
-- **Negative regression:** a non-flower crop sale never enters the flower budget.
-- **Evidence class:** source-verified.
+Prior FBE-02/FBE-04 ("helpers exist but have no live caller; cost stack
+incomplete") were re-checked against today's source: the live paths named in
+this report (`postFlowerCutLabour`, `flowerCoolerCapacityGate`,
+`processValueAddedBatch`, `disposeFlowerLot`, `settleFloristDemand`) now have
+callers, and the remaining "cost stack is incomplete" caveat is recorded as
+**FBE-07** (plus FBE-10/FBE-13). No separate FBE-02/FBE-04 defect is asserted
+beyond those rows.
 
 ---
 
-## Resolved since prior audit (not re-reported)
+## FBE-07 (High) — Incomplete flower enterprise cost stack
 
-- Dated "no flower enterprise/no crop" premise: stale — bunch crops, grades and florist channels exist in current `src/`.
-- Prior FBE-03 (margin in observation): live via `flowerEnterpriseObservation` → `observe-views.ts#flowerEnterpriseView` → `buildObservation` (gated on activity, which is reasonable).
-- Prior FBE-05 (cooler in NAV once): `FLOWER_COOLER_CAPITAL_CENTS`, `COLD_STORE_FLOOD_*` and `infrastructureAssetNavValueCents` are present; residual NAV concern is FBE-10.
-- Prior FBE-06 (demand cap live): present; coverage gap is FBE-01.
-- Prior "FBE-02/FBE-04 helpers without live caller": `postFlowerCutLabour`, `flowerCoolerCapacityGate` and the cut-labour posting have live callers; only the incomplete cost stack (FBE-04) remains.
+**Evidence:** `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`
+builds `costStack` from `labour`, `cooler`, `packing`, `cullLoss` only. The live
+ledger has seed (`seed` debit at planting), fertilizer input, machine lease/fuel
+and `flower_grading` post-harvest costs, none of which are attributed to the crop
+margin. `marginCents = revenueCents - costCents` therefore overstates enterprise
+profit.
+
+**Fix (exact):** in `flowerEnterpriseBudget` add lines
+`'seed' | 'fertilizer' | 'machinery' | 'grading'` to `FlowerCostProvenance`
+(`flower-enterprise.ts`), each populated from year-scoped ledger postings
+matched to the crop (structural metadata or memo + year), with the posting ids
+as provenance. Keep the sum invariant `costCents === costStack.reduce(...)`
+and add the new lines to `FlowerCostProvenance['line']`. If a cost cannot be
+attributed per crop, allocate it deterministically (as the cooler pool already
+does) and disclose the allocation.
+
+**Positive regression:** a state with seed, N and a `flower_cutter` lease plus
+one cut/sale reports `marginCents` equal to `revenueCents − (labour + cooler +
+packing + cull + seed + fertilizer + machinery + grading)`, with every line
+naming real ledger posting ids.
+
+**Negative regression:** an enterprise with a paid seed order and fertilization
+but no revenue reports negative `marginCents` (not zero/labour-only); a caller
+cannot zero a cost by omitting an argument.
+
+## FBE-08 (High) — Demand cap bypassed at other flower outlets
+
+**Evidence:** the annual florist cap is seeded at 120–480 bunches per crop/year
+(`FLORIST_DEMAND_MIN_BUNCHES`/`MAX_BUNCHES`) and enforced only in
+`settleFloristDemand` (`CAPACITY_EXCEEDED` + `flowerDemand.settlements`).
+`sell_direct` (`market-channels.ts`) accepts `florist_direct` (18% premium,
+2,400 bunches/day) and `flower_cull` (900/day) without consulting
+`flowerDemandHeadroom`, and finished-good outlets sell `processed_*` without the
+cap. A buyer therefore sells far above the seeded demand.
+
+**Fix (exact):** in `src/farmbench/tools/registry/market-channels.ts` `sell_direct`
+(and the finished-flower outlet if applicable), before any `sellSpotLot` call
+for a flower lot/crop, compute `flowerDemandHeadroom(state, crop, yearIndex)`.
+Refuse with `CAPACITY_EXCEEDED` when `quantity > headroomBunches`; after a
+successful sale append `{ key, cropId, yearIndex, day, soldBunches, culledBunches: 0,
+revenueCents }` to `extendedSystems.flowerDemand.settlements` (or delegate the
+sale to `settleFloristDemand`). Keep daily channel capacity as a second,
+stricter gate. Also expose the cap in the direct-channel's `CAPACITY_EXCEEDED`
+data (`capBunches`, `headroomBunches`, enabling tool).
+
+**Positive regression:** a `sell_direct` sale of `florist_direct` above the
+remaining annual cap returns `CAPACITY_EXCEEDED` and leaves state unchanged;
+a sale within headroom succeeds and lowers `headroomBunches` exactly once.
+
+**Negative regression:** a second same-day sale on `florist_direct` after the
+annual cap is exhausted is refused; total sold bunches across
+`settle_florist_demand` and `sell_direct` never exceed `demandCapBunches`.
+
+## FBE-09 (High) — Lien and settlement guards skipped by `settleFloristDemand`
+
+**Evidence:** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`
+filters lots by product/unit/grade/cooler and then posts cash directly. It never
+calls `lienSaleStatusForLot`/`lienSaleGuard`, `lotSettlementGuard` or
+`gradedLotSettlementBlock`. `sell_direct` does enforce the lien gate and returns
+`SALE_REQUIRES_LIEN_RELEASE`, so a pledged flower lot can be sold to cash only
+through the florist demand path.
+
+**Fix (exact):** in `settleFloristDemand`, before selecting/pricing lots, for
+each candidate sold lot run `lienSaleStatusForLot(state, lot.id)`; if
+`saleBlocked`, return `{ ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE', state,
+data: { …headroom, enablingTool: lien.enablingTool } }` without mutation. Add the
+shared `lotSettlementGuard`/graded-lot/withdrawal checks used by `sell_direct`
+(`market-channels.ts`) and map refusals to specific codes.
+
+**Positive regression:** an unpledged held flower lot settles and posts once; a
+pledged lot with no release returns `SALE_REQUIRES_LIEN_RELEASE`, state identity
+preserved, and `pay_off_lien`/`release_lien` is named.
+
+**Negative regression:** after `pay_off_lien`/`release_lien`, the same lot
+settles once; a pledged lot cannot be sold through `settle_florist_demand` even
+when the cooler/grade gates pass.
+
+## FBE-10 (Medium) — Cull re-grade has no write-down; cull share omits settled culls
+
+**Evidence:** in `settleFloristDemand`, a partially taken lot's leftover is
+rewritten to `grade: 'cull'` with the original `valueCents` unchanged and no
+ledger entry; no disposal cost is charged. `cullSharePct` in
+`flowerEnterpriseBudget` counts only current inventory cull lots, not
+`flowerDemand.settlements[].culledBunches`.
+
+**Fix (exact):** in `settleFloristDemand` after computing `culledBunches`, post
+a cull write-down/loss entry (or call `disposeFlowerLot` for the leftover) and
+reduce `valueCents` to the cull value; add `culledBunches` from all settlements
+for the crop/year into `cullBunches`/`cullSharePct`. Update the budget's
+`cullLossCents` to include the write-down.
+
+**Positive regression:** selling part of a lot logs a cull loss ledger line,
+reduces the lot value, and `cullSharePct` equals (inventory cull + settled cull)
+/ (bunches on hand + cull).
+
+**Negative regression:** a fully sold lot has no cull loss; a cull lot cannot
+book grade-a revenue; partial settlement cannot leave a stale high `valueCents`
+in NAV.
+
+## FBE-11 (Medium) — Enterprise budget is not year-scoped; cooler capex double-signalled
+
+**Evidence:** `flowerEnterpriseBudget` accepts `yearIndex`, but
+`cropRevenueCents`, `coolerPostings`, `cullLossPostings` and
+`flowerCoolerAllocation` have no year filter; revenue is identified only by a
+memo suffix `: <cropId>`. `coolerPostings` also includes `Build flower cooler`
+(400,000c capital), so the enterprise operating cost includes capex while
+`computeNav` also carries the cooler asset.
+
+**Fix (exact):** store structured attribution (cropId/yearIndex) on flower
+ledger postings or match the `Florist sale <year>/<day>: <crop>` and
+`Flower cooler <id> ... <year>/<day>` patterns with explicit year filters; make
+`flowerCoolerAllocation` year-scoped; exclude `Build flower cooler` from the
+operating cost stack (or expose a separate `capitalCents` line with clear
+labelling) so the margin and NAV do not count the same money twice.
+
+**Positive regression:** a year-2 budget counts only year-2 revenue, cooler
+operating cost and cull disposal; the build-year capex appears once (either in
+capital or NAV, not both).
+
+**Negative regression:** a sale memo with a different suffix cannot be counted
+twice; a prior-year disposal does not reduce this year's margin.
+
+## FBE-12 (Medium) — No per-cut revenue/cost rows in observation
+
+**Evidence:** `flowerEnterpriseObservation` publishes only per-crop totals plus
+`cutCount` and `costPerCutCents`; there is no transaction-level per-cut revenue,
+bunch or margin row, so an agent cannot verify which cut earned or lost money.
+
+**Fix (exact):** extend `FlowerEnterpriseBudget` with
+`cuts: readonly { cut: number; bunches: number; revenueCents: number; costCents: number }[]`,
+derived from `flowerCutLabour.postings` (cut number), harvest lots/summaries
+(bunches) and matched sale/cost postings; include it in `flowerEnterpriseObservation`
+and `get_flower_enterprise_budget`. The observation then satisfies the per-cut
+auditability bar in `observe.ts#buildObservation`.
+
+**Positive regression:** four cuts produce four rows whose revenue and cost sums
+equal the crop totals.
+
+**Negative regression:** an unsold cut still shows its labour/cooler cost and
+zero revenue; no row invents a sale price.
+
+## FBE-13 (Medium) — Grading-line costs and value-premium attribution
+
+**Evidence:** `postharvest.ts#POSTHARVEST_LINES.flower_grading` posts labour and
+energy to `labor`/`utilities`, but `flowerEnterpriseBudget` never reads
+`Post-harvest ...` postings. The 15% grading value premium is posted to
+`other_income` (inventory debit / other_income credit), while flower revenue is
+read only from `crop_sales`. The grading asset itself is counted in NAV through
+`structures`.
+
+**Fix (exact):** attribute `Post-harvest <label>: <lotId>` ledger lines to the
+flower crop/year in `flowerEnterpriseBudget` as the `grading` cost line, and
+recognise the realised grading premium through `crop_sales` (or include a
+clearly labelled `gradingValueCents` revenue line when the premium is realised on
+sale). Keep the asset in NAV once.
+
+**Positive regression:** a graded-then-sold lot shows grading cost and the
+premium in the flower margin; the sum reconciles to the ledger.
+
+**Negative regression:** a lot that is graded but not sold shows grading cost
+and no revenue; the premium is never counted twice (not both in `other_income`
+and flower revenue).
+
+## FBE-14 (Low) — Raw flower redirect points at a rejecting outlet
+
+**Evidence:** `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`
+returns `['sell_spot', 'sell_direct']` for a non-bushel flower lot, but
+`sell_spot` rejects ornamentals with `NON_BUSHEL_LOT`; it omits
+`settle_florist_demand`.
+
+**Fix:** in `cropSaleRedirectFor`, when `isFlowerCropId(product)` and the lot
+unit is `bunch`, return `['settle_florist_demand', 'sell_direct']` (and, for
+cull grade, `['sell_direct']` with the `flower_cull` channel).
+
+**Positive regression:** calling `sell_product` on a raw flower lot returns a
+redirect the agent can actually follow to a successful sale.
+
+**Negative regression:** the redirect never advertises `sell_spot` or
+`settle_elevator` for a bunch lot.
+
+## FBE-15 (Low) — Zero-price market settles OK and locks the once-key
+
+**Evidence:** `settleFloristDemand` uses `unitPriceCents = state.market ===
+undefined ? 0 : marketPriceForLot(...)`. With a zero quote, every lot's
+`settledLotPriceCents` returns a refusal and is skipped, so `soldBunches` and
+`revenueCents` are 0; the function still appends a settlement record with the
+once-key and returns `OK`, blocking a later same-day retry.
+
+**Fix:** if `takePrices.length === 0`, return a specific refusal (`UNPRICED_CROP`
+or `QUALITY_REFUSED` with the pricing reason) before writing the settlement row;
+only write the once-key when at least one bunch settled.
+
+**Positive regression:** a state without a flower quote returns a refusal and a
+later market repricing can still settle the same day.
+
+**Negative regression:** a genuine sale still writes the once-key and a repeat
+returns `ALREADY_SETTLED`.
+
+## FBE-16 (Low) — Anchor/export drift on `SALE_REQUIRES_LIEN_RELEASE`
+
+**Evidence:** `src/farmbench/core/errors.ts` defines
+`SALE_REQUIRES_LIEN_RELEASE` as an element of `ERROR_CODES` and a key of
+`ERROR_MESSAGES`; it is not a separately named export. The audit prompt cites it
+as `#SALE_REQUIRES_LIEN_RELEASE`.
+
+**Fix:** export a named constant (e.g. `export const SALE_REQUIRES_LIEN_RELEASE
+= 'SALE_REQUIRES_LIEN_RELEASE' as const;`) or correct the documentation anchor;
+no behavioural change.
+
+**Positive regression:** the named constant equals the string in `ERROR_CODES`.
+
+**Negative regression:** the error code union still accepts the literal and no
+second code is introduced.

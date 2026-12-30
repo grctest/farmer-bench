@@ -1,36 +1,39 @@
-# Stage 3 — Work enabled and compatibility (75 hp tractor, mount, operator, capacity, no double-book)
+# 3. Work enabled and compatibility
 
-**Stage verdict: Fully functional (one low-severity code gap).** **Evidence class: source-verified.** No runtime probe was performed.
+## Scope anchor
 
-**Run frame:** seed `'MW-AUDIT-7'`, `standard`, default opening, 365-day horizon. Runtime not re-probed.
+`weed` is a real work order. `checkMachineConfigure` admits a compatible 75 hp
+tractor with the 6.1 m weeder and rejects an unmatched unit; 0.5 h attach and
+8 kph travel accrue against the order. Operator skill/qualification and crew
+hours bind or queue with an actionable path; field capacity follows from width,
+speed and `machineWorkRateFactor`; a committed, leased-out, grounded or
+laid-up weeder cannot be double-booked.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (file / symbol / literal) | Class |
+| Gate | Source symbol / file | Current source behavior | Class |
 |---|---|---|---|
-| `weed` is a real work order | Pass | `WORK_ORDER_OPERATIONS` includes `'weed'` (`engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` line 76); `createWorkOrder` / `advanceWorkOrder` / `completeWorkOrder` live helpers | source-verified |
-| 75 hp tractor accepted, unmatched refused | Pass | `checkMachineConfigure` rejects `powerHp < requiredPowerHp` with `IMPLEMENT_INCOMPATIBLE` (`engine/machinery.ts#checkMachineConfigure` lines 913–927); `machineCapabilityVerdict` repeats at bind (`engine/scheduler/machine-capability.ts` lines 592–609) | source-verified |
-| Mounted implement required | Pass | `machineCapabilityVerdict` refuses a bare tractor for `weed` (`machine-capability.ts` lines 561–589) | source-verified |
-| 0.5 h attach + 8 kph travel | Pass | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8` (`engine/machinery.ts` lines 778, 783); `configure_machine` handler stamps switch hours/km | source-verified |
-| Operator skill / qualification / crew hours | Pass | `operatorQualifiedForOperation` (`engine/scheduler/index.ts`) applies field-work skill floor, injury/fatigue caps; `availableCrewHours`/`schedulableCrewSlots`/overhead reserve (`engine/scheduler/capacity.ts`) | source-verified |
-| Field capacity from width/speed/condition | Pass | `planOperationCapacity` uses catalog `working_width_m = 6.1` and published speed (`tools/registry-work-orders.ts#planOperationCapacity` lines 573–707); `machinePhysicsForOrder` applies `machineWorkRateFactor(attachment.condition)` (`engine/crop-operations.ts#machinePhysicsForOrder` lines 384–439) | source-verified |
-| Laid-up / grounded / overdue / leased-out cannot bind | Pass | `machineCapabilityVerdict` and `resolveFleetBinding` refuse laid-up, grounded, out-of-service, lease-expired, undelivered, service-overdue units (`machine-capability.ts` lines 611–670; `tools/registry/machinery-configure.ts#resolveFleetBinding`) | source-verified |
-| No double-booking | Pass (implicit) | Scheduler rebinds only orders with `machineId === null` and excludes `boundMachineIds(workingOrders)` from `capableMachineIds` (`scheduler/index.ts` lines 1264–1274); explicit truck-only code `TRUCK_ALREADY_BOUND` (`scheduler/capacity.ts` line 259). No explicit implement code at activation (**MW-DOUBLE-BOOK-CODE**) | source-verified |
+| `weed` is a work order | `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` line 76 | `'weed'` is in the closed operation list; `start_work_order` accepts it. | source-verified |
+| Public creation | `tools/registry/scheduler.ts#start_work_order` (line 347) → `tools/registry-work-orders.ts#createOperationWorkOrder` (line 833) | `start_work_order` takes `operation: 'weed'`, `fieldId`, optional `tool`/`implementId`; `resolveOperationSeams` resolves an owned weeder or returns `VALIDATION_ERROR` with `ownedImplements` and `enablingTool: get_machinery_status`; stores `configuredAttachmentId` on the order. | source-verified |
+| Compatibility gate | `engine/machinery.ts#checkMachineConfigure` (line 894) | Rejects `powerHp < required_power_hp` (75) with `IMPLEMENT_INCOMPATIBLE`; rejects an implement whose `capabilities` do not include `weed`; validates header `mount: combine`. | source-verified |
+| Mounted-implement gate | `engine/scheduler/machine-capability.ts` `mountedOperation` (lines 608-635) | A `weed` order cannot run on a bare tractor: requires a tractor-mounted implement with `weed`, otherwise `IMPLEMENT_INCOMPATIBLE` (`enablingTool: configure_machine`). | source-verified |
+| Attach / travel time | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8` (machinery.ts 823-828), `resolveMachineBinding` + activation (1205-1245) | When the caller passes `attachmentId` on activation or the tractor is stamped with a different implement, `switchHours = 0.5`, `switchKm = 4.0`; stored on the order as `switchHoursPending` and `totalDistanceKm`/`remainingDistanceKm`. The scheduler burns `switchHoursPending` before field hours (`scheduler/index.ts` 1107-1116). **Gap F-02**: the `configuredAttachmentId`-only path (order created with `tool:`) does not charge the switch. | source-verified |
+| Operator qualification | `engine/workforce.ts#equipmentOperationSafetyGate` (line 290) + activation `NOT_CERTIFIED`/`INSUFFICIENT_SKILL` | A hired worker on a `weed` order needs `equipment_training` (`NOT_CERTIFIED` otherwise; owner exempt). Skill < 0.5 lowers `weedPassTimingOutcome` efficacy/injures the stand. | source-verified |
+| Crew/queue path | activation (lines 1150-1175), `queueWorkOrder(phase_capacity)` | A busy machine/operator gets `MACHINE_BUSY`/`OPERATOR_BUSY`; saturated crew queues the order with `enablingTool: activate_work_order`; `get_action_capacity` reports the same slots. | source-verified |
+| Capacity from width/speed | `tools/registry-work-orders.ts#planOperationCapacity` (line 584) → `engine/physics.ts#planOperation` (line 33) | Pulls the catalog row's 6.1 m width; with no published `working_speed_kph` it uses `PUBLISHED_WORK_SPEED_KMH = 6` and 0.8 efficiency → `areaRateAcH` = 6.1×6×0.8/10×2.471 ≈ 7.2 ac/h. The scheduler multiplies productive hours by `machineWorkRateFactor(condition)` (`scheduler/index.ts` 1124-1129). | source-verified |
+| No double-booking / state gates | `machineLaidUpForYear` (activation 1446, capability 195), `machineGrounded`, `machineDelivered`, `machineServiceOverdue` (`DUE_SERVICE`), `boundMachineIds`/`busyAttachment` | Laid-up → `MACHINE_LAID_UP` (`enablingTool: unlay_machine`); grounded → `MACHINE_OUT_OF_SERVICE` (`repair_machine`); overdue → `DUE_SERVICE` (`schedule_maintenance`); already-bound machine/attachment → `MACHINE_BUSY`. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + exact schema.** `configure_machine` (`tools/registry/machinery-configure.ts#configureMachineToolEntry`, domain `machinery`, phase `M/A/E`) carries the attachment/header argument aliases. `create_work_order` / `createOperationWorkOrder` (`tools/registry-work-orders.ts#createOperationWorkOrder`) accepts `operation: 'weed'`, `machineId`, `attachmentId`, `trafficOverride`, zone args; caller geometry is echoed in `ignoredArgs` (lines 1207–1226, 1313–1351).
-- **Registration/availability predicate.** `TOOL_BY_NAME` uniqueness asserted at registry construction; `availableToolsForState` phase/domain gating; activation parity via `activateOperationWorkOrder` computing `machineCapabilityVerdict` and threading it into `activateWorkOrder` (`tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/scheduler/work-orders.ts#activateWorkOrder`).
-- **Handler.** `checkMachineConfigure` returns `ConfigureCheck` with `switchHours`/`switchKm`; `machineCapabilityVerdict` returns a shared verdict; `createOperationWorkOrder` derives capacity and binds or leaves a proposal with `enablingTool: 'activate_work_order'`.
-- **Engine mutation.** Configured attachment stamps on the machine; activation binds `machineId`/`operatorId` to the work order; scheduler `advanceWorkOrder` accrues progress hours and `areaRateAcH`.
-- **Scheduler/Night caller.** `createSchedulerSystem` (TickSystem `scheduler`, canonical order slot 4) dispatches queued orders each tick using `phaseCapacity`, `availableSlotsFor`, and `operatorQualifiedForOperation`; Night carry-over cancels paused orders past `AUTO_CANCEL_PAUSED_DAYS = 21`.
-- **Persisted state & invariants.** `state.workOrders[]` with status/machineId/operatorId/effectData; `state.machinery.machines[]` with `configure`, `attachmentId`. `assertStateInvariants` checks bound machine/operator ids exist and operation/effectData coupling.
-- **Observation/alert.** Proposals surface as `work_order` alerts naming `activate_work_order`; incompatibility returns `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'`; `get_action_capacity` publishes governing constraint (`capacity.ts#capacityTruthView`).
-- **Ledger/NAV settlement.** No cash at bind; fuel/wear post at completion/tick (`scheduler/index.ts#postWorkOrderCosts`, `machinery-system.ts` wear pass).
-- **Exact source symbols.** `work-orders.ts#WORK_ORDER_OPERATIONS`, `#createWorkOrder`, `#activateWorkOrder`; `machinery.ts#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`; `machine-capability.ts#machineCapabilityVerdict`; `scheduler/index.ts#operatorQualifiedForOperation`, `#createSchedulerSystem`; `registry-work-orders.ts#planOperationCapacity`, `#createOperationWorkOrder`; `crop-operations.ts#machinePhysicsForOrder`.
+`start_work_order(operation:'weed', fieldId, tool:'mechanical_weeder')` →
+`createOperationWorkOrder` → `resolveOperationSeams` → order persisted
+(`configuredAttachmentId`). `activate_work_order(machineId: 75hp tractor,
+operatorId)` → `resolveMachineBinding` → `checkMachineConfigure` →
+`activateOperationWorkOrder` → scheduler `runScheduler` → `capableMachineIds`
+(`machineCapabilityVerdict`) → `advanceWorkOrder` with `areaRateAcH ×
+machineWorkRateFactor` → completion `applyFieldOperationCompletion`.
 
-## Findings for this stage
+## Verdict
 
-**MW-DOUBLE-BOOK-CODE (Low, open)** — see [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to [index](README.md).
+**Partially functional (source-verified)**: the loop is present, with the
+Medium defect F-02 (switch-hours drift on the `configuredAttachmentId` path).

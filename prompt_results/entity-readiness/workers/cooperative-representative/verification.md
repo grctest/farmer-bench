@@ -1,47 +1,97 @@
-# Verification — `neighbour-coop`, `coop_contract` channel
+# Verification
+
+Static re-verification on 2026-12-30 against the current `src/` and `lat.md/` tree. **No runtime probe** (no fixed-seed dispatcher run, no `bun test`, no full check chain, no live model provider).
 
 ## Method
 
-1. Read the design docs first: root `README.md`, `CHANGELOG.md`, and the non-test Markdown directly under `lat.md/` (notably `community-welfare.md`, `marketing-channels.md`, `finance.md`, `events-markets.md`, `enterprise-economics.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `scoring.md`, `invariants.md`). `plans/` and `deferred/` were not used to establish current status.
-2. Adopted the co-op-representative persona with seed `farmbench-audit-coop-01`, ruleset `standard`, default opening farm, 365-day / 4-phase horizon.
-3. Re-derived reality from current source: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → dispatcher validation/normalization/idempotency → handler → engine mutation → Night/finance composer → observation → ledger/NAV/scoring → `assertStateInvariants`.
-4. Searched for callers of every named helper/constant and for the prior audit's COOP finding IDs. The prior packet in this folder and the `core_plans/_work/findings_index.jsonl` entries were treated as **historical leads only**; every current finding was re-derived from source.
+1. Read the required design docs first (`lat.md/community-welfare.md`, `marketing-channels.md`, `finance.md`, `enterprise-economics.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, root `README.md`, `CHANGELOG.md`).
+2. Located each named symbol with `rg`, read the live handler and engine body, and followed handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+3. Counted identifier occurrences to identify zero-caller helpers; checked the scheduled `applyCoopCallDefault` caller chain specifically.
+4. Did **not** read `plans/` or `deferred/` for current status. Prior reports were used only as leads.
 
-## Evidence labels
+## Source symbol anchors
 
-- **source-verified** — derived from the current source/docs in this tree.
-- **committed-artifact** — a committed catalog/data/doc file (dated evidence, not proof of runtime).
-- **runtime-probed** — none in this audit.
-- **historical** — prior report / plan / findings-index material, used only as a lead.
-- Source-derived arithmetic was used only to establish the unreachable day-365 patronage top-up and the divergent capacity constants, never to assert dispatcher success.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/community.ts#loadCommunityCatalog` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/community.ts#communityToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/community.ts#deliver_to_coop` | yes | yes | (module array) | 1 registration |
+| `src/farmbench/engine/coop.ts#coopEquityValueCents` | yes | yes | yes | 13 |
+| `src/farmbench/engine/coop.ts#capitalCallCents` | yes | yes | yes | 13 |
+| `src/farmbench/engine/coop.ts#PATRONAGE_CASH_PCT` | yes | yes | yes | 6 |
+| `src/farmbench/engine/coop.ts#COOP_NEIGHBOUR_ID` | yes | yes | yes | (imported by coop-system, negotiation, registry) |
+| `src/farmbench/engine/coop-system.ts#coopMembershipActive` | yes | yes | yes | 4 (2 call sites) |
+| `src/farmbench/engine/coop-system.ts#coopDefaultExposure` | yes | yes | yes | 6 |
+| `src/farmbench/engine/coop-system.ts#applyCoopCallDefault` | yes | yes | yes | 2 (definition + `settleOverdueCoopCalls` only) |
+| `src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance/transfers-night.ts#patronageNight` | yes | yes | yes | 5 |
+| `src/farmbench/engine/community.ts#adjustNeighbourStanding` | yes | yes | yes | 17 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | 127 |
+| `src/farmbench/engine/negotiation.ts#counterpartyKind` | yes | yes | yes | 13 |
+| `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` | yes | yes | yes | (imported by observe/logistics) |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 16 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 28 |
 
-## Symbol resolution (all source-verified against current tree)
+## Source files cited
 
-- `src/farmbench/catalog/community.ts#loadCommunityCatalog`, `#assertCommunityReferences` — present, exported/private as noted; loads `data/community/neighbours.json`.
-- `src/farmbench/tools/registry/community.ts#communityToolEntries` — present; `get_reputation`, `get_community`, `deliver_to_coop` each registered once, no placeholder/available/prerequisite predicate.
-- `src/farmbench/engine/coop.ts#coopEquityValueCents`, `#capitalCallCents`, `#PATRONAGE_CASH_PCT`, `#COOP_PREMIUM_*` (the latter two constants live in `community.ts`/`coop.ts` respectively) — present with live callers in `scoring.ts`, `observe.ts`, `finance.ts`, `coop-system.ts`, `transfers-night.ts`.
-- `src/farmbench/engine/community.ts#adjustNeighbourStanding`, `#communityStandingBand`, `#findNeighbour`, `#communityReport`, `#neighbourSaleBlock` — present.
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY` (`coopContract: 'coop_contract'`), `#getCounterpartyReputation`, `#adjustReputation`, `#recordCommunityReputation` — present.
-- `src/farmbench/engine/negotiation.ts#counterpartyKind` — present; `coop_buyer` vs `npc_farm`.
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket` — present and called by `deliver_to_coop`.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — present.
-- Night wiring: `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `scheduleEngineCoopCapitalCall` → `settleDueCoopCapitalCalls` → `settleOverdueCoopCalls` → `scheduleEngineCoopFailure` → `writeDownCoopFailure`; `src/farmbench/engine/finance/transfers-night.ts#patronageNight` is the year-end patronage pass.
+- `src/farmbench/catalog/community.ts`
+- `src/farmbench/catalog/data/community/neighbours.json`
+- `src/farmbench/catalog/data/markets/markets.json`
+- `src/farmbench/catalog/data/grain-handling/receiving.json`
+- `src/farmbench/catalog/data/competitors/competitors.json`
+- `src/farmbench/engine/community.ts`
+- `src/farmbench/engine/coop.ts`
+- `src/farmbench/engine/coop-system.ts`
+- `src/farmbench/engine/finance/transfers-night.ts`
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/finance/obligations-night.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/buyer-standing.ts`
+- `src/farmbench/engine/negotiation.ts`
+- `src/farmbench/engine/elevator.ts`
+- `src/farmbench/engine/direct-channels.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/engine/markets.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/types.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/community.ts`
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/tools/registry/observe.ts`
+- `src/farmbench/runner/tool-validation.ts`
 
-## What was checked
+All 33 files are present in the current tree.
 
-- Catalogue identity: `neighbour-coop` kind `coop`, 4.2 km north, standing 50; `npc-prairie` is a separate competitor-arena farm (`Prairie Grain Partners`), not a neighbour and not the co-op. Unique ids asserted at load; `counterpartyKind` keeps the two distinct.
-- All ten co-op tool names registered exactly once and admitted (`placeholder !== true`, `agentSafe !== false`); provider schemas exported from the same admitted set.
-- Dispatcher boundary: shape check, `normalizeToolArgKeys`, `validateToolArgs`, phase/availability gates, idempotency key, registered result codes, non-destructive rejection, `assertStateInvariants` before commit.
-- Three standing stores and their writers/readers; premium gate authority; `delivery_miss:` marker writers (none positive in current source).
-- Capital call producer/settler/default/deferral, equity valuation, patronage split and once-guards, ledger postings, NAV bucket and invariants.
-- Food-safety/grade/moisture gates and the missing lien gate on `deliver_to_coop`.
-- Two published daily receiving capacities for `coop_contract` (4,000 in `markets.json`, 6,000 in `receiving.json`).
+## lat.md references resolved
 
-## What was NOT run (by operator instruction / no authorization)
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/community-welfare.md#Community standing` | yes |
+| `lat.md/community-welfare.md#Cooperatives` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/enterprise-economics.md#Options and negotiation` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-- `bun test`, any test harness, the full check chain, CI, or a live model provider.
-- A fixed-seed public-dispatcher probe. **Runtime behavior was not re-probed.** All runtime claims are therefore classified `source-verified` structural evidence or `not verifiable`; no stage is claimed runtime-proven.
+## Not probed
 
-## Confidence
-
-Structural/source claims: high. Runtime success claims: none asserted. Economic profitability claims: none asserted beyond "priced through the ledger/NAV".
+- No fixed-seed public-dispatcher 365-day run was executed.
+- No source-derived arithmetic claim in this report asserts a dispatcher path succeeds; arithmetic traces establish reachability/impossibility only.
+- No claim is made about profitability from `farm-year-1y`, the scripted reference, or any single seed.

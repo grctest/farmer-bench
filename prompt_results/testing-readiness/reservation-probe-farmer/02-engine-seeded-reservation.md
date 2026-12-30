@@ -1,34 +1,55 @@
 # Engine-seeded reservation
 
-Design: `lat.md/enterprise-economics.md#Options and negotiation` - the hidden walk-away
-and opening quote are seeded from seed/session/day so an agent cannot discover them by
-probing.
+## Scope
 
-## Source evidence
+`seededReservationPriceCents` must derive the hidden walk-away price from state, never from a
+caller-supplied price or relationship score.
 
-- `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`
-  (`negotiation.ts:205-242`) derives the reservation from: run seed, session id,
-  profile `reservation_spread_pct`, relationship factor from the profile weight and
-  clamped score, a seeded noise draw keyed `${sessionId}:reservation`, subject kind
-  direction and the engine fair price. It throws on a non-positive fair price.
-- `createNegotiationSession` (`negotiation.ts:372-432`) persists the reservation at
-  line 424 together with `fairPriceCents` and `runSeed` (lines 416-417) so later rounds
-  cannot be re-anchored by a caller.
-- `open_negotiation` (`src/farmbench/tools/registry/advanced-systems.ts:390-515`)
-  derives the fair price from the market mark, the inventory lot's product or the
-  catalog subject mark (lines 410-437). Caller `fairPriceCents`, `relationshipScore`,
-  `bidSpreadFraction` and `reserve` are listed in `ignoredArgs` (lines 464-478).
-- `make_negotiation_offer` (`advanced-systems.ts:529-601`) reads the fair price from
-  the persisted session (`negotiation.ts:489-507`); a caller `fairPriceCents` is echoed
-  as ignored.
+## What the docs require
 
-## Runtime probe (seed 1)
+`lat.md/enterprise-economics.md#Options and negotiation` (line 45) says the hidden walk-away and
+opening quote are seeded from seed/session/day so an agent cannot discover them by probing, and
+that `negotiatedSalePriceWithinBand` accepts only 0.5×–2× the engine mark.
 
-`open_negotiation` was called with `fairPriceCents: 1`, `reserve: 0`,
-`relationshipScore: 100`, `counterpartyId: elevator`. It returned `fairPriceCents: 460`
-(the corn market mark), `relationshipScore: 50` and
-`ignoredArgs: ["counterpartyId","fairPriceCents","relationshipScore","reserve"]`.
+## Source anchors
 
-## Result
+- `src/farmbench/engine/negotiation.ts#seededReservationPriceCents` (line 207) — computes the
+  reservation from seed, session id, opened day, profile spread, subject direction, fair price and
+  relationship factor; throws on a non-positive fair price.
+- `src/farmbench/engine/negotiation.ts#createNegotiationSession` (line 373) — persists
+  `fairPriceCents`, `runSeed` and the seeded `reservationPriceCents`.
+- `src/farmbench/engine/negotiation.ts#submitNegotiationOffer` (line 463) — ignores the
+  `fairPriceCents` field on its input and uses the session's persisted value.
+- `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool` (line 391) — resolves the
+  mark from market/catalog only and records caller overrides in `ignoredArgs`.
 
-PASS. No caller value reaches the reservation or the opening quote.
+## Runtime observations (`seed: '1'`)
+
+- Caller tamper at open: `fairPriceCents: 999999`, `relationshipScore: 100`,
+  `bidSpreadFraction: 0.9`, `reserve: 999999` →
+  `ignoredArgs: ['fairPriceCents', 'relationshipScore', 'bidSpreadFraction', 'reserve']`.
+- Persisted session: `fairPriceCents: 460` (the corn market mark), `relationshipScore: 50`,
+  `relationshipFactor: 1`, `reservationPriceCents: 515`.
+- Independent engine recomputation for the same seed/session/day/mark returned `515` — exact match
+  (`matchesEngineFormula: true`).
+- Two fresh `seed: '1'` runs with the same open produced the same reservation (`515`).
+- Seeded function changed with `seed: '2'`, with `openedDay: 2`, and with the supplier profile —
+  deterministic on fixed state, sensitive to seed/day/profile.
+- Caller tamper on `make_negotiation_offer` (`fairPriceCents: 123456`) was reported in
+  `ignoredArgs: ['fairPriceCents']`; the returned counterquote matched the untampered control run.
+- The `open_negotiation` reply publishes the same engine mark (`460`) and band, not the hidden
+  reservation.
+
+## State changes, codes, score effects
+
+- Successful open returns `OK` and appends one session; no cash, ledger or NAV movement.
+- `make_negotiation_offer` on a fresh `seed: '1'` session returns `COUNTERED` and mutates only the
+  session's offers/relationship score.
+- No rejection code was triggered for the tampered inputs because they are ignored, not rejected
+  (the documented behaviour).
+
+## Status
+
+- Evidence class: `source-verified`, `runtime-probed`
+- Outcome: **Pass** — the reservation is engine-state-derived and reproducible from seed/session/day,
+  not from caller arguments.

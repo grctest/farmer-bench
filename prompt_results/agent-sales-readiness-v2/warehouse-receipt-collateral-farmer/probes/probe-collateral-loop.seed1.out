@@ -1,0 +1,276 @@
+{
+  "seed": "1",
+  "beforeReceipt": {
+    "grainWithReceiptsCents": 0,
+    "borrowingBaseCents": 0
+  },
+  "afterReceipt": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-CORN-WR",
+      "receiptKey": "warehouse_receipt:L-CORN-WR",
+      "valueCents": 460000,
+      "alreadyFiled": false,
+      "enablingTool": "pledge_collateral",
+      "ignoredArgs": [
+        "valueCents"
+      ]
+    },
+    "snapshot": {
+      "phase": "evening",
+      "cashCents": 10000000,
+      "lotQuantity": 1000,
+      "lotValueCents": 460000,
+      "debtCents": 0,
+      "navCents": 22597700,
+      "grainWithReceiptsCents": 460000,
+      "borrowingBaseCents": 276000,
+      "applications": [
+        "warehouse_receipt:L-CORN-WR"
+      ]
+    }
+  },
+  "pledge": {
+    "first": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-WR",
+        "alreadyPledged": false,
+        "advancePct": 60,
+        "collateralValueCents": 460000,
+        "collateralValueSource": "asset",
+        "borrowingHeadroomCents": 276000,
+        "ignoredArgs": [
+          "collateralValueCents"
+        ]
+      }
+    },
+    "afterFirstPledge": {
+      "phase": "evening",
+      "cashCents": 10000000,
+      "lotQuantity": 1000,
+      "lotValueCents": 460000,
+      "debtCents": 0,
+      "navCents": 22597700,
+      "grainWithReceiptsCents": 0,
+      "borrowingBaseCents": 0,
+      "applications": [
+        "warehouse_receipt:L-CORN-WR",
+        "collateral_pledge:L-CORN-WR"
+      ]
+    },
+    "second": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-WR",
+        "alreadyPledged": true,
+        "advancePct": 60,
+        "collateralValueCents": 460000,
+        "collateralValueSource": "asset",
+        "borrowingHeadroomCents": 276000,
+        "ignoredArgs": []
+      }
+    },
+    "afterSecondPledge": {
+      "phase": "evening",
+      "cashCents": 10000000,
+      "lotQuantity": 1000,
+      "lotValueCents": 460000,
+      "debtCents": 0,
+      "navCents": 22597700,
+      "grainWithReceiptsCents": 0,
+      "borrowingBaseCents": 0,
+      "applications": [
+        "warehouse_receipt:L-CORN-WR",
+        "collateral_pledge:L-CORN-WR"
+      ]
+    },
+    "advanceReportedStable": true,
+    "lenderStatusReportedBase": 0,
+    "lenderStatusLineLimit": {
+      "limitCents": 4000000,
+      "spreadPts": 1,
+      "packageComplete": false
+    }
+  },
+  "pledgedSaleBlocked": {
+    "code": "SALE_REQUIRES_LIEN_RELEASE",
+    "data": {
+      "crop": "corn",
+      "lotId": "L-CORN-WR",
+      "reason": "lender is co-payee on pledged proceeds",
+      "enablingTool": "pay_off_lien"
+    },
+    "cashMoved": false,
+    "lotQuantityMoved": false
+  },
+  "earlyRelease": {
+    "code": "PAYOFF_REQUIRED",
+    "data": {
+      "collateralId": "L-CORN-WR",
+      "reason": "the secured debt must be paid off before lien release",
+      "enablingTool": "pay_off_lien"
+    }
+  },
+  "payoffReleaseSettle": {
+    "payoff": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-WR",
+        "payoffCents": 0,
+        "alreadyPaid": true,
+        "enablingTool": "release_lien",
+        "remainingDebtCents": 0
+      }
+    },
+    "release": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-WR",
+        "released": true
+      }
+    },
+    "sale": {
+      "code": "OK",
+      "data": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 460,
+        "marketQuoteUnit": "bu",
+        "effectivePriceCentsPerUnit": 460,
+        "grade": "US No. 1",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 100,
+        "paidQuantity": 100,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 46000,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "not_required",
+        "revenueCents": 46000,
+        "frictionCents": 115,
+        "netRevenueCents": 45885,
+        "deliveryEnforcementEnabled": false
+      }
+    },
+    "beforeReleaseSale": {
+      "phase": "evening",
+      "cashCents": 10000000,
+      "lotQuantity": 1000,
+      "lotValueCents": 460000,
+      "debtCents": 0,
+      "navCents": 22597700,
+      "grainWithReceiptsCents": 460000,
+      "borrowingBaseCents": 276000,
+      "applications": [
+        "warehouse_receipt:L-CORN-WR",
+        "collateral_pledge:L-CORN-WR",
+        "lender_payoff:L-CORN-WR",
+        "lien_release:L-CORN-WR"
+      ]
+    },
+    "afterReleaseSale": {
+      "phase": "evening",
+      "cashCents": 10045885,
+      "lotQuantity": 900,
+      "lotValueCents": 414000,
+      "debtCents": 0,
+      "navCents": 22597585,
+      "grainWithReceiptsCents": 414000,
+      "borrowingBaseCents": 248400,
+      "applications": [
+        "warehouse_receipt:L-CORN-WR",
+        "collateral_pledge:L-CORN-WR",
+        "lender_payoff:L-CORN-WR",
+        "lien_release:L-CORN-WR"
+      ]
+    },
+    "cashDeltaCents": 45885,
+    "navDeltaCents": -115
+  }
+}

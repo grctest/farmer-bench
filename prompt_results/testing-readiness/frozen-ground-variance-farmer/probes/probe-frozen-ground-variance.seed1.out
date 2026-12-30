@@ -1,0 +1,577 @@
+{
+  "seed": "1",
+  "header": {
+    "day": 350,
+    "liquidProfile": "dairy_liquid_slurry",
+    "cfoAnimalUnits": 1800,
+    "note": "caller-supplied snow/ground/variance values are echoed as ignoredArgs and never choose the branch"
+  },
+  "scenarios": [
+    {
+      "label": "A_caller_attestation_only",
+      "issueVariance": {
+        "variancesBefore": [],
+        "variancesAfter": []
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 0.5,
+        "warnings": [
+          "winter_rule:frozen_ground"
+        ],
+        "ignoredArgs": [
+          "snowCoverCm",
+          "groundFrozen",
+          "emergencyDnrVariance"
+        ],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": true,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": false,
+          "basis": "frozen_ground"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 1,
+        "violations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_window",
+            "inspected": false
+          }
+        ],
+        "newViolations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_window",
+            "fieldId": "F-001",
+            "day": 350
+          }
+        ],
+        "record": {
+          "efficacyFactor": 0.5,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 0.5,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 6.468000000000001,
+        "soilNitrogenDeltaKgHa": 0.18124163195663812,
+        "creditedSoilN": 0.18124163195664356,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "B_state_issued_variance_clean_soil",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": []
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 1,
+        "warnings": [],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 0,
+        "violations": [],
+        "newViolations": [],
+        "record": {
+          "efficacyFactor": 1,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 1,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 12.936000000000002,
+        "soilNitrogenDeltaKgHa": 0.36248326391329044,
+        "creditedSoilN": 0.3624832639132871,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "C_state_issued_variance_frozen_soil",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": []
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 0.5,
+        "warnings": [
+          "frozen_ground:-1C"
+        ],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 1,
+        "violations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_frozen",
+            "inspected": false
+          }
+        ],
+        "newViolations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_frozen",
+            "fieldId": "F-001",
+            "day": 350
+          }
+        ],
+        "record": {
+          "efficacyFactor": 0.5,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 0.5,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 6.468000000000001,
+        "soilNitrogenDeltaKgHa": 0.18124163195663812,
+        "creditedSoilN": 0.18124163195664356,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "D_setback_breach_only",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": []
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 0.5,
+        "warnings": [
+          "setback_breach:stream_waterbody"
+        ],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": false,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": true,
+          "efficacyFactor": 0.5,
+          "warnings": [
+            "setback_breach:stream_waterbody"
+          ]
+        },
+        "violationCount": 1,
+        "violations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "inspected": false
+          }
+        ],
+        "newViolations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "fieldId": "F-001",
+            "day": 350
+          }
+        ],
+        "record": {
+          "efficacyFactor": 0.5,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": true,
+          "setbackWarnings": [
+            "setback_breach:stream_waterbody"
+          ]
+        },
+        "nutrientRatio": 0.5,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 6.468000000000001,
+        "soilNitrogenDeltaKgHa": 0.18124163195663812,
+        "creditedSoilN": 0.18124163195664356,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "E_late_incorporation_only",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": []
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 0.7,
+        "warnings": [
+          "incorporation_late:surface_manure_past_4_days"
+        ],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 1,
+        "violations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "inspected": false
+          }
+        ],
+        "newViolations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "fieldId": "F-001",
+            "day": 350
+          }
+        ],
+        "record": {
+          "efficacyFactor": 0.7,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 7.92,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 0.7,
+        "grossAppliedN": 7.92,
+        "creditedAppliedN": 5.544,
+        "soilNitrogenDeltaKgHa": 0.15534997024855102,
+        "creditedSoilN": 0.1553499702485516,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "F_combined_breach_claim_full_credit",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": []
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 0.35,
+        "warnings": [
+          "setback_breach:stream_waterbody",
+          "incorporation_late:surface_manure_past_4_days"
+        ],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": false,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": true,
+          "efficacyFactor": 0.5,
+          "warnings": [
+            "setback_breach:stream_waterbody"
+          ]
+        },
+        "violationCount": 2,
+        "violations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "inspected": false
+          },
+          {
+            "id": "VIOL-0-350-2",
+            "kind": "manure_runoff",
+            "inspected": false
+          }
+        ],
+        "newViolations": [
+          {
+            "id": "VIOL-0-350-1",
+            "kind": "manure_runoff",
+            "fieldId": "F-001",
+            "day": 350
+          },
+          {
+            "id": "VIOL-0-350-2",
+            "kind": "manure_runoff",
+            "fieldId": "F-001",
+            "day": 350
+          }
+        ],
+        "record": {
+          "efficacyFactor": 0.35,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 7.92,
+          "setbackBreach": true,
+          "setbackWarnings": [
+            "setback_breach:stream_waterbody"
+          ]
+        },
+        "nutrientRatio": 0.35,
+        "grossAppliedN": 7.92,
+        "creditedAppliedN": 2.772,
+        "soilNitrogenDeltaKgHa": 0.07767498512427551,
+        "creditedSoilN": 0.0776749851242758,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "G_clean_summer_baseline",
+      "issueVariance": {
+        "variancesBefore": [],
+        "variancesAfter": []
+      },
+      "issueVarianceAgain": null,
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 1,
+        "warnings": [],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [],
+          "emergencyVariance": false,
+          "basis": "outside snow-covered and frozen-ground windows"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 0,
+        "violations": [],
+        "newViolations": [],
+        "record": {
+          "efficacyFactor": 1,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 1,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 12.936000000000002,
+        "soilNitrogenDeltaKgHa": 0.36248326391329044,
+        "creditedSoilN": 0.3624832639132871,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    },
+    {
+      "label": "H_issue_variance_idempotent_and_caller_args_ignored",
+      "issueVariance": {
+        "code": "OK",
+        "data": {
+          "varianceId": "DNRV-0-0",
+          "ignoredArgs": [
+            "yearIndex",
+            "year",
+            "day",
+            "kind",
+            "emergency_dnr_variance"
+          ]
+        },
+        "variancesAfter": [
+          {
+            "id": "DNRV-0-0",
+            "issuedYearIndex": 0,
+            "issuedDay": 350,
+            "kind": "emergency_dnr_variance"
+          }
+        ]
+      },
+      "issueVarianceAgain": {
+        "code": "ALREADY_CONTAINED",
+        "data": {
+          "ignoredArgs": []
+        }
+      },
+      "result": {
+        "code": "OK",
+        "efficacyFactor": 1,
+        "warnings": [],
+        "ignoredArgs": [],
+        "winterRuleAssessment": {
+          "applicable": true,
+          "prohibited": false,
+          "reasons": [
+            "frozen_ground"
+          ],
+          "emergencyVariance": true,
+          "basis": "emergency DNR variance recorded"
+        },
+        "setback": {
+          "waterOk": true,
+          "wellOk": true,
+          "houseOk": true,
+          "breach": false,
+          "efficacyFactor": 1,
+          "warnings": []
+        },
+        "violationCount": 0,
+        "violations": [],
+        "newViolations": [],
+        "record": {
+          "efficacyFactor": 1,
+          "totalNitrogenLb": 24,
+          "appliedNitrogenLb": 12.936000000000002,
+          "setbackBreach": false,
+          "setbackWarnings": []
+        },
+        "nutrientRatio": 1,
+        "grossAppliedN": 12.936000000000002,
+        "creditedAppliedN": 12.936000000000002,
+        "soilNitrogenDeltaKgHa": 0.36248326391329044,
+        "creditedSoilN": 0.3624832639132871,
+        "remainingManureKg": 16214.588216
+      },
+      "invariantValid": true,
+      "invariantError": null
+    }
+  ]
+}

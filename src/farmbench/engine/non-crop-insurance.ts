@@ -751,7 +751,9 @@ export function deriveNonCropLossCents(
         eventLossCents({
           eventId: event.eventId,
           severity: event.severity,
+          rawSeverity: event.rawSeverity,
           exposureCents: asset.valueCents,
+          compoundFactor: event.compoundFactor,
         }),
         asset.valueCents,
         policy.sumInsuredCents,

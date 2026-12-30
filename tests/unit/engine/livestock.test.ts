@@ -69,6 +69,27 @@ describe('livestock', () => {
     expect(next.head).toBeLessThan(group.head);
   });
 
+  test('fractional winter ration matched by whole-kilogram draw is not starved', () => {
+    // F-01: cold uplift gives 5.6000000000000005 kg/head/tick, so 10 head need
+    // 56.00000000000001 kg while the top-up draws exactly 56 kg. The herd fed
+    // to that whole-kilogram reserve must stay healthy, not starve.
+    const group = {
+      id: 'H-WINTER',
+      speciesId: 'beef_cow_calf',
+      head: 10,
+      feedReserveKg: 56,
+      waterReserveL: 500,
+      healthPct: 100,
+    };
+    const next = updateLivestock(group, {
+      feedKgPerHead: 5.6000000000000005,
+      waterLPerHead: 0.3,
+      mortalityRate: 0.001,
+    });
+    expect(next.healthPct).toBe(100);
+    expect(next.head).toBe(10);
+  });
+
   test('rejects invalid group state and daily update rates', () => {
     const group = {
       id: 'H-3',

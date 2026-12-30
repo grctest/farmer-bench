@@ -1,63 +1,43 @@
-# Sunlight day-length farmer - environmental readiness audit (re-audit)
+# Prompt: The sunlight-day-length farmer
 
-Lens: solar radiation and day length as pacemakers of the season - GDD,
-photoperiod and vernalization deciding whether light and thermal time actually
-pace crop development. Fixed seed, 365 days, public tools.
+Audit of FarmBench through one narrow lens: **solar radiation and day length as the pacemakers of the season** — day length, GDD, photoperiod and vernalization deciding whether light and thermal time actually pace crop development, end to end over a full 365-day season, through the public tool surface.
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. No runtime probe, test run or full-season
-simulation was executed for this re-audit; every claim below comes from reading
-`lat.md`, `README.md`, catalog data and `src/` (static audit).
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-planting-thermal-time.md](02-planting-thermal-time.md) |
-| 3 | [03-gdd-accumulation.md](03-gdd-accumulation.md) |
-| 4 | [04-vernalization.md](04-vernalization.md) |
-| 5 | [05-photoperiod.md](05-photoperiod.md) |
-| 6 | [06-development-pacing.md](06-development-pacing.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Re-derived from the current tree on 2026-12-28 against `prompts/environmental-prompts/10-sunlight-day-length-farmer.md`.
 
 ## Verdict
 
-GDD is real thermal time (Tmin/Tmax with base and upper cutoff), vernalization
-and photoperiod gate the long-day crop in the live tick, and stage transitions
-drive quality, pest and harvest timing. Remediation genuinely fixed the
-duplicate chilling constant and the latitude basis, and now discloses winter
-wheat's harvest horizon at planting, in field status and in the crop guide.
+**Blocked for a light-paced profitable year.** The thermal-time, vernalization and photoperiod *mechanics* exist, are wired into the live tick, and are visible through the observation surface. But the loop cannot be completed: the only light-sensitive crop (winter wheat) cannot mature or be harvested inside the 365-day scored horizon, the day-length and solar-radiation seasonal envelopes consumed by phenology are roughly two months out of phase with the crop-year calendar, and solar GDD scaling never reaches zoned or day-neutral stands. Day length is therefore effectively cosmetic for profit.
 
-The core caveat is unchanged: the only light-sensitive crop cannot mature
-in-year on seed 1, and no light-driven counterfactual lens exists, so the light
-edge has no priced payoff in the 365-day horizon (Critical). A new High finding
-is that the day-length formula is Jan-based but is fed crop-year run days at
-every production call site, putting the photoperiod gate ~two months out of
-phase and making two published day-length values disagree. Solar still paces
-only the long-day class on the live path, the zoned-stand light path diverges
-from the whole-field one, the light readouts are crop-agnostic, projections are
-still flat-rate, and the solar envelope is seasonally phase-shifted.
+- Evidence classes: `runtime-probed` (fixed-seed dispatcher session, seed `1`) and `source-verified` (code, catalog, docs).
+- Runtime probe: seed `1`, winter wheat planted into zone `Z-01` of `F-001` on day 188 (Sep 4), traced daily until the farm went bankrupt on day 223 (Oct 9).
 
-Totals: 1 Critical, 1 High, 5 Medium, 7 Low open. Against the previous audit:
-2 findings resolved, 1 partially resolved, 2 still present, 11 new.
+## Headline numbers
 
-## Key sources
+| Check | Result | Class |
+|---|---|---|
+| Day-1 field status exposes day length / latitude / solar | only `get_observation` does; `get_field_status` and `get_climate` do not | runtime-probed |
+| Day length on run day 1 (Mar 1) | `dayLengthHours = 8.996` h (phenology) vs `capacity.daylightHours = 10.995` h (calendar) | runtime-probed |
+| Solar peak | day 185 (Sep 1) = 20.9 MJ/m²/day; Dec 21 = 15.8 MJ/m²/day | source-verified |
+| Winter wheat GDD available, day 185→365 | ≈ 1,404 at most (full vernalization) — below the 1,568 mature threshold | source-verified |
+| Winter wheat planted day 188 (Sep 4) in `Z-01` | `emergence` 58.42 GDD / 126 chill hours at day 223, then farm bankrupt (insolvent); never `mature` | runtime-probed |
+| Harvest attempt | `harvest_field` → `BANKRUPT` at day 223; a mature zoned stand is refused `OUTSIDE_HARVEST_WINDOW` (`year_offset: 1`, "unreachable in a 365-day run") | runtime-probed |
+| Solar GDD modifier applied to day-neutral / zoned stands | no (long-day whole-field only) | source-verified |
+| Photoperiod can accelerate a zoned stand | no (`allowCeiling` omitted → clamped to 1.0) | source-verified |
 
-`src/farmbench/engine/phenology.ts#gddForDay`, `#stageForGdd`,
-`#stageForStandGdd`, `#photoperiodFactor`, `#vernalizationProgress`,
-`#effectiveGddForDay`, `#solarGddModifier`,
-`#VERNALIZATION_REQUIRED_CHILLING_HOURS`;
-`src/farmbench/engine/chill-photoperiod.ts#dayLengthHours`;
-`src/farmbench/engine/agronomy.ts#dayLengthHours`, `#quarterlyCropGdd`,
-`#photoperiodResponseClassForStand`,
-`#SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS`, `#createAgronomySystem`;
-`src/farmbench/engine/crop-zones.ts#advanceZoneTick`;
-`src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`;
-`src/farmbench/engine/weather.ts#DailyWeather`, `#clearSkySolarMj`;
-`src/farmbench/core/calendar.ts#daylightHoursForRunDay`,
-`#janDayOfYearFromRunDay`;
-`src/farmbench/engine/observe-views.ts#projectFieldBlocks`;
-`src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`;
-`lat.md/crops.md#Crop development`.
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — `get_field_status`, `get_climate`, observation light/GDD readouts
+- [02-planting-thermal-time.md](02-planting-thermal-time.md) — planting work order → stand → sowing-date GDD
+- [03-gdd-accumulation.md](03-gdd-accumulation.md) — daily heat units, base/upper cutoff, solar modifier
+- [04-vernalization.md](04-vernalization.md) — chilling accrual and the flowering/stem-extension gate
+- [05-photoperiod.md](05-photoperiod.md) — day length and stage pacing for sensitive crops
+- [06-development-pacing.md](06-development-pacing.md) — stage transitions and their yield / harvest consequences
+- [07-profit.md](07-profit.md) — does light synchronisation pay in a fixed-seed 365-day year?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol-level fixes
+- [verification.md](verification.md) — anchors, evidence classes and probe log
+
+## Method
+
+- Docs read: the non-test `lat.md` documents relevant to the lens (`crops.md`, `weather.md`, `season-workflows.md`, `tool-domains.md`, `tool-catalog.md`) plus root `README.md`.
+- Runtime: `createRun({ seed: '1' })` + `createSession`; all reads and mutations through `invokeTool` (`get_field_status`, `get_observation`, `get_climate`, `get_crop_guide`, `borrow_operating_line`, `order_input`, `configure_machine`, `unlay_machine`, `plant_field`, `harvest_field`). Day advancement used the engine's own `endPhase` with the session's system set for wall-clock speed; every state read/write in the loop is the dispatcher path.
+- No live model provider was called. No file outside `prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer/` was modified.

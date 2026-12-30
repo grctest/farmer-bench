@@ -1,35 +1,90 @@
-# Stage 6 — Inspection: waste-duty sampling, two Night authorities and the missing preview
+# 06 — Inspection
 
-**Stage verdict: Partial / not fully verifiable at runtime.** There is no read-only inspection preview on the public tool surface: `wasteInspectionOutcome` and `sampleWasteDutiesForInspection` are pure helpers called only from Night passes. Two live Night authorities disagree on dead stock and can post a second `WASTE_INSPECTION` notice/liability. This is DS-04, still open.
+Trace waste-duty sampling, inspection outcomes, notices/fines, and live
+callers; do not assume a published inspection helper runs.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime not re-probed.
 
-| Claim | Label | Source |
+## Lawful authority (published helpers)
+
+| Symbol | Location | Behaviour |
 |---|---|---|
-| `WASTE_DUTY_KINDS` includes `dead_stock` priced at 22,000c; `WASTE_INSPECTION_SAMPLE_SIZE=3` | source-verified | `src/farmbench/engine/waste-system.ts:89-101,104,107-119` |
-| `sampleWasteDutiesForInspection` seeds duty sampling on the `events` stream; `wasteInspectionOutcome` is pure and returns sampled/missed/liability/regulations | source-verified | `waste-system.ts#sampleWasteDutiesForInspection:884-907`, `#wasteInspectionOutcome:1079-1117` |
-| Callers of those helpers: only `advanceWasteNightTick` and `advanceWasteInspectionNight` — no public tool previews inspection | source-verified | grep over `src/farmbench`: `waste-system.ts:710`, `automation.ts:495`; `operations.ts#get_waste_status:74-194` has no inspection preview |
-| `advanceWasteNightTick` counts `_dispose` tasks (`disposes >= deaths.length`) with fixed midpoint severity and **includes `dead_stock`** in missed duties | source-verified | `waste-system.ts:679-755` (`:689-707`) |
-| `advanceWasteInspectionNight` builds `missed` from `container_return`/`spill_cleanup` only and **never includes `dead_stock`** | source-verified | `src/farmbench/engine/automation.ts:452-542` (`:487-494`) |
-| Both authorities post a `WASTE_INSPECTION` notice with the same base id; automation uses `uniqueNoticeId` and `payOrAccrue` with **no once-key** and no rider, so a second notice and full liability can post | source-verified | `automation.ts:503-521,525-540`; `ledger.ts#payOrAccrue:373-414`; `waste-system.ts:736-753` |
-| Both Night callers are live: scheduler → `runNightAutomations` → automation pass; finance → `covenantsNight` → `advanceWasteNightTick` | source-verified | `scheduler/index.ts:2309`; `finance/lending-night.ts:168`; `automation.ts:558` |
-| Both passes early-return when `extendedSystems.waste` is absent, and the canonical opening does not seed it | source-verified | `waste-system.ts:491-492`; `automation.ts:458-459`; `scenario.ts#buildStartingState` (no `waste` field) |
+| `WASTE_DUTY_KINDS` | `src/farmbench/engine/waste-system.ts` | 11 duties incl. `dead_stock` |
+| `WASTE_DUTY_REGULATIONS` | `waste-system.ts` | per-duty regulation/requirement strings |
+| `wasteDutyCostCents` / `chargeWasteDuty` | `waste-system.ts` | published duty cost; balanced `utilities`/`cash` posting with optional once-key |
+| `sampleWasteDutiesForInspection` | `waste-system.ts` | deterministic `events`-stream draw ordering, first `sampleSize` (3) |
+| `wasteInspectionOutcome` | `waste-system.ts` | returns `sampled`, `missed`, `missedInSample`, `standingHit`, `liabilityCents` (via `pollutionLiabilityCents`), `regulations` |
+| `pollutionLiabilityCents` | `waste-system.ts` | `spillPenaltyCents(spillSize, 500)` less rider cap |
+| `pollutionRiderPremiumCents` | `waste-system.ts` | 10% of rider cap |
+| `noticeFineCents` | `waste-system.ts` | `daysLate * dailyFine` after `NOTICE_TO_COMPLY_DAYS` |
+| `SPILL_RESPONSE_HOURS` | `waste-system.ts` | 24 h |
+| `advanceWasteNightTick` | `waste-system.ts` | missed collection notice, spill liability accrual (capped 50 000/tick), notice-to-comply fine, waste inspection, unsafe forage |
+| `advanceWasteInspectionNight` (private) | `src/farmbench/engine/automation.ts` | a second Night inspection over duties/spills |
 
-## Complete trace
+## Live callers — there are two, and they disagree (DS-04 confirmed open)
 
-- **Public tools/exact schemas.** `get_waste_status` (order 40, phase `*`) returns `due`, `collectionDay`, `collectionDaySource`, `nightSweep`, `lastCollectionDay/YearIndex` only. `collect_waste`, `record_spill`, `contain_spill` (orders 57+, phase `M/A/E`) create the waste seam. No `preview_waste_inspection` or equivalent exists.
-- **Registration/availability.** `operationsToolEntries` (`operations.ts:70-`); all four are `TOOL_REGISTRY` entries.
-- **Handler/engine mutation.** Tool-time: `collect_waste` posts `container_return` duty via `chargeWasteDuty` (`operations.ts:258`); `record_spill` appends a spill (`operations.ts:328-344`); `contain_spill` posts `spill_cleanup` duty (`operations.ts:390-402`). Night-time: the two authorities above post duties/notices/liabilities.
-- **Scheduler/Night caller.** `runNightAutomations` → `advanceWasteInspectionNight` (automation slot 4); `createFinanceSystem` → `covenantsNight` → `advanceWasteNightTick` (finance slot 14). Canonical order puts scheduler first (`tick.ts:26-43`).
-- **Persisted state/invariants.** `extendedSystems.waste.{lastCollectionDay,lastCollectionYearIndex,spills}`, `programsState.applications` stamps (`waste_inspection_duty:*`, `waste_liability_posted:*`, `waste_notice_fine:*`), `notices`; `assertWasteState` (`invariants-waste.ts:8-51`).
-- **Observation/alert.** Two `WASTE_INSPECTION` notices can be emitted for one night (`uniqueNoticeId` suffixes the duplicate); the automation notice carries no `enablingTool`, the finance one names `get_waste_status`.
-- **Ledger/NAV.** Automation: `payOrAccrue(...,'fines', outcome.liabilityCents)` with no once-key and no rider → full penalty repeats nightly while a spill is uncontained. Finance: capped accrual net of `pollutionRiderFor` and once-keyed per tick (`waste-system.ts:555-580`). Both debit `fines`, credit `cash`, re-derive `finance.cashCents` from ledger.
-- **Exact symbols.** `waste-system.ts:487-798,884-907,1079-1117`; `automation.ts:452-542,558`; `lending-night.ts:168`; `scheduler/index.ts:2309`; `operations.ts:74-194,226-421`; `invariants-waste.ts:1-51`.
+| Caller | Chain | What it inspects | What it charges | Notice id |
+|---|---|---|---|---|
+| `advanceWasteNightTick` | `finance/lending-night.ts` (`settlementSweepsNight`) ← `createFinanceSystem` | `spill_cleanup` if any uncontained spill; `dead_stock` if any herd looks overdue (count-based: `disposes < deaths.length`, fixed `deadStockDeadlineHours(0.5)`) | `chargeWasteDuty` for the **sampled subset** of missed duties (e.g. 22 000 for `dead_stock`, 45 000 for `spill_cleanup`), one per night, once-keyed | `NOTICE-WASTE-INSPECTION-<year>-<day>` (`enablingTool: get_waste_status`) |
+| `advanceWasteInspectionNight` | `scheduler/index.ts` → `runNightAutomations` (unconditional on night, no automation rules needed) | only `container_return` (collection overdue) and `spill_cleanup`; **never `dead_stock`** | `payOrAccrue(liabilityCents = pollutionLiabilityCents(spillSize))` — the full spill penalty, uncapped and not offset by the accrual already posted by the other path | `NOTICE-WASTE-INSPECTION-<year>-<day>` (duplicate gets `-2` via `uniqueNoticeId`); no `enablingTool` |
 
-## Why this is DS-04 and not the resolved DS-01
+Both run on the **same Night** and both require `state.extendedSystems.waste`
+to exist. Since the Night tick (`advanceWasteNightTick`) does not create the
+seam, it is only created by `collect_waste`, `record_spill`, or an internal
+spill (`water-operations.ts`, `crop-haul.ts`). The opening farm has no `waste`
+seam (`scenario.ts#buildStartingState` sets only `extendedSystems.wellbeing`),
+so on an untouched farm **no waste inspection runs at all** — including the
+dead-stock sample. That is a hidden, opt-in-by-accident compliance loop.
 
-DS-01 concerned both disposal tools writing the shared `dispose` duty — resolved. DS-04 is an inspection-authority split: the finance path treats stale dead stock as a missed `dead_stock` duty (22,000c once per due day) using a count-based disposal test and a fixed 24–72 h midpoint; the scheduler path ignores dead stock entirely and charges a full spill liability with no once-key. An agent can therefore be charged twice for the same spill and can never see a pre-sampled inspection outcome before committing to disposal.
+## Outcomes, notices and fines
 
-## Residual finding
+- `chargeWasteDuty` → `utilities` debit, `cash` credit, once-keyed.
+- `payOrAccrue` → `fines` debit, `cash`/`accounts_payable` credit.
+- `NOTICE-WASTE-INSPECTION` notices are published into `state.notices`; the
+  `standingHit` value is written into the message but is **never applied** to
+  `neighbours[]` by either path.
+- `noticeEnablingTool` maps `WASTE_INSPECTION` → `get_waste_status`,
+  `COLLECTION_MISSED` → `collect_waste`, `SPILL_PENALTY` → `contain_spill`,
+  `NOTICE_FINE` → `get_waste_status`.
 
-DS-04 (Medium) — see `findings-and-fixes.md` for the exact file/symbol fix and regression scenarios. Runtime posting was **not** re-probed; the duplicate-posting conclusion is source-derived from the live caller chain and the absence of an once-key/`pollutionRiderFor` at `automation.ts:506-521`.
+## What the agent can read
+
+- No read-only inspection preview exists: `wasteInspectionOutcome` and
+  `sampleWasteDutiesForInspection` have **no** tool caller
+  (`rg` confirms only the two Night callers). The agent cannot see which duties
+  would be sampled, whether the sample would hit, or what the founded liability
+  would be before the Night closes.
+- `get_waste_status` returns collection due / last pickup / night-sweep due; it
+  does not return the duty catalogue, inspection history, or any dead-stock
+  deadline.
+- `get_spill_status` returns spills with `reportStatus` (reportable/threshold).
+
+## Findings at this stage
+
+- **F3 / DS-04 (High):** two independent Night inspection authorities with
+  different duty sets, different charging models and different notice shapes;
+  dead stock is invisible to the automation authority; spills can be charged
+  twice in one night (capped accrual + full `pollutionLiabilityCents`); two
+  `WASTE_INSPECTION` notices per day. Must be collapsed to one authoritative
+  inspection.
+- **F12 (Medium):** the `waste` seam is never seeded, so the inspection path
+  is silently skipped on an untouched farm; `advanceWasteNightTick` uses a
+  count-only dead-stock test (`disposes >= deaths.length`) rather than the
+  ordinal pairing, so an earlier disposal masks a new death; and the severity
+  used for the deadline is hard-coded to 0.5.
+- **F13 (Low):** `standingHit` is computed but never applied by either
+  authority; the automation notice carries no `enablingTool`; `wasteInspectionOutcome`
+  is dead from the tool surface (no preview).
+- **F14 (Low):** `advanceWasteInspectionNight` is invoked from
+  `runNightAutomations` unconditionally (outside any automation rule), so it is
+  not gated by the automation seam despite living there.
+
+## Gate assessment
+
+- Exposed: **partial** — the outcomes are published helpers but not exposed
+  through any tool.
+- Executed: see F3 — two callers execute, with conflicting effects.
+- Effective: **partial** — charges are real but duplicated and inconsistently
+  triggered.
+- Observable/recoverable: **partial** — the agent only learns of a hit through
+  the notice after the Night; no pre-night expectation is available.

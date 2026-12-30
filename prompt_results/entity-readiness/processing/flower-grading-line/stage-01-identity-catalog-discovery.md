@@ -1,30 +1,40 @@
 # Stage 1 — Identity, catalog and discovery
 
-**Verdict: Failed (Critical FG-01).** Evidence: **source-verified**.
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Exposed | **No `flower_grading_line` entry anywhere.** `PROCESSING_LINES` contains only `cheese, butter, canning, freezing, curing, bouquet, wreath, dried_flowers`; no `stages`, no bunch capacity, no per-batch cost. | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (`:56-196`); `grep flower_grading_line src/` → no matches | source-verified |
-| Exposed (substitute) | A **postharvest** bench exists: `POSTHARVEST_LINES.flower_grading`, id `flower_grading`, label "Florist grading bench", 350,000c capital, **300 kg/day**, 12 min/kg, 2c/kg energy, 15% premium, grade `florist_a`. | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES.flower_grading` (`:91-101`) | source-verified |
-| Reachable | `buildProcessingLine` is the only writer of a value-added line + NAV structure; rejects duplicate kind (`ALREADY_INSTALLED`), cap (`RECORD_CAP_EXCEEDED`), insufficient cash; id `VAL-<kind>-<year>-<day>-<n>`. | `value-added-processing.ts#buildProcessingLine` (`:739-813`), `#MAX_PROCESSING_LINES = 6` (`:288`) | source-verified |
-| Reachable (substitute) | `build_postharvest_line` builds `flower_grading` bench; `isPostharvestLineId` gates the kind. | `postharvest.ts#buildPostharvestLine` (`:367`), `#isPostharvestLineId` (`:343`) | source-verified |
-| Executed | No grade→cool→pack stage machine exists in either register; no stage field on `ProcessingLineState` (`:553-558`) or `PostharvestLineState` (`:129-135`). | `value-added-processing.ts#ProcessingLineState`, `postharvest.ts#PostharvestLineState` | source-verified |
-| Effective | The bunches enter through `lotQuantityKg`/`rawLotQuantityKg` conversions via catalog net weight; capacity is kg/day, **not bunches/day**. | `postharvest.ts#lotQuantityKg` (`:229-262`), `value-added-processing.ts#rawLotQuantityKg` (`:263-285`) | source-verified |
-| Observable | `get_value_added_status` publishes `PROCESSING_LINES` profiles and line capacity; `get_postharvest_status` publishes postharvest profiles. Neither advertises a `flower_grading_line`. | `tools/registry/value-added-processing.ts:210-242`; `tools/registry/crop-animal-expansion.ts:143-165` | source-verified |
-| Settled | Both build paths post capital to `equipment` and append a NAV-bearing structure; counted once by `computeNav`. | `value-added-processing.ts:759-782`; `postharvest.ts#buildPostharvestLine`; `scoring.ts#computeNav` (`:1032`) | source-verified |
+Does `PROCESSING_LINES` publish a bounded, priced, NAV-bearing `flower_grading_line`
+("Flower bunch grading / cooling / packing line") with stages grade → cool → pack
+(and optional bouquet), a bunch capacity and a per-batch cost, exposed exactly once?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| `PROCESSING_LINES.flower_grading_line` | **No** | `value-added-processing.ts:56-196` |
-| `buildProcessingLine` creates one bounded, priced, NAV-bearing line | Yes, generically (not for flowers) | `value-added-processing.ts:739-813` |
-| Stages grade → cool → pack (+ optional bouquet) | **No** (no stage field) | both line-state interfaces |
-| Capacity in bunches | **No** (kg/day via net-weight conversion) | `rawLotQuantityKg`, `lotQuantityKg` |
-| Per-batch cost profile | Partial (labour/energy rates exist; no per-batch cost) | both line profiles |
-| `POSTHARVEST_LINES`/`processHarvestLot` routes a cut-flower lot | Yes (substitute bench) | `postharvest.ts:549-552` |
-| Tool actions exposed exactly once | Yes, for existing lines | `registry.ts:163,196` |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Intended line id | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` | source-verified | **absent** — zero occurrences of `flower_grading_line` in `src/`; kinds are `cheese, butter, canning, freezing, curing, bouquet, wreath, dried_flowers` |
+| Line builder | `#buildProcessingLine` (`:785`) | source-verified | generic; works for any published kind, one line per kind (`ALREADY_INSTALLED`), `MAX_PROCESSING_LINES = 6`, `INSUFFICIENT_FUNDS` before ledger, posts `structures`/`cash` and a `kg/day` structure |
+| Stage model | `PROCESSING_LINES` profile shape | source-verified | no `stages` field / no grade→cool→pack pipeline; only a single `inputProductId` + `yieldRatio` |
+| Capacity unit | `#buildProcessingLine` structure (`capacityUnit: 'kg/day'`) | source-verified | kg/day for every line; no bunch-denominated capacity |
+| Flower bench identity | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES.flower_grading` (`:88`) | source-verified | present: `Florist grading bench`, 350,000¢, 300 kg/day, 12 min/kg, 2¢/kg, +15%, trim 0, `grade: 'florist_a'` |
+| Bench build / route | `#buildPostharvestLine` (`:328`) / `#processHarvestLot` (`:508`) | source-verified | buildable via `build_postharvest_line` (`tools/registry/crop-animal-expansion.ts:79`); routes only if `line.kind === 'flower_grading' && flowerLot` |
+| Tool exposure | `build_processing_line` (`tools/registry/value-added-processing.ts:94`, order 144.2) | source-verified | single registration, `domain: field_work`, `phase: 'M/A/E'`; exposes value-added kinds only |
+| Postharvest tool exposure | `build_postharvest_line` (`tools/registry/crop-animal-expansion.ts:79`) | source-verified | single registration; `isPostharvestLineId` includes `flower_grading` |
+| Availability | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified | no predicate; always offered in M/A/E; an unowned `lineId` returns `UNKNOWN_ID` |
 
-**Fix:** FG-01 — add `flower_grading_line` to `PROCESSING_LINES` with `stages: ['grade','cool','pack', 'bouquet?']`, `capacityBunchesPerDay`, `costCentsPerBatch`, bunch unit, and extend `buildProcessingLine` to persist stages/capacity; see [findings-and-fixes.md](findings-and-fixes.md).
+## Trace
+
+- Enabling tool for building the bench: `build_postharvest_line` (`kind: 'flower_grading'`,
+  accepts `lineKind`/`kind`) → `buildPostharvestLine` posts 350,000¢
+  `equipment` debit / `cash` credit and appends a `POST-<year>-<n>` structure.
+- There is **no** `flower_grading_line` value-added line, so the intended single
+  "grade → cool → pack" line does not exist; the closest reality is three seams:
+  the post-harvest bench, the `flower_cooler` structure (`FLOWER_COOLER_CAPITAL_CENTS = 400,000`
+  in `infrastructure-assets.ts:397`) and the `bouquet` value-added line.
+
+## Status
+
+- **Outcome: not functional** for the intended `flower_grading_line`; the substitute
+  bench is only partially functional.
+- **Critical finding FG-01** — exact fix in
+  `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` and `#buildProcessingLine`.
+- Evidence class: `source-verified` only; runtime unprobed.
+

@@ -1,90 +1,96 @@
-# 59 - The florist-direct-bunch farmer
+# Prompt 59 — The florist-direct-bunch farmer
 
-Audit of one narrow sales lens on FarmBench: a standing-priced florist direct channel
-(`florist_direct`) buys daily bunch capacity only at accepted grades, deducts bunching
-labour, and rejects a caller-supplied price. The question is whether that loop works
-end-to-end through the public tool surface, not whether the whole farming life works.
+Audit of `prompts/sales-prompts/59-florist-direct-bunch-farmer.md` under the narrow
+standing-priced florist direct-channel lens: a season agent cuts flower stems, bunches
+them into dated graded lots, sells only `florist_a/b/c` bunches to `florist_direct`,
+pays bunching labour, watches buyer standing, and is rejected if it supplies a forged
+price or a cull grade.
 
-Evidence labels used in this folder: **source-verified** (file/symbol chain read),
-**runtime-probed** (a fixed-seed `bun` probe against the real engine + dispatcher was
-executed and its output is quoted), **committed-artifact** (a checked-in artifact is
-cited instead of re-running it). No test suite was run (operator constraint for compute
-reasons). No live model provider was called.
+Re-derived against the current tree (2026-12-30) with source tracing, live-caller
+resolution and fixed-seed `--seed 1` / `--seed 2` dispatcher probes.
 
 ## Verdict
 
-**Not ready for an agent florist season.** The direct sale itself is real - it settles
-cash, inventory and buyer standing, enforces daily bunch capacity, and ignores caller
-prices - but the lens fails at three load-bearing points:
+**Partial — the bunch sale itself is real and settles, but the standing feedback loop,
+the post-sale capacity readout, the enterprise budget and the observation surface are
+broken or misleading.**
 
-1. **The agent cannot observe its farm once it owns flower bunches.** `buildObservation`
-   throws `NON_BUSHEL_LOT` from the sales slice, which calls `spotQuoteForLot` without
-   the ornamental allowance. This is a run-ending blocker, not a cosmetic gap.
-2. **The standing-scaled florist premium never reaches cash on harvested bunches.**
-   Settlement takes `min(booked lot value, channel quote)`, and a harvested bunch lot is
-   booked at or below the catalog reference price, so the quote (premium included) is
-   discarded. The same lot prices at 650c/bunch at standing 50 and standing 75; only a
-   zero-book lot shows 709c vs 738c.
-3. **The `flower_cull` outlet is dead for its only accepted grade.** A `cull` lot is
-   refused by the shared food-safety gate as `UNSOUND_LOT`, a code the tool layer does
-   not register, so the dispatcher reports `HARNESS_ERROR` instead of a domain refusal.
+- **Works.**
+  - `sell_direct` → `florist_direct` settles a real cash + inventory movement:
+    100 `florist_a` bunches at 650 c base, standing 50 → `directPremiumPct(18,50)=9%`
+    → **709 c/bunch**, gross `70,900 c`, bunching labour `6,000 c`
+    (2 min × 100 @ 1,800 c/h), net cash `64,900 c`, `remainingCapacity 2300`.
+  - The grade gate is real: a `florist_b` lot settles at 653 c (8% haircut), a `cull`
+    lot to `florist_direct` is refused with `UNACCEPTED_GRADE` (and no mint).
+  - A caller-supplied `priceCentsPerUnit: 99999` is ignored and echoed in
+    `ignoredArgs: ["priceCentsPerUnit","price"]`; the settled price stays 709.
+  - The 2,400-bunch/day channel cap binds: 2,400 sells, the next 1 bunch returns
+    `CAPACITY_EXCEEDED` with `remaining: 0`; next day resets.
+  - `get_market_channels` exposes `effectivePremiumPct`, `headlinePremiumPct`,
+    `buyerStanding`, `capacity`, `remainingCapacity`, `saleUnit = bunch`,
+    `accepted_grades`, `labour_minutes_per_unit` and `gateSatisfied`.
+  - `markets.json` carries `florist_direct` and `flower_cull` for
+    `cut_flowers`/`sunflower_flowers` in bunches, and `marketChannelsToolEntries`
+    routes `sell_direct`; every direct-channel helper has a live caller.
+- **Broken / missing.**
+  1. **HIGH — every florist sale is scored late.** `sell_direct` creates no delivery
+     booking, so `directDeliveryOutcome` returns `deliveredOnTime: false` and
+     `directStandingDelta` always applies `-2`; seed-1 honest sale moves standing
+     50 → 48. The on-time +2 credit is unreachable; only the blended sale score
+     creeps.
+  2. **HIGH — `get_market_channels` reports stale capacity after a sale.** After 100
+     bunches sold it still reports `soldToday: 0`, `remainingCapacity: 2400`
+     (the crop-scoped reader key omits the `:year:day` suffix the writer uses).
+  3. **HIGH — the flower-enterprise budget omits direct-channel bunching labour.**
+     `flowerEnterpriseBudget` labour line reads only `Flower cut labour (` /
+     flower-cut postings, so after selling 174,450 c of bunches with 159,000 c of
+     `Direct-market labour` posted it still reports `labourCents: 0`.
+  4. **MEDIUM — `buildObservation` hides the florist channel.** `catalogues.channels`
+     carries only id/name/type/cropIds; `sales.saleableLots[].enablingTool` is
+     `sell_spot` (not `sell_direct`), and `opportunities` omits `sell_direct_channel`.
+     The agent only discovers the channel through `get_market_channels`.
+  5. **MEDIUM — a second forked flower price path.** `settle_florist_demand` sells
+     held bunches at flat spot 650 c (no 18% premium, no standing, no labour, no
+     2,400/day cap) and keeps its own per-year headroom separate from `sell_direct`.
+  6. **MEDIUM — an off-grade rejection mutates cash.** `UNACCEPTED_GRADE` on a cull
+     lot disposes 25 bunches at 25 c/bunch (−625 c) and removes inventory; the
+     response does not name the `flower_cull` outlet.
+  7. **MEDIUM — `flowerLotMassPathRefusal` has zero live callers.**
+  8. **GAP — no 365-day season probe** (time-capped): the per-day loop is proven
+     by direct dispatcher probes, not an end-to-end season.
 
-Working pieces: capacity is enforced with an explicit `CAPACITY_EXCEEDED`; forged
-price/grade/value/premium arguments are echoed in `ignoredArgs` and change no balance;
-labour posts as a balanced cash debit; and the standing update is persisted where the
-next sale reads it.
+## Evidence summary
 
-## Probe harness
+| Check | Evidence class | Result |
+|---|---|---|
+| Source symbol anchors | source-verified | 14 helpers resolved, 1 dead (`flowerLotMassPathRefusal`) |
+| Catalog wiring | source-verified + runtime | `florist_direct`/`flower_cull` load and route |
+| Fixed-seed dispatcher probe | runtime-probed (seed 1, seed 2) | cash, grade, price, cap, labour settle; standing always −2 |
+| 365-day season | not run | blocked — recorded as gap |
 
-All probes are inline (`bun -e`), fixed-seed, and run against the real catalog, engine and
-dispatcher. Shared preamble (`P0`):
+## Report contents
+
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-accepted-grades.md](stage-2-accepted-grades.md)
+- [stage-3-standing-premium.md](stage-3-standing-premium.md)
+- [stage-4-daily-bunch-capacity.md](stage-4-daily-bunch-capacity.md)
+- [stage-5-bunching-labour.md](stage-5-bunching-labour.md)
+- [stage-6-standing-feedback.md](stage-6-standing-feedback.md)
+- [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md)
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Probe
+
+Run with seed 1 (and seed 2 for direction stability):
 
 ```sh
-bun -e "$(cat <<'EOF'
-import { createRun } from './src/farmbench/engine/facade.ts';
-import { createSession, invokeTool } from './src/farmbench/runner/dispatcher.ts';
-import { computeNav } from './src/farmbench/engine/scoring.ts';
-const run = await createRun({ seed: '1' });            // repeated with seed '2'
-const cooler = { id: 'flower_cooler', name: 'Flower cooler', capacity: 2400,
-  capacityUnit: 'bunch', condition: 100, resaleValueCents: 500000,
-  fullResaleValueCents: 500000, bunchCapacity: 2400, holdingTempC: 3.5,
-  holdingRhPct: 92.5, infrastructureAssetId: 'flower_cooler_asset' };
-const mkLot = (id, valueCents, grade = 'florist_a', quality = undefined) =>
-  ({ id, productId: 'cut_flowers', quantity: 100, unit: 'bunch', valueCents,
-     grade, ...(quality === undefined ? {} : { storageQuality: quality }) });
-EOF
-)"
+bun run prompt_results/agent-sales-readiness-v2/59-florist-direct-bunch-farmer/probes/probe-florist-direct.seed1.ts 1
 ```
 
-Each stage document quotes its stage-specific body (`P1`..`P8`) on top of `P0` and the
-exact observed output. Every probe was run under **seed `1` and seed `2`**; the direction
-of every result is identical across the two seeds (exact quotes differ only where a
-seeded draw is involved, e.g. the florist demand cap 249 vs 211).
-
-## Stage documents
-
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | dead/missing (observation crashes; channel read works) |
-| 2 Accepted grades | [stage-2-accepted-grades.md](stage-2-accepted-grades.md) | works for `florist_direct`; dead/missing for `flower_cull` |
-| 3 Standing premium | [stage-3-standing-premium.md](stage-3-standing-premium.md) | advisory-only in effect (helper is wired, cash is capped) |
-| 4 Daily bunch capacity | [stage-4-daily-bunch-capacity.md](stage-4-daily-bunch-capacity.md) | works |
-| 5 Bunching labour | [stage-5-bunching-labour.md](stage-5-bunching-labour.md) | works (detached wage literal) |
-| 6 Standing feedback | [stage-6-standing-feedback.md](stage-6-standing-feedback.md) | works with a silent default (no delivery obligation) |
-| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | works (cull outlet fails at settlement) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | partial - cash posts, premium net of labour unreachable, full year blocked |
-
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md)
-
-## What was not run, and why
-
-- **No test suite** (`bun test`, golden, property). Operator constraint.
-- **No full 365-day replays.** The lens is blocked before a full year can be meaningful:
-  the first flower bunch lot makes `get_observation` fail (stage 1), so a 365-day flower
-  run cannot produce a single valid post-harvest observation. The committed scripted-year
-  artifact (`docs/reference/scripted-year-baseline.json`) records all three reference seeds
-  as unprofitable (-23,045,970 / -27,508,202 / -16,597,981 cents profit, per
-  `lat.md/validity-evidence.md`), and it is cited as the committed-artifact bound rather
-  than re-run. Each probe instead exercises the exact stage on the live dispatcher for a
-  few rounds, which is the lightweight runtime evidence the compute constraint allows.
-- **No live model provider.** The persona was played as fixed-seed dispatcher calls.
+Outputs: `probes/probe-florist-direct.seed1.output.jsonl`,
+`probes/probe-florist-direct.seed2.output.jsonl`.
+The probe injects flower lots (a valid cooler is built first) and invokes the real
+dispatcher handlers `get_market_channels`, `sell_direct`, `settle_florist_demand`
+and `get_observation`.

@@ -1,32 +1,45 @@
-# Delivery enforcement - agent-readiness audit (v2 re-run)
+# Prompt: The delivery enforcement farmer
 
-**Prompt:** `prompts/sales-prompts/32-delivery-enforcement-farmer.md`
-**Lens:** a run-level seam turns spot sales into delivery-required; default runs may silently settle direct.
-**Persona:** an AI agent playing a full 365-day season through the public tool surface, one default `--seed 1` run and one delivery-enforced run, calling `sell_spot` in each and recording whether cash required a completed booking and haul. No live model provider was invoked.
-**Re-run note:** this folder was produced again from the current checkout and replaces the earlier documents in place.
+Audit for `prompts/sales-prompts/32-delivery-enforcement-farmer.md`. Re-derived from current source on 2026-12-29, with fixed-seed (`seed: '1'`) dispatcher probes.
 
-**Verdict: READY-WITH-GAPS (functional but materially inconsistent).** The delivery-required path is real when it is reached: `schedule_delivery` -> `haul_load` -> `settle_elevator` settled an identical 10 bu corn lot for 4,600 cents after 777 cents of freight, a missed window posted 800 cents of cash penalty and docked buyer standing 70 -> 63, and caller-supplied prices never moved cash. But the run-level authority `deliveryEnforcementEnabled` says delivery is enforced in every production run (`configId === 'standard'`), while `sell_spot` keeps a private `hasDeliveryInfrastructure` copy that says it is not - so the default `--seed 1` sale silently settles direct, echoes `deliveryEnforcementEnabled: false`, and drops `scheduleHaul` without an `ignoredArgs` entry. On the same state `settle_elevator` echoes `true`. The provider-facing `sell_spot` schema also omits `lotId`, `quantity`, `scheduleHaul` and `enforceDelivery`, so a schema-bound model cannot express the delivery controls at all.
+## Verdict
 
-## Stage documents
+**Broken in the default run (high severity).** The delivery-required gate is live and real when the run-level seam is present — a spot sale is refused with `DELIVERY_REQUIRED` (naming `haul_load`), settles only after `schedule_delivery` + `haul_load` + a delivered lot, and posts real ledger cash and standing — but a plain `--seed 1` run **silently settles direct** because `sell_spot`'s local `hasDeliveryInfrastructure` predicate (`markets-tool-sell-spot.ts:81`) omits the `standard` config branch that `deliveryEnforcementEnabled` (`market-system.ts:289`) applies. The agent observation also never exposes the policy.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | No delivery policy anywhere; the sales slice is pruned to nothing. |
-| 2 | Flag source | [02-flag-source.md](02-flag-source.md) | State-derived; `standard` resolves true, but half the branches are phantom seams. |
-| 3 | Sell branches | [03-sell-branches.md](03-sell-branches.md) | `DELIVERY_REQUIRED` exists; there is no separate DEFERRED sale branch; both are gated by a local flag. |
-| 4 | Booking dependency | [04-booking-dependency.md](04-booking-dependency.md) | Book -> haul -> settle works end to end; enabling-tool chain and cost preview do not. |
-| 5 | Settlement path | [05-settlement-path.md](05-settlement-path.md) | Cash posts only at settlement, never at the quote; two settlement paths disagree. |
-| 6 | Default-run probe | [06-default-run-probe.md](06-default-run-probe.md) | Default run settles direct while the authority says enforced. |
-| 7 | Evidence | [07-evidence.md](07-evidence.md) | Freight, miss penalty and standing are real; the miss-funds seam is dead. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Not cosmetic, but the default season never exercises it; no full-year probe was run. |
+- Technical support: 4/4 core anchors resolve; 3 live caller chains verified; `DELIVERY_REQUIRED`, `DELIVERY_DEFERRED`, `DELIVERY_SCHEDULED`, `settle_elevator`, miss-penalty standing all runtime-probed.
+- Economic result: enforcement posts real cash (+22,942c spot / +23,000c ticket), charges freight (−3,330c), and moves standing 70→64 on a miss — **not cosmetic**, but unreachable by default.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and exact fixes.
+## Evidence summary
 
-## Evidence labels
+| Check | Result |
+|---|---|
+| `deliveryEnforcementEnabled(state)` in plain `--seed 1` | **true** (configId `standard`) |
+| `sell_spot` in default run | `OK`, `deliveryEnforcementEnabled:false`, cash +45,885c, lot stays in bin — **bug** |
+| `sell_spot` with `enforceDelivery:true` | `DELIVERY_REQUIRED` → `enablingTool: haul_load`, cash 0 |
+| `schedule_delivery` alone | still `DELIVERY_REQUIRED`; `haul_load` needs booking (`SLOT_REQUIRED`) |
+| `haul_load` → 2 ticks | receipt lot at `elevator`, freight −3,330c |
+| Delivered `sell_spot` / `settle_elevator` | `OK`, cash +22,942c / +23,000c, ticket id |
+| `DELIVERY_DEFERRED` | 6,000 bu ticket → deferred 1,000 bu, cash 0, lot unchanged |
+| Missed window | standing 70→64, 800c penalty, booking removed |
+| `get_observation` enforcement field | absent |
 
-- **source-verified** - read in this checkout (file/symbol cited).
-- **runtime-probed** - observed from a fixed-seed `--seed 1` dispatcher probe executed in this session (`createRun({seed:'1'})` -> `createSession` -> `invokeTool`), not from the test suite.
-- **committed-artifact** - committed documentation/artifact.
-- **historical** - past change described by docs (none used here).
+## Report contents
 
-No test suite, golden test or `bun test` was run; the probes are single dispatcher calls. A full 365-day season was not executed (compute constraint set by the operator) - the season-length paths are traced from live callers and the day-1 fixed-seed probes supply the runtime evidence. Probes did not write any repository file outside this folder.
+- [verification.md](verification.md) — anchor/hash/resolution verification
+- [probe-evidence.md](probe-evidence.md) — probe scripts, outputs and key values
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes
+- [01-orientation.md](01-orientation.md) — does observation expose enforcement?
+- [02-flag-source.md](02-flag-source.md) — `deliveryEnforcementEnabled` source and default
+- [03-sell-branches.md](03-sell-branches.md) — `DELIVERY_REQUIRED` / `DEFERRED` branches
+- [04-booking-dependency.md](04-booking-dependency.md) — booking + haul dependency
+- [05-settlement-path.md](05-settlement-path.md) — cash at the delivered ticket, price authority
+- [06-default-run-probe.md](06-default-run-probe.md) — default run silent direct settlement
+- [07-evidence.md](07-evidence.md) — default vs enforced comparison
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — season-level settlement evidence
+
+## Method
+
+- Evidence classes: `runtime-probed` for every claim tied to `run/probe-*.out.json`; `source-verified` for caller-chain claims.
+- Probes drive the public dispatcher (`createSession` / `invokeTool`) with `seed: '1'`, `spatial: { gridEnabled: false, zonesEnabled: false }`, clock set to day 200 (evening for `sell_spot`, morning for booking/haul), and one injected harvested corn lot to exercise the loop.
+- A full 1,460-tick season was not ticked (~40 min at ~1.6 s/tick); season claims are source-verified, loop claims are runtime-probed.
+

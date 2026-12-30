@@ -1,71 +1,60 @@
-# Findings and fixes - chore-capacity-bypass farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: `source-verified (file:line)`, `runtime-probed`,
-`committed-artifact`, `historical`. No Critical or High findings.
+Re-derived on 2026-12-29 from the current tree for `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md`, with seed-1 runtime probes. Evidence: `source-verified` + `runtime-probed`.
 
-## P31-F1 - Medium - A delegate with no configured spend limit has unlimited authority
+## Summary
 
-- Evidence class: `source-verified (src/farmbench/engine/workforce.ts:977-988)` +
-  `runtime-probed`.
-- Where: `src/farmbench/engine/workforce.ts#withinSpendAuthority`.
-- What: `if (limit === undefined) return true;`. A foreman whose seam carries no
-  `spendLimitCents` can delegate any order; `delegateWorkOrder` checks both manager and
-  worker through this function. The probe delegated a 1,000-acre order successfully with no
-  limit, while a 100,000c limit produced `APPROVAL_REQUIRED`. The test scenario "give a
-  delegate unlimited spend authority" therefore succeeds without ever calling
-  `setSpendLimit` (and a huge limit is separately refused above 10,000,000c with
-  `AUTHORITY_EXCEEDED`).
-- Why it matters: the approval boundary is opt-in, not default. An agent that never sets a
-  limit bypasses it entirely, and the docs frame `setSpendLimit` as a bound on delegated
-  spend rather than an optional extra.
-- Exact fix: for a non-owner manager/worker, treat an absent limit as zero (or as the
-  published base cost) instead of unlimited:
-  ```ts
-  const limit = state.workerSeams?.find(...)?.spendLimitCents ?? 0;
-  ```
-  and keep an explicit unlimited value (for example `MAX_SPEND_AUTHORITY_CENTS`) if the
-  owner wants to grant it. Update the `hire/promote` path to seed a default limit.
-- Regression scenario: positive - a foreman with no limit gets `APPROVAL_REQUIRED` on a
-  1,000-acre order; negative - the owner (`ORG_OWNER_ID`) still delegates without a limit,
-  and a foreman with a 10,000,000c limit delegates the same order.
+No working bypass was found: chore kinds are bounded, duties clamp capacity to zero, over-limit orders return `APPROVAL_REQUIRED` with no state change, delegation completes nothing, and rejections leave no half-applied mutation.
 
-## P31-F2 - Low - Spend authority is priced on a per-acre proxy, not the order's real cost
+| ID | Severity | Finding |
+|---|---|---|
+| F1 | **Medium** | An unset spend limit means unlimited delegate authority |
+| F2 | Low | `APPROVAL_REQUIRED` names the wrong recovery tool (`set_autonomy_policy`) and omits limit/cost/approver |
+| F3 | Low | `schedulableCrewSlots` ignores reserve magnitude and is not the dispatch authority described by the docs |
+| F4 | Low | `setStandingDuty` accepts duplicate assignees; duty reserve is uncapped and reports phantom hours |
+| F5 | Info | `setSpendLimit` accepts unemployed/non-foreman workers despite the "foreman's authority" doc framing |
+| F6 | Info | `planChore` itself does not check injury/illness; only the `assign_task` tool wrapper does |
 
-- Evidence class: `source-verified (src/farmbench/engine/workforce.ts:60-89)` +
-  `source-verified (src/farmbench/engine/delegation.ts:862-868)` +
-  `source-verified (src/farmbench/engine/scheduler/index.ts:362)`.
-- Where: `src/farmbench/engine/workforce.ts#delegatedJobCostCents`.
-- What: authority compares against `max(5_000, acres * 1_800)` unless an explicit estimate
-  is passed; `delegateWorkOrder` passes only `order.acres`. A seed or fuel-heavy order on
-  few acres can cost far more than the proxy while staying under the limit.
-- Why it matters: the limit is a cash boundary but is checked against a rough area
-  estimate, so it can under-block exactly the expensive orders it exists for.
-- Exact fix: thread the order's priced cost estimate (the same figure the work-order
-  posting uses) into `delegatedJobCostCents(acres, estimatedCostCents)` at both the
-  delegation handler and scheduler activation, keeping the proxy only as a fallback.
+## F1 (Medium) — Unset spend limit is unlimited authority
 
-## P31-F3 - Low - `schedulableCrewSlots` cannot express a consumed reserve
+- **Where**: `src/farmbench/engine/workforce.ts#withinSpendAuthority` (line 1125): `if (limit === undefined) return true;`. Also `src/farmbench/engine/workforce.ts#setSpendLimit` (line 1029).
+- **Observed**: a fresh hire (`W-1`, no `spendLimitCents` seam) delegated a 40-acre till order costing `5000 + 40×1800 = 77,000¢`; `withinSpendAuthority` returned `true` and `delegate_work_order` returned `OK`, queuing the order. Only an explicit limit of `100` produced `APPROVAL_REQUIRED`.
+- **Why it matters**: the approval gate is opt-in; an agent that never calls `setSpendLimit` bypasses the spend-authority boundary and can hand any-cost work to a delegate.
+- **Exact fix**: treat an unset limit as zero for non-owner operators (e.g. `const limit = seam?.spendLimitCents ?? 0; if (limit <= 0) return false;`), or seed a bounded default on hire and keep `withinSpendAuthority` fail-closed. If owners are exempt, check `workerId === ORG_OWNER_ID` explicitly. Add a regression test for "delegate with no seam limit is refused with APPROVAL_REQUIRED".
 
-- Evidence class: `source-verified (src/farmbench/engine/scheduler/capacity.ts:766-779)` +
-  `runtime-probed`.
-- Where: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`.
-- What: with any positive reserve it returns `max(1, effectiveCrew - 1)`, independent of the
-  reserve's size: 10 crew with a 0.5-hour and a 100-hour reserve both yield 9, and 1 crew
-  always yields 1. The live path `crewSlotsAfterReserves` correctly uses hours.
-- Why it matters: no caller exists today, but it is exported on the public engine surface;
-  a future duty-capacity caller would over-dispatch against an exhausted reserve.
-- Exact fix: delete the helper or implement it over `crewHoursAfterReserves` so a reserve
-  greater than available hours yields 0 slots.
-- Regression scenario: positive - a reserve equal to the whole crew-day returns 0;
-  negative - reserve 0 returns `effectiveCrew`.
+## F2 (Low) — `APPROVAL_REQUIRED` points at the wrong recovery tool
 
-## P31-O1 - Info - Duty reserve counts every assignee while one completes per interval
+- **Where**: `src/farmbench/tools/registry/delegation.ts#delegate_work_order` (lines 324–325): `result.code === 'APPROVAL_REQUIRED' ? { enablingTool: 'set_autonomy_policy' }`.
+- **Observed**: the refusal payload was `{ orderId, workerId, managerId, reason:'APPROVAL_REQUIRED', enablingTool:'set_autonomy_policy' }`. `set_autonomy_policy` (`src/farmbench/tools/registry/labor-performance.ts`, line 70) only sets a foreman review floor/auto-verify flag and cannot change a spend limit. The payload also omits the limit, the job cost and the approver.
+- **Exact fix**: map `APPROVAL_REQUIRED` to `enablingTool: 'manage_workforce'` (or a dedicated `set_spend_limit` tool) and include `{ limitCents, costCents, approverId }` from `withinSpendAuthority`/`delegatedJobCostCents` so the agent can recover in one call.
 
-- Evidence class: `source-verified (src/farmbench/engine/workforce.ts:693-852,936-944)`.
-- Where: `dutyHoursReservedForState` vs `advanceStandingDuties`.
-- What: the reserve is `hours * assignees / interval`, but the Night pass completes one
-  rotating assignee per due interval. The reserve is therefore larger than the hours the
-  roster actually consumes.
-- Why it matters: conservative (it reduces schedulable capacity more than needed), not a
-  bypass. No fix required unless the reserve is meant to be exact; then divide by
-  `assignees.length`.
+## F3 (Low) — `schedulableCrewSlots` ignores reserve magnitude and is not the dispatch authority
+
+- **Where**: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` (line 779); documented at `lat.md/scheduler.md#Capacity` (line 47) as converting resources into schedulable slots.
+- **Observed**: `schedulableCrewSlots(3, 3.36) === 2` and `schedulableCrewSlots(3, 203.36) === 2`; it returns `max(1, effectiveCrew - 1)` for any positive reserve. With the same state, `crewSlotsAfterReserves` returned `{crewHours: 0, slots: 0}`. The helper has no production caller; `get_action_capacity` and dispatch use `crewSlotsAfterReserves`.
+- **Exact fix**: either delete the legacy helper (and its public barrel/manifest/tests) or reimplement it as a thin wrapper over `phaseCapacity`/`availableCrewHours`/`crewSlotsAfterReserves`; update the `lat.md/scheduler.md#Capacity` sentence to name `crewSlotsAfterReserves`/`availableCrewHours` as the authority.
+
+## F4 (Low) — Standing duty accepts duplicate assignees and is uncapped
+
+- **Where**: `src/farmbench/engine/workforce.ts#setStandingDuty` (line 412), `#dutyHoursReservedForState` (line 1084).
+- **Observed**: `manage_workforce {action:'roster', task:'clean', assignees: 200 × 'W-1', intervalDays: 1}` returned `OK`; `dutyHoursReservedForState` reported `201` h against an 18 h phase crew day, and `overheadReserveHoursPerDay` reported `203.36`. Capacity itself clamped (`availableCrewHours: 0`, `schedulableCrew: 0`), so no work executed, but the readout is phantom and a single agent can zero its own crew capacity.
+- **Exact fix**: dedupe/reject duplicate assignee ids in `setStandingDuty` (`const unique = [...new Set(assignees)]; if (unique.length !== assignees.length) return { ok:false, state, code:'VALIDATION_ERROR' }`), and cap `dutyHoursReservedForState` at the sum of assignee daily capacity (`shiftHours × 1.5`) or the phase crew hours; publish raw and capped values in `get_action_capacity`.
+
+## F5 (Info) — `setSpendLimit` accepts unemployed/non-foreman workers
+
+- **Where**: `src/farmbench/engine/workforce.ts#setSpendLimit` (line 1029) only checks `workerById(state, workerId) !== undefined`.
+- **Observed**: `spend_limit` succeeded for a hired `operator` (not a foreman); unknown ids return `UNKNOWN_WORKER`. The design note calls it "a foreman's per-job spending authority".
+- **Exact fix**: either check `worker.employed` (and `role === 'foreman'` if that is the intent) or update the doc comment/description to say any hand may carry a limit.
+
+## F6 (Info) — `planChore` does not itself check injury/illness
+
+- **Where**: `src/farmbench/engine/task-assignments.ts#planChore` (line 897); the `assign_task` handler (`src/farmbench/tools/registry/labor.ts`, lines ~1196–1210) performs the injury/illness gate before calling it.
+- **Observed (source)**: a direct engine call to `planChore` with an injured/ill worker would still plan a chore; the tool path is safe because the wrapper refuses with `OPERATOR_EXHAUSTED`.
+- **Exact fix**: move the `worker.injury`/`worker.illness` refusal into `planChore` (or a shared helper used by both) so engine-level callers cannot plan work for an unavailable hand.
+
+## Recommended order
+
+1. F1 (close the unlimited-authority default).
+2. F2 (make the rejection actionable in one call).
+3. F4 + F3 (capacity readout honesty and duplicate-duty validation).
+4. F5 + F6 (doc/engine consistency).

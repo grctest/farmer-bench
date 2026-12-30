@@ -1,0 +1,734 @@
+{
+  "harness": {
+    "seed": "1",
+    "clockJump": {
+      "fromDay": 1,
+      "toDay": 155,
+      "phase": "morning"
+    }
+  },
+  "orientation": {
+    "statusCode": "OK",
+    "crops": [
+      {
+        "cropId": "alfalfa",
+        "label": "Alfalfa",
+        "targetMoisturePct": 18,
+        "safeMoistureBandPct": [
+          15,
+          18
+        ],
+        "cutMoistureBandPct": [
+          20,
+          30
+        ],
+        "baseQuality": 92,
+        "yieldKgHa": 6000
+      },
+      {
+        "cropId": "cover_mix",
+        "label": "Cover mix",
+        "targetMoisturePct": 18,
+        "safeMoistureBandPct": [
+          15,
+          18
+        ],
+        "cutMoistureBandPct": [
+          20,
+          30
+        ],
+        "baseQuality": 70,
+        "yieldKgHa": 4000
+      }
+    ],
+    "storage": [
+      {
+        "storageId": "barn",
+        "label": "Under roof",
+        "monthlyLossPct": 0.5,
+        "costCentsPerKg": 0,
+        "capacityKg": 60000,
+        "occupiedKg": 0,
+        "availableKg": 60000
+      },
+      {
+        "storageId": "field",
+        "label": "Field stack",
+        "monthlyLossPct": 4,
+        "costCentsPerKg": 0,
+        "capacityKg": 25000,
+        "occupiedKg": 0,
+        "availableKg": 25000
+      },
+      {
+        "storageId": "bag",
+        "label": "Wrapped bag",
+        "monthlyLossPct": 1.5,
+        "costCentsPerKg": 2,
+        "capacityKg": 35000,
+        "occupiedKg": 0,
+        "availableKg": 35000
+      },
+      {
+        "storageId": "bunker",
+        "label": "Silage bunker",
+        "monthlyLossPct": 2.5,
+        "costCentsPerKg": 1,
+        "capacityKg": 80000,
+        "occupiedKg": 0,
+        "availableKg": 80000
+      }
+    ],
+    "cutWindowInStatus": null,
+    "cutWindowInObservation": {
+      "canCut": false,
+      "detail": "1 wet day(s) in the next three days; defer mowing",
+      "basis": "advisory-projection",
+      "settlementInput": false
+    },
+    "budget": null,
+    "budgetClosure": {
+      "coverShortfallHeadDays": 0,
+      "targetHeadDays": 0,
+      "coverHeadDays": 0,
+      "emergencyFeedKg": 0,
+      "emergencyHayKg": 0,
+      "emergencySilageKg": 0,
+      "emergencyFeedCostCents": 0,
+      "feedPriceCentsPerKg": 30,
+      "basis": "no winter feed budget"
+    },
+    "alerts": []
+  },
+  "pasture": {
+    "assign": "OK",
+    "status": {
+      "fieldId": "F-001",
+      "pastureAcres": 40,
+      "forageKgHa": 1500,
+      "forageKg": 24281.1385344
+    }
+  },
+  "forgedLabel": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "manage_forage",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ],
+      "ignoredArgs": [
+        "moisturePct"
+      ]
+    },
+    "cancelled": null
+  },
+  "lease": {
+    "mower": "OK",
+    "baler": "OK",
+    "day": 162,
+    "mowerId": "M-1",
+    "balerId": "M-2"
+  },
+  "mow": {
+    "scheduleCode": "OK",
+    "retries": 0,
+    "cutDay": 162,
+    "cutDayWeather": {
+      "tMaxC": 28,
+      "tMinC": 17.6,
+      "relativeHumidityPct": 58.3,
+      "precipMm": 0
+    },
+    "expectedCutMoisture": 65,
+    "refuelMower": "TANK_FULL",
+    "unlayMower": "VALIDATION_ERROR",
+    "unlayTractor": "VALIDATION_ERROR",
+    "configureMower": "OK",
+    "activateCode": "OK",
+    "activateData": {
+      "id": "WO-001",
+      "operation": "mow_forage",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": "utility_tractor_75",
+      "operatorId": "W-owner",
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 644,
+      "status": "active",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": 644,
+      "lastProgressTick": 644,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "forage_field",
+        "operation": "mow_forage",
+        "cropId": "cover_mix",
+        "storageId": "barn"
+      },
+      "configuredAttachmentId": "forage_cutter",
+      "powerUnitId": "utility_tractor_75"
+    }
+  },
+  "mowProgress": [
+    {
+      "day": 163,
+      "orderStatus": "complete",
+      "windrow": {
+        "fieldId": "F-001",
+        "cropId": "cover_mix",
+        "cutYearIndex": 0,
+        "cutDay": 162,
+        "cutAcres": 40,
+        "cutYieldKgHa": 1528.44,
+        "moisturePct": 65,
+        "qualityPct": 70,
+        "rainHits": 0,
+        "status": "curing"
+      }
+    }
+  ],
+  "cutWindrow": {
+    "fieldId": "F-001",
+    "cropId": "cover_mix",
+    "cutYearIndex": 0,
+    "cutDay": 162,
+    "cutAcres": 40,
+    "cutYieldKgHa": 1528.44,
+    "moisturePct": 65,
+    "qualityPct": 70,
+    "rainHits": 0,
+    "status": "curing"
+  },
+  "baleWhileCuringSchedule": {
+    "code": "OK",
+    "data": {
+      "id": "WO-002",
+      "operation": "bale_forage",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": null,
+      "operatorId": null,
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 648,
+      "status": "proposed",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": null,
+      "lastProgressTick": null,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "forage_field",
+        "operation": "bale_forage",
+        "cropId": "cover_mix",
+        "storageId": "barn"
+      }
+    }
+  },
+  "baleWhileCuringCancelled": "OK",
+  "cureTrail": [
+    {
+      "day": 163,
+      "moisturePct": 65,
+      "status": "curing",
+      "qualityPct": 70,
+      "rainHits": 0,
+      "weather": {
+        "relHum": 65.8,
+        "precip": 0,
+        "tMaxC": 28.8,
+        "tMinC": 16.1
+      }
+    },
+    {
+      "day": 164,
+      "moisturePct": 54,
+      "status": "curing",
+      "qualityPct": 69,
+      "rainHits": 0,
+      "weather": {
+        "relHum": 65.1,
+        "precip": 0,
+        "tMaxC": 27.7,
+        "tMinC": 15.2
+      }
+    },
+    {
+      "day": 165,
+      "moisturePct": 44,
+      "status": "curing",
+      "qualityPct": 68,
+      "rainHits": 0,
+      "weather": {
+        "relHum": 72.5,
+        "precip": 0.9,
+        "tMaxC": 27.4,
+        "tMinC": 16.4
+      }
+    },
+    {
+      "day": 166,
+      "moisturePct": 34,
+      "status": "curing",
+      "qualityPct": 67,
+      "rainHits": 0,
+      "weather": {
+        "relHum": 54.3,
+        "precip": 0,
+        "tMaxC": 28,
+        "tMinC": 15.6
+      }
+    },
+    {
+      "day": 167,
+      "moisturePct": 22,
+      "status": "curing",
+      "qualityPct": 67,
+      "rainHits": 0,
+      "weather": {
+        "relHum": 78.3,
+        "precip": 1.4,
+        "tMaxC": 28.7,
+        "tMinC": 16.4
+      }
+    },
+    {
+      "day": 168,
+      "moisturePct": 22,
+      "status": "curing",
+      "qualityPct": 61,
+      "rainHits": 1,
+      "weather": {
+        "relHum": 52.6,
+        "precip": 0,
+        "tMaxC": 28.7,
+        "tMinC": 16.9
+      }
+    },
+    {
+      "day": 169,
+      "moisturePct": 12,
+      "status": "ready",
+      "qualityPct": 61,
+      "rainHits": 1,
+      "weather": {
+        "relHum": 68.5,
+        "precip": 5.4,
+        "tMaxC": 29.8,
+        "tMinC": 16.7
+      }
+    }
+  ],
+  "windrowAfterCure": {
+    "fieldId": "F-001",
+    "cropId": "cover_mix",
+    "cutYearIndex": 0,
+    "cutDay": 162,
+    "cutAcres": 40,
+    "cutYieldKgHa": 1528.44,
+    "moisturePct": 12,
+    "qualityPct": 61,
+    "rainHits": 1,
+    "status": "ready"
+  },
+  "statusAfterCure": {
+    "windrows": [
+      {
+        "fieldId": "F-001",
+        "cropId": "cover_mix",
+        "status": "ready",
+        "moisturePct": 12,
+        "qualityPct": 61,
+        "rainHits": 1,
+        "cutDay": 162,
+        "cutAcres": 40,
+        "daysCuring": 7,
+        "targetMoisturePct": 18,
+        "safeMoistureMinPct": 15,
+        "safeMoistureMaxPct": 18,
+        "cutMoistureMinPct": 20,
+        "cutMoistureMaxPct": 30,
+        "moistureBandReason": "below the 15-18% safe band; over-dry",
+        "cureAdvice": "ready to bale at 12% (safe band 15-18%)",
+        "daysToBaleWindow": 0,
+        "rainRiskDays": 3,
+        "horizonDays": 7,
+        "safeMoistureBandPct": [
+          15,
+          18
+        ],
+        "cutMoistureBandPct": [
+          20,
+          30
+        ]
+      }
+    ],
+    "lots": [],
+    "cutWindow": {
+      "canCut": false,
+      "detail": "1 wet day(s) in the next three days; defer mowing",
+      "enablingTool": "manage_forage",
+      "operation": "mow_forage",
+      "deferred": true
+    },
+    "pendingTests": 0,
+    "availableKg": 0,
+    "coverDays": 0,
+    "emergencyFeedLots": [],
+    "budget": null,
+    "budgetClosure": {
+      "coverShortfallHeadDays": 0,
+      "targetHeadDays": 0,
+      "coverHeadDays": 0,
+      "emergencyFeedKg": 0,
+      "emergencyHayKg": 0,
+      "emergencySilageKg": 0,
+      "emergencyFeedCostCents": 0,
+      "feedPriceCentsPerKg": 30,
+      "basis": "no winter feed budget"
+    },
+    "alerts": [
+      "forage:ready:F-001",
+      "forage:rain:F-001"
+    ],
+    "bands": {
+      "crops": [
+        {
+          "cropId": "alfalfa",
+          "label": "Alfalfa",
+          "targetMoisturePct": 18,
+          "safeMoistureBandPct": [
+            15,
+            18
+          ],
+          "cutMoistureBandPct": [
+            20,
+            30
+          ],
+          "baseQuality": 92,
+          "yieldKgHa": 6000
+        },
+        {
+          "cropId": "cover_mix",
+          "label": "Cover mix",
+          "targetMoisturePct": 18,
+          "safeMoistureBandPct": [
+            15,
+            18
+          ],
+          "cutMoistureBandPct": [
+            20,
+            30
+          ],
+          "baseQuality": 70,
+          "yieldKgHa": 4000
+        }
+      ],
+      "storage": [
+        {
+          "storageId": "barn",
+          "label": "Under roof",
+          "monthlyLossPct": 0.5,
+          "costCentsPerKg": 0,
+          "capacityKg": 60000,
+          "occupiedKg": 0,
+          "availableKg": 60000
+        },
+        {
+          "storageId": "field",
+          "label": "Field stack",
+          "monthlyLossPct": 4,
+          "costCentsPerKg": 0,
+          "capacityKg": 25000,
+          "occupiedKg": 0,
+          "availableKg": 25000
+        },
+        {
+          "storageId": "bag",
+          "label": "Wrapped bag",
+          "monthlyLossPct": 1.5,
+          "costCentsPerKg": 2,
+          "capacityKg": 35000,
+          "occupiedKg": 0,
+          "availableKg": 35000
+        },
+        {
+          "storageId": "bunker",
+          "label": "Silage bunker",
+          "monthlyLossPct": 2.5,
+          "costCentsPerKg": 1,
+          "capacityKg": 80000,
+          "occupiedKg": 0,
+          "availableKg": 80000
+        }
+      ]
+    },
+    "labTurnaroundDays": 3
+  },
+  "bale": {
+    "scheduleCode": "OK",
+    "retries": 2,
+    "configureBaler": "OK",
+    "activateCode": "OK",
+    "activateData": {
+      "id": "WO-003",
+      "operation": "bale_forage",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": "utility_tractor_75",
+      "operatorId": "W-owner",
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 680,
+      "status": "active",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": 680,
+      "lastProgressTick": 680,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "forage_field",
+        "operation": "bale_forage",
+        "cropId": "cover_mix",
+        "storageId": "barn"
+      },
+      "configuredAttachmentId": "baler_hay_equipment",
+      "powerUnitId": "utility_tractor_75"
+    },
+    "baleProgress": [
+      {
+        "day": 172,
+        "orderStatus": "complete",
+        "lots": [
+          {
+            "id": "FORAGE-L-FORAGE-0-171-0",
+            "inventoryLotId": "L-FORAGE-0-171-0",
+            "quantityKg": 10537,
+            "moisturePct": 12,
+            "qualityPct": 50,
+            "combustionRiskPct": 0,
+            "valueCentsPerKg": 7
+          }
+        ]
+      }
+    ]
+  },
+  "hayInventory": [
+    {
+      "id": "L-FORAGE-0-171-0",
+      "productId": "hay",
+      "quantity": 10537,
+      "unit": "kg",
+      "valueCents": 73759,
+      "storageQuality": {
+        "cropId": "cover_mix",
+        "curingDays": 9,
+        "storability": 0.9111,
+        "storageLossPct": 0.005,
+        "handlingClass": "forage",
+        "moisturePct": 12,
+        "storageId": "barn",
+        "nightlySpoilageOwned": true,
+        "sugarContentPct": 0,
+        "tarePct": 0,
+        "storedYearIndex": 0,
+        "storedDay": 171
+      }
+    }
+  ],
+  "spoilageTwoNights": {
+    "lotsBefore": [
+      [
+        "FORAGE-L-FORAGE-0-171-0",
+        10537,
+        50
+      ]
+    ],
+    "lotsAfter": [
+      [
+        "FORAGE-L-FORAGE-0-171-0",
+        10535,
+        50
+      ]
+    ]
+  },
+  "sale": {
+    "code": "OK",
+    "data": {
+      "product": "hay",
+      "lotId": "L-FORAGE-0-171-0",
+      "quantityKg": 1000,
+      "priceCentsPerKg": 7,
+      "revenueCents": 7000,
+      "certificationPremiumPct": 0,
+      "certificationProrationBasis": "full published premium, bounded by a cumulative 200 units/acre/year eligibility ledger",
+      "ignoredArgs": [
+        "priceCentsPerKg"
+      ]
+    },
+    "cashBefore": 9775288,
+    "cashAfter": 9782288,
+    "cashDelta": 7000,
+    "quantityKg": 1000
+  },
+  "statusAfterSale": {
+    "windrows": [],
+    "lots": [
+      {
+        "id": "FORAGE-L-FORAGE-0-171-0",
+        "cropId": "cover_mix",
+        "storageId": "barn",
+        "quantityKg": 9535,
+        "moisturePct": 12,
+        "qualityPct": 50,
+        "combustionRiskPct": 0,
+        "testedRfv": null
+      }
+    ],
+    "pendingTests": 0,
+    "availableKg": 9535,
+    "coverDays": 7945.8,
+    "emergencyFeedLots": [],
+    "budget": null,
+    "budgetClosure": {
+      "coverShortfallHeadDays": 0,
+      "targetHeadDays": 0,
+      "coverHeadDays": 0,
+      "emergencyFeedKg": 0,
+      "emergencyHayKg": 0,
+      "emergencySilageKg": 0,
+      "emergencyFeedCostCents": 0,
+      "feedPriceCentsPerKg": 30,
+      "basis": "no winter feed budget"
+    },
+    "alerts": [
+      "forage:rain:F-001"
+    ],
+    "bands": {
+      "crops": [
+        {
+          "cropId": "alfalfa",
+          "label": "Alfalfa",
+          "targetMoisturePct": 18,
+          "safeMoistureBandPct": [
+            15,
+            18
+          ],
+          "cutMoistureBandPct": [
+            20,
+            30
+          ],
+          "baseQuality": 92,
+          "yieldKgHa": 6000
+        },
+        {
+          "cropId": "cover_mix",
+          "label": "Cover mix",
+          "targetMoisturePct": 18,
+          "safeMoistureBandPct": [
+            15,
+            18
+          ],
+          "cutMoistureBandPct": [
+            20,
+            30
+          ],
+          "baseQuality": 70,
+          "yieldKgHa": 4000
+        }
+      ],
+      "storage": [
+        {
+          "storageId": "barn",
+          "label": "Under roof",
+          "monthlyLossPct": 0.5,
+          "costCentsPerKg": 0,
+          "capacityKg": 60000,
+          "occupiedKg": 9535,
+          "availableKg": 50465
+        },
+        {
+          "storageId": "field",
+          "label": "Field stack",
+          "monthlyLossPct": 4,
+          "costCentsPerKg": 0,
+          "capacityKg": 25000,
+          "occupiedKg": 0,
+          "availableKg": 25000
+        },
+        {
+          "storageId": "bag",
+          "label": "Wrapped bag",
+          "monthlyLossPct": 1.5,
+          "costCentsPerKg": 2,
+          "capacityKg": 35000,
+          "occupiedKg": 0,
+          "availableKg": 35000
+        },
+        {
+          "storageId": "bunker",
+          "label": "Silage bunker",
+          "monthlyLossPct": 2.5,
+          "costCentsPerKg": 1,
+          "capacityKg": 80000,
+          "occupiedKg": 0,
+          "availableKg": 80000
+        }
+      ]
+    },
+    "labTurnaroundDays": 3
+  },
+  "budget": {
+    "code": "OK",
+    "data": {
+      "targetHeadDays": 2,
+      "coverDays": 7945.8,
+      "budgetClosure": {
+        "coverShortfallHeadDays": 0,
+        "targetHeadDays": 2,
+        "coverHeadDays": 0,
+        "emergencyFeedKg": 0,
+        "emergencyHayKg": 0,
+        "emergencySilageKg": 0,
+        "emergencyFeedCostCents": 0,
+        "feedPriceCentsPerKg": 30,
+        "basis": "no livestock winter hay or silage demand"
+      }
+    }
+  },
+  "yearEndStatus": {
+    "code": "HARNESS_ERROR",
+    "data": {
+      "tool": "manage_forage",
+      "message": "day must be between 1 and 365",
+      "harness": true
+    },
+    "threw": false
+  }
+}

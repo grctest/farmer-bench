@@ -1,35 +1,44 @@
-# Stage 2 — Cut timing (humidity/calibrated dry-down, moisture-coupled loss, shatter, lot creation)
+# Stage 2 — Cut timing
 
-Verdict: **Partially functional** — settlement is live and state-derived, but a free caller-set microclimate drydown rate can override the calibrated rate (F-04).
+Goal: `harvest_field` (`*`) on a mature, trafficable field; trace humidity/calibrated dry-down, moisture-coupled loss, soybean shatter, delay, grade and the harvested lot, and verify caller settings cannot replace persisted weather/lot truth.
 
-Audit context: seed not re-probed · `realism_v1` · canonical default opening · 365-day horizon · evidence class **source-verified**.
+Evidence basis: `source-verified`. seed: not run; rulesetId: `realism_v1`; opening: default `buildStartingState`; horizon: 365 days.
 
-## Evidence matrix
+## Public surface
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | Pass | `tools/registry/field-work.ts#fieldWorkToolEntries` → `harvest_field` (order 18, field_work, `'M/A/E'`), closed schema via `schemaWithExtraArgs('harvest_field', ...)` adding header/settings/frost/zone keys; `tools/registry-work-order-harvest.ts#createHarvestWorkOrder`. | source-verified |
-| Reachable | Pass | Mature + trafficable field gate (`field-work.ts#closedWindowBlock`); `maybeActivateCropWorkOrder` leaves a proposal with `activate_work_order` unless resources bound; `availableToolsForState` state gates only apply to domain-prereq tools, not harvest. | source-verified |
-| Executed | Pass | Work order → `engine/crop-completion.ts#applyCropWorkOrderCompletion` → `crop-completion-harvest.ts#applyHarvestCompletion` → `engine/harvest.ts#harvestToInventory`. Single-writer stamps (`hasCombineLossApplied`, completion id keys). | source-verified |
-| Effective | Partial | `estimateHarvestMoisture` (`crop-completion.ts:602–690`) uses `weatherForRunDay` (regime-aware), `calibratedFieldDrydownRate`, `estimateCalibratedHarvestMoisturePct` with humidity VPD and soybean EMC; `moistureCoupledHarvestLossPct` live at `crop-completion-harvest.ts:807`; `soybeanShatterBushelsPerAcre` live at `crop-completion-harvest.ts:374`; `harvestGrade`/`moistureDiscountCents` in `harvest.ts`. **Gap:** `field.microclimate.drydownRatePctPerDay` (set free by `set_field_microclimate`) is passed as `drydownRateOverridePctPerDay` (`crop-completion-harvest.ts:744–762`), overriding calibrated drydown in `estimateCalibratedHarvestMoisturePct` (F-04). | source-verified |
-| Observable/recoverable | Pass | `observe-views.ts#harvestExplainView` publishes `qualitySplit` (settled moisture, test weight, field loss) using the same helpers; `get_field_harvest_outlook` advisory; frost/trafficability/work-window refusals carry enabling tools. | source-verified |
-| Settled/durable | Pass | `harvestToInventory` mints integer bushels with `moisturePct`, `grade`, `valueCents`, `donRiskPct`, stamps `storageQuality`/wet clock via `wetHoldingClockAtHarvest`; `HarvestSummaryRecord` upsert keyed `fieldId:cropId:yearIndex`; `assertHarvestSummaryState` in invariants. | source-verified |
-| Repeatable/economical | Pass | Completion idempotency via order id and `upsertHarvestSummary`; guard paths refuse cover crops/no-price crops (`UNSELLABLE_CROP`) and untrafficable fields. | source-verified |
+| Tool | Order / domain | Phase | Schema | Registration symbol |
+|---|---|---|---|---|
+| `harvest_field` | 17 / `field_work` | `*` | `schemaWithExtraArgs('harvest_field', ...)` — zone scope, `headerId`/`header`, combine settings (`cylinderConcaveMm 0-30`, `fanRpm 400-1500`, `groundSpeedKph 2-12`, `rotorSpeedRpm`, `sieveOpeningMm`), `mismatchOverride`, `frostOverride`, `forecastMinC`, `use` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` |
+| `activate_work_order` | 12 / `scheduler` | `*` | binds machine/operator | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` |
+| `start_work_order` | scheduler | `*` | drives an order to completion | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` |
+
+## Gate evidence matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass — single entry, `field_work` domain, phase `*`, closed schema admits every documented setting | `fieldWorkToolEntries`; `REQUIRED_TOOL_ARGS.harvest_field = [['field_id','fieldId']]` (`src/farmbench/tools/registry.ts`) |
+| Reachable | Pass — requires a mature stand (settlement throws before maturity), trafficable soil and an open work window | `applyHarvestCompletion` maturity throw; `workWindowBlock(state, fieldId, 'harvest', trafficOverride)` in `fieldWorkToolEntries` |
+| Executed | Pass — `createHarvestWorkOrder` → `createOperationWorkOrder` → `maybeActivateCropWorkOrder`; completion via `applyCropWorkOrderCompletion` → `applyHarvestCompletion` | `src/farmbench/tools/registry-work-order-harvest.ts`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
+| Effective — dry-down | Pass — `estimateHarvestMoisture` derives the weather series from `weatherForRunDay` (persisted seed + clock + climate) from maturity day to harvest day; corn uses `calibratedDrydownRatePctPerDay` and humidity VPD; soybean adds `soybeanEmcMoisturePct` | `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture`; `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoistureWithHumidityPct`; `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_DRYDOWN` |
+| Effective — moisture-coupled loss | Pass — `moistureCoupledHarvestLossPct` adds 0.4 pts/pt above safe, 0.5/pt below dry-shatter (disabled at harvest so shatter is counted once) and 0.3/day delay, bounded 0–100 | `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`; call site `applyHarvestCompletion` |
+| Effective — soybean shatter | Pass — `soybeanShatterBushelsPerAcre` at 0.5 bu/ac per point below 11% moisture, capped at 50% of biological yield by `harvestShatterFactor` | `src/farmbench/engine/calibrated-weather.ts#soybeanShatterBushelsPerAcre`; `src/farmbench/engine/crop-completion-harvest.ts#harvestShatterFactor` |
+| Effective — grade | Pass — `harvestGradeForCrop` (crop test-weight band) is one input to `worstGrade` with moisture, disease, sprout, cracked, malting and PHI labels | `src/farmbench/engine/harvest.ts#harvestGrade`; `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` |
+| Effective — lot | Pass — `harvestToInventory` mints `L-<order.id>` with integer `quantity`, `moisturePct`, `testWeight`, `grade`, `valueCents = quantity × valueCentsPerUnit` | `src/farmbench/engine/harvest.ts#harvestToInventory` |
+| Caller cannot replace weather/lot truth | Pass for moisture: completion re-derives weather from the seed; it never reads a caller moisture/forecast; the frost gate ignores caller forecast (`harvestFrostOutcome`). **Drift:** `forecastMinC` is advertised in the schema but ignored → DD-05 (Low) | `src/farmbench/tools/harvest-gates.ts#harvestFrostOutcome` |
+| Observable | Pass — `get_field_status` publishes `predictedHarvestMoisture`, `harvestWindowRunDays`, `trafficabilityReason`; harvest summary persisted | `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary` |
+| Settled / durable | Pass — ledger post in `postHarvestLedger`; lot added to `state.inventory`; invariant `assertHarvestSummaryState` | `src/farmbench/engine/crop-completion-harvest.ts#postHarvestLedger`; `src/farmbench/engine/state/invariants.ts` |
+| Repeatable | Pass — deterministic given seed + work order | `weatherForRunDay` |
 
 ## Complete trace
 
-- **Public tool/action + schema.** `harvest_field` with optional `headerId`/`mismatchOverride`/`forecastMinC`/`cylinderConcaveMm`/`fanRpm`/`groundSpeedKph`/`rotorSpeedRpm`/`sieveOpeningMm`, `zoneId`/`zones[]`, `machine_id`, `operator`, `trafficOverride`, `use: 'forage'`. `set_field_microclimate` (field_work, `'M/A/E'`) exposes `drydownRatePctPerDay` bounded 0–10 at `quotes.ts:1054–1062`.
-- **Registration/availability.** `fieldWorkToolEntries` order 18–19; `TOOL_REGISTRY` unique-name assertion; phase `'M/A/E'` via `isToolAvailableInPhase`; work proposals need `activate_work_order` to bind machine/operator (`registry-work-orders.ts#maybeActivateCropWorkOrder`).
-- **Handler.** `createHarvestWorkOrder` validates field/crop/zone and work-window (`field-work.ts:683`), persists settings in `effectData` via `parseHarvestSettingFields`.
-- **Engine mutation.** `applyHarvestCompletion` computes `harvestMoisturePct` from persisted stand maturity ordinal + seeded weather (`crop-completion.ts#findMaturityOrdinal`, `#estimateHarvestMoisture`), applies excess-N moisture uplift, `moistureCoupledHarvestLossPct`, `harvestShatterFactor` (which calls `soybeanShatterBushelsPerAcre`), then `harvestToInventory` mints the lot. Grade from `harvestGradeForCrop`/`grainGradeAfterDrying`.
-- **Scheduler/Night caller.** `engine/scheduler/index.ts#runScheduler` binds qualified machine/operator and fires completion; `scheduler/work-orders.ts#recordCompletedWorkOrder` records completion once.
-- **Persisted state/invariants.** Lot `moisturePct`/`grade`/`valueCents`/`donRiskPct`/`wetHoldingHours`/`wetHoldingLimitHours` (`crop-haul.ts#wetHoldingClockAtHarvest`); `assertStateInvariants` → `assertStorageAssignments` (wet clocks paired, `unit === 'bu'`, dry lots cannot keep a clock), `assertHarvestSummaryState`.
-- **Observation/alert.** `observe-views.ts#harvestExplainView` and `observability.ts#getFieldStatus`; work-window refusals `WORK_WINDOW_CLOSED` with enabling tool; `HARVEST_OUTSIDE_HORIZON` advisory for winter wheat.
-- **Ledger/NAV settlement.** Harvest cost/repair postings inside completion; `upsertHarvestSummary` records `revenueCents`/`costCents`/`netCents = revenue - cost`; the sale path remains cash authority. NAV counts `inventory[].valueCents` (`scoring.ts#computeNav`, line 771).
-- **Exact source symbols.** `harvest-moisture.ts#estimateCalibratedHarvestMoisturePct`, `#calibratedFieldDrydownRate`, `#moistureCoupledHarvestLossPct`, `#resolveAerationHumidity` (dead — F-07), `calibrated-weather.ts#CALIBRATED_DRYDOWN`, `#calibratedDrydownRatePctPerDay`, `#soybeanShatterBushelsPerAcre`, `harvest.ts#harvestGrade`, `#moistureDiscountCents`, `#harvestToInventory`, `crop-completion.ts#applyCropWorkOrderCompletion`, `crop-completion-harvest.ts#applyHarvestCompletion`.
+1. `harvest_field` handler: `workWindowBlock` refuses a closed harvest window (`WORK_WINDOW_CLOSED` with reason code and enabling tool), then `createHarvestWorkOrder`.
+2. `harvestFrostOutcome` derives the forecast minimum from `dailyWeather(seed, day)` (never from input).
+3. Work order is created proposed; with `machine_id`/`operator` it activates immediately (`maybeActivateCropWorkOrder` → `activateOperationWorkOrder` re-derives capacity from state).
+4. Scheduler advances the order; on completion `applyCropWorkOrderCompletion` routes `harvest_crop` to `applyHarvestCompletion`.
+5. `applyHarvestCompletion`: `BIN_FULL` pre-check → `estimateHarvestMoisture` → `moistureCoupledHarvestLossPct` → `harvestShatterFactor` → `harvestedYield` → `settleCropNutrientsAtHarvest` → `harvestQualityOverlay` → `harvestGrade` → `harvestToInventory` → `withWetHoldingClockAtHarvest`.
+6. `postHarvestLedger` posts harvest cost; lot is appended to `state.inventory` (grain lot last); `upsertHarvestSummary` records the year recap.
+7. Observation: `get_field_status` projects the same helpers through `harvestExplainView`; the lot is immediately readable by `get_inventory` and `get_storage_status`.
 
-## Caller-trust check
+## Stage verdict
 
-- Combine settings are validated and affect loss/dockage through `combineLossFromSettings`; header mismatch requires acknowledgement; frost gate needs explicit override and persists accepted risk.
-- Field weather and lot truth are seeded/persisted; **except** the free `set_field_microclimate.drydownRatePctPerDay` override (F-04). This is a persisted field profile rather than a per-call label, but it is agent-written, unpriced, and directly changes the harvest-moisture settlement input. Caller RH/price are not trusted here.
-- No runtime probe was run; a source-only audit can prove the override path exists but cannot prove a specific seed's terminal NAV.
+**Partially functional** (source-verified). Cut timing, dry-down, loss, shatter, grade and lot creation are all wired to persisted weather and effective. One Low schema/document drift (DD-05) and the downstream drying fee unit defect (DD-01) affect the economics of the harvested lot, not the harvest itself.

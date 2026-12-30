@@ -1,66 +1,38 @@
 # Stage 8 — Beneficial and wildlife interaction
 
-**Verdict: fully functional.** Evidence: **source-verified**.
-Finding: FH-08 (Low, documentation/route drift — not a code defect).
+## Scope
+
+Verify `beneficialSuppression`/`cropRelevantBeneficialSuppression` (the live path) and `wildlifeFieldFactor` interact with the same pressure, and that the documented `beneficialFieldFactor` scouting helper is correctly treated as advisory rather than settlement.
+
+## Verdict: Fully functional (source-verified)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | `release_beneficials`, `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status` registered | source-verified |
-| R | `beneficialTargetsCrop` refuses incompatible crop before cash; wildlife control has payback gate | source-verified |
-| X | `fieldPestSuppression` → `cropRelevantBeneficialSuppression` in agronomy tick; `wildlifeFieldFactor` trailing factor | source-verified |
-| F | Both multiply the same `fieldPestQuality` that FHB pressure divides | source-verified |
-| O | `activeBeneficialReleaseView`, `beneficialExpiryAlerts`, `get_wildlife_status` | source-verified |
-| S | Beneficial records capped/dated; wildlife seam optional and state-derived | source-verified |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Live beneficial suppression | `beneficials.ts#cropRelevantBeneficialSuppression` (464) | source-verified | pass — narrows to crop-relevant guilds and the active-pest ids; returns 1 when no active release |
+| Guild-targeted suppression | `beneficials.ts#beneficialSuppression` (489) | source-verified | pass — only releases whose `targetPestIds` include the pest id reduce the factor; floored at `MIN_SUPPRESSION` 0.4 |
+| Live caller | `agronomy.ts#fieldPestSuppression` (870) → `fieldPestQuality(..., beneficialFactor)` (1694–1755) | source-verified | pass — passed as a multiplier, so active releases raise pest quality |
+| Zoned caller | `agronomy.ts:2269` | source-verified | pass |
+| `beneficialFieldFactor` advisory | `beneficials.ts:412` | source-verified | pass — only caller `scout_field` (`field-work.ts:799`) for the scouting readout; not used at settlement |
+| Release purchase / persistence | `beneficials.ts#releaseBeneficials` + `release_beneficials` tool (`field-work.ts:1876`) | source-verified | pass — paid, bounded, target-gated before charge (`beneficialTargetsCrop`), expired by `isActiveBeneficialRelease` |
+| Beneficial targeting `fusarium_head_blight` | `beneficials.ts#BENEFICIAL_PROFILES` / `#cropRelevantPestIds('winter_wheat')` | source-verified | **none** — every published `targetPestIds` is an insect (`soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite`); `cropRelevantBeneficialSuppression` returns 1 and `release_beneficials` refuses `INCOMPATIBLE_BENEFICIAL` for wheat/barley (finding F-08 note) |
+| Wildlife settlement factor | `wildlife.ts#wildlifeFieldFactor` (595) | source-verified | pass — called in `agronomy.ts:1766` and fed into `fieldPestQuality`; returns 1 when the `WildlifeFieldState` seam is absent |
+| Wildlife economics floor | `wildlife.ts:419` | source-verified | pass — uses `economicThresholdPressure` |
+| Wildlife alerts | `wildlife.ts` → `observe-views.ts:7609` (mapped advisory) | source-verified | pass — alerts are tagged `advisory-projection` / `settlementInput:false` |
 
-## Complete trace
+## Operational trace
 
-- **Public tool/action and schema:** `release_beneficials` (`field-work.ts:1724`,
-  args `beneficial_id`/`beneficialId`, `field_id`/`fieldId`, `lot_id`/`lotId`),
-  `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`
-  (`tools/registry/wildlife.ts#wildlifeToolEntries`).
-- **Registration/availability:** each registered once; `release_beneficials`
-  requires an active crop via the handler gate; wildlife tools have no hidden
-  domain prerequisite.
-- **Handler:** `releaseBeneficials` (`beneficials.ts:129-217`) gates by
-  `beneficialTargetsCrop`, active-release cap (6), inventory lot and cash before
-  posting `crop_protection`/`cash`; rejects `INCOMPATIBLE_BENEFICIAL`,
-  `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED`.
-- **Engine mutation:** `agronomy.ts#fieldPestSuppression:844-862` calls
-  `cropRelevantBeneficialSuppression` with `activePestIds` derived from the
-  settled profile (`pestProfileIdsForPressure`), so only pressured guilds count;
-  `wildlifeFieldFactor(field, clock, seed)` is passed as the trailing
-  `wildlifeFactor` to `fieldPestQuality` (`:1742`). `fieldPestQuality`
-  (`agronomy.ts:1050-1108`) requires `0 ≤ wildlifeFactor ≤ 1` and applies
-  `withBeneficials(quality) = 1 − (1−quality)×factor`,
-  `withWildlife(quality) = quality × factor`.
-- **Scheduler/Night caller:** agronomy tick (same call site as FHB pressure).
-- **Persisted state/invariants:** `field.beneficials` active records and
-  `field.wildlife` seam; `MIN_SUPPRESSION = 0.4` (`beneficials.ts:63`) floors the
-  multiplier; ids from `uniqueBeneficialReleaseId` across all fields.
-- **Observation/alert:** `activeBeneficialReleaseView` exposes id, targets,
-  days remaining and suppression; `beneficialExpiryAlerts` surfaces expiry;
-  wildlife alerts carry `settlementInput:false` advisory basis.
-- **Ledger/NAV settlement:** release purchase posts a balanced ledger pair;
-  suppression changes realized quality/lot value, not cash directly.
+- **Public tool/action + schema:** `release_beneficials` (`field_work`, phase `M/A/E`), required alternatives `[fieldId|field_id]`, `[beneficialId|beneficial_id]`; `install_wildlife_control` and `scout_field` for wildlife.
+- **Handler:** `field-work.ts:1876` → `beneficials.ts#releaseBeneficials`.
+- **Engine mutation:** posts the purchase to the ledger, decrements an input lot if present, appends a bounded `field.beneficials` release record.
+- **Scheduler / Night caller:** active releases expire by clock in `isActiveBeneficialRelease`; the agronomy tick consumes them via `fieldPestSuppression`.
+- **Persisted state:** `field.beneficials[]`; `assertStateInvariants`.
+- **Observation / alert:** `activeBeneficialReleaseView` in scouting; `beneficialExpiryAlerts` in the observation tail.
+- **Ledger / NAV:** `releaseBeneficials` posts cost; the NAV sees the purchase and the resulting quality.
+- **Exact source symbol:** `beneficials.ts#beneficialSuppression`, `#cropRelevantBeneficialSuppression`, `#beneficialFieldFactor`; `wildlife.ts#wildlifeFieldFactor`.
+- **Evidence class:** `source-verified`.
 
-## FHB interaction
+## Assessment
 
-`fieldPestQuality` divides by the FHB `diseaseFactor` and then applies the
-beneficial and wildlife multipliers to the same quality number, so the two
-biological interactions genuinely share the FHB pressure path. However:
-
-- `BENEFICIAL_PROFILES` targets only `soybean_aphid`, `corn_rootworm`,
-  `two_spotted_spider_mite` (`beneficials.ts:21-54`). No beneficial targets
-  `fusarium_head_blight`, so `beneficialTargetsCrop('…','winter_wheat'|'barley')`
-  returns false and `release_beneficials` is refused before cash moves. This is
-  biologically correct (there is no marketed insect biocontrol for FHB) but
-  means the stage-9 "next enabling tool: a beneficial release" is **not**
-  available for this disease; the correct enabling tool is `spray_field`.
-- `beneficialFieldFactor` without a `pestId` (the old scouting helper) takes the
-  strongest release efficacy regardless of target and is used only by
-  `activeBeneficialReleaseView` (an advisory read) — it is **not** the settlement
-  path, which uses `cropRelevantBeneficialSuppression`. Correctly separated.
-- `wildlifeFieldFactor` returns 1 when the optional seam is absent, so runs
-  without wildlife records stay bit-identical.
+The live path is `cropRelevantBeneficialSuppression` (via `fieldPestSuppression`); `beneficialFieldFactor` is correctly advisory-only. `wildlifeFieldFactor` returns exactly 1 without an opt-in wildlife seam, so it cannot perturb standard head-blight settlement.

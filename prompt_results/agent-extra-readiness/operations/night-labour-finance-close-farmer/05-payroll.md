@@ -1,58 +1,79 @@
-# Stage 5 — Payroll
+# Payroll
 
-**Question:** does `settleWorkerPay` consume reviewed delegation outputs, not unreviewed ones?
+## Scope
 
-## What works (source-verified)
+Does `settleWorkerPay` consume reviewed delegation outputs, not unreviewed
+ones — and does it pay once per Night?
 
-- **Single live caller.** `src/farmbench/engine/labor.ts#settleWorkerPay(worker, failedCriticalPayCents?)`
-  (`:399-441`) is called only from `src/farmbench/engine/labor-system.ts:963`, inside the per-worker
-  Night branch (`if (!isNight) return next` at `:956-958`).
-- **Reviewed-derived input.** The caller passes `failedReviewWithholdingCents(reviewFailedState, next)`
-  (`:959-962`); `reviewFailedState` is built from `justFailedTaskIds` (`:651-666`), the tasks that
-  became `failed` this Night in `advanceDelegationNight`. The price helper
-  (`labor.ts#failedReviewWithholdingCents`, `:477-495`) sums `hours × hourlyWageCents` for that
-  worker's `failed` tasks whose `reviewState !== 'reviewed_ok'`. So reviewed-OK work is excluded and
-  unreviewed failed work is withheld.
-- **Settlement is real and once.** `settleWorkerPay` zeroes `payAccruedCents`, records
-  `lastSettledPayCents = accrued − withheld`, accumulates `withheldPayCents` (`:420-427`), and emits
-  `CRITICAL_TASK_REVIEW_FAILED` with `enablingTool: 'verify_task'` (`:430-439`). The caller pushes
-  that notice with a stable per-worker/day id (`:968-982`) and adds only `settled.amountCents` to
-  `wagesPayableCents` (`:967`). A worker-level `reviewState` stamped by `verifyTask` is an
-  independent full-accrual withholding path (`:404-406`).
-- **Hold is backed and releasable.** `task-assignments.ts#taskAssignmentRetirable` (`:731-744`)
-  refuses to retire a failed-unreviewed task or a `reviewed_bad` task while wages are held.
-  `src/farmbench/engine/delegation.ts#verifyTask` (`:266-465`) is the sole writer of the review flag:
-  on a successful owner review of a failed critical task it computes `releaseCents` bounded by the
-  task's priced hours and the seam balance (`:406-412`), decrements `withheldPayCents` (`:420-425`)
-  and restores `wagesPayableCents` (`:438-443`). `assertWithholdingReconciled` (`:448`) then checks
-  an escrow still has an unreviewed failure behind it.
-- **Agent visibility.** `crewPayRampProjection` publishes `withheldPayCents` and `payAccruedCents`
-  per hand (`observe-alerts.ts:4342-4356`); `pay_payroll` publishes `reviewWithheldCents`
-  (`labor-payroll.ts:215-218`).
+## What the docs promise
 
-## Gaps
+`lat.md/finance-night.md#Insurance and payroll`: payroll penalties accrue for
+late pay; the labour-reserve bond funds overtime draws only.
+`lat.md/finance.md#Night settlement` puts the payroll passes in the fixed Night
+order.
 
-- `assertWithholdingReconciled` is called only from `verifyTask` (`delegation.ts:448`), not from the
-  Night settlement path or the invariant hub. A future writer of `withheldPayCents` could escape the
-  reconciliation check until a review happens. Low risk today (one writer).
-- Withheld pay is not automatically re-paid: release requires a `verify_task` call with `outcome:
-  'ok'` by the owner (or a policy-qualified foreman). This is intentional and documented; the agent
-  must perform the review to recover the money.
+## Live code path (`source-verified`)
 
-## Fix
+- `settleWorkerPay` (`src/farmbench/engine/labor.ts:402`) settles one worker's
+  `payAccruedCents` at Night.
+- Live caller: `src/farmbench/engine/labor-system.ts:1000` inside the Night
+  worker map.
+- The withhold input is built from the delegation pass's own output:
+  - `justFailedTaskIds` = tickets that became `failed` during this Night's
+    `advanceDelegationNight` (`labor-system.ts:687-702`);
+  - `reviewFailedState` filters `taskAssignments` to those ids (line 703);
+  - `failedReviewWithholdingCents(reviewFailedState, worker)`
+    (`labor.ts:498`) sums `hours * hourlyWageCents` for them;
+  - `settleWorkerPay(next, failedPayCents ?? undefined)` clamps at
+    `payAccruedCents` and records the hold in `worker.withheldPayCents`.
+- Because only newly-failed tickets are in `justFailedTaskIds`, the hold is
+  once-per-Night; a ticket that failed on an earlier Night contributes zero.
+- `verify_task` (`delegation.ts#verifyTask`) computes
+  `releaseCents = min(withheldPayCents, hours * wage)` and moves it to
+  `labour.wagesPayableCents`, calling `assertWithholdingReconciled` after.
+- NAV: `withheldPayCents` is counted as an obligation in
+  `outstandingObligationsCents` (`scoring.ts:1698-1706`), so the hold does not
+  silently drop a liability from the score.
 
-- Call `assertWithholdingReconciled` from `createLaborSystem` after the Night worker loop
-  (`labor-system.ts:984`) for every employed hand, so an unbalanced escrow fails at the phase
-  boundary.
+## Runtime evidence
 
-## Resolved since prior audit
+`probes/probe-fail-closed-review.seed1.ts`, seed 1 dispatcher:
 
-- Prior finding "withheld pay has no release path in settlement" is **resolved**:
-  `verifyTask` now releases the hold and restores `wagesPayableCents`
-  (`delegation.ts:403-443`); `machinery-labor.md#Worker performance and coaching` line 45 confirms
-  the single-authority design.
+- After the failing Night: `worker.withheldPayCents = 4000`,
+  `lastSettledPayCents = 0`, `wagesPayableCents = 0`.
+- After `end_day` (leaving the reflection window) and
+  `verify_task(taskId, 'ok')`: task becomes `verified`/`reviewed_ok`,
+  `withheldPayCents = 0`, `wagesPayableCents = 4000`. The escrow is released,
+  not re-paid twice, and `lastSettledPayCents` stays 0 until `pay_payroll`.
 
-## Evidence
+`probes/probe-year-fail-closed.seed1.ts`, seed 1, 365-day branch A: 120
+failed tickets withheld a final `467000c` in total — consistent with one hold
+per ticket (no nightly re-withholding).
 
-source-verified (`labor.ts:399-441,449-495`; `labor-system.ts:651-666,956-984`;
-`delegation.ts:266-465`).
+## What works
+
+- Payroll is computed from the reviewed delegation output (the failed-ticket
+  escrow), not from a worker-level review label.
+- The hold is once per Night and once per ticket; a later `verify_task` releases
+  it exactly once.
+- The held wages remain a scored obligation.
+
+## What is broken or missing
+
+- No defect found in `settleWorkerPay` itself. The only related issue is F1
+  (the projection that predicts whether a ticket will be withheld).
+- Residual risk: `settleWorkerPay` settles before `advanceWorkerPerformanceNight`
+  runs (line 1000 vs. `runNightDomainPasses` line 561). That matches no
+  documented contract, but it means the performance score for tonight's failure
+  is only written after the wage hold; neither reads the other.
+
+## Fixes
+
+- None required for this stage.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (dispatcher)`
+- Outcome: works — reviewed/withheld delegation output is consumed once per
+  Night and released once by `verify_task`
+

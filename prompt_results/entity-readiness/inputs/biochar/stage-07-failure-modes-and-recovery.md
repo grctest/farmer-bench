@@ -1,50 +1,52 @@
-# Stage 7 — Failure modes and recovery (biochar)
+# Stage 7 — Failure modes and recovery
 
-Result: **partially functional** (B-1, B-2; latent `MISSING_INVENTORY`). Claims **source-verified**.
+**Verdict: Partially functional** (most refusals are specific and non-destructive;
+the out-of-window refusal becomes a harness error; insufficient inventory is not
+a refusal at all; a duplicate is a silent success).
 
-## Rejection inventory (handler → dispatcher)
+## Failure-mode matrix
 
-| Condition | Handler code (`soil-amendments.ts#applySoilAmendment`) | Registered? | Dispatcher outcome |
-|-----------|------------------------------------------------------|-------------|--------------------|
-| Unknown field | `UNKNOWN_FIELD` (line 235) | yes (`tool-codes.ts`) | domain/known rejection, state unchanged |
-| Out-of-window stage | `OUT_OF_WINDOW` (line 237) | **no** | `HARNESS_ERROR`, `harness:true` (B-1) |
-| Unknown product/id | `UNKNOWN_PRODUCT` (line 245; also tool pre-check line 61) | yes | known rejection, state unchanged |
-| Record cap (6) | `RECORD_CAP_EXCEEDED` (line 249) | yes | known rejection; **permanent after 6 lifetime records** (B-2) |
-| Missing inventory (only if `requireInventory:true`) | `MISSING_INVENTORY` (line 292) | **no** | latent: no current caller sets the flag, so unreachable; would be a harness error |
-| Insufficient cash | `INSUFFICIENT_FUNDS` (line 300) | yes (legacy literal → `INSUFFICIENT_CASH`) | known rejection, state unchanged |
-| Duplicate same-stamp call | `ok:true`, `costCents:0` (line 262) | yes (`OK`) | idempotent acknowledgement |
+| Case | Result code | State effect | Specific? | Recoverable? | Evidence class |
+|---|---|---|---|---|---|
+| Insufficient cash | `INSUFFICIENT_FUNDS` (aliased to `INSUFFICIENT_CASH`; registered) | none | yes | yes — `borrow_operating_line` / sell | source-verified |
+| Insufficient inventory | falls through to the cash path (no refusal) | full cash debit, lot untouched (B-2) | **no** | partial — double charge | source-verified |
+| `requireInventory` path | `MISSING_INVENTORY` (unregistered; never reached — no caller passes `requireInventory`) | none | dead code | n/a | source-verified (B-1/B-7) |
+| Out-of-window (flowering/grain_fill/mature) | `OUT_OF_WINDOW` → dispatcher `HARNESS_ERROR` + harness fault | none | **no** (harness fault) | recoverable only by waiting, but attempt is now tainted | source-verified (B-1) |
+| Wrong crop | no crop gate — any field is accepted | record applies | n/a | n/a | source-verified |
+| Wrong unit | no unit argument; charge and inventory consumption always use `field.acres` and `unit === 'acre'`; other-unit lots are ignored | — | n/a | n/a | source-verified |
+| Caller-forged rate/quantity | no rate or quantity argument; `soilMoistureMm`/`soilNSupplyLbAc`/`soilTempC`/`weatherRecord` echoed in `ignoredArgs` only | none | yes (echo) | yes | source-verified |
+| Caller-forged `inventoryLotId` | advertised in schema; handler never passes it to the engine and does not echo it | ignored silently | **no** | yes (retry without it) | source-verified (B-7) |
+| Unknown field | `UNKNOWN_FIELD` (registered) | none | yes | yes — `get_observation` | source-verified |
+| Unknown product | `UNKNOWN_PRODUCT` (registered), returned by `isAmendmentId` | none | yes | yes — `get_input_market` | source-verified |
+| Record cap (6 records) | `RECORD_CAP_EXCEEDED` (registered) | none | yes | cyclic forever — no pruning (B-5) | source-verified |
+| Duplicate same-day | `OK`, `costCents: 0`, no new record | none | **no** | yes | source-verified (B-9) |
+| Same-day `overApplicationPenaltyCents` | stored on record and reported | penalty charged | yes | n/a | source-verified |
 
-## Other enumerated failures
+## Full trace
 
-- **Wrong crop/unit**: `isAmendmentId` rejects unknown ids; inventory consumption
-  requires `lot.unit === 'acre'`; rate is `field.acres` so a caller cannot forge a
-  rate or quantity. ✔
-- **Out-of-window application**: state is unchanged and no ledger posts, but the
-  code is unregistered → harness-fault classification, so the agent gets no clean
-  domain rejection and the attempt is marked with a harness error. ✖ (B-1)
-- **Duplicate application**: same clock stamp is idempotent; a different stamp is a
-  legitimate second application (and the third active same-id books the 900¢/acre
-  waste penalty). ✔
-- **Recovery after expiry**: effects stop correctly, but expired records are never
-  pruned; once `records.length >= 6` no further application is possible. ✖ (B-2)
-- **Rejection non-destructiveness**: all rejection branches return the original
-  `state` before the ledger call; `postLedgerEntry` balances and rejects duplicate
-  `onceKey`s. ✔
-- **Schema honesty on retries**: supplied-but-unmodelled keys are silently accepted
-  under default validation rather than echoed/rejected (B-8). Partial.
+1. **Boundary validation** (`validateToolArgs`): closed schema rejects unknown
+   properties and wrong types with `VALIDATION_ERROR`; missing required keys are
+   not enforced (no `required` list), so a missing `amendment_id` reaches the
+   handler and returns `UNKNOWN_PRODUCT`, a missing `field_id` returns
+   `UNKNOWN_FIELD`.
+2. **Handler ordering** (`applySoilAmendment`):
+   field existence → window → profile/catalog price → record cap → same-day
+   idempotency → active-count/penalty → inventory consume → cash check → ledger.
+   All failure branches return the input `state` unchanged (non-destructive).
+3. **Dispatcher** (`runner/dispatcher.ts`): post-handler
+   `isKnownToolCode(result.code)` check (L1615). `OUT_OF_WINDOW` and
+   `MISSING_INVENTORY` are absent from `tools/tool-codes.ts`, so both become
+   `HARNESS_ERROR` envelopes and append a harness fault to the session.
+   `toolStatusForCode` would also classify an unknown code as `'error'` rather
+   than `'rejected'`.
+4. **Invariants** run on the next state and reject malformed amendments.
+5. **Recovery paths** exist for cash (`borrow_operating_line`, sales), product
+   (`get_input_market`), field (`get_observation`), but not for the
+   `OUT_OF_WINDOW` harness fault or the permanently capped record list.
 
-## Evidence matrix (E/R/X/F/O/S/P)
+## Gate result
 
-| Gate | Status | Note |
-|------|--------|------|
-| E Exposed | pass | all codes originate from one handler |
-| R Reachable | pass | each failure state can be constructed by a correct agent |
-| X Executed | pass | rejections short-circuit before mutation/posting |
-| F Effective | pass | no state corruption on rejection |
-| O Observable | partial | B-1 misclassification, B-8 silent ignores |
-| S Settled | pass | at-most-once posting; no money mint |
-| P Repeatable | partial | B-2 permanent cap lockout |
-
-## Findings
-
-B-1 (High), B-2 (Medium), B-8 (Low) — see [findings-and-fixes.md](findings-and-fixes.md).
+- **Specific and non-destructive**: yes for cash/unknown/cap/forged-rate;
+  no for out-of-window (B-1), duplicate (B-9), `inventoryLotId` (B-7).
+- **Recoverable**: yes for the ordinary refusals; the harness fault is the
+  blocker.

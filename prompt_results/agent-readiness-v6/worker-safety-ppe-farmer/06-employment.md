@@ -1,42 +1,62 @@
-# Stage 6 — Employment (filings, payroll, workers-comp)
+# 06 — Employment
 
-**Stage verdict: Fully functional.** The three employment filings have engine-owned deadlines, caps, once-only records, immediate lateness pricing, and a bounded once-per-year Night follow-up/unfiled charge. `pay_payroll` settles the bill once, prices the covered-share comp premium, draws down worker accrual to prevent a second Night payable, and resets the penalty high-water mark. Comp claims from Night injuries post to insurance/cash with covered-deductible logic. No source-level defect found on this stage.
+## Persona intent checked here
+
+File the three employment records before their deadlines, pay payroll before the 7-day deadline, carry workers-comp cover on the crew, and see the fines/premiums/claims move cash and NAV once.
+
+## Tools, schema and registration
+
+| Public tool | Provider schema keys | Phase | Handler → engine |
+|---|---|---|---|
+| `file_labour_compliance` | `action`, `filing_id`/`filingId` | M/A/E | `complianceToolEntries` (`compliance.ts:941`) → `fileLabourFiling` (`labour-compliance.ts:268`) |
+| `buy_ppe` | `ppe_id`/`ppeId`, `quantity` | M/A/E | `compliance.ts:972` → `buyPPE` (stage 03) |
+| `get_labour_compliance_status` | `action` (+ filters) | `*` | `compliance.ts:1002` |
+| `pay_payroll` | `amount_cents`/`amountCents` (+ shared vocab) | M/A/E | `laborPayrollToolEntries` (`labor-payroll.ts:19`) |
+| `set_workers_comp` | `workerId`, `covered`/`workersComp`/`workersCompCovered` | M/A/E | `labor-payroll.ts:224` |
+| `schedule_safety_inspection` / `complete_safety_inspection` | `dueDay`, `itemId`/`item_id` | M/A/E | `labor.ts:2209,2290` |
+| `manage_workforce action=hire` | `action`, `role`, `skill`, `hourlyWageCents`, … | M/A/E | `workforce.ts:37` → `hire_worker` handler |
+
+## Deadlines and penalties
+
+- `LABOUR_FILING_REQUIREMENTS` (`labour-compliance.ts:52`): `minimum_wage_report` day 60 (1,500c/day, 45,000 cap), `pesticide_applicator_filing` day 90 (2,000/day, 60,000 cap), `guest_worker_plan` day 120 (2,000/day, 50,000 cap). `LABOUR_FOLLOW_UP_DAYS = 2` → a follow-up of `min(cap, 2 * daily)`.
+- `fileLabourFiling` prices lateness immediately (`compliancePenaltyCents`), deduplicates per `(filingId, yearIndex)` with `ALREADY_FILED`, caps the record collection at `MAX_LABOUR_FILINGS = 30`, and posts the penalty to `fines`/`cash`.
+- `advanceLabourComplianceNight` (`labour-compliance.ts:376`) is called from `runNightDomainPasses` (`labor-system.ts:588`) on both hired and owner-only paths. It charges one once-per-year follow-up per late filing (the uncovered remainder above the immediate penalty) and, for never-filed obligations, books one capped charge plus a `LABOUR_FILING_OVERDUE` notice naming `file_labour_compliance`.
+- `payrollPenaltyNight` (`engine/finance/payroll-night.ts:19`) is the finance-system caller; because the labor pass runs first and writes the `labour_filing_unfiled:` marker, the two never double-charge. It compounds `(1.02)^overdueDays - 1` on the overdue wage bill (`payrollPenaltyCents`, `labour-management.ts:785`) incrementally against `payrollPenaltyAssessedCents`.
+- Payroll deadline is 7 days (`PAYROLL_DEADLINE_DAYS = 7`); `pay_payroll` settles `wagesPayableCents` (including a partial amount, validated against the bill) and posts the covered share's 6 % `workersCompPremiumCents` (`labour-management.ts:801`) to `insurance`/`cash` as a second balanced line. A second call cannot move cash again once the bill is zero.
+
+## Workers' compensation
+
+- `workersCompClaimCents` (`labour-management.ts:813`) = medical (`minor 15,000` / `major 60,000`) + `dailyWage * daysLost * 2/3`; `workersCompFarmCostCents` charges the 5,000c deductible when covered, else the full claim. The Night labour pass books the claim to `insurance`/`cash` and emits `WORKER_COMP_CLAIM` (`labor-system.ts:1050-1095`).
+- Cover defaults to covered at hire (`workersCompCovered` defaults true in `labor.ts` and `labor-payroll.ts`); `set_workers_comp` flips it per hand, rejecting the `CONTRACTOR` pseudo-worker.
+
+## Remaining defects
+
+- **F-03**: `get_safety_status` (and the notice filter) does not publish worker injury, comp coverage or comp-claim state; only `get_observation.readiness.crew[].injury` does.
+- **F-05**: `labourFilingAnnualLiabilityCents` / `fileLabourFiling` report `initial + followUp`, while the Night pass only charges `followUp - initial` — a 1-day-late minimum-wage filing is previewed at 4,500c but actually settles 3,000c.
+- **F-04**: the `safetyInspectionDue` interval helper has no production caller; the observation deadline uses a fixed year marker and points at `get_safety_status`, which does not report inspection state.
+- **F-06**: the dispatcher's `EXTERNAL_LABOR_GATED_TOOLS` set (`tool-codes.ts:96`) contains `hire_worker` but not `manage_workforce`; since the shared hire handler does not call `externalLaborAllowed`, `manage_workforce action=hire` still hires when `allowExternalLabor = false`.
+- **F-07**: `schedule_safety_inspection` is idempotent only for the same `(yearIndex, dueDay)`; re-booking a different day (or re-booking after a completion) charges the 5,000c fee again.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| `file_labour_compliance` registered at order 96, compliance domain, M/A/E, closed filing-id authority | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` (line 930); `engine/labour-compliance.ts#isLabourFilingId` (line 128) | source-verified | pass |
-| Three deadlines: day 60/1,500c/45,000c; day 120/2,000c/50,000c; day 90/2,000c/60,000c | `labour-compliance.ts#LABOUR_FILING_REQUIREMENTS` (line 52) | source-verified | pass |
-| Lateness priced at filing time, capped; prior Night charge credited so total never exceeds cap | `labour-compliance.ts#fileLabourFiling` (lines 268–373) | source-verified | pass |
-| Once-only per crop year (`ALREADY_FILED`), 30-record cap, deterministic filing id | `fileLabourFiling` lines 291–302, 342 | source-verified | pass |
-| Night follow-up bounded to 2 days and once/year; unfiled obligation charged once with marker and enabling tool | `labour-compliance.ts#LABOUR_FOLLOW_UP_DAYS` (line 39), `#advanceLabourComplianceNight` (lines 376–484) | source-verified | pass |
-| `advanceLabourComplianceNight` has a live Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 556), called at lines 628 and 1174 | source-verified | pass |
-| Compliance filings join the requirement list published by `complianceRequirements` | `lat.md/compliance-trade.md` line 21; `src/farmbench/engine/compliance.ts#complianceRequirements` | source-verified (doc + symbol) | pass |
-| `pay_payroll` settles at most the payable, posts wages + covered comp premium, is blocked by union-rep advice, and refuses over-payment | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` lines 19–222 | source-verified | pass |
-| Same-day payment draws down worker accrual so Night cannot bill twice; high-water mark resets when bill is zero | `labor-payroll.ts` lines 149–200 | source-verified | pass |
-| Payroll deadline 7 days, compounding penalty, Night incremental posting | `engine/labour-management.ts#PAYROLL_DEADLINE_DAYS` (line 572), `#payrollPenaltyCents` (line 770); `engine/finance/payroll-night.ts#payrollPenaltyNight` (line 19) | source-verified | pass |
-| Comp premium from covered share of paying hands; comp claims from Night injuries use medical + wage replacement, covered → deductible | `labor-payroll.ts` lines 63–101; `labour-management.ts#workersCompPremiumCents` (line 786), `#workersCompClaimCents` (line 798), `#workersCompFarmCostCents` (line 825); `labor-system.ts` lines 1017–1058 | source-verified | pass |
-| `set_workers_comp` toggles the per-worker coverage flag | `labor-payroll.ts` line 227 | source-verified | pass |
-| `get_labour_compliance_status` exposes filings, deadlines, PPE, unfiled markers and liability previews | `compliance.ts` line 991 | source-verified | pass |
-| All postings are balanced and cash-reconciled | `engine/ledger.ts#postLedgerEntry` (line 150), `accountBalanceCents`; `engine/scoring.ts#scoreFarmRun` (line 1291) | source-verified | pass |
+| Claim | Exact symbol | Evidence class |
+|---|---|---|
+| Filing IDs, deadlines, daily penalty and cap | `engine/labour-compliance.ts#LABOUR_FILING_REQUIREMENTS` (52) | source-verified |
+| Late filing penalty charged immediately, once per year | `engine/labour-compliance.ts#fileLabourFiling` (268) | source-verified |
+| Night follow-up and unfiled obligation charge | `engine/labour-compliance.ts#advanceLabourComplianceNight` (376) | source-verified |
+| Night caller order prevents double charge | `engine/labor-system.ts` (588), `engine/finance/payroll-night.ts` (19) | source-verified |
+| Payroll deadline, compounding penalty and `pay_payroll` | `engine/labour-management.ts#payrollPenaltyCents` (785); `tools/registry/labor-payroll.ts` (19) | source-verified |
+| Comp premium and claim pricing | `engine/labour-management.ts#workersCompPremiumCents` (801), `#workersCompClaimCents` (813) | source-verified |
+| Claim settled at Night with a `WORKER_COMP_CLAIM` notice | `engine/labor-system.ts` (1050–1095) | source-verified |
+| Liability preview overstates actual follow-up | `labour-compliance.ts#labourFilingAnnualLiabilityCents`, `#advanceLabourComplianceNight` | source-verified |
+| `manage_workforce` bypasses the external-labor gate | `tools/tool-codes.ts` (96), `runner/dispatcher.ts` (1236), `tools/registry/workforce.ts` (37) | source-verified |
 
-## Complete trace
+## Stage assessment
 
-**Public tool / action + schema.** `file_labour_compliance` (`action:'file_labour_compliance'`, order 96, keys `filingId`/`filing_id`). `buy_ppe` (order 97, stage 3). `get_labour_compliance_status` (order 98, phase `*`). `pay_payroll` (labor, `action:'pay'`, order 49.9, keys `amountCents`/`amount_cents`). `set_workers_comp` (order 49.95, keys `workerId`, `covered`/`workersComp*`). Source-verified (`compliance.ts`, `labor-payroll.ts`, `input-schema-fallbacks.json#tools`).
+- **Exposed / reachable**: pass.
+- **Executed / effective**: pass — filings, payroll and claims persist and settle.
+- **Observable**: partial (F-03, F-04, F-05).
+- **Settled / durable**: pass — once-keyed/incremental posting, bounded collections, cap respected; ledger balanced.
+- **Repeatability**: a second filing per year is rejected (`ALREADY_FILED`); a second `pay_payroll` is rejected once the bill is zero.
+- **Runtime**: not probed.
 
-**Registration and availability predicate.** `registry.ts#TOOL_REGISTRY` (line 844), `TOOL_BY_NAME` (line 908), `availableToolsForState` (line 1054). No domain prerequisite on these tools; they are admitted in M/A/E (status tools in `*`). Source-verified.
-
-**Handler.** `compliance.ts` lines 936–955 (file), 997–1036 (status); `labor-payroll.ts` lines 25–221 (pay), 233–280 (comp flag). Source-verified.
-
-**Engine mutation.** `labour-compliance.ts#fileLabourFiling` writes `extendedSystems.labourCompliance.filings` and posts `fines`/`cash`; `#advanceLabourComplianceNight` writes `obligations`, `programsState.applications` markers and notices; `labor-payroll.ts` writes `labour.wagesPayableCents`, worker `payAccruedCents`, and ledger. Source-verified.
-
-**Scheduler / Night caller.** `labor-system.ts#runNightDomainPasses` line 556 calls `advanceLabourComplianceNight` on both owner-only and hired-crew farms; `engine/finance-system.ts#createFinanceSystem` (line 130) composes `finance/payroll-night.ts#payrollPenaltyNight` (line 19) in Night hash order; `labor-system.ts` lines 1017–1058 post comp claims. Source-verified.
-
-**Persisted state and invariants.** `extendedSystems.labourCompliance.{filings,ppe,obligations}`, `state.labour.{wagesPayableCents,payrollDueDay,payrollOverdueDays,payrollPenaltyAssessedCents}`, `state.workerSeams[].workersCompCovered`; validated by `invariants-extra.ts` lines 408–437 and the hub `invariants.ts#assertStateInvariants` (line 127). Source-verified.
-
-**Observation / alert.** `get_labour_compliance_status` publishes `requirements`, `filings`, `liabilityPreviews`, `unfiledMarkers`, `chargedUnfiledPenaltyCents`; Night notices `LABOUR_FILING_OVERDUE` carry `enablingTool:'file_labour_compliance'` (`labour-compliance.ts` line 460); `PAYROLL_NOW` → `pay_payroll` (`observe-alerts.ts#noticeEnablingTool` line 4504). Source-verified.
-
-**Ledger / NAV settlement.** Late filings and follow-ups: `fines` debit / `cash` credit. Payroll wages: `labor` debit / `cash` credit; comp premium: `insurance` debit / `cash` credit; comp claims: `insurance` debit / `cash` credit. All via `ledger.ts#postLedgerEntry`, reconciled into `finance.cashCents` and read by `scoring.ts#scoreFarmRun`. Source-verified.
-
-**Exact source symbols (index):** `tools/registry/compliance.ts#complianceToolEntries`; `tools/registry/labor-payroll.ts#laborPayrollToolEntries`; `engine/labour-compliance.ts#LABOUR_FILING_REQUIREMENTS#fileLabourFiling#advanceLabourComplianceNight#LABOUR_FOLLOW_UP_DAYS`; `engine/labor-system.ts#runNightDomainPasses`; `engine/labour-management.ts#payrollPenaltyCents#workersCompPremiumCents#workersCompClaimCents#workersCompFarmCostCents`; `engine/finance/payroll-night.ts#payrollPenaltyNight`; `engine/finance-system.ts#createFinanceSystem`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`.

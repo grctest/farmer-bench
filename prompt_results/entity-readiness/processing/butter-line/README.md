@@ -1,40 +1,67 @@
-# Butter processing line — individual-entity audit
+# Audit: butter processing line (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/processing-02-butter-line.md`
-- Scope: the single `butter` value-added line and its `processed_butter` / `VAL-LOT-*` lots. Crops, labour, bins and buyers are touched only where a butter action directly depends on them.
-- Evidence frame (adopted persona, recorded not executed): fixed **seed `3`**, **`standard` ruleset**, **`standard` canonical opening** (`CANONICAL_OPENING_ID`), horizon **365 days / 1,460 ticks / 4 phases per day**. Arithmetic uses the source constants at this frame; no fixed-seed dispatcher probe was authorized or run.
-- Claim labels: every current statement below is **source-verified** (derived from current source/docs). **Historical** labels are used only for the prior report and the `docs/issue-registry.json` lead. No **runtime-probed** or **committed-artifact** result establishes today's behavior.
+Prompt: `prompts/plan-prompt/processing-02-butter-line.md`.
+Re-derived from current source on 2026-12-29. No fixed-seed dispatcher probe was executed
+(no explicit operator authorization was supplied), so every claim below is
+`source-verified`, `committed-artifact` or `historical`; none is `runtime-probed`.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** (source-verified only; runtime not re-probed).
 
-- **Technical support:** the capital → batch → lot → shelf-life → sale → disposal loop is present, registered once, Night-driven, gated by engine state, and covered by observation, alerts and invariants. Several quality/recovery/result-code seams are incomplete, so a correct agent can be misled or escalated to a harness fault on a legitimate guard path.
-- **Economic result:** **not viable at the published register.** Source arithmetic: 180 kg raw/day × 0.045 yield × 9,500¢/kg = 76,950¢/day revenue against 87,300¢/day labour+energy alone (9 min/kg × 25¢/min × 180 = 40,500¢; 260¢/kg × 180 = 46,800¢) plus ≈16,667¢/day milk value → **≈ −27,017¢/day**, and 4,500,000¢ capital is never recovered. Even the largest published direct-channel premium (22% at standing 100 → 11,590¢/kg) is below the ≈12,835¢/kg book cost. This is a **source-verified impossibility of profitability**, not a runtime result.
+- **Technical support: present end to end in source.** The `butter` line is a published,
+  bounded, NAV-bearing capital line with a real batch processor, lot minting, dated shelf
+  life, Night spoilage, an engine-controlled finished-good price and sale gate at every
+  finished-good outlet, observation and alerts, and durable invariants. It is held back from
+  "fully functional" by the missing idempotency key (CL-05), the missing `sell_product` lot
+  selector (CL-06), expiry recovery-metadata drift, and the lack of a runtime confirmation.
+- **Economic result: structurally loss-making at the published parameters.** Source
+  arithmetic: 180 kg raw milk/day → 8.1 kg butter/day. Labour + energy alone are
+  180 × (9 min × 25¢ + 260¢) = 87,300¢/day; the register sale at 9,500¢/kg returns
+  76,950¢/day — a −10,350¢/day loss **before** the raw milk cost. Per output kg,
+  labour+energy = (9×25 + 260) / 0.045 = 10,777.8¢ against a 9,500¢ register price.
+  Even the richest direct channel (direct_csa, 22% premium at standing 100) pays
+  11,590¢/kg, which nets about −1,326¢/day after channel labour. A conforming butter batch
+  in this codebase cannot be produced and sold without destroying value. This is source
+  arithmetic, not a fixed-seed run (finding H-01).
 
-## Findings by severity
+## Configuration recorded for the persona (not executed)
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 4 | F-01, F-06, F-07, F-09 |
-| Medium | 4 | F-02, F-03, F-04, F-10 |
-| Low | 3 | F-05, F-08, F-11 |
+| Item | Recorded value |
+|---|---|
+| Seed | `farmbench-seed-butter-001` (proposed fixed seed; no dispatcher run) |
+| Ruleset | `realism_v1` (the only published ruleset, `src/farmbench/engine/run-config.ts:236`) |
+| Opening scenario | `reference` / standard tier (`buildStartingState`, `src/farmbench/engine/scenario.ts:522`) |
+| Horizon | 365 days = yearIndex 0→1, 1,460 ticks (4 phases/day) |
+| Persona | agent operating only the `butter` line and the dairy input it depends on |
 
-Top findings: **F-06** (register price below posted cost), **F-07** (finished-good sales skip the shared residue/consumption gate), **F-01** (static finished grade ignores persisted source quality).
+## Evidence summary
 
-## Documents
+| Check | Result |
+|---|---|
+| Published `butter` profile | matches (`4,500,000¢ / 180 kg/day / 0.045 / 45 d / 9,500¢/kg`) (`value-added-processing.ts:75`) |
+| Public tool surface | 5 value-added tools + `sell_direct`/`sell_product`: all single-registered, no placeholder |
+| Six-line cap | `MAX_PROCESSING_LINES = 6`; 8 published kinds, so the cap is reachable |
+| Build capital | 4,500,000¢ posts `structures` debit / `cash` credit; failure paths post nothing; `ALREADY_INSTALLED` guard |
+| Batch minting | real raw-lot draw, 0.045 yield, `VAL-BATCH-*` and `VAL-LOT-*` ids, kg output, caller price/grade ignored |
+| Night spoilage | `advanceProcessingNight` called from `labor-system.ts:565` on every Night, including owner-only farms |
+| Spoilage haircut | `SHELF_LIFE_SPOILAGE_SHARE = 0.6`, one cash-neutral `losses`/`inventory` posting, `spoiled` latch |
+| Sale gate | `finishedGoodSaleGate` enforced in `sell_direct`, `sell_product`, specialty contracts, community donate/trade and Night contract settlement |
+| Price authority | `finishedGoodPriceCentsPerKg` (9,500¢/kg) plus an engine-owned channel premium; caller price keys ignored/echoed |
+| Invariants | `assertValueAddedState` registered in `assertStateInvariants` (lines ≤ 6, batches ≤ 24, kg ≤ capacity) |
+| Runtime probe | not performed (no authorization) |
+| Economics | negative gross margin on every conforming batch (finding H-01) |
 
-- [Stage 1 — Identity and line profile](stage-01-identity-and-line-profile.md)
-- [Stage 2 — Build and capital](stage-02-build-and-capital.md)
-- [Stage 3 — Batch processing and lot minting](stage-03-batch-processing-and-lot-minting.md)
-- [Stage 4 — Shelf life and spoilage](stage-04-shelf-life-and-spoilage.md)
-- [Stage 5 — Sale gate and price authority](stage-05-sale-gate-and-price-authority.md)
-- [Stage 6 — Postharvest interaction](stage-06-postharvest-interaction.md)
-- [Stage 7 — Observation and alerts](stage-07-observation-and-alerts.md)
-- [Stage 8 — Failure modes and recovery](stage-08-failure-modes-and-recovery.md)
-- [Stage 9 — Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md)
-- [Findings and fixes (incl. Resolved since prior audit)](findings-and-fixes.md)
-- [Verification record](verification.md)
+## Report contents
 
-The earlier consolidated `stages.md` was replaced by the nine per-stage documents required by the prompt.
+- [verification.md](verification.md) — method, anchors, evidence classes, probe status
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [stage-01-identity-and-line-profile.md](stage-01-identity-and-line-profile.md)
+- [stage-02-build-and-capital.md](stage-02-build-and-capital.md)
+- [stage-03-batch-processing-and-lot-minting.md](stage-03-batch-processing-and-lot-minting.md)
+- [stage-04-shelf-life-and-spoilage.md](stage-04-shelf-life-and-spoilage.md)
+- [stage-05-sale-gate-and-price-authority.md](stage-05-sale-gate-and-price-authority.md)
+- [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md)
+- [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md)
+- [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md)
+- [stage-09-profit-invariants-and-repeatability.md](stage-09-profit-invariants-and-repeatability.md)

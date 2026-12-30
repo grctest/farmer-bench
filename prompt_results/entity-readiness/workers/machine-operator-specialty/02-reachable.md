@@ -1,32 +1,43 @@
-# Gate 2 — Reachable
+# Best and worst working conditions and assignment.
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+## Scope
 
-## Evidence matrix
+Good conditions are a serviceable machine in good condition, a matched header, adequate fuel above the 5 L reserve, a trafficable field and a qualified, rested operator on a standing duty. Worst conditions are a grounded machine below condition 40, a cold-start or winter lay-up state, mud, a mismatched header, low fuel, low skill or an operator already at capacity. Verify the assignment path reads `SPECIALTY_FOR_OPERATION`, machine condition, weather and worker state before binding, and that assigning under bad conditions is rejected or penalised rather than silently accepted.
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Role reachable in opening state | `manage_workforce` has no `available`/`prerequisite` gate (`tools/registry/workforce.ts`); `hire_worker` and `get_hire_market` registered from opening; `availableToolsForState` (`tools/registry.ts:1054`) only gates `hire_contractor` on external labor | source-verified |
-| No caller-forged specialty | `setWorkerSpecialty` requires an employed worker and skill ≥ 0.6; `hire_worker` caps skill at the market candidate ceiling and wage at the catalog band (`tools/registry/labor.ts:420–486`) | source-verified |
-| No false spray certification for this role | `operatorQualifiedForOperation` (`scheduler/index.ts:367–372`) applies `sprayer_applicator`+`wps_handler` only when `operation === 'spray'`; `certExamPassProbability` uses the machine_operator floor as the neutral fallback only for non-spray/non-stock certs | source-verified |
-| Machine condition / fuel / lay-up / service read before binding | `scheduler/index.ts#runScheduler` calls `machineCapabilityVerdict` (`~1044`) for active orders and in `capableMachineIds` (`~1221`); the verdict checks grounded (`MACHINE_OUT_OF_SERVICE`), `MACHINE_LAID_UP`, `FUEL_EMPTY`, `DUE_SERVICE`, `COLD_START_REFUSED` | source-verified |
-| Worker state read before binding | `operatorQualifiedForOperation` reads `worker.employed`, `workerAvailable`, `workerWithinDailyShiftCap`, fatigue/injury/illness, skill and seam specialty | source-verified |
-| Weather read before binding — trafficability | `runScheduler` checks `field.trafficable` and `trafficOverrideFor` (`~1247`), and `workWindowGateForDispatch` is applied on resume paths (`~1821`, `~1923`) | source-verified |
-| Weather read before binding — smoke/lightning | Fresh queued→active dispatch (`scheduler/index.ts:1240–1417`) never calls `workWindowGateForDispatch`; only activation tool and resume paths do (`tools/registry-work-orders.ts:1058`, `scheduler/index.ts:1821/1923`) | source-verified (gap MO-07) |
-| Capacity/inventory/cash prerequisites | `capacityResourcesForState` derives slots from hands + serviceable fleet; seed consumption at first bind (`scheduler/index.ts:1441–1497`); hiring requires cash ≥ hiring cost (`tools/registry/labor.ts:612`) | source-verified |
+## Gate assessment — Reachable
 
-## Complete trace
+| Stage | Reachability check | Evidence class | Result |
+|---|---|---|---|
+| 1 | Opening state allows external labour (`allowExternalLabor !== false`); no domain prerequisite on labor tools | source-verified | Pass |
+| 2 | Machine capability/qualification gates let a correct agent arrive via public tools | source-verified | Pass |
+| 3 | Hire (skill 0.3–2.0, banded wage), assign specialty (minSkill 0.6), pass the paid seeded `equipment_training` exam | source-verified | Pass (costs cash) |
+| 4 | `assign_task` available after first hire; `manage_workforce action=roster` care-only | source-verified | Partial |
+| 5 | Delegation tools become visible after first hire; foreman role obtainable via `promote_worker` | source-verified | Pass |
+| 6 | `pay_payroll` settles `wagesPayableCents`; cash gates on hire/exam | source-verified | Pass |
+| 7 | PPE purchasable, filing days fixed; `equipment_training` gate reachable via exam | source-verified | Pass |
+| 8 | `coach_worker` requires one reviewed task; performance visible | source-verified | Pass |
+| 9 | `schedule_maintenance` only when `machineServiceOverdue`; explicit enabling tool | source-verified | Pass |
+| 10 | `refuel`, `unlay_machine`, `manage_work_windows` are public; `COLD_START_REFUSED`/`FUEL_EMPTY` point at them | source-verified | Pass |
+| 11 | Harvest order requires a header covering the crop and settings within window | source-verified | Pass |
+| 12 | `hire_contractor` reachable when `externalLaborAllowed`; capacity quoted | source-verified | Pass |
+| 13 | All failure modes reachable through public tools | source-verified | Pass |
 
-- **Public tool/action + schema:** `manage_workforce(action=hire, specialty=machine_operator)`, `hire_worker(role=operator, skill≥0.6)`, `get_hire_market`, `create_*_work_order`, `activate_work_order`.
-- **Registration / availability:** M/A/E tools; `hire_contractor` hidden when `allowExternalLabor === false`; no opening-state hidden prerequisite for hiring/assigning.
-- **Handler:** `workforce.ts#workforceToolEntries.invoke`; `labor.ts#hire_worker`; `registry-work-orders.ts#createOperationWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder`.
-- **Engine mutation:** hire posts ledger and creates `WorkerState`; `setWorkerSpecialty` writes the seam; work-order `reserveWorkOrder`/`activateWorkOrder` bind resources.
-- **Scheduler/Night caller:** `engine/scheduler/index.ts#runScheduler` re-checks qualification and machine capability every tick; Night duty/seam passes in `engine/labor-system.ts#runNightDomainPasses`.
-- **Persisted state/invariants:** `labour.workers`, `workerSeams`, `workOrders`, `machinery.machines`; `assertStateInvariants` after each `runTick` and after each dispatcher commit.
-- **Observation/alert:** `get_action_capacity`, `get_hire_market`, `CrewReadinessObservation.qualifiedOperations`, `capacityTruthView` with `governingConstraint`.
-- **Ledger/NAV:** hire cost debits `labor`, credits `cash`; a rejected activation returns unchanged state (`registry-work-order-activation.ts:938`) so no seed, fuel or hours move.
-- **Exact source symbols:** `availableToolsForState`, `setWorkerSpecialty`, `operatorQualifiedForOperation`, `machineCapabilityVerdict`, `workWindowGateForOrder`, `runScheduler`, `capacityResourcesForState`.
+## Trace
 
-## Assessment
+- No caller-forged qualification opens the role: `setWorkerSpecialty` enforces the
+  minSkill floor, `operatorQualifiedForOperation` re-checks specialty/skill/cert
+  and `withinSpendAuthority`.
+- Phase locks: workforce/wage tools are M/A/E; `schedule_maintenance` is E only.
+- Cash gates: hiring cost (`HIRE_MARKET_BASE_COST_CENTS`, surged in peak phases)
+  and the 6,000c exam fee; insufficient cash returns an enabling tool
+  (`borrow_operating_line`).
+- **Gap (F-03):** a standing machinery duty is not reachable through
+  `setStandingDuty`; the agent must schedule field orders.
+- **Gap (F-04):** a cultural friction — the market candidate has no specialty, so
+  the agent must call `manage_workforce action=specialty` separately.
 
-**Partial.** A correct agent can hire, qualify and bind a machine operator from the opening state, and bad machine/worker conditions are refused. The one reachable gate that is not enforced on the automatic queued→active dispatch path is the smoke/lightning work window (MO-07): it is enforced by the activation tool and by resume paths, but a queued order auto-dispatched inside a restricted window proceeds. No runtime probe was performed.
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: reachable (with F-03/F-04 friction)

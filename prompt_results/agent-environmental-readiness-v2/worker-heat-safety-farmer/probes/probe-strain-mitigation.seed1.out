@@ -1,0 +1,193 @@
+{
+  "seed": "1",
+  "thresholdHours": 6,
+  "hourTable": [
+    {
+      "hours": 4,
+      "uncertifiedNoPpe": 0,
+      "uncertifiedPpe0_8": 0,
+      "certifiedNoPpe": 0,
+      "certifiedPpe0_8": 0
+    },
+    {
+      "hours": 6,
+      "uncertifiedNoPpe": 0,
+      "uncertifiedPpe0_8": 0,
+      "certifiedNoPpe": 0,
+      "certifiedPpe0_8": 0
+    },
+    {
+      "hours": 6.5,
+      "uncertifiedNoPpe": 0.00004,
+      "uncertifiedPpe0_8": 0.000032000000000000005,
+      "certifiedNoPpe": 0.000030000000000000004,
+      "certifiedPpe0_8": 0.000024000000000000004
+    },
+    {
+      "hours": 8,
+      "uncertifiedNoPpe": 0.00016,
+      "uncertifiedPpe0_8": 0.00012800000000000002,
+      "certifiedNoPpe": 0.00012000000000000002,
+      "certifiedPpe0_8": 0.00009600000000000002
+    },
+    {
+      "hours": 10,
+      "uncertifiedNoPpe": 0.00032,
+      "uncertifiedPpe0_8": 0.00025600000000000004,
+      "certifiedNoPpe": 0.00024000000000000003,
+      "certifiedPpe0_8": 0.00019200000000000003
+    },
+    {
+      "hours": 12,
+      "uncertifiedNoPpe": 0.00048000000000000007,
+      "uncertifiedPpe0_8": 0.00038400000000000006,
+      "certifiedNoPpe": 0.0003600000000000001,
+      "certifiedPpe0_8": 0.00028800000000000006
+    },
+    {
+      "hours": 18,
+      "uncertifiedNoPpe": 0.0009600000000000001,
+      "uncertifiedPpe0_8": 0.0007680000000000001,
+      "certifiedNoPpe": 0.0007200000000000002,
+      "certifiedPpe0_8": 0.0005760000000000001
+    }
+  ],
+  "fatigueTable": [
+    {
+      "fatigue": 0,
+      "hours10UncertifiedPpe1": 0.00032,
+      "hours10CertifiedPpe1": 0.00024000000000000003
+    },
+    {
+      "fatigue": 50,
+      "hours10UncertifiedPpe1": 0.00048000000000000007,
+      "hours10CertifiedPpe1": 0.0003600000000000001
+    },
+    {
+      "fatigue": 100,
+      "hours10UncertifiedPpe1": 0.00064,
+      "hours10CertifiedPpe1": 0.00048000000000000007
+    }
+  ],
+  "ppeClampTable": [
+    {
+      "ppeFactor": 0.05,
+      "ergonomic": 0.00006400000000000001,
+      "incident": 0.00004
+    },
+    {
+      "ppeFactor": 0.2,
+      "ergonomic": 0.00006400000000000001,
+      "incident": 0.00004
+    },
+    {
+      "ppeFactor": 0.35,
+      "ergonomic": 0.000112,
+      "incident": 0.00007
+    },
+    {
+      "ppeFactor": 0.8,
+      "ergonomic": 0.00025600000000000004,
+      "incident": 0.00016
+    },
+    {
+      "ppeFactor": 1,
+      "ergonomic": 0.00032,
+      "incident": 0.0002
+    },
+    {
+      "ppeFactor": 1.5,
+      "ergonomic": 0.00032,
+      "incident": 0.0002
+    }
+  ],
+  "certifiedRatio": {
+    "incidentUncertified": 0.000192,
+    "incidentCertified": 0.000096,
+    "incidentRatio": 0.5,
+    "ergonomicUncertified": 0.00030720000000000004,
+    "ergonomicCertified": 0.00023040000000000004,
+    "ergonomicRatio": 0.75,
+    "certifiedRateMultiplier": 0.5,
+    "uncertifiedRateMultiplier": 1
+  },
+  "dispatcher": {
+    "beforePpe": {
+      "strainExposure": [
+        {
+          "workerId": "W-1",
+          "temperatureC": 11.6,
+          "heatFactor": 1,
+          "ppeFactor": 1,
+          "strainRate": 0.00032
+        }
+      ],
+      "ppe": {
+        "eligibleWorkers": 1,
+        "factor": 1,
+        "lines": []
+      }
+    },
+    "afterPpe": {
+      "strainExposure": [
+        {
+          "workerId": "W-1",
+          "temperatureC": 11.6,
+          "heatFactor": 1,
+          "ppeFactor": 0.8,
+          "strainRate": 0.00025600000000000004
+        }
+      ],
+      "ppe": {
+        "eligibleWorkers": 1,
+        "factor": 0.8,
+        "lines": [
+          {
+            "ppeId": "gloves",
+            "quantity": 1,
+            "allocated": 1
+          }
+        ]
+      }
+    },
+    "exposure": {
+      "code": "OK",
+      "exposure": {
+        "workerId": "W-1",
+        "temperatureC": 9.6,
+        "heatFactor": 1,
+        "ppeFactor": 0.8,
+        "strainRate": 0.00025600000000000004
+      }
+    },
+    "certify": {
+      "code": "OK",
+      "data": {
+        "workerId": "W-1",
+        "certification": "equipment_training",
+        "id": "equipment_training",
+        "costCents": 6000
+      }
+    },
+    "afterCert": {
+      "strainExposure": [
+        {
+          "workerId": "W-1",
+          "temperatureC": 11.6,
+          "heatFactor": 1,
+          "ppeFactor": 0.8,
+          "strainRate": 0.00019200000000000003
+        }
+      ],
+      "workers": [
+        {
+          "id": "W-1",
+          "role": "operator",
+          "certifications": [
+            "equipment_training"
+          ]
+        }
+      ]
+    }
+  }
+}

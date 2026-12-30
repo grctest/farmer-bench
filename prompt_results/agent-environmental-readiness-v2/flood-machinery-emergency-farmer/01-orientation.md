@@ -1,24 +1,30 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: does the agent see flood risk, incident status and at-risk equipment or cold stores?
+## Question
+
+Does the agent see flood risk, incident status, and at-risk equipment or cold stores?
 
 ## What works
 
-- **source-verified** `get_incident_status` (`src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`, ~L114-135) returns every incident record plus `incidentAlerts(state)` and the farm-wide containment rate, with `enablingTool: respond_to_incident`.
-- **source-verified** the observation tail merges incident alerts (`src/farmbench/engine/observe-views.ts#buildObservationTail`, `...incidentAlerts(state)` ~L5048) and lists active events as alerts (same file ~L4865-4911).
-- **source-verified** `src/farmbench/engine/observe-views.ts#projectExternalities` (~L2130-2232) publishes incident rows with outstanding actions and per-action costs, the disaster-recovery view, `activeHazardCount`, and `floodProtected` counts for machines and structures.
-- **source-verified** equipment/structure protection is readable: `floodSafe` per machine in `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts` ~L780), `floodProtected`/`floodProtectedThroughDay`/`floodProtectedYearIndex` per structure and infrastructure asset in the infrastructure observation (`observe-views.ts` ~L2830-2855), and storage `floodProtected` (`src/farmbench/engine/observe.ts#StorageObservation` ~L1881).
-- **source-verified** `protect_flood_assets` is registered (`src/farmbench/tools/registry/infrastructure.ts` ~L845-950) and `FLOOD_ASSET_DAMAGE` notices map to it (`src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` ~L4448).
+- `get_observation` publishes `infrastructure.assetWatch`, which carries `floodExposed`, `floodProtected`, `floodProtectedThroughDay`, `floodLossPerDayCents` and `floodDeadlineDays` for machines, structures and infrastructure assets. `infrastructure.structures` also publishes `coldStore` and `floodProtected` (`src/farmbench/engine/observe-views.ts#projectAssetWatch`, `src/farmbench/engine/observe.ts#Observation`).
+- The observation `externalities` block publishes `incidents` and `floodProtected` counts, and `alerts` folds in `incidentAlerts`, whose `enablingTool` is `respond_to_incident` and whose `remainingActions` are the action ids (`src/farmbench/engine/emergency-response.ts#incidentAlerts`, `src/farmbench/engine/observe-views.ts`).
+- `get_incident_status` returns raw incident records, alerts and `containmentPct`; `get_events` returns active events and `stage`; `get_weather_forecast` returns weather. The documents' intended orientation model is described in `lat.md/runner-scripts.md` and `lat.md/tool-domains.md`.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- No joined flood-exposure card: an active flood appears as a bare alert with no event id, no enabling tool and no link to the incident (`observe-views.ts` ~L4905-4911), while `floodProtected` is a count without ids and omits infrastructure assets (~L2222-2230).
-- The flood watch/warning notice points at `scout_field`: `eventEnablingTool` takes the first affected system and flood lists `agronomy` before `scheduler` (`src/farmbench/engine/events.ts` ~L102-122; `src/farmbench/catalog/data/events/events.json` flood entry).
-- `get_incident_status` returns raw incident records, so remaining actions exist only on the alert rows.
-- The weather view has no flood-risk read: `projectWeatherView` publishes forecast, regime and work windows but nothing links heavy rain or saturated soil to flood probability.
+- **No flood forecast derived from weather.** `CALIBRATED_EXTREMES.major_flood` declares “over 48-hour inundation” but has no live trigger (`src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES`). A flood can appear without any precipitation warning; the event is seeded by an annual probability roll, not by rain.
+- **`get_extreme_outlook` schema rejects its own declared arguments.** Calling `get_extreme_outlook` with `{ eventId: 'major_flood', includeDeclaredTrigger: true }` returned `VALIDATION_ERROR` with `must NOT have additional properties` in the runtime probe. The handler reads both arguments (`src/farmbench/tools/registry/events.ts#eventsToolEntries`), but they are absent from the provider arg table (`src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`). The published description only mentions the heat dome.
+- **Protection visibility ignores the horizon.** `projectAssetWatch` sets `floodExposed` from the raw boolean flag, not with `floodProtectionActive`, so a stale protection stamp still presents as protected (`floodExposed: false`). This affects machines, structures and infrastructure assets.
+- **Cold stores are only flower coolers.** `StructureState.coldStore` is set only by `flowerCoolerStructureTemplate`; other cold-chain assets (milk bulk tank, produce storage) are not represented as `coldStore` structures. The feature described as “cold stores” is therefore a one-structure feasibility seam.
+- **Incident detail lacks the asset target list.** The incident card gives the remaining action ids and costs but no targetable asset ids; the response schema's `assetIds` is both undocumented in the alert and rejected by the argument gate.
 
-## Fix
+## Evidence
 
-- `src/farmbench/engine/observe-views.ts#projectExternalities`: add a `floodExposure` block joining active flood events, open/escalated flood incidents, at-risk machines/structures/assets with ids, protected ids and enabling tools (`respond_to_incident`, `protect_flood_assets`).
-- `src/farmbench/engine/events.ts#EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM`: add a flood-specific enabling tool (or reorder flood's affected systems) so a flood notice points at `protect_flood_assets`.
-- `src/farmbench/tools/registry/emergency-response.ts`: include `remainingActions` per incident in `get_incident_status`.
+- Runtime probe (`/tmp/quick_obs.ts`): `get_observation` had `infrastructure.assetWatch`, `infrastructure.machines`, `infrastructure.structures`; `has coldStore true`, `has floodExposed true`, `has floodProtected true`; `externalities` included `incidents` and `floodProtected`.
+- Runtime probe (`/tmp/flood_probe4.ts`): seed 15, day 248 flood produced an `open` incident in `get_observation` with `remainingActions: ['move_machinery','sandbag','pump']`, `deadlineDay: 250`, `lossPerDayCents: 22000`, and `infrastructure.assetWatch` surfaced flood exposure.
+- Runtime probe (`/tmp/quick_checks.ts`): `get_extreme_outlook` with `eventId`/`includeDeclaredTrigger` was rejected.
+
+## Fixes
+
+See F-07 (extreme outlook schema), F-03 (weather-derived flood trigger), F-06 (protection horizon in observation), and F-09 (cold-store coverage) in [findings-and-fixes.md](findings-and-fixes.md).
+

@@ -1,39 +1,53 @@
-# Stage 1 — Orientation (`get_lender_status`, `get_credit_status`, `get_upcoming_obligations`)
+# Stage 1 — Orientation and live lender state
 
-**Gate result:** Partially functional (Exposed ✔ / Reachable ✔ / Executed ✔ / Effective ✔ / Observable ✖ partial / Settled ✔ / Repeatable ✔).
-Runtime was **not re-probed**; every claim below is **source-verified** from current source.
+**Stage verdict:** Partially functional. The three orientation tools are registered, phase-open, read-only, and derive their recorded economics from farm state. However, the credit-status read coerces a recorded D rating to C, does not publish the per-item pending disbursement list, and the lending status omits the active pledged-collateral headroom from the headline borrowing capacity.
 
-## Evidence matrix
+## Tools and exposure matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✔ | `src/farmbench/tools/registry/finance.ts:1500` (`get_lender_status`), `:1262` (`get_credit_status`), `:1131` (`get_upcoming_obligations`); all in `financeToolEntries` spread once into `TOOL_REGISTRY` via `src/farmbench/tools/registry.ts:168`, no `placeholder`/`agentSafe` gate | source-verified |
-| Exposed (partial) | ✖ | `get_lender_status` has **no hand-written `inputSchema`**; `src/farmbench/tools/registry.ts:435 fallbackInputSchema` → `:346 readToolArgKeys` narrows provider keys to `READ_ARG_ALLOWLIST`/described words, dropping `whatIf`, `guaranteePct`, `guaranteedAmountCents`, `baseRateBps`, `debtCents`, `ebitdaCents`, `maxRatio`, `filedDocuments`, `day`, `openBreaches`, `tierCapCents`, `rating`, `receivablesCents`, `inventoryCents`, `haircutPct` → [SCHEMA-01] | source-verified |
-| Reachable | ✔ | All three phase `'*'` or read-only; `availableToolsForState` (`registry.ts:1054`) has no domain/prerequisite gate for finance reads; no cash/certification prereq | source-verified |
-| Executed | ✔ | `src/farmbench/runner/dispatcher.ts:1361 normalizeToolArgKeys` → `:1362 validateToolArgs` → `:1556 tool.invoke`; dry-run isolation via `src/farmbench/tools/dry-run.ts:27 invokeDryRun` (finance is in `DRY_RUN_DOMAINS`, `input-schema-fallbacks.ts:328`) | source-verified |
-| Effective | ✔ | `covenantInputsFromState`, `borrowingBaseFromState`, `computeNav`, `lenderLineLimitCents`, `lenderLineSpreadPts`, `upcomingObligationItems` all read live state; what-if branches never write (`state` returned unchanged at `finance.ts:1411`, `:1658`) | source-verified |
-| Observable | ✖ partial | `get_lender_status` returns covenant results, inputs, NAV, package, band, rollover, pledged collateral, next covenant check day (`finance.ts:1661-1769`); `get_upcoming_obligations` names `line_due`/`covenant_check` **only inside `if (termLoans.length > 0)`** (`finance.ts:273-280`) → [OBS-01]. Observation alerts still publish lender deadlines (`src/farmbench/engine/observe-alerts.ts:1061-1084`) | source-verified |
-| Settled | ✔ | Reads only; no postings. `assertStateInvariants` runs before commit on mutated state (`dispatcher.ts:1618-1640`) | source-verified |
-| Repeatable | ✔ | Pure reads; idempotent; what-if isolation verified structurally (no `postLedgerEntry` in either read handler) | source-verified |
+| Surface | Exact schema and registration | Availability | Handler | Engine/state read | Evidence | Gate result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `get_lender_status` | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; `schemaWithExtraArgs('get_lender_status', 'finance', …)` accepts `whatIf`, `filedDocuments`, covenant and guarantee what-if overrides (including `guaranteePct`) | Finance domain, phase `*`, no `available` predicate; admitted by `providerVisibleTools` and visible in `availableToolsForState` | `get_lender_status` handler | `borrowingBaseFromState`, `covenantInputsFromState`, `covenantResults`, `lenderPackageStatus`, `operatingLineLimit`, `operatingLineRollover`, `lenderReadoutExtras` | `src/farmbench/tools/registry/finance.ts#get_lender_status`; `src/farmbench/engine/lender.ts#covenantInputsFromState` | Exposed / reachable / effective for recorded reads; **partial** for draw capacity and term-loan-only covenant exposure |
+| `get_credit_status` | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; explicit `schemaWithExtraArgs` plus `amount`; accepts `whatIf`, `rating`, `product`, `amountCents`, filing flags | Finance domain, phase `*`, read-only by `get_` prefix | `get_credit_status` handler | `creditRatingFromApplications`, `commercialDenialOnRecord`, `creditProductAvailable`, `creditDecision`, `creditRateBps`, `operatingLineRateBps`, `lenderLineLimitCents` | `src/farmbench/tools/registry/finance.ts#get_credit_status`; `src/farmbench/engine/credit.ts#creditDecision` | Exposed / reachable; **partial** because D is coerced to C and pending items are not enumerated |
+| `get_upcoming_obligations` | `src/farmbench/tools/registry/finance.ts#financeToolEntries`; closed schema with `horizonDays` / `horizon_days` and `dry_run` | Finance domain, phase `*`, `readOnly: true` | `get_upcoming_obligations` handler | `upcomingObligationItems`, `upcomingNamedDeadlines`, `coopDefaultExposure` | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`; `src/farmbench/engine/observe-alerts.ts#upcomingNamedDeadlines` | Exposed / reachable / source-verified; operating-line due day appears in `deadlines`, not the payable-item total |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / exact schema.**
-  - `get_lender_status` — domain `finance`, action `get_lender`, phase `'*'`, **generated** schema. Provider-visible keys are narrowed to paging/date/id keys (e.g. `cursor`, `limit`, `fromDay`, `toDay`, `yearIndex`, `zone_id`); handler reads 13 what-if keys that the provider cannot express. `validationInputSchema` for a read tool is `aliasExpandedSchema(inputSchema)` (`registry.ts:882`), so dispatch rejects those keys too.
-  - `get_credit_status` — domain `finance`, action `get_credit`, phase `'*'`, schema from `schemaWithExtraArgs('get_credit_status','finance',{amount})` (`finance.ts:1268`), so **all** fallback keys plus `amount` are advertised, including `whatIf`/`rating`/`product`.
-  - `get_upcoming_obligations` — domain `finance`, action `get_obligations`, phase `'*'`, `readOnly: true`, closed schema `horizonDays`/`horizon_days` 1..365 plus `dry_run` (`finance.ts:1138`).
-- **Registration / availability:** single registration each in `financeToolEntries`; `TOOL_BY_NAME` throws on duplicates (`registry.ts:908-917`); no `available` predicate on any of the three.
-- **Handlers:** `finance.ts:1505` / `:1271` / `:1153`.
-- **Engine mutation:** none (all return `state` unchanged).
-- **Scheduler/Night caller:** n/a for reads; the values they expose are written by `covenantsNight` (`src/farmbench/engine/finance/lending-night.ts:149`) and `interestAccrualNight` (`:63`).
-- **Persisted state / invariants:** `programsState.applications` markers (`lender_doc:`, `collateral_pledge:`, `lien_release:`, `covenant_breach_open:`), `programsState.funds` line-limit/spread keys, `finance.debtCents`, `finance.termLoans`; validated by `src/farmbench/engine/state/invariants-extra.ts:1970 assertProgramsState`.
-- **Observation/alert:** `src/farmbench/engine/observe.ts:3971` validates the `get_lender_status` enabling-tool hint; `observe-alerts.ts:1076`/`:1083` name it for line-due and covenant-check deadlines; `COVENANT_WAIVER`, `COVENANT_DEFAULT`, `OPERATING_LINE_FROZEN`, `OVERDRAFT_DISTRESS`, `LIEN_RELEASED`, `COVENANT_BREACH` all map to it (`observe-alerts.ts:4451-4479`).
-- **Ledger/NAV settlement:** `computeNav(state).total` is the covenant NAV input (`finance.ts:1524`, `:1319`); no posting occurs on a read.
+### `get_lender_status`
 
-## Notes on what a covenant keeper actually sees
+1. **Exposure:** one registry entry in `financeToolEntries`, finance domain, phase `*`, read-only by name prefix. No shadow registration exists; `TOOL_BY_NAME` rejects duplicates at module load (`src/farmbench/tools/registry.ts#TOOL_BY_NAME`).
+2. **Reachability:** `availableToolsForState` applies phase and domain gates; finance has no prerequisite domain. The tool is reachable in every phase.
+3. **Execution:** `invokeTool` validates cropped schema, normalizes aliases through `normalizeToolArgKeys`, and dispatches to the handler. The handler uses only state and catalog-provided named lender identity.
+4. **Recorded economics:** it calls `computeNav`, `covenantInputsFromState`, `covenantResults`, `lenderPackageStatus`, `lenderStandingBand`, `operatingLineLimit`, `operatingLineRollover`, `borrowingBaseFromState`, `operatingLineRateBps`, `lenderLineLimitCents`, and `lenderLineSpreadPts`. The recorded fields are separated from `whatIf` fields.
+5. **What-if isolation:** with `whatIf: true`, overrides are evaluated synthetically; no state is written. The response carries `recorded` and `hypothetical` sections. It also accepts `guaranteePct`, `guaranteedAmountCents`, and `baseRateBps` through its generated schema; the guarantee result is a quote, not a mutation.
+6. **Observation and settlement:** the recorded read is an observation of existing state; it does not post to the ledger. NAV and covenant inputs come from current state and ledger projections.
+7. **Known gaps:** the top-level `borrowingBaseCents` is the unpledged eligible base from `borrowingBaseFromState`. `borrow_operating_line` adds `pledgedCollateralHeadroomCents` to the draw ceiling, but `get_lender_status` does not publish that effective ceiling, so a post-pledge status read can look smaller than the amount the draw tool will allow. This is **source-verified** and tracked as LCF-12.
 
-Source-verified: `get_lender_status` publishes live NAV, covenant inputs/observed-vs-threshold results, borrowing base, package gaps (`missing` documents), review-window flag, standing band, rating, persisted line limit/spread, pending-due item, pledged-collateral value/release/payoff flags, `enforcementActive`, and `nextCovenantCheckDay = 306`. Pending credit disbursements are separately exposed by `get_credit_status` (`pendingCents`, `termLoans`, `defaultedLoanId`) and by `src/farmbench/engine/credit.ts:861 creditPledgeView` on the pledge seam.
+### `get_credit_status`
 
-Source-verified limitation: the `whatIf` branch recomputes `effectiveBase` from caller `receivablesCents`/`inventoryCents` via the legacy `borrowingBaseCents(...haircutPct)` helper instead of `borrowingBaseFromState`, so a hypothetical base is not the same computation as the recorded base — acceptable as an explicit hypothetical, but the keys needed to trigger it are not advertised (SCHEMA-01).
+1. **Exposure and reachability:** same finance group, read-only by name, phase `*`.
+2. **Execution:** it calculates recorded rating, denial status, filings, pending disbursement total, and authoritative product. It runs `commercialDenialReason`, `creditProductAvailable`, `creditDecision`, `creditRateBps`, `operatingLineRateBps`, and lender standing terms.
+3. **Defect:** the recorded D rating is rewritten to C at `src/farmbench/tools/registry/finance.ts#get_credit_status` (`authoritativeRating`, `rating`). `request_credit` hard-denies any D-rated application with `NO_NEW_CREDIT` before calling the underwriting decision (`src/farmbench/tools/registry/finance-credit.ts#request_credit`). The status read can therefore present a C-grade decision/availability that the mutation path will refuse. This is **source-verified** and tracked as LCF-04.
+4. **Pending disbursements:** the handler sums due `credit_disbursement` rows into `pendingCents` and then uses that sum as the status query amount. It does not return the scheduled rows, their product, or due dates. The status required by the persona ("verify pending disbursements") is therefore incomplete. This is **source-verified** and tracked as LCF-07.
 
-No runtime probe was run; the "live NAV / what-if isolation" statements are structural, not observed.
+### `get_upcoming_obligations`
+
+1. **Exposure and reachability:** one finance entry, phase `*`, `readOnly: true`.
+2. **Execution and content:** `upcomingObligationItems` aggregates unpaid wages, scheduled payables, recorded obligations, term-loan balances, crop premiums, non-crop policies, fixed lease installments, property-tax installments, and mandatory-payment failures. `upcomingNamedDeadlines` separately publishes the review-window, operating-line due day, and covenant-check deadlines with `get_lender_status` or `file_lender_package` enabling hints.
+3. **Settlement:** read-only; no write. The payable items are also folded into `Observation.cashFlow` by the observe path.
+4. **Gap:** the operating line's own due date is present only in the `deadlines` array, while `items` contains term loans. It is therefore discoverable but not part of the payable total. This is an observability friction, not a blocked mutation (**source-verified**).
+
+## Gate assessment
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | All three tools exist once in the finance registry, are phase-open, and `get_` tools are read-only. |
+| Reachable | Pass | No finance prerequisite, certification, capacity, inventory, or hidden-state gate blocks the reads. |
+| Executed | Pass (read-only) | Dispatcher validates and normalizes; handlers execute. |
+| Effective | Partial | `get_lender_status` derives covenant and borrowing-base values from state, but credit status can disagree with `request_credit` on D ratings. |
+| Observable and recoverable | Partial | Enabling tools are named; pending disbursement details are missing, and the effective borrowing capacity after a pledge is not shown. |
+| Settled and durable | Pass | Read-only; no settlement is expected. |
+| Repeatable and economical | Partial | The orientation tools are deterministic and callable every phase; no runtime probe was authorized to establish full-year usability. |
+
+## Evidence class
+
+All claims in this file are **source-verified** against the current source, plus the design contract in `lat.md/finance.md` and `lat.md/finance-night.md`. No `runtime-probed` or `committed-artifact` claim is made.

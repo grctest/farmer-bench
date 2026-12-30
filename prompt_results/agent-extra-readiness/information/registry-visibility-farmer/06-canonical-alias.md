@@ -1,21 +1,52 @@
-# Stage 6 — Canonical alias
+# 06 — Canonical alias
 
-**Question (section 3.6):** does `canonicalToolCode` resolve any advertised alias to the canonical tool name?
+## Question
 
-## What works (source-verified)
+Does `canonicalToolCode` resolve any advertised alias to the canonical tool name?
 
-- Tool-name alias resolution is live and correct in the discovery/dispatch path, just under a different name:
-  - `src/farmbench/tools/registry.ts#TOOL_NAME_ALIASES` (line 936) merges `ENV_TOOL_NAME_ALIASES` (`input-schema-fallbacks.ts:16`, e.g. `get_field_weather -> get_field_microclimate`) and `CONSULTATION_TOOL_ALIASES` (`registry/consultation.ts:32`).
-  - `src/farmbench/tools/registry.ts#resolveToolName` (line 943) maps an alias to its canonical name; `findTool` (line 1002) checks `ALIAS_TOOL_BY_NAME` then `TOOL_BY_NAME.get(resolveToolName(name))`.
-  - `findTool` is the live dispatch resolver: `invokeToolCore` calls `findTool(name)` at `dispatcher.ts:1146`. `availableToolsForState` re-appends alias entries only when their canonical target was admitted (registry.ts:1082-1086), and `providerToolsForSession` uses `exportToolSchemas()` which is projected from `providerVisibleTools()` (aliases included, registry.ts:969/1171). So an advertised alias maps to a callable canonical tool.
-- Neither `get_info_network` nor `scout_field_visit` has an alias in the two tables, so no name-normalization gap affects them.
+## Answer and contract correction
+
+**No — `canonicalToolCode` is a result-code normalizer, not a tool-name resolver.** The prompt's stage-6 wording conflates two different authorities documented separately in `lat.md`:
+
+- `lat.md/tool-domains.md#Result codes` — `canonicalToolCode` normalizes legacy result codes (e.g. `INSUFFICIENT_FUNDS` → `INSUFFICIENT_CASH`).
+- `lat.md/tools.md#Tool contracts and perception` — tool-name aliases are normalized by `resolveToolName` / `TOOL_NAME_ALIASES`; enabling-tool hints use `resolveEnablingTool` / `ENABLING_TOOL_NAME_ALIASES`.
+
+## Source trace
+
+| Symbol | Location | Live callers | Behaviour |
+|---|---|---|---|
+| `TOOL_NAME_ALIASES` | `src/farmbench/tools/registry.ts:974` | `resolveToolName` (`registry.ts:981`) | merges `ENV_TOOL_NAME_ALIASES` + `CONSULTATION_TOOL_ALIASES` (7 entries) |
+| `resolveToolName` | `src/farmbench/tools/registry.ts:981` | `findTool` (`registry.ts:1040`), `availableToolsForState` (`registry.ts:1136`) | maps alias → canonical name |
+| `findTool` | `src/farmbench/tools/registry.ts:1040` | `invokeToolCore` (`dispatcher.ts:1189`), `toolAcceptsDryRun`, validation | resolves alias definitions before dispatch |
+| `ALIAS_TOOL_ENTRIES` | `src/farmbench/tools/registry.ts:986` | appended in `availableToolsForState` (`:1134`) | alias definitions carry the same handler and phase |
+| `canonicalToolCode` | `src/farmbench/tools/tool-codes.ts:1053` | single live caller: `envelope` in `dispatcher.ts:730` | maps legacy result codes onto canonical families; unrelated to tool names |
+| `resolveEnablingTool` | `src/farmbench/engine/enabling-tool-aliases.ts:7` | `engine/observe.ts:4966`, `observe-alerts.ts:3115` | maps historical enabling hints onto registered ids |
+
+## Probe evidence (`runtime-probed`, seed 1)
+
+`probes/probe-alias-and-phase.seed1.out`:
+
+- `aliasCount: 7`; `resolvableAliases: 7`.
+- All 7 aliases are published in evening discovery alongside their canonical tools (e.g. `get_field_weather->get_field_microclimate`, `request_consultation->manage_consultation`).
+- Dispatching `get_field_weather` with `{ fieldId }`: `ok: true`, `code: OK`, `status: ok`, `foundTool: get_field_weather`, `canonical: get_field_microclimate`, listed in session discovery and present in `availableToolsForState`.
+- Dispatching `request_consultation` lands on the alias's request-only schema (`VALIDATION_ERROR` listing the required specialist/topic/brief fields), proving it routed to the canonical `manage_consultation` handler rather than `UNKNOWN_TOOL`.
+- `canonicalToolCode('INSUFFICIENT_FUNDS') === 'INSUFFICIENT_CASH'`, `canonicalToolCode('UNKNOWN_TOOL') === 'NOT_FOUND'`, `canonicalToolCode('get_field_weather') === 'get_field_weather'` (pass-through — it does not resolve tool names).
+
+`probes/probe-alias-and-phase.seed1.out` also shows the phase-gated info tool `manage_consultation` (`M/A/E`) listed and returning `OK` for `action: 'status'` in morning, afternoon and evening.
+
+## What works
+
+- The real tool-name alias path (`resolveToolName` → `findTool`) resolves all 7 aliases in both discovery and dispatch.
+- Alias entries inherit the canonical tool's phase and state gates (`availableToolsForState` only appends an alias when its canonical name was admitted).
+- `canonicalToolCode` correctly normalizes result codes on every envelope and has a real live caller.
 
 ## What is broken or missing
 
-- **`canonicalToolCode` is not a name resolver (F2).** `src/farmbench/tools/tool-codes.ts#canonicalToolCode` (line 980) maps legacy *result-code* strings via `LEGACY_TOOL_CODE_ALIASES` into canonical error families; unlisted strings pass through. Its only live caller is `src/farmbench/runner/dispatcher.ts#envelope` (line 714), where it feeds `toolStatusForCode` and `requireToolResultCode`. It never touches tool names. The prompt's step-6 expectation ("does canonicalToolCode resolve any advertised alias to the canonical tool name?") is therefore aimed at the wrong helper. This is a documentation/naming defect, not a functional one; `lat.md/tool-domains.md#Result codes` and `lat.md/error-model.md#Tool result codes` correctly describe canonicalToolCode as a code normalizer and note it is "opt-in only".
+- **Finding 5 (Info):** the prompt's stage-6 statement that `canonicalToolCode` resolves advertised tool-name aliases is incorrect. No runtime defect: the actual resolver is `resolveToolName`/`findTool`, and alias dispatch works. Fix is documentation/test wording: point alias checks at `resolveToolName`/`TOOL_NAME_ALIASES`, and keep `canonicalToolCode` scoped to result codes.
 
-## How to fix
+## Evidence classes
 
-- No code change is required for alias dispatch. Document in the audit/persona that tool-name aliases resolve via `resolveToolName`/`findTool`, not `canonicalToolCode`; optionally rename `canonicalToolCode` to `canonicalToolResultCode` (with a barrel alias) to prevent recurring confusion.
+`source-verified`: symbol locations and callers.
+`runtime-probed`: alias dispatch and canonicalization outputs from the seed-1 probe.
+`unit-test`: `tests/unit/tools/tool-name-surface.test.ts` asserts every alias resolves, dispatches and follows phase/state gates (11 passing tests).
 
-**Live-caller chain:** `canonicalToolCode` (`tool-codes.ts:980`) ← sole caller `dispatcher.ts#envelope` (`:707`, call `:714`) ← called from `invokeToolCore` result assembly (`:1698-1712`). Name path: `resolveToolName` (`registry.ts:943`) ← `findTool` (`:1002`) ← `invokeToolCore` (`:1146`) and `availableToolsForState` alias filter (`:1085`).

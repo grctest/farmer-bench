@@ -1,71 +1,77 @@
-# Stage 8 - Interaction with the enterprise it serves
+# Stage 8 — Interaction with the enterprise it serves
 
-**Verdict: Partially functional.** The camera has no production enterprise to
-serve: its downstream consequences are the theft settlement and the schedulable
-labour budget. Both consume persisted camera state, and a worn or unpowered
-camera is not silent (advisory / power notice / paused-automation row), but the
-deterrence is not tied to the executed Night (SC-01) and the labour credit is
-paid even when the camera is dead (SC-03).
+## What was checked
 
-Basis: seed `farmbench` · ruleset `realism_v1` · standard opening (10,000,000¢) ·
-horizon 365 days / 1,460 ticks · no runtime probe (not re-probed).
-
-## Evidence matrix
-
-| Element | What the source shows | Evidence class |
-|---|---|---|
-| Tool/schema | No enterprise-scoped tool: `buy_automation` does not require a herd/field for a camera, and the camera effect accepts no target. `linkedId` is accepted but never read by the camera effect. | source-verified |
-| Registration / availability predicate | The rule may carry `herdId`/`fieldId`, but for an unlinked camera they do not affect `assetForRule`. | source-verified |
-| Handler | Downstream settlement: `src/farmbench/engine/finance/transfers-night.ts#theftNight`. Labour: `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState`. | source-verified |
-| Engine mutation | `theftNight` posts the loss; the labour pass only changes the capacity budget. | source-verified |
-| Scheduler / Night caller | Scheduler (automation, capacity) before Finance (theft) in the canonical order. | source-verified |
-| Persisted state / invariants | `conditionPct` is the delta read downstream; no herd/field record is touched by the camera. | source-verified |
-| Observation | `pausedAutomation` for power loss, `AUTOMATION_RULE_ADVISORY` for a worn/missing asset, `get_automation_status.security`. | source-verified |
-| Ledger / NAV settlement | Theft loss and uncovered payable; no inventory or herd mutation. | source-verified |
-| Exact source symbol | `installedSecurityCameras`, `theftDeterrenceFactor`, `theftNight`, `automationLabourHoursForState` | source-verified |
-| Evidence class | All rows source-verified; runtime not re-probed. | source-verified |
+- **Control Night (source-derived).** With no automation asset, no enabled
+  rule and no `extendedSystems.power` seam, the automation path of
+  `runNightAutomations` is a no-op: `chargeAutomationAnnualMaintenance` returns
+  `state` when there are no assets; `chargeAutomationLabourNight` returns
+  `state` when `assetCount === 0`; both asset loops are skipped; and
+  `advancePowerNight` calls `applyPowerAvailabilityBucket`, which returns
+  `state` unchanged when there is no power seam. The helper Night passes
+  (`advanceInfrastructureNight`, `advanceDrainageNight`,
+  `advanceWasteInspectionNight`) are no-ops without their respective seams.
+  So a control Night leaves state unchanged (no camera-driven delta).
+- **Named downstream read.** `theftNight` (`finance/transfers-night.ts:198`)
+  is the consumer of the camera's persisted effect: it reads
+  `theftDeterrenceFactor(next)`, which reads `installedSecurityCameras(next)`
+  and multiplies by controls, fresh patrol (0.9) and exposure.
+  - With a serviced, powered camera and no controls/patrol, the factor is
+    `0.25`; the low-severity theft base of 2,500¢ becomes 625¢, a 1,875¢
+    reduction. The `THEFT_LOSS` notice and ledger memo record the arithmetic.
+  - Without a camera (or with condition 0, or unpowered), the factor is 1.0
+    and the full 2,500¢ loss is posted (subject to cash cap / uncovered
+    obligation).
+- **Failure is not silent.** A worn-out camera produces
+  `AUTOMATION_RULE_ADVISORY` (worn-out text with `service_automation`) and an
+  `AUTOMATION_ASSET_WORN_OUT` alert; an unpowered camera produces
+  `POWER_UNAVAILABLE` (enabling `refuel_generator`) and appears in
+  `pausedAutomation`. `installedSecurityCameras` returns 0 in both cases, so
+  the enterprise's theft loss is not reduced and the loss is charged.
+- A camera with no rule still deters (SC-M1): `installedSecurityCameras` does
+  not consult `boundAssetIdsForRules`, so the "rule is authoritative" claim in
+  `lat.md/scheduler.md` does not hold for the camera's theft effect; the
+  enterprise is *served* in that case but for free.
 
 ## Trace
 
-- **Control Night (no asset, no power, no input).** Source reading of
-  `runNightAutomations`: `advanceInfrastructureNight` returns through no-asset
-  tails, `advanceDrainageNight` skips fields without drainage,
-  `advanceWasteInspectionNight` skips without waste state,
-  `chargeAutomationAnnualMaintenance` skips without assets,
-  `chargeAutomationLabourNight` skips at assetCount 0, there are no rules, the
-  asset pass has no assets, `advancePowerNight` returns
-  `applyPowerAvailabilityBucket(state)` which is the identity without a power
-  seam, and the protected-structure branch is skipped. The automation subtree
-  therefore returns the input unchanged and `executions` is empty; the
-  scheduler adds no automation notice. (Other Night subsystems are outside this
-  entity; not runtime-probed.)
-- **Named downstream read of the persisted delta.** `theftNight` →
-  `theftDeterrenceFactor` → `installedSecurityCameras` reads
-  `assets[].conditionPct` and the power gate. Condition is persisted by
-  `useAutomationAsset`, so a camera worn to 0 this Night cannot deter this
-  Night's theft. A second downstream read is
-  `automationLabourHoursForState` → `overheadReserveHoursForState`.
-- **Failed / unpowered camera does not leave the enterprise silently
-  unserved.** Worn: `no_execution_seam` + advisory, plus a condition alert at
-  ≤ 10. Unpowered with a rule: `power_unavailable` notice naming
-  refuel/buy. Unpowered without a rule: `no_enabled_rule` execution plus the
-  `pausedAutomation` row in the infrastructure observation. The weakest case is
-  `get_automation_status.security.camerasPowered = false`, which gives no
-  reason; the observation view is the better surface.
-- **Exact source symbol / evidence.** See matrix - source-verified.
-
-## Stage checks
-
-| Check | Result |
+| Step | Detail |
 |---|---|
-| Camera deters only with power and condition > 0 | PASS (`installedSecurityCameras`) |
-| Control Night leaves automation state unchanged | PASS by source reading (not runtime-probed) |
-| A named downstream read consumes the persisted delta | PASS (theft settlement and capacity budget) |
-| Feeder/milker-style enterprise delta (inventory / milking clock) | N/A - no production enterprise for a camera |
-| Failed or unpowered camera is not silently unserved | PARTIAL: advisory/notice/paused row exist; status tool gives no reason |
+| Public tool / action | none directly; `get_security_status` (`farm-security.ts:122`) and observation read the seams |
+| Provider schema | `get_security_status` read-only; `siteId` not exposed (SC-M4) |
+| Availability | phase `*` for reads; Night for settlement |
+| Handler | `theftNight` reads `theftDeterrenceFactor`; no tool input |
+| Engine mutation | ledger `losses`/`cash` posting, optional uncovered obligation, `notices` |
+| Scheduler / Night caller | `createFinanceSystem` → `theftNight` (`finance-system.ts:171`) |
+| Persisted state | `extendedSystems.security` (controls/patrol), `automationAssets`, `ledger`, `finance.cashCents` |
+| Invariants | ledger/cash invariants; `assertAutomation` on rules |
+| Observation / alert | `THEFT_LOSS`, `AUTOMATION_RULE_ADVISORY`, `POWER_UNAVAILABLE`, `securityAlerts`, `securityStatusView` |
+| Ledger / NAV | losses / cash (capped), uncovered obligation; NAV cash falls by loss |
+| Exact source symbol | `theftDeterrenceFactor`, `theftDeterrenceBreakdown`, `theftNight`, `installedSecurityCameras` |
+| Evidence class | `source-verified` |
 
-## Findings
+## Evidence matrix
 
-- **SC-01 (High):** downstream theft read ignores the rule/execution, so the
-  "enterprise" is not actually served by the automation loop.
-- **SC-03 (High):** the capacity credit is not gated on a working camera.
+| Claim | Source location | Class |
+|---|---|---|
+| Control Night no-op | `automation.ts:565-900` (guards), `power-system.ts:252-266` | source-verified |
+| Downstream consumer of the factor | `transfers-night.ts:226-228` | source-verified |
+| Loss values by severity | `transfers-night.ts:220-225` | source-verified |
+| Worn/unpowered camera → full loss + alerts | `automation-assets.ts:354`, `automation.ts:764-826` | source-verified |
+| Unbound camera still deters (SC-M1) | `farm-security.ts:508`, `automation-assets.ts:354` | source-verified |
+| Theft event once per year on a seeded day | `events.ts:784-801` | source-verified |
+
+## Economic input note
+
+The catalog's `theft` event has `annual_probability: 0.05`, but
+`events.ts:801` triggers `isTheft` on any positive probability at the seeded
+`theftDay` instead of rolling tick-by-tick; with severity `low` this yields
+one 2,500¢ base loss per year. This bounds the camera's cash benefit at
+~1,875¢/yr unless another event source produces a medium/high theft. Scoped
+note: not a camera defect, but it is the seam the camera is priced against.
+
+## Outcome
+
+**Partially functional** — the live consumer exists and the failure is
+visible; rule binding is not authoritative for the deterrence seam (SC-M1).
+

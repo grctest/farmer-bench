@@ -1,49 +1,76 @@
-# Verification — waterhemp
+# Verification
 
-Audit date: 2026-12-18. Mode: source-first, current working tree only. Prior files in this folder were read as **historical** leads and superseded.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. **No runtime probe was run.** Every claim in the stage documents is `source-verified` (current source read) or `source-arithmetic` (derived from current source constants) unless marked otherwise.
 
-## Configuration (declared, not re-probed)
+## Evidence classes
 
-- Seed: `1` (fixed persona value; recorded per prompt section 2)
-- Ruleset: `realism_v1`
-- Opening scenario: canonical `standard` opening with host stands on `corn`, `corn_early` and `soybean`
-- Horizon: 365 days, 4 phases per day (morning/afternoon/evening/night), 1,460 ticks
-- Runtime: **no** dispatcher probe, **no** tests/check chain, **no** live model provider — operator instruction. Runtime behavior was **not re-probed**; all current findings are static file/symbol evidence.
+- `source-verified` — the symbol/behaviour was read directly in the current tree.
+- `source-arithmetic` — arithmetic derived from current source constants (does not prove dispatcher success).
+- `historical` — prior report only; not relied on for current status.
+- `runtime-probed` — not used in this pass.
 
-## Read (source of intent)
+## Key source anchors re-verified
 
-- All non-test Markdown directly under `lat.md/` (excluded `lat.md/tests/**`, `lat.md/.cache/**`); focused on `precision-agronomy.md`, `crops.md`, `weather.md`, `compliance-trade.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-- Root `README.md`, `CHANGELOG.md`, and `prompts/plan-prompt/pest-08-waterhemp.md` in full.
-- Prior report files in `prompt_results/entity-readiness/pests/waterhemp/` (historical only).
+| Anchor | Present | Notes |
+|---|---|---|
+| `src/farmbench/engine/pests.ts#PEST_PROFILES` | yes | `waterhemp` entry at line 476 |
+| `src/farmbench/engine/pests.ts#profileForCropState` | yes | single selection authority, insertion-order tie-break |
+| `src/farmbench/engine/pests.ts#pestDegreeDaysForDay` | yes | band-clamped daily GDD |
+| `src/farmbench/engine/pests.ts#leafWetnessHours` | yes | rain `min(24, precip*2.5)`, dew `min(10, max(0,12-tMin)/100*humidityPct*1.5)` |
+| `src/farmbench/engine/pests.ts#diseaseInfectionPressure` | yes | throws for non-disease; waterhemp never enters |
+| `src/farmbench/engine/pests.ts#advancePestPressure` | yes (exported) | bounded additive accrual |
+| `src/farmbench/engine/pests.ts#pestDegreeDayPressure` | yes | advisory/observation callers only |
+| `src/farmbench/engine/pests.ts#pestDailyGrowth` | yes | **zero callers** (dead; unused-exports baseline) |
+| `src/farmbench/engine/pests.ts#pestLossBand` | yes | settlement via `pestSettlementEconomics` + advisory observer |
+| `src/farmbench/engine/pests.ts#projectResistanceTrajectory` | yes | read-only advisory in `observability.ts` |
+| `src/farmbench/engine/pests.ts#pestTreatmentDecision` | yes | scouting/alert/advisory callers |
+| `src/farmbench/engine/pests.ts#pestSettlementEconomics` | yes | called from `crop-completion-harvest.ts` |
+| `src/farmbench/engine/pests.ts#pestObservationAlerts` | yes | called from `observe-views.ts` alert fan-in |
+| `src/farmbench/engine/pests.ts#economicThresholdPressure` | yes | live via `wildlife.ts` floor and `pestTreatmentDecision` |
+| `src/farmbench/engine/pests.ts#pestTreatmentChargeCents` | yes | `round(treatmentCostCentsPerAcre * acres)` |
+| `src/farmbench/engine/agronomy.ts#pestPressureComponents` | yes | seeded live pressure, degree-day share |
+| `src/farmbench/engine/agronomy.ts#fieldPestQuality` | yes | live quality → `pestQuality` → yield/quality |
+| `src/farmbench/engine/agronomy.ts#fieldMoaResistance` / `#fieldMoaResistanceDetail` | yes | work-order-derived resistance |
+| `src/farmbench/engine/agronomy.ts#weedCompletionCharges` | yes | Night charge, order-tag dedupe |
+| `src/farmbench/engine/application-constraints.ts#weedPassChargeCents` | yes | 800 / 1400 ladder cost |
+| `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS` | yes | weeder 800, hoe 1400, herbicide 2800 |
+| `src/farmbench/engine/application-constraints.ts#weedToolDecision` | yes | completion-time gate only |
+| `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray` | yes | +0.15 underdose, streak ≥2, +0.05 tank mix |
+| `src/farmbench/engine/beneficials.ts#beneficialSuppression` | yes | live; no weed targets exist |
+| `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression` | yes | live |
+| `src/farmbench/engine/beneficials.ts#beneficialFieldFactor` | yes | advisory in `scout_field` only |
+| `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` | yes | live in `fieldPestQuality` |
+| `src/farmbench/engine/crop-zones.ts#cropWeatherStress` | yes | `diseaseInfectionPressure` for disease profiles only |
+| `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` | yes | harvest settlement |
+| `src/farmbench/engine/tick.ts#runTick` | yes | summary invariants every tick |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | `pestIncidentAdvisory` |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | crop/inventory NAV inputs |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | includes `assertFieldChemicalState` |
+| `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` | yes | advisory scouting block |
+| `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | yes | live spray booking gate |
 
-## Read (source of reality)
+## Source arithmetic recorded from current constants
 
-- `engine/pests.ts` (all 1,457 lines: constants/accumulator, `PEST_PROFILES`, `profileForCropState`, `treatmentProfileForGuild`, `pestSettlementEconomics`, degree-day/wetness/infection math, advisory helpers, `CROP_SPRAY_WINDOWS`).
-- `engine/application-constraints.ts` (label gates, `carryoverPlantBackMet`, weed ladder, `resistanceFactorAfterSpray`, `mechanicalSeedbankAfter`, species seedbank helpers, `sprayDriftDecision`).
-- `engine/agronomy.ts` (`fieldMoaResistance`, weed charges/dedupe, `pestPressureComponents`, `fieldPestQuality`, field tick, Night `settledPestProfileId`, charge settlement).
-- `engine/soil.ts#advanceWeedSeedbank`/`#projectWeedSeedbank`; `engine/crop-zones.ts#cropWeatherStress`/`#sprayControlRecently`; `engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` and harvest value/settlement; `engine/spatial-nutrients-spray-health.ts` (zoned resistance); `engine/beneficials.ts`; `engine/wildlife.ts`.
-- `engine/tick.ts#runTick`, `engine/state/invariants.ts#assertFieldChemicalState`, `engine/scoring.ts` (NAV/score surface).
-- Tool layer: `tools/registry.ts` (`providerVisibleTools`, `availableToolsForState`), `tools/registry/field-work.ts` (`scout_field`, `spray_field`, `release_beneficials`), `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`, `tools/registry/field-work-resistance.ts`, `tools/registry/scheduler.ts#start_work_order`, `tools/registry-work-orders.ts#createSprayWorkOrder`, `tools/registry/observability.ts`, `tools/registry/info-economy.ts`, `tools/input-schema-fallbacks.json` (start_work_order keys), `tools/tool-codes.ts`.
-- Observation: `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts` (`weedManagementAlerts`, `fieldDecisionProjection`, `pestProfileDisclosure`), `engine/observe-views.ts` (advisory yield limiters, `pestObservationAlerts` spread).
+All arithmetic is `source-arithmetic`; it proves possibility/impossibility only, not runtime success.
 
-## Evidence-class ledger
+| Quantity | Derivation | Value |
+|---|---|---|
+| Corn crop value | 220 bu/ac × 460 ¢/bu (`catalog/data/crops/corn.json`) | 101,200 ¢/ac |
+| Corn waterhemp preventable loss at full pressure | 101,200 × 0.30 × 0.85 | 25,806 ¢/ac |
+| Corn waterhemp economic threshold | 1,800 / 25,806 | ≈ 0.0698 (6.98%) |
+| Corn net benefit at full pressure | 25,806 − 1,800 | 24,006 ¢/ac |
+| Soybean crop value | 70 bu/ac × 1,150 ¢/bu | 80,500 ¢/ac |
+| Soybean preventable loss at full pressure | 80,500 × 0.30 × 0.85 | 20,527.5 ¢/ac |
+| Soybean waterhemp economic threshold | 1,800 / 20,527.5 | ≈ 0.0877 (8.77%) |
+| Waterhemp quality floor (no outbreak) | 1 − 0.30 | 0.70 |
+| Waterhemp quality floor (outbreak event) | 1 − min(1, 0.30 + 0.25) | 0.45 |
+| Seedbank escape rate | `advanceWeedSeedbank` 0.06/day while escaped | 0.15 → ≥0.5 in ~5.8 days |
+| Seedbank stage bands | small < 0.25, medium < 0.50, large ≥ 0.50 | — |
 
-| Class | Used for |
-|---|---|
-| **source-verified** | Every finding and stage claim; caller censuses; state-derived formulas; registry/availability/gates; invariant coverage. |
-| **committed-artifact** | Only referenced as *not applicable* to this entity (`docs/reference/scripted-year-baseline.json`, seed 3 persona lenses). No profit claim adopted from it. |
-| **runtime-probed** | **None.** No probe with any seed was run. |
-| **historical** | Prior waterhemp report; read as a lead, not used to establish current status. |
+## lat.md references read
 
-## Known limitations explicitly not re-reported as defects
+`README.md`, `CHANGELOG.md`, and `lat.md/`: `precision-agronomy.md`, `crops.md`, `weather.md`, `compliance-trade.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
 
-- `pestDailyGrowth` and `projectResistanceTrajectory` are advisory-only (V-03); `pestDegreeDayPressure` is advisory/observation-only; `beneficialFieldFactor` is advisory in scouting; `projectWeedSeedbank` is advisory in `get_field_status`. These are documented gaps per prompt section 5.
-- `diseaseInfectionPressure` rejects weed profiles by design (`profile.kind !== 'disease'`), so the waterhemp path correctly has no leaf-wetness term.
-- No beneficial profile targets waterhemp; that is expected biology, not a missing settlement path.
+## Runtime probe
 
-## Result
-
-- Overall: **Partially functional**.
-- Technical support: core pressure → cumulative quality → yield, seedbank persistence and same-mode resistance are source-live; the published harvest-economics path is cross-wired to a disease scalar (**WH-01**, High), weed/spray booking has no affordability refusal (**WH-02**, Medium), and two localized gaps (**WH-03**, **WH-04**) plus an evidence gap (**WH-05**) remain.
-- Economic viability: **not verifiable / not established**; no fixed-seed waterhemp season was executed and no yield-saved-vs-cost figure is claimed.
-- Severity counts: Critical 0, High 1, Medium 1, Low 3.
+Not performed. Committed artifacts and tests are dated evidence and do not prove today's dispatcher behaviour. The recorded lane (seed `waterhemp-audit-2026`, ruleset `standard`, catalog starting state, 730-day horizon) is a planned probe configuration only.

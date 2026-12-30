@@ -1,32 +1,95 @@
 # Stage 4 — Dispatcher execution
 
-**Question:** does the canonical call reach `invokeTool` and mutate real farm state?
+**Question:** does the canonical call reach `invokeTool` and mutate real farm
+state?
 
-## Documented intent
+## What the contract says
 
-- `lat.md/tools.md#Dispatcher sessions` (lines 19–23): `invokeTool` enforces budgets, bankruptcy, validation, idempotency and transcript recording; `invokeBatch` runs calls in order; `invokeToolCore` applies a fixed guard order before any handler runs. A handler returns a replacement `FarmState` that the dispatcher commits.
-- `lat.md/runner-internals.md#Guards, limits, and validation` (lines 23–29): single guard order `ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`, shared by direct and dispatcher entry points via `invokeToolCore`.
+`lat.md/runner-internals.md` describes both direct and dispatcher calls running
+through `invokeToolCore`, so one guard precedence applies. The dispatcher
+(`src/farmbench/runner/dispatcher.ts`) is the sole tool boundary; the
+perturbation helpers sit outside it and feed canonical `BatchCall` objects in.
 
-## Source trace (source-verified)
+## Live caller chain
 
-- `src/farmbench/providers/session.ts#runProviderDay` line 1191: `invokeBatch(session, canonicalCalls)` — only post-translation calls enter dispatch.
-- `src/farmbench/runner/dispatcher.ts#invokeBatch` (lines 1766–1855): validates `end_phase`/`end_day` placement and exam isolation, snapshots mutable state, then for each call `await invokeToolInternal(session, call.name, call.args, call.callId, false)` (lines 1812–1822). Mutating calls apply in order; a rejection does not discard others' effects.
-- `src/farmbench/runner/dispatcher.ts#invokeTool` (lines 944–966) and `#invokeToolInternal` (973–994): idempotency key + stateHash witness; delegates to `invokeToolDispatch`.
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore` (lines 1084–...): guard chain; `findTool(name)` at line 1146 resolves the **canonical** registry name. If no tool (or non-agent-admitted), it returns `UNKNOWN_TOOL` with a 3-strike `LIMIT_REACHED` lock (lines 1149–1176). Phase gating at 1178; then validation, bankruptcy, handler invocation and state commit.
-- Handler contract (`lat.md/tool-plumbing.md` lines 5–7): `ToolDefinition.invoke(state, args, context) → { state, code, data }`; the dispatcher commits the replacement state.
+1. `runProviderDay` (`src/farmbench/providers/session.ts`, line 1127) translates
+   each raw call via `translatePerturbedCall`.
+2. It calls `invokeBatch(session, canonicalCalls)` (line 1202), which invokes
+   `invokeTool`.
+3. `invokeTool` (`src/farmbench/runner/dispatcher.ts`, line 961) calls
+   `invokeToolCore` (line 1124), which validates phase, arguments, round budget
+   and tool availability, then dispatches into the tool registry and engine.
+4. The session records `toolCalls: canonicalCalls.map(call => call.name)` in
+   the transcript.
 
-## What works
+There is no perturbation code inside `invokeTool`/`invokeToolCore`. A renamed
+call must arrive as a canonical tool name or the tool contract will reject it
+as `UNKNOWN_TOOL`.
 
-- The canonical name produced by `translatePerturbedCall` is exactly what `findTool` looks up, so a correctly translated call reaches the live handler and mutates real farm state (cash, inventory, work orders, NAV).
-- There is **no silent wrong-tool path**: a suffixed name that failed translation would resolve no tool and be rejected (`UNKNOWN_TOOL`), not applied to a different handler. The suspected seam is therefore not reachable from the translation code.
-- `invokeDirectTool` also delegates to `invokeToolCore`, so human-play and provider runs share one guard chain (`lat.md/runner-internals.md`, line 5).
-- Reads are projected, not mutated: `observationWithSessionContext` (`src/farmbench/runner/dispatcher-transcript.ts:63–98`) applies observability only; no perturbation touches the resulting state.
+## What works (runtime-probed)
 
-## What is broken or missing
+`probes/probe-01-roundtrip-provider-day.seed1.ts` drives a real provider-day
+loop with a scripted adapter at seed `1`. Under `renamed`, the adapter emits
+`_v2` names and the canonical dispatcher executes every call:
 
-- No runtime probe was run (operator constraint), so "mutates real state" is a static conclusion from the call chain above, not an executed observation.
-- The guard order makes the *absence* of a mutation visible: a mistranslated name yields `UNKNOWN_TOOL` after 3 identical calls (`LIMIT_REACHED`), which a verifier would need to compare across profiles — see [06-verifier.md](06-verifier.md). Today no gate compares those codes/roots across profiles.
+| Tool | Code | Data present |
+|---|---|---|
+| `order_input` | `PARTIAL_FILL` | input order accepted |
+| `start_work_order` | `OK` | work order `WO-001` created |
+| `get_field_status` | `OK` | field `F-001` status |
+| `get_work_orders` | `OK` | work-order list contains `WO-001` |
+| `get_observation` | `OK` | full observation |
 
-## Fix
+State moved from boot hash `05f4e207cc50c37c…`, boot cash `10,000,000` to final
+state hash `289a9b45862a7895…`, cash `9,859,266`, NAV `22,051,821`, work-order
+count `1`. The same sequence under `baseline` produced the same values. This is
+real state mutation, not a no-op or notice-only result.
 
-- No dispatcher change is required for the `_v2` lens. The actionable fix is at the evidence layer: record the canonical call name/arg hashes and resulting `stateHash` per profile so a verifier can assert they match. See F1/F8.
+## What is broken
+
+### M1 — successful transcript entries drop `toolCallTranslations`
+
+As detailed under stage 3, `src/farmbench/providers/session.ts` computes the
+alias→canonical pairs but only writes them in the batch-error transcript
+entry (lines 1254–1272). The successful entry (lines 1300–1330) omits them.
+
+Observed in `probes/probe-01-roundtrip-provider-day.seed1.out`: for `renamed`,
+`emittedCalls` contains `*_v2`, but `toolCallTranslations` is `[]`.
+
+**Fix:** include the field in the success entry.
+
+### H2 — the public `run` CLI's deterministic drivers cannot exercise this path
+
+The requested audit command is
+`run --seed 1 --perturbation <baseline|renamed>`. In
+`src/farmbench/cli/commands/run.ts#runRunCommand`:
+
+- `noop_loop` (default) calls `runDispatcherNoopYears` with the perturbation
+  option, but that function (`src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears`)
+  only stamps `runConfig` provenance and repeatedly calls `end_phase`/`end_day`.
+  No prompt is built, no provider call exists, and no call is translated.
+- `scripted_farm_year` calls `runScriptedFarmYears` with an options object that
+  omits perturbation entirely (lines 318–329). `ScriptedRunOptions`
+  (`src/farmbench/runner/scripted.ts`, lines 147–160) has no perturbation field.
+- Only `--driver ai` forwards `--perturbation` to `runSeasonCli`, which then
+  reaches `runProviderDay` through `orchestrateSeason`/`executeAttempt`.
+
+So the "run twice at `--seed 1` and compare" workflow from the prompt cannot be
+performed with the deterministic CLI drivers. It requires a custom probe (as
+done here) or a live `--driver ai` season.
+
+**Fix:** thread `perturbation` into `ScriptedRunOptions` /
+`runScriptedFarmYears` and install a deterministic scripted provider driver
+that emits the perturbed call names; or add a dedicated round-trip probe CLI
+that runs both profiles and compares canonical hashes.
+
+## What is missing for an AI agent
+
+The dispatch contract is sound: translated calls reach the same guard and state
+machine. What is missing is a public way to run the comparison and an audit
+record that shows the translation occurred.
+
+## Verdict for this stage
+
+**Pass for reachability and state mutation; FAIL for the public CLI path (H2)
+and translation evidence (M1).**

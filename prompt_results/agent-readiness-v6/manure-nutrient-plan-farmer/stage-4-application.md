@@ -1,26 +1,92 @@
 # Stage 4 — Application
 
-**Stage verdict:** **Partially functional (source-verified); runtime not re-probed.** `apply_manure` is exposed in every phase (mutations blocked at Night by the dispatcher), validates units/method, uses state-derived setback/water-class/incorporation/AU, records violations instead of hard-refusing (free will with fines), applies efficacy-scaled nutrients exactly once to `field.soil` while keeping gross values in the record, draws the mass from the herd pool and storage, and feeds the Night inspection lottery. Two defects: global-weather winter/rain gating (MF-10) and the unreachable emergency-variance exemption (MF-08). Labor, machinery and spreading cost are explicitly unmodeled (documented).
+Goal: apply stored manure with honest efficacy, setback, incorporation and winter gates,
+record violations rather than silently blocking, and leave soil nutrients consistent.
+
+## Surface (source-verified)
+
+| Tool | Order / phase | Handler → engine | Evidence |
+|---|---|---|---|
+| `apply_manure` | 19 / `*` | `src/farmbench/tools/registry/manure.ts#manureToolEntries` → `applyManure` | source-verified |
+| `issue_dnr_variance` | 19.05 / `M/A/E` | → `issueManureVariance(state, clock)` | source-verified |
+
+`apply_manure` is `*`, but the dispatcher rejects any non-read tool during the
+non-interactive night phase (`dispatcher.ts` `PHASE_NOT_ALLOWED`, "night is
+non-interactive; commit actions before end_phase"). A read-only rejection path
+(`isReadOnlyTool`) applies to read tools only.
+
+Required args: `field_id`, `herd_id`, `manure_kg`, `application_method`.
+Optional: `acres`, `hours_to_incorporation`, `water_class`,
+`incorporated_within_24h_same_date`, `permanent_vegetated_buffer_ft`, `snow_cover_cm`,
+`ground_frozen`, `emergency_dnr_variance`, `animal_unit_capacity`.
+
+## Handler sequence (source-verified, `applyManure`)
+
+1. Field exists (`UNKNOWN_FIELD`), herd exists (`UNKNOWN_ID`), `manure_kg` finite > 0
+   (`VALIDATION_ERROR`), ≤ herd's `manureKg` (`INSUFFICIENT_INVENTORY`), `acres` ≤
+   `field.acres` (`CAPACITY_EXCEEDED`).
+2. `application_method` in {`immediate_incorporation`, `incorporated_within_1_to_4_days`,
+   `surface_broadcast`}; malformed numeric/boolean optional args rejected before any write.
+3. `calculateManureNutrients` → `null` gives `UNSUPPORTED` for unknown species.
+   `validateManureProfile` validates the calibrated bands.
+4. Winter gate: only when profile basis is `thousand_gallons` **and**
+   `animalUnitCapacity ≥ 500` (the assessment itself requires > 500) does the calibrated
+   `manureWinterSpreadAssessment` run; otherwise `isWithinProvisionalWinterManureBan`
+   (days 296–365 and 1–32).
+   - `snowCoverCm` is hard-coded from weather as `5` when precip > 0 and tMin ≤ 0, else 0.
+   - `groundFrozen` = `tMin ≤ 0 || field.soil.temperatureC ≤ 0`.
+   - `emergencyDnrVariance` comes only from `manureVarianceActive(state, yearIndex)` — a
+     persisted `emergency_dnr_variance` record; a caller boolean is echoed in `ignoredArgs`.
+5. Extra efficacy cuts and recorded violations: field soil ≤ 0 °C (frozen), heavy rain
+   (`precipMm > 25`), setback breach (`manureSetbackCheck`, field-derived distances),
+   unknown setback distances, late/absent incorporation (`manureIncorporationTiming`),
+   insufficient freeboard on any facility (`manureStorageSafe`). Repeat runoff ≥ 3 adds a
+   `community_complaint`.
+6. `scaleNutrientsByEfficacy(calculation, efficacyFactor)` settles into soil via
+   `applyNutrients` + `withOrganicMatter`; the persisted record keeps the **gross**
+   calculation with an explicit `efficacyFactor` so `appliedN = yearOneAvailable −
+   volatilized` and the factor is applied once to soil.
+7. `validateManureApplicationRecordUnits` throws `TypeError` on any unit imbalance;
+   `removeManureFromPool(flagged, manureKg, herdId)` then `drawManureFromStorage`; the
+   record is stamped `storageDrawn: true`.
+8. Response publishes `record`, `efficacyFactor`, `warnings`, `applicationRules`
+   (setbacks, winter assessment, plan-required block, gross vs applied nutrients),
+   `laborMachineryAndSpreadingCost: 'not_modeled'`, `frozenGroundAndSnowCoverChecks: 'modeled'`,
+   `ignoredArgs`.
+
+## Caller-trust checks (source-verified)
+
+- `animal_unit_capacity` is ignored and echoed; winter/plan thresholds read state.
+- `snow_cover_cm`, `ground_frozen`, `emergency_dnr_variance` are ignored and echoed.
+- `water_class` / `incorporated_within_24h_same_date` / `permanent_vegetated_buffer_ft`
+  are ignored unless the field carries them; state values win.
+- `hours_to_incorporation` is honoured (calibrated loss band) and must be finite ≥ 0.
+- `acres` is capped at `field.acres`.
+
+## Gates traced
+
+`manureSetbackCheck` (`MANURE_SETBACK_M` 30/30/90 m; calibrated 200/50/800 ft via
+`manureSetbackMetres`), `manureVolatilizationLossFraction` (5% / 22.5% / 40%),
+`isWithinProvisionalWinterManureBan`, `MANURE_WINTER_RULES` (snow 296–32 min 10 cm,
+frozen 338–32, liquid CFO > 500 AU, variance exemption), `manureIncorporationTiming`.
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `apply_manure` (phase `'*'`), generated provider schema admits `fieldId/field_id`, `herdId/herd_id`, `manureKg/manure_kg`, `acres`, `applicationMethod/application_method`, `hoursToIncorporation/hours_to_incorporation`, `waterClass/water_class`, `incorporatedWithin24hSameDate/...`, `permanentVegetatedBufferFt/...`, `snowCoverCm/...`, `groundFrozen/...`, `emergencyDnrVariance/...`, `animalUnitCapacity/...`; `dry_run` not in `DRY_RUN_DOMAINS` for this domain | Single entry (`manure.ts#manureToolEntries` order 19, phase `'*'`, domain `field_work`). Description names all required/optional args. Not in `REQUIRED_TOOL_ARGS`, so provider schema marks them optional while description says "Requires …" | `applyManure(state,args,context)`: validates field/herd, finite positive `manureKg`, `0 < acres ≤ field.acres`, method enum, optional numeric/boolean inputs | Applies `scaled.soilApplication` once to `fields[fieldIndex].soil` with `withOrganicMatter(...)`; writes `DrawnApplicationRecord` with gross nutrients + `efficacyFactor`; draws herd pool and storage | No work order; Night `appliedTodayKg` skips `storageDrawn` records; Night inspection lottery prices violations | `compliance.manureApplicationRecords`, `compliance.violations`, `livestock[].manureKg`, `manureStorage.facilities[].levelKg`/massLedger; `assertManureApplicationRecords` checks ids unique, nutrient mass balance, per-acre identities, date/tick coherence | `applicationRules` display-only projection of setbacks/winter/plan/gross-vs-applied; `get_manure_applications`; `engine/observe.ts#manureReadinessObservation` lists applications with `efficacyFactor`, `setbackBreach` | No direct cash posting (labor/machinery/spreading cost unmodeled); NAV via soil nutrient effect and risk | `tools/registry/manure.ts#applyManure` (216), `#scaleNutrientsByEfficacy` (177), `engine/manure-application.ts#calculateManureNutrients` (456), `#manureSetbackCheck` (646), `#manureWinterSpreadAssessment` (204), `#manureIncorporationTiming` (717) | source-verified |
-| Reachable | Requires an existing herd with `manureKg ≥ manureKg`; opening 60-layer herd starts at 0 and accrues 1.5 kg/day, so early-season calls fail `INSUFFICIENT_INVENTORY`; method must be one of three; `field_id` must resolve | Advertised even without herd (handler returns `UNKNOWN_ID`) — friction, not hidden state | Caller `waterClass`/`animalUnitCapacity`/buffer/incorporation/snow/frozen/variance values are validated then ignored (`ignoredArgs`), state supplies the authoritative values | — | — | — | `UNKNOWN_FIELD`, `UNKNOWN_ID`, `INSUFFICIENT_INVENTORY`, `CAPACITY_EXCEEDED`, `VALIDATION_ERROR`, `UNSUPPORTED` codes | — | `tools/registry/manure.ts#applyManure` (222–294, 333–415) | source-verified |
-| Executed | Dispatcher normalizes aliases then validates; at Night the mutation is rejected `PHASE_NOT_ALLOWED` (source-verified) | — | All checks precede any mutation; on inventory shortfall after `flagged` violations, returns the *original* `state` (no partial write) | Mass drawn via `removeManureFromPool(flagged, manureKg, herdId)` then `drawManureFromStorage`; efficacy-scaled N/P/K applied via `applyNutrients` | Night: `appliedTodayKg` excludes `storageDrawn` records so no double draw | — | `recordViolation` kinds `manure_runoff`, `manure_window`, `manure_frozen`, `community_complaint` (after 3 runoff breaches) | No ledger post | `tools/registry/manure.ts#applyManure` (711–719), `engine/manure-storage.ts#appliedTodayKg` (539) | source-verified |
-| Effective | Units canonical: profiles are lb/ton or lb/1,000 gal (`MANURE_NUTRIENT_UNITS`); kg converted by 907.18474 kg/ton and 3,785.41 kg/1,000 gal; lb/ac → kg/ha; P₂O₅/K₂O → elemental. Gross record keeps `yearOneAvailableNitrogenLb − volatilizedNitrogenLb = appliedNitrogenLb`; soil gets gross × `efficacyFactor` exactly once | — | — | — | — | `validateManureApplicationRecordUnits` throws `TypeError` on mass-balance or per-acre drift; invariant repeats all checks | `applicationRules` publishes required setbacks, winter windows, plan-required determination, gross/applied effects — all from engine authorities | — | `engine/manure-application.ts#validateManureApplicationRecordUnits` (387), `#calculateManureNutrients` (456), `engine/state/manure-invariants.ts#assertManureApplicationRecords` (27) | source-verified |
-| Observable/recoverable | Warnings pushed: `setback_unknown`, setback breach, `incorporation_late`, `unsafe_freeboard`, `repeat_runoff`, `winter_rule:*`/`winter_ban_window`, `frozen_ground`, `heavy_rain`; each maps to efficacy cut + violation | — | — | — | — | — | `get_manure_applications` (year filter); `get_field_status` nutrient read; notices map via `noticeEnablingTool` | — | `tools/registry/manure.ts#applyManure` (503–644), `tools/registry/observe.ts#get_manure_applications` | source-verified |
-| Settled/durable | Record id `MANURE-<5-digit sequence>` from `priorRecords.length + 1`; invariant enforces uniqueness; no pruning found, so ids stay unique within a run | — | — | — | Violations persist into Night inspection lottery (10% nightly draw, +15% per repeat kind) | — | — | Fines post via `postCappedLiabilityOnce`/`payOrAccrue` in the compliance Night path | `tools/registry/manure.ts#applyManure` (653), `engine/finance/compliance-night.ts#inspectionLotteryNight` | source-verified |
-| Repeatable/economical | Two applications both draw mass and write unique records; guard paths (bad method, over-acres, no inventory) return unchanged state | — | — | — | — | — | — | No spreading cost modeled (documented); repeated unsafe applications escalate to neighbour complaint | `tools/registry/manure.ts#applyManure`, `engine/manure-application.ts#manureIncorporationTiming` | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed — single entry, schema admits all args | Pass | fallback key list for `apply_manure` carries every documented key in both spellings |
+| Reachable — state prerequisites (`herd`, `field`, manure mass) | Pass | herd pool / storage hold the mass; free-will rejections are specific |
+| Executed — handler validates before mutating | Pass | all rejections return the pristine `state` |
+| Effective — nutrients applied once, persisted | Pass | gross record + `scaleNutrientsByEfficacy`; `validateManureApplicationRecordUnits` |
+| Observable — warnings, efficacy, rules, next tool | Pass | `applicationRules`, `warnings`, `ignoredArgs` |
+| Settled — obeys free-will-with-fines | Pass | violations recorded via `recordViolation`; inspection lottery later |
+| Repeatable — guard paths fail safely | Pass | invalid units throw loud; rescaling is idempotent per call |
 
-## Complete trace
+## Outcome
 
-1. **Validation order:** field → herd → `manureKg` finite positive and ≤ herd pool → `0 < acres ≤ field.acres` → `isManureApplicationMethod` → optional numeric/boolean checks → `hours_to_incorporation` finite ≥ 0 → `calculateManureNutrients` → `validateManureProfile` → violation/efficacy passes → record-unit validation → soil mutation → pool/storage draw.
-2. **Caller trust:** `waterClass = field.waterClass` (line 374); `incorporatedWithin24hSameDate` and `permanentVegetatedBufferFt` are read from the field, not the caller; `animalUnitCapacity` comes from `manureManagementStatus(...).animalUnitCapacity`; `emergencyDnrVariance` from `manureVarianceActive(state, yearIndex)`. Caller-supplied variants are validated, echoed in `ignoredArgs`, and cannot change the branch. **No caller-forged setback/winter/nutrient values (source-verified).**
-3. **Free will with fines:** breaches do not refuse; they multiply `efficacyFactor` (setback 0.5, unknown distances 0.5, frozen ground 0.5, winter 0.5, heavy rain >25 mm 0.5, unsafe freeboard 0.5, late incorporation 0.7) and call `recordViolation`. This matches the documented design (not a hard winter/setback refusal).
-4. **Regional vs field-local weather (MF-10):** winter uses `dailyWeather(context?.seed ?? 'farmbench', state.clock.day)` for snow/frozen and heavy rain; `applyFinishedCompost` explicitly uses `weatherForField(...)` because "the regional series alone ignores a frost pocket that decides whether compost is prohibited." The same winter authority is therefore fed different weather bases on the two manure paths.
-5. **Variance (MF-08):** the only exemption is a persisted `manureVariances` row of kind `emergency_dnr_variance` with `issuedYearIndex === yearIndex`. Grep found **no writer** in `src/farmbench` (only readers and invariant). The advertised `emergency_dnr_variance` tool argument can only ever be echoed as ignored; an agent cannot obtain the exemption through the public tool surface.
-6. **Exactly-once nutrients:** the record stores **gross** values plus `efficacyFactor`; the soil receives `scaled.soilApplication` once via `applyNutrients`. `validateManureApplicationRecordUnits` proves `applied = yearOneAvailable − volatilized`, so MRTN/soil consumers apply the factor once.
+Mostly functional. Two defects dominate the stage: the snow-covered winter branch can
+never fire (F-02), and the opening field `F-001` is permanently in house-setback breach
+(F-03), so every application records a `manure_runoff` violation and halves efficacy.
 
-**Findings referenced:** MF-08 (High), MF-10 (Medium), MF-14 (Low), MF-15 (High, volume context).
+Evidence classes: `source-verified`; runtime behaviour not re-probed.
+

@@ -1,50 +1,110 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-**Verdict: Fully functional**
+Question: can a fresh agent discover the poultry seam, care-due reasons, housing
+limits, and the next enabling tool **before** buying birds?
 
-Question: can the agent discover the poultry seam, care-due reasons, housing limits and the next enabling tool before buying birds?
+## Stage verdict
 
-Yes. The poultry tool is unconditionally advertised in the working phases, the opening farm already carries a layer herd, and every foundation read is decorated with state-derived poultry next actions. Two readout defects are recorded (CHK-08, CHK-12) but they do not block discovery of the seam.
+**Fully functional (source-verified)** — the four read surfaces disclose the
+poultry seam, housing caps, and next enabling tools without a herd. No runtime
+probe was run.
 
-## Evidence matrix
+## Gate matrix
 
-| Claim | Evidence class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| `manage_poultry` is registered exactly once and is provider-visible with no herd prerequisite | source-verified | `src/farmbench/tools/registry/poultry.ts#poultryToolEntries` (order 94.93, domain `livestock`, phase `M/A/E`, no `available`/`prerequisite`, no `inputSchema`) |
-| `get_herd_status` is a live read, phase `*`, and publishes care status, housing grade/occupancy, reserves and bunk space | source-verified | `src/farmbench/tools/registry/foundation.ts#PLACEHOLDER_TOOLS` (order 130), `#herdStatus`, `src/farmbench/engine/care.ts#careStatus` |
-| Every foundation result appends `poultryNextActions`, including `get_herd_status` | source-verified | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (line 1335) |
-| `get_observation` publishes `poultryNextActions` and per-herd `eggLay`/`flock` when relevant | source-verified | `src/farmbench/engine/observe.ts#buildObservation` (line 4481), `#observationPoultryNextActions`; `src/farmbench/engine/observe-alerts.ts` (lines 4240-4261) |
-| `get_profit_levers` is always available and includes a poultry lever once a flock exists | source-verified | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` (order 151.5, phase `*`); `src/farmbench/engine/profit-opportunities.ts` (`id: 'poultry'`, requires "a poultry flock") |
-| The poultry seam is discoverable **before** owning birds | source-verified (negative) | `poultryNextActions` iterates poultry herds only (`src/farmbench/engine/poultry.ts#poultryNextActions`), and the poultry profit lever requires a flock; on an empty farm `manage_poultry action=status` returns `{herds: [], alerts: []}` |
+| Exposed | yes — `get_herd_status`, `manage_poultry`, `get_profit_levers`, `get_observation` each have exactly one registry entry | `src/farmbench/tools/registry/foundation.ts:148`, `src/farmbench/tools/registry/poultry.ts:23`, `src/farmbench/tools/registry/profit-levers.ts:21`, `src/farmbench/tools/registry/observation.ts` (one entry) |
+| Reachable | yes — no livestock prerequisite on the three read tools; `manage_poultry` has no `available` predicate at all | `available` predicates checked; `buy_livestock` also has no predicate |
+| Executed | yes (source) — handlers are pure reads over `state`; `manage_poultry status` delegates to the poultry engine read | `src/farmbench/engine/poultry.ts` |
+| Effective | yes — reads are derived from persisted `state.livestock`, `state.clock`, and catalog data, not caller labels | `getHerdStatus`, `buildObservation` |
+| Observable & recoverable | yes — `poultryNextActions` and `poultryAlerts` name enabling tools | `poultryNextActions` (`src/farmbench/engine/poultry.ts:1040`), `poultryAlerts` (`:934`) |
+| Settled & durable | n/a (read only) | — |
+| Repeatable & economical | n/a (read only) | — |
 
-## Trace
+## Traces
 
-| Trace element | Detail |
+### `get_herd_status` (orientation, herd read)
+
+| Field | Value |
 |---|---|
-| Public tool / action / schema | `manage_poultry` - actions `register, set_eggs, place, light, molt, status`; no hand-written `inputSchema`, so dispatch is permissive (`validateToolArgs` returns ok when `tool.inputSchema` is undefined). `get_herd_status` - `herd_id`, `detail (herd/cohort/individual)`, `cursor`, `limit 1..25`. `get_observation` - no required args. `get_profit_levers` - optional `focus`. |
-| Registration / availability predicate | `manage_poultry`: `M/A/E`, no predicate. `get_herd_status`, `get_observation`, `get_profit_levers`: phase `*`, no predicate. None is in `LIVESTOCK_ONLY_TOOLS`. |
-| Handler | `poultryToolEntries[0].tool.invoke`; `foundation.ts#invokeE2` (`get_herd_status`); `profit-levers.ts#get_profit_levers` invoke. |
-| Engine mutation | Read-only stage: `poultryNextActions`, `poultryFlockObservation`, `layerProductionFactor`, `careStatus`, `housingOccupancy`, `reserveQualityReport`, `visibleValidatedProfitOpportunities`. No state mutation. |
-| Scheduler / Night caller | None needed for reads. (The Night poultry passes are traced in stage 3.) |
-| Persisted state and invariants | Reads `HerdState.poultryCycle`, `HerdState.care`, `HerdState.productUnits`, housing seams. `assertPoultryState`/`assertPredationState` validate the same seams after mutation (`src/farmbench/engine/state/invariants.ts` lines 162-164). |
-| Observation / alert | `poultryNextActions` merged into the alert fan-in by `src/farmbench/engine/observe-views.ts#buildObservationTail` (line 5064); `get_herd_status` appends it to `data`. `eggLay.enablingTool` and `flock.enablingTool` are published on the herd projection. |
-| Ledger / NAV settlement | None (read-only). |
-| Evidence class for a 365-day run | Orientation is **source-verified**; no runtime run was made. |
+| Tool / action | `get_herd_status` (action `get_status`), domain `livestock`, phase `*`, readOnly |
+| Schema | object: `herd_id?`, `detail` enum `herd`\|`cohort`\|`individual` (default `herd`), `cursor`, `limit` ≤ 25 — `foundation.ts:148-200` |
+| Registration / availability | single entry in `TOOL_REGISTRY`; no `available` predicate → readable with zero herds |
+| Handler | `foundation.ts:1161` branch; delegates to livestock read views |
+| Engine read | `herdDetailView` in `src/farmbench/engine/observe-views.ts` includes `poultryBatches` when `herd.poultryCycle !== undefined` |
+| Mutation | none |
+| Scheduler / Night caller | none (read) |
+| Persisted state / invariants | none written; `assertPoultryState` guards the batch arrays (`src/farmbench/engine/state/invariants-livestock.ts`) |
+| Observation / alert | `poultryAlerts` (e.g. no-coop alert naming `create_housing`; light < 14 alert naming `manage_poultry action=light`; shell < 80; late broiler naming `send_to_processing`) |
+| Ledger / NAV | none |
+| Source symbol | `get_herd_status` entry (`foundation.ts:148`), `herdDetailView` (`observe-views.ts`) |
+| Evidence class | source-verified |
 
-## Poultry next actions available at orientation (opening farm, no cycle)
+What the agent can learn before buying: species caps (`HERD_HOUSING_CAPS`
+layer 1500 / broiler 2500 in `livestock-systems` map, applied by
+`checkHousingCapacity`), care/health threshold wording, and the poultry
+opportunity card.
 
-From `poultryNextActions` with herd `H-001` (layer, unregistered):
+### `manage_poultry` `action: "status"`
 
-1. `register` - "H-001 has no poultry lifecycle: register to unlock incubation and layer programs" → `manage_poultry action=register`.
-2. Once eggs have accrued: `collect` → `manage_livestock action=collect` (argument incomplete, see CHK-08).
-3. Once egg inventory exists: `sell` → `manage_livestock action=sell` (wrong outlet, see CHK-08).
+| Field | Value |
+|---|---|
+| Tool / action | `manage_poultry` (single registry entry, order 94.93, domain `livestock`, phase `M/A/E`, write) |
+| Schema | `{action: register|set_eggs|place|light|molt|status, herdId|herd_id, batchId|batch_id?, eggs?, hours?, dry_run?}` with `allOf` per-action alternatives; policy `additionalProperties: false` on the per-action objects |
+| Registration / availability | one entry `poultryToolEntries` (`src/farmbench/tools/registry/poultry.ts:23`) merged at `src/farmbench/tools/registry.ts:187`; no `available` predicate → the seam is discoverable before any bird is bought |
+| Handler | `managePoultry` (`src/farmbench/tools/registry/poultry.ts`) → `status` branch reads `state.livestock` and `poultryCycle` batches and calls `poultryAlerts` |
+| Engine read | `poultryRegistration`, `layerProductionFactor`, `layerLayMultiplier` |
+| Mutation | none for `status` (also honours `dry_run`) |
+| Scheduler / Night caller | none (read) |
+| Persisted state | returns `herds`, `batches`, `moltCount`, `incubatorCapacityEggs` |
+| Observation / alert | returns `alerts: poultryAlerts(state).map(...)` |
+| Ledger / NAV | none |
+| Source symbol | `managePoultry` (`tools/registry/poultry.ts`), `poultryRegistration` (`engine/poultry.ts`), `layerProductionFactor`, `layerLayMultiplier` |
+| Evidence class | source-verified |
 
-The observation also adds `flock.enablingAction` from `poultryFlockObservation`; on an unregistered herd it is `manage_poultry action=register`, and after registration it becomes `light`, `molt` or `status` (the molt suggestion is flagged in CHK-15).
+**Defect found in this read surface (F-04, Medium):**
+`managePoultry` `status` computes each batch's displayed `layMultiplier` with
+`layerLayMultiplier(batch)` and **no clock**; the function returns `1` when
+`clock`/placement is absent, so the readout drops the age factor and reports a
+higher multiplier than production actually uses. The Night tick *does* pass the
+clock (`layerProductionFactor(herd, clock)`), so the readout and the accrual
+disagree.
 
-## Findings touching this stage
+### `get_profit_levers`
 
-- **CHK-08 (Medium)** - egg sale/collect hints name the wrong or incomplete tool arguments.
-- **CHK-12 (Medium)** - duplicate poultry alerts in the observation fan-in; `poultryAlerts` place alert has no `enablingTool`.
-- **CHK-15 (Low)** - `poultryFlockObservation` recommends `molt` on any laying flock.
+| Field | Value |
+|---|---|
+| Tool / action | `get_profit_levers`, domain `finance`, phase `*`, readOnly |
+| Schema | `{focus?: string}` |
+| Registration / availability | `profitLeversToolEntries` (`src/farmbench/tools/registry/profit-levers.ts:17`), always available |
+| Handler | `visibleValidatedProfitOpportunities(state)` from `src/farmbench/engine/profit-opportunities.ts` |
+| Engine read | opportunity id `poultry` (`profit-opportunities.ts:174`) — "Raise layers or broilers and sell eggs or meat", tool `manage_poultry`, `requires: 'a poultry flock'`; filtered per herd by species `layer|broiler` (`:577`, `:859`) |
+| Observation / alert | the card names `manage_poultry` as the enabling tool; a layer/broiler herd activates it |
+| Ledger / NAV | none |
+| Source symbol | `profitLeversToolEntries`, opportunity id `poultry` |
+| Evidence class | source-verified |
 
-No Critical or High findings at orientation.
+### `get_observation`
+
+| Field | Value |
+|---|---|
+| Tool / action | `get_observation` (observation tool entry; one entry) |
+| Registration / availability | always available (`phase '*'`) |
+| Handler | `buildObservation` (`src/farmbench/engine/observe.ts`) |
+| Engine read | `poultryNextActions` field (`observe.ts:4057`, `:6268`); `poultryFlockObservation` is embedded in the herd views |
+| Observation | `poultryNextActions` (`engine/poultry.ts:1040`) returns ordered next steps: `register` (no poultry cycle), `place` (waiting batch with hatched chicks), `light` when photoperiod < 14, `send_to_processing` for a finished broiler, `manage_livestock action=collect` when `productUnits >= 12`, `manage_livestock action=sell` for stored eggs |
+| Ledger / NAV | none |
+| Source symbol | `buildObservation`, `poultryNextActions`, `poultryFlockObservation` |
+| Evidence class | source-verified |
+
+## Observations
+
+- Discovery is not gated on owning birds: both `manage_poultry` and the poultry
+  opportunity card are visible on an empty farm, so an agent can plan
+  `buy_livestock` → `manage_poultry` before committing cash.
+- `poultryNextActions` names the exact enabling tool for the registered seam
+  (`register`, `light`, `place`) and for selling (`manage_livestock action=collect`
+  / `action=sell`). No hidden-state hint is missing.
+- The read surface does not, however, warn that registering the layer program is
+  economically dominated by the unregistered baseline (F-01); the "next action"
+  it recommends is `register`, which lowers revenue.

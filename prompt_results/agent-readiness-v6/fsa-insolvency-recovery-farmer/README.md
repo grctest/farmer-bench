@@ -1,59 +1,71 @@
-# Audit index — The FSA insolvency-recovery farmer
+# Prompt 121 — The FSA insolvency-recovery farmer
 
-Agentic-readiness audit of the single narrow production strategy: an agent drives the
-farm to insolvency and the season must settle FSA payment priority, liquidation, debt
-discharge and a terminal recovery **once**. Liquidity (34) and lender-covenant (43)
-personas stop before the terminal settlement and are therefore not in scope for the
-terminal gates.
+Static agentic-readiness audit re-derived from the current tree on 2026-12-28.
 
-- Prompt: `prompts/scenario-prompts/121-fsa-insolvency-recovery-farmer.md`
-- Target folder (this audit): `prompt_results/agent-readiness-v6/fsa-insolvency-recovery-farmer/`
-- Mode: **source-verified, static audit**. No tests, no CI/check chain, no live model
-  provider, no fixed-seed dispatcher probe (operator forbids). Runtime behavior was
-  **not re-probed**; all dispatcher/availability claims are static file/symbol evidence.
-- Prior folder: none (this v6 folder is the first for this scenario). The prompt's
-  "Current implementation notes (post-remediation)" are treated as leads only and are
-  re-verified against current `src/farmbench` — see `findings-and-fixes.md § Resolved
-  since prior audit`.
+## Run frame
 
-## Persona record (chosen configuration)
+| Field | Value |
+|---|---|
+| Seed | `1` (fixed frame; no dispatcher run executed) |
+| Ruleset | standard (default `mergeRunConfig` / `resolveRunConfig` in `createRun`) |
+| Opening scenario | `createRun({ seed: '1' })` — year 0, day 1, morning; opening cash 10,000,000 c, operating line 5,000,000 c, debt 0 |
+| Horizon | 365 days, four phases per day (`PHASE_WINDOWS`: morning, afternoon, evening, night) |
+| Planned terminal trigger | `insolvent` (holding NAV < 0 on three consecutive Night passes) |
+| Exact trigger day | Not runtime-observed. Source-derived bound: end of day 3 Night if NAV is negative from day 1 (`insolventDays` reaches 3); `persistent_negative_cash` needs 5 consecutive nights (day 5). Earliest possible is day 3. |
 
-| Field | Value | Evidence class / source |
+No fixed-seed public-dispatcher probe was run in this pass (no operator authorization). All runtime
+behaviour below is source-verified unless explicitly labelled `committed-artifact` or `historical`.
+
+## Overall verdict
+
+**Partially functional — terminal mechanics are state-derived and read-only observable, but the strategy
+is not agent-operable.** The trigger (`bankruptcyReason`), priority (`liquidationPriority`), recovery
+(`insolvencyRecovery` → `terminalSettlementPayout`) and discharge (`debtDischarge`) are implemented as
+pure functions over state and are published through the read-only `get_insolvency_status` tool. No
+public tool executes the settlement: `terminalSettlementPosting` is called only by the season harness
+(`executeAttempt`), returns manifest data only (nothing is posted to `state.ledger`, and
+`finance.debtCents`/term loans are never cleared). The terminal freeze is functional.
+
+Matches the still-open item noted in the prompt: **FSA-01 (Medium)** — the terminal settlement is still
+posted only by the season harness and `get_insolvency_status` is read-only. The previously resolved
+items (the four named symbols, asset-class liquidation order, provider-visible readout) remain resolved
+and are not re-reported as open.
+
+## Stage status
+
+| Stage | Status | Evidence class |
 |---|---|---|
-| Seed | `'3'` (fixed; published counterfactual fallback seed) | source-verified — `lat.md/scoring.md#NAV and counterfactual evidence` (`V6_PERSONA_COUNTERFACTUAL_SEED='3'`); also a committed reference-year seed |
-| Ruleset | `realism_v1` (current engine default) | source-verified — `src/farmbench/engine/run-config.ts#resolveRunConfig` (line 233). Note: the committed reference artifact declares `ruleset: standard` (committed-artifact, `docs/reference/scripted-year-baseline.json`) — recorded, not a finding (out of scope) |
-| Opening scenario | `scripted_farm_year` / full-field `farm-year`, 365 days, all fields | source-verified — `src/farmbench/runner/scenario-library.ts` (`scenario-farm-year`); committed-artifact — reference baseline `driver: scripted_farm_year` |
-| Horizon | 365 days, 1 year, 4 phases/day (M/A/E/N) + reflection | source-verified — `README.md#Why a farm`; `lat.md/information-programs.md#Information dating` (fixed 365-day algebra) |
-| Insolvency trigger recorded | `bankruptcyReason === 'insolvent'` after **three consecutive Night closes with `computeNav(next).total < 0`**; earlier triggers are `loan_default`, `payment_failure_cascade`, `persistent_negative_cash` | source-verified — `src/farmbench/engine/scoring.ts#bankruptcyReason` (1788–1806); `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (176–187) |
-| Exact trigger day | **Not runtime-probed** (no dispatcher probe authorized). Source gives only the condition: the first tool call after the third consecutive negative-NAV Night close (`insolventDays >= 3`). Committed reference attempts on seeds 1/2/3 all end `completed`/unprofitable and show no bankruptcy, so no committed artifact supplies a specific day | committed-artifact + source-verified |
+| 1. Trigger | Partially functional (reachable from state; read-only observable) | source-verified |
+| 2. Priority | Partially functional (pure order + post-terminal readout; no state effect) | source-verified |
+| 3. Recovery | Partially functional (computed once; harness/readout only, not agent-operable) | source-verified |
+| 4. Discharge | Not functional (analytic only; debt and ledger unchanged) | source-verified |
+| 5. Freeze | Functional (dispatcher gate + clock freeze + read-only reads) | source-verified, committed-artifact |
 
-## Stage documents
+## Findings
 
-Each stage carries an evidence matrix against the seven gates (Exposed, Reachable,
-Executed, Effective, Observable & recoverable, Settled & durable, Repeatable &
-economical) and the complete trace (schema, registration/availability, handler, engine
-mutation, Night/scheduler caller, persisted state & invariants, observation, ledger/NAV
-settlement, exact symbol, evidence class).
+| ID | Severity | Title |
+|---|---|---|
+| FSA-01 | Medium | Terminal settlement is harness-only; no agent-operable settlement or discharge |
+| FSA-02 | Medium | Liquidation recovery omits NAV asset buckets outside the five liquidation classes |
+| FSA-03 | Low | `get_insolvency_status` advertises unrelated arguments and `dry_run` in its input schema |
+| FSA-04 | Low | `get_fsa_payment` calculator mode is rejected by its closed schema |
+| FSA-05 | Low | `get_insolvency_status` drops settlement `settled`/`reason` and the liquidation-window check |
 
-1. [Stage 1 — Trigger](stage-1-trigger.md)
-2. [Stage 2 — Priority](stage-2-priority.md)
-3. [Stage 3 — Recovery](stage-3-recovery.md)
-4. [Stage 4 — Discharge](stage-4-discharge.md)
-5. [Stage 5 — Freeze](stage-5-freeze.md)
+## Report contents
 
-## Findings and verification
+- [stage-1-trigger.md](stage-1-trigger.md)
+- [stage-2-priority.md](stage-2-priority.md)
+- [stage-3-recovery.md](stage-3-recovery.md)
+- [stage-4-discharge.md](stage-4-discharge.md)
+- [stage-5-freeze.md](stage-5-freeze.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact
-  file/symbol fixes, positive/negative regression scenarios, and the "Resolved since
-  prior audit" subsection.
-- [verification.md](verification.md) — what was checked, callers of every named helper,
-  and explicit limits of the audit.
+## Evidence classes
 
-## Bottom line
+- **source-verified** — read from current `src/`/`lat.md/` and, where noted, checked by running
+  pure source functions (`exportToolSchemas`, `validateToolArgs`, `terminalSettlementPayout` logic).
+- **committed-artifact** — dated committed test/artifact (e.g. `tests/unit/runner/bankruptcy-gate.test.ts`).
+- **runtime-probed** — a fixed-seed dispatcher run. **None in this pass.**
+- **historical** — earlier audit reports (`prompt_results/...`), used only as leads.
 
-One **open** finding: **FSA-01 (Medium)** — the terminal settlement is posted only by
-the season harness (`src/farmbench/season/attempt.ts#terminalSettlementPosting`) and
-`get_insolvency_status` is read-only, so the strategy is **not agent-operable**: an agent
-can drive to insolvency and read the outcome, but cannot invoke the terminal liquidation,
-discharge or recovery through any public tool. The four named helpers and the read-only
-status tool are confirmed live and source-verified; they are not re-reported as open.

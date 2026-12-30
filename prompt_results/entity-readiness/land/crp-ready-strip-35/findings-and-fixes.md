@@ -1,85 +1,135 @@
-# Findings and fixes — `crp_ready_strip_35`
+# Findings and fixes
 
-Re-derived from current `src/` and non-test `lat.md/` docs; persona seed `1`, standard ruleset/opening, 365-day horizon. Evidence classes: **source-verified** unless noted. No runtime probe.
+Re-derived on 2026-12-29 from current source for `crp_ready_strip_35`. All items below are **source-verified** unless explicitly marked otherwise; no dispatcher probe was run.
 
-Severity key: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Prior caveats checked: `L-02` advisory-only land-rights and lease quote helpers still have only quote callers and match the documentation; `L-04` zone-history mirror lag is resolved by the completion-time `mirrorHarvestZoneHistories` write in `crop-zone-commit.ts`; `L-06` remains open below. `CRP-01` is retained for the previously noted CRP response-only effects finding.
 
-## Finding counts
+## CRP-01 — High — CRP enrollment effects are display-only
 
-- Critical: **0** · High: **0** · Medium: **3** (CRP-01, LAND-A/L-02, LAND-D/L-06) · Low: **2** (L-04, RES-FATE-01).
+**Evidence (source-verified).** `enroll_crp` returns `enrollmentEffects: crpEnrollmentEffects(...)` (`src/farmbench/tools/registry/leases.ts#enroll_crp`) with `plantableAcres: 0`, `cropInsuranceAcres: 0`, and `rentObligationAcres: 0` where appropriate (`src/farmbench/engine/programs.ts#crpEnrollmentEffects`). The actual mutation persists only `crp:<parcelId>` and, for leased land, `lease.conservationRestriction`. It does not persist those acreage effects. Planting is still allowed (with an inspection violation), crop insurance enrollment does not read the CRP effect, and `leaseRentNight` continues to charge the full lease rent.
 
-No money-mint, harness-crash or duplicate-registration defect was found in this parcel's paths.
+**Fix.** Either make `crpEnrollmentEffects` authoritative by persisting the CRP acres/consent decision on the field/lease and consuming it in the planting, insurance and rent gates, or remove the non-persisted claims from the response and expose the true consequences. The preferred fix is a single derived helper used by `get_field_status`, `enroll_crp`, `plantableAcresForField` and `leaseRentNight`.
 
----
+**Positive regression.** On a leased, program-eligible parcel with landlord consent, `enroll_crp` reports zero rent-obligation acres and Night charges only the consented portion; cash-crop planting is refused or flagged identically in both the response and the persisted gate.
 
-## CRP-01 — Medium [source-verified] — CRP enrollment effects are response-only; no CRP NAV bucket; planting is gated only reactively
+**Negative regression.** An absent or non-eligible parcel still returns the distinct refusal code; an owner-enrolled parcel is unaffected.
 
-- **Where:** `src/farmbench/engine/programs.ts#crpEnrollmentEffects` (`:755–785`) is called **only** by `src/farmbench/tools/registry/leases.ts#enroll_crp` (`:2249`) to fill `data.enrollmentEffects`. Its outputs — `plantableAcres`, `cropInsuranceAcres`, `rentObligationAcres`, `landlordStandingDelta` — are never written to `FarmState`. `enroll_crp` does persist the `crp:<parcelId>` application and (for a lease) a `conservationRestriction: {code:'CRP_COVER',...}`; `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` (`:349–472`) independently recomputes the annual rental, withholding, 25,000c fine / lease clawback and unenrollment from state. `src/farmbench/engine/scoring.ts#computeNav` has **no CRP bucket** (`FORCED_LIQUIDATION_HAIRCUTS`, `:1054–1080`, lists none).
-- **Why material:** the tool advertises "blocks cash-crop planting while enrolled", but no plant-time gate consumes the enrollment; the only consequence is the Night breach check (`crpCoverCashCropBreached`, `transfers-night.ts:338–346`), so an agent can book a cash crop on the strip, see no rejection, and only discover the withheld rent at the October sweep. The quoted `enrollmentEffects` also cannot be reconciled to any persisted acreage term, and enrolled acres add no distinct NAV line (they only add the rental cash when paid).
-- **Exact fix:** make `crpEnrollmentEffects` the single authority: (a) have `enroll_crp` persist the returned plantable/insurance/rent acres (or a `conservationUse` seam on the field/parcel) and have the planting tool + `computeNav` read that seam; (b) have `crpRentalNight` consume the same helper instead of re-deriving `crpAnnualPaymentCents` and breach logic; (c) either add a bounded CRP-contract NAV bucket with a live producer in `scoring.ts#NAV_BUCKET_PRODUCERS` or replace `enrollmentEffects` with an explicitly `advisoryOnly: true` readout plus a `plantableAcres` disclosure on `get_field_status`. Also pass the real gate object into the response call at `leases.ts:2249` (it currently omits it, so `gateCode` is always `'OK'` even when acreage-report/signup gates failed).
-- **Positive regression:** after `enroll_crp` on the owned strip, a whole-field cash-crop `plant` is refused (or visibly flagged) before Night, and the response `enrollmentEffects` equals the state-derived values that `crpRentalNight` posts.
-- **Negative regression:** a planted `cover_mix` on the enrolled strip receives the annual rental exactly once under `crp_paid:<year>`; a planted corn stand withholds it, posts the 25,000c fine (or lease clawback) once and removes the `crp:` application.
+## CRP-02 — High — CRP pays on day 200 instead of the advertised day 275
 
----
+**Evidence (source-verified).** `crpPaymentDay()` derives day 275 from `paymentMonth: 10` (`src/farmbench/engine/calibrated-finance.ts#crpPaymentDay`). `enroll_crp` and `get_programs` advertise day 275. `crpRentalNight` enters its payment branch when `clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY`, and `CRP_PAYMENT_DAY` is 200 (`src/farmbench/engine/calibrated-finance.ts:405`). The first matching day is 200; the once-per-year `crp_paid:<year>` marker then suppresses the day-275 payment. This is source-verified arithmetic, not a runtime claim.
 
-## LAND-A / L-02 — Medium [source-verified; historically High] — acquired strip loses `program_eligible` in persisted field state
+**Fix.** Make `crpPaymentDay()` the sole due-day authority. If legacy day-200 compatibility is required, gate it on a persisted legacy marker rather than an unconditional OR; never let a legacy alias pre-empt the calibrated October sweep.
 
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` (`:45–69`) and `src/farmbench/tools/registry/leases.ts#buy_land` new-field literal (`:980–995`) both omit `parcelFeatures`; `LandParcelState` (`engine/state/land-state.ts:17–25`) has no features field either. Opening fields receive them at `engine/scenario.ts:714` (`parcelFeatures: [...lease.features]`).
-- **Why material (and why Medium here):** after `buy_land` or an auction win the field owns no `program_eligible` key. Engine readers keyed on `field.parcelFeatures` (e.g. `engine/observe-alerts.ts#fieldDecisionProjection:3789`, `engine/water-operations.ts:680`) cannot see it. **Mitigation found:** for this entity the flag is re-derived from the catalog at `get_field_status` (`observability.ts:540,612–614`), `get_land_auctions` (`land-auctions.ts:235–245`) and at CRP eligibility (`leases.ts#enroll_crp:2140–2145`, `programs.ts#crpCatalogParcelEligible:300–304`), so the agent-visible badge and the CRP loop still work. It is therefore a persisted-state ↔ observation divergence / hidden state, not a dead capability — unlike `flood_risk` / `irrigation_pivot` parcels, `program_eligible` has no live engine gate on the field seam.
-- **Exact fix:** add `features: readonly string[]` to `fieldForParcel`'s input, pass `parcel.features` from the call site (`land-auctions.ts:487–493`), and return `parcelFeatures: [...input.features]`; add the same key to the `buy_land` field literal (and merge it onto the reused field in the `isBuyout` branch). Optionally add `features` to `LandParcelState` so the parcel record carries its own catalog truth.
-- **Positive regression:** after acquiring `crp_ready_strip_35`, `state.fields.find(f => f.parcelId === 'crp_ready_strip_35').parcelFeatures` contains `program_eligible`, matching the catalog and `get_field_status`.
-- **Negative regression:** acquiring a featureless parcel (`hill_quarter_160`) yields `parcelFeatures: []`; no feature from another parcel leaks.
+**Positive regression.** An enrollment before day 200 produces no cash debit at day-200 Night and posts one rental at day-275 Night; a replay at day 275 posts nothing extra.
 
----
+**Negative regression.** A record already paid by a genuine legacy path retains its `crp_paid` marker and is not paid twice.
 
-## LAND-D / L-06 — Medium [source-verified] — `assertLand` does not guard parcel↔field parity
+## CRP-03 — High — CRP breach ignores persisted violations and checks only a live stand
 
-- **Where:** `src/farmbench/engine/state/invariants.ts#assertLand` (`:1660–1673`) checks only "owned parcel has `marketValueCents`" and "leased parcel has no mortgage balance". It never asserts that a field exists for a parcel, that acres/soil class agree, or that `field.parcelFeatures` matches the parcel's catalog features.
-- **Why material:** the nightly invariant gate (`assertStateInvariants` via `facade.ts#endPhase`) cannot catch LAND-A corruption; a `program_eligible` parcel can carry a featureless field across every tick and year boundary undetected. Hidden-state / partial-mechanic gap, not a current money loss.
-- **Exact fix:** extend `assertLand` (or add a pure `assertParcelFieldParity(state, catalog?)` helper called from the hub) to require, for every parcel, a field with the same `parcelId`, equal acres (within `ZONE_ACRES_TOLERANCE`-style epsilon), equal `soilClass`, and — when catalog context is available — a `parcelFeatures` superset/equality; leave the catalog seam absent as neutral so standard opens stay valid.
-- **Positive regression:** a state where the `crp_ready_strip_35` field lacks `program_eligible` fails `assertStateInvariants` at the phase boundary.
-- **Negative regression:** a valid owned/leased parcel with a correctly featured field passes; a leased parcel with zero mortgage still passes (existing rules preserved).
+**Evidence (source-verified).** `crpCoverCashCropBreached` inspects only `field.cropStand` at payment time (`src/farmbench/engine/finance/transfers-night.ts#crpCoverCashCropBreached`). Planting a cash crop on an enrolled parcel records a persisted `crp_planting` violation through `recordViolation` (`src/farmbench/engine/compliance.ts#recordViolation`; `tools/registry-work-order-planting.ts:932-944`). `crpRentalNight` never reads `extendedSystems.compliance.violations` or field history. A spring crop harvested or failed before day 200, or planted after the day-200 payment, therefore leaves the parcel eligible and can preserve the full 936,250¢ payment for `crp_ready_strip_35`.
 
----
+**Fix.** Derive breach from the persisted current-year `crp_planting` violation and current-year non-cover field history as well as a live stand. Reconcile breaches after the payment sweep (with a separate clawback once-key) so a post-payment planting cannot retain the rental.
 
-## L-04 — Low [source-verified caveat; runtime not re-probed] — zone history mirrored only on the zoned harvest path
+**Positive regression.** Enroll, plant corn after the payment date, advance to the breach sweep: the rental is clawed back, the 25,000¢ fine or lease clawback posts once, and the parcel is unenrolled.
 
-- **Where:** `engine/field-history.ts#withFieldZoneHistories` has live callers only at `engine/field-zones.ts#createFieldZones:502` and `engine/crop-zone-commit.ts#mirrorHarvestZoneHistories:251`. The whole-field completion `engine/crop-completion.ts#applyHarvestCompletion` writes `fieldHistory` via `withFieldHistoryOncePerCropYear` (`:1616`) but does not mirror `zoneHistories`.
-- **Why:** a direct whole-field completion on a zoned field can leave `zoneHistories` stale by one season, so the next zoned rotation check (`plantingRotationQuality` → `zonedRotationPenaltyFactor`) may read the older series. In the normal agent path whole-field verbs fan out per zone (`zone-fanout.ts`), so the practical lag is bounded. Recorded as a Low caveat; no runtime probe.
-- **Exact fix:** call `withFieldZoneHistories` from `applyHarvestCompletion` when `field.zones` is present using the same `zoneHistoryContributions` the zoned path builds, or route whole-field harvest of zoned fields exclusively through `applyZoneDECommit`.
-- **Positive regression:** after a zoned field's final harvest, `field.zoneHistories[z].at(-1).yearIndex === harvestYear` for every zone.
-- **Negative regression:** a standard field without `zones` keeps `zoneHistories` absent and its hash unchanged.
+**Negative regression.** A valid `cover_mix` stand or an unplanted enrolled field remains enrolled and receives one rental.
 
----
+## CRP-04 — High — Leases created after day 1 or 215 skip contracted rent
 
-## RES-FATE-01 — Low [source-verified] — advertised optional `ResidueFate` cover-termination branch has no live tool caller
+**Evidence (source-verified).** `create_lease` creates a lease with installments on `LEASE_INSTALLMENT_DAYS = [1, 215]` but, unlike the auction rent path, does not post the already-due installments at creation (`src/farmbench/tools/registry/leases.ts#create_lease`). `leaseRentNight` only runs when `clock.day === 1 || clock.day === 215` (`src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`). `remainingContractedLeaseRentCents` in `scoring.ts#contractedLeaseRentCents` treats any installment day earlier than the current day as paid. Leasing `crp_ready_strip_35` on day 216 therefore incurs neither cash rent nor a NAV liability for the rest of the year while the parcel is still eligible for CRP.
 
-- **Where:** `engine/soil.ts#residueFateNitrogenCreditKgHa` (`:974`) carries the comment "ADVISORY until a termination caller threads fate", but `engine/crop-operations.ts#applyCoverTermination` (`:1482–1490`, reached from `applyFieldOperationCompletion:1596–1627`) *does* call `residueFateCreditForBiomass` when `residueFate` is supplied. No tool or scheduler caller ever supplies the optional 5th argument (`hire-contractor.ts:1208`, `custom-job-market.ts:185`, `coop-system.ts:1049`, `scheduler/index.ts:2616` all pass only `state, order, clock, seed`), and no tool schema declares `residueFate`.
-- **Why:** `lat.md/crops.md` says the handler "accepts an optional `ResidueFate` on cover termination", but an agent cannot reach it; every termination silently uses the legacy `coverCropNitrogenCredit` + 0.85 seedbank factor. This is the doc/source drift the scope guardrails ask to flag (the stale "ADVISORY" comment versus a live code caller, and the doc versus the schema).
-- **Exact fix:** either expose `residueFate: 'returned'|'removed'` on the cover-termination work-order tool schema and forward it to `applyFieldOperationCompletion`, or update the `soil.ts` comment and `lat.md/crops.md` to say the fate branch is engine-only/unwired and remove the optional parameter from the advertised handler surface.
-- **Positive regression:** a cover termination with `residueFate:'removed'` posts zero N credit and leaves the seedbank factor at 1.0.
-- **Negative regression:** omitting fate keeps the existing legacy N credit and 0.85 factor byte-identically.
+**Fix.** Extract the first-installment settlement logic already used by the auction path into one helper and call it from `create_lease` and `settle_negotiated_lease`; post every installment whose due day has passed at creation (or make the term schedule start at the next unpaid installment). Keep the posting idempotent with a per-lease/year/day once-key.
 
----
+**Positive regression.** A lease created on day 216 with 165,305¢ annual rent posts both installments or records the elapsed balance as a payable; a lease created on day 1 still posts exactly once on day-1 Night.
 
-## Resolved since prior audit (cross-checked, NOT re-reported as open)
+**Negative regression.** A replayed settlement does not post the same installment twice.
 
-These were historical leads in the target folder and/or the prompt's caveats; current source shows them closed or out of scope.
+## CRP-05 — Medium — Any timely acreage report unlocks CRP
 
-| Historical ID | Current status | Source evidence |
-|---|---|---|
-| **LAND-B** (buyout from catalog minimum) | Out of scope for this parcel: `crp_ready_strip_35` has `starting_lease:false` and a published price, so `startingLeaseBuyoutPricePerAcreCents` never runs. | `parcels.json:52–61`; `leases.ts#buy_land:824–830` |
-| **LAND-C / L-01** (private auction constants; published rent vs bid gate) | Resolved: `LEASE_AUCTION_PRICING` publishes `commodityCycleMin/Max 0.6/1.4`, `auctionCapRate 0.032`, `soilRentMultiplier C=0.82`; `get_land_auctions` and `bid_on_land_auction` share `engineReserveCentsPerAcre`, publish `reserveCentsPerAcre`/`engineQuoteCentsPerAcre`/`windowCode`, refuse below-reserve bids with `AUCTION_BELOW_RESERVE`. | `lease-engine.ts:732–749,791–813`; `land-auctions.ts:174–221,362–421` |
-| **LAND-E / L-05** (advisory-only land quotes) | Resolved / matches docs: `drainageAssessmentCents`, `practicePremiumCentsPerAcre`, `seedProductionContractCents` are read only by `get_field_status#landRightsAdvisory` with `advisoryOnly:true, noLedgerPosting:true`; `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` read only by `get_lease_status` with "no cash posts" note. No doc/source drift. | `observability.ts:616–633`; `leases.ts:2085–2112` |
-| **Lease notice / renewal / renegotiation** (prompt source-current note) | Live, not advisory: `leaseRentNight` pays on days 1/215 and calls `expireRentRenegotiationsForState`; `lending-night.ts#settlementSweepsNight` calls `settleDueCropShare` and `renewLeasesOnNoticeDay`; day-185 notice with missed-notice uplift + `request_rent_renegotiation` (14-day deadline). | `obligations-night.ts:393–401`; `lending-night.ts:130–131`; `lease-engine.ts:1583–1702` |
-| **Crop-share settlement** (`cropShareSettlementCents`) | Live: consumed by `settle_crop_share` handler. | `leases.ts:1843–1846`; `engine/leases.ts:30` |
-| **`fsaEligibility` / `fsaEligibilityForState`** | Live through `get_programs`, sharing authority with `postFsaArcPlc`. | `observe.ts#get_programs:1330–1373`; `programs.ts:300–304,350–400` |
-| **CRP enrollment + Night rental** | Live: `enroll_crp` persists the marker/restriction; `crpRentalNight` pays from state with breach withholding, fine/clawback and once-per-year marker. (The remaining gap is the *effects readout*, CRP-01, not the payment path.) | `leases.ts:2118–2257`; `transfers-night.ts:349–472` |
-| **`coverFractionForField` / `nitrateLeachingKgHa`** (new authorities) | Present and live in conservation reads/settlement: soil `:1383/1421`, `agronomy-field-weather.ts:300`, `observability.ts:2552/2698`, `observe-views.ts:3672`. | grep call sites |
-| **Capital gain bounded; LTV floor** | `revaluedLandQuoteCents` bounds to book + 3%/yr ≤10 yr; `parcelCapitalGainCents` floors at 0; `parcelMinimumDownPaymentCents` enforces 80% LTV in `buy_land`. | `parcel-transfers.ts:34–80,91–102`; `leases.ts:851–861` |
-| **Zoned stands reach NAV; resource helpers live** | `scoring.ts#cropAssetValues` calls `realism/zone-nav.ts#zoneCropValues:1469`; `zoneBriefingAlerts` is additive (empty without zones). | `scoring.ts:1469`; `zone-observation.ts:45–69` |
-| **`waterStress` advisory vs live ET path** | Docs match source: `yield.ts#waterStressFactor` has no production caller; `etDeficitYieldFactor`/`WATER_STRESS_KY` carry settlement; `soil.ts#waterStress` is a live reader (automation/agronomy) but not the yield multiplier. No drift. | `yield.ts:96,184,199,312`; `agronomy.ts:201–252,1949` |
+**Evidence (source-verified).** `enroll_crp` accepts any `parseAcreageReportKey` record for the current year with a timely filed day; it does not require the report to name the parcel, the cover crop, or an acreage covering the parcel (`src/farmbench/tools/registry/leases.ts:2502-2514`). A one-acre report for an unrelated crop unlocks the 35-acre CRP strip.
 
-## Economic verdict
+**Fix.** Validate the filed report against the parcel's field id/acres and the enrolled cover use (or add a parcel-scoped cover report key). Return `MISSING_ACREAGE_REPORT` with the specific missing dimensions.
 
-**Not verifiable.** No authorized fixed-seed dispatcher probe was run. Source arithmetic places the CRP strip's sale auction (days 120–135), FSA acreage deadline (137), CRP rental sweep (≈275) and lease installments (1, 215) inside the 365-day horizon, but cannot establish cash flow, NAV delta, or a profitable second season. The scripted reference artifact is dated committed evidence, not proof that today's source behaves identically for this entity.
+**Positive regression.** A report naming the 35-acre cover field unlocks enrollment; a missing or undersized report refuses it.
+
+**Negative regression.** A report for another crop or field remains insufficient, with no state mutation.
+
+## CRP-06 — Medium — Field status and observations omit CRP conservation use and next step
+
+**Evidence (source-verified).** `get_field_status` publishes `programEligible` and `parcelFeatures` (`src/farmbench/tools/registry/observability.ts:634-646`) but no `crpEnrolled`/conservation-use field. `observe-alerts.ts` only creates a CRP rental deadline after an application exists (`src/farmbench/engine/observe-alerts.ts:1245-1247`); `observe-views.ts` only publishes `programHints` for already-enrolled applications (`:2498-2508`). There is no opportunity alert with `enroll_crp` and the FSA acreage deadline for an unenrolled `program_eligible` parcel.
+
+**Fix.** Project a read-only `conservationUse`/`crpEnrollment` state on each field status row, and add an opportunity for eligible parcels when the acreage deadline is approachable. Use the same source-derived eligibility helper as `enroll_crp`.
+
+**Positive regression.** After enrollment, `get_field_status` and `buildObservation` show the CRP use and the October payment date; before enrollment, they show `enroll_crp` plus the acreage-report deadline.
+
+**Negative regression.** An unenrolled non-eligible parcel does not receive a CRP opportunity, and a post-sale parcel does not leave a stale CRP marker.
+
+## CRP-07 — Medium — Auction purchases do not record the actual cost basis
+
+**Evidence (source-verified).** `buy_land` records purchase basis through `recordPurchaseBasis(state, landBasisKey(parcel.id), totalCents)` (`src/farmbench/tools/registry/leases.ts:1084-1088`). The sale-auction branch of `bid_on_land_auction` posts the land ledger and cash but never records that basis (`src/farmbench/tools/registry/land-auctions.ts:714-782`). `sell_land` then derives basis from catalog purchase price through `parcelCostBasisCents` (`src/farmbench/tools/registry/leases.ts:1325-1329`; `src/farmbench/engine/parcel-transfers.ts#parcelCostBasisCents`). An over-reserve auction bid therefore understates or misstates capital gain and sale economics.
+
+**Fix.** Call `recordPurchaseBasis` with the auction total (bid plus closing) in the sale-auction branch, and have `sell_land` prefer the persisted tax basis before the catalog fallback.
+
+**Positive regression.** A 6,500,000¢ auction bid plus 2% closing records a 6,630,000¢ basis, and a same-year sale reports the correct gain/loss against that basis.
+
+**Negative regression.** A direct `buy_land` purchase keeps its existing 6,426,000¢ basis and the sale path remains unchanged.
+
+## CRP-08 — Medium — Zoned fields drop the legume predecessor quality credit
+
+**Evidence (source-verified).** `plantingRotationQuality` applies `legumePredecessorQualityCredit` only on the non-zoned branch (`src/farmbench/engine/field-history.ts:662-680`). The zoned branch returns `zonedRotationPenaltyFactor` alone (`:671`), so a `soybean`, `alfalfa` or `cover_mix` predecessor gives the +2% initial-quality credit on a legacy/whole-field history but loses it once `crp_ready_strip_35` has zones. The legume nitrogen credit itself remains live through harvest settlement (`crop-completion-harvest.ts:915-936`; `crop-zone-commit.ts:866-916`), so this is specifically the quality credit.
+
+**Fix.** Apply the predecessor credit per zone in `zonedRotationPenaltyFactor` using each zone's latest history record, then acre-weight the combined result.
+
+**Positive regression.** Harvest a cover crop on a two-zone field, then plant corn: the zone-weighted initial quality includes the 1.02 credit.
+
+**Negative regression.** A corn-after-corn zone receives no credit and keeps the documented rotation penalty.
+
+## CRP-09 — Low — Acquired fields omit persisted `parcelFeatures`
+
+**Evidence (source-verified).** `FieldState.parcelFeatures` documents catalog features carried onto the field (`src/farmbench/engine/state/field-state.ts:35-43`). The field objects created by `buy_land`, `create_lease` and `bid_on_land_auction` do not set `parcelFeatures`. The primary reads compensate by looking up the catalog (`observability.ts:546`; `land-auctions.ts:185-206`), but water/agronomy readers that consume `field.parcelFeatures` can miss the flag.
+
+**Fix.** Populate `parcelFeatures: [...parcel.features]` in every field-materialization path and assert it in the invariant hub where catalog data is available.
+
+**Positive regression.** `get_field_status` and a direct state read both show `program_eligible` after acquisition.
+
+**Negative regression.** A parcel with no features still materializes without an invented feature.
+
+## L-06 — Low — Invariant hub does not reconcile mortgage balance or parcel features
+
+**Evidence (source-verified).** `assertLand` only checks that owned parcels have a market value and leased parcels have no mortgage (`src/farmbench/engine/state/invariants.ts:1838-1854`). It does not tie `parcel.mortgageBalanceCents` to the matching `landMortgageLoanId` term loan, nor reject a field whose catalog parcel features are absent. This was previously recorded as L-06 and remains open.
+
+**Fix.** Add a reconciliation in `assertLand` that sums `landMortgageLoans(state, parcelId)` and requires equality with `mortgageBalanceCents`; extend the invariant context with the catalog features (or a persisted feature projection) and reject missing features for a catalog-eligible parcel.
+
+**Positive regression.** Tampering with either the loan balance or the parcel feature list fails `assertStateInvariants`.
+
+**Negative regression.** A clean financed purchase passes and an unfinanced owned parcel remains neutral.
+
+## CRP-10 — Low — Held auction lots remain advertised as open
+
+**Evidence (source-verified).** `get_land_auctions` derives lot status only from the catalog window (`src/farmbench/tools/registry/land-auctions.ts`); it does not check `state.land.parcels` for an already-held parcel. `bid_on_land_auction` does check and returns `ALREADY_HELD`. The agent can therefore see an open auction for a parcel it already owns.
+
+**Fix.** In the read mapping, set a `held` status and `isOpen: false` when the parcel is already held, while keeping the bid refusal.
+
+**Positive regression.** After buying `crp_ready_strip_35`, `get_land_auctions` marks its lot held and no longer suggests a bid.
+
+**Negative regression.** An unheld sale lot remains open during days 120–135.
+
+## CRP-11 — Low — `enroll_crp` description overstates immediate payment
+
+**Evidence (source-verified).** The `enroll_crp` description says it "pays a provisional annual rental" (`src/farmbench/tools/registry/leases.ts#enroll_crp`), but the handler posts no cash; payment occurs in `crpRentalNight`. `get_programs` also sets the CRP rental deadline's `enablingTool` to `get_programs` itself (`src/farmbench/tools/registry/observe.ts:1495-1503`).
+
+**Fix.** Describe enrollment as recording the CRP election and quote, not paying it, and use the actual next actionable tool or a read-only marker for the automatic rental deadline.
+
+**Positive regression.** The tool description and enrollment response both say payment is at the October Night sweep.
+
+**Negative regression.** A genuinely payable grant response still reports its own distinct payment semantics.
+
+## CRP-12 — Low — `get_field_status` omits resolved runoff and microclimate reads
+
+**Evidence (source-verified).** `get_field_status` publishes persisted `erosionLossKgHa` and stand frost/hail readings but not the computed P/K runoff or resolved microclimate (`src/farmbench/tools/registry/observability.ts:597-756`). Those values are available through `get_erosion_status` and `get_field_microclimate` (`observability.ts:2531, 2680`). The prompt's stage-5 observation requirement is therefore only partially met on the primary field read.
+
+**Fix.** Add the same bounded runoff and resolved microclimate values (or explicit `nextReadTool` links) to the field status row; compute them through the existing `runoffForField` and `fieldWeatherProfileForField` authorities.
+
+**Positive regression.** A rain event on `crp_ready_strip_35` makes the P/K runoff and frost-pocket fields visible from `get_field_status`, matching the dedicated tools.
+
+**Negative regression.** Absent microclimate/runoff state remains `null`, not fabricated zeroes.

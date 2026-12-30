@@ -1,38 +1,71 @@
 # Stage 6 — Reputation and standing
 
-Persona: seed `1` · ruleset `realism_v1` · standard opening · 365-day horizon. Runtime **not re-probed**.
+## Scope
 
-## Standing authority
+Verify `COUNTERPARTY`, `reputationPriceMultiplier`/`reputationTermsMultiplier`/
+`reputationServiceFeeMultiplier` and `recordDefaultReputation` change the terms from
+persisted standing rather than a caller label, and that a default is remembered. Seed `1`,
+ruleset `realism_v1`, opening `standard`, horizon 365 days. Evidence class:
+`source-verified` only.
 
-The lender is **not** in the `COUNTERPARTY` table (`reputation.ts` `:16-40`); it has its own key `LENDER_REPUTATION_KEY = 'lender'` (`:74`), deliberately not pre-seeded, so an untouched farm reads the neutral 50 (`defaultCounterpartyReputation`, `:124-133`).
+## Standing wiring
 
-| Element | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Score read/write | `getReputationScore(state,'lender')`, `adjustReputation` clamped 0..100 | `reputation.ts` (`:150-155`, `:196-249`) | source-verified |
-| Terms multiplier | `reputationTermsMultiplier(score) = round((0.9 + score/500)×1000)/1000`, 0.9..1.1, neutral 1.0 at 50 | `reputation.ts` (`:109-111`) | source-verified |
-| Line use of standing | `lenderStandingTermFactor = 2 − termsMultiplier` multiplies the **spread** (not prime) in `interestAccrualNight` | `credit.ts` (`:902-905`), `finance/lending-night.ts` (`:77-85`) | source-verified |
-| Term-loan use of standing | `issueTermLoan` multiplies the whole `annualInterestBps` by the standing factor | `finance.ts#issueTermLoan` (`:434-496`) | source-verified |
-| Default memory | `recordDefaultReputation` applies −25 (−30 if lost > 100,000¢), reason `'forward contract defaulted'`, and increments the `defaults` counter | `reputation.ts` (`:262-274`) | source-verified |
-| Rating memory | `applyCreditRatingEvent` persists `credit_rating:<A|B|C|D>`; the line rate reads it each Night | `credit.ts` (`:637-658`) | source-verified |
-| Positive lender event | **None** — `LENDER_REPUTATION_KEY` appears only in reads and default writes (`registry/finance.ts` `:143/:1472`, `credit.ts` `:13/:253/:670/:903`) | grep across `src/` | source-verified |
-| Price multiplier (other counterparties) | `reputationPriceMultiplier(score) = round((0.95 + score/1000)×1000)/1000`; `reputationServiceFeeMultiplier = 2 − priceMultiplier` | `reputation.ts` (`:103-121`) | source-verified |
-| Caller-supplied standing | Rejected: `borrow_operating_line` has no standing argument; `get_credit_status` publishes the engine-derived score/factor | `registry/finance.ts` (`:1470-1474`) | source-verified |
+- Lender standing key is `LENDER_REPUTATION_KEY = 'lender'`
+  (`src/farmbench/engine/reputation.ts`); it is not inside `COUNTERPARTY`, so it is created
+  on first write (default score 50). `COUNTERPARTY` carries the other buyer/lessor/regulator
+  keys.
+- `reputationTermsMultiplier(score) = round((0.9 + score/500) * 1000) / 1000` (neutral 50
+  → 1.0, range 0.9–1.1). `reputationPriceMultiplier` is `0.95 + score/1000` (0.95–1.05).
+  `reputationServiceFeeMultiplier = 2 - reputationPriceMultiplier`.
+- `lenderStandingTermFactor(state) = round((2 - reputationTermsMultiplier(score)) * 1000) /
+  1000` → 1.0 at neutral, 1.1 at score 0, 0.9 at score 100. It reads persisted reputation
+  only; no caller label.
+- The factor is consumed in:
+  - `operatingLineRateBps` (spread scaling) — **inert because of the band clamp (`OL-11`)**
+  - `issueTermLoan` (`annualInterestBps × factor`) — live for term loans
+  - `get_credit_status.lenderStandingFactor` (published)
+- Default memory: `recordLoanDefaultConsequences` → `applyCreditRatingEvent('defaulted_loan')`
+  + `recordDefaultReputation` (`-25` or `-30` points on `'lender'`, reason includes
+  `'default'` so `defaults` increments) → `adjustReputation` bounded to 0..100. Called from
+  term-loan default servicing and from `checkLenderCovenants`' cure-day default.
+- Positive memory: full operating-line payoff adds +3 once per crop year
+  (`recordOperatingLinePayoffCredit`, key `lender_repaid_full:<year>`).
+- Note: the market/hedge counterparty hits (`reputationPriceMultiplier`) and fixture
+  `reputationServiceFeeMultiplier` are not wired into the operating line; the line uses the
+  terms multiplier only.
 
 ## Evidence matrix
 
-| Claim | Evidence | Basis |
+| Gate | Result | Evidence |
 |---|---|---|
-| Standing changes line terms from persisted state | Yes, through the Night rate formula; pinned by `tests/standing-pricing.test.ts` (`:265-285`, committed test, not run here) | source-verified / committed-artifact |
-| A default is remembered | Yes — score hit + `defaults` counter + rating marker | source-verified |
-| Standing can recover | **No** positive event exists for the lender key | source-verified |
-| The line and term loans apply standing identically | **No** — spread-only vs whole-rate | source-verified |
-| A caller can set standing | No | source-verified |
+| Exposed | pass | `get_credit_status` publishes `lenderStandingScore` and `lenderStandingFactor` |
+| Reachable | pass | `recordLoanDefaultConsequences` reachable through term-loan default and covenant default |
+| Executed | pass (source) | `adjustReputation` writes persisted `reputation.counterparties.lender` |
+| Effective | **fail (line)** | the applied factor is clamped out of the charged rate (`OL-11`); it is effective on term loans |
+| Observable | partial | factor/score published; effect not reflected in `lineRateBps` |
+| Settled / durable | pass | reputation state persists; year-boundary independent; quotas once per year |
+| Repeatable | pass | bounded scoring; +3 payoff credit keyed per year |
+
+## Complete trace
+
+| Element | Detail |
+|---|---|
+| Public tools | `get_credit_status`, `get_lender_status` (reads); `repay_term_loan`/covenant default path (writes) |
+| Engine | `src/farmbench/engine/reputation.ts#adjustReputation`, `#recordDefaultReputation`, `#reputationTermsMultiplier`, `#REPUTATION_TRUSTED_MIN_SCORE`; `src/farmbench/engine/credit.ts#lenderStandingTermFactor` |
+| Night caller | `checkLenderCovenants` default branch; `serviceDueTermLoans` inside `interestAccrualNight` |
+| Persisted state | `reputation.counterparties.lender = { score, defaults, violations, lastUpdateYearIndex, lastUpdateDay, lastReason }` |
+| Invariants | reputation score bounded 0..100 by `adjustReputation`; `assertStateInvariants` validates reputation shape |
+| Observation / alert | factor and score in `get_credit_status`; notices `COVENANT_DEFAULT` |
+| Ledger / NAV | reputation is not valued into NAV (documented); no posting |
+| Evidence class | `source-verified` |
 
 ## Findings
 
-- **OLC-14** (Low) — lender standing has no positive recovery path.
-- **OLC-03** (Medium) shares the same root: the standing-adjusted rate is not published.
+- **OL-11 (High, cross-ref)** — since `operatingLineRateBps` is clamped to 875 bps,
+  `lenderStandingTermFactor` does not change the operating line's charged interest. This
+  partially re-opens the previously resolved `OL-02/TL-02` for the operating line.
+- **OL-19 (Low, cross-ref)** — the what-if rate in `get_lender_status` ignores standing.
 
-## Stage verdict
+## What this stage cannot claim
 
-**Partially functional.** Standing is persisted, bounded, applied to real terms and remembered after default; it is one-way and applied inconsistently between the line and term loans.
+No dispatcher probe was run. Reputation writes are source-traced only.

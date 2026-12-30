@@ -372,9 +372,15 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
   test('ecosystem verification binds supplied evidence to the record', async () => {
     const run = await createRun({ seed: 'ecosystem-evidence' });
     const context = { catalog: run.catalog, seed: run.seed };
+    const logged = fileOperationsLog(run.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!logged.ok) throw new TypeError('failed to file evidence');
     const enrolled = tool(
       'enroll_ecosystem_market',
-      run.state,
+      logged.state,
       {
         programId: 'eco-carbon-cover',
         fieldId: 'F-001',
@@ -389,15 +395,9 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
       enrolled.state.ecosystemMarkets?.records?.[0] as { id?: string }
     )?.id;
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
-    const logged = fileOperationsLog(enrolled.state, {
-      action: 'plant',
-      targetId: 'F-001',
-      note: 'cover crop established',
-    });
-    if (!logged.ok) throw new TypeError('failed to file evidence');
     const verified = tool(
       'verify_ecosystem_credits',
-      logged.state,
+      enrolled.state,
       {
         recordId,
         fieldId: 'F-001',

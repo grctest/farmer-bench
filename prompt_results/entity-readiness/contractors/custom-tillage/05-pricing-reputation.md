@@ -1,43 +1,56 @@
-# Stage 5 — Pricing, rate curves and reputation
+# Stage 05 — Pricing, rate curves and reputation
 
-**Verdict: Partial.** The published curve is exactly the documented `2,500 × (1 + 1.5 × bookedShare²)` capped at 2.5×, and an over-market offer cannot buy capacity or raise the charge. But the reputation factor is applied to the remaining-capacity number that *prices* the job, so standing changes the rate as well as capacity.
+**Verdict: Partially functional (source-verified).**
+The 2500¢ base, quadratic booked-share curve, 2.5× (6250¢) ceiling, dime
+rounding, quote floor, and reputation-as-allocation not price are all implemented
+in the engine. The published read surfaces compute their quote from a different
+remaining-capacity input than the one `bookContractor` charges (F-01), so the
+discoverable price can disagree with the actual price.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 5.1 | Base till rate is 2,500¢/acre | source-verified | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS.till` L87 |
-| 5.2 | `contractorRate(base, remaining) = min(base × 2.5, ceil(base × (1 + 1.5 × (1 − remaining/100)²)/10) × 10)`; it throws at `remaining <= 0` | source-verified | `src/farmbench/engine/commercial-helpers.ts#contractorRate` L16–29; `#CONTRACTOR_RATE_CEILING_MULTIPLE` L13 |
-| 5.3 | Endpoint arithmetic: booked share 0 → 2,500; 0.5 → 3,440; 1.0 → 6,250 (ceiling) | source-verified (arithmetic) | same |
-| 5.4 | `contractorQuotedRateCents` is a thin delegate to `contractorRate` | source-verified | `contractor-capacity.ts` L213–218 |
-| 5.5 | The quote is rounded to whole dimes (10¢), so the charged cents/acre is a multiple of 10 | source-verified | `commercial-helpers.ts` L27 |
-| 5.6 | A caller offer below the quote is refused; an offer above it is ignored and the quote is charged | source-verified | `hire-contractor.ts` L539–612, L748–777 |
-| 5.7 | `reputationAdjustedContractorCapacityPct` multiplies remaining capacity by `0.8 + score/250`, clamped to 0–100 | source-verified | `contractor-capacity.ts` L522–547 |
-| 5.8 | Score 0/50/100 maps to factor 0.8/1.0/1.2 and the reading comes from persisted counterparty reputation | source-verified | `contractorAllocationFactor` L522–527; `hire-contractor.ts#contractorContext` L144–153; `src/farmbench/engine/reputation.ts#getCounterpartyReputation` L136–147 |
-| 5.9 | `bookContractor` prices from the **reputation-adjusted** remaining percentage, not the physical share | source-verified | `contractor-capacity.ts` L389–405 |
-| 5.10 | `bookContractor` does cap the bookable crew-days at the physical free days, so standing cannot book more than the pool holds | source-verified | `contractor-capacity.ts#contractorAvailableCrewDays` L464–477; `bookContractor` L397–401 |
-| 5.11 | The market read surfaces the same reputation-adjusted rate (`quotedRateCents`) | source-verified | `src/farmbench/tools/registry/machinery.ts` L463–488 |
-| 5.12 | No path mints cash from an offer: the ledger amount is `round(ratePerAcre × acres)` with `ratePerAcre` the quote | source-verified | `hire-contractor.ts` L604–613, L748–751, L777 |
+| Requirement | Public tool / action | Implementation | Persisted state | Observation | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| 2500¢ base | quote `baseRateCents` | `BASE_RATE_CENTS.till = 2500` | — | `baseRateCents` | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS` | source-verified |
+| rate = base×(1+1.5×booked²), cap 2.5× | `quotedRateCents` | `contractorRate(base, remaining)`: `booked = 1 - remaining/100`; `ceil(rate/10)*10`; `min(base*2.5, …)` | — | `quotedRateCents` | `src/farmbench/engine/commercial-helpers.ts#contractorRate` | source-verified |
+| Ceiling constant 2.5 / 6250¢ | — | `CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5`, re-exported by capacity module | — | — | `#CONTRACTOR_RATE_CEILING_MULTIPLE` | source-verified |
+| Quote ceiling / floor | `hire_contractor` offered rate | offered rate must be whole cents ≥ quote; below → `VALIDATION_ERROR`; above → `ignoredArgs` and charged the quote | — | `quotedRatePerAcre` | `hire-contractor.ts:669`, `:876` | source-verified |
+| Quote rounded up to whole dimes | quotes | `Math.ceil(rate/10)*10` | — | `quotedRateCents % 10 === 0` (tested) | `commercial-helpers.ts#contractorRate` | source-verified |
+| `contractorQuotedRateCents` delegates | quote helper | calls `contractorRate`; `contractorWeekQuote` returns 0 at 0% to avoid the throw | — | quote | `contractor-capacity.ts#contractorQuotedRateCents` | source-verified |
+| 0% guard | `contractorRate` | `remainingCapacityPct <= 0` throws `RangeError('CONTRACTOR_UNAVAILABLE')`; booking path returns the structured failure instead | — | — | `commercial-helpers.ts#contractorRate` | source-verified |
+| Reputation factor 0.8 + score/250 | capacity only | `contractorAllocationFactor` clamps score 0..100; 0→0.8, 50→1.0, 100→1.2 | `state.reputation.counterparties.contractor.score` | `contractorAllocationFactor` | `contractor-capacity.ts#contractorAllocationFactor` | source-verified |
+| `reputationAdjustedContractorCapacityPct` | booking capacity | applies the factor to remaining capacity; `contractorAvailableCrewDays` additionally caps at physically free | — | `remainingCapacityPct` | `#reputationAdjustedContractorCapacityPct`, `#contractorAvailableCrewDays` | source-verified |
+| Overpay does not buy capacity or mint cash | offered rate | offer never enters capacity or cost; cost is `round(quoteRate × acres)` | ledger once | `ignoredArgs` | `#bookContractor`, `hire-contractor.ts:893` | source-verified |
+| Standing read from persisted state | all surfaces | `contractorContext` reads `getCounterpartyReputation(state,'contractor').score` | `reputation.counterparties` | `contractorScore` | `hire-contractor.ts#contractorContext` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_contractor` (`rate`, `rateCentsPerAcre`); reads `get_contractor_rate`, `get_contractor_market`, `get_machinery_status`.
-- **Registration and availability predicate.** As Stage 1.
-- **Handler.** `hireContractorToolEntry.tool.invoke`; quote helpers in `contractor-capacity.ts`.
-- **Engine mutation.** Reputation is read (`getCounterpartyReputation`) for pricing and capacity; it is written only by the honour/cancel paths (Stage 10).
-- **Scheduler/Night caller.** Booked settlement charges `item.amountCents` (the locked quote × acres), never a re-derived rate.
-- **Persisted state and invariants.** `contractorScore` is persisted in `state.reputation`; the locked `ratePerAcreCents` and `amountCents` persist on the booking.
-- **Observation/alert.** `contractorScore`, `contractorBand`, `contractorAllocationFactor` are published (`observe-views.ts` L5809–5811); the market view publishes per-week `quotedRateCents`.
-- **Ledger/NAV.** Charge = quote × acres; no separate fee.
-- **Exact source symbol.** `contractorRate`, `reputationAdjustedContractorCapacityPct`, `contractorAllocationFactor`.
-- **Evidence class.** source-verified; `tests/unit/engine/commercial-helpers.test.ts` exists but was not run.
+1. `contractorWeekQuote(seed, 'till', week, year)` computes pool, seeded booked
+   crew-days, remaining pct, base 2500 and `quotedRateCents =
+   contractorQuotedRateCents(2500, remainingPct)`. At full remaining this is 2500;
+   as remaining falls, the booked share rises quadratically to the 6250 ceiling.
+2. `bookContractor` recalculates the reputation- and booking-adjusted remaining
+   percentage and available crew-days for the gate, but then prices the booking
+   from `quote.remainingCapacityPct` (the seeded-only share) — deliberately, per
+   the in-code comment that "standing changes queue priority, never price".
+3. The read surfaces (`get_machinery_status`, `get_contractor_market`,
+   `get_shared_market`, competitor view, observation) instead pass the adjusted
+   remaining percentage into `contractorQuotedRateCents`. That is the origin of
+   F-01: the publish surfaces and the charge surface use different inputs.
+4. Caller offers: `hire_contractor` validates a whole-cent offer against the
+   quote it will charge; an offer above the quote is discarded and echoed in
+   `ignoredArgs`, never charged. No path accepts an offer to increase crews:
+   `bookContractor` computes `availableCrewDays` independently of
+   `offeredRateCents`.
+5. Reputation is persistent and bounded by `adjustReputation` (`clampScore` 0..100).
+   The 0.8/1.0/1.2 endpoints are exercised by the `contractor-quote` and CT-09
+   regression tests in the repo.
 
 ## Findings
 
-- **CT-06 (Medium)** standing prices the rate, not only capacity.
-
-## Assessment
-
-- The curve itself matches the intent: base 2,500¢/acre, quadratic in booked share, capped at 6,250¢/acre, whole-dime rounding.
-- Overpaying neither buys capacity nor raises the locked cost; the anti-exploit is real in `bookContractor` and again in the handler.
-- The deviation is that `remainingCapacityPct` fed to `contractorRate` already includes the 0.8–1.2 standing factor. A score-100 farm therefore pays a lower rate for the same physical scarcity than a score-50 farm, and a score-0 farm pays more. The documentation describes standing as a priority/allocation signal on capacity only.
+- **F-01 (High):** after a standing change (honoured +2, cancelled −3) or any
+  existing farm booking in the week, the published quote and the charged rate
+  diverge. In the post-honour case the published quote is lower than the charged
+  rate, so an agent that offers the published quote is refused with
+  `VALIDATION_ERROR`. Fix: publish the seeded `quote.quotedRateCents` (or charge
+  the same adjusted quote), and add a quote-equals-charge regression.

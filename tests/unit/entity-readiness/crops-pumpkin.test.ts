@@ -109,7 +109,7 @@ function pumpkinLot(
 
 // @lat: [[crop-operations#Crop operations#Quality grading]]
 describe('PF-PUMPKIN-01 produce holding profile reaches persisted quality and price', () => {
-  test('harvest stamps a produce holding clock and cool conditions', () => {
+  test('harvest stamps a produce holding clock; conditions stay unrecorded', () => {
     const field = fieldWithStand(pumpkinStand());
     const overlay = harvestQualityOverlay({
       cropId: 'pumpkin',
@@ -122,8 +122,10 @@ describe('PF-PUMPKIN-01 produce holding profile reaches persisted quality and pr
     expect(overlay.quality?.handlingClass).toBe('produce');
     expect(overlay.quality?.storedYearIndex).toBe(0);
     expect(overlay.quality?.storedDay).toBe(280);
-    expect(overlay.quality?.holdingTempC).toBe(11.5);
-    expect(overlay.quality?.holdingRhPct).toBe(72.5);
+    // The catalog optimum is not stamped by default: the Night pass falls
+    // back to ambient weather until the agent records a real condition.
+    expect(overlay.quality?.holdingTempC).toBeUndefined();
+    expect(overlay.quality?.holdingRhPct).toBeUndefined();
   });
 
   test('14 days in the cool window docks value; a 2-day chill adds a chilled grade', () => {
@@ -137,7 +139,7 @@ describe('PF-PUMPKIN-01 produce holding profile reaches persisted quality and pr
       relativeHumidityPct: 72,
     });
     expect(cool.lossPct).toBeGreaterThan(0);
-    expect(cool.grade).toBe('rotted');
+    expect(cool.grade).toBe('B');
     const chilled = produceHoldingLoss({
       profile,
       holdingHours: 2 * 24,

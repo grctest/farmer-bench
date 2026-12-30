@@ -1,0 +1,19 @@
+{
+  "seed": "1",
+  "issuedDay": 1,
+  "forwardHarvestForecastMinC": -4,
+  "sugarBeetGate": {
+    "gated": true,
+    "requiresOverride": true,
+    "qualityRisk": 0.4,
+    "warnings": [
+      "frost_gate:freeze_forecast_harvest_requires_explicit_override"
+    ]
+  },
+  "controlGateAt10C": {
+    "gated": false,
+    "requiresOverride": false,
+    "qualityRisk": 0,
+    "warnings": []
+  }
+}

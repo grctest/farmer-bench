@@ -1,38 +1,27 @@
-# Stage 4 — Weather and climate: good and bad
+# Stage 04 — Weather and climate: good and bad
 
-Verdict: **partially functional** (E/R/X/F/O/S pass; P partial). Evidence:
-source-verified + committed-artifact. Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `get_observation` (`weatherOutlook`, forecast bands), `get_field_status` (`blightProtectantWindow`, stress), `manage_work_windows`, `get_extreme_outlook`, `manage_water_ops`; generated schemas, read tools restricted to ids/filters/paging. |
-| Registration / availability | observe tools phase `*`; `manage_work_windows` `enable`/`read` (`registry/work-windows.ts`); work orders `M/A/E`. |
-| Handler → engine mutation | `weather.ts#dailyWeather`/`#forecastWeatherWithConfidence`/`#weatherForStateRead`; `agronomy.ts#createAgronomySystem` nightly `potatoBlightPressure`; `crop-kill-gates.ts#evaluateCropKillGates`; `yield.ts#etDeficitYieldFactor` via `WATER_STRESS_KY`. |
-| Scheduler / Night caller | `runTick` schedules `climate`, `events`, `agronomy`; nightly field weather/soil settlement in `agronomy-field-weather.ts#settleFieldWeatherAndSoil`. |
-| Persisted state / invariants | `field.cropQuality.blightPressure`, `stand.leafWetnessHours`, `field.gddAccrued`, `state.climate`; `validateDailyWeather` bounds generated weather. |
-| Observation / alert | forecast p10/p50/p90 via `observe-alerts.ts#publishedForecastBand`; `cropSprayWindowAlert`, `observe-alerts.ts` blight alerts; work-window `WORK_WINDOW_CLOSED` with enabling tool. |
-| Ledger / NAV | weather damage reaches yield → lot value → `settledLotPriceCents`/NAV; no direct cash post from weather alone. |
+**Verdict: Functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| GDD 7.2/29 °C, 1,350 °C-days, no vernalization | `catalog/data/crops/potato.json`; `phenology.ts#gddForDay`, `#VERNALIZATION_REQUIRED_CHILLING_HOURS` | committed-artifact + source-verified | live; potato is not in the vernalization-required set |
-| Fahrenheit °F-days are `1.8 × °C-days`, never ±32 | `catalog/data/realism/calibration.json` (`GDD_F = 1.8 * GDD_C`); `core/units.ts` uses F↔C only for temperatures | committed-artifact + source-verified | no GDD ±32 path in current source |
-| 7.2 °C soil-temperature gate | `timing-curves.ts#PLANTING_SLOPES.potato.minSoilTempC = 7.2`, `#CALIBRATED_PLANTING_WINDOWS.potato.minSoilTempC = 7.2` | source-verified | live |
-| Cool wet seasons / humid leaf wetness drive late blight | `crop-quality.ts#potatoBlightPressure` (10–30 °C, precip/4, stage canopy weights, prior-potato rotation) stored nightly in `agronomy.ts` | source-verified | live and observable |
-| Dryland ET deficit reaches yield | `yield.ts#WATER_STRESS_KY.potato` (overall 1.1, tuber_initiation_bulking 1.25), `#etDeficitYieldFactor`, `#waterStressKyDiagnostics` | source-verified | live; note `waterStressStageFor('potato','flowering')` is the only mapping to the 1.25 band; vegetative/grain_fill fall back to 1.1 (observation alias calls those tuber stages) — a calibration nuance, not a dead loop |
-| Crusting / replant / waterlogging / frost / hail / heat | `timing-curves.ts#crustingEmergenceLossFraction`, `#crustingStandFactor`, `#replantTriggered`, `#replantEconomics`; `crop-kill-gates.ts#evaluateCropKillGates`; `yield.ts#waterloggingStressFactor`, `#hailDamageFactor` | source-verified | live |
-| Predicted flowering date published for spray planning | `phenology.ts#predictedFloweringDayFor`; `observability.ts#get_field_status` publishes `predictedFloweringDay` and `blightProtectantWindow` | source-verified | live (advisory projection, clearly labelled) |
-| Late-blight spray window is a real graded gate | `pests.ts#CROP_SPRAY_WINDOWS.potato` (observation), `crop-completion.ts#potatoBlightProtectantWindow` (window −10/+14 d, pressure ≥0.3), `crop-quality.ts#potatoBlightTimingAdjustment` | source-verified | priced at harvest |
-| PVY / blackleg windows are real label-compliant gates | `pests.ts#PEST_PROFILES.potato_pvy`/`potato_blackleg` are `provisional: true`; no `CROP_SPRAY_WINDOWS` entry; source comment says "their grade effects need a dedicated persisted pressure channel and are not claimed" | source-verified | **partial** — advisory pressure only; see POT-M4 |
+| Exposed | Potato GDD basis 7.2/29 °C and 1,350 °C-days, `vernalization_included:false`, `soil_temp` gate 7.2 °C; `get_crop_guide` publishes the calendar and the day-140 final planting day | `src/farmbench/catalog/data/crops/potato.json`; `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES:100` | source-verified |
+| Executed | Standard gdd path `gddForDay` (base/upper), `stageForStandGdd`, `advanceCropStandTick` (live per-day), `effectiveGddForDay` (zones), `solarGddModifier`, `photoperiodFactor`; potato is day-neutral (no vernalization / no light sensitivity) | `src/farmbench/engine/phenology.ts#gddForDay:512`, `#stageForStandGdd:654`, `#advanceCropStandTick:751`, `#photoperiodFactor:1146`, `#solarGddModifier:1237`; `src/farmbench/engine/agronomy.ts:1222` | source-verified |
+| Effective | Units: GDD are canonical Celsius-days; `fahrenheitDaysToCelsiusDays` scales by 1/1.8 (no ±32 offset); absolute temps use `fahrenheitToCelsius` | `src/farmbench/core/units.ts:151-180`; `src/farmbench/engine/weather.ts#dailyWeather` | source-verified |
+| Effective | Crusting after planting: `CRUSTING_EMERGENCE` and `crustingEmergenceLossFraction` / `crustingStandFactor` reduce stand population (and drive `replantRecommended`), with an alert | `src/farmbench/engine/timing-curves.ts#CRUSTING_EMERGENCE:440`, `#crustingEmergenceLossFraction:450`, `#replantTriggered:559`; `src/farmbench/engine/crop-zones.ts:2023,2045`; `src/farmbench/engine/observe-alerts.ts` | source-verified |
+| Effective | Waterlogging / soil saturation drives denitrification and trafficability; ET deficit through `WATER_STRESS_KY` (`potato` has stage entries: `grain_fill 1.4`, `flowering 1.2`) feeds `etDeficitYieldFactor`; `waterStressKyDiagnostics` is published from observation/view/tool; `workStressFactor` remains advisory-only | `src/farmbench/engine/yield.ts#WATER_STRESS_KY:199`, `#etDeficitYieldFactor:319`; `src/farmbench/engine/water-rights.ts:918`; `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics:212` | source-verified |
+| Effective | Late blight: `potatoBlightPressure` (mild 10–30 °C + precipitation + canopy stage + prior potato seasons) is computed every Night, stored on `field.cropQuality` and multiplies `potatoBlightQuality` into the daily quality product | `src/farmbench/engine/crop-quality.ts#potatoBlightPressure:87`, `#potatoBlightQuality:131`; `src/farmbench/engine/agronomy.ts:1578,1793,2288` | source-verified |
+| Effective | Blight/PVY/blackleg profiles exist (`potato_late_blight`: degree-day 320, leaf wetness 10 h, action 0.15, max loss 0.5; `potato_pvy` and `potato_blackleg` are marked `provisional:true`); `CROP_SPRAY_WINDOWS.potato` opens −10/+14 days around projected flowering at 0.3 pressure; `cropSprayWindowAlert` is an observation alert naming `spray_field` | `src/farmbench/engine/pests.ts:427,445,460,1365,1421`; `src/farmbench/engine/observe-alerts.ts:1692` | source-verified |
+| Effective | Label gate: `fungicide-blight` is potato-only, PHI 7 days, max rate 1.2 L/ac, 20 m buffer, vegetative–flowering window; PHI violations cap the lot at `sample` | `src/farmbench/engine/application-constraints.ts:772`; `src/farmbench/engine/crop-completion-harvest.ts:940-960` | source-verified |
+| Observable | Forecast: field status publishes `predictedFloweringDay`, `frostEscape` (p10/p50/p90 via `projectedAnthesisDayPercentiles`), `waterStressKy`, `etDemandMm`/`etActualMm`/`etDeficitMm`, hail/frost flags and a `cureForecast` | `src/farmbench/engine/observe-views.ts:5970-6060,5351`; `src/farmbench/engine/phenology.ts#predictedFloweringDayFor:22` | source-verified |
 
-## Findings
+## Trace notes
 
-- **POT-M4 (Medium)** — PVY and blackleg are provisional advisory profiles with no
-  priced spray window or grade consequence; the prompt's "late-blight/PVY/blackleg
-  spray windows are real gates" holds only for late blight.
+- `advanceStandDayWithClimate` is a test-only helper (no `src/` caller); the live per-day authority is `advanceCropStandTick`, as recorded in the implementation notes.
+- `potato_pvy` and `potato_blackleg` are selectable only when `includeProvisional:true` (advisory/scout reads); the settlement path (`settlementProfile` at harvest and the first-match agronomy pressure) resolves `potato_late_blight`. This is intentional in code comments but means PVY/blackleg have no settlement effect.
+- **Blight pressure is stored as the latest Night's value, not a season peak.** `agronomy.ts` overwrites `field.cropQuality` each Night with that day's `potatoBlightPressure`. Cumulative quality does capture the season (via `potatoBlightQuality`), but the harvest-time blight-timing grade (`potatoBlightTimingAdjustment`, which needs ≥0.3) and `potatoCureOutcome`'s `blightPenalty` read the last night's value. See F-06.
 
-No runtime probe; no weather-derived profitability claim.
+## Relevant findings
+
+- F-06 (Medium): persisted state-derived blight pressure is not published in `get_field_status`, and is overwritten nightly rather than peak-held.

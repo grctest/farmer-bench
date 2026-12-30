@@ -1,64 +1,36 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Prompt `03-dairy-cow-and-milk` | Evidence: **source-verified** and **committed-artifact**; no runtime probe, so no terminal run was executed.
+**Verdict: Partially functional (technical repeatability pass; economic result not verifiable without a runtime probe).**
+Evidence class: `source-verified`. No runtime probe.
 
-## Trace tuple
+## Required proof
 
-- **Public tool/action and schema**: the full dairy loop (`buy_livestock` -> parlor/tank ->
-  `collect` -> `sell_product` -> `breed` -> calving -> next lactation), plus `dry_off`,
-  `treat`, `milk_screen`, `manage_dairy`.
-- **Registration/availability predicate**: as gate 1.
-- **Handler**: the handlers named in gate 1.
-- **Engine mutation**: `advanceHerdForTick` and `advanceHerdGestation`.
-- **Scheduler/Night caller**: `createLivestockSystem`.
-- **Persisted state**: the dairy fields in gate 1.
-- **Observation/alert**: dry-off alert, tank alert, `parlourCrew`.
-- **Recovery action**: treat, service, dry-off, cull/replace.
-- **Buyer/disposal gate**: gate 8.
-- **Ledger/NAV settlement**: gate 9.
-- **Exact source symbol**: `advanceHerdGestation`, `dairyDryOffDue`, `lactationCurveFraction`,
-  `woodLactationYieldLbPerDay`, `CALIBRATED_DAIRY`, `HERD_CAPACITY_CAPS`, `HERD_MIN_CAPACITY_CAPS`.
-- **Evidence class**: source-verified; prices committed-artifact.
+A second lactation/year reaches terminal state without harness faults; guard paths fail safely; support cost is separate from economic viability.
 
-## Repeatability (source)
+## Complete trace tuple
 
-- A second lactation is reachable: calving resets `lactationDay` to `0`, `scc` to `80`,
-  `mastitis` and `missedMilkings` to `0` (`advanceHerdForTick` calving branch; assisted birth
-  repeats it); breeding reopens; dry-off pins the cow at day `245` until the next calving.
-- A cow that is never rebred stays dry from day 245 with no milk, the `DRY_OFF` notice, and a
-  dry-cow ration factor `0.65` - a real persistent failure, not a harness fault.
-- Guard paths fail safely: invalid inputs throw `RangeError`/`ToolInputError` in
-  `lactationCurveFraction`, `dairyDryOffDue`, `nextTankTempC`, `assertCow`, which the dispatcher
-  classifies as agent `VALIDATION_ERROR`, not `HARNESS_ERROR`.
-- No terminal state was actually run, so "second lactation reaches terminal state without
-  harness faults" is not runtime-verified.
-
-## Source-derived unit economics (per cow, midpoint peak 92.5 lb/day, Wood curve average 0.831 of peak over 305 days)
-
-| Line | At catalog `42 c/lb` | At calibrated Class III `19 c/lb` |
+| Trace element | Value | Evidence class |
 |---|---|---|
-| Lactation milk (23,450 lb) | $9,850 | $4,455 |
-| Feed (22 kg/day x 365 x 30c) | -$2,409 | -$2,409 |
-| Net before labour/capital | **$7,441** | **$2,046** |
+| Public tool / action and schema | Repeated `manage_livestock action=collect` / `manage_dairy` / `sell_product` / `buy_livestock` / `cull_livestock` / `breed` / `dry_off` over 365 and 730 days | source-verified |
+| Registration / availability predicate | unchanged across years; `availableToolsForState` filters on live state only | source-verified |
+| Handler | All handlers are pure `(state, input) => result` and use persisted clocks | source-verified |
+| Engine mutation | `lactationDay` continues to increment for a cow not re-bred and is capped by `dairyDryOffDue`; a re-bred cow resets at calving; `yearIndex` rollover does not reset SCC/mastitis/hold/treatments | source-verified |
+| Scheduler / Night caller | `advanceHerdForTick` runs every Night; `milkHoldUntilTick` decays with absolute ticks | source-verified |
+| Persisted state | Same `HerdState` shape over multiple years; no year-length `% 365` bug in `taskIsDue` (absolute day; corrected) | source-verified |
+| Observation / alert | `dueHealthTasks` and `dairy:<id>:dry_off` re-fire each year; `herdHealthAlerts` uses absolute day | source-verified |
+| Recovery action | `buy_livestock` replacement (no free restock), `cull_livestock`, `dry_off`, `breed` | source-verified |
+| Buyer / disposal gate | Same gates each year; hold/withdrawal absolute ticks persist into the new year | source-verified |
+| Ledger / NAV settlement | Integer cents throughout; `scoreFarmRun` reads terminal NAV; `forcedLiquidationNav` is separate | source-verified |
+| Exact source symbol | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`; `src/farmbench/engine/herd-health-programme.ts#taskIsDue` | source-verified |
 
-Capital and support cost (separate from economic viability):
+## Gate verdict detail
 
-| Item | Cents |
-|---|---|
-| Dairy cow | `200000`/head (6-head minimum `1200000`) |
-| Milking parlor (6-stall) | `9000000` new, `4500000` used, `200000`/month lease |
-| Bulk milk tank (2,000 L) | `2200000` new, `1100000` used, `50000`/month lease |
-| Milking labour | `milkingSessionHours`: `0.38 h` at 6 cows, `2.5 h` at 40 cows per session; `parlorMilkingHours` charges the day wage once (`milkingWagePaidOrdinal`) |
-| Treatment / cooler / CIP | `8000` / `4500`+`900` / `600` per incident point |
-| Starter feed on purchase | 3 days at nominal `30 c/kg` |
+- **Second lactation:** a cow that calves resets `lactationDay`, `scc`, `mastitis` and `missedMilkings`, so a second lactation is reachable within a 730-day horizon; a cow never re-bred dries off at 245 and stays dry (no terminal crash).
+- **Harness safety:** no random exception in the live path; guard helpers (`nextTankTempC`, `tankDumpShare`, `milkSpoilageShare`) throw only on non-finite input, and inputs are derived from state, so no harness fault is exposed to an agent.
+- **Trade-off accounting:** upkeep is real cost (cooler service 4500c, cool tank 900c, vet visit, CIP 600c/point, feed, labour, replacement 200000c/head) and is separate from the output value (component/SCC multiplier). The `dryOffEconomics` helper is advisory in `dry_off` but the save is not posted as a feed ledger reduction at dry-off; the tick feed path uses the herd's actual reserve.
+- **Economics not verified:** no dispatcher run was executed, so no measured NAV/profit per seed. Source-derived direction: the 400 SCC collect dump understates income for 401–749 SCC milk; the double warm-tank haircut understates warm-load income; high-SCC breeds lose both yield and grade. This is a design-valid consequence set, but the net economic sign is unknown without a probe.
 
-The parlor alone is 7.5x a 6-cow herd's purchase price and about 45x one cow, so a 365-day
-dairy decision is dominated by capital payback rather than by the milk margin. The two milk
-price bases disagree by ~2.2x (finding `DC-03`), so the margin column itself is not trustworthy
-until that is reconciled.
+## Regressions for this gate
 
-## Verdict
-
-Source repeatability: supported. Runtime repeatability and economic viability: **NOT VERIFIED**
-(no run authorized). Support cost (feed, labour, treatment, capital) is modelled separately from
-the milk margin, as required.
+- **P-RP1 (positive):** over 730 days a herd can complete at least two lactations (calve → reset) with no thrown `HARNESS_ERROR`; the 305/245 cutoffs terminate milk cleanly and avoid negative product units.
+- **N-RP1 (negative):** a never-milked herd does not credit free full yield: missed sessions at `3` cap the factor at `0.55` and the tank still follows `nextTankTempC`; a cow already dry refuses `dry_off` with `VALIDATION_ERROR` instead of crashing.

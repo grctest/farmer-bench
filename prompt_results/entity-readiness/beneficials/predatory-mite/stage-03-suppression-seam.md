@@ -1,88 +1,103 @@
 # Stage 3 — Suppression math and the live seam
 
-**Verdict: pass (path).** `beneficialSuppression` is defined in
-`src/farmbench/engine/beneficials.ts` and reaches harvest settlement through
-`cropRelevantBeneficialSuppression` → `fieldPestSuppression` → `fieldPestQuality`.
-`beneficialFieldFactor` is a scouting/release-view read and is **not** the settlement path.
-The release's provisional efficacy band is published, but its evidence status is only
-reachable through the `provenanceId` string returned by the release tool.
+**Stage verdict: Fully functional (source-verified; runtime not re-probed).**
 
-Context (reasoning only; **no run**): seed `'1'`, ruleset `realism_v1`, opening `standard`,
-difficulty `standard`, observability `full`, horizon `365` days. No runtime probe.
+## Audited entity and scenario
 
-## Trace
+`predatory_mite` (efficacy 0.25) on a soybean field facing
+`two_spotted_spider_mite`, seed `predatory-mite-audit-2026`, ruleset
+`realism_v1`, opening `standard`, horizon 365 days.
 
-| Trace element | Detail | Evidence class |
-|---|---|---|
-| Tool/schema | no separate suppression tool; `release_beneficials` returns `suppression`; `scout_field` returns per-release `suppression` | source-verified |
-| Registration/availability | tool entries as in stage 2 | source-verified |
-| Handler | `field-work.ts:1787–1793` calls `cropRelevantBeneficialSuppression(releasedField, cropId, clock, BENEFICIAL_PROFILES[beneficialId].targetPestIds)` | source-verified |
-| Engine mutation | none in the suppression helpers (pure reads) | source-verified |
-| Scheduler/Night caller | agronomy tick, `src/farmbench/engine/agronomy.ts#createAgronomySystem` line 1715 inside the per-field pass | source-verified |
-| Persisted state | none written by suppression; the release record is the input | source-verified |
-| Observation | `activeBeneficialReleaseView.suppression` via `beneficialFieldFactor(field, clock, targetPestIds[0])` | source-verified |
-| Ledger/NAV | indirect: `pestQuality` → daily quality → `cumulativeQuality` → harvested yield/grade | source-verified |
+## Trace from solver to settlement
 
-## Exact call chain (source-verified)
+1. `src/farmbench/engine/beneficials.ts#beneficialSuppression` (line 489)
+   filters active releases with `isActiveBeneficialRelease`, takes the
+   strongest active release whose `targetPestIds` contains `pestId`, and
+   returns `Math.max(MIN_SUPPRESSION, Math.round((1 - strongest) * 1000) / 1000)`.
+   For `predatory_mite`: `max(0.4, 0.75) = 0.75` (floored, not capped).
+2. `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression`
+   (line 464) resolves `cropRelevantPestIds(cropId)` (which pest profiles list
+   the crop), optionally narrows to supplied `activePestIds`, returns `1` when
+   no relevant/active guild exists, otherwise the **minimum** factor across the
+   narrowed guilds.
+3. `src/farmbench/engine/agronomy.ts#fieldPestSuppression` (line 870) is the
+   clock-argument adapter the settlement path calls; it delegates to
+   `cropRelevantBeneficialSuppression`.
+4. **Live settlement callers** (both in `src/farmbench/engine/agronomy.ts`):
+   - whole-field harvest settlement at line 1750, passing
+     `pestProfileIdsForPressure(cropId, components, { stage, settledProfileId })`
+     as `activePestIds` (`pests.ts:627`);
+   - zoned harvest settlement at line 2269, passing the zone's profile id.
+5. `src/farmbench/engine/agronomy.ts#fieldPestQuality` (line 1047) takes it as
+   the 12th parameter `beneficialFactor` and applies
+   `withBeneficials(quality) = Math.max(0, 1 - (1 - quality) * beneficialFactor)`
+   at line 1086–1087 (also in the sprayed/weeded early-return branch at 1113
+   and the unsprayed branch at 1129). Deterministic arithmetic:
+   `quality = 0.70 → 1 - 0.30 * 0.75 = 0.775`.
+6. The resulting quality is stored as `pestQuality` in the daily quality
+   snapshot (`agronomy.ts:2066`, zoned `2351`) and folded by
+   `phenology.ts#dailyQualityProduct` / `#seasonQualityIndex` into
+   `cumulativeQuality`; harvest uses `cumulativeQuality` for test weight,
+   grade and `valueFactor` (`crop-completion-harvest.ts:1381, 1468-1472,
+   1559`) and for biological yield (`phenology.ts:847-867`).
 
-1. `src/farmbench/engine/beneficials.ts#beneficialSuppression(field, pestId, clock)` (356–379):
-   scans active releases (`isActiveBeneficialRelease`), keeps the **strongest** efficacy whose
-   profile targets `pestId`, and returns
-   `Math.max(MIN_SUPPRESSION, round((1 − strongest) × 1000) / 1000)`; exactly `1` when none.
-   For `predatory_mite` on `two_spotted_spider_mite`: `1 − 0.25 = 0.75` (floor 0.4 does not bind).
-2. `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression(field, cropId, clock, activePestIds?)`
-   (331–353): intersects the crop's relevant pest ids with the active pressure ids (when supplied)
-   and takes the minimum suppression across them; returns `1` when the intersection is empty.
-3. `src/farmbench/engine/agronomy.ts#fieldPestSuppression(field, cropIdOrClock, clock?, activePestIds?)`
-   (844–862): thin wrapper; the only settlement caller is line 1715.
-4. `src/farmbench/engine/agronomy.ts#fieldPestQuality(..., beneficialFactor, ...)`
-   (1021–1108): `withBeneficials(q) = max(0, 1 − (1 − q) × beneficialFactor)` (1060–1061) is applied
-   to both the sprayed reset branch (1086–1088) and the unsprayed branch (1101–1106).
-5. `advanceFieldCrop` folds `pestQuality` into `dailyQualityProduct`
-   (`phenology.ts:831–869`, `pestQuality` passed at `agronomy.ts:2033`), the daily record feeds
-   `seasonQualityIndex` (`phenology.ts:1027+`), and harvest settlement reads
-   `stand.cumulativeQuality` (`crop-completion-harvest.ts:1383–1387` and siblings).
+`src/farmbench/engine/beneficials.ts#beneficialFieldFactor` (line 412) is the
+scouting read (called from `scout_field` at `field-work.ts:799`). It is **not**
+the settlement path and is not credited here.
 
-The active-pressure list at the settlement caller is
-`pestProfileIdsForPressure(cropId, pressureComponents, { stage, settledProfileId })`
-(`pests.ts:627–661`): every non-provisional crop profile with positive pressure in its guild and a
-susceptible stage, plus the settled profile. Because insect pressure is always positive
-(`pestPressureComponents` starts at `{weeds:0.1, insects:0.08, disease:0.05}`,
-`agronomy.ts:938–970`), `two_spotted_spider_mite` is in the list on soybean during
-vegetative/flowering/grain_fill, so the release's 0.75 does reach settlement.
+## Provisional efficacy band and provenance
 
-## The advisory helper (source-verified)
-
-`beneficials.ts#beneficialFieldFactor` (279–299) delegates to `beneficialSuppression` only when a
-`pestId` is supplied; otherwise it takes the strongest efficacy across all active releases
-irrespective of crop. Its production callers are `scout_field` (`field-work.ts:790`) and
-`activeBeneficialReleaseView` (`beneficials.ts:271`). It does not appear in
-`fieldPestQuality`'s call graph. `lat.md/precision-agronomy.md` lines 67 and 69 describe it as
-scaling pest damage in settlement and the view as exposing “the settlement suppression”; both
-statements are stale (BEN-06).
+- Band: `BENEFICIAL_PROFILES.predatory_mite` → efficacy `0.25`, cost
+  `2,000¢/acre`, persistence `28` days.
+- Provenance id: `beneficials.ts#beneficialProvenanceId` →
+  `beneficial-predatory-mite-release-band`.
+- Provisional register: `src/farmbench/catalog/provisional.ts:928`
+  (`beneficial-efficacy-unverified`, tolerance 25%, confidence low).
+- Source register: `src/farmbench/catalog/source-register.ts:1506` (and a
+  second occurrence at 1693 in the summary block).
+- Visibility: observation catalogue (`observe.ts:490`) publishes `provenanceId`
+  and `provisional: true`; the release result returns `provenanceId`
+  (`field-work.ts:1935`); `activeBeneficialReleaseView` returns `provenanceId`
+  and `provisional`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
+| Claim | Class | File / symbol |
 |---|---|---|
-| `beneficialSuppression` defined in `beneficials.ts` | source-verified | `beneficials.ts:356–379` |
-| Settlement reaches `fieldPestQuality` via `cropRelevantBeneficialSuppression` | source-verified | `agronomy.ts:1715–1741`, `844–862` |
-| `beneficialFieldFactor` is not a settlement input | source-verified | callers: `field-work.ts:790`, `beneficials.ts:271` only |
-| Strongest active release wins; releases do not stack | source-verified | `Math.max(strongest, efficacy)` 364–375 |
-| Floor is applied with `Math.max` (floored, not capped) | source-verified | lines 298 and 378 |
-| Floor is inert for current profiles (max efficacy 0.4 → 0.6 > 0.4) | source-verified | `BENEFICIAL_PROFILES` |
-| `MIN_SUPPRESSION` is exported | source-verified | line 63 |
-| Provisional band provenance id | source-verified | `beneficialProvenanceId` 232–240; registers in `provisional.ts` and `source-register.ts` |
-| Provenance is visible to the agent only as an opaque id in the release result | source-verified | `field-work.ts:1783`; no observation/register read |
+| `beneficialSuppression` is defined and used | `source-verified` | `src/farmbench/engine/beneficials.ts:489` |
+| Suppression reaches `fieldPestQuality` through the stated seam | `source-verified` | `beneficials.ts#cropRelevantBeneficialSuppression` → `agronomy.ts#fieldPestSuppression` (870) → `agronomy.ts#fieldPestQuality` (1047, applied at 1086) |
+| Settlement callers are whole-field and zoned harvest | `source-verified` | `agronomy.ts:1750`, `agronomy.ts:2269` |
+| `beneficialFieldFactor` is only an advisory read | `source-verified` | `field-work.ts:799` (scout); no settlement caller |
+| Suppression is floored, not capped | `source-verified` | `Math.max(MIN_SUPPRESSION, 1 - efficacy)` in `beneficialSuppression` (509-511) |
+| Efficacy band carries provisional provenance | `source-verified` | `provisional.ts:928`; `source-register.ts:1506/1693`; `beneficials.ts:233` |
+| Provenance is visible to the agent | `source-verified` | `observe.ts:490`; `field-work.ts:1935`; `activeBeneficialReleaseView` (399-403) |
+| Committed tests pin suppression math and the settlement seam | `committed-artifact` | `tests/unit/engine/pest-profile-pressure-ids.test.ts`, `tests/unit/biofixes-beneficials.test.ts` |
 
-## Stage assessment
+## Required trace summary
 
-The settlement seam is real and single-sourced: one suppression authority, one crop-aware wrapper,
-one settlement caller, and a pure factor applied inside `fieldPestQuality`. No caller-forged value
-enters. The two weaknesses are the advisory view drifting from settlement (BEN-06) and the
-provenance being an unresolvable string to the agent (BEN-09).
+| Trace item | Value |
+|---|---|
+| Public tool / action | none directly (settlement consumer); the release record is written by `release_beneficials` |
+| Exact schema | n/a (no new tool argument) |
+| Registration / availability | n/a |
+| Handler | `src/farmbench/engine/beneficials.ts#beneficialSuppression` / `#cropRelevantBeneficialSuppression` / `#beneficialFieldFactor` |
+| Engine mutation | none (pure function of persisted releases + clock) |
+| Scheduler / Night caller | agronomy system (night settlement) → whole-field `agronomy.ts:1750`, zoned `agronomy.ts:2269` |
+| Persisted state / invariants | reads `FieldState.beneficials`; `invariants-extra.ts#assertCropAnimalCareState` (537) |
+| Observation / alert | `activeBeneficialReleaseView` exposes the same factor; `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | suppression feeds `fieldPestQuality` → `cumulativeQuality` → yield/grade/lot value; no direct cash entry |
+| Evidence class | `source-verified` |
 
-## Findings
+## Resolved claim (not re-reported)
 
-- **BEN-06 (Low)** view suppression ≠ settlement suppression.
-- **BEN-09 (Low)** provisional provenance status is not published.
+The earlier dead-settlement-path claim is resolved in current source:
+`fieldPestSuppression` reaches `fieldPestQuality` through
+`cropRelevantBeneficialSuppression`, and `beneficialFieldFactor` remains an
+advisory view read.
+
+## Documentation drift (Low, P-03)
+
+`lat.md/precision-agronomy.md#Beneficial insects` still attributes the quality
+scaling to `beneficialFieldFactor` and never names `fieldPestSuppression` /
+`cropRelevantBeneficialSuppression` as the settlement seam. Recorded as P-03;
+no runtime effect.

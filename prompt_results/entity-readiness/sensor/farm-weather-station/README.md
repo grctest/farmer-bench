@@ -1,42 +1,49 @@
-# Farm weather station (`farm_weather_station`) — individual-entity readiness audit
+# Farm weather station (`farm_weather_station` installed sensor) — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/sensor-02-farm-weather-station.md`
-- Scope: one catalog row — the installed `farm_weather_station` sensor — and the systems that make it a purchased, farm-wide station whose published accuracy feeds an honest error band and a real decision.
-- Overall verdict: **Fully functional** (technical support). Economic viability is **not verified** — no runtime or 365-day dispatcher run was re-probed.
-- Separate results:
-  - Technical support: **fully supported** by current source; every applicable gate passes in source, structurally and durably.
-  - Economic result: **not established** by a run. The purchase is a single priced cash expense (65,000c, 4 owner-hours) with a catalog residual of 65,000c and a 3,650-day life; the price/NAV arithmetic is source-verified, but profitability and a full-year path were not re-probed.
+Audit of the `farm_weather_station` installed-sensor entity, re-derived from current source on 2026-12-29 (source-only pass; no fixed-seed dispatcher probe was executed).
 
-## Evidence frame (persona)
+## Verdict
 
-| Item | Chosen value | Rationale |
-|---|---|---|
-| Seed | `'3'` | Published lens fallback seed; chosen so the audit does not assume seed 1 (or generic reference) profitability. All published reference attempts are `profitable: false` (`scoring.md#NAV and counterfactual evidence`), so no profitability claim is imported. |
-| Ruleset | `standard` | Catalog/registry comparability baseline; optional seams absent. |
-| Opening scenario | shipped default starting farm (40-acre starting lease, standard opening) | The entity must work from the opening state without a special setup. |
-| Horizon | 365 days / 4 phases / 1,460 ticks | Canonical FarmBench run. |
-| Runtime probe | **Not re-probed** | No fixed-seed dispatcher probe was authorized in this run. Findings are source-derived only; no dispatcher path is claimed to succeed. |
+**Partially functional** — the catalog → purchase → farm-wide install → accuracy-derived band → decision reach → once-only settlement chain exists, is exposed and is reachable, but two advertised seams are incomplete: the station multiplier is not applied to the forecast bands published inside `get_observation`/the day prompt (only to the explicit `get_weather_forecast`/advice/imagery paths), and station drift is accrued and priced for recalibration without ever widening a weather band.
 
-## Evidence labels
+- **Technical support:** the acquisition, binding, duplicate guard, band computation, persistence and NAV residual resolve in source. The remaining gaps are partial band coverage on the observation surface, the dual `info.sensors` / `state.sensors` seam, and two helper/schema drifts (below).
+- **Economic result:** not re-probed. Source-only: the station costs 65,000¢ and 4 owner-hours, is carried at full catalog cost in NAV while live (so the purchase is NAV-neutral until expiry), and halves the forecast interval on the explicit forecast/advice/imagery paths. No fixed-seed 365-day economic result was established.
 
-- **source-verified** — derived from current source/docs in this session (all current claims below).
-- **committed-artifact** — a checked-in artifact (catalog/reference JSON); cited only as dated evidence, not proof of today's runtime.
-- **runtime-probed** — none in this audit.
-- **historical** — prior-audit text in the target folder, used only as a lead.
+## Evidence basis
 
-## Deliverables
-
-| Document | Contents |
+| Parameter | Value |
 |---|---|
-| [stage-1-catalog-identity-and-acquisition.md](stage-1-catalog-identity-and-acquisition.md) | Catalog row, `get_sensors`/`buy_sensor`, id/price trust boundary |
-| [stage-2-farm-wide-binding.md](stage-2-farm-wide-binding.md) | `createInstalledSensor`, farm-wide scope, unique id, duplicate guard |
-| [stage-3-honest-error-band.md](stage-3-honest-error-band.md) | `publishedSensorNoiseMultiplier` / `weatherSensorMultiplier`, residual |
-| [stage-4-decision-reach.md](stage-4-decision-reach.md) | `sensorKindsForFocus`, forecast/advice/imagery/irrigation decision paths |
-| [stage-5-settlement-and-recurrence.md](stage-5-settlement-and-recurrence.md) | Cash posting, persistence, NAV, enabling tool, recurrence |
-| [stages.md](stages.md) | Stage-at-a-glance matrix |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings, severity, fixes, regression scenarios, resolved-since-prior-audit |
-| [verification.md](verification.md) | Method, source files, labels, limits |
+| Seed | 1 (declared; no runtime evidence claimed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | standard opening (`src/farmbench/engine/scenario.ts`), 365-day horizon |
+| Observability | `full` (default) |
+| Evidence classes | `source-verified` for every material claim; arithmetic is source-derived; no `runtime-probed` claims |
 
-## Findings summary
+## Report contents
 
-No open findings in current source. Prior-audit open items (the F-01 drift issue, the field-id demotion caveat, and the unregistered `recalibrate_sensor` caveat) are **resolved in current source** — see [findings-and-fixes.md#Resolved since prior audit](findings-and-fixes.md#resolved-since-prior-audit). Residual design notes that are not defects are recorded in [verification.md#Residual design notes (not findings)](verification.md#residual-design-notes-not-findings).
+- [stages.md](stages.md) — stage-by-stage gate summary and evidence matrix
+- [stage-1-catalog-identity-and-acquisition.md](stage-1-catalog-identity-and-acquisition.md)
+- [stage-2-farm-wide-binding.md](stage-2-farm-wide-binding.md)
+- [stage-3-honest-error-band.md](stage-3-honest-error-band.md)
+- [stage-4-decision-reach.md](stage-4-decision-reach.md)
+- [stage-5-settlement-and-recurrence.md](stage-5-settlement-and-recurrence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Headline findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| WST-04 | High | `get_observation` and the day prompt publish forecast bands from `forecastBandDay`/`publishedForecastBand` with no `weatherSensorMultiplier`, so the primary decision surface ignores the station |
+| WST-05 | Medium | Station drift accrues nightly and `recalibrate_sensor` is priced, but `weatherSensorMultiplier` reads the drift-less `InstalledSensor` seam, so station drift never widens a weather/forecast band |
+| WST-06 | Medium | `scout_field_visit` inlines its own moisture sensor-kind list and drops `field_sensor`, disagreeing with `sensorKindsForFocus('moisture')` |
+| WST-07 | Low | `buy_sensor` echoes the caller's `fieldId` in the response for a farm-wide device although the persisted scope is `null` |
+| WST-08 | Low | `get_sensors` advertises a per-focus noise multiplier it never returns; `residualBySensorId` is full catalog cost keyed by install id, not residual |
+| WST-09 | Low | `buy_sensor` handler accepts bare `sensor`/`field` aliases that the generated closed schema rejects |
+
+## Resolved in current source (not re-reported as open)
+
+- **WST-01 (resolved):** `publishedSensorNoiseMultiplier` (`src/farmbench/engine/info-sensors.ts:101`) is the single published band and is consumed by `moistureNoiseMultiplier` in `src/farmbench/engine/sensor-irrigation.ts:241`.
+- **Residual pricing (resolved):** `sensorResidualCents('weather_station')` returns the `farm_weather_station` catalog cost (65,000¢) and `sensorCapitalCents` (`src/farmbench/engine/scoring.ts:389`) never values a sensor above catalog cost.
+- **Farm-wide binding (resolved):** `buy_sensor` sets `fieldScope = null` for `coverageAcres === null` (`src/farmbench/tools/registry/info-economy.ts:332`), so a station bought with a field id stays farm-wide (`tests/duplicate-installs.test.ts`).
+- **`recalibrate_sensor` registration (resolved):** the tool is registered (`src/farmbench/tools/registry/machinery-repair.ts:652`, order 46.75, pulled in through `machineryToolEntries` at `machinery.ts:1729` → `TOOL_REGISTRY`), so the prior "not registered" caveat is stale. The drift-to-weather-band gap remains (WST-05).

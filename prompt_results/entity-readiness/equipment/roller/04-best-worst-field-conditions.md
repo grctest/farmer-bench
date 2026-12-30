@@ -1,42 +1,55 @@
-# Stage 4 — Best and worst field conditions
+# 04 — Best and worst field conditions
 
-**Stage verdict: Fully functional**
-**Evidence class: source-verified** (static). No runtime probe was performed; no dispatcher success is claimed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). Weather/soil inputs are read from persisted state by `machinery-system`'s nightly/pass-time seam, never from caller labels.
-
-## Requirement
-`weatherWearMultiplier` ×2.5 mud / ×1.6 frozen / ×1.5 forced; cold-season wearFactor 4 vs 0.5 in season; `machineGrounded`/`machineWorkRateFactor` read persisted condition; `isTrafficable`/`soilTrafficabilityReason` visible before scheduling.
+**Verdict: Fully functional (source-verified)**
 
 ## Evidence matrix
 
-| Gate | Verdict | Source symbol | Evidence |
-|---|---|---|---|
-| Mud ×2.5 | Pass | `machinery.ts#weatherWearMultiplier` (179-201), `MUD_WEAR_MULTIPLIER=2.5` (163) | `waterFraction >= 0.85` (MUD_WEAR_WATER_FRACTION=0.85) selects 2.5. |
-| Frozen ×1.6 | Pass | `weatherWearMultiplier`, `FROZEN_WEAR_MULTIPLIER=1.6` (165) | `freezing === true` or `temperatureC < 2` selects 1.6. |
-| Forced ×1.5 | Pass | `weatherWearMultiplier` line 199-200, `FORCED_WORK_WEAR_MULTIPLIER=1.5` (173) | `trafficOverride === true` multiplies base by 1.5. |
-| Cold wear 4 vs 0.5 | Pass | `machinery-system.ts:438-440`, `machinery.ts#COLD_WEAR_MULTIPLIER=4` (167) | `wearFactor = (freezing ? 4 : 0.5) × (1 + fuelQualityUpliftPct)`. |
-| Persisted condition → grounded/rate | Pass | `machinery.ts#machineGrounded` (722-724), `#machineWorkRateFactor` (375-382), `GROUNDED_CONDITION=40` | `grounded = condition < 40`; rate 1 at ≥70, 0.8–0.9 at 40–69, 0 below 40. Read from machine state. |
-| Trafficability visible | Pass | `soil.ts#isTrafficable`, `#soilTrafficabilityReason` (466-476), `observe-views.ts:3536,2398`, `get_field_status` | Reasons `frozen`/`saturated`/`trafficable` exposed via `trafficabilityByFieldId` and `trafficabilityReason`, plus `get_machinery_status` setup hints. |
-| Weather context from persisted truth | Pass | `machinery-system.ts:180-201` `machineWeatherContext` | `waterFraction = soil.waterMm / soil.fieldCapacityMm`; `temperatureC` from `weatherForRunDay`; `trafficabilityReason` from soil; `trafficOverride` from order stamp. |
-| Live caller | Pass | `machinery-system.ts#applyMachineWear` calls at 497/518 with `{hours, wearFactor, weather}`; `applyMachineWear` (machinery.ts:265-295) | wear = `min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overload))`, persists via `withRecomputedResale` and stamps `mudWorkHours`/`weatherWearDeltaPct`. |
+| # | Check | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| 1 | Mud wear ×2.5 | `weatherWearMultiplier` (`MUD_WEAR_WATER_FRACTION = 0.85`, `MUD_WEAR_MULTIPLIER = 2.5`) | source-verified | PASS |
+| 2 | Frozen-ground wear ×1.6 | `weatherWearMultiplier` (`FROZEN_WORK_TEMPERATURE_C = 2`, `FROZEN_WEAR_MULTIPLIER = 1.6`) | source-verified | PASS |
+| 3 | Forced-through-traffic gate ×1.5 | `weatherWearMultiplier` `trafficOverride` → `FORCED_WORK_WEAR_MULTIPLIER = 1.5` | source-verified | PASS — also `terrainFuelUplift` adds `FORCED_WORK_FUEL_UPLIFT = 0.1` |
+| 4 | Cold-season wear factor 4 vs 0.5 | `applyMachineWear` caller in `createMachinerySystem` (`COLD_WEAR_MULTIPLIER = 4`, else `0.5`) | source-verified | PASS |
+| 5 | Soil condition read from persisted state | `workWeatherContext` (soil `waterMm`/`fieldCapacityMm`, `temperatureC`, `soilTrafficabilityReason`) | source-verified | PASS — never a caller label |
+| 6 | Trafficability visible before scheduling | `soilTrafficabilityReason` / `isTrafficable` (`engine/soil.ts`), `get_field_status` (`trafficabilityReason`, `trafficable`) | source-verified | PASS — `get_field_status` is phase `*` |
+| 7 | Condition scalars read from persisted condition | `machineWorkRateFactor` (1 ≥70, 0.8–0.9 in 40–69, 0 below 40) and `machineGrounded` (<40) | source-verified | PASS — live callers in `scheduler/index.ts` (`machineWorkRateFactor`) and `machine-capability.ts`/`machinery-system.ts` (`machineGrounded`) |
+| 8 | Wet ground penalised in the agronomic leg | `applyFieldOperationCompletion` roll branch `tooWet = field.soil.saturation > 0.85` | source-verified | PASS (unzoned) — wet pass applies the 0.97 yield potential multiplier and a crust-penalty; see ROLLER-01 for the zoned path |
+| 9 | Poor conditions disclosed | `MULCH_POOR_CONDITION` sibling; roll emits `ROLL_PRE_PLANT` / `ROLL_WINDOW_CLOSED`; `mudWorkHours` alert (`observe-alerts.ts`) | source-verified | PASS (with ROLLER-03 wording caveat) |
+| 10 | Best condition is fit, in-window, trafficable | roll branch `earnsBonus = inWindow && !tooWet && rollLegAvailable` | source-verified | PASS (unzoned) — +2.5% yield potential, crust loss reduced, emerged plants recovered |
 
-## Complete trace
-- **Public tool/action + schema:** read tools `get_field_status`, `get_weather_forecast`, `get_machinery_status`; no caller-supplied weather/condition scalar is admitted to wear math.
-- **Registration / availability predicate:** read tools phase `*`; machinery-system tick system registered as `machinery` in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-43`).
-- **Handler:** `createMachinerySystem` per-phase pass resolves weather/soil for each active order, computes `wearFactor`, `terrainUplift`, rolls breakdown, draws fuel, then applies wear.
-- **Engine mutation:** `applyMachineWear` recomputes condition, resale and engine hours; `mudWorkHours`/`appliedWearMultiplier` stamps; frozen orders paused (`frozen_ground` notice).
-- **Scheduler/Night caller:** `runTick` → machinery system on every phase; Night additionally runs maintenance/lay-up/cold exposure.
-- **Persisted state / invariants:** `machine.condition`, `engineHours`, `resaleValueCents`, `mudWorkHours`, `weatherWearDeltaPct`; `field.soil.waterMm/fieldCapacityMm`; invariants checked at effect/tick boundaries.
-- **Observation / alert:** `observe-alerts.ts:1687-1710` mud-work alert and condition-service alert with `enablingTool: get_field_status` / `repair_machine`; notices `FROZEN_GROUND`, `MACHINE_GROUNDED`.
-- **Ledger / NAV settlement:** accelerated wear lowers `resaleValueCents` through `withRecomputedResale`, which scoring counts (`scoring.ts:780-783`).
-- **Exact source symbols:** `engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#machineWorkRateFactor`, `#machineGrounded`, `#COLD_WEAR_MULTIPLIER`, `#GROUNDED_CONDITION`; `engine/machinery-system.ts#createMachinerySystem`, weather context helper; `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`.
+## Trace
 
-## Resolved since prior audit
-No open prior finding maps here. Mud/frost/forced multipliers and cold wear were source-wired in the historical report and remain so.
+- **Public tools / actions / schemas.** `get_field_status` (domain `observe`, phase `*`, generated
+  schema); `start_work_order` accepts `trafficOverride`; `get_machinery_status` reports
+  `mudWorkHours`, `weatherWearDeltaPct`.
+- **Registration and availability predicate.** `observe`/`scheduler` domains; phase `*` and `M/A/E`;
+  no state predicate.
+- **Handlers.** `get_field_status` (`src/farmbench/tools/registry/observability.ts`),
+  `createOperationWorkOrder` (`trafficOverride`), machinery `get_machinery_status`.
+- **Engine mutation.** `workWeatherContext` (machinery-system) builds the wear context;
+  `applyMachineWear` writes `condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`.
+- **Scheduler / Night caller.** `machinery-system.ts` per-tick fleet pass (every phase) and the
+  Night wear settlement; `createSchedulerSystem` multiplies productive hours by
+  `machineWorkRateFactor`.
+- **Persisted state and invariants.** `field.soil` (water, field capacity, temperature,
+  saturation), `field.trafficable`, `machine.condition`, `machine.mudWorkHours`.
+- **Observation / alert.** `get_field_status` publishes `trafficable`, `trafficabilityReason`; the
+  field status payload also carries the crust loss fields; `mudWorkHours >= 2` raises an alert.
+- **Ledger / NAV settlement.** No ledger entry on read; the wear applies condition loss which
+  reduces `resaleValueCents` (NAV) through `withRecomputedResale`, and the work-order fuel leg
+  charges terrain uplift (see 06).
+- **Exact source symbols.** `src/farmbench/engine/machinery.ts#weatherWearMultiplier`,
+  `src/farmbench/engine/machinery.ts#terrainFuelUplift`,
+  `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`,
+  `src/farmbench/engine/machinery.ts#machineWorkRateFactor`,
+  `src/farmbench/engine/machinery.ts#machineGrounded`,
+  `src/farmbench/engine/machinery-system.ts#workWeatherContext`,
+  `src/farmbench/engine/soil.ts#isTrafficable`,
+  `src/farmbench/engine/soil.ts#soilTrafficabilityReason`.
+- **Evidence class:** `source-verified`.
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+- **ROLLER-03 (Low)** — `mudWorkHours` also counts frozen-ground and forced-work hours because
+  `applyMachineWear` adds `hours` whenever `weatherMultiplier > 1`. The field name and the
+  "mud-work hour(s)" alert overstate mud work. See `findings-and-fixes.md`.

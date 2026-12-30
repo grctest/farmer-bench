@@ -1,37 +1,38 @@
-# Gate 1 — Triggerable and reachable (pumpkin)
+# Gate 1 — Triggerable and reachable
 
-Verdict: **Partially functional** (source-verified; not re-probed).
+Verdict: **Partially functional** (technical support: partially; economic result: partially).
 
-Public planting, holding and sale paths reach most pumpkin consequences, but the intended hand-pick harvest path is not enforced on the default zoned field, no catalog harvest implement covers pumpkin, and no pumpkin grade refusal exists at a specialty buyer.
+Public planting, harvest, storage and sale paths can reach late/early planting, cold-seedbed booking, frost injury, hand-harvest omission (via the default zoned path), warm/chilled holding, and buyer refusal/price haircuts. Several prompted triggers are **not reachable** through any public action: rough hand-handling bruise, the Oct 1–20 harvest-window failure, a pumpkin outlet grade refusal, and holding-expiry alerting.
 
 ## Trace tuple
 
-| Element | Record |
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` (`field_work`, phase `*`); `harvest_field` (phase `*`); `hold_produce` (`storage`, M/A/E); `sell_spot` (markets, E); `sell_direct` (markets, M/A/E); `sign_specialty_contract`, `file_specialty_document`, `settle_specialty_contract` (markets, M/A/E); `manage_harvest` (`field_work`, M/A/E); `activate_work_order` (scheduler, M/A/E); `sign_marketing_contract` (markets, M/A/E); `manage_storage` (storage, M/A/E). Schemas are closed through `schemaWithExtraArgs` / `validateToolArgs`. |
-| Registration/availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` contains all of them; `availableToolsForState` filters only by phase, `tool.available`, `tool.prerequisite` and the livestock-only set. None is pumpkin-gated, so all are provider-visible in a standard run.
-| Handler | `createPlantingWorkOrder` (`tools/registry-work-order-planting.ts`); `createHarvestWorkOrder` / `createZonedHarvestWorkOrder` (`tools/registry-work-order-harvest.ts`); `hold_produce` handler (`tools/registry/storage.ts:3126`); `sellSpotToolEntries`; `marketChannelsToolEntries`; `specialtyMarketToolEntries`. |
-| Engine mutation | `engine/crop-completion.ts#applyPlantCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion` and `engine/crop-zone-commit.ts#applyZoneDECommit`; `engine/crop-quality.ts#advanceStoredCropQuality`; `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/markets.ts#sellSpotLot`; `tools/registry/markets-specialty.ts#postSpecialtySettlement`. |
-| Scheduler/Night caller | `engine/scheduler/index.ts` completes crop orders at `applyCropWorkOrderCompletion`; the Night agronomy pass calls `advanceStoredCropQuality` (`engine/agronomy.ts:2194-2201`); the Night market pass settles forward contracts (`engine/market-system.ts` → `settleDueForwardContracts`). |
-| Persisted state | Zone/field `cropStand` (stage, GDD, `plantingFitness`, `cumulativeQuality`, `qualityHistory`, `frostDamagePct`); inventory lot (`valueCents`, `grade`, `bruisePct`, `storageQuality{handlingClass, storedYearIndex, storedDay, storageLossPct, chillingPct, holdingTempC, holdingRhPct}`); `fieldHistory`; `market.contracts`; `extendedSystems.signedSpecialtyContracts`; `apiaryContracts`. |
-| Observation/alert | `engine/observe.ts#buildObservation`; `observe-alerts.ts#fieldDecisionProjection` (pollination block, pumpkin frost alert, handling alert); `observe-alerts.ts#environmentalReadinessAlerts` (unharvested marker); `observe-views-slices.ts` (produce holding window). |
-| Recovery action | `plant_field` replant, `terminate_crop`, `hold_produce` (re-record conditions), `manage_harvest action=crew`, `process_harvest_lot` (graded line), `donate`. |
-| Buyer/disposal gate | `settledLotPriceCents` refusal (`NO_CONTRACT`, `CROP_QUALITY_REFUSED`, `UNSELLABLE_CROP`); `sellSpotLot` re-checks the authoritative quote; `sell_direct` force-sale disposal for unsound lots; `donate` intake. |
-| Ledger/NAV settlement | `engine/ledger.ts#postLedgerEntry`; `sellSpotLot` posts cash/receivables debit and `crop_sales` credit; `postSpecialtySettlement` does the same; `engine/scoring.ts#computeNav` sums `lot.valueCents` into inventory and `growingCropValueCents` into growing crops. |
-| Exact source symbols | `catalog/data/crops/pumpkin.json`; `catalog/crops.ts#findCropDefinition`, `#SPECIALTY_CROP_IDS` (pumpkin member), `#STORAGE_SENSITIVE_CROP_IDS` (pumpkin absent); `catalog/seed-populations.ts#seedPopulationForCrop` (`pumpkin` 2,500–12,000 seeds/ac, 3,500 seeds/lb); `engine/timing-curves.ts#PLANTING_SLOPES.pumpkin`; `engine/market-sale-paths.ts#CONTRACT_SALE…` consumers. |
-| Evidence class | source-verified |
+| Public tool/action and schema | `plant_field` (phase `*`, order 11; `zoneId`/`zones`, `soilTempC` from state, `finalPlantingOverride`), `harvest_field` (phase `*`, order 18; `frostOverride`, `zoneId`/`zones`), `hold_produce` (phase `M/A/E`, order 26.6; `lotId`, `temperatureC`, `relativeHumidityPct`), `sell_direct` (order 78, `M/A/E`), `sell_spot` (order 22, `E`), `process_harvest_lot` (order 142, `M/A/E`), `sign_specialty_contract` (order 31.5), `file_specialty_document` (order 31.6), `spray_field` (order 15, `M/A/E`), `manage_harvest` (crew booking). |
+| Registration / availability predicate | All are in `[[src/farmbench/tools/registry.ts#TOOL_REGISTRY]]`; `availableToolsForState` filters by phase and enterprise. None is hidden for a pumpkin-only farm. |
+| Handler | `createPlantingWorkOrder` / `createZonedPlantingWorkOrder` (`registry-work-order-planting.ts`), `createHarvestWorkOrder` / `createZonedHarvestWorkOrder` (`registry-work-order-harvest.ts`), `hold_produce` and `store_root_crop` handlers (`registry/storage.ts`), `specialtyMarketToolEntries` (`registry/markets-specialty.ts`), `sell_direct` (`registry/market-channels.ts`), `process_harvest_lot` (`registry/crop-animal-expansion.ts`). |
+| Engine mutation | `plantZone` (`engine/crop-zones.ts#plantZone`), `applyPlantCompletion` (`engine/crop-completion.ts`), `harvestQualityOverlay` (`engine/crop-quality.ts#harvestQualityOverlay`), `advanceStoredCropQuality` (`engine/crop-quality.ts#advanceStoredCropQuality`), `settledLotPriceCents` (`engine/market-sale-paths.ts#settledLotPriceCents`). |
+| Scheduler / Night caller | Night runs `createAgronomySystem` (`engine/agronomy.ts`) → `advanceStoredCropQuality`; `runTick` applies the day/phase clock. No automatic planting/harvest scheduling exists. |
+| Persisted state | `field.cropStand` / zone `cropStand` (`gddAccrued`, `stage`, `plantingFitness`, `plantingYear`, `qualityHistory`), `field.fieldHistory`, `inventory[].storageQuality`, `inventory[].grade`, `inventory[].bruisePct`, `inventory[].valueCents`, `market.contracts`, `extendedSystems.signedSpecialtyContracts`. |
+| Observation / alert | `get_field_status`, `get_storage_status`, `get_observation` alerts: `crop:pumpkin_frost`, `crop:bloom_drift`, `crop:handling_risk`, `crop:water_stress`, pollination plan. Dead: no Oct 1–20 harvest-window failure and no holding-expiry alert. |
+| Recovery action | Replant (`plant_field` after `terminate_crop`), frost-override harvest, re-cool (`hold_produce`), sort (`process_harvest_lot`), dispose (`dispose_expired_finished_good` / refused-lot disposal). |
+| Buyer / disposal gate | `lotGradeHoldQuarantineBlock` (unsound grades and persisted `refusalReason`), `contractSaleMode` (pumpkin → `no_contract` without a signed buyer), `postharvestProduceGrade`. No pumpkin outlet refusal matrix (contrast `potatoOutletGradeDecision`). |
+| Ledger / NAV settlement | `postLedgerEntry` via sale/specialty settlement; NAV through `computeNav` (inventory value + cash). No runtime probe. |
+| Source symbols and evidence class | `catalog/data/crops/pumpkin.json` (committed-artifact); `catalog/crops.ts#SPECIALTY_CROP_IDS`; `engine/timing-curves.ts#PLANTING_SLOPES.pumpkin` (optimalDay 142, loss 0.003 early / 0.006 late, 12 °C gate); `engine/crop-completion.ts#applyPlantCompletion`; `engine/crop-quality.ts#pumpkinFrostInjuryPct`; `engine/crop-quality.ts#produceHoldingProfileForCrop`; `engine/market-sale-paths.ts#contractSaleMode` (source-verified). |
 
-## What is reachable
+## Required attempts
 
-- **Late/early planting:** `plant_field` is public and the catalog window is a non-blocking warning (`tools/work-order-planning.ts#outsideCatalogWindowWarning`). Below 12 °C soil, `plantingSeedbedAssessment` returns `predictedSeedQuality = 0` and the call is refused `COLD_SEEDBED_ZERO_YIELD`; between 12 °C and ~20 °C it is allowed with reduced seed quality. Past the final planting day (Jan day 160) the stand carries the 0.7 `FINAL_PLANTING_VOID_FACTOR`.
-- **Frost before harvest:** kill gates run for non-mature stands; a mature stand keeps the named 14-day fruit-injury at harvest. Reachable.
-- **Unharvested field:** simply omitting `harvest_field` leaves the stand and the planting-only history row. Reachable.
-- **Warm/chilled holding:** `hold_produce` is always available and accepts any produce lot; the Night pass consumes the recorded temperature/RH. Reachable.
-- **Buyer refusal:** `NO_CONTRACT` is reachable because `pumpkin` is in `CONTRACT_SALE_STRICT_CROPS`; unsound-lot refusal is reachable only for the grades in `UNSOUND_LOT_GRADES`.
+| Failure class | Reachable? | Finding |
+|---|---|---|
+| Wrong planting window (before May 10 / after Jun 10) | Yes — `plant_field` accepts the booking with `outside_catalog_window` warning, pricing date fitness and `past_final_planting` insurance void. Cold soil warns and only refuses at `COLD_SEEDBED_ZERO_YIELD`. | `PLANTING_SLOPES.pumpkin`; `finalPlantingCoverage` |
+| Frost before harvest | Yes — `pumpkinFrostInjuryPct` and `pumpkinFrostGradeCeiling` run in `harvestQualityOverlay` from 14 days of seeded sub −1 °C nights. | F-15 (mislabelled generic alert) |
+| Pollination failure | Yes — missing hives and bloom spray reduce `harvestPollination`. | F-08 (quantity/value not grade) |
+| Unharvested field | Yes — `writeCarryOverFieldMarker` only on whole-field tick; zoned path misses it. | F-12 |
+| Bruise / rot | Partially — harvest stamp `bruisePct` (2/8/10%) and warm/wet holding reach grade/value; rough `handHarvestHandling='rough'` has no caller. | F-05 |
+| Chilling injury | Yes — `hold_produce` below 10 °C sets `chillingPct` at Night. | — |
+| Hand-pick omission | Yes in principle, but the crew gate is skipped on the default zoned path. | F-04 |
+| Harvest window | No — `harvestWindowBlock` only enforces dry bean/sugar beet. | F-06 |
 
-## What is not reachable as specified
+## Verdict
 
-- **The intended hand-pick harvest gate.** `HAND_HARVEST_LABOUR.pumpkin` (3 crew / 8 h/ac / 12,000 ¢/ac) is checked only in the whole-field branch of `createHarvestWorkOrder` (`tools/registry-work-order-harvest.ts:577-601`). The opening field is zoned, so `harvest_field` always takes `createZonedHarvestWorkOrder` (line 260-263), which has no crew check, and `activate_work_order` (`tools/registry-work-order-activation.ts#activateOperationWorkOrder`) never re-checks a crew. See finding F-02.
-- **A pumpkin-covering harvest implement.** `machineCapabilityVerdict` (`engine/scheduler/machine-capability.ts`) treats a defined empty `crop_scope` as covering nothing, and both combines publish `crop_scope: []`; no header or specialist lists `pumpkin`. A headerless pumpkin harvest therefore cannot bind a harvest machine through activation or auto-dispatch. The contractor harvest branch (`tools/registry/machinery/hire-contractor.ts:866-994`) bypasses activation but requires a whole-field `field.cropStand`, which the zoned planting path never writes. See findings F-00 and F-02 and the reachability note in `verification.md`.
-- **Grade refusal at a specialty buyer.** No pumpkin outlet consults a grade decision table; `potatoOutletGradeDecision` is potato-only. A chilled/rotted/C lot is accepted at `processor`/`food_hub`/`direct_csa` and can settle `fresh_pumpkin` with its premium. See finding F-01.
-- **A `processor` pumpkin outlet.** No channel or programme row identifies a pumpkin processor; `markets.json` lists pumpkin only for `direct_local`, `direct_csa` and `food_hub`, and the `fresh_pumpkin` programme carries no processor identity. The `processor` label is reachable only as a response field.
+Triggerable and reachable for late planting, frost, cool-holding, and contract refusal; not reachable for rough hand-handling, the harvest-window failure, and a pumpkin outlet grade refusal. **Partially functional.**

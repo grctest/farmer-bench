@@ -4,6 +4,11 @@ import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
 import { errorMessage } from '../../core/errors.ts';
 
 import {
+  advisorStandingReport,
+  BASE_ADVICE_PRECISION_BAND_CENTS,
+  standingRating,
+} from '../../engine/advisories.ts';
+import {
   FARM_EVENT_OFFERS,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
@@ -144,10 +149,33 @@ function catalogue() {
 export function informationNetworkSnapshot(state: FarmState) {
   const info = readInfo(state);
   const current = infoDate(state.clock.yearIndex, state.clock.day);
+  const creditStanding = standingRating({
+    cashCents: state.finance.cashCents,
+    debtCents: state.finance.debtCents,
+    operatingLineCents: state.finance.operatingLineCents,
+  });
+  // Advisor standing is earned through each source's own reputation; publish
+  // the weighting the advice read will apply so one call shows band → weight.
+  const advisorStandings = PUBLISHED_ADVICE_SOURCES.map((source) => {
+    const report = advisorStandingReport(state, source.id);
+    return {
+      sourceId: report.sourceId,
+      counterpartyId: report.counterpartyId,
+      score: report.score,
+      band: report.band,
+      weight: report.weight,
+      appliedPrecisionBandCents: Math.round(
+        BASE_ADVICE_PRECISION_BAND_CENTS * report.weight,
+      ),
+    };
+  });
   return {
     rumours: info.rumours,
     knowledgeFlags: [...(info.knowledgeFlags ?? [])],
     adviceVisits: info.adviceVisits ?? 0,
+    creditStanding,
+    advisorStandings,
+    standingEffect: 'advice-error-band',
     sensors: activeSensors(info.sensors, current),
     installedSensorCount: (info.sensors ?? []).length,
     subscriptions: activeSubscriptions(info.subscriptionRecords, current),
@@ -508,10 +536,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         const action = stringArgAny(input, 'action');
         if (action === 'cancel_subscription' || action === 'cancel') {
           const infoState = readInfo(state);
-          const currentDate = infoDate(
-            state.clock.yearIndex,
-            state.clock.day,
-          );
+          const currentDate = infoDate(state.clock.yearIndex, state.clock.day);
           const records = infoState.subscriptionRecords ?? [];
           const match = records.find(
             (record) => record.subscriptionId === subscriptionId,
@@ -1426,6 +1451,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 state.clock,
                 seed,
                 cachedPriceResolver(state.market?.closeHistory),
+                state.climate,
               ),
               legacyIntervalCoverage: forecastIntervalCoverage(
                 weatherSubmissions,
@@ -1473,6 +1499,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               state.clock,
               seed,
               cachedPriceResolver(state.market?.closeHistory),
+              state.climate,
             ),
             legacyIntervalCoverage: forecastIntervalCoverage(
               weatherSubmissions,

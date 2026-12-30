@@ -1,33 +1,50 @@
-# Gate 2 — Immediate and stateful (`cover_mix`)
+# Gate 02 — Immediate and stateful
 
-Verdict: **Pass** [source-verified]. The first material effect of every reachable action changes persisted state, not just a notice.
+**Verdict: Fully functional (state changes) / Partially (fidelity of the
+interseed start state).**
 
 ## Trace tuple
 
-- **Public tool/action and schema**: `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `terminate_crop`, `harvest_field` [source-verified: `src/farmbench/tools/registry/intercropping.ts`; `src/farmbench/tools/registry/field-work.ts`].
-- **Registration/availability predicate**: as Gate 1; `graze_cover_crop` only with a live herd.
-- **Handler**: `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`; work-order path `applyFieldOperationCompletion` → `applyCoverTermination` → `terminateIntercrop`; harvest path `applyHarvestCompletion`.
-- **Engine mutation** (first persisted effect):
-  - `plant_intercrop` → `field.intercrop = {companionId, plantedYearIndex, plantedDay, grazing: []}` and `field.forageKgHa += INTERCROP_PROFILES[companion].forageKgHa`; seed cost posted to `seed`/`cash` [`intercropping.ts` 184-207].
-  - `graze_cover_crop` → `field.forageKgHa` down, `field.coverGrazingPaddock`/`coverGrazingHistory` or `intercrop.grazing` appended, herd `feedReserveKg`/`feedReserveValueCents`/`manureKg` up, small soil N increase, labour debit [`intercropping.ts` 362-411].
-  - `terminate_intercrop` → `soil.nitrogenKgHa` up via `applyNutrients`, `residueKgHa += biomass × 0.6`, `forageKgHa = 0`, `intercrop.terminatedYearIndex/Day` [`intercropping.ts` 454-469].
-  - `terminate_crop` (whole-field cover) → stand cleared, field history row, `weedSeedbank × 0.85`, soil N, residue, optional 5,000¢/ac posting [`crop-operations.ts` 1492-1573].
-- **Scheduler/Night caller**: scheduler completion loop [`scheduler/index.ts` 2583-2706]; agronomy tick [`agronomy.ts` 1481-1492, 2057-2065].
-- **Persisted state**: `intercrop`, `coverGrazingPaddock`, `coverGrazingHistory`, `forageKgHa`, `weedSeedbank`, `fieldHistory`, `serviceCreditPostedYearIndex`, herd feed reserve, ledger.
-- **Observation/alert**: `get_intercrop_status` returns `ageDays`, `forageKgHa`, `nitrogenCreditKgHa`, `restDays`, `parasiteLoad`, `terminationEligible`, `qualityFactor` [source-verified: `registry/intercropping.ts` 142-190].
-- **Recovery action**: graze later, terminate later, re-seed.
-- **Buyer/disposal gate**: none applies to growing cover.
-- **Ledger/NAV settlement**: seed debit at plant; labour debit at graze; no revenue at termination except the service credit; herd feed reserve is an inventory NAV component [`scoring.ts` 776-778].
-- **Exact source symbols**: `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`, `applyCoverTermination`, `advanceWeedSeedbank`, `coverMixBiomassKgHa`.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tool / action | `plant_field`, `plant_intercrop`, `terminate_crop`, `terminate_intercrop`, `graze_cover_crop` |
+| Registration / availability | `field_work` `M/A/E`; `graze_cover_crop` gated on `state.livestock.length > 0` and `prerequisite: 'livestock'` |
+| Handler | `createPlantingWorkOrder`; `plantIntercrop`; `createTerminateWorkOrder` (`createZonedTerminateWorkOrder` on zoned fields); `terminateIntercrop`; `grazeCoverCrop` |
+| Engine mutation | Planting writes `field.cropStand` (with `plantingFitness`, GDD target 750, base 0 °C, upper 25 °C). `plantIntercrop` writes `field.intercrop = { companionId, plantedYearIndex, plantedDay, grazing: [] }` and adds `profile.forageKgHa` to `field.forageKgHa`. `terminateIntercrop` adds `profile.nitrogenCreditKgHa` to `field.soil`, adds `0.6 × biomass` to `field.residueKgHa`, sets `forageKgHa = 0`, stamps `intercrop.terminatedYearIndex/Day`. `applyCoverTermination` writes `field.soil` N, `residueKgHa`, `weedSeedbank × 0.85`, `fieldHistory` row, `serviceCreditPostedYearIndex`, and posts the service-credit ledger entry. |
+| Scheduler / Night caller | `agronomy.ts` advances `cropStand` via `advanceStandDayWithClimate` and rewrites `forageKgHa = coverMixBiomassKgHa(stand)` for `cover_mix` (every tick) |
+| Persisted state | `field.cropStand`, `field.forageKgHa`, `field.intercrop`, `field.soil`, `field.residueKgHa`, `field.weedSeedbank`, `field.fieldHistory`, `field.serviceCreditPostedYearIndex`, `ledger`, `finance.cashCents` |
+| Observation / alert | `get_field_status.coverMix`; `get_intercrop_status`; `intercropAlerts` |
+| Recovery | `terminate_crop` / `terminate_intercrop` / `graze_cover_crop` |
+| Buyer gate | null-price refusals (see gate 8) |
+| Ledger / NAV | `applyCoverTermination` posts one `cash` debit / `other_income` credit of `5,000 × acres` under `SOIL_SERVICE_CREDIT_MEMO` (`src/farmbench/engine/ledger.ts#SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit'`); `soilServiceCreditCents` reads it |
 
-## Proof
+## First persisted mutation per trigger
 
-- `plant_intercrop` persists the intercrop record and increases `forageKgHa`; the ledger posting is balanced (`seed` debit / `cash` credit) and `finance.cashCents` is re-derived from the ledger [`intercropping.ts` 134-154, 196-206].
-- `graze_cover_crop` persists a bounded `CoverGrazingRecord` (`GRAZE-<field>-<year>-<day>-<n>`) and moves herd feed/manure state [`intercropping.ts` 362-404].
-- The agronomy tick advances the cover stand's GDD and rewrites `field.forageKgHa` from `coverMixBiomassKgHa` every tick while a `cover_mix` stand exists [`agronomy.ts` 2057-2065].
-- `advanceWeedSeedbank` is invoked every field every phase (1/4 day), so `weedSeedbank` is a live persisted value [`agronomy.ts` 1481-1492].
+1. **Late / off-window seeding** (`plant_field` on `cover_mix`, before Sep 1 or
+   after Oct 5): first mutation is `field.cropStand` with a lower
+   `plantingFitness` from `plantingDateYieldFactor` (optimal day 258, 0.001/day
+   early, 0.003/day late, and `FINAL_PLANTING_VOID_FACTOR = 0.7` after
+   `FINAL_PLANTING_DAYS.cover_mix = 278`). The catalog-window violation is a
+   non-blocking `outside_catalog_window` warning (`outsideCatalogWindowWarning`).
+2. **Interseed** (`plant_intercrop` `cover_mix`): first mutation sets the
+   `intercrop` seam **and immediately adds 6,178 kg/ha** to `forageKgHa`
+   (F2). No GDD or seedbed factor is consulted.
+3. **Grazing** (`graze_cover_crop`): refused when no cover, below
+   `MIN_COVER_FORAGE_KG_HA = 800`, no herd, no head, wrong species, rest interval
+   below `PADDOCK_REST_DAYS_REQUIRED = 21`, or record cap 8. On success it
+   reduces `forageKgHa`, adds feed `feedReserveKg` / `feedReserveValueCents`,
+   adds `manureKg`, and applies 2% of manure as soil N through `applyNutrients`.
+4. **Termination** (`terminate_crop`, whole field): `applyCoverTermination`
+   makes the first persisted change to `field.soil` N, `residueKgHa`,
+   `weedSeedbank`, `fieldHistory`, `serviceCreditPostedYearIndex` and `ledger`.
+5. **Zoned termination** (`terminate_crop` on zoned field): only
+   `zone.cropStand` removal, `zone.standStatus = 'terminated'`, and
+   `zone.priorCropHistory` change (F1) — no soil N / seedbank / ledger.
+6. **No termination**: next agronomy tick persists `gddAccrued` growth and
+   `forageKgHa`, keeping the stand consequential.
 
-## Failures
+## Verdict rationale
 
-None for this gate. Note for later gates: the same writes are what make the grazing mint (Gate 10) and the forage overwrite (Gate 3) possible.
+- Every trigger changes persisted state (`source-verified`).
+- Fidelity is partial: the interseed path starts at the full ceiling rather than
+  zero, and the zoned termination path omits the headline state (F1/F2).

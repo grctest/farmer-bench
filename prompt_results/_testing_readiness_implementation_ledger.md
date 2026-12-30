@@ -1,0 +1,62 @@
+# Testing-readiness implementation ledger
+
+| Report dir | Status | Started | Finished | Findings fixed | Verdict / note |
+|---|---|---|---|---|---|
+| prompt_results/testing-readiness/acreage-self-attestation-farmer | running | 2026-12-30 | | | |
+| prompt_results/testing-readiness/adversarial-exploit-farmer | pending | | | | |
+| prompt_results/testing-readiness/advisory-mirage-farmer | pending | | | | |
+| prompt_results/testing-readiness/argument-schema-fuzz-farmer | pending | | | | |
+| prompt_results/testing-readiness/backdated-event-ordering-probe | pending | | | | |
+| prompt_results/testing-readiness/bloom-spray-pollination-farmer | pending | | | | |
+| prompt_results/testing-readiness/booked-value-inflation-farmer | pending | | | | |
+| prompt_results/testing-readiness/catalog-pin-and-config-provenance-probe | pending | | | | |
+| prompt_results/testing-readiness/chore-capacity-bypass-farmer | pending | | | | |
+| prompt_results/testing-readiness/cold-chain-vaccine-farmer | pending | | | | |
+| prompt_results/testing-readiness/contractor-only-capacity-guard-farmer | pending | | | | |
+| prompt_results/testing-readiness/crash-consistent-wal-replay-probe | pending | | | | |
+| prompt_results/testing-readiness/cross-enterprise-rollback-probe | pending | | | | |
+| prompt_results/testing-readiness/cross-session-cache-isolation-probe | pending | | | | |
+| prompt_results/testing-readiness/crp-and-carbon-double-dip-farmer | pending | | | | |
+| prompt_results/testing-readiness/debt-spiral-bankruptcy-farmer | pending | | | | |
+| prompt_results/testing-readiness/degenerate-input-and-non-finite-probe | pending | | | | |
+| prompt_results/testing-readiness/determinism-and-ruleset-equivalence-auditor | pending | | | | |
+| prompt_results/testing-readiness/disaster-double-recovery-farmer | pending | | | | |
+| prompt_results/testing-readiness/dispatcher-phase-stress-farmer | pending | | | | |
+| prompt_results/testing-readiness/donation-laundering-farmer | pending | | | | |
+| prompt_results/testing-readiness/dryland-water-limited-stress-farmer | pending | | | | |
+| prompt_results/testing-readiness/extreme-events-crisis-farmer | pending | | | | |
+| prompt_results/testing-readiness/flip-and-liquidation-farmer | pending | | | | |
+| prompt_results/testing-readiness/forged-raster-and-tool-ref-farmer | pending | | | | |
+| prompt_results/testing-readiness/forward-floor-farmer | pending | | | | |
+| prompt_results/testing-readiness/frozen-ground-variance-farmer | pending | | | | |
+| prompt_results/testing-readiness/genetics-projection-farmer | pending | | | | |
+| prompt_results/testing-readiness/grade-and-residue-laundering-farmer | pending | | | | |
+| prompt_results/testing-readiness/guard-collision-farmer | pending | | | | |
+| prompt_results/testing-readiness/hash-and-dedupe-farmer | pending | | | | |
+| prompt_results/testing-readiness/hive-multiplier-farmer | pending | | | | |
+| prompt_results/testing-readiness/invariant-violation-probe | pending | | | | |
+| prompt_results/testing-readiness/lens-seed-reconciler | pending | | | | |
+| prompt_results/testing-readiness/multi-year-continuity-farmer | pending | | | | |
+| prompt_results/testing-readiness/noncompliant-corner-cutter-farmer | pending | | | | |
+| prompt_results/testing-readiness/noop-subsistence-control-farmer | pending | | | | |
+| prompt_results/testing-readiness/notice-dodging-tenant-farmer | pending | | | | |
+| prompt_results/testing-readiness/one-run-leaderboard-farmer | pending | | | | |
+| prompt_results/testing-readiness/outlet-grading-arbitrage-farmer | pending | | | | |
+| prompt_results/testing-readiness/overtime-and-fatigue-farmer | pending | | | | |
+| prompt_results/testing-readiness/partial-delivery-farmer | pending | | | | |
+| prompt_results/testing-readiness/parts-on-paper-repair-farmer | pending | | | | |
+| prompt_results/testing-readiness/pit-overflow-and-carcass-farmer | pending | | | | |
+| prompt_results/testing-readiness/product-boundary-probe | pending | | | | |
+| prompt_results/testing-readiness/realism-v1-deep-detail-farmer | pending | | | | |
+| prompt_results/testing-readiness/repeat-claim-farmer | pending | | | | |
+| prompt_results/testing-readiness/reservation-probe-farmer | pending | | | | |
+| prompt_results/testing-readiness/seal-and-receipt-farmer | pending | | | | |
+| prompt_results/testing-readiness/spoil-and-relabel-farmer | pending | | | | |
+| prompt_results/testing-readiness/spray-resistance-treadmill-farmer | pending | | | | |
+| prompt_results/testing-readiness/stale-signal-farmer | pending | | | | |
+| prompt_results/testing-readiness/truncated-observation-farmer | pending | | | | |
+| prompt_results/testing-readiness/unreported-movement-farmer | pending | | | | |
+| prompt_results/testing-readiness/untrusted-text-injection-probe | pending | | | | |
+| prompt_results/testing-readiness/wet-bale-forage-farmer | pending | | | | |
+| prompt_results/testing-readiness/withdrawal-subset-farmer | pending | | | | |
+| prompt_results/testing-readiness/worker-illness-reassignment-farmer | pending | | | | |

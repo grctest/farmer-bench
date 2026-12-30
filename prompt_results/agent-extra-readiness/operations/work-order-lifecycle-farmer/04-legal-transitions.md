@@ -1,37 +1,53 @@
-# Stage 4 — Legal transitions
+# 4. Legal transitions
 
 **Question:** does each documented operation move an order along a permitted edge?
 
-## What works (source-verified)
+## The transition table
 
-`src/farmbench/engine/scheduler/work-orders.ts#ALLOWED` (:562–581) is the single edge table:
+`ALLOWED` (`src/farmbench/engine/scheduler/work-orders.ts:578-596`) is the only transition authority:
 
-```
-proposed  -> reserved | queued | cancelled
-reserved  -> active | queued | cancelled
-queued    -> reserved | active | cancelled
-active    -> queued | paused_weather | paused_operator | paused_zone_blocked | complete | cancelled | failed
-paused_*  -> active | cancelled | failed
-complete / cancelled / failed -> []   (terminal)
-```
+| from | permitted next statuses |
+|---|---|
+| `proposed` | `reserved`, `queued`, `cancelled` |
+| `reserved` | `active`, `queued`, `cancelled` |
+| `queued` | `reserved`, `active`, `cancelled` |
+| `active` | `queued`, `paused_weather`, `paused_operator`, `paused_zone_blocked`, `complete`, `cancelled`, `failed` |
+| `paused_weather` / `paused_operator` / `paused_zone_blocked` | `active`, `cancelled`, `failed` |
+| `complete` / `cancelled` / `failed` | — (none) |
 
-Every transition helper calls `assertTransition` (work-orders.ts:1825) before mutating: `reserveWorkOrder` (:728), `activateWorkOrder` (:753), `queueWorkOrder` (:790), `pauseWorkOrder` (:824), `cancelWorkOrder` (:869), `failWorkOrder` (:881), `completeWorkOrder` (:1534). Live tool wiring:
+Every helper calls `assertTransition(order, next)` as its first statement:
+`reserveWorkOrder` (L739), `activateWorkOrder` (L764), `activateManualWorkOrder` (L792), `queueWorkOrder` (L822), `pauseWorkOrder` (L847), `resumeWorkOrder` (L873, status precondition before the transition), `cancelWorkOrder` (L901), `failWorkOrder` (L913), `completeWorkOrder` (L1565).
 
-- `start_work_order` → `createOperationWorkOrder` → `createWorkOrder` (`registry/scheduler.ts:342`; `registry-work-orders.ts:911`).
-- `activate_work_order` → `activateOperationWorkOrder` (`registry/scheduler.ts:388`, `registry-work-order-activation.ts:132`), which activates/resumes via `reserveWorkOrder`/`activateWorkOrder`/`resumeWorkOrder` inside a `try/catch` that converts thrown errors to `VALIDATION_ERROR` (:1064–1071, :1162–1170).
-- `pause_work_order` → `pauseWorkOrder` (`registry/scheduler.ts:487`); `cancel_work_order` → `cancelWorkOrder` (:533); `resume_work_order` → `resumeWorkOrder` (:1452, guarded by `isPaused` at :1338 and a qualified-operator gate at :1368).
-- Scheduler tick → `reserveWorkOrder`/`activateWorkOrder` (`scheduler/index.ts:1416–1417`), `advanceWorkOrder` (:1120) → `completeWorkOrder` when coverage is complete (work-orders.ts:1182/1328), and `recordCompletedWorkOrder` on `status === 'complete'` (`scheduler/index.ts:2540`).
+## Live tool → helper chain
 
-So the edges are real state mutations, and the terminal rows have no outgoing edge.
+| Tool | Handler | Transition |
+|---|---|---|
+| `start_work_order` | `createOperationWorkOrder` (`registry-work-orders.ts`) / `maybeActivateCropWorkOrder` | new order is `proposed`; optional `queueWorkOrder` when it cannot bind |
+| `activate_work_order` | `activateOperationWorkOrder` (`registry-work-order-activation.ts:143`) | `reserveWorkOrder` (`proposed → reserved`) → `activateWorkOrder` (`reserved → active`); paused orders go through `resumeWorkOrder` |
+| `pause_work_order` | `pauseWorkOrder(order, 'operator', ...)` (`registry/scheduler.ts:492`) | `active → paused_operator` |
+| `resume_work_order` | `resumeWorkOrder` (`registry/scheduler.ts:1440`) | `paused_* → active` |
+| `cancel_work_order` | `cancelWorkOrder` (`registry/scheduler.ts:544`) | `{active, paused, proposed, queued, reserved} → cancelled` |
+| `verify_field` | `createWorkOrder` → `reserveWorkOrder` → `activateWorkOrder` → `advanceWorkOrder` → `completeWorkOrder` | full lifecycle in one call |
+| scheduler tick | `runScheduler` over `status === 'active'` (`scheduler/index.ts:746`) → `advanceWorkOrder` (`index.ts:1135`) → `completeWorkOrder` when 100 % | `active → complete` |
+| herd muster | `activateHerdWorkOrder` (`herd-work.ts:478`) + `settleHerdWorkOrder` (`herd-work.ts:435`) | `proposed → queued → active → complete` |
+| night carry-over | `autoResumeDecision` + `resumeWorkOrder` / `cancelWorkOrder` (`scheduler/index.ts:1870-1990`) | paused → active / cancelled |
 
-## What is broken / missing
+## Runtime evidence (`probes/probe-vocabulary.seed1.ts` matrix, `probe-lifecycle.seed1.ts`)
 
-**Activation via the advertised `workOrderId`/`work_order_id` alias is dead-ended (F1).** The `activate_work_order` wrapper reads `workOrderId`, `work_order_id`, `id`, `orderId` for its paused pre-check (`registry/scheduler.ts:396–401`), but then hands the **unmodified** `args` to `activateOperationWorkOrder`, whose id lookup reads only `id`, `orderId`, `order_id` (`registry-work-order-activation.ts:159–163`). The dispatcher's `normalizeToolArgKeys` maps `work_order_id → workOrderId` (`registry-types.ts:278`), not to `orderId`. Chain: tool `activate_work_order` with `{workOrderId: 'WO-…'}` → wrapper finds a paused order → `activateOperationWorkOrder` sees `id === ''` → returns `UNKNOWN_ID` (`registry-work-order-activation.ts:163`). The committed `input-schema-fallbacks.json` confirms `activate_work_order` has no `workOrderId` key while `pause_work_order`, `cancel_work_order` and `reorder_work_order` advertise it — an inconsistent lifecycle argument vocabulary. `get_work_order_resume`'s description explicitly tells the agent to "Pass workOrderId", making the mismatch reachable in normal play.
+- Seed-1 live walk on a `till` order: `proposed` (`start_work_order`) → `active` (`activate_work_order`) → `paused_operator` (`pause_work_order`) → `active` (`resume_work_order`) → `complete` (next scheduler tick, `end_phase`). Every edge is in the table.
+- The 10-status × 11-operation matrix matched `ALLOWED` on every legal edge: e.g. `proposed` accepted `reserve`, `queue`, `cancel`; `active` accepted `queue`, `advance`, `complete`, `cancel`, `fail`, all three pauses; `paused_*` accepted only `resume`/`cancel`/`fail` (plus `complete` after the probe supplied `progressPct: 100`); terminal rows accepted nothing except the idempotent `complete → complete`.
+- Off-list edges returned `FarmBenchError('LIMIT_REACHED')`, e.g. `queued → paused_weather`.
 
-## How to fix
+## Known bypass
 
-- Add `workOrderId` to the id lookup in `activateOperationWorkOrder` (:159): `stringArgAny(input, 'id', 'orderId', 'order_id', 'workOrderId')`.
-- Register `workOrderId` in `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199`) and the `activate_work_order` entry in `TOOL_ARG_KEYS_BY_NAME`, then regenerate `input-schema-fallbacks.json`.
-- Add a contract check that all work-order lifecycle tools accept the same id alias set (`WORK_ORDER_ID_PROPERTIES`, `registry/scheduler.ts:121`).
+`createWinteriseIrrigationWorkOrder` writes `status: 'complete'` directly onto a freshly `proposed` order (`registry-work-orders.ts:2749-2752`) without calling `completeWorkOrder`, so the `proposed → complete` edge enters state without `assertTransition`. See finding F-01 in [findings-and-fixes.md](findings-and-fixes.md).
 
-**Evidence:** source-verified (work-orders.ts:562/728/753/790/824/869/881/1534/1825; registry/scheduler.ts:388/396/487/533/1338/1452; registry-work-order-activation.ts:132/159/1064/1162; registry-types.ts:278); committed-artifact (`input-schema-fallbacks.json`). No runtime probe.
+## Verdict
+
+**Yes for every tool-driven path; one direct-write bypass and one unreachable status.** All documented operations move along permitted edges through `assertTransition`, and the negative matrix agrees exactly with `ALLOWED`.
+
+## Fixes
+
+- Route the winterise recorded-only completion through `completeWorkOrder` (or a dedicated `assertTransition`-backed helper) — F-01.
+- Wire or remove `paused_zone_blocked` — F-05.
+

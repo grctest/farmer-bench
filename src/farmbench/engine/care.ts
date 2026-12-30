@@ -37,6 +37,14 @@ export const CARE_TASKS = [
 /** Named care task variant used across care. */
 export type CareTask = (typeof CARE_TASKS)[number];
 
+/** Species whose welfare needs a dry lying area in cold weather. */
+const BEDDING_SENSITIVE_SPECIES: ReadonlySet<string> = new Set([
+  'sheep',
+  'beef_cow_calf',
+  'dairy_cow',
+  'layer',
+]);
+
 /** Structured care task spec exchanged between care callers. */
 export interface CareTaskSpec {
   readonly label: string;
@@ -414,6 +422,13 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   }
   if (lastBeddingDays !== null && lastBeddingDays > 7) {
     healthPenaltyPerDay += 0.25;
+    reasons.push('bedding');
+  } else if (
+    lastBeddingDays === null &&
+    BEDDING_SENSITIVE_SPECIES.has(herd.speciesId)
+  ) {
+    // Never-bedded bedding-sensitive stock has no dry lying record: surface
+    // the due bedding work so observable care agrees with winter shortfall.
     reasons.push('bedding');
   }
   if (penCleaningDueDays(herd, clock) !== null)

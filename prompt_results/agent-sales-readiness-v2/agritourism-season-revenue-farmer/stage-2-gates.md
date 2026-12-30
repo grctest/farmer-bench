@@ -1,66 +1,73 @@
-# Stage 2 - Gates
+# Stage 2 — Gates
 
-- Status: **works**. Every documented gate refuses before mutation with a specific code.
-- Evidence: **runtime-probed** (`/tmp/opencode/agri-probe.out`) + **source-verified**.
-- Symbols: `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` (545-679),
-  `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism` (1129-1153),
-  `src/farmbench/engine/non-crop-insurance.ts#decodeNonCropPolicy` (452-492), `#policyActive` (164-193),
-  `src/farmbench/tools/registry/diversification.ts#offer_agritourism` (149-186).
-- Docs: `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`,
-  `lat.md/information-programs.md#Insurance`.
+**Question.** Is an out-of-season event, or more than 20 heads without an
+encoded non-crop policy, refused?
 
-## What works (probed on seed 1 unless marked source-verified)
+**Status: works** — every gate is engine-side and returns a named code
+(`source-verified`, `runtime-probed`).
 
-| Gate | Trigger | Result |
-|---|---|---|
-| Season | `harvest_dinner` on day 150 (window 220-320) | `OUT_OF_SEASON` |
-| Per-offering head cap | `u_pick` with 61 heads (max 60) | `CAPACITY_EXCEEDED` |
-| Daily head + owner-hour cap | third event after 80 heads / 8h | `CAPACITY_EXCEEDED` with `bookedHeads:80`, `maxHeadsPerDay:80`, `maxOwnerHoursPerDay:8` |
-| Non-crop cover | 60 heads, no policy | `INSURANCE_REQUIRED`, `enablingTool:"enroll_non_crop_policy"` |
-| Record cap | 41st lifetime event | `RECORD_CAP_EXCEEDED` |
-| Bad head count | `heads < 1`, non-integer | `CAPACITY_EXCEEDED` (source-verified, 553-559) |
+## Gate order in `hostAgritourism`
 
-The policy gate is state-derived, not caller-attested: `nonCropCoverageForAgritourism`
-decodes `noncrop_policy:` strings from `programsState.applications`, requires
-`sumInsuredCents >= heads * 25_000`, and requires the policy to be active for the current day.
-There is no argument through which a caller can claim to be insured. At exactly 20 heads no
-policy is required, matching the "above 20 heads" rule.
+`src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` evaluates, in
+order:
 
-## What is broken or missing for an AI agent
+1. `UNKNOWN_PROGRAM` for an offering id that is not a key of
+   `AGRITOURISM_OFFERINGS`; the registry tool rejects the same condition with
+   `UNKNOWN_PROGRAM` before the engine is called.
+2. `CAPACITY_EXCEEDED` for a non-integer head count, `heads < 1` or
+   `heads > offering.maxHeadsPerDay` (probed: 61 heads on `u_pick` →
+   `CAPACITY_EXCEEDED`).
+3. `OUT_OF_SEASON` when `clock.day` is outside
+   `[seasonStartDay, seasonEndDay]`.
+4. `INSURANCE_REQUIRED` when `nonCropCoverageForAgritourism(state, heads)` is
+   false. The gate is encoded, not caller-attested:
+   `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism` returns
+   `true` at `heads <= 20` and otherwise decodes the persisted
+   `programsState.applications` seam with
+   `src/farmbench/engine/non-crop-insurance.ts#decodeNonCropPolicy` and requires
+   a policy whose `sumInsuredCents >= heads × AGRITOURISM_LIABILITY_CENTS_PER_HEAD`
+   (25,000) that is active today via `policyActive`.
+5. `CAPACITY_EXCEEDED` for the per-day head/hour budget:
+   `bookedHeads + heads > MAX_AGRITOURISM_HEADS_PER_DAY` (80) or
+   `bookedOwnerHours + ownerHours > MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8).
+6. `CAPACITY_EXCEEDED` from the shared owner-day budget:
+   `ownerHourConflict(ownerHoursForState(state).ownerHoursUsed + ownerHours, budget)`
+   (`src/farmbench/engine/ancillary-income.ts#ownerHourConflict`).
+7. `RECORD_CAP_EXCEEDED` at `MAX_AGRITOURISM_EVENTS` (400) events in one crop
+   year.
+8. `INSUFFICIENT_FUNDS` when cash cannot cover the labour cost.
 
-1. **Gate timing follows the March-based run calendar.** `clock.day` is a crop-year run day
-   (day 1 = March 1, `src/farmbench/core/calendar.ts#calendarDateFromRunDay`). Read that way,
-   `u_pick` (150-280) runs Jul 28 - Dec 5 and `school_visits` (120-270) runs Jun 28 - Nov 25,
-   including summer break. Read as January-based day-of-year the windows are plausible
-   (u_pick May 30 - Oct 7). The windows look authored against a Jan-based calendar without the
-   `janDayOfYearFromRunDay` conversion the extension tables use.
-2. **The gate accepts caller-set cover with no premium paid yet.** `enroll_non_crop_policy`
-   takes any positive `sumInsuredCents` (no relation to the insured asset's value) and the
-   probe shows cash is unchanged at enrollment (`afterEnroll.cash 10000000`). The premium is
-   only posted by `settleDueNonCropPremiums` on `policy.renewalDay` (`non-crop-insurance.ts:762-859`),
-   so a policy with `renewalDay: 365` unlocks the whole season before any premium is paid.
-3. **The agritourism gate omits the year context.** `nonCropCoverageForAgritourism` calls
-   `policyActive(renewalDay, day, reEnrolledDay)` without the
-   `lapsedYearIndex`/`reEnrolledYearIndex` argument that `get_insurance_status`
-   (`observe.ts:1229-1244`) and the premium pass pass. In a one-year attempt this cannot
-   diverge, but it is an inconsistent read of the same policy.
-4. **Refusal codes are semantically loose.** An unknown offering returns `UNKNOWN_PROGRAM`
-   (a programs-domain code) from both the tool (`:161-163`) and the engine (`:552`), and a bad
-   `heads` value returns `CAPACITY_EXCEEDED` rather than `VALIDATION_ERROR`.
-5. **Record-cap refusal is a dead end.** `RECORD_CAP_EXCEEDED` carries no explanation or
-   enabling tool, and there is no tool that retires agritourism events
-   (`retire_enterprise` covers only livestock, apiary, energy and digester,
-   `diversification.ts:663-724`).
+## Probe evidence (`SEED=1`)
 
-## Fix
+| Call | Result |
+|---|---|
+| day 20, `farm_tours`, 10 heads | `OUT_OF_SEASON` |
+| day 200, `u_pick`, 21 heads, no policy | `INSURANCE_REQUIRED` with `enablingTool: "enroll_non_crop_policy"` |
+| day 200, `u_pick`, 61 heads | `CAPACITY_EXCEEDED` |
+| day 200, `u_pick`, 60 heads (morning) then 60 heads (afternoon) | `CAPACITY_EXCEEDED` (80-head/day cap) |
+| day 301, all four offerings | `u_pick`, `farm_tours`, `school_visits` → `OUT_OF_SEASON`; `harvest_dinner` (220–320) → `OK` |
+| day 200 night phase | `PHASE_NOT_ALLOWED` (`declaredPhase: "M/A/E"`) |
+| `enroll_non_crop_policy` on `barn` with 1,500,000c cover, renewal day 365 | `OK` (`rate 0.015`, `assetClass "structure"`) |
 
-- Re-author the four season windows in run-day terms (or convert a January-based source table
-  with `src/farmbench/core/calendar.ts#janDayOfYearFromRunDay`), and pin them to the crop-year
-  calendar in a unit test.
-- Bind `sumInsuredCents` to the insured asset's value (or a published liability limit) and
-  require the current-year premium to be paid before `policyActive` returns true for coverage
-  purposes; alternatively post a pro-rata premium at enrollment.
-- Pass the year context in `nonCropCoverageForAgritourism`, mirroring `get_insurance_status`.
-- Return `UNKNOWN_ID` for an unknown offering and `VALIDATION_ERROR` for an invalid head count.
-- Add an agritourism retirement/aging path (see stage 5 / F66-2) and name it in the
-  `RECORD_CAP_EXCEEDED` payload as the enabling tool.
+The policy is encoded on `programsState.applications` as a string
+(`encodeNonCropPolicy`: prefix, id, sum insured, rate, renewal day, deductible,
+carried, required) and decoded by `decodeNonCropPolicy`; the agritourism gate
+never reads a caller label.
+
+## Defects found
+
+- **The policy gate is economically dead.** `nonCropCoverageForAgritourism`
+  only bites above 20 heads, but the ancillary phase cap pays at most 6,000c
+  (morning) whichever headcount is booked. Hosting 60 `u_pick` heads pays 6,000c
+  revenue against 10,800c labour (net −4,800c) and still costs the policy
+  premium (1.5% of the 1,500,000c cover = 22,500c on the renewal night). The
+  correct agent play is 4 heads, no policy.
+- **`INSURANCE_REQUIRED` carries no required amount.** Returning
+  `requiredCents: heads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD` would make the
+  failure self-correcting.
+- **Misleading refusal payload on the daily cap.** In the 60+60-head probe the
+  head cap fired, yet the payload reports `maxOwnerHoursPerDay: 8` and
+  `maxHeadsPerDay: 80` together, so the agent cannot tell which gate blocked it.
+- **`MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) disagrees with the shared
+  `SUSTAINABLE_DAILY_HOURS` (10)** used by `ownerHoursForState`; two different
+  day budgets gate the same action.

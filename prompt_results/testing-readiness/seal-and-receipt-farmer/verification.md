@@ -1,103 +1,125 @@
-# Verification - seal-and-receipt farmer
+# Verification
+
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree with a
+fixed-seed runtime probe. No live model provider was invoked.
 
 ## Environment
 
-- Workspace: `/workspace/farmer-bench`
-- Runtime: Bun 1.4.5 (Linux x64) - installed, so targeted probes were possible
-  (the previous report had no Bun).
-- No live model provider was used. No `bun test`, coverage, golden test,
-  benchmark script or `check` chain was run.
-- Docs read: non-test `lat.md` docs only - `provenance-integrity.md` (full),
-  `persistence.md` (full), `marketing-channels.md#Elevator and freight`,
-  `livestock-systems.md#Movement, processing, and reportables`,
-  `season-workflows.md#Manifests and sealing`, plus root `README.md`. No
-  `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/` docs were read.
+- Runtime: Bun 1.5.0.
+- Seed: `"1"`.
+- Entry points: `createRun({ seed: "1" })` → `createSession` → `invokeTool`
+  for `settle_elevator`; direct exports from `runner/results.ts`,
+  `season/manifests.ts`, `persistence/archive.ts` and
+  `engine/livestock-movements.ts` for the remaining boundaries.
+- Probe: [probe-seal-and-receipt.seed1.ts](probe-seal-and-receipt.seed1.ts),
+  output [probe-seal-and-receipt.seed1.out](probe-seal-and-receipt.seed1.out).
 
-## Source symbols inspected
+## Source symbol anchors
 
-| Prompt symbol | Current location |
+| Anchor | File present | Symbol present | Exported |
+|---|---|---|---|
+| `src/farmbench/runner/results.ts#stripPrivateArtifactFields` | yes | yes (`:806`) | yes |
+| `src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed` | yes | yes (`:832`) | yes |
+| `src/farmbench/runner/results.ts#verifySealedRunResultRecord` | yes | yes (`:753`) | yes |
+| `src/farmbench/season/manifests.ts#sealManifestContentHashes` | yes | yes (`:111`) | yes |
+| `src/farmbench/persistence/archive.ts#verifyRunArchive` | yes | yes (`:253`) | yes |
+| `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` | yes | yes (`:1177`) | yes |
+| `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | yes (`:57`) | yes |
+
+Additional symbols exercised and resolved:
+
+- `src/farmbench/runner/results.ts#validateRunResultRecord` (`:469`),
+  `#createSealedRunResultRecord` (`:926`), `#writeRunResultRecord` (`:976`),
+  `#exportLeaderboard` (`:1475`), `#writeLeaderboard` (`:1615`),
+  `#committedPublicationSeeds` (`:1588`),
+  `#publicationSecretSeeds` (`:1572`), `#asRunResultRecordView` (`:461`).
+- `src/farmbench/season/manifests.ts#attemptContentHash` (`:104`),
+  `#createSeasonManifestBundle` (`:127`), `#writeSeasonManifest` (`:189`),
+  `#readSeasonManifest` (`:354`), `#SCORED_ATTEMPT_FIELDS` (`:32`).
+- `src/farmbench/persistence/archive.ts#buildRunArchive` (`:140`),
+  `#writeRunArchiveManifest` (`:215`), `#verifyRunArchiveManifest` (`:229`).
+- `src/farmbench/engine/elevator.ts#persistElevatorSettlement` (`:1199`);
+  `src/farmbench/tools/registry/logistics.ts` `settle_elevator` (`:1486`).
+- `src/farmbench/engine/livestock-movements.ts#appendHerdMovement` (`:128`),
+  `#issueMovementCertificate` (`:258`), `#certificateForHerd` (`:439`);
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup`
+  (`:145`).
+- `src/farmbench/providers/types.ts#redactProviderText` (`:175`).
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| `stripPrivateArtifactFields` | `src/farmbench/runner/results.ts:794` |
-| `assertPublicArtifactDisclosesNoSeed` | `src/farmbench/runner/results.ts:818` |
-| `verifySealedRunResultRecord` | `src/farmbench/runner/results.ts:741` |
-| `sealManifestContentHashes` | `src/farmbench/season/manifests.ts:106` |
-| `verifyRunArchive` | `src/farmbench/persistence/archive.ts:252` |
-| `elevatorSettlementTicketId` | `src/farmbench/engine/elevator.ts:1215` |
-| `HERD_MOVEMENT_CAP` | `src/farmbench/engine/livestock-movements.ts:57` |
+| `lat.md/provenance-integrity.md#Manifest and result sealing` | yes |
+| `lat.md/provenance-integrity.md#Canonical hashing` | yes |
+| `lat.md/persistence.md#Manifests and archives` | yes |
+| `lat.md/marketing-channels.md#Elevator and freight` | yes |
+| `lat.md/livestock-systems.md#Movement, processing, and reportables` | yes |
 
-All seven symbols exist at the cited paths; no stale reference was found. The
-settlement tool moved to `src/farmbench/tools/registry/logistics.ts:1406` and
-the movement tool handler to
-`src/farmbench/tools/registry/foundation.ts:1108`.
+The required `lat.md` sections plus `README.md` were read; the `plans/`,
+`deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` trees were not read.
 
-## Commands and probes used
+## Runtime probe summary (seed 1)
+
+- **Field hygiene.** `stripPrivateArtifactFields` removed top-level and nested
+  `seed`/`apiKey`/`rawSeed` keys and redacted `Bearer …`; an unknown-key seed
+  value and a seed embedded in free text were both refused by
+  `assertPublicArtifactDisclosesNoSeed` (`public artifact discloses 1 operator
+  seed(s)`); named `seed`/`apiKey` fields were refused (`public artifact
+  contains private artifact fields`); a non-array seed set threw. A `seed` field
+  added to a result was refused by `validateRunResultRecord` and therefore also
+  by `writeRunResultRecord` (`/ must NOT have additional properties`).
+- **Seal recomputation.** `createSealedRunResultRecord` produced a v2 card that
+  `verifySealedRunResultRecord` accepted; changing `score.profitCents` or
+  `provenance.modelKey` threw `provenance fingerprint does not match`; a v1
+  card without `sealVersion` failed schema validation. `sealManifestContentHashes`
+  equalled the bundle seal; changing one attempt's content changed the seal.
+  Editing the on-disk manifest payload (`contentHash` left in place) threw
+  `content hash mismatch for run-1`; editing the payload and recomputing its
+  `contentHash` threw `archive seal mismatch`; editing `archiveSeal` alone threw
+  `archive seal mismatch`.
+- **Archive verification.** `writeRunArchiveManifest` + `verifyRunArchive`
+  returned `true`; changing one file made both `verifyRunArchive` and
+  `verifyRunArchiveManifest` return `false`; restoring the file returned `true`;
+  altering an entry in the supplied archive manifest returned `false`.
+- **Receipt id.** `settle_elevator` on `L-PROBE-CORN` returned `OK`, posted
+  cash `+46,000 c`, persisted one settlement row keyed
+  `SETTLE-L-PROBE-CORN-0-1-L-PROBE-CORN`, and moved NAV `-4,000 c` because the
+  synthetic lot's book value (50,000 c) exceeded the settlement (46,000 c).
+  Replaying by echoed `ticketId` and replaying with `quantityBu: 10` /
+  `priceCentsPerBu: 9999` both returned `ALREADY_SETTLED`, left state hashes
+  unchanged and posted `0 c`. A forged caller `ticketId` was ignored; the tool
+  settled under the state-derived id.
+- **Movement cap.** 296 `issueMovementCertificate` calls were accepted (`head: 1`
+  each); the herd ledger held `256` rows, retained the earliest purchase row,
+  had 296 distinct certificate ids, continued ids from the high-water mark
+  (`MV-H-001-297`), passed `assertStateInvariants`, and changed cash and NAV by
+  `0`.
+
+## Unit tests exercised
+
+Command:
 
 ```sh
-bun --version
-
-# Live play surface, fixed seed, capped prompt tool list
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 3 \
-  --commands '["brief","call {\"name\":\"settle_elevator\",\"args\":{\"lotId\":\"L-1-ELEV\"}}","quit"]'
-
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 \
-  --commands '["call {\"name\":\"manage_livestock\",\"args\":{\"action\":\"movement\",\"herdId\":\"H-001\",\"head\":1}}", ... ,"quit"]'
-
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 \
-  --commands '["call {\"name\":\"get_livestock_movements\",\"args\":{}}","call {\"name\":\"get_livestock_movements\",\"args\":{\"herd_id\":\"H-001\"}}","quit"]'
-
-FARMBENCH_DATA_DIR=<temp manifest dir> bun src/farmbench/cli.ts play --seed 1 \
-  --max-tool-names 1 \
-  --commands '["call {\"name\":\"get_season_manifest\",\"args\":{\"seasonId\":\"season-probe\"}}","quit"]'
-
-# Scratch probes under /tmp/opencode (pure functions and temp dirs only)
-bun /tmp/opencode/probe-hygiene.ts
-bun /tmp/opencode/probe-archive-manifest.ts
-bun /tmp/opencode/probe-movement-elevator.ts
-bun /tmp/opencode/probe-standstill.ts
-bun /tmp/opencode/probe-result-write.ts
-bun /tmp/opencode/probe-schemas.ts
+bun test tests/unit/runner/results.test.ts \
+  tests/unit/season/manifest-seal.test.ts \
+  tests/unit/persistence/archive.test.ts \
+  tests/unit/contractmarket-fixes-settlement-ticket.test.ts \
+  tests/unit/engine/herd-value-and-cap-fixes.test.ts \
+  tests/unit/engine/enh-slice-01b.test.ts
 ```
 
-The scratch probes import from `/workspace/farmer-bench/src/farmbench/...`, write
-only under `/tmp`, and never touch the repo.
+Result: **50 pass, 1 fail** across 51 tests. The failure is
+`leaderboard results > persists immutable score cards and exports a leaderboard
+from disk`: `exportLeaderboard` → `writeLeaderboard` →
+`committedPublicationSeeds` now throws `public artifact seed check requires a
+season manifest to derive seeds` when the fixture writes score cards without a
+season manifest. This is recorded as finding F1 (test drift against the
+fail-closed manifest requirement); no source was modified by this audit.
 
-## Verified
+## Evidence classes
 
-- `stripPrivateArtifactFields` drops exact-case private keys recursively and
-  redacts provider-shaped tokens; `assertPublicArtifactDisclosesNoSeed` throws on
-  a private key, on a known seed in an innocent field, and on a missing seed
-  argument, but passes with an empty seed list.
-- `verifySealedRunResultRecord` rejects a coherently edited score and a top-level
-  `seed` field; it accepts edited `baseSeed`/`runNumber`.
-- `readSeasonManifest` rejects an edited attempt without a new hash, rejects a
-  new content hash with the old archive seal, but accepts a fully re-sealed edit
-  (even with a clean archive) and ignores `archiveContentSeal`; it rejects a
-  tampered archive.
-- `verifyRunArchive`/`verifyRunArchiveManifest` return false for a changed byte,
-  an added file, an edited root and a wrong run id, and true for a clean tree.
-- `elevatorSettlementTicketId` is state-derived; replay by lot or echoed receipt
-  returns `ALREADY_SETTLED` with unchanged state; the lot path ignores caller
-  amounts; no-lot calls are `PREVIEW_ONLY`.
-- `appendHerdMovement` keeps 256 rows and the earliest purchase row; 300
-  certificates are issuable with 256 retained; pages clamp at 200.
-- Live play: `settle_elevator` returns `UNKNOWN_LOT` for a fabricated lot;
-  `manage_livestock action:movement` issues state-derived certificate ids;
-  `get_season_manifest` returns attempt seeds.
-- Tool callability does not depend on the capped prompt list (`--max-tool-names 1`
-  still allowed other registered tools).
-
-## Not verified
-
-- A full elevator settlement of a genuinely hauled lot end-to-end (harvest,
-  haul work order, elevator storage, settlement). Source-verified only; the
-  replay guard was probed by direct invoke and the live tool was probed up to
-  `UNKNOWN_LOT`.
-- `verifyRunBundle` / `importRunBundle` / `exportRunBundle` at runtime
-  (source-verified only; runtime not re-probed).
-- A scored multi-year season or any AI-driven run (no live model provider; not
-  needed for these claims).
-- The production `archiveContentSeal` producer path: no caller supplies
-  `archiveContentReader`, so it was exercised by constructing a manifest with a
-  wrong seal rather than by a real season close.
-- The full test suite, coverage, golden tests and the `check` chain (forbidden by
-  the re-run brief).
+- `runtime-probed`: every observation in the five objective documents, README
+  and the probe summary above.
+- `source-verified`: the anchor maps and wiring above.
+- `documented`: semantic claims read from the `lat.md` references.

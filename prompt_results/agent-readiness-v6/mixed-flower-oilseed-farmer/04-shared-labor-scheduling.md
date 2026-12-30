@@ -1,42 +1,33 @@
-# Stage 4 — Shared labor and scheduling
+# 04 — Shared labor and scheduling
 
-> **Audit config:** seed `1` (recorded, not executed); ruleset `realism_v1`; opening scenario `standard`; horizon 365 days / 1,460 ticks. Runtime **not re-probed**. Evidence: **source-verified** unless marked otherwise.
+## Scope
 
-**Stage verdict: Fully functional.** One labor pool and one work-order scheduler serve both blocks; capacity contention and queueing are real; a cut-flower work order cannot be silently bound as a grain harvest because completion is keyed to the stand's crop identity. No stage-specific finding.
+`runScheduler`, `createLaborSystem`, and normal work orders for both blocks; verify capacity contention, queueing, and that a cut-flower work order cannot silently be bound as a grain harvest or vice versa.
+
+## Context
+
+Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` (two zones), owner plus optional hired crew; horizon 365 days. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location | Result |
-| --- | --- | --- | --- |
-| `createLaborSystem` / `dailyLaborCycle` exist and run on both crewed and owner-only farms | source-verified | `engine/labor-system.ts#createLaborSystem:568`, `#dailyLaborCycle:164` | Pass |
-| `runScheduler` is the single dispatch entry | source-verified | `engine/scheduler/index.ts#runScheduler:655`; `createSchedulerSystem` wraps it and posts fuel/wear | Pass |
-| `applyCropWorkOrderCompletion` settles crop orders | source-verified | `engine/crop-completion.ts#applyCropWorkOrderCompletion:1738` | Pass |
-| Work orders bind qualified resources or queue with an activation hint | source-verified | `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | Pass |
-| Capacity contention and queueing are real | source-verified | `engine/scheduler/capacity.ts#capacityResourcesForState`, `#phaseCapacity`, `#availableCrewHours`, `#resolveOverheadReserveHours`; night stale-cancel/overdue bump in `engine/scheduler/carry-over.ts` | Pass |
-| Shared daily 1.5× shift cap covers flower cuts | source-verified | `engine/labor.ts#postFlowerCutLabour` and `#workerWithinDailyShiftCap` (per `lat.md/machinery-labor.md`); `engine/task-assignments.ts#planChore` | Pass |
-| A flower work order cannot settle as grain harvest | source-verified | `engine/crop-completion.ts#applyFlowerHarvestCompletion` branch gated by `isFlowerCropId(crop.id)` (`:1100, 1415`), oilseed harvest in `engine/crop-completion-harvest.ts#applyHarvestCompletion:637` | Pass |
-| `performanceScore` is a separate rolling work-quality metric | source-verified | `engine/worker-performance.ts#performanceScore:53` | Pass |
-| Cut labour books once per crop-year-cut key | source-verified | `engine/labor.ts#postFlowerCutLabour` (once-key with `field:zone` scope for zoned cuts, `lat.md/flowers.md`) | Pass |
+| Check | Tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alerts | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Shared crew systems | — | standard systems wired in `createStandardSystems` | `createLaborSystem` | daily labor hours, wages accrual, night domain passes | Night tick (`clock.phase === 'night'`) | `state.labour.workers`, daily-hours seam, `flowerCutLabour` | `get_observation` readiness | `postLedgerEntry` wages | `src/farmbench/engine/labor-system.ts#createLaborSystem`, `#dailyLaborCycle` | source-verified |
+| Scheduler capacity | `run_scheduler` (read-ish) and tick | scheduler system | `runScheduler` | reserves crew/machine slots from orders | called per tick with capacity resources | `state.workOrders` statuses (`proposed/queued/active/paused_*`) | `get_work_orders`, capacity observation | job costs on completion | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified |
+| Work-order binding for flower harvest | `harvest_field` (`fieldId`, `zoneId`/`zones[]`, optional header/machine settings) | `fieldWorkToolEntries`, order 17, phase `*`; no state gate | `createHarvestWorkOrder` → zoned or whole-field | creates `harvest_crop` order with `cropId` and zone list | `applyCropWorkOrderCompletion` → `applyHarvestCompletion` | order `effectData.cropId`; `FIELD_CROP_WORK_PENDING` blocks a second order on same zone | `get_field_status` cut counter; readiness error `CROP_NOT_MATURE` | cut labour ledger | `src/farmbench/tools/registry/field-work.ts#harvest_field`; `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` | source-verified |
+| Flower readiness gate | `harvest_field` | `createHarvestWorkOrder` | `flowerStandHarvestReady` (stage flowering, cut window, cuts remaining) | none until activation | re-checked at completion before settlement | uses persisted `flowerCutting` counters | `CROP_NOT_MATURE` with `day` for flower stands | none | `src/farmbench/engine/flower-contract.ts#flowerHarvestReady`; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` | source-verified |
+| Grain vs flower cannot cross-bind | `harvest_field` | same tool, per-zone crop id | order effect carries the selected zone's `cropId`; completion looks up that crop | `applyCropWorkOrderCompletion` dispatches by `crop.id` | scheduler | `effectData.cropId` must match stand crop | `CROP_NOT_MATURE`/`NO_CROP` | n/a | `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Flower cut labour | completion | no separate tool; runs in `applyFlowerHarvestCompletion`/zone commit | `postFlowerCutLabour` (requires employed worker + `cut_gloves` PPE) | posts wage liability and hours | completion tick | posting key `cropId:year:cut:scope` (field or field:zone) dedupes | notices `WORKER_NOT_EMPLOYED` / `PPE_REQUIRED` with enabling tools | labor debit / cash or wages payable | `src/farmbench/engine/labor.ts#postFlowerCutLabour`; `src/farmbench/engine/crop-zone-commit.ts` | source-verified |
+| Worker performance | `get_labor_performance` / payroll | labor-performance registry | `performanceScore` | computes score from posted hours/output | Night | `workers[].performance` | observation | payroll | `src/farmbench/engine/worker-performance.ts#performanceScore` | source-verified |
+| Owner-only path | harvest without operator | allowed when no hired crew; fallback only if crew employed + PPE stocked | `applyFlowerHarvestCompletion` | hires/fires crew affect fallback | n/a | no crew → cash labour fallback | no worker required | labour debit | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (crewEmployed/ownerCrewFallback) | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / action and schema.** Work-order verbs are registered by `tools/registry/scheduler.ts#schedulerToolEntries` (activate 12, pause 13, cancel 14, resume 45) and per-operation builders in `tools/registry-work-order-*.ts`; `harvest_field` (`tools/registry/field-work.ts:646`) and `plant_field` (`:291`) create crop orders. Generated mutation schemas admit `fieldId`, `cropId`, `machineId`, `operatorId`, `zones`, `acres` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199`) and described-word filtering (`registry.ts:392`).
-- **Registration and availability predicate.** `TOOL_REGISTRY:844` → `availableToolsForState:1054`. No flower-specific prerequisite hides work orders; the livestock-only gate (`registry.ts:1074`) does not apply to field-work tools.
-- **Handler.** `createPlantingWorkOrder` / `createHarvestWorkOrder` (`registry-work-order-planting.ts`, `registry-work-order-harvest.ts`) build orders; `activateOperationWorkOrder` binds resources with `machineCapabilityVerdict`; `maybeActivateCropWorkOrder` keeps a proposal plus `enablingTool: activate_work_order` when binding cannot occur.
-- **Engine mutation.** `runScheduler` advances orders, consumes crew/machine/truck slots, posts fuel and wear, and calls `applyCropWorkOrderCompletion`; flower harvest completion mints the `FL-` bunch lot and books cut labour; oilseed completion mints the `L-` pound lot. Cancelled/paused orders carry forward with `MACHINE_HOLD_DAYS`/`AUTO_CANCEL_PAUSED_DAYS` bounds.
-- **Scheduler / Night caller.** `createSchedulerSystem` is a `TickSystem`; at Night it runs `runNightAutomations`, cancels stale paused orders, then dispatches. `createLaborSystem` accrues pay and runs all nightly domain passes on both farm shapes.
-- **Persisted state and invariants.** Work orders carry `effectData` with operation/kind coupling checked by `assertStateInvariants` (`engine/state/invariants.ts:127`); `assertStandingDutiesState` (`invariants-extra.ts`) validates rosters; `assertDelegationState` bounds task lifecycle.
-- **Observation / alert.** Proposed orders surface as `work_order` alerts naming `activate_work_order` with machine/operator (`engine/observe.ts#buildObservation`); paused-operator breakdown alerts name `repair_machine` + `activate_work_order`; `get_action_capacity` publishes the same slots dispatch uses.
-- **Ledger / NAV settlement.** Cut labour posts a single wage liability keyed by crop-year-cut; work-order fuel/wear post through `engine/scheduler/index.ts#postWorkOrderCosts`; ledger once-keys prevent double-charge on replay.
-- **Exact source symbols.** `engine/labor-system.ts#createLaborSystem`, `#dailyLaborCycle`; `engine/scheduler/index.ts#runScheduler`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyFlowerHarvestCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/worker-performance.ts#performanceScore`; `engine/labor.ts#postFlowerCutLabour`.
-- **Evidence class.** **source-verified**; shared-cap/labour prose is **committed-artifact** (`lat.md/machinery-labor.md`, `lat.md/scheduler.md`).
+- No new finding. Cut-flower and grain work orders are both normal scheduler orders; the per-zone `cropId` and distinct readiness gates (flowering vs mature) prevent a flower order being settled as a grain harvest and vice versa.
+- Capacity contention is shared: crew/machine slots come from the same `runScheduler` pass for both blocks; queueing is the ordinary status model.
 
-## Guard checks
+## Status
 
-- **Exposed / reachable.** Work-order tools are registered once and available in `M/A/E`; no hidden prerequisite for either block.
-- **Executed.** `runScheduler` and `createLaborSystem` are real TickSystems, not orphan helpers (`lat.md` explicitly warns about helpers with no live caller; these have callers).
-- **Effective.** Capacity is derived from hands and the serviceable fleet (`capacityResourcesForState`), never from caller attestations (`CALLER_ATTESTATION_ARG_KEYS` dropped at validation).
-- **Observable / recoverable.** Proposals, pauses and breakdowns all emit specific alerts with enabling tools; resume re-checks operator availability and qualification.
-- **Settled / durable / repeatable.** Once-keyed postings survive tick/phase/year rollover; order ids come from a high-water sequence so a rejected proposal cannot cause id reuse.
+- **Fully functional** at source level for shared labour and scheduling.
+- Evidence class: `source-verified` only. Runtime probe: not performed.
 
-No findings filed against this stage.

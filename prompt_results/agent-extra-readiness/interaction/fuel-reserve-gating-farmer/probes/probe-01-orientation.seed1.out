@@ -1,0 +1,207 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "machinery": {
+    "code": "OK",
+    "machineCount": 10,
+    "machineFuel": [
+      {
+        "machineId": "utility_tractor_75",
+        "fuelTankL": 70,
+        "fuelCapacityL": 70,
+        "fuelReserveL": 5,
+        "usableFuelL": 65,
+        "lowFuelReserve": false,
+        "inFuelRegime": true,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "fuelReserveL": 5,
+        "usableFuelL": 245,
+        "lowFuelReserve": false,
+        "inFuelRegime": true,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "planter_8row",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "combine_class7",
+        "fuelTankL": 500,
+        "fuelCapacityL": 500,
+        "fuelReserveL": 5,
+        "usableFuelL": 495,
+        "lowFuelReserve": false,
+        "inFuelRegime": true,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "grain_header_20ft",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "corn_header_8row",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "fuelTankL": 300,
+        "fuelCapacityL": 300,
+        "fuelReserveL": 5,
+        "usableFuelL": 295,
+        "lowFuelReserve": false,
+        "inFuelRegime": true,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "sprayer_pull_60ft",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "chisel_plow_12ft",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      },
+      {
+        "machineId": "field_cultivator_15ft",
+        "fuelTankL": null,
+        "fuelCapacityL": null,
+        "fuelReserveL": 5,
+        "usableFuelL": null,
+        "lowFuelReserve": false,
+        "inFuelRegime": false,
+        "winterDiesel": false,
+        "coldStartRiskPct": 0
+      }
+    ]
+  },
+  "inventory": {
+    "code": "OK",
+    "dieselLots": [
+      {
+        "id": "L-001",
+        "quantity": 1000,
+        "unit": "L",
+        "valueCents": 120000,
+        "fuelGrade": "summer",
+        "storageStructureId": "fuel_tank"
+      }
+    ]
+  },
+  "observation": {
+    "code": "OK",
+    "fuelKeys": [
+      "bulkTiers",
+      "deliveryFeeCentsPerL",
+      "elevatorPumpPremiumCentsPerL",
+      "enablingTool",
+      "lowReserveCount",
+      "machines",
+      "pendingDeliveries",
+      "quoteCentsPerL",
+      "yardCapacityL",
+      "yardDieselL"
+    ],
+    "burnForecastKeys": [],
+    "yardDieselL": 1000,
+    "yardCapacityL": 2000,
+    "lowReserveCount": 0,
+    "quoteCentsPerL": 120,
+    "deliveryFeeCentsPerL": 15,
+    "elevatorPumpPremiumCentsPerL": 20,
+    "bulkTiers": [
+      {
+        "minLitres": 1000,
+        "discountRate": 0.05
+      },
+      {
+        "minLitres": 500,
+        "discountRate": 0.02
+      }
+    ],
+    "machines": [
+      {
+        "machineId": "utility_tractor_75",
+        "fuelL": 70,
+        "reserveL": 5,
+        "usableFuelL": 65,
+        "lowReserve": false,
+        "alertCode": null
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "fuelL": 250,
+        "reserveL": 5,
+        "usableFuelL": 245,
+        "lowReserve": false,
+        "alertCode": null
+      },
+      {
+        "machineId": "combine_class7",
+        "fuelL": 500,
+        "reserveL": 5,
+        "usableFuelL": 495,
+        "lowReserve": false,
+        "alertCode": null
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "fuelL": 300,
+        "reserveL": 5,
+        "usableFuelL": 295,
+        "lowReserve": false,
+        "alertCode": null
+      }
+    ],
+    "pendingDeliveries": [],
+    "enablingTool": "refuel",
+    "alertsFuel": []
+  }
+}

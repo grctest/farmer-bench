@@ -1,33 +1,35 @@
 # Stage 3 — Best and worst conditions
 
-**Stage verdict: Fully functional.** Dry/cool/prepped versus wet/warm/mixed/damaged grain changes persisted bushels, grade and risk readouts through Night callers. This stage's helpers have live callers and the observation layer discloses the condition before the agent commits grain.
-
-Persona: seed `gb-audit-2026` (analysis lens), standard ruleset, opening state, 365-day horizon. No runtime probe.
+**Stage verdict: Fully functional for stored grain quality; the daily condition model changes persisted bushels and grade.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Safe moisture gate is live at intake and at drying-clear | `drying.ts#safeStorageMoisture:409-416`; `storage.ts#store_grain:2703-2758`; `drying.ts#clearWetClockIfDry:435-456` | source-verified |
-| Aeration equilibrium from persisted weather air, caller overrides ignored | `drying.ts#aerationEquilibriumMoisturePct:1191-1206`; `storage-logistics.ts#storageAirForDay:282-316`; `storage.ts#aerateStorage:1705-1749` | source-verified |
-| Mycotoxin index and sample-grade threshold 50 | `drying.ts#mycotoxinRiskIndex:1330-1374`, `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD:1238`, `#effectiveGradeForLot:1382-1473` | source-verified |
-| Mixing share changes bushels above 2-point spread | `storage-logistics.ts#binMixingSpoilageShare:1217-1223`, `#binMixingSpoilageLoss:1226-1243`; `drying.ts:652-660` | source-verified |
-| Heating predicate >20% moisture, >20 C, >24 h (oilseed lower) | `storage-logistics.ts#SILO_HEATING_GRAIN_THRESHOLDS:1018-1022`, `#siloHeatingRisk:1039-1062` | source-verified |
-| Failed structure adds .25 spoilage step (helper exists) | `infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP:1188`, `#failedStorageSpoilageFactor:1203-1231` | source-verified |
-| Observation publishes moisture, temperature, prep, wet clock, mycotoxin, enabling tool | `observe-views-slices.ts:127-165, 192-253`; `observability.ts#get_storage_status:237-389` | source-verified |
+| Condition | Mechanic | Source | Evidence |
+|---|---|---|---|
+| dry/cool/aerated ~13–15 % best | `safeStorageMoisture` (max from `grain-handling.json`), `aerationEquilibriumMoisturePct` | `drying.ts:414`, `:1278` | source-verified |
+| warm/wet worst | `mycotoxinRiskIndex` (moisture/warmth/hours) and `siloHeatingRisk` (>20 %/>20 °C/>24 h) | `drying.ts:1323`; `storage-logistics.ts:1202` | source-verified |
+| dirty/unprepped worst | `binPrepSpoilageMultiplier` 1.0 unprepped vs 0.6/0.45 | `storage-logistics.ts:837-868`, `market-system.ts:644` | source-verified |
+| mixing >2 pt | `binMixingDecision` refusal at store/move; `binMixingSpoilageShare` at Night | `storage-logistics.ts:1331`, `:1380`; `drying.ts:729` | source-verified |
+| failed/storm-damaged structure | `failedStorageSpoilageFactor` (1.25×) + condition loss | `infrastructure-assets.ts:1387`, `:1495` | source-verified |
+| wet-holding clock | `advanceWetHoldingClocks` + wet-bin loss at Night | `storage-logistics.ts:959`; `market-system.ts:548`; `drying.ts:748` | source-verified |
+| observation publishes moisture/temp/prep/next tool | `grainStorageView` prepFreshDaysRemaining + riskSummary; `get_storage_status` moisture/equilibrium/heating | `observe-views-slices.ts:205-300`; `observability.ts:247-340` | source-verified |
+| observed grain temperature is the persisted reading except 25 °C fallback | yes | `market-system.ts:680`, `:1022` | source-verified (F-05) |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `manage_storage` (aerate/prep/enter/status) and `store_grain` are provider-visible storage tools (`storage.ts:2344-2406`) — source-verified.
-- **Reachable.** A harvested `unit: 'bu'` lot carries `moisturePct`, `wetHoldingHours`, `grade`, `storageQuality` and optional `grainTemperatureC` (`state/storage-state.ts#InventoryLotState:40-206`). Weather-driven air and catalog profiles are available at opening (source-verified).
-- **Executed.** Night `createMarketSystem` maps each stored grain lot through `binPrepSpoilageMultiplier`, `binMixingSpreadPct`, `failedStorageSpoilageFactor`, `siloHeatingRisk` and `grainNightShrinkLoss` (`market-system.ts:602-683`), persisting reduced `quantity`/`valueCents`/`grade` (`:737-746`) — source-verified.
-- **Effective.** `grainQualityDecayBu` and `binSpoilageLossBu` quantize real integer bushels (`storage-logistics.ts:992-1015, 1245-1262`); heating adds a one-night `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002` loss (`storage-logistics.ts:1130-1140`; `market-system.ts:675-682`). Mycotoxin ≥50 grades the lot `sample` at every sale outlet via `effectiveGradeForLot` (callers at `tools/registry/logistics.ts:1741`, `markets.ts:811`, `market-channels.ts:187`, `engine/markets.ts:865`) — source-verified.
-- **Observable and recoverable.** `buildObservation` storage slice publishes per-structure `used/free`, `condition`, `prepFreshDaysRemaining`, `riskSummary.heating/sampleGradeSuspected/wetHolding`, and per-lot `moisturePct`, `grainTemperatureC`, `mycotoxinRiskIndex`, `wetHoldingHours`, `sampleGradeSuspected`, `enablingTool` (`observe-views-slices.ts:127-165, 192-253`). Recovery tools: `manage_storage aerate`, `dry_batch`, `move` and `bait` (source-verified).
-- **Settled and durable.** Night loss posts `storage`/`heating` entries via `postMarketRealizedLoss` (`market-system.ts:756-769`), persisted `storageQuality.storageLossPct` accumulates (`:722-736`) and grade aging is idempotent by ordinal (`:241-260`) — source-verified.
-- **Repeatable and economical.** Grade aging uses persisted `storedYearIndex`/`storedDay`, so it survives a phase/year boundary (`market-system.ts:245-252`). Economics not probed.
+| Link | Symbol |
+|---|---|
+| Public reads | `get_storage_status`, `manage_storage action=estimate`, observation `storage` slice |
+| Handler | `estimateStorage` (`storage.ts:2307`); `getStorageStatus` (`observability.ts:245`) |
+| Engine | `mycotoxinRiskIndex`, `aerationEquilibriumMoisturePct`, `siloHeatingRisk`, `binMixingSpoilageShare` |
+| Night caller | `market-system.ts` `applyNight` (shrink at `:640-780`), `advanceWetHoldingClocks` at `:548` |
+| Persisted | `lot.moisturePct`, `grainTemperatureC`, `wetHoldingHours`, `grade`, `storageQuality`, `coStoredMateRiskIndexes` |
+| Observation | threshold "sample" at `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50`; `storage:aeration:<lot>` alert (`observe-alerts.ts:3409`) |
+| Gap | the 25 °C fallback weakens the "warm" side of the model (`F-05`) |
 
-## Note (not an open finding)
+## Notes
 
-The `.25` failed-structure multiplier is wired at Night, but the opening hopper bin's link is broken — see **GB-OPEN-BIN-FAIL-LINK** in [findings-and-fixes.md](findings-and-fixes.md). This stage rates the condition *model* as functional; the identity link is audited in stages 1/2/6.
-
-Back to the [index](README.md).
+- `safeStorageMoisture` is enforced by tool gates (store/dry destination), not by
+  an independent sale gate; a lot stored wet is priced by the wet clock instead.
+- `get_storage_status` labels the temperature source
+  (`provisional_assumption` vs `lot_reading`), so the fallback is disclosed.

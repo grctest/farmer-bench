@@ -1,210 +1,31 @@
-# Findings and fixes — partial-coverage application (re-run)
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**. Deposits and burn stay local to worked zones and pest spillover
-is live from zone commits, but the two headline guarantees of this lens — a doubled partial
-rate is capped, and setbacks block deposits — are not enforced on the live path.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/extra-prompts/spatial/02-partial-coverage-application-farmer.md`. Every finding cites a
+file/symbol with its live-caller chain, or a fixed-seed `--seed 1` probe.
 
-All findings below are **source-verified** against this checkout. No fixed-seed dispatcher
-probe or test command was run (operator constraint); therefore no finding relies on runtime
-observation, only on file/symbol pairs and their live-caller chains.
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | **Live `workedFraction` is always 1; sub-zone partial coverage never settles.** `applyZoneDECommit` (`src/farmbench/engine/crop-zone-commit.ts:1089`) only runs from `newlyCompletedZones` (zone reaches 100 in `scheduler/index.ts:1155-1165`), and `zoneWorkedFraction` reads `order.zoneProgress[zoneId]/100` (`crop-zone-commit.ts:197-205`). Probe 2: live Z-01 pass logs `workedFraction: 1`; `coverageCappedRate` is inert. | Compute the fraction from the worked mask / `coverage.doneAcres ÷ order.acres` in `applyZoneDECommit` and allow a partial pass to settle proportionally (mask-aware). Regression: a 2× rate over 50% covered cells deposits full-rate-equivalent only on covered cells; a 0% pass deposits nothing. |
+| F-02 | High | **Public `apply_manure` bypasses zone/grid truth on zoned fields.** `applyManure` (`src/farmbench/tools/registry/manure.ts:216`) writes only `field.soil`; per-zone agronomy reads `zoneSoils` (`src/farmbench/engine/agronomy.ts:2210`) and the grid mirrors `zoneSoils` (`src/farmbench/engine/spatial/grid-tick.ts#zoneSoilRowsForField`). Probe 4: field ΔN 0.74, Z-01/Z-02 ΔN 0. `zoneId` is accepted and silently ignored (`zoomedAccepted: "OK"`). | Resolve zone scope with `acresForZoneCreate` / `resolveZoneRequest`; write `zoneSoils` and `zoneApplicationLogs`, call `queueZoneCommitDelta`, and reject unknown `zoneId`. Route manure through `applyManureToZones`. Regression: zoned `apply_manure` with `zoneId` mutates only that zone soil and raster; unknown zone refused. |
+| F-03 | High | **`applyManureToZones` has no tool-reachable caller.** Only call site is `crop-zone-commit.ts:231` (`applyPenManureZoneSpread`), reached only from `case 'manure_soil'` (`crop-zone-commit.ts:1742`). No code in `src/` produces `effectData.kind === 'manure_soil'`, and `penManureZoneSpread` has no other caller (`grazing.ts:689`). | Add a work-order/tool producer (e.g. a zone-scoped `spread_manure` or have `apply_manure` enqueue the `manure_soil` order), or delete the dead branch and the helper from public API/docs. Regression: tool-driven manure order reaches `applyManureToZones` and logs a zone entry; non-manure order cannot. |
+| F-04 | High | **The coverage mask is persisted but discarded.** `advanceWorkOrder` stores `order.coverage.doneRuns` (`scheduler/work-orders.ts:1260-1350`) but no application or grid path reads it: `applyZoneDECommit` uses `zoneProgress`; `grid-tick.ts#applyZoneCommitDeltas` writes `zoneStripsForField` (whole zone). A half-worked zone would be applied at full rate or not at all. | Make the zone commit consume the mask: distribute the delta per cell from `doneRuns` (or scale the rate by `workedFraction(mask)`), rather than whole strips. Regression: 50% mask deposits on 50% of cells; 100% mask equals today's strip delta. |
+| F-05 | Medium | **`bufferMaskBlocked` is dead.** Only declaration at `src/farmbench/engine/spatial-nutrients-spray-health.ts:1004` and a unit test; zero live callers. Setbacks are soft-fined via `manureSetbackCheck` (probe 4: breach sets `setbackBreach: true`, efficacy 0.35, but still applies). | Call `bufferMaskBlocked` per zone/cell in the zone application/mask rasterization so blocked setbacks are not spread (or remove the published helper and document that setbacks are fine-only). Regression: distance < buffer yields zero deposit in that strip; distance ≥ buffer deposits. |
+| F-06 | Medium | **Live zone spray ignores wind/calibration.** `crop-zone-commit.ts:1897` calls `applySprayToZones` without `windMs`/`driftLossFactor`, while `grid-tick.ts#applyZoneCommitDeltas` later applies `sprayDriftTransport` to the raster. Zone `sprayDamage`/`sprayRateByProduct` therefore disagree with the raster deposit (probe 6: deposit 2.5 vs 1.043 at 10 m/s). | Compute local wind in `applyZoneDECommit` (as `applySprayWorkOrderCore` does at `crop-operations.ts:1064-1075`) and pass `windMs`/`driftLossFactor` into `applySprayToZones`. Regression: a 10 m/s day reduces both the zone log deposit and the raster deposit identically; a calm day leaves both unchanged. |
+| F-07 | Medium | **Zone and per-cell spray damage caps disagree.** `SPRAY_DAMAGE_CAP = 0.7` (`spatial-nutrients-spray-health.ts:76`, used by `sprayDamageForDeposit` and `grid-tick.ts:1160`) vs `sprayDepositCell` capping a single tick at 0.5 (`kernels.ts:211`). Probe 5 at 5× label: 0.70 vs 0.50. | Share one constant/curve between the zone helper and the kernel, or document the per-tick vs cumulative distinction and align the cap used in `grid-tick.ts`. Regression: 5× label damage matches across zone and cell paths. |
+| F-08 | Medium | **`get_field_status` refuses its documented arguments.** `tools/registry/observability.ts#getFieldStatus` description promises `include_zones` and `field_ids[]`, but its schema has `additionalProperties: false` and no `include_zones` (nor camelCase `fieldId`). Probe 1: `include_zones: true` → `VALIDATION_ERROR`; `fieldId` also refused. | Add `include_zones`/`fieldId`/`fieldIds` to the schema or correct the description; accept both casing conventions consistently with other tools. Regression: `{fieldId:'F-001', include_zones:true}` returns OK with zone rows; `{include_zones:false}` omits them. |
+| F-09 | Medium | **Live spillover is not seed-coupled.** `scheduler/index.ts:1162` calls `applyZoneDECommit(deBase, committed, zoneId, completedClock, crops)` without `seed`, so `applySpilloverProducer` (`crop-zone-commit.ts:2196`) keys on `farmbench` instead of the run seed. Probe 5: seedless result differs from `seed: '1'` (Z-02 disease 0.05 vs 0.0989). | Pass `seed` from the scheduler into `applyZoneDECommit` and on to `applySpilloverProducer`. Regression: same seed reproduces the spillover; different seeds differ. |
+| F-10 | Medium | **Settlement is not observable.** `get_grid_status` (`tools/registry/grid.ts#liveGridSummary`) publishes only moisture/LOD/checksum; `get_zone_detail` has no soil; no tool exposes `doneRuns`, `workedFraction`, `sprayDamage`, `damage01` or the burn receipt (probe 1/2). | Add bounded read fields: per-zone N/P/K/`sprayDamage`, `coverage.doneRuns` (paged) or `workedFraction`, and the last Night `burn.byZone` on `get_grid_status`/`get_field_status`. Regression: after a half-field pass the read shows the changed zone only. |
+| F-11 | Low | **Legacy whole-field fertilizer still mean-dilutes.** `applyFertilizerWorkOrder` (`crop-operations.ts:528`) calls `fertilizerNutrientApplication(rate, order.acres / field.acres, ...)`, averaging a partial `acres` pass over the whole field. Only unzoned fields hit this path. | Route unzoned partial passes through the same worked-fraction/coverage logic, or refuse partial `acres` on unzoned fields. Regression: unzoned 50% pass changes 50% of field, not a field-wide mean. |
+| F-12 | Low | **Stale doc claim.** `lat.md/spatial-internals.md#Cell kernels` says `sprayDepositCell` is advisory-only and has no live caller; `grid-tick.ts:1153` calls it for the live per-cell damage path. | Update the doc to name `grid-tick.ts` as the live caller of `sprayDepositCell`. |
+| F-13 | Low | **Per-zone application log not exposed.** `zoneApplicationLogs` (with `workedFraction`) is stored (`crop-zone-commit.ts:2093`) but `get_fertilizer_applications` (`compliance.ts#completedFertilizerApplications`) returns only work-order aggregates. | Expose the per-zone application log (or a `get_zone_applications` tool) including `workedFraction`/`ratePerAcre`. Regression: agent can read the settled zone rate and fraction. |
 
-## Severity summary
+## Regression approach
 
-| Severity | Count | IDs |
-|---|---|---|
-| High | 2 | H1, H2 |
-| Medium | 2 | M1, M2 |
-| Low | 4 | L1, L2, L3, L4 |
+Each fix should carry a positive and a negative scenario in the source test suite:
 
----
+- Positive: 2× rate on a half-field/one-zone pass deposits only the worked cells/zone and burns locally
+  (`tests/unit/engine/spatial-nutrients-spray-health.test.ts` extension + a dispatcher test).
+- Negative: a full-rate whole-field pass equals the sum of its zone passes; an untargeted zone is
+  byte-identical; a block-listed setback cell gets zero deposit; an unknown `zoneId` is refused.
 
-## H1 [High] The partial-pass rate cap is inert in production: a 2× half-field pass deposits double concentration
-
-- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#coverageCappedRate`
-  (`:488–504`) and its three callers `applyFertilizerToZones:540–543`,
-  `applySprayToZones:820–823`, `applyManureToZones:1031`. Caller chain:
-  `scheduler/index.ts#runScheduler:1167,2661` → `crop-zone-commit.ts#applyZoneDECommit:754` →
-  the appliers.
-- **Evidence:** `coverageCappedRate` returns `rate * min(1, workedFraction)`, but on the live
-  path `workedFraction` is **never in (0,1)**:
-  - `crop-zone-commit.ts#zoneWorkedFraction:167–174` = `order.zoneProgress[zoneId]/100`, and
-    `applyZoneDECommit` is called only from `newlyCompletedZones` where
-    `work-orders.ts#isZoneComplete:1352` requires `zoneProgress >= 100` → value `1`.
-  - The second call site `scheduler/index.ts:2661–2668` is for unzoned D/E orders on zoned
-    fields; `zoneProgress` is absent → value `undefined`.
-  - Manure's fraction comes only from `effectData['workedFraction']`
-    (`crop-zone-commit.ts:1338–1340`), and no tool ever sets it (`workedFraction` is absent from
-    `tools/input-schema-fallbacks.ts`, `tools/registry/field-work.ts#ZONE_SCOPE_PROPERTIES`,
-    and `tools/registry-work-orders.ts`).
-  - `coverage.ts#workedFraction` (worked cells / all cells) is used only for the mask/acres
-    cross-check (`work-orders.ts:1272`) and snapshot rollups (`spatial/io.ts:256`), never as
-    the rate denominator.
-- **Impact:** the docs' promise (`lat.md/spatial-internals.md#Cell nutrient and spray health`:
-  "a 2× rate over half a field cannot deposit double concentration on the covered half") is
-  false in a tool-driven season. The agent's exact edge — half field at double rate — burns
-  and deposits at 2× on the covered half.
-- **Fix:** in `crop-zone-commit.ts#applyZoneDECommit`, derive the fraction from the raster mask
-  (worked cells / zone cells via `engine/spatial/coverage.ts#workedFraction`) and pass it to
-  all appliers, including the unzoned fan-out at `scheduler/index.ts:2661`. Keep
-  `coverageCappedRate` as the single capping authority. Add a `workedFraction` tool argument if
-  the agent must be able to request a true sub-zone pass.
-
-## H2 [High] Setbacks are advisory, and `bufferMaskBlocked` has no live caller
-
-- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#bufferMaskBlocked:991–998`
-  (definition only; sole executable callers are
-  `tests/unit/engine/spatial-nutrients-spray-health.test.ts:334–336`). The breaching applier is
-  `applyManureToZones:1042–1061,1081–1096,1111–1117`; the public tool mirrors the behaviour at
-  `tools/registry/manure.ts:559–675` and says unsafe applications are allowed at reduced
-  efficacy (`:846`).
-- **Evidence:** on `setback.breach`, `applyManureToZones` still calls `applyNutrientFlux` with a
-  reduced (not zero) application and only returns `setbackBreach: true`; it never calls
-  `bufferMaskBlocked`. The helper also fails open when distance is `undefined` (`:996`).
-  `lat.md/spatial-internals.md#Cell nutrient and spray health` claims it "enforces setbacks",
-  but exhaustive grep over `src/farmbench` finds no production caller.
-- **Impact:** the "respect buffers" half of the lens is cosmetic: breached setbacks spread
-  manure/spray at reduced efficacy and are recorded for inspection, not blocked.
-- **Fix:** call `bufferMaskBlocked` per target cell/zone from `applyManureToZones` and
-  `applySprayToZones` using state-derived `distanceToWaterM`/`distanceToWellM`/
-  `distanceToHouseM`/`distanceToSensitiveM`; refuse with a registered domain code
-  `SETBACK_BREACH` (add to `src/farmbench/tools/tool-codes.ts`) instead of only reducing
-  efficacy. Treat `undefined` distance as a validation error, not `false`. Keep the efficacy
-  haircut for compliant-but-marginal cases.
-
-## M1 [Medium] The raster coverage mask is discarded at the application boundary
-
-- **Where:** `engine/crop-zone-commit.ts#applyZoneDECommit:1413,1445,1376,195` passes
-  `targetZoneIds` + scalar `workedFraction` to the appliers; the rasterizer is
-  `engine/spatial/coverage.ts#rasterizePasses:31` → `work-orders.ts#rasterizeOrderCoverage:1018`
-  → `advanceWorkOrder:1224–1290`.
-- **Evidence:** the mask marks only worked cells, dirties chunks and is encoded into
-  `order.coverage.doneRuns`, with `workedFraction(mask)` cross-checked against acres-exact
-  `doneAcres` (`work-orders.ts:1272–1281`). But `applyFertilizerToZones` (`:556–566`),
-  `applySprayToZones` (`:835–885`) and `applyManureToZones` (`:1081–1096`) accept only zone ids,
-  not a mask or cell indices, and apply the full rate to every cell in the target zone. Polygon
-  coverage is opt-in and no live `advanceWorkOrder` caller supplies
-  `polygonCoverageMaskingEnabled`/`coverageGeometryFromFieldEnabled` (flags exist only at
-  `work-orders.ts:433–434,1238–1242` and `run-config.ts`).
-- **Impact:** "only worked cells gain nutrients/burn" holds at zone granularity, not at the
-  cell granularity the docs advertise.
-- **Fix:** carry the mask (or per-zone worked-cell indices and a true
-  `workedCells / zoneCells` fraction) from `advanceWorkOrder` into `applyZoneDECommit` and then
-  into the deposit kernels; wire the run-config polygon flags and add a field-boundary polygon
-  producer, or scope the docs to zone granularity.
-
-## M2 [Medium] Zone spray settlement ignores wind and downwind drift that the whole-field path uses
-
-- **Where:** `crop-zone-commit.ts#applyZoneDECommit` case `'spray'` (`:1445–1454`) omits
-  `windMs`/`driftLossFactor`; `spatial-nutrients-spray-health.ts#applySprayToZones:826–834`
-  therefore takes no drift branch; contrast `engine/crop-operations.ts#applySprayWorkOrder:1033–1056`
-  which calls `driftSetbackDistanceM`/`driftDepositionFactor`.
-- **Evidence:** `sprayDriftTransport` (`:600–643`) is live only at
-  `grid-tick.ts#applyZoneCommitDeltas:531–539` (raster deposit haircut) and conditionally inside
-  `applySprayToZones`; the live zone commit never supplies `windMs`. Thus `zone.sprayDamage` and
-  the zone application log are computed with full retained deposit and no downwind shift,
-  while the raster `sprayDeposit` is haircut. `standardCellWeatherFor`
-  (`weather-field.ts#standardCellWeatherFor:372`) remains advisory/test-only
-  (`src/farmbench/validity/authority-map.ts:112–117`).
-- **Impact:** field weather and drift shift which *raster cells* receive spray, but not the
-  zone-level burn the agent observes. Hail changes grid `q_day` quality but never a spray
-  verdict.
-- **Fix:** derive wind/direction from `sprayDecisionWeather`/`fieldWeather` in
-  `crop-zone-commit.ts` case `'spray'` and pass `windMs` + state-derived `driftLossFactor` into
-  `applySprayToZones`; feed the raster wind-haircut deposit back into `zone.sprayDamage` so the
-  two truths agree.
-
-## L1 [Low] Pest spillover is additive rather than a transfer, with a hard-coded wind alignment
-
-- **Where:** `spatial-nutrients-spray-health.ts#spreadPestZoneToZone:1233–1252`;
-  `crop-zone-commit.ts#applySpilloverProducer:1744–1787` (live from every D/E commit).
-- **Evidence:** the helper only raises destination pressure (`to + hazard*draw*10`, `:1250–1251`);
-  the source `pestLevel`/`diseaseLevel` is never debited, and `windAlignment01` is hard-coded to
-  `0.5` at `:1766,1775`.
-- **Impact:** pressure accumulates in all zones instead of moving; wind cannot redirect it.
-- **Fix:** return a transfer pair and debit the source in the same commit; pass a state-derived
-  wind alignment from field weather relative to the source→destination bearing.
-
-## L2 [Low] A family of published helpers has no live caller
-
-- **Where (all in `src/farmbench/engine/spatial-nutrients-spray-health.ts`):**
-  `applyCropNutrientUptakeToCell:310`, `nutrientQualityByZone:429`,
-  `cellSoilAfterWeather:443`, `waterloggingFactorForCell:451`,
-  `waterloggingFactorForSoilCell:465`, `waterStressForCell:475`, `zoneLabelCheck:933`,
-  `qDayForCell:1169`, `isRowCropId:1257`; plus `weather-field.ts#standardCellWeatherFor:372`.
-- **Evidence:** exhaustive grep shows only definitions (and self-internal calls). Their math is
-  duplicated in live code: `spatial/kernels.ts#nutrientCellTick:160` imports `burnFactorsForSoil`
-  instead of calling `applyCropNutrientUptakeToCell`; `grid-tick.ts:1482` calls `qDayRollup`
-  directly. `zoneLabelCheck` appears only as a name in `tools/input-schema-fallbacks.json`.
-- **Impact:** docs describe these as participating in settlement; they are advisory and can
-  drift from the live kernels.
-- **Fix:** wire each into its named consumer (`nutrientCellTick`, `closeNightChunks`,
-  `createSprayWorkOrder`) or mark it advisory and remove "live"/"enforces" wording from
-  `lat.md/spatial-internals.md` and `lat.md/engine-support.md`.
-
-## L3 [Low] Local nutrient and burn truth is not agent-observable
-
-- **Where:** `tools/registry/observability.ts#getZoneDetail:1336–1371` omits `zoneSoils` N/P/K
-  and `sprayDamage`; `tools/registry/observe.ts#get_soil_report:905–994` is lab-test history;
-  `tools/registry/grid.ts#liveGridSummary:98–132` exposes moisture/qDay but not the
-  zone N/P/K or spray-deposit layer.
-- **Evidence:** the state is written (`crop-zone-commit.ts:1616–1660`) but no public read
-  projects it. Only zone stress alerts (`zone-observability.ts:595–610`) and `lod.qDayByZone`
-  hint at the local effect.
-- **Impact:** the agent cannot directly confirm "only the worked half gained N/P/K and burned".
-- **Fix:** add `zoneSoils.{nitrogen,phosphorus,potassium}KgHa`, `sprayDamage`, effective
-  `workedFraction` and blocked-buffer count to `getZoneDetail` (and a roll-up to
-  `get_field_status`).
-
-## L4 [Low] Unknown manure species throws a harness-classified `TypeError`
-
-- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyManureToZones:1039–1041`.
-- **Evidence:** `throw new TypeError(...)` is classified by `tools/tool-codes.ts#classifyToolError`
-  as `HARNESS_ERROR` at the dispatcher boundary rather than an agent validation rejection.
-- **Fix:** throw a `FarmBenchValidationError` / registered domain code so the caller gets a
-  rejection with a recovery hint.
-
----
-
-## Verified working (source-verified)
-
-- **Non-target zones keep their soil** — `applyFertilizerToZones:556–566`,
-  `applyManureToZones:1081–1096`, `applySprayToZones:835–885` mutate only target zones.
-- **Over-rate spray burn is local and settled** — `sprayDamageForDeposit:671–695` via
-  `applySprayToZones:740` and `crop-operations.ts:1177`; rolled up by
-  `field-zones.ts#rollupZoneScalars:291`.
-- **Pest spillover is live** — `applySpilloverProducer` is returned by D/E zone commits
-  (`crop-zone-commit.ts:1273,1284,1361,1387,1432,1494,…`).
-- **Coverage rasterization is live and acres-exact** — `rasterizeOrderCoverage`
-  (`work-orders.ts:1018–1035`) and the `workedFraction` cross-check (`:1272–1281`).
-- **Idempotent zone commits and application logs persist** — `work-orders.ts#commitZone`,
-  `crop-zone-commit.ts#writeZonePlots:1608–1665`.
-- **Per-cell weather and hail are live in the grid tick** — `grid-tick.ts:940–947,1017–1022,1152–1167`.
-
-## Resolved since prior audit
-
-The previous report in this folder (`findings-and-fixes.md`, README dated before this re-run)
-ranked six findings F1–F6. Re-verification against current source found **none resolved**:
-
-- Prior F1 (setbacks recorded, not enforced) → still true; now **H2**.
-- Prior F2 (`bufferMaskBlocked` test-only, fails open) → still true; folded into **H2**.
-- Prior F3 (cell mask discarded at application) → still true; now **M1**.
-- Prior F4 (pest spillover additive) → still true; now **L1**.
-- Prior F5 (unknown species `TypeError`) → still true; now **L4**.
-- Prior F6 (zone deposit helpers ignore weather) → still true; now **M2**.
-
-One prior claim is **corrected** rather than resolved: the earlier report listed "the worked
-fraction caps the applied rate" as verified working. Current source shows the fraction is
-`1`/absent at every live call site (`crop-zone-commit.ts#zoneWorkedFraction:167–174`,
-`scheduler/index.ts:2661`, no `workedFraction` tool argument), so the cap never changes a
-production rate. That is now **H1**.
-
-No fix artifacts were found in `src/` (no buffer overlay, no blocked-buffer count, no painted
-partial-pass tool); the gap text in
-`ux_playwright/specs/extra-prompts/spatial/02-partial-coverage-application-farmer.e2e.ts:62`
-is a committed lead, not a source fix.
-
-## Evidence labels
-
-- **source-verified** — read in this checkout.
-- **committed-artifact** — prior report / e2e spec, historical lead only.
-- **not-runtime-probed** — no dispatcher/test execution (operator constraint).

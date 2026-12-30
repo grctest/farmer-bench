@@ -1,60 +1,56 @@
-# Stage 4 — Best and worst use (`compost`)
+# Stage 04 — Best and worst use
 
-Result: **partially functional** (mechanics source-live; out-of-window rejection misclassified as F-01).
-Evidence class: **source-verified**; runtime behavior **not re-probed**.
+**Stage verdict: partially functional.** Good use (in-window, one or two active
+records) improves soil N, quality multipliers and possibly yield; over-application
+charges a documented waste penalty and raises an alert; stale records stop
+contributing. Out-of-window use is the failure path and is currently a harness
+fault (C-1), and the stage window is hidden (M-2). There is no crop "burn"
+mechanic for compost, and no carryover/leaching penalty beyond the soil pool's
+existing losses.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass (see F-02) | Same tool surface as stage 3. |
-| Reachable | pass | Bare field or pre-`flowering` stage admits application; late stages reject. |
-| Executed | pass (but F-01) | `amendmentApplicationInWindow` gates on `AMENDMENT_OUT_OF_WINDOW_STAGES`; rejection code unregistered. |
-| Effective | pass | In-window → record + effects; third active same-id → 900¢/ac waste penalty; expiry ends contribution. |
-| Observable | partial | Over-application/expiry alerts live; window itself not disclosed (F-03). |
-| Settled/durable | pass | Penalty posted once to fertilizer/cash or inventory; no mint. |
-| Repeatable/economical | pass (mechanics) | Idempotent same-stamp repeat; economics not evidenced. |
+| Good/bad use | Intended outcome | Result | Evidence class | Source |
+|---|---|---|---|---|
+| Correct rate (1 acre-unit per treated acre) | N 18 kg/ha, uptake 1.04, water +0.08 | pass (whole-field) / fail (zoned, H-1) | source-verified | `soil-amendments.ts:28-37`; `agronomy.ts:1451,1879,2048` |
+| Correct timing (bare/pre-plant or before flowering) | accepted in-window | pass | source-verified | `amendmentApplicationInWindow` (`:108-111`) |
+| Out-of-window (flowering, grain_fill, mature) | specific, recoverable refusal | **fail** — `OUT_OF_WINDOW` is unregistered → `HARNESS_ERROR` | source-verified | `:102-111`, `:236-238`; `dispatcher.ts:1607-1625` (C-1) |
+| Over-application (third simultaneous same id) | waste penalty + observable alert | pass | source-verified | `MAX_ACTIVE_AMENDMENTS_PER_ID = 2` (`:216`); penalty `:265-273`, `:286-287`; alert `:407-418` |
+| Stale/expired use | no effect, no lingering credit | pass for effect; **fail** for slot reuse | source-verified | `isActiveAmendment` (`:200-210`); no pruning (C-2) |
+| Leaching | amendment N enters the nitrate pool and is lost with drainage | pass | source-verified | `agronomy.ts:1451-1461`; `nitrateLeachingKgHa` (`soil.ts:494`) |
+| Carryover/burn | not modelled for compost (no salt/burn term in the amendment path) | n/a by design | source-verified | only uptake/water/N fields exist on `AMENDMENT_PROFILES` |
+| Observable bad use | alert names over-application and expiry | pass | source-verified | `amendmentAlerts` (`:388-430`); joined in `observe-views.ts:7642` |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + schema:** `apply_soil_amendment` (stage 3 schema, including F-02).
-- **Registration / availability:** `soilAmendmentToolEntries` order 24.95, phase `M/A/E`.
-- **Handler:** `soilAmendmentToolEntries[0].invoke` → `applySoilAmendment`.
-- **Engine mutation / decision points (`engine/soil-amendments.ts`):**
-  - `amendmentApplicationInWindow(field)` (lines 108–111): in-window when
-    `field.cropStand?.stage === undefined` or stage ∉ `['flowering','grain_fill','mature']`
-    (`AMENDMENT_OUT_OF_WINDOW_STAGES`, line 102).
-  - correct timing (bare/`vegetative`/early) → 365-day active record with ×1.04 uptake, +0.08 water,
-    18 kg/ha N; effects computed per active record in
-    `#amendmentUptakeFactor/#amendmentWaterFactor/#amendmentNitrogenCredit`.
-  - over-application: `MAX_ACTIVE_AMENDMENTS_PER_ID = 2`; a third simultaneously active `compost`
-    record charges `max(1, round(acres × 900))` (900¢/ac) and is flagged by `amendmentAlerts` with
-    `enablingTool: 'apply_soil_amendment'`.
-  - stale/expired: `isActiveAmendment` returns false after the authored end ordinal, so no further
-    uptake/water/N contribution; `amendmentAlerts` reports remaining ≤30 days.
-- **Scheduler/Night caller:** none for application; agronomy tick consumes effects (stage 3).
-- **Persisted state / invariants:** record carries `durationDays`, `untilYearIndex`,
-  optional `overApplicationPenaltyCents`; invariants cap/pool checks as stage 3.
-- **Observation/alert:** `amendmentAlerts` → `observe-views.ts#soilAmendmentAlerts` → `buildObservation`.
-  **F-03:** the allowed window and current stage are not published by `get_amendment_status`.
-- **Ledger/NAV settlement:** base cost 4,200¢/ac + optional 900¢/ac; posted once per non-idempotent call.
-- **Exact symbols:** `engine/soil-amendments.ts#AMENDMENT_OUT_OF_WINDOW_STAGES/#amendmentApplicationInWindow/#isActiveAmendment/#amendmentAlerts/#AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE/#MAX_ACTIVE_AMENDMENTS_PER_ID`.
+- **Public tools:** `apply_soil_amendment` (write, M/A/E),
+  `get_amendment_status` (read, `*`), `get_field_status`/`get_observation`
+  (read, `*`).
+- **Handler:** `soilAmendmentToolEntries` → `applySoilAmendment`; over-application
+  computed from active records on the same field (`isActiveAmendment`) and added
+  to both the cash requirement and the ledger (`:265-287`, `:331-343`).
+- **Engine mutation:** record with `overApplicationPenaltyCents`; active records
+  only count above 2.
+- **Scheduler/Night caller:** none; the penalty is synchronous. The 30-day
+  expiry alert and over-application alert fire from `buildObservationTail`
+  (`observe-views.ts:7642`).
+- **Persisted state:** `FieldState.amendments` and the record's
+  `overApplicationPenaltyCents`.
+- **Ledger/NAV:** penalty credited to `cash` and debited to `fertilizer`;
+  the record's book cost is expensed.
+- **Observation:** alert ids
+  `amendment:over_applied:<field>:<record>` and
+  `amendment:expiring:<field>:<record>` with
+  `enablingTool: 'apply_soil_amendment'`; `get_amendment_status` shows records
+  and the factors.
 
-## Good vs bad outcome (source-derived)
+## Notes
 
-- **Good:** apply to bare ground or pre-reproductive stage at the whole-field acre rate → full 365-day
-  effect; quality and soil N rise relative to an untreated field (mechanism live). Positive delta magnitude
-  is **not** quantified without a runtime lens (stage 8).
-- **Bad (out-of-window):** `flowering`/`grain_fill`/`mature` → engine returns `OUT_OF_WINDOW`; the
-  dispatcher reclassifies it as `HARNESS_ERROR` (F-01), which is both materially misleading and attempt-
-  poisoning rather than a retryable "wait until next stage" rejection.
-- **Bad (over-application):** third active same-id application is still *accepted* but charged the
-  900¢/ac waste penalty and surfaced by an alert — documented "waste" outcome is present and observable.
-- **Bad (stale):** expired records contribute nothing; they are not pruned (F-04), but neither do they
-  keep producing an effect.
+- Over-application on a third stack is charged but **not blocked**, so an agent
+  can waste 900¢/acre repeatedly; it is visible in the record and alert.
+- The window rule is stage-based only (no calendar window); a winter-bare field
+  is always allowed. The allowed stages are not published (M-2).
+- Out-of-window and stale paths are the "worst use" gates; C-1 and C-2 are
+  recorded in [findings-and-fixes.md](findings-and-fixes.md).
+- Runtime path not probed.
 
-No documented "burn" or "leaching" penalty specific to compost over-application was found; N applied by
-the amendment is subject to the generic `soil.ts#nitrateLeachingKgHa` loss path, which is the current
-nutrient-loss authority (committed design note). This is a scope statement, not a defect.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for F-01/F-03 fixes and regressions.

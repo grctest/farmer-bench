@@ -1,41 +1,57 @@
-# Gate 09 — Settled and durable
+# Gate 9 — Settled and durable
 
-Verdict: **Partial** (all postings single-balanced and guards replay-safe; orphan `equipment` residual and positive-NAV refused lots remain; no runtime replay was probed).
-
-Evidence: source-verified (no probe).
+**Verdict: Partial.** Ledger postings, lot consumption and NAV settlement are double-entry and idempotent; two residual issues remain (refused-lot NAV carrying value, `equipment` residual on removal) and replay was not runtime-probed. Evidence class: **source-verified**; runtime not probed.
 
 ## Trace tuple
 
-| Field | Value |
+| Tuple item | Source |
 |---|---|
-| Public tools | All perennial mutations; `dry_run` preview generically supported (`dry-run.ts:27-57`). |
-| Handler / engine | `postLedgerEntry` (`ledger.ts:150-...`), `consumeInventoryQuantity` (`storage-logistics.ts:873-917`), `accountBalanceCents` (`ledger.ts:418`), `computeNav`/`forcedLiquidationNav` (`scoring.ts:1032,1242`). |
-| Scheduler / Night caller | `structuresWearNight` rewrites structure resale monthly; tax nightly posts depreciation separately. |
-| Persisted state | `ledger.postings`, accounts, `finance.cashCents`, structures, inventory, care stamps, field marks. |
-| Observation / alert | Status readouts; no settlement alert of its own. |
-| Recovery / buyer / disposal | Care/harvest/sale/removal guards prevent duplicate settlement. |
-| Ledger / NAV | Establish `equipment`/cash; care `labor`/cash; sale `cash`/`crop_sales`; disposal `losses`/cash; removal `cash`/`equipment`. |
-| Exact symbols | `#postLedgerEntry`, `#accountBalanceCents`, `#computeNav`, `#forcedLiquidationNav`, `#collectRawSums:766-784`, `#removeBlock:1417-1436`. |
-| Evidence class | source-verified. |
+| Public tool / action + schema | establish, prune, thin, harvest, sell, remove, dispose (Gate 1–2 schemas) |
+| Registration / availability predicate | phase + owner hour + funds + once-only guards |
+| Handler | `perennialBlockToolEntries` invoke handlers |
+| Engine mutation | `establishBlock` (397), `applyBlockWork` (611), `harvestBlock` (961), `sellPerennialFruitLot` (1124), `disposePerennialFruitLot` (1256), `removeBlock` (1324) |
+| Scheduler / Night caller | `structuresWearNight` (condition reprice), `agronomy.ts:1402` (frost stamp); no settlement posting from Night |
+| Persisted state | ledger lines, `finance.cashCents`, inventory, structures, block stamps, `lastPerennialHarvestYearIndex`, `lastPerennialRemovalYearIndex` |
+| Observation / alert | `get_perennial_status`, NAV breakdown, `get_observation` |
+| Recovery action | fresh calls after rejection; no retry loop |
+| Buyer / disposal gate | as Gate 8 |
+| Ledger / NAV settlement | `postLedgerEntry` (`ledger.ts:150`), `accountBalanceCents`, `computeNav` (`scoring.ts:1141`), `forcedLiquidationNav` (`:1358`) |
+| Evidence | source-verified |
 
-## Settlement reconciliation
+## Settlement ledger per action
 
-- `postLedgerEntry` validates balanced entries (`ledger.ts:175-191`), supports an optional `onceKey` (169-174) and recomputes account totals; `accountBalanceCents` derives `cashCents` from posted cash debits/credits, so cash cannot diverge from the journal. Perennial callers do not pass a `onceKey`; idempotency comes from the state guards.
-- **Care:** once per prune season / thin year via persisted stamps. A duplicate call returns `PRECONDITION_FAILED` with the original state before any posting.
-- **Harvest:** field `lastPerennialHarvestYearIndex`, in-year real-record guard and `FRUIT-<fieldId>-<year>` id collision give three independent duplicate checks (977-1003). No ledger at harvest, so no double posting; a second harvest returns `ALREADY_HARVESTED`/`DUPLICATE_LOT` (tool maps `DUPLICATE_LOT` → `PRECONDITION_FAILED`, registry:408-417).
-- **Sale:** full-quantity consumption deletes the lot (`consumeInventoryQuantity:890-892`); a retry sees `NO_SUCH_LOT` and posts nothing. Revenue equals recorded book value exactly once.
-- **Disposal:** same full-quantity consumption; a retry sees `NO_SUCH_LOT`, so the 2,500¢ loss posts once.
-- **Removal:** structure filter removes `PERENNIAL-<fieldId>` (1443-1445); a retry fails `UNKNOWN_STRUCTURE`/`NO_PERENNIAL_BLOCK`, so salvage posts once. `lastPerennialRemovalYearIndex` blocks same-year re-establishment.
-- **NAV:** `collectRawSums` sums structures via resale basis and inventory via `valueCents` (`scoring.ts:771-784`); `computeNav`/`forcedLiquidationNav` apply haircuts. Structure write-down uses `fullResaleValueCents` plus a single condition write-down (`scoring.ts:430-454`), avoiding double wear.
+| Action | Debit | Credit | Amount | Duplicate-call behaviour |
+|---|---|---|---|---|
+| establish | `equipment` | `cash` | `round(acres × 2,200,000 × costFactor)` | second call: `field.perennialBlock !== undefined` → `PRECONDITION_FAILED`; no posting |
+| prune | `labor` | `cash` | `round(acres × 28,000)` | second call in same season → `PRECONDITION_FAILED`; no posting |
+| thin | `labor` | `cash` | `round(acres × 26,000)` | second call in same year → `PRECONDITION_FAILED`; no posting |
+| harvest | — | — | — | second call → `ALREADY_HARVESTED` (field-mark and yield-history guards); `DUPLICATE_LOT` checks the inventory id |
+| sell | `cash` | `crop_sales` | `lot.valueCents` | lot consumed → retry `NO_SUCH_LOT`; no second posting |
+| dispose | `losses` | `cash` | 2,500¢ | lot consumed → retry `NO_SUCH_LOT`; no second charge |
+| remove | `cash` | `equipment` | `salvageValueCents` | block removed → retry `NO_PERENNIAL_BLOCK`; no second salvage |
 
-## Settlement defects
+`postLedgerEntry` refuses non-positive amounts (a zero amount is not accepted), which is why the removal path returns `UNKNOWN_STRUCTURE` rather than attempting a zero posting when the structure is missing (`perennial-blocks.ts:1338-1347`).
 
-- **Orphan equipment residual.** `establishBlock` debits `equipment` for the full establishment cost (467-479) and `removeBlock` credits `equipment` only the worn resale (1417-1436); no disposal loss is booked for `navBasis − salvage`. Example (1 acre, 12 monthly wear steps → condition 94, resale 2,068,000¢): equipment retains 132,000¢ with no asset behind it (finding F7, Medium). NAV is neutral because structure basis/write-down reverses, but the balance sheet carries a phantom asset.
-- **Refused lot in NAV:** positive `valueCents` on a `sample` lot inflates NAV until disposal (finding F6).
-- **Advisory biennial eviction** can change the lot value (and therefore sale cash and NAV) without any ledger entry — a settlement-affecting state mutation (finding F5).
-- **No runtime replay evidence:** no snapshot/replay probe was authorized; duplicate protection is source-derived from state guards only.
+## NAV settlement
 
-## Regressions
+- Holding NAV (`assembleNav`, `scoring.ts:992`): `structures` bucket sums `structureNavBasisCents` (= `fullResaleValueCents` when stamped, else `resaleValueCents`); the environmental-quality bucket adds the negative `structureConditionCents` (= `resale − full`), so the block contributes its current condition-scaled resale. `inventory` adds `lot.valueCents` × 0.85 (holding) after the refused-lot haircut (which does not catch `sample` — F1). Cash adds the postings above.
+- Forced-liquidation NAV (`forcedLiquidationNav`, `scoring.ts:1358`): structures haircut 0.5 (`FORCED_LIQUIDATION_HAIRCUTS` in `scoring.ts:1166`); the structure condition write-down is rescaled so wear is not counted twice (`structureConditionAdjustmentCents`, `scoring.ts:1037`).
+- Removal: cash rises by salvage, the structure disappears from the `structures` bucket, and NAV falls by `navBasisCents − salvageValueCents` (the `removalHaircutCents` in the result); no compounded NAV.
+- The block's `equipment` account is credited by the same salvage; the residual `establishmentCost − salvage` stays in `equipment` with no asset behind it (prior-audit F7, still open).
 
-- **Positive:** establish, prune, thin, harvest, sell, remove in a bearing year → six distinct balanced postings (establish, prune, thin, sale, removal; harvest has none), cash equals the ledger cash balance, structure absent, one `fieldHistory` row, NAV reconciled.
-- **Negative:** replay each mutation twice → each duplicate rejected with no extra posting; at day 365/730 carry care stamps, history, age, condition and unharvested status with no reset; liened lot sale/removal → `SALE_REQUIRES_LIEN_RELEASE` with no posting.
+## Durability and replay
+
+- All perennial state is plain JSON on `field`, `structures`, `inventory`, `ledger` and `extendedSystems.wellbeing`; a state snapshot carries the care stamps, yield history, block age inputs, frost/disease stamps, structure condition and field-level harvest/removal marks unchanged.
+- Nothing on the year rollover consumes or rewrites a lot, ledger line or structure; the only periodic writers are `structuresWearNight` (condition/resale), the Night frost stamp and the wellbeing hour reset.
+- Duplicate-call, retry and rollover idempotency is **source-verified by guard logic**, not runtime-probed (no fixed-seed probe was authorised).
+
+## Defects
+
+1. **Refused-lot NAV settlement is not settled with the outlet truth (F1, High)** — a refused `sample` lot keeps 0.85 × book value until it is disposed; disposal then posts a 2,500¢ loss and drops the inventory.
+2. **`equipment` residual on removal (still open)** — after establish + wear + remove, `establishmentCost − salvage` remains in the `equipment` ledger account although no asset exists; cash and NAV are unaffected but the books carry a phantom asset with no disposal-loss posting.
+3. **Forced-liquidation cost of a block** — the 0.5 structures haircut is applied to the full basis and corrected for the condition write-down in the same NAV; a removal at resale (0.94 after a year) is more favourable than the forced-liquidation mark (0.5), so removal is the better exit in a forced basis. This is consistent with the published haircut table, not a defect.
+
+## Gate verdict
+
+- Settled and durable: **Partial** — postings are exactly-once and double-entry; refused-lot NAV and the equipment residual break full reconciliation.
+

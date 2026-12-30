@@ -1,80 +1,74 @@
-# Stage 1 — Orientation (before any deadline)
+# 01 — Orientation
 
-**Stage verdict: Partially functional.** All four orientation reads are exposed,
-available in the opening state and return the structures the agent needs —
-annual rent, installments, notice/renewal days, scheduled shares, auction
-windows and renegotiation requests. Two observability defects matter to this
-persona: `get_lease_status` hides already-passed but unpaid installments
-(FCS-H1), and `get_upcoming_obligations` shows gross crop-share revenue / base
-flex rent rather than the landlord-half payable (FCS-M1). No seed was probed.
+**Question:** can the agent see leases, terms, installments, notice/renewal days, scheduled share settlements, auction windows and renegotiation requests before the deadlines?
 
-## Public surface and exact schema
+**Evidence class:** source-verified only. Runtime not probed.
 
-| Tool | Registry entry | Phase / domain | Exported schema (introspected current) | Evidence class |
-|---|---|---|---|---|
-| `get_lease_status` | `leasesToolEntries` order 29.6, `get_lease_status` | `*` / `leases` | generated read, 10 props: `lease_id`, `structure_id`, `days`, `fromDay`, `toDay`, `yearIndex`, `zone_id`, `notice_id`, `limit`, `dry_run` | source-verified (+ `docs/reference/tools/leases-4.json` committed-artifact) |
-| `get_land_auctions` | `landAuctionsToolEntries` order 106 | `*` / `leases` | generated read, 8 props: `cursor`, `days`, `from_day`, `to_day`, `limit`, `year_index`, `zone_id`, `dry_run` | source-verified (+ `docs/reference/tools/leases-7.json` committed-artifact) |
-| `get_observation` | `observeToolEntries` order 0, `readOnly:true` | `*` / `observe` | read surface includes `detail`/filters; `cashFlow`, `cashFlowAlerts`, `deadlines`, `alerts` in output | source-verified |
-| `get_upcoming_obligations` | `financeToolEntries` order 26.5, `readOnly:true` | `*` / `finance` | hand-written: `horizonDays`/`horizon_days` (1..365), `dry_run` | source-verified |
+## Tools inspected
 
-## Complete trace
+| Tool | Domain / action | Phase | Registration & availability | Provider schema | Evidence |
+|---|---|---|---|---|---|
+| `get_lease_status` | leases / get_lease_status | `*` | `leasesToolEntries` (order 29.6); no `available`/`prerequisite`; admitted | generated fallback, read-narrowed (`lease_id`, `leaseId`, `action`, …); optional `leaseId` | source-verified |
+| `get_land_auctions` | leases / get_land_auctions | `*` | `landAuctionsToolEntries` (order 106); admitted | generated fallback, read-narrowed | source-verified |
+| `get_observation` | observe / get | `*` | `observeToolEntries`; admitted | `observe` domain read schema | source-verified |
+| `get_upcoming_obligations` | finance / get_obligations | `*` | `financeToolEntries`; admitted, `readOnly:true` | hand-written closed schema (`horizonDays` etc.) | source-verified |
 
-- **Registration / availability:** `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-  (844–905) assembles both groups; duplicate names fail at 907–913;
-  `#availableToolsForState` (1054–1088) admits reads in every phase and imposes
-  no lease-domain prerequisite. `get_observation` is order 0 and phase `*` per
-  `lat.md/tool-catalog.md`.
-- **Handler:** `leases.ts#get_lease_status` (1900–1955) filters by
-  `leaseId`/`lease_id`, returns each agreement with `structure`, `noticeFiledDay`,
-  `leaseNoticeStatus(...)`, `upcoming` (day 1 / 215 amounts and `unpaid`) and
-  `settlements: pendingLeaseSettlements(state, leaseId)`.
-  `land-auctions.ts#get_land_auctions` (130–292) merges catalog lot definitions
-  with recorded lots, adds `engineReserveCentsPerAcre`, deterministic
-  `neighbourAuctionBids`, `windowCode`, `daysUntilClose`, and echoes
-  `state.landAuctions.renegotiations` (279).
-  `finance.ts#get_upcoming_obligations` (1153–1191) spreads
-  `upcomingObligationItems(state, horizon)` plus named deadlines and co-op
-  exposure.
-- **Engine mutation:** none — all four are reads.
-- **Scheduler / Night caller:** none; the wall is rebuilt per read from
-  persisted state (`upcomingObligationItems`, `pendingLeaseSettlements`).
-- **Persisted state / invariants:** agreements in `state.leases.agreements`
-  (`lease-engine.ts#LeaseAgreement` 58–91), scheduled shares in `state.scheduled`,
-  notices/markers in `programsState.applications`, lots/renegotiations in
-  `state.landAuctions`; validated by `state/invariants.ts#assertStateInvariants`
-  (127; lease checks 1417–1434, 1453–1477).
-- **Observation / alert:** `observe.ts#buildObservation` (4013) publishes
-  `cashFlow`, `cashFlowAlerts`, `deadlines`, `alerts` (4072–4075, 4679–4688);
-  `get_upcoming_obligations` also carries `upcomingNamedDeadlines` and
-  `planningDeadlines` (1171–1185).
-- **Ledger / NAV:** reads only; the payable wall feeds
-  `finance.ts#project_cash_flow` (1237–1251) and the high-severity finance alert
-  when payables exceed cash (`lat.md/finance.md#Obligations, tax, and bankruptcy`).
-- **Exact source symbols:** `src/farmbench/tools/registry/leases.ts#leasesToolEntries`,
-  `#leaseNoticeStatus`; `src/farmbench/engine/lease-engine.ts#pendingLeaseSettlements`;
-  `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`;
-  `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`;
-  `src/farmbench/engine/observe.ts#buildObservation`.
+All four are phase `*`, have no active-domain prerequisite and are not placeholders, so they are reachable on day 1 from the opening state.
+
+## Trace
+
+### `get_lease_status` — `src/farmbench/tools/registry/leases.ts#leasesToolEntries`
+
+- **Handler:** filters `state.leases.agreements` by optional `leaseId`/`lease_id`; `UNKNOWN_LEASE` if an id was requested and missing. For each agreement returns `...agreement`, `structure ?? 'fixed'`, `noticeFiledDay` (from `programsState.applications` `lease_notice:<id>:…`), `noticeFiledYearIndex`, the `leaseNoticeStatus(...)` projection (`noticeRequiredDay`, `noticeRecurrenceDay`, `noticeRecurrenceYearIndex`, `noticeMissed`), `upcomingRent`, and `settlements: pendingLeaseSettlements(state, leaseId)`.
+- **Engine mutation:** none — pure read.
+- **Scheduler/Night caller:** none.
+- **Persisted state read:** `state.leases.agreements` (`LeaseAgreement` fields: `annualRentCents`, `installments`, `noticeDay`, `renewalDay`, `structure`, `parcelId`, `landlordId`, `basis`, `animalUnitMonths`, `rateCentsPerAum`, `pastureFieldId`, `noticeYearIndex`, `renewalYearIndex`), `state.programsState.applications`, `state.scheduled` (for `settlements`), `state.inventory`, `state.market` (for quotes).
+- **Observation/alert:** `pendingLeaseSettlements` publishes the Night quote (`quotedLandlordCents`, null when blocked) without posting.
+- **Ledger/NAV:** none.
+- **Gap:** `upcomingRent[i].unpaid` is `(structure not flex/crop_share) && day >= state.clock.day`. A past, unpaid installment reports `unpaid:false`, so the readout hides the missed installment (see FL-1). It also does not list `get_upcoming_obligations`-style overdue rent.
+
+### `get_land_auctions` — `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`
+
+- **Handler:** merges catalog `landAuctions.auctions` with persisted `state.landAuctions.lots` (owner state), and returns `renegotiations: state.landAuctions?.renegotiations ?? []`, `lastAuctionYearIndex` / `lastAuctionDay`.
+- **Engine mutation:** none.
+- **Night caller:** `closeExpiredLandAuctions` in `src/farmbench/engine/financial-lifecycle.ts` closes expired lots after the fact.
+- **Persisted state read:** `landAuctions.lots`, `landAuctions.renegotiations`, `state.market` (via `commodityCycleIndex`), `state.neighbours` (for quotes).
+- **Gap:** the renegotiation list is visible here rather than on `get_lease_status`; the pending request's `decisionDueYearIndex`/`decisionDueDay` are surfaced. An emitted notice for a missed notice deadline is only on `Observation` (below).
+
+### `get_observation`
+
+- **Handler:** `src/farmbench/engine/observe.ts#buildObservation`, which composes `observe-views.ts` and `observe-alerts.ts`.
+- **Lease-relevant slices:** `alerts` / named deadlines from `observe-alerts.ts`: `lease:<id>:notice` (day `lease.noticeDay`, enabling `give_lease_notice`), `lease:<id>:renewal` (day `lease.renewalDay`, enabling `get_lease_status`), plus `lease_rent:<item.id>` (from `upcomingObligationItems(state, 60)` for `item.kind === 'lease_rent'`). `cashFlow` is built from `upcomingObligationItems(state, 14)`.
+- **Caveat:** `lease:<id>:notice` fires for every active lease and uses the current `yearIndex` even when `noticeYearIndex` is the next year; a stale notice status is not filtered here (the readout in `get_lease_status` is the only term-scoped one).
+- **Ledger/NAV:** none (read projection).
+
+### `get_upcoming_obligations`
+
+- **Handler:** `src/farmbench/tools/registry/finance.ts` → `upcomingObligationItems(state, requestedHorizon)` (`src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`), read-only.
+- **Lease payables:** for each active fixed/grazing agreement it evaluates day 1 and day 215 for the current and next crop year, with `pastUnpaid` derived from ledger once keys; scheduled `crop_share_settlement` items are also included via `PAYABLE_SCHEDULED_KINDS`.
+- **Known misstatement:** for `crop_share_settlement` rows the amount is `item.amountCents` — the gross crop-share revenue or flex base rent — not the landlord share/trigger amount (FL-5). The same number reaches `Observation.cashFlow`.
+- **Ledger/NAV:** none; this is the payable wall used by `project_cash_flow` and the finance alert.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Exposed | One entry per tool, correct phase/domain; schemas introspected | Pass |
-| Reachable | Available in opening state, all four in `*` or M/A/E, no domain/livestock gate | Pass |
-| Executed | Pure handlers over persisted agreements, lots, scheduled items, ledger | Pass |
-| Effective | Rent/installment/notice/share/auction/renegotiation data all present | Pass (except FCS-H1/FCS-M1 amounts) |
-| Observable / recoverable | `noticeRequiredDay`, `noticeRecurrenceDay`, `enablingTool:'settle_crop_share'`, deadline alerts | Pass (FCS-L3: `noticeMissed` true early) |
-| Settled / durable | Reads persist no state; underlying seams invariant-checked | Pass |
-| Repeatable | Idempotent reads; no RNG/clock mutation | Pass |
+| Required property | Observed | Source symbol | Class |
+|---|---|---|---|
+| Structures visible | `structure`, `basis`, `animalUnitMonths`, `rateCentsPerAum` returned | `leases.ts#leasesToolEntries` | source-verified |
+| Annual rent + installments visible | `annualRentCents`, `installments` returned; `upcomingRent` derives from `LEASE_INSTALLMENT_DAYS` | as above / `lease-engine.ts#LEASE_INSTALLMENT_DAYS` | source-verified |
+| Notice/renewal days visible | `noticeDay`, `renewalDay`, `noticeRequiredDay`, `noticeRecurrenceDay`, `noticeMissed` | `leases.ts#leaseNoticeStatus` | source-verified |
+| Scheduled shares visible | `settlements` from `pendingLeaseSettlements`, incl. `quotedLandlordCents` | `lease-engine.ts#pendingLeaseSettlements` | source-verified |
+| Auction windows visible | catalog `opens_day`/`closes_day` + persisted lots | `land-auctions.ts#landAuctionsToolEntries` | source-verified |
+| Renegotiation requests visible | `renegotiations` on `get_land_auctions` with decision deadline | `land-auctions.ts#landAuctionsToolEntries` | source-verified |
+| Missed installment visible | **No** — `unpaid` flips to false once the day passes (FL-1) | `leases.ts#leasesToolEntries` | source-verified |
+| Payable wall correct for shares | **No** — gross/base shown instead of landlord share (FL-5) | `obligations-night.ts#upcomingObligationItems` | source-verified |
 
-## Persona-specific notes
+## Stage result
 
-- Opening lease from `scenario.ts#buildStartingState` (568–574) has no
-  `structure` and therefore reads as `fixed`; it pays on days 1 and 215.
-- `get_lease_status.settlements[].quotedLandlordCents` is a *quote* mirroring
-  Night inputs (price, storage loss, other reservations may change the posted
-  amount), exactly as `lat.md/land-water.md#Leases` describes.
-- The same renegotiations are visible twice — through `get_land_auctions` and
-  through `get_upcoming_obligations` named deadlines — but the decision tool
-  they point to is broken (FCS-C1).
+- **Exposed:** yes for all four reads.
+- **Reachable:** yes from the opening state in every phase.
+- **Executed:** read-only, no mutation.
+- **Effective:** yes with the two caveats above (FL-1 hidden missed installment, FL-5 payable misstatement).
+- **Observable/recoverable:** mostly yes; the `lease` deadline alerts and payable wall are present.
+- **Settled/durable:** n/a.
+- **Outcome: partially functional** (orientation exists; two disclosure defects).
+

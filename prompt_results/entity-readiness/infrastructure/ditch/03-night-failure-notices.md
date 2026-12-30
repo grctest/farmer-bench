@@ -1,51 +1,65 @@
-# Stage 3: Night failure and notices
+# 3. Night failure and notices
 
-**Stage verdict: Fully functional (source-verified).** No runtime probe was performed.
+## Scope
 
-## Persona / frame
+`advanceInfrastructureNight` must run from the Night system, apply
+`min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` to uninspected overdue
+assets, set + stamp the shared −15 failure loss, and emit
+`INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` (and the kind-specific
+failure code) notices that carry state changes, ids and the recovery tool.
 
-Seed `ditch-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Night failure draws use `uniform(seed, 'machinery', day, 'infrastructure-night:<year>:<id>', 0)`.
+## Verdict
+
+**Passes.** Formula, loss, notice bodies, enabling tools and once-per-year
+suppression all match. A silent failure or a notice without a state change was
+not found.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | Night failure is engine-owned; notices are published through the observation slice (`buildObservation`). |
-| Reachable | PASS | A non-empty run seed and an uninspected asset at/after due day are the only prerequisites. |
-| Executed | PASS | `advanceInfrastructureNight` is called from `automation.ts` Night pass. |
-| Effective | PASS | Failed draw sets `failed`/`failedYearIndex`/`failedDay` and applies `max(0, conditionPct-15)`; service factor is refreshed. |
-| Observable and recoverable | PASS | `INFRASTRUCTURE_FAILED` + kind-specific `INFRASTRUCTURE_FAILED_DITCH` notices carry ids and `repair_infrastructure_asset`. |
-| Settled and durable | PASS | Notice stamps suppress repeats; asset state and drainage factor persist; invariant gate validates. |
-| Repeatable and economical | Not re-probed | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Exposed (`advanceInfrastructureNight`) | pass | source-verified | `engine/infrastructure-assets.ts` 3379–3525 |
+| Called on Night | pass | source-verified | `engine/automation.ts#runNightAutomations` line 574 ← `engine/scheduler/index.ts#createSchedulerSystem` (only when `completedClock.phase === 'night'`, ~2324–2331) |
+| Risk formula | pass | source-verified | `Math.min(0.9, ((100 − conditionPct)/100) * 0.2 + overdueDays * 0.002)` line 3400 |
+| Only uninspected overdue assets | pass | source-verified | skips `asset.failed === true`; skips `lastInspectedYearIndex === clock.yearIndex`; skips `clock.day < asset.dueDay` |
+| Seeded RNG | pass | source-verified | `uniform(seed, 'machinery', clock.day, 'infrastructure-night:${yearIndex}:${id}', 0)` |
+| Failure mutation | pass | source-verified | sets `failed:true`, `failedYearIndex`, `failedDay`, `conditionPct: Math.max(0, condition − 15)` (once: `failed` assets are skipped next nights) |
+| `INFRASTRUCTURE_FAILED` notice | pass | source-verified | emitted for every failure-notice candidate with `failedAssetIds:[id]`, `enablingTool:'repair_infrastructure_asset'` |
+| Kind-specific code | pass | source-verified | `infrastructureFailureCode('ditch') === 'INFRASTRUCTURE_FAILED_DITCH'`, emitted with the same id + enabling tool |
+| `INFRASTRUCTURE_INSPECTION_DUE` notice | pass | source-verified | emitted when uninspected and `day >= dueDay` and no `lastDueNoticeYearIndex` this year; `enablingTool:'inspect_infrastructure_asset'` |
+| No-op safety | pass | source-verified | `changed` false and no flagged assets returns the same state object |
+| Notice with no state change | none found | source-verified | each emitted notice corresponds to a flagged asset whose state changed: a failure stamps `failed`, or a due notice stamps `lastDueNoticeYearIndex` |
+| Repeat suppression | pass | source-verified | `lastDueNoticeYearIndex` / `lastFailureNoticeYearIndex` per year; cleared by `repairInfrastructureAsset` (`withoutNoticeStamps`) |
+| Storm/outage integration | pass | source-verified | `advanceInfrastructureNight` calls `applyPumpDependentOrderExposure` and `applyStorageNightTail`; failed drainage assets write `stampDrainageRunoff` stamps |
 
 ## Complete trace
 
-- **Public tool / action + schema.** No direct tool; the Night pass is reached via the ordinary phase close (`end_day`/night automation). Notices surface through `observation.notices` (`buildObservation`, observe.ts:4013).
-- **Registration / availability predicate.** `automation.ts#runNightAutomations` runs the infrastructure Night pass on every Night tick; assets absent ⇒ no-op tail (`advanceInfrastructureNight` lines 3172–3178).
-- **Handler / engine mutation.** `engine/infrastructure-assets.ts#advanceInfrastructureNight` (3167):
-  - For each non-failed, not-inspected-this-year asset at/after due day: `risk = min(0.9, ((100-conditionPct)/100)*0.2 + overdueDays*0.002)` (3186–3189), `draw = uniform(seed,'machinery',day,'infrastructure-night:<year>:<id>',0)` (3190–3196); on `draw < risk`, set `failed:true`, `failedYearIndex`, `failedDay`, `conditionPct = max(0, conditionPct-15)` (3198–3205).
-  - Due-notice candidates (unfailed, not inspected this year, day ≥ dueDay, no `lastDueNoticeYearIndex` this year) are stamped `lastDueNoticeYearIndex` (3208–3219); failure-notice candidates are stamped `lastFailureNoticeYearIndex` (3224–3237).
-  - Notices emitted (3283–3317): `INFRASTRUCTURE_INSPECTION_DUE` (enabling `inspect_infrastructure_asset`) or `INFRASTRUCTURE_FAILED` (enabling `repair_infrastructure_asset`, `failedAssetIds`), plus kind-specific `infrastructureFailureCode(kind)` → `INFRASTRUCTURE_FAILED_DITCH`.
-  - Newly-failed drainage field ids feed `applyStorageNightTail` runoff persistence (3244–3252, 3320–3323); `applyPumpDependentOrderExposure` follows (3320).
-- **Scheduler / Night caller.** `engine/automation.ts:556` calls `advanceInfrastructureNight(state, clock, seed)`; `automation` is a `CANONICAL_SYSTEM_ORDER` tick slot (tick.ts) and `runTick` checks invariants.
-- **Persisted state and invariants.** `extendedSystems.infrastructure.assets` and `notices[]`; `assertInfrastructureState` (3021) validates failure dates and condition.
-- **Observation / alert.** Notice text names kind, id and enabling tool; status tool and asset watch point a failed ditch at `repair_infrastructure_asset`.
-- **Ledger / NAV settlement.** No cash posts at failure; NAV falls via condition and the one failure write-down (Stage 9).
-- **Evidence class.** source-verified; the seeded draw outcome was not re-probed.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public surface | none directly — Night pass only; observed through `get_notices`, `get_observation` notices/`assetWatch` | source-verified |
+| Phase/time | runs when `completedClock.phase === 'night'` inside `createSchedulerSystem` | source-verified |
+| Seed | `context.seed` via `runNightAutomations(state, clock, seed)`; when absent the roll loop is skipped but due/failure notices still emit (see `tests/unit/runner/caveat-fixes.test.ts`) | source-verified |
+| Engine | `engine/infrastructure-assets.ts#advanceInfrastructureNight`: roll loop → due candidate filter → failure notice filter → `applyInfrastructureServiceDerates` → `applyStorageNightTail` → `applyPumpDependentOrderExposure` | source-verified |
+| Persisted state | `failed`, `failedYearIndex`, `failedDay`, `conditionPct`, `lastDueNoticeYearIndex`, `lastFailureNoticeYearIndex`, `runoffStamps` for newly failed drainage with a field id | source-verified |
+| Invariants | `assertInfrastructureState` checks the failed date pair; `assertStateInvariants` runs at Night close | source-verified |
+| Observation | `observe-views.ts` maps every notice with `noticeEnablingTool(notice)` (prefers the notice's own `enablingTool`) into `notices` / actionable alerts; `projectAssetWatch` updates the row to `blocked` with `enablingTool: 'repair_infrastructure_asset'` | source-verified |
+| Alert tool map | `NOTICE_TOOL_BY_CODE.INFRASTRUCTURE_FAILED = 'repair_infrastructure_asset'` (`observe-alerts.ts` 5609); `INFRASTRUCTURE_INSPECTION_DUE` is not in that table but carries its own `enablingTool` field | source-verified |
+| Ledger/NAV | no cash in the Night pass; failure lowers NAV (condition scaling + one repair-cost step) via `scoring-nav-helpers.ts` | source-verified |
+| Exact source symbols | `advanceInfrastructureNight`, `infrastructureFailureCode`, `infrastructureOverdueDays`, `runNightAutomations`, `createSchedulerSystem`, `uniqueNoticeId` | source-verified |
 
-## Entity-specific checks (ditch)
+## Notes / gaps
 
-- Night risk is `min(0.9, ...)` as published and distinct from inspection's `min(0.95, ...)`; both apply the same -15 condition loss on a new failure.
-- A failure is never silent: both a generic `INFRASTRUCTURE_FAILED` and a `INFRASTRUCTURE_FAILED_DITCH` notice are emitted with the id and repair tool. A notice without a state change does not occur — failure and condition loss are written in the same pass.
-- `lastDueNoticeYearIndex` / `lastFailureNoticeYearIndex` suppress repeats per year; `repairInfrastructureAsset` / `clearLinkedStorageFailure` clear both stamps (`withoutNoticeStamps`, line 295) so a later failure in the same year notifies again.
-- Due-day clock and overdue arithmetic are cross-year (Stage 2).
+- `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_CONSTRUCTED` are not in
+  the `NOTICE_TOOL_BY_CODE` mapping (severity falls through to `low`); the due
+  notice carries `enablingTool` explicitly so recovery is still published. Low
+  severity for an inspection reminder is acceptable but should be deliberate.
+- The unstructured `INFRASTRUCTURE_FAILED_<KIND>` code appears for each failed
+  asset with `failedAssetIds` and the repair tool; nothing in the tree emits a
+  notice without a state change.
+- See [DITCH-11](findings-and-fixes.md) for construct-repair notice
+  suppression.
 
-## Resolved since prior audit
+## Evidence class
 
-- Confirmed current: `lastDueNoticeYearIndex` suppresses repeat due notices (infrastructure-assets.ts:3213); seed-driven failures carry kind-specific codes (3313). No new finding.
+`source-verified`. No runtime probe was run.
 
-## Findings
-
-- No stage-specific finding. Runtime failure probability for seed `ditch-audit-1` was not re-probed.
-
-Back to the [pack index](README.md).

@@ -1,33 +1,32 @@
-# Stage 2: Work enabled and compatibility (power, mount, crop scope, headers/options)
+# 2. Work enabled and compatibility (power, mount, crop scope, headers)
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
+## Scope
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `configure_machine` single entry; schemas/capabilities from catalog |
-| Reachable | PASS | no domain prerequisite; gates read persisted fleet/catalog |
-| Executed | PASS | `checkMachineConfigure` → persisted `configure`/`attachmentId` + switch time |
-| Effective | PASS | implement capability/power gate; planter outcome persists in the stand |
-| Observable and recoverable | PASS | `IMPLEMENT_INCOMPATIBLE` with reason and enabling tool |
-| Settled and durable | PASS | switch hours/distance stamped on bound work order; options posted once |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+`transport_machine` capability, T2 power ceiling for 150/200-hp implements, attach/header switch cost, and whether the configured implement drives a persisted outcome.
 
 ## Trace
 
-`configureMachineToolEntry` (`src/farmbench/tools/registry/machinery-configure.ts:145`) resolves the power unit and attachment from catalog (`catalogMachines`), validates fleet binding via `resolveFleetBinding` (`:46`: refuses out-of-service, grounded, laid-up, lease-expired, undelivered, due-service), then calls `checkMachineConfigure` (`src/farmbench/engine/machinery.ts:849`) with `powerHp` from the tractor row and `requiredPowerHp` from the implement row. The power clause (`:913-927`) refuses `powerHp < requiredPowerHp` with `IMPLEMENT_INCOMPATIBLE`; the T3 `beet_defoliator_lifter` (200 hp) is therefore refused by the 150-hp tractor, while 150-hp T1/T2 planters/tillage/potato kit pass. Header `mount: combine` is a hard runtime refusal (`:943-954`), and crop scope is checked at configure and at activation (`machine-capability.ts#machineCapabilityVerdict:803-828`).
+| Gate | Public tool/action | Registration / availability | Handler | Engine mutation | Scheduler / Night | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Power ceiling | `configure_machine` | order 44.2, `M/A/E` | `checkMachineConfigure` | `powerHp < requiredPowerHp` → `IMPLEMENT_INCOMPATIBLE`; `powerHp` comes from bound catalog row, never caller | scheduler `machineGrounded`/capability rejects under-powered pairing | refuses before any mutation | reason cites needed vs offered hp | — | `engine/machinery.ts#checkMachineConfigure` | source-verified |
+| 200-hp refusal | `configure_machine` | `M/A/E` | `checkMachineConfigure` | `beet_defoliator_lifter` (200 hp) on a 150-hp unit → `IMPLEMENT_INCOMPATIBLE` | unbound implement | — | — | — | `checkMachineConfigure` | source-verified |
+| Capability match | `configure_machine` | `M/A/E` | `checkMachineConfigure` | `implementCapabilities.includes(operation)` else `IMPLEMENT_INCOMPATIBLE` | — | — | — | — | `checkMachineConfigure` | source-verified |
+| Header mount | `configure_machine` | `M/A/E` | `checkMachineConfigure` | header `mount: combine` on a non-combine power unit → `IMPLEMENT_INCOMPATIBLE`; `headerCoversCrop` enforces crop_scope | — | — | — | — | `checkMachineConfigure`, `headerCoversCrop` | source-verified |
+| Switch time | `configure_machine` | `M/A/E` | `checkMachineConfigure` | attach 0.5 h (`ATTACH_SWITCH_HOURS`), header 1 h (`HEADER_SWITCH_HOURS`) | charges time to bound active order | `switchHours` | — | — | `checkMachineConfigure` | source-verified |
+| Switch travel | `configure_machine` | `M/A/E` | `travelSpeedKphFor` | switchKm = switchHours × catalog `working_speed_kph` (30 for this tractor); 8 kph is only the fallback | — | — | `switchKm` | — | `travelSpeedKphFor` | source-verified (F-03) |
+| Persisted binding | `configure_machine` | `M/A/E` | configure handler | stamps `machine.attachmentId` / `machine.headerId` / `machine.configure` | work-order activation reads stored `attachmentId` | `configure` persisted; sold machine detached (`detachSoldMachine`) | — | option price ledger if any | `tools/registry/machinery-configure.ts` | source-verified |
+| Outcome | `activate_work_order` | scheduler | binds machine + header/attachment | crop completion reads attached implement calibration and capability; till/plant/haul execution consumes machine | `selector` reads persisted binding | persisted stand/quality | — | — | `engine/crop-completion.ts`, `tools/registry-work-order-activation.ts` | source-verified |
 
-Switch cost: `ATTACH_SWITCH_HOURS = 0.5`, `HEADER_SWITCH_HOURS = 1`, `SWITCH_TRAVEL_KMH = 8` (`machinery.ts:778-783`); `checkMachineConfigure` computes `switchHours`/`switchKm` using `travelSpeedKphFor` (`:807`, catalog 30 kph for this tractor). `configure_machine` stamps the switch distance/hours onto a bound live work order (`machinery-configure.ts:726-781`) and records `attachmentId`/`configure` (`:645-688`). Factory options with capability requirements fail closed (`:449-467`). The implement drives a persisted outcome: `applyCropWorkOrderCompletion` folds an overdue planter's `planterSeedErrorPct`/`unevenEmergencePenaltyPct` into stand population and seed quality (`src/farmbench/engine/crop-completion.ts:931-960`).
+## Evidence matrix
 
-## Entity-specific checks
+| Claim | Evidence class | Source |
+|---|---|---|
+| T2 power ceiling enforced; 200-hp refused | source-verified | `checkMachineConfigure` |
+| Attach 0.5 h / header 1 h switch cost | source-verified | `ATTACH_SWITCH_HOURS`, `HEADER_SWITCH_HOURS` |
+| Switch distance uses 30 kph, not 8 kph | source-verified | `travelSpeedKphFor`, `checkMachineConfigure` (F-03) |
+| Configuration persisted, not caller label | source-verified | `configure_machine` handler |
+| Implement drives persisted crop outcome | source-verified | `crop-completion.ts` reads `calibrationSource` / attached machine |
 
-- 150/200-hp implement list verified from `equipment.json`: `planter_16row`, `chisel_plow_12ft`, `field_cultivator_15ft`, `subsoiler`, `potato_planter_4row`, `potato_harvester_2row` at 150 hp; `beet_defoliator_lifter` at 200 hp (refused).
-- `transport_machine` is the tractor's published capability and is accepted by `machineCapabilityVerdict` without requiring a mounted implement.
-- No 200-hp implement can silently bind: both configure and the shared verdict apply the same power clause.
+## Stage verdict
 
-## Findings
-
-- RT1-SPEED-SCOPE (Low) is scope documentation only - field pace is implement-governed (`physics.ts#planOperation`), catalog speed drives switch travel.
-
-Back to the [pack index](README.md).
+**Partially functional** — power/mount/capability gating and persisted binding are real; the switch-travel speed and the prompt's 8 kph expectation do not match (F-03).

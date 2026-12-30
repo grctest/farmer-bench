@@ -1,40 +1,29 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Verdict: not verifiable** (source-only audit; no runtime probe authorized).
-All claims below are source-verified; no profitability claim is made.
+Verdict: **Partially functional (source-verified).** The accounting spine is intact; no fixed-seed 365-day run was executed, and two prompt-named helpers are declaration-only (L-01).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Cost stack reachable: seed 1.5 lb/ac, N 100 lb/ac, lime, crop protection, pollination contract, hand labour, freight, insurance | `pumpkin.json:33-43,103`; `fertilizer-n`/`seed-pumpkin` catalog products; `manage_bees`/`manage_apiary_contracts`; `capacity.ts#HAND_HARVEST_LABOUR.pumpkin`; `apply_manure`, `hire_contractor`, insurance tools | source-verified |
-| Graded sale, receivables, inventory, NAV | `settledLotPriceCents`; `marketing-contracts.ts#settleDueCollections`; `scoring.ts#inventoryCents` (lot value sum at `:773`) and `growingCropValueCents`; `ledger.ts#postLedgerEntry` | source-verified |
-| Catalogue $1,000/ac gross vs ~$600/ac contract estimate are illustrations | `pumpkin.json:59-68,94-97` (estimate/low); `tools/registry/profit-levers.ts:69` ("Catalog-derived pre-season estimate only; no sale path reads this band to set cash"); `observability.ts:1755` ("catalog estimate; sale settles from settledLotPriceCents") | source-verified (PU-05) |
-| Grade/pollination/spoilage/holding move realised figure | `settledLotPriceCents` grade/dock/refusal; `harvestPollinationValueFactor`/`beeHazardYieldFactor`; `produceHoldingLoss`/`advanceStoredCropQuality` | source-verified |
-| Rotation interval 2 and pathogen pressure durable across years | `crop-quality.ts#ROTATION_INTERVAL_YEARS.pumpkin = 2:1694`, `#refinedRotationQualityFactor:643`; `field-history.ts#rotationAcceptance` keeps four seasons | source-verified |
-| Guard paths fail safely: late planting, frost, missing pollination, wet/chilled holding | `FINAL_PLANTING_VOID_FACTOR:1033`/`crop-completion.ts:861-868`; `frostHarvestGate`; `contractSaleMode` NO_CONTRACT; `produceHoldingLoss` chill/heat/wet; `assertStateInvariants` | source-verified |
-| Fixed-seed 365-day run reaching terminal state | not re-probed; no dispatcher probe authorized | **not verifiable** |
-| Paired careful-vs-neglect pumpkin economics lane | absent in source/docs consulted | source-verified (PU-06) |
+| Exposed | PASS | `end_day`, `get_finance`, `get_inventory`, `get_score`, `get_field_status` |
+| Reachable | PASS | full season actions exist for a single pumpkin grower |
+| Executed | PASS | `runTick` (`tick.ts`), `buildObservation` (`observe.ts`), `postLedgerEntry` (`ledger.ts`), `scoreFarmRun` (`scoring.ts`), `assertStateInvariants` (`state/invariants.ts`) |
+| Effective | PARTIAL | ledger/cash/NAV/invariants modelled; costs (seed, N, lime, protection, pollination contract, hand-harvest labour, freight, insurance) present. Several advertised helpers are declaration-only |
+| Observable | PASS | harvest summaries (`harvest-summary.ts`), ledger and NAV readouts; season recap |
+| Settled | PASS | one posting per order id; invariants run each sweep; snapshots persist across year boundary |
+| Repeatable | PARTIAL | rotation interval 2 and pathogen groups persist; no runtime proof of a second season; `weatherYearFor`, `advanceStandDayWithClimate` have no production caller |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | Seed/input order tools, work orders, pollination contract tools, storage tools, all sale channels, finance/insurance tools, `get_action_capacity`, `get_sales_status`, `get_field_status`. |
-| **Reachable** | All cost inputs are reachable in a fresh `standard`/`realism_v1` opening with seed 1; no hidden prerequisite beyond inventory/cash and phase gates. |
-| **Executed** | `runTick` (`tick.ts:83-119`) runs clock → climate → events → scheduler → agronomy → … → finance → scoring → observation, then `assertSummaryInvariants` (always) and `assertStateInvariants` (Night/default). `createFinanceSystem` posts Night settlement in fixed order (`finance.md:19-23`). |
-| **Effective** | Realised cash comes from graded lots through `settledLotPriceCents`, not from the catalog illustration; NAV includes lot book value (`scoring.ts:773`) and growing-crop value. `postLedgerEntry` rejects unbalanced postings, so no subsystem mints cents. |
-| **Observable / recoverable** | `get_sales_status`, `get_finance_status`, NAV breakdown, alerts/deadlines and enabling tools disclose state; refusals are specific and non-destructive. |
-| **Settled / durable** | `assertStateInvariants` runs at tick/year boundary; `closePeriod`/`trialBalanceCents`; harvest summaries retain four crop years (`harvest-summary.ts#HARVEST_SUMMARY_RETENTION_YEARS`) so a December harvest reads after rollover. |
-| **Repeatable** | Deterministic seed/stream addressing gives replayable states; second season reads persisted rotation history. Technical support is present, but **economic viability is not established** and no runtime terminal-state success is claimed. |
+- Tick: `tick.ts#runTick` → agronomy → `observe.ts#buildObservation` → `ledger.ts#postLedgerEntry` → Night systems → `scoring.ts#scoreFarmRun` → `assertStateInvariants`.
+- Cost chain: seed (1.5 lb/ac at `seed-pumpkin` 4,200¢/lb), N 100 lb/ac reference (196 kg/ha at 25 t/ac baseline, scaled by yield potential), lime, crop protection, pollination contract (`apiaryContracts`), hand-harvest `12,000¢/ac + crew hours`, freight/haul, insurance.
+- Revenue: realised revenue = harvested lb × settled price. `settledLotPriceCents` reflects grade (`immature` 0.2, `chilled` 0.25, `rotted` 0.4), pollination (±15%), frost, moisture/storage dock, contract factor (×1 with contract, ×0.8 at harvest without — H-01).
+- Reference illustration: 25,000 lb/ac × 4¢/lb ≈ $1,000/ac gross — a catalog illustration, not realised; the prompt's ~$600/ac contract estimate is unverified.
+- Invariants: `assertStateInvariants` validates storage quality, lot quantities, harvest summaries, field history; `harvestSummary` idempotency by `fieldId:cropId:yearIndex`.
+- **L-01:** `phenology.ts#advanceStandDayWithClimate` and `weather.ts#weatherYearFor` have no non-test caller; `market-sale-paths.ts#contractSaleRefusal` and `withPersistedRefusalReason` are also exported with no production caller (logic duplicated inline or dead).
+- Report technical support and economic viability separately: technical = partial; economic = **not re-probed** (no fixed-seed run).
 
-## Findings
+## Outstanding
 
-- **PU-05 (Low)** — label the $1,000/ac and ~$600/ac figures as illustrations in
-  the guide.
-- **PU-06 (Low)** — add a fixed-seed (seed 1) paired careful-vs-neglect pumpkin
-  economics lane.
-- **PU-07 (High)** and **PU-02 (Medium)** also bear on realised economics through
-  contract gating and drought yield respectively.
-
-No runtime result is asserted. See [verification.md](verification.md).
+- Runtime probe of a 365-day pumpkin season, plus a second season, to prove terminal state and rotation durability.

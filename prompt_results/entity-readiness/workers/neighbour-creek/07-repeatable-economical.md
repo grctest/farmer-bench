@@ -1,63 +1,57 @@
 # Stage 7 — Repeatable and economical
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail
-safely, and a fixed-seed 365-day run can reach terminal state without harness
-faults. Report technical support and economic viability separately; neither
-generic reference profitability nor one seed establishes entity profitability.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed year of interactions with `neighbour-creek` through the price/term change and
+reputation movement, check a second season preserves standing, and report technical support and
+economics separately.
 
-| Check | Evidence | Class |
+## Fixed protocol recorded
+
+- Seed `farmbench`, ruleset `standard` (`state.configId`), opening default (`buildStartingState`),
+  horizon 365 days. **No runtime probe was run**; all figures below are source-derived arithmetic.
+
+## Economic effects of `neighbour-creek`'s standing (source-verified)
+
+| Channel | Formula | Default enabled? |
 |---|---|---|
-| Second cycle / standing persistence | Standing has no annual reset: `scenario.ts` seeds 50 only at opening (752–765); `adjustNeighbourStanding` carries it forward; `assertStandingReloadRoundTrip` proves the value and its multiplier survive snapshot reload (`invariants-standing-reload.ts` 22–91). A season-2 complaint starts from season-1 standing | source-verified |
-| Repeatable complaint loop | `file_complaint` is replay-safe by deterministic `recordKey` (`complaintRecordId`, community.ts 621–634; registry 1656–1678); `respond_to_complaint` consumes the record once (671–695); every spray drift complaint has a unique `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` id (`crop-interventions.ts` 412–434) | source-verified |
-| Guard paths fail safely | Unknown neighbour → `UNKNOWN_NEIGHBOUR` with unchanged state (registry 1626–1628, 892–906); invalid kind → `VALIDATION_ERROR` with `validKinds` (1630–1638); non-finite delta → `RangeError` (`community.ts` 553–555, `reputation.ts` 206–208); out-of-range persisted standing rejected by `assertCommunity` | source-verified |
-| No trade channel guard | `trade_with_neighbour` refuses `water_body` with `INVALID_COUNTERPARTY` + `enablingTool: 'get_community'` (registry 895–906): a guard path, non-destructive, not a harness fault | source-verified |
-| Fixed-seed dispatcher probe | Skipped per operator instruction. Runtime behavior not re-probed; no claim of a successful 365-day run is made | not re-probed |
-| Technical support | All static gates for the creek's loop (exposure, reachability, mutation, NAV inclusion, observation invariants) are present in current source | source-verified |
-| Economic viability | Only settled economic effect is NAV standing line: `(standing − 50) × 400` cents per neighbour (`scoring.ts` 414, 629–653). Magnitude-1 complaint debit of 12 → ≈ −4,800 cents NAV; on-time equipment return +5 → ≈ +2,000 cents. No cash revenue/expense from trading with the creek; no service fee keyed on creek standing | source-derived arithmetic |
-| Entity economics not established | One seed (or none) does not establish profitability; the creek is a relationship/conduct channel, not a revenue enterprise. The scenario `nuisance-complaint-year` (`scenario-library.ts` 190–197) is catalog-committed, not a runtime result here | committed-artifact |
+| NAV conduct bucket | `(standing - 50) * 400 cents` per neighbour (`scoring.ts:440,677`); donations neutralised | **yes**, every scored run |
+| Drift complaint debit | `complaintStandingDelta('drift', m) = -max(1, round(12 * 0.5 * clamp(m,0.5,1.5)))` → **3..9 points** (`community.ts:170-185`, event band 0.25..0.75 midpoint 0.5) → **-$12..-$36 NAV** | yes, on spray settlement |
+| Filed complaint debit | same formula with caller magnitude (default 1) → **-6 points → -$24 NAV** | yes, `file_complaint` |
+| Mitigation | `respond_to_complaint` costs `max(100, |debit|*100)` cents to `repairs` and restores `min(12, debit)` points → e.g. debit 6: pay $6, recover $24 NAV (net +$18) | yes |
+| Spray ticket pricing | `sprayStandingMultiplier = communityStandingMultiplier(nearestSensitiveNeighbour.standing)` applied to the chemistry value (`crop-operations.ts:947-949`) | **opt-in**: `sprayStandingPricingEnabled` (`run-config.ts:342-345`, CLI `--spray-standing-pricing`) |
+| Agritourism revenue | `offering.pricePerHeadCents * heads * communityStandingMultiplier(averageCommunityStanding)` — a shared average, not creek-specific | yes, only if agritourism is used |
 
-## Complete trace
+So in a default run the only *direct* economics of the water body's standing is the NAV conduct
+bucket; a spray complaint against `neighbour-creek` lowers NAV and (optionally) a mitigation
+restores it at a net benefit if the agent responds. There is no priced trade or lease with a water
+body (`NC-M2`).
 
-- **Public tool/action + exact schema:** full creek loop —
-  `get_community`/`get_reputation`/`get_drift_risk` (reads) →
-  `file_complaint` (write) → `get_reputation` (verify) →
-  `respond_to_complaint` or `share_equipment`/`return_equipment` (recover) →
-  `get_community`/`buildObservation` (confirm) → scored NAV at year end.
-- **Registration/availability predicate:** earlier stages; all tools provider-visible, no hidden state gate on the creek path.
-- **Handler / engine mutation / Night caller:** stages 3–4; Night
-  `applyCommunityComplaintEvents` continues to apply world complaints in
-  season 2.
-- **Persisted state/invariants:** standing, graph key, complaint records,
-  ledger; validated on every tick and on snapshot reload.
-- **Observation/alert:** `communityReport`, `communityAlerts`,
-  `buildObservation` (with NCR-A4 caveat).
-- **Ledger/NAV settlement:** `scoring.ts#scoreFarmRun`; NAV consequence
-  source-derived above.
-- **Evidence class:** technical support source-verified; economic arithmetic
-  source-derived; runtime success not re-probed.
+## Second-season persistence
 
-## Assessment
+- No reset path exists for `state.neighbours[].standing`; the tick never rewrites it; the invariant
+  allows any 0..100 standing. Therefore a second 365-day season reads the first season's end
+  standing. This is **source-derived, not runtime-probed**.
+- The `neighbour:neighbour-creek` reputation record is likewise persisted and not reset.
 
-**Partial (runtime not re-probed).** A second season is statically supported:
-standing persists across year boundaries, complaint writes are replay-safe,
-guard paths return specific non-destructive codes, and the invariant hub runs
-on every tick. The 365-day dispatcher path is **not** claimed as probed.
-Economically, the creek has a bounded, source-derived NAV effect (400 cents per
-standing point) but no direct trade revenue; entity profitability is not
-established by any single seed and is not claimed here.
+## Repeatability / guard paths
 
-### Positive and negative regression scenarios (source-defined, not executed)
+- Duplicate complaint (`file_complaint` same kind/magnitude/neighbour/day) → `replayed: true`, no
+  second debit.
+- Duplicate drift notice (`NOTICE-SPRAY-DRIFT-<order>-<neighbour>`) → skipped before filing.
+- Replaying `respond_to_complaint` after the record is consumed → `UNKNOWN_NOTICE`.
+- Standing at the 0 or 100 boundary is clamped before both stores are written; repeated complaints
+  stop moving the row rather than corrupting state.
 
-- **Positive (technical):** open `nuisance-complaint-year`, call
-  `file_complaint(neighbourId='neighbour-creek', kind='runoff', magnitude=1)`,
-  verify `get_reputation('neighbour:neighbour-creek').standing` drops by 12 and
-  scored NAV drops ≈ 4,800 cents; replay the same call and verify
-  `appliedStandingDelta: 0`; end the day through Night and verify standing and
-  complaint record survive `assertStateInvariants`.
-- **Negative (technical):** call `file_complaint` with an unknown neighbour id
-  and verify `UNKNOWN_NEIGHBOUR` with unchanged state; call
-  `trade_with_neighbour(neighbourId='neighbour-creek')` and verify
-  `INVALID_COUNTERPARTY` (no cash/inventory moves); set a non-finite standing
-  delta and verify `RangeError`.
+## Technical support vs economics
+
+- **Technical support:** entity identity, discovery, drift spatial interaction, complaint chain,
+  persistence, invariants and NAV settlement are source-verified. Blocking defects: the advisory-only
+  30 m water setback (`NC-H1`) and the shadowed field distance (`NC-M1`).
+- **Economics:** not runtime-probed; no claim of profitability is made. The direct NAV channel is
+  bounded at ±$40 per 10 standing points on a 50 baseline; a water body has no revenue outlet.
+
+## Gate result
+
+**Repeatable and economical — not runtime-probed.** A second-season path and the arithmetic above
+are source-derived only; a fixed-seed 365-day run was not executed.

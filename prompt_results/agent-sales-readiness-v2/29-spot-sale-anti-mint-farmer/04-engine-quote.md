@@ -1,117 +1,90 @@
-# Stage 4 — Engine quote: which price actually settles?
+# 04 — Engine quote
 
-## Stage map
+**Stage question:** trace `sellSpotLot` and `counterpartySalePriceCents` to the
+single authoritative per-unit price actually paid.
 
-The prompt asks to trace `sellSpotLot` and `counterpartySalePriceCents` to the single authoritative
-per-unit price actually paid, and to decide whether the engine-derived quote overrides any caller
-value.
+## Evidence class
 
-Relevant `lat.md` design docs:
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-anti-mint-loop.ts`, `--seed 1`)
 
-- `lat.md/events-markets.md` → Markets and prices.
-- `lat.md/enterprise-economics.md` → Chains and sale paths.
-- `lat.md/marketing-channels.md` → Advice-led spot decisions.
-- `lat.md/glossary.md` → State and scoring / Agronomy and markets.
+## The live price chain
 
-## The settlement function
+1. `sell_spot` computes a base quote with `marketPrice(state.market,
+   marketCropId)` and multiplies once by the destination buyer-standing
+   multiplier (`markets-tool-sell-spot.ts:467-485`: `destQuote = round(rawQuote *
+   destStanding.priceMultiplier)`).
+2. For non-bushel lots it converts the catalog per-unit quote on test weight.
+3. It calls `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`)
+   with `basePriceCentsPerUnit: unitPrice` and `marketPriceCentsPerUnit:
+   unitPrice`. That function may clamp the payable down to
+   `gradeAdjustedMarketPriceCents` but never above it: the branch at
+   `market-sale-paths.ts:871` takes
+   `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` unless a
+   state-derived factor > 1 applies. A booked lot value can only lower the
+   quote, never raise it.
+4. Certification premium and the bounded advice multiplier
+   (`ADVICE_SALE_PRICE_CAP_BPS` = 100 bps) are applied to `effectivePrice`
+   (`markets-tool-sell-spot.ts:667-692`).
+5. `sellSpotLot` (`src/farmbench/engine/markets.ts:951`) is the single
+   settlement function: it re-derives the canonical quote with
+   `spotQuoteForLot` (`:1035`) and forces `settlementPriceCents =
+   authoritativePriceCents` whenever `effectiveGradeForLot(lot) === 'sample'`
+   or `priceIsStateDerived === false` (`:1057`). `sell_spot` passes
+   `priceIsStateDerived = true` (`markets-tool-sell-spot.ts:769`) because
+   `effectivePrice` already came from the canonical reader.
+6. `sellSpotLot` is the settlement authority for every live outlet:
+   `markets.ts:281`, `markets.ts:1329`, `markets-tool-sell-spot.ts:769`,
+   `market-channels.ts:1373`, `logistics.ts:2051`, `advanced-systems.ts:813`,
+   `community.ts:766`, `community.ts:1131`, `lease-engine.ts:1365`,
+   `market-system.ts:2010` (limit fills) and `marketing-contracts.ts:1421`.
+   Every one of them passes a state-derived price and `true`.
 
-`src/farmbench/engine/markets.ts#sellSpotLot` (markets.ts:932–1138) is the one cash-posting spot
-primitive:
+## Seed-1 probe evidence
 
-- `priceIsStateDerived` defaults to **false** (markets.ts:951). When false, the caller's
-  `priceCentsPerUnit` is never used: `settlementPriceCents = authoritativePriceCents`
-  (markets.ts:1036–1039), where `authoritativePriceCents` comes from
-  `src/farmbench/engine/markets.ts#spotQuoteForLot` (markets.ts:1014–1026) and must be positive or the
-  sale throws `UNPRICED_CROP` (:1027–1031).
-- A `sample`-grade lot is forced to the authoritative quote even when `priceIsStateDerived` is true
-  (:1034–1039).
-- The named lot is consumed by `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`
-  (:1053; storage-logistics.ts:873–917), which throws on unknown lots and over-draws.
-- The posting is balanced: proceeds debit + optional drying-fee debit = `crop_sales` credit
-  (markets.ts:1053–1093), enforced by `src/farmbench/engine/ledger.ts#postLedgerEntry`
-  (ledger.ts:150–190, balance check at :187).
+- `ENGINE_QUOTE_SALE` (10,000 bu corn lot, sell 2,500 bu):
+  `priceCentsPerUnit: 460`, `effectivePriceCentsPerUnit: 460`,
+  `paidQuantity: 2483.125`, `grossRevenueCents: 1,142,238`,
+  `dryingFeeCents: 7,500`, `revenueCents: 1,134,738`,
+  `frictionCents: 2,840`, `netRevenueCents: 1,131,898`, and `cashDelta:
+  1,131,898` — exactly the quote math, not a caller value.
+- `SELL_SPOT_LOT_CLAMP` (direct engine call, `priceIsStateDerived` toggled):
 
-Live callers of `sellSpotLot` (all pass `priceIsStateDerived: true` and derive the price from state):
+  | caller price | flag | revenue for 100 bu |
+  |---|---|---|
+  | 9,999 | `false` | 46,000 (= 100 × 460 quote) |
+  | 9,999 | `true` | 999,900 |
 
-| Caller | Price source |
-| --- | --- |
-| `tools/registry/markets-tool-sell-spot.ts#sell_spot` (:769) | `settledLotPriceCents` + certification + advice |
-| `engine/markets.ts#sellSpot` (:803) ← `sell_spot` (:759) | same handler price |
-| `tools/registry/markets.ts#sellFinishedGoodLot` (:251) | finished-good register |
-| `tools/registry/markets.ts` forage sale (:869) | `settledLotPriceCents` + certification |
-| `engine/market-system.ts#settleLimitOrdersNight` (:1785) | `spotQuoteForLot` |
-| `engine/lease-engine.ts#settleDueCropShare` (:1333) | `cropShareLotPriceCents` |
-| `engine/marketing-contracts.ts` forward delivery (:1281) | contract price × standing × grade |
-| `tools/registry/market-channels.ts` direct sale (:1259) | `settledLotPriceCents` + channel premium + certification |
-| `tools/registry/logistics.ts#settle_elevator` (:1923) | realised destination price + malting + certification |
-| `tools/registry/community.ts` co-op delivery (:732), neighbour sale (:1102) | co-op premium / settlement ticket |
-| `tools/registry/advanced-systems.ts` negotiated sale (:780) | agreed session price bounded to 0.5×–2× engine mark |
+  So the clamp is real: a caller mark cannot settle unless the engine path
+  asserts it is state-derived.
+- `COUNTERPARTY_HELPER`: after the sale raised elevator standing, the unused
+  helper returned `461` and `spotQuoteForLot` returned `461` — the two formulas
+  agree, but only the latter is on the live path.
 
-## The dead helper
+## What is broken
 
-`src/farmbench/engine/market-system.ts#counterpartySalePriceCents` (:1443–1464) applies buyer
-standing to the market quote and fails closed on a unit mismatch. A repository-wide search finds
-**no production caller**: it is imported only by
-`tests/unit/engine/p2-observation-market-paths.test.ts`. It is not exported through any public facet
-either (`src/farmbench/public/engine-markets.ts` does not list it). Its documented role as the
-state-derived quote authority is therefore aspirational; the live quote math is duplicated in
-`sell_spot`, `spotQuoteForLot` and `settle_elevator`.
+### Q-1 — `counterpartySalePriceCents` is a dead published helper (High)
 
-## What is broken or missing
+The doc (`lat.md/events-markets.md#Markets and prices`) and the prompt name
+`src/farmbench/engine/market-system.ts#counterpartySalePriceCents` as the
+state-derived counterparty quote. It is defined at
+`market-system.ts:1521` and referenced **only by a unit test**
+(`tests/unit/engine/p2-observation-market-paths.test.ts:11,52,68,70`). No
+`src/` code calls it. The live path uses
+`marketPrice` + `getBuyerStanding` + `spotQuoteForLot` instead. It is therefore
+a published function with no live caller — a defect to record per the prompt's
+rule.
 
-### F2 [Medium-High] The pre-sale quote is not the settlement chain
+Fix: either wire `counterpartySalePriceCents` into the quote path
+(`spotQuoteForLot` / `sell_spot` replacing the ad-hoc `destQuote` composition)
+or delete the export and the doc citation. The prompt's audit should then cite
+`spotQuoteForLot` as the single authority.
 
-`spotQuoteForLot` (markets.ts:843–928) composes:
+## Bottom line
 
-1. raw market price,
-2. `effectiveGradeForLot(lot)` (:865),
-3. `settledLotPriceCents({ marketPriceCentsPerUnit: raw, grade, counterpartyScore: getReputationScore(...) })`
-   (:874–895) — grade first, then **raw reputation** from
-   `src/farmbench/engine/reputation.ts#getReputationScore` (:150–155).
+The engine quote is real and authoritative: `sellSpotLot` clamps a caller price
+to `spotQuoteForLot`, the live `sell_spot` path composes `effectivePrice` from
+engine state only, and the paid price is the quoted 460 c/bu. The named
+counterparty helper is dead code. See
+[findings-and-fixes.md](findings-and-fixes.md) F-01.
 
-`sell_spot` composes:
-
-1. `unitPrice = round(rawQuote × getBuyerStanding(...).priceMultiplier)` (:271–274, :310–325,
-   :458–463) — **blended standing** (reputation + delivery standing + regulator compliance,
-   `src/farmbench/engine/buyer-standing.ts#getBuyerStanding`:153–214) applied first,
-2. `settledLotPriceCents({ marketPriceCentsPerUnit: unitPrice, basePriceCentsPerUnit: unitPrice,
-   grade: settlementGradeCapForLot(...) })` (:608–674) — standing first, then grade,
-3. certification premium and bounded advice multiplier (:691–719).
-
-The two paths therefore differ in multiplier order (rounding), standing authority (raw reputation vs
-blended standing), grade authority (`effectiveGradeForLot` vs `settlementGradeCapForLot`) and the
-extra certification/advice stages. `get_spot_quote`'s description claims it is "the exact engine
-pricing chain used at settlement" (`src/farmbench/tools/registry/quotes.ts`:105–144), and the
-observation's `spotQuoteCentsPerUnit` presents the same number as the lot quote
-(observe-views.ts:1348). Neither is exact for `sell_spot`. This directly breaks the persona's
-reconciliation "cash rose by exactly the engine quote minus friction".
-
-### F4 [Medium] The anti-mint clamp is a caller-asserted boolean
-
-`sellSpotLot`'s protection reduces to: if `priceIsStateDerived` is true, settle `priceCentsPerUnit`
-without comparing it to `authoritativePriceCents` (markets.ts:1032–1039). Nothing in the engine verifies
-the assertion; it is a boolean argument on a public engine function
-(`src/farmbench/public/engine-markets.ts` exports `sellSpotLot`). All current live callers are honest,
-but a future caller that forwards a caller-controlled value with `true` mints proceeds silently. The
-invariant is enforced by call-site discipline, not by the engine.
-
-### F5 [Medium-Low] `counterpartySalePriceCents` has no live caller
-
-As above. Either it should be the one standing-quote authority used by `sell_spot`, or it is dead
-documentation surface.
-
-## Fixes
-
-- Extract one `spotSettlementPriceForLot(state, lotId, buyerId, stages)` used by `get_spot_quote`,
-  `buildSalesObservationSlices` and `sell_spot`, returning the full stage breakdown; keep
-  `settledLotPriceCents` as the inner grade/value authority.
-- Replace `priceIsStateDerived` with a provenance enum (`caller | contract | engine-quote`) plus a
-  mandatory `engineQuoteCentsPerUnit`; clamp any non-`caller` price to
-  `quote × (1 + maxPublishedPremium)` inside `sellSpotLot`.
-- Wire `counterpartySalePriceCents` into the destination quote or delete it and update
-  `lat.md/events-markets.md`.
-
-## Stage verdict
-
-**Pass on caller-price override, fail on quote identity.** The engine quote is required to exist and
-a caller price is refused by default, but the published quote is not the price the spot tool settles.

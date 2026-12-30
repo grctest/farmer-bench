@@ -555,10 +555,6 @@ export function sellLivestockProduct(
       },
     };
   }
-  if (product.id === 'honey_extracted') {
-    const honeyBlock = honeyTradeBlocked(state, product.id);
-    if (honeyBlock !== null) return honeyBlock;
-  }
   const channel = stringArg(input, 'channel');
   const schedulePickup =
     input['schedulePickup'] === true || channel === 'processor';
@@ -691,6 +687,10 @@ export function sellLivestockProduct(
   const lots = state.inventory.filter(
     (lot) => lot.productId === productId && lot.unit === inventoryUnit,
   );
+  if (product.id === 'honey_extracted') {
+    const honeyBlock = honeyTradeBlocked(state, product.id, lots);
+    if (honeyBlock !== null) return honeyBlock;
+  }
   const lotHold = lotFoodSafetyBlock(lots);
   if (lotHold !== null) {
     return {
@@ -737,8 +737,20 @@ export function sellLivestockProduct(
   // One lot-price authority for every livestock product (ROOT-PRICE-AUTHORITY): with
   // no exchange quote in `state.market`, catalog `base_price` is the single no-quote
   // base handed to `settledLotPriceCents`; a caller price or grade attestation never enters.
+  // A graded honey lot carries its own storage-merged grade from harvest; the
+  // hive-state grade is only a fallback for legacy lots minted without one, so
+  // a stale or refreshed hive state cannot re-grade a correctly graded lot.
+  const hasDeclaredHoneyGrade =
+    productId === 'honey_extracted' &&
+    lots.some(
+      (lot) =>
+        typeof (lot as { grade?: unknown }).grade === 'string' ||
+        typeof (lot as { qualityGrade?: unknown }).qualityGrade === 'string',
+    );
   const apiaryHoneyGrade =
-    productId === 'honey_extracted' ? honeyStateGrade(state) : null;
+    productId === 'honey_extracted' && !hasDeclaredHoneyGrade
+      ? honeyStateGrade(state)
+      : null;
   const shellQualityMultiplier =
     productId === 'eggs' ? eggShellQualityMultiplier(state) : 1;
   const settledLotGrade = worstGrade(
@@ -1058,7 +1070,8 @@ export function sellLivestockProduct(
     // dairy herd is sold or dies (FB-10-01).
     const settledForGate = settledMilkPricingFromLots(lots, quantity);
     const gateScc =
-      settledForGate?.scc ?? (totalHead > 0 ? average((herd) => herd.scc ?? 100) : 0);
+      settledForGate?.scc ??
+      (totalHead > 0 ? average((herd) => herd.scc ?? 100) : 0);
     const sharedOutlet =
       milkOutlet === 'processor' ? 'neighbour_sale' : milkOutlet;
     for (const lot of lots) {
@@ -1157,7 +1170,7 @@ export function sellLivestockProduct(
           ...(block.blockReason === 'SCC'
             ? {
                 scc: gateScc,
-                reason: 'SCC above 400: milk dumped, treat mastitis',
+                reason: `SCC above ${MILK_SCC_THRESHOLDS.limit}: milk dumped, treat mastitis`,
               }
             : {}),
         },

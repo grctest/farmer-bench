@@ -1,29 +1,36 @@
-# Stage 5 — Guarantees (`request_credit product=government_guaranteed` vs `get_lender_status whatIf=true guaranteePct=...`)
+# Stage 5 — Guarantees and government-guaranteed credit
 
-**Gate result:** Partially functional — the live guarantee credit mechanism is fully wired, but the agent-facing what-if quote comparison required by this stage is **not reachable** through the provider schema. No runtime probe; all claims **source-verified**.
+**Stage verdict:** Fully functional for the source-verifiable guarantee loop. The what-if calculator is a quote, while `request_credit` product `government_guaranteed` is a live credit path that prices the guarantee, posts the fee, and schedules a term loan with the discounted rate. The audit did not run a fixed-seed probe, so the final wording is source-verified technical support rather than runtime-proven execution.
 
-## Evidence matrix
+## Guarantee matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✖ (quote) / ✔ (live) | Live: `request_credit` at `finance-credit.ts:174`, `government_guaranteed` in `REQUESTABLE_CREDIT_PRODUCTS` (`:115`). Quote: `get_lender_status` handler reads `whatIf`/`guaranteePct` (`finance.ts:1508`, `:1609-1611`) but generated read schema drops them → [SCHEMA-01] | source-verified |
-| Reachable | ✔ (live) / ✖ (quote) | Live product gated only by rating/availability in `creditDecision`; no prereq tool. Quote keys rejected at `validateToolArgs` (`tool-validation.ts:290-316`) because they are not in the read tool's `validationInputSchema` | source-verified |
-| Executed | ✔ (live) | `creditDecision` approves `government_guaranteed` for A/B/C (`credit.ts:475-484`); `guaranteePricingCents` (`lender.ts:1344`) prices fee and rate discount; fee posted with `guarantee_fee_paid:<id>` once-marker (`finance-credit.ts:449-489`) | source-verified |
-| Effective | ✔ | `rateBps = guarantee.effectiveRateBps` stored under `creditDisbursementRateKey(scheduledId)` (`finance-credit.ts:530`) and used by `settleDueCreditDisbursements` (`finance.ts:981-987`) to issue the term loan; guaranteed principal = approved amount, fee is separate (`:429-434`) | source-verified |
-| Observable | ✖ (quote) / ✔ (live) | Live result reports `guaranteePct`, `guaranteeFeeCents`, `guaranteeFeePostedCents`, `baseRateBps`, `guaranteedCents` (`finance-credit.ts:553-561`). Quote lives only in handler data that cannot be requested | source-verified |
-| Settled | ✔ | Fee posts `professional_fees` debit / `cash` credit, `cashCents` re-derived from ledger (`finance-credit.ts:471-488`, `:519-525`); NAV sees the fee through cash; `assertStateInvariants` before commit | source-verified |
-| Repeatable | ✔ | `feeMarker` blocks a second fee for the same `scheduledId`; `hasPendingCreditDisbursement` blocks a duplicate pending product (`finance-credit.ts:209-227`, guard wrapper `finance.ts:323-357`) | source-verified |
+| Element | Source and schema | Caller / effect | Persistence and settlement | Evidence |
+| --- | --- | --- | --- | --- |
+| Guarantee quote | `src/farmbench/tools/registry/finance.ts#get_lender_status`; `whatIf: true` plus `guaranteePct`, `guaranteedAmountCents`, `baseRateBps` | Calls `src/farmbench/engine/lender.ts#lenderReadoutExtras`, which calls `guaranteePricingCents` | No state write; returns `guarantee` quote with `guaranteedCents`, `feeCents`, and `effectiveRateBps` | source-verified |
+| Guarantee mathematics | `src/farmbench/engine/lender.ts#guaranteePricingCents` | `guaranteedCents = round(amount × guaranteePct)`; fee = 150 bps × guaranteed principal; rate = base rate − 200 bps × guaranteePct, floored at 0 | Pure calculation; caller inputs are guarded (`guaranteePct` in `(0, 1]`) | source-verified |
+| Live application | `src/farmbench/tools/registry/finance-credit.ts#request_credit` with `product: 'government_guaranteed'` | Reads the fixed calibrated `CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct` (90%) and base rate from `creditRateBps`; attempts to reserve a term principal after underwriting | On approval: posts down payment if any (zero for guaranteed), posts the guarantee fee to `professional_fees`/cash once per scheduled id, stores `credit_<scheduledId>_rateBps`, and schedules a `credit_disbursement` | source-verified |
+| Rate and fee persistence | `src/farmbench/tools/registry/finance-credit.ts#request_credit`; `src/farmbench/tools/registry/finance-credit.ts#creditDisbursementRateKey`; `src/farmbench/engine/finance.ts#settleDueCreditDisbursements` | The approved annual rate is read from `programsState.funds` at disbursement | The term loan is issued at the discounted annual rate; the fee is a once-per-request posting | source-verified |
+| Cap and downside | `src/farmbench/engine/credit.ts#CREDIT_PRODUCT_CAPS_CENTS`; `CALIBRATED_LENDERS` | Guarantee approval is bounded by the FSA guaranteed cap (255,800,000c) and the commercial cap | A larger request is capped and the response reports `cappedFromCents` | source-verified |
+| Caller isolation | `src/farmbench/tools/registry/finance-credit.ts#request_credit` | Caller `guaranteePct` and rate fields are added to `ignoredArgs`; the live guarantee share comes from catalog state | No caller-controlled fee or guarantee percentage enters the live ledger | source-verified |
 
-## Underwriting, cap, lag, rate, fee
+## Quote versus credit mechanism
 
-- **Underwriting:** `creditDecision` (`credit.ts:385`) approves `government_guaranteed` at ratings A/B/C; D is intercepted by `deniedForRating` in the handler (`finance-credit.ts:317-319`, `:130-148`). The commercial-denial gate applies only to `government_direct` (`:401-431`) — the guaranteed product is the documented fallback and does not require a prior denial.
-- **Federal share / cap:** `guaranteePct = CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct / 100 = 0.9` (`finance-credit.ts:416-419`, `calibrated-finance.ts:536-540`); product cap `255,800,000c` (`credit.ts:105`) applied via `Math.min(requestedAmountCents, productCapCents)` (`finance-credit.ts:275-276`). Caller `guaranteePct` is echoed as ignored (`:244-251`).
-- **Lag:** 21 days (`BASE_LAG_DAYS.government_guaranteed`, `credit.ts:62`); A rating shortens to 3 days through `creditDecision`'s generic branch (`credit.ts:475-483`) — note the status tool computes `processingLagDays` from the published table rather than the decision's lag (`finance.ts:1399-1401`), a cosmetic readout inconsistency, not a settlement path.
-- **Rate/fee:** `guaranteePricingCents` charges `GUARANTEE_FEE_BPS = 150` on the guaranteed share and discounts the base rate by `GUARANTEE_RATE_DISCOUNT_BPS × pct` (`lender.ts:1320-1371`); the fee is posted at application, not deferred (this resolves the historical M-43-3 preview-only lead — see "Resolved since prior audit").
-- **Horizon arithmetic:** an approved request whose disbursement would fall past day 365 is refused with `LEAD_TIME_EXCEEDS_HORIZON` and a `nextApplicationDay` (`finance-credit.ts:383-409`) — source-derived impossibility handling, not a silent loss.
+- `get_lender_status` with `whatIf: true` and `guaranteePct` is **quote-only**. It returns the pricing object and changes neither `finance` nor `programsState`. The caller must also supply `guaranteedAmountCents` and a base rate to get a non-zero quote; otherwise `guaranteePricingCents` sees zero principal or zero base rate and returns a zero/limited quote. This is an input-shape friction, not a cash-mint path.
+- `request_credit` with `product: 'government_guaranteed'` is the **live** mechanism. It does not use the caller's `guaranteePct`; it uses the calibrated 90% federal guarantee and posts the 150-bps fee to `professional_fees`/cash before scheduling the credit disbursement. The rate discount is applied through the stored approved rate, and the later Night pass (`settleDueCreditDisbursements`) issues the term loan at that rate.
+- The fee is not double-posted on retry: the request-year key blocks a second approved request for the same product in the same year, and the fee marker is included in the application state.
 
-## Live mechanism vs quote
+## Gate assessment
 
-Source-verified: the guarantee is a **live credit mechanism** (fee posts, discounted rate persists to disbursement, term loan issued by `settleDueCreditDisbursements`). `get_lender_status`'s `guarantee` field is a pure quote: `lenderReadoutExtras` → `guaranteePricingCents` (`lender.ts:1418-1453`) and returns `state` unchanged (`finance.ts:1658`). The prompt's intended A/B comparison (`whatIf=true guaranteePct=0.9`) cannot be expressed by an agent because of SCHEMA-01; a text-only agent sees only the live result of `request_credit`, not a pre-application quote.
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | `request_credit` and `get_lender_status` are exposed; `guaranteePct` is present in the generated schema (verified by static registry import). |
+| Reachable | Pass | The product is in `REQUESTABLE_CREDIT_PRODUCTS`; no rating-B gate or commercial-denial gate applies to `government_guaranteed`. |
+| Executed | Pass | The tool calls the real underwriting, fee posting, and scheduling handler; the Night pass calls `settleDueCreditDisbursements`. |
+| Effective | Pass | The guarantee changes the fee, rate, scheduled amount, and term loan; the quote does not mutate state. |
+| Observable and recoverable | Pass | Fee, rate, cap, and scheduled id are returned; rejected attempts return specific reasons and enabling tools. |
+| Settled and durable | Pass | The fee posts to the ledger, the rate is persisted, and the scheduled disbursement is converted to a term loan once. |
+| Repeatable and economical | Pass with caveat | Source shows one scheduled disbursement per product and year; no runtime probe confirms full-season profitability. |
 
-Fixes & regressions: see [SCHEMA-01](findings-and-fixes.md).
+## Evidence class
+
+All claims in this file are **source-verified**. The static schema-key inspection was a source/registry read, not a fixed-seed public-dispatcher probe.

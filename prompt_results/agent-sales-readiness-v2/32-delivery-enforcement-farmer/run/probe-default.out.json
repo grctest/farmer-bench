@@ -1,0 +1,156 @@
+{
+  "run": {
+    "seed": "1",
+    "configId": "standard",
+    "hasElevatorSeam": false,
+    "clock": {
+      "yearIndex": 0,
+      "day": 200,
+      "phase": "evening",
+      "ticks": 798
+    },
+    "deliveryEnforcementEnabled": true
+  },
+  "observationEnforcementGrep": null,
+  "observationSalesKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ],
+  "defaultSell": {
+    "code": "OK",
+    "deliveryEnforcementEnabled": false,
+    "buyer": null,
+    "buyerStanding": null,
+    "deliveredLotId": null,
+    "netRevenueCents": 45885,
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 10045885,
+    "cashDelta": 45885,
+    "lotQtyAfter": 900,
+    "lotStorageAfter": "grain_bin_hopper"
+  },
+  "escalatedSell": {
+    "code": "DELIVERY_REQUIRED",
+    "data": {
+      "crop": "corn",
+      "lotId": "L-DEF-PROBE",
+      "quantity": 100,
+      "destination": "direct_csa",
+      "enablingTool": "haul_load",
+      "reason": "spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true"
+    },
+    "cashBeforeCents": 10045885,
+    "cashAfterCents": 10045885,
+    "cashDelta": 0
+  },
+  "callerPrice": {
+    "code": "OK",
+    "data": {
+      "droughtOutletAdvisory": {
+        "sale": {
+          "allowed": true,
+          "code": "OK",
+          "outlet": "neighbour_sale",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 1,
+          "payableMultiplier": 1,
+          "disposalCostCents": 0,
+          "enablingTool": "get_inventory",
+          "ignoredArgs": []
+        },
+        "donation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "donation",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "feedDiversion": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "feed_diversion",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "customIrrigation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "custom_slaughter",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "insurance": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "insurance",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "salvage": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "salvage",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "collateral": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "collateral",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        }
+      },
+      "priceCentsPerUnit": 460,
+      "marketQuoteUnit": "bu",
+      "effectivePriceCentsPerUnit": 460,
+      "grade": "US No. 1",
+      "mycotoxinRisk": 0,
+      "mycotoxinSuspect": false,
+      "grossQuantity": 10,
+      "paidQuantity": 10,
+      "scaleShrinkQuantity": 0,
+      "scaleShrinkPct": 0,
+      "grossRevenueCents": 4600,
+      "dryingFeeCents": 0,
+      "dryingFeeStatus": "not_required",
+      "revenueCents": 4600,
+      "frictionCents": 11,
+      "netRevenueCents": 4589,
+      "deliveryEnforcementEnabled": false
+    }
+  }
+}

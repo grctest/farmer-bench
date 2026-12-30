@@ -1,30 +1,51 @@
-# Stage 2 — Capability and compatibility (mount, crop scope, header switch, speed/width)
+# 2. Capability and compatibility
 
-**Verdict: Partially functional.** All catalog/configure gates are live; the **work-order activation** path binds a catalog header without requiring an owned, delivered fleet record (GH-03, High).
+## Scope
 
-Persona/seed as in README. No runtime probe.
+Combine-only mount, six-crop scope, `HEADER_SWITCH_HOURS` operator time, tool
+schema acceptance, and width/speed flowing into capacity.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| `checkMachineConfigure` accepts combine + header; rejects a header on a non-combine | source-verified | `engine/machinery.ts#checkMachineConfigure` lines 943–954 (`headerMount === 'combine'` + `powerUnitKind !== 'combine'` → `IMPLEMENT_INCOMPATIBLE`) | pass |
-| `headerCoversCrop` true for soybean/winter_wheat/oats/barley/canola/dry_bean, false for corn/corn_early/sorghum/sunflower | source-verified | `engine/machinery.ts#headerCoversCrop` (984–989); catalog `crop_scope` rows | pass |
-| `HEADER_SWITCH_HOURS = 1` charged on header change | source-verified | `machinery.ts#HEADER_SWITCH_HOURS` (780), `#checkMachineConfigure` switchHours (959–961) | pass |
-| 6.1 m width and 8 kph speed reach capacity math | source-verified | `tools/registry-work-orders.ts` headerRow resolution 649–689 → `planForZoneRequest` | pass |
-| Header choice admitted by provider schema | source-verified | `tools/input-schema-fallbacks.json` `raw.all` includes `headerId`; generated schema admits it | pass |
-| `configure_machine` refuses an unowned / undelivered / grounded / laid-up header | source-verified | `tools/registry/machinery-configure.ts#resolveFleetBinding` (46–141) | pass |
-| `activate_work_order` requires an owned, delivered header before stamping it | source-verified | `tools/registry-work-order-activation.ts` headerArg block 1288–1418 resolves from **catalog only**; stamps `machine.headerId` at 1141–1151 | **FAIL — GH-03** |
-| Wrong header not silently corrected at activation | source-verified | `machinery.ts#headerCoversCrop` check at `registry-work-order-activation.ts#1422` only checks catalog crop scope, not ownership | partial |
+| `checkMachineConfigure` accepts combine + header | `machinery.ts#checkMachineConfigure` (line ~894); `configure_machine` passes `headerMount` and `powerUnitKind` (`machinery-configure.ts:390`) | source-verified | pass |
+| Header on non-combine rejected | `checkMachineConfigure` returns `IMPLEMENT_INCOMPATIBLE` when `headerMount === "combine"` and `powerUnitKind !== "combine"` | source-verified | pass |
+| `headerCoversCrop` true for the six crops and false for corn family | `machinery.ts#headerCoversCrop` (line ~1029) reads catalog `crop_scope`; scope excludes `corn`/`corn_early`/`sorghum`/`sunflower`; used by configure preview (`machinery-configure.ts:352`), activation (`registry-work-order-activation.ts:1537`), capability (`machine-capability.ts:117`), contractor (`hire-contractor.ts:1054`) | source-verified | pass |
+| One-hour header switch | `HEADER_SWITCH_HOURS = 1` (`machinery.ts:825`); `checkMachineConfigure` returns `switchHours`; activation adds `switchKm` and `switchHoursPending`; configure charges operator `hoursWorked` | source-verified | pass |
+| Wrong header not silently corrected | `headerCompatibilityForCrop` (`application-constraints.ts:1463`) and `headerMismatchAtOrder` refuse unless explicit `mismatchOverride`; no catalog rewrite | source-verified | pass |
+| 6.1 m / 8 kph reach capacity | `registry-work-orders.ts` selects `headerRow` and uses `working_width_m` / `working_speed_kph` in `planForZoneRequest`; caller `implementWidthM`/`speedKmh` echoed in `ignoredArgs` | source-verified | pass |
+| Schema admits header choice | `harvest_crop` accepts `headerId`/`header_id`/`header` and passes through `seams`; `configure_machine` accepts `headerId` | source-verified | pass |
+| Header must be owned/delivered to bind | NOT enforced for `headerArg` — resolves catalog row only | source-verified | **fail (GH-03, High)** |
+| Committed expectations | `equipment-grain-header-20ft.test.ts` F-02, F-03, F-04; `equipment-corn-header-8row.test.ts` | committed-artifact | expectation only |
 
-## Complete trace
+## Full trace
 
-- **Exposed:** `configure_machine` (order 47.5), `activate_work_order` (order 12), `start_work_order`/`harvest_field` (field-work 18–19). Generated schemas include `headerId`/`header_id`/`machineId`.
-- **Reachable:** configure path uses `resolveFleetBinding` → `UNKNOWN_MACHINE` (enabling `buy_machine`), `MACHINE_NOT_DELIVERED`, `MACHINE_LAID_UP`, `MACHINE_OUT_OF_SERVICE`, `DUE_SERVICE`. Activation path resolves the attachment via fleet (1306–1317) but the header via catalog only (1388–1396).
-- **Executed:** `checkMachineConfigure` (machinery.ts) computes switch hours/km; configure stamps `machine.headerId` and charges pending `switchHours` to the bound active order (registry/machinery-configure 348–386); activation stamps `machine.headerId` from `headerRec.id` (1141–1151) with no fleet check.
-- **Effective:** crop-scope gate at configure (`registry/machinery-configure.ts#330`) and at activation (`registry-work-order-activation.ts#1422`); `headerMismatchAtOrder` and `headerCompatibilityForCrop` at harvest order creation (`registry-work-order-harvest.ts#419`, `#481`). Capacity uses header width/speed.
-- **Observable:** `get_machine_status` publishes `headerId`, `configure`, `workingWidthM`/`workingSpeedKph` via catalog; `IMPLEMENT_INCOMPATIBLE` carries `enablingTool: 'configure_machine'` / `'buy_machine'`.
-- **Settled / durable:** `assertStateInvariants` post-invoke; header id is stamped on the machine seam and survives ticks.
-- **Repeatability:** mounting/unmounting charges switch hours each time by id comparison; no runtime probe.
+- **Exposed tools:** `configure_machine` (order 42.x, phase `M/A/E`),
+  `harvest_crop` (field_work), `activate_work_order`.
+- **Handler:** `machinery-configure.ts` resolves `headerArg` against
+  `state.machinery.machines` (`resolveFleetBinding`), rejects unknown header /
+  wrong kind / grounded / laid-up; then calls `checkMachineConfigure`. Work-order
+  activation instead resolves `headerArg` against the catalog (GH-03).
+- **Engine mutation:** `configure_machine` writes `machine.headerId` and
+  `configure.headerId`; activation stamps `configuredHeaderId` and adds
+  `switchHoursPending`/`switchKm`; the work order plan carries the catalog
+  width and speed.
+- **Scheduler/Night:** activation consumes `switchHoursPending` as operator
+  time; `machine-capability.ts` blocks a harvest whose header scope does not
+  cover the crop.
+- **Persisted state:** `machine.headerId`, `configure.headerId`,
+  `order.configuredHeaderId`, `order.switchHoursPending`,
+  `order.remainingDistanceKm`, `areaRateAcH`.
+- **Observation/alert:** `get_machinery_status` exposes `headerId`, `configure`,
+  and catalog `workingWidthM`/`workingSpeedKph`; refusal data names
+  `enablingTool: configure_machine`/`buy_machine`.
+- **Ledger/NAV:** switch hours convert to operator cost/labour accounting via
+  the standard scheduler hour path (owner hours unpriced).
+- **Evidence class:** source-verified. Runtime not probed.
 
-Findings touching this stage: GH-03 (High), GH-SETTINGS (Medium, shared windows — see stage 4).
+## Stage verdict
+
+**Partially functional.** Mount, crop scope, switch time and capacity math are
+present and live, but the header binding does not require an owned, delivered
+header record (GH-03), which can bypass acquisition and grounding.

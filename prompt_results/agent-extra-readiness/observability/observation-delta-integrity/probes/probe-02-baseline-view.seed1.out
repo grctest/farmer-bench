@@ -1,0 +1,32 @@
+{
+  "seed": "1",
+  "ok": true,
+  "code": "OK",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "baseline": {
+    "noticeCount": 0,
+    "noticesLen": 0,
+    "noticesDropped": null,
+    "workOrderCount": 0,
+    "workOrdersLen": 0,
+    "finance": {
+      "cashCents": 10000000,
+      "debtCents": 0,
+      "operatingLineCents": 5000000,
+      "navCents": 22143014
+    },
+    "cashCentsTopLevel": 10000000,
+    "hasNavBasis": "holding",
+    "stateFinance": {
+      "cashCents": 10000000,
+      "debtCents": 0,
+      "operatingLineCents": 5000000
+    },
+    "reconciles": true
+  }
+}

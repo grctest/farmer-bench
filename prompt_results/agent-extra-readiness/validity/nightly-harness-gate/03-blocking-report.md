@@ -1,39 +1,47 @@
-# Stage 3 - Blocking report
+# Blocking report
 
-`runNightlyHarness` returns a `BlockingReport` (`src/farmbench/validity/nightly-harness.ts:41-58`) and `runNightly` prints it inside a `kind: 'nightly_gate'` envelope (`scripts/validity-gates.ts:258-271`).
+Stage: inspect `blocked`, `exampleFailures`, `metamorphicFailures`, `exploitViolations`, `driverSamples` and the seed-set hash in the emitted JSON.
 
-## What the loop expects
+## Observed report shape (seed 1, full run)
 
-A blocked report must be reviewable: the failure groups, the exploit violations, the driver samples, the seed-set hash, and the artifact hash must be visible and must be able to change a decision (`lat.md/validity.md:13-17`; prompt stage 3).
+| Field | Observed |
+|---|---|
+| `blocked` | `false` |
+| `examples` | `20000` |
+| `driverSampleCount` | `2` |
+| `driversSampled` | 10 day drivers |
+| `driverSamples` | 20 rows, each with `driverId`, `seed`, `deterministic: true`, `inBand: true`, `navCents` |
+| `horizonsSampled` | `[1]` |
+| `yearDriversIncluded` | `false` |
+| `exampleFailures` | `[]` |
+| `metamorphicFailures` | `[]` |
+| `exploitViolations` | `[]` |
+| `seedSetHash` | `792c4e6b6be676d0c03d459a3d2e877174a38bc39e0f5b07e4bd30707017a9b4` |
+| `reportHash` | `ff304cc90e0986c34e23cb14cbf1c81f9e94a4d7244ec19ed36b52ceb2c3cc16` |
+| `artifact.schemaVersion` | `1` |
+| `artifact.reportHash` | equals `reportHash` |
 
-## What works
+All fields named in the prompt are present and populated.
 
-The `BlockingReport` carries:
+## Works
 
-| Field | Source | Meaning |
-| --- | --- | --- |
-| `examples` | `nightly-harness.ts:345` | requested/executed randomized count |
-| `exampleFailures` | `:346` via `runRandomizedExamples` | invariant failures with sample/check/detail |
-| `driverSamples` | `:347` | per driver/seed `{deterministic, inBand, navCents}` |
-| `exploitSamples` | `:348` | per seed `{marginHeld, violations}` |
-| `metamorphicFailures` | `:349` via `runMetamorphicSuite` | failed relation ids |
-| `endToEndFailures` | `:350` via `checkEndToEndExample` | determinism, score reconciliation and snapshot hash |
-| `blocked` | `:335-343` | aggregate verdict |
-| `driversSampled` | `:352` | sorted driver ids actually run |
-| `horizonsSampled` | `:353` | `[days]` |
-| `yearDriversIncluded` | `:354` | always false on every live path |
-| `seedSetHash` | `:355` | `canonicalHash({seeds, exploitSeeds})` - driver + exploit seeds only |
+- `BlockingReport` (`src/farmbench/validity/nightly-harness.ts:41-60`) carries examples, example failures, driver samples, exploit samples, metamorphic failures, end-to-end failures, `blocked`, `driversSampled`, `horizonsSampled`, `yearDriversIncluded` and `seedSetHash`.
+- `seedSetHash` is `canonicalHash({ seeds, exploitSeeds })` (`:365`) and is deterministic for a master seed: the two seed-1 probes (8-example smoke and 4-example below-min) both produced `a36b71223d7ddf65a294810b572b55941c14638d57ca51c82a40ebe693a1faff` for driverSamples=1, and the full run produced `792c4e6b…` for driverSamples=2.
+- `blocked` is computed from zero samples, below-minimum counts (when `requireMinimums`), real example/metamorphic/end-to-end failures, exploit margin failures and non-deterministic/out-of-band driver samples (`:341-350`).
 
-The printed envelope carries `kind`, the scope block (`masterSeed`, `examples`, `driverSampleCount`, `requireMinimums`, `seedSetHash`, `driversSampled`, `horizonsSampled`, `yearDriversIncluded`), `blocked`, `reportHash`, optional `artifactCheck`, `exampleFailures` (first 20), `metamorphicFailures`, flattened `exploitViolations`, `driverSamples` and the full `artifact` (`scripts/validity-gates.ts:209-271`). The artifact contains the complete report, so nothing is lost from disk output.
+## Broken or missing
 
-## What is broken or missing
-
-- **F-09 (Medium) - the top-level JSON drops two failure groups.** `endToEndFailures` is never surfaced at the top level, and per-sample `marginHeld` is discarded in favour of a flattened `exploitViolations` list (`scripts/validity-gates.ts:264-269`). A reviewer reading only the envelope cannot see an end-to-end failure or which exploit seed failed without parsing `artifact.report`. `exampleFailures` is also truncated to 20 with no count of the remainder.
-- **F-02 (High) - the seed-set hash is not consumed by V11.** `nightlyEvidenceFrom` (`nightly-harness.ts:384-411`) reduces the report to `{blocked, baselinePass, examples, driverSamples}`; `ValidityEvidence['nightly']` (`gates.ts:285-290`) has no `seedSetHash` or `reportHash`; `evaluateNightly` (`gates.ts:644-668`) compares only those four fields against the recomputed evidence. A changed driver seed set that still passes every check is therefore invisible to the gate. `driverSamples` is also the count of unique *seeds*, not the number of driver samples (20 on a default run), so the V11 evidence text understates what ran.
-- `baselinePass` in the same shape is computed by `collectVerifiedNightlyEvidence` from the report itself (`evidence.ts:277-292`), so it carries no information beyond `!blocked` (see stage 6).
+- `driversSampled` is derived from the selected driver list, not from the samples that actually ran (`nightly-harness.ts:359`: `[...new Set(drivers.map((driver) => driver.id))]`). Probe `--nightly --master-seed 1 --examples 0 --driver-samples 0` emitted `driversSampled` length 10 while `driverSamples` was empty; `blocked` was true, so the report was still fail-closed, but the scope field overstates what ran.
+- `exampleFailures` in the script output is truncated to 20 (`scripts/validity-gates.ts` output object uses `.slice(0, 20)`); the wrapped `artifact.report` retains the full array, but the top-level field a reviewer reads first is truncated.
+- `horizonsSampled` is always `[1]`; no 365-day horizon ever appears (see stage 2).
 
 ## How to fix
 
-1. Add `reportHash` and `seedSetHash` to `ValidityEvidence['nightly']` (`gates.ts:285-290`) and compare them in `evaluateNightly` against the verifier's recomputation; also compare `driversSampled` and `horizonsSampled` so a shrunken scope cannot pass.
-2. Include `endToEndFailures`, `exploitSamples` (with `marginHeld`) and `exampleFailureCount` in the `runNightly` envelope (`scripts/validity-gates.ts:258-271`).
-3. Rename or re-document `driverSamples` as `driverSeeds` in the V11 evidence to avoid the count ambiguity.
+- Derive `driversSampled` from `driverSamplesOut.map(s => s.driverId)` (or include a separate `driversSelected` field).
+- Report the full failure list (or explicitly say "truncated to first 20; see artifact") in the output summary.
+- Record the actual horizon set from the sampled year/day drivers.
+
+## Evidence
+
+- Runtime-probed: the full seed-1 nightly report quoted above; the zero-sample `--check` probe quoted in [verification.md](verification.md).
+- Source-verified: `src/farmbench/validity/nightly-harness.ts:41-60,341-367`.

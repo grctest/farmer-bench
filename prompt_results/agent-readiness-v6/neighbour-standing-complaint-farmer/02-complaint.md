@@ -1,45 +1,54 @@
-# Stage 2 — Complaint (one state-bound record, one standing debit)
+# Complaint
 
-**Stage verdict:** **fully functional.** A drift event from a completed spray records one complaint with a unique id, a persisted `ComplaintRecord`, a bounded standing debit and a mirrored reputation write. The agent-facing `file_complaint` tool is provider-visible, and its generated provider schema does expose `kind` and `magnitude` (see the schema note below). The nightly complaint chains (event, causal, wildlife, security) are live from the finance Night composer. No runtime probe was run.
+**Scope:** `recordNeighbourComplaint` writes one state-bound complaint with a unique id and a standing consequence.
 
-## Full trace
+Audit context: seed `scenario-farm-year`, ruleset `realism_v1`, opening `farm-year-1y`, horizon 365 days / `yearIndex` 0, no runtime probe.
 
-| Layer | Current reality | Evidence class |
-|---|---|---|
-| Public tool / action | `file_complaint` (community, M/A/E, order 88) — farm-to-neighbour complaint; `respond_to_complaint` (order 90) answers a complaint against the farm. Provider schema generated; `REQUIRED_TOOL_ARGS['file_complaint']` requires one of `neighbourId`/`neighbour_id`/`counterpartyId`/`counterparty_id` (`registry.ts:602-604`). | source-verified |
-| Exact schema | `fallbackArgKeysFor('file_complaint')` merges `TOOL_ARG_KEYS_BY_NAME` + `COMMUNITY_COUNTERPARTY_ARG_KEYS` + `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1401-1420`, maps at 43-84, 207-214, 1199+), which includes `kind` and `magnitude`. Although `mutationToolArgKeys` (`registry.ts:392-412`) would narrow them away, `file_complaint` has `REQUIRED_TOOL_ARGS` (`registry.ts:602-604`), so `withRequiredArgs` re-adds the full `fallbackArgKeysFor` set into the provider `inputSchema` (`registry.ts:738-786`, called at 861). The provider surface therefore exposes neighbour id alternatives, `kind` and `magnitude`. | source-verified |
-| Registration / availability | `communityToolEntries` (`registry/community.ts:1614-1683` for `file_complaint`, 1770-1899 for respond), no placeholder → admitted in M/A/E. | source-verified |
-| Handler | `file_complaint.invoke` (`registry/community.ts:1622-1681`) clamps magnitude (1640), derives `complaintStandingDelta` (1644-1647), builds a deterministic `recordId` (1648-1655), dedupes via `findComplaintRecord` (1656), and calls `recordNeighbourComplaint` (1659-1664). | source-verified |
-| Engine mutation | `recordNeighbourComplaint` (`community.ts:788-852`): clamps magnitude, builds a `ComplaintRecord` (`complaintRecordId`, 621-634) keyed by neighbour/kind/magnitude/day/year/source or a caller `recordKey`, refuses duplicate ids (814-824), computes the delta (`complaintStandingDelta`, 191-198), calls `adjustNeighbourStanding` (828, 550-573), mirrors the *applied* delta into reputation (832-838, `mirrorNeighbourReputation` 771-786), increments `complaints` and appends the record to the bounded 64-record window (842-849). | source-verified |
-| Scheduler / Night caller | Spray settlement: `crop-operations.ts#applySprayWorkOrder` (1249-1259) → `crop-interventions.ts#applySprayDriftComplaints` (344-438) → seeded exposure roll (390-396) → `recordDriftComplaint` (`community.ts:1070-1095`) → `recordDriftComplaintAtMagnitude` (1104-1145) → `recordNeighbourComplaint`. Night chains: `finance/lifecycle-night.ts#communityComplaintsNight` (15-27) → `community.ts#applyCommunityComplaintEvents` (1638-1737), composed by `finance-system.ts:159`. | source-verified |
-| Persisted state / invariants | `NeighbourState.complaints`, `NeighbourState.complaintRecords` (seam, `community.ts:636-655`), `notices[]`, `reputation.counterparties['neighbour:<id>']`. `assertCommunity` (`state/invariants-community.ts:17-66`) bounds standing/complaints; `assertStandingReloadRoundTrip` (`invariants-standing-reload.ts:22-96`) checks standing, multiplier, reputation keys and zero-delta reload. | source-verified |
-| Observation / alert | `communityReport` (`community.ts:454-547`) publishes `complaintRecords`, per-neighbour `complaints`, band and standing; `communityAlerts` (1739-1764) emits each complaint notice with `enablingTool: 'respond_to_complaint'`; wired into `observe-views.ts:5088`. `complaintChain` (1424-1498) projects kind/source/delta from persisted records. | source-verified |
-| Ledger / NAV settlement | A complaint docks neighbour standing; `scoring.ts#environmentalQualityBreakdown` (629-653) prices each standing point away from neutral at `STANDING_CENTS_PER_POINT = 400` (413-414). The spray complaint posts no separate cash fine at this stage. | source-verified |
-| Exact symbols | `community.ts#recordNeighbourComplaint` 788-852, `#complaintRecordId` 621-634, `#complaintStandingDelta` 191-198, `#recordDriftComplaint` 1070-1095, `#recordDriftComplaintAtMagnitude` 1104-1145, `#applyCommunityComplaintEvents` 1638-1737, `#complaintKindForNotice` 728-740, `#complaintKindForNoticeCode` 701-711; `crop-interventions.ts#applySprayDriftComplaints` 344-438, `#sprayComplaintMagnitude` 325-328. | source-verified |
+## Verdict
 
-## Unique id / single-shot proof (source-derived)
+**Partial — one durable complaint record and one bounded standing debit are written, but the recovery path over-restores and can answer the same spray-drift complaint twice.**
 
-A spray complaint uses `recordKey = COMPLAINT-SPRAY-<neighbour>-<year>-<day>-<spraySequence>` (`community.ts:1130`) and a notice id `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` (`crop-interventions.ts:412`). `recordNeighbourComplaint` returns unchanged state when a record with that id already exists (814-824), and `applySprayDriftComplaints` skips when the notice id already exists (413). A replay therefore cannot double-dock. `file_complaint` similarly dedupes by its deterministic `recordId` (`registry/community.ts:1656-1659`).
+`recordNeighbourComplaint` collapses idempotency into a deterministic `ComplaintRecord.id` (`complaintRecordId`) and returns the unchanged state on a replay. `recordDriftComplaintAtMagnitude` uses a per-neighbour/day spray sequence key and files the record plus one standing debit computed from `complaintStandingDelta`. The defect is that the spray-drift `Notice` id (`NOTICE-SPRAY-DRIFT-...`) and the `ComplaintRecord` id (`COMPLAINT-SPRAY-...`) are different, while `respond_to_complaint` treats them as two independent things to answer. The schema also requires `neighbourId`, so the identifier exposed by the alert cannot be used alone.
 
-## Gates
+## Gate evidence matrix
 
-| Gate | Result | Notes |
-|---|---|---|
-| Exposed | PASS | `file_complaint` is visible and its provider schema exposes neighbour id, `kind` and `magnitude` via `withRequiredArgs`. Spray-side complaint recording is handler-driven, not agent-authored. |
-| Reachable | PASS | Exposed neighbours and a seeded spray exposure roll make a drift complaint reachable; night causal/event chains also fire. |
-| Executed | PASS | One complaint record + one standing debit per event; source-derived single-shot guards. |
-| Effective | PASS | Standing delta is clamped and mirrored into reputation; NAV bucket prices it. |
-| Observable and recoverable | PASS | `get_community` + `communityAlerts` disclose count, band, kind and `respond_to_complaint`. |
-| Settled and durable | PASS | Complaint record, standing and reputation persist in `FarmState` and survive snapshot reload. |
-| Repeatable and economical | PASS | Deterministic ids/keys; no duplicate debit. |
+| Gate | Result | Evidence | Source | Class |
+|---|---|---|---|---|
+| Exposed | pass | `file_complaint`, `respond_to_complaint`, `get_community` and `get_reputation` are in `communityToolEntries`, admitted and phase-available; the spray-drift generator runs in engine code, not as a caller tool. | `src/farmbench/tools/registry/community.ts:424-517`, `:1662`, `:1816`; `src/farmbench/tools/registry.ts:203`, `:1006` | source-verified |
+| Reachable | pass | Seven catalog neighbours exist at 0.4–4.2 km with `standing: 50`; completed sprays roll against `neighbourIsDriftExposed` and call `recordDriftComplaint`. | `src/farmbench/catalog/data/community/neighbours.json`; `src/farmbench/engine/crop-interventions.ts:371-426` | source-verified |
+| Executed | pass | `recordDriftComplaintAtMagnitude` computes `standingDelta = complaintStandingDelta('drift', effectiveMagnitude)`, calls `recordNeighbourComplaint` with `recordKey` `COMPLAINT-SPRAY-<neighbour>-<year>-<day>-<sequence>`, and increments `complaints` by one. Replaying the same order/neighbour is skipped by the `NOTICE-SPRAY-DRIFT` check. | `src/farmbench/engine/community.ts:1107-1147`, `:791-856`; `src/farmbench/engine/crop-interventions.ts:397-426` | source-verified |
+| Effective | pass | `recordNeighbourComplaint` applies `complaintStandingDelta` through `adjustNeighbourStanding` (clamped 0..100) and mirrors the applied delta into the reputation graph; `communityStandingMultiplier`/`communityTermsMultiplier` and co-op premium read the post-complaint standing. | `src/farmbench/engine/community.ts:791-856`, `:146-157`; `src/farmbench/tools/registry/community.ts:697-712` | source-verified |
+| Observable | pass | `get_community` returns per-neighbour `standing`, `band`, `complaints`, `complaintRecords`, plus `averageStanding` and `donationStandingPoints`; `communityAlerts` emits one alert per complaint notice with `enablingTool: respond_to_complaint`. | `src/farmbench/engine/community.ts:457-547`, `:1831-1856`; `src/farmbench/tools/registry/community.ts:497-514` | source-verified |
+| Recoverable | **fail** | The alert lists `id: community:<noticeId>` and a message naming only the neighbour's display name; `respond_to_complaint` accepts `complaintId`/`noticeId` in the handler but `REQUIRED_TOOL_ARGS` demands `neighbourId`/`neighbour_id`/`counterparty_id` before the handler. Answering via the notice id then leaves the `COMPLAINT-SPRAY-*` record unconsumed and uses magnitude 1 instead of the recorded magnitude, so a second answer via the record is also accepted. | `src/farmbench/engine/community.ts:1831-1856`; `src/farmbench/tools/registry/community.ts:1816-1948`; `src/farmbench/tools/registry.ts:621-624`; `src/farmbench/runner/tool-validation.ts:251-290` | source-verified |
+| Settled & durable | pass | `complaintRecords` is bounded to `MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64`; `complaints` and `standing` are persisted and validated by `assertCommunity`. Records survive a JSON reload (existing committed test is evidence of shape, not current behaviour). | `src/farmbench/engine/community.ts:606-672`; `src/farmbench/engine/state/invariants-community.ts:17-73` | source-verified |
+| Repeatable & economical | **partial** | Replay of the same spray order/neighbour is suppressed, but the notice/record id divergence makes a single drift complaint answerable twice (and at a default magnitude), turning a low-magnitude complaint into a net standing gain. | `src/farmbench/engine/community.ts:1107-1147`, `:1831-1856`; `src/farmbench/tools/registry/community.ts:1816-1948` | source-verified |
 
-## Evidence matrix
+## End-to-end trace
 
-| Claim | Source symbol / location | Class | Verdict |
-|---|---|---|---|
-| One state-bound complaint with a unique id | `community.ts#complaintRecordId`, `#recordNeighbourComplaint` 788-852 | source-verified | confirmed |
-| Standing consequence is a single clamped debit | `community.ts#complaintStandingDelta` 191-198, `#adjustNeighbourStanding` 550-573 | source-verified | confirmed |
-| Drift event is the live caller | `crop-interventions.ts#applySprayDriftComplaints` 344-438 | source-verified | confirmed |
-| Complaint kind is notice-derived when recorded | `community.ts#complaintKindForNotice` 728-740, `registry/community.ts#respond_to_complaint` 1793-1799 | source-verified | confirmed |
-| Agent can specify complaint kind/magnitude via provider schema | `registry.ts#withRequiredArgs` 738-786 (re-adds `fallbackArgKeysFor` for `REQUIRED_TOOL_ARGS['file_complaint']` 602-604) vs handler reads at `registry/community.ts:1629,1639` | source-verified | confirmed |
-| Runtime complaint count on seed 3 | — | runtime-probed | **not re-probed** |
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `file_complaint` (required `neighbourId`; `kind`, `magnitude`); `respond_to_complaint` (handler accepts `complaintId`/`complaint_id`/`noticeId`, `neighbourId`, `kind`); `get_community` / `get_reputation` read the result |
+| Registration & availability | `communityToolEntries` orders 83, 84, 88, 90; no `available`/`prerequisite`; `get_community`/`get_reputation` phase `*`, the mutations `M/A/E` |
+| Dispatcher path | `validateToolArgs` enforces `REQUIRED_TOOL_ARGS.respond_to_complaint` before `invokeTool`; `normalizeToolArgKeys` mirrors snake_case aliases |
+| Handler | `file_complaint` (`tools/registry/community.ts:1662`), `respond_to_complaint` (`:1816`), spray-drift filing in `applySprayDriftComplaints` (`engine/crop-interventions.ts:344`) |
+| Engine mutation | `recordNeighbourComplaint` (`engine/community.ts:791`) → `adjustNeighbourStanding` (`:553`) → `mirrorNeighbourReputation`; `consumeComplaintRecord` (`:674`) and notice removal on response |
+| Scheduler / Night caller | Spray completion (`engine/crop-operations.ts:1296`); causal/event complaints at Night (`community.ts:1729` → `lifecycle-night.ts:15`) |
+| Persisted state / invariants | `NeighbourState.complaints`, `.complaintRecords`; `Notice` records with `code`/`neighbourId`; `completion` of `assertCommunity` (bounds for standing, complaints; records not checked) |
+| Observation / alerts | `get_community` (`communityReport`), `communityObservationBlock.complaintChain` (keyed by notice id), `communityAlerts` (`enablingTool: respond_to_complaint`) |
+| Ledger / NAV | A complaint itself posts no ledger row; standing flows into neighbour pricing (`communityStandingMultiplier`), co-op band, and `standingCents` in `environmentalQualityBreakdown` |
+| Exact source symbols | `recordNeighbourComplaint`, `complaintRecordId`, `complaintStandingDelta`, `recordDriftComplaintAtMagnitude`, `complaintKindForNotice`, `consumeComplaintRecord` |
+| Evidence class | source-verified; no runtime probe |
+
+## Traced gaps
+
+- **NSC6-01 (High, new): spray-drift notice and record use different ids.** `applySprayDriftComplaints` creates notice `NOTICE-SPRAY-DRIFT-<orderId>-<neighbourId>` (`crop-interventions.ts:412`), while `recordDriftComplaintAtMagnitude` keys the record `COMPLAINT-SPRAY-<neighbourId>-<yearIndex>-<day>-<sequence>` (`community.ts:1133`). `respond_to_complaint` resolves by `complaintId` against `findComplaintRecord` first and notices second (`community.ts:661-672`; registry `:1816-1840`). Answering the alert id therefore finds no record, charges `complaintStandingDelta(kind, 1)` instead of the persisted magnitude (`record?.magnitude ?? 1`), restores `min(12, debit)` for that defaulted magnitude, and removes only the notice. The record remains and can be answered a second time (`consumeComplaintRecord` only runs when `record` was found). With the drift magnitude band of 0.25–0.75 (`events-breadth.ts:45`), a magnitude-0.6 complaint is a 4-point debit but the notice path restores 6 and the record path restores 4 more: a single complaint can yield a net standing gain. `complaintChain` also misses the record (`recordsById.get(notice.id)`), so its `standingDelta`/`evidenceBand` disagree with the actual record.
+- **NSC6-04 (Medium, new): the response schema demands `neighbourId`.** `REQUIRED_TOOL_ARGS.respond_to_complaint` requires one of `neighbourId`, `neighbour_id`, `counterpartyId`, `counterparty_id` (`tools/registry.ts:621-624`), although the handler accepts `complaintId`/`noticeId` and resolves the neighbour from the persisted complaint (`community.ts:1816-1840`). The dispatcher rejects a natural `respond_to_complaint({ complaintId })` call with `VALIDATION_ERROR` before the handler runs (`runner/tool-validation.ts:251-290`). The alert also exposes only `id: community:<noticeId>` (prefixed) and a display name, not the raw id or `neighbourId`.
+- **NSC6-08 (Low, new): complaint records escape invariant validation.** `assertCommunity` validates neighbour standing and `complaints` count, but not `complaintRecords` (`invariants-community.ts:17-73`). The record array bound, id uniqueness and magnitudes are enforced only at the writer, not re-checked by the invariant hub.
+- **Resolved items not re-reported:** persisted `ComplaintRecord`s exist and are read by response/observation; complaint kind is derived from the persisted record or notice (`complaintKindForNotice`), so a caller cannot relabel a complaint by passing `kind`.
+
+## Findings referenced
+
+- NSC6-01 (High): spray-drift notice/record id divergence enables double answer and default-magnitude over-restoration.
+- NSC6-04 (Medium): `respond_to_complaint` schema requires `neighbourId`.
+- NSC6-08 (Low): `assertCommunity` does not validate persisted complaint records.
+

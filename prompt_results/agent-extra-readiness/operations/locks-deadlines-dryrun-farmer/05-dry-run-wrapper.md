@@ -1,43 +1,46 @@
-# Stage 5 — Dry-run wrapper (`withDryRun`)
+# 5. Dry-run wrapper — `withDryRun` never mutates live state
 
 **Question:** does `withDryRun` guarantee no live-state mutation during a preview?
 
-**Answer: for the state argument, yes — state and args are deep-cloned and the original state
-object is returned. The mutable invocation `context` is passed through unchanged, so the
-guarantee is not total.**
+**Verdict:** yes. Live state is untouched on every preview probed, and `invokeDryRun` returns the original state reference.
 
-## Source-verified mechanism
+## Documented contract
 
-`src/farmbench/tools/dry-run.ts`:
+- `lat.md/tool-domains.md#Dry run` (line 23) — `withDryRun` wraps a tool; `withDryRunEntries` wraps a group; `invokeDryRun` runs the preview without touching farm state; a dry run returns the *original* state with a `DryRunPreview`.
 
-- `withDryRun(tool)` (`:60–68`) returns a tool whose `invoke` calls `invokeDryRun(tool, state, args,
-  context)` when `asRecord(args)['dry_run'] === true`, else the real handler.
-- `withDryRunEntries(entries)` (`:71–78`) applies the wrapper to a domain group; `TOOL_REGISTRY`
-  uses it only for `DRY_RUN_DOMAINS` (`registry.ts:848–852`).
-- `invokeDryRun` (`:27–57`) does `structuredClone(state)` and `structuredClone(args)` (`:34–35`),
-  calls `tool.invoke(previewState, previewArgs, context)` on the clone (`:36`), hashes the
-  preview state (`:37`), computes sorted top-level `previewChanges` (`:38–46`), and returns
-  `{ state, code: result.code, data: preview }` — i.e. the **original** state object, never
-  `result.state` from the clone.
+## Source trace (live callers)
 
-Committed artifact `tests/unit/runner/dry-run-safety.test.ts:14–37` exercises `buy_machine`,
-`hire_worker`, `place_limit_order`, `borrow_operating_line` with `dry_run: true` and asserts
-`result.state === run.state` and an unchanged `stateHash`. (Read as artifact; not executed.)
+- `withDryRun` (`src/farmbench/tools/dry-run.ts:60-70`): only intercepts when `args.dry_run === true`; otherwise calls the real handler.
+- `withDryRunEntries` (`dry-run.ts:71-80`): wraps every entry in a group.
+- Live caller: `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:887-888`) wraps every tool whose domain is in `DRY_RUN_DOMAINS` (352 tools on seed 1).
+- `invokeDryRun` (`dry-run.ts:27-57`) clones `state`/`args` with `structuredClone`, invokes the handler on the clone, hashes both states with `canonicalHash`, and returns `{state, code, data: preview}` where `state` is the untouched original.
+- Public re-export: `src/farmbench/public/ops-tools.ts:5-7`.
 
-`lat.md/tool-domains.md:23` matches the implementation ("deep-clones both state and arguments
-with `structuredClone`, calls the real handler on the clone, returns the original state").
+## Runtime evidence (`seed: "1"`)
 
-## Gap
+From `probes/probe-dry-run.seed1.out`:
 
-- **F5 [Low]** `invokeDryRun` does not clone or isolate `context` (`:31`, `:36`). `ToolInvocationContext`
-  carries mutable seams `gridWorld` and `rollupCache` (`src/farmbench/tools/registry-types.ts:46–54`).
-  Today no dry-run-wrapped handler mutates context: the only context-seam writer candidate,
-  `tools/registry/grid.ts#liveGridSummary` (`:51–62,102`), reads `gridWorld`/`rollupCache`/`seed`
-  and is a read-only `observe` tool (excluded from `DRY_RUN_DOMAINS`). So there is no live leak
-  today, but the "no live-state mutation" guarantee relies on handler discipline rather than
-  enforcement. Fix: in `invokeDryRun`, pass a context with cloned/omitted mutable seams
-  (or assert handlers treat context as read-only and document it).
+- `hire_worker` with `dry_run: true`: `liveStateUnchanged: true` (`stateHashBefore === stateHashAfterDry`), and the preview returned `{dryRun: true, tool: "hire_worker", stateChanged: true, previewChanges: ["extendedSystems","finance","ledger"], previewDigest: "0efa7da7…"}`.
+- The same call without `dry_run` changed the hash (`realStateChanged: true`), proving the mutation was real and only isolated in the preview.
+- `lay_up_machine` with `dry_run: true`: live state hash unchanged (`liveStateUnchanged: true`).
+- `advance_one_day` with `dry_run: true`: live clock unchanged (`clockUnchanged: true`).
 
-**Evidence:** source-verified (`dry-run.ts:27–78`, `registry.ts:848–852`,
-`registry-types.ts:46–54`, `registry/grid.ts:51–62,102`); committed-artifact for the test.
-No runtime probe run.
+From `probes/probe-settlement.seed1.out`: the dry-run `hire_worker` step leaves the hash equal to the pre-call hash (`dryRunNeverMutated: true`), and locks/failures also leave it unchanged.
+
+## What works
+
+- `structuredClone` isolation holds across all probed mutation tools.
+- `previewDigest` and `previewChanges` are computed on the preview state and do not leak into live state.
+
+## What is broken or missing
+
+- No live-state leak found. The defects in this area are in preview *fidelity* (stage 6, F1/F2), not wrapper isolation.
+- Minor robustness note: `invokeDryRun` passes the original `args` (still containing `dry_run: true`) into the handler on the clone. For handlers that branch on `dry_run` this causes the fidelity failures documented in stage 6, and for handlers that echo unknown args it could leak a `dry_run` field into preview data.
+
+## Fixes
+
+- Strip `dry_run` from the args passed to the handler inside `invokeDryRun` (`src/farmbench/tools/dry-run.ts:33-34`), so the wrapper is the single owner of preview semantics (supports F1).
+
+## Evidence classes
+
+- `docs-verified`, `source-verified`, `runtime-probed` (`probes/probe-dry-run.seed1.out`, `probes/probe-settlement.seed1.out`), `test-verified` (`tests/unit/runner/dry-run-safety.test.ts` — 1 pass).

@@ -1,92 +1,61 @@
 # Stage 3 — Land acquisition
 
-**Verdict: Partially functional.**
+## Verdict
 
-Buying, selling and auction wins are implemented with real guards: engine
-quotes, closing costs, lien checks, duplicate-hold checks, unique field ids and
-cash settlement. The gaps are in the surrounding bookkeeping and in the tax
-clock: property tax is assessed only on day 1, land purchases do not feed the
-lender capex/new-debt covenants, auction wins record no purchase basis, and the
-sale path prices basis from the catalog list price rather than the price the
-farmer actually paid (LAND-03, LAND-04). One catalog rent auction can never
-settle (LAND-10).
+**Functional** (source-verified) for the core buy/sell/auction mechanics. Engine-owned
+pricing, closing costs, capital-gain handling, field materialisation, lien/stand
+guards and duplicate-id rejection are present. Residual gaps owned by other stages:
+LAND-03 (`terminate_lease` leak), LAND-05 (parcel lien guard unreachable).
 
 ## Evidence matrix
 
-| Public tool / action | Registration | Availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `buy_land` (`action: buy_land`) | `src/farmbench/tools/registry/leases.ts` order 29, domain `leases`, phase `M/A/E` | phase + agent-admitted | `leasesToolEntries`; `parcelClosingCostsCents`, `parcelMinimumDownPaymentCents`, `revaluedLandQuoteCents`, `recordPurchaseBasis` | adds or converts a `LandParcelState`, adds a field (except buyout), records a land mortgage term loan | Night `accrueTermLoanInterest`; `propertyTaxNight` (day-1 accrual only) | parcel tenure `owned`, `marketValueCents` required by `landMarketValueCents`; lease bought out is marked terminated | returns price, closing, down payment, mortgage, `quoteSource`, `ignoredArgs`; `INSUFFICIENT_FUNDS` names `borrow_operating_line` | `land` debit, `cash` credit, `term_loan` credit for the mortgage | source-verified |
-| `sell_land` (`action: sell_land`) | same file order 29.2 | phase | `leasesToolEntries`; `lienSaleGuard`, `parcelSaleQuoteCents`, `revaluedLandQuoteCents`, `parcelCostBasisCents`, `parcelCapitalGainCents`, `parcelSaleNetCashCents` | removes the parcel and its fields, retires land mortgages, clears CRP duty | none | refused for leased tenure, for a live growing annual stand (`CROP_STAND_BLOCKS_SALE`), or for pledged collateral without release | returns quote, basis, gain, costs, payoff, `priceSource: engine_quote`, `ignoredArgs`; `PRECONDITION_FAILED` names `terminate_crop`/`harvest_field` | cash debit/credit, `professional_fees` debit, `term_loan` debit, `land` credit, `other_income` credit for the gain | source-verified |
-| `get_land_auctions` (`action: get_land_auctions`) | `src/farmbench/tools/registry/land-auctions.ts` order 106 | phase `*` | `landAuctionsToolEntries` | none | none | reads `state.landAuctions` | lot window, `isOpen`, `daysUntilClose`, engine reserve, neighbour bid preview | no posting | source-verified |
-| `bid_on_land_auction` (`action: bid_on_land_auction`) | same file order 107 | phase `M/A/E` | `landAuctionsToolEntries`; `settleLeaseAuction`, `leaseIdentityConflict`, `nextLeaseSequenceId`, `parcelClosingCostsCents` | rent win: adds lease + parcel + field; sale win: adds owned parcel + field | none | refuses `AUCTION_CLOSED`, `ALREADY_HELD`, below-reserve and outbid; records the lot as `won` | returns bid unit, reserve, engine quote, ignored price args, neighbour bids | rent win: no posting (rent later); sale win: `land` debit / `cash` credit | source-verified |
+| Gate | Tool / action | Registration & schema | Availability | Handler → engine mutation | Persisted / invariant | Ledger / NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Sale listing & deadlines | `get_land_auctions` (`leases`, order 106) | `land-auctions.ts`, phase inherited `M/A/E` | always | `engineReserveCentsPerAcre`, `rentAuctionReserveCentsPerAcre`, `neighbourAuctionBids` | read-only | — | `engineReserveCentsPerAcre` | source-verified |
+| Auction bidding | `bid_on_land_auction` (`leases`, order 107) | accepts `auctionId`, `bidCents`/`bidCentsPerAcre`, `dry_run`; ignores `priceCents`/`salePriceCents` | window `closes_day >= day >= opens_day` | `settleLeaseAuction` (rent) or cash purchase (sale) | `landAuctions.lots`, `land.parcels`, `fields`, `leases` | ledger `land` + `cash`; NAV `marketValueCents = min(catalogQuote, paid)` | `settleLeaseAuction` | source-verified |
+| Direct purchase | `buy_land` (`leases`, order 29) | closed schema `{parcelId?, parcel_id?, financed, amountCents, dry_run}` with `anyOf` required aliases | parcel must be unheld, or starting-lease buyout | `parcelClosingCostsCents`, `parcelMinimumDownPaymentCents`, `issueTermLoan`-equivalent mortgage record | `land.parcels.tenure='owned'`, new `fields` row, `termLoans` | ledger `land`/`cash`/`term_loan`, `recordPurchaseBasis` | `parcelClosingCostsCents` | source-verified |
+| Sale | `sell_land` (`leases`, order 29.2) | accepts `parcelId`, ignores `salePriceCents`/`costBasisCents` | must be owned; blocked by crop stand, work order, installed machine, lien | `parcelSaleQuoteCents`, `revaluedLandQuoteCents`, `parcelCapitalGainCents`, `parcelClosingCostsCents`; retires fields, leases, ponds, structures, enrollments, assets | deletes field-bound records, clears CRP, settles rent | ledger `land`/`cash`/`other_income`/`losses`/`term_loan`/`rent` | `parcelCapitalGainCents` | source-verified |
+| Identity | — | `nextFieldId`, `nextLeaseSequenceId`, `leaseIdentityConflict` | — | `assertStateInvariants` unique-id sweep (`parcel`, `field`, `lease`, `leased parcel`) | `invariants.ts:1449` | — | `assertStateInvariants` | source-verified |
 
-## Traced end to end
+## Trace
 
-1. **Opening.** The canonical opening holds exactly one parcel, the 40-acre
-   `home_place_40` starting lease (`src/farmbench/engine/scenario.ts#buildStartingState`).
-   There are no owned parcels at day 1.
-2. **Catalog universe.** `src/farmbench/catalog/data/parcels.json` has six
-   parcels. Five are acquirable: `river_bottom_80` ($5,200/ac), `hill_quarter_160`
-   ($3,400/ac), `irrigated_120` ($6,800/ac), `crp_ready_strip_35` ($1,800/ac) and
-   `dads_place_240` ($7,900/ac), plus the `home_place_40` starting lease held at
-   opening. The
-   land-auction catalog lists rent lots for four of them and sale lots for
-   `crp_ready_strip_35` (reserve $63,000) and `dads_place_240` (reserve
-   $1,896,000). `auction_home_place_rent` targets the already-held starting
-   parcel and is permanently unreachable (LAND-10).
-3. **Purchase pricing.** `buy_land` takes the price from the catalog purchase
-   price or, for a starting-lease buyout, the minimum catalog sale price
-   (`startingLeaseBuyoutPricePerAcreCents`). Closing costs are 2 %
-   (`PARCEL_CLOSING_COST_PCT`). A financed purchase floors the down payment at
-   `parcelMinimumDownPaymentCents` (80 % max LTV), overrides a lower caller
-   amount and echoes it, and records a `land-mortgage-<parcelId>` term loan at
-   the FSA ownership rate with a 40-year-style maturity.
-4. **Sale pricing.** `sell_land` ignores caller `salePriceCents` /
-   `costBasisCents`, prices the parcel from `marketValueCents` when present
-   (else catalog price + closing), revalues it 3 % per elapsed year up to ten
-   years, nets 2 % closing, pays off the mortgage, and posts the gain to
-   `other_income`. A growing annual stand blocks the sale; a failed or
-   perennial stand does not.
-5. **Auction.** `bid_on_land_auction` rejects a won/withdrawn lot, a closed
-   window and an already-held parcel. For a rent lot it creates a fixed lease at
-   the bid per acre. For a sale lot it requires cash for the bid plus closing,
-   books the parcel at `min(catalog quote, cash paid)` and creates the field.
-   Neighbour bids are deterministic (`neighbourAuctionBids`) and the agent must
-   beat the top one.
-6. **NAV.** `src/farmbench/engine/scoring.ts#landMarketValueCents` counts owned
-   parcels at `marketValueCents` and throws if an owned parcel lacks one, so the
-   buy/auction writers must stamp it (they do). Leased parcels contribute no
-   land value; contracted remaining lease rent is a liability
-   (`contractedLeaseRentCents`).
+1. **Engine reserve & competitor outcome**: `bid_on_land_auction` derives the
+   reserve from `engineReserveCentsPerAcre` (rent bands via
+   `rentAuctionReserveCentsPerAcre`; sale lots use the catalog reserve) and calls
+   `settleLeaseAuction` with neighbour bids. A bid below reserve returns
+   `AUCTION_BELOW_RESERVE` with `suggestedBidCents`; a losing bid returns
+   `AUCTION_<reason>` with `topNeighbourBidCentsPerAcre`. A win writes a
+   `landAuctions.lots` row with `status:'won'` and refuses repeat bids
+   (`AUCTION_CLOSED`).
+2. **Rent auction**: a rent win creates a lease via `createLeaseAgreement`
+   (`source:'auction'`), appends a leased parcel and a plantable field, and books
+   the first installment once via `postLedgerEntry` with on-key
+   `settlement:lease-auction-first:${leaseId}:${yearIndex}` (cash portion + payable
+   portion). This is needed because the auction window (days 250–265) follows both
+   canonical installment days.
+3. **Sale auction / `buy_land`**: price comes from the catalog
+   (`purchase_price_cents_per_acre`), closing costs from `parcelClosingCostsCents`
+   (2% quote), and the mortgage from `LAND_MORTGAGE_ANNUAL_INTEREST_BPS` with the
+   80% LTV floor (`parcelMinimumDownPaymentCents`). NAV marks the parcel at
+   `min(parcelSaleQuoteCents, totalCents)` for auction lots / `revaluedLandQuoteCents`
+   for direct buys so a discounted reserve cannot mint NAV.
+4. **`sell_land`**: ignores caller price/basis, computes `capitalGainCents` /
+   `capitalLossCents` from `parcelCapitalGainCents`, nets outstanding lease rent
+   and mortgage payoff (`landMortgageLoans`, `paidLoanIds`) from cash proceeds,
+   refuses when a growing stand (`standBlocksLandSale`), a work order/machine
+   (`parcelEncumbrances`) or a lien (`lienSaleGuard`) blocks sale.
+5. **Field materialisation**: `nextFieldId` issues a unique id; the new field gets
+   soil from `createSoil(soilTextureForClass(...))` and `trafficable: true`.
+   `assertStateInvariants` rejects duplicate parcel/field/lease/leased-parcel ids.
 
-## Reachability arithmetic (source-derived)
+## Gaps
 
-| Path | Number | Consequence |
-| --- | --- | --- |
-| Starting cash / operating line | 10,000,000 / 5,000,000 cents | $100,000 cash and $50,000 line at standard difficulty. |
-| Buyout of the starting 40 acres | min catalog price 180,000 c/ac × 40 + 2 % = 7,344,000 cents | Reachable with opening cash, leaving ~$26,560. |
-| Buy `irrigated_120` cash | 680,000 × 120 = 81,600,000 + 2 % | Not reachable from opening cash; needs credit. |
-| Minimum down on `irrigated_120` | 20 % of 83,232,000 = 16,646,400 cents | Reachable only with credit/line headroom beyond the opening $100k. |
-| `dads_place_240` auction reserve | 189,600,000 cents cash at bid time | Not reachable without a prior credit disbursement. |
-
-## Defects
-
-- **LAND-03 (Medium)** — property tax is accrued only at `clock.day === 1` on
-  acres owned that day (`src/farmbench/engine/property-tax.ts#applyPropertyTax`),
-  so any parcel bought later in the year carries no tax within the horizon.
-- **LAND-04 (Medium)** — land purchases bypass the lender capex/new-debt
-  bookkeeping, and the auction purchase path records no tax basis
-  (`src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction`); the
-  sale path prices basis from catalog list price through
-  `src/farmbench/engine/parcel-transfers.ts#parcelCostBasisCents` rather than
-  the recorded paid basis.
-- **LAND-05 (Medium)** — `buy_land`, `sell_land`, `bid_on_land_auction` and
-  `lease_pasture` do not apply `hasLeaseBindingAuthority` although the other
-  lease verbs do.
-- **LAND-10 (Low)** — `auction_home_place_rent` can never settle because
-  `home_place_40` is already held.
-
-## Limits
-
-No runtime probe. The arithmetic above is source-verified from catalog values
-and constants; it does not prove what a dispatcher call returns.
+- **LAND-05 (Low)**: `sell_land`'s `lienSaleGuard(applications, parcelId)` can only
+  return `SALE_REQUIRES_LIEN_RELEASE` if the parcel id was pledged, but
+  `pledge_collateral` resolves only machines, structures and inventory lots. The
+  guard is dead for land; real land debt is handled by `landMortgageLoans`.
+- **Auction rent timing**: a rent-auction lease pays only the first (day 1)
+  installment at settlement; the day 215 installment was already past. This is
+  deliberate (`F52R-1` comment) but means a day-250 lease pays half the annual cash
+  rent for that lease year.
+- Runtime probe: not performed.

@@ -1,0 +1,81 @@
+{
+  "seed": "1",
+  "crewRowsBeforeHire": 0,
+  "hire": {
+    "ok": true,
+    "code": "OK",
+    "workerId": "W-1"
+  },
+  "crewRowCount": 1,
+  "crewRowKeys": [
+    "workerId",
+    "ppeEligible",
+    "ppeFactor",
+    "ppeStocked",
+    "role",
+    "skill",
+    "fatigue",
+    "resignationRisk",
+    "managerId",
+    "morale",
+    "performance",
+    "certifications",
+    "certAttempts",
+    "nextAttemptDay",
+    "certExamPassProbabilities",
+    "spendLimitCents",
+    "specialty",
+    "stockChoresQualified",
+    "dutyCount",
+    "overdueDutyIds",
+    "standingDuties",
+    "dutyStatus",
+    "lastHoursWorked",
+    "nightExposureCount",
+    "nightWorkExposure",
+    "parlorQualified",
+    "hourlyWageCents",
+    "noShowProb",
+    "hoursUsedToday",
+    "shiftHours",
+    "overtimeMultiplier",
+    "cdlExemptMiles",
+    "activeLoad",
+    "queuedHauls",
+    "blockedHauls",
+    "qualifiedOperations",
+    "directReports",
+    "spanUsed",
+    "spanLimit",
+    "reviewThreshold",
+    "autoVerify",
+    "taskReviewScore",
+    "payAccruedCents",
+    "withheldPayCents",
+    "payrollOverdueDays",
+    "assessedPenaltyCents",
+    "lastPenaltyNight",
+    "rampDaysRemaining"
+  ],
+  "crewRowReferencesHerdCare": [
+    {
+      "workerId": "W-1",
+      "dutyCount": 0,
+      "overdueDutyIds": [],
+      "standingDuties": [],
+      "hasBlockedCapabilities": false,
+      "hasAlternatives": false
+    }
+  ],
+  "herdRowForSameMoment": [
+    {
+      "herdId": "H-001",
+      "due": [
+        "feed_reserve_empty",
+        "water_reserve_empty"
+      ],
+      "dueDay": 1,
+      "enablingTool": "husbandry_task"
+    }
+  ]
+}

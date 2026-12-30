@@ -1,37 +1,58 @@
-# Stage 4 — Weather and climate: good and bad (vernalization)
+# Stage 4 — Weather and climate: good and bad
 
-**Verdict: Fully functional** for the biology and its observation. Evidence class: `source-verified`. *The agronomic timing consequence of the cross-year harvest is covered in stages 5, 6 and 8.*
+## What the source does
+
+- **Thermal time**: `phenology.ts#gddForDay` is canonical Celsius (base 0, upper
+  25, target 1,650); `agronomy.ts` divides into 4 quarter-day steps for the
+  4-phases/day clock. Fahrenheit inputs scale ×1.8 (never ±32) —
+  `catalog/crops.ts#assertCanonicalGddUnits` rejects ambiguous unit keys.
+- **Vernalization gate**: `WINTER_WHEAT_CHILLING_HOURS =
+  VERNALIZATION_REQUIRED_CHILLING_HOURS` (600). Each Night adds
+  `nightChillHoursForSoilTemp(soilTempC)` (24 h below 7 °C, 15% on warm
+  nights) to `stand.vernalizationHours` (`agronomy.ts`, irreversible).
+  `effectiveGddForDay` scales GDD by `vernalizationProgress`; `stageForStandGdd`
+  holds a stand at `vegetative` if `flowering`/`grain_fill`/`mature` is reached
+  without satisfied chilling, and `stageHoldForStand` publishes the diagnosis.
+- **Photoperiod**: `photoperiodFactor` with 12 h critical day length and 0.5
+  sensitivity (`chill-photoperiod.ts`) — winter wheat is the only long-day crop.
+- **Water stress**: `WATER_STRESS_KY.small_grain = { overall: 1.0,
+  boot_anthesis: 1.3 }`; `waterStressStageFor` maps the `flowering` stage to
+  `boot_anthesis`; `etDeficitYieldFactor` applies `1 - Ky(1-ETa/ETm)`.
+- **Bad seasons**: `timing-curves.ts#crustingEmergenceLossFraction` and
+  `replantTriggered`; `weather.ts#hailDamageFactor`/`crop-kill-gates.ts` for
+  flood/drown, frost, hail; `floweringHeatYieldFactor` for heat at flowering;
+  `agronomy.ts` pest/disease pressure.
+- **Fusarium head blight**: `crop-quality.ts#fusariumTimingAdjustment` is called
+  in harvest completion (`crop-completion-harvest.ts` ~1219) and changes the
+  DON/disease outcome; a fungicide timed around Feekes 10.5.1 is the only spray
+  that earns the protection factor (`diseaseWindowSprayValue` + the wheat
+  `wheatNote` in `get_crop_guide`). DON risk reaches the lot as `donRiskPct` and
+  forces `sample` at or above the risk threshold in `settledLotPriceCents`.
+- **Observation**: `get_field_status` publishes `vernalizationProgress`,
+  `vernalizationSatisfied`, `vernalizationDiagnosis`, and the `explain` block
+  with `yieldLimiters` (incl. water, heat, disease, frost).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| GDD basis 0/25 °C, 1,650; Celsius canonical, °F ×1.8 never ±32 | `winter_wheat.json#gdd`; `lat.md/crops.md#Crop development`; `lat.md/core-primitives.md#Units` (`GDD_FAHRENHEIT_PER_CELSIUS_DAY`) | source-verified |
-| `vernalization = TRUE` only crop; 600 chilling hours gate flowering | `winter_wheat.json#gdd.vernalization_included`; `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS:201`; `#stageForStandGdd:650-675` | source-verified |
-| Un-vernalized stand stays `vegetative` even when GDD accrues | `engine/phenology.ts#stageForStandGdd:665-673`; called by `#advanceCropStandTick:761` | source-verified |
-| `get_field_status` publishes vernalization progress + diagnosis | `tools/registry/observability.ts:1036-1072` (`vernalizationProgress`, `vernalizationSatisfied`, `vernalizationEnablingTool`, `vernalizationDiagnosis`) | source-verified |
-| Small-grain Ky 1.0 overall / 1.3 boot–anthesis, right stage | `engine/yield.ts#WATER_STRESS_KY:202`, `#waterStressStageFor:267-269` (`small_grain` + `flowering` → `boot_anthesis`), `#etDeficitYieldFactor:312-327` | source-verified |
-| Crusting, waterlogging, flowering heat, hail, frost, disease | `engine/timing-curves.ts#crustingEmergenceLossFraction/#replantTriggered/#floweringHeatYieldFactor`; `engine/crop-kill-gates.ts#evaluateCropKillGates:200`; `engine/weather.ts#fieldWeather`, `#hailDamageForField`; `engine/yield.ts#diseaseSeverityYieldFactor` | source-verified |
-| Wet/humid head emergence → Fusarium timing window live | `engine/pests.ts#CROP_SPRAY_WINDOWS:1351` (fusarium profile), `#cropSprayWindowAlert:1395`; `engine/crop-quality.ts#fusariumTimingAdjustment:2006`; `engine/observe-alerts.ts:1444` | source-verified |
-| °F input scales ×1.8 | `lat.md/core-primitives.md#Units`; `engine/core/units.ts` (canonical Celsius) | source-verified |
-
-## Complete trace
-
-- **Public tool / action + schema:** `get_observation`, `get_field_status`, `get_crop_guide`, `get_climate`, `forecast` reads (observe/advanced-systems, phase `*`); `spray_field` (field_work) for the head spray; `manage_work_windows` (operations, read/enable).
-- **Registration / availability:** `tools/registry/observability.ts`, `tools/registry/events.ts#eventsToolEntries`, `tools/registry/advanced-systems.ts#advancedSystemsToolEntries`, `tools/registry/field-work.ts`, `tools/registry/work-windows.ts#workWindowToolEntries`.
-- **Handler:** `engine/weather.ts#dailyWeather`, `#forecastWeatherWithConfidence`, `#weatherForStateRead`; `engine/agronomy.ts#quarterlyCropGdd`, `#chillingHoursSincePlanting:1115`, `#nightChillHoursForSoilTemp`; `engine/phenology.ts#effectiveGddForDay:1147`, `#photoperiodFactor:1095`, `#solarGddModifier:1186`.
-- **Engine mutation:** `engine/phenology.ts#advanceCropStandTick` advances GDD/stage and accumulates `vernalizationHours` only at night; `engine/agronomy.ts:1996-2010` feeds `vernalizationHoursDelta` from that night's soil temperature; stress folded via `engine/phenology.ts#dailyQualityProduct:831`.
-- **Scheduler / Night caller:** per-tick `engine/agronomy.ts#createAgronomySystem`; Night closing of quality accumulator and chill credit; `engine/market-system.ts#createMarketSystem` nightly risk stamping.
-- **Persisted state / invariants:** stand `gddAccrued`, `vernalizationHours`, `qualityHistory`, `stage`, `predictedFloweringDay`; `engine/state/invariants.ts` bounds stand fields; `advanceCropStandTick` rejects invalid clock/GDD.
-- **Observation / alert:** `waterStressKyDiagnostics` published (`engine/observe-alerts.ts:1622`, `engine/observe-views.ts:3863`, `tools/registry/observability.ts:944`) — **resolved** advisory-only concern; `cropSprayWindowAlert` raises `spray_field` alert only in the open Fusarium window; forecast bands via `engine/observe-alerts.ts#publishedForecastBand`.
-- **Ledger / NAV settlement:** weather itself posts no cash; losses flow through harvest settlement and valuation; `growingCropValueCents` scales by `gddAccrued/gddTarget`.
-- **Exact symbols:** as in matrix; all `source-verified`.
+| 0/25 °C GDD, Celsius, ×1.8 conversion guard | `catalog/crops.ts#assertCanonicalGddUnits`, `phenology.ts#gddForDay` | source-verified |
+| Vernalization gate blocks flowering/maturity | `phenology.ts#stageForStandGdd`, `#effectiveGddForDay`, `#vernalizationSatisfied` | source-verified |
+| Night chill accrues from soil temperature | `agronomy.ts` (`nightChillHoursForSoilTemp`), `chill-photoperiod.ts` | source-verified |
+| Ky 1.0 / 1.3 consumed at boot–anthesis | `yield.ts#WATER_STRESS_KY`, `#waterStressStageFor`, `#etDeficitYieldFactor` | source-verified |
+| Fusarium timing changes infection/DON | `crop-quality.ts#fusariumTimingAdjustment`, `crop-completion-harvest.ts` | source-verified |
+| Crusting / replant / heat / hail / disease | `timing-curves.ts#crustingEmergenceLossFraction`, `#replantTriggered`, `#floweringHeatYieldFactor`, `crop-kill-gates.ts` | source-verified |
+| Vernalization progress published | `tools/registry/observability.ts` (`vernalizationProgress`) | source-verified |
 
 ## Findings
 
-No defect in the weather/vernalization model itself. The previously advisory-only `waterStressFactor` is correctly labelled and the live ET-deficit path is used. The Feekes spray-window *calendar anchoring across the year boundary* is WW-02 (High) in stages 5/9.
+- **WW-04 (Medium)**: `waterStressFactor` is advisory-only; live path is
+  `etDeficitYieldFactor`/`WATER_STRESS_KY`.
 
-## Resolved since prior audit
+## Regression scenarios
 
-- Vernalization flowering gate resolved (`stageForStandGdd` returns `vegetative` until 600 chill hours).
-- `waterStressKyDiagnostics` / `etWaterQualityCounterfactual` now live in observation/view/tool paths.
+- Positive: a stand that accrues 1,650 °C-days without 600 chilling hours stays
+  `vegetative`, `vernalizationProgress < 1`, and does not flower.
+- Negative: a wet/humid flowering window with no Feekes 10.5.1 fungicide raises
+  `donRiskPct` to sample grade at sale.
+

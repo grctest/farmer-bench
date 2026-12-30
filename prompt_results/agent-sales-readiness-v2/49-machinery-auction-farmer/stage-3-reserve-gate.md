@@ -1,65 +1,51 @@
-# Stage 3 - Reserve gate
+# Stage 3 — Reserve gate
 
-Question: `auctionMeetsReserve` - does a failed reserve actually block
-settlement?
-
-## Design intent
-
-`lat.md/machinery-labor.md#Acquisition and auctions` and
-`lat.md/tool-catalog.md#Machinery and labor` describe the reserve as gating the
-sale: `auctionHammerWithReserve` gates the reserve on the gross hammer, and the
-listing description says the reserve is compared against gross, not the net
-after commission and transport.
-
-## Code trace
-
-`src/farmbench/engine/machinery.ts#auctionMeetsReserve` (lines 2013-2027) returns
-`true` when the reserve is `undefined`/`null`, validates both numbers as
-non-negative safe integers, and otherwise returns `grossCents >= reservePriceCents`.
-
-Live callers:
-
-- `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`
-  (lines 230-234): when `reserveMet` is false it does **not** run
-  `auctionSettlement`, does not remove the machine and marks the listing
-  `not_sold`.
-- `src/farmbench/engine/machinery.ts#auctionHammerWithReserve` (lines 2033-2050),
-  consumed by `observe-views.ts#buildSalesObservationSlices`.
-
-The failed branch (`machinery-auction.ts`, lines 234-291) posts the flat failed-sale
-fee once (see stage 5), stamps `realisedPriceCents` and `relistCostCents`, and
-returns `{ sold: false, reserveMet: false, reason: 'reserve_not_met' }`.
-
-## Probe (`--seed 1`, utility tractor)
-
-- Reserve `999,999,999c`, hammer `934,384c`:
-  `{ sold: false, reserveMet: false, reason: "reserve_not_met" }`; machine stays in
-  the fleet; cash changes by exactly `-7,500c`.
-- Reserve `0c` after relisting: `{ sold: true, grossCents: 934,384,
-  proceedsCents: 891,352 }`; machine removed.
-- No reserve at all is treated as `true` (`auctionMeetsReserve` returns true),
-  so a listing without a reserve always sells.
-
-## What works
-
-- A failed reserve genuinely blocks settlement: no machine removal, no
-  `auctionSettlement`, listing moves to `not_sold`.
-- The comparison is disclosed as gross-basis in tool data (`reserveBasis:
-  "gross"`) and in the tool description.
-
-## What is missing for an agent
-
-- The reserve is fixed at listing time and there is no tool to amend it on an
-  open listing. The only correction path is fail -> pay 7,500c -> relist
-  (`relist_machine_auction` accepts a new reserve). With no working pre-listing
-  net quote (F49-01), a first reserve is a blind bet.
-- There is no guard or warning when the reserve exceeds the engine's maximum
-  possible hammer; the agent learns only after paying the failed-sale fee.
-- Reserve is compared to gross while the cash outcome is net
-  (`auctionSettlement`: 3% commission + 15,000c transport). The net preview that
-  would close that gap lives only in the schema-dead `get_auction_quote`
-  (F49-01).
+Question: `auctionMeetsReserve`: does a failed reserve actually block settlement?
 
 ## Verdict
 
-**Works** as a gate; the surrounding decision support is weak (F49-01).
+**Pass.** The reserve is compared against the gross hammer; a failed reserve returns
+`OK` with `sold: false`, marks the listing `not_sold`, keeps the machine in state,
+charges the failed-sale fee, and blocks any further settlement until a relist.
+
+## Source trace
+
+- `src/farmbench/engine/machinery.ts#auctionMeetsReserve`: `grossCents >= reserve`
+  (no reserve → `true`; equal → `true`; invalid numbers throw).
+- `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
+  (`settle_machine_auction`, around line 354) calls `auctionMeetsReserve(grossCents,
+  listing.reservePriceCents ?? null)` before any cash/ledger mutation.
+- `reserveBasis: 'gross'` is echoed in both the listing and settlement payloads; the
+  reserve is not compared to the net after 3% commission and 15,000c transport.
+- `listing.status === 'not_sold'` short-circuits a second settle with
+  `NEEDS_RELIST`, so a failed reserve cannot be settled twice.
+- Pure probe: `auctionMeetsReserve(742500, 742500) === true`,
+  `auctionMeetsReserve(742500, 742501) === false`,
+  `auctionMeetsReserve(742500) === true`.
+
+## Runtime probe (`--seed 1`)
+
+`planter_8row` (quote gross 735,675) listed with reserve 900,000:
+
+- `settle_machine_auction` returned `OK`, `sold: false`, `grossCents: 735,675`,
+  `reserveCents: 900000`, `reserveMet: false`, `reason: 'reserve_not_met'`.
+- Cash delta **−7,500c**; listing persisted with `status: 'not_sold'`,
+  `realisedPriceCents: 735675`, `relistCostCents: 7500`.
+- A second `settle_machine_auction` on the same listing returned `NEEDS_RELIST`
+  without touching cash or state.
+- A notice `MACHINE_AUCTION_UNSOLD` was emitted with
+  `enablingTool: 'relist_machine_auction'`; the machine remained in
+  `state.machinery.machines`.
+
+## Broken edge
+
+The reserve is never surfaced through `get_observation` because the whole
+`sales.auctions` slice is pruned (`machineListingsDropped: 1`), so the agent cannot
+see "reserve not met / relist needed" in observation; it must read the settle
+response or notices. See stage 1.
+
+## Fix
+
+Publish the listing status and `reserveMet` through a non-pruned observation
+surface (see stage 1 fix 1). The gate itself needs no change.
+

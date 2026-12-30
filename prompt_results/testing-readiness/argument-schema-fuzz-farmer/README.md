@@ -1,52 +1,63 @@
-# Argument / schema fuzz farmer - testing-readiness record
+# Testing prompt: The argument / schema fuzz farmer
 
-Prompt: `prompts/testing_prompts/15-argument-schema-fuzz-farmer.md` (file 15 of the batch).
-Project: `/workspace/farmer-bench`. Fixed seed `1`; no live model provider.
+Audit report for `prompts/testing_prompts/15-argument-schema-fuzz-farmer.md`.
+Re-derived from current source and executed fixed-seed probes on **2026-12-28**.
 
 ## Verdict
 
-**Technical: PASS with low-severity gaps.** The tool boundary is predictable: malformed
-arguments become structured `VALIDATION_ERROR`s, aliases normalize without deleting the
-original, required alternatives name their paths, unknown enums and wrong types are rejected,
-oversized payloads hit `PAYLOAD_TOO_LARGE`, and no handler crashed the session in the fuzz
-sweep. Registry census: 517 tools in `TOOL_REGISTRY`, 524 provider-visible names (7 provider
-aliases), **0** tools reduced to `['action']` in the provider schema, and **0** permissive
-schemas in the rollout report.
+**Partially conformant — validation is crash-free and mostly predictable, but the
+provider-facing schema and dispatch validation do not agree on a material set of
+arguments.**
 
-Open gaps (all low): four hand-written schemas are not closed; 34 engine `*_CODE`
-constants sit outside the registered tool result-code union; the three-strike lock does not
-count schema-validation failures; id strings have no per-argument length bound (the 64 KiB
-payload cap is the only one).
+Evidence classes:
 
-**Economic result: not applicable.** This is a tool-surface test; expected rejections are
-successful outcomes.
-
-## Documents
-
-| Document | Covers |
+| Class | Used for |
 |---|---|
-| [alias-and-schema-probe.md](alias-and-schema-probe.md) | registry census, alias normalization, schema fallbacks, per-tool fuzz sweep |
-| [codes-and-boundaries.md](codes-and-boundaries.md) | result codes, classification, envelopes, dispatcher boundaries, phase/availability |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
-| [verification.md](verification.md) | probe commands and results |
+| `source-verified` | Every `src/...ts#symbol` and `lat.md/...` reference cited below, inspected in the current tree |
+| `runtime-probed` | Fixed-seed (`--seed 1`) provider-free probes through `createRun` / `createSession` / `invokeToolCore` and direct `validateToolArgs` / `validate` calls |
 
-## Evidence labels
+Runtime summary:
 
-- **source-verified** - read in this checkout (`file:symbol`).
-- **runtime-probed** - `/tmp/opencode/probe-fuzz.ts`, `probe-fuzz2.ts`, `probe-fuzz3.ts`,
-  executed with Bun 1.4.5, seed 1, in-memory sessions.
-- **committed-artifact** - `src/farmbench/api-manifest.json`,
-  `src/farmbench/tools/input-schema-fallbacks.json`.
+- **533** provider-visible tools: **526** registry entries + **7** advertised name aliases, **0** placeholders.
+- Schema rollout: **111** hand-written, **415** generated, **0** permissive.
+- **58,165** `validateToolArgs` fuzz calls: **0** throws.
+- No handler crash and no state mutation observed on malformed calls (state hash unchanged).
+- Required-argument alternatives (49 tools) reject `{}` with `VALIDATION_ERROR`; required spellings are present after alias canonicalization.
+- Phase gating agrees with `isToolAvailableInPhase` in all five phases (`M/A/E` counts 522, 522, 524; `N/R` 220 each).
+- `isFailedEnvelope` / `isSuccessfulEnvelope` narrow correctly on observed failure/success envelopes.
+- **High-severity defects:** **497** provider-declared keys across **136** tools are rejected by dispatch validation; alias normalization injects unadvertised keys that closed schemas reject; alternate snake/camel spellings of **1,717** advertised keys are rejected across **260** tools.
+- **Silent acceptance:** three hand-written schemas are not closed (`repair_machine`, `recalibrate_sensor`, `get_herd_status`) and accept arbitrary unknown keys; `get_herd_status` returns `OK` for `{madeUpKey: "x"}`.
+- **Opaque failure:** `manage_livestock` with an unknown action returns bare `NOT_FOUND` (`rawCode: UNKNOWN_ID`) with no allowed-action hint; `get_field_status` with an unknown field returns `{fields: []}` and `rawCode: UNKNOWN_ID` with no `message` or `enablingTool`.
 
-## Prior report leads (replaced, not trusted)
+## Report contents
 
-- "Several engine refusal-code constants are not members of the registered union" -
-  **still true**, refined to 34 constants (F-2).
-- "Alias mirroring leaves the original snake key, which a closed schema may reject" -
-  **not reproduced**: with correctly typed values, 0 of 390 alias/tool pairs are rejected
-  (the earlier rejection was a wrong-typed probe value).
-- "Duplicate JSON keys are resolved before the dispatcher" - **still true** by
-  `JSON.parse` semantics (Info).
-- "`FARMBENCH_STRICT_SCHEMAS` changes the accepted surface" - **now moot for schema
-  presence**: the rollout report has 0 permissive tools; the flag still narrows the handler
-  key surface for generated tools.
+- [verification.md](verification.md) — evidence ledger, probe commands and symbol anchors
+- [alias-and-schema-probe.md](alias-and-schema-probe.md) — schema coverage, alias normalization and provider/dispatch parity
+- [codes-and-boundaries.md](codes-and-boundaries.md) — codes, envelopes, phase gating, discoverability
+- Per-domain tool documents:
+  - [observation-and-memory.md](observation-and-memory.md)
+  - [field-and-animals.md](field-and-animals.md)
+  - [money-and-risk.md](money-and-risk.md)
+  - [markets-and-logistics.md](markets-and-logistics.md)
+  - [machinery-and-labor.md](machinery-and-labor.md)
+  - [info-compliance-systems.md](info-compliance-systems.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes
+
+## Design references read first
+
+- `lat.md/tool-domains.md`
+- `lat.md/tools.md`
+- `lat.md/error-model.md`
+- `lat.md/public-api.md`
+- `lat.md/runner-internals.md`
+- `lat.md/tool-catalog.md`
+- `README.md`
+
+## Method
+
+A fixed-seed session (`seed: "1"`) was created with `createRun` and `createSession`.
+No live model provider was invoked. Direct boundary validation was exercised for
+every provider-visible tool with no arguments, action-only calls, wrong types,
+out-of-range values, unknown enum values, oversized strings/arrays, unknown keys,
+non-object shapes, and snake/camel aliases. Dispatch behaviour was then probed on a
+representative set of valid and malformed calls in a live session.

@@ -1,89 +1,50 @@
-# Stage 7 — Avoidance payoff
+# Avoidance payoff
 
-**Question:** compare a compliant harvest and a wet-held harvest under `--seed 1`;
-the penalty must cost real money.
+## Scope
 
-## What the docs say
+Compare a compliant harvest and a wet-held harvest under `--seed 1`; the penalty must cost real money.
 
-- `lat.md/crops.md` (Hauling and storage): a wet lot carries a holding clock;
-  warm wet storage raises the mycotoxin index; index 50 grades `sample` at every
-  grain outlet.
-- `lat.md/crop-operations.md` (Hauling and storage): the Night shrink path
-  prices spoilage and heating; `dryGrainLot` resets the clock once dry.
-- `lat.md/compliance-trade.md` (Application label checks / Food safety): PHI
-  breaches and residue failures are priced.
+## Runtime probes (seed 1) — `runtime-probed`
 
-## What actually costs money (source-verified)
+### PHI avoidance (compliant vs inside-interval harvest)
 
-A wet-held harvest pays up to four separate charges:
+Two otherwise identical 40-acre corn harvests (same seed, same stand, day 250 evening) were sold with `sell_spot`:
 
-1. **Night shrink / heating loss** while stored wet:
-   `market-system.ts#createMarketSystem` → `drying.ts#grainNightShrinkLoss`,
-   `#siloHeatingLossBu`, with a `SILO_HEATING` notice. This removes bushels
-   (inventory value, therefore NAV) every Night.
-2. **Sample-grade haircut at sale** when the index reaches 50:
-   `effectiveGradeForLot` → `spotQuoteForLot` → `settledLotPriceCents`
-   (`sample` = 0.15).
-3. **PHI violation fine** if harvested inside the interval: a `spray_label`
-   violation, 5,000 cents when caught by the 10%/night inspection lottery
-   (`compliance-night.ts#inspectionLotteryNight`).
-4. **Residue failure fine** (30,000 cents) plus a 10-point buyer-standing hit if
-   the lot fails the screen.
+| | Compliant (no spray in PHI) | PHI breach (sprayed day 249, harvested day 250) |
+|---|---|---|
+| Lot grade | US No. 1 (quoted) | `sample` |
+| Effective price | 460 c/bu | 391 c/bu |
+| Gross revenue | 3,312,000 c | 2,815,200 c |
+| Cash delta | +3,303,720 c | +2,808,162 c |
+| NAV after sale | 25,613,173 c | 25,118,408 c |
+| **Difference** | | **−495,558 c revenue / −494,765 c NAV (≈ $4,955.58 / $4,947.65)** |
 
-A compliant harvest pays none of (2)-(4), and avoids (1) by drying.
+### Wet-holding avoidance (dry vs 48-hour wet hold)
 
-## Quantified comparison
+Two 1,000 bu corn lots, dry (13%, 20 °C, 0 h) vs wet (20%, 25 °C, 48 h):
 
-Fixed-input probes (pure functions, not a season):
+| | Dry-held | Wet-held |
+|---|---|---|
+| `mycotoxinRiskIndex` | 0 | 86.4 |
+| Settlement grade | US No. 1 | `sample` |
+| Effective price | 460 c/bu | 391 c/bu |
+| Paid qty | 1,000 bu | 932.5 bu (6.75% shrink) |
+| Drying fee | 0 | 30,000 c |
+| Net cash | 458,850 c | 333,757 c |
+| **Difference** | | **−125,093 c (≈ $1,250.93)** |
 
-```text
-# 1,000 bu corn, book 500 c/bu, market 450 c/bu
-{"no1Cents":450,"sampleCents":383,"gradePenaltyCents":67000,
- "dryingCostCents":8000,"outputBushels":941.18,"dryingCheaperThanPenalty":true}
+### Avoidance cost of the violation itself
 
-# 20% moisture, 48 wet hours at the settlement 20 C fallback
-{"moisturePct":20,"tempC":20,"wetHours":48,"risk":57.6,"sample":true}
-```
+The recorded `spray_label` violation goes into the Night inspection lottery (`inspectionLotteryNight`, `compliance-night.ts:14`) at 10% nightly base probability with `INSPECTION_FINE_CENTS.spray_label = 5,000` (escalating ×1.25 per prior offence). `runDetectionSweep` over 365 nights, 20 planted violations, 10% probability: 7,300 violations → 842 inspected/fined, total 5,512,500 c (observed 12% detection). The per-violation expected fine is ~750 c in addition to the haircut.
 
-So at a binding quote the downgrade costs 67,000 cents on 1,000 bu while drying
-costs 8,000 cents plus fuel/shrink. The penalty is real money and the avoidance
-is cheaper.
+## Verdict for this stage
 
-Committed artifact (seed 3, not seed 1): the reference lens
-`15-mycotoxin-phi-downgrade-farmer` records a **+28,940-cent cash delta** for
-`phi-clear` over `phi-downgraded` (`docs/reference/scripted-year-baseline.json`).
-It is a one-day proxy that stamps `US No. 1` vs `sample` on a lot; it does not
-exercise a real PHI breach or wet holding.
+**Payoff is real and sized.**
 
-## Verdict
+- Respecting the PHI saves ~$4,950 on a 7,200 bu corn lot (15% of gross).
+- Drying or avoiding a wet hold saves ~$1,250 per 1,000 bu (grade + shrink + drying fee).
+- The avoidance incentive is economically meaningful relative to the $5,000 inspection fine hazard.
 
-**Works when the market quote binds; not guaranteed.**
+## Caveat
 
-- The grade penalty is fully absorbed by the book-value cap when the market
-  quote is above the lot's booked value per bushel (stage 4, M-04: probe shows
-  No. 1 and sample both paying 500 at a 600-cent market).
-- The PHI penalty can be inverted by M-01 (a `sample` stamp is lighter than a
-  natural `sprout_damaged`/`heat_damaged` grade).
-- No committed `--seed 1` end-to-end probe exists for wet-held vs dried harvest;
-  the operator forbids the test suite and a 365-day run is compute-heavy, so none
-  was run here.
-
-Recommended committed probe (deterministic, cheap to add as an integration
-fixture, not run in this audit):
-
-```text
-farmbench run --driver scripted_farm_year --seed 1   # baseline
-# plus a fixture that harvests the same field with (a) 60 wet hours before drying
-# and (b) immediate drying, asserting: effectiveGrade lot (b) better, sale cash (b) higher.
-```
-
-## Evidence
-
-Source-verified: `engine/market-system.ts#createMarketSystem`,
-`engine/drying.ts#grainNightShrinkLoss`, `#siloHeatingLossBu`,
-`#mycotoxinRiskIndex`, `#effectiveGradeForLot`, `#clearWetClockIfDry`,
-`#dryGrainLot`; `engine/market-sale-paths.ts#settledLotPriceCents`;
-`engine/finance/compliance-night.ts#inspectionLotteryNight`.
-Committed-artifact: lens `15-mycotoxin-phi-downgrade-farmer`, seed 3,
-`deltaCents: 28940`, in `docs/reference/scripted-year-baseline.json`.
-Fixed-input probes: output quoted above.
+- The lot's pre-sale `valueCents` and NAV are identical for compliant and PHI lots (25,621,440 c), so the penalty is only realized when the lot is sold. An agent that holds grain to year-end still sees the haircut in the forced-liquidation mark if the outlet is exercised, but the holding mark does not reflect it. See F-04.

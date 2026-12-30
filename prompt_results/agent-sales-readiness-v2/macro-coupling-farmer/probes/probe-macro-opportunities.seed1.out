@@ -1,0 +1,48 @@
+{
+  "seed": "1",
+  "opportunityCount": 8,
+  "opportunities": [
+    {
+      "id": "sell_cull",
+      "tool": "send_to_processing",
+      "enablingTool": "send_to_processing"
+    },
+    {
+      "id": "poultry",
+      "tool": "manage_poultry",
+      "enablingTool": "manage_poultry"
+    },
+    {
+      "id": "crop",
+      "tool": "plant_field",
+      "enablingTool": "plant_field"
+    },
+    {
+      "id": "livestock_processing",
+      "tool": "send_to_processing",
+      "enablingTool": "send_to_processing"
+    },
+    {
+      "id": "herd",
+      "tool": "manage_livestock",
+      "enablingTool": "manage_livestock"
+    },
+    {
+      "id": "health",
+      "tool": "schedule_health_programme",
+      "enablingTool": "schedule_health_programme"
+    },
+    {
+      "id": "bootstrap_herd",
+      "tool": "buy_livestock",
+      "enablingTool": "buy_livestock"
+    },
+    {
+      "id": "buy_ppe",
+      "tool": "buy_ppe",
+      "enablingTool": "buy_ppe"
+    }
+  ],
+  "hasSellSpot": false,
+  "hasMarketRhythm": false
+}

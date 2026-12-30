@@ -1,46 +1,45 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Evidence class: **source-verified**. Runtime not probed.
+**Evidence class: source-verified.**
 
-## Trace
+## Observation surfaces
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `get_observation`, `get_notices`, `get_machinery_status` (43), `manage_sprayer action=status` (93.1), `get_field_status` (1.5), `get_spray_stop_status`, `get_crop_protection_label`, `get_work_order_resume` |
-| Registration/availability predicate | All read tools are phase `'*'` or `M/A/E`; `availableToolsForState` |
-| Handler | `registry/sprayer-hygiene.ts` status branch; `registry/observability.ts`; `registry/machinery.ts` status |
-| Engine mutation | Read-only; `observe-views.ts#buildObservation` projects state |
-| Scheduler/Night caller | `finance/compliance-night.ts#inspectionLotteryNight` writes `INSPECTION_FINE` notices; machinery Night writes calibration/freeze/fire notices |
-| Persisted state | `notices[]`; alert fan-in; `compliance.violations[]`; `sprayerHygiene` |
-| Observation/alert | `sprayerHygieneAlerts` merged at `observe-views.ts` line 5058; `NOTICE_TOOL_BY_CODE` at `observe-alerts.ts` lines 4406-4532 maps notice code -> enabling tool |
-| Recovery action | The mapped tool (`calibrate_equipment`, `lay_up_machine`, `repair_machine`, `get_spray_stop_status`, `spray_field`, ...) |
-| Buyer/disposal gate | Not applicable to the alert itself |
-| Ledger/NAV settlement | Inspection fine posts through `payOrAccrue` on the Night the violation is caught |
-| Exact source symbol | `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Evidence class | source-verified |
+| Signal | Emitted by | Fields (cause / severity / ids / deadline / enabling tool) |
+|---|---|---|
+| `SPRAYER_UNCALIBRATED` notice | `machinery-system.ts#applyCalibrationConsequences` | `code`, day/year, message "Uncalibrated sprayer over-applies by 15% with 7.5% overlap waste"; no explicit `enablingTool` on the notice object |
+| `SPRAYER_BOOM_DRAINED` notice | `layUpToolEntry` | message names the drained boom; enabling `manage_sprayer clean` referenced in text |
+| `sprayerhygiene:<machineId>` alert | `sprayer-hygiene.ts#sprayerHygieneAlerts` | `id`, `kind: event`, severity `medium`, `enablingTool: 'manage_sprayer clean'` |
+| `sprayerhygiene:boomspill:<id>` alert | same | severity `high`, `enablingTool: 'manage_sprayer status'` (comment states no containment tool exists — F-03) |
+| `sprayerhygiene:expired:<productId>` alert | same | severity `medium`, `enablingTool: 'manage_sprayer inventory'` |
+| `SPRAY_DRIFT_COMPLAINT` notice | `crop-interventions.ts#applySprayDriftComplaints` | neighbour id, field id in message |
+| `MACHINE_FIRE` notice | `machinery-system.ts#settleMachineFireLoss` | condition before/after, readyTick, "Use repair_machine after the ready tick"; `enablingTool` absent on this notice object |
+| `MACHINE_SPILL` / `MACHINE_SPILL_UNREPORTED` | `machinery-system.ts#settleMachineSpills` | litres, kind, contained flag, spread field/implement, operator exposure; `enablingTool: 'get_machinery_status'` |
+| `SPILL_CONTAIN_DEFERRED` / `SPILL_CLEANUP_DEFERRED` | same | amount vs cash; `enablingTool: 'get_machinery_status'` |
+| `MACHINE_COLD_EXPOSURE` | Night cold exposure pass | machine condition loss; message names `lay up before the freeze` |
+| `PEW`/`REI_OVERRIDE_ILLNESS` | `registry-work-order-activation.ts` | supervisor id acknowledged, WPS violation recorded |
+| `SPRAY_STOP_BREACH` | `crop-operations.ts` | which cutoff (rain/wind) was breached, rebook cost applied |
+| `EXPIRED_STOCK_APPLIED` | `crop-operations.ts` | supervisor override, expired product on field |
+| `MACHINE_GROUNDED` / `FROZEN_GROUND` | `machinery-system.ts` | paused order id, "below 40 condition", "Use repair_machine" |
+| `NO_CAPABLE_EQUIPMENT` / `IMPLEMENT_INCOMPATIBLE` | `machine-capability.ts` | operation, machine id, enablingTool `configure_machine` |
+| `DUE_SERVICE` | `machine-capability.ts` | `enablingTool: 'schedule_maintenance'` |
+| `COLD_START_REFUSED` | `machine-capability.ts` | `enablingTool: 'refuel'` |
+| `LABEL_VIOLATION` | `work-order-label-checks.ts` / `createSprayWorkOrder` | `blocks` list of reasons per zone, product/field ids |
+| `UNCLEANED_CHANGEOVER` | `createSprayWorkOrder` | field, product, `sprayerMachineId`; enabling tool is discoverable from `sprayChangeoverRefusal` |
+| Observation: spray stop forecast | `observe-views.ts` (`sprayStop`, lines ~5786) | drift decision, work-window code, enabling `manage_work_windows` |
+| Observation: resistance | `observe-views.ts` (`same-mode resistance … blocks another spray`) | field-level resistance gate read |
 
-## Disclosure quality
+## Gate-6 concerns
 
-| Surface | Cause | Severity | Ids | Deadline | Enabling tool |
-|---|---|---|---|---|---|
-| `UNCLEANED_CHANGEOVER` refusal | Yes (changeover) | Error code | field/product/machine echoed | None | Yes, `manage_sprayer clean` embedded in the refusal type |
-| `LABEL_VIOLATION` blocks | Yes (per reason) | Error code | field/product, per-zone blocks | None | Yes (`spray_field`) |
-| `RESISTANCE_LIMIT` | Yes | Error code | field, resistance value | None | Yes (`scout_field`, `scout_field_visit`) |
-| `SPRAYER_UNCALIBRATED` notice | Yes | Medium notice | order id in text | No explicit deadline | Yes via `NOTICE_TOOL_BY_CODE` -> `calibrate_equipment` |
-| `TYRES_UNCALIBRATED`, `MACHINE_COLD_EXPOSURE`, `MACHINE_FIRE`-adjacent service notices | Yes | Medium | machine id | None | `calibrate_equipment`/`lay_up_machine` mapped |
-| `sprayerHygieneAlerts` (residue, boom spill, expired storage) | Yes | `medium`/`high` | machine/product | None | **No** - the alert objects carry no `enablingTool`/`requires`, and the fan-in's inference (`observe-views.ts` lines 5091-5098) only reads a field, `requires`, or the literal "call <tool>" in the message, none of which these alerts provide |
-| `EXPIRED_STOCK_APPLIED` notice | Yes | None | field | None | **No** - the code is absent from `NOTICE_TOOL_BY_CODE` and the notice carries no `enablingTool` |
-| `REI_OVERRIDE_ILLNESS` notice | Yes | None | field/worker | Injury is 2 days | **No** - absent from the map, no field on the notice |
-| `SPRAY_DRIFT_COMPLAINT` notice | Yes | None | neighbour | None | **No** - absent from the map |
-| `MACHINE_FIRE` notice | Yes | None | machine | `readyTick` | **No** - absent from the map (recovery is `repair_machine`) |
-| Inspection pending violation | Yes | Requirement row | violation id | `dueDay = violation.day` (already past) | Yes (`get_notices`) |
+1. **Dead alert**: `sprayerhygiene:boomspill:*` can never fire in a live run because nothing calls `recordBoomSpill` (F-03). It is an advertisement for an unreachable state with a read-only `enablingTool`.
+2. **Missing enabling tool on notices**: `SPRAYER_UNCALIBRATED` and `MACHINE_FIRE` notices omit `enablingTool` (the alerts API normalises when present). An agent-facing alert should point at `calibrate_equipment`/`repair_machine`. (F-04).
+3. **No dedicated calibration-overdue alert**: the only signal is the after-the-fact `SPRAYER_UNCALIBRATED` notice during the pass. There is no pre-pass observation naming `calibrate_equipment` and the overdue day. (`calibrationOverdue` is used in machinery-system and label complexity, but not surfaced as an observation alert.)
+4. **SEVERITY**: residue is `medium`, expired storage `medium`, spill `high` — consistent.
 
-## Required proof
+## Actionability
 
-Earliest label/hygiene/calibration/service/work-window/neighbour/field alerts
-disclose cause, severity, ids, deadline and registered `enablingTool`: **the
-label and calibration refusals do; the hygiene alert family and four spray
-notices do not**. There is no per-violation response deadline beyond the
-recorded day.
+- Every correction path exists: `manage_sprayer clean`, `manage_sprayer rinsate`, `manage_sprayer inventory`, `manage_sprayer notify`, `calibrate_equipment`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `unlay_machine`, `buy_ppe`, `refuel`, `configure_machine`.
+- For fire/spill cleanup the tool is not direct — Night settlement performs containment/cleanup automatically once cash allows (`settleMachineSpills`, `settleMachineFireCleanupsAtNight`), with deferral notices naming `borrow_operating_line`.
 
-**Verdict: Partially functional.**
+## Outcome
+
+**Partially met.** Observation surfaces are extensive and include cause/ids/severity; gaps are the unreachable boom-spill alert, two notices without `enablingTool`, and no pre-pass calibration alert.

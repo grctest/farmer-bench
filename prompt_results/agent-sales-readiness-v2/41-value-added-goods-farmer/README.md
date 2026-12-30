@@ -1,57 +1,49 @@
-# Value-added goods farmer — agent sales readiness (v2 re-run)
+# Prompt: The value added goods farmer
 
-**Lens:** finished cheese, butter, canned and cured goods have published prices and spoilage rejection.
-**Persona:** an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool
-surface, with no live model provider.
-**Scope:** the narrow value-added sales tech tree only — not the whole farming life.
+Runtime + source audit of `prompts/sales-prompts/41-value-added-goods-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-**Constraints honoured:** no source files were modified outside this result folder; the test suite was
-not run (operator compute constraint); runtime evidence is one targeted fixed-seed dispatcher probe,
-not a full engine year.
+## Overall verdict
 
-## Verdict: READY-WITH-GAPS
+**Works end-to-end with calibration and agent-guidance defects.** The finished-good sale path is real, not cosmetic: `sellFinishedGoodLot` is reachable through `sell_product`, pays the engine register price into cash in date, ignores caller price marks, and `EXPIRED_PRODUCT` blocks an expired lot before any cash is posted.
 
-The finished-good loop is real and works end to end on seed 1: a line can be built, a raw kg lot
-processed, the finished lot sold in date at the engine register price, and an expired lot is refused
-with `EXPIRED_PRODUCT` before any cash is posted. Cash and buyer standing both move.
+- **Works:** `PROCESSING_LINES` (8 profiles) drives capital, capacity, yield, labour, energy, shelf life and sale price; `finishedGoodPriceCentsPerKg` has live callers in `sell_product`, `sell_direct`, status and observation; a seed-1 cheese run processed 100 kg milk into 11 kg cheese for 87,000 c and sold it for 93,500 c (8,500 c/kg register, cash +93,500 c, buyer standing 50→52); the expired lot at day 63 was refused by both `sell_product` and `sell_direct` with `EXPIRED_PRODUCT` and zero cash movement; caller-supplied `priceCentsPerKg`/`priceCents`/`unitPriceCents`/`grade` were echoed in `ignoredArgs` and ignored.
+- **Broken / misleading:** the butter line is structurally unprofitable at published values (`−57.5 c` per input kg before raw milk); `sell_direct` labels an `EXPIRED_PRODUCT` refusal with `enablingTool: get_food_safety_status` (the read tool, not the disposal tool) and `sell_product` returns a bare code with no reason or enabling tool; the default seed-1 farm's `sales.saleableLots` slice (4 lots sorted by id) drops every `VAL-LOT-*` finished lot (probe: `["L-001"]`; unbounded: `L-001..L-004`), so the sale quote is only visible in the separate `valueAdded.finishedLots` block; `sell_product` silently ignores a caller `lotId` for finished goods; and `TRACEABILITY_INCOMPLETE` is misreported as `RESIDUE_REJECTED`.
+- **Blocker:** a full fixed-seed 365-day dispatcher season was not completed. Measured engine cost was 1,472.6 ms/tick (20 ticks = 29.45 s), so 1,460 ticks is ≈ 35.8 minutes. The value-added lifecycle was exercised on fixed-seed staged states (day 1, day 2→63 expiry, plus NAV and standing reads) instead; the shortfall is disclosed in [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-The gaps are material rather than cosmetic:
+## Evidence classes
 
-- a **quarantined** raw lot can be processed and the finished good sold (probe: `+112,200c`), because
-  neither intake nor the finished-good gate consults the shared hold/quarantine gate;
-- the **butter** line is structurally loss-making at its published values (`−57.5c` per input kg
-  *before* raw milk), and the whole line register is an uncalibrated engine constant table with no
-  provisional/source/calibration entries;
-- the **finished-good sale opportunity is invisible**: the sales projection is capped at 4 lots and
-  pruned to a 900-character budget, and the row that would surface it advertises `sell_spot`, which
-  refuses finished goods;
-- **processing-line capital is a one-way door**: the structure-sale refusal names
-  `decommission_processing_line`, but no such tool exists (probe: `NOT_FOUND`).
+- `source-verified` — file/symbol existence and live-caller chain traced in the current tree.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher probes recorded in [verification.md](verification.md) and [07-probe.md](07-probe.md), with the executed script and transcript in `probes-current/`.
 
-## Stage documents
+The existing `probes/` directory was left untouched; its container/order probe was not used because it decommissions the line before the processing stage. The executed probe is `probes-current/probe-value-added.seed1.ts` with output in `probes-current/probe-value-added.seed1.out`.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Profiles, lines, batches, shelf life and alerts are exposed; the sale opportunity is not. |
-| 2 | Lines | [02-lines.md](02-lines.md) | `PROCESSING_LINES` is the live authority, but butter loses money and no line is calibration-tracked. |
-| 3 | Price helper | [03-price-helper.md](03-price-helper.md) | `finishedGoodPriceCentsPerKg` has live callers in five modules and sets the `sell_product` price. |
-| 4 | Sale tool | [04-sale-tool.md](04-sale-tool.md) | `sellFinishedGoodLot` is private but reachable through `sell_product`; cash and standing settle. |
-| 5 | Spoilage | [05-spoilage.md](05-spoilage.md) | `EXPIRED_PRODUCT` blocks before cash in every cash outlet; disposal waits for the Night pass. |
-| 6 | Caller price | [06-caller-price.md](06-caller-price.md) | Caller price and grade are ignored and echoed; the engine register settles. |
-| 7 | Probe | [07-probe.md](07-probe.md) | Fixed-seed dispatcher probe: in-date `+112,200c`; expired `0c`; disposal `−2,500c`. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Value lands in cash/NAV/standing, but payback spans ~4 to ~1,154 days across lines and no 365-day artifact covers the tree. |
+## Key evidence summary
 
-Full severity-ranked list: [findings-and-fixes.md](findings-and-fixes.md).
+| Check | Result |
+|---|---|
+| Source symbol anchors | 12 checked, 0 missing, 0 uncalled (live callers traced for each) |
+| `PROCESSING_LINES` profiles loaded | 8 profiles; status publishes all 8 |
+| `finishedGoodPriceCentsPerKg('processed_cheese')` | 8,500 c/kg |
+| Seed-1 build cheese line | OK, cash −9,000,000 c, structure added, NAV unchanged |
+| Seed-1 process 100 kg milk | OK, 11 kg cheese, cost 87,000 c, output value 91,189 c |
+| Seed-1 sell_product in date | 93,500 c cash, price 8,500, ignored args echo, standing 50→52 |
+| Seed-1 sell_direct in date | 9,435 c/kg (channel premium), 20,757 c gross, cash +20,658 c |
+| Expired lot sale | `EXPIRED_PRODUCT` from both outlets, cash delta 0 |
+| Night write-down | value 91,189 → 36,476 c (60% spoilage share); disposal 2,500 c |
+| Full 365-day season | not completed (≈35.8 min tick-cost blocker) |
 
-## Probe
+## Report contents
 
-`probes/probe-value-added.seed1.ts` (run from the repo root with `bun run`) builds the real opening
-farm with `createRun({ seed: '1' })`, drives the real dispatcher, and writes
-`probes/probe-value-added.seed1.out`. It is not a test and not a scored run.
+- [01-orientation.md](01-orientation.md) — observation and processing reads
+- [02-lines.md](02-lines.md) — `PROCESSING_LINES` yields, costs, prices and shelf life
+- [03-price-helper.md](03-price-helper.md) — `finishedGoodPriceCentsPerKg` live callers and settlement
+- [04-sale-tool.md](04-sale-tool.md) — `sellFinishedGoodLot` exposure, reachability and cash posting
+- [05-spoilage.md](05-spoilage.md) — `EXPIRED_PRODUCT` rejection before cash
+- [06-caller-price.md](06-caller-price.md) — caller price rejection and ignored-argument reporting
+- [07-probe.md](07-probe.md) — seed-1 in-date versus expired probe
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — cash, NAV, buyer standing and season evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — symbols, callers and probe transcripts
+- [probes-current/](probes-current/) — the executed fixed-seed probes: main value-added flow, NAV, grade and observation readouts
 
-## Evidence labels
-
-- **source-verified** — read in this checkout (file/symbol cited, live-caller chain).
-- **runtime-probed** — executed here by the fixed-seed probe above.
-- **committed-artifact** — committed doc/JSON artifact.
-- **not-run** — the operator forbade the test suite; nothing here is a test result.
+No tests, source files, catalogs, config or `lat.md/` documents were modified.

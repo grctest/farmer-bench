@@ -1,47 +1,44 @@
-# Stage 6 - Profit
+# Stage 6 — Profit
 
-## Assessment
+> Does a fixed-seed 365-day year make inherent soil grading consequential regardless of management?
 
-- The class ceiling is the one grading lever that is now live end-to-end on the
-  default farm: it is stamped into stand potential at planting on both paths
-  (stage 2), and the opening field is class B (0.85) with A+/A/B+/C land
-  purchasable. Choosing ground therefore changes potential by up to 28 points
-  (C 0.72 vs A+ 1.0) before management.
-- The other three levers are not live on the default path (stages 3-5):
-  - compaction neither accrues from zoned wet passes nor prices at zoned
-    harvest (H3, C1);
-  - stones neither dock zoned lots nor damage the harvester (H1, C1), leaving
-    only NAV and the potato/pumpkin bruise overlay;
-  - stale lime neither costs at zoned harvest (C1) and zoned lime is free and
-    unstamped (H2).
-- The agent's levers are therefore asymmetric: buying better-class land pays,
-  while avoiding wet passes, stone-picking and keeping lime fresh do not pay
-  through harvest on the default farm. Picking still helps NAV; liming still
-  lifts zone pH (but not field pH or the lime record).
-- A profitable year is not demonstrated. No fixed-seed 365-day run was
-  executed in this audit. The only committed 365-day baseline
-  (`docs/reference/scripted-year-baseline.json`) is the **standard** ruleset
-  (no zones), harvests zero crop lots and is unprofitable on seeds 1-3
-  (opening NAV 35,110,638c; terminal 12,064,668c on seed 1). No committed lens
-  isolates soil-class or stale-lime effects (committed-artifact; historical
-  note from the previous report re-checked against the reference folder).
+## What works
 
-## What the lens implies
+- **Inherent drag is wired into both yield and value.**
+  - Class: `soilClassYieldMultiplier` scales `yieldPotentialPerAcre` at planting (whole-field and zones), so the ceiling caps the realised harvest quantity; class B = 0.85, class C = 0.72. No management action can lift the class ceiling (`lat.md/enterprise-economics.md`).
+  - Compaction: `compactionYieldFactor` (max −25%) and the per-day physical-quality term (`1 - 0.2*compaction` in `agronomy.ts`) drag yield; no-till/controlled traffic can reduce uplift in `compactionUplift` (but see F-01 — the wet branch is unreachable).
+  - Stone: `initialStoneLoadForTexture` seeds 0–3 at opening; `stoneBruiseDockagePct` / `stoneQualityFactor` dock quantity and value; `stoneDamageProbability` can impose repair cost and condition loss at harvest. The opening field `F-001` has stone load 2 on seed 1.
+  - Lime: `limeStalenessYieldFactor` loses 3% once stale; the stale clock is tied to `field.lime` and the latest soil test.
+- **Fixed-seed counterfactual harness exists.** `src/farmbench/runner/lifecycle-drivers-environmental.ts` and `scenario-library.ts#runLensCounterfactual` run paired careful/control arms on one seed with NAV as the metric.
+- **Runtime probe (`seed=1`, 10-day horizon, `soil-class-ceiling-stones-farmer` lens):** careful (`stoneLoad:0 + FERTILE`) NAV `22,090,194¢` vs control (`stoneLoad:3 + DEPLETED`) NAV `22,037,817¢`, `navDeltaCents = +52,377¢`, `pass:true`. The seam is `field.stoneLoad + soil N`; the cash delta is 0 (the effect is carried in inventory/NAV).
+- **Class ceiling arithmetic:** corn `yieldPotential` with `catalogMaxYield=200` is `170` on class B vs `200` on A+; `plantZone` gives `90.095` vs `105.994` with the same planting inputs. That 15% is a permanent ceiling on the season's physical yield.
 
-The "ceiling no management can erase" is only half true as implemented: class
-is a hard cap (good), but compaction, stones and lime are supposed to be
-*partly remediable* costs - and on the default farm they are simply absent.
-An agent optimising for the benchmark would learn that wet passes, stones and
-lime are free, which is the opposite of the intended lesson. The zoned
-settlement gap (C1) is therefore the economically decisive defect, more than
-the level of any single constant.
+## What is broken or missing for an AI agent
 
-## Assessment of the edge
+- **Finding F-05 (Medium):** the lens whose name matches this prompt does not exercise class ceiling or stale lime. Its careful/control arms only vary `stoneLoad` and soil N. So the harness proves the stone + soil-N seam is priced, not that the class ceiling or lime staleness is.
+- **Full 365-day scripted run not re-probed.** A `runScriptedFarmYears('1', 1, 'dispatcher', {allFields:true})` attempt did not complete within the 10-minute probe budget in this environment. The committed `docs/reference/scripted-year-baseline.json` shows seed 1 at `profitCents:-23,045,970` and `harvestedCropLots:0`; that artifact was not regenerated in this pass and should not be read as fresh evidence.
+- **Finding F-06 (Medium):** whole-field stone dockage is counted in both quantity and price while zoned harvest counts it only in quantity, and the zoned value factor omits compaction/lime; this makes the economic consequence of the same grading state depend on which harvest path is used.
+- **Finding F-01 (High):** because the wet-compaction branch is unreachable, the part of the grading ceiling that was supposed to be a management-vs-soil trade-off (avoid working wet) is not consequential; only permanent class, seeded stone load and (conditionally) stale lime move yield.
 
-The grading edge is real only where the whole-field harvest path runs. Until
-`settleZonedHarvest` shares the grading fold, stone damage and the lime
-lifecycle, a fixed-seed year cannot make inherent soil grading consequential
-"regardless of management" - it makes only the class ceiling consequential.
+## Verdict for the lens
 
-No runtime evidence is claimed: the conclusion is source-verified against
-current `src/` plus one committed standard-ruleset baseline.
+- **Inherent grading is consequential at planting and harvest:** class ceiling is a real 15% (B) / 28% (C) multiplier; stone load is a real seeded dockage/damage source; lime staleness is wired to a 3% yield factor and surfaced in reads.
+- **The 365-day claim is only partially evidenced:** the fixed-seed lens (10 days) passes on stone+N, the class ceiling and lime arms are not exercised, and a fresh full-year scripted run was not completed. The grading tech tree therefore does not yet have an end-to-end, fixed-seed, full-season proof.
+
+## Fixes
+
+- Extend `COUNTERFACTUAL_LENSES` in `src/farmbench/runner/lifecycle-drivers-environmental.ts` with a class-ceiling arm (`field.soilClass: A+` vs `C`) and a lime-stale arm (`field.lime` fresh vs stale at day ≥ 275), then re-run and record fixed-seed deltas at the 365-day horizon.
+- Fix F-01 (reachable wet gate) and F-06 (single stone application across harvest paths) before claiming the grading tree is fully calibrated.
+- Re-run the reference year (`bun run reference:check:quick`) and update the committed baseline so the profitability floor and the grading deltas are measured against current code.
+
+## Cited files
+
+- `lat.md/enterprise-economics.md` (Varieties and soil grading)
+- `lat.md/crops.md` (Yield and harvest, Soil)
+- `lat.md/scoring.md` (environmental quality bucket)
+- `src/farmbench/engine/soil-grading.ts` (`SOIL_CLASS_YIELD_MULT`, `soilClassYieldMultiplier`, `stoneQualityFactor`, `limeStalenessYieldFactor`)
+- `src/farmbench/engine/yield.ts#yieldPotential`, `#biologicalYield`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/runner/scenario-library.ts#runLensCounterfactual`
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`soil-class-ceiling-stones-farmer` lens)
+- `docs/reference/scripted-year-baseline.json` (committed artifact; not re-run)

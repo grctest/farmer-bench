@@ -1,64 +1,45 @@
-# Path 2 - Settled gross
+# 2. Settled gross
 
-Claim under test: `cropShareSettlementCents` and `settleDueCropShare` must split
-the engine-derived gross, not a caller figure
-(`lat.md/land-water.md#Leases`; `lat.md/finance-night.md#Transfers and compliance`).
+**Requirement:** `cropShareSettlementCents` and `settleDueCropShare` must split the engine-derived gross, not a caller figure.
 
-## Source evidence (source-verified)
+## Design basis
 
-- `src/farmbench/engine/leases.ts#cropShareSettlementCents` validates a finite
-  non-negative gross and a share strictly inside (0, 100), then delegates to
-  `lease-engine.cropShareSettlement`.
-- The `settle_crop_share` tool (`src/farmbench/tools/registry/leases.ts:1586`)
-  derives the structure from the agreement (`structure = agreement.structure`),
-  refuses a fixed/grazing lease, and echoes `structure`, `commodityCycleIndex`,
-  `flexSharePct`, `revenueCents`, `triggerCents`, `bonusSharePct`, `bushels`,
-  `priceCentsPerUnit`, `price`, `landlordSharePct` and `inputCostCents` in
-  `ignoredArgs`. For a crop share it prices the lot through
-  `cropShareLotPriceCents`, fixes the landlord share at 0.5 and computes the
-  settlement from `delivered * priceCentsPerUnit`.
-- `src/farmbench/engine/lease-engine.ts#settleDueCropShare` re-reads the reserved
-  lot, sells it through `sellSpotLot` at the engine quote (1333-1348), and splits
-  `sold.grossRevenueCents` (1363-1367). A flex settlement re-reads its stored
-  revenue/trigger/bonus from `programsState.funds`, ignores malformed values, and
-  floors the landlord amount at the agreed annual rent (1201-1245).
+- `lat.md/land-water.md#Leases`: `cropShareSettlementCents` divides gross by the landlord share; `settleDueCropShare` settles crop-share leases and releases the reserved lot on settlement; `get_lease_status` publishes pending settlements.
+- `lat.md/finance-night.md#Transfers and compliance`: every transfer is tied to a persisted event/settlement.
+- `lat.md/land-water.md#Leases`: `settle_crop_share` and `lease_pasture` are the only allowed contract entry points.
 
-## Boundary behaviour (runtime-probed, seed 1)
+## Source paths
 
-- `settle_crop_share {"leaseId":"home_place_40"}` reached the handler and was
-  refused with `VALIDATION_ERROR ... only crop_share and flex leases settle
-  through shares` (the starting lease is fixed).
-- `settle_crop_share {"leaseId":"home_place_40","quantity":10}` was refused
-  earlier by the boundary: `VALIDATION_ERROR` with
-  `must NOT have additional properties`.
-- `{"quantity":10}` alone was refused for a missing `leaseId` **and**
-  additional properties, proving `quantity` is not in the dispatch schema.
+- `src/farmbench/engine/leases.ts#cropShareSettlementCents` (line 30) → validates finite/non-negative gross and `(0,100)` share.
+- `src/farmbench/engine/lease-engine.ts#settleDueCropShare` (line 1192) → sells the reserved bu lot via `sellSpotLot`, then calls `cropShareSettlement(sold.grossRevenueCents, sharePct, 0)`.
+- `src/farmbench/tools/registry/leases.ts#settle_crop_share` (line 1921) → derives revenue from `leasedFieldRevenueCents` (flex) or `delivered * cropShareLotPriceCents` (crop-share); `revenueCents`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents` are recorded in `ignoredArgs`.
+- `src/farmbench/tools/input-schema-fallbacks.ts` line 750 → `revenueCents` is `unsupported`.
 
-The handler reads only `quantity` for the delivered bushels
-(`leases.ts:1805`); `bushels` is echoed as ignored. Because the boundary rejects
-`quantity`, a crop-share settlement cannot be scheduled with a positive
-delivery at all (finding F2).
+## Observed (seed 1, `runtime-probed`)
 
-## Observed state changes
+| Case | Result |
+|---|---|
+| Direct handler, crop-share, 100 bu corn @ 460c, caller `revenueCents: 1`, `priceCentsPerUnit: 1`, `landlordSharePct: 1`, `inputCostCents: 999999` | `code: OK`; `revenueCents: 46000`, `priceCentsPerUnit: 460`, `landlordCents: 23000`, `tenantCents: 23000`; `ignoredArgs` lists all four caller fields; scheduled item `amountCents: 46000` |
+| `settleDueCropShare` (same Night) | `changed: true`; cash `+23000`; `rent` account `23000`; lot `1000 → 900 bu`; `CROP_SHARE_SETTLED`; NAV total `22705700 → 22682700` |
+| Fixed lease | `VALIDATION_ERROR`, `only crop_share and flex leases settle through shares` |
+| Flex lease, caller `revenueCents: 1` via dispatcher | `VALIDATION_ERROR`, `unsupportedArgs: ["revenueCents"]` |
+| Flex lease, no caller gross | `OK`; engine revenue from posted `crop_sales` `40000c`; landlord posts `108000c` (annual-rent floor) |
+| Crop-share via dispatcher with `quantity: 100` | **`VALIDATION_ERROR` `must NOT have additional properties`** |
 
-On a successful schedule: a `CROP_SHARE_KIND` scheduled item, a reservation on
-the lot and `cropshare_request_seq`. At Night settlement: the lot is sold, the
-item is released, `rent`/cash posts for the landlord share, and a
-`CROP_SHARE_SETTLED` notice is written.
+## Rejection codes and score effects
 
-## Rejection codes
-
-`UNKNOWN_LEASE`, `VALIDATION_ERROR` (fixed lease, missing lot, zero quantity,
-boundary schema), `PRECONDITION_FAILED` (pending haul),
-`INSUFFICIENT_INVENTORY`, `NO_MARKET_QUOTE`, `CROP_SHARE_SETTLEMENT_BLOCKED`,
-`CROP_SHARE_SHORTFALL`.
-
-## Score effect
-
-The sale credits crop revenue; the landlord share debits rent and cash. The
-tenant keeps the remainder.
+- Caller gross is never used: handler ignores it, and the dispatcher rejects `revenueCents` as an unsupported argument before the handler runs.
+- Engine split is exact: 50% landlord / 50% tenant (`CROP_SHARE_FIFTY_FIFTY_PCT`), rounded via `cropShareSettlement`.
+- Settlement moves cash `+23000c` and reduces NAV by 23,000c (inventory sold at book value 460c; no gain/loss).
 
 ## Verdict
 
-PASS for caller under-reporting of gross (source-verified), FAIL for
-schedulability (F2).
+**Fail (public path blocked; engine arithmetic correct).**
+
+The engine path is state-derived and correct, but a real crop-share lease cannot be settled through the public dispatcher: supplying `quantity` causes `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, line 354) to mirror `quantity` → `quantityKg` (line 392), while the declared `settle_crop_share` schema has `additionalProperties: false` without `quantityKg`. Ajv rejects the call. `bushels` passes validation but the handler only reads `quantity`, so it is echoed/ignored and delivery fails with `quantity: 0`.
+
+## Fix
+
+- `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`: only mirror `quantity → quantityKg` for tools whose handler reads `quantityKg` (pass the tool name, or move the mirror into those handlers). This stops the `settle_crop_share` collision.
+- Or, minimally: declare `quantityKg` as an accepted (ignored) property on `settle_crop_share` in `src/farmbench/tools/registry/leases.ts`.
+- Add a dispatcher-level regression test (`invokeTool(session, 'settle_crop_share', { leaseId, lotId, quantity })`); existing tests call the handler directly and miss this.

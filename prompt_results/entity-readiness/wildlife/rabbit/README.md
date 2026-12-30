@@ -1,43 +1,73 @@
-# Rabbit (`rabbit`) — entity-readiness audit
+# Prompt: rabbit pressure (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/wildlife-05-rabbit.md`
-- Scope: the single `rabbit` vertebrate pressure (Rabbit, peak day 60, spread 110, vulnerable days 0–90, 0.035 damage/animal-day) and its controls, observation, damage path and economics.
-- Evidence basis: **source-first**. Current source/docs were re-derived before consulting the prior report; the prior report in this folder was treated as a historical lead only. No `bun test`, no check chain, no live model provider, no fixed-seed dispatcher probe. Nothing here is **runtime-probed**.
-
-## Persona, seed and horizon (recorded for all evidence)
-
-- **Fixed seed:** `'farmbench'` — the fallback seed used by `scout_wildlife`, `install_wildlife_control` and `get_wildlife_status` when no dispatcher-context seed is supplied (`src/farmbench/tools/registry/wildlife.ts`, lines 44–45, 161, 198). Chosen because no runtime probe is authorised; all arithmetic below (bands, thresholds, caps, cost) is seed-independent, and the per-day `uniform` draw is explicitly **not re-probed**.
-- **Ruleset:** standard single mode, no `WildlifeFieldState.strictDamageGate`, default public payback enforcement (`advisoryOnly !== true` ⇒ `requireEconomicPayback = true`).
-- **Opening scenario:** one planted rabbit-host field (alfalfa; soybean/wheat are equally host), day 1 morning phase, cash sufficient for one `scout_wildlife` visit and one `repellent` install.
-- **Horizon:** 365 days × 4 phases (1,460 ticks), one crop year. Terminal state and a second-season repeat were **not** runtime-probed; seed-relative claims are **source-verified** arithmetic only.
+Static, source-first audit of `prompts/plan-prompt/wildlife-05-rabbit.md` for the single
+vertebrate entity `rabbit` (Rabbit: peak day 60, spread 110, active days 0–90,
+0.035 damage/animal-day). Re-derived from the current tree on 2026-12-30.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional**
 
-- **Technical support (source-verified):** the loop exists end to end — seeded `rabbit` pressure on the dedicated `wildlife` RNG stream, bounded noisy scouting, a live economic floor, a seam-gated damage factor folded into `fieldPestQuality` and persisted to stand/cumulative quality and the harvested lot, a priced capped control with habituation, alerts/complaints, ledger settlement and invariant bounds. Four source-verified caveats keep it short of full: the payback guard prices the 0.18 damage cap rather than the 0.035 per-day path (RAB-01); status/install fall back to hidden pressure on a stale sighting and publish an exact `fieldDamageFactor` (RAB-02); the seasonal band runs ~79 days past the vulnerable window (RAB-03); the only rabbit control is multi-target, short-lived and decays to ~0.11 efficacy (RAB-04).
-- **Economic viability:** **not verifiable** from source. No paired treated-vs-untreated lot-quality proof and no runtime probe; generic reference profitability or one seed cannot establish rabbit profitability (RAB-08).
+- Technical support: the three public tools, the seeded seasonal pressure, the
+  economic-threshold floor, the live `wildlifeFieldFactor` damage path, the control
+  purchase and the observation/alert surface all resolve and are wired end to end in
+  source. However two High observability/oracle defects and two Medium economic/control
+  design gaps prevent a "fully functional" claim. Runtime behavior was **not**
+  re-probed.
+- Economic result: **not established**. Source arithmetic shows the payback/threshold
+  figures price an 0.18 season cap against a per-day damage path that compounds across
+  the 90-day rabbit window, and the only rabbit-targeted control is a 30-day,
+  multi-target repellent whose efficacy decays to 0.11 by day 30. No fixed-seed
+  365-day run was executed.
 
-## Finding counts
+## Evidence protocol
 
-| Severity | Count | IDs |
+- Source-first: all status was derived from `src/farmbench/**` and `lat.md/**` before
+  consulting any prior readiness report.
+- Recorded probe context (for any future run): seed `rabbit-audit-2026`, standard
+  ruleset (no strict damage gate), default opening scenario (`buildStartingState`,
+  one starting lease, day 1 = March 1), horizon 365 days (1,460 phase ticks).
+- Evidence classes used: `source-verified` for every current claim;
+  `committed-artifact` only for the dated tool manifests under `docs/reference/tools/`.
+  No claim in this report is `runtime-probed`.
+- No source, test, catalog, config or `lat.md/` file was modified.
+
+## Stage verdicts
+
+| # | Stage | Result | Primary evidence |
+|---|---|---|---|
+| 1 | Identity and profile | Pass (with schema drift, RAB-05) | `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` |
+| 2 | Seeded seasonal pressure | Pass (support gap, RAB-06/RAB-08) | `src/farmbench/engine/wildlife.ts#wildlifePressure` |
+| 3 | Economic threshold floor | Partial (RAB-03) | `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies`, `src/farmbench/engine/pests.ts#economicThresholdPressure` |
+| 4 | Live damage path | Pass for reach; leak, RAB-01 | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor`, `src/farmbench/engine/agronomy.ts#fieldPestQuality` |
+| 5 | Control installation | Partial (RAB-02, RAB-04, RAB-05, RAB-07) | `src/farmbench/engine/wildlife.ts#installWildlifeControl` |
+| 6 | Observation and alerts | Partial (RAB-01) | `src/farmbench/engine/wildlife.ts#wildlifeAlerts`, `src/farmbench/engine/observe-alerts.ts` |
+| 7 | Failure modes and recovery | Partial (RAB-01/02/07, RAB-09) | tool handlers + `wildlife.ts` guards |
+| 8 | Profit, invariants, repeatability | Not verified (economic, source-only) | invariants + arithmetic |
+
+## Findings summary
+
+| ID | Rank | Headline |
 |---|---|---|
-| Critical | 0 | — |
-| High | 4 | RAB-01, RAB-02, RAB-03, RAB-08 (evidence gap) |
-| Medium | 1 | RAB-04 |
-| Low | 3 | RAB-05, RAB-06, RAB-07 |
+| RAB-01 | High | `get_wildlife_status` publishes exact hidden `fieldDamageFactor` and derives recommendations from hidden pressure when the sighting is stale |
+| RAB-02 | High | `installWildlifeControl` prices the payback gate against hidden seeded pressure when no fresh sighting exists |
+| RAB-03 | Medium | Threshold/payback prices `min(0.18, damage × 90d)` while the live damage path applies per-day damage and compounds across up to 90 days |
+| RAB-04 | Medium | Only rabbit control is a 30-day multi-target repellent (0.38 → 0.11 efficacy) |
+| RAB-05 | Low | `enforcePayback`/`enforce_payback` is advertised in the install schema but the handler reads only `advisoryOnly` |
+| RAB-06 | Low | Rabbit seasonal band (peak 60, spread 110 → day 170) outruns the 0–90 vulnerable window by 79 days |
+| RAB-07 | Low | `INSUFFICIENT_FUNDS` / cap / duplicate rejections omit `requiredCents`, `cashCents` and `enablingTool` |
+| RAB-08 | Low | Scout noise (±0.25) can erase a low positive pressure to all-zero and skip seam activation; `noiseMultiplier` is hardcoded to 1 |
+| RAB-09 | Low | Expired controls are silently removed from persisted state on the next install |
 
-## Stage index
+## Report contents
 
-| # | Document | Verdict |
-|---|---|---|
-| 1 | `stage-01-identity-profile.md` | Fully functional |
-| 2 | `stage-02-seeded-pressure.md` | Partially functional (band/window mismatch) |
-| 3 | `stage-03-threshold-floor.md` | Partially functional (floor mispriced) |
-| 4 | `stage-04-live-damage.md` | Partially functional (exact factor published) |
-| 5 | `stage-05-control-install.md` | Partially functional (short-lived, multi-target) |
-| 6 | `stage-06-observation-alerts.md` | Partially functional (stale hidden-pressure fallback) |
-| 7 | `stage-07-failure-modes.md` | Partially functional |
-| 8 | `stage-08-profit-invariants.md` | Not verifiable (economics) |
-
-Supporting documents: `findings-and-fixes.md`, `verification.md`.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-seeded-pressure.md](stage-02-seeded-pressure.md)
+- [stage-03-threshold-floor.md](stage-03-threshold-floor.md)
+- [stage-04-live-damage.md](stage-04-live-damage.md)
+- [stage-05-control-install.md](stage-05-control-install.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)

@@ -1,71 +1,69 @@
-# Stage 4 — Effective (standing, spatial/setback consequences, reputation recording)
+# Stage 4 — Spatial and setback interaction
 
-**Gate:** the intended production, quality, risk, compliance or economic variable changes;
-dependent reads and settlement consume persisted truth rather than caller labels; every sale
-outlet enforces the same gates.
+## Scope
+
+`recordViolationReputation` (−12 severe, −4 otherwise) must follow a compliance breach, and the
+spatial seams documented as regulatory (drift, water setback) must reach the regulator
+counterparty where the design requires it. `regulator` is not a neighbour: it has no
+`distance_km`/`bearing`/`sensitive_crop`/`water_body` fields. The spatial data that matters is the
+field/neighbour geometry that produces compliance violations.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| `REPUTATION_TRUSTED_MIN_SCORE = 85` | `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` (90); `#reputationBand` (93–100) bands trusted≥85/good≥65/neutral≥35/watch≥15/else blacklisted | source-verified |
-| `reputationPriceMultiplier` | `reputation.ts:103–106` → `0.95 + score/1000` (neutral 50 = 1.0) | source-verified |
-| `reputationTermsMultiplier` | `reputation.ts:109–111` → `0.9 + score/500` (neutral 50 = 1.0) | source-verified |
-| `adjustReputation` persists and clamps | `reputation.ts#adjustReputation` (196–249), `#clampScore` (529–535), bounds 0..100 | source-verified |
-| `recordViolationReputation` −12/−4 | `reputation.ts:283` `const hit = severe ? 12 : 4`; severe derived in `compliance.ts:443` (`penaltyCents >= penaltyCapCents`) and `compliance-night.ts:107` (`caught > 1`) | source-verified |
-| Regulator score changes every priced buyer | `src/farmbench/engine/buyer-standing.ts#regulatorComplianceFactor` (118–127), `REGULATOR_COMPLIANCE_WEIGHT = 0.25` (115); folded into `getBuyerStanding.priceMultiplier/termsMultiplier` (202–207) | source-verified |
-| All sale outlets use one accessor | `getBuyerStanding` callers: `tools/registry/markets.ts:1428,1922`, `markets-tool-sell-spot.ts:325`, `market-channels.ts:961`, `logistics.ts:1559`, `community.ts:142,677`, `advanced-systems.ts:463`, `livestock/registry-livestock.ts:2815`, `engine/marketing-contracts.ts:1156`, `engine/market-system.ts:1462`, `custom-job-market.ts:153,303` | source-verified |
-| `recordCommunityReputation` key | `reputation.ts#recordCommunityReputation` (444–458) writes `neighbour:<id>` (453) | source-verified |
-| `recordWelfareReputation` key | `reputation.ts#recordWelfareReputation` (423–441) writes processor key via `recordProcessorStanding` | source-verified |
-| `landlordReputationKey` lease→landlordId | `reputation.ts#landlordReputationKey` (161–177), used by `getCounterpartyReputation` (141–143) and `scoring.ts:655–659` | source-verified |
-| Later interaction reads updated standing | `getBuyerStanding` reads `reputation` at call time (158–161) and recomputes factor (178); no cached score | source-verified |
-| Spatial water-setback escalation | `lat.md/land-water.md:35` documents `fieldWaterSetbackCheck` third repeat "escalates through the neighbour-complaint path"; no `recordViolationReputation` caller in water code | source-verified (doc + grep) |
-| Spray stop breach reaches regulator | `compliance.ts#recordSprayStopBreachViolations` (878–899) creates `spray_stop_breach` violation from notices → Night inspection lottery → `recordViolationReputation` | source-verified |
-| No positive regulator write | grep of `COUNTERPARTY.regulator` in `src`: only `buyer-standing.ts:120`, `compliance.ts:702`, `reputation.ts:209/228/286/500/508` — all reads or negative writes | source-verified |
+| Gate | Tool / symbol | Detail | Evidence class | Result |
+|---|---|---|---|---|
+| Violation writer | `reputation.ts#recordViolationReputation` (277–300) | `hit = severe ? 12 : 4`, keyed reason `violation: <kind>`, `violations` counter increments for `violation:` reasons, `violationMarks` written | source-verified | pass |
+| Filing breach → hit | `compliance.ts#sweepComplianceFilings` (489–495) | late/missing filing with penalty > 0 calls `recordViolationReputation(next, requirement.id, targetPenaltyCents >= penaltyCapCents)` | source-verified | pass |
+| Audit breach → hit | `compliance.ts#auditComplianceFilings` (618) | snapshot mismatch calls `recordViolationReputation(next, 'application_records', true)` | source-verified | pass |
+| Inspection breach → hit | `compliance-night.ts#inspectionLotteryNight` (14–110, 107) | caught violations call `recordViolationReputation(next, 'inspection', caught > 1)` | source-verified | pass |
+| Spatial drift → violation | `spray-ticket-terms.ts#priceSprayStopBreach` (318) | a worked-through spray stop breach records `kind: 'spray_drift'` on the field | source-verified | pass |
+| Spatial setback → violation | `water-rights.ts` irrigation settlement (1876–1900) | `fieldWaterSetbackCheck` breach only scales `deliveryFactor` (`efficacyFactor = 0.7`); no `recordViolation` call | source-verified | **fail (REG-10)** |
+| Doc claim vs source | `lat.md/land-water.md:35` | claims a third repeat breach in a season “escalates through the neighbour-complaint path”; no repeat counter or complaint exists in `water-rights.ts` / `community.ts` for setback | source-verified | **fail (REG-10)** |
+| Manure spatial → violation | `manure-storage.ts` (1053, 1060, 1089) | unknown setback distances or breach record `manure_runoff`; winter prohibition records `manure_window` | source-verified | pass |
+| Overflow spatial → violation | `water-rights.ts:1849` | over-allocation records `irrigation_allocation` | source-verified | pass |
+| Regulator is non-spatial | `reputation.ts:35` | no geometry fields on the counterparty; distance/bearing are neighbour concepts | source-verified | pass (N/A by design) |
 
 ## Complete trace
 
-- **Public tool/action + schema:** standing is read through `get_reputation`,
-  `observation.regulatorStanding`, and indirectly through every sale quote (e.g. `sell_spot`,
-  `settle_elevator`, `sell_direct`, `send_to_processing`). No public tool accepts a regulator
-  score/band/multiplier.
-- **Registration and availability predicate:** sale outlets are phase/domain gated by their own
-  registry entries; `getBuyerStanding` is an engine function, not a tool, so it cannot be bypassed
-  by an alternate public surface.
-- **Handler:** `buyer-standing.ts#getBuyerStanding` resolves the buyer key
-  (`standingKeyForBuyer`, 62–79), blends reputation and delivery standing (174–177), then
-  multiplies both by the persisted regulator factor (178, 202–207).
-- **Engine mutation:** regulator score is written only by `reputation.ts#adjustReputation` via
-  `recordViolationReputation` (277–300) or the MMP-late call in `compliance.ts:700–705`.
-- **Scheduler/Night caller:** violation hits occur in Night (`settlementSweepsNight` → sweeps;
-  `inspectionLotteryNight`), so the economic effect appears after the Night pass, not at tool time.
-- **Persisted state and invariants:** `state.reputation.counterparties['regulator'].score`;
-  `assertReputation` (invariants-community.ts 200–232) enforces integer 0..100 and counters.
-- **Observation/alert:** `regulatorStandingView` (reputation.ts 492–515) and `get_reputation`
-  publish score/band; sale previews project the same factor through `observe-views.ts:1257,
-  1751, 2019`.
-- **Ledger/NAV settlement:** fines post `fines`/`cash`; score is not a NAV bucket
-  (`scoring.ts` prices neighbour and landlord standing only, 629–659).
-- **Exact source symbols:** `reputationPriceMultiplier`, `reputationTermsMultiplier`,
-  `regulatorComplianceFactor`, `getBuyerStanding`, `recordViolationReputation`,
-  `recordCommunityReputation`, `recordWelfareReputation`, `landlordReputationKey`,
-  `fieldWaterSetbackCheck`, `recordSprayStopBreachViolations`.
+1. A spatial act is performed by a public tool (e.g. `spray_field`, `irrigate_field`,
+   `apply_manure`).
+2. The spatial gate:
+   - `spray-ticket-terms.ts#priceSprayStopBreach` records a `spray_drift` violation on the field
+     (`recordViolation`), and routes drift complaints to neighbours separately;
+   - `manure-storage.ts` records `manure_runoff`/`manure_window` when setback/weather gates fail;
+   - `water-rights.ts` records `irrigation_allocation` when the draw exceeds the permit, but the
+     `fieldWaterSetbackCheck` breach only multiplies efficacy by 0.7 and does not record a
+     violation.
+3. `recordViolation` stores a `ComplianceViolation` with `inspected: false`
+   (`compliance.ts:1122–1150`) — it does not change reputation by itself.
+4. The Night inspection lottery (`inspectionLotteryNight`) draws a seeded probability
+   (`DEFAULT_INSPECTION_PROBABILITY = 0.1`, `finance/night-context.ts:9`), escalated by 15% per
+   prior caught offence of the same kind; a caught violation posts `INSPECTION_FINE_CENTS[kind]`
+   (multiplied by `1 + 0.25 × repeat`) and calls `recordViolationReputation(next, 'inspection',
+   caught > 1)`.
+5. Filing deadlines call `recordViolationReputation` from the Night `sweepComplianceFilings`
+   on the first charged night (severity from the penalty cap).
+6. Score clamped and persisted (`adjustReputation`), then read by
+   `regulatorComplianceFactor` into every priced buyer.
 
-## Assessment
+## Observations
 
-**Pass with defect.** Standing is persisted and consequential: `DEFAULT_REPUTATION_SCORE = 50`,
-`reputationBand` uses the published trusted threshold, price/terms multipliers are state-derived,
-`adjustReputation` clamps, and `regulatorComplianceFactor` feeds every priced buyer outlet. The
-documented neighbour/welfare/landlord reputation keys are written to their correct keys. Two
-defects qualify this: REG-06 (no positive/recovery path, so the relationship is a one-way
-ratchet) and REG-07 (water-setback/drift escalation does not reach the regulator violation seam;
-only spray-stop-breach does). Economic magnitude of the price channel is bounded — see
-07-repeatable-economical.md.
+- The severity flag is not derived from the violation kind: a single caught `certification_fraud`
+  (fine 50,000c) gives `caught > 1 === false` → −4, not −12. Only multiple caught violations in
+  one night, a capped filing penalty, or a failed annual audit gives the severe −12. This is a
+  design artifact, not a separate finding.
+- The spatial-to-regulator seam is indirect (lottery-triggered) for field conduct and direct for
+  filing conduct. There is no public tool that directly records a compliance violation.
 
-## Resolved since prior audit
+## Findings
 
-- "Regulator standing is no longer write-only: `regulatorComplianceFactor` folds the compliance
-  score into every priced buyer's multipliers" — **verified live** at
-  `buyer-standing.ts:118/178/202–207` with ten+ downstream callers.
-- "Violation marking is keyed and double-count is avoided" — verified for the primary path; see
-  REG-03 for the residual dedup-backstop weakness.
+- **REG-10 (Medium, new this pass):** documented water-setback escalation to a regulator-facing
+  consequence is not implemented; a setback breach only discounts irrigation efficacy.
+- **REG-01 (Medium, open):** after a violation is recorded, the standing view's next-tool hint
+  does not lead to a real clearing action.
+
+## Status
+
+**Partial.** Drift, manure-runoff, over-allocation and filing violations reach the regulator
+through the Night inspection/sweeper; the documented water-setback escalation does not.
+Evidence class: `source-verified` only.

@@ -1,28 +1,48 @@
-# Stage 2 — Dating primitives
+# 2. Dating primitives
 
-**Question:** do `addInfoDays` and `offsetInfoDays` advance dates correctly across the 365-day clock?
+Prompt question: **do `addInfoDays` and `offsetInfoDays` advance dates correctly across the 365-day clock?**
 
-## What works (source-verified)
+## Contract
+
+`lat.md/information-programs.md#Information dating` defines the fixed 365-day algebra:
+
+- `infoDate(yearIndex, day)` rejects `yearIndex < 0` and `day` outside `1..365`.
+- `addInfoDays(date, days)` converts `yearIndex * 365 + day - 1 + days` and wraps into the next year; it rejects negative offsets.
+- `compareInfoDates` orders on that absolute day.
+- `infoNotExpired` is inclusive: an item expiring today is still current.
+- `offsetInfoDays` accepts signed offsets but clamps at absolute day zero.
+
+## Source evidence
 
 `src/farmbench/engine/info-state.ts`:
 
-- `infoDate(yearIndex, day)` (lines 309–317) rejects `yearIndex < 0` and days outside 1..365.
-- `addInfoDays(date, days)` (lines 320–329) computes `absolute = yearIndex*365 + day - 1 + days` and wraps with `Math.floor(absolute/365)` / `(absolute % 365) + 1`. Non-negative-integer input enforced. Example: `addInfoDays({yearIndex:0, day:360}, 14)` → absolute `373` → `{yearIndex:1, day:9}`. Correct.
-- `compareInfoDates` (lines 332–334) orders on the same absolute coordinate; `infoNotExpired` (337–345) is inclusive (`current <= expiry`).
-- `offsetInfoDays(date, days)` (348–357) accepts signed integers, clamps at absolute day zero, and returns a valid `InfoDate`.
+- `infoDate` (line 314), `addInfoDays` (325), `compareInfoDates` (337), `infoNotExpired` (342), `offsetInfoDays` (353).
+- `addInfoDays` live callers: `imagery.ts#orderImagery` (imagery expiry), `tools/registry/info-advice.ts:652` (advice `expiresAt`), `consultation.ts` (arrival/expiry), `info-subscriptions.ts` (subscription expiry), `info-sensors.ts` (sensor lifetime), `market-advice.ts` (signal due/expiry), `scoring.ts`, `shop.ts`.
+- `offsetInfoDays` live caller: `tools/registry/info-advice.ts:651` (`provisionalLabelDay = offsetInfoDays(current, -lagDays)`), carried into the `get_advice` response. This is the only caller, but it is live, not dead code.
+- `compareInfoDates` live callers: `imagery.ts#imageryDaysToExpiry`, `market-advice.ts` (`dueAt`), `scoring.ts`, `sensor-irrigation.ts`.
 
-Live callers of `addInfoDays` when artifacts are created:
-- `imagery.ts#orderImagery` line 195 (`expiry = addInfoDays(orderDay, product.revisitDays)`), with `validUntilYearIndex` stamped (line 206).
-- `tools/registry/info-advice.ts` lines 400 and 614 (`expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS = 3)`).
-- `consultation.ts` lines 478/498, `info-sensors.ts` 122/158, `info-subscriptions.ts` 109, `market-advice.ts#makePendingAdviceRequest` 328–329, `shop.ts` 205/354/626, `scoring.ts` 372.
+## Runtime probe (seed 1, direct imports)
 
-The docs' fixed 365-day algebra (`lat.md/information-programs.md#Information dating`, `lat.md/core-primitives.md#Calendar`) is faithfully implemented.
+```
+addInfoDays(0/365, 1)   -> {yearIndex:1, day:1}
+addInfoDays(0/1, 364)   -> {yearIndex:0, day:365}
+addInfoDays(0/1, 365)   -> {yearIndex:1, day:1}
+offsetInfoDays(0/1, -5) -> {yearIndex:0, day:1}    (clamped at day zero)
+offsetInfoDays(1/1, -1) -> {yearIndex:0, day:365}  (cross-year)
+offsetInfoDays(0/14, -2)-> {yearIndex:0, day:12}
+addInfoDays(0/1, -1)    -> throws RangeError("information day offset must be non-negative")
+infoNotExpired(expires 0/14, current 0/14) -> true   (inclusive)
+infoNotExpired(expires 0/14, current 0/15) -> false
+compareInfoDates(1/1, 0/365) -> 1
+```
 
-## What is broken / missing
+An imagery order placed on day 1 with the satellite 14-day revisit stored `validUntilDay: 15, validUntilYearIndex: 0` and was treated as fresh through day 15.
 
-- **F5 (low):** `offsetInfoDays` has exactly one production caller — `info-advice.ts` line 613 `provisionalLabelDay = offsetInfoDays(current, -lagDays)` — a display field (published line 754). It never reaches a gate or settlement, contrary to the doc's framing of it as the phase-relative dating authority for signals.
-- No date-arithmetic defect was found; `addInfoDays` and `compareInfoDates` are correct and widely used.
+## Verdict
 
-## How to fix
+**Works.** Both primitives implement the published 365-day algebra, wrap across the year boundary, clamp signed offsets at absolute day zero, and are used by live callers when advice and imagery are dated.
 
-Either make `offsetInfoDays` a real dating authority for backdated signal labels (with a consumer) or reclassify it as a display helper in `information-programs.md`. Exact symbol in [findings-and-fixes.md](findings-and-fixes.md#F5).
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/info-state.ts#addInfoDays`, `#offsetInfoDays`, `#compareInfoDates`, `#infoNotExpired`; live callers listed above.
+- `runtime-probed`: seed-1 direct function calls and the day-1 imagery order's `validUntilDay: 15`.

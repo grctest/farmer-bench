@@ -1,0 +1,41 @@
+{
+  "seed": "1",
+  "referenceArtifact": {
+    "path": "docs/reference/scripted-year-baseline.json",
+    "driver": "scripted_farm_year",
+    "days": 365,
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    }
+  },
+  "scheduledVisibility": {
+    "injectedDay": 100,
+    "scheduledItemsDue20DaysOut": [
+      "contractor_booking:BOOK-PROBE",
+      "lease_payment:LEASE-PROBE"
+    ],
+    "observationDeadlineIdsContainingProbe": [],
+    "upcomingObligationItemsContainingProbe": [
+      {
+        "id": "BOOK-PROBE",
+        "kind": "contractor_booking",
+        "dueDay": 120,
+        "amountCents": 100000
+      },
+      {
+        "id": "LEASE-PROBE",
+        "kind": "lease_payment",
+        "dueDay": 120,
+        "amountCents": 50000
+      }
+    ],
+    "observationCashFlowHorizonDays": 14
+  }
+}

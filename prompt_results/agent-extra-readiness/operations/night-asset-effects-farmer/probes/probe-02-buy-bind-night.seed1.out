@@ -1,0 +1,22 @@
+command: bun probes/probe-02-buy-bind-night.seed1.ts   (seed 1, 2026-12-29)
+
+buy_automation auto_feeder -> OK
+buy_automation ventilation_controller -> OK
+buy_automation security_camera -> OK
+buy_automation robotic_milker -> SCALE_NOT_MET {"kind":"robotic_milker","reason":"SCALE_NOT_MET","capitalCents":18000000,"annualMaintenanceCents":900000,"powerKw":6,"minScale":40,"scaleBasis":"head","currentScale":0,"enablingTool":"get_automation_status"}
+buy_automation irrigation_controller -> SCALE_NOT_MET {"kind":"irrigation_controller","reason":"SCALE_NOT_MET","capitalCents":1200000,"annualMaintenanceCents":90000,"powerKw":2,"minScale":40,"scaleBasis":"acres","currentScale":0,"enablingTool":"get_automation_status"}
+assets AUTO-ASSET-1:auto_feeder:H-001:100, AUTO-ASSET-2:ventilation_controller:H-001:100, AUTO-ASSET-3:security_camera:-:100
+set_automation R-feed -> OK
+set_automation R-frost -> OK
+set_automation R-cam -> OK
+night end_phase -> OK {"yearIndex":0,"day":2,"phase":"morning","ticks":4}
+feed lot 1880
+herd reserve 118.35 health 82.5
+conditions after night1 AUTO-ASSET-1:99, AUTO-ASSET-2:99, AUTO-ASSET-3:99
+lastNight {"yearIndex":0,"day":1,"executions":[
+  {"ruleId":"R-feed","kind":"auto_feeder","applied":true,"reason":"asset_executed:auto_feeder:0.5h_hands_required"},
+  {"ruleId":"R-frost","kind":"frost_heater","applied":true,"reason":"asset_executed:ventilation_controller:0.25h_hands_required"},
+  {"ruleId":"R-cam","kind":"security","applied":true,"reason":"asset_executed:security_camera:0h_hands_required"}]}
+posting Automation annual maintenance [{"accountId":"utilities","direction":"debit","amountCents":330000},{"accountId":"cash","direction":"credit","amountCents":330000}]
+posting Automation labour upkeep [{"accountId":"labor","direction":"debit","amountCents":1350},{"accountId":"cash","direction":"credit","amountCents":1350}]
+notices night ... AUTOMATION_MAINTENANCE, AUTOMATION_LABOUR_UPKEEP, AUTOMATION_FEED_DELIVERED, AUTOMATION_VENTILATION_DONE, AUTOMATION_SECURITY_MONITORED, AUTOMATION_EXECUTED x3

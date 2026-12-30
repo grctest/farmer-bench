@@ -1,35 +1,68 @@
-# Stage 5 — Contract settlement (`solar`)
+# 05 — Contract settlement
 
-**Verdict: Partially functional** (source-verified). One-year settlement is deterministic, caller-proof and exactly-once, with a forced floor; but it is not pro-rated by ownership time and has no proactive deadline alert.
+## Scope
 
-## Evidence matrix
+Verify `settleEnergyContracts` runs once per year: `ENERGY_CONTRACTED_FLOOR_SHARE
+= 0.4` and the catalog power tariff (`POWER_BUY_CENTS_PER_KWH = 8` via
+`catalogPowerPrices`) are published authorities, prove them by forcing metered
+kWh below and above the floor, and check that a second settlement in the same
+year returns `ALREADY_SETTLED` and pays nothing.
 
-| Claim | Source symbol | Evidence class | Gate |
-|---|---|---|---|
-| Runs once per site-year | `diversified-enterprises.ts#settleEnergyContracts` due filter + `energySettlementOnceKey` | source-verified | Executed / settled |
-| `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` published | `diversified-enterprises.ts#ENERGY_CONTRACTED_FLOOR_SHARE` | source-verified | Exposed |
-| Catalog 8¢ buy tariff | `power-system.ts#POWER_BUY_CENTS_PER_KWH`, `#catalogPowerPrices` | source-verified | Exposed |
-| Floor prices non-export allocation | `#settleEnergyContracts` lines 965–983 (`floor = annualRevenue × 0.4 × (1 − 0.5)`) | source-verified | Effective |
-| Second settlement → `ALREADY_SETTLED`, pays nothing | due filter lines 903–919; `postLedgerEntry` once key | source-verified | Settled / recoverable |
-| Day-365 gate → `NOT_DUE` with due day | lines 920–932 | source-verified | Executed |
-| No pro-rating / no deadline alert | owner-time absent from due filter; `observe-alerts.ts#namedDeadlines`/`#enterpriseAlerts` have no energy case | source-verified | Gap (SO-SETTLE-TIMING) |
+## Public surface
+
+| Tool / action | Domain | Phase | Schema | Registration | Availability |
+|---|---|---|---|---|---|
+| `settle_energy_contracts` | markets | M/A/E | generated; handler reads state only | `diversification.ts:289` (order 132) | always on |
 
 ## Complete trace
 
-- **Public tool/action and schema.** `settle_energy_contracts` (order 132, domain `markets`, phase `M/A/E`, generated fallback schema, no caller date/kWh/price argument). Handler signature `invoke: (state) => ...` — the entire argument object is ignored.
-- **Registration / availability predicate.** One registration, no `available`/`prerequisite`; day gate lives in the engine.
-- **Handler.** Builds `seasonSolarMj` from `regimeWeatherForDay` across 365 days and `windMultiplier`, then calls `settleEnergyContracts(state, state.clock, { solarMjSeasonTotal, windMultiplier })`.
-- **Engine mutation.** `due = energySites.filter(site => lastSettledYearIndex !== yearIndex && !hasLedgerOnceKey(energySettlementOnceKey(site, yearIndex)))`. If empty: `NO_ENERGY_SITES` (names `convert_field_to_energy`) or `ALREADY_SETTLED`. If `clock.day < 365`: `NOT_DUE` with `settlementDueDay`/`enablingTool`. Otherwise computes `kwhGenerated` (stage 3), `exportKwh = round(kwh × 0.5)`, `contractedKwh = max(0, kwh − exportKwh)`, `buyCentsPerKwh = catalogPowerPrices().buyCentsPerKwh`, `floorCents = round(annualRevenue × 0.4 × 0.5)`, and pays `max(floorCents, contractedKwh × buyCentsPerKwh)` per site.
-- **Scheduler/Night caller.** **None** — there is no Night system calling `settleEnergyContracts`; the agent must call the tool. Revenue therefore never banks if the tool is never invoked.
-- **Persisted state and invariants.** One balanced ledger posting per site (`cash` debit / `other_income` credit) with `energy-settlement:<asset-key>:<year>` once key; stamps `lastSettledYearIndex`, `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor`; `finance.cashCents` recomputed from the ledger. Invariants validate the stamps.
-- **Observation/alert.** `get_enterprise_status.energySiteStatus` discloses `settlementDueDay = 365`, `lastSettledYearIndex`, `contractedFloorShare`, `gridExportShare` and `enablingTool: 'settle_energy_contracts'`. No proactive deadline/alert exists (`enterpriseAlerts`, `namedDeadlines` have no energy case), so an agent relying on alerts alone can miss the terminal-day call.
-- **Ledger/NAV settlement.** Cash posts once; `other_income` credits; export kWh is credited to `extendedSystems.power.exportMeterKwh` via `creditPowerExportMeter` and is not paid twice (stage 6).
-- **Exact source symbols.** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`, `#energySettlementOnceKey`, `#ENERGY_CONTRACTED_FLOOR_SHARE`, `#ENERGY_SETTLEMENT_DAYS`, `#EnergySettlementWeather`; `src/farmbench/engine/power-system.ts#catalogPowerPrices`, `#POWER_BUY_CENTS_PER_KWH`; `src/farmbench/tools/registry/diversification.ts` order 132; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, `#enterpriseAlerts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`.
+| Link | Symbol / location | Evidence |
+|---|---|---|
+| Handler | `settle_energy_contracts` invoke: lien pre-check → build season solar/wind from `weatherForRunDay` → `settleEnergyContracts(...)` (`diversification.ts:296-334`) | source-verified |
+| Engine | `settleEnergyContracts` (`diversified-enterprises.ts:1061`) | source-verified |
+| Due filter | `due = energySites.filter(site.lastSettledYearIndex !== clock.yearIndex && !hasLedgerOnceKey(state.ledger, energySettlementOnceKey(site, yearIndex)))` (`:1063-1073`) | source-verified |
+| Nothing to settle | 0 sites → `NO_ENERGY_SITES` (+ `enablingTool: convert_field_to_energy`); due empty → `ALREADY_SETTLED` (`:1074-1085`) | source-verified |
+| Timing gate | `clock.day < ENERGY_SETTLEMENT_DAYS` (365) → `NOT_DUE` with `settlementDueDay` and `enablingTool` (`:1087-1099`) | source-verified |
+| Lien gate | `lienSaleGuard` on each due site id; failure → `SALE_REQUIRES_LIEN_RELEASE` before any posting (`:1100-1115`) | source-verified |
+| Floor share | `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` (`:121`) | source-verified |
+| Tariff authority | `catalogPowerPrices().buyCentsPerKwh` (`power-system.ts:75,84`), default `POWER_BUY_CENTS_PER_KWH = 8` | source-verified |
+| Floor computation | `floorCents = round(annualRevenueCents × 0.4 × (1 − 0.5) × operatingFraction)` (`:1173-1181`) | source-verified |
+| Revenue | `revenueCents = Math.max(floorCents, round(contractedKwh × buy))` (`:1182-1186`) | source-verified |
+| Posting | per-site `cash` debit / `other_income` credit under `energySettlementOnceKey(site, yearIndex)` (`:1192-1215`) | source-verified |
+| Persisted | `lastSettledYearIndex = clock.yearIndex`, `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor` (`:1240-1265`) | source-verified |
+| Second settlement | due filter empties → `ALREADY_SETTLED`; the once key also blocks a re-post on a state where `lastSettledYearIndex` was lost | source-verified |
+| Night caller | `settleEnergyAtYearEndNight` (`systems.ts:146`) runs at day 365 Night; a prior manual settlement is a no-op via the same once key | source-verified |
+| Observation | `get_enterprise_status.energySiteStatus[].settlementDueDay`, `lastSettledYearIndex`, `enablingTool: 'settle_energy_contracts'`; `energyWeather.enablingTool` | source-verified |
+| Invariant | `assertDiversifiedState` bounds `lastSettledYearIndex >= 0`, `lastSettledKwhGenerated >= 0` | source-verified |
 
-## Forcing the floor (source-derived, not runtime-probed)
+## Floor arithmetic (source-verified, 1 acre, full year, condition 100)
 
-With full condition, season total ≈ 15.3 × 365 = 5,584.5 MJ → ≈ 14,892 kWh → contracted ≈ 7,446 kWh → 59,568¢, above the 24,000¢ floor. The floor binds when `contractedKwh < 3,000`, i.e. `kwhGenerated < 6,000` (roughly condition < 40% at the anchor). At zero generation the floor still pays 24,000¢/acre; export cash is then zero because no export was metered. A second call in the same year returns `ALREADY_SETTLED` and posts nothing because `lastSettledYearIndex` and the once key are both set.
+`annualRevenueCents = 120,000`; `floorCents = round(120,000 × 0.4 × 0.5) = 24,000`.
 
-## Findings
+| Case | Season MJ | kWh | Contracted kWh | Contracted pay |
+|---|---|---|---|---|
+| Below floor | 1,000 | 2,666 | 1,333 | action floor = **24,000¢** (raw 10,664 < floor) |
+| At/above floor | 10,000 | 26,666 | 13,333 | **106,664¢** (raw > floor) |
 
-- **SO-SETTLE-TIMING (Medium)** — see `findings-and-fixes.md`: no ownership-time proration (a day-360 site earns a full season) and no deadline alert naming `settle_energy_contracts`.
+The export half (50% of metered kWh) is credited to the export meter separately
+at the catalog export tariff (stage 06), so total metered revenue is
+`contracted + export`.
+
+## Evidence matrix
+
+| Claim | Evidence class | Source |
+|---|---|---|
+| One settlement per site-year, replay returns `ALREADY_SETTLED` and pays nothing | source-verified | `diversified-enterprises.ts:1063-1085`, `:1192-1215` |
+| Settlement is due only at day 365 | source-verified | `:1087-1099` |
+| 40% floor is a published constant and prices the contracted allocation | source-verified | `:121`, `:1173-1186` |
+| 8¢/kWh buy tariff comes from the catalog authority, not caller | source-verified | `power-system.ts:75,84`; `:1163` |
+| Meter values are prorated for a same-season install | source-verified | `:1150-1159` |
+| Night pass settles the same truth once | source-verified | `systems.ts:146-202` |
+| Lien gate runs before any cash moves | source-verified | `:1100-1115` |
+
+## Outcome
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: **contract settlement implemented, one-shot, floor-and-tariff pinned**;
+  no finding against this stage

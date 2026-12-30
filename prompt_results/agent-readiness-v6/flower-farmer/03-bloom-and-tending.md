@@ -1,34 +1,30 @@
 # Stage 3 — Bloom and tending
 
-**Audit config (all rows below):** seed `1` (recorded, **not executed**), ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. Runtime behavior **not re-probed**.
+Audit context: seed `--seed 1` (recorded; not probed), ruleset `realism_v1`, opening scenario `standard`, 40-acre `F-001` (two 20-acre zones), horizon 365 days / 1,460 ticks. Evidence class: `source-verified`.
 
-**Stage verdict: Fully functional (source-verified technical support).** `flowering` is reached through canonical GDD, both flower ids route into the calibrated flowering-heat rule, and stand health/weather stress is stamped into a persisted florist grade at harvest rather than left as an advisory note.
+Scope: `scout_field`, `spray_field`, `irrigate_field`, `manage_greenhouse`, and `release_beneficials`; trace `stageForGdd`, `FLOWERING_GDD_FRACTION`, `floweringHeatGroup`, label/REI gates, and weather windows into live quality instead of advisory notes.
+
+## Verdict
+
+**Partially functional.** The bloom hold and flowering-heat group are live and reach the daily quality product. Two gates do not bite as documented: the persisted hot-day counter never resets (FF-07), and the persisted counter is never passed into the harvest grade (FF-08).
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariant | Source symbol | Class |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Flowering stage from GDD | `get_field_status`, `get_crop_guide` reads | phase `*`, read-only | `stageForStandGdd` holds a flower stand at `flowering` from `0.5 × target` with no upper grain_fill/mature clamp | Night `advanceStandDay` → `advanceCropStandTick` | `stand.stage`, `gddAccrued`, `qualityHistory` | `engine/phenology.ts#stageForGdd` (534), `#stageForStandGdd` (650), `#STAGE_GDD_FRACTIONS` (180), `#FLOWERING_GDD_FRACTION` (198) | source-verified |
-| Heat at flowering lowers grade | scouting / status reads | — | `floweringHeatGroup` routes `cut_flowers`/`sunflower_flowers` to `FLOWERING_HEAT_RULES[cropId]`; `flowerHarvestGrade` subtracts `(min+max)/2 × hotDays` | Night heat kill accumulates `floweringHotDays` | `stand.floweringHotDays` → lot grade | `engine/crop-zones.ts#floweringHeatGroup` (1744, 1776-1777); `engine/timing-curves.ts#FLOWERING_HEAT_RULES` (585, 657, 666); `engine/flower-quality.ts#flowerHarvestGrade` (56-80) | source-verified |
-| Scouting / spray / irrigation / greenhouse / beneficials | `scout_field`, `spray_field`, `irrigate_field`, `manage_greenhouse`, `release_beneficials` | single registry entries each, phase `M/A/E` (reads `*`) | generic crop handlers operate on flower stands via `CROP_IDS`; spray label/REI and weather-window gates are the shared ones | `runScheduler` work orders; Night quality pass | `field.cropStand.cumulativeQuality`, label/REI state | `tools/registry/field-work.ts`, `greenhouse.ts`, `registry-work-orders.ts`; `engine/phenology.ts#dailyQualityProduct` | source-verified |
-| Weather window into live quality | `get_field_weather`, `get_field_status` | phase `*`, read-only | `gddForDay` only accrues while trafficable/thermal gate open; stress folds into daily quality | Night agronomy pass | `stand.cumulativeQuality`, `qualityHistory` | `engine/phenology.ts#gddForDay`, `#dailyQualityProduct`; `engine/crop-kill-gates.ts#evaluateCropKillGates` | source-verified |
-| State-derived grade snapshot | `get_inventory`, `get_observation` | phase `*` | `harvestQualityOverlay` calls `evaluateFlowerQuality` with stand health, infection, hail/frost, water stress, delayed days, floweringHotDays | — | `lot.storageQuality.flowerQuality`, `lot.grade` | `engine/crop-quality.ts#harvestQualityOverlay` (921), `evaluateFlowerQuality` call; `engine/flower-quality.ts#evaluateFlowerQuality` (85) | source-verified |
+| Gate | Required | Public tool/action + schema | Registration / availability | Handler / engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed — tending tools | scout/spray/irrigate/greenhouse/beneficials | `scout_field`, `spray_field`, `irrigate_field`, `manage_greenhouse`, `release_beneficials` | registry groups (`fieldWorkToolEntries`, `greenhouseToolEntries`, `cropAnimalExpansionToolEntries`) | `applyFieldOperationCompletion` / greenhouse handlers | `runScheduler`, `runNightDomainPasses` | work-order effects, greenhouse seam | `get_field_status`, `get_greenhouse_status` | input/energy debits | `tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified | Pass |
+| Bloom stage | `flowering` held during cut window | `get_field_status` → `stand.stage` | agronomy tick | `stageForStandGdd` holds flower stands at `flowering` once `gdd >= target * STAGE_GDD_FRACTIONS.flowering` (0.5 = 325 GDD) | `createAgronomySystem` | `CropStand.stage` | `get_field_status` stage + `flowerCutting.gddToNextCut` | — | `engine/phenology.ts#stageForStandGdd` (line 654), `FLOWERING_GDD_FRACTION` (line 202) | source-verified | Pass |
+| Flowering heat group | both flower ids routed into calibrated heat rule | — | — | `floweringHeatGroup(isFlowerCropId)` → `{crop: cropId, stage: 'flowering'}`; `FLOWERING_HEAT_RULES.cut_flowers` (30 °C, 2–4%/day, kill 38 °C) | agronomy tick | `stand.floweringHotDays` | `crop:flowering_heat:<field>` alert | — | `engine/crop-zones.ts#floweringHeatGroup` (line 1890), `engine/timing-curves.ts#FLOWERING_HEAT_RULES` (line 585) | source-verified | Pass |
+| Heat → live quality | heat loss changes settled quality | — | — | `floweringHeatFactor` multiplied into `physicalQuality` on the agronomy tick | `createAgronomySystem` | `qualityHistory` / `cumulativeQuality` | heat alert | — | `engine/agronomy.ts` line 2062; `engine/crop-kill-gates.ts#evaluateCropKillGates` | source-verified | Pass |
+| Consecutive hot-day reset | counter resets on cool day | — | — | `evaluateCropKillGates` computes 0 on cool day, but the telemetry patch omits the key when 0 and `withStandTelemetry` merges only defined keys | agronomy tick | `CropStand.floweringHotDays` stays at prior value | heat alert overstates streak | — | `engine/agronomy.ts` line 2006; `engine/crop-zones.ts#withStandTelemetry` (1949–1960) | source-verified | **Fail — FF-07** |
+| Heat band in harvest grade | `flowerHarvestGrade` uses persisted hot days | — | — | heat grade term is implemented but never fed | — | — | — | — | `engine/crop-quality.ts#harvestQualityOverlay` lines 970–981; `engine/flower-quality.ts#flowerHarvestGrade` | source-verified | **Fail — FF-08** |
+| Spray/REI label gates | live gates, not advisory | `spray_field` | label table | `applySprayLabelChecks` / `sprayThresholdBlock` | `runScheduler` | spray history, REI day | `get_crop_protection_label` | chemical cost | `engine/application-constraints.ts`, `tools/work-order-label-checks.ts` | source-verified | Pass (generic path; no cut-flower-specific label rows) |
+| Weather windows | field weather gates work | `get_field_status`, `spray_field` | `weatherForStateRead` | trafficability + work window gates | scheduler | `field.trafficable` | `get_weather`/field alerts | — | `engine/weather.ts` | source-verified | Pass |
 
-## Complete trace
+## Trace notes
 
-- **Exposed:** all tending tools are single registered entries in `registry.ts#orderedTools`; no flower-specific `manage_flower` tool is advertised (the persona uses the generic crop tools plus `manage_storage action=hold_flowers` / `hold_produce`).
-- **Reachable:** `CROP_IDS` includes both flower ids, so crop-scoped scouting/spray/irrigate handlers accept a flower field. Label/REI and weather gates are the shared gates; they do not hide flower state. `release_beneficials` is gated by `REQUIRED_TOOL_ARGS` (registry.ts:563) with `fieldId`+`beneficialId`, so a correct call is boundary-expressible.
-- **Executed:** `stageForStandGdd` (phenology.ts:650) returns `flowering` for a flower stand once GDD ≥ `target × 0.5` and does not fall through to `grain_fill`/`mature` because `flowerCutting` is present. `FLOWERING_GDD_FRACTION = (0.5+0.7)/2 = 0.6` is used for the projected flowering day (phenology.ts:198). Heat rule: `floweringHeatGroup('cut_flowers'|'sunflower_flowers')` returns `{crop: cropId, stage: FLOWERING_HEAT_RULES[cropId].stage}` (crop-zones.ts:1776-1777), and `FLOWERING_HEAT_RULES` has explicit `cut_flowers` (line 657) and `sunflower_flowers` (line 666) entries — **AUD-02 heat half resolved**.
-- **Effective:** `evaluateFlowerQuality` (flower-quality.ts:85) derives grade/turgor/stem length/bloom count/damage/vase days from persisted stand condition; `flowerHarvestGrade` (line 56) maps stress to `florist_a/b/c/cull` at 88/72/50 with `GRADE_DISCOUNTS` 0/0.08/0.22/0.65 — the grade is stamped on the lot at harvest (`crop-completion.ts:1447-1461`), not re-labelled by a caller at sale.
-- **Observable/recoverable:** stage, GDD, projected flowering day and stress readouts are published by `get_field_status`/`get_crop_guide`; flowering-heat and frost/pest alerts publish named enabling tools.
-- **Settled/durable:** quality history and `floweringHotDays` are persisted on the stand and consumed at completion; invariants validate stand shape (`state/invariants.ts` field/stand seams).
-- **Repeatable:** tending is idempotent per day/phase; each cut resets the stand to `planted` and re-accumulates GDD (stage 5).
+- `cut_flowers` has `water_sensitivity_peak: 'flowering'`; `waterStressStageFor` maps the flowering stage to the calibrated Ky entry, so the ET-deficit path is genuinely live in the bloom stage.
+- `stageForStandGdd` is the single stage authority for both the whole-field and zone agronomy paths; after a non-final cut the reset stand holds at `planted` until 325 GDD re-accumulate (~27 days at the calibrated 12 GDD/day).
+- `withStandTelemetry` copies `floweringHotDays` only when the patch carries it; there is no other writer, so a stale value survives both cool days and the non-final cut reset in `applyFlowerHarvestCompletion`.
+- No flower-only `scout_field`/`spray_field` gap was found; the crop relies on the generic pest/label path (the flower crop has no dedicated pest profile, so `sprayThresholdBlock` skips the scout requirement where no pest profile exists).
 
-## Notes / non-findings
-
-- `CROP_SPRAY_WINDOWS` (`engine/pests.ts:1351`) has no flower rows, so no flower-specific spray-window **alert** is raised; spraying itself is still possible through the shared label/REI gates. At most a Low advisory gap, not a core-loop blocker — not raised as a finding here.
-- No `seasonExtensionDays`/protected yield issue is in scope for this persona (greenhouse is optional, not required for the flower loop).
-
-## Fix pointer
-
-None — no bloom/tending finding in this pass.

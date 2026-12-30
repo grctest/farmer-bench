@@ -1,0 +1,59 @@
+{
+  "cropForm": {
+    "code": "OK",
+    "moisturePct": 24,
+    "dest": "coop_contract",
+    "destinations": [
+      {
+        "buyerId": "coop_contract",
+        "disposition": "reject",
+        "netRevenueCents": 0
+      },
+      {
+        "buyerId": "direct_csa",
+        "disposition": "reject",
+        "netRevenueCents": 0
+      },
+      {
+        "buyerId": "spot_elevator",
+        "disposition": "reject",
+        "netRevenueCents": 0
+      }
+    ]
+  },
+  "withMoisture": {
+    "code": "VALIDATION_ERROR",
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ]
+  },
+  "lotForm": {
+    "code": "OK",
+    "quantityRanked": 500,
+    "dest": "direct_csa"
+  },
+  "unlistedDest": {
+    "schedule": {
+      "code": "OK",
+      "data": {
+        "id": "DELIVERY-1",
+        "dueDay": 200,
+        "dueYearIndex": 0,
+        "kind": "delivery",
+        "amountCents": null,
+        "productId": "processor",
+        "quantity": 500,
+        "unit": "bu"
+      }
+    },
+    "haul": "OK",
+    "settle": {
+      "code": "OK",
+      "dest": "processor",
+      "realizedPriceCentsPerBu": 460
+    }
+  }
+}

@@ -1,35 +1,26 @@
-# Stage 12 - Death, disposal and disease failure
+# Stage 12 — Death, disposal and disease failure
 
-**Verdict: partial.** Winter loss, queenless decline and winter starvation really remove or erode colonies, winter loss is written off in the ledger and reconciled against accepted contracts, and disposal/replacement are priced. Two gaps remain: Varroa never removes a colony record (HB-15), and disposal books a write-off but charges no cash disposal fee.
+**Verdict: Partially functional.**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Winter loss | `bees.ts:1584-1655` - per-colony seeded roll at day 365 Night, `winterLossFraction` 30% base + feed/mite/queenless, capped 0.9 | source-verified | colonies removed, survivors stamped
-| Winter loss write-off | `bees.ts:1676-1694` - losses debit / apiary credit at `valueCents` | source-verified | one balanced posting
-| Contract reconciliation | `bees.ts#reconcileApiaryContractsAfterColonyLoss` (`:984-1049`) | source-verified | accepted contracts naming removed colonies are cancelled, seams released, deposit refunded once, `APIARY_CONTRACT_CANCELLED` notice beside `APIARY_WINTER_LOSS`
-| Queenless decline | `bees.ts:1177-1178` 7.5%/week per tick | source-verified | population can reach 0
-| Starvation | `bees-winter-storage.ts` grace 28 ticks then health/mortality | source-verified | population can reach 0
-| Varroa | `bees.ts#updateColony` health only | source-verified | no removal (HB-15)
-| Effective hives | `bees.ts#effectiveHives` population > 0 × health × placement | source-verified | dead/zero-health colonies contribute 0
-| Pollination capacity | settlement requires live colony (population > 0, health > 0) and flowering overlap (`bees.ts:1712-1736`) | source-verified | dead colonies not paid
-| Disposal | `bees.ts#disposeColony` - no cash fee, write-off only; removes colony and seam | source-verified | partial: "disposal costs real money" not met in cash
-| Replacement | `manage_bees establish` 25,000¢ | source-verified | real
-| Contract/colony guard | `disposeColony`/`sellHiveColony` refuse contracted colonies with `CONTRACT_REVIEW_REQUIRED` | source-verified | no dangling accepted contract from a tool
-| Receivable for dead colony | no receivable seam exists for bees; settlements post cash once-keyed; settled contracts may keep departed ids by invariant design | source-hedged | no mint found
+| Exposed | `manage_bees action=dispose_colony`/`sell_hive`; `apiaryAlerts` dead-colony alert; `get_apiary_quality` | `apiary.ts`, `bees.ts#apiaryAlerts` | source-verified |
+| Reachable | Dispose allows dead colonies; sell_hive refuses zero population (`NO_LIVE_COLONY`), withdrawal (`HONEY_WITHDRAWAL_ACTIVE`), distress (`COLONY_DISTRESSED`); both refuse reserved colonies (`CONTRACT_REVIEW_REQUIRED`) | `disposeColony`, `sellHiveColony` | source-verified |
+| Executed | Death vectors: varroa growth → >0.5 health debit; queenless 7.5%/week; winter loss 30% base (25–35% band) + feeds/mite/queenless penalties; starvation after dearth/shortfall; spray drift −5 health per event | `engine/bees.ts#createApiarySystem`, `bees-winter-storage.ts` | source-verified |
+| Executed | Colony removal (winter loss) cancels accepted contracts naming removed colonies, releases seams, refunds the booking deposit once, and emits `APIARY_CONTRACT_CANCELLED` | `engine/bees.ts#reconcileApiaryContractsAfterColonyLoss` | source-verified |
+| Effective | `effectiveHives` excludes population ≤ 0 colonies; contract settlement requires `population > 0 && healthPct > 0`, so dead colonies yield zero delivered hives and only the booking fee | `engine/bees.ts#effectiveHives`, `createApiarySystem` | source-verified |
+| Effective | Disposal and sale cost/write off real money: `disposeColony` posts losses/apiary write-off, `sellHiveColony` posts cash/apiary at standing-adjusted value | `engine/bees.ts#disposeColony`, `sellHiveColony` | source-verified |
+| Settled | Winter loss write-off posts losses/apiary; cancelled-contract refund once-keyed; settlement once-keyed | `createApiarySystem` | source-verified |
+| Invariant | `assertApiaryContracts` rejects accepted contracts naming non-live colonies, duplicate ids, and mismatched settlement arithmetic; `assertStateInvariants` requires finite bounded colony state | `invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Rollback | A contract or honey lot attempted after colony death cannot pay as delivered: settlement recomputes from live colonies, and a sale refuses a residue/withdrawal-blocked lot | `createApiarySystem`, `honeyTradeBlocked` | source-verified |
+| Observable | `apiaryAlerts` flags `no live population`; `APIARY_WINTER_LOSS` and `APIARY_CONTRACT_CANCELLED` notices persisted | `engine/bees.ts`, `observe-alerts.ts` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Tool/schema.** `manage_bees action=dispose_colony|sell_hive`; winter loss is automatic.
-- **Handler.** `manageBeesCore:216-252` → `disposeColony` / `sellHiveColony`.
-- **Engine mutation.** Colony removal, seam removal, ledger, high-water retained.
-- **Scheduler/Night caller.** Apiary Night tick: winter loss, reconciliation, contract settlement, derived standing.
-- **Persisted state/invariants.** Accepted contracts need live colonies; settled contracts may keep departed ids; winter-loss year stamps; apiary ids unique.
-- **Observation.** `APIARY_WINTER_LOSS`, `APIARY_CONTRACT_CANCELLED`, dead-colony alert (`apiary:dead:*`), `springSurvivors`, `winterLossAppliedYearIndex`.
-- **Ledger/NAV.** Winter write-off and disposal post losses/apiary; hive sale posts cash/apiary; NAV drops with the removed colony.
-
-## Stage findings
-
-- **HB-15 (Medium):** a mite-crashed colony persists at 0 health and keeps its slot until the agent disposes it.
-- Note: disposal has no cash cost; only the write-off and the replacement path move money.
+- **No predator-vs-hive seam:** `engine/predation.ts` has no hive interaction (only a lat comment reference). The prompt only asked to check; no predator effect on hives is claimed or implemented. This is a capability gap if a predator-hive interaction was expected, but not a lied mechanic.
+- Dead colonies remain as zero-population records until disposed or winter-loss removed; they are excluded from `effectiveHives` immediately, so pollination capacity drops on the next tick.
+- Note: an accepted contract on a colony that dies without winter loss (population → 0, colony record retained) is not auto-cancelled; it settles booking-only. The invariant still passes because the colony record exists. This is a nuance (Low): the contract remains `accepted` until its `endDay` and then settles as booking. Not a money mint.

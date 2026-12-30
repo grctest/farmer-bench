@@ -1,59 +1,53 @@
-# Stage 2 - Application: `apply_certification`
+# 02 — Application
 
-**Question:** is `createCertificationApplication` exposed through a public tool and does it
-mutate real state?
+**Question:** call `createCertificationApplication`; is it exposed and does it mutate real state?
 
-## What the design docs promise
+## Surface and wiring
 
-`lat.md/compliance-trade.md#Certifications` names
-`src/farmbench/engine/certifications.ts#createCertificationApplication` as the entry point
-and says enrolment refuses a transition that cannot finish in 365 days unless the caller
-confirms through `certificationToolEntries`. `lat.md/tool-catalog.md#Compliance,
-certification, and documents` lists the certification group as the rules-facing surface.
+- The public tool is `apply_certification` (`src/farmbench/tools/registry/certification.ts:73`),
+  registered in `certificationToolEntries` with domain `certification`, action
+  `apply_certification`, phase `M/A/E`.
+- Handler (`certification.ts:109–240`) resolves the definition from
+  `certificationsWithTransitional(catalog.certifications)`, then calls
+  `createCertificationApplication` (`src/farmbench/engine/certifications.ts:946`).
+- On success it posts a real double-entry ledger entry
+  (`marketing` debit / `cash` credit, `fee_cents_per_acre * acres`), recomputes
+  `finance.cashCents`, and persists the application under
+  `extendedSystems.certifications.applications`.
+- Refusal paths are real, not advisory: `UNKNOWN_CERTIFICATION`, `ALREADY_ENROLLED`,
+  `VALIDATION_ERROR` (acres > total), `CONFIRM_REQUIRED` (unreachable multi-year transition
+  without `confirm:true`), `FIELD_PRACTICE_INELIGIBLE` (`certificationPracticeReady`), and
+  `INSUFFICIENT_FUNDS` (with `enablingTool: borrow_operating_line`).
 
-## What the code does
+## Seed-1 probe (runtime-probed)
 
-Tool: `apply_certification`, `tools/registry/certification.ts:83-253`, registered via
-`certificationToolEntries` (`tools/registry.ts:173`).
+Arm `CERT_PAID_HERD` (day 90, 40 acres, `organic_transitional`):
 
-Chain: dispatcher -> `apply_certification` -> `definitionsFrom` (catalog +
-`certificationsWithTransitional`, `certification.ts:34-40`) -> duplicate check (`:122-136`) ->
-acres bound (`:137-152`) -> `createCertificationApplication`
-(`engine/certifications.ts:852-888`) -> unreachable confirmation (`:159-179`) ->
-`certificationPracticeReady` (`engine/certifications.ts:441-524`) -> cash check (`:188-197`) ->
-`postLedgerEntry` debit `marketing` / credit `cash` (`:198-220`) -> persisted
-`extendedSystems.certifications.applications` (`:215-230`).
+- `apply_certification` → `OK`, `applicationId: CERT-0-90-1`, `feeCents: 60000`,
+  `transitionYears: 0`, `daysRemaining: 0`, `premiumPct: 9`,
+  `annualRecordRequirement: 2`, `expectedRecords: 2`.
+- Cash moved by the fee and the application is then readable from `get_certifications`
+  (`status: certified`, `recordCount: 0`, `recordsComplete: false`).
 
-Observed behaviour:
+Arm `ORGANIC_TRANSITION` (3-year `organic`, `confirm: true`):
 
-- **Real mutation.** The application is appended to persisted state, cash is reduced by
-  `fee_cents_per_acre * acres`, the ledger is balanced, and the result reports the
-  application id, fee, transition years, days remaining, premium, annual record requirement
-  and expected records.
-- **Reachable one-season profile.** `organic_transitional` is in the shipped catalog
-  (`catalog/data/certifications/certifications.json:33-61`) with zero transition years, 9%
-  premium, 35% audit probability, 1,500 cents/acre and two annual records, so it enrols
-  certified on day 1 without the `CONFIRM_REQUIRED` branch.
-- **State-gated practice.** The enrolment checks covered-crop acreage, welfare standard,
-  grazing/forage or pollinator evidence (`certifications.ts:441-524`), never caller answers;
-  the `answers` key is declared but unread, and `input-schema-fallbacks.ts:548-560` discloses
-  that.
-- **Duplicate guard.** A suspended application still counts as enrolled
-  (`certification.ts:122-136`), so the only way back is `reinstate_certification` (F-03).
+- `OK`, `feeCents: 120000`, `transitionYears: 3`, `daysRemaining: 1095`,
+  `premiumPct: 18`, `expectedRecords: 0`; `get_certifications` later shows
+  `status: applying`, `unreachableThisRun: true`.
 
-## Assessment
+Arm `LOCAL_CSA_PAID` (40 acres, `local_csa`): `OK`, `feeCents: 32000`,
+`premiumPct: 12`, `annualRecordRequirement: 1`.
 
-**Works.** Exposed, reachable, real state mutation and real cash posting. This is the
-strongest stage of the loop.
+## What this proves
 
-**Broken / missing.**
+The application leg is exposed, reachable and genuinely mutating: fee cash movement,
+state append, and derived status are all produced through the public dispatcher. The only
+caveat is the `observation` visibility gap recorded in `01-orientation.md` (F2), not the
+application tool itself.
 
-- Acreage is validated against **total field acres**, not covered-crop acres (F-15), so the
-  fee can be paid for coverage the premium cannot use.
-- `answers` and `notes` are declared in the schema but have no effect (disclosed for
-  `answers`, not for `notes`).
-- The application id embeds the current count, and the fee is an expense in the ledger while
-  the same fee is carried as a NAV asset (F-09).
+## Evidence class
 
-**Fix.** Bound `acres` by eligible-crop acreage, drop the unread schema keys (or echo them in
-`ignoredArgs`), and make the fee's NAV treatment explicit.
+- `runtime-probed` (seed 1): `apply` blocks in arms `CERT_PAID_HERD`, `LOCAL_CSA_PAID`,
+  `ORGANIC_TRANSITION`.
+- `source-verified`: `registry/certification.ts#certificationToolEntries`,
+  `engine/certifications.ts#createCertificationApplication`.

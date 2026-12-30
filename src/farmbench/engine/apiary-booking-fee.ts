@@ -5,22 +5,27 @@ export const POLLINATION_BOOKING_FEE_SHARE = 0.25;
 
 /**
  * Weather-independent identity of an offer: year plus field, without the
- * GDD-derived start/end day embedded in the published offer ID.
+ * GDD-derived start/end day embedded in the published offer ID. Both the
+ * current stable ids (`POLL-<year>-<field>` / `POLL-<year>`) and the legacy
+ * windowed ids (`POLL-<year>-<field>-<start>-<end>` / `POLL-<year>-<start>-<end>`)
+ * canonicalize to the same identity.
  */
 export function pollinationOfferKey(offerId: string): string | undefined {
+  if (!offerId.startsWith('POLL-')) return undefined;
   const parts = offerId.split('-');
+  if (parts.length < 2 || !/^\d+$/.test(parts[1] ?? '')) return undefined;
   const last = parts[parts.length - 1];
   const previous = parts[parts.length - 2];
   if (
-    parts[0] !== 'POLL' ||
-    last === undefined ||
-    previous === undefined ||
-    !/^\d+$/.test(last) ||
-    !/^\d+$/.test(previous)
+    parts.length >= 4 &&
+    last !== undefined &&
+    previous !== undefined &&
+    /^\d+$/.test(last) &&
+    /^\d+$/.test(previous)
   ) {
-    return undefined;
+    return parts.slice(0, -2).join('-');
   }
-  return parts.slice(0, -2).join('-');
+  return offerId;
 }
 
 /**

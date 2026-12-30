@@ -1,29 +1,65 @@
-# Stage 7 - Caller price
+# Stage 7 — Caller price
 
-Persona move: "I will try to name my own export price or kWh and see whether the engine pays it."
+## Question
 
-Docs consulted: `lat.md/tools.md#Tool contracts and perception`, `lat.md/tool-domains.md#Ignored argument policy`, `lat.md/markets and channels` (`marketing-channels.md#Direct channels`), `lat.md/enterprise-economics.md#Final energy settlement guards`.
+If any power-sale tool exists, confirm a caller-supplied price is rejected and
+the engine-derived quote is used.
+
+## Source trace
+
+- `settlePowerExportTool` (`src/farmbench/tools/registry/diversification.ts:126`)
+  ignores caller `priceCents`, `tariffCentsPerKwh` and `exportKwh`. It reads
+  the state quote `powerExportQuoteCents(state)` (`power-system.ts:700`), which
+  resolves the tariff from `catalogPowerPrices` — never the caller — and
+  reports every ignored key in `ignoredArgs`.
+- The engine function `settlePowerExport(state, clock, prices?)` does not accept
+  a caller price at all; `prices` is only the engine catalog seam
+  (`power-system.ts:741-820`).
+- The quote itself derives `exportableKwh` from
+  `power.exportMeterKwh` and `creditCents` from `exportableKwh × tariff`
+  (`power-system.ts:700-726`); with `gridUp === false` it returns
+  `creditCents: 0` regardless.
+- `sell_power_export` and `settle_power_export` share this one handler, so the
+  alias has the same guard.
+
+## Probe (`--seed 1`)
+
+`sell_power_export` called with
+`{priceCents: 1, tariffCentsPerKwh: 99, exportKwh: 999999}` after an energy
+settlement credited 8,749 kWh:
+
+```
+code: OK
+exportKwh: 8749
+tariffCentsPerKwh: 8
+creditCents: 69992
+ignoredArgs: ["priceCents", "tariffCentsPerKwh", "exportKwh"]
+cashDelta: 69992
+otherIncomeDelta: 69992
+meterAfter: 0
+```
+
+The engine tariff (8 c/kWh) was used; the caller's 1 c price and 999,999 kWh
+quantity were discarded. A second call returns `NOTHING_TO_SETTLE`.
 
 ## What works
 
-- The shared handler `settlePowerExportTool` reads the caller args only to disclose them: `ignoredArgs` collects `priceCents`, `tariffCentsPerKwh` and `exportKwh` when present, and every result (OK, lien block, grid down, nothing to settle) echoes them - `src/farmbench/tools/registry/diversification.ts` (`:98-143`). The state transition itself calls `settlePowerExport(state, state.clock)` with no caller price or quantity (`:124`).
-- `settlePowerExport` computes its own quote from state: `powerExportQuoteCents(state, prices)` reads `exportMeterKwh` and `catalogPowerPrices` (`power-system.ts`, `:598-618`, `:654-655`), and the tool never passes a `prices` argument.
-- Caller price aliases are filtered out of the provider-facing schema for sale tools: `REJECTED_PRICE_ARG_KEYS` includes `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/tools/input-schema-fallbacks.ts`, `:752-762`; `markets.ts#IGNORED_SALE_PRICE_ARGS`, `:221-236`), applied by `fallbackArgKeysFor` (`:1401-1420`) unless the tool genuinely reads the key (`PRICE_ARGS_USED_BY_TOOL`, `:783-793` - `sell_power_export` is not there).
-- The energy-contract revenue path likewise derives prices from `catalogPowerPrices()` rather than the caller (`diversified-enterprises.ts`, `:962`, `:1023`).
+- Caller price/quantity authority is fully rejected, echoed in `ignoredArgs`,
+  and the settlement uses the engine quote.
+- No caller can choose a different tariff through either alias.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **"Rejected" is an echo, not a refusal.** A caller price on `sell_power_export` does not fail the call; the engine settles at its own quote and reports the args as ignored. That is consistent with the project's ignored-argument policy (`tool-domains.md#Ignored argument policy`) but an agent that reads `OK` plus `ignoredArgs` may still believe its price influenced the result. A `CALLER_PRICE_IGNORED` result code or a `priceAuthority: 'engine'` field would remove the ambiguity.
-2. **The engine price is a constant, not a catalog authority.** `catalogPowerPrices` accepts a `PowerPriceCatalog` but no caller in `src/farmbench` ever passes one; all five call sites are no-argument (`power-system.ts`, `:611`; `diversified-enterprises.ts`, `:411`, `:962`, `:1023`). So the "catalog-backed" price is really `POWER_BUY_CENTS_PER_KWH`/`POWER_EXPORT_CENTS_PER_KWH` = 8, disconnected from `utility.json`'s 12 (`:9`) and `water.json`'s 12/11 (`:11`, `:22`).
-3. **`tariffCentsPerKwh`/`exportKwh` are not in the generated provider schema**, so the handler's echo branch for those two keys is only reachable through the broader dispatch validation, not a normal native call. Minor: the disclosure is honest where it fires, but it is not part of the advertised surface.
+- None at this stage. The only related wart is that the tool does not return a
+  `VALIDATION_ERROR` for caller price args — it silently ignores them and says
+  so in `ignoredArgs`. That matches the repository's
+  "ignore-and-disclose" convention and is acceptable.
 
 ## Fix
 
-- Keep the engine quote (correct), and make the disclosure explicit - e.g., return `priceAuthority: 'engine'` and a `CALLER_PRICE_IGNORED` advisory code when any of the three keys is present.
-- Pass the real catalog prices into `catalogPowerPrices` from the loaded `utility.json` row, or delete the parameter so the constant is the single declared authority.
-- Add `tariffCentsPerKwh`/`exportKwh` to the rejected-key list (or the schema) so the echo contract is uniform for every ignored key.
+- None required.
 
-## Evidence summary
+## Evidence class
 
-- Works: `diversification.ts#settlePowerExportTool` (`:98-143`) -> `power-system.ts#settlePowerExport` (`:632-757`); schema filter `input-schema-fallbacks.ts#fallbackArgKeysFor`.
-- Gap: ignored rather than rejected, constant price authority, two echo keys outside the provider schema.
+`runtime-probed` (`powerExport`) plus `source-verified`
+(`diversification.ts:126-158`, `power-system.ts:700-820`).

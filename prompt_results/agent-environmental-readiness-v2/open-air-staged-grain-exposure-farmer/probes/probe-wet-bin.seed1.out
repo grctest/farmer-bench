@@ -1,0 +1,121 @@
+{
+  "seed": "1",
+  "ratePerHour": 0.001,
+  "directHelperPerHour": [
+    {
+      "hours": 1,
+      "wetBinSpoilageBu_10kbu": 10,
+      "wetBinSpoilageBu_10kbu_prepped": 6
+    },
+    {
+      "hours": 6,
+      "wetBinSpoilageBu_10kbu": 60,
+      "wetBinSpoilageBu_10kbu_prepped": 36
+    },
+    {
+      "hours": 12,
+      "wetBinSpoilageBu_10kbu": 119,
+      "wetBinSpoilageBu_10kbu_prepped": 72
+    },
+    {
+      "hours": 24,
+      "wetBinSpoilageBu_10kbu": 237,
+      "wetBinSpoilageBu_10kbu_prepped": 142
+    }
+  ],
+  "phaseTrace": [
+    {
+      "completedPhase": "morning",
+      "day": 210,
+      "wetHours": {
+        "LOT-BINNED-WET": 6,
+        "LOT-STAGED-WET": 6
+      },
+      "quantities": {
+        "LOT-BINNED-WET": 10000,
+        "LOT-STAGED-WET": 10000
+      },
+      "notices": []
+    },
+    {
+      "completedPhase": "afternoon",
+      "day": 210,
+      "wetHours": {
+        "LOT-BINNED-WET": 11,
+        "LOT-STAGED-WET": 11
+      },
+      "quantities": {
+        "LOT-BINNED-WET": 10000,
+        "LOT-STAGED-WET": 10000
+      },
+      "notices": []
+    },
+    {
+      "completedPhase": "evening",
+      "day": 210,
+      "wetHours": {
+        "LOT-BINNED-WET": 15,
+        "LOT-STAGED-WET": 15
+      },
+      "quantities": {
+        "LOT-BINNED-WET": 10000,
+        "LOT-STAGED-WET": 10000
+      },
+      "notices": []
+    },
+    {
+      "completedPhase": "night",
+      "day": 210,
+      "wetHours": {
+        "LOT-BINNED-WET": 24,
+        "LOT-STAGED-WET": 24
+      },
+      "quantities": {
+        "LOT-BINNED-WET": 9704,
+        "LOT-STAGED-WET": 9704
+      },
+      "notices": [
+        "Lot LOT-BINNED-WET reached its provisional 24-hour wet-holding limit; wet-bin spoilage prices via Night shrink (fresh bin prep cuts it every Night in any ruleset).",
+        "Lot LOT-STAGED-WET reached its provisional 24-hour wet-holding limit; wet-bin spoilage prices via Night shrink (fresh bin prep cuts it every Night in any ruleset)."
+      ]
+    }
+  ],
+  "finalWetHours": {
+    "LOT-BINNED-WET": {
+      "wetHoldingHours": 24,
+      "quantity": 9704
+    },
+    "LOT-STAGED-WET": {
+      "wetHoldingHours": 24,
+      "quantity": 9704
+    }
+  },
+  "clockHelper": {
+    "morning6": [
+      6,
+      6
+    ],
+    "afternoon5": [
+      5,
+      5
+    ],
+    "evening4": [
+      4,
+      4
+    ],
+    "night9": [
+      9,
+      9
+    ]
+  },
+  "overLimit": [
+    {
+      "lotId": "LOT-BINNED-WET",
+      "limitHours": 24
+    },
+    {
+      "lotId": "LOT-STAGED-WET",
+      "limitHours": 24
+    }
+  ]
+}

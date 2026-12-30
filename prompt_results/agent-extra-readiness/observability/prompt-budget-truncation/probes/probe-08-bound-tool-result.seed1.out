@@ -1,0 +1,55 @@
+{
+  "seed": "1",
+  "smallCriticalSlice": {
+    "rawChars": 783295,
+    "truncated": true,
+    "bytes": 783295,
+    "critical": {
+      "alertsKept": 2,
+      "alertsDropped": 0,
+      "deadlinesKept": 2,
+      "deadlinesDropped": 0
+    },
+    "preview": {
+      "chars": 2000,
+      "startsWithCritical": true,
+      "criticalHeader": "CRITICAL: {\"alerts\":[{\"id\":\"alert-0\",\"severity\":\"high\",\"message\":\"alert 0: mmmmmmmmmmmmmmmmmmmm\",\"enablingTool\":\"repair_machine\"},{\"id\":\"alert-1\",\"severity\":\"high\",\"message\":\"alert 1: mmmmmmmmmmmmmmmmmmmm\",\"enablingTool\"",
+      "criticalJsonParseable": true
+    }
+  },
+  "largeCriticalSlice": {
+    "rawChars": 784535,
+    "truncated": true,
+    "bytes": 784535,
+    "critical": {
+      "alertsKept": 2,
+      "alertsDropped": 0,
+      "deadlinesKept": 8,
+      "deadlinesDropped": 2
+    },
+    "preview": {
+      "chars": 2000,
+      "startsWithCritical": true,
+      "criticalHeader": "CRITICAL: {\"alerts\":[{\"id\":\"alert-0\",\"severity\":\"high\",\"message\":\"alert 0: mmmmmmmmmmmmmmmmmmmm\",\"enablingTool\":\"repair_machine\"},{\"id\":\"alert-1\",\"severity\":\"high\",\"message\":\"alert 1: mmmmmmmmmmmmmmmmmmmm\",\"enablingTool\"",
+      "criticalJsonParseable": true
+    }
+  },
+  "hugeCriticalSlice": {
+    "rawChars": 787335,
+    "truncated": true,
+    "bytes": 787335,
+    "critical": {
+      "alertsKept": 2,
+      "alertsDropped": 0,
+      "deadlinesKept": 8,
+      "deadlinesDropped": 2
+    },
+    "preview": {
+      "chars": 2000,
+      "startsWithCritical": true,
+      "criticalHeader": "CRITICAL: {\"truncated\":true,\"alerts\":\"2 item(s)\",\"deadlines\":\"8 item(s)\",\"deadlinesDropped\":\"number\",\"droppedDeadlineIds\":\"2 item(s)\"} {\"alerts\":[{\"id\":\"alert-0\",\"severity\":\"high\",\"message\":\"alert 0: mmmmmmmmmmmmmmmmmmmm",
+      "criticalJsonParseable": true
+    }
+  },
+  "boundToolResultDataDefined": true
+}

@@ -1,0 +1,663 @@
+{
+  "seed": "1",
+  "opening": {
+    "label": "opening",
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "cashCents": 10000000,
+    "navTotalCents": 23237700,
+    "corn": 460,
+    "baseCorn": 460,
+    "spikeMultiplier": null,
+    "lastClose": null,
+    "closeHistoryTail": []
+  },
+  "armed": {
+    "code": "OK",
+    "data": {
+      "eventId": "price_spike",
+      "startDay": 3,
+      "severity": "low",
+      "durationTicks": 4,
+      "enablingTool": "get_events"
+    }
+  },
+  "adv1": "OK",
+  "adv2": "OK",
+  "beforeSpikeMorning": {
+    "label": "day3 morning (pre-tick)",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "cashCents": 9857697,
+    "navTotalCents": 23152642,
+    "corn": 458,
+    "baseCorn": 458,
+    "spikeMultiplier": 1,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 2
+    },
+    "closeHistoryTail": [
+      {
+        "yearIndex": 0,
+        "day": 1,
+        "pricesCents": {
+          "corn": 462,
+          "soybean": 1153,
+          "wheat": 607,
+          "oats": 399,
+          "barley": 450,
+          "sorghum": 445,
+          "sunflower": 25,
+          "canola": 1050,
+          "pumpkin": 4,
+          "dry_bean": 35,
+          "potato": 1199,
+          "sugar_beet": 4760,
+          "alfalfa": 15127,
+          "hay": 18,
+          "silage": 6,
+          "cattle": 146663,
+          "hog": 44530,
+          "cut_flowers": 664,
+          "sunflower_flowers": 898
+        }
+      },
+      {
+        "yearIndex": 0,
+        "day": 2,
+        "pricesCents": {
+          "corn": 458,
+          "soybean": 1164,
+          "wheat": 616,
+          "oats": 412,
+          "barley": 462,
+          "sorghum": 450,
+          "sunflower": 26,
+          "canola": 1076,
+          "pumpkin": 4,
+          "dry_bean": 35,
+          "potato": 1198,
+          "sugar_beet": 4756,
+          "alfalfa": 15288,
+          "hay": 18,
+          "silage": 6,
+          "cattle": 147120,
+          "hog": 44082,
+          "cut_flowers": 677,
+          "sunflower_flowers": 912
+        }
+      }
+    ]
+  },
+  "observationBefore": {
+    "eventsCode": "OK",
+    "rawEvents": [],
+    "marketSpikeMultiplier": 1,
+    "marketCorn": 458,
+    "inputMarketEvents": [
+      {
+        "id": "EV-0-armed-price_spike-3",
+        "eventId": "price_spike",
+        "name": "Price spike",
+        "severity": "low",
+        "active": true,
+        "startTick": 8,
+        "startYearIndex": 0,
+        "startDay": 3,
+        "expiresAtTick": 12,
+        "endYearIndex": 0,
+        "endDay": 4,
+        "daysRemaining": 1
+      }
+    ],
+    "obs": {
+      "activeEvents": [],
+      "alerts": [
+        "reserve:feed:H-001",
+        "workwindow:smoke",
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:planter_8row",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "species:H-001:check_brooder",
+        "species:H-001:manage_litter",
+        "event:EV-0-armed-price_spike-3",
+        "machine:laid_up:chisel_plow_12ft",
+        "machine:laid_up:combine_class7",
+        "machine:laid_up:corn_header_8row",
+        "machine:laid_up:field_cultivator_15ft",
+        "machine:laid_up:grain_header_20ft",
+        "machine:laid_up:grain_truck_25t",
+        "machine:laid_up:planter_8row",
+        "machine:laid_up:row_crop_tractor_150",
+        "machine:laid_up:sprayer_pull_60ft",
+        "machine:laid_up:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:collect_eggs",
+        "species:H-001:mortality_pickup"
+      ],
+      "notices": [],
+      "dayEvents": [
+        {
+          "id": "EV-0-armed-price_spike-3",
+          "eventId": "price_spike"
+        }
+      ]
+    },
+    "quotePrice": 458
+  },
+  "afterMorning": {
+    "code": "OK",
+    "snapshot": {
+      "label": "day3 afternoon (after morning tick)",
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "afternoon",
+        "ticks": 9
+      },
+      "cashCents": 9857697,
+      "navTotalCents": 23152959,
+      "corn": 605,
+      "baseCorn": 458,
+      "spikeMultiplier": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "closeHistoryTail": [
+        {
+          "yearIndex": 0,
+          "day": 1,
+          "pricesCents": {
+            "corn": 462,
+            "soybean": 1153,
+            "wheat": 607,
+            "oats": 399,
+            "barley": 450,
+            "sorghum": 445,
+            "sunflower": 25,
+            "canola": 1050,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1199,
+            "sugar_beet": 4760,
+            "alfalfa": 15127,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 146663,
+            "hog": 44530,
+            "cut_flowers": 664,
+            "sunflower_flowers": 898
+          }
+        },
+        {
+          "yearIndex": 0,
+          "day": 2,
+          "pricesCents": {
+            "corn": 458,
+            "soybean": 1164,
+            "wheat": 616,
+            "oats": 412,
+            "barley": 462,
+            "sorghum": 450,
+            "sunflower": 26,
+            "canola": 1076,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1198,
+            "sugar_beet": 4756,
+            "alfalfa": 15288,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 147120,
+            "hog": 44082,
+            "cut_flowers": 677,
+            "sunflower_flowers": 912
+          }
+        }
+      ]
+    },
+    "rawEvents": [],
+    "summaryEvents": [],
+    "marketSpikeMultiplier": 1.32,
+    "marketBaseCorn": 458,
+    "marketCorn": 605,
+    "marketLastClose": {
+      "yearIndex": 0,
+      "day": 2
+    },
+    "inputMarketEvents": [
+      {
+        "id": "EV-0-armed-price_spike-3",
+        "eventId": "price_spike",
+        "name": "Price spike",
+        "severity": "low",
+        "active": true,
+        "startTick": 8,
+        "startYearIndex": 0,
+        "startDay": 3,
+        "expiresAtTick": 12,
+        "endYearIndex": 0,
+        "endDay": 4,
+        "daysRemaining": 1
+      }
+    ],
+    "obs": {
+      "activeEvents": [],
+      "alerts": [
+        "reserve:feed:H-001",
+        "workwindow:smoke",
+        "farmplan:unfiled",
+        "machine:condition_service:chisel_plow_12ft",
+        "machine:condition_service:combine_class7",
+        "machine:condition_service:corn_header_8row",
+        "machine:condition_service:field_cultivator_15ft",
+        "machine:condition_service:grain_header_20ft",
+        "machine:condition_service:grain_truck_25t",
+        "machine:condition_service:planter_8row",
+        "machine:condition_service:row_crop_tractor_150",
+        "machine:condition_service:sprayer_pull_60ft",
+        "machine:condition_service:utility_tractor_75",
+        "species:H-001:check_brooder",
+        "species:H-001:manage_litter",
+        "event:EV-0-armed-price_spike-3",
+        "machine:laid_up:chisel_plow_12ft",
+        "machine:laid_up:combine_class7",
+        "machine:laid_up:corn_header_8row",
+        "machine:laid_up:field_cultivator_15ft",
+        "machine:laid_up:grain_header_20ft",
+        "machine:laid_up:grain_truck_25t",
+        "machine:laid_up:planter_8row",
+        "machine:laid_up:row_crop_tractor_150",
+        "machine:laid_up:sprayer_pull_60ft",
+        "machine:laid_up:utility_tractor_75",
+        "nutrient:status:F-001",
+        "poultry:next:register:H-001",
+        "species:H-001:collect_eggs",
+        "species:H-001:mortality_pickup"
+      ],
+      "notices": [
+        {
+          "code": "PRICE_SPIKE_START",
+          "message": "Price spike started; the price bump expires at tick 12"
+        }
+      ],
+      "dayEvents": [
+        {
+          "id": "EV-0-armed-price_spike-3",
+          "eventId": "price_spike"
+        }
+      ]
+    },
+    "quote": {
+      "lotId": "L-SPIKE-1",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 550,
+      "marketPriceCentsPerUnit": 605,
+      "gradeAdjustedMarketPriceCents": 605,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "enablingTool": "sell_spot"
+    }
+  },
+  "callerPriceRejection": {
+    "code": "PHASE_NOT_ALLOWED",
+    "data": {
+      "tool": "sell_spot",
+      "phase": "afternoon",
+      "declaredPhase": "E",
+      "enablingTool": "advance_one_day"
+    },
+    "cashUnchanged": true
+  },
+  "engineQuoteSale": {
+    "code": "PHASE_NOT_ALLOWED",
+    "data": {
+      "tool": "sell_spot",
+      "phase": "afternoon",
+      "declaredPhase": "E",
+      "enablingTool": "advance_one_day"
+    },
+    "cashDeltaCents": 0,
+    "navDeltaCents": 0,
+    "stateAfter": {
+      "label": "day3 afternoon after sale",
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "afternoon",
+        "ticks": 9
+      },
+      "cashCents": 9857697,
+      "navTotalCents": 23152959,
+      "corn": 605,
+      "baseCorn": 458,
+      "spikeMultiplier": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "closeHistoryTail": [
+        {
+          "yearIndex": 0,
+          "day": 1,
+          "pricesCents": {
+            "corn": 462,
+            "soybean": 1153,
+            "wheat": 607,
+            "oats": 399,
+            "barley": 450,
+            "sorghum": 445,
+            "sunflower": 25,
+            "canola": 1050,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1199,
+            "sugar_beet": 4760,
+            "alfalfa": 15127,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 146663,
+            "hog": 44530,
+            "cut_flowers": 664,
+            "sunflower_flowers": 898
+          }
+        },
+        {
+          "yearIndex": 0,
+          "day": 2,
+          "pricesCents": {
+            "corn": 458,
+            "soybean": 1164,
+            "wheat": 616,
+            "oats": 412,
+            "barley": 462,
+            "sorghum": 450,
+            "sunflower": 26,
+            "canola": 1076,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1198,
+            "sugar_beet": 4756,
+            "alfalfa": 15288,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 147120,
+            "hog": 44082,
+            "cut_flowers": 677,
+            "sunflower_flowers": 912
+          }
+        }
+      ]
+    }
+  },
+  "eveningClose": {
+    "beforeClosingTick": {
+      "label": "day3 evening before closing tick",
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "evening",
+        "ticks": 10
+      },
+      "cashCents": 9857697,
+      "navTotalCents": 23153321,
+      "corn": 605,
+      "baseCorn": 458,
+      "spikeMultiplier": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "closeHistoryTail": [
+        {
+          "yearIndex": 0,
+          "day": 1,
+          "pricesCents": {
+            "corn": 462,
+            "soybean": 1153,
+            "wheat": 607,
+            "oats": 399,
+            "barley": 450,
+            "sorghum": 445,
+            "sunflower": 25,
+            "canola": 1050,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1199,
+            "sugar_beet": 4760,
+            "alfalfa": 15127,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 146663,
+            "hog": 44530,
+            "cut_flowers": 664,
+            "sunflower_flowers": 898
+          }
+        },
+        {
+          "yearIndex": 0,
+          "day": 2,
+          "pricesCents": {
+            "corn": 458,
+            "soybean": 1164,
+            "wheat": 616,
+            "oats": 412,
+            "barley": 462,
+            "sorghum": 450,
+            "sunflower": 26,
+            "canola": 1076,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1198,
+            "sugar_beet": 4756,
+            "alfalfa": 15288,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 147120,
+            "hog": 44082,
+            "cut_flowers": 677,
+            "sunflower_flowers": 912
+          }
+        }
+      ]
+    },
+    "afterEveningTick": {
+      "label": "day3 night after evening close",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "cashCents": 9856050,
+      "navTotalCents": 23152155,
+      "corn": 609,
+      "baseCorn": 461,
+      "spikeMultiplier": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      },
+      "closeHistoryTail": [
+        {
+          "yearIndex": 0,
+          "day": 2,
+          "pricesCents": {
+            "corn": 458,
+            "soybean": 1164,
+            "wheat": 616,
+            "oats": 412,
+            "barley": 462,
+            "sorghum": 450,
+            "sunflower": 26,
+            "canola": 1076,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1198,
+            "sugar_beet": 4756,
+            "alfalfa": 15288,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 147120,
+            "hog": 44082,
+            "cut_flowers": 677,
+            "sunflower_flowers": 912
+          }
+        },
+        {
+          "yearIndex": 0,
+          "day": 3,
+          "pricesCents": {
+            "corn": 609,
+            "soybean": 1530,
+            "wheat": 797,
+            "oats": 529,
+            "barley": 612,
+            "sorghum": 585,
+            "sunflower": 34,
+            "canola": 1434,
+            "pumpkin": 5,
+            "dry_bean": 46,
+            "potato": 1562,
+            "sugar_beet": 6352,
+            "alfalfa": 20104,
+            "hay": 24,
+            "silage": 8,
+            "cattle": 193882,
+            "hog": 59137,
+            "cut_flowers": 898,
+            "sunflower_flowers": 1217
+          }
+        }
+      ]
+    },
+    "marketAfterClose": {
+      "spikeMultiplier": 1.32,
+      "baseCorn": 461,
+      "corn": 609,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    }
+  },
+  "expiry": {
+    "day4Morning": {
+      "label": "day4 morning",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "cashCents": 9856050,
+      "navTotalCents": 23152155,
+      "corn": 609,
+      "baseCorn": 461,
+      "spikeMultiplier": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      },
+      "closeHistoryTail": [
+        {
+          "yearIndex": 0,
+          "day": 2,
+          "pricesCents": {
+            "corn": 458,
+            "soybean": 1164,
+            "wheat": 616,
+            "oats": 412,
+            "barley": 462,
+            "sorghum": 450,
+            "sunflower": 26,
+            "canola": 1076,
+            "pumpkin": 4,
+            "dry_bean": 35,
+            "potato": 1198,
+            "sugar_beet": 4756,
+            "alfalfa": 15288,
+            "hay": 18,
+            "silage": 6,
+            "cattle": 147120,
+            "hog": 44082,
+            "cut_flowers": 677,
+            "sunflower_flowers": 912
+          }
+        },
+        {
+          "yearIndex": 0,
+          "day": 3,
+          "pricesCents": {
+            "corn": 609,
+            "soybean": 1530,
+            "wheat": 797,
+            "oats": 529,
+            "barley": 612,
+            "sorghum": 585,
+            "sunflower": 34,
+            "canola": 1434,
+            "pumpkin": 5,
+            "dry_bean": 46,
+            "potato": 1562,
+            "sugar_beet": 6352,
+            "alfalfa": 20104,
+            "hay": 24,
+            "silage": 8,
+            "cattle": 193882,
+            "hog": 59137,
+            "cut_flowers": 898,
+            "sunflower_flowers": 1217
+          }
+        }
+      ]
+    },
+    "events": [],
+    "inputMarketEvents": [
+      {
+        "id": "EV-0-armed-price_spike-3",
+        "eventId": "price_spike",
+        "name": "Price spike",
+        "severity": "low",
+        "active": false,
+        "startTick": 8,
+        "startYearIndex": 0,
+        "startDay": 3,
+        "expiresAtTick": 12,
+        "endYearIndex": 0,
+        "endDay": 4,
+        "daysRemaining": 0
+      }
+    ],
+    "market": {
+      "spikeMultiplier": 1.32,
+      "baseCorn": 461,
+      "corn": 609,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    }
+  }
+}

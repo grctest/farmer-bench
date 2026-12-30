@@ -1,83 +1,48 @@
-# Stage 12 - Profit, invariants and proving the predation seam is real
+# Stage 12 — Profit, invariants, repeatability, and proving the predation seam
 
-**Verdict: partial.** The predation seam is real, not an advertisement: `predationRisk` reads assigned guardian herds, the Night draw uses the same function, a kill removes head and posts a write-off, and a dead or unworked dog contributes zero. But the path is gated by an undocumented dog-registration prerequisite, multiple dogs cannot stack, the guard herd is itself prey once registered, and no fixed-seed 365-day comparison was run.
-
-## What the brief expects
-
-- A controlled fixed-seed comparison: same opening, protected herd and predator pressure, 0 dogs vs 1-4 properly walked dogs; `predationRisk` and realized losses move in the claimed direction and magnitude.
-- `predationRisk` reads the persisted dog count/working state; `installPredatorControl` registers the guardian-dog control into the same path; the reduction reaches herd mortality and the ledger, not a notice; a dead/unworked dog weakens it.
-- Reconcile 40,000c/head + feed + wages against avoided loss; repeat a second cycle; prove guard paths fail safely; report technical and economic results separately.
-- Treat a dog that changes no loss figure as an advertised-capability-dead finding.
-
-## What the source shows
-
-### The seam is real (source-verified)
-
-- `src/farmbench/engine/predation.ts#predationRisk(seed, herd, clock, state)` computes the seasonal predator pressure, then `reduction` from installed controls and `#assignedGuardianReduction(state, herd, clock)`; `probability = min(0.2, risk * (1 - reduction) * carcasses * attractant * hygiene)`.
-- `#assignedGuardianReduction` iterates `herd.predation.guardianHerdIds`, accepts only `guardian_dog`/`dog` herds, and composes contributions multiplicatively: `reduction = 1 - (1 - reduction)(1 - contribution)`.
-- `#advancePredationNight` is called from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` and draws `bernoulli(predationRisk(...).probability)`; a kill runs `removeHeadAndValue` and posts `livestockWriteOffEntries` to the ledger, and appends a death movement.
-- A committed unit test (`tests/unit/entity-readiness/animals-guardian-dog.test.ts`) asserts an assigned, walked dog lowers `predationRisk`, and that a dead dog or stale walk returns to baseline (this resolves prior GD-F4 as a committed artifact, not a runtime probe).
-- The committed reference-year baseline holds a `seasonal-predation-farmer` lens (seed 3, NAV delta 418,333c, pass true) - evidence that the predation seam is economically consequential in general, though it does **not** isolate the guardian dog.
-
-### Where it falls short
-
-1. **Brief's `installPredatorControl` expectation is stale (brief correction).** `PREDATOR_CONTROLS` deliberately excludes the dog; `installPredatorControl` returns `UNKNOWN_PRODUCT` for `guardian_dog`. Assignment is `assignGuardian` instead. This is documented in `lat.md/livestock-systems.md`.
-2. **Hidden registration prerequisite (GD-13, High).** `guardianWalkReduction` reads only `herd.predation.guardianWalk*`, but `walk_guardian_dogs` writes it only when the dog herd already has a predation seam. The published path (buy -> walk -> assign) therefore fails unless the dog is also `manage_predation action=register`ed. The committed test does exactly that (`guardedSetup()` registers both the sheep and the dog) but the tool description and docs do not.
-3. **No multi-dog stacking (GD-14, High).** `guardianWalkReduction` clamps `headFactor` at 1, so a 4-dog herd contributes exactly what a 1-dog herd does (0.55). `buy_livestock` merges every purchase into the first dog herd, so `MAX_GUARDIAN_HERDS = 4` distinct dog herds cannot be reached. The brief's "up to four working dogs ... combined multiplicatively" (nominal 1 - 0.45^4 = 95.9% reduction) is unreachable; the real ceiling is 55% on one herd.
-4. **Guard herd is prey (GD-15, High).** Once registered (required by 2), the dog herd enters `advancePredationNight` like any herd with no guardian of its own: ~1-2% nightly risk, roughly 1-2 kill events/year expected. A one-dog herd empties on its first kill. Self-assignment is also accepted (GD-25), the one accidental mitigation.
-5. **Phase-dependent readout (GD-23, Medium).** The pressure draw is keyed on `rngPhaseCoordinate(..., clock.phase, ...)`, so a morning `predationRiskView` is not the Night settlement probability.
-6. **Fox-raid path is separate (GD-24, Medium).** `applyFoxRaid` consults only `predatorProofed`; a guardian dog does not reduce the ordinary ranging-poultry fox raid.
-7. **Guard paths do not fail safely (GD-11, GD-12, Critical).** Normal refusals and the manure-removal path become harness errors.
-
-### Source-derived economic reconciliation (not a run)
-
-Per dog herd per year, from published constants:
-
-| Leg | Cents |
-|---|---|
-| Capital, 40,000c/head | 40,000 (on NAV; recoverable through the auction defect) |
-| Feed, 0.5 kg/day x 30c/kg x 365 | 5,475 |
-| Walk labour, 800c / 7 days | 41,714 |
-| Water via `water` action (4 L/day) | 0 (crew action) |
-| **Carrying cost/year** | **~47,189** |
-
-Avoided loss = 0.55 x expected kills x loss/head. With roughly 1-2 kills/year at the ~1-2%/night risk:
-- sheep (25,000c/head): ~13,750-27,500c/year -> **negative**;
-- dairy/beef (~120,000-200,000c/head): ~66,000-220,000c/year -> potentially positive, before the dog's own expected death loss.
-
-The dog's own predation exposure (roughly 1-2 kill events/year once registered) can cost a 40,000c one-dog herd in expectation. So "profitable protection" is not established, and the only clearly positive path is the auction cash-out (GD-10). These are source-derived estimates, not seed results.
-
-## Trace
-
-| Step | Public surface | Registration / availability | Handler | Engine mutation | Night/tick caller | Persisted state | Observation | Ledger / NAV | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Opt in protected herd | `manage_predation action=register` | order 95.4, `M/A/E` | `#registerPredation` | creates seam | - | `HerdPredationState` | status | none | source-verified |
-| Opt in dog | same | same | same | creates seam on dog | - | `HerdPredationState` on dog | status | none | source-verified |
-| Walk | `perform_species_chore choreId=walk_guardian_dogs` | order 94.7 | `#performSpeciesChore` | stamp + health | - | `predation.guardianWalk*` | efficacy | 800c | source-verified |
-| Assign | `manage_predation action=assign_guardian` | order 95.4 | `#assignGuardian` | appends dog id | - | `guardianHerdIds` | efficacy | none | source-verified |
-| Risk | `manage_predation action=risk`, observation | order 95.4 | `#predationRiskView` | none | - | reads all above | band, efficacy, avoided risk | none | source-verified |
-| Settlement | - | Night | `#advancePredationNight` | kill/injury | `runNightDomainPasses` | events, head, movements | `PREDATION_EVENT` | write-off | source-verified |
+**Verdict:** Partially functional (source-verified; no runtime probe).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Guardian state feeds the risk product | source-verified | `predation.ts#predationRisk`, `#assignedGuardianReduction` |
-| Night draw uses the same risk | source-verified | `predation.ts#advancePredationNight` |
-| Kill posts head and value loss | source-verified | `removeHeadAndValue`, `livestockWriteOffEntries` |
-| Dead/unwalked dog gives zero | source-verified | `guardianWalkReduction` |
-| Dog must be registered before the walk stamp lands | committed-artifact + source-verified | `animals-guardian-dog.test.ts#guardedSetup`, `species-husbandry.ts:474-490` |
-| 4 dogs do not stack | source-verified | `guardianWalkReduction` head factor; `buyLivestock` merge |
-| General predation lens is positive on seed 3 | committed-artifact | `docs/reference/scripted-year-baseline.json` (`seasonal-predation-farmer`, NAV delta 418,333c) |
-| No dog-specific 365-day comparison exists | source-verified / historical | no committed dog counterfactual found |
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Seam reads persisted dog count | `predationRisk(seed, herd, clock, state)` calls `assignedGuardianReduction(state, herd, clock)` | `engine/predation.ts#predationRisk` | source-verified |
+| Dog working state | `assignedGuardianReduction` sums `guardianWalkReduction(dog, clock)` for each `herd.predation.guardianHerdIds` dog herd (species `guardian_dog`/`dog`, live, healthy, walked, yard sited) | `predation.ts#assignedGuardianReduction`; `species-husbandry.ts#guardianWalkReduction` | source-verified |
+| Assignment writer | `assignGuardian` is the only writer of `guardianHerdIds`, bounded by `MAX_GUARDIAN_HERDS = 4`, de-duplicated, rejects dead/unhealthy/stale/non-dog/already-assigned | `predation.ts#assignGuardian` | source-verified, committed-artifact |
+| No forged control flag | `PREDATOR_CONTROLS` has no `guardian_dog`; `installPredatorControl('guardian_dog')` → `UNKNOWN_PRODUCT`; `predationRisk` filters legacy `guardian_dog` controls | `predation.ts#PREDATOR_CONTROLS`, `#predationRisk`, `#installPredatorControl` | source-verified, committed-artifact |
+| Realized loss | `advancePredationNight` draws with `predationRisk(...)` and applies `removeHeadAndValue` + `death` movement + ledger write on kill | `predation.ts#advancePredationNight` | source-verified |
+| Night wiring | `advancePredationNight` runs in `runNightDomainPasses` | `engine/labor-system.ts#runNightDomainPasses` | source-verified |
+| Avoided-risk readout | `predationProtectionEffect` measures `predationRisk` with and without controls + guardians (`guardianEfficacyPct`, `avoidedRiskPct`) | `predation.ts#predationProtectionEffect` | source-verified |
+| Dead/unworked weakens effect | `head: 0` → 0; stale walk (>30d) → 0; health <40% → 0; unsited/unwatered → 0 | `guardianWalkReduction` | source-verified, committed-artifact |
+| Invariants | bounded `guardianHerdIds` (≤4, unique), no walk stamp on empty herd, non-negative reserves | `state/invariants-livestock.ts#assertPredationState` | source-verified |
+| Repeatability | No one-off state: assignment and walk stamps persist across ticks/years; yearly rollover only clears `speciesDetail`? (none for dogs) | `species-husbandry.ts`; `livestock-tick.ts` | source-verified |
+| Guard paths fail safely | Bad dog/assignment/walk returns code and no mutation | `assignGuardian`; `performSpeciesChore` | source-verified |
 
-## Findings
+## Controlled comparison design (source-derived; not executed)
 
-- **GD-13 (High), GD-14 (High), GD-15 (High)** are the core predation-seam gaps.
-- **GD-11, GD-12 (Critical)** break fail-safe behaviour.
-- **GD-23, GD-24 (Medium)** are readout/path splits.
-- The dog is **not** an advertised-capability-dead case: it does change the loss figure. It is a partially realized capability.
+- Seed `animals-guardian-dog`; opening state `buildStartingState(catalog)`; horizon
+  365 days; protected herd: 8 sheep registered for predation; dog herds: 0, 1, 4
+  head, confined yard, walked inside the 30-day window, assigned via
+  `assign_guardian`.
+- Predicted direction from source: `assignedGuardianReduction` = 0 with no dog;
+  up to 0.55 with a fresh, healthy, sited, walked dog. `predationRisk` multiplies
+  by `(1 − reduction)`, so nightly probability and realized kills fall.
+- Predicted magnitude: at `killP` 0.018–0.02 (coyote/feral dog) and seasonal
+  pressure, reduction ≈ 55%. With the protected herd's per-head value
+  (e.g. sheep ≈ 55 kg × 397¢/kg × 0.8 ≈ 17.5k¢), avoided loss ≈ 0.55 × expected
+  baseline kills × 17.5k¢.
+- Caveat (GD-06): 1 and 4 head in one merged herd produce the same reduction
+  because `headFactor` saturates at 1. So the "1 to 4 dogs" arm of the comparison
+  is flat in current source.
 
-## Not run
+## Economics (source-derived)
 
-No fixed-seed 0-vs-1-vs-4-dog comparison, no second-cycle repeat, no 365-day dog season. The brief's requirement to prove the seam by running it is **not satisfied by this audit**; `verification.md` records the probe design and why it was not executed.
+Year-one costs for one dog: 40,000¢ purchase + 1.5 kg starter feed (~45¢ at 30¢/kg)
++ 0.5 kg/day cattle-grain = 5,475¢/yr + walks at 800¢ each (7-day cadence ≈ 41.6k¢/yr,
+but freshness at 7 days is 0.77 → ~0.42 efficacy; daily walks ≈ 292k¢/yr) +
+manure handling 365¢/yr + optional `water_yard` 400¢/day or free `water` refills.
+Avoided predation for a small 8-head flock at typical pressure is on the order of
+tens of thousands of cents per year. In current source the 7-day walk cadence plus
+40k¢ up-front cost likely exceeds avoided losses for a small flock unless predator
+pressure/herd value is high; multi-year ownership amortises the purchase. This is
+arithmetic from source constants, not the runtime result.

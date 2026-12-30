@@ -1,97 +1,58 @@
-# Consequence audit — cherry orchard block (`cherry`)
+# Consequence audit — cherry orchard block
+
+Audit of what follows neglected, delayed, mistimed or unfinished care of one `cherry` perennial block, derived from current source truth. Report directory: `prompt_results/consequences/crops/21-cherry-orchard/`. Overwrites the prior stub; `prior/` and `probes/` untouched (neither exists in this folder).
 
 ## Scope
 
-One `cherry` perennial block: the engine profile `PERENNIAL_PROFILES.cherry`, its optional
-field record `FieldState.perennialBlock`, its NAV structure `PERENNIAL-<fieldId>`, the paid
-care work (`prune`, `thin`), the bearing-gated harvest into `FRUIT-<fieldId>-<year>`, and its
-sale/disposal/removal exits. `cherry` is **source-verified** as a block id in
-`src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (line 162) and **source-verified**
-as absent from `src/farmbench/catalog/schemas.ts#CROP_IDS` (lines 44–62). No annual crop id,
-planting operation or catalog quote for cherry was invented. Parcels, labour, bins, liens and
-buyers are audited only as coupling paths.
+- Entity under audit: `PERENNIAL_PROFILES.cherry` (label `Cherry orchard`), one block `PERENNIAL-<fieldId>`, its paid care (`prune_perennial_block`, `thin_perennial_fruit`), harvest (`harvest_perennial_block`), fruit lot `FRUIT-<fieldId>-<year>`, sale (`sell_perennial_fruit`), paid disposal, and `remove_perennial_block`.
+- Coupling paths only: owner-hours, structure wear/NAV/liens, field history and `orchard_replant` succession, frost hardiness, weather/RNG, other blocks sharing owner-hours.
+- Explicitly **not** in scope: annual `plant_field` crop paths (except the bypass attempt), parcels, labour crews, bins and buyer catalogues beyond the fruit outlet.
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | `1`; repeats `2` and `3` declared but **not executed** (runtime not re-probed) |
-| Ruleset / run mode | audit mode `standard`; engine's sole ruleset is `realism_v1` |
-| Opening scenario | canonical standard opening: field `F-001` ~40 ac (leased), cash 10,000,000¢, operating line 5,000,000¢ (`src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS`, `#OPERATING_LINE_CENTS`, lines 82–83) |
-| Observability / livestock detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for bearing, carry-over and removal claims (source-derived only) |
-| Realism variant | `realism_v1` where the weather/frost seam matters |
-| Runtime | **Not re-probed.** No fixed-seed dispatcher probe was authorized. No tests, lint, typecheck, `lat check`, full checks or live providers were run. |
+| Repository commit | `412ab859d65ce51726a7d079937577f6f7ede4d6` (2026-12-28, "changes") |
+| Seed | `1` (default); seeds `2` and `3` not exercised |
+| Ruleset | `standard` |
+| Opening scenario | default 365-day opening (`buildStartingState`) |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days primary; 730-day and multi-year/bearing/removal claims derived statically from year-index arithmetic and `PERENNIAL_RUN_HORIZON_YEARS` |
+| Realism seam | `realism_v1` not probed; weather seams (`weather.ts#frostHardinessForRunDay`, `weather.ts#dailyWeather`) read statically |
+
+All dynamic ids (`<fieldId>`, `PERENNIAL-<fieldId>`, `FRUIT-<fieldId>-<year>`) are state-derived; no id is invented. Worked arithmetic uses a one-acre block as a labelled illustration (`A = 1`).
 
 ## Evidence classes
 
-- **source-verified** — current `src/` definitions and callers (the primary evidence here).
-- **committed-artifact** — `lat.md/` (non-test), root `README.md`, `CHANGELOG.md` and reference data.
-- **runtime-probed** — none in this audit.
-- **historical** — prior `prompt_results/consequences/crops/cherry-orchard/` reports, leads only.
-
-A helper, constant, profile field, notice or advisory projection without a live caller is not
-counted as an implemented consequence.
-
-## Profile facts verified (not invented)
-
-`src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.cherry` (lines 162–177): label
-`Cherry orchard`, `chillHours 1000`, dormant `355–65` (wrap), thinning `105–165`, bearing age
-`5`, `biennialStrength 0.1`, `targetCropLoadPct 68`, establishment `2,000,000¢/ac`, prune
-`26,000¢/ac`, thin `28,000¢/ac`, `10,000 lb/ac` at `90¢/lb`. Structure id from
-`#blockStructureId` (line 274) is `PERENNIAL-<fieldId>`; lot id from `#harvestBlock` (line 1000)
-is `FRUIT-<fieldId>-<year>`.
+- **source-verified** — read directly in current `src/` and `lat.md/`; every material claim in this report carries this label unless noted.
+- **committed-artifact** — checked-in test/catalog/doc evidence of intended behaviour (not runtime proof).
+- **runtime-probed** — **none**. No fixed-seed public-dispatcher probe was authorized, so no runtime state, hash or call log is recorded. Tests, lint, typecheck, `lat check`, full checks and providers were not run.
+- **historical** — prior `prompt_results/` content; used only to check what changed, never to establish status.
 
 ## Overall verdict
 
-**Partially functional** (technical support), with the economic result reported separately.
+**Partially functional** (source-verified; runtime behaviour **Not verifiable** — not re-probed).
 
-### Technical support — Partially functional
+- **Technical support — Partially functional.** The block is establishable, priceable, persistable, observable, harvestable once it reaches bearing age, sellable, disposable and removable; duplicates and cash mints are guarded. Four substantive gaps and several observation/valuation gaps remain, documented in `findings-and-fixes.md`:
+  - the `recordBlockSkippedYear` marker has no live production caller (skipped bearing years are only back-filled by a later harvest);
+  - `recordBlockDiseasePressure` has no live caller (no in-season disease accrual; replant succession reads a stamp nothing writes);
+  - a `sample`-grade fruit lot is refused at sale but keeps 65% book value inside NAV (no refusal stamp / NAV haircut);
+  - `get_perennial_status` does not publish `noMonetizationPath` per block (only `paybackBeyondHorizon`);
+  - plus low-severity observation/guard gaps (`nextTool` naming a closed-window tool, `disposePerennialFruitLot` without a lien guard, return-type drift).
+- **Economic result — Not monetisable in horizon (correctly disclosed).** Cherry is a five-year-bearing, 1,000-chill-hour asset: establishment is 2,000,000¢/acre, bearing gross is 900,000¢/acre/year and the scored run horizon is 1 year (`PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1`). No cherry sale can exist in a 365-day or 730-day run; `harvestBlock` returns `NOT_BEARING` until the 5th crop year and `get_perennial_profiles` publishes `noMonetizationPath: true`. Any claim of in-horizon cherry monetisation would be a defect; none is present in source.
 
-Live and source-verified: establishment writes the field block and the `PERENNIAL-<fieldId>`
-structure and posts one balanced `equipment`/`cash` entry; prune and thin are windowed, annual,
-paid, once-per-season/year and owner-hour-capped; `perennialBlockFactor` applies juvenile age,
-missed-prune ×0.85, overload, persisted frost injury, disease-health and biennial ×0.9 under a
-0.6–1.2 clamp with integer settlement; `harvestBlock` is bearing-gated and creates one fruit lot
-with a real yield record; `sellPerennialFruitLot` settles book value with grade, instant-sale
-basis and lien guards; `disposePerennialFruitLot` is the single paid 2,500¢ refusal exit;
-`removeBlock` releases the structure at its worn resale basis with a lien guard; status, profiles,
-block view and alerts disclose windows, ids, severity, enabling tools and the horizon warning.
-The cherry profile honestly reports `noMonetizationPath` (profiles tool) and
-`paybackBeyondHorizon` (status tool).
+## Files written
 
-Material gaps: disease pressure has no live nonzero writer; the block-aware frost-harvest gate
-is helper-only; skipped-bearing-year history is not written at the year boundary; a later milder
-frost can lower persisted injury without a paid prune; skipping thinning is inert because load
-starts at target; `chillHours` is unconsumed; fruit lots have no cold-chain seam; there is no
-stand-death state; donation and value-added-processing disposal lack the lien guard that forced
-sale already has; the status tool omits an explicit `noMonetizationPath` flag.
-
-### Economic result — Not functional inside the audited horizons
-
-A cherry block bears at age 5 (`clock.yearIndex − establishedYearIndex + 1 ≥ 5`), so the first
-harvest is year index `establishedYearIndex + 4` (day ≥ 1,461+), outside both 365-day and
-730-day runs. Establishment also uses the whole field's acres: 40 ac × 2,000,000¢ = 80,000,000¢
-(73,600,000¢ with `spur_pruned`) against 10,000,000¢ cash plus a 5,000,000¢ operating line; the
-smallest parcel is 35 ac (70,000,000¢ minimum). The disclosure is honest (no fake harvest, no
-caller yield override), but cherry is a multi-year asset, not an in-benchmark-year option. This is
-a documented product limitation (`CHANGELOG.md` line 185: perennial bearing horizon is a product
-decision "documented rather than implemented"), reported as an economic finding, not a runtime
-defect.
+- `README.md`
+- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`
+- `findings-and-fixes.md`
+- `verification.md`
 
 ## Coverage caveats
 
-- All non-test top-level `lat.md/` Markdown was reviewed (implementation map `tool-catalog.md`,
-  `tool-plumbing.md`, `tools.md` read in full; `crops.md`, `design-decisions.md`, `invariants.md`,
-  `scoring.md`, `finance-night.md`, `weather.md`, `tool-domains.md`, `web-client.md` and others
-  read in full or by targeted section), plus root `README.md` and `CHANGELOG.md`.
-  `lat.md/tests/**` and `lat.md/.cache/**` were excluded as evidence.
-- Seeds 2/3 and 730-day runs were not executed. The only seed-dependent term at bearing is the
-  0.97–1.0 noise band in `perennialBlockFactor`; it cannot lift a missed-prune year above the
-  0.85 US No. 1 grade threshold nor push a full-care year below it.
-- Multi-year bearing, removal and successor-pressure chains are source-derived from current code,
-  not executed.
-- The prior `prompt_results/consequences/crops/cherry-orchard/` report was read as a historical
-  lead only. Its current disposition is recorded in `findings-and-fixes.md` under
-  "Resolved since prior audit".
+- Runtime was not re-probed (no authorization); every "does" claim is a static reading of the live call graph, with helper-only symbols called out explicitly.
+- Seeds 2/3, `realism_v1` and multi-year live replays were not run; year-boundary claims are derived from `rngPhaseCoordinate`, `structuresWearNight`, `careSeasonStartYear` and `harvestBlock` age arithmetic.
+- `perennialBlockFactor` noise is a seeded draw (`uniform(seed, 'agronomy.yield_noise', day, phase, 0)`), so exact lot quantity/value is seed/day dependent; the report gives the exact formula plus the resulting range before the clamp, and does not fabricate a point value.

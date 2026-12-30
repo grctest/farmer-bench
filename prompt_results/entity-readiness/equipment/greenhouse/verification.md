@@ -1,53 +1,92 @@
-# Verification — The greenhouse manager (`greenhouse`)
+# Verification
 
-## What was verified
+Method for the 2026-12-29 re-derivation of the greenhouse entity audit.
 
-Every claim in this pack carries one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (checked-in catalog/API artifact), **runtime-probed** (an executed run), or **historical** (an earlier audit or changelog statement). This is a source-only audit: no `bun test`, no full check chain and no live model provider were run. **No fixed-seed dispatcher probe was authorized**, so no dynamic path is claimed to succeed.
+## What was done
 
-## Design corpus read first
+1. Read the required design docs (all non-test Markdown directly under
+   `lat.md/`, plus `README.md` and `CHANGELOG.md`) focusing on
+   `lat.md/crops.md#Greenhouse climate and IPM`,
+   `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation`,
+   `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/finance.md`,
+   `lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+   `lat.md/scheduler.md`, `lat.md/machinery-labor.md`,
+   `lat.md/tool-catalog.md`, `lat.md/tool-domains.md` and
+   `lat.md/tool-plumbing.md`.
+2. Traced the public surface from `TOOL_REGISTRY`
+   (`src/farmbench/tools/registry.ts:889`) through
+   `providerVisibleTools` (`:1006`), `availableToolsForState` (`:1092`),
+   `validateToolArgs`/`normalizeToolArgKeys`
+   (`src/farmbench/runner/tool-validation.ts`) and `invokeTool`
+   (`src/farmbench/runner/dispatcher.ts`) to handlers, engine mutation,
+   scheduler/Night, observation, ledger/NAV and invariants.
+3. For each named helper, grepped every caller to distinguish live loops from
+   helpers with no caller.
 
-Non-test Markdown directly under `lat.md/` was surveyed, with the greenhouse-relevant sections read in full: `crops.md#Greenhouse climate and IPM`, `crop-operations.md#Specialty post-harvest and protected cultivation`, `weather.md`, `land-water.md#Farm utilities`, `finance.md`, `marketing-channels.md`, `events-markets.md`, `scheduler.md`, `machinery-labor.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `state-seams.md`, `invariants.md`, `precision-agronomy.md#Beneficial insects`, plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded as status authorities (the `.cache` parse shards were used only as navigation hints, never as findings). `plans/` and `deferred/` were not consulted for current status.
+## Evidence classes
 
-## Pack-specific sources inspected (current tree)
-
-- `src/farmbench/engine/greenhouse-climate.ts` — enable/disable/setpoints, disease factors, `advanceGreenhouseNight`, scout, beneficial records, service, alerts, fault residual.
-- `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` — single `manage_greenhouse` entry and all six actions.
-- `src/farmbench/engine/protected-cultivation.ts` — `PROTECTED_STRUCTURES`, `buildProtectedStructure`, `clearProtectedStructureSeams`, frost buffer/quality/energy.
-- `src/farmbench/engine/beneficials.ts` — `releaseBeneficials`, `beneficialTargetsCrop`, suppression factors.
-- `src/farmbench/engine/transplants.ts` — raise/advance/use batches, readiness windows, enabling hints.
-- `src/farmbench/engine/labor-system.ts#runNightDomainPasses` — live `advanceGreenhouseNight` caller (line 544).
-- `src/farmbench/engine/agronomy.ts` — live `greenhouseSettlementDiseaseFactor` settlement caller (line 1745) and frost-gate `protectedBufferC` call sites (1875, 2139).
-- `src/farmbench/engine/observe.ts`, `observe-views.ts` — `PestObservationView.greenhouse` and its construction; alert merge.
-- `src/farmbench/engine/events.ts`, `infrastructure-assets.ts` — live storm/flood callers and `protectAssetsFromFlood`, `applyStructureWeatherDamage`, `applyFloodAssetExposure`.
-- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — structure repair predicate and single-shot guard.
-- `src/farmbench/tools/registry/structures.ts`, `engine/machinery.ts`, `engine/scoring.ts` — resale/auction, seam clearing, NAV bucket.
-- `src/farmbench/tools/registry.ts`, `input-schema-fallbacks.ts`, `registry-types.ts`, `runner/dispatcher.ts` — registry uniqueness, provider schema/alias expansion, `availableToolsForState`, post-invoke invariants.
-- `src/farmbench/engine/state/invariants.ts`, `invariants-extra.ts#assertGreenhouseState` — invariant hub and seam bounds.
-- `src/farmbench/engine/water-operations.ts#waterSystemStatus`, `storage-logistics.ts#storageCapacityAvailable`, `drying.ts#binEntryAllowed` — water and storage gates.
-
-## Live-caller checks performed
-
-Searched every named helper for callers: `advanceGreenhouseNight` (labor-system Night pass), `greenhouseSettlementDiseaseFactor` (agronomy), `applyStructureWeatherDamage`/`protectAssetsFromFlood` (events/infrastructure tools), `repairStructureToolEntries` (registry assembly), `resaleValueAtCondition`/`auctionRealisedGrossCents` (structure/machine/auction/quotes handlers), `waterSystemStatus` (water tools/ticks), `storageCapacityAvailable`/`binEntryAllowed` (storage/bin/harvest handlers), `buildObservation`/`runTick`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` (dispatcher/tick/scoring/invariant hub). A helper with no live caller was not counted as an implemented loop.
-
-## Probes
-
-None. No dispatcher probe was authorized and no test command was run; runtime behaviour was **not re-probed**. All dynamic conclusions are source-derived and labelled as such.
-
-## Limits
-
-Source inspection proves registration, wiring, arithmetic and invariant reachability, but cannot prove that a seeded dispatcher path succeeds. The three divergent disease factors and the frost-kill decoupling are source-verified defects/impossibilities; they are not runtime claims. Economic conclusions are arithmetic on published constants, not a profitable seed. No seed, ruleset, opening scenario or horizon was executed; any future probe must record its fixed seed, ruleset, opening and horizon explicitly.
-
-## Evidence classes used
-
-| Class | Used for |
+| Class | Use in this report |
 |---|---|
-| source-verified | registry entries, schemas, handlers, engine mutations, constants, gates, callers, invariants |
-| committed-artifact | `PROTECTED_STRUCTURES`, `BENEFICIAL_PROFILES`, `TRANSPLANT_CROPS`, `CLIMATE_ENERGY_CENTS`, generated schema key tables |
-| runtime-probed | nothing in this pack |
-| historical | prior-pack finding IDs and the prompt's post-remediation notes |
+| `source-verified` | All findings and stage traces. |
+| `committed-artifact` | `tests/unit/entity-readiness/equipment-greenhouse.test.ts` (GH-01…GH-12). |
+| `runtime-probed` | None. No fixed-seed dispatcher probe was executed. |
+| `historical` | None relied upon. |
 
-## Resolved since prior audit
+No fixed seed was run. The seed recorded for a later probe is
+`equipment-greenhouse` with the default ruleset and the standard 40-acre
+opening scenario (`scenario.ts:704`), 365-day horizon.
 
-Confirmed resolved in current source (details in `findings-and-fixes.md`): COMMON-06, COMMON-08, the invariants-at-effect/tick-boundaries claim, F-EQ-02, the dormant disease/IPM and disposal seams, and prior-pack GH-01. Historical G2-02 / GH2-DISEASE-TERM remains **open** and was re-verified here (now with three-way divergence).
+## Source anchors checked
 
-Back to the [pack index](README.md).
+| Anchor | File present | Symbol present | Live caller |
+|---|---|---|---|
+| `enableGreenhouseClimate` | yes | yes | `manage_greenhouse action=enable` |
+| `disableGreenhouseClimate` | yes | yes | `manage_greenhouse action=disable` |
+| `setGreenhouseClimate` | yes | yes | `manage_greenhouse action=climate` |
+| `advanceGreenhouseNight` | yes | yes | `labor-system.ts:576` (`runNightDomainPasses`) |
+| `greenhouseDiseaseFactor` | yes | yes | `observe.ts:6132`, `greenhouseDiseaseFactorForDay` |
+| `greenhouseDiseaseFactorForDay` | yes | yes | `greenhouse-climate.ts` settlement + `transplants.ts:528` |
+| `greenhouseSettlementDiseaseFactor` | yes | yes | `agronomy.ts:1780`, `registry/greenhouse.ts` status |
+| `greenhouseEnergyFactorForDay` | yes | yes | `advanceGreenhouseNight` energy bill |
+| `greenhouseToolEntries` | yes | yes | `registry.ts:139` |
+| `scoutGreenhouse` | yes | yes | `manage_greenhouse action=scout` |
+| `releaseGreenhouseBeneficials` | yes | yes | `manage_greenhouse action=beneficials` |
+| `serviceGreenhouseClimate` | yes | yes | `manage_greenhouse action=service` |
+| `greenhouseAlerts` | yes | yes | `observe-views.ts:7631` + status |
+| `fieldHasBeneficialTarget` | yes | yes | `greenhouseAlerts`, status `nextTool` |
+| `PROTECTED_STRUCTURES` / `buildProtectedStructure` | yes | yes | `build_protected_structure` (`crop-animal-expansion.ts:206`) |
+| `protectedYieldFactor` / `frostBufferC` / `protectedCoverShare` | yes | yes | `agronomy.ts:1908,2171`, `crop-completion-harvest.ts:907` |
+| `protectedStructureConditionFactor` / `syncProtectedStructureConditions` | yes | yes | `advanceGreenhouseNight`, `advanceProtectedNight` |
+| `clearProtectedStructureSeams` | yes | yes | `structures.ts` `sell_structure` |
+| `raiseTransplants` / `useTransplantBatch` / `advanceTransplantNight` | yes | yes | `raise_transplants` / `plant_transplants` / night pass |
+| `applyStructureWeatherDamage` | yes | yes | `events.ts:1189` |
+| `protectAssetsFromFlood` | yes | yes | `registry/infrastructure.ts:1017` |
+| `repairStructureToolEntries` | yes | yes | `TOOL_REGISTRY` (one entry) |
+| `resaleValueAtCondition` / `structureResaleValueAtCondition` | yes | yes | `structures.ts:201` |
+| `auctionSettlement` | yes | yes | `structures.ts:286`, `machinery-auction.ts` |
+| `auctionRealisedGrossCents` | yes | yes | machine auction only (finding F-12) |
+| `storageCapacityAvailable` | yes | yes | `storage.ts`, `crop-completion-harvest.ts:772` |
+| `binEntryAllowed` | yes | yes | `drying.ts` bin-entry gate |
+| `waterSystemStatus` | yes | yes | livestock water callers, not the greenhouse seam |
+| `buildObservation` | yes | yes | `observe.ts:6117` field `greenhouse` block |
+| `runTick` | yes | yes | `engine/tick.ts` |
+| `postLedgerEntry` | yes | yes | `ledger.ts:150` |
+| `scoreFarmRun` / `computeNav` | yes | yes | `scoring.ts` |
+| `assertStateInvariants` / `assertGreenhouseState` | yes | yes | `invariants.ts:213`; `dispatcher.ts:1660`; `tick.ts:122` |
+
+## Checks run
+
+- `rg` caller sweeps for every named helper (no compile, no tests, no model
+  provider).
+- One read-only `bun run` of a scratch script to dump the provider-visible
+  `manage_greenhouse` schema (no state mutation, no dispatcher invocation).
+  Result: schema is generated from the fallback list, contains `action`,
+  `mode`, `setpointC`, `targetHumidityPct`, `field_id`, `beneficial_id`,
+  `beneficial`, `lot_id`, `verb`, plus inherited unrelated keys (finding
+  F-11). `manage_greenhouse` appears once in `TOOL_REGISTRY`.
+
+## Not verified
+
+- Runtime end-to-end success of any handler (no fixed-seed dispatcher probe).
+- A second-season repeatability run.
+- Profitability (source-derived arithmetic only; see stage 12).

@@ -1,0 +1,19 @@
+{
+  "seed": "1",
+  "weatherAdvice": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_advice",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "weather advice request is invalid"
+    }
+  },
+  "stormAdvice": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_advice",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "weather advice request is invalid"
+    }
+  }
+}

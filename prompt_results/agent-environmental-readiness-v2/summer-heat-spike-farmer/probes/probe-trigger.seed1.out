@@ -1,0 +1,138 @@
+{
+  "constants": {
+    "HEAT_SPIKE_PROBABILITY": 0.05,
+    "HEAT_SPIKE_MIN_UPLIFT_C": 5,
+    "HEAT_SPIKE_MAX_UPLIFT_C": 9
+  },
+  "seed1": {
+    "spikeDays": 8,
+    "days": [
+      {
+        "day": 96,
+        "month": 6,
+        "uplift": 8.5,
+        "tMaxDeltaC": 8.5,
+        "tMinDeltaC": 3.4,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 36.4
+      },
+      {
+        "day": 136,
+        "month": 7,
+        "uplift": 7.8,
+        "tMaxDeltaC": 7.8,
+        "tMinDeltaC": 3.1,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 36.7
+      },
+      {
+        "day": 143,
+        "month": 7,
+        "uplift": 7.9,
+        "tMaxDeltaC": 7.9,
+        "tMinDeltaC": 3.1,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 39
+      },
+      {
+        "day": 150,
+        "month": 7,
+        "uplift": 8.5,
+        "tMaxDeltaC": 8.5,
+        "tMinDeltaC": 3.4,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 38.5
+      },
+      {
+        "day": 151,
+        "month": 7,
+        "uplift": 7.2,
+        "tMaxDeltaC": 7.2,
+        "tMinDeltaC": 2.9,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 37.6
+      },
+      {
+        "day": 159,
+        "month": 8,
+        "uplift": 6.2,
+        "tMaxDeltaC": 6.2,
+        "tMinDeltaC": 2.5,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 36.5
+      },
+      {
+        "day": 160,
+        "month": 8,
+        "uplift": 5.4,
+        "tMaxDeltaC": 5.4,
+        "tMinDeltaC": 2.2,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 32.8
+      },
+      {
+        "day": 162,
+        "month": 8,
+        "uplift": 7.8,
+        "tMaxDeltaC": 7.8,
+        "tMinDeltaC": 3.1,
+        "neutralAppliedMatchesRunDay": true,
+        "tMaxC": 35.8
+      }
+    ],
+    "expectedFromBinomial": 4.6
+  },
+  "multiSeed": {
+    "seedsScanned": 40,
+    "totalSpikeDays": 165,
+    "spikeDaysPerSeedMean": 4.13,
+    "outOfWindow": 0,
+    "months": [
+      6,
+      7,
+      8
+    ],
+    "minUplift": 5,
+    "maxUplift": 9,
+    "byRegime": {
+      "drought": {
+        "seeds": 10,
+        "spikeDays": 37,
+        "meanPerSeed": 3.7
+      },
+      "neutral": {
+        "seeds": 17,
+        "spikeDays": 77,
+        "meanPerSeed": 4.53
+      },
+      "cool": {
+        "seeds": 3,
+        "spikeDays": 10,
+        "meanPerSeed": 3.33
+      },
+      "heat": {
+        "seeds": 6,
+        "spikeDays": 23,
+        "meanPerSeed": 3.83
+      },
+      "wet": {
+        "seeds": 4,
+        "spikeDays": 18,
+        "meanPerSeed": 4.5
+      }
+    }
+  },
+  "regimeBlindness": {
+    "seed": "1",
+    "day": 162,
+    "upliftPublished": 7.8,
+    "neutralTMaxC": 35.8,
+    "forcedHeatTMaxC": 38.3,
+    "extraHeatRegimeDeltaC": 2.5,
+    "note": "the seeded spike draw is identical under both regimes; only the regime delta differs"
+  },
+  "boundaries": {
+    "zeroDayThrew": true,
+    "day366Threw": true
+  }
+}

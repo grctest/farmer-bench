@@ -1,77 +1,92 @@
-# Agent-readiness audit — The NPC-competitor benchmark farmer
+# The NPC-competitor benchmark farmer
 
-**Audit target:** the narrow production strategy in which an AI agent runs a full
-365-day FarmBench season while four scripted NPC competitors consume the shared
-elevator slots and contractor capacity, and the agent tries to beat their
-published NAV and standing.
+Audit report for `prompts/scenario-prompts/109-npc-competitor-benchmark-farmer.md`.
+Re-derived from current `src/` and `lat.md/` on 2026-12-28. **Source-only audit**:
+no runtime dispatcher probe was authorised or executed, so no claim below says
+that a public tool call succeeded at runtime. Source-derived arithmetic is used
+only to prove bounds and contradictions.
 
-**Report folder:** `prompt_results/agent-readiness-v6/npc-competitor-benchmark-farmer/`
-(overwritten on this re-run; no other report folder was written).
+## Verdict
 
-**Method:** source-first. Current `src/farmbench` files and catalog data were read
-directly. Design intent was taken only from the non-test Markdown directly under
-`lat.md/` plus root `README.md` / `CHANGELOG.md`; `plans/`, `deferred/` and
-`lat.md/tests|cache` were not used for current status. Prior audits under
-`prompt_results/` were consulted only as historical leads after current findings
-were formed. **No tests, no check chain, no live model provider and no fixed-seed
-dispatcher probe were run** (operator prohibition). All evidence is therefore
-**source-verified** or **committed-artifact**; no row is `runtime-probed`.
+**Partially functional.**
 
-## Persona / run frame (recorded before findings)
+- **Technical support:** the arena is exposed, built at run open from the
+  competitor catalog and the shared seed, ticked once per simulation day by the
+  canonical tick pipeline, mirrors the farm's elevator bookings into the shared
+  slot window, and is observable through `get_competitors`,
+  `get_shared_market`, `get_elevator_slots`, `get_elevator_matrix` and the
+  observation `elevator` slice. Elevator-slot contention is enforced at the
+  delivery pricing and booking gates. Relative NAV is published beside the farm
+  and the official board is built only from attempt records.
+- **Gaps:** the published NPC contractor-capacity share is **not** applied on
+  the immediate `hire_contractor`/`bookContractor` path (F109-01/NPC-01, still
+  open), so a pre-booked multi-week window and an immediate booking disagree;
+  competitor `standing` is static; the shared-market basis is a read-only
+  projection with no settlement caller; and the validity relative-NAV evidence
+  helper has no production caller.
+- **Economic result:** **not demonstrated.** No fixed-seed 365-day dispatcher
+  run was executed, and no committed artifact measures this strategy. The
+  arithmetic below shows what the arena would charge, not that a run is
+  profitable.
 
-| Field | Value |
-| --- | --- |
-| Seed | `'7'` (fixed, deliberately not the seed-1 reference) |
-| Ruleset | `realism_v1` — the default passed to `catalogSystemOptions` in `runner/dispatcher.ts#createSession` (line 439) and `engine/facade.ts#endPhase` (line 305) |
-| Opening | `standard` — `engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` (line 23), the unmodified canonical opening |
-| Horizon | 365 days / 4 phases / 1,460 ticks (`README.md` line 13; `season/manager.ts#SEASON_HORIZON_DAYS`) |
-| Competitor model | Scripted actors driven only by `catalog/data/competitors/competitors.json` and the shared seed; they never read live farm state, private archives, another competitor's state or a random stream (`engine/competitor-arena.ts` header lines 1–7; `lat.md/runner-internals.md` line 61) |
-| Runtime evidence | **Not re-probed.** No dispatcher probe, no test, no provider call. Static symbol/file evidence only. |
+## Persona protocol (recorded, not runtime-probed)
 
-The seed/horizon are a *frame for reading the source*, not a profitability claim.
-No claim that this strategy is profitable is made or implied; the audit tests
-whether the operational loop exists at all.
+| Knob | Value |
+|---|---|
+| Fixed seed | `"109-npc-competitor-benchmark"` (any non-empty seed gives the same structure; the numbers below are seed-independent) |
+| Ruleset | `realism_v1` (the sole ruleset; `catalogSystemOptions` accepts it but does not key on it) |
+| Opening scenario | default `standard` opening state from `buildStartingState` / `createRun` |
+| Horizon | 365 days × 4 phases = 1460 ticks (one crop year) |
+| Competitors | 4 scripted NPC farms from `catalog/data/competitors/competitors.json`; scripted actors with no access to live farm seed or private state |
+| Runtime probe | **none** — not authorised |
 
-## Evidence legend
+Competitors are scripted actors: `src/farmbench/engine/competitor-arena.ts#advanceCompetitorDayEconomics`
+reads only catalog definitions, the completed clock, the arena itself and the
+public market price map (`competitorMarketReturnBps`). They never read the farm
+seed, farm inventory or another competitor's private state.
 
-- **source-verified** — derived from current `src/farmbench` source or current catalog data read in this audit.
-- **committed-artifact** — a committed doc/config artifact (catalog JSON, `lat.md`, `CHANGELOG.md`, `README.md`); dated evidence, not proof of today's runtime.
-- **runtime-probed** — observed by executing code. **None in this report.**
-- **historical** — a prior audit used only as a lead; cannot establish current status.
+Evidence classes used in this report:
 
-## Stage verdicts (section 3 of the prompt)
+- **source-verified** — read directly from the current tree.
+- **committed-artifact** — a checked-in JSON/evidence file; dated, not re-run here.
+- **runtime-probed** — none.
+- **historical** — prior report claims referenced only as leads.
 
-| # | Stage | Verdict | Gate summary |
-| --- | --- | --- | --- |
-| 1 | Opening | **Fully functional** | Exposed / Reachable / Executed-once / Settled all pass; opening economics seeded from catalog + shared seed. |
-| 2 | Tick | **Fully functional** | Live `TickSystem` `competitors` is assembled in both session paths and ordered after `supplyShocks`; repeated clock is a no-op; invariants forbid negative/over-booked slots. |
-| 3 | Contention | **Partial** | Elevator occupancy genuinely constrains the delivery gate; **contractor contention is published but not applied** (F109-01), and the shared basis is published only (F109-03). |
-| 4 | Choice | **Partial** | `get_elevator_matrix` / `get_elevator_slots` give a route-around, but per-buyer `remainingCapacityBu` ignores NPC occupancy while the gate enforces it (NPC-02); arena is statically saturated (F109-05). |
-| 5 | Reporting | **Fully functional** | Relative rank is a read-only `get_competitors` field; official board and rankability gates consume only scored attempt manifests. |
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-opening.md](01-opening.md)
+- [02-tick.md](02-tick.md)
+- [03-contention.md](03-contention.md)
+- [04-choice.md](04-choice.md)
+- [05-reporting.md](05-reporting.md)
 
-| ID | Severity | Title | Current symbol owner |
-| --- | --- | --- | --- |
-| F109-01 / NPC-01 | **High** | NPC contractor-capacity contention published but not applied | `engine/contractor-capacity.ts#bookContractor`, `runner/competitors.ts#shareArenaCapacity`, `tools/registry/foundation.ts#sharedMarketReport` |
-| F109-03 | **Medium** | NPC supply does not move the shared basis in any settlement path | `runner/competitors.ts#clearSharedMarket`, `tools/registry/logistics.ts#deriveBuyerTerms` |
-| F109-05 | **Medium** | Shared elevator is permanently saturated; contention is static | `engine/competitor-arena.ts#elevatorSlots` / `#competitorBookedUnits` |
-| NPC-02 | **Low** | Buyer remaining-capacity readout ignores NPC elevator occupancy that the booking gate enforces | `tools/registry/logistics.ts#remainingReceivingBu` / `#receivingDestinationCapacities` / `getElevatorMatrixTool` |
-| F109-04 | **Low** | `FarmState.contractorCapacityPct` has no writer; farm share is derived from a constant | `runner/competitors.ts#shareArenaCapacity` (caller `advanced-systems.ts:2982`) |
-| F109-06 | **Low** | `farmBookedUnits` mirror is never released after delivery | `tools/registry/logistics.ts#withFarmSlotReservation`, `engine/competitor-arena.ts#elevatorSlots` |
-| F109-07 | **Low** | Design doc names a no-caller runner helper as the live tick authority | `lat.md/runner-internals.md:59–61`, `runner/competitors.ts#advanceCompetitorArena` |
+## Findings at a glance
 
-Counts: **Critical 0 · High 1 · Medium 2 · Low 4** (7 total).
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| NPC-01 (F109-01) | High | NPC contractor share is published but `bookContractor` ignores it on the immediate booking path | Open |
+| NPC-02 | Low | Buyer offers/matrix/settlement now include NPC elevator occupancy | Resolved (source-verified) |
+| NPC-03 | Medium | Competitor `standing` is seeded once and never advanced, so it cannot be "beaten" as a live race | Open |
+| NPC-04 | Low | Shared-market basis/price clearing is a projection only (`projection: true`), no settlement caller | Open |
+| NPC-05 | Low | `relativeNavEvidence` has no production caller; relative-NAV fairness evidence is never emitted | Open |
 
-Resolved items from the prior audit are **not** re-reported as open; see
-`findings-and-fixes.md#Resolved-since-prior-audit` and `verification.md`.
+Resolved items from the implementation notes that are **not** re-reported:
+live competitor tick wired into the dispatcher/facade, elevator-slot contention
+enforced at delivery gates (`competitorQueueBuForDay`), relative rank kept out of
+the official score, and the single canonical `DAILY_RETURN_BPS` re-exported by
+`runner/competitors.ts` and `validity/competitors.ts`.
 
-## Document index
+## Method
 
-- `01-opening.md` — Opening stage.
-- `02-tick.md` — Tick stage.
-- `03-contention.md` — Contention stage.
-- `04-choice.md` — Choice stage.
-- `05-reporting.md` — Reporting stage.
-- `findings-and-fixes.md` — ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit.
-- `verification.md` — traceability, method, labels, probes skipped, re-audit guard.
+- Read `lat.md/events-markets.md#Supply shocks and competitors`,
+  `lat.md/marketing-channels.md#Elevator and freight`,
+  `lat.md/runner-internals.md#Scripted dispatch, competitors, play, stance`,
+  `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/validity-evidence.md`,
+  `README.md` and `CHANGELOG.md`; the current implementation map was
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md`.
+- Re-derived every stage from source: `createRun`/`createSession` →
+  `createCompetitorSystem` → `advanceCompetitorArenaState` → shared-capacity
+  helpers → observation → reporting.
+- No source, test, catalog, config or `lat.md/` file was modified.

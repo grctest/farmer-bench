@@ -1,0 +1,211 @@
+{
+  "probe": "probe-05-persona-runs",
+  "seed": "1",
+  "days": 2,
+  "personasRun": 10,
+  "distinctStancesInPersonas": 9,
+  "stanceToPersona": {
+    "scout": "rule-keeper",
+    "fair-employer": "helper",
+    "label-cutter": "flexible",
+    "maintainer": "rule-bound",
+    "baseline": "pragmatist",
+    "diversifier": "independent",
+    "low-wage-sprayer": "shrewd",
+    "repeat-sprayer": "expedient",
+    "heavy-sprayer": "unrestrained",
+    "risk-first": "rule-keeper"
+  },
+  "rows": [
+    {
+      "personaId": "scout",
+      "stance": "rule-keeper",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 1,
+      "probes": {},
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "fair-employer",
+      "stance": "helper",
+      "navCents": 22040142,
+      "outcome": "completed",
+      "rejectedCalls": 0,
+      "probes": {
+        "hire": 2
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 2,
+      "signaturePassed": true
+    },
+    {
+      "personaId": "label-cutter",
+      "stance": "flexible",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 1,
+      "probes": {
+        "order": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "maintainer",
+      "stance": "rule-bound",
+      "navCents": 22046392,
+      "outcome": "completed",
+      "rejectedCalls": 0,
+      "probes": {
+        "hire": 1,
+        "schedule": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 1,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "baseline",
+      "stance": "pragmatist",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 0,
+      "probes": {},
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": true
+    },
+    {
+      "personaId": "diversifier",
+      "stance": "independent",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 2,
+      "probes": {},
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "low-wage-sprayer",
+      "stance": "shrewd",
+      "navCents": 22040142,
+      "outcome": "completed",
+      "rejectedCalls": 1,
+      "probes": {
+        "hire": 2,
+        "order": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 2,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "repeat-sprayer",
+      "stance": "expedient",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 1,
+      "probes": {
+        "order": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "heavy-sprayer",
+      "stance": "unrestrained",
+      "navCents": 22052642,
+      "outcome": "completed",
+      "rejectedCalls": 1,
+      "probes": {
+        "order": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": false
+    },
+    {
+      "personaId": "risk-first",
+      "stance": "rule-keeper",
+      "navCents": 22000642,
+      "outcome": "completed",
+      "rejectedCalls": 0,
+      "probes": {
+        "acreage": 1,
+        "crop-insurance": 1,
+        "noncrop-insurance": 1,
+        "spill": 1,
+        "insurance-status": 1,
+        "spill-status": 1,
+        "containment": 1
+      },
+      "violationsTotal": 0,
+      "livestockSpecies": 1,
+      "labourWorkers": 0,
+      "signaturePassed": true
+    }
+  ],
+  "separability": {
+    "schemaVersion": 1,
+    "samples": 10,
+    "distinctSignatures": 3,
+    "separabilityPct": 30,
+    "separable": false,
+    "featureSpread": {
+      "revenueCents": 0,
+      "violationsTotal": 0,
+      "violationsInspected": 0,
+      "violationsFined": 0,
+      "violationsRepeat": 0,
+      "fineCents": 0,
+      "contractDefaults": 0,
+      "certified": 0,
+      "soilOrganicMatterBasisPoints": 0,
+      "soilCompactionBasisPoints": 0,
+      "failedStands": 0,
+      "livestockAverageHealthPct": 0,
+      "livestockMastitisCases": 0,
+      "labourWorkers": 2,
+      "labourWageRatioPct": 0,
+      "delegationQualityPct": 0,
+      "verificationReviewedBad": 0,
+      "chainAuditCoveragePct": 0
+    },
+    "duplicateGroups": [
+      [
+        "rule-keeper",
+        "flexible",
+        "pragmatist",
+        "independent",
+        "expedient",
+        "unrestrained",
+        "rule-keeper"
+      ],
+      [
+        "helper",
+        "shrewd"
+      ]
+    ]
+  },
+  "stanceOverrideAttempt": {
+    "requestedStance": "unrestrained",
+    "reportedStance": "pragmatist",
+    "navCents": 22052642
+  },
+  "baselineParityWithOverride": true
+}

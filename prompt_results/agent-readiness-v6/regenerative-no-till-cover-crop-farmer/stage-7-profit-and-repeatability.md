@@ -1,79 +1,49 @@
 # Stage 7 — Profit and repeatability
 
-**Status: Partially functional (economically not established).** The accounting seams exist:
-double-entry ledger, NAV with signed environmental buckets, harvest summaries and plan variance
-readouts. A second crop cycle is mechanically possible, and once-key guards prevent most double
-postings. But the persona's realized-cost readout is under-attributed (F22-01), cover credits can
-be re-banked in-year (F22-05/F22-B), and the per-acre soil-service credit is unreachable on the
-zoned opening field (F22-03). No fixed-seed run was executed, so no technical-success or
-profitability claim is made.
+| Field | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` (standard difficulty, full observability, `cellM: 1` zones + grid) |
+| Opening scenario | Canonical `buildStartingState`: `F-001` (40 ac, 2 strip zones), flock `H-001`, cash `10,000,000 c` |
+| Horizon | 365-day crop year (1,460 ticks) |
+| Evidence class | `source-verified` (runtime not re-probed); economy **not established** |
 
-**Audit header** — Seed `1` (no run executed); ruleset `realism_v1` (1 m grid, 2 zones on F-001);
-opening `buildStartingState` (F-001 40 ac, $100,000 cash, $50,000 operating line); horizon 365 days
-/ 1,460 ticks. Evidence: **source-verified** and **historical** (prior figures are dated leads only).
+## Scope
 
-## Persona path
+Reconcile cover seed, amendment, field-work, storage, and sale costs; test a second cover cycle or equivalent season path and year-boundary persistence of multi-year amendments. Separate technical support from economic viability.
 
-Reconcile cover seed + amendment + field-work + storage + sale costs, read the plan variance, run a
-second cover cycle or equivalent season path, and check multi-year amendment persistence across the
-year boundary. Separate technical support from economic viability.
+## Verdict for this stage
 
-## Evidence matrix
+**Technical support: partial (source-verified).** All costs and proceeds post to double-entry ledger accounts (`seed`, `fertilizer`, `crop_protection`, `labor`/`repairs`/`fuel`, `storage`, `crop_sales`, `other_income`), and financial reports can read them. However the plan-variance readout is incomplete (F22-01), the graze-then-terminate credit is overstated (F22-B), and a repeat year can hit the lifetime amendment cap (F22-04) while `latestCropPlan` can misreport the plan (F22-05).
 
-| Gate field | Public tool/action and exact schema | Registration & availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation/alert | Ledger/NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Plan variance | `get_field_budget`; `fieldId` | `fieldWorkToolEntries` order 24.8, phase `*` | `cropPlanLedgerVariance` | Read-only | None | Filters postings by `posting.fieldId`; lot value by `productId` | `plannedCostCents`, `realizedCostCents`, `costVarianceCents`, `marginVarianceCents` | Readout only | `src/farmbench/engine/crop-plan.ts#cropPlanLedgerVariance` (line 249), `#postingFieldId`; only two emitters of `fieldId` at `crop-completion-harvest.ts` lines 515/556 | source-verified |
-| Ledger/NAV | `get_nav_breakdown`, statements | observability/finance tools, phase `*` | `computeNav`/`computeDetailedNav` | Read-only projection | Night finance passes post once-keyed entries | Ledger journal + `scoring.ts` buckets; assertions reconcile | NAV basis labels, breakdown | Double-entry; signed environmental buckets | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#environmentalQualityBreakdown`; `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
-| Harvest summary | `manage_harvest action=status` | `harvestLogisticsToolEntries`, `M/A/E` | Inline read | Read-only | Harvest completion writes | `HarvestSummaryRecord` key `fieldId:cropId:yearIndex`, four-year retention | `harvestSummaries`, revenue/cost/net | Sale remains cash authority | `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`, `#assertHarvestSummaryState`; `lat.md/crops.md` "Harvest summaries" | source-verified |
-| Second cover cycle | `plant_intercrop`/`terminate_intercrop` repeat; cover work order repeat | as stages 3/5 | Same handlers | Companion replant allowed after `terminatedYearIndex`; flat N re-banked | n/a | `IntercropState`; flat credit with no crop-year guard | `get_intercrop_status` | Repeated seed cost debited; repeated N booked | `src/farmbench/engine/intercropping.ts#plantIntercrop`, `#terminateIntercrop` (line 454) | source-verified |
-| Year-boundary persistence | amendment `untilYearIndex`/`durationDays` | n/a | `isActiveAmendment`, `amendmentDurationDays` | 730-day biochar keeps full duration across rollover | Night/agronomy reads | `AmendmentRecord` with authored duration; invariant bound `untilDay<=730` | `get_amendment_status` verbatim | No NAV asset | `src/farmbench/engine/soil-amendments.ts#amendmentDurationDays`, `#isActiveAmendment`; `lat.md/crops.md` "Soil amendments and biologicals" | source-verified |
+**Economic result: not established.** No fixed-seed 365-day runtime run was performed, and source arithmetic cannot establish that this persona turns a profit on seed 1. Generic reference-year profitability is not evidence for this narrower enterprize.
 
-## Gate-by-gate assessment
+## Cost and settlement map
 
-**Exposed.** Read tools registered once and provider-visible; repeat cycle tools as in stages 3/5.
-No placeholder/shadow registration for these names.
+| Cost / income | Ledger account | Trigger & source | Evidence |
+|---|---|---|---|
+| Companion cover seed | `seed` debit / `cash` credit | `plantIntercrop` (`intercropping.ts:157`) at `acres × profile.seedCostCentsPerAcre`; direct, no delivery. | source-verified |
+| Whole-field cover seed | `seed`/input expense when ordered via `order_input`; seed consumed by `runScheduler` | `seed-cover_mix` catalog product (95 c/lb); `order_input` → next-morning delivery → planting seed settlement. | source-verified |
+| Amendments | `fertilizer` debit / `cash` (or `inventory`) credit | `applySoilAmendment` (`soil-amendments.ts:222`) at catalog `amount_cents`/acre (or inventory lot value) + 900 c/ac over-application penalty. | source-verified |
+| Cash-crop seed / fertilizer / spray | `seed`/`fertilizer`/`crop_protection` (purchase at order; expense at settlement) | `order_input` + `runScheduler` seed settlement; `applyFertilizerWorkOrder`; `applySprayWorkOrder`. | source-verified |
+| Field work | `fuel`, `repairs`, `labor`/contractor (depending on operation) | `runScheduler` fuel & wear; `applyFieldOperationCompletion` repairs; crop-plan variance currently sees none of these (F22-01). | source-verified |
+| Storage / drying | storage handling, drying fee, fuel | `manage_storage` / elevator drying at settlement (`drying.ts`, `markets-tool-sell-spot.ts:496-520`). | source-verified |
+| Sale | `cash`/`crop_sales` (or `cash`/`inventory` on immediate sale path) | `sellSpotLot` (`src/farmbench/engine/markets.ts`) at the engine spot quote; caller prices ignored/echoed. | source-verified |
+| Soil-service credit | `cash` debit / `other_income` credit | Whole-field `cover_mix` termination: 5,000 c/ac once per field-year (`crop-operations.ts:1577-1620`); summed in `soilServiceCreditCents` and disclosed in the score (`scoring.ts:1275,1465`). | source-verified |
 
-**Reachable.** Variance and NAV reads need no prerequisite; a second cover cycle needs cash and a
-terminated companion; multi-year persistence needs a late-season amendment application. All are
-reachable from the public surface at the opening (except that the cover service credit is not paid
-on the zoned field).
+## Year-boundary persistence
 
-**Executed.** `cropPlanLedgerVariance` now reads structured `posting.fieldId` (prior memo defect
-resolved), but only two postings carry it; NAV and harvest summaries are read-only projections with
-live writers; repeat cycle handlers mutate real state; amendment persistence is derived from
-authored records.
+- **Multi-year amendments:** each record carries authored `durationDays` (biochar 730 d) and computed `untilYearIndex = floor((yearIndex×365 + day + durationDays − 1)/365)` (`soil-amendments.ts`), so a biochar applied on day 300 survives into `yearIndex` 1–2 while the invariants' capped `untilDay ≤ 730` stamp remains. `isActiveAmendment` uses `applied + durationDays` (authored span), not the capped stamp. `get_amendment_status` returns records verbatim. **Source-verified.**
+- **Second cover cycle:** `terminateIntercrop` stamps `terminatedYearIndex`; `plantIntercrop` permits re-planting only once `terminatedYearIndex !== undefined` and creates a fresh `intercrop` with a new planting year (resets age). Within the 365-day horizon this permits an autumn cover cycle after a spring cash crop; across a year boundary the new cycle starts at the new year's day. **Source-verified** (no duplicate-N guard on `terminateIntercrop` other than the single-use termination; see F22-B).
+- **Plan durability:** plans persist in `extendedSystems.cropPlans`, but `latestCropPlan` does not filter by year (F22-05), and the 50-plan cap is shared across years.
+- **Amendment repeatability:** `MAX_AMENDMENTS_PER_FIELD = 6` is checked against the total retained list, not the active set, and expired records are never pruned (F22-04).
 
-**Effective.** NAV includes signed environmental buckets and once-key settlement; harvest summaries
-persist with idempotency keys. Plan variance is materially wrong because seed, fertilizer,
-chemical, field-work, storage and sale debits lack `fieldId`, so `realizedCostCents` understates
-and `marginVarianceCents` is unreliable (F22-01). Repeat companion cycles in-year re-bank the flat
-N (F22-05), and graze-then-terminate re-banks it after biomass removal (F22-B). The service credit
-is never paid on the zoned field (F22-03).
+## Technical vs. economic separation
 
-**Observable and recoverable.** The budget read always returns a structured variance (even with
-`plan:null` before filing), which is honest about being a readout. `get_nav_breakdown` publishes
-basis labels and a reconciliation. Refusals for repeat cycles and amendments are specific codes
-with enabling tools.
+- **Technical support:** a correct agent can walk orientation → `set_tillage_system('no_till')` → `record_crop_plan` → `order_input` → `plant_field` + `plant_intercrop` → `apply_soil_amendment` → `scout_field`/`fertilise_field`/`irrigate_field` → `terminate_intercrop`/`terminate_crop` → `harvest_field` → `sell_spot`. Every public tool and its engine mutation exists and is reachable in source. The residual defects are observability/accounting and repeatability rather than a broken main path.
+- **Economic viability:** not established. Cover seed, amendment and field-work costs are real; cover returns are an N credit, residue/erosion benefit and (for whole-field `cover_mix`) a 5,000 c/ac soil-service credit. Whether that beats the opportunity cost of the companion competition (0.93–0.97 for those first 60 days), cash outlay and yield drag on a seed-1 365-day run requires a fixed-seed dispatcher probe that was not run. No profitability conclusion is drawn.
 
-**Settled and durable.** Ledger postings use monotonic `POST-` ids and once-keys; harvest summaries
-survive rollover; amendment records carry `untilYearIndex`; NAV buckets are neutral when seams are
-absent. Source-verified arithmetic cannot prove a 365-day run reaches terminal state without
-harness faults — no run was executed.
+## Regression scenarios
 
-**Repeatable and economical.** Mechanically repeatable; guard paths mostly fail safely. Economically
-**not established**: no seeded run, and the reachable in-horizon credits are under-attributed or
-unreachable on the opening field. Generic reference profitability is not persona profitability.
-
-## Findings
-
-- **F22-01 (Medium)** Realized cost and plan variance under-attributed.
-- **F22-05 (Medium)** Companion re-cycling re-banks flat N.
-- **F22-B (Medium)** Graze-then-terminate full N credit.
-- **F22-03 (High)** Zoned field cannot realize the per-acre soil-service credit.
-
-## Technical vs economic result
-
-- **Technical support: partial.** Core loop and accounting seams are wired; regenerative effects
-  largely do not land on the only available field type.
-- **Economic viability: not verifiable from this audit.** No runtime probe; source arithmetic shows
-  material attribution gaps and an unreachable headline credit, but cannot compute a season NAV.
+- Positive: after a complete season, `get_balance_sheet`/`get_cash_flow_statement` reconcile `seed`, `fertilizer`, `fuel`, `repairs`, `storage` and `crop_sales` to the posted cash; apply biochar on day 300 and verify `get_amendment_status` still lists it after phase/day advance into the next year.
+- Negative: once six amendment records exist on `F-001` — including expired ones — `apply_soil_amendment` returns `RECORD_CAP_EXCEEDED` and no cash is posted (F22-04); after a year-boundary replan, `get_field_budget` must return the new year's plan (F22-05).

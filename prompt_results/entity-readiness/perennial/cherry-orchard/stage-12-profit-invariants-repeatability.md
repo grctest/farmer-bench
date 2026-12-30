@@ -1,74 +1,82 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Result: not verifiable (no runtime probe); economic viability not established.
-Gates:** Exposed ✓ · Reachable ✓ (tools) · Executed not re-probed · Effective
-source-verified for mechanics · Observable ✓ · Settled/durable partial (PC-02) ·
-Repeatable source-verified across ticks, not run-verified across years.
+**Stage verdict:** partial (source-verified). Technical loop is complete and
+single-posting; the fixed-seed 365-day run cannot monetise cherry (CH-01) and
+the block is unaffordable on the shipped opening (CH-02). Runtime not probed.
 
-**Evidence class:** source-verified for structure and arithmetic; all
-runtime-success claims are explicitly absent.
+## Fixed-seed 365-day year (source walk-through, not executed)
 
-## Evidence matrix
+Seed `1`, ruleset `realism_v1`, standard opening (`F-001` 40 ac,
+10,000,000¢ cash, 5,000,000¢ line), horizon 365 days (one crop year).
 
-| Material claim | Source symbol / evidence | Class | Result |
-|---|---|---|---|
-| One-year cherry reconciliation is impossible to monetise | age ≤ 1 < 5 within 365 days; `PERENNIAL_RUN_HORIZON_YEARS = 1`; no lot/cash path reachable | source-verified | pass (impossibility) |
-| Block state survives a tick and phase | `field.perennialBlock` fields are preserved by handlers; `state/invariants.ts#assertStateInvariants` runs on validated ticks and delegates to `invariants-extra.ts:530-546`; `tick.ts#runTick` runs summary invariants every tick | source-verified | pass statically |
-| Block state survives a year boundary | care guards are keyed by `clock.yearIndex` and `lastPruneSeasonStartYear` (wrap-aware); `field.lastPerennialHarvestYearIndex` / `lastPerennialRemovalYearIndex` persist independently of the block instance (`declare module` at `perennial-blocks.ts:78-90`) | source-verified | pass statically |
-| Second cycle works | `establishBlock` permits a new block in a later year when the previous block was removed (`lastPerennialRemovalYearIndex !== clock.yearIndex`); history row carries disease pressure forward; `harvestBlock` allows a new lot id per year | source-verified | pass conditionally; not run-probed |
-| Scoring includes block asset and liabilities | `scoring.ts#computeNav` sums `structures` (including `PERENNIAL-<field>`) in both bases and returns forced-liquidation haircuts; removal posts cash against `equipment` | source-verified | pass with PC-02 |
-| Guard paths fail safely | stage 11 matrix; no failed action mints lot/cash | source-verified | pass |
-| Fixed-seed 365-day run reaches terminal state without harness faults | no dispatcher probe performed (not authorized); no tests run | not probed | not verifiable |
-| Technical support vs economic viability | technical support partial; economic viability not established from any seed or generic reference profit | source-verified posture | pass |
+1. `establish_perennial_block` — refused on the shipped opening for any cherry
+   block (`INSUFFICIENT_FUNDS`, CH-02). On a 1-acre test field it would debit
+   `equipment`/credit `cash` 2,000,000¢ and add a `PERENNIAL-<field>` structure
+   at condition 100.
+2. `prune_perennial_block` — accepted during day 1–65 or 355–365 (season 0),
+   debit 26,000¢/ac; otherwise the ×0.85 factor is armed.
+3. `thin_perennial_fruit` — accepted during day 105–165, debit 28,000¢/ac;
+   omission is currently consequence-free (CH-03).
+4. `harvest_perennial_block` — `NOT_BEARING` at every tick: `yearIndex = 0`,
+   `age = 1 < 5`.
+5. `sell_perennial_fruit` — no lot exists, so `NO_SUCH_LOT`.
+6. `remove_perennial_block` — allowed; credits the carried structure resale
+   (about 94% after 12 monthly wear ticks, CH-06), removes the block, leaves a
+   `fieldHistory` row.
+7. NAV: establishment moves cash → structure (holding NAV ~neutral at day 0);
+   monthly wear reduces the structure ~6% per year; removal returns the carried
+   resale as cash.
 
-## Complete trace
+## Multi-year bearing sequence (source arithmetic)
 
-- **Public tool / exact schema:** the full nine-tool surface audited in stages
-  1–11 is available in `M/A/E` (reads in `'*'`); no separate multi-year tool or
-  horizon-extension action is registered for cherry.
-- **Registration and availability:** no per-attempt or per-year gating on
-  perennial tools; `availableToolsForState` applies phase/domain/livestock rules
-  only, so a second-cycle path is not hidden by a state predicate.
-- **Handler / engine mutation:** handlers return replacement state which the
-  dispatcher commits after validation and idempotency checks
-  (`runner/dispatcher.ts#invokeTool`); the driver passes `session.run.seed` in
-  `toolContext` so harvest noise is deterministic for a given seed.
-- **Scheduler / Night caller:** `structure-wear-night.ts#structuresWearNight`,
-  `events.ts#applyStructureWeatherDamage`, frost stamping via
-  `agronomy.ts#winterInjuryStampedField`, and alert rebuilding via
-  `observe-views.ts` are the Night/observation callers that carry block state
-  across days, phases and years.
-- **Persisted state and invariants:** `assertStateInvariants` plus
-  `invariants-extra.ts` bound block identity, crop load, day, yield history,
-  structures and ledger; no repair is performed by invariants (fail-fast only).
-- **Observation / alert:** `perennialBlockView`, `perennialBlockAlerts`,
-  `perennialPaybackAlerts` and `get_perennial_status` keep the horizon and
-  payback visible across cycles.
-- **Ledger / NAV settlement:** establishment, care, harvest, sale and removal
-  postings are each single-posting; `computeNav` includes the block structure in
-  both bases; PC-02 records the remaining NAV/exit basis discrepancy.
-- **Exact source symbols:** `perennial-blocks.ts#establishBlock`, `#harvestBlock`,
-  `#removeBlock`, `#recordBlockYield`, `#PERENNIAL_RUN_HORIZON_YEARS`;
-  `core/calendar.ts#DAYS_PER_CROP_YEAR`; `engine/tick.ts#runTick`;
-  `state/invariants.ts#assertStateInvariants`;
-  `state/invariants-extra.ts#assertCropAnimalCareState`;
-  `scoring.ts#scoreFarmRun`, `#computeNav`;
-  `runner/dispatcher.ts#invokeTool`, `#invokeToolCore`;
-  `season/attempt.ts#executeAttempt`.
+| Crop year | age | Base factor | Expected grade at full care | Notes |
+|---|---|---|---|---|
+| 0 (365 days, `yearIndex=0`) | 1 | 0.383 | — | no harvest (`NOT_BEARING`) |
+| 1 (`yearIndex=1`) | 2 | 0.517 | — | no harvest |
+| 2 | 3 | 0.650 | — | no harvest |
+| 3 | 4 | 0.783 | — | no harvest |
+| 4 (day 1,461+) | 5 | 0.917 × noise (0.97–1.0) → 0.889–0.917 | US No. 1 | first harvest; ≈ 8,890–9,170 lb/ac; value ≈ 800,100–825,300¢/ac |
+| 5+ | 6+ | 0.25 + age/7.5 (clamped 1.2) | US No. 1 | biennial ×0.9 when last harvest score > mean |
 
-## Reconciliation posture (source-only, not a simulated run)
+Establishment 2,000,000¢/ac; per-acre bearing gross at profile = 10,000 × 90 =
+900,000¢/ac; `paybackYears = ceil(2,000,000 / 900,000) = 3` and
+`paybackBeyondHorizon = 3 > 1`. Total cash tied up by the first bearing year
+(5 years of prune + thin at 54,000¢/ac/yr) is about 2,270,000¢/ac before the
+first ~800k–825k¢/ac sale — a multi-year capital play, not a one-season
+enterprise.
 
-For one 365-day cherry attempt the only honest reconciliation is: pay 2,000,000¢
-× acres × training `costFactor` at establishment; optionally pay 26,000¢×acres
-for one dormant prune and 28,000¢×acres for one thinning pass; carry a NAV
-structure at the establishment basis; never harvest or sell; optionally remove
-in a later year at condition-scaled resale. No revenue, receivable or fruit lot
-is reachable in the scored horizon. Generic reference profitability and one seed
-are explicitly not used to claim entity profitability.
+## Invariants
 
-## Notes
+`assertStateInvariants` runs the `crop animal care` domain
+(`assertCropAnimalCareState`, `src/farmbench/engine/state/invariants-extra.ts`),
+which validates for a block: published `cropId`, published `trainingSystem`,
+`establishedDay` in 1..365, `cropLoadPct` in 0..100, `yieldHistory` length ≤ 4
+and scores 0..1. Gaps (CH-12): duplicate/unsorted years, boolean `advisory` /
+`skipped`, non-integer load, `frostInjuryPct` bounds, `lastFrostInjuryYearIndex`,
+`lastPruneSeasonStartYear`.
 
-No new finding. PC-01 and PC-02 are carried from stages 5 and 9; PC-03 and
-PC-04 from stages 2 and 8. Runtime reachability, idempotency under a real
-dispatcher, and multi-year persistence were **not re-probed**, so no runtime
-success is claimed.
+## Repeatability
+
+- The block persists in `state.fields[].perennialBlock` across ticks, days and
+  year boundaries, with age derived from `establishedYearIndex` and care stamps
+  persisted (wrap-safe prune season, per-year thin).
+- A second establishment is refused while the block exists, and in the year of
+  a removal or a harvest.
+- A second harvest in a year is refused by both field and block guards.
+- Removal leaves a bounded `fieldHistory` row (disease pressure) that the next
+  replant's `orchardReplantSuccessorPressure` consumes (currently always 0 while
+  disease has no writer — CH-04).
+- No Night/scheduler work-order path exists for block care, so there is no
+  activation queue to stall; all actions are synchronous and idempotent.
+
+## Technical support vs economic viability
+
+- **Technical support:** partial. The engine loop is implemented end to end and
+  is caller-proof on the money path; the open gaps are the reachability of
+  establishment at the opening (CH-02), the inert thin/disease/chill mechanics
+  (CH-03/04/05), and the NAV disclosure (CH-06).
+- **Economic viability:** not viable inside a single 365-day scored run — by
+  design (CH-01). This is reported honestly by the block card, status, profiles
+  and payback alert. One seed does not establish multi-year profitability; the
+  per-acre arithmetic above is derived from the published profile, not from a
+  run.

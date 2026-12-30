@@ -1,70 +1,335 @@
-# Findings and fixes — `sprayer_pull_60ft`
+# Findings and fixes — pull-type sprayer (60 ft)
 
-Ranked Critical / High / Medium / Low. Every finding names the current source authority to change and a paired positive/negative regression scenario. Prior-report items that current source shows resolved or by-design are collected at the end and are **not** open findings.
+Re-derived from current source on 2026-12-29. Evidence class: **source-verified**
+for every finding. Runtime behaviour was not re-probed.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| SP16-BUFFER | Medium | Open | Water volume is validated but never debited or gated; no water-tank refill step |
-| SP16-RTK-HELPER | Low | Open | Published RTK overlap-reduction authority has no live settlement caller |
-| SP16-DRAIN | Low | Open | Sprayer lay-up/drain detection is keyed to an `equipmentId` substring |
-
-No Critical or High findings were sourced in this audit.
+Severity scale: Critical (core-loop blocker, state corruption, crash, money
+mint) · High (advertised capability dead, materially misleading, economically
+exploitable, major compliance gap) · Medium (partial mechanic, hidden state,
+material agent friction) · Low (localized schema/document/helper drift).
 
 ---
 
-## SP16-BUFFER — Water volume is validated but never debited or gated (Medium, Open)
+## PTS-60-01 — High — A bare tractor can run a spray order without the sprayer attached
 
-**Claim.** `createSprayWorkOrder` accepts `waterVolumeLPerAc` (20–400) and persists it on the `spray_field` effect (`registry-work-orders.ts#createSprayWorkOrder`, lines 2060–2064, 2115, 2266/2292), and `applySprayWorkOrderCore` carries it into the field write (`crop-operations.ts#applySprayWorkOrderCore`, line 1020). No production path debits a water tank/inventory for that volume, and no shortage queues the job. Chemical, by contrast, is reserved at booking with `QUEUED` / `INSUFFICIENT_INVENTORY` / `enablingTool: 'order_input'` (`registry-work-orders.ts`, lines 2152–2179) and debited from persisted lots at completion (`crop-operations.ts`, lines 910–942). A full versus empty water tank cannot change an agent decision.
+**Source**
+- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` — the `mountedOperation` guard lists only `till`, `roll`, `weed`, `stone_pick`. `spray` is not in the list, so when `attachment === undefined` a bare tractor passes the capability gate.
+- `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding` — `tractorImplement` is only populated for `operation === 'till' || 'roll'`; the `needsTractorImplement` refusal therefore never fires for `spray`.
+- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` — the sprayer id is resolved *optionally* from a caller `machineId`/`implementId`; if the caller passes only the tractor (or omits the sprayer) the order carries no `sprayerMachineId`.
+- `src/farmbench/engine/machinery-system.ts#workingMachineId` — falls back to `boundMachineId` (the tractor) when no sprayer id is on the order, so the machinery Night pass wears the tractor and the calibration-consequence branch is skipped because the tractor has no `calibrationDays`.
 
-**Evidence.** **source-verified** reads of the three files above; a repo-wide search for `waterVolumeLPerAc` shows only validation, effect stamping, invariant bounds and verification bounds — no consumer that subtracts water. This is the "missing chemical/water tank buffer" caveat in the prompt's post-remediation notes, re-derived: the chemical half is now covered by inventory reservation/debit, the water half is not.
+**Effect** — The 75 hp power floor is bypassable, a bare tractor can complete a
+spray at the fallback 6 m plan width, the sprayer takes no wear and the
+`SPRAYER_UNCALIBRATED` cash waste never posts. This is functionally exploitable
+and also means the prompt's "the 18.3 m boom cannot work unattached" is not true.
 
-**Fix.** `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (reserve water alongside the chemical check and return `QUEUED` with `INSUFFICIENT_WATER` / `order_input` when short) and `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (debit the reserved water from the field/water seam inside the single completion posting, keyed by `order.id`). The published rate must remain independent of tank level.
+**Fix**
+- Add `spray` (or make the guard cover every operation whose catalog chain is a
+  tractor-mounted implement, including `spray`, `plant`, `fertilize`, `mulch`,
+  `bale_*`) to the `mountedOperation` set in
+  `src/farmbench/engine/scheduler/machine-capability.ts`.
+- In `resolveMachineBinding`, resolve the required implement for `spray` from the
+  order's `effectData.sprayerMachineId` or `configuredAttachmentId`, and return
+  `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'` when absent.
 
-**Regression scenarios.**
-- Positive: a spray booking with the declared `waterVolumeLPerAc × acres` available reserves it; a short supply returns `QUEUED` with `missingL`, `enablingTool: 'order_input'`; a refill tool call clears the queue and one completion debits the water exactly once.
-- Negative: an oversized `waterVolumeLPerAc` cannot create chemical effect, yield, or cash; a replayed completion cannot debit water twice.
-
----
-
-## SP16-RTK-HELPER — Published RTK overlap-reduction authority has no live settlement caller (Low, Open)
-
-**Claim.** `calibration.ts#gpsOverlapReductionPct` (autosteer, `rtkAvailable`, `rtkLapsedDays`) is exported through `public/engine-core.ts`/`public/engine.ts` and the API manifest but has no production caller. Live overlap waste instead uses `overlapWastePct(!rtkInstalled)` in `machinery-system.ts#applyCalibrationConsequences` (lines 1262–1270), where `rtkInstalled` is a one-time factory-option boolean (`configure.installedOptions` contains `guidance_rtk_kit`). The waste is therefore conditional (not "unconditional" as the earlier caveat stated), but it ignores autosteer state and any RTK lapse: the richer published helper is inert, and a lapsed guided pass is indistinguishable from an unguided one.
-
-**Evidence.** **source-verified**: `calibration.ts#gpsOverlapReductionPct` (lines 218–233), `overlapWastePct` (347–350), `machinery-system.ts` (1262–1270), `machinery.ts#MACHINE_FACTORY_OPTIONS` (`guidance_rtk_kit`, lines 1256–1261), and caller search showing only exports/manifest for `gpsOverlapReductionPct`.
-
-**Fix.** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`: derive `overlapPct` from state via `gpsOverlapReductionPct({ autosteer, rtkAvailable, rtkLapsedDays })` (with the lapse drawn from a persisted guidance seam) instead of the boolean `!installedOptions.includes('guidance_rtk_kit')`; keep `overlapWastePct` as the single waste multiplier authority.
-
-**Regression scenarios.**
-- Positive: an RTK-guided pass pays zero overlap waste; a lapsed-RTK or autosteer-off pass pays the published waste and takes the efficacy haircut.
-- Negative: losing RTK restores waste on the next pass; a caller-supplied guidance label cannot zero it.
-
----
-
-## SP16-DRAIN — Sprayer lay-up/drain detection is keyed to an `equipmentId` substring (Low, Open)
-
-**Claim.** Both lay-up paths decide whether to record `sprayerLayUp` and call `drainSprayerForLayUp` by testing `machine.equipmentId?.includes('sprayer') === true`: `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` (line 1671) and `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (lines 2489, 2525). For the catalog ID `sprayer_pull_60ft` this resolves correctly, so the drain is a real state write that clears boom residue (`sprayer-hygiene.ts#drainSprayerForLayUp`, lines 650–692) and posts `SPRAYER_BOOM_DRAINED` once. But a renamed unit or a sprayer identified by attachment rather than ID would silently skip the drain. The prompt's DRAIN-ID caveat remains source-present.
-
-**Evidence.** **source-verified** at the three sites above; **source-verified** that the drain itself is a persisted hygiene write and that `lay_up_machine` posts exactly one 8,500¢ ledger line with specific refusal codes (`NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `MACHINE_BUSY`).
-
-**Fix.** `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` and `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`: resolve the machine's catalog `kind === 'sprayer'` via `activeEquipmentView` (the same authority `machineCapabilityVerdict` uses) or stamp a `sprayerCapable` seam at purchase, instead of `equipmentId.includes('sprayer')`.
-
-**Regression scenarios.**
-- Positive: a sprayer whose equipment id is renamed (or whose capability comes from an attachment) still drains at lay-up and clears residue across the year boundary.
-- Negative: a non-sprayer implement never acquires a `sprayerLayUp`/drain record from the substring alone.
+**Regressions**
+- Positive: configure `sprayer_pull_60ft` on `utility_tractor_75`, then
+  `spray_field` + `activate_work_order` → `OK`.
+- Negative: `spray_field` then activate with `machineId: 'utility_tractor_75'`
+  and no attachment → `IMPLEMENT_INCOMPATIBLE` (no progress, no chemical, no wear).
 
 ---
 
-## Resolved since prior audit
+## PTS-60-02 — High — A spray can book on a bare field (no crop stand)
 
-These items were open or flagged in an earlier report or in the prompt's post-remediation notes; current source was re-derived and they are **not** reported as open above.
+**Source**
+- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` never
+  checks `field.cropStand`.
+- `src/farmbench/engine/application-constraints.ts#cropLabeledForProduct` returns
+  `true` when `cropId` is undefined and `#stageAllowed` / `#stageWithinWindow`
+  return `true` when `cropStage` is undefined.
 
-- **SP16-COLD-CAP (resolved).** `machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (line 1609) is enforced in `machinery-system.ts#applyMachineColdExposure` (`if (exposureCount >= …) return machine;`, line 2643), and `machineColdExposureLossPct` still caps each night at 8% (lines 1627–1630). Exposure is keyed by machine-year and posted through `withRecomputedResale`.
-- **SP16-USED-NAV (by-design and disclosed, not a defect).** `buy_machine` stamps used units at `realisticResaleValueCents` from day 0 with a full-condition basis of the *new* price and explicitly documents this as the anti-flip sale basis (`tools/registry/machinery.ts`, lines 1162–1196). The buy result returns `...machine`, so `resaleValueCents` (≈478,500¢ for the sprayer at condition 58/2,000 h) is visible to the agent (lines 1281–1309). The opening fleet's 800,000¢ catalog anchor is deliberately carried at a 600,000¢ haircut basis (`scenario.ts`, lines 590–640). This is an economic characteristic, not state corruption; it is reflected in the economic-viability row of `README.md` and stage 10.
-- **RTK-OVERLAP, primary behavior (resolved).** Overlap waste is now conditional on the absence of `guidance_rtk_kit` (`machinery-system.ts`, lines 1263–1266), not unconditional. The residual dead-helper/lapse nuance is tracked separately as SP16-RTK-HELPER.
-- **COMMON-06 (resolved).** `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` admits `recommendationId` for `buy_machine` (lines 1367–1373), with snake_case alias normalization.
-- **COMMON-08 (resolved).** `tools/registry/machinery-logistics.ts#lay_up_machine` is a provider-visible tool (order in `M/A/E`) with `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` / `ALREADY_LAID_UP` / `INSUFFICIENT_FUNDS` codes and exactly one 8,500¢ ledger posting; no silent Night no-op.
-- **Invariants at post-invoke (resolved).** `runner/dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)` after a successful invoke (line 1620), in addition to `engine/tick.ts#runTick` (line 117).
-- **F-EQ-02 (resolved).** `machinery-system.ts#applyMachineOdometer` runs in the unconditional per-tick pass (line 671), every ruleset, not only realism.
-- **Spray calibration / inventory / label seam (resolved).** Over-application debits persisted chemical in `crop-operations.ts#applySprayWorkOrderCore` (lines 889–942); efficacy is haircut by `agronomy-spray-efficacy.ts#sprayEfficacyForField` in the live agronomy tick (`agronomy.ts`, line 1645); `SPRAYER_UNCALIBRATED`, `sprayerOverapplyPct` and `overlapWastePct` are stamped in `machinery-system.ts#applyCalibrationConsequences`; label/PHI/REI/plant-back/buffer/pollinator gates are derived from state in `tools/work-order-label-checks.ts` and `registry-work-orders.ts#createSprayWorkOrder`.
+**Effect** — A spray on bare ground passes the label gate, books chemistry,
+posts a `crop_protection` cost, writes `sprayApplications`, `herbicideCarryover`
+and `plantBackUntil*` onto the field, while every stage/PHI-adjacent cut is
+vacuously satisfied. `NO_CROP` exists in the codebase for harvest/termination but
+is never used for spray.
 
-Back to the [pack index](README.md).
+**Fix** — In `createSprayWorkOrder`, require `field.cropStand !== undefined`
+(and for zone-scoped sprays, a zone crop stand) or return
+`{ code: 'NO_CROP', data: { fieldId, enablingTool: 'plant_field' } }` before any
+label check or inventory consumption. Also fail closed in
+`cropLabeledForProduct`/`stageAllowed` when the crop/stage is missing for a
+crop-protection product.
+
+**Regressions**
+- Positive: sprayed field with a `cropStand` currently in a labelled stage →
+  `OK`.
+- Negative: `spray_field` on an empty field → `NO_CROP`, no order, no cash,
+  no field mutation.
+
+---
+
+## PTS-60-03 — Medium — No chemical/water tank buffer; short tank does not queue a job
+
+**Source**
+- `src/farmbench/catalog/data/equipment.json` — `sprayer_pull_60ft` has
+  `fuel_capacity_l: null` and no chemical or water tank field.
+- `src/farmbench/engine/sprayer-hygiene.ts` — no tank-level state; `cleanout`
+  charges a flat 200 L water figure but no water inventory or tank is debited.
+- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (inventory
+  shortfall, ~line 2257) returns
+  `{ state, code: 'QUEUED', data: { workOrderStatus: 'queued',
+  reason: 'INSUFFICIENT_INVENTORY', enablingTool: 'order_input' } }` *before*
+  `createOperationWorkOrder`, so the returned `state` contains no work order.
+
+**Effect** — The prompt's "chemical and water tank buffers are debited" and
+"a short tank queues the job" are not implemented: there is no tank to dip,
+water is never consumed, and the `QUEUED` response is a refusal mislabelled as a
+queue (the agent must re-issue `spray_field` after `order_input`).
+
+**Fix** — Either add persisted `chemicalTankL`/`waterTankL` plus a `fill_sprayer`
+action and debit them on completion, or rename the shortfall code and persist a
+`queued` work order carrying `missingL` so `activate_work_order` can resume it.
+
+**Regressions**
+- Positive: order the missing litres, retry `spray_field` → one work order,
+  one booking.
+- Negative: short inventory → `INSUFFICIENT_INVENTORY` (or a persisted queued
+  order with `missingL`) and no cash/chemical movement.
+
+---
+
+## PTS-60-04 — Medium — Overdue-sprayer over-application is double-charged
+
+**Source**
+- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` —
+  when `overdue('sprayer')`, posts a ledger entry `crop_protection` debit /
+  `cash` credit of `extraL × unitCents`, where
+  `extraL = hours × areaRateAcH × rateLPerAcre × (overapply + overlap)`.
+- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` — completion
+  uses `appliedRateLPerAcre = rateLPerAcre × (1 + overapplyPct)` and consumes
+  those extra litres from inventory for the same pass.
+
+**Effect** — The same 15% over-application is charged once as extra chemical
+inventory consumption (value taken from `inventory`) and again as a cash
+`crop_protection` waste debit of 22.5% (15% + 7.5% overlap). A calibrated
+sprayer never posts the waste line, so the penalty disappears entirely rather
+than being driven by the actual applied chemistry.
+
+**Fix** — Choose one settlement path: either let the Night waste line price the
+difference against the intended rate and leave completion consuming the intended
+litres, or let completion consume the applied litres and remove the cash waste
+posting (or post only the overlap share that was *not* physically applied).
+
+**Regression** — Overdue spray on 40 ac at 2 L/ac with 100¢/L unit value and one
+inventory lot: the crop_protection debit equals the value of the applied litres
+(plus at most one overlap waste charge), never two charges for the same litres.
+
+---
+
+## PTS-60-05 — Medium — Overlap waste is keyed to calibration overdue, not RTK lapse
+
+**Source** — `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`:
+`const overlap = overlapWastePct(!rtkInstalled);` is evaluated only inside the
+`if (order.operation === 'spray' && effectData.kind === 'spray_field' && overdue('sprayer'))`
+branch.
+
+**Effect** — `overlapWastePct(rtkLapsed)` is documented as guidance-lapse waste,
+but a *calibrated* sprayer without `guidance_rtk_kit` incurs no overlap charge at
+all, and a freshly calibrated machine with no RTK can never enter the branch.
+The linkage is inverted/conditional compared with the intended model.
+
+**Fix** — Compute overlap waste from the sprayer's actual
+`configure.installedOptions.includes('guidance_rtk_kit')` (or the RTK interval)
+in the spray settlement path independently of the calibration branch, or amend
+`overlapWastePct` docs and the prompt baseline.
+
+**Regression** — A calibrated sprayer without RTK → overlap waste posted once; a
+calibrated sprayer with `guidance_rtk_kit` → zero overlap waste.
+
+---
+
+## PTS-60-06 — Medium — Sprayer condition never slows the spray pass
+
+**Source** — `src/farmbench/engine/scheduler/index.ts` (`conditionScalingAttachment`)
+only resolves the attachment for `order.operation === 'till' || 'weed'`; for a
+spray order the bound machine is the tractor, so
+`machineWorkRateFactor` is only applied to the tractor's condition.
+
+**Effect** — A pull-type sprayer at condition 45 sprays at the nameplate
+`areaRateAcH = 7`; the "1 at condition ≥70, 0.8–0.9 at 40–69, grounded below
+40" work-rate degradation never reaches the implement. (Grounding below 40 is
+caught by `machineCapabilityVerdict` and the Night break-loop, so only the
+rate reduction is missing.)
+
+**Fix** — Extend the `conditionScalingAttachment` operation set (or drop the
+operation filter and rely on `candidate.machineId !== machine.machineId`) so any
+tractor-mounted implement scales the productive rate.
+
+**Regression** — Same 40 ac spray at sprayer condition 60 vs 90 is slower under
+the worn unit; at condition < 40 activation refuses.
+
+---
+
+## PTS-60-07 — Medium — Pollinator gate is global, free and unvalidated
+
+**Source**
+- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` and
+  `#checkZoneSprayBlocks` set `coloniesForaging = state.apiary.length > 0 && stage === 'flowering'` — any apiary anywhere qualifies; no hive/field proximity is read.
+- `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` costs 0¢, does
+  not validate that `apiaryId` exists or is near the field, and
+  `#pollinatorNoticeActive` does not check apiary adjacency.
+- `BLOCKING_LABEL_REASONS` does not include `POLLINATOR`; only strict mode
+  blocks it. Standard mode books the pass with a violation.
+- The notice's only consequence is a 10% efficacy haircut avoidance
+  (`crop-operations.ts` `bloomWithoutNotice ? 0.9 : 1`).
+
+**Effect** — The prompt's "pollinator notification changes a nearby-hive or
+flowering-crop decision" is only a small completion-time efficacy nudge; the
+booking decision is unaffected in standard mode and the notice is free.
+
+**Fix** — Derive `coloniesForaging` from hives within the label setback of the
+field, validate the apiary id, stamp a notice cost/lead time, and let a missing
+notice block or reprice the booking.
+
+**Regression** — Flowering crop with a hive inside the setback: no notice →
+blocked (strict) or priced violation + haircut (standard); notice → allowed with
+no haircut and a receipt/cost stamped.
+
+---
+
+## PTS-60-08 — Low — Calibration cost is one unpriced owner-hour with no once-per-interval guard
+
+**Source** — `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`
+calls `updateWorkerDay` for hired hands and only adds to
+`extendedSystems.wellbeing.workedHoursToday` for `W-owner`
+(`OWNER_LABOR_COST_CENTS_PER_HOUR` is 0). It does not check whether the kind is
+already current: repeated calibrations within 180 days each consume 1 h and
+re-stamp the day.
+
+**Fix** — Return `ALREADY_CALIBRATED` (or skip a re-charge) when
+`calibrationDays[kind]` is inside `CALIBRATION_INTERVAL_DAYS[kind]`, and decide
+whether the 1 h carries a cash cost. Also note that the calibration path emits
+no separate drift notice: the only notice is `SPRAYER_UNCALIBRATED` (the
+"drift notice" the prompt describes is not produced here — drift is only ever
+produced by `applySprayDriftComplaints` on a real neighbour complaint).
+
+**Regression** — Two calibrations on the same day consume one 1 h charge, or the
+second returns `ALREADY_CALIBRATED` with no state change.
+
+---
+
+## PTS-60-09 — Low — One lay-up charge protects two winters
+
+**Source** — `src/farmbench/engine/machinery-system.ts#layUpProtectionActive`
+returns true when `layUpThroughYearIndex >= yearIndex`, and
+`layUpThroughYearIndex` is stamped `clock.yearIndex + 1` by both the Night pass
+and `lay_up_machine`. The next winter (yearIndex+1) is therefore within the
+protection window and `applyMachineLayUp` skips the machine without charging
+again.
+
+**Fix** — Scope the protection to the intended spring window (e.g. clear the
+through-year stamp at the start of the next freezing season) so every winter
+pays its own 8,500¢ lay-up. Add a regression spanning two Winters.
+
+---
+
+## PTS-60-10 — Low — Auction age-depreciation constants are dead; noise is one-sided
+
+**Source** — `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` now
+prices through `appraisalResaleCents` (hours/5000 capped, age 5%/yr capped 0.4,
+25% haircut) and ignores `AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04) and
+`AUCTION_MIN_AGE_FACTOR` (0.4). `src/farmbench/tools/registry/machinery-auction.ts#machineryAuctionQuoteFor`
+then clamps the hammer to `navMarkCents × 1.10`.
+
+**Effect** — The prompt's stated "4%/yr depreciation with a 0.4 floor, ±10%
+noise" no longer matches current behaviour; the realised hammer can never exceed
+NAV + 10% and can fall below by the full appraisal discount. The two exported
+constants are documentation-level dead weights.
+
+**Fix** — Update the prompt/lat.md expectation to the F49-02 valuation authority,
+or remove the dead exports. State explicitly that the noise ceiling is +10% over
+NAV.
+
+---
+
+## PTS-60-11 — Low — Sprayer identity by `equipmentId.includes('sprayer')`
+
+**Source** — `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`,
+`src/farmbench/engine/machinery-system.ts#applyMachineLayUp`,
+`src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`.
+
+**Effect** — The "is a sprayer" decision depends on an id substring rather than
+the catalog row's `kind === 'sprayer'`. Any future sprayer id without the
+substring (or any non-sprayer id containing it) would be classified wrongly.
+
+**Fix** — Resolve the catalog row by `equipmentId` and use `kind === 'sprayer'`.
+
+---
+
+## PTS-60-12 — Low — `spray_field` closed schema omits `attachmentId`
+
+**Source** — `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` /
+`COMMON_TOOL_ARG_KEYS` admit `machineId`, `implementId`, `operatorId` but not
+`attachmentId`; `src/farmbench/tools/field-work.ts` builds the schema with
+`schemaWithExtraArgs` which sets `additionalProperties: false`.
+
+**Effect** — The agent cannot attach the sprayer in the same `spray_field` call;
+it must call `configure_machine` first, or pass the sprayer id as
+`machineId`/`implementId` (which only sets `sprayerMachineId`, not the tractor's
+attachment). This increases the chance of landing in the PTS-60-01 bypass.
+
+**Fix** — Admit `attachmentId`/`attachment_id` in the spray schema (with the
+alias normaliser) and bind it at activation.
+
+---
+
+## PTS-60-13 — Low — Opening sprayer NAV is 600,000¢ against an 800,000¢ anchor
+
+**Source** — `src/farmbench/engine/scenario.ts#buildStartingState` computes
+`fullConditionValueCents = 800_000×100/60 = 1_333_333`, then calls
+`withRecomputedResale` → `realisticResaleValueCents` → `appraisalResaleCents`
+with `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25`, yielding 600,000¢. The existing
+acceptance test `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`
+asserts 800,000¢.
+
+**Effect** — Either the acceptance test is stale or NAV is 25% below the catalog
+anchor. The scenario invariant only checks `resaleValueCents <= anchor`, so both
+pass it.
+
+**Fix** — Confirm the intended anchor (the comment in `scenario.ts` says the
+persisted resale must be the engine's same-day cash quote, so 600,000 is
+intentional) and update the stale test assertion; document the anchor as a
+condition-60 catalog reference, not the persisted NAV.
+
+---
+
+## PTS-60-14 — Low — Second unit of the same equipment id is refused
+
+**Source** — `src/farmbench/tools/registry/machinery.ts#buy_machine` calls
+`duplicateEquipmentAcquisition(state, equipmentId)` which refuses any second
+acquisition while one is owned; the opening fleet already owns
+`sprayer_pull_60ft`.
+
+**Effect** — A second 60 ft sprayer cannot be bought without selling the first.
+That may be intended (one machine per farm catalog entry), but a repeatability
+check that buys a replacement after a sale must sell before re-buying.
+
+---
+
+## Proposed regression coverage
+
+Add to `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`:
+
+- bare-tractor spray refusal and configured-spray success (PTS-60-01);
+- bare-field spray `NO_CROP` (PTS-60-02);
+- short inventory returns a persisted queued order or `INSUFFICIENT_INVENTORY`
+  (PTS-60-03);
+- overdue one-pass chemical debit equals one application, not two (PTS-60-04);
+- calibrated no-RTK spray → overlap waste; RTK-kitted → none (PTS-60-05);
+- condition-60 vs condition-90 sprayer total field hours differ (PTS-60-06);
+- flowering + nearby hive notice changes booking/efficacy (PTS-60-07);
+- second calibration within 180 days is idempotent/refused (PTS-60-08);
+- two winters produce two lay-up charges (PTS-60-09).
+

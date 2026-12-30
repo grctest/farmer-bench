@@ -1,38 +1,33 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: Partially functional.** Grain outlets and equipment sale/collateral
-consume the same persisted quality, contamination, safety and condition truth,
-and no caller price upgrade was found at the outlets. But the zoned harvest path
-creates lots that never carried the stone/header dockage the whole-field path
-would have charged, so the same physical condition is valued differently by
-harvest route before any outlet sees it.
+**Verdict: Functional (source-verified).** Grain outlets and equipment sale/collateral
+read the same persisted quality, contamination, safety and condition truth; caller price
+or grade labels are ignored.
 
-## Gate record
+## Required proof
 
-| Field | Entry |
+| Field | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `sell_spot`, `settle_elevator`, `sell_direct`, `sell_product`, `sell_machine`, `list_machine_auction`/`settle_machine_auction`, `pledge_collateral`, `release_lien`, `pay_off_lien`. |
-| Registration/availability predicate | Phase `M/A/E`; stored grain collateral needs a warehouse receipt; leased machines cannot be sold; pledged collateral cannot be sold without a release. |
-| Handler | `markets-tool-sell-spot.ts#sellSpotToolEntries`; `logistics.ts#logisticsToolEntries`; `machinery.ts#machineryToolEntries` (sell); `machinery-auction.ts#auctionToolEntries`; `finance-credit.ts#financeCreditToolEntries`. |
-| Engine mutation | Inventory removal and cash post; machine removal and proceeds; pledge/lien markers in `programsState.applications`/`funds`. |
-| Scheduler/Night caller | Night limit-order fills and delivery misses; market close; `lienSaleGuard` at every sale outlet. |
-| Persisted state | Lot grade/refusal stamps, `elevator.tickets`, `programsState` pledge and release markers, `finance.cashCents`. |
-| Observation/alert | Quote readouts (`get_elevator_matrix`, quality schedules), lien badges (`lienSaleStatusForLot`), `BUYER_SUSPENDED`. |
-| Recovery action | Dry/clean/regrade; `record_warehouse_receipt`; `pay_off_lien` then `release_lien`; appeal contract default. |
-| Buyer/disposal result | `settledLotPriceCents` returns price or a structured refusal (`NO_CONTRACT`, `UNSELLABLE_CROP`, `CROP_QUALITY_REFUSED`); refused lots carry a disposal fallback. |
-| Ledger/NAV settlement | Sale posts balanced cash/crop-sales (or receivables) entries; machinery sale posts cash/equipment/gain/loss; pledged asset NAV stays unchanged and only adds borrowing-base headroom at 60%. |
-| Exact source symbol | `market-sale-paths.ts#settledLotPriceCents`, `#saleRefusalFor`, `#GRADE_DISCOUNTS`; `drying.ts#effectiveGradeForLot`; `storage-logistics.ts#storagePestBuyerGate`; `lender.ts#lienSaleGuard`, `#resolveCollateralValueCents`; `machinery.ts#machineSaleQuoteCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`; `buyer-standing.ts#buyerStandingBlock`. |
-| Evidence class | source-verified; grading tables also committed-artifact in `lat.md/crop-operations.md` and `lat.md/marketing-channels.md`. No runtime probe. |
+| Public tool/action and schema | `sell_spot`, `settle_elevator`, `sell_direct`, `haul_load`, `sell_product`, `sell_machine`, `list_machine_auction`, `alienate`/`sell_structure`, `record_collateral_pledge` (finance-credit), `pay_off_lien`/`release_lien`. |
+| Handler | `marketsToolEntries`, `marketChannelsToolEntries`, `logisticsToolEntries`, `machinery.ts#sell_machine`, `auctionToolEntries`. |
+| Engine mutation | `harvestToInventory` bakes loss/dockage into lot quantity/value; `settledLotPriceCents` and `effectiveGradeForLot` re-derive grade from persisted moisture, DON, germination, bruise, refusal, co-storage risk; `machineSaleQuoteCents` reads condition + age/hours via `realisticResaleValueCents`; `auctionSettlement` nets 3% + 15,000c. |
+| Scheduler / Night caller | `createMarketSystem` (`settleLimitOrdersNight`, co-stored risk stamps); `applyCoStoredRiskIndexesNight`; `advancePostharvestNight`; `advanceStoragePestsNight`. |
+| Persisted state | Lot `grade`, `moisturePct`, `valueCents`, `storageQuality`, `donRiskPct`, `germinationPct`, `bruisePct`, `refusalReason`, `coStoredMateRiskIndexes`; machine `condition`, `resaleValueCents`, `engineHours`, `leased`, `attachmentId`. |
+| Observation / alert | `get_machinery_status.saleQuoteCents` equals the sale handler quote; `get_storage_status` publishes lot quality; `get_elevator_matrix` ranks buyers; `LOT_REFUSED`/`RESIDUE_HOLD_ACTIVE` notices. |
+| Recovery action | Dry/aerate, re-grade (`process_harvest_lot`), `sell_spot` alternate buyer, `stone_pick` pre-harvest, `repair_machine` before resale, release lien, `appeal_contract_default`. |
+| Buyer / disposal gate | `settledLotPriceCents` uses the single canonical `GRADE_DISCOUNTS` (`CANONICAL_GRADE_DISCOUNTS`); `lienSaleStatusForLot`/`lienSaleGuard` block pledged lots/machines; `buyerStandingBlock` refuses suspended buyers; `sell_machine` ignores caller prices (`IGNORED_SELL_MACHINE_PRICE_KEYS`) and blocks leased/in-use/contaminated/sprayer-residue assets. |
+| Ledger / NAV settlement | Sale proceeds post `cash` / `equipment` / `other_income` or `equipment_disposal_loss` with `machineBookValueCents` capped at the equipment ledger balance; grain sales post `cash`/`crop_sales` with settlement ticket once-key (`elevatorSettlementTicketId`). |
+| Exact source symbol(s) | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_DISCOUNTS`; `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`; `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement`, `#machineBookValueCents`, `#realisticResaleValueCents`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/lender.ts#lienSaleStatusForLot`, `#lienSaleGuard`; `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`. |
+| Evidence class | `source-verified`. |
 
-## Checks
+## Anti-laundering checks
 
-| Check | Result |
-|---|---|
-| Caller grade/price cannot clear persisted refusal | `cropQualityRefusal` + `persistedRefusal` are evaluated before the ticket; caller price keys are echoed as ignored. |
-| Cracked/wet/contaminated lot | `effectiveGradeForLot` caps at `sample` on refusal/mycotoxin, `settledLotPriceCents` re-caps on DON/bruise/severe moisture. |
-| Co-stored heating mate | Bounded uplift, same at every outlet. |
-| Equipment sale | Quote from persisted condition/hours/age; reserve can fail; commission and transport netted. |
-| Collateral | Machine value from `resaleValueCents`; same condition truth as NAV; pledged machine cannot be sold before release. |
-| Leased/liened/in-use asset | Leased refused; liened refused without release; in-use power unit refused. |
-| Same-condition harvest route | **Inconsistent**: zoned settlement omits header-mismatch and stone dockage that whole-field settlement charges (F-04-11/F-04-12), so the zoned lot is worth more for the same field state. |
-| In-use header | **Not refused** by sale/auction guards, which check only `boundMachineIds` (F-04-20). |
+- Caller grade/price cannot clear persisted lot refusals: `settledLotPriceCents`
+  resolves `donRisk`/`germination`/`bruise`/`severeMoisture` before the grade ladder, and
+  `cropQualityRefusal` can force `sample` (or a refusal).
+- `sell_machine` echoes `ignoredArgs` for caller price keys and quotes from
+  `machineSaleQuoteCents`; the auction path (`auctionRealisedGrossCents`) caps/varies
+  realisation but never lets the caller set a price.
+- Pledged collateral is un-sellable until `pay_off_lien` and `release_lien`; the same gate
+  applies to spot, elevator, direct, livestock-product and forced-sale paths
+  (`lienSaleStatusForLot`).

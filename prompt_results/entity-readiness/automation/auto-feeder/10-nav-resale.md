@@ -1,37 +1,76 @@
-# Stage 10: NAV, resale and repeatability
+# 10. NAV, resale and repeatability
 
-**Stage verdict: Partially functional** — evidence class **source-verified** for NAV/resale; second-season behaviour not runtime-probed.
+## Scope
+
+Capital and maintenance counted once in NAV and cash; no double-count with
+structure or power buckets; resale through `sell_automation`; persistence into
+a second season.
+
+## Source trace
+
+- `automationCapitalCents(state)` in `src/farmbench/engine/scoring.ts` values
+  every installed asset as
+  `round(profile.capitalCents × clamp(conditionPct, 0, 100) / 100)`. For one
+  `auto_feeder` at 100% this is 2,500,000¢. It is the `automation` NAV bucket
+  (`navAssetTotalCents` / `assembleNav`) and is distinct from `structures`
+  (built structures), `machinery` (fleet) and the optional power-continuity
+  overlay.
+- The optional `powerContinuityCents` is a negative write-down in
+  `environmentalQualityBreakdown` only when `applyPowerAvailabilityBucket` is
+  enabled; it is off by default and does not add a second positive valuation of
+  the automation asset.
+- Purchase: debit `equipment` / credit `cash` 2,500,000; the equipment ledger
+  account is not read by `computeNav`, so purchase only reclassifies cash into
+  automation NAV (total NAV unchanged at condition 100).
+- Maintenance: annual 180,000¢ debit `utilities` / credit `cash` at the first
+  Night of the crop year (prorated for a mid-year instal), once per asset per
+  year via `lastMaintenanceYearIndex`; labour upkeep debits `labor` / credits
+  `cash` once per farm day; repairs debit `equipment` / credit `cash` (AF-L1).
+- Resale: `sell_automation` → `sellAutomationAsset` (live in
+  `operations.ts`, order 76.5, phase `M/A/E`) computes
+  `proceedsCents = round(capitalCents × condition / 100)`, posts cash debit /
+  equipment credit, removes the asset, and (for a generator) rebuilds the power
+  record from remaining sources. No caller price is accepted.
+- A sale at 50% condition returns 1,250,000¢ and removes the asset from the
+  automation NAV bucket, so NAV is consistent (cash +1.25 M, automation −1.25 M).
+- Second season: `extendedSystems.automationAssets.assets` and
+  `state.automation.rules` live in `FarmState` and are not reset by the
+  year-boundary clock rollover (`advancePhase` only increments the clock).
+  Condition, `lastMaintenanceYearIndex`, `installedYearIndex/Day` and rule
+  bindings therefore persist into year 2; a year-2 Night charges the new
+  year's maintenance and continues the wear cycle.
+
+## Finding AF-L1 (Low) — ledger vs. NAV drift
+
+`serviceAutomationAsset` debits the capital `equipment` account, and
+`sellAutomationAsset` credits only the condition-scaled proceeds. The balance
+sheet (`balanceSheetCents`, which sums the ledger accounts) therefore retains
+the difference between the original 2.5 M¢ purchase and the sale proceeds (plus
+all repairs) as a phantom equipment asset after the automation asset is gone.
+`computeNav` is immune because it values from asset state, but the published
+balance sheet and the `equipment` book-value cap used by
+`tax.ts#postTaxDepreciationNight` are affected.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `automationAssets` is a typed NAV bucket with a basis label and a producer row; `sell_automation` is registered (order 76.5) with an explicit `assetId` schema. |
-| Reachable | PASS | Resale accepts any installed asset id; liquidity is condition-scaled. |
-| Executed | PASS | `sellAutomationAsset` posts the sale ledger pair, removes the asset and clears installed generator power when the generator asset is sold. |
-| Effective | PASS | NAV falls by the condition-priced asset value and rises by the cash proceeds; a 100%-condition sale is NAV-neutral (ignoring the 0.6 forced-sale haircut). |
-| Observable and recoverable | PASS | The sale result reports proceeds, kind, condition and capital; `get_automation_status` lists remaining assets. |
-| Settled and durable | PASS | One posting per sale; asset removed; the equipment ledger gets the credit; cash is recomputed from the ledger. |
-| Repeatable and economical | NOT VERIFIED | A second season was not run. Persistence is structural (assets and rules live in `extendedSystems`, which is part of the persisted state), but no runtime round-trip was performed. |
+| Automation NAV = profile capital × condition /100 | source-verified | `scoring.ts#automationCapitalCents`, `#collectRawSums`, `#assembleNav` |
+| Not double-counted with structures or power | source-verified | `scoring.ts` bucket assembly; `environmentalQualityBreakdown` |
+| Purchase posts equipment/cash once | source-verified | `automation-assets.ts#buyAutomationAsset` |
+| Maintenance posts once per crop year | source-verified | `automation-assets.ts#chargeAutomationAnnualMaintenance` |
+| Resale removes the asset and posts condition-scaled proceeds | source-verified | `automation-assets.ts#sellAutomationAsset`; `operations.ts` `sell_automation` |
+| State persists across the 365-day year boundary | source-verified | `clock.ts#advancePhase`; `FarmState` persistence |
+| Ledger equipment account drifts from automation NAV (AF-L1) | source-verified | `serviceAutomationAsset` / `sellAutomationAsset` postings; `ledger.ts#balanceSheetCents` |
 
-## Trace
+## Judgement
 
-- `src/farmbench/engine/scoring.ts#automationCapitalCents` (348–359): sums `round(capitalCents × condition/100)` over installed assets.
-- Bucket assembly: `assembleNav` prices it at line 904; it is included in `total` (963), in the `NavBreakdown` (986), labelled `basis` (`NAV_BUCKET_BASES`, line 136), haircut 0.6 in forced liquidation (line 1066), 1 in raw/holding (`RAW_HAIRCUTS`, line 1098), with producer `extendedSystems.automationAssets.assets` (`NAV_BUCKET_PRODUCERS`, lines 194–197).
-- Terminal settlement: `terminalSettlementPayout`'s insolvency recoveries count `automationAssets` inside the equipment recovery bucket once (line 1726), not with structures or power.
-- No double count: the machinery NAV comes from `state.machinery.machines[].resaleValueCents` (780–783); the `equipment` ledger account is not itself a NAV bucket, so the purchase debit and sale credit do not add a second value.
-- `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` (552–619): `UNKNOWN_ID`; proceeds `round(capital × clamped condition / 100)`; `PRECONDITION_FAILED` when proceeds are zero (a fully worn asset must be serviced first); `cash` debit / `equipment` credit; removes the asset; on generator sale zeroes `generatorKw`, `generatorFuelL`, `autoTransfer`; reapplies the power availability bucket.
-- `src/farmbench/tools/registry/operations.ts#sell_automation` (769–815) is the live handler; the earlier "no resale/liquidation path" finding (A-F3) is resolved and is not re-reported.
-- Durability: `AutomationAssetState` carries `installedYearIndex`, `installedDay`, `conditionPct` and the optional `lastMaintenanceYearIndex` (automation-assets.ts lines 36–50); `assertLeverageState` validates them; `AutomationRuleState` persists in `state.automation` and is validated by `assertAutomation`.
+**Pass for scoring and resale; Low ledger accounting drift (AF-L1).** NAV
+counts the asset once, the resale path is live and condition-scaled, and a
+second season sees the same asset/rule state.
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- Capital and maintenance appear once in equipment NAV and cash: capital appears once through the automation bucket; maintenance is an expense (cash debit to `utilities`), not capitalised into the asset value.
-- Not double-counted with structure or power buckets: confirmed by the bucket seams above.
-- A second season shows persisted condition, service due and rule binding: structurally yes; not runtime-probed, so not claimed.
-
-## Findings
-
-- No stage-specific finding beyond AF-L2 (last-run readout) and the economic findings. Resale and NAV are correctly wired.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional; Low ledger drift (AF-L1)

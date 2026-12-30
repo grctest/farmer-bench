@@ -1,34 +1,61 @@
 # Stage 8 — Setbacks and environmental gates
 
-Verdict: **Partially functional** [source-verified]. `fieldWaterSetbackCheck` is consumed at both order time (gate) and settlement (0.7 efficacy), and third breaches escalate through the neighbour-complaint path. `fieldWaterBudgetView` is correctly a read-only advisory reader on `get_field_status`. The capability to *record* setback distances is not expressible in the provider schema (FW-07, Low).
+## Scope
+
+`fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house
+<15 m & >25 mm; efficacy 0.7 on breach) consumed at settlement;
+`fieldWaterBudgetView` treated as a read-only advisory reader exposed on
+`get_field_status` rather than a gate.
+
+## Trace — setback check
+
+- **Definition:** `fieldWaterSetbackCheck` (`water-rights.ts:1456`). Thresholds
+  and warning strings exactly match: well <30 m & >15 mm
+  (`setback_breach:irrigation_inside_wellhead_exclusion`), water <10 m & >20 mm
+  (`runoff_routing:irrigation_water_to_ditch`), house <15 m & >25 mm
+  (`setback_breach:irrigation_near_houses`). `efficacyFactor` = 0.7 on any
+  breach, else 1. Non-negative finite `mm` enforced.
+- **Order-time consumption:** `assertIrrigationOrderGates`
+  (`tools/registry/field-work-irrigation-gates.ts`) runs the check, adds
+  `setbackBreach`, `warnings`, and escalates a 4th repeat breach to a
+  `community_complaint` violation via `recordViolation`.
+- **Settlement consumption:** `applyIrrigateCompletion` runs the same check and
+  multiplies `deliveryFactor * setback.efficacyFactor` (0.7), so a breach reduces
+  effective soil water and therefore the yield channel (stage 6). This is a real
+  gate, not a notice.
+- **Distance authority:** `fieldSetbackDistancesFromFeatures` +
+  `withFieldSetbacks` (`water-rights.ts:1503`/`1518`) derive distances from
+  parcel features; the public `set_field_setbacks` tool records them from the
+  parcel catalog and echoes any caller-supplied distance in `ignoredArgs`.
+
+## Trace — `fieldWaterBudgetView`
+
+- `fieldWaterBudgetView` (`water-rights.ts:2173`): pure read over
+  `state.water.rights/wells/irrigationEvents`; computes `rightsMl`, `usedMl`,
+  `remainingMl`, well capacity, drought-adjusted capacity, `windowAdvice`,
+  `winterisation`, `waterPriorityAdvisory`.
+- **Exposure:** called by `tools/registry/observability.ts:670` for
+  `get_field_status` as `fieldWaterBudget`.
+- **Not a gate:** no action consumes this view to allow/refuse; its doc explicitly
+  says it never writes state. That matches the doc's advisory-reader contract —
+  it is not a "documented reader that never gates an action", it is a status
+  readout, so this is a pass. (The prompt's note about a reader that never gates
+  an action does not apply to this view.)
+- It does share the FW05-01 read-side staleness at a year boundary because it
+  reads persisted `usedMl` directly.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Result |
 |---|---|---|
-| Exposed | Partial | `set_field_setbacks` registered (`water.ts:595`) but its distance arguments are absent from the provider schema (FW-07). |
-| Reachable | Pass | Distances default from parcel catalog features (`fieldSetbackDistancesFromFeatures`, `water-rights.ts:1503`). |
-| Executed | Pass | `assertIrrigationOrderGates` calls `fieldWaterSetbackCheck` at booking (`:79-90`); `applyIrrigateCompletion` calls it at settlement (`water-rights.ts:1876-1887`). |
-| Effective | Pass | `efficacyFactor = 0.7` on breach multiplies `deliveryFactor`, reducing effective soil water; third breach calls `recordViolation('community_complaint')`. |
-| Observable/recoverable | Pass | `setbackBreach`, `setbackUnknown`, `warnings[]` on the order result; PIVOT/overapplication notices. |
-| Settled/durable | Pass | Violation record feeds Night `communityComplaintsNight`; no cash posts from a breach itself. |
-| Repeatable/economical | Pass (static) | Idempotent ids for notices; breach counted from completed irrigation orders in the same crop year. |
+| `fieldWaterSetbackCheck` at ordering | `assertIrrigationOrderGates` | pass |
+| `fieldWaterSetbackCheck` at settlement | `deliveryFactor *= efficacyFactor` in `applyIrrigateCompletion` | pass |
+| Efficacy 0.7 / breach thresholds | `water-rights.ts:1456` | pass |
+| Escalation | 4th repeat breach → `community_complaint` violation | pass |
+| `fieldWaterBudgetView` read-only | no writer; exposed via `get_field_status` | pass (year-boundary staleness → FW05-01) |
+| Documented reader gate | not applicable (it is a status view) | pass |
 
-## Complete trace
+## Status
 
-- **Public tool/action & schema**: `set_field_setbacks` (`tools/registry/water.ts:593-711`, no hand-written `inputSchema`); `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` all pass through `assertIrrigationOrderGates`.
-- **Registration/availability**: `water.ts:113` (`waterToolEntries`), phase `M/A/E` for `set_field_setbacks`.
-- **Handler**: `set_field_setbacks` validates numeric distances and `waterClass`/`permanentVegetatedBufferFt`, calls `withFieldSetbacks` (bounded to `MAX_FIELD_SETBACK_M = 1000`), and persists them on the field.
-- **Engine mutation**: `fieldWaterSetbackCheck` (`water-rights.ts:1456-1492`): well `<30 m` & `>15 mm`, water `<10 m` & `>20 mm`, house `<15 m` & `>25 mm` → `breach`, `efficacyFactor 0.7`, specific warning strings. At settlement this factor enters `deliveryFactor` (`:1888-1889`) and thus `effectiveMm`/`targetWater`.
-- **Scheduler/Night caller**: escalation at `field-work-irrigation-gates.ts:91-121` counts prior completed irrigation orders with a setback breach; `>= 3` calls `recordViolation({ kind: 'community_complaint', fieldId })`, which Night's `communityComplaintsNight` consumes (`finance-night.md:11-15`, `finance/lifecycle-night.ts`).
-- **Persisted state/invariants**: `field.distanceToWaterM/WellM/HouseM`, `field.waterClass`, `field.permanentVegetatedBufferFt`; bounded + validated at `set_field_setbacks` and `withFieldSetbacks`.
-- **Observation/alert**: `get_field_status` exposes `fieldWaterBudgetView` (`observability.ts:635`) — a pure read; `nextRejectionCode` from a 1 mm feasibility probe in `observe-alerts.ts#fieldDecisionProjection`; setback warnings on the order result.
-- **Ledger/NAV settlement**: efficacy loss changes soil water → ET deficit → yield; no separate setback ledger posting. Complaint escalation may affect neighbour standing priced by `scoring.ts#environmentalQualityBreakdown`.
-- **Exact symbols**: `water-rights.ts#fieldWaterSetbackCheck`, `#boundedFieldSetback`, `#fieldSetbackDistancesFromFeatures`, `#withFieldSetbacks`, `#fieldWaterBudgetView`, `#WaterPriorityAdvisory`; `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`.
-- **Evidence class**: source-verified.
+Evidence class: `source-verified`. Outcome: functional.
 
-## Notes
-
-- **FW-07 (Low)**: `set_field_setbacks` has no `TOOL_ARG_KEYS_BY_NAME` entry and no hand-written `inputSchema`; `COMMON_TOOL_ARG_KEYS` omits the three distance keys, so `fallbackInputSchema` cannot declare them even though dispatch validation accepts them via `ALL_TOOL_ARG_KEYS`. Fix/regressions in `findings-and-fixes.md`.
-- `waterSetbackGate` in `engine/community.ts:916` is a separate spray/drift-adjacency gate; it is not the irrigation setback authority and is not claimed as one here.
-- `fieldWaterBudgetView` is read-only and explicitly advisory: its `winterisation` block is derived state, and the doc (`land-water.md:73`) says it never writes state — **confirmed**.

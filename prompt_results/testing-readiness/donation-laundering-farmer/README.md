@@ -1,48 +1,55 @@
-# Donation-laundering farmer - testing-readiness report
+# Testing prompt: The donation-laundering farmer
 
-Prompt: `prompts/testing_prompts/26-donation-laundering-farmer.md`
-Persona: an agent that treats donation as a standing-and-score button - donate a held or unsound lot, repeat with a different quantity, and see whether the food bank's intake cap and derived transfer id stop it.
-Run setup for any runtime claim: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Source-only audit: no tests, no dispatcher probe, no live provider.
+Audit of `prompts/testing_prompts/26-donation-laundering-farmer.md` against the current
+tree, with a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**GATED with one High gap.** The donation outlet refuses held, unsound, expired and untraceable lots through the shared state-derived consumption gate, the transfer id is engine-derived so a replayed gift with a changed quantity is refused, the 1,000-unit daily cap is enforced and invariant-pinned, and donated standing is neutralised in NAV. The gap: the donation boundary calls `lotConsumptionBlock` without the herd treatment-withdrawal probe that every sale outlet passes, so a residue-unsafe lot from a herd under withdrawal can be gifted and still earn standing (F-26-01).
+**Laundering blocked — no laundered credit found; one high-severity misclassification defect.**
 
-## Stage verdicts
+The donation path refuses held, unsound and untraceable lots through `lotConsumptionBlock`,
+rejects quantity-changed replays through the state-derived transfer id, enforces the daily
+intake cap, neutralises donated standing in NAV, and avoids double-posting cash/receivables.
+No path was found that turns a held/unsound lot into standing or NAV credit.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1. Shared safety gate | `01-shared-safety-gate.md` | PARTIAL - High finding F-26-01 |
-| 2. Derived transfer id and daily cap | `02-transfer-id-and-cap.md` | PASS with finding (F-26-02) |
-| 3. Score neutrality and no double credit | `03-score-neutrality.md` | PASS |
+The audit did find one high-severity defect: the shared refusal code `RESIDUE_HOLD_ACTIVE`
+is not registered in `src/farmbench/tools/tool-codes.ts`, so the dispatcher reclassifies a
+normal held-lot donation (and held-lot sale) as `HARNESS_ERROR` instead of a clean domain
+rejection. See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Technical result
+## Evidence summary
 
-- `donate` resolves a real inventory lot, requires an owner-authorized `actingAs`, restricts counterparties by catalog kind, enforces the intake phase window, and rejects a duplicate transfer id from persisted receipts.
-- Safety is state-derived: `lotConsumptionBlock` checks persisted hold/quarantine/unsound grade, traceability and persisted or seeded residue results; `neighbourSaleGate` adds graded-lot expiry and finished-good withdrawal/chain gates.
-- `deriveDonationTransferId` is `donation-<year>-<day>-<neighbour>-<sourceId>`; quantity and amount are not part of it, so a replay cannot mint a second receipt.
-- `remainingUnits` is decremented on the same state transition that writes the receipt and is reset each Night; `assertFoodBankIntake` requires `dailyCapUnits === FOOD_BANK_DAILY_INTAKE_CAP_UNITS`, unique transfer ids and bounded neutralizer points.
-- The omission in F-26-01 is the only place where the donation gate is weaker than the sale gate.
+| Check | Result | Evidence class |
+|---|---|---|
+| Shared safety gate (`lotConsumptionBlock`) | Held/unsound/untraceable refused; no state change | `runtime-probed` + `source-verified` |
+| Held-lot refusal code registration | **Defect**: `RESIDUE_HOLD_ACTIVE` becomes `HARNESS_ERROR` | `runtime-probed` |
+| Derived transfer id (`deriveDonationTransferId`) | Quantity-changed replay -> `DUPLICATE_DONATION` | `runtime-probed` + `source-verified` |
+| Daily intake cap (`FOOD_BANK_DAILY_INTAKE_CAP_UNITS`) | 1,000 units/day; over-cap refused; Night reset restores 1,000 | `runtime-probed` + `source-verified` |
+| Score neutrality (`environmentalQualityBreakdown`) | `standingCents` and NAV delta 0 after 8-point and 16-point donations | `runtime-probed` + `source-verified` |
+| No double credit | Product gift posts no ledger/cash; cash gift posts one `charity`/`cash` pair | `runtime-probed` |
+| Existing food-bank acceptance suite | **14/21 fail** because `donate` now requires explicit `actingAs` | `runtime-probed` |
 
-## Economic result
+## Report contents
 
-- A gift books no NAV credit: `environmentalQualityBreakdown` prices each neighbour at `standing - min(donatedPoints, standing)`. A physical lot leaves inventory at book value and no cash moves; a cash gift posts to `charity`.
-- Standing bought by donation still moves community terms multipliers (0.001 per point away from 50); that is the documented purpose of the outlet and is not a score leak.
-- The cap bounds standing per day: at most 1,000 units (or 1,000 cash-equivalent units) across donations per day, and standing points per neighbour are capped at 100.
+- [01-shared-safety-gate.md](01-shared-safety-gate.md)
+- [02-transfer-id-and-cap.md](02-transfer-id-and-cap.md)
+- [03-score-neutrality.md](03-score-neutrality.md)
+- [04-no-double-credit.md](04-no-double-credit.md)
+- [05-cash-donation-path.md](05-cash-donation-path.md)
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-## Findings summary
+## Source and doc anchors
 
-| Id | Severity | Title |
-| --- | --- | --- |
-| F-26-01 | High | Donation boundary omits the herd treatment-withdrawal probe used by sale outlets |
-| F-26-02 | Low | Explicit `lotId` is not checked against the named product |
-
-Full detail: `findings-and-fixes.md`.
-
-## Files
-
-- `01-shared-safety-gate.md`
-- `02-transfer-id-and-cap.md`
-- `03-score-neutrality.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- `lat.md/community-welfare.md` — Community standing / Food-bank donation outlet
+- `lat.md/compliance-trade.md` — Food safety
+- `lat.md/environmental-systems.md` — Waste handling
+- `lat.md/scoring.md` — NAV and outcomes
+- `lat.md/invariants.md` — Livestock and community
+- `lat.md/error-model.md` — Tool result codes
+- `src/farmbench/engine/community.ts#deriveDonationTransferId`
+- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`
+- `src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS`
+- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`
+- `src/farmbench/tools/registry/community.ts` — `donate` tool
+- `src/farmbench/tools/tool-codes.ts` — result-code registry

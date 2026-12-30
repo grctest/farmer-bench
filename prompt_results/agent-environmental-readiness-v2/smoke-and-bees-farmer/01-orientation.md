@@ -1,56 +1,104 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-## What works (source-verified)
+## Scope
 
-- The observation weather block publishes the smoke index, lightning flag and
-  all three work-window verdicts whenever the work-window seam exists
-  (`src/farmbench/engine/observe-views.ts` lines 2312-2329; schema in
-  `src/farmbench/engine/observe.ts` lines 3041-3061). `workWindowAlerts` also
-  reaches the alert list (`observe-views.ts` line 5067).
-- `get_apiary_quality` publishes colony health/population, honey grade,
-  `smokeTaintPct`, storage grade/loss, buyer standing, drought severity and a
-  forage index (`src/farmbench/tools/registry/foundation.ts#apiaryQuality`,
-  lines 778-900).
-- Apiary alerts exist for bloom, water stress, low health, mites, smoke taint,
-  siting hazards, queenlessness, feed ETA, withdrawal and dead colonies
-  (`src/farmbench/engine/bees.ts#apiaryAlerts`, lines 842-960).
-- The wildfire smoke event is listed as an event with its affected systems and
-  is visible in the event list; an active event raises the cached work-window
-  index (`src/farmbench/engine/events.ts` lines 1003-1018).
-- `manage_work_windows read` returns the consolidated spray/harvest/outdoor
-  verdicts plus alert ids (`src/farmbench/tools/registry/work-windows.ts` lines
-  42-59).
+`get_apiary_quality`, observation alerts; can the agent see smoke days,
+work-window flags, and any forage restriction at the hives?
 
-## Gaps for an agent
+## What the design says
 
-- **`get_apiary_quality` is smoke-blind.** Its `forageIndex` is computed with
-  no `smokeIndex` (`foundation.ts` lines 831-838) while the colony tick does pass
-  one (`bees.ts` lines 1281-1289); the output has `smokeTaintPct` but no smoke
-  index, work-window verdict or forage factor (`foundation.ts` lines 839-898).
-  On a smoke day the tool can report a high forage index while the simulation
-  curtails flight.
-- **`manage_bees action=inspect` reports a default-weather forage index.** It
-  calls `apiaryObservationProjection(entry, state)`
-  (`src/farmbench/tools/livestock/registry-livestock-bees.ts` line 190); the
-  projection only consumes smoke/weather through an optional weather argument
-  (`apiary-quality.ts` lines 1116-1122, 1277-1290) that this caller never
-  supplies, so temperature defaults to 10 C and the index sits near 0.14 all
-  year.
-- **The apiary smoke alert is a dead end.** It fires only at 55% taint although
-  processing grade starts at 25% (`bees.ts` lines 896-904;
-  `apiary-quality.ts` line 201), recommends `manage_bees action:store`, which is
-  not a dispatched action (`registry-livestock-bees.ts` lines 254-272), and has
-  no `enablingTool`.
-- **Wildfire notices point at a tool with no smoke.** The notice enabling tool
-  is resolved from the first affected system, `weather`, to
-  `get_weather_forecast` (`events.ts` lines 102-121; catalog
-  `events.json` lines 320-327), and that tool returns no smoke or work-window
-  field (`src/farmbench/tools/registry/observe.ts` lines 500-621).
-- `manage_work_windows read` does not publish the raw smoke index or restart
-  delay; the number is visible only inside `reasons` when it is at least 35.
+- `lat.md/weather.md#Work windows` — the work-window seam caches a seeded
+  smoke index (0–100) and lightning flag, publishes a consolidated
+  spray/harvest/outdoor assessment, and feeds `buildObservation`.
+- `lat.md/livestock.md#Apiary` — the apiary observation projects siting,
+  forage, bloom, mite and winter-risk evidence, and `get_apiary_quality` is the
+  agent's readout for apiary quality.
+- `lat.md/environmental-systems.md#Environmental readiness integration` —
+  agents perceive environmental effects through `buildObservation`.
 
-## Verdict
+## What the code does (source-verified)
 
-**Exposed but incompletely observable.** The smoke index and work-window
-verdict are visible in the global weather block, but the apiary-specific
-readouts do not connect them to taint, forage or a valid response action.
+- `src/farmbench/engine/observe-views.ts#projectWeatherView` adds
+  `smokeIndex`, `smokeRestrictIndex: SMOKE_RESTRICT_INDEX` (55) and
+  `lightningWindow` to the observation `weather` block when
+  `state.extendedSystems.workWindow` exists, plus a `workWindow` object with
+  `spray` / `harvest` / `outdoor` statuses and a 3-day `workWindowForecast`
+  (seeded `workWindowForDay`, same draw the Night pass uses).
+- `src/farmbench/engine/observe-views.ts#projectApiaryBlocks` publishes, per
+  colony: `forageIndex`, `forageGates` (including the `smoke` gate and
+  `drought`), `taintReadout`, `smokeTaintPct`, `storedGrade`, `inBloom`,
+  `waterL`, `splitReady`, `winterRisk`.
+- `src/farmbench/engine/work-windows.ts#workWindowAlerts` emits a high-severity
+  `workwindow:smoke` alert with enabling tool `manage_work_windows` when the
+  cached index is ≥ 55, and a lightning alert.
+- `src/farmbench/engine/bees.ts#apiaryAlerts` emits a medium-severity
+  `apiary:smoke:{colony}` alert when `smokeTaintPct` ≥ 55.
+- `src/farmbench/tools/registry/foundation.ts#apiaryQuality` (`get_apiary_quality`)
+  returns `smokeTaintPct`, `forageIndex`, `droughtSeverity`, `inBloom`,
+  `storedGrade`, `storageLossPct`, `honeyGrade` and the rest of the colony
+  readout — but **no** `smokeIndex`, `smokeRestrictIndex`, `workWindow`,
+  `forageGates`, `flyable` or `groundedReason`.
+
+## Runtime probe (seed `1`, dispatcher)
+
+1. Fresh `createRun({ seed: '1' })` + `createSession`, `manage_bees
+   action=establish` ×2.
+2. `get_observation`: top-level weather block carried `workWindow`
+   (`spray/harvest/outdoor`), and the apiary block carried `forageIndex` and
+   `forageGates`. `smokeIndex` was absent until the work-window seam existed;
+   after `manage_work_windows action=enable`, `get_observation` reported
+   `smokeIndex 42`, `smokeRestrictIndex 55`,
+   `workWindow.spray.status: 'marginal'`, `reasons: ['smoke:42']`.
+3. `get_apiary_quality` keys (verbatim list captured): includes `forageIndex`,
+   `smokeTaintPct`, `droughtSeverity`, `storedGrade`, `storageLossPct`; does
+   **not** include `smokeIndex`, `smokeRestrictIndex`, `workWindow` or
+   `forageGates`.
+4. With the cached smoke index forced to 80, `get_apiary_quality` reported
+   `forageIndex: 0.007` (from 1.0 on clean air) and `smokeTaintPct: null` on a
+   new colony — the index responds, but the driving smoke value is not
+   explained in that payload.
+5. `manage_work_windows action=read` returns `windows` and `alerts` (alert ids),
+   not the raw `smokeIndex`; the raw index is only in the observation weather
+   block.
+
+## Findings
+
+### O-01 [Medium] `get_apiary_quality` hides the smoke driver
+
+The tool most naturally called for apiary planning publishes a
+smoke-discounted `forageIndex` but none of the smoke inputs or the work-window
+restriction. An agent cannot tell whether a low index came from rain, wind,
+bloom or smoke without a second `get_observation` call, and the
+`smokeIndex` / `smokeRestrictIndex` fields are only added to that weather block
+when the seam exists.
+
+**Fix:** extend the map in `src/farmbench/tools/registry/foundation.ts#apiaryQuality`:
+
+- `smokeIndex: state.extendedSystems?.workWindow?.today.smokeIndex ?? null`
+- `smokeRestrictIndex: SMOKE_RESTRICT_INDEX`
+- `workWindow: assessWorkWindow(state, ...).spray` (or all three) with
+  `enablingTool`
+- `forageGates: projection.forageGates`
+- `flyable` / `groundedReason` — reuse the fields already produced by
+  `forageReadoutFor` in `src/farmbench/tools/livestock/registry-livestock-bees.ts`.
+
+### O-02 [Low] Fresh sessions have no smoke readout until the seam is enabled
+
+`state.extendedSystems.workWindow` is created by
+`src/farmbench/engine/weather.ts#createClimateSystem` on the first tick or by
+`manage_work_windows action=enable`. Before either happens the observation
+weather block omits `smokeIndex` entirely (the dispatcher probe showed
+`workWindow` with no `smokeIndex` because the seam was absent). The
+first-turn agent sees a neutral work window with no explanation.
+
+**Fix:** in the climate system path keep creating the seam as now, and in
+`projectWeatherView` emit an explicit `smokeIndex: null` (or `0`) with a
+`smokeBasis: 'work-window seam not enabled'` note when the seam is absent, so
+absence is distinguishable from clean air.
+
+## Status
+
+- Evidence classes: `doc-derived`, `source-verified`, `runtime-probed`
+- Outcome: orientation is **partial** — work-window and apiary forage/smoke
+  data exist, but they are split across two tools and `get_apiary_quality`
+  does not name the smoke restriction.

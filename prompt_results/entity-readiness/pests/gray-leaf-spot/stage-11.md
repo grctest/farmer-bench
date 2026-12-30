@@ -1,62 +1,43 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Result: not verifiable (source-only).** Evidence class: **source-verified** for
-mechanics; **committed-artifact** only where the published reference artifact is
-quoted; no **runtime-probed** evidence.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed 365-day corn season with gray leaf spot pressure, treatment cost 3,000¢/acre, saved yield/grade, and resistance carryover; prove a second season carries state and `assertStateInvariants` holds. Report technical support and economics separately.
 
-| Gate | Evidence | Class | Pass |
-|---|---|---|---|
-| Exposed | `scoreFarmRun`, `computeNav`, `assertStateInvariants`, `runTick`, `upsertHarvestSummary` all exported. | source-verified | yes |
-| Reachable | 365-day season with corn/corn_early stand and GLS pressure is a canonical scenario; no hidden gate. | source-verified | yes |
-| Executed | `runTick` runs 16 systems in canonical order and validates invariants each tick (`tick.ts:83-119`); harvest summary committed at completion. | source-verified | yes |
-| Effective | 3,000¢/acre charge (`agronomy.ts:809-839`), 0.65 efficacy and 0.18 max loss (`crop-completion-harvest.ts:1209-1212`), resistance persistence (`fieldMoaResistance`) are state-derivable. | source-verified | yes |
-| Observable/recoverable | NAV breakdown, harvest summaries and resistance history are published (`scoring.md`, `observe-alerts.ts:2555,4010`). | source-verified | yes |
-| Settled/durable | `assertStateInvariants` on Night close; `assertHarvestSummaryState` reconciles net; year-boundary streak reset in `fieldMoaResistance`. | source-verified | yes |
-| Repeatable/economical | Deterministic seed/hash draws; replay-stable. **No fixed-seed 365-day GLS run executed** and no GLS careful-vs-control lens in the committed artifact. | source-verified mechanics / committed-artifact gap | **not verifiable** |
+## Source-derived arithmetic (seed `farmbench`, catalog values)
 
-## Complete trace
+| Quantity | Value |
+|---|---|
+| Corn crop value/acre | 220 bu/ac × 460¢/bu = **101,200¢** |
+| corn_early crop value/acre | 195 × 460 = **89,700¢** |
+| Max preventable loss at pressure 1 | 101,200 × 0.18 × 0.65 = **11,840.4¢/acre** |
+| Economic threshold | 3,000 / 11,840.4 = **0.253** (corn); **0.286** (corn_early) |
+| Treated loss at pressure 1 | 101,200 × 0.18 × 0.35 = **6,375.6¢/acre** |
+| Full-season net benefit at pressure 1 | 11,840.4 − 3,000 = **8,840.4¢/acre** |
+| Break-even yield | 3,000 / 460 = **6.52 bu/ac** |
+| Grade downgrade | `diseaseFactor < 0.92` → pressure > **0.444** gives `US No. 2` |
 
-- **Public tool / action / schema:** full season loop via `plant_field`,
-  `scout_field`, `spray_field`, `harvest_field` work orders, sale tools and
-  clock tools; all in the provider-visible registry with generated schemas.
-- **Registration / availability predicate:** central `TOOL_REGISTRY` /
-  `availableToolsForState`; phase lock, capacity, inventory, cash and certification
-  gates as documented in `tools.md`/`tool-domains.md`.
-- **Handler / engine mutation:** charge 3,000¢/acre from the profile at spray
-  completion; loss applied to lot value/grade at harvest; resistance rebuilt from
-  persisted work orders; no caller-supplied economics enters these postings.
-- **Scheduler / Night caller:** `createAgronomySystem` → scheduler work-order
-  completion → `applyHarvestCompletion` → `upsertHarvestSummary`;
-  `runTick` → `assertSummaryInvariants` + `assertStateInvariants`.
-- **Persisted state / invariants:** `stand.infectionPressure`,
-  `stand.cumulativeQuality`, `workOrder.effectData`, lot `valueCents`/`grade`,
-  `harvestSummaries`, field resistance from work orders; all bounded.
-- **Observation / alert:** NAV breakdown, harvest summary readout
-  (`harvest-logistics.ts#manage_harvest status`), pest/resistance panels.
-- **Ledger / NAV settlement:** `scoreFarmRun` computes both holding and forced
-  liquidation marks; `terminalSettlementPosting` only on the forced basis
-  (`season/attempt.ts`); GLS loss reaches NAV through the graded lot's
-  `valueCents` and the standing crop mark, never through a separate phantom bucket.
-- **Exact source symbols:** `src/farmbench/engine/tick.ts#runTick`,
-  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`,
-  `src/farmbench/engine/scoring.ts#scoreFarmRun`,
-  `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`,
-  `src/farmbench/engine/agronomy.ts#fieldMoaResistance`.
-- **Evidence class:** source-verified mechanics; no runtime probe.
+Arithmetic uses the live model (`diseaseSeverityYieldFactor` = `1 − pressure × 0.18`), not the `pestTreatmentDecision` efficacy (GLS-12).
 
-## Economics reconciliation (source-derived, not measured)
+## Persistence and invariants
 
-For one acre of corn at full susceptible-stage pressure: untreated loss share
-= 0.18 × pressure → lot value factor down to 0.82 and grade `US No. 2` when the
-factor < 0.92. A timely fungicide reduces persisted `infectionPressure` to 0.3×
-and costs 3,000¢/acre; the preventable band is priced by
-`pestSettlementEconomics`. Resistance from repeated same-mode passes drags
-post-spray quality toward the untreated floor. This is a **mechanism ledger**,
-not a profitability result: no fixed-seed season was run, and the committed
-lens counterfactual artifact (`docs/reference/scripted-year-baseline.json`,
-committed-artifact) contains no gray-leaf-spot fungicide-treated vs untreated
-lane. Source-derived arithmetic can prove the 3,000¢ charge and 18 % cap are
-wired; it cannot prove a positive net benefit on seed 1. GLS-07 (Low) records
-the missing lane in [findings-and-fixes.md](findings-and-fixes.md).
+| Check | Source | Verdict |
+|---|---|---|
+| Pressure survives a tick | `agronomy.ts:2013` writes `infectionPressure`/`leafWetnessHours` to `cropStand`; read at harvest | pass (whole field) |
+| Inoculum carries to a second corn season | `crop-zones.ts:2090-2096` reads `field.fieldHistory` same-crop count / 3 | pass |
+| Profile id survives to harvest | `agronomy.ts:2111` → `crop-completion-harvest.ts:1433` | pass but wrong guild possible (GLS-01) |
+| Resistance carries to a second season | `agronomy.ts:645-760` replays prior-year completed orders; streak reset at year boundary | pass |
+| Invariants | `state/invariants.ts:256` `assertStateInvariants` (full hub), `:278` `assertSummaryInvariants` (ledger cash == finance cash, non-negative safe integers) run every tick in `tick.ts:83-113` | pass at source level |
+| Ledger once | `weedCompletionCharges` dedupes by order tag; `settleAgronomyCharges` posts once | pass |
+| Lot/NAV | lot `valueCentsPerUnit` and `grade` price every outlet; inventory valued in NAV | pass |
+| Second-season loop | `fieldHistory`, work orders and `cropQuality` persist; a second corn crop re-derives pressure and resistance | source-only |
+
+## Economic result vs technical result
+
+- **Technical support:** graded **Partially functional** (stage-01..10). The loop is present and mostly live, with three High defects.
+- **Economic result:** **not runtime-probed**. Source arithmetic shows treatment pays above ≈0.253 pressure at catalog corn value, but the persisted-profile defect can overstate the untreated loss (GLS-01) and the zoned path can erase it (GLS-02), so a fixed-seed 365-day economic outcome was not verified.
+
+## Status
+
+- Evidence class: `source-verified` only; runtime not probed.
+- Outcome: **Not verifiable** for end-to-end repeatable viability; arithmetic and invariants exist at source level.

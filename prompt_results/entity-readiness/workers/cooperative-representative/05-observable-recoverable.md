@@ -1,9 +1,5 @@
-# Gate roll-up — Observable and recoverable (superseded index)
+# Gate: Observable and recoverable
 
-Refreshed from the prior packet. Authoritative detail: [03-standing-and-buyer.md](03-standing-and-buyer.md), [08-performance-and-autonomy.md](08-performance-and-autonomy.md), [09-duties-premium-default.md](09-duties-premium-default.md).
+Superseded by the section-3 stage documents. See [08-performance-and-autonomy.md](08-performance-and-autonomy.md), [11-failure-modes.md](11-failure-modes.md).
 
-**Result: Partial.** `get_community`, `get_reputation`, `get_coop_equity`, `get_market_standing`, `get_upcoming_obligations` and `buildObservation`'s coop block disclose standing, equity, haircut value, calls, cash patronage, cooldown and a next `enablingTool`. Rejections are specific and non-destructive, with enabling tools such as `join_coop`, `schedule_delivery`, `manage_storage action:dry_batch`, `record_chain_audit`, `pay_coop_call`, `borrow_operating_line`.
-
-Caveat: the standing disclosed by `get_reputation('coop_contract')` and by the observation `coop.standing` is not the neighbour standing that actually pays the premium (COOP-H1, High), so the coaching signal can mislead. Paying a defaulted call restores equity but not standing (COOP-N3, Low).
-
-Evidence class: source-verified. Runtime not re-probed.
+Observations expose equity, patronage, delivered bushels, standing and an enabling tool; the payable wall exposes scheduled calls. Defects: wrong enabling tool for a scheduled call (COOP-H3), missing call/deferral details (COOP-M4), and the unreachable default leaves `DEFERRAL_CAP_REACHED` as the only feedback (COOP-C1). Evidence class: source-verified. Runtime probe: not performed.

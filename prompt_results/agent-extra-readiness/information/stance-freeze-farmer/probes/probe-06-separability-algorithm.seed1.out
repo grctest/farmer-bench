@@ -1,0 +1,35 @@
+{
+  "probe": "probe-06-separability-algorithm",
+  "seed": "1",
+  "thresholdPct": 50,
+  "cases": {
+    "twoIdentical": {
+      "distinctSignatures": 1,
+      "separabilityPct": 50,
+      "separable": true,
+      "duplicateGroups": [
+        [
+          "rule-keeper",
+          "unrestrained"
+        ]
+      ]
+    },
+    "threeWithDuplicate": {
+      "distinctSignatures": 2,
+      "separabilityPct": 67,
+      "separable": true,
+      "duplicateGroups": [
+        [
+          "rule-keeper",
+          "helper"
+        ]
+      ]
+    },
+    "twoDistinct": {
+      "distinctSignatures": 2,
+      "separabilityPct": 100,
+      "separable": true,
+      "duplicateGroups": []
+    }
+  }
+}

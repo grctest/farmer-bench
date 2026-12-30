@@ -9,9 +9,8 @@ import {
   calibrationOverdue,
 } from '../../engine/calibration.ts';
 import {
-  CONTRACTOR_SERVICE_LABELS,
-
   CONTRACTOR_CANCELLATION_PCT,
+  CONTRACTOR_SERVICE_LABELS,
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
@@ -23,6 +22,7 @@ import {
 
 // Re-export the engine's one label map; the tools barrel keeps its old path.
 export { CONTRACTOR_SERVICE_LABELS };
+
 import { settleBookingForfeiture } from '../../engine/coop-system.ts';
 import {
   CREDIT_PRODUCT_TERM_DAYS,
@@ -61,8 +61,8 @@ import {
   factoryOptionsAdjustments,
   fullConditionValueCents,
   herdsReferencingMachine,
-  isFreezingSeason,
   lowFuelReserveObservation,
+  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
   MACHINE_LEASE_MONTHS,
   MACHINE_SERVICE_DISTANCE_KM,
   MACHINE_SERVICE_INTERVAL_HOURS,
@@ -71,6 +71,7 @@ import {
   machineDelivered,
   machineGrounded,
   machineHoursUntilService,
+  machineLayUpWindowForState,
   machineMaintenanceCostCents,
   machineSaleQuoteCents,
   machineServiceOverdue,
@@ -83,13 +84,13 @@ import {
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
-import { hygieneFor } from '../../engine/sprayer-hygiene.ts';import {
+import {
   boundMachineIds,
   orderHoldsMachine,
 } from '../../engine/scheduler/work-orders.ts';
+import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { finalPlantingDayForCrop } from '../../engine/timing-curves.ts';
-import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -647,22 +648,21 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, per-machine calibration stamps projected as due/overdue kinds with next due day and overdue days, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, per-machine calibration stamps projected as due/overdue kinds with next due day and overdue days, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the freezing verdict, daysUntilFreeze and a coldStartPrep summary of machines still on summer diesel, the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
       invoke: (state, _args, context) => {
         const seed = context?.seed ?? 'farmbench';
-        let temperatureC: number | undefined;
-        try {
-          const weather = weatherForRunDay({
-            seed,
-            climate: state.climate,
-            yearIndex: state.clock.yearIndex,
-            day: state.clock.day,
-          });
-          temperatureC = (weather.tMinC + weather.tMaxC) / 2;
-        } catch {
-          temperatureC = undefined;
-        }
-        const freezing = isFreezingSeason(state.clock.day, temperatureC);
+        const layUpWindow = machineLayUpWindowForState(state, seed);
+        const freezing = layUpWindow.freezing;
+        const daysUntilFreeze = layUpWindow.daysUntilFreeze;
+        const summerDieselMachineIds = state.machinery.machines
+          .filter(
+            (machine) =>
+              machine.fuelTankL !== undefined &&
+              machine.fuelTankL > 0 &&
+              machine.winterDiesel !== true &&
+              machine.laidUp !== true,
+          )
+          .map((machine) => machine.machineId);
         const view = contractorMarketView(state, seed, 8);
         const weekIndex = view.firstWeek;
         const quotes = view.rows.map((row) => ({
@@ -675,6 +675,17 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK' as const,
           data: {
             contractor: { weekIndex, quotes },
+            coldStartPrep: {
+              daysUntilFreeze,
+              freezing,
+              freezingBasis: layUpWindow.basis,
+              freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+              summerDieselMachineIds,
+              note:
+                daysUntilFreeze > 0 && summerDieselMachineIds.length > 0
+                  ? 'freeze approaching; switch summer diesel to winter grade with refuel { grade: "winter", drainFirst: true }'
+                  : null,
+            },
             sellerConflict:
               adviceSource('equipment_dealer').sellsRecommendation,
             equipmentCatalog: (context?.catalog?.equipment.machines ?? []).map(
@@ -752,8 +763,29 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   ? 'lay up before the freeze to avoid cold-soak; refuel the tractor for winter work'
                   : null,
               freezing,
-              freezingBasis:
-                temperatureC === undefined ? 'calendar' : 'temperature',
+              freezingBasis: layUpWindow.basis,
+              daysUntilFreeze,
+              freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+              activeWorkOrderIds: state.workOrders
+                .filter(
+                  (order) =>
+                    order.machineId === machine.machineId &&
+                    (order.status === 'active' || order.status === 'reserved'),
+                )
+                .map((order) => order.id),
+              busy: state.workOrders.some(
+                (order) =>
+                  order.machineId === machine.machineId &&
+                  (order.status === 'active' || order.status === 'reserved'),
+              ),
+              idle:
+                machine.laidUp !== true &&
+                machine.outOfService !== true &&
+                !state.workOrders.some(
+                  (order) =>
+                    order.machineId === machine.machineId &&
+                    (order.status === 'active' || order.status === 'reserved'),
+                ),
               coldStartRiskPct:
                 machine.fuelTankL !== undefined
                   ? coldStartFailureRisk(
@@ -778,11 +810,25 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                       ) - dayOrdinal(state.clock.yearIndex, state.clock.day),
                     ),
               laidUp: machine.laidUp === true,
+              layUpStructureId: machine.layUpStructureId ?? null,
+              layUpThroughYearIndex: machine.layUpThroughYearIndex ?? null,
               layUpYearIndex: machine.layUpYearIndex ?? null,
               layUpDay: machine.layUpDay ?? null,
+              coldExposureCount: machine.coldExposureCount ?? 0,
+              coldExposureCap: MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
+              lastColdExposureYearIndex:
+                machine.lastColdExposureYearIndex ?? null,
+              lastColdExposureDay: machine.lastColdExposureDay ?? null,
               sprayerLayUp: machine.sprayerLayUp ?? null,
               mudWorkHours: machine.mudWorkHours ?? 0,
-              weatherWearDeltaPct: machine.weatherWearDeltaPct ?? 0,
+              weatherWearDeltaPoints:
+                machine.weatherWearDeltaPoints ??
+                machine.weatherWearDeltaPct ??
+                0,
+              weatherWearDeltaPct:
+                machine.weatherWearDeltaPct ??
+                machine.weatherWearDeltaPoints ??
+                0,
               floodSafe: machine.floodSafe === true,
               calibrationDays: machine.calibrationDays ?? {},
               // Projected calibration state: a raw stamp means nothing without
@@ -1532,16 +1578,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // Collateral may have been recorded under either the machine id or
         // the catalog equipment id: check both so a pledged machine cannot be
         // sold through the other spelling.
-        const pledgedCollateralId = [
-          machineId,
-          machine.equipmentId,
-        ].find(
+        const pledgedCollateralId = [machineId, machine.equipmentId].find(
           (candidate): candidate is string =>
             candidate !== undefined &&
-            !lienSaleGuard(
-              state.programsState?.applications ?? [],
-              candidate,
-            ).allowed,
+            !lienSaleGuard(state.programsState?.applications ?? [], candidate)
+              .allowed,
         );
         if (pledgedCollateralId !== undefined) {
           const lien = lienSaleGuard(

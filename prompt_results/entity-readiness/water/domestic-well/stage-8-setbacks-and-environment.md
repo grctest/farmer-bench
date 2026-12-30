@@ -1,53 +1,37 @@
-# Stage 8 - Setbacks and environmental gates (domestic well)
+# Stage 8 — Setbacks and environmental gates
 
-**Verdict: Functional with a caller-trust caveat** [source-verified]. `fieldWaterSetbackCheck` is consumed at both order time (warning and third-breach escalation) and settlement (0.7 efficacy on breach), distances are bounded and catalog-defaulted, and `fieldWaterBudgetView` is confirmed to be a live observability reader, not an advisory orphan. The caveat is that `set_field_setbacks` lets the caller write the distances that decide whether a breach occurs, and its water-class/buffer arguments are hidden from the provider schema.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. Runtime **not re-probed**.
+Verify `fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm; efficacy 0.7 on breach) is consumed at settlement, and that `fieldWaterBudgetView` is correctly treated as an advisory reader with a live caller.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
+| Gate item | Evidence | Class |
 |---|---|---|
-| Exposed | partial | `set_field_setbacks` (105.2, `M/A/E`) exposes `distanceToWaterM`/`distanceToWellM`/`distanceToHouseM`; `waterClass` and `permanentVegetatedBufferFt` are read by the handler but absent from the provider schema. |
-| Reachable | pass | No prerequisite; the starting home field already carries catalog-default setbacks (well 45 m, house 25 m, water 60 m - all outside the breach thresholds). |
-| Executed | pass | `assertIrrigationOrderGates` calls the check and records `community_complaint` after three prior completed breaching passes; `applyIrrigateCompletion` calls it again for the settled depth and folds `efficacyFactor` into `deliveryFactor`. |
-| Effective | pass | A breach multiplies delivered water by 0.7 and can escalate to a neighbour complaint; it does not silently vanish. |
-| Observable | pass | Order-time data carries `warnings` (`setback_breach:*`, `runoff_routing:*`, `repeat_runoff:escalated_to_neighbour_complaint`) and `setbackBreach`; `setbackUnknown` when no distance is persisted. `fieldWaterBudget` and the `get_drift_risk` `waterSetback` view publish the read-only picture. |
-| Settled | pass | No cash posting; the consequence is reduced effective water. |
-| Repeatable | pass | Distances persist until rewritten; every pass re-checks. |
+| Setback rule | `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck` — exactly the three thresholds, returns `{breach, efficacyFactor: breach ? 0.7 : 1, warnings[]}`; throws on negative/non-finite mm | source-verified |
+| Settlement consumption | `applyIrrigateCompletion` computes `setback = fieldWaterSetbackCheck(...)` and multiplies `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor`, so a breach cuts delivered soil depth to 70% | source-verified |
+| Order-time warning / escalation | `assertIrrigationOrderGates` calls the same check, attaches `warnings`/`setbackBreach`, records `community_complaint` after ≥3 prior breaching completed irrigations, and warns `setback_unknown:state_distances_required` when no distance is set | source-verified |
+| Distance source | `#fieldSetbackDistancesFromFeatures`: `distanceToWaterM = flood_risk ? 8 : 60`; `distanceToWellM = home_yard ? 45 : 60`; `distanceToHouseM = home_yard ? 25 : 60`; `#withFieldSetbacks` bounds to `MAX_FIELD_SETBACK_M = 1_000` | source-verified |
+| Setback tool | `set_field_setbacks` (order 105.2, `M/A/E`, `tools/registry/water.ts`) reads the parcel catalog features and writes those derived distances; caller-supplied distances are **echoed in `ignoredArgs`** and not applied; validates `waterClass` and `permanentVegetatedBufferFt` | source-verified |
+| Opening field distances | `scenario.ts:693` only applies `setbackDistances` when `options.setbackDistances` is provided; the canonical opening `F-001` therefore starts with `distanceToWaterM/WellM/HouseM` **undefined** | source-verified |
+| Community gate | `src/farmbench/engine/community.ts#waterSetbackGate` (used by `get_drift_risk`, `tools/registry/community.ts`) compares `distanceToWaterM` (or nearest water-body neighbour) against 30 m and returns `WATER_SETBACK_VIOLATION`; it is a readout, not a spray block | source-verified |
+| Budget view | `#fieldWaterBudgetView` is a pure reader (`rightsMl`, `usedMl`, `remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, last irrigation, `windowAdvice`, `winterisation`, `waterPriorityAdvisory`); its only caller is `tools/registry/observability.ts` (`get_field_status` → `fieldWaterBudget`) — read-only, **no gating caller** (confirmed by grep) | source-verified |
+| Priority advisory | `#waterPriorityAdvisory` (`seniority = age/10`, `curtailmentRisk = severity × (1 − seniority)`) is advisory and appears in the same reader and in `fieldDecisionProjection` as `curtailment.advisoryRisk` | source-verified |
 
-## Trace
+## The material defect
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `set_field_setbacks` (`water.set_field_setbacks`, 105.2, `M/A/E`); `irrigate_field`/`schedule_*` consume the check; `get_drift_risk` publishes `waterSetbackGate`. |
-| Registration/availability predicate | Admitted; `M/A/E`; no state predicate. |
-| Handler | `src/farmbench/tools/registry/water.ts#waterToolEntries` (setbacks branch); `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`. |
-| Engine mutation | `src/farmbench/engine/water-rights.ts#withFieldSetbacks` writes bounded `distanceToWaterM`, `distanceToWellM`, `distanceToHouseM` (and the handler writes `waterClass`, `permanentVegetatedBufferFt`). The check itself is pure. |
-| Scheduler/Night caller | None; the settlement call happens on work-order completion. |
-| Persisted state/invariants | `field.distanceToWaterM/WellM/HouseM` bounded `0..MAX_FIELD_SETBACK_M = 1,000`; optional `waterClass` in the manure water-class union; optional non-negative buffer ft. |
-| Observation | `setbackBreach`, `setbackUnknown`, warnings; `fieldWaterBudget` (`fieldWaterBudgetView`); `waterSetback` in `get_drift_risk`. |
-| Ledger/NAV | None. |
-| Exact source symbols | `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck`, `#MAX_FIELD_SETBACK_M`, `#boundedFieldSetback`, `#fieldSetbackDistancesFromFeatures`, `#withFieldSetbacks`; `src/farmbench/engine/community.ts#waterSetbackGate`, `#WATER_SETBACK_MIN_DISTANCE_M` (30), `#WATER_SETBACK_NEIGHBOUR_ID`; `src/farmbench/tools/registry/community.ts#communityToolEntries` (`get_drift_risk` branch); `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/observability.ts` -> `fieldWaterBudgetView` in `src/farmbench/tools/registry/observability.ts`. |
-| Evidence class | source-verified. |
+`home_yard` features produce `distanceToWellM 45`, `distanceToHouseM 25`, `distanceToWaterM 60`. The breach bands are `<30 m`, `<15 m`, `<10 m`. **None of the three can ever fire for the canonical domestic-well parcel**, and the caller cannot set a closer distance because `set_field_setbacks` ignores caller numbers. With distances left unset (the default opening) the gate only emits `setback_unknown` and is also inert. Only a `flood_risk` parcel (water 8 m; that is the `river_bottom_80` surface parcel) can breach. The 0.7 efficacy factor, the `setback_breach:*` warnings and the community-complaint escalation are therefore unreachable for `domestic_well` on `home_yard`.
 
-## Exact thresholds (source-verified)
+## Gate verdicts
 
-| Feature | Distance threshold | Depth that breaches |
-|---|---|---|
-| wellhead | `< 30 m` | `> 15 mm` |
-| surface water | `< 10 m` | `> 20 mm` |
-| house | `< 15 m` | `> 25 mm` |
-
-Any breach sets `efficacyFactor = 0.7`; warnings are `setback_breach:irrigation_inside_wellhead_exclusion`, `runoff_routing:irrigation_water_to_ditch`, `setback_breach:irrigation_near_houses`.
-
-The opening home field defaults are 45 m to the well, 25 m to the house and 60 m to water, so no breach occurs unless the agent rewrites the distances. `set_field_setbacks` accepts any bounded number, so an agent can both create and avoid a breach by self-reporting distances; the catalog default is the only independent source.
-
-## Reader confirmation (source-verified)
-
-- `fieldWaterBudgetView` has a live caller: `src/farmbench/tools/registry/observability.ts` (`get_field_status` row `fieldWaterBudget`). It is therefore a live observability reader, not an orphan. (The prompt's alternative - "advisory reader with no live caller" - is refuted.)
-- `waterSetbackGate` is called by `get_drift_risk` and is a read-only 30 m gauge; it does not gate irrigation and its `enablingTool` for a violation is `spray_field`, which is a spray-side hint, not a water fix.
+- **Exposed** — pass. `set_field_setbacks` and `get_drift_risk` are registered once.
+- **Reachable** — pass for the helper; **fail** for the domestic-well scenario in the sense that no reachable input produces a breach.
+- **Executed** — pass. The check is called at both order time and settlement.
+- **Effective** — **partial**: efficacy 0.7 is wired into settlement but cannot be triggered on `home_yard`.
+- **Observable** — pass: warnings explain the missing distances.
+- **Settled** — pass for the wiring; the effect is simply unreachable.
 
 ## Findings
 
-- **DW-17 (Low)** - caller-written setbacks and hidden classification args. See [findings-and-fixes.md](findings-and-fixes.md#dw-17).
+- **DW-04 (Medium)** — `fieldSetbackDistancesFromFeatures` puts the `home_yard` domestic well at 45 m and house at 25 m, outside the `<30 m` / `<15 m` breach bands, while `set_field_setbacks` refuses caller distances. The settlement efficacy gate and complaint escalation are structurally unreachable for this entity.
+- Note (not a finding): `fieldWaterBudgetView` is correctly a reader with a live `get_field_status` caller; nothing claims it blocks an action.

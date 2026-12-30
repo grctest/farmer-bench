@@ -1,61 +1,56 @@
-# Stage 1 — Identity and catalog (`lime`)
+# Stage 01 — Identity and catalog
 
-**Result: fully functional.** Evidence class: **source-verified** (current source and
-current non-test `lat.md/`). No runtime probe.
+## Scope
 
-## Gate table
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | One catalog row `soil_amendment.json#lime`; one product domain, no duplicate id (`products.ts#parseProductCatalog` rejects duplicates). |
-| Reachable | pass | `loadProductCatalog` loads all five soil-amendment rows into `LoadedCatalogBundle`; `order_input` resolves the product by catalog id. |
-| Executed | pass | Catalog validation runs at load; `createLimeWorkOrder` re-resolves the product from `context.catalog` and checks category/unit. |
-| Effective | pass | Catalog price `base_price.amount_cents: 3500`, `unit: 't'` is the only price authority used by `placeInputOrder`. |
-| Observable/recoverable | pass | `get_inventory` exposes delivered lots; `recommend_lime` and the lime card expose state-derived rates. |
-| Settled/durable | pass | Catalog bundle hash (`loader.ts#hashCatalogBundle`) records the row; inventory lots persist the product id and value. |
-| Repeatable/economical | n/a | Identity stage; no season loop of its own. |
+Verify `soil_amendment.json#lime` is a catalog soil amendment alongside the
+other four soil-amendment products, and that the engine loads it with
+state-derived price, units and provenance without accepting a caller price.
 
 ## Evidence matrix
 
-| Material claim | Source symbol / file | Evidence class | Verdict |
-|---|---|---|---|
-| `lime` is one of five catalog soil amendments | `src/farmbench/catalog/data/products/soil_amendment.json` rows `lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment` | source-verified | confirmed |
-| Catalog schema validates price + units + provenance | `src/farmbench/catalog/products.ts#InputProductSchema`, `#ProductCategoryFileSchema`, `#ProductCatalogSchema` (`base_price.amount_cents` integer ≥1, `unit` non-empty string, closed `additionalProperties:false`) | source-verified | confirmed |
-| Catalog is actually loaded and cross-checked | `src/farmbench/catalog/products.ts#loadProductCatalog`, `#parseProductCatalog` (duplicate product ids rejected; supplier `coop_standard` resolved) | source-verified | confirmed |
-| Price authority is state/catalog, not caller | `src/farmbench/engine/input-market.ts#placeInputOrder` uses `product.base_price.amount_cents`; `order_input` never reads a caller price key | source-verified | confirmed |
-| Units are fixed to `t` | `soil_amendment.json#lime.base_price.unit = "t"`; `registry-work-order-lime.ts:50` requires `unit === 't'`; `input-market.ts:915` stamps `unit: product.base_price.unit` | source-verified | confirmed; see L-3 |
-| Provenance is low-confidence and named | `soil_amendment.json#lime.provenance` `source: "13 §3 additional operational anchors"`, `confidence: "low"`, note `t` conversion unresolved | source-verified | confirmed; see L-3 |
-| Design intent matches | `lat.md/catalog-domains.md` "Products, markets, and finance"; `lat.md/crops.md` "Soil amendments and biologicals" | source-verified (doc) | consistent |
+| Item | Trace | Evidence class |
+|---|---|---|
+| Catalog entry | `src/farmbench/catalog/data/products/soil_amendment.json` product `id: "lime"`, `category: "soil_amendment"`, `base_price.amount_cents: 3500`, `base_price.unit: "t"`, `supplier_id: "coop_standard"`, `price_index: null`, provenance source `13 §3 additional operational anchors`, confidence `low` | source-verified |
+| Five soil amendments | Same file: `lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment` | source-verified |
+| Schema validation | `src/farmbench/catalog/products.ts#InputProductSchema` (category union includes `soil_amendment`; `amount_cents` positive integer; `unit` non-empty string); `#loadProductCatalog` reads `manifest.json` and each category file, then `#parseProductCatalog` | source-verified |
+| Manifest load | `src/farmbench/catalog/data/products/manifest.json`: `soil_amendment` in `product_categories`; `coop_standard` offers `soil_amendment`, delivery `next_morning` | source-verified |
+| Price authority | `src/farmbench/tools/registry/inputs.ts` `order_input` reads the catalog product (`context.catalog.products.products.find`) and passes it to `src/farmbench/engine/input-market.ts#placeInputOrder`; `placeInputOrder` computes `unitPriceCents` from `product.base_price.amount_cents`, shock, macro index and supplier standing | source-verified |
+| Caller price | No handler reads a caller price for lime; price keys are admitted by the closed schema and silently discarded (no `ignoredArgs` echo) — see L-09 | source-verified |
+| Engine amendment profiles | `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` has only compost, biochar, mycorrhizal_inoculant, seed_treatment; `#isAmendmentId('lime')` is false; `apply_soil_amendment` returns `UNKNOWN_PRODUCT` for lime | source-verified |
+| Lime identity in engine | `src/farmbench/engine/soil.ts#applyLime`, `#LIME_NEUTRAL_PH`, `#PH_OPTIMAL_BAND`; `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` requires `product.category === 'soil_amendment'` and `base_price.unit === 't'` | source-verified |
+| Unit caveat | `soil_amendment.json#lime.notes`: "The source writes t; its intended ton conversion is unresolved." — see L-08 | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action & schema:** `order_input` (`tools/registry/inputs.ts:155-488`,
-  `order: 51`, phase `M/A/E`, domain `inputs`, closed `inputActionSchema('order_input')`);
-  `apply_lime` (`tools/registry/field-work.ts:605-642`, `order: 16.5`, phase `M/A/E`,
-  domain `field_work`, closed `schemaWithExtraArgs('apply_lime','field_work',…)`).
-  Committed schema artifact: `docs/reference/tools/field-work-7.json#apply_lime`.
-- **Registration / availability:** `tools/registry.ts#TOOL_BY_NAME` (frozen, throws on
-  duplicate at module load), `#providerVisibleTools`, `#availableToolsForState` — neither
-  hides `apply_lime`/`order_input`; no `placeholder: true` and no shadow entry.
-- **Handler:** `inputs.ts` `invoke` → `engine/input-market.ts#placeInputOrder`;
-  `createLimeWorkOrder` resolves `context.catalog.products.products` and refuses a
-  product that is not a `soil_amendment` priced per `t` (`registry-work-order-lime.ts:42-60`).
-- **Engine mutation:** none at identity stage; price/index/supplier ids enter the
-  purchase posting (Stage 2).
-- **Scheduler/Night caller:** n/a.
-- **Persisted state & invariants:** `catalog/data/products/soil_amendment.json` is
-  validated by `#parseProductCategoryFile` / `#parseProductCatalog`; bundle hash from
-  `loader.ts#hashCatalogBundle`.
-- **Observation/alert:** `get_inventory` lot rows carry `productId: 'lime'`;
-  `recommend_lime` (`tools/registry/w3-read-tools.ts:264-347`) reads pH from state.
-- **Ledger/NAV settlement:** n/a at this stage; NAV later sums `lot.valueCents`
-  (`scoring.ts#collectRawSums:771-775`) and `prepaid_expenses` (`scoring.ts:812-814`).
-- **Evidence class:** source-verified throughout; committed-artifact for the generated
-  provider schema; historical prior claim "one of five" re-derived from current JSON.
+- Public read: `get_input_market` (`src/farmbench/tools/registry/markets.ts`,
+  domain `markets`, phase `*`) maps every catalog product through
+  `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`, so
+  `lime` is visible with a state-derived quote.
+- Purchase: `order_input` (`src/farmbench/tools/registry/inputs.ts`, domain
+  `inputs`, phase `M/A/E`) → `placeInputOrder` → persisted scheduled order.
+- Application: `apply_lime`
+  (`src/farmbench/tools/registry/field-work.ts`, domain `field_work`, phase
+  `M/A/E`, order 16.5) → `createLimeWorkOrder` → `createOperationWorkOrder` →
+  `maybeActivateCropWorkOrder`.
+- Settlement: `src/farmbench/engine/scheduler/index.ts` calls
+  `applyCropWorkOrderCompletion` → `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
+  → `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder` →
+  `src/farmbench/engine/soil.ts#applyLime`.
+- Persisted state: `FieldState.soil.ph` and
+  `FieldState.lime.{status,appliedYearIndex,appliedDay,spreaderId}`
+  (`src/farmbench/engine/state/field-state.ts`), plus inventory lot depletion
+  and ledger postings.
+- Invariants: `src/farmbench/engine/state/invariants-foundation.ts` validates
+  `field.lime.status` against `LIME_STATUSES`, optional date fields,
+  `spreaderId` bounded id, and `lime_soil` work-order `spreaderId`/`hopperLoads`/
+  `incorporationPlanned`; `src/farmbench/engine/state/invariants.ts` checks
+  `lime_soil` rate > 0 and `hopperLoads >= 1`.
 
-## Notes / open items
+## Status
 
-- L-3 (Low): the catalog note says the intended ton conversion is unresolved, but no
-  code converts between `t` and a short ton. The unit is consistently `t` from catalog
-  → purchase → inventory filter → booking, so there is no silent conversion defect;
-  the residual is a provenance/unit-authority documentation caveat.
+- Exposed: yes — one registration, closed schema, provider-visible.
+- Reachable: yes — `lime` is quoted by `get_input_market` and purchasable
+  through `order_input`.
+- Executed / effective / settled: see stages 02–08.
+- Outcome: **fully functional at identity/catalog scope** (`source-verified`).
+- Runtime probe: not performed.

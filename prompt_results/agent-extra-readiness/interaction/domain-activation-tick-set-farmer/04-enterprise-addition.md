@@ -1,84 +1,48 @@
-# Stage 4 — Enterprise addition
+# Enterprise addition
 
-**Question (prompt §3.4):** drive a concrete purchase (`buy_livestock`,
-`manage_bees action=establish`, `buy_machine`) — does `activeDomains` grow from
-real state presence rather than from a config flag?
+## Scope
 
-## What the design says
+Drive a concrete purchase such as `buy_livestock`, `manage_bees action=establish` or
+`buy_machine`; does `activeDomains` grow from real state presence rather than from a config flag?
 
-- `lat.md/state-model#State model#Active domains` — "Optional enterprises
-  activate from state presence, not from configuration flags."
-- `lat.md/tool-domains#Tool domains#Registry groups` —
-  `availableToolsForState` applies `available(state)` and `prerequisite`
-  domain gates; livestock-only mutation names are hidden until `hasDomain(state,
-  'livestock')`.
-- `lat.md/tool-plumbing#Tool plumbing#Bees and apiary` — `establish` is
-  catalog-gated by `max_colonies` and `hive_value_cents`, books a debit
-  `apiary`/credit `cash` ledger pair and allocates a deterministic colony id.
-- `lat.md/tool-plumbing#Tool plumbing#Livestock sales and processing` —
-  `buyLivestock` applies per-species `HERD_CAPACITY_CAPS` and books feed/water
-  reserves.
+## What the code does
 
-## Live mutation chains (source-verified)
+- `manage_bees action=establish` (`src/farmbench/tools/livestock/registry-livestock-bees.ts:336`
+  onward) requires cash ≥ `hive_value_cents`, allocates a colony id, appends an apiary colony,
+  posts an apiary/cash ledger entry, and returns the colony.
+- `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts:145`) enforces the species minimum
+  batch size and creates/adjusts herd state.
+- `buy_machine` (`src/farmbench/tools/registry/machinery.ts:874`) validates catalog equipment
+  tiers/duplicates and mutates the machine list.
+- None of these read a config flag; they mutate state that `activeDomains` re-derives.
 
-### `buy_livestock` → `livestock`
+## Probe (seed `"1"`)
 
-- Registration: `src/farmbench/tools/livestock/livestock.ts:103-150`,
-  `name: 'buy_livestock'`, phase `M/A/E`, no `available`/`prerequisite` gate;
-  closed `inputSchema` (`species`, `head`, `housing`, …) and
-  `invoke: buyLivestock`.
-- `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` (3476+)
-  delegates non-dairy species to `buyLivestockFromSales`.
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`
-  (1812+) validates catalog species, caps, cash, reserves and then returns
-  `state: { ...state, livestock, ledger, finance: { cashCents: accountBalanceCents(...) } }`
-  at lines 2353-2373 (the `livestock` local is built at 2249-2262 and appended).
-- Effect on `activeDomains`: `state.livestock.length > 0` → `'livestock'`.
-  From the canonical opening this is **already true** (scenario.ts:223-237,
-  789), so the purchase adds a herd but does not grow the domain set.
+| Call | Result | Domain effect |
+|---|---|---|
+| `manage_bees { action: "establish" }` | `OK`, colony `B-001` | + `apiary`, `bees` |
+| `buy_livestock { species: "dairy_cow", head: 1 }` | `BATCH_BELOW_MINIMUM` (min 6) | none |
+| `buy_livestock { species: "dairy_cow", head: 6 }` | `OK` | none (livestock already active) |
+| `buy_machine { equipmentId: "planter_16row" }` | `TIER_NOT_QUALIFIED` | none |
+| `buy_machine { equipmentId: "utility_tractor_75" }` | `DUPLICATE_EQUIPMENT` | none (machinery already active) |
+| `build_fish_pond { fieldId: "F-001", acres: 40 }` | `FIELD_NOT_OWNED` | none |
+| `file_report { report_type: "mmp" }` | `PREREQUISITE` (below AU threshold) | none |
 
-### `manage_bees action=establish` → `apiary` + `bees`
+After `manage_bees establish` the state hash changes and `get_observation.domains` grows
+immediately, while the 13-name tick-system set is unchanged (probe A).
 
-- Registration: `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`
-  (42-54), `name: 'manage_bees'`, phase `M/A/E`, ungated.
-- Router: `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees`
-  — `establish` branch at lines 273-354; checks
-  `context.catalog.apiary.colony`, `max_colonies`, cash vs `hive_value_cents`,
-  allocates a colony id, posts a balanced `apiary`/`cash` ledger pair, and
-  returns `apiary: [...state.apiary, apiary]` (line 341).
-- Effect on `activeDomains`: `state.apiary.length > 0` adds both `'apiary'` and
-  `'bees'`. This is the clean growth path from a standard opening.
+## What works / what is broken
 
-### `buy_machine` → `machinery`
+- **Works:** `activeDomains` grows from real state presence through the live tool path, with a
+  real ledger settlement; no config flag is involved.
+- **Missing (F5):** on the standard opening, livestock and machinery are already active, so the
+  only domain-growing enterprise purchase is the apiary. Aquaculture needs an owned field and
+  manure needs enough animal units, neither reachable from the fresh seed-1 farm.
+- **Defect (F4):** `build_fish_pond` is advertised as a visible opportunity even though the seed
+  field is leased and the tool rejects it with `FIELD_NOT_OWNED`.
 
-- Registration: `src/farmbench/tools/registry/machinery.ts:828-836`,
-  `name: 'buy_machine'`, phase `M/A/E`, ungated; handler at 837+ validates
-  catalog equipment, tier, options, financing, lead time and posts a ledger
-  entry, then calls `buyMachine(posted, machine, costCents, { cashAlreadyPosted: true })`
-  (line 1268).
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine` (48-75) returns
-  `machinery: { machines: [...state.machinery.machines, machine] }`.
-- Effect on `activeDomains`: `state.machinery.machines.length > 0` →
-  `'machinery'`; again already true from the starting fleet (scenario.ts:587,
-  784). Note machines with lead time are appended immediately but not
-  "delivered" (`machineDelivered`), which affects work execution, not the
-  domain derivation.
+## Status
 
-## Settlement reality
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **works** for apiary; other activation routes are gated.
 
-Each handler returns a replacement `FarmState`; `dispatcher.ts#invokeToolCore`
-validates it (`assertStateInvariants` + `assertNoCatalogReferences`, lines
-1618-1640) and commits it (1641). No config flag is set anywhere. Capability
-validation is **not** re-run here (see stage 3) — but as shown there that gate
-is non-failing anyway.
-
-## Verdict
-
-- **Works:** all three purchases are real state mutations with ledger/cash
-  settlement; derived domains grow exactly when the proving state appears.
-- **Nuance (not a defect in the handlers):** from the canonical opening only
-  bees/apiary (and MMP/aquaculture) actually *grow* `domains`; livestock and
-  machinery are active from day 0. A baseline-vs-after system-set comparison
-  should therefore use `manage_bees establish` (or a filed MMP / pond build).
-- **No new finding** at this stage beyond the shared F1/F3 (no capability gate at
-  commit) and F6 (no persisted activation record) in `findings-and-fixes.md`.

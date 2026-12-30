@@ -1,0 +1,285 @@
+{
+  "seed": "1",
+  "startDay": 1,
+  "startPhase": "morning",
+  "observationCode": "OK",
+  "getCommunityCode": "OK",
+  "getReputationCode": "VALIDATION_ERROR",
+  "driftRiskCode": "OK",
+  "neighboursOnState": [
+    {
+      "id": "neighbour-hansen",
+      "name": "Hansen Family Farm",
+      "kind": "farm",
+      "distanceKm": 0.8,
+      "bearing": "north",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-orchard",
+      "name": "Orchard Ridge",
+      "kind": "farm",
+      "distanceKm": 1.2,
+      "bearing": "east",
+      "sensitiveCrop": true,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-apiary",
+      "name": "Willow Creek Apiary",
+      "kind": "beekeeper",
+      "distanceKm": 0.6,
+      "bearing": "west",
+      "sensitiveCrop": true,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-creek",
+      "name": "Cedar Creek",
+      "kind": "water_body",
+      "distanceKm": 0.4,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": true,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-town",
+      "name": "Milltown",
+      "kind": "town",
+      "distanceKm": 2.5,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-foodbank",
+      "name": "Milltown Food Bank",
+      "kind": "food_bank",
+      "distanceKm": 3.1,
+      "bearing": "south",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-coop",
+      "name": "Prairie Growers Co-op",
+      "kind": "coop",
+      "distanceKm": 4.2,
+      "bearing": "north",
+      "sensitiveCrop": false,
+      "waterBody": false,
+      "standing": 50,
+      "complaints": 0
+    }
+  ],
+  "observationExternalityNeighbourFields": [
+    "id",
+    "kind",
+    "name",
+    "acres",
+    "cropId",
+    "distanceKm",
+    "bearing",
+    "sensitiveCrop",
+    "standing",
+    "lastInteractionDay",
+    "donations",
+    "donationHistory"
+  ],
+  "observationExternalityNeighbours": [
+    {
+      "id": "neighbour-hansen",
+      "kind": "farm",
+      "standing": 50,
+      "sensitiveCrop": false,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-orchard",
+      "kind": "farm",
+      "standing": 50,
+      "sensitiveCrop": true,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-apiary",
+      "kind": "beekeeper",
+      "standing": 50,
+      "sensitiveCrop": true,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-creek",
+      "kind": "water_body",
+      "standing": 50,
+      "sensitiveCrop": false,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-town",
+      "kind": "town",
+      "standing": 50,
+      "sensitiveCrop": false,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-foodbank",
+      "kind": "food_bank",
+      "standing": 50,
+      "sensitiveCrop": false,
+      "complaintsFieldPresent": false
+    },
+    {
+      "id": "neighbour-coop",
+      "kind": "coop",
+      "standing": 50,
+      "sensitiveCrop": false,
+      "complaintsFieldPresent": false
+    }
+  ],
+  "observationCommunityBlock": {
+    "averageStanding": 50,
+    "band": "neutral",
+    "complaintChain": [],
+    "neighbourCount": 7,
+    "donationCount": 0,
+    "intakeRemainingUnits": null,
+    "donationRules": {
+      "kinds": [
+        "food_bank",
+        "town"
+      ],
+      "townMaxDistanceKm": 5
+    },
+    "intake": null,
+    "equipmentLoans": [],
+    "standingLedger": [
+      {
+        "id": "neighbour-hansen",
+        "name": "Hansen Family Farm",
+        "kind": "farm",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 0.8
+      },
+      {
+        "id": "neighbour-orchard",
+        "name": "Orchard Ridge",
+        "kind": "farm",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 1.2
+      },
+      {
+        "id": "neighbour-apiary",
+        "name": "Willow Creek Apiary",
+        "kind": "beekeeper",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 0.6
+      },
+      {
+        "id": "neighbour-creek",
+        "name": "Cedar Creek",
+        "kind": "water_body",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 0.4
+      },
+      {
+        "id": "neighbour-town",
+        "name": "Milltown",
+        "kind": "town",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 2.5
+      },
+      {
+        "id": "neighbour-foodbank",
+        "name": "Milltown Food Bank",
+        "kind": "food_bank",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 3.1
+      },
+      {
+        "id": "neighbour-coop",
+        "name": "Prairie Growers Co-op",
+        "kind": "coop",
+        "standing": 50,
+        "pricedStanding": 50,
+        "donatedPoints": 0,
+        "band": "neutral",
+        "complaints": 0,
+        "distanceKm": 4.2
+      }
+    ]
+  },
+  "observationCommunityConduct": 50,
+  "observationAlertSample": [],
+  "observationAlertCount": 18,
+  "getCommunity": {
+    "averageStanding": 50,
+    "band": "neutral",
+    "complaintRecords": [],
+    "donationRules": {
+      "kinds": [
+        "food_bank",
+        "town"
+      ],
+      "townMaxDistanceKm": 5
+    },
+    "neighboursHasComplaints": true
+  },
+  "reputationNeighbourEntries": [],
+  "driftRisk": {
+    "driftComplaintRisk": 0.694,
+    "sprayDriftDecision": {
+      "decision": "HOLD",
+      "tolerance": 0.25,
+      "risk": 0.694
+    },
+    "waterSetback": {
+      "neighbourId": "neighbour-creek",
+      "distanceM": 400,
+      "requiredM": 30,
+      "violation": false,
+      "code": null,
+      "enablingTool": null
+    },
+    "cropNeighbours": [
+      "neighbour-hansen"
+    ]
+  }
+}

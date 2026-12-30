@@ -1,0 +1,57 @@
+# Verification
+
+Re-verified 2026-12-28 against the current `src/` and `lat.md/` tree, and against fixed-seed
+(`--seed 1`) dispatcher probes.
+
+## Documentation anchors
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/weather.md#Forecasts` | yes |
+| `lat.md/marketing-channels.md#Marketing plans` | yes |
+| `lat.md/weather.md` `FORECAST_UNCERTAINTY_LABEL` / `publishedForecastBand` paragraph | yes |
+| `lat.md/marketing-channels.md` `FORECAST_SUBMISSION_LIMIT` (claims 500) | yes, but constant is 400 (F-06) |
+
+## Source anchors
+
+| Anchor | File present | Symbol present | Exported | Live caller chain |
+|---|---|---|---|---|
+| `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` | yes | yes | yes | `get_weather_forecast` → `observe.ts:626`; `observe-views.ts:3435,5897`; `observe-alerts.ts:2026,2055,2434,2455,3556`; `field-work-advisory.ts:206`; `harvest-gates.ts:125`; `info-advice.ts:134`; `foundation.ts:377` |
+| `src/farmbench/engine/weather.ts#ForecastInterval` | yes | yes | yes | used by `forecastInterval`, `tightenForecastInterval`, `forecastWeatherWithConfidence` (weather.ts); structural consumers in `observe.ts`/`observe-alerts.ts` |
+| `src/farmbench/engine/weather.ts#forecastIntervalCoverage` | yes | yes | yes | `info-economy.ts:1478`; `info-value.ts:178`; `marketing-plan.ts#forecastIntervalCoverageAllVariables` |
+| `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` | yes | yes | yes | `info-economy.ts:1396,1457` (`submit_forecast`, `get_forecast_calibration`); `info-value.ts:166` |
+| `src/farmbench/engine/marketing-plan.ts#forecastIntervalCoverageAllVariables` | yes | yes | yes | `info-economy.ts:1468`; `info-value.ts:172` |
+| `src/farmbench/engine/info-state.ts#ForecastVariable` | yes | yes | yes | submission vocabulary (`createForecastSubmission`, `ForecastSubmission`, `isPriceForecastVariable`); `info-economy.ts` |
+| `src/farmbench/engine/weather.ts#ForecastVariable` | yes | yes | yes | interval identity (`ForecastInterval.variable`); no submission caller |
+| `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` | yes | yes | yes | `info-economy.ts#submit_forecast` |
+| `src/farmbench/engine/marketing-plan.ts#isPriceForecastSubject` | yes | yes | yes | `info-economy.ts:1304` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | `tools/registry/observe.ts:350` (`get_observation`); `runner/play.ts:176`; `runner/delegation.ts:123`; `validity/performance.ts:188` |
+| `src/farmbench/engine/observe-alerts.ts#publishedForecastBand` | yes | yes | yes | `observe-views.ts:5940` (field `weatherOutlook`), `:2529` (spray `forecastBand`), `:2433` (`forecastBandDay`) |
+| `src/farmbench/engine/markets.ts#recordMarketClose` | yes | yes | yes | `market-system.ts:533`; `market-rhythm.ts:265` |
+| `src/farmbench/tools/input-schema-fallbacks.ts` / `.json` | yes | yes | yes | `submit_forecast` includes `p10`/`p90`; `get_forecast_calibration` lists `includeErrors` (dropped by the read-tool schema narrower, F-02) |
+
+Counts of files in `src/farmbench` referencing each symbol: `forecastWeatherWithConfidence` 8,
+`ForecastInterval` 1, `forecastCalibrationReport` 4, `ForecastVariable` 4, `buildObservation` 9,
+`publishedForecastBand` 2, `forecastIntervalCoverage` 5,
+`forecastIntervalCoverageAllVariables` 3, `cachedPriceResolver` 3, `recordMarketClose` 3,
+`forecastWeather` 3.
+
+## Fixed-seed probes (seed 1)
+
+| Probe | Output | Proves |
+|---|---|---|
+| `probes/probe-forecast-loop.seed1.ts` | `probes/probe-forecast-loop.seed1.out` | Orientation bands and tools; horizon-widening intervals; weather + price submission; validation errors; `includeErrors` `VALIDATION_ERROR`; state persistence |
+| `probes/probe-price-calibration.seed1.ts` | `probes/probe-price-calibration.seed1.out` | Price + weather + rain submission; pending before close; calibration shape; `get_value_of_information` |
+| `probes/probe-price-scored.seed1.ts` | `probes/probe-price-scored.seed1.out` | Price forecast scored at D+1 after `recordMarketClose` (`price.verified: 1`, `actual: 458`) |
+| `probes/probe-coverage-basis.seed1.ts` | `probes/probe-coverage-basis.seed1.out` | Seed 1 year 0 = `drought`; neutral 10.8 vs regime 12.8 vs tool 9.8; `intervalCoverage` 0 vs `legacyIntervalCoverage` 1 |
+| `probes/probe-decision-effect.seed1.ts` | `probes/probe-decision-effect.seed1.out` | `forwardHarvestForecastMinC` -4 °C → sugar-beet frost gate `requiresOverride: true`, `qualityRisk: 0.4` |
+| `probes/probe-full-year.seed1.ts` | `probes/probe-full-year.seed1.out` | Season run to day 327 (passive bankruptcy): four day-1 forecasts persisted and all scored (`verified: 4`, `pending: 0`) |
+
+## Limitations
+
+- Full-year probe advances via `end_phase wake_in_days: 30` (a multi-day sleep through the
+  normal phase system); it is slow but exercises the same phase advance and night market close as
+  daily play.
+- No live model provider was used; all calls go through `createRun` + `createSession` +
+  `invokeTool`.
+- The executable probes are deterministic; rerunning them on seed 1 reproduces the values cited.

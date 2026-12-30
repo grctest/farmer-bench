@@ -1,64 +1,42 @@
 # Stage 5 — Cross-season persistence
 
-Verdict: **fully functional** (source-derived; not runtime-probed). Evidence
-class: **source-verified**. A source-only two-season consequence is described;
-no fixed-seed run was executed.
+**Question.** Does the weed seedbank state persist across a tick, a phase and a year boundary, and does a second season show the carryover or resistance consequence of first-season choices?
 
-## Gate summary
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed (E) | pass | Year rollover keeps the same `fields[]` objects; no reset key. |
-| Reachable (R) | pass | Grow/control paths act on persisted field state every tick. |
-| Executed (X) | pass | `advancePhase` increments `yearIndex` only; systems keep writing fields. |
-| Effective (F) | pass | Carryover and resistance persist beside the seedbank and gate next-season actions. |
-| Observable/recoverable (O) | pass | `weedRisk` and `weedManagementAlerts` read persisted state in any year. |
-| Settled/durable (S) | pass | 0..1 invariant survives year boundary; resistance rebuilt from work orders. |
-| Repeatable/economical (P) | not verifiable | stage 8. |
+**Gate verdict: Partial** (source-verified). Persistence, carryover and resistance reconstruction are real. The consequence of *chemical* first-season choice is defective on zoned fields because the spray never changed the persisted field seedbank (WD-01) and zone-scoped mechanical orders can double-reduce (WD-04).
 
 ## Evidence matrix
 
-| Claim | Exact symbol / path | Evidence class |
-|---|---|---|
-| Year boundary does not reset fields | `engine/clock.ts#advancePhase` L118–130 (`yearIndex+1, day 1, morning`) — no field-state clearing | source-verified |
-| Seedbank written every tick incl. night | `engine/agronomy.ts#createAgronomySystem` L1481/L1571 | source-verified |
-| Carryover persists and decays | `agronomy.ts` L1493–1497; `engine/soil.ts#decayHerbicideCarryover` L1338–1354; `engine/crop-completion.ts` L856 (planting fitness drag) | source-verified |
-| Resistance rebuilt from completed orders across year boundary | `agronomy.ts#fieldMoaResistance` L630–675 (prior-year loop resets streak at year change) | source-verified |
-| Per-pass resistance stamp persists | `engine/application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` L1816, `#resistanceStampAfterPass` L1818+; stamped in `crop-operations.ts` L1703–1704 | source-verified |
-| Planting seeds next weed flush | `engine/crop-completion.ts#applyPlantCompletion` L1234–1249 (+0.05 when tender cleanout unverified) | source-verified |
-| Cover/residue credit reduces bank | `engine/crop-operations.ts#applyFieldOperationCompletion` L1517–1519 (`residueFateWeedSeedbankFactor` 0.85 default) | source-verified |
-| State invariant per tick | `engine/state/invariants.ts#assertFieldChemicalState` L701–719 | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| Survives the next tick | Field object is rebuilt with `...field` and the advanced `weedSeedbank`; nothing zeroes it between ticks. | `src/farmbench/engine/agronomy.ts:1606` | source-verified |
+| Survives phase changes | Advances once per night agronomy pass (`days = 1/4`), persists through morning/afternoon/evening. | `src/farmbench/engine/agronomy.ts:1505–1526` | source-verified |
+| Survives the year boundary | No year-boundary reset of `field.weedSeedbank` exists; `yearIndex` rollover only resets per-year clocks/streaks, not the seedbank. | `src/farmbench/engine/agronomy.ts` (no year reset of `weedSeedbank`); `src/farmbench/engine/clock.ts` | source-verified |
+| Planting carryover effect | Planting adds `+0.05` when `tenderCleanoutVerified` is false (unclean equipment carries weeds). | `src/farmbench/engine/crop-completion.ts:1235–1251` | source-verified |
+| Herbicide carryover persists and decays | `field.herbicideCarryover` persist; `decayHerbicideCarryover` runs nightly with `daily = min(0.5, 0.02 + OM*0.006)`; carryover both plants back and is carried across the year boundary. | `src/farmbench/engine/soil.ts:1338–1356`; `src/farmbench/engine/agronomy.ts:1525` | source-verified |
+| Chemical resistance reconstructs across years | `fieldMoaResistanceDetail` replays prior-year completed sprays per mode, applies `resistanceFactorAfterSpray`, and reduces resistance by `MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` per completed mechanical weed pass. Same-mode streak resets at year boundary; accumulated factor does not. | `src/farmbench/engine/agronomy.ts:645–760`; `src/farmbench/engine/application-constraints.ts:1814, 1852` | source-verified |
+| Resistance gate is live in production | `resistanceFactorAfterSpray` is called on the spray booking path and the resistance status/gate path; `RESISTANCE_SPRAY_GATE = 0.9` refuses a further same-mode choice. | `src/farmbench/engine/application-constraints.ts:1814`; `src/farmbench/engine/crop-operations.ts`; `src/farmbench/tools/registry/field-work-resistance.ts` | source-verified |
+| Mechanical pass persists consequence | `mechanicalSeedbankAfter` (`sb * (1 − 0.5 * eff)`) persists to the field; later ticks grow from the reduced value. | `src/farmbench/engine/crop-operations.ts:1847–1868`; `src/farmbench/engine/application-constraints.ts:1091` | source-verified |
+| Chemical pass persists consequence | Only on unzoned fields (whole-field `applySprayWorkOrder`). On the canonical zoned opening, `field.weedSeedbank` is unchanged by a completed spray (WD-01). | `src/farmbench/engine/crop-operations.ts:1236–1258`; `src/farmbench/engine/spatial-nutrients-spray-health.ts:777–796`; `src/farmbench/engine/scheduler/index.ts:2657–2701` | source-verified |
+| Invariants hold across tick/year | `assertFieldChemicalState` checks `weedSeedbank`, `herbicideCarryover` ∈ [0,1] and `weedResistance`; `runTick` validates each tick. | `src/farmbench/engine/state/invariants.ts:750–790, 191`; `src/farmbench/engine/tick.ts:84–125` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** no season-reset action; the agent reads
-  persisted state via `get_field_status` (`weedRisk`) and acts via
-  `start_work_order`/`activate_work_order`/`scout_field` in any year.
-- **Registration/availability predicate:** unchanged across years —
-  `availableToolsForState` depends on phase/domain/cash/resources, not on
-  `yearIndex`.
-- **Handler / engine mutation:** fields survive `advancePhase`; each new year's
-  ticks keep calling `advanceWeedSeedbank`, `decayHerbicideCarryover`, and
-  `fieldMoaResistance`. Planting completion can add `+0.05` to the bank; cover
-  termination/residue can multiply it by the `residueFateWeedSeedbankFactor`.
-- **Scheduler/Night caller:** `engine/tick.ts#runTick` runs the standard systems
-  on the new year's clock; no special year-1 branch touches the seedbank.
-- **Persisted state/invariants:** `field.weedSeedbank`, `field.herbicideCarryover`,
-  work-order history, and `field.cropQuality.weedResistance` stamps persist;
-  `assertFieldChemicalState` runs on the first tick of the new year too.
-- **Observation/alert:** `weedManagementAlerts`/`weedRisk` in the new year read
-  the carried-over value; `fieldMoaResistance` rebuilds resistance from prior
-  and current work orders with the streak reset at year boundaries.
-- **Ledger/NAV settlement:** charges are order-keyed (`weed-pass-order:<id>`),
-  so a prior year's charge cannot be re-posted in the new year; weed-related
-  yield loss continues through `soilMemoryYieldFactor`.
-- **Second-season consequence (source-derived, not probed):** an escaped season
-  leaves a larger bank → `weedStageFromSeedbank` may reach `medium`/`large` →
-  mechanical control is rejected (`WEED_TOO_LARGE_FOR_MECHANICAL`) and the agent
-  must switch to chemical control; repeated same-mode spray raises
-  `fieldMoaResistance` and trips resistance gates. Conversely, a controlled plus
-  cover-cropped season lowers the bank and its yield drag.
-- **Exact source symbol:** `engine/clock.ts#advancePhase`,
-  `engine/agronomy.ts#fieldMoaResistance`,
-  `engine/crop-completion.ts#applyPlantCompletion`,
-  `engine/crop-operations.ts#applyFieldOperationCompletion`.
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | No direct persistence tool; durable via any weed work order/spray + `runTick`/`advance_time`. | `src/farmbench/tools/registry/` | source-verified |
+| Registration / availability | n/a (state, not a tool). | — | source-verified |
+| Handler | n/a. | — | source-verified |
+| Engine mutation | Agronomy Night preserves and advances; carryover decays; resistance replays from work-order history. | `src/farmbench/engine/agronomy.ts:645–760, 1505–1530` | source-verified |
+| Scheduler / Night caller | Night agronomy phase + year rollover. | `src/farmbench/engine/tick.ts` | source-verified |
+| Persisted state / invariants | `field.weedSeedbank`, `field.herbicideCarryover`, `field.weedResistance`, work-order history; invariant enforced. | `src/farmbench/engine/state/invariants.ts:750–790` | source-verified |
+| Observation / alert | Next season status/observation reads persisted seedbank, carryover, resistance; alerts fire above thresholds. | `src/farmbench/tools/registry/observability.ts:441–503`; `src/farmbench/engine/observe-alerts.ts:2855–2925` | source-verified |
+| Ledger / NAV settlement | No direct settlement; second-season yield penalty follows persisted seedbank via `soilMemoryYieldFactor`. | `src/farmbench/engine/yield.ts:384–393` | source-verified |
+
+## Defects
+
+- **WD-01 (High)** — a second season cannot show the chemical-choice consequence for the field-level seedbank on the canonical zoned opening, because the first-season spray never changed it.
+- **WD-04 (Medium)** — zone-scoped `weed` orders can apply the mechanical reduction twice (`zone-commit.ts:123` per-zone proportional effect plus `crop-operations.ts:1847` whole-field completion).
+
+## Notes
+
+- Source-derived, not runtime-probed: the persistence argument is structural (nothing resets the field scalar at year rollover) and checked against the invariant; no fixed-seed 365-day run was executed.

@@ -1,41 +1,95 @@
-# Verification and limits — conservation easement
+# Verification — conservation easement
 
-## Checked (source reads only)
+**Audit date:** 2026-12-29
+**Entity:** conservation easement (`conservation_easement`) — land enterprise
+**Prompt:** `prompts/plan-prompt/land-10-conservation-easement.md`
+**Verdict:** Partially functional (source audit only)
 
-- `src/farmbench/engine/land-enterprises.ts` (full file: catalog, published bands, `LandEnterpriseCycle`, `enrollLandEnterprise`, `croppingAcresForLandEnterprise`, `croppingAcresZoneIds`, `sweepExpiredLandEnterprises`, `terminateLandEnterprise`, `honourLandEnterpriseDuty`, `advanceLandEnterpriseNight`, `landEnterpriseAlerts`, `landEnterpriseStatusView`, `landEnterpriseNavBucket`, `landEnterpriseClawbackPreviewCents`).
-- `src/farmbench/engine/scoring.ts#collectRawSums:824`, `#assembleNav:947,949-971,997,1004-1007`, `#FORCED_LIQUIDATION_HAIRCUTS:1077`, `#computeNav:1032`.
-- `src/farmbench/engine/events.ts:1228-1234` (`advanceLandEnterpriseNight` Night caller).
-- `src/farmbench/engine/agronomy.ts#croppingFractionForField:1233`, `#cropFullyCommittedForField:1245-1252` (callers at `:1334`, `:2094`), zoned croppable-acre skip at `:2106-2125`.
-- `src/farmbench/engine/zone-fanout.ts#rejectOversizedCroppingOrder:33-54`, `#planPlantFanout:192-215`, `#planHarvestFanout:269-295`.
-- `src/farmbench/tools/registry/land-enterprises.ts` (all four tool entries), `src/farmbench/tools/registry.ts:68,162,844,738-745,861-879`, `src/farmbench/tools/input-schema-fallbacks.json`.
-- `src/farmbench/tools/registry-work-order-planting.ts:678-688,942-949,1946`; `src/farmbench/tools/registry-work-order-harvest.ts:700`.
-- `src/farmbench/engine/soil.ts#nitrateLeachingKgHa:494-517`, `#coverFractionForField:1383-1391` and their callers; `src/farmbench/engine/state/foundation-seams.ts:13` (`maxLandEnrollments: 12`).
-- Design docs: `lat.md/land-water.md` (Reconsidered land enterprises), `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/environmental-systems.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, root `README.md`, `CHANGELOG.md`.
-- No repository file outside `prompt_results/entity-readiness/land/conservation-easement/` was written.
+## 1. Method and evidence classes
 
-## Not run
+- Source-first audit. No `agent-readiness*`, `code-quality*`, sales or environmental report was used to establish current status.
+- No `bun test`, full check chain, or live model provider was run. No public-dispatcher probe was authorized or executed.
+- Evidence classes used:
+  - **source-verified** — read from the current `src/` tree today.
+  - **committed-artifact** — existing repository tests/docs (dated evidence, not proof of today's runtime).
+  - **runtime-probed** — none.
+  - **historical** — prior audit wording only; never used for current status.
 
-- No `bun test`, check chain, CI gate or live model/LLM provider (operator prohibition).
-- No fixed-seed public-dispatcher probe (no explicit operator authorization). **Runtime behavior was not re-probed**; all conclusions rest on static file/symbol evidence.
-- No committed artifact was regenerated; `docs/reference/tools/operations-9.json` and `docs/reference/*` are dated evidence only.
+### Documents read first
 
-## Persona record
+- `lat.md/land-water.md` (land enterprises, leases, parcels; lines 122-124)
+- `lat.md/enterprise-economics.md` (Ancillary income)
+- `lat.md/environmental-systems.md`
+- `lat.md/finance-night.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `README.md`, `CHANGELOG.md`
 
-Seed `3`; ruleset `default`/`standard` (no realism grid zones); opening scenario canonical `standard` farm with plantable fields; horizon `365` days / one crop year, four phases/day. Every source claim above is evaluated under this persona. Seed 1 or generic reference profitability is not assumed to prove the entity.
+### Scenario recorded for any evidence
 
-## Evidence classes
-
-| Class | Used for |
+| Field | Value |
 |---|---|
-| source-verified | All stage verdicts, traces, evidence matrices and open findings (CE-03, CE-04, CE-06, CE-07) |
-| committed-artifact | Dated reference tool manifest (`docs/reference/tools/operations-9.json:746-821`) — cited only as dated, not used to establish current schema behavior |
-| runtime-probed | none |
-| historical | Prior report caveats CE-01..CE-05, cross-checked against current `src/`; CE-01 and CE-02 resolved, CE-03/04/05 re-derived |
+| Seed | `audit-ce-20261229` (no run executed) |
+| Ruleset | `realism_v1` (`resolveRunConfig`, `src/farmbench/engine/run-config.ts:236`) |
+| Opening scenario | `buildStartingState` default: `F-001`, 40 acres, two 20-acre zones, starting lease |
+| Horizon | 365 days (4 phases/day) + year-boundary roll to `yearIndex + 1` |
+| Runtime behavior | **Not re-probed** |
 
-## Consistency and confidence
+## 2. Anchor resolution (prompt section 4)
 
-- High confidence on: catalog identity, unique-id enrollment, full-field acre removal, one ledger posting per enrollment, 20% early-exit and duty-breach clawbacks, NAV single-count, and the two resolutions (CE-01, CE-02) — all direct current-code reads.
-- High confidence on CE-06: the plant handler gates on `enterpriseUse`/full field area and the croppable-acre gate is never given a field at its only callers (static control-flow evidence).
-- Medium confidence on CE-03 and CE-04 (published-but-unused day; missing crop-stand guard — both direct reads, but impact depends on unseen runtime paths we did not probe).
-- Low/no economic conclusion: CE-05 remains not verifiable without an authorized fixed-seed probe.
-- A source-only audit can establish the CE-06/CE-03/CE-04 defects but **cannot claim any dispatcher path succeeds**; no runtime success is asserted anywhere in this report.
+Every symbol named by the prompt resolves in the current tree and has a live caller:
+
+| Prompt anchor | Resolved | Live caller / use | Class |
+|---|---|---|---|
+| `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES` | `:59` | `enrollLandEnterprise`, `publishedLandEnterpriseBands`, `sweepExpiredLandEnterprises`, `advanceLandEnterpriseNight` | source-verified |
+| `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` | `:223` | `registry/land-enterprises.ts` → `enroll_land_enterprise` | source-verified |
+| `src/farmbench/engine/land-enterprises.ts#croppingAcresForLandEnterprise` | `:36` | `croppingAcresZoneIds`, `croppingFractionForField`, `cropFullyCommittedForField`, status view | source-verified |
+| `src/farmbench/engine/land-enterprises.ts#terminateLandEnterprise` | `:410` | `registry/land-enterprises.ts` → `terminate_land_enterprise` | source-verified |
+| `src/farmbench/engine/land-enterprises.ts#EARLY_EXIT_CLAWBACK_SHARE` | `:109` | terminate clawback, duty-breach clawback, clawback preview, band publish | source-verified |
+| `src/farmbench/engine/scoring.ts#computeNav` | `:1141` | score/nav callers; `landEnterpriseNavBucket` read at `:929`, total assembled at `:1056` | source-verified |
+| `src/farmbench/engine/events.ts` calls `advanceLandEnterpriseNight` | `:1234` | night phase in `events` system | source-verified |
+
+Additional live symbols checked:
+
+- `src/farmbench/tools/registry.ts:163` — `landEnterpriseToolEntries` wired into `TOOL_REGISTRY`.
+- `src/farmbench/engine/observe.ts:837,954` — observation slice publishes `landEnterpriseStatusView`.
+- `src/farmbench/engine/state/invariants-extra.ts:2190` — `assertLandEnterpriseState`.
+- `src/farmbench/engine/agronomy.ts:1259,1271,1365,2126` — full-commit skip and zone filter.
+- `src/farmbench/engine/zone-fanout.ts:33` — croppable gate helper (unwired in live plant/harvest callers).
+- `src/farmbench/tools/registry-work-order-planting.ts:685` — full-enrollment plant refusal.
+- `src/farmbench/tools/registry-work-order-harvest.ts:585` — harvest fanout without croppable gate.
+
+## 3. Seven-gate coverage matrix
+
+| Gate | Result | Evidence class |
+|---|---|---|
+| Exposed — one enterprise row | Pass | source-verified (`LAND_ENTERPRISES`) |
+| Exposed — one enrollment tool, complete schema | Partial — schema lacks `required`/`kind` enum (CE-08) | source-verified + committed-artifact |
+| Reachable — eligible parcel and window | Pass — owned or live-leased field, phase `M/A/E` | source-verified |
+| Executed — one state-bound unique-id record | Pass | source-verified |
+| Effective — acres removed; payment state-derived | Partial — full only; partial not enforced (CE-06); payment state-derived | source-verified |
+| Observable and recoverable — duty/payment day and next tool | Partial — duty alerts and planting hint present; payment day false; duplicate hint wrong (CE-03, CE-07) | source-verified |
+| Settled and durable — one payment, year boundary, NAV | Partial — one keyed posting, NAV total counts once; payment not on documented day (CE-03) | source-verified |
+| Repeatable and economical — clawback once; no double payment | Partial — same-year guard and once-clawback pass; 80% mint (CE-01); stacking/low edge cases (CE-09, CE-10) | source-verified |
+
+## 4. Deliberate design notes found in comments
+
+- `cropFullyCommittedForField` and the agronomy tick intentionally skip only fully committed fields. The committed test `T12-03` asserts partial enrollment does not scale per-field crop development (`tests/land-enterprise-gates.test.ts:74-99`), and the `croppingAcresField` gate is exercised only directly (`:112-149`). This documents that partial removal was scoped to zone development, leaving the live plant/harvest paths ungated — the basis for CE-06.
+- `publishedLandEnterpriseBands` explicitly says `paymentAuthority: 'enrollment'`, consistent with current behaviour. That makes the published `paymentDueDay` a dead field and the basis for CE-03.
+
+## 5. Re-audit of the post-remediation notes
+
+| Note | Source result |
+|---|---|
+| Existing easement pricing/duty/guards/expiry/clawback/events wiring present | Confirmed source-verified |
+| CE-01 enroll → terminate → re-enroll mints 80% | Same-year re-enroll is blocked; one-cycle 80% payout per field-year remains. **Not closed.** |
+| CE-02 payment credited to cash and counted in NAV | **Closed**: `total` excludes `landEnterpriseReceivable`; NAV delta == cash delta. Residual CE-11. |
+| CE-03 paymentDueDay ignored | **Confirmed open.** |
+| CE-04 standing crop accepted | **Confirmed open** and upgraded to High because harvest is also ungated. |
+| CE-05 economics not evidenced | **Confirmed gap.** |
+
+## 6. Toxicity/limits
+
+- No runtime execution: `enroll`/`terminate`/`honour`/`status` success, ledger idempotency and NAV deltas are inferred from source and committed artifacts only.
+- Source arithmetic establishes the CE-01 leak as a consequence of the current formulas; it does not establish that the dispatcher path will execute in a live run.
+- `prior/` and `probes/` were not present in the report directory and were not touched.
+- No source, test, catalog, config or `lat.md/` files were modified during this audit.

@@ -1,60 +1,52 @@
 # Stage 6 — Label gates
 
-**Verdict: Partially functional** (booking, activation, harvest/re-entry gates and
-override consequences are source-verified; runtime not re-probed).
+**Scope:** `spray_field`, `activate_work_order`, and harvest/re-entry paths;
+verify crop/stage windows, annual rate, buffer, wind, rainfast, PHI, REI,
+supervisor override consequences, and non-destructive recovery.
 
-Spray booking runs a chain of state-derived gates: closed work window, drift
-risk, fresh scouting, label rate, duplicate product, changeover, zone/whole-field
-legal cuts (PHI/REI/plant-back/buffer) and non-blocking violation recording with
-warnings. Activation re-checks legal context and applies a supervisor REI
-override with a priced exposure illness, violation and notice. The strict-label
-option converts pollinator/max-rate/RUP/wind/rainfast/inversion reasons into
-hard `LABEL_VIOLATION` refusals.
+**Stage result (static):** the label gate is a single authority and the
+PHI/REI/plant-back/buffer cuts are hard gates; process cuts are priced (strict
+refuses). One low-severity gap (F-41-4, `STAGE_WINDOW`). Not runtime-probed.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| `createSprayWorkOrder` validates product category/unit, positive rate and current stand stage; refuses incompatible mode changeover unless `uncleanOverride` | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` lines 1952–2035 | source-verified |
-| Zone and whole-field sprays use the same legal-mirror cuts; blocks return `LABEL_VIOLATION` with reasons | `src/farmbench/tools/registry-work-orders.ts` lines 2204–2252; `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` | source-verified |
-| `applySprayLabelChecks` calls `checkApplicationLabel`, scans all violation reasons and records priced violations; strict policy is separate | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (lines 64–190); `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#applicationViolationReasons` | source-verified |
-| `CROP_PROTECTION_LABELS`, stage ladder, drift wind/buffer and REI helpers are engine authorities, not agent tools | `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS`, `#CROP_STAGE_LADDER`, `#stageAllowed`, `#DRIFT_MIN_WIND_MPH`, `#bufferMet`, `#reiUntilTickFromHours` | source-verified |
-| `spray_field` hard-refuses a rate above the catalog label and a repeated same-product pass | `src/farmbench/tools/registry/field-work.ts` lines 422–460; `#labelRateExceeded`, `#duplicateSprayForField` | source-verified |
-| Strict label mode hard-blocks the published reasons before any chemical is consumed | `src/farmbench/tools/registry/field-work.ts#spray_field` description; `src/farmbench/tools/registry-work-orders.ts` lines 2082–2110; `src/farmbench/engine/observe.ts#buildObservation` publishes `strict: true` | source-verified |
-| `activate_work_order` re-checks legal cuts and applies `reiOverrideConsequence`: logged supervisor id required, worker fatigue +15, morale −10, 2-day minor injury, violation and `REI_OVERRIDE_ILLNESS` notice | `src/farmbench/tools/registry-work-order-activation.ts` lines 729–828; `src/farmbench/engine/application-constraints.ts#reiOverrideConsequence`; `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` | source-verified |
-| `REI_OVERRIDE_MODES` admits only `blocked`/`supervisor_override`, so a bare boolean cannot clear re-entry | `src/farmbench/engine/state/foundation-seams.ts#REI_OVERRIDE_MODES` | source-verified |
-| PHI/plant-back/carryover wait reaches `plant_field` and `harvest_field`; frost harvest requires explicit override | `src/farmbench/tools/registry/field-work.ts` lines 320–361; `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`; `src/farmbench/engine/weather.ts#frostHarvestGate` | source-verified |
-| Rejections are non-destructive and name enabling tools; `dispatcher` commits state only after validation/idempotency | `src/farmbench/runner/dispatcher.ts#invokeToolCore`, `#invokeTool`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified |
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Single gate | `checkApplicationLabel(label, conditions)` runs wind, drift, inversion, rainfast, temperature, max rate, annual rate, RUP certification, stage cutoff, crop label, stage window, plant-back, pollinator, buffer, PHI and REI | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` | source-verified |
+| Exposed label read | `get_crop_protection_label` reads the label table, stage ladder and `REI_OVERRIDE_MODES`; `get_spray_stop_status` publishes `labelGateInputs` with `strict: true` | `registry/w3-read-tools.ts`; `observe.ts` | source-verified |
+| Hard blocks (standard) | `BLOCKING_LABEL_REASONS = {PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}`; refusal code `LABEL_VIOLATION` | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#isBlockingLabelReason`; `createSprayWorkOrder` | source-verified |
+| Hard blocks (strict) | `STRICT_BLOCKING_LABEL_REASONS` adds `STAGE_CUTOFF`, `POLLINATOR`, `MAX_RATE`, `ANNUAL_RATE`, `RUP_UNCERTIFIED`, `WIND_SPEED`, `DRIFT_OFF_TARGET`, `RAINFAST`, `INVERSION` | `work-order-label-checks.ts` | source-verified |
+| Priced cuts (standard) | `applySprayLabelChecks` records each violation via `recordViolation` and emits warnings; under-rate (`< 0.85 × max`) adds `spray_label` and trains resistance | `work-order-label-checks.ts#applySprayLabelChecks`; `application-constraints.ts#subLabelRateOutcome` | source-verified |
+| Annual rate | `annualAppliedForField` is crop-year scoped via `sprayRateYearIndex`; `annualMaxRateLbPerAcre` checked in `checkApplicationLabel` | `work-order-label-checks.ts`; `application-constraints.ts` | source-verified |
+| Buffer / sensitive geometry | `sprayLegalContextWithBuffer` prefers persisted harvest, REI, plant-back and sensitive-distance facts; `bufferMet` uses label or max(label, requested) | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer`; `application-constraints.ts#bufferMet` | source-verified |
+| Wind / inversion / rainfast | `sprayDecisionWeather` derives wind mph, temperature, inversion, dry hours; `DRIFT_MIN_WIND_MPH = 5`; drift gate `sprayDriftDecision` (risk tolerance 0.25) can refuse before booking | `crop-operations.ts#sprayDecisionWeather`; `application-constraints.ts#DRIFT_MIN_WIND_MPH`, `#driftOffTarget`; `community.ts#sprayDriftDecision` | source-verified |
+| PHI | harvest completion checks `harvestAllowedOrdinal(appliedOrdinal, label.phiDays, harvestOrdinal)`; breach sets `phiViolated`, downgrades to sample grade and records a `spray_label` violation | `src/farmbench/engine/crop-completion-harvest.ts` PHI block | source-verified |
+| REI | spray completion stamps `field.rei.untilTick = reiUntilTickFromHours(ticks, 12)`; activation blocks re-entry with `SAFETY_BLOCK` when inside REI | `crop-operations.ts`; `registry-work-order-activation.ts#activateOperationWorkOrder`; `application-constraints.ts#reiUntilTickFromHours` | source-verified |
+| Supervisor override | override requires `supervisorOverride`/`reiOverride: supervisor_override` plus a non-empty `reiAcknowledgedBy`; applies `reiOverrideConsequence`: `spray_label` violation, fatigue +15, morale −10, injury 2 days, notice `REI_OVERRIDE_ILLNESS` | `application-constraints.ts#reiOverrideConsequence`; `registry-work-order-activation.ts`; `crop-interventions.ts#reiEntryOutcome` | source-verified |
+| Override modes | `REI_OVERRIDE_MODES` admits only `blocked` or `supervisor_override` (no bare boolean) | `src/farmbench/engine/state/foundation-seams.ts#REI_OVERRIDE_MODES` | source-verified |
+| Non-destructive recovery | every refusal returns the pre-call state plus a code and enabling tool (`enablingTool: scout_field`, `activate_work_order`, etc.); `spray_field` report includes `resistance`/`seedbankPct` | `field-work.ts`, `work-order-label-checks.ts`, `field-work-resistance.ts` | source-verified |
+| Scheduler/Night caller | REI stored at completion; PHI evaluated at harvest completion; label violations persist for the inspection lottery | `crop-completion.ts`; `crop-completion-harvest.ts`; `compliance.ts` | source-verified |
+| Persisted state | `field.rei`, `plantBack*`, `sprayRateByProduct`, `sprayRateYearIndex`, `sprayDamage`; `violations[]` | `field-state.ts`; `compliance.ts` | source-verified |
+| Invariants | `assertFieldChemicalState` for chemical bands | `invariants.ts` | source-verified |
+| Observation/alert | `labelGateInputs` (`strict: true`) on `get_spray_stop_status`; `sprayLabelPolicy`; PHI/REI in field status; PHI violation notice | `observe.ts`; `observe-views.ts` | source-verified |
+| Ledger/NAV | violations enter the inspection lottery; PHI lowers grade and therefore lot value; REI override is not a cash charge | `compliance.ts`; `harvest.ts#harvestGrade`; `markets.ts#sellSpotLot` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | `spray_field` (see stage 3 keys) plus `strict`/`strictLabelMode`, `bufferM`, `stopRule`, `expiredStockOverride`, `tankMixIds`; `activate_work_order` plus `reiAcknowledgedBy`, `supervisorOverride`, `reiOverride`; `harvest_field` with frost override; `plant_field` with `carryover` wait derived from state. |
-| Registration / availability predicate | `spray_field` order 15 / `activate_work_order` order 12 / `plant_field` order 11 / `harvest_field` order 18, phase `M/A/E` or `'*'`; all provider-visible. |
-| Handler | `fieldWorkToolEntries#spray_field.invoke` → `createSprayWorkOrder` → `applySprayLabelChecks` / legal blocks; activation gate at `activateOperationWorkOrder`. |
-| Engine mutation | Booking reserves inventory and records violations; override mutates worker fatigue/morale/injury, field `rei.override` and notices; no mutation on a hard block. |
-| Scheduler / Night caller | Night inspection lottery prices recorded violations; completion applies REI/plant-back stamps; dispatcher owns phase clocks. |
-| Persisted state / invariants | `field.rei`, `field.sprayRateByProduct`, `field.plantBackUntilDay`, work-order effect data; `assertFieldChemicalState` and foundation REI shape checks. |
-| Observation / alert | `strict` spray-label readout, violation notices, `REI_OVERRIDE_ILLNESS`, enabling-tool normalized alerts. |
-| Ledger / NAV settlement | Violations/override consequences price labour/health and compliance; chemicals post at completion; no caller can waive a persisted stamp. |
-| Exact source symbol | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`; `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#reiOverrideConsequence`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` |
-| Evidence class | source-verified; runtime not re-probed |
+- **Single authority.** The same `checkApplicationLabel` is called at booking,
+  in `get_field_status`/`get_spray_stop_status` reads, in zoned blocks and in
+  the harvest PHI check, so a booked pass and an observation cannot disagree.
+- **Persisted facts win.** `sprayLegalContextWithBuffer` prefers persisted
+  harvest/REI/plant-back/sensitive-distance facts over caller hints; a caller
+  cannot waive an active REI/PHI/plant-back stamp.
+- **Recovery.** A refused spray returns `state` unchanged with a specific code
+  (`LABEL_VIOLATION`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`,
+  `RESISTANCE_LIMIT`, `ENABLING_TOOL_REQUIRED`, `PRECONDITION_FAILED`) and an
+  enabling tool; none corrupt state.
 
-## Gate classification
+## Gaps
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | All label-relevant arguments are in closed provider schemas; no placeholder shadow. |
-| Reachable | Pass | Gates are state-derived; recovery tools (`order_input`, `manage_sprayer clean`, `get_crop_guide`, `scout_field`) are registered. |
-| Executed | Pass (static) | Each gate has a live booking/activation caller; runtime not re-probed. |
-| Effective | Pass | Refusals stop inventory consumption; overrides book real worker harm and compliance records. |
-| Observable and recoverable | Pass (static) | Specific codes/reasons and enabling tools; strict vs standard distinction published. |
-| Settled and durable | Pass (static) | State stamps persist and settle through completion; dispatcher idempotency prevents replay duplicates. |
-| Repeatable and economical | Pass (technical) | Deterministic; profitability unverified. |
-
-## Stage findings
-
-No stage-specific defect found. Cross-stage note: a hard label block is
-non-destructive, but the scouting precondition that precedes it can be missed by
-a free walk (M-41-2).
+- F-41-4: `STAGE_WINDOW` is produced by the single label gate but is in neither
+  the blocking set nor the violation map, so a stage-window breach is silently
+  allowed (only `fungicide-blight` has a stage window today; the weed herbicide
+  labels use `stageCutoffStage`).

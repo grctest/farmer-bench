@@ -1,49 +1,43 @@
 # Stage 5 — Shock behaviour
 
-Question: does a rationing or price shock expire on its end date and stop taxing
-later quotes?
+A fuel price or rationing shock must expire on its end date and must not keep taxing later quotes or deliveries.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| E — Exposed | Pass | `createSupplyShockSystem` is always registered; `get_input_market` and `get_observation` disclose shocks/quotes. |
-| R — Reachable | Pass | Seeded annual shock lottery with catalog definitions and `realism_v1` frequency multiplier. |
-| X — Executed | Pass | `advanceSupplyShocks` expires records and posts start/expiry notices; pending orders are revalidated. |
-| F — Effective | **Partial** | Price shock is active-only and expires; active rationing does not cap newly placed fuel deliveries (D-08). |
-| O — Observable | Pass | `SUPPLY_SHOCK_STARTED`, `SUPPLY_SHOCK_EXPIRED`, `FUEL_RATIONED` notices; days-remaining readouts. |
-| S — Settled | Pass | Rationing refund posts `cash` debit / `prepaid_expenses` credit once per order id. |
-| P — Repeatable | **Partial** | Expiry is deterministic; a stale rationing cap cannot persist, but a live one is not applied to new orders. |
+**Functional (source-verified).** The live quote and rationing read paths pre-filter with `activeSupplyShocks`, which rejects records at/after their expiry date, and the `supplyShocks` tick marks them expired. A price shock is floored at a multiplier of 1 (never a discount). One Low robustness gap remains: `supplyShockRationingPct` itself accepts raw records and does not take the clock, so a direct caller must pre-filter (D-09).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Shock expires at `expiresYearIndex`/`expiresDay` (inclusive end passed) | `src/farmbench/engine/supply-shocks.ts#supplyShockExpired:76-85` | source-verified |
-| Active set requires `status === 'active'` and not expired | `supply-shocks.ts#activeSupplyShocks:88-96`, `#expireSupplyShocks:99-108` | source-verified |
-| Price multiplier stacks but is floored at 1; rationing takes tightest cap | `supply-shocks.ts#supplyShockPriceMultiplier:113-124`, `#supplyShockRationingPct:143-155` | source-verified |
-| System is registered and calls `advanceSupplyShocks` on the tick | `supply-shocks.ts#createSupplyShockSystem:352-377`, `engine/systems.ts:101-104` | source-verified |
-| Diesel quote uses the active set only | `machinery.ts#dieselQuoteCentsPerL:1432-1441` | source-verified |
-| Pending fuel orders are rationed when a shock newly starts; refund posted once | `supply-shocks.ts#revalidateSupplyShockExposure:428-513` (`FUEL_RATIONED` at `:500`) | source-verified |
-| Expiry notices are idempotent per shock id | `supply-shocks.ts:629-650` (`SUPPLY_SHOCK_EXPIRED`) | source-verified |
-| Rationed availability is disclosed on `get_input_market` | `tools/registry/market-input-quote.ts:134-157` | source-verified |
-| Delivery tool never consults rationing when scheduling a new order | `tools/registry/machinery-logistics.ts#scheduleFuelDelivery:1241-1320`, `#orderYardFuel:1323-1398` | source-verified |
-| Prior audit recorded active-only shock expiry as live | prior `stages.md`/`findings-and-fixes.md` | historical |
+| Check | Result | Evidence class | Exact source | Notes |
+| --- | --- | --- | --- | --- |
+| Shock has explicit start/expiry dates | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#createSupplyShockRecord` | Stamps `startedYearIndex/Day`, `expiresYearIndex/Day`, `status: 'active'`. |
+| Expiry is on the end date | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#supplyShockExpired` | Expired when clock year is later or same year and `day >= expiresDay`; inclusive end date is excluded from active. |
+| Active filter used by the diesel quote | pass | source-verified | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`; `src/farmbench/engine/supply-shocks.ts#activeSupplyShocks` | `dieselQuoteCentsPerL` passes `activeSupplyShocks(records, { yearIndex, day })` into `supplyShockPriceMultiplier`, so a past shock cannot tax a later quote. |
+| Expiry sweep persists status | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks`, `#expireSupplyShocks` | Every tick maps expired active records to `status: 'expired'`; `createSupplyShockSystem` runs in the `supplyShocks` tick slot after `markets` and before `competitors`. |
+| Price shock can only raise a price | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier` | Multiplies active matching shocks and floors at 1. |
+| Rationing uses the tightest active cap | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct`; `src/farmbench/engine/input-market.ts#placeInputOrder` | `placeInputOrder` computes `activeShocks` then calls `supplyShockRationingPct(activeShocks, category)`. |
+| Rationing helper guards expiry itself | fail (low) | source-verified | `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct` | It checks only `status === 'active'`, not `supplyShockExpired`; a raw-record caller could read an expired-but-not-yet-swept shock. All current callers pass active records. (D-09) |
+| Fuel deliveries revalidated on a new shock | pass | source-verified | `src/farmbench/engine/supply-shocks.ts#revalidateSupplyShockExposure` | Fuel orders (`fuel_delivery`, or `productId === 'diesel'`) are rationed to the active cap, the prepaid amount is refunded via `prepaid_expenses`, and a `FUEL_RATIONED` notice is written. |
+| Triggered shock cannot keep taxing later quotes | pass | source-verified | `supply-shocks.ts#advanceSupplyShocks`, `machinery.ts#dieselQuoteCentsPerL`, `market-rhythm.ts#supplyShockReadContext` | After the expiry tick the record is `expired` and the active list is empty; the quote falls back to catalog + macro. |
 
-## Complete trace
+## Operational trace
 
-- **Public tool:** `refuel` (price leg reads `dieselCentsPerL` from active shocks); `get_input_market` (advisory rationed availability); `observe` notices.
-- **Handler / mutation:** `createSupplyShockSystem.run` → `advanceSupplyShocks` (`supply-shocks.ts:360-374`) rewrites `state.supplyShocks.records` statuses and revalidates pending `fuel_delivery` items; `refuel`→`scheduleFuelDelivery` does not apply rationing (D-08).
-- **Night / system caller:** registered in `engine/systems.ts` and runs on the market/tick system chain; `deliverDueFuel` on the following Morning adds the (possibly rationed) litres.
-- **Observation:** `SUPPLY_SHOCK_STARTED` / `SUPPLY_SHOCK_EXPIRED` / `FUEL_RATIONED` notices (`supply-shocks.ts:629-650`, `:492-504`), `marketEventReadout`-style days-remaining in `get_input_market`; `get_observation.fuel.quoteCentsPerL` reflects the active multiplier.
-- **Ledger effect:** price shock changes the quoted cents only; rationing refund posts `cash` debit / `prepaid_expenses` credit (`supply-shocks.ts:475-489`) for the reduced quantity.
-- **Exact authority symbols:** `supply-shocks.ts#supplyShockExpired`, `#activeSupplyShocks`, `#expireSupplyShocks`, `#supplyShockRationingPct`, `#revalidateSupplyShockExposure`, `machinery.ts#dieselQuoteCentsPerL`.
+| Layer | Source symbol / record |
+| --- | --- |
+| Public tool | `refuel` (quote at call time), `order_input` (quote + rationing), `get_observation` (quote + pending deliveries), `get_input_market` (shock ids, applied multiplier) |
+| Handler | `refuelToolEntry` → `dieselQuoteCentsPerL`; `order_input` → `placeInputOrder`; both call `activeSupplyShocks` |
+| Mutation | `supplyShocks.records[].status` active → expired; scheduled fuel/input orders reduced with a `prepaid_expenses` refund on a newly started shock |
+| Tick / Night caller | `createSupplyShockSystem` runs `advanceSupplyShocks` in the `supplyShocks` tick slot each tick (after `markets`); the expiry is therefore observed on the shock's end-date tick, not only at Night |
+| Observation | `SUPPLY_SHOCK_STARTED`, `SUPPLY_SHOCK_EXPIRED`, `FUEL_RATIONED` notices; `get_observation.fuel.quoteCentsPerL`; `get_input_market` shock ids/multiplier/rationing |
+| Ledger effect | Active rationing refunds the prepaid delta (`cash` debit / `prepaid_expenses` credit); price shocks only change the quote, no ledger posting |
+| Exact symbols | `src/farmbench/engine/supply-shocks.ts#supplyShockExpired`, `#activeSupplyShocks`, `#expireSupplyShocks`, `#supplyShockPriceMultiplier`, `#supplyShockRationingPct`, `#advanceSupplyShocks`, `#revalidateSupplyShockExposure`, `#createSupplyShockSystem`; `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` |
+| Evidence class | source-verified |
 
-## Findings touching this stage
+## Gate decision
 
-- **D-08 (Medium):** `revalidateSupplyShockExposure` is called only when at least one shock newly `started` or `expired` (`supply-shocks.ts:338-345`) and only for `startedCategories` (`:444`). A rationing shock already active when the agent places a delivery never caps that new order, because `refuel`→`scheduleFuelDelivery`/`orderYardFuel` never call `supplyShockRationingPct`. The advisory `get_input_market` therefore promises a rationed availability the settlement path does not enforce. Exact fix and regression scenarios in `findings-and-fixes.md`.
+- **Repeatable and economical:** pass — an expired shock cannot keep taxing later quotes; a second delivery re-quotes from the current active set.
+- **Residual robustness:** D-09 (Low) — the rationing helper relies on caller filtering.
 
-## Resolved since prior audit
+## Findings tied to this stage
 
-Active-only shock expiry and the absence of stale post-expiry taxation were
-re-derived as live and are not re-reported as open.
+- **D-09** (Low) — `supplyShockRationingPct` has no clock guard.

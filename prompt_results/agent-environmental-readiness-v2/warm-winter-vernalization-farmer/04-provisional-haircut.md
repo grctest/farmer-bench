@@ -1,55 +1,101 @@
-# Stage 4 — Provisional haircut
+# 04 — Provisional haircut (does the planting-window / vernalization haircut reach yield and grade?)
 
-Question: does the planting-window winter-survival/vernalization haircut reach yield potential and
-final grade, or is it published but uncalled?
+**Question.** Does the planting-window winter-survival/vernalization haircut
+reach yield potential and final grade, or is it published but uncalled?
 
-Docs: `lat.md/crops.md#Planting timing and weather losses`, `lat.md/crops.md#Yield and harvest`,
-`lat.md/scoring.md#NAV and outcomes`.
-Sources: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`,
-`src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS`,
-`#calibratedPlantingYieldFactor`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`,
-`src/farmbench/engine/yield.ts#yieldPotential`,
-`src/farmbench/engine/observe-views.ts#harvestExplainView`,
-`src/farmbench/engine/crop-valuation.ts#growingCropValueCents`.
+**Evidence class:** `runtime-probed` (seed 1), `source-verified`, `doc-verified`.
 
-## What works
+## What exists
 
-- **source-verified** planting-date fitness is live and persisted: `applyPlantCompletion` computes
-  `calibratedPlantingYieldFactor` (winter wheat optimum Jan DOY 244-263 with late tiers) times
-  herbicide-carryover and unharvested-carryover factors, then a 0.7 late-insurance factor when
-  `finalPlantingCoverage` returns `void_uninsured` (`crop-completion.ts` lines 850-868, 1056, 1147;
-  `timing-curves.ts` lines 353-360, 402-419, 1020-1033).
-- **source-verified** `yieldPotential` multiplies soil class, planting fitness, seed quality and
-  population, so the planting-window penalty reaches the harvested yield ceiling
-  (`yield.ts` lines 18-22).
-- **source-verified** a standing winter crop is marked into NAV by GDD progress against net price
-  (`crop-valuation.ts` lines 42-67; `scoring.ts` lines 1487-1499), so a warm winter that lowers GDD
-  progress lowers the year-end mark.
-- **source-verified** the frost-hardened winter-wheat kill gate is separate and live
-  (`crop-kill-gates.ts#frostKillGate` with `winterWheat: true`).
+There is **no** separate "winter-survival haircut" function in the engine. Winter
+crop risk is priced by two live mechanisms:
 
-## Gaps
+1. **Planting-window (late-sowing) yield factor** —
+   `CALIBRATED_PLANTING_WINDOWS.winter_wheat`
+   ([timing-curves.ts](/workspace/farmer-bench/src/farmbench/engine/timing-curves.ts:309)):
+   optimal DOY 244–263, late tiers 264–275 at 0.5 %/day and 276+ at 1 %/day,
+   plus a 4 °C minimum soil gate. `calibratedPlantingYieldFactor` computes the
+   factor ([timing-curves.ts](/workspace/farmer-bench/src/farmbench/engine/timing-curves.ts:402))
+   and it **is called** on planting settlement
+   (`applyPlantCompletion` → `plantingFitness` →
+   `yieldPotential`, [crop-completion.ts](/workspace/farmer-bench/src/farmbench/engine/crop-completion.ts:851),
+   [crop-completion.ts](/workspace/farmer-bench/src/farmbench/engine/crop-completion.ts:1057)).
+   A sowing after the published final planting date (`finalPlantingDay: 290`)
+   additionally takes `FINAL_PLANTING_VOID_FACTOR = 0.7` through
+   `lateInsuranceFactor`.
+2. **Vernalization gate** — `effectiveGddForDay`/`stageForStandGdd`
+   (see 03-development-gate): chilling shortfall stalls stage and harvest.
 
-- **source-verified (Medium, V6)** the growing-crop mark has no feasibility factor: an
-  unsatisfied-vernalization stand, a stalled stand, or one past its harvest window is still valued
-  as a growing asset. That mutes the economic signal of a failed winter and can inflate NAV.
-- **source-verified (Low, F4)** `harvestExplainView` never emits a `vernalization` limiter
-  (`observe-views.ts` lines 2970-3327), so the agent sees stand quality and moisture losses but not
-  the developmental gate that delayed or blocked the stand.
-- **source-verified** there is no separate winter-survival curve for winter wheat: the only
-  winter-specific pricing is the generic planting-date curve plus the frost kill gate. The
-  "winter-survival haircut" is not a named, distinct mechanism.
-- **source-verified** the vernalization fraction affects stage and GDD, not any quality channel
-  (`DailyQualityInputs` has no vernalization channel), so a warm winter has no graded yield effect
-  beyond timing and the NAV progress mark.
+## Probe results (seed 1)
+
+Published planting-window factor:
+
+| Jan DOY | Run day | Factor |
+|---:|---:|---:|
+| 250 | 191 | 1.0 |
+| 263 | 204 | 1.0 |
+| 264 | 205 | 0.995 |
+| 275 | 216 | 0.94 |
+| 276 | 217 | 0.93 |
+| 290 | 231 | 0.79 |
+| 309 | 250 | 0.60 |
+
+Real planting through the public dispatcher, same seed, two dates:
+
+| | sown at DOY 250 (run day 191) | sown at DOY 309 (run day 250) |
+|---|---:|---:|
+| `plant_field` | OK | OK |
+| `plantingFitness` (zone stand) | 0.994 | 0.72 |
+| `yieldPotentialPerAcre` Z-01 | 64.922 | 47.026 |
+| `yieldPotentialPerAcre` Z-02 | 49.984 | 36.206 |
+
+So the planting-window haircut **does reach yield potential** and therefore the
+standing crop's valuation and the eventual lot quantity.
+
+## What does not reach grade
+
+- `harvestGrade(moisturePct, testWeightLbPerBu, ...)` takes only moisture and
+  test weight ([harvest.ts](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:280));
+  `plantingFitness` and `vernalizationHours` are never inputs. Probe:
+  `harvestGrade(12.5, 60) → 'US No. 1'`, `(12.5, 50) → 'light test weight'`,
+  `(20, 60) → 'high moisture'`.
+- A short-chilled stand does not get a grade penalty; it is prevented from
+  reaching maturity at all (stage hold), and the harvest is then refused.
+
+## What is broken or missing
+
+- **F-02 (High):** the harvest end of the haircut cannot be observed in a
+  365-day run. A mature winter-wheat zone at year 0 day 250 returns
+  `OUTSIDE_HARVEST_WINDOW` with `requiredHorizonDays: 730`, window
+  `{ startDay: 127, endDay: 507 }` and reason
+  `"year-offset harvest is unreachable in a 365-day run"`
+  ([harvest-gates.ts](/workspace/farmer-bench/src/farmbench/tools/harvest-gates.ts:59)).
+  At `yearIndex: 1`, day 192 the same call books `WO-002` (OK). The 365-day score
+  therefore never sees a winter-wheat yield or grade.
+- **F-06 (Medium):** even outside the horizon, the winter/vernalization haircut
+  never reaches the final grade (yield-only). If a grade dock is intended for a
+  chilling-short or late-sown stand, no helper passes it to `harvestGrade` or
+  `harvestQualityOverlay`.
+- **F-04 (Medium, repeated):** the late-planting hedge is not visible pre-plant
+  in `get_crop_guide` (only `vernalizationIncluded` is shown).
 
 ## Fix
 
-- `observe-views.ts#harvestExplainView`: add a `vernalization` limiter with loss share
-  `1 - vernalizationProgress(...)` when the stand is unsatisfied.
-- `crop-valuation.ts#growingCropValueCents`: apply a published feasibility haircut for unsatisfied
-  vernalization past a threshold, `stage === 'failed'`, or a closed harvest window, and expose it in
-  `get_nav_breakdown`.
-- If winter survival is meant to be a real factor, add a named hardening/survival curve keyed to
-  planting date and cold exposure and register its calibration; otherwise remove the
-  "winter-survival" wording from the docs.
+- If a 365-day winter-wheat cycle is intended, add a same-year winter-wheat
+  completion path (e.g. an April-sown spring-wheat variant) or publish the
+  `OUTSIDE_HARVEST_WINDOW` horizon at planting (`plant_field` refuses winter
+  wheat with `enablingTool: 'season --days 730'`).
+- If a grade dock is intended for a chilled-short / late-sown stand, feed
+  `plantingFitness` or a vernalization-completion factor into the harvest quality
+  overlay; otherwise document that the planting-window haircut is yield-only.
+
+## Evidence
+
+- Probe: [`probes/probe-04-window-haircut.seed1.ts`](probes/probe-04-window-haircut.seed1.ts)
+  → [`probes/probe-04-window-haircut.seed1.out`](probes/probe-04-window-haircut.seed1.out).
+- Source: `timing-curves.ts#CALIBRATED_PLANTING_WINDOWS`,
+  `#calibratedPlantingYieldFactor`; `crop-completion.ts` (plantingFitness /
+  yieldPotentialPerAcre); `harvest.ts#harvestGrade`;
+  `harvest-gates.ts#harvestWindowBlock`; `registry-work-order-harvest.ts`.
+- Docs: `lat.md/crops.md#Planting timing and weather losses`,
+  `lat.md/crops.md#Yield and harvest`.

@@ -1,155 +1,310 @@
-# Findings and fixes — irrigation and water-rights farmer
+# Findings and fixes
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days · every finding is **source-verified** (no runtime probe, no tests run).
+Re-derived from current source on 2026-12-29 for
+`prompts/scenario-prompts/27-irrigation-water-rights-farmer.md`. Evidence class `source-verified`
+unless stated; no runtime probe was executed.
 
-**Ranking:** Critical = core-loop blocker / state corruption / harness crash / money mint. High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap. Medium = partial mechanic, hidden state, or material agent friction. Low = localized schema/document/helper drift.
-
-**Counts:** Critical 0 · High 2 · Medium 5 · Low 4 · Resolved 1.
-
----
-
-## F27-01 — [Resolved] VRI half-water bug is fixed in current source
-
-- **Claim in prompt:** `settleVariableIrrigation` acreage-weights zone depth but charges full ordered mm, so two equal zones receive half the paid water (listed as "Still open (High)").
-- **Current source:** `src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation` (L101–125) assigns `appliedMm` in full to every zone (L120) and `effectiveMm = appliedMm × factor` (L121); `applyIrrigateCompletion` (`water-rights.ts:1893–1901`) acreage-weights only the *effective* mm, and charges unweighted `appliedMm × order.acres` (`water-rights.ts:1911–1932`). Git commit `2bd5e8f9c` (historical lead) removed the old `zoneMm = appliedMm × zoneAcres / totalAcres`.
-- **Verdict:** no longer reproduces — source-verified. Not counted as an open finding.
-- **Regression (positive):** a two-equal-zone field with no VRI record receives `appliedMm` effective water in each zone (not `appliedMm/2`) and rights are charged once for `appliedMm × fieldAcres`.
-- **Regression (negative):** zone factors of 0.5 each yield half effective root-zone water *because the agent set 0.5*; no additional acreage haircut appears.
+Fixed frame for every regression below: ruleset `realism_v1`, difficulty `standard`, opening =
+default `buildStartingState` (40-ac `home_place_40` lease, field `F-001` with two opening strip
+zones + `gridRef`), horizon 365 days, seed supplied by the test harness.
 
 ---
 
-## F27-02 — [High] Provider schemas under-advertise the core arguments of VRI, fertigation and sensor irrigation
+## IRR-01 — Critical — zoned-field irrigation bypasses all water accounting
 
-- **Where:** `src/farmbench/tools/registry.ts#mutationToolArgKeys` (L392–413) — `argWords(key)` word-matching against `${description} ${name} ${action}`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (L297–325) and `#COMMON_TOOL_ARG_KEYS` (L1199–1357) do contain the keys, but `fallbackInputSchema` (registry.ts L435–465) drops them.
-- **Why:** this fails the "Exposed" gate — *"exported schema admits every handler action, argument, alias, and required alternative"*. Concretely:
-  - `set_variable_irrigation` (`crop-animal-expansion.ts:253–288`) provider schema omits `rates` and `field_id` (description never says "rate" or "field"); handler reads both.
-  - `schedule_fertigation` (`crop-animal-expansion.ts:349–443`) omits `mm`, `productId`, `rateLbPerAcre` (description says "irrigation and fertilizer orders", never "mm"/"product"/"rate").
-  - `schedule_irrigation` (`crop-animal-expansion.ts:294–343`) omits `field_id` and `mm`.
-  - Dispatcher validation still accepts them through the broad domain `validationSchemaFor` (registry.ts L260–279, L882–885), so they are direct-call reachable but not schema-discoverable — a schema-driven provider cannot express the persona's whole precision-water strategy without guessing undeclared keys.
-- **Exact fix:** in `src/farmbench/tools/registry.ts`, extend `mutationToolArgKeys` with an explicit per-tool allowlist (e.g. `MUTATION_REQUIRED_ARG_KEYS: Record<string, readonly string[]>`) seeded from `handlerArgSurfaceFor(name, {strict:true})` and `REQUIRED_TOOL_ARGS`, so every key in the audited handler surface is retained even when the description omits its word. Concretely add `{ set_variable_irrigation: ['fieldId','field_id','rates'], schedule_fertigation: ['fieldId','field_id','mm','productId','product_id','rateLbPerAcre'], schedule_irrigation: ['fieldId','field_id','mm'] }` to that allowlist and keep `aliasExpandedSchema` parity. Do not relax `additionalProperties:false` or the ignored-argument policy.
-- **Positive regression:** `exportToolSchemas()` entries for the three tools each include exactly the listed keys (both alias spellings), and a call using them validates at `validateToolArgs` and reaches the handler.
-- **Negative regression:** a call omitting `rates` / `productId` still receives `VALIDATION_ERROR` with a named path (never a silent no-op or a defaulted 5 mm/0 rate), and unknown keys are still refused/echoed per policy.
-- **Evidence class:** source-verified.
+**Status:** open (source-verified).
+**Where:** `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (`case 'irrigate_run'`),
+`src/farmbench/engine/crop-zone-commit.ts#ZONE_DE_OPS`, `src/farmbench/engine/scheduler/index.ts`
+(the `deGated && deZoned` completion skip + per-zone fan-out), versus
+`src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`.
 
----
+**What happens.** `buildStartingState` gives `F-001` two opening zone strips on every standard
+run (`scenario.ts#buildOpeningStripZonesForField` → `attachRealismZonesToField`). `irrigate_run`
+is in `ZONE_DE_OPS`, so the scheduler never calls `applyCropWorkOrderCompletion` for an irrigation
+order on a zoned field; it calls `applyZoneDECommit` per zone instead. That branch only adds
+`effectData.mm` to `field.zoneSoils[zoneId].waterMm` (+ `saturation`). It never:
+- charges `water.rights[].usedMl` (so the annual cap can never bind — the remaining budget is
+  always full at the order gate);
+- appends an `IRR-` `irrigationEvents` record (so `pumpedTodayLitres` stays 0 and the daily
+  well-capacity gate never tightens);
+- posts the `utilities`/`cash` pumping-energy ledger entry;
+- applies stage weighting, pivot uniformity, setback efficacy, VRI factors or the burst-pipe
+  settlement gate;
+- updates `field.soil.waterMm`, which is what the agronomy ET-deficit / Ky path reads.
 
-## F27-03 — [High] Winterisation fee posts before the order can bind; a retry charges again
+Result: on the only field in the default opening, water is free, unlimited and agronomically
+inert. This blocks the persona's core loop and makes any 365-day economics undefined.
 
-- **Where:** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` — cash/ledger post at L2511–2553 (6,000c at L2526), activation at L2561–2573, stamp at L2583; `src/farmbench/engine/water-rights.ts#applyWinteriseCompletion` L1232–1254 (stamp only; explicitly never charges).
-- **Why:** with `machineId` + `operatorId` supplied, `maybeActivationCropWorkOrder(requireRunnable:false)` can return `QUEUED` or an implementation/capability failure; the field then has `winterised === false`, so the `ALREADY_CONTAINED` guard at L2499–2510 does not fire on a retry and a second 6,000c is debited. Omitting both ids skips activation and stamps directly (L2574–2597), so the fee can also bypass equipment binding entirely.
-- **Exact fix:** key the close-out fee once per field-year (mirror `burstIrrigationRepairOnceKey`) — add a persisted marker such as `winterise:<fieldId>:<yearIndex>` on `programsState.applications` or a dedicated `water.winterisationCharges` set; check it before L2511, and post the fee only after the order completes/stamps. On failed or queued activation return `chargePosted:false`, the fee quote, and `enablingTool:'start_work_order'`/`activate_work_order` without touching cash. Keep `applyWinteriseCompletion` as the single stamp writer.
-- **Positive regression:** one winterise call on an irrigated field before day 280 stamps the field and produces exactly one balanced 6,000c `utilities`/`cash` entry.
-- **Negative regression:** a call whose machine binding fails leaves cash unchanged and the field unstamped; an immediate retry does not post a second charge; a dryland field returns `NO_IRRIGATION_SYSTEM` with no fee.
-- **Evidence class:** source-verified. Historical lead: prior `irrigation-winterisation-farmer` audit W1 (same mechanism).
+**Fix (exact symbols).**
+1. Delete the `'irrigate_run'` case (or make it a no-op) in
+   `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` and remove `'irrigate_run'`
+   from `ZONE_DE_OPS`, so the scheduler's `!(deGated && deZoned)` guard routes irrigation through
+   `applyCropWorkOrderCompletion` → `applyIrrigateCompletion` exactly once per order.
+2. If a per-zone split is still wanted, extract the water accounting from
+   `applyIrrigateCompletion` into a shared `settleIrrigationPass(state, order, effectData,
+   completedClock)` and call it once from the scheduler when the final covered zone commits
+   (`committedZones.length >= order.zones.length`), not once per zone.
+3. Make the zoned agronomy path read `field.soil.waterMm` (or thread `zoneSoils[].waterMm` into
+   the per-zone ET stress) so the water the farmer pays for reaches yield (see IRR-07).
 
----
-
-## F27-04 — [Medium] Winterisation overdue alert fires on dryland fields; enabling hint is a dead end
-
-- **Where:** `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts` L1275–1293 (alert `winterisation:${field.id}`, high severity, `enablingTool:'winterise_irrigation'`). Contrast the correct predicate at L1361–1367.
-- **Why:** the alert is gated only by `winterisationStatus`, which is true for any field past day 280 without a current-year stamp. A dryland field with no water right and no pivot therefore raises "irrigation is not winterised… call winterise_irrigation", but `createWinteriseIrrigationWorkOrder` refuses it with `NO_IRRIGATION_SYSTEM` (`registry-work-orders.ts:2459–2472`). Materially misleading and wastes one of the bounded eight alert slots.
-- **Exact fix:** in `observe-alerts.ts` L1275, add the same gate used at L1361: `const hasSystem = hasIrrigationSystem({...(state.water ? {water:state.water} : {}), fieldId: field.id, ...(field.pivotUniformityPct !== undefined ? {pivotUniformityPct: field.pivotUniformityPct} : {})}); if (winter.overdue && hasSystem) { …push alert… }`. Optionally include the field ids in the alert data.
-- **Positive regression:** an irrigated field with a right and no stamp on day 281 raises exactly one high-severity winterisation alert naming a registered tool that accepts the field.
-- **Negative regression:** a dryland field (no right, no pivot) at day 300 raises no winterisation alert, and no alert names a tool that would refuse `NO_IRRIGATION_SYSTEM`.
-- **Evidence class:** source-verified. Historical lead: prior W3.
-
----
-
-## F27-05 — [Medium] A hard freeze before day 280 cannot burst an unwinterised system
-
-- **Where:** `src/farmbench/engine/water-rights.ts#winterisationStatus` L1068–1075 (`overdue: !winterised && input.day > WINTERISATION_DEADLINE_DAY`) and `#burstPipeOutcome` L1093–1102 (`if (input.winterised || !input.overdue || !input.coldSnap) return failed:false`).
-- **Why:** `overdue` is the calendar term and wins before `coldSnap`; an irrigated field that is unwinterised but meets a genuine hard freeze on day 200 never bursts and pays no 65,000c, circumventing the priced close-out incentive. The deadline is a compliance date, not a physical freeze threshold.
-- **Exact fix:** change the gate to `if (input.winterised || !input.coldSnap || !(input.overdue || input.hardFreeze)) return failed:false`, derive `hardFreeze` from the Night `tMinC` against a published `BURST_HARD_FREEZE_THRESHOLD_C` constant in `water-rights.ts`, and have `winterisationStatus` additionally publish `hardFreezeRisk` and the threshold so the status tool/observation can warn before the freeze. Keep `clearBurstFromField` and the once-keyed repair charge unchanged.
-- **Positive regression:** an unwinterised irrigated field with `tMinC < threshold` on day 200 bursts, posts 65,000c once and sets a 21-day irrigation lock that `PIPE_BURST_ACTIVE` refuses until `repair_burst_pipe`.
-- **Negative regression:** a winterised field, or an unwinterised field on a mild night, never bursts; an early freeze alone cannot double-charge.
-- **Evidence class:** source-verified. Historical lead: prior F3 (still present).
-
----
-
-## F27-06 — [Medium] `checkIrrigationFeasibility` trusts a caller-supplied drought severity
-
-- **Where:** `src/farmbench/engine/water-rights.ts` — `IrrigationFeasibilityInput.droughtSeverity?` (L689) used at L828 as `clamp(input.droughtSeverity ?? 0, 0, 1)`.
-- **Why:** the well-capacity drought cut is the only transient capacity discount; a direct caller can pass `0` to raise deliverable mm above the state-derived cap. Both public callers are safe (`field-work-irrigation-gates.ts:73` and `observe-alerts.ts:3831` pass `droughtSeverityForState(state)`), so this is a defense-in-depth/caller-trust gap, not a demonstrated public-surface exploit.
-- **Exact fix:** remove the `droughtSeverity` input from `IrrigationFeasibilityInput` and resolve it internally via an injected `state: FarmState` parameter (or brand the argument as `ignored` and always call `droughtSeverityForState(state)` inside the helper). Mirror the change in `field-work-irrigation-gates.ts:73` and `observe-alerts.ts:3821–3831` so both omit the argument.
-- **Positive regression:** under an active high-severity drought, feasibility returns the same `capacityMm` as `wellCapacityMm(well, acres, droughtSeverityForState(state), sourceType)` minus already-pumped depth.
-- **Negative regression:** passing `droughtSeverity: 0` (or NaN/negative) cannot increase `capacityMm`; the boundary `WELL_CAPACITY_EXCEEDED` code and `suggestedMm` remain unchanged for honest callers.
-- **Evidence class:** source-verified. Historical lead: prior drought F3.
+**Regression — positive.** After a zoned-field `irrigate_field` completion, assert
+`water.rights[0].usedMl` increased by `mm × acres × 4046.8564224 / 1e6`, exactly one
+`IRR-<orderId>` event exists, the ledger has one balanced `utilities`/`cash` posting for the
+energy, `get_water_status.fields[].pumpedTodayMm > 0`, and `field.soil.waterMm` increased.
+**Regression — negative.** Re-running the completion for the same completed order does not add a
+second event or debit; a request above the remaining annual volume is refused at the order gate
+with `WATER_RIGHT_EXCEEDED`.
 
 ---
 
-## F27-07 — [Medium] `get_water_status` projected-energy advisory is unreachable through validated arguments
+## IRR-02 — High — VRI × stage weight mints soil water beyond the metered depth
 
-- **Where:** `src/farmbench/tools/registry/water.ts#get_water_status` reads `plannedMm`/`plannedAcres` (L127–128) and computes `projectedEnergyCostCents` (L261–307), but as a read tool its validation schema is the narrowed paging/id set from `registry.ts#readToolArgKeys` (L346–389) via `validateToolArgs` (`runner/tool-validation.ts:290`, `aliasExpandedSchema` for reads).
-- **Why:** a validated caller cannot supply the two arguments, so the handler always takes the `undefined` branch and never publishes the energy estimate the description implies. Material agent friction for a persona that tracks energy cost.
-- **Exact fix:** add `plannedMm` and `plannedAcres` to `READ_ARG_ALLOWLIST` (or `ENV_READINESS_ARG_KEYS` with the handler surface recorded) in `src/farmbench/tools/registry.ts`, and declare both as finite non-negative numbers in `toolArgSchema` (`input-schema-fallbacks.ts`). Keep the value labelled `projectedEnergyAdvisory: true`.
-- **Positive regression:** `get_water_status {plannedMm: 10, plannedAcres: 40}` returns `projectedEnergyCostCents` matching `irrigationEnergyCostCents` for the field's well and tariff.
-- **Negative regression:** the same call without the arguments returns no projected field (no fabricated default), and an unknown key still fails `VALIDATION_ERROR`.
-- **Evidence class:** source-verified.
+**Status:** open (source-verified arithmetic).
+**Where:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (`settlement` /
+`weightedMm` / `deliveryFactor` / `effectiveMm` / `volumeMl`),
+`src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation`,
+`src/farmbench/engine/water-rights.ts#irrigationStageWeight`.
 
----
+**What happens.** The right and the energy bill are metered on `appliedMm`
+(`volumeMl = irrigationVolumeLitres(appliedMm, order.acres)`), while the soil-water increment is
+`effectiveMm = appliedMm × (acreage-weighted VRI mean) × stageWeight × uniformityFactor ×
+setback.efficacyFactor`. On the opening corn crop at `flowering` (`IRRIGATION_STAGE_WEIGHTS
+['corn:flowering'] = 1.5`) with `set_variable_irrigation` factors 1.5 on every zone:
+`effectiveMm = appliedMm × 1.5 × 1.5 = 2.25 × appliedMm`. A mean factor below 1.0 likewise
+discards water that was paid for. The well-capacity clamp also bounds `appliedMm` only, so the
+soil can gain more than the well can deliver.
 
-## F27-08 — [Medium] `applyIrrigateCompletion` has no in-function idempotency guard
+**Fix.** One authority for the depth that is both charged and applied:
+- either compute `volumeMl` / `usedMl` / energy from `effectiveMm` (so the meter follows the
+  water that lands in the root zone), or clamp `effectiveMm` to `appliedMm` before writing soil
+  water;
+- make `irrigationStageWeight` a yield/quality weighting rather than a soil-water multiplier
+  (keep the stage-weighted demand in the advisory/ET model, not in volume);
+- require the VRI map to be a redistribution (acre-weighted mean `= 1.0`, or reframe factors so a
+  factor > 1 is only a description of relative delivery, not an absolute multiplier).
 
-- **Where:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` — event `IRR-${order.id}` appended unconditionally (L1938–1953), `usedMl` incremented unconditionally (L1933–1937), cash debited unconditionally (L2082–2088). Dedup invariant exists at `invariants-sensing-marketing-water.ts:417`.
-- **Why:** a repeated direct completion of the same order would duplicate the event ID (throwing the invariant), double-count the annual right and double-debit cash. Normal public flow is single-shot because `scheduler/index.ts:2675` settles only `status === 'complete'`, so this is a guard-path hazard rather than a demonstrated public money mint.
-- **Exact fix:** at the top of `applyIrrigateCompletion`, return `state` unchanged when `(state.water?.irrigationEvents ?? []).some(e => e.id === \`IRR-${order.id}\`)`; alternatively introduce a once-key helper mirroring `burstIrrigationRepairOnceKey` and use it for the event append, `usedMl` and ledger posting together. Keep the deterministic event id.
-- **Positive regression:** the first completion posts one event, one `usedMl` delta and one  balanced ledger entry.
-- **Negative regression:** calling the same order id twice produces byte-identical state to one call (no second event, no second debit, no invariant throw).
-- **Evidence class:** source-verified.
-
----
-
-## F27-09 — [Low] Water structural invariants omit VRI settlement, frost and burst stamps
-
-- **Where:** `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState` (L71–82) / `#assertWater` (L359–432) validates rights, wells, events and last-irrigation only. `field-state.ts:208–267` declares `frostGuardOrdinal`, `frostGuardSurvivalFactor`, `vriSettlement`, `winterisedYearIndex/Day`, `burstUntilDay`, `burstCostPosted`; `water-operations.ts:38–120` declares `extendedSystems.waterOps.frostArms`. Partial checks exist at `invariants-extra.ts:133–147` (VRI rates) and `:1337–1358` (frost arms) and `invariants-foundation.ts:126` (winterised date), but not in this named authority.
-- **Why:** the "Settled and durable" gate expects the named invariant to cover the loop's persisted state; drift between split modules could let a malformed `vriSettlement` or burst stamp reach a tick.
-- **Exact fix:** extend `assertWater` (or add `assertIrrigationSeams(state)` called from L78) to check: unique `vriSettlement.zoneId`s, finite non-negative `appliedMm/effectiveMm/acres` with `effectiveMm ≤ appliedMm × 1.5 + ε`; `frostGuardOrdinal` as an optional safe integer with `frostGuardSurvivalFactor ∈ [0,1]`; `burstUntilDay` optional safe integer with `burstCostPosted` boolean consistency; `frostArms` length ≤ 24 and unique ids (reuse the constants from `water-operations.ts`).
-- **Positive regression:** a valid settled field with zones, a frost guard and a repaired burst passes `assertStateInvariants` and survives a tick/phase/year boundary.
-- **Negative regression:** a duplicated zone id, `effectiveMm > appliedMm×1.5`, or a non-integer `burstUntilDay` throws a typed invariant error before settlement.
-- **Evidence class:** source-verified.
-
----
-
-## F27-10 — [Low] `frostHarvestGateForField` has no external production caller
-
-- **Where:** `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` (L810–842) — internally calls `frostHarvestGate` + `assertFrostHarvestGateParity`, but grep finds no import/call site outside the definition. Live harvest gating uses `frostHarvestGate` directly in `registry-work-order-harvest.ts:533/874` and `registry-work-orders.ts:1087`. `lat.md/weather.md:27` claims water operations delegates through this helper.
-- **Why:** doc/source drift; the perennial-block fallback (`field.perennialBlock?.cropId`) implemented in the helper is never reached from a public tool path.
-- **Exact fix:** call `frostHarvestGateForField(field, forecastMinC, override)` from `src/farmbench/tools/registry-work-order-harvest.ts` at L533 and L874 (and from `registry-work-orders.ts:1087` where a field is available) instead of the raw `frostHarvestGate({cropId,…})`, and keep `assertFrostHarvestGateParity` as the internal check. If the intent is advisory-only, mark the helper `@deprecated` in `lat.md/weather.md` instead.
-- **Positive regression:** a pure perennial-block field (no annual stand) receives the same frost verdict through `harvest_field` as an annual stand of that crop.
-- **Negative regression:** annual-stand harvest verdicts remain byte-identical and parity assertions still pass.
-- **Evidence class:** source-verified.
+**Regression — positive.** With VRI 1.5 on all zones and corn at `flowering`, assert
+`usedMl`/energy account for the full depth that reached soil, and the annual limit is never
+exceeded by the amplification.
+**Regression — negative.** A neutral VRI map (all 1.0) at seedling stage (`0.7`) must not
+multiply soil water beyond the ordered depth; a VRI mean of 0.5 must not silently throw away half
+of the paid volume without a notice.
 
 ---
 
-## F27-11 — [Low] Caller-input notice mislabels engine-created effect keys as ignored
+## IRR-03 — High — VRI unit test contradicts current implementation; prior F27-01 wording is stale
 
-- **Where:** `src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING` (L1542–1551) declares `pivot_uniformity`/`growth_stage` "refused"; `resolveIrrigationCallerInputs` (L1656–1671) echoes `growthStage`/`uniformityPct` into `ignoredArgs`, and notice `WATER_CALLER_INPUT_IGNORED` (L2030–2051) reports them as ignored — yet `resolveIrrigationAuthority` uses those same values as fallbacks when persisted `field.pivotUniformityPct`/`cropStand.stage` are absent (L1857–1869).
-- **Why:** no settlement value is forged (persisted state wins when present), but an agent is told its value was discarded while it actually influenced delivery on unmetered/no-stand fields — materially confusing disclosure.
-- **Exact fix:** in `resolveIrrigationCallerInputs`, do not classify the engine-created effect keys as ignored when `resolveIrrigationAuthority` consumes them; report them as `usedAsFallback` with `authority: 'effectData'`, and update `WATER_CALLER_INPUT_HANDLING` to read `'fallback_when_unmetered'` instead of `'refused'`. Keep genuine caller price/grade/permit keys refused.
-- **Positive regression:** an unmetered field whose order effect supplies `uniformityPct` shows `usedAsFallback` in the receipt and the resulting `deliveryFactor` matches that value.
-- **Negative regression:** when persisted state exists, the engine value wins and no `usedAsFallback` entry appears; caller-supplied price/grade keys remain in `ignoredArgs`.
-- **Evidence class:** source-verified.
+**Status:** open (source-verified contradiction).
+**Where:** `tests/unit/engine/precision-p2-fixes.test.ts` lines 69-89 vs
+`src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation`.
+
+**What happens.** The committed test calls `settleVariableIrrigation(field, 100)` on 60/40-ac
+zones with factors 0.5 and 1.5 and expects `Z1.effectiveMm === 30` and `Z2.effectiveMm === 60`
+(the pre-fix acreage-weighted share: `100 × 60/100 × 0.5`). Current code returns
+`appliedMm = 100`, `effectiveMm = 50` (Z1) and `150` (Z2). The implementation was changed in
+commit `2bd5e8f` (2026-11-30) to apply the full ordered depth per zone without updating the test.
+
+Note on the prior audit lead **F27-01** ("settleVariableIrrigation acreage-weights zone depth but
+charges rights for the full ordered millimetres, so two equal zones receive half the paid water"):
+as worded this no longer reproduces in source — the zone depth is no longer acreage-weighted. The
+paid-water / delivered-water mismatch it described still exists in a different form and is
+recorded as **IRR-02**.
+
+**Fix.** Pick one authority and align implementation, test and docs: either
+(a) keep full-depth-per-zone, update the test to expect 50/150 and update the docstring in
+`variable-irrigation.ts`; or (b) revert to an acreage-share distribution and make the right charge
+match the sum of zone depths. Add a single test that pins the invariant
+`Σ(zone.appliedMm × zone.acres) === orderedAppliedMm × totalAcres`.
+
+**Regression — positive.** `settleVariableIrrigation` on 60/40 zones at 100 mm / 0.5 / 1.5
+returns the chosen authoritative values and the invariant test passes.
+**Regression — negative.** Per-zone `effectiveMm` can never exceed `appliedMm × 1.5`, and the
+sum over zones equals the field-level settlement used by `applyIrrigateCompletion`.
 
 ---
 
-## F27-12 — [Low] Frost-arm eligibility can be steered by caller `forecastMinC` / `targetDay`
+## IRR-04 — Medium — no pre-freeze alert; caller `forecastMinC` can bypass the frost-arm gate
 
-- **Where:** `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` `frost` case L113–156 — `targetDay` and `forecastMinC` come from the call, and `frostProtectionEligibility` (water-rights.ts L1409–1425) gates the 18,000c purchase on `forecastMinC <= hardiness + 3` when supplied, defaulting to `dailyWeather(seed, forecastDay).tMinC`.
-- **Why:** a caller can claim a colder forecast to buy an arm on a night that will not actually freeze (or choose a later target day), paying for protection that cannot earn a guard; `advanceWaterOpsNight` still resolves on real `tMinC`, so there is no money mint, only mispriced advice and a possible wasted 18,000c. `AUDITED_TOOL_ARG_KEYS` marks both keys honoured, so this is intentional-but-risky disclosure rather than hidden state.
-- **Exact fix:** keep both keys but mark them explicitly `advisoryOnly` in `frostProtectionEligibility` use: always compute eligibility from `dailyWeather(seed, targetDay).tMinC`, and echo caller `forecastMinC` in `ignoredArgs` with a note that the Night uses actual weather. Alternatively clamp caller `forecastMinC` to a published band around the seeded forecast.
-- **Positive regression:** a frost arm bought on a genuinely cold seeded night passes eligibility and resolves at Night against that night's `tMinC`.
-- **Negative regression:** a caller-supplied artificially cold `forecastMinC` on a mild night cannot pass eligibility and return a survival guard; the 18,000c is not spent on an ineligible arm.
-- **Evidence class:** source-verified.
+**Status:** open (source-verified).
+**Where:** `src/farmbench/engine/water-operations.ts#waterOpsAlerts`,
+`src/farmbench/tools/registry/water-operations.ts` (`case 'frost'` → `forecastMinC` passed into
+`frostProtectionEligibility`), `src/farmbench/engine/observe-views.ts` alert fan-in.
+
+**What happens.** The only frost alert (`waterOpsAlerts`) requires an already-armed unresolved arm
+whose target ordinal has arrived; no alert points the agent at `manage_water_ops action:frost`
+before a freeze. Separately the `frost` handler accepts a caller-supplied `forecastMinC` and uses
+it for `frostProtectionEligibility` before falling back to `dailyWeather(seed, day)`, so a fake
+low forecast can arm protection in warm weather (only a wasted 18,000 c charge; Night still
+resolves on real weather).
+
+**Fix.** Add an alert when any field's tender crop has a seeded forecast `tMinC <=
+hardiness + FROST_PROTECTION_FORECAST_BUFFER_C`, with `enablingTool: 'manage_water_ops
+action:frost'`. In the handler, derive `forecastMinC` from `dailyWeather(seed, forecastDay)` when
+a seed is available, and echo a differing caller value in `ignoredArgs`.
+
+**Regression — positive.** A seeded cold-night forecast for a corn/soybean field emits an alert
+whose `enablingTool` resolves in the registry.
+**Regression — negative.** On a warm seeded day, `{action:'frost', forecastMinC:-50}` is refused
+(`NO_FORECAST_FROST`) and the caller value is reported in `ignoredArgs`.
 
 ---
 
-## Verified working (no finding)
+## IRR-05 — Medium — `test_well` is an economic sink (condition never degrades)
 
-- Rights: catalog price/capacity (`water.ts:368–372`), no caller price, annual cap carried across re-buy (`water-rights.ts:330`), ledger balanced (water.ts L462–470), right NAV with expiry haircut (`scoring.ts:390–403`).
-- Order-time gates: `assertIrrigationOrderGates` L26–137 (failed well/pump, feasibility, setbacks, 3rd-breach escalation) shared by all three irrigation entrances.
-- VRI: full-depth settlement and bounded factors (`variable-irrigation.ts:101–165`, fixed since prior audit); no saved-water double count.
-- Fertigation: two orders from one state with true atomic rollback (`crop-animal-expansion.ts:355–441`).
-- Frost: same-day Night resolution on actual seeded `tMinC`, stronger previous guard preserved (`water-operations.ts:463–541`).
-- Settlement: soil water → ET/Ky yield chain live (`agronomy.ts:182–197, 1941–2014`; `yield.ts:312–328`), pumping energy posted once per completion, sale outlets share one persisted lot-quality/lien gate.
-- Observation: `fieldDecisionProjection.waterService` built from persisted truth with `settlementInput: false` (`observe-alerts.ts:3843–3882`).
-- Registration: no duplicate tools; `TOOL_BY_NAME` throws on duplicates (`registry.ts:908–917`); all target tools provider-visible with correct phase.
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/registry/water.ts#waterToolEntries` (order 105);
+`src/farmbench/engine/water-rights.ts#wellCapacityMm`, `#acquireWaterRight`, `#defaultWell`.
+
+**What happens.** Every well is created at `condition = 100` (purchase and lazy default) and
+nothing in the tree ever lowers `well.condition` (the only writers are creation and the +5 test).
+`test_well` charges 25,000 c to add 5 clamped at 100, so on every reachable well it is a pure
+25,000 c debit with no state change.
+
+**Fix.** Add a well-condition wear path (e.g. per-ML or per-pumping-hour wear in the Night
+agronomy or machinery pass, with a seeded fault chance via the existing infrastructure-asset
+"well"/"pump" records), or reject `test_well` at condition 100 with `ALREADY_CONTAINED`/no debit.
+
+**Regression — positive.** Pumping N ML lowers the well condition and `wellCapacityMm`; a
+`test_well` then raises condition by 5 for 25,000 c.
+**Regression — negative.** `test_well` on a fresh 100-condition well does not debit cash.
+
+---
+
+## IRR-06 — Medium — pivot uniformity is caller-set and never degrades
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/registry/field-work.ts` (`inspect_pivot` metered write),
+`src/farmbench/engine/water-operations.ts#servicePivot`.
+
+**What happens.** `inspect_pivot` persists a caller-supplied `uniformityPct` directly onto
+`field.pivotUniformityPct`; nothing else writes it except the priced `servicePivot`. An agent can
+therefore set 100 for free or invent a clogged 60 to exercise the half-circle path, and no natural
+process ever clogs a pivot.
+
+**Fix.** Make `inspect_pivot`'s reading advisory (do not persist a caller number) and add an
+engine-driven uniformity degradation (e.g. per pumping hour, per water quality, seeded nozzle
+wear in the Night pass). Then `servicePivot` is the only restore path.
+
+**Regression — positive.** After enough pumping hours the persisted uniformity drops below 85 and
+`pivotUniformityFactor` < 1; `servicePivot` raises it by 8 for 6,000 c.
+**Regression — negative.** `inspect_pivot {uniformityPct: 100}` does not overwrite an
+engine-degraded 60.
+
+---
+
+## IRR-07 — Medium — zoned soil-water channel is not consumed by yield
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (writer),
+`src/farmbench/engine/agronomy.ts` / `src/farmbench/engine/yield.ts#etDeficitYieldFactor`
+(whole-field reader), `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` (reads
+`zoneSoil.nitrogenKgHa` only).
+
+**What happens.** `field.zoneSoils[zoneId].waterMm` is written by zone irrigation and by nothing
+else, and no agronomy or yield function reads it; the ET-deficit/Yield channel reads
+`field.soil.waterMm`. So even with IRR-01 fixed to write `usedMl` and energy, zoned irrigation
+would still not affect yield unless `field.soil.waterMm` or the zoned ET path is updated.
+
+**Fix.** Make the zoned stand's water stress consume `field.zoneSoils[zoneId].waterMm` via the
+same `etWaterQualityFactor`/`etDeficitYieldFactor` helpers, or declare `field.soil.waterMm` the
+single water truth for zoned fields and remove the dead `zoneSoils` water channel.
+
+**Regression — positive.** Lowering one zone's `zoneSoils[].waterMm` lowers only that zone's
+ET-deficit factor, leaving the other zone unchanged.
+**Regression — negative.** No code path reads `zoneSoils[].waterMm` for yield if the channel is
+intentionally removed (grep assertion in a unit test).
+
+---
+
+## IRR-08 — Low — `schedule_irrigation` exposes an ignored `mm` argument
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/input-schema-fallbacks.json` (`schedule_irrigation` keys:
+`action, fieldId, field_id, mm`), `src/farmbench/tools/registry/crop-animal-expansion.ts`
+(`schedule_irrigation` handler).
+
+**What happens.** The provider sees `mm`, but the handler always uses `advice.advisedMm` and never
+reads `input.mm`. A provider that sends a depth is silently ignored.
+
+**Fix.** Remove `mm` from the fallback key table for `schedule_irrigation`, or honour it as a
+bounded advisory override and echo a differing value in `ignoredArgs`.
+
+**Regression — positive.** The exported `schedule_irrigation` schema no longer lists `mm` (or an
+`mm` override changes the order up to `MAX_ADVISED_IRRIGATION_MM`).
+**Regression — negative.** Passing `mm: 99` cannot bypass the 50 mm advice cap.
+
+---
+
+## IRR-09 — Low — orientation reports zero well capacity before the lazy right exists
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/registry/water.ts#waterToolEntries` (`get_water_status`),
+`src/farmbench/engine/water-rights.ts#defaultWellCapacityLpm`, `#fieldWaterBudgetView`,
+`#DEFAULT_PUMP_EFFICIENCY`.
+
+**What happens.** On the opening `F-001` no `water` seam exists until the first feasibility call
+lazily creates the 25 ML right / 47.56 LPM well. `get_water_status` therefore reports
+`wellCapacityMmAtAcres = 0` and no well at orientation, and its `settledCostCentsPerMl` uses
+`DEFAULT_PUMP_EFFICIENCY` rather than the field's actual well efficiency.
+
+**Fix.** In `get_water_status` / `fieldWaterBudgetView`, when a parcel supports irrigation but no
+right exists, project the default (`defaultWellCapacityLpm(defaultRight(field, yearIndex))`)
+capacity for orientation; price `settledCostCentsPerMl` off the field well when present.
+
+**Regression — positive.** On the opening `home_yard` field, orientation reports the projected
+47.56 LPM default capacity and a nonzero expected cost.
+**Regression — negative.** A field with no irrigation features still reports zero and no well.
+
+---
+
+## IRR-10 — Low — `buy_water_right` echoes `acres` as ignored and always writes `field.acres`
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/registry/water.ts#waterToolEntries` (order 104),
+`src/farmbench/engine/water-rights.ts#acquireWaterRight`.
+
+**What happens.** `acres` is validated (`0 < acres ≤ field.acres`) but is added to `ignoredArgs`,
+and `acquireWaterRight` always sets `right.acres = field.acres` regardless of the supplied value.
+
+**Fix.** Either accept `acres` as a bounded partial right (write the caller value into
+`right.acres` and gate feasibility against it) or document it as validation-only and stop echoing
+it in `ignoredArgs`.
+
+**Regression — positive.** A partial purchase with `acres: 20` of a 40-ac field writes
+`right.acres = 20` and the feasibility gate refuses a 40-ac pass.
+**Regression — negative.** `acres: 41` is rejected at the boundary with `VALIDATION_ERROR`.
+
+---
+
+## IRR-11 — Low — `schedule_fertigation` misses the `rate_lb_ac` alias
+
+**Status:** open (source-verified).
+**Where:** `src/farmbench/tools/registry/crop-animal-expansion.ts` (`schedule_fertigation`
+handler, `numberArg(input, 'rateLbPerAcre', 0)`), vs
+`src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` which reads
+`rateLbPerAcre`, `rate_lb_ac` and `rateLbPerAc`.
+
+**What happens.** A provider reusing the `fertilise_field` spelling `rate_lb_ac` gets
+`VALIDATION_ERROR` (`rate must be finite and positive`) instead of a booked fertigation.
+
+**Fix.** Read `rateLbPerAcre ?? rate_lb_ac ?? rateLbPerAc` in `schedule_fertigation`, and add the
+alias to its generated fallback keys.
+
+**Regression — positive.** `schedule_fertigation {fieldId, mm, productId, rate_lb_ac}` books both
+orders.
+**Regression — negative.** A zero/negative rate is refused with `VALIDATION_ERROR`.
+
+---
+
+## Defects considered and not reported
+
+- **F27-01 as worded** ("settleVariableIrrigation acreage-weights zone depth") no longer
+  reproduces in current source; its surviving consequence is IRR-02. Recorded here to keep the
+  prior-audit mapping honest.
+- **Sale-outlet moisture/lien/graded parity** was checked across `sell_spot`, `sell_direct`,
+  `settle_elevator`, `settle_specialty_contract` and `sell_product`; all use the same
+  `assertLotSaleable`/`elevatorMoistureDisposition` logic and lot-id lien gates. The only
+  difference (`sell_spot`'s conditional `enforceDelivery`) is intentional.
+- **`manage_water_ops` action enum, alias expansion and required alternatives** are aligned with
+  the handler and with `fallbackArgKeysFor` (target/forecast aliases appear via the audited
+  honoured surface and the hand-written schema).

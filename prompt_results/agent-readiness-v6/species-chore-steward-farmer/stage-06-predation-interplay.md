@@ -1,38 +1,35 @@
 # Stage 6 — Predation interplay
 
-**Stage verdict: fully functional as a separate opt-in, source-verified.** Guardian walks change predation risk only through a persisted freshness stamp consumed by the risk authority. A chore neither registers nor services predation controls automatically, matching the prompt's caution.
+**Verdict: Partially functional (source-verified; not runtime-probed).**
 
-## Complete trace
+## Gate-by-gate trace
 
-| Gate | Current truth | Evidence class | Exact symbol |
-|---|---|---|---|
-| Public tool / action | `manage_predation` (domain `livestock`, phase `M/A/E`, order 95.4) with actions `register`, `assign_guardian`, `install`, `dispose`, `risk`, `hygiene`, `status`; `controlId` ∈ {`electric_fence`,`night_penning`,`lighting`,`trap`}; `guardian_dog` explicitly not installable. | source-verified | `tools/registry/predation.ts:23-171`, description at `:32` |
-| Availability predicate | Registered, agent-admitted, M/A/E; not in `LIVESTOCK_ONLY_TOOLS`, so available before a herd exists (handler returns `UNKNOWN_HERD`/`NOT_FOUND`). | source-verified | `tools/registry.ts#availableToolsForState:1054-1088` |
-| Handler / engine mutation | `registerPredation` creates an empty seam free; `installPredatorControl` requires seam + valid control + permit for trap + cash, posts repairs/cash and appends a bounded control record; `assignGuardian` links a live, healthy, freshly walked dog; `checkBarnHygiene` and `chooseDisposalMethod` are paid/opt-in. | source-verified | `predation.ts#registerPredation:237-266`, `#installPredatorControl:696-744`, `#assignGuardian:301-350` |
-| Scheduler/Night caller | `advancePredationNight(next, seed)` is invoked from `runNightDomainPasses` (`labor-system.ts:539`), reached on every Night via `createLaborSystem` — same unconditional owner-only/hired-crew path as stage 5. | source-verified | `labor-system.ts:539,1174`; `predation.ts#advancePredationNight:880-1053` |
-| Persisted state / invariants | `HerdPredationState.events`, `controls`, `beddingConditionPct`, `pestCount`, `guardianHerdIds`, `guardianWalkYearIndex/Day`. Invariants: ≤`MAX_PREDATOR_CONTROLS`, ≤`MAX_GUARDIAN_HERDS` unique ids, no walk stamp on an empty herd. | source-verified | `predation.ts:118-125`; `invariants-livestock.ts:441-460` |
-| Observation / alert | `predationRiskView`/`predationRiskBand`, `predationAlerts`, `manage_predation action=status`, and merged observation alerts (`observe-views.ts:5066`). `predationRecoveryPath` lists disposal/protection/hygiene/treatment/paid restock with `freeRestock:false`. | source-verified | `predation.ts#predationRiskView:661-694`, `#predationAlerts:1076-`; `lat.md/livestock.md:131` |
-| Ledger / NAV settlement | Control install posts `repairs`/cash; hygiene and disposal post their published costs through `pay()`; predation *losses* remove head/value through the live livestock write-down path. Chore walk posts only its labour/cash chore cost. | source-verified | `predation.ts#pay:214-235`; `lat.md/livestock-systems.md#Predation and barn hygiene` |
+| Gate | Public tool / action | Schema & registration | Handler | Mutation | Observation / rejection | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `manage_predation` (`M/A/E`) | `registry/predation.ts:23-184`, order 95.4; actions `register`, `assign_guardian`, `install`, `dispose`, `risk`, `hygiene`, `status`; conditional required `install.controlId` (`registry.ts:638-641`) | inline switch | delegates to `predation.ts` | `OK` / `VALIDATION_ERROR` / engine codes | source-verified |
+| Opt-in | `action=register` | `registerPredation` (`predation.ts:237-268`) | n/a | creates `predation { events: [], controls: [], beddingConditionPct: 90, pestCount }`; free | duplicate returns `ALREADY_CONTAINED` | source-verified |
+| Control install | `action=install` | `installPredatorControl` (`:699-747`) | charges `repairs`/`cash`, appends `PRED-CTRL-<herd>-<n>` to `controls` | `UNKNOWN_PRODUCT`, `PERMIT_REQUIRED`, `RECORD_CAP_EXCEEDED` (8), `INSUFFICIENT_FUNDS` | source-verified |
+| Guardian assignment | `action=assign_guardian` | `assignGuardian` (`:301-345`) | writes `guardianHerdIds`, cap `MAX_GUARDIAN_HERDS = 4` | `NOT_FOUND` (target not registered), `NOT_A_GUARDIAN_DOG`, `GUARDIAN_SELF_ASSIGNED`, `GUARDIAN_NOT_LIVE`, `GUARDIAN_UNHEALTHY`, `GUARDIAN_WALK_STALE`, `GUARDIAN_ALREADY_ASSIGNED` | source-verified |
+| Walk delivery | `perform_species_chore choreId=walk_guardian_dogs` | `species-husbandry.ts:468-491` | writes `predation.guardianWalk*` only when the dog herd already has a predation seam | see SC-05 | source-verified |
+| Risk read | `action=risk` | `predationRiskView` (`:664-697`) | publishes `nightlyRiskPct`, band, control efficacy, `guardianWalkEfficacyPct`, `protection` before/after, `recovery` | read-only | source-verified |
+| Night draw | `advancePredationNight` (`:895-1070`) | `labor-system.ts:571` | bedding decay, pest creep, seeded kill/injury, death movement + write-off, walk-stamp clear when head hits 0 | `PREDATION_EVENT`, `DEAD_STOCK_OVERDUE` | source-verified |
+| Disposal | `action=dispose` | `chooseDisposalMethod` (`:749-795`) | charges per carcass; records a `dispose` care task so `pairedDisposalClear` (`care.ts:724-743`) stops the dead-stock clock | clears `deadStockDisposalGate` | source-verified |
+| Hygiene | `action=hygiene` | `checkBarnHygiene` (`:797-833`) | charges the round, sets bedding 95, re-rolls pests, stamps `lastHygieneDay` | feeds `predationIntroductionMultiplier` and `predationRisk` hygiene factor | source-verified |
+| Alerts | `predationAlerts` (`:1091-1192`) | merged into observation (`observe-views.ts:7629`) | low bedding, high pests, hygiene overdue, uncollected carcasses (with deadline countdown), last-3 kill/injury events | no `enablingTool` on most rows, only `requires` text | source-verified |
 
-## Walk → risk is persisted-state-only
+## Checks
 
-`walk_guardian_dogs` writes `guardianWalkYearIndex/Day` on `herd.predation` and on `speciesDetail` (`species-husbandry.ts:472-490`). It writes **no** `guardian_dog` control record — confirmed by the absence of any `guardian_dog` write in `performSpeciesChore` and by `predationRisk` explicitly filtering legacy `guardian_dog` controls (`predation.ts:405-410`). The sole deterrence authority is:
+- **The chore does not register predation automatically, and does not install a control.** `performSpeciesChore` never calls `registerPredation` and never writes a `guardian_dog` control (`species-husbandry.ts:468-491`); `predationRisk` explicitly filters legacy `guardian_dog` controls (`predation.ts:403-406`). The resolved walk finding is confirmed closed. **Source-verified.**
+- **Risk changes only through persisted state.** `predationRisk` (`:376-445`) multiplies the seeded seasonal pressure by `(1 - reduction)` from persisted controls (efficacy × condition × 730-day linear decay) and `assignedGuardianReduction`, then by `DISPOSAL_METHODS[method].predationFactor`, uncollected-carcass attractance and the bedding hysteresis factor (capped at `0.2`). `predationRiskView` re-measures the same function with controls/guardians removed for the before/after view. No caller label or tool argument enters. **Source-verified.**
+- **The walk stamp is honoured only through a persisted chain.** `performSpeciesChore` writes `predation.guardianWalk*`; `guardianWalkReduction` (`species-husbandry.ts:605-642`) requires `predation.guardianWalk*`, a 30-day freshness window, `head > 0`, `healthPct >= 40` (full at 70), `yardSiting.secured`, `yardSiting.sheltered`, `yardSiting.water`, a `lastWaterCheck` stamp within 2 days (`GUARDIAN_WATER_FRESH_DAYS`) and a positive water reserve. `assignedGuardianReduction` (`predation.ts:272-290`) combines up to 4 dogs multiplicatively. **Source-verified.**
+- **The walk has hidden prerequisites and a misleading rejection code — SC-05 (Medium).** Three source facts make the advertised "buy dog, walk dog, assign guardian" path fail after an apparently-successful walk:
+  1. `walk_guardian_dogs` only persists `predation.guardianWalk*` when `herd.predation !== undefined` (`species-husbandry.ts:473-491`). The dog's *own* herd must first be opted into the predation seam with `manage_predation action=register`; the protected herd's registration does not cover the dog. Without it, `guardianWalkReduction` reads `herd.predation` as `undefined` and returns 0.
+  2. Even with a fresh walk, `guardianWalkReduction` returns 0 until a care `water` stamp exists within 2 days (`:628-640`). A freshly bought confined dog has `yardSiting.water: true` but no care stamp (`registry-livestock-sales.ts:2352-2360`), so the walk alone still yields 0.
+  3. `assignGuardian` maps every one of those zero-reduction causes to the single code `GUARDIAN_WALK_STALE` (`predation.ts:326-328`), and `performSpeciesChore walk_guardian_dogs` returns `OK` with no `deterrencePct` readout even when the effective reduction is 0. The only guidance is the `yard_siting` alert text (`species-husbandry.ts:724-741`), which mentions `repair_yard`/`water_yard` but not registering the dog's herd.
+- **A kill empties the guard and clears the stamp.** `advancePredationNight` calls `withoutGuardianWalkStamp` when a kill drops the dog herd to head 0 (`predation.ts:986-995`), so the next night's risk rises immediately. **Source-verified.**
+- **`mortality_pickup` is not part of the disposal loop.** `dispose` writes `recordDisposalCareTask` (`predation.ts:785`), which is the only writer that satisfies `pairedDisposalClear`. `mortality_pickup` writes none, so it cannot stop the disposal clock or clear a `DEAD_STOCK_OVERDUE` alert (SC-01). **Source-verified.**
+- **Recovery path is honest.** `predationRecoveryPath` (`:560-640`) always publishes `freeRestock: false` and names `buy_livestock` for restock, `manage_predation` for dispose/install/hygiene, `manage_livestock` for treatment. **Source-verified.**
 
-`guardianWalkReduction(dog, clock)` (`species-husbandry.ts:602-643`) → `assignedGuardianReduction(state, herd, clock)` (`predation.ts:272-294`) → `predationRisk` product (`predation.ts:415-422`) → Night draw (`advancePredationNight`).
+## Stage verdict
 
-`guardianWalkReduction` fail-closes on dead/ill (health <40) dogs, stale walks (>30d), and unsecured/unshaded/waterless yards; a fresh walk refreshes control condition to 100 only in the sense that the persisted stamp restores full freshness (`lat.md/livestock-systems.md#Species-specific husbandry`). This is **source-verified**.
-
-## Opt-in boundary
-
-- A guardian-dog chore does **not** call `registerPredation`, `installPredatorControl`, or `assignGuardian`; it only stamps the walk. The agent must separately buy a dog, register the species detail (or implicitly by walking), walk it, run `manage_predation action=register` on the protected herd, and `assign_guardian`. All steps have public tools and specific rejection codes (`GUARDIAN_WALK_STALE`, `GUARDIAN_UNHEALTHY`, `GUARDIAN_NOT_LIVE`, `NOT_A_GUARDIAN_DOG`). **Source-verified.**
-- `advancePredationNight` is a live Night caller; the prior "dead caller" concern does not apply to predation (nor to species chores — stage 5).
-
-## Evidence matrix
-
-| Claim | Class | Basis |
-|---|---|---|
-| Separate opt-in register/install/assign surface | source-verified | `predationToolEntries`, `registerPredation`, `installPredatorControl` |
-| Walk changes risk only via persisted stamp | source-verified | `species-husbandry.ts:472-490`; `predation.ts:272-294,405-422` |
-| Night risk draw has live caller | source-verified | `labor-system.ts:539,1174` |
-| Predation control IDs and permit gate | source-verified | `predationToolEntries:32`; `installPredatorControl:708-714` |
-| Seeded predation outcome over 365 days | not probed | no dispatcher probe |
+Predation is a separate opt-in seam with its own priced controls, Night draw, disposal clock, hygiene rounds and read model; chore walks affect risk only through the persisted `predation.guardianWalk*` → `guardianWalkReduction` → `assignedGuardianReduction` → `predationRisk` chain, exactly as intended. The chore-to-guardian path is discoverable but has two hidden prerequisites (register the dog's own herd; record a water care task) that both present as `GUARDIAN_WALK_STALE`, and a successful walk returns no efficacy readout (SC-05).

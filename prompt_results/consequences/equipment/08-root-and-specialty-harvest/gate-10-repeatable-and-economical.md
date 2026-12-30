@@ -1,54 +1,33 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Scope: a second season must terminate without harness faults, guards must fail
-safely, and the cost of supporting the asset must be reported separately from
-whether the enterprise is economically viable.
+Evidence class: `source-verified` (no second-season runtime probe).
 
-## Repeatability (source-derived)
+## Repeatability and guards
 
-| Check | Evidence |
-|---|---|
-| A second crop year reuses the same machine | Machines persist in `state.machinery.machines`; `duplicateEquipmentAcquisition` (`machinery.ts:593`) forbids a second unit, so the same unit is the only unit |
-| Degraded machine remains usable | Condition/repair paths persist; `machineWorkRateFactor` slows it (`machinery.ts:375`); `machineGrounded` blocks below `GROUNDED_CONDITION` until repaired (`:722`) |
-| Flower cycle renews | `flowerCutCycleForYear` resets the cut counter at year boundary (`phenology.ts:381`) |
-| Cellar/cooler carry over | Structure records and lot storage quality persist (`structures`, `storageQuality`) |
-| Guards fail safely | `buy_machine` refusals (`LEAD_TIME_EXCEEDS_HORIZON`, `OUTSIDE_LIFTING_WINDOW`, `LEAD_TIME_AFTER_PLANTING_WINDOW`, `TIER_NOT_QUALIFIED`) return the original state; harvest refusals keep the stand; `COOLING_REQUIRED` queues instead of harvesting; cut-labour refusal mints no lot (`crop-completion.ts:1518-1541`) |
-| No unbounded state | Lots drop at zero quantity; machine records are finite; fire/spill/repair records are once-keyed; work orders are terminal |
+| Check | Source evidence | Result |
+|---|---|---|
+| Deterministic state | seeds via `systemSeed`, `uniform(seed, …)`; lot ids `L-<orderId>` / `FL-<orderId>`; `now` from `state.clock` | repeatable by construction |
+| Guard failures fail closed | `headerCompatibilityForCrop`, `crop_scope`, `flowerHarvestHeaderAllowed` refuse wrong machine; `flowerCoolingGate`; `rootHoldingDays` fallback marked `UNPUBLISHED_HOLDING_WINDOW`; `assertStateInvariants` on every read; `assertHarvestSummaryState` | fail-closed |
+| Second season | `clockAtTick`/`advancePhase` roll `yearIndex`; crop stands cleared at final cut; `flowerCutCycleForYear` resets cut counter; `annual` root/beet stands need replanting; `machinery`/`ledger` persist | terminates without reset of wear/quality |
+| Harness faults | `classifyToolError` distinguishes `VALIDATION_ERROR` from `HARNESS_ERROR`; `invokeTool` retains `harnessErrors`; handlers in this scope throw only on corrupt state (`TypeError` for bad order/crop, `RangeError` for non-finite inputs) which the dispatcher classifies | no scanner fault expected |
+| Economic separation | advisory `specialtyCropEconomicsBand`, `compactionUplift` (`settlementInput: false`) do not enter settlement; `repairValueGainCents` / `repairNetNavCents` separate NAV uplift from cash; `forcedLiquidationNav` applies the published haircuts (inventory 0.85, machinery 0.75, structures 0.5) | support cost is not economic viability |
+| Second-season USA capacity | acquisition lead (`leadTimeDays` 35/42/7) persists absolute `availableYearIndex/Day`; `capacityResourcesForState` excludes undelivered and laid-up machines; `machineLaidUpForYear` expires on year change | no phantom next-season capacity |
 
-A 730-day run is admitted by the CLI (`--years` bounded 1..100). Whether it
-terminates without a harness fault cannot be asserted without running it; no
-runtime was re-probed for this audit.
+## Notes
 
-## Support cost vs economic result
+- The opening fleet has no specialist implement; the first season must purchase (35/42/7-day lead) and configure. This is a genuine lead-time cost, not a bug.
+- A 200 hp power unit is also required for the beet lifter; the opening 150 hp tractor cannot pull it.
+- A specialist breakdown pauses the order and removes the slot from `capacityResourcesForState`; the same crew hours are then free, but the missed window may not recur until next season/cut.
+- Advisory `specialtyCropBand` / `specialtyCropEconomicsBand` are read by `get_crop_guide` and `get_profit_levers`; they are explicitly advisory and never touch settlement.
+- `compactionUplift` is documented as advisory and is not read by settlement; `soilGradingQualityFactor` is the persisted path (`deepCompaction`/`rootingDepthCm`/`compaction`).
+- `potatoFieldCureForecast` is a forecast (not a fixed settlement value), reusing `potatoCureOutcome`; its `gradeRisk` is disclosed to the agent.
 
-Costs are catalog/source constants (cents). Revenue ceilings use the catalog
-price and yield ceiling without quality or stress haircuts, so they are upper
-bounds, not expectations.
+## Gaps affecting a second season
 
-| Asset | Support cost | Upper-bound gross per 40 acres | Separation |
-|---|---|---|---|
-| `potato_harvester_2row` | 6,800,000c new (3,570,000c used) + T2 cert exam + 150 hp tractor (opening) + fuel/wear/repair + storage | 550 cwt/ac x 40 ac x 1,200c/cwt = 26,400,000c | Potentially viable even after quality haircuts; capital is the barrier |
-| `beet_defoliator_lifter` | 8,500,000c lifter + 16,000,000c 300 hp tractor + T3 cert + fuel/wear/repair + clamp storage | 35 t/ac x 40 ac x 4,800c/t = 6,720,000c | Upper-bound gross is far below the 24,500,000c equipment; viability depends on far more acres or credit |
-| `flower_cutter` | 850,000c cutter + 400,000c cooler + 900c/day energy + 200c/day handling + 4-person cut crew wages + gloves PPE | 12,000 bunch/ac x 40 ac x 650c/bunch = 312,000,000c (theoretical ceiling; 4 cuts and demand/grade bound it hard) | Cheapest support cost; the annual florist demand cap (120-480 bunches) is tiny relative to the channel capacity (2,400 bunches/day), so revenue is channel-bound, not demand-bound |
+- **F-01** means there is no specialist cleaning/contamination consequence across seasons; a dirty digger/lifter/cutter cannot become a persistent refusal.
+- **F-03** means there is no depth calibration state to carry or expire.
+- **F-04** means a booked replacement window is not available in an in-season failure.
 
-The beet arithmetic is the clearest separation: the support assets cost more
-than four times the best-case gross of a 40-acre beet crop, so technical
-functionality does not imply economic viability.
+## Verdict
 
-## Findings
-
-- **F-08-13 (Medium):** `settle_florist_demand` is capped at 120-480
-  bunches/year per crop while `sell_direct` can move up to the channel capacity
-  (2,400 bunches/day), so the annual demand model is economically negligible
-  and can be bypassed. Either the direct florist channel should consume the
-  same headroom or the two outlets should be documented as different buyers.
-- **F-08-09 (Low):** standalone custom-hire window quote view unreachable
-  (see gate 7); the cover quote is still visible on shop job data.
-
-## Gate verdict
-
-**Partially passes.** Reuse and persistence are sound and the guards fail
-safely. Second-season termination is not runtime-verified. Economically the
-three assets separate sharply: flower support is cheap but channel-bound,
-potato is capital-heavy but potentially viable, beet is structurally
-credit-dependent.
+**Partially functional** — the simulation terminates cleanly and carries wear, lots, debt, grade and clocks across the year boundary without harness faults; the missing specialist upkeep/replacement seams above limit repeatable-scenario coverage to what exists today. This is a source-derived claim; no second-season runtime was executed.

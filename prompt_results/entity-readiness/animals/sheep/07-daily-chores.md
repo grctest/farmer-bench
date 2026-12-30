@@ -1,45 +1,41 @@
-# Stage 07 — Daily management chores (best and worst)
+# Stage 07 — Daily management chores: best and worst
 
-**Verdict: functional, with a Medium cost-parity defect between the two shear paths.**
+Evidence class: `source-verified` (2026-12-28). Verdict: **Fully functional (source)** with low schema drift (SH-06, SH-07).
 
-Context: seed `farmbench`, ruleset `realism_v1`, detail `individual`, opening `standard`, horizon 365 days. No runtime probe.
+## What is expected
+
+Best: daily feed/water checks, FAMACHA scoring/drenching, paddock moves, health observation, annual shearing, scrapie tagging. Worst: skipped drench, empty waterer, continuous grazing, missed clip. `ROUTINE_PROCEDURES`/`CARE_TASK_SPECS` include sheep tasks; a scheduler/Night caller runs them; binding qualified worker/contractor capacity; a blocked chore leaves a recoverable state; a chore cannot be claimed twice in a tick.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Care task catalog includes feed, water, bedding, clean, vaccinate, deworm, foot_trim, **shear**, inspect, vet, dispose | source-verified | `src/farmbench/engine/care.ts:17-35, 54-165` |
-| Shear task publishes 1.5 h, 2,000¢ and a `growth` duty | source-verified | `care.ts:103-109` |
-| Routine procedures admit sheep for castrate, tag_id, hoof_trim, dental and pen_cleaning | source-verified | `src/farmbench/engine/routine-husbandry.ts:46-109` |
-| A routine procedure checks a same-tick duplicate claim before charging | source-verified | `routine-husbandry.ts:220-240` |
-| `husbandry_task shear` takes the clip through the shared annual authority | source-verified | `src/farmbench/tools/registry/animal-care.ts:649-662` |
-| `shear_wool` takes the same clip with no fee or crew-hour charge | source-verified | `src/farmbench/tools/registry/crop-animal-expansion.ts:445-470` |
-| Direct chores are capped at 8 per phase, then charged overtime at the loaded wage | source-verified | `src/farmbench/engine/herd-work.ts:52-60, 128-190` |
-| Skipped care is observable and recoverable: `careStatus` reasons and health penalty grow with days since feed/water/bedding/vet | source-verified | `care.ts:399-450` |
-| The same care task cannot be claimed twice in a tick or a day | source-verified | `care.ts:478-514` |
-| FAMACHA/drench/footbath/fly chores are priced engine actions | source-verified | `registry-livestock-parasites.ts` |
-| A sheep-specific chore set exists (hoof check 1,600¢/60 d, parasite check 1,800¢/45 d) | source-verified | `lat.md/livestock-systems.md` §Species-specific husbandry; `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` |
+| Gate | Observation | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `husbandry_task` (feed/water/bedding/vaccinate/deworm/foot_trim/shear/vet/inspect/dispose); `manage_livestock` feed/water/fly_control/call_vet; `manage_herd_work` (hoof_trim/drench/weigh); `shear_wool`; `manage_predation` (guardian) | `animal-care.ts:370`; `registry-livestock-parasites.ts:251`; `crop-animal-expansion.ts:472`; `herd-work.ts` | source-verified |
+| Exposed | `CARE_TASK_SPECS.shear = { hours: 1.5, costCents: 2000, healthDelta: 0 }`, feed/water/deworm/vet defined | `care.ts:103` | source-verified |
+| Exposed | `ROUTINE_PROCEDURES` includes `tag_id`, `hoof_trim`, `dental`, `castrate`, `pen_cleaning` for `sheep` | `routine-husbandry.ts:60–110` | source-verified |
+| Exposed | `SPECIES_CHORES` `hoof_check` and `parasite_check` mapped to `small_ruminant` (covers `sheep`) | `species-husbandry.ts:204–217,272` | source-verified |
+| Reachable | Hired operator gated by `stockOperatorQualified`/`routineOperatorSkill`; owner path exempt | `routine-husbandry.ts` | source-verified |
+| Reachable | Work-order capacity: `recordDirectHerdChore` counts direct actions against `HERD_CHORE_PHASE_CAP`; `herdWorkCompletionGate` checks due day + paid crew hours | `herd-work.ts`; `livestock-husbandry` chore bookkeeping | source-verified |
+| Executed | `recordCareTask` writes a bounded `recentTasks` ledger, stamps per-task day/year (`lastShearYearIndex`, `lastWaterCheck*`, `lastVet*`) and applies health delta once per day | `care.ts` `recordCareTask` ~555–590 | source-verified |
+| Executed | `careTaskClaimedThisTick` prevents double-claiming a chore in one tick; a `husbandry_task` retry reports already-claimed | `care.ts` | source-verified |
+| Executed | `performSpeciesChore` charges the published cost and applies health delta; blocked when herd missing/invalid | `species-husbandry.ts#performSpeciesChore` | source-verified |
+| Effective | Daily feed/water care credits reserves and records the duty; `get_herd_status` surfaces `careStatus` (`neglected`, health penalty) | `care.ts#careStatus` | source-verified |
+| Effective | `herdWork` drench reuses `recordTreatment` and resistance accumulation; a ≥0.9 clean-out raises health and clears `fecEpg` | `herd-work.ts#runDrenchDecision` | source-verified |
+| Observable | `buildObservation` exposes care ages/neglect (`get_herd_status`), due-task reasons and enabling tool | `observe.ts`; `care.ts#careStatus` | source-verified |
+| Settled | Chore costs post to the ledger (`labor`/`professional_fees`/`veterinary` as appropriate); overtime is invoiced once | `care.ts`; `runtime` postings | source-verified |
+| Durable | Care ledger bounded (`MAX_CARE_TASK_RECORDS`); procedure records bounded (`MAX_PROCEDURES_PER_HERD=20`); herd-work sessions bounded (`MAX_HERD_SESSIONS=24`) | `care.ts`; `routine-husbandry.ts`; `herd-work.ts` | source-verified |
+| Repeatable | Daily/seasonal chain works across the year; previous-year shear no longer blocks this year's clip (see stage 08) | `care.ts`; `applyWoolClip` | source-verified |
 
-## End-to-end trace
+## Best versus worst
 
-- **Exposed.** `husbandry_task`, `manage_livestock`, `perform_species_chore`, `manage_herd_work`, `assign_task`, `graze_paddock`, `move_herd`.
-- **Reachable.** A herd plus cash for paid tasks; a qualified operator or the owner for herd work; a working water source for water.
-- **Executed.** Tool → care/routine/herd-work engine → `recordCareTask`/`recordDirectHerdChore` → ledger → herd patch.
-- **Effective.** Care tasks move reserves, health and the wool clip; chores consume crew hours.
-- **Observable and recoverable.** `get_herd_status` publishes care-due reasons; a missed chore leaves a growing penalty rather than silently granting the benefit.
-- **Settled and durable.** Care records are bounded (20) and stamped with year/day/phase.
-- **Repeatable and economical.** The per-phase allowance plus overtime price means a second chore in the phase costs more, not nothing.
+- **Best:** daily `husbandry_task feed` and `water` (reserve credits), `fec_test`/`famacha_score` + `drench` when warranted, `rotate_pasture`/`graze_paddock` on the 21-day rest, `husbandry_task inspect`, annual `shear_wool`, `scrapie_tag`.
+- **Worst:** no drench → `parasiteProgramme` burden persists and resistance grows; empty waterer → `waterReserveL=0` shortfall → `conditionDrift` and mortality; continuous grazing → `overgrazed` ceiling loss; missed clip → fleece grade falls to B/C after `SHEAR_RELIEF_DAYS` (120 d) and heat/flystrike pressure rises.
 
 ## Findings
 
-### SHEEP-09 (Medium) — two shear authorities with different costs
+- **SH-06 (Low):** `MANAGE_LIVESTOCK_ACTIONS` omits `shear` and `drench` although the dispatcher accepts them; `famacha_score` delegates to `fec_test` (FEC, not eyelid scoring).
+- **SH-07 (Low):** `fec_test`/`famacha_score` and `tag_id`/`scrapie_tag` are not in `DIRECT_LIVESTOCK_CHORE_ACTIONS`, so they do not consume the per-herd phase chore allowance or invoice overtime.
 
-`husbandry_task shear` is a care task with a published 2,000¢ cost and 1.5 crew hours (`care.ts:103-109`; charged in `animal-care.ts` before the clip). `shear_wool` is a separate registered tool that performs the same annual clip through the same `shearWool`/`applyWoolClip` authority with no fee, no crew hours and no per-phase allowance (`crop-animal-expansion.ts:445-470`). The annual gate is shared (good), but the agent will always prefer the free path, so the priced husbandry path is dead weight and the labour model is bypassed.
+## Required verification
 
-Fix: route `shear_wool` through the same care-task pricing and crew-hour accounting as `husbandry_task shear` (or remove one entry in favour of the other).
-Positive scenario: both paths cost the same and consume the same crew hours. Negative scenario: neither path can mint a second clip in the same year (already true).
-
-### Best practice / worst practice
-
-- **Best:** daily feed and water checks, FAMACHA/FEC before drenching, 21-day footbath rotation, fly control before the season, annual shear, scrapie tagging, paddock moves with rest, and pen cleaning.
-- **Worst:** skipped drench (barber-pole builds silently, 0.15 health/day), an empty waterer (`water_reserve_empty` reason and water health penalty up to 3/day), continuous grazing (rotation refused), a missed clip (flystrike band 0.4 and a lower fleece grade next year), and more than 8 chores in a phase (overtime charged).
+A fixed-seed probe should confirm a second `shear`/`water` in the same tick is refused/credited once, that `HERD_CHORE_PHASE_CAP` overtime is invoiced for direct chores, and that `careStatus` reports neglect after a missed feed day.

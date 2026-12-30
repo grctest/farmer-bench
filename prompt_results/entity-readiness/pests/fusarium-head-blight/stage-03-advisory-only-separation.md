@@ -1,59 +1,44 @@
-# Stage 3 — Advisory-only separation
+# Stage 3 — The advisory-only trap
 
-**Verdict: fully functional** (the live/advisory boundary is correctly drawn;
-the residual advisory-only degree-day band is documented, not credited as
-settlement). Evidence: **source-verified**.
+## Scope
 
-## Evidence matrix
+Verify which of `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` and `pestTreatmentDecision` have production callers, and whether the 0.3 maximum loss reaches grain grade and `mycotoxinRiskIndex` for `fusarium_head_blight`.
 
-| Helper | Production caller(s) | Class | Correctly labelled? |
+## Verdict: Partially functional (source-verified)
+
+## Evidence matrix — caller separation
+
+| Helper | Real production callers (`src/`) | Classification | Evidence class |
 |---|---|---|---|
-| `pestDegreeDayPressure` | `field-work-advisory.ts#pestEpidemiologyAdvice:232`, `observe-views.ts#harvestExplainView:3295`, `observe-alerts.ts:2188` | source-verified | yes — advisory/observation |
-| `pestDailyGrowth` | **no production caller** (definition only at `pests.ts:1164`) | source-verified | advisory-only |
-| `pestLossBand` | `pests.ts#pestSettlementEconomics:831`, `#pestTreatmentDecision:1105`, `observe-views.ts:3299` | source-verified | yes — feeds settlement economics |
-| `projectResistanceTrajectory` | **no production caller** (definition only at `pests.ts:1294`) | source-verified | advisory-only |
-| `pestTreatmentDecision` | `pests.ts#pestObservationAlerts:785`, `field-work-advisory.ts:176`, `info-economy.ts:744` | source-verified | yes — threshold observation/advisory |
-| `pestSettlementEconomics` | `crop-completion-harvest.ts:1392`, `pests.ts#pestSettledValueFactor:718` | source-verified | yes — live settlement band |
+| `pests.ts#pestDailyGrowth` | **none** (tests only) | advisory-only, no live caller | source-verified |
+| `pests.ts#projectResistanceTrajectory` | `tools/registry/observability.ts:3031` (read-only status projection) | advisory-only readout | source-verified |
+| `pests.ts#pestLossBand` | `pests.ts#pestSettlementEconomics` (852), `pests.ts#pestTreatmentDecision` (1097), `observe-views.ts#harvestExplainView` (4615) | settlement + advisory | source-verified |
+| `pests.ts#pestDegreeDayPressure` | `field-work-advisory.ts#pestEpidemiologyAdvice` (240), `observe-views.ts:4611`, `observe-alerts.ts#pestForecastAlerts` (2499), `pestAdvisoryPressure` (1070) | advisory / observation / alert | source-verified |
+| `pests.ts#pestTreatmentDecision` | `field-work-advisory.ts#pestEpidemiologyAdvice` (184), `pests.ts#pestObservationAlerts` (808), `info-economy.ts:825`, `observe-alerts.ts:4620` | advisory / threshold alert | source-verified |
+| `pests.ts#economicThresholdPressure` | `wildlife.ts#wildlifeFieldFactor` area (419), `pestTreatmentDecision` (1122) | live threshold + vertebrate floor | source-verified |
+| `pests.ts#pestSettlementEconomics` | `crop-completion-harvest.ts:1477` (stored as `lot.pestEconomics`), `pestSettledValueFactor` | settlement report | source-verified |
 
-## Complete trace
+## Live-vs-advisory conclusions
 
-- **Public tool/action and schema:** `scout_field` publishes the advisory
-  `epidemiology` block; `get_field_status`/`get_observation` publish the
-  threshold alert and the yield-limiter advisory band. Schemas are the
-  generated `inputSchema` (read tools keep identity/filter/paging keys).
-- **Registration/availability:** `observeToolEntries` (`observe.ts`) and
-  `observabilityToolEntries` (`observability.ts`) expose the read entries at
-  phase `*`; no placeholder or shadow registration.
-- **Handler:** `pestEpidemiologyAdvice` (`field-work-advisory.ts:116-259`)
-  labels treatment estimates advisory, supplies `forecastUnavailableReason`
-  past the horizon (`:191-197`), and calls `pestTreatmentDecision` **without**
-  caller cost/efficacy overrides (`:176-181`).
-- **Engine mutation:** advisory helpers are pure; no state written.
-- **Scheduler/Night caller:** `pestObservationAlerts` is called on the
-  observation tail (`observe-views.ts:5077`); `cropSprayWindowAlert` from
-  `observe-alerts.ts:1444`. Neither runs on the settlement path.
-- **Persisted state/invariants:** none for advisory helpers.
-- **Observation/alert:** the FHB degree-day band is explicitly
-  `advisoryOnly: true` with source text "... advisory, never settlement"
-  (`observe-views.ts:3304-3310`); `ADVISORY_PROJECTION_BASIS` /
-  `settlementInput: false` conventions apply to forecast/projection numbers.
-- **Ledger/NAV settlement:** only `pestSettlementEconomics` / `pestLossBand`
-  reach a lot's `pestEconomics` record and `pestSettledValueFactor`; these are
-  state-derived, never caller-labelled.
+- `pestDailyGrowth` is **not** a live pressure/loss path. Its only callers are tests. This is a documented advisory gap, not a defect (see `lat.md/precision-agronomy.md`).
+- `projectResistanceTrajectory` is a hypothetical multi-season projection exposed on the observability read, **not** settled state. Live cross-season resistance is `agronomy.ts#fieldMoaResistance` → `application-constraints.ts#resistanceFactorAfterSpray`.
+- `pestLossBand` is **not** advisory-only: `pestSettlementEconomics` consumes it and stores it as `pestEconomics` on the harvested lot. However, for disease profiles the lot's `pestValueFactor` is deliberately skipped (`crop-completion-harvest.ts:1448` checks `settlementProfile.kind === 'disease'`), so `lot.pestEconomics.valueFactor` is metadata and the applied wheat/barley loss comes from `fusariumTimingAdjustment` (see stage 6 / finding F-03).
+- `pestDegreeDayPressure` is an advisory/observation/alert path (harvest explain and forecast alerts), not settlement.
+- `pestTreatmentDecision` is the live economic decision used by both scouting advice and the threshold alert (`pestObservationAlerts`); its result gates the spray via `sprayThresholdBlock`.
 
-## FHB-specific conclusion
+## Does the 0.3 max loss reach grain grade and `mycotoxinRiskIndex`?
 
-The audit's two classic mistakes are avoided: these helpers are **not** counted
-as live loss/resistance settlement, and the live path is **not** missing.
-`pestSettlementEconomics` reaches harvest (`crop-completion-harvest.ts:1392`)
-and `pestObservationAlerts` publishes (`observe-views.ts:5077`);
-`agronomy.ts#fieldMoaResistance` compounds resistance through
-`resistanceFactorAfterSpray` while `projectResistanceTrajectory` stays advisory.
-The 0.3 maximum loss reaches the persisted lot through
-`fusariumTimingAdjustment` and the daily quality floor (`pests.ts#pestQualityFloor`,
-`agronomy.ts#fieldPestQuality`), not through a scouting report alone.
+| Requirement | Source path | Evidence class | Result |
+|---|---|---|---|
+| Reaches grain grade | `crop-quality.ts#fusariumTimingAdjustment` (2190) → `crop-completion-harvest.ts:1224–1225` → `diseaseGrade` → `worstGrade` (1533) | source-verified | **yes** — pressure ≥ 0.5 → `sample`; 0.25–0.5 → `US No. 3`; unsprayed grade is a persisted lot grade |
+| Reaches persisted yield / value | `diseaseFactor` applied in `settledValueFactor` (1440–1453) | source-verified | **yes** — the value factor is applied to `valueCentsPerUnit` |
+| Reaches `mycotoxinRiskIndex` on barley | `donRiskPct` (1227) → lot → `drying.ts#mycotoxinRiskIndex` (1422) → `crop-quality.ts#donAdjustedMycotoxinRisk` | source-verified | **yes** for barley (whole field and zoned) |
+| Reaches `mycotoxinRiskIndex` on winter wheat | whole-field path never sets `donRiskPct` | source-verified | **no** — see stage 6 / finding F-01 |
+| 0.3 max-loss number itself | `fusariumTimingAdjustment` uses a hard-coded 0.55–0.7 band, not `profile.maxYieldLossPct` | source-verified | **no** — see finding F-03 |
 
-Residual caveat V-03 (FH-04, Low): `observe-views.ts:3295` calls
-`pestDegreeDayPressure` for FHB without `leafWetnessHours`, so the advisory
-band's magnitude is always 0 (disease infection needs wetness). It remains
-advisory and is not a settlement defect.
+## Operational trace
+
+- **Public surface:** `scout_field` exposes `pestDegreeDayPressure`-derived forecast; alert `pest:forecast:<field>:<profile>`; `get_field_status` publishes advisory `pestPressure`.
+- **Ledger:** `pestSettlementEconomics` is attached to the lot as `pestEconomics` at harvest; it posts no cash by itself. The treatment cost posts at Night via `agronomy.ts#settleSprayCharges` (see stage 5).
+- **Exact symbols:** `src/farmbench/engine/pests.ts#pestDailyGrowth`, `#projectResistanceTrajectory`, `#pestLossBand`, `#pestSettlementEconomics`, `#pestDegreeDayPressure`, `#pestTreatmentDecision`.
+- **Evidence class:** `source-verified`.

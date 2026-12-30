@@ -1,27 +1,50 @@
-# Stage 3 — Economic threshold floor (`deer`)
+# Stage 3 — Economic threshold floor
 
-**Verdict: Fully functional** (source-verified). Prior WLD-*-03/04 are resolved; see `findings-and-fixes.md`.
+## Stage verdict
+
+**Partially functional (source-verified).** The threshold formula is implemented and the public install tool refuses a below-threshold purchase by default. However, the threshold's loss assumption does not match the live damage math (DEER-01), and the public status/install paths can fall back to hidden pressure when the sighting is stale (DEER-02).
 
 ## Evidence matrix
 
-| Gate | Evidence (exact source symbol) | Class | Verdict |
-|---|---|---|---|
-| Exposed | `wildlife.ts#economicThresholdForSpecies(speciesId, control?, cropValueCentsPerAcre?)`, `wildlife.ts#wildlifeTreatmentDecision(...)`, `pests.ts#economicThresholdPressure` | source-verified | pass |
-| Reachable | `economicThresholdForSpecies` delegates to the single authority `pests.ts#economicThresholdPressure` (`wildlife.ts:328-336`); default control = `cheapestControlForSpecies` (`wildlife.ts:463-480`) | source-verified | pass |
-| Executed | `pests.ts:1152-1160` — `preventable = cropValue × maxYieldLossPct × efficacy`; threshold `= clamp(cost / preventable, 0, 1)` | source-verified | pass |
-| Effective | `wildlifeTreatmentDecision.treat = effectivePressure ≥ economicThreshold && netBenefitCentsPerAcre > 0` (`wildlife.ts:389`); payback enforcement in the tool is on by default (`registry/wildlife.ts:160`) | source-verified | pass |
-| Observable | Threshold, preventable loss and net benefit are returned in tool data (`registry/wildlife.ts:172-173` and `wildlife.ts:748-763` (engine result data)), top-level observation `wildlife.species[].economicThreshold` (`observe.ts:641-651`), and status `recommendations` (`registry/wildlife.ts:231-249`) | source-verified | pass |
-| Settled | A below-threshold `deer` observation cannot silently command a purchase: `installWildlifeControl` returns `BELOW_ECONOMIC_THRESHOLD` before any ledger post when `requireEconomicPayback === true` (`wildlife.ts:703-705`); the public tool sets that flag unless `advisoryOnly` is true | source-verified | pass |
+| Gate / field | Evidence |
+|---|---|
+| Exposed — threshold authority | `economicThresholdPressure({ cropValueCentsPerAcre, maxYieldLossPct, treatmentCostCentsPerAcre, treatmentEfficacy })` in [`pests.ts`](/workspace/farmer-bench/src/farmbench/engine/pests.ts:1146) returns `clamp(treatmentCost / (cropValue × maxLossPct × efficacy), 0, 1)`; non-finite/negative inputs throw `RangeError`. Evidence: `source-verified`. |
+| Exposed — species wrapper | `economicThresholdForSpecies` (`wildlife.ts:411`) is the single per-species authority: it chooses the cheapest control targeting the species when none is supplied, sets `maxYieldLossPct = min(0.18, damagePerAnimalDay × exposureDays)`, and calls `economicThresholdPressure`. Evidence: `source-verified`. |
+| Exposed — decision object | `wildlifeTreatmentDecision` (`wildlife.ts:434`) returns `treat = effectivePressure >= economicThreshold && netBenefitCentsPerAcre > 0`, plus threshold, preventable loss and net benefit; when `acres` is supplied it adds whole-field totals. It uses `targetObservedPressure` so only the control's target species count. Evidence: `source-verified`. |
+| Reachable — public install | `install_wildlife_control` calls `installWildlifeControl(..., { requireEconomicPayback: input['advisoryOnly'] !== true, seed })` (`registry/wildlife.ts:154`), so payback enforcement is the default public path. A fresh below-threshold observation returns `BELOW_ECONOMIC_THRESHOLD` before any ledger entry. Evidence: `source-verified`. |
+| Executed — damage floor | `wildlifeFieldFactor` calls `economicThresholdForSpecies(id)` for each species and skips damage entirely when `speciesPressure < pressureFloor` (`wildlife.ts:612-616`). The floor is therefore live in the damage path, not advisory-only. Evidence: `source-verified`. |
+| Engine mutation / ledger | Threshold evaluation itself does not mutate state; a successful install later posts the cost (Stage 5). A refusal returns the original state unchanged and `{ fieldId, controlId }`. Evidence: `source-verified`. |
+| Scheduler / Night | No scheduler/Night step; threshold is deterministic and evaluated synchronously at install and on each agronomy tick. Evidence: `source-verified`. |
+| Observation / alert | Per-field observation exposes each species' `threshold` with the priced control id/name/cost/efficacy and `controlTargetsOnlySpecies` (`observe-alerts.ts:4521-4550`). `get_wildlife_status` exposes recommendations and thresholds per candidate control (`registry/wildlife.ts:220-266`), but see DEER-02 for hidden fallback. Evidence: `source-verified`. |
+| Persisted state / invariants | Threshold state is not persisted; it is derived. The install gate is in `installWildlifeControl` and is not independently persisted. Evidence: `source-verified`. |
 
-## Complete trace
+## Source-derived deer arithmetic
 
-- **Public tool/action & schema:** `install_wildlife_control` (`registry/wildlife.ts:131-179`, order 91.2) declares `advisoryOnly: boolean` in its closed provider schema via `schemaWithExtraArgs` (`schema-extras.ts#schemaWithExtraArgs`); `get_wildlife_status` returns per-control `economicThreshold`/`netBenefitCentsPerAcre` and (with a fresh sighting) a `recommendations` array. No `enforcePayback` schema key is honoured by the handler — see WLD-DEER-03.
-- **Registration & availability predicate:** `registry.ts:155` single spread; duplicate throw `registry.ts:908-917`; phase `M/A/E`, `field_work`, provider-visible, no opening-state prerequisite; dry-run wrapped.
-- **Handler:** `registry/wildlife.ts:154-163` calls `installWildlifeControl(..., { requireEconomicPayback: input['advisoryOnly'] !== true, seed })`; the status handler builds decisions at `registry/wildlife.ts:231-265`.
-- **Engine mutation:** threshold math is pure. The only state effect is the guarded purchase in `installWildlifeControl` (stage 5). `wildlifeFieldFactor` also applies the floor: `if (speciesPressure < pressureFloor) continue` (`wildlife.ts:522-523`) uses `economicThresholdForSpecies(id)` with the cheapest targeting control.
-- **Scheduler/Night caller:** none; both tools are synchronous M/A/E actions; the floor is re-derived per tick inside the agronomy pass.
-- **Persisted state & invariants:** decisions are not persisted; they are projections over current observations/controls and code constants. Bounds come from `state/invariants-extra.ts:566-595`.
-- **Observation/alert:** `wildlife.ts#wildlifeAlerts` supplies the enabling tool `install_wildlife_control` when pressure is high and no active control exists (`wildlife.ts:857-866`).
-- **Ledger/NAV settlement:** no posting below threshold; above threshold, control cost posts as debit `crop_protection` / credit `cash` (`wildlife.ts:715-727`).
+Published constants: `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100_000`, `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, deer `damagePerAnimalDay = 0.045`, `wildlifeExposureDaysForSpecies('deer') = min(120, 365 - 0) = 120`.
 
-Source arithmetic for deer: threshold `0.132` with the cheapest control (repellent), `0.370` with `deer_fence` (derivation in `verification.md`). The floor is live in both the purchase gate and the damage path; a below-threshold observation cannot silently buy a fence. No defect recorded at this stage (the accuracy of the *benefit* figure is WLD-DEER-02, reported at stage 5).
+| Control | Cost ¢/ac | Efficacy | `maxYieldLossPct` | Threshold = cost / (100000 × loss × efficacy) |
+|---|---:|---:|---:|---:|
+| `repellent` (cheapest deer-targeting) | 900 | 0.38 | `min(0.18, 0.045×120=5.4) = 0.18` | `900 / 6840 = 0.1316` → **0.132** |
+| `deer_fence` | 5,200 | 0.78 | 0.18 | `5200 / 14040 = 0.3704` → **0.370** |
+
+`wildlifeFieldFactor` uses the **cheapest** control's threshold (0.132 for deer). The below-threshold path is real: if a fresh observation is e.g. `deer = 0.10`, the install tool computes `treat = false` for both deer controls and returns `BELOW_ECONOMIC_THRESHOLD` without charging cash.
+
+The flaw is the `maxYieldLossPct` input: it assumes `pressure × 0.045 × 120` of loss capped at 0.18, while the live path applies `pressure × 0.045 × remaining` as **one day's** multiplicative quality factor (see Stage 4). That is **DEER-01**: the threshold is mathematically expressed in one loss model and enforced against a different one.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — one threshold authority, one decision object. |
+| Reachable | Pass — enforced by default in the public tool. |
+| Executed | Pass by source trace; runtime not probed. |
+| Effective | Partial — the floor changes damage, but the threshold magnitude is economically wrong (DEER-01). |
+| Observable | Partial — exposed thresholds/recommendations, but stale/no-observation fallback leaks hidden pressure (DEER-02). |
+| Settled / durable | Pass — refusal is non-destructive, success posts once. |
+| Repeatable / economical | Fails economically (DEER-01). |
+
+## Findings tied to this stage
+
+- **DEER-01** — High, threshold/payback uses a loss model inconsistent with the live damage path.
+- **DEER-02** — High, stale/no-observation status/install fallback to hidden pressure.
+- **DEER-07** — Low, partial multi-target observation maps overstate preventable loss.

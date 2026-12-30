@@ -1,56 +1,62 @@
-# Insurance adjuster claim relationship entity audit (`insurance_adjuster`)
+# The insurance adjuster — FarmBench individual-entity audit
 
-Audit label: seed `farmbench-audit-insurance-adjuster-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. **Source-only audit** — no dispatcher, test harness, or live provider was run, so the seed is an audit label, not runtime evidence. Runtime behavior was not re-probed (no operator authorization for a fixed-seed probe); see [verification.md](verification.md).
+Audit of the `insurance_adjuster` claim relationship against `prompts/plan-prompt/contractors-18-insurance-adjuster.md`. Re-derived from current source on 2026-12-28.
 
 ## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** Enrollment/renewal, the 72-hour notice gate, prevented-planting filing, and once-only year-end indemnity/premium posting are source-verified and live. Two material gaps remain: crop indemnity prices actual yield across *all* planted acres of the crop (insured or not), and the advertised appeal path cannot be exercised in a run because the authoritative denial is only written on the terminal day-365 Night tick.
-- **Economic: Not verifiable from source.** Premium and indemnity are engine-derived, integer-cent and post once, but no fixed-seed 365-day run was performed, so neither entity profitability nor the denied-and-appealed recovery path is established. Reference profitability is not used as a proxy.
+**Partially functional** — the crop/non-crop insurance surface is real, state-driven and most of the claim loop is wired end to end (enrollment → 72-hour report → 7-day hold → year-end indemnity → ledger/NAV; prevented-planting event gate and Night payment; non-crop incident/event claim payment). Five material gaps prevent "fully functional": a year-2 renewal-then-claim sequence produces state that fails the insurance invariant, the 60-day appeal path is unreachable after the year roll, the 72-hour notice clock can be backdated, indemnity averages yield over all planted acres rather than insured acres, and the `enroll_insurance` cancel/renew call is rejected by the schema without an unrelated `crop` argument.
 
-## Findings by severity
+- **Technical support:** wired but incomplete (one Critical, three High, five Medium, six Low — see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic result:** **not verified**. No fixed-seed public-dispatcher or provider probe was run; any arithmetic in this report is source-derived only.
 
-| Severity | Count | IDs |
+## Audit frame (fixed and recorded)
+
+- Seed (proposed for any follow-up probe): `insurance-adjuster-audit-2026-12-28`.
+- Ruleset: `realism_v1` defaults (`src/farmbench/engine/run-config.ts:236`).
+- Opening scenario: canonical `standard` (`CANONICAL_OPENING_ID = 'standard'`, `src/farmbench/engine/state/opening-scenarios.ts:23`); 1 field `F-001` of 40 acres, cash 10,000,000¢, no policies, no events.
+- Horizon: 365 days (yearIndex 0, days 1–365, 1,460 ticks).
+- Evidence classes: `source-verified` for every claim in this report; three **handler-level** sanity calls (not dispatcher, not provider) were used only to corroborate findings C-1, M-1 and M-2 and are called out where used. No `runtime-probed` claim is made.
+
+## Method
+
+- Read-only audit. No file under `src/`, `tests/`, catalog, config or `lat.md/` was modified.
+- Read the non-test `lat.md/` docs, root `README.md`, `CHANGELOG.md` and the current source under `src/farmbench/engine/{insurance-engine,non-crop-insurance,tick,ledger,scoring,observe,observe-alerts,observe-views}.ts`, `src/farmbench/engine/finance/{insurance-night,lending-night}.ts`, `src/farmbench/engine/state/{invariants,invariants-insurance}.ts`, `src/farmbench/tools/registry/{insurance,observe,programs,finance}.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/runner/{dispatcher,tool-validation}.ts` and `src/farmbench/engine/calibrated-finance.ts`.
+- Traced registry → schema → availability → handler → engine mutation → Night → observation/alert → ledger/scoring → invariants for each stage.
+- Did **not** run `bun test`, the full check chain, a live model provider, or a public-dispatcher probe (not authorized).
+
+## Report contents
+
+- [verification.md](verification.md) — anchor, schema and path verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-identity-service-discovery.md](01-identity-service-discovery.md)
+- [02-effects-vs-records.md](02-effects-vs-records.md)
+- [03-best-time-window.md](03-best-time-window.md)
+- [04-worst-time-window-consequences.md](04-worst-time-window-consequences.md)
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md)
+- [09-cross-domain.md](09-cross-domain.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-guard-paths-durability.md](13-invariants-guard-paths-durability.md)
+
+## One-line verdict per stage
+
+| # | Stage | Verdict |
 |---|---|---|
-| Critical | 0 | — |
-| High | 2 | INS-A1, INS-A2 |
-| Medium | 1 | INS-A3 |
-| Low | 4 | INS-A4, INS-A5, INS-A6, INS-A7 |
+| 1 | Identity, service ID, discovery | Fully functional (descriptor + nine tools exposed once) |
+| 2 | What it does vs what it records | Partially functional (settles, but appeal is unreachable) |
+| 3 | Best time to engage | Partially functional (72-hour gate is backdatable) |
+| 4 | Worst time / deadline consequences | Partially functional (late/blocked codes real, appeal dead) |
+| 5 | Booking, lead time, capacity | Partially functional (renew/cancel schema rejects documented calls) |
+| 6 | Pricing and reputation | Partially functional (yield averaged over all planted acres) |
+| 7 | Service quality and gates | Partially functional (appeal outcomes not reachable in a real run) |
+| 8 | Cancellation, penalties, failure modes | Partially functional (cancel path schema-blocked) |
+| 9 | Interaction with other domains | Fully functional (no hidden labour/field/inventory coupling) |
+| 10 | Settlement, ledger, NAV | Fully functional (single post, cash/NAV same tick) |
+| 11 | Standing and reputation | Fully functional (explicitly standing-neutral) |
+| 12 | Profit and repeatability | Partially functional (year-2 renewal claim breaks); economics not verified |
+| 13 | Invariants, guard paths, 365-day durability | Partially functional (invariant breach on year-2 claim) |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and positive/negative regressions.
-
-## Documents — one per section-3 gate stage
-
-| Stage | Document | Result |
-|---|---|---|
-| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass (1 Low drift) |
-| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
-| 3 Executed | [03-executed.md](03-executed.md) | Partially functional (INS-A2 gap) |
-| 4 Effective | [04-effective.md](04-effective.md) | Partially functional (INS-A1) |
-| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Partially functional (INS-A2, INS-A4, INS-A6) |
-| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
-| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable |
-
-## Coverage of the 13 section-3 numbered stages
-
-Every numbered stage is walked in the gate documents above; this table is the index.
-
-| # | Numbered stage | Analysed in |
-|---|---|---|
-| 1 | Identity, service ID and discovery | [01-exposed.md](01-exposed.md) |
-| 2 | What it actually does vs what it only records | [03-executed.md](03-executed.md) |
-| 3 | Best time to engage (72h, deadlines) | [02-reachable.md](02-reachable.md), [05-observable-recoverable.md](05-observable-recoverable.md) |
-| 4 | Worst time / deadline consequence codes | [05-observable-recoverable.md](05-observable-recoverable.md) |
-| 5 | Booking, lead time and capacity | [02-reachable.md](02-reachable.md) |
-| 6 | Pricing and reputation | [04-effective.md](04-effective.md) |
-| 7 | Service quality and gates (four outcomes, event IDs) | [03-executed.md](03-executed.md), [05-observable-recoverable.md](05-observable-recoverable.md) |
-| 8 | Cancellation, penalties and failure modes | [05-observable-recoverable.md](05-observable-recoverable.md) |
-| 9 | Interaction with fields, herds, machines, staff | [02-reachable.md](02-reachable.md) |
-| 10 | Settlement, ledger and NAV | [06-settled-durable.md](06-settled-durable.md) |
-| 11 | Standing and reputation | [04-effective.md](04-effective.md) |
-| 12 | Profit and repeatability | [07-repeatable-economical.md](07-repeatable-economical.md) |
-| 13 | Invariants, guard paths, 365-day durability | [06-settled-durable.md](06-settled-durable.md), [07-repeatable-economical.md](07-repeatable-economical.md) |
-
-## Evidence classes used
-
-`source-verified` = derived by direct reads of current source/docs; `committed-artifact` = a checked-in file used as dated evidence; `runtime-probed` = a dispatcher run (none performed); `historical` = prior report used only as a lead. Unqualified claims in the stage documents are `source-verified`.

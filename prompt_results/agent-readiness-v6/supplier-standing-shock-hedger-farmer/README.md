@@ -1,57 +1,87 @@
-# Audit index — the supplier-standing shock-hedger farmer
+# Supplier-standing shock-hedger farmer — agentic readiness audit
 
-Scope: agentic readiness of **one narrow production strategy** — manage input-supplier standing through rationing shocks, clear supplier holds, and substitute scarce inputs without inflating quantity or price. Out of scope: bulk buying (65), fuel logistics (82), farmer home life, succession, and unrelated tech trees.
+Static audit of `prompts/scenario-prompts/119-supplier-standing-shock-hedger-farmer.md`
+against the current `src/` and `lat.md/` tree, re-derived 2026-12-28.
 
-All findings below are **source-verified** against the current `/workspace/farmer-bench/src/farmbench` tree and the current `lat.md/` design docs. No tests, no live model/provider, and no fixed-seed runtime dispatcher probe were run (operator forbids tests; static evidence only).
+Scope: one narrow production strategy — an agent that manages input-supplier standing through
+rationing shocks, clears supplier holds, and substitutes scarce inputs without inflating
+quantity or price.
 
-## Persona and evidence parameters
+## Probe configuration recorded for this pass
 
-| Parameter | Value recorded for this audit | Status |
-|---|---|---|
-| Agent horizon | Full 365-crop-day season, 4 phases/day, 1,460 ticks | Declared; not stepped |
-| Ruleset / difficulty | `standard` (dispatcher path uses `catalogSystemOptions(..., 'realism_v1', runConfig)`) | Source-verified |
-| Opening scenario | Default `buildStartingState` opening farm, full catalog | Source-verified |
-| Fixed seed | `audit-119-supplier-standing` (declared constant, **not executed**) | Declared; runtime not re-probed |
-| Shock frequency | `runConfig.shockFrequencyMultiplier` = 1 on `standard` (`FALLBACK_SHOCK_MULTIPLIER.standard`) | Source-verified |
-| Profitability claim | None. This audit verifies loop presence/reachability/consequence, not seed-specific or reference profitability | — |
+- **Seed:** `shock-hedger-1` (fixed seed chosen for a future dispatcher probe; not executed)
+- **Ruleset:** `realism_v1` / standard difficulty
+- **Opening scenario:** canonical `buildStartingState` farm (standard starting capital 10,000,000c)
+- **Horizon:** 365 days / 1,460 ticks (four phases per day)
+- **Runtime status:** **not re-probed** — no operator authorization for a fixed-seed
+  dispatcher probe. Every claim is `source-verified`; no `runtime-probed` claims are made.
 
-## Evidence legend
+## Overall verdict
 
-- **source-verified** — derived by reading current source/docs in this session.
-- **committed-artifact** — current committed data (catalog JSON, published constants) used as dated evidence; not runtime-reprobed.
-- **runtime-probed** — not used; no dispatcher probe was authorized.
-- **historical** — prior audit/report; none existed in the target folder (`(none)` on first read).
+**Partial pass (source-verified; runtime not re-probed).**
+
+The full loop exists and is wired through provider-visible tools, but two required
+properties fail and two readout/scope gaps remain:
+
+- **Standing** — derived from persisted settlement history and consequential, but the flat
+  per-order delta is farmable with 1-cent seed orders (SSH-02).
+- **Shock** — price multiplier is live and expires; rationing is live for substitute-free
+  shocks, but is neutralised for substitute-bearing shocks by SSH-01.
+- **Hold** — the supplier-credit route blocks with `clear_supplier_hold` as the enabling
+  tool and clears only after a paid reinstatement; `get_credit_status` omits the hold
+  (SSH-03) and `order_input` itself is not gated (SSH-04).
+- **Substitution** — no alternate-product order loop; recovery is automatic and its formula
+  over-recovers (SSH-01). It cannot mint extra inventory.
+- **Expiry** — past shocks stop affecting quotes on the expiry day
+  (`activeSupplyShocks`), and standing persists across the year boundary.
+
+## Findings overview
+
+| ID | Severity | Stage | Summary |
+|---|---|---|---|
+| SSH-01 | High | Shock / Substitution | Substitute recovery adds percentage points, cancelling rationing for any shock with substitutes |
+| SSH-02 | Medium | Standing | Flat +1/+2 standing delta is farmable with 1-cent seed orders |
+| SSH-03 | Medium | Hold | `get_credit_status` omits supplier-hold state and reports `supplier_credit` available under a hold |
+| SSH-04 | Medium | Hold | Supplier hold blocks supplier credit only; `order_input` is not gated |
+| SSH-05 | Low | Shock | `supplyShockRationingPct` / `supplyShockSubstitutes` ignore `affectedProductIds` |
+| SSH-06 | Low | Shock | Supply-shock frequency ignores difficulty-tier multiplier |
+| SSH-07 | Low | Standing | Per-supplier delta is mirrored into shared `input_supplier` key |
+| SSH-08 | Low | Hold | Bare global hold blocks a supplier but cannot be cleared by supplierId |
 
 ## Stage verdicts
 
-| # | Stage | Verdict | Gates passed |
-|---|---|---|---|
-| 1 | Standing | **Fully functional** | Exposed, Reachable, Executed, Effective, Observable/recoverable, Settled/durable, Repeatable/economical |
-| 2 | Shock | **Fully functional** | All seven |
-| 3 | Hold | **Fully functional** (scope: blocks `supplier_credit` financing, not cash `order_input`) | All seven, with one documented scope clarification |
-| 4 | Substitution | **Fully functional** (provisional quantity recovery; bounded at requested quantity) | All seven, with one Low observation |
-| 5 | Expiry | **Fully functional** | All seven |
+| Stage | Document | Verdict |
+|---|---|---|
+| Standing | [01-standing.md](01-standing.md) | Functional, with economic exploit (SSH-02) |
+| Shock | [02-shock.md](02-shock.md) | Partial (SSH-01; SSH-05/06 latent) |
+| Hold | [03-hold.md](03-hold.md) | Pass for supplier-credit path; SSH-03/04/08 gaps |
+| Substitution | [04-substitution.md](04-substitution.md) | Fail (SSH-01) |
+| Expiry | [05-expiry.md](05-expiry.md) | Pass (source-verified) |
 
-"Fully functional" means all applicable section-3 gates pass in current source. A helper/constant without a live caller was not credited as an implemented loop.
+## Evidence summary
 
-## Findings summary
-
-| Severity | Count |
+| Check | Result |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low / informational | 3 |
-| **Total open items** | **3 (all Low; no open correctness defect)** |
+| Prompt-cited source anchors resolved | 7 / 7 |
+| Prompt-cited source files present | 10 / 10 |
+| Prompt-cited `lat.md` anchors resolved | 7 / 7 |
+| Provider-visible tools traced | 8 / 8 |
+| Runtime probes executed | 0 (not authorized) |
+| Committed-artifact evidence used as current proof | 0 |
 
-No previously resolved item is re-reported as open (see `findings-and-fixes.md#Resolved-since-prior-audit`). The current source does not reproduce any of the originally reopened defects; the five-stage loop was re-derived from source rather than assumed defective.
+## Report contents
 
-## Files
+- [verification.md](verification.md) — anchors, caller chains, evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios
+- [01-standing.md](01-standing.md)
+- [02-shock.md](02-shock.md)
+- [03-hold.md](03-hold.md)
+- [04-substitution.md](04-substitution.md)
+- [05-expiry.md](05-expiry.md)
 
-- `01-standing.md` — Stage 1: persisted settlement-history standing.
-- `02-shock.md` — Stage 2: rationing and price multiplier from active shock state.
-- `03-hold.md` — Stage 3: supplier hold, enabling tool, clearance.
-- `04-substitution.md` — Stage 4: substitute shortfall recovery, no inventory minting.
-- `05-expiry.md` — Stage 5: shock expiry and durable standing/hold effects.
-- `findings-and-fixes.md` — severity-ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit.
-- `verification.md` — static verification trace of §4 symbols, evidence labels, and skipped-probe statement.
+## Method
+
+- Re-derived from the current `src/` tree and non-test `lat.md/` docs; prior reports were
+  not used to establish current status.
+- Evidence classes: `source-verified`, `committed-artifact`, `runtime-probed`, `historical`.
+- No `src/`, test, catalog, config, `lat.md/`, `prior/` or `probes/` files were modified.

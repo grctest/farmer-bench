@@ -1,43 +1,45 @@
-# 01 - Catalog pin at creation
+# 01 — Pin at creation
 
-Prompt criterion 1: `createRun` records the catalog hash and refuses a
-mismatched hash at open.
+## Scope
 
-## Source path
+`createRun` records the catalog hash and every open/restore path refuses a mismatched hash.
 
-- `src/farmbench/engine/facade.ts#createRun` (146-228) loads (or accepts) one
-  `LoadedCatalogBundle`, resolves the run config, builds the opening state from
-  that catalog, validates it (`assertStateInvariants`,
-  `assertNoCatalogReferences`, `assertDomainCapabilities`) and returns
-  `{ seed, catalogHash: catalog.hash, catalog, state }` (221-227).
-- `#restoreRun` (260-288) refuses before cloning:
-  `if (options.catalogHash !== catalog.hash) throw new TypeError('run snapshot
-  catalog hash does not match loaded catalog')` (262-266).
-- `src/farmbench/runner/dispatcher.ts#createSession` (409-417) calls
-  `assertCatalogHashMatches` (394-405), which throws when a run's recorded hash
-  differs from the loaded catalog. Replay/resume rebuilds a session straight
-  from persisted state and never passes through `restoreRun`, so this is the
-  enforcement point for `farmbench replay`.
-- `src/farmbench/cli/commands/replay.ts` loads the catalog (221, 357) and builds
-  the session with `catalogHash: run.meta.catalogHash` (222-232, 358-368).
+## Design basis
 
-## Manifest verification
+- `lat.md/provenance-integrity.md` — canonical hashing and manifests bind state, scores and archives into one verifiable chain.
+- `lat.md/runner-internals.md` — `createRunResultRecord` and `buildResultProvenance` pin `catalogHash` in result-provenance identity.
+- `lat.md/design-decisions.md` — a different catalog is a different comparison surface, so mixed runs must not share a board.
 
-`persistence/run-manifest.ts#writeRunManifest` (83-104) stores `runId`,
-`stateHash: canonicalHash(state)`, `catalogHash`, a clock-derived `createdAt`
-and the four run-mode fields. `#verifyRunManifest` (107-165) returns true only
-when the run id, recomputed state hash and catalog hash match, and the recorded
-run-mode provenance matches the state.
+## Code reality
 
-## Runtime probe (`/tmp/opencode/probe56.ts`, seed 1)
+- `src/farmbench/engine/facade.ts#createRun` (line 146) loads `options.catalog ?? loadCatalogBundle()` and records `catalogHash: catalog.hash` at line 226. `FarmRun` returns both `catalogHash` and the frozen catalog.
+- `src/farmbench/engine/facade.ts#restoreRun` (line 263) compares `options.catalogHash !== catalog.hash` and throws `TypeError: run snapshot catalog hash does not match loaded catalog`.
+- `src/farmbench/runner/dispatcher.ts#createSession` (line 416) calls `assertCatalogHashMatches` (line 406), which throws `TypeError: run catalog hash ... does not match loaded catalog ...: replay/resume requires the catalog the run was created with`.
+- `src/farmbench/catalog/loader.ts#loadCatalogBundle` (line 225) computes the hash through `hashCatalogBundle` (line 510); `loadCatalogBundle` also reconciles a cached bundle against its stored hash before reuse.
+- `src/farmbench/core/canonical.ts#canonicalHash` (line 68) is the domain-prefixed digest used for state and manifest hashes.
+- Gap: `createRun` trusts a caller-supplied `catalog.hash` instead of recomputing `hashCatalogBundle(catalog)` (F-03).
+- Gap: `assertCatalogHashMatches` accepts an absent `recorded` hash (`recorded === undefined`), so a legacy run with no pin would open against any catalog (F-07).
 
-| Check | Result |
+## Runtime probe
+
+Fixed seed `1`; shipped catalog hash `052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822`.
+
+| Observation | Result |
 |---|---|
-| `run.catalogHash === catalog.hash` | true |
-| `restoreRun` with the same hash | same state hash |
-| `restoreRun` with `deadbeef` | `TypeError: run snapshot catalog hash does not match loaded catalog` |
-| `createSession` with `deadbeef` | `TypeError: run catalog hash deadbeef does not match loaded catalog ...` |
-| manifest verify with pinned catalog | true |
-| manifest verify with swapped catalog | false |
+| `createRun.catalogHash === loadCatalogBundle().hash` | `true` |
+| Catalog hash is 64 lowercase hex chars | `true` |
+| `restoreRun` with the matching pin | accepted |
+| `restoreRun` with a changed catalog | `TypeError: run snapshot catalog hash does not match loaded catalog` |
+| `createSession` after one phase with a changed catalog | `TypeError: run catalog hash 052868… does not match loaded catalog e072…: replay/resume requires the catalog the run was created with` |
+| `createRun` with a cloned catalog whose declared `hash` was forged to `f`×64 | run recorded the forged hash (`true`) — F-03 |
 
-No guard was weakened and no catalog data was edited.
+## Observed state changes and score effects
+
+- Refusals occur before a `FarmRun` is returned or a session is opened; no state mutation and no score is produced.
+- The probe did not mutate the repository catalog; the changed bundle was an in-memory deep clone with a recomputed hash.
+
+## Evidence class and outcome
+
+- `runtime-probed` (pin recording, restore refusal, session refusal)
+- `source-verified` (gaps F-03 and F-07)
+- **Outcome: PASS on the core pin guarantee, with findings F-03 and F-07.**

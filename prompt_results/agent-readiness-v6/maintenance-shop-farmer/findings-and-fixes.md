@@ -1,123 +1,340 @@
-# Findings and fixes — maintenance-shop farmer
+# Findings and fixes
 
-Severity rubric (from the prompt): **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived from current source on 2026-12-29. Evidence class is `source-verified`
+for every finding unless noted. Runtime behaviour was **not** re-probed.
 
-All findings below are **source-verified [S]** unless marked otherwise. No runtime probe was run. Historical IDs are preserved (MSH-13/14/16); new IDs continue the sequence.
+Ranking policy: **Critical** = core-loop blocker, state corruption, harness crash or
+money mint; **High** = advertised capability dead, materially misleading,
+economically exploitable or major compliance gap; **Medium** = partial mechanic,
+hidden state or material agent friction; **Low** = localized schema/doc/helper drift.
 
----
+## Summary
 
-## MSH-16 — Critical — Direct repair mints NAV from a condition-scaled basis without the hours/age haircut
-
-**Finding.** `machineRepairQuote` (`src/farmbench/engine/machinery.ts#machineRepairQuote:1129-1172`) charges `dealerRepairQuoteCents(machine, gain, express)`, which prices `repairQuoteCents(resaleValueAtCondition(machine, machine.condition), ...)` — i.e. `fullConditionValue × (condition/100) × gain%` — with **no** hours/age haircut. The NAV restored by the same repair is `repairValueGainCents` = `realisticResaleValueCents(restored) − realisticResaleValueCents(current)`, which applies `wear=min(0.6,hours/5000)`, `aging=min(0.4,age×0.05)` and the 25% used-equipment haircut (`transaction-friction.ts#appraisalResaleCents`). When the haircut factor exceeds `condition/100` (low-hour implements, or very low-condition machines), the restored NAV exceeds the cash charge; the handler even reports the positive `netNavCents` but does not block it (`registry/machinery-repair.ts:477-483`). Source-derived seed-1 example: `planter_8row` (condition 65, `engineHours:null`, F=1,538,462c, h=0.75), gain 20 → charge 200,000c, NAV gain 230,769c, **net +30,769c** per repair; yard repair roughly doubles it. This is a money mint and a repeated-cycle exploit. [S]
-
-**Exact fix.** In `src/farmbench/engine/machinery.ts#machineRepairQuote`, compute `const navGain = repairValueGainCents(machine, conditionGainApplied);` and set `const quotedCents = Math.max(dealerRepairQuoteCents(machine, conditionGainApplied, express), navGain);` (or route `dealerRepairQuoteCents` itself through `Math.max(..., repairValueGainCents(...))`). For `vendor === 'yard'`, additionally enforce `labourCents + partsCents >= navGain` by raising `labourCents` to `Math.max(labourCents, navGain - partsCents)`. Optionally mirror the same floor in `src/farmbench/engine/shop.ts#openRepairJob` (already NAV-safe at `full*gain`, but a shared floor makes the invariant single-sourced). Do not change `repairValueGainCents`/`realisticResaleValueCents` — they are the NAV authority. [S]
-
-**Positive regression scenario.** With a seeded condition-60 implement (`engineHours:null`, full basis F), call `repair_machine` dealer gain 20 and assert `chargedQuoteCents >= valueGainCents` and `netNavCents <= 0`; repeat for yard and express variants. [S]
-
-**Negative regression scenario.** A high-hour, high-condition machine where `dealerRepairQuoteCents > navGain` must still charge the dealer quote unchanged (no undercharging); a ground/zero-gain restart must still post the minimal visit and never mint. [S]
-
----
-
-## MSH-13 — High — `manage_shop` provider schema drops `quantity`, `machineId`/`machine_id` and `hours`
-
-**Finding.** `shopToolEntries` reads `quantity` (order), `machineId`/`machine_id` (open) and `hours` (upgrade) (`src/farmbench/tools/registry/shop.ts:59-111`). But `TOOL_ARG_KEYS_BY_NAME['manage_shop']` lacks `hours`, and `mutationToolArgKeys` (`src/farmbench/tools/registry.ts:392-413`) keeps a key only when one of its `argWords` appears in `argWords(description + name + action)`. The description contains no "quantity", "machine" or "hours", so `part_id`/`job_id`/`action`/`verb` survive while `quantity`, `machine_id` and `hours` are dropped; `canonicalizeProviderSchema` then collapses camelCase aliases. Result: from the provider surface an agent cannot open a shop repair job (no machine id), cannot order more than one part, and cannot upgrade bay hours. Dispatch validation still uses the domain-wide schema, so the engine would honour the args if they could be sent. Committed artifact `docs/reference/tools/machinery-5.json` confirms the narrowed property set [A]. This is an advertised-capability-dead core-loop blocker for the persona. [S]
-
-**Exact fix.** Give `manage_shop` a hand-written `inputSchema` in `src/farmbench/tools/registry/shop.ts` with `additionalProperties:false` and properties `action`/`verb`, `partId`/`part_id`, `quantity` (integer ≥1), `machineId`/`machine_id`, `jobId`/`job_id`, `hours` (integer >0), plus alias expansion for `validationInputSchema`; add action-conditional required groups to `CONDITIONAL_REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts` (`order`→part id, `open`→machine id + part id, `complete`→job id, `upgrade`→hours) and add `hours` to `TOOL_ARG_KEYS_BY_NAME['manage_shop']` in `src/farmbench/tools/input-schema-fallbacks.json` (regenerate the fallback manifest). Keep `isReadTool` classification unchanged. [S]
-
-**Positive regression scenario.** `exportToolSchemas()` for `manage_shop` contains all handler keys and conditional `order/open/complete/upgrade` groups; a provider-shaped call `{action:'open', machineId:'utility_tractor_75', partId:'bearing'}` binds a machine and opens a job; `{action:'order', partId:'bearing', quantity:3}` charges 3× catalog cost. [S]
-
-**Negative regression scenario.** `{action:'complete'}` without `jobId` and `{action:'upgrade'}` without `hours` fail schema validation with specific issues; an unknown key (e.g. `priceCents`) is rejected, not silently settled; `dry_run:true` still previews without mutation. [S]
-
----
-
-## MSH-17 — High — Parts reorder reuses a stale arrival stamp, bypassing lead time
-
-**Finding.** In `src/farmbench/engine/shop.ts#orderParts:209-217`, merging a reorder into an existing parts line keeps `line.arrivesDay ?? arrival.day`. Because the line always has a non-null arrival, the fresh `arrival` is discarded; once the original batch has landed (`arrivesDay <= now`), `onHandParts` treats the newly ordered quantity as on hand immediately. A day-10 order of 1 bearing (arrives 15) reordered on day 16 with 4 more shows all 5 on hand on day 16 instead of 1 on hand / 4 arriving day 21. This is an economically exploitable duplicate-order settlement defect that negates the persona's lead-time edge. [S]
-
-**Exact fix.** Replace the single scalar arrival on `PartsLine` with per-batch stamps (e.g. `readonly batches: readonly {quantity:number; arrivesDay:number; arrivesYearIndex:number}[]`), have `orderParts` append a new batch with the fresh `arrival` on every order, and make `onHandParts` sum only batches whose `arrivesYearIndex*365+arrivesDay <= yearIndex*365+day`. `openRepairJob` must consume exactly one on-hand unit from the earliest arrived batch. Update `assertShopState` in `src/farmbench/engine/state/invariants-extra.ts#assertShopState` to validate batch quantities/arrivals (and keep one line per `partId`, preserving the uniqueness invariant). If a schema change is too wide, minimally split a reorder into a second line with a composite id (`<partId>@<arrivalOrdinal>`) and key uniqueness on that id instead of `partId`. [S]
-
-**Positive regression scenario.** Order 1 unit day 10 (lead 5), reorder 4 units day 16; assert `onHandParts=1` on day 16, `=5` on day 21, and each batch charged exactly once. [S]
-
-**Negative regression scenario.** Reorder before the first arrival keeps the first batch's arrival and gives the second batch its own later arrival; no line quantity goes negative after `openRepairJob` consumes a part; the 12-line cap and unique-id invariant still hold. [S]
+| Id | Severity | Status | Finding |
+|---|---|---|---|
+| MSH-13 | Critical | open | `manage_shop` provider schema drops every operative argument. |
+| MSH-16 | High | open | Shop repair quote uses the full-condition basis, not the NAV-restoring basis. |
+| MSH-01 | High | open (new) | `orderParts` never resets `arrivesDay`, bypassing the lead time on repeat orders. |
+| MSH-37 | High | open | Pivot-fire structure damage leaves `resaleValueCents` stale (NAV overstated). |
+| MSH-30 | Medium | open | Infrastructure-inspection lines point at the wrong enabling tool. |
+| MSH-31 | Medium | open | `manage_shop` `order`/`open` results hide cost, downtime and cover. |
+| MSH-32 | Medium | open | Shop jobs do not ride the persisted pause/resume seam. |
+| MSH-36 | Medium | open (new) | Per-round observation omits engine hours, service countdown and shop state. |
+| MSH-38 | Medium | open (new) | `repair_machine vendor=yard` needs a `spare-parts` lot no tool can replenish. |
+| MSH-39 | Medium | open (new) | Audit prompt requires a `standard` ruleset that no longer exists. |
+| MSH-14 | High | **resolved** | Completed shop jobs are now pruned by `boundedShopJobs`. |
+| MSH-33 | Low | open (new) | `orderParts` silently floors fractional quantities. |
+| MSH-34 | Low | open (new) | `maintenanceDue` compares infrastructure `dueDay` without a year ordinal. |
+| MSH-35 | Low | open (new) | No cancel path for an open shop job; bay-hour upgrade is free. |
+| MSH-40 | Medium | **resolved** | Scheduled service no longer leaves a stale `readyTick`. |
 
 ---
 
-## MSH-18 — High — Pivot-fire structure damage bypasses the canonical condition/resale writer
+## MSH-13 — Critical — `manage_shop` provider schema omits the real arguments
 
-**Finding.** `src/farmbench/engine/machinery-system.ts#settlePivotFireExposure:1926-1939` lowers `structure.condition` by `PIVOT_FIRE_CONDITION_POINTS` (6) on `machine_shed`/`fuel_tank` but leaves `resaleValueCents` and `fullResaleValueCents` unchanged. All other structure damage routes through `src/farmbench/engine/machinery.ts#applyStructureConditionWrite`, which writes condition, resale and the stable full basis together. Opening structures are stamped (`scenario.ts:785-787`), so NAV's `structureWriteDownCents = resale − full` (`scoring.ts:440-458`) stays at the pre-fire loss while `structureResaleValueAtCondition` quotes the lower conditioned value. For `machine_shed` (F≈2,857,143c) NAV overstates the loss by ≈171,429c after one fire. A one-keyed liability is posted, but the asset write-down is missed. [S]
+**Where:** `src/farmbench/tools/registry.ts#mutationToolArgKeys`,
+`src/farmbench/tools/registry/shop.ts#shopToolEntries`,
+`src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`.
 
-**Exact fix.** In `settlePivotFireExposure`, replace the direct `structures.map` write with `applyStructureConditionWrite(structure, structure.condition - PIVOT_FIRE_CONDITION_POINTS)` for each matched structure, importing the helper from `engine/machinery.ts`. Keep the once-keyed liability posting and `exposedSubjects` count unchanged. [S]
+**Finding.** `manage_shop` has no hand-written `inputSchema` and no
+`TOOL_ARG_KEYS_BY_NAME['manage_shop']` row. `fallbackInputSchema` narrows
+`['action', ...COMMON_TOOL_ARG_KEYS]` by words in the tool description
+(`mutationToolArgKeys`). Word-matching keeps only `action`, `dueDay`, `dueYearIndex`
+and `evidenceComplete`; `partId`, `quantity`, `machineId`, `jobId` and `hours` are
+dropped. `exportToolSchemas()` therefore publishes a closed
+`additionalProperties:false` schema that cannot express any real shop action. A
+schema-driven provider will never call `order`/`open`/`complete`/`upgrade`
+correctly. (The generated `validationInputSchema` is domain-wide and does accept
+those keys, so a model that ignores the schema will pass validation — which makes
+the mismatch silent.)
 
-**Positive regression scenario.** Seed a burned `irrigation_pivot` with a recent field order and an intact `machine_shed`; after the Night pass assert shed condition and resale both fall by the 6-point write-down and `structureWriteDownCents` grows by `full×0.06`. [S]
+**Fix.** Register an explicit hand-written `inputSchema` on the `manage_shop`
+`ToolDefinition` (like `repair_machine`), or add a `TOOL_ARG_KEYS_BY_NAME` /
+`AUDITED_TOOL_ARG_KEYS` row for `manage_shop` listing `action`, `partId`,
+`part_id`, `quantity`, `machineId`, `machine_id`, `jobId`, `job_id`, `hours` and an
+`action` enum (`due|order|open|complete|upgrade|status`). Keep
+`additionalProperties: false`.
 
-**Negative regression scenario.** No burned pivot → no structure write and no liability; a repeated fire event id does not double-post cash or double-write condition; an already-failed shed does not go negative. [S]
+**Positive regression.** `exportToolSchemas()` for `manage_shop` contains
+`partId`, `quantity`, `machineId`, `jobId`, `hours` and the action enum; a provider
+call `{action:'order',partId:'oil_filter',quantity:2}` validates and reaches
+`orderParts`.
 
----
-
-## MSH-19 — Medium — Shop-job machines auto-return to service before the condition gain is applied
-
-**Finding.** `src/farmbench/engine/machinery-system.ts#completeReadyRepairs:1049-1084` clears `outOfService` and `readyTick` for every machine with `readyTick <= clock.ticks`, without checking `workshopJobId` or `shop.jobs[].complete`. A machine parked by `openRepairJob` therefore becomes bindable at `readyTick` while its job is still open and its condition is still the pre-repair value; the gain only lands when the agent calls `manage_shop action=complete`. Direct `repair_machine` applies its condition gain at call time, so the same auto-release is correct there. The downtime/condition gate is thus asymmetric between the two repair routes. [S]
-
-**Exact fix.** In `completeReadyRepairs`, skip machines whose `workshopJobId` starts with `JOB-`/`HIRE-` and whose matching shop job is not `complete` (read `state.extendedSystems.shop.jobs`), or better, route shop-job release through `completeRepairJob` so the condition gain and `outOfService=false` are one atomic write. Leave direct-repair machines (`WS-R-...`) on the existing ready-tick return path. [S]
-
-**Positive regression scenario.** Open a shop job, advance past `readyTick` without completing: assert the machine remains `outOfService` and `shop.jobs[].complete === false`; then call `manage_shop action=complete` and assert condition rises and `outOfService` clears. [S]
-
-**Negative regression scenario.** A direct `repair_machine` machine still returns to service automatically at `readyTick` and resumes only its persisted `repairResumeWorkOrderIds`; no paused operator order auto-resumes. [S]
-
----
-
-## MSH-20 — Low — Replacement-cover booking helpers have no live caller
-
-**Finding.** `src/farmbench/engine/shop.ts#bookCustomHireReplacement:744-822` and `#customHireWindowQuoteView:674-690` are exported but have no caller anywhere in `src/`; only `quoteRepairReplacementCover` is live (in `openRepairJob` data and `shopAlerts`). `lat.md/machinery-labor.md#Machinery wear` nevertheless describes downtime cover as a priced, once-keyed replacement window. A helper without a live caller is not an implemented loop. [S]
-
-**Exact fix.** Either wire a `manage_shop action=cover` handler in `src/farmbench/tools/registry/shop.ts` that calls `bookCustomHireReplacement` with a once-keyed ledger posting (and expose `customHireWindowQuoteView` as its dry-run preview), or delete the booking path from the advertised contract in `lat.md/machinery-labor.md` and mark the helpers advisory-only. [S]
-
-**Positive regression scenario.** After a repair quote shows `available:true`, `manage_shop action=cover` debits `contractor_expense`, credits `cash` once, and stamps the machine with the hire job id. [S]
-
-**Negative regression scenario.** A second cover booking for the same window returns `ALREADY_SETTLED`/`CONTRACTOR_UNAVAILABLE` and moves no cash; quoting still mints no lots or inventory. [S]
-
----
-
-## MSH-21 — Low — `get_observation` shop alerts omit `enablingTool`
-
-**Finding.** `src/farmbench/engine/shop.ts#shopAlerts:468-558` returns overdue/ready/service-due/replacement alerts with `id`, `kind`, `message`, `severity` and optional `replacementCover`, but no `enablingTool`. `observe-views.ts:5091-5101` infers one from `enablingTool ?? salesAlertEnablingTool ?? requires ?? /call (\w+)/`; the shop messages match none, so an agent reading only `get_observation` is not told to call `manage_shop action=complete` for a ready job. `manage_shop action=due` does stamp `enablingTool:'manage_shop'`, so the information exists on a different tool surface. [S]
-
-**Exact fix.** In `shopAlerts`, add `enablingTool:'manage_shop action:complete'` to ready-job alerts, `'manage_shop action:due'` to overdue-service alerts, and keep `'schedule_maintenance'` on the service-due-after-repair alert (already in its message). Use the colon form parsed by `src/farmbench/engine/enabling-tool-integrity.ts#parseToolReference` so `validateRegisteredToolReference` accepts them. [S]
-
-**Positive regression scenario.** A ready shop job yields an observation alert whose `enablingTool` resolves to the registered `manage_shop` tool with `action:complete`. [S]
-
-**Negative regression scenario.** No alert points at an unregistered tool id; `noticeEnablingTool`/`resolveEnablingTool` coverage report remains empty of unresolved names. [S]
+**Negative regression.** A provider call `{action:'order',quantity:0}` or
+`{action:'open'}` without `machineId` fails with a validation error naming the
+missing field, not a silent no-op.
 
 ---
 
-## Resolved since prior audit (historical leads re-derived from current source)
+## MSH-16 — High — Shop repair quote charges the full-condition basis
 
-These items were listed in the prompt's post-remediation notes as resolved/open. Each was re-verified against current source; they are **not** re-reported as findings.
+**Where:** `src/farmbench/engine/shop.ts#openRepairJob` (quote expression);
+compare `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`.
 
-| Prior item | Current source status | Class |
-| --- | --- | --- |
-| Service Night wiring fixed (`createMachinerySystem` calls the service path) | Confirmed: `src/farmbench/engine/machinery-system.ts:672-674` calls `runScheduledMaintenance(next)` on `phase==='night'`. | [S] |
-| `withRecomputedResale` has live callers | Confirmed: wear, repair, fire, cold exposure, configure/calibration, harvest loss, events, opening scenario, lifecycle drivers. | [S] |
-| Breakdown helpers live (`applyMachineWear`, `breakdownHazard`, `rollBreakdown`) | Confirmed active-order callers in `machinery-system.ts:320-528`; `COLD_WEAR_MULTIPLIER=4` and neglect uplift live (`:429-440`). | [S] |
-| Shop registrations re-verified after registry split | Confirmed exactly one `manage_shop` entry (`tools/registry/shop.ts#shopToolEntries`); duplicate names throw at `TOOL_BY_NAME` construction. | [S] |
-| Machine fire damage routes through `applyMachineFireDamage` → `withRecomputedResale` | Confirmed callers `events.ts:1046` and `machinery-system.ts:311`; writer `machinery.ts:2507-2527`. | [S] |
-| Routine service priced at `max(dealer quote, NAV gain)` | Confirmed `machinery.ts#machineMaintenanceCostCents:253-261`, used by both `schedule_maintenance` preview (`registry/machinery.ts:1670`) and Night service (`machinery-system.ts:2723`). | [S] |
-| MSH-14 — completed shop jobs never pruned, 12-job invariant eventually rejects new jobs | **Resolved**: `boundedShopJobs` drops oldest completed rows when total > 12 (`shop.ts:107-119`, called on every open/booking), and the open-job cap counts only `!job.complete` (`:321`). `assertShopState`'s `jobs.length<=12` invariant stays satisfied. | [S] |
-| MSH-13 — scheduled service restores full condition, clears `outOfService`, leaves stale `readyTick` | **Resolved** for this sub-issue: `runScheduledMaintenance` preserves `pendingRepairTick`/`readyTick` and keeps `outOfService` when a repair is still pending (`machinery-system.ts:2749-2762`). The *schema* portion of MSH-13 remains open (see above). | [S] |
-| Pivot-fire structure damage bypasses `applyStructureConditionWrite` | **Still open** — re-reported as MSH-18. | [S] |
+**Finding.** `openRepairJob` computes
+`repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)`. That
+basis has no hours/age depreciation and no `USED_MACHINE_SALE_HAIRCUT_PCT`, while
+the condition restored is valued by `realisticResaleValueCents`. For the opening
+`row_crop_tractor_150` a +20 repair costs **1,381,818c** and restores **155,455c**
+of NAV (net −1,226,363c); the identical dealer repair costs 85,500c. The shop path
+is strictly dominated and always NAV-negative. (The prompt's prior notes rated this
+Critical; by the stated rubric — not a core-loop blocker, state corruption, crash or
+money mint — it is a dead/ economically punitive advertised capability, i.e. High.)
+
+**Fix.** In `openRepairJob`, replace
+`repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)` with
+`dealerRepairQuoteCents(machine, appliedGain, express)` (or
+`repairValueGainCents(machine, appliedGain)` floored at the dealer quote), matching
+`machineRepairQuote`.
+
+**Positive regression.** For a machine at condition 55, 5,800 h, the shop job quote
+equals `dealerRepairQuoteCents(machine, 20, false)` and `quoteCents ≤
+repairValueGainCents(machine, 20)`.
+
+**Negative regression.** A machine whose full-condition value is large relative to
+its realistic resale cannot be repaired through the shop at a charge greater than
+the NAV it restores (assert the ratio ≤ 1 + express multiplier).
 
 ---
 
-## Summary table
+## MSH-01 — High — `orderParts` does not advance the arrival stamp on repeat orders
 
-| ID | Severity | Status | Primary file/symbol |
-| --- | --- | --- | --- |
-| MSH-16 | Critical | Open | `src/farmbench/engine/machinery.ts#machineRepairQuote`, `#dealerRepairQuoteCents` |
-| MSH-13 | High | Open (schema part) | `src/farmbench/tools/registry/shop.ts#shopToolEntries`, `registry.ts#mutationToolArgKeys`, `input-schema-fallbacks.json` |
-| MSH-17 | High | Open | `src/farmbench/engine/shop.ts#orderParts`, `#onHandParts` |
-| MSH-18 | High | Open | `src/farmbench/engine/machinery-system.ts#settlePivotFireExposure` |
-| MSH-19 | Medium | Open | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` |
-| MSH-20 | Low | Open | `src/farmbench/engine/shop.ts#bookCustomHireReplacement`, `#customHireWindowQuoteView` |
-| MSH-21 | Low | Open | `src/farmbench/engine/shop.ts#shopAlerts` |
+**Where:** `src/farmbench/engine/shop.ts#orderParts` (merge branch) and
+`#onHandParts`.
 
-Counts: Critical 1, High 3, Medium 1, Low 2.
+**Finding.** When a `PartsLine` already exists, the merge keeps the old
+`arrivesDay`/`arrivesYearIndex` (`line.arrivesDay ?? arrival.day`). Nothing in
+`src/` ever clears or advances `arrivesDay` after delivery. Therefore:
+
+- a second order for a delivered part id is **instantly** on-hand;
+- a second order placed while the first is in transit becomes available at the
+  first shipment's arrival instead of after its own `leadDays`.
+
+This defeats the persona's advertised "order parts ahead of need" edge.
+
+**Fix.** Track on-hand and in-transit separately (e.g. `onHand: number` +
+`inbound: {quantity, arrivesDay, arrivesYearIndex}[]`), or at minimum when merging an
+existing line set `arrivesDay`/`arrivesYearIndex` to the **latest** pending arrival
+and subtract on-hand quantity from the in-transit gate. `onHandParts` should count
+only the delivered portion.
+
+**Positive regression.** Order 1 `oil_filter` on day 10 (lead 2 → day 12); day 12 it
+is on-hand. Order 1 more on day 20 → still on-hand only after day 22, not
+immediately.
+
+**Negative regression.** Order 1 `bearing` on day 10 (lead 5 → day 15); the same call
+merged with an in-transit line on day 11 must not make the second unit available
+before day 16.
+
+---
+
+## MSH-37 — High — Pivot-fire structure damage bypasses the canonical condition write
+
+**Where:** `src/farmbench/engine/machinery-system.ts#settlePivotFireExposure`
+(structures branch).
+
+**Finding.** The branch writes `{ ...structure, condition: max(0, condition −
+PIVOT_FIRE_CONDITION_POINTS) }` directly. `resaleValueCents` is not recomputed, so
+structure NAV (which `scoring.ts` reads from `resaleValueCents`) stays at the
+pre-fire value while condition drops. Repeated exposure keeps condition falling
+with no NAV consequence.
+
+**Fix.** Route the structure write through
+`applyStructureConditionWrite(structure, structure.condition − PIVOT_FIRE_CONDITION_POINTS)`,
+as `repair_structure` and the storm path already do.
+
+**Positive regression.** After a pivot fire, the damaged structure's
+`resaleValueCents` equals `round(fullResaleValueCents × newCondition / 100)` and NAV
+drops accordingly.
+
+**Negative regression.** Re-running settlement for the same event id does not post
+the liability twice (`pivot-fire-exposure:<eventId>` once-key) and does not
+condition-drop twice.
+
+---
+
+## MSH-30 — Medium — Infrastructure inspections point at the wrong enabling tool
+
+**Where:** `src/farmbench/tools/registry/shop.ts#shopToolEntries` (`case 'due'`),
+`src/farmbench/engine/shop.ts#shopAlerts`, `src/farmbench/engine/observe-alerts.ts`
+(`'shop:due'` → `schedule_maintenance`).
+
+**Finding.** `maintenanceDue` returns both `machine` and `infrastructure` lines.
+`manage_shop due` stamps every item with `enablingTool: 'manage_shop'`, and the
+`shop:due` alert maps to `schedule_maintenance`. Neither tool can complete an
+infrastructure inspection; the only path is
+`inspect_infrastructure_asset` (`operations` domain).
+
+**Fix.** In `shopToolEntries`, set `enablingTool` per `kind`
+(`machine` → `manage_shop`/`schedule_maintenance`, `infrastructure` →
+`inspect_infrastructure_asset`). In `observe-alerts.ts`, split the prefix mapping so
+`shop:due:infrastructure:` resolves to `inspect_infrastructure_asset`.
+
+**Positive regression.** `manage_shop action=due` returns an infrastructure line with
+`enablingTool: 'inspect_infrastructure_asset'`.
+
+**Negative regression.** A machine overdue line still names `schedule_maintenance`.
+
+---
+
+## MSH-31 — Medium — `manage_shop` results drop cost and downtime
+
+**Where:** `src/farmbench/tools/registry/shop.ts#shopToolEntries` (`case 'order'`,
+`case 'open'`).
+
+**Finding.** `orderParts` returns `data: { id, costCents }`; the handler returns only
+`{ id }`. `openRepairJob` returns `data: { id, costCents, replacementCover }`; the
+handler returns only `{ id }`. The agent therefore cannot see the price it just paid
+or the downtime/cover window, which is essential to the prevent-vs-reactive
+decision.
+
+**Fix.** Return `{ id: result.data.id, costCents: result.data.costCents, ...(replacementCover) }`
+from both branches, and include `readyDay`/`readyYearIndex` in `open`.
+
+**Positive regression.** `manage_shop action=order` result contains `costCents =
+SHOP_PARTS[partId].costCents × quantity`; `action=open` contains `costCents` and
+`replacementCover.feeCents`.
+
+**Negative regression.** A rejected order still returns the code with no `costCents`
+claim (no phantom charge).
+
+---
+
+## MSH-32 — Medium — Shop repair jobs bypass the persisted pause/resume seam
+
+**Where:** `src/farmbench/engine/shop.ts#openRepairJob` /
+`#completeRepairJob`; compare `tools/registry/machinery-repair.ts` and
+`engine/machinery-system.ts#completeReadyRepairs`.
+
+**Finding.** `repair_machine` captures `pausedWorkOrderIdsForMachine` into
+`repairResumeWorkOrderIds` and `completeReadyRepairs` resumes exactly those. The
+shop path sets `outOfService` but never captures the ids, and `completeRepairJob`
+never resumes them. The scheduler pauses the bound order on the next progress pass
+(reason `machine breakdown`), so the order stays paused after the shop job completes
+and needs a manual `activate_work_order`.
+
+**Fix.** In `openRepairJob` store
+`repairResumeWorkOrderIds: pausedWorkOrderIdsForMachine(state.workOrders, machineId)`
+on the machine (mirroring the direct repair), and either resume them in
+`completeRepairJob` or teach `completeReadyRepairs` to handle a shop job the same
+way (reuse `resumeWorkOrder` + operator/trafficability gates).
+
+**Positive regression.** Open a shop job on a machine with an active order; after
+`complete`, the order is `active` again only if its operator is available and the
+field is trafficable.
+
+**Negative regression.** An unavailable operator or an untrafficable field leaves
+the order paused rather than silently resuming it.
+
+---
+
+## MSH-36 — Medium — Per-round observation omits engine hours, service countdown and shop state
+
+**Where:** `src/farmbench/engine/observe-views.ts` (machinery observation `machines`
+slice).
+
+**Finding.** The `machines` slice publishes `condition`, `grounded`, `available`,
+`laidUp`, `readyTick`, `coldStartRiskPct` and an `enablingTool`, but not `engineHours`,
+`hoursUntilService`, `odometerKm`, `maintenanceScheduled`, `outOfService` (as a flag)
+or open shop jobs. Service-due and shop-ready states only surface as alerts, so an
+agent cannot plan around the countdown from the observation it receives each round
+and must poll `get_machinery_status` / `manage_shop status`.
+
+**Fix.** Add `engineHours`, `hoursUntilService`, `odometerKm`, `outOfService`,
+`maintenanceScheduled`, and a bounded `shopJobs` (id, machineId, readyDay, kind)
+projection to the observation `machines` slice (or a `shop` observation slice).
+
+**Positive regression.** A machine at 96 engine-hours with `lastServiceEngineHours=0`
+reports `hoursUntilService: 4` in `buildObservation`.
+
+**Negative regression.** No shop state (fresh farm) yields an empty/omitted shop
+projection rather than zeros that look like real stock.
+
+---
+
+## MSH-38 — Medium — Yard repair's `spare-parts` lot cannot be replenished
+
+**Where:** `src/farmbench/tools/registry/machinery-repair.ts` (yard branch) and
+`src/farmbench/engine/scenario.ts` (opening `L-004` spare-parts lot, quantity 1).
+
+**Finding.** `repair_machine vendor=yard` requires an inventory lot with
+`productId === 'spare-parts'` and consumes one unit. `manage_shop` sells distinct
+part ids (`oil_filter`, `bearing`, …) that do not satisfy this gate, and no input
+market or tool produces more `spare-parts`. After the single opening unit is
+consumed, yard repairs are permanently refused with `PARTS_UNAVAILABLE`.
+
+**Fix.** Either (a) let the shop's parts inventory satisfy the yard gate (map
+`SHOP_PARTS` to the yard repair), or (b) add a `buy_spare_parts`/`order_parts`
+purchase path that creates/extends a `spare-parts` lot. Document the chosen seam.
+
+**Positive regression.** After a yard repair consumes one `spare-parts` lot, an agent
+can restock and perform a second yard repair.
+
+**Negative regression.** Without stock, the yard path still refuses with
+`PARTS_UNAVAILABLE` and does not consume labour.
+
+---
+
+## MSH-39 — Medium — Requested `standard` ruleset does not exist
+
+**Where:** `src/farmbench/engine/state/advanced-systems-state.ts#RulesetId`.
+
+**Finding.** The audit prompt asks for `standard` and `realism_v1` results
+separately. The engine has a single `RulesetId = 'realism_v1'`. `difficulty:
+'standard'` is a difficulty tier, not a ruleset. No separate control exists.
+
+**Fix.** Either drop the `standard` branch from the prompt/report contract, or, if
+a real ruleset split is intended, re-introduce `RulesetId = 'standard' | 'realism_v1'`
+with a documented divergence (then re-run this audit). For this report, record only
+`realism_v1`.
+
+**Positive regression.** Any report claiming a `standard` result cites a real
+`RulesetId` literal.
+
+**Negative regression.** A config supplying `rulesetId: 'standard'` fails validation
+instead of silently running `realism_v1`.
+
+---
+
+## MSH-14 — High — resolved: completed shop jobs are pruned
+
+`src/farmbench/engine/shop.ts#boundedShopJobs` drops the oldest completed rows when
+opening a 13th job, so `shop.jobs.length ≤ 12` and `assertShopState` no longer
+throws. No action required.
+
+---
+
+## MSH-33 — Low — Fractional quantities silently floored
+
+**Where:** `src/farmbench/engine/shop.ts#orderParts`.
+
+`!Number.isFinite(quantity) || Math.floor(quantity) < 1` accepts `2.7` and charges
+for 2. **Fix:** require `Number.isSafeInteger(quantity) && quantity >= 1` and return
+`VALIDATION_ERROR`. **Positive:** `quantity: 2` succeeds. **Negative:** `quantity:
+2.7` is refused rather than rounded.
+
+## MSH-34 — Low — Infrastructure overdue ignores the year
+
+**Where:** `src/farmbench/engine/shop.ts#maintenanceDue`
+(`overdue: asset.dueDay < state.clock.day`).
+
+**Fix:** compare the absolute day ordinal `(yearIndex - origin) * 365 + day` using
+`infrastructureOverdueDays` as the authority. **Positive:** an asset due on day 350
+reports overdue on day 5 of the next year. **Negative:** an asset due on day 300
+does not report overdue on day 10.
+
+## MSH-35 — Low — No cancel path; free bay-hour upgrade
+
+**Where:** `src/farmbench/engine/shop.ts#upgradeShopBayHours` / job lifecycle.
+
+**Fix:** add `manage_shop action=cancel jobId=...` (refund policy, clear
+`outOfService` only when no other open job exists), and price or rate-limit bay
+upgrades. **Positive:** cancelling a not-ready job returns the machine to service
+and records any partial refund once. **Negative:** cancelling an already-complete
+job is refused with `ALREADY_CONTAINED`.
+
+## MSH-40 — Medium — resolved: scheduled service no longer leaves a stale `readyTick`
+
+`runScheduledMaintenance` preserves `readyTick` only when a repair is genuinely
+pending (`pendingRepairTick`) and otherwise sets it to 0, clearing `outOfService`.
+No action required.

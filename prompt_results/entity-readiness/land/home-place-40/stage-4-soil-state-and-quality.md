@@ -1,23 +1,38 @@
-# Stage 4 — Soil state and quality (`home_place_40`)
+# Stage 4 — Soil state and quality
 
-Verdict: **Fully functional**. Soil creation, texture physics, pH/nutrient factors, lime, mass balance and the soil-quality NAV adjustment are all live on `F-001`. Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
-
-## Opening soil on the home place
-
-`buildStartingState` calls `startingSoil()`: `createSoil('loam')` then overrides to a well-managed profile (`organicMatterPct 4.2`, N 95, nitrate 55, ammonium 40, active organic N ×1.5, P 38, K 200, pH 6.5). Those N/P/K values equal the scoring references (95/38/200), so the opening soil-quality bucket is neutral except for stone and compaction effects.
+**Verdict: Functional at source level (runtime not re-probed).**
+Soil texture → capacity/wilting point → water/nutrient/pH stress → yield, and the soil-quality NAV overlay, are live and wired. The `SOIL_QUALITY_CENTS_PER_ACRE` adjustment is per-field soil truth, not a yard-feature adjustment.
 
 ## Evidence matrix
 
-| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | soil reaches the agent through `get_field_status` (`observe`, 1.5, `*`) and `get_soil_report` | always visible | `getFieldStatus` | none | — | `field.soil` persisted on `FieldState` | publishes texture, OM, N, P, K, pH, water mm, temp, compaction, stone, WFPS | soil quality feeds `environmentalQuality` | `src/farmbench/tools/registry/observability.ts#getFieldStatus` | source-verified |
-| Reachable | texture physics | no gate | `createSoil` seeds `waterMm = 0.7 × field capacity`, N pools from `SOIL_NITROGEN_BASELINES`, initial P/K/pH per texture | `fieldCapacityMmForTexture`, `wiltingPointMmForTexture`, `infiltrationCapacityMm`, `hydraulicConductivityMmPerHour` | `updateSoilWithFlux` each agronomy day | `assertSoilState` bounds `wilting < fieldCapacity`, `wilting ≤ water ≤ fieldCapacity`, closed texture set | `trafficabilityReason`, `waterFilledPoreSpace` | water and nutrient flux settled in agronomy | `src/farmbench/engine/soil.ts#createSoil`, `#SOIL_TEXTURES`, `#SOIL_NITROGEN_BASELINES`, `#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture` | source-verified |
-| Executed | lime | `apply_lime` work order / VRA lime / `recommend_lime` | `applyLime` | raises pH by incorporated rate (30% curve for surface pass) | lime completion in `crop-operations.ts#applyFieldOperationCompletion`; VRA creates lime orders | `field.lime` status; staleness window `limeStaleStatus` | per-zone pH advice reads the same helper | posts lime cost through the work order | `src/farmbench/engine/soil.ts#applyLime` | source-verified |
-| Effective | growth limits | no gate | `phQualityFactor`, `nutrientSufficiency` | multiply into daily quality and nutrient uptake | `agronomy.ts` daily pass; `nutrient-demand.ts#cumulativeBetaUptake` | `nutrientMassBalance` reconciles applied/uptake/losses inside `applyNutrientFlux` | `get_soil_report` | yield quality → harvest lot value | `soil.ts#phQualityFactor`, `#nutrientSufficiency`, `#nutrientMassBalance` | source-verified |
-| Settled | NAV | `computeNav`→`environmentalQualityBreakdown` | soil loop over `state.fields` | signed cents = `acres × SOIL_QUALITY_CENTS_PER_ACRE × (factor − 1)`, factor clamped 0.5..1.1, with compaction (×0.8 max), deep compaction (×0.08) and stone (×0.15) write-downs | Night independent: reads settled state | `FORCED_LIQUIDATION_HAIRCUTS.environmentalQuality = 0` (book-only overlay); positive part drops out of the forced basis, negative write-downs survive | `get_nav_breakdown` shows the signed bucket | part of holding NAV total | `src/farmbench/engine/scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE`, `#environmentalQualityBreakdown`, `#computeNav` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| `SOIL_TEXTURES` (6 textures), `SOIL_NITROGEN_BASELINES` (bulk density, saturation, active organic N, nitrate/ammonium ranges) | `src/farmbench/engine/soil.ts:27-37,103-161` | source-verified |
+| `createSoil` seeds field capacity, wilting point, water, N pools, P/K, pH | `soil.ts:191-218` | source-verified |
+| `fieldCapacityMmForTexture`, `wiltingPointMmForTexture` | `soil.ts:265-273`; CAPACITY/WILTING tables `soil.ts:150-177` | source-verified |
+| B class maps to loam; opening home-place soil is a fertile limed loam (N 95, P 38, K 200, pH 6.5) | `leases.ts:150-155`; `scenario.ts:96-111` | source-verified |
+| pH → yield (`phQualityFactor`) | `soil.ts:754-765`; called by `agronomy.ts:2052,2343`, `nutrient-demand.ts:772` | source-verified |
+| Nutrient sufficiency reaches yield | `soil.ts:818-829`; `crop-nutrients.ts:261`, `nutrient-demand.ts:750`, `spatial-nutrients-spray-health.ts:382` | source-verified |
+| `applyLime` moves pH toward 6.8 | `soil.ts:733-749`; work-order lime `crop-operations.ts:687-760`; zoned `crop-zone-commit.ts:1828` | source-verified |
+| `nutrientMassBalance` / mass-balance invariant | `soil.ts:1015-1165`; `assertNutrientMassBalance` | source-verified |
+| `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, 0.5–1.1 clamp, N/P/K ratios × compaction × deepCompaction × stone write-downs | `scoring.ts:433-437,596-655` | source-verified |
+| NAV includes the soil overlay (holding and forced buckets) | `environmentalQualityBreakdown` merged through `collectRawSums`/`computeNav` (`scoring.ts:596-655,1141-1147`); NAV bucket `environmentalQuality` (`scoring.ts:1163-1195`) | source-verified |
+| Soil state survives tick/year boundary | `state.fields[].soil` mutated by `updateSoilWithFlux` (`soil.ts:521-666`) through the agronomy tick (`agronomy-field-weather.ts:313`); no year rollover reset | source-verified |
 
 ## Trace
 
-Opening soil → `FieldState.soil` → daily agronomy (`updateSoilWithFlux`, `phQualityFactor`, `nutrientSufficiency`) → daily quality product on the stand → harvest biological yield. Independently, `computeNav` reads `field.soil` plus `compaction/deepCompaction/stoneLoad` and prices the soil-quality bucket at 8,000¢/acre with a 0.5–1.1 clamp. No caller label or tool argument can inject a soil value: `get_field_status` reads persisted state only.
+| Element | Evidence |
+|---|---|
+| Public read | `get_field_status` publishes texture, organic matter, N/P/K, pH, `soilClass`, compaction, stone load, erosion/runoff, `trafficabilityReason` (`observability.ts:610-680`) |
+| Public write | `create_lime_work_order`/`apply_lime` path (`crop-operations.ts:687-760`), `fertilise_field` (`crop-nutrients.ts`), `plant_field`, `install_tile` |
+| Engine | `createSoil`, `updateSoilWithFlux`, `applyLime`, `applyNutrientFlux`, `nutrientMassBalance` |
+| Night/Clock | Agronomy tick advances weather/soil; no separate Night soil writer except the agronomy phase pass |
+| Persisted state | `state.fields[].soil`, `field.compaction`, `field.deepCompaction`, `field.stoneLoad` |
+| Invariants | `assertSoilState` bounds water between wilting and capacity; nutrient pools valid (`soil.ts:247-263`); `assertFieldChemicalState` bounds chemistry |
+| Ledger/NAV | No ledger posting from soil quality itself; `environmentalQualityBreakdown` signs ± cents by acres × 8,000 × (factor − 1) |
+| Observation of quality | `get_soil_report`, `get_soil_status`, field `weedRisk` and `soil` slice |
 
-No finding: every named helper exists, has a live caller, and the NAV bucket is signed and neutral when state is absent.
+## Findings
+
+- No dead or unreachable core soil path found.
+- **HP-11 (Low): the prompt's "yard features on B ground" soil-NAV framing is not literal.** `environmentalQualityBreakdown` values the whole field's soil (N/P/K, compaction, deep compaction, stone), not the home-yard/shed/hopper features. Because the opening home-place soil is already at the reference N/P/K and pH optimum, the opening NAV soil adjustment is driven only by seeded stone load and compaction. Fix (documentation): describe the overlay as field-soil quality rather than a yard-feature adjustment. Regression: a stony/compacted soil must write NAV down, and a reference soil must be neutral.

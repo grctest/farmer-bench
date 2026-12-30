@@ -1,0 +1,53 @@
+{
+  "seed": "1",
+  "rainfastMet": {
+    "zeroHours": false,
+    "exactlySix": true,
+    "twelveOfFour": true
+  },
+  "washoff": {
+    "dryDay": 0,
+    "rainyDay131": 0.014,
+    "rainyDay212": 0.065,
+    "efficacyDry": 1,
+    "efficacyWithWash083": 0.17
+  },
+  "strictRainyDay": {
+    "code": "LABEL_VIOLATION",
+    "data": {
+      "productId": "herbicide-broadleaf",
+      "fieldId": "F-001",
+      "blocks": [
+        {
+          "zoneId": "F-001",
+          "reason": "DRIFT_OFF_TARGET"
+        },
+        {
+          "zoneId": "F-001",
+          "reason": "RAINFAST"
+        }
+      ]
+    }
+  },
+  "strictDryDay": {
+    "code": "QUEUED",
+    "data": {
+      "id": "WO-002",
+      "operatorId": "W-owner",
+      "operation": "spray",
+      "requiredPpe": "applicator_respirator",
+      "enablingTool": "buy_ppe",
+      "queuedReason": "PPE_REQUIRED",
+      "workOrderId": "WO-002",
+      "workOrderStatus": "queued",
+      "warnings": [
+        "plant_back_interval",
+        "under_rate:1L/ac"
+      ],
+      "standingMultiplier": 1,
+      "pollinatorNoticeActive": false,
+      "resistance": 0,
+      "seedbankPct": 15.5
+    }
+  }
+}

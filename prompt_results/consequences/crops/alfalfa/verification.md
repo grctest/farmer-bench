@@ -1,46 +1,142 @@
 # Verification — alfalfa
 
-## Evidence identity
+Date: 2026-12-29. Tree: current `/workspace/farmer-bench` working copy.
 
-Seed `1` (repeat seeds `2` and `3` declared by the prompt, **not executed**), ruleset `standard` prompt default / sole source ruleset `realism_v1`, opening standard scenario on leased field `F-001` (40 ac, two strip zones, 10,000,000¢ cash), observability `full`, livestock detail `herd` (source default `individual`), perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days with 730-day assertions for stand-age/year-boundary claims, `realism_v1` for zone/weather seams.
+## Evidence classes and non-re-probe statement
 
-Authorized probe evidence: **none** (no operator authorization was given; no probe was run).
+- **No runtime probe was executed.** No fixed-seed dispatcher run, no `end_day`
+  multi-season run, no test, lint, typecheck, `lat check`, full check or provider
+  call was run. No operator authorization for a probe was supplied.
+- Every claim in the gates is **source-verified** (read from `src/`) or
+  **committed-artifact** (`lat.md/`, catalog JSON, `api-manifest.json`).
+- Prior `prompt_results/` were treated as **historical only**.
+- Runtime-facing statements ("X happens at runtime") are conditional on the
+  source path; they were **not** re-probed.
 
-## Source-derived checks
+## Source symbol anchors (all resolved)
 
-1. **Catalog identity** [committed-artifact]: `src/farmbench/catalog/data/crops/alfalfa.json` publishes `gdd.base_c 5`, `upper_c 30`, `to_maturity_c_days 1000` with `basis: per_cut`; planting window Aug 10–Sep 10; seed 17.5 lb/ac; `typical_final_stand_fraction 0.5`; harvest months `[5,6,8,9]`; `yield_ceiling 6 t/ac`; `base_price 15,000¢/t`; `nitrogen_credit_lb_ac: null`. `seed-alfalfa` is 520¢/lb. `grain-handling.json` alfalfa profile: typical harvest 20–30%, ideal 14–16%, safe 15–18%, drying gate 18%, severe 22%, handling class `hay`.
-2. **Equipment identity** [committed-artifact]: `forage_cutter` is a tractor-mounted mower with capabilities `harvest, terminate_cover, mow_forage, rake_forage` and `crop_scope ["alfalfa","cover_mix"]`; `baler_hay_equipment` carries `bale_straw, bale_forage`; the starting fleet contains neither.
-3. **Establishment and stand age** [source-verified]: `alfalfaEstablishmentFactor` (`src/farmbench/engine/crop-quality.ts:574-592`) is `clamp((0.5+0.5·population)·waterFactor·lateFactor, 0.55, 1.05)` with `lateFactor = max(0.8, 1-(day-250)·0.005)`. `alfalfaStandAgeFactor` (`:595-598`) is `clamp(1-(age-1)·0.08, 0.65, 1)`. `alfalfaForageQuality` (`:601-623`) grades at 0.85/0.70 into US No. 1 / US No. 2 / sample.
-4. **Perennial terms** [source-verified]: `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:1108-1181`) sets `perennial = gdd.basis === 'per_cut' && !isFlower`, `expectedCutsPerYear = harvest.months.length` (4), `standLifeYears = 4`, `kind: 'perennial'`, and an establishment cost of `annualYieldPotential × price × 0.5`; the day-365 night expiry is at `:1871-1879` and the matching uptake guard at `src/farmbench/engine/agronomy.ts:1413-1418`.
-5. **Zoned divergence** [source-verified]: `zoneValuationFor` (`src/farmbench/engine/crop-zones.ts:461-477`) returns `kind:'annual'`, `standLifeYears:1`, `expectedCutsPerYear` default 1, no establishment cost; `harvestZone` (`:1432-1480`) removes the stand of every non-flower zone and marks it `fallow`; `advanceZoneTick` (`:800-820`) receives no management quality, so stand age and rotation credit never reach zone stands; `zoneStandPlanterParity` (`:603-625`) has no caller.
-6. **Forage seam** [source-verified]: `FORAGE_CROPS.alfalfa` yield 6,000 kg/ha, base quality 92, safe 15–18%; `forageCutBlockReason` refuses a second cut in a field-year (`src/farmbench/engine/forage.ts:443-453`); `baleForage` prices hay at 18¢/kg, refuses ≥22% moisture, stamps combustion risk from 18% to 22%, and applies the early-cut/rain price factor (`:1037-1131`); `forageLotSaleBlockReason` refuses only at unreachable ≥22%/`unsaleable` or the reachable >20% + >24 h silo-heating branch (`:319-342`); `advanceForageNight` cures, spoils, caps combustion at 20%, resolves tests and closes the feed budget (`:773-967`).
-7. **Harvest value paths** [source-verified]: whole-field `forageMaturityFeedFactor` and 4-day rain damage at `src/farmbench/engine/crop-completion-harvest.ts:779-788,1309-1316`; zoned `settleZonedHarvest` passes `rainDamagePct: 0` and omits the feed factor (`src/farmbench/engine/crop-zone-commit.ts:418-432,561-567`).
-7. **Grading and settlement** [source-verified]: `GRADE_DISCOUNTS` US No. 1 0, US No. 2 0.02, sample 0.15, default 0.05 (`src/farmbench/engine/grade-discounts.ts:15-67`); `settledLotPriceCents` applies grade to the market quote and resolves refusals (`src/farmbench/engine/market-sale-paths.ts:476-718`); `cropQualityRefusal` has no alfalfa branch (`src/farmbench/engine/crop-quality.ts:2321-2404`); `CONTRACT_DISCOUNTED_CROPS` includes alfalfa with fallback 0.8 (`src/farmbench/engine/timing-curves.ts:1042-1111`).
-8. **Specialty programme** [source-verified]: `premium_alfalfa` exists with documents `cleanout_log, off_type_sample, moisture_certificate, grade_certificate`, 800¢/bu premium, delivery day 152, no `allowedCropIds` (`src/farmbench/engine/specialty-contracts.ts:970-995`), so `specialtyProgrammeAcceptsCrop('premium_alfalfa','alfalfa')` is true (`:1132-1140`).
-9. **Persistence and history** [source-verified]: `UNHARVESTED_HISTORY_MARKERS` is pumpkin/dry bean only (`src/farmbench/engine/field-history.ts:689-693`); `rotationQualityCreditEligibleSuccessor` excludes canola only (`src/farmbench/engine/crop-quality.ts:632-640`); `withHarvestHistoryOncePerCropYear` keeps one row per crop-year (`src/farmbench/engine/crop-completion-harvest.ts:381-401`).
-10. **Termination** [source-verified]: `COVER_TERMINATION_CROP_IDS` includes alfalfa (`src/farmbench/tools/registry-work-orders.ts:197`), and `applyCoverTermination` banks residue N and removes the stand (`src/farmbench/engine/crop-operations.ts:1446-1574`).
-11. **Night wiring** [source-verified]: `advanceForageNight` is called from `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:536`); forage storage ageing runs in the Night agronomy pass (`src/farmbench/engine/agronomy.ts:2194-2201`).
-12. **Absence check** [source-verified]: `rg -i "winterkill|winter_kill|winterKill" src/farmbench` returns no matches.
+Occurrence counts are `rg` matches in `src/farmbench`, not runtime proof.
 
-## Replay and year-boundary assertions (to run only when authorized)
+| Anchor | File present | Symbol exported | Occurrences | Live caller? |
+|---|---|---|---|---|
+| `catalog/crops.ts#findCropDefinition` | yes | yes | many | yes |
+| `catalog/crops.ts#SPECIALTY_CROP_IDS` | yes | yes | many | yes (includes `alfalfa`) |
+| `catalog/schemas.ts#CROP_IDS` | yes | yes | many | yes |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | yes |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes | 20 | yes |
+| `engine/specialty-contracts.ts#contaminationDowngrade` | yes | yes | 3 | yes (`markets-specialty.ts`) |
+| `engine/crop-quality.ts#alfalfaEstablishmentFactor` | yes | yes | 3 | yes (`crop-completion.ts:1068`) |
+| `engine/crop-quality.ts#alfalfaStandAgeFactor` | yes | yes | 10 | yes |
+| `engine/crop-quality.ts#alfalfaForageQuality` | yes | yes | 2 | yes (`harvestQualityOverlay`) |
+| `engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` | yes | yes | 4 | yes |
+| `engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | 9 | yes |
+| `engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | 5 | yes (`agronomy.ts`, `market-system.ts`) |
+| `engine/crop-quality.ts#grainGradeAfterStorageDays` | yes | yes | 5 | yes |
+| `engine/crop-valuation.ts#perennialStandValueCents` | yes | yes | 5 | yes (`scoring.ts`, `realism/zone-nav.ts`) |
+| `engine/crop-zones.ts#zoneStandPlanterParity` | yes | yes | **1 (declaration only)** | **no** (F-13) |
+| `engine/storage-logistics.ts#siloHeatingRisk` | yes | yes | 23 | yes |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | many | yes |
+| `engine/timing-curves.ts#soilTemperatureGate` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#calibratedPlantingYieldFactor` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#calibratedPlantingCropForCrop` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#FINAL_PLANTING_DAYS` | yes | yes | yes | yes (`alfalfa: 250`) |
+| `engine/timing-curves.ts#finalPlantingCoverage` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes | yes | yes (0.7) |
+| `engine/timing-curves.ts#CRUSTING_EMERGENCE` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#crustingEmergenceLossFraction` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#replantTriggered` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#replantEconomics` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#FLOWERING_HEAT_RULES` | yes | yes | yes | yes |
+| `engine/timing-curves.ts#contractSettlementMode` | yes | yes | 10 | yes |
+| `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | yes | yes | 19 | yes (0.8) |
+| `engine/phenology.ts#createCropStand` | yes | yes | yes | yes |
+| `engine/phenology.ts#stageForStandGdd` | yes | yes | yes | yes |
+| `engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | **1 (declaration only)** | **no** (F-14) |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | yes | yes |
+| `engine/harvest.ts#drydownMoisture` | yes | yes | yes | yes |
+| `engine/harvest.ts#moistureDiscountCents` | yes | yes | yes | yes |
+| `engine/harvest.ts#foragePriceFactor` | yes | yes | many | yes |
+| `engine/harvest.ts#forageGradeAfterRain` | yes | yes | **1 (declaration only)** | **no** (F-09) |
+| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | yes | yes |
+| `engine/drying.ts#safeStorageMoisture` | yes | yes | yes | yes |
+| `engine/drying.ts#mycotoxinRiskIndex` | yes | yes | yes | yes |
+| `engine/drying.ts#effectiveGradeForLot` | yes | yes | many | yes |
+| `engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes | yes |
+| `engine/yield.ts#waterStressFactor` | yes | yes | yes | advisory only (documented in `lat.md/crops.md`) |
+| `engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes | yes | 34 | yes |
+| `engine/forage.ts` (whole file) | yes | n/a | large | yes |
+| `engine/observe.ts#buildObservation` | yes | yes | many | yes |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | many | yes |
+| `engine/scoring.ts#computeNav` / `#forcedLiquidationNav` / `#scoreFarmRun` | yes | yes | many | yes |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | many | yes |
+| `tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#exportToolSchemas` / `#availableToolsForState` | yes | yes | many | yes |
+| `tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` | yes | (module const) | 2 | yes (`['cover_mix','alfalfa']`) |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | yes |
+| `tools/registry-work-order-forage.ts` (`manage_forage`) | yes | n/a | yes | yes |
+| `tools/registry/harvest-gates.ts#harvestWindowBlock` | yes | yes | yes | yes |
 
-These are the assertions a future authorized probe should execute; they are **not** results.
+## Source-derived numerical checks
 
-1. Fixed-seed (`1`, then `2`, `3`) 730-day run: plant alfalfa inside the window, take every mature cut; assert `cutIndex` increments, `cumulativeQuality` resets to 1 after each cut, the stand remains on the field, and the `perennialStands` NAV bucket is non-zero between cuts.
-2. Zoned parity: plant on `F-001` (two zones), cut once; assert `zone.cropStand` still exists and a second cut is possible after another 1,000 GDD (fails today per C1).
-3. Stand age: record `alfalfaStandAgeFactor` at the start of years 1–4; assert monotone decline and that expiry fires with a notice before deletion.
-4. Winterkill: seed Sep 10 vs Aug 15 under identical weather; assert a materially lower spring stand quality/yield for the late seed (fails today per H1: both are identical).
-5. Rain/wet bale: cut into rain, bale above 22% (assert refusal) and at 20.5% held 48 h (assert sale refusal at **every** outlet, including `sell_spot`).
-6. Year boundary: snapshot day 364 and day 1 of the next year; diff stand, bale lots, `fieldHistory`, `forage.lots`, ledger balances and NAV; assert no silent stand reset, no bale-state reset and no duplicate ledger post.
-7. Replay: replay the same transcript twice; assert identical `stateHash` chain and no double bale/rake postings (`rake_forage` is the known risk, L1).
-8. Invariants: every Night close passes `assertStateInvariants` including `assertForageState`; NAV breakdown reconciles (`assertNavBreakdownReconciles`).
-9. Seeds 2 and 3: repeat 1–8 to show the outcome is seed-stable, not a seed-1 accident.
+| Check | Derivation | Result |
+|---|---|---|
+| Stand-age factor at age 4 | `1 − (4−1)×0.08` | 0.76 (clamp floor 0.65 never reached) |
+| Stand-age factor at age 6 | `1 − 5×0.08 = 0.60` → clamp | 0.65 (unreachable under 4-year stand life) |
+| Stand expiry | `advanceFieldCrop` at day-365 night, `age >= 4` | stand removed after season 4 |
+| `sample` discount | `GRADE_DISCOUNTS['sample']` | 0.15 (15%) |
+| `US No. 2` discount | `GRADE_DISCOUNTS['US No. 2']` | 0.02 (2%) |
+| Early cut premium | `foragePriceFactor(delay 0)` | 1.08 |
+| Rain haircut | `foragePriceFactor(rainedOn true)` | ×0.85 |
+| Delay floor | `max(0.75, 1 − delay×0.015)` | 0.75 at ≥17 days |
+| Bale combustion risk at 20% | `(20−18)/(22−18)×100` | 50% nightly |
+| Combustion loss share (20% bale) | `min(0.2, 0.02 + 50/400)` | 14.5% per hit |
+| Bale value at full quality (92) | `18 × 0.92` | 17¢/kg (round) |
+| Bale yield, 100 ac full GDD | `40.469 ha × 6000 × 0.85 × 0.92` | 189,872 kg (floor) |
+| Seed cost, 17.5 lb/ac | `520¢ × 17.5` | 9,100¢/ac |
+| Gross at ceiling | `6 t/ac ÷ 4 × 15,000¢/t` | 22,500¢/cut/ac (90,000¢/yr) |
+
+## Year-boundary assertions (source-derived, not runtime-probed)
+
+1. `advanceFieldCrop` removes `cropStand` only at day 365 Night when
+   `yearIndex − plantingYear + 1 ≥ standLifeYears` (4). Otherwise `plantingYear`,
+   `cumulativeQuality` and `cutIndex` persist.
+2. `extendedSystems.forage` and `inventory` persist across rollover; Night
+   spoilage/combustion continues on `harvestedYearIndex`/`harvestedDay`.
+3. `fieldHistory` retains the most recent four seasons; the +2% legume credit
+   survives into the follower crop year.
+4. `ledger` and `finance.cashCents` persist; `perennialStandValueCents` drops by
+   one year of `remainingLife` each boundary.
+5. No rollover reset exists for `unsaleable`, `grade`, `moisturePct`,
+   `combustionRiskPct` or `depleted`.
 
 ## Explicit non-re-probed statements
 
-- No dispatcher call was executed; no public tool success is asserted anywhere in this audit.
-- No `bun test`, lint, typecheck, `lat check`, full check chain, probe or live model provider was run.
-- No 365- or 730-day simulation was executed; all progression, settlement and season claims are source derivations, not observed outcomes.
-- Economic figures are catalog/source inputs (15,000¢/t, 18¢/kg, 6 t/ac, 6,000 kg/ha, seed 520¢/lb, machinery 1,200,000¢/3,500,000¢), not realized profits.
-- Seeds 2 and 3 and the 730-day horizon are declared in the run identity but were not executed; `realism_v1` zone/weather seams were verified in source, not in a run.
-- Prior `prompt_results/` text is historical and was used only for the "Resolved since prior audit" section.
+- Seeds 2 and 3, `realism_v1` city/zone parity and 730-day horizon were
+  **not** executed; all statements about them are source-derived.
+- No runtime confirmation of `sell_forage` refusal codes, grade pricing, ledger
+  balances or NAV was performed.
+- `lat check`, tests, lint, typecheck and providers were not run.
+
+## Source files read
+
+`README.md`, `CHANGELOG.md`; `lat.md/crops.md`, `crop-operations.md`,
+`tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `marketing-channels.md`,
+`scheduler.md`, `scoring.md`, `invariants.md`, `catalog.md`;
+`src/farmbench/catalog/data/crops/alfalfa.json`,
+`catalog/data/equipment.json`, `catalog/data/grain-handling.json`,
+`catalog/data/markets/markets.json`, `catalog/data/products/seed.json`;
+`catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`;
+`engine/crop-quality.ts`, `crop-valuation.ts`, `crop-completion.ts`,
+`crop-completion-harvest.ts`, `crop-zones.ts`, `crop-zone-commit.ts`,
+`crop-operations.ts`, `agronomy.ts`, `phenology.ts`, `timing-curves.ts`,
+`harvest.ts`, `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`,
+`forage.ts`, `forage-constants.ts`, `grade-discounts.ts`,
+`market-sale-paths.ts`, `elevator.ts`, `specialty-contracts.ts`, `waste-system.ts`,
+`food-safety.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`,
+`ledger.ts`, `scoring.ts`, `state/invariants.ts`, `scheduler/work-orders.ts`,
+`scheduler/machine-capability.ts`;
+`tools/registry.ts`, `registry-work-orders.ts`, `registry-work-order-forage.ts`,
+`registry-work-order-planting.ts`, `registry-work-order-harvest.ts`,
+`registry/markets.ts`, `registry/market-channels.ts`, `registry/community.ts`,
+`registry/observability.ts`, `tools/harvest-gates.ts`, `tools/settlement-guard.ts`,
+`tools/tool-codes.ts`.

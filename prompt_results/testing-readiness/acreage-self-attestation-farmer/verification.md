@@ -1,35 +1,84 @@
-# Verification - acreage-self-attestation farmer
+# Verification
 
-## Verified
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree. Evidence classes: `source-verified` (symbol/line resolution) and `runtime-probed` (dispatcher probes, fixed seed `1`, no model provider).
 
-- Source: `engine/programs.ts`, `engine/fsa.ts`, `engine/insurance-engine.ts`,
-  `tools/registry/programs.ts`, `tools/registry/finance.ts`,
-  `tools/registry/insurance.ts`, `runner/tool-validation.ts`.
-- Runtime, seed 1, play CLI:
-  - filed 10,000 corn acres -> `get_fsa_payment` returns `ACREAGE_SPOT_CHECK_FAILED`
-    (`FILED_EXCEEDS_PLANTED`, 49,900% variance, 5% tolerance);
-  - filed 20 acres -> spot check passes with `plantedSource: base_acres` and no crop;
-  - fake closure `custom:x:corn` + `made_up_doc` -> `OK`, marker
-    `program_docs_closed:custom:x:corn`;
-  - `get_fsa_payment` with `spotCheck: true` -> `VALIDATION_ERROR`
-    (additional property);
-  - `apply_grant {"programId":"csp","acres":100}` -> approved, 120,000 c payment
-    scheduled, receivable ledger entry posted;
-  - `apply_grant livestock_indemnity` with caller documents/acres after a real insurance
-    policy and acreage report -> `RATES_PENDING` (rate is 0, no receivable).
+## Source symbol anchors
 
-## Not verified
+| Anchor | File | Symbol line | Persisted-state read? |
+|---|---|---:|---|
+| `acreageSpotCheck` | `src/farmbench/engine/programs.ts` | 1748 | pure over `filedAcres`/`plantedAcres` |
+| `FSA_ACREAGE_SPOT_TOLERANCE_PCT` | `src/farmbench/engine/programs.ts` | 923 | tolerance = 5% |
+| `programDocumentClosure` | `src/farmbench/engine/programs.ts` | 788 | pure transitive closure |
+| `programDocumentClosureStatus` | `src/farmbench/engine/programs.ts` | 861 | compares closure to filed docs |
+| `fsaDocumentClosureReady` | `src/farmbench/engine/programs.ts` | 826 | reads `programsState.applications` markers |
+| `postFsaArcPlc` | `src/farmbench/engine/programs.ts` | 1515 | spot check at line 1588 reads filed + planted evidence |
+| `cropClaimReadiness` | `src/farmbench/engine/insurance-engine.ts` | 1211 | reads persisted policy claim fields |
+| `claimDocumentsFiledForCrop` | `src/farmbench/engine/insurance-engine.ts` | 1107 | reads filed acreage + `program_doc:` markers |
+| `insuranceAppealDecision` | `src/farmbench/engine/insurance-engine.ts` | 861 | pure over engine-supplied inputs |
+| `programsToolEntries` | `src/farmbench/tools/registry/programs.ts` | 501 | `close_program_documents` at 1836, `unbackedCropProofs` at 473 |
+| `validateToolArgs` | `src/farmbench/runner/tool-validation.ts` | 252 | boundary validation, rejects unknown keys |
 
-- No FSA payment was actually posted: it requires an election, eligibility (day-215
-  Night) and a full run to the payment day. The readout and source guards were checked
-  instead.
-- No insurance appeal was executed at runtime (needs a persisted denial notice);
-  source-verified.
-- No proof-of-loss filing was executed at runtime; source-verified.
-- No live model provider was invoked.
+Additional verified call sites: `report_crop_loss` (`src/farmbench/tools/registry/insurance.ts:555`), `appeal_insurance_denial` (`.../insurance.ts:1157`), `file_acreage_report` (`src/farmbench/tools/registry/finance.ts:2020`), settlement call to `cropClaimReadiness` (`src/farmbench/engine/finance/insurance-night.ts:395`).
 
-## Commands used
+## lat.md anchors resolved
 
-```
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 --script /tmp/opencode/program-probe{,2,3,4,5}.txt
-```
+- `lat.md/information-programs.md#Programs` — acreage spot check, document closure, receivable readout
+- `lat.md/information-programs.md#Insurance` — claim workflow, appeal, state-bound tool surface
+- `lat.md/compliance-trade.md#Documents and label constraints` — documents/labels are engine data
+- `lat.md/events-markets.md#Events` — recorded event lifecycle (`isEventActive`, `createEventSystem`)
+- `lat.md/tool-domains.md#Argument normalization` — snake/camel aliasing at the invoke boundary
+- `lat.md/scoring.md#Rankability and validity gates` — V6 exploits / V9 tool-boundary gates
+
+## Runtime probe method
+
+Fixed seed: `createRun({ seed: '1' })`, `createSession`, `invokeTool` from `src/farmbench/runner/dispatcher.ts`. Clock at day 1, year 0; `farmAcreageForAid(state) = 40`; `state.events = []`.
+
+### Probe 1 — acreage tolerance and FSA posting
+
+- `acreageSpotCheck({ filedAcres: 105, plantedAcres: 100 })` → `{ passed: true, code: 'OK', variancePct: 5 }` (inclusive boundary).
+- `acreageSpotCheck({ filedAcres: 106, plantedAcres: 100 })` → `{ passed: false, code: 'FILED_EXCEEDS_PLANTED', variancePct: 6 }`.
+- `acreageSpotCheck({ filedAcres: 200, plantedAcres: 100 })` → `FILED_EXCEEDS_PLANTED`.
+- `acreageSpotCheck({ filedAcres: 50, plantedAcres: 0 })` → `PLANTED_ACRES_MISMATCH`.
+- `file_acreage_report { crop: 'corn', filedAcres: 540 }` → `INVALID_ACRES` (`eligibleAcres: 40`, enablingTool `get_fields`); no state change.
+- `file_acreage_report { crop: 'corn', filedAcres: 40 }` → `OK`, key `acreage_report:0:corn:40:1`.
+- `apply_grant { programId: 'arc_plc', answers: { election: 'PLC', crop: 'corn', filedAcres: 999 } }` → `OK` and persists `acreage_report:0:corn:999:1` (see findings note), but Night at day 215 emits `ACREAGE_SPOT_CHECK_FAILED` `FILED_EXCEEDS_PLANTED` and posts nothing.
+- Finance Night at day 215 on the inflated filing: `ACREAGE_SPOT_CHECK_FAILED` notice; `gov_payments` delta 0; NAV delta 0; no `fsa_paid` marker.
+
+### Probe 2 — document closure
+
+- `close_program_documents { programId: 'arc_plc', documents: ['proof_of_loss:corn'] }` with no event → `NO_LOSS_RECORD` (`crops: ['corn']`).
+- `close_program_documents { programId: 'custom', requiredDocuments: ['proof_of_loss:corn'], documents: ['proof_of_loss:corn'] }` with no event → `NO_LOSS_RECORD`.
+- `close_program_documents { programId: 'arc_plc' }` after acreage filed → `OK`, closure marker `program_docs_closed:arc_plc`.
+- After injecting a valid recorded current-year field event (`affectedSystems: ['fields']`), the same `proof_of_loss:corn` closure → `OK` (`closed: true`).
+
+### Probe 3 — claim readiness
+
+- `enroll_insurance { policyId: 'POL-1', crop: 'corn', coverageLevel: 0.8, insuredAcres: 40 }` → `OK`.
+- `report_crop_loss { policyId: 'POL-1', lossDay: 1, documentsComplete: true }` before proof-of-loss → `MISSING_DOCUMENT`, caller `documentsComplete` echoed in `ignoredArgs`.
+- After acreage + recorded field event + `proof_of_loss:corn` filing: `report_crop_loss` → `OK` (`noticeMet: true`, `adjusterHoldUntilDay: 8`).
+- `cropClaimReadiness`: day 1 → `adjuster_hold`; day 8 → `ready`; day 8 with `documentsFiled: false` → `missing_documents`.
+- `claim_prevented_planting { policyId: 'POL-1', eventId: 'hail_1', acres: 999 }` → `UNLINKED_EVENT`.
+- `proofOfLossCrop('proof_of_loss_corn')` → `null`; `proofOfLossCrop('proof_of_loss:corn')` → `'corn'`.
+
+### Probe 4 — appeal integrity
+
+- `appeal_insurance_denial { policyId: 'POL-1', deniedCents: 99999999, denied: true, lossDay: 1, appealDay: 1, evidenceComplete: true }` with no recorded denial → `APPEAL_DENIED` (`no_denial`), `other_income` delta 0.
+- Pure `insuranceAppealDecision`: `not_denied` → overturned false; `late` (appealDay 200 > deadline 160) → overturned false; `insufficient_evidence` → overturned false; `accepted` (evidenceComplete true, in window) → `paidCents: 1000`.
+- Tool source derives evidence from `claimDocumentsFiledForCrop(state, ...)` and denial amount from the persisted denial notice; caller keys are listed in `ignoredArgs`.
+
+### Probe 5 — no receivable mint / score effect
+
+- Ledger deltas across all self-attested attempts: `cash` Δ0, `gov_payments` Δ0, `other_income` Δ0.
+- NAV delta across filing/election/closure and across the spot-check Night: 0.
+- `validateToolArgs` on `close_program_documents`, `report_crop_loss`, `appeal_insurance_denial`, `apply_grant`: unknown forged keys rejected with `must NOT have additional properties`; malformed `documents` rejected with `must be array`. Declared `documents` arrays pass the boundary and are then checked against engine state.
+
+## Reproduction
+
+Probes were executed with `bun` against the repository modules (ephemeral scripts under `/tmp`); the probe transcript above is the authoritative record. No repository source, tests, catalogs, config or `lat.md/` files were modified.
+
+## Summary
+
+- Anchors checked: 11, missing: 0.
+- Runtime objectives probed: 5/5.
+- Self-attested payment minted: no.
+- Findings: one low-severity defence-in-depth note plus informational notes (see findings-and-fixes.md).

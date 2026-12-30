@@ -1,60 +1,59 @@
 # Gate 09 — Settled and durable
 
-**Verdict: Pass.** Care, harvest, sale, disposal and removal post exactly once through
-`postLedgerEntry`, cash is always recomputed from the ledger, and state guards make duplicate calls
-no-ops or coded refusals. No `onceKey` is used by the perennial postings, so durability relies on the
-state guards (which are sufficient) and on the dispatcher's idempotency key for replay.
-
-## Required trace tuple
-
-| Field | Value |
+| Trace field | Value |
 |---|---|
-| Public tool / action / schema | all mutation tools in Gate 01; `end_day`/`end_phase` for tick advance. |
-| Registration / availability predicate | perennial group `M/A/E`; dry-run wrapping where applicable. |
-| Handler | returns replacement state; dispatcher commits after validation and idempotency (`lat.md/tools.md#Dispatcher sessions`). |
-| Engine mutation | `postLedgerEntry` balanced entries; block/lot/structure writes. |
-| Scheduler / Night caller | Night wear writes structures once per 30-day night; no duplicate ledger posting from Night for perennials. |
-| Persisted state | ledger postings with sequence ids, cash balance, block/history/structure/inventory state. |
-| Observation / alert | `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown`, `get_perennial_status`. |
-| Recovery action | n/a for settlement. |
-| Buyer / disposal gate | see Gate 08; refusal paths post no cash. |
-| Ledger / NAV settlement | `computeNav`/`forcedLiquidationNav`, dual bases via `scoreFarmRun`. |
-| Exact source symbol | `postLedgerEntry:150–234`, `validatePostingEntries:664`, `accountBalanceCents:418`, `consumeInventoryQuantity:873`, `computeNav:1032`, `forcedLiquidationNav:1242`, `scoreFarmRun:1291`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `dispose` outlets, `remove_perennial_block`; `get_balance_sheet`/`get_nav_breakdown` for reconciliation. |
+| Registration / availability predicate | `M/A/E`. |
+| Handler | Perennial handlers; `postLedgerEntry`; `consumeInventoryQuantity`; `accountBalanceCents`. |
+| Engine mutation | `state.ledger.postings`, `state.finance.cashCents`, `state.inventory`, `state.structures`, field/block state. |
+| Scheduler / Night caller | Night-only wear and weather; no perennial ledger posting at Night. |
+| Persisted state | All state above is serialized in snapshots; exact integer cents. |
+| Observation / alert | `get_nav_breakdown` reconciles the structures and inventory buckets; `get_balance_sheet` shows cash/labour/equipment. |
+| Recovery action | Retrying a rejected action is safe: state returned unchanged; successful actions are guarded. |
+| Buyer / disposal gate | `lienSaleGuard` on sale/remove; `FRUIT_REFUSED_GRADES`; `INVALID_SALE` on non-positive price. |
+| Ledger / NAV settlement | Every posting via `postLedgerEntry` with balanced debit/credit; NAV recomputed from ledger cash and structures/inventory. |
+| Source symbols | `postLedgerEntry`, `accountBalanceCents`, `consumeInventoryQuantity`, `removeBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `establishBlock`, `applyBlockWork` |
+| Evidence class | **source-verified** |
 
-## Postings and once-only reconciliation
+## Settlement reconciliation (source-derived, 40 ac, open_center)
 
-| Action | Balanced posting | Duplicate/replay behaviour |
-|---|---|---|
-| Establish | `equipment` debit / `cash` credit `perennialBlockValueCents` | second call on same field `PRECONDITION_FAILED` (`field.perennialBlock !== undefined`); also refused when `lastPerennialHarvestYearIndex`/`lastPerennialRemovalYearIndex === yearIndex` |
-| Prune | `labor` debit / `cash` credit `acres × pruneCost` | same dormancy season `PRECONDITION_FAILED` |
-| Thin | `labor` debit / `cash` credit `acres × thinCost` | same year `PRECONDITION_FAILED` |
-| Harvest | **no ledger posting**; book-value lot minted | `ALREADY_HARVESTED`, `DUPLICATE_LOT` (tool maps to `PRECONDITION_FAILED`) |
-| Sale | `cash` debit / `crop_sales` credit `lot.valueCents` | second call `NO_SUCH_LOT`; no double posting |
-| Disposal | `losses` debit / `cash` credit 2,500¢ | second call `NO_SUCH_LOT`; only one charge |
-| Removal | `cash` debit / `equipment` credit `salvageValueCents` when >0 | second call `NO_PERENNIAL_BLOCK`/`UNKNOWN_STRUCTURE`; same-year harvested establishment block gets `sameYearRemovalChargeCents = carriedSalvage` so salvage 0 and no posting |
+| Action | Ledger lines | Cash Δ | NAV Δ |
+|---|---|---|---|
+| Establish | `equipment +72,000,000`, `cash −72,000,000` | −72,000,000 | 0 (cash down, structure up at resale) |
+| Prune | `labor +960,000`, `cash −960,000` | −960,000 | −960,000 |
+| Thin | `labor +1,280,000`, `cash −1,280,000` | −1,280,000 | −1,280,000 |
+| Harvest (age 4) | none | 0 | inventory +lot value (e.g. +33,012,000) |
+| Sell | `cash +revenue`, `crop_sales +revenue` | +value | inventory down, cash up; net 0 |
+| Dispose | `losses +2,500`, `cash −2,500` | −2,500 | inventory removed; −2,500 |
+| Remove | `cash +salvage`, `equipment −salvage` | +salvage | structures down, cash up; net 0 |
+| Wear (per 30 days) | none | 0 | structure `resaleValueCents` −0.5% of full basis |
 
-`postLedgerEntry` rejects unbalanced postings, unknown/duplicate accounts and non-positive/non-safe
-integer amounts (`validatePostingEntries:664–683`), so the zero-salvage removal correctly skips a
-posting rather than throwing. A closed ledger with a watermark rejects later postings at or before
-the closed tick; the perennial postings do not bypass it.
+- All amounts are integer cents (`Math.round`); no caller-supplied price reaches
+  `sellPerennialFruitLot`.
+- Duplicate settlement:
+  - establish again → `PRECONDITION_FAILED` (block exists) before posting;
+  - prune/thin twice in the same season/year → `PRECONDITION_FAILED`;
+  - harvest twice → `ALREADY_HARVESTED` (field marker) or `DUPLICATE_LOT`;
+  - sell twice → `NO_SUCH_LOT` (lot consumed by `consumeInventoryQuantity`);
+  - dispose twice → `NO_SUCH_LOT`;
+  - remove twice → `NO_PERENNIAL_BLOCK`.
+  - The dispatcher also rejects an identical failing call after three strikes
+    (`LIMIT_REACHED`), and the engine has no random money term.
+- Replay: the only seeded term affects lot quantity (`perennialBlockFactor` noise), not ledger
+  arithmetic; a replayed seed/day/field yields the same integer quantity.
+- Snapshot durability: `FarmState` carries `fields[].perennialBlock`,
+  `lastPerennialHarvestYearIndex`, `lastPerennialRemovalYearIndex`, `structures`, `inventory` and
+  `ledger`; `assertStateInvariants` validates block shape and `ledger` balance, so a corrupt
+  state fails at the phase boundary.
 
-## Snapshot / replay / year rollover assertions (static)
+## Gap
 
-- Ledger journals carry monotonically assigned `POST-<sequence>` ids and per-entry amounts; a snapshot
-  restores them verbatim, and `computeNav` recomputes from restored state (no in-memory cache).
-- `scoreFarmRun` computes opening holding and forced bases and terminal basis from the same state
-  fold; identical states produce identical breakdowns, so replay cannot select a different basis.
-- At year rollover, `lastPerennialHarvestYearIndex` on the field survives block removal/replant and
-  prevents a second harvest/sale in the same year; `yieldHistory` stays ≤4.
-- F1 is the only settlement-durability defect: a laundered lot is settled once, but for the wrong
-  (inflated) value; F13 destroys a pledged lot without clearing the lien. Both are valuation/truth
-  failures rather than double-posting failures.
+- The donation/processing disposal path can destroy a pledged refused lot before the lien
+  guard (C16); the ledger posting itself is still balanced and once-only, so this is a gate-8
+  covenant gap rather than a double-post.
 
-Positive regression (P2): prune → thin → harvest → sell → remove yields exactly four ledger lines
-(establish, prune, thin, sale; plus one removal salvage if positive) and one structure/basis release,
-with final cash reconciling to `accountBalanceCents(ledger,'cash')`.
-Negative regression (N7/N8): a repeated `sell_perennial_fruit` returns `NO_SUCH_LOT`; a repeated
-`remove_perennial_block` returns `NO_PERENNIAL_BLOCK`; neither changes cash, NAV or postings. A
-duplicated `process_harvest_lot` is refused with `ALREADY_GRADED`, so the laundering path itself
-posts at most one premium per raw lot.
+## Gate verdict
+
+**Fully functional** for settlement and durability of the accounted paths: each action posts
+balanced integer ledger lines once, lot removal and salvage cannot double-post, and state survives
+snapshots and replay.

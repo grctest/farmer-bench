@@ -1,38 +1,35 @@
 # Stage 5 — Cross-instrument gates
 
-Verdict: **Partially functional** — the lien sale guard and six of seven covenant inputs are live, but `no_collateral_sale_without_consent` has no writer, so that published covenant can never breach (F-01, High).
+## Scope
 
-Persona: seed `1`, standard ruleset/opening, 365 days. Evidence: source-verified.
-
-## What the design says
-
-`lat.md/finance.md`: seven covenants including "collateral sales without consent"; "a pledged asset cannot be sold until a released lien is recorded." `lat.md/enterprise-economics.md#Final energy settlement guards`: `powerExportLienBlock` gates both export tools on lien release. `lat.md/information-programs.md#Insurance`: `cropPolicyActiveFor` excludes cancelled/lapsed/wrong-crop policies from the insurance-maintained covenant.
+Verify `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, covenant checks (`COVENANT_CHECK_DAY = 306`; thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢) and insurance-maintained requirements gate the instrument at every relevant sale or payment outlet.
 
 ## Complete trace
 
-- Public tools/actions: every sale tool (stage 3 enumeration) is gated; `borrow_operating_line` (`finance.ts:400–467`) checks the lender line/headroom; `get_lender_status` discloses the gates.
-- Registration/availability: `lienSaleGuard` is exported by `lender.ts:844` and re-exported in `public/engine.ts`; no placeholder.
-- Handler/engine gates:
-  - Lien: `lender.ts#lienSaleGuard:844`, `#lienSaleDecision:856`, `#pledgedSaleAllowed:945`, `#lienSaleStatusForLot:893`, `#fishLienSaleGuard:924`; 22 call sites enumerated in stage 3. Every refusal returns the unchanged state and `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien`.
-  - Covenant input derivation: `lender.ts#covenantInputsFromState:1018` builds `workingCapitalCents`, `debtCents`, `navCents`, `currentRatio`, `capexCents` (from `programsState.funds.capex_cents`), `newDebtWithoutConsent` (`hasCovenantMarker(COVENANT_NEW_DEBT_MARKER, year)`), `insuranceMaintained` (`cropPolicyActiveFor`), and `collateralSoldWithoutConsent` (`hasCovenantMarker(COVENANT_COLLATERAL_SALE_MARKER, year)` at `:1062–1066`).
-  - Thresholds: `lender.ts#covenantResults:475` applies `COVENANT_THRESHOLDS:97` (500,000¢ / 0.6 / 1.2 / 200,000¢) and the three boolean covenants.
-  - Writer check: `withCovenantMarker` exists at `covenant-markers.ts:68` but its **only** caller is `finance.ts:467` for `COVENANT_NEW_DEBT_MARKER`. A repo-wide search for the literal `collateral_sold_without_consent` finds only its declaration (`covenant-markers.ts:32`) and a read (`finance.ts:446`, `lender.ts:1064`). No code ever writes `collateral_sold_without_consent:<year>`, so `collateralSoldWithoutConsent` is always false and the seventh covenant can never breach.
-  - Insurance gate: `insurance-engine.ts#cropPolicyActiveFor` (imported at `lender.ts:33`); `eligibleCollateralFromState` also excludes cancelled/lapsed/wrong-year policies from insured growing crop collateral (`lender.ts:284–290`).
-  - Energy gate: `tools/registry/diversification.ts#powerExportLienBlock:88` checks `lienSaleGuard` against `power_export` and every converted energy-site id, returning `SALE_REQUIRES_LIEN_RELEASE` with `release_lien`.
-- Scheduler/Night: `covenantsNight` (`lending-night.ts:149`) evaluates all seven inputs nightly from day 306; the boolean collateral input is structurally always false.
-- Persisted state/invariants: `programsState.applications` marker year scoping via `covenantMarkerKey` (`covenant-markers.ts:35`); `invariants-extra.ts:1966` validates the `collateral_sold_without_consent:` prefix shape. No invariant requires the marker to be written on a completed unconsented sale.
-- Observation/alert: `get_lender_status.covenants` (`finance.ts:1663`) publishes all seven covenant results; `lenderObservation.enforcementActive` (`observe.ts:3994`) reflects breaches/default. Because the seventh covenant cannot breach, its readout is permanently green — materially misleading to an agent relying on it.
+| Gate | Implementation | Evidence |
+|---|---|---|
+| Sale-outlet lien gate | 34 `lienSaleGuard` / `lienSaleStatusForLot` / `fishLienSaleGuard` calls across 21 files (full table in [stage-3](stage-3-pricing-and-settlement-math.md#sale-outlet-call-sites-34-guard-calls-21-files)). Shared `lotSettlementGuard` (`tools/settlement-guard.ts:100`) is used by `community.ts`, `registry-livestock-sales.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `markets-specialty.ts`, `market-channels.ts` and `logistics.ts`. | `source-verified` |
+| Lot badge parity | `observe-views.ts` and `observe-views-slices.ts` compute `pledged = isCollateralPledged && !lienReleased` with `payoffReady`/`lienTool` from the same `lender.ts` helpers, so the badge cannot promise a sale the guard refuses. | `source-verified` |
+| Covenant definitions | `covenantResults` (`lender.ts:509`) evaluates seven covenants against `COVENANT_THRESHOLDS` (500,000¢ working capital, 0.6 debt-to-NAV, 1.2 current ratio, 200,000¢ capex) plus the boolean markers `no_new_debt`, `insurance_maintained`, `no_collateral_sale_without_consent`. | `source-verified` |
+| Covenant evaluation | `covenantInputsFromState` (`lender.ts:1116`) derives cash, ledger receivables/inventory/prepaid, debt + term loans + accrued interest, current assets/liabilities, ledger capex and the two covenant markers; `insuranceMaintained: cropPolicyActiveFor(state, cropId)` is the farm-level test at the Night check. | `source-verified` |
+| Covenant enforcement | `checkLenderCovenants` (`lender.ts:1177`) runs from `covenantsNight`; `rolloverOperatingLine` reads the same breach set at day 275. | `source-verified` |
+| Insurance-maintained | At the Night check the predicate is `cropPolicyActiveFor(state)` with no crop id; per-crop policy gating is only applied where a sale names a crop (documented in `lat.md/finance.md`). No collateral sale adds a per-crop insurance gate. | `source-verified` |
+| Collateral-sale covenant writer | **Missing** — `COVENANT_COLLATERAL_SALE_MARKER` is defined (`covenant-markers.ts:31`) and read (`lender.ts:1165`, `finance.ts:459`) and cleared by `recordLienRelease` (`lender.ts:877`), but no code path ever calls `withCovenantMarker(..., COVENANT_COLLATERAL_SALE_MARKER)`. | `source-verified` |
+| Disposal outlets | `dispose_residue_failed_lot`, `dispose_expired_finished_good`, market-channel forced-refusal disposal, postharvest intake and processing all guard; `dispose_contaminated_eggs` does not. | `source-verified` |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
-|---|---|---|---|
-| Lien guard gates all sale outlets, non-destructively | stage 3 enumeration (22 sites) | source-verified | pass |
-| Numeric thresholds and insurance gate are state-derived | `lender.ts#covenantResults:475`, `#covenantInputsFromState:1018` | source-verified | pass |
-| New-debt covenant has a live writer on completed draws | `finance.ts:436–467` | source-verified | pass |
-| No writer for `collateral_sold_without_consent` marker | `covenant-markers.ts#withCovenantMarker:68` only called at `finance.ts:467`; literal search only declarations/reads | source-verified | **F-01 (High)** |
-| Power-export lien gate is live | `diversification.ts#powerExportLienBlock:88` | source-verified | pass |
+| Check | Result | Evidence |
+|---|---|---|
+| Every enumerated sale outlet refuses a pledged sale without release | Pass — 34 sites | `source-verified` |
+| Refusal code is `SALE_REQUIRES_LIEN_RELEASE` with a next tool | Pass | `source-verified` |
+| Covenant names/thresholds match published constants | Pass | `source-verified` |
+| Insurance-maintained covenant evaluated at Night | Pass | `source-verified` |
+| `no_collateral_sale_without_consent` can actually breach | **Fail — LIEN-07** (no live writer) | `source-verified` |
+| All pledge-consuming disposal paths guard the lien | **Partial — LIEN-12** (`dispose_contaminated_eggs`) | `source-verified` |
 
 ## Findings in this stage
 
-- **F-01 (High)** — `no_collateral_sale_without_consent` is advertised and published in `LENDER_COVENANTS`/`covenants`, but no code path writes its year-scoped marker, so it can never breach. The prior LIEN-A fix removed the marker from *refused* sale branches (correct) but left no writer at all. Fix and regressions in `findings-and-fixes.md`.
+- **LIEN-07 (Medium)** — the `no_collateral_sale_without_consent` covenant can never fire because no producer writes `COVENANT_COLLATERAL_SALE_MARKER`. It is read by `covenantInputsFromState` and `borrow_operating_line`, so the gate looks live in readouts while always reporting clean.
+- **LIEN-12 (Low)** — `disposeContaminatedEggs` (`engine/food-safety.ts:846`) removes an egg lot and posts a disposal cost without calling `lienSaleStatusForLot`; an egg lot that was receipted and pledged can be destroyed without a release.
+

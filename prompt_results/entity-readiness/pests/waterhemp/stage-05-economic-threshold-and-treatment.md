@@ -1,35 +1,33 @@
-# Stage 5 — Economic threshold and treatment (`waterhemp`)
+# 5. Economic threshold and treatment
 
-**Verdict: partially functional.** Gates: **E** pass, **R** pass, **X** pass, **F** pass, **O** pass, **S** pass for the charge itself but **partial** for affordability handling (**WH-02**), **P** n/a.
-Evidence class: **source-verified**; no runtime probe.
+## Scope
+
+Verify the economic threshold is live and that a spray treatment respects label/PHI/REI/buffer/calibration gates and charges 1,800¢/acre from state with no caller-supplied efficacy or cost.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Exact source symbol |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| 5.1 | `economicThresholdPressure = clamp(cost/(cropValue×maxLoss×efficacy))` is live as the vertebrate pressure floor | source-verified | `pests.ts#economicThresholdPressure` (1124–1161); `wildlife.ts#economicThresholdForSpecies` (320–337), callers at 379 and 522 |
-| 5.2 | A spray booking requires fresh weed-focused scouting, an above-threshold decision, and passes resistance/label gates | source-verified | `field-work.ts#spray_field.invoke` (382–463); `field-work-resistance.ts#sprayThresholdBlock` (118–218), `#sprayResistanceDecision` (31–34) |
-| 5.3 | Chemical treatment is charged 1,800¢/acre from the profile, not a caller value | source-verified | `agronomy.ts#weedCompletionCharges` (810–838) → `pests.ts#pestTreatmentChargeCents` (295–303) → `treatmentProfileForGuild('weed')` resolves waterhemp (`pests.ts:586–618`) |
-| 5.4 | Mechanical ladder cost is `weedPassChargeCents` (weeder 800 / hoe 1,400 / herbicide 2,800¢/acre) | source-verified | `application-constraints.ts#WEED_TOOL_ECONOMICS` (1600–1610), `#weedPassChargeCents` (1696–1707); `agronomy.ts:825` |
-| 5.5 | Posting is deduped by order tag, once per completed order | source-verified | `agronomy.ts#weedChargeOrderTag` (740–742), `#ledgerRecordsWeedOrder` (744–752), `#withWeedOrderTags` (754–769), call at 2213–2226 |
-| 5.6 | No production caller supplies `treatmentCostCentsPerAcre` or `efficacy` overrides to `pestTreatmentDecision`; settlement uses profile-derived values only | source-verified | census: `field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts:785` pass neither override; `pests.ts#pestSettlementEconomics` (820–847) |
-| 5.7 | Stage tag from the caller is rejected unless it matches the stand; PHI/REI/plant-back/buffer/rainfast are state-derived gates | source-verified | `registry-work-orders.ts:1999–2020`, `2204–2252`; `application-constraints.ts#checkApplicationLabel` (519–646) |
-| 5.8 | No `INSUFFICIENT_FUNDS` preflight exists on `spray_field` or `start_work_order (operation:'weed')`; the charge can drive cash negative | source-verified | `field-work.ts#spray_field.invoke` (382–465), `registry/scheduler.ts#start_work_order.invoke` (368–382), `agronomy-charges.ts#settleAgronomyCharges` (26–108) → **WH-02** |
+| Threshold formula | `pests.ts#economicThresholdPressure` (line 1146) | source-verified | `cost / (cropValue * maxLoss * efficacy)`, clamped 0..1; returns 1 when preventable ≤ 0 |
+| Threshold is live | `wildlife.ts#economicThresholdForSpecies` (line ~419), `pests.ts#pestTreatmentDecision` | source-verified | sets vertebrate pressure floor; scouting/alert decision |
+| Waterhemp threshold (arithmetic) | corn/soybean catalog + profile | source-arithmetic | corn ≈ 6.98%; soybean ≈ 8.77% |
+| 1,800¢/acre charge | `agronomy.ts#weedCompletionCharges` → `pests.ts#pestTreatmentChargeCents` | source-verified | `round(1800 * acres)` for a chemical weed pass; posted at Night (`settleAgronomyCharges`) |
+| Charge dedupe | `agronomy.ts#weedChargeOrderTag` / `#ledgerRecordsWeedOrder` / `#withWeedOrderTags` | source-verified | order-tagged ledger postings prevent double charge |
+| Mechanical ladder cost | `application-constraints.ts#WEED_TOOL_ECONOMICS` (line 1619), `#weedPassChargeCents` (1715), `#weedToolForOrder` (1013) | source-verified | weeder 800, hoe 1,400 (herbicide row 2,800 is not used; chemical pass uses the profile) |
+| Label/PHI/REI/buffer gates | `field-work.ts#spray_field` → `createSprayWorkOrder` (line 2001) + `work-order-label-checks.ts` | source-verified | `checkStandardSprayBlocks` / `checkZoneSprayBlocks` → `LABEL_VIOLATION`; `applySprayLabelChecks` records non-legal cuts; `growthStage` must match stand |
+| Calibration / setup | `createSprayWorkOrder` (`pressurePsi`, `boomHeightM`, `waterVolumeLPerAc` bounds; `SPRAYER_SETUP_OUT_OF_BOUNDS`) and `application-constraints.ts#sprayCoverageEfficacy` | source-verified | malformed setup refused; weak setup loses efficacy at completion |
+| Cash gate | `createSprayWorkOrder` → `INSUFFICIENT_FUNDS` | source-verified | required = `pestTreatmentChargeCents(profile, acres)` vs cash + operating-line headroom |
+| Caller-forged efficacy/cost | `createSprayWorkOrder` / `spray_field` argument reads | source-verified | no handler argument overrides profile cost/efficacy; closed schema rejects unknown keys |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema**: `spray_field` — `product_id`, `rate_l_ac`, optional `growth_stage` aliases, `tank_mix_ids`, ticket fields; `start_work_order` — `operation`, `field_id`, `acres`, `tool`, `machine_id`; both schemas admit the handler keys (fallback JSON `start_work_order` array includes `operation`, `tool`, `fieldId`, `acres`, `machineId`). [source-verified]
-- **Registration and availability predicate**: single registrations at `field-work.ts:370` and `registry/scheduler.ts:342`, M/A/E, no domain gate. [source-verified]
-- **Handler**: `spray_field.invoke` checks work window → drift → scouting threshold → rate ceiling → duplicate → `createSprayWorkOrder` → `withRecordedSprayMode`; `start_work_order.invoke` dispatches `operation` to `createOperationWorkOrder`, whose `resolveOperationSeams` resolves the owned implement for `weed` (736–789). [source-verified]
-- **Engine mutation**: work order appended (status `QUEUED` or runnable); label violations stamped on the flagged state at completion (`registry-work-orders.ts:2255–2272`); resistance stamped into the effect's `modeOfAction` (37–70). [source-verified]
-- **Scheduler/Night caller**: `activate_work_order` binds resources and re-checks spray legal context; Night `agronomy.ts:2213` settles weed/spray charges once per order. [source-verified]
-- **Persisted state and invariants**: ledger postings with `orderIds: ['weed-pass-order:<id>']`; cash reduced by `totalChargeCents`; `assertFieldChemicalState` keeps carryover/seedbank bounded. [source-verified]
-- **Observation/alert**: refusal codes `LABEL_VIOLATION`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED`, `BELOW_ACTION_THRESHOLD`, `PRECONDITION_FAILED`, each with `enablingTool` (field-work.ts 403–459; field-work-resistance.ts 165–218). [source-verified]
-- **Ledger/NAV settlement**: `crop_protection` debit / `cash` credit at published cost (agronomy-charges.ts 90–106); idempotent by order tag. [source-verified]
+- **Exposed:** `spray_field` (order 15, phase M/A/E), `start_work_order` (order 10) for `operation: 'weed'`, `scout_field` (phase `*`).
+- **Reachable:** field_work domain open; requires a crop stand, an inventory product (`spray_field`) or an owned implement (mechanical).
+- **Executed:** booking gates run before `createSprayWorkOrder`; completion applies `applySprayWorkOrder` and `weedToolDecision`.
+- **Effective:** `weedCompletionCharges` posts the 1,800¢/acre charge from the resolved waterhemp profile.
+- **Recoverable:** `INSUFFICIENT_FUNDS` names `borrow_operating_line`; `LABEL_VIOLATION` names the blocks; `BELOW_ACTION_THRESHOLD` names `scout_field`.
 
-## Caller-forgery check (source-verified)
+## Status
 
-- `pestTreatmentDecision` accepts optional `treatmentCostCentsPerAcre`/`efficacy`, but **none** of its three production callers passes them; settlement (`pestSettlementEconomics`, `weedCompletionCharges`) reads `PestProfile` fields directly. A caller-forged efficacy/cost is therefore **not** a live vector in the current tree. [source-verified]
-- Caller `growthStageAtApplication` is refused unless it matches `field.cropStand.stage` (`registry-work-orders.ts:1999–2020`), so it cannot waive the stage window. [source-verified]
-
-Finding WH-02 detail (affordability gate) is in `findings-and-fixes.md`.
+- Evidence class: `source-verified` + `source-arithmetic`
+- Outcome: **fully wired** (source)

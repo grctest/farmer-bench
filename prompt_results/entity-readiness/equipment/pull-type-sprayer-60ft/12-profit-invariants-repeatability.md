@@ -1,36 +1,80 @@
-# Stage 12: Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Evidence class: **source-verified** for guard wiring; **historical** for changelog comparability notes. No runtime probe was performed.
+## Verdict
 
-## Evidence matrix
+**Not verifiable for runtime/economic terms; source-verified for invariants and
+persistence wiring.** No fixed-seed 365-day run was executed (no probe
+authorisation), so no profitability claim is made. The structural ingredients
+for a repeatable cycle exist; the High defects in PTS-60-01/-02 must be fixed
+before a 365-day run can be trusted as evidence of the sprayer loop.
 
-| Gate | Status | Evidence |
+## Account reconciliation (source-derived, scenario day 1)
+
+| Line | Value | Source |
 |---|---|---|
-| Exposed | PASS | all purchase/lease, spray, calibration, maintenance, repair and lay-up tools are registered |
-| Reachable | PASS | availability predicates and opening-state prerequisites admit a sprayer path |
-| Executed | PASS | handler → engine → scheduler/Night → observation → settlement → invariants traced across stages 1–11 |
-| Effective | PASS | crop protection, chemical/cash state and asset value all consume persisted truth |
-| Observable and recoverable | PASS | notices, alerts, deadlines and specific refusal codes with enabling tools |
-| Settled and durable | PASS (static) | `postLedgerEntry` balanced postings, once-keys, snapshot hashing, `assertStateInvariants` at post-invoke and tick boundaries |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed 365-day run; no second-year replay; economic viability not established |
+| Sprayer catalog anchor (condition 60) | 800,000¢ | `equipment.json` starting_fleet |
+| Sprayer persisted NAV | 600,000¢ | `buildStartingState` + `withRecomputedResale` (25% haircut) |
+| New sprayer | 2,200,000¢ + 7-day lead | `equipment.json`, `buy_machine` |
+| Used sprayer | 1,155,000¢, condition 58, 2000 h, immediate | `buy_machine` |
+| Lease | 49,500¢/mo × 12 | `lease_machine` |
+| Chemical cost | consumption × lot unit value at completion (+ shortfall payable) | `applySprayWorkOrderCore` |
+| Calibration | 1 worker-hour per `calibrate_equipment` (owner-unpriced) | `machinery-logistics.ts` |
+| Lay-up | 8,500¢ per `lay_up_machine` | `MACHINE_LAY_UP_COST_CENTS` |
+| Fuel | tractor burn via `machineFuelBurnL` × `dieselQuoteCentsPerL` | `machinery-system.ts` |
+| Overdue over-application | 15% extra chemical + 22.5% cash waste line | PTS-60-04 |
+| Repair | NAV-consistent quote (parts + labour), downtime days | `machineRepairQuote` |
+| Auction | gross − 3% − 15,000¢; failed = 7,500¢ | `auctionSettlement` |
+| Crop protection | `sprayEfficacyForField` → `fieldPestQuality` → harvest `pestSettlementEconomics` | agronomy/harvest |
 
-## Trace
+**Economic viability is not established.** One seed or a reference margin would
+not establish it either.
 
-- **Public tool / schema:** the full sprayer lifecycle tool set; `reflect`, `end_phase`, `end_day` for the phase clock.
-- **Registration / availability:** `TOOL_REGISTRY`, `TOOL_BY_NAME` duplicate guard, `availableToolsForState`, `providerVisibleTools`, `exportToolSchemas`; dispatcher normalizes args (`normalizeToolArgKeys`) and validates closed schemas (`validateToolArgs`) before invoke.
-- **Handler / engine:** engine mutations traced in stages 1–11. A reconciliation would run: purchase/lease (2.2M/1.155M/49.5k) → 7-day lead → 75 hp tractor bind → chemical reservation → calibrated spray at labelled rate (or 15% over + 7.5% overlap when overdue) → wear/service/repair → lay-up → resale/auction.
-- **Scheduler/Night:** `engine/systems.ts` composes scheduler, agronomy, machinery and finance systems; `tick.ts#runTick` advances the four-phase clock.
-- **Persistence/invariants:** `dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)` after each successful invoke (line 1620); `tick.ts#runTick` calls it at the tick boundary (line 117); `ledger.ts#postLedgerEntry` rejects unbalanced postings; canonical snapshot hashing is documented in `lat.md/state-model.md`.
-- **Observation / settlement:** `buildObservation` per round; NAV machinery bucket = sum of `resaleValueCents`, receivables at par; forced/holding basis rules documented in `lat.md/finance.md`.
-- **Economic reconciliation (source arithmetic only):** the used unit's minted NAV (≈478,500¢) is below the 1,155,000¢ cash paid; the opening fleet's 800,000¢ anchor is carried at 600,000¢. Overdue calibration adds a 15% over-application chemical waste and 7.5% overlap waste plus an efficacy haircut; RTK kit removes the overlap waste; service is the condition-gain repair quote floored at NAV uplift; lay-up is 8,500¢; auction nets 3% + 15,000¢ off a noisy condition/hours/age hammer. These variables are live, but their season net cannot be established without a run.
+## Invariants and durability
 
-## Entity-specific checks
+| Check | Source | Evidence |
+|---|---|---|
+| Invariants after every tool invoke | `runner/dispatcher.ts:1660` `assertStateInvariants(nextState)` | source-verified |
+| Invariants after every tick | `engine/tick.ts#runTick` (summary always; full hub default) | source-verified |
+| Ledger balance | `ledger.ts#assertLedgerBalanced`, `#postLedgerEntry` | source-verified |
+| Once-keyed ledger | `hasLedgerOnceKey`, `postOnceKeyedLedgerEntry` used by repair and auction | source-verified |
+| Sprayer hygiene invariants | `assertSprayerHygieneState` in `STATE_INVARIANT_DOMAINS` | source-verified |
+| Calibration stamps persist | `MachineState.calibrationDays` carried by every state copy | source-verified |
+| Field residue persists | `field.plantBackUntil*`, `herbicideCarryover`, `sprayRateByProduct` | source-verified |
+| Lay-up crosses year boundary | `layUpYearIndex` / `layUpThroughYearIndex` (see PTS-60-09) | source-verified |
+| Lease return removes the machine | `repossessExpiredLeases` at Night | source-verified |
+| Year-boundary persistence of condition/calibration/residue | not executed | **not re-probed** |
 
-- Condition, calibration date, hygiene residue, cold-exposure counters and lay-up stamps are persisted seams that would carry into a second year; guard paths fail with specific codes.
-- **Why not verifiable:** a source-only audit can prove every guard has a live caller and that arithmetic is internally consistent, but it cannot prove that a seeded 365-day dispatcher path reaches terminal state without harness faults, nor that a second-year replay holds invariants, nor that the sprayer is profitable. The optional fixed-seed probe was not authorized and was skipped; no runtime behavior was re-probed.
+## Repeatability
 
-## Findings
+- Second cycle: the same machine can be reused year-over-year; calibration due
+  at 180 days recurs; `sprayRateYearIndex` resets annual caps;
+  `plantBackUntilYear` allows absolute-day comparisons across the boundary.
+- `duplicateEquipmentAcquisition` blocks a fresh purchase of the same catalog
+  id until the existing unit is sold (PTS-60-14) — note for replacement flows.
+- Guard paths (no attachment, bare field, wrong hp, wet field, missing
+  chemical, grounded, laid-up, overdue calibration) are all source-verified
+  refusals; two of them (PTS-60-01, -02) currently **miss** the guard.
 
-- No new source defect. Economic viability is explicitly unestablished; technical support is contradicted only by SP16-BUFFER and SP16-RTK-HELPER (stages 4–5).
+## Findings contributing to this stage
 
-Back to the [pack index](README.md).
+| Id | Severity | Impact |
+|---|---|---|
+| PTS-60-01 | High | 365-day run can complete a spray without the implement, invalidating the season evidence |
+| PTS-60-02 | High | Bare-field sprays inflate chemical spend and write bogus crop state |
+| PTS-60-04 | Medium | Over-application economics overstated (double count) |
+| PTS-60-13 | Low | Starting NAV differs from the anchor used in any manual reconciliation |
+
+## What a fixed-seed probe should assert
+
+1. Seed `'7'`, `realism_v1`, 365 days, `buildStartingState`:
+   from day 1 the sprayer is present, calibrated or overdue as expected, and can
+   be configured to `utility_tractor_75`.
+2. Complete ≥1 full spray cycle: purchase/chemicals → book → activate → Night
+   wear → completion → harvest settlement; check no double debit of the same
+   litres and that `SPRAYER_UNCALIBRATED` appears only when overdue.
+3. Run to year rollover: condition, calibration day, residue and lay-up stamps
+   persist; a second year is repeatable.
+4. Drive every refusal in section 11 and confirm state is byte-identical after
+   the refused call.
+5. Confirm `assertStateInvariants` holds after each step.
+

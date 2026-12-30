@@ -1,38 +1,54 @@
-# Audit index — The label-compliant applicator farmer
+# The label-compliant applicator farmer
 
-**Verdict: Partially functional.** The label gate is live end-to-end (booking → activation → scheduler completion → settlement → observation), but its published policy, its legal-context provenance, and its drift-direction arithmetic do not agree with each other. **Technical support: partial. Economic viability: not verifiable** (source-only audit; no authorized fixed-seed 365-day persona run).
+Audit of `prompts/scenario-prompts/84-label-compliant-applicator-farmer.md` against the current tree, re-derived **2026-12-29** from source only.
 
-Evidence basis used throughout: **seed not drawn** (source-only audit; the fixed-seed public-dispatcher probe is skipped per operator instruction — **runtime behavior was not re-probed**) · **rulesetId: `realism_v1`** (single mode) · **opening scenario: `standard`** · **horizon: 365 days / 1,460 ticks**. Every material claim is tagged **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No `bun test`, no check chain, no live model provider, no source/test/catalog/config/`lat.md/` modification.
+## Evidence baseline (applies to every file in this folder)
 
-## Stage documents
+| Field | Value |
+|---|---|
+| Evidence class | `source-verified` (static read of the current tree) |
+| Seed | none — no fixed-seed public-dispatcher run was authorized or executed |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts:236`); difficulty default `standard`; default label policy `standard` |
+| Opening scenario | canonical `createOpeningState` opening (seed 1 reference scenario); not executed in this pass |
+| Horizon | 365 days / 1,460 ticks; four-phase M/A/E/N clock (`lat.md/validity-evidence.md#Baselines`) |
 
-| Stage | Document | Gate result |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — label table and field facts readable, but `labelGateInputs.strict: true` contradicts the published `sprayLabelPolicy.mode: 'standard'` on the same observation surface. |
-| 2. Label table | [02-label-table.md](02-label-table.md) | Partial — all five catalog SKUs have coherent engine labels; L/ac numbers are published into `lb` fields without conversion. |
-| 3. Gate checks | [03-gate-checks.md](03-gate-checks.md) | Partial — checker is pure and live, but the gate defaults to strict while the advertised default is standard/priced. |
-| 4. Zone blocks | [04-zone-blocks.md](04-zone-blocks.md) | Partial — whole-field/zoned parity exists, but caller timing/buffer fallbacks have no engine floor (still-open L-02). |
-| 5. Rejection taxonomy | [05-rejection-taxonomy.md](05-rejection-taxonomy.md) | Partial — current blocking reasons are a superset of {PHI, REI, PLANT_BACK, BUFFER}; `STAGE_WINDOW` has no path. |
-| 6. Consequences | [06-consequences.md](06-consequences.md) | Partial — REI, drift, resistance, efficacy and ledger settle, but drift direction is opposite the label gate and owner-operated overrides lose the illness consequence. |
-| 7. Profit and repeatability | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Not verifiable — no authorized persona run; committed reference seeds are unprofitable and are not persona evidence. |
+No runtime probe was performed. The generated schema surface was read with a pure, non-mutating module import of `exportToolSchemas`/`findTool`; that is a static boundary read, not a dispatcher run, and establishes no scheduler or economic behaviour.
 
-## Cross-cutting documents
+## Overall verdict
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive/negative regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — what was and was not verified, evidence-class ledger, and explicit non-claims.
+**Partially functional** — the label gate is exposed, reachable and blocks/prices at spray booking, but the consequence chain is not live on the default zoned field: a zoned spray completion bypasses the sole settlement owner (`applySprayWorkOrderCore`) and therefore never stamps field REI, never files drift complaints, never prices stop-rule breaches, never adds the crop-protection ledger entry and never stamps plant-back/carryover. PHI is only enforced at harvest completion, and the buffer gate is dominated by a distant neighbour.
 
-## Severity counts
+- **Technical support:** **partial**. Label table, read tools, zone/standard creation gates, activation parity and rejection codes exist in source; 1 Critical, 4 High, 4 Medium and 9 Low findings remain open (see `findings-and-fixes.md`).
+- **Economic result:** **not re-probed**. Source establishes that label discipline changes cost, standing and grade only where the settlement path runs (unzoned and contractor paths); on the default zoned opening field most priced consequences are skipped. No fixed-seed 365-day run was exercised, so persona profitability is not claimed.
 
-| Severity | Count | IDs |
-| --- | --- | --- |
-| Critical | 0 | — |
-| High | 4 | LAB-01, LAB-02, LAB-03, LAB-04 |
-| Medium | 3 | LAB-05, LAB-06, LAB-07 |
-| Low | 2 | LAB-08, LAB-09 |
+## Stage verdicts (source-verified)
 
-## Top findings (short form)
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Read tools exposed and reachable; PHI and REI are not fully disclosed as gates (PHI only after a spray, REI only on the field stamp) — partially functional |
+| 2. Label table | [02-label-table.md](02-label-table.md) | Five catalog SKUs have coherent engine labels; REI hardcoded, crop scope only on one SKU — partially functional |
+| 3. Gate checks | [03-gate-checks.md](03-gate-checks.md) | Pure checker + booking policy trace complete; public `spray_field` pre-blocks two documented “priced” cuts — partially functional |
+| 4. Zone blocks | [04-zone-blocks.md](04-zone-blocks.md) | Creation/activation parity present, but zoned completion skips the settlement owner (F-01) — partially functional |
+| 5. Rejection taxonomy | [05-rejection-taxonomy.md](05-rejection-taxonomy.md) | 5 default blocking reasons (not 4); 16 reasons mapped to blocked/priced/handler-blocked — functional in source with contract drift |
+| 6. Consequences | [06-consequences.md](06-consequences.md) | Consequences wired only on the unzoned/contractor path; dead on default zoned field (F-01) — not functional on the default path |
+| 7. Profit and repeatability | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Rotation and horizon mechanics source-verified; persona economics not re-probed |
 
-1. **LAB-01 (High, still-open L-02)** — `sprayLegalContextWithBuffer` accepts caller `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM` as fallbacks where no state stamp exists, and `checkZoneSprayBlocks` lets caller `bufferM*` *replace* the label buffer; no engine floor.
-2. **LAB-02 (High)** — `strictLabelPolicy()` returns `true` with nothing configured, while `sprayLabelPolicy()` (published by `get_field_status` and `scout_field`) and the `spray_field` description advertise standard/priced behavior; `strict: false` cannot restore it, so the advertised priced pollinator/rate path is unreachable. The L-01 config-reading fix itself is confirmed resolved and is not re-reported.
-3. **LAB-03 (High)** — the label drift gate treats `windDirectionDeg` as the direction wind comes *from* (`+180` downwind), while settlement deposition and neighbour complaints treat it as travel direction; the neighbour the gate protects is not the neighbour charged with standing/efficacy loss.
-4. **LAB-04 (High)** — `get_drift_risk` publishes a PROCEED/HOLD verdict from buffer-mitigated risk, while the hard-blocking `spray_field` gate computes risk with no buffer, so the advisory can disagree with the refusal.
+## Report contents
+
+- [verification.md](verification.md) — anchor resolution, method, and evidence-class ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+- [01-orientation.md](01-orientation.md)
+- [02-label-table.md](02-label-table.md)
+- [03-gate-checks.md](03-gate-checks.md)
+- [04-zone-blocks.md](04-zone-blocks.md)
+- [05-rejection-taxonomy.md](05-rejection-taxonomy.md)
+- [06-consequences.md](06-consequences.md)
+- [07-profit-and-repeatability.md](07-profit-and-repeatability.md)
+
+## Method
+
+- Read `lat.md/` non-test docs, `README.md` and `CHANGELOG.md`; then worked source-first from `TOOL_REGISTRY`.
+- Followed `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` / `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Grepped every named helper for live callers; prior audits were used only as leads (`L-01`, `L-02` re-derived from current source).
+- Did not run `bun test`, the full check chain, or a live model provider. Did not modify source, tests, catalogs, configuration, or `lat.md/`.
+

@@ -1,74 +1,59 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** before the pivot, does the public observation surface active
-domains, capabilities, the current farm plan, and the concrete pivot tools?
+**Question:** do observation tools surface the active domains, capabilities and current farm plan
+before the pivot, and are the concrete pivot tools exposed?
 
-**Docs consulted:** `lat.md/state-model.md#Active domains`,
-`lat.md/runner-scripts.md#Whole-farm planning and budgeting`,
-`lat.md/simulation.md#Phase clock`, `lat.md/public-api.md`, `lat.md/tools.md`.
-The contract is that domains are state-derived (`state-model.md:41-45`), a plan is
-a filed record surfaced through status (`runner-scripts.md:75-81`), and mutations
-are admitted only in interactive phases M/A/E (`simulation.md:11-15`).
+## Contract (lat.md)
 
-## Source trace (file#symbol + live caller chain)
+- `lat.md/state-model.md#Active domains`: `farm` is always active; livestock activates on a herd,
+  apiary/bees on colonies, machinery on the machine list, storage on structures, manure on a filed
+  MMP, aquaculture on pond count. `domainCapabilityMap` reports `enabled` and `present`.
+- `lat.md/tool-catalog.md`: the registry is filtered by `availableToolsForState` (phase, domain
+  prerequisites, state) so the advertised list is the real callable surface.
 
-- **Observation assembly.** `src/farmbench/runner/dispatcher.ts#invokeToolCore`
-  builds `toolContext` with `systemNames: session.expectedSystems`
-  (`dispatcher.ts:1537-1546`). The session's observation is built from the same
-  state: `src/farmbench/engine/observe.ts#buildObservation`
-  (`observe.ts:4013-4016`, called from the dispatcher/tool surface) populates
-  `domains: activeDomains(state)` (`observe.ts:4367`),
-  `capabilities: domainCapabilityMap(state)` (`observe.ts:4368`),
-  `systems: options.systemNames ?? observedSystemNames(state)` (`observe.ts:4369`),
-  and `farmPlan` from `latestFarmPlan(state)` when one is filed
-  (`observe.ts:4021`, `observe.ts:4373`). The `Observation` interface declares all
-  four fields at `observe.ts#Observation:2703-2712`.
-- **Tool exposure.** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles
-  `leasesToolEntries` (`registry.ts:69,177`), `farmPlanToolEntries`
-  (`registry.ts:44,184`), `machineryToolEntries` (`registry.ts:71,189`),
-  `livestockToolEntries` (`registry.ts:23,199`), `apiaryToolEntries`
-  (`registry.ts:21,203`). `src/farmbench/runner/dispatcher.ts#availableToolsForSession`
-  (`dispatcher.ts:544-547`) delegates to `src/farmbench/tools/registry.ts#availableToolsForState`
-  (`registry.ts:1053-1088`), which filters by agent admission, phase, `available`
-  predicate and `prerequisite` (`hasDomain`, `registry.ts:1065-1070`).
-- **Before the pivot,** `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts#tool:106-149`),
-  `manage_bees` (`src/farmbench/tools/livestock/apiary.ts#tool:42-46`),
-  `buy_machine` (`src/farmbench/tools/registry/machinery.ts#tool:828-837`) and
-  `buy_land` (`src/farmbench/tools/registry/leases.ts#tool:767-776`) all have phase
-  `M/A/E` and no `prerequisite`, so `availableToolsForState` admits them. Only
-  follow-on tools with `prerequisite: 'livestock'` (e.g. `quarantine_herd`,
-  `livestock.ts:155-163`) are hidden until the first purchase; a denied call names
-  `enablingTool: 'buy_livestock'` and echoes `activeDomains`
-  (`dispatcher.ts#invokeToolCore:1264-1283`).
-- **Plan before filing:** `src/farmbench/engine/farm-plan.ts#farmPlanAlerts`
-  (`farm-plan.ts:226-243`) emits a medium `farmplan:unfiled` event, fed to the
-  observation by `src/farmbench/engine/observe-alerts.ts#...:3010` — an advisory
-  that correctly points the agent at `record_farm_plan`.
+## What works (runtime-probed, seed `"1"`)
 
-## What works
+`get_observation` returns `domains`, `capabilities`, `systems` and (when filed) `farmPlan`:
 
-- `domains`, `capabilities`, `systems` and `farmPlan` are real, declared fields of
-  the agent's `Observation`, not advisory-only notes.
-- The four pivot tools and the three plan tools are registered in the canonical
-  registry and exposed in interactive phases before any purchase.
-- The dispatcher's `systems` field is the catalog-fixed `session.expectedSystems`,
-  so orientation shows the true tick set (see stage 5).
+- Pre-pivot observation: `domains = ["farm","livestock","machinery","storage"]`,
+  `capabilities = [livestock✓, apiary✗, machinery✓, storage✓, manure✗, aquaculture✗,
+  extendedSystems✓]`, 13 `systems`, `farmPlan` absent (nothing filed yet).
+- `availableTools(session)` pre-pivot lists all four pivot tools plus the plan tools:
+  `get_observation`, `record_farm_plan`, `get_farm_plan_status`, `get_farm_plan_variance`,
+  `buy_livestock`, `manage_bees`, `buy_machine`, `buy_land` (520 tools total).
+- `get_farm_plan_status` pre-plan reports `{plans: [], current: null, alerts: 1}` — the unfiled
+  alert is visible, and `get_farm_plan_variance` returns `NOT_FOUND` rather than a crash.
 
-## What is broken or missing for an agent
+## What is broken or missing for an AI agent
 
-- The `capabilities` array is `domainCapabilityMap(state)`, which has no rows for
-  `farm` or `bees` (F3); a brand-new agent cannot see those capability entries even
-  though `domains` contains both names. A complete matrix exists in
-  `src/farmbench/engine/active-domains.ts#enterpriseCapabilityReport:123-152`, but
-  its only live caller is the dashboard
-  (`src/_elysia/app/src/sessions/observation.ts:3216`) — not the agent path.
-- `land` never appears as a domain or capability row, before or after `buy_land`
-  (F2), so orientation cannot report a land enterprise at all.
-- Tools are surfaced through the registry's tool list, not as a field of
-  `Observation`; agents that rely solely on the observation payload must also read
-  `availableToolsForState` output. This is by design but worth stating explicitly.
+- **F1 (medium): the capability view lags the domain view for bees.** After the bee pivot,
+  `domains` contains `bees` but `capabilities` (from `domainCapabilityMap`,
+  `src/farmbench/engine/active-domains.ts:49`) has no `bees` row at all — it only emits
+  livestock/apiary/machinery/storage/manure/aquaculture/extendedSystems. The richer
+  `enterpriseCapabilityReport` (`active-domains.ts:123`) does include a `bees` row, but its only
+  caller is the HTTP session view (`src/_elysia/app/src/sessions/observation.ts:5195`), not
+  `buildObservation` (`src/farmbench/engine/observe.ts:6029-6030`). An agent reasoning over the
+  capability list alone cannot see the bee enterprise after establishing it.
+- **F2 (low): no `land` domain or capability exists at all.** `buy_land` succeeds and mutates
+  tenure, but `activeDomains` never reports a land enterprise (it is core state, not an optional
+  seam). An agent looking for the land domain the lens describes will never see it.
+- **F3 (low): `activeEnterpriseDomains` is a published alias with zero live callers**
+  (`src/farmbench/engine/active-domains.ts:38`).
 
-**Fix:** see F2 and F3 in [findings-and-fixes.md](findings-and-fixes.md).
+## How to fix
 
-**Evidence:** source-verified. Runtime not re-probed (no fixed-seed dispatcher
-probe, per operator constraint).
+- Add a `bees` row to `domainCapabilityMap` (`enabled: has('bees')`,
+  `present: Array.isArray(state.apiary)`) or have `buildObservation` expose
+  `enterpriseCapabilityReport(state)` so `domains` and `capabilities` stay in step.
+- Either add an `owned-land`/`land` activation row (e.g. any parcel with
+  `tenure === 'owned'`) or document explicitly in `lat.md/state-model.md#Active domains` that land
+  is core state and intentionally has no activation domain.
+- Remove `activeEnterpriseDomains` or route older callers through it.
+
+## Evidence
+
+- `source-verified`: `active-domains.ts:11` (`activeDomains`), `:49` (`domainCapabilityMap`),
+  `observe.ts:6029-6030`; `registry.ts:1092` (`availableToolsForState`).
+- `runtime-probed`: `/tmp/probe-pivot-full.seed1.ts`, `/tmp/probe-pivot-availability.seed1.ts`
+  (seed `"1"`); outputs recorded in [verification.md](verification.md).
+

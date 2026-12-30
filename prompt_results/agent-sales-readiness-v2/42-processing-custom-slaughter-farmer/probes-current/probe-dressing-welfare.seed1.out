@@ -1,0 +1,50 @@
+{
+  "healthy": {
+    "code": "OK",
+    "data": {
+      "payoutCents": 500895,
+      "basePayoutCents": 495936,
+      "payoutBasis": "graded-carcass at 62% dressing per head (standard)",
+      "carcassGrade": "standard",
+      "gradeMultiplier": 0.72,
+      "welfareScore": 83,
+      "welfareMultiplier": 1.041,
+      "welfareBasePayoutCents": 500895,
+      "transportPayoutMultiplier": 1.01,
+      "effectiveHead": 4,
+      "removedValueCents": 480000,
+      "deliveryAcceptance": {
+        "accepted": true,
+        "priceMultiplier": 1.041,
+        "reasons": [],
+        "nextSlotDay": 15
+      }
+    }
+  },
+  "poor": {
+    "code": "OK",
+    "data": {
+      "payoutCents": 496432,
+      "basePayoutCents": 495936,
+      "payoutBasis": "graded-carcass at 62% dressing per head (standard)",
+      "carcassGrade": "standard",
+      "gradeMultiplier": 0.72,
+      "welfareScore": 79,
+      "welfareMultiplier": 1.032,
+      "welfareBasePayoutCents": 496432,
+      "transportPayoutMultiplier": 1.001,
+      "effectiveHead": 4,
+      "removedValueCents": 480000,
+      "deliveryAcceptance": {
+        "accepted": true,
+        "priceMultiplier": 1.032,
+        "reasons": [],
+        "nextSlotDay": 15
+      }
+    }
+  },
+  "badWeight": {
+    "code": "NOT_READY",
+    "data": {}
+  }
+}

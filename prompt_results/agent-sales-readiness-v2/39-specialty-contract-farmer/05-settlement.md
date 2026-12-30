@@ -1,70 +1,46 @@
-# Stage 5 — Settlement
+# Settlement — does `identityPreservedSettlementCents` post the premium to cash or a receivable?
 
-Question: does `identityPreservedSettlementCents` post the programme premium to cash or a
-receivable?
+## Answer
 
-## What works
+**It posts to cash, not a receivable. The helper has one live caller and the premium reaches the ledger.**
 
-- **source-verified** The premium settles to cash, not a receivable:
-  `markets-specialty.ts#postSpecialtySettlement` (`:1741-1904`) posts a balanced
-  `cash` debit / `crop_sales` credit through `postLedgerEntry` and rewrites
-  `finance.cashCents` from the ledger (`:1787-1808`). The tool returns `payableCents`.
-- **source-verified** `identityPreservedSettlementCents`
-  (`specialty-contracts.ts:356-375`) has one live caller:
-  `markets-specialty.ts#settle_specialty_contract` (`:1375-1380`). It pays
-  `round(quantity × commodityPrice) + ipPremiumCents(quantity, premium)` when the spec
-  passed, and `round(quantity × failedLotPriceCents(commodityPrice))` when it did not.
-- **source-verified** The premium is capped by `MAX_IP_PREMIUM_CENTS_PER_BU` (500,
-  `market-sale-paths.ts:723`) and converted on the catalog weight basis for pounds-
-  denominated oilseed lots (`markets-specialty.ts:1348-1359`).
-- **source-verified** Settlement consumes the lot quantity (`consumeInventoryQuantity`,
-  `:1601-1606`) so a retry cannot pay twice from the same lot.
-- **source-verified** Certification premiums are resolved through the shared
-  `resolveCertificationSale` before posting (`postSpecialtySettlement`, `:1760-1779`).
-- **source-verified** Caller price marks are ignored; the engine `settledLotPriceCents`
-  quote is the base (`:1266-1318`, echoed at `:1319-1321`).
+## Live caller chain
 
-## What is broken or missing for an agent
+`settle_specialty_contract` → `identityPreservedSettlementCents` (`markets-specialty.ts:1533`) → `ipPayableCents` (`ipSettlementCents` when persisted gates are used) → `postSpecialtySettlement` → `postLedgerEntry` (`cash` debit, `crop_sales` credit) and `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
 
-- **source-verified (High)** The premium is scaled per *lot unit*, not per bushel, for every
-  pounds-denominated lot except oilseeds. `ipPremiumCentsPerBu` divides by
-  `oilseedLbPerBushel` only when `isOilseedWeightLot(lot)` holds
-  (`markets-specialty.ts:1348-1359`; `crop-quality.ts#isOilseedWeightLot` `:2621-2626`
-  requires `handling_class === 'oilseed'`). Dry bean is `handling_class: grain` at 60 lb/bu
-  (`catalog/data/grain-handling.json`), so a `food_grade_dry_bean` settlement pays its
-  published 90¢/bu premium as 90¢/lb - about 60× the intended premium per bushel - on top of
-  the per-pound market quote.
-- **source-verified (Medium)** The 500¢ cap is silent: `premium_alfalfa` publishes 800
-  (`specialty-contracts.ts:982`) and the signed contract stores 800 (`:503`), but the
-  settlement pays at most 500 (`markets-specialty.ts:1354-1358`) with no cap flag in the
-  result.
-- **source-verified (Medium)** Shortfall is computed per settlement call against the full
-  `committedQuantity` (`:1390-1397`), not cumulatively across deliveries, so splitting one
-  commitment over two calls can charge the shortfall twice; and `settledLotIds` marks a lot
-  settled after a *partial* sale (`:1871-1890`, checked at `:1032-1038`), so a second partial
-  delivery from the same lot is refused with `ALREADY_SETTLED`.
-- **source-verified (Low)** The malting branch posts `maltingSettlementCents` but returns
-  `settlementCents: amount` (the commodity amount) in its data (`:1549-1582`, field at
-  `:1562`), so the disclosed settlement can differ from `payableCents`.
-- **source-verified (Low)** The documented failed-lot fallback is unreachable in the tool:
-  a lot that fails identity is refused before `identityPreservedSettlementCents` runs
-  (`markets-specialty.ts:1159-1227`), except the canola feed diversion which calls
-  `failedLotPriceCents` directly (`:1163-1212`). `identityPreservedSettlementCents`'s
-  `passedSpec: false` branch has no live caller.
+There is no receivable leg for specialty settlement. (A receivable is used by deferred-payment/forward paths, not here.)
 
-## Fix
+## Probe (seed 1)
 
-1. Normalize `quantity` to bushels (or to the programme's declared unit) before calling
-   `identityPreservedSettlementCents`, using the lot's catalog test weight for every
-   grain-class pounds lot, not only oilseeds (`markets-specialty.ts:1348-1359`).
-2. Publish the uncapped premium and a `premiumCapped: true` flag when
-   `MAX_IP_PREMIUM_CENTS_PER_BU` binds (`:1354-1358`).
-3. Track delivered quantity per contract and compute shortfall from
-   `committedQuantity − cumulativeDelivered`, and key `settledLotIds` on fully depleted lots
-   only (`:1390-1397`, `:1871-1890`).
-4. Report the posted `maltingSettlementCents` as `settlementCents` in the malting branch
-   (`:1562`).
-5. Either route failed identity lots through the documented downgrade price or delete the
-   unreachable branch and document the refusal.
+Good IP corn lot, 100 bu, market quote 460c/bu, programme premium 50c/bu:
 
-Evidence: **source-verified**; no full-year settlement probe was run (operator constraint).
+- `settle_specialty_contract` → `OK`
+- `priceCentsPerUnit: 460`, `ipPremiumCentsPerBu: 50`, `ipSettlementCents: 51000`, `settlementCents: 51000`, `payableCents: 51000`
+- `finance.cashCents` delta: **+51,000c** (46,000 commodity + 5,000 premium)
+- No receivable created; `grade_1`, `settlementUnit: bu`.
+
+Flat comparison in the same probe: a lot with no contract and no persisted identity settled at 46,000c (commodity only, `ipPremiumCentsPerBu: 0`) — see F-10.
+
+## Findings
+
+### S-1 (Medium) — Documented failed-lot price branch is dead on the live settlement path
+
+`identityPreservedSettlementCents` has a `passedSpec: false` branch that returns `failedLotPriceCents` (commodity − 40c/bu). In `settle_specialty_contract`, that branch is unreachable:
+
+1. any failing gate returns `IDENTITY_GATES_FAILED` before the helper is called;
+2. if `usesPersistedGates` is false, `ipBaseCents = usesPersistedGates ? ipSettlementCents : amount`, so the helper's result is discarded;
+3. if `usesPersistedGates` is true, `gates.allMet` is already true, so `passedSpec` is always true.
+
+The only live use of `failedLotPriceCents` is the canola `diversion: 'feed'` path (`markets-specialty.ts:1284`). Yet `lat.md/compliance-trade.md` and the programme traps say a failed lot "is paid commodity price less the published discount".
+
+- Fix: either route failed lots through the `passedSpec: false` price (minus the 40c discount) instead of hard rejecting, or correct the docs/traps so they say failing identity gates refuse settlement.
+
+### S-2 (Low) — Settlement echo can show the wrong programme's terms
+
+See C-1. The cash is correct for the bound contract, but the `programmeTerms` payload comes from caller `contractKind`.
+
+### S-3 (Low) — No buyer-standing effect
+
+Specialty settlement posts cash and consumes the lot but does not move buyer standing. Programme trap text (e.g. `ethanol_processor`: "Missed windows lose the basis and cost counterparty standing") implies a standing consequence that has no live writer in this path.
+
+- Fix: either apply the documented counterparty standing delta on late/missed specialty deliveries or remove the standing claim from the trap text.

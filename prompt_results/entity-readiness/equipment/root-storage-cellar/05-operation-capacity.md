@@ -1,36 +1,35 @@
-# Stage 5 — Operation and capacity (fill, hold, draw)
+# 5. Operation and capacity
 
-**Verdict: Fully functional**
-
-## Claim under test
-
-Loading, curing, holding and drawing roots conserve cwt across 365 days; `rootQuantityCwt`/`rootOccupancyCwt` change by integer amounts; overfill is refused with a specific code; 1–12 %/30 d loss removes real cwt at Night; a rejected operation rolls back without partial credit.
-
-## Complete trace
-
-| Gate | Finding | Evidence class |
-|---|---|---|
-| Exposed | `store_root_crop` (fill), `manage_storage` with action `move` (internal move/draw), `sell_spot` (outbound draw) are provider-visible and phase-gated `M/A/E`. | source-verified |
-| Reachable | Fill reads the persisted lot, profile and structure; capacity is read from `activeStructure.capacity` and occupancy from `rootOccupancyCwt`. Move path calls `rootMoveResult` for weight-unit lots and `storageCapacityAvailable` for the destination (`storage.ts#moveStorageLot:1868–1903`, `#rootMoveResult:747–800`). | source-verified |
-| Executed | `rootQuantityCwt` converts lot weight to cwt; overfill returns `CAPACITY_EXCEEDED` with `occupiedCwt`/`quantityCwt`/`capacityCwt`/`storageOverflowBu` and no mutation (`storage.ts:3031–3048`). | source-verified |
-| Executed (Night loss) | `advanceStoredCropQuality` multiplies quantity by `keep = (1 − targetLoss)/(1 − previousLoss)` and rounds to an integer lot quantity; `targetLoss` is bounded to ≤0.95, so cwt genuinely leave inventory rather than the label only (`crop-quality.ts:1518–1545, 1613–1627`). | source-verified |
-| Executed (settlement draw) | `consumeInventoryQuantity` caps a sale/draw at the persisted lot quantity, pro-rates `valueCents` and `weanedPremiumCents`, and throws on unknown lots or overdraw; sales funnel through `sellSpotLot` → this helper. | source-verified |
-| Effective | `assertStorageAssignments` recomputes occupancy from persisted lots and refuses `occupied > capacity`; a lot's unit must equal its structure's `capacityUnit`. | source-verified |
-| Executed (labour) | Build charges 4 owner hours once (`ROOT_STORE_BUILD_OWNER_HOURS`); `store_root_crop` itself is synchronous and does not create a loading work order. `storageCapacityWorkOrderBlock` is used by the estimate/move paths, not the root fill. Loading labour is a build-time input here, consistent with the prompt's scope guardrail. | source-verified |
-| Observable/recoverable | `CAPACITY_EXCEEDED` names `enablingTool: build_root_storage`; a rejected fill leaves state unchanged because the handler returns the original `state`. | source-verified |
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `store_root_crop` | cwt fill with capacity gate | source-verified |
-| `rootMoveResult`, `moveStorageLot` | weight-unit move/draw | source-verified |
-| `consumeInventoryQuantity` | capped settlement draw | source-verified |
-| `advanceStoredCropQuality` | Night cwt shrink | source-verified |
-| `assertStorageAssignments` | occupancy invariant | source-verified |
+| Weight conserved on fill/draw | PASS | `store_root_crop` assigns `storageStructureId` without changing `quantity`; `rootOccupancyCwt` excludes the in-flight lot to avoid double count; invariant `assertStorageAssignments` checks assignment + capacity. `t`→cwt is fractional (**RC-10**). |
+| Overfill refused with specific code | PASS | `CAPACITY_EXCEEDED` (`storage.ts:3290`) with shortfall + `storageOverflowBu`; `move` returns `UNSAFE_STORAGE`. |
+| 1–12 %/30 d loss removes real cwt at Night | PASS | `advanceStoredCropQuality` sets `quantity: Math.round(lot.quantity * keep)` and `valueCents * keep * qualityKeep`; removes lots at 0 quantity. |
+| Work-order binding for loading labour | FAIL | `store_root_crop` has no work order, no owner hours, no labour charge. **RC-08** |
+| Idempotency of a draw | PARTIAL | No dedicated draw tool; a draw is a `sell_spot`/`sell_direct` partial sale. `sellSpotLot` rejects oversell and re-reads the lot; a repeated full sale fails (`RangeError`/insufficient inventory). No explicit idempotency key on a root draw. |
+| Rejected operation rolls back | PASS | All validations return the pre-mutation `state`; ledger/cash only posted after gates. `assertStateInvariants` runs post-invoke in `runner/dispatcher.ts:1660`. |
+| Multi-lot occupancy capacity read | PASS | Capacity check uses `rootOccupancyCwt(state.inventory, structureId, lot.id)`; `freeCwt` published in observation. |
 
-## Gaps
+## Complete trace
 
-None material. Idempotency of a draw is enforced by quantity capping plus the dispatcher's invariant check; a second draw of a consumed lot fails with a specific error rather than crediting twice.
+- Public tools: `store_root_crop`; `manage_storage action=move`; `sell_spot` / `sell_direct`; `get_storage_status`.
+- Handler → engine: `storage.ts#store_root_crop`; `storage.ts#moveStorageLot` → `rootMoveResult` (`:755`); `market-sale-paths.ts#settledLotPriceCents` for draw pricing.
+- Night: `crop-quality.ts#advanceStoredCropQuality` (loss on cwt), `tick.ts#runTick`.
+- Persisted: `InventoryLotState.quantity`/`valueCents`/`storageStructureId`/`storageQuality`; `StructureState`.
+- Invariants: `invariants.ts#assertStorageAssignments` (per-structure occupied ≤ capacity).
+- Ledger: only the build posts (via `fundRootStore`); sale posts cash/receivable via `sellSpotLot`.
 
-Back to the [pack index](README.md).
+## Findings
+
+- **RC-08** (Medium) — no loading/draw work order or labour.
+- **RC-10** (Low) — fractional cwt occupancy.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: conservation and capacity gates live; loading labour gap

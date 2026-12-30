@@ -1,42 +1,98 @@
-# Stage 11: Profit, invariants and repeatability
+# 11. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** — evidence class **source-verified** for mechanics; **not runtime-probed** for any 365-day outcome.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed 365-day year for the generator: registration, inspection and repair costs
+against the power/theft loss it prevents. Repeat a second year to check persistence and
+`assertStateInvariants`. Report technical support and economic viability separately.
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | registration, inspection, repair, refuel, outage, status tools all exposed |
-| Reachable | PASS | source predicates admit the full loop (subject to GN-01 for outage extension) |
-| Executed | PASS (source) | engine writers and Night callers linked statically |
-| Effective | PASS (source) | power, NAV, notices and settlement mutate persisted truth |
-| Observable and recoverable | PASS | status/alerts disclose next tools |
-| Settled and durable | PASS (source) | invariants and snapshots survive ticks/year boundary by construction |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed 365-day run; technical support and economics reported separately |
+## Fixed persona
 
-## Source-derived arithmetic (not runtime proof)
+- Seed: `gen-audit-2026-12-29`; ruleset `standard`; default opening farm (`yearIndex 0`, `day 1`),
+  opening cash `10_000_000` cents; horizon two 365-day years.
+- **No fixed-seed dispatcher run was performed** (no probe authorization). All results below are
+  `source-verified` arithmetic and state-machine reading, not runtime evidence.
 
-- **Registration.** Generator basis `infrastructureRegistrationCostCents('generator') = 100_000c`; repair cost `round(cost × 0.15) = 15_000c`; due day 100; condition 100 at registration.
-- **Inspection/night failure.** Inspection risk cap 0.95 with condition weight 0.3 and overdue 0.002/day; Night risk cap 0.9 with weight 0.2 and overdue 0.002/day; either failure costs `max(0, condition − 15)` condition plus the repair/write-down path.
-- **Fuel/outage.** `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05`; registered `GENERATOR_REGISTRATION_KW = 20` → `generatorBurnForNight = max(1, round(20 × 0.05 × 100)/100) = 1 L/night`; registered `GENERATOR_REGISTRATION_FUEL_L = 100` → 100 nights at full capacity. `MAX_OUTAGE_DAYS = 30`, so a single registered fuel fill covers the maximum single outage. `GENERATOR_LOW_RESERVE_NIGHTS = 2` → alert when fuel < 2 L at full load. Refuel price `fuelDeliveryCostCents(litres)` = 120 c/L diesel + 15 c/L delivery (bulk tiers 500 L → 2%, 1,000 L → 5%): 100 L ≈ 13,500c; one outage night ≈ 135c; 30 nights ≈ 4,050c. These are source constants; no seed-dependent price/quote was re-probed.
-- **Break-even framing (not a result).** Registration 100,000c + repair 15,000c + fuel ≈ 13,500c/100 L must be offset by avoided powered-automation output loss, avoided theft (powered cameras/controls), and grid-down continuity. Source shows the **channels** (automation.ts power gates, `theftNight` × `theftDeterrenceFactor`, NAV buckets) but not their seeded magnitudes on a 365-day run. Neither generic reference profitability nor one seed establishes entity profitability.
+## Source-derived cost and benefit (per year)
 
-## Persistence, invariants and year boundary (source-verified)
+| Item | Source symbol / constant | Amount | Notes |
+|---|---|---:|---|
+| Register generator | `infrastructureRegistrationCostCents('generator')` | 100,000 c | one capital posting, `structures` debit / `cash` credit |
+| Generator capacity + fuel | `GENERATOR_REGISTRATION_KW` / `GENERATOR_REGISTRATION_FUEL_L` | 20 kW + 100 L | installed on `extendedSystems.power` |
+| Inspection | `inspect_infrastructure_asset` | 0 c | no inspection fee; requires seed |
+| Repair | `repairCostCents = max(1, round(100,000 × 0.15))` | 15,000 c | one posting on cash repair |
+| Construct condition restoration | `CONSTRUCT_CONDITION_GAIN_PCT` | 10%/yr | no cash inside the tool; work-order costs live elsewhere |
+| Generated fuel burn | `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05` × 20 kW, floor 1 L | 1 L/outage night | `generatorNightFuelLitres` rounds up |
+| Delivered fuel price | `fuelDeliveryCostCents` (120 c/L + 15 c/L delivery fallback) | 135 c/L | yard diesel can substitute |
+| Companion transfer switch | `AUTOMATION_ASSET_PROFILES.generator_auto_transfer` | 2,800,000 c capital; 160,000 c/yr maintenance; 0.1 h/day × 1,800 c = 36,500 c/yr | required for `autoTransfer:true` (separate asset) |
 
-- Condition, due day, `lastInspected*`, `failed*`, notice stamps, storm/flood stamps and `lastConstructWorkOrderId` all live on `InfrastructureAssetState` and survive ticks via immutable state replacement.
-- `#assertInfrastructureState` (infrastructure-assets.ts:3021–3164) checks bounds, uniqueness, kind/field references and paired date stamps; it is called from `invariants.ts#assertStateInvariants:233` on night close (`tick.ts:83–120`, per `facade.ts#endPhase` cadence) and on snapshot reads. `assertPowerAvailabilityParity` (invariants-extra.ts:446–463) checks the opt-in power bucket.
-- `#infrastructureOverdueDays` uses absolute year/day, so due-day/failure history and once-per-year notice suppression carry across the day-365 → year+1 roll; repair clears suppression stamps so a later failure is re-notified.
-- A second cycle is mechanically supported: the same tools and Night passes run in year 1 with the persisted asset/power state; no per-year reset of condition/failure. Source-derived; not verified by a second seeded run.
+## What the generator asset actually protects
 
-## Technical support vs economic viability
+- **Power:** with the auto-transfer switch it adds 20 kW and 100 L, allowing `powerAvailable` to
+  serve loads up to the combined 40 kW and extending outage endurance. The annual background grid
+  outage probability is `GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25` for 3 nights
+  (`GRID_OUTAGE_DAYS = 3`), plus storm-driven outages.
+- **NAV continuity (opt-in):** with `enablePowerAvailabilityBucket`, an outage with insufficient
+  backup makes `derivePowerAvailabilityFactor` < 1 and `environmentalQualityBreakdown` writes down
+  `automationCapitalCents × (1 − availabilityFactor)`. A healthy generator at load prevents that
+  write-down. This is a valuation bucket, not a cash receipt, and applies only on opt-in runs.
+- **Theft loss:** `installedSecurityCameras` counts cameras only when `powerAvailable`; without
+  power the camera deterrence share returns to 1, raising realized theft loss.
+- **No field access, housing, or bin-spoilage benefit:** those are served by other asset kinds, so
+  the audit does not credit the generator with them.
+
+### Arithmetic example (source-derived)
+
+An automation load of 20 kW on a 3-night outage with `generator_auto_transfer` (20 kW / 200 L):
+- `generatorNightFuelLitres(20, 200) = max(1, ceil(min(1, 200))) = 1 L/night`.
+- 3 nights burn 3 L; `fuelDeliveryCostCents(3) ≈ 405 c` at the fallback rates.
+- `generatorUsable` true and `powerAvailable` true because 20 kW ≥ 20 kW load.
+- Without a generator asset (but with the same switch asset) the result is the same; the extra
+  20 kW / 100 L from the infrastructure asset only changes the result when load exceeds 20 kW or
+  when the automations' load must be covered with a reserve. In the 20 kW case the 100,000 c
+  infrastructure generator contributes capacity redundancy but no incremental `powerAvailable`
+  gate outcome.
+- If the infrastructure generator is at condition 0 or failed, `generatorInfrastructureFactor = 0`,
+  so the otherwise-healthy 20 kW switch asset cannot run: `powerAvailable` false and automation
+  pauses. This is the "failed generator stops powered systems" interaction the prompt asks for.
+
+**Economic result:** the technical seam is source-verified; a fixed-seed profitability figure is
+**not verified**. On default (non-opt-in) runs the generator mostly protects automation execution
+and theft deterrence; on opt-in runs it avoids a large automation-capital NAV write-down. The
+dedicated 2.8M auto-transfer asset dwarfs the 100k generator asset, so the 100k asset's standalone
+payback is not established.
+
+## Invariant and repeatability walk
+
+- **Persistence:** `InfrastructureAssetState` stores `id`, `kind`, `conditionPct`, `dueDay`,
+  `registeredYearIndex`, `lastInspectedYearIndex/Day`, `failed*`, `lastConstructWorkOrderId`,
+  `constructYearIndex`, storm/flood stamps and notice stamps. None is reset by a year boundary.
+- **`assertInfrastructureState`:** validates the 100-asset cap, unique ids, known kinds, known
+  fields, condition 0–100, due day 1–365, non-negative repair cost, paired dates, and failure
+  dates. It does **not** bound `lastInspectedDay` / `failedDay` ranges (F-GEN-08).
+- **Opt-in parity:** `assertPowerAvailabilityParity` runs when
+  `runConfig.enablePowerAvailabilityBucket`; generator state changes do not refresh
+  `availabilityFactor` (F-GEN-02), so a repair after a mid-outage failure can fail the hub.
+- **Second-year repeatability:** because `infrastructureOverdueDays` adds a full 365 days for
+  `lastInspectedYearIndex < clock.yearIndex` without using `lastInspectedDay`, a generator
+  inspected on day 100 year 0 is 365 days overdue on day 100 year 1. Its second-year inspection
+  risk is 0.73 (and the Night risk is 0.73 if it waits). So the intended one-year repeat cycle is
+  not economically repeatable without either a high failure rate or extra repairs (F-GEN-01).
+- **Determinism:** the inspection draw key is `infrastructure:<assetId>` at `(seed, 'machinery',
+  day)`, while Night failure uses `infrastructure-night:<year>:<id>`. The first is deterministic
+  but repeats the same coordinate across years.
+
+## Technical vs economic conclusion
 
 | Dimension | Result |
 |---|---|
-| Technical support | **Present but not runtime-probed** — every stage has a live handler/writer/caller and persisted/invariant path; gaps GN-01/GN-02/GN-03 are local, not loop blockers. |
-| Economic viability | **Not verifiable** — no fixed-seed dispatcher run was executed; source arithmetic gives cost channels but no realized avoided-loss figure. |
+| Technical support | **Partially functional** — all seam symbols exist, but F-GEN-01/02 break the second-year cycle and opt-in repair; F-GEN-04/05/06 weaken the recovery and decay model |
+| Economic viability | **Not verified** — source arithmetic shows a 100k c capital asset whose principal companion switch costs 2.8M c; no fixed-seed run was executed |
+| Invariants | pass on normal generator states; **fail for the opt-in `availabilityFactor` parity path after generator mutation** (F-GEN-02) |
 
-## Findings
+## Status
 
-- No new stage-specific finding. Carried findings: GN-01 (Medium), GN-02 (Medium), GN-03 (Low). No fixed-seed economics evidence remains a caveat, not a finding (the prompt forbids runtime probing here).
+**Partially functional.** The generator state persists and is invariant-valid in default runs; the
+repeatable two-year loop is broken by the overdue clock and the economics are not instrumented.
 
-Back to the [pack index](README.md).
+**Evidence class:** `source-verified`. **Runtime probe:** none.

@@ -1,155 +1,340 @@
-# Findings and fixes — cold-start machinery (re-audit)
+# Findings and fixes — cold-start machinery farmer
 
-Verdict **READY-WITH-GAPS**: freezing weather is live in the breakdown roll, wear, cold-soak
-condition loss and a binding refusal, and winter diesel is now a reachable mitigation. The gaps are
-that the cold uplift is rolled per phase, the winter-fuel mitigation is a tank-wide boolean, a full
-tank can no longer switch grade, and the wear/risk constants are uncalibrated. No Critical finding.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/45-cold-start-machinery-farmer.md`.
+Method: source reading plus fixed-seed runtime probes (`probes/probe-cold-start.seed1.ts`,
+seed `"1"`). No live model provider was called.
 
-**Evidence note:** this is a static re-audit. No runtime probe was executed (no tests, no check
-chain, no 365-day season; operator compute limit). Labels used: **source-verified** (read in this
-checkout, including the uncommitted `git diff` against HEAD `4c62961e3`), **committed-artifact**
-(lat.md / HEAD), **historical** (CHANGELOG), **runtime-probed** (none).
+Severity: **Critical** = breaks the loop or corrupts the economics; **High** = makes a
+documented mechanic unreachable or misreports a result; **Medium** = calibration or
+observability defect; **Low** = polish.
 
-## Disposition of the previous report's findings
-
-| Old | Title | Status against current code |
+| ID | Severity | One-line finding |
 |---|---|---|
-| F1 | Cold risk excludes machines without a fuel tank | **Partially resolved** — the opening fleet, `buy_machine` and `lease_machine` stamp `winterExposureEligible`, and the Night roll gives tankless eligible machines `sprayerWaterFreezeRisk`; the binding refusal and the empty-tank branch are still tank/eligibility-driven (CS-M9). |
-| F2 | Advertised 4× wear is actually 8× | **Still present** — `(freezing ? 4 : 0.5)` at `machinery-system.ts:439`; no warm constant (CS-M1). |
-| F3 | Winter diesel cannot be chosen through the tool surface | **Resolved** — `refuel` `source: 'pump'` + `grade: 'winter'` sets `winterDiesel` (`machinery-logistics.ts:840-958`). Adjacent gaps are now CS-M5 and CS-H3. |
-| F4 | Flat cold-start probability, temperature-blind | **Still present** — `coldStartFailureRisk` takes no temperature (CS-M2). |
-| F5 | No paired cold-readiness lens | **Partially resolved** — `COLD_START_LENSES` and a real 365-day `runLensCounterfactual` path exist, but the synchronous row is a 1-day proxy and the lens is test-only (CS-H4). |
-| F6 | No breakdown cause attribution | **Still present** (CS-L1). |
+| F-01 | Critical | Calendar freezing band is wrong for the March-start crop year; `applyMachineLayUp` uses it calendar-only → fleet laid up on day 1 for 85,000c, real freeze uncovered |
+| F-02 | Critical | `TRAFFICABILITY` is an unregistered tool result code → `HARNESS_ERROR` on frozen/saturated ground |
+| F-03 | High | Cold-start risk never converts into a breakdown (`COLD_START_REFUSED` pauses before the cold uplift) |
+| F-04 | High | The 365-day `cold_start` profit lens runs no tools; the per-state helper is a fiat condition transform labelled `proxy: false` |
+| F-05 | High | A full summer-diesel tank cannot take a winter grade; a 1 L pump top-up re-stamps the whole tank |
+| F-06 | Medium | Cold wear is unreachable without `trafficOverride`; effective multiplier 12.8×/19.2× vs "doubled" prose |
+| F-07 | Medium | `get_observation` publishes only the persisted `coldStartRiskPct` (0 at freeze onset) while `get_machinery_status` computes 25 |
+| F-08 | Medium | Cold-start unit tests are red (3/9 fail; both cold tests fail) |
+| F-09 | Medium | `machineCapabilityVerdict` ignores `trafficOverride`; no warm-up path exists; winterisation advisory is inert |
+| F-10 | Low | Three different "freezing" thresholds in one system (mean < 2, tMin < 0, calendar band) |
+| F-11 | Low | `daysUntilFreezingSeason` is not published by any status tool and uses the wrong band |
 
-## Resolved since previous audit
+---
 
-- **F3:** winter grade is now a public choice on `refuel` (`source: 'pump'`, `grade: 'winter'`), which stamps `winterDiesel: true` and clears `coldStartRiskPct` (`src/farmbench/tools/registry/machinery-logistics.ts:808-958`). **source-verified**
-- **Stage-1 readout gap (not numbered):** `get_machinery_status` now publishes `freezing`, `freezingBasis`, live `coldStartRiskPct`, `winterDiesel` and `coldExposureApplicable` (`src/farmbench/tools/registry/machinery.ts:646-759`). **source-verified**
-- **Stage-4 header claim (not numbered):** the previous report said headers never receive cold risk; in this checkout `coldRisk` is passed for both header and non-header base hazards (`src/farmbench/engine/machinery-system.ts:423-437`). **source-verified**
+## F-01 (Critical) — calendar freeze band is misaligned with the crop year
 
-## Open findings
+**Where:** `src/farmbench/engine/machinery.ts#isFreezingSeason` (line 1595),
+`src/farmbench/engine/machinery.ts#daysUntilFreezingSeason` (1603),
+`src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (2599, line 2603).
 
-### High
+**What is wrong.**
+`isFreezingSeason(day)` with no temperature returns `day <= 45 || day >= 330`. In the
+March-start crop year (`CROP_YEAR_MONTHS = [3,4,…,12,1,2]`,
+`src/farmbench/core/calendar.ts:15`) that is **1 March – 14 April (spring)** plus
+**24 Jan – 28 Feb**. The seed-1 weather is sub-2 °C for run days **276–365** (1 Dec – 28 Feb);
+`seasonForRunDay(276) === 'winter'`.
 
-#### CS-H1 [High] Cold-start risk is rolled on every worked phase, not per start
-- **Where:** `src/farmbench/engine/machinery-system.ts:367-373,423-437` (roll), `src/farmbench/engine/machinery.ts:446-463` (`rollBreakdown`, coordinate includes `phase`).
-- **Evidence:** the 0.25 uplift is added each tick an order progressed (M/A/E), with independent per-phase RNG coordinates. A worked machine gets three 0.25-uplifted breakdown rolls per day, ≈58% daily chance from cold alone, modelling a per-ignition failure as continuous risk. **source-verified**
-- **Fix:** stamp `lastColdStartRollDay` on the machine and pass `coldRisk` only on the first worked phase of a day (or move it to the Night summary); add an invariant and expose the stamp.
+`applyMachineLayUp` calls `isFreezingSeason(clock.day)` with **no temperature argument**, so on
+the first Night (day 1 = 1 March) it lays up every idle machine and posts
+`MACHINE_LAY_UP_COST_CENTS = 8_500` each. `runtime-probed`: 10/10 machines laid up on day 2,
+10 `MACHINE_LAID_UP` notices; each must be unlaid for another 8 500 c before it can work
+(`machineCapabilityVerdict`, `machine-capability.ts:195`, `MACHINE_LAID_UP`). Meanwhile the
+real cold window (276–329) never triggers the automatic lay-up, so unstored machines take
+cold soak (up to 8 %/night, 6 nights/year).
 
-#### CS-H2 [High] Winter-diesel protection is a tank-wide boolean flipped by a 1 L top-up
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:808-958` (pump path), `:1045-1073` (yard path); consumers `machinery.ts:1589-1595`, `machinery-system.ts:368-373,2635-2638`.
-- **Evidence:** `refuel` accepts any positive integer litres; 1 L of pump winter diesel sets `winterDiesel: true`, which zeroes start risk, halves cold-soak loss and lifts `COLD_START_REFUSED` until a later refuel with summer grade (yard fuel is always summer). A ~140-cent purchase buys full winter protection for a 200–500 L tank. **source-verified**
-- **Fix:** persist a winter blend share (`winterDieselShare` 0..1 from litres drawn over tank volume) and compute risk as `COLD_START_UPSET_PCT * (1 - share)`; charge a winter blend premium; require a meaningful share before the binding refusal is lifted.
+**Fix.**
+1. In `machinery.ts#isFreezingSeason`, replace the calendar prior with the crop-year winter:
+   `return seasonForRunDay(day) === 'winter';` (import from `../core/calendar.ts`). Drop the
+   `day <= 45` clause entirely.
+2. In `machinery.ts#daysUntilFreezingSeason`, compute the next day whose
+   `seasonForRunDay === 'winter'` rather than `330 - day`.
+3. In `machinery-system.ts#applyMachineLayUp`, pass the temperature reading it already has
+   available:
+   ```ts
+   const freezing = isFreezingSeason(clock.day, currentTemperatureC(state, seed));
+   ```
+   and only auto-lay-up when at least one *temperature* reading this year was freezing.
+4. Regression test: a fresh `createRun({seed:'1'})` must still have 0 machines laid up at
+   day 2, and must lay up by day 330.
 
-#### CS-H3 [High] A full tank in freezing weather deadlocks after the remediation
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:900-916` (`TANK_FULL`); `src/farmbench/engine/scheduler/machine-capability.ts:270-289` (`COLD_START_REFUSED`, `enablingTool: 'refuel'`).
-- **Evidence:** with `space <= 0`, `refuel` refuses with "a full tank cannot take a fuel load; burn fuel before switching grade". In freezing weather the binding gate refuses the same machine for work and points at `refuel`; there is no drain/siphon tool. The uncommitted remediation **removed** the `winterSwap` branch that HEAD had (`git diff src/farmbench/tools/registry/machinery-logistics.ts`, hunk at the `TANK_FULL` check), so this is a regression: HEAD could swap a full tank to winter grade in place. **source-verified**
-- **Fix:** restore a grade-switch path for a full tank (swap in place, or add a `drain_fuel` action that returns fuel to the yard/pump), and make `COLD_START_REFUSED` cite that action when `fuelTankL >= fuelCapacityL`.
+**Evidence class:** `runtime-probed` (day-1 Night run) + `source-verified`.
 
-#### CS-H4 [High] The 365-day cold-start evidence row is a one-day condition swap
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1943-2094` (`COLD_START_DRIVER_SPEC`, `coldStartRow`, `coldStartDriverCounterfactual`).
-- **Evidence:** `coldStartRow` reads `machineryConditionRepairProjection(state)` and `computeNav(state)` from the opening snapshot; it returns `horizonDays: 365` and `proxy: false` only because they are copied from the spec. `seed` is echoed, never used, so all three seeds return identical numbers. The arm transform changes condition (95 vs 35), `laidUp`, `outOfService` and `winterDiesel` together, so the NAV delta is dominated by the condition swap. **source-verified** (Legacy F5.)
-- **Fix:** mark the synchronous row `proxy: true, horizonDays: 1` (or delete it) and use `runLensCounterfactual` results for the profit verdict; split the arms into single-variable transforms.
+---
 
-### Medium
+## F-02 (Critical) — `TRAFFICABILITY` is not a registered tool result code
 
-#### CS-M1 [Medium] The 4× wear multiplier is applied against a 0.5 warm factor (8×)
-- **Where:** `src/farmbench/engine/machinery-system.ts:438-440`; duplicates `src/farmbench/tools/registry/inputs.ts:997` and `src/farmbench/tools/livestock/registry-livestock.ts:1840`; constant `src/farmbench/engine/machinery.ts:167`.
-- **Evidence:** `(freezing ? COLD_WEAR_MULTIPLIER : 0.5)` with `COLD_WEAR_MULTIPLIER = 4` is an 8× ratio; no `WARM_WEAR_MULTIPLIER` exists and the 0.5 literal is repeated three times. **source-verified** (Legacy F2.)
-- **Fix:** publish `WARM_WEAR_MULTIPLIER = 0.5` (or 1) and use it everywhere; rename the cold constant to the true relative factor or correct the warm branch.
+**Where:** `src/farmbench/engine/work-windows.ts` (codes at lines 224, 231, 254, 272, 292),
+consumed by `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (line 1097),
+checked by `src/farmbench/tools/tool-codes.ts#requireToolResultCode`.
 
-#### CS-M2 [Medium] Cold-start probability is a flat 0.25, temperature-blind
-- **Where:** `src/farmbench/engine/machinery.ts:1585-1595`.
-- **Evidence:** `coldStartFailureRisk(winterDiesel, freezing)` takes no temperature; −1 °C equals −25 °C. **source-verified** (Legacy F4.)
-- **Fix:** add an optional `temperatureC` and scale 0 at 2 °C to the cap at −20 °C; pass the resolved temperature at every call site.
+**What is wrong.**
+`workWindowGateForOrder` returns `code: 'TRAFFICABILITY'` for a frozen (or saturated) field.
+`TRAFFICABILITY` is **not** in `CANONICAL_TOOL_ERROR_CODES` / `TOOL_RESULT_CODES`
+(`tool-codes.ts` registers `LIGHTNING_WINDOW` and `SMOKE_RESTRICTED` but not this one).
+`requireToolResultCode` therefore throws and the dispatcher classifies the result as
+`HARNESS_ERROR` with `harness: true`.
 
-#### CS-M3 [Medium] Multiple freeze authorities disagree, and the calendar band skips Dec 1–Jan 23
-- **Where:** `machinery.ts:1520-1531` (2 °C, band 330/45), `machinery.ts:179-224` (hardcoded 2), `inputs.ts:993-997` (hardcoded 2), `observe-views.ts:2806-2808` (`tMinC < 0`), `phenology.ts:618-619` (band 320/45), `calibration.ts:458-469` (band 45/330).
-- **Evidence:** the crop year is March–February (`core/calendar.ts:15-18`), so `day >= 330 || day <= 45` is Jan 24–Apr 14; November–December fall outside it. Auto lay-up (`machinery-system.ts:2445,2449`) uses this calendar-only form while cold-soak uses temperature, so December cold can damage machines while the protecting lay-up pass is off. **source-verified**
-- **Fix:** export one threshold, derive all callers from it, align the calendar band to the real cold season (e.g. Nov 1–Apr 14), and publish the window in observations.
+`runtime-probed` (seed 1, field F-001 soil −1 °C, `start_work_order {operation:'till'}`):
 
-#### CS-M4 [Medium] Cold wear stacks with frozen-ground wear (up to 12.8×)
-- **Where:** `src/farmbench/engine/machinery-system.ts:438-440,518` + `src/farmbench/engine/machinery.ts:179-202` (`FROZEN_WEAR_MULTIPLIER = 1.6`).
-- **Evidence:** the season factor 4 and the frozen-ground factor 1.6 both apply to the same below-2 °C condition: `4 × 1.6 = 6.4` versus warm `0.5 × 1`, i.e. 12.8×. **source-verified**
-- **Fix:** choose one cold-wear authority or document and cap the composition.
+```json
+{ "ok": false, "code": "HARNESS_ERROR",
+  "data": { "tool": "start_work_order",
+            "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+            "harness": true } }
+```
 
-#### CS-M5 [Medium] Winter fuel cannot be bought in bulk, and bulk diesel can be unburnable
-- **Where:** `machinery-system.ts:1182-1190` (yard deliveries summer), `input-market.ts:1099-1113` (input deliveries mint diesel lots with no `fuelGrade`), `machinery.ts:2238-2254` (`stampMachineFuelQuality`, unused), `tools/registry/observe.ts:421-438` (`get_inventory` has no `fuelGrade`), `machinery-logistics.ts:1029-1044` (ungraded lot refusal points to `get_inventory`).
-- **Evidence:** no code path ever creates a winter-grade diesel lot, so the yard path can never set `winterDiesel`; the only winter source is the elevator pump. Worse, diesel bought through `order_input` arrives ungraded, and `refuel` refuses an ungraded lot ("drawn diesel lot has no persisted fuel grade") while the suggested `get_inventory` does not display grade and no tool can stamp it. **source-verified** (adjacent to resolved F3.)
-- **Fix:** accept a grade on bulk/input orders, persist it on lots, project it in `get_inventory`, and price a winter premium; default input diesel to summer so it is at least burnable.
+**Why it matters.** Freezing and saturated ground are the exact cold-weather conditions this
+lens exercises, and `lat.md/weather.md` (Work windows) records that "in the shipped seed
+profiles non-trafficable days are freeze-driven" — so this is the common winter refusal, not a
+corner case. An agent's legitimate field-order attempt is recorded as a *harness fault*
+(`harness: true`), which in season scoring is a non-rankable failure class. It also affects
+every operation routed through `createOperationWorkOrder` (till/plant/harvest/spray).
 
-#### CS-M6 [Medium] No warm-up / preheat mitigation exists
-- **Where:** tool registry (`src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`).
-- **Evidence:** no block-heater, heated-shed or warm-up action is registered; only fuel grade, lay-up and avoidance change cold outcomes. **source-verified**
-- **Fix:** add a priced `warm_machine` action (or a heated-shed structure effect) that removes the cold uplift for the next N hours.
+**Fix.**
+1. Add `'TRAFFICABILITY'` to `CANONICAL_TOOL_ERROR_CODES` and `TOOL_RESULT_CODES` and to
+   `DOMAIN_REJECTION_CODES` in `src/farmbench/tools/tool-codes.ts`; or
+2. map it in `workWindowGateForOrder` to the already-registered `SOIL_SATURATED` /
+   `FROZEN_GROUND` codes when the reason is a frozen field (better — it names the cause).
+3. Regression test: with a frozen field, `start_work_order` returns `ok: false`, a known
+   domain code, `harness: false`, and an `enablingTool`.
 
-#### CS-M7 [Medium] `lay_up_machine` advertises arguments it silently ignores
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:1526-1538` (schema), `:1539-1743` (handler); `input-schema-fallbacks.json` `lay_up_machine` keys.
-- **Evidence:** `daysUntilFreeze` and `fuelLitres` are declared but never read by the handler; the fallback table lists them, so the ignored-argument policy treats them as honoured and never rejects or echoes them. **source-verified**
-- **Fix:** read them (drain `fuelLitres`, use `daysUntilFreeze` for urgency) or delete them from both the schema and the table.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-#### CS-M8 [Medium] Cold constants are uncalibrated and unregistered
-- **Where:** `machinery.ts:1585` (`0.25`), `:167` (`4`), `:1609` (6-night cap), `machinery-system.ts:2646-2648` (0.25 decay), `:439` (0.5).
-- **Evidence:** no claim for cold-start risk, cold wear, the night cap or the decay appears in `calibration-registry.ts`; the doc comments state no measured basis. **source-verified**
-- **Fix:** register calibration claims with measured bands or mark the constants provisional in the published status.
+---
 
-#### CS-M9 [Medium] Cold exposure is keyed on tank/eligibility, not on residual fluids
-- **Where:** `src/farmbench/engine/machinery-system.ts:368-373`; `machinery.ts:1674-1680` (comparator); `machine-capability.ts:270-277` (refusal).
-- **Evidence:** a machine with no tank and no `winterExposureEligible` gets zero cold risk; an empty-tank machine is treated as water-freeze risk; the binding refusal is tank-only. Acquisition paths do stamp eligibility (`scenario.ts:606`, `registry/machinery.ts:1173,1867`), so the practical exclusion is narrower than the previous report claimed, but the semantics remain fuel-record-driven. **source-verified** (Legacy F1, partial.)
-- **Fix:** derive risk from residual fluids (diesel litres, water tank) with a reason distinguishing fuel gelling from water freeze, and feed the same risk into the refusal gate.
+## F-03 (High) — cold-start risk never converts into a breakdown
 
-#### CS-M10 [Medium] The winterisation advisory is unreachable in live runs
-- **Where:** `src/farmbench/engine/machinery-system.ts:2878-2927`; `src/farmbench/engine/systems.ts:189-192`; `src/farmbench/engine/calibration.ts:461-484`.
-- **Evidence:** `createMachinerySystem` is called with only `{ equipment }`, so `machineWinterisationGateEnabled` and `partsLeadTimeSettlementEnabled` are never true and the notice never emits. `machineWinterisationDue` also counts tankless machines as due because it filters only on `winterDiesel`. **source-verified**
-- **Fix:** expose the flags through run config/CLI or delete the branch; filter to machines with a tank or eligibility.
+**Where:** `src/farmbench/engine/machinery-system.ts:375-520` (`coldRisk` →
+`machineBreakdownProbability` → `rollBreakdown`), `src/farmbench/engine/scheduler/machine-capability.ts:285-307`
+(`COLD_START_REFUSED`), `src/farmbench/engine/scheduler/index.ts:1055-1087`,
+`src/farmbench/engine/machinery-system.ts:284-309` (`frozenPaused`).
 
-#### CS-M11 [Medium] Cold-start risk/alert goes stale and the cold-soak budget is hidden
-- **Where:** `machinery-system.ts:2442-2565` (lay-up does not clear), `machinery-logistics.ts:1517-1958`, `observe-alerts.ts:1668-1677` (alert has no `laidUp` guard), `machinery-system.ts:2639-2659` (counter), `registry/machinery.ts:691-820` (status omits it).
-- **Evidence:** a laid-up machine can carry `coldStartRiskPct = 25` and its alert all winter; `coldExposureCount` never surfaces. **source-verified**
-- **Fix:** clear the stamp on lay-up/draw/repair and publish the counter and remaining nights.
+**What is wrong.** The hazard formula is correct (base + 0.25, cap 0.6, `runtime-probed` =
+0.27), but unreachable twice over:
 
-#### CS-M12 [Medium] The binding cold refusal misses non-field orders in December–January
-- **Where:** `src/farmbench/engine/scheduler/machine-capability.ts:257-289`.
-- **Evidence:** `temperatureC` comes only from the order's field soil; with no field (haul, transport) it falls back to the calendar band, which is false from Dec 1 to Jan 23, so summer diesel is not refused in mid-winter for those orders even at −20 °C. **source-verified**
-- **Fix:** resolve the seeded air temperature for non-field orders (as the Night pass does) instead of the calendar fallback.
+- `machineCapabilityVerdict` returns `COLD_START_REFUSED` for any tank machine with summer
+  diesel on soil < 2 °C, and the scheduler pauses the order before the wear pass. A
+  mid-order freeze probe (`start_work_order` + `activate_work_order` at 15 °C, then soil −1 °C)
+  paused the order with `COLD_START_REFUSED:summer diesel cannot start a cold machine`
+  while condition stayed 55.00, `outOfService` false.
+- Even with winter diesel, a frozen field puts the order in `frozenPaused` (`machinery-system.ts:284`),
+  so the wear loop skips it altogether.
 
-### Low
+`coldStartRiskPct` is therefore only ever stamped by the Night cold-soak pass, never by a
+worked tick.
 
-#### CS-L1 [Low] A breakdown records no cause
-- **Where:** `src/farmbench/engine/machinery-system.ts:484-509,531-570`.
-- **Evidence:** the machine and the pause notice carry no `breakdownCause`; the agent cannot distinguish cold from wear or neglect. **source-verified** (Legacy F6.)
-- **Fix:** stamp `breakdownCause` from the dominant uplift and echo it in the pause notice and repair quote.
+**Fix (choose one).**
+- *Gate semantics (recommended):* delete the `coldRisk` branch at `machinery-system.ts:430-445`
+  and remove the misleading 0.25 uplift; keep `coldStartFailureRisk` as the gate helper and
+  the cold-soak loss as the consequence. Document that cold is a refusal, not a roll.
+- *Roll semantics:* in the `frozenPaused` branch, when the order is already active and no
+  `trafficOverride` is present, let it roll one cold-start failure (or an instant breakdown
+  with probability `coldStartFailureRisk`) rather than pausing cleanly. Then the 0.25 matters.
+- Add a dispatcher-level test (never a direct `createMachinerySystem` call) that runs
+  "active order → field freezes → outcome" so the scheduler path is exercised.
 
-#### CS-L2 [Low] Dead or duplicated cold seams
-- **Where:** `machinery-system.ts:2443` (`const automatic = true`), `:2463` (`layUpRequested` branch), `machinery.ts:2238-2254` (`stampMachineFuelQuality`), `:70` + `machinery-system.ts:499,523` (`appliedWearMultiplier`), `observe-views.ts:2806-2808` (dead cast).
-- **Evidence:** `layUpRequested` is never set true; `stampMachineFuelQuality` has no caller; `appliedWearMultiplier` is written but never read; the `freezing` cast targets a field `MachineState` never declares. **source-verified**
-- **Fix:** delete the dead branches/fields or wire them to a real readout; remove the cast.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-#### CS-L3 [Low] The cold-exposure comparator ignores `laidUp` and repeats daily
-- **Where:** `src/farmbench/engine/machinery.ts:1660-1698`; `src/farmbench/engine/observe-views.ts:5151-5183`.
-- **Evidence:** the input carries `laidUp`, but `laidUpLossPct` is always 0 and the machine is never checked for being stored; the notice is advisory-only (`settlementInput: false`) and emitted for every machine every freezing day, competing with actionable notices under the 100-notice cap. **source-verified**
-- **Fix:** skip or set `laidUpLossPct` for stored machines; rate-limit to one notice per machine per freeze.
+---
 
-#### CS-L4 [Low] `COLD_START_REFUSED` is reported as a fuel-buffer constraint carrying a temperature
-- **Where:** `src/farmbench/engine/scheduler/capacity.ts:897-902`.
-- **Evidence:** `kind: 'fuel-buffer'`, `limitingValue: data.temperatureC` mixes a °C value into a fuel field. **source-verified**
-- **Fix:** add a `cold-start` constraint kind (or set the limiting value to the cold risk) so the UI does not read a temperature as litres.
+## F-04 (High) — the 365-day profit lens is not a simulation
 
-#### CS-L5 [Low] `winterDiesel` never clears seasonally; the winter exit gate is unused
-- **Where:** refuel writers (`machinery-logistics.ts:951-958,1066-1072`), `fuel-pricing.ts:101-114` (`requireWinter`).
-- **Evidence:** only a later refuel with summer fuel clears the stamp; `fuelLotExitGate`'s `requireWinter` option is never passed true. **source-verified**
-- **Fix:** clear at thaw (or when the blend share reaches zero); either use the winter exit gate at a real winter exit or delete the option.
+**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#coldStartDriverCounterfactual`
+(2075), `#COLD_START_DRIVER_SPEC` (2013), `#coldStartFleetTransform` (1971),
+`src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (896),
+`src/farmbench/runner/lifecycle-drivers.ts:955-962`.
 
-#### CS-L6 [Low] No invariant validates the cold seam fields
-- **Where:** `src/farmbench/engine/state/invariants-foundation.ts:326-334` (checks fuel/winterDiesel only).
-- **Evidence:** `coldStartRiskPct` (should be 0..100), `winterExposureEligible`, `coldExposureCount` and `layUpThroughYearIndex` have no bound or type check. **source-verified**
-- **Fix:** add cheap checks in `assertStateInvariants`.
+**What is wrong.**
 
-## Verified working (source-verified)
+1. `coldStartDriverCounterfactual` sets `condition = 95` (careful) vs `35` (control) and
+   `outOfService` +2 days in the control, then reads `computeNav` without advancing a tick.
+   `runtime-probed`: `deltaNAVCents = 5,085,210`, `deltaConditionPct = 60`,
+   `deltaDowntimeDays = -20` — all echoes of the transform constants.
+2. The rows report `proxy: false` because `COLD_START_DRIVER_SPEC` never sets `proxy`, and
+   `coldStartRow` reads `spec.proxy === true`.
+3. `runLensCounterfactual('cold_start')` does run two 365-day arms, but for
+   `environmental_steward`/`environmental_neglect` with `options.lens` set it dispatches to
+   `runPhaseLoop(driverId, seed, days, [], options)` — **empty `chores`**, i.e. 365 days of
+   advancing time with zero tool calls.
 
-- `COLD_START_UPSET_PCT` (0.25) and `COLD_WEAR_MULTIPLIER` (4) are exported and consumed; both already existed in HEAD (`git show HEAD:src/farmbench/engine/machinery.ts:164,1569`).
-- Breakdown probability really consumes cold risk, for headers as well as power units, and is capped at 0.6.
-- Cold-soak really writes condition and resale, is capped per machine-year, and skips stored/out-of-service machines.
-- `refuel` can set winter diesel from the pump and clears the stale risk stamp.
-- `lay_up_machine`, `unlay_machine` and `draw_machine_from_layup` are real priced state changes.
-- The `MACHINE_COLD_EXPOSURE_COMPARATOR` is published as advisory-only with `settlementInput: false` and an enabling tool.
+So the "does a 365-day year reward cold readiness" question is not answered by the current
+lens.
+
+**Fix.**
+- Set `proxy: true` on `COLD_START_DRIVER_SPEC` (or delete the per-state helper and use only
+  the simulation path).
+- In `lifecycle-drivers.ts` for the lens branch of `environmental_steward`/`environmental_neglect`,
+  pass a real chore set (e.g. spring `plant_field` + `start_work_order`, winter
+  `refuel`/`lay_up_machine` policy driven by arm) so the 365-day arms actually work.
+- Add a bounded 3-day winter arm test (lay-up vs none) asserting a NAV delta from cold soak.
+
+**Evidence class:** `runtime-probed` (helper) + `source-verified` (simulation branch).
+365-day arms `not-probed` (≈10.5 s/simulated-day measured → ~2.1 h for both arms).
+
+---
+
+## F-05 (High) — winter grade is unreachable on a full tank; pump top-up loophole
+
+**Where:** `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (774),
+pump branch ~928-940 (`winterDiesel: pumpGrade === 'winter'`), yard branch ~1055-1065.
+
+**What is wrong.**
+
+- `runtime-probed`: `refuel {machineId:'row_crop_tractor_150', litres:20, source:'pump', grade:'winter'}`
+  on the opening 250/250 tank returns `TANK_FULL` — *"a full tank cannot take a fuel load; burn
+  fuel before switching grade"*. Opening tanks are full (70, 250, 500, 300 L) and every yard
+  delivery tops up to full; no tool drains a tank.
+- Conversely, a 200 L summer tank + 20 L pump winter returns
+  `{ code: 'OK', winterDiesel: true, grade: 'winter' }`. The pump path re-stamps the tank from
+  the pump grade alone, while the yard path requires every drawn lot to be winter.
+
+**Fix.**
+- Add a `drainFirst: true` option to `refuel` that posts a disposal charge for the existing
+  summer litres and then accepts winter grade.
+- In the pump branch, compute the stamp from the post-fill grade mix, not just the pump grade:
+  only set `winterDiesel: true` when the entire resulting tank is winter (or record
+  `fuelGradeMix` and derive `coldStartRisk` from the worst grade).
+- Surface `enablingTool`/`note` on the `TANK_FULL` payload explaining how to switch grade.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## F-06 (Medium) — cold wear unreachable without `trafficOverride`, magnitude undocumented
+
+**Where:** `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` (154),
+`#applyMachineWear` (252), `#weatherWearMultiplier` (166-188),
+`src/farmbench/engine/machinery-system.ts:471` (`wearFactor`).
+
+**What is wrong.**
+`wearFactor` is `4` when freezing vs `0.5` warm (8×), then `weatherWearMultiplier` multiplies
+by 1.6 for frozen ground (12.8×), then by 1.5 for `trafficOverride` (19.2×).
+`runtime-probed`: 4 h of `applyMachineWear` lost 0.20 (warm, 0.5) vs 2.56 (−1 °C, 4) vs 3.84
+(−1 °C, 4, override); a dispatcher cold pass (winter diesel + override) lost 4.294 points at
+0.96 pts/h with `appliedWearMultiplier: 4`. Because a frozen field is `frozenPaused`, this
+path only runs when the agent sets `trafficOverride` on the order.
+`lat.md/machinery-labor.md` and the test name still say "doubled wear".
+
+**Fix.**
+- Make one constant authoritative (drop the frozen 1.6 for the `isFreezingSeason` case, or
+  fold it in) and update the doc + test name.
+- Add a per-order wear preview so the extra cost is visible before committing.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## F-07 (Medium) — observation publishes a stale/zero cold-start risk
+
+**Where:** `src/farmbench/engine/observe-views.ts:4004` (`coldStartRiskPct: machine.coldStartRiskPct ?? 0`),
+`src/farmbench/engine/observe-alerts.ts:1962` (`>= 25` alert).
+
+**What is wrong.** `runtime-probed` at day 300: `get_machinery_status` reported 25 % live,
+`get_observation` reported 0 for every machine and raised zero cold alerts; all 10 alerts
+appeared only after the first freezing Night wrote the stamp.
+
+**Fix.** Compute in `projectInfrastructureView` via `coldStartFailureRisk` /
+`sprayerWaterFreezeRisk` (the same helpers the status uses), or write the stamp at freeze
+onset in `createMachinerySystem`. Align the observation `freezing` predicate
+(`todayWeather.tMinC < 0`) with `isFreezingSeason(clock.day, meanTemp)`.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## F-08 (Medium) — cold-start tests are red
+
+**Where:** `tests/unit/engine/w8-environmental-readiness.test.ts`.
+
+`bun test tests/unit/engine/w8-environmental-readiness.test.ts`: 6 pass, **3 fail**.
+
+- *"a working machine in freezing weather records its cold-start risk"* — `TypeError: work order
+  WO-W8-utility_tractor_75 references unknown operator W-001` (the synthetic order violates
+  the newer `assertWorkOrders` invariant; this was the only test of the cold-wear + risk path).
+- *"winter lay-up suppresses overnight cold-soak damage in standard"* — day 340 for seed
+  `w8-exposure` is not below the temperature threshold, so `applyMachineColdExposure` returns
+  no loss (condition stays 65).
+- *"weather air resolves from the day and bin risk responds to humidity"* — `ENTRY_DENIED`
+  (unrelated to cold).
+
+**Fix.** Rebuild the synthetic orders with a real worker (or use a dispatcher-level test),
+choose a day that the temperature model actually freezes (or set the temperature), and repair
+the bin-entry fixture. Add a `COLD_WEAR_MULTIPLIER` assertion (F-06).
+
+**Evidence class:** `runtime-probed` (test run).
+
+---
+
+## F-09 (Medium) — no warm-up; override and advisory dead ends
+
+- **Where:** `src/farmbench/engine/scheduler/machine-capability.ts:285-307`,
+  `src/farmbench/engine/systems.ts#createStandardSystems` (line 269),
+  `src/farmbench/engine/calibration.ts#machineWinterisationDue`.
+- `machineCapabilityVerdict` ignores `order.trafficOverride` for the cold gate: a freezing
+  field with summer diesel is always refused, so the documented force-work override cannot
+  force cold work (`runtime-probed`).
+- There is no warm-up/pre-heat tool anywhere in `src/farmbench/tools`.
+- `machineWinterisationDue` is strictly opt-in (`machineWinterisationGateEnabled`), and
+  `createStandardSystems` passes neither flag, so the "unwinterised machine on a cold snap"
+  advisory never fires in a standard run (`source-verified`, also noted in
+  `lat.md/machinery-labor.md`).
+- **Fix:** document the override exclusion; either add a `warm_machine` action or drop "warm"
+  from the design prose; default the winterisation advisory on (advisory only, no debit).
+
+---
+
+## F-10 (Low) — three freezing thresholds in one system
+
+- `machinery.ts` uses mean air/soil temp `< 2 °C`.
+- `observe-views.ts:4005` uses `todayWeather.tMinC < 0`.
+- `isFreezingSeason` calendar fallback uses `day <= 45 || day >= 330`.
+- **Fix:** one exported `freezingForState(state, clock)` helper consumed by status,
+  observation, alerts, lay-up and the gate.
+
+---
+
+## F-11 (Low) — no countdown to freeze on the status tool
+
+- `daysUntilFreezingSeason` exists (`machinery.ts:1603`) but only appears in the
+  `lay_up_machine` dry-run preview; `get_machinery_status` does not publish it.
+- **Fix:** add `daysUntilFreeze` and `freezingBasis` to the machine row and add a pre-freeze
+  advisory when summer diesel is still on board.
+
+---
+
+## Resolved since the matching audit (recorded, not re-opened)
+
+- **F-02 (prior) — exported upset constant:** `COLD_START_UPSET_PCT = 0.25` is exported and
+  used by `coldStartFailureRisk`, `sprayerWaterFreezeRisk` and
+  `machineColdExposureComparator` (`runtime-probed` = 0.25).
+- **F-04 (prior) — named wear multiplier:** `COLD_WEAR_MULTIPLIER = 4` is exported and
+  actually applied to `wearFactor` (`runtime-probed`: `appliedWearMultiplier: 4`).
+- **Remaining high-priority caveat (confirmed):** the profit lens is a 1-day condition proxy
+  (F-04) and cold risk still excludes tankless machines
+  (`machine.fuelTankL !== undefined` guard in `machine-capability.ts:286`).
+
+---
+
+## Implementation status
+
+All findings were implemented at the root cause in the current tree. Targeted tests were run
+per the operator speed policy; the two 365-day `runLensCounterfactual` arms were not executed.
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `engine/machinery.ts` (`isFreezingSeason`, `daysUntilFreezingSeason`, `freezingForState`), `engine/machinery-system.ts` (`applyMachineLayUp`) | `tests/unit/runner/cold-start-lens.test.ts`: seed 1 day 2 has 0 laid-up machines, day 300 lays up; manual seed-1 probe: `day2 laidUp: 0` |
+| F-02 | Critical | Implemented and verified | `tools/tool-codes.ts` (`TRAFFICABILITY` in handler literals + `DOMAIN_REJECTION_CODES`) | frozen-field `start_work_order` now returns `TRAFFICABILITY` (no `HARNESS_ERROR`); `tests/unit/tools/result-code-inventory.test.ts` only reports the pre-existing `LOT_BLOCKED` gap |
+| F-03 | High | Implemented and verified | `engine/machinery-system.ts` cold gate semantics: fuel cold-start risk is a refusal; only tankless water-freeze risk rolls into `machineBreakdownProbability` | `tests/unit/engine/enh-slice-13.test.ts` 16/16 pass (incl. tankless cold uplift roll + `COLD_START_REFUSED` gate) |
+| F-04 | High | Implemented and verified | `runner/lifecycle-drivers-environmental.ts` (`COLD_START_DRIVER_SPEC.proxy = true`), `runner/lifecycle-drivers.ts` (`coldStartSeasonDaily` season policy for the lens branch) | `tests/unit/runner/cold-start-lens.test.ts` 3 winter nights NAV delta; bounded 3-day lens run returned `pass: true, proxy: true`; 365-day arms not re-run |
+| F-05 | High | Implemented and verified | `tools/registry/machinery-logistics.ts` (`refuelToolEntry`: `drainFirst`, `tankWinterDieselAfterFill`, `TANK_FULL` `enablingTool`/`note`), `tools/input-schema-fallbacks.{json,ts}` (`drainFirst`) | manual probe: full tank + `drainFirst` -> `OK, winterDiesel: true`; 200 L summer + 20 L winter pump -> `winterDiesel: false` |
+| F-06 | Medium | Implemented and verified | `engine/machinery-system.ts` neutralised frozen weather multiplier for cold wear, `engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `tools/registry-work-orders.ts` (`wearPreview`), `lat.md/machinery-labor.md` | `tests/unit/engine/w8-environmental-readiness.test.ts` asserts `COLD_WEAR_MULTIPLIER === 4` and an 8× cold/warm wear ratio |
+| F-07 | Medium | Implemented and verified | `engine/observe-views.ts#projectInfrastructureView` computes live cold risk/freezing; `engine/observe-alerts.ts#environmentalReadinessAlerts` live alert + `machine:cold_start_prep` advisory | manual day-300 probe: observation `coldStartRiskPct: 25`, `freezing: true`, 10 cold alerts before the first freeze Night |
+| F-08 | Medium | Implemented and verified | `tests/unit/engine/w8-environmental-readiness.test.ts` (real `W-owner` operator, traffic override, freezing seed 1, persisted `binEntrySafety`, cold wear ratio) | `bun test tests/unit/engine/w8-environmental-readiness.test.ts` -> 9 pass, 0 fail |
+| F-09 | Medium | Implemented and verified | `engine/scheduler/machine-capability.ts` (`operationalHint`, `trafficOverrideCannotBypass`), `engine/calibration.ts` (winterisation band 276–365), `engine/systems.ts` (`machineWinterisationGateEnabled: true`, advisory only), `lat.md/machinery-labor.md` | cold-gate tests in `enh-slice-13` pass; advisory is now default in the standard factory |
+| F-10 | Low | Implemented and verified | `engine/machinery.ts#freezingForState` consumed by `machinery-system.ts`, `tools/registry/machinery.ts`, `observe-views.ts`, `observe-alerts.ts`; `weatherWearMultiplier` unchanged for non-cold callers | manual probe: status/observation/gate agree on seed-1 day 300 (`freezing: true`) |
+| F-11 | Low | Implemented and verified | `tools/registry/machinery.ts` (`daysUntilFreeze` per machine row + `coldStartPrep` block), `observe-alerts.ts` pre-freeze advisory | manual probe: day 300 status publishes `daysUntilFreeze: 0` and `coldStartPrep.summerDieselMachineIds` |
+

@@ -1,36 +1,55 @@
-# Stage 3 — Certification and training
+# 03 — Certification and training
 
-**Stage verdict: Partially functional** — paid, seeded exams and named credentials are live and settle through the ledger, but the advertised `equipment_training` safety certificate gates equipment purchase only, not equipment operation.
+**Verdict: Partially functional (source-verified; runtime not re-probed).** Both paths exist and charge real cash; they do **not** grant identical credentials, and `train_worker`'s own description is out of date with its handler (CW-08).
 
-## Public surface and availability
+## Public surface traced
 
-| Tool / action | Registration | Phase / availability | Schema |
-|---|---|---|---|
-| `train_worker` | `labor-training.ts:22` (nested in `laborToolEntries`) | `M/A/E` | generated; `worker_id`, `certification`/`cert` admitted |
-| `manage_workforce action=certify` | `workforce.ts:262-283` | `M/A/E` | generated; `worker_id`, `certification`/`cert` admitted |
-| `get_safety_status` | `observe.ts:1446` (`observeToolEntries`) | `*` | read-only; publishes `SAFETY_CERTIFICATIONS` (`:1480`, `:1484`) |
+| Path | Tool / action | Cost | Skill gain | Credential | Ledger account | Symbol |
+|---|---|---|---|---|---|---|
+| Training only | `train_worker` (no `certification` arg) | `TRAINING_COST_CENTS` = 12,500c ($125) | +0.1, cap 2.0 (`MAX_WORKER_SKILL`) | **none** | debit `professional_fees` / credit `cash` | `laborTrainingToolEntries` → `trainWorker` |
+| Training with `certification` | `train_worker certification=<id>` | `CERT_EXAM_COST_CENTS` = 6,000c | +0.1 on pass only | **the named cert on pass** | same | `attemptCertification` |
+| Exam | `manage_workforce action=certify` | 6,000c | +0.1 on pass only | the named cert on pass | same | `attemptCertification` |
 
-Both named paths converge on `attemptCertification` (`labor-training.ts:81-87`; `workforce.ts:265-271`), so they grant the *same* credential; the doc's caution that they may differ is not borne out by current source. **source-verified**.
+- Closed exam ids (`CERT_EXAM_IDS`): `sprayer_applicator`, `wps_handler`, `cdl`, `equipment_training`, `livestock_safety`, `vet_assistant`.
+- Pass probability: `certExamPassProbability = CERT_EXAM_BASE_PASS_PROB (0.7) × min(1, skill / floor)` where floor = 0.6 for spray/WPS, 0.5 for livestock_safety/vet_assistant, else 0.6 (`WORKER_SPECIALTIES`).
+- Seeded draw: `bernoulli(p, seed, 'labour.cert', clock.day, "${certification}:${workerId}", attempts)` — deterministic on the run seed (`src/farmbench/engine/workforce.ts#attemptCertification`).
+- Failure: commits the 6,000c fee, increments `certAttempts`, stamps `nextAttemptDay`/`nextAttemptYearIndex` = today + `CERT_RETRY_COOLDOWN_DAYS` (7) using absolute-day arithmetic so a year-end retry rolls into `yearIndex + 1`. Cap `MAX_CERT_ATTEMPTS` = 12 (`RECORD_CAP_EXCEEDED`).
+- Batch rule: `invokeBatch` refuses any batch of >1 calls that contains a certification exam (`manage_workforce action=certify`, or `train_worker` with `certification`/`cert`) so a failed exam can commit its fee and cooldown instead of being rolled back (`src/farmbench/runner/dispatcher.ts#isCertificationExamCall`).
 
-## Evidence matrix
+## Credentials and gates
 
-| Gate | Verdict | Evidence (class) |
+| Gate | Required certificate(s) | Where enforced |
 |---|---|---|
-| Exposed | Pass | `CERT_EXAM_IDS` is a closed list of six ids (`workforce.ts:1180-1187`); `CERT_EXAM_FAILED`, `CERT_RETRY_COOLDOWN`, `ALREADY_CONTAINED`, `UNKNOWN_PRODUCT` are registered codes (`tool-codes.ts:417`, `:418`) **source-verified** |
-| Reachable | Pass | employed worker, cash ≥ 6,000c, no existing credential, attempt cap 12 and 7-day cooldown all checked before charging (`workforce.ts:1039-1082`) **source-verified** |
-| Executed | Pass | `bernoulli(passProbability, seed, 'labour.cert', day, `${certification}:${workerId}`, attempts)` on the seed-addressed `labour.cert` stream (`:1114-1122`); failure charges fee and stamps cooldown without a credential (`:1123-1145`); pass raises skill 0.1 and appends the named certificate (`:1148-1176`) **source-verified** |
-| Effective | **Partial** | spray credentials (`sprayer_applicator` + `wps_handler`) are hard gates in `operatorQualifiedForOperation` (`scheduler/index.ts:367-372`) and `activateOperationWorkOrder` (`registry-work-order-activation.ts:367-403`); CDL gates haul beyond the exemption radius (`task-assignments.ts#cdlGateForHaul:312`); **`equipment_training` gates only T2/T3 machine purchase** (`equipment-acquisition.ts#machineTierAllowedFor:33-44`) — see **CD-02** **source-verified** |
-| Observable/recoverable | Pass | `readiness.crew[].certifications`, `certAttempts`, `nextAttemptDay`; `get_safety_status` lists required certs and worker coverage; retry is a second `certify` call after cooldown **source-verified** |
-| Settled/durable | Pass | exam fee posts `professional_fees` debit / `cash` credit once per attempt, recomputing `finance.cashCents` via `accountBalanceCents` (`workforce.ts:1083-1107`, `:320-339`); `assertWithholdingReconciled` etc. unaffected **source-verified** |
-| Repeatable/economical | Pass | cooldown and attempt cap bound retries; exam cost is fixed and seeded; failure commits fee + cooldown (dispatcher isolates exams so batch rollback cannot erase it, `tools.md#Dispatcher sessions`) **source-verified** |
+| Spray (`spray`) | `sprayer_applicator` **and** `wps_handler` | `operatorQualifiedForOperation` (spray branch); `activateOperationWorkOrder` (`NOT_CERTIFIED` / `REGULATORY_BLOCK`) |
+| Equipment operations (`till`, `plant`, `harvest`, `fertilize`, `roll`, `mulch`, `stone_pick`, `bale_*`, `mow/rake_forage`, `haul` machinery transport, `irrigate_run`, `construct`) | `equipment_training` | `workforce.ts#equipmentOperationSafetyGate` → `evaluateWorkSafety({ task: 'equipment_operation' })`; wired into `operatorQualifiedForOperation` (final branch) and `activateOperationWorkOrder` (CD-02) |
+| Long hauls (`haul`, `transport_machine`) | `cdl` only when the destination exceeds `FARM_CDL_EXEMPT_MILES` (150) | `task-assignments.ts#cdlGateForHaul` → `evaluateWorkSafety({ task: 'truck_transport', cdlRequired })` |
+| Owner | **exempt** from certificate gates (documented inline: "owner exempt from certs") | `operatorQualifiedForOperation` early return; `activateOperationWorkOrder` `operatorId !== 'W-owner'` block |
+| `equipment_training` vs specialty | the grant of a matching specialty does **not** satisfy the equipment gate (CW-02) | `equipmentOperationSafetyGate` |
 
 ## Trace
 
-- `CERT_EXAM_COST_CENTS = 6000`, `CERT_EXAM_BASE_PASS_PROB = 0.7`, `MAX_CERT_ATTEMPTS = 12`, `CERT_RETRY_COOLDOWN_DAYS = 7` (`workforce.ts:59-62`). Pass probability scales by skill over the specialty floor (`certExamPassProbability:1013-1026`); `train_worker` is the only other skill raiser.
-- Ledger settlement: one `postLedgerEntry` per attempt (`:1083-1099`); no credential is minted on failure; persisted truth is `worker.certifications` plus the seam's `certAttempts`/`nextAttemptDay`, and `get_worker_performance`/`readiness` read those fields rather than caller labels. **source-verified**.
-- Safety gate callers: `evaluateWorkSafety` (`safety.ts:72`) is called at `registry-work-order-activation.ts:380` with `pesticide_handling` and at `task-assignments.ts:320` via `cdlGateForHaul` with `truck_transport`. `requiredSafetyCertification`'s `equipment_operation → equipment_training` branch (`safety.ts:112`) has **no live caller**. **source-verified**.
+- **Exposed.** `train_worker` (order 95, `M/A/E`) and `manage_workforce` (order 98.1, `M/A/E`) are both registered, provider-visible and non-placeholder; exported provider schema carries `certification`/`cert` on both.
+- **Reachable.** `train_worker` requires an employed worker; `certify` requires an employed worker, a valid id and not-already-held (`ALREADY_CONTAINED`). Cash is checked before any ledger write (`INSUFFICIENT_FUNDS`). Cooldown is checked before the fee (`CERT_RETRY_COOLDOWN`).
+- **Executed.** Handler → `attemptCertification` → ledger posting (`professional_fees` debit, `cash` credit) → `finance.cashCents = accountBalanceCents(ledger,'cash')` → worker `certifications` + `skill` + `training` stamp. Rejections return the input state unchanged except the failure branch, which intentionally commits fee + cooldown.
+- **Effective.** Certificates are actually read by the qualification gates above; the pass rate is seeded and skill-scaled; skill gain feeds `workerSkillFactor` (harvest) and `gradeTaskWork` (chores).
+- **Observable and recoverable.** Observation `readiness.crew[]` publishes `certifications`, `certAttempts`, `nextAttemptDay`, and `certExamPassProbabilities` per unearned cert. `CERT_RETRY_COOLDOWN` returns `nextAttemptDay`/`nextAttemptYearIndex`; `INSUFFICIENT_FUNDS` names `borrow_operating_line` (training path) but the cert path in `attemptCertification` returns bare `INSUFFICIENT_FUNDS` with no `enablingTool` (minor observation).
+- **Settled and durable.** Ledger posts once per call; `certAttempts` and `nextAttemptDay` persist on `state.workerSeams`; the pass path appends to `worker.certifications`. Deductible from cash only once because the dispatcher's idempotency key hashes tool+args+phase+round.
+- **Repeatable.** A failed exam retries after 7 days up to 12 attempts. A second attempt for a held certificate returns `ALREADY_CONTAINED` with no charge.
 
-## Notes / limitations
+## Evidence matrix
 
-- `get_safety_status` advertises all four `SAFETY_CERTIFICATIONS` as required coverage, but only two are actually enforced at dispatch; this is the material mismatch in **CD-02**.
-- No runtime probe of exam outcomes was performed; pass/fail probabilities are source-derived arithmetic only.
+| Gate | Result | Symbol | Evidence |
+|---|---|---|---|
+| Paid skill gain, cap 2.0, no credential from training-only | ✅ | `trainWorker`, `TRAINING_COST_CENTS`, `MAX_WORKER_SKILL` | source-verified |
+| Seeded exam outcome, skill-weighted | ✅ | `attemptCertification`, `certExamPassProbability` | source-verified |
+| Named safety certificates (4 in `SAFETY_CERTIFICATIONS`) | ✅ | `safety.ts#SAFETY_CERTIFICATIONS` | source-verified |
+| Cert gates on dangerous work (spray, equipment, CDL) | ✅ | `operatorQualifiedForOperation`, `equipmentOperationSafetyGate`, `cdlGateForHaul` | source-verified |
+| Ledger settlement of fees | ✅ | `postLedgerEntry` in both handlers | source-verified |
+| Both paths grant the same credential | ❌ **No** (by design) | `train_worker` cert branch delegates to `attemptCertification` | source-verified |
+| `train_worker` description matches handler | ❌ (CW-08) | `labor-training.ts` description vs invoke | source-verified |
+| Failed exam commits fee + cooldown even in a batch | ✅ | `dispatcher.ts#isCertificationExamCall` | source-verified |
+
+## Findings
+
+- **CW-08 (Low)** — `train_worker`'s description says "A named certification is not granted here; it requires a paid, seeded exam through `manage_workforce(action=certify)`", yet supplying `certification` routes to `attemptCertification` and returns `OK` with `examPassed: true`. Also the handler checks `cashCents < TRAINING_COST_CENTS` (12,500) before the cert branch (which costs 6,000), and returns `SKILL_CAPPED` before the cert branch, so a max-skill hand cannot take an exam via `train_worker`. See [findings-and-fixes.md](findings-and-fixes.md).
+

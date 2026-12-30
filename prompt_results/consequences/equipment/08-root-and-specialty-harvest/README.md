@@ -1,66 +1,52 @@
-# Consequence audit - root and specialty harvest
+# Consequence audit — root and specialty harvest
 
-Source-first audit of misconfigured, delayed, weather-exposed, contaminated or
-broken root and specialty harvest equipment, following scope refusal, root
-bruising, defoliation timing, stone/soil damage, flower cut timing and cold
-chain through grade, buyer rejection, disposal, ledger and NAV.
-
-## Scope
-
-| Asset / current id | Catalog row | Role in this audit |
-|---|---|---|
-| `potato_harvester_2row` | specialist, tractor mount, 150 hp, 1.8 m, 2 ac/h, scope `potato`, 35-day lead, 6,800,000c | scoped asset |
-| `beet_defoliator_lifter` | specialist, tractor mount, 200 hp, 3 m, 2.5 ac/h, scope `sugar_beet`, 42-day lead, 8,500,000c | scoped asset |
-| `flower_cutter` | mower, tractor mount, 55 hp, 2.4 m, 2.5 ac/h, `harvest` + `cut_flowers`, scope `cut_flowers`/`sunflower_flowers`, 7-day lead, 850,000c | scoped asset |
-| Tractors, root cellar, flower cooler, florist demand, markets | coupling paths only | not scoped assets |
-
-`potato_planter_4row` is audited in prompt 02 and appears here only as a
-stand-quality coupling path. All three scoped assets are present in
-`src/farmbench/catalog/data/equipment.json` (lines 749, 864, 891) but none is in
-the opening fleet (`starting_fleet`, same file): they must be bought. Opening
-power units are `utility_tractor_75` (75 hp) and `row_crop_tractor_150`
-(150 hp); the 300 hp unit is a 21-day, 16,000,000c purchase.
+Re-derived from the current tree on 2026-12-28 for `prompts/consequences/equipment/08-root-and-specialty-harvest.md`.
 
 ## Run identity
 
-| Field | Value |
-|---|---|
-| Seed | `1`; repeat seeds `2` and `3` specified, not executed (no runtime probe authorized) |
-| Ruleset | `standard` declared; `resolveRunConfig` always resolves `realism_v1` |
-| Opening scenario | canonical `standard` (`CANONICAL_OPENING_ID`) |
-| Observability / detail | `full`; livestock detail `herd` per prompt default (`resolveLivestockDetail` defaults `individual`) |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for clamp/root-cellar and cooler carryover analysis |
-| Zoned fields | `realism_v1` (zones + 1 m grid are on in every run) |
+- Seed `1` (repeat seeds `2` and `3` for any replay), ruleset `realism_v1`, opening scenario `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730 days for clamp/root-cellar carryover, `realism_v1` zoned fields).
+- Runtime probes: **none** — no minimal fixed-seed public-dispatcher probe was authorized in this pass. No test, lint, typecheck, `lat check`, full check or provider was run.
+- Evidence classes used: `source-verified` (current `src/`), `committed-artifact` (catalog JSON / committed source), `historical` (prior `prompt_results/`). No `runtime-probed` claim is made.
 
-## Evidence classes
+## Scope
 
-- **source-verified** - read from current source in `src/farmbench/**` (every claim below).
-- **committed-artifact** - read from shipped catalog JSON (`equipment.json`, crop JSON, `markets.json`, `seed.json`) or committed docs/reference text.
-- **runtime-probed** - none. No probe was authorized and no runtime was re-probed.
-- **historical** - prior `prompt_results/` reports, used only as leads in
-  `findings-and-fixes.md`.
+Primary assets are the three specialist harvest implements:
+
+| Catalog id | Kind | Capabilities | Crop scope | Required hp | Acres/h | Lead |
+|---|---|---|---|---|---|---|
+| `potato_harvester_2row` | specialist | harvest | `potato` | 150 | 2.0 | 35 d |
+| `beet_defoliator_lifter` | specialist | harvest | `sugar_beet` | 200 | 2.5 | 42 d |
+| `flower_cutter` | mower | harvest, cut_flowers | `cut_flowers`, `sunflower_flowers` | 55 | 2.5 | 7 d |
+
+`potato_planter_4row` is a stand-quality coupling path only. Tractors, root cellars, flower coolers, florist demand, cells and markets are coupling paths only. None of the three specialist implements is in `starting_fleet` (`src/farmbench/catalog/data/equipment.json`), so every scenario begins without owned specialist capacity and must buy/lease one; only `row_crop_tractor_150` exists in the opening fleet (so a 200 hp power unit is also needed for the beet lifter).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — the main consequence chains (scope refusal, root curing/bruise/stone/holding/frost, sugar-beet tare/sucrose regrade, flower cut-window/cooler/cold-chain/demand/cull, wear/breakdown/repair/fire/spill, ledger/NAV settlement) are source-verified and wired. Three required specialist seams are missing or incomplete (specialist implement cleaning/fouling, specialized depth calibration, and a reachable booked custom-hire replacement), plus one cold-chain pricing defect for unheld flower lots (see [findings-and-fixes.md](findings-and-fixes.md)).
 
-Per asset:
+- **Technical support:** Partially functional — 10/10 gates are source-traceable; gate 1, 7 and 10 are partial because of findings F-01..F-05.
+- **Economic result:** Not verifiable — runtime was not re-probed; no NAV/cash delta is claimed. The source-derived consequence arithmetic and clamps are documented in the gate reports.
 
-| Asset | Technical support | Economic result |
-|---|---|---|
-| `potato_harvester_2row` | Partial. Harvest binding, root bruise/stone dockage, cure/blight grade, holding-window alerts, frost exposure, cellar rot, spot/direct sale and resale/auction are wired. No specialist cleanout/calibration, no cure process, and the potato outlet-grade matrix is advisory only. | Accessible but dear: T2 certification plus 6,800,000c, 35-day lead, 150 hp tractor already opening. Late-season purchase is refused by the planting-window guard unless the used listing is taken. |
-| `beet_defoliator_lifter` | Partial. Harvest window, weather forecast gate, sugar/tare grade, clamp condition, sucrose decay and frost are wired; no defoliation/topping operation exists, the 6% lifter-breakage check reads the tractor instead of the lifter, and the 200 hp requirement needs a second capital purchase. | Heaviest chain: T3 certification + 8,500,000c lifter + 16,000,000c 300 hp tractor against 10,000,000c opening capital, with 42-day and 21-day leads. Financing is required. |
-| `flower_cutter` | Partial. Cut-window readiness, cooler-required harvest, capacity-gated holding, vase-life decay, florist/cull channels, demand settlement and paid disposal are wired. Direct-channel sale does not apply the failed-cooler cull override, the annual demand cap is enforced only by `settle_florist_demand`, and there is no cutting-bar sanitation. | Cheapest entry (850,000c cutter, 400,000c cooler) but it needs a 4-person hand-cut crew and PPE gloves; florist prices are estimate/low confidence. |
+## Evidence summary
+
+| Check | Result |
+|---|---|
+| Prompt source anchors resolved | 104 anchors checked; 96 exact, 8 are re-exported/case-renamed/module-private (documented in `verification.md`) |
+| Prompt anchor mismatches (documentation only) | `flowerLotGrade` absent (`persistedFlowerSaleGrade` is the canonical name); `implementFoulingPct` defined in `engine/machinery.ts`; `daysBeforeMaturityForStand`/`estimateHarvestMoisture`/`potatoBlightProtectantWindow` defined in `crop-completion.ts` |
+| `flower_cutter` present in current equipment catalog | yes |
+| Runtime probes | not performed (not authorized) |
+| Tests / lint / typecheck / `lat check` | not run (not authorized) |
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- gate-01 through gate-10
 
 ## Caveats
 
-- Runtime was not re-probed: no tests, lint, typecheck, `lat check`, full checks
-  or live providers were run for this audit. Every verdict is source-derived.
-- Several magnitudes (`potato` cure/storage, sugar-beet bands, flower grades,
-  florist demand 120-480 bunches) are catalog `estimate`/`low` confidence, not
-  calibrated buyer quotes.
-- Prior reports in this folder are historical; their findings are re-adjudicated
-  in `findings-and-fixes.md` under "Resolved since prior audit".
+- Prior `prompt_results` are historical only and were used as leads. The prior F-01 (non-exported `rollMachineFireIgnition`) is resolved as a non-gap; that symbol is an internal Night helper with a live same-module caller.
+- `compactionUplift` is an advisory projection with no settlement reader (documented in `src/farmbench/engine/soil-grading.ts`); it is not counted as a live consequence.
+- `specialtyCropBand` / `specialtyCropEconomicsBand` are read by `get_crop_guide` and `get_profit_levers` and are advisory-only; they are not used in settlement.
+- Landed stock quantities and condition math are integer-cent / whole-unit bounded by the cited clamps; no runtime hash or NAV figure was generated in this pass.

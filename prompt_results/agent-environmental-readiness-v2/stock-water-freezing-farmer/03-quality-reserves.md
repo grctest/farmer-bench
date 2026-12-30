@@ -1,23 +1,105 @@
-# Stage 3 - Water quality and reserves
+# Water quality and reserves
 
-Design basis: `lat.md/nutrient-herd-detail.md#Reserves and mortality`, `lat.md/livestock-systems.md#Nutrition and growth`.
+## Scope
 
-## What works (source-verified)
+`reserveQualityReport`, thirst tiers, and freeze-driven mortality.
 
-- `reserveQualityReport` (`src/farmbench/engine/livestock-reserves.ts` lines 295-377) now folds the persisted water quality score and trough/flow sizing into the drinkable share (`freezeShare * qualityShare * sizingShare`) and reports `frozenWaterFraction`, `usableWaterL`, `waterDaysRemaining` and alerts from the same shares that drive mortality. This closed the old "observation can disagree with the loss" gap for sizing.
-- Thirst tiers (`thirstTierForShare`, `HUNGER_SEVERE_SHARE`/`THIRST_SEVERE_SHARE`) flow through `rollupCohortsHungerThirst` into cohort status (`livestock-cohorts.ts` line ~1985) and the herd detail paths.
-- The tick consumes water availability through `herdSufficiency` (`livestock-tick-helpers.ts` lines 354-368): `waterSufficiency = (waterReserveL * waterAvailability) / head / need`. That value feeds `dailyMortality`'s water cause (0.035/day at zero), `conditionDrift` (-0.35/day at zero) and production sufficiency.
-- Salt/nitrate quality is priced: `waterQualityFromTest` discounts nitrate > 200 ppm and salinity > 8 ppt.
-- Reserves are deliberately capped at one current-day need (drought multiplier applied) by the fill gate (`registry-livestock.ts` lines ~2425-2448).
+## Relevant design and code
 
-## Gaps for an agent
+- `lat.md/nutrient-herd-detail.md` — "Reserves and mortality" (reserve coverage, thirst tiers, mortality).
+- `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` (line 295), `thirstTierForShare` (below line 400), `conditionDrift`, `dailyMortality`, `reserveAlerts` (line 792).
+- `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (line 255), `settleMortality`.
+- `src/farmbench/engine/livestock.ts#updateLivestock` (consumes only the usable share).
+- `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage` (line 1929).
 
-- The published herd `nutrition` projection is computed at a constant 10 C: `RESERVE_REPORT_INPUT.tMinC = DEFAULT_ALERT_T_MIN_C` (`observe-alerts.ts` lines ~2857-2861, used at ~4156-4163). `waterFreezeFraction(10, ...)` is 0, so `nutrition.frozenWaterFraction` is always 0 even on a hard-freeze night, and it is not labelled advisory.
-- The same constant plus generic per-head needs (5 kg feed, 30 L water; `DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD`/`DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD`, lines ~746-749) drive `reserveAlerts` (`observe-alerts.ts` line ~3009). For a layer flock whose full reserve is one day at ~0.3 L/head, "water under one day" is chronic false alarm; the frozen-water branch can never fire (finding SW-5).
-- Reserve planning has no headroom: a fill may never exceed one current-day need, so an agent cannot build a multi-day buffer for a forecast freeze; it can only refill daily (documented, but it makes "reserve planning" shallow).
-- The trough/flow sizing folded into the drinkable share is caller-supplied on a fill (`troughSpaces`, `flowLpm`) and persisted with no asset backing or cost, so an agent can self-attest adequate sizing (finding SW-21).
-- `herdDetailNutritionStatus`/`nutritionShareAlerts` (`livestock-reserves.ts` lines ~876-926) have no callers; the per-head thirst roll-up reaches the agent only indirectly through cohort status.
+## Runtime evidence (`runtime-probed`, seed `1`, day 279)
 
-## Verdict
+Single hard-freeze night from a 09:00 state, 20 beef cow-calf, 4 phases
+(`end_phase` × 4), feed reserve funded:
 
-**Functional for settlement, misleading for observation**: freeze-driven quality loss reaches thirst, condition and mortality, but the published nutrition projection is pinned at 10 C and generic needs.
+| Herd water at start | Heater | End health | End condition | End water | Persisted frozen |
+|---|---|---|---|---|---|
+| 1500 L (one day's drought need) | no | 95.63 | 4.79 | 474.61 | 0.75 |
+| 1500 L | yes | 99.37 | 5.00 | 0 | 0 |
+| 600 L | no | 85.99 | 4.66 | 189.84 | 0.75 |
+| 600 L | yes | 85.73 | 4.61 | 0 | 0 |
+
+So `waterFreezeFraction` is not cosmetic: it propagates through
+`waterAvailability → waterSufficiency → conditionDrift` and clamps health on
+the same Night. The 600 L comparison shows the reserve cap problem: a heated
+herd with less than a day of water is just as short as an unheated one.
+
+Night notices produced (seed `1`, day 279):
+
+- `STOCK_WATER_FROZEN` — "stock water frozen: only … L drinkable of … L needed; use heat_trough or thaw" (no `enablingTool`).
+- `WATER_AVAILABILITY_LOW` — "drinkable water 25 %: intake and yield scale with it".
+- `HERD_HUNGER_THIRST` — per-head thirsty count.
+
+## What works
+
+- `reserveQualityReport` correctly folds the freeze share, water-quality
+  score and trough-sizing share into `waterQuality` and `usableWaterL`, and
+  emits `water frozen` / `water under one day` alerts.
+- The Night tick applies the reduced sufficiency to health, condition and
+  mortality through the shared settlement path.
+- Frozen water is preserved in the physical reserve, matching the design doc.
+- `get_herd_status` (foundation.ts) derives the reserves with today's `tMinC`
+  and the real heater state, so an explicit read is accurate:
+  after `manage_water_ops action=heater`, it reported `frozenWaterFraction: 0`,
+  `usableWaterL: 1000`, `alerts: []`.
+
+## What is broken or missing for an AI agent
+
+1. **The observation's `reserveQualityReport` is frozen at 10 °C** (F-03).
+   `herdDecisionProjection` uses
+   `RESERVE_REPORT_INPUT` (`observe-alerts.ts:3202`), so an agent that trusts
+   `get_observation` sees `frozenWaterFraction: 0`, `waterDaysRemaining` and
+   `waterShare` computed without freezing. Runtime: day 279 morning
+   `nutrition.frozenWaterFraction: 0`, `waterShare: 0.527`,
+   `thirstTier: "thirsty"`, while the same herd's `waterQuality.frozenFraction`
+   after the Night is `0.75` and `drinkableSharePct` is `25`.
+2. **`manage_livestock action=reserves` ignores the installed heater** (F-14).
+   `registry-livestock-depth.ts` passes `heatedWater: input['heatedWater'] === true`
+   rather than `waterSystemStatus(state, herd, ...).heaterEffective`. Runtime:
+   after installing a heater it still returned `frozenWaterFraction: 0.75`
+   and `alerts: ["water frozen", "water under one day"]`.
+3. **The one-day fill cap destroys reserve planning** (F-06).
+   `registry-livestock.ts#waterLivestock` rejects any fill above
+   `dailyNeedL − heldWaterL` with
+   `VALIDATION_ERROR "water reserve may not exceed one current-day need"`.
+   The agent cannot hold more than a single day of water, so "reserve
+   planning" is only "top up at least once per day". Runtime: a 525 L fill
+   against a 975 L daily need was rejected.
+4. **Refill deadlock at zero reserve** (F-02). `stockWaterOutage`
+   (`livestock-husbandry.ts:1929`) returns true when
+   `herd.waterQuality !== undefined && (herd.waterReserveL ?? 0) <= 0`, and
+   `waterLivestock` returns `WATER_EMPTY` before ever reaching the fill.
+   Runtime: a herd that drained to 0 on day 2 could never be refilled; the
+   probe logged `WATER_EMPTY` for 50 consecutive days and the herd died on day
+   52. (The normal 24 h top-up cycle hits exactly zero at the end of a day if
+   the herd is watered only once per day.)
+5. **Thirst tiers in the observation are computed from the unfrozen share**
+   (part of F-03): `thirstTierForShare(usableWaterL / need)` at 10 °C.
+6. **Health/mortality from water shortfall has no dedicated alert.**
+   `WATER_AVAILABILITY_LOW` is a notice without `enablingTool`; it is not
+   promoted to an alert in `buildObservation`.
+
+## Fixes
+
+- Use today's `tMinC` + `stockWaterHeated` in the observation nutrition block
+  and in `reserveAlerts`; drop `DEFAULT_ALERT_T_MIN_C` from the live path.
+- Allow multi-day reserves (remove or raise `maximumFillL` to a published
+  multi-day cap) or explicitly document/disable the "reserve planning" claim.
+- Gate `stockWaterOutage` on the water source (structure condition, failed
+  pump/well) rather than on `waterReserveL <= 0`; expose a clear
+  `enablingTool` for a genuine outage.
+- Add `enablingTool` to `WATER_AVAILABILITY_LOW` and `STOCK_WATER_FROZEN`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Runtime probe: single Night at day 279 (4 variants), `get_herd_status`,
+  `manage_livestock action=reserves`, 100-day `manage_water` fill loop
+- Outcome: **settlement works; reporting is misleading and reserve
+  management is deadlocked**
+

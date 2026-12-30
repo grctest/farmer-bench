@@ -1,38 +1,33 @@
 # Stage 4 — Live settlement path
 
-**Verdict: Partially functional.** `advancePestPressure` and `diseaseInfectionPressure` are genuinely live and reach persisted crop quality; the rootworm *profile's* own loss factor does not reach the harvested lot's pest value factor on corn.
+## Scope
 
-## Complete trace
-
-- **Public tool/action + schema.** No direct "settle pest" tool; the live path is reached indirectly through `agronomy.ts#createAgronomySystem` during `runTick` and `crop-completion-harvest.ts#applyHarvestCompletion` through `harvest_crop` work orders (`field-work.ts`, `registry-work-orders.ts`). `[S]`
-- **Registration / availability.** `runTick` asserts the exact system set and deterministic order (`tick.ts#runTick:83–119`, `#assertSameSystemSet:127–141`). `[S]`
-- **Handler.** `agronomy.ts:1650–1755`: per field, `pestPressureComponents(...)` (live `advancePestPressure` at `pests.ts:940`), `settledProfile = profileForCropState(...)`, `pestQ = fieldPestQuality(...)` which folds `pestQuality(pressure)` and `pestQualityFloor(profile, outbreak)` into `stand.cumulativeQuality`. `[S]`
-- **Engine mutation.** `pestPressureComponents` → `advancePestPressure` bounded accrual; `fieldPestQuality` → daily quality product. `infectionPressure` persisted from `crop-zones.ts:1931–1946` via `diseaseInfectionPressure`. `[S]`
-- **Scheduler / Night.** Agronomy runs every phase; Night stamps `field.cropQuality.settledPestProfileId` (`agronomy.ts:2066–2080`) and settles `weedCompletionCharges` (`agronomy.ts:2213–2226`). Harvest completion settles the lot (`crop-completion-harvest.ts:1348–1398`, `harvestToInventory` at 1407+). `[S]`
-- **Persisted state / invariants.** `stand.cumulativeQuality`, `stand.infectionPressure`, `field.cropQuality.settledPestProfileId`, lot `valueCents`/`settledValueFactor`; invariants in `state/invariants.ts` (work-order id uniqueness, resistance via `fieldMoaResistance` at 714, pest quality sum at 1185). `[S]`
-- **Observation / alert.** `observe-views.ts#harvestExplainView` mirrors harvest settlement helpers; `pestObservationAlerts` threshold alert. `[S]`
-- **Ledger / NAV.** Treatment charges post once via `weedCompletionCharges` → `settleAgronomyCharges` (`agronomy.ts:2213–2231`); harvested lot `valueCents` feeds `computeNav` (`scoring.ts:773`). `[S]`
-- **Exact source symbols.** `agronomy.ts#pestPressureComponents`, `#fieldPestQuality`, `#createAgronomySystem`, `#weedCompletionCharges`; `pests.ts#advancePestPressure`, `#diseaseInfectionPressure`, `#sclerotiniaDiseasePressure`; `crop-zones.ts:1903–1946`; `crop-completion-harvest.ts:1348–1398`. `[S]`
-
-## Rootworm-specific verdict
-
-- The live insect pressure **does** change `stand.cumulativeQuality` through `fieldPestQuality`. `[S]`
-- However, `pestPressureComponents` seeds weeds above insects (CRW-01), so `max(weeds, insects, disease)` — and the quality floor from `pestQualityFloor(selectedProfile)` — are governed by `waterhemp` (weed, max loss 0.30), not `corn_rootworm` (0.25). Rootworm pressure is numerically present but is never the binding channel on corn. `[S]`
-- At harvest, `pestValueFactor` (`crop-completion-harvest.ts:1358–1366`) is computed **only** when `diseasePressure > 0` and the settlement profile is not a disease; on a dry corn stand `diseasePressure = 0`, so the factor is 1. On a wet stand, `diseasePressure > 0` makes the disease profile (`gray_leaf_spot`) win, so `settlementProfile.kind === 'disease'` forces the factor to 1, or the persisted `waterhemp` id wins and a weed profile prices a disease pressure. In no branch does `corn_rootworm` price the lot. `[S]`
-- `sclerotiniaDiseasePressure` is only applied to `dry_bean`/`sunflower` (`crop-completion-harvest.ts:305–312`) — correctly out of scope for corn rootworm. `[S]`
+`advancePestPressure` (called from `agronomy.ts`), `diseaseInfectionPressure` via `crop-zones.ts`, and `sclerotiniaDiseasePressure` via `crop-completion-harvest.ts` (where applicable) change persisted crop/zone quality or yield for `corn_rootworm`, not just an advisory figure.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
-|---|---|---|---|
-| Executed — live `advancePestPressure` | `pests.ts:87–116`; `agronomy.ts:940` | S | Pass |
-| Executed — `diseaseInfectionPressure` | `crop-zones.ts:1934` → `stand.infectionPressure` | S | Pass (disease guild) |
-| Effective — persisted quality | `agronomy.ts#fieldPestQuality:1021–1108` | S | Partial — weed channel binds (CRW-01) |
-| Effective — lot value factor | `crop-completion-harvest.ts:1358–1398` | S | **Fail (CRW-01)** — rootworm factor never applied |
-| Settled — treatment charge | `agronomy.ts:776–841, 2213–2231` | S | Pass (2,600¢ charged by guild) |
-| Scheduler/Night | `tick.ts#runTick`; `agronomy.ts:2066–2080` | S | Pass |
+| Gate | Detail | Evidence |
+|---|---|---|
+| Live caller | whole-field Night `agronomy` calls `fieldPestQuality` -> `pestPressureComponents` -> `advancePestPressure` (`pestPressureComponents` at `agronomy.ts:1116`) | `agronomy.ts:1688`, `agronomy.ts:1789`, `agronomy.ts:915-1033` | `source-verified` |
+| Persisted quality | `cropQuality.pestQuality = pestQ` (`agronomy.ts:2066`); `cropQuality.settledPestProfileId = settledProfile.id` on Night (`agronomy.ts:2105-2112`) | `source-verified` |
+| Yield consequence | `pestQuality` is a daily sample -> `cumulativeQuality` (`phenology.ts:867`, `1000-1040`, weight 0.15 for corn/corn_early at `phenology.ts:928`) -> `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)` (`crop-completion-harvest.ts:753`, `yield.ts:29-34`) | `source-verified` |
+| Zoned path | per-zone `zonePest` -> `zone.cropStand.cumulativeQuality` (`agronomy.ts:2236-2286`, `agronomy.ts:2351`) | `source-verified` |
+| `diseaseInfectionPressure` | live via `crop-zones.ts#cropWeatherStress` (`crop-zones.ts:2083-2098`) for corn/soybean disease only; not used for the insect profile | `source-verified` |
+| `sclerotiniaDiseasePressure` | live for `dry_bean`/`sunflower` only (`crop-completion-harvest.ts:335`), not applicable to `corn_rootworm` | `source-verified` |
+| Parity gap | zoned `fieldPestQuality` passes `{ weather }` only; whole field passes `{ degreeDays }` only | `agronomy.ts:2286` vs `agronomy.ts:1789` | `source-verified` (F-01) |
 
-## Regression scenarios
+## Trace
 
-- **Positive:** with an insect-only pressure stand, the harvested corn lot carries `settledPestProfileId = corn_rootworm` and a `valueFactor` derived from `pestSettlementEconomics({profile: corn_rootworm, pressure})`.
-- **Negative:** current dry-corn run shows `pestValueFactor = 1` and a `waterhemp` settled id despite rootworm pressure > 0 (proves the misattribution).
+1. `runTick` (`tick.ts:88`) runs `agronomy` at the Night phase.
+2. Agronomy computes `pestQ` from `fieldPestQuality` and writes it to `advanced.cropQuality.pestQuality`; `settledPestProfileId` is stamped only on Night.
+3. `advanceFieldCrop` -> `advanceCropStandTick` -> `dailyQualityProduct(...)` -> `seasonQualityIndex` -> `stand.cumulativeQuality` (`phenology.ts:867`).
+4. At harvest, `biologicalYieldPerAcre = biologicalYield(potential, cumulativeQuality)` and `harvestedYield(...)` plus `testWeightBand(grainTestWeightBand(crop.id, cumulativeQuality))` consume the persisted quality.
+5. Zone path does the same through `advanceAllZones` / `qualityForZone`.
+
+## Verdict
+
+**Partially functional (source-verified).** The whole-field live pressure reaches persisted quality and harvested yield. The zoned path reaches persisted zone quality but omits the degree-day share, so zoned and whole-field corn rootworm pressure disagree (F-01).
+
+## Findings
+
+- F-01 (Medium): zoned/whole-field pressure input parity.

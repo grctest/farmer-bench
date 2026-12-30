@@ -1,0 +1,17 @@
+### season run seed 1 and seed 2, 365 days, runs=1, allow-small-sample
+Season run count 1 is below the official pilot N=5; pass --runs 5 for a publishable season.
+{"timestamp":"2026-12-29T22:42:39.544Z","level":"info","message":"season started","tool":"probe-year-s12"}
+Season report build failed; manifest: /tmp/fbprobe-year/seasons/~probe-year-s12/manifest.json: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties
+{
+  "kind": "season_report_failed",
+  "schemaVersion": 1,
+  "seasonId": "probe-year-s12",
+  "manifestPath": "/tmp/fbprobe-year/seasons/~probe-year-s12/manifest.json",
+  "reason": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
+}
+exit=1
+### manifest attempt summary
+probe-year-s12:scripted-farmer:1:1 1 agent_failure harness_error excluded=True simulatedDays=None harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/open
+probe-year-s12:scripted-farmer:1:1:replacement 1 agent_failure harness_error excluded=True simulatedDays=None harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/open
+probe-year-s12:scripted-farmer:2:1 2 agent_failure harness_error excluded=True simulatedDays=None harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/open
+probe-year-s12:scripted-farmer:2:1:replacement 2 agent_failure harness_error excluded=True simulatedDays=None harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/open

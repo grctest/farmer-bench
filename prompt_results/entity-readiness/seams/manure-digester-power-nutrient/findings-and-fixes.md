@@ -1,89 +1,261 @@
-# Findings and fixes: manure → digester → power → nutrient
+# Findings and fixes
 
-Evidence: **source-verified** / source-derived arithmetic. No runtime probe was run; no finding claims runtime success. Prior-report text is **historical** and used only to seed probes.
+Re-derived from current source on 2026-12-29. All findings are **source-verified**;
+no finding is `runtime-probed`. Prior IDs F1–F8 are retained for continuity and were
+re-checked against the current tree.
 
-Severity: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift.
+## Verified resolved (not re-reported)
 
-Counts: **High 3, Medium 4, Low 2, Critical 0**.
-
----
-
-## F-01 (High) — settlement tool publishes gross revenue as cash
-
-- **Where:** `src/farmbench/tools/registry/diversification.ts:372-373` sets `revenueCents: DIGESTER_ANNUAL_REVENUE_CENTS` and `flatCashCents: DIGESTER_ANNUAL_REVENUE_CENTS`, overriding the engine's net `revenueCents`. Engine truth: `src/farmbench/engine/diversified-enterprises.ts:1280-1282` (digestate value/cost), `:1283-1346` (four postings), `:1350` (`revenueCents = annualRevenue − digestateCost`).
-- **Why:** cash delta is `annualRevenue − digestateValue − digestateCost` (2,000c + 1,000c at the 100-head gate), so `flatCashCents` overstates cash by 3,000c; even the engine's net omits the 2,000c digestate-value debit. An agent budgeting from the advertised figure misprices the enterprise. (source-derived arithmetic)
-- **Fix:** in `diversification.ts#settle_biogas_revenue` handler, delete the `revenueCents`/`flatCashCents` override; set `revenueCents: result.revenueCents` and add explicit `grossRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS`, `digestateValueCents`, `digestateCostCents` from `result.data`. In `diversified-enterprises.ts#settleBiogasRevenue`, change `:1350` to subtract both `digestateValueCents` and `digestateCostCents` so `revenueCents` equals the actual cash delta.
-- **Positive regression:** at 100 head, reported `flatCashCents`/`revenueCents` equals `997,000` and the ledger cash delta is `+997,000`.
-- **Negative regression:** with a raised handling-cost constant, reported cash falls by the same amount and never equals the gross 1,000,000.
-
-## F-02 (High) — retire + rebuild on a later day reuses ids and can double-settle in one year
-
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:491-493` (`diversifiedLifecycleKey` embeds `installedDay`), `:516-521` (`biogasSettlementOnceKey`), `:529-542` (`nextDiversifiedAssetId` scans live records only), `:1347` (digestate lot id), `:1529-1535` (retire clears `digesters[]`); tool path `src/farmbench/tools/registry/diversification.ts:706-714`.
-- **Why:** after retirement the id `DIGESTER-<year>-1` is reused; a same-day rebuild still collides with the build's capital/decommission once keys (`ALREADY_BUILT`), but a rebuild on a later day escapes them because the lifecycle key embeds `installedDay`. The fresh digester's `lastSettledYearIndex` is undefined, so a second biogas payment and a duplicate `DIGESTATE-…` lot post. `assertStateInvariants` rejects the duplicate inventory id (`state/invariants.ts:1374-1377`), so the dispatcher returns `VALIDATION_ERROR`/`INVARIANT_VIOLATION` and does not commit — the recovery path is dead and the advertised capability misleading, but no actual money mint persists. (source-verified)
-- **Fix:** add a persisted monotonic sequence on `DiversifiedEnterprisesState` (e.g. `nextDiversifiedAssetSeq: Record<'DIGESTER'|'ENERGY', number>`), have `nextDiversifiedAssetId` allocate from it independent of live records, and key `biogasSettlementOnceKey` on `digesterId:yearIndex` (stable across install day) instead of `diversifiedLifecycleKey`. Keep the lifecycle key only for decommission book/discharge.
-- **Positive regression:** retire then rebuild in the same year yields `DIGESTER-<year>-2`; a second `settle_biogas_revenue` in that year returns `ALREADY_SETTLED`; each digestate lot has a distinct id.
-- **Negative regression:** replaying the original digester's settlement key still returns `ALREADY_SETTLED` after a save/load (no key instability from the fix).
-
-## F-03 (High) — digestate valued as N/P/K but only nitrogen applied, at a field-size-dependent rate
-
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:292` (`DIGESTATE_VALUE_CENTS_PER_KG = 2`, full-value cost basis), `:1281` (value), `:1595-1598` (`appliedKg = min(lot.quantity, max(1, round(field.acres)))`), `:1628-1633` (`nitrogenKgHa = max(1, round(appliedKg × 0.075))`, only N key passed to `applyNutrients`); `src/farmbench/engine/soil.ts:690-699` (`applyNutrients` accepts optional phosphorus/potassium).
-- **Why:** the lot's value is booked at full N/P/K worth, but P/K are debited to `fertilizer` and never reach soil pools; `nitrogenKgHa` grows with field acres because `appliedKg` is acre-capped, so the same lot mass gives a higher kg/ha on a larger field. The advertised "N/P/K amendment" is materially misleading and the nutrient accounting is incomplete. (source-verified + source-derived arithmetic)
-- **Fix:** publish a digestate nutrient profile (constants derived from a documented analysis), compute `nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa` from the applied kg and field hectares (`kg/ha = appliedKg / (field.acres × 0.404686)`), pass all three to `applyNutrients`, and price the lot value from that profile rather than a flat 2c/kg. Add `source: 'digester'` to the lot record and gate sale paths on it in addition to `productId`.
-- **Positive regression:** P and K soil pools rise after `apply_digestate`; identical applied kg on 20 ac and 80 ac yields identical kg/ha.
-- **Negative regression:** a zero-quantity or fully consumed lot applies nothing; a caller-supplied nutrient argument remains ignored/echoed.
-
-## F-04 (Medium) — digestate application bypasses manure setback/winter/incorporation gates and work-order labour
-
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:1551-1660` (`applyDigestate` has no `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureIncorporationTiming`, `isTrafficable`, work order or labour charge); contrast `src/farmbench/tools/registry/manure.ts:77` (`apply_manure`), `src/farmbench/engine/manure-application.ts`.
-- **Why:** the real soil nutrient path is used for the credit, but the compliance envelope that governs every other manure-origin amendment is skipped, so a frozen-ground or setback-violating application succeeds with no penalty or work order. (source-verified)
-- **Fix:** call the shared `manure-application.ts` gates from `applyDigestate` (reuse `calculateManureNutrients`/`manureSetbackCheck`/`manureWinterSpreadAssessment` with a digestate profile), and create a work order through `activateOperationWorkOrder`/`applyFieldOperationCompletion` with owner/contractor hours before mutating soil.
-- **Positive regression:** a compliant spring application succeeds, books labour and writes N/P/K.
-- **Negative regression:** a frozen-ground or setback-violating application is refused or penalized exactly as `apply_manure` does.
-
-## F-05 (Medium) — power-export lien block hardcodes the wrong enabling tool
-
-- **Where:** `src/farmbench/tools/registry/diversification.ts:82-95`, especially `:93` (`enablingTool: 'release_lien'`); `src/farmbench/engine/lender.ts:856-871` (`lienSaleDecision` returns `pay_off_lien` until `hasLienPayoff`).
-- **Why:** a pledged-but-unpaid power export tells the agent to `release_lien`, which will fail; the actionable first step is `pay_off_lien`. Material agent friction and a misleading recovery hint. (source-verified)
-- **Fix:** in `powerExportLienBlock`, return `enablingTool: blocked.enablingTool` (and `code: blocked.code`) instead of the literal `'release_lien'`; keep the doc's release reference only for the paid-off case that the guard itself selects.
-- **Positive regression:** an unpaid pledge returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'pay_off_lien'`.
-- **Negative regression:** after `pay_off_lien`, the same block returns `enablingTool: 'release_lien'`, and after `release_lien` the export settles.
-
-## F-06 (Low) — advertised biogas settlement due day is never enforced
-
-- **Where:** `src/farmbench/tools/registry/diversification.ts:531` publishes `settlementDueDay: 365`; `src/farmbench/engine/diversified-enterprises.ts:1259-1386` has no `clock.day` gate (contrast `settleEnergyContracts` at `:922-932` which refuses before day 365).
-- **Why:** the read-out promises a day-365 settlement cadence but day-1 settlement succeeds. The payment is flat, so there is no weather hindsight exploit, but the disclosure is inaccurate. (source-verified)
-- **Fix:** add a `NOT_DUE` guard in `settleBiogasRevenue` mirroring `settleEnergyContracts` (use a published `BIOGAS_SETTLEMENT_DUE_DAY` constant) and have `get_enterprise_status` publish that constant rather than a literal `365`.
-- **Positive regression:** settlement before the due day returns `NOT_DUE` with `settlementDueDay` and `enablingTool`.
-- **Negative regression:** on/after the due day settlement succeeds once and a repeat returns `ALREADY_SETTLED`.
-
-## F-07 (Medium) — digestate cost postings have no affordability guard
-
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:1301-1346` posts `digestateValueCents` and `digestateCostCents` as cash credits unconditionally; contrast `buildDigester`'s `INSUFFICIENT_FUNDS` at `:1156-1166`. Negative cash is not an invariant violation (`state/invariants.ts:247-251` only checks safe integer and ledger reconciliation).
-- **Why:** an agent with less than `digestateValue + digestateCost` cash at settlement drives cash negative with no coded refusal or payable, unlike every build/retire path. (source-verified)
-- **Fix:** check `state.finance.cashCents >= digestateValueCents + digestateCostCents` before any posting and return `INSUFFICIENT_FUNDS` with required/cash amounts (or book the shortfall to `accounts_payable` behind a once key).
-- **Positive regression:** a funded settlement posts four balanced entries and cash stays non-negative.
-- **Negative regression:** an unfunded settlement returns `INSUFFICIENT_FUNDS` with no inventory lot, no cash change and no ledger entry.
-
-## F-08 (Low) — `digesterNavDeltaCents` is horizon-ambiguous and omits digestate costs
-
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:1089-1096`; value = 1,000,000 + 1,200,000 − 2,000,000 − 200,000 = **0** at shipped constants. Used in build data `:1245`, `SCALE_NOT_MET` data `:1135`, and `observe-views.ts:1791`.
-- **Why:** labelled "one-season NAV delta" but a settled year also debits digestate handling cost (and books digestate value cash↔inventory). The published 0 therefore does not equal the one-year NAV change of a settled digester, and it silently gates the observation energy-export slice. (source-derived arithmetic)
-- **Fix:** document the figure explicitly as "capital write-down + one contracted revenue year, excluding digestate coproduct handling", or recompute it from the same constants including `DIGESTATE_HANDLING_COST_CENTS_PER_KG` and head count; decouple the observation slice condition from `digesterNavDeltaCents() > 0` (see F-09).
-- **Positive regression:** published delta equals the measured one-year NAV change of a settled digester on a fixed seed.
-- **Negative regression:** a second settlement year does not double the delta.
-
-## F-09 (Medium) — post-build chain steps are undiscoverable; digester lever ignores the herd gate
-
-- **Where:** `src/farmbench/engine/observe-views.ts:1790-1801` (`energyExport` slice requires `exportableKwh > 0 || digesterNavDeltaCents() > 0`; the latter is never true, so a digester-only farm gets no slice); `src/farmbench/engine/profit-opportunities.ts:209-213` (only lever is `build_digester`), `:585-586` (availability = livestock or fields, no 100-head check), `:1036-1060` (no `settle_biogas_revenue`/`apply_digestate` lever). `get_enterprise_status` does publish the enabling tools but the agent must call it unaided.
-- **Why:** an agent that builds the digester sees no observation/opportunity nudge to settle or apply digestate, while the `digester` lever keeps advertising `build_digester` on a one-head herd or after the digester exists. Material friction and misleading reachability. (source-verified)
-- **Fix:** add `digester_annual_settlement` and `digestate_application` profit opportunities gated on `digesters.length > 0 && lastSettledYearIndex !== yearIndex` and on a positive digestate lot + unsettled field, respectively; change `opportunityAvailable('digester')` to check `Σ herd.head >= DIGESTER_MIN_HEAD && digesters.length === 0`; change the observation condition to `exportQuote.exportableKwh > 0 || digesters.length > 0`.
-- **Positive regression:** after build on a qualifying farm, the observation/opportunity list names `settle_biogas_revenue`; after settlement it names `apply_digestate`.
-- **Negative regression:** a one-head farm does not see the digester lever; a settled year does not re-advertise settlement.
+- Feedstock gate `DIGESTER_MIN_HEAD` (100) at build and settlement
+  (`diversified-enterprises.ts:1336,1484`).
+- Single live digester and once-only capital/decommission booking
+  (`:1360-1425`).
+- `byproductSaleGate('digestate')` blocks relabelling at every sale outlet
+  (`:332-359`; callers listed in stage 3).
+- `DIGESTATE_HANDLING_COST_CENTS_PER_KG` is the exported authority (`:324`).
+- `sell_power_export`/`settle_power_export` apply the lien gate and ignore caller
+  price/kWh (`diversification.ts:126-173`).
 
 ---
 
-## Historical leads resolved / not reproduced
+## F1 — Retire + rebuild settles twice in one year and duplicates the digestate lot id (High)
 
-- Feedstock gate, single digester, one-time capital, `DIGESTATE_HANDLING_COST_CENTS_PER_KG` exported authority, metered-export lien gate and caller-price ignoring, and byproductSaleGate sale blocking are live in current source and are not re-reported as open.
-- Former "no provenance field" lead is not an open exploit: sale gating keys on `productId='digestate'` across spot/elevator/direct/specialty paths, so an input lot cannot be relabelled as digestate. Retained only as a Low robustness sub-item inside F-03's fix.
-- No Critical finding was found: the only attempted money-mint path (F-02) is caught by the invariant sweep before commit.
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#nextDiversifiedAssetId`
+(`:558-570`), `#diversifiedLifecycleKey` (`:520-522`), `#settleBiogasRevenue`
+(`:1506-1511`, `:1580`), `#retireDiversifiedEnterprise` (`:1798-1810`);
+`src/farmbench/engine/state/invariants-foundation.ts:139-176` (no inventory id
+uniqueness check).
+
+**Observed:** `nextDiversifiedAssetId` scans only the live `current.digesters` list.
+After `retire_enterprise` empties it, a later-day rebuild reuses id
+`DIGESTER-<year>-1`. `diversifiedLifecycleKey` includes `installedDay`, so the second
+`biogas-settlement:` once key differs, `lastSettledYearIndex` is unset, and
+`settleBiogasRevenue` pays another full `DIGESTER_ANNUAL_REVENUE_CENTS` in the same year.
+The new lot id `DIGESTATE-DIGESTER-<year>-1-<year>` collides with the first lot id; the
+inventory invariant does not reject duplicates and `consumeInventoryQuantity` resolves by
+first id match.
+
+**Fix:** make the id allocator use a persisted monotonic sequence or include retired ids
+(thread the prior digester through a retirement tombstone/sequence on
+`DiversifiedEnterprisesState`), and key the settlement once-check on
+`<digesterId>:<yearIndex>` plus the retained sequence. Add an inventory id-uniqueness
+assertion in `assertInventorySeams`. Reject a duplicate `digestate` lot id in
+`settleBiogasRevenue`.
+
+**Positive regression:** build day 10, settle, retire day 20, rebuild day 30, settle
+again → second settlement returns `ALREADY_SETTLED`, no second lot id exists, and total
+biogas cash for the year is 1,000,000c.
+**Negative regression:** a fresh build in a new year (next `yearIndex`) still settles once
+with a new lot id.
+
+---
+
+## F2 — Digestate credits nitrogen only and its kg/ha rate grows with field size (High)
+
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#applyDigestate`
+(`:1866-1903`).
+
+**Observed:** `appliedKg = min(lot.quantity, max(1, round(field.acres)))` and
+`nitrogenKgHa = max(1, round(appliedKg × 0.075))`. The number is an absolute total, not
+divided by field acres: a 40-acre field gets 3 kg/ha, a 200-acre field gets 15 kg/ha, and
+a 1-acre field gets the 1 kg/ha floor. Only `{ nitrogenKgHa }` is passed to
+`applyNutrients`; `phosphorusKgHa` and `potassiumKgHa` are never credited.
+
+**Fix:** add a published digestate N/P/K analysis and per-ha rate constant (e.g.
+`DIGESTATE_N_KG_PER_HA`, `DIGESTATE_P_KG_PER_HA`, `DIGESTATE_K_KG_PER_HA`) and apply
+`{ nitrogenKgHa, phosphorusKgHa, potassiumKgHa }` capped by the lot's available mass.
+Derive the applied mass from the rate × `field.acres`, independent of the field-size
+shortcut.
+
+**Positive regression:** applying the same lot mass to a 40-acre and a 200-acre field
+produces the same kg/ha for N/P/K and consumes proportional lot quantity.
+**Negative regression:** with no lot, no nutrient is credited (existing
+`NO_DIGESTATE_INPUT` path).
+
+---
+
+## F3 — `applyDigestate` bypasses the shared manure setback and winter-spread gates (High)
+
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#applyDigestate`
+(`:1822-1931`); shared gates in
+`src/farmbench/engine/manure-application.ts#manureSetbackCheck` (`:722`),
+`#isWithinProvisionalWinterManureBan` (`:119`),
+`#manureWinterSpreadAssessment` (`:281`).
+
+**Observed:** `applyDigestate` validates digester presence, field existence, energy-site
+status, same-day duplicate and lot presence, then directly calls `applyNutrients`. It
+never calls the manure setback or winter check, records no violation, and applies no
+efficacy cut. `apply_manure` and `applyFinishedCompost` enforce them.
+
+**Fix:** route digestate through the same gates as `apply_manure` (setback check from the
+field's water/well/house distances, the winter window from `state.clock`, and any
+state-issued `manureVarianceActive`; never a caller boolean), and record the resulting
+violation/efficacy outcome in the same shape.
+
+**Positive regression:** applying digestate on a winter-ban day (day 300) returns the same
+violation/efficacy outcome as `apply_manure` and persists it.
+**Negative regression:** applying outside the ban and outside all setbacks records no
+violation; a caller-supplied exemption flag is ignored.
+
+---
+
+## F4 — `settle_biogas_revenue` reports gross cash while actual cash changes net (Low)
+
+**Where:** `src/farmbench/tools/registry/diversification.ts:391-416` (override of
+`revenueCents` / `flatCashCents`); engine returns `annualRevenueCents - digestateCostCents`
+at `diversified-enterprises.ts:1583`.
+
+**Observed:** the tool overrides `revenueCents` with `DIGESTER_ANNUAL_REVENUE_CENTS`
+(1,000,000) and also sets `flatCashCents` to 1,000,000, while the engine actually debits
+cash for the digestate production basis (`valueCents`) and handling (`costCents`). Actual
+cash movement at 100 head is `1,000,000 − 2,000 − 1,000 = 997,000c`. The published
+`revenueCents` disagrees with both the engine value and the ledger.
+
+**Fix:** do not overwrite `revenueCents`; publish `grossAnnualRevenueCents`,
+`digestateCashCostCents`, and `netCashCents` separately. Keep one authority for the cash
+leg.
+
+**Positive regression:** at 100 head, `netCashCents === 997,000` and equals
+`finance.cashCents(after) − finance.cashCents(before)`.
+**Negative regression:** a caller `amountCents` cannot change the reported or posted
+amount.
+
+---
+
+## F5 — Wrong `enablingTool` and missing digestate observation/alert (Low)
+
+**Where:** `src/farmbench/tools/registry/diversification.ts:582-600` (`digesterStatus`);
+`src/farmbench/engine/observe-views.ts:2633-2678` (`energyExport.digesters`);
+`src/farmbench/engine/observe-alerts.ts` (no digestate alert).
+
+**Observed:** `enablingTool` is `buy_livestock` whenever no digester exists, even when
+`gateMet === true` (should be `build_digester`), and once installed it is always
+`settle_biogas_revenue`, never `apply_digestate` when a positive digestate lot exists.
+The `energyExport` slice omits digestate lots and always advertises
+`settle_biogas_revenue`. There is no observation alert for a pending digestate lot.
+
+**Fix:** resolve the hint in order: no digester → `gateMet ? 'build_digester' :
+'buy_livestock'`; installed and a positive digestate lot → `'apply_digestate'`; else
+`'settle_biogas_revenue'`. Add the digestate lot list to the observation slice and an
+alert naming `apply_digestate`.
+
+**Positive regression:** at 150 head with no digester, status returns `build_digester`;
+after settlement, status and alert name `apply_digestate`.
+**Negative regression:** at 60 head and no lot, status keeps `buy_livestock`; with no
+digestate lot, the installed hint stays `settle_biogas_revenue`.
+
+---
+
+## F6 — Hardcoded lien enabling tool on retirement and stale `power_export` guard doc (Low)
+
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise`
+(`:1660-1674`); `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock`
+(`:84-100`); `lat.md/enterprise-economics.md#Final energy settlement guards`.
+
+**Observed:** retirement always returns `enablingTool: 'pay_off_lien'` even when a payoff
+has already been posted and the shared guard would say `release_lien`. The docs say the
+export lien gate checks `power_export` as well as energy sites; current code checks only
+energy sites because the meter is not a pledgeable structure.
+
+**Fix:** use `lienSaleGuard(...).enablingTool` from the first blocked id in retirement.
+Correct the `lat.md` sentence to state that the gate checks each converted energy-site id
+(and that the enabling tool is `pay_off_lien` until payoff, then `release_lien`).
+
+**Positive regression:** pledge an energy site, pay off the lien, retire → refusal names
+`release_lien`.
+**Negative regression:** with no payoff, the same refusal names `pay_off_lien`.
+
+---
+
+## F7 — Settlement debits cash for digestate costs without a funds check (Low)
+
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`
+(`:1520-1579`).
+
+**Observed:** the production-basis and handling postings credit `cash` without checking
+`state.finance.cashCents`, unlike `buildDigester` (`:1364`) and
+`retireDiversifiedEnterprise` (`:1718`). A zero-cash farm can drive cash negative by
+`2 × digestateKg` (2,000c at 100 head) inside one successful settlement.
+
+**Fix:** either charge the digestate basis/handling only up to available cash or guard
+the whole settlement with the same `INSUFFICIENT_FUNDS` shape and an enabling tool.
+
+**Positive regression:** with cash below the digestate cost, the settlement returns
+`INSUFFICIENT_FUNDS` and posts nothing.
+**Negative regression:** with sufficient cash, settlement posts the same balanced entries.
+
+---
+
+## F8 — `digesterNavDeltaCents` misstates the one-season NAV horizon (Low)
+
+**Where:** `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents`
+(`:1297-1306`); returned by `buildDigester` (`:1343,1453`).
+
+**Observed:** the function returns
+`1,000,000 + 1,200,000 − 2,000,000 − 200,000 = 0`, omitting the digestate handling cost
+and the inventory value write-off when the lot is applied. Actual NAV after
+build → settle → apply is `−(digestateValueCents + digestateHandlingCostCents)` =
+−3,000c for 100 head. The horizon is unnamed (one season vs immediate).
+
+**Fix:** make the delta state-derived (`digesterOneSeasonNavDeltaCents(head)`) and
+subtract the handling cost plus the applied digestate value; publish the immediate
+build-only delta separately and remove the horizon ambiguity.
+
+**Positive regression:** at 100 head, `computeNav(after chain) − computeNav(before)`
+equals the published one-season delta (within rounding).
+**Negative regression:** the herd gate still refuses below 100 and no delta is reported
+as positive.
+
+---
+
+## F9 — Boundary validation gaps on the two argument-bearing tools (Low)
+
+**Where:** `src/farmbench/tools/registry.ts:505-628` (`REQUIRED_TOOL_ARGS`);
+`tools/registry/diversification.ts:386-417` (`settle_biogas_revenue`).
+
+**Observed:** `apply_digestate` is absent from `REQUIRED_TOOL_ARGS`, so an empty call
+reaches the engine and returns `UNKNOWN_FIELD` instead of `VALIDATION_ERROR` naming
+`field_id`. `settle_biogas_revenue` has no `ignoredArgs` echo, so a caller-supplied
+`amountCents` passes the domain validation schema and is silently ignored.
+
+**Fix:** add `apply_digestate: [['fieldId', 'field_id']]` to `REQUIRED_TOOL_ARGS`; add an
+`IGNORED_DIGESTER_PRICE_ARGS` echo (or document the keys) on `settle_biogas_revenue`.
+
+**Positive regression:** an empty `apply_digestate` call returns `VALIDATION_ERROR` with
+path `/field_id`; `settle_biogas_revenue({amountCents: 1})` returns the state amount and
+echoes `ignoredArgs`.
+**Negative regression:** the posted amount stays `digester.annualRevenueCents` regardless
+of caller values.
+
+---
+
+## F10 — Due-day and opportunity availability drift around the herd gate (Low)
+
+**Where:** `src/farmbench/tools/registry/diversification.ts:584` (`settlementDueDay:
+365`); `src/farmbench/engine/profit-opportunities.ts:586-587` (`digester` available
+predicate).
+
+**Observed:** `settlementDueDay` is hardcoded 365 and no tool enforces it (settlement is
+allowed any day). `opportunityAvailable` for `digester` returns true when
+`state.livestock.length > 0 || state.fields.length > 0`, so the opening 60-head farm is
+told the digester is available while `build_digester` returns `SCALE_NOT_MET`.
+
+**Fix:** derive the due day from a published constant or rename to
+`settlementCadence: 'once-per-year'`; use the real head gate
+(`head >= DIGESTER_MIN_HEAD`) in the opportunity predicate and report
+`headShortfall`.
+
+**Positive regression:** with 60 head, `get_profit_levers` reports the digester
+unavailable with `headShortfall: 40`; with 150 head it is available.
+**Negative regression:** no tool call is gated on a hidden due-day that the status does
+not disclose.
+
+---
+
+## Severity rationale
+
+- **High (F1–F3):** F1 mints a second full annual payment and corrupts inventory identity;
+  F2/F3 break the nutrient result and skip the shared manure compliance framework.
+- **Low (F4–F10):** readout, observation, boundary and schema drift; none independently
+  mints or blocks the core chain.
+

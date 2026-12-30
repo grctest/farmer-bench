@@ -104,6 +104,7 @@ export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
   'cold_snap',
   'winter_storm',
   'heat_wave',
+  'heat_dome',
 ] as const;
 
 /**

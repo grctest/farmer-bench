@@ -1,74 +1,73 @@
-# Stage 4 - Premium
+# Stage 4 — Premium
 
-Question: trace `ipPremiumCents` and `identityPreservedSettlementCents`; is the cap enforced in real
-cash?
+Trace `ipPremiumCents` and `identityPreservedSettlementCents`: is the capped premium paid in real cash?
 
-**Verdict: PARTIAL.** The premium is computed, capped at the one live caller and paid in cash. The
-helper itself does not cap, the cap is unit-blind, and the premium is not bound to the contract,
-crop or unit that the programme describes.
+## What works
 
-## Design intent (lat.md)
+- `ipPremiumCents(quantityBu, premiumCentsPerBu)` = `round(quantityBu × premiumCentsPerBu)`
+  (`src/farmbench/engine/specialty-contracts.ts`, line 241). It has a live caller — it is
+  called by `identityPreservedSettlementCents` (line 385), which is called by
+  `settle_specialty_contract` (markets-specialty.ts, line 1533).
+- `identityPreservedSettlementCents` pays `quantity × commodityPrice + ipPremiumCents(quantity, premium)`
+  when `passedSpec` is true and falls back to `quantity × failedLotPriceCents(commodity)`
+  when false (lines 370-392).
+- The settlement tool clamps the programme premium through
+  `Math.min(MAX_IP_PREMIUM_CENTS_PER_BU, specialtyProgrammePremiumCentsPerBu(programmeId))`
+  (markets-specialty.ts lines 1512-1516); `MAX_IP_PREMIUM_CENTS_PER_BU = 500`
+  (`src/farmbench/engine/market-sale-paths.ts`, line 909).
+- The premium is real cash: `postSpecialtySettlement` posts a `cash`/`crop_sales` ledger entry
+  and updates `finance.cashCents` (`postSpecialtySettlement`, markets-specialty.ts lines 1932-1953).
 
-- `lat.md/marketing-channels.md` (Specialty contracts): `contractSettlementCents` settles delivery
-  and `ipPremiumCents` prices identity preservation; the premium is `quantityBu x
-  premiumCentsPerBu` with the published ceiling `MAX_IP_PREMIUM_CENTS_PER_BU` (500 c/bu).
-- `lat.md/compliance-trade.md`: `identityPreservedSettlementCents` adds a per-bushel premium for a
-  conforming lot and falls back to the failed-lot price otherwise.
-
-## What the code does (source-verified)
-
-- `src/farmbench/engine/specialty-contracts.ts#ipPremiumCents(quantityBu, premiumCentsPerBu)` is a
-  plain `round(quantity x premium)`; the **only** live caller is
-  `#identityPreservedSettlementCents`, and its only live caller is
-  `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`.
-- `#identityPreservedSettlementCents` takes `{quantityBu, commodityPriceCentsPerBu,
-  ipPremiumCentsPerBu, passedSpec}`. When `passedSpec` it returns `round(q x price) +
-  ipPremiumCents(q, premium)`; otherwise `round(q x failedLotPriceCents(price))`. It never reads
-  `MAX_IP_PREMIUM_CENTS_PER_BU`, `specialtyIdentityGates`, or any individual gate.
-- The cap is applied only at `markets-specialty.ts` lines 1354-1359:
-  `ipPremiumCentsPerBu = min(500, specialtyProgrammePremiumCentsPerBu(programmeId)) /
-  (oilseedLbPerBu ?? 1)` and only when `usesPersistedGates`; otherwise it is `0`.
-- `passedSpec` is `usesPersistedGates && gates.allMet === true` (line 1228). `usesPersistedGates`
-  requires a contract **or** a lot/field identity (lines 1150-1154).
-- The payable `ipBaseCents` is `ipSettlementCents` only when `usesPersistedGates`; otherwise it is
-  `contractSettlementCents(quantity, price, discount)` (line 1402).
-
-## Seed-1 probe (injected harvested corn lot)
+Seed-1 dispatcher probe `ETHANOL` (harvested corn, signed `ethanol_processor`, all three
+documents filed, 100 bu settled):
 
 ```
-SAMPLE: OK {"approvedSku":true,...,"allMet":true}
-SETTLE: OK {"cashDelta":48500,"payableCents":48500,"priceCentsPerUnit":460,
-            "ipPremiumCentsPerBu":25,"settlementUnit":"bu",...}
+settle.code  = OK
+priceCentsPerUnit     = 386
+ipPremiumCentsPerBu   = 25
+settlementCents       = 41100     (= 100 × 411)
+payableCents          = 41100
+cashDelta             = 41100
+navCents              = 30524317
 ```
 
-100 bu x 460 c market = 46,000 c, plus 100 bu x 25 c premium = 2,500 c, posts 48,500 c to cash.
-A separate seed-1 run with **no contract at all** returned the same `+48,500` with
-`contractId: null` and `signedSpecialtyContracts: null`.
+The premium is visible in the payload (`ipPremiumCentsPerBu`, `ipSettlementCents`) and lands
+in cash. The pure probe confirms the arithmetic: 1,000 bu at 500c + 50c premium → 1,000,000c
+conforming vs 460,000c failed (40c discount), and 1,000 bu × 50c premium = 50,000c.
+
+Caller price is not authority: a second settlement carrying `priceCentsPerUnit: 99999` and
+`contractKind` returned `priceCentsPerUnit: 411` (386 market + 25 premium) and echoed
+`ignoredArgs: ["priceCentsPerUnit"]`.
 
 ## What is broken or missing
 
-1. **No cap in the authority.** `identityPreservedSettlementCents` is exported on the public engine
-   barrel and can be called by any other outlet; it will pay an uncapped premium. The cap exists
-   only in one tool file.
-2. **The cap is unit-blind.** It is a per-bushel ceiling applied to whatever the lot unit is.
-   `premium_alfalfa` publishes 800 c/tonne but settles `min(500, 800) = 500` per lot unit, and
-   `specialtyProgrammeUnit` returns `'bu'` for every programme except the florist one. `ware_potato`
-   (per cwt) and `fresh_pumpkin` (per lb) are likewise reported as bushel settlements.
-3. **The premium is not tied to a contract.** With lot identity present, `contractId` is optional;
-   documents and shortfall are then skipped. The probe above settled with no contract.
-4. **The premium is not tied to a crop or programme unit** for non-flower lots: the
-   `specialtyProgrammeAcceptsCrop` check runs only inside the florist/flower branch
-   (`markets-specialty.ts` lines 1091-1118).
-5. **A conforming lot can lose the premium after the seed is planted** because the seed inventory
-   lot is consumed (see Stage 8).
+### 1. The cap lives only in the tool, not in the helper (MEDIUM)
 
-## Fixes
+`identityPreservedSettlementCents` accepts `ipPremiumCentsPerBu` as given. The pure probe with
+`ipPremiumCentsPerBu: 800` returned `1,300,000` for 1,000 bu (500,000 commodity + 800,000 premium)
+— no clamp. Only `settle_specialty_contract` applies `Math.min(MAX_IP_PREMIUM_CENTS_PER_BU, ...)`.
+Any future/public caller of the helper (it is exported in the public engine barrel,
+`src/farmbench/public/engine.ts` line 632) can pay the uncapped value.
 
-1. Move the cap into `identityPreservedSettlementCents` (or a single `ipPremiumCents` wrapper) so
-   every caller is capped, and assert the programme unit matches the lot unit before conversion.
-2. Require a signed contract (or an explicitly published contract-free programme) for any premium;
-   make `contractId` mandatory whenever a premium programme is claimed.
-3. Enforce `specialtyProgrammeAcceptsCrop` for every programme, not only flowers, and store a
-   per-programme `unit` so `settlementUnit` is truthful.
-4. Persist approved-SKU/purity/refuge/audit evidence on the plant order or the harvested lot so it
-   survives seed consumption.
+### 2. `premium_alfalfa` publishes 800c/bu against a 500c/bu cap (LOW)
+
+`specialtyProgrammePremiumCentsPerBu('premium_alfalfa') = 800` (`specialty-contracts.ts`
+line 1003), above `MAX_IP_PREMIUM_CENTS_PER_BU = 500`. The settlement would silently clip it
+to 500 — and the programme is unreachable anyway (Stage 3), so its published premium text
+("800 per tonne") can never be earned in full.
+
+### 3. The premium is unreachable for the identity-preserved programmes (BLOCKER, cross-ref Stage 3)
+
+Every programme whose gate record needs `approvedSku`/`offType`/`cleanout` fails on a real
+harvested lot (Stage 3 probe `IP_CORN`: `IDENTITY_GATES_FAILED`, `settlementCents: 0`). The
+only premiums actually payable through the dispatcher are the non-identity programmes
+(`ethanol_processor` 25c/bu, `fresh_pumpkin` 1c/lb) whose gates are waived.
+
+## How to fix
+
+- Clamp inside `identityPreservedSettlementCents` (or accept a capped type) so the cap is an
+  engine invariant, not a tool-layer convention.
+- Bring `premium_alfalfa` (and any other programme above 500c) under the cap or raise
+  `MAX_IP_PREMIUM_CENTS_PER_BU` with a published calibration note.
+- Fix the seed chain / cleanout derivation (Stage 3) so the identity-preserved premium is
+  actually payable.

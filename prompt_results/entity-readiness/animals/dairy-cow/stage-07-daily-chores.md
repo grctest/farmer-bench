@@ -1,31 +1,45 @@
-# Stage 7 - Daily chores: best and worst
+# Stage 7 — Daily chores: best and worst
 
-**Verdict: partial.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Chores exposed | milking, TMR feeding, water, tank, health, breeding | `src/farmbench/engine/care.ts#CARE_TASK_SPECS` has `feed`, `water`, `bedding`, `clean`, `pen_cleaning`, `vaccinate`, `deworm`, `foot_trim`, `shear`, `inspect`, `vet`, `dispose`, `milking` (1 h, `wageAccount: wages`, `dutyId: milk`), `tank_check` (0.25 h), `breeding` (0.75 h), `pond` | source-verified | met |
-| Each chore binds qualified capacity and charges wages once | yes | Care tasks consume worker hours through `workforce.ts` (`workerAvailable(worker, CARE_TASK_SPECS[task].hours)`, standing duties) and the phase chore cap (`herd-work.ts#HERD_CHORE_PHASE_CAP`, overtime `#herdChoreOvertimeCostCents`). The collect path prices its own milking wage against `milkingWagePaidOrdinal` (`registry-livestock.ts` line 1323). The two wage authorities (care `milking` chore and collect) share no once marker. | source-verified | partial (possible same-day double wage) |
-| 2x vs 3x milking changes labour | yes | `milkingsPerDay` feeds `parlorMilkingHours(head, milkings)` in `scheduler/capacity.ts#overheadReserveHoursForState`; collect wage hours use the same helper; 3x yields 1.15x (`dairy-operations.ts#dailyMilkKg`) | source-verified | met |
-| 2x vs 3x changes mastitis hazard | yes | `advanceHerdForTick` 0.004 (2x) vs 0.008 (3x) | source-verified | met |
-| Skips are punished | yes | `missedMilkingFactor` -15%/session; missed sessions drive mastitis and SCC; tank warms when uncollected; `milkSpoilageShare` and dump share reduce sale value | source-verified | met |
-| Blocked/skipped chore recoverable, not paid and forgotten | yes | `milkingQueued` flag awaits a qualified hand; care ledger `careStatus` publishes overdue and the enabling chore; `rest_until_fit` restores exhausted hands; phase cap spills into priced overtime rather than silent loss | source-verified | met |
-| Chore mutates persisted herd/tank state | yes | care ledger (`lastFed*`, `lastWaterCheck*`, `lastBedding*`, `recentTasks`), health delta, herd SCC/tank from Night tick | source-verified | met |
+`CARE_TASK_SPECS` should expose milking, TMR feeding, water checks, tank checks,
+health observation and breeding as bound chores; each must bind qualified crew
+capacity, mutate persisted state and charge wages once. 2x vs 3x milking must
+change both labour cost and mastitis hazard.
 
 ## Trace
 
-- Tools: `manage_livestock` (`feed`, `water`, `collect`, `treat`, `breed`, chores), `manage_dairy` (`tank_check`-equivalent status/cool), `assign_task`/`manage_workforce` for care duties, `get_herd_status`.
-- Handler: `registry-livestock.ts#manageLivestock` (collect handler), `registry-livestock-husbandry.ts` (`dry_off`, `set_milking`), `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`.
-- Engine: `care.ts#recordCareTask`, `#careStatus`; `herd-work.ts#recordDirectHerdChore`; `machinery.ts#parlorMilkingHours`; `livestock-tick.ts` Night missed/mastitis pass.
-- Night: `advanceHerdForTick`; labour Night pass.
-- Persisted: `HerdState.care`, `milkingsToday`, `lastMilkingOrdinal`, `milkingWagePaidOrdinal`, `tankTempC`.
-- Observation: `get_herd_status` care ages/neglect flag; milkings due; `MILK_QUEUED` style alert.
-- Ledger/NAV: wages debit `wages`/cash; parlor wear; overtime postings.
-- Invariants: `milkingWagePaidOrdinal` must be a positive 1-based day ordinal; `milkingsPerDay` is exactly 2 or 3; `milkingsToday` non-negative integer.
+| Element | Evidence | Class |
+|---|---|---|
+| Chore specs | `engine/care.ts#CARE_TASK_SPECS`: `milking` (1 h, wageAccount `wages`, dutyId `milk`), `tank_check`, `breeding`, `feed` (0.5 h), `water` (0.25 h), `inspect`, `vet`, `clean`, etc. | source-verified |
+| Bound crew | `tools/registry/animal-care.ts#husbandry_task`: resolves primary operator (employed/rested/daily cap/skill), `SPECIALTY_FOR_CARE_TASK`, phase `crewHours` via `phaseCapacity`, one claim per task/phase (`careTaskClaimedThisTick`) | source-verified |
+| Wage once | `bindChoreCrew` + `payCost` post the wage once on the bound worker; owner (`W-owner`) is unpriced; insufficient funds returns `INSUFFICIENT_FUNDS` | source-verified |
+| State mutation | `recordCareTask` + `creditCareReserves` (feed/water reserve credit) persisted; blocked returns `PRECONDITION_FAILED` with enabling tool and does not charge | source-verified |
+| Milking compile | `manage_livestock action=collect` requires `milking_parlor` or robotic milker; checks parlor serviceability/stalls/session (`PARLOR_OVER_CAPACITY`, `PARLOR_BUSY`), picks a qualified `milker` seam or owner, charges `milkingWageHours` once per herd-day (`milkingWagePaidOrdinal`) | source-verified |
+| 2x vs 3x | `manage_livestock action=set_milking timesPerDay: 2|3` persists `milkingsPerDay`; 3x multiplies yield 1.15, mastitis draw 0.004→0.008, and `parlorMilkingHours(head, times)` scales labour 1.5× | source-verified |
+| Chore ledger gap | `husbandry_task task=milking` only records care/charges wages — it does not milk; `collect` does not `recordCareTask('milking')` | source-verified |
+| Description gap | `manage_livestock` description omits `set_milking` and `dry_off`; `husbandry_task` description omits `milking`, `tank_check`, `breeding` | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- Milk accrues per tick from the lactation curve whether or not a milking chore was booked; the milking bookkeeping (`milkingsToday`) is written by `collect`, and the missed-session counter is what punishes skipping. The chore and the collect are therefore parallel, not one gate.
-- The 3x option is reachable through `manage_livestock action=set_milking` (`timesPerDay` 2/3).
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `husbandry_task`, `manage_livestock`, `set_milking` reachable | source-verified |
+| Reachable | pass — owner path or hired specialist; parlor + cooler prerequisites surfaced | source-verified |
+| Executed | wired — `collect` mutates milk/wear/wage; `husbandry_task` mutates care/reserves | source-verified |
+| Effective | partial — 2x/3x changes labour + mastitis; milking chore is record-only (F-07) | source-verified |
+| Observable / recoverable | pass — blocked chores return `enablingTool` and free capacity | source-verified |
+| Settled / durable | pass — wages posted once per herd-day / per phase claim | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- **F-07 (Medium):** the milking chore is record-only and the real collect path
+  does not record the milking care duty, so the chore ledger can disagree with
+  actual milking.
+- **F-11 (Low):** accepted dairy actions/chores are missing from tool
+  descriptions.
+- Note: `set_milking` is the lever that raises 3x mastitis hazard; because it
+  is not described it is easy to miss.
+
+**Stage outcome:** source-verified as implemented; chore/production split open.

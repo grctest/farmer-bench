@@ -1,50 +1,105 @@
 # Stage 1 — Trigger
 
-**Stage verdict: Partially functional.** Incident reports are exposed, reachable and executed both by the public tool and by real catalog hazards, but the agent path admits a hazard-free `open_incident`, and the shared record list is never archived — see F113-02 and F113-03.
+> Gate: only documented event kinds open incidents; a caller cannot invent one.
 
-Gate table:
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `open_incident` is provider-visible with a generated closed schema exposing `kind`/`incidentKind` |
-| Reachable | Pass | Phase `M/A/E`; engine auto-opens incidents from catalog hazards every phase tick |
-| Executed | Pass | `openIncident` appends a bounded incident record plus a `NOTICE-<id>` |
-| Effective | Pass | The record drives alerts, Night loss accrual, insurance-loss evidence, nuisance and herd-incident signals |
-| Observable and recoverable | Pass | `incidentAlerts`, `get_incident_status`, hand-off notice and enabling tool `respond_to_incident` |
-| Settled and durable | Pass (opening itself posts no cash) | Bounded append; invariants validate ids/kind/day/actions |
-| Repeatable and economical | **Fail** | No hazard required for the agent path (F113-02); 12-record cap never frees (F113-03) |
-
-## Complete trace
-
-| Element | Current-source detail | Symbol / location | Evidence |
-|---|---|---|---|
-| Public tool + exact schema | `open_incident`, domain `operations`, action `open_incident`, phase `M/A/E`; no hand-written `inputSchema`, so `registry.ts#TOOL_REGISTRY` builds a generated closed schema (`fallbackInputSchema` → `withRequiredArgs` → `canonicalizeProviderSchema`) whose key set includes `kind` and `incidentKind` (`tools/input-schema-fallbacks.json`). Handler reads `stringArgAny(input, 'kind', 'incidentKind')`. | `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` (orders 95.1, lines 19–43); `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (844–899) | source-verified |
-| Registration / availability predicate | Entry has no `placeholder` or `agentSafe:false`, so `isAgentAdmitted`/`providerVisibleTools` expose it; `availableToolsForState` admits it in morning/afternoon/evening with no state prerequisite. | `registry.ts#isAgentAdmitted` (962–964), `#providerVisibleTools` (968–970), `#availableToolsForState` (1054–) | source-verified |
-| Handler | Validates `isIncidentKind(kind)`, then `openIncident(state, kind, state.clock, seed)` with **no descriptor and no hazard check**; failures return `UNKNOWN_ID` / engine code. | `tools/registry/emergency-response.ts` lines 29–41; `engine/emergency-response.ts#isIncidentKind` (176–178) | source-verified |
-| Engine mutation | Appends an `IncidentState` (`id` `INC-<year>-<day>-<draw>`, `status:'open'`, empty `actions`, `lossPosted:false`) and a high-severity `NOTICE-<id>`; caps retained records at `MAX_INCIDENTS = 12`; returns `remainingActions`, `deadlineDay = day + deadlineDays`, `lossPerDayCents`, `enablingTool:'respond_to_incident'`. | `engine/emergency-response.ts#openIncident` (364–429), `#MAX_INCIDENTS` (161) | source-verified |
-| Hazard-driven caller | `createEventSystem` maps catalog `flood`/`fire`/`hail`/`wind`/`derecho`/`replant_squeeze`/`power_outage`/storm-outage ids to playbook kinds and calls `openIncident(..., descriptor)` with real `eventId`, `severity`, `deadlineTick`, deduped by a per-day hand-off notice id. | `engine/events.ts#createEventSystem` (1102–1143) | source-verified |
-| Scheduler / Night caller | Trigger itself is tick-time (event system); the resulting record is consumed at Night by `advanceIncidentsNight` (see `04-containment.md`). | `engine/labor-system.ts#runNightDomainPasses` (531), invoked at `isNight` (1173–1175) | source-verified |
-| Persisted state + invariants | `extendedSystems.incidents`; `assertIncidentState` enforces array bound ≤ `MAX_INCIDENTS`, unique non-empty ids, known kind, `openedDay` 1–365, actions ≤ `MAX_INCIDENT_ACTIONS`, boolean `lossPosted`. | `engine/state/invariants-extra.ts#assertIncidentState` (2132–2154) | source-verified |
-| Observation / alert | `incidentAlerts` filters `open` or `escalated`, reports remaining actions and `deadlineDay = openedDay + deadlineDays`; `get_incident_status` publishes incidents, alerts, `containmentPct`; event system emits `INCIDENT_<KIND>_OPENED`. | `emergency-response.ts#incidentAlerts` (737–763); `registry/emergency-response.ts` (115–135); `events.ts` (1133–1141) | source-verified |
-| Ledger / NAV settlement | Opening posts **no** ledger entry. NAV reads `state.finance.cashCents` (`scoring.ts#computeNav`/line 839); only response and loss postings move cash. | `engine/scoring.ts` (839, `#computeNav` 1032) | source-verified |
-| Downstream consumers of the record | Non-crop claim loss can be derived from any incident id (`deriveNonCropLossCents`); open `animal_escape` adds a `trespass` nuisance signal; new `barn_fire`/`chemical_spill` incidents add herd-incident severity. | `engine/non-crop-insurance.ts#deriveNonCropLossCents` (626–661); `engine/community.ts#causalComplaintSignals` (1296–1303); `engine/species-husbandry.ts` (1283–1295) | source-verified |
+**Partially functional.** Event-driven opening registers only mapped catalogue hazards and
+uses one shared incident engine. However, the public `open_incident` tool has no hazard or
+active-event precondition, so an agent can invent an incident of any of the eight
+published kinds at will (F113-02). A second source-verified defect makes two same-day,
+same-kind openings collide on a deterministic id and fail the state invariant (F113-05).
 
 ## Evidence matrix
 
-| Material claim | Class | Source |
-|---|---|---|
-| `open_incident` is provider-visible and expressible with `kind` | source-verified | `registry/emergency-response.ts#emergencyResponseToolEntries`; `tools/registry.ts#isAgentAdmitted`; `tools/input-schema-fallbacks.json` |
-| Agent handler performs no hazard/event check | source-verified | `registry/emergency-response.ts` lines 29–41 vs `events.ts#createEventSystem` 1102–1143 |
-| Real catalog hazards auto-open incidents with a descriptor | source-verified | `events.ts` 1102–1143 |
-| `INC-<year>-<day>-<draw>` id, 12-record cap, opening notice | source-verified | `emergency-response.ts#openIncident` 364–429 |
-| Incident record is bounded and invariant-checked | source-verified | `invariants-extra.ts#assertIncidentState` 2132–2154 |
-| Published opening NAV for the recorded persona is 35,110,638 cents | committed-artifact | `docs/reference/scripted-year-baseline.json` |
-| Opening a self-reported incident succeeds at runtime | **not re-probed** | no dispatcher probe authorized |
-| Prior audit said the trigger symbols were dead | historical | prompt §"Current implementation notes" (resolved item; re-confirmed live, not open) |
+| Gate | Requirement | Current source | Result | Evidence class |
+|---|---|---|---|---|
+| Exposed | Incident report tool provider-visible with a schema naming every playbook kind | `open_incident` in `emergencyResponseToolEntries` (`registry/emergency-response.ts:23`); provider schema carries `kind` and `incidentKind` (untyped `{not:{type:null}}`), description lists 8 kinds, no `enum`, no `required` | Partial — visible, but schema is generated and untyped (F113-07) | source-verified |
+| Reachable | Tool callable in an interactive phase, no hidden state predicate | Phase `M/A/E`; no `available`/`prerequisite` on the tool; admitted by `isAgentAdmitted` | Pass | source-verified |
+| Executed | `openIncident` consumes documented kind, records it once | `openIncident` (`emergency-response.ts:410`) appends one incident + stored notice | Pass | source-verified |
+| Effective | Opened incident corresponds to a real hazard | `open_incident` calls `openIncident` with no event check (`registry/emergency-response.ts:29-41`) | **Fail** (F113-02) | source-verified |
+| Observable | Notice/alert names kind, deadline and enabling tool | `NOTICE-<id>` code `INCIDENT_<KIND>`; `incidentAlerts` surfaces `deadlineDay`, `remainingActions`, `enablingTool` | Pass | source-verified |
+| Durable | Persisted under invariants | `extendedSystems.incidents`, validated by `assertIncidentState` (`invariants-extra.ts:2434`) | Pass (but duplicate id trips it, F113-05) | source-verified |
 
-## Findings touching this stage
+## Complete trace
 
-- **F113-02 (Medium):** the agent path needs no live hazard; `applyPlaybookAssetEffect` then stamps persistent protection. Exact fix and regression scenarios in `findings-and-fixes.md`.
-- **F113-03 (Low):** contained records are never archived, so the 12-record cap eventually blocks even genuine event auto-opens.
+### Public tool and schema
 
-Neither finding is a re-report of a resolved item: the *existence of live callers* for the trigger symbols is confirmed; the defect is in the gate and lifecycle semantics.
+- `open_incident`, domain `operations`, phase `M/A/E`, non-read-only.
+  Declared in `src/farmbench/tools/registry/emergency-response.ts:23` within
+  `emergencyResponseToolEntries` (`:19`).
+- Hand-written body has **no** `inputSchema`; the provider schema is generated by
+  `fallbackInputSchema` (`tools/registry.ts:449`) from `fallbackArgKeysFor`.
+  Static schema inspection via `exportToolSchemas` shows `properties.kind` as
+  `{ "not": { "type": "null" } }` and `properties.incidentKind` likewise, with no
+  `enum` and no `required`. The description enumerates the 8 valid kinds.
+- Handler: `invoke(state, args, context)` reads `kind`/`incidentKind`
+  (`stringArgAny`), rejects unknown kinds with `UNKNOWN_ID` via `isIncidentKind`
+  (`emergency-response.ts:176`), then calls `openIncident`.
+
+### Registration and availability
+
+- `TOOL_REGISTRY` spreads `emergencyResponseToolEntries` (`tools/registry.ts:183`).
+- `providerVisibleTools()` admits it (`isAgentAdmitted`: neither `placeholder` nor
+  `agentSafe:false`).
+- `availableToolsForState` has no state predicate for it; it is offered in morning,
+  afternoon and evening (`tools/registry.ts:1092`).
+
+### Engine mutation
+
+- `openIncident(state, kind, clock, seed, descriptor?)` (`emergency-response.ts:410`):
+  - `MAX_INCIDENTS = 12` cap (`:161`); over cap returns `RECORD_CAP_EXCEEDED`.
+  - id = `INC-<yearIndex>-<day>-<floor(uniform(seed,'events',day,'incident:'+kind,0)*1e6)>`
+    (`:423-424`).
+  - pushes `IncidentState` with `status:'open'`, `actions:[]`, `lossPosted:false`;
+    optional `eventId`/`severity`/`deadlineTick` when a descriptor is supplied.
+  - appends `NOTICE-<id>` with code `INCIDENT_<KIND>`.
+
+### Event-driven trigger (authoritative path)
+
+- `createEventSystem` in `src/farmbench/engine/events.ts` triggers on rolled/staged
+  hazards and maps only these ids to incident kinds (`events.ts:1103-1119`):
+  - `flood` → `flood`
+  - `fire` → `barn_fire`
+  - `hail` → `hail`
+  - `wind`/`derecho` → `wind`
+  - `replant_squeeze` → `replant_squeeze`
+  - `power_outage` and `STORM_OUTAGE_EVENT_IDS` (`storm`, `derecho`, `hail`,
+    `blizzard`, `winter_storm`) → `power_outage`
+- Auto-open is deduped per day/kind by `NOTICE-INCIDENT-<KIND>-<year>-<day>`
+  (`events.ts:1119-1122`) and passes a descriptor
+  `{ eventId, severity, deadlineTick: event.expiresAtTick }` (`:1123-1127`).
+- `activeHazardCount` (`events.ts:1397`) counts unique active event ids (campaign
+  steps collapsed) and feeds `compoundEventFactor` (`events.ts:1434`) → `compoundFactor`
+  stored on each triggered event and applied to incident loss (`emergency-response.ts:703-714`).
+
+### Persisted state and invariants
+
+- `extendedSystems.incidents` (optional seam, `emergency-response.ts:381-385`).
+- `assertIncidentState` (`state/invariants-extra.ts:2434`): array length ≤ 12, unique
+  ids, kind in `INCIDENT_PLAYBOOKS`, `openedDay` in 1..365, actions ≤ 8,
+  `lossPosted` boolean. Duplicate ids throw.
+
+### Observation and alerts
+
+- `incidentAlerts` (`emergency-response.ts:818`) is spread into `buildObservation`
+  (`observe-views.ts:7611`). Each alert carries `remainingActions`, year/day deadline,
+  `enablingTool: 'respond_to_incident'`, and `lossKeysDropped`.
+- `get_incident_status` (`registry/emergency-response.ts:131`) returns raw incidents,
+  alerts and `containmentPct`.
+
+### Scheduler / Night
+
+- Not applicable to trigger. Opening does not require Night or the scheduler.
+
+### Ledger / NAV settlement
+
+- None. Opening an incident posts no ledger entry and does not change NAV.
+
+## Findings in this stage
+
+- **F113-02 (Medium, still open):** `open_incident` needs no hazard and flood playbook
+  actions stamp lasting protection flags.
+- **F113-05 (Medium, new):** deterministic id collides for same-day, same-kind openings.
+- **F113-07 (Low, new):** generated provider schema exposes `kind` untyped with no
+  `required`/`enum`.

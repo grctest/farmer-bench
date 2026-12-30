@@ -1,65 +1,86 @@
-# Livestock-worker entity audit (`livestock` role)
+# Prompt: The livestock worker (FarmBench individual-entity audit)
 
-Source-verified re-audit of the CURRENT codebase. Scope: the one `livestock` worker/stakeholder — role string `livestock`, wage band 1600–2800¢/hr, `milker`/`stockperson` specialties at minSkill 0.5, the 11 standing duties (feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, dispose, vet), duty status present/late/no_show, the 7-day bedding welfare window, and the `night_check`/`lambing_watch` `night_work` exposure. No runtime probe was run.
+Static audit report for `prompts/plan-prompt/workers-05-livestock-worker.md`, re-derived from
+the current tree on **2026-12-30**. Source-first; prior reports and prompt notes are used only
+as `historical` context. No `agent-readiness*`, `code-quality*`, sales or environmental audit
+was used to establish current status.
 
-## Evidence basis
+## Verdict
 
-- **Seed / ruleset / opening / horizon:** source-resolved run config is `rulesetId = 'realism_v1'` with livestock detail `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`, `#resolveRunConfig` line 233), difficulty default `standard` (a difficulty tier, not the ruleset), canonical opening `standard` with no `state.labour` hands (`lat.md/state-model.md`; `engine/scenario.ts` has no `labour` seed), horizon 365 days / 4 phases / 1,460 ticks (`src/farmbench/core/calendar.ts`, `src/farmbench/engine/clock.ts#PHASE_WINDOWS`). The prior folder's seed `farmbench-audit-livestock-01` is a **historical lead only**; no fixed-seed dispatcher probe was authorized or run.
-- **Evidence classes used:** all current findings are **source-verified** (current file/symbol reads). Prior report content is **historical**. No **runtime-probed** claim is made. Committed artifacts / docs are treated as dated evidence, not proof of today's behavior.
-- **Not run (operator constraint):** `bun test`, full check chain, CI, live model/provider, fixed-seed dispatcher probe. No source, test, catalog, config or `lat.md/` file was modified.
+**Partially functional** — the `livestock` worker is simulated end to end: the `livestock`
+wage band (1600–2800c/hr), `milker`/`stockperson` specialties at minSkill 0.5, standing duties
+with present/late/no_show attendance, 7-day bedding welfare, night-chore exposure, payroll,
+morale, injury and observation are all wired to live engine callers. Two High defects remain in
+the standing-duty care path: the Night completion applies care without charging the task cost
+or checking cash (LW-01), and the care-task gate omits the `vet_assistant`/`livestock_safety`
+certification, PPE and biosecurity requirements (LW-02).
 
-## Overall verdict
+No fixed-seed dispatcher probe was run, so this is a source verdict only and does **not** claim
+runtime success.
 
-- **Overall entity verdict: Partially functional.**
-- **Technical support: Partially functional.** Every named public tool, registry entry, handler, seam, Night caller and invariant exists and is wired; the loop is reachable from a hired hand. One material settlement gap (LW-01) and three medium agent-friction defects keep it short of fully functional.
-- **Economic result: Not verifiable.** Wage-band arithmetic, night premium, payroll penalty, comp premium and care-task costs are all source-derived; herd-health/welfare value is settled by the nightly livestock tick. No authorized fixed-seed 365-day run was performed, so entity profitability is **not** inferred from the scripted reference or one seed.
+- Technical support: **implemented; defect list non-empty** (see LW-01..LW-07).
+- Economic result: **not re-probed**; no viability claim is made. LW-01 biases any season
+  accounting that uses rostered health duties.
 
-## Stage results (section-3 gates, one document each)
+## Gate summary
 
-| # | Gate document | Gate verdict | Findings carried |
-|---|---|---|---|
-| 1 | [01-exposed.md](01-exposed.md) | Pass | LW-16 (Low, symbol drift) |
-| 2 | [02-reachable.md](02-reachable.md) | Pass | LW-14 (route to review is incomplete) |
-| 3 | [03-executed.md](03-executed.md) | Partial | LW-01 (High), LW-13 (Medium) |
-| 4 | [04-effective.md](04-effective.md) | Partial | LW-01, LW-15 (Low) |
-| 5 | [05-observable-recoverable.md](05-observable-recoverable.md) | Partial | LW-17 (Medium), LW-14 |
-| 6 | [06-settled-durable.md](06-settled-durable.md) | Partial | LW-01 |
-| 7 | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (runtime) / Pass (technical repeatability) | — |
-
-## Section-3 walk-item coverage
-
-The 12 livestock-worker-specific walk items of the prompt are mapped onto the seven gate documents so none is dropped:
-
-| Walk item | Covered in |
-|---|---|
-| 1 Identity / role / hire | 01-exposed, 02-reachable |
-| 2 Best & worst assignment / conditions | 02-reachable, 04-effective |
-| 3 Skills, certifications, training | 01-exposed, 02-reachable, 04-effective |
-| 4 Scheduling, capacity, standing duties | 02-reachable, 03-executed |
-| 5 Task assignment & review/delegation | 01-exposed, 05-observable-recoverable (LW-14) |
-| 6 Payroll, morale, retention | 06-settled-durable |
-| 7 Safety, PPE, health | 02-reachable, 05-observable-recoverable |
-| 8 Performance, coaching, autonomy | 01-exposed, 04-effective |
-| 9 Duties & herd/crop/machine interactions | 04-effective |
-| 10 Failure modes | 05-observable-recoverable |
-| 11 Observation, status, next enabling tool | 05-observable-recoverable |
-| 12 Economics, profit, invariants, repeatability | 06-settled-durable, 07-repeatable-economical |
+| Gate | Result | Notes |
+|---|---|---|
+| Exposed | pass with caveat | one entry each for `hire_worker`, `manage_workforce`, `assign_task`, `pay_payroll`, `coach_worker`, `verify_task`, `delegate_work_order`; `roster` admits more care tasks than documented (LW-04) |
+| Reachable | partial | wage band enforced on `hire_worker`; `get_hire_market` publishes asks above band (LW-07); night chores ignore installed lights (LW-05) |
+| Executed | pass with caveat | dispatcher → handler → engine mutation chain lives; Night standing duty skips the cost/cash step (LW-01) |
+| Effective | pass with caveat | care stamps, bedding penalty, mastitis pressure, health deltas, night fatigue are real; feed reserve can silently stay empty (LW-06) |
+| Observable and recoverable | pass | `buildObservation().readiness` publishes role, specialty, skill, duty status, standing duties, bedding age, fatigue, night exposure, enabling tools |
+| Settled and durable | partial | wages settle once + `pay_payroll`; ledger ledgered negatives; standing-duty supply costs are not settled (LW-01) |
+| Repeatable and economical | not verified | no 365-day fixed-seed run; `run_round` can be repeated to burn cash (LW-03) |
 
 ## Findings summary
 
-| Severity | Count | IDs |
+| Id | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 1 | LW-01 |
-| Medium | 3 | LW-13, LW-14, LW-17 |
-| Low | 2 | LW-15, LW-16 |
+| LW-01 | High | Night standing-duty completion skips `CARE_TASK_SPECS.costCents` and the cash gate |
+| LW-02 | High | No `vet_assistant`/`livestock_safety` certification, PPE or biosecurity gate on the care duty path |
+| LW-03 | Medium | `run_round` repeatable without a claim guard, charging cost each call |
+| LW-04 | Medium | `roster` accepts care tasks beyond the documented standing-duty set |
+| LW-05 | Medium | `night_work` exposure not gated by installed lights |
+| LW-06 | Medium | Partial ration lot passes the feed prerequisite but silently credits nothing |
+| LW-07 | Low | `get_hire_market` publishes wage asks above the role band |
 
-Top findings: **LW-01** Night standing-duty rounds stamp care and skip care-task cost/settlement; **LW-13** double night-chore exposure clears in one recovery night; **LW-14** no `verifyTask` path for health-sensitive care/standing duties.
+## Evidence classes used
 
-Exact fixes, positive and negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md). Method and non-goals: [verification.md](verification.md).
+| Class | Meaning |
+|---|---|
+| `source-verified` | read in the current tree on 2026-12-30 |
+| `committed-artifact` | cited only as pointers |
+| `historical` | prior report / prompt implementation notes (prior finding ids only) |
+| `runtime-probed` | **none** |
 
-## Resolved since prior audit
+## Report contents
 
-- **LW-A1 (prior Medium, "no night premium path found") — resolved.** `TASK_KIND_SPECS.night_check`/`lambing_watch` now publish `nightPremiumMultiplier: 1.25` and `planChore` books `nightPremiumCents` into pay (`src/farmbench/engine/task-assignments.ts:63,71,1071-1075`), which `settleWorkerPay` settles once.
-- Prompt-listed resolved items still hold in source: per-role wage bands with caller override refused (`tools/registry/labor.ts:430-486`), overtime multiplier (`labor.ts#updateWorkerDay`), `orderHours = 0` at Night (`labor-system.ts:756-758`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:68,891`), `regulatorStandingView` present in `engine/reputation.ts`, standing duties using present/late/no_show status and the 7-day bedding window being a real nightly health debit (`care.ts:415-417`; `livestock-tick.ts:564-578`).
-- **LW-01 re-confirmed still open** (see 03/04/06 and findings). The prompt's historical LW-02..LW-12 could not be individually reconstructed from the archived folder (only LW-A1..LW-A3 were archived); this re-audit derives current findings from source and assigns new IDs, preserving LW-01 for the re-confirmed gap.
+- [verification.md](verification.md) — anchor table, files, what was and was not run
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive and
+  negative regression scenarios
+- Gate documents: [01-exposed.md](01-exposed.md), [02-reachable.md](02-reachable.md),
+  [03-executed.md](03-executed.md), [04-effective.md](04-effective.md),
+  [05-observable-recoverable.md](05-observable-recoverable.md),
+  [06-settled-durable.md](06-settled-durable.md), [07-repeatable-economical.md](07-repeatable-economical.md)
+- Stage documents (prompt section 3):
+  [stage-01-identity-and-hire.md](stage-01-identity-and-hire.md),
+  [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md),
+  [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md),
+  [stage-04-scheduling-capacity-duties.md](stage-04-scheduling-capacity-duties.md),
+  [stage-05-task-assignment-review-delegation.md](stage-05-task-assignment-review-delegation.md),
+  [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md),
+  [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md),
+  [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md),
+  [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md),
+  [stage-10-failure-modes.md](stage-10-failure-modes.md),
+  [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md),
+  [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+
+## Method
+
+Started at `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`), followed `providerVisibleTools`
+through `exportToolSchemas` / `availableToolsForState` / `invokeTool`, then handler → engine
+mutation → scheduler/Night → observation → ledger/scoring → invariants. Every anchor in the
+prompt was resolved against the current tree (see `verification.md`). `lat.md/` was read first.

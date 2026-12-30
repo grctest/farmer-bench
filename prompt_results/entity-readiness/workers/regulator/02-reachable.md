@@ -1,62 +1,65 @@
-# Stage 2 — Reachable (discovery and interaction)
+# Stage 2 — Discovery and interaction
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks,
-capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without
-hidden state or caller-forged values.
+## Scope
+
+The agent must be able to discover `regulator` standing and initiate the documented compliance
+interaction through a public tool: filing a report (`file_report`). Readouts are `get_reputation`,
+`get_nmp_status`, `get_notices` and the observation slices.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Discovery via read tool | `get_reputation` (community.ts 423–484) returns registry with `regulator`, or one record for `counterparty_id: 'regulator'`; `reputationReport` (reputation.ts 461–490) sorts all keys | source-verified |
-| Discovery via observation | `observe-views.ts:6055` `regulatorStanding: regulatorStandingView(state)`; `observe.ts:2867–2874, 4584–4586` | source-verified |
-| Interaction tool for compliance event | `file_report` — compliance.ts tool registry 479–693, phase `M/A/E`, no `available`/`prerequisite` gate | source-verified |
-| `report_type` accepted at provider boundary | `registry.ts#fallbackInputSchema` (435–465) + `mutationToolArgKeys` (392–413): description names `report_type`, so it is kept; committed `docs/reference/tools/compliance.json:285` lists `report_type` | source-verified + committed-artifact |
-| `report_type` accepted at dispatch boundary | `registry.ts#VALIDATION_ARG_KEYS` (638–653) includes `ALL_TOOL_ARG_KEYS` which contains `report_type`; `registry-types.ts#TOOL_ARG_ALIASES` (270+) has no `report_type` collapse | source-verified |
-| Other regulator-adjacent enabling tools | `get_nmp_status` (compliance.ts 694–749) publishes `requirements: complianceRequirements(state)` including filing and inspection rows | source-verified |
-| No hidden cash/certification gate on filing | `file_report` named-requirement branch (compliance.ts 554–627) derives `filedDay` from `state.clock.day`, never from caller; only the legacy penalty branch checks cash (655–664) and is unreachable (see REG-04) | source-verified |
-| Caller-forged values refused/ignored | `file_report` ignores supplied `filedDay`, `daysLate`, `dailyPenaltyCents`, `capCents` (echoed as `ignoredArgs` at 632–636); `reputationBand`/`reputationPriceMultiplier` clamp scores | source-verified |
-| Unfiled requirements disclosed | `compliance.ts#complianceRequirements` (919–1061) produces `{kind, dueDay, status, enablingTool, recordId}` rows from persisted records | source-verified |
+| Gate | Tool / action | Registration and availability | Handler / mutation | Evidence class | Result |
+|---|---|---|---|---|---|
+| Exposed | `get_reputation` | `communityToolEntries` order 83, domain `community`, phase `*`, no `available`/`prerequisite`; schema admits `counterpartyId` (fallback list + `counterpartyId`/`counterparty_id` alias) | `community.ts:428–490`; reads `getCounterpartyReputation(state, 'regulator')`, returns id/score/violations/band | source-verified | pass |
+| Exposed | `file_report` | `complianceToolEntries` order 34, domain `compliance`, phase `M/A/E`, no `available`/`prerequisite` | `compliance.ts:483–698`; dispatches on `report_type` | source-verified | pass |
+| Exposed schema | `file_report` provider schema | generated closed schema from `fallbackArgKeysFor('file_report')`; the raw list includes `report_type`, `year_index`, `applicationDay`, `filedDay`, `daysLate`, `dailyPenaltyCents`, `capCents`; `mutationToolArgKeys` keeps `report_type` because `TOOL_ARG_KEYS_BY_NAME['file_report']` records it | `input-schema-fallbacks.json` / `registry.ts#fallbackInputSchema:449–474` | source-verified | pass |
+| Exposed dispatch | `file_report` validation schema | `validationSchemaFor('compliance', true)` includes `report_type` through `VALIDATION_ARG_KEYS` (built from `TOOL_ARG_KEYS_BY_NAME`) | `registry.ts:261–284, 676–690` | source-verified | pass (this closes REG-04's `report_type` admission half) |
+| Reachable discovery | `get_nmp_status` | `complianceToolEntries` order 40, phase `*` | returns `requirements: complianceRequirements(state)` with `kind: 'filing:<id>'`, `status`, `enablingTool: 'file_report'` (`compliance.ts:977–1030`) | source-verified | pass |
+| Reachable deadline | observation `deadlines` | `namedDeadlines` loops `COMPLIANCE_FILING_REQUIREMENTS` with an unfiled fixed deadline and emits `enablingTool: 'file_report'` (`observe-alerts.ts:1083–1100`) | read from `state.programsState.applications` | source-verified | pass |
+| Executed | `file_report(report_type='acreage_report'|'insurance_sales_closing'|'movement_records'|'lease_notice'|'prevented_planting_notice'|...)` | named-requirement branch (`compliance.ts:554–627`) writes `filed:<id>:<day>` into `state.programsState.applications` and returns `filingId/filedDay/dueDay/evaluation` | source-verified | pass |
+| Executed | `file_report(report_type='application_records')` | earlier branch `fileAnnualNitrogenApplicationRecords` (`compliance.ts:430–480`) writes a versioned snapshot into `extendedSystems.compliance.annualNitrogenApplicationRecords` and increments `filings` | source-verified | pass |
+| Executed | `file_report(report_type='construction_review')` | writes `construction_review:<year>:passed` via `recordConstructionReview` | source-verified | pass |
+| Executed | `file_report(report_type='mmp'|'mmp_initial'|'mmp_annual_update')` | `fileManureManagementPlan` (`compliance.ts:64–270`) writes the plan, charges the modeled fee, increments `filings` | source-verified | pass |
+| Rejected | `file_report` with unknown `report_type` | `compliance.ts:633–644` returns `VALIDATION_ERROR` with `knownReportTypes` and leaves state unchanged | source-verified | pass (REG-04 resolved) |
+| Night interaction | `sweepComplianceFilings` | filing deadlines are settled by the Night sweeper (`lending-night.ts:167`), not at `file_report` call time | source-verified | pass |
+| Not reachable | trigger/clear an inspection | no public tool writes `ComplianceViolation.inspected`; only `inspectionLotteryNight` (`compliance-night.ts:14–110`) does | source-verified | **finding REG-01** |
 
 ## Complete trace
 
-- **Public tool/action + schema:** `file_report(report_type, year_index?, applicationDay?, ...)`,
-  `get_reputation(counterparty_id?)`, `get_nmp_status(year_index?)`. All are generated closed
-  schemas; `file_report` provider keys include `report_type` (source-verified via
-  `mutationToolArgKeys` + committed schema artifact), dispatch schema via `validationSchemaFor`
-  (`registry.ts:260–279`).
-- **Registration and availability predicate:** `complianceToolEntries` order 34 (`file_report`),
-  order 40 (`get_nmp_status`); `communityToolEntries` order 83 (`get_reputation`), phase `'*'`.
-  `availableToolsForState` (1054–1088) admits all three at opening: no `prerequisite` domain,
-  no livestock gate, no external-labor gate, no cash precondition before the handler.
-- **Handler:** `compliance.ts#file_report.invoke` reads `report_type`/`reportType` (491–493) and
-  routes to NMP, application-records, MMP, construction-review, or a named compliance requirement
-  (554–627). `community.ts#get_reputation.invoke` (429–484) returns the regulator record/band.
-- **Engine mutation:** filing writes `filed:<id>:<day>` and (for acreage) `filed:acreage_report:<year>:<day>`
-  into `state.programsState.applications` (compliance.ts 595–605); no reputation write occurs at
-  filing time — the regulator hit is posted later by the Night sweep (see 03-executed.md).
-- **Scheduler/Night caller:** `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`
-  calls `sweepComplianceFilings` (120), `auditComplianceFilings` (125), `sweepMmpDeadlines` (126).
-- **Persisted state and invariants:** `state.programsState.applications`, `state.reputation.counterparties`,
-  `state.extendedSystems.compliance.filings/violations`; validated by `assertStateInvariants`
-  (tick.ts 116–118; invariants.ts 194) and `assertReputation`.
-- **Observation/alert:** `get_nmp_status` publishes requirements; `buildObservation` publishes
-  `regulatorStanding` with `filings`, `openViolations` and `nextEnablingTool`.
-- **Ledger/NAV settlement:** filing itself posts no cash in the reachable branch; late/missed
-  filings post `fines`/`cash` at Night (`compliance.ts:401–436`).
-- **Exact source symbols:** `availableToolsForState`, `file_report`, `get_reputation`,
-  `get_nmp_status`, `complianceRequirements`, `fallbackInputSchema`, `VALIDATION_ARG_KEYS`.
+1. `get_reputation` is registered in `communityToolEntries` (order 83) and is admitted by
+   `providerVisibleTools()` (`registry.ts:1006`). Its provider schema comes from
+   `fallbackInputSchema` + `mutationToolArgKeys`; `counterpartyId` is in
+   `TOOL_ARG_KEYS_BY_NAME['get_reputation']` (raw fallback table).
+2. The observation is built in `buildObservation` (`observe.ts:5582`), which appends
+   `regulatorStanding: regulatorStandingView(state)` from `observe-views.ts:8863`, and the
+   `reputation[]` row from `observe-views.ts:8099–8110`.
+3. Discovery path for the interaction:
+   - observation `deadlines` → `filing:<id>` with `enablingTool: 'file_report'`
+     (`observe-alerts.ts:1083–1100`);
+   - `get_nmp_status` → `requirements[]` with the same `enablingTool` and `recordId`
+     (`compliance.ts:977–1030`).
+4. `file_report` (`compliance.ts:483`) takes `report_type` through `stringArgAny(input,
+   'report_type', 'reportType')`; a known id resolves `COMPLIANCE_FILING_REQUIREMENTS` and
+   writes a `filed:<id>:<day>` marker (the clock day is authoritative; caller `filedDay` is not
+   read).
+5. `normalizeToolArgKeys` maps `report_type` (already snake) and `year_index` etc. at the invoke
+   boundary; `validateToolArgs` runs the closed Ajv schema from
+   `validationSchemaFor('compliance', true)`, and `unsupportedToolArgs` accepts `report_type`
+   because it is in the recorded handler surface (`fallbackArgKeysFor`).
+6. Night: `sweepComplianceFilings` (see stage 3) converts a late/missing filing into a fine and
+   one `recordViolationReputation` hit; `inspectionLotteryNight` converts a caught violation into
+   a fine and a reputation hit.
 
-## Assessment
+## Findings
 
-**Pass.** The agent can discover the regulator through `get_reputation`/`get_nmp_status`/
-`observation.regulatorStanding` and can initiate the documented compliance interaction with
-`file_report`. There is no hidden state, cash, certification or capacity gate on discovery or
-filing; caller-supplied dates/penalties are ignored. The provider/dispatch boundary does admit
-`report_type` in current source — the historical "cannot receive report_type" half of REG-04 is
-**resolved** (see verification.md). The remaining half (unknown type silently succeeds) is REG-04.
+- **REG-01 (Medium, open):** `regulatorStandingView.nextEnablingTool` returns `file_report` when
+  `openViolations > 0`, but `file_report` cannot clear an open violation (only the Night
+  inspection lottery does), and `get_reputation` when zero is read-only.
+- **REG-04 (resolved):** provider schema and dispatch now admit `report_type`, and an unknown
+  type returns `VALIDATION_ERROR` with `knownReportTypes` (`compliance.ts:633–644`).
 
-## Resolved since prior audit
+## Status
 
-- REG-04 boundary half: current `fallbackInputSchema` + `VALIDATION_ARG_KEYS` admit `report_type`;
-  committed `docs/reference/tools/compliance.json` corroborates. Not re-reported as an exposure defect.
+**Pass with caveat.** Discovery and the public filing interaction are source-verified; the
+inspection-clear path has no public trigger. Evidence class: `source-verified` only; no runtime
+probe was executed.

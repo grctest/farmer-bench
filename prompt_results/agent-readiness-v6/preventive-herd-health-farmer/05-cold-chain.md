@@ -1,41 +1,70 @@
-# Stage 5 — Cold chain
+# 05 — Cold chain
 
-Persona question: trace `advanceHerdWorkNight`, `vaccineEfficacy`, `get_herd_status` and power status; verify outage warming, excursion thresholds, efficacy decay, first-use materialization, recovery after power returns and alert enabling tools.
+**Stage status: Partially functional.** The Night fridge pass is live on both
+the owner-only and hired-labour paths and genuinely warms an unpowered fridge
+toward 20 °C, ratcheting `vaccineEfficacy` down. But the counter never recovers
+and cannot be repaired (PHH-7), the first vaccination materialises a synthetic
+ideal fridge (PHH-8), and the only alert's enabling tool has no fridge action.
 
-**Stage verdict:** the Night cold-chain mechanic is live (Night caller verified) and the potency formula is state-owned; a programme-only powered farm nevertheless reports a synthetic perfect fridge (PHH-8). All claims **source-verified**.
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Night caller | `advanceHerdWorkNight(next, clock, seed)` in `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 579), invoked by `createLaborSystem` at `clock.phase === 'night'` on both the owner-only and hired-labour branches | `source-verified` |
+| Engine mutation | `advanceHerdWorkNight` (line 840) → internal `checkVaccineFridge` | `source-verified` |
+| First-use materialisation | `if (herdWork === undefined && powerAvailable(state)) return state;` — a powered farm with no seam gets no fridge; an outage creates the seam; a first vaccination copies `herdWorkFor(state)` into state **before** reading efficacy | `source-verified` |
+| Warming model | powered: `temp = 4 + round(noise * 2)` (4–6 °C, `VACCINE_FRIDGE_TARGET_C = 4`); unpowered: `temp = min(20, current + 4)` | `source-verified` |
+| Excursion threshold | `temp >= VACCINE_FRIDGE_EXCURSION_C` (`9`) ⇒ `fridgeExcursions += 1` (once per night, not once per episode) | `source-verified` |
+| Efficacy | `vaccineEfficacy(state)` = `max(0, 1 - fridgeExcursions * 0.1)` (`src/farmbench/engine/vaccine-efficacy.ts`) | `source-verified` |
+| Efficacy consumers | `runHealthDiagnostic` vaccination roll; `husbandry_task task=vaccinate` roll; both publish efficacy in the result | `source-verified` |
+| Recovery | **None** — `fridgeExcursions` is only ever incremented (`herd-work.ts:833`); returning power resets temperature to 4–6 °C but not the count; `manage_herd_work` actions are `schedule|weigh|trim|hoof_trim|drench|status` (no repair/reset) | `source-verified` |
+| Power authority | `powerAvailable` in `src/farmbench/engine/power-system.ts` — no power system ⇒ true; else `gridUp` or a serviceable generator matching the installed automation load | `source-verified` |
+| Read surfaces | `get_herd_status` `fridge: { tempC, excursions }`; `get_observation` `herdWork: { fridgeTempC, fridgeExcursions, vaccineEfficacy, ... }`; `manage_herd_work action=status` | `source-verified` |
+| Alert | `herdWorkAlerts` pushes `herdwork:fridge` (`severity: 'high'`, `enablingTool: 'manage_herd_work'`, `deadlineDay: clock.day`) only when the seam exists and temp ≥ 9 | `source-verified` |
+| Persistence / invariants | `extendedSystems.herdWork`; `invariants-extra.ts` validates sessions, work-order links, `fridgeTempC` 0..40, `fridgeExcursions >= 0`, drench resistance 0..1 | `source-verified` |
+
+## Outage walk-through (source arithmetic)
+
+Starting from the default 4 °C (or a powered 4–6 °C):
+
+| Outage night | Temp after pass | Excursion? | Cumulative excursions | Efficacy |
+|---|---|---|---|---|
+| 1 | 8 °C | no | 0 | 1.00 |
+| 2 | 12 °C | yes | 1 | 0.90 |
+| 3 | 16 °C | yes | 2 | 0.80 |
+| 4 | 20 °C | yes | 3 | 0.70 |
+| 5+ | 20 °C | yes (each night) | +1 / night | decays 0.1/night |
+
+An eight-night outage reaches 10 excursions ⇒ efficacy 0 **permanently** for
+the remainder of the run. Power returning the next morning restores the
+temperature but not the counter.
+
+## Effect of a failed roll
+
+A vaccination whose cold-chain roll is ≥ efficacy writes **no** vaccination
+record (so no partial coverage), still charges the diagnostic fee, sets the task
+complete and returns `vaccineEffective: false` plus an `enablingTool` hint:
+`manage_herd_work` when powered, `repair_infrastructure_asset` when dark. Both
+hints are misleading in practice — `manage_herd_work` has no fridge action, and
+`repair_infrastructure_asset` restores power but cannot clear the excursion
+counter (PHH-7).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Night caller is live from `createLaborSystem` | `runNightDomainPasses` calls `advanceHerdWorkNight(next, clock, seed)` at `labor-system.ts` 547; invoked for owner-only farms at 628–634 and hired-labour path at 1174 — **PHH cold-chain Night-live resolved** | source-verified |
-| Fridge target 4 C, excursion threshold 9 C | `VACCINE_FRIDGE_TARGET_C = 4`, `VACCINE_FRIDGE_EXCURSION_C = 9` (`herd-work.ts` 49–50) | source-verified |
-| Powered fridge stays 4–6 C (no excursion); outage warms +4 C/night toward 20 C | `checkVaccineFridge`: `temp = powered ? 4 + round(noise*2) : min(20, current+4)` with noise uniform in [0,1] → 4,5,6 when powered (`herd-work.ts` 599–603) | source-verified |
-| Excursion increments once temp ≥ 9 C | `excursion = temp >= VACCINE_FRIDGE_EXCURSION_C`; counter += excursion ? 1 : 0 (604–610) | source-verified |
-| Efficacy = max(0, 1 - excursions*0.1); ten excursions collapse to zero | `vaccineEfficacy` (`vaccine-efficacy.ts` 6–9); re-exported from `herd-work.ts` per doc | source-verified |
-| Counter read from `state.extendedSystems?.herdWork?.fridgeExcursions`, default 0 | `vaccine-efficacy.ts` 7; `herdWorkFor` synthetic default (`herd-work.ts` 107–118) | source-verified |
-| First-use materialization: vaccination path creates the seam if absent | `if (state.extendedSystems?.herdWork === undefined) nextState = {...state, extendedSystems:{...,herdWork: herdWorkFor(state)}}` (`herd-health-programme.ts` 321–330); booking herd work also creates the seam via `withWork` (`scheduleHerdWorkDay` → `herdWorkFor`, 286) | source-verified |
-| Powered farm with no seam is skipped by Night | `if (herdWork === undefined && powerAvailable(state)) return state` (`advanceHerdWorkNight` 625–627); comment explains synthetic-perfect rationale (622–624) | source-verified |
-| Outage with no seam still creates/warms the fridge | same guard: only *powered + no seam* is skipped; outage reaches `checkVaccineFridge` which materializes via `herdWorkFor` (598) | source-verified |
-| Excursions do not decay after power returns | no decrement exists in `checkVaccineFridge`/`advanceHerdWorkNight` (593–630); efficacy is a function of cumulative count | source-verified |
-| Alerts: due sessions + excursion temperature, with enabling tool | `herdWorkAlerts` returns `manage_herd_work`-enabled alerts for due sessions and a `high` fridge-excursion alert when `temp ≥ 9` (`herd-work.ts` 633–675); fanned into observation at `observe-views.ts` 5073 | source-verified |
-| `get_herd_status` exposes fridge temp/excursions from `herdWorkFor` | `foundation.ts` 315 and 410–413 | source-verified |
-| Power authority | `powerAvailable(state)` imported from `power-system.ts` (`herd-work.ts` 24) | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Night pass wired | Yes — `createLaborSystem` → `runNightDomainPasses` (owner and labour paths) | `source-verified` |
+| Outage warms fridge | Yes — +4 °C/night to a 20 °C cap | `source-verified` |
+| Excursion threshold | Yes — 9 °C, per night | `source-verified` |
+| Efficacy decay | Yes — 0.1 per excursion, floor 0 | `source-verified` |
+| Recovery after power returns | **No** — counter is monotonic; no repair action | `source-verified` |
+| First-use fridge materialised on vaccination | **Yes, as an ideal 4 °C / 0-excursion fridge** (PHH-8) | `source-verified` |
+| Fridge visible to agent | Yes — `get_herd_status`, `get_observation`, `manage_herd_work status` | `source-verified` |
+| Excursion alert enabling tool actionable | **No** — alert names `manage_herd_work`, which offers no fridge action | `source-verified` |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + schema:** `manage_herd_work` (herd-work registry) for booking; `get_herd_status` (fridge readout); `get_observation` (excursion alert). No direct "set fridge" tool exists — the counter is Night-driven only.
-- **Registration & availability predicate:** `herdWorkToolEntries` (`tools/registry/herd-work.ts`), `manage_herd_work` in `LIVESTOCK_ONLY_TOOLS` (`registry.ts` 1047). `get_herd_status` in foundation group.
-- **Handler:** `manage_herd_work` → `scheduleHerdWorkDay` (`herd-work.ts` 274+); reads via `herdStatus`.
-- **Engine mutation:** `advanceHerdWorkNight`/`checkVaccineFridge` mutate `extendedSystems.herdWork.fridgeTempC` and `fridgeExcursions`; `runHealthDiagnostic` reads `vaccineEfficacy` for the roll.
-- **Scheduler/Night caller:** `runNightDomainPasses` (`labor-system.ts` 520–559, call at 547), itself called from `createLaborSystem.run` at night for both owner-only and hired-labour farms (628, 1174).
-- **Persisted state & invariants:** `HerdWorkState.fridgeTempC/fridgeExcursions` (`herd-work.ts` 83); `invariants-extra.ts` 1081 checks `fridgeExcursions >= 0`; `vaccinations[].efficacy ∈ [0,1]` checked by `invariants-livestock.ts` 43–46.
-- **Observation/alert:** `get_herd_status.fridge` (foundation 410–413); `herdWorkAlerts` → `observe-views.ts` 5073.
-- **Ledger/NAV settlement:** none for the fridge itself (`checkVaccineFridge` returns `costCents: 0`, 612); vaccination cost is charged in `runHealthDiagnostic`.
-- **Exact source symbols:** `advanceHerdWorkNight`, `checkVaccineFridge`, `herdWorkFor`, `vaccineEfficacy`, `herdWorkAlerts`, `runNightDomainPasses`, `createLaborSystem`, `powerAvailable`.
-- **Evidence class:** source-verified; Night wiring re-derived from current source, not runtime-probed.
+PHH-7 (Medium), PHH-8 (Low).
 
-## Notes / gaps
-
-- PHH-8 (Low, still open per prior notes): `herdWorkFor` returns a synthetic `{fridgeTempC:4, fridgeExcursions:0}` when no seam exists, and `advanceHerdWorkNight` deliberately skips a powered farm without a seam. A programme-only farm that never books `manage_herd_work` and never suffers an outage therefore reports a permanently perfect cold chain, and every vaccination roll passes (`efficacy = 1 > any roll ∈ [0,1)`). Fix: materialize a real fridge seam on first `schedule_health_programme`/`run_herd_diagnostic kind=vaccinate` by persisting `herdWorkFor(state)` into `extendedSystems.herdWork` (rather than only into the local `nextState` of `runHealthDiagnostic`), or have `advanceHerdWorkNight` always persist a meter for powered farms too.
-- Source-verified nuance: an outage *does* create and warm the fridge even with no prior seam, so a farm that experiences a power failure will accrue excursions normally. The synthetic-perfect case is limited to farms that never have an outage and never book herd work.

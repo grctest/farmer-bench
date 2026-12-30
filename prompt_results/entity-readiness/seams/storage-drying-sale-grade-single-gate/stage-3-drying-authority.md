@@ -1,45 +1,22 @@
-# Stage 3: Drying authority
+# Stage 3 — Drying authority
 
-Verdict: **Fully functional** · Evidence class: **source-verified** (static; no runtime probe)
+## Scope
 
-## Persona / evidence frame
+`dryGrainLot` charges dryer fuel and time once and writes a bounded moisture reduction.
 
-Seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). No runtime observation is claimed.
+## Trace (evidence class: source-verified)
 
-## Complete trace
+| Element | Detail |
+|---|---|
+| Public tool | `manage_storage` (`action: dry` / `dry_batch`, plus `aerate`, `set_drying_temp`, `refuel_dryer`) — `src/farmbench/tools/registry/storage.ts:2593`; `estimate` is the read-only estimate path |
+| Handler | `dryBatch` calls `dryGrainLot(lot, targetMoisturePct, rateCentsPerBu, dryingTempC, dryer.capacityBuPerHour)` (`storage.ts:1392`); the partial-capacity path calls the same engine helper (`storage.ts:1573`). Fuel is gated before acceptance (`NO_DRYER_FUEL`), and `MAX_DRYER_BUSHELS_PER_CALL` caps one call's accepted bushels. `automation-effects.ts:688,719` invoke the same engine helper from the automated dryer controller. |
+| Engine mutation | `dryGrainLot` (`src/farmbench/engine/drying.ts:865`) calls `estimateDrying` (dry-matter-preserving shrink `output = qty × (100 − moisture)/(100 − target)`), writes bounded `moisturePct = targetMoisturePct`, reprices `quantity`/`valueCents`, regrades via `grainGradeAfterDrying` (`crop-quality.ts:2996`), clears the wet clock when dry, resets `storageLossPct`, moves the moisture copy and bumps `dryingFeePaidCents` by `estimate.dryingCostCents`. A no-op re-dry (already at target) has `moisturePointsRemoved = 0`, `dryingCostCents = 0`, and a `dryingHeatDamageApplies` guard blocks a second heat-damage haircut. |
+| Night caller | No Night grade rewrite for a dried lot — `advanceStoredCropQuality` is the only Night writer and is re-based by the dry handler's `storedYearIndex/storedDay` reset (`storage.ts:1418`), so a dry pass does not undo the recovered grade. Dryer fuel/fee settlement is once-keyed by `dryerBatchOnceKey`/`dryerBatchFeeOnceKey` (`drying.ts`) on the bounded `dryingBatches` queue. |
+| Observation | `manage_storage` returns `moisturePct`, `previousMoisturePct`, `outputQuantityBu`, `shrinkBushels`, `dryingCostCents`, `dryingHours`, `fuelGallons`, and the heat-damage outcome; `get_storage_status` reports the post-dry lot state and next enabling tool |
+| Ledger effect | Cash drying fee (`dryingCostCents`) and metered fuel burn post to the ledger behind the once keys; the prepaid charge is stamped on the lot as `dryingFeePaidCents` so a later settlement can credit it (see F2) |
+| Source symbols | `src/farmbench/engine/drying.ts#dryGrainLot`, `#estimateDrying`, `#dryerBatchFuelGallons`, `#dryerBatchOnceKey`, `#dryingHeatDamageApplies`; `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` |
+| Evidence class | source-verified |
 
-| Aspect | Current-source evidence | Exact source symbol |
-|---|---|---|
-| Public tool | `manage_storage` `action: 'dry_batch'` (alias `dry`), plus `aerate`; Night dryer controller in automation. | `src/farmbench/tools/registry/storage.ts:2112` (`'dry_batch'`), `:2385-2389`; `src/farmbench/engine/automation-effects.ts:691`, `:722` |
-| Handler | `dry_batch` plans a bounded batch (capacity/rate/fuel), calls `dryGrainLot`, then posts fuel and commercial fee behind one once-key; partial-pass overflow is merged once. | `src/farmbench/tools/registry/storage.ts:1310`, `:1485`, `:1562-1630` |
-| Mutation | `dryGrainLot` conserves dry matter, writes a bounded moisture reduction, regrades by moisture, resets the loss share and wet clock, drops stale aeration equilibrium, and accumulates `dryingFeePaidCents`. | `src/farmbench/engine/drying.ts#dryGrainLot` (`:788-909`); `#estimateDrying` (`:460`); `#grainGradeAfterDrying` |
-| Night caller | No Night dry is forced; the agent initiates `dry_batch`. Automation effects can dry as a capacity action through the same engine helper. | `src/farmbench/engine/automation-effects.ts:691`, `:722`; `storage.ts:2385` |
-| Observation | Batch record carries start/target moisture, hours, fuel, status and cost; storage status publishes grain temperature and risk. | `src/farmbench/engine/drying.ts#recordFinishedDryingBatch` (`:309`); `src/farmbench/engine/drying.ts#planDryerBatch` (`:1095`) |
-| Ledger effect | Fuel and commercial drying fee post once per batch via `dryerBatchOnceKey(batchId)` and its `:fee` mirror. | `src/farmbench/engine/drying.ts#dryerBatchOnceKey` (`:93`), `:102`; `storage.ts:1563-1569` |
-| Exact source symbol | `dryGrainLot(lot, targetMoisturePct, rateCentsPerBu, dryingTempC?)` — single writer of a moisture change, capped at `MAX_DRYER_BUSHELS_PER_CALL`. | `src/farmbench/engine/drying.ts:788`, `:379` |
+## Stage verdict
 
-## Gate matrix
-
-| Gate | Status | Evidence | Symbol |
-|---|---|---|---|
-| Exposed | Pass | `dry_batch` / `dry` action is registered with a schema | `storage.ts:2112`, `:2385` |
-| Reachable | Pass | Requires a wet `bu` lot, dryer capacity, fuel and cash; `planDryerBatch` derives feasibility from state | `drying.ts#planDryerBatch` (`:1095`); `storage.ts:1310` |
-| Executed | Pass | `dry_batch` handler calls `dryGrainLot` and posts the ledger once | `storage.ts:1310`, `:1562-1569` |
-| Effective | Pass | Bounded moisture drop, dry-matter conservation, grade re-grade, loss/wet-clock reset; bushel-only gate refuses ornamental bunches | `drying.ts:788-909`; `bushelOnlyLotBlock` at `:801` |
-| Observable and recoverable | Pass | Start/target moisture, hours, fuel and cost returned; heat-damage and partial-pass overflow are disclosed | `drying.ts#recordFinishedDryingBatch`; `storage.ts:1571-1630` |
-| Settled and durable | Pass | Fuel/fee post once per batch; `dryingFeePaidCents` persists on the lot across the year boundary via `crop-haul.ts` lot transfer. | `drying.ts:818-823`, `:866`; `crop-haul.ts:657-659` |
-| Repeatable and economical | Pass | A second charge for the same batch is blocked by the once-key; a no-op dry (already at target) leaves loss untouched; heat damage applies only to accepted bushels on a partial pass. | `drying.ts#dryerBatchOnceKey`; `:824-828`, `:1571-1601` |
-
-## Trace notes
-
-- **Source-verified:** `dryGrainLot` refuses non-bushel / ornamental lots with the shared `bushelOnlyLotBlock`, so a bunch cannot be dried as if it were a bushel (`drying.ts:798-807`).
-- **Source-verified:** a moisture-removing batch resets the persisted `storageLossPct` and the `moisturePct` copy, clears the wet clock and drops the stale aeration target — so downstream decay reads cannot keep pricing a condition the dryer fixed (`drying.ts:824-852`).
-- **Source-verified:** `dryingFeePaidCents` accumulates on the lot; this is the record the elevator outlet later credits (see stage 5 / F-02). It is written by the single drying writer, not by a caller.
-
-## Findings
-
-None at the drying mutation itself. The *credit* of `dryingFeePaidCents` at settlement is stage 5 / **F-02**.
-
-## Resolved since prior audit
-
-- `dryGrainLot` still charges once per batch and writes a bounded moisture reduction — re-verified at `drying.ts:788-909` with the once-key at `:93`. Not re-reported as open.
+**Fully functional for the dry pass (source-verified); repeatable economics are partial (F2).** One engine authority charges fuel and fee once and writes a bounded moisture reduction; the already-paid credit is not consumed at every outlet. Not runtime-probed.

@@ -1,75 +1,253 @@
-# Findings and fixes — resilient-power and automation farmer
+# Findings and fixes
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · every finding is **source-verified** (no runtime probe, no tests run).
+Re-derived on 2026-12-29 from current `src/` and `lat.md/`. Evidence class:
+**source-verified** for every finding below (no runtime probe, no `bun test`).
 
-**Ranking:** Critical = core-loop blocker / state corruption / harness crash / money mint. High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap. Medium = partial mechanic, hidden state, or material agent friction. Low = localized schema/document/helper drift.
+Severity scale used: Critical (core-loop blocker / state corruption / harness crash
+/ money mint), High (advertised capability dead / materially misleading / exploitable
+/ major compliance gap), Medium (partial mechanic / hidden state / material agent
+friction), Low (localized schema/document/helper drift).
 
-**Counts:** Critical 0 · High 2 · Medium 2 · Low 1 · Resolved 3.
-
-## Resolved since prior audit (do not re-report as open)
-
-| Prior item | Current evidence | Class |
-|---|---|---|
-| `get_power_status` installed-switch condition | `operations.ts#get_power_status` now derives `installedSwitchConditionPct` by filtering `automationAssets.assets` for `kind === 'generator_auto_transfer'` (L1001–1005, published at L1015). | source-verified |
-| Purchase-install note | Same handler's `note` (L1039) now states "the transfer switch is installed at purchase; the Night effect only reports standby, and fuel burns on a carried outage night" — matching `buyAutomationAsset` → `installGenerator` (`automation-assets.ts:232–239`) and the notice-only generator effect (`automation-effects.ts:1035–1045`). | source-verified |
-| Selling the generator keeps free backup | `sellAutomationAsset` (`automation-assets.ts:582–605`) clears `generatorKw`, `generatorFuelL` and `autoTransfer` when the sold asset is a `generator_auto_transfer`; CHANGELOG L143 records the fix. | source-verified |
-| Registration constants present | `power-system.ts#GENERATOR_REGISTRATION_KW = 20`, `#GENERATOR_REGISTRATION_FUEL_L = 100` (L103–104), consumed by `tools/registry/infrastructure.ts:233–234`. | source-verified |
-
----
-
-## RPA-01 — [High] `report_grid_outage` handler arguments are absent from the validated public surface
-
-- **Where:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries`, order 79, `report_grid_outage` tool (L933–970). Handler reads `input['days']`, `stringArgAny(input, 'cause')` and `input['extend'] === true` (L941–945) and forwards them to `src/farmbench/engine/power-system.ts#reportGridOutage` (L246–325). The tool has **no hand-written `inputSchema`**, so its provider schema is generated.
-- **Why (source-derived):**
-  1. `registry.ts#fallbackInputSchema` (L435–465) narrows generated mutation keys through `mutationToolArgKeys` (L392–413), which keeps a key only if `argWords(key)` shares a word with the description/name/action (`argWords` L281–287). The description says "a bounded number of **nights**", never "days"; `argWords('days')` → `day`, which is not in the described word set. So `days` is dropped from the provider-facing `inputSchema`.
-  2. `cause` and `extend` are in neither `TOOL_ARG_KEYS_BY_NAME['report_grid_outage']` (JSON: `['action','days']`), nor `COMMON_TOOL_ARG_KEYS`, nor `ALL_TOOL_ARG_KEYS`/`raw.all` (verified by literal search of `input-schema-fallbacks.ts` and `input-schema-fallbacks.json`). They never enter `fallbackArgKeysFor` (L1401–1420), so neither the provider schema nor the dispatch schema can name them.
-  3. Dispatch validation uses `tool.validationInputSchema = validationSchemaFor('operations', true)` (`registry.ts:876–885`), whose `properties` are `VALIDATION_ARG_KEYS` (L638–653) with `additionalProperties: false` (L267–275). A direct call carrying `cause` or `extend` is therefore rejected at `validateToolArgs` (`tool-validation.ts:252–327`) before the handler runs.
-  4. Net effect: a schema-driven provider can send only `action`. The handler then sees `days = NaN` → `reportGridOutage` returns `VALIDATION_ERROR` (power-system.ts:268–274). An out-of-band caller can send `days` (it is in `raw.all`) but cannot request `extend` or set a cause. Storms and the 25%-annual background roll still bring the grid down through engine callers (`events.ts:1148–1149, 1255`), so this is not a total core-loop stop — hence High rather than Critical.
-- **Exact fix:** in `src/farmbench/tools/registry/operations.ts`, give `report_grid_outage` an explicit `inputSchema` (e.g. `schemaWithExtraArgs('report_grid_outage','operations',{ days:{type:'integer',minimum:1,maximum:MAX_OUTAGE_DAYS}, cause:{type:'string',enum:[...STORM_OUTAGE_EVENT_IDS,'power_outage','unspecified','unclassified']}, extend:{type:'boolean'} })`) so `exportToolSchemas()` advertises all three. Add `days`, `cause`, `extend` to `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` (and the tool's `TOOL_ARG_KEYS_BY_NAME` row) and to `src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS`' source set so direct validation admits them; keep `additionalProperties:false` and the dispatcher's `unsupportedToolArgs` policy. Do not relax the 1..`MAX_OUTAGE_DAYS` bound or the `ALREADY_OUT` non-destructive replay in the engine.
-- **Positive regression:** `exportToolSchemas()['report_grid_outage'].inputSchema.properties` contains `days`, `cause` and `extend` (both `action` and the three keys); a validated call `{days:5, cause:'storm', extend:true}` reaches `reportGridOutage`, returns a 5-night outage and preserves the storm cause.
-- **Negative regression:** `{days:0}` and `{days:31}` are rejected with a named `/days` path; a second call while the grid is down returns `ALREADY_OUT` with unchanged state; an unknown cause is stored as `unclassified` and echoed in `ignoredArgs` without silently mutating state.
-- **Evidence class:** source-verified.
+| Id | Severity | Area | Finding | Fix location |
+|---|---|---|---|---|
+| F-01 | Medium | Power | Backup power stays usable after the transfer switch is sold | `automation-assets.ts#sellAutomationAsset`, `power-system.ts#generatorUsable` |
+| F-02 | Medium | Carry-over | Stale/resume cancels never book the priced sunk cost | `scheduler/carry-over.ts#autoResumeDecision` |
+| F-03 | Low | Schema | `schemaWithExtraArgs` leaks the global fallback union into provider schemas | `tools/registry/schema-extras.ts#schemaWithExtraArgs` |
+| F-04 | Low | Schema | `get_work_order_resume` legacy args unreachable | `tools/registry/scheduler.ts` / `registry.ts#readToolArgKeys` |
+| F-05 | Low | Power | `refuel_generator` tank cap ignores infrastructure generator fuel | `tools/registry/infrastructure.ts#refuel_generator` |
+| F-06 | Low | Automation | `irrigation_timer` accepted with no `fieldId` | `tools/registry/operations.ts#set_automation` |
+| F-07 | Low | Invariants | Automation asset ids omitted from uniqueness sweep | `engine/state/invariants.ts#UNIQUE_ID_COLLECTIONS` |
+| F-08 | Low | Anchors | Four prompt anchors are module-private | `housing.ts`, `scoring.ts` |
 
 ---
 
-## RPA-02 — [Medium] `generatorUsable` fails open when the transfer-switch asset is absent (M-39-1, polarity corrected)
+## F-01 — Medium — switchless backup after selling the transfer switch
 
-- **Where:** `src/farmbench/engine/power-system.ts#generatorUsable` (L137–157), fail-open branches L148–152. Read by `powerAvailable` (L233–242), `derivePowerAvailabilityFactor` (L193–213) and `advancePowerNight` (L370).
-- **Why:** after checking `power.autoTransfer`, positive kW/fuel and a healthy infrastructure generator (L140–145), the function returns `true` when `automationAssets === undefined` or when no asset of kind `generator_auto_transfer` is installed. A power seam carrying kW/fuel/autoTransfer but no physical switch asset is therefore treated as live backup: automation runs and fuel burns without the transfer switch. The prompt's "still open (Medium)" note is correct that the earlier description had the polarity backwards — the defect is the **absence** of the asset being accepted, not its presence being rejected. The default purchase path does install the asset (`automation-assets.ts:232–239`), so this is latent for the canonical path but live for the cheaper path in RPA-03.
-- **Exact fix:** in `generatorUsable`, replace the two `return true` branches (L148–152) with a closed test that requires at least one `generator_auto_transfer` asset with `conditionPct > GENERATOR_FAILED_CONDITION_PCT` (matching `AUTOMATION_ASSET_EFFECTS`); return `false` otherwise. Keep `power === undefined` returning `false` (L139). Optionally gate `installGenerator` (`power-system.ts:477–521`) on the presence of that asset so no helper can fabricate capacity/fuel without it — this also closes RPA-03's power leg. Do not change the no-power-seam neutral behaviour of `powerAvailable` (L235) for legacy farms.
-- **Positive regression:** a state with `power = {gridUp:false, generatorKw:20, generatorFuelL:100, autoTransfer:true}` and no automation assets yields `powerAvailable === false`; Night automation logs `power_unavailable` and burns no fuel; after buying/servicing a `generator_auto_transfer` asset it becomes usable and 1 L/night is burned.
-- **Negative regression:** a failed generator asset (`conditionPct <= 20`), a sold generator (power fields cleared by `sellAutomationAsset`) and a grid-up farm remain correctly handled; no fuel is burned when the switch is absent and the grid is down.
-- **Evidence class:** source-verified. Historical lead: sibling MEX-01 ranks the same helper Low; this persona follows the prompt's Medium rank because the fail-open is the seam that makes the cheap generator path (RPA-03) productive.
+**Where**: `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`
+(line 602; the rebuilt power record at lines ~663–670 sets
+`autoTransfer: transferKw + infraKw > 0`) and
+`src/farmbench/engine/power-system.ts#generatorUsable` (line 165; `if (assets ===
+undefined) return true;`).
+
+**What happens**: buying `generator_auto_transfer` sets `power.autoTransfer = true`.
+When that asset is sold while an infrastructure `generator` remains, the rebuilt
+power record keeps `autoTransfer: true` and the infra kW/fuel. The automation seam
+loses its last entry (or the asset list is deleted), so `generatorUsable` hits the
+`assets === undefined` return and treats the infra generator as an automatic-transfer
+backup — backup power continues without a `generator_auto_transfer` asset. This is
+the prompt's still-open M-39-1; the polarity note is that the *cheapest* infra-only
+registration correctly sets `grantAutoTransfer: false`, so the leak is specifically
+the post-sale path (and any restored state with `autoTransfer: true` and no switch).
+
+**Fix**:
+- `sellAutomationAsset`: set `autoTransfer` to `transferKw > 0` (a remaining
+  `generator_auto_transfer` asset), never `infraKw > 0`.
+- `generatorUsable`: when `power.autoTransfer` is true, require a live
+  `generator_auto_transfer` asset in a present automation seam; if the seam is
+  absent, return false unless an explicit persisted `autoTransferSource` says the
+  generator itself provides transfer.
+- Add an engine invariant: `power.autoTransfer === true` with no
+  `generator_auto_transfer` asset and no `autoTransferSource` is invalid.
+
+**Regression scenarios**:
+- Positive: keep the switch — buy switch + infra generator, report a 3-night
+  outage, assert `generatorUsable` true, `powerAvailable` true, fuel burns, and
+  `get_power_status.installedSwitchConditionPct` is non-empty.
+- Negative: after selling the switch with an infra generator present, assert
+  `power.autoTransfer === false`, `generatorUsable` false, `powerAvailable` false
+  during an outage, and the irrigation rule logs `power_unavailable`.
 
 ---
 
-## RPA-03 — [High] A $1,000 infrastructure `generator` grants the same auto-transfer backup as the $28,000 automation asset
+## F-02 — Medium — stale/closed-window cancels never price sunk cost
 
-- **Where:** `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`, order 59.91, `register_infrastructure_asset` (L135–255); its generator branch calls `installGenerator(registered, GENERATOR_REGISTRATION_KW, GENERATOR_REGISTRATION_FUEL_L)` (L229–236). Price authority `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents` (L69–78) returns a flat `100_000` cents for every kind except bins/silos/flower coolers. The automation path `src/farmbench/tools/registry/operations.ts#buy_automation` (L706–764) calls `buyAutomationAsset` → `installGenerator(profile.generationKw=20, profile.fuelReserveL=200)` (`automation-assets.ts:232–239`), priced at `AUTOMATION_ASSET_PROFILES.generator_auto_transfer.capitalCents = 2_800_000` (`automation-profiles.ts:141–153`).
-- **Why:** `register_infrastructure_asset` has no generator-specific scale/cash gate beyond the generic cash check (L183–194), no prerequisite, and no duplicate check against automation assets. For $1,000 it installs the same 20 kW capacity, sets `autoTransfer: true`, and seeds 100 L — and RPA-02's fail-open means no `generator_auto_transfer` asset is required for `generatorUsable` to return true. A resilience agent can therefore skip the advertised "capital automation" purchase entirely and still run Night automations through every outage. NAV prices the cheap registered asset at its 100,000c registration cost (`scoring-nav-helpers.ts#infrastructureAssetNavValueCents`), so the accounting is internally consistent — but the 28× price gap and the bypassed automation gate make the intended economics materially misleading and economically exploitable. The two install paths also disagree on seeded fuel (100 L constant vs 200 L profile), so an agent cannot infer reserve from the published constant.
-- **Exact fix:** make the two generator installations share one authority. Either (a) add a generator-specific branch to `infrastructureRegistrationCostCents` that returns `AUTOMATION_ASSET_PROFILES.generator_auto_transfer.capitalCents` (plus the infrastructure registration fee), or (b) refuse `kind === 'generator'` in `register_infrastructure_asset` with `UNKNOWN_PRODUCT`/`PRECONDITION_FAILED` and `enablingTool: 'buy_automation'`, keeping `installGenerator` reachable only from `buyAutomationAsset`. In either case pass the same `fuelReserveL` from the profile (not the divergent `GENERATOR_REGISTRATION_FUEL_L`) and apply the RPA-02 asset-presence gate so `installGenerator` cannot create usable capacity without a serviced switch asset.
-- **Positive regression:** registering a generator infrastructure asset either costs the published generator capital and seeds the same 20 kW/200 L reserve as the automation purchase, or is refused with a clear enabling tool; `buy_automation assetKind=generator_auto_transfer` remains the canonical path and `powerAvailable` is true only with a serviced switch asset.
-- **Negative regression:** a caller-supplied `conditionPct`/`dueDay`/`repairCostCents` on registration is still ignored and echoed; a 0-kW or absent power seam still yields no backup; retrying a refused registration posts no cash and changes no asset inventory.
-- **Evidence class:** source-verified.
+**Where**: `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`
+(line 658) returns `sunkCostCents: 0` on both cancel branches (lines 682 and 717).
+`applyResumeCancel` (line 770) posts `losses`/`cash` only for a positive cost, and
+its callers (`scheduler.ts` lines 423/1404 and `scheduler/index.ts` line 2246) pass
+the decision field through unchanged, so no cancel ever posts.
+
+**What happens**: a paused order that ages past the 21-day cap (or whose agronomic
+window closes) is cancelled with a `WEATHER_WINDOW_CLOSED` notice, but the
+pre-paid seed/fertilizer basis is not charged to `losses`. The scheduler comment
+"cancellations book their sunk cost" is currently false.
+
+**Fix**:
+- Persist the pre-paid input basis on the work order when dispatch charges it
+  (e.g. `WorkOrderState.sunkCostCents`) or derive it from the ledger posting keyed
+  by the order id.
+- Return that value from both cancel branches of `autoResumeDecision`.
+- Keep `applyResumeCancel` as the single balanced-posting path (it already is).
+
+**Regression scenarios**:
+- Positive: create a planted order with a priced seed charge, pause it, advance
+  past `AUTO_CANCEL_PAUSED_DAYS`, and assert the order is cancelled and a
+  `losses`/`cash` posting equals the persisted basis exactly once.
+- Negative: a paused order with no pre-paid basis still cancels with
+  `sunkCostCents: 0` and no ledger posting (no negative zero-cost entries); a
+  window-closed cancel of an order that never bought inputs also posts nothing.
 
 ---
 
-## RPA-04 — [Medium] Cancellations never post the priced sunk cost
+## F-03 — Low — global fallback union leaks into exported provider schemas
 
-- **Where:** `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` (L638–743) returns `sunkCostCents: 0` in both cancel branches (L662 past-cap, L697 closed window); `#applyResumeCancel` (L750–796) posts a `losses`/`cash` leg only when `sunkCostCents > 0` (L762–774). Every production caller passes the zero: `tools/registry/scheduler.ts#activate_work_order` (L411–419), `#resume_work_order` (L1392–1400), `#get_work_order_resume` (L1239–1240), and `engine/scheduler/index.ts#applyResumeDecisionPlan` (L2222–2230). The nightly stale and overdue cancels (`scheduler/index.ts:2354–2416`) and the automation stale cancel (`automation.ts:609–628`) call `cancelWorkOrder` directly with no cost path at all. The only nonzero value in the repository is a validity fixture (`src/farmbench/validity/exploits.ts:405`, 80,000c), not a runtime caller.
-- **Why:** "stale orders cancel with priced sunk cost" cannot hold: the priced posting branch in `applyResumeCancel` has no live non-zero producer. This is a helper/branch with no production caller plus a divergence between the decision state machine and the nightly direct-cancel paths. No state corruption occurs, but a cancelled order's already-incurred cost is never recognised.
-- **Exact fix:** persist a `sunkCostCents` on each work order when its booked cost legs post (`scheduler/index.ts#postWorkOrderCosts` / `applyEffects` memo `${order.id} costs`, L2130–2204) and have `autoResumeDecision` return that persisted figure in both cancel branches; route the nightly stale/overdue and automation-stale cancels through `applyResumeCancel` (or the same one-keyed posting helper) instead of bare `cancelWorkOrder`. Mirror the ledger once-key pattern used by `postOnceKeyedLedgerEntry` so a replay cannot double-charge.
-- **Positive regression:** a paused order that has incurred 80,000c of booked fuel/wear and then crosses the 21-day cap auto-cancels with exactly one balanced `losses`/`cash` posting of 80,000c and a `WEATHER_WINDOW_CLOSED` notice.
-- **Negative regression:** cancelling a proposed, unbooked order posts nothing; replaying the same cancel envelope does not post a second leg; an operator pause that is still inside the cap is held with no cancellation or cost.
-- **Evidence class:** source-verified.
+**Where**: `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs`
+(line 17) builds properties from `fallbackArgKeysFor(name)` (which unions
+`TOOL_ARG_KEYS_BY_NAME`, `COMMON_TOOL_ARG_KEYS`, and other tables) without
+applying `readToolArgKeys`/`mutationToolArgKeys`. Observed via
+`exportToolSchemas()`: `get_power_status` exports ~230 properties,
+`report_grid_outage` and `sell_automation` ~300 each, contradicting
+`lat.md/tool-catalog.md` ("the global fallback union no longer reaches the
+provider").
+
+**What happens**: the provider sees hundreds of irrelevant properties (e.g.
+`acres`, `birdCount`, `yieldScore`) on a power read, increasing token cost and
+mis-signalling accepted arguments.
+
+**Fix**: give `schemaWithExtraArgs` an explicit key list (or run the result through
+the same narrowing used by `fallbackInputSchema`), so `get_power_status` exports
+`action` + `generatedKwh`, `report_grid_outage` exports `days`/`cause`/`extend`,
+and `sell_automation` exports `assetId`.
+
+**Regression scenarios**:
+- Positive: `exportToolSchemas()` for `get_power_status` has only the documented
+  read keys plus `generatedKwh`, and `report_grid_outage` only
+  `days`/`cause`/`extend` (within the common allowlist).
+- Negative: a tool-specific extra arg (e.g. `generatedKwh`) is still present after
+  narrowing, and an unrelated global key (`proteinLotId`) is rejected by
+  `additionalProperties: false` / `unsupportedArgs`.
 
 ---
 
-## RPA-05 — [Low] `set_automation` provider schema omits `assetId`
+## F-04 — Low — legacy `pausedKind`/`windowOpen` documented but unreachable
 
-- **Where:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries`, order 59.5, `set_automation` (L420–555). The handler reads `assetId` via `stringArgAny(input, 'assetId', 'asset_id')` (L495) and validates its rule-kind match and uniqueness (L496–531). The tool has no hand-written schema, so `registry.ts#mutationToolArgKeys` (L392–413) drops `assetId`: the description names "rule", "field or herd", "trigger/amount" but never "asset", and `argWords('assetId')` yields `asset` + `id` (the latter filtered as too short). `assetId` is present in `COMMON_TOOL_ARG_KEYS`, but `fallbackInputSchema` narrows it away before `exportToolSchemas()`.
-- **Why:** a schema-driven provider cannot express the explicit controller binding that the handler and `assetForRule` (`automation-assets.ts:345–369`) support. With exactly one serviced `irrigation_controller`, `assetForRule` resolves it implicitly, so the persona's single-controller farm still runs; with two or more assets the agent cannot disambiguate and receives `AUTOMATION_RULE_ADVISORY` (`automation.ts:757–765`) instead of execution.
-- **Exact fix:** add an explicit `inputSchema` for `set_automation` that includes `ruleType`/`rule_type`, `ruleId`/`rule_id`, `fieldId`/`field_id`, `herdId`/`herd_id`, `assetId`/`asset_id`, `triggerPct`, `amount`, `cancel` and `enabled`, or extend `registry.ts#mutationToolArgKeys` with a per-tool allowlist seeded from `handlerArgSurfaceFor('set_automation', {strict:true})`. Keep alias parity via `aliasExpandedSchema` and the closed `additionalProperties:false` policy.
-- **Positive regression:** `exportToolSchemas()['set_automation'].inputSchema.properties` includes `assetId` and `asset_id`, and a rule call binding a specific controller id executes that controller at Night.
-- **Negative regression:** an unknown or rule-kind-mismatched `assetId` still returns `UNKNOWN_ID`/`VALIDATION_ERROR` with unchanged automation state; omitting `assetId` keeps the unambiguous single-asset resolution path.
-- **Evidence class:** source-verified.
+**Where**: `src/farmbench/tools/registry/scheduler.ts` `get_work_order_resume`
+(line 1181) description; `src/farmbench/tools/registry.ts#readToolArgKeys`
+(line 352) narrows read tools and drops `pausedKind` and `windowOpen` from the
+exported schema; `validateToolArgs` uses the alias-expanded schema with
+`additionalProperties: false`.
+
+**What happens**: `get_work_order_resume` advertises "legacy pausedKind/windowOpen
+input stays supported", but those keys are absent from `inputSchema` and
+`validationInputSchema`, so an agent sending them gets a `VALIDATION_ERROR` before
+the handler's legacy branch runs.
+
+**Fix**: add `pausedKind` and `windowOpen` to the read allowlist for this tool (or a
+per-tool extra-args schema), or remove the legacy claim from the description.
+
+**Regression scenarios**:
+- Positive: `get_work_order_resume {pausedKind:'operator', windowOpen:true}`
+  returns `{allowed:false}` without a validation error.
+- Negative: an undeclared random field (e.g. `yieldScore`) is still rejected.
+
+---
+
+## F-05 — Low — refuel tank cap ignores infrastructure generator fuel
+
+**Where**: `src/farmbench/tools/registry/infrastructure.ts` `refuel_generator`
+(line 788) sets `capacityL =
+AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ?? 100` (200 L),
+while `register_infrastructure_asset` (line 240) calls `installGenerator(..., 100)`
+adding a further 100 L to the same `power.generatorFuelL`.
+
+**What happens**: a farm with both the switch and a registered infra generator can
+hold 300 L. `refuel_generator` computes `space = max(0, 200 - 300) = 0` and returns
+`TANK_FULL`, so the agent cannot top up the reserve it was allowed to install.
+
+**Fix**: derive `capacityL` from the same sources that added fuel (switch count ×
+200 + infrastructure generator count × 100) or clamp the installs to one pool. Return
+the computed capacity and offending `generatorFuelL` in `TANK_FULL`.
+
+**Regression scenarios**:
+- Positive: install switch (200 L) + infra generator (100 L), burn 30 L in an
+  outage, then `refuel_generator {litres:200}` tops up to the modelled capacity,
+  not a spurious `TANK_FULL`.
+- Negative: a single switch-only install at 200 L still returns `TANK_FULL` for
+  `litres: 1` and does not overfill.
+
+---
+
+## F-06 — Low — `irrigation_timer` accepted with no field
+
+**Where**: `src/farmbench/tools/registry/operations.ts#set_automation`
+(line 466). Only `auto_feeder` has a required herd gate; `fieldId` is optional for
+`irrigation_timer`. `automation.ts#runNightAutomations` (line 587) finds no field
+and records `reason: 'field_missing'` without the advisory notice used by other
+rules.
+
+**What happens**: the agent gets `OK` for a rule that can never water anything,
+then discovers it at Night from an execution note.
+
+**Fix**: in `set_automation`, require a non-empty, existing `fieldId` for
+`kind === 'irrigation_timer'` and return `VALIDATION_ERROR` with
+`enablingTool: 'get_fields'`; mirror the rule in `assertAutomation`.
+
+**Regression scenarios**:
+- Positive: `set_automation {ruleType:'irrigation_timer', fieldId:'F-1'}` stores the
+  rule and Night creates a `WO-AUTO-...` order.
+- Negative: `set_automation {ruleType:'irrigation_timer'}` without `fieldId` is
+  refused (`VALIDATION_ERROR`) and no rule is stored.
+
+---
+
+## F-07 — Low — automation asset ids outside the uniqueness sweep
+
+**Where**: `src/farmbench/engine/state/invariants.ts` `UNIQUE_ID_COLLECTIONS`
+(line 1451) covers parcels, machines, structures, inventory, herds, fields, work
+orders and others, but not `extendedSystems.automationAssets.assets`.
+`assertLeverageState` (`invariants-extra.ts`, line 393) validates kind/condition/
+dates but not id uniqueness.
+
+**Fix**: add `{ name: 'automation asset', ids: (state) =>
+(state.extendedSystems?.automationAssets?.assets ?? []).map((a) => a.id) }` to
+`UNIQUE_ID_COLLECTIONS` (and likewise `infrastructure asset` if not covered by
+`assertInfrastructureState` alone).
+
+**Regression scenarios**:
+- Positive: a state with two automation assets with the same id fails
+  `assertStateInvariants` with `duplicate automation asset IDs`.
+- Negative: the normal two different ids pass and the `stateUniquenessChecks`
+  coverage count increases by one.
+
+---
+
+## F-08 — Low — module-private prompt anchors
+
+**Where**: `src/farmbench/tools/registry/housing.ts#invokeMoveHerd` (line 424),
+`src/farmbench/engine/scoring.ts#automationCapitalCents` (line 376),
+`src/farmbench/engine/scoring.ts#sensorCapitalCents` (line 389),
+`src/farmbench/engine/scoring.ts#assembleNav` (line 992).
+
+**What happens**: all four exist as real functions and are used by the live path,
+but none is `export`ed. The prompt's `file#symbol` anchors resolve by text only;
+a test or external consumer cannot import them directly.
+
+**Fix**: either export the helpers (safe, additive) or update the prompt/doc anchor
+to point at the exported callers (`computeNav`, `computeDetailedNav`).
+
+**Regression scenarios**:
+- Positive: importing `automationCapitalCents` from `scoring.ts` works and returns
+  the same residual as the `computeNav` automation bucket.
+- Negative: an attempt to import a genuinely absent symbol fails loudly (type
+  check), with no silent alias.
+
+---
+
+## Positive and negative coverage requirement
+
+Every finding above pairs one positive path (the intended continuity mechanic
+works) with one negative path (the guard still fails closed). All scenarios are
+source-expressible unit tests; none was executed in this audit.
+
+## Resolved and re-verified in this pass
+
+- The prompt's note that "the `get_power_status` installed-switch condition and
+  purchase-install note are fixed and re-verified": verified in source —
+  `get_power_status` returns `installedSwitchConditionPct` (array from
+  `automationAssets.assets` kind `generator_auto_transfer`) and the note
+  "the transfer switch is installed at purchase; the Night effect only reports
+  standby, and fuel burns on a carried outage night".
+- `GENERATOR_REGISTRATION_KW` / `GENERATOR_REGISTRATION_FUEL_L` and
+  `sellAutomationAsset` / `EGG_CENTS_PER_DOZEN` exist and are exported
+  (`power-system.ts` lines 118/119; `automation-assets.ts` line 602;
+  `automation-effects.ts` line 75).

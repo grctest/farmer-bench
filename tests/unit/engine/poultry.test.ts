@@ -3,15 +3,18 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   advanceHatcheryNight,
   advanceLayerProgramNight,
   layerLayMultiplier,
   layerProductionFactor,
+  nextLayerShellQualityPct,
   placeChicks,
   poultryAlerts,
+  poultryFlockObservation,
   registerPoultryCycle,
   setIncubatorEggs,
   setLayerLightProgram,
@@ -424,6 +427,158 @@ describe('poultry lifecycle and hatchery', () => {
         enablingTool: 'manage_poultry action=status',
       });
     }
+  });
+
+  test('status agrees with the live factor and publishes molt state', async () => {
+    const run = await createRun({ seed: 'poultry-status-readout' });
+    const session = createSession(run);
+    await invokeTool(session, 'manage_poultry', {
+      action: 'register',
+      herdId: HERD,
+    });
+    const herd = session.run.state.livestock[0];
+    if (herd === undefined) throw new TypeError('missing herd');
+    const expectedBefore = layerProductionFactor(
+      herd,
+      session.run.state.clock,
+    ).multiplier;
+    const before = await invokeTool(session, 'manage_poultry', {
+      action: 'status',
+    });
+    const beforeHerd = (
+      before.data as {
+        herds?: {
+          layMultiplier?: number;
+          batches?: { layMultiplier?: number; moltDay?: number | null }[];
+        }[];
+      }
+    ).herds?.[0];
+    expect(beforeHerd?.layMultiplier).toBe(expectedBefore);
+    expect(beforeHerd?.batches?.[0]?.layMultiplier).toBe(expectedBefore);
+    expect(beforeHerd?.batches?.[0]?.moltDay).toBeNull();
+
+    const molt = await invokeTool(session, 'manage_poultry', {
+      action: 'molt',
+      herdId: HERD,
+    });
+    expect(molt.code).toBe('OK');
+    const after = await invokeTool(session, 'manage_poultry', {
+      action: 'status',
+    });
+    const afterHerd = (
+      after.data as {
+        herds?: {
+          layMultiplier?: number;
+          moltRecoveryRemaining?: number;
+          batches?: { layMultiplier?: number; moltDay?: number | null }[];
+        }[];
+      }
+    ).herds?.[0];
+    expect(afterHerd?.layMultiplier).toBe(0.15);
+    expect(afterHerd?.batches?.[0]?.layMultiplier).toBe(0.15);
+    expect(afterHerd?.batches?.[0]?.moltDay).toBe(session.run.state.clock.day);
+    expect(afterHerd?.moltRecoveryRemaining).toBe(45);
+  });
+
+  test('light programme changes are priced and unchanged repeats are free', async () => {
+    const run = await createRun({ seed: 'poultry-light-cost' });
+    const session = createSession(run);
+    await invokeTool(session, 'manage_poultry', {
+      action: 'register',
+      herdId: HERD,
+    });
+    const cashBefore = session.run.state.finance.cashCents;
+    const utilitiesBefore = accountBalanceCents(
+      session.run.state.ledger,
+      'utilities',
+    );
+    const changed = await invokeTool(session, 'manage_poultry', {
+      action: 'light',
+      herdId: HERD,
+      hours: 16,
+    });
+    expect(changed.code).toBe('OK');
+    expect(changed.data).toMatchObject({ costCents: 450 });
+    expect(cashBefore - session.run.state.finance.cashCents).toBe(450);
+    expect(
+      accountBalanceCents(session.run.state.ledger, 'utilities') -
+        utilitiesBefore,
+    ).toBe(450);
+
+    const cashAfterChange = session.run.state.finance.cashCents;
+    const repeat = await invokeTool(session, 'manage_poultry', {
+      action: 'light',
+      herdId: HERD,
+      hours: 16,
+    });
+    expect(repeat.code).toBe('OK');
+    expect(repeat.data).toMatchObject({ costCents: 0 });
+    expect(session.run.state.finance.cashCents).toBe(cashAfterChange);
+
+    const broke = {
+      ...session.run.state,
+      finance: { ...session.run.state.finance, cashCents: 0 },
+    };
+    const refused = setLayerLightProgram(broke, HERD, 14, broke.clock);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.code).toBe('INSUFFICIENT_FUNDS');
+    expect(
+      session.run.state.livestock[0]?.poultryCycle?.batches[0]
+        ?.photoperiodHours,
+    ).toBe(16);
+  });
+
+  test('night shell quality follows live health and feed sufficiency', async () => {
+    expect(nextLayerShellQualityPct(100, 20, 0)).toBeLessThan(100);
+    const run = await createRun({ seed: 'poultry-shell-quality' });
+    const session = createSession(run);
+    await invokeTool(session, 'manage_poultry', {
+      action: 'register',
+      herdId: HERD,
+    });
+    let current = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        livestock: session.run.state.livestock.map((candidate) =>
+          candidate.id === HERD
+            ? {
+                ...candidate,
+                healthPct: 20,
+                feedReserveKg: 0,
+                waterReserveL: 100,
+              }
+            : candidate,
+        ),
+      },
+    };
+    for (let index = 0; index < 8; index++) current = endPhase(current);
+    expect(
+      current.state.livestock[0]?.poultryCycle?.batches[0]?.shellQualityPct,
+    ).toBeLessThan(100);
+  });
+
+  test('healthy young layers point to status, mature layers point to molt', async () => {
+    const run = await createRun({ seed: 'poultry-molt-cue' });
+    const registeredState = registered(run.state);
+    const herd = registeredState.livestock[0];
+    if (herd === undefined) throw new TypeError('missing herd');
+    const young = poultryFlockObservation(herd, registeredState.clock);
+    expect(young.daysToMolt).toBeGreaterThan(0);
+    expect(young.enablingAction).toBe('manage_poultry action=status');
+    const matureHerd: FarmState = {
+      ...herd,
+      poultryCycle: {
+        ...(herd.poultryCycle as NonNullable<typeof herd.poultryCycle>),
+        batches: (herd.poultryCycle?.batches ?? []).map((batch) => ({
+          ...batch,
+          ageOffsetDays: 300,
+        })),
+      },
+    };
+    const mature = poultryFlockObservation(matureHerd, registeredState.clock);
+    expect(mature.daysToMolt).toBe(0);
+    expect(mature.enablingAction).toBe('manage_poultry action=molt');
   });
 });
 

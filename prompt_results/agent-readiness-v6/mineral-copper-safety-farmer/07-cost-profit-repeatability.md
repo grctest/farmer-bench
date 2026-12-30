@@ -1,45 +1,33 @@
-# Stage 7 — Cost, profit and repeatability
+# 07 — Cost, profit and repeatability
 
-**Gate result:** Technical support **partially functional** (repeatability blocked by MC-01). Economic viability **Not verifiable** by source-only audit. **source-verified** / **committed-artifact** as labelled.
-
-## Full trace
-
-| Field | Detail |
-|---|---|
-| Public tool / action | `buy_input`/`inputs` for the mineral lot (catalog-priced), `manage_livestock action=minerals`, `manage_livestock action=feed`, `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`, `sell_product`/live-sale outlets after withdrawal. |
-| Exact schema | `buy_input` catalog-priced with `quantity` and `productId` (`lat.md/tool-catalog.md`); `manage_livestock` admits `inventoryLotId`/`quantityKg`; finance read tools from `finance.ts`/`finance-tax.ts` (orders 26-27). |
-| Registration / availability | All registered once; finance read tools phase `*`/M-A-E per catalog; no persona-specific tool. |
-| Handler | `mineralsFollowup` debits proportional `lot.quantity` and `lot.valueCents` (733-742); toxic dose posts a balanced vet/cash entry (784-803) and derives `finance.cashCents` from the posted ledger (816) — so the cash/ledger invariant holds on the next tick (`lat.md/finance.md#Final finance parity pass`). |
-| Engine mutation | `supplementMinerals` adds kg and +0.5 health; `applyMineralTick` consumes daily need; `applyCopperPoisoning` writes down head/value once per application; `livestockNavValueCents` (`zone-observability.ts` 321-362) rescales terminal herd value by surviving head/health/condition vs the opening baseline. `postLedgerEntry` (`ledger.ts` 150-191) rejects unbalanced postings and appends a monotonic `POST-` sequence. `assertStateInvariants` (`state/invariants.ts` 127) and `assertLedgerBalanced` (`ledger.ts` 438) guard snapshots. |
-| Scheduler / Night caller | Night `applyMineralTick` (tick line 321) and `applyNightlyCopperDose` (line 1949); finance Night composer (`finance-system.ts#createFinanceSystem`) posts obligations/interest on fixed order; no mineral-specific Night cash posting. |
-| Persisted state & invariants | `finance.cashCents` derived from ledger; `inventory` lot value/quantity debited once; copper stamps bounded (16); treatments and individual withdrawal persisted; year-boundary stamps use `yearIndex/day`; `scoreFarmRun` (`scoring.ts` 1291) reads terminal balances and returns both bases. |
-| Observation / alert | `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`, `get_upcoming_obligations` publish the payable wall; `get_herd_status`/`get_welfare_report` publish herd value/condition inputs; `COPPER_TOXICITY` result carries vet cost/deaths/withdrawal. |
-| Ledger / NAV | Non-toxic mineral dose has **no cash posting**: its cost is realised as reduced inventory NAV at dosing (lot value debited, no herd value credit). Toxic dose posts `veterinary`/`cash` once. Death/value loss moves NAV once per application through `livestockNavValueCents`. |
-| Exact source symbols | `registry-livestock-followups.ts#mineralsFollowup`; `livestock-nutrition.ts#supplementMinerals`, `#applyMineralTick`, `#applyCopperPoisoning`; `ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#assertLedgerBalanced`; `zone-observability.ts#livestockNavValueCents`; `scoring.ts#scoreFarmRun`, `#computeNav`, `#computeDetailedNav`; `state/invariants.ts#assertStateInvariants`. |
-| Evidence class | **source-verified**; committed reference figures **committed-artifact** |
+## Scope
+Follow mineral purchases, inventory consumption, veterinary bills, condition/survival changes, and terminal herd NAV through a second dosing cycle; distinguish technical support from economic viability.
 
 ## Evidence matrix
 
-| Material claim | Class | Source | Result |
-|---|---|---|---|
-| Mineral purchase/debit, vet bill and value write-down settle once per dose | source-verified | handler + engine + ledger call sites | Confirmed for one dose; duplicate for MC-01 path |
-| Cash/ledger invariant survives the posting | source-verified | `finance.cashCents` from `accountBalanceCents`; `assertLedgerBalanced` | Confirmed |
-| NAV includes surviving herd value and excludes phantom value | source-verified | `livestockNavValueCents` bounded ratios; `scoreFarmRun` | Confirmed |
-| Second mineral dosing cycle works | source-verified | handler has no cross-cycle guard; ticks/stamps keyed by year/day | Confirmed for clean minerals |
-| Second copper dose settles once | source-verified | no stamp/guard in minerals path; Night keyed only on stamp | **No — MC-01** |
-| Persona profitability demonstrated | committed-artifact/source-verified | no persona lens; reference seeds 1-3 `profitable:false` (`lat.md/validity-evidence.md`, `docs/reference/scripted-year-baseline.json`); balancing has no direct revenue line | **Not verifiable** |
+| Sub-check | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Purchase mineral | `order_input` with `mineral-mix` / `sheep-mineral` (catalog feed products, 200 / 240 c/kg), delivered next morning; purchase price is catalog-derived | `inputs` registry | `order_input` | Cash→prepaid expense at order; delivery creates an inventory lot (inventory debit `prepaid_expenses` credit) | Delivery on morning tick (`input-market.ts:1055`) | Inventory lot persists with `valueCents` | `get_inventory` shows `inventoryKg` | Ledger `inventory` asset + prepaid | `input-market.ts` | source-verified |
+| Consumption | `manage_livestock action=minerals` debits the lot quantity and pro-rata value; the **handler posts no ledger entry** (F-07) | — | `mineralsFollowup` | Inventory asset falls; NAV falls through state inventory valuation | — | Invariant inventory ≥0 | `inventoryKg` returned | No `feed`/expense posting; NAV still moves via state | `registry-livestock-followups.ts#mineralsFollowup` | source-verified |
+| Minimum daily cost | `MINERAL_KG_PER_HEAD_DAY = 0.02` kg/head/day; at 200 c/kg a 80-head flock consumes ~1.6 kg/day (~320 c/day, ~116,800 c/year); `sheep-mineral` at 240 c/kg is ~384 c/day (~140,160 c/year). Opening cash is 10,000,000 c | Pure arithmetic from source constants | — | — | — | — | — | — | `livestock-nutrition.ts#MINERAL_KG_PER_HEAD_DAY` | source-verified (arithmetic only, not a profitability claim) |
+| Vet bill | Copper poison posts `COPPER_POISONING_VET_BASE_CENTS = 5,000` + `750` per head (`veterinary` debit, `cash` credit) in the minerals handler; the nightly tick path posts none (F-04) | — | `mineralsFollowup`, `postLedgerEntry` | Cash reduced; finance cash updated from ledger | — | Ledger once per handler call | `vetCostCents` in response | Yes (`veterinary`/`cash`) | `livestock-nutrition.ts#COPPER_POISONING_VET_BASE_CENTS` | source-verified |
+| Condition/survival | Copper: −(6+22×severity) health, deaths = floor(head×severity×0.2); deficiency: −1.5×severity health/night plus condition drift; mortality codified in `dailyMortality`; `herdSufficiency` writes health/condition | Engine | `applyCopperPoisoning`, `herdSufficiency`, `dailyMortality` | State mutated; `settleMortality` writes off value once | Night tick | Persisted health/head/value | `deathsHead`, `conditionScore`, mortality notices | Mortality write-down | `livestock-tick-helpers.ts`, `livestock-reserves.ts` | source-verified |
+| Terminal herd NAV | `livestockNavValueCents(opening, herd)` rescales opening value by headRatio (≤1.5), healthRatio (≤1.2), conditionRatio (≤1.2); bought herds use `noOpeningHerdNavCents`; `scoreFarmRun` calls `environmentalQualityBreakdown` → `livestock` bucket | `scoreFarmRun` (scoring.ts:1408) | — | — | — | `livestockNavValueCents` reads state; `scoreFarmRun` returns holding/forced bases | `get_nav_breakdown` exposes the bucket | Yes, `livestock` bucket | `zone-observability.ts#livestockNavValueCents` (397), `scoring.ts#scoreFarmRun` (1408) | source-verified |
+| Repeatability (second dosing cycle) | Mineral inventory/flag loop is stateless and repeatable; copper handler has no per-tick dedupe and can stack; `copperDoseStamps` caps at 16 (invariant enforces uniqueness) | — | — | — | — | As F-04/F-05 | — | — | `livestock-nutrition.ts#copperDoseStampKey`, `invariants-livestock.ts` | source-verified |
+| Economic viability | Not re-probed. No fixed-seed dispatcher run. Generic reference profitability is not evidence for this persona. | — | — | — | — | — | — | — | — | none |
 
-## Technical result
+## Trace
 
-Partially functional. Clean mineral balancing repeats safely across cycles and years; the copper path does not (MC-01). Postings are balanced and NAV consumes persisted truth, so there is no money mint in the single-dose path.
+- **Exposed**: purchase, dosing, observation and NAV surfaces exist in the public registry.
+- **Reachable**: an agent can buy a sheep herd, order mineral lots, dose and read NAV with opening cash.
+- **Executed**: all mutations are synchronous and persisted; the sale/withdrawal path settles value through the ledger.
+- **Effective**: health/head/condition feed the herd bucket; mineral purchase and vet cost hit the ledger; mineral consumption lowers NAV via state inventory but is absent from the ledger (F-07).
+- **Observable**: `inventoryKg`, `vetCostCents`, `deathsHead`, `get_nav_breakdown`; the direct dose response still omits `attributionCapped`/`attributionCapHead` (F-02).
+- **Settled & durable**: herd NAV is scored once by `scoreFarmRun` using the single `livestockNavValueCents` authority; state survives tick/year boundaries.
+- **Repeatable**: a second dosing cycle works; same-tick duplicate IDs (F-05) and nightly re-poisoning (F-04) are the repeatability defects.
 
-## Economic result
+## Stage result
 
-**Not verifiable.** No runtime probe was authorized and no trace-mineral persona lens is committed (`grep` found no `mineral`/`copper` lane in `src/farmbench/runner`). The only priced effects are avoided loss (health/condition/survival preserved) and incurred costs (lot value + veterinary bill), so a profitability claim would require a fixed-seed persona run that this audit did not perform. The committed generic reference is unprofitable on all three seeds and cannot proxy for this persona.
+- **Technical support: partially functional** (source-verified).
+- **Economic viability: not verifiable** without a fixed-seed 365-day probe; the source-level arithmetic shows mineral inputs are cheap relative to opening cash, while a copper poisoning event carries a real vet bill and head loss. No profitability claim is made.
 
-## Repeatability / guard paths
-
-- Invalid lot / non-kg unit / non-positive or over-quantity → `INSUFFICIENT_INVENTORY` / `VALIDATION_ERROR` with state unchanged (`mineralsFollowup` 706-732).
-- Caller `clearDeficiencies` / deficiency labels → ignored and echoed, no effect (stage 3).
-- Same-day repeated copper minerals dose → MC-01 (second synchronous poisoning + Night third); guard fix proposed in `findings-and-fixes.md`.
-- Year boundary → stamps and treatments keyed by year/day/tick; no stale cover carried.

@@ -1,0 +1,54 @@
+{
+  "baseline": {
+    "standing": null,
+    "ranked": [
+      {
+        "buyerId": "direct_csa",
+        "basisCents": 0,
+        "netRevenueCents": 278280
+      },
+      {
+        "buyerId": "coop_contract",
+        "basisCents": 0,
+        "netRevenueCents": 233723
+      },
+      {
+        "buyerId": "spot_elevator",
+        "basisCents": 0,
+        "netRevenueCents": 226670
+      }
+    ],
+    "haulCode": "OK",
+    "settleCode": "OK",
+    "settlementCents": 225310,
+    "realizedPriceCentsPerBu": 469,
+    "basisCentsPerBu": 0,
+    "cashDelta": 225310
+  },
+  "missed": {
+    "standing": 64,
+    "ranked": [
+      {
+        "buyerId": "direct_csa",
+        "basisCents": 0,
+        "netRevenueCents": 278280
+      },
+      {
+        "buyerId": "coop_contract",
+        "basisCents": -6000,
+        "netRevenueCents": 227723
+      },
+      {
+        "buyerId": "spot_elevator",
+        "basisCents": 0,
+        "netRevenueCents": 226670
+      }
+    ],
+    "haulCode": "OK",
+    "settleCode": "OK",
+    "settlementCents": 220930,
+    "realizedPriceCentsPerBu": 457,
+    "basisCentsPerBu": -12,
+    "cashDelta": 220930
+  }
+}

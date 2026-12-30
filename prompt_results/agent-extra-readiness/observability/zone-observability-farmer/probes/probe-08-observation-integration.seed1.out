@@ -1,0 +1,53 @@
+{
+  "observationKeys": [
+    "activity",
+    "advisoryProjection",
+    "alerts",
+    "allowExternalLabor",
+    "capabilities",
+    "capacity",
+    "cashCents",
+    "cashFlow",
+    "catalogues",
+    "climate",
+    "contractor",
+    "crewHint",
+    "crewHired",
+    "date",
+    "day",
+    "deadlines",
+    "diversified",
+    "domains",
+    "externalities",
+    "fieldCount"
+  ],
+  "zoneAlertInObservation": {
+    "id": "ZONE_STRESS_ALERT:F-001:Z-01",
+    "kind": "event",
+    "message": "[ZONE_STRESS_ALERT] Zone Z-01 on F-001 stressed (pest 0.8, disease 0, spray 0). Cause: zone Z-01 stress max=80% <- last scouted y0d5 <- sensor noise preserved; only sensor-covered zones tighten reads",
+    "severity": "critical",
+    "requires": "scout_field on the stressed zone, then treat pest/disease pressure",
+    "causeChain": [
+      "zone Z-01 stress max=80%",
+      "last scouted y0d5",
+      "sensor noise preserved; only sensor-covered zones tighten reads"
+    ],
+    "zoneAlertType": "ZONE_STRESS_ALERT",
+    "nativeSeverity": "critical",
+    "enablingTool": "scout_field",
+    "data": {
+      "zoneAlertType": "ZONE_STRESS_ALERT",
+      "causeChain": [
+        "zone Z-01 stress max=80%",
+        "last scouted y0d5",
+        "sensor noise preserved; only sensor-covered zones tighten reads"
+      ],
+      "zoneId": "Z-01",
+      "fieldId": "F-001"
+    }
+  },
+  "alertsWithZoneType": [
+    "ZONE_STRESS_ALERT:F-001:Z-01"
+  ],
+  "alertsWithCauseChain": 1
+}

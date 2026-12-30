@@ -1,47 +1,64 @@
-# Stage 1 — Identity and catalog (`compost`)
+# Stage 01 — Identity and catalog
 
-Result: **fully functional** (one Low drift finding, F-05). Evidence class: **source-verified**.
+**Stage verdict: functional, with duplicated price authority (C-3).**
+`compost` is a single catalogue-backed input product and a matching engine
+amendment profile; price, unit and provenance are validated and the charge is
+state-derived (no caller price). No caller-supplied price or quantity reaches
+the amendment charge.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | One engine profile `AMENDMENT_PROFILES.compost`; one catalog row `soil_amendment.json#compost`; no duplicate id (loader rejects duplicates). |
-| Reachable | pass | Catalog loaded at run creation via `loadProductCatalog`; no domain prerequisite for the amendment tool. |
-| Executed | pass | Price lookup `catalogAmendmentPriceCentsPerAcre` reads catalog row before posting. |
-| Effective | pass | Profile supplies uptake/water/N/persistence to downstream consumers (stage 3/5). |
-| Observable | pass | `get_amendment_status` returns records + derived factors. |
-| Settled/durable | pass | Price is catalog-derived; no caller price path. |
-| Repeatable/economical | pass | Catalog validation is deterministic. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Engine profile `AMENDMENT_PROFILES.compost` exists with uptake 1.04 / water 0.08 / N 18 / 365 days | pass | source-verified | `src/farmbench/engine/soil-amendments.ts:28-37` |
+| Catalog row `soil_amendment.json#compost` at 4,200¢ per `acre` | pass | source-verified | `src/farmbench/catalog/data/products/soil_amendment.json` |
+| Catalog loading + validation of the row | pass | source-verified | `catalog/products.ts#ProductCatalogSchema` (`:177`), `#loadProductCatalog` (`:211`), `#parseProductCategoryFile`; category `soil_amendment` in `ProductCategorySchema` (`:9`) |
+| Product manifest lists `soil_amendment` category and `coop_standard` offers it | pass | source-verified | `catalog/data/products/manifest.json` (`product_categories`, `supplier_policies`) |
+| Provenance carried by the catalog row | pass (marked low confidence estimate) | source-verified | `soil_amendment.json#compost.provenance` |
+| Registered exactly once as a provider-visible tool | pass | source-verified | `tools/registry/soil-amendments.ts#soilAmendmentToolEntries` (`apply_soil_amendment` 24.95, `get_amendment_status` 24.96), spread once at `registry.ts:158`; duplicate-name assertion in `registry.ts#TOOL_BY_NAME` |
+| Charge uses one price authority | **fail** | source-verified | profile `costCentsPerAcre` and catalog differ as sources (C-3); the debit reads the imported JSON, the observation advertises the profile |
+| Caller-supplied price/quantity cannot set the charge | pass (state-derived) | source-verified | handler reads only `fieldId` + `amendmentId`; charge = `round(field.acres × catalog price)` |
+| Caller-supplied `priceCents`/`quantity` are echoed or rejected | **fail** | source-verified | admitted by the `field_work` validation schema, dropped without `ignoredArgs` (L-2) |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + schema:** no identity tool; identity is an engine/catalog seam. The applicable
-  mutation is `apply_soil_amendment` (`field_work`, order 24.95, phase `M/A/E`) and read
-  `get_amendment_status` (`field_work`, order 24.96, phase `*`, readOnly). Generated schemas;
-  `input-schema-fallbacks.json#apply_soil_amendment` advertises `amendmentId`/`amendment_id`.
-- **Registration / availability:** `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries`;
-  assembled once by `tools/registry.ts#TOOL_REGISTRY` (duplicate name throws at construction);
-  provider-visible (`placeholder !== true`); `availableToolsForState` applies no extra gate to these entries.
-- **Handler:** `tools/registry/soil-amendments.ts` validates `isAmendmentId(amendmentId)` before calling
-  `applySoilAmendment`.
-- **Engine mutation:** none at identity; the profile is read-only.
-- **Scheduler/Night caller:** none; catalog loaded at startup by `catalog/products.ts#loadProductCatalog`.
-- **Persisted state / invariants:** `ProductCatalogSchema` (integer `amount_cents ≥ 1`, non-empty `unit`,
-  closed provenance), `#parseProductCatalog` rejects duplicate product ids and dangling supplier/index
-  references. Row `compost`: 4,200¢ / `acre`, `supplier_id coop_standard`, provenance `estimate/low`.
-- **Observation/alert:** `get_amendment_status` echoes effective factors from active records.
-- **Ledger/NAV settlement:** purchase price for `order_input` comes from `product.base_price.amount_cents`;
-  application cost from `catalogAmendmentPriceCentsPerAcre` — both resolve to the 4,200¢ catalog row.
-- **Exact symbols:** `engine/soil-amendments.ts#AMENDMENT_PROFILES.compost`,
-  `#catalogAmendmentPriceCentsPerAcre`, `#isAmendmentId`; `catalog/data/products/soil_amendment.json#compost`;
-  `catalog/products.ts#ProductCatalogSchema/#loadProductCatalog/#parseProductCatalog`;
-  `catalog/schemas.ts#CROP_IDS` (closed 17-crop union — validates crop references, not compost itself).
+- **Public tool:** `apply_soil_amendment`, domain `field_work`, action
+  `apply_soil_amendment`, phase `M/A/E`, one registry entry
+  (`src/farmbench/tools/registry/soil-amendments.ts:46-81`), no `available`
+  predicate or `prerequisite` (`registry.ts#availableToolsForState` therefore
+  always admits it in `M/A/E`).
+- **Exported provider schema (closed, `additionalProperties: false`):** keys
+  include `action`, `amendment_id`, `field_id`, `inventoryLotId`, and the
+  domain-wide `field_work` alias set; `amendment_id` is the only product
+  selector and there is no price or quantity argument.
+- **Handler:** checks `isAmendmentId(amendmentId)` (`soil-amendments.ts:76`),
+  then calls `applySoilAmendment(state, fieldId, amendmentId, state.clock)`
+  (`registry/soil-amendments.ts:63-68`) with **no** `options.catalog` and no
+  `requireInventory`.
+- **Engine identity:** `AMENDMENT_PROFILES` (`soil-amendments.ts:28-64`) and
+  `catalogAmendmentPriceCentsPerAcre` (`:90-100`) resolve the catalog row and
+  require `base_price.unit === 'acre'`; missing profile or row returns
+  `UNKNOWN_PRODUCT`.
+- **Persisted state:** one `AmendmentRecord` on `FieldState.amendments`
+  (`state/field-state.ts:226-227`) carrying `amendmentId`, applied day/year,
+  `untilDay`, `durationDays` and `untilYearIndex`.
+- **Ledger/NAV:** `postLedgerEntry` in `applySoilAmendment` (`:308-346`); NAV
+  prices the inventory lot at book value (`scoring.ts:852-853`).
+- **Observation:** `amendmentProfile` in `fieldDecisionProjection`
+  (`observe-alerts.ts:4094-4149`) plus `get_amendment_status`
+  (`registry/soil-amendments.ts:84-116`).
 
-## Caller-price check
+## Notes
 
-A caller-supplied price is **not** trusted: `applySoilAmendment` has no price argument and reads only the
-catalog (or injected `options.catalog`, which is not wired from tool args). `order_input` uses the
-catalog bundle product, not any `priceCents` argument. **F-05 (Low):** the duplicated
-`AMENDMENT_PROFILES.compost.costCentsPerAcre = 4200` literal is never read and can drift from the catalog
-row; single authority fix in [findings-and-fixes.md](findings-and-fixes.md).
+- `CROP_IDS` (`catalog/schemas.ts`) is the closed 17-crop union and correctly
+  does **not** contain `compost`; compost is an input product in the
+  `soil_amendment` product category, not a crop.
+- `isFertilizerProductId` / `fertilizerNutrientApplication`
+  (`engine/fertilizer.ts:6-110`) accept only `fertilizer-n`, `fertilizer-p2o5`
+  and `fertilizer-k2o`, so compost cannot be mis-routed through the synthetic
+  fertilizer work-order path. This is correct separation.
+- The catalog provenance for compost is `{ "source": "estimate", "confidence":
+  "low" }`; that is disclosed, not hidden.
+- **C-3** and **L-2** are recorded in [findings-and-fixes.md](findings-and-fixes.md).
+- Runtime path not probed.
+

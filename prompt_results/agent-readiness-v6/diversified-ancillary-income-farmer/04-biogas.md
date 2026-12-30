@@ -1,130 +1,58 @@
-# Stage 4 - Biogas
+# 4. Biogas
 
-**Audit header:** seed `1` (designated) - ruleset `realism_v1` - opening `standard` -
-horizon 365 days / 1,460 ticks - source-only, runtime **not re-probed**.
+## Header
+
+- **Seed:** `1`, fixed-seed public-dispatcher probe executed (`probes/probe-18-biogas.ts`).
+- **Ruleset:** `realism_v1`. **Opening:** canonical `standard`. **Horizon:** 365 days / 1,460 ticks.
+- **Evidence classes:** `source-verified`; `source-derived arithmetic`; `runtime-probed` (seed `1`).
 
 ## Scope
 
-Reach the herd-size gate, build a digester, settle its annual contract revenue exactly once,
-and return digestate nutrients to a field through the soil path. Establish whether any biogas
-settlement has a live Night caller.
-
-## Tool surface
-
-| Tool | Domain / phase | Registration | Availability | Handler -> engine |
-| --- | --- | --- | --- | --- |
-| `build_digester` | markets / `M/A/E` | `diversification.ts#diversificationToolEntries` order 133 | none | `buildDigester` |
-| `settle_biogas_revenue` | markets / `M/A/E` | order 134 | none | `settleBiogasRevenue` |
-| `apply_digestate` | markets / `M/A/E` | order 135 | none | `applyDigestate` -> `soil.ts#applyNutrients` |
-| `retire_enterprise` | markets / `M/A/E` | order 137 | none | `retireDiversifiedEnterprise` (stage 6) |
-
-## Trace
-
-### `build_digester`
-
-- **Exact schema:** generated; handler reads no argument.
-- **Registration / availability:** one entry, `markets`, `M/A/E`, no predicate.
-- **Handler:** `diversification.ts` -> `buildDigester`.
-- **Engine mutation:** sums all herd head; below `DIGESTER_MIN_HEAD` (100) returns
-  `SCALE_NOT_MET` with `requiredHead`, `currentHead`, `navDeltaCents` and
-  `enablingTool: 'buy_livestock'`. Requires `powerAvailable(state)`
-  (`PRECONDITION_FAILED` naming `buy_automation`/`refuel_generator`), refuses a second digester
-  (`ALREADY_BUILT`), checks cash (2,000,000c, `INSUFFICIENT_FUNDS`), posts `equipment`/`cash`
-  capital and `losses`/`accounts_payable` decommission (10%), and appends a structure and one
-  `DigesterState`.
-- **Opening reachability:** the opening herd has 60 head (`scenario.ts`), so the agent must buy
-  at least 40 more; layer purchase is 350c/head, so the gate is reachable for 14,000 cents.
-- **Scheduler / Night caller:** none.
-- **Persisted state / invariants:** `extendedSystems.diversified.digesters` (validated ids,
-  dates, non-negative capital/revenue/liability by `assertDiversifiedState`; collection cap 20
-  though only one can be built) and a `structures[]` row.
-- **Observation / alert:** `get_enterprise_status.digesterStatus` publishes `herdHead`,
-  `requiredHead`, `headShortfall`, `gateMet`, `flatRevenue`, `condition`,
-  `settlementDueDay: 365`, `lastSettledYearIndex`, digestate lots and `enablingTool`.
-  The enabling tool is `buy_livestock` whenever no digester exists - even when the herd gate is
-  already met and `build_digester` is the real next step (F18-20).
-- **Ledger / NAV settlement:** structure resale 60% of capital enters `structures`; decommission
-  enters `obligations`; cash falls by capital.
-- **Evidence class:** source-verified.
-
-### `settle_biogas_revenue`
-
-- **Exact schema:** generated; handler reads no argument.
-- **Registration / availability:** one entry, `M/A/E`, no predicate.
-- **Handler:** `diversification.ts` -> `settleBiogasRevenue`; the tool then rewrites
-  `revenueCents` to `DIGESTER_ANNUAL_REVENUE_CENTS` and publishes `flatCashCents`,
-  `digestateCoproductCents` and `coproductInventoryCents` (F18-23).
-- **Engine mutation:** requires a digester (`PRECONDITION_FAILED`, names `build_digester`);
-  refuses `ALREADY_SETTLED` on `lastSettledYearIndex` or the `biogas-settlement:` once key;
-  posts `cash`/`other_income` for the flat 1,000,000c contract; books digestate inventory
-  (`inventory` debit / `other_income` credit, value 2c/kg) and charges its production value plus
-  1c/kg handling to cash (`fertilizer` debit / `cash` credit); appends one `digestate` inventory
-  lot `DIGESTATE-<digester>-<year>`; stamps `lastSettledYearIndex`.
-- **No day gate:** unlike energy settlement, it pays on any day, including day 1, while status
-  says `settlementDueDay: 365` (F18-14).
-- **Scheduler / Night caller:** **none** - manual tool only. No Night pass settles biogas.
-- **Persisted state / invariants:** digester stamp and the digestate inventory lot. There is no
-  once guard on the digestate lot id beyond the settlement once key.
-- **Observation / alert:** `digesterStatus` and the `energyExport` slice (when the digester NAV
-  delta is positive - it is exactly 0, so that branch is effectively meter-only).
-- **Ledger / NAV settlement:** 1,000,000c income once per year; the digestate leg is NAV-neutral
-  (cash down, inventory up by the same value) plus a 1,000c handling cost; applying it later
-  moves inventory value to fertilizer expense and adds soil N.
-- **Evidence class:** source-verified + committed-artifact (`tests/energy-settlement.test.ts`
-  pins the production-cost postings and the gross `flatCashCents` label).
-
-### `apply_digestate`
-
-- **Exact schema:** generated; `fieldId`/`field_id` is kept because the description names a
-  field.
-- **Registration / availability:** one entry, `M/A/E`, no predicate.
-- **Handler:** `diversification.ts` -> `applyDigestate`.
-- **Engine mutation:** refuses without an installed digester (`PRECONDITION_FAILED`, names
-  `build_digester`), unknown field, energy field (`FIELD_IS_ENERGY_SITE`), a second application
-  on the same field/day (`ALREADY_APPLIED`), or no positive digestate lot (`NO_DIGESTATE_INPUT`,
-  mapped by the tool to registered `INVENTORY_SHORT` with `engineCode`). It consumes at most
-  `max(1, round(acres))` kg, posts `fertilizer`/`inventory` for the consumed value, applies
-  `nitrogenKgHa = max(1, round(kg*0.075))` through `soil.ts#applyNutrients`, adds residue, and
-  stamps the field's last application.
-- **Stranding:** after the digester is retired, digestate lots remain but this tool refuses;
-  `byproductSaleGate` refuses to sell digestate at every sale path. The lot is unreachable
-  (F18-15).
-- **Scheduler / Night caller:** none.
-- **Persisted state / invariants:** field `lastDigestateDay/YearIndex`; inventory.
-- **Observation / alert:** digestate lots published by `get_enterprise_status`.
-- **Ledger / NAV settlement:** inventory value down, fertilizer expense up, soil N up (priced
-  through the soil-quality NAV bucket).
-- **Evidence class:** source-verified.
+`build_digester`, `settle_biogas_revenue`, and `apply_digestate`; verify herd-size gate, structure/NAV, annual revenue idempotency, nutrient return, and any live Night caller.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Three actions registered once, correct domain/phase, provider-visible | source-verified | orders 133-135 | pass |
-| 2 | The 100-head gate is reachable from the 60-head opening | source-verified | `DIGESTER_MIN_HEAD`; opening head 60; layer 350c/head | pass (buy 40) |
-| 3 | A second digester is refused | source-verified | `ALREADY_BUILT` | pass |
-| 4 | Structure and decommission enter NAV once | source-verified | `structures` + `accounts_payable` -> `obligations` | pass |
-| 5 | Annual revenue settles once per year | source-verified | `lastSettledYearIndex` + `biogas-settlement:` once key | pass |
-| 6 | Settlement timing agrees with the published due day | source-verified | no day check; status says 365 | **fail** (F18-14) |
-| 7 | Reported revenue equals realized cash from the settlement | source-verified | tool overrides with gross; cash moves by revenue - value - handling | **fail** (F18-23, Low) |
-| 8 | Digestate returns nutrients through the soil path | source-verified | `soil.ts#applyNutrients` | pass |
-| 9 | Digestate remains usable after the digester is retired | source-verified | digester-presence gate in `applyDigestate` | **fail** (F18-15) |
-| 10 | Any biogas settlement runs automatically at Night | source-verified | no caller of `settleBiogasRevenue` outside the tool | **no** - manual only, by design or omission |
-| 11 | The status names the correct next tool | source-verified | `digester === undefined ? 'buy_livestock' : ...` | **fail** when head >= 100 (F18-20) |
+| Gate | Tool / action | Schema & registration | Availability predicate | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed — build | `build_digester` (order 133, `markets`, `M/A/E`) | fallback schema | phase M/A/E | handler → `buildDigester(state, clock)` | none | writes `extendedSystems.diversified.digesters`, `structures` (`DIGESTER-<year>-<n>`), `ledger`, `finance.cashCents` | `digesterId`, `capitalCents`, `annualRevenueCents`, `navDeltaCents`, `decommissionLiabilityCents`, `decommissionLiabilityTotalCents` | `equipment`/`cash` + `losses`/`accounts_payable` once keyed | `buildDigester`; `DIGESTER_CAPITAL_CENTS`; `DIGESTER_ANNUAL_REVENUE_CENTS`; `DIGESTER_MIN_HEAD` | source-verified; runtime-probed |
+| Reachable — herd gate | herd size | — | `herdHead ≥ 100` (`DIGESTER_MIN_HEAD`) else `SCALE_NOT_MET` with `requiredHead`, `currentHead`, `enablingTool: buy_livestock` | `buildDigester` | none | — | `SCALE_NOT_MET` | none | `buildDigester` | source-verified; runtime-probed (60 → `SCALE_NOT_MET`, 100 → `OK`) |
+| Reachable — cash/power | capital | — | cash ≥ 2,000,000 c; `powerAvailable(state)` must hold | `buildDigester` | none | — | `INSUFFICIENT_FUNDS`, `POWER_UNAVAILABLE` | none | `buildDigester`; `powerAvailable` | source-verified |
+| Effective — structure/NAV | capital and decommission | — | capital 2,000,000 c, 10% decommission | `buildDigester` | none | `assertDiversifiedState`; `assertStateInvariants` | `navDeltaCents: 0` (NAV-neutral: 2,000,000 c equipment vs 2,000,000 c cash, 200,000 c payable) | once keys `digester-capital:`, `decommission-booking:` | `buildDigester`; `DIVERSIFIED_DECOMMISSION_SHARE` | source-verified; runtime-probed |
+| Exposed — revenue | `settle_biogas_revenue` (order 134, `markets`, `M/A/E`) | fallback schema | phase M/A/E | handler → `settleBiogasRevenue(state, clock)` | **no Night caller** (`settleEnergyAtYearEndNight` settles energy only) | sets `lastSettledYearIndex`; adds digestate inventory lot | `flatRevenue: true`, `annualRevenueCents`, `feedstockHead`, `digestateKg`, `digestateValueCents`, `digestateCostCents`, `revenueCents` | `cash`/`other_income` 1,000,000 c flat once keyed (`biogas-revenue:<digester>:<year>`); digestate handling cost debited | `settleBiogasRevenue`; `BIOGAS_REVENUE_IS_FLAT`; `DIGESTATE_KG_PER_HEAD_PER_SEASON` | source-verified; runtime-probed |
+| Effective — due-day gate | none | — | **no `clock.day ≥ 365` guard** and no once-year day gate; callable any day and every day the once key is new | `settleBiogasRevenue` | none | `lastSettledYearIndex` / once key only | repeat → `ALREADY_SETTLED`; no `NOT_DUE` | payouts are per-year via once key, not day-gated | `settleBiogasRevenue` | source-verified; runtime-probed (day-1 and day-95 settlement both `OK`) → F18-04 |
+| Exposed — digestate | `apply_digestate` (order 135, `markets`, `M/A/E`) | `fieldId` | phase M/A/E | handler → `applyDigestate(state, fieldId, clock)` | none | consumes digestate inventory; adds `soil` nitrogen, residue; sets `lastDigestateDay`/`lastDigestateYearIndex` | `digestateKg`, `nitrogenKgHa`, `consumedValueCents` | `fertilizer`/`inventory` for consumed value | `applyDigestate`; `applyNutrients` | source-verified; runtime-probed |
+| Reachable — apply gates | digestate + field | — | needs a digester (`PRECONDITION_FAILED`, `enabling_tool: build_digester`), a non-energy field, a digestate lot (`NO_DIGESTATE_INPUT`, `enabling_tool: settle_biogas_revenue`), once per field per day (`ALREADY_APPLIED`) | `applyDigestate` | none | `lastDigestateDay` | codes as above | none | `applyDigestate` | source-verified; runtime-probed |
+| Effective — nutrient return | 7.5% N per kg | — | `appliedKg = min(lot.quantity, field.acres)` (40 kg on 40 acres), `nitrogenKgHa = max(1, round(appliedKg × 0.075))` = 3 kg/ha, residue +25% | `applyDigestate` → `applyNutrients` | none | field soil N and residue | data | inventory at value 2 c/kg | `applyDigestate`; `applyNutrients` | source-verified; runtime-probed |
+| Observable | `get_enterprise_status` | phase `*` | always | read-only | none | `digesterStatus` includes `herdHead`, `requiredHead`, `gateMet`, `flatRevenue`, `annualRevenueCents`, `settlementDueDay`, `digestateLots` | — | — | `get_enterprise_status` | source-verified; runtime-probed |
 
-## Stage verdict
+## Complete trace
 
-**Partially functional.** Build, annual settlement and nutrient return are implemented and idempotent, with one real coproduct path. The published due day disagrees with the engine,
-the digestate coproduct can be stranded by retirement, and the status hint is wrong exactly
-when the herd gate has just been met. Economically a digester is approximately NAV-neutral in
-one year (`digesterNavDeltaCents()` is 0, minus 3,000c of digestate costs) - it preserves
-capital rather than earning a one-season profit.
+1. `build_digester` → checks herd ≥ 100 (`SCALE_NOT_MET`), power, cash (2,000,000 c), record cap; posts `equipment`/`cash` and 10% decommission (`accounts_payable`), adds `DIGESTER-<year>-<n>` structure (resale 60%) and digester record; NAV delta is 0.
+2. `settle_biogas_revenue` → requires a digester; requires the year not yet settled (once key `biogas-revenue:<digester>:<year>`); pays the flat 1,000,000 c once; produces digestate = `head × 10` kg (1,000 kg for 100 head) valued at 2 c/kg with 1 c/kg handling cost; no `clock.day` gate and no Night caller.
+3. `apply_digestate` → requires a digester (else `PRECONDITION_FAILED` → `build_digester`), non-energy field, a digestate lot (else `NO_DIGESTATE_INPUT` → `settle_biogas_revenue`), once per field per day (`ALREADY_APPLIED`); consumes `min(lot.quantity, field.acres)` kg, adds 7.5% nitrogen and 25% residue, posts `fertilizer`/`inventory`.
+4. `get_enterprise_status` exposes `digesterStatus`, including the herd gate and digestate lots.
+5. Retirement: `retire_enterprise target=digester` discharges the 200,000 c decommission and removes the structure; leftover digestate remains in inventory and cannot be applied or sold (F18-06).
 
-## Notes / non-findings
+## Probe evidence (seed `1`, `probes/probe-18-biogas.ts`)
 
-- The flat biogas revenue is an explicit product decision (`BIOGAS_REVENUE_IS_FLAT`), not a
-  hidden head-based tariff; feedstock still scales the digestate coproduct.
-- `settle_biogas_revenue` charges the digestate's value to cash as a production cost, so the
-  coproduct is not free income; the test pins this.
-- `apply_digestate` adds only nitrogen; digestate P/K are not returned. Recorded as a modelling
-  simplification, not ranked.
+- `BUILD_UNDER_HERD` (60 head) → `SCALE_NOT_MET` (`requiredHead 100`, `currentHead 60`, `enablingTool: buy_livestock`, `navDeltaCents: 0`).
+- `BUILD_DIGESTER` (100 head, day 95) → `OK`: capital 2,000,000 c, annual revenue 1,000,000 c, `navDeltaCents: 0`, `decommissionLiabilityCents: 200000`, structure `DIGESTER-0-1`, cash −2,000,000 c, `accounts_payable` 200,000 c.
+- `SETTLE_SAME_DAY` (day 95) → `OK`: `flatRevenue: true`, `revenueCents 1000000`, `digestateKg 1000`, `digestateValueCents 2000`, `digestateCostCents 1000`; digestate lot `DIGESTATE-DIGESTER-0-1-0` 1,000 kg / 2,000 c.
+- `SETTLE_DAY1` → `OK` (day 1, confirms no due-day gate; F18-04).
+- `SETTLE_AGAIN` → `ALREADY_SETTLED`.
+- `APPLY_DIGESTATE` → `OK`: 40 kg applied, `nitrogenKgHa 3`, `consumedValueCents 80`, remaining 960 kg.
+- `APPLY_AGAIN_SAME_DAY` → `ALREADY_APPLIED`.
+- `RETIRE_DIGESTER_STRANDED` → retire `OK` (`realizedProceedsCents 1200000`, `decommissionCashPaidCents 200000`, `unpaidDecommissionCents 0`); the 1,000 kg digestate lot remains.
+- `APPLY_AFTER_RETIRE` → `PRECONDITION_FAILED` (`enablingTool: build_digester`); `SELL_DIGESTATE_AFTER_RETIRE` → `VALIDATION_ERROR` (byproduct sale gate; F18-06).
+
+## Stage result
+
+- **Exposed:** yes — one registration each; phase M/A/E; provider-visible.
+- **Reachable:** yes — herd 100 is reachable within the opening herd by buying live stock; 100-head probes succeeded.
+- **Executed:** yes — handlers run synchronously; seed-1 probes reached `OK` and refusals.
+- **Effective:** **partial** — flat revenue and digestate work, but `settle_biogas_revenue` has no due-day gate and no Night caller (F18-04); retirement strands digestate (F18-06).
+- **Observable/recoverable:** yes — `digesterStatus`, refusal codes and `enabling_tool` fields.
+- **Settled/durable:** yes — balanced once-keyed postings; digestate inventory is created and consumed.
+- **Repeatable/economical:** neutral — 2,000,000 c capital returns 1,000,000 c/year flat plus a small digestate coproduct; payback is two years, so a single 365-day season is NAV-neutral.
+- **Outcome:** structurally complete, **partial** due to F18-04/F18-06.
+

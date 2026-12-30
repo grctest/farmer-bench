@@ -1,44 +1,79 @@
-# Stage 1 - Hiring
+# Stage 1 — Hiring
 
-Persona: large-crew owner-manager with multiple foremen. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
-Verdict: **Partially functional** (cap, duplicate-id guard, wage bands, candidate draw and the ledger cost work; caller-chosen `seasonPhase` drives pricing while being echoed as ignored, and the default hire bypasses the seeded market ceiling).
+Scope: `get_hire_market`, `hire_worker` (market index or explicit role/skill/wage/certifications),
+`fire_worker`, onboarding ramp, surge pricing, morale/training, resignation risk, workers' comp; the
+10-hand cap, duplicate worker ids, candidate-derived quality, wage bands and immediate ledger cost.
 
-## Scope
-
-`get_hire_market`, `hire_worker` with an explicit role/skill/wage or a market `index`, `fire_worker`, onboarding ramp, surge pricing, morale/training/resignation risk and workers' comp. Verify the 10-hand cap, duplicate worker ids, candidate-derived quality, wage bands and the immediate ledger cost.
+Evidence class for the whole stage: **source-verified** (no dispatcher probe).
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+| Gate | Tool / action | Schema (provider, generated) | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Symbol |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_hire_market` | `src/farmbench/tools/registry/labor.ts:882`, order 47.2, phase `*`, `readOnly: true` | prints pool size and each candidate's skill/reliability/wage ask | none | none | none | `candidates`, `poolSize`, `isPeak`, `crewHint` | none | `src/farmbench/tools/registry/labor.ts#laborToolEntries` | source-verified |
-| Exposed | `hire_worker` | `src/farmbench/tools/registry/labor.ts:314`, order 47, phase `M/A/E`, available when `externalLaborAllowed` | validates role/skill/wage/shift/headcount, posts hiring cost, appends worker and seam | `labour.workers` grows, `workerSeams` gains reliability/no-show/comp flags | Night labour pass pays/settles the hand | worker invariants (`src/farmbench/engine/state/invariants-foundation.ts#assertLabourWorkers`); duplicate ids rejected | onboarding days, ramp remaining, reliability, no-show, comp flag in result | `labor` debit / `cash` credit for `hiringCostCents`; `finance.cashCents` lowered by the same amount | `src/farmbench/tools/registry/labor.ts#laborToolEntries` | source-verified |
-| Exposed | `fire_worker` | `src/farmbench/tools/registry/labor.ts:1048`, order 49, phase `M/A/E` | marks `employed: false`, moves the final paycheck to payable | `labour.workers`, `labour.wagesPayableCents`, `payrollDueDay` | payroll settlement | fired hands stay in the array; owner id refused | `finalPayCents` | no posting; the payable is settled by `pay_payroll` | `src/farmbench/tools/registry/labor.ts#laborToolEntries` | source-verified |
-| Reachable | 10-hand cap | `hire_worker` counts employed workers against `src/farmbench/engine/delegation.ts#OWNER_SPAN_OF_CONTROL` (10) | `HEADCOUNT_EXCEEDED` | no state change | - | headcount cap is a tool guard, not an invariant | `data.max` | - | `src/farmbench/tools/registry/labor.ts:332-341` | source-verified |
-| Reachable | duplicate ids | requested `workerId` checked against all existing workers; `W-owner` reserved; default id from `src/farmbench/core/ids.ts#nextSequenceNumber` | `DUPLICATE_WORKER` / `WORKER_ID_RESERVED` | no state change | - | unique worker ids | `data.id` | - | `src/farmbench/tools/registry/labor.ts:323-331,637-641` | source-verified |
-| Reachable | candidate-derived quality | `index` selects `src/farmbench/engine/labour-management.ts#hireMarketCandidate`; declared skill is clamped to the pool ceiling and declared reliability can only lower the candidate's | skill/wage/reliability resolved before the hire | worker fields | - | reliability seam 0..1 | `marketSkill`, `marketReliabilityScore`, `wageBasis` | cost uses the resolved reliability | `src/farmbench/tools/registry/labor.ts:371-424,516-569` | source-verified |
-| Reachable | wage bands | `catalog.labour.wage_bands` keyed by `src/farmbench/engine/labour-management.ts#ROLE_WAGE_BAND` (foreman -> machinery) | `WAGE_OUT_OF_BAND` / `CATALOG_REQUIRED` | no state change | - | wage safe integer inside band | `min`/`max`/`band` | - | `src/farmbench/tools/registry/labor.ts:432-486` | source-verified |
-| Executed | immediate cost | `src/farmbench/engine/labour-management.ts#hiringCostCents` includes the phase surge and low-reliability upcharge | balanced `labor`/`cash` posting | ledger appends | - | `finance.cashCents` equals ledger cash | `hiringCostCents`, `urgencyPremiumCents`, `surgeMultiplier` | 50c base at standard off-peak | `src/farmbench/tools/registry/labor.ts:584-700` | source-verified |
-| Effective | onboarding ramp | `src/farmbench/engine/labour-ramp.ts#onboardingRampDays` (14 days, +2 in planting/harvest/calving) and `ONBOARDING_HOURS_MULTIPLIER` 1.25 for skill < 0.8 | chore hours and crew hours factor | worker hire stamps | capacity `effectiveCrewHoursFactor` | `hiredYearIndex`/`hiredDay` persisted | `onboardingDays`, `rampDaysRemaining` | extra hours increase pay for the same progress | `src/farmbench/engine/labour-ramp.ts` | source-verified |
-| Effective | morale / resignation / comp | `src/farmbench/engine/crew-morale.ts#resignationRisk` used by the Night quit lottery at morale <= 15; `workersCompCovered` seam read at Night claims and `pay_payroll` premium | `WORKER_QUIT`, `WORKER_INJURY`, `WORKER_COMP_CLAIM` notices | worker morale/employ state; comp claim posts | `src/farmbench/engine/labor-system.ts#createLaborSystem`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | worker seam/wages; morale 0..100 | notices and `get_worker_performance` | comp claim `insurance`/`cash`; premium at payroll | `src/farmbench/engine/crew-morale.ts#resignationRisk` | source-verified |
-| Partially exposed | `get_hire_market seasonPhase` | declared in the hand-written schema (`src/farmbench/tools/registry/labor.ts:892-893`) | handler reads it | none | - | - | echoes it as `ignoredArgs` | - | `src/farmbench/tools/registry/labor.ts:900-940` | source-verified |
-| Silent ignore | `get_hire_market index` | declared in the hand-written schema (`src/farmbench/tools/registry/labor.ts:894`) | handler never reads it; `seasonPhase` is accepted because `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` records it as honoured | none | - | - | the returned pool is unfiltered by index | - | `src/farmbench/tools/registry/labor.ts:900-940` | source-verified |
+| Exposed | `get_hire_market` | hand-written: `seasonPhase`, `season_phase`, `index`, `dry_run` | `order 47.2`, `phase '*'`, `readOnly`, `available: none` | `laborToolEntries` | none | — | reads `hireMarketPoolSize`/`hireMarketCandidate` | returns pool, `crewHint` | none | `src/farmbench/tools/registry/labor.ts:881`, `#hireMarketCandidate`, `#hireMarketPoolSize` |
+| Exposed | `hire_worker` | generated: `role`, `skill`, `index`, `candidateIndex`, `hourly_wage_cents`, `shift_hours`, `reliability_score`, `no_show_prob`, `workers_comp`, `workersCompCovered`, `worker_id`, `escalation_contact`, `season_phase`, `cdl_exempt_miles`, `certifications`, `certs`, … | `order 47`, `phase M/A/E`, `available: externalLaborAllowed` | `hire_worker` invoke → `hireMarketCandidate` → `hiringCostCents` | builds `WorkerState`, appends via `hireWorker`, writes `workerSeams` row | `createLaborSystem` nightly pass | `state.labour.workers`, `state.workerSeams` (`reliabilityScore`, `noShowProb`, `workersCompCovered`), bounds in `FOUNDATION_BOUNDS.maxWorkerSeams = 32` | result echoes `marketSkill`, `marketReliabilityScore`, `marketWageAskCents`, `surgeMultiplier`, `onboardingDays`, `reliabilityScore`, `noShowProb`, `ignoredArgs` | `postLedgerEntry` debit `labor` / credit `cash` = `HIRING_COST_CENTS`; `finance.cashCents` mirrored | `src/farmbench/tools/registry/labor.ts:335`, `src/farmbench/engine/labour-management.ts#hiringCostCents`, `#hireSurgeMultiplier` |
+| Exposed | `fire_worker` | generated (`worker_id`) | `order 49`, `phase M/A/E`, `available: none` | `fire_worker` invoke | sets `employed:false`; rolls `payAccruedCents` into `wagesPayableCents`, sets `lastSettledPayCents` | `createLaborSystem` stops paying a fired hand | `labour.workers[i].employed=false`; `assertOrgHierarchy` heals their reports to the owner | `finalPayCents` | no ledger post; the final paycheck remains a payable (`scoring.ts#outstandingObligationsCents`) | `src/farmbench/tools/registry/labor.ts:1064` |
+| Exposed | `promote_worker` | generated (`worker_id`) | `order 47.1`, `phase M/A/E`, `available: none` | `promote_worker` invoke | `role: 'foreman'` | `canSupervise` now accepts them | `labour.workers[i].role` | `{ role:'foreman', canSupervise:true, enablingTool:'assign_report' }` | none | `src/farmbench/tools/registry/labor.ts:760`, `src/farmbench/engine/delegation.ts#canSupervise` |
+| Exposed | `rest_worker` | generated (`worker_id`) | `order 47.05`, `available: employed workers exist` | `rest_worker` invoke | `timeOffDays = max(existing, ceil((fatigue-89)/12))` | `createLaborSystem` Night: `timeOffDays--`, `nightFatigueAfterRecovery` (-12 fatigue), morale +5 | `WorkerState.timeOffDays`; `workerAvailable` returns false while >0 | returns `timeOffDays`, `fatigue`, `enablingTool: delegate_work_order` | none | `src/farmbench/tools/registry/labor.ts:815`, `src/farmbench/engine/labor-system.ts:765` |
+| Exposed | `set_worker_schedule` | generated (`worker_id`, `shift_hours`, `housing`, `escalation_contact`) | `order 48`, `M/A/E` | `set_worker_schedule` invoke | sets `shiftHours`, `timeOffDays`, `housing`, seam `escalationContact` | — | `WorkerState` | — | none | `src/farmbench/tools/registry/labor.ts:960` |
 
-## Full trace
+Regression risk carried by this stage: CRE6-05 (`set_worker_schedule` resets `timeOffDays` to 0).
 
-1. **Discover.** `get_hire_market` is registered once (order 47.2, phase `*`, read-only). It resolves the run seed from the invocation context and the market week as `floor((day-1)/7)`, reads the pool size from `hireMarketPoolSize` (12-16 off peak, 6-9 in a crunch) and enumerates `hireMarketCandidate` rows. Each candidate is a pure seeded function of `(seed, seasonPhase, weekIndex, slot)` on the `labor.market` stream, so the same indexed candidate reappears for the same week.
-2. **Hire.** `hire_worker` requires external labour to be allowed, refuses `W-owner`, refuses when 10 hands are already employed, validates the role against the five published roles, clamps a caller `skill` to the week's pool ceiling (or takes the indexed candidate's skill), reads the catalog wage band for the role, and accepts only a wage inside `[min_cents_per_hour, max_cents_per_hour]`. Certifications cannot be declared: a non-empty list is rejected and the result points at `manage_workforce`. It then posts `hiringCostCents` as `labor` debit / `cash` credit, appends the worker, and writes the reliability/no-show/comp seam.
-3. **Onboarding.** A hire below skill 0.8 is charged 1.25x chore hours and contributes `1/1.25` crew capacity until 14 (+2 in peak) days elapse (`onboardingRampDaysRemaining`). The ramp reads persisted `hiredYearIndex`/`hiredDay`, not a caller label.
-4. **Fire.** `fire_worker` retains the worker row with `employed: false`, moves the accrued paycheck to `wagesPayableCents` and stamps `payrollDueDay` if no bill was open. The final paycheck survives termination.
-5. **Night.** The labour system pays bound order hours and chore hours, settles accrued wages into `wagesPayableCents`, rolls injuries/illness, drifts morale toward job satisfaction, rolls a quit only at morale <= 15 using `resignationRisk`, posts covered/uncovered comp claims, and ages the payroll deadline. Fired hands are skipped (their pay already moved to payable).
+## Trace — the hiring loop
 
-## Defects and notes
+1. **Discovery.** `get_hire_market` (read-only, phase `*`) calls `hireMarketPoolSize(seed, seasonPhase, weekIndex)`
+   and `hireMarketCandidate(...)` for each slot and returns `index`, `skill`, `reliabilityScore`,
+   `wageAskCents`, `hiringCostCents` (`src/farmbench/engine/labour-management.ts:628`, `:726`). Evidence: source-verified.
+2. **Candidate derivation.** `hireMarketCandidate` draws skill from the `labor.market` stream at
+   `(weekIndex, 'hire-candidate:<phase>', slot*3)` and reliability at `slot*3+1`; crunch phases skew low
+   (`0.3..1.2` skill, `0.6..0.85` reliability), off-peak `0.5..1.7`, `0.68..0.98`; the wage ask is
+   `hireMarketWageAskCents(1500 + skill*600, phase, reliability)`. The seed is `context.seed` =
+   `session.run.seed` (`src/farmbench/runner/dispatcher.ts:1583`), so the pool is fixed-seed deterministic.
+3. **Admission.** `hire_worker` is hidden when `externalLaborAllowed(state)` is false (`runConfig.allowExternalLabor === false`).
+   `availableToolsForState` checks `tool.available(state)` and `isAgentAdmitted` (`src/farmbench/tools/registry.ts:1092`).
+4. **Guards (in order, before any mutation).**
+   - `requestedWorkerId === 'W-owner'` → `WORKER_ID_RESERVED`.
+   - employed headcount `>= OWNER_SPAN_OF_CONTROL` (10) → `HEADCOUNT_EXCEEDED { max: 10 }`.
+   - `role` outside `operator|field|livestock|logistics|foreman` → `VALIDATION_ERROR`.
+   - skill clamped to `min(requestedSkill, marketSkillCeiling)` then range-checked `[0.3, 2]` → `VALIDATION_ERROR`;
+     `marketSkillCeiling` is the best candidate skill of this week's pool (so a bare hire defaults to the
+     pool ceiling, a named `index` binds that candidate's skill).
+   - wage band from `context.catalog.labour.wage_bands` via `ROLE_WAGE_BAND` (`operator`/`foreman`→`machinery`);
+     missing band → `CATALOG_REQUIRED`; out-of-band → `WAGE_OUT_OF_BAND` with `{min,max,role,band}`.
+   - `shiftHours` in `(0, 12]` else `VALIDATION_ERROR`.
+   - non-empty `certifications`/`certs` array → `VALIDATION_ERROR` (`certifications cannot be declared at hire`).
+   - `reliabilityScore` in `[0.6, 0.98]`; a named candidate caps it (a caller can lower but not raise it);
+     `noShowProb` is discarded and recomputed as `1 - reliabilityScore`, echoed in `ignoredArgs`.
+   - `cdlExemptMiles` discarded and echoed (published `FARM_CDL_EXEMPT_MILES` is the authority).
+   - `seasonPhase` is discarded: `onboardingPhaseForDay(state.clock.day)` is the authority, echoed as `ignoredArgs`.
+   - `cashCents < HIRING_COST_CENTS` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`.
+   - duplicate id → `DUPLICATE_WORKER`.
+5. **Immediate cost.** `postLedgerEntry(..., debit labor / credit cash, HIRING_COST_CENTS)` then
+   `finance.cashCents = state.finance.cashCents - HIRING_COST_CENTS` (`registry/labor.ts:655-706`).
+   `hiringCostCents` = `round(5000 * surge * reliabilityUpcharge)`; `surge` from `HIRE_SURGE_MULTIPLIERS`
+   (1 off-peak; peak phases apply the low-reliability upcharge). Evidence: source-verified arithmetic.
+6. **Onboarding.** `onboardingRampDays(worker, phase)` (`src/farmbench/engine/labour-ramp.ts:55`) is echoed
+   and consumed by `capacityResourcesForState` through `onboardingHoursFactorForWorker`, so a new hand adds
+   less than a full crew-hour factor until the ramp finishes (`capacity.ts:362-378`).
+7. **Morale, training, resignation.** `moraleBand` / `resignationRisk` live in
+   `src/farmbench/engine/crew-morale.ts` (16 lines) and are re-exported from `labour-management.ts`
+   (`machinery-labor.md` points at `crew-morale.ts#resignationRisk` — the current owner). `createLaborSystem`
+   applies a seeded quit roll only when `morale <= QUIT_MORALE_FLOOR`, using
+   `max(QUIT_PROBABILITY, resignationRisk(fatigue, payrollOverdue))` (`labor-system.ts:920-950`).
+   Training: `laborTrainingToolEntries` / `trainWorker` (+0.1 skill, `TRAINING_COST_CENTS`).
+8. **Workers' comp.** Covered flag stored on the seam (`hire_worker.workersComp` default `true`).
+   `workersCompPremiumCents` is charged by `pay_payroll`; `workersCompClaimCents` +
+   `workersCompFarmCostCents` price the Night injury claim (covered = 5,000c deductible).
+9. **Observation.** `buildObservation` publishes `crewHired` and `crewHint` (`observe.ts:6040`), the
+   per-hand `CrewReadinessObservation` block (`observe.ts:2589`) with `skill`, `fatigue`,
+   `resignationRisk`, `hourlyWageCents`, `noShowProb`, `rampDaysRemaining`, `specialty`, `spanLimit`, and
+   `payrollOverdueDays`.
+10. **NAV.** Hiring posts cash only (no capitalised asset). Unpaid wages, withheld escrow and the payroll
+    penalties are liabilities in `outstandingObligationsCents` (`scoring.ts:1676`).
 
-- **LCF-07 (Medium): caller-chosen `seasonPhase` prices the hire while the result says it was ignored.** `seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase` is used for the pool, the surge multiplier and `hiringCostCents`; the result only echoes it under `ignoredArgs` when it differs from the clock-derived phase. An agent can name an off-peak phase during harvest to draw the larger, better pool and skip the surge, while the response claims the value was discarded. `get_hire_market` has the same mismatch.
-- **LCF-08 (Medium): the default hire bypasses the seeded market ceiling.** With no `index` and no explicit `skill`, `requestedSkill` defaults to `1` and `marketSkillCeiling` is `undefined` because it is computed only when a skill was declared. The agent gets skill 1.0 (no onboarding ramp, since 1.0 >= 0.8) from a pool whose best candidate may be far lower. Declaring `skill: 1` instead clamps to the pool maximum - omitting the argument is strictly better than naming it.
-- **LCF-16 (Low): `get_hire_market`'s declared `index` argument is silently ignored.** The hand-written schema advertises it, the shared migration vocabulary admits it at dispatch, and the handler never reads it - the returned pool is the full pool. `seasonPhase` is genuinely honoured (registered in `AUDITED_TOOL_ARG_KEYS`). Fix: filter or annotate the candidate at `index`, or drop the argument.
-- **Positive:** the headcount cap, duplicate-id guard, reserved owner id, catalog wage bands, certification-at-hire refusal and the balanced hiring posting all hold. `get_hire_market` never mutates state.
+## Stage verdict
 
-## Residual risk
-
-No hire was executed. Wage-band resolution depends on the labor catalog loaded from disk; the 10-hand cap is enforced by the tool, not by an invariant, so an externally persisted 11-hand state would pass the org invariant if spread across foremen.
+**Functional (source-verified).** The 10-hand cap, reserved owner id, duplicate-id guard, candidate-derived
+skill/reliability, wage-band bounds, surge/onboarding pricing and immediate ledger cost all exist and are
+enforced before mutation. The remaining friction is CRE6-05 (mild) and the schema cosmetics noted in
+[verification.md](verification.md).

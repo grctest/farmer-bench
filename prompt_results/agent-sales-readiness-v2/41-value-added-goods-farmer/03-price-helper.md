@@ -1,61 +1,41 @@
-# Stage 3 — Price helper: `finishedGoodPriceCentsPerKg`
+# Price helper
 
-## What the docs promise
+## Scope
 
-`lat.md/marketing-channels.md` § *Direct channels* says a channel price is the market quote handed
-to `settledLotPriceCents`, and `lat.md/crop-operations.md` § *Value-added processing* says finished
-goods are priced from the line register with caller prices ignored.
-
-## What the code does
-
-`src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` (`:206-214`):
-
-```
-if (!productId.startsWith('processed_')) return undefined;
-const kind = productId.slice('processed_'.length);
-return isProcessingLineId(kind) ? PROCESSING_LINES[kind].salePriceCentsPerKg : undefined;
-```
-
-It is a pure lookup over the same frozen table. Its live callers:
-
-| Caller | What it does with the price |
-|---|---|
-| `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (`:169`) | authoritative settlement price for `sell_product` (`:251-267`) |
-| `src/farmbench/tools/registry/market-channels.ts` `sell_direct` (`:515`) | base channel price before premium/standing (`:1151-1157`, `:1192-1196`) |
-| `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`:1280`) | saleable-lot `basePriceCentsPerUnit` |
-| `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` (`:2393`) | `registerPriceCentsPerKg` / `estimatedRevenueCents` |
-| `src/farmbench/tools/registry/value-added-processing.ts#get_value_added_status` (`:245-246`) | `salePriceCentsPerKg` / `expectedRevenueCents` |
-| `src/farmbench/tools/input-schema-fallbacks.ts` | price-key filtering is indirect (`FINISHED_GOOD_PRICE_ARGS`), not a price read |
-
-The probe shows the returned values: `processed_cheese → 8500`, `processed_butter → 9500`, and the
-in-date `sell_product` settled exactly `13.2 kg × 8,500 = 112,200c`.
+Does `finishedGoodPriceCentsPerKg` have live callers, and does it set the price the finished-good sale settles from?
 
 ## What works
 
-- The helper is not advisory: it is the settlement price for the `sell_product` finished-good
-  branch and the base quote for `sell_direct`.
-- Unknown `processed_*` kinds return `undefined`, so a lot cannot borrow another line's price.
-- Caller-supplied `priceCentsPerKg`/`price`/`unitPriceCents` never enter the helper's call chain.
+`finishedGoodPriceCentsPerKg` (`src/farmbench/engine/value-added-processing.ts:211-220`) is the engine-owned register price. It returns `PROCESSING_LINES[kind].salePriceCentsPerKg` only for `processed_<kind>` ids and `undefined` otherwise. It is **not** dead code: every finished-good read and settlement path calls it.
 
-## What is broken or missing for an AI agent
+| Live caller | Use |
+|---|---|
+| `src/farmbench/tools/registry/markets.ts:185` (`sellFinishedGoodLot`) | `registerPriceCentsPerKg = finishedGoodPriceCentsPerKg(product)`; passed to `sellSpotLot` as the settlement price and reference |
+| `src/farmbench/tools/registry/markets.ts:1387` (`sell_product`) | Detects a finished-good product and routes to `sellFinishedGoodLot` |
+| `src/farmbench/tools/registry/market-channels.ts:548` (`sell_direct`) | Resolves `finishedPrice` and uses it as `basePrice` at `:1253`; channel premium is applied on top |
+| `src/farmbench/tools/registry/value-added-processing.ts:259` (`get_value_added_status`) | `salePriceCentsPerKg` and `expectedRevenueCents` for every finished lot |
+| `src/farmbench/engine/observe-alerts.ts:2737` (`valueAddedObservation`) | `registerPriceCentsPerKg` and `estimatedRevenueCents` in `observation.valueAdded.finishedLots` |
+| `src/farmbench/engine/observe-views.ts:1633` (`buildSalesObservationSlices`) | Quotes a finished-good lot at the register price instead of the grain market price |
 
-1. **`sell_direct` does not settle from this price.** The direct path passes `valueCents` into
-   `settledLotPriceCents` (`market-channels.ts:1204-1222`), and that helper returns
-   `min(book value per unit, grade-adjusted market price)` when a lot value is present
-   (`market-sale-paths.ts:681-708`). The probe's finished cheese books 110,400c for 13.2 kg
-   (8,363.6c/kg), so a 22%-premium `direct_csa` sale is capped at 8,364c/kg — below the 8,500c the
-   plain `sell_product` outlet pays. The "premium" channel is economically inferior for every
-   non-flower finished good.
-2. **No catalog provenance.** The value is not in the product catalog (`processed_*` rows are
-   explicitly absent, per the comment at `value-added-processing.ts:51-54`), nor in the provisional
-   or source register, so an agent cannot tell whether 8,500 is a measured price or a guess.
-3. The same price is shown in the sales slice as `netQuoteCentsPerUnit` even when the actual spot
-   quote is zero, which reads as an executable quote when it is not ([01-orientation.md](01-orientation.md)).
+Probe-verified values (`PROBE line-economics`): cheese 8,500; butter 9,500; canning 1,200; freezing 1,500; curing 3,000; bouquet 4,200; wreath 3,600; dried_flowers 5,800 c/kg. The probe confirmed the sale actually settles at this number: `sell_product` on the 11 kg cheese lot reported `priceCentsPerKg: 8500` and `revenueCents: 93500` (probe `PROBE sell-product-in-date`), exactly `11 × 8500`.
 
-## Fixes
+The direct-channel path also uses the register as `basePrice` and then applies the channel's standing-scaled premium: on `direct_csa` (22% headline, standing 50 → 11%) the probe paid `priceCentsPerUnit: 9435` for cheese (`PROBE sell-direct-in-date`). That is a documented channel premium, not a caller price.
 
-- In `sell_direct`, pass `bookValueIsCostBasisOnly: true` for finished goods (as the spot path does
-  for engine-quoted lots), or cap against the register rather than the booked cost.
-- Register each finished product in the catalog/provisional register with a source and band.
-- In the sales slice, quote `finishedGoodPriceCentsPerKg` with `enablingTool: 'sell_product'`
-  instead of reusing the spot fields.
+Caller-supplied price marks are not part of the helper input; the helper only takes the product id.
+
+## What is broken or missing
+
+- **The helper is not a public tool symbol.** `sellFinishedGoodLot` is module-private (`markets.ts:170`); the public sale surface is `sell_product` (and the parallel `sell_direct` branch). The prompt's named symbol is reachable via a live caller chain, not as a standalone tool.
+- **Price is grade-blind for non-flower finished goods.** `sellFinishedGoodLot` uses the flat register price for every non-flower finished lot, even when the batch's `sourceGrade`/`grade` is downgraded. A `sample` milk lot processed into cheese sold at the full 8,500 c/kg register in the probe ([probes-current/probe-grade.seed1.out](probes-current/probe-grade.seed1.out)); `sell_product` and `sell_direct` both paid the register. This is currently documented as intentional in a code comment ("Other finished goods stay grade-blind", `markets.ts:216-220`), but it means a grade-discounted raw input carries no sale-price penalty after processing.
+- **No published receiver for an unknown `processed_*` kind.** `finishedGoodPriceCentsPerKg('processed_dragon')` returns `undefined`; `sell_product` then falls through to the crop/livestock redirect paths rather than returning a clear `UNKNOWN_PRODUCT`. This is a logging/ergonomics gap for typos, not a cash risk.
+
+## Evidence
+
+- Source: `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` (line 211), `#PROCESSING_LINES` (line 61); callers listed above with line numbers.
+- Probe (`--seed 1`): `PROBE line-economics`, `PROBE process-batch`, `PROBE sell-product-in-date`, `PROBE sell-direct-in-date` in [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out).
+
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **works** — the helper has live callers and is the actual settlement price source. Grade-blindness and the private wrapper are noted as non-blocking design gaps.
+

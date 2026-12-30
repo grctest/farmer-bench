@@ -1,0 +1,54 @@
+{
+  "seed": "1",
+  "referenceArtifact": {
+    "path": "docs/reference/scripted-year-baseline.json",
+    "mtimeIso": "2026-11-30T00:14:45.072Z",
+    "kind": "reference-year-baseline",
+    "schemaVersion": 2,
+    "driver": "scripted_farm_year",
+    "ruleset": "standard",
+    "years": 1,
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "seed1Profitable": false,
+    "seed1HarvestedCropLots": 0
+  },
+  "currentResolvedConfig": {
+    "rulesetId": "realism_v1",
+    "difficulty": "standard",
+    "spatial": {
+      "cellM": 1,
+      "zonesEnabled": true,
+      "gridEnabled": true
+    },
+    "livestock": {
+      "detail": "individual"
+    }
+  },
+  "rulesetMatchesCurrent": false,
+  "performanceArtifact": {
+    "path": "realism/baseline/2026-12-01/baseline.perf.json",
+    "label": "full-year-single-mode-v1",
+    "seed": "1",
+    "ticks": 1460,
+    "tickP95Ms": 6265.164194999961,
+    "finalStateHash": "a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8",
+    "singleMode": {
+      "cellM": 1,
+      "zonesEnabled": true,
+      "gridEnabled": true,
+      "livestockDetail": "individual"
+    },
+    "hasOrderingTelemetry": false
+  },
+  "hasOrderingTelemetry": false,
+  "matchedOrderingKeys": []
+}

@@ -1,46 +1,39 @@
-# Stage 5 — Recovery (government direct credit)
+# Stage 5 — Recovery
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (no runtime probe).
+**Requirement:** a caller-forged denial prefix or a second application cannot create a second
+loan or free cash.
 
-A caller-forged denial claim is non-authoritative and a second *pending* application is rejected. But two underwriting authorities can disagree, the guaranteed fallback is advisory-only, and the duplicate guard is pending-only — a re-application after settlement can create a second loan in the same crop year.
+**Outcome:** Partially functional (`source-verified`, not runtime-probed).
 
-## Gate levels
+## End-to-end trace
 
-- **Exposed / Recoverable** — Pass: `record_credit_denial` writes `unverified_denial_claim:<product>` with `ADVISORY_ONLY` and `authoritative:false` (`finance-credit.ts:738-775`); `commercialDenialOnRecord` reads only `commercial_denial:` (`credit.ts:912`).
-- **Effective** — Partial: `creditProductAvailable` is computed but only echoed as `availabilityReason`; `creditDecision` is the actual gate (`finance-credit.ts:311-335`). `creditProductAvailable` omits the filing checks, so it can report available while the decision denies `FILING_REQUIRED` (GOV-24-03).
-- **Repeatable / Economical** — Partial: pending duplicate rejected (GOV-01 resolved), but post-settlement re-application is not blocked (GOV-24-08).
-- **Observable** — Partial: denial reason, lag and enabling tool are disclosed, but the fallback does not pay (GOV-24-02) and the status lag can disagree (GOV-24-05).
-
-## Complete trace
-
-| Layer | Value | Exact source symbol | Evidence |
+| Layer | Symbol | Observed behaviour | Evidence |
 |---|---|---|---|
-| Public tool | `request_credit`, `get_credit_status`, `record_credit_denial` | `finance-credit.ts#request_credit` (`:174`), `#record_credit_denial` (`:738`), `finance.ts#get_credit_status` (`:1262`) | source-verified |
-| Handler | `hasPendingCreditDisbursement` → `DUPLICATE_CREDIT_REQUEST`; forged flags echoed; `availabilityReason` echoed from `creditProductAvailable`; decision from `creditDecision` | `finance-credit.ts#request_credit` `:209-251`, `:311-377` | source-verified |
-| Engine mutation | `COMMERCIAL_DENIAL_PREFIX` / `UNVERIFIED_DENIAL_CLAIM_PREFIX` are distinct; `hasPendingCreditDisbursement` scans only `state.scheduled` | `credit.ts#COMMERCIAL_DENIAL_PREFIX` (`:837`), `#UNVERIFIED_DENIAL_CLAIM_PREFIX` (`:840`), `#hasPendingCreditDisbursement` (`:1014`) | source-verified |
-| Night caller | `settleDueCreditDisbursements` removes the scheduled item after settlement; no product-level query remains | `finance.ts#settleDueCreditDisbursements` `:1026-1028` | source-verified |
-| Observation | `get_credit_status` returns both `availability.reason` and the decision; denial returns `advisoryOnly`, `fallbackDisbursementScheduled` | `finance.ts#get_credit_status` `:1388-1445`; `finance-credit.ts#request_credit` `:360-377` | source-verified |
-| Ledger effect | Forged denial writes no posting; a second approved request would post another cash/term-loan pair | `finance-credit.ts#record_credit_denial` `:757-774`; `finance.ts#issueTermLoan` `:476-493` | source-verified |
+| Public tool | `request_credit` (`src/farmbench/tools/registry/finance-credit.ts:239`) | Refuses when a pending disbursement exists for the product (274) and when the per-year marker `credit_request:<product>:<yearIndex>` is present (294-309); both return `DUPLICATE_CREDIT_REQUEST` with `enablingTool: get_credit_status` | source-verified |
+| Pending guard | `hasPendingCreditDisbursement` (`src/farmbench/engine/credit.ts:1031`) | True for any scheduled item with `kind === credit_disbursement` and `productId === product` | source-verified |
+| Per-year guard | handler writes `credit_request:<product>:<yearIndex>` into `programsState.applications` on approval (`finance-credit.ts:666-676`) | Persists after the scheduled item is removed at settlement, so a second request in the same crop year is refused | source-verified |
+| Forged denial | `record_credit_denial` (`finance-credit.ts:914`) → `UNVERIFIED_DENIAL_CLAIM_PREFIX` (`credit.ts:856`) | Writes `unverified_denial_claim:<product>` and returns `ADVISORY_ONLY`; `commercialDenialOnRecord` (`credit.ts:929`) matches only `commercial_denial:` | source-verified |
+| Authoritative denial | handler denial branch (`finance-credit.ts:433-443`) | Only `request_credit` writes `commercial_denial:<product>` for commercial products on an adverse decision | source-verified |
+| Duplicate loan record | `issueTermLoan` (`src/farmbench/engine/finance.ts:503-505`) | Throws `term loan <id> already exists` | source-verified |
+| Ledger | `issueTermLoan` posting | Cash debit offset by `term_loan` credit; NAV subtracts the liability, so no free cash | source-verified |
+| Observation | denial response (`finance-credit.ts:459-477`) | `code: 'CREDIT_DENIED'`, `reason`, `enablingTool`, `denialOnRecord`, `advisoryOnly`, `availabilityReason` | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
+| Check | Result | Evidence |
 |---|---|---|
-| Forged denial prefix | `record_credit_denial` writes only `unverified_denial_claim:`; `commercialDenialOnRecord` ignores it | Pass |
-| Second *pending* application | `DUPLICATE_CREDIT_REQUEST` from `hasPendingCreditDisbursement` | Pass |
-| Second loan from duplicate id | `issueTermLoan` rejects an existing loan id | Pass |
-| Post-settlement re-application | guard scans `state.scheduled` only; after settlement no record blocks a second `CRD-…` id in the same year | **Gap (GOV-24-08)** |
-| One underwriting authority | `creditProductAvailable` computed and echoed, not used as the gate; omits filing checks | **Gap (GOV-24-03)** |
-| Guaranteed fallback pays | returns `approved:false`, `advisoryOnly:true`, `fallbackDisbursementScheduled:false`; a second, ungated `request_credit(product='government_guaranteed')` is the only disbursement path | **Gap (GOV-24-02)** |
+| Second request while a disbursement is pending | Refused — `DUPLICATE_CREDIT_REQUEST` | source-verified |
+| Second request in the same year after settlement | Refused — `credit_request:<product>:<year>` marker persists | source-verified |
+| Caller-forged denial unlocks the direct product | No — `unverified_denial_claim:` is non-authoritative | source-verified |
+| A second loan can be minted from a duplicate id | No — `issueTermLoan` throws on duplicate id | source-verified |
+| Free cash from the direct disbursement | No — cash and term_loan liability move together; NAV unchanged | source-verified |
+| A second federal product in the same year | Not blocked — `government_direct` and `government_guaranteed` are separate product keys, and the guaranteed product is ungated (GDC-01) | source-verified |
+| Recovery of the denial gate | Partial — the gate is per product/per year only | source-verified |
 
-## Findings
+## Determination
 
-- **GOV-24-03 (Low)** — two underwriting screens can disagree on `FILING_REQUIRED`.
-- **GOV-24-02 (Medium)** — documented fallback does not disburse.
-- **GOV-24-08 (Low)** — post-settlement re-application creates a second loan (residual, distinct from resolved GOV-01).
+**Partially functional.** Duplicate prevention and forged-denial rejection are sound for the
+`government_direct` product. Recovery is undermined by GDC-01: because `government_guaranteed`
+is not gated, an agent denied the direct product can obtain guaranteed credit in a single
+follow-up call without any commercial denial, farm plan or cash-flow projection.
 
-## Resolved since prior audit
-
-- GOV-01 pending-duplicate guard — present, closed, not re-reported.
-- Prior GOV-A / GOV-B re-derived: GOV-A persists as GOV-24-03 (now with the precise `FILING_REQUIRED` divergence); GOV-B persists as GOV-24-02 (advisory fallback still does not pay).
-- Caller filing/rating flags echoed in `ignoredArgs`, calibrated caps, and Night settlement are unchanged.

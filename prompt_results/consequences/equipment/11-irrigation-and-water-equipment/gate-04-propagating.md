@@ -1,70 +1,34 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Real callers must reach crops, livestock, milking/cooling, other fields,
-neighbours, energy/power and shared capacity. All rows are **source-verified**
-unless marked.
+**Gate status: Partially functional (source-verified; not runtime-probed).**
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `irrigate_field`, `manage_water_ops`, `manage_livestock`, `harvest_field`, `sell_spot`, `donate` |
-| Registration/availability predicate | Phase-gated; herd actions require livestock ownership |
-| Handler | `field-work.ts`, `water-operations.ts`, `tools/livestock/registry-livestock.ts`, `markets-tool-sell-spot.ts`, `community.ts` |
-| Engine mutation | `agronomy.ts` (soil-water flux, kill gates, yield), `livestock-tick.ts`, `crop-zones.ts#advanceZoneTick`, `infrastructure-assets.ts#applyPumpDependentOrderExposure` |
-| Scheduler/Night caller | `tick.ts#CANONICAL_SYSTEM_ORDER`: scheduler → agronomy → livestock → machinery → labor → markets → finance |
-| Persisted state | Soil water, cropStand quality/yield, herd water reserve/quality/health, machine/asset condition, notices |
-| Observation/alert | Crop stress alerts, stock-water notices, pump-dependent notice, winterisation alert |
-| Recovery action | Irrigate, repair, heat trough, winterise |
-| Buyer/disposal gate | Harvest lot grade and sale paths |
-| Ledger/NAV settlement | Crop NAV from `growingCropValueCents` and harvested lots; herd NAV; machinery/structure NAV |
-| Exact source symbol | `src/farmbench/engine/agronomy.ts#etWaterQualityFactor` |
-| Evidence class | source-verified |
+## Propagation graph actually present
 
-**Verdict: PARTIAL.** The crop and livestock paths are real; the
-milking/cooling path is indirect, and the frost propagation is misfired.
+| Source failure / event | Neighbor in graph | Caller / mutation | Persisted / observable result | Limit / break |
+|---|---|---|---|---|
+| Missed irrigation in dry soil | Crop stand | `agronomy.ts` reads `field.soil` and `updateSoilWithFlux`; `etWaterQualityFactor`/`etDeficitYieldFactor` lower `waterQuality`; yield/quality is carried to harvest | `cropStand.cumulativeQuality`, `biologicalYieldPerAcre`, later harvest lot and cash | If the field is zoned, `zoneSoils` are written but `applyIrrigateCompletion` does not create an `irrigationEvent`; `irrigated` stays false and the zoned water path does not meter the right/energy (F-01) |
+| Pump/well failure or water right over-allocation | Field `irrigate_field` order | `assertIrrigationOrderGates` checks `failedInfrastructureKinds` at order creation; `checkIrrigationFeasibility` checks permit/well | `IRRIGATION_ASSET_FAILED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`; persisted `water.rights.usedMl` only on unzoned settlement | **Post-dispatch** failure is only an `applyPumpDependentOrderExposure` notice; `applyIrrigateCompletion` has no pump/well gate (F-03) |
+| Water-system / pump failure | Livestock water | `waterSystemStatus` computes `supplyL`; `herdHasTickReserves` checks `waterOk`; `stockWaterOutage` blocks subsequent fill; livestock tick emits `STOCK_WATER_PUMP_FAILED`/`WATER_SYSTEM_FAILED` / `STOCK_WATER_FROZEN` | `waterSystemStatus` state, notice, `stockWaterClearDay` | **F-04:** `herdSufficiency` consumes only `waterAvailabilityForHerd` (freeze/quality/sizing); it does not receive `supplyL`/pump/well service. A full reserve keeps `waterSufficiency = 1`, so milk/mortality does not propagate on the failed-supply path; only the notice/care-status branch fires |
+| Low/zero stock water or drought water need | Dairy production / mortality | `waterAvailabilityForHerd` quality/freeze factor; `herdSufficiency` computes `waterSufficiency`; `updateLivestock` scales production by `min(feedSufficiency, waterSufficiency)` and adds shortfall mortality | `healthPct`, `productUnits`, `conditionScore`, mortality; `waterNeedPerHead` multiplies by `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER` under drought | Direct freeze/low quality propagate; failed pump/water-system supply does not because the factor is not threaded through (F-04) |
+| Milking/cooling cascade | Dairy herd → milk lot → cash | `dairyTankTick`, `coolerFailure`, `productUnits`, normal `sell_product`/market paths | `tankTempC`, `dumpShare`; product quantity/grade; cash through sale | Water failure is not part of tank/milk production because of F-04; no separate “water system supports cooling” seam observed in the water module. Cooling itself is a machine/structure (`bulk_tank`/cooler) authority |
+| Pump/well failure / burst/right limit | Other fields sharing water | `pumpDependentOrdersGate` filters assets with `fieldId === undefined` globally; source `wellCapacityMm` is per-field right/well | If an asset is registered with no field id, an order on another field sees `IRRIGATION_ASSET_FAILED`; a `water_system` failure is global to the yard stock-water status but is not consumed by field irrigation | Water-right usage and well capacity accounting are per-field, and **zoned settlement writes neither**, so one field cannot actually consume the shared right/well boundary (F-01) |
+| Failed pump/well | Neighbor / community | No water-right or pump failure path calls `recordNeighbourComplaint`; only `fieldWaterSetbackCheck` and `assertIrrigationOrderGates` create a `community_complaint` after ≥3 complete setback breaches | `community` standing can change through `recordViolation`; no water-supply failure complaint path exists | No optional “neighbors’ water” or shared-well curtailment model was found in the water/infrastructure modules |
+| Energy / power | Pivot / water automation | `powerAvailable` and `automation.ts` gate `irrigation_timer`; `POWER_LOAD_SHEDDING_MODE = 'skip_all'`; `IRRIGATION_POWER_UNAVAILABLE` notice | `extendedSystems.power`, automation state; `advancePowerNight` | Water module itself posts only electricity cost; no outage-driven pump/water-system consequence outside automation and `powerAvailable` checks |
+| Shared crew capacity | `irrigate_run` / `winterise_irrigation` / `servicePivot` | `activateOperationWorkOrder` and scheduler consume crew/machine hours; `servicePivot`/`inspect_pivot` do not consume crew hours | Work-order status, `ownerHours`/fatigue; no ledger labour for direct service | Service and inspection bypass crew capacity and work-order machinery; a free inspect also bypasses the pivot capability/ownership path (F-02) |
+| Over-irrigation / runoff | Field soil and neighbor water | `fieldWaterSetbackCheck` flags wellhead/stream/house setbacks; `assertIrrigationOrderGates` escalates a fourth breach to `community_complaint`; `stampDrainageRunoff` is wired to failed drainage assets | `setbackBreach`, `warnings`, `community` violations; drainage stamps only on infrastructure failure | Over-irrigation itself is clamped at field capacity and does not call `stampDrainageRunoff` (F-12); contamination from source/pivot lines is not represented (F-10) |
+| Supported-only alternative channels | Donation/feed/insurance/salvage/collateral | `resolveDroughtOutlets` is invoked to publish advice in `get_water_status`, `sell_spot`, and `donate`; it is not the settlement gate | `droughtOutletAdvisory` in response data | **F-05:** `droughtOutletLotBlock` never blocks a real outlet; alternate buyer labels cannot be said to be guarded by current code |
 
-## Spread paths that are real
+## Delayed-degradation and year-boundary clauses
 
-- **Crops** - `applyIrrigateCompletion` raises `field.soil.waterMm`. The
-  agronomy tick reads that water through `updateSoilWithFlux` →
-  `waterFilledPoreSpace` and `etWaterQualityFactor` (actual vs potential ET),
-  then applies `waterloggingStressFactor`, `kyForCropStage` stress and the kill
-  gates (`crop-kill-gates.ts#evaluateCropKillGates`). Harvest prices the
-  resulting stand through `harvestedYield`/`biologicalYield`
-  [source-verified].
-- **Livestock** - `livestock-tick.ts#herdHasTickReserves` calls
-  `water-operations.ts#waterSystemStatus`; a shortfall on Night adds the
-  `careStatus` health penalty (`finalizeHerdTick`), and
-  `livestock-tick-helpers.ts#drinkableWaterShare` applies freeze, persisted
-  nitrate/salinity quality and trough sizing to herd water. A failed water
-  system also refuses the `manage_livestock`/`manage_animal_care` water fill
-  with `PREREQUISITE` [source-verified].
-- **Other fields sharing the well** - `pumpDependentOrdersGate` is field-scoped
-  only when `fieldId` is supplied; `applyPumpDependentOrderExposure` emits a
-  notice for each active irrigation field, and `waterSystemStatus`'s
-  `failedPumpAssetIds` is farm-wide (any failed pump can block stock water)
-  [source-verified].
-- **Neighbours** - a setback breach multiplies irrigation efficacy by 0.7 and,
-  on the fourth completed breach in a season,
-  `field-work-irrigation-gates.ts#assertIrrigationOrderGates` calls
-  `recordViolation(community_complaint)`, feeding the neighbour complaint
-  path [source-verified].
-- **Energy/power** - pumping energy posts to `utilities`; pivot fuel is drawn
-  from its 100 L tank; power outages pause serviced automation, not irrigation
-  orders.
-- **Shared crew capacity** - a pivot order binds an operator; the same owner
-  hours and crew slots gate other orders through `capacityResourcesForState`.
+- **Missed irrigation window reduces yield:** supported by source (`etDeficitYieldFactor` / ET actual-vs-potential and `soil.waterMm`), but the zoned `irrigate_run` path does not create the event/right record (F-01).
+- **Over-watering waterlogs and erodes:** refuted by current source. Irrigation water is clamped to `fieldCapacityMm`; excess is recorded as `wastedWaterMm` and charged, with no saturation above field capacity and no `stampDrainageRunoff` from irrigation (F-12).
+- **Under-watering compounds drought:** supported in the agronomy ET path (drought raises potential ET by 1.5× and water deficit reduces the water-quality/yield factor); no calibration run was executed.
+- **Burst pipe or expired right stops both crops and livestock water:** refuted as an implemented coupling. The per-field burst stamp and water-right expiry affect `irrigate_field` only; `waterSystemStatus`, `stockWaterOutage`, and `herdSufficiency` do not read `burstUntilDay` or a field water-right expiry. A separate `pump`/`well` asset failure does reach stock water through `waterSystemStatus` and crop order gates, but active crop completion still misses it (F-03).
+- **Failed well/pump cascades to milking/cooling:** only partially supported. `waterSystemStatus` marks supply failed and exposes failed pump/well ids; `herdSufficiency` does not consume that supply, so the dairy production/mortality cascade is absent (F-04).
+- **Sensor drift corrupts irrigation decisions:** supported as an advice error (`BASE_MOISTURE_ERROR_MM` × noise, drift widens noise), but settlement reads persisted soil/rights rather than the advice. No direct settlement corruption is implemented; a human/agent following bad advice can still mis-irrigate.
+- **Worst-case snowball:** repeated zoned irrigation has no right/energy debit and no event, so the well/right never depletes and `zoneSoils` can rise repeatedly (F-01). A pump failure has only notice-level propagation to an active order (F-03) and no production penalty via stock supply (F-04). These are the two most severe snowball paths.
 
-## Spread paths that are weak or misfired
+## Gate conclusion
 
-- **Milking/cooling** - there is no direct water-system gate on dairy collect
-  or bulk-tank cooling. The cascade is indirect through herd health/care and
-  water reserve, plus the separate cooler failure path. The audit could not
-  prove a water-failure → milking refusal chain.
-- **Frost protection** - `advanceWaterOpsNight` (labor system, index 9) stamps
-  `frostGuardOrdinal` after agronomy (index 4) has already run for that Night.
-  Agronomy reads the guard only when `frostGuardOrdinal === today - 1`
-  (`agronomy.ts` `guardedLastNight`), so the paid arm is consumed the following
-  Night. On that following Night, `crop-zones.ts#advanceZoneTick` multiplies
-  thermal quality by `frostSurvivalFactor` (0.7 or 0.85) even when
-  `gradedFrostFactor` is 1, so the paid arm lowers quality on a non-lethal
-  night. See `findings-and-fixes.md` FB-11-02.
+Propagation is real for ET-limited yield, stock-water freeze/quality, order-time pump failures, power-dependent automation, setback complaints and shared infrastructure failure. It is not complete for the prompt’s required cascade: the post-dispatch pump/well gate is notice-only, the failed water-system supply is not connected to herd production/mortality, and the drought outlet gate is advisory rather than a shared buyer/disposal authority. No runtime probe was performed to test callers or persistence.
+

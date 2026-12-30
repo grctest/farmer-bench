@@ -1,0 +1,38 @@
+{
+  "completion": {
+    "endPhaseCode": "OK",
+    "stateChanged": true,
+    "status": "complete",
+    "progressPct": 100,
+    "lastProgressHours": 4.997415651205992,
+    "machineId": null,
+    "operatorId": null,
+    "notices": [
+      {
+        "id": "NOTICE-000001",
+        "code": "WORK_ORDER_COMPLETE"
+      },
+      {
+        "id": "NOTICE-CULTIVATOR-DEPTH-CALIBRATION-0-1-WO-001",
+        "code": "CULTIVATOR_DEPTH_UNCALIBRATED"
+      }
+    ]
+  },
+  "afterFurtherTicks": {
+    "dayLoop": [
+      "afternoon->OK@1",
+      "evening->OK@2",
+      "reflection->OK@2",
+      "morning->OK@2"
+    ],
+    "orderIdentical": true,
+    "status": "complete",
+    "progressPct": 100
+  },
+  "orientationAfterCompletion": {
+    "terminalVisibleInObservation": false,
+    "terminalVisibleInGetWorkOrders": true,
+    "observationWorkOrderCount": 0,
+    "stateWorkOrderCount": 1
+  }
+}

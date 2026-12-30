@@ -1,54 +1,121 @@
-# Verification - generator auto-transfer (`generator_auto_transfer`)
+# Verification
 
-## What was verified
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No runtime probe, `bun test` invocation, full check chain or live model
+provider call was run.
 
-Every claim in this pack carries one evidence class: **source-verified** (read from current `src/`), **source-derived** (arithmetic or a no-op argument over current source), **committed-artifact** (checked-in artifact or catalog), **runtime-probed** (an executed run - none here), or **historical** (an earlier audit or changelog statement).
+## Source symbol anchors
 
-This is a source-only audit of the single `generator_auto_transfer` automation asset and the `security` rule it serves. No runtime success is claimed anywhere.
+| Anchor | File present | Symbol present | Exported | Line | Evidence class |
+|---|---|---|---:|---:|---|
+| `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES` | yes | yes | yes | 58 | source-verified |
+| `src/farmbench/engine/automation-profiles.ts#AUTOMATION_POWER_KW` | yes | yes | yes | 187 | source-verified |
+| `src/farmbench/engine/automation-profiles.ts#automationRepairCostCents` | yes | yes | yes | 170 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS` | yes | yes | yes | 63 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#scaleFor` | yes | yes | yes | 83 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#scaleForAsset` | yes | yes | yes | 121 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | yes | yes | yes | 152 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#useAutomationAsset` | yes | yes | yes | 268 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationLoadKw` | yes | yes | yes | 297 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup` | yes | yes | yes | 305 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationBackupCoversLoad` | yes | yes | yes | 314 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#pausedAutomationAssetsForState` | yes | yes | yes | 335 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#assetsForRuleKind` | yes | yes | yes | 366 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#assetForRule` | yes | yes | yes | 381 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#boundAssetIdsForRules` | yes | yes | yes | 414 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationLabourHoursForState` | yes | yes | yes | 437 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#chargeAutomationAnnualMaintenance` | yes | yes | yes | 471 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` | yes | yes | yes | 549 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` | yes | yes | yes | 602 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` | yes | yes | yes | 700 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationServiceObservation` | yes | yes | yes | 725 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_EFFECTS` | yes | yes | yes | 786 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationRuleAssets` | yes | yes | yes | 812 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#automationAssetConditionAlerts` | yes | yes | yes | 844 | source-verified |
+| `src/farmbench/engine/automation.ts#executeAutomationAsset` | yes | yes (internal) | no | 228 | source-verified |
+| `src/farmbench/engine/automation.ts#chargeAutomationLabourNight` | yes | yes (internal) | no | 273 | source-verified |
+| `src/farmbench/engine/automation.ts#runNightAutomations` | yes | yes | yes | 565 | source-verified |
+| `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` | yes | yes | yes | 999 | source-verified |
+| `src/farmbench/engine/power-system.ts#GENERATOR_LOW_RESERVE_NIGHTS` | yes | yes | yes | 115 | source-verified |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` | yes | yes | yes | 118 | source-verified |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` | yes | yes | yes | 119 | source-verified |
+| `src/farmbench/engine/power-system.ts#generatorUsable` | yes | yes | yes | 165 | source-verified |
+| `src/farmbench/engine/power-system.ts#installedAutomationLoadKw` | yes | yes | yes | 194 | source-verified |
+| `src/farmbench/engine/power-system.ts#generatorReserveHoursForState` | yes | yes | yes | 208 | source-verified |
+| `src/farmbench/engine/power-system.ts#powerAvailable` | yes | yes | yes | 268 | source-verified |
+| `src/farmbench/engine/power-system.ts#reportGridOutage` | yes | yes | yes | 281 | source-verified |
+| `src/farmbench/engine/power-system.ts#generatorBurnForNight` | yes | yes | yes | 376 | source-verified |
+| `src/farmbench/engine/power-system.ts#generatorNightFuelLitres` | yes | yes | yes | 391 | source-verified |
+| `src/farmbench/engine/power-system.ts#advancePowerNight` | yes | yes | yes | 427 | source-verified |
+| `src/farmbench/engine/power-system.ts#installGenerator` | yes | yes | yes | 571 | source-verified |
+| `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert` | yes | yes | yes | 914 | source-verified |
+| `src/farmbench/engine/scoring.ts#automationCapitalCents` | yes | yes (internal) | no | 376 | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 256 | source-verified |
+| `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` | yes | yes | yes | 393 | source-verified |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 83 | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 5509 | source-verified |
+| `src/farmbench/engine/observe-views.ts#buildObservationTail` | yes | yes | yes | 7459 | source-verified |
+| `src/farmbench/engine/observe-views.ts#projectAutomationView` | yes | yes | yes | 3866 | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 150 | source-verified |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 1006 | source-verified |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 1092 | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 1208 | source-verified |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 252 | source-verified |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 354 | source-verified |
 
-## Fixed audit scenario (recorded, not executed)
+## Public tools and schemas
 
-| Input | Value | Why |
+| Tool | Registry location | Phase | Required alternatives | Keys (provider) |
+|---|---|---|---|---|
+| `buy_automation` | `registry/operations.ts` 767 | `M/A/E` | none (handler validates kind) | `action`, `assetKind`, `kind`, `linkedId` + common |
+| `set_automation` | `registry/operations.ts` 466 | `M/A/E` | none (handler validates kind) | JSON keys + `assetId` via `AUTOMATION_HANDLER_ARG_KEYS` |
+| `service_automation` | `registry/operations.ts` 882 | `M/A/E` | none | `action`, `assetId` + common |
+| `sell_automation` | `registry/operations.ts` 831 | `M/A/E` | none | explicit schema `assetId` + common |
+| `get_automation_status` | `registry/operations.ts` 940 | `*` | — | `action` |
+| `report_grid_outage` | `registry/operations.ts` 996 | `*` | `days` (`REQUIRED_TOOL_ARGS`) | explicit `days`, `cause`, `extend` |
+| `get_power_status` | `registry/operations.ts` 1045 | `*` | — | explicit `generatedKwh` |
+| `refuel_generator` | `registry/infrastructure.ts` 788 | `M/A/E` | — | explicit `litres` |
+
+All eight are registered once and admitted by `providerVisibleTools`; none has
+a placeholder, shadow registration, prerequisite domain or `available`
+predicate that would hide it from a valid farm.
+
+## Named helper callers
+
+| Symbol | Live callers | Test-only? |
 |---|---|---|
-| Seed | `gat-audit-2026` | A fixed seed so any future replay is comparable |
-| Ruleset | `realism_v1` | Default of `src/farmbench/engine/run-config.ts#resolveRunConfig` |
-| Opening scenario | standard `buildStartingState(catalog)` | Year 0, day 1, morning, cash 10,000,000¢, no power seam, no automation assets |
-| Horizon | 365 crop days / 1,460 ticks | The benchmark season, four phases a day |
+| `automationServiceObservation` | `registry/operations.ts` 980; `observe-views.ts` 3867; `automationAssetConditionAlerts` 849 | No |
+| `automationAssetConditionAlerts` | `registry/operations.ts` 981; `observe-views.ts` 7643 | No |
+| `lowGeneratorReserveAlert` | `registry/operations.ts` 1086; `observe-views.ts` 7598 | No |
+| `pausedAutomationAssetsForState` | `observe-views.ts` 3988 | No |
+| `installGenerator` | `automation-assets.ts` 253 (`buyAutomationAsset`); `registry/infrastructure.ts` 242 (infrastructure generator without transfer) | No |
+| `reportGridOutage` | `registry/operations.ts` 1013; `engine/events.ts` (outage events and background roll) | No |
 
-## Probes
+## `lat.md` references used
 
-**None.** No dispatcher probe was authorized, so every dynamic path is marked *not re-probed*. The operator also forbade tests and the check chain; none were run. The conclusions about dynamic behaviour come from tracing the current source and from committed schema artifacts.
+Read: root `README.md`, `CHANGELOG.md`, and non-test `lat.md/**` (including
+`tests` excluded from design evidence):
 
-## Source and corpus inspected
+- `lat.md/scheduler.md` — work orders, capacity, standing night automations
+- `lat.md/land-water.md` — power, utilities, farm security
+- `lat.md/machinery-labor.md` — automation and energy entities
+- `lat.md/environmental-systems.md` — storm outages, weather, reachability
+- `lat.md/enterprise-economics.md` — capital/price authority
+- `lat.md/scoring.md` — NAV buckets, forced liquidation
+- `lat.md/finance-night.md` — Night settlement order
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `lat.md/weather.md`, `lat.md/community-welfare.md` — context for the enterprises served
 
-Design corpus (read, not modified): the non-test Markdown directly under `lat.md/` - in particular `scheduler.md`, `land-water.md`, `weather.md`, `community-welfare.md`, `environmental-systems.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `machinery-labor.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `invariants.md`, `state-seams.md`, `providers.md` - plus root `README.md` and `CHANGELOG.md`.
+Drift observed between docs and source (not an entity defect): the design
+documentation states `GRID_OUTAGE_ANNUAL_PROBABILITY` 0.20, while current
+source publishes 0.25 (`src/farmbench/engine/events.ts` line 94). The generator
+loop is unaffected.
 
-Engine source: `automation-profiles.ts`, `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `power-system.ts`, `fuel-pricing.ts`, `infrastructure-assets.ts`, `infrastructure-service.ts`, `events.ts`, `scoring.ts`, `tick.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `ledger.ts`, `direct-channels.ts`, `tax.ts`, `run-config.ts`, `scenario.ts`, `clock.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `state/invariants-advanced-systems.ts`, `persistence/persisted-json.ts`, `core/ids.ts`.
+## Runtime status
 
-Tool source: `tools/registry.ts`, `tools/registry/operations.ts`, `tools/registry/infrastructure.ts`, `tools/registry/schema-extras.ts`, `tools/input-schema-fallbacks.ts`, `tools/dry-run.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`.
-
-Committed artifacts: `docs/reference/tools/operations.json`, `operations-5.json`, `operations-7.json`, `operations-8.json`, `machinery-2.json`; `src/farmbench/catalog/data/events/events.json`.
-
-Tests were **read but not run** as design evidence only: `tests/unit/automation-fixes-effects.test.ts`, `tests/unit/engine/enh-automation-rule-assets.test.ts`, `tests/unit/engine/p2-capacity-night-controls.test.ts`, `tests/unit/engine/automation-maintenance.test.ts`, `tests/unit/engine/enh-slice-27b.test.ts`.
-
-Prior reports: the existing pack in this folder was read only for finding IDs and was not carried over. It reported no findings; this audit independently found 17.
-
-## What the evidence can and cannot prove
-
-| Question | Verdict | Basis |
-|---|---|---|
-| Is the switch registered, profiled and purchasable? | Yes | source-verified |
-| Does the purchase install 20 kW/200 L/autoTransfer once and post capital once? | Yes for one asset | source-verified |
-| Does backup carry automation during an outage? | Yes on source logic when a generator source is usable and capacity covers load | source-verified; not re-probed |
-| Does the `security` rule Night effect change state? | No - it is honestly notice-only; the power seam is the indirect effect | source-verified |
-| Does condition decay per executed Night? | Yes, but only through rule execution | source-verified |
-| Are service and worn-out bands reachable in a normal 365-day season? | Practically no (90/100 carried outage nights) | source-derived |
-| Is the entity profitable? | No on source arithmetic: ~178,000-338,000¢/yr carrying cost vs a few paused automation nights | source-derived; no fixed-seed run executed |
-| Does a dispatcher path actually succeed at runtime? | Unknown | not re-probed |
-
-## Limits
-
-- Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
-- Economic figures are arithmetic on published engine constants and catalog probabilities, not a profitable seed. One seed would not establish entity profitability either.
-- The committed tool-schema artifacts are dated evidence; where they agree with today's registry logic they corroborate it, but they are not proof of today's runtime output.
-- The standard opening state and `realism_v1` ruleset are assumed for all reasoning; other rulesets or opening states could expose different behaviour.
+- No `bun test`, no full check chain, no live provider, no fixed-seed
+  dispatcher probe.
+- Every behavioural statement in this report is `source-verified`; committed
+  tests named in the report are `committed-artifact` references only and do not
+  prove today's dispatcher behaviour.

@@ -1,36 +1,53 @@
-# Stage 1 - Identity and catalog
+# Stage 1 — Identity and catalog (`grass_fed`)
 
-**Verdict: Fully functional.** The `grass_fed` certification is a real catalog identity, loads through the validated catalog path, is exposed by the certification read tool, and is honestly in-year reachable at the declared 365-day horizon.
+## Verdict
 
-Coordinates: seed `grass-fed-audit-2026` (declared, no draw evaluated), ruleset `realism_v1`, opening `standard` (40-acre lease `F-001`, layer herd `H-001`, 10,000,000 cents cash, year 0 day 1 morning tick 0), horizon 365 days / 1,460 ticks.
+**Fully functional** (source-verified; runtime not re-probed).
 
-## What the design intends
+## Scope
 
-`lat.md/compliance-trade.md` (Certifications) says certification applications, practice records, audits, premiums and suspension follow a lifecycle; `certificationCoversCrop` bounds a definition to its crops and `resolveCertificationSale` pays the premium only when `certificationRecordsComplete` passes. `lat.md/information-programs.md` says certification records are the typed multi-year case with `startedAt`, a precomputed `certifiedAt`, optional `expiresAt` and suspension bounds compared on absolute-day ordinals. The prompt requires `grass_fed` to be a pasture-based livestock claim with catalog terms carrying a grass-fed premium.
-
-## Trace
-
-1. **Public surface: catalog data.** `src/farmbench/catalog/data/certifications/certifications.json` lines 86-99 define `{id: "grass_fed", name: "Grass-Fed", category: "grass_fed", transition_years: 0, audit_probability_pct: 20, premium_pct: 10, fee_cents_per_acre: 1200, annual_record_requirement: 1, crop_ids: [corn, oats, barley, sorghum, alfalfa, cover_mix], product_ids: [milk, wool, cull-cow, lamb], description: "...the 10% grass-fed premium is reachable in-year once grazing or forage records exist..."}`. Evidence: **source-verified**.
-2. **Loader and validation.** `src/farmbench/catalog/certifications.ts#parseCertificationCatalog` validates the TypeBox schema and rejects duplicate ids and unknown `crop_ids` (with `*` allowed). `src/farmbench/catalog/loader.ts#buildCatalogBundle` performs the cross-domain check that every `product_ids` entry names a real product. Both pass for the shipped row (`milk`, `wool`, `cull-cow`, `lamb` exist in `src/farmbench/catalog/data/products/livestock.json`). Evidence: **source-verified**.
-3. **Registration and availability.** `src/farmbench/tools/registry/certification.ts#certificationToolEntries` registers exactly three tools: `apply_certification` (order 75), `log_certification_record` (76) and `get_certifications` (77, read-only, phase `*`). A name-indexed registry (`src/farmbench/tools/registry.ts#TOOL_BY_NAME`) throws on duplicates, and a registry-wide search finds each name exactly once; none is a placeholder (`PLACEHOLDER_TOOL_NAMES` is derived from `placeholder === true`), and none carries an `available` predicate or `prerequisite` domain, so all three are provider-visible in their declared phases. Evidence: **source-verified**.
-4. **Engine identity view.** `src/farmbench/engine/certifications.ts#CertificationDefinition` is the structural view; `#isLivestockProductCertification` classifies `welfare` and `grass_fed`; `#certificationCoversCrop` returns true for the four product ids and false for every feed crop (a livestock-product program never pays a grain premium). `#ORGANIC_TRANSITIONAL_DEFINITION` is the separate one-season organic profile; it does not shadow `grass_fed`. Evidence: **source-verified**.
-5. **Readout.** `get_certifications` maps every definition into `availablePrograms` with `premiumPct`, `feeCentsPerAcre`, `auditProbabilityPct`, `annualRecordRequirement`, `premiumCarryoverOnly` from `#certificationUnreachableThisRun`, `reachableThisRun` and `eligibleCrops` filtered through `#certificationCoversCrop`. For `grass_fed` that yields `premiumCarryoverOnly: false`, `reachableThisRun: true`, `eligibleCrops: []` (the feed-crop list is honestly filtered out) and `eligibleProducts: [milk, wool, cull-cow, lamb]`. Evidence: **source-verified**.
-6. **365-day reachability honesty.** `#certificationUnreachableThisRun` returns `transition_years * 365 > 365 - clock.day`. `grass_fed` has 0 transition years, so it can never be flagged unreachable and is certified on application (`#createCertificationApplication` sets `certifiedAt = startedAt` when `transitionDays === 0`). A multi-year transition (e.g. `organic` at 3 years) is flagged and `apply_certification` returns `CONFIRM_REQUIRED` unless `confirm: true`. This is honest for the declared one-year horizon. Caveat: the helper knows only the current 365-day window, not a multi-year run horizon, so a 1-year transition started on day 1 is flagged unreachable even in a two-year run. Evidence: **source-verified**; horizon assumption from the prompt.
-7. **Observation identity.** `src/farmbench/engine/observe-views.ts#grassFedCertificationView` finds the catalog row by `category === 'grass_fed'`, is absent when there is no grazing herd, pasture, paddock or application, and otherwise publishes terms, `premiumCarryoverOnly`, `activationNote`, `productIds`, records, grazing herds, pasture and eligibility. It is attached by `#buildObservationTail` as `grassFedCertification` (`src/farmbench/engine/observe.ts` lines 5340 and 6049). Evidence: **source-verified**.
+Confirm `grass_fed` loads from the certification catalog with a grass-fed premium, that `get_certifications` (and the observation/sales surfaces) expose it, and that the 365-day reachability statement is honest — a multi-year transition cannot certify in one season.
 
 ## Evidence matrix
 
-| Claim | Authority | Evidence class | Result |
-|---|---|---|---|
-| `grass_fed` row exists with 10% premium, 1,200c/acre, 1 record, 20% audit, 0 transition | `catalog/data/certifications/certifications.json` | source-verified | pass |
-| Catalog row validates (schema, duplicate ids, crop refs) | `catalog/certifications.ts#parseCertificationCatalog` | source-verified | pass |
-| `product_ids` resolve to real products | `catalog/loader.ts#buildCatalogBundle` | source-verified | pass |
-| Exactly one registration each for apply/log/get | `tools/registry/certification.ts#certificationToolEntries`, `tools/registry.ts#TOOL_BY_NAME` | source-verified | pass |
-| No placeholder, no availability gate, no prerequisite | `tools/registry.ts#availableToolsForState`, `#PLACEHOLDER_TOOL_NAMES` | source-verified | pass |
-| Read tool exposes row and reachability | `tools/registry/certification.ts#get_certifications` | source-verified | pass |
-| Feed crops cannot pay the product premium | `engine/certifications.ts#certificationCoversCrop` | source-verified | pass |
-| In-year reachability claim is honest at a 365-day horizon | `engine/certifications.ts#certificationUnreachableThisRun` | source-verified | pass |
+| Claim | Evidence (file#symbol) | Class |
+|---|---|---|
+| Catalog row `grass_fed` exists with category `grass_fed`, `transition_years: 0`, `premium_pct: 10`, `fee_cents_per_acre: 1200`, `annual_record_requirement: 1` | `src/farmbench/catalog/data/certifications/certifications.json` row `grass_fed` | source-verified |
+| Product scope is the four grazed ruminant products `milk`, `wool`, `cull-cow`, `lamb`; feed-crop `crop_ids` are declared but cannot pay | catalog row; `src/farmbench/engine/certifications.ts#certificationCoversCrop` | source-verified |
+| `grass_fed` is reachable in-year; `organic` (3-year) is not | `#certificationUnreachableThisRun` (`transition_years * 365 > 365 - clock.day`); `#certificationActivationNote` | source-verified |
+| A definition with a multi-year transition always returns `CONFIRM_REQUIRED` unless `confirm: true` | `src/farmbench/tools/registry/certification.ts` `apply_certification` | source-verified |
+| The transitional profile is in the catalog, so `certificationsWithTransitional` adds no shadow row | catalog row `organic_transitional`; `#certificationsWithTransitional` | source-verified |
+| `get_certifications` is a single registry entry, always visible, and reports `grass_fed` terms | `certificationToolEntries` order 77, phase `'*'`, readOnly; `availableToolsForState` (no prerequisite) | source-verified |
+| Catalog coverage is exposed as `eligibleCrops: []` / `eligibleProducts: [milk, wool, cull-cow, lamb]` for a livestock program | `get_certifications` handler; `#certificationCoversCrop` returns false for all `crop_ids` of a `grass_fed` definition | source-verified |
+| `get_programs` returns FSA/CRP program readout only; it does **not** list certification programs | `src/farmbench/tools/registry/observe.ts` `get_programs` (order 30) | source-verified |
+| Sales observation lists every catalog program (`availablePrograms`) including `grass_fed` and `reachableThisRun: true` | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` | source-verified |
+| Certification hub depends on the published observation, not a second authority | `lat.md/web-client.md` (Certification hub) | committed-artifact |
 
-## Findings
+## End-to-end trace
 
-No new finding. (The "reachability helper ignores multi-year horizons" caveat is recorded in stage 2 as context, not as an entity defect, because the declared horizon is one year.)
+| Link | Symbol | Class |
+|---|---|---|
+| Public read tool/action | `get_certifications` (order 77, `domain: 'certification'`, `action: 'get_certifications'`, phase `'*'`, `readOnly: true`) | source-verified |
+| Schema | none authored → closed fallback read schema from `input-schema-fallbacks.ts`; no mutating args accepted | source-verified |
+| Registration | `src/farmbench/tools/registry/certification.ts#certificationToolEntries` → `TOOL_REGISTRY`; single occurrence; not a placeholder | source-verified |
+| Availability predicate | `#availableToolsForState` — `isAgentAdmitted` only; no prerequisite/domain gate; visible in every phase | source-verified |
+| Handler | `certificationToolEntries[2]` `invoke` | source-verified |
+| Engine mutation | none (read-only) | source-verified |
+| Scheduler/Night | none required | source-verified |
+| Persisted state | `extendedSystems.certifications.applications`, `programsState.applications` markers (`cert_audit_skipped:`) | source-verified |
+| Observation/alert | `src/farmbench/engine/observe.ts#Observation` → `grassFedCertification`; `buildSalesObservationSlices.'credentials'.availablePrograms` | source-verified |
+| Ledger/NAV | none (read-only) | source-verified |
+| Catalog terms | `catalog/data/certifications/certifications.json` `grass_fed`; `#CertificationDefinition` | source-verified |
+
+## Reachability arithmetic (source-derived bound)
+
+- `certificationUnreachableThisRun(grass_fed, clock)` = `0 × 365 > 365 - day` → always `false` for any day 1..365.
+- `certificationUnreachableThisRun(organic, clock)` = `3 × 365 > 365 - day` → always `true` in a 365-day horizon, so `apply_certification` emits `CONFIRM_REQUIRED` without `confirm: true`.
+- Opening scenario (`buildStartingState`) has no pasture, no forage stand, and only a layer herd, so `grass_fed` is not *initially* eligible; it becomes eligible after `buy_livestock` with `housing: 'range'` (sheep/dairy_cow are purchasable species) or after a forage stand is planted (`alfalfa`/`cover_mix`, both in `FORAGE_CROPS`) and a field work order exists. This is an in-year reachable path, not a hidden one.
+
+## Notes
+
+- `get_programs` intentionally owns FSA/CRP only; the prompt's `get_certifications`/`get_programs` phrasing is satisfied by `get_certifications` (plus the observation card). Not a defect.
+- The catalog row's `product_ids` reference `cull-cow`/`lamb`, which are produced by `process_livestock` (species map) and by `sell_product`; `milk` and `wool` are `sell_product` products. See stage 4.
+- No duplicate or shadow registry entry exists for the certification tools (one `name: 'apply_certification'`, `'log_certification_record'`, `'get_certifications'`).
+- Defects found in this stage: none.

@@ -1,0 +1,34 @@
+{
+  "seed": "1",
+  "operatingLineCents": 5000000,
+  "overWithoutPledge": {
+    "code": "LOAN_LIMIT_EXCEEDED",
+    "data": {
+      "code": "LOAN_LIMIT_EXCEEDED",
+      "reason": "the draw would exceed the operating line",
+      "amountCents": 5000001,
+      "collateralHeadroomCents": 0,
+      "outstandingCents": 0,
+      "enablingTool": "get_lender_status"
+    }
+  },
+  "drawWithHeadroom": {
+    "code": "OK",
+    "data": {
+      "amountCents": 5276000,
+      "consentRequested": false,
+      "consentGranted": false
+    }
+  },
+  "overAfterDuplicate": {
+    "code": "LOAN_LIMIT_EXCEEDED",
+    "data": {
+      "code": "LOAN_LIMIT_EXCEEDED",
+      "reason": "the draw would exceed the operating line",
+      "amountCents": 1,
+      "collateralHeadroomCents": 276000,
+      "outstandingCents": 5276000,
+      "enablingTool": "get_lender_status"
+    }
+  }
+}

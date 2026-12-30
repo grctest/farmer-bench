@@ -45,7 +45,16 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
             const result = registerPredation(state, herdId);
             return result.ok
               ? { state: result.state, code: 'OK' as const, data: { herdId } }
-              : { state: result.state, code: result.code, data: { herdId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    herdId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_predation action=register' }
+                      : {}),
+                  },
+                };
           }
           case 'assign_guardian': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -69,7 +78,13 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   state: result.state,
                   code: result.code,
-                  data: { herdId, guardianHerdId },
+                  data: {
+                    herdId,
+                    guardianHerdId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_predation action=register' }
+                      : {}),
+                  },
                 };
           }
           case 'install': {
@@ -92,7 +107,13 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   state: result.state,
                   code: result.code,
-                  data: { herdId, controlId },
+                  data: {
+                    herdId,
+                    controlId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_predation action=register' }
+                      : {}),
+                  },
                 };
           }
           case 'dispose': {
@@ -117,7 +138,16 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                     economics: DISPOSAL_METHODS[method],
                   },
                 }
-              : { state: result.state, code: result.code, data: { herdId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    herdId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_predation action=register' }
+                      : {}),
+                  },
+                };
           }
           case 'risk': {
             return {
@@ -135,29 +165,40 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { id: result.data.id },
                 }
-              : { state: result.state, code: result.code, data: { herdId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    herdId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_predation action=register' }
+                      : {}),
+                  },
+                };
           }
           case 'status': {
             return {
               state,
               code: 'OK' as const,
               data: {
-                herds: (state.livestock ?? [])
-                  .filter((herd) => predationFor(herd) !== undefined)
-                  .map((herd) => ({
-                    herdId: herd.id,
-                    head: herd.head,
-                    events: predationFor(herd)?.events ?? [],
-                    controls: predationFor(herd)?.controls ?? [],
-                    disposalMethod: predationFor(herd)?.disposalMethod ?? null,
-                    beddingConditionPct:
-                      predationFor(herd)?.beddingConditionPct ?? null,
-                    pestCount: predationFor(herd)?.pestCount ?? null,
-                    lastHygieneDay: predationFor(herd)?.lastHygieneDay ?? null,
-                  })),
-                alerts: predationAlerts(state).map((alert) => ({
+                herds: (state.livestock ?? []).map((herd) => ({
+                  herdId: herd.id,
+                  enrolled: predationFor(herd) !== undefined,
+                  head: herd.head,
+                  events: predationFor(herd)?.events ?? [],
+                  controls: predationFor(herd)?.controls ?? [],
+                  disposalMethod: predationFor(herd)?.disposalMethod ?? null,
+                  beddingConditionPct:
+                    predationFor(herd)?.beddingConditionPct ?? null,
+                  pestCount: predationFor(herd)?.pestCount ?? null,
+                  lastHygieneDay: predationFor(herd)?.lastHygieneDay ?? null,
+                  ...(predationFor(herd) === undefined
+                    ? { enablingTool: 'manage_predation action=register' }
+                    : {}),
+                })),
+                alerts: predationAlerts(state, seed).map((alert) => ({
                   ...alert,
-                  enablingTool: 'manage_predation',
+                  enablingTool: alert.enablingTool ?? 'manage_predation',
                 })),
               },
             };

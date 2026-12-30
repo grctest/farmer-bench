@@ -1,39 +1,38 @@
-# Stage 4 — Zone blocks (whole-field `standard` vs zoned `realism_v1`)
+# Stage 4 — Zone blocks
 
-Evidence basis: seed not drawn (source-only audit; runtime not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+**Goal:** whole-field `standard` and zoned `realism_v1` creation/activation; target-zone validation, per-zone annual-rate state, field-stage fallback, buffer geometry, and identical legal-mirror gates at creation and activation.
 
 ## Evidence matrix
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Zone scope | `spray_field` with `zones`/`zoneId`/`zoneIds`, `zoneAcres`/`zone_acres` | same single registration, order 15, M/A/E | `acresForZoneCreate(field, input)` resolves target zones and acres | no mutation at resolve | booking | order `zoneProgress` seeded from zone list | `zoneScopeRefusal` on bad scope | none | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (2036–2052); `src/farmbench/tools/work-order-planning.ts#acresForZoneCreate` | source-verified |
-| Zoned legal mirror | same | same | `checkZoneSprayBlocks` per target zone | returns `ZoneSprayBlock[]` | booking and activation | none | `blocks[]` with `zoneId` | none | `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` | source-verified |
-| Whole-field legal mirror | same | same | `checkStandardSprayBlocks` wraps the zone checker with `targetZoneIds:[field.id]` | returns `ZoneSprayBlock[]` | booking and activation | none | `blocks[]` with field id | none | `src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks` | source-verified |
-| Activation re-check | `activate_work_order` (scheduler domain) | `schedulerToolEntries`, phase M/A/E | `activateOperationWorkOrder` rebuilds `sprayLegalContextWithBuffer` and calls `checkStandardSprayBlocks` before binding | binds machine/operator or refuses | activation (agent or dispatch) | order status/resource binding | `LABEL_VIOLATION` blocks | fuel/wear only after dispatch | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (697–728) | source-verified |
-| Per-zone annual rate | `get_zone_detail` (observe, 1.6) reads `zoneSpray` | observability group, phase `*` | zone effect accumulators | `zone.sprayRateByProduct[product]` added on completion | completion | `field.zoneSpray` map | per-zone spray rate | none | `src/farmbench/engine/spatial-nutrients-spray-health.ts` (853–874); `src/farmbench/tools/work-order-label-checks.ts` (459–460) | source-verified |
-| Field-stage fallback | `get_field_status` / `get_crop_protection_label` | see stage 1 | `fieldStage = field.cropStand?.stage` used for every zone | none | booking | none | `stage`, `stageLadder` | none | `src/farmbench/tools/work-order-label-checks.ts` (356, 398–401) | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Default opening field is zoned | yes | `source-verified`: `scenario.ts:708-731` always attaches `buildOpeningStripZonesForField` (2 zones) via `attachRealismZonesToField` |
+| Target-zone validation | yes | `source-verified`: `resolveZoneRequest` (`registry-work-order-zones.ts:62-180`) rejects non-array/empty zones, unknown zone (`UNKNOWN_ZONE`), non-positive acres; persisted acres override caller acres |
+| Per-zone annual rate read | yes | `source-verified`: `checkZoneSprayBlocks` reads `plot.sprayRateByProduct` when the zone plot's year matches | 
+| Per-zone annual rate write | yes in plots, no field mirror | `source-verified`: `applySprayToZones` writes `sprayRateByProduct` (`spatial-nutrients-spray-health.ts:860-895`); field-level `sprayRateByProduct` is only written by the unzoned `applySprayWorkOrderCore` |
+| Field-stage fallback | yes | `source-verified`: `stage = input.field.cropStand?.stage` for every zone (`work-order-label-checks.ts:436-439`) |
+| Buffer geometry | provisional | `source-verified`: one `distanceToSensitiveM` for all zones (`work-order-label-checks.ts:429-431`); per-zone swath geometry not implemented |
+| Creation legal-mirror gates | yes | `source-verified`: `createSprayWorkOrder` runs `checkZoneSprayBlocks`/`checkStandardSprayBlocks` (`registry-work-orders.ts:2295-2355`) |
+| Activation legal-mirror gates | yes (same function) | `source-verified`: `activateOperationWorkOrder` re-runs `checkStandardSprayBlocks` (`registry-work-order-activation.ts:775-801`) |
+| Per-zone PHI at harvest | partial | `source-verified`: zone commit writes `pesticidePhiUntilDay` (`crop-zone-commit.ts:1920-1945`); whole-field harvest uses completed work orders (`crop-completion-harvest.ts:939-968`) |
+| Zoned completion settles label consequences | **NO** | `source-verified`: scheduler skips `applyCropWorkOrderCompletion` when `deGated && deZoned` (`scheduler/index.ts:2668-2706`); zoned spray commit only plots/PHI/inventory (`crop-zone-commit.ts:1886-1947`) — **F-01** |
 
-## Trace and current findings
+## Complete trace
 
-- **Exposed — pass.** Zoned and whole-field bookings share the single `spray_field` tool; no separate registration or placeholder. Zone ids/acres are admitted by the generated schema (source-verified).
-- **Reachable — pass.** Opening state materializes zones on every field (`buildOpeningStripZonesForField` per `lat.md/crops.md`); the operator can pick whole-field or zoned scope (source-verified from docs + source registration).
-- **Executed — pass.** Creation calls `checkZoneSprayBlocks` when `sprayZones.zones` is present and always calls `checkStandardSprayBlocks`; activation re-runs the same standard check with freshly derived legal context. Creation and activation therefore use the same helper (source-verified).
-- **Effective — partial (LAB-01).** Legal-mirror parity is structurally present, but both creation and activation consume the same caller-parameterized `legal` context. `distanceToSensitiveM` falls back to `nearestSensitiveNeighbour`/`field.distanceToWaterM` only when those authorities are absent; caller `bufferM*` can replace the product buffer outright, so a caller can lower the setback on either path. `harvestDay`/`hoursSinceApplication`/`plantBackElapsedDays` likewise fall back to caller numbers before any state stamp exists. No runtime probe was run (source-verified).
-- **Field-stage fallback — pass.** The checker deliberately uses the field stand stage for all zones because per-zone stands are not yet a settled seam; the doc says the same ("zone-scoped spray bookings pass through ... field-stage fallback"). No hidden zone stage is trusted (source-verified).
-- **Buffer geometry — pass with caveat.** `bufferMet` uses `distanceToSensitiveM >= bufferM` and treats an absent distance as safe; neighbour distance is converted km→m in `sprayLegalContextWithBuffer`; water distance is the no-neighbour fallback. Geometry itself is not caller-forged once a neighbour or water distance exists (source-verified).
-- **Observable/recoverable — partial.** Blocks carry `zoneId` and `reason`, but the caller-controlled buffer is not echoed in `ignoredArgs`; the agent cannot see that its `bufferMRequired: 0` was applied to override the label (source-verified).
-- **Settled/durable — partial.** Per-zone annual rates accumulate in `zoneSpray` with no year reset (see LAB-05 in [06-consequences.md](06-consequences.md)) (source-verified).
+- **Public tools/actions:** `spray_field` accepts `zoneId` / `zone_id` / `zones` / `zoneIds` (`ZONE_SCOPE_PROPERTIES`, `registry/field-work.ts:204-243`). `get_zone_detail` is the discovery read named in the description.
+- **Validation:** `acresForZoneCreate` → `resolveZoneRequest`. A conflicting explicit zone acreage is accepted but echoed as `ignoredArgs`; unknown id returns `UNKNOWN_ZONE` with `enablingTool: 'get_zone_detail'`.
+- **Handler / engine:**
+  - `createSprayWorkOrder` computes `rate * acres` only on target-zone acres (`sprayZones.acres`).
+  - `checkZoneSprayBlocks` loops over `targetZoneIds`; for each zone reads `zoneSpray[zoneId]` plot, applies `applicationViolationReasons` on `protectionProductLabel(...)` with the shared weather/stage/rate and per-zone annual applied rate; filters by `isBlockingLabelReason`.
+  - `checkStandardSprayBlocks` delegates to the same function with `[field.id]`, so the standard path is the same code with one synthetic zone.
+- **Per-zone persisted state:** `applyZoneDECommit` spray branch calls `applySprayToZones`, which updates `sprayDamage`, `weedSeedbank`, `sprayApplications`, `sprayRateByProduct`, `resistanceByMoa`, `reiUntilTick`, `phiUntilDay`; then writes `pesticidePhiUntilDay/Year` on the zone and calls `consumeSpray`.
+  - **Gap:** no `field.rei` stamp, no `plantBackAppliedDay`/`plantBackRequiredDays`, no `herbicideCarryover`, no `crop_protection` ledger entry, no drift complaint, no stop-breach pricing, no standing multiplier, no `applySprayLabelChecks` rerun. `consumeSpray` only decrements inventory and returns if inventory is short (it silently returns `state` when `remaining > 1e-7`, i.e. **a shortfall skips the whole state return** — but inventory is reserved at booking, so the normal path has enough).
+- **Scheduler / Night:** `runScheduler` (Night) advances the order; per-zone `applyZoneDECommit` fires at `ZONE_COMPLETE` (`scheduler/index.ts:1170-1190`). At final completion the whole-field `applyCropWorkOrderCompletion` is deliberately skipped for zoned D/E ops (`:2668-2706`). Since the opening field always has zones, the default path is zoned.
+- **Observation / alert:** zone `phiUntilDay` is in the zone plot; `get_field_status` `phiClock` (field-wide) scans completed work orders, so it still reports the last spray's PHI. `get_field_status.rei` stays `null` on zoned fields because `field.rei` is never set (F-01).
+- **Ledger / NAV / invariants:** zoned spray consumes inventory value without an expense posting; the only `consumeSpray` effect is inventory reduction. No invariant checks `field.rei`, `plantBack*`, or annual rate.
+- **Evidence class:** `source-verified`.
 
-## Gate assessment
+## Verdict
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | one tool, zone args admitted |
-| Reachable | Pass | zones materialized at opening |
-| Executed | Pass | creation and activation call the same helper |
-| Effective | Partial | LAB-01 caller buffer/timing floor |
-| Observable and recoverable | Partial | buffer override not echoed |
-| Settled and durable | Partial | annual rate never resets |
-| Repeatable and economical | Not verified | no persona run |
+**Partially functional.** Creation and activation parity and per-zone validation are sound, but the default zoned completion path bypasses the settlement owner (F-01), so REI/plant-back/drift/ledger/standing consequences do not occur; per-zone buffer geometry is provisional and per-zone annual-rate state disagrees with the field-level violation scan (F-07).
 
-No runtime success is claimed; all rows are **source-verified**.

@@ -1,116 +1,68 @@
-# Pasture and grazing-lease farmer — agent readiness audit (v6)
+# Prompt: The pasture and grazing-lease farmer
 
-Source-first audit of FarmBench for one narrow strategy: **a grass renter** whose
-edge is leased forage — taking pasture by the acre or AUM, rotating grazing
-within rest and residual rules, and converting grass into herd condition without
-owning the ground. The question is whether that grazing-lease tech tree works
-end-to-end through the public tool surface over one 365-day season. Cropland
-leases, purchased feed, TMR, breeding, health programmes and marketing are out of
-scope except where a grazing decision directly moves them.
+Static audit report for `prompts/scenario-prompts/81-pasture-grazing-lease-farmer.md`. Re-derived from current source on 2026-12-29.
 
-## Evidence parameters
+## Verdict
 
-| Parameter | Value |
-| --- | --- |
-| Seed | `3` (declared v6 persona-counterfactual fallback seed; **no run executed**) |
-| Ruleset | `realism_v1` (forced by `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`) |
-| Phase clock | 4 phases/day (`M/A/E/N`, then `R`); available grazing/lease tools are `M/A/E` |
-| Provider | none invoked |
-| Dispatcher probe | **skipped** — no fixed-seed public-dispatcher probe authorized |
+**Not functional** — the rotational grazing-lease loop cannot be entered end-to-end through the public tool surface.
 
-Every material claim below is labelled **source-verified**, **committed-artifact**,
-**runtime-probed** (none in this report), or **historical**. Source-derived
-arithmetic can establish a defect or an impossibility; it cannot establish that a
-dispatcher path succeeds at runtime. No `bun test`, check chain, live model or
-dispatcher probe was run, and no source, test, catalog, config or `lat.md/` file
-was modified.
+- **Technical support:** partial implementation, not fully functional. `lease_pasture` materializes a leased pasture field and records rent, and `pastureIntake`, paddock rest, overstocking and livestock settlement exist in the engine. However, `establish_paddock` has no provider-visible `acres` property, and the opening scenario contains no paddocks, so the agent cannot establish a paddock through the public schema and therefore cannot operate the rest/residual rotation path.
+- **Economic result:** not verified. No fixed-seed dispatcher run was authorized or executed; source verification can establish defects and impossibilities, not runtime profitability.
 
-## Overall verdict
+## Evidence baseline
 
-**Partially functional.**
+- **Seed:** the only fixed seed referenced is the canonical `farm-year-1y` scenario seed `scenario-farm-year` (`src/farmbench/runner/scenario-library.ts#SCENARIOS`). No persona-specific seed exists.
+- **Ruleset:** `realism_v1`, livestock detail `individual`, spatial cell size `1 m` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, `#resolveLivestockDetail`, `#SPATIAL_DEFAULTS`).
+- **Opening scenario:** `buildStartingState` produces `home_place_40` as a 40-acre leased field `F-001` at 108,000c annual opening rent, 10,000,000c cash, one 60-head layer flock `H-001`, and no `paddocks` or `pastureAcres` (`src/farmbench/engine/scenario.ts#buildStartingState`).
+- **Horizon:** 365 days, four phases per day, 1,460 ticks (`src/farmbench/runner/scenario-library.ts#SCENARIOS`; `src/farmbench/engine/clock.ts`).
+- **Runtime probe:** not performed. Evidence classes in this report are `source-verified` (SV), `committed-artifact` (CA), `runtime-probed` (RP), and `historical` (H). No `runtime-probed` claim is made. A read-only `bun -e` import of `exportToolSchemas()` was used only to inspect the resulting closed schemas; no dispatcher, seed, run, `bun test`, full check chain, or model provider was executed.
 
-- **Technical support: partial.** The leased-grass loop is present and wired:
-  `lease_pasture` materializes a lease/parcel/field and seeds standing forage;
-  `manage_pasture action=assign|status`, `assign_pasture`, `establish_paddock`,
-  `check_rotation`, `graze_paddock` and `rotate_pasture` are registered,
-  provider-visible and reachable; Night paddock rest/regrowth and lease-rent
-  settlement run; observation discloses rest, fence, water, residual, parasite,
-  stocking and lease obligations; ledger and NAV post once. Seven source-verified
-  defects (one High, four Medium, two Low) degrade the loop, chiefly around
-  intake/density accounting, lease-input disclosure, a hard paddock cap and
-  rent/installment handling.
-- **Economic viability: not verifiable (source-only).** No 365-day run was made,
-  so neither profitability nor loss is claimed. The technical defects are
-  reported separately from any profitability claim; neither generic reference
-  profitability nor one seed is treated as proof of this persona.
+## Technical summary
 
-This is a source-only audit. It establishes defects and wired paths; it does
-**not** claim that any dispatcher path succeeds at runtime.
+| Area | Result | Evidence |
+|---|---|---|
+| Leasing | Partial — schema admits acre/AUM leases; rent settlement and duplicate guards exist; silent rate/acre overrides, unknown-field materialization, and termination cleanup defects | source-verified |
+| Paddock enabling | Blocked — `establish_paddock` provider schema omits `acres`; opening has no paddocks | source-verified |
+| Rotation / rest | Partial engine path; public path blocked; re-entry rest gate blocks continuing grazing in an occupied paddock; 7 rest days are granted immediately on rotate | source-verified |
+| Growth / recovery | `advancePaddocksNight`, `restPaddockGrowth`, parasite decay and ceiling recovery are live on Night; field-level pasture regrowth is a separate path and can double-supply forage | source-verified |
+| Stocking | State-derived density, condition penalty and mortality uplift are applied; multi-field sequential intake and per-herd denominator defects remain | source-verified |
+| Reserves / condition | Pasture contributes to feed sufficiency and stored winter fallback is not double counted; paddock water heater is not wired to the live tick's water sufficiency | source-verified |
+| Settlement / NAV | Rent posts on days 1 and 215 to `rent`/cash, obligations and NAV include remaining contracted rent; terminal NAV values live herd/structure state | source-verified |
+| Repeatability | Not verified — no runtime probe; public paddock creation and termination economics prevent an end-to-end season claim | source-verified |
 
-## Stage verdicts
+## Findings at a glance
 
-| # | Stage | Verdict | Anchor document |
-| --- | --- | --- | --- |
-| 1 | Orientation | Fully functional | [01-orientation.md](01-orientation.md) |
-| 2 | Leasing | Partially functional | [02-leasing.md](02-leasing.md) |
-| 3 | Rotation and enabling | Partially functional | [03-rotation-and-enabling.md](03-rotation-and-enabling.md) |
-| 4 | Growth and recovery | Fully functional | [04-growth-and-recovery.md](04-growth-and-recovery.md) |
-| 5 | Stocking | Partially functional | [05-stocking.md](05-stocking.md) |
-| 6 | Reserves and condition | Fully functional | [06-reserves-and-condition.md](06-reserves-and-condition.md) |
-| 7 | Profit and repeatability | Not verifiable (source-only) | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) |
+| Id | Severity | Summary |
+|---|---|---|
+| F1 | Medium | Multi-field `pastureIntake` stops after demand is met while density uses all grazeable acres |
+| F2 | Medium | `lease_pasture` silently clamps rates/overrides caller acres and always returns empty `ignoredArgs` |
+| F3 | Medium | 65th paddock is refused and no public paddock removal path exists |
+| F4 | **Critical** | `establish_paddock` provider schema omits `acres`, blocking all paddock creation from the public surface |
+| F5 | High | Lease termination/notice leaves pasture active while rent stops |
+| F6 | High | `fence_check` has no provider-visible repair argument; no natural fence-failure path |
+| F7 | High | Occupied-paddock rest gate blocks multi-day grazing after a rotation |
+| F8 | High | Paddock water heater is not applied to the live tick's water-sufficiency calculation |
+| F9 | High | Field-level pasture intake runs independently of paddocks, bypassing rotation and duplicating forage |
+| F10 | High | Unknown `fieldId` in `lease_pasture` silently creates a new leased field |
+| F11 | Medium | Any failed infrastructure asset blocks pasture assignment, not just failed fences/gates |
+| F12 | Medium | `rotate_pasture` grants 7 rest days immediately to the vacated paddock |
+| F13 | Medium | `get_field_status` omits pasture, paddock and stocking readouts |
+| F14 | Medium | Shared pasture acreage is counted in full for each grazing herd |
+| F15 | Low | Per-AUM basis is a 1:1 acre alias rather than an animal-unit-month conversion |
 
-## Findings summary
+## Report contents
 
-Full detail, exact fixes and positive/negative regressions are in
-[findings-and-fixes.md](findings-and-fixes.md).
+- [01-orientation.md](01-orientation.md)
+- [02-leasing.md](02-leasing.md)
+- [03-rotation-and-enabling.md](03-rotation-and-enabling.md)
+- [04-growth-and-recovery.md](04-growth-and-recovery.md)
+- [05-stocking.md](05-stocking.md)
+- [06-reserves-and-condition.md](06-reserves-and-condition.md)
+- [07-profit-and-repeatability.md](07-profit-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-| ID | Severity | Carried / new | One-line |
-| --- | --- | --- | --- |
-| PG-01 | Medium | Carried F1 | `pastureIntake` debits fields sequentially and stops once demand is met, while stocking density aggregates every grazeable pasture field |
-| PG-02 | Medium | Carried F2 | `lease_pasture` always returns an empty `ignoredArgs` although it clamps caller rates and overrides caller acres with the bound field's acres |
-| PG-03 | Medium | Carried F3 | The 65th paddock is refused with `RECORD_CAP_EXCEEDED` and there is no public paddock removal/recovery path |
-| PG-04 | Medium | New | Unbound `lease_pasture` writes an empty `parcelId` because `stringArgAny` returns `''`, making the `??` fallback dead |
-| PG-05 | High | New | A mid-season grazing lease's day-1 installment is never posted, yet treated as paid by NAV and `get_lease_status` |
-| PG-06 | Low | New | `validatePastureAssignment` refuses on any failed infrastructure kind, not just fence/gate as documented |
-| PG-07 | Low | New | `graze_paddock` silently clamps a caller `days` value above 7 without echoing it in `ignoredArgs` |
+## Scope guardrails
 
-Severity counts: **Critical 0, High 1, Medium 4, Low 2** (total 7).
+The audit is limited to leased grass and rotation. Cropland leasing, purchased feed, breeding and marketing are considered only where they directly feed the grazing loop. Owner home life and succession planning are out of scope. No source, tests, catalogs, configuration or `lat.md/` files were modified.
 
-## Resolved since prior audit
-
-The prompt's re-audit note records **no finding resolved** ("None confirmed"):
-all three carried items (F1, F2, F3) were re-verified against current source and
-are still open. They are reported here as PG-01, PG-02 and PG-03 at their current
-symbol owners. PG-04–PG-07 are newly derived from current source, not
-re-reported historical items. Nothing was silently dropped or marked resolved.
-
-## Method and constraints
-
-- Source-first: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-  `availableToolsForState` → `normalizeToolArgKeys`/`validateToolArgs` →
-  `invokeTool` → handler → engine mutation → Night/scheduler → observation →
-  ledger/NAV → invariants, then a caller search for every named helper.
-- Design docs read: the non-test Markdown files directly under `lat.md/`, plus
-  root `README.md` and `CHANGELOG.md`, with special attention to `land-water.md`,
-  `livestock-systems.md`, `livestock.md`, `community-welfare.md`,
-  `nutrient-herd-detail.md`, `environmental-systems.md`, `machinery-labor.md`,
-  `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`,
-  `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `validity-evidence.md`,
-  `lat.md/lat.md` and `lat.md/provenance-integrity.md`. `plans/` and `deferred/`
-  were not read.
-- Not run, by operator constraint: `bun test`, the full check chain, a live model
-  provider, or a fixed-seed dispatcher probe. Runtime behavior was **not**
-  re-probed; all conclusions are static file/symbol evidence.
-- Committed artifacts (e.g. `src/farmbench/tools/input-schema-fallbacks.json`)
-  are treated as dated evidence only; the live schema-generation path was
-  re-derived in source (see [verification.md](verification.md)).
-
-## Deliverables
-
-- `README.md` (this index)
-- `01-orientation.md` … `07-profit-and-repeatability.md` (one document per
-  section-3 stage)
-- `findings-and-fixes.md`
-- `verification.md`

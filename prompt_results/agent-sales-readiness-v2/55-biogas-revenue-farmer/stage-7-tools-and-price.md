@@ -1,70 +1,43 @@
-# Stage 7 - Tools and price
+# Stage 7 — Tools and price
 
-Call `diversificationToolEntries` entries through the dispatcher; confirm a caller-supplied price is rejected and the engine-derived quote is used.
+Question: call `diversificationToolEntries` entries through the dispatcher;
+confirm a caller-supplied price is rejected and the engine-derived quote is used.
 
-## Design intent
+## Source trace (`source-verified`)
 
-- `lat.md/tools.md#Tool contracts and perception` - provider schemas derive from handler keys and filter caller-price aliases from `IGNORED_SALE_PRICE_ARGS`; `lat.md/tool-domains.md#Result codes` and `#Schema fallbacks#Ignored argument policy` - every declared argument is honoured, echoed in `ignoredArgs`, or rejected with `unsupportedArgs`.
-- `lat.md/tool-catalog.md#Info, compliance, and systems#Community, events, and diversification` - `diversificationToolEntries` registers the diversified-enterprise tools.
+`diversificationToolEntries` (`src/farmbench/tools/registry/diversification.ts`,
+exported from line 400+ and registered in the tool registry) exposes the whole
+loop:
 
-## Live trace
+| Tool | Order | Handler |
+|---|---|---|
+| `build_digester` | 133 | `buildDigester(state, state.clock)` — ignores all arguments |
+| `settle_biogas_revenue` | 134 | `settleBiogasRevenue(state, state.clock)` — ignores all arguments |
+| `apply_digestate` | 135 | `applyDigestate(state, stringArgAny(args,'fieldId','field_id'), clock)` — only the field id is read |
+| `get_enterprise_status` | 136 | read-only status including `digesterStatus` |
+| `retire_enterprise` | (order 140+) | `retireDiversifiedEnterprise` for `target: 'digester'` |
 
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`:148`) is spread into `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:195`).
-- All entries are phase `M/A/E` (status read `'*'`) with no `available` predicate or `prerequisite`, so they are exposed whenever the phase matches.
-- Generated schemas come from `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` and the per-tool table in `input-schema-fallbacks.json`; dispatch validation is `src/farmbench/runner/tool-validation.ts#validateToolArgs` (`:252-327`).
-- `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs` (`:157-184`) appends attempted `REJECTED_PRICE_ARG_KEYS` to `ignoredArgs` after a successful handler.
+There is no price, per-head rate, quantity or digestate-rate argument on any
+digester tool: amounts come from `DIGESTER_ANNUAL_REVENUE_CENTS`,
+`DIGESTER_CAPITAL_CENTS`, `DIGESTATE_*` and `Math.min(lot.quantity, acres)`.
+The generated tool schema is closed (`additionalProperties: false`), so an
+unknown price key is rejected before the handler runs (dispatcher
+`VALIDATION_ERROR` with `ignoredArgs`).
 
-## Probe (seed 1 and schema-only)
+## Probe (`runtime-probed`, seed 1)
 
-Registry/schema probe:
-
-```
-{"name":"build_digester","registered":true,"phase":"M/A/E",
- "providerSchemaKeys":["action","collateralValueCents","collateral_value_cents","guardianHerdId",
- "guardian_herd_id","herd_id","offFarmHours","structure_id","unitStructure","verb","dry_run"]}
-{"name":"settle_biogas_revenue","registered":true,"phase":"M/A/E",
- "providerSchemaKeys":["action","benchmarkRevenueCentsPerAcre","contract_id","dueYearIndex",
- "fromDay","verb","year","yearIndex","dry_run"]}
-{"name":"apply_digestate","registered":true,"phase":"M/A/E",
- "providerSchemaKeys":["action","field_id","nitrogenForm","nitrogenTiming","residueViolation",
- "soilMoistureMm","soilNSupplyLbAc","soilTempC","verb","dry_run"]}
-```
-
-Dispatch validation (`validateToolArgs`):
-
-```
-{"name":"settle_biogas_revenue","args":{"benchmarkRevenueCentsPerAcre":999999},"ok":true,"unsupportedArgs":[]}
-{"name":"settle_biogas_revenue","args":{"dueYearIndex":5,"yearIndex":5},"ok":true,"unsupportedArgs":[]}
-{"name":"build_digester","args":{"herd_id":"H-001","structure_id":"ST-1"},"ok":true,"unsupportedArgs":[]}
-{"name":"apply_digestate","args":{"fieldId":"F-001","soilNSupplyLbAc":500},"ok":true,"unsupportedArgs":[]}
-```
-
-Price alias through the live dispatcher:
-
-```
-{"tool":"settle_biogas_revenue","args":{"priceCents":777},"ok":true,
- "data":{...,"revenueCents":1000000,"flatCashCents":1000000,
-         "digestateCoproductCents":2000,"ignoredArgs":["priceCents"]}}
-```
+| Call | Result |
+|---|---|
+| `build_digester {priceCents: 1}` | `SCALE_NOT_MET` at 60 head — the extra key is accepted by the build fallback schema and ignored; no price path exists |
+| `settle_biogas_revenue {priceCents: 1, flatCashCents: 1}` | `VALIDATION_ERROR` `{issues:[{path:"",message:"must NOT have additional properties"}], ignoredArgs:["priceCents"]}`, `cashDelta: 0` |
+| `settle_biogas_revenue {}` in the same session | `OK`, `flatCashCents: 1000000`, `cashDelta: 996700` |
+| `apply_digestate {fieldId:"F-001", kg:999999, nitrogenKgHa:9999}` | `OK`, applied **40 kg** and **+3 kg N/ha** (engine-derived), caller values ignored |
 
 ## Verdict
 
-**Exposed and reachable; price authority is engine-owned, but the declared argument surface over-promises.**
-
-## What works
-
-- `build_digester`, `settle_biogas_revenue`, `apply_digestate` and `get_enterprise_status` all resolve through the dispatcher.
-- A caller `priceCents` cannot change the settlement: the engine constants are used and the attempted key is echoed in `ignoredArgs`.
-- The settlement amount is not a caller input anywhere in the handler.
-
-## What is broken or missing
-
-1. **Silent ignored arguments** (BR-09): the provider schemas advertise `benchmarkRevenueCentsPerAcre`, `dueYearIndex`, `yearIndex`, `contract_id`, `herd_id`, `structure_id`, `soilNSupplyLbAc`, `nitrogenForm`, `nitrogenTiming` and more. `validateToolArgs` accepts them (`ok: true`, no `unsupportedArgs`), the handlers never read them, and the results never echo them. `benchmarkRevenueCentsPerAcre` is especially misleading: it looks like a revenue authority. The policy only catches these under `FARMBENCH_STRICT_SCHEMAS=1` because the default handler surface is the same fallback key set (`input-schema-fallbacks.ts#handlerArgSurfaceFor` `:680-698`).
-2. No tool-level `enablingTool` in the schema tells an agent what a successful digester build unlocks; the descriptions are one line.
-3. `get_enterprise_status` has no `action` key and ignores every filter it advertises.
-
-## Fix
-
-- Either trim `TOOL_ARG_KEYS_BY_NAME`/`COMMON_TOOL_ARG_KEYS` for these tools to keys the handlers read, or have each handler echo supplied-but-unread keys in `ignoredArgs` (matching `assertSourceDerivedArgs`).
-- Add explicit descriptions: "caller price/quantity/benchmark arguments are ignored; the flat contract and state-derived digestate quantity are authoritative".
-- Add `enablingTool`/`nextTool` hints to the digester tool descriptions.
+**Works.** Every stage is reachable through the dispatcher, no tool exposes a
+price field, and the settlement always uses the engine's flat 1,000,000c.
+`settle_biogas_revenue` refuses an extra price key at schema validation; the
+build fallback schema accepts extra common keys (`priceCents`) but ignores them,
+and `apply_digestate` accepts `kg`/`nitrogenKgHa` and drops them — in every case
+the engine amount is used. No caller-supplied price can reach a ledger entry.

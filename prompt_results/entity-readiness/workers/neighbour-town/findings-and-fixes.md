@@ -1,285 +1,101 @@
-# Findings and fixes — `neighbour-town` (Milltown)
+# Findings and fixes
 
-All findings below are **open in current source** and were re-derived from the
-tree this run; the prior report in this folder was historical lead only. Evidence
-classes are source-verified unless marked otherwise. No runtime probe was run.
+Re-derived from current source on 2026-12-30 for `prompts/plan-prompt/workers-18-neighbour-town.md`. Evidence class: `source-verified` unless noted. No runtime probe was performed.
 
-| ID | Severity | One-line finding | Status |
-|---|---|---|---|
-| TWN-C1 | Critical | `share_equipment`→`return_equipment` lend/return loop mints cash, neighbour standing and NAV for any neighbour id including `neighbour-town` | Open |
-| TWN-M1 | Medium | Town standing has no priced consumer in any price/terms/service-fee settlement; `get_reputation` discloses a `termsMultiplier` no town path applies | Open |
-| TWN-M2 | Medium | `get_reputation('neighbour-town')` (bare catalog id) returns a fabricated neutral 50 record instead of persisted town standing | Open |
-| TWN-M3 | Medium | `donate` ignores the schema-admitted `productId` alias and falls through to the cash branch | Open |
-| TWN-M4 | Medium | Donation receipts grow without bound and eventually trip the hard 10,000-receipt invariant | Open |
-| TWN-L1 | Low | Town and food bank share one daily intake window/cap | Open |
-| TWN-L2 | Low | `buildObservation.externalities.neighbours` omits per-neighbour standing band and next enabling tool | Open |
-
-Severity counts: Critical 1, High 0, Medium 4, Low 2.
+Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases.
 
 ---
 
-## TWN-C1 — Critical: lend/return equipment loop mints unbounded cash, standing and NAV
+## TWN-C1 — Critical: lend/return equipment loop mints unbounded cash and standing
 
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/community.ts#share_equipment:1172-1287`: on
-  `direction='lend'` it calls `applyCashLedger(..., feeCents, 'custom_work', 'credit')`
-  (cash increases, `:1230-1239`), stamps `machine.onLoanTo`, and inserts an
-  `on_loan` loan (`:1245-1266`). The only guard is a currently-open loan for the
-  same machine (`:1193-1200`); after a return the loan is `returned` and the lend
-  can repeat. The fee is `min(5000, customWorkRevenueCents(5000, condition/100))`
-  (`:1219-1229`), so a full-condition machine pays 5,000c per cycle.
-- `src/farmbench/tools/registry/community.ts#return_equipment:1298-1381`: closes
-  the loan, clears `onLoanTo`, and grants `+5` via `mirrorNeighbourStanding` when
-  not overdue (`:1347-1368`). There is no minimum elapsed time, no single-grant
-  marker and no per-machine/year cycle cap.
-- `onLoanTo` is not consulted by scheduler capacity: the only other readers are
-  `invariants-community.ts#assertCommunityEquipmentLoans:145-198` and UI
-  projections. Lending therefore costs no working capacity.
-- The `+5` is not recorded in `foodBank.donationStandingPoints`, so
-  `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown:629-653`
-  prices it at `STANDING_CENTS_PER_POINT = 400` (`:414`) → +2,000c NAV per cycle,
-  on top of the 5,000c cash credit.
-- Any real neighbour id is accepted (`:1174-1178`), so `neighbour-town` qualifies.
-
-**Exact fix.**
-1. `src/farmbench/tools/registry/community.ts#share_equipment` — hold the fee in
-   escrow on the loan (`feeHeldCents`) rather than posting `custom_work`/`cash`
-   on lend; add a persisted per-machine-per-year cycle marker and refuse a new
-   lend with `LOAN_CYCLE_LIMIT` once a machine has completed a loan in that crop
-   year. Honour `machine.onLoanTo` in scheduler capacity
-   (`src/farmbench/engine/scheduler/capacity.ts#machineCapabilityVerdict` and the
-   work-order resource binding) so a lent machine is genuinely unavailable.
-2. `src/farmbench/tools/registry/community.ts#return_equipment` — gate the `+5`
-   on `currentAbsoluteDay >= loan.yearIndex*365 + loan.dueDay` and on an unset
-   `standingGranted` marker; an early return returns `LOAN_NOT_DUE` with zero
-   cash release and zero standing. Release the escrowed fee only on a timely
-   return; post a real maintenance/overdue cost otherwise.
-3. `src/farmbench/engine/state/invariants-community.ts#assertCommunityEquipmentLoans`
-   — validate the new cycle marker and `standingGranted` fields and bound
-   cycles per machine-year.
-
-**Positive regression.** Lend machine on day 10 (no cash posted, fee held),
-return on day 40 (due) → exactly one 5,000c `custom_work` credit and one `+5`
-standing, ledger/NAV balanced; a second lend of that machine in the same year →
-`LOAN_CYCLE_LIMIT` with no state change.
-
-**Negative regression.** Ten same-phase lend→return cycles on `neighbour-town`:
-after cycle 1, every `return_equipment` returns `LOAN_NOT_DUE` with `standingGain:0`
-and no cash release; end cash delta = 0 and NAV standing delta = +5 only. A
-forged `feeCents` argument remains echoed in `ignoredArgs`.
+- **Evidence:** `source-verified`. `share_equipment` (`src/farmbench/tools/registry/community.ts:1195-1318`) credits `feeCents = min(COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS, customWorkRevenueCents(COMMUNITY_EQUIPMENT_SHARE_RATE_CENTS, condition/100))` to `custom_work` and `cash` on every `lend`. `return_equipment` (`:1321-1413`) closes the loan and adds `+5` standing via `mirrorNeighbourStanding`. Neither handler enforces a per-day/per-season cap, a cooldown, or a standing ceiling on the pair; `assertCommunityEquipmentLoans` only validates record shape; no Night sweep reads `communityEquipmentLoans`; `machine.onLoanTo` has no capacity consumer (`rg onLoanTo src/` shows only the loan paths and invariant).
+- **Impact:** one owned machine can be lent and returned in a loop for **+5,000c cash and +5 standing per cycle**, unbounded, and the machine never leaves field capacity. This is a direct money mint / standing mint.
+- **Fix:** in `tools/registry/community.ts#communityToolEntries` (share_equipment/return_equipment handlers), (a) key the share income to a per-machine/per-day (or per-season) idempotency marker so the same machine can earn at most one fee per day, (b) deduct the machine from scheduler capacity while `onLoanTo` is set (`engine/scheduler/capacity.ts` should skip `machine.onLoanTo !== undefined`), (c) cap the standing gain one-time per loan id (mark a `standingCredited` flag on `CommunityEquipmentLoan`, or include `loanId` in the standing writer) and (d) add a Night overdue sweep (`engine/community.ts` + `finance/lifecycle-night.ts`) that docks standing and emits an `EQUIPMENT_LOAN_OVERDUE` notice.
+- **Positive regression:** lend a machine to `neighbour-town` → fee posts once; repeating `share_equipment` the same day is refused (`SHARE_ALREADY_CREDITED`); returning the loan adds +5 once and resets capacity; the same machine cannot be re-lent while on loan.
+- **Negative regression:** returning an already-returned loan still yields `UNKNOWN_LOAN` with unchanged cash; an overdue loan costs standing and produces a notice; an in-term loan has no penalty.
 
 ---
 
 ## TWN-M1 — Medium: town standing has no priced consumer
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/community.ts#communityStandingMultiplier:144-146`,
-  `#communityTermsMultiplier:152-155` and
-  `src/farmbench/engine/reputation.ts#reputationPriceMultiplier:103`,
-  `#reputationTermsMultiplier:109`, `#reputationServiceFeeMultiplier:119` are the
-  documented price/term levers.
-- Live consumers of the reputation levers are `buyer-standing.ts:119-206`,
-  `credit.ts:903-904`, `consultation.ts:601-602`, `elevator.ts:1316` and
-  `market-sale-paths.ts:631` — all keyed on buyer/processor/lender/vet/etc.,
-  never on a `neighbour:` key. `COUNTERPARTY` (`reputation.ts:16-40`) has no town
-  member.
-- The community multiplier is consumed only by
-  `registry/community.ts#neighbourPriceCents:176-186` inside
-  `trade_with_neighbour`, but town is refused by `TRADE_COUNTERPARTY_KINDS`
-  (`community.ts:99-102`, `registry/community.ts:895-906`); by
-  `deliver_to_coop:677-687` for the co-op neighbour; by
-  `community.ts#recordDriftComplaintAtMagnitude:1142` as an advisory chain field;
-  and by `work-order-planning.ts#pricedSprayStandingMultiplier:546-563`, whose
-  row is explicitly `settlementInput:false` and whose neighbour is
-  `nearestSensitiveNeighbour` (orchard at 1.2 km, not town at 2.5 km).
-- `registry/community.ts#get_reputation:456` nevertheless publishes
-  `termsMultiplier: communityTermsMultiplier(neighbour.standing)` for the town.
-- The only live valuation of town standing is
-  `scoring.ts#environmentalQualityBreakdown:629-653`; donated points are
-  subtracted (`:637-649`), so gifts book no NAV credit.
-
-**Exact fix.** Either (a) add a real priced town-facing path: in
-`src/farmbench/tools/registry/community.ts`, add a `community_service_sale`
-entry that resolves `findNeighbour(state,'neighbour-town').standing` and prices
-through `communityStandingMultiplier`, consuming persisted truth; or (b) if the
-town is intentionally donation/NAV-conduct-only, change `#get_reputation`'s
-neighbour branch (`:437-465`) to publish `pricedEffect:'nav-conduct-only'` instead
-of the unapplied `termsMultiplier`, and state the same in the `get_community`
-description (`:497`). Update `lat.md/community-welfare.md#Counterparty reputation`
-accordingly outside this audit.
-
-**Positive regression.** `get_reputation('neighbour:neighbour-town')` reports an
-honest `pricedEffect`; if priced path (a) is chosen, a sale to town pays
-`base × communityStandingMultiplier(persisted standing)` and NAV/ledger agree.
-
-**Negative regression.** No handler applies `reputationPriceMultiplier` or
-`reputationTermsMultiplier` to any key starting `neighbour:`; a caller-supplied
-`termsMultiplier`/`band` argument never changes payable cents or the NAV bucket.
+- **Evidence:** `source-verified`. `trade_with_neighbour` rejects `kind: 'town'` via `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`engine/community.ts:100-103`; `tools/registry/community.ts:920-937`). `neighbourPriceCents` is only called from that handler. `pricedSprayStandingMultiplier` reads `nearestSensitiveNeighbour` (`community.ts:1151-1168`), which selects `neighbour-creek` at 0.4 km rather than the town at 2.5 km. The only town-standing consumers are `averageCommunityStanding` (agritourism gross revenue, `diversified-enterprises.ts:680-684`) and the NAV conduct book, where donated points are neutralised (`scoring.ts:657-677`).
+- **Impact:** a town donation is a pure cost; standing from it does not change any direct price, terms or service fee, and the town cannot be traded with. The "standing changes price/terms" stage is not satisfied for this entity.
+- **Fix:** either (a) add a town-specific priced consumer, e.g. a town-permit / municipal service fee priced by `communityTermsMultiplier(neighbour.standing)` in a new `communityToolEntries` action, or (b) publish the town as a `TRADE_COUNTERPARTY_KINDS` member only for `action:'buy'` of selected categories (with a per-day cap), or (c) surface the agritourism-average coupling and remove the claim that each neighbour independently prices. Recommended: (a) an explicit town-permit/service fee so the standing effect is legible.
+- **Positive regression:** `get_reputation('neighbour:neighbour-town')` → `termsMultiplier` changes after a complaint/donation, and a town service/permit charge deducts `fee × termsMultiplier`.
+- **Negative regression:** a neutral (50) town leaves the fee byte-identical; a donation-neutralised standing point still books no NAV credit.
 
 ---
 
-## TWN-M2 — Medium: bare neighbour id reports a fabricated neutral score
+## TWN-M2 — Medium: bare neighbour id on `get_reputation` reports a fabricated neutral score
 
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/community.ts#get_reputation:437-465` only enters
-  the neighbour branch when `counterpartyId.startsWith('neighbour:')`. For the
-  bare `"neighbour-town"`, it calls `getCounterpartyReputation(state,'neighbour-town')`
-  at `:466`, which returns `defaultCounterpartyReputation()` (score 50,
-  `lastReason:'no history'`) because the seeded/written key is
-  `neighbour:neighbour-town`.
-- `scenario.ts#buildStartingState:811-815` seeds only
-  `neighbour:${neighbour.id}`; `reputation.ts#getCounterpartyReputation:136-147`
-  special-cases only `COUNTERPARTY.landlord`; `reputation.ts#recordCommunityReputation:444-458`
-  always writes the prefixed key.
-- Result: after a donation moves the town's real standing, the bare-id lookup
-  still reports 50 / `no history`.
-
-**Exact fix.** In `src/farmbench/tools/registry/community.ts#get_reputation`,
-resolve a bare neighbour id via `findNeighbour(state, counterpartyId)` (or
-`community.ts#neighbourReputationKey:1169-1171`) and route it to the same neighbour
-branch used for the prefixed id. Optionally add the same normalization in
-`src/farmbench/engine/reputation.ts#getCounterpartyReputation` for ids matching a
-known neighbour. Mark genuinely unseen keys with an explicit
-`source:'unseen'` field instead of silently borrowing neutral.
-
-**Positive regression.** Donate +8 to `neighbour-town`; both
-`get_reputation('neighbour-town')` and
-`get_reputation('neighbour:neighbour-town')` return the same `score`, `standing`,
-`band` and `complaints`.
-
-**Negative regression.** `get_reputation('no-such-party')` returns the neutral
-default with `source:'unseen'`, never a neighbour row and never a town band.
+- **Evidence:** `source-verified`. The neighbour detail branch only triggers when `counterpartyId.startsWith('neighbour:')` (`tools/registry/community.ts:443-470`). Passing the catalog id `neighbour-town` falls through to `getCounterpartyReputation(state, 'neighbour-town')`, which returns `defaultCounterpartyReputation()` (score 50, band neutral) because the seeded key is `neighbour:neighbour-town` (`scenario.ts:807-812`). The result is indistinguishable from a persisted record.
+- **Impact:** an agent that addresses the town by its catalog id receives a fabricated neutral score; a hidden standing is masked.
+- **Fix:** in `get_reputation` handler, resolve a bare id that matches a `state.neighbours` entry to its `neighbour:<id>` key (and return the community view + `key`), or return `UNKNOWN_COUNTERPARTY {counterpartyId, validKeys}` instead of the neutral default; also publish `key: 'neighbour:<id>'` in `communityReport` rows so the discovery key is explicit.
+- **Positive regression:** `get_reputation({counterpartyId:'neighbour-town'})` returns the same score/band as `get_reputation({counterpartyId:'neighbour:neighbour-town'})`.
+- **Negative regression:** a truly unknown id still returns the neutral default or `UNKNOWN_COUNTERPARTY` without mutating state.
 
 ---
 
 ## TWN-M3 — Medium: `donate` ignores the schema-admitted `productId` alias
 
-**Evidence (source-verified).**
-- Provider schema admits `productId`:
-  `src/farmbench/tools/input-schema-fallbacks.ts#COMMUNITY_COUNTERPARTY_ARG_KEYS.donate:46-62`
-  lists `product` and `productId`; `registry.ts#REQUIRED_TOOL_ARGS.donate:494`
-  requires only `neighbourId`.
-- Handler reads only `stringArg(input,'product')`
-  (`src/farmbench/tools/registry/community.ts#donate:1404`); `trade_with_neighbour`
-  at `:908` correctly reads both.
-- `registry-types.ts#TOOL_ARG_ALIASES:270-347` maps `product_id → productId` but
-  has no `productId → product` mapping, so normalization does not rescue it.
-- A `productId`-only call falls into the cash branch and fails
-  `VALIDATION_ERROR amountCents` (`:1531-1537`), with no `ignoredArgs` echo —
-  violating the ignored-argument policy in `lat.md/tool-domains.md#Ignored argument policy`.
-
-**Exact fix.** Change `registry/community.ts#donate:1404` to
-`const productId = stringArgAny(input, 'product', 'productId');`, and echo any
-remaining unread product-like key in an `ignoredArgs` field on both success and
-rejection payloads.
-
-**Positive regression.** `donate({neighbourId:'neighbour-town', productId:'tomatoes', quantity:10, actingAs:'W-owner'})` consumes the matching lot, returns a
-`transferId` and `standingGain`, and reduces `remainingUnits` by 10.
-
-**Negative regression.** `donate({neighbourId:'neighbour-town', amountCents:5000, productId:'tomatoes'})` remains a cash gift only and echoes `productId` in `ignoredArgs`; it never consumes a lot.
+- **Evidence:** `source-verified`. `COMMUNITY_COUNTERPARTY_ARG_KEYS.donate` admits `productId` (`tools/input-schema-fallbacks.ts:46-60`), and `normalizeToolArgKeys` mirrors `product_id → productId` (`tools/registry-types.ts:354`). The handler reads only `stringArg(input, 'product')` (`tools/registry/community.ts:1445-1446`). With `productId` only, `productId === ''`, so the code falls into the cash branch and returns `VALIDATION_ERROR {amountCents: 0}`.
+- **Impact:** a schema-valid product donation fails with a confusing cash-validation error; the agent loses a donation window.
+- **Fix:** change the handler read to `stringArgAny(input, 'product', 'productId', 'product_id')` in `tools/registry/community.ts` (`donate` handler), and add `productId` to the `stringArgAny` list in `input-schema-fallbacks.ts` handler-surface metadata so the parity test stays green.
+- **Positive regression:** `donate({neighbourId:'neighbour-town', productId, quantity:1, actingAs:'W-owner'})` returns `OK` and retires the lot.
+- **Negative regression:** an unknown `productId` returns `INSUFFICIENT_INVENTORY`/`UNKNOWN_PRODUCT` without mutating inventory.
 
 ---
 
-## TWN-M4 — Medium: donation receipts grow without bound
+## TWN-M4 — Medium: donation receipts grow without bound and eventually break the invariant
 
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/community.ts#commitDonation:373-383` appends a
-  `DonationRecord` per gift with no trim.
-- `src/farmbench/engine/community.ts#resetFoodBankIntake:338-339` explicitly
-  carries `donations` and `donationStandingPoints` across every Night.
-- `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake:92`
-  throws when `intake.donations.length > 10_000`; `invariants.ts#assertStateInvariants:193`
-  runs it on every tick and dispatch, so crossing the cap bricks subsequent
-  state commits. There is no published receipt-cap constant (contrast
-  `MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64`, `community.ts:603`).
-
-**Exact fix.** Add `export const MAX_DONATION_RECORDS` to
-`src/farmbench/engine/state/community-state.ts`; in
-`registry/community.ts#commitDonation` write
-`donations: [...(intake?.donations ?? []), record].slice(-MAX_DONATION_RECORDS)`;
-change the hard cap in `invariants-community.ts#assertFoodBankIntake:92` to that
-same constant; keep replay safety by retaining a bounded `seenTransferIds` set or
-by relying on the day+source id so a trimmed record cannot recur within a horizon.
-Update the `FoodBankIntakeState` doc comment accordingly.
-
-**Positive regression.** After 1,001 gifts the receipt array holds exactly
-`MAX_DONATION_RECORDS` newest rows, `assertStateInvariants` passes and
-`get_community` shows the latest history.
-
-**Negative regression.** Replaying the newest `transferId` still returns
-`DUPLICATE_DONATION` with no state change; a 365-day max-rate run never exceeds
-the published receipt cap.
+- **Evidence:** `source-verified`. `commitDonation` appends to `foodBank.donations` (`tools/registry/community.ts:378-388`) and `resetFoodBankIntake` keeps `previous.donations` (`engine/community.ts:328-344`). `assertFoodBankIntake` throws when `donations.length > 10_000` (`state/invariants-community.ts:91-93`), so after the 10,001st receipt the next `runTick`/`assertStateInvariants` throws `TypeError('foodBank intake state is invalid')` — a harness crash rather than a graceful cap.
+- **Impact:** a long multi-season run that donates regularly crashes at the invariant instead of capping history; state corruption.
+- **Fix:** in `commitDonation`, trim the receipt list to a published bound (e.g. `slice(-MAX_DONATION_RECEIPTS)`, mirrored in the invariant) or keep a running `donationCount` plus a bounded history; align `assertFoodBankIntake` to the same constant.
+- **Positive regression:** after 10,001 donations the state validates, `donationCount` is 10,001, and the history holds the newest window.
+- **Negative regression:** replay of the newest `transferId` is still `DUPLICATE_DONATION`; the standing points total is unchanged.
 
 ---
 
-## TWN-L1 — Low: town and food bank share one daily intake window
+## TWN-M5 — Medium: observation withholds the town's band and the next enabling tool
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/state/community-state.ts#FoodBankIntakeState` has a single
-  `dailyCapUnits`/`remainingUnits` pair; both `kind==='town'` and
-  `kind==='food_bank'` neighbours are admitted by
-  `community.ts#counterpartyKindForNeighbour:113-119` and both branches of
-  `registry/community.ts#donate` read the same `foodBankIntakeOf(state)`.
-- `community.ts#resetFoodBankIntake:333-340` resets one shared cap per Night.
-
-**Exact fix.** Key intake capacity by counterparty kind (or neighbour id) in
-`community-state.ts#FoodBankIntakeState` (e.g.
-`intakeByKind: Partial<Record<'town'|'food_bank', IntakeWindow>>`, plus a
-published `TOWN_DONATION_DAILY_INTAKE_CAP_UNITS`); reset each window in
-`community.ts#resetFoodBankIntake`; have `registry/community.ts#donationPreconditions`
-and both donate branches read the target kind's remaining units. Keep
-`remainingUnits` as a compatibility alias. Extend `communityReport` and
-`communityObservationBlock` to expose both caps.
-
-**Positive regression.** A 1,000-unit donation to `neighbour-town` leaves the
-food bank's own 1,000 units intact the same day.
-
-**Negative regression.** Exhausting town intake returns
-`INTAKE_CAPACITY_EXCEEDED` with `enablingTool:'end_day'` for the town only; a
-food-bank donation in the same phase still succeeds.
+- **Evidence:** `source-verified`. `buildObservation`'s `neighbours[]` rows expose `standing`, `distanceKm`, `bearing`, `sensitiveCrop`, `lastInteractionDay` and `donationHistory` (`engine/observe-views.ts:3116-3151`; `observe.ts:4705-4728`) but no `band` and no `nextEnablingTool`. `get_community` does expose `band`, but an agent that acts from the observation alone sees a raw score and no hint to call `donate`/`respond_to_complaint`. `communityObservationBlock` publishes `donationRules` but no enabling tool.
+- **Impact:** material agent friction; a standing change or the donation opportunity is not actionable from the observation.
+- **Fix:** add `band: communityStandingBand(neighbour.standing)` and a `nextEnablingTool` (`donate` when eligible, `respond_to_complaint` when `complaints > 0`) to the `neighbours[]` projection in `observe-views.ts`, and add `donationEnablingTool: 'donate'` to `communityObservationBlock`.
+- **Positive regression:** the observation row for `neighbour-town` carries `band:'neutral'` and `nextEnablingTool:'donate'`; a complaint row carries `nextEnablingTool:'respond_to_complaint'`.
+- **Negative regression:** a farm-kind neighbour (ineligible for donation) is not given `donate` as the next tool.
 
 ---
 
-## TWN-L2 — Low: `buildObservation` omits the per-neighbour band and enabling tool
+## TWN-L1 — Low: the town and food bank share one daily intake window
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/observe-views.ts#externalitiesView:2158-2184` projects
-  `standing`, `distanceKm`, `bearing`, `sensitiveCrop` and donation history for
-  each neighbour, but no `band` and no `enablingTool`.
-- `src/farmbench/engine/observe.ts#Observation.externalities.neighbours:3233-3250`
-  declares the same shape; only the farm-wide `community.band` (an average) is
-  present (`:3212-3228`, `community.ts#communityObservationBlock:1501-1528`).
-- `get_community`/`get_reputation` do provide `band`, so the gap is localized to
-  the compact observation path.
-
-**Exact fix.** In `observe-views.ts#externalitiesView`, add
-`band: communityStandingBand(neighbour.standing)` and an `enablingTool`
-(`'donate'` for an in-range `town`/`food_bank`, otherwise `'get_community'`) to
-each neighbour row; extend the type in `observe.ts:3233-3250`.
-
-**Positive regression.** The observation row for `neighbour-town` shows
-`band:'neutral'` (at standing 50) and `enablingTool:'donate'` with `distanceKm:2.5`.
-
-**Negative regression.** An ineligible neighbour row carries no `donate`
-enabling tool; the added display fields are never read by settlement or scoring.
+- **Evidence:** `source-verified`. `FoodBankIntakeState.remainingUnits` is a single global counter (`engine/state/community-state.ts:58-65`, `community.ts:328-344`); `donationPreconditions` reads it once for every eligible neighbour. A donation to `neighbour-town` and one to `neighbour-foodbank` consume the same 1,000-unit daily pool.
+- **Impact:** the town is documented as a separate outlet but cannot receive an independent daily allowance; a food-bank donation blocks a town donation for the rest of the day.
+- **Fix:** key the daily cap by `counterpartyKindForNeighbour` (or by neighbour id) in `FoodBankIntakeState`/`resetFoodBankIntake`, and update `assertFoodBankIntake` and `communityReport.intake` accordingly.
+- **Positive regression:** donating 1,000 units to the town leaves the food bank's daily cap at 1,000.
+- **Negative regression:** the per-kind cap resets at Night and the published `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` remains unchanged.
 
 ---
 
-## Resolved since prior audit (do not re-report as open)
+## TWN-L2 — Low: no invariant couples `neighbour.standing` to the `neighbour:<id>` reputation record
 
-These were verified present in current source and are **not** findings here:
+- **Evidence:** `source-verified`. `mirrorNeighbourStanding` keeps both stores in step on the normal paths, but `postCustomWorkStanding` (`engine/community.ts:757-774`) writes the reputation key and the neighbour standing independently, and neither `assertNeighbours` nor `assertReputation` checks they agree. `get_reputation` masks the reputation score with `neighbour.standing` (`tools/registry/community.ts:450-468`), so divergence is silent.
+- **Impact:** a future single-store writer can leave the two graphs out of sync with no invariant failure.
+- **Fix:** add a check to `assertNeighbours`/`assertReputation` (or a dedicated `assertNeighbourStandingMirror`) that for every neighbour `getReputationScore(state, 'neighbour:<id>') === neighbour.standing`.
+- **Positive regression:** a state with a diverged mirror is rejected at the invariant hub.
+- **Negative regression:** a canonical opening state passes; a zero-delta `adjustNeighbourStanding` leaves the pair untouched.
 
-| Item | Current source evidence | Class |
-|---|---|---|
-| Per-role wage bands | `engine/labour-management.ts#ROLE_WAGE_BAND:133`; `engine/labor.ts#OWNER_OPERATOR_BANDS` | source-verified |
-| Overtime multiplier | `labour-management.ts#NIGHT_RESERVE_OVERTIME_MULTIPLIER:174`, used at `:234`; `labor.ts:189`, `labor-system.ts:781` | source-verified |
-| `orderHours = 0` at Night | `engine/labor-system.ts:756-758` | source-verified |
-| Named-lessor standing in NAV | `engine/lease-shared.ts#NAMED_LANDLORD_ID:9` → `scenario.ts:573,813` → `reputation.ts#landlordReputationKey:161-177` → `scoring.ts:657-660` | source-verified |
-| Supplier/buyer standing | `reputation.ts#recordInputSupplierStanding:390-420`; `input-supplier-standing.ts:29`; `buyer-standing.ts#buyerStandingKey:27` | source-verified |
-| Certification gates | `labour-management.ts:416-433` (`recordsComplete` via `certificationRecordsComplete`) | source-verified |
-| FOR-01 foreman override | `engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE:41`, used at `:343` | source-verified |
-| Delegated spend bound | `engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS:68`, enforced at `:891` | source-verified |
-| Regulator standing on observation | `reputation.ts#regulatorStandingView:492-515`, attached at `observe-views.ts:6055` | source-verified |
+---
 
-The prompt's remaining caveats were re-verified this run: **TWN-C1, TWN-M1,
-TWN-M2, TWN-M3, TWN-M4 and TWN-L1 are all still open** with the evidence above.
+## TWN-L3 — Low: out-of-phase donation reports `INTAKE_CAPACITY_EXCEEDED`
+
+- **Evidence:** `source-verified`. `donationPreconditions` returns `{code:'INTAKE_CAPACITY_EXCEEDED', data:{phase, enablingTool:'end_phase'}}` when `!FOOD_BANK_INTAKE_PHASES.includes(state.clock.phase)` (`tools/registry/community.ts:326-331`) — the same code used for the actual intake cap (`:1531-1545`).
+- **Impact:** an agent cannot distinguish a closed window from a full one; the recovery hint is still `end_phase`, so recovery is possible but diagnosis is misleading.
+- **Fix:** introduce a distinct `INTAKE_WINDOW_CLOSED` code for the phase branch.
+- **Positive regression:** a night-phase donation returns `INTAKE_WINDOW_CLOSED` with `enablingTool:'end_phase'`.
+- **Negative regression:** exceeding 1,000 units still returns `INTAKE_CAPACITY_EXCEEDED` with `enablingTool:'end_day'`.
+
+---
+
+## Resolved / not re-reported
+
+The prompt's post-remediation list (`FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`, `regulatorStandingView`, per-role wage bands, overtime multiplier, `orderHours = 0` at Night, named-lessor standing in NAV, supplier/buyer standing, certification gates) remains resolved in the current tree and is not re-reported here.

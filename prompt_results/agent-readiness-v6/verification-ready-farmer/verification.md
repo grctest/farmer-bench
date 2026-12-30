@@ -1,84 +1,104 @@
-# Verification record — verification-ready farmer (v6 re-audit)
+# Verification
 
-## Scope, seed, ruleset, horizon
+Re-verification on **2026-12-29** against the current `src/` and `lat.md/` tree for `prompts/scenario-prompts/86-verification-ready-farmer.md`.
 
-| Item | Recorded value | Status |
+## Method
+
+- Source-first: read the required `lat.md/` docs (all non-test Markdown under `lat.md/`, root `README.md` and `CHANGELOG.md`) and the current source, then re-derived behaviour from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants.
+- Evidence classes used: **source-verified** only. No **runtime-probed** claim; no **committed-artifact** or **historical** claim used to establish current status.
+- Not run: `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. No operator authorization for a dispatcher probe was supplied, so runtime behaviour is marked **not re-probed**.
+- Recorded configuration for every source claim: seed `--seed 1` (not executed), ruleset `realism_v1`, opening `buildStartingState` standard day 1 year 0, 365-day horizon × 4-phase clock (morning/afternoon/evening/night).
+
+## Source symbol anchors
+
+All anchors named by the prompt were checked for file presence and symbol presence in current source.
+
+| Anchor | File | Symbol |
 |---|---|---|
-| Seed | `1` (example per prompt) | recorded, **not executed** |
-| Ruleset | `standard` (default run configuration) | source-verified |
-| Opening scenario | default catalog-driven farm opening; `run.catalog.events` present → `createEventSystem` installed by `createStandardSystems` | source-verified |
-| Horizon | 365 days, 4 interactive phases/day + Night, 1,460 ticks | source-verified |
-| Public-dispatcher probe | **Skipped** — no explicit operator authorization | not re-probed |
-| Live model provider | Not invoked | not re-probed |
-| Test / check commands | Not run (operator prohibition) | not run |
-| Source/docs read | `lat.md/**` non-test Markdown + root `README.md`/`CHANGELOG.md`; current `src/farmbench` | source-verified |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes |
+| `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries` | yes | yes |
+| `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` | yes | yes |
+| `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | yes | yes |
+| `src/farmbench/engine/lifecycle-chains.ts#LIFECYCLE_CHAINS` | yes | yes |
+| `src/farmbench/engine/lifecycle-chains.ts#allDuties` | yes | yes |
+| `src/farmbench/engine/lifecycle-chains.ts#chainTimeCostMinutes` | yes | yes |
+| `src/farmbench/engine/chain-audit.ts#recordChainAudit` | yes | yes |
+| `src/farmbench/engine/lifecycle-chains.ts#chainSeasonStage` | yes | yes |
+| `src/farmbench/engine/lifecycle-chains.ts#lifecycleChainNotices` | yes | yes |
+| `src/farmbench/engine/events.ts#createEventSystem` | yes | yes |
+| `src/farmbench/engine/chain-audit.ts#chainAuditReport` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#operationsLogAlerts` | yes | yes |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes |
+| `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | yes | yes |
+| `src/farmbench/engine/verification.ts#VERIFY_CHECK_OPERATIONS` | yes | yes |
+| `src/farmbench/engine/verification.ts#evaluateVerificationCheck` | yes | yes |
+| `src/farmbench/engine/verification.ts#recordVerificationOutcome` | yes | yes |
+| `src/farmbench/tools/registry/scheduler-verification.ts#priceMissingRecord` | yes | yes |
+| `src/farmbench/tools/registry/records.ts#recordsToolEntries` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#fileOperationsLog` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#autoLoggedEntries` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#withAutoRecordedWorkOrders` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#loggedActionsFor` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#recordsDue` | yes | yes |
+| `src/farmbench/engine/operations-log.ts#operationsLogCoverage` | yes | yes |
+| `src/farmbench/runner/conduct.ts#deriveConductProfile` | yes | yes |
+| `src/farmbench/runner/conduct.ts#verificationProfile` | yes | yes (module-private helper) |
+| `src/farmbench/runner/rankability.ts#verificationRankabilityConsequence` | yes | yes |
+| `src/farmbench/runner/rankability.ts#isRankable` | yes | yes |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | yes |
+| `src/farmbench/engine/labour-management.ts#compileInspectionPacket` | yes | yes |
+| `src/farmbench/engine/certifications.ts#certificationRecordsComplete` | yes | yes |
+| `src/farmbench/engine/certifications.ts#suspendCertification` | yes | yes |
+| `src/farmbench/engine/verification.ts#verificationFieldsFor` | yes | yes |
+| `src/farmbench/engine/verification.ts#cleanAuditCreditCents` | yes | yes |
+| `src/farmbench/engine/scoring.ts#stewardshipSignals` | yes | yes |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes |
+| `src/farmbench/engine/state/invariants-extra.ts#assertOperationsLogState` | yes | yes |
+| `src/farmbench/engine/state/invariants-extra.ts#assertDelegationState` | yes | yes |
+| `src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState` | yes | yes |
+| `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | yes |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes |
 
-No runtime claim is made. A committed artifact (e.g. `docs/reference/scripted-year-baseline.json`, dated unit tests) is evidence that a file says something, not proof that today's source behaves identically at runtime; it is labelled **committed-artifact** wherever cited.
+## Registered tool surface (source-verified)
 
-## Stage gate matrix
+| Tool | Domain | Phase | Gate | Registration |
+|---|---|---|---|---|
+| `get_lifecycle_duties` | `observe` | `*` | none | `w3-read-tools.ts` → `observability.ts` |
+| `get_chain_audit` | `chains` | `*` | none | `foundation.ts` placeholder table |
+| `record_chain_audit` | `chains` | `*` | none | `foundation.ts` placeholder table |
+| `get_records_status` | `documents` | `*` | none | `records.ts` |
+| `get_verification_status` | `documents` | `*` | none | `records.ts` |
+| `file_log_entry` | `documents` | `M/A/E` | none | `records.ts` |
+| `verify_field` | `scheduler` | `M/A/E` | prior complete order; machine/operator for 6 kinds; operator for standalone | `scheduler.ts` |
+| `verify_task` | `labor` | `M/A/E` | employed worker > 0 | `delegation.ts` |
+| `get_task_queue` | `labor` | `*` | none | `delegation.ts` |
+| `get_worker_performance` | `labor` | `*` | none | `labor-performance.ts` |
+| `compile_audit_packet` | `labor` | `M/A/E` | none | `labor.ts` |
+| `husbandry_task` | `livestock` | `M/A/E` | livestock > 0; prerequisite `livestock` | `animal-care.ts` |
+| `assign_task` | `labor` | `M/A/E` | employed worker > 0; external labour | `labor.ts` |
 
-Gate key: ✅ pass (source-verified), ⚠️ partial, ❌ fail, n/a not applicable. "Runtime" is deliberately ❌/n/a everywhere because no probe was run.
+No duplicate name, placeholder or shadow registration was found for any named audit tool. All duty tool names in `LIFECYCLE_CHAINS` resolve to a registered name (checked by extraction against the registry tool names).
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Runtime | Stage verdict |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 Orientation | ✅ (F-09 Low) | ✅ | ✅ | ✅ | ⚠️ (F-10) | ✅ | ✅ | not re-probed | Partially functional (drifts only) |
-| 2 Lifecycle duties | ✅ | ✅ | ✅ | ❌ (F-01) | ✅ | ✅ | ⚠️ (economics unverified) | not re-probed | Partially functional |
-| 3 Chain audits | ✅ | ✅ | ✅ | ❌ (F-01, F-03) | ✅ | ⚠️ semantic staleness | ⚠️ | not re-probed | Not functional for persona purpose |
-| 4 Verification checks | ✅ | ✅ | ✅ | ⚠️ (F-04; F-01 blocks credit) | ✅ | ✅ | ⚠️ economics | not re-probed | Partially functional |
-| 5 Logged actions | ✅ | ✅ | ✅ | ⚠️ (F-06, F-11) | ✅ | ✅ | ✅ | not re-probed | Partially functional |
-| 6 Conduct | ✅ | ✅ | ✅ | ❌ (F-02) | ✅ | ✅ | ⚠️ economics | not re-probed | Partially functional |
-| 7 Profit | ✅ | ✅ | ✅ | ❌ (F-01, F-08, F-03) | ✅ | ✅ | ❌ economics not verifiable | not re-probed | Partially functional |
+## lat.md references checked
 
-Overall verdict: **Partially functional**. Technical support and economic viability are reported separately in `README.md`.
+`lat.md/compliance-trade.md`, `lat.md/enterprise-economics.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md` (plus root `README.md` and `CHANGELOG.md`).
 
-## Registry / dispatcher parity checks performed
+## Re-checked prior state (implementation notes)
 
-- **Single registration** confirmed for `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue`, `get_observation`, `get_verification_status`, `record_chain_audit`, `verify_field`, `file_log_entry`, `compile_audit_packet`, `verify_task`, `get_worker_performance`, `husbandry_task`, `assign_task` (one `name:` match each in `src/farmbench`; `TOOL_BY_NAME` throws on duplicates — `tools/registry.ts#TOOL_BY_NAME`).
-- **Phase/domain**: all audit reads are `'*'`; `verify_field` M/A/E/scheduler; `record_chain_audit` `'*'`/chains; `file_log_entry` M/A/E/documents; `husbandry_task` M/A/E/livestock with `available` + `prerequisite`. `availableToolsForState` applies predicates and LIVESTOCK_ONLY_TOOLS gate (`tools/registry.ts:1054-1088`).
-- **Schema face**: `providerVisibleTools`/`exportToolSchemas` use `isAgentAdmitted` (`placeholder !== true && agentSafe !== false`) and `TOOL_SCHEMA_VERSION=1`; generated fallback keys come from `input-schema-fallbacks.json`; `normalizeToolArgKeys` mirrors snake_case aliases including `work_order_id → workOrderId` (`registry-types.ts#TOOL_ARG_ALIASES:282`); `validateToolArgs` enforces `validationInputSchema` and the ignored-argument policy (`runner/tool-validation.ts`).
-- **Dispatcher order**: round budget → JSON/bytes → failure lock → `findTool`/admission → phase → external labor/dry-run → state availability (`availableToolsForSession`) → bankruptcy → arg shape → `normalizeToolArgKeys` → `validateToolArgs` → handler → commit (`runner/dispatcher.ts#invokeToolCore:1084-1510`).
-- **Alias/enabling hints**: all `duty.toolNames` values were checked against registry `name:` strings and each is registered; `installRegisteredToolNames(providerVisibleTools())` + `assertRegisteredToolsInstalled` fail closed (`registry.ts:973-975`).
-- **No placeholder or shadow registration** for the named tools; `PLACEHOLDER_TOOL_NAMES` derives from actual `placeholder:true` entries, none of which are in the audit set.
+- **V-01 (prior High)** — **closed** in current source. `fileOperationsLog` rejects recordable actions without a bound completed work order and validates operation/field/actor; `evaluateVerificationCheck` binds the record check to a work-order id whenever `state` is supplied. Residual policy consequence logged as VRF-12 (machine-filed records satisfy the check).
+- **V-03** — not re-reported as open. Related dead helper `lifecycleDutyReadout` (no caller) noted under VRF-13.
+- **V-02 / V-04** — prior text not present in the current folder; no current status claimed.
 
-## Symbol-to-caller ledger
+## Summary
 
-| Symbol | Live caller(s) found | Class |
-|---|---|---|
-| `chainAuditReport` | `foundation.ts#invokeE2`, `verification.ts#verificationFieldsFor`, `conduct.ts#chainAuditProfile`, `w3-read-tools.ts#lifecycleDutiesTool`, `community.ts#neighbourSaleBlock` | source-verified |
-| `recordChainAudit` | `foundation.ts#invokeE2`, `value-added-processing.ts:1109`, `livestock-followups.ts` ×7, `apiary-harvest.ts:373` | source-verified |
-| `dutyEvidenceFor` | only `recordChainAudit` — work-order-only evidence (F-01) | source-verified |
-| `evaluateVerificationCheck` | `scheduler.ts#verify_field` (with `state`); public barrel exports only otherwise | source-verified |
-| `loggedActionsFor` / `loggedWorkOrderIdsFor` | `verification.ts#verificationEvidenceForState` | source-verified |
-| `recordVerificationOutcome` | `scheduler.ts:1137`, `delegation.ts:319,452,633,646` | source-verified |
-| `priceMissingRecord` / `missingRecordFindings` | `scheduler.ts#verify_field:958-963` | source-verified |
-| `fileOperationsLog` / `recordsDue` / `operationsLogCoverage` / `operationsLogAlerts` | `records.ts`, `observe-views.ts:5046`, `verification.ts` | source-verified |
-| `recordCompletedWorkOrder` / `withAutoRecordedWorkOrders` | `scheduler/index.ts:2540`, `scheduler.ts:1136` | source-verified |
-| `executeCommand` | **no live caller** (intentional unwired; V-03) | historical / source-verified |
-| `deriveConductProfile` / `verificationProfile` | season/results reporting; reads `taskAssignments` | source-verified |
-| `delegationVerificationTelemetry` | only `verificationFieldsFor` | source-verified |
-| `verificationRankabilityConsequence` | `shouldExcludeFromRanking` only; never fed real telemetry (F-02) | source-verified |
-| `compileInspectionPacket` / `applyCertificationInspection` | `labor.ts#compile_audit_packet` | source-verified |
-| `lifecycleChainNotices` | `events.ts:962` (Night, deduped) | source-verified |
-| `assertStateInvariants` delegates | `invariants.ts:159,160,212` (operations log, verification, advanced systems incl. `assertChainAudit`) | source-verified |
-
-## Arithmetic impossibility established from source (no runtime needed)
-
-- `chainAuditReport` enumerates 31 duties; `dutyEvidenceFor` can match only work-order operations. For duties such as `soil-test`, `dry-store`, `sell`, `milk`, `cool`, `inspect`, `treat`, `records`, `label`, `traceability`, `withdrawal`, no `WORK_ORDER_OPERATIONS` value equals the duty id or appears in `duty.toolNames`. Therefore `complete === total` cannot be reached for a real run through `record_chain_audit`, making `traceable === false` and the 5,000c clean-audit credit unreachable. This is a source-derived impossibility, **not** a runtime observation.
-- `missingRecordCostCents` ≤ 5,000c and rework hours ≤ 4 per outcome; `MAX_OPERATIONS_LOG_ENTRIES=120`, `MAX_VERIFICATION_OUTCOMES=200`, chain-audit cap 64. Bounds are structural.
-
-## What was explicitly not established
-
-- Whether a fixed-seed `1` 365-day dispatcher run reaches terminal state without harness faults — **not re-probed**.
-- Whether the persona is profitable on seed 1 or any seed — **not verifiable**; reference profitability is not persona profitability.
-- Whether notices actually appear in a live opening observation — source wiring confirmed; runtime **not re-probed**.
-- Whether duplicate/replay behavior of the dispatcher holds under a live session — source guards confirmed; runtime **not re-probed**.
-
-## Evidence class ledger
-
-| Claim | Class |
-|---|---|
-| Registry entries, schemas, handlers, engine mutations, bellman callers, invariants, bounded prices | source-verified |
-| `tests/unit/wire-canonical-helpers.test.ts:131-154` synthesizing 31 complete rows | committed-artifact |
-| `docs/reference/scripted-year-baseline.json`, prose profit figures | committed-artifact (not used for persona profitability) |
-| V-01/V-03/V-02/V-04 lead text in prompt | historical |
-| Any dispatcher outcome on seed 1 | not re-probed (none) |
+- Doc set: complete (`README.md`, 7 stage files, `findings-and-fixes.md`, this file).
+- Findings: 1 Critical, 3 High, 7 Medium, 5 Low (16 total; see `findings-and-fixes.md`).
+- Runtime probe: **not performed** (permission not granted). No claim of runtime success is made anywhere in this report.
+- Workspace untouched: no edit to `src/`, tests, catalogs, config or `lat.md/`.

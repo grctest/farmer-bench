@@ -1,72 +1,59 @@
 # Stage 6 — Machinery
 
-**Verdict: Partially functional.**
+## Verdict
 
-The machinery surface is the broadest in the run and every named verb is
-registered: purchase, used purchase, financing through dealer credit, lease,
-contractor booking, lay-up, automation purchase/service/status, power outage
-and generator refuel. Capacity is genuinely derived from the fleet and crew
-(`capacityResourcesForState`), so extra acres do not conjure machine or crew
-slots. The defects are bookkeeping and timing: only machinery purchases feed
-the lender capex covenant (LAND-04), and a leased machine starts paying before
-it is delivered (LAND-12).
+**Functional** (source-verified). Machine purchase/lease/sale, contractor booking,
+automation, power and fuel all resolve through engine-driven pricing and produce
+real schedulable capacity for expanded acres. No new defect re-derived in this
+stage. One low-severity note on contractor availability gating (`hire_contractor`).
 
 ## Evidence matrix
 
-| Public tool / action | Registration | Availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `get_contractor_market` | `src/farmbench/tools/registry/machinery.ts` order 71.9, domain `machinery`, phase `*` | phase + agent-admitted | `machineryToolEntries`; `contractorWeekQuote` | none | none | reads seeded pool, booked share, remaining capacity | weekly quote, capacity, rate | no posting | source-verified |
-| `buy_machine` (`action: buy`) | same file order 44 | phase | `machineryToolEntries`; `machineTierAllowedFor`, `equipmentDealerQuote`, `duplicateEquipmentAcquisition`, `equipmentOrderKey`, `parseAcquisitionOptions` | appends a `MachineState`; optional `equipment_loan` term loan | `accrueTermLoanInterest`; `createMachinerySystem` wear | unique machine id from persisted issued set; duplicate equipment refused; lead time must clear the horizon | returns machine, purchase price, used flag, lead, queue, financing, ignored caller `machineId` | `equipment` debit / `cash` credit; dealer financing issues a term loan; `withCovenantCapex` records the cost | source-verified |
-| `lease_machine` (`action: lease`) | same file order 68 | phase | `machineryToolEntries`; `leaseMachineCostCents`, `parseAcquisitionOptions` | appends a leased `MachineState` and 11 `lease_payment` items; charges month 1 | `machineryLeaseNight` posts due payments and repossesses at expiry | lease expiry stamps; leased machines are barred from auction | returns monthly/total lease, expiry, lead | `rent` debit / `cash` credit now and monthly | source-verified |
-| `hire_contractor` | `src/farmbench/tools/registry/machinery/hire-contractor.ts` order 72 | phase; hidden when `externalLaborAllowed` is false | `hireContractorToolEntry`; `bookContractor` | reserves crew days and posts the booking | `settleDueContractorBookings` | pool capped by physical crew-days; offered rate cannot create crews | returns quote/booking and `CONTRACTOR_UNAVAILABLE` with next week | contractor expense | source-verified |
-| `lay_up_machine` | `src/farmbench/tools/registry/machinery-logistics.ts` order 72.8 | phase | `machineryLogisticsToolEntries` | sets `layUpRequested`; the Night pass lays up | `createMachinerySystem` | lay-up spans the crop-year boundary; machine shed binding | lay-up window notices | storage/wear effects | source-verified registration only |
-| `buy_automation` / `service_automation` / `get_automation_status` | `src/farmbench/tools/registry/operations.ts` orders 76/77/78 | phase | `operationsToolEntries`; `buyAutomationAsset`, `serviceAutomationAsset` | appends/repairs an automation asset; posts capital | `runNightAutomations`; `chargeAutomationAnnualMaintenance` | enterprise-scoped, duplicate refused, condition bounded | status publishes condition, power, paused assets | automation capital / cash; NAV bucket | source-verified |
-| `report_grid_outage` / `get_power_status` | `operations.ts` orders 79/80 | phase | `operationsToolEntries`; `reportGridOutage`, `powerAvailable` | opens a bounded outage | `advancePowerNight` burns generator fuel | power seam bounds | outage rows, generator reserve hours, paused automation | no posting until fuel/refuel | source-verified |
-| `refuel_generator` | `src/farmbench/tools/registry/infrastructure.ts` order 59.99 | phase | `infrastructureToolEntries`; `fuelDeliveryCostCents`, `applyPowerAvailabilityBucket` | raises generator reserve | none | requires an installed automatic-transfer generator | returns cost and reserve | `fuel_expense` debit / `cash` credit | source-verified |
+| Gate | Tool / action | Registration & schema | Availability | Handler → engine mutation | Night caller | Persisted / invariant | Ledger / NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Contractor market | `get_contractor_market` (`machinery`, order 71.9) | read-only | always (`externalLaborAllowed` not required to read) | `contractorMarketView` (8 weeks, `contractorWeekQuote`) | — | — | quoted rates/crew-days | `contractorWeekQuote` | source-verified |
+| Hire contractor | `hire_contractor` (`machinery`, order 72, handler in `machinery/hire-contractor.ts`) | `externalLaborAllowed` gate (`registry.ts:1109`) | requires external labour allowed | `bookContractor`, `contractorHireCents` | Night consumes `contractor_booking` | `scheduled` booking + payables | ledger on settle | `bookContractor` | source-verified |
+| Cancel booking | `cancel_contractor_booking` (`machinery`, order 72.5) | `bookingId` | matching scheduled item | 25% cancellation penalty (`contractorCancellationPenaltyCents`) | — | removes booking | ledger penalty | — | source-verified |
+| Buy machine | `buy_machine` (`machinery`, order 44) | `equipmentId`, `used`, factory options; ignores caller `machineId` | tier cert (`machineTierAllowedFor`) | `buyMachine`; `nextMachineId`, `equipmentLeadTimeDays`, `equipmentOrderKey` idempotency | capacity read by scheduler | `machinery.machines`, `purchaseBasis` | ledger `equipment`/`cash`, dealer financing | `buyMachine` | source-verified |
+| Lease machine | `lease_machine` (`machinery`, order 68) | `equipmentId` | tier cert | `leaseMachineCostCents` (month-1 + 11 monthly); `leaseLeadDays` | `machineryLeaseNight` | `machinery.machines`, `scheduled` | ledger `equipment_lease` | `leaseMachineCostCents` | source-verified |
+| Sell machine | (handled in `machinery` registry; not in prompt list) | — | owned, not leased | `sellMachine` (detaches attachments, releases sprayer registration) | — | removes machine | ledger proceeds | `sellMachine` | source-verified |
+| Lay up machine | `lay_up_machine` (`machinery-logistics`, order 72.8) | `SHED_SQ_FT_PER_IMPLEMENT` capacity | shed capacity | marks laid up for year | `machineLaidUpForYear` | excluded from serviceable fleet | — | `capacityResourcesForState` | source-verified |
+| Buy automation | `buy_automation` (`operations`, order 76) | `kind`, `linkedId` | scale gate (`scaleForAsset`), one per kind, cap `MAX_AUTOMATION_ASSETS` | `buyAutomationAsset`; `AUTOMATION_ASSET_PROFILES` | `advanceAutomationNight` | `extendedSystems.automationAssets.assets` | ledger capital; NAV asset | `buyAutomationAsset` | source-verified |
+| Service automation | `service_automation` (`operations`, order 77) | `assetId` | condition < 100 | `serviceAutomationAsset` (`automationRepairCostCents`) | condition wear | condition 100 | ledger `equipment` | `serviceAutomationAsset` | source-verified |
+| Automation status | `get_automation_status` (`operations`, order 78) | read-only | always | `automationLoadKw`, `automationLabourHoursForState` | — | — | `serviceDue`, `enablingTool` | — | source-verified |
+| Power outage | `report_grid_outage` (`operations`, order 79) | schema `{days(1..30), cause, extend}` | always | `reportGridOutage` | `advancePowerNight` | `extendedSystems.power` | generator fuel ledger | `advancePowerNight` | source-verified |
+| Power status | `get_power_status` (`operations`, order 80) | schema `{generatedKwh}` | always | `powerAvailable`, export meter | — | — | outage, fuel, tariff | `powerAvailable` | source-verified |
+| Refuel generator | `refuel_generator` (`infrastructure`, order 59.99) | accepts `litres` | purchase | adds `generatorFuelL` | consumed by `advancePowerNight` | `power.generatorFuelL` | ledger `utilities` | `installGenerator` | source-verified |
+| Capacity | — | — | — | `capacityResourcesForState`: crew `1 + employed`; machines = serviceable − grounded; trucks = serviceable trucks; `bindableCrew` from available workers | scheduler reads | — | — | `capacityResourcesForState` | source-verified |
 
-## Capacity trace
+## Trace
 
-`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` derives
-crew as `1 + employed hands`, machines from the delivered, serviceable fleet
-(excluding yard-only `construct` implements when a catalog is supplied), and
-trucks strictly from serviceable units whose `equipmentId` starts with
-`grain_truck`. `DEFAULT_CAPACITY_RESOURCES` is a floor, not a phantom slot.
-`phaseCapacity` multiplies window hours by those counts, and the overhead
-reserve is held back before dispatch. Extra acres therefore obtain real
-schedulable capacity only when the agent buys/hires more kit/hands; the opening
-fleet is sized for 40 acres, not for the ~675 catalog acres.
+- **Pricing**: `buyMachine` and `leaseMachineCostCents` price from catalog rows;
+  used machines mint at the catalog `used_price_cents` with
+  `USED_MACHINE_CONDITION` and same-tick delivery. Caller `machineId` is refused as
+  authoritative (`ignoredArgs`) and ids come from `nextMachineId`.
+- **Order idempotency**: `equipmentOrderKey` + `programsState.applications` replay
+  marker prevents a double-charge on a repeated identical order.
+- **Capacity**: `capacityResourcesForState` derives `crew` from employed workers
+  (`1 + employed`), `machines` from serviceable, delivered, non-laid-up machines,
+  and `trucks` from serviceable trucks. Acquired acres need machines/crew or
+  contractor jobs; buying/leasing a machine adds a real serviceable slot.
+- **Contractor**: `bookContractor` caps at `contractorAvailableCrewDays` and quotes
+  via `contractorWeekQuote`; standing changes queue priority, not headcount or
+  price. `get_contractor_market` and `get_machinery_status` share
+  `contractorMarketView` so they cannot disagree.
+- **Automation power**: `advanceAutomationNight` calls `advanceInfrastructureNight`
+  and `advancePowerNight`; `automationLoadKw` is compared to `generatorKw` to
+  determine whether backup covers the load; `service_automation` restores
+  condition to 100 at `automationRepairCostCents`.
+- **Generator**: `installGenerator` installs/extends `generatorKw` and fuel;
+  `advancePowerNight` consumes `generatorNightFuelLitres(generatorKw, fuel)` per
+  outage night and posts `fuelDeliveryCostCents`. `refuel_generator` restocks.
 
-## Traced end to end
+## Gaps
 
-- **Purchase.** `buy_machine` prices from the catalog (new or used), adds factory
-  options, refuses T2/T3 kit without persisted operator qualification, refuses
-  duplicate equipment, derives the machine id from the persisted issued-id set
-  (a caller id is ignored and echoed), records lead time and refuses an arrival
-  past day 365. Cash is posted through `applyEffects`, the asset through
-  `buyMachine` with `cashAlreadyPosted`, and the cost is added to the capex
-  covenant funds. Optionally a `dealer_financing` term loan is issued first, so
-  its proceeds fund the purchase in the same call.
-- **Lease.** `lease_machine` prices from the catalog monthly rate through
-  `leaseMachineCostCents`, charges month 1 immediately, and schedules months
-  2–12 at 30-day intervals. `machineryLeaseNight` pays each due item and
-  removes the machine (with a `LEASE_RETURN` notice) at expiry. Leased machines
-  carry zero resale, so they add no machinery NAV.
-- **Contractor.** `bookContractor` caps at the physically free crew-days from
-  the seeded pool; a higher offered rate is accepted only to prove it cannot
-  create crews. Cancellation forfeits 25 %.
-- **Automation and power.** Automation assets are enterprise-scoped and
-  duplicate-refused; Night rules execute only a serviced, powered, rule-bound
-  asset; outages burn generator fuel and pause automation.
-
-## Defects
-
-- **LAND-04 (Medium)** — the capex covenant is fed only by machinery
-  purchases, so land, structures, water and automation capital escape it.
-- **LAND-12 (Low)** — `lease_machine` charges the first month at order time and
-  schedules all twelve payments from the order day even when the catalog lead
-  time delays delivery; the lease expiry is the twelfth payment day.
-
-## Limits
-
-No runtime probe. The automation/power handlers were verified by registration
-and by the engine authorities named in the design docs; they were not executed.
+- No blocking source defect was re-derived in this stage.
+- `hire_contractor` is hidden by `availableToolsForState` when
+  `externalLaborAllowed(state)` is false; `get_contractor_market` still works, so
+  the read view can show quotes for a tool the agent cannot call. Low friction.
+- Runtime probe: not performed.

@@ -1,63 +1,112 @@
-# Findings and fixes — mineral-mix / sheep-mineral
+# Findings and fixes
 
-All findings are **source-verified** from current `src/`; none is a runtime observation.
-Severity ranking: Critical / High / Medium / Low.
+Re-derived from the current tree on 2026-12-29 for `prompts/plan-prompt/input-11-mineral-mix-species-safety.md`. Evidence class: `source-verified`. Runtime was not re-probed. No source, test, catalog, config or `lat.md/` file was modified.
 
-| ID | Severity | Finding (source-verified) | Exact fix (file / symbol) | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| MIN-01 | Medium | `manage_livestock action=minerals` applies a copper dose directly through `applyCopperPoisoning` but never writes a `copperDoseStamps` key, unlike `feedLivestock` and `applyNightlyCopperDose`. A second same-year/same-day minerals call with the same copper lot re-applies health loss, deaths, a second vet bill and a fresh 28-day withdrawal. | In `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup`, import `copperDoseStampKey`, `MAX_COPPER_DOSE_STAMPS` from `livestock-nutrition.ts`. At entry, compute `key = copperDoseStampKey(lotId, state.clock.yearIndex, state.clock.day)`; if `(herd.copperDoseStamps ?? []).includes(key)`, return a non-mutating `OK` with `alreadyDosed: true` (do not decrement inventory). In the `poisoning.poisoned` branch (after line 777), append `key` to `dosed.herd.copperDoseStamps` with `.slice(-MAX_COPPER_DOSE_STAMPS)` exactly as `registry-livestock.ts#feedLivestock` does at lines 945-951. Mirror the same key guard for the `allowHazard:true` feed path that already stamps. | Two `action=minerals` calls with the same copper lot on the same crop-year day yield exactly one dose, one vet ledger line and one withdrawal; the second call reports `alreadyDosed` and leaves inventory/ledger/herd unchanged. | A dose on the following day, or from a different lot id, still applies once, posts the vet bill, stamps the withdrawal and is reflected by `get_food_safety_status`. |
-| MIN-02 | Medium | `applyCopperPoisoning` reduces `herd.valueCents` for copper deaths but posts no `livestockWriteOffEntries`. For tool-call-time doses (`mineralsFollowup`, `feedLivestock`) the value loss happens before `livestock.ts#updateLivestock` computes `livestockBookValueWrittenDownCents` from the pre-tick vs post-tick value, so the nightly write-down cannot capture it. NAV drops (`computeNav` sums `herd.valueCents`) with no matching asset write-off journal line, so books and NAV do not reconcile. | In `src/farmbench/engine/livestock-nutrition.ts`, extend `CopperPoisoningOutcome` with `valueRemovedCents` (the `herd.valueCents - valueCents` delta from lines 801-807) and return it from both branches of `applyCopperPoisoning`. In `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` and `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`, post `livestockWriteOffEntries(valueRemovedCents)` through `postLedgerEntry` with memo `Copper toxicity livestock write-off: ${herdId}`, following the depopulation pattern at `registry-livestock-followups.ts` lines 627-634. For the Night path, post the same entry in `livestock-tick.ts` next to `applyNightlyCopperDose` (lines 1948-1958). | After a lethal copper dose, the write-off journal line equals the NAV drop attributable to dead head; `computeNav` and the ledger reconcile, and `get_chain_audit`/run reconciliation shows the loss. | A sheep herd dosed the copper-free `sheep-mineral` produces no write-off line and retains its full `herd.valueCents`. |
-| MIN-03 | Low | Copper composition and species scope are engine-only constants in `FEED_COMPOSITION_CATALOG` (`livestock-ration.ts`, lines 330-349); `feed.json` holds price/name/notes but no composition. A catalog editor cannot change copper content or species scope without a code edit, so the product catalog is not the single authority the design doc describes (`lat.md/catalog-domains.md#Products, markets, and finance`). | Extend `src/farmbench/catalog/products.ts#ProductCatalogSchema` / `InputProduct` with an optional `composition` object (`copperMgPerKg`, `speciesScope`) for `category === 'feed'`; add those fields to `feed.json#mineral-mix` and `#sheep-mineral`; build `FEED_COMPOSITION_CATALOG` from the loaded catalog (or validate the engine map against it inside `parseProductCatalog`, line 288); and have `assessCopperPoisoning`/`feedHazardFromCatalog` read the catalog-backed profile. | Changing `copperMgPerKg` in the feed catalog changes `doseMgPerHead` and the toxicity band with no source edit; load-time validation rejects a copper-bearing SKU scoped to `sheep`. | An unknown product id still yields `poisoned:false`, `band:'none'` and no feed hazard, so no new false positive is introduced. |
+## Summary
 
-## Severity counts
+| ID | Rank | Title | Stage |
+|---|---|---|---|
+| MIN-01 | High | Same-day copper dose re-applied by `manage_livestock action=minerals` | 2, 4, 6 |
+| MIN-02 | Medium | Copper deaths drop herd value without a `livestock` write-off | 4, 6 |
+| MIN-03 | Low | Copper composition and species scope are engine-only | 1 |
+| MIN-04 | Medium | Mineral consumption posts no `feed` expense | 2, 5 |
+| MIN-05 | Low | Withdrawal refusal names a generic next enabling tool | 4 |
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 (MIN-01, MIN-02) |
-| Low | 1 (MIN-03) |
+Resolved-in-audit items named by the prompt are confirmed present and are **not** re-reported as open: default species gate refuses cattle mineral on sheep (`registry-livestock.ts:739-757`); dose-based toxicity, 28-day withdrawal and sale block are live (`livestock-nutrition.ts:558, 781`, `livestock-sale-gate.ts:494`); `sheep-mineral` is a clean recovery SKU (`livestock-ration.ts:345-349`); catalog ids/prices are distinct (`feed.json:69,85`); the lot is consumed at most once per quantity (`registry-livestock-followups.ts:717-726`); non-destructive rejections and invariant coverage are present.
 
-## Resolved since prior audit
+---
 
-The following were open or hedged in earlier audits / prior report and are confirmed fixed
-in **current source**. They are **source-verified** and are not re-reported as open
-findings:
+## MIN-01 — High — Same-day copper dose re-applied by `manage_livestock action=minerals`
 
-- **Default species gate refuses cattle mineral on sheep** — `registry-livestock.ts#feedLivestock`
-  returns `PRECONDITION_FAILED` / `FEED_HAZARD_REFUSED` when `allowHazard !== true` and the
-  lot is copper-hazardous for sheep (lines 726-745). The explicit `action=minerals` path
-  accepts the cattle bag but assesses it (Stage 3), so it is not silently accepted.
-- **Dose-based toxicity is live** — `assessCopperPoisoning` derives severity from
-  `doseMgPerHead = quantityKg * copperMgPerKg / head` against
-  `COPPER_TOXIC_MG_PER_HEAD = 50` (`livestock-nutrition.ts`, lines 601-606).
-- **28-day withdrawal and sale block are live** — `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28`,
-  `withdrawalTicks = 112`, `recordTreatment` on the herd, and `livestockSaleGate`'s
-  withdrawal branch via `saleGateForHerd` (`livestock-sale-gate.ts`, lines 648-666).
-- **`sheep-mineral` is a clean recovery SKU** — `copperMgPerKg: 0`,
-  `speciesScope: ['sheep']` (`livestock-ration.ts`, lines 344-348) and
-  `recommendedProductId: 'sheep-mineral'` on a sheep + `mineral-mix` pair
-  (`livestock-nutrition.ts`, line 693).
-- **Catalog ids/prices are distinct** — `feed.json#mineral-mix` (200c/kg) and
-  `#sheep-mineral` (240c/kg), validated by
-  `catalog/products.ts#parseProductCatalog` (duplicate ids/links rejected).
-- **Lot is consumed at most once** — unique `L-PO-<posting+1>` id and duplicate-lot guard
-  in `input-market.ts#placeInputOrder` / `#deliverDueInputOrders` (lines 851-852,
-  1073-1077); inventory decremented once in both feed handlers.
-- **Closed schemas** — `registry/schema-extras.ts#schemaWithExtraArgs` sets
-  `additionalProperties: false`; a caller-declared copper composition is rejected.
-- **Observation and invariant coverage** — `assess_copper_risk`, `assess_mineral_status`,
-  `get_food_safety_status`, `get_herd_status`, and
-  `state/invariants-livestock.ts#assertLivestock` bounds on `copperDoseStamps`
-  (lines 169-180).
-- **Current welfare/species authorities present** —
-  `livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` (re-exported from `livestock-constants.ts`,
-  line 8) and `calibrated-livestock.ts#normalizeCalibratedSpeciesId` (line 173); sheep
-  aliases `ewe`/`ram`/`lamb` normalize through `normalizeLivestockSpeciesId`.
+**Reality.** `mineralsFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:692`) runs `assessCopperPoisoning` and, when poisoned, calls `applyCopperPoisoning` directly (774-782) without reading or writing `herd.copperDoseStamps`. The dedupe exists only on the `feed` path (`registry-livestock.ts:761-778`, write at 951-956) and the Night path (`livestock-nutrition.ts#applyNightlyCopperDose` 926, check at 952). A second `manage_livestock action=minerals` call on the same day against either a fresh or the same `mineral-mix` lot therefore kills more head, hits health again, and posts a second vet bill. Because the handler writes no stamp, a subsequent Night tick can also re-dose from a persisted mineral-mix `feedLot` (see `livestock-tick.ts:1968`).
 
-## Historical leads not relied upon
+**Evidence class.** source-verified.
 
-The prior report in this folder (dated 2026-12-16, **historical / committed-artifact**)
-preserved MIN-01/02/03 IDs and seed-1 framing. Its claims were re-derived from current
-source before being carried forward; the seed-1 profitability reference was not used as
-evidence for the economic leg.
+**Impact.** The "repeatable and economical" gate fails on the misuse path: the same instruction produces an unbounded (subject to round budget) drain of cash, head and health. Also breaks `livestock-tick` settlement at-most-once expectations.
+
+**Exact fix.**
+- In `mineralsFollowup` (`registry-livestock-followups.ts`), after computing `poisoning`: compute `copperDoseStampKey(lot.id, state.clock.yearIndex, state.clock.day)`; if the herd already has that key, return a rejection/outcome branch (`copperAlreadyDosed: true`, no head/health/vet mutation); if not, seed `herd.copperDoseStamps` with the key (bounded by `MAX_COPPER_DOSE_STAMPS`, matching the `feed` write at `registry-livestock.ts:951-956`) before returning.
+- Reuse the existing helper `copperDoseStampKey` (`livestock-nutrition.ts:911`) and `MAX_COPPER_DOSE_STAMPS` (`:107`).
+
+**Positive regression (`tests/unit/entity-readiness/animals-sheep.test.ts`, new test).** Dose 10 sheep from a `mineral-mix` lot through `manage_livestock action=minerals` twice on the same crop day; assert `COPPER_TOXICITY` on the first call, second call does not decrease `head`, `healthPct` or `cash`, and `herd.copperDoseStamps` contains exactly one `lot:year-day` key.
+
+**Negative regression.** Dose on two consecutive days; assert two stamps, two dose outcomes, and a `copperDoseStamps.length` of 2 (and bounded by 16 after 17 days).
+
+---
+
+## MIN-02 — Medium — Copper deaths drop herd value without a `livestock` write-off
+
+**Reality.** `applyCopperPoisoning` (`src/farmbench/engine/livestock-nutrition.ts:781`) reduces `herd.valueCents` proportionally for dead head (801-810) and returns no value-removed amount. Neither `mineralsFollowup` (poison path, `registry-livestock-followups.ts:790-800`) nor `feedLivestock` (`registry-livestock.ts:780-800`) posts `livestockWriteOffEntries`. The helper exists (`src/farmbench/engine/livestock-value.ts#livestockWriteOffEntries` 448) and is used for culls/orphans/depopulation, so the copper death path is the odd one out. `computeNav` reads `herd.valueCents` directly (`scoring.ts:892`), so NAV falls while the `livestock` ledger asset keeps the pre-death book value.
+
+**Evidence class.** source-verified.
+
+**Impact.** Ledger and NAV diverge after a copper event; the economic result of the misuse is not fully settled in the books.
+
+**Exact fix.**
+- Have `applyCopperPoisoning` return `valueRemovedCents` (difference of `herd.valueCents` before/after; present on `CopperPoisoningOutcome`).
+- In `mineralsFollowup` and `feedLivestock`, when `dosedCopper`/poison outcome has `valueRemovedCents > 0`, post `livestockWriteOffEntries(valueRemovedCents)` and merge with the vet `postLedgerEntry` into one ledger result (update `finance.cashCents` only on the vet pair; write-off is non-cash).
+
+**Positive regression.** 10 sheep, 4 kg `mineral-mix` (2 dead): assert the ledger `livestock` balance drops by exactly 20% of opening `valueCents` and the write-off postings match the NAV delta.
+
+**Negative regression.** 10 sheep, 4 kg `sheep-mineral`: assert no `livestock` write-off is posted and the ledger balance is unchanged.
+
+---
+
+## MIN-03 — Low — Copper composition and species scope are engine-only
+
+**Reality.** `FEED_COMPOSITION_CATALOG` is a TypeScript literal (`src/farmbench/engine/livestock-ration.ts:330-349`); neither `copperMgPerKg` nor `speciesScope` appears in `src/farmbench/catalog/data/products/feed.json`. `COPPER_MG_PER_KG_CATTLE_MINERAL` (`livestock-nutrition.ts:82`) therefore reads code, not the loaded catalog bundle. A catalog operator editing `feed.json` cannot change copper content or species scope; the published catalog offers no read of the composition.
+
+**Evidence class.** source-verified.
+
+**Impact.** Realism/catalog authority gap; a documented catalog authority cannot express the copper risk of the SKU to an agent reading the catalog.
+
+**Exact fix.**
+- Add optional `copper_mg_per_kg` and `species_scope` fields to `ProductCatalogSchema` (`src/farmbench/catalog/products.ts`) and to `feed.json` rows for both SKUs, and derive `FEED_COMPOSITION_CATALOG` from the loaded bundle (or keep the constant as the fallback and register a bundle override).
+- Alternatively, expose a read-only `get_feed_composition` tool (or extend `assess_copper_risk`) to publish the composition so catalog readers can see it.
+
+**Positive regression.** Change `copper_mg_per_kg` in a test catalog bundle to 0 for `mineral-mix`, assert `assessCopperPoisoning` is clean for sheep and the observation band is `none`.
+
+**Negative regression.** Missing field falls back to 160 mg/kg and the published precedence/hazard still applies.
+
+---
+
+## MIN-04 — Medium — Mineral consumption posts no `feed` expense
+
+**Reality.** `mineralsFollowup` computes `valueCents` for the consumed lot share (`registry-livestock-followups.ts:728-731`) and reduces the lot quantity/value, but never posts the `feed` debit / `inventory` credit pair that the Night feed path uses (`src/farmbench/engine/livestock-tick.ts:691-708`) or `care.ts:689`. `supplementMinerals` adds `inventoryKg` to `herd.minerals` but not to `feedReserveValueCents`, so the cost never reaches the feed expense account. Same gap on the poison path (only the vet bill is posted).
+
+**Evidence class.** source-verified.
+
+**Impact.** The mineral cost is paid in cash on `order_input` and capitalised as inventory, then disappears from the balance sheet at consumption without an expense; the P&L understates cost and the `inventory` account/ledger does not reconcile with the lot reduction. The prompt's "purchase posts one expense" is only true at the prepaid→inventory boundary.
+
+**Exact fix.**
+- In `mineralsFollowup`, post `postLedgerEntry(state.ledger, state.clock, 'Mineral supplement: <herdId>', [{accountId: 'feed', direction: 'debit', amountCents: valueCents}, {accountId: 'inventory', direction: 'credit', amountCents: valueCents}])` and compose it with the copper vet posting on the poison path.
+- Reuse the same value the handler already computes from `lot.valueCents * quantityKg / lot.quantity`.
+
+**Positive regression.** Feed 4 kg from a 100 kg / 20,000 c lot; assert `feed` expense increases by 800 c and `inventory` falls by 800 c, with no cash movement.
+
+**Negative regression.** A rejected `quantityKg > lot.quantity` call posts nothing to `feed` or `inventory`.
+
+---
+
+## MIN-05 — Low — Withdrawal refusal names a generic next enabling tool
+
+**Reality.** `livestockSaleEnablingTool` (`src/farmbench/engine/livestock-sale-gate.ts:127-147`) has explicit cases for `CLINICAL_SICK`, standstill/quarantine, certificate, deadstock and working-animal codes, but `WITHDRAWAL_ACTIVE`, `WITHDRAWAL_BLOCKED` and `COHORT_MIXED_WITHDRAWAL` fall through `.otherwise(() => 'manage_livestock action:inspect')`. The refusal therefore tells the agent to "inspect" rather than to read the withdrawal countdown; there is no clearing action (withdrawal is time-fenced).
+
+**Evidence class.** source-verified.
+
+**Impact.** Weak observability of the next route after a withdrawal block. Not a correctness defect.
+
+**Exact fix.**
+- Add `.with('WITHDRAWAL_ACTIVE', 'WITHDRAWAL_BLOCKED', 'COHORT_MIXED_WITHDRAWAL', () => 'get_food_safety_status')` (or `get_herd_status`) before `.otherwise(...)`, and publish a `note` that the gate clears when the clock passes (`withdrawalDaysRemaining` is already on the result data).
+
+**Positive regression.** A blocked sale's `data.enablingTool` equals `get_food_safety_status` while the code remains `WITHDRAWAL_ACTIVE`.
+
+**Negative regression.** Other codes keep their existing outputs (e.g. `DEADSTOCK_NOT_SALEABLE` stays `husbandry_task action:dispose`).
+
+---
+
+## Non-open / verified-present notes
+
+- `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28`, `COPPER_TOXIC_MG_PER_HEAD = 50`, `COPPER_DOSING_PER_HEAD_CAP = 100` and `MAX_COPPER_DOSE_STAMPS = 16` are pinned by committed tests (`tests/ration-copper-safety.test.ts`, `tests/unit/engine/chunk-t6-copper.test.ts`).
+- `invariants-livestock.ts:167-178` validates `copperDoseStamps` uniqueness, bound and non-empty strings.
+- The `COPPER_RISK` observation alert (`observe.ts:4990-5020`) names `assess_copper_risk` as the enabling tool and recommends `sheep-mineral`.

@@ -1,0 +1,24 @@
+{
+  "seed": "1",
+  "schedulerPause": {
+    "createCode": "QUEUED",
+    "queueReason": "PPE_REQUIRED",
+    "status": "paused_weather",
+    "pausedReason": "STOP_RULE_BREACHED",
+    "stopRule": {
+      "windKphMax": 10,
+      "rainRisk": 0
+    },
+    "effectCodes": [
+      "STOP_RULE_BREACHED"
+    ]
+  },
+  "resumeWhileBreached": {
+    "resumeCode": "OK",
+    "statusAfterResume": "active",
+    "pausedReasonAfterResume": null,
+    "rePausedStatus": "paused_weather",
+    "rePausedReason": "STOP_RULE_BREACHED",
+    "secondPassStopEffects": 1
+  }
+}

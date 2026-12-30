@@ -1,32 +1,38 @@
-# Stage 8 — Drainage and water interaction (`dads_place_240`)
+# Stage 8 — Drainage and water interaction
 
-**Claim audited**: `installTile`/`DEFAULT_TILE_SYSTEM` (15 m / 1.1 m / 12 mm/day / 95,000¢/ac), `tileDrainageForSoilWater`, `drainedWaterloggingFactor` (WFPS 0.55–0.8), `drainageTrafficabilityGain` (cap 0.25), blowout/repair (8% of install), `drainageNightEffects` persist and are visible/repairable.
-
-**Stage verdict**: **Fully functional** (technical), with the affordability caveat of F-01.
+**Verdict: Functional (source-derived; runtime not re-probed).**
+`install_tile` installs the default 15 m / 1.1 m / 12 mm/day system at 95,000¢/acre (22,800,000¢ for 240 ac), `tileDrainageForSoilWater` and `drainedWaterloggingFactor` change the persisted soil-water/yield path, `drainageTrafficabilityGain` is capped at 0.25, blowout/outlet state is visible and `repair_tile` clears it at 8% of install. `drainageNightEffects` computes the nightly record and `drainageNightEffects`/`advanceDrainageNight` gate the annual maintenance and condition decay.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Default system | `tile-drainage.ts#DEFAULT_TILE_SYSTEM` = `{spacingM:15, depthM:1.1, drainageCoefficientMmPerDay:12, installCostCentsPerAcre:95000}` | source-verified | Pass |
-| Install tool posts cash | `field-work.ts` order (install_tile at line 1382): `installTile(...)` + `tileInstallationCostCents` cash debit/structures debit, rejects frozen ground and double-install | source-verified | Pass |
-| Waterlogging / trafficability | `tile-drainage.ts#tileDrainageForSoilWater`, `#drainedWaterloggingFactor`, `#drainageTrafficabilityGain` (asserted 0..0.25 by `assertDrainageState`) | source-verified | Pass |
-| Blowout / repair | `#tileBlowoutProbability`, `#tileBlowoutRepairCostCents` (8% of installed cost), `#applyTileBlowout`, `#repairTileBlowout`; callers in `agronomy-field-weather.ts`, `crop-interventions.ts`, `infrastructure.ts#repair_tile` | source-verified | Pass |
-| Night effects | `automation.ts#advanceDrainageNight` calls `drainageNightEffects`; decayed drainage + pond depth persisted; optional `runoffForField` authority | source-verified | Pass |
-| Blocked outlet / repair path | `water-operations.ts#manage_water_ops` block/unblock → `setOutletBlocked`; `get_drainage_risk` publishes `outletBlocked`, `tileBlowout`, repair enabling tool | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `DEFAULT_TILE_SYSTEM`: spacing 15, depth 1.1, coefficient 12, cost 95,000¢/ac | `engine/tile-drainage.ts:96-103` | source-verified |
+| `installTile` / `tileInstallationCostCents`; `install_tile` tool checks frozen ground, duplicate tile, bounded geometry | `tile-drainage.ts:228,210`; `tools/registry/field-work.ts:1422-1590` | source-verified |
+| `tileDrainageForSoilWater` is the live soil-water writer in `agronomy-field-weather.ts:306` | call site | source-verified |
+| `drainedWaterloggingFactor` (WFPS 0.55–0.8 band) applied in agronomy | `agronomy.ts:1858`; `tile-drainage.ts:375` | source-verified |
+| `drainageTrafficabilityGain` cap 0.25; invariant bounds 0..0.25 | `tile-drainage.ts:450`; `state/invariants-extra.ts#assertDrainageState` | source-verified |
+| `tileBlowoutProbability` / `stormTileBlowoutProbability` / `applyTileBlowout` / cooldown / `stampTileBlowoutSeason` | `tile-drainage.ts:556,626,687,712,723`; `agronomy-field-weather.ts:99-206` | source-verified |
+| Blowout repair = 8% of install; `repair_tile` restores tile & waterway | `tile-drainage.ts:674,737`; `tools/registry/infrastructure.ts:1149` | source-verified |
+| `drainageNightEffects` / `advanceDrainageNight` live at Night; annual maintenance + condition decay | `tile-drainage.ts:905`; `automation.ts:334-410` | source-verified |
+| Outlet block via `setOutletBlocked` reachable via `manage_water_ops` | `tile-drainage.ts:252`; `water-operations.ts` | source-verified |
+| `get_field_status` / `get_drainage_risk` publish tile state, blowout, effective coefficient, waterway condition | `observability.ts:667-720,2605` | source-verified |
+| Design overrides accepted by handler but absent from provider schema; flat price | `field-work.ts:1490-1560`; `TILE_DESIGN_BOUNDS:110` | source-verified (DP-08) |
 
-## Full trace
+## Trace
 
-- **Public tools / actions**: `install_tile` (field_work), `get_drainage_status`, `repair_tile` (infrastructure), `manage_water_ops` (water_operations block/unblock), `get_drainage_risk`, `get_field_status`.
-- **Registration / availability**: each registered once, non-placeholder, M/A/E for mutations and `*` for reads.
-- **Handler → engine**: `installTile` writes `FieldState.drainage`; `tileInstallationCostCents(acres, system)` = 95,000 × acres; `postLedgerEntry` posts `structures` debit/`cash` credit. `repairTileBlowout` clears blowout/outlet flags and restores condition ≥0.9.
-- **Scheduler / Night**: `automation.ts#advanceDrainageNight` runs `drainageNightEffects` for every tiled field, accumulating annual maintenance and routing optional yard runoff; `agronomy-field-weather.ts` rolls storm blowouts from `stormTileBlowoutProbability`.
-- **Persisted state / invariants**: `assertDrainageState` bounds tile design envelope and trafficability gain 0..0.25.
-- **Observation / alerts**: `get_drainage_status` and `get_drainage_risk` publish WFPS/ponding/tile condition/blowout probability and name `install_tile`/`repair_tile` as enabling tools; Night failure notices carry the same ids.
-- **Ledger / NAV**: install and repair costs post once to ledger; the drainage seam contributes to field condition and soil-write-down buckets but no separate NAV asset is minted.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tools | `install_tile` (field_work, M/A/E, 19), `repair_tile` (infrastructure, 1149), `get_drainage_status` (1035), `get_drainage_risk` (observe, 2605), `manage_water_ops` block/unblock |
+| Handler | `field-work.ts#install_tile`, `infrastructure.ts#repair_tile` |
+| Engine mutation | `installTile`, `setOutletBlocked`, `applyTileBlowout`, `repairTileBlowout`, `updateSoilWithFlux` (drainage water) |
+| Night/scheduler caller | `automation.ts#advanceDrainageNight` (maintenance/decay), agronomy field-weather (drainage removal), `repair_tile` work order |
+| Persisted state | `field.drainage` (`tileInstalled`, `tile`, `tileCondition`, `waterwayCondition`, `tileBlowout`, `outletBlocked`, `lastBlowoutYearIndex`), `field.soil.waterMm` |
+| Observation | `get_field_status` tile fields + `drainage`; `get_drainage_risk` WFPS/ponding/blowout probability/waterway loss |
+| Ledger/NAV | install debit (`utilities`/cash), annual maintenance, repair; no separate tile NAV bucket for the field (drainage is a condition on soil/land) |
+| Invariants | `assertDrainageState` bounds design/conditions/trafficability gain |
 
-## Notes
+## Findings
 
-- For `dads_place_240` at 240 acres, tile install = **22,800,000¢** ($228,000), roughly 2.3× opening cash — the mechanic is live but unaffordable from the standard opening without the credit path (F-01). This is an economic observation, not a code defect.
-- `yardRunoffRouting` stays dormant on the standard Night path (`contained: true`) and only routes via the opt-in automation containment input; docs match source.
+- **DP-08 (Low)** — `install_tile` design overrides are not exposed in the provider schema; if dispatched, the flat 95,000¢/acre price lets a caller install a 50 mm/day design at the 12 mm/day price.
+

@@ -11,6 +11,7 @@ import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
 import {
   loadedWageCentsPerHour,
   manureForDays,
+  normalizeCalibratedSpeciesId,
 } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -29,6 +30,7 @@ import {
   type ManureVarianceRecordShape,
   manureProfileIdForSpecies,
   manureSetbackCheck,
+  manureSnowCoverCm,
   manureVarianceActive,
   manureWinterSpreadAssessment,
 } from './manure-application.ts';
@@ -106,6 +108,13 @@ export const COMPOST_TURN_LABOUR_HOURS = 1.5;
 /** Owner hours to finish and cure one windrow (provisional). */
 export const COMPOST_CURE_LABOUR_HOURS = 2;
 export const COMPOST_LABOUR_CENTS_PER_HOUR = loadedWageCentsPerHour();
+/**
+ * Spreading charge per kilogram of finished compost (provisional). Purpose: a
+ * windrow application is priced from the applied mass it actually spreads,
+ * not a flat per-acre retail amendment fee that dwarfs a small windrow.
+ * Owner: manure storage; Sync: passed to `applySoilAmendment` as an override.
+ */
+export const COMPOST_APPLICATION_CENTS_PER_KG = 5;
 export const MAX_MANURE_FACILITIES = 12;
 export const MAX_COMPOST_WINDROWS = 12;
 export const MAX_MANURE_HAULS = 24;
@@ -119,6 +128,14 @@ export interface ManureFacilityRecord {
   readonly capacityKg: number;
   readonly levelKg: number;
   readonly conditionPct: number;
+  /** Registration cost stamped at build time, used for NAV and repair pricing. */
+  readonly registrationCostCents?: number;
+  /**
+   * Last dominant herd species that filled the store. Purpose: a windrow keeps
+   * the producing species even after the herd pool drains to zero; Owner:
+   * manure storage; Sync: written by `advanceManureStorageNight`.
+   */
+  readonly feedstockSpeciesId?: string;
 }
 
 /** One bounded compost windrow. */
@@ -200,6 +217,8 @@ export type ManureResult =
         readonly finishedKg?: number;
         readonly lostKg?: number;
         readonly labourHours?: number;
+        readonly warnings?: readonly string[];
+        readonly setbackBreach?: boolean;
       };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
@@ -298,18 +317,13 @@ function pay(
 /**
  * Maps a herd species id to the calibrated manure baseline id.
  * Purpose: the storage/day readouts must use the same per-head rate the daily
- * tick accrues. A guardian dog has its own catalog-backed baseline instead of
- * the beef-cow fallback; unknown species still fall back safely to beef.
- * Owner: manure storage; Sync: keep the dog rate aligned with the catalog.
+ * tick accrues, through the one shared species normalizer. Unknown species
+ * still fall back safely to beef.
+ * Owner: manure storage; Sync: keep the mapping aligned with
+ * `normalizeCalibratedSpeciesId` in calibrated-livestock.
  */
 function calibratedSpecies(speciesId: string): CalibratedSpeciesId {
-  if (speciesId === 'layer' || speciesId === 'broiler') return speciesId;
-  if (speciesId === 'sheep') return 'sheep';
-  if (speciesId === 'swine') return 'swine_finish';
-  if (speciesId === 'guardian_dog' || speciesId === 'dog') {
-    return 'guardian_dog';
-  }
-  return 'beef_cow_calf';
+  return normalizeCalibratedSpeciesId(speciesId) ?? 'beef_cow_calf';
 }
 
 /** Provisional registration cents per kilogram of design capacity, by kind. */
@@ -378,11 +392,72 @@ export function registerManureFacility(
     state: withStorage(paid, {
       facilities: [
         ...facilities,
-        { id: facilityId, kind, capacityKg, levelKg: 0, conditionPct: 100 },
+        {
+          id: facilityId,
+          kind,
+          capacityKg,
+          levelKg: 0,
+          conditionPct: 100,
+          registrationCostCents: costCents,
+        },
       ],
       windrows: current?.windrows ?? [],
       hauls: current?.hauls ?? [],
       massLedger: current?.massLedger ?? emptyMassLedger(),
+    }),
+    data: { id: facilityId, costCents },
+  };
+}
+
+/**
+ * Restores a manure facility toward full condition. Purpose: wear lowers
+ * `conditionPct` and NAV with no remediation path; this prices the missing
+ * condition from the stamped registration basis and posts a balanced repair
+ * entry. Owner: manure storage; Sync: the single writer of facility
+ * `conditionPct` above build time.
+ */
+export function repairManureFacility(
+  state: FarmState,
+  facilityId: string,
+  clock: SimClock,
+): ManureResult {
+  const current = manureStorageFor(state);
+  const index = current?.facilities.findIndex(
+    (facility) => facility.id === facilityId,
+  );
+  const facility = current?.facilities[index ?? -1];
+  if (current === undefined || facility === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  const missingPct = Math.max(0, 100 - facility.conditionPct);
+  if (missingPct <= 1e-9) {
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  const basis =
+    facility.registrationCostCents ??
+    manureFacilityRegistrationCostCents(facility.kind, facility.capacityKg);
+  const costCents = Math.max(1, Math.round((basis * missingPct) / 100));
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const paid = pay(
+    state,
+    clock,
+    costCents,
+    `Manure facility repair: ${facilityId}`,
+    'repairs',
+  );
+  const facilities = (manureStorageFor(paid) ?? current).facilities.map(
+    (candidate) =>
+      candidate.id === facilityId
+        ? { ...candidate, conditionPct: 100 }
+        : candidate,
+  );
+  return {
+    ok: true,
+    state: withStorage(paid, {
+      ...(manureStorageFor(paid) ?? current),
+      facilities,
     }),
     data: { id: facilityId, costCents },
   };
@@ -503,13 +578,12 @@ export function drawManureFromStorage(
 }
 
 /**
- * Dominant feedstock species by herd manure mass. Purpose: a windrow carries
- * the nutrient profile of the herd that supplied it; Owner: manure storage;
- * Sync: falls back to `beef_cow_calf` when no herd contributes, matching the
- * calibrated fallback used by the daily generation estimator.
+ * Dominant feedstock species by herd manure mass, or undefined when no herd
+ * has contributing mass. Purpose: keep the "last producer" fallback distinct
+ * from an empty-pool beef default; Owner: manure storage.
  */
-export function dominantManureSpecies(state: FarmState): string {
-  let bestSpecies = 'beef_cow_calf';
+function dominantManureSpeciesWithMass(state: FarmState): string | undefined {
+  let bestSpecies: string | undefined;
   let bestKg = 0;
   for (const herd of state.livestock) {
     const kg = Math.max(0, herd.manureKg ?? 0);
@@ -519,6 +593,20 @@ export function dominantManureSpecies(state: FarmState): string {
     }
   }
   return bestSpecies;
+}
+
+/**
+ * Dominant feedstock species by herd manure mass. Purpose: a windrow carries
+ * the nutrient profile of the herd that supplied it; Owner: manure storage;
+ * Sync: when no herd has mass, prefer the first live herd over the beef
+ * fallback so a layer or swine farm is not silently relabelled as beef.
+ */
+export function dominantManureSpecies(state: FarmState): string {
+  return (
+    dominantManureSpeciesWithMass(state) ??
+    state.livestock.find((herd) => herd.head > 0)?.speciesId ??
+    'beef_cow_calf'
+  );
 }
 
 /** Total manure generated by all herds in one day. */
@@ -574,6 +662,7 @@ export function advanceManureStorageNight(
   );
   const acceptedKg = Math.min(generation, capacityHeadroomKg);
   const clampLossKg = Math.max(0, generation - acceptedKg);
+  const fillSpecies = dominantManureSpeciesWithMass(state);
   const facilities = storageAfterDraw.facilities.map((facility) => {
     const headroomKg = Math.max(0, facility.capacityKg - facility.levelKg);
     const fillKg =
@@ -615,7 +704,13 @@ export function advanceManureStorageNight(
     ) {
       marks.delete(facility.id);
     }
-    return { ...facility, levelKg };
+    return {
+      ...facility,
+      levelKg,
+      ...(fillKg > 0 && fillSpecies !== undefined
+        ? { feedstockSpeciesId: fillSpecies }
+        : {}),
+    };
   });
   const windrows = storageAfterDraw.windrows.map((windrow) => {
     if (windrow.cured) return windrow;
@@ -888,7 +983,10 @@ export function buildCompostPile(
     Math.floor(current.massLedger?.windrowFeedKg ?? 0),
     activeWindrowSequence,
   );
-  const feedstockSpeciesId = dominantManureSpecies(state);
+  // The facility remembers the last species that filled it, so a pool drained
+  // by an earlier haul or application cannot relabel the windrow as beef.
+  const feedstockSpeciesId =
+    facility.feedstockSpeciesId ?? dominantManureSpecies(state);
   const poolDraw = removeManureFromPool(
     state,
     Math.min(feedstockKg, herdManureKg(state)),
@@ -997,13 +1095,19 @@ export function applyFinishedCompost(
     // the amendment or consuming the windrow, so mass and cash are preserved.
     return { ok: false, state, code: 'UNSUPPORTED' };
   }
-  const applied = applySoilAmendment(state, fieldId, 'compost', clock);
+  const applied = applySoilAmendment(state, fieldId, 'compost', clock, {
+    costCentsOverride: Math.max(
+      1,
+      Math.round(windrow.finishedKg * COMPOST_APPLICATION_CENTS_PER_KG),
+    ),
+  });
   if (!applied.ok) return { ok: false, state, code: applied.code };
   // Compost is manure: the same state-derived setback and winter gates that
   // govern `apply_manure` govern it here, and the feedstock species carries
   // its own nutrient profile instead of a hardcoded beef-cow label.
   let flagged = applied.state;
   let efficacyFactor = 1;
+  const warnings: string[] = [];
   const setback = manureSetbackCheck({
     ...(field.distanceToWaterM === undefined
       ? {}
@@ -1049,6 +1153,7 @@ export function applyFinishedCompost(
     field.distanceToWellM === undefined ||
     field.distanceToHouseM === undefined;
   if (setbackDistancesUnknown) {
+    warnings.push('setback_unknown:state_distances_required');
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, {
       kind: 'manure_runoff',
@@ -1056,6 +1161,7 @@ export function applyFinishedCompost(
     });
   }
   if (setback.breach) {
+    warnings.push(...setback.warnings);
     efficacyFactor *= setback.efficacyFactor;
     flagged = recordViolation(flagged, {
       kind: 'manure_runoff',
@@ -1077,7 +1183,7 @@ export function applyFinishedCompost(
     cropYearDay: clock.day,
     nutrientBasis: MANURE_PROFILES[profileId].nutrientBasis,
     animalUnitCapacity: manureStorageAnimalUnits(state),
-    snowCoverCm: winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0,
+    snowCoverCm: manureSnowCoverCm(winterWeather),
     groundFrozen: winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0,
     ...(varianceActive ? { emergencyDnrVariance: true } : {}),
   });
@@ -1085,6 +1191,11 @@ export function applyFinishedCompost(
     ? winterAssessment.prohibited
     : isWithinProvisionalWinterManureBan(clock.day);
   if (winterProhibited && !varianceActive) {
+    warnings.push(
+      winterAssessment.applicable
+        ? `winter_rule:${winterAssessment.reasons.join('+')}`
+        : 'winter_ban_window:Dec21-Apr1',
+    );
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, { kind: 'manure_window', fieldId });
   }
@@ -1141,6 +1252,8 @@ export function applyFinishedCompost(
       efficacyFactor,
       finishedKg: windrow.finishedKg,
       lostKg: windrow.lostKg,
+      warnings,
+      setbackBreach: setback.breach || setbackDistancesUnknown,
     },
   };
 }

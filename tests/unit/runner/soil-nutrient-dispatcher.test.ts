@@ -103,6 +103,54 @@ describe('dispatcher: soil ceiling', () => {
       'external-review-pending',
     );
   });
+
+  test('get_soil_report accepts a field scope and recommend_lime accepts a caller target', async () => {
+    const run = await createRun({ seed: 'chunk-b-disp-soil-scope' });
+    const session = createSession(run);
+    const scoped = await invokeTool(session, 'get_soil_report', {
+      field_id: 'F-001',
+    });
+    expect(scoped.code).toBe('OK');
+    const rows = scoped.data as readonly { readonly fieldId: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.fieldId).toBe('F-001');
+
+    const camelScoped = await invokeTool(session, 'get_soil_report', {
+      fieldId: 'F-001',
+    });
+    expect(camelScoped.code).toBe('OK');
+
+    const lime = await invokeTool(session, 'recommend_lime', {
+      field_id: 'F-001',
+      targetPh: 6.8,
+    });
+    expect(lime.code).toBe('OK');
+
+    const limeSnake = await invokeTool(session, 'recommend_lime', {
+      target_ph: 6.8,
+      buffer_ph: 6.2,
+    });
+    expect(limeSnake.code).toBe('OK');
+
+    const observation = await invokeTool(session, 'get_observation', {});
+    expect(observation.code).toBe('OK');
+    const observationFields = (
+      observation.data as {
+        readonly fields?: readonly {
+          readonly stonePick?: {
+            readonly enablingTool?: string;
+            readonly operation?: string;
+            readonly requiredMachineKind?: string;
+          };
+        }[];
+      }
+    ).fields;
+    expect(observationFields?.[0]?.stonePick).toMatchObject({
+      enablingTool: 'start_work_order',
+      operation: 'stone_pick',
+      requiredMachineKind: 'stone_picker',
+    });
+  });
 });
 
 // @lat: [[unit-runner#Runner unit tests#dispatcher: plough flag]]

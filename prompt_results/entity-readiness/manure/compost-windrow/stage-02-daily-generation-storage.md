@@ -1,28 +1,43 @@
 # Stage 2 — Daily generation and storage dynamics
 
-**Verdict: Source-functional (runtime not re-probed).** `dailyManureKg` and `advanceManureStorageNight` are live on the Night path from `finance-system.ts`, fill facilities from the single herd-pool delta, apply capacity-proportional clamping and a once-per-event overflow fine, and persist the balance across a tick. All evidence `source-verified`.
+_Evidence as of 2026-12-29. Seed `compost-windrow-audit-2026`, ruleset `standard`, standard opening (60 layers, Home Place 40 ac), horizon 365 days. Source-only; no runtime probe._
+
+## Verdict
+
+**Fully functional (source-verified).** Daily generation, the single herd-pool authority, headroom-proportional fill, capacity clamping + overflow fine, persistence across a tick and across the year boundary, and the Night compost cure transition are all wired to `finance-system.ts`. No defect found in this stage; the mass invariants agree with the persisted ledger.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Status | Evidence (class) |
 |---|---|---|
-| Per-head daily generation estimator | `manure-storage.ts#dailyManureKg` `:528-536`, `#calibratedSpecies` `:307-315` | source-verified |
-| Night fill uses herd-pool delta, not a second estimator | `manure-storage.ts#manureReconciliation` `:447-466`, `#advanceManureStorageNight` `:568-578` | source-verified |
-| Capacity headroom proportional fill, overflow fine + notice, freeboard recovery | `manure-storage.ts#advanceManureStorageNight` `:573-625`; `MANURE_STORAGE_KINDS` overflow fines `:89-93` | source-verified |
-| Night caller is live | `finance-system.ts:48,186` | source-verified |
-| Cure transition on `manure.compost` stream | `manure-storage.ts#advanceManureStorageNight` `:626-677` | source-verified |
-| Balance survives tick via per-tick invariant | `state/manure-invariants.ts#assertManureStorageMassConservation` `:322-375`; `tick.ts:109-118` | source-verified |
-| Facility condition decays on the Night path | `finance/structure-wear-night.ts#structuresWearNight` `:12,33-52`; `finance-system.ts:161` | source-verified |
+| Daily generation by animal unit | Pass | `dailyManureKg` sums `manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)` (`engine/manure-storage.ts:525-532`); layer 0.025 kg/head/day → 1.5 kg/day at 60 head (`calibrated-livestock.ts:103`) — source-verified |
+| Night pass called from finance | Pass | `advanceManureStorageNight(next, ctx.clock, ctx.seed)` (`engine/finance-system.ts:184`) — source-verified |
+| Single generation authority | Pass | `manureReconciliation(state).fillKg = max(0, herdKg - lastHerdKg)` (`manure-storage.ts:445-462`, `:560`) — no second per-head estimate in the fill — source-verified |
+| Capacity clamp + headroom-proportional fill | Pass | `acceptedKg = min(generation, capacityHeadroomKg)`, each facility gets `acceptedKg * headroom/totalHeadroom`, clamped to `capacityKg` (`manure-storage.ts:562-600`) — source-verified |
+| Overflow fine + durable notice | Pass | Per-facility `MANURE_STORAGE_KINDS[kind].overflowFineCents` (pit 12,000 / lagoon 18,000 / stockpile 8,000) posted to `fines` once per mark; `MANURE_OVERFLOW` notice; mark cleared when level ≤ capacity × (1 − freeboard) (`manure-storage.ts:585-620`) — source-verified |
+| Clamp loss removes mass from the herd pool | Pass | `removeManureFromPool(stored, clampLossKg)` and re-stamp `manureStorageLastHerdKg` (`manure-storage.ts:676-686`) — source-verified |
+| Persists across a tick | Pass | Level, ledger, windrows live in `extendedSystems.manureStorage`; invariant `assertManureStorageMassConservation` checks `filled − applied − hauled − windrowFeed − clampLoss == Σ level` within 1 kg (`manure-invariants.ts:339-356`) — source-verified |
+| Persists across a year boundary | Pass | `clock.ts:140` only increments `yearIndex`; `extendedSystems` is not reset; `haulsForYear` filters by `yearIndex` so the 24-haul cap resets (`manure-storage.ts:719-735`) — source-verified |
+| Compost cure transition in Night | Pass | `cured = turnCount >= COMPOST_TURNS_REQUIRED && age >= COMPOST_CURE_DAYS` (`manure-storage.ts:644-646`) — source-verified |
+| Night is a no-op without the seam | Pass | `if (current === undefined || current.facilities.length === 0) return state` (`manure-storage.ts:557-558`) — source-verified |
 
 ## Complete trace
 
-- **Public tool/action + exact schema:** there is no per-day "fill" action. `manage_manure action:status` (`tools/registry/manure-storage.ts:210-259`) exposes both estimators with labels (`dailyGenerationKg`/`generationEstimator: 'calibrated_per_head'`; `nightFillKg`/`nightFillEstimator: 'herd_pool_delta'`) and facility fill fraction/daysToFull. The `manage_manure` schema (stage 1) admits `status` with no required args.
-- **Registration and availability predicate:** see stage 1 — `manage_manure` is phase M/A/E, no extra state predicate. Fill/cure run only at Night regardless of tool availability.
-- **Handler:** none for accrual; Night systems drive it.
-- **Engine mutation:** `advanceManureStorageNight`: if no storage seam or no facilities, no-op (`:564-565`). `generation = manureReconciliation(state).fillKg = max(0, herdKg − lastHerdKg)` (`:568`, `:447-466`); `drawdown = appliedTodayKg(state, clock)` excludes records already stamped `storageDrawn` (`:539-556`, `:569-570`). Facilities are filled from `acceptedKg = min(generation, capacityHeadroom)` proportionally to each facility's headroom (`:578-589`). If generation exceeds headroom, `clampLossKg` is removed from the herd pool once and, for each facility that tops over, a `MANURE_STORAGE_KINDS[kind].overflowFineCents` charge plus a dated `MANURE_OVERFLOW` notice is posted once (tracked in `manureOverflowMarks`, cleared when level drops to ≤ 90% capacity) (`:572-623`, `:690-699`). Windrow temperature is drawn from `bernoulli`/`uniform` on the `manure.compost` stream; a windrow cures when `turnCount ≥ 3 && age ≥ 60` (`:626-677`).
-- **Scheduler/Night caller:** `createFinanceSystem().run` only acts when `clock.phase === 'night'` and calls `advanceManureStorageNight(next, ctx.clock, ctx.seed)` at `finance-system.ts:186`, after `statusNoticesNight` and before `advanceMarketRhythmNight`. `structuresWearNight` decays facility condition at `:161`.
-- **Persisted state and invariants:** updated `facility.levelKg`, `windrow.temperatureC/cured/curedOn*`, `massLedger.filledKg/clampLossKg`, `manureStorageLastHerdKg`, `manureOverflowMarks` (`manure-storage.ts:678-700`). `assertManureStorageMassConservation` enforces `Σ levelKg ≈ filled − applied − hauled − windrowFeed − clampLoss` and collection caps (`manure-invariants.ts:338-375`), run every tick (`tick.ts:109-118`) and again in `invariants-extra.ts:1398-1401`.
-- **Observation/alert:** `manureAlerts` emits `manure:full`, `manure:unsafe_freeboard` (via `manureStorageSafe`), `manure:reconciliation`, `manure:mmp_overdue`, `manure:cured`, `manure:turn_due` with `enablingTool` (`manure-storage.ts:1185-1268`); joined into observation at `observe-views.ts:5062`. Notice `MANURE_OVERFLOW` maps to `manage_manure` (`observe-alerts.ts:4512`).
-- **Ledger/NAV settlement:** overflow fine posts `fines` debit/`cash` credit via `pay` (`manure-storage.ts:593-599`); cure posts accumulated labour wages once (see CW-01) (`:657-668`). Facility value in NAV is registration cost × condition (`scoring-nav-helpers.ts:46-58`), and condition decay is live on Night.
-- **Exact source symbol:** `manure-storage.ts#dailyManureKg`, `#manureReconciliation`, `#advanceManureStorageNight`; `finance-system.ts#createFinanceSystem`; `state/manure-invariants.ts#assertManureStorageMassConservation`.
-- **Findings:** CW-01 (Med, cure labour), CW-05 (Low, NAV). No defect in fill/clamp itself found.
+- **Public tool / action and exact schema:** `manage_manure action=status` (read) exposes `dailyGenerationKg`, `generationEstimator: 'calibrated_per_head'`, `nightFillKg`, `nightFillEstimator: 'herd_pool_delta'`, `facilities[].{capacityKg, levelKg, fillFraction, freeboardKg, daysToFull}`, `haulsThisYear`, `haulLimitPerYear` (`registry/manure-storage.ts:225-289`).
+- **Registration and availability predicate:** `manage_manure` phase `M/A/E`, no state predicate (`tools/registry.ts:1092-1139`).
+- **Handler:** `manureStorageToolEntries` → `status` branch.
+- **Engine mutation:** `advanceManureStorageNight` (`engine/manure-storage.ts:556`) — drawdown of same-day applications (`appliedTodayKg` skips `storageDrawn` records), fill from herd delta, sea-level clamp, overflow fine, windrow cure, `manureStorageLastHerdKg`/`manureOverflowMarks` stamps, `massLedger` deltas.
+- **Scheduler / Night caller:** `createFinanceSystem` Night pass (`engine/finance-system.ts:184`).
+- **Persisted state and invariants:** `extendedSystems.manureStorage { facilities, windrows, hauls, massLedger }`, `extendedSystems.manureStorageLastHerdKg`, `extendedSystems.manureOverflowMarks`; validated by `assertManureStorageState` / `assertManureStorageMassConservation`.
+- **Observation / alert:** `manureAlerts` emits `manure:full:<id>` (≥80% or ≤7 days), `manure:unsafe_freeboard:<id>` via `manureStorageSafe`, and `manure:reconciliation`; `buildObservation.manureReadiness` publishes fill and `daysToFull`.
+- **Ledger / NAV settlement:** overflow `fines` debit / `cash` credit; facility cost carried in structures NAV via `manureFacilityNavValueCents`; monthly condition wear via `structuresWearNight` (`engine/finance/structure-wear-night.ts:15-45`).
+- **Exact source symbols:** `dailyManureKg`, `manureReconciliation`, `advanceManureStorageNight`, `manureStorageSafe`, `structuresWearNight`, `assertManureStorageMassConservation`.
+- **Evidence class:** source-verified (committed test coverage: `tests/unit/engine/manure-storage.test.ts` "night generation is deterministic and fills the store" / "overflow posts a fine and caps the level").
+
+## Findings referenced
+
+None in this stage.
+
+## What would change the verdict
+
+No change needed. The only nuance is a calendar observation (not a defect): at the standard opening's 1.5 kg/day, the store gains 547.5 kg in a year — small in absolute terms but arithmetically consistent.

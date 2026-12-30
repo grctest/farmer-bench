@@ -1,34 +1,29 @@
-# Stage 4: Payment
+# Stage 4 — Payment
 
-Verdict: **Partial** · Evidence class: **source-verified** (static; no runtime probe)
+## Scope
 
-Claim: `indemnityCents` derives one amount from APH, coverage and harvest price and posts it once on the Night due date.
+`indemnityCents` / `indemnityCentsFromPolicy` must derive one amount from APH, coverage and harvest price, and `insuranceSettlementNight` must post it once on the day-365 due date, producing a durable ledger/NAV effect.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
-|---|---|---|---|
-| Exposed | Pass | No public "pay" tool: settlement is Night-only through `insuranceSettlementNight`, reachable by advancing the clock; `indemnityCents` is an engine helper (`engine/finance/insurance-night.ts:178`; `engine/insurance-engine.ts:361`) | source-verified |
-| Reachable | Pass | Day-365 Night reaches the policy loop only when `coverageYearIndex` matches and `settledYear` is unset (`insurance-night.ts:187-201`) | source-verified |
-| Executed | Pass | `indemnityCentsFromPolicy` derives the amount from `harvestLog` + standing fields + policy harvest price (`insurance-engine.ts:371-404`); `indemnityCents` is `round(max(0, guarantee − actual) × price × acres)` (`:361-369`) | source-verified |
-| Effective | Pass | Coverage-void (`insurance-night.ts:326-358`), claim readiness (`:359-388`), fraud (`:218-308`) and shared recovery cap (`:389-417`) all gate the posting | source-verified |
-| Observable | Pass | Fraud/void/blocked/recovery-cap notices (`:229-237,294-306,347-354,377-385,407-414`); settled fields on `get_insurance_status` | source-verified |
-| Settled | Pass | One debit `cash`/credit `other_income` posting on day 365 (`:423-444`); `settledYear`/`settledCents` stamped (`:418-422`); NAV reads cash (`scoring.ts:839`) | source-verified |
-| Repeatable | **Partial** | `settledYear` blocks a second crop settlement (`:194-200`), but PP acres are never removed from the insured/acreage base and there is no shared claim key, so PP + crop loss can both pay for the same acre-year and a legitimate PP-heavy year trips the fraud branch — **F-01 (High)**. PP settlement bypasses status/void rechecks — **F-02 (High)** | source-verified |
+| Gate | Public tool / handler | Mutation | Night caller | Observation | Ledger effect | Source symbol (current tree) | Class |
+|---|---|---|---|---|---|---|---|
+| Exposed | No direct payment tool (settlement is Night-only); read side `get_insurance_status` (`src/farmbench/tools/registry/observe.ts:1263`) and `get_notifications`/notices | — | `insuranceSettlementNight` order 7 of the Night finance composer (`src/farmbench/engine/finance-system.ts:162`) | status shows `settledYear` / `settledCents` | — | `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts:180`) | source-verified |
+| Reachable | Qualifications are state-derived: `policy.settledYear !== yearIndex`, `coverageYearIndex === yearIndex`, planted acres > 0, `insuredAcres <= plantedAcres * 1.05`, not cancelled, first policy for the crop-year | computed yield: `plantedAcres` from `harvestLog` + current-year `cropStand`; `harvestedBu` from `harvestLog`; `actualBuPerAcre = harvestedBu / plantedAcres`; unit price `harvestPriceCentsPerBu ?? rmaHarvestPriceCentsPerBu(crop) ?? projectedPriceCents` | `insuranceSettlementNight` | `INSURANCE_FRAUD` for zero-planted or over-insured; `INSURANCE_CROP_YEAR_ONCE` for duplicate policy | no posting on refusal | `indemnityCentsFromPolicy` (`src/farmbench/engine/insurance-engine.ts:376`), `indemnityCents` (`:366`), `insuranceGuaranteeCentsPerAcre` (`:357`) | source-verified |
+| Executed | `insuranceSettlementNight` computes `indemnity := indemnityCentsFromPolicy(next, policy)` (line 353), then evaluates coverage void, `cropClaimReadiness` and the shared disaster recovery cap | stamps `settledYear: clock.yearIndex`, `settledCents: payableIndemnity` | same | `INSURANCE_COVERAGE_VOID`, `INSURANCE_CLAIM_BLOCKED` (with reason), `INSURANCE_CLAIM_DENIED` guidance | once per policy-year | `insuranceSettlementNight` | source-verified |
+| Effective | `indemnityCentsFromPolicy` reads only persisted policy terms and harvest state (`policy.aph * policy.coverageLevel`, `policy.insuredAcres`, harvest price from policy/profile) — CIE-03 remains resolved | `applyEffects({type:'post'})` runs invariant checks | — | — | debit `cash`, credit `other_income` by `payableIndemnity` | `indemnityCentsFromPolicy`, `applyEffects` (`src/farmbench/engine/effects.ts:108`) | source-verified |
+| Settled / durable | `settledYear` + `settledCents` persist on the policy; next-season settlement skips a policy whose `coverageYearIndex` is not the current year unless renewed | `assertInsuranceState` enforces paid ⇒ covered claim | — | policy record survives to later years (renew sets a new `coverageYearIndex`, leaving `settledYear` as the prior year) | NAV: `computeNav` includes `state.finance.cashCents` (`src/farmbench/engine/scoring.ts:1141`, `collectRawSums` line ~985) | `computeNav`, `assertInsuranceState` (`src/farmbench/engine/state/invariants-insurance.ts:8`) | source-verified |
+| Repeatable | re-running day 365 is a no-op (`settledYear === clock.yearIndex`); a second same-crop policy is consumed with `INSURANCE_CROP_YEAR_ONCE` | — | — | notice | none | `insuranceSettlementNight` (`settledCropYears` set) | source-verified |
+| Severity inputs | weather/hazard events feed yield through `compoundLossFactor` (`src/farmbench/engine/events.ts:1428`) and the recovery readout through `activeHazardCount` (`:1397`) | — | — | `disaster-recovery-view` exposes `compoundActiveHazards` | — | `compoundLossFactor`, `activeHazardCount` | source-verified |
 
-## Complete trace
+## Trace
 
-| Element | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool | Clock advance → Night; no direct pay tool | `tools/registry/clock.ts` (clock group); `engine/finance-system.ts:164` | source-verified |
-| Handler | `insuranceSettlementNight` computes planted acres, runs fraud, void, readiness and recovery-cap gates, then posts once | `engine/finance/insurance-night.ts:178-455` | source-verified |
-| Mutation | `policy.settledYear`/`settledCents` set; ledger + `finance.cashCents` updated via `applyEffects` | `engine/finance/insurance-night.ts:418-444` | source-verified |
-| Night caller | `createFinanceSystem` calls `insuranceSettlementNight(next, ctx)` | `engine/finance-system.ts:164` | source-verified |
-| Observation | `NOTICE-INS-FRAUD*`, `NOTICE-INS-VOID`, `NOTICE-INS-CLAIM*`, `NOTICE-INS-RECOVERY-CAP`; `get_insurance_status` reports settled policies | `engine/finance/insurance-night.ts:230-414`; `tools/registry/observe.ts:1200-1210` | source-verified |
-| Ledger effect | Debit `cash`, credit `other_income` for `payableIndemnity`, once at day 365 | `engine/finance/insurance-night.ts:427-443` | source-verified |
+`insuranceSettlementNight` runs only when `clock.day === 365` (in `createFinanceSystem`, `finance-system.ts:162`). It derives the indemnity from persisted policy terms (`APH × coverageLevel × harvest price × insuredAcres`), then gates it through: planted-acres fraud, cancellation, one-policy-per-crop-year, coverage void, `cropClaimReadiness` (with freshly derived document evidence) and the shared disaster-recovery cap. A ready claim posts one ledger entry (`cash` debit / `other_income` credit), stamps `settledYear`/`settledCents`, and is therefore durable through the year boundary and reflected in `computeNav` via `finance.cashCents`.
 
-## Notes
+## Verdict
 
-- The indemnity basis uses `policy.insuredAcres` as the acreage multiplier (`indemnityCentsFromPolicy`, `insurance-engine.ts:398-403`) even for acres that were prevented from planting and already paid by the PP path. The fraud test uses the same undiminished `insuredAcres` against `plantedAcres` (`insurance-night.ts:241`), so a 100-acre policy with 40 PP acres and 60 planted acres is fined as fraud and its planted-acre indemnity denied. This is F-01 and is **source-verified arithmetic**, not a runtime observation.
-- The crop-loss posting itself is correctly once-only: the day-365 guard and `settledYear` stamp mean a replay posts nothing, and the invariant at `state/invariants-insurance.ts:109-119` rejects a positive `settledCents` without a covered claim. The CIE-03 remedial item is confirmed resolved (see `findings-and-fixes.md`).
-- No runtime probe was performed; this stage cannot claim that a specific seed's payout was observed.
+**Fully functional (source-verified).** One indemnity is derived from persisted policy terms and posted once on day 365; CIE-03 remains resolved.
+
+## Findings
+
+None specific to the crop-loss payment math. The prevented-planting payout shares the ledger path but is settled by a separate Night sweep that skips the coverage-void/status gate (CIE-05) and can be paired with a crop indemnity on zoned fields (CIE-04).

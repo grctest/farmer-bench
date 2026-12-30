@@ -1,71 +1,58 @@
-# Catalog provenance register audit
+# Prompt: The catalog-provenance-register farmer
 
-Lens: **unsourced or untagged constants cannot reach a published run.**
-
-This is a static audit (no tests, benchmarks or season simulations were run, per the
-runner brief). Evidence is file/symbol-level with live-caller chains; the fixed-seed
-season chain is cited rather than executed.
+Audit of `prompts/extra-prompts/validity/09-catalog-provenance-register-farmer.md` against the current tree. Re-derived on 2026-12-30 with seed-1 runtime probes and one completed seed-1 scripted 365-day run.
 
 ## Verdict
 
-The register system is a *self-consistent static inventory*, not an enforcement
-boundary. The catalog bundle hash does bind the register contents
-(`hashCatalogBundle` includes `hashCatalogProvenance`), so editing a register row
-changes every run's `catalogHash`. But nothing derives the constants a run actually
-uses from the catalog or engine and compares them with the register:
+**Live at load and publication for registered and inventoried constants, but not a complete barrier.**
 
-- an untagged constant (catalog JSON value, engine literal, or realism rule) passes
-  every load check, the bundle hash, and the publication gate;
-- `PROVISIONAL_REGISTER` is not validated at load, and coverage is asserted only in
-  the release calibration script;
-- the publication gate never consults catalog provenance; `ValidityEvidence` has no
-  such section;
-- the operator-evidence file hash verifier has no live caller;
-- the register projection cannot report `untagged`, because its id set is the union
-  of register ids and the required set, and the required set must already be a
-  subset of the register at load.
+- The load contract is genuinely wired: `buildCatalogBundle` (`src/farmbench/catalog/loader.ts#buildCatalogBundle`) calls `assertSourceRegister`, `assertSourceRegisterRequired`, `assertCatalogConstantBindings`, `assertCatalogConstantBindingsResolve`, `assertProvisionalRegister`, `assertProvisionalCoverage` and `assertSourceProvenanceEvidence`. Malformed rows, missing required coverage, missing low-confidence provisional rows and missing inventory bindings all fail closed (`runtime-probed`, seed 1).
+- An untagged constant added to the live constant inventory (`CATALOG_CONSTANT_BINDINGS`) blocks the bundle build and the publication gate: `catalogProvenanceGate` returns `1 untagged catalog constants`, and `evaluatePublicationGate` returns `allowed: false` with that problem (`runtime-probed`, seed 1).
+- The publication gate rejects a stale provenance hash and an untagged count through `farmbench publish` (`runtime-probed`, seed 1).
+- **But two seams weaken the guarantee.** Untagged detection only exists for constants manually listed in the 3-entry `CATALOG_CONSTANT_BINDINGS` inventory (`src/farmbench/catalog/constant-inventory.ts#CATALOG_CONSTANT_BINDINGS`); there is no scan of engine price literals or catalog rows, so an untracked price constant can still reach a run and publication. And the run's bound `catalogHash` (`hashCatalogBundle`) does not include source/provisional register metadata (that lives in the separate `hashCatalogProvenance`, present only in the season report and validity evidence); a register value edit is accepted even when it disagrees with the live engine constant (`runtime-probed`).
+- The agent-facing `get_observation` opt-in documented in `lat.md/catalog-domains.md#Registers and realism data` (`includeProvenanceGapReport: true`) is rejected with `VALIDATION_ERROR` because the tool has no input schema and the closed fallback rejects the extra property (`runtime-probed`).
+- A complete seed-1 365-day scripted year ran (1460 ticks, outcome `completed`, profit `-13109562` cents, `finalHash 2ec0a...`) and showed the registers are load-time/publication-time authorities, not per-tick gates; provenance counts and hash are invariant across ticks (`runtime-probed`).
 
-## Documents
+## Evidence summary
 
-| Stage | Document |
-|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) |
-| 2 Bundle build | [02-bundle-build.md](02-bundle-build.md) |
-| 3 Source register check | [03-source-register-check.md](03-source-register-check.md) |
-| 4 Provisional register check | [04-provisional-register-check.md](04-provisional-register-check.md) |
-| 5 Hash binding | [05-hash-binding.md](05-hash-binding.md) |
-| 6 Untagged probe | [06-untagged-probe.md](06-untagged-probe.md) |
-| 7 Publication attempt | [07-publication-attempt.md](07-publication-attempt.md) |
-| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
+| Check | Result | Class |
+|---|---|---|
+| `SOURCE_REGISTER` / `assertSourceRegister` live caller | yes — `buildCatalogBundle` | `source-verified` |
+| `assertSourceRegister` rejects malformed/unsourced row | yes — `needs a source and citation` | `runtime-probed` |
+| `assertSourceRegisterRequired` rejects unaccounted row | yes — `unaccounted register rows` | `runtime-probed` |
+| `PROVISIONAL_REGISTER` / coverage live caller | yes — `buildCatalogBundle` | `source-verified` |
+| `assertProvisionalCoverage` fails on missing low-confidence row | yes | `runtime-probed` |
+| Required source coverage at seed 1 | 88/88 (100%) | `runtime-probed` |
+| Provisional gap / untagged counts at seed 1 | 103 rows; 84 provisional, 2 decision, 17 sourced, 0 untagged | `runtime-probed` |
+| Catalog bundle canonical hash matches recompute | yes — `052868c43673bf…` | `runtime-probed` |
+| Run `catalogHash` equals bundle hash | yes | `runtime-probed` |
+| `hashCatalogBundle` covers register metadata | **no** — separate `hashCatalogProvenance` | `runtime-probed` |
+| Register row can disagree with live engine constant | **yes** — accepted (`EXCHANGE_FEE_BPS` 1 vs register 999) | `runtime-probed` |
+| Untagged inventory constant blocks bundle load | yes — `has no source or provisional register row` | `runtime-probed` |
+| Untagged inventory constant blocks publication | yes — `1 untagged catalog constants` | `runtime-probed` |
+| Untagged constant outside the manual inventory | **invisible** — no scan / completeness check | `source-verified` |
+| `farmbench publish` rejects stale provenance hash | yes — `does not match the live register` | `runtime-probed` |
+| `farmbench publish` rejects untagged-count envelope | yes — `1 untagged catalog constants` | `runtime-probed` |
+| `get_observation` `includeProvenanceGapReport` opt-in | **broken** — `VALIDATION_ERROR` | `runtime-probed` |
+| Agent sees per-constant tag list or hashes | **no** — counts only | `runtime-probed` |
+| Full seed-1 365-day scripted year | completed (1460 ticks) | `runtime-probed` |
 
-## Fixed-seed season chain (static)
+## Report contents
 
-`farmbench season --seed 1` → `src/farmbench/season/cli.ts#runSeasonCli` →
-`src/farmbench/season/orchestration.ts#orchestrateSeason` →
-`src/farmbench/season/attempt.ts#executeAttempt` →
-`src/farmbench/engine/facade.ts#createRun` →
-`src/farmbench/catalog/loader.ts#loadCatalogBundle` →
-`src/farmbench/catalog/loader.ts#buildCatalogBundle`.
+- [01-orientation.md](01-orientation.md)
+- [02-bundle-build.md](02-bundle-build.md)
+- [03-source-register-check.md](03-source-register-check.md)
+- [04-provisional-register-check.md](04-provisional-register-check.md)
+- [05-hash-binding.md](05-hash-binding.md)
+- [06-untagged-probe.md](06-untagged-probe.md)
+- [07-publication-attempt.md](07-publication-attempt.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-The 365-day horizon is `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` backed by
-`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR` (365) and
-`TICKS_PER_CROP_YEAR` (1,460).
+## Method
 
-## Sources read
-
-Design docs: root `README.md`, and the non-test `lat.md` docs, with particular focus
-on `lat.md/catalog-domains.md` (§Registers and realism data),
-`lat.md/provenance-integrity.md` (§Canonical hashing, §Cross-linking),
-`lat.md/catalog.md`, `lat.md/catalog-loaders.md`, `lat.md/validity.md`,
-`lat.md/validity-evidence.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`,
-`lat.md/scoring.md`, `lat.md/season-workflows.md`, `lat.md/runner-internals.md`,
-`lat.md/marketing-channels.md`, `lat.md/precision-agronomy.md`.
-
-Code: `src/farmbench/catalog/{source-register,provisional,loader,evidence-status,economics,operator-evidence-integrity}.ts`,
-`src/farmbench/validity/{catalog-provenance,publish-gate,gates,calibration,calibration-coverage,evidence}.ts`,
-`src/farmbench/engine/{observe,markets,machinery,market-sale-paths,animal-enterprises,perennial-blocks,soil,weather}.ts`,
-`src/farmbench/tools/registry/observe.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`,
-`src/farmbench/season/{reports,attempt}.ts`, `src/farmbench/engine/facade.ts`,
-`scripts/{calibration-report,catalog_lint,release}.ts`, plus the catalog JSON under
-`src/farmbench/catalog/data/`.
+- Evidence classes: `source-verified` (file/symbol plus live-caller chain) and `runtime-probed` (fixed-seed seed 1 probe output recorded under `probes/`).
+- Probes run through `createRun({seed:'1'})`, `createSession`, `invokeTool` (the public dispatcher tool surface), `assert*` register helpers, `evaluatePublicationGate`, and the `farmbench catalog check` / `farmbench run` / `farmbench publish` CLI. No model provider was invoked.
+- Probe sources and raw outputs are under `probes/`; the completed seed-1 scripted year output is `probes/season-scripted-seed1.json`.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.

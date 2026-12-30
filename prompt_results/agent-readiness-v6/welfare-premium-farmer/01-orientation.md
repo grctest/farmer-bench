@@ -1,50 +1,62 @@
-# Stage 1 — Orientation (welfare report, herd status, inspect)
+# Stage 1 — Orientation
 
-**Stage verdict: fully functional (technical support), source-verified.** The agent can read every welfare component, band, buyer-standard flag and premium multiplier through one registered read tool; the band, eligibility flag and premium are all derived from the same persisted herd score. No runtime probe was performed.
+Goal: a welfare-certified seller can read herd/farm welfare, bands, premium
+multipliers, care ages, neglect, housing and transport readiness, and see that
+the buyer-standard flag and the premium derive from the same persisted signals.
+
+Seed / ruleset / opening / horizon: seed 1 (intended), `realism_v1`, canonical
+`buildStartingState` (layer herd `H-001`, 60 head), 365 days / 1,460 ticks. No
+runtime probe was executed.
 
 ## Evidence matrix
 
-| Requirement | Evidence (exact source) | Class |
-|---|---|---|
-| Public tool / schema | `get_welfare_report` (`src/farmbench/tools/registry/animal-care.ts#animalCareEntries`, order 91, domain `livestock`, action `get_welfare`, phase `'*'`). Generated provider schema: `herd_id` alias, read-only keys; `input-schema-fallbacks.ts#fallbackArgKeysFor`. | source-verified |
-| Registration & availability | Single entry in `animalCareEntries` spread into `TOOL_REGISTRY` (`tools/registry.ts`). No `available`/`prerequisite` on this read, so provider-visible in all five phases via `providerVisibleTools()` (line 968). | source-verified |
-| Handler | `animal-care.ts` lines 884–918: with `herdId` → `herdWelfare(state, herd)`; without → `farmWelfare(state)`; both add `careDutyCoverage()`. | source-verified |
-| Engine mutation | None (read-only). | source-verified |
-| Scheduler / Night caller | Not a scheduled tool; welfare is recomputed from persisted seams on read. | source-verified |
-| Persisted state & invariants | Reads `HerdState.head`, `housingId`/`housing`, `healthPct`, `care`, `scc`, `mastitis`, `procedures`, `feedLot`, `waterQuality`, `creepZoneWarmed`, `yardSiting`; `FarmState.housings`, `state.livestock`. Validated by `engine/state/invariants.ts#assertStateInvariants` (line 127) and livestock invariants. | source-verified |
-| Observation / alert | `get_herd_status` (`tools/registry/foundation.ts` lines 137, 488, 514) publishes `careStatus` ages, `neglected`, `reasons` and `careDutyCoverage`. `engine/observe-alerts.ts#herdDecisionProjection` (line 4146) publishes `welfare.{score, band, premiumMultiplier, eligible, components, issues}` from the same `herdWelfare`. | source-verified |
-| Ledger / NAV | Read-only; no posting. | source-verified |
-| Companion read | `manage_livestock` (`tools/livestock/livestock.ts` lines 92–100; order 81, domain `livestock`, action `manage`, phase `M/A/E`, `available: state.livestock.length>0`, `prerequisite:'livestock'`) accepts `inspect`; `MANAGE_LIVESTOCK_ACTIONS` line 3598. | source-verified |
+| # | Claim | Evidence | Class |
+|---|---|---|---|
+| 1.1 | `get_welfare_report` registered exactly once, phase `*`, domain `livestock`, order 91 | `src/farmbench/tools/registry/animal-care.ts:882-930` | source-verified |
+| 1.2 | Report is derived, never stored: `herdWelfare` recomputes from `state` + `herd` + clock | `src/farmbench/engine/livestock-welfare.ts:93-227` | source-verified |
+| 1.3 | Band, buyer flag and premium all come from the same `score` local | `livestock-welfare.ts:205-215` (`band: welfareBand(score)`, `meetsMinimumStandard: score >= WELFARE_MINIMUM_STANDARD`, `premiumMultiplier: welfarePremiumMultiplier(score)`) | source-verified |
+| 1.4 | Farm aggregate reuses the same per-herd reports; head-weighted average | `livestock-welfare.ts:240-281` (`farmWelfare`) | source-verified |
+| 1.5 | `meetsMinimumStandard` is `score >= 50`; `WELFARE_PREMIUM_FLOOR = 65`; `WELFARE_MAX_PREMIUM = 0.08` | `livestock-welfare.ts:21-31`; canonical `WELFARE_MINIMUM_STANDARD = 50` in `livestock-constants.ts:8` | source-verified |
+| 1.6 | `farmMeetsWelfareStandard` gates **only** the welfare certification claim, not any sale outlet | sole live caller `src/farmbench/engine/certifications.ts:484`; reported (not gating) in `registry-livestock-depth.ts:604` | source-verified |
+| 1.7 | `get_herd_status` (order 130, livestock, phase `*`) publishes per-herd `welfareScore` | `src/farmbench/tools/registry/foundation.ts:147-181`, `:392` | source-verified |
+| 1.8 | `manage_livestock action=inspect` (order 81, `M/A/E`, `available: livestock.length > 0`) routes to `manageLivestock`; inspect with no herdId returns all herds | `src/farmbench/tools/livestock/livestock.ts:129-138`; `lat.md/tool-plumbing.md` | source-verified |
+| 1.9 | Observation exposes `welfare` per herd (score, band, premium, eligible, components, issues) from the same report | `src/farmbench/engine/observe-alerts.ts:4979-5065` (`herdDecisionProjection`) | source-verified |
+| 1.10 | Premium curve: score < 50 → 0.9..1.0; score ≥ 65 → 1 + min(1,(s−65)/35)·0.08 | `livestock-welfare.ts:74-90`; arithmetic | source-verified |
+| 1.11 | Maximum reachable score is 98 (25 space + 20 housing + 20 health + 10 bedding + 10 SCC + 10 care + 3 procedure) → premium ceiling ×1.075 | arithmetic over the `herdWelfare` weights, `livestock-welfare.ts:107-220` | source-verified |
+| 1.12 | `get_welfare_report` requires no livestock domain, returns farm-level average 100 with empty herds | `animal-care.ts:882-930` + `farmWelfare` empty branch | source-verified |
+| 1.13 | `careDutyCoverage` maps lifecycle duty ids → care tasks | `src/farmbench/engine/care.ts:760-778` | source-verified |
 
-## Complete trace
+## End-to-end trace (orientation)
 
-**Score construction (`src/farmbench/engine/livestock-welfare.ts`).** `herdWelfare` (line 93) builds one 0–100 `score`:
+1. **Exposure** — `get_welfare_report`: order 91, domain `livestock`, phase `*`,
+   no `available` predicate, no `prerequisite`; provider-visible through
+   `providerVisibleTools()` (`src/farmbench/tools/registry.ts:1006-1008`).
+   Inputs: optional `herdId`. `get_herd_status`: order 130, domain `livestock`,
+   hand-written schema (`herd_id`, `detail` enum, `cursor`, `limit`).
+   `manage_livestock`: order 81, domain `livestock`, phase `M/A/E`,
+   `available: state.livestock.length > 0`, prerequisite `livestock`.
+2. **Reachability** — all three are available on the opening farm (one layer
+   herd). No caller-forged values are read: the report takes only `herdId`.
+3. **Execution** — `get_welfare_report` invoke → `herdWelfare(state, herd)` when
+   an id is given, else `farmWelfare(state)`; pure, no mutation.
+4. **Effect** — `score` is driven by persisted `herd.head`, `HOUSING_GUIDE_MATRIX`
+   housing points, `herd.healthPct`, `careStatus(herd).lastBeddingDays`,
+   `herd.scc`/`mastitis`, `careStatus(herd).healthPenaltyPerDay`, and
+   `husbandryProcedureScore`.
+5. **Observation** — `herdDecisionProjection` repeats score/band/premium/eligible
+   plus component scores and issues; the same number is served by
+   `get_herd_status` and `get_welfare_report`.
+6. **Settlement** — the multiplier is consumed in stage 6 at sale outlets
+   (`welfarePremiumMultiplier`), the floor in
+   `processorDeliveryAcceptance` via `DELIVERY_WELFARE_FLOOR`.
+7. **Durability** — derived from persisted state, nothing to persist; the
+   inspected state seeds the next computation.
 
-- `spaceScore` 25/20/10/0 as `head / HERD_HOUSING_CAPS[species]` crosses 0.6/0.85/1.0 (lines 98–107).
-- `housingScore` from the bound `HousingState.kind` via `HOUSING_GUIDE_MATRIX` (20 for freerange/pasture, 12 for confinement), or from `herd.housing === 'range'` when no facility exists (lines 109–119).
-- `facilityScore` (bunk/trough/creep, max 10) from `housingFacilityDefaults` plus persisted herd seams (lines 123–141).
-- `healthScore = round(healthPct * 0.2)` (line 59).
-- `beddingScore` 10/6/3 — **the stale-bedding downgrade only applies when `isLitter` (layer/broiler)** (lines 146–154). See finding WP-08.
-- `sccScore` for dairy from `MILK_SCC_THRESHOLDS` (lines 156–164).
-- `careScore` from `careStatus.healthPenaltyPerDay`, adjusted by facility and yard siting (lines 166–193).
-- `procedurePoints = round((husbandryProcedureScore(...) - 0.5) * 6)` (lines 195–204).
+## Notes / defects found in this stage
 
-**One authority for all three buyer signals.** `welfareBand(score)` (line 64) names excellent ≥85 / good ≥65 / acceptable ≥50 / poor ≥30 / cruel; `meetsMinimumStandard = score >= WELFARE_MINIMUM_STANDARD` (line 212, constant 50 from `livestock-constants.ts#WELFARE_MINIMUM_STANDARD`); `premiumMultiplier = welfarePremiumMultiplier(score)` (line 213). `welfarePremiumMultiplier` (line 74) discounts below 50 (`0.9 + score/50*0.1`) and pays `1 + max(0,(score-65)/35)*0.08` above; `WELFARE_PREMIUM_FLOOR = 65`, `WELFARE_MAX_PREMIUM = 0.08` (lines 24, 27). **Source-verified:** the buyer-standard flag and premium cannot diverge — they are computed from one `score` in one function.
-
-**Farm roll-up.** `farmWelfare` (line 240) head-weights herd scores, returns `averageScore`, `band`, `minimumScore`, `belowStandardCount`; empty farm returns 100/excellent (lines 252–261). `farmMeetsWelfareStandard` (line 283) is `belowStandardCount === 0`.
-
-**Live callers that gate vs merely report (source-verified).**
-
-| Symbol | Live caller(s) | Role |
-|---|---|---|
-| `welfarePremiumMultiplier` | `registry-livestock.ts#sellLivestock` line 2795 (price), `registry-livestock-sales.ts#sellLivestockProduct` line 1073 (price), `registry-livestock-depth.ts#auction` line 411 (price) and line 787, `livestock-processing.ts#processorDeliveryAcceptance` line 1016 and `#processorTransportSettlement` line 1140 (price), `observe-alerts.ts` line 4201, `markets.ts` line 2000 | **gates price** on every live/product/processor outlet; reported in observation |
-| `farmMeetsWelfareStandard` | `certifications.ts` line 460 (livestock certification premium gate); `registry-livestock-depth.ts` lines 603/614/888 (readout only) | **gates certification premium**; reported elsewhere |
-| `welfareBand` | `get_welfare_report`, `herdDecisionProjection`, `farmWelfare` | report only |
-| `WELFARE_MINIMUM_STANDARD` | sale gate's processor floor (`livestock-processing.ts#DELIVERY_WELFARE_FLOOR` line 481, then lines 911, 975, 1134–1135), `livestock-health.ts` lines 425/456 | **gates processor delivery and meat grade** |
-
-**Schema parity note.** `TOOL_BY_NAME` is a frozen index that throws on duplicate registration (`tools/registry.ts`), so there is no shadow `get_welfare_report`. `exportToolSchemas()` (line 1157) and `providerVisibleTools()` (line 968) project the single entry. Schema-only claims are static; no dispatcher call was issued.
-
-## Stage findings
-
-- WP-08 (Low) originates here and in `care.ts`/`livestock-welfare.ts`: see `findings-and-fixes.md`.
-- Orientation itself has no defect.
+- No duplication or shadow registration of the three tools; one entry each.
+- The premium ceiling (×1.075 at the reachable max of 98, ×1.03 procedure at
+  most) is small; report technically as "live" but economically modest. See
+  finding **WP-13** (profit ceiling) in `findings-and-fixes.md`.
+- `farmMeetsWelfareStandard` is a certification gate, not a sale gate — the
+  prompt warns against assuming otherwise; verified.

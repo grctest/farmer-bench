@@ -1,0 +1,304 @@
+{
+  "seed": "1",
+  "orientation": {
+    "buySensorRegistered": true,
+    "getSensorsRegistered": true,
+    "observationHasSensorCatalogue": true,
+    "observationSensorCatalogueFirst": {
+      "id": "rain_gauge",
+      "name": "Tipping-bucket rain gauge",
+      "kind": "field_sensor",
+      "costCents": 18000,
+      "installOwnerHours": 1,
+      "coverageAcres": 80,
+      "lifetimeDays": 1825,
+      "noiseMultiplier": 0.72,
+      "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+    },
+    "observationCatalogueEnablingTool": "release_beneficials",
+    "observationInfoSlicePresentBeforeAnyInfoCall": false,
+    "infoNetworkTool": {
+      "code": "OK",
+      "hasSensors": true,
+      "firstSensor": {
+        "id": "rain_gauge",
+        "name": "Tipping-bucket rain gauge",
+        "kind": "field_sensor",
+        "costCents": 18000,
+        "installOwnerHours": 1,
+        "coverageAcres": 80,
+        "lifetimeDays": 1825,
+        "noiseMultiplier": 0.72,
+        "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+      },
+      "enablingToolOnSnapshot": null
+    },
+    "getSensorsTool": {
+      "code": "OK",
+      "installed": 0,
+      "catalogueCount": 5,
+      "enablingTool": null
+    },
+    "valueOfInformation": {
+      "code": "OK",
+      "firstPricingSensor": {
+        "id": "rain_gauge",
+        "costCents": 18000,
+        "ownerHours": 1,
+        "enablingTool": "buy_sensor"
+      }
+    }
+  },
+  "purchase": {
+    "code": "OK",
+    "costCents": 24000,
+    "ownerHours": 1.5,
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 9976000,
+    "cashDeltaCents": -24000,
+    "infoSensors": 1,
+    "stateSensors": 1,
+    "stateSensorRecord": {
+      "id": "SEN-soil_moisture_probe-0-1-1",
+      "sensorId": "soil_moisture_probe",
+      "kind": "soil_probe",
+      "installedYearIndex": 0,
+      "installedDay": 1,
+      "expiresYearIndex": 4,
+      "expiresDay": 1,
+      "fieldId": "F-001",
+      "coverageAcres": 60,
+      "accuracy": 0.38,
+      "drift": 0,
+      "active": true
+    },
+    "infoSensorRecord": {
+      "id": "SEN-soil_moisture_probe-0-1-1",
+      "sensorId": "soil_moisture_probe",
+      "kind": "soil_probe",
+      "fieldId": "F-001",
+      "installedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "expiresYearIndex": 4,
+      "expiresDay": 1,
+      "noiseMultiplier": 0.62,
+      "coverageAcres": 60,
+      "costCents": 24000
+    }
+  },
+  "advice": {
+    "before": {
+      "advisedMm": 0,
+      "uncappedDeficitMm": -1,
+      "observedMoistureMm": 151.3,
+      "noiseMultiplier": 1,
+      "confidencePct": 0,
+      "sensorDerived": false,
+      "sensorCount": 0
+    },
+    "after": {
+      "advisedMm": 3,
+      "uncappedDeficitMm": 3,
+      "observedMoistureMm": 147,
+      "noiseMultiplier": 0.62,
+      "confidencePct": 38,
+      "sensorDerived": true,
+      "sensorCount": 1
+    },
+    "sensorCoverage": {
+      "installedCount": 1,
+      "marketNoiseMultiplier": 1,
+      "weatherNoiseMultiplier": 1,
+      "sensors": [
+        {
+          "id": "SEN-soil_moisture_probe-0-1-1",
+          "sensorId": "soil_moisture_probe",
+          "kind": "soil_probe",
+          "fieldId": "F-001",
+          "coverageAcres": 60,
+          "noiseMultiplier": 0.62
+        }
+      ]
+    }
+  },
+  "noise": {
+    "infoSensorNoiseBefore": 1,
+    "infoSensorNoiseAfter": 0.62,
+    "moistureNoiseBefore": 1,
+    "moistureNoiseAfter": 0.62,
+    "adviceBefore": {
+      "advisedMm": 0,
+      "uncappedDeficitMm": -1,
+      "observedMoistureMm": 151.3,
+      "noiseMultiplier": 1,
+      "confidencePct": 0
+    },
+    "adviceAfter": {
+      "advisedMm": 3,
+      "uncappedDeficitMm": 3,
+      "observedMoistureMm": 147,
+      "noiseMultiplier": 0.62,
+      "confidencePct": 38
+    }
+  },
+  "irrigationDecision": {
+    "withoutSensor": {
+      "code": "NO_IRRIGATION_NEEDED",
+      "data": {
+        "fieldId": "F-001",
+        "advice": {
+          "advisedMm": 0,
+          "uncappedDeficitMm": -1,
+          "observedMoistureMm": 151.3,
+          "noiseMultiplier": 1,
+          "confidencePct": 0
+        }
+      }
+    },
+    "withSensor": {
+      "code": "WELL_CAPACITY_EXCEEDED",
+      "data": {
+        "fieldId": "F-001",
+        "wellId": "WELL-F-001",
+        "remainingCapacityMm": 0.4231256531972009,
+        "requestedMm": 3,
+        "suggestedMm": 0.42,
+        "enablingTool": "irrigate_field",
+        "remedies": [
+          "reduce_mm",
+          "split_across_days",
+          "end_drought"
+        ],
+        "reason": "well cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut"
+      }
+    }
+  },
+  "nav": {
+    "before": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "after": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "navDeltaCents": 0,
+    "breakdownSensors": 24000,
+    "breakdownCash": 9976000,
+    "breakdownBalanced": true
+  },
+  "persistence": {
+    "clockAfter": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning"
+    },
+    "installedCount": 1,
+    "firstStillOwned": {
+      "id": "SEN-soil_moisture_probe-0-1-1",
+      "sensorId": "soil_moisture_probe",
+      "kind": "soil_probe",
+      "fieldId": "F-001",
+      "installedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "expiresYearIndex": 4,
+      "expiresDay": 1,
+      "noiseMultiplier": 0.62,
+      "coverageAcres": 60,
+      "costCents": 24000
+    },
+    "nav": {
+      "navCents": 22053421,
+      "navBasis": "holding"
+    }
+  },
+  "forecast": {
+    "buyWeatherStation": {
+      "code": "OK",
+      "costCents": 65000
+    },
+    "getWeatherForecastBandBefore": {
+      "tMinC": {
+        "p10": -0.2,
+        "p50": 2,
+        "p90": 4.2
+      },
+      "tMaxC": {
+        "p10": 10.4,
+        "p50": 12.6,
+        "p90": 14.8
+      },
+      "precipMm": {
+        "p10": 0,
+        "p50": 2,
+        "p90": 8.4
+      },
+      "et0Mm": {
+        "p10": 3.1,
+        "p50": 3.5,
+        "p90": 3.9
+      },
+      "solarMj": {
+        "p10": 8.7,
+        "p50": 9.3,
+        "p90": 9.9
+      },
+      "windMs": {
+        "p10": 3,
+        "p50": 3.2,
+        "p90": 3.4
+      }
+    },
+    "getWeatherForecastBandAfter": {
+      "tMinC": {
+        "p10": 0.9,
+        "p50": 2,
+        "p90": 3.1
+      },
+      "tMaxC": {
+        "p10": 11.5,
+        "p50": 12.6,
+        "p90": 13.7
+      },
+      "precipMm": {
+        "p10": 0,
+        "p50": 2,
+        "p90": 5.2
+      },
+      "et0Mm": {
+        "p10": 3.3,
+        "p50": 3.5,
+        "p90": 3.7
+      },
+      "solarMj": {
+        "p10": 9,
+        "p50": 9.3,
+        "p90": 9.6
+      },
+      "windMs": {
+        "p10": 3.1,
+        "p50": 3.2,
+        "p90": 3.3
+      }
+    },
+    "observationForecastOutlookBefore": {
+      "p10": 11.5,
+      "p50": 12.6,
+      "p90": 13.7
+    },
+    "observationForecastOutlookAfter": {
+      "p10": 11.5,
+      "p50": 12.6,
+      "p90": 13.7
+    },
+    "observationFieldWeatherOutlookAfter": {
+      "p10": 11.8,
+      "p50": 12.1,
+      "p90": 12.4
+    }
+  }
+}

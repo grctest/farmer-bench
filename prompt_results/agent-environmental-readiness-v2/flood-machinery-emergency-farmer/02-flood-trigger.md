@@ -1,24 +1,28 @@
-# Stage 2 — Flood trigger
+# 02 — Flood trigger
 
-Question: does floodwater actually rise with weather?
+## Question
+
+`CALIBRATED_EXTREMES`, `EVENT_MAGNITUDES`; does floodwater actually rise with weather?
 
 ## What works
 
-- **source-verified** flood is a catalog event with `annual_probability` 0.08, `duration_ticks` 12 and severity `high` (`src/farmbench/catalog/data/events/events.json` ~L48-57); every catalog event has non-zero probability, so a flood is reachable in a 365-day run.
-- **source-verified** the event system rolls per-phase catalog probability (`src/farmbench/engine/events.ts#createEventSystem` ~L774-814); `events.ts#rollEvents` (~L497-519) is the pure mirror of the same roll.
-- **source-verified** `EVENT_MAGNITUDES.flood` is `{ low: 0.65, high: 1.25 }` (`src/farmbench/engine/events-breadth.ts` ~L26) and feeds the displayed magnitude in `summarizeEventBreadth` (~L167-191) and `eventLossCents` (~L127-149).
-- **source-verified** `CALIBRATED_EXTREMES` declares `major_flood` as "over 48-hour inundation", 1-in-10..15 years, with `zeroTrafficabilityDays` 14-21 (`src/farmbench/engine/calibrated-weather.ts` ~L336-345); `majorFloodDurationTicks` (~L477-486) gives armed floods ~70 ticks.
-- **source-verified** staged `EVENT_WATCH`/`EVENT_WARNING` notices forecast the seeded roll days ahead with `daysUntilOnset` (`events.ts#stagedEventNotices` ~L300-355), so a flood is schedulable rather than a surprise.
+- `CALIBRATED_EXTREMES` publishes a `major_flood` extreme with a 1-in-10–15 year return interval, a 1.0 lowland-yield-loss band and a 14–21 day zero-trafficability band. `majorFloodTrafficabilityDays` and `majorFloodDurationTicks` expose that severity band (`src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES`, `#majorFloodDurationTicks`).
+- `EVENT_MAGNITUDES.flood` publishes a 0.65–1.25 severity band and `eventMagnitude`/`summarizeEventBreadth` publish it for event summaries (`src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDES`, `#eventMagnitude`).
+- The event system gives a seeded annual flood probability (catalog 0.08) and advances event stages; a flood event opens an incident and exposes assets at Night (`src/farmbench/engine/events.ts#createEventSystem`, `lat.md/weather.md`, `lat.md/events-markets.md`).
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **F3 still present**: the catalog says `"trigger": "weather"`, but neither roll reads precipitation, soil saturation or ponding. A flood can fire in a dry spell and a soaking week need not flood. `major_flood` has no `liveTrigger` (unmodelled), so for flood `CALIBRATED_EXTREMES` is metadata only.
-- `EVENT_MAGNITUDES.flood` is display-only: asset damage uses `eventSeverityMagnitude` (`events.ts` ~L443-453), the severity band × compound factor, not the flood magnitude band.
-- An armed flood lasts ~70 ticks (`armCatalogEvent` ~L362-370) while a rolled flood lasts 12 ticks (`events.json`): two duration authorities.
-- `flood` is absent from `STORM_OUTAGE_EVENT_IDS` (`events.ts` ~L413-426), so floodwater never cuts grid power even though cold stores depend on it.
+- **The live flood trigger is unmodelled weather.** `CALIBRATED_EXTREMES.major_flood` has no `liveTrigger`; `extremeTriggerBasis('major_flood')` therefore reports `liveTriggerKind: 'unmodelled'`. The actual event uses only an annual probability roll (`src/farmbench/engine/events.ts#createEventSystem`), not precipitation, soil saturation, ponding or 48-hour inundation. In the runtime probe, seed 15 triggered a flood on day 248 even though that day's `precipMm` was **0** and the day was dry.
+- **Natural flood duration does not use the calibrated duration.** A natural flood event takes `definition.duration_ticks` (the catalog value is 12 ticks = 3 days) while `majorFloodDurationTicks()` reports 70 ticks (17.5 days). `armCatalogEvent` overrides flood duration to 70 ticks, but `createEventSystem` does not (`src/farmbench/engine/events.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/catalog/data/events/events.json`).
+- **`EVENT_MAGNITUDES.flood` does not scale live asset exposure.** `applyFloodAssetExposure` receives `eventSeverityMagnitude(activeFlood)` (0.4/0.7/1.0 by severity) and multiplies it by the 15% damage cap, not the 0.65–1.25 magnitude band. `EVENT_MAGNITUDES` is used for observation summaries, not for the exposure calculation.
+- **No precipitation-driven warning window.** `stagedEventNotices` can produce `EVENT_WATCH`/`EVENT_WARNING`, but only after the seeded event has already been scheduled. There is no weather-forecast path that warns an agent of a flood risk before the event is rolled.
 
-## Fix
+## Evidence
 
-- `events.ts#createEventSystem`: gate or scale flood probability by accumulated precipitation and soil saturation (use the same `weatherForRunDay`/`waterFilledPoreSpace` reads the agronomy path uses) and record the gate on the event for observation.
-- Use one duration authority: either arm at the catalog `duration_ticks` or give the catalog flood the calibrated multi-day duration.
-- Decide whether flood joins the outage ids or gets its own power-loss path.
+- Source: `CALIBRATED_EXTREMES` entry `major_flood` (`src/farmbench/engine/calibrated-weather.ts:344`) omits `liveTrigger`; `EVENT_MAGNITUDES.flood` is `{ low: 0.65, high: 1.25 }` (`src/farmbench/engine/events-breadth.ts:15`); natural flood event duration uses `definition.duration_ticks` (`src/farmbench/engine/events.ts:852-855`).
+- Runtime: `/tmp/flood_probe4.ts` seed 15 `/tmp/flood_probe4.json` shows `neglect.preFlood.day248Weather.precipMm = 0` and `trigger.floodEventPresent = true`. Seed 12 triggered a night flood at day 28 with `floodEvents[0].expiresAtTick = 123` (12 ticks after `startTick = 111`).
+
+## Fixes
+
+See F-03 (weather-derived trigger), F-11 (duration mismatch) and F-12 (magnitude usage) in [findings-and-fixes.md](findings-and-fixes.md).
+

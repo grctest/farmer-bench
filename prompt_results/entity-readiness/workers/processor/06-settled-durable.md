@@ -1,35 +1,57 @@
-# Stage 6 — Settled and durable
+# Settled and durable — accounting, invariants, persistence
 
-**Gate:** cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+Covers the **Settled and durable** gate and the invariants/accounting half of section-3 **stage 8**.
+Evidence class: `source-verified`; no runtime probe was performed.
 
-**Verdict:** Pass. Evidence class: source-verified (no runtime re-probe).
+## Settlement trace
 
-## Settlement evidence matrix
+1. At `send_to_processing`, `removeHeadAndValue` removes live head and book value; the handler
+   builds entries with `livestockSaleBookValueEntries(valueRemovedCents, { proceedsCents:
+   fullCertifiedPayoutCents, proceedsAccountId: 'receivables' })` and posts one balanced ledger
+   entry. The receivable is the full claim; the delivered amount may be lower when transport
+   mortality or late-sale discount applies.
+2. The scheduled row is a `kind:'processing'` item with `dueDay`/`dueYearIndex` from the accepted
+   slot, `amountCents` (net collectible), optional `missedPickupCents` (write-off shortfall), and
+   `pickupMissCount`.
+3. Night market pass (`clock.phase === 'night'`) executes `settleDueProcessing`. Once due:
+   - `PROCESSING-MISSED-PICKUP:<itemId>:<missCount>` debits `losses` and credits `receivables`;
+   - `PROCESSING-PAYMENT:<itemId>` debits `cash` and credits `receivables`;
+   - the scheduled row is removed and the source herd's `lastPickup*` fields are written.
+4. A pickup miss before settlement reschedules the row +3 days and adjusts `amountCents` and
+   `missedPickupCents`; the write-off key includes the miss count, so a second miss does not collide
+   with the first key.
+5. `processorDeliveryUsage`/`processorSlotLedger` are persisted on `extendedSystems`; the
+   invariant hub validates keys/dates/counts.
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| Receivable recognized at send, once-keyed | `markets.ts:1891–1901` builds `item` with `id: 'PROC-<year>-<day>-<scheduled.length+1>'`, `kind:'processing'`, `amountCents: certifiedPayoutCents`, `dueDay`, `dueYearIndex` (handles day>365 rollover) | source-verified |
-| Ledger posts once at send | `markets.ts:1902–1913` `postLedgerEntry(settledState.ledger, …, livestockSaleBookValueEntries(removal.valueRemovedCents,{proceedsCents: certifiedPayoutCents, proceedsAccountId:'receivables'}))`; cash mirror `accountBalanceCents(ledger,'cash')` (1933–1936) | source-verified |
-| Night collects the dated receivable | `market-system.ts#settleDueProcessing` (1124–1133) filters `kind==='processing'` whose absolute due tick ≤ now; `#settleProcessingItems` (1136–1169) posts debit `cash` / credit `receivables` and removes the item; called only at `phase==='night'` (549–550) | source-verified |
-| Head/inventory value conserved | `livestock-value.ts#removeHeadAndValue` caps write-down at book value, forces zero value at zero head, throws unless `valueRemoved + remaining === startingValue` (`scoring.md#Settlement trust boundaries` cross-link) | source-verified |
-| Reputation survives the tick | `tick.ts#runTick` (98–119) advances phase, runs all systems, `assertSummaryInvariants` always + `assertStateInvariants` under validate; `state/invariants.ts:60,194` calls `assertReputation` | source-verified |
-| Reputation bounds enforced | `state/invariants-community.ts#assertReputation` (200–232): integer score 0..100, safe-int defaults/violations/year/day, reason string | source-verified |
-| NAV includes the receivable | `scoring.ts#computeDetailedNav` reads `pricers.accountBalance(state,'receivables')` (811) into the breakdown (849, 901, 960, 983); `computeNav` (1032+); `deferredSaleClawbackCents` (1597) discounts deferred receivables on the forced basis | source-verified |
-| Year boundary | `markets.ts:1893,1896–1897` writes `dueDay-365` and `dueYearIndex+1` when the slot day crosses 365; `market-system.ts:1125,1129` compares absolute `yearIndex*365+day` | source-verified |
-| Scoring includes reputation assets/liabilities | By design reputation itself is **not** a NAV asset (`reputation.ts` header lines 1–5: "Nothing here is valued into NAV; it only changes prices, terms and access"); the priced consequence (receivable → cash) is in NAV; neighbour standing is a signed NAV bucket (`scoring.ts#environmentalQualityBreakdown`) — processor score is deliberately not | source-verified |
+## Evidence matrix
 
-## Complete trace
+| Check | Result | Anchor | Evidence class |
+|---|---|---|---|
+| Receivable booked at send | `receivables` debit; balanced against `livestock`/`livestock_sales`/`losses` | `engine/livestock-value.ts#livestockSaleBookValueEntries`; `tools/registry/markets.ts` (`send_to_processing`) | source-verified |
+| Dated collection | Scheduled day from accepted `slot.slotDay`; `settleDueProcessing` uses `dueYearIndex*365+dueDay <= now` | `engine/market-system.ts#settleDueProcessing` | source-verified |
+| Once-only posting | `postLedgerEntry` memo keys `PROCESSING-PAYMENT:<id>` and `PROCESSING-MISSED-PICKUP:<id>:<count>`; row removed on settle | `engine/market-system.ts#settleProcessingItems`; `engine/ledger.ts#postLedgerEntry` | source-verified |
+| Missed-pickup write-off | Phantom receivable written off to `losses` once per miss; notice `PROCESSOR_PICKUP_MISSED` | `engine/livestock.ts`; `engine/market-system.ts#settleProcessingItems` | source-verified |
+| Slot ledger durability | Keyed `<processorId>:<year>-<day>`; validated by `assertNutrientAndProcessorSeams` | `engine/livestock-processing.ts#processorSlotLedgerKey`; `engine/state/invariants-extra.ts#assertNutrientAndProcessorSeams` | source-verified |
+| Reputation bounds | Persisted 0..100 integer score; invariant runs on the full hub | `engine/state/invariants-community.ts#assertReputation` | source-verified |
+| Reputation round-trip | Snapshot serialize/parse round-trip keeps every standing key and score; reload invariant | `engine/state/invariants-standing-reload.ts#assertStandingReloadRoundTrip` | source-verified |
+| Invariant hub wiring | `assertStateInvariants` includes reputation, standing reload, scheduled items, ledger and extended sub-seams; called by `runTick` (night cadence / validate flag) and snapshot reads | `engine/state/invariants.ts#assertStateInvariants`; `engine/tick.ts#runTick` | source-verified |
+| Year-boundary persistence | `reputation` is part of the `FarmState` aggregate and is not reset by the clock rollover; the base key survives into the next crop year | `engine/clock.ts#advancePhase`; `engine/scenario.ts` (pre-seed); no reset seam in `engine/tick.ts` | source-verified |
+| NAV treatment | Processor standing is not valued into NAV by design; only neighbour and landlord standing feed `environmentalQualityBreakdown`; the receivable sits on the balance sheet and is settled to cash | `engine/scoring.ts#environmentalQualityBreakdown`; `engine/scoring.ts#computeNav` | source-verified |
+| Ledger balanced | `assertLedgerBalanced` inside the invariant hub; delivery posting test (`enh-slice-07b`) asserts one balanced entry per account | `engine/ledger.ts#assertLedgerBalanced`; `tests/unit/engine/enh-slice-07b.test.ts` (committed-artifact) | source-verified / committed-artifact |
 
-- **Public tool/action:** `send_to_processing(process)`.
-- **Exact schema / registration / availability:** `01-exposed.md`.
-- **Handler:** `markets.ts#marketsToolEntries` order 66 invoke; receivable + ledger at 1891–1913; reputation write at 1915–1919.
-- **Engine mutation:** head/value removal, receivable, ledger post, welfare reputation.
-- **Scheduler/Night caller:** `market-system.ts#settleDueProcessing` at night → `#settleProcessingItems`.
-- **Persisted state / invariants:** `state.scheduled`, `state.ledger`, `state.finance.cashCents`, `state.reputation.counterparties`, `extendedSystems.processorSlotLedger`; `assertReputation` + `assertSummaryInvariants` + `assertStateInvariants`.
-- **Observation / alert:** `get_processor_queue`, Night notices; `buyerTerms` standing read.
-- **Ledger/NAV:** receivable at par in holding basis, clipped by `deferredSaleClawbackCents` on forced basis.
-- **Evidence class:** source-verified; no runtime re-probe of snapshots.
+## Durability assessment
 
-## Assessment
+- **No duplicate or missing leg** found in the source path: one receivable at send, one cash leg (or
+  one write-off) at settlement, one row removal. The memo keys make a repeated settlement call
+  idempotent; the scheduled row is removed after settlement.
+- The `processor` standing state is in the canonical state, has explicit bounds and a reload
+  round-trip invariant, and is not reset across tick or year boundaries.
+- **Not executed**: no fixed-seed 365-day run or snapshot round-trip was run in this audit.
+  Source-derived evidence cannot prove that no runtime/hash path fails.
 
-Pass on design/current source: posting is once-keyed, the Night settlement has a live caller, value is conserved, reputation is bounded and validated every tick, and the receivable reaches NAV. The prompt's "Resolved since prior audit" item — `send_to_processing` books a dated receivable collected on the agreed pickup day — holds in current source.
+## Status
+
+- **Settled and durable: pass by source trace**, with no Critical/High accounting defect found.
+  The only standing periodicity caveat is PR-M1 (per-id key never exists, so there is nothing
+  per-processor to persist).
+

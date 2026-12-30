@@ -145,7 +145,7 @@ describe('housing tools validate capacity', () => {
     expect(moved?.code).toBe('OK');
   });
 
-  test('rotate_pasture rests the vacated paddock and resets the destination', () => {
+  test('rotate_pasture resets the destination and leaves the vacated rest to the nightly clock', () => {
     const rotate = findTool('rotate_pasture');
     const state: FarmState = {
       ...buildStartingState(catalog),
@@ -160,6 +160,7 @@ describe('housing tools validate capacity', () => {
           forageKgHa: 2000,
           restDays: 0,
           fenceOk: true,
+          waterHeated: true,
           parasiteLoad: 0.4,
         },
         {
@@ -168,6 +169,7 @@ describe('housing tools validate capacity', () => {
           forageKgHa: 2500,
           restDays: 30,
           fenceOk: true,
+          waterHeated: true,
           parasiteLoad: 0.1,
         },
       ],
@@ -183,16 +185,11 @@ describe('housing tools validate capacity', () => {
     expect(
       next?.paddocks?.find((paddock) => paddock.id === 'PAD-2')?.restDays,
     ).toBe(0);
-    // The vacated paddock rests through grazing's richer restPaddock: the
-    // clock advances 7 days, parasites decay exponentially (0.4 * 0.95^7)
-    // instead of the old linear dock, residual regrows, and standing cover
-    // is preserved (housing carries no ceiling to grow beyond).
+    // The vacated paddock no longer gifts 7 rest/decay days on the move day:
+    // the nightly advancePaddocksNight clock owns rest and decay.
     const vacated = next?.paddocks?.find((paddock) => paddock.id === 'PAD-1');
-    expect(vacated?.restDays).toBe(7);
-    expect(vacated?.parasiteLoad ?? 1).toBeLessThan(0.4);
-    expect(vacated?.parasiteLoad ?? 0).toBeGreaterThan(0.05);
-    expect(vacated?.parasiteLoad).toBeCloseTo(0.4 * 0.95 ** 7, 3);
-    expect(vacated?.residualCm).toBeCloseTo(14, 6);
+    expect(vacated?.restDays).toBe(0);
+    expect(vacated?.parasiteLoad).toBeCloseTo(0.4, 3);
     expect(vacated?.forageKgHa).toBe(2000);
   });
 });

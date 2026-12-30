@@ -1,45 +1,72 @@
-# Verification — The roller (`roller`) audit
+# Verification — the roller
 
-## Persona / scenario record
-- **Persona:** an AI agent playing a full season through tool calls with a goal that includes owning or hiring the roller profitably; reads yard/cash, buys or leases the roller, binds the 75 hp tractor and a skilled operator, watches trafficability, times the pass against crusting/emergence, accounts for diesel/engine hours, services at 100 h / 500 km, repairs, lays up for winter, and decides keep/sell/auction.
-- **Seed / ruleset / opening scenario / horizon used for evidence:** **none**. No runtime evidence was used. All findings are **source-verified** from current code/docs. Per the operator constraint, no fixed-seed dispatcher probe was authorized; runtime behavior was **not re-probed**. No tests were run (operator forbids `bun test`/test harnesses/CI).
-- **Ruleset note:** source seams are ruleset-independent where checked (e.g., odometer runs in every ruleset). No ruleset-specific profitability is claimed.
+Re-derived on 2026-12-29 for `prompts/plan-prompt/equipment-21-roller.md`.
 
 ## Evidence classes
-| Class | Used? | Notes |
-|---|---|---|
-| source-verified | Yes | Current source and `lat.md/` docs; arithmetic derived from current constants. |
-| historical | Yes (leads only) | Prior report in the same folder read as a lead; re-derived from source. |
-| committed-artifact | No | Dated artifacts not used to establish current status. |
-| runtime-probed | No | No dispatcher/season run, no live model provider, no tests. |
 
-## Inspected sources (exact)
-Design docs (intent): `README.md`, `lat.md/machinery-labor.md` (Machinery wear, Fuel and logistics, Acquisition and auctions), plus doc cross-references from `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/scheduler.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/scoring.md` via the machinery-labor intent map. No `plans/` or `deferred/` used for status.
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Read from the current tree in this pass. Used for every functional claim. |
+| `committed-artifact` | Committed test evidence (`tests/unit/entity-readiness/equipment-roller.test.ts`). Cited, **not executed**. |
+| `runtime-probed` | **None.** No fixed-seed dispatcher run was executed. |
+| `historical` | Prior audit text. Not used to establish current status. |
 
-Source files (symbols):
-- `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#parseEquipmentCatalog`, `#validateMachine`, `#assertNoOrphanImplements`, `#assertOperationCoverage`; `catalog/data/equipment.json#machines[id=roller]`, `#starting_fleet`.
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`, `EQUIPMENT_ACQUISITION_OWNER_HOURS`, `#machineTierAllowedFor`.
-- `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineWorkRateFactor`, `#machineGrounded`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#machineMaintenanceCostCents`, `#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`, `#travelSpeedKphFor`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#withRecomputedResale`, `#machineSaleQuoteCents`, `#auctionRealisedGrossCents`, `#auctionMeetsReserve`, `#auctionSettlement`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#USED_MACHINE_CONDITION`, `#USED_MACHINE_SALE_HAIRCUT_PCT`, `#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM`, `#GROUNDED_CONDITION`, `#COLD_WEAR_MULTIPLIER`, `#FUEL_TANK_RESERVE_L`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, auction/commission/transport/relist constants.
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#runScheduledMaintenance`, `#applyCalibrationConsequences`, `#applyMachineOdometer`, `#repossessExpiredLeases`, `#completeReadyRepairs`, `#pausedWorkOrderIdsForMachine`.
-- `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`, `#machineFlipNetCents`.
-- `src/farmbench/engine/fuel-pricing.ts#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `DIESEL_PRICE_CENTS_PER_L`, `FUEL_DELIVERY_FEE_CENTS_PER_L`, `FUEL_BULK_DISCOUNT_TIERS`.
-- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#tyreFuelUpliftPct`; `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`.
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (roll branch), `#crustLossAccumulatorFor`, `#advanceCrustLossAccumulator`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#crustingStandFactor`.
-- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `src/farmbench/engine/scheduler/index.ts` operator/skill gate; `src/farmbench/engine/labour-ramp.ts#FIELD_WORK_MIN_SKILL`.
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#isAgentAdmitted`, `#availableToolsForState`, `#exportToolSchemas`, `#findTool`; `src/farmbench/runner/dispatcher.ts` (`normalizeToolArgKeys`, `validateToolArgs`, `invokeToolCore`, post-invoke `assertStateInvariants`).
-- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `#get_machinery_status`, `#buy_machine`, `#lease_machine`, `#sell_machine`, `#duplicateEquipmentAcquisition`; `tools/registry/machinery-configure.ts#configureMachineToolEntry`; `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `tools/registry/machinery-logistics.ts#layUpToolEntry`, `#unLayUpToolEntry`, `#calibrateToolEntry`; `tools/registry-work-orders.ts#createOperationWorkOrder`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#DEALER_HANDLER_ARG_KEYS`.
-- `src/farmbench/engine/observe.ts#buildObservation` surface, `observe-views.ts`/`observe-alerts.ts` roll, trafficability, lay-up and breakdown readouts; `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`; `src/farmbench/engine/scoring.ts#scoreFarmRun` machinery NAV; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+## Audit frame (for any future probe)
 
-## Probes and limits
-- **No runtime probe:** no dispatcher invocation, no season run, no auction/wear/breakdown dice, no live model provider, no tests. Success-path reachability and terminal-state fault-freedom are therefore **not claimed** (stage 13 = Not verifiable).
-- **No test commands run**, per operator constraint.
-- **No source modified:** audit wrote only the report markdown files in `prompt_results/entity-readiness/equipment/roller/`.
-- **Arithmetic limits:** the ROLL-USED-NAV figure (152,250 c) is source-derived from current constants and the current stamp site; it is not a runtime-observed NAV. The 100 h service interval and 6-night cold-exposure cap are source-present; whether a given seed crosses them was not probed.
-- **Prior artifacts:** treated as historical leads only; all current findings re-derived from current source. Resolved items are listed in findings-and-fixes.md and were verified present in current source, not re-reported as open.
+- Fixed seed: `1` (planned; not executed).
+- Ruleset: `standard` (default `resolveRunConfig`).
+- Opening scenario: `buildStartingState(catalog)` — 365-day standard opening.
+- Horizon: 365 days, 4 phases/day (1,460 ticks).
+- Runtime behaviour: **not re-probed**.
 
-## Verdict reconciliation
-- Overall: **Partially functional** — broad source-wired technical support; one Medium economic finding and one Low alias open; runtime verification absent.
-- Technical support: source-verified for all 13 stages' seams; no source-level Critical/High blocker.
-- Economic viability: not established (no fixed-seed season; ROLL-USED-NAV is an acquisition-side economic gap, not a profitability proof).
+## Anchor verification
 
-Back to the [pack index](README.md).
+The prompt's section-4 anchor list was resolved against the current tree:
+
+| Check | Result |
+|---|---|
+| Prompt `src/...#symbol` anchors checked | 38 |
+| Files missing | 0 |
+| Symbols missing | 0 |
+| Exported symbols | 34 |
+| Module-local (private) symbols that are live callers of `createMachinerySystem` | 4 (`applyMachineLayUp`, `runScheduledMaintenance`, `applyCalibrationConsequences`, `applyMachineOdometer`) |
+| Post-remediation symbols (`COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`, `lay_up_machine`, `duplicateEquipmentAcquisition`) | 4/4 present |
+
+The 4 module-local symbols are called inside `createMachinerySystem` on the live tick path
+(verified), so being private is not a defect and is not reported as a finding.
+
+## Route verification (source-verified)
+
+| Route | Tool name | Domain | Order | Phase | Handler / engine |
+|---|---|---|---|---|---|
+| Discover | `get_machinery_status` | machinery | 43 | `*` | reads catalog + machine rows |
+| Buy | `buy_machine` | machinery | 44 | M/A/E | `buyMachine`, ledger post |
+| Lease | `lease_machine` | machinery | 68 | M/A/E | scheduled `lease_payment` rows |
+| Configure | `configure_machine` | machinery | 47.5 | M/A/E | `checkMachineConfigure`, attachment stamp |
+| Book roll | `start_work_order` | scheduler | 10 | M/A/E | `createOperationWorkOrder` |
+| Bind | `activate_work_order` | scheduler | 12 | M/A/E | `machineCapabilityVerdict` + `activateWorkOrder` |
+| Fuel | `refuel` | machinery | 73 | M/A/E | `fuelBurnAgainstReserve` / grade stamp |
+| Service | `schedule_maintenance` | machinery | 47 | E | `runScheduledMaintenance` (Night) |
+| Repair | `repair_machine` | machinery | 46 | M/A/E | `machineRepairQuote` |
+| Lay-up | `lay_up_machine` / `unlay_machine` | machinery | 72.8 / 72.85 | M/A/E | `applyMachineLayUp`, Night |
+| Sell | `sell_machine` | machinery | 45 | M/A/E | `machineSaleQuoteCents` |
+| Auction | `list_machine_auction` / `settle_machine_auction` / `relist_machine_auction` | machinery | 45.5 / 45.6 / 45.7 | M/A/E | `auctionRealisedGrossCents` + `auctionSettlement` |
+
+All of the above are in `TOOL_REGISTRY` via `machineryToolEntries` / `schedulerToolEntries`,
+are agent-admitted (`isAgentAdmitted`), and none is a placeholder.
+
+## Checks NOT performed
+
+- No `bun test`, no full check chain, no scripted year, no live model provider.
+- No fixed-seed dispatcher probe (no operator authorization).
+- No modification of `src/`, tests, catalogs, config or `lat.md/`.
+
+## What the source can and cannot prove
+
+- **Proven from source:** the roller catalog row and literals, the full acquisition/lease use, the
+  work-order path with the 75 hp / 6.1 m binding, the weather/wear/fuel/repair/lay-up/resale math,
+  the chosen-path settlement and scoring, the invariants, and the specific defect ROLLER-01
+  (zoned roll skips its agronomic effect).
+- **Not proven from source:** that any full 365-day fixed-seed run completes cleanly through the
+  dispatcher, nor that roller ownership/leasing is profitable on any seed. Both are marked
+  unverified and must be re-probed with a fixed seed before the verdict could be raised.

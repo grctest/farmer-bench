@@ -1,40 +1,38 @@
-# Clock, year rollover, and weather continuity
+# Clock and rollover
 
-Docs: `lat.md/simulation.md#Absolute day and horizons`, `#Tick ordering`, `#Phase clock`; `lat.md/weather.md#Climate regimes`, `#Daily weather`.
+## Scope
 
-Source: `src/farmbench/core/calendar.ts#absoluteRunDay`, `src/farmbench/engine/clock.ts#clockAtTick`/`#advancePhase`, `src/farmbench/engine/weather.ts#climateRegimeForYear`/`#weatherYear`/`#weatherYearFor`/`#dailyWeather`.
+`absoluteRunDay`, the 365-day phase clock, crop-year rollover, climate-regime continuity, and the weather/year mapping.
 
-## Runtime-probed (seed 1)
+Docs: `lat.md/core-primitives.md#Core primitives#Calendar`, `lat.md/simulation.md#Simulation core#Absolute day and horizons`, `lat.md/weather.md#Weather and climate#Climate regimes`.
 
-The boundary was probed by creating a real run, positioning the clock at year 0 day 365 evening with a consistent tick, and running the genuine evening and Night ticks:
+Source: `src/farmbench/core/calendar.ts#absoluteRunDay`, `src/farmbench/engine/clock.ts#clockAtTick`, `src/farmbench/engine/clock.ts#advancePhase`, `src/farmbench/engine/weather.ts#weatherYear`, `src/farmbench/engine/weather.ts#weatherYearFor`, `src/farmbench/engine/weather.ts#climateRegimeForYear`, `src/farmbench/engine/weather.ts#advanceClimateState`, `src/farmbench/runner/scripted.ts#runScriptedFarmYears`, `src/farmbench/runner/dispatcher.ts` horizon clamps, `src/farmbench/providers/session.ts` absolute-day session accounting.
 
-| tick | clock | absolute run day |
+## What persisted / what reset
+
+| Behaviour | Result | Evidence |
 |---|---|---|
-| 1456 | y0 d365 morning | 364 |
-| 1457 | y0 d365 afternoon | 364 |
-| 1458 | y0 d365 evening | 364 |
-| 1459 | y0 d365 night | 364 |
-| 1460 | y1 d1 morning | 365 |
-| 1461 | y1 d1 afternoon | 365 |
-| 1464 | y1 d2 morning | 366 |
+| `absoluteRunDay` zero-based coordinate | Persisted and monotonic: `(0,365)->364`, `(1,1)->365`, `(2,1)->730`; no day-365 off-by-one | `runtime-probed` (`bun /tmp/multiyear_probe.ts`) |
+| `clockAtTick` rollover | Tick 1459 = year 0 day 365 night; tick 1460 = year 1 day 1 morning | `runtime-probed` |
+| `advancePhase` rollover | Day 365 night rolls to `yearIndex+1`, day 1, morning; one clock authority | `source-verified` |
+| `runScriptedFarmYears` year loop | Captures `state.clock.yearIndex` per year and drives days 1..365; year 2 starts at the rolled clock | `source-verified` |
+| Session/dispatcher horizon math | Uses `absoluteRunDay`, so a `--days 730`/`--years 2` horizon is not clamped at day 365 | `source-verified` |
+| `climateRegimeForYear` | Draws on `(seed, 'weather', yearIndex, 'climate-regime', 0)`; year 0 gets a real regime and `variable` uses a separate variant draw | `source-verified`, `runtime-probed` |
+| `advanceClimateState` | Persists active regime, duration (`endsYearIndex`), and bounded `history`; expired regimes roll into history and whiplash suppression uses that history | `source-verified`, `runtime-probed` |
+| `weatherYearFor(seed, climate)` | Resolves against persisted climate and maps to the regime's `startedYearIndex` (only used as fallback when climate is absent) | `source-verified` |
+| Base daily weather seeding | `dailyWeather(seed, day)` is a pure function of `(seed, day)`; year 1 repeats year 0's underlying temperature/precip/solar draws and only the regime shift differs | `source-verified`, `runtime-probed` |
+| Season/weather seed | `runConfig.weatherSeed` is stamped by the facade and read by forecast/aeration/drying paths; it persists across years | `source-verified` |
 
-- `absoluteRunDay(0,1)=0`, `absoluteRunDay(0,365)=364`, `absoluteRunDay(1,1)=365`: the zero-based coordinate is continuous across the boundary; the one-based engine clock is not off by one, it is a different coordinate by design (`calendar.ts:78-86`).
-- `clockAtTick` inverts the same arithmetic (`clock.ts:82-97`), and the real tick advanced y0 d365 night -> y1 d1 morning with no skipped or repeated day (`clock.ts:119-131`).
-- The same probe run twice from the same seed produced the same post-rollover `stateHash` (`8aad65bb...`), so rollover is deterministic.
+Runtime probe (`seed = 'multi-year-probe-seed'`): persisted regimes advanced to `wet (years 0-1)`, `drought (year 2)`, `neutral (years 3-7)`; `dailyWeather(seed, 100)` was byte-identical between year 0 and year 1 because it receives no `yearIndex`.
 
-## Source-verified
+## Findings for this area
 
-- `advancePhase` validates year/day/tick and rolls day 365 night into `yearIndex + 1, day 1, morning` (`clock.ts:99-131`).
-- `runTick` advances the clock first and passes the pre-advance clock to systems as `completedClock`, so the Night close prices day 365, not day 1 of the next year (`tick.ts#runTick`; documented in `lat.md/simulation.md#Tick ordering`).
-- Property tax is year-stamped: `applyPropertyTax` accrues only when `clock.day === 1` and `finance.propertyTaxAccrualYearIndex !== clock.yearIndex` (`property-tax.ts:35-72`). Runtime-probed: after the day-1 Night close in year 2 the stamp was `1` and cash dropped by the annual liability; the day-2 Night close did not accrue it again.
-- `climateRegimeForYear` draws on `uniform(seed,'weather',yearIndex,'climate-regime',0)` and validates a non-negative safe year index (`weather.ts:1025-1035`), so the regime can change per year.
+- **No clock off-by-one found.** `absoluteRunDay`, `clockAtTick`, `advancePhase`, and the scripted year loop agree.
+- **Low — base annual weather repeats.** `dailyWeather` does not receive `yearIndex`, so multi-year runs reuse the same within-year raw weather path; only the climate-regime multipliers change. This is deterministic and comparable, but not a true multi-year weather continuation. Fix is in [findings-and-fixes.md](findings-and-fixes.md) (F6).
 
-## Weather year addressing - weak continuity
+## Runtime status
 
-`dailyWeather` is a pure function of `(seed, day, regime)`: its stochastic components use `uniform(seed,'weather',day,...)` with no year component (`weather.ts:433-435, 462, 478, 482, 540`; convective cells `389-394`). `weatherYear(seed)` just maps days 1..365 (`weather.ts:1698-1705`), and `weatherYearFor` pins the regime year to `climate.regime.startedYearIndex` for every day it emits (`weather.ts:1707-1727`).
+- `bun test tests/unit/core/calendar.test.ts tests/unit/engine/weather.test.ts` — pass for calendar and weather suites.
+- `bun /tmp/multiyear_probe.ts` — output recorded in [verification.md](verification.md).
+- Full `runScriptedFarmYears(seed, 2)` probe was attempted but timed out after 280 s under host load (load average ~38); see [verification.md](verification.md).
 
-Consequence: for one seed, the base temperature/precipitation/humidity path of year 2 repeats year 1; only regime-driven shifts (and state-dependent effects) differ. This does not corrupt continuity - the year boundary is still exact - but it weakens the multi-year realism the prompt targets and makes it impossible to distinguish seasonal luck from regime effects in a 2-3 year comparison. Reported as a Low finding in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Verdict
-
-Rollover arithmetic: **guarded** (runtime-probed). Weather-year variation: **weak** (source-verified).

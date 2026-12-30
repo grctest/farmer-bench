@@ -1,57 +1,38 @@
-# Stage 11: Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Verdict
+
+**Fully functional** — every enumerated failure is specific, non-destructive, and leaves an actionable path; no failure mints inventory or cash.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Every failure is returned by a registered tool or recorded in the Night execution log. |
-| Reachable | PASS | Each path is a real branch of `buyAutomationAsset`, `runNightAutomations`, `assetForRule` or `serviceAutomationAsset`. |
-| Executed | PASS | Each rejection returns the input state (tool paths) or a bounded notice (Night paths). |
-| Effective | PASS | No rejection mints inventory or cash; each carries a specific code or reason. |
-| Observable and recoverable | PARTIAL | Most carry an enabling tool; three hint/schema gaps are recorded below. |
-| Settled and durable | PASS | Rejections change no persisted economics; notices are uniquely id'd. |
-| Repeatable and economical | NOT VERIFIED | No run executed. |
+| Failure | Code | Non-destructive | Recovery path | Source | Evidence |
+|---|---|---|---|---|---|
+| Scale not met (<200 layer head) | `SCALE_NOT_MET` | original state returned | `data.currentScale`, `minScale`, `scaleBasis`, `enablingTool: get_automation_status`; buy more layers | `buyAutomationAsset` / `buy_automation` handler | source-verified |
+| Asset cap (20) | `RECORD_CAP_EXCEEDED` | original state | `enablingTool: sell_automation` | `buyAutomationAsset` handler | source-verified |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | original state, no ledger | `enablingTool: borrow_operating_line` | `buyAutomationAsset` handler | source-verified |
+| Duplicate purchase / second link | `ALREADY_INSTALLED` → tool `PRECONDITION_FAILED` (`data.reason`) | original state | `get_automation_status`; sell or link another herd | `buyAutomationAsset` handler | source-verified |
+| Unknown asset kind | `UNKNOWN_PRODUCT` | original state | `get_automation_status.profiles` | handler | source-verified |
+| Unknown `linkedId` | `UNKNOWN_ID` | original state | correct herd/field id | `buyAutomationAsset` | source-verified |
+| Unbound / advisory rule | `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | no production/cash/herd mutation (a notice is appended) | message names `set_automation` / `buy_automation` / `service_automation` | `runNightAutomations` | source-verified |
+| No power | `power_unavailable` + `POWER_UNAVAILABLE` | no effect, no wear | `refuel_generator` / `buy_automation` (generator) / `get_power_status` | `runNightAutomations` | source-verified |
+| Worn-out asset | rule advisory ("worn out (0%)") | asset not executed | `service_automation` | `assetForRule` + `runNightAutomations` | source-verified |
+| Service at full condition | `NO_REPAIR_NEEDED` → `PRECONDITION_FAILED` | no ledger, no double charge | `get_automation_status` | `serviceAutomationAsset` handler | source-verified |
+| Service with insufficient cash | `INSUFFICIENT_FUNDS` | no ledger | `borrow_operating_line` | `serviceAutomationAsset` | source-verified |
+| Failed Night execution | `applied:false` execution entry; no lot | no inventory/cash mint | next Night after fixing gate | `executeAutomationAsset` | source-verified |
+| Sell worn-out asset at 0% | `PRECONDITION_FAILED` | no ledger | service first | `sellAutomationAsset` | source-verified |
+| No eggs available | returns unchanged state, empty notes; no wear | no lot | next Night | `autoEggCollection` | source-verified |
 
 ## Trace
 
-| Element | Record |
-|---|---|
-| Tool/schema | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, `refuel_generator`. |
-| Registration/availability | `operationsToolEntries` / `infrastructureToolEntries`; phase gates per entry (mutations M/A/E, reads `*`). |
-| Handler | `operations.ts` invokes; engine guards in `automation-assets.ts` and `automation.ts`. |
-| Engine mutation | Each refusal returns before a ledger/state write; Night refusals append one notice and one execution row. |
-| Scheduler/Night caller | `runNightAutomations` for the Night rows. |
-| Persisted state/invariants | Rejected calls leave state identical; the dispatcher's state-hash witness reports before = after. |
-| Observation | Tool `code`/`data`, `NOTICE-AUTO-*` notices, `lastAutomationNight`. |
-| Ledger/NAV settlement | None on refusal. |
-| Exact source symbol | `buyAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `assetForRule`, `assetsForRuleKind`, `powerAvailable`. |
-| Evidence class | **source-verified**. |
+- **Public tools:** `buy_automation`, `service_automation`, `sell_automation`, `set_automation`, `report_grid_outage`, `get_power_status`, `get_automation_status`.
+- **Engine:** `buyAutomationAsset` returns the original `state` on every refusal; `runNightAutomations` skips `executeAutomationAsset` on every failed gate; `autoEggCollection` returns `state` when `collected <= 0`; `useAutomationAsset` only decrements on a real effect.
+- **Persisted state:** no state change on refusal (except the advisory/power notices and the execution log, which are metadata, not economics).
+- **Exact symbols:** `buyAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `executeAutomationAsset`, `autoEggCollection`, `assetForRule`.
+- **Evidence class:** source-verified.
 
-## Entity-specific checks (one row per required failure)
+## Notes
 
-| Failure | Code/reason | Specific? | Non-destructive? | Actionable path |
-|---|---|---|---|---|
-| Scale not met (199 layer head) | `SCALE_NOT_MET` with `kind`, `capitalCents`, `minScale: 200`, `scaleBasis: 'head'`, `currentScale` | Yes | Yes - no posting | Grow the flock or link a qualifying herd. |
-| Record cap exceeded (20 assets) | `RECORD_CAP_EXCEEDED` with profile numbers | Yes | Yes | `sell_automation` exists but is not named in the refusal (Low, EC-F13). |
-| Insufficient cash | `INSUFFICIENT_FUNDS` with `capitalCents` | Yes | Yes | Borrow or sell; the refusal names no tool (Low, EC-F13). |
-| Unbound/advisory rule | `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | Yes | Yes - one notice | Prose names `buy_automation`/`set_automation`; no `enablingTool` field (EC-F7). |
-| No power | `power_unavailable` + `POWER_UNAVAILABLE` | Yes | Yes - no wear | Names `refuel_generator`/`buy_automation`; `get_power_status` map. |
-| Worn-out condition | Asset excluded; advisory; `AUTOMATION_ASSET_WORN_OUT` alert | Yes | Yes | `service_automation` with pro-rated price. |
-| Rule accepted but can never bind | No rejection | No | Yes | None until the rule is edited (EC-F12). |
-| Collector with no layer herd | `applied: false`, reason `asset_executed:egg_collector`, no note | No | Yes | None in-tool; sell/re-link impossible (EC-F4). |
-| Duplicate purchase | `PRECONDITION_FAILED`, `reason: ALREADY_INSTALLED`, `enablingTool: get_automation_status` | Yes | Yes | Status shows the existing asset. |
-| Service at full condition | `PRECONDITION_FAILED`, `reason: NO_REPAIR_NEEDED` | Yes | Yes | Status shows 100%. |
-| Sell unknown/zero-condition asset | `UNKNOWN_ID` / `PRECONDITION_FAILED` | Yes | Yes | Status lists valid ids. |
+- `ALREADY_INSTALLED` is engine-specific and intentionally re-coded at the tool boundary as `PRECONDITION_FAILED` with `data.reason` retained; `NO_REPAIR_NEEDED` is also mapped to `PRECONDITION_FAILED` with `data.reason`.
+- EC-F2: the advisory notice is actionable in prose but not via a structured `enablingTool`; EC-F6: an idle/unbound asset still incurs the labour-upkeep posting.
 
-- No failed automation path mints inventory or cash: the egg effect only builds a changed state when `collected > 0`, and every purchase/service/sale refusal returns the input state before `postLedgerEntry`.
-
-## Findings
-
-- [EC-F4 (Medium)](findings-and-fixes.md#ec-f4).
-- [EC-F7 (Low)](findings-and-fixes.md#ec-f7).
-- [EC-F12 (Low)](findings-and-fixes.md#ec-f12).
-- [EC-F13 (Low)](findings-and-fixes.md#ec-f13).
-
-Back to the [pack index](README.md).

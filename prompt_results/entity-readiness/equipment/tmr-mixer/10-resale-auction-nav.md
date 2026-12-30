@@ -1,35 +1,43 @@
-# Stage 10 — Resale, auction and NAV
+# 10 — Resale, auction and NAV
 
-**Stage verdict: Partially functional**
+## Scope
 
-Resale, auction, commission/transport, reserve, relist-cost-once and NAV/settlement are source-wired and gated. The partial verdict is driven solely by the used-unit mint basis (TMR-USED-NAV): a used wagon is booked ~59% below what was paid.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Condition/hours resale | `resaleValueAtCondition` = full basis × condition/100; `realisticResaleValueCents` adds hours/age depreciation and the 0.25 haircut; `withRecomputedResale` keeps one stable basis. | source-verified — `engine/machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#withRecomputedResale`; `engine/transaction-friction.ts#appraisalResaleCents`. |
-| Auction gross | `auctionRealisedGrossCents` = book × condition × hours(1/(1+h/4000)) × age(1−0.04/yr, floor 0.4) × (1±0.10 noise) on the `machinery.auction` RNG stream. | source-verified — `machinery.ts#auctionRealisedGrossCents`, `AUCTION_*` constants lines 1820–1837. |
-| Fees | `auctionSettlement` nets 3% commission and 15,000¢ transport; failed reserve posts a flat 7,500¢ once at `settle_machine_auction` and relisting never recharges it. | source-verified — `machinery.ts#auctionSettlement`, `AUCTION_COMMISSION_RATE`, `AUCTION_TRANSPORT_CENTS`, `AUCTION_RELIST_COST_CENTS`; `tools/registry/machinery-auction.ts` lines 235–285, 390–504. |
-| Primary sale | `sell_machine` uses `machineSaleQuoteCents`, nets commission/transport, posts cash/equipment/gain-loss once, closes open auction listings, and removes the asset (a second call → `UNKNOWN_MACHINE`). Caller price labels echoed in `ignoredArgs`. | source-verified — `tools/registry/machinery.ts#sell_machine` lines 1460–1604. |
-| NAV / scoring | `scoreFarmRun` sums `machine.resaleValueCents` (machinery bucket) and includes `receivables` at par; leased units have `resaleValueCents = 0`. | source-verified — `engine/scoring.ts#scoreFarmRun` lines 780–849; `machinery.ts` lease handler line 1868. |
-| Lease return | Night `repossessExpiredLeases` removes leased machines at expiry with a `LEASE_EXPIRED` notice and no sale/auction proceeds. | source-verified — `engine/machinery-system.ts#repossessExpiredLeases`. |
-| No double sale | Ledger once-keys and asset removal enforce single posting across ticks/year boundaries; `postLedgerEntry` rejects postings at or before a closed watermark. | source-verified — `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`; auction `settle` status guards. |
-| Observation | `get_machinery_status` publishes resale/full-basis values, condition, hours, lease expiry. | source-verified — `tools/registry/machinery.ts` lines 814, 1593. |
+Verify resale pricing from real condition/hours, auction economics (commission, transport, depreciation, noise, relist fee), NAV inclusion, lease return, and no double-post across a tick/year.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| Resale prices from real condition and hours | source-verified | Pass |
-| Auction 3% + 15,000¢ transport, 4%/yr 0.4 floor, ±10% noise, 7,500¢ relist once | source-verified | Pass |
-| `scoreFarmRun` includes asset and sale receivable in NAV | source-verified | Pass |
-| Lease return removes asset/liability | source-verified | Pass |
-| Sale cannot be posted twice | source-verified | Pass |
-| Used purchase NAV ≈ paid price | source-verified arithmetic | **Fail** — TMR-USED-NAV (Medium) |
+| Gate | Public surface / symbol | Handler / engine | Ledger / NAV | Evidence |
+|---|---|---|---|---|
+| Resale basis | `resaleValueAtCondition` (`machinery.ts:493`), `fullConditionValueCents` | `fullConditionValueCents × condition / 100`; stamped on every condition write by `withRecomputedResale` | `machine.resaleValueCents` | source-verified |
+| Realistic quote | `realisticResaleValueCents` / `machineSaleQuoteCents` (`machinery.ts`) | `appraisalResaleCents`: condition once; wear `min(0.6, hours/5000)`; age `min(0.4, ageYears × 0.05)`; haircut 0.25; leased → 0 | — | source-verified |
+| Direct sale | `sell_machine` (order 45, `machinery.ts:1503`) | Uses `machineSaleQuoteCents`; nets `auctionSettlement` (3% commission + 15,000 c transport); books balanced cash / equipment / gain-or-loss; closes any auction; refuses leased/liened/in-use/herd-bound | ledger; removes machine | source-verified |
+| Auction listing | `list_machine_auction` (45.5) | Reserve optional; refuses leased; one live listing per machine | `auctionListings` | source-verified |
+| Auction hammer | `auctionRealisedGrossCents` (`machinery.ts`), `machineryAuctionQuoteFor` | `appraisalResaleCents` × (1 ± 0.10 noise), capped at `navMark × 1.10` | — | source-verified |
+| Settlement | `settle_machine_auction` (45.6) | `sold` / `not_sold`; sale posts commission 3% + transport 15,000; failed reserve posts 7,500 c once and sets `not_sold`; sold/withdrawn refused | ledger | source-verified |
+| Relist | `relist_machine_auction` (45.7) | Only `not_sold`; does not re-charge the failed-sale fee; new reserve allowed | listing status | source-verified |
+| No double sale | handler guards | `sold`/`withdrawn` refuse settle; sale removes the machine; lease expiry removes rented units; `hasLedgerOnceKey` for failed-sale fee | — | source-verified |
+| NAV | `scoreFarmRun` → `computeNav` (`scoring.ts:862`) | Sums `machine.resaleValueCents` into `breakdown.machinery`; leased units 0 | holding & forced NAV | source-verified |
+| Lease return | `repossessExpiredLeases` (Night) | Removes the machine; no proceeds | NAV drops to 0; rent schedule already settled | source-verified |
 
-## Stage findings
+## Note on the prompt's auction formula
 
-- **TMR-USED-NAV (Medium, Open).** Re-stated here for the NAV stage: used wagon paid at 1,800,000¢ is minted at ~761,250¢ NAV because the full-condition basis is the 3,500,000¢ *new* price and depreciation+haircut compound. Fix and regressions in `findings-and-fixes.md`.
+The prompt's "4%/yr depreciation with a 0.4 floor, 3% commission, 15,000 c transport, ±10% noise and 7,500 c relist" is **partly historical**. Current code delegates to the shared `appraisalResaleCents` authority (5%/yr age, capped at 0.4; wear capped at 0.6; 0.25 haircut) and caps the hammer at `navMark × 1.10`; the `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` and `AUCTION_MIN_AGE_FACTOR = 0.4` constants remain exported but are documented as unused. Commission, transport, noise and relist still match the prompt.
 
-Back to [README index](README.md).
+## Gate verdicts
+
+- **Exposed:** pass — direct sale and three auction tools.
+- **Reachable:** pass — owned, unencumbered, idle wagon.
+- **Executed:** pass — real quotes, reserve comparison, settlement.
+- **Effective:** pass — condition/hours drive value; leased kit is worth zero.
+- **Observable:** pass — `get_machinery_status.resaleValueCents`, `saleQuoteCents`, `bookValueCents`; auction quote read surface.
+- **Settled:** pass — balanced posting; NAV recomputed after sale.
+- **Repeatable:** pass — relist and second-year sale work; no double-post.
+
+## Findings
+
+- TMR-F14 (Low): prompt/documentation drift on the live depreciation curve.
+- TMR-F13 (Low): leased-sale refusal hint points at the land-only `terminate_lease` tool.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **functional**.

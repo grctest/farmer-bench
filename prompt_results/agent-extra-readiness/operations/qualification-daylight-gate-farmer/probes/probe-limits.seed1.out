@@ -1,0 +1,44 @@
+{
+  "A_daily_shift_cap_bypass": {
+    "shiftHours": 8,
+    "dailyCapHours": 12,
+    "seamHoursWorkedToday": 12,
+    "workerWithinDailyShiftCapAtZeroRequested": true,
+    "operatorQualifiedAtZeroLastProgress": true,
+    "tick1": {
+      "status": "active",
+      "operatorId": "W-1",
+      "progressPct": 0,
+      "lastProgressHours": 0
+    },
+    "tick2": {
+      "status": "active",
+      "operatorId": "W-1",
+      "progressPct": 72.0517101939551,
+      "lastProgressHours": 5.497415651205992,
+      "totalDayHoursAfter": 17.49741565120599
+    }
+  },
+  "A2_owner_daily_cap_bypass": {
+    "workedHoursToday": 12,
+    "ownerDailyCap": 12,
+    "tick1": {
+      "status": "active",
+      "operatorId": "W-owner"
+    },
+    "tick2": {
+      "status": "active",
+      "operatorId": "W-owner",
+      "progressPct": 72.0517101939551,
+      "lastProgressHours": 5.497415651205992,
+      "totalDayHoursAfter": 17.49741565120599
+    }
+  },
+  "B_active_fatigue_recheck": {
+    "activateCode": "OK",
+    "fatigue": 90,
+    "statusAfterTick": "paused_operator",
+    "pausedReason": "operator_exhausted",
+    "progressPct": 0
+  }
+}

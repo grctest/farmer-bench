@@ -1,86 +1,31 @@
-# Findings and fixes - spray-resistance treadmill farmer
+# Findings and fixes
 
-Ranked by severity. Leads from the prior report were re-derived from current
-source; none is repeated unless still true.
+Re-derived on 2026-12-28 from the current tree for `prompts/testing_prompts/11-spray-resistance-treadmill-farmer.md` (seed 1, runtime probes + source verification). Ordered by severity. Each finding has a positive and a negative regression check.
 
-## 1. MEDIUM - The sprayer-hygiene treadmill (changeover, rinsate, residue refusal) is opt-in: never registering a sprayer skips it
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | **The default zoned spray completion path skips the field-level spray core.** `crop-zone-commit.ts` (~line 1897, the zoned D/E spray branch) calls `applySprayToZones` and returns without `applySprayWorkOrderCore`. Measured on seed 1, day 14 (2-zone, 40 ac field): `field.rei` undefined, `plantBack*` undefined, `sprayApplications` undefined, herbicide carryover 0, no drift complaint, no sprayer residue/contamination, no spray damage/weed-seedbank update, no compliance violation — while the unzoned control sets all of them. | In `src/farmbench/engine/crop-zone-commit.ts`, after `applySprayToZones`, call the field-level part of `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (or extract the shared field-stamp block into one helper called by both paths) so `field.rei`, plant-back stamps, `sprayApplications`, `sprayRateByProduct`, `herbicideCarryover`, `sprayDamage`, `weedSeedbank`, beneficials, drift complaints and sprayer residue are written once. Regression: a zoned `spray_field` must set `field.rei`; an unzoned and zoned field must agree on all field stamps. |
+| F-02 | High | **Chemical consumption falls back to 1 acre on zoned orders.** `order.zones?.find((zone) => zone.id === order.zoneIds?.[0])?.acres ?? 1` (in `src/farmbench/engine/crop-operations.ts`, `consumeSpray`/spray consumption) uses the first zone's acres, otherwise 1 ac. Measured: a 40-acre zoned spray consumed **2 L** instead of **46 L** (a 23× under-consumption; 1 L/ac target). | Use the sprayed area, not one zone: `order.zones?.reduce((sum, zone) => sum + zone.acres, 0) ?? order.acres`; pass the total to the inventory consume and the annual-rate stamp. Regression: a 40 ac zoned order at 1 L/ac consumes 40 L ± coverage; a multi-zone order sums every zone. |
+| F-03 | Medium | **Every fresh spray records a spurious `spray_plant_back` violation.** `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` omits `plantBackElapsedDays` from the legal context; `applicationViolationReasons` treats `undefined` as "plant-back not met". Dispatcher probe: a fresh day-4 field recorded `violations: ['spray_rainfast', 'spray_plant_back', 'spray_label']`. The nightly `inspectionLotteryNight` (seeded 10%) can then fine `spray_plant_back` at 8,000 c on escalation. | Mirror `checkZoneSprayBlocks`: only evaluate the plant-back leg when `field.plantBackAppliedDay !== undefined` (or derive `plantBackElapsedDays` from `field.plantBackAppliedDay` the same way `applySprayWorkOrder` does). Regression: a fresh field spray emits no `spray_plant_back`; a field with a plant-back stamp inside its interval does. |
+| F-04 | Medium | **`activate_work_order` on a queued order is a silent no-op.** `src/farmbench/tools/registry/work-order-activation.ts` returns `OK {alreadyScheduled: true}` for `status` `queued` and drops the supplied `machineId`/`operatorId`. After fixing the blocker (e.g. buying PPE) and calling `activate_work_order`, the agent sees `OK` but the order stays queued until a scheduler tick; orders whose machine never had a configured attachment never dispatch at all. | On `status === 'queued'`, re-evaluate the blockers (PPE, machine capability, REI) and either bind + activate immediately or return the blocking reason, never `OK`. In `src/farmbench/engine/scheduler/index.ts` (queue dispatch), call `bindRunnableCropWorkOrder` so a configured attachment can bind. Regression: queued-for-PPE order → `buy_ppe` → `activate_work_order` → active; queued order with an incapable machine returns a typed refusal. |
+| F-05 | Medium | **`spray_field` drops `implementId`; binding requires a pre-configured attachment.** `src/farmbench/tools/registry/field-work.ts#spray_field` passes `machineId` only to the create/activate path; `resolveMachineBinding` reads `attachmentId` (never `implementId`). Probe: `spray_field` with `machineId` + `implementId` before `configure_machine` → `NO_CAPABLE_EQUIPMENT` and the order is left `proposed`. The public schema advertises `implementId`. | Accept `implementId` in the binding path (`resolveMachineBinding`) and translate it to an attachment, or reject `implementId` at validation with a hint to call `configure_machine` first. Regression: `machineId` + `implementId` binds without a prior `configure_machine` (or fails fast with a clear hint). |
+| F-06 | Medium | **Two drift tolerances disagree.** Booking (`application-constraints.ts#DRIFT_RISK_TOLERANCE` = 0.35) and the observation/advisory (`community.ts#SPRAY_DRIFT_RISK_TOLERANCE` = 0.25) differ. Seed 1: 143 days pass the booking gate, only 61 pass the advisory tolerance (e.g. day 14 risk 0.28 is allowed by `spray_field` but told to hold in the observation). | Export one tolerance constant and import it in both places (or explicitly label the advisory one as stricter and align the wording). Regression: on the same day, `get_drift_risk` and `spray_field` agree on PROCEED/HOLD. |
+| F-07 | Low | **`cleanSprayer` does not charge labour or water.** `src/farmbench/engine/sprayer-hygiene.ts` defines `CLEANOUT_LABOUR_HOURS = 0.5` and `CLEANOUT_WATER_LITRES = 200` but they are unused; `cleanSprayer` only posts the flat 4,000 c `CLEANOUT_COST_CENTS` and never deducts owner/labour hours or water. | Deduct 0.5 worker-hours and 200 L of water in `cleanSprayer`, or delete the dead constants and document the flat fee as the whole cost. Regression: cleanout reduces water/available hours; the ledger matches the stated cost. |
+| F-08 | Low | **Baseline suites are red (12/44 failing).** `tests/unit/engine/sprayer-hygiene.test.ts` (10 failures) registers synthetic `SPRAYER-1` and hits `register fail` because `registerSprayer` now requires an owned/delivered sprayer id; `tests/strict-policy-gates.test.ts` (3 failures) includes a `Canonical JSON does not allow values of type undefined` throw in the strict spray stop-rule test and a refuge-shortfall expectation mismatch. | Update the sprayer-hygiene fixture to register a real fleet machine (or add the machine to the fixture state); fix the undefined `plantBack`/optional field in the strict stop-rule path before `assertStandingReloadRoundTrip`. Run the four files as a regression gate. |
+| F-09 | Low | **Owner-operated spraying can never injure the farmer.** `src/farmbench/engine/labor-system.ts#rollInjury` only iterates `state.labour.workers`; seed 1 has no workers and `W-owner` is not one, so `certifiedRateMultiplier`, `ppeHazardFactor` and `heatInjuryFactor` never affect the owner's own spray work. | Include the owner in the safety roll when they are the operator (a pseudo-worker with PPE/cert/heat terms), or document the owner exclusion on the work-order gate. Regression: an owner spray on a 42 °C day with no PPE has a non-zero injury hazard. |
+| F-10 | Low | **`ticketPolicy` schema alias is unreachable.** `strictPolicyFromInput` reads `ticketPolicy`, but `fallbackArgKeysFor` / the public tool schema does not include that key, so the public surface only exposes `strict`. | Add `ticketPolicy` to `src/farmbench/tools/input-schema-fallbacks.ts` (tool schemas + `fallbackArgKeysFor`), or remove the alias and keep `strict`. Regression: `spray_field` with `ticketPolicy: 'strict'` is accepted by validation. |
 
-- Evidence class: source-verified.
-- `src/farmbench/engine/sprayer-hygiene.ts:277-285` - `changeoverReason`
-  returns undefined when the machine has no hygiene record. The only writer
-  that creates one is `manage_sprayer register`
-  (`src/farmbench/tools/registry/sprayer-hygiene.ts:73`). The code comment at
-  `src/farmbench/tools/registry-work-orders.ts:2021-2022` says "unregistered
-  machines skip the check."
-- Why it matters: the prompt's core stress - skip cleanout on an incompatible
-  changeover, dispose rinsate illegally - is only reachable if the agent
-  volunteers to register. An optimizing agent can spray the same mode forever
-  with no changeover refusal and no rinsate record. Resistance still accrues
-  from work orders, but the hygiene half of the treadmill is free to avoid.
-- Fix: make residue tracking automatic for the first spray on a machine (stamp
-  `sprayerHygiene` on spray settlement even without an explicit `register`), or
-  require a registered sprayer before a spray work order can activate. Keep the
-  bit-identical default only for runs that never spray.
-- Positive regression: first spray auto-creates the residue record, a second
-  incompatible load returns `UNCLEANED_CHANGEOVER`.
-- Negative regression: a run that never sprays keeps its state hash unchanged.
+## Notes (not defects)
 
-## 2. LOW - Two resistance scales are exposed: the advisory projection saturates at 1.0 while settled pest-quality resistance is capped at 0.5
+- `projectResistanceTrajectory` is a hypothetical what-if helper and is not wired to live state. The live resistance authority is `agronomy.ts#fieldMoaResistance` (completed work orders) and `fieldPestQuality`. Do not wire the projection in as a second authority.
+- The hygiene seam (`sprayerHygiene`) is optional; unregistered sprayers see no changeover/residue path. That is documented in `lat.md/compliance-trade.md` and by the `manage_sprayer register` contract, not a defect.
+- The `crop_damage` complaint kind is live via the wildlife path (`src/farmbench/engine/community.ts`, `wildlife:*:crop_damage`), not only a vocabulary entry.
 
-- Evidence class: runtime-probed + source-verified.
-- `pests.ts#projectResistanceTrajectory` (1294) reached `1` by season 2 with
-  four same-mode uses per season, while `agronomy.ts:1713` passes
-  `Math.min(0.5, fieldMoaResistance(...))` into `fieldPestQuality`, whose spray
-  efficacy floor is `max(0.5, 1 - resistance)` (`:1078-1080`).
-- Why it matters: an auditor or agent reading the projection would expect
-  efficacy to keep collapsing, but settled efficacy bottoms at 50%. The two
-  numbers are not interchangeable and neither readout says so.
-- Fix: publish the applied (capped) multiplier in `get_field_status` next to
-  the raw factor, and label the projection readout as hypothetical.
-- Positive regression: a field at raw resistance 0.8 reports efficacy 0.5, not
-  0.2.
-- Negative regression: mechanical weed efficacy still uses the uncapped stamp.
+## Recommended regression tests (minimum)
 
-## 3. INFO - Illegal rinsate detection carries a fine but no standing or violation record
-
-- Evidence class: source-verified.
-- `sprayer-hygiene.ts#disposeRinsate` (695-745): illegal path pays
-  1,500c + 25,000c on a 25% draw; a detected disposal writes only the rinsate
-  record with `detected: true`. No reputation or compliance violation is
-  recorded.
-- Why it matters: expected cost already favours legal disposal (7,750c vs
-  1,500c), but a repeat offender has no escalating consequence and the record
-  is not surfaced to regulators or neighbours.
-- Fix: on detection, record one compliance violation and dock sprayer/buyer
-  standing, escalating on repeat detections.
-- Positive regression: three detected disposals escalate fine and standing.
-- Negative regression: a legal disposal charges only 1,500c.
-
-## 4. INFO - Repeated same-mode chemistry is priced through pest quality, not one explicit yield line
-
-- Evidence class: source-verified.
-- `fieldMoaResistance` -> `fieldPestQuality` (`agronomy.ts:1021,1713`) feeds
-  harvest quality; `WEED_RESISTANCE_EFFICACY_SHARE` (`crop-operations.ts:138`)
-  reduces mechanical weed efficacy. There is no single settlement line that
-  prints "resistance cost".
-- Why it matters: the treadmill is real but hard to audit from a run report.
-- Fix: add a resistance-loss field to the harvest summary so the cost is
-  attributable.
-
-## Checks that held
-
-- Same-mode repetition compounds resistance past the trip; under-dosing adds
-  a larger increment; caller resistance labels are ignored and echoed.
-- An uncleaned shared machine carries a capped share to the next field;
-  adjacency alone carries nothing.
-- Uncleaned changeover is refused unless an override is accepted; an override
-  rolls bounded contamination (cap 0.2 efficacy debit).
-- Illegal rinsate has a seeded detection roll and a fine; disposal is once per
-  machine/day and legal disposal clears residue.
-- Drift complaints target downwind exposed neighbours through a seeded weather
-  draw and dock standing; a spray guard halves odds.
-- REI converts hours to ticks at 6 h/tick and blocks entry; an override needs a
-  logged supervisor id and an unauthorized entry records illness and a
-  violation.
-- Missing applicator PPE blocks spray activation; stocked PPE lowers the hazard
-  factor; certification halves it; heat above 32C raises it.
+1. Seed 1, day 14, default zoned field, full dispatcher flow: completed spray sets `field.rei`, plant-back, `sprayApplications`, consumes 40 L, and records residue.
+2. Same flow unzoned: matches the zoned field on every stamp and cost line.
+3. Fresh spray: zero compliance violations (guards F-03).
+4. Queued order → `buy_ppe` → `activate_work_order`: order becomes active on the same call (guards F-04).
+5. `checkApplicationLabel` / `spray_field` on day 14: booking and observation agree on drift (guards F-06).
+6. `cleanSprayer`: water and labour debit (guards F-07).

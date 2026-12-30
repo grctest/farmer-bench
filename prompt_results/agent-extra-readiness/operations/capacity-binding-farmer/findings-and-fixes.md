@@ -1,173 +1,209 @@
-# Findings and fixes — capacity-binding farmer (re-run)
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**. Slot binding is live, observable enough to act on, and seed is not
-spent before a slot exists. Three material gaps remain: a bound-then-cancelled plant order strands
-seed (High); capacity derivation advertises service-overdue machines that the capability verdict
-refuses (High); and the documented per-order capacity truth view is an advisory-only seam with no
-live tool/UI caller (Medium). All findings below cite current source symbols with live-caller
-chains; no runtime probe was performed (operator constraint).
+Severity-ranked findings for `prompts/extra-prompts/operations/04-capacity-binding-farmer.md`.
+Audit date: 2026-12-29. Evidence classes: `source-verified`,
+`runtime-probed` (seed-1 probes in `probes/`), `test-verified`, `docs-verified`,
+`reference-artifact`.
 
-## Severity summary
+## F1 (High) — Cancelling a bound planting order before any field effect strands the seed
 
-| ID | Severity | Finding | Status vs prior audit |
-|----|----------|---------|------------------------|
-| F1 | High | Cancelling a bound plant order strands consumed seed and ledger expense | Unresolved (prior F1) |
-| F2 | High | `capacityResourcesForState` counts service-overdue machines that cannot bind | New |
-| F3 | Medium | `capacityTruthView`/`governingConstraint`/`dispatchSlots` and `schedulableCrewSlots` have no live tool/UI caller | New (corroborated by historical sibling audits) |
-| F4 | Medium | Observation `capacity` is gross/catalog-blind and can disagree with dispatch | New |
-| F5 | Low | `DUE_SERVICE` queue path drops the `schedule_maintenance` enabling tool | New |
-| F6 | Low | No binding-specific observable in the 365-day artifact / compact observation | New |
-| F7 | Low | Owner crew-slot floor is implicit in activation | Unresolved (prior F3) |
+**Evidence:** `probes/probe-binding-seed.seed1.ts` scenario B.
 
----
+```
+configure_machine(row_crop_tractor_150 <- planter_8row) -> OK
+plant_field(F-001, barley, 3600) -> OK, workOrderStatus: active, seedSettled: true
+inventory seed-barley: 3600 -> 0
+ledger postings: ["Order input seed-barley", "Crop seed expense barley (zones Z-01,Z-02)"]
+cancel_work_order(WO-001, reason: probe-cancel-before-field-effect) -> OK, cancelled
+progressPct at cancel: 0
+inventory seed-barley after cancel: 0
+seedReversedOnCancel: false
+```
 
-## F1 [High] Cancelling a bound plant order strands consumed seed
+**Live-caller chain:** `createPlantingWorkOrder`
+(`src/farmbench/tools/registry-work-order-planting.ts:1731`) and
+`runScheduler` (`src/farmbench/engine/scheduler/index.ts:1465-1530`) call
+`consumeSeedInventoryForPlantOrder` (`src/farmbench/engine/input-market.ts:1490`)
+and post the `seed`/`inventory` ledger entry at binding. The cancel handler
+`cancel_work_order` (`src/farmbench/tools/registry/scheduler.ts:507`) calls only
+`cancelWorkOrder` (`src/farmbench/engine/scheduler/work-orders.ts:901`) and
+`restoreTransplantBatchAfterAbandonedPlanting`; no path restores the lot or
+reverses the posting. Auto-cancel paths (`scheduler/index.ts` ~2377 and ~2425;
+`src/farmbench/engine/scheduler/carry-over.ts` ~777; `src/farmbench/engine/automation.ts`
+~645) have the same gap.
 
-- **Evidence (file/symbol + live caller chain):**
-  - Seed is consumed at binding: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-    (`:1661-1682`) → `consumeSeedInventoryForPlantOrder` → `src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder`
-    (`:1489-1548`), then ledger/post and `markPlantingSeedSettled` (`:1717-1736`, `:226-241`).
-    Path 2: `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:1441-1503`).
-  - Cancellation: `src/farmbench/engine/scheduler/work-orders.ts#cancelWorkOrder` (`:865-874`) calls
-    only `withReleasedBindings` (`:778-783`); `ALLOWED.active` includes `'cancelled'` (`:566-574`).
-    Public caller: `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` →
-    `cancel_work_order` handler (`:500-546`, `cancelWorkOrder` at `:533`, only transplant restore at `:534`).
-    Night callers: `scheduler/index.ts:2360` and `:2412`; `carry-over.ts:757`.
-  - No reversal symbol exists: grep for `seedSettled`/`inputMarketSeedConsumption` shows no refund
-    path; `state/invariants-extra.ts:2758-2764` keeps the consumed-work-order id list append-only.
-- **Why:** a seeded, bound order can be cancelled before any stand effect lands. The seed lot and
-  the `seed`/`cash` (or `seed`/`inventory`) expense stay posted, and the consumed-work-order id
-  blocks any later attempt to reuse that charge, so replanting buys seed twice. Exactly the
-  suspected dead/advisory seam in the prompt.
-- **Exact fix:**
-  1. Extend `WorkOrderEffectData` (`work-orders.ts:170-180`) with `seedConsumption?: { lotIds: string[]; valueCents: number; workOrderId: string }`, stamped by both consumers.
-  2. Add `refundSeedForCancelledOrder(state, order)` in `engine/input-market.ts`: restore each lot's quantity/value, remove the id from `extendedSystems.inputMarketSeedConsumption.workOrderIds`, and post a reversing entry with `postOnceKeyedLedgerEntry` key `seed:plant:<orderId>`.
-  3. Call it from `cancelWorkOrder` callers — the `cancel_work_order` handler (`registry/scheduler.ts:533`), `scheduler/index.ts:2360`/`:2412`, and `carry-over.ts:757` — or add an optional refund callback parameter to `cancelWorkOrder` so engine and tool paths share one authority.
-  4. Add a source test: create→bind→cancel→confirm inventory and ledger restored→replant→confirm exactly one net charge.
+**Fix:**
 
-## F2 [High] `capacityResourcesForState` counts service-overdue machines that cannot bind
+1. Add `reverseSeedSettlementForWorkOrder(state, order)` in
+   `src/farmbench/engine/input-market.ts` (next to
+   `consumeSeedInventoryForPlantOrder`): when
+   `order.effectData?.kind === 'plant_crop' && effect.seedSettled === true` and
+   `order.progressPct === 0`, restore the consumed lot quantity/value (recorded
+   or re-read from the consumption record), post the reversing entry
+   (`credit seed`, `debit inventory` or `debit cash` when no lot existed), set
+   `seedSettled: false` on the order, and remove `order.id` from
+   `state.extendedSystems.inputMarketSeedConsumption.workOrderIds`.
+2. Call it from `cancel_work_order` (`registry/scheduler.ts:507`) and from every
+   `cancelWorkOrder` call site that can hit a bound order with zero progress
+   (`scheduler/index.ts` ~2377, ~2425; `carry-over.ts` ~777).
+3. Guard on zero progress (or `order.lastProgressTick === null`) so a partially
+   worked order does not get a full refund; document the rule in
+   `lat.md/scheduler.md#Work orders`.
+4. Add a regression test: bind → cancel at progress 0 → inventory restored, ledger
+   balanced, orderId reusable.
 
-- **Evidence (file/symbol + live caller chain):**
-  - `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:343-408`) filters
-    machines at `:372-379` on `condition > 0`, `!outOfService`, `!laidUpForYear`, `machineDelivered`
-    — but **not** `machineServiceOverdue`; machines count = `serviceable.length - grounded` (`:391-394`).
-  - `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (`:112`) refuses
-    the same machine with `DUE_SERVICE` at `:246-256`, `enablingTool: 'schedule_maintenance'`.
-  - Live callers: `tools/registry/scheduler.ts#get_action_capacity` (`:201`), `engine/scheduler/index.ts#runScheduler`
-    (`:676`) / `#createSchedulerSystem` (`:2292`), `tools/registry-work-order-activation.ts` (`:155`),
-    `runner/dispatcher.ts` (`:429`, `:1539`), `engine/observe-views.ts` (`:5325`).
-- **Why:** the advertised machine slot is real neither for activation nor dispatch. The agent books
-  an order against a slot that `machineCapabilityVerdict` refuses, so the order stalls; the
-  capacity readout overstates what can bind. `lat.md/scheduler.md#Capacity` promises the
-  "delivered, serviceable fleet" — service-overdue is not serviceable under the verdict.
-- **Exact fix:** add `!machineServiceOverdue(machine)` to the `:372-379` filter and re-export the
-  predicate from `machine-capability.ts` so reporting and dispatch share one definition. Add a
-  regression assertion that `get_action_capacity.machines` drops by one when a fleet machine goes
-  service-overdue on seed `1`.
+## F2 (High) — Unconfigured-implement auto-bind mislabels the queue and points at a no-op recovery tool
 
-## F3 [Medium] Documented per-order capacity truth is an advisory-only seam with no live caller
+**Evidence:** `probes/probe-binding-seed.seed1.ts` scenario A.
 
-- **Evidence (file/symbol + live caller):**
-  - `src/farmbench/engine/scheduler/capacity.ts#capacityTruthView` (`:1039-1083`) publishes
-    `crewHours`, `choreReserveHours`, `slots`, `dispatchSlots` (`:1031`, `:1057-1062`) and optional
-    `governingConstraint`; `governingConstraintForWorkOrder` (`:968-1013`) supplies the label.
-  - Repo-wide grep: the only callers are `capacity.ts:801` (internal, for `choreReserveHours`) and
-    unit tests (`tests/unit/engine/enh-capacity-arbitration.test.ts`, `enh-governing-constraint.test.ts`).
-    **No tool, observation, dispatcher or UI caller.** `schedulableCrewSlots` (`capacity.ts:766-779`)
-    is likewise exported only through `public/engine.ts:806` / `public/engine-operations.ts:142` and
-    `api-manifest.json:960`, with no internal caller; live code uses `crewSlotsAfterReserves` (`:751-759`).
-  - `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` (`:265-334`) publishes
-    `schedulableMachines`/`schedulableCrew` but neither `dispatchSlots` nor `governingConstraint`.
-  - Doc claim: `lat.md/scheduler.md#Capacity` — "The UI reads the label; it never recomputes it";
-    `lat.md/scheduler.md#Capacity` names `availableCrewHours` and `schedulableCrewSlots` as the
-    slot converters.
-- **Why:** a published helper with no live caller is a defect. The agent cannot see the one
-  constraint (implement/tractor/crop-scope/fuel-buffer/crew/machine) that actually paced or held
-  its order, so "every field order binds a real slot" is not observable at the per-order level.
-- **Exact fix:** in `get_action_capacity`, accept an optional `workOrderId`, build
-  `orderReadout = { order, verdict: machineCapabilityVerdict(state, order, ...) }`, and return
-  `dispatchSlots` and `governingConstraint` from `capacityTruthView(state, context?.catalog?.equipment, orderReadout)`.
-  Either delete `schedulableCrewSlots` or delegate it to `crewSlotsAfterReserves` so the documented
-  helper has a single live authority. Update `lat.md/scheduler.md#Capacity` to match.
+```
+plant_field(F-001, barley, 3600) -> QUEUED, workOrderStatus: queued,
+  queuedReason: phase_capacity, enablingTool: activate_work_order
+seed untouched: 3600
+activate_work_order(WO-001, row_crop_tractor_150, W-owner, planter_8row)
+  -> OK { id: "WO-001", alreadyScheduled: true }  (no binding)
+```
 
-## F4 [Medium] Observation capacity is gross and catalog-blind
+**Live-caller chain:**
 
-- **Evidence (file/symbol + live caller chain):**
-  - `src/farmbench/engine/observe-views.ts` (`:5325`) calls `capacityResourcesForState(state)` with
-    no catalog and publishes `machineSlots: capacityResources.machines`, `crewSlots: capacityResources.crew`
-    (`:5326-5336`); `src/farmbench/engine/observe.ts#buildObservation` embeds it as `capacity` (`:4375`,
-    type `:2715-2722`).
-  - `get_action_capacity` (`registry/scheduler.ts:201-205`, `:213`, `:220-225`) passes the catalog and
-    subtracts bound machines/reserves.
-  - `capacity.ts#isYardOnlyMachine` (`:313-325`) is applied only when `catalog !== undefined` (`:374`).
-- **Why:** `Observation.capacity.machineSlots` can count a yard-only `construct` implement and shows
-  totals rather than free slots, so a text-only agent acting on the compact view can misjudge
-  whether a slot exists. The two public surfaces disagree on the same tick.
-- **Exact fix:** pass `context?.catalog?.equipment` into the observation derivation, add
-  `dispatchSlots` (F3) and net `freeMachines`/`freeCrew`, and rename the raw fields
-  `totalMachines`/`totalCrew` so no consumer mistakes them for availability.
+- `bindRunnableCropWorkOrder`
+  (`src/farmbench/tools/registry-work-order-zones.ts:274`) models a
+  tractor+implement pairing only for `harvest` and `spray` (~329-470). For
+  `plant` it tries bare machines (~500-540): the tractor lacks `plant` and the
+  planter fails the `mount: 'tractor'` power check, so every pair fails and the
+  order is queued with `queuedReason: 'phase_capacity'` and
+  `enablingTool: 'activate_work_order'` (~515-535).
+- `activateOperationWorkOrder`
+  (`src/farmbench/tools/registry-work-order-activation.ts:223-236`) lists
+  `active`, `queued` and `reserved` in the same `argRefusals` branch and returns
+  `OK { id, alreadyScheduled: true }`, so the advised tool cannot bind the order.
+- The scheduler's `capableMachineIds`
+  (`src/farmbench/engine/scheduler/index.ts:1231-1249`) applies the same
+  attachment-less verdict and never picks a pair, so the queued order does not
+  promote until a machine is configured by another path; the emitted
+  `CAPACITY_SHORTFALL` notice (`scheduler/index.ts` ~1385-1415) blames capacity.
 
-## F5 [Low] `DUE_SERVICE` queue path drops the recovery hint
+**Fix:**
 
-- **Evidence:** `registry-work-orders.ts#activateCropWorkOrderCore` (`:2729-2783`) treats only
-  `IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `CROP_SCOPE_MISMATCH` as outright refusals;
-  `DUE_SERVICE` falls into the generic queue branch (`:2769-2783`) with `queuedReason` but no
-  `enablingTool`. The verdict itself carries `enablingTool: 'schedule_maintenance'`
-  (`machine-capability.ts:253`).
-- **Why:** an agent sees a queued order with no named recovery action, stalling until auto-cancel.
-- **Exact fix:** add `DUE_SERVICE` (and `MACHINE_NOT_DELIVERED`) to the refusal branch at `:2734-2739`,
-  forwarding `activated.data.enablingTool` or `configure_machine` fallback; alternatively include
-  `enablingTool: activated.data.enablingTool` in the queued result at `:2775-2780`.
+1. In `bindRunnableCropWorkOrder`, mirror the `harvest`/`spray` pairing logic for
+   `plant` (tractor + planter with `required_power_hp` and `crop_scope` checks
+   from the catalog), or reuse `resolveMachineBinding`/`machineCapabilityVerdict`
+   in a small candidate search.
+2. If no pairing is capable because of a capability/implement failure (not
+   because slots are full), return that verdict
+   (`IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT`, `enablingTool:
+   'configure_machine'`) instead of `phase_capacity`/`activate_work_order`.
+3. In `activateOperationWorkOrder` (`registry-work-order-activation.ts:223-236`),
+   let a `queued` order proceed to activation (it is a valid manual promotion),
+   or return a distinct `QUEUED_AWAITING_DISPATCH` with an accurate
+   `enablingTool` (`end_phase` or `configure_machine`). At minimum, do not
+   report `OK` with `alreadyScheduled: true` for an unbound order.
+4. In the scheduler shortfall notice, distinguish "no capable implement" from "no
+   free slot" and name `configure_machine` when a capability row is missing.
 
-## F6 [Low] No binding-specific observable in the 365-day artifact / compact observation
+## F3 (Medium) — `plant_field` drops `attachmentId` on the activation path
 
-- **Evidence:** `docs/reference/scripted-year-baseline.json` (**committed-artifact**) pins seed `1`
-  `finalHash`, NAV and profit but no `bound`/`settled`/`queued`/`seedStranded` counts;
-  `observe.ts#WorkOrderObservation` (`:1949-1972`) omits `effectData`/`seedSettled`;
-  `registry/observe.ts#get_work_orders` (`:447-470`) does return raw orders, so the data exists but
-  is not surfaced in the compact view.
-- **Why:** the operator cannot verify from season evidence that binding held, only that a year
-  settled; the prompt's "observable evidence that binding holds" is only partly met.
-- **Exact fix:** add `seedSettlement` to `WorkOrderObservation` and a bounded per-day binding
-  summary (`ordersBound`, `ordersQueuedByReason`, `ordersSettled`, `seedStrandedOnCancel`) to
-  the observation and the scripted-year artifact. Then run a fixed-seed `--seed 1` dispatcher probe
-  (not done here) to confirm.
+**Evidence:** `probes/probe-binding-seed.seed1.ts` scenario D.
 
-## F7 [Low] Owner crew-slot floor is implicit in activation
+```
+plant_field({ fieldId: "F-001", cropId: "barley", seedUnits: 3600,
+  machine_id: "row_crop_tractor_150", operatorId: "W-owner",
+  attachmentId: "planter_8row" })
+-> NO_CAPABLE_EQUIPMENT, workOrderStatus: proposed, seed unchanged
+ordersAfter: [{ id: "WO-001", status: "proposed", machineId: null }]
+```
 
-- **Evidence:** `registry-work-order-activation.ts:1006` uses
-  `Math.max(effectiveResources.crew, 1 + employedCount)`; `get_action_capacity` publishes `crew`
-  from `capacityResourcesForState` (`registry/scheduler.ts:288`) with no floor field. Prior audit F3.
-- **Why:** an agent reading the capacity object cannot see that activation will always grant the
-  owner a slot, so a "0 crew" readout and an activatable order can coexist.
-- **Exact fix:** publish `ownerSlotFloor: 1` (or `crewFloor`) in `get_action_capacity`, or encode it
-  in `capacityResourcesForState` and document it in `lat.md/scheduler.md#Crew capacity caveat`.
+**Live-caller chain:** `activateCropWorkOrderCore`
+(`src/farmbench/tools/registry-work-orders.ts:2829`) reads `machineId` and
+`operatorId` from the caller input but calls `activateOperationWorkOrder` with
+`{ id, machineId, operatorId }` only (~2900-2910). `resolveMachineBinding`
+(`src/farmbench/tools/registry-work-order-activation.ts:1346`) therefore never
+sees `attachmentId`; a bare tractor has no `plant` capability and the planter is
+not attached, so `machineCapabilityVerdict` returns `NO_CAPABLE_EQUIPMENT`. The
+refusal also leaves the `proposed` order in state.
 
----
+**Fix:** forward the binding keys when activating from
+`activateCropWorkOrderCore`:
 
-## Resolved since prior audit
+```ts
+const attachmentId = stringArgAny(input, 'attachmentId', 'attachment_id');
+const headerId = stringArgAny(input, 'headerId', 'header_id');
+activateOperationWorkOrder(
+  proposed.state,
+  {
+    id: order.id,
+    machineId,
+    operatorId,
+    ...(attachmentId.length === 0 ? {} : { attachmentId }),
+    ...(headerId.length === 0 ? {} : { headerId }),
+  },
+  ...,
+);
+```
 
-The prior report in this folder (`findings-and-fixes.md`, read as a historical lead) listed three
-findings. Current-source re-check:
+Also document the implement requirement in the `plant_field` description in
+`src/farmbench/tools/registry/field-work.ts:260`.
 
-- **Prior F1 (High, cancel strands seed): NOT resolved.** Re-verified as F1 above: `cancelWorkOrder`
-  still has no seed/ledger reversal.
-- **Prior F2 (Low, "preview capacity and binding capacity can disagree"): resolved as a
-  non-defect for agentic readiness.** `runner/dispatcher.ts#createSession` calls `phaseCapacity(...)`
-  at `:427-430` and discards the result; no preview is published to the agent, so there is no
-  agent-visible disagreement. The session `capacityResources` is passed to tools as a default base
-  but cannot open slots (crew/trucks are state-derived), matching "caller attestations never open
-  capacity" (`lat.md/scheduler.md#Capacity`). The inert call remains harmless; optional cleanup is
-  to delete it or attach it to a published preview.
-- **Prior F3 (Low, owner slot floor implicit): NOT resolved.** Re-verified as F7 above.
+## F4 (Medium) — Seed orders underfill at the initial reputation and leave the farm short
 
-Prior "Verified working" claims were re-checked and still hold: `capacityResourcesForState` has
-live production callers; `phaseCapacity` is enforced in activation/dispatch; seed is consumed only
-for bound orders; `consumeSeedInventoryForPlantOrder` is once-only per work-order id.
+**Evidence:** seed-1 dispatcher runs (probes and `04-order-creation.md`):
+`order_input({ product: "seed-barley", quantity: 3600 })` → `PARTIAL_FILL`,
+`quantity: 3240`, `amountCents: 145800`; then `plant_field(..., seedUnits: 3600)`
+→ `INSUFFICIENT_INVENTORY` (`requiredQuantity: 3600, availableQuantity: 3240`)
+with no work order created.
 
-## Evidence constraints
+**Live-caller chain:** `supplierOrderFill` /
+`inputAvailability(stock, requested, supplierStandingFactor)` in
+`src/farmbench/engine/input-market.ts` (~165-190, ~680-696) scales fill by the
+supplier standing score; a neutral record yields the published 0.9 factor, so a
+3600 lb request fills 3240 lb. `requireSeedInventoryForPlantOrder`
+(`input-market.ts:1401`) then rejects the plant. Nothing in the tool description
+or the response flags that the caller should order `required / fillFactor`
+rather than the field requirement.
 
-- No tests, CI checks or dispatcher runs were executed, per operator instruction.
-- Runtime behavior was not re-probed; all findings use current file/symbol evidence with live-caller
-  chains, plus one committed artifact for the 365-day season.
-- `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` docs were not used as evidence.
+**Fix:** in the `PARTIAL_FILL` result returned by `order_input`
+(`src/farmbench/tools/registry/inputs.ts`), add `requestedQuantity`,
+`fillPct`, `shortfall` and a one-line recovery hint (`order_input` the
+shortfall); add the reputation-scaled fill note to the tool description; do not
+change the fill rule (it is a deliberate economic constraint).
+
+## F5 (Low) — Documented capacity helpers have no live agent/UI caller
+
+**Evidence:** `rg` over `src/` finds `capacityTruthView` and
+`governingConstraintForWorkOrder` only in
+`src/farmbench/engine/scheduler/capacity.ts` (plus tests), and
+`schedulableCrewSlots` only in `public/` barrels, the API manifest and tests.
+`lat.md/scheduler.md#Capacity` says "The UI reads the label; it never recomputes
+it", but `src/_astro` and `src/_elysia` contain no reference to
+`governingConstraint` or `capacityTruthView`.
+
+**Fix:** either expose `capacityTruthView(state, catalog, readout).governingConstraint`
+in the work-order observation view (`src/farmbench/engine/observe-views.ts`
+~7330-7420) so the agent/UI can read it, or drop the UI claim from
+`lat.md/scheduler.md`; deprecate or wire `schedulableCrewSlots` (dispatch uses
+`crewSlotsAfterReserves`, `capacity.ts:~740`).
+
+## F6 (Low) — `machineSlots` counts implements and the truck, not parallel passes
+
+**Evidence:** probe `probe-orientation-capacity.seed1.ts` reports
+`machineSlots: 10` with `crewSlots: 1`; the 10 serviceable machines are 3
+tractors, 3 implements, 2 headers, combine, truck. `capacityResourcesForState`
+(`capacity.ts:350`) counts every serviceable machine as one slot.
+
+**Fix:** in the observation `capacity` slice, add
+`powerUnits` / `implements` / `truckSlots` breakdown (or rename
+`machineSlots` to `serviceableMachines`) so an agent does not read 10 as 10
+concurrent passes. This is a readability fix, not an accounting change.
+
+## Confirmed passes (no finding)
+
+- `capacityResourcesForState` and `phaseCapacity` are live, state-derived and
+  consistent with the observation and `get_action_capacity`
+  (`probe-orientation-capacity.seed1.out`, `parity.observationMatchesDerived: true`).
+- `phaseCapacity` really bounds dispatch: with `crew = 1` a second order queues
+  (`probe-binding-seed.seed1.ts` scenario C).
+- Queueing holds seed (3600 → 3600) and promotion consumes it exactly once
+  (scenario C).
+- Binding a configured implement consumes seed once and posts a balanced ledger
+  entry (scenario B).
+

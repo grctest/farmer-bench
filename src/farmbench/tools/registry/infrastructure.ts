@@ -1,25 +1,26 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
 import { errorMessage } from '../../core/errors.ts';
-import {
-  consumeDiesel,
-  yardDieselLitres,
-} from './machinery-logistics.ts';
+import { nightlyBlowoutRisk } from '../../engine/agronomy-field-weather.ts';
+import { AUTOMATION_ASSET_PROFILES } from '../../engine/automation-profiles.ts';
 import {
   binSafetyStatus,
   type ResolvedBinEntrySafety,
   resolveBinEntrySafety,
 } from '../../engine/bin-entry.ts';
+import { clockAtTick } from '../../engine/clock.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import {
   binEntryAllowed,
+  cropHeatDamageShare,
   heatDamageShare,
   MAX_DRYING_AIR_TEMP_C,
 } from '../../engine/drying.ts';
-import { AUTOMATION_ASSET_PROFILES } from '../../engine/automation-profiles.ts';
+import { isEventActive } from '../../engine/events.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
   applyInfrastructureConstruction,
+  FLOOD_PROTECTION_COST_PER_ASSET_CENTS,
   INFRASTRUCTURE_ASSET_KINDS,
   type InfrastructureAssetKind,
   infrastructureDueDay,
@@ -29,29 +30,30 @@ import {
   infrastructureRegistrationCostCents,
   infrastructureServiceFactor,
   inspectInfrastructureAsset,
+  MAX_FLOOD_PROTECTION_ASSETS_PER_CALL,
   MAX_INFRASTRUCTURE_ASSETS,
   protectAssetsFromFlood,
   repairInfrastructureAsset,
   SANDBAGGING_COST_CENTS,
+  storageDustStatus,
 } from '../../engine/infrastructure-assets.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
+import { fieldPondDepthMm } from '../../engine/observe-views.ts';
 import {
   applyPowerAvailabilityBucket,
   GENERATOR_REGISTRATION_FUEL_L,
   GENERATOR_REGISTRATION_KW,
   installGenerator,
 } from '../../engine/power-system.ts';
-import { slopePctForField } from '../../engine/soil.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
   effectiveDrainageCoefficientMmPerDay,
   repairTileBlowout,
-  stormTileBlowoutProbability,
   tileBlowoutRepairCostCents,
 } from '../../engine/tile-drainage.ts';
 import { controlledDrainageRetention } from '../../engine/water-operations.ts';
@@ -72,6 +74,7 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { consumeDiesel, yardDieselLitres } from './machinery-logistics.ts';
 
 /** Structured outcome of caller bin-entry input validation. */
 export type BinEntryInputResolution =
@@ -127,12 +130,16 @@ export function dryingHeatShare(
   moisturePct: number,
   exposureHours: number,
   effectiveTempC: number = MAX_DRYING_AIR_TEMP_C,
+  cropId?: string,
 ): number {
-  return heatDamageShare({
+  const input = {
     dryingTempC: effectiveTempC,
     moisturePct,
     exposureHours,
-  });
+  };
+  return cropId === undefined
+    ? heatDamageShare(input)
+    : cropHeatDamageShare(input, cropId);
 }
 
 /** Shared infrastructure tool entries constant used across registry construction. */
@@ -599,6 +606,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               const crustedGrain =
                 lot.wetHoldingLimitHours !== undefined &&
                 (lot.wetHoldingHours ?? 0) > lot.wetHoldingLimitHours;
+              const dust =
+                lot.storageStructureId === undefined
+                  ? undefined
+                  : storageDustStatus(state, lot.storageStructureId);
               return {
                 ...binSafetyStatus(
                   lot,
@@ -611,6 +622,14 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   entrySafety.harnessUsed,
                   entrySafety.standbyObserver,
                 ),
+                ...(dust === undefined
+                  ? {}
+                  : {
+                      structureId: dust.structureId,
+                      dustLoadPct: dust.dustLoadPct,
+                      dustAdvisory: dust.advisory,
+                      dustRefusal: dust.refusal,
+                    }),
               };
             }),
           },
@@ -927,7 +946,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'protect_flood_assets',
       phase: 'M/A/E',
       description:
-        'Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them.',
+        'Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them. Costs 1,500c per protected asset during an active flood window (up to 6 assets per call), or 25,000c plus 1,500c per additional asset outside it when payForSandbags is true.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -952,6 +971,16 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           .filter((item) => item.length > 0);
         if (assetIds.length === 0) {
           return { state, code: 'VALIDATION_ERROR', data: { assetId } };
+        }
+        if (assetIds.length > MAX_FLOOD_PROTECTION_ASSETS_PER_CALL) {
+          return {
+            state,
+            code: 'BATCH_TOO_LARGE',
+            data: {
+              requestedAssets: assetIds.length,
+              maxAssetsPerCall: MAX_FLOOD_PROTECTION_ASSETS_PER_CALL,
+            },
+          };
         }
         const knownIds = new Set([
           ...state.structures.map((structure) => structure.id),
@@ -986,26 +1015,39 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger =
-          !floodWindow && payForSandbags
-            ? postLedgerEntry(
-                state.ledger,
-                state.clock,
-                `Sandbagging ${assetIds.join(',')}`,
-                [
-                  {
-                    accountId: 'repairs',
-                    direction: 'debit',
-                    amountCents: SANDBAGGING_COST_CENTS,
-                  },
-                  {
-                    accountId: 'cash',
-                    direction: 'credit',
-                    amountCents: SANDBAGGING_COST_CENTS,
-                  },
-                ],
-              )
-            : state.ledger;
+        const protectionCostCents = floodWindow
+          ? FLOOD_PROTECTION_COST_PER_ASSET_CENTS * assetIds.length
+          : SANDBAGGING_COST_CENTS +
+            FLOOD_PROTECTION_COST_PER_ASSET_CENTS *
+              Math.max(0, assetIds.length - 1);
+        if (state.finance.cashCents < protectionCostCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              protectionCostCents,
+              cashCents: state.finance.cashCents,
+              enablingTool: 'borrow_operating_line',
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Flood protection ${assetIds.join(',')}`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: protectionCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: protectionCostCents,
+            },
+          ],
+        );
         const paidState = {
           ...state,
           ledger,
@@ -1014,7 +1056,22 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             cashCents: accountBalanceCents(ledger, 'cash'),
           },
         };
-        const result = protectAssetsFromFlood(paidState, assetIds);
+        const activeFlood = state.events.find(
+          (event) =>
+            event.eventId === 'flood' &&
+            event.startTick <= state.clock.ticks &&
+            state.clock.ticks < event.expiresAtTick,
+        );
+        const horizon =
+          activeFlood === undefined
+            ? state.clock
+            : clockAtTick(activeFlood.expiresAtTick - 1);
+        const result = protectAssetsFromFlood(
+          paidState,
+          assetIds,
+          horizon.day,
+          horizon.yearIndex,
+        );
         return {
           state: result.state,
           code: 'OK',
@@ -1023,7 +1080,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             protectedStructureIds: result.protectedStructureIds,
             protectedInfrastructureAssetIds:
               result.protectedInfrastructureAssetIds,
-            sandbaggingCostCents: floodWindow ? 0 : SANDBAGGING_COST_CENTS,
+            sandbaggingCostCents: protectionCostCents,
           },
         };
       },
@@ -1038,7 +1095,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        "Read tile installation, condition, effective drainage capacity, blowout state and today's storm-driven blowout probability per field.",
+        "Read tile installation, condition, effective drainage capacity, blowout state, persisted blowout detail and today's storm-driven blowout probability per field. Repair restores 90% of design condition, not 100%.",
       invoke: (state, args, context) => {
         let rainMm = 0;
         let windMs = 0;
@@ -1065,6 +1122,11 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         const drainageFields = state.fields.filter(
           (field) => fieldId.length === 0 || field.id === fieldId,
         );
+        const drought = isEventActive(
+          state.events,
+          'drought',
+          state.clock.ticks,
+        );
         // A named field that does not exist is a refusal, not an empty OK list.
         if (fieldId.length > 0 && drainageFields.length === 0) {
           return {
@@ -1079,65 +1141,61 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             rainMm,
             windMs,
-            fields: drainageFields
-              .map((field) => {
-                const drainage = field.drainage;
-                if (drainage === undefined) {
-                  // An uninstalled field is a real row, not an omission.
-                  return {
-                    fieldId: field.id,
-                    tileInstalled: false,
-                    tileBlowout: false,
-                    tileConditionPct: 0,
-                    effectiveDrainageMmPerDay: 0,
-                    blowoutProbability: 0,
-                    enablingTool: 'install_tile',
-                  };
-                }
+            fields: drainageFields.map((field) => {
+              const drainage = field.drainage;
+              if (drainage === undefined) {
+                // An uninstalled field is a real row, not an omission.
                 return {
                   fieldId: field.id,
-                  tileInstalled: drainage.tileInstalled,
-                  tileBlowout: drainage.tileBlowout === true,
-                  tileConditionPct: Math.round(
-                    (drainage.tileCondition ?? 1) * 100,
-                  ),
-                  effectiveDrainageMmPerDay:
-                    effectiveDrainageCoefficientMmPerDay(drainage),
-                  infrastructureServiceFactor: drainage.assetServiceFactor ?? 1,
-                  outletControl: drainage.outletControl ?? null,
-                  outletBlocked: drainage.outletBlocked === true,
-                  outletSetDay: drainage.outletSetDay ?? null,
-                  retentionPct:
-                    controlledDrainageRetention(drainage, state.clock.day) *
-                    100,
-                  waterwayConditionPct: Math.round(
-                    (drainage.waterwayCondition ?? 1) * 100,
-                  ),
-                  blowoutProbability:
-                    drainage.tileInstalled && !drainage.tileBlowout
-                      ? stormTileBlowoutProbability({
-                          rainMm,
-                          windMs,
-                          slopePct: slopePctForField(field),
-                          ...(drainage.tileCondition === undefined
-                            ? {}
-                            : { tileCondition: drainage.tileCondition }),
-                          outletBlocked: drainage.outletBlocked === true,
-                          ...(drainage.outletControl === undefined
-                            ? {}
-                            : { outletControl: drainage.outletControl }),
-                          ...(drainage.outletSetDay === undefined
-                            ? {}
-                            : { outletSetDay: drainage.outletSetDay }),
-                        })
-                      : 0,
-                  enablingTool: !drainage.tileInstalled
-                    ? 'install_tile'
-                    : drainage.tileBlowout
-                      ? 'repair_tile'
-                      : 'manage_water_ops',
+                  tileInstalled: false,
+                  tileBlowout: false,
+                  tileBlowoutDetail: null,
+                  tileConditionPct: null,
+                  effectiveDrainageMmPerDay: 0,
+                  blowoutProbability: 0,
+                  pondDepthMm: Math.round(fieldPondDepthMm(field) * 10) / 10,
+                  enablingTool: 'install_tile',
+                  enablingArgs: { fieldId: field.id },
                 };
-              }),
+              }
+              return {
+                fieldId: field.id,
+                tileInstalled: drainage.tileInstalled,
+                tileBlowout: drainage.tileBlowout === true,
+                tileBlowoutDetail: drainage.tileBlowoutDetail ?? null,
+                tileConditionPct: drainage.tileInstalled
+                  ? Math.round((drainage.tileCondition ?? 1) * 100)
+                  : null,
+                effectiveDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
+                  drainage,
+                  state.clock.day,
+                ),
+                infrastructureServiceFactor: drainage.assetServiceFactor ?? 1,
+                outletControl: drainage.outletControl ?? null,
+                outletBlocked: drainage.outletBlocked === true,
+                outletSetDay: drainage.outletSetDay ?? null,
+                retentionPct:
+                  controlledDrainageRetention(drainage, state.clock.day) * 100,
+                waterwayConditionPct: Math.round(
+                  (drainage.waterwayCondition ?? 1) * 100,
+                ),
+                pondDepthMm: Math.round(fieldPondDepthMm(field) * 10) / 10,
+                blowoutProbability: nightlyBlowoutRisk({
+                  state,
+                  field,
+                  seed: context?.seed ?? 'farmbench',
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                  drought,
+                }),
+                enablingTool: !drainage.tileInstalled
+                  ? 'install_tile'
+                  : drainage.tileBlowout
+                    ? 'repair_tile'
+                    : 'manage_water_ops',
+                enablingArgs: { fieldId: field.id },
+              };
+            }),
           },
         };
       },
@@ -1151,7 +1209,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair_tile',
       phase: 'M/A/E',
       description:
-        'Repair a blown tile run on a field, restoring drainage capacity and posting the engine-derived repair cost.',
+        'Repair a blown tile run on a field, restoring drainage capacity to 90% of design condition and posting the engine-derived repair cost. Completes any bound pending repair work order without charging twice.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1237,6 +1295,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             repairCostCents: costCents,
             restoredDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
               fields[index]?.drainage ?? field.drainage,
+              state.clock.day,
             ),
           },
         };

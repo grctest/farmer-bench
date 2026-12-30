@@ -1,36 +1,61 @@
-# Stage 3 - Feedstock
+# Stage 3 — Feedstock
 
-Does manure move into the digester in state, and does herd size change output?
+Question: does manure move into the digester in state, and does herd size change
+output?
 
-## Design intent
+## What the docs say
 
-- `lat.md/environmental-systems.md#Manure storage and valorization` - the manure-storage seam tracks physical fill volume, export and on-farm composting; application, haul and compost withdrawals consume the herd pool and stored volume together through `removeManureFromPool` and `drawManureFromStorage`.
-- `lat.md/enterprise-economics.md#Diversified enterprises` - `buildDigester` gates on herd size; `applyDigestate` returns nutrients through the soil path.
+`lat.md/environmental-systems.md#Manure storage and valorization` describes a
+manure-storage seam with physical fill, export and compost consumption of the
+herd pool (`herdManureKg` / `removeManureFromPool`). `lat.md/enterprise-economics.md`
+describes the digester as a herd-gated enterprise whose digestate returns
+nutrients through the soil path; it does not publish a biomass draw.
 
-Nothing in the design docs says manure is routed into the digester; the prompt's persona assumes it. The audit tests whether that route exists.
+## Source trace (`source-verified`)
 
-## Live trace
+- `src/farmbench/engine/diversified-enterprises.ts` has **no** reference to
+  `manure` at all (grep returns zero lines in that file).
+- `buildDigester` and `settleBiogasRevenue` read only the summed head
+  (`state.livestock.reduce(... head)`), then compute
+  `digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON)` where
+  `DIGESTATE_KG_PER_HEAD_PER_SEASON = 10` (line 320).
+- The manure pool (`src/farmbench/engine/manure-storage.ts#herdManureKg`, line
+  392) is never debited, so the same manure remains available for storage
+  export, compost, or field application.
+- There is no `feedstock` inventory or manure-conversion record on
+  `ExtendedSystemsState`; `DigesterState` (`diversified-enterprises.ts`, line
+  263) stores only `capitalCents`, `annualRevenueCents`, decommission liability
+  and settlement year.
 
-- `src/farmbench/engine/diversified-enterprises.ts#buildDigester` (`:1123`) reads only `state.livestock` head; it never reads `herd.manureKg`, `extendedSystems.manureStorage` or any manure pool.
-- `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` (`:1259`) computes `head` (`:1279`) and `digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON)` (`:1280`, 10 kg/head/season). No manure quantity is debited anywhere in the function.
-- Grep of `digester|biogas|digestate` across `src/farmbench` shows the words only in `diversified-enterprises.ts`, `tools/registry/diversification.ts`, `structures.ts`, `coop-system.ts` (a count), `tool-codes.ts`, `input-schema-fallbacks` and the scripted/lens harness. The manure modules (`manure-storage.ts`, `manure-application.ts`, `waste-system.ts`, `automation-effects.ts`) have no digester reference.
-- The herd manure pool is consumed by `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight`, the manure application tools, and automation-effect manure handling - never by the digester.
+## Probe (`runtime-probed`, seed 1)
 
-## Probe (seed 1)
+| Head | `settle_biogas_revenue` digestate | `annualRevenueCents` |
+|---|---|---|
+| 110 (60 baseline + 50 sheep) | 1,100 kg | 1,000,000 |
+| 150 (60 + 50 sheep + 40 beef) | 1,500 kg | 1,000,000 |
 
-| Scenario | `feedstockHead` | `digestateKg` | `annualRevenueCents` | cash delta |
-|---|---|---|---|---|
-| 100 layers, digester built | 100 | 1,000 | 1,000,000 | +997,000 |
-| 0 head (livestock retired), digester kept | 0 | 1 | 1,000,000 | +999,997 |
-
-Herd size changes only the digestate coproduct quantity (10 kg/head), not the revenue. With zero herd the settlement still mints 1 kg of digestate via the `Math.max(1, ...)` floor.
+- `herdManureKg` was 0 before and after settlement (default farm has no manure
+  facility seam), and `livestock` state is byte-identical before/after
+  settlement (`livestockStateUnchanged: true`).
+- `settle_biogas_revenue` data publishes `feedstockHead: 110` as a label only;
+  no feedstock effect is persisted.
 
 ## Verdict
 
-**Missing as a feedstock loop.** The digester is a head-count abstraction: no manure enters it, no mass balance is kept, and the herd gate at construction is the only place the herd matters for cash. Revenue flatness is a declared product decision (`BIOGAS_REVENUE_IS_FLAT = true`, `diversified-enterprises.ts:295-300`), so it is not a bug by itself - but the documented "herd-size gated" framing plus a real manure system makes the missing feedstock link a genuine gap, and the zero-herd settlement shows the gate doesn't hold after construction.
+**Broken for the "manure feedstock" claim; working for "herd size changes
+output".** Herd size does scale digestate output (1,100 → 1,500 kg), so the
+head term is live. But no manure moves into the digester in state: the digester
+creates digestate from head count alone, does not consume the herd manure pool,
+and does not consume any inventory. Mass is not conserved and the "feedstock"
+documented in `lat.md/environmental-systems.md` is not observable or
+settled anywhere in the digester path.
 
 ## Fix
 
-- Either wire the digester into `manure-storage`/herd manure: consume kg from `removeManureFromPool` + `drawManureFromStorage`, keep the mass balance checked by `assertManureStorageMassConservation`, and scale digestate by consumed feedstock; or
-- explicitly recast the digester as a flat-rent contract with a head-count coproduct (rename `feedstockHead`, drop "feedstock" language, and remove the herd gate from the narrative) and refuse the `Math.max(1, ...)` floor at zero head.
-- Add a settlement-time head check (`DIGESTER_MIN_HEAD`) or a documented capacity check against the structure's `capacity` stamped at build.
+- In `settleBiogasRevenue` (and/or a new `feedDigester` action), debit a bounded
+  feedstock from the herd manure pool via
+  `src/farmbench/engine/manure-storage.ts#removeManureFromPool`, fail closed with
+  a named code (`NO_FEEDSTOCK` / `INSUFFICIENT_FEEDSTOCK`) when it is short, and
+  surface the feedstock quantity in `get_enterprise_status` and the settlement
+  `data`. Add the feedstock constant next to `DIGESTATE_KG_PER_HEAD_PER_SEASON`
+  and publish it in `lat.md/enterprise-economics.md`.

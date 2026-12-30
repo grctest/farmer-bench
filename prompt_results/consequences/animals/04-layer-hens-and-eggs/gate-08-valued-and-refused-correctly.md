@@ -1,61 +1,36 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Gate verdict: PASS WITH GAPS** - every outlet consumes the persisted lot and herd truth, but
-the range-housing premium is attributed from one arbitrary lot rather than the sold quantity.
+Verdict: **Partially functional** (source-verified).
 
-| Trace field | Evidence |
+Egg and spent-hen outlets consume persisted shell quality, housing, withdrawal, quarantine and safety truth; a buyer can refuse abnormal eggs. Four seams remain.
+
+| Trace element | Current source |
 |---|---|
-| Public tool/action and schema | `sell_product product=eggs` (`src/farmbench/tools/registry/markets.ts#marketsToolEntries` -> `sellLivestockProduct`); direct channel sale (`src/farmbench/tools/registry/market-channels.ts` -> `sellLivestockProduct`); `process_livestock` -> spent-hens; `send_to_processing` for spent hens; donation (`src/farmbench/engine/community.ts#donationOutletDecision`). |
-| Registration/availability predicate | Livestock domain present; `sell_product` also available for processed goods. |
-| Handler | `sellLivestockProduct`; `donationOutletDecision`; `neighbourSaleBlock`. |
-| Engine mutation | Inventory lot quantities/values decremented; for matching cull products live head is removed through `removeHeadAndValue`; ledger posted. |
-| Scheduler/Night caller | None at sale time; the Night cold-chain block sets lot grade beforehand. |
-| Persisted state | Lot `grade`, `eggContaminationPct`/`storageQuality.eggContaminationPct`, `quarantined`, `origin.herdId`; herd `disease`, `treatments`, `clinicalSick`, housing kind. |
-| Observation/alert | Sale refusals with `enablingTool`; `EGG_COLD_CHAIN`/`EGG_STALE` notices; `get_food_safety_status`. |
-| Recovery action | `dispose_contaminated_eggs`, withdrawal completion, quarantine clearance, sale after grade steps. |
-| Buyer/disposal gate | `lotFoodSafetyBlock` -> `LOT_QUARANTINED`; `livestockProductGateBlock` -> herd gate codes; `livestockLotWithdrawalBlock`; residue test (`RESIDUE_REJECTED` with once-keyed fine); `UNSOUND_LOT_GRADES`. |
-| Ledger/NAV settlement | `settlementStageMultiplier = (1+cert) x welfare x honey x (egg shell x housing)`; base `settledLotPriceCents` grade discount; inventory book value removed; margin to `livestock_sales`, shortfall to `losses`. |
-| Exact source symbol | `eggShellQualityMultiplier`, `eggHousingPremiumMultiplier`, `eggLotShellMultiplier` (module-private), `eggChoreGrade` (module-private), `eggLotGrade` (module-private), `EGG_SAFE_STORAGE_TEMP_C`, `settledLotPriceCents`, `GRADE_DISCOUNTS`. |
-| Evidence class | source-verified. |
+| Public tools / actions and schema | `sell_product` (eggs & spent-hens), `send_to_processing`, `cull_livestock`, `manage_livestock action=sell`, `dispose_contaminated_eggs`, `disposeRefusedLot`, `donate`/`insurance`/`salvage`/`collateral` outlets (`sharedOutletLotBlock`). |
+| Registration / availability predicate | `sell_product` available for livestock products; other outlets via their own tools. |
+| Handler | `sellLivestockProduct`, `livestockProductGateBlock`, `lotFoodSafetyBlock`, `lotSettlementGuard`, `sharedOutletLotBlock`/`lotConsumptionBlock`, `disposeContaminatedEggs`. |
+| Engine mutation | Settlement removes inventory and credits cash; `lotGradeHoldQuarantineBlock` returns `UNSOUND_LOT`, `RESIDUE_HOLD_ACTIVE`; `eggLotShellMultiplier` and `eggHousingPremiumMultiplier` price the persisted truth. |
+| Scheduler / Night caller | `advanceSpeciesChoresNight` steps egg lot grades (A→B→C) with age; `advanceSpeciesChoresNight` floor-egg state feeds the next collection's grade. |
+| Persisted state | Lot `grade`, `quarantined`, `hazardAssay`, `eggContaminationPct` (when written), `storageQuality.{storedYearIndex, storedDay, holdingTempC}`, `origin.herdId`, herd `shellQualityPct`, `housingId`, `disease`, `treatments`. |
+| Observation / alert | `EGG_COLD_CHAIN`/`EGG_STALE`, `FLOOR_EGG_DEGRADED`; `sell_product` refusal data with `enablingTool`; `get_food_safety_status`. |
+| Recovery action | `dispose_contaminated_eggs` (2 500 c once-keyed loss) is the only cure for contamination; a withdrawal lapses via time; a quarantined flock must clear or be depopulated. |
+| Buyer / disposal gate | `livestockSaleGate` on lineage herds, `matchingWithdrawalActive`, `lotWithdrawalProbe`, `lotGradeHoldQuarantineBlock`, `lotFoodSafetyBlock`, `sharedOutletLotBlock`; `eggShellQualityMultiplier` floors at 0.25 and by contamination share. |
+| Ledger / NAV settlement | Sale posts `cash`/`inventory` plus `livestock_sales`; disposal posts `losses`/`cash`; `refusedLotNavHaircutCents` zeroes a refused lot's NAV. |
 
-## What is proven
+## What works
 
-- **One persisted truth at every outlet.** The spot sale, the direct channel sale and donation
-  all resolve the actual inventory lot (never a caller label). `lotFoodSafetyBlock` refuses any
-  quarantined or unsafe lot before inventory moves; the herd gate runs the full
-  `livestockSaleGate` for the lot's source herd (quarantine, standstill, control zone,
-  withdrawal, clinical sickness, certificate); residue testing runs across all sold lots and a
-  failure posts one once-keyed fine and refuses.
-- **Caller labels cannot upgrade.** `eggPremium`, `eggPremiumPct`, `grade`, `qualityStamp`,
-  `buyer` and other override keys are echoed back in `ignoredCallerArgs` and never price. Price
-  keys are rejected as `INVALID_SALE` ("product price is catalog-controlled").
-- **Grade is settled at collection**, persisted on the lot, and only stepped down later: shell
-  < 80 -> B; range facility -> `free-range A`; stored lot B/C from the cold-chain block. The
-  `eggLotShellMultiplier` (B 0.6, C 0.5) and canonical grade discount (B 0.1, C 0.28) both
-  apply, so a downgraded lot prices below an A lot.
-- **Spent-hen outlet**: `spent-hens` maps to `layer`, and processing/auction paths remove live
-  head once via `removeHeadAndValue` (lots carry `sourceHerdId`/`headAlreadyRemoved` so a later
-  catalog sale cannot remove the same head twice).
-- **Refusal of abnormal eggs**: a contaminated or quarantined egg lot is refused at every
-  product outlet (`LOT_QUARANTINED`), and the documented cure is the paid disposal.
+- **Shell grade pricing:** `eggLotGrade`/`eggChoreGrade` settle `'B'` below shell 80; `eggLotShellMultiplier` prices B 0.6 / C 0.5 at every outlet; a caller `grade`/`eggPremium` is in `ignoredLotOutletArgs`.
+- **Housing premium:** `eggHousingPremiumMultiplier` reads the origin herd's housing (range 1.12, confinement 1.0) — a caller cannot claim range.
+- **Withdrawal/quarantine:** `livestockProductGateBlock` blocks egg sale while the lineage flock is quarantined/withdrawn; `lotWithdrawalProbe` carries per-lot lineage.
+- **Contamination:** a lot with `eggContaminationPct > 0` is refused at every outlet and the cash multiplier is floored by the same share.
+- **Cold storage:** `EGG_STALE_DAYS 21` steps a cold lot to B; warm branch exists but needs `holdingTempC`.
+- **Spent-hens:** `send_to_processing` prices layers at the spent-hen rate under the same sale gate.
 
-## What is not proven / gaps
+## Remaining seams
 
-- **Range premium attribution.** `eggHousingPremiumMultiplier` is called with one source herd
-  picked from the first egg lot with a resolvable origin (or the first layer herd). The sale
-  settles all matching egg lots together, so a mixed-origin sale - or a sale of confinement
-  eggs while a range lot sits first in inventory - earns the 1.12 range premium on the whole
-  quantity. FB-LY-05 (part of the housing finding; Medium).
-- **Shell multiplier is farm-wide, not lot-scoped.** `eggShellQualityMultiplier` averages every
-  laying flock and takes the minimum multiplier across every stored egg lot, so one poor flock
-  or one B lot discounts an unrelated A lot. It is conservative (cannot overpay), but it is not
-  an attribution of the lot sold. Noted, not filed as a defect.
-- **Warm-storage refusal cannot happen** because no egg lot can carry `holdingTempC > 7`
-  (FB-LY-01); only the 21-day stale step is live.
-- **Manual contaminated lots have no contamination share** (`quarantined` but
-  `eggContaminationPct` absent), so `dispose_contaminated_eggs` refuses them with
-  `LOT_NOT_CONTAMINATED` even though they are blocked as `UNSOUND_LOT`. FB-LY-03 (High).
-- Donation consumes the lot-level gate but not the herd withdrawal clock
-  (`sharedOutletLotBlock` is called without `withdrawalActive`), so eggs from a
-  withdrawal-active flock can be donated, not sold. FB-LY-11 (Medium).
-- There is no distinct buyer entity that refuses C-grade eggs: they are sold at a discount.
+1. **F-01** — the two manual collection writers (`performSpeciesChore collect_eggs` and `collectLivestock` eggs) set `grade:'contaminated'` + `quarantined:true` but never `eggContaminationPct`; `eggLotContaminationShare` returns 0, so `dispose_contaminated_eggs` returns `LOT_NOT_CONTAMINATED` and the lot is refused via `sample_lot` rather than the documented cure.
+2. **F-03** — warm cold-chain branch (`EGG_WARM_HAIRCUT_DAYS 7`, `EGG_WARM_SPOIL_DAYS 14`) is unreachable because no egg writer stamps `holdingTempC`.
+3. **F-09** — after depopulation, `lineageHerds = []` and `sellLivestockProduct` never reads `extendedSystems.diseaseControlZones`; a stored egg lot from the depopulated HPAI flock can be sold despite the live control zone.
+4. **F-10** — the primary egg sale path calls `lotFoodSafetyBlock` + `lotSettlementGuard` but not `lotGradeHoldQuarantineBlock`; a lot whose only defect is an `UNSOUND_LOT_GRADES` grade (without `quarantined`) would price at the default grade discount instead of refusing. Current writers pair `contaminated` with `quarantined:true`, so the observable case is masked.
+
+Evidence class: source-verified.

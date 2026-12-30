@@ -1,0 +1,16 @@
+{
+  "seed1": {
+    "totalPrecipMm": 201.7,
+    "maxDailyRainMm": 11,
+    "maxDailyRainDay": 45,
+    "best7DayRainMm": 22.2,
+    "best7DayStart": 31
+  },
+  "seed2": {
+    "totalPrecipMm": 745.6,
+    "maxDailyRainMm": 57.4,
+    "maxDailyRainDay": 79,
+    "best7DayRainMm": 110.3,
+    "best7DayStart": 77
+  }
+}

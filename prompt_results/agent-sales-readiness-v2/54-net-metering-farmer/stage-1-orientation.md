@@ -1,30 +1,79 @@
-# Stage 1 - Orientation before decisions
+# Stage 1 — Orientation
 
-Persona move: on day 1 the agent asks "what is my power state, is there an outage, and can I earn anything from export before I commit capital?"
+## Question
 
-Docs consulted: `lat.md/land-water.md#Farm utilities`, `lat.md/tools.md#Observations`, `lat.md/tool-catalog.md#Observation and memory`, `lat.md/enterprise-economics.md#Final energy settlement guards`, `lat.md/scoring.md#NAV and outcomes`.
+Does `buildObservation` surface power state, outage flags and any export/credit
+term before decisions?
+
+## What the agent sees
+
+- `buildObservation` in `src/farmbench/engine/observe.ts:5509` projects
+  `infrastructure` from `src/farmbench/engine/observe-views.ts:3977`
+  (`projectInfrastructureView`).
+- When a power seam exists, `observation.infrastructure.power`
+  (`src/farmbench/engine/observe-views.ts:4157-4214`) publishes:
+  `gridUp`, `cause`, `outageDaysRemaining`, `outageNights`,
+  `outageFuelUsedL`, `outageFuelCostCents`, `lastOutage`, `generatorFuelL`,
+  `generatorKw`, `autoTransfer`, `installedAutomationLoadKw`,
+  `generatorReserveHours`, `pausedAutomation`, `criticalLoads`, and the export
+  terms: `exportMeterKwh`, `exportTariffCentsPerKwh`, `exportCreditCents`,
+  `exportGridDown`, `exportedKwh`, `exportCreditTotalCents`.
+- Conversion opportunity is visible before any commitment:
+  `observation.diversified.energyQuotes` is built in
+  `src/farmbench/engine/observe.ts:6380-6400` from
+  `energyConversionQuote` (`src/farmbench/engine/diversified-enterprises.ts`),
+  exposing capital, annual revenue and payback per technology.
+- The opportunity slice carries `sell_power_export`
+  (`src/farmbench/engine/profit-opportunities.ts:355-360`), which is also in
+  `PERSONA_CRITICAL_OPPORTUNITY_IDS` (`src/farmbench/engine/observe.ts:200-212`).
+
+## Probe (`--seed 1`)
+
+- `get_observation` at day 1 morning: `code: OK`,
+  `infrastructure.power: null`, `diversified.energyQuotes.length: 2`.
+- `get_power_status`: `power: null`, `available: true`,
+  `exportQuote: { exportableKwh: 0, tariffCentsPerKwh: 8, buyCentsPerKwh: 8,
+  gridDown: false, creditCents: 0 }`, `gridExportShare: 0.5`,
+  `settlementDueDay: 365`.
+- After `convert_field_to_energy` (solar, 1 acre, F-001): observation exposes
+  the `sell_power_export` opportunity row.
 
 ## What works
 
-- `buildObservation` projects a live `infrastructure.power` block whenever the power seam exists: `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`, `generatorKw`, `autoTransfer`, `installedAutomationLoadKw`, `generatorReserveHours` and the paused-automation list with its asset ids - `src/farmbench/engine/observe-views.ts#projectInfrastructureView` (power block at `:2898-2916`), consumed by `src/farmbench/engine/observe.ts#buildObservation` (`infrastructure: infrastructureView` at `:4622`).
-- Outage and refuel deadlines are projected into the deadline wall - `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`:939-965`), and outage/fuel alerts at `:1713-1721` and `:3239-3250`.
-- `get_power_status` is a real read-only `*`-phase tool that publishes the power state, availability, generator reserve, low-reserve alert, export quote, grid export share, settlement due day, last export day and a hypothetical standalone surplus - `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`:973-1043`).
-- The opportunity catalogue has both `energy` ("Convert a field to energy contracts", `convert_field_to_energy`) and `sell_power_export` ("Settle metered power exports at the engine tariff") - `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (`:203-205`, `:353-358`), and `sell_power_export` gets a reserved persona slot in observation selection - `src/farmbench/engine/observe.ts#PERSONA_CRITICAL_OPPORTUNITY_IDS` (`:134-147`).
+- Once the power seam exists, every outage and export field is in the
+  observation, so an agent can plan around an outage or the export tariff
+  without re-reading status.
+- The conversion quote (capital, annual revenue, payback) is surfaced before
+  the field is converted.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **The opening farm has no power seam at all.** `buildStartingState` creates no `extendedSystems.power` (`src/farmbench/engine/scenario.ts` has no power/generator write), so `infrastructure.power` is `null` until the first outage report or generator purchase. `powerAvailable` deliberately returns `true` with no seam (`src/farmbench/engine/power-system.ts#powerAvailable`, `:233-242`), so the agent starts "powered" with no grid tie and no electric bill. That is legacy-compatible but it means orientation shows nothing about power on day 1.
-2. **The export/credit term is absent from the power block.** Export meter, tariff and credit appear only in the `sales.energyExport` slice, and only when `exportMeterKwh > 0` (or a digester NAV delta exists): `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`:1790-1801`). Before the day-365 settlement there is no export term in the observation at all; the agent must know to call `get_power_status`.
-3. **The net-metering opportunity is undiscoverable until after conversion.** `opportunityAvailable('sell_power_export')` is true only with an export meter, an energy site or a digester - `src/farmbench/engine/profit-opportunities.ts` (`:640-645`). A fresh farm therefore sees no sell-side power lever; the only way in is to find `convert_field_to_energy` in the tool index or read `get_power_status`.
-4. **A `generator_refuel` deadline can name a generator that does not exist** when an outage creates the seam with `generatorKw: 0` and `generatorFuelL: 0` (`src/farmbench/engine/power-system.ts#reportGridOutage`, `:312-318`; `src/farmbench/engine/observe-alerts.ts`, `:955-964`). `refuel_generator` then returns `UNKNOWN_ID` ("no installed automatic-transfer generator") - `src/farmbench/tools/registry/infrastructure.ts` (`:780-787`). See F54-L3.
+- **Observation hides the export tariff on a virgin farm.** The projection is
+  guarded by `powerSeam === undefined ? null : {...}` at
+  `src/farmbench/engine/observe-views.ts:4158`, so a fresh farm's
+  `observation.infrastructure.power` is `null` — no tariff, no meter, no
+  `exportGridDown`. An agent that only reads observation will not discover the
+  8 c/kWh export tariff until it calls `get_power_status` or creates a power
+  seam (buy a generator or report an outage). Low severity.
+- **The `sell_power_export` opportunity points at the wrong tool.**
+  `src/farmbench/engine/profit-opportunities.ts:355-360` sets
+  `tool: 'settle_energy_contracts'` for the `sell_power_export` opportunity,
+  even though the settlement tool is `sell_power_export` /
+  `settle_power_export`. The row is also "available" as soon as an energy site
+  exists, before the meter has any kWh, so it can lead an agent to a metering
+  step rather than the settlement tool. Low severity.
 
 ## Fix
 
-- Extend the `infrastructure.power` projection with `exportMeterKwh`, `exportTariffCentsPerKwh`, `exportCreditCents` and `settlementDueDay` so orientation carries the export term before decisions, not only after the meter is credited.
-- Keep the `energy` opportunity visible with its `convert_field_to_energy` prerequisite (or a `requires` string) instead of hiding the whole net-metering family until capital is already committed.
-- Gate the `generator_refuel` deadline on `generatorKw > 0` (and point it at `buy_automation` when no generator is installed).
+1. Emit a tariff-only constant (`exportTariffCentsPerKwh`, `exportGridDown:
+   false`, `exportMeterKwh: 0`) in `projectInfrastructureView` even when the
+   power seam is undefined, instead of returning `null`.
+2. Point the `sell_power_export` opportunity at `sell_power_export` once
+   `exportMeterKwh > 0`; otherwise keep the conversion/settlement hint as a
+   separate row.
 
-## Evidence summary
+## Evidence class
 
-- Works: `observe-views.ts#projectInfrastructureView` -> `observe.ts#buildObservation`; `operations.ts#get_power_status`; `profit-opportunities.ts#PROFIT_OPPORTUNITIES`.
-- Gap: no power seam in the opening state; export term only in the post-settlement sales slice; opportunity gated on already-owned energy state.
+`runtime-probed` (`probes/probe-net-metering.seed1.out`: `orientation`,
+`openingPowerStatus`) plus `source-verified` (`observe.ts`,
+`observe-views.ts`, `profit-opportunities.ts`).

@@ -1,0 +1,76 @@
+{
+  "seed": "1",
+  "handoff": {
+    "plantCode": "OK",
+    "orderStatus": "active",
+    "populationFactorFromCells": 0.004761904761904762,
+    "transplantHealthFactor": 0.9,
+    "transplantBonusPct": 0.01,
+    "seedQualityBeforeBonus": 0.5,
+    "cropCatalogMaxYield": 2000,
+    "cropReferencePriceCents": 35,
+    "fieldAcres": 40
+  },
+  "counterfactual": {
+    "coldHandoff": {
+      "populationFactor": 0.004285714285714286,
+      "seedQuality": 0.505,
+      "yieldPotentialPerAcre": 3.6792857142857143,
+      "fullFieldPotentialValueCents": 4121,
+      "testWeightLbPerBu": 61
+    },
+    "warmNight": {
+      "populationFactor": 0.004761904761904762,
+      "seedQuality": 0.51,
+      "yieldPotentialPerAcre": 4.128571428571429,
+      "fullFieldPotentialValueCents": 4624,
+      "testWeightLbPerBu": 61.1
+    },
+    "yieldLossShare": 0.10882352941176476,
+    "valueLossCents": 503
+  },
+  "bonusRoundingByCrop": [
+    {
+      "cropId": "pumpkin",
+      "profileBonusPct": 0.02,
+      "warmBonusPct": 0.02,
+      "coldBonusPctAt0_9": 0.02,
+      "coldBonusPctAt0_95": 0.02
+    },
+    {
+      "cropId": "dry_bean",
+      "profileBonusPct": 0.015,
+      "warmBonusPct": 0.02,
+      "coldBonusPctAt0_9": 0.01,
+      "coldBonusPctAt0_95": 0.01
+    },
+    {
+      "cropId": "potato",
+      "profileBonusPct": 0.025,
+      "warmBonusPct": 0.03,
+      "coldBonusPctAt0_9": 0.02,
+      "coldBonusPctAt0_95": 0.02
+    },
+    {
+      "cropId": "sugar_beet",
+      "profileBonusPct": 0.02,
+      "warmBonusPct": 0.02,
+      "coldBonusPctAt0_9": 0.02,
+      "coldBonusPctAt0_95": 0.02
+    },
+    {
+      "cropId": "cut_flowers",
+      "profileBonusPct": 0.02,
+      "warmBonusPct": 0.02,
+      "coldBonusPctAt0_9": 0.02,
+      "coldBonusPctAt0_95": 0.02
+    },
+    {
+      "cropId": "sunflower_flowers",
+      "profileBonusPct": 0.025,
+      "warmBonusPct": 0.03,
+      "coldBonusPctAt0_9": 0.02,
+      "coldBonusPctAt0_95": 0.02
+    }
+  ]
+}

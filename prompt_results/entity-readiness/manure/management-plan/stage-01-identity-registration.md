@@ -1,40 +1,56 @@
-# Stage 1 — Identity and registration (`mmp`)
+# Stage 1 — Identity and registration
 
-**Verdict: Partially functional.** The MMP duty is a live, priced, state-derived compliance obligation with a single filing authority and a single storage-facility registry. What fails the "exactly one registry entry / all tables load it" premise is that the three named tables are **not** the MMP registry: MMP lives in `manure-management.ts` + `file_report(report_type=mmp)`. The identity split is documented drift (MMP-L6/MMP-L7), while the strict threshold (MMP-L1), alias/schema gaps (MMP-L2/MMP-L3) and verification-only filing (MMP-M1) are the material gaps.
+**Verdict: Partially functional (source-verified).**
 
-**Evidence frame:** seed `1`, `standard`, default opening, 365-day horizon (recorded). All current statements **source-verified**; no runtime probe.
+The MMP is a real, priced compliance entity, but the prompt's stated storage table placement does not exist and the required initial filing has no deadline (MMP-01).
 
-## Evidence matrix
+## What the entity is
 
-| Gate | Claim / source symbol | Evidence class |
-|---|---|---|
-| Exposed | `manureManagementStatus` (`engine/manure-management.ts:204-325`); `get_mmp_status` at `tools/registry/compliance.ts:774-798`, `phase '*'`, domain `compliance`, read-only; `file_report` at `:480-517`, `phase 'M/A/E'`, domain `compliance`; `manage_manure` at `tools/registry/manure-storage.ts:120-372`, order 19.1, domain `field_work`, phase `M/A/E` | source-verified |
-| Registration | `TOOL_REGISTRY` assembled at `tools/registry.ts:133-209`; `TOOL_BY_NAME` throws on duplicates (`:908-917`); `providerVisibleTools` filters placeholders (`:962-969`); no MMP tool is `placeholder: true` | source-verified |
-| Reachable | `availableToolsForState` (`:1054-1088`) filters by phase/`available`/`prerequisite`; `manage_manure` and `get_mmp_status` have no domain prerequisite beyond phase; filing requires `status.mmpRequired` and cash ≥ fee (`tools/registry/compliance.ts:78-89,147-158`) | source-verified |
-| Executed | `file_report(report_type='mmp'|'mmp_initial'|'mmp_annual_update')` → `fileManureManagementPlan` (`:65-277`), posts balanced ledger and persists `ManureManagementPlanFiling`; `manage_manure action=register` → `registerManureFacility` (`manure-storage.ts:343-391`) | source-verified |
-| Effective | Constants `MMP_ANIMAL_UNIT_THRESHOLD=500`, `MMP_INITIAL_FILING_FEE_CENTS=25_000`, `MMP_ANNUAL_FEE_CENTS_PER_AU=15`, `MMP_ANNUAL_FEE_MIN_CENTS=1_500`, `MMP_ANNUAL_FEE_CAP_CENTS=50_000`, `MMP_RECORD_RETENTION_YEARS=5` (`manure-management.ts:17-28`); `MMP_CALIBRATED_FRAMEWORK:63-76`; `MAX_MANURE_FACILITIES=12` (`manure-storage.ts:111`) | source-verified |
-| Observable | `manureManagementStatus` returns `classification`, `initialFilingStatus`, `annualUpdateStatus`, fee quotes, `recordRetentionYears`, `feeCollection`/`filingWorkflow`/`externalSubmission` (`:271-324`); `buildObservation.manureReadinessObservation` (`observe.ts:3847-3952`); `scout_field.manureStorage` (`tools/registry/field-work.ts:973-985`) | source-verified |
-| Settled | Filing posts `professional_fees` debit / `cash` credit and decrements `finance.cashCents` (`tools/registry/compliance.ts:209-216,245-261`); facility registration pays `storage`/cash via `pay` (`manure-storage.ts:371-389`, `pay:252-298`); NAV prices facility once in `structures` (`scoring.ts:789-796`) | source-verified |
-| Durable | `assertManureManagementPlanState` (`state/manure-invariants.ts:128-320`) validates filing ids, retention stamp `filedAt.yearIndex + MMP_RECORD_RETENTION_YEARS`, record refs and chronology; called from `assertStateInvariants` (`:675-679`) on every tick (`tick.ts:109-117`) | source-verified |
+| Property | Value | Source | Evidence |
+|---|---|---|---|
+| Compliance code emitted | `mmp_required` / `safo_exempt` | `manureManagementStatus.classification` (`src/farmbench/engine/manure-management.ts:204`) | `source-verified` |
+| Applicability threshold | `MMP_ANIMAL_UNIT_THRESHOLD = 500`; strict `>` (`mmpApplicable`) | `manure-management.ts:17,144` | `source-verified` |
+| Initial filing fee | `MMP_INITIAL_FILING_FEE_CENTS = 25_000` | `manure-management.ts:19` | `source-verified` |
+| Annual fee rate | `MMP_ANNUAL_FEE_CENTS_PER_AU = 15` | `manure-management.ts:21` | `source-verified` |
+| Annual fee floor / cap | `1_500` / `50_000` | `manure-management.ts:23,25` | `source-verified` |
+| Record retention | `MMP_RECORD_RETENTION_YEARS = 5` | `manure-management.ts:28` | `source-verified` |
+| Construction permit | 25,000¢ at `>= 1_000` AU | `MMP_CALIBRATED_FRAMEWORK` (`manure-management.ts:63`), `mmpConstructionPermitFeeCents` (`:375`) | `source-verified` |
+| Synthetic-N enforcement | `'disabled'` | `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` (`:79`), `mmpCadenceStatus` | `source-verified` |
+| Storage record cap | `MAX_MANURE_FACILITIES = 12` | `manure-storage.ts:109` | `source-verified` |
+| Storage facility kinds | `pit` / `lagoon` / `stockpile` | `MANURE_STORAGE_KINDS` (`manure-storage.ts:87`) | `source-verified` |
+| Storage AU conversion | `1 / 25 = 0.04 AU/kg` | `MANURE_STORAGE_AU_PER_KG_CAPACITY` (`manure-management.ts:35`) | `source-verified` |
+| Rows in `WASTE_DUTY_REGULATIONS` | 11 duties, including `manure_storage` (8,000¢) referencing `nutrient_management_plan` | `waste-system.ts:814` | `source-verified` |
+| Rows in `MANURE_PROFILE_BANDS` | four nutrient profiles (swine/beef/dairy/poultry) | `manure-application.ts:38` | `source-verified` |
 
-## Complete trace
+**Prompt-premise finding (MMP-12):** `MANURE_STORAGE_KINDS`, `WASTE_DUTY_REGULATIONS` and `MANURE_PROFILE_BANDS` do **not** load a `manure management plan` record with 25,000¢ / 15¢/AU. The MMP authority is `src/farmbench/engine/manure-management.ts`; the storage kinds are physical stores, the waste-duty table holds an unrelated `manure_storage` freeboard duty, and the profile bands are nutrient conversions. This is documentation/prompt drift, not a missing implementation.
 
-- **Public tool/action + exact schema.** `get_mmp_status`: generated read-only provider schema (identity/filter/paging), no required args; handler returns `manureManagementStatus` verbatim. `file_report`: hand-written description-driven schema with `report_type` (aliases `mmp`, `manure_management_plan`, `mmp_initial`, `mmp_annual_update`); `manage_manure`: closed `inputSchema` with `additionalProperties: false`, properties `action|verb`, `facilityId`, `kind` (enum `pit|lagoon|stockpile`), `capacityKg`, `kg`, `distanceKm`, `feedstockKg`, `windrowId`, `fieldId`, `dry_run`, plus `if/then` required clauses per action (`tools/registry/manure-storage.ts:36-176`).
-- **Registration / availability predicate.** `TOOL_REGISTRY` is immutable and duplicate-checked; `availableToolsForState` applies phase and state gates. `apply_manure`/`get_mmp_status` are phase `'*'`; `file_report`/`manage_manure` are `M/A/E`.
-- **Handler.** `fileManureManagementPlan` refuses non-applicable farms (`PREREQUISITE` + `get_mmp_status`), refuses annual update before initial, refuses a second initial (`ALREADY_FILED`), computes fee from `status.effectiveAnimalUnits` with the construction-permit quote, verifies cash, stamps `recordsRetainedThroughYearIndex`, appends a filing and posts the fee (`tools/registry/compliance.ts:65-277`). `registerManureFacility` validates kind/capacity/id, uniqueness, the 12-facility cap and cash, then pays and appends the facility (`manure-storage.ts:343-391`).
-- **Engine mutation / persistence.** `ManureManagementPlanState` holds `initialFiledAt`, `initialFeePaid`, `anniversaryMonth/DayOfCropYear`, `lastAnnualFeePaidYearIndex`, `filings` (`state/manure-state.ts:102-110`). `ManureFacilityRecord` holds id/kind/capacity/level/condition (`manure-storage.ts:118-124`).
-- **Scheduler / Night.** No work order is involved in filing or registration; the corresponding Night consumers are `sweepMmpDeadlines` (`finance/lending-night.ts:126`) and `advanceManureStorageNight` (`finance-system.ts:186`).
-- **Invariants.** Full filing validation in `assertManureManagementPlanState`; storage caps and mass conservation in `assertManureStorageMassConservation` and `assertManureStorageState` (both import the exported caps — see *Resolved since prior audit*).
-- **Observation / alert.** `get_mmp_status`; `get_manure_applications`; `buildObservation.manureReadiness`; `manage_manure action:status` publishes `dailyGenerationKg`, `nightFillKg`, per-facility fill/freeboard/daysToFull, `mmpCadence`, `turnDue`, alerts (`tools/registry/manure-storage.ts:210-260`); `scout_field` publishes `manureStorage[]` and `manureStorageEnablingTool`.
-- **Ledger / NAV.** Filing fee `professional_fees`/`cash`; registration `storage`/`cash`; NAV adds facility value to `structures` once and (defect MMP-H2) adds the paid filing fee to `obligations`.
+## Registration / reachability trace
 
-## Findings on this stage
+| Layer | Exact symbol | Behaviour | Evidence |
+|---|---|---|---|
+| Public tool (compliance read) | `get_mmp_status` (`src/farmbench/tools/registry/compliance.ts:788`) | phase `*`, domain `compliance`, no prerequisites, no `available` gate; read-only `manureManagementStatus` | `source-verified` |
+| Public tool (file) | `file_report` (`compliance.ts:483`) | phase `M/A/E`, domain `compliance`; `report_type` `mmp` / `manure_management_plan` / `mmp_initial` / `mmp_annual_update` | `source-verified` |
+| Public tool (manifest) | `manage_manure` (`src/farmbench/tools/registry/manure-storage.ts:125`) | phase `M/A/E`, domain `field_work`, no prerequisites; JSON-Schema-validated actions register/status/haul/sell/pile/turn/apply/dispose | `source-verified` |
+| Public tool (waste read) | `get_waste_status` (`src/farmbench/tools/registry/operations.ts:79`) | phase `*`, domain `operations`; derives due day from persisted pickup or interval | `source-verified` |
+| Public tool (application history) | `get_manure_applications` (`src/farmbench/tools/registry/observe.ts:1217`) | phase `*`, domain `observe`; returns retained application records | `source-verified` |
+| Dispatcher boundary | `invokeToolCore` → `validateToolArgs` (`src/farmbench/runner/dispatcher.ts:1124,1402`) | closed schema + alias expansion + invariant check | `source-verified` |
+| Availability filter | `availableToolsForState` (`src/farmbench/tools/registry.ts:1092`) | none of the above is filtered by phase domain or state; `manure` domain is not a prerequisite anywhere | `source-verified` |
+| Provider visibility | `providerVisibleTools` / `exportToolSchemas` (`registry.ts`) | `placeholder` is false for all five, so they are provider-visible | `source-verified` |
+| Registration predicate | `registerManureFacility` (`manure-storage.ts:341`) | kind ∈ `MANURE_STORAGE_KINDS`, finite `capacityKg >= 1`, non-empty id, unique id (`ALREADY_CONTAINED`), `<= 12` (`RECORD_CAP_EXCEEDED`), cash ≥ cost (`INSUFFICIENT_FUNDS`) | `source-verified` |
+| Cost | `manureFacilityRegistrationCostCents` (`manure-storage.ts:325`) | `round(capacityKg × {pit: 1.2, lagoon: 0.8, stockpile: 0.4})` | `source-verified` |
+| Ledger post | internal `pay` (`manure-storage.ts:266`) | debit `storage`, credit `cash` once via `postLedgerEntry` (`ledger.ts`) | `source-verified` |
+| Observation | `manureReadinessObservation` (`src/farmbench/engine/observe.ts:5337`, spread at `:6033`) | publishes `mmp.planFiled`, cadence, storage list, storage kinds and enabling tools; absent unless plan/seam/records exist | `source-verified` |
 
-- **MMP-L1 (Low):** `mmpApplicable` uses `animalUnits > MMP_ANIMAL_UNIT_THRESHOLD` (`manure-management.ts:144-146`), so exactly 500 AU is `safo_exempt` although the published threshold is 500 and the readout says "at or above" (`tools/registry/manure.ts:750`). The invariant also rejects a filing at exactly 500 (`manure-invariants.ts:215`).
-- **MMP-L2 (Low):** `manage_manure`'s closed schema admits only camelCase `facilityId`/`windrowId`; handler fallbacks `facility_id`/`windrow_id` are rejected by `aliasExpandedSchema` because neither key is in `TOOL_ARG_ALIASES` (`tools/registry-types.ts:270-344`).
-- **MMP-L3 (Low):** `register` action returns `{ facilityId }` and drops `result.data.costCents` (`tools/registry/manure-storage.ts:198-203`), so the priced registration is not corroborable from the tool result.
-- **MMP-L6 (Low):** `MANURE_STORAGE_KINDS` (`manure-storage.ts:89-93`) is `pit|lagoon|stockpile`, `WASTE_DUTY_REGULATIONS` (`waste-system.ts:814-866`) has only a `manure_storage` duty linked to `nutrient_management_plan`, and `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) holds species nutrient profiles. None "loads `mmp` with 25,000¢/15¢/AU"; the MMP authority is `manure-management.ts` + `file_report`.
-- **MMP-L7 (Low):** `get_mmp_status` description says it "does not file plans or charge fees" (`tools/registry/compliance.ts:782`) and `src/farmbench/engine/README.md:166` says "MMP filing and fee collection remain unimplemented"; current source implements both via `file_report`.
-- **MMP-M1 (Medium):** `feeCollection: 'implemented_provisional_simulation_only'`, `filingWorkflow: 'simulation_recorded_unverified'`, `externalSubmission: 'not_performed'` (`manure-management.ts:304-306`, `tools/registry/compliance.ts:266-267`) — honest but no external submission/verification.
+## Effective-AU arithmetic
 
-See [findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit) for resolved historical caveats (field-scout read, hardcoded caps, M-01/M-02/M-03).
+- Opening standard state: catalog facility `facility_swine_finisher_small` = `1000 × 0.4 = 400 AU` + `facility_apiary_yard` (not CFO) = 0 AU; herd 60 layers = 0.6 AU; storage seam absent → `animalUnitCapacity = 400`, `effectiveAnimalUnits = 400` → **`safo_exempt`**.
+- Registering a 3,000 kg pit adds `3,000 × 0.04 = 120 AU` → `520 AU` → **`mmp_required`**, registration cost `3,600¢`.
+- Registering 12,500 kg (500 AU exactly) is still `safo_exempt` because `mmpApplicable` is strictly `>`; 12,501 kg crosses.
+- A herd-only route needs `> 500 / 0.01 = 50,001` layers or `> 500 / 1 = 501` beef cow-calf head.
+
+## Findings
+
+- **MMP-01 (High):** required initial filing has no deadline and no penalty. `sweepMmpDeadlines` returns immediately when `plan.initialFiledAt === undefined`; `manureManagementStatus` only reports `initialFilingStatus: 'required_not_filed'`, and no `complianceRequirements` row is created for an unfiled plan.
+- **MMP-06 (Medium):** `manureManagementStatus.facilities` is built from catalog facilities and housings only; a registered storage facility that raises `animalUnitCapacity` is invisible in `facilities`, which also makes `applicationRules.planRequired.facilityRead` report `not_exposed_barn_card_only`.
+- **MMP-12 (Low):** prompt/table premise drift described above.
+- **MMP-13 (Low):** `activeDomains` adds `'manure'` only after `manureManagementPlan.initialFiledAt` exists, but no tool uses `prerequisite: 'manure'` or `hasDomain(state, 'manure')`; the domain flag is inert.

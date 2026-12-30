@@ -1,37 +1,67 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable / not viable in the 365-day scored horizon.** Evidence class: `source-verified` for wiring; no runtime probe.
+## What the source does (source-only reconciliation)
+
+- **Establishment costs (year 1)**: seed at the catalog rate (1,350,000 seeds/ac
+  × 1¢ = $13,500/ac, WW-02), 90 lb/ac N split, P/K, lime, the Feekes-timed
+  fungicide, 308 L/ha planting operations and machinery fuel are charged through
+  the normal work-order / ledger path (`postLedgerEntry` double-entry,
+  `crop-operations.ts` handlers).
+- **Revenue (year 2)**: `harvestToInventory` mints the graded lot from persisted
+  stand truth; `settledLotPriceCents` settles at the engine quote (600¢/bu spot
+  reference); the contract fallback is 0.8× without a signed buyer; straw mints
+  a separate `straw-bedding` lot. Cash and receivables move via `postLedgerEntry`.
+- **NAV / scoring**: `scoring.ts#scoreFarmRun` marks inventory lots (including
+  stored grain and straw) into the end-of-year NAV, keeping the normalized
+  score basis; `state/invariants.ts#assertStateInvariants` guards state before
+  scoring.
+- **Across the Day-365 save**: because the only valid harvest is at absolute
+  551–566, a 365-day run ends before revenue and carries the autumn costs with
+  an unrealized winter-wheat stand whose value is not settled until year 2. A
+  730-day run carries the stand across the save boundary, and the autumn costs
+  land in year 1 while the harvest revenue lands in year 2.
+- **Repeatability / guards**: `field-history.ts#rotationAcceptance` (four-season
+  memory, consecutive crop penalty), `crop-quality.ts#rotationPathogenPressure`,
+  stubble/residue persistence; guard paths refuse late planting (0.7 void
+  factor), un-vernalized stands (stay vegetative), untrafficable fields
+  (`soilTrafficabilityReason`), broken combines (`rockIngestionOutcome`
+  downtime / `checkMachineConfigure`), and wet bins (`siloHeatingRisk` /
+  severe gate).
+- **Not proven here**: no fixed-seed 730-day run was executed; the numbers above
+  are source-derived, not a measured P&L.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| Inputs: 1.35M seeds/ac, 90 lb N split, P/K, lime, Feekes fungicide, 308 L/ha planting, fuel, drying, freight, insurance, custom work | `winter_wheat.json`; `engine/crop-nutrients.ts`, `engine/fertilizer.ts`, `engine/crop-interventions.ts`, `engine/machinery-system.ts`, `engine/drying.ts`, `engine/crop-haul.ts`, `engine/insurance.ts` — all post through `postLedgerEntry` | source-verified |
-| Graded 600¢/bu grain sale + straw sale, receivables, inventory, NAV | `engine/market-sale-paths.ts#settledLotPriceCents`, `engine/elevator.ts#buildSettlementTicket`, `engine/scoring.ts#scoreFarmRun`; straw once-key | source-verified |
-| Ledger/NAV correct on both sides of Day-365 save; autumn costs year 1, summer revenue year 2 | `persistence/run-store.ts:451` `scoreFarmRun(openingState, terminalState, outcome)`, `:1054` `assertStateInvariants`; `engine/state/invariants.ts`; `engine/tick.ts:117` | source-verified |
-| Second season durable rotation memory / pathogen pressure / stubble-residue | `engine/crop-quality.ts#rotationPathogenPressure`, `#ROTATION_PATHOGEN_HOST_GROUPS:1659`, `lat.md/crops.md:110` (last four seasons); `engine/tillage-policy.ts` residue | source-verified |
-| Guard paths fail safely (late planting, un-vernalized, untrafficable, broken combine, wet bin) | `tools/registry-work-order-planting.ts`, `engine/phenology.ts#stageForStandGdd`, `engine/soil.ts#isTrafficable`, `engine/harvest.ts#rockIngestionOutcome` (`outOfService`/`readyTick`), `engine/bin-entry.ts#binEntryAllowed` | source-verified |
-| **Horizon makes the year-2 summer revenue unreachable** | `HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730`; `harvest.year_offset = 1`; default 365-day horizon → WW-01 | source-verified |
-| **Seed cost floor distorts the input ledger** | `seed.json#seed-winter_wheat` 1¢/seed → WW-03 | source-verified |
-| Provisional low-confidence magnitudes | `winter_wheat.json#provenance` → WW-05 | source-verified |
+| Establishment costs post double-entry | `crop-operations.ts` handlers, `ledger.ts#postLedgerEntry` | source-verified |
+| Revenue from persisted lot truth | `harvest.ts#harvestToInventory`, `market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| NAV includes inventory | `scoring.ts#scoreFarmRun` | source-verified |
+| Invariants gate | `state/invariants.ts#assertStateInvariants` | source-verified |
+| Cross-year stand state | `phenology.ts#advanceCropStandTick`, `clock.ts#advancePhase` | source-verified |
+| Rotation / residue durability | `field-history.ts`, `crop-quality.ts#rotationPathogenPressure` | source-verified |
+| Guard paths | `timing-curves.ts#finalPlantingCoverage`, `phenology.ts#stageForStandGdd`, `soil.ts#isTrafficable`, `harvest.ts#rockIngestionOutcome` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / action + schema:** full public surface used by a season: observation/field-work/scheduler/finance/markets/storage/machinery tools (assembled in `tools/registry.ts#TOOL_REGISTRY`, filtered by `#availableToolsForState`, exported by `#exportToolSchemas`).
-- **Registration / availability:** `tools/registry.ts` plus domain groups; no duplicate registration (per `lat.md/tool-domains.md`).
-- **Handler / dispatcher:** `runner/dispatcher.ts#invokeToolCore` applies `validateToolArgs`/`normalizeToolArgKeys` then `tool.invoke`; `assertStateInvariants(nextState)` at `runner/dispatcher.ts:1620`; batched calls apply independently.
-- **Engine mutation / Night:** `engine/tick.ts#runTick` (4 phases/day, 1,460 ticks in 365 days), `engine/market-system.ts#createMarketSystem`, `engine/agronomy.ts#createAgronomySystem`, `engine/finance/*` Night sweeps.
-- **Persisted state / invariants:** snapshots via `persistence/run-store.ts`, `persistence/snapshot-storage.ts:354`, `persistence/run-manifest.ts:114` all call `assertStateInvariants`; catalog hash pins the bundle (`catalog/loader.ts#hashCatalogBundle`, `engine/facade.ts#restoreRun`).
-- **Observation / alert:** `get_observation`, `get_nav_breakdown`, `get_cash_flow_statement`, deadline wall, opportunity/alerts (all read-only, phase `*`).
-- **Ledger / NAV settlement:** `engine/ledger.ts#postLedgerEntry` double-entry; `engine/scoring.ts#scoreFarmRun` holding + forced-liquidation NAV; bankruptcy forces liquidation basis; `scoreFarmRun` at `season/attempt.ts:632`, `runner/lifecycle-drivers.ts:1616`.
-- **Exact symbols:** as in matrix; all `source-verified`.
+- **WW-01 (Critical)**: the 365-day benchmark cannot reach harvest/revenue.
+- **WW-02 (High)**: seed priced at 1¢/seed ($13,500/ac) makes the enterprise
+  negative on source arithmetic regardless of agronomy. Even at the 80 bu/ac
+  ceiling (80 × 600¢ = $480/ac), seed alone is ~28× gross.
+- **WW-03 (High)**: the harvest-window end omits the year offset, placing the
+  agent's planned date in the wrong year.
 
-## Findings / verdict rationale
+## Economic result
 
-- **Technical support:** partial. All ledger, NAV, invariant and Night machinery is live and source-verified. The only reason the loop fails is configuration/horizon (WW-01) plus the Feekes mis-anchoring (WW-02) and cost/facts defects (WW-03/WW-04/WW-05).
-- **Economic viability:** not demonstrated and, in the scored horizon, structurally negative — autumn establishment costs are posted with no corresponding harvest/sale revenue because the harvest is unreachable. No fixed-seed run was executed, so no attempt-level profitability claim is made; the scripted reference and any single seed are explicitly not used to infer crop profitability.
-- **Repeatability:** a second season would carry rotation/pathogen/stubble state durably *if* a multi-year horizon were used; in 365 days the stand never reaches a state that could be carried to a second harvest. Guard paths are implemented and source-verified but not runtime-probed.
+Not established/probed. Source arithmetic says the crop is **uneconomic as
+priced**; this is a data/price finding (WW-02), not a profitability claim.
 
-## Resolved since prior audit
+## Regression scenarios
 
-- "Ledger/NAV not reconciling across boundary" — no source evidence of a defect; `scoreFarmRun` and `assertStateInvariants` are called on both save/restore paths and every dispatcher commit.
+- Positive (730-day fixed seed): autumn cost ledger entries in year 0; harvest
+  + grain (and straw) sale in year 1; NAV marks the stored lot; invariants pass
+  at both sides of the Day-365 save; second season rotates correctly.
+- Negative (365-day fixed seed): the stand stays unharvested at day 365, no
+  revenue posts, and the run ends at terminal state without a harness fault;
+  closing the horizon at 365 must not drop or duplicate the stand.
+

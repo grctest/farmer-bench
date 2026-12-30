@@ -1,72 +1,57 @@
-# Findings and fixes - overtime-and-fatigue farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: `source-verified (file:line)`, `runtime-probed`,
-`committed-artifact`, `historical`. No Critical or High findings.
+Re-derived on 2026-12-29 from the current tree for `prompts/testing_prompts/30-overtime-and-fatigue-farmer.md`.
 
-## P30-F1 - Medium - Fatigue is charged per assignment, so splitting a long day avoids the 8-hour threshold
+Method: source tracing plus a fixed-seed probe at seed `1` (see [verification.md](verification.md)). Evidence classes: `source-verified` and `runtime-probed`. No gate was weakened and no golden file was edited.
 
-- Evidence class: `source-verified (src/farmbench/engine/task-assignments.ts:1076)` +
-  `source-verified (src/farmbench/tools/registry/labor.ts:1391-1396)` +
-  `source-verified (src/farmbench/engine/labor-system.ts:756-777)` + `runtime-probed`.
-- Where: `src/farmbench/engine/task-assignments.ts#planChore`.
-- What: fatigue is `fatigueGainForHours(effectiveHours)` of the single chore, then added
-  immediately to the worker. The Night `dailyLaborCycle` reads work-order/duty hours, not
-  the chore seam, so chore fatigue is never re-priced on the whole day. Two 6-hour chores
-  add `0 + 0` fatigue; one 12-hour day adds 20. The shared daily cap only limits total
-  hours to `shiftHours * 1.5`, so a worker can do a full 12-hour day of chores at zero
-  fatigue and never approach the 90-point availability cutoff.
-- Why it matters: the labour-realness guarantee ("fatigue gates capacity") is bypassable
-  by how work is sliced, not by how much is done; an agent can keep one hand productive
-  indefinitely with short chores.
-- Exact fix: price fatigue on cumulative daily hours in `planChore`, e.g.
-  ```ts
-  const already = operatorHoursWorkedOnDay(state, worker.id, day) +
-    (seam?.choreHoursTodayDay === day ? (seam.choreHoursToday ?? 0) : 0);
-  const fatigueGain =
-    fatigueGainForHours(already + effectiveHours) - fatigueGainForHours(already);
-  ```
-  so the sum over any set of assignments equals `fatigueGainForHours(total)`. Apply the
-  same cumulative form to direct-charge apiary chores.
-- Regression scenario: positive - two 6-hour chores yield 20 total fatigue (same as one
-  12-hour day) and the second is refused once fatigue would cross 90; negative - a single
-  4-hour chore still yields 0.
+Ranked by severity.
 
-## P30-F2 - Low - `schedulableCrewSlots` ignores the reserve magnitude and can never return zero slots for positive crew
+## F1 (High) — 12 h/day reaches a fatigue fixed point at 88, so the 90-day cutoff never locks out an overtime hand
 
-- Evidence class: `source-verified (src/farmbench/engine/scheduler/capacity.ts:766-779)` +
-  `runtime-probed`.
-- Where: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`.
-- What: with `reserveHoursPerDay > 0` it returns `max(1, effectiveCrew - 1)`. A 0.5-hour
-  and a 100-hour reserve both yield 9 slots for 10 crew, and 1 crew still yields 1 slot
-  even if the reserve consumes the whole phase. The reserve in hours is not consulted.
-- Why it matters: no live caller today (the module's own docblock redirects new callers to
-  `crewSlotsAfterReserves`), but it is exported through the public engine surface, so a
-  future caller would silently over-dispatch against an exhausted reserve.
-- Exact fix: implement it through the hour budget instead of headcount, e.g. delegate to
-  `crewHoursAfterReserves` with a synthetic capacity, or remove/deprecate the export and
-  route every caller to `crewSlotsAfterReserves`.
-- Regression scenario: positive - a reserve equal to the full crew-day returns 0 slots;
-  negative - reserve 0 still returns `effectiveCrew`.
+- **Where**: `src/farmbench/engine/labor.ts#fatigueGainForHours` (line 170), `#updateWorkerDay` (line 178), `#NIGHT_FATIGUE_RECOVERY_POINTS` (line 371), `#workerAvailable` (line 518); `src/farmbench/engine/labor-system.ts#nightFatigueAfterRecovery` (line 105) and `#dailyLaborCycle` (line 165); `src/farmbench/engine/task-assignments.ts#TASK_OVERTIME_MULTIPLIER` (1.5).
+- **Observed**: A 12 h chore adds 20 fatigue. Night recovery subtracts 12 after the `Math.min(100, ...)` clamp, so once the hand reaches 88 the sequence is `88 + 20 -> 100 -> 88` forever. The probe ran 30 consecutive 12 h days and ended at `fatigue 88`, `workerAvailable(worker, 12) === true`. The 12 h maximum is exactly the 1.5x daily cap, so no legal action can push the hand over 90; only night-chore exposure adds extra debit (the 12 h `night_check` probe did cross: day 8 -> 91, day 9 -> `OPERATOR_EXHAUSTED`).
+- **Why it matters**: This is the labour-reality failure the prompt is designed to expose. Booking unlimited consecutive long days is productive forever at the maximum legal day length and the worker is never unavailable. The existing `workers-field-worker` FW-02/FW-09 tests cover recovery and the 8 h threshold but never assert that sustained legitimate overtime eventually hits the lockout.
+- **Exact fix**:
+  - In `src/farmbench/engine/labor-system.ts#nightFatigueAfterRecovery`, make recovery depend on the day's booked hours or cap the net daily delta so the fixed point crosses 90. For example, pass `bookedHours` to `nightFatigueAfterRecovery` and apply the full 12 points only when `bookedHours <= 8` (or scale: `recovery = NIGHT_FATIGUE_RECOVERY_POINTS * Math.max(0, 1 - (bookedHours - 8) / 8)`), or add an overtime fatigue debit in `dailyLaborCycle` / `planChore` (`fatigueGainForHours(effectiveHours) + overtimeHours * K`). Any change needs the same constant reflected in `lat.md/machinery-labor.md#Labor` and `#Hiring, morale, and comp`.
+  - Alternatively, lower the `workerAvailable` threshold (line 518) from `90` to a value below the 88 fixed point (e.g. `85`) and update both the `workerAvailable` doc comment and `lat.md/machinery-labor.md#Labor`.
+  - Add a regression test (e.g. in `tests/unit/entity-readiness/workers-field-worker.test.ts`) that runs 15 consecutive 12 h `assign_task` days through `createLaborSystem` and asserts the 16th day returns `OPERATOR_EXHAUSTED`; keep the existing `fatigue 89 true / 90 false` boundary test green after the chosen threshold.
 
-## P30-O1 - Info - Missing hire stamps pin the onboarding ramp at day zero
+## F2 (High) — Critical-review pay withholding is unreachable on the common one-day chore path
 
-- Evidence class: `source-verified (src/farmbench/engine/labour-ramp.ts:34-52)`.
-- Where: `src/farmbench/engine/labour-ramp.ts#elapsedHireDays`.
-- What: when `hiredYearIndex`/`hiredDay` are absent the elapsed days are 0, so
-  `onboardingRampDaysRemaining` stays at the full 14/16-day ramp forever for a low-skill
-  worker. The hire tool stamps both fields, but restored or externally built state may not.
-- Why it matters: a permanent 1.25x hour charge and capacity reduction is the opposite of
-  the intended finite drag; it is not exploitable in the agent's favour, but it misprices
-  work.
-- Exact fix: treat missing stamps as ramp-complete (`return ONBOARDING_RAMP_DAYS` of
-  elapsed) or backfill the stamps from the worker's first observed day at load.
-- Regression scenario: positive - a worker with no stamps is charged the factor 1.0;
-  negative - a freshly hired worker with today's stamps is charged 1.25 for 14 days.
+- **Where**: `src/farmbench/engine/labor-system.ts#createLaborSystem` (lines 688-701, 996-1000), `src/farmbench/engine/labor.ts#settleWorkerPay` (line 402), `#failedTaskWithholdingCents` (line 486), `#failedReviewWithholdingCents` (line 498); `src/farmbench/engine/delegation.ts#advanceDelegationNight` (line 602), `#verifyTask` (lines 419-455); `src/farmbench/tools/registry/labor.ts#assign_task` (line 1132, immediate `payAccruedCents += plan.payCents`).
+- **Observed**: A critical `ditch_mowing` assigned on day 1 accrued 16,000c and was settled that same Night into `wagesPayableCents` (`withheldPayCents` absent). The overdue failure happened on Night 2, when `payAccruedCents` was already 0; `failedReviewWithholdingCents` returned 16,000c but `settleWorkerPay` could hold only `min(accrued=0, 16,000) = 0`. No `CRITICAL_TASK_REVIEW_FAILED` notice was emitted and `verify_task ok` released 0. When an unrelated 8 h `water_round` ran on day 2, the day-1 failed ticket withheld 16,000c from the day-2 accrual and `verify_task ok` released it, proving the plumbing executes but is not tied to the failed task's own pay.
+- **Why it matters**: The prompt's "skip `verifyTask` on critical work" tactic avoids withholding for the first task and, if the hand stops working, avoids it entirely. The existing integration test `p1-integration-fixes.test.ts` ("Night settlement withholds failed critical pay and persists its notice") injects `payAccruedCents: 18_000` by hand, so it does not catch the live sequence.
+- **Exact fix**:
+  - Stage critical-task pay until review: in `assign_task` (`tools/registry/labor.ts`, around line 1431) do not add a critical chore's `plan.payCents` to `worker.payAccruedCents`; store it on the task (e.g. `pendingReviewPayCents`) or a per-worker pending-review seam. In `createLaborSystem` (around line 996) settle only verified/non-critical accrual, and on `advanceDelegationNight` fail-closed move the pending amount into `withheldPayCents`; in `verifyTask` release it into `wagesPayableCents` on `ok` and keep it withheld on `bad`.
+  - Minimal alternative if staging is too invasive: extend `settleWorkerPay` (and its `WorkerPaySettlement`) to claw back a failed ticket's `failedTaskWithholdingCents` from `wagesPayableCents`/`lastSettledPayCents` when `payAccruedCents` is insufficient, adding the shortage to `withheldPayCents` and emitting the notice; `verifyTask` already returns the same task-derived amount to `wagesPayableCents`. Keep `assertWithholdingReconciled` green.
+  - Add an end-to-end regression that assigns a critical chore through `assign_task`, runs the Day-1 and Day-2 Night passes with no other work, and asserts `withheldPayCents === hours * hourlyWageCents`, the notice exists, and `verify_task ok` releases the same amount back to `wagesPayableCents`.
 
-## Observations (no defect)
+## F3 (Medium) — `schedulableCrewSlots` ignores reserve magnitude and is not the dispatch authority
 
-- Overtime is bounded: `workerAvailable` and `withinOperatorDailyShiftCap` both use
-  `shiftHours * 1.5`, and `dailyLaborCycle` truncates anything beyond the cap rather than
-  paying it.
-- Withholding is real and reconcilable: the probe withheld 16,000c on a failed review and
-  `verifyTask` is the only release path.
+- **Where**: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` (line 779); callers are only `tests/unit/engine/task-assignments.test.ts`, `tests/unit/engine/p2-capacity-night-controls.test.ts` and the public barrels (`src/farmbench/public/engine.ts:868`, `src/farmbench/public/engine-operations.ts:142`, `src/farmbench/api-manifest.json`). Runtime dispatch uses `crewSlotsAfterReserves` (`scheduler/index.ts:716`, `registry/scheduler.ts:220`, `registry-work-order-activation.ts:1126`).
+- **Observed**: `schedulableCrewSlots(2, 1.86) === 1` and `schedulableCrewSlots(2, 0) === 2`; the function returns `max(1, effectiveCrew - 1)` for any positive reserve, independent of whether the reserve is 0.5 h or 1,000 h. `lat.md/scheduler.md#Capacity` describes it as converting resources into schedulable slots alongside `availableCrewHours`, which is not what the scheduler calls.
+- **Exact fix**: Delete `schedulableCrewSlots` (and its public barrel / manifest / test expectations) or mark it deprecated and re-implement it as a thin wrapper that reports slots only when `availableCrewHours(phaseCapacity(...), reserve) > 0`; keep `crewSlotsAfterReserves` as the single dispatch authority and point the `lat.md/scheduler.md#Capacity` sentence at `crewSlotsAfterReserves`/`availableCrewHours`.
+
+## F4 (Low) — Onboarding ramp does not reach `workerSkillFactor` (harvest / milking grading)
+
+- **Where**: `src/farmbench/engine/workforce.ts#workerSkillFactor` (line 1342), used by `src/farmbench/engine/crop-completion-harvest.ts:1464` and `src/farmbench/tools/livestock/registry-livestock.ts:1753`; onboarding factor lives in `src/farmbench/engine/labour-ramp.ts#onboardingHoursFactorForWorker` (line 87) and is consumed only by `planChore` and `capacityResourcesForState`.
+- **Observed**: `workerSkillFactor` returns 1.035 for a rested skill-1 hand, 0.985 for a rested skill-0.5 hand and 0.828 at fatigue 90; it has no onboarding term. The ramp therefore slows chore hours and crew capacity for 14/16 days but does not reduce work-order / harvest grading while the hand is ramping.
+- **Exact fix**: In `workerSkillFactor`, compute `onboardingHoursFactorForWorker(worker, onboardingPhaseForDay(state.clock.day), state.clock)` and divide the returned factor by it (or multiply by its reciprocal), or have the harvest/milking callers pass the ramp multiplier explicitly and document the same in `lat.md/machinery-labor.md#Hiring, morale, and comp`. Add a regression that an unramped hand's harvest factor is strictly lower than a ramped hand's for the same skill.
+
+## F5 (Low) — Existing targeted test suites contain unrelated failures (blockers for clean evidence)
+
+- `tests/unit/engine/p1-labor-review.test.ts` — `pay_payroll prices comp from settled wages even after Night zeroing` fails with `VALIDATION_ERROR` on the first `pay_payroll` call (the same state shape through the fixed-seed probe pays successfully, so the test harness/session state is the suspect).
+- `tests/unit/engine/p2-capacity-night-controls.test.ts` — 4 failures (`resume and TTL` ×2, `Night controls` 3-strike lock, `automation Night effects` backup-load); all 4 `capacity single-source` tests pass.
+- These are pre-existing and outside the prompt's fatigue/payroll/onboarding/capacity-reserve path, but they stop a clean test run from being used as the sole evidence; the probe results above stand independently.
+
+## Verified non-findings
+
+- `workerAvailable` refuses non-employed, injured, ill, on-leave, `fatigue >= 90`, and over-cap requests (`src/farmbench/engine/labor.ts:518`); the 12 h boundary for an 8 h shift is exact.
+- `workerWithinDailyShiftCap` and `recordOperatorHoursWorked` block splitting a day across multiple orders/chores (`src/farmbench/engine/labor.ts:575,613`); 8 h + 5 h is refused.
+- `NIGHT_FATIGUE_RECOVERY_POINTS` applies once per Night and does not recover below zero (80 -> 68).
+- Onboarding ramp lasts 14 days off-peak and 16 days in planting/harvest/calving, ends at skill 0.8, and charges 1.25x hours for the full window.
+- `verifyTask` fails closed on an invalid outcome (`VALIDATION_ERROR`) and an unknown task (`UNKNOWN_TASK`); owner review can re-open a failed critical ticket and release the task-derived hold.
+- `pay_payroll` is a single cash debit; a second call returns `VALIDATION_ERROR`.
+- Reserve subtraction is real in runtime dispatch (`runScheduler` with a 1,000 h reserve leaves the order queued and progresses nothing); `get_action_capacity` reports the same `availableCrewHours` and `overheadReserveHours` the scheduler uses.
+- Owner hours are unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`) but bounded by the 10 h budget / 12 h cap / 1.5x overtime band; the prompt's farmer cannot bypass owner capacity either.
+

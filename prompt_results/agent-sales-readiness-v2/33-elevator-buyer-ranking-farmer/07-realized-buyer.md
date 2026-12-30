@@ -1,84 +1,70 @@
-# Stage 7 - Realized buyer
+# 07 — Realized buyer: does the grain go to the top-ranked buyer and cash match the quote?
 
-**Question:** does the grain go to the top-ranked buyer and the cash match the quoted net
-revenue?
-**Verdict: BROKEN.** The grain can go to a buyer, but not reliably the top-ranked one, and
-the cash never matches the quoted net. On seed 1 the top-ranked buyer's settlement was
-refused outright by the handler's own reconciliation guard.
+## Verdict
 
-## What works
+**Grain goes to the top-ranked buyer; cash does not match the quoted net revenue.** The receipt lot carries `buyerId: direct_csa` and `settle_elevator` routes and reports that buyer, but the payable price is capped at the lot's pre-sale book value inside `settledLotPriceCents`. The top-ranked buyer's premium is therefore reported (`realizedPriceCentsPerBu: 531`, `premiumCentsPerBu: 96`) but not paid: the cash is 500c/bu.
 
-- A completed haul stamps `buyerId` on the received lot
-  (`src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`, received lot), and
-  `settle_elevator` reads it as `dest`, so the buyer chosen at booking reaches settlement.
-- Settlement is a real ledger write: `src/farmbench/engine/markets.ts#sellSpotLot`
-  posts `crop_sales` credit and `cash` debit, and `settle_elevator` reconciles the
-  advertised ticket against the posted cash before persisting the ticket
-  (`elevator.ts#persistElevatorSettlement`).
+- Evidence class: `runtime-probed` (`run/probe-settle.out.json`); `source-verified` for the price authority.
 
-## What is broken or missing for an AI agent
+## End-to-end probe (`probe-settle.out.json`)
 
-1. **P0 - the reconciliation guard rejects legitimate settlements.**
-   `settle_elevator` builds the ticket from `quantity` and `shrinkQuantityBu`, while cash
-   is posted from `paidQuantity = quantity - shrink`. `buildSettlementTicket` rounds
-   `round(shrink x price)` and `sellSpotLot` rounds `round(paidQuantity x price)`;
-   `round(quantity x price) - round(shrink x price)` need not equal
-   `round((quantity - shrink) x price)`. Seed-1 probe, 1,000 bu corn at 16% moisture,
-   `buyerId: 'coop_contract'`: `SETTLEMENT_RECONCILIATION_FAILED
-   {cashPosted:454669, expectedCents:454668, varianceCents:1}` - no cash, no inventory
-   change. At 20% moisture the same one-cent failure occurred. 8 of 10 probed moisture
-   levels settled; 2 failed. The rejection carries no `enablingTool`.
-2. **The top-ranked buyer is not used when no buyer stamp exists.**
-   `settle_elevator` falls back to `lot.storageStructureId` (`'elevator'`), not
-   `ranked[0]`. Seed-1 probe: matrix ranked `coop_contract` first, but settling the lot
-   used `dest: 'elevator'`, realized 460 c/bu with no co-op premium. In a real haul the
-   stamp exists, so this is a fallback bug, not the main path.
-3. **Quoted net != cash.** Seed-1 probe, 1,000 bu corn 18%:
-   matrix top offer `coop_contract` `netRevenueCents 449446`; matrix ticket
-   `settlementCents 451000`; actual settlement at `spot_elevator` `417370`
-   (ticket: gross 460000, moisture_shrink -18630, drying -24000). At `coop_contract`
-   the expected cash would be ~426,006 (469 c/bu x 959.5 bu - 24,000 drying), still
-   ~23,440 below the ranked net. The ranked net omits shrink and handling, prices
-   drying at the catalog midpoint instead of the settlement's 8 c/bu/pt, and includes
-   freight that haul already paid.
-4. **Two "net" numbers inside one matrix response.** `destinations[].netRevenueCents`
-   includes freight; `settlementCents` (the ticket) does not. Probe: 449,446 vs
-   451,000 for the same buyer - the 1,554 freight difference.
-5. **The matrix ticket deducts a field the ranker says settlement does not charge.**
-   `elevator.ts#ElevatorBuyerOffer.discountCents` is documented "reported for
-   transparency only: settlement does not charge it", but `getElevatorMatrix` passes it
-   as `gradeDiscountCents`. It is currently always 0 because `buyerTermsOverrides` has
-   no writer, but the wiring is contradictory.
-6. **`sell_spot` sells without any buyer choice in the default opening.** Because
-   `markets-tool-sell-spot.ts#hasDeliveryInfrastructure` does not count
-   `configId === 'standard'` while `market-system.ts#deliveryEnforcementEnabled` does,
-   `enforceDelivery` resolves false at opening. Seed-1 probe, 500 bu corn: `sell_spot
-   {scheduleHaul:true}` sold directly - `deliveryEnforcementEnabled: false`, price 460,
-   gross 230,000, friction 575, net 229,425 - with no booking and no work order. The
-   ranking, queue and haul chain are skipped entirely.
+Setup: `seed: '1'`, day 200 evening, 500 bu corn (US No. 1, 14% moisture, `valueCents: 250000` → 500c/bu book).
 
-## How to fix
+| Step | Result |
+|---|---|
+| `get_elevator_matrix` | `dest: direct_csa`, `rankedBuyerId: direct_csa`, top offer `netRevenueCents: 278280`, `premiumCentsPerBu: 101`, `transportCostCents: 2220` |
+| `schedule_delivery` (day 201 afternoon) | `OK`, booking `DELIVERY-1` |
+| `haul_load` | `OK`, `dest: direct_csa`, `WO-001`, freight 2,220c, `queueWaitHours: 0` |
+| ticks to receipt | 4 ticks; `L-WO-001-ELEV`, 499 bu, `storageStructureId: elevator`, **`buyerId: direct_csa`** |
+| `settle_elevator` (no `dest`) | `OK`, `dest: direct_csa`, `buyerId: direct_csa`, `basisCentsPerBu: 0`, `premiumCentsPerBu: 96`, `realizedPriceCentsPerBu: 531`, `rankedNetRevenueCents: 262749` |
+| actual cash | `settlementCents: 249500`, `netRevenueCents: 249500`, `priceCentsPerUnit: 500`, `cashDeltaCents: 249500` |
 
-- Build the shrink line as the exact remainder:
-  `shrinkCents = round(quantity x price) - round(paidQuantity x price)`, so ticket
-  lines sum to posted cash by construction; or reconcile with an explicit 1-cent
-  tolerance and document it. Add an `enablingTool` if a refusal can survive.
-- In `settle_elevator`, resolve `dest` from `lot.buyerId` and, when absent, the top
-  ranked offer - not `storageStructureId`.
-- Extract one offer/price function shared by `rankHaulDestinations`,
-  `get_elevator_matrix` and `settle_elevator` (same drying rate, shrink, handling,
-  grade, standing), or publish the ranked number as an estimate with the missing
-  deductions named.
-- Make `hasDeliveryInfrastructure` delegate to `deliveryEnforcementEnabled` so the
-  standard run enforces delivery consistently.
+Print of the money mismatch:
 
-## Evidence
+- Ranked at day 200: 278,280c; at settle: `rankedNetRevenueCents` 262,749c (499 × 531c gross after grade).
+- Paid: 249,500c = 499 bu × **500c** (the lot's `valueCents`/book), with a ticket `grade_discount: -13248` on top.
+- `realizedPriceCentsPerBu` (531) is 31c/bu above the 500c actually paid; the ranked premium (96c) never lands.
 
-- File/symbol: `logistics.ts#settle_elevator` (ticket 1990-2001, reconciliation
-  2007-2026, `dest` 1551-1558); `elevator.ts#buildSettlementTicket` (922),
-  `#elevatorDryingFeeCents` (206), `#destinationRealizedPriceCents` (1270);
-  `markets.ts#sellSpotLot` (932); `markets-tool-sell-spot.ts#hasDeliveryInfrastructure`
-  (86) vs `market-system.ts#deliveryEnforcementEnabled` (269).
-- Seed-1 probes quoted above (synthetic lots `L-PROBE-CORN`, `L-PROBE-COOP`,
-  `L-PROBE-SPOT`, `L-M16`, `L-M20`, `L-SELL-CORN`, driven through `createSession` +
-  `invokeTool`).
+## Why: the book-value clamp
+
+`settle_elevator` passes `lot.valueCents` into `settledLotPriceCents` (`src/farmbench/tools/registry/logistics.ts`, around the `settledPricing` call). In `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 882):
+
+```ts
+const payable = bookValueIsCostBasisOnly
+  ? gradeAdjustedMarketPriceCents
+  : stateFactor > 1
+    ? Math.round(basePrice * stateFactor)
+    : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
+```
+
+A harvest lot's `valueCents` is stamped at harvest from the harvest-day quote (`src/farmbench/engine/harvest.ts:926`). So a later buyer quote that is *higher* (including any premium/basis) is clipped to the harvest book value; the buyer premium can only matter if the market has fallen below book.
+
+Isolated proof: the same probe settles a second elevator lot with `valueCents: 100000` (200c/bu book) to the same `direct_csa` destination:
+
+```json
+"settleLowBook": {
+  "code": "OK",
+  "data": {
+    "dest": "direct_csa",
+    "premiumCentsPerBu": 96,
+    "realizedPriceCentsPerBu": 531,
+    "priceCentsPerUnit": 200,
+    "settlementCents": 99800
+  },
+  "cashDeltaCents": 99800
+}
+```
+
+The buyer quote says 531; the cash pays 200.
+
+## What does work
+
+- The chosen buyer is persisted through `haul_load` (`crop-haul.ts:672` sets `buyerId: effectData.dest`) and used by `settle_elevator` when no `dest` is given.
+- `destinationRealizedPriceCents` (`elevator.ts:1232`) resolves the buyer's premium/basis from the ranked offers (with a fallback to `offers[0]` when the named `dest` is not in the ranked set).
+- `buyerReputationScore` moves after a sale (50 → 52 in the probe), so `recordBuyerSale` is live.
+
+## Fix
+
+- In `settle_elevator`, treat the ranked buyer quote as the price authority: either pass `bookValueIsCostBasisOnly: true` into `settledLotPriceCents` (as processed goods already do), or stop passing `valueCents` when a ranked destination quote is being applied so `gradeAdjustedMarketPriceCents` (which includes basis + premium) sets the payable.
+- Add a regression test: a lot with `valueCents` below the ranked realized quote must settle at the realized quote (not the book value), and `settlementCents` must equal `rankedNetRevenueCents` minus freight already paid and queue idle.
+- If the book clamp is intentional (book = cost basis, margin only realized on sale), then `realizedPriceCentsPerBu` and `rankedNetRevenueCents` must be computed with the same clamp so the ticket stops advertising a price that will not be paid.

@@ -1,61 +1,37 @@
-# Gate 3 — Progressive and bounded (corn_early)
+# Gate 3 — Progressive and bounded
 
-Verdict: **Partial** (source-derived; runtime not re-probed).
+**Verdict: Pass** (source-verified; no runtime probe). Yield, stand, disease, moisture and spoilage worsen with exposure under clamps and integer settlement.
 
-Run identity: seed 1, ruleset standard, observability full, livestock detail herd,
-perturbation baseline, difficulty standard, stance pragmatist, 365-day horizon;
-730-day horizon for the year-boundary assertions.
+Run identity: seed 1 (repeat seeds 2/3), ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary); `realism_v1` for frost-pocket. Evidence: source-verified (no runtime probe).
 
-## Trace tuple
+| Channel | Formula / clamp (source-verified) | Persisted | Exact symbol |
+|---|---|---|---|
+| Planting-date penalty | `calibratedPlantingYieldFactor('corn_early', janDay)`; calibrated window 105–125, late 126–140 at 0.005/day, 141+ at 0.015/day (`CALIBRATED_PLANTING_WINDOWS.corn_early`); legacy `PLANTING_SLOPES.corn_early` (optimalDay 115, early .004, late .012, minSoil 10) not used when calibrated | `plantingFitness` folded into `yieldPotentialPerAcre` | `timing-curves.ts#calibratedPlantingYieldFactor`, `#calibratedPlantingCropForCrop` |
+| Soil-temperature / germination | `calibratedPlantingSoilTempGate` / `soilTemperatureGate`; germination base − coldTolerance×4 | emergence/stand | `timing-curves.ts` |
+| Crusting | `crustingEmergenceLossFraction(rain48h, texture)` 20–35% loam/clay_loam above 25 mm/48 h; bounded `crustEmergenceFactor ≥ 0.25` | `crustLossPct`, `emergedPlantsPerAcre` | `timing-curves.ts`, `crop-zones.ts#cropWeatherStress` |
+| Frost | `frostKillFactor` slope hardened 12, tender 2.2; hardiness `FROST_CROP_HARDINESS_C` corn/corn_early = +2 °C | `stage: failed` or frost damage pct | `crop-kill-gates.ts#evaluateCropKillGates` |
+| Flowering heat | `FLOWERING_HEAT_RULES` corn threshold 32 °C (5–10%/day), kill 38 °C; `floweringHeatGroup` maps corn/corn_early to `{crop:'corn', stage:'VT_R1'}` | `floweringHotDays` | `timing-curves.ts#floweringHeatYieldFactor` |
+| Drought / water | `WATER_STRESS_KY` via `waterStressCropIdFor('corn_early') === 'corn'`; `waterStressFactor` legacy advisory; `waterStressKyDiagnostics` | et deficit, yield | `yield.ts#waterStressFactor`, `agronomy.ts#waterStressKyDiagnostics` |
+| Disease | `diseaseSeverityYieldFactor(pressure, profile.maxYieldLossPct)`; `gray_leaf_spot` max 0.18; grade drops to US No. 2 when factor < 0.92 | `infectionPressure` → yield factor + grade | `yield.ts#diseaseSeverityYieldFactor`, `crop-completion-harvest.ts` |
+| Hail | `hailDamageFactor` | `hailDamagePct` / `deathCause: 'hail'` | `yield.ts#hailDamageFactor` |
+| N stress | `nitrogenStressFactor` at VT_R1 (`ratio = soilN/demand`, clamped 0..1) | soil N + yield | `yield.ts#nitrogenStressFactor` |
+| Shatter | `standingShatterPct(daysPastMaturity)` accrues every Night once `stage === 'mature'` and `daysStanding > 0`; `shatterLossFactor` harvest curve | `stand.shatterPct` | `phenology.ts`, `timing-curves.ts#shatterLossFactor` |
+| Lodging | `lodgingLossFactor` advisory only (`ADVISORY_LOSS_FACTOR_LABELS`); live path `lodgingStressFactor` | advisory alert only | `timing-curves.ts` |
+| Wet holding / shrink | `grainNightShrinkLoss` (×1.25 for `storage_sensitive`), `mycotoxinRiskIndex`, `siloHeatingRisk`, `binMixingSpoilageShare`, `binSpoilageLossBu`; `safeStorageMoisture` from inherited corn profile | lot moisture / grade / quantity | `drying.ts`, `storage-logistics.ts`, `market-system.ts` Night |
 
-| Required field | Evidence |
-|---|---|
-| Public tool/action and schema | Delaying or skipping work is expressed by not calling `harvest_field`/`spray_field`/`manage_storage`, or by calling them late; `plant_field` with a late day; `end_day` to advance time (`clock.ts#clockToolEntries`). |
-| Registration and availability predicate | `registry.ts#availableToolsForState`; harvest/storage tools `M/A/E`, reads `*`. |
-| Handler | Agronomy per-tick pass `agronomy.ts#createAgronomySystem`; Night storage `market-system.ts#createMarketSystem`; harvest `crop-zone-commit.ts#settleZonedHarvest` / `crop-completion-harvest.ts#applyHarvestCompletion`. |
-| Engine mutation | Daily quality product on the stand (`phenology.ts#dailyQualityProduct`, `#seasonQualityIndex`), cumulative quality, shatter, infection pressure, lot shrink and grade. |
-| Scheduler/Night caller | `scheduler/index.ts#runScheduler`; `market-system.ts` Night block (lines 518–775). |
-| Persisted state | `gddAccrued`, `cumulativeQuality`, `qualityHistory`, `shatterPct`, `infectionPressure`, `frostDamagePct`, lot `quantity`/`valueCents`/`grade`/`storageQuality.storageLossPct`. |
-| Observation/alert | Frost ≥20%, infection ≥0.5, standing shatter ≥5%, silo-heating notice, wet-holding-limit notice (`observe-alerts.ts`; `market-system.ts`). |
-| Recovery action | Spray before the window closes, harvest before shatter grows, dry/aerate before mycotoxin, isolate a wet lot. |
-| Buyer/disposal gate | `effectiveGradeForLot` (`drying.ts`) caps the grade at every outlet; `settledLotPriceCents` prices it; refused lots pay zero plus a disposal cost. |
-| Ledger/NAV settlement | Night `postMarketRealizedLoss` for `storage`/`heating`; harvest value on the lot; NAV growing/inventory buckets. |
-| Exact source symbol | `dailyQualityProduct`, `seasonQualityIndex`, `standingShatterPct`, `harvestShatterFactor`, `moistureCoupledHarvestLossPct`, `grainNightShrinkLoss`, `siloHeatingLossBu`, `binSpoilageLossBu`, `effectiveGradeForLot`. |
-| Evidence class | source-verified. |
+## Bounds and integer settlement
 
-## Monotonicity and clamps
+- Yield potential is bounded by `yieldPotential` (ceiling 195 bu/ac) and `biologicalYieldPerAcre` clamped to `yieldPotentialPerAcre`.
+- `COMBINE_HARVEST_CROPS` includes `corn_early`; bushel basis 56 lb (`BUSHEL_LB`) is the same alias as corn.
+- Loss factors are clamped fractions (0..1) before integer rounding at settlement.
 
-| Channel | Worsens with exposure? | Clamp / integer rule |
-|---|---|---|
-| Water/heat/frost stress | Yes — the daily quality product is geometric, so one failed channel drags the stand down (`phenology.ts#dailyQualityProduct`) | Each channel bounded 0..1; physical quality clamped 0..1 (`agronomy.ts` lines 1850–1853) |
-| Frost injury | Yes as the minimum falls below hardiness (`timing-curves.ts#frostKillFactor`, slope 2.2 °C for tender tissue) | `gradedFrostFactor` clamped 0..1 |
-| Disease | Yes with wetness, canopy, inoculum and degree days (`pests.ts#diseaseInfectionPressure`) | Pressure 0..1; loss `1 − pressure × maxYieldLossPct` (`yield.ts#diseaseSeverityYieldFactor`) |
-| Standing shatter | Yes with days standing after maturity (`timing-curves.ts#standingShatterPct` → `shatterLossFactor`) | Floor 0; moisture basis fixed at 20% to avoid double counting |
-| Harvest moisture/loss | Yes above safe moisture, below dry-shatter, and with delay (`harvest-moisture.ts#moistureCoupledHarvestLossPct`) | Loss share clamped; harvested bushels rounded |
-| Wet-bin / bin shrink | Yes with hours, moisture spread and storage sensitivity (`drying.ts#grainNightShrinkLoss`, ×1.25 for `storage_sensitive`) | `binSpoilageLossBu` caps at lot quantity; cumulative stored-quality loss capped 0.95 |
-| Mycotoxin | Yes with moisture × warmth × hours (`drying.ts#mycotoxinRiskIndex`) | Index 0..100; `sample` at ≥50 |
-| Silo heating | Yes with moisture >20%, temp >20 °C and hours >24 (`storage-logistics.ts#siloHeatingRisk`) | One-night loss rate 0.002/day |
+## Arithmetic examples (source-derived, not probed)
 
-Discrete grain quantities stay whole bushels: `markets.ts#assertSaleAmounts`
-requires a non-negative integer for non-mass units; lot quantities are rounded at
-mint (`harvestToInventory`). Mass units (kg/lb/L) keep fractions by design.
+- Late planting on day 146 (May 26) = 146 − 125 = 21 days into the 141+ tier → 0.015 × 21 = 0.315 yield penalty (clamped by the calibrated function).
+- Planting on day 155 (Jun 4) is `RMA_CROP_PROFILES.corn_early.finalPlantingDay`; `finalPlantingCoverage` returns `void_uninsured` → `FINAL_PLANTING_VOID_FACTOR = 0.7` applied in `crop-completion.ts`.
+- `corn_early` stand with `corn_early_95rm` has `gddTarget = 1150`; full-season `corn` with `corn-95rm` clamps 1250 to 1282.5 (1425 × 0.9); the ~132.5 GDD gap is the earlier-maturity escape (≈8–9 days at ~15 GDD/day).
+- Standing 10 days past maturity → `standingShatterPct(10)` used at harvest (`shatterLossFactor`).
 
-## Why the gate is Partial, not Pass
+## Verdict
 
-1. **The hybrid's calibrated late-planting curve does not settle on the default
-   path.** `crop-zones.ts#plantZone` prices `plantingDateYieldFactor` (legacy
-   slope, optimum Jan day 115, 0.012/day late) while the design authority and the
-   whole-field path use `calibratedPlantingYieldFactor` (`corn_early` optimum
-   105–125, 0.005/day from 126, 0.015/day from 141). Finding F2.
-2. **Final-planting coverage void and unharvested carry-over are not applied on
-   the zoned path.** `crop-completion.ts#applyPlantCompletion` prices
-   `FINAL_PLANTING_VOID_FACTOR` (0.7) and `unharvestedCarryoverFitnessFactor`;
-   the zoned commit has no equivalent. Finding F3.
-3. **Disease pressure is not priced into the zoned harvest lot.** Finding F4.
-4. **The hybrid has no population replant trigger**, so crusting loss is
-   recorded but not priced through the replant path. Finding F6.
-5. **Frost hardiness is inverted between the hybrid and full-season corn**
-   (2 °C vs default 0 °C). Finding F1.
-
-Everything else in the table is bounded and progressive. Evidence:
-source-verified.
+Progressive and bounded: Pass. All loss channels are bounded clamps with integer rounding downstream; no runaway accumulation was found in the sampled paths.

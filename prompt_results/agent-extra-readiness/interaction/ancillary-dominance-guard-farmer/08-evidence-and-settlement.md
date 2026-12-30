@@ -1,62 +1,41 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question.** Does a fixed-seed 365-day year produce observable evidence that
-the guard holds and capped calls settle real cash, or is the mechanic cosmetic?
+Stage: does a fixed-seed 365-day year produce observable evidence that the guard holds and capped calls settle real cash, or is the mechanic cosmetic?
 
-## Source evidence (source-verified)
+## What the fixed-seed probes show
 
-- Persisted seam: `src/farmbench/engine/state/types.ts` `ExtendedSystemsState.ancillary`
-  (~219): `incomeCents`, `capYearIndex`, `capDay`, `capPhase`,
-  `recordedThisPhaseCents`, written at `tools/registry/finance.ts` 3192–3201.
-- Bounding invariant: `src/farmbench/engine/state/invariants-extra.ts` ~2790–2831
-  (non-negative, season ceiling, valid phase, phase total ≤ phase cap), reached
-  from `engine/state/invariants.ts#assertStateInvariants` on night close and
-  persisted reads (`simulation#Farm state and invariants`).
-- Notice evidence: `ANCILLARY_DOMINANCE` code defined at
-  `src/farmbench/engine/finance-system.ts#ANCILLARY_DOMINANCE_NOTICE_CODE` (56);
-  emitted once per phase at first ceiling trip (`finance.ts` 3165–3182); night
-  sweep emits `ANCILLARY_INCOME` when the seam exists
-  (`engine/finance/compliance-night.ts` 239–252).
-- Fixed-seed scripted drivers call the tool: `runner/scripted.ts` 908,
-  `runner/scripted-day-loop.ts` 485, `runner/lifecycle-drivers-environmental.ts`
-  1499–1505 (an "ancillary income rate" lens). None of these is a cap-farming
-  probe; the committed `docs/reference/scripted-year-baseline.json` is a
-  profitability baseline, not a cap-ceiling artifact.
-- Exploit coverage: `src/farmbench/validity/exploits.ts#EXECUTED_EXPLOIT_PROBES`
-  includes `ancillary_ghost` (~753–755) which only calls `accept_custom_job`
-  with a missing offer — it does not assert a season cap ceiling or strike
-  count.
-- No fixed-seed dispatcher probe was run in this audit (operator instruction),
-  and no live provider/LLM API was invoked.
+All probes ran on seed `1` through `createRun` → `createSession` → `invokeTool` (no live provider):
 
-## What works
+| Probe | Observed |
+|---|---|
+| Morning cap | 8 h × 2000 = 16,000 gross → `OK`, `recordedCents: 6000`, cash `10,000,000 → 10,006,000`, balanced `cash/custom_work` posting |
+| Repeated capped calls | 4 identical calls → `OK` each; cash stays 10,006,000; 0 strikes, 0 locks |
+| Afternoon cap | `OK`, `recordedCents: 9000` |
+| Evening cap | `OK`, `recordedCents: 4500` |
+| Season boundary (`incomeCents: 3,999,000`) | `OK`, `recordedCents: 1000`, season reaches 4,000,000; later calls `OK`, `recordedCents: 0`, `dominanceBlocked: true` |
+| Posted custom-work offer + completed harvest order | `OK`, `grossCents: 8000`, `recordedCents: 6000`, cash +6000 |
+| Neighbour offer via `accept_custom_job` (mature corn) | `OK`, `revenueCents: 6000` of `grossCents: 8000`, ancillary seam `incomeCents: 6000` |
+| `runSalesMechanicScenario('custom_hire', '1')` | `record_ancillary_income: OK`, `targetValueFlowCents: 6000`, `ledgerBalanced: true` |
 
-- The mechanic is **not cosmetic**: capped partial calls post balanced ledger
-  entries (stage 5), caps and season totals are persisted, an invariant bounds
-  them, a dominance notice is emitted, and the result `data` reports
-  `cappedCents`/`dominanceTripped`/`dominanceBlocked`.
-- Replay identity is preserved: optional seam is canonically omitted when
-  absent (`state-model#Core and extensions`), so a run that never books
-  ancillary income keeps its hash.
+## Committed reference artifacts
 
-## What is broken / missing for an AI agent
+- `docs/reference/scripted-year-baseline.json` — seed-1 `scripted_farm_year` (365 days): opening NAV `35,110,638`, terminal NAV `12,064,668`, profit `-23,045,970`, outcome `completed`.
+- Same file — `mechanicScenarios[custom_hire]`, seed `1`: `toolCodes: [{record_ancillary_income: OK}]`, `targetValueFlowCents: 6000`, `ledgerBalanced: true`. A 10,000-cent morning wage is capped to 6,000 and that capped amount reaches cash.
+- Same file — `lensCounterfactuals[57-custom-hire-farmer]`, seed `3`: careful arm (10,000/h) vs control arm (1,000/h) on `cash`, `deltaCents: 5000`, `pass: true`. The 10,000 gross is truncated to 6,000 by the morning cap, so the recorded delta proves the cap is live and settles real cash.
 
-- No committed artifact demonstrates a cap-farming year holding the ceiling or
-  proving zero strikes after repeated capped calls. The dominance ratio is not
-  expressed as a share of NAV (`validity/validity.md` dominance gate needs ≥4
-  strategies/seeds, but no ancillary cap-farming strategy exists).
-- The two-path season-counter split (stages 3–4) means even a committed probe
-  written against only one path would miss the combined ceiling.
+## What is missing (year scale)
 
-## How to fix
+The committed 365-day scripted year does **not** exercise either cap: `src/farmbench/runner/scripted-day-loop.ts` calls `record_ancillary_income` once per day in the afternoon with `offFarmHours: 1` and `wageCentsPerHour: 8_500`. That is below the afternoon cap (9,000) every day and totals `3,102,500` cents over 365 days, below the 4,000,000-cent season ceiling. So the year-scale artifact verifies that ancillary income runs without breaking the year, but it does **not** verify the dominance boundary or the season ceiling.
 
-Add an opt-in fixed-seed `--seed 1` dispatcher probe that (a) posts an offer,
-(b) calls `record_ancillary_income` repeatedly across phases/days until the
-season ceiling, (c) calls `accept_custom_job` against the combined counter,
-(d) asserts total ancillary cash ≤ one published ceiling, and
-(e) asserts `phaseLocks` is empty (no strikes) and a dominance notice fired.
-Publish the artifact under `docs/reference/` and wire it into the dominance
-gate evidence.
+The only committed cap-exercising evidence is the one-step `custom_hire` mechanic scenario and the seed-3 `57-custom-hire-farmer` lens (10,000 → 6,000). The season boundary and multi-day phase accumulation are exercised only by our seed-1 probes and the unit suite (`tests/unit/engine/p1-ancillary-income.test.ts`, `tests/unit/engine/waste-ancillary-income.test.ts`).
 
-**Runtime note.** Runtime behavior was not re-probed in this audit; the above
-is derived solely from current source and committed docs.
+## Fix
+
+- Add a scripted/lens scenario that posts a daily wage above the phase cap (for example 20,000/hour) and asserts (a) the ledger cash reaches the phase cap per day, (b) the season ceiling stops income once the cumulative reaches 4,000,000, and (c) the run completes with `ledgerBalanced: true` and no `LIMIT_REACHED`.
+- Alternatively, extend the `custom_hire` mechanic scenario to loop phases/days until the season ceiling is reached, and add its expected hash to `docs/reference/scripted-year-baseline.json`.
+
+## Evidence
+
+- `runtime-probed`: the probe table above (all seed 1; probes ran in `/tmp` and did not mutate the repository).
+- `artifact`: `docs/reference/scripted-year-baseline.json` attempts, mechanicScenarios, lensCounterfactuals.
+- `source-verified`: `scripted-day-loop.ts` daily ancillary call (8,500 cents, afternoon); `custom-job-market.ts#acceptCustomJob` cap math; `registry/finance.ts` `record_ancillary_income` cap math.

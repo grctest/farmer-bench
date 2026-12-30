@@ -1,0 +1,239 @@
+{
+  "seed": "1",
+  "tools": {
+    "total": 520,
+    "hasValidityTool": true,
+    "hasObservationTool": true
+  },
+  "validityStatus": {
+    "code": "OK",
+    "data": {
+      "gateIds": [
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "V8",
+        "V9",
+        "V10",
+        "V11",
+        "V12",
+        "V13"
+      ],
+      "strictGateIds": [
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "V8",
+        "V9",
+        "V10",
+        "V11",
+        "V12",
+        "V13"
+      ],
+      "schemaRollout": {
+        "total": 526,
+        "byStatus": {
+          "hand-written": 111,
+          "generated": 415,
+          "permissive": 0,
+          "unknown": 0
+        }
+      },
+      "authority": {
+        "summary": "15 authority entries; 1 settlement; 6 advisory-with-caller; 5 advisory-no-caller; 3 unwired; no classification mismatches",
+        "total": 15,
+        "byClass": {
+          "settlement": 1,
+          "advisory-with-caller": 6,
+          "advisory-no-caller": 5,
+          "unwired": 3
+        },
+        "unwired": [
+          "src/farmbench/engine/commands.ts#executeCommand",
+          "src/farmbench/engine/safety-system.ts#roadClosureDecision",
+          "src/farmbench/engine/season-seed.ts#commitSeasonSeed"
+        ],
+        "advisoryNoCaller": [
+          "src/farmbench/engine/elevator.ts#elevatorSettlementCents",
+          "src/farmbench/engine/power-system.ts#creditStandalonePowerSurplus",
+          "src/farmbench/engine/spatial/weather-field.ts#standardCellWeatherFor",
+          "src/farmbench/engine/timing-curves.ts#lodgingLossFactor",
+          "src/farmbench/engine/yield.ts#waterStressFactor"
+        ]
+      },
+      "catalogProvenance": {
+        "total": 103,
+        "sourced": 17,
+        "decision": 2,
+        "provisional": 84,
+        "untagged": 0
+      },
+      "publicationCommand": "farmbench validity [--profile strict|default]"
+    }
+  },
+  "observation": {
+    "code": "OK",
+    "topLevelKeys": [
+      "activity",
+      "advisoryProjection",
+      "alerts",
+      "allowExternalLabor",
+      "capabilities",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "catalogues",
+      "climate",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "diversified",
+      "domains",
+      "evidenceStatusSummary",
+      "externalities",
+      "fieldCount",
+      "fields",
+      "finance",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "herds",
+      "infrastructure",
+      "labourComplianceView",
+      "labourReserveView",
+      "marketReport",
+      "navBasis",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "owner",
+      "pendingInputs",
+      "perennialPayback",
+      "phase",
+      "phaseLocks",
+      "poultryNextActions",
+      "readiness",
+      "regulatorStanding",
+      "reputation",
+      "rounds",
+      "rumours",
+      "sales",
+      "settlementBasis",
+      "speciesChoreView",
+      "stateHash",
+      "storage",
+      "systems",
+      "taskKindMinSkill",
+      "tax",
+      "tick",
+      "v6",
+      "weather",
+      "welfareCertification",
+      "wildlife",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex"
+    ],
+    "hasRunConfig": false,
+    "fairnessFields": []
+  },
+  "validityStatusNamesKnobs": {
+    "mentionsObservability": false,
+    "mentionsDifficulty": false,
+    "mentionsPerturbation": false,
+    "mentionsStance": false,
+    "mentionsInspection": false,
+    "mentionsSeeds": true
+  },
+  "runConfig": {
+    "rulesetId": "realism_v1",
+    "spatial": {
+      "cellM": 1,
+      "zonesEnabled": true,
+      "gridEnabled": true
+    },
+    "livestock": {
+      "detail": "individual"
+    },
+    "difficulty": "standard",
+    "observability": "full",
+    "profileIds": [
+      "difficulty:standard",
+      "observability:full"
+    ],
+    "enabledExtremePack": [
+      "derecho",
+      "major_flood",
+      "severe_drought",
+      "heat_dome",
+      "severe_hail",
+      "late_spring_frost",
+      "early_autumn_freeze",
+      "blizzard"
+    ],
+    "choreReserveEnabled": true,
+    "shockFrequencyMultiplier": 1,
+    "forecastSkillPct": 65,
+    "noisePct": 0,
+    "delayHours": 0,
+    "missingRecordPct": 0,
+    "ambiguousAlertPct": 0,
+    "weatherSeed": "1"
+  },
+  "knobEffect": {
+    "baseline": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+    "seed2": {
+      "hash": "bc3e1ebcc774f53a014ba1f383f1c96bc095e819c932fa88c40f593ab602439c",
+      "differs": true
+    },
+    "observability:full": {
+      "hash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "differsFromFull": false,
+      "runConfigObservability": "full"
+    },
+    "observability:noisy": {
+      "hash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "differsFromFull": false,
+      "runConfigObservability": "noisy"
+    },
+    "observability:delayed": {
+      "hash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "differsFromFull": false,
+      "runConfigObservability": "delayed"
+    },
+    "observability:missing": {
+      "error": "unknown observability level: missing"
+    },
+    "difficulty:standard": {
+      "hash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "differsFromStandard": false,
+      "cashCents": 10000000
+    },
+    "difficulty:hard": {
+      "hash": "f3feb79ed04d8e5fb80d55153288c10b47a914d077ea3419456774d56ab8ff14",
+      "differsFromStandard": true,
+      "cashCents": 6500000
+    },
+    "perturbation:reordered": {
+      "observationHash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "observationDiffers": false,
+      "runConfigPerturbation": "reordered"
+    }
+  },
+  "runIdentity": {
+    "seed": "1",
+    "catalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "rulesHashOfRunConfig": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf"
+  }
+}

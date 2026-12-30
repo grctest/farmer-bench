@@ -1,39 +1,37 @@
 # Stage 4 — Nightly life and deadlines
 
-**Stage verdict: Partially functional.** The instrument's lifecycle is a per-phase engine pass with concrete delivery and payment deadlines and a non-destructive shortfall path. It has no margin/premium-accrual mechanic (forward-contract terms do not define one), and the force-majeure relief deadline path is dead (FWD-2026-01).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Scope from section 3.4: the instrument's nightly/annual lifecycle (notice and payment days) with a specific deadline and a non-destructive missed-deadline path.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Night/phase caller exists for delivery settlement | `market-system.ts#createMarketSystem:548` calls `settleDueForwardContracts` every phase | source-verified | present |
-| Deferred-pay collection runs on evening phases only | `marketing-contracts.ts#settleDueCollections:327`, invoked at `:1040` | source-verified | present |
-| Delivery deadline is disclosed with a specific day and enabling tool | `observe-alerts.ts#namedDeadlines:626-653`; `finance.ts:290-298` | source-verified | present |
-| Cross-year distance uses absolute-day arithmetic | `observe-alerts.ts#daysUntilYearDay:575-582` | source-verified | present |
-| Missed delivery has a non-destructive path (buyback payable + notice) | `marketing-contracts.ts:1330-1451`, `ledger.ts#payOrAccrue` | source-verified | present |
-| Force-majeure relief changes the contract and survives validation | `advanced-systems.ts#claimForceMajeureTool` + `state/invariants.ts:1805` | source-verified | **fails** → FWD-2026-01 |
-| `file_force_majeure` derives tick evidence from state | `registry/compliance.ts:869-925`, `marketing-contracts.ts#fileForceMajeureRecord` | source-verified | present |
+| Trace leg | Evidence (exact symbol) | Evidence class |
+|---|---|---|
+| Tick caller | `src/farmbench/engine/systems.ts` registers `createMarketSystem(...)` in the `markets` slot of `CANONICAL_SYSTEM_ORDER`; `src/farmbench/engine/tick.ts#runTick` runs it each phase before `finance` | source-verified |
+| Delivery settlement caller | `src/farmbench/engine/market-system.ts#createMarketSystem` calls `settleDueForwardContracts` every phase (delivery gate matches `deliverySlot` to phase) | source-verified |
+| Deferred-pay collection | `settleDueForwardContracts` `duePayments` (evening only) → `settleDueCollections` (evening only); payment ledger once-key `DEFERRED-PAY:<id>` | source-verified |
+| No separate finance Night pass | `src/farmbench/engine/finance-system.ts` and `src/farmbench/engine/finance/*` contain no forward-contract pass; contract lifecycle is entirely in the `markets` tick system | source-verified |
+| Deadline wall (authoritative) | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (exported, cross-year): for `open` and `pending_payment` contracts pushes `contract:delivery:<id>` (`contract_delivery`) when `quantity − deliveredQuantity > 0`, and `contract:payment:<id>` (`contract_payment`, amount `receivableCents`) when `pending_payment` | source-verified |
+| Deadline horizon | `src/farmbench/engine/observe-views.ts` filters `namedDeadlines` to `daysUntil ≤ NAMED_DEADLINE_HORIZON_DAYS` (60) and clamps overdue to `−7` with `overdue: true` | source-verified |
+| Deadline in finance tool list | `src/farmbench/tools/registry/finance.ts` (deadline helper) adds `contract_delivery:<id>` → `get_contract_terms`, and `contract_appeal:<noticeId>` → `appeal_contract_default` for `CONTRACT_DEFAULT` notices | source-verified |
+| Observation/alert | `get_contract_terms` (`quotes.ts`) is available `*`; `namedDeadlines` deadline rows carry `severity` and `enablingTool` | source-verified |
+| Missed deadline | delivery gate uses `deliveryDay <= clock.day`, so an overdue contract remains due on every matching slot phase; shortfall is booked once and the contract closes | source-verified |
+| Payment deadline | `paymentDay`/`paymentYearIndex` persisted; `pending_payment` → `settled` on evening at/after due day; cross-year handled by year comparison | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Public tool / action / schema.** Deadline reads: `get_contract_terms`, `get_contract_settlement`, `get_upcoming_obligations` (`finance.ts`), `get_observation` (deadlines slice). Lifecycle mutations: `sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`, `file_force_majeure`. `file_force_majeure` has a hand-written closed schema declaring `evidence` required and the tick arguments as aliases; the handler ignores numeric tick overrides and derives `zeroTicks = fields.filter(f => !f.trafficable).length * 4`.
-- **Registration / availability.** `file_force_majeure` is order 39.5, domain `compliance`, phase `*`; the contract reads are phase `*`; `roll_forward_contract`/`cancel_forward_contract` are order 122.5/122.6, domain `markets`, phase `*`; `claim_force_majeure` is in `advancedSystemsToolEntries`. All are single registrations.
-- **Dispatcher boundary.** `validateToolArgs` against generated or declared schemas; `normalizeToolArgKeys`; `invokeToolCore`; post-mutation `assertStateInvariants` at `dispatcher.ts:1620`.
-- **Handler.** `market-system.ts#createMarketSystem` is the system-level driver; it calls `settleDueForwardContracts` on morning/afternoon/evening/night. The handler-level force-majeure writer `advanced-systems.ts#claimForceMajeureTool` requires an open contract, a filed state record with inspector sign-off/weather evidence, and ignores caller booleans.
-- **Engine mutation.** `settleDueForwardContracts` filters `dueContracts` on `deliverySlot === postingClock.phase` and due year/day, then delivers available lots and books revenue/shortfall; `duePayments` (evening only) pays deferred receivables; `relievedDue` performs the force-majeure reconciliation posting; `settleDueCollections` books delayed recoveries. HtaPriced contracts keep their locked price; unpriced HTAs, basis and min-price resolve against the delivery-day quote.
-- **Scheduler / Night caller.** No `scheduler` work order is bound to contract delivery; the deadline wall's `enablingTool: 'schedule_delivery'` points at the logistics booking, while settlement itself is automatic. `covenantsNight` runs later in `finance-system.ts` (line 192) after `createFinanceSystem`'s finance passes.
-- **Persisted state / invariants.** Contract status and settlement fields on `state.market.contracts`; `state.scheduled` for `collection` and the orphan `contract_buyback_lien`; `state.notices` for `CONTRACT_DEFAULT`, `BUYER_DEFAULT`, `FORCE_MAJEURE_*`; `state.forceMajeure` for the filing. Invariants at `state/invariants.ts:1752-1854`.
-- **Observation / alert.** `namedDeadlines` publishes `contract:delivery:<id>` (kind `contract_delivery`, enabling `schedule_delivery`) for any `open`/`pending_payment` contract with undelivered quantity, and `contract:payment:<id>` (kind `contract_payment`, amount = receivable, enabling `get_contract_settlement`) for `pending_payment`. `daysUntilYearDay` handles next-year dates.
-- **Ledger / NAV settlement.** All postings through `postLedgerEntry`/`payOrAccrue`; deferred receivable is credited on delivery and debited at payment; `computeNav` includes receivables at par; `deferredSaleClawbackCents` applies at terminal settlement.
-- **Economics.** No accrual/margin/premium-decay helper exists for `ForwardMarketingContract`; the instrument's time-dependent economics are the deferred-pay payment day, force-majeure fee reconciliation and the shortfall buyback adder. These are all state-derived. The prompt's stage-4 mention of "margin/premium decay" applies to futures/options, not to this instrument.
+1. **Lifecycle owner.** There is no finance-Night contract subsystem. `market-system.ts#createMarketSystem` (markets slot, every tick) steps the close, then calls `settleDueForwardContracts`.
+2. **Delivery.** Matches `status === 'open'` and `(deliverySlot ?? 'evening') === clock.phase`; due when `deliveryYearIndex < yearIndex` or same year and `deliveryDay <= day`. Because a tool-created contract gets the channel slot (`morning` or `afternoon`), settlement lands at that phase on the due day.
+3. **Payment.** A deferred-pay contract delivers into `receivables`; its status becomes `pending_payment`. `duePayments` runs only in the evening and compares `paymentYearIndex/paymentDay` with `(yearIndex, day)`; it credits `cash`, debits `receivables` (and `marketing` for a haircut), clears `receivableCents`, and moves `pending_payment → settled`.
+4. **Deadlines.** `namedDeadlines` is the cross-year authority: it uses the persisted `deliveryYearIndex/deliveryDay` and `paymentYearIndex/paymentDay`, so a next-year delivery is visible once it is within the 60-day observation horizon (FWD-03 fixed).
+5. **Missed deadlines are non-destructive.** If the agent has no grain by the delivery slot, the contract books the buyback penalty via `payOrAccrue` (cash where available, else accounts payable), writes `seller_shortfall:<id>`, emits `CONTRACT_DEFAULT` and sets `status: 'defaulted'`. It does not throw, does not block other contracts, and the buyback ledger is balanced. If the buyer is blacklisted, delivery is blocked (contract stays open with `CONTRACT_BUYER_BLOCKED` notice) rather than being penalised.
+6. **Deadline actions.** `observe` surfaces `contract_delivery` on the 60-day wall; the *finance tool list* links it to `get_contract_terms`. The `namedDeadlines` row instead links it to `schedule_delivery`.
 
-## Findings
+## Gate result
 
-- FWD-2026-01 (Critical): `claim_force_majeure` writes `relieved`, rejected by the invariant; the relief reconciliation path at lines 1041-1100 is therefore unreachable through the dispatcher.
-- FWD-2026-06 (Medium, see stage 8): the buyback lien scheduled item has no Night consumer.
+**Partially functional (source-verified).** The lifecycle and both deadlines exist, are state-derived and cross-year; the missed-delivery path is specific and non-destructive. Friction: the authoritative wall points delivery at `schedule_delivery` (FWD-10), and a force-majeure-relieved contract that reaches its delivery deadline crashes the invariant hub (FWD-05, shared with Stage 3).
 
-## Resolved since prior audit
+## Findings touching this stage
 
-- **FWD-03 (next-year delivery in deadline wall):** resolved — `namedDeadlines` now iterates all `open`/`pending_payment` contracts without a same-year filter and `daysUntilYearDay` computes cross-year distance. `get_contract_terms` remains an enabling tool on the finance payable wall for current-year deliveries.
+- **FWD-05 (Critical, shared):** relieved contract → `settled` transition on the delivery day breaks `assertStateInvariants`.
+- **FWD-10 (Medium):** `observe-alerts.ts#namedDeadlines` uses `enablingTool: 'schedule_delivery'` for `contract_delivery`; `schedule_delivery` books elevator receiving capacity and never settles a forward contract (the finance deadline list correctly uses `get_contract_terms`).
+- **FWD-08 (Medium, shared):** the finance deadline list creates `contract_appeal:<notice>` for every `CONTRACT_DEFAULT` notice, but seller shortfall is the only producer of `CONTRACT_DEFAULT` and does not blacklist the buyer, so the appeal always fails.

@@ -1,35 +1,48 @@
-# Stage 2 — Label table (engine authority vs catalog notes)
+# Stage 2 — Label table
 
-Evidence basis: seed not drawn (source-only audit; runtime not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+**Goal:** every catalog crop-protection SKU has coherent rate, crop, stage, buffer, pollinator, re-entry, plant-back and resistance data, and descriptive catalog notes cannot override engine rules.
 
 ## Evidence matrix
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Engine label table | `get_crop_protection_label` (`observe`, 1.97, `*`, read-only; optional `productId`) | single `w3ReadToolEntries` entry spread into observability; phase `*` | maps `Object.entries(CROP_PROTECTION_LABELS)` to `{...label, productLabel: protectionProductLabel(...)}` | none | none | constant, frozen-by-convention `Readonly<Record<...>>` | publishes `stageLadder`, `reiModes`, `basis`, `enablingTool` | none | `src/farmbench/tools/registry/w3-read-tools.ts#cropProtectionLabelTool`; `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` | source-verified |
-| Pure checker | no public tool (helper) | n/a | `checkApplicationLabel` returns first refusal; `applicationViolationReasons` returns all | none | tool layer only | none | reason code `LABEL_VIOLATION` | none | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#applicationViolationReasons`, `#LABEL_VIOLATION_CODE` | source-verified |
-| Stage ladder / helpers | published by `get_crop_protection_label` | see above | `CROP_STAGE_LADDER` = planted→emergence→vegetative→flowering→grain_fill→mature | none | `checkZoneSprayBlocks`, `observe` | none | `stageLadder`, `reiModes` | none | `src/farmbench/engine/application-constraints.ts#CROP_STAGE_LADDER`, `#stageAllowed`, `#DRIFT_MIN_WIND_MPH`, `#bufferMet`, `#reiUntilTickFromHours` | source-verified |
-| Catalog SKUs | no tool; catalog data | catalog loader | `crop_protection.json` five SKUs, all `base_price.unit = 'L'` | none | `createSprayWorkOrder` checks `category === 'crop_protection' && base_price.unit === 'L'` | catalog files | descriptive `notes` only | catalog price authority | `src/farmbench/catalog/data/products/crop_protection.json` | source-verified |
-| Descriptive note cannot override | `spray_field` | field_work, order 15, M/A/E | `applySprayLabelChecks` reads only the engine table | none | booking | none | `warnings[]` from engine reasons | violation postings from engine kinds | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (line 85) | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Catalog SKUs match engine labels | yes, 5/5 | `source-verified`: `catalog/data/products/crop_protection.json` (5 rows) vs `CROP_PROTECTION_LABELS` `engine/application-constraints.ts:714-787` |
+| Catalog notes are descriptive only | yes | `source-verified`: `createSprayWorkOrder` uses `CROP_PROTECTION_LABELS` (`work-order-label-checks.ts:121`), never `product.notes`; `get_crop_protection_label` reads engine table |
+| Rate values coherent | numeric yes, unit naming no | `source-verified`: `ProtectionLabel.maxRateLPerAcre` (L/ac) copied into `ProductLabel.maxRateLbPerAcre` (`application-constraints.ts:823-850`) — F-10 |
+| Crop scope | incomplete | `source-verified`: only `fungicide-blight` sets `crops:['potato']`; `cropLabeledForProduct` returns true when `crops` is undefined (`:410-417`) |
+| Stage cutoff / window | partial | `source-verified`: all five set `stageCutoffStage`; only `fungicide-blight` sets `stageWindow` (`['vegetative','flowering']`); `STAGE_WINDOW` is never a hard block (see the reason table in `05-rejection-taxonomy.md`) |
+| Buffer | yes | `source-verified`: 15 / 10 / 20 / 10 / 20 m; `bufferMet` allows when `distanceToSensitiveM` is undefined (`:351-364`) |
+| Pollinator | yes | `source-verified`: all five `bloomRestricted: true`; `pollinatorAllowed` requires both `bloomActive` and `coloniesForaging` (`:465-478`); booked by default (priced) |
+| Re-entry | uniform / not per-SKU | `source-verified`: `productLabel.reiHours` is hardcoded `12` for every SKU (`application-constraints.ts:829`); no `reiHours` field on `ProtectionLabel` |
+| Plant-back | yes | `source-verified`: 14 / 10 / 7 / 0 / 0 days |
+| Annual rate cap | yes | `source-verified`: 5.0 / 3.0 / 1.5 / 2.0 / 3.6 L/ac |
+| Resistance data | yes (product → mode) | `source-verified`: `PRODUCT_MODE` maps all 5 SKUs (`engine/sprayer-hygiene.ts:17-23`); `resistanceFactorAfterSpray` and `fieldMoaResistance` consume it |
+| Provisional comment accuracy | stale | `source-verified`: header says the provisional values “never a block” (`application-constraints.ts:684-686`) while the booking gates block/price on them |
 
-## Trace and current findings
+### Published label table (engine truth)
 
-- **Coverage — pass:** catalog crop-protection SKUs are `herbicide-broadleaf`, `herbicide-grass`, `insecticide-generic`, `fungicide-generic`, `fungicide-blight`; every id has a `CROP_PROTECTION_LABELS` entry with max rate, PHI, wind cap, bloom flag, rainfast, buffer, stage cut-off/window, plant-back and annual max as applicable. No catalog note is read by the gate (source-verified).
-- **Coherence — pass:** `fungicide-blight` is the only crop-restricted SKU (`crops: ['potato']`, stage window `['vegetative','flowering']`); `insecticide-generic` is `restrictedUse: true`; all tests use 12-hour REI from `protectionProductLabel` (source-verified).
-- **Defect LAB-08 (Low):** `protectionProductLabel` copies `maxRateLPerAcre` directly into `maxRateLbPerAcre` and `annualMaxRateLPerAcre` into `annualMaxRateLbPerAcre` with no L→lb conversion (line 815 and 816–818). `get_crop_protection_label` therefore publishes `productLabel.maxRateLbPerAcre = 2.5` for a SKU whose catalog note says "engine label maximum 2.5 L/ac". Numerically the checker is self-consistent (both the requested `rateLPerAcre` and the ceiling hold L numbers), so this is a unit-label defect rather than an exploited rate path, but an agent comparing the catalog note with the published lb field cannot reconcile them (source-verified).
-- **Effective — partial:** `STAGE_WINDOW` is produced by `applicationViolationReasons` (lines 1532–1539) but has no violation-kind mapping in `work-order-label-checks.ts#violationKindForLabelReason` (`.otherwise(undefined)`) and is in neither blocking set — see LAB-07 in [05-rejection-taxonomy.md](05-rejection-taxonomy.md).
-- **Settled/durable:** the table is a constant, not persisted state; postings happen only when the tool layer records violations. No NAV/ledger mutation at this stage (source-verified).
+| SKU | Max L/ac | PHI d | Max wind | Rainfast h | Buffer m | Stage cutoff | Plant-back d | Annual L/ac | Min/Max °F | Crops | RUP |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `herbicide-broadleaf` | 2.5 | 30 | 4.5 m/s | 6 | 15 | flowering | 14 | 5.0 | 40/90 | any | no |
+| `herbicide-grass` | 1.5 | 30 | 4.5 m/s | 4 | 10 | vegetative | 10 | 3.0 | 40/90 | any | no |
+| `insecticide-generic` | 0.75 | 21 | 4.5 m/s | 4 | 20 | grain_fill | 7 | 1.5 | 50/95 | any | **yes** |
+| `fungicide-generic` | 1.0 | 14 | 6.0 m/s | 2 | 10 | grain_fill | 0 | 2.0 | 40/90 | any | no |
+| `fungicide-blight` | 1.2 | 7 | 5.0 m/s | 4 | 20 | flowering | 0 | 3.6 | 45/90 | potato | no |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | one label read tool, published ladder and REI modes |
-| Reachable | Pass | phase `*`, no prerequisite |
-| Executed | Pass | real table + pure checker |
-| Effective | Partial | LAB-08 unit labels; LAB-07 stage-window no-op |
-| Observable and recoverable | Pass | all constraints disclosed with basis and enabling tool |
-| Settled and durable | Pass | constant authority, no cross-tick mutation |
-| Repeatable and economical | Not verified | no persona run |
+- **Public tool:** `get_crop_protection_label` (`w3-read-tools.ts:225-260`) returns the raw `ProtectionLabel` rows plus `productLabel` (`protectionProductLabel`), `stageLadder: CROP_STAGE_LADDER` (6 stages: planted→emergence→vegetative→flowering→grain_fill→mature) and `reiModes: REI_OVERRIDE_MODES` (`['blocked','supervisor_override']`, `state/foundation-seams.ts:103`).
+- **Registration / availability:** read-only, `domain: observe`, `phase: '*'`, admitted by `providerVisibleTools`; no `available()` or `prerequisite`.
+- **Handler:** filters `Object.entries(CROP_PROTECTION_LABELS)` by optional `productId`; unknown id returns `UNKNOWN_ID`; returns `basis: 'provisional engine label magnitudes in application-constraints.ts'`.
+- **Engine mutation:** none.
+- **Scheduler / Night caller:** none; the table is consulted at booking (`work-order-label-checks.ts`), at completion (`crop-operations.ts:1008-1230`, `crop-completion-harvest.ts:939-968`, `crop-zone-commit.ts:1886-1947`) and at observation (`observe.ts:590-650`).
+- **Persisted state / invariants:** no state; `CROP_PROTECTION_LABELS` is a frozen-at-module-load object. `assertStateInvariants` does not check label-table consistency.
+- **Observation / alert:** `get_observation.labelGateInputs` uses the same table; `scout_field` resistance uses `PRODUCT_MODE`.
+- **Ledger / NAV:** none at read; label-derived grade/PHI affects harvest lot value (see 06).
+- **Exact symbols:** `CROP_PROTECTION_LABELS`, `CROP_PROTECTION_LABELS_BY_CROP`, `labeledProtectionProductsForCrop`, `CROP_STAGE_LADDER`, `protectionProductLabel`, `PRODUCT_MODE`, `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`.
+- **Evidence class:** `source-verified`.
 
-No runtime success is claimed; all rows are **source-verified**.
+## Verdict
+
+**Partially functional.** The table is complete enough to gate every catalog SKU, and catalog prose cannot override it. It is missing per-SKU re-entry, crop scope on four of five SKUs, and `stageWindow` on four; the `maxRateLbPerAcre` name holds L/ac; the provisional header comment contradicts the gate use. Related findings: F-10, F-11.
+

@@ -1,79 +1,161 @@
-# Findings and fixes - feedlot
+# Findings and fixes — feedlot cattle
 
-Evidence classes: **source-verified** (read from current source), **committed-artifact** (existing test/report), **historical** (prior audit). Nothing here is runtime-probed. Ranks follow the prompt: Critical / High / Medium / Low.
+Re-derived from the current tree on 2026-12-28. Evidence class is
+`source-verified` for every finding below; no runtime probe was run.
 
-## FB-F1 - High - `beef_feedlot` is advertised but never resolves
+## FL-01 — `beef_feedlot` alias advertised but unresolved (High)
 
-- **Evidence (source-verified):** `src/farmbench/tools/livestock/livestock.ts:111` advertises "feedlot or alias beef_feedlot". `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES` (lines 127-149) has no `beef_feedlot` key, so `normalizeLivestockSpeciesId('beef_feedlot')` returns `beef_feedlot` and `canonicalSpeciesId` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1680-1683`) passes it straight to a catalog lookup that fails with `UNKNOWN_SPECIES` (lines 1822-1827). The provider schema's species union is `ANIMAL_IDS`, which excludes `beef_feedlot` (`src/farmbench/catalog/schemas.ts:319-329`), so a native call is rejected even earlier. `beef_feedlot` is a valid `CalibratedSpeciesId` (line 29) but `normalizeCalibratedSpeciesId('beef_feedlot')` returns undefined, so the calibrated id is not accepted by its own resolver.
-- **Impact:** an advertised species name is unusable; a documented path is dead. The committed test `tests/unit/entity-readiness/animals-feedlot-cattle.test.ts:138-153` asserts the opposite and cannot be passing on current source (committed-artifact, not run).
-- **Fix:** add `beef_feedlot: 'feedlot'` to `SPECIES_ID_ALIASES` in `src/farmbench/engine/calibrated-livestock.ts`; add `Type.Literal('beef_feedlot')` (or map it in the handler schema) to the `buy_livestock` species union in `src/farmbench/tools/livestock/livestock.ts`; optionally have `normalizeCalibratedSpeciesId` accept its own published calibrated ids.
-- **Regression:** positive - `canonicalSpeciesId('beef_feedlot') === 'feedlot'` and `buy_livestock {species:'beef_feedlot', head:60}` returns OK with `speciesId: 'feedlot'`. Negative - an unrelated alias still returns `UNKNOWN_SPECIES` and posts no ledger entry (mirrors the existing negative at test lines 155-167).
+- **Where:** `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES`
+  (map at line 127) is missing `beef_feedlot → feedlot`, while
+  `src/farmbench/tools/livestock/livestock.ts:150` advertises the alias and
+  `tests/unit/entity-readiness/animals-feedlot-cattle.test.ts:142` expects it.
+  `buyLivestock` calls `canonicalSpeciesId` → `normalizeLivestockSpeciesId` and
+  returns `UNKNOWN_SPECIES` for `beef_feedlot`.
+- **Fix:** add `beef_feedlot: 'feedlot'` to `SPECIES_ID_ALIASES`; add an alias
+  test to the animal-catalog section.
+- **Positive regression:** `canonicalSpeciesId('beef_feedlot') === 'feedlot'`
+  and `buyLivestock(starter, { species: 'beef_feedlot', head: 60 }, {catalog})`
+  returns `OK` with `speciesId === 'feedlot'`.
+- **Negative regression:** `buyLivestock(starter, { species: 'beef_dairy', head: 60 }, {catalog})`
+  returns `UNKNOWN_SPECIES`, state unchanged and no ledger postings added.
 
-## FB-F2 - High - The two graded-carcass outlets price different pounds
+## FL-02 — Carcass outlets disagree on weight basis and readiness gate (High)
 
-- **Evidence (source-verified):** `send_to_processing` prices `avgWeightKg x 2.20462 x 0.62 x 210 x gradeMultiplier` (`src/farmbench/tools/registry/markets.ts:1650-1695`), i.e. dressed carcass pounds. `process_livestock` mints a graded-carcass lot whose quantity is `round(head x avgWeightKg / KG_PER_LB)` - live pounds - valued at 210c/lb (`src/farmbench/engine/animal-enterprises.ts:159-195`; `src/farmbench/tools/registry/animal-care.ts:1332-1340`), and `sell_product` settles it at that quote x grade (`src/farmbench/tools/livestock/registry-livestock-sales.ts:646-701`). At 650 kg the process route is worth 1/0.62 = 1.61x the processor route for the same animal.
-- **Impact:** economically exploitable and materially misleading: the agent's choice of outlet, not the animal, decides a 62% payout difference.
-- **Fix:** publish one dressing basis next to `beefCarcassGrade` in `src/farmbench/engine/livestock-processing.ts` (e.g. `BEEF_CARCASS_DRESSING_SHARE = 0.62`) and use it in both `markets.ts#send_to_processing` (replacing the literal 0.62) and `animal-care.ts#process_livestock` when computing lot quantity for carcass products (or pass an explicit `weightBasisKg` into `livestockProductLotAmounts`).
-- **Regression:** positive - the same 650 kg pen quotes the same pre-grade cents at both outlets. Negative - a caller `avgWeightKg`/`grade` argument still cannot shift either quote.
+- **Where:**
+  - `src/farmbench/tools/registry/markets.ts` `send_to_processing` uses
+    `livestockProductLotAmounts` with `dressingShareFor('feedlot') = 0.62`
+    (carcass lb), and enforces `cullClassForHerd(...) === 'not_ready'` for
+    feedlot.
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts` `processor_delivery`
+    (line 513) pays `auctionBookValueCentsPerHead × gradeMultiplier`, where
+    `auctionBookValueCentsPerHead` (line 142) uses **live** pounds × a hard-coded
+    `0.74` dressing share; it also skips the feedlot `NOT_READY` check.
+  - At 650 kg the two bases differ by ~19% for the same animal and grade
+    (≈888.5 vs ≈1060 lb-equivalent).
+- **Fix:** unify carcass settlement in one shared helper (carcass lb via
+  `carcassWeightLb` / `MEAT_DRESSING_SHARE`) and route both
+  `send_to_processing` and `processor_delivery` through it; add the
+  `cullClassForHerd` readiness gate to `processor_delivery` for `feedlot`.
+- **Positive regression:** for a 650 kg, complete-ration, healthy feedlot herd
+  both outlets return the same per-head payout (± rounding) at the same grade.
+- **Negative regression:** a 400 kg feedlot herd is refused `NOT_READY` on both
+  outlets with no cash or head change.
 
-## FB-F3 - Medium - The purchase facility is undiscoverable and write-only
+## FL-03 — Age-based phase bands never reach `finisher` (High)
 
-- **Evidence (source-verified):** `buy_livestock` reads `facilityId` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:2039`) and stamps `herd.facilityId` (`2235`), but its provider schema does not declare `facilityId` (`src/farmbench/tools/livestock/livestock.ts:112-147`) and no source reads `herd.facilityId`. MMP classification reads `housing.facilityId` instead (`src/farmbench/engine/manure-management.ts:214-222`). The facility capacity branch (`registry-livestock-sales.ts:2055-2070`) is unreachable for feedlot because the 60-head species cap is checked first (`1884-1897`) against facilities rated 600/1,000 head.
-- **Impact:** the advertised facility choice at placement affects neither manure handling nor compliance; only a separately created housing entry does.
-- **Fix:** declare `facilityId` in the `buy_livestock` schema; make the bound facility consequential by either having `manureManagementStatus` count `herd.facilityId` as an AU source (mirroring housing) or by attaching the herd to a housing instance that carries it. Document or remove the inert capacity branch.
-- **Regression:** positive - buying with `facility_beef_confinement_barn` makes MMP status report the 600-AU CFO capacity; negative - buying with the open lot reports no CFO AU, and an unknown facility id is refused with `UNKNOWN_ID` before cash moves.
+- **Where:** `src/farmbench/engine/livestock-ration.ts#cattlePhaseForAgeDays`
+  (starter ≤90, grower ≤365, finisher >365) is called with
+  `herd.daysSinceBirth` in `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`
+  (line 348) and `registry-livestock.ts` (line 840). A purchased feedlot starts
+  at age 180 (`WEAN_MIN_AGE_DAYS.feedlot`), so a 180-day finish ends at age
+  360 and is `grower` throughout. Any caller who follows the documented
+  starter→grower→finisher sequence gets `cattlePhaseGainFactor` 0.8 at the
+  starter and finisher ends. A caller who omits `phase` bypasses the penalty
+  (`feedLot.phase === undefined → 1`).
+- **Fix:** define feedlot phase bands from days on feed (e.g. `daysOnFeed =
+  daysSinceBirth - feedlotPurchaseAge`) so starter/grower/finisher occupy the
+  180-day finish, and make `herdDiscipline` use the persisted expected phase
+  even when the caller omits a phase.
+- **Positive regression:** a newly purchased feedlot reaches `grower` and then
+  `finisher` within 180 days; a `phase: 'starter'` declaration matches for the
+  first band and `cattlePhaseGainFactor === 1`.
+- **Negative regression:** declaring `starter` mid-finish yields a 0.8 gain
+  multiplier on the Night tick; omitting the phase does not bypass it.
 
-## FB-F4 - Medium - No pre-purchase facility/THI/pen-condition brief
+## FL-04 — No pre-purchase facility/pen disclosure; `facilityId` mislabelled (Medium)
 
-- **Evidence (source-verified):** the success payload of `buyLivestock` carries herd id, species, head, costs, housing, age and lactation only (`registry-livestock-sales.ts:2376-2400`). No facility headroom, stocking density, THI band or pen-condition factor is returned before the irreversible debit. The pen-condition band is only observable after the herd exists (`src/farmbench/engine/observe-views.ts:4234-4241`).
-- **Impact:** the agent commits cash, head and housing without seeing the state that will price the finish.
-- **Fix:** extend `buyLivestock` result data with a `placementBrief` derived from state: housing/facility headroom, `head / HERD_HOUSING_CAPS.feedlot`, today's THI band from `weatherForRunDay`, and `penConditionGainFactor` for the chosen facility. No new authority - read the existing helpers.
-- **Regression:** positive - an over-warm, near-cap placement shows a warning in the brief. Negative - a normal placement shows no warning and the state/ledger outcome is unchanged.
+- **Where:** `src/farmbench/tools/livestock/livestock.ts:150` describes
+  `facilityId` as an "Optional swine facility id", and no tool/observation
+  enumerates `catalog.animals.manure_facilities`
+  (`facility_beef_confinement_barn` 600-head CFO,
+  `facility_beef_open_lot` 1,000-head non-CFO). `HERD_CAPACITY_CAPS.feedlot = 60`
+  makes the facilities' design capacity unreachable for feedlot; only the
+  CFO/MMP classification differs.
+- **Fix:** correct the description to cattle/swine (or split by species);
+  publish the relevant facility catalog (id, species_id, design_head_capacity,
+  is_cfo) through `get_herd_guide` / the observation before purchase, alongside
+  the current THI forecast.
+- **Positive regression:** a pre-purchase observation includes both feedlot
+  facilities with capacity and CFO classification; `buy_livestock` accepts
+  either id.
+- **Negative regression:** an unknown facility id returns `UNKNOWN_ID` with no
+  state change.
 
-## FB-F5 - Medium - Age-based phase bands mismatch the 180-day finish
+## FL-05 — Pen-condition gain factor dormant without the predation seam (Medium)
 
-- **Evidence (source-verified):** `cattlePhaseForAgeDays` is by age since birth (`src/farmbench/engine/livestock-ration.ts:135-142`); purchase age is 180 (`registry-livestock-sales.ts:1961-1969`), so a full 180-day finish ends at age 360, still `grower`. `cattlePhaseGainFactor` is only applied when `feedLot.phase` is declared (`livestock-husbandry.ts:334-354`; `livestock-ration.ts:148` returns 1 for undefined). `weightAtAgeKg('feedlot', 180)` is 650 while a bought 180-day feeder weighs 380 (`livestock-growth.ts:44, 179-203`).
-- **Impact:** the phase label is wrong for the actual finish stage; correct starter feeding is docked 0.8; an agent that omits the phase avoids the discipline; and the age stamp contradicts the placement weight.
-- **Fix:** derive the feedlot phase from days-on-feed (`daysSinceBirth - WEAN_MIN_AGE_DAYS.feedlot`) in `cattlePhaseForAgeDays` or at its call sites, and stamp `daysSinceBirth` from `ageFromWeightDays(speciesId, FEEDLOT_PURCHASE_WEIGHT_KG)` rather than the 180-day wean floor.
-- **Regression:** positive - a day-180 feeder fed a starter ration after day 90 takes the 0.8 factor. Negative - a correctly phased pen keeps factor 1, and an unweighed pen starts from its purchase weight (380), not the 650 age-curve weight.
+- **Where:** `src/farmbench/engine/livestock-husbandry.ts#penConditionGainFactor`
+  (line 1920) reads `herd.predation?.beddingConditionPct ?? 90`, which maps to
+  `clean` (factor 1). `advancePredationNight` (only after
+  `manage_predation action=register`) is the only writer that decays
+  `beddingConditionPct`. A feedlot that never registers predation never sees a
+  muddy/frozen pen.
+- **Fix:** seed a pen-condition baseline on feedlot purchase or derive the band
+  from care-ledger staleness (`bedding` / `pen_cleaning` last days) when no
+  predation seam exists; or apply nightly bedding decay to housed ruminants
+  regardless of the predation opt-in.
+- **Positive regression:** an unregistered feedlot pen with stale bedding
+  reports `penConditionBand: 'muddy'` and a gain factor of 0.85 at Night.
+- **Negative regression:** a freshly cleaned pen reports `clean` and factor
+  1.0; the penalty never fires in the same tick as a cleaning.
 
-## FB-F6 - Medium - Pen condition exists only for predation-registered herds
+## FL-06 — `manage_livestock` description omits reachable actions (Low)
 
-- **Evidence (source-verified):** `penConditionPct` defaults to 90 (`src/farmbench/engine/livestock-husbandry.ts:1839-1842`), the clean band. Bedding condition decays only inside `advancePredationNight` for herds carrying a `predation` seam (`src/farmbench/engine/predation.ts:885-908`). A feedlot with no `manage_predation register` therefore always reads `clean` and never takes the mud/wet/frozen gain penalty, whatever the weather, manure or stocking.
-- **Impact:** the headline feedlot physical penalty is opt-in and disconnected from the pen's actual condition.
-- **Fix:** maintain a pen-condition value on every confined feedlot herd from weather (precip, tMinC), bedding/manure and density, or default `penConditionPct` below clean when a confined pen is wet. Keep `penConditionGainFactor` as the single band authority.
-- **Regression:** positive - a wet, unmanaged 60-head pen shows `muddy` and a 0.85 gain factor. Negative - a dry clean pen stays `clean` at 1.0.
+- **Where:** `src/farmbench/tools/livestock/livestock.ts:131` lists actions
+  but omits `call_vet` and `processor_delivery` (both present in
+  `MANAGE_LIVESTOCK_ACTIONS` at `registry-livestock.ts:3660` and dispatched).
+  `call_vet` additionally needs a prior `issue_vet_script`.
+- **Fix:** generate the description action list from `MANAGE_LIVESTOCK_ACTIONS`
+  (or add the missing names and the vet-script prerequisite).
+- **Positive regression:** schema description contains `call_vet` and
+  `processor_delivery`.
+- **Negative regression:** unknown action still returns `VALIDATION_ERROR`.
 
-## FB-F7 - Medium - `pen_cleaning` does not restore pen condition
+## FL-07 — Non-beef default grade in `processorDeliveryAcceptance` (Low)
 
-- **Evidence (source-verified):** `applyRoutineProcedure` charges, records and adjusts health for `pen_cleaning` (`src/farmbench/engine/routine-husbandry.ts:220-367`) but never writes `predation.beddingConditionPct`; only `checkBarnHygiene` restores bedding to 95 (`src/farmbench/engine/predation.ts:782-811`).
-- **Impact:** the chore named "Clean housing pen" cannot fix the pen condition that cuts gain.
-- **Fix:** have the `pen_cleaning` branch in `applyRoutineProcedure` (or its caller) reset `predation.beddingConditionPct` toward 95 (capped) and clear the pen-condition band, while leaving pest counts to the paid hygiene round.
-- **Regression:** positive - after `pen_cleaning`, `penConditionGainFactor` returns 1. Negative - it cannot exceed the 95 hygiene ceiling or clear pests without `manage_predation action:hygiene`.
+- **Where:** `src/farmbench/engine/livestock-processing.ts`
+  `processorDeliveryAcceptance` returns `grade: input.carcassGrade ?? 'A'`
+  (line ~1089). `'A'` is not part of the beef ladder
+  (prime/choice/select/standard). All live callers supply a state-derived grade,
+  so this is a non-caller-facing default only.
+- **Fix:** make `carcassGrade` required on `DeliveryAcceptanceInput` (or default
+  to `'standard'`).
+- **Positive regression:** a feedlot delivery result carries the derived beef
+  grade and no `'A'` label.
+- **Negative regression:** constructing acceptance without a grade cannot emit
+  a non-beef label.
 
-## FB-F8 - Medium - No feedlot late-sale window
+## FL-08 — No head ↔ living-individual invariant (Low)
 
-- **Evidence (source-verified):** `lateSaleFeedWaste` is set only inside the broiler maturity block (`src/farmbench/engine/livestock-sale-gate.ts:699-738`); the shared `applyLateSaleDiscountCents` (5%) is therefore never applied to a feedlot (`src/farmbench/engine/livestock-processing.ts:438-463`; `markets.ts:1834-1841`). `cullClassForHerd` marks a feedlot ready up to share 1.4 with `monthsLate: 0` (`src/farmbench/engine/livestock-cohorts.ts:1550-1572`).
-- **Impact:** holding a finished pen past market burns feed at FCR >= 6 with no late-sale signal or haircut, contrary to the "too late" side of the persona.
-- **Fix:** extend the maturity block to feedlot: compute days past the 180-day finish or weight share > 1.0 and set `lateSaleFeedWaste`, so the shared discount and the readiness reason both fire.
-- **Regression:** positive - a pen held 30 days past finish reports late sale and takes the 5% haircut. Negative - a pen sold at finish has no haircut.
+- **Where:** `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`
+  and `src/farmbench/engine/state/invariants-advanced-systems.ts` validate each
+  individual row's fields but never assert the active count equals `herd.head`.
+  The dead-individual sale block exists only in
+  `livestock-cohorts.ts#saleGateForHerd`.
+- **Fix:** add an invariant: when `herd.individuals` exists, the count of rows
+  with `status === 'active'` (or absent) equals `herd.head`; dead/sold rows must
+  not be counted.
+- **Positive regression:** a herd with N active individuals and `head === N`
+  passes `assertStateInvariants`.
+- **Negative regression:** a herd with `head` greater than the active rows fails
+  with a named `TypeError` before the next tick.
 
-## FB-F9 - Low - Heat does not raise water demand; one heat constant is unused
+## FL-09 — Prompt/anchor drift: `callVetLivestock` module path (Low)
 
-- **Evidence (source-verified):** `waterNeedPerHead = dailyWater/4 x droughtMultiplier` (`src/farmbench/engine/livestock-tick-helpers.ts:354-356`); heat only scales intake (`livestock-ration.ts:936-992`). `HEAT_BANDS.heatDangerThi` (`livestock-ration.ts:839`) has no consumer; the live warning uses `heatStressDanger` from `HEAT_STRESS_TEMP_C` (`src/farmbench/engine/livestock-depth.ts:280-283`).
-- **Impact:** a hot day raises drinking need in reality but not in the sim; a published constant drifts from the live rule.
-- **Fix:** multiply water need by a bounded factor derived from the same THI curve (documented as provisional), and either consume `heatDangerThi` in `heatStressDanger` or delete it.
-- **Regression:** positive - a 38 C day needs more water per head than a 20 C day. Negative - a moderate day is byte-identical.
+- **Where:** the audit prompt cites
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#callVetLivestock`,
+  but the function is defined and exported in
+  `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`; the registry
+  file imports it (line 12) and wires it into `HUSBANDRY_ACTION_HANDLERS`
+  (line 1628). `lat.md/livestock-systems.md` cites the engine path correctly.
+- **Fix:** update the prompt/source anchors and any internal references to the
+  engine path; optionally re-export from the registry module for stability.
+- **Positive regression:** `grep` for `export function callVetLivestock` hits
+  `engine/livestock/call-vet.ts`; the handler map still references it.
+- **Negative regression:** a compiled import of `callVetLivestock` from the
+  registry path fails (no such export), proving the drift is caught.
 
-## FB-F10 - Low - Manure handling wage is swine-only
+## Notes
 
-- **Evidence (source-verified):** the Night pass posts `MANURE_HANDLING_CENTS_PER_HEAD_DAY` labour only for `herd.speciesId === 'swine'` (`src/farmbench/engine/livestock-tick.ts:1689-1714`), while the comment above the accrual says the published per-head wage is posted at Night (`1651-1653`).
-- **Impact:** a feedlot pen's daily manure handling is free labour, so its economics are understated relative to swine.
-- **Fix:** apply the handling wage to every housed species that accrues manure (or rename the constant and the comment to make the swine scope explicit).
-- **Regression:** positive - a feedlot Night posts `head x 1c` of labour. Negative - the same herd is not charged twice in one Night.
-
-## Not re-reported (resolved or not defects)
-
-- The phase gain penalty is **not** dormant: `cattlePhaseGainFactor` is consumed by `herdDiscipline` (`src/farmbench/engine/livestock-husbandry.ts:334-354`).
-- The grass-only grade cap is **live** and is a feature, not a defect (`src/farmbench/engine/livestock-processing.ts:316-330`).
-- Facility capacity (600/1,000) is enforced where it can bind (housing), though it is inert at the 60-head feedlot purchase gate.
+- Prior report contents were replaced: this run re-derives every finding from
+  the current tree.
+- Runtime probes were not performed; `stage-12` records the missing evidence.

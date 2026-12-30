@@ -1,34 +1,71 @@
-# Stage 1 — Identity, catalog and acquisition (`planter_8row`)
+# Stage 1 — Identity, catalog and acquisition
 
-**Stage verdict: Fully functional.** (Economic caveat PL8-USED-NAV is tracked separately; the loop itself is wired.)
+**Stage verdict: Partially functional** (source-verified).
 
-## Complete trace
-
-| Layer | What the source does | Exact symbol | Evidence class |
-|---|---|---|---|
-| Exposed | One registry entry per tool; duplicate tool names throw at module load. `buy_machine` (order 44), `sell_machine` (45), `lease_machine` (68), `get_machinery_status` (43). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (throws `duplicate tool name in registry`); `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
-| Catalog | `planter_8row`: name "Planter (8-row)", kind `planter`, tier T1, mount `tractor`, `required_power_hp 75`, `working_width_m 6.1`, `acres_per_hour 5`, `capabilities ['plant']`, `purchase_price_cents 1800000`, `used_price_cents 945000`, `lease_cents_per_month 40500`, `lead_time_days 0`, `implement_weight_kg 2800`. `plant` is in `EQUIPMENT_OPERATIONS`. Loader rejects duplicate ids, unknown starting-fleet refs, orphan implements and uncovered operations. | `src/farmbench/catalog/data/equipment.json#machines[planter_8row]`, `#starting_fleet`; `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`, `#assertNoOrphanImplements`, `#assertOperationCoverage` | committed-artifact + source-verified |
-| Reachable | `buy_machine` phase `M/A/E`, no hidden prerequisite; `availableToolsForState` filters by phase/domain only (machinery domain active whenever the fleet exists). | `src/farmbench/tools/registry.ts#availableToolsForState`; `src/farmbench/tools/registry/machinery.ts#buy_machine` | source-verified |
-| Executed | Buy validates equipment id, tier qualification, used availability, factory options, idempotent replay marker, lead-time horizon and cash; issues machine id from persisted issued-id set; `buyMachine` adds the machine once with `cashAlreadyPosted` so cash is not debited twice. New planter stamped calibrated at delivery; used planter stamped condition 58 / 2,000 h with realistic resale basis. | `src/farmbench/tools/registry/machinery.ts#buy_machine` (lines 837–1281), `#deliveredCalibrationDays`, `#kitCalibrationDays`; `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | source-verified |
-| Effective | Implement available immediately (0-day lead); `get_machinery_status` publishes catalog capacity (6.1 m, 5 ac/h), prices, condition and full/condition resale basis. | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (lines 638–822) | source-verified |
-| Observable | Observation and status disclose lead time, prices, queue position, `delivered`, condition, resale and option stamps; rejection codes are specific (`UNKNOWN_EQUIPMENT`, `USED_UNAVAILABLE`, `TIER_NOT_QUALIFIED`, `INSUFFICIENT_CASH`, `DUPLICATE_MACHINE`, `LEAD_TIME_EXCEEDS_HORIZON`). | `src/farmbench/tools/registry/machinery.ts#buy_machine`, `#get_machinery_status` | source-verified |
-| Settled | One balanced `equipment`/`cash` posting at purchase; owner hours via wellbeing seam; purchase basis recorded for tax. Lease charges `leaseMachineCostCents(monthly, months)` once per month with 11 scheduled payments. | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`, `#buyMachine`; `src/farmbench/engine/tax.ts#recordPurchaseBasis` (call site); `src/farmbench/tools/registry/machinery.ts#lease_machine` | source-verified |
-| Durable | `assertStateInvariants` runs on post-invoke state in the dispatcher and on `runTick`; machine ids are unique in the twelve-id collection sweep. | `src/farmbench/runner/dispatcher.ts:1620`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
+Catalog identity and quote economics are correct. Acquisition is gated by
+`DUPLICATE_EQUIPMENT` while the opening fleet already holds the planter (F-05),
+and a leased planter never gets a calibration stamp (F-03).
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| Exactly one `planter_8row` entry, 1,800,000/945,000/40,500¢, 0-day lead | `equipment.json`, `parseEquipmentCatalog` | committed-artifact + source-verified | Pass |
-| T1 planter, `plant`, 75 hp, 6.1 m, 5 ac/h | `equipment.json`, `EQUIPMENT_OPERATIONS` | committed-artifact + source-verified | Pass |
-| Used unit condition 58 / 2,000 h; fleet unit condition 65 / 1,000,000¢ anchor | `buy_machine` (lines 1165–1196), `scenario.ts:587–640` | source-verified | Pass |
-| Buy/lease debit cash once and make the implement immediately available | `buyMachine` (`cashAlreadyPosted`), `lease_machine` | source-verified | Pass |
-| Provider schema admits `recommendationId` | `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` | source-verified | Pass (COMMON-06 resolved) |
-| No shadow/duplicate registration | `TOOL_BY_NAME` throws on duplicate | source-verified | Pass |
+| Exactly one `planter_8row` catalog row | `src/farmbench/catalog/data/equipment.json` (line 86); `catalog/equipment.ts#parseEquipmentCatalog` | source-verified | Pass |
+| display name "Planter (8-row)" | `equipment.json` | source-verified | Pass |
+| kind `planter`, tier `T1`, mount `tractor` | `equipment.json` | source-verified | Pass |
+| `plant` in `EQUIPMENT_OPERATIONS` | `catalog/equipment.ts#EQUIPMENT_OPERATIONS` (line 8) | source-verified | Pass |
+| new 1,800,000¢ / used 945,000¢ / lease 40,500¢ | `equipment.json` | source-verified | Pass |
+| lead_time_days 0, 75 hp, 6.1 m, 5 ac/h | `equipment.json`; `equipmentLeadTimeDays` | source-verified | Pass |
+| used arrives condition 58, 2,000 h | `machinery.ts#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS` | source-verified | Pass |
+| starting fleet condition 65, 1,000,000¢ anchor, `engine_hours: null` | `equipment.json` starting_fleet; `scenario.ts` | source-verified | Pass |
+| starting-fleet anchor sanity invariant | `scenario.ts` (throws if basis drifts) | source-verified | Pass |
+| `buyMachine` debits cash once, records basis | `equipment-acquisition.ts#buyMachine`, `buy_machine` handler | source-verified | Pass |
+| 0-day lead immediate availability | `machineDelivered` (`availableYearIndex/Day` absent ⇒ delivered) | source-verified | Pass |
+| second unit acquisition | `duplicateEquipmentAcquisition` | source-verified | Blocked by opening fleet (F-05) |
+| lease stamps calibration | `lease_machine` (no `kitCalibrationDays`) | source-verified | Gap (F-03) |
+| opening planter calibration stamp | `scenario.ts` (none stamped) | source-verified | Overdue day 0 (F-04) |
 
-## Stage findings
+## Complete trace
 
-- **PL8-USED-NAV (Medium):** used purchase NAV ≈ 391,500¢ against 945,000¢ paid (see `findings-and-fixes.md`). This is an economic-basis caveat, not a broken acquisition loop.
-- No Critical/High wiring defect in this stage.
+- **Public tool / schema:** `buy_machine` (domain `machinery`, action `buy`,
+  phase `M/A/E`, `tools/registry/machinery.ts` order 44); args
+  `equipmentId`, optional `used`, `financed`, `options`/`optionIds`/`option_ids`,
+  `recommendationId` (admitted by `input-schema-fallbacks.ts#fallbackArgKeysFor`).
+  `lease_machine` (order ~`lease_machine`, same phase) and
+  `get_machinery_status` (read).
+- **Registration / availability:** both are in `machineryToolEntries`; filtered
+  only by phase and domain `machinery` (default opening has it). No placeholder.
+- **Handler:** `buy_machine` looks up the catalog row, enforces
+  `machineTierAllowedFor`, used-price availability, `parseAcquisitionOptions`
+  (capability gated), lead-time horizon, `latePlantingWindowVerdict`,
+  `liftingWindowRefusal`, `recommendationId`, owner-hour budget, optional
+  `dealer_financing` loan, cash check, then posts
+  `equipment` debit / `cash` credit and calls `buyMachine(..., {cashAlreadyPosted:true})`.
+- **Engine mutation:** appends the machine (condition 100 new / 58 used,
+  `fullConditionValueCents`, `calibrationDays` from kit/capability, stamped
+  `configure.implementWeightKg` + `installedOptions` for options); records
+  purchase basis via `recordPurchaseBasis`; stamps order marker for same-day
+  idempotent replay; charges 0.25 owner hours; `withCovenantCapex`.
+- **Scheduler / Night:** delivery is immediate for `lead_time_days: 0`
+  (`machineDelivered` true); no Night gate.
+- **Persisted state:** `machinery.machines[]` (machineId, equipmentId,
+  condition, engineHours, resaleValueCents, fullConditionValueCents,
+  calibrationDays, configure, lease expiry for leases); `ledger`;
+  `finance.cashCents` recomputed from ledger.
+- **Observation / alert:** `get_machinery_status` publishes `equipmentCatalog`
+  (prices, lead, requiredPowerHp, workingWidthM, acresPerHour) and each
+  machine's condition, calibration due/overdue rows, resale, options,
+  `delivered`, queue position. Acquisition returns `delivered`, `queuePosition`,
+  `optionsApplied`, `ignoredArgs`.
+- **Ledger / NAV:** one `equipment` debit + `cash` credit; NAV counts
+  `machine.resaleValueCents` (`scoring.ts#collectRawSums`); starting anchor
+  1,000,000 is the condition-adjusted resale and the full-condition basis is
+  1,538,462.
+- **Invariants:** `assertStateInvariants` runs on post-invoke dispatcher state.
 
-Runtime behavior not re-probed.
+## Findings touching this stage
+
+- F-03 lease calibration stamp missing.
+- F-04 opening planter has no calibration stamp (overdue from day 0).
+- F-05 `DUPLICATE_EQUIPMENT` blocks buying/leasing a second unit while the
+  opening fleet planter is owned.

@@ -1,51 +1,45 @@
-# Stage 2 — Processor path (`send_to_processing` vs. `manage_livestock action=processor_delivery`)
+# Stage 2 — Processor path
 
-**Stage verdict: functionally live, with two Medium defects (PA-02 future-day capacity, PA-03 unbounded `pickupDay`) and one Medium consequence-loss defect shared with auction (PA-05).** Both handlers are real, both call `processorCapacityForState`/`processorDeliverySlots`, both price from persisted state and both book a `kind:'processing'` receivable. They are **not** economically interchangeable on future pickup days. All claims are **source-verified**; no runtime probe.
+**Stage verdict: Partially functional.** Both processor handlers reach live capacity helpers and settle receivables at Night, but `send_to_processing` does not reserve or validate a future `pickupDay` against booked capacity and records the booking against the current day. See PA-01.
 
-## Evidence matrix
+## Endpoints
 
-| Required capability | `send_to_processing` | `manage_livestock action=processor_delivery` | Evidence class |
-| --- | --- | --- | --- |
-| Registry | `markets.ts#marketsToolEntries` line 1418, order 66, phase `M/A/E`, domain `markets`, action `process` | `livestock.ts#livestockToolEntries` → `registry-livestock-depth.ts#manageLivestockDepth` line 512; `MANAGE_LIVESTOCK_ACTIONS` advertises the action | source-verified |
-| Provider schema | fallback keys include `head`, `headCount`, `herd_id`, `species`, `pickupDay`, `pickup_day`, `transport`, `weightKg` (`input-schema-fallbacks.json tools.send_to_processing`) | `manage_livestock` fallback includes `head`, `headCount`, `herd_id`, `action` | source-verified |
-| Availability | `LIVESTOCK_ONLY_TOOLS` gate in `registry.ts#availableToolsForState` line 1050 | `manage_livestock` available once `hasDomain(state,'livestock')` | source-verified |
-| Integer head scope | `numberArg(input,'headCount',0)` + `Number.isSafeInteger` + `>0` (line 1443) | `headCount`/`head` + `Number.isSafeInteger` + `>0` (lines 513-519); `headCount > herd.head` → `INSUFFICIENT_INVENTORY` | source-verified |
-| Herd resolution | `herdId` → `UNKNOWN_HERD`, species mismatch → `VALIDATION_ERROR`, head shortfall → `INSUFFICIENT_INVENTORY` (lines 1470-1512) | scoped by the `manageLivestock` herd lookup | source-verified |
-| Sale gate | `livestockSaleGate` (line 1533) | `livestockSaleGate` (line 528) | source-verified |
-| Capacity | `processorCapacityForState` + `processorDeliverySlots` with `readyDay = requestedPickupDay` (lines 1583-1599) | `processorCapacityForState` + `processorDeliverySlots` with `readyDay = state.clock.day` (lines 664-735) | source-verified |
-| Welfare/weight acceptance | `processorDeliveryAcceptance` with slot-ledger fields (lines 1750-1762) | `processorDeliveryAcceptance` (lines 676-684) + explicit welfare floor (lines 599-617) | source-verified |
-| Transport | `processorTransportSettlement` (lines 1806-1825) | `processorTransportSettlement` (lines 750-781) | source-verified |
-| Species-specific pricing | layers `spent-hens` per head; feedlot/swine/broiler/sheep weight-graded; beef/dairy state-derived cull quote (lines 1686-1724) | `auctionBookValueCentsPerHead × gradeMultiplier(deliveryGrade)` (lines 782-785) | source-verified |
-| Caller price rejection | `grade`, `avgWeightKg`, `weightKg`, capacity keys echoed in `ignoredArgs` (lines 1726-1736) | `grade`, `avgWeightKg`, weight/capacity bounds echoed (lines 657-663) | source-verified |
-| Receivable booking | `livestockSaleBookValueEntries(..., proceedsAccountId:'receivables')` + scheduled `kind:'processing'` item (lines 1890-1913) | same pattern (lines 817-841) | source-verified |
-| Pickup settlement | Night `settleDueProcessing` (`market-system.ts` lines 549-550, 1124-1173) | same | source-verified |
+| Tool / action | Registration | Phase | Predicate | Handler |
+|---|---|---|---|---|
+| `send_to_processing` | `marketsToolEntries` (`src/farmbench/tools/registry/markets.ts:1880`, order 66) | `M/A/E` | livestock gate: `LIVESTOCK_ONLY_TOOLS` set in `registry.ts:1085`, so requires `hasDomain(state,'livestock')` | inline handler at `markets.ts:1888` |
+| `manage_livestock action=processor_delivery` | `livestockToolEntries` (`src/farmbench/tools/livestock/livestock.ts:131`) | `M/A/E` | `available: livestock.length > 0`, `prerequisite: 'livestock'` | `manageLivestockDepth` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:513`) |
 
-## Complete trace
+Schema parity: `send_to_processing` exposes `species`, `headCount`/`head`/`head_count` (alias-normalised `head → headCount` in `TOOL_ARG_ALIASES`, `registry-types.ts:306`), `herdId`/`herd_id`, `pickupDay`/`pickup_day`, `pickupYearIndex`/`pickup_year_index` (added by `PROCESSOR_PICKUP_HANDLER_ARG_KEYS`, `input-schema-fallbacks.ts:311`), `transport`/`transportCondition`. `processor_delivery` exposes the same head aliases plus `transportCondition`. Evidence: **source-verified**.
 
-**Exposed.** One registry entry per tool. `send_to_processing` is a `markets` tool at order 66, `phase: 'M/A/E'`; `processor_delivery` is one of the 31 advertised `manage_livestock` actions (`registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`, line 3607 area) dispatched by `manageLivestockDepth`. Both are provider-visible and admitted. No shadow registration exists: `TOOL_BY_NAME` throws on duplicates (`registry.ts` line 912).
+## send_to_processing trace
 
-**Reachable.** Both require the livestock domain. `send_to_processing` additionally honours buyer standing via `buyerStandingBlock` before any work (line 1429). `feedlot` animals must pass `cullClassForHerd(herd).cullClass !== 'not_ready'` (lines 1566-1582). A carcass delivery on an unweighed swine/feedlot/broiler herd is refused with `VALIDATION_ERROR` and `enablingTool: 'manage_herd_work action:run_weigh_session'` (lines 1630-1648) — hidden state is disclosed with a next tool.
+1. `invokeTool` → `normalizeToolArgKeys` → `validateToolArgs` against the closed fallback schema (`fallbackInputSchema`, `registry.ts:438`; keys from `TOOL_ARG_KEYS_BY_NAME`, `input-schema-fallbacks.ts:343`). Evidence: **source-verified**.
+2. Handler reads `species`, optional `herdId` (rejects `UNKNOWN_HERD`, `VALIDATION_ERROR` on species mismatch, `INSUFFICIENT_INVENTORY` when short), else picks the first herd of matching species with enough head (`markets.ts:1947`–`1998`).
+3. `pickupDay` validation (`markets.ts:1908`–`1945`): default `state.clock.day + lag` where `lag = max(1, round(14 / standing.termsMultiplier))`; accepts 1–730 (or 1–365 with `pickupYearIndex`), requires `requestedPickupDay >= state.clock.day` and `<= 730`.
+4. `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:494`) with ordinal `yearIndex*365+day`, tick clock. Refusals return before head removal. Evidence: **source-verified**.
+5. Feedlot readiness (`cullClassForHerd`) → `NOT_READY` before pricing.
+6. Capacity: `processorCapacityForState` (`livestock-processing.ts:190`) → `dailyCapacityHead`; `usedToday`; one `processorDeliverySlots` entry (`livestock-processing.ts:847`) with `day: state.clock.day`, `readyDay: requestedPickupDay`, capacity `dailyCapacityHead - usedToday`; requires `slot.slotDay === requestedPickupDay` else `NO_DELIVERY_SLOT` (`markets.ts:2046`–`2079`).
+   - **Defect:** `processorDeliverySlots` only compares against `accepted` entries created inside this single call, so existing scheduled processing head on `requestedPickupDay` is invisible. No future-day ledger exists.
+7. Weight/grade: unweighed meat species (`swine|feedlot|broiler`) reject with `VALIDATION_ERROR` and enabling tool `manage_herd_work action:run_weigh_session`; carcass grade is state-derived (`beefCarcassGradeForHerd`, `swineCarcassGradeForHerd`, `sheepCarcassGradeForHerd`, `meatChickenGrade`, `calfCullGrade`). Caller `grade`/`avgWeightKg`/weight/capacity args echoed in `ignoredArgs`.
+8. Pricing: `meatProductId` (`graded-carcass`/`pork`/`meat-chicken`) uses `livestockProductLotAmounts` with `dressingShareFor` (`MEAT_DRESSING_SHARE`); `layer` uses `priceFor('spent-hens')`; `sheep` 20,000c × grade; beef/dairy culls use `cullQuoteForHerd`. `processorStanding.priceMultiplier` and `processorTransportSettlement` apply, then `applyLateSaleDiscountCents` (5% `PROCESSOR_LATE_SALE_DISCOUNT_SHARE`), then `resolveCertificationSale` premium. Transport hours fixed at `TRANSPORT_HOURS_TO_PROCESSOR = 4`.
+9. `processorDeliveryAcceptance` (`livestock-processing.ts:1006`) checks weight bounds (`processorWeightBounds`), welfare floor (`DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD = 50`), clinical sickness, quarantine, withdrawal, past-slot, and capacity; here `requestedHead`/`bookedHead`/`dailyCapacityHead` are passed with **today's** booked head.
+10. Mutation: `removeHeadAndValue`; appends a `processing` herd movement; posts `livestockSaleBookValueEntries(..., proceedsCents: fullCertifiedPayoutCents, proceedsAccountId: 'receivables')`; appends a scheduled item `PROC-<year>-<day>-<n>` with `dueDay`/`dueYearIndex` from `slot.slotDay`, `quantity: headCount`, `unit: 'head'`, `amountCents: certifiedPayoutCents`, optional `missedPickupCents`.
+11. **Capacity persistence defect:** the state write always adds `headCount` to `processorDeliveryUsage[<currentYear>-<currentDay>]` and to `withProcessorSlotBooking(..., state.clock.yearIndex, state.clock.day, headCount)` — even when `slot.slotDay` is in the future (`markets.ts:2436`–`2452`). A future booking therefore consumes today's capacity and never reserves the pickup day.
+12. Night: `createMarketSystem` calls `settleDueProcessing(next, clock)` inside `if (clock.phase === 'night')` (`market-system.ts:571`; definition `market-system.ts:1150`). It settles any `kind: 'processing'` row with `(dueYearIndex ?? yearIndex)*365 + dueDay <= now`, posts once-keyed `PROCESSING-PAYMENT:<id>` into cash, writes off `missedPickupCents` once (`PROCESSING-MISSED-PICKUP:<id>:<missCount>`), and removes the row.
 
-**Executed.** Both handlers call the real engine:
-- `livestock-processing.ts#processorCapacityForState` (line 144) reads `processorDeliveryUsage` keyed by `${yearIndex}-${day}` and `processorDailyCapacity` (line 73) = `max(largestHerdHead, min(500, ceil(0.6×totalHerdHead)))`.
-- `#processorDeliverySlots` (line 807) assigns slots by ready day, welfare and priority; over-horizon head is reported as `deferredHead`/`overflow`, never silently accepted.
-- `#processorDeliveryAcceptance` (line 966) refuses clinical sickness, quarantine, withdrawal, welfare below `WELFARE_MINIMUM_STANDARD`, overweight/underweight, past slots and over-booked capacity, before any head is removed.
-- `#processorTransportSettlement` (line 1120) applies `transportWelfare` once and rejects below-floor journeys.
-- `#removeHeadAndValue` + `livestockSaleBookValueEntries` post an inventory/value transfer and a balanced ledger entry; a `kind:'processing'` scheduled item is appended.
+## processor_delivery trace
 
-No caller-supplied capacity or price reaches settlement: both echo ignored keys.
+`manageLivestockDepth` (`registry-livestock-depth.ts:513`): integer `headCount`/`head` validation, `INSUFFICIENT_INVENTORY`, `livestockSaleGate`, `lotFoodSafetyBlock`, `livestockResidueTest`, welfare floor, baseline weight bounds and state-derived grade, `processorCapacityForState` + `processorBookedHead` for today, `processorDeliverySlots` with `dailyCapacityHead - max(used, deliveryBookedHead)`, `NO_DELIVERY_SLOT` on overflow, `processorTransportSettlement`, pricing with `gradeMultiplier` and welfare/transport multipliers, `removeHeadAndValue`, receivable booking, scheduled item.
 
-**Effective.** The payout is species-specific and state-derived: spent-hens per head for layers; graded carcass at 62% dressing for feedlot; pork 74% for swine; broiler 72%; lamb cull value; beef/dairy at `cullQuoteForHerd`. Welfare multiplier, transport payout multiplier, buyer standing multiplier and the bounded 5% late-sale haircut (`applyLateSaleDiscountCents`, line 446) are applied once. The two handlers do **not** share economics — `processor_delivery` uses auction book value × grade, `send_to_processing` uses per-species processor rates — so an agent genuinely must compare them.
+- `deliveredToday = slot.slotDay === state.clock.day ? headCount : 0`; usage and slot ledger are written only for same-day delivery, so this handler does not corrupt today's ledger for future pickups. It shares today's `processorSlotLedger`/`processorDeliveryUsage` with `send_to_processing`.
+- Divergence from `send_to_processing`: no processor standing multiplier, no certification premium, and no `pickupDay`/`pickupYearIndex` argument (always earliest today). `lat.md` documents that the doors retain distinct settlement bases and pickup terms. Evidence: **source-verified**.
+- `NO_DELIVERY_SLOT` returns the unmodified state (no head removed, no ledger post). Evidence: **source-verified**.
 
-**Observable and recoverable.** `get_processor_queue` publishes the same capacity/queue; refusals are specific: `NO_DELIVERY_SLOT` returns `dailyCapacityHead`, `usedToday` and the full slot plan; `DELIVERY_REJECTED` returns the `reasons` array; feedlot immaturity names `manage_livestock action:feed`. PA-05: when the shared gate itself posts an evasion fine, downstream rejection branches in both handlers return the pre-gate `state`, dropping that fine.
+## Stage gates
 
-**Settled and durable.** Both book the receivable against the `receivables` account and debit `cash` at Night via `settleProcessingItems`, which credits `receivables` and debits `cash` exactly once per due item, then removes it from `state.scheduled` (`market-system.ts` lines 1136-1173). `processorSlotLedger`/`processorDeliveryUsage` persist bookings on `extendedSystems`. `assertStateInvariants` enforces scheduled-id uniqueness (`invariants.ts` lines 1398-1401) and non-negative safe integers for `scheduled.*.dueDay` (lines 1614-1624).
-
-**Repeatable and economical.** A second delivery works: after a settlement removes an item, capacity usage for its day remains recorded, so a new booking re-computes from the persisted ledger. Guard paths fail safely (validation, insufficient inventory, capacity, gates) without mutating head or cash — except the evasion-fine loss (PA-05).
-
-## Defects localized here
-
-- **PA-02 (Medium):** `send_to_processing` checks requested-day capacity using **today's** `usedToday` (line 1585) and books usage under **today's** `usageKey` (line 1583; persisted at 1940-1950). `processor_delivery` has no `pickupDay` parameter at all. Future pickup days are therefore never reserved, and the two handlers cannot contend on the same future day.
-- **PA-03 (Medium):** `pickupDay` is validated only against the lower bound (lines 1451-1468). The scheduled item normalizes `dueDay` by subtracting 365 once (lines 1893/1897; depth equivalent at 832-834), so a large value persists `dueDay > 365`, outside the 1..365 convention and the day used by `foundation.ts#nextProcessorPickup` weather reads.
-- **PA-04 (Medium):** the scheduled id `PROC-${year}-${day}-${state.scheduled.length + 1}` (markets line 1892, depth line 831) has no high-water mark; `settleProcessingItems` removes by id with `filter`, so an id collision drops a receivable or trips `assertUnique`.
-- **PA-05 (Medium):** gate-posted evasion fine dropped on downstream rejections (see `04-sale-gates.md`).
+- Exposed: yes — one registration each; closed schema admits every read argument and alias.
+- Reachable: yes — requires livestock ownership; `M/A/E`; slot capacity derived from herd scale (`processorDailyCapacity`, at least the largest herd, capped at `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500`).
+- Executed: yes — validation, gate, mutation, receivable booking, Night settlement wired.
+- Effective: partially — pricing/grades are state-derived and fail closed; capacity is enforced for today only and future pickup reservations are dropped (PA-01).
+- Observable/recoverable: `NO_DELIVERY_SLOT` discloses `dailyCapacityHead`, `usedToday`, plan; `get_processor_queue` shows today's queue; enabling tool guidance present. Future-day capacity not disclosed.
+- Settled/durable: receivable posts once at send, cash collected once at Night, scheduled row removed; cross-year `dueYearIndex` supported.

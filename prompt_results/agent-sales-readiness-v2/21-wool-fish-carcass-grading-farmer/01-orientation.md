@@ -1,116 +1,36 @@
-# Stage 1 · Orientation
+# 01 — Orientation
 
-**Lens question:** does `buildObservation` expose wool, fish and carcass lots with
-grade and dressing yield *before* sale, with an enabling tool the agent can act on?
+Does `buildObservation` expose wool, fish and carcass lots with grade and dressing yield before sale?
 
-## What works
+## What the design docs promise
 
-- **Wool grade is observable.** Each sheep herd carries
-  `wool: { grade, daysSinceShear, clipTakenThisYear }` from
-  `src/farmbench/engine/observe-alerts.ts#woolGradeForHerd` (line 4266) via
-  `src/farmbench/engine/observe.ts#HerdObservation` (interface at line 1612).
-  The grade is the same `woolGradeForHerd → fleeceConditionGrade` authority the
-  shear path uses, so the readout and the clip agree.
-- **Fish pond grade is observable.** `PondObservation` (observe.ts:1730) carries
-  `grade`, `gradeBasis: 'persisted-state'` and `gradeSettlementInput: true`,
-  projected at observe.ts:4522 from `fishGrade(pond.healthPct)`. Pond health,
-  oxygen, disease pressure, survival, growth days, harvest readiness and the
-  season window are all published too.
-- **Herd carcass-grade inputs are observable indirectly.** Health, condition,
-  weight, welfare band, withdrawal and disease are in `HerdDetailView`
-  (observe-views.ts#herdDetailView), and the cull quote is in
-  `SalesCullObservation` (observe.ts:2266). The *derived* carcass grade and the
-  dressing share are not.
+- `lat.md/livestock-systems.md` says wool is graded by `woolGradeForHerd` before sale, fish retain the grade stamped at harvest, and `get_herd_status` surfaces herd state without hidden truth.
+- `lat.md/enterprise-economics.md#Chains and sale paths` says every sale path resolves a lot's grade-adjusted value so grade premiums reach cash.
+- `lat.md/catalog-domains.md` says catalogs are the data contract for every price.
 
-## What is broken or missing
+## Source trace
 
-### F-01 (high) · The entire sales observation is pruned by its own character budget
+| Surface | File / symbol | What is exposed |
+|---|---|---|
+| Top-level observation | [`observe.ts#buildObservation`](/workspace/farmer-bench/src/farmbench/engine/observe.ts) | `herds`, `sales`, `ponds`, `alerts`, `notices` |
+| Wool size/grade/value | [`observe-alerts.ts:5293`](/workspace/farmer-bench/src/farmbench/engine/observe-alerts.ts:5293) | sheep herd `wool.{grade,clipLb,priceCentsPerLb,clipValueCents,clipTakenThisYear}` |
+| Fish grade | [`observe.ts:6304`](/workspace/farmer-bench/src/farmbench/engine/observe.ts:6304) | `ponds[].grade` (from `fishGrade`) + `gradeBasis`/`gradeSettlementInput` |
+| Fish grade alert | [`observe-alerts.ts:2246`](/workspace/farmer-bench/src/farmbench/engine/observe-alerts.ts:2246) | pond grade message + grade multiplier |
+| Saleable lots | [`observe-views.ts:1596`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1596) | every inventory lot (`lot.quantity > 0`), sorted by id, capped at `SALES_SLICE_LIMIT = 4` |
+| Lot quote | [`observe-views.ts:1636`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1636) | `basePriceCentsPerUnit = market?.pricesCents[lot.productId] ?? 0` |
+| Carcass dressing | [`livestock-processing.ts#MEAT_DRESSING_SHARE`](/workspace/farmer-bench/src/farmbench/engine/livestock-processing.ts:50) | **not exposed** in observation or any read tool |
 
-`buildObservation` calls `buildSalesObservationSlices(state)` (observe-views.ts:5338),
-which ends in `boundSalesSlices` (observe-views-slices.ts:82). The budget is
-`SALES_SLICE_CHAR_BUDGET = 900` (observe-views-slices.ts:48) and the prune order
-deletes whole slices (observe-views-slices.ts:51) until the JSON fits.
+## Seed-1 probe results (`runtime-probed`)
 
-Seed-1 probe on the opening farm plus two animal-product lots:
+- **Wool, after `buy_livestock sheep` + `shear_wool`:** the herd carries `wool: {grade:"A", clipLb:400, priceCentsPerLb:113, clipValueCents:45200, clipTakenThisYear:true}`, while the minted inventory lot is `{grade:"B", quantity:400, valueCents:40680}`. The observation readout reports the **next** clip's grade/value, not the lot actually produced.
+- **Saleable-lots quote:** with only a wool lot in inventory, the `sales.saleableLots` row is `{cropId:"wool", grade:"B", basePriceCentsPerUnit:0, netQuoteCentsPerUnit:1, enablingTool:"sell_spot"}`. The real sale pays 102c/lb for grade B. The quote and enabling tool are both wrong.
+- **4-lot cap:** the starting inventory has 4 lots (`diesel`, `layer-ration`, `straw-bedding`, `spare-parts`). Because `saleableLots` sorts by id and takes the first 4, a freshly sheared `WOOL-0-H-002` lot does **not** appear at all until an earlier lot is emptied.
+- **Budget pruning:** with 5 inventory lots the entire `sales` slice was `undefined` (the 900-char `SALES_SLICE_CHAR_BUDGET` was reached; `SALES_SLICE_PRUNE_ORDER` drops `saleableLots` and `credentials`).
+- **Fish:** with an aquaculture state injected, observation `ponds[0]` exposes `grade:"C"`, `gradeBasis:"persisted-state"`, `gradeSettlementInput:true`, and an alert `pond:...:grade:C ... 0.85x`. The public `get_fish_pond_status` tool does **not** include `grade` (only `healthPct`).
+- **Carcass:** herd `avgWeightKg` is exposed when a weigh session has run, but there is no dressing-share, carcass-weight or pre-sale carcass-grade readout. `MEAT_DRESSING_SHARE` is only reachable by calling `process_livestock` / `send_to_processing`.
 
-```
-unbudgeted keys: [ "saleableLots", "buyerStanding", "assetSales", "elevator", "buyerTerms" ]
-unbudgeted length: 6681   budget: 900
-budgeted keys: []
-bound direct keys: []
-```
+## Verdict
 
-The opening projection is 6,681 characters, so *every* slice is deleted and
-`Observation.sales` is `undefined`. The saleable-lot quotes, culls, disposal,
-auctions, buyer standing and credentials never reach the agent's prompt. This is
-the only inventory projection in `buildObservation` (`saleableLots` exists only
-on `SalesObservation`), so animal-product sale opportunities are invisible at the
-observation layer.
+**Partially exposed.** Wool and fish grades are visible before sale (fish grade only in observation, not in the pond status tool), but the shared `saleableLots` projection is effectively broken for animal products: 0/1c quotes, wrong `enablingTool`, hard 4-lot cap, and a sales slice that can be pruned away. Dressing yield is not exposed at all.
 
-**Fix:** budget at row level instead of deleting persona slices, or raise the
-budget to cover the opening projection; reserve `saleableLots`/`culls` from
-pruning. Add a regression assertion that a seed-1 opening observation keeps at
-least `saleableLots`.
-
-### F-02 (high) · Animal-product lots quote at 0/1 cent and point at the wrong tool
-
-Inside `buildSalesObservationSlices` (observe-views.ts:1266-1364) the base price
-for a lot is `market?.pricesCents[lot.productId] ?? 0` (line 1283). `MarketState`
-is built by `createMarketState` (markets.ts:484) from `DEFAULT_PRICE_PROFILES`
-(markets.ts:339) plus crop prices; livestock products have no profile.
-
-Seed-1 probe (two lots appended to opening inventory, observation built with
-`buildObservation(state, { seed: '1' })` and `buildSalesObservationSlices`):
-
-```
-opening inventory: diesel, layer-ration, straw-bedding, spare-parts
-saleable count: 4
-row fish  C  base 0  net 1  spot 0  sell_spot
-row wool  B  base 0  net 1  spot 0  sell_spot
-row diesel    base 0  net 1  spot 0  sell_spot
-row layer-ration base 0 net 1 spot 0 sell_spot
-market has wool: false
-market has fish: false
-market has lamb: false
-```
-
-Both `netQuoteCentsPerUnit` (line 1291) and `spotQuoteCentsPerUnit`
-(`spotQuoteForLot`, markets.ts:843, which returns 0 when `marketPrice` is 0) are
-wrong, and `enablingTool` is hard-coded to `sell_spot` (line 1363) even though
-`sell_spot` cannot sell wool, fish or carcass products. An agent orienting on
-this row would conclude a wool lot is worth one cent and try the wrong tool.
-
-**Fix:** price livestock-product lots from the product catalog
-(`speciesForLivestockProduct` / `base_price`) and name `sell_product` or
-`sell_fish` as the enabling tool for non-crop lots.
-
-### F-15 (medium) · No pre-sale carcass grade or dressing yield
-
-The processor carcass grade and dressing share are computed *inside* the sale
-handlers (`send_to_processing` at markets.ts:1676-1724,
-`manage_livestock processor_delivery` at registry-livestock-depth.ts:633-656,
-`process_livestock` at animal-care.ts:1384-1400) and returned only after the
-commit. No observation field or quote tool publishes:
-- the carcass grade for feedlot/swine/broiler/beef/dairy before the sale
-  (`get_cull_quote` publishes a class curve, `get_calf_quote` a calf grade only,
-  `get_auction_quote` a generic cull reference);
-- the dressing share at all (every occurrence of "dressing" in `src` is the
-  payout-basis string in markets.ts:1695/1700/1708).
-
-**Fix:** add a read-only processing quote that runs the same grade and dressing
-helpers and returns grade, dressing share, slot day and expected payout per
-head; expose it from the herd observation.
-
-## Evidence
-
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
-- `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET`,
-  `#SALES_SLICE_PRUNE_ORDER`, `#boundSalesSlices`
-- `src/farmbench/engine/markets.ts#createMarketState`, `#DEFAULT_PRICE_PROFILES`,
-  `#spotQuoteForLot`
-- `src/farmbench/engine/observe.ts#PondObservation` (line 1730),
-  `#buildObservation` (line 4013, pond projection line 4522, salesView line 5338)
-- `src/farmbench/engine/observe-alerts.ts#woolGradeForHerd` call (line 4266)
-- Probe: seed 1, `/tmp/opencode/probe-sales-budget.ts` and
-  `/tmp/opencode/probe-sales-lots.ts` (createRun + buildObservation /
-  buildSalesObservationSlices; no season, no tests).
+Evidence class: `source-verified` + `runtime-probed` (fixed seed `1`).

@@ -1,109 +1,260 @@
-# Findings and fixes — The 8-row planter (`planter_8row`)
+# Findings and fixes — `planter_8row`
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired positive and negative regression scenario. All findings are **source-verified** static conclusions; none is runtime-probed.
+Re-derived 2026-12-29 from current source. All findings are **source-verified**.
+No runtime probe was run.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| PL8-ZONE-CAL | High | Open | Zoned plant completion bypasses planter calibration, precision-meter and compaction consequences |
-| PL8-USED-NAV | Medium | Open | Used purchase mints NAV far below its price (USED-BASIS) |
-| PL8-NEW-CAL-DEBT | Medium | Open (narrowed) | Opening-fleet planter is calibration-overdue from day 0; `buy_machine` path now stamps calibration |
-| PL8-IMPL-WEIGHT-RATE | Medium | Open | Bound planter condition does not slow planted acres on a tractor-bound order |
-| PL8-CAL-REPEAT | Low | Open | Recalibrating within the interval recharges the 1 h labour cost |
+## F-01
 
----
+- **Severity:** Critical (core-loop blocker for the entity on the default scenario)
+- **Evidence class:** source-verified
+- **Where:**
+  - `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (plant branch)
+  - `src/farmbench/engine/crop-zones.ts#plantZone`
+  - contrast: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`
+  - `src/farmbench/engine/scenario.ts` — every opening field is built with
+    `zones: openingZones`
+- **Finding:** The planter's calibration consequence
+  (`calibrationOverdue` → `planterSeedErrorPct` → `unevenEmergencePenaltyPct`,
+  12% population haircut), the `precision_seed_meter` establishment factor
+  (`PRECISION_METER_ESTABLISHMENT_FACTOR = 1.03`), the `no_till_coulter` /
+  implement-weight `compactionAfterPass(...)` write, and the `targetPlantsPerAcre`
+  / `planterDepthIn` / `downForcePsi` stand fields are applied only in
+  `applyPlantCompletion` (the unzoned whole-field path). Because the opening
+  scenario attaches `zones` to every field, `plant_field` takes
+  `createZonedPlantingWorkOrder` and the scheduler commits the stand through
+  `applyZoneDECommit` → `plantZone` (it skips the whole-field completion when
+  `deGated && deZoned`). That branch never resolves the bound planter and never
+  reads its calibration stamp, installed options or weight. Result: with the
+  default scenario, an overdue planter, a `precision_seed_meter` or a
+  `no_till_coulter` changes **nothing** about the stand or field compaction.
+  A planted-acres counter without the calibration/compaction consequence is a
+  core-loop finding.
+- **Exact fix:**
+  1. In `applyZoneDECommit` (`case 'plant'`), resolve the working implement
+     with the same helper `applyPlantCompletion` uses (`order.configuredAttachmentId`
+     → bound machine `configure.machineId`/`attachmentId` fallback) and compute
+     `seedErrorPct = planterSeedErrorPct(calibrationOverdue('planter',
+     planter.calibrationDays?.planter, dayOrdinal(year, day)))`.
+  2. Fold `(1 - seedErrorPct)` into `populationFactor` and
+     `(1 - unevenEmergencePenaltyPct(seedErrorPct))` into `seedQuality`.
+  3. Pass `targetPopulationPerAcre`, `planterDepthIn`, `downForcePsi` and the
+     `precision_seed_meter` factor (`planterConfigure.installedOptions` when
+     no caller plate) into `plantZone`.
+  4. After the stand write, apply `compactionAfterPass` using the planter's
+     stamped `configure.implementWeightKg` (catalog `implement_weight_kg` floor)
+     and write `compaction` on the field, matching
+     `applyPlantCompletion` #1185-1255.
+  5. Prefer extracting a single `planterStandEffects(...)` authority exported
+     from `crop-completion.ts` (or `crop-zones.ts`) and calling it from both
+     paths, so the two paths cannot drift.
+- **Positive regression:** fixed-seed zoned opening field; in same day/state
+  plant once with an overdue planter and once with a calibrated planter; assert
+  the overdue stand's persisted `populationFactor` / yield potential is lower by
+  the 12% seed-error share and `seedQuality` by the uneven-emergence penalty;
+  assert field `compaction` increased from the implement weight.
+- **Negative regression:** calibrated planter + `precision_seed_meter`: assert
+  the stand equals the whole-field path for the same inputs (including
+  `targetPlantsPerAcre`, depth) and that calibration being current changes
+  nothing.
 
-## PL8-ZONE-CAL — Zoned plant completion bypasses planter consequences
+## F-02
 
-**Severity:** High (advertised capability dead / materially misleading; core-loop seam)
-**Status:** Open
-**Claim.** The default opening fields carry two zones (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`, called in `buildStartingState`) and `SPATIAL_DEFAULTS` enables zones. `plant_field` therefore routes to `createZonedPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts:828`). On completion, `src/farmbench/engine/scheduler/index.ts#runScheduler` (lines 2644–2706) detects `deGated && deZoned` for `plant` (a member of `ZONE_DE_OPS`) and calls `applyZoneDECommit` per zone, **skipping** `applyCropWorkOrderCompletion` → `applyPlantCompletion`. `applyZoneDECommit`'s plant case (`src/farmbench/engine/crop-zone-commit.ts:780–1004`) calls `plantZone`/`replantZone` with `effectData.populationFactor` and `effectData.seedQuality` straight from the booking, and applies no compaction. `applyFieldOperationCompletion` returns state unchanged for `plant` (`src/farmbench/engine/crop-operations.ts:1656–1665`), and `applyCalibrationConsequences` only emits `PLANTER_UNCALIBRATED` for plant (`src/farmbench/engine/machinery-system.ts:1313–1326`) without mutating the order's effect data. Net effect: on the default zoned fields, an overdue planter plants the same requested population and quality as a freshly calibrated one, `precision_seed_meter` gets no establishment bonus (`src/farmbench/engine/crop-completion.ts:966–984`), and stamped/catalog implement weight produces no compaction uplift (`src/farmbench/engine/crop-completion.ts:1183–1254`). The notice tells the agent the stand was degraded when it was not.
+- **Severity:** Medium (advertised consequence partially dead)
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
+  (Night wear loop, ~line 392) vs `regimeFuelUplift` (line 1046) and
+  `workOrderFuelBurnL` (line 981).
+- **Finding:** The machinery tick's live tank draw calls
+  `regimeFuelUplift(machine, operation, clock, effectData)` **without** the
+  bound implement, so `stampFor('planter')` falls back to the tractor's
+  `calibrationDays` and the 8% `UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT` never
+  reaches the settled burn. `workOrderFuelBurnL` does pass the implement, but
+  it is used only for the activation reserve check and the advisory projection;
+  `postWorkOrderCosts` skips fuel for on-board tanks. So the "uncalibrated
+  planter pulls harder" mechanic is computed but not charged.
+- **Exact fix:** in the `createMachinerySystem` loop, resolve the working
+  implement (`workingMachineId(next, operatingOrder, boundId)` →
+  `state.machinery.machines`) and pass it as the fifth argument to
+  `regimeFuelUplift`, matching `workOrderFuelBurnL`.
+- **Positive regression:** same tractor+planter+field+hours with the planter
+  calibration current and overdue; assert the Night tank draw (and
+  `fuelTankL` delta) is larger by the 8% draft uplift when overdue.
+- **Negative regression:** calibrated planter; assert burn is unchanged and only
+  the tractor's tyres debit applies.
 
-**Evidence.** Source-verified across the completion router, the zoned plant commit, the whole-field plant completion, the calibration notice and the opening-zone builder. `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` is exported but has no live production caller, so it is not a substitute consumer.
+## F-03
 
-**Fix.** `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (`case 'plant'`): resolve the bound implement/planter from `progressed.order` state exactly as `applyPlantCompletion` does (`configuredAttachmentId`/`machineId`/`attachmentId`), compute `calibrationOverdue('planter', implement.calibrationDays?.['planter'], ordinal)`, `planterSeedErrorPct` and `unevenEmergencePenaltyPct`, and fold them into the `populationFactor` and `seedQuality` passed to `plantZone`/`replantZone`; apply `compactionAfterPass` with the stamped/catalog `implementWeightKg` to the field before `writeZones`; apply the `precision_seed_meter` establishment factor when `configure.installedOptions` includes it. Alternatively, stamp the calibration-derived population/quality penalty into `WorkOrderEffectData` at activation so both whole-field and zoned completions consume one authority. Reuse `zoneStandPlanterParity` as the assertion authority. Do not also apply the penalty in `applyPlantCompletion` for zoned orders — keep one writer.
+- **Severity:** Medium (capability missing on one acquisition path)
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/tools/registry/machinery.ts#lease_machine`
+  (compare `buy_machine` `kitCalibrationDays` / `deliveredCalibrationDays`).
+- **Finding:** `buy_machine` stamps `calibrationDays` from a `calibration_kit`
+  option (and from a delivered-capability default). `lease_machine` accepts the
+  same `factoryOptions` (charging the option share across 12 payments) but
+  never writes `calibrationDays`, so a leased planter with `calibration_kit` is
+  still calibration-overdue on day 0. `lease_machine` also omits the owner-hour
+  charge the buy path applies.
+- **Exact fix:** after building the lease `machine` object, reuse
+  `kitCalibrationDays(parsedOptions.ids, equipment.capabilities, ordinal) ??
+  deliveredCalibrationDays(equipment.capabilities, ordinal)` exactly as
+  `buy_machine` does; also call `withEquipmentOwnerHours` with
+  `EQUIPMENT_ACQUISITION_OWNER_HOURS.lease`.
+- **Positive regression:** lease a planter with `calibration_kit`; assert
+  `calibrationDays.planter` equals the current day ordinal and
+  `PLANTER_UNCALIBRATED` does not fire on first planting.
+- **Negative regression:** lease a planter without the kit; assert it is
+  overdue as today (no silent calibration).
 
-**Regression scenarios.**
-- Positive: A 2-zone opening field planted with an overdue 8-row planter yields lower emerged population and seed quality than the same field planted after `calibrate_equipment {kind:'planter'}`; a fitted `precision_seed_meter` raises establishment and stamped implement weight raises field compaction.
-- Negative: A calibrated planter on the same zoned field matches the requested population exactly, a second zone completion is a no-op (no double penalty/compaction), and the whole-field (unzoned) path still applies the penalty exactly once with no second charge.
+## F-04
 
----
+- **Severity:** Medium (opening entity is immediately penalised; hidden state)
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/engine/scenario.ts` (starting fleet mapping, ~line 569)
+  + `src/farmbench/engine/calibration.ts#calibrationOverdue`.
+- **Finding:** Starting-fleet machines are created without `calibrationDays`.
+  `calibrationOverdue` treats a missing stamp as "never calibrated", so the
+  opening condition-65 planter is overdue by 12% population error from day 0
+  even though it ships as a serviceable fleet unit. The prompt callout already
+  records this as NEW-CAL-DEBT; it remains unresolved in source.
+- **Exact fix:** stamp the opening fleet's applicable calibration kinds at the
+  scenario's `dayOrdinal(0, clock.day)` (or a stated "calibrated N days ago"
+  offset) inside the `starting_fleet.map(...)` builder, using
+  `calibrationKindsForMachine`/`deliveredCalibrationDays`. Do not silently hide
+  the debit for acquired units.
+- **Positive regression:** newly opened scenario; assert planter
+  `calibrationDays.planter` is defined and `get_machinery_status` reports
+  `overdueKinds` does not contain `planter` on day 1.
+- **Negative regression:** advance the clock past 365 days without calibration;
+  assert `overdue` flips to true and `PLANTER_UNCALIBRATED` fires on planting.
 
-## PL8-USED-NAV — Used purchase mints NAV far below its price (USED-BASIS)
+## F-05
 
-**Severity:** Medium (economically material, documented caveat)
-**Status:** Open
-**Claim.** `src/farmbench/tools/registry/machinery.ts#buy_machine` mints a used planter at condition 58 / 2,000 h with `fullConditionValueCents = purchase_price_cents` (1,800,000¢) and `resaleValueCents = realisticResaleValueCents(...)`. `src/farmbench/engine/machinery.ts#realisticResaleValueCents` → `appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts:122`) applies condition 0.58, `wear = min(0.6, 2000/5000) = 0.40`, `aging = min(0.4, 2*0.05) = 0.10`, haircut 0.25: `1,800,000 × 0.58 × 0.50 × 0.75 ≈ 391,500¢`. The agent pays 945,000¢ and books about 391,500¢ of machinery NAV — a ~553,500¢ first-day NAV drop that is neither a cash double-post nor a second condition factor, but is materially below the purchase price.
+- **Severity:** Medium (agent friction / acquisition path gated)
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition`
+  called by both `buy_machine` and `lease_machine`.
+- **Finding:** Because the opening fleet already contains `planter_8row`, both
+  `buy_machine` and `lease_machine` return `DUPLICATE_EQUIPMENT` for
+  `equipmentId: 'planter_8row'` (enablingTool `sell_machine`). The zero-day
+  acquisition loop can only be exercised after selling the fleet unit, which
+  disposes the 1,000,000¢ condition-65 anchor. This is a legitimate design gate
+  but means the audit's "acquire with zero lead" step is conditional and the
+  acquisition path cannot be tested on the opening state without a sale.
+- **Exact fix:** either allow a second unit for implements (key the duplicate
+  check on serial ownership rather than `equipmentId`), or return a data field
+  `enablingArgs` with the exact `sell_machine` call and document the
+  sell-then-buy path in the tool description.
+- **Positive regression:** with the opening fleet, `buy_machine
+  {equipmentId:'planter_8row'}` returns `DUPLICATE_EQUIPMENT` with no cash
+  movement; after `sell_machine` of the fleet unit, the same call succeeds and
+  debits exactly once.
+- **Negative regression:** two units of the same equipment can never be
+  double-minted by replaying the same day (existing order-marker idempotency
+  still returns `idempotentReplay`).
 
-**Evidence.** Source-verified arithmetic; committed-artifact catalog prices. `scoreFarmRun` counts `machine.resaleValueCents` in the machinery bucket (`src/farmbench/engine/scoring.ts:780`), so the drop reaches scored NAV.
+## F-06
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` and the used-unit stamp at `src/farmbench/tools/registry/machinery.ts#buy_machine` (lines 1162–1196): give in-run purchases a transaction-cost basis distinct from the forced-liquidation appraisal (e.g. stamp acquisition NAV at paid price net of a single disclosed used-market haircut, and apply hours/age haircut only as condition changes), or publish the drop explicitly through `get_machinery_status` / the buy receipt so the agent can plan around it. Keep `sell_machine`/auction settlement on one consistent basis.
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/engine/scheduler/index.ts` (~line 1016
+  `conditionScalingAttachment`), `machineWorkRateFactor`.
+- **Finding:** The per-tick work rate applies `machineWorkRateFactor` to the
+  bound power unit (tractor) and to an attachment only for `till` and `weed`
+  orders. A worn planter at condition 40–69 does not slow planting progress
+  (though it still gates grounded/out-of-service and can break down).
+- **Exact fix:** extend the `conditionScalingAttachment` predicate to include
+  `plant` (and any other tractor-mounted implement operation) so the implement's
+  condition factor multiplies productive hours.
+- **Positive regression:** plant the same acres with a condition-90 and a
+  condition-50 planter; assert the condition-50 run completes fewer acres in one
+  tick by the 0.8–0.9 factor.
+- **Negative regression:** condition ≥ 70 planter; rate factor is exactly 1.0.
 
-**Regression scenarios.**
-- Positive: Buying a used planter at 945,000¢ and immediately selling it reconciles cash and NAV exactly once, with the price/NAV gap matching a published, disclosed used-market basis.
-- Negative: No ledger line or NAV bucket double-counts the purchase; a new unit at 1,800,000¢ does not inherit the used 0.40/0.10/0.25 haircut at acquisition.
+## F-07
 
----
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`,
+  `crop-completion.ts#precision_seed_meter` consumer,
+  `machinery.ts#machineWeightFuelUpliftPct` (reads the bound power unit's
+  `configure` only).
+- **Finding:** `no_till_coulter` (250 kg, 45,000¢, requires `plant`) has no
+  consumer other than adding 250 kg to the planter's
+  `configure.implementWeightKg`, which does feed the whole-field compaction
+  formula. It has no residue/no-till requirement, reduces no residue penalty,
+  and its weight does not reach the tractor's weight fuel uplift (that reads
+  `machine.configure` on the tractor). On the zoned path even the compaction
+  consumer is missing (F-01).
+- **Exact fix:** consume `installedOptions.includes('no_till_coulter')` in the
+  planting residue/tillage gate (e.g. exempt a residue ceiling or reduce the
+  residue establishment penalty), and read the bound implement's
+  `configure.implementWeightKg` in `regimeFuelUplift`.
+- **Positive regression:** plant corn into heavy residue with and without the
+  coulter; assert the stand/yield factor differs as documented.
+- **Negative regression:** fit `no_till_coulter` to a non-planter capability;
+  assert `IMPLEMENT_INCOMPATIBLE` and no price charge.
 
-## PL8-NEW-CAL-DEBT — Opening-fleet planter is calibration-overdue from day 0
+## F-08
 
-**Severity:** Medium (hidden state / material agent friction; prompt-designated remaining caveat)
-**Status:** Open (narrowed from the prior report)
-**Claim.** `src/farmbench/engine/scenario.ts:587–620` builds the condition-65 opening planter without a `calibrationDays` stamp. `src/farmbench/engine/calibration.ts#calibrationOverdue` treats a missing stamp as never calibrated, so the opening planter is overdue on day 1 and its first whole-field plant is penalised until the agent spends the 1 h `calibrate_equipment` call. **Source update vs the prior report:** `buy_machine` now stamps `calibrationDays = {planter: ordinal}` at acquisition via `deliveredCalibrationDays` (`src/farmbench/tools/registry/machinery.ts:315–339, 1238–1248`), so a literally *new purchased* planter is no longer overdue from day 0; the caveat now applies to the starting-fleet unit. **And** because of PL8-ZONE-CAL the penalty is skipped on the default zoned fields, so the friction is currently observable only on unzoned fields.
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`
+  (line 625).
+- **Finding:** Exported helper with zero callers in `src/`. The planter-stand
+  parity between whole-field and zoned paths is not enforced anywhere (and the
+  two paths already disagree — see F-01).
+- **Exact fix:** call `zoneStandPlanterParity` after `applyZoneDECommit`'s plant
+  write in a parity assertion (or in a dedicated regression test) once F-01 is
+  fixed, or remove the unused export.
+- **Positive regression:** zoned plant then assert `zoneStandPlanterParity` is
+  true for `targetPopulationPerAcre` / `planterDepthIn` / `downForcePsi`.
+- **Negative regression:** omit a stand field and assert the parity check is
+  false (so a future drift fails loudly).
 
-**Evidence.** Source-verified; prompt note records NEW-CAL-DEBT as Medium. Not runtime-probed.
+## F-09
 
-**Fix.** `src/farmbench/engine/scenario.ts` opening-machine construction (or `src/farmbench/engine/state/opening-scenarios.ts`): stamp `calibrationDays: { planter: dayOrdinal(0, 1) }` on the opening planter (and other calibration-bearing opening kit), matching `buy_machine`'s delivered-calibration rule; alternatively publish an explicit `CALIBRATION_REQUIRED` observation for the fleet unit so the agent is told before the first plant.
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`
+  (line 119).
+- **Finding:** `calibrate_equipment` always stamps the current ordinal and
+  charges `CALIBRATION_WORKER_HOURS[kind]` (1 h for planter) with no interval
+  check. Calling it twice in one interval re-charges 1 h; "charged only once per
+  interval" is not enforced by the handler.
+- **Exact fix:** if `calibrationDays?.[kind]` is already within
+  `CALIBRATION_INTERVAL_DAYS[kind]`, return `ALREADY_CALIBRATED` (or a no-op
+  OK with zero worker hours) before charging.
+- **Positive regression:** calibrate a planter twice on the same day; assert the
+  second call costs no worker hours and does not change the stamp.
+- **Negative regression:** after the interval elapses, calibration charges 1 h
+  again.
 
-**Regression scenarios.**
-- Positive: The opening-fleet planter starts calibrated (or its status names `calibrate_equipment` before first use), and its first whole-field plant matches the requested population.
-- Negative: An actually overdue planter still thins population and lowers quality, so the fix cannot erase the calibration mechanic.
+## F-10
 
----
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts`
+  (`FIELD_NOT_TRAFFICABLE` at ~line 928), and
+  `src/farmbench/engine/scheduler/machine-capability.ts` (~line 835
+  `IMPLEMENT_INCOMPATIBLE` for hp).
+- **Finding:** Several rejections carry a code and reason but no actionable
+  `enablingTool`: `FIELD_NOT_TRAFFICABLE` (needs "wait / end_day / get_weather"),
+  and the activation hp-mismatch `IMPLEMENT_INCOMPATIBLE` (needs
+  `configure_machine`). The notice map supplies tools for the notice form, but
+  the direct rejection payload does not.
+- **Exact fix:** add `enablingTool` (and optional `enablingArgs`) to these
+  rejection payloads, consistent with the other gates.
+- **Positive regression:** attempt `plant_field` on a saturated field; assert
+  the response contains `enablingTool` naming the next read/wait action.
+- **Negative regression:** a valid plant still returns `OK` with no stray
+  enabling field.
 
-## PL8-IMPL-WEIGHT-RATE — Bound planter condition does not slow planted acres
+## Notes
 
-**Severity:** Medium (partial mechanic)
-**Status:** Open
-**Claim.** `src/farmbench/engine/scheduler/index.ts#runScheduler` multiplies productive hours by `machineWorkRateFactor(machine.condition)`, and by a second `machineWorkRateFactor` for `conditionScalingAttachment` only when the operation is `till` or `weed` (lines 1014–1023). For `plant`, the bound planter is a tractor attachment, so its condition in the 40–69 band (factor 0.8–0.9) never reduces acres completed; only the tractor's condition does. The planter *does* ground the order below 40 via `machineCapabilityVerdict`, and `machinePhysicsForOrder` exposes an attachment `conditionFactor` (`src/farmbench/engine/crop-operations.ts:436–438`) but it is consumed only by till service effects, not plant acres.
-
-**Evidence.** Source-verified call-graph search of `machineWorkRateFactor` and `conditionFactor`.
-
-**Fix.** `src/farmbench/engine/scheduler/index.ts#runScheduler`, the `conditionScalingAttachment` derivation (line 1014): add `order.operation === 'plant'` to the operations whose non-power-unit attachment scales productive hours (resolve the planter through `configuredAttachmentId` / `machine.attachmentId` exactly as `machineCapabilityVerdict` does). Keep the self-referential exclusion so a planter bound as the machine itself is not double-counted.
-
-**Regression scenarios.**
-- Positive: A condition-50 planter attached to a condition-100 tractor completes fewer planted acres in one phase than a condition-100 planter on the same tractor.
-- Negative: A grounded (condition <40) planter still refuses the order with `MACHINE_OUT_OF_SERVICE`, and unattached/legacy plant orders keep their existing rate.
-
----
-
-## PL8-CAL-REPEAT — Recalibrating within the interval recharges the 1 h labour cost
-
-**Severity:** Low (localized helper drift)
-**Status:** Open
-**Claim.** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` always accrues `CALIBRATION_WORKER_HOURS.planter = 1` and restamps `calibrationDays[kind]` to the current ordinal. There is no guard against a second calibration inside the 365-day interval, so two same-day calls charge two hours and push `nextDueDay` forward, contrary to the advertised "once per interval" cadence.
-
-**Evidence.** Source-verified in the handler body (lines 204–311).
-
-**Fix.** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`: refuse (or return an idempotent `OK` without re-accruing pay) when `!calibrationOverdue(kind, machine.calibrationDays?.[kind], ordinal)`, echoing the stamp and `nextDueDay` in the result; keep the explicit lay-up/frozen gates.
-
-**Regression scenarios.**
-- Positive: First calibration charges 1 h; an immediate repeat is a no-op with the same stamp and no second pay accrual.
-- Negative: After the 365-day interval (or a missing stamp) calibration still charges exactly 1 h and restores the population.
-
----
-
-## Resolved since prior audit
-
-These were open or historical in the prior pack / earlier audits and are **verified current source** — do not re-report as open:
-
-- **PL8-COLD-CAP** (prior Medium, "no annual cap on cold-exposure condition loss"): resolved — `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` and `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (line 2643) return early once 6 charged exposures have accrued in the year. Per-night loss is `min(8%, …)` in `machineColdExposureLossPct`.
-- **PL8-OPTION-ONLY** (prior Medium, "no-till planting only through a factory option"): not reproduced. `src/farmbench/engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` forbids `till`/`plow` on `no_till` fields; `plant` has no no-till refusal. `no_till_coulter` (250 kg / 45,000¢) and `precision_seed_meter` (40 kg / 85,000¢) are real `plant`-capability options (`src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`) whose weight/establishment effects are live in `applyPlantCompletion` on unzoned fields (see PL8-ZONE-CAL for the zoned caveat).
-- **COMMON-06** — `recommendationId` is admitted by `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` for `buy_machine` with the snake_case alias normalized.
-- **COMMON-08** — `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns explicit `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` codes and posts one 8,500¢ ledger line.
-- **Invariants only at effect/tick boundaries** — `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on post-invoke state from `src/farmbench/runner/dispatcher.ts` (line 1620) and on every `runTick` (default `validate: true`).
-- **F-EQ-02** — `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs in the unconditional per-phase pass (line 671) in every ruleset.
-- **planter stand/options and planter-opt** — `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` reads the bound implement calibration stamp; `calibrate_equipment` accrues 1 h as labour pay (unzoned path).
-- **CAP-OBS** — `get_machinery_status` publishes `workingWidthM`, `workingSpeedKph` and `acresPerHour` (`src/farmbench/tools/registry/machinery.ts:685–687`).
-- **NEW-CAL-DEBT (purchase form)** — `buy_machine` stamps `calibrationDays` at delivery; the remaining opening-fleet form is PL8-NEW-CAL-DEBT above.
-
-**Not re-probed:** no fixed-seed dispatcher run was performed. These resolutions are source-verified, not runtime-probed.
+- Prior `findings-and-fixes.md` content (2026-12-28) was an anchor-existence
+  stub; it was superseded. For completeness, the stubs flagged
+  `runScheduledMaintenance`, `applyMachineLayUp`, `applyCalibrationConsequences`
+  and `applyMachineOdometer` as "not exported". They are module-private helpers
+  and are still reached live through `createMachinerySystem`; not being exported
+  is not a defect. `lay_up_machine` is a registry tool name, not an export.
+- `zoneStandPlanterParity` zero-caller observation is retained as F-08 (Low).

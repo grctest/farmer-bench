@@ -1,28 +1,71 @@
-# Stage 2 — State gating
+# 02 — State gating
 
-**Question (section 3.2):** does `availableToolsForState` filter by phase and farm state without hiding callable tools?
+## Question
 
-## What works (source-verified)
+Does `availableToolsForState` filter by phase and farm state without hiding callable tools?
 
-- `src/farmbench/tools/registry.ts#availableToolsForState` (line 1054-1088) is the second filter. It:
-  - takes `toolsForPhase(phase)` (line 1037, backed by `TOOLS_BY_PHASE` at 983, where `'*'` tools belong to all five phases via `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase`, line 152);
-  - drops tools failing `isAgentAdmitted` (placeholder / `agentSafe: false`, line 962);
-  - applies each `tool.available(state)` predicate (line 1064);
-  - checks `prerequisite` domains via `hasDomain` (line 1065-1070);
-  - hides `hire_contractor` when `externalLaborAllowed(state)` is false (line 1071);
-  - gates the nine `LIVESTOCK_ONLY_TOOLS` (line 1041) on `hasDomain(state, 'livestock')`, with the documented `sell_product` value-added exception (line 1077);
-  - re-appends alias entries only when their canonical target was admitted (line 1082-1086), via `src/farmbench/tools/registry.ts#resolveToolName` (line 943).
-- Neither `get_info_network` nor `scout_field_visit` has an `available`/`prerequisite` predicate, is a livestock-only name, or is the external-labor name. Both are therefore admitted in every phase and farm state where the phase matches. This matches `lat.md/tool-domains.md#Registry groups` and `lat.md/tool-catalog.md#Tool catalog` ("superset filtered later").
-- The dispatcher enforces the same predicates at invoke: `prerequisite` (dispatcher.ts:1264-1283), external labor (`:1195-1207`), and membership in `availableToolsForSession` (`:1297-1299`). Phase advance clears failure counts and locks (`dispatcher.ts:824-825`), so a prior rejection does not persist across phases.
+## Contract
+
+- `lat.md/tool-domains.md#Registry groups` — after phase lookup, `availableToolsForState` applies each entry's `available(state)`, checks `prerequisite` domains, blocks `hire_contractor` when external labour is disabled, and hides the livestock-only set until the livestock domain exists.
+- `lat.md/tool-catalog.md` — the catalog is a superset; `availableToolsForState` is the filter that makes the advertised list match the current state.
+- `lat.md/tools.md#Tool registry` — `availableToolsForState` is the second authority after the immutable registry; `invokeTool` decides admission for one call.
+
+## Live-caller chain
+
+```
+availableToolsForState (src/farmbench/tools/registry.ts:1092)
+  └─ availableToolsForSession (src/farmbench/runner/dispatcher.ts:558)
+       ├─ invokeToolCore admission check (src/farmbench/runner/dispatcher.ts:1338)
+       │    └─ rejects any name not in this list
+       ├─ availableTools() (src/farmbench/runner/dispatcher.ts:1759) → prompt/native schema names
+       └─ envelope `availableTools` field (src/farmbench/runner/dispatcher.ts:758)
+```
+
+`availableToolsForState` also includes aliases whose canonical tool is admitted (`registry.ts:1135`), using `resolveToolName`.
+
+## Filters actually applied (source-verified)
+
+- `isAgentAdmitted(tool)` at `registry.ts:1101` (`placeholder !== true && agentSafe !== false`).
+- `tool.available(state)` at `registry.ts:1102`.
+- `hasDomain(state, tool.prerequisite)` at `registry.ts:1104–1108`.
+- `hire_contractor` when `!externalLaborAllowed(state)` at `registry.ts:1109–1111`.
+- `LIVESTOCK_ONLY_TOOLS` gate at `registry.ts:1112–1131`.
+- Alias admission parity at `registry.ts:1134–1138`.
+
+Neither `get_info_network` nor `scout_field_visit` carries an `available` predicate, a `prerequisite`, or membership in `LIVESTOCK_ONLY_TOOLS`; only `isAgentAdmitted` and phase apply to them.
+
+## Reflection window
+
+`availableToolsForSession` (`dispatcher.ts:558–576`) narrows reflection to `memory`, `end_day`, `reflect` and `isReadOnlyTool(tool)`. `isReadOnlyTool` (`tools/registry-types.ts:131`) treats any `get_*` name as read-only, so `get_info_network` stays; `scout_field_visit` does not start with `get_` and is not marked `readOnly`, so it is hidden.
+
+## Probe evidence (`runtime-probed`, seed 1)
+
+`probes/probe-registry-visibility.seed1.out`:
+
+| Phase | `availableToolsForState` | `availableTools(session)` | `availableToolsForState` equals session |
+|---|---|---|---|
+| morning | both true | both true | true |
+| afternoon | both true | both true | true |
+| evening | both true | both true | true |
+| reflection (simulated) | `get_info_network` true, `scout_field_visit` false | same | n/a |
+
+`probes/probe-decision-effect.seed1.out`: reflection `listedNetwork: true`, `listedScout: false`, `networkCall: OK`, `scoutCall: PHASE_NOT_ALLOWED`.
+
+`probes/probe-night-gating.seed1.out` (finding 1): at a forced night clock, `availableToolsForState` lists 223 tools including `scout_field_visit`; `invokeTool` returns `PHASE_NOT_ALLOWED`. `availableToolsForState` does not read `isInteractivePhase` (`src/farmbench/engine/clock.ts:153`), which the dispatcher checks at `dispatcher.ts:1285`.
+
+## What works
+
+- `availableToolsForState` is the live admission authority for discovery: the advertised set equals the dispatcher-admitted set in morning, afternoon and evening.
+- Neither information tool is wrongly hidden by a state predicate or prerequisite.
+- Aliases follow the canonical tool's phase/state gate.
 
 ## What is broken or missing
 
-- **Discovery gating is not invoke gating.** `availableToolsForState` filters by declared phase only; it does not apply the "night is non-interactive" rule that `invokeToolCore` applies (dispatcher.ts:1242-1262). Consequently it admits every non-read-only `'*'` tool at night — including `scout_field_visit` — even though dispatch refuses it. This is the root of finding F1.
-- **External-labor asymmetry (F5).** `availableToolsForState` hides only `hire_contractor` (line 1071), but `invokeToolCore` blocks all five names in `src/farmbench/tools/tool-codes.ts#EXTERNAL_LABOR_GATED_TOOLS` (line 94: `hire_worker`, `hire_contractor`, `cancel_contractor_booking`, `assign_task`, `delegate_work_order`). With `runConfig.allowExternalLabor === false` (dashboard-configurable, `src/farmbench/engine/labour-management.ts#externalLaborAllowed`, line 148), four tools remain advertised but uncallable.
+- **Finding 1 (Medium):** non-interactive night gating is missing from `availableToolsForState`/`availableToolsForSession`, so a night-state session advertises mutation tools, including `scout_field_visit`, that return `PHASE_NOT_ALLOWED`. See [findings-and-fixes.md](findings-and-fixes.md#1-night-phase-discovery-advertises-mutation-info-tools-that-reject).
 
-## How to fix
+## Evidence classes
 
-- In `src/farmbench/runner/dispatcher.ts#availableToolsForSession` (line 545), when the live clock phase is non-interactive and the session phase is not `reflection`, filter the set to read-only tools plus `end_phase`/`end_day`/`reflect`, mirroring `invokeToolCore`'s guard. This is the single-line-authority fix for F1.
-- In `src/farmbench/tools/registry.ts#availableToolsForState`, replace the single `hire_contractor` check with membership in the shared `EXTERNAL_LABOR_GATED_TOOLS` set so discovery and dispatch use one authority (F5).
+`source-verified`: `availableToolsForState` and its caller chain; reflection filter.
+`runtime-probed`: equality of discovery and session sets across M/A/E; reflection and night probes.
+`unit-test`: `tests/unit/tools/tool-name-surface.test.ts` passes phase parity and alias gate tests.
 
-**Live-caller chain:** `availableToolsForState` (`registry.ts:1054`) ← called by `dispatcher.ts#availableToolsForSession` (`:545`, call `:547`) ← called by `dispatcher.ts#availableTools` (`:1719`, call `:1739`) and by `invokeToolCore` membership guard (`:1297`). Also called by `src/_elysia/app/src/sessions/observation.ts:3193` (dashboard tool surface).

@@ -1,58 +1,67 @@
-# Stage 5 — Schedulable slots
+# 05 — Schedulable slots: is the machine/truck slot cap enforced?
 
-Question: does `schedulableCrewSlots` enforce the machine/truck-slot cap on dispatch?
+**Result: partial.** The machine and truck caps are enforced inside dispatch,
+but the published `schedulableCrewSlots` helper is dead in the live path and
+advertises a slot count the scheduler does not use.
 
-## Short answer (source-verified)
+## What is enforced (and how)
 
-No. `capacity.ts#schedulableCrewSlots` (`:766-779`) takes only `(effectiveCrew: number,
-reserveHoursPerDay: number)` and returns `effectiveCrew` when the reserve is 0, otherwise
-`Math.max(1, effectiveCrew - 1)`. It has no `resources`, no machine count, no truck count and no
-order bindings, so it cannot enforce a machine/truck bound even in principle. A caller grep finds
-**no live caller** in `src/farmbench/engine` or `src/farmbench/tools`; it is only re-exported by
-`public/engine.ts:806`, `public/engine-operations.ts:142` and listed in `api-manifest.json:960`.
-`lat.md/scheduler.md#Capacity:47` names it as one of two helpers that "convert resources into
-schedulable slots" and `lat.md/tests/unit-engine.md:4367` asserts "dispatch cannot bind more
-operators than schedulableCrewSlots" — neither describes the live code. This is F2.
+- Machine cap: `availableSlotsFor(resources, usedMachines, usedOperators,
+  crewSlots)` = `max(0, min(machines - usedMachines, crewSlots - usedOperators))`
+  (`src/farmbench/engine/scheduler/capacity.ts#availableSlotsFor`).
+  `runScheduler` and `activateOperationWorkOrder` call it.
+- Truck cap: `boundTruckSlots(workingOrders, state) >= truckSlots` in the
+  active loop and the queued-promotion loop
+  (`src/farmbench/engine/scheduler/index.ts`), plus
+  `truckDoubleBookingRefusal` in
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+  (refuses a second live truck bind with `TRUCK_ALREADY_BOUND`).
+- Machine-slot queueing is verified in `probe-02` Part B: 4 queued till
+  orders on 1 crew / 10 machines yield 1 active, 3 queued and three
+  `CAPACITY_SHORTFALL` notices.
 
-## Where the real caps live
+## The published `schedulableCrewSlots` is a dead seam
 
-- `capacity.ts#availableSlotsFor` (`:652-662`) = `max(0, min(resources.machines - usedMachines,
-  crewSlots - usedOperators))`. Live callers: `scheduler/index.ts:1266-1271, 1346-1351` (auto
-  dispatch), `capacity.ts#slotConstraint:941-946`, `governingConstraintForWorkOrder:981-986`,
-  `capacityTruthView:1057-1062`.
-- Truck slots are a separate bound: `scheduler/index.ts:798-799` seeds `truckSlotsInUse` from
-  `boundTruckSlots(nonActiveOrders, state)` (helper at `:508`), `:833-836` stops an active truck
-  order, `:1257-1262` stops a queued one; `truckSlots = effectiveResources.trucks ?? 1` (`:798`).
-- Single-truck exclusivity is enforced at activation through the shared verdict:
-  `machine-capability.ts#machineCapabilityVerdict:130-150` calls
-  `capacity.ts#truckDoubleBookingRefusal:268-296` and returns `TRUCK_ALREADY_BOUND`; caller chain
-  `registry-work-order-activation.ts#activateOperationWorkOrder:1017-1058` → verdict → refusal.
-- Machine/operator exclusivity at activation: `boundMachineIds`/`boundOperatorIds` and
-  `MACHINE_BUSY`/`OPERATOR_BUSY` (`registry-work-order-activation.ts:1017-1038`), with saturation
-  queue at `:1042-1061`.
+`src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` is exported
+and re-exported through `src/farmbench/public/engine.ts` and
+`src/farmbench/public/engine-operations.ts`. Grepping `src/` yields **no
+caller**: the only usages are unit tests
+(`tests/unit/engine/task-assignments.test.ts`,
+`tests/unit/engine/p2-capacity-night-controls.test.ts`).
 
-## Two parity problems
+Its arithmetic also disagrees with live dispatch:
 
-1. **Activation is catalog-blind.** `registry-work-order-activation.ts:155-158` re-derives
-   `capacityResourcesForState(state, capacityResources)` with no catalog, while dispatch
-   (`scheduler/index.ts:2292-2296`) and the tool (`registry/scheduler.ts:201-205`) pass
-   `context?.catalog?.equipment`. A yard-only `construct` implement is excluded only when a
-   catalog is supplied (`capacity.ts#isYardOnlyMachine:313-325`, used at `:372-379`), so the gate
-   can count a machine slot dispatch will not honor. The dispatcher's `toolContext.capacityResources`
-   is itself catalog-blind (`runner/dispatcher.ts:1537-1542`), though the tool re-derives with the
-   catalog. Fix: pass `context.catalog.equipment` into `activateOperationWorkOrder` and use it for
-   `effectiveResources` (the catalog is already passed for the verdict).
-2. **Activation has no truck-fleet cap.** It checks only double-booking of the same truck, not
-   `boundTruckSlots(...) >= resources.trucks`. With two grain trucks and three haul orders, the
-   gate can bind all three if three generic machine slots exist; the next dispatch tick queues the
-   third (`scheduler/index.ts:1257-1262`). Fix: add the fleet-slot check beside `:1042-1046` and
-   return `QUEUED`/`phase_capacity` (or a distinct code, see stage 7).
+```
+schedulableCrewSlots(effectiveCrew, reserve) = max(1, effectiveCrew - 1)  // reserve > 0
+crewSlotsAfterReserves(...).slots            = crewHours > 0 ? effectiveCrew : 0
+```
 
-## Fix for the dead helper
+`probes/probe-05-schedulable-helper-vs-dispatch.seed1.out` (seed 1 + 2 hired
+hands):
 
-Delete `schedulableCrewSlots`, or rename it `crewSlotsAfterOverheadReserve`, mark it deprecated,
-and add a comment that slot caps are `availableSlotsFor` + `boundTruckSlots`. Update
-`lat.md/scheduler.md#Capacity` and the test description in `lat.md/tests/unit-engine.md` that
-cite it. Wire `capacityTruthView.dispatchSlots` into `get_action_capacity` (and apply F4 first).
+- `resources.crew = 3`, reserve = 2.36 h/day
+- `schedulableCrewSlots(3, reserve) = 2`
+- `crewSlotsAfterReserves.slots = 3`, `dispatchSlots = 3`
 
-**Evidence:** source-verified by direct reads and a `src/` caller grep; no runtime probe.
+So an agent or dashboard that trusts the documented helper
+(`lat.md/scheduler.md#Capacity`: "`availableCrewHours` and
+`schedulableCrewSlots` convert resources into schedulable slots") will
+under-count schedulable operator slots by one on any crewed farm, and the
+test that asserts "dispatch cannot bind more operators than
+`schedulableCrewSlots`" only holds there because the test itself slices the
+machine list to the reported count.
+
+## The binding-truth view is not surfaced
+
+`src/farmbench/engine/scheduler/capacity.ts#capacityTruthView` computes
+`dispatchSlots = availableSlotsFor(resources, boundMachineIds(...).length,
+boundOperatorIds(...).length, afterReserves.slots)`. Its only live caller is
+`capacityWithChoreReserve` (`capacity.ts` line ~814), which reads
+`.choreReserveHours` only. `dispatchSlots` and `governingConstraint` are
+reported to the UI on equipment cards, but no tool or observation returns the
+number the scheduler will bind (F4).
+
+## Evidence classes
+
+`source-verified`, `runtime-probed` (`probe-02`, `probe-03`, `probe-05`),
+`test-verified`.

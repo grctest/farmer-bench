@@ -1,0 +1,13 @@
+{
+  "seed": "1",
+  "nonGrainLot": {
+    "receiptCode": "OK",
+    "grainWithReceiptsCents": 100000,
+    "borrowingBaseCents": 60000
+  },
+  "zeroQuantityLot": {
+    "receiptCode": "OK",
+    "grainWithReceiptsCents": 460000,
+    "borrowingBaseCents": 276000
+  }
+}

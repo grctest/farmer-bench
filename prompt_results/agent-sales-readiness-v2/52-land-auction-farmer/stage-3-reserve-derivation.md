@@ -1,79 +1,87 @@
-# Stage 3 - Reserve derivation from soil and commodity cycle
+# Stage 3 — Reserve derivation
 
-Question: does `leaseAuctionReserveCentsPerAcre` actually determine the reserve from soil and commodity cycle?
+## Scope
 
-Status: **partial** - it is the gate for rent/renewal lots (and for direct lease pricing), but it is display-only for sale lots, and one published "engine reserve" is not the soil/cycle formula at all.
+`leaseAuctionReserveCentsPerAcre`: do soil and commodity cycle actually
+determine the reserve?
 
-## What the docs say
+## Source chain
 
-- `lat.md/catalog-domains.md` (Products, markets, and finance): land auctions are catalog-driven; the catalog must name known parcels and publish `opens_day <= closes_day`.
-- `lat.md/land-water.md` (Leases): rent and renewal terms are engine-priced through the lease engine; the auction tool is the public path.
+- `leaseAuctionReserveCentsPerAcre` (`src/farmbench/engine/lease-engine.ts`,
+  line 810) computes
+  `purchasePriceCentsPerAcre × AUCTION_CAP_RATE (0.032) × soilMultiplier × cycle`.
+  - soil multipliers: A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82
+    (`LEASE_AUCTION_PRICING`, line 749).
+  - cycle: `commodityCycleIndex` (line 775), mean of `price / basePrice` across
+    crops, clamped 0.6–1.4.
+- Live callers: `get_land_auctions` and `bid_on_land_auction`
+  (`registry/land-auctions.ts` lines 130, 393 via `engineReserveCentsPerAcre`),
+  `observe-views.ts` line 2196, and `registry/leases.ts` line 189.
+- The **gating** rent reserve is not the engine quote: it is
+  `rentAuctionReserveCentsPerAcre`
+  (`src/farmbench/tools/registry/land-auctions.ts` line 101), which clamps the
+  engine quote into `LEASE_RENT_PER_ACRE_BAND_CENTS` (24,500–33,000,
+  `lease-engine.ts` line 97, from `STORY_COUNTY_LAND.cashRentCentsPerAcre`).
+- The **gating** sale reserve is the catalog value:
+  `reserveCents = definition.reserve_price_cents ?? definition.opening_bid_cents`
+  (`land-auctions.ts` lines 400–405), tagged
+  `gateReserveSource: 'catalog_reserve'`.
 
-## What the code does
+## Runtime evidence (seed 1)
 
-`leaseAuctionReserveCentsPerAcre` (`src/farmbench/engine/lease-engine.ts:791-813`):
+Probe: `probes/probe-land-auction.seed1.ts` (`cycle`, `listing`) and
+`probes/probe-clearing-settlement.seed1.ts` (`rentWin`).
 
-```
-max(1, round(purchasePriceCentsPerAcre * capRate * soilClassMultiplier * cycleIndex))
-```
-
-- `capRate` = `LEASE_AUCTION_PRICING.auctionCapRate` = `0.032` (`lease-engine.ts:732-747`). It is not in `PROVISIONAL_REGISTER`, `SOURCE_REGISTER` or a calibration band.
-- Soil multipliers: A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82 (`lease-engine.ts:736-742`).
-- Commodity cycle: mean of `market price / base price` over priced crops, clamped 0.6-1.4 (`lease-engine.ts:756-780`). At the seed-1 opening it resolves to exactly `1` (probe 1: hill reserve 8,922 = 340,000 x 0.032 x 0.82).
-
-Live callers (verified by grep over `src/`):
-
-1. `land-auctions.ts:93-115` `engineReserveCentsPerAcre` -> used by `get_land_auctions` (`:174-201`) and `bid_on_land_auction` (`:362-368`).
-2. `src/farmbench/tools/registry/leases.ts:166-195` `catalogLeaseRentPerAcreCents` -> `create_lease` pricing, clamped to the Story County band at `:176/184/191`.
-
-### Which number gates which lot
-
-`bid_on_land_auction` (`land-auctions.ts:369-373`):
-
-```ts
-const reserveCents = isRent
-  ? parcel.purchase_price_cents_per_acre === null
-    ? (definition.rent_cents_per_acre ?? engineReservePerAcre)
-    : engineReservePerAcre
-  : (definition.reserve_price_cents ?? definition.opening_bid_cents);
-```
-
-So:
-
-- **Rent lot with a purchase price** (hill quarter, river bottom, irrigated): the soil/cycle reserve is the gate.
-- **Rent lot with no purchase price** (`home_place_40`): the catalog rent (28,000 c/ac) gates; the engine value is ignored. That lot is permanently `ALREADY_HELD` anyway (see stage 5).
-- **Sale lot** (CRP strip, Dad's place): the catalog reserve gates; the soil/cycle reserve is only echoed as `engineQuoteCentsPerAcre`.
-
-### Probe (seed 1, day 1)
-
-| Lot | `engineReserveCentsPerAcre` | Gate `reserveCentsPerAcre` | Ratio |
+| Parcel | Soil | Engine quote at cycle 1.0 | Gate reserve |
 |---|---|---|---|
-| hill quarter (rent) | 8,922 | 8,922 | 1x - engine gates |
-| river bottom (rent) | 17,805 | 17,805 | 1x - engine gates |
-| irrigated (rent) | 24,371 | 24,371 | 1x - engine gates |
-| home place (rent) | **650** | 28,000 | engine is `openingBid/acres` fallback, not soil/cycle |
-| CRP strip (sale) | 4,723 | **180,000** | 38x - catalog gates |
-| Dad's place (sale) | 25,533 | **790,000** | 31x - catalog gates |
+| `hill_quarter_160` (C, 340,000) | C | 8,922 | 24,500 |
+| `river_bottom_80` (A, 520,000) | A | 17,805 | 24,500 |
+| `irrigated_120` (A+, 680,000) | A+ | 24,371 | 24,500 |
+| `home_place_40` (no purchase price) | B | absent | 28,000 (catalog rent) |
 
-The `650` row exposes a naming defect: `engineReserveCentsPerAcre` (`land-auctions.ts:93-115`) falls back to `round(openingBidCents / acres)` when the parcel has no purchase price. It is not the output of `leaseAuctionReserveCentsPerAcre` in that case, yet it is published under the same name.
+Engine quote responds to both inputs as designed: direct helper calls at cycle
+0.6 / 1.4 on the hill quarter give 5,353 / 12,490. **The gate does not** — all
+three priced rent lots advertise and enforce the same 24,500 floor because the
+engine quote is below the band minimum.
 
-A second pricing split: `create_lease` clamps the same reserve up to the Story County floor (`lease-engine.ts:109-117`; probe 2 returned 24,500 c/ac for hill quarter), while the rent auction does not clamp at all. The same parcel, same day, is priced 8,922 (auction) vs 24,500 (direct lease) per acre.
+Sale lots: `auction_crp_ready_sale` gate = 6,300,000 (catalog) with
+`engineReserveCentsPerAcre: 4,723`; `auction_dads_place_sale` gate = 189,600,000
+(catalog) with `engineReserveCentsPerAcre: 25,533`.
 
 ## What works
 
-- Soil class and commodity cycle both enter the formula multiplicatively, and the formula is deterministic and published.
-- It genuinely gates the three reachable rent lots.
+- `leaseAuctionReserveCentsPerAcre` is not dead: soil class and commodity cycle
+  both move its output (5,353 → 12,490 across the 0.6–1.4 cycle on one parcel).
+- The engine quote is published next to the gate on every lot
+  (`engineReserveCentsPerAcre`), and `gateReserveSource` tells the caller which
+  authority actually gates.
+- The rent gate is a genuine engine-derived value (the clamped quote), and the
+  clamp prevents a rent bid outside the published Story County band.
 
 ## What is broken or missing for an AI agent
 
-- Sale lots do not use it, so "reserve from soil and commodity cycle" is false for the sale half of the tree.
-- `engineReserveCentsPerAcre` is overloaded: sometimes the soil/cycle reserve, sometimes `openingBid/acres`.
-- The readout publishes two competing reserves with no statement of which one gates the bid.
-- The 0.032 cap rate has no provenance row while the Story County rent band beside it is calibrated.
+- **High — the reserve is not determined by soil and cycle in practice for rent
+  lots.** The band floor (24,500) is above three of the four engine quotes, so
+  the advertised `reserveCentsPerAcre` is identical across a C, an A and an A+
+  parcel. An agent reasoning "better soil ⇒ higher reserve" is misled.
+- **High — sale lots' gate has nothing to do with soil or cycle.** It is the
+  catalog `reserve_price_cents`, while the soil/cycle quote sits unused beside
+  it. The prompt's premise ("reserve from soil and commodity cycle") holds for
+  rent only, and then only at the top end.
+- **Low — the listing does not explain the clamp.** `reserveCentsPerAcre` and
+  `engineReserveCentsPerAcre` differ by 2.7× with no `reserveSource` or
+  `clamped: true` marker.
 
-## Fix
+## How to fix
 
-1. Gate every lot on one explicitly named reserve: either `max(catalogReserve, engineReserve)` for sale lots or publish `gateReserveCentsPerAcre` + `advisoryReserveCentsPerAcre` separately.
-2. Rename the fallback field (`openingBidPerAcreCents`) so `engineReserveCentsPerAcre` always means the soil/cycle quote.
-3. Register the 0.032 cap rate (provisional register + calibration band) or derive it from the calibrated cash-rent band.
-4. Apply `clampLeaseRentPerAcreCents` on the rent-auction reserve so the two rent paths cannot disagree by 2.7x.
+- Drop the band-minimum clamp for auction reserves (`rentAuctionReserveCentsPerAcre`),
+  or raise `LEASE_RENT_PER_ACRE_BAND_CENTS.min`/use the quote directly as the
+  gate. The bid path already bounds rent by the band; a below-band-reserve bid
+  should return `AUCTION_BELOW_RESERVE`, not `VALIDATION_ERROR`.
+- Publish `reserveSource` (`engine_soil_cycle` | `band_clamped` | `catalog`) on
+  each lot, and publish `engineReserveCentsPerAcre` as `null` for sale lots or
+  relabel it as an estimate.
+- If sale lots are meant to be soil/cycle priced, use the engine quote to derive
+  the sale reserve instead of the catalog `reserve_price_cents`; otherwise
+  document in `lat.md/land-water.md` that the sale-lot gate is a catalog floor.
+

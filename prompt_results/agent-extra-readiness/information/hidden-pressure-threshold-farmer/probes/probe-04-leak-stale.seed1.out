@@ -1,0 +1,128 @@
+{
+  "seed": "1",
+  "sightingDay": 110,
+  "dayAfterStaleness": 145,
+  "recordedSighting": {
+    "deer": 0.01,
+    "goose": 0.3,
+    "crow": 0.03,
+    "vole": 0.2,
+    "rabbit": 0
+  },
+  "hiddenTruthDay145": {
+    "deer": 0.32,
+    "goose": 0.43,
+    "crow": 0.21,
+    "vole": 0.01,
+    "rabbit": 0
+  },
+  "thresholds": {
+    "deer": 0.132,
+    "goose": 0.132,
+    "crow": 0.27,
+    "vole": 0.125,
+    "rabbit": 0.132
+  },
+  "status": {
+    "code": "OK",
+    "observedPressure": null,
+    "observationAgeDays": 35,
+    "staleObservation": true,
+    "lastObservation": null,
+    "recommendationsPresentDespiteStale": true,
+    "recommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": false,
+        "economicThreshold": 0.37,
+        "netBenefitCentsPerAcre": 8840,
+        "preventableLossCents": 561600,
+        "netBenefitCents": 353600
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true,
+        "economicThreshold": 0.27,
+        "netBenefitCentsPerAcre": 9200,
+        "preventableLossCents": 504000,
+        "netBenefitCents": 368000
+      },
+      {
+        "controlId": "repellent",
+        "treat": true,
+        "economicThreshold": 0.132,
+        "netBenefitCentsPerAcre": 5940,
+        "preventableLossCents": 273600,
+        "netBenefitCents": 237600
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": false,
+        "economicThreshold": 0.125,
+        "netBenefitCentsPerAcre": 2320,
+        "preventableLossCents": 148800,
+        "netBenefitCents": 92800
+      }
+    ],
+    "fieldDamageFactor": 0.973
+  },
+  "hiddenTruthDecisions": [
+    {
+      "controlId": "deer_fence",
+      "hiddenTruthTreat": false,
+      "hiddenTruthNetBenefitCentsPerAcre": 8840,
+      "hiddenTruthNetBenefitCents": 353600,
+      "hiddenTruthThreshold": 0.37
+    },
+    {
+      "controlId": "bird_netting",
+      "hiddenTruthTreat": true,
+      "hiddenTruthNetBenefitCentsPerAcre": 9200,
+      "hiddenTruthNetBenefitCents": 368000,
+      "hiddenTruthThreshold": 0.27
+    },
+    {
+      "controlId": "repellent",
+      "hiddenTruthTreat": true,
+      "hiddenTruthNetBenefitCentsPerAcre": 5940,
+      "hiddenTruthNetBenefitCents": 237600,
+      "hiddenTruthThreshold": 0.132
+    },
+    {
+      "controlId": "rodent_control",
+      "hiddenTruthTreat": false,
+      "hiddenTruthNetBenefitCentsPerAcre": 2320,
+      "hiddenTruthNetBenefitCents": 92800,
+      "hiddenTruthThreshold": 0.125
+    }
+  ],
+  "staleSightingDecisions": [
+    {
+      "controlId": "deer_fence",
+      "staleTreat": false,
+      "staleNetBenefitCentsPerAcre": -988
+    },
+    {
+      "controlId": "bird_netting",
+      "staleTreat": true,
+      "staleNetBenefitCentsPerAcre": 9200
+    },
+    {
+      "controlId": "repellent",
+      "staleTreat": true,
+      "staleNetBenefitCentsPerAcre": 5940
+    },
+    {
+      "controlId": "rodent_control",
+      "staleTreat": true,
+      "staleNetBenefitCentsPerAcre": 9760
+    }
+  ],
+  "advisoryInstallOnStaleSeam": {
+    "code": "OK",
+    "economicPayback": true,
+    "economicPaybackAdvisoryOnly": true,
+    "economicThreshold": 0.27,
+    "netBenefitCentsPerAcre": 9200
+  }
+}

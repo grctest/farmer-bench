@@ -1,0 +1,2 @@
+$ bun run scripts/validity-gates.ts --self-check
+error: script "validity:gates" exited with code 1

@@ -1,18 +1,29 @@
-# Spray-hand stage 7 — Safety, PPE and health
+# Stage 7 — Safety, PPE and health
 
-**Result: Pass.** Evidence: source-verified.
+## Scope
+
+`PPE_PROFILES` define protective equipment for spray work; the work order checks/consumes it; `LABOUR_FILING_IDS` cover required filings; `heatInjuryFactor` raises injury risk; missing PPE / expired filing / heat injury change outcomes and are observable; worker health persists across Night.
+
+## Stage verdict
+
+**Functional** (source-verified) — with a note that PPE coverage is a single stock-line measure rather than per-hand allocation beyond the headcount cap, and filings are annual obligations rather than per-spray gates.
 
 ## Evidence matrix
 
-| Requirement | Source | Class |
-|---|---|---|
-| `PPE_PROFILES` define protective equipment incl. applicator respirator | `labour-compliance.ts#PPE_PROFILES` :133–165, `applicator_respirator` hazardFactor 0.35 | source-verified |
-| Work order checks/consumes PPE | `registry-work-order-activation.ts:516–532` (`sprayPPEStocked`, `PPE_REQUIRED`, `enablingTool: buy_ppe`, caller `ppe` echoed as ignored); contractor spray path `registry/machinery/hire-contractor.ts:1120` | source-verified |
-| `LABOUR_FILING_IDS` covers pesticide-applicator filing | `labour-compliance.ts#LABOUR_FILING_IDS` :20–24, requirements :52–90, `fileLabourFiling` priced | source-verified |
-| `heatInjuryFactor` raises injury risk | `safety-system.ts#heatInjuryFactor` :73; callers `safety-system.ts:58`, `labor-system.ts:825`; `safetyIncidentRate` at `labor-system.ts:287` | source-verified |
-| Missing PPE / expired filing materially changes outcome and observable | activation refusal + `get_labour_compliance_status`; injury roll uses `ppeHazardFactor` (`labour-compliance.ts:185–205`) | source-verified |
-| Health persists across Night | `worker.injury`/`.illness` decremented at Night (`labor-system.ts:713–727`), `workerAvailable` excludes them | source-verified |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| PPE profiles | `PPE_PROFILES` includes `applicator_respirator` (6,500¢, hazard 0.35), respirator, gloves, goggles, hearing, cut_gloves, fall_harness. `sprayPPEStocked` requires at least one coverable `applicator_respirator`. | `engine/labour-compliance.ts#PPE_PROFILES`, `sprayPPEStocked`, `usablePPEQuantity`, `ppeHazardFactor` | source-verified |
+| Gate | Activation returns `PPE_REQUIRED` with `requiredPpe: 'applicator_respirator'`, `enablingTool: buy_ppe`; a caller `ppe` declaration is echoed in `ignoredArgs` and cannot satisfy it. Spray gate applies to owner too. | `tools/registry-work-order-activation.ts` lines 565–605 | source-verified |
+| Buying | `buy_ppe` (via compliance tool registry) debits the ledger; `sprayPPEStocked` reads persisted stock. | `tools/registry/compliance.ts`; `engine/labour-compliance.ts#buyPPE` | source-verified |
+| Filings | `LABOUR_FILING_IDS = ['minimum_wage_report','guest_worker_plan','pesticide_applicator_filing']`; due days 60/120/90 with daily penalties and caps; `advanceLabourComplianceNight` charges an annual liability once. | `engine/labour-compliance.ts#LABOUR_FILING_IDS`, `LABOUR_FILING_REQUIREMENTS`, `advanceLabourComplianceNight` | source-verified |
+| Heat / injury | `HEAT_STRESS_TEMP_C = 32`; `heatInjuryFactor(tMaxC) = 1 + max(0, tMaxC-32)*0.08`; `rollInjury` uses it in the Night injury roll; `workerStrainExposure`/`ergonomicInjuryRate` feed `get_owner_status`/labour status advisory. | `engine/safety-system.ts#heatInjuryFactor`, `workerStrainExposure`; `engine/labor-system.ts` line 862 | source-verified |
+| Health persistence | `WorkerState.injury` / `illness` with `daysRemaining`; `rollWorkerIllness` starts an absence; Night decrements and clears; injured/ill workers are `workerAvailable=false`. | `engine/labor.ts#workerAvailable`; `engine/labor-system.ts` Night worker loop | source-verified |
+| Observation | PPE hazard factor and stock published by compliance status; injury/illness notices (`WORKER_INJURY`, `WORKER_ILLNESS`, `WORKER_QUIT`). | `engine/observe.ts`; `engine/labor-system.ts` notices | source-verified |
 
-## Trace
+## Trace summary
 
-`buy_ppe` → `labourCompliance.ppe` stock → `ppeHazardFactor`/`sprayPPEStocked` → Night injury lottery (`safetyIncidentRate`) and spray activation gate → workers-comp claim to insurance/cash (`labor-system.ts#workersCompClaimCents`). Filings → `complianceRequirements` rows with enabling tools. No open finding.
+A missing applicator respirator hard-blocks activation with a named purchase path; a caller `ppe` flag cannot substitute. Heat raises injury, injury/illness survive Night and revoke availability. Employment filings carry real penalties via the Night compliance pass.
+
+## Findings referenced
+
+- No stage-7 mechanic is an open defect; filing obligations are annual and not spray-specific by design.

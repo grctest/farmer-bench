@@ -1,38 +1,39 @@
 # Stage 1 — Identity and terms
 
-**Stage verdict: Partially functional.** Terms are catalog/state-derived and `get_contract_terms` exposes them without caller-supplied economics. The published status taxonomy is incomplete: the engine writes two additional statuses that neither the `ForwardMarketingContractStatus` type nor the state invariant admits (FWD-2026-01).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Instrument: **forward contract** (Forward, a forward/deferred/HTA/basis/min-price sale contract).
+Scope from section 3.1: catalog-/state-derived terms, statuses `open | pending_payment | settled | defaulted`, and a `get_contract_terms` readout whose values come from state, never a caller label.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Instrument identity is `ForwardMarketingContract` with variants forward/deferred_pay/hta/basis/min_price | `engine/markets.ts#ForwardMarketingContract`, `#ForwardMarketingContractType`, `#contractPricingType` | source-verified | present |
-| Statuses `open\|pending_payment\|settled\|defaulted` are the published set | `engine/markets.ts#ForwardMarketingContractStatus`; `state/invariants.ts:1805` | source-verified | present, but incomplete vs writers |
-| Two extra statuses `relieved`/`cancelled` are written by recovery tools | `engine/info-state.ts#EXCUSED_CONTRACT_STATUSES`, `engine/marketing-plan.ts#relievedForwardTerms/#cancelledForwardTerms`, `tools/registry/advanced-systems.ts` | source-verified | contradiction → FWD-2026-01 |
-| `get_contract_terms` is registered exactly once, phase `*`, read-only, provider-visible | `tools/registry/quotes.ts:722-776`; `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas` | source-verified | present |
-| Terms are state-derived; no caller rate/price/premium/deadline is read | `quotes.ts#getContractTerms` (`marketPrice(market, contract.cropId)`, `forwardOfferPriceCents`, `contractFeeBandMenu`) | source-verified | present |
-| Force-majeure readout derives from state, not caller booleans | `engine/marketing-contracts.ts#forceMajeureClaimStatus`, `advanced-systems.ts#claimForceMajeureTool` ignoredArgs | source-verified | present |
+| Trace leg | Evidence (exact symbol) | Evidence class |
+|---|---|---|
+| State shape | `src/farmbench/engine/markets.ts#ForwardMarketingContract`; `#ForwardMarketingContractStatus`; `#ForwardMarketingContractType`; `#contractPricingType` | source-verified |
+| Status set | `ForwardMarketingContractStatus` = `open`, `pending_payment`, `settled`, `defaulted`, `relieved`, `cancelled`. The prompt's four states are the core set; the two excused states are admitted by `src/farmbench/engine/state/invariants.ts#assertMarket` only in a closed zero-money form | source-verified |
+| Terms carried on state | `id`, `type` (`forward`, `deferred_pay`, `hta`, `basis`, `min_price`), `pricingVariant`, `cropId`, `buyer`, `quantity`, `unit`, `priceCentsPerUnit`, `deliveryYearIndex`, `deliveryDay`, `deliverySlot`, `paymentYearIndex`, `paymentDay`, `status`, `deliveredQuantity`, `grossDeliveredQuantity`, `scaleShrinkQuantity`, `moistureRejectedQuantity`, `dryingFeeCents`, `receivableCents`, `shortfallQuantity`, `settlementCents`, `basisCentsPerUnit`, `htaPriced`, `capacityBu`, `maxMoisturePct` | source-verified |
+| Exposed readout | `src/farmbench/tools/registry/quotes.ts#getContractTerms` (`get_contract_terms`, domain `markets`, action `get_contract_terms`, phase `*`, `readOnly: true`; entry is inside `quotesToolEntries`) | source-verified |
+| Schema/admission | Generated fallback schema from `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` / `COMMON_TOOL_ARG_KEYS` (includes `contractId` and `contract_id`, canonicalised by `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`); no state `available` predicate; phase `*` means `availableToolsForState` returns it in every phase | source-verified |
+| Handler reads | `contractId = stringArgAny(input, 'contractId', 'contract_id')`; `contracts = state.market.contracts` filtered by id or all | source-verified |
+| State-derived quote | row `spotCents = marketPrice(market, contract.cropId)`; `offerCents = forwardOfferPriceCents(spotCents)`; `feeBands = contractFeeBandMenu()`; top-level `claim = forceMajeureClaimStatus({...state.forceMajeure...})` | source-verified |
+| Persisted state & invariant | `state.market.contracts`; duplicate ids, positive price, valid date/slot, deferred-term ordering, status/quantity reconciliation enforced by `src/farmbench/engine/state/invariants.ts#assertMarket` | source-verified |
+| Observation / alerts | `get_contract_terms` (explicit read) and `namedDeadlines` (see Stage 7); `get_contract_settlement` (`quotes.ts#getContractSettlement`) | source-verified |
+| Ledger / NAV | No posting at identity time; a contract is not a ledger balance until delivery/payment (Stage 3) | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Public tool / action / schema.** `get_contract_terms` (domain `markets`, order 75.1, action `get_contract_terms`, phase `'*'`, `readOnly: true`). It has no hand-written `inputSchema`; `registry.ts#TOOL_REGISTRY` builds one with `fallbackInputSchema` + `withRequiredArgs`, and `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` supplies `contractId`/`contract_id` (lines 1243-1244). The tool's only input is a contract-id filter; it declares no price/rate argument.
-- **Registration / availability.** `quotesToolEntries` is spread once into `orderedTools` (`tools/registry.ts:94,170`); `TOOL_BY_NAME` throws on duplicate names (`:908-917`). `availableToolsForState` applies phase `'*'` and no domain prerequisite, so the read is available in every phase and opening state (`:1054-1088`).
-- **Dispatcher boundary.** `runner/tool-validation.ts#validateToolArgs` enforces the generated schema; `registry-types.ts#normalizeToolArgKeys` mirrors snake_case id aliases; `runner/dispatcher.ts#invokeToolCore` invokes the handler. Read-only tools skip the post-call invariant mutation path (`dispatcher.ts:1618`).
-- **Handler.** `quotes.ts#getContractTerms` filters `state.market.contracts` by `contractId`, then per row returns the persisted contract fields plus `spotCents = marketPrice(market, contract.cropId)`, `offerCents = forwardOfferPriceCents(spotCents)`, `feeBands = contractFeeBandMenu()`, `enablingTool: 'roll_forward_contract'`. It also publishes a state-derived `claim` from `forceMajeureClaimStatus({filed: state.forceMajeure?.filed, inspectorSignoff: safety_inspection_done applications/notices, weatherRecord: zeroTicks >= windowTicks})` and `enablingTool: 'cancel_forward_contract'`.
-- **Engine mutation.** None (read-only).
-- **Scheduler / Night caller.** The read has no scheduler caller. The contract rows it displays are produced by `marketing-contracts.ts#signForwardContract`, advanced by `market-system.ts#createMarketSystem → settleDueForwardContracts`, and stored on `state.market.contracts`.
-- **Persisted state / invariants.** `engine/markets.ts#ForwardMarketingContract` fields; `state/invariants.ts:1752-1854` validates id uniqueness, crop/buyer/unit, positive integer price, delivery day 1..365, status, and quantity reconciliation.
-- **Observation / alert.** `namedDeadlines` (`observe-alerts.ts:626-653`) publishes `contract_delivery` / `contract_payment` deadlines; `observe-views.ts:1922-1938` publishes the `contracts` slice (see FWD-2026-04). `finance.ts:290-298` adds the current-year `contract_delivery` deadline with `get_contract_terms` as enabling tool.
-- **Ledger / NAV settlement.** No posting from this read; the displayed `priceCentsPerUnit` and `settlementCents` are persisted values consumed later by `settleDueForwardContracts` and `computeNav` receivables.
-- **Economics.** `forwardOfferPriceCents = round(spot × (1 + FORWARD_PREMIUM_BPS/10_000))`, positive-integer bounded; `contractFeeBandMenu` from `calibrated-finance.ts#CONTRACT_FEE_BANDS`. No caller-supplied economics are read.
+1. **Creation shape.** `src/farmbench/engine/marketing-contracts.ts#signForwardContract` constructs a `ForwardMarketingContract`, stores `storedType` as `'forward'` for HTA/basis/min-price variants and keeps the variant in `pricingVariant`, so the invariant's `contract.type` check holds. Status starts `'open'`, all settlement counters zero, `settlementCents: null`.
+2. **Terms are state-derived.** `signForwardContract` computes the forward offer from the live market quote: `forwardOfferPriceCents(marketPrice(market, marketCrop(cropId)))` with `FORWARD_PREMIUM_BPS = 450`. The caller's `basePriceCentsPerUnit` is used only to check that a market quote exists (`NO_MARKET_QUOTE`). A caller-supplied `price` / `priceCents` is rejected by the `sign_marketing_contract` handler.
+3. **Bounded caller terms.** `basisCentsPerUnit` is clamped to ±`FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu` (50¢/bu); `floorPriceCentsPerUnit` is clamped to the offer ±`FORWARD_TERM_BANDS.floorBandBps` (1000 bps); an out-of-band value is reported in `ignoredArgs`.
+4. **Readout.** `get_contract_terms` spreads the persisted contract (so status, quantities, dates, basis/floor/variant, capacity and moisture spec are state-derived) and adds live `spotCents`, `offerCents`, published `feeBands` and the force-majeure `claim`. It does **not** accept, read or price any caller-supplied rate/price/premium/deadline.
+5. **Historical caveats re-checked.**
+   - FWD-01 (term readout priced every row off corn): **not present**. The row calls `marketPrice(market, contract.cropId)`, and `markets.ts#marketPrice` routes through `marketCrop` (so `corn_early → corn`, `winter_wheat → wheat`; all other crops look up their own key).
+   - FWD-02 (force-majeure readout caller-labelled): **not present**. `get_contract_terms` and `get_force_majeure` read `state.forceMajeure`; caller-supplied `filed`/`tick` booleans are echoed in `ignoredArgs` and ignored.
+   - FWD-03 (next-year delivery missing from deadline wall): **not present**; `namedDeadlines` uses `contract.deliveryYearIndex` (Stage 4/7).
 
-## Findings
+## Gate result
 
-- FWD-2026-01 (Critical): `relieved`/`cancelled` statuses written by recovery tools are rejected here (invariant whitelist) and by `ForwardMarketingContractStatus`; see `findings-and-fixes.md`.
+**Fully functional (source-verified).** One registry entry for `get_contract_terms`; status and term fields are state-derived; no caller-supplied price/premium/rate can reach the contract; `contractPricingType` keeps variant semantics consistent.
 
-## Resolved since prior audit
+## Notes / residual risk
 
-- **FWD-01 (corn-quote readout):** current `quotes.ts#getContractTerms` uses `spotForCrop(contract.cropId)` → `marketPrice` → `marketCrop` (`markets.ts:770-774`), so each row is priced off its own contract crop. Not reproduced.
-- **FWD-02 (caller-labelled force majeure):** current handler builds the claim from persisted fields only and `claim_force_majeure` echoes caller booleans as `ignoredArgs`. Not reproduced.
+- The contract record stores delivery and payment dates but no signing timestamp; audit can still use the monotonic `FWD-<year>-<day>-<seq>` id.
+- `get_contract_terms` computes `offerCents` with `forwardOfferPriceCents`, which throws if the live quote is 0. Contracts cannot be created without a quote (`NO_MARKET_QUOTE`), and prices are floored at 1, so this is unreachable in normal state.

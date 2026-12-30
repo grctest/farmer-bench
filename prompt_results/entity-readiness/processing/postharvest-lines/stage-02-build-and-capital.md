@@ -1,34 +1,42 @@
-# Stage 2 — Build and capital
+# Stage 02 — Build and capital
 
-**Verdict: Pass on build/settlement; High recovery caveat (PH-A2).** All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
+
+**Pass for the first build; fail for the rebuild recovery path.** `buildPostharvestLine` charges line-specific cents from state, posts a balanced ledger entry, appends a NAV-bearing structure, refuses a second line of the same kind, and rejects an underfunded build without mutation. The decommission → rebuild path can reuse a retained structure id and is rejected by the dispatcher's structure-id uniqueness invariant.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
+| Gate | Check | Evidence | Class |
 |---|---|---|---|
-| Exposed — one tool, correct phase/domain/schema | Pass | `build_postharvest_line` `crop-animal-expansion.ts:73-102`, order 141, `field_work`, `M/A/E`, keys `[action, kind, lineKind]` | source-verified |
-| Reachable — cash ≥ line capital; kind not installed; cap not hit | Pass | `buildPostharvestLine` `postharvest.ts:374-383` | source-verified |
-| Executed — per-kind `ALREADY_INSTALLED` guard precedes ledger post | Pass | `:375-377` before `postLedgerEntry` `:391` | source-verified |
-| Effective — line-specific capital¢ charged from state cash | Pass | `profile.capitalCents` `:381-383,399-405`; cash recomputed from ledger `accountBalanceCents(ledger,'cash')` `:417` | source-verified |
-| Effective — NAV-bearing structure created with the same id | Pass | `structures[]` append `:419-429` (`id: line.id`, `resaleValueCents: capitalCents`); NAV via `scoring.ts#collectRawSums` `:790-796`, `#structureNavBasisCents` `:431-437`, `#computeNav` `:1032` | source-verified |
-| Effective — failed build posts nothing | Pass | all guards `:372-383` precede `postLedgerEntry` `:391`; invoker returns unchanged `state` on failure `:99` | source-verified |
-| Observable / recoverable — decommission tool | **Fail** | `structureInUse` names `decommission_postharvest_line` `structures.ts:85-91`; no such registered tool (**PH-A2**) | source-verified |
-| Settled & durable — persisted line + structure survive tick | Pass | `PostharvestState.lines` `:430-438`; `tick.ts#runTick` invariant call `:117`; `invariants-extra.ts:149-169` | source-verified |
-| Design intent | Pass | `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation` (`:110`, "buys a line (also a structure for NAV)") | committed-artifact |
+| Exposed | Build tool registration | `build_postharvest_line` at `src/farmbench/tools/registry/crop-animal-expansion.ts:79`; domain `field_work`, phase `M/A/E`; `lineKind`/`kind` and `lineId` appear in its provider schema | source-verified |
+| Reachable | No prerequisite; cash is the only gate | `postharvest.ts:390-393`: `INSUFFICIENT_FUNDS` when `cashCents < profile.capitalCents` | source-verified |
+| Executed | Handler routes to engine and returns the new line id | `crop-animal-expansion.ts:85-103`; `buildPostharvestLine` at `postharvest.ts:368-470` | source-verified |
+| Effective | Capital is line-specific and charged from state | Profiles at `postharvest.ts:47-92`; posts `equipment` debit / `cash` credit at `postharvest.ts:420-431`; `finance.cashCents` is re-derived from the ledger at `postharvest.ts:436-440` | source-verified |
+| Effective | NAV-bearing structure appended | `structures` row with `id = line.id`, `capacity = capacityKgPerDay`, `capacityUnit: 'kg/day'`, `condition: 100`, `resaleValueCents: capitalCents` (`postharvest.ts:441-450`); counted once in `computeNav` (`scoring.ts:884-895`) | source-verified |
+| Effective | Idempotence guard for repeated kind | `ALREADY_INSTALLED` check at `postharvest.ts:381-384`, before any ledger posting | source-verified |
+| Recoverable | Failed build posts nothing | All failure branches return the original `state` unchanged (`crop-animal-expansion.ts:99-103`); no ledger or structure mutation precedes the cash check | source-verified |
+| Settled / durable | Structure/line pair and sell-structure guard | The structure row and `postharvest.lines` record share one id; `sell_structure` refuses while the line is live, naming `decommission_postharvest_line` (`src/farmbench/tools/registry/structures.ts:92-102`) | source-verified |
+| Invariants | Structure ids must be unique | `state/invariants.ts:889` rejects duplicate structure ids; `assertStateInvariants` is run by the dispatcher at `runner/dispatcher.ts:1660` | source-verified |
+| Recovery | Decommission retains the NAV structure | `decommissionPostharvestLine` removes the line record but explicitly retains the structure row (`postharvest.ts:472-505`) | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action & exact schema:** `name: 'build_postharvest_line'`, `action: 'build_postharvest_line'`, domain `field_work`, phase `M/A/E` (`crop-animal-expansion.ts:76-81`); handler `invoke` uses `stringArgAny(input, 'lineKind', 'kind')` and `isPostharvestLineId(kind)` (`:84-87`); schema admits `action/kind/lineKind` (`input-schema-fallbacks.json`).
-- **Registration & availability predicate:** single registration in `cropAnimalExpansionToolEntries`; no `available`/`prerequisite`, so `availableToolsForState` (`registry.ts:1054-1078`) admits it in M/A/E; included in `providers/prompt.ts#EXPANSION_TOOL_NAMES:238`.
-- **Handler:** validates the kind, calls `buildPostharvestLine(state, kind, state.clock)` (`:88`), returns `OK` with `lineId`/`costCents` or the engine code with unchanged state (`:89-100`).
-- **Engine mutation:** `postharvest.ts#buildPostharvestLine` (`:367-441`): guards `UNKNOWN_PRODUCT`/`ALREADY_INSTALLED`/`RECORD_CAP_EXCEEDED`/`INSUFFICIENT_FUNDS`; creates `line = { id: POST-<year>-<n>, kind, installedYearIndex, installedDay, conditionPct: 100 }` (`:384-390`); ledger debit `equipment` / credit `cash` for `capitalCents` (`:391-407`); appends structure with `capacity`, `capacityUnit: 'kg/day'`, `condition: 100`, `resaleValueCents: capitalCents` (`:419-429`); preserves any existing `processedKg` (`:434-437`).
-- **Scheduler/Night caller:** none for build. Decommission, if exposed, would be an agent tool; currently only the engine helper `decommissionPostharvestLine` (`:464-497`) exists.
-- **Persisted state & invariants:** `extendedSystems.postharvest.lines` and `structures[]` written together by the single writer (`:150-159` doc comment); `invariants-extra.ts:152-169` bounds lines/condition. `postharvestLineForStructure` (`:152-159`) maps a structure id back to a live line; `structures.ts#structureInUse:85-91` blocks the sale.
-- **Observation / alert:** `get_postharvest_status` returns the installed `lines` array and profiles; observation view returns `lineCount`/`maxLines`/per-line capacity (`observe-views.ts:5844-5868`).
-- **Ledger / NAV settlement:** one `postLedgerEntry` at build (`:391`), `revenueCents: 0`, `costCents: capitalCents` (`:410-411`); cash falls by capital; NAV rises by the structure's resale basis once. Failed build posts no ledger entry and leaves `state.finance.cashCents` untouched.
-- **Exact source symbol:** `postharvest.ts#buildPostharvestLine`, `#postharvestLineForStructure`, `#decommissionPostharvestLine`; `tools/registry/structures.ts#structureInUse`; `scoring.ts#collectRawSums`, `#structureNavBasisCents`.
-- **Evidence class:** source-verified (design intent committed-artifact).
+| Trace point | Exact source |
+|---|---|
+| Public tool | `build_postharvest_line` (`crop-animal-expansion.ts:79`), `decommission_postharvest_line` (`registry/value-added-processing.ts:346`) |
+| Schema | Provider schema lists `lineKind`, `kind`, `lineId` for build; decommission lists `lineId`. No `required` group; an empty build reaches the handler and returns `UNKNOWN_PRODUCT` (see F-09). |
+| Registration / availability | `field_work` (`build`) / `operations` (`decommission`), phase `M/A/E`; no prerequisite or state predicate. |
+| Handler | `build` handler at `crop-animal-expansion.ts:85-103`; decommission at `registry/value-added-processing.ts:355-372`. |
+| Engine mutation | `buildPostharvestLine` (`postharvest.ts:368-470`), `decommissionPostharvestLine` (`postharvest.ts:472-505`). |
+| Scheduler / Night | Synchronous; no work order. The monthly structure wear pass (`finance/structure-wear-night.ts`) later changes structure condition. |
+| Persisted state | `extendedSystems.postharvest.lines` + `state.structures`. Line id format `POST-<yearIndex>-<n>`. |
+| Invariants | `MAX_POSTHARVEST_LINES`, line field validation (`state/invariants-extra.ts:168-191`); unique structure ids (`state/invariants.ts:889`). |
+| Observation / alert | Structure sell gate (`structures.ts:92-102`); `get_postharvest_status` lists the new line; `profit-opportunities.ts:101` advertises `build_postharvest_line`. |
+| Ledger / NAV | `equipment` debit + `cash` credit (equal amounts); structure `resaleValueCents` included once in the `structures` NAV bucket. |
+| Exact symbol | `buildPostharvestLine` (`postharvest.ts:368`), `decommissionPostharvestLine` (`postharvest.ts:472`), `postharvestLineForStructure` (`postharvest.ts:153`), `structureInUse` (`structures.ts:60`). |
 
-**PH-A2 (High):** the guard that protects the NAV-bearing structure names a `decommission_postharvest_line` tool that is not registered, so capital cannot be released via the public surface. Fix/scenarios in [findings-and-fixes.md](findings-and-fixes.md#ph-a2-high--the-decommission_postharvest_line-recovery-tool-named-by-the-structure-sale-guard-does-not-exist).
+## Finding attached to this stage
 
-**PH-A4 (Medium) cross-reference:** `conditionPct` is written only as 100 here and never decays; see stage 8 and [findings-and-fixes.md](findings-and-fixes.md#ph-a4-medium--postharvestlinestateconditionpct-is-dead-state-the-condition-gate-can-never-fire).
+- **F-01 (High):** after `decommission_postharvest_line` retains the structure row, `buildPostharvestLine` allocates `nextLineIndex` from `postharvest.lines` only (`postharvest.ts:397-412`). Rebuilding the same kind in the same crop year reuses `POST-<year>-<n>` and appends a duplicate structure id. The dispatcher's invariant check rejects the state with `INVALID_STATE`/`INVARIANT_VIOLATION` (`runner/dispatcher.ts:1660-1675`, `state/invariants.ts:889`), so the documented release/reinstall path cannot complete. No cash is committed because the state is rejected.
+- **F-06 (Low):** the `RECORD_CAP_EXCEEDED` guard at `postharvest.ts:385-387` cannot be reached through the public tool because only five kinds exist and each kind is single-install.
+

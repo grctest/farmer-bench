@@ -1,75 +1,98 @@
-# Verification — the skid loader (`skid_loader`)
+# Verification
+
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No fixed-seed dispatcher probe was run; no `bun test`, full check chain or
+live provider was used. No source, test, catalog, config or `lat.md/` file was
+modified.
 
 ## Evidence classes used
 
-| Class | Meaning | Used in this audit |
-|---|---|---|
-| **source-verified** | Read directly from current source/docs in this session | All stage matrices |
-| **source-derived arithmetic** | Arithmetic over published constants read from current source | Used-mint NAV (652,500¢), wear/fuel/downtime formulas |
-| **committed-artifact** | A dated checked-in JSON artifact | Consulted as historical lead only (`lat.md` prose); not used to establish status |
-| **runtime-probed** | A fixed-seed dispatcher/tick execution | **None** — operator forbids tests/probes |
-| **historical** | Prior report in the target folder | Read as a lead; every item re-derived or marked resolved |
+- `source-verified` — checked directly in the current tree (all stage claims).
+- `committed-artifact` — none relied on for current status.
+- `runtime-probed` — none; execution reachability is not claimed.
+- `historical` — prior report text, not used as evidence.
 
-## Scope and persona
+## Documents read
 
-- Entity: `skid_loader` only. Adjacent structures, bins, silos, attachments and contractors are read only where a loader-bound `construct` action directly depends on them.
-- Recorded seed: `skid-loader-audit-2026`; ruleset `standard` (no opt-ins); opening year 1/day 1/morning with no loader in `starting_fleet`; horizon 365 days × 4 phases; second season used only for source-level persistence reasoning.
-- No runtime dispatcher probe, no tests, no live model provider, no source/config/catalog/lat.md modifications.
+All non-test Markdown directly under `lat.md/` (59 files, excluding
+`lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and
+`CHANGELOG.md`. Focus docs: `machinery-labor.md`, `catalog-domains.md`,
+`catalog.md`, `catalog-loaders.md`, `land-water.md`, `weather.md`,
+`crop-operations.md`, `finance.md`, `finance-night.md`, `scoring.md`,
+`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `tools.md`, `simulation.md`.
 
-## Design documents read (non-test, directly under `lat.md/`)
+## Source anchors resolved
 
-`machinery-labor.md`, `catalog-loaders.md`, `catalog-domains.md`, `catalog.md`, `catalog-loaders.md`, `tool-catalog.md`, `tool-plumbing.md`, `land-water.md`, `weather.md`, `finance.md`, `scoring.md`. Root `README.md` and `CHANGELOG.md` are the prompt-mandated root docs; no `plans/` or `deferred/` content was used to establish status. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+| Anchor | Present | Exported | Used by |
+|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | bundle loader |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | schema + coverage |
+| `src/farmbench/catalog/equipment.ts#validateMachine` | yes | yes | parser |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | machinery-system, tests |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | machinery-system, scheduler |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#machineBreakdownProbability` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | capability, configure, repair |
+| `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | capability, status |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | service gate, status |
+| `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | schedule_maintenance, Night |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | buy_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | lease_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#sellMachine` | yes | yes | sell_machine |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | configure_machine, activation |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | machineRepairQuote |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | dealerRepairQuoteCents |
+| `src/farmbench/engine/machinery.ts#repairNetNavCents` | yes | yes | repair_machine |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | valuation |
+| `src/farmbench/engine/machinery.ts#realisticResaleValueCents` | yes | yes | valuation, NAV |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | settle_machine_auction |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` | yes | yes | sell/auction |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | calibrate_equipment |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | calibrate_equipment |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | capability, status |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | risk |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | machinery-system |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | tick systems |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | no (private) | Night pass |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | no (private) | Night pass |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | no (private) | every-tick pass |
+| `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | yes | yes | tool + Night |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | storage/harvest |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | refuel |
+| `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | registry |
+| `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` | yes | yes | registry |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | registry |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | registry |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | observation |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | tick loop |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | all debits |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | NAV/score |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | dispatcher post-invoke |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | schema aliasing |
 
-## Source files inspected (current code)
+Unexported helpers (`applyMachineLayUp`, `runScheduledMaintenance`,
+`applyMachineOdometer`, `lay_up_machine` handler entry) are invoked by the
+Night pass / registry and are not defects.
 
-**Catalog / identity**
-- `src/farmbench/catalog/equipment.ts` — `EQUIPMENT_OPERATIONS` (construct), `MachineSchema`, `parseEquipmentCatalog`, `validateMachine`, `assertNoOrphanImplements`, `assertOperationCoverage`.
-- `src/farmbench/catalog/data/equipment.json` — `skid_loader` row (lines 412–439): 3,000,000/1,575,000/67,500, 0-day lead, 5 L/h, 70 L, `construct`, ratedLoadT 1.5; `starting_fleet` (no loader).
+## Defects re-derived (see findings-and-fixes.md)
 
-**Core engine**
-- `src/farmbench/engine/machinery.ts` — `weatherWearMultiplier`, `terrainFuelUplift`, `applyMachineWear`, `machineHoursUntilService`, `machineMaintenanceCostCents`, `breakdownHazard`, `machineBreakdownProbability`, `rollBreakdown`, `repairMachine`, `resaleValueAtCondition`, `realisticResaleValueCents`, `withRecomputedResale`, `GROUNDED_CONDITION`, `USED_MACHINE_CONDITION`, `MACHINE_SERVICE_DISTANCE_KM`, `equipmentLeadTimeDays`, `machineDelivered`, `machineGrounded`, `machineServiceOverdue`, `checkMachineConfigure`, `ATTACH_SWITCH_HOURS`, `SWITCH_TRAVEL_KMH`, `repairPartsDelayDays`, `repairDowntimeDays`, `repairQuoteCents`, `dealerRepairQuoteCents`, `repairNetNavCents`, `machineRepairQuote`, `readyTickAfterDays`, `dieselQuoteCentsPerL`, `deliveredFuelPriceCentsPerL`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L`, `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`, `machineFuelBurnL`, `defaultFuelCapacityL`, `COLD_START_UPSET_PCT`, `coldStartFailureRisk`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `machineColdExposureLossPct`, `AUCTION_*`, `USED_MACHINE_SALE_HAIRCUT_PCT`, `auctionRealisedGrossCents`, `auctionMeetsReserve`, `auctionHammerWithReserve`, `auctionSettlement`.
-- `src/farmbench/engine/equipment-acquisition.ts` — `buyMachine`, `sellMachine`, `leaseMachineCostCents`, `machineTierAllowedFor`.
-- `src/farmbench/engine/transaction-friction.ts` — `appraisalResaleCents`.
-- `src/farmbench/engine/fuel-pricing.ts` — `DIESEL_PRICE_CENTS_PER_L`, delivery fee, bulk tiers/discount.
-- `src/farmbench/engine/calibration.ts` — `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `CALIBRATION_WORKER_HOURS`.
-- `src/farmbench/engine/application-constraints.ts` — `constructAttachmentGate`, loader suitability tables.
-- `src/farmbench/engine/infrastructure-assets.ts` — `CONSTRUCT_CONDITION_GAIN_PCT`, `applyStructureConstruction`, `applyInfrastructureConstruction`, `applyStructureConditionWrite`, `applyStructureWeatherDamage`, `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `FAILED_BIN_SPOILAGE_STEP`, `failedStorageSpoilageFactor`, `linkedStructureFailure`.
-- `src/farmbench/engine/crop-operations.ts` — `applyFieldOperationCompletion` construct branch.
-- `src/farmbench/engine/storage-logistics.ts` — `storageCapacityAvailable`, `storedQuantityInStructure`.
-- `src/farmbench/engine/scheduler/machine-capability.ts` — `machineCapabilityVerdict` (construct attachment/load/operator gates).
-- `src/farmbench/engine/scheduler/index.ts` — completion callsite (line 2616).
-- `src/farmbench/engine/machinery-system.ts` — `createMachinerySystem`, Night wear/fuel/breakdown/pause passes, `applyMachineOdometer`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`, `applyDeliveryNotices`, `MACHINE_LAY_UP_COST_CENTS`, `completeReadyRepairs`.
-- `src/farmbench/engine/observe.ts` — `buildObservation`, `infrastructure.machines/structures`, `fuel`, `AssetWatchView`.
-- `src/farmbench/engine/ledger.ts` — `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `repairLedgerOnceKey`, balance helpers.
-- `src/farmbench/engine/scoring.ts` — `scoreFarmRun`, `computeNav`, machinery bucket, forced-liquidation haircuts.
-- `src/farmbench/engine/state/invariants.ts` — post-invoke and phase-boundary invariant hub; lay-up reference checks.
+- F-01 Medium: attachment remains bound after the attachment machine is sold
+  (`detachSoldMachine` compares the wrong id; auction settlement does not detach
+  at all).
+- F-02 Medium: `tyres` calibration is notice-only.
+- F-03 Medium: no `hire_contractor` construction fallback.
+- F-05 Medium: one construct job (+10) per structure per crop year.
+- F-04 Low: documentation drift (auction age curve, breakdown downtime).
+- F-06 Low: `requiredAttachmentId` not ownership-validated at order creation.
 
-**Tool surface / plumbing**
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY`, `TOOL_BY_NAME` duplicate assertion, `isAgentAdmitted`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`.
-- `src/farmbench/tools/input-schema-fallbacks.ts` — `fallbackArgKeysFor`, `DEALER_HANDLER_ARG_KEYS.buy_machine` (recommendationId).
-- `src/farmbench/tools/registry/machinery.ts` — `machineryToolEntries`: status, buy, sell, lease, schedule_maintenance; used-mint block.
-- `src/farmbench/tools/registry/machinery-configure.ts` — `resolveFleetBinding`, `configureMachineToolEntry` (ownership, switch, persistence).
-- `src/farmbench/tools/registry/machinery-logistics.ts` — `calibrationKindsForMachine`, `calibrateToolEntry`, `refuelToolEntry`, `layUpToolEntry`, `machineryServiceDiagnostics`.
-- `src/farmbench/tools/registry/machinery-repair.ts` — `repairToolEntries`, `repair_structure`, `repairStructureToolEntries`.
-- `src/farmbench/tools/registry/machinery-auction.ts` — `auctionToolEntries`, `closeMachineAuctionListings`.
-- `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/tools/registry-work-order-activation.ts` — construct work-order creation/activation.
-- `src/farmbench/runner/dispatcher.ts` — `invokeToolCore`, `normalizeToolArgKeys`, `validateToolArgs`, idempotency, post-invoke `assertStateInvariants`.
+## Not verified (blockers for a "fully functional" claim)
 
-**Tests read but not executed (structural confirmation only)**
-- `tests/unit/entity-readiness/equipment-skid-loader.test.ts` — `withOwnedAttachment`, expected refusal codes for unowned/wrong attachments; confirms the source-level ownership gate.
-- `tests/unit/asset-fixes-machinery.test.ts` — attachment fleet records.
+- No fixed-seed dispatcher probe: every "Executed / Reachable" claim above is
+  inferred from source and is not evidence of a successful run.
+- No second-season replay; persistence is asserted from the state schema and
+  year comparisons only.
+- Economic viability is arithmetic, not a measured run.
 
-## Registry / dispatcher checks performed statically
-
-1. `TOOL_REGISTRY` is built once from sorted `orderedTools`; duplicate names throw at construction (`registry.ts` line 912). The loader-related tools appear once each: `get_machinery_status` (43), `buy_machine` (44), `sell_machine` (45), auction (45.5–45.7), `repair_machine` (46), `repair_structure` (46.5), `schedule_maintenance` (47), `configure_machine` (47.5), `calibrate_equipment` (69), `refuel` (73), `lay_up_machine` (72.8), `hire_contractor` (72).
-2. `providerVisibleTools()` admits exactly non-placeholder, agent-safe tools; `exportToolSchemas()` uses the same set, so schema and dispatch agree.
-3. `availableToolsForState` filters by phase (`M/A/E` for the loader action tools; `*` for status), `available`/`prerequisite` predicates and the external-labor policy for `hire_contractor`.
-4. Dispatcher normalizes aliases (`normalizeToolArgKeys`) and validates before handlers; post-invoke `assertStateInvariants` and catalog-reference checks run before commit; rejected calls return the original state object.
-
-## Probes and limits
-
-- **No fixed-seed dispatcher probe was performed** (explicit operator instruction). Runtime behavior was not re-probed; do not read any stage verdict as a runtime success claim.
-- No `bun test`, `npm test`, check chain or CI command was run.
-- No source, test, catalog, config or `lat.md/` file was modified; only report markdown under `prompt_results/entity-readiness/equipment/skid-loader/` was written.
-- Committed artifacts and prior reports were treated as dated evidence / historical leads; the prior report's four open findings were re-derived, with three resolved and one (used NAV) still open.
-- Economic viability is reported separately from technical support; generic reference profitability and seed 1 are not assumed to prove this entity works.

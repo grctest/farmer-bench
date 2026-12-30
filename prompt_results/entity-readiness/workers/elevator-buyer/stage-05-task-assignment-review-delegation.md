@@ -1,32 +1,35 @@
 # Stage 5 — Task assignment, review and delegation
 
-**Gate:** a sale or haul booking validates lot, slot and counterparty before mutating inventory and cash; `ORG_OWNER_ID` governs who may commit the farm; a rejected delivery rolls back without minting cash or losing the lot; alias keys normalize; no caller-supplied price or grade overrides `buildSettlementTicket`.
-
-**Assessment: Functional.**
+## Scope
+Verify a sale/haul validates lot, slot and counterparty before mutating state; `ORG_OWNER_ID` governs who may commit the farm; a rejected delivery rolls back without minting cash or losing the lot; alias keys normalize; no caller price/grade overrides the ticket.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| Haul validates lot/slot/counterparty | `haul_load.invoke` checks field, lot unit `bu`, bushel availability, haul/crop-share reservations, same-day booking, freight cash, machine gate, then creates and activates a work order (`logistics.ts:952–1230`) | source-verified |
-| Sale validates before mutation | `settle_elevator.invoke` replay → lot → `assertLotSaleable` → lien → `NOT_AT_ELEVATOR` → graded hold → standing → price → deferred queue → ticket → reconciliation, all before cash/inventory commit (`:1412–2027`) | source-verified |
-| `ORG_OWNER_ID` governs commit | `delegation.ts` keys review/authority to `ORG_OWNER_ID`; `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`:41`) refines review override; `registry/delegation.ts#delegationToolEntries` orders 112–120.5 | source-verified |
-| Rollback on rejection | every gate failure returns the pre-call `state` (e.g. logistics.ts:1477, 1485, 1508, 1537, 1561, 1621, 2014); activation failure returns `state: result.state` with the booking unconsumed (`:1216–1227`) | source-verified |
-| Alias normalization | `normalizeToolArgKeys` mirrors snake_case↔camelCase (`registry-types.ts`); `resolveToolName`/`TOOL_NAME_ALIASES` (`registry.ts:936–945`); `stringArgAny(input,'lotId','lot_id','ticketId')` | source-verified |
-| No caller price/grade override | `settle_elevator` ignores `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` (echoed in `ignoredArgs`:2108–2113); `buildSettlementTicket` takes only state-derived line values and rejects double reputation application (elevator.ts:969–976) | source-verified |
+| Lot validated before mutation | `logistics.ts#settle_elevator` (UNKNOWN_LOT, NOT_AT_ELEVATOR), `#haul_load` (UNKNOWN_LOT/UNKNOWN_FIELD) | source-verified |
+| Slot validated before mutation | `haul_load` → `SLOT_REQUIRED`; `schedule_delivery` → `OUT_OF_HOURS`/`SLOT_FULL` | source-verified |
+| Counterparty validated/blocked | `settle_elevator` → `buyerStandingBlock` (`BUYER_SUSPENDED`) | source-verified |
+| Rejections return the unchanged state | all early `return { state, code, data }` before ledger/inventory writes | source-verified |
+| Haul activation rejection does not charge freight | `haul_load` returns on activation failure before `postLedgerEntry` | source-verified |
+| Alias normalization | `tool-validation.ts#normalizeToolArgKeys`, `logistics.ts` `stringArgAny` (lotId/lot_id, etc.) | source-verified |
+| Caller price/basis/premium ignored and echoed | `settle_elevator` `ignoredArgs` | source-verified |
+| Grade derived from persisted lot state | `settle_elevator` → `effectiveGradeForLot`, `binGradeAfterMixing`, `inspectionDefectReveal` | source-verified |
+| `ORG_OWNER_ID` governs review authority, not the sale tools | `delegation.ts` (review functions) | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `haul_load` (`M/A/E`; aliases `lotId/lot_id`, `bushels/qty/quantity`, `dest/destination`, `machineId/machine_id`, `operatorId/operator/operator_id`), `schedule_delivery`, `settle_elevator`, `activate_work_order` (scheduler group), `assign_report`/`verify_task` (delegation domain).
-- **Registration / availability predicate:** haul/setsale phase `M/A/E`; `activate_work_order` phase per scheduler group; delegation tools gated by `availableToolsForState` and org state.
-- **Handler:** `createOperationWorkOrder` builds a `haul_grain` work order; `activateOperationWorkOrder` re-derives `capacityResources` from state and checks machine/operator capability; dispatch validation normalizes aliases before validation (`dispatcher.ts:1361–1362`).
-- **Engine mutation:** `state.scheduled` booking consumed only after work-order creation succeeds; `state.workOrders` gets a proposed/queued/runnable haul; cash freight posts once at activation; `applyHaulWorkOrder` moves grain into `storageStructureId: 'elevator'` at completion and posts handling once.
-- **Scheduler/Night caller:** `applyHaulWorkOrder` is called from `crop-completion.ts:1800` and `crop-operations.ts:1616` work-order completion paths, guarded by `hasHaulReceipt` (`crop-haul.ts:95`).
-- **Persisted state & invariants:** `L-<order>-ELEV` receipt lot id is the idempotency key; `state.elevator.settlements` keyed by `elevatorSettlementTicketId`; `assertStateInvariants` rejects duplicate ticket ids.
-- **Observation/alert:** `observe-alerts.ts#haulWorkOrderAlerts` (`:2979–2995`) surfaces proposed/queued hauls with `activate_work_order` then `settle_elevator`; purchase/authority hints in `get_org_chart`.
-- **Ledger/NAV settlement:** freight debit `marketing`/credit `cash` (`logistics.ts:1230–1246`); handling debit `storage`/credit `cash` (`crop-haul.ts:556–564`); sale proceeds via `sellSpotLot`.
-- **Exact source symbols:** `haul_load`, `scheduleHaulBooking`, `createOperationWorkOrder`, `activateOperationWorkOrder`, `applyHaulWorkOrder`, `hasHaulReceipt`, `ORG_OWNER_ID`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `normalizeToolArgKeys`.
+- **Exposed:** `schedule_delivery`, `haul_load`, `settle_elevator` — mutation tools with generated schemas that keep the recorded handler args and described args.
+- **Reachable:** needs a crop lot in `bu` inventory, a field id for `haul_load`, same-day booking, and a haul machine. All normal-state reachable.
+- **Executed:** preconditions run in a safe order (lot → unit → inventory → booking → funds → gate → work order → ledger); every refusal is before any state write.
+- **Effective:** a refusal leaves cash, inventory, ledger and scheduled state untouched. Freight posts only after activation succeeds.
+- **Observable:** refusal payload carries a code and enabling tool (`schedule_delivery`, `haul_load`, `activate_work_order`, `manage_storage`).
+- **Settled/durable:** the sale consumes inventory via `sellSpotLot` and posts ledger; replay guard prevents double posting.
+- **Repeatable:** a rejected call can be retried after resolving the named gap.
+
+### Delegation / owner authority note
+`ORG_OWNER_ID` is used by the delegation/review tools (`assign_report`, `verify_task`, `get_org_chart`, `get_task_queue` in `tools/registry/delegation.ts`), not by the sale tools. The sales surface has no actor parameter; the single-agent model is the authority. This is consistent with the prompt's scope (a sale is not a delegated task), so it is recorded as an observation rather than a gap.
 
 ## Verdict
 
-Lot/slot/counterparty validation, owner authority, rollback, alias normalization and caller-price rejection are all live. No finding at this stage. (The negotiated-sale gate bypass is tracked at stage 2/7 as ELEV-H1.)
+**Functional.** Validation order, rollback-on-reject, alias normalization and engine-owned price/grade are all present. The High negotiated-sale gap (`ELEV-H1`) belongs to the negotiation path, not these tools.

@@ -1,35 +1,40 @@
 # Stage 8 — Winter, cold and storm exposure
 
-**Stage verdict: Fully functional.** Storm damage reaches structure condition/resale and `stormDamagePct`; flood protection is a reachable paid tool; Night heating is evaluated from persisted lot temperature with a 25 C provisional fallback and emits a specific notice with a real bushel loss. Cold air changes the aeration equilibrium.
-
-Persona: seed `gb-audit-2026` (analysis lens), standard ruleset, opening state, 365-day horizon. No runtime probe.
+**Stage verdict: Partially functional — storm, flood protection and heating are live; heating temperature is a fixed 25 °C assumption (F-05), and a failed silo asset has no consequence (F-02).**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Storm damage reduces condition and raises `stormDamagePct` | `infrastructure-assets.ts#applyStructureWeatherDamage:1307-1365` | source-verified |
-| Storm caller from events | `engine/events.ts:25, 1189` | source-verified |
-| `protectAssetsFromFlood` reachable via `protect_flood_assets` | `infrastructure-assets.ts:1670-1735`; `tools/registry/infrastructure.ts:845-947` | source-verified |
-| Flood exposure consumes protection once per event | `infrastructure-assets.ts#applyFloodAssetExposure:1742-...` | source-verified |
-| Night heating from persisted temperature/moisture/hours | `market-system.ts:654-699` | source-verified |
-| 25 C provisional fallback is labelled in observation | `observability.ts#PROVISIONAL_WARM_GRAIN_TEMP_C:232`, `:284, 382`; `market-system.ts#PROVISIONAL_GRAIN_TEMPERATURE_C:1001` | source-verified |
-| Cold air shifts aeration equilibrium | `drying.ts#aerationEquilibriumMoisturePct:1191-1206`; `storage-logistics.ts#storageAirForDay:282-316` | source-verified |
-| Heating notice code `SILO_HEATING` with `enablingTool: manage_storage` | `market-system.ts:690-699` | source-verified |
+| Check | Result | Source | Evidence |
+|---|---|---|---|
+| `siloHeatingRisk` evaluated at Night from persisted moisture/temperature/hours | yes — inline in `market-system.ts:676-690` | `storage-logistics.ts:1202` | source-verified |
+| heating predicate >20 % / >20 °C / >24 h | yes | `:1181-1188` | source-verified |
+| heating produces a real bushel loss + value loss | yes — `siloHeatingLossBu` with `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002` | `storage-logistics.ts:1293-1302` | source-verified |
+| `SILO_HEATING` notice is observable | yes, carries realized loss and `enablingTool: manage_storage` | `market-system.ts:706-714` | source-verified |
+| temperature comes from persisted lot reading | only if a bin-entry atmosphere reading exists; otherwise fixed `PROVISIONAL_GRAIN_TEMPERATURE_C = 25` | `market-system.ts:680`, `:1022` | source-verified (F-05) |
+| `applyStructureWeatherDamage` reduces condition and raises `stormDamagePct` | yes — storm events target all structures + assets | `infrastructure-assets.ts:1495-1600`; `events.ts:1189` | source-verified |
+| flood exposure reduces structures/assets | yes — `applyFloodAssetExposure` at Night | `infrastructure-assets.ts:2057-2120`; `events.ts:1212` | source-verified |
+| `protectAssetsFromFlood` reachable | yes — `protect_flood_assets` tool (`infrastructure.ts:925`), comma-separated `assetId` + `payForSandbags` | `infrastructure.ts:933-1025` | source-verified |
+| cold snap changes aeration equilibrium | yes — equilibrium reads `weatherForStateRead` day air (phase-aware) | `drying.ts:1278`, `:2432` | source-verified |
+| flood/heating/storm notice has a code | yes (`SILO_HEATING`, `STORAGE_ENTRY_REFUSED`, storm damage notice) | `observe-alerts.ts:5606-5611` | source-verified |
+| recovery path exists (aerate, move, repair, protect) | yes | tools `manage_storage`, `repair_infrastructure_asset`, `protect_flood_assets` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `protect_flood_assets` (`infrastructure.ts:845-947`), `get_winterisation_status` (`:593-651`), `manage_storage aerate`/`move`/`repair_structure` are provider-visible (source-verified).
-- **Reachable.** `protect_flood_assets` requires an active/forecast flood or explicit sandbag payment (`infrastructure.ts:892-911`); `repair_structure` reachable per stage 7 (source-verified).
-- **Executed.** `applyStructureWeatherDamage` recomputes resale via `applyStructureConditionWrite` and accumulates `stormDamagePct`; asset variant damages `conditionPct` (`infrastructure-assets.ts:1335-1400`). `protect_flood_assets` stamps `floodProtected` through `protectAssetsFromFlood` (`infrastructure.ts:938`) — source-verified.
-- **Effective.** Heating: `siloHeatingRisk(moisture, lot.grainTemperatureC ?? 25, hours)` → `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002` bushel loss, value haircut and grade aging (`market-system.ts:654-710`) (source-verified). Aeration equilibrium `4 + RH*0.18 + (20 - airTemp)*0.02` changes with cold air (source-derived arithmetic).
-- **Observable and recoverable.** `SILO_HEATING` notice carries `realizedLossCents` and `enablingTool: manage_storage` (`market-system.ts:690-699`); storm/flood visible in `get_structure_status` (`infrastructure.ts:475-500`) and asset watch (`observe.ts#AssetWatchView`) — source-verified. Recovery: aerate, move, repair, protect (all registered).
-- **Settled and durable.** Heating loss posted via `postMarketRealizedLoss(...,'heating',...)` (`market-system.ts:763-769`); flood protection stamps persist with year/day (`infrastructure-assets.ts:1685-1715`) until one exposure night clears them — source-verified.
-- **Repeatable and economical.** Heating gate re-evaluated each Night from persisted clock/hours; protection horizon bounded by day/year stamps. Economics not probed.
+| Link | Symbol |
+|---|---|
+| Public tools | `manage_storage` (`aerate`, `move`), `protect_flood_assets`, `repair_*` |
+| Handler | `aerateStorage`, `moveStorageLot`, `protect_flood_assets` |
+| Engine | `siloHeatingRisk`, `siloHeatingLossBu`, `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `protectAssetsFromFlood` |
+| Night caller | `market-system.ts` heating/shrink; `events.ts` storm/flood; `automation.ts` infrastructure night |
+| Persisted | `grainTemperatureC`, `grainHumidityPct`, `wetHoldingHours`, `condition`, `stormDamagePct`, `floodProtected*` |
+| Observation | `storage.riskSummary.heating`, `structures[].stormDamagePct`, `floodProtected`, `AssetWatch` |
+| Ledger/NAV | structure condition write re-prices resale for NAV; heating loss reduces lot book value |
+| Gaps | F-05 temp fallback; F-02 silo failure inert |
 
-## Resolved since prior audit
+## Notes
 
-- **GB-HEAT-TEMP (Medium, historical) resolved.** Night heating now reads `lot.grainTemperatureC` when the lot has a probe reading (`market-system.ts:659`) and `performBinEntry` persists that reading from weather air at entry (`bin-entry.ts:222-241`); 25 C is only the documented provisional fallback (`market-system.ts:1001`, `observability.ts:232`). Do not re-report as open.
-- The "flood protection is a dormant constant" claim is resolved: `protectAssetsFromFlood` has the live tool caller at `infrastructure.ts:938`.
-
-Back to the [index](README.md).
+- `protect_flood_assets` refuses with `NO_FLOOD` when no flood is active unless
+  `payForSandbags: true` (which charges `SANDBAGGING_COST_CENTS`). This is the
+  reachable mitigation rather than a dormant constant.
+- Flood protection is consumed by one exposure night; it is not a permanent
+  immunity.

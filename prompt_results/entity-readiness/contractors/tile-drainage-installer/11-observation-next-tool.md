@@ -1,37 +1,40 @@
-# Stage 11 — Observation and the next enabling tool
+# 11 — Observation and the next enabling tool
 
-**Question:** do `buildObservation` and the tick disclose the quote strip, booked share, remaining crew-days, booked week/field, locked cost, field drainage/trafficability, blowout/outlet state and the external-labour policy, and do alerts name the next action?
-
-**Verdict: Partial. Every category is present somewhere, but the published remaining crew-days can overstate the bookable pool (TDI-M2), there is no tiling-specific booking alert, and one drainage readout names the wrong enabling tool (TDI-L5).**
+**Stage verdict: Partially functional.** Observation publishes the tiling quote strip, live tiling bookings, field drainage/blowout/outlet data and `allowExternalLabor`. Two gaps: no actionable tiling-booking alert (F-06) and the `Observation` contract's `quotes` type omits the runtime `tiling` block (F-09); the quote strip is 8 weeks rather than the prompt's 9.
 
 ## Evidence matrix
 
-| Claim | Authority (exact symbol) | Evidence class | Result |
-|---|---|---|---|
-| 8-week quotes disclosed | `observe-views.ts` tiling strip line 5784 (`quoteWeeksFor('tiling', ...)`); `machinery.ts#contractorMarketView`; `get_machinery_status`/`get_contractor_market` | source-verified | Pass |
-| Booked share disclosed | quote rows carry `bookedCrewDays` and `seededBookedCrewDays` | source-verified | Pass |
-| Remaining crew-days disclosed | quote rows `availableCrewDays` | source-verified | Pass but overstated at trusted standing (TDI-M2) |
-| Booked week and field | `observation.contractor.bookings[].weekIndex/fieldId/service` | source-verified | Pass |
-| Locked cost | `bookings[].lockedCostCents/amountCents` | source-verified | Pass |
-| Field drainage state | `fields[].tileInstalled`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `outletControl`, `outletBlocked`, `pondDepthMm`, `trafficabilityReason` | source-verified | Pass |
-| Blowout state | `fields[].tileBlowout`; `get_drainage_status.blowoutProbability` | source-verified | Pass |
-| Outlet state | `fields[].outletBlocked/outletControl`; `get_drainage_status.outlet*`; `manage_water_ops status.outlets` | source-verified | Pass |
-| External-labour policy disclosed | `observe.ts` `allowExternalLabor: externalLaborAllowed(state)` (line 4376) | source-verified | Pass |
-| Tick discloses drainage work | `DRAINAGE_NIGHT` notice when tile removed surplus water (`agronomy-field-weather.ts` lines 330–349) | source-verified | Pass |
-| Alerts name the next action | `TILE_BLOWOUT` alert → `repair_tile`; `CONTRACTOR_UNAVAILABLE/FORFEITED/SETTLED` → `get_contractor_market`; WFPS alert → `get_drainage_risk` | source-verified | Pass |
-| A pending tiling booking has an alert | `tillBookingAlerts` filters `productId === 'till'`; `contractorBookingAlerts` covers `baling`, `plant`, `drill` | source-verified | **Fail (no tiling alert)** |
-| Drainage status names the correct enabling tool | `infrastructure.ts` line 1033 returns `'manage_water'` (the livestock-water tool) for a healthy tiled field; the outlet tools are on `manage_water_ops` | source-verified | **Fail — TDI-L5** |
-| Observation next-week hint is bookable | `observe-views.ts` `tilingNext = nextWeekWithCapacityFor(tilingWeeks, 0, 1, { contractorScore })` ignores this farm's own bookings and the physical cap | source-verified | **Fail at trusted standing / booked weeks (TDI-M2)** |
+| Gate | Result | Evidence class |
+|---|---|---|
+| 8-week (current source) tiling quote strip in observation | `observation.contractor.quotes.tiling` with `firstWeek`, `weeks[8]`, `peakWeek: 38`, `nextAvailableWeek`, `nextAction: 'hire_contractor'`, `quotedOnDay`; week rows expose `poolCrewDays`, `bookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents` | source-verified |
+| Booked share visible | Derived from `bookedCrewDays` / `poolCrewDays`; no named `bookedShare` field | source-verified |
+| Remaining crew-days visible | `availableCrewDays` on each quote week; `bookingsRemainingCapacityPct` aggregated; `observation.contractor.npcContractorCapacityPct` | source-verified |
+| Booked week and field visible | `observation.contractor.bookings[]`: `service`, `fieldId`, `weekIndex`, `weekEndIndex`, `crewDays`, `crewDaysByWeek` | source-verified |
+| Locked cost visible | `bookings[].lockedCostCents`, `ratePerAcre`, `quotedRatePerAcre`, `cancellationPenaltyCents` | source-verified |
+| Field drainage / trafficability state | `observation.fields[]` carries `tileInstalled`, `tile`, `tileBlowout`, `tileBlowoutDetail`, `outletBlocked`, `outletControl`, plus drainage risk/waterlogging readouts | source-verified |
+| Blowout / outlet status alerts | Blowout alert `drainage:blowout:<field>` names `repair_tile`; outlet state is in field view; `DRAINAGE_NIGHT` notice reports drained mm | source-verified |
+| External labour allowed visible | `Observation.allowExternalLabor`; `crewHint` derived from `externalLabourAllowed` | source-verified |
+| Alert for a pending tiling booking | **Absent.** `tillBookingAlerts` filters `productId === 'till'`; `contractorBookingAlerts` covers baling/plant/drill/combine; no `tiling` alert is emitted | source-verified |
+| Alert names next action for tiling | No tiling alert; the booking row is only visible inside `observation.contractor.bookings` and `get_machinery_status`/`get_contractor_market` | source-verified |
+| `runTick` publishes state | `buildObservation` is called by the runner around each tick; `runTick` itself advances systems and checks invariants, with observation as a reporting pass | source-verified |
+| Alert for 0% capacity / refusal | `hire_contractor` adds a refusal notice with `get_contractor_market` as enabling hint; `NOTICE_TOOL_BY_CODE.CONTRACTOR_UNAVAILABLE = 'get_contractor_market'` | source-verified |
+| Blowout before completion | Floor: tile installed only at settlement; post-install blowout is alerted and repairable | source-verified |
+| Observation type declaration | `Observation.contractor.quotes` type lists only `spraying`, `combineHarvest?`, `till?`, `drill?`; runtime emits `tiling` and others (F-09) | source-verified |
 
-## Full trace
+## End-to-end trace
 
-1. **Observation.** `buildObservation` assembles `contractor` from persisted state: all `contractor_booking` items (id, service, field, week, crew days, rate, locked cost, penalty, remaining capacity, enabling tool), per-service 8-week quote strips, score/band/allocation factor, and `bookingsRemainingCapacityPct` (minimum remaining over bookings, or 100). Fields carry the drainage block. `allowExternalLabor` is top-level.
-2. **Read tools.** `get_machinery_status` publishes an 8-week strip for every service (tiling included) plus the nested `weeks`; `get_contractor_market` publishes the same view with `contractorScore` and `cancellationPct`; `get_shared_market` publishes the current week per service and `contractorSource`; `get_drainage_status` publishes per-field tile/outlet/blowout state and today's blowout probability.
-3. **Alerts/notices.** Tile blowout: `TILE_BLOWOUT` notice + high-severity alert with `repair_tile`. Booking events: `CONTRACTOR_BOOKING_SETTLED/FORFEITED/EXPIRED/WINDOW_MISSED` notices, mapped to `get_contractor_market`. Contractor refusals: `CONTRACTOR_UNAVAILABLE` notice mapped to `get_contractor_market`. No alert lists a pending tiling booking's week/penalty (the observation does).
-4. **Recovery actions named:** book another week (`get_contractor_market`), repair blowout (`repair_tile`), service outlet (`manage_water_ops`), cancel (`cancel_contractor_booking`), unblock/drain (`manage_water_ops`). The `get_drainage_status` hint points at `manage_water` for the last one, which is the wrong tool.
+- **Tool/action + schema:** `get_machinery_status`, `get_contractor_market`, `get_shared_market`, `get_drainage_status`, `get_status`/observation (the runner exposes the Observation object).
+- **Registration/availability:** read tools are phase `*`.
+- **Handler/projection:** `src/farmbench/engine/observe-views.ts` builds `contractor` (bookings + quote strips) from `state.scheduled`, `state.reputation`, `contractorWeekQuote`, and `contractorAdjustedRemainingPct`; `observe.ts` adds `allowExternalLabor` and `crewHint`.
+- **Engine mutation:** none; observation is a pure projection.
+- **Scheduler/Night caller:** runner rebuilds observation per round; Night passes write the notices that the next observation reads.
+- **Persisted state and invariants:** observation reads only persisted state; no writes.
+- **Observation/alert:** `tile`/`blowout`/`outlet` fields, `observation.contractor.bookings`, quote arrays, `TILE_BLOWOUT`/`DRAINAGE_NIGHT` notices, refusal notices.
+- **Ledger/NAV:** observation includes `NAV` and ledger-derived balances from the scorer.
+- **Exact symbols:** `buildObservation`, `contractorMarketView`, `contractorWeekQuote`, `contractorAdjustedRemainingPct`, `contractorAvailableCrewDays`, `tillBookingAlerts`, `contractorBookingAlerts`, `domainAlert`, `noticeEnablingTool`, `Observation` (`observe.ts`), `allowExternalLabor`.
 
-## Stage findings
+## Gaps in this stage
 
-- **TDI-M2 (Medium):** the next-week/available crew-day hints are not capped at physical free days and the observation strip ignores the farm's own bookings.
-- **TDI-L5 (Low):** wrong enabling tool on the drainage status readout.
-- Low: no tiling-specific booking alert (observation still discloses the booking).
+- **F-06 (Medium):** no tiling booking alert in `observe-alerts.ts`; an agent that reads only alerts will not see a pending tiling booking or its cancellation penalty, though the structured observation block does contain it. Fix: include `productId === 'tiling'` in the booking alert builder with `cancel_contractor_booking` and the 25% penalty, matching the `till` alert shape.
+- **F-09 (Low):** the declared `Observation.contractor.quotes` type omits `tiling` (and several other runtime quote blocks). Fix: add the `tiling` shape to the type so typed consumers and the UI can read it.
+- **F-02 (Medium):** the quote strip is 8 weeks, not 9.

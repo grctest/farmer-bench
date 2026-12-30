@@ -1,30 +1,41 @@
-# Stage 3 — Full fidelity
+# 03 — Full fidelity
 
-**Verdict: PASS.** At `full`, both projection functions are the identity, so the agent sees exactly the raw `buildObservation` output (plus the documented session transcript on `get_observation`), and nothing is written back to state.
+## Question
 
-## What the docs promise
+Confirm the full view matches the raw `buildObservation` output exactly.
 
-- `lat.md/providers.md#Fidelity and perturbation`: `full` returns the input untouched.
-- `lat.md/tools.md#Observations`: `buildObservation` is the single projection of farm truth; the provider loop rebuilds it per round and trims it to the context window.
-- `lat.md/runner-internals.md#Turn transcripts`: for `get_observation`, the dispatcher injects the current-day transcript, applies observability and stores the projected view.
+## Verdict
 
-## What the code does
+**Pass at the transform boundary; small envelope divergence at the tool boundary.** `applyObservability(full)` is identity. The `get_observation` tool result adds session envelope fields that are not part of raw `buildObservation`, but no canonical observation value is changed.
 
-- `src/farmbench/runner/observability.ts#applyObservability` line 190: `if (level === 'full') return observation;` — the exact same object reference, no copy, no metadata added.
-- `src/farmbench/runner/observability.ts#applyAgentObservability` line 362: `if (level === 'full') return value;` — same identity for every read payload.
-- `src/farmbench/providers/prompt.ts#buildDayPrompt` passes the cached raw observation straight through at `full`; the only later change is the documented prompt-side alert ranking (`selectPromptAlerts`), which deduplicates by id and is independent of fidelity.
-- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` builds `withTranscript` first (raw observation + current-day transcript) and then calls `applyObservability`; at `full` the returned view is that object unchanged.
+## Source check (`source-verified`)
 
-**Live-caller chain:** `runProviderDay` → `buildDayPrompt` → `applyObservability`; and `invokeTool` → `invokeToolDispatch` → `observationWithSessionContext` → `applyObservability`.
+- `src/farmbench/runner/observability.ts#applyObservability` starts with `if (level === 'full') return observation;` — same object reference, no `observability` metadata, no copy.
+- `src/farmbench/engine/observe.ts#buildObservation` is the raw builder. It never calls the observability transform.
+- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` injects the current-day transcript and then calls `applyObservability({level:'full'})`, which returns the injected object untouched.
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries` (the `get_observation` handler) adds `stateHash`, `navBasis`, `evidenceStatusSummary` and `rumours`; the dispatcher adds `rounds` and `phaseLocks`.
 
-## Verification notes
+## Runtime probe (`runtime-probed`, seed 1, day 1)
 
-- The transform adds no `observability` metadata at `full`, so a full run is byte-identical to a raw observation. A test in `tests/unit/runner/agent-surface.test.ts` pins `applyObservability(full, {level:'full'})` to the same object (`toBe`), and `tests/unit/providers/provider-observability.test.ts` asserts that a non-full prompt carries the level.
-- The differences between the `get_observation` full view and a bare `buildObservation` call are session context deliberately added before projection: `activity.transcript` (`dispatcher-transcript.ts` lines 83–90, described in `runner-internals`) and the round/failure-lock telemetry from `src/farmbench/tools/tool-codes.ts#withObservationRounds` (called in `dispatcher.ts` around line 1644). No farm-state field is added or changed.
+- `applyObservability(obs, {level:'full'}) === obs` → `true`.
+- `JSON.stringify(obs)` before and after applying all four levels → byte-identical (no mutation).
+- Comparing `get_observation` full data with raw `buildObservation(state, {seed:'1'})`:
+  - **extra keys:** `stateHash`, `navBasis`, `evidenceStatusSummary`, `rumours`, `rounds`, `phaseLocks`
+  - **missing keys:** none
+  - **value mismatches:** only `systems` (raw call omitted `systemNames`; session supplies its expected system list — not a fidelity change).
+- `observability` is absent from the full observation payload, as documented.
 
 ## What works
 
-- Full fidelity is a true pass-through on both the prompt and the read path.
-- No copying means no chance of a value drifting in the transform.
+- Full fidelity is an exact pass-through for the transform (`===`).
+- No count or value is perturbed at full.
+- The raw observation is deterministic and readable by the dispatcher.
 
-No findings for this stage.
+## What is broken or missing
+
+- **F-09 (Low):** The statement "`full` returns the input untouched" is true for `applyObservability` but not literally for the `get_observation` tool payload, which adds `stateHash`, `navBasis`, `evidenceStatusSummary`, `rumours`, `rounds` and `phaseLocks`. These are additive session metadata and do not alter state, but an audit comparing the tool result to `buildObservation` sees extra keys.
+
+## Fixes
+
+- Document `get_observation`'s additive envelope fields in the fidelity section (or expose a `meta` object) so full-fidelity output can be compared to `buildObservation` without exceptions.
+- No code change required for the transform itself.

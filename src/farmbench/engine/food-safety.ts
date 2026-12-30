@@ -337,10 +337,20 @@ export interface LotBinTemperatureState {
   readonly grainTemperatureC?: number | null;
 }
 
+/**
+ * Published provisional grain temperature (C) used whenever a lot has no
+ * recorded bin reading. Purpose: one authority shared by the sale-grade gate,
+ * the sales/storage readouts and the Night heating pass so every surface scores
+ * an unmeasured lot at the same temperature.
+ */
+export const PROVISIONAL_GRAIN_TEMPERATURE_C = 20;
+
 /** Resolved lot temperature; 20 C stays the published provisional fallback. */
 export function lotBinTemperatureC(lot: LotBinTemperatureState): number {
   const raw = lot.binTemperatureC ?? lot.grainTemperatureC;
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 20;
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? raw
+    : PROVISIONAL_GRAIN_TEMPERATURE_C;
 }
 
 /** Aggregate residue outcome across every saleable lot in a sale. */
@@ -472,6 +482,10 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
     origin !== null && typeof origin === 'object'
       ? (origin as { readonly herdId?: unknown }).herdId
       : undefined;
+  const originApiaryId =
+    origin !== null && typeof origin === 'object'
+      ? (origin as { readonly apiaryId?: unknown }).apiaryId
+      : undefined;
   const hasOrigin =
     (typeof lot.seedLotId === 'string' && lot.seedLotId.length > 0) ||
     (typeof (lot as { processedFromLotId?: unknown }).processedFromLotId ===
@@ -481,7 +495,8 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
     lot.seedLot !== undefined ||
     lot.harvestReport !== undefined ||
     (typeof origin === 'string' && origin.length > 0) ||
-    (typeof originHerdId === 'string' && originHerdId.length > 0);
+    (typeof originHerdId === 'string' && originHerdId.length > 0) ||
+    (typeof originApiaryId === 'string' && originApiaryId.length > 0);
   return hasOrigin;
 }
 
@@ -511,11 +526,13 @@ export function traceabilityLotId(lot: InventoryLotState): string {
 
 /** Apiary entry shape needed to read a honey treatment withdrawal clock and residue flag. */
 export interface HoneyWithdrawalState {
+  readonly colonyId?: string;
   readonly honeyWithdrawalUntilTick?: number;
   /** Persisted flag set when a forced treatment condemns honey in the colony. */
-  readonly colony?: { readonly chemicalResidueViolation?: boolean };
-  /** Flattened form used by callers that project only the residue flag. */
-  readonly chemicalResidueViolation?: boolean;
+  readonly colony?: {
+    readonly id?: string;
+    readonly chemicalResidueViolation?: boolean;
+  };
 }
 
 /** True when any colony is still inside a honey treatment withdrawal window. */
@@ -636,14 +653,14 @@ export function lotGradeHoldQuarantineBlock(
     };
   }
   if (lot.quarantined === true) {
-    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+    return { code: 'UNSOUND_LOT', enablingTool: 'get_food_safety_status' };
   }
   const grade = lot.grade;
   if (
     typeof grade === 'string' &&
     UNSOUND_LOT_GRADES.has(grade.toLowerCase())
   ) {
-    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+    return { code: 'UNSOUND_LOT', enablingTool: 'dispose_refused_lot' };
   }
   // A crop-explicit refusal (stone bruise, severe moisture, DON or a
   // downgraded sample) is persisted by the settlement authority. Weaker
@@ -652,7 +669,7 @@ export function lotGradeHoldQuarantineBlock(
   const refusalReason = (lot as { readonly refusalReason?: string | null })
     .refusalReason;
   if (typeof refusalReason === 'string' && refusalReason.length > 0) {
-    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+    return { code: 'UNSOUND_LOT', enablingTool: 'dispose_refused_lot' };
   }
   return null;
 }
@@ -1046,24 +1063,39 @@ export interface ApiarySaleState {
 /** True when any colony carries an unresolved chemical-residue violation. */
 export function honeyResidueViolationActive(state: ApiarySaleState): boolean {
   return state.apiary.some(
-    (entry) =>
-      entry.chemicalResidueViolation === true ||
-      entry.colony?.chemicalResidueViolation === true,
+    (entry) => entry.colony?.chemicalResidueViolation === true,
   );
 }
 
 /**
  * True when a honey sale is held by a treatment withdrawal clock or an unresolved
  * residue violation. The same clock gates pre-bottling and sale, so bottling never
- * clears a hold.
+ * clears a hold. When `sourceColonyIds` names the lot's source colony only that
+ * colony gates the lot, so a clean sibling lot is not blocked by another
+ * colony's treatment; an untraceable lot (no source colony) keeps the
+ * farm-wide gate.
  */
 export function apiarySaleBlocked(
   state: ApiarySaleState,
   productId: string,
+  sourceColonyIds?: readonly string[] | undefined,
 ): boolean {
   if (productId !== 'honey_extracted') return false;
-  if (honeyResidueViolationActive(state)) return true;
-  return state.apiary.some((entry) => {
+  const scoped = sourceColonyIds !== undefined && sourceColonyIds.length > 0;
+  const matched = scoped
+    ? state.apiary.filter((entry) => {
+        const id = entry.colonyId ?? entry.colony?.id;
+        return id !== undefined && sourceColonyIds.includes(id);
+      })
+    : state.apiary;
+  // A source colony that is no longer in the apiary cannot be verified clean:
+  // fail closed to the farm-wide gate rather than silently releasing the lot.
+  const entries = scoped && matched.length === 0 ? state.apiary : matched;
+  if (entries.length === 0) return false;
+  if (honeyResidueViolationActive({ clock: state.clock, apiary: entries })) {
+    return true;
+  }
+  return entries.some((entry) => {
     const lotHoldUntilTick = honeyLotHoldUntilTick(
       entry.honeyWithdrawalUntilTick,
     );

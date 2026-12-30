@@ -1,91 +1,288 @@
-# Findings and fixes — lime-and-pH farmer
+# Findings and fixes
 
-All findings were re-derived from current source. Evidence class: **source-verified** unless noted. No runtime probe was performed. Severity: **Critical** (core-loop blocker / state corruption / harness crash / money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+Re-derived from current source on 2026-12-29. Evidence class is
+`source-verified` unless noted. No runtime probe was performed.
 
-Counts: **0 Critical · 1 High · 3 Medium · 3 Low**.
-
----
-
-## LP-06 — High — No pH correction headroom at the canonical opening (economic impossibility)
-
-**Finding.** `src/farmbench/engine/scenario.ts#startingSoil` (97–110) opens the only field at `ph: 6.5`. `src/farmbench/engine/soil.ts#PH_OPTIMAL_BAND = { min: 6, max: 7 }` and `#phQualityFactor` return `1` throughout that band; `src/farmbench/engine/nutrient-demand.ts#nutrientSufficiencyBand` is `min(nutrientQuality, phQuality)`. The persona's core act — lifting pH sufficiency — therefore has zero marginal yield effect at opening: applying lime moves pH 6.5 → ≤6.8, still inside the band, so the factor stays 1. Entry cost is large and fixed (spreader 2,400,000¢ + kit 60,000¢ + lime 3,500¢/t + 1,500¢/composite standard or grid 24,000¢), so a pH-only season cannot break even. Zone soils (`scenario.ts#openingZoneSoilsForField`) keep the same pH. Seed-varied openings only nudge water/N/machinery, not pH. This is a source-derived impossibility, not a runtime claim.
-
-**Fix.** In `src/farmbench/engine/scenario.ts#startingSoil`, set a regionally realistic acidic pH below the band on at least the opening/leased field (for example `ph: 5.6`), keep zone pH offsets consistent, and publish the starting pH in `get_soil_report`. Update `lat.md/crops.md#Soil`/`enterprise-economics.md#Varieties and soil grading` to state the lime correction headroom explicitly. Do not change `PH_OPTIMAL_BAND` (that would alter all crops' settlement); change the opening condition only.
-
-**Positive regression.** With opening pH 5.6, `phQualityFactor(5.6) ≈ 0.88`; a whole-field incorporated 2 t/ac `apply_lime` on F-001 moves pH to 6.8 and `phQualityFactor` to 1.0, and `get_nutrient_status.sufficiency` flips from `pH limited` toward `adequate`.
-**Negative regression.** On an opening field at pH 6.5, the same `apply_lime` produces `expectedPhDelta > 0` but `phQualityFactor` unchanged at 1.0 and the "already in sufficiency band" warning; persona net profit stays non-positive.
+Severity scale: **Critical** (core-loop blocker, state corruption, harness
+crash, money mint), **High** (advertised capability dead, materially
+misleading, economically exploitable, major compliance gap), **Medium**
+(partial mechanic, hidden state, material friction), **Low** (localized
+drift).
 
 ---
 
-## LP-02 — Medium — VRA lime cannot settle as one zone plan (`UNSUPPORTED_PRODUCT` redirect)
+## F-LP-01 — Critical — Zoned lime completion never settles
 
-**Finding.** `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` (114–162) routes exact `lime` entries to `src/farmbench/tools/registry-work-order-lime.ts#createLimeVraWorkOrders`, which re-derives each zone's rate from `field.managementZones[].ph` and emits separate priced `apply_lime` work orders; `lime:*` returns `UNSUPPORTED_PRODUCT` with `redirect: ['apply_lime']`. The only persisted lime prescription builder, `src/farmbench/engine/soil-variable-rate.ts#buildVariableRatePersistence` (`RX-LIME-<zone>`, unit `t/ac`), is never called with `limeTargetPh` by the real grid-test path: `src/farmbench/tools/registry/field-work-advisory.ts#precisionGridPrescription` supplies only `nutrients: ['phosphorus','potassium']`. So `recommend_lime`/grid output cannot be applied as one zone plan, matching the still-open LP-02 lead.
+**Where:** `src/farmbench/engine/scheduler/index.ts` (the `deGated && deZoned`
+skip before `applyCropWorkOrderCompletion`), `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`
+(`lime_soil` arm), `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`.
 
-**Fix.** In `src/farmbench/tools/registry/field-work-advisory.ts#precisionGridPrescription`, pass `limeTargetPh: LIME_VRA_TARGET_PH` (from `registry-work-order-lime.ts`) to `persistVariableRateToField` so an `RX-LIME-*` prescription is persisted with the grid zones. In `registry-work-order-lime.ts#createLimeVraWorkOrders`, prefer a matching persisted `RX-LIME-<zone>` line's `ratePerAcre` over re-deriving from zone pH, and keep the state-derived rate as a fallback; emit the matched prescription id in each zone result. Keep the `lime:*` `UNSUPPORTED_PRODUCT` redirect for non-exact product ids, but make exact `lime` settle the planned prescription when one exists.
+**What happens.** `apply_lime` creates an operation `'fertilize'` work order
+with `effectData.kind = 'lime_soil'`. `isZoneDEOp('fertilize')` is true and
+every opening field has zones, so the scheduler fans out / commits the work
+through `applyZoneDECommit`, which calls `applyLimeToZones` and `writeZonePlots`
+but never calls `applyLimeWorkOrder`. `applyLimeWorkOrder` is the only writer
+that (a) consumes `lime` inventory, (b) posts the `fertilizer`/`inventory`
+ledger expense, and (c) stamps `field.lime`. Net effect on the default path:
+pH rises on the zone but lime tons are not debited, no expense is posted, and
+`limeStatus` stays `'none'`.
 
-**Positive regression.** After a completed `precision_grid` soil test, `get_zone_detail` shows `RX-LIME-Z-01` etc.; a single `variable_rate_apply` with exact `lime` entries produces one priced work order per zone whose rate equals the persisted prescription rate, and `summary.ok` equals the zone count.
-**Negative regression.** A caller-supplied `ratePerAcre` for a `lime` entry is ignored (echoed in `ignoredArgs`) when a matched prescription exists; `lime:*` still returns `UNSUPPORTED_PRODUCT` with `redirect: ['apply_lime']`.
+**Fix.** In `applyZoneDECommit`'s `lime_soil` arm, after `applyLimeToZones`,
+mirror the whole-field completion: proportionally consume `lime` inventory
+(`order.acres`-scaled `tonsPerAcre` for the zone), post the
+`fertilizer`/`inventory` ledger entry with a once-key per (order, zone), and on
+the final zone stamp `field.lime` (`status`, `appliedYearIndex`, `appliedDay`,
+`spreaderId`). Alternatively, exclude `lime_soil` from the zone-DE skip so
+`applyLimeWorkOrder` always runs once, and remove the duplicate `lime_soil`
+branch from `applyZoneDECommit`.
 
----
+**Positive regression.** Fresh zoned field with 2 t of lime in inventory and a
+kitted spreader; apply 2 t/ac across the field and advance to completion.
+Assert: inventory falls by `2 × 40 = 80 t` (or the test's acreage), ledger has
+one balanced `fertilizer` debit, `field.lime.status` is
+`applied_pending_incorporation`/`incorporated`, and a second order with no
+remaining stock is refused `INSUFFICIENT_INVENTORY`. Also assert the zone soil
+pH changed.
 
-## LP-03 — Medium — `recommend_lime` / `apply_lime` lack a completed-soil-test precondition
-
-**Finding.** `src/farmbench/tools/registry/work-order-lime.ts#createLimeWorkOrder` validates product, rate, acres, inventory, spreader kit and the pH ceiling, but never checks for a completed, result-available soil test. `src/farmbench/tools/registry/w3-read-tools.ts#recommendLimeTool` falls back to `field.soil.ph` with `basis: 'field soil pH (no completed soil test)'`. The persona's defining discipline — test first, then apply stale-aware lime — is therefore unenforceable: an agent can skip testing entirely and still book full pH credit.
-
-**Fix.** In `createLimeWorkOrder`, before building the work order, require at least one `field.soilTest` with `soilTestResultAvailable(test, state.clock)` and a non-invalidated pH analyte; on failure return `PRECONDITION_FAILED` with `code: 'SOIL_TEST_REQUIRED'`, `enablingTool: 'soil_test'` and the field pH basis. Keep a documented, explicit override argument (e.g. `allowUntested: true`, echoed in `ignoredArgs` by default) for operators who want the legacy path. Add `SOIL_TEST_REQUIRED` to `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES`. Mirror the check in `recommendLimeTool` by labelling the field-pH basis `advisoryOnly: true` and adding `enablingTool: 'soil_test'`.
-
-**Positive regression.** On a field with a completed test, `apply_lime` proceeds; on a fresh field with no test it returns `SOIL_TEST_REQUIRED` and no inventory/ledger/work-order mutation occurs.
-**Negative regression.** A caller passing `allowUntested: true` still requires a live field and kitted spreader; passing a forged test id or `samplingConditions` does not satisfy the precondition.
-
----
-
-## LP-07 — Medium — Surface-lime + tillage lands only ~0.2 pH shift but stamps `incorporated`
-
-**Finding.** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (1957–1971) upgrades `field.lime.status === 'applied_pending_incorporation'` by adding only `(6.8 - ph) * 0.2` to pH and then (1988–1995, 2030–2037) stamps `status: 'incorporated'`. `applyLimeWorkOrder` (739–752) credited only 30% of the rate for the surface pass. A surface 2 t/ac application (0.3 shift) followed by tillage reaches ~0.5 of the full gap, not 1.0, yet `get_soil_report`/`get_nutrient_status` report `incorporated` — a materially misleading status that overstates the correction on the sufficiency read. The in-code comment says "tillage incorporates pending lime toward full credit", which the arithmetic does not deliver.
-
-**Fix.** In `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, derive the tillage bonus from the *original* surface rate rather than a fixed 0.2: recompute the full-credit target with `applyLime(soil, effectRateOfOriginalOrder)` and set the post-till pH to that target (bounded to 8.5), so surface+till equals a single incorporated pass. Only then set `status: 'incorporated'`. If the design intends a permanent partial-credit penalty, keep a distinct status such as `surface_partially_incorporated` and disclose the residual in `get_soil_report` instead of claiming `incorporated`. Update the comment and `lat.md/crops.md#Soil amendments and biologicals` to match.
-
-**Positive regression.** Surface 2 t/ac (0.3 shift) then a till pass on pH 5.0 reaches 6.8 and status `incorporated`; `phQualityFactor` goes 0.7 → 1.0.
-**Negative regression.** If the partial-penalty design is kept, status stays `applied_pending_incorporation`/`surface_partially_incorporated` and the read reports the residual pH gap rather than `incorporated`.
-
----
-
-## LP-05 — Low — `staleAfterDays` never passed; three-season rule and payback disclosure unreachable; constant drift
-
-**Finding.** `src/farmbench/engine/soil-grading.ts#LIME_STALE_SEASONS = 3`, `LIME_STALE_DAYS = 1095`, `LIME_AUDIT_HORIZON_DAYS = 365`, `LIME_STALE_DAYS_WITHIN_HORIZON = round(365 * 0.75) = 274`, and `#limeStaleStatus` only sets `usesThreeSeasonRule`/`paybackBeyondHorizon`/`disclosure` when `input.staleAfterDays === LIME_STALE_DAYS`. All current callers (`registry-work-order-lime.ts#createLimeWorkOrder`, `observe.ts#observeToolEntries`, `observe-alerts.ts#fieldDecisionProjection`, `crop-completion-harvest.ts#applyHarvestCompletion`, `observe-views.ts`) omit `staleAfterDays`, so the three-season branch and `PAYBACK_BEYOND_HORIZON` are dead. Separately, `lat.md/crops.md#Soil` describes the default window as `round(1.5 × 365)` (= 548) while the code uses `0.75 × 365` (= 274); the doc is inconsistent with the source. The 274-day within-horizon staleness itself *is* live and applies the 0.97 grading drag. This matches the "LP-01 only partial" note.
-
-**Fix.** Add an explicit public read (e.g. `get_soil_report.lime.staleThreeSeason`) that calls `limeStaleStatus({... , staleAfterDays: LIME_STALE_DAYS})` and publishes `paybackBeyondHorizon`/`disclosure`, so the beyond-horizon rule is reachable as a disclosure without changing settlement. Align `lat.md/crops.md#Soil` with the code's `LIME_STALE_DAYS_WITHIN_HORIZON = 274` (or change the constant to the documented value if 548 was intended — note 548 exceeds the 365-day horizon and would make staleness unreachable, so prefer correcting the doc).
-
-**Positive regression.** `get_soil_report` on a freshly limed field reports both `stale: false, reason: 'lime_within_validity_window'` (274-day window) and `staleThreeSeason.paybackBeyondHorizon: true` with the published disclosure.
-**Negative regression.** A field limed >274 days ago with no qualifying retest reports `stale: true` and the 0.97 `limeStalenessYieldFactor` feeds harvest grading; the three-season disclosure does not by itself change settlement.
+**Negative regression.** Replay the same completion tick twice and assert the
+inventory and ledger post exactly once (idempotency), and that an order that is
+cancelled/failed leaves inventory untouched.
 
 ---
 
-## LP-08 — Low — Soil-test nitrate credit applied immediately and gap-unbounded; documented night authority dead outside strip trials
+## F-LP-02 — Medium — Recommended tonnage does not reach `targetPh`
 
-**Finding.** `src/farmbench/tools/registry/field-work.ts#soil_test` (1267–1279, 1305–1312) applies `soilTestNitrateCredit(...).creditedKgHa` via `applyNutrientFlux` at submission when the result is available, with the full credited amount (not capped by `measuredKgHa - soil.nitrateNitrogenKgHa`) and without stamping `nitrateCreditSettlement`. `src/farmbench/engine/soil-test.ts#settleSoilTestNitrateCredits` is the gap-limited, once-stamped authority, but its only caller is `src/farmbench/engine/strip-trials.ts#settleStripTrialsNight` (333). On a farm with no strip trials, the documented "night nitrate-credit path" never runs, and the immediate path can over-credit the nitrate pool above the measured amount. This is a soil-test-stage defect; general N-rate management remains out of scope.
+**Where:** `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre`,
+`src/farmbench/engine/soil.ts#applyLime`.
 
-**Fix.** Remove the immediate `applyNutrientFlux` from the `soil_test` handler (keep the advisory `appliedNitrateCreditKgHa` in the response), and call `settleSoilTestNitrateCredits(state)` from the night soil/info pass (alongside `settleStripTrialsNight`) so the single stamped authority applies the gap-limited credit once. Alternatively, if immediate application is intended, call `settleSoilTestNitrateCredits` with the new test pre-stamped via the same helper and cap `creditedKgHa` at `max(0, measuredKgHa - soil.nitrateNitrogenKgHa)`. Add an invariant that a test with a positive `nitrateCreditSettlement` has `creditedKgHa ≤ measuredKgHa`.
+**What happens.** Recommendation = `gap × (1 + bufferPh/8) × 2`, while the
+engine response is `shift = min(1, t / 2)`, `ph += (6.8 − ph) × shift`. For
+small gaps the recommended rate only partially closes the gap (6.5 → target
+6.8 gives 1.11 t/ac → pH 6.67). Larger gaps saturate at shift 1.
 
-**Positive regression.** A completed test with measured nitrate 55 kg/ha and soil nitrate 20 kg/ha raises soil nitrate to at most 55 once, with `nitrateCreditSettlement` stamped; a second night pass is a no-op.
-**Negative regression.** A test whose nitrate analyte is invalidated returns `null` credit and leaves the soil pool unchanged; a replayed `soil_test` call does not double-apply.
+**Fix.** Derive tonnage from the inverse of `applyLime` (e.g. `t = 2 ×
+(buffer-scaled target gap)`) or expose `expectedPh` in `recommend_lime` and
+document that the rate targets the band, not exact `targetPh`. Keep one
+authority shared with `observe-alerts.ts#fieldDecisionProjection.limeAdvice`.
+
+**Positive regression.** For pH 5.5 and target 6.8, assert
+`applyLime(soil, limeRecommendationTonsPerAcre(...)).ph` is within 0.05 of the
+target (or the published tolerance) and `phQualityFactor` reaches 1.0.
+
+**Negative regression.** Assert the recommendation is stable/deterministic and
+returns 0 when `ph >= targetPh`.
 
 ---
 
-## LP-09 — Low — `recommend_lime` does not declare `targetPh` required in the provider schema
+## F-LP-03 — Medium — Lime workflow has no completed-soil-test precondition
 
-**Finding.** `src/farmbench/tools/registry/w3-read-tools.ts#recommendLimeTool` requires a finite positive `targetPh` (`numberArg(input,'targetPh',NaN)` → `VALIDATION_ERROR`), but `recommend_lime` is absent from `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`, so `exportToolSchemas()` publishes no `required` entry for `targetPh`. A schema-driven provider can issue an empty call that passes schema validation and only fails in the handler. No alias `target_ph` is accepted.
+**Where:** `src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime`,
+`src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`.
 
-**Fix.** Add `recommend_lime: [['targetPh']]` to `REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts`; optionally add `target_ph` to the tool's per-tool keys in `input-schema-fallbacks.ts` and read it in `#recommendLimeTool` via `numberArg(input,'targetPh', numberArg(input,'target_ph', NaN))`. Keep `fieldId` optional (handler already defaults to `fields[0]`).
+**What happens.** `recommend_lime` falls back to `field.soil.ph` when no
+completed test exists (basis discloses it), and `apply_lime` accepts a caller
+rate without requiring a completed test or a fresh test relative to the lime
+clock. The intended test → recommend → apply loop is therefore optional; an
+agent can skip `soil_test` entirely and still lime.
 
-**Positive regression.** `exportToolSchemas()` shows `recommend_lime.inputSchema.required = ['targetPh']`; a call with `targetPh: 6.8` and a known field returns per-zone rows.
-**Negative regression.** An empty call fails `validateToolArgs` with a named `/required/targetPh` path before the handler runs; a `target_ph` alias reaches the handler and is honoured.
+**Fix.** Either (a) publish a documented advisory gate: have `recommend_lime`
+return `basis: 'field soil pH'` plus a `precisionAdvised: false` flag and
+`enablingTool: 'soil_test'`, and have `createLimeWorkOrder` append a warning
+when no completed test exists (without blocking, to preserve the calibration
+path); or (b) if the strategy requires it, require a completed test in
+`createLimeWorkOrder` (return `SOIL_TEST_REQUIRED`, `enablingTool: 'soil_test'`).
+Choose one and update the tool description.
+
+**Positive regression.** With a completed test, `recommend_lime` reports
+`basis: 'completed soil-test composites'` and per-zone rates from composites;
+`apply_lime` does not refuse.
+
+**Negative regression.** With no test and option (b) chosen, `apply_lime`
+returns `SOIL_TEST_REQUIRED` without mutating state; with option (a) chosen,
+`recommend_lime` still returns field-pH basis and `enablingTool: soil_test`.
 
 ---
 
-## Resolved since prior audit (source-verified status changes)
+## F-LP-04 — Medium — Per-zone pH is hidden and field pH is not refreshed
 
-- **LP-04 (was: lime inventory never reserved; two orders commit the same tons).** Current source reserves inventory through `src/farmbench/tools/registry-work-orders.ts#reservedInventoryQuantity`, which sums `order.acres × effect.tonsPerAcre` over all non-complete/cancelled/failed `lime_soil` orders; `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` rejects `requestedTons + reservedTons > availableTons + 1e-9` with `INSUFFICIENT_INVENTORY`. `invokeBatch` applies calls in order, so an earlier reservation is visible to a later call. The reservation is derived from open work-order effect data rather than a dedicated field, which is sufficient for the stated failure mode. Prior claim is stale.
-- **LP-01 / F-LP-05 (partial).** The within-horizon staleness window is live (`LIME_STALE_DAYS_WITHIN_HORIZON = 274` < 365), and `limeStaleStatus` + `limeStalenessYieldFactor` feed `soilGradingQualityFactor` in harvest settlement and field reads. Only the explicit three-season variant remains unreachable — tracked as LP-05 (Low) above.
-- **Spreader-kit gate at binding/completion.** `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (lime branch) re-checks that the *bound* machine is the kitted spreader named in `effectData.spreaderId`, so a bare tractor or un-kitted spreader cannot execute a lime order. The booking-time check in `createLimeWorkOrder` is therefore not the only guard.
-- **Hopper capacity.** `LIME_HOPPER_CAPACITY_KG = 400` is reported as a refill count (`hopperLoads = ceil(requestedTons*1000/400)`), not a whole-order limit; the work order covers the full requested acreage.
+**Where:** `src/farmbench/tools/registry/observability.ts` (`get_field_status`,
+`get_zone_detail`, `get_nutrient_status`), `src/farmbench/engine/crop-zone-commit.ts#writeZonePlots`.
+
+**What happens.** `writeZonePlots` writes `field.zoneSoils[zone.id]`, and
+agronomy reads that zone soil, but no observation surfaces `zoneSoils` pH.
+`get_field_status` rounds pH to 1 dp (5.96 → 6.0) and `get_nutrient_status`
+reads the unchanged field scalar `field.soil.ph`. After a zoned lime pass the
+agent sees no pH change and `limeStatus: 'none'`.
+
+**Fix.** Expose `zoneSoils[zone.id].ph` (and `organicMatterPct`) in
+`get_zone_detail` and `get_field_status.zones[]`; return field pH at 2–3 dp;
+after a zoned commit recompute/report the acreage-weighted field pH (or label
+`field.soil.ph` as the scalar baseline). Include `limeStatus` per zone.
+
+**Positive regression.** Apply lime to one zone, then call `get_zone_detail`
+and `get_field_status`; assert the zone pH increases and the reported field pH
+(if weighted) moves by `zoneShare × delta`.
+
+**Negative regression.** Assert `get_field_status` never shows an unrounded
+in-band value for a pH below 6.0 (e.g. 5.96 must not display as 6.0).
+
+---
+
+## F-LP-05 — Medium — `get_field_budget` ledger variance omits field costs
+
+**Where:** `src/farmbench/engine/crop-plan.ts#cropPlanLedgerVariance`,
+`src/farmbench/engine/scheduler/index.ts` (`postWorkOrderCosts`),
+`src/farmbench/tools/registry/field-work.ts` (soil-test posting).
+
+**What happens.** The variance sums only ledger postings whose `fieldId`
+equals the plan's field. Only `crop-completion-harvest.ts` calls
+`withPostingFieldId`; fuel/wear and soil-test postings have no `fieldId`, and
+the zoned lime expense never posts. The reported `realizedCostCents` therefore
+looks like near-zero field spend.
+
+**Fix.** Stamp `fieldId` on every field-scoped posting at the writer
+(`postWorkOrderCosts`, `soil_test`, `applyLimeWorkOrder`, `applyFertilizerWorkOrder`,
+etc.) or extend `cropPlanLedgerVariance` with a documented
+`untaggedCostsCents` / `scope` field so the agent can see the gap.
+
+**Positive regression.** Perform a soil test and a lime apply, then call
+`get_field_budget`; assert `realizedCostCents` includes both (or an explicit
+untagged bucket reports them).
+
+**Negative regression.** Assert a posting for a different field is never
+included, and replaying the same settlement does not double-count.
+
+---
+
+## F-LP-06 — Low — `recommend_lime` accepts unbounded pH targets
+
+**Where:** `src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime`.
+
+**What happens.** `targetPh` and `bufferPh` are validated only as finite
+positive numbers. `targetPh: 14` returns a huge t/ac figure; `bufferPh` is
+clamped internally to 0–1 after division by 8.
+
+**Fix.** Validate `targetPh` within a published band (e.g. 4.5–8.5) and
+`bufferPh` within 0–8, returning `VALIDATION_ERROR` with the accepted band.
+
+**Positive regression.** `targetPh: 6.8, bufferPh: 6.8` returns a positive
+rate; boundary values pass.
+
+**Negative regression.** `targetPh: 14` and `bufferPh: -1` return
+`VALIDATION_ERROR` and no recommendation.
+
+---
+
+## F-LP-07 — Low — Three-season staleness and `PAYBACK_BEYOND_HORIZON` unreachable
+
+**Where:** `src/farmbench/engine/soil-grading.ts#limeStaleStatus`; all five
+callers (`registry-work-order-lime.ts`, `crop-completion-harvest.ts`,
+`observe.ts`, `observe-views.ts`, `observe-alerts.ts`).
+
+**What happens.** `LIME_STALE_SEASONS = 3`, `LIME_STALE_DAYS = 1,095`, but the
+default window is `LIME_STALE_DAYS_WITHIN_HORIZON = 274`. The
+`staleAfterDays === LIME_STALE_DAYS` branch (and the `PAYBACK_BEYOND_HORIZON`
+disclosure) is only reachable if a caller passes `LIME_STALE_DAYS`; no
+production caller does.
+
+**Fix.** Document 274 days as the single published horizon window and delete
+the dead three-season branch, **or** thread a published
+`staleAfterDays`/`stalenessRule` argument from the field-status/observation
+callers so the disclosure is reachable when the horizon allows it.
+
+**Positive regression.** With a lime stamped 300 days ago and no re-test,
+`limeStaleStatus({...})` (no override) returns `stale: true` with reason
+`lime_stale_within_horizon_without_retest`.
+
+**Negative regression.** With a re-test after the application, the same input
+returns `stale: false, reason: 'retest_verified'`; with a one-day-old
+application it returns `lime_within_validity_window`.
+
+---
+
+## F-LP-08 — Low — Committed LIME-3 test contradicts current VRA-lime route
+
+**Where:** `tests/unit/w4-workorders.test.ts` (`LIME-3 variable-rate lime is
+refused with an apply_lime redirect`).
+
+**What happens.** The test asserts `UNSUPPORTED_PRODUCT` + redirect for
+`productId: 'lime'`, while current `variableRateApply` routes exact `lime` to
+`createLimeVraWorkOrders` (and only `lime:*` returns `UNSUPPORTED_PRODUCT`).
+
+**Fix.** Rewrite LIME-3 to assert the per-zone work-order path for exact
+`lime` (or use `lime:pelletized` to keep testing the redirect) and add a
+separate negative case for the prefixed id.
+
+**Positive regression.** Exact `lime` on a kitted field produces one
+`OK`/`QUEUED` order per zone and a summary.
+
+**Negative regression.** Without a spreader, exact `lime` returns
+`LIME_SPREADER_REQUIRED`; `lime:foo` returns `UNSUPPORTED_PRODUCT`.
+
+---
+
+## F-LP-09 — Low — `limeAdvice` in-band rate and missing stale alert
+
+**Where:** `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`.
+
+**What happens.** `limeAdvice` returns `status: 'in-band'` together with a
+positive `tonsPerAcre` (e.g. 6.5 → 1.11 t/ac). Separately, `limeStale` is only
+a boolean in the projection; there is no alert with `noticeEnablingTool` for
+stale lime.
+
+**Fix.** Return `tonsPerAcre: 0` (or `advisoryOnly: true, recommendation:
+'none'`) when `status === 'in-band'`; add a stale-lime alert with
+`enablingTool: 'get_soil_report'` / `'apply_lime'`.
+
+**Positive regression.** pH 5.6 returns status `acidic` and a positive rate;
+pH 6.5 returns `in-band` with zero recommended rate.
+
+**Negative regression.** Stale lime with no re-test raises the alert once and
+names the enabling tools.
+
+---
+
+## F-LP-10 — Low — `expectedPhDelta` ignores zone share on zone-scoped apply
+
+**Where:** `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`.
+
+**What happens.** `expectedPhDelta` is computed from `rateValue` (or 30% of it)
+on the field soil, without scaling by `order.acres / field.acres`; the engine
+scales the application by the treated share. The pre-consumption preview
+overstates a partial-zone step.
+
+**Fix.** Compute `effectiveRate = rateValue × (acres / field.acres)` before
+the `applyLime` preview, or publish both the zone rate and the field-average
+step.
+
+**Positive regression.** A one-zone order shows `expectedPhDelta` equal to the
+step the zone commit produces (`rate × zoneShare`).
+
+**Negative regression.** A whole-field order's `expectedPhDelta` is unchanged.
+
+---
+
+## Corrections to prior notes (source re-derivation)
+
+- **Prior LP-04 "lime inventory is never reserved".** Corrected: 
+  `createLimeWorkOrder` calls `reservedInventoryQuantity` and includes every
+  non-terminal work order (`order.acres × effect.tonsPerAcre`), so two
+  overlapping *pending* orders are refused while both are live. The real
+  defect is that completion never debits (`F-LP-01`), so once the first order
+  reaches `complete` the stock is still available.
+- **Prior LP-02 "VRA lime is redirected to `apply_lime`".** Corrected: exact
+  `productId: 'lime'` now routes through `createLimeVraWorkOrders` and
+  creates one priced, spreader-gated order per zone; only `lime:*` returns
+  `UNSUPPORTED_PRODUCT` with the redirect.
+- **Prior LP-01 "three-season staleness may exceed the 365-day horizon".**
+  Current code collapses the default window to 274 days; only an explicit
+  `staleAfterDays: LIME_STALE_DAYS` request is beyond horizon, and that request
+  has no live caller (`F-LP-07`).
+
+## Economic note (not a code defect)
+
+On the default opening state (pH 6.5, optimal band 6–7, class B ceiling), liming
+has no sufficiency or class-ceiling headroom and is a pure cost. The
+lime-and-pH persona is **not economically demonstrated** for seed 1; that is a
+scenario-design observation, not a defect, and must not be reported as a
+profit result.

@@ -1,0 +1,44 @@
+{
+  "seed": "1",
+  "observationCache": {
+    "sameStateSameOptionsIsSameObject": true,
+    "optionChangeCreatesNewEntry": true,
+    "newStateCreatesNewEntry": true,
+    "sameCacheObjectRetainedAcrossLevels": true
+  },
+  "observabilityIsDownstream": {
+    "sameStateDifferentPayloads": true,
+    "noisyHasObservabilityMeta": true,
+    "fullHasObservabilityMeta": false
+  },
+  "idempotency": {
+    "replayIsIdentical": true,
+    "replayEnvelopeBytes": 111627,
+    "idempotencyEntryCount": 6
+  },
+  "deltaAfterFullRead": {
+    "keys": [
+      "date",
+      "day",
+      "fromTick",
+      "phase",
+      "toTick",
+      "yearIndex"
+    ],
+    "isDelta": true,
+    "containsRawBulk": false
+  },
+  "mutationVisibility": {
+    "stateMoved": true,
+    "beforeDay": 1,
+    "afterDay": 1,
+    "afterClockDay": 1,
+    "staleDayServed": true
+  },
+  "boundedReplay": {
+    "firstTruncated": false,
+    "replayTruncated": false,
+    "identical": true,
+    "cap": 524288
+  }
+}

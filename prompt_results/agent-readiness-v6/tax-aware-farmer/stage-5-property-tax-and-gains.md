@@ -1,42 +1,47 @@
 # Stage 5 — Property tax and gains
 
-Persona action: accrue and pay property tax on owned acres; realize land gains;
-check whether machine/structure disposals get parity tax treatment.
-
-Public tools/Night: `propertyTaxNight` (Night, no public tool), `applyPropertyTax`,
-`buy_land`/`sell_land` (`M/A/E`), `sell_machine`/`sell_structure` (`M/A/E`),
-`tax.ts#landSaleGainCents`, `#postLandSaleGain`, `#applyPendingAssetSaleGains`,
-`parcel-transfers.ts#parcelClosingCostsCents`, `#parcelCapitalGainCents`.
+Persona action: accrue property tax on owned land, meet the two installments, and
+distinguish land disposals (capital-gain path) from equipment/structure disposals.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS (land) / N/A (Night) | `buy_land`/`sell_land` are single M/A/E entries (`leases.ts:770, 1044`); `sell_machine`/`sell_structure` single entries; `propertyTaxNight` is an internal Night pass, **not** a public tool — correctly so, since it is automatic. **source-verified** |
-| Reachable | PASS | Land sale blocked only while a live annual crop occupies the parcel (`leases.ts:1049` description); lien guard returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` (`lat.md/land-water.md:15`). No hidden gate for property tax. **source-verified** |
-| Executed | PASS (land/property) / FAIL (structure) | `propertyTaxNight` → `applyPropertyTax` accrues on day 1 and pays installments on days 31/214 (`obligations-night.ts:599`, `property-tax.ts:23–163`). `sell_land` posts `Sell land <parcel> (gain …c)` with `other_income` credit (`leases.ts:1196–1237`). `applyPendingLandSaleGains` / `postLandSaleGain` reclassify to `capital_gains` behind a once marker (`tax.ts:1108–1224, 1408–1455`). `applyPendingAssetSaleGains` exists for equipment/structure but finds no structure basis (TAX-07). **source-verified** |
-| Effective | PARTIAL | Land closing costs 2% (`parcelClosingCostsCents` `parcel-transfers.ts:83`); gain floored at zero (`parcelCapitalGainCents` 91; `landSaleGainCents` `tax.ts:998`); long-term holding gate 365 days (`tax.ts:943, 1047–1058`). Machine gain is reclassified only if a basis key matches the sale memo; structure gain never is (TAX-07, TAX-09). **source-verified** |
-| Observable & recoverable | PASS (land) | `get_upcoming_obligations` publishes both property-tax installments with amounts (`obligations-night.ts:254–283`); `applyPropertyTax` returns `liabilityCents` on every branch (`property-tax.ts:88–94, 156–162`); basis-missing notices named (`tax.ts:1382–1389, 1437–1444`). **source-verified** |
-| Settled & durable | PARTIAL | Land gain once marker `land_sale_tax:<postingId>` and `capital_gains_taxed:<year>:<cents>` prevent double taxation (`tax.ts:1128–1130, 342–345`); `capital_gains` ledger account and funds bucket reconcile (`tax.ts:961–995`). Machine/structure markers can be set on BASIS_MISSING before the Night re-records basis, permanently leaving the gain ordinary (TAX-09). **source-verified** |
-| Repeatable & economical | NOT VERIFIABLE | No runtime season or second-year probe; source-derived parity gaps only. **source-verified / not verifiable** |
+| Gate | Tool / action | Schema (provider) | Availability | Handler | Engine mutation | Night caller | Persisted truth | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | (no tool — automatic) | — | owned acres; day 1 of a crop year | — | `applyPropertyTax` accrues `acres × 3 700 c/acre/yr` (calibrated ag assessment midpoint) as `taxes` debit / `taxes_payable` credit, sets `propertyTaxAccrualYearIndex`, `propertyTaxAccruedCents`, `propertyTaxInstallmentsPaid = 0` | `propertyTaxNight` (`obligations-night.ts:599`) | `finance.propertyTax*` | `get_upcoming_obligations` (`property-tax-1` day 31, `property-tax-2` day 214); `property_tax` block in tax view (`observe-views.ts:8535`) | `taxes` + `taxes_payable` | `applyPropertyTax` (`property-tax.ts:24`) | source-verified |
+| Exposed | (automatic installments) | — | `installmentsPaid = 0` and day ≥ 31 (1st) / `= 1` and day ≥ 214 (2nd) | — | `postOnceKeyedLedgerEntry` key `settlement:property-tax:<year>:<n>`: `taxes_payable` debit; `cash` credit for covered part; `accounts_payable` credit for any shortfall; increments `propertyTaxInstallmentsPaid` | `propertyTaxNight` | ledger + counter | `PROPERTY_TAX_ACCRUED` / `INSTALLMENT_DUE` notices, `paymentFailureCandidate` set; **no enabling tool mapping** | cash / payable | `applyPropertyTax` | source-verified |
+| Exposed | `buy_land` | parcel quote args | phase `M/A/E`; down payment cash | `leases.ts:1059` | land debit / cash + mortgage credit; `recordPurchaseBasis(landBasisKey(id), totalCents)` | `applyPendingLandSaleGains` | `funds['tax_basis:land_basis:<id>']` | receipt | land NAV | `buy_land` | source-verified |
+| Exposed | `sell_land` | parcel selector | phase `M/A/E`; parcel owned | `leases.ts:1337` | `parcelCapitalGainCents` computes gain; posting `Sell land <id> (gain <g>c)`; `other_income` credit for gain | `applyPendingLandSaleGains` -> `postLandSaleGain` | basis key, `capital_gains_taxed`, `land_sale_tax:<postingId>` | `CAPITAL_GAIN_RECORDED` notice | gain reclassified `other_income` -> `capital_gains` if ≥365 days; else stays ordinary | `postLandSaleGain` (`tax.ts:1078`) | source-verified |
+| Exposed | `sell_machine` | machine selector | phase `M/A/E` | `machinery.ts` | `Equipment sale <equipmentId ?? machineId>` | `applyPendingAssetSaleGains` (`tax.ts:1359`) | `asset_sale_tax:<postingId>` | `BASIS_MISSING` | gain stays `other_income` | `applyPendingAssetSaleGains` | source-verified |
+| Exposed | `sell_structure` | structure selector | phase `M/A/E` | `structures.ts` | `Structure sale <structureId>` | `applyPendingAssetSaleGains` | `asset_sale_tax:<postingId>` | `BASIS_MISSING` | gain stays `other_income` | `applyPendingAssetSaleGains` | source-verified |
+| Effective | tax treatment parity | — | — | — | **Land works; machine/structure do not.** Land basis is keyed by parcel id and the sale memo carries the parcel id. Machine basis is keyed by `machineId` but the sale memo uses `equipmentId ?? machineId` (catalog id): lookup misses. Structure basis is never recorded (build memo is `Build structure <id>`, not `Structure purchase <id>`). `LONG_TERM_CAPITAL_GAIN_HOLDING_DAYS = 365` means a same-season flip gets 0 gain even on land. | — | — | — | — | — | `applyPendingAssetSaleGains`, `postLandSaleGain`, `recordPurchaseBasesFromLedger` | source-verified |
+| Observable | property-tax visibility | — | — | — | `get_upcoming_obligations` lists both installments with due day and amount; `get_tax_status` does not include the property-tax block (only `get_observe`/tax view does) | — | — | installment items, notices | — | `upcomingObligationItems` | source-verified |
+| Settled | cash/payable | — | — | — | shortfall is carried as `accounts_payable` (never drives cash negative); NAV obligations include `taxes_payable` (`scoring.ts:1677`) and `accounts_payable` | — | — | — | — | `applyPropertyTax`, `outstandingObligationsCents` | source-verified |
+| Repeatable | next year | — | — | — | day-1 condition checks `propertyTaxAccrualYearIndex !== yearIndex`, resets installments; old `taxes_payable` balance must have been paid or carried as payable | — | — | — | — | `applyPropertyTax` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Item | Detail | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `sell_land` reads `parcelId`, ignores `salePriceCents`/`costBasisCents`; `sell_machine` reads `machineId`; `sell_structure` reads `structureId` and ignores price/transport keys | source-verified |
-| Registration / availability | `leases.ts` land entries; `machinery.ts:1460`; `structures.ts:191`; `propertyTaxNight` internal | source-verified |
-| Handler → engine mutation | `applyPropertyTax` posts `taxes`/`taxes_payable` on day 1, then `taxes_payable`/`cash` on installments; `sell_land` posts `land` credit + `cash` debit + `other_income` gain credit; `postLandSaleGain` posts `other_income` debit / `capital_gains` credit and updates funds | source-verified |
-| Scheduler / Night caller | `propertyTaxNight` in `createFinanceSystem` (`finance-system.ts:179`); `postTaxDepreciationNight` → `applyPendingAssetSaleGains` → `applyPendingLandSaleGains` in `advanceFinancialLifecycles` (`financial-lifecycle.ts:394–396`), again in `file_tax_return` (`finance-tax.ts:197–200`) | source-verified |
-| Persisted state & invariants | `finance.propertyTaxAccrualYearIndex`, `propertyTaxAccruedCents`, `propertyTaxInstallmentsPaid`; `programsState.funds['land_basis:<parcel>']`, `tax_basis:<id>`, `capital_gains`; `programsState.applications` once markers; ledger accounts `taxes_payable`, `capital_gains`, `other_income`, `land` | source-verified |
-| Observation | property-tax payable wall rows `property-tax-1/2`; `CAPITAL_GAIN_RECORDED` / `BASIS_MISSING` notices; `landSaleGainCents` read-only what-if | source-verified |
-| Ledger / NAV settlement | `taxes_payable` inside obligations (`scoring.ts:836–837, 1560`); land value in NAV `land` bucket (`scoring.ts:810`); capital gains reclassification does not double-count income (`tax.ts:961–995`) | source-verified |
-| Exact symbols | `property-tax.ts#applyPropertyTax` 23; `obligations-night.ts#propertyTaxNight` 599; `parcel-transfers.ts#parcelClosingCostsCents` 83 / `#parcelCapitalGainCents` 91; `tax.ts#landSaleGainCents` 998 / `#postLandSaleGain` 1108 / `#applyPendingAssetSaleGains` 1359 / `#applyPendingLandSaleGains` 1408 / `#longTermCapitalGainHoldingDays` 943 | source-verified |
+- `applyPropertyTax` is called from `propertyTaxNight`, which runs in `createFinanceSystem`
+  after `machineryLeaseNight` and before `settlementSweepsNight`; it is a strict
+  no-op when no owned acres exist.
+- `parcelClosingCostsCents` and `parcelCapitalGainCents` are live callers in
+  `leases.ts` (`buy_land`/`sell_land`) — the closing costs are added to the parcel
+  basis for `buy_land`, and both land and sale price are reported.
+- `postLandSaleGain` is fed by `applyPendingLandSaleGains` (Night), which derives
+  `parcelId` from the memo and the basis from the persisted `tax_basis:land_basis:`
+  key; it does not trust caller labels and it refuses to reclassify without a persisted
+  sale posting.
+- `sell_machine`/`sell_structure` capital-gain parity is broken (TAX-AF-04). Even if a
+  note in the prompt says TAX-04 ("applyPendingAssetSaleGains posts machine/structure
+  and land gains") was resolved, the live key/source mismatch leaves machinery and
+  structure gains in ordinary income (the code is reachable and writes a
+  `BASIS_MISSING` notice, which is itself the observable symptom).
+- Property-tax notices have no enabling-tool mapping (`PROPERTY_TAX_ACCRUED`,
+  `PROPERTY_TAX_INSTALLMENT_DUE` are absent from `noticeEnablingTool`), so a notice
+  cannot tell the agent that the next action is a cash/loan decision (TAX-AF-07). The
+  installments themselves are listed in `get_upcoming_obligations`.
 
 ## Stage verdict
 
-**Partially functional.** Property tax and land-sale gain are live, state-derived,
-once-guarded and observable. Equipment/structure disposals are **not** at parity:
-the `Structure purchase` producer is missing (TAX-07) and the equipment sale
-memo/basis id mismatch makes gain treatment depend on Night timing (TAX-09).
-Runtime behavior was not re-probed.
+**Partially functional.** Property tax accrual, installments and land capital-gain
+reclassification are live and state-derived; machine and structure disposals have no
+working capital-gain path, and the property-tax notices carry no enabling tool.

@@ -1,146 +1,259 @@
-# Findings and fixes — biosecurity / reportable-disease farmer
+# Findings and fixes
 
-Severity ranking: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/53-biosecurity-disease-farmer.md`. Every finding is
+`source-verified`; runtime behaviour was not re-probed.
 
-Counts: **Critical 0, High 3, Medium 1, Low 2.**
+## Prior-finding status (post-remediation notes re-checked)
 
-All findings are **source-verified** (derived from current source in this audit). No runtime probe was performed; each finding carries a positive and negative regression scenario that a future authorized probe can execute. Prior-report status is **historical** and addressed in the final subsection.
-
----
-
-## BF-BIO-01 — High — Standstill radius / HPAI control-zone distance gate has no live caller; non-poultry herds fail open
-
-**Evidence class:** source-verified; runtime not re-probed. This is the prompt's "Still open (Medium)" lead, re-derived and elevated.
-
-**Source evidence**
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` lines 593-646.
-- `LivestockSaleGateInput.distanceToInfectedPremisesMiles` (line 284) is the only positive-distance input. A full `src` grep finds **no tool handler passing it** — all seven `livestockSaleGate` call sites pass only `herd`, `ordinal`, `currentTick`, optional `animalIds`/`allowImmatureLiveSale`.
-- `persistedZoneDistanceMiles` (450-463) returns only `0` or `undefined`; it never resolves a cross-premises distance.
-- `activeZone` (593-602) is computed only from `controlZoneMiles` (HPAI poultry). A swine herd with an ASF/PRRS `standstillRadiusMiles` never becomes `activeZone`, so `distanceMiles` is `undefined` and `insideStandstillRadius` (609) is never reached — the published trace-back radius is never enforced at any sale outlet.
-- The fail-closed branch (633-646) requires `isAvianFlockSpecies(herd.speciesId)` (layer/broiler only). A beef/swine/dairy herd inside a reported HPAI control zone with unresolved distance passes.
-- `livestock-reportable.ts#insideStandstillRadius`/`#insideControlZone` (115-145) are correct pure helpers; the defect is the missing state-derived distance resolver/caller.
-
-**Impact:** the biosecurity persona's control-zone and trace-back containment is inert for every cross-premises case except the avian fail-closed branch. A major compliance gap and an advertised capability that is dead for non-poultry herds.
-
-**Exact fix**
-1. In `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (593-646), stop trusting `input.distanceToInfectedPremisesMiles` as the sole trigger. Compute `radiusSource` from **any** herd with an active `standstillRadiusMiles` or `controlZoneMiles` and `daysRemaining > 0` (not only HPAI control zones).
-2. Add a state-derived resolver `premisesDistanceMiles(herd, source, state)` that reads persisted premises identity/movement links; when it cannot resolve a distance and the radius source has an active radius/zone, **fail closed for every species** (extend the existing 633-646 branch to all herds, with code `STANDSTILL_BLOCK` for `standstillRadiusMiles` and `CONTROL_ZONE_BLOCK` for `controlZoneMiles`, and `enablingTool: manage_livestock action:standstill_status`).
-3. Remove `distanceToInfectedPremisesMiles` from `LivestockSaleGateInput` (or accept it only as an ignored/echoed caller hint) so a caller cannot weaken the gate by omitting it; wire the resolver from engine state instead. Keep the same-premises `distance === 0` behaviour (inside any positive radius).
-
-**Positive regression:** two swine herds on different premises, one with an active ASF order (`standstillRadiusMiles > 0`); `manage_livestock action=sell` on the second herd is rejected with `STANDSTILL_BLOCK` before head/cash mutation, with a named enabling tool. An HPAI layer in the control zone with unresolved distance is still rejected with `CONTROL_ZONE_BLOCK` (existing behaviour preserved).
-
-**Negative regression:** no active radius/zone (order expired, or non-notifiable pathogen) → sale allowed; same premises with `distance === 0` inside a positive radius → blocked; a caller-supplied `distanceToInfectedPremisesMiles` that would clear the gate is echoed in `ignoredArgs` and does not change the verdict.
+| Prior item | Current status | Source check |
+|---|---|---|
+| BF-01 — `livestockSaleGate` called before mutation at every livestock sale outlet with `evasionFinePosted` echoed | **Resolved for the named sale outlets; one non-sale exit remains un-gated (BD-1); the fine is still not echoed on the success path (BD-5)** | 7 gate call sites verified (`registry-livestock.ts:2698`, `registry-livestock-sales.ts:424,1521`, `registry-livestock-depth.ts:286,529`, `animal-care.ts:1055,1307`, `markets.ts:2013`); `rehome_livestock` has no gate |
+| BF-02 — `postEvasionFine` also called by the movement-permit handler, once-keyed by movement id | **Confirmed** | `registry-livestock-followups.ts:286`; `livestock-sale-gate.ts:350-441` (`livestockEvasionFineOnceKey`, `postOnceKeyedLedgerEntry`) |
+| BF-03 — `appendHerdMovement` retains `purchaseOnFile.certificateId` after ring eviction; `issueMovementCertificate` persists `evasionMarker` | **Confirmed** | `livestock-movements.ts:175-206` (`purchaseOnFile` copy) and `:300-334` (evasion marker written on the returned herd) |
+| Still open (Medium) — standstill trace-back radius skipped for a non-poultry herd when premises distance cannot be resolved | **Still present** → recorded as BD-3 below | `livestock-sale-gate.ts:700-716` |
 
 ---
 
-## BF-BIO-02 — High — Caller-created reportable orders on healthy herds unlock standstill + depopulation indemnity (only HPAI is guarded)
+## BD-1 — High — `rehome_livestock` bypasses every biosecurity gate
 
-**Evidence class:** source-verified; runtime not re-probed.
-
-**Source evidence**
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup` lines 400-534. The live-outbreak/evidence guard at 428-445 applies **only** when `pathogen === 'high_path_ai'`; every other accepted pathogen proceeds with no proof.
-- `src/farmbench/engine/livestock-reportable.ts#orderStandstill` (197-265) writes a disease with `quarantined: true`, state-owned `standstillDays` and severity from any notifiable pathogen.
-- `#depopulationPlan` (325-377) authorises depopulation when `standstillStatus().active && reportable && notifiableClassificationFor(herd) !== null` — all true for a caller-created reportable order — and pays `DEPOPULATION_INDEMNITY_RATE = 0.5` of removed value.
-- Consequence: `report_disease foot_and_mouth` (or tuberculosis, brucellosis, anthrax, scrapie, bse, asf, prrs, respiratory, or the natural notifiables enteric/mastitis/lameness per BF-BIO-04) on a healthy herd creates a 30-day standstill, then `depopulate head=all reason=...` pays 50% of book value and writes the herd off.
-
-**Impact:** the outbreak path the persona is meant to test can be fabricated by a caller; indemnity is unlockable without a live outbreak. Major compliance gap / materially misleading state. (Economic effect is a net NAV loss, so this is not a money mint.)
-
-**Exact fix**
-1. In `registry-livestock-followups.ts#reportDiseaseFollowup` (lines 410-445), generalise the guard: compute `const requiresProof = isReportablePathogen(pathogen);` and refuse with `PRECONDITION_FAILED` when `requiresProof && !fromLiveOutbreak && !existingDiseaseRecord && !approvedEvidence`. Keep the current HPAI-specific wording but broaden the condition; preserve `source:'live_outbreak'` disclosure.
-2. Optionally harden `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` to require a live outbreak stamp (e.g. `disease.daysRemaining` consistent with a Night-seeded infection or `severity > 0` from `advanceHerdDisease`) in addition to the reportable classification, so a purely declarative order cannot pay indemnity.
-3. Keep non-notifiable pathogens refusing with `VALIDATION_ERROR` and the closed-set payload (see BF-BIO-04).
-
-**Positive regression:** `manage_livestock action=report_disease pathogen=foot_and_mouth` on a healthy herd with no evidence → `PRECONDITION_FAILED`, state/ledger unchanged. With a live FMD outbreak (`herd.disease.pathogen === 'foot_and_mouth'`) or an approved evidence artifact → `OK`, standstill issued, `source:'live_outbreak'` when live.
-
-**Negative regression:** a non-reportable pathogen still returns `VALIDATION_ERROR` with `reportablePathogens`; an HPAI report on a healthy herd remains blocked by the existing guard; a valid reportable depopulation still pays 50% indemnity and removes head/value once.
-
----
-
-## BF-BIO-03 — High — `clinicalSick` never clears for an untreated herd
-
-**Evidence class:** source-verified; runtime not re-probed.
-
-**Source evidence**
-- `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` (81-97): returns `false` only when `recoveryComplete === true`; otherwise `critical || input.clinicalSick === true`. The persisted flag is sticky by construction.
-- `#clinicalRecoveryComplete` (128-141): `if (treatments.length === 0) return false;` — a vacuously-complete recovery is treated as incomplete.
-- Night writer `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (1742-1762) passes `recoveryComplete = diseaseAdvance.newInfection === null && clinicalRecoveryComplete(herd, ticks)` and patches `clinicalSick` whenever it differs or health history exists.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (505-514) refuses all outlets on the persisted flag via `isClinicallySick` (which reads only `clinicalSick === true`).
-- Flags are reachable without treatment: severity ≥0.5 (HPAI/reportable orders), prevalence >10, condition ≤2, health ≤30, or failed treatment (`livestock-health.ts#CLINICAL_SICK_BOUNDS` 54-60).
-
-**Impact:** a hard sale block that never clears after natural recovery unless the agent records a treatment — a core-loop recoverability blocker for the outbreak persona. Contradicts `lat.md/livestock-systems.md` 47-49 ("completed recovery clears it only after every treatment course clears withdrawal", vacuously true for zero treatments).
-
-**Exact fix**
-1. In `src/farmbench/engine/livestock-health.ts#clinicalRecoveryComplete` (128-141), remove the `treatments.length === 0 → false` early return. After the precision-failure check, return `(herd.treatments ?? []).every(record => isWithdrawalComplete(record, currentTick))` — vacuously true when there are no treatments.
-2. In `#deriveClinicalSick` (81-97), return `critical` (drop `|| input.clinicalSick === true`), so a recomputed non-critical state clears the flag on the next tick while any still-critical driver keeps it set. `isClinicallySick` continues to read only persisted state.
-3. Keep the Night patch logic (`livestock-tick.ts` 1759-1762) so the cleared flag is persisted once.
-
-**Positive regression:** a herd flagged clinical by a resolved HPAI order with no treatments, now healthy (health >30, condition >2, severity <0.5, prevalence ≤10) → next Night tick clears `clinicalSick` and a sale proceeds (subject to other gates).
-
-**Negative regression:** a herd with an active treatment withdrawal, a precision-failure record, health ≤30 or severity ≥0.5 remains `clinicalSick === true`; every outlet still refuses with `CLINICAL_SICK` and `enablingTool: manage_livestock action:treat`.
+- **Exact file/symbol:** `src/farmbench/tools/registry/animal-care.ts:1782`
+  (`rehome_livestock` entry/handler); `payCost` at `:1854`; `removeHead(paid, herdId,
+  headCount)` at `:1860`; `recordHerdMovementInState(..., {kind:'transfer'})` at `:1866`.
+- **Caller chain:** `rehome_livestock.invoke` → `parseAnimalScope` → `payCost` →
+  `removeHead` → `recordLivestockWriteOff` → `recordHerdMovementInState` → `adjustReputation`.
+- **Persisted before → after:** before: a herd may carry
+  `disease.quarantined: true`, `quarantineUntilDay > ordinal`,
+  `quarantineUntilDay` from `quarantine_herd`, an active `treatments[]`
+  withdrawal, `clinicalSick: true`, or dead individuals. After: `herd.head`
+  reduced (or the herd removed at zero), `valueCents` written off, a `transfer`
+  movement appended, cash reduced by the fee — with no sale-gate check. The
+  `rehomeScope.animalIds` result is recorded on the movement but never passed
+  into `removeHead`, so the wrong animals can be removed.
+- **Ledger/NAV effect:** `professional_fees` debited; `losses`/`livestock`
+  write-off; NAV falls; a quarantined/withdrawn herd can be converted into a
+  fee-only exit.
+- **Evidence class:** source-verified.
+- **Exact fix:**
+  1. In `rehome_livestock`, call `liveHeadSaleGateBlock(state, herd, rehomeScope.animalIds)`
+     (or `livestockSaleGate`) before `payCost`; return the gate's block code and
+     `enablingTool` on refusal (`QUARANTINE_BLOCK`, `STANDSTILL_BLOCK`,
+     `WITHDRAWAL_*`, `CLINICAL_SICK`, `DEADSTOCK_NOT_SALEABLE`,
+     `CERTIFICATE_REQUIRED`).
+  2. If a lawful rehome is desired while a hold is active, require the same
+     persisted evidence the depopulation path uses, or refuse.
+  3. Pass `rehomeScope.animalIds` into `removeHead`.
+- **Positive regression:** clean herd, no holds → fee posted once, head reduced,
+  `transfer` movement recorded with the selected animal ids; `rehome_livestock`
+  returns OK.
+- **Negative regression:** herd with `disease.quarantined: true` (and a second
+  case with an active treatment) → `rehome_livestock` returns
+  `QUARANTINE_BLOCK`/`WITHDRAWAL_BLOCKED`, `herd.head`, `ledger.postings.length`
+  and `finance.cashCents` are unchanged.
 
 ---
 
-## BF-BIO-04 — Medium — Advertised reportable-pathogen closed set is narrower than the accepted set
+## BD-2 — High — Reportable disease can be fabricated on a healthy herd for indemnity
 
-**Evidence class:** source-verified; runtime not re-probed.
-
-**Source evidence**
-- `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_PATHOGENS` (18-29) is the 10-item set published in `reportDiseaseFollowup`'s rejection payload (`followups.ts` 478).
-- Admission actually uses `#isNotifiablePathogen` (60-66), which also accepts `NATURAL_NOTIFIABLE_PATHOGENS` = `respiratory, enteric, mastitis, lameness` (34-39) and `NATURAL_NOTIFIABLE_CLASSIFICATIONS`.
-- The three natural pathogens not in `REPORTABLE_PATHOGENS` (`enteric`, `mastitis`, `lameness`) are therefore silently accepted by `orderStandstill` even though they are absent from the advertised set; they also satisfy `depopulationPlan` (`notifiableClassificationFor` returns a non-null classification).
-
-**Impact:** a materially misleading closed set — an agent reading the rejection payload would conclude these pathogens are not reportable.
-
-**Exact fix**
-1. In `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`, gate admission on `isReportablePathogen(pathogen)` and refuse non-reportables with `VALIDATION_ERROR`; if natural notifiables must remain reportable, return `notifiablePathogens: [...NATURAL_NOTIFIABLE_PATHOGENS]` in the payload so the accepted set is disclosed.
-2. In `src/farmbench/engine/livestock-reportable.ts#orderStandstill` (204-213), make the refusal payload name both sets, or narrow `isNotifiablePathogen` so the closed set has one authority.
-3. Update the `manage_livestock` description in `src/farmbench/tools/livestock/livestock.ts` line 97 to name the accepted pathogen set.
-
-**Positive regression:** `report_disease pathogen=mastitis` on a healthy herd → `VALIDATION_ERROR` (or an accepted-set disclosure) rather than a silent standstill; `report_disease pathogen=foot_and_mouth` with a live outbreak → `OK`.
-
-**Negative regression:** an unknown pathogen string still returns `VALIDATION_ERROR` with an explicit closed set; `REPORTABLE_PATHOGENS` remains the single published authority after the fix.
-
----
-
-## BF-BIO-05 — Low — Biosecurity notices carry no `enablingTool` and are absent from the notice map
-
-**Evidence class:** source-verified; runtime not re-probed.
-
-**Source evidence**
-- `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (4406-4532) contains `HERD_ATTRITION: 'get_herd_status'` and `DEAD_STOCK_OVERDUE: 'manage_predation'`, but no entry for `STANDSTILL_ORDER`, `DEPOPULATION_ORDER`, `HERD_INFECTION`, `HERD_PREVALENCE`, `EVASION_SPREAD`, `AVIAN_EVASION` or `HEALTH_DIAGNOSTIC`.
-- The notice creation sites (`registry-livestock-followups.ts` 489-502, 649-662, 317-331, 340-353; `livestock-tick.ts` 1171-1233; `herd-health-programme.ts` 379-389) set no `enablingTool` field.
-- `#noticeEnablingTool` (4562-4581) therefore returns `undefined` for these codes, so observation surfaces the alert without a next action. Status/gate reads still name the next step, so impact is agent friction, not a dead loop.
-
-**Exact fix:** add entries to `NOTICE_TOOL_BY_CODE` in `observe-alerts.ts` (4406): `STANDSTILL_ORDER: 'manage_livestock'`, `DEPOPULATION_ORDER: 'manage_livestock'`, `HERD_INFECTION: 'get_herd_status'`, `HERD_PREVALENCE: 'get_herd_status'`, `EVASION_SPREAD: 'get_livestock_movements'`, `AVIAN_EVASION: 'get_livestock_movements'`, `HEALTH_DIAGNOSTIC: 'get_herd_health_status'`. Each value must be a registered tool name (validated by `enablingToolCoverageReport` in `#mappedNoticeTool`, 4551-4559).
-
-**Positive regression:** an observed `STANDSTILL_ORDER`/`HERD_INFECTION` notice carries `enablingTool` resolving to a registered tool. **Negative regression:** an unknown notice code still returns `undefined` and does not fabricate an enabling tool.
-
----
-
-## BF-BIO-06 — Low — `manage_livestock` advertised action enum omits dispatchable aliases
-
-**Evidence class:** source-verified; runtime not re-probed.
-
-**Source evidence**
-- `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` (3597-3629) lists 31 actions but omits `standstill`, `reportable_disease`, `disease_order`, `movement_permit`, `movement_paperwork`, `depopulation`, `depopulation_order`.
-- Those aliases are live in `#FOLLOWUP_ACTION_HANDLERS` (`registry-livestock-followups.ts` 1592-1629).
-- Provider schema exposes `action` as a free string (`input-schema-fallbacks.ts#toolArgSchema` 1846), so the aliases are reachable; the defect is advertised-enum/documentation drift, not a functional gate.
-
-**Exact fix:** add the seven aliases to `MANAGE_LIVESTOCK_ACTIONS` in `registry-livestock.ts` and to the `manage_livestock` description in `src/farmbench/tools/livestock/livestock.ts` line 97 (or state "aliases accepted: …"). Keep `FOLLOWUP_ACTION_HANDLERS` as the dispatch authority.
-
-**Positive regression:** the advertised action enum and description enumerate every dispatchable alias. **Negative regression:** an unknown action still returns `VALIDATION_ERROR` from `manageLivestock` line 425.
+- **Exact file/symbol:** `src/farmbench/tools/livestock/registry-livestock-followups.ts:401`
+  (`reportDiseaseFollowup`); HPAI-only evidence gate at `:411,428-445`;
+  `orderStandstill` at `src/farmbench/engine/livestock-reportable.ts:275`;
+  `depopulationPlan` at `livestock-reportable.ts:403`; `DEPOPULATION_INDEMNITY_RATE`
+  at `livestock-reportable.ts:55`.
+- **Caller chain:** `manage_livestock action=report_disease pathogen=foot_and_mouth`
+  (or tuberculosis / brucellosis / anthrax / scrapie / bse / asf / prrs /
+  respiratory) on a herd with no `herd.disease` → `orderStandstill` writes
+  `herd.disease = {pathogen, severity:0.6, daysRemaining:30, quarantined:true}`
+  and (for ASF/PRRS) a farm-level control zone → `manage_livestock
+  action=depopulate` passes `depopulationPlan` and posts a 50% indemnity.
+- **Persisted before → after:** before: healthy herd, no disease. After: 30-day
+  standstill + quarantine and, for ASF/PRRS, a `diseaseControlZones` entry
+  blocking every other premises in the radius; the herd can then be depopulated
+  for `0.5 × valueRemovedCents` in cash.
+- **Ledger/NAV effect:** depopulation posts `cash` / `gov_payments` at 50% of
+  removed book value and writes off 100% of it. The indemnity is never a net
+  gain, but it is an unearned payment gated on a caller-asserted pathogen, and
+  it can be used to liquidate an otherwise unsaleable herd at 50% of book
+  value.
+- **Evidence class:** source-verified.
+- **Exact fix:** move the existing `calibratedHpai` evidence condition to cover
+  every `isReportablePathogen(pathogen)` (i.e. `reportable && !fromLiveOutbreak
+  && !existingDiseaseRecord && !approvedEvidence → PRECONDITION_FAILED`), or
+  make `orderStandstill` for a reportable pathogen require
+  `herd.disease?.pathogen === pathogen` or an approved chain-audit evidence
+  artifact bound to the herd. Extend the error message and `enablingTool`
+  accordingly.
+- **Positive regression:** herd with a live `foot_and_mouth` disease (or an
+  approved evidence artifact bound to the herd) → `report_disease` returns OK,
+  sets 30 days, and `depopulate` is allowed with 50% indemnity.
+- **Negative regression:** healthy herd → `report_disease foot_and_mouth`
+  returns `PRECONDITION_FAILED`; `herd.disease` stays undefined;
+  `depopulationPlan` returns `allowed: false`; no ledger entry.
 
 ---
 
-## Resolved since prior audit
+## BD-3 — Medium — Standstill trace-back radius is skipped for non-avian herds when premises distance is unknown
 
-The prior report file was absent from the target folder at the start of this run; the following statuses come from the prompt's "Current implementation notes (post-remediation)" (**historical**) and were re-derived from current source (**source-verified**):
+- **Exact file/symbol:** `src/farmbench/engine/livestock-sale-gate.ts:640-660`
+  (`distanceMiles` / `insideStandstillRadius` / `insideControlZone`) and
+  `:700-716` (`distanceMiles === undefined && (activeZone || farmZone) &&
+  isAvianFlockSpecies(herd.speciesId)`).
+- **Caller chain:** `livestockSaleGate` → `persistedZoneDistanceMiles(herd,
+  activeZone)` returns `undefined` whenever the herd is on a premises with no
+  recorded movement tying it to the infected source; for a non-avian species the
+  fail-closed branch does not run, so `allowed: true` is returned while a
+  `keep`/`prrs`/`high_path_ai` zone is active. No handler passes
+  `distanceToInfectedPremisesMiles` (`rg` shows the field is unused outside the
+  gate).
+- **Persisted before → after:** before/after: a non-avian herd on the same
+  risk radius as an active ASF/PRRS or HPAI order is not blocked.
+- **Regional/economic effect:** a sale can clear while the standstill radius is
+  active, defeating the trace-back control that `orderStandstill` persisted.
+- **Evidence class:** source-verified.
+- **Exact fix:** drop the `isAvianFlockSpecies` restriction from the
+  fail-closed branch at `:700-716` (or resolve the distance from persisted
+  premises/neighbour records and only then allow), so any herd in an active
+  farm-level or herd-level zone with unknown distance is refused with
+  `STANDSTILL_BLOCK` / `CONTROL_ZONE_BLOCK` and the zone's `daysRemaining`.
+- **Positive regression:** ASF order on a swine herd; a second swine herd with a
+  known premises distance outside the radius sells through the gate.
+- **Negative regression:** ASF order; a swine/sheep herd on an unrelated
+  premises with no recorded distance → gate returns `STANDSTILL_BLOCK` (or
+  `CONTROL_ZONE_BLOCK`), no cash/head change.
 
-| Prior ID | Historical claim | Current-source verification | Status |
-|---|---|---|---|
-| BF-01 | `livestockSaleGate` called before mutation at every livestock sale outlet with `evasionFinePosted` echoed | Seven call sites enumerated in `standstill-and-sale-gates.md` (registry-livestock.ts 2648, markets.ts 1533, animal-care.ts 1283, registry-livestock-sales.ts 419/1392, registry-livestock-depth.ts 285/528); each checks `!gate.allowed` before `removeHeadAndValue`/posting and echoes `evasionFinePosted` | **Resolved** |
-| BF-02 | `postEvasionFine` also called by the movement-permit handler, once-keyed by movement id | `registry-livestock-followups.ts#movementFollowup` line 284 calls `postEvasionFine(priced, movementEvasionFromHerd(permit.herd))`; `sale-gate.ts#postEvasionFine` 350-380 keyed by `livestockEvasionFineOnceKey(movementId)` and `extendedSystems.livestockEvasionFines` | **Resolved** |
-| BF-03 | `appendHerdMovement` retains `purchaseOnFile.certificateId` after ring eviction; `issueMovementCertificate` persists `evasionMarker` | `livestock-movements.ts#appendHerdMovement` 167-192 re-inserts earliest purchase and preserves `certificateId`; `#issueMovementCertificate` 330-335 stamps `evasionMarker`; `#movementEvasionFromHerd` 484-511 reads marker then note fallback | **Resolved** |
-| Prior open (Medium) | Standstill trace-back radius skipped for non-poultry when premises distance unresolved; only avian flocks fail closed | Confirmed and broadened: no handler supplies `distanceToInfectedPremisesMiles`; ASF/PRRS radius never enforced; non-avian herds fail open | **Re-opened as BF-BIO-01 (High)** |
+---
 
-Note: `MOVEMENT_RECORD_CAP` in `src/farmbench/engine/livestock-cohorts.ts` (line 71) remains a legacy constant with no callers; the live cap is `HERD_MOVEMENT_CAP = 256` in `livestock-movements.ts` (line 57). This matches `lat.md/nutrient-herd-detail.md` 43-45 and is not a finding.
+## BD-4 — Medium — Material-vector health episodes never clear
+
+- **Exact file/symbol:** `src/farmbench/engine/livestock-movements.ts:704`
+  (`activeMaterialVectorEpisode`); `appendMaterialVectorEpisode` at `:607`;
+  consumed by `livestock-sale-gate.ts:589-624`; `endedYearIndex`/`endedDay`
+  declared at `state/foundation-seams.ts:558` but never written anywhere in
+  `src/` (`rg`).
+- **Caller chain:** `manage_livestock action=feed` / feed-lot hazard →
+  `resolveMaterialVectorExposure` → `transferMaterialVectorExposure`
+  (`livestock-movements.ts:648`) → `appendMaterialVectorEpisode`; every future
+  `livestockSaleGate` caller sees `activeMaterialVectorEpisode !== null` and
+  returns `QUARANTINE_BLOCK` for that herd forever.
+- **Persisted before → after:** after a contaminated feed lot, `state.healthEpisodes[]`
+  gains a material episode with no end and `herd.materialVectorEpisodeIds`
+  gains `MATVEC-<lot>-<year>-<day>`; the 14-day marker window expires but the
+  episode block does not.
+- **Ledger/NAV effect:** the herd's book value becomes permanently unrealisable
+  by any sale/auction/processor outlet.
+- **Evidence class:** source-verified.
+- **Exact fix:** add a `clearMaterialVectorEpisode(state, episodeId, ...)`
+  writer that stamps `endedYearIndex`/`endedDay`, and call it from the lawful
+  cure path (`husbandry_task action=dispose` after the feed lot is gone,
+  `manage_livestock action=manage_feed_safety dispose/replace`, or a paid
+  vet/inspection). Optionally bound the episode to a published max window as a
+  backstop.
+- **Positive regression:** feed a contaminated lot, confirm
+  `QUARANTINE_BLOCK`; dispose the lot, run the clearance action; assert
+  `endedYearIndex`/`endedDay` set and the gate returns OK.
+- **Negative regression:** feed a contaminated lot; run two Night ticks;
+  assert the sale gate still returns `QUARANTINE_BLOCK` with the episode id.
+
+---
+
+## BD-5 — Medium — Evasion fine is hidden on the successful sale path
+
+- **Exact file/symbol:** `src/farmbench/engine/livestock-sale-gate.ts:812-827`
+  (the `postEvasionFine` call is in the allowed branch only);
+  `registry-livestock.ts:2736`, `registry-livestock-sales.ts:462,1557`,
+  `animal-care.ts:1333`, `markets.ts:2040-2041` all echo
+  `gate.evasionFinePosted` inside the `!gate.allowed` branch, which can never
+  be true because the fine is posted after all checks pass. Only
+  `send_to_processing` echoes it on success (`markets.ts:2518`).
+- **Caller chain:** herd with `evasionMarker` → `livestockSaleGate` (allowed)
+  posts a 25,000 c fine and returns `gate.state`; the handler carries the state
+  forward but the success payload omits `evasionFineCents`.
+- **Persisted before → after:** cash/due is correct; the observable result is
+  misleading — the agent cannot see why 25,000 c vanished.
+- **Economic effect:** the fine is posted exactly once (correct), but the
+  agent's reconciliation of cash vs. sale proceeds is opaque.
+- **Evidence class:** source-verified.
+- **Exact fix:** add `evasionFineCents` / `evasionFinePosted` to each success
+  `data` where a `livestockSaleGate` call is used (mirroring `markets.ts:2518`),
+  or have `liveHeadSaleGateBlock` return the gate result alongside the block
+  and thread it into success data.
+- **Positive regression:** evade a poultry HPAI standstill, then make a lawful
+  sale → response includes `evasionFineCents: 25000`, `evasionFinePosted: true`;
+  ledger contains one fine posting.
+- **Negative regression:** clean herd sale → no `evasionFineCents` key.
+
+---
+
+## BD-6 — Low — `severity` silently dropped for a non-HPAI reportable order
+
+- **Exact file/symbol:** `src/farmbench/tools/livestock/registry-livestock-followups.ts:448-456`
+  (`ignoredStandstillArgs` includes only `standstillDays` for a non-HPAI
+  reportable pathogen); `orderStandstill` (`livestock-reportable.ts:312-314`)
+  ignores caller severity for reportable pathogens.
+- **Effect:** the provider schema exposes `severity` for `manage_livestock`, but
+  a caller passing `severity` with a reportable non-HPAI pathogen gets no
+  `ignoredArgs` disclosure, violating the ignored-argument policy.
+- **Evidence class:** source-verified.
+- **Exact fix:** include `'severity'` in the reportable ignored list
+  (`['standstillDays','severity']` for non-HPAI reportable).
+- **Positive regression:** healthy herd with live FMD; `report_disease
+  pathogen=foot_and_mouth severity=0.9` → result echoes `ignoredArgs:
+  ['severity']` and persists severity 0.6.
+- **Negative regression:** non-reportable natural pathogen keeps its caller
+  severity.
+
+---
+
+## BD-7 — Low — `manage_predation` is advertised with no herds
+
+- **Exact file/symbol:** `src/farmbench/tools/registry/predation.ts:23`
+  (`predationToolEntries`) has no `available` predicate or `prerequisite`.
+- **Effect:** the tool appears in `availableToolsForState` on a farm with no
+  livestock; `register`/`install`/`hygiene`/`dispose` all return `NOT_FOUND`.
+- **Evidence class:** source-verified.
+- **Exact fix:** add `available: (state) => state.livestock.length > 0` and
+  `prerequisite: 'livestock'` to the entry.
+- **Positive regression:** with a herd, `manage_predation` is in
+  `availableToolsForState`.
+- **Negative regression:** no herds → `manage_predation` is absent.
+
+---
+
+## BD-8 — Low — `standstill` action is a read-only alias; follow-up aliases are missing from the advertised action set
+
+- **Exact file/symbol:** `src/farmbench/tools/livestock/registry-livestock-followups.ts:1607-1611`
+  maps `standstill → standstillFollowup` (read-only, same as
+  `standstill_status`) and accepts `movement_permit`, `movement_paperwork`,
+  `reportable_disease`, `disease_order`, `depopulation`, `depopulation_order`;
+  `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3660-3692`) does not list
+  any of these aliases.
+- **Effect:** documentation drift only; the dispatcher accepts the aliases
+  because `action` is an unconstrained string, but an agent reading the
+  advertised enum/description cannot discover them.
+- **Evidence class:** source-verified.
+- **Exact fix:** add the follow-up aliases to `MANAGE_LIVESTOCK_ACTIONS` (or
+  the tool description) and document `standstill` as a read alias, or drop the
+  duplicate mapping.
+- **Positive regression:** `manage_livestock action=reportable_disease` is
+  documented and works.
+- **Negative regression:** `manage_livestock action=standstill` must not mutate
+  state.
+
+---
+
+## Rank summary
+
+| ID | Severity | Title |
+|---|---|---|
+| BD-1 | High | `rehome_livestock` bypasses every biosecurity gate |
+| BD-2 | High | Reportable disease can be fabricated on a healthy herd for indemnity |
+| BD-3 | Medium | Non-avian standstill radius skipped when premises distance is unknown |
+| BD-4 | Medium | Material-vector health episodes never clear |
+| BD-5 | Medium | Evasion fine hidden on the successful sale path |
+| BD-6 | Low | `severity` dropped without disclosure for a non-HPAI reportable order |
+| BD-7 | Low | `manage_predation` advertised with no herds |
+| BD-8 | Low | Read-only `standstill` alias / undisclosed follow-up aliases |
+
+No Critical (harness crash, core-loop blocker or money mint) finding was
+identified in the current source. No source file was modified.
+

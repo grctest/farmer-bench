@@ -1,71 +1,45 @@
-# Path 1 - Notice recurrence
+# 1. Notice recurrence
 
-Claim under test: `leaseNoticeRequiredDay` and `missedNoticeRecurrenceDay` must
-roll the deadline forward visibly (`lat.md/land-water.md#Leases`).
+**Requirement:** `leaseNoticeRequiredDay` and `missedNoticeRecurrenceDay` must roll the deadline forward visibly.
 
-## Source evidence (source-verified)
+## Design basis
 
-- `src/farmbench/engine/lease-shared.ts#LEASE_NOTICE_DAY` is 185.
-  `leaseNoticeRequiredDay()` returns it; `missedNoticeRecurrenceDay(termEndDay)`
-  validates a non-negative safe integer and returns 185 when
-  `termEndDay <= 365`, else `termEndDay + 185`.
-- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` runs only on day
-  185. It reads the year-stamped `lease_notice:<id>:<day>:<year>` entry, treats
-  a notice from another year as stale, clears the consumed entries, and on a
-  miss renews the agreement with `MISSED_NOTICE_RENT_UPLIFT_PCT` (5%)
-  (`lease-engine.ts:361`, applied at 1631-1636). On renewal it writes
-  `noticeDay: 185`, `renewalDay: missedNoticeRecurrenceDay(365) = 185`,
-  `noticeYearIndex: year+1` and `renewalYearIndex: year+1` (1659-1664).
-- `src/farmbench/tools/registry/leases.ts#leaseNoticeStatus` (220-257) publishes
-  `noticeRequiredDay`, `noticeRecurrenceDay`, `noticeRecurrenceYearIndex` and
-  `noticeMissed` from the persisted notice/renewal fields.
-- The deadline reaches the agent two ways: `src/farmbench/engine/observe-alerts.ts`
-  pushes `lease:<id>:notice` (day `lease.noticeDay`, enabling
-  `give_lease_notice`) and `lease:<id>:renewal` into named deadlines
-  (783-800), and `src/farmbench/engine/compliance-system.ts` lists
-  `lease_notice` as a filing due day 185 (117-124).
+- `lat.md/land-water.md#Leases`: `leaseNoticeRequiredDay` is the termination-notice deadline, a missed notice rolls forward via `missedNoticeRecurrenceDay`, and the day-185 renewal consumes and clears the notice entries it acted on.
+- `lat.md/scoring.md#NAV and outcomes`: lease liability feeds `obligations` and therefore NAV.
 
-## Runtime probe (runtime-probed, seed 1, day 1)
+## Source paths
 
-`get_lease_status` for `home_place_40` returned:
+- `src/farmbench/engine/lease-shared.ts#leaseNoticeRequiredDay` (line 21) → returns `LEASE_NOTICE_DAY = 185`.
+- `src/farmbench/engine/lease-shared.ts#missedNoticeRecurrenceDay` (line 26) → `termEndDay <= 365 ? 185 : termEndDay + 185`.
+- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (line 1615) → day-185 renewal, `MISSED_NOTICE_RENT_UPLIFT_PCT = 5`, `noticeYearIndex/renewalYearIndex` bump, `landlordStandingDelta`.
+- `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (lines 780, 987) → `lease:<id>:notice` / `lease:<id>:renewal` deadline rows.
 
-```json
-{"noticeDay":185,"renewalDay":185,"noticeFiledDay":null,
- "noticeRequiredDay":185,"noticeRecurrenceDay":185,
- "noticeRecurrenceYearIndex":0,"noticeMissed":true}
-```
+## Observed (seed 1, `runtime-probed`)
 
-After `give_lease_notice` the same read shows `noticeFiledDay: 1,
-noticeFiledYearIndex: 0, noticeMissed: false`. The deadline itself is unchanged,
-so the roll-forward is carried by the persisted year fields and is visible.
+| Case | Result |
+|---|---|
+| `leaseNoticeRequiredDay()` | `185` |
+| `missedNoticeRecurrenceDay(365)` | `185` (no day advance for the first-year term) |
+| `missedNoticeRecurrenceDay(730)` | `915` |
+| Starting lease `home_place_40` at day 185 (no notice) | `changed: false`; rent `108000` unchanged; no notice emitted |
+| Parcel-bound lease at day 185 (no notice) | rent `108000 → 113400`; installments `[56700, 56700]`; `noticeYearIndex: 1`, `renewalYearIndex: 1`; `LEASE_RENEWAL` message "missed notice rollover (+5%)"; landlord score `50 → 51`; NAV obligations `54000 → 56700`, NAV total `22191700 → 22189400` |
+| Observation day 150 | `lease:…:notice` `daysUntil: 35`, `enablingTool: give_lease_notice` |
+| Observation day 186 after renewal | same row `daysUntil: -1`, `overdue: true`, `severity: high` (should point at year 1, day 185) |
+| Late `give_lease_notice` on day 186 | `code: OK`, `timely: false`, `filedDay: 186`, `noticeDay: 185`, `ignoredArgs: ["filedDay"]` |
 
-## Observed state changes
+## Rejection codes and score effects
 
-On renewal: agreement rent/installments, `noticeDay`/`renewalDay`,
-`noticeYearIndex`/`renewalYearIndex`, the parcel's `annualRentCents`, a cleared
-notice entry and a `LEASE_RENEWAL` notice. On a timely notice: the agreement is
-marked `terminated: true` at renewal.
-
-## Rejection codes
-
-`UNKNOWN_LEASE`, `LEASE_TERMINATED` (`give_lease_notice`/`terminate_lease`);
-`UNAUTHORIZED_BINDING` on the rent tools.
-
-## Score effect
-
-Rent posts to `rent`/cash each year; a missed notice raises rent 5%.
-
-## Findings
-
-- F4: `noticeMissed` is `true` on day 1, 184 days before the deadline; it means
-  "not filed", not "missed".
-- F5: a lease without `parcelId` is skipped by the renewal loop when no timely
-  notice exists (`lease-engine.ts:1620-1624`), so the miss is not rolled or
-  uplifted for it.
-- F6: the `termEndDay + 185` branch of `missedNoticeRecurrenceDay` is
-  unreachable in live code because every term is 365 days.
+- No rejection on late filing: `give_lease_notice` accepts the notice (`OK`) but reports `timely: false`; the notice is not trusted by the renewal path because it carries the current year's stamp and `filedDay > 185`.
+- Missed notice on a parcel-bound lease is priced: +5% annual rent and a `LEASE_RENEWAL` notice.
 
 ## Verdict
 
-PASS for the roll-forward on parcel leases (runtime-probed), with the labelling,
-parcel-less and multi-year notes above.
+**Fail (partial).**
+
+1. The opening catalog lease has no `parcelId` (`scenario.ts#buildStartingState`, line 550), and `renewLeasesOnNoticeDay` has an early guard `if (agreement.parcelId === undefined && (timely === null || timely > LEASE_NOTICE_DAY)) continue;` (~line 1652). The player's only starting lease therefore never renews, never rolls, never receives the +5% uplift and never moves standing on day 185.
+2. `missedNoticeRecurrenceDay(365)` is `185`, so the "roll forward" is carried only by `noticeYearIndex`. `namedDeadlines` ignores `noticeYearIndex` and stamps `dueYearIndex: yearIndex`, so the observation reports the freshly-renewed next-term notice as overdue (`daysUntil: -1`) the next day.
+
+## Fix
+
+- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`: drop the `parcelId === undefined` early `continue` (or use `agreement.parcelId ?? agreement.leaseId` when updating `land.parcels`), so catalog leases obey the same notice/renewal rule.
+- `src/farmbench/engine/observe-alerts.ts#namedDeadlines`: push `lease.noticeYearIndex ?? yearIndex` (notice) and `lease.renewalYearIndex ?? yearIndex` (renewal) instead of the current `yearIndex`.

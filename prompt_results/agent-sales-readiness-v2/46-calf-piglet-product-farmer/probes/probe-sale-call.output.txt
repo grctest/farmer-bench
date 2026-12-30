@@ -1,0 +1,4 @@
+caller priceCentsPerHead: INVALID_SALE {"field":"priceCentsPerHead","reason":"product price is catalog-controlled"}
+caller price: INVALID_SALE {"field":"price","reason":"product price is catalog-controlled"}
+clean beef-calf: OK {"unit":150000,"revenue":300000}
+clean piglet: OK {"unit":5000,"revenue":25000}

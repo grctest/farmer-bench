@@ -49,7 +49,7 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'respond_to_incident',
       phase: 'M/A/E',
       description:
-        'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump). Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool.',
+        'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump; replant_squeeze: get_replant_advice, order_seed, replant_field; power_outage: start_generator, check_cold_chain). Pass assetIds for machine/structure/field targets or fieldId for replant actions. power_outage start_generator enables automatic transfer on an installed fuelled generator and refuses with NO_GENERATOR_SOURCE (buy_automation) or GENERATOR_NEEDS_FUEL (refuel_generator) instead of charging for a no-op. Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -69,21 +69,34 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
             type: 'array',
             items: { type: 'string' },
             description:
-              'Optional machine or structure ids the flood action protects; omitted protects every candidate asset.',
+              'Optional machine, structure or field ids the flood action protects or pumps; omitted protects every candidate asset.',
           },
           asset_ids: { type: 'array', items: { type: 'string' } },
+          fieldId: {
+            type: 'string',
+            description:
+              'Optional field id for a replant_squeeze action (replant_field or order_seed).',
+          },
+          field_id: { type: 'string' },
         },
       },
       invoke: (state, args) => {
         const input = asRecord(args);
         const incidentId = stringArgAny(input, 'incidentId', 'incident_id');
         const action = stringArgAny(input, 'action');
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const rawAssetIds = input['assetIds'] ?? input['asset_ids'];
-        const assetIds = Array.isArray(rawAssetIds)
+        const parsedAssetIds = Array.isArray(rawAssetIds)
           ? rawAssetIds.filter(
               (value): value is string => typeof value === 'string',
             )
           : undefined;
+        const assetIds =
+          parsedAssetIds === undefined || parsedAssetIds.length === 0
+            ? fieldId.length > 0
+              ? [fieldId]
+              : parsedAssetIds
+            : parsedAssetIds;
         const result = respondToIncident(
           state,
           incidentId,
@@ -92,7 +105,19 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
           assetIds,
         );
         if (!result.ok) {
-          return { state, code: result.code, data: { incidentId, action } };
+          return {
+            state,
+            code: result.code,
+            data: {
+              incidentId,
+              action,
+              ...(result.code === 'NO_GENERATOR_SOURCE'
+                ? { enablingTool: 'buy_automation' }
+                : result.code === 'GENERATOR_NEEDS_FUEL'
+                  ? { enablingTool: 'refuel_generator' }
+                  : {}),
+            },
+          };
         }
         const linked = result.data.eventId
           ? result.state.events.find(

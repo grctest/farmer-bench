@@ -1,31 +1,23 @@
-# Stage 7: Settlement
+# 07 — Settlement
 
-**Agent goal:** confirm that a waiver fee or rate step-up is posted to the ledger and changes cash, and that the default settlement is not notice-only.
+## What the docs promise
 
-## The settlement chain
+`lat.md/finance.md#Lender covenants and collateral` and `lat.md/finance.md#Ledger`: any waiver fee or rate step-up is posted to the ledger and changes cash through a balanced double-entry journal. The docs also claim `LIEN_LOCK_MODE` stays `memo_only` because the memo governs default-settlement liens that have no pledge writer, while pledged collateral is refused at the tool layer.
 
-| Step | Symbol | Evidence |
-| --- | --- | --- |
-| Fee posting | `postLedgerEntry` | `ledger.ts` 150-...: validates entries, requires debits = credits (175-191), appends a monotonic `POST-` id (215-256). The covenant posting is debit `professional_fees` / credit `cash` (lender.ts 1157-1173). |
-| Cash projection | `accountBalanceCents` | `ledger.ts` 418; covenant handler writes `finance.cashCents` from `accountBalanceCents(ledger, 'cash')` (lender.ts 1174-1180). |
-| Ledger/cash parity | `assertFinance` | `invariants.ts` 247 requires `accountBalanceCents(ledger,'cash') === finance.cashCents`. |
-| Rate step-up | `lender_spread_step_up_pts` | Written at lender.ts 1194-1199; read at lending-night.ts 71-85 and added to the spread. |
-| Default | `recordLoanDefaultConsequences` | `credit.ts` 667-677 → `applyCreditRatingEvent` (637-658) + `recordDefaultReputation`. |
+## Live implementation
 
-## What works
+- Waiver fee: `checkLenderCovenants` (`src/farmbench/engine/lender.ts:1270`) calls `postLedgerEntry` with debit `professional_fees` / credit `cash`, then syncs `finance.cashCents` from `accountBalanceCents(ledger, 'cash')` (`lender.ts:1284`).
+- `postLedgerEntry` (`src/farmbench/engine/ledger.ts:150`) validates the entries are balanced before appending.
+- Rate step-up: persisted in `programsState.funds.lender_spread_step_up_pts`, read by `operatingLineRateBps` (`src/farmbench/engine/finance/lending-night.ts:75-97`), which drives `interestAccrualNight` (`lending-night.ts:100`).
+- `get_lender_status` exposes `persistedSpreadPts`, `rateBps`, `nextCovenantCheckDay: 306` and `pledgedCollateral` per lien.
 
-- **The waiver fee is a real settlement.** It is a balanced double-entry posting, it changes the cash account and `finance.cashCents`, and the ledger/cash parity invariant is kept. It is not a memo or a notice-only record.
-- **The rate step-up settles into interest.** The operating-line rate is `DEFAULT_PRIME_PCT + (rating spread + stepUpPts + packageSpreadPts) × standingFactor` (lending-night.ts 78-85). The step-up is therefore a real price change on the next Night's accrual.
-- **Idempotency is marker-based.** Once a breach has both a breach marker and a waiver marker it is not charged again (lender.ts 1131-1140), so the fee does not repeat every Night.
-- **The default posts no unbalanced entry.** It calls a reputation/rating path, not a ledger mint.
+## What the probe observed
 
-## Gaps
+- The waiver-fee posting is a real balanced entry (`POST-000002`, 25,000 c on each side); `finance.cashCents` and ledger `cash` both read 9975000; `accountBalanceCents(ledger, 'professional_fees')` is 25000.
+- `assertLedgerBalanced` passed after the day-306 check and after the day-314 default.
+- No cash moved on the day-307 re-check (idempotent within the cure window).
+- `operatingLineRateBps` returned 875 bps both before and after the breach: the step-up is recorded and consumed, but the calibrated band caps the rate on this baseline, so there is no observable interest change.
 
-- **The default marker is unread outside the covenant function (M7).** No tool, Night pass or scoring path consumes `covenant_default:<year>`; `enforcementActive` in `get_lender_status` uses live breach results or `defaultedLoanId` (finance.ts 1764-1767). The "line in default" message is therefore a label; the line is not frozen or called.
-- **Duplicate cure markers break settlement (H4).** See [06-remedy-probe.md](06-remedy-probe.md): a second waiver charge appends a duplicate `lender_cure_by:<year>:313`, which the state invariant rejects at Night close.
-- **Step-up is not observable (L5).** `get_lender_status` reports the package spread (`persistedSpreadPts`, finance.ts 1674-1677) but not `lender_spread_step_up_pts`, so an agent cannot reconcile the rate it is charged.
-- **The fee can overdraw cash (L7).** There is no cash guard and no accrual fallback, so the settlement can create or deepen a negative cash balance.
+## Gap recorded
 
-## Verdict
-
-Cash settlement of the waiver fee and rate settlement of the step-up both work end to end. Default settlement does not settle anything beyond rating/reputation, and the cure-marker duplicate can abort the Night. Findings: H4, M7, L5, L7.
+- `LIEN_LOCK_MODE = 'memo_only'` and `describeLienLock()` (`src/farmbench/engine/transaction-friction.ts:362-379`) have no runtime caller (only `tests/unit/engine/storage-transaction-depth.test.ts` reads them). No default-settlement path writes a lien memo anywhere in `src/` (`grep 'lien'` over `finance.ts`, `ledger.ts`, `market-sale-paths.ts`, `settlement-guard.ts` returns none). The memo-only branch the docs describe does not exist; the only enforcement is the hard block. See F2.

@@ -1,138 +1,123 @@
 # Verification — sorghum
 
-## Evidence identity
+## Method and non-re-probe statement
 
-Seed `1` (repeat `2`, `3`; `730` days for year-boundary), requested ruleset `standard` (source resolves
-`realism_v1` on every run, `src/farmbench/engine/run-config.ts#resolveRunConfig`), opening scenario
-canonical (`F-001`, 40 leased acres, two zones), observability `full`, requested livestock detail
-`herd` (source default `individual`, `#resolveLivestockDetail`), perturbation `baseline`, difficulty
-`standard`, stance `pragmatist`, horizon 365 days, `realism_v1` for hot/dry-site and frost-tail seams.
-Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, dispatcher probe or provider was run.
+- Re-derived on 2026-12-29 from the current source tree.
+- **No runtime probe was executed.** No fixed-seed public-dispatcher call, no test, no lint,
+  typecheck, `lat check`, full check chain or live provider was run. Operator authorization
+  for a minimal probe was not granted.
+- Evidence classes: `source-verified` (read code), `source-derived` (arithmetic evaluated
+  against pure source functions), `committed-artifact` (JSON catalog), `historical` (prior
+  `prompt_results/`). There are no `runtime-probed` claims.
+- Run identity recorded but not observed: seed `1` (repeats `2`, `3`), ruleset `standard`,
+  observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty
+  `standard`, stance `pragmatist`, horizon `365` days (730 for year-boundary),
+  `realism_v1` for hot/dry and frost-tail seams.
 
-Evidence classes: **source-verified** (read in current source), **committed-artifact** (catalog JSON /
-committed reference data), **runtime-probed** (none), **historical** (prior audits, leads only).
+## Source symbol anchors (current tree)
 
-## Source-derived checks
+| Anchor | Present | Notes |
+|---|---|---|
+| `catalog/data/crops/sorghum.json` | yes | GDD 10/38/1300, plant May 15–Jul 5 (opt May 25–Jun 20), harvest Sep 15–Oct 31, 110 bu/ac, 450 ¢/bu, 70,000 seeds/ac, stand 0.85, N 100 lb/ac, flags `stubble_crop`/`storage_sensitive` |
+| `catalog/data/grain-handling.json` (`crop_id: sorghum`, `:116`) | yes | harvest moisture 20–26 %, safe 13–13.5 %, test weight 56, gate 14 %, severe 18 %; **fee and shrink `null`** |
+| `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS` (`:256`) | yes | includes `sorghum`; catalog flag mirror check at `:135` |
+| `catalog/schemas.ts#CROP_IDS` (`:50`) | yes | includes `sorghum` |
+| `catalog/seed-populations.ts#seedPopulationForCrop` (`:229`) | yes | sorghum band 40k–150k seeds/ac; row at `:148` |
+| `engine/drying.ts#grainHandlingCropIdFor` (`:429`) | yes | returns `'sorghum'`; only `corn_early → corn` aliases |
+| `engine/yield.ts#WATER_STRESS_KY` (`:199`) | yes | `sorghum: { overall: 0.65 }`; corn `{overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8}` |
+| `engine/yield.ts#waterStressCropIdFor` (`:229`) | yes | maps `sorghum → sorghum` |
+| `engine/yield.ts#waterStressStageFor` (`:257`) | yes | every sorghum stage → `'overall'` |
+| `engine/yield.ts#etDeficitYieldFactor` (`:319`) | yes | `1 − Ky(1 − ETa/ETm)`, floored 0 |
+| `engine/yield.ts#waterStressFactor` (`:96`) | yes | legacy advisory, no production caller |
+| `engine/agronomy.ts#etWaterQualityFactor` (`:189`) | yes | live in whole-field path (`:1979`) |
+| `engine/agronomy.ts#waterStressKyDiagnostics` (`:212`) | yes | advisory readout |
+| `engine/agronomy.ts#qualityForZone` (`:2205`) | yes | **no Ky ET-deficit channel**; only waterlogging at ~`:2340` |
+| `engine/timing-curves.ts#REPLANT_TRIGGERS` (`:484`) | yes | **no sorghum row** |
+| `engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS` (`:309`) | yes | sorghum optimal Jan 145–171, late tier 172+ @0.006/day, gate 12 °C |
+| `engine/timing-curves.ts#frostKillFactor` (`:251`) | yes | hardiness +2 °C, slope 2.2 |
+| `engine/weather.ts#FROST_CROP_HARDINESS_C` (`:44`) | yes | `sorghum: 2` (`:67`) |
+| `engine/timing-curves.ts#FLOWERING_HEAT_RULES` (`:613`) | yes | sorghum threshold 38, loss 2–4 %/day, kill 42, stage flowering |
+| `engine/phenology.ts#frostEscapeProjectionFor` (`:131`) | yes | fixed `CALIBRATED_DAILY_GDD = 12` |
+| `engine/phenology.ts#gddForDay` (`:512`), `#stageForStandGdd` (`:654`) | yes | used for source-derived arithmetic |
+| `engine/pests.ts#PEST_PROFILES` (`:339`) | yes | **no sorghum row** |
+| `engine/crop-zones.ts#plantZone` (`:503`) | yes | legacy `plantingDateYieldFactor`; no final-planting void |
+| `engine/crop-zones.ts#cropWeatherStress` (`:2000`) | yes | `infectionPressure = 0` when no disease profile |
+| `engine/crop-completion-harvest.ts` disease branch (`:1260`) | yes | only corn/corn_early/soybean, potato, dry_bean/sunflower |
+| `engine/crop-quality.ts#grainTestWeightBand` (`:2938`) | yes | sorghum clamp 56 at `:2977` |
+| `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:3022`) | yes | 1.5× effective days for `storage_sensitive` |
+| `engine/market-sale-paths.ts#wetLotSettlementAdjustment` (`:495`) | yes | `hasRate` guard `:531` |
+| `engine/market-sale-paths.ts#settledLotPriceCents` (`:645`) | yes | `severeMoisturePct` at `:670` (dead input) |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` (`:1380`), `#siloHeatingRisk` (`:1202`), `#advanceWetHoldingClocks` (`:959`) | yes | |
+| `engine/scoring.ts#computeNav` (`:1141`), `#scoreFarmRun` (`:1408`) | yes | |
+| `engine/state/invariants.ts#assertStateInvariants` (`:256`) | yes | called in `tick.ts#runTick` (`:83`) |
+| `tools/registry.ts#TOOL_REGISTRY` (`:882`) | yes | plant/harvest/sell/store/donate/replant tools registered |
 
-1. **Catalog identity [committed-artifact].** `src/farmbench/catalog/data/crops/sorghum.json`:
-   GDD 10/38/1300, no vernalization; plant May 15–Jul 5, optimum May 25–Jun 20; harvest Sep 15–Oct 31;
-   110 bu/ac; 450¢/bu; 70,000 seeds/ac; 0.85 final stand; N reference 100 lb/ac; flags
-   `stubble_crop`, `storage_sensitive`; `water_sensitivity_peak: boot`. `src/farmbench/catalog/schemas.ts#CROP_IDS`
-   includes it.
-2. **Storage sensitivity [source-verified].** `src/farmbench/catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS`
-   includes `sorghum` and `#isStorageSensitiveCrop` is consumed by
-   `src/farmbench/engine/market-system.ts` (1.5× grade aging) and `src/farmbench/engine/drying.ts#grainNightShrinkLoss`
-   (1.25× spoilage).
-3. **Own handling profile [source-verified + committed-artifact].**
-   `src/farmbench/engine/drying.ts#grainHandlingCropIdFor('sorghum') === 'sorghum'`;
-   `src/farmbench/catalog/data/grain-handling.json` has a sorghum profile: 56 lb/bu, ideal 13–14%,
-   safe 13–13.5%, elevator gate 14%, severe 18%, short-term holding 24–36 h, propane 0.021 gal/bu/pt;
-   **elevator shrink and per-point drying fee are null**.
-4. **Test-weight identity [source-verified].** `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`
-   forces sorghum to the published 56 lb/bu band (`topGradeFloorForCrop` = min(58, 56)).
-5. **Ky curve [source-verified].** `src/farmbench/engine/yield.ts#WATER_STRESS_KY`:
-   `sorghum: { overall: 0.65 }`; corn `{ overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8 }`.
-   `#waterStressCropIdFor('sorghum') === 'sorghum'`, `#waterStressStageFor` returns `overall` for every
-   sorghum stage, `#kyForCropStage` reads it, `#etDeficitYieldFactor` applies
-   `max(0, 1 − Ky·(1 − ETa/ETm))`.
-6. **Live Ky consumption [source-verified].** `src/farmbench/engine/agronomy.ts#etWaterQualityFactor`
-   (line 1946 call) computes `min(legacyWaterQuality, KyFactor)` and feeds the stand's `waterQuality`
-   in the daily quality product; `#waterStressKyDiagnostics` publishes the Ky readout.
-7. **Heat [source-verified].** `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES.sorghum`:
-   threshold 38 °C, 2–4%/hot day, kill at 42 °C, stage `flowering`;
-   `src/farmbench/engine/phenology.ts#gddForDay` caps `tMax` at the 38 °C upper bound.
-8. **Frost [source-verified].** `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C` has **no
-   sorghum entry**, so `#frostHardinessForCrop` returns the 0 °C default and
-   `#isFrostTenderCrop` is false. `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
-   uses the default hardiness (tender slope 2.2 → factor 0 at −2.2 °C), while
-   `src/farmbench/engine/water-rights.ts#frostPlantingGate` and `#frostHarvestGate` skip the crop.
-9. **Planting pricing [source-verified].** `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`:
-   `plantingFitness = calibratedLateFactor × herbicideCarryover × unharvestedCarryover`, then the
-   `void_uninsured` 0.7 factor after `FINAL_PLANTING_DAYS.sorghum = 170` (Jun 19).
-   `CALIBRATED_PLANTING_WINDOWS.sorghum` late tier starts Jan 172 at 0.6%/day.
-10. **Rotation [source-verified].** `sorghum` is in the `sorghum_small_grain` host group
-    (`src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`), consumed by
-    `#rotationPathogenPressure` → `#refinedRotationQualityFactor`; soybean predecessor grants +2%.
-11. **Harvest moisture and grade [source-verified].** `#estimateHarvestMoisture` uses the sorghum
-    drydown band (0.4–0.6%/day midpoint), rewet 0.5%/mm; `#harvestGradeForCrop` grades against the
-    14% ceiling and 56 lb/bu floor; `#moistureCoupledHarvestLossPct` adds wet/delay loss capped at 100.
-12. **Wet holding and storage [source-verified].** `#withWetHoldingClockAtHarvest` stamps 24–36 h when
-    above 13.5%; `#advanceWetHoldingClocks` grows hours each Night; `#siloHeatingRisk` and
-    `#mycotoxinRiskIndex` price warm wet holding; Night shrink posts losses/inventory in
-    `src/farmbench/engine/market-system.ts`.
-13. **Persistence [source-verified].** No annual-stand clearing write exists; `#advanceFieldCrop`
-    clears only expired perennial stands at day-365 Night. A stand left standing keeps `FIELD_OCCUPIED`
-    for planting, and a healthy stand cannot be terminated
-    (`src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand`).
-14. **Unharvested carry-over [source-verified].** `#withPlantingHistoryQuality` has no caller; history
-    rows come only from harvest/cover/flower paths with a yield. `UNHARVESTED_HISTORY_MARKERS` lists
-    only pumpkin and dry bean. The documented successor haircut is therefore unreachable.
-15. **Pest/disease coverage [source-verified].** No `PEST_PROFILES` entry lists sorghum;
-    `#profileForCropState('sorghum', …)` is undefined; `src/farmbench/engine/crop-zones.ts` infection
-    pressure is 0 without a disease profile; harvest disease branches exclude sorghum.
-16. **Header coupling [committed-artifact].** `src/farmbench/catalog/data/equipment.json`:
-    `corn_header_8row.crop_scope` includes sorghum; `grain_header_20ft` does not.
+## Source-derived arithmetic (pure functions, no dispatcher)
 
-## Source-derived arithmetic
+Calendar used: run day 1 = March 1 (Jan-based day = run day + 59). Jul 5 = run day 127;
+Oct 31 = run day 245; Nov 1 = run day 246; `DEFAULT_FROST_DAY` = Jan 290 = run day 231
+(Oct 17). Evaluated `dailyWeather(seed, day)` + `gddForDay(10, tMin, tMax, 38)`:
 
-These are arithmetic on committed catalog values and published constants, not executed runs.
-
-### Frost tail for a Jul 5 planting
-
-- Jul 5 is run day 127 (crop year starts Mar 1); the published frost calendar day is Jan day 290
-  (Oct 17) = run day 231 (`src/farmbench/engine/crop-zones.ts#DEFAULT_FROST_DAY`).
-- `predictedMaturityDay = plantingDay + round(1300 / 12)` =
-  `127 + round(108.33)` = `127 + 108` = **235** (`#CALIBRATED_DAILY_GDD = 12`,
-  `src/farmbench/engine/phenology.ts#frostEscapeProjectionFor`).
-- Margin = `231 − 235` = **−4 days** → `frostRisk: true` even before fall GDD falls below the
-  year-round 12/day rate. A Jul 5 stand is projected to mature after the frost day, and the kill gate
-  (0 °C hardiness) ends it at the first hard frost.
-
-### Drought hedge: sorghum 0.65 versus corn 1.3
-
-Yield fraction `= max(0, 1 − Ky·(1−r))`; value uses catalog ceilings 110 bu/ac × 450¢ = $495/ac
-(sorghum) and 220 bu/ac × 460¢ = $1,012/ac (corn).
-
-| ET ratio r | Sorghum (Ky 0.65) | Corn overall (1.3) | Corn flowering (1.5) | Corn V6–V12 (0.4) |
+| Seed | GDD Jul 5 → Oct 31 (day 245) | Maturity gate (0.95 × 1300) | Stage at Oct 31 | First night `tMin < 2 °C` |
 |---|---|---|---|---|
-| 0.9 | 0.935 ($463) | 0.87 ($880) | 0.85 ($860) | 0.96 ($972) |
-| 0.7 | 0.805 ($399) | 0.61 ($617) | 0.55 ($557) | 0.88 ($891) |
-| 0.5 | 0.675 ($334) | 0.35 ($354) | 0.25 ($253) | 0.80 ($810) |
-| 0.3 | 0.545 ($270) | 0.09 ($91) | 0.00 ($0) | 0.72 ($729) |
-| 0.1 | 0.415 ($205) | 0.00 ($0) | 0.00 ($0) | 0.64 ($648) |
+| 1 | 1172.9 | 1235 | `grain_fill` (frac 0.902) | Nov 1 (day 246), −1.8 °C |
+| 2 | 1162.8 | 1235 | `grain_fill` (frac 0.894) | Nov 1 (day 246), −2.1 °C |
+| 3 | 1178.5 | 1235 | `grain_fill` (frac 0.907) | Nov 1 (day 246), −0.4 °C |
 
-Crossover (solve the value equations): sorghum beats corn-overall only below r ≈ **0.48**, and beats
-corn at flowering below r ≈ **0.57**; corn at V6–V12 always out-earns sorghum on these ceilings.
-So the hedge is real but narrow, and it is stage-dependent: at the vegetative stage corn's 0.4 Ky is
-*flatter* than sorghum's 0.65. A source-derived proof that the explicit curve is harsher than corn at
-some stage is a material nuance: it is (vegetative only).
+- `frostKillFactor(tMin, 2, false) = max(0, 1 − (2 − tMin)/2.2)`: at all three Nov 1
+  minima this is 0, so the stand is killed. The July 5 stand cannot reach maturity before
+  the frost tail in seeds 1–3.
+- `calibratedPlantingYieldFactor('sorghum', 186)` = 1 − (186−172+1)×0.006 = **0.91**;
+  `finalPlantingCoverage('sorghum', 186)` = **`void_uninsured`** → ×0.7, giving 0.637
+  planting fitness on the whole-field path. The **zoned** path applies neither (F-01).
+- `etDeficitYieldFactor('sorghum', r, 1, 'overall')` vs corn:
+  - r = 0.9: sorghum 0.935, corn overall 0.870, corn VT_R1 0.850
+  - r = 0.8: sorghum 0.870, corn overall 0.740, corn VT_R1 0.700
+  - r = 0.7: sorghum 0.805, corn overall 0.610, corn VT_R1 0.550
+  The explicit 0.65 entry is strictly shallower (less loss) than corn at every deficit —
+  it is not an emergent fallback and is not harsher than corn.
+- `frostEscapeProjectionFor({plantingDay: 127, gddTarget: 1300, frostDay: 231})` =
+  `predictedMaturityDay 235`, `frostEscapeMarginDays −4`, `frostRisk true` (prior "safe"
+  mislabel resolved). A near-margin case (Jun 30 = run day 122, seed 2) accrues 1233 GDD
+  (< 1235) while the projection reports margin +1 / `frostRisk:false` (F-07).
+- Wet-dock arithmetic: for a 20 % sorghum lot, `elevator_drying_gate_pct` 14 → 6 points;
+  with null fee/shrink, `wetLotSettlementAdjustment` returns `unavailable`, 0 fee,
+  0 shrink, full paid quantity (F-02). Above 18 % the `elevatorMoistureDisposition` gate
+  rejects before pricing.
 
-### Wet sorghum at the elevator
+## Year-boundary / replay assertions (source-derived)
 
-- 1,000 bu at 18% moisture, sorghum profile: no scale shrink (null rate) and flat 8¢/bu drying.
-- Corn profile: 1.35%/point × 4 points = 5.4% shrink ≈ 54 bu, plus 4–8¢/point drying.
-- Difference ≈ 5.4% of gross (≈ $243 per 1,000 bu at 450¢) that sorghum never pays as shrink; the
-  12% `high moisture` grade haircut still applies to both.
+- Day 365 Night: `advanceFieldCrop` (`crop-completion.ts:1853`) does not clear an annual
+  sorghum `cropStand`; the stand carries into year 2 and blocks planting
+  (`FIELD_OCCUPIED`). Zone stands are handled by `advanceZoneTick` (`crop-zones.ts:708`)
+  with the same persistence. No lot/revenue is minted.
+- `field.weedSeedbank`, `compaction`/deep compaction, `fieldHistory`, `state.inventory`
+  lot `moisturePct`/`grade`/`storageQuality`, `ledger`/`finance` all persist to day 365
+  and 730; no reset branch was found.
+- Completion settlement runs once on the `active`→`complete` transition; zone commits use
+  idempotent commit bits (`scheduler/index.ts`). `settle_elevator` guards duplicates with
+  `elevatorSettlementTicketId` / `ALREADY_SETTLED` (`logistics.ts:1538`, `:1737`).
+- `computeNav` and `scoreFarmRun` read the same persisted cash/inventory/debt truth;
+  `assertStateInvariants` is called per tick. (Not runtime-executed.)
 
-## Authorized probe evidence
+## Historical-only prior findings
 
-**None.** No operator authorization was present, so no fixed-seed dispatcher probe was recorded and
-no probe digest was produced (`src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` would
-refuse without one).
+- Prior consequence report (2026-12-28) had no runtime probes. Its F-01, F-02, F-04, F-05
+  and F-06 remain open (re-filed as F-02, F-03, F-04, F-06, F-05 respectively). Its F-03
+  (July 5 frost projection) is resolved in outcome; a residual fixed-rate approximation
+  remains as F-07.
+- Prior entity-readiness report: `weatherYearFor` and `advanceStandDayWithClimate` still
+  have no production caller outside tests (declarations at `weather.ts:1782`,
+  `phenology.ts:1263`).
+- New this pass: F-01 (default zoned path bypasses the explicit Ky curve and calibrated
+  planting pricing).
 
-## Replay and year-boundary assertions (to run when authorized)
+## Unverified / out of scope
 
-1. Replay seed 1 twice and assert identical `stateHash` chains; repeat seeds 2 and 3.
-2. Hot dry site, same seed, `sorghum` versus `corn`: assert the sorghum yield fraction is at least corn's at flowering for the same ET ratio, and record whether the shared legacy water term masks it.
-3. Jul 5 planting: assert the stand cannot reach `mature` before the seeded first frost and ends `failed` with `deathCause: 'frost'`.
-4. Day 365 diff: no reset of `cropStand`, `weedSeedbank`, `fieldHistory`, lot moisture/grade, contracts, term loans or NAV.
-5. Never-harvest then rollover: assert the field refuses planting (`FIELD_OCCUPIED`) and that the successor fitness factor is 1 today (expected 0.94 after F3/F4).
-6. Wet harvest then bin: assert Night shrink posts exactly one losses/inventory entry per Night and the ticket net reconciles to cash.
-7. 730-day run: assert no harness fault from a carried-over sorghum stand and a terminal outcome is produced.
-
-## Explicit non-re-probed statements
-
-- No dispatcher success is asserted; every reachability claim is a source trace.
-- Economic figures are catalog inputs and source-derived arithmetic, not realized outcomes.
-- Seeds 2/3, the 730-day run and `realism_v1` hot/dry/frost-tail probes were **not executed**.
-- The prior sorghum audit is historical and was not used as current proof.
+- No dispatcher run, so realised NAV, ledger postings, alert firing order, exact GDD
+  accrual under `realism_v1` grid coupling and second-season termination are not
+  runtime-confirmed.
+- Neighbour/off-farm spread is bounded by `OFF_FARM_SPREAD_SCOPE`; not part of this crop's
+  lot propagation.
+- The raster grid/hail/spray spatial kernels were not exercised; only the zoned/whole-field
+  scalar paths were read.

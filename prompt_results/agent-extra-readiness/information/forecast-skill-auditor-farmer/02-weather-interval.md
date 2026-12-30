@@ -1,29 +1,86 @@
-# Stage 2 — Weather interval: are calibrated bands real and do they age toward the realized day?
+# 02 — Weather interval: does `forecastWeatherWithConfidence` produce calibrated intervals that age toward the realized day?
 
-## Documented contract
+Lens: the interval must be real (derived from the same seeded truth), widen with horizon, and be
+scored against the day that actually settles.
 
-`lat.md/weather.md#Forecasts`: `forecastWeather` requires target day 1–365, horizon 0–7 and `issuedDay === targetDay - horizonDays`; it reads truth from `dailyWeather` (or `weatherForField` with a field) and perturbs with normal noise scaled by `forecastErrorScale(horizonDays) = 0.05 + 0.12 * horizonDays` (±5 °C temp, ±20 mm precip, ±30 pp humidity). `forecastWeatherWithConfidence` wraps the point in p10/p50/p90 using `CENTRAL_80_Z = 1.28155`. Intervals never invert; `tightenForecastInterval` narrows without clipping negative temperature p10 to zero; coverage scores only past target days.
+**Result: the interval mechanics are live and correctly shaped, but the regional path is
+climate-regime-blind, so it is not calibrated against the weather the farm actually experiences
+on non-neutral years (seed 1 is a drought year). This is the headline defect.**
 
-## Source-verified trace (live caller chain)
+## Live callers
 
-- `engine/weather.ts#forecastWeather` (`:604`): validates target/horizon/issuedDay (`:611-634`), resolves truth (`:635-656`), applies scaled noise (`:657-669`), floors/clamps (`:670-687`). `forecastErrorScale` (`:1746`) = `0.05 + 0.12*horizonDays` — **band width genuinely shrinks as horizon → 0**.
-- `engine/weather.ts#forecastWeatherWithConfidence` (`:691`) → `forecastInterval` (`:1751`) builds p10/p50/p90 with `CENTRAL_80_Z` (`:238`), floors physical minima and raises p90 to at least p10 (`:1759-1767`). Verified live.
-- **Live consumers**:
-  - `tools/registry/observe.ts:555` (`get_observation`) generates 1..N-day bands and tightens/coarsens them (`:566,572,585-599`).
-  - `engine/observe-alerts.ts#publishedForecastBand` (`:2095`) and `#forecastBandDay` (`:2115`) copy every variable into a published band; used by `observe-alerts.ts:2122,2144,2218` and `engine/observe-views.ts:3790-3822`.
-  - `tools/registry/info-advice.ts:129,192-196` uses `forecastWeatherWithConfidence` + `tightenForecastInterval` for paid weather reads.
-  - `tools/registry/field-work-advisory.ts:198-255` uses the band width as a pest-advice confidence.
-  - `tools/registry-work-order-harvest.ts#forwardHarvestForecastMinC` (`:208-228`, called `:521,862`) uses forecast tMin to gate harvest work orders.
+`src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` has these live callers:
 
-## What works
+- `src/farmbench/tools/registry/observe.ts:626` — `get_weather_forecast` (the public 1–7 day read).
+- `src/farmbench/engine/observe-views.ts:5897` — field `weatherOutlook` (bands).
+- `src/farmbench/engine/observe-views.ts:3435` — `weather.forecastOutlook` via `forecastBandDay`.
+- `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`, `#publishedForecastBand`.
+- `src/farmbench/tools/registry/field-work-advisory.ts:206` — pest pressure advisory.
+- `src/farmbench/tools/harvest-gates.ts:125` — `forwardHarvestForecastMinC` (sugar-beet frost gate).
+- `src/farmbench/tools/registry/info-advice.ts:134` — paid weather advice.
+- `src/farmbench/tools/registry/foundation.ts:377` — livestock processor pickup risk.
 
-- Intervals are **real**: seeded, horizon-scaled, banded at the central 80%, physically floored and non-inverted, and demonstrably consumed by multiple live tools and observation paths. They age toward the realized day by construction.
+The helper is therefore not dead: it drives the observation bands, the 7-day read, and decision
+gates.
 
-## What is broken / missing for an AI agent
+## Interval shape (runtime-probed, seed 1)
 
-- **Truth basis differs by caller.** `tools/registry/observe.ts:555-560` calls `forecastWeatherWithConfidence(seed, targetDay, horizonDays, issuedDay)` with **no `field`/`climate`/`yearIndex`**, so `forecastWeather` reads `dailyWeather(seed, targetDay)` (year-0, neutral-regime baseline; `engine/weather.ts:647-648`). By contrast `tools/registry/field-work-advisory.ts:203-216` passes `climate: input.state.climate` and `yearIndex`, so its forecast truth is field-level, regime-aware weather (`weatherForField`). Settlement truth is `engine/weather.ts#weatherForStateRead` (`:2125`) with the persisted regime. Thus the band the agent sees, the band used for advice, and the value used for scoring come from three different truth bases in a regime year.
-- No helper in this stage is dead: `forecastWeather`, `forecastWeatherWithConfidence`, `tightenForecastInterval`, `publishedForecastBand` and `forecastBandDay` all have live callers. (`engine/observe-alerts.ts#standardCellWeatherFor` is advisory-only but out of this lens; it is documented as such in `lat.md/weather.md#Field weather`.)
+`probes/probe-forecast-loop.seed1.out` → `weatherInterval`:
 
-## Fix
+| Horizon | `tMaxC` p10/p50/p90 | width |
+|---|---|---|
+| 1 | 10.4 / 12.6 / 14.8 | 4.4 |
+| 2 | 6.0 / 9.8 / 13.6 | 7.6 |
+| 3 | 5.4 / 10.6 / 15.8 | 10.4 |
+| 7 | -5.0 / 6.4 / 17.8 | 22.8 |
 
-Thread `state.climate`, `clock.yearIndex` and (when available) the climate catalog into the `get_observation` forecast call via `ForecastFieldOptions`, exactly as `field-work-advisory.ts` does, so the published band and settlement truth share one regime. Keep the band/advisory basis (`settlementInput:false`) unchanged — only the truth resolver should be aligned.
+- Width grows linearly with horizon because `forecastErrorScale(h) = 0.05 + 0.12*h` and the band
+  is `±CENTRAL_80_Z * scale * per-variable-sd` (`src/farmbench/engine/weather.ts:1815-1870`).
+- `p10 ≤ p50 ≤ p90` holds because `forecastInterval` raises `p90` to at least `p10` after a
+  floor. Source: `src/farmbench/engine/weather.ts#forecastInterval`.
+- The noise draw is shared by `forecastWeather` and the band width, so at horizon 0 the band is
+  narrow and the point converges to the truth. `probes/probe-forecast-loop.seed1.out` shows the
+  field `weatherOutlook` at horizon 0 with p10/p50/p90 `-1.1 / -0.8 / -0.5 °C` and the settled
+  value alongside.
+
+## The calibration defect (High, F-01)
+
+`forecastWeather` resolves regional truth with `dailyWeather(seed, targetDay)`
+(`src/farmbench/engine/weather.ts:713-714`). `dailyWeather` is the neutral generator. The real
+settled day, and the calibration report, resolve through `weatherForRunDay`
+(`src/farmbench/engine/weather.ts:2109`), which applies `climateRegimeForYear(seed, yearIndex)`
+even when `state.climate.regime` is absent. For seed 1, year 0 resolves to `drought`
+(`probes/probe-coverage-basis.seed1.out`), applying a temperature shift and precipitation
+multiplier.
+
+Measured on seed 1 (horizon 1, days 20–60, `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence`):
+
+- Coverage of the neutral baseline: **34/41 = 83.0%** (matches the nominal 80%).
+- Coverage of the regime truth actually realized: **7/41 = 17.1%**.
+- Mean `tMaxC` bias against the regime truth: **-2.12 °C**.
+
+Same on a single day (probe `probe-coverage-basis.seed1.out`): day 3 neutral base `10.8 °C`,
+realized drought-regime truth `12.8 °C`, tool p50 `9.8 °C`, calibration actual `12.8 °C`.
+
+Affected surfaces, all of which pass no climate/year to the regional path:
+
+- `get_weather_forecast` (`tools/registry/observe.ts:626`).
+- `weather.forecastOutlook` (`engine/observe-views.ts:3435`): it supplies
+  `field: { yearIndex, climate }` **without `fieldId`**, and `forecastWeather` discards
+  `climate`/`yearIndex` whenever `fieldId` is absent (`weather.ts:713`).
+- `forwardHarvestForecastMinC` (`tools/harvest-gates.ts:125`).
+
+Field-scoped forecasts (`fieldId` present, e.g. `field weatherOutlook`) call `weatherForField`
+→ `weatherForRunDay`, so they do apply the regime and match realized weather. The farm
+therefore has two forecast realities: field-scoped (correct) and regional (neutral).
+
+Fix: in `forecastWeather`, when `fieldId` is absent, resolve `weatherForRunDay({seed, climate:
+field?.climate, yearIndex: field?.yearIndex ?? 0, day: targetDay})` instead of `dailyWeather`;
+have `get_weather_forecast`, `forecastOutlook` and `forwardHarvestForecastMinC` pass the state's
+`climate` and `yearIndex`. Also pass `state.climate` into `forecastCalibrationReport` /
+`forecastIntervalCoverageAllVariables` so forecast and score use one basis.
+
+## Verdict for this stage
+
+The interval is real and ages correctly with horizon. On seed 1 the regional interval is not
+calibrated against realized weather because it ignores the active climate regime.

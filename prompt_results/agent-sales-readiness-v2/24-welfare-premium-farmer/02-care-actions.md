@@ -1,51 +1,90 @@
-# Stage 2 - Care actions
+# 02 — Care actions: do they actually move the welfare score?
 
-**Question:** can the agent take care actions that actually move the welfare score upward?
+Stage question: can an agent take care actions through the public tools that
+raise the welfare score and therefore raise the sale multiplier?
 
-## What the docs promise
+## Design intent
 
-- `lat.md/community-welfare.md#Animal care`: `CARE_TASK_SPECS` publishes hours, cash cost and health delta for all 15 tasks; `careStatus` penalises feed/water gaps and stale bedding; "Care ledgers feed welfare scoring and livestock health without changing market math."
-- `lat.md/livestock-systems.md#Welfare and husbandry`: the welfare index is one derived 0..100 score; components are capped so good housing cannot offset cruelty; the facilities component is bounded `4+3+3`.
-- `lat.md/community-welfare.md#Housing and pasture`: housing kind sets the welfare points (free-range/pasture 20, confinement 12).
+`lat.md/community-welfare.md#Animal care` publishes the care ledger:
+`CARE_TASK_SPECS` (feed, water, bedding, clean, vaccinate, deworm, foot_trim,
+shear, inspect, vet, dispose, milking, tank_check, breeding, pond) and says
+"care ledgers feed welfare scoring and livestock health without changing market
+math". "Market math" here means the base catalog price; the welfare multiplier
+is the bridge. `lat.md/livestock-systems.md#Welfare and husbandry` lists the
+welfare score components: space, housing, health, bedding/SCC, care, facilities
+and routine procedures.
 
-## Trace (tool -> state -> welfare component)
+## Source trace
 
-1. Tool: `husbandry_task` (`src/farmbench/tools/registry/animal-care.ts:364`, phase `M/A/E`, `available: state.livestock.length > 0`). It accepts `task` (or `action`/`type`), validates it with `isCareTask`, charges the published cash cost and crew hours, then calls `src/farmbench/engine/care.ts#recordCareTask` (`animal-care.ts:603`) and `creditCareReserves` (`animal-care.ts:607`).
-2. `recordCareTask` (`care.ts:515-592`) stamps `lastFed/lastWaterCheck/lastBedding/lastVet/lastInspection/lastShear` per task, appends to the bounded 20-record ledger (`MAX_CARE_TASK_RECORDS`), and raises `healthPct` by the task's `healthDelta` once per day (`careTaskClaimedThisDay`, `care.ts:498-509`).
-3. `herdWelfare` (`src/farmbench/engine/livestock-welfare.ts:93`) reads the ledger through `careStatus` (`care.ts:399-450`):
-   - `healthScore = round(healthPct * 0.2)` (`livestock-welfare.ts:59-61`, max 20);
-   - `beddingScore` 10 / 3 / 6 from `lastBeddingDays` for poultry (`livestock-welfare.ts:146-154`);
-   - `careScore = 10 - round(healthPenaltyPerDay * 4)` when a ledger exists, else 7 (`livestock-welfare.ts:166-179`);
-   - `procedurePoints = round((husbandryProcedureScore - 0.5) * 6)` (`livestock-welfare.ts:195-196`).
-4. The same ledger feeds `get_herd_status` (`foundation.ts:488`) and the sale-side `careStatus` readout in `husbandry_task`'s result (`animal-care.ts:865-869`).
+- `src/farmbench/engine/care.ts#careStatus` computes `lastFedDays`,
+  `lastWaterDays`, `lastBeddingDays`, `healthPenaltyPerDay` and `neglected` from
+  the persisted ledger (`herd.care`).
+- `src/farmbench/engine/livestock-welfare.ts#herdWelfare` folds the ledger into
+  `careScore = clamp(10 - round(healthPenaltyPerDay * 4))` and, for layers, a
+  `beddingScore` of `10` when bedding is fresh, `6` when never recorded and `3`
+  when stale (`> 7` days).
+- Live writers: `manage_livestock action=feed` →
+  `registry-livestock.ts#feedLivestock` → `recordCareTask(..., 'feed')`;
+  `manage_livestock action=water` → `#waterLivestock` →
+  `recordCareTask(..., 'water')`; `husbandry_task` →
+  `src/farmbench/tools/registry/animal-care.ts` → `recordCareTask` for
+  water/bedding/clean/vaccinate/deworm/foot_trim/shear/inspect/vet/dispose;
+  `manage_livestock action=collect/clean_incident/remediate_pen` also write the
+  ledger (`registry-livestock.ts:2545,3051,3332,3443`).
+- Preconditions: `husbandry_task task=water` needs the `water_system` structure
+  and fails closed (`PREREQUISITE` / `WATER_EMPTY`); `manage_livestock
+  action=feed` needs a matching ration lot (`INSUFFICIENT_INVENTORY`);
+  `husbandry_task` binds crew hours (owner or a qualified, rested worker).
 
-## What works
+## Runtime evidence (`--seed 1`, arm `CARE`)
 
-- Care is genuinely state-changing. Probe P2: `husbandry_task {herdId:'H-001', task:'bedding'}` returned `OK` and moved welfare **80 -> 87** (`bedding` 6 -> 10, `care` 7 -> 10). The score is recomputed live from the ledger, not from a caller label.
-- Feed and water credit real reserves from inventory/water systems: probe P3 fed and watered H-001, `feedReserveKg` 0 -> 6.6, `waterReserveL` 0 -> 15, and egg output went from 0 to 45.5 then 93 units - i.e. care unlocks production, not just a score.
-- The starting farm is equipped for the loop: one layer herd (60 head, day 126), 2000 kg `layer-ration`, 1000 kg `straw-bedding`, a `water_system` structure and 10,000,000 cents cash (probe).
-- Costs are published and bounded; a duplicate same-tick claim is refused before paying twice (`careTaskClaimedThisTick`, `care.ts:478-490`; handler check at `animal-care.ts:528-545`).
+Starting state: herd `H-001`, 60 layers, confined, health 100, no care ledger.
 
-## What is broken or missing
+| step | tool call | result |
+|---|---|---|
+| before | — | score **80**, band `good`, multiplier **1.034**; care 7, bedding 6 |
+| feed | `manage_livestock {action:'feed', inventoryLotId:'L-002', quantityKg:50}` | `OK` |
+| water | `husbandry_task {task:'water', operatorId:'W-owner'}` | `OK` |
+| bedding | `husbandry_task {task:'bedding', operatorId:'W-owner'}` | `OK` |
+| vaccinate | `husbandry_task {task:'vaccinate', operatorId:'W-owner'}` | `OK` (−5,000c) |
+| vet | `husbandry_task {task:'vet', operatorId:'W-owner'}` | `OK` (−15,000c) |
+| after | — | score **87**, band `excellent`, multiplier **1.05**; care 10, bedding 10 |
 
-### Trap (documented, but worth flagging to the persona): the first care action *activates* neglect penalties
+`get_herd_status` afterwards reports `hasLedger: true, lastFedDays: 0,
+lastWaterDays: 0, lastBeddingDays: 0, lastVetDays: 0, neglected: false,
+healthPenaltyPerDay: 0, reasons: []`.
 
-`careStatus` penalises feed/water gaps only when a ledger exists (`lastFedDays !== null`). A herd with no ledger is scored `careScore = 7` and cannot be punished retroactively (`care.ts:399-450`, `livestock-welfare.ts:166-173`). Probe P2 shows the flip side: after one recorded task, `hasLedger` becomes true and a missed feed day now costs welfare. This is documented behaviour (`lat.md/community-welfare.md#Animal care`), not a bug, but an agent that does one chore and then stops is worse off than one that never started. It should be stated in the tool description, which currently does not mention it.
+## Verdict: pass
 
-**Fix (small):** append one sentence to the `husbandry_task` description (`animal-care.ts:370-371`) explaining that recording care opens a ledger whose gaps are penalised, and that care should be continued daily.
+- The care ledger is written by the advertised tools and the same ledger moves
+  `careScore` (7 → 10) and `beddingScore` (6 → 10), moving the score 80 → 87 and
+  the multiplier 1.034 → 1.05.
+- The uplift is observable in `get_observation` (`herds[].welfare` and
+  `welfareCertification.herds[].premiumMultiplier`).
+- Costs are posted (vaccinate 5,000c, vet 15,000c; `cashAfter` 9,980,000 from
+  10,000,000), so the care step is a real paid input.
 
-### Notice-only actions in the same enum
+## Gaps / fixes
 
-`inspect` stamps `lastInspection` and writes diagnostics but no welfare component reads inspection staleness for score (only `careStatus.reasons`). That is acceptable as a record-keeping action, but the tool description should not imply it moves the index. The `inspect` default (`animal-care.ts:392-396`, `rawTask` falls back to `inspect`) means an empty `husbandry_task {}` call silently becomes a notice-only action. It should require `task` explicitly or name the default in the description.
-
-**Fix:** make `task` required in the provider schema (or return a `VALIDATION_ERROR` when omitted), and mark `inspect` as record-only in `CARE_TASK_SPECS` metadata.
-
-### Care is capped per task per phase, not per herd
-
-`careTaskClaimedThisTick` is per (herd, task, tick), and the phase crew-hour cap is computed across all herds (`animal-care.ts:489-512`). With many herds the 0.5-2 hour tasks can exhaust a phase; that is intended capacity pressure, but the observation does not surface the remaining crew hours next to the welfare score, so an agent cannot plan the day's care budget from the desk.
-
-**Fix:** publish `phaseCrewHoursRemaining` in `get_herd_status` or the welfare report.
-
-## Verdict for the stage
-
-**Works.** Care actions move the score through real components and unlock production. The missing pieces are disclosure (ledger-activation trap, inspect-only semantics, phase budget), not wiring.
+- **Daily water is a hard prerequisite.** `husbandry_task task=water` needs the
+  `water_system` structure (present at opening); a 16-day seed-1 diagnostic
+  (`probes/probe-winter-water.ts`) with daily feed + water + bedding held
+  health 100 and welfare 87 (with or without a paid `waterAction=thaw`), so
+  plain daily care is sufficient in the opening period. A skipped water day
+  immediately shows a `HERD_HUNGER_THIRST` notice and starts eroding health.
+- **No welfare delta on the care ledger readout.** `get_herd_status` reports the
+  care ages (`care`) but not the resulting welfare score (see finding M-1). An
+  agent must call `get_observation` to see whether a care action moved the score.
+  Fix: include `welfare` in the `get_herd_status` payload
+  (`src/farmbench/tools/registry/foundation.ts`).
+- **Care ceiling is modest for a non-overstocked flock.** Fresh care moves a
+  60-head layer herd from 80 to 87 because space (25) and health (20) already
+  dominate; the reachable ceiling is 87 without procedure records. A
+  `husbandry_task` cannot raise `procedureScore` (only routine procedures such
+  as `tag_id` can). This is documented behaviour (`lat.md/livestock-systems.md`
+  "prepared procedure history"), not a defect — but an agent that only takes
+  care actions cannot reach 100.
+- **No "care action failed" feedback for `feed` when the ration lot is missing
+  in a way that names the enabling tool.** `INSUFFICIENT_INVENTORY` carries
+  `inventoryLotId` and `speciesId` but no `enablingTool`; the agent must infer
+  `order_input`. Low severity.

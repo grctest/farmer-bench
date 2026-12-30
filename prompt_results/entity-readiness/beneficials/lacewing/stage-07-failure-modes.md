@@ -1,60 +1,86 @@
-# Stage 7 - Failure modes and recovery
+# Stage 7 — Failure modes and recovery
 
-Scope: cap, cash, inventory, invalid target, expired release and duplicate release - each must be specific, non-destructive and recoverable.
+**Verdict: Functional on source; refusal payloads are thin (LW-08) and a
+zero-quantity lot can block the default path (LW-02). Runtime not re-probed.**
 
-Scenario: `beneficial-02-lacewing`, ruleset `realism_v1`, F-001 40 acres soybean, release day 140, horizon 365. Not run.
+## Audited entity and scenario
+
+`release_beneficials` with `beneficialId: 'lacewing'` under each failure mode;
+seed `lacewing-audit-2026`, ruleset `realism_v1`, opening `standard`, horizon
+365 days.
+
+## Failure-mode matrix
+
+| Mode | Trigger | Code returned | State destroyed? | Payload / recovery |
+|---|---|---|---|---|
+| Six-release cap | 6 active releases on the field | `RECORD_CAP_EXCEEDED` (`beneficials.ts:152`) | no — returned before ledger/lot | `{fieldId, beneficialId}` only; recover by waiting for an active window to expire or using another field |
+| Insufficient cash | `finance.cashCents < 2200 × acres` | `INSUFFICIENT_FUNDS` (`beneficials.ts:172`) | no | `{fieldId, beneficialId}`; enabling tool is implicitly `sell_spot`/cash sources |
+| Missing explicit lot | `lotId` names a non-matching lot | `INSUFFICIENT_INVENTORY` (`beneficials.ts:161`) | no | `{fieldId, beneficialId}` |
+| Zero-quantity matching lot | a consumed `beneficial:lacewing` lot is matched first | `INSUFFICIENT_INVENTORY` (`beneficials.ts:166`) | no | Blocks the cash-only path even when cash and other lots exist (LW-02) |
+| No active crop | field has no `cropStand` | `NO_ACTIVE_CROP` (`beneficials.ts:144`) | no | `{fieldId, beneficialId}` |
+| Invalid crop/target | e.g. wheat field (no lacewing-targeted guild) | `INCOMPATIBLE_BENEFICIAL` (`beneficials.ts:146`) | no | `{fieldId, beneficialId}`; recover via `beneficialEligibility` in observation |
+| Unknown beneficial id | `beneficialId: 'nope'` | `UNKNOWN_PRODUCT` (`field-work.ts:1890`) | no | does not list valid ids (LW-08) |
+| Unknown field | field id absent | `UNKNOWN_FIELD` (`beneficials.ts:139`) | no | `{fieldId, beneficialId}` |
+| Duplicate same-day | same field + same beneficial already released today | `PRECONDITION_FAILED` with `data.code: 'DUPLICATE_RELEASE'` (`field-work.ts:1897-1910`) | no | reason text present |
+| Missing required args | no `fieldId` or no `beneficialId` | boundary `VALIDATION_ERROR` (required alternatives, `registry.ts:578`) | no | named path in issues |
+| Night / wrong phase | clock phase night or reflection | `PHASE_NOT_ALLOWED` (dispatcher phase gate) | no | `enablingTool: 'advance_one_day'` on phase rejection |
+| Expired release | day > `untilDay` or new year | not an error — an expired release simply drops out of `activeBeneficialReleaseView` and `beneficialSuppression` returns 1; a new release is allowed | n/a | re-release permitted; the old record references no active state |
+
+## Non-destructiveness
+
+Every rejection path in `releaseBeneficials` (`beneficials.ts:129-205`) returns
+`{ ok: false, code }` **before** `postLedgerEntry` or `consumeBeneficialLot`, and
+the handler returns the original `state` object for every non-OK result. The
+dispatcher boundary also validates the required alternatives before the handler
+runs, so malformed calls cannot reach a mutation.
+
+## Recovery paths
+
+- Cap: wait for an active window to expire (or spray a broad-spectrum
+  insecticide if appropriate), or choose another field; `beneficialCap` in the
+  field observation reports `remaining`.
+- Cash: raise cash (harvest/sale/loan), then retry; the cost is
+  `2,200 × acres`.
+- Inventory: pass a valid `lotId` (or order a fresh `beneficial:lacewing` lot);
+  the zero-quantity lot issue (LW-02) means an agent that consumes one lot
+  must pass an explicit lot id or repair the lot list.
+- Incompatibility: read `beneficialEligibility` in observation; pick a field
+  whose crop has a targeted guild (`soybean` for aphid/corn rootworm hosts).
+- Duplicate: wait until the next day; only same-day duplicates are refused.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | every refusal code is a registered tool result code (`isKnownToolCode`) | source-verified | Pass |
-| Reachable | all checks run before any ledger or inventory mutation | source-verified | Pass |
-| Executed | dispatcher wraps them as `rejected` envelopes and witnesses the unchanged state hash | source-verified | Pass |
-| Effective | codes are specific (`RECORD_CAP_EXCEEDED`, `INSUFFICIENT_CASH`, `INSUFFICIENT_INVENTORY`, `INCOMPATIBLE_BENEFICIAL`, `DUPLICATE_RELEASE`, `NO_ACTIVE_CROP`, `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`) | source-verified | Pass with BEN-W17 |
-| Observable | observation publishes `maxActivePerField`, days remaining and the enabling tool | source-verified | Pass |
-| Recoverable | each path has a next action, except the emptied-lot dead end (BEN-W6) and the closed-ledger harness fault (BEN-W12) | source-verified | Partial |
+| Claim | Class | File / symbol |
+|---|---|---|
+| Cap rejection is pre-charge | `source-verified` | `beneficials.ts:152` |
+| Cash rejection is pre-charge | `source-verified` | `beneficials.ts:172` |
+| Inventory rejection is pre-charge | `source-verified` | `beneficials.ts:156-166` |
+| Incompatibility refusal precedes the ledger | `source-verified` | `beneficials.ts:146`; `beneficialTargetsCrop` |
+| Unknown product/field codes | `source-verified` | `field-work.ts:1890`; `beneficials.ts:139` |
+| Duplicate same-day refusal | `source-verified` | `field-work.ts:1897-1910` |
+| Zero-quantity lot blocks default path | `source-verified` | `beneficials.ts:156-166` |
+| Expired release is inert and re-releasable | `source-verified` | `isActiveBeneficialRelease`; `beneficialCapSummary` |
 
-## Failure enumeration
+## Required trace summary
 
-| Failure | Where | Code and data | Destructive? | Recovery |
-|---|---|---|---|---|
-| Six active releases | `releaseBeneficials` cap check | `RECORD_CAP_EXCEEDED` `{fieldId, beneficialId}` | No | Wait for expiry, spray to retire, or use another field; `daysRemaining` is published |
-| Insufficient cash | `releaseBeneficials` cash check | `INSUFFICIENT_FUNDS` canonicalised to `INSUFFICIENT_CASH` (rawCode kept) | No | Sell grain / borrow / cheaper field |
-| Named lot missing | `releaseBeneficials` lot match | `INSUFFICIENT_INVENTORY` `{fieldId, beneficialId}` | No | Order input or omit `lotId` |
-| Matching lot empty | same | `INSUFFICIENT_INVENTORY` | No | Pass the id of a stocked lot; the empty lot is not named (BEN-W17) and may be the only lot (BEN-W6) |
-| Invalid beneficial id | tool pre-check | `UNKNOWN_PRODUCT` `{beneficialId}` | No | Use a published id from `catalogues.beneficials` |
-| Crop with no targeted guild | `beneficialTargetsCrop` | `INCOMPATIBLE_BENEFICIAL` `{fieldId, beneficialId}` | No | Plant a soybean/corn stand or use a matching organism; the tool does not name which crops |
-| No planted stand | `releaseBeneficials` | `NO_ACTIVE_CROP` | No | Plant first |
-| Unknown field | `releaseBeneficials` | `UNKNOWN_FIELD` | No | Use a valid field id |
-| Expired release | active predicate | not an error: record is hidden and off the cap | N/A | Release again |
-| Duplicate same day | tool handler | `PRECONDITION_FAILED` with `code: 'DUPLICATE_RELEASE'` and a reason | No | Retry the next day |
-| Ledger period closed | `postLedgerEntry` throws `TypeError` | `HARNESS_ERROR` (classified as a harness fault) | No state change | None surfaced; the attempt records a harness fault (BEN-W12) |
-| Wrong phase | dispatcher phase gate | `PHASE_NOT_ALLOWED` with declared phase and `enablingTool: advance_one_day` | No | Wait for M/A/E |
-| Round budget | dispatcher | `ROUND_BUDGET_EXHAUSTED` | No | End the phase |
-| Three identical failures | dispatcher | `LIMIT_REACHED`, locked for the phase | No | Change the call or wait for the next phase |
-
-## Trace
-
-| Field | Reading |
+| Trace item | Value |
 |---|---|
-| Tool / schema | `release_beneficials` |
-| Registration / availability | M/A/E; no state predicate |
-| Handler | `release_beneficials.invoke` duplicate guard and error projection |
-| Engine mutation | `releaseBeneficials` ordered guards, then ledger/lot/field writes |
-| Scheduler / Night caller | none (the agronomy tick only reads the record) |
-| Persisted state / invariants | no partial write on refusal; `assertStateInvariants` runs on the returned state at the dispatcher |
-| Observation | `catalogues.beneficials.maxActivePerField`, `beneficialReleases[].daysRemaining`, `enablingTool` |
-| Ledger / NAV settlement | no posting on refusal; on success the expense posts once |
-| Exact source symbols | `releaseBeneficials`, `beneficialReleasedToday`, `rejectedToolEnvelope`, `classifyToolError`, `postLedgerEntry`, `envelope` |
-| Evidence class | source-verified; no runtime probe |
+| Public tool / action | `release_beneficials` |
+| Exact schema | stage-2 schema |
+| Registration / availability | stage 2 |
+| Handler | `field-work.ts:1876`; `beneficials.ts#releaseBeneficials` |
+| Engine mutation | none on rejection |
+| Scheduler / Night caller | n/a (synchronous) |
+| Persisted state / invariants | state returned unchanged on rejection |
+| Observation / alert | `beneficialEligibility` publishes refusal reasons before calling |
+| Ledger / NAV settlement | no posting on rejection |
+| Evidence class | `source-verified` (runtime not re-probed) |
 
-## Findings
+## Notes
 
-- **BEN-W6 (Medium)** - an emptied lot blocks later releases; the only escape is an explicit stocked `lotId`.
-- **BEN-W12 (High)** - a release after `close_period` throws a plain `TypeError` from `postLedgerEntry`, which `classifyToolError` maps to `HARNESS_ERROR` (harness fault) instead of a specific domain rejection such as `PERIOD_CLOSED`.
-- **BEN-W17 (Low)** - `INSUFFICIENT_INVENTORY` does not identify the blocking lot or the recovery.
-
-## Verdict
-
-Failure modes and recovery: **Partial.** The cap, cash, crop, stand, duplicate and phase paths are specific and non-destructive. The emptied-lot dead end and the closed-ledger harness fault are the material exceptions. No refusal was exercised at runtime.
+- There is no caller-supplied `pestId`; a release targets the fixed
+  `BENEFICIAL_PROFILES.lacewing.targetPestIds` and the crop compatibility gate
+  is the effective "invalid target" boundary.
+- `beneficialFieldEligibility` (observation) does not check cash or inventory,
+  so an agent may see `eligible: true` and only learn of
+  `INSUFFICIENT_FUNDS`/`INSUFFICIENT_INVENTORY` at call time (LW-10).

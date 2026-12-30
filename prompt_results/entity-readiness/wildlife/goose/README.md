@@ -1,49 +1,47 @@
-# Goose (`goose`) — individual-entity readiness audit
+# Goose pressure — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/wildlife-02-goose.md`
-- Entity: `goose` vertebrate pressure — Geese, peak day 120, spread 90, vulnerable days 0–150, 0.03 damage/animal-day, hosts corn/soybean/wheat.
-- Method: source-first. Every material claim below is **source-verified** against current `src/`, `lat.md/`, `README.md` and `CHANGELOG.md`. The prior report in this folder was read only as a **historical** lead; it establishes no current status.
-- **No runtime probe was performed** (fixed-seed dispatcher probe skipped per operator instruction; no tests, no check chain, no model provider). Nothing here is **runtime-probed**. Committed artifacts are treated as dated **committed-artifact** evidence only.
+Audit of the single vertebrate pressure `goose` (Geese: peak day 120, spread 90, active days 0–150, 0.03 damage/animal-day) for prompt `prompts/plan-prompt/wildlife-02-goose.md`.
 
-## Fixed audit persona (for any evidence used; not executed)
+Audit date: 2026-12-29. Evidence is re-derived from current `src/` and `lat.md/` only. No `bun test`, full check chain or live model provider was run. No fixed-seed public-dispatcher probe was executed (no explicit operator authorization), so all runtime success remains unverified.
 
-| Item | Value |
-|---|---|
-| Seed | `farmbench-audit-goose-1` (fixed seed chosen for this audit; no runtime draw made) |
-| Ruleset | Benchmark standard ruleset — realism_v1 spatial defaults (1 m raster, 1–6 zones, grid on), seed-isolated `wildlife` RNG stream |
-| Opening scenario | Standard opening farm with a planted goose-host field (corn planted ~day 121) plus a fallow comparison field |
-| Horizon | 365 days × 4 phases = 1,460 ticks, terminal state at day 365 |
-
-## Overall verdict
+## Verdict
 
 **Partially functional.**
 
-- **Technical support:** the goose seasonal pressure, economic-threshold floor, capped damage path into persisted field quality, controls, observations and alerts are all live and wired at source. Four defects remain: a stale-sighting hidden-pressure leak with an exact published damage factor, a payback guard priced off the 0.18 cap rather than the per-day damage path, and a 59-day seasonal overhang that advertises goose pressure outside its damage window, plus an unverified economics/repeatability proof.
-- **Economic viability:** **not verifiable** from source alone. Source arithmetic actually shows the payback guard overstates goose damage avoided by roughly two orders of magnitude (WLD-G2), so a fixed-seed profit/repeat season cannot be claimed successful.
+- **Technical support — partially supported (source-verified).** The three public tools (`scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`), the seeded seasonal draw, the control cost/decay/cap surface, the `wildlifeFieldFactor` → `fieldPestQuality` damage path into biological yield, the observation/alerts and the invariants all exist in current source. Two gates fail: (a) the status/payback surface falls back to hidden seeded pressure when a sighting is stale or absent and publishes an exact `fieldDamageFactor` (WLD-GOOSE-02); (b) the economic threshold/payback arithmetic is detached from the per-day damage path (WLD-GOOSE-01). Runtime execution was not probed.
+- **Economic result — not viable (source-derived arithmetic).** At goose pressure 1.0 the maximum seasonal yield loss the live damage model can produce is 3% of crop value (≈ 3,000¢/acre at the 100,000¢/acre provisional crop value). The only goose-targeting controls cost 900¢/acre (repellent, 38% efficacy, 30-day persistence) and 3,400¢/acre (bird netting, 70% efficacy, 120 days), so neither can repay under the live damage math; yet the payback guard accepts repellent at pressure ≥ 0.132. See [findings-and-fixes.md](findings-and-fixes.md) and [stage-08-profit-invariants.md](stage-08-profit-invariants.md).
 
-## Severity summary
+## Evidence summary
 
-| Severity | Count | Finding IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 3 | WLD-G1, WLD-G2, WLD-G4 |
-| Medium | 1 | WLD-G3 |
-| Low | 0 | — |
+| Check | Result |
+|---|---|
+| `goose` profile fields | verified (`peakDay 120`, `spreadDays 90`, `vulnerable 0–150`, `0.03`) |
+| Caps / constants | verified (`0.18`, `100_000`, `4`, `12`, `30`) |
+| Public wildlife tools | 3 registered, provider-visible, phase-gated |
+| Seeded draw | `wildlife` stream, day+field+year addressed, no baseline |
+| Damage reaches yield | yes — `fieldPestQuality` → `advanceFieldCrop` → `biologicalYieldPerAcre` |
+| Hidden-truth leakage | present in public status / install payback paths |
+| Economics | **fails source arithmetic** (threshold mispriced by exposure days) |
+| Runtime probe | not performed |
 
-## Stage index
+## Report contents
 
-| # | Document | Verdict |
-|---|---|---|
-| 1 | `stage-01-identity-profile.md` | pass |
-| 2 | `stage-02-seeded-pressure.md` | pass |
-| 3 | `stage-03-threshold-floor.md` | pass |
-| 4 | `stage-04-live-damage.md` | partial — WLD-G1 |
-| 5 | `stage-05-control-install.md` | partial — WLD-G1, WLD-G2 |
-| 6 | `stage-06-observation-alerts.md` | partial — WLD-G1, WLD-G4 |
-| 7 | `stage-07-failure-modes.md` | pass (guards specific and non-destructive; WLD-G1 gate opacity) |
-| 8 | `stage-08-profit-invariants.md` | not verifiable — WLD-G2, WLD-G3 |
+- [verification.md](verification.md) — source anchors, tool/registry trace checks, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-seeded-pressure.md](stage-02-seeded-pressure.md)
+- [stage-03-threshold-floor.md](stage-03-threshold-floor.md)
+- [stage-04-live-damage.md](stage-04-live-damage.md)
+- [stage-05-control-install.md](stage-05-control-install.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
 
-## Supporting documents
+## Method and evidence classes
 
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regressions.
-- `verification.md` — what was checked, what was not, evidence classes and resolved-since-prior-audit items.
+- `source-verified` — read directly from the current tree on 2026-12-29.
+- `runtime-probed` — none used; no dispatcher or engine run was performed.
+- `committed-artifact` — no committed artifact was treated as current behaviour.
+- `historical` — only used to note that prior placeholder contents were overwritten.
+- Reproducible observation: `wildlifePressure(seed, clock, field)` uses `uniform(seed, 'wildlife', clock.day, rngPhaseCoordinate(yearIndex, 'wildlife', 'field', field.id), speciesIndex)` and `round(raw * max(0, 1 − |day − 120|/90) * 100) / 100`.
+- Reproducible arithmetic: the per-species maximum daily damage is `1.00 × 0.03` (3%), and `MAX_WILDLIFE_DAMAGE_SHARE` is 0.18.

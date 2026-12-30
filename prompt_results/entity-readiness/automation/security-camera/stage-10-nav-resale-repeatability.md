@@ -1,68 +1,77 @@
-# Stage 10 - NAV, resale and repeatability
+# Stage 10 — NAV, resale and repeatability
 
-**Verdict: Fully functional.** The camera is counted exactly once in the
-automation NAV bucket at a condition-scaled capital basis, resale prices the
-same basis, the equipment ledger account is not counted a second time, and
-nothing resets the asset or its rules at the year boundary. (The adjacent
-generator-capacity clearing in SC-16 lives in the power seam, not in the
-camera's NAV.)
+## What was checked
 
-Basis: seed `farmbench` · ruleset `realism_v1` · standard opening (10,000,000¢) ·
-horizon 365 days / 1,460 ticks · no runtime probe (not re-probed).
-
-## Evidence matrix
-
-| Element | What the source shows | Evidence class |
-|---|---|---|
-| Tool/schema | `sell_automation` (`operations`, `M/A/E`, explicit closed schema with `assetId`); `get_nav_breakdown` publishes the buckets; `buy_automation` for the purchase. | source-verified |
-| Registration / availability predicate | One entry each, no `available`/`prerequisite`. | source-verified |
-| Handler | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` order 76.5 (sell): reads the asset for echo data, then `sellAutomationAsset`. | source-verified |
-| Engine mutation | `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`: proceeds `round(capital × condition/100)`, one `cash` debit / `equipment` credit, asset removed, power cleared only for the generator kind. | source-verified |
-| Scheduler / Night caller | Wear and annual maintenance are the only other writers; no year-boundary reset exists (all writers are buy/use/service/sell/maintenance). | source-verified |
-| Persisted state / invariants | Asset list and rules persist across years; condition 0 is legal but unsaleable (proceeds 0 → `PRECONDITION_FAILED`). | source-verified |
-| Observation | `get_automation_status` lists the asset and condition; the observation automation view adds `ruleBound`/`lastRun`; the NAV breakdown carries `automationAssets`. | source-verified |
-| Ledger / NAV settlement | NAV: `collectRawSums` adds `automationCapitalCents`; `assembleNav` applies the `automation` haircut and adds it once to the total; `NAV_BUCKET_BASES.automationAssets = 'basis'`; `NAV_BUCKET_PRODUCERS.automationAssets` names the installed-asset seam. The `equipment` ledger account is not summed into any bucket, so cash conversion to the asset and back is NAV-neutral at equal condition. | source-verified |
-| Exact source symbol | `automationCapitalCents`, `navAssetTotalCents`/`NavBreakdown.automationAssets`, `sellAutomationAsset`, `NAV_BUCKET_PRODUCERS` | source-verified |
-| Evidence class | All rows source-verified; runtime not re-probed. | source-verified |
+- **NAV.** `automationCapitalCents` (`scoring.ts:376`) sums
+  `round(profile.capitalCents × condition / 100)` over installed assets — the
+  camera is worth 400,000¢ at 100 and 0¢ at 0. It is a distinct
+  `automation` bucket in `computeDetailedNav` (`scoring.ts:915, 957`),
+  assembled at `:1010` and included in both bases (`NAV_BUCKET_BASES`
+  `automation: 'basis'`, `NAV_BUCKET_PRODUCERS` maps it to
+  `extendedSystems.automationAssets.assets`).
+- **Not double-counted.** The `equipment` ledger account is not read by
+  `computeDetailedNav` (only `receivables`, `prepaid_expenses`,
+  `prepaid_taxes`, `accounts_payable`, `taxes_payable` are read from the
+  ledger); machinery is derived from `state.machinery.machines`; structures
+  from `state.structures`; the power seam contributes only through the opt-in
+  `powerContinuityCents` bucket (which deducts automation capital when
+  `availabilityFactor < 1`), not as a second asset count.
+- **Forced liquidation.** `FORCED_LIQUIDATION_HAIRCUTS.automation = 0.6`
+  (`scoring.ts:1177`); `terminalSettlementPayout` recovers automation into the
+  `equipment` recovery pool (`scoring.ts:1847`). Purchasing at 100% therefore
+  costs 160,000¢ of forced-liquidation NAV immediately (400,000 × 0.4).
+- **Resale.** `sell_automation` (`operations.ts:831`) → `sellAutomationAsset`
+  (`automation-assets.ts:602`): proceeds = `round(capitalCents × condition /
+  100)`; posts `cash` debit / `equipment` credit; removes the asset; for a
+  generator it rebuilds the power seam from remaining sources (not applicable
+  to the camera); no caller price is accepted.
+- **Maintenance / cash.** Annual maintenance debits `utilities`/`cash`
+  (`chargeAutomationAnnualMaintenance`), service debits `equipment`/`cash`
+  (`serviceAutomationAsset`), purchase debits `equipment`/`credit` cash.
+- **Repeatability across the year boundary.** The asset record keeps
+  `installedYearIndex`, `installedDay`, `conditionPct`,
+  `lastMaintenanceYearIndex`; `assertLeverageState` validates them against the
+  current clock; `assertAutomation` validates the rule list. All of this is in
+  `extendedSystems` / `automation`, which are serialised with the state, so
+  condition, service due and rule binding persist into a second season.
+  `programsState.funds.automation_asset_seq` prevents id reuse.
 
 ## Trace
 
-- **Tool / schema.** Sale takes only `assetId`; there is no caller price.
-- **Registration / availability.** Unconditional.
-- **Handler.** `UNKNOWN_ID` for a missing asset; `PRECONDITION_FAILED` when
-  proceeds are zero; success echoes `proceedsCents`, kind, condition and
-  capital.
-- **Engine mutation.** Removes the asset and posts one balanced entry.
-- **Scheduler / Night caller.** The annual maintenance pass and wear continue
-  to read the same records; the sale removes them from future Nights.
-- **Persisted state / invariants.** A sale at condition 0 is refused, so the
-  asset is never removed for free; the invariant still sees a valid list.
-- **Observation.** The status view after a sale no longer lists the asset; the
-  NAV breakdown drops the bucket by exactly the proceeds.
-- **Ledger / NAV settlement.** At the same condition, purchase and sale are
-  each NAV-neutral (cash ↔ automation). Wear reduces NAV by 4,000¢ per point
-  on a 400,000¢ camera; service restores it for 300¢ per point.
-- **Repeatability.** A second season reads the persisted `conditionPct`,
-  `lastMaintenanceYearIndex` and the rule list unchanged; the day-1 maintenance
-  pass charges again for the new year.
-- **Exact source symbol / evidence.** `scoring.ts:349-359, 816, 904, 963, 986`,
-  `automation-assets.ts:552-619` - source-verified.
-
-## Stage checks
-
-| Check | Result |
+| Step | Detail |
 |---|---|
-| Capital appears once in NAV | PASS (single `automationAssets` bucket) |
-| Maintenance appears once in cash | PASS (`utilities`/`cash` at day 1) |
-| Not double-counted with structure or power buckets | PASS: the automation bucket is separate; a generator's *physical* asset would sit in structures only if registered as infrastructure, which is a different record |
-| Resale is condition-scaled with no caller price | PASS |
-| A second season shows persisted condition, service due and rule binding | PASS by source (no reset writer); not runtime-probed |
+| Public tool / action | `sell_automation` (`operations.ts:831`), `get_automation_status`, `get_nav_breakdown` |
+| Provider schema | `sell_automation` has a hand-written schema with `assetId` (+ `schemaWithExtraArgs`) |
+| Availability | phase `M/A/E`, no predicate |
+| Handler | `operations.ts:831` → `sellAutomationAsset` |
+| Engine mutation | remove asset, ledger cash/equipment, power rebuild for generators |
+| Scheduler / Night caller | annual maintenance at Night; NAV computed in the scoring system |
+| Persisted state | `automationAssets`, `ledger`, `finance.cashCents`, `programsState.funds.automation_asset_seq` |
+| Invariants | `assertLeverageState` (cap, condition, dates), ledger invariants |
+| Observation / alert | `get_automation_status` shows the remaining assets |
+| Ledger / NAV | `automation` bucket; forced haircut 0.6; equipment is not double-read |
+| Exact source symbol | `automationCapitalCents`, `FORCED_LIQUIDATION_HAIRCUTS`, `sellAutomationAsset`, `terminalSettlementPayout` |
+| Evidence class | `source-verified` |
 
-## Notes
+## Evidence matrix
 
-- The camera's full-condition resale equals its purchase capital, so the asset
-  is a capital store rather than a depreciating machine; the economic
-  consequence is in stage 12.
-- `sell_automation` has no lien guard, but automation assets are not used as
-  loan collateral anywhere (`credit.ts` has no automation read), so no pledged
-  asset can be sold here.
+| Claim | Source location | Class |
+|---|---|---|
+| NAV values the camera at capital × condition | `scoring.ts:376-388` | source-verified |
+| Bucket is single-counted | `scoring.ts:915-1010`, `:150`, `:210` | source-verified |
+| Forced-liquidation haircut 0.6 | `scoring.ts:1177` | source-verified |
+| Resale proceeds and ledger movement | `automation-assets.ts:602-698` | source-verified |
+| No caller price on resale | `operations.ts:831-881` | source-verified |
+| State persists across tick/year boundary | `invariants-extra.ts:393-420`, `invariants-advanced-systems.ts:167` | source-verified |
+
+## Finding
+
+- **SC-M5 (Low)**: resale credits `equipment` only by the condition-scaled
+  proceeds, leaving the un-depreciated cost stranded in the ledger account
+  when sold below 100% condition (no `losses` posting). NAV is unaffected
+  because it reads the asset record, but the ledger does not reconcile.
+
+## Outcome
+
+**Fully functional** in source with the Low ledger finding SC-M5.
+

@@ -1,62 +1,36 @@
-# Stage 7 — Negative probe
+# Negative probe
 
-**Question:** assign an unqualified or fatigued operator; does the order stay queued, not bound?
+## Scope
 
-> **Probe status:** per the operator constraint, no fixed-seed `--seed 1` dispatcher/script probe
-> and no test command were executed in this re-run. The answer below is derived from the live
-> code paths and their callers, not from a re-observed run. Historical probe claims in the prior
-> report are treated only as leads.
+Assign an unqualified or fatigued operator; does the order stay queued, not bound?
 
-**Contract (`lat.md`):**
-- `lat.md/scheduler.md#Carry-over and resume` — "an ill, injured, exhausted or unqualified hand
-  is refused with `OPERATOR_EXHAUSTED` and the order stays paused for another worker"; "the
-  scheduler re-checks the bound hand every tick".
-- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` — `delegate_work_order`
-  returns `APPROVAL_REQUIRED` for an over-limit order.
+## Verification
 
-## What works (source-verified, static)
+Probes: `probes/probe-gates.seed1.ts|out`, `probes/probe-queue.seed1.ts|out`, `probes/probe-limits.seed1.ts|out`.
 
-- **Booking refusal, state unchanged:** `tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  returns `{ state, code }` without mutating the order for:
-  `NO_OPERATOR` (:278-284), owner `OPERATOR_EXHAUSTED` (:285-301), owner
-  `OWNER_HOURS_EXCEEDED` (:302-315), hand `OPERATOR_EXHAUSTED` for fatigue/injury/illness
-  (:318-348), `DAILY_HOURS_EXCEEDED` (:349-366), `NOT_CERTIFIED`/`REGULATORY_BLOCK` for spray
-  (:367-403), `INSUFFICIENT_SKILL` for haul (:404-415), `OPERATOR_COMMITTED` (:417-434),
-  `SPECIALTY_REQUIRED` (:435-456), and the shared `operatorQualifiedForOperation` refusal
-  (:457-489).
-- **Tool surface:** `tools/registry/scheduler.ts#activate_work_order` (:388-450) forwards the
-  unchanged state and code; `resume_work_order` (:1312, :1368-1386) re-checks qualification and
-  returns `OPERATOR_EXHAUSTED` without rebinding; `delegate_work_order`
-  (`tools/registry/delegation.ts:276, 297-317`) refuses an unqualified candidate.
-- **Dispatch refusal:** `runScheduler` selects a candidate only if
-  `operatorQualifiedForOperation` is true (:1283-1302); with no free qualified hand it emits
-  `CAPACITY_SHORTFALL` and the order stays `queued` (:1378-1402). An already-active order whose
-  operator becomes exhausted/injured/ill is paused with `WORK_ORDER_PAUSED` and zero progress
-  (:852-884), and one no longer qualified is paused at :938-962.
-- **Observation confirms:** `get_observation` publishes `operatorQualified: false`,
-  `operatorFatigue`, `daylightLegal`, status and `pausedReason`, so the agent can see that the bind
-  did not happen (observe-views.ts:2084-2127, :4820-4862).
+## What the probes showed (seed 1)
 
-**Live-caller chain:** `tools/registry.ts` spreads `schedulerToolEntries` (:152) and
-`delegation`/`workforce` entries; registry/scheduler.ts:442 → `activateOperationWorkOrder` →
-`operatorQualifiedForOperation`; scheduler/index.ts:2282 → :2528 → :941/:1283-1373.
+| Probe | Setup | Observed result |
+|---|---|---|
+| Unqualified worker | `machine_operator` without `equipment_training`; `activate_work_order` | `REGULATORY_BLOCK` (`required: equipment_training`, `enablingTool: manage_workforce`); order stayed `proposed`; dispatch tick did not bind that worker (bound the qualified owner) |
+| Fatigued worker | `fatigue = 90`; `activate_work_order` | `OPERATOR_EXHAUSTED` (`enablingTool: rest_worker`); order stayed `proposed`; dispatch tick did not bind that worker |
+| Fatigued owner, no qualified hand | owner `fatigue = 90`; queued order | dispatch tick left the order `queued` with `operatorId: "W-owner"`; `progressPct: 0`; no binding to the exhausted owner |
+| Active order + bound hand | bound `W-1` then `fatigue = 90`; scheduler tick | order paused (`paused_operator`) with `pausedReason: "operator_exhausted"`; `progressPct: 0` |
+| Unqualified spray order in a pressured queue | owner fatigued, `WO-SPRAY` priority 5, no spray certs; `WO-TILL` priority 0 | spray order stayed `queued` with `operatorId: null`; eligible till order bound `W-TILL` |
+| Night, no lighting | queued ordered at day 200 night; `fieldHours: 0` | order stayed `queued` with `operatorId: null` |
 
-## What is broken or missing
+## What works
 
-- The refusal codes come from two layers with different payload shapes (inline activation checks
-  vs the shared boolean helper re-derived at activation.ts:463-487), so a scripted probe must
-  normalize them (F3/F4).
-- **F1 (Medium, owner):** the negative probe "fatigued operator" is enforced for hands at both
-  layers but for the owner only at booking; a stressed owner with `ownerWellbeingScore < 30` and
-  fatigue < 90 passes the dispatch-side probe (see [03-fatigue-gate.md](03-fatigue-gate.md)).
-- **F2 (Medium):** `get_work_order_resume` and manual resume feed `operatorAvailable: true`, so
-  the read-only "can this resume?" answer can be green when no qualified operator is free.
+- An unqualified or exhausted operator is rejected before any state mutation happens.
+- The scheduler does not bind an ineligible assigned operator and does not fall back to it; it either finds another qualified operator or leaves the order queued.
+- When an already-active operator becomes exhausted, the next tick pauses the order instead of settling work at nameplate rate.
 
-## Fix
+## What is missing
 
-- Unify the refusal payload: have `operatorQualifiedForOperation` return a structured reason and
-  have both activation and resume surface it.
-- Apply the F1 and F2 fixes described in [06-system-wiring.md](06-system-wiring.md) and
-  [03-fatigue-gate.md](03-fatigue-gate.md).
+- The dispatcher does not emit a dedicated notice naming the rejected hand's missing qualification in every case; the agent sees a generic `CAPACITY_SHORTFALL` when no eligible hand exists. This is a usability gap, not a bypass.
+- The fallback to another qualified operator (e.g. bound owner in the unqualified-hires probe) is intentional but can surprise an agent that explicitly named a worker on the order; check `WORK_ORDER_REASSIGNED` notices / `get_observation.workOrders.operatorId`.
 
-**Evidence:** source-verified; runtime behavior not re-probed (operator constraint).
+## Verdict
+
+**Works.** The negative probe passes: unqualified and fatigued operators do not bind an order.
+

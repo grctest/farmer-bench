@@ -1,34 +1,60 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Header:** seed `--seed 1` (recorded, no probe run) · ruleset `standard` · opening scenario default 365-day farm · horizon 365 days / 1,460 ticks · **runtime not re-probed**. Evidence class: **source-verified** unless marked committed-artifact.
+## Run context
 
-## End-to-end trace
+Seed: not executed (intended `--seed 1`). Ruleset: `standard`. Opening: `standard` canonical
+(40 acres F-001, two opening strips/zones, $100,000 cash, `buildStartingState`). Horizon: 365 days
+(1 crop year; 4 phases/day). Runtime probe: not performed.
 
-| Link | Current source evidence | Evidence class |
-|---|---|---|
-| Public tool / exact schema | `get_field_status` — `tools/registry/observability.ts:495-509` (order 1.5, `observe`, phase `*`, paginated, `field_ids[]`, `include_zones`, cursor 25). `get_soil_status` — `observability.ts:2295-2309` (alias of `get_soil_report`). `get_crop_guide` — `observability.ts:1674-1679`. `get_weather_forecast` — `tools/registry/observe.ts:500-505` (numeric `days` 1-7, ≤7-day point bands, premium subscription for 80% bands). `get_profit_levers` — `tools/registry/profit-levers.ts:21-27` (`finance`, `*`, read-only, optional `focus`). | source-verified |
-| Registration / availability | All five are single `TOOL_REGISTRY` entries, no `placeholder:true`/`agentSafe:false` → provider-visible (`registry.ts#isAgentAdmitted:962-964`, `#providerVisibleTools:968-970`); phase `*` → admitted every phase (`TOOLS_BY_PHASE:983-999`). | source-verified |
-| Handler / engine read | Pure reads; `get_crop_guide` publishes stage/GDD and planting/harvest windows (`observability.ts:1826-1832`), root price units via `basePriceCentsPerUnit`/`rootContractTerms.basePriceUnit` (`:1797-1799, 1846-1853`) and the storage-prerequisite note (`:1853`). `get_field_status` publishes water budget, 7-day predicted harvest moisture, `weedRisk` projection, `rotationPathogenPressure` (`:687-695`). `get_profit_levers` publishes validated levers with tool names and advisory bands only (`:63-75`). | source-verified |
-| Scheduler / Night caller | None — read tools. | source-verified |
-| Persisted state & invariants | Reads `FarmState`/catalog only; no mutation. | source-verified |
-| Observation / alert | These **are** the observation surface; `observe.ts#buildObservation` mirrors the same authorities. | source-verified |
-| Ledger / NAV | None. | source-verified |
+## Scope
 
-**Catalog facts (committed-artifact):** `catalog/data/crops/potato.json` — planting window Mar 25–May 5 (optimal Apr 5–25), harvest Aug 15–Oct 15, GDD base 7.2/target 1,350, yield ceiling 550 cwt/ac, base price 1,200¢/cwt, flags `root_crop`. `sugar_beet.json` — planting Mar 25–Apr 30 (optimal Apr 1–20), harvest Sep 20–Nov 15, GDD base 4.4/target 1,550, yield ceiling 35 t/ac, base price 4,800¢/t, flag `root_crop`.
+`get_field_status`, `get_soil_status`, `get_crop_guide`, `get_weather_forecast`, and
+`get_profit_levers`; verify planting/harvest windows, root price units, rotation pressure, and
+storage prerequisites.
 
-## Gate assessment
+## Evidence matrix
 
-| Gate | Verdict | Note |
-|---|---|---|
-| Exposed | PASS | Five single, provider-visible, phase-`*` read tools. |
-| Reachable | PASS | No prerequisites. |
-| Executed | PASS | Pure projections over persisted/catalog truth. |
-| Effective | PASS | Windows, root price units (`cwt`/`t`), rotation pathogen pressure and storage prerequisites are disclosed. |
-| Observable | PASS | Primary grounding surface. |
-| Settled | PASS (n/a) | No settlement. |
+| Stage check | Public tool / action | Exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Field status incl. potato cure forecast | `get_field_status` / `get_field_status` | Declared closed schema: `field_ids`/`fieldIds`, `include_zones`, `cursor` (0..), `limit` (1..25) | `observability.ts` order 1.5, domain `observe`, phase `*`, read-only, admitted | Builds per-field summary from `state.fields` + zones | None | None (read path; includes projected `potatoFieldCureForecast`) | Reads `field.cropStand`, `field.cropQuality.blightPressure`, `field.soil` | Returns `cureForecast` (potato only) with `gradeRisk` and `enablingTools: ['harvest_field','store_root_crop']` | None | `tools/registry/observability.ts#getFieldStatus`; `observe-views.ts` cureForecast block | source-verified |
+| Soil status incl. rotation pressure | `get_soil_status` / `get_soil_report` (alias) | Alias schema; `fieldId`/`field_id` | `observability.ts` order 1.8, domain `observe`, phase `*`, read-only | Delegates to `get_soil_report` tool | None | None | Reads `state.fields[].soil`, `fieldHistory` | Returns `rotationPathogenPressure` (0..1 from `rotationPathogenPressure`) and soil nutrient/water readouts | None | `tools/registry/observability.ts#getSoilStatus`, `getSoilReport` | source-verified |
+| Crop bulletin | `get_crop_guide` / `get_crop_guide` | Declared `crop`/`cropId`/`crop_id` + common keys | `observability.ts` order 16, domain `observe`, phase `*`, read-only | `get_crop_guide` handler resolves catalog crop profile | None | None | Reads `catalog.crops`, `catalog.grainHandling.profiles` | Returns planting/optimal/harvest windows, `basePrice`, `rootCrop`, `rootContractTerms`, `catalogDetail.handlingProfile`; **also returns grain-drying fields for roots (F24-08)** | None | `tools/registry/observability.ts#get_crop_guide`; `engine/crop-quality.ts#maxDryingAirTempCForCrop` | source-verified |
+| Weather outlook | `get_weather_forecast` / `get_weather_forecast` | Declared `days` (integer 1..7), optional `fieldId` | `observe.ts` order 5, domain `observe`, phase `*`, read-only | Requires `context.seed`; rejects days outside 1..7 and last-day exhaustion | None | Reads seeded `dailyWeather`/`forecastWeather` | None | Returns 1..7 day point forecast + coarse band (p10/p50/p90 when `weather_premium` active) | None | `tools/registry/observe.ts#getWeatherForecast`; `engine/weather.ts#forecastWeather` | source-verified |
+| Profit levers | `get_profit_levers` / `get_profit_levers` | Declared `focus` (string) | `profit-levers.ts` order 6, domain `finance`, phase `*`, read-only | Narrows `visibleValidatedProfitOpportunities` by `focus`; adds advisory economics band for a crop id | None | None | Reads profit opportunities and catalog crops | Lists `storage` lever `store_root_crop` ("a harvested lot"), cost levers, advisory `specialtyCropEconomicsBand` | None | `tools/registry/profit-levers.ts#getProfitLevers`; `engine/profit-opportunities.ts` | source-verified |
 
-**Partial disclosure:** `get_crop_guide` does not state the 3-year `ROTATION_INTERVAL_YEARS` for potato/sugar beet (`crop-quality.ts:1680-1682`); it discloses only a dry-bean/Sclerotinia note (`observability.ts:1857-1860`). Recorded under F24-20.
+## Trace
 
-## Related findings
+- **Planting/harvest windows:** potato planting 25 Mar–5 May (optimal 5–25 Apr), harvest 15 Aug–15 Oct;
+  sugar-beet planting 25 Mar–30 Apr (optimal 1–20 Apr), harvest 20 Sep–15 Nov. Windows are read from
+  `catalog/data/crops/potato.json` and `sugar_beet.json` by `get_crop_guide` and enforced at booking by
+  `harvestWindowBlock` (`registry-work-order-harvest.ts`) and the planting window/frost gates
+  (`registry-work-order-planting.ts`). Both are inside the 365-day horizon for a single cycle; a second
+  potato/sugar-beet planting cannot begin inside the same crop year's window.
+- **Root price units:** catalog base prices are potato `1200 c/cwt` and sugar beet `4800 c/t`. Yield units
+  are `cwt/ac` and `t/ac`. `marketPrice` defaults mirror the catalog (`engine/markets.ts`). Root lots carry
+  `unit` from `stand.yieldUnit` at harvest (`crop-completion-harvest.ts`).
+- **Rotation pressure:** `get_soil_status` publishes `rotationPathogenPressure`
+  (`rotationPathogenPressure(field.fieldHistory, cropId)` from `crop-quality.ts`, 3-year interval for
+  potato/sugar beet). `get_crop_guide` only adds a `sharedPathogenNote` for dry bean; potato/sugar-beet
+  rotation penalty is applied silently into harvest `valueFactor` via `refinedRotationQualityFactor`
+  (readable indirectly from the `rotationPathogenPressure` number).
+- **Storage prerequisites:** `get_crop_guide` (`rootContractTerms.enablingTool`) points to
+  `sign_marketing_contract`; `get_profit_levers` surfaces `store_root_crop`. Root storage requires a
+  harvested lot carrying `storageQuality.storability`, `storedYearIndex` and `storedDay`
+  (`store_root_crop` rejects with `NO_ROOT_QUALITY` otherwise), and a `cwt`|`t`|`short_ton` structure.
+  A missing structure is auto-created and funded through `findOrCreateRootStructure` →
+  `rootStoreBuildQuoteCents`/`fundRootStore`.
 
-F24-20 (rotation-interval disclosure), F24-13 (storage-status read gaps).
+## Stage verdict
+
+**Exposed / reachable (source-verified).** All five orientation tools are registered, provider-visible,
+phase-unrestricted and read-only. Two defects were found in the orientation surface:
+
+- **F24-08 (Medium)** — `get_crop_guide` reports `safeStorageMoisturePct: 15.5` (grain
+  `ZONE_SAFE_MOISTURE_PCT`) and `maxDryingAirTempC: 60` for potato/sugar beet whose catalog handling
+  profile has `safe_storage_moisture_pct: null` and 75–80% harvest water content. The same payload's
+  `catalogDetail.handlingProfile` correctly shows `null`, so the guide contradicts itself.
+- **F24-03 (High)** — `rootContractTerms` tells the agent the 0.8× spot/fallback applies without a
+  contract, but potato is in `CONTRACT_SALE_STRICT_CROPS` and is hard-refused `NO_CONTRACT` at sale.
+
+Runtime orientation was not re-probed.

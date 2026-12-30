@@ -1,0 +1,167 @@
+{
+  "seed": "1",
+  "setup": {
+    "assignPasture": "OK",
+    "establishP1": "OK",
+    "establishP2": "OK",
+    "buySheep": "OK",
+    "createHousing": "OK"
+  },
+  "graze": {
+    "code": "OK",
+    "data": {
+      "paddockId": "P-1",
+      "herdId": "H-002",
+      "intakeKg": 309.5232,
+      "demandKg": 309.5232,
+      "overgrazed": false,
+      "requestedDays": 7,
+      "days": 7,
+      "tMinC": -1.3
+    }
+  },
+  "observationGraze": [
+    {
+      "paddockId": "P-1",
+      "parasiteLoad": 0.35,
+      "parasiteLoadFloor": 0.01,
+      "daysToClean": 70,
+      "restDays": 0,
+      "restDaysRequired": 21,
+      "parasiteBand": "high",
+      "residualCm": 11.681,
+      "residualBand": "ok",
+      "herdId": "H-002",
+      "rotation": {
+        "ok": false,
+        "code": "PASTURE_REST_REQUIRED",
+        "restDaysShort": 21
+      },
+      "hasDaysGrazedField": false,
+      "readoutKeys": [
+        "paddockId",
+        "parasiteLoad",
+        "parasiteLoadFloor",
+        "daysToClean",
+        "restDays",
+        "restDaysRequired",
+        "basis",
+        "enablingTool",
+        "acres",
+        "forageKgHa",
+        "residualCm",
+        "residualBand",
+        "parasiteBand",
+        "fenceOk",
+        "waterHeated",
+        "herdId",
+        "rotation"
+      ]
+    },
+    {
+      "paddockId": "P-2",
+      "parasiteLoad": 0,
+      "parasiteLoadFloor": 0.01,
+      "daysToClean": 0,
+      "restDays": 21,
+      "restDaysRequired": 21,
+      "parasiteBand": "clean",
+      "residualCm": null,
+      "residualBand": "unknown",
+      "herdId": null,
+      "rotation": {
+        "ok": true,
+        "code": "READY",
+        "restDaysShort": 0
+      },
+      "hasDaysGrazedField": false,
+      "readoutKeys": [
+        "paddockId",
+        "parasiteLoad",
+        "parasiteLoadFloor",
+        "daysToClean",
+        "restDays",
+        "restDaysRequired",
+        "basis",
+        "enablingTool",
+        "acres",
+        "forageKgHa",
+        "residualCm",
+        "residualBand",
+        "parasiteBand",
+        "fenceOk",
+        "waterHeated",
+        "herdId",
+        "rotation"
+      ]
+    }
+  ],
+  "herdView": {
+    "keys": [
+      "id",
+      "speciesId",
+      "speciesWeights",
+      "head",
+      "premisesId",
+      "feedReserveKg",
+      "healthPct",
+      "waterReserveL",
+      "productUnits",
+      "capacityHead",
+      "thi",
+      "windChillC",
+      "heatDanger",
+      "coldDanger",
+      "thermalThreshold",
+      "heatCeilingC",
+      "heatFertilityCeilingC",
+      "coldWetRisk",
+      "droughtForageFactor",
+      "flyRiskBand",
+      "lamenessScore",
+      "lamenessBand",
+      "movementCertificate",
+      "coverDaysRemaining",
+      "welfare",
+      "genetics",
+      "nutrition",
+      "feedConversionRatio",
+      "dailyOutput",
+      "dailyOutputBasis",
+      "dailyOutputId",
+      "dailyOutputSettlementInput",
+      "persistedId",
+      "persistedBasis",
+      "wool",
+      "silageDaysRemaining",
+      "mineral",
+      "withdrawal",
+      "standstill",
+      "advisoryProjection",
+      "detail"
+    ],
+    "paddockId": null,
+    "lastGrazeDay": null,
+    "lastGrazeYearIndex": null,
+    "healthPct": 100
+  },
+  "checkRotationClean": {
+    "code": "OK",
+    "data": {
+      "paddockId": "P-2",
+      "canRotate": true,
+      "restDays": 21,
+      "waterHeated": false,
+      "drinkableWaterShare": 0.6579999999999999,
+      "tMinC": -1.3
+    }
+  },
+  "fieldStatusPublishesGraze": false,
+  "fieldStatusKeys": [
+    "fields",
+    "total",
+    "nextCursor",
+    "sprayLabelPolicy"
+  ],
+  "herdStatusPublishesParasite": false
+}

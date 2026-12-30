@@ -1,41 +1,52 @@
-# Stage 4 — Forage sale
+# Forage sale
 
-Question: call `sell_forage` through the dispatcher; is the engine quote authoritative and
-is a caller price rejected?
+## Scope
 
-## What works
+Call `sell_forage` through the dispatcher; confirm the engine-derived quote is
+authoritative and a caller-supplied price is rejected.
 
-- `sell_forage` is registered in the markets registry (`src/farmbench/tools/registry/markets.ts:697-908`),
-  phase `M/A/E`, and dispatches like any tool.
-- It validates product (`hay`/`silage`), positive quantity and lot existence
-  (`:708-748`), then runs the shared gates: lot consumption/hold block, lien guard,
-  contract review, wet-bale combustion risk (`:749-795`).
-- The price is engine-derived: catalog base × RFV factor × (1 − storage loss)
-  (`:796-824`), passed through `settledLotPriceCents`, then a certification premium
-  (`:854-868`), and settled by `sellSpotLot` with cash proceeds (`:869-884`).
-- Caller price marks are ignored and echoed: `ignoredArgs` lists `FINISHED_GOOD_PRICE_ARGS`,
-  `IGNORED_SALE_PRICE_ARGS` and `grade` (`:896-903`), and the description states
-  "Caller-supplied prices are ignored" (`:705`).
-- A committed scenario sells hay through this exact tool:
-  `src/farmbench/runner/scripted.ts:915-935` (100 kg hay, 10,000c book) with the step in
-  `docs/reference/scripted-year-baseline.json:331`.
+## What works (runtime-probed, seed 1)
 
-## Gaps
+`src/farmbench/tools/registry/markets.ts` tool `sell_forage` (order 51.9):
 
-- The lot is chosen by exact id or first product match (`:732-737`); there is no ranking
-  or listing of candidate lots, and the observation that should list them is pruned
-  (see stage 1).
-- Only `hay`/`silage` are accepted; other baled byproducts must use `sell_bulk_lot`
-  (stage 6), so two outlets price similar kg lots differently.
-- Book value caps the payable (`settledLotPriceCents` pays
-  `min(book-derived per-unit, grade-adjusted market)`), so a lot booked below its market
-  quote cannot realize the quote. For hay this is partly mitigated because a resolved RFV
-  test revalues the book lot too (`forage.ts:917-937`).
+- Exposed and reachable: `availableToolsForState(state, 'morning')` includes
+  `sell_forage`; the descriptor accepts `product: hay|silage`, `quantityKg`,
+  `lotId`.
+- **Caller price is rejected**: passing `priceCentsPerKg: 999999` returned
+  `code: OK` with `ignoredArgs: ["priceCentsPerKg"]` and settled at the engine
+  price (12¢/kg), `revenueCents: 1200` for 100 kg. `priceCents` was also ignored.
+- Authoritative quote: the engine derives `marketPriceCentsPerUnit` from the
+  catalog (`hay` 18¢/kg), `clamp(rfv/100)`, and `(1 - spoilage)`, then
+  `settledLotPriceCents` takes `min(lot value/kg, gradeAdjustedMarket)`.
+- Settlement: `sellSpotLot(..., settlementAccount 'cash', priceIsStateDerived true)`
+  debits `cash` and credits `crop_sales` (probe ledger postings:
+  cash 1200 / crop_sales 1200 and cash 1100 / crop_sales 1100).
+- Multiple-lot guard: without a `lotId` and with >1 candidate it returns
+  `VALIDATION_ERROR` listing `candidateLotIds`.
+
+## Broken / missing
+
+1. **Second, flat-price hay outlet.** `sell_bulk_lot`
+   (`src/farmbench/tools/registry/manure.ts`) accepts hay (category `feed`,
+   unit `kg`) and pays catalog **18¢/kg** regardless of RFV or lot book value.
+   Probe seed 1: 100 kg hay → 1800¢ via `sell_bulk_lot`; the same lot via
+   `sell_forage` paid 11–12¢/kg. It also bypasses wet-bale / storage quality
+   and doesn't debit the provenance lot. A rational agent learns never to use
+   `sell_forage` for hay.
+2. **`sell_spot` also sells hay** at the phase-E spot path (probe: `priceCentsPerUnit
+   18`, `revenueCents 1200` for 100 kg, 3¢ friction) — two live outlets plus
+   `sell_bulk_lot`, so `sell_forage` is not the unique hay sale path the doc
+   implies.
+3. **`sell_forage` is not advertised as the enabling tool**: the hay
+   `saleableLots` row says `enablingTool: "sell_spot"`.
+4. **The obs quote is wrong**: `netQuoteCentsPerUnit 18` vs settled 11–12.
+5. `sell_forage` only validates `product` ∈ {hay, silage}; it is not a seed or
+   byproduct outlet despite the `sell_forage_byproduct` opportunity label.
 
 ## Fix
 
-- Have the tool return the ranked candidate lots (id, quantity, tested RFV, quote,
-  spoilage) when `lotId` is omitted, instead of silently picking the first.
+- Make `sellBulkLot` reject `hay`/`silage` (`productId` = forage) and point to
+  `sell_forage` (or route it through `sellSpotLot` so RFV/lot value applies).
+- Surface `sell_forage` as the enabling tool on hay saleableLots rows.
+- Align the observation quote with `spotQuoteForLot`/`settledLotPriceCents`.
 
-Evidence: source-verified (`markets.ts`, `market-sale-paths.ts`); committed-artifact
-(`scripted.ts`, `scripted-year-baseline.json`).

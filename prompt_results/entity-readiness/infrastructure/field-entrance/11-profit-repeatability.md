@@ -1,49 +1,87 @@
-# Stage 11: Profit, invariants and repeatability
+# 11. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** — evidence class **source-verified** (no runtime probe re-run).
+## Scope
 
-Persona: seed `'3'`, ruleset `standard`, opening `standard`, horizon 365 days / 1,460 ticks. Runtime behavior not re-probed.
+Reconcile a fixed-seed 365-day year for field_entrance: registration, inspection
+and repair costs against the field access, storage protection, housing, power or
+theft loss it prevents. Repeat a second year to prove condition, due day and
+failure history persist and `assertStateInvariants` holds. Report technical
+support and economic viability separately.
+
+## Verdict
+
+**Partially functional / economically not viable.** Technical support is
+partial (the loop runs but FE-01, FE-02, FE-03, FE-07 break it). Economics are
+source-derived and negative: the asset has no positive service and the only
+possible outcomes are a 100,000c sunk cost, a 15,000c repair bill, and a blocked
+field while failed. A second year persists the asset state and invariants hold,
+but the overdue clock (FE-01) carries the wrong value across the year boundary,
+and a healthy entrance is charged a ~73% failure risk at its next annual due
+day. No fixed-seed dispatcher probe was authorised, so no runtime numbers are
+claimed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | All stage tools registered once and provider-visible. |
-| Reachable | PASS | No hidden state prerequisites for registration/inspection/repair. |
-| Executed | PASS (static) | Handler → engine → scheduler/Night → observation → ledger/NAV chains identified in stages 1–10. |
-| Effective | PASS (static) | Condition, failure, work-order pause, drainage derate and NAV changes all derive from persisted truth. |
-| Observable and recoverable | PASS | Status/observation/notices and enabling tools verified. |
-| Settled and durable | PASS (static) | `assertInfrastructureState` runs inside `assertStateInvariants` (`invariants.ts:31,233`); clock/year rollover via `infrastructureOverdueDays` (`infrastructure-service.ts:87-99`); `advancePhase` rolls day 365 into the next `yearIndex` (`clock.ts`). |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed 365-day run, no second-year replay, and no entity-level cash/NAV reconciliation were executed; no dispatcher probe was authorized. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Registration cost | 100,000c | source-verified | `infrastructureRegistrationCostCents('field_entrance')` 100,000 (`infrastructure-service.ts` 69–80); tool posts it once |
+| Inspection cost | 0c | source-verified | `inspect_infrastructure_asset` does not post ledger entries |
+| Repair cost | 15,000c per failed repair | source-verified | registration sets `repairCostCents = round(100,000 × 0.15)` (`registry/infrastructure.ts` ~233); `repairInfrastructureAsset` posts it |
+| Construct repair cost | 0c at claim (labour/fuel paid by the order) but reachability blocked | source-verified | `applyInfrastructureConstruction`; FE-02/FE-03 |
+| Positive field access | none | source-verified | `infrastructureBlocksField` only blocks; a healthy/absent entrance both let work run (no gate requires an entrance to exist) |
+| Storage/housing/power/theft benefit | none | source-verified | no consumer of field_entrance condition in those domains (stage 06) |
+| Drainage service effect | only when the field has tile drainage and only when the entrance fails (0.8 factor) | source-verified | `drainageAssetServiceFactor`; `effectiveDrainageCoefficientMmPerDay` |
+| Net economic sign | negative; rational policy is never register | source-verified (arithmetic) | cost 100,000c + 15,000c per failure vs zero positive benefit; disposal posts no cash |
+| Year-1 → year-2 persistence | state fields persist; no reset | source-verified | asset stored in `extendedSystems.infrastructure.assets`; JSON-canonical and invariant checked |
+| Year-2 due clock | **wrong**: overdue carries +365 after year-0 inspection | source-verified (FE-01) | `infrastructureOverdueDays` |
+| `assertStateInvariants` | infrastructure domain included | source-verified | `state/invariants.ts` line 226 `{ domain: 'infrastructure', check: assertInfrastructureState }` |
+| Snapshot/reload | canonical state is serialised; no non-serialisable fields | source-verified | `InfrastructureAssetState` is plain data (strings/numbers/booleans) |
+| Fixed-seed 365-day run | not executed | n/a | no probe authorised |
 
 ## Complete trace
 
-- **Public tool / action / schema.** `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `protect_flood_assets`, work-order lifecycle tools (stages 1–10).
-- **Registration & availability predicate.** M/A/E mutations, `'*'` reads; one registry entry each.
-- **Handler / engine mutation.** Synchronous tool mutations call the engine writers; Night failure runs through `runNightAutomations` (`automation.ts:547-584`, invoked `scheduler/index.ts:2309`).
-- **Scheduler/Night caller.** `runTick` (`tick.ts:83`) advances the clock first, runs systems in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26`), then checks invariants; `facade.ts#endPhase` resolves validation cadence to Night close (`simulation.md`).
-- **Persisted state & invariants.** `assertInfrastructureState` (`infrastructure-assets.ts:3021`) validates id uniqueness, kind, field references, condition 0–100, due day 1–365, repair cost, paired inspection/failure dates and runoff stamps; called from `assertStateInvariants` (`invariants.ts:233`). Snapshot hashing via `core/canonical.ts#canonicalHash` and `persistence/snapshot-storage.ts` (`state-model.md`).
-- **Observation/settlement.** `buildObservation` and `get_nav_breakdown` read persisted truth; `scoreFarmRun` (`scoring.ts:1305-1313`) reconciles opening vs terminal on holding/forced bases; `terminalSettlementPosting` posts only on forced basis.
-- **Exact source symbols.** `runTick` (`tick.ts:83`); `CANONICAL_SYSTEM_ORDER` (`tick.ts:26`); `assertStateInvariants` (`invariants.ts:233`); `assertInfrastructureState` (`infrastructure-assets.ts:3021`); `infrastructureOverdueDays` (`infrastructure-service.ts:87`); `scoreFarmRun` (`scoring.ts:1305`); `buildObservation` (`observe.ts`).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Acquisition | `register_infrastructure_asset` → 100,000c cash → `structures` | source-verified |
+| Maintenance | annual inspection (free) + Night failure risk; repair 15,000c or construct claim | source-verified |
+| Benefit path | only avoidance of a self-imposed block; no positive production output | source-verified |
+| Settlement | NAV carries the asset at basis × condition/100 (− repair cost if failed); no annual cash flow | source-verified |
+| Invariant / persistence | `assertInfrastructureState` checks the stored id/kind/field/condition/dueDay/dates/limit; runs on night close and snapshot reads | source-verified |
+| Repeatability | second year reuses the same asset record; due-day helper is the only year-sensitive computation and is off by 365 (FE-01) | source-verified |
+| Exact source symbols | `infrastructureRegistrationCostCents`, `infrastructureAssetNavValueCents`, `assertInfrastructureState`, `infrastructureOverdueDays`, `inspectInfrastructureAsset`, `repairInfrastructureAsset` | source-verified |
 
-## Technical support (separate result)
+## Economic reconciliation (source-derived)
 
-Source wiring for one full cycle is present: register (100,000c engine-quoted basis, condition 100, due day 180) → inspect on the 180-day clock with the seeded `machinery` draw → Night failure with notices → failed entrance blocks field work with a specific code → cash or completed-construct repair restores condition and lifts the block → storm/flood damage enters the same condition seam → NAV write-down and restoration → observation and alerts disclose state. Guard paths fail safely. **Technical support: functional (source-verified, not runtime-probed).**
+| Item | Year 1 | Note |
+|---|---|---|
+| Registration | −100,000c | irreversibly sunk; disposal pays nothing |
+| Annual inspection | 0c | free; required only on the agent's own policy |
+| Failure probability at condition 100 | 0 until due, then driven by overdue | with FE-01 a year-0 inspection makes year 1's due risk 0.73 |
+| Repair per failure | −15,000c | direct repair; construct is blocked (FE-02) |
+| Field access value | 0c | no field is inaccessible without an entrance; ownership only adds a block risk |
+| Drainage/yield value | ≤ 0 | a failed entrance reduces the tile coefficient; a healthy entrance equals no asset |
+| Storage/housing/power/theft value | 0c | no consumers for this kind |
+| NAV at end of year | +100,000c holding at condition 100 | offset by the 100,000c cash paid; net 0 before failure |
 
-## Economic viability (separate result)
+The asset is a pure liability: the only way to avoid a negative outcome is not
+to register it. If a scenario or test seeds one, the rational action is to
+dispose of it (no cash) or keep it repaired and never let it fail (inspection
+is free, but FE-01 makes on-time inspection fail 73% of the time at the annual
+boundary).
 
-**Not established / not verifiable.** No fixed-seed entity-level evidence exists. A real reconciliation would compare registration 100,000c, repair 15,000c, inspection/construct work-order costs and any flood-protection sandbagging (25,000c) against the field access, drainage coefficient preservation and storage/housing protection the entrance preserves. Source arithmetic proves the costs and the write-down once (see stage 9), but it cannot prove that any seed's season recovers them. Generic reference profitability or a single seed would not establish entity profitability either way; the committed reference-year artifacts are historical evidence, not a current field-entrance run.
+## Repeatability notes
 
-## Repeatability
+- Year 2 state is persisted, but the due-day helper (`infrastructureOverdueDays`)
+  uses `lastInspectedYearIndex` as the origin year of the due date instead of
+  the next cycle; after a year-0 inspection the year-1 overdue is 365 at the
+  due day and grows from there, and after a year-1 inspection year 2 is again
+  one year overcounted.
+- The inspection draw coordinate lacks the year (`FE-10`), so the same-day-of-
+  year inspection repeats the same draw across years for a given seed.
+- No change to `src/` was made, so no fixed-seed golden/reference hash was
+  regenerated.
 
-The due-day clock advances across a year boundary (`infrastructureOverdueDays`, `infrastructure-service.ts:87-99`) and the second-year path would re-arm inspections and Night failures from the persisted `lastInspectedYearIndex`/`registeredYearIndex`. `assertStateInvariants` would run on night close and snapshot reads. This is a source-derived structural argument, **not** a executed second-year replay; runtime repeatability remains unverified.
+## Evidence class
 
-## Findings
-
-No stage-specific finding. Open items are in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Resolved since prior audit
-
-Nothing specific to this stage; the prior pack recorded no open finding here.
-
-Back to the [pack index](README.md).
+`source-verified` arithmetic only. No runtime probe was run; no `bun test` and
+no full check chain were executed.

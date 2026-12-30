@@ -1,45 +1,105 @@
-# Verification — `food_safety_residue_lab`
+# Verification
 
-## Scope and evidence record
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
+No runtime probe was executed (no operator authorization); `bun test`, the full check
+chain and a live model provider were not run.
 
-- Fixed record for any evidence used: seed `fsl-audit-2026-12-18`, ruleset `realism_v1` (difficulty `standard`, `livestock.detail = individual` per `src/farmbench/engine/run-config.ts:233-235`), opening scenario `default home-place farm`, horizon 365 days / 1,460 ticks.
-- **Runtime not re-probed.** No fixed-seed dispatcher probe (no operator authorization), no `bun test`, no full check chain, no live model provider, no test harness of any kind. No source, test, catalog, config or `lat.md` file was modified.
-- Evidence classes used: **source-verified** (current file/symbol read this session), **committed-artifact** (prior report in this folder; historical lead only), **historical** (prompt's post-remediation note), **runtime-probed** (none).
-- Design docs read first: all non-test `lat.md/*.md` (focus: `compliance-trade`, `provenance-integrity`, `livestock`, `livestock-systems`, `marketing-channels`, `finance`, `finance-night`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`, `scheduler`, `scoring`, `invariants`) plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.
+## Source symbol anchors
 
-## Prompt anchor resolution (all source-verified against the current tree)
+| Anchor | File | Symbol | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/food-safety.ts#residueTestRequired` | yes | yes | yes | 21 |
+| `src/farmbench/engine/food-safety.ts#residueTestOutcome` | yes | yes | yes | 7 |
+| `src/farmbench/engine/food-safety.ts#traceabilityComplete` | yes | yes | yes | 18 |
+| `src/farmbench/engine/food-safety.ts#herdWithdrawalActive` | yes | yes | yes | 10 |
+| `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive` | yes | yes | yes | 6 |
+| `src/farmbench/engine/food-safety.ts#lotWithdrawalProbe` | yes | yes | yes | 5 |
+| `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` | yes | yes | yes | 9 |
+| `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries` | yes | yes | yes | 2 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 |
 
-| Prompt anchor | Current location / status |
+## Source files cited
+
+- `src/farmbench/engine/food-safety.ts`
+- `src/farmbench/engine/livestock-sale-gate.ts`
+- `src/farmbench/engine/livestock-health.ts`
+- `src/farmbench/engine/livestock-husbandry.ts`
+- `src/farmbench/engine/calibrated-livestock.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/compliance.ts`
+- `src/farmbench/engine/finance/compliance-night.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/buyer-standing.ts`
+- `src/farmbench/engine/community.ts`
+- `src/farmbench/engine/dairy-operations.ts`
+- `src/farmbench/engine/specialty-contracts.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/tools/registry/food-safety-residue-lab.ts`
+- `src/farmbench/tools/registry/quotes.ts`
+- `src/farmbench/tools/registry/w3-read-tools.ts`
+- `src/farmbench/tools/registry/markets.ts`
+- `src/farmbench/tools/registry/market-channels.ts`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`
+- `src/farmbench/tools/livestock/registry-apiary-harvest.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `src/farmbench/tools/registry/animal-care.ts`
+- `src/farmbench/tools/registry/community.ts`
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| `food-safety.ts#residueTestRequired` | `src/farmbench/engine/food-safety.ts:47` — exported, single static product authority |
-| `food-safety.ts#residueTestOutcome` | `:252` — exported; persisted-result replay at `:263`; withdrawal risk `:273-275` |
-| `food-safety.ts#traceabilityComplete` | `:432` — exported; shared gate `:892` |
-| `food-safety.ts#apiarySaleBlocked` | `:1024` — exported; flag/clock truth at `:1011-1039` |
-| `food-safety.ts#matchingWithdrawalActive` | `:97` — exported; live callers in `registry-livestock-sales.ts:777`, `markets.ts:1049`, `w3-read-tools.ts:468`, `value-added-processing.ts:502/656/941` — **not** in the lab tool (FSL-04) |
-| `food-safety.ts#RESIDUE_TEST_FEE_CENTS` / `#RESIDUE_TEST_FINE_CENTS` | `:239` = 1,500; `:231` = 30,000 |
-| `registry.ts#exportToolSchemas` | `src/farmbench/tools/registry.ts:1157` — projects `providerVisibleTools()` (`:968`) |
-| `registry.ts#availableToolsForState` | `:1054` — phase/domain/state admission |
-| `observe.ts#buildObservation` | `src/farmbench/engine/observe.ts` — herd withdrawal detail at `:1499-1558`, lot residue readout at `:3590-3592` |
-| `tick.ts#runTick` | `src/farmbench/engine/tick.ts:83` — `assertSummaryInvariants` (`:109`) and `assertStateInvariants` (`:117`) |
-| `ledger.ts#postLedgerEntry` | `src/farmbench/engine/ledger.ts:150`; `payOrAccrue` at `:373` (unused by residue fine) |
-| `scoring.ts#scoreFarmRun` | `src/farmbench/engine/scoring.ts:1291`; residue NAV bucket `:557-561, 712-742` |
-| `state/invariants.ts#assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` hub; residue result validation `:473-508`; fine marker validation `invariants-extra.ts:3187-3194` |
+| `lat.md/livestock.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/invariants.md` | yes (but does not name `assertFoodSafetyState` — LAB-L2) |
+| `README.md` | yes |
+| `CHANGELOG.md` | yes |
 
-## Caller trace (source-verified)
+## Spot checks recorded
 
-`TOOL_REGISTRY` (`registry.ts:154` one spread of `foodSafetyResidueLabToolEntries`) → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → dispatcher `invokeToolCore` + `normalizeToolArgKeys` + `validateToolArgs` → `runResidueTest`/`cancelResidueTest`/`clearHoneyResidue` (`food-safety-residue-lab.ts:207/410/459`) → `residueLabGate` → `residueTestOutcome`/`withPersistedResidueResults` + `postLedgerEntry` → `inventory[].residueTestResult` + `marketSalePaths.residueFinePosted` → `lotConsumptionBlock`/`residueTestAcrossLots`/`apiarySaleBlocked` at every sale outlet → `get_residue_status`/`get_food_safety_status` → `environmentalQualityBreakdown`/`scoreFarmRun` → `assertStateInvariants` on `runTick` and persisted reads.
+| Check | Result |
+|---|---|
+| `run_residue_test` registered exactly once | yes (`registry.ts:155`, `food-safety-residue-lab.ts:599`) |
+| Duplicate-name guard exists | yes (`registry.ts:948`) |
+| `withdrawal_active` field in `residueTestOutcome` call from lab | **false** — hard-coded `false` at `food-safety-residue-lab.ts:279` (LAB-H1) |
+| `RESIDUE_HOLD_ACTIVE` in `tool-codes.ts` | **no** (LAB-C1) |
+| Honey harvest lot has lineage | **no** — no `origin`/`sourceHerdId`/`seedLotId` (LAB-C2) |
+| Fine cash gate | present in both lab and sale paths (LAB-H2) |
+| `assertFoodSafetyState` in invariant hub | yes (`invariants.ts:176`) |
+| `residueFinePosted` validated as literal `true` | yes (`invariants-extra.ts:3490`) |
+| `scoreFarmRun` reads ledger balances | yes (`scoring.ts:1408`) |
+| No runtime probe run | yes, unmodified |
 
-Search for callers of every named helper found: `matchingWithdrawalActive` has live sale/status callers but **not** the lab tool; `disposeRefusedLot` has live wrappers but its precondition excludes residue-failed lots; `payOrAccrue` is used elsewhere in finance but not by either residue-fine post; `recordViolationReputation` exists but is not called by the lab failure path. These three "missing edge" facts are the core of FSL-01/03/06.
+## Summary
 
-## What was checked and what was not
-
-- Checked: schema parity and alias/echo policy, duplicate registration (`TOOL_BY_NAME` throws), phase/domain availability, handler→engine mutation, sale-gate parity across outlets, integer-cent arithmetic, idempotency keys, NAV bucket, invariant validation, tick cadence, year-boundary persistence (no rollover deletion of residue fields).
-- Not checked (runtime): a fixed-seed 365-day dispatcher run, actual draw outcomes, cash/NAV deltas at a terminal state, and a second-season replay. Source-derived arithmetic establishes only the structural gaps in FSL-01/03/04; it does not prove any runtime success or profit.
-
-## Prior report handling
-
-The existing files in this folder were read as a **committed-artifact / historical lead only**. Their shallow stage "Pass" verdicts were re-derived from current source rather than adopted. The prior FSL-A1 finding is retained as FSL-05; the prompt's own "post-remediation" claims were checked and are reported in `findings-and-fixes.md#Resolved since prior audit` (H-1 not reproduced; LAB-01 literal form resolved; outlet-live-caller claim confirmed; LAB-02/03 still open).
-
-## Not run
-
-`bun test`, the full check chain, any CI/test harness, a fixed-seed dispatcher probe, and any live model provider. No runtime result is claimed.
+- Anchors checked: 16; missing: 0; unexported: 0.
+- New findings: 2 Critical, 3 High, 7 Medium, 3 Low.
+- Carried-over findings: H-1 not resolved (current source contradicts note);
+  LAB-01 and LAB-03 resolved; LAB-02 still open.

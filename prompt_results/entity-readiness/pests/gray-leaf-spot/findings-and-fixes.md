@@ -1,262 +1,109 @@
-# Findings and fixes — gray_leaf_spot
+# Findings and fixes
 
-Severity: **Critical** = core-loop blocker / state corruption / harness crash /
-money mint; **High** = advertised capability dead, materially misleading,
-economically exploitable or major compliance gap; **Medium** = partial mechanic,
-hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/pest-03-gray-leaf-spot.md`. Evidence class: `source-verified` only. No runtime probe was run.
 
-Current severity counts: **0 Critical · 0 High · 1 Medium · 7 Low**.
-All findings are **source-verified**; none was runtime-probed. No test command was
-run. No source, test, catalog, config or `lat.md/` file was modified.
+Resolved-and-not-re-reported (re-checked in source): `pestSettlementEconomics` reaches harvest; `pestObservationAlerts` publishes; `pestCropValueCentsPerAcre` supplies the alert crop value and is reused at harvest (`crop-completion-harvest.ts:1481`); `pestSettledValueFactor` applies the profile loss factor; `MIN_SUPPRESSION` is the shared beneficial floor; `projectResistanceTrajectory` remains advisory-only by design. The degree-day band remains an advisory scale (V-03), not a gate.
 
-| ID | Severity | Finding | Evidence |
-|---|---|---|---|
-| GLS-01 | Medium | Live pest threshold alert bypasses the state-derived crop-value authority | `observe-views.ts:5077` calls `pestObservationAlerts(state)` with no catalog; `pests.ts:780-784` then falls back to flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE=100_000` instead of `pestCropValueCentsPerAcre(crop)` |
-| GLS-02 | Low | GLS 480-DD advisory band not published in the explain view | `observe-views.ts:3289` loops only `['corn_rootworm','fusarium_head_blight']` |
-| GLS-03 | Low | No fixed-seed GLS treated-vs-untreated economics lane | committed `docs/reference/scripted-year-baseline.json` has no GLS lens; no runtime probe authorized |
-| GLS-04 | Low | Latent caller-supplied cost/efficacy overrides on advisory helpers | `pests.ts#pestTreatmentDecision:1069-1070`, `#pestLossBand:1238-1239`; no live caller passes them |
-| GLS-05 | Low | Harvest disease haircut uses a single-day pressure snapshot | `crop-completion-harvest.ts:1197` reads `stand.infectionPressure`, overwritten each tick by `agronomy.ts:2081` |
-| GLS-06 | Low | No beneficial targets a disease, so "release a beneficial" cannot suppress GLS | `beneficials.ts#BENEFICIAL_PROFILES:21-54` targets only `soybean_aphid`/`corn_rootworm`/`two_spotted_spider_mite` |
-| GLS-07 | Low | Plan-derived GLS magnitudes not disclosed as estimate/low in scouting | `pests.ts:382-396` has no `provisional` tag; `field-work-advisory.ts#pestEpidemiologyAdvice` publishes no basis label |
-| GLS-08 | Low | Sprayer calibration is a settlement consequence, not a hard booking/activation gate | `crop-operations.ts:878-909`; `registry-work-orders.ts#createSprayWorkOrder` has no calibration refusal |
+## Findings (ranked)
 
-## GLS-01 — Medium — live alert crop value uses flat fallback
+### GLS-01 — High — the persisted settlement profile can be a non-disease guild, corrupting the harvest price
 
-**Finding.** `pestObservationAlerts` is the live settlement-facing threshold
-alert (`pests.ts:735-800`, published at `observe-views.ts:5077`). It is designed
-to price the treatment decision with `pestCropValueCentsPerAcre(crop)`, but the
-only production call site passes **no** `catalog` argument. The lookup at
-`pests.ts:780-782` therefore returns `undefined`, and line 784 substitutes the
-flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` (`pests.ts:693`).
-Scouting advice (`field-work-advisory.ts:141-144`) and harvest settlement
-(`crop-completion-harvest.ts:1395-1397`) do pass the catalog, so the three
-surfaces can disagree on the economic threshold for the same field.
-This is material agent friction: a high-value corn crop can be told to spray when
-the alert's proxy threshold says treat but the state-derived one does not (or
-vice versa), and the published alert cannot be reconciled with scouting.
+- **Where**: `src/farmbench/engine/agronomy.ts:1698-1727` selects `settledProfile` from `{...pressureComponents, disease: max(pressureComponents.disease, infectionPressure)}` and stamps it unconditionally into `field.cropQuality.settledPestProfileId` (`agronomy.ts:2105-2113`). `pestPressureComponents` (`agronomy.ts:915-1028`) starts from `{weeds:0.1, insects:0.08, disease:0.05}` plus growth; with a weather-only call (`agronomy.ts:1688-1696`) weeds dominate (`~0.36` vs `~0.25` disease) on any dry day, so the stamp becomes `waterhemp` (corn) or `corn_rootworm`. At harvest `profileForCropState(..., { persistedProfileId })` returns that id **before** any crop-stage or guild filter (`pests.ts:517-540`).
+- **Why it matters**: in `crop-completion-harvest.ts:1266-1284` the returned profile is not `kind === 'disease'`, so `diseaseSeverityYieldFactor` uses the default `maxYieldLossPct = 0.25` instead of gray leaf spot's `0.18`. `settlementProfile` then is the non-disease profile, so `pestValueFactor = pestSettledValueFactor(profile, infectionPressure)` (`:1443-1460`) multiplies an extra `1 − pressure × 0.30` on top of the disease factor. At pressure 1 the intended 0.82 value factor becomes 0.75 × 0.70 = 0.525. `lot.pestEconomics.profileId` also reports the wrong pest (`waterhemp`). The same code exists in `crop-zone-commit.ts:637-680`.
+- **Fix**: in `agronomy.ts` stamp the profile only for the guild that carries real pressure (e.g. select the disease profile for `settledPestProfileId`, or store a `{kind, id, pressure}` record), and in `crop-completion-harvest.ts`/`crop-zone-commit.ts` accept a persisted id only when `profile.kind === expectedKind` (disease for the disease block). Alternatively remove the unconditional early return in `profileForCropState` for mismatched guilds.
+- **Positive regression**: a dry-day corn field with `infectionPressure = 0.6` and a `waterhemp` stamp settles `diseaseFactor = 1 − 0.6×0.18`, `pestValueFactor = 1`, and `pestEconomics.profileId === 'gray_leaf_spot'`.
+- **Negative regression**: a field with no disease pressure computes no pest value factor regardless of the persisted id; a test that forces `persistedProfileId: 'waterhemp'` with disease pressure must fail if the guild check is reverted.
 
-**Exact fix.** At `src/farmbench/engine/observe-views.ts:5077`, thread the
-catalog into the call: `...pestObservationAlerts(state, options.catalog)`
-(using the same catalog input that `pestEpidemiologyAdvice` receives at
-`field-work-advisory.ts:141`), and keep the flat fallback only for the genuine
-`crop === undefined` case. Optionally make the published alert carry
-`cropValueCentsPerAcre` and `economicThreshold` in `data` so the divergence is
-observable. Do **not** reintroduce V-04: the authority itself
-(`pests.ts#pestCropValueCentsPerAcre`) is already correct.
+### GLS-02 — High — management-zone corn harvest never receives gray leaf spot pressure
 
-**Positive regression.** Seed 1, day ~180, corn field with a fresh high-pressure
-pest scouting read and a catalog crop value above 100,000¢/acre: the
-`pest:threshold:<field>:gray_leaf_spot` alert uses `pestCropValueCentsPerAcre`
-and its `economicThreshold` equals the one in `scout_field`'s
-`pestEpidemiologyAdvice`.
+- **Where**: `src/farmbench/engine/crop-zone-commit.ts:632-650` reads `zone.cropStand.infectionPressure` for the corn/zoned disease block and `:595-610` for leaf wetness. `crop-zones.ts#cropWeatherStress` computes the pressure, but `agronomy.ts:2013-2015` applies `withStandTelemetry` only to the whole-field `cropStand`; the zone tick passes `diseaseFactor = 1` into `fieldPestQuality` (`agronomy.ts:2277-2286`). No code writes `infectionPressure`/`leafWetnessHours` to a zone stand.
+- **Why it matters**: a corn field with any management zone (a first-class spatial mode) harvests with `diseasePressure = 0`, so gray leaf spot costs zero yield and zero grade; the entity is simulated only on whole-field fields.
+- **Fix**: in the zoned quality closure, compute the zone return from `cropWeatherStress` (or a zoned injection of `localWeather` + `zoneStand.gddAccrued` + zone history) and write `infectionPressure`/`leafWetnessHours` back onto each zone stand, then pass the zoned `diseaseFactor` to `fieldPestQuality`.
+- **Positive regression**: the same stand/weather on a zoned corn field and a whole-field corn field produce the same `infectionPressure`, disease loss and grade.
+- **Negative regression**: an explicit check that a zone stand carries `infectionPressure` after a wet tick must fail if the telemetry write is removed.
 
-**Negative regression.** Same field with catalog crop value below the flat
-proxy: the alert does **not** fire when `pestTreatmentDecision.treat` is false
-under the state-derived value; no alert is emitted without a fresh above-threshold
-scouting record (existing guard at `pests.ts:766-767` unchanged).
+### GLS-03 — High — free `scout_field` profiles corn from a weeds-dominated scalar, blocking the fungicide gate
 
-## GLS-02 — Low — GLS degree-day band not in the explain view
+- **Where**: `src/farmbench/tools/registry/field-work.ts:752-782` builds `components = pestPressureComponents(seed, day, fieldId, cropId, daysPlanted)` with **no weather, no degree-days and no `infectionPressure`**, then `pestProfileForCrop` selects the max guild (`pests.ts:517`). On corn the weed growth term (`agronomy.ts:948-960`) dominates, so the profile is `waterhemp`, the scouting record is written with `focus: 'weed'` and `treatment.profileId: 'waterhemp'` (`field-work.ts:938-960`). `sprayThresholdBlock` (`field-work-resistance.ts:118-200`) requires the latest record's guild to match the spray guild, so a fungicide (disease) finds no match and returns `ENABLING_TOOL_REQUIRED` / `SCOUT_REQUIRED`.
+- **Why it matters**: the documented free loop ("scout, then treat when above threshold") does not unlock a gray leaf spot fungicide during emergence/vegetative/flowering; the agent is bounced to a paid `scout_field_visit` (the only path that injects `stand.infectionPressure`, `scouting.ts:81-86`) or must wait for grain_fill. This is also why the recorded scouting treatment decision is computed for waterhemp, not the disease.
+- **Fix**: in `scout_field`, build the profile-sensitive inputs from persisted disease state (`infectionPressure`) and the field's degree-day share, and/or write one scouting record per guild (disease record when `stand.infectionPressure > 0`). In `sprayThresholdBlock`, treat any fresh scouting record with a treatment decision for the matching guild (or `treatment: null` with the guild pressure) as a match.
+- **Positive regression**: `scout_field` on a wet flowering corn stand with `infectionPressure = 0.5` records `treatment.profileId === 'gray_leaf_spot'`, and `spray_field` with `fungicide-generic` is admitted.
+- **Negative regression**: a dry stand or a different-guild record does not unlock the fungicide; the `SCOUT_REQUIRED` rejection must persist when no disease scout exists.
 
-**Finding.** `observe-views.ts#harvestExplainView` publishes advisory degree-day
-bands only for `corn_rootworm` and `fusarium_head_blight` (`:3289-3310`). The
-GLS 480-DD band is available via `scout_field → pestEpidemiologyAdvice`
-(`advisoryOnly:true`, `degreeDayShare`, `accumulatedDegreeDays`), so no settlement
-truth is hidden; the explain view simply does not repeat it. This is the
-documented V-03 advisory-only caveat (GLS stays advisory), not a defect.
+### GLS-04 — Medium — the threshold alert scalarizes scouting pressure and can name corn rootworm instead of gray leaf spot
 
-**Exact fix.** If the explain view is meant to be exhaustive, add
-`'gray_leaf_spot'` to the loop at `src/farmbench/engine/observe-views.ts:3289`
-(the profile's `cropIds` filter at `:3292` already limits it to corn/corn_early)
-and keep `advisoryOnly:true` and the `advisory, never settlement` source string.
-Otherwise document in `lat.md/crops.md#Observation and advisory views` that the
-band list is illustrative and GLS degree days are published by scouting.
+- **Where**: `src/farmbench/engine/pests.ts:787-812` computes `pressure = pestScoutingAccumulatedPressure(history)` and calls `profileForCropState(crop, {weeds: pressure, insects: pressure, disease: pressure}, {stage})`. Insertion order makes `corn_rootworm` win the tie at emergence/vegetative; gray leaf spot wins only at flowering/grain_fill.
+- **Why it matters**: the live threshold alert never reads `stand.infectionPressure`, and on corn during vegetative the agent is told the wrong disease/pest. Combined with GLS-03, the alert may not correspond to the scouting record the agent just took.
+- **Fix**: compute a per-guild pressure (disease from `stand.infectionPressure`, insect/weed from their own components) and pass that to `profileForCropState`, rather than a single scalar.
+- **Positive regression**: a corn field at vegetative with `infectionPressure` over the economic threshold emits `pest:threshold:<field>:gray_leaf_spot`; at flowering the same reading does too.
+- **Negative regression**: a field with only insect pressure emits the insect alert.
 
-**Positive regression.** A corn field with `gddAccrued` between 0 and 480 shows
-a GLS `*-degree-day-band` limiter with `advisoryOnly:true`, `settlementInput:false`.
+### GLS-05 — Medium — the next-day forecast alert can never fire for gray leaf spot
 
-**Negative regression.** At `gddAccrued = 0` or after harvest with no stand, no
-band is emitted; the limiter never appears in `settlementBasis.persistedIds` and
-never changes lot value.
+- **Where**: `src/farmbench/engine/observe-alerts.ts:2473-2510`: `degreeDays = max(0, min(profile.upperTempC, meanC) − profile.baseTempC)` (one day's value) is passed to `pestDegreeDayPressure`, which divides by the season 480-DD threshold. For gray leaf spot the maximum possible share is `20 / 480 = 0.042`, and wetness is clamped to 1, so pressure ≤ 0.042 against `actionThreshold = 0.22`; the `best.pressure <= best.threshold` guard always continues.
+- **Why it matters**: the weather-driven early-warning surface is dead for the entity; an agent that follows the observation alert stream is only warned after scouting.
+- **Fix**: pass `stand.gddAccrued + forecastDegreeDays` (or a day-scaled threshold) to the forecast pressure, as the sibling rootworm report recommends.
+- **Positive regression**: a late-season corn field with accumulated degree days and a wet warm forecast emits `pest:forecast:<field>:gray_leaf_spot` with `enablingTool: 'scout_field'`.
+- **Negative regression**: an early/cold field emits no forecast alert.
 
-## GLS-03 — Low — no GLS-specific economics lane / runtime probe
+### GLS-06 — Medium — a weather-washed fungicide still gets the full disease-pressure cut
 
-**Finding.** The committed lens artifact contains careful-vs-control
-counterfactuals for environmental/sales personas but no gray-leaf-spot
-fungicide-treated vs untreated comparison on corn. Technical support is
-source-live (3,000¢/acre charge, 0.65 efficacy, 0.18 cap); economic viability is
-**not established**. Runtime behavior was not re-probed in this re-run (no
-operator authorization for a fixed-seed dispatcher probe).
+- **Where**: `src/farmbench/engine/crop-zones.ts:2083-2100` applies `* (recentFungicide ? 0.3 : 1)`, where `recentFungicide` comes from `sprayControlRecently` (`crop-zones.ts:2140-2175`) — any completed fungicide within 21 days. `sprayRainWashoffFactor` is computed at completion (`crop-operations.ts:1109-1130`) and folded into `efficacyFactor`, but `efficacyFactor` only feeds the weed seedbank and resistance bump (`crop-operations.ts:1234-1255`); it is never persisted onto the field or order for the disease path.
+- **Why it matters**: a rain event inside the 2 h rainfast window for `fungicide-generic` cannot reduce disease control; the efficacy cut exists only on paper. A wet-season agent pays 3,000¢/acre for an effective-looking reduction.
+- **Fix**: persist the completed spray's `efficacyFactor` (e.g. on `effectData.sprayEfficacy` or `field.lastSprayEfficacy`) and multiply the disease reduction by it in `cropWeatherStress`; have `sprayControlRecently` return the persisted factor rather than a boolean.
+- **Positive regression**: a fungicide completed with a high washoff factor leaves a smaller disease-pressure reduction than one completed dry.
+- **Negative regression**: a dry spray keeps the full 0.3 multiplier; removing the factor returns the old behavior.
 
-**Exact fix.** Add a persona-mechanic lens in
-`src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES`
-(careful = timely `spray_field` at threshold on seed 1, control = no spray;
-`metric:'nav'`), register its id in `V6_PERSONA_LENS_IDS`, and publish through
-`src/farmbench/runner/scenario-library.ts#runV6PersonaCounterfactuals`. Keep the
-lens explicit about the 3,000¢/acre cost and the wetness gate so a dry-season
-pass does not get graded on a false positive.
+### GLS-07 — Medium — infection pressure has no accumulation memory and persists a stale value
 
-**Positive regression.** On a wet seed with high persisted infection pressure,
-careful-minus-control NAV is positive after the spray charge.
+- **Where**: `src/farmbench/engine/crop-zones.ts:2083-2098` recomputes pressure from the single current day's `leafWetnessHours`; there is no accumulator across days. `agronomy.ts:2013-2015` writes telemetry only when `infectionPressure > 0`, so a dry day leaves the last wet-day value on the stand.
+- **Why it matters**: an outbreak cannot build over consecutive wet days (a single dry day drops the live term to 0), and the persisted pressure read by the agent (and by harvest) is the last positive day's value, potentially weeks stale. A fungicide's 21-day ×0.3 multiplier is the only memory in the model.
+- **Fix**: keep a bounded daily accumulator on the stand (e.g. `infectionPressure = decay × prior + daily`, with decay) and always write the value (including 0) so the agent sees the decay.
+- **Positive regression**: a sequence of wet days raises the stand pressure monotonically; a dry day decays it rather than resetting or freezing it.
+- **Negative regression**: two identical weather days produce the same pressure; a missing seam behaves neutrally.
 
-**Negative regression.** On a dry seed (leaf wetness below the 12 h threshold),
-both arms settle the same NAV and the lens reports a non-pass, not a fabricated
-profit.
+### GLS-08 — Medium — no beneficial profile targets gray leaf spot, and the scouting helper ignores a release settlement credits
 
-## GLS-04 — Low — latent caller-supplied cost/efficacy overrides
+- **Where**: `src/farmbench/engine/beneficials.ts:19-45` publishes only `soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite` targets. `field-work.ts:799-804` calls `beneficialFieldFactor(field, clock, profile.id)`; when the selected profile is `gray_leaf_spot` this returns 1 even if a `corn_rootworm`-targeting release is active. Settlement uses `cropRelevantBeneficialSuppression` with all pressured guilds (`agronomy.ts:1755-1772`), which would credit that release.
+- **Why it matters**: the prompt's "next enabling tool (a spray work order or a beneficial release)" has no biological arm for this disease, and the scouting read can disagree with settlement for the same field.
+- **Fix**: either add a disease-targeting beneficial (e.g. a microbial/biofungicide profile) or document that gray leaf spot has no biological control; and in `scout_field` call `cropRelevantBeneficialSuppression(field, cropId, clock, pressuredIds)` instead of `beneficialFieldFactor(..., profile.id)`.
+- **Positive regression**: a corn field with a corn-rootworm release and disease-only pressure shows identical suppression in `scout_field` and settlement.
+- **Negative regression**: a release targeting nothing on the crop still returns 1 in both paths.
 
-**Finding.** `pests.ts#pestTreatmentDecision` accepts optional
-`treatmentCostCentsPerAcre` and `efficacy`; `pests.ts#pestLossBand` accepts the
-same (`:1238-1239`). A future tool that forwards caller values could present
-caller-controlled economics. Current live callers
-(`field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts:785`) pass none of
-these, and the actual spray charge uses `pestTreatmentChargeCents(profile, acres)`
-(`agronomy.ts:826,835`). No live exploit exists; this is preventive.
+### GLS-09 — Low — the stage window is not exposed to the agent
 
-**Exact fix.** Remove the two optional override parameters from both helpers in
-`src/farmbench/engine/pests.ts#pestTreatmentDecision` and `#pestLossBand`, so
-`profile.treatmentCostCentsPerAcre` (3,000) and `profile.treatmentEfficacy`
-(0.65) are the only sources; update the three call sites to drop the keys, and
-keep `ignoredArgs` echo if any wire key still arrives.
+- **Where**: `src/farmbench/tools/registry/field-work-advisory.ts:182-289` computes `stageSusceptible` but does not return it or `susceptibleStages`; `scout_field` (`field-work.ts:970-1070`) and `pestPressure` (`observe-alerts.ts:4600-4650`) omit them too.
+- **Why it matters**: the agent cannot tell why a pressure read stops being actionable after grain_fill; the drop looks like an unexplained zero.
+- **Fix**: include `susceptibleStages`, `stageSusceptible` and `stageWindowOpen` in the epidemiology and field `pestPressure` payloads.
+- **Positive regression**: a flowering scout returns `stageSusceptible: true` plus the stage list; a mature scout returns `false`.
+- **Negative regression**: a payload-snapshot test must fail if the fields are removed.
 
-**Positive regression.** A scouting report and the alert show `treatmentCostCentsPerAcre: 3000`
-and efficacy 0.65 for corn; settlement matches.
+### GLS-10 — Low — gray leaf spot is omitted from the advisory degree-day band list
 
-**Negative regression.** A dispatched call carrying `efficacy: 1` or
-`treatmentCostCentsPerAcre: 0` is refused by the closed schema / echoed in
-`ignoredArgs` and does not change the threshold, charge or lot value.
+- **Where**: `src/farmbench/engine/observe-views.ts:4588-4620` iterates `['corn_rootworm', 'fusarium_head_blight']` only.
+- **Why it matters**: the advertised advisory band does not include the corn disease the agent is tracking; the gap is cosmetic but a hidden-state signal.
+- **Fix**: drive the list from `PEST_PROFILES` filtered by crop and non-provisional (or add `gray_leaf_spot`).
+- **Positive regression**: a corn field publishes three advisory bands including `gray_leaf_spot-degree-day-band`.
+- **Negative regression**: a soybean field publishes only soybean profiles.
 
-## GLS-05 — Low — single-day harvest pressure snapshot
+### GLS-11 — Low — per-zone resistance is written but never read; `pestDailyGrowth` has no caller
 
-**Finding.** The corn/corn_early harvest branch sets
-`diseasePressure = clamp(stand.infectionPressure ?? 0)`
-(`crop-completion-harvest.ts:1197`). `withStandTelemetry` overwrites
-`stand.infectionPressure` every tick (`agronomy.ts:2081`), so this is the final
-day's pressure, not a peak/accumulated season value. Multi-day damage is
-separately banked in `stand.cumulativeQuality` (which does reach lot value), so
-the loss is not unpriced — but the extra `diseaseFactor` haircut and the
-`US No. 2` grade can understate an early outbreak that has dried out by harvest.
+- **Where**: `src/farmbench/engine/spatial-nutrients-spray-health.ts:872-893` writes `zone.resistanceByMoa`; no consumer reads it. `pestDailyGrowth` (`pests.ts:1186`) has no production caller (`scripts/unused-exports-baseline.json:125`).
+- **Why it matters**: the zone record outlives its purpose and can mislead a reader; the field-level `fieldMoaResistance` is the only live resistance path, so this is localized helper drift.
+- **Fix**: either feed `zone.resistanceByMoa` into the zoned spray gate/settlement or delete the write; keep `pestDailyGrowth` documented advisory-only or wire it.
+- **Positive regression**: a zoned repeated same-mode spray changes the zone's reported resistance and the gate.
+- **Negative regression**: a fresh field's `resistanceByMoa` remains absent/zero.
 
-**Exact fix.** Persist a bounded peak/accumulated disease pressure on the stand
-alongside the daily snapshot — e.g. extend `CropStandTelemetry`
-(`src/farmbench/engine/crop-zones.ts:1782-1800`) with `peakInfectionPressure`
-maintained in `withStandTelemetry` as `max(previous, current)` — and have
-`src/farmbench/engine/crop-completion-harvest.ts:1197` settle against that peak
-(or the `pestIncidentAdvisory` accumulator at `pests.ts#pestIncidentAdvisory`),
-while keeping the 0.18 cap and grade threshold.
+### GLS-12 — Low — threshold efficacy (0.65) differs from the live treatment cut (0.70)
 
-**Positive regression.** A severe wet outbreak at day 150 followed by a dry
-harvest day still lowers the lot's `diseaseFactor` and can stamp `US No. 2`.
+- **Where**: `pestTreatmentDecision` uses `profile.treatmentEfficacy` (0.65) to compute the threshold (`pests.ts:1122-1144`); `cropWeatherStress` uses a fixed `0.3` multiplier (`crop-zones.ts:2098`), i.e. a 70% pressure cut for 21 days, with no efficacy from `pestLossBand`.
+- **Why it matters**: the published threshold (0.253 for corn) is ~7% above the live break-even (≈0.235). Minor advice error, not a state defect.
+- **Fix**: derive the live pressure reduction from `profile.treatmentEfficacy` (or apply the profile efficacy in `pestLossBand` consistently) so advice and settlement share one authority.
+- **Positive regression**: at the computed threshold, realised yield delta × crop value equals treatment cost for an arbitrary pressure/crop value.
+- **Negative regression**: changing only one side must fail a parity test.
 
-**Negative regression.** A field with no crop stand or zero infection pressure
-settles `diseaseFactor: 1` and no GLS grade; the peak never exceeds 1 and cannot
-be minted by a caller.
+## No-open-finding notes
 
-## GLS-06 — Low — no beneficial targets the disease
-
-**Finding.** `BENEFICIAL_PROFILES` (`beneficials.ts:21-54`) targets only insect
-pests (`soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite`). For an
-active GLS outbreak, `pestProfileIdsForPressure` returns `['gray_leaf_spot']`,
-and `beneficialSuppression(field,'gray_leaf_spot',clock)` finds no matching
-profile and returns 1 (`beneficials.ts:361-378`). The live suppression path is
-correctly wired but inert for this disease, which is biologically reasonable;
-the gap is only if UI/advice advertises a beneficial release as an alternative
-to spraying a fungal outbreak. The threshold alert correctly names
-`spray_field` (`pests.ts:796`), so there is no active misleading hint.
-
-**Exact fix.** Either (a) leave the mechanic as-is and add an explicit note in
-`lat.md/precision-agronomy.md#Beneficial insects` that beneficials suppress only
-insect guilds and never GLS, or (b) if a biological disease-control lever is
-desired, add a profile targeting `gray_leaf_spot` to
-`src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` with a row in
-`src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` and
-`source-register.ts#SOURCE_REGISTER`, then wire the `release_beneficials`
-handler's `beneficialTargetsCrop` gate. Do not silently credit a release that
-does not target the disease.
-
-**Positive regression (if option b).** A corn field with a targeting release and
-active GLS pressure shows `cropRelevantBeneficialSuppression < 1` in both
-`fieldPestQuality` and the field-status view, floored at `MIN_SUPPRESSION=0.4`.
-
-**Negative regression.** A release targeting only `corn_rootworm` on a
-GLS-only outbreak leaves suppression exactly 1 and lot value unchanged.
-
-## GLS-07 — Low — plan-derived magnitudes not disclosed as estimates
-
-**Finding.** The GLS profile magnitudes (480 DD, 3,000¢/acre, 0.65, 0.18) are
-plan-derived extension-service magnitudes ("Thresholds are provisional extension-service
-magnitudes pending calibration", `pests.ts:310`). GLS is intentionally **not**
-tagged `provisional`, so it correctly participates in settlement. The scouting
-advice (`field-work-advisory.ts#pestEpidemiologyAdvice`) publishes the numbers
-without an estimate/low basis label, unlike provisional profiles which get
-`pestProfileDisclosure` (`observe-alerts.ts`).
-
-**Exact fix.** Add a non-settlement basis field (e.g. `basis:'provisional-magnitude'`,
-`settlementInput:true`) to the return of
-`src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`,
-sourced from a new constant in
-`src/farmbench/engine/pests.ts#PEST_PROFILES.gray_leaf_spot` metadata — **do not**
-set `profile.provisional:true`, because `profileForCropState` would then exclude
-it from settlement (`pests.ts:547-549`).
-
-**Positive regression.** `scout_field` on corn discloses an estimate/low basis
-string next to the 480-DD and 3,000¢ numbers.
-
-**Negative regression.** The lot at harvest still applies the 0.18 loss and
-3,000¢ charge — disclosure does not change settlement or exclude the profile.
-
-## GLS-08 — Low — calibration is consequence-based, not a hard gate
-
-**Finding.** The prompt asks that treatment respect "label, PHI/REI/buffer and
-calibration gates". Source shows label/PHI/REI/buffer are hard blocks
-(`registry-work-orders.ts#createSprayWorkOrder:2204-2252`), but an overdue
-sprayer calibration is not a refusal: it deposits more chemistry and increases
-crop damage/carryover/resistance at settlement
-(`crop-operations.ts#applySprayWorkOrder:878-909`). The calibration mechanic is
-therefore live and consequential, but it is a priced consequence rather than a
-booking/activation gate. This is not a money mint or dead capability; it is a
-wording/mechanic nuance.
-
-**Exact fix.** Either document the distinction in
-`lat.md/compliance-trade.md#Application label checks` ("sprayer calibration is
-settled as an over-application consequence, not a booking refusal"), or add an
-advisory `CALIBRATION_STATUS` hint with `enablingTool:'calibrate_equipment'` to
-`src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` near the
-setup validation at `:2112-2134`, reading
-`src/farmbench/engine/calibration.ts#calibrationOverdue` from the bound machine's
-`calibrationDays.sprayer`. A hard block is a product decision and would change
-default-path behavior, so prefer the advisory hint.
-
-**Positive regression.** With an overdue sprayer, `spray_field` returns an
-advisory `CALIBRATION_STATUS` naming `calibrate_equipment`, and settlement still
-posts the same state-derived over-rate.
-
-**Negative regression.** A freshly calibrated sprayer publishes no hint and
-settles exactly the booked rate; no scheduled or cash path is altered by the hint.
-
-## Resolved since prior audit
-
-The following were open/stale in earlier audits and are **not** re-reported as
-open here. Current source evidence:
-
-- **"All pest helpers are advisory-only" premise — stale.** `pestLossBand`
-  settles through `pests.ts#pestSettlementEconomics` → `crop-completion-harvest.ts:1392`;
-  `pestObservationAlerts` publishes (`observe-views.ts:5077`); `pestTreatmentDecision`
-  drives the live threshold alert (`pests.ts:785`). Only `pestDegreeDayPressure`,
-  `pestDailyGrowth` and `projectResistanceTrajectory` remain advisory-only.
-- **V-04 (alert crop value) — authority added.** `pests.ts#pestCropValueCentsPerAcre`
-  (`:701-711`) is used by `pestObservationAlerts` (`:784`), scouting advice
-  (`field-work-advisory.ts:144`), scouting records (`info-economy.ts:743`) and
-  harvest settlement (`crop-completion-harvest.ts:1396`). The separate call-site
-  omission described in GLS-01 is a new, narrower finding, **not** a reopening of
-  V-04's missing-authority defect.
-- **V-05 (settled loss factor) — resolved.** `pests.ts#pestSettledValueFactor`
-  (`:713-726`) applies the profile loss factor at settlement, and
-  `MIN_SUPPRESSION=0.4` (`beneficials.ts:63`) is the shared beneficial-suppression
-  floor used by `beneficialSuppression`/`beneficialFieldFactor`. For GLS (a
-  disease) the value haircut is applied by `diseaseSeverityYieldFactor` with the
-  0.18 cap instead, to avoid double-counting (`crop-completion-harvest.ts:1358-1366`).
-- **Live same-mode resistance — resolved.** `agronomy.ts#fieldMoaResistance`
-  (`:623-732`) is the live path; `projectResistanceTrajectory` stays advisory-only
-  with no production caller.
-- **Remaining documented caveat.** The 480-DD degree-day band remains advisory-only
-  (V-03), and profitability was not runtime-probed — carried as GLS-02/GLS-03.
+- `pestDegreeDayPressure`, `pestDailyGrowth` and `projectResistanceTrajectory` are correctly classified advisory-only; counting their outputs as settlement would be wrong.
+- `pestLossBand`/`pestSettlementEconomics` are live at harvest; counting them as advisory-only is also wrong (the prompt's "all advisory" premise is stale).
+- `economicThresholdPressure` is live both in the treatment decision and as the vertebrate floor.

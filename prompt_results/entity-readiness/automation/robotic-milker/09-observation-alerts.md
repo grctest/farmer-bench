@@ -1,50 +1,100 @@
-# Stage 9 — Observation and alerts
+# 9. Observation and alerts
 
-**Verdict: Partially functional.** Condition, load, rule and next-tool data are published through the status tool and the observation, and the previously suspected “test-only” helpers are live. Last-execution reporting is broken or absent (RM-11), and power hints disagree (RM-14).
+## Scope
 
-## Published surfaces
+`get_automation_status`, `get_power_status`, `buildObservation` and the
+condition/service alerts must disclose condition, load, rule, last execution and
+next tool; confirm or refute that `automationServiceObservation`,
+`automationAssetConditionAlerts` and `lowGeneratorReserveAlert` are test-only.
 
-| Surface | What it discloses | Exact source |
-|---|---|---|
-| `get_automation_status` | installed assets with `wornOut`, `serviceDue`, `enablingTool`, `milkingEffect`; `rules`; `ruleAssets`; `assetEffects`; `exchange`; `profiles`; `totalLoadKw`; `backupCapacityKw`; `loadWithinBackup`; `labour`; `service`; `conditionAlerts`; security block | `operations.ts#get_automation_status` |
-| `get_power_status` | power seam, `available`, generator kW/fuel, switch condition, low-reserve alert, export quote, outage hazard, `lastNightExecutions`, standalone surplus | `operations.ts#get_power_status` |
-| `projectAutomationView` (operations observation) | rules (with `assetId` when present), `ruleKinds`, assets with condition/service/cost/due day/power/rule kind/`ruleBound`/linked id/hours/`enablingTool`/`lastRun`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `maxAssets`, `lastNight` | `observe-views.ts#projectAutomationView` |
-| Operations power block | grid state, cause, outage remaining, fuel, kW, auto transfer, installed load, reserve hours, paused automation assets | `observe-views.ts#projectOperationsView` |
-| Alert fan-in | `automationAssetConditionAlerts` (`AUTOMATION_SERVICE_DUE`/`AUTOMATION_ASSET_WORN_OUT`, both `service_automation`) and `lowGeneratorReserveAlert` (`GENERATOR_LOW_RESERVE`, `refuel_generator`) | `observe-views.ts` alert assembly; `automation-assets.ts#automationAssetConditionAlerts`; `power-system.ts#lowGeneratorReserveAlert` |
+## Stage verdict
 
-## The “test-only callers” claim is refuted
-
-Current source calls `automationServiceObservation`, `automationAssetConditionAlerts` and `lowGeneratorReserveAlert` from live tool and observation paths, not only tests:
-
-- `operations.ts#get_automation_status` → service, condition alerts, low reserve (power status);
-- `observe-views.ts#projectAutomationView` → service;
-- `observe-views.ts` alert fan-in → condition alerts and generator reserve;
-- `observe-views.ts#projectOperationsView` → paused automation and load.
-
-## RM-11: last execution
-
-- `get_automation_status` has no `lastAutomationNight`/last-execution field at all; the raw Night log is only exposed by `get_power_status` (`lastNightExecutions`).
-- `projectAutomationView` looks up an asset's last run with `executions.find(item => item.ruleId === \`asset:${asset.assetId}\`)`. But when a rule executes an asset, `runNightAutomations` records `ruleId: rule.id` (e.g. `AUTO-set_milking`), not `asset:<id>`; `asset:<id>` entries are only written for assets that did **not** execute (unbound or power-paused). So a working milker shows `lastRun: null`, while a failed one shows a reason. The observation is exactly inverted for success.
-
-## Enabling-tool hints
-
-- Condition and worn-out alerts name `service_automation` (correct).
-- `NOTICE_TOOL_BY_CODE` in `observe-alerts.ts` still maps `AUTOMATION_ASSET_WORN_OUT` to `buy_automation`, but no notice carries that code (it is an alert code) and the live alert says `service_automation`. The map entry is stale/contradictory.
-- `POWER_UNAVAILABLE` notices carry no structured `enablingTool`.
-- `get_power_status` top-level `enablingTool` is always `settle_power_export`, even during an outage or with empty fuel.
+**Partial (source-verified).** Condition, service, load, rule binding, alerts
+and observation last-run are all live; the status tool does not publish last
+execution, and the status/power tools do not name a next tool for a failed
+power gate.
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| Status tool publishes condition, service, load and next tool | source-verified | `operations.ts#get_automation_status` |
-| Observation publishes the automation desk slice | source-verified | `observe-views.ts#projectAutomationView` |
-| Condition and reserve helpers have live callers | source-verified | `operations.ts`; `observe-views.ts` (lines above) |
-| `lastRun` matches only `asset:<id>` executions | source-verified | `observe-views.ts#projectAutomationView`; `automation.ts#runNightAutomations` |
-| Status tool omits the last Night log | source-verified | `operations.ts#get_automation_status` vs `#get_power_status` |
-| Stale worn-out → `buy_automation` map entry | source-verified | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| `get_automation_status` condition/service/load/rule | `operations.ts#get_automation_status` | source-verified | Pass |
+| `get_automation_status` last execution | same | source-verified | **Fail (F-03)** |
+| `get_power_status` last execution | `operations.ts#get_power_status` (`lastNightExecutions`) | source-verified | Pass |
+| `buildObservation` automation slice | `observe-views.ts#buildObservationTail` → `projectAutomationView` | source-verified | Pass (`lastRun`, `lastNight`, `powered`, `ruleBound`) |
+| Condition/service alerts in observation | `observe-views.ts#buildObservationTail` | source-verified | Pass |
+| `automationServiceObservation` live callers | `operations.ts`, `observe-views.ts` | source-verified | Refuted test-only claim |
+| `automationAssetConditionAlerts` live callers | `operations.ts`, `observe-views.ts` | source-verified | Refuted test-only claim |
+| `lowGeneratorReserveAlert` live callers | `observe-views.ts`, `operations.ts` | source-verified | Refuted test-only claim |
+| Enabling tool mapping | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` | source-verified | Pass in source; `lat.md/providers.md` drift (F-06) |
+
+## Full trace
+
+- **Public tool/action**: `get_automation_status` (order 78, phase `*`),
+  `get_power_status` (order 1051, phase `*`), `get_observation` (the observation
+  tail is part of `buildObservation`).
+- **Exact schema**: `get_automation_status` admits `action`; `get_power_status`
+  admits `generatedKwh`; `get_observation` admits the standard read keys.
+- **Handler**: `get_automation_status` returns:
+  - `rules`, `ruleAssets` (all profile rule kinds; includes `set_milking` →
+    `['robotic_milker']`, effect `night_effect`), `assetEffects`,
+    `exchange` (resale true, no reassignment);
+  - per asset: `id`, `kind`, `conditionPct`, `wornOut`, `serviceDue`,
+    `enablingTool: 'service_automation' | null`, and for robotic_milker
+    `milkingEffect: 'stamp-only: ...'`;
+  - `profiles`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`,
+    `backupCoversLoad`, `labour`, `service`, `conditionAlerts`, `security`.
+  - It does **not** include `extendedSystems.lastAutomationNight` or per-asset
+    `lastRun` (F-03).
+- **Engine mutation**: read-only projections.
+- **Scheduler / Night caller**: the observation tail is rebuilt by
+  `buildObservation` after every tick; `projectAutomationView` reads
+  `extendedSystems.lastAutomationNight` and `boundAssetIdsForRules`.
+- **Persisted state / invariants**: read-only from
+  `extendedSystems.automationAssets`, `state.automation.rules`,
+  `extendedSystems.power`, `extendedSystems.lastAutomationNight`.
+- **Observation / alert**:
+  - `automationAssetConditionAlerts(state)` maps each due asset to
+    `AUTOMATION_SERVICE_DUE` or `AUTOMATION_ASSET_WORN_OUT` with
+    `enablingTool: 'service_automation'`;
+  - `lowGeneratorReserveAlert(state)` emits `GENERATOR_LOW_RESERVE` with
+    `enablingTool: 'refuel_generator'`;
+  - both are spread into `buildObservationTail`'s alert fan-in
+    (`observe-views.ts`, around lines 7598 and 7643);
+  - `NOTICE_TOOL_BY_CODE` maps `AUTOMATION_SERVICE_DUE` and
+    `AUTOMATION_ASSET_WORN_OUT` to `service_automation`;
+    `AUTOMATION_EXECUTED` → `get_action_capacity`.
+- **Ledger / NAV settlement**: none (read-only).
+- **Exact source symbols**:
+  `src/farmbench/tools/registry/operations.ts#get_automation_status`,
+  `#get_power_status`, `src/farmbench/engine/automation-assets.ts#automationServiceObservation`,
+  `#automationAssetConditionAlerts`, `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert`,
+  `src/farmbench/engine/observe-views.ts#projectAutomationView`,
+  `#buildObservationTail`, `src/farmbench/engine/observe.ts#buildObservation`,
+  `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-11 (Medium)** — last-execution observation missing/mismapped.
-- **RM-14 (Low)** — enabling-tool hint inconsistencies.
+- **F-03 (Medium)**: `get_automation_status` does not disclose last execution;
+  an agent using the dedicated status tool cannot see whether the last Night ran
+  or why it was skipped (it must call `get_power_status` or the full
+  observation).
+- **F-05 (Low)**: no next enabling tool for `loadWithinBackup: false` in the
+  status tool; `get_power_status` points at `settle_power_export` generally.
+- **F-06 (Low)**: `lat.md/providers.md` says `AUTOMATION_ASSET_WORN_OUT` maps
+  to `buy_automation`; source maps it to `service_automation`. Documentation
+  drift only.
+- The "test-only callers" claim is **refuted** for all three helpers: they are
+  called by live status and observation paths.
+
+## Regression scenarios
+
+- Positive: `get_automation_status` on a serviced idling robot reports
+  `conditionPct`, `serviceDue`, `totalLoadKw: 6`, `loadWithinBackup`, rule
+  assignment and `conditionAlerts`; `buildObservation` reports its `lastRun`
+  after a Night.
+- Negative: with condition 0, both the status tool and the observation alerts
+  return `AUTOMATION_ASSET_WORN_OUT` with `enablingTool: 'service_automation'`;
+  after F-03's fix, `get_automation_status` must also carry the last execution
+  reason.

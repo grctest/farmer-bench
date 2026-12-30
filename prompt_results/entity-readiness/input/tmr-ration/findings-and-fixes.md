@@ -1,36 +1,222 @@
-# Findings and fixes — tmr-ration
+# Findings and fixes
 
-All findings are **source-verified** from current `src/`. Severity: Critical 0,
-High 0, Medium 2, Low 4. No runtime probe or test was run.
+Re-derived from the current tree on **2026-12-29** for
+`prompts/plan-prompt/input-10-tmr-ration.md`. Method: static source
+verification (`source-verified`). No `bun test`, no full check chain and no live
+model provider were used; no fixed-seed runtime probe was authorized or run.
+Prior audit finding IDs are preserved.
 
-| ID | Severity | Finding (current mechanism) | Exact file / symbol fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| TMR-01 | **Medium** | Caller-declared `transitionDays` evades the switch penalty. `registry-livestock.ts` l.689–696 computes `abrupt = rationChanged && transitionDays < 7`; the `lastRationChangeYearIndex/Day` stamp is written only when `abrupt` (l.983–988). A caller passing `transitionDays: 7` avoids both the acidosis hazard and the stamp, so nightly `rationSwitchPenalty` sees `lastChangeOrdinal === null` and is inactive (`livestock-ration.ts#rationSwitchPenalty` l.448–450). | `src/farmbench/tools/livestock/registry-livestock.ts`: remove `transitionDays`/`transition_days` from the input read; set `rationChanged` as today, then **always** stamp `lastRationChangeYearIndex`/`lastRationChangeDay` when `rationChanged`; derive `abruptSwitch` for `assessFeedHazard` from the persisted gap (no prior stamp = abrupt) instead of a caller arg; echo any supplied `transitionDays` in `ignoredArgs`. Nightly `rationSwitchPenalty` already consumes the stamp via `livestock-husbandry.ts` l.355–366. | A real component/ration change with `transitionDays: 7` still stamps and the 7-day nightly penalty fires; a supplied transition value is reported in `ignoredArgs`. | A genuinely unchanged ration (same components/rationId) creates no stamp and pays no penalty. |
-| TMR-06 | **Medium** | A complete TMR changes gain and milk **volume** but not milk fat/protein. `dairy-operations.ts#deriveMilkComponents` accepts only `daysInMilk`, `scc`, `mastitisCases` and returns `rationBasis:'volume-only'`; `milkSettlementMultiplier` then prices fat/protein (clamp 0.7–1.25), so the ration cannot reach the component premium. This is disclosed (`volume-only`), but the nutrition leg is not component-effective. | `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents`: add an optional `rationCompleteness`/`fedTMROutputMultiplier` input supplied from `herd.feedLot` via `livestock-husbandry.ts#herdDiscipline` and `livestock-tick.ts#advanceHerdForTick` (l.1726); apply a bounded positive delta to `fatPct`/`proteinPct` for a complete TMR and a small negative delta for an incomplete one, and change `rationBasis` to disclose the new basis. If the product decision is to keep volume-only, keep the label and publish it in `get_herd_status`/`get_dairy_status` so the economic gap is explicit. | A complete TMR raises priced fat/protein within the published clamp; an incomplete TMR does not. | A dry/off-feed cow or a label-only TMR cannot earn the complete-ration component bump. |
-| TMR-07 | Low | Economics are not evidenced. No fixed-seed TMR-vs-single-feed lens artifact was found, and runtime was not re-probed; source mechanics (45 c/kg purchase, 0.75 label-only multiplier, 1.0 complete, 1.1× 7-day top-dress, switch health drain) do not by themselves prove that feeding TMR pays. | Add a committed paired lens in `scripts/` + `docs/reference/` (following the existing scripted-year-baseline harness) that, on a fixed seed, compares NAV/cash for (a) buy `tmr-ration` label-only, (b) `mix_tmr` complete, (c) single-substitute feed, with the profitable-seed guard; cite it from the stage docs. | Complete TMR beats label-only and substitute feed on a high-production dairy seed. | A dry/low-production herd does not recoup the TMR cost above substitutes. |
-| TMR-08 | Low | Stage-1 authority mismatch: the catalog row/schema have no `components` or `species_scope`; price/identity are catalog-authoritative, but `TMR_COMPONENTS`/`SPECIES_RATIONS` are engine constants (`additionalProperties:false` on `InputProductSchema`). | `src/farmbench/catalog/products.ts#InputProductSchema`: add optional `ration_components` and `species_scope` arrays; populate `src/farmbench/catalog/data/products/feed.json#tmr-ration`; have `src/farmbench/tools/livestock/registry-livestock.ts#feed handler` pass the catalog values into `evaluateRation` (fall back to `TMR_COMPONENTS`/`SPECIES_RATIONS`). Alternatively, if engine ownership is the product decision, keep code unchanged and align the stage wording in the audit/design docs. | Editing the catalog row changes which components count as a complete dairy ration. | A caller-supplied component list cannot redefine the ration card. |
-| TMR-09 | Low | `mix_tmr` accepts `layer-ration` in the grain slot (`inputs.ts#TMR_GRAIN_SPEC.productIds = ['cattle-grain','layer-ration']`), but `TMR_COMPONENTS` only counts `cattle-grain`. A valid mix using a layer-ration grain lot persists `['hay','silage','layer-ration','mineral-mix']` and scores 0.75 even though the tool called it a complete TMR. | `src/farmbench/tools/registry/inputs.ts#TMR_GRAIN_SPEC.productIds`: restrict to `['cattle-grain']` (reject layer-ration as a TMR grain with `INSUFFICIENT_INVENTORY`), **or** in `src/farmbench/engine/livestock-ration.ts#evaluateRation` normalize `layer-ration` to the `cattle-grain` TMR slot before computing `missing`. | A four-lot mix with cattle-grain scores 1.0. | A mix missing the grain slot is refused/discounted; layer-ration cannot silently pass as dairy grain. |
-| TMR-10 | Low | `tmr-ration` has `supplier_id: null` but a 45 c/kg price. `order_input` derives `supplierId` from the argument or the row; with no `supplier` argument it finds no supplier and returns `UNKNOWN_ID`, so the plain "purchase" leg is not reachable from catalog data alone. | `src/farmbench/catalog/data/products/feed.json#tmr-ration`: set `supplier_id` to an existing feed supplier (e.g. `coop_standard`), **or** in `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input` handler l.179–186) fall back to the first supplier whose `product_categories` include the product category when `product.supplier_id` is null, and echo the chosen supplier in the result. | `order_input product=tmr-ration quantity=<n>` with no supplier succeeds and posts one catalog-priced expense. | A caller cannot pick an arbitrary supplier to lower the price; unknown supplier ids still `UNKNOWN_ID`. |
+Severity legend: Critical — impossible to use the entity or mints value;
+High — published rule bypassed or silently wrong outcome; Medium — wrong value
+or capability gap on a reachable path; Low — robustness, evidence or
+transparency gap.
 
-## Not re-reported (resolved in current source)
+---
 
-- **TMR-02** "component-fed TMR still scores 0.75" — resolved: `evaluateRation`
-  (`livestock-ration.ts#evaluateRation` l.253–280) reads the persisted wagon-mix
-  list; a complete mix scores 1.0 in the feed handler and the nightly pass. A
-  label-only TMR remains a 0.75 substitute by design (l.243–251).
-- **TMR-05** "top-dress stamp not persisted" — resolved: `fedTMRUntilDay/Year`
-  (`herd-state.ts` l.215–216) is stamped by `mix_tmr` (`inputs.ts` l.1133–1147)
-  and `feed` (`registry-livestock.ts` l.990–996), invariant-checked
-  (`invariants-livestock.ts` l.130), and consumed as a 1.1× milk-volume factor
-  (`livestock-tick-helpers.ts` l.551–556).
-- Prior "live component authority, completeness scales gain/milk volume, unique
-  feed lots consumed at most once, catalog price authority, closed schemas,
-  non-destructive rejections, observation and invariant coverage" remain present.
+## TMR-01 — Caller `transitionDays` evades the ration switch penalty
 
-## Severity rationale
+- **Severity:** High
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock.ts:695-702`
+  (`transitionDays` read, `const abrupt = rationChanged && transitionDays < 7`),
+  `:988-994` (`lastRationChange*` stamp),
+  `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` (`:444`),
+  `src/farmbench/engine/livestock-husbandry.ts:356-375`.
+- **Evidence class:** source-verified.
+- **What is wrong:** the only writer of `feedLot.lastRationChange*` is gated on
+  a caller-supplied `transitionDays`; passing `7` suppresses the stamp and the
+  Night pass never sees an active acidosis window.
+- **Fix:** derive the transition window from persisted state instead of a
+  caller number. Always stamp `lastRationChangeYearIndex/Day` on a component
+  change (or persist a `rationTransition` record with the new component set and
+  its start day), and let `rationSwitchPenalty` compute elapsed days from that
+  record; echo any supplied `transitionDays` in `ignoredArgs`.
+- **Positive regression:** switch a dairy herd from a hay-only feedLot to a
+  complete mixed TMR with `transitionDays: 7`; assert
+  `feedLot.lastRationChangeYearIndex` is set, `herdDiscipline` emits the
+  acidosis notice, and `rationSwitchPenalty` is active with
+  `healthPenaltyPerDay: 0.6`.
+- **Negative regression:** feed an unchanged component set on day 10 after the
+  window; assert no new stamp and `rationSwitchPenalty.active === false`.
 
-No Critical/High finding: none of the gaps mints money, double-posts an expense,
-or makes the entity wholly inert — the ration is live and consequential. TMR-01
-and TMR-06 are Medium because they change real production/value and are directly
-caller- or design-controllable; the rest are Low evidence/authority/consistency
-gaps with working paths around them.
+---
+
+## TMR-02 — A component-declared `tmr-ration` (no persisted mix) still scores 0.75
+
+- **Severity:** Medium
+- **Symbols:** `src/farmbench/engine/livestock-ration.ts:241-251`
+  (early return when `fed.has('tmr-ration') && mixedComponents === undefined`),
+  `src/farmbench/tools/livestock/registry-livestock.ts:646-652`
+  (`evaluateRation(..., persistedMix)` where `persistedMix` is undefined for a
+  bought lot), `:607-616`.
+- **Evidence class:** source-verified.
+- **What is wrong:** the label-only branch runs before the component set is
+  inspected. A purchased `tmr-ration` lot (no `lot.components` seam) fed with
+  the correct declared `components: [...TMR_COMPONENTS]` is charged out of the
+  declared lots but scored as a 0.75 substitute, not 1.0.
+- **Fix:** gate the label-only branch on the absence of any TMR component
+  (`!TMR_COMPONENTS.some((component) => fed.has(component))`); otherwise
+  evaluate the available set and report exact `missing`.
+- **Positive regression:** build a `tmr-ration` lot with zeroed/absent
+  `components`; feed it with `components: ['hay','silage','cattle-grain','mineral-mix']`;
+  assert `complete === true`, `outputMultiplier === 1` and the Night pass keeps
+  yield/health intact.
+- **Negative regression:** feed the same lot with no `components`; assert
+  `RATION_INCOMPLETE`, `missing: [...TMR_COMPONENTS]`, `outputMultiplier: 0.75`
+  and the published health penalty.
+
+---
+
+## TMR-03 — Catalog `tmr-ration` has no default supplier, so `order_input` cannot buy it by id alone
+
+- **Severity:** Medium
+- **Symbols:** `src/farmbench/catalog/data/products/feed.json:101-116`
+  (`supplier_id: null`, `price_index: null`);
+  `src/farmbench/tools/registry/inputs.ts:179-188` (supplier resolution);
+  `src/farmbench/catalog/products.ts:86`.
+- **Evidence class:** source-verified.
+- **What is wrong:** `order_input` with `product: 'tmr-ration'` and no
+  `supplier` fails with `UNKNOWN_ID` because the row has no supplier, even
+  though the row carries a price (45 cents/kg) and the audit context calls it a
+  purchased product; a caller must know to name `feed_mill`/`coop_standard`.
+- **Fix:** decide the product intent explicitly. Either set
+  `supplier_id: 'feed_mill'` on the row (if a bought TMR is supported), or add
+  an explicit non-purchasable marker and have `order_input` return a specific
+  refusal naming `mix_tmr` as the enabling tool instead of `UNKNOWN_ID`.
+- **Positive regression:** `order_input` `tmr-ration` with no supplier returns
+  either a priced order (if purchasable) or a specific `NOT_PURCHASABLE` with
+  `enablingTool: 'mix_tmr'`; never a bare `UNKNOWN_ID` with `supplierId: null`.
+- **Negative regression:** with a named supplier, the order debits
+  `prepaid_expenses`/`cash` at the catalog/quote cents and no caller price key
+  changes the debit.
+
+---
+
+## TMR-04 — Automatic feeder consumes TMR without the ration seam or the top-dress
+
+- **Severity:** Medium
+- **Symbols:** `src/farmbench/engine/automation-effects.ts:53-60`
+  (`FEED_PRODUCTS` puts `tmr-ration` first), `:102-205` (`autoFeed` only tops up
+  `feedReserveKg`/`feedReserveValueCents`), `src/farmbench/engine/automation.ts:238`
+  (`applyAutomationEffect` caller).
+- **Evidence class:** source-verified.
+- **What is wrong:** on a farm with an `auto_feeder`, feeding a TMR lot never
+  writes `herd.feedLot.components` or `fedTMRUntil*`, so the Night completeness
+  path is skipped (or reads a stale seam) and the documented top-dress is not
+  applied — the entity behaves differently depending on whether a human or the
+  automation delivered the feed.
+- **Fix:** in `autoFeed`, when the drawn product is `tmr-ration`, persist
+  `feedLot` (`components` from `lot.components` if present else `['tmr-ration']`)
+  and stamp `fedTMRUntil*` for dairy, reusing the manual feed path's helper so
+  the switch stamp and completeness are identical.
+- **Positive regression:** auto-feed a mixed four-component TMR lot to a dairy
+  herd; assert `feedLot.components` holds the four components and
+  `fedTMRUntilDay` is set; the next Night `herdDiscipline` multiplier is 1.
+- **Negative regression:** auto-feed a label-only purchased TMR; assert the next
+  Night applies the 0.75 haircut and emits the incomplete-TMR notice.
+
+---
+
+## TMR-05 — `mix_tmr` grants the 7-day +10% milk top-dress at mix time (not feeding) and can report an unwrapped due day
+
+- **Severity:** High
+- **Symbols:** `src/farmbench/tools/registry/inputs.ts:1123-1146` (target herd
+  selection and `fedTMRUntil*` stamp inside `mix_tmr`), `:1176`
+  (`data.fedTMRUntilDay: untilDay`, unwrapped),
+  `src/farmbench/engine/livestock-tick-helpers.ts:540-561` (1.1× consumption),
+  `src/farmbench/engine/observe*.ts` (no `fedTMRUntil*` projection).
+- **Evidence class:** source-verified.
+- **What is wrong:** calling `mix_tmr` alone (with a single dairy herd, or an
+  explicit `herdId`) stamps the 1.1× milk multiplier for the next 7 days without
+  any TMR being consumed, and the stamp is invisible in observation. On days
+  359–365 the response's `fedTMRUntilDay` is the raw day (e.g. 371) while the
+  persisted value is wrapped (6).
+- **Fix:** remove the `fedTMRUntil*` write from `mix_tmr`; stamp it only in
+  `manage_livestock action=feed` (and `autoFeed`) when a `tmr-ration` lot is
+  actually fed, keyed to the clock day and the lot id; expose the remaining days
+  in `herd.ration`; compute the wrapped day once and return that value.
+- **Positive regression:** call `mix_tmr` on a dairy herd; assert
+  `fedTMRUntilDay` is unchanged and the milk multiplier stays 1.0; feed the lot;
+  assert the stamp equals the wrapped due day and the multiplier 1.1.
+- **Negative regression:** feed a non-TMR lot after the window expires; assert
+  the multiplier returns to 1.0 and no top-dress is refreshed.
+
+---
+
+## TMR-06 — Milk fat/protein is volume-only; the ration never reaches `deriveMilkComponents`
+
+- **Severity:** Medium
+- **Symbols:** `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents`
+  (`:1098-1131`, `rationBasis: 'volume-only'`), `milkSettlementMultiplier`
+  (`:1141`), `livestock-tick-helpers.ts:533-561`.
+- **Evidence class:** source-verified.
+- **What is wrong:** the documented dairy chain prices fat/protein, but the
+  component derivation takes only `daysInMilk`, `scc` and `mastitisCases`; a
+  complete TMR cannot change milk components, only volume.
+- **Fix:** feed a bounded persisted ration signal (the `herd.feedLot`
+  completeness output multiplier, and/or an active top-dress) into
+  `deriveMilkComponents` as a small published fat/protein adjustment and set
+  `rationBasis` to reflect it; absent state stays neutral.
+- **Positive regression:** two identical lactating herds, one fed a complete
+  TMR and one fed a bare label or hay; assert fat/protein differ within the
+  published band and `milkSettlementMultiplier` prices them differently.
+- **Negative regression:** a herd with no `feedLot` seam keeps the legacy
+  fat/protein exactly.
+
+---
+
+## TMR-07 — Economics not evidenced
+
+- **Severity:** Low
+- **Symbols:** no fixed-seed lens or probe artifact for this entity; recorded
+  scenario in [README.md](README.md).
+- **Evidence class:** source-verified (absence of evidence only).
+- **What is wrong:** a source-only audit proves wiring and the defects above but
+  not the realized economics (component kg, fuel, wear, overdue calibration
+  debit vs. milk volume response and top-dress).
+- **Fix/proposal:** add a fixed-seed lens scenario (seed, ruleset, opening,
+  horizon recorded) that buys the four components, buys/delivers a `tmr_mixer`,
+  mixes a complete TMR, feeds it for 14 days and compares NAV/milk against a
+  hay-fed control; include an overdue-calibration case and a mix-without-feed
+  negative case.
+- **Positive regression:** the lens shows a non-decreasing NAV delta for the
+  complete TMR vs a no-ration control on a profitable seed.
+- **Negative regression:** the same lens with a label-only TMR or a missing
+  component shows the published haircut.
+
+---
+
+## TMR-08 — `evaluateRation` is not species-normalised and treats an unknown species as a complete ration
+
+- **Severity:** Low
+- **Symbols:** `src/farmbench/engine/livestock-ration.ts:201-212`
+  (`SPECIES_RATIONS[speciesId]`, unknown → `complete: true, outputMultiplier: 1`),
+  `:357` (`feedHazardFromCatalog` uses `normalizeLivestockSpeciesId`),
+  `src/farmbench/engine/calibrated-livestock.ts:167-177`
+  (`normalizeCalibratedSpeciesId` has no `dairy_cow` mapping).
+- **Evidence class:** source-verified.
+- **What is wrong:** a herd carrying an alias/role species id (not reachable via
+  `buy_livestock`, which canonicalises against the catalog) would fall into the
+  unknown-species branch and receive a free complete ration; the ration path
+  does not use the species normaliser that feed-hazard paths do.
+- **Fix:** normalise at the top of `evaluateRation` with
+  `normalizeLivestockSpeciesId`/`baseLivestockSpeciesId`, and return
+  `complete: false` with an explicit unknown-species code instead of 1.0.
+- **Positive regression:** `evaluateRation('dairy', ['tmr-ration'])` resolves the
+  dairy card (0.75 substitute); `evaluateRation('dairy_cow', ['tmr-ration'])`
+  unchanged.
+- **Negative regression:** `evaluateRation('unknown_species', [])` returns
+  `complete: false` with the unknown-species code and never a 1.0 multiplier.
+
+---
+
+## Preserved prior IDs
+
+The prompt's "current implementation notes" list four previously reported
+defects (TMR-01, TMR-02, TMR-05, TMR-06) and one open evidence gap (TMR-07). All
+five were re-checked against today's source and **remain open**; TMR-03, TMR-04
+and TMR-08 are new in this pass. Items the notes describe as resolved
+(persisted component authority, 0.75 for label-only, unique at-most-once lots,
+catalog price authority, closed schemas, non-destructive rejections,
+observation/invariant coverage) were re-verified as present — see
+[verification.md](verification.md).
+

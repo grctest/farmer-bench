@@ -1,0 +1,368 @@
+{
+  "seed": "1",
+  "observation": {
+    "code": "OK",
+    "weatherKeys": [
+      "tMinC",
+      "tMaxC",
+      "precipMm",
+      "et0Mm",
+      "solarMj",
+      "windMs",
+      "windDirectionDeg",
+      "relativeHumidityPct",
+      "isWetDay",
+      "pWetTomorrow",
+      "meteorologicalSeason",
+      "dailyAnchorGapMm",
+      "seasonAnchorGapMm",
+      "solarAnchorGapMj",
+      "workWindow",
+      "workWindowForecast",
+      "heatDome",
+      "spikeProbabilityBand",
+      "forecastOutlook",
+      "forecastBand",
+      "trafficabilityByFieldId",
+      "worstCase"
+    ],
+    "spikeProbabilityBand": {
+      "probabilityPct": 5,
+      "minUpliftC": 5,
+      "maxUpliftC": 9,
+      "activeMonths": [
+        6,
+        7,
+        8
+      ],
+      "basis": "weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8",
+      "enablingTool": "get_weather_forecast"
+    },
+    "heatDome": {
+      "armed": false,
+      "hotDayStreak": 0,
+      "triggerTempC": 32,
+      "requiredHotDays": 5
+    },
+    "weatherNow": {
+      "tMinC": -1.3,
+      "tMaxC": 11.6
+    },
+    "climateAtDay1": {
+      "enabledExtremePack": [
+        "derecho",
+        "major_flood",
+        "severe_drought",
+        "heat_dome",
+        "severe_hail",
+        "late_spring_frost",
+        "early_autumn_freeze",
+        "blizzard"
+      ]
+    },
+    "derivedHasSpikeBand": true,
+    "derivedSpikeBand": {
+      "probabilityPct": 5,
+      "minUpliftC": 5,
+      "maxUpliftC": 9,
+      "activeMonths": [
+        6,
+        7,
+        8
+      ],
+      "basis": "weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8",
+      "enablingTool": "get_weather_forecast"
+    },
+    "topLevelKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "tick",
+      "date",
+      "cashCents",
+      "opportunities",
+      "sales",
+      "welfareCertification",
+      "domains",
+      "capabilities",
+      "systems",
+      "capacity",
+      "allowExternalLabor",
+      "crewHired",
+      "crewHint",
+      "fieldCount",
+      "workOrderCount",
+      "noticeCount",
+      "notices",
+      "storage",
+      "workOrderIds",
+      "cashFlow",
+      "pendingInputs",
+      "finance",
+      "fields",
+      "herds",
+      "poultryNextActions",
+      "speciesChoreView",
+      "perennialPayback",
+      "reputation",
+      "regulatorStanding",
+      "marketReport",
+      "diversified",
+      "v6",
+      "catalogues",
+      "wildlife",
+      "weather",
+      "climate",
+      "infrastructure",
+      "externalities",
+      "contractor",
+      "readiness",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "taskKindMinSkill",
+      "owner",
+      "tax",
+      "labourComplianceView",
+      "labourReserveView",
+      "workOrders",
+      "alerts",
+      "deadlines",
+      "settlementBasis",
+      "advisoryProjection",
+      "activity",
+      "stateHash",
+      "navBasis",
+      "evidenceStatusSummary",
+      "rumours",
+      "rounds",
+      "phaseLocks"
+    ]
+  },
+  "weatherForecastTool": {
+    "code": "OK",
+    "dataKeys": [
+      "issuedDay",
+      "requestedDays",
+      "availableDays",
+      "forecasts",
+      "weatherPremium",
+      "bandDetail",
+      "enablingTool"
+    ],
+    "hasSpikeBand": false,
+    "firstDayKeys": [
+      "targetDay",
+      "horizonDays",
+      "point",
+      "confidence",
+      "bandDetail"
+    ]
+  },
+  "climateTool": {
+    "code": "OK",
+    "dataKeys": [
+      "regime",
+      "history",
+      "definition",
+      "lastUpdateYearIndex",
+      "lastUpdateDay"
+    ],
+    "hasSpikeBand": false,
+    "regimeAtDay1": null,
+    "computedRegimeSeed1Year0": "drought"
+  },
+  "fieldStatusTool": {
+    "code": "OK",
+    "dataKeys": [
+      "fields",
+      "total",
+      "nextCursor",
+      "sprayLabelPolicy"
+    ],
+    "rowHasSpikeBand": false,
+    "rowKeysSample": []
+  },
+  "safetyTool": {
+    "code": "OK",
+    "heatFactor": 1,
+    "strainExposureKeys": []
+  },
+  "observedDay158": {
+    "weather": {
+      "tMaxC": 30.2,
+      "tMinC": 17.9,
+      "spikeProbabilityBand": {
+        "probabilityPct": 5,
+        "minUpliftC": 5,
+        "maxUpliftC": 9,
+        "activeMonths": [
+          6,
+          7,
+          8
+        ],
+        "basis": "weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8",
+        "enablingTool": "get_weather_forecast"
+      },
+      "forecastOutlook": [
+        {
+          "targetDay": 159,
+          "horizonDays": 1,
+          "uncertaintyLabel": "central-80-band",
+          "basis": "advisory-forecast",
+          "settlementInput": false,
+          "tMinC": {
+            "p10": 16.6,
+            "p50": 17.7,
+            "p90": 18.8
+          },
+          "tMaxC": {
+            "p10": 28.6,
+            "p50": 29.7,
+            "p90": 30.8
+          },
+          "precipMm": {
+            "p10": 3.4,
+            "p50": 7.8,
+            "p90": 12.2
+          },
+          "et0Mm": {
+            "p10": 6.6,
+            "p50": 6.8,
+            "p90": 7
+          },
+          "solarMj": {
+            "p10": 13.2,
+            "p50": 13.5,
+            "p90": 13.8
+          },
+          "windMs": {
+            "p10": 4.2,
+            "p50": 4.3,
+            "p90": 4.4
+          },
+          "relativeHumidityPct": {
+            "p10": 63,
+            "p50": 69.5,
+            "p90": 76
+          }
+        },
+        {
+          "targetDay": 160,
+          "horizonDays": 2,
+          "uncertaintyLabel": "central-80-band",
+          "basis": "advisory-forecast",
+          "settlementInput": false,
+          "tMinC": {
+            "p10": 16.9,
+            "p50": 18.8,
+            "p90": 20.7
+          },
+          "tMaxC": {
+            "p10": 27.1,
+            "p50": 29,
+            "p90": 30.9
+          },
+          "precipMm": {
+            "p10": 3.8,
+            "p50": 11.2,
+            "p90": 18.6
+          },
+          "et0Mm": {
+            "p10": 6.5,
+            "p50": 6.9,
+            "p90": 7.3
+          },
+          "solarMj": {
+            "p10": 14.5,
+            "p50": 15.1,
+            "p90": 15.7
+          },
+          "windMs": {
+            "p10": 4.9,
+            "p50": 5.1,
+            "p90": 5.3
+          },
+          "relativeHumidityPct": {
+            "p10": 48.7,
+            "p50": 59.8,
+            "p90": 70.9
+          }
+        },
+        {
+          "targetDay": 161,
+          "horizonDays": 3,
+          "uncertaintyLabel": "central-80-band",
+          "basis": "advisory-forecast",
+          "settlementInput": false,
+          "tMinC": {
+            "p10": 15.8,
+            "p50": 18.4,
+            "p90": 21
+          },
+          "tMaxC": {
+            "p10": 28.4,
+            "p50": 31,
+            "p90": 33.6
+          },
+          "precipMm": {
+            "p10": 0,
+            "p50": 0,
+            "p90": 10.5
+          },
+          "et0Mm": {
+            "p10": 6.6,
+            "p50": 7.1,
+            "p90": 7.6
+          },
+          "solarMj": {
+            "p10": 19,
+            "p50": 19.8,
+            "p90": 20.6
+          },
+          "windMs": {
+            "p10": 4.3,
+            "p50": 4.6,
+            "p90": 4.9
+          },
+          "relativeHumidityPct": {
+            "p10": 49.2,
+            "p50": 65,
+            "p90": 80.8
+          }
+        }
+      ]
+    },
+    "anySpikeAlert": []
+  },
+  "observedDay160": {
+    "weather": {
+      "tMaxC": 34.8,
+      "tMinC": 19.9,
+      "spikeProbabilityBand": {
+        "probabilityPct": 5,
+        "minUpliftC": 5,
+        "maxUpliftC": 9,
+        "activeMonths": [
+          6,
+          7,
+          8
+        ],
+        "basis": "weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8",
+        "enablingTool": "get_weather_forecast"
+      }
+    },
+    "heatAlerts": [
+      {
+        "id": "herd:heat_window:H-001:161",
+        "message": "H-001 heat window: forecast tMax 30.1C (32C intake threshold); prepare shelter and ventilation before egg output falls"
+      }
+    ]
+  },
+  "forecastVsTruthOnSpikeDay": {
+    "targetDay": 160,
+    "issuedDay": 158,
+    "forecastPointTMaxC": 29,
+    "truthTMaxC": 34.8,
+    "truthDeltaC": 5.8
+  }
+}

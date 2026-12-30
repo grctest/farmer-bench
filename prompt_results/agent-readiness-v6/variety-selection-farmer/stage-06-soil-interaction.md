@@ -1,65 +1,87 @@
-# Stage 6 — Soil interaction
+# 6. Soil interaction
 
-**Public tools:** `get_field_status` (`*`), `get_soil_report` (`*`), `get_soil_status` (`*`).
+**Scope:** use `get_field_status` and `get_soil_report`/`get_soil_status` (`*`) before planting;
+trace `soilClassYieldMultiplier`, `limeStalenessYieldFactor`, `compactionUplift`,
+`compactionYieldFactor` and `stoneDamageProbability` into establishment, cost, quality and yield.
+Keep the fixed soil-class ceiling separate from pH sufficiency.
 
-**Verdict:** **fully functional.** Soil class, compaction, lime staleness and stone load all
-reach establishment, cost and yield through live settlement callers. The fixed soil-class
-ceiling is kept separate from pH sufficiency, as documented.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; horizon 365 days; no
+dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `SOIL_CLASS_YIELD_MULT` loaded from grading.json with published fallback | source-verified | `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT` L17-66 |
-| `soilClassYieldMultiplier` neutral for unknown class, separate from `phQualityFactor` | source-verified | `soil-grading.ts#soilClassYieldMultiplier` L83-88; `lat.md/enterprise-economics.md` L55 (committed-artifact) |
-| `compactionUplift` capped 0.25, halves under traffic lane, advisory projection vs persisted carryover | source-verified | `soil-grading.ts#compactionUplift` L97-123, `#COMPACTION_PROJECTION_ID` L131, `#deepCompactionCarryover` L150-207 |
-| `compactionYieldFactor` floors at 0.75 | source-verified | `soil-grading.ts#compactionYieldFactor` L213-218 |
-| Lime staleness horizon-scoped (`LIME_STALE_DAYS_WITHIN_HORIZON` ≈ 274d), 3-season rule reports `paybackBeyondHorizon` | source-verified | `soil-grading.ts#LIME_STALE_SEASONS` L386, `#LIME_STALE_DAYS_WITHIN_HORIZON` L397-399, `#limeStaleStatus` L432-494 |
-| `limeStalenessYieldFactor` 0.97 when stale | source-verified | `soil-grading.ts#limeStalenessYieldFactor` L497-499 |
-| `stoneDamageProbability` 0.1/load capped 0.3; sensitivity by crop | source-verified | `soil-grading.ts#stoneDamageProbability` L330-333, `#stoneDockageSensitivityForCrop` L312-321 |
-| `soilGradingQualityFactor` has a live harvest caller | source-verified | `engine/crop-completion-harvest.ts` L918-952 |
-| `yieldPotential` / `soilMemoryYieldFactor` have live callers | source-verified | `crop-completion.ts` L1051-1072; `engine/agronomy.ts` L1834; `engine/crop-zones.ts` L522 |
-| Field status publishes the raw soil facts | source-verified | `observability.ts` L600, L640, L648, L692, L1115 |
+| Check | Exact symbol | Evidence class | Result |
+|---|---|---|---|
+| `get_field_status` exposes `soilClass`, `compaction`, `stoneLoad`, `limeStatus`, pH (`soil.ph`), texture, water | `observability.ts#getFieldStatus` (620–670) | source-verified | Pass |
+| `get_soil_status` field-scopable alias | `observability.ts#getSoilStatus` (2445), delegates to `get_soil_report` | source-verified | Pass |
+| `get_soil_report` field-scopable | handler reads `field_id` (observe.ts:988); provider schema drops it | runtime-probed (pure boundary read) | **Fail** — F-VS-02 |
+| Soil-class ceiling table loaded from catalog with fallback | `soil-grading.ts#SOIL_CLASS_YIELD_MULT` (65), `buildSoilClassTable` | source-verified | Pass (A+ 1.0, A 0.97, B+ 0.92, B 0.85, C 0.72) |
+| Class ceiling enters yield | `soilClassYieldMultiplier` in `crop-completion.ts:835` → `yieldPotential`; zoned `crop-zones.ts:536` | source-verified | Pass |
+| Class ceiling is separate from pH sufficiency | `soilClassYieldMultiplier` vs `soil.ts#phQualityFactor` (no cross-call) | source-verified | Pass |
+| Compaction uplift computed | `compactionUplift` (97) capped 0.25, >0.85 WFPS, lane halves | source-verified | Pass |
+| Compaction uplift persisted (not advisory only) | `crop-operations.ts#compactionAfterPass` (463) → `field.compaction` | source-verified | Pass |
+| Compaction drag on yield/quality | `compactionYieldFactor` (213) floors at 0.75; `soilGradingQualityFactor` (544) called at harvest `crop-completion-harvest.ts:1001` | source-verified | Pass |
+| Stone load → damage probability | `stoneDamageProbability` (330) = 0.1/load capped 0.3; harvest callers `crop-completion-harvest.ts:576`, `crop-zone-commit.ts:1020` | source-verified | Pass |
+| Stone bruise dockage | `stoneBruiseDockagePct`, `stoneDockageSensitivityForCrop` in harvest (991–1000) | source-verified | Pass |
+| Lime staleness window | `LIME_STALE_SEASONS=3`, `LIME_STALE_DAYS_WITHIN_HORIZON` (397), `limeStaleStatus` (432) | source-verified | Pass |
+| Lime drag applied | `limeStalenessYieldFactor` (497) 0.97; folded via `soilGradingQualityFactor` (547) | source-verified | Pass |
+| `soilMemoryYieldFactor` live caller | `engine/agronomy.ts:1869` inside physical quality | source-verified | Pass |
+| Inclusive observability of grading factor | `observe-views.ts:4471` `soilGradingQualityFactor`; `:5243`, `:5313`, `:5328` factors | source-verified | Pass |
+| Advisory-only symbols identified | `compactionUplift` is called by `compactionAfterPass` (live); `soilGradingQualityFactor` is live in harvest; of the named symbols only `supplierOrderFill` is dead (not soil) | source-verified | Pass |
 
 ## Complete trace
 
-- **Exposed.** `get_soil_report` (observe.ts L905), `get_field_status` (observability.ts L495)
-  and `get_soil_status` (observability.ts L2295) are single registrations, phase `*`,
-  read-only, no enabling tool (source-verified).
-- **Reachable.** No prerequisites; the agent can read all six facts before planting
-  (source-verified).
-- **Executed.** At planting completion, `soilClassYieldMultiplier(field.soilClass)` feeds
-  `yieldPotential` (crop-completion.ts L834, L1051-1059); at harvest completion,
-  `soilGradingQualityFactor` combines class ceiling, compaction (+wet uplift), stone dockage,
-  rooting-depth and lime staleness (crop-completion-harvest.ts L918-952). The **class multiplier is
-  passed `undefined` at harvest**, so it is applied exactly once, at planting — no double count
-  (source-verified).
-- **Effective (source arithmetic).** On a class-B field the ceiling is 0.85; a compacted field
-  loses at most 25% (`compactionYieldFactor` floor 0.75); a stone load 3 on potato pays
-  `0.04×3×1.5 = 0.18` bruise dockage; stale lime costs 3%. These are live factors in the yield
-  and grade path, not advisory (source-verified). `compactionUplift` itself is advisory and is
-  persisted into field compaction by planting; only `soilGradingQualityFactor` settles
-  (`soil-grading.ts` L125-134) (source-verified).
-- **Observable and recoverable.** `get_soil_report` and `fieldDecisionProjection` disclose
-  lime staleness with the latest-test availability date, so a retest clears the stale flag in
-  both the field read and harvest settlement (observe-alerts.ts L3433-3450;
-  `lat.md/crops.md` L19, committed-artifact). `deepCompactionCarryover` names `get_soil_report`
-  as enabling tool (L134, L204).
-- **Settled and durable.** Class ceiling is applied once at stand creation and carried in the
-  stand's yield terms; compaction/stone/lime are read from persisted field state at harvest;
-  deep compaction carries across the year boundary by absolute ordinals (L185-198)
-  (source-verified).
-- **Repeatable and economical.** Reads are free; retesting or deep ripping changes the persisted
-  field facts, so the factors update on the next settlement (source-verified; not runtime-probed).
+### Public tool surface
 
-## Finding pointers
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `get_field_status` | 1.5 / observe / `*` | closed read schema (`field_id`, `field_ids`, `include_zones`, cursor/limit) | `observability.ts#getFieldStatus` | always |
+| `get_soil_report` | 20 / observe / `*` | closed read schema — **no `field_id`** | `observe.ts` (976) | always |
+| `get_soil_status` | 1.8 / observe / `*` | closed read schema (`field_id`) | `observability.ts#getSoilStatus` (2445) | always |
 
-- None at this stage. `compactionUplift` and `stoneDamageProbability` are correctly identified as
-  advisory/persisted inputs rather than stand-alone settlement authorities.
+### Engine + observation
 
-## Notes / limitations
+- Planting (`crop-completion.ts:830–850`) computes
+  `soilClassMultiplier = soilClassYieldMultiplier(field.soilClass)` and
+  `plantingFitness = plantingDateYieldFactor * (1 - 0.15*herbicideCarryover) * unharvestedCarryoverFactor`,
+  then `yieldPotential({catalogMaxYield, soilClassMultiplier, plantingFitness, seedQuality, populationFactor})`
+  and multiplies by `varietyYieldFactor`. Zoned settlement repeats the same fold in `crop-zones.ts`.
+- Harvest (`crop-completion-harvest.ts:1001`) computes `soilGradingQualityFactor` from
+  `compaction`, optional `deepCompaction`, `rootingDepthCm`, `stoneLoad` (crop-sensitive),
+  `limeStaleStatus`, and water-filled pore space, producing the quality basis; the quality feeds
+  grade/payable price through the existing sale quote.
+- `compactionAfterPass` (`crop-operations.ts:463`) persists compaction from machine weight, tyre
+  pressure, traffic lane and live WFPS on passes; the consequence is later harvested through
+  `compactionYieldFactor`.
+- `limeStaleStatus` treats the three-season rule as beyond the 365-day horizon and uses
+  `LIME_STALE_DAYS_WITHIN_HORIZON`; `paybackBeyondHorizon` is disclosed rather than silently
+  reaching an unreachable branch.
+- `soilMemoryYieldFactor` (`yield.ts:384`) is applied in `agronomy.ts:1869` physical quality.
 
-- The three-season lime rule **cannot mature in 365 days**; the engine uses the within-horizon
-  window by default and discloses `paybackBeyondHorizon` when the three-season rule is requested
-  (source-verified). This is a deliberate impossibility proof, consistent with the design docs.
-- No runtime probe; all factor values are source-derived arithmetic.
+### Persisted state / invariants
+
+- Scheduler/Night caller: none for the grading inputs themselves; `compactionAfterPass` runs from the field-operation completion path (`engine/crop-operations.ts`), and harvest settlement reads the persisted factors.
+- `field.soilClass`, `field.compaction`, `field.stoneLoad`, `field.lime`, `field.rootingDepthCm`,
+  `field.deepCompaction`, `field.soil` are persisted `FarmState`; harvest and observation read them.
+- `assertStateInvariants` validates field numeric bounds.
+
+### Observation / alert
+
+- `get_field_status` publishes `soilClass`, `compaction`, `stoneLoad`, `limeStatus`,
+  `waterFilledPoreSpace`, `trafficabilityReason`, `soil` chemistry.
+- `fieldDecisionProjection` (`observe-alerts.ts:3856`) computes `limeStaleStatus` from persisted
+  lime + latest soil test for decision alerts.
+- `observe-views.ts` publishes `soilClassYieldMultiplier`, `compactionYieldFactor`,
+  `stoneDamageProbability` and `soilGradingQualityFactor` as observation basis.
+
+### Ledger / NAV
+
+- Soil state influences yield (growing-crop NAV and harvest quantity) and quality (grade → payable
+  price via `settledLotPriceCents`/`spotQuoteForLot`); it does not post a separate ledger line.
+
+## Stage verdict
+
+**Functional in source** with one High provider-surface defect: `get_soil_report` cannot be scoped by
+`field_id` through the exported schema (**F-VS-02**). The `get_soil_status` alias and
+`get_field_status` still expose the values, and the class-compaction-stone-lime chain reaches yield
+and quality settlement. No runtime probe was performed.

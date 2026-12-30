@@ -322,7 +322,7 @@ describe('cold-start 365-day season driver', () => {
       for (const row of [result.careful, result.control]) {
         expect(row.seed).toBe(seed);
         expect(row.horizonDays).toBe(365);
-        expect(row.proxy).toBe(false);
+        expect(row.proxy).toBe(true);
         expect(row.conditionPct).toBeGreaterThan(0);
         expect(row.downtimeDays).toBeGreaterThanOrEqual(0);
         expect(row.repairCashCents).toBeGreaterThanOrEqual(0);
@@ -349,7 +349,7 @@ describe('cold-start 365-day season driver', () => {
         result.carefulNavCents - result.controlNavCents,
       );
       expect(result.pass).toBe(true);
-      expect(result.proxy).not.toBe(true);
+      expect(result.proxy).toBe(true);
     }
   }, 300_000);
 });

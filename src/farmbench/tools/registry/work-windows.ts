@@ -3,7 +3,11 @@
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   assessWorkWindow,
+  effectiveWorkWindowSmokeIndex,
   enableWorkWindows,
+  lightningWindowProbabilityForDay,
+  SMOKE_MARGINAL_INDEX,
+  SMOKE_RESTRICT_INDEX,
   workWindowAlerts,
 } from '../../engine/work-windows.ts';
 import {
@@ -45,13 +49,33 @@ export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
               fieldId.length === 0
                 ? undefined
                 : state.fields.find((item) => item.id === fieldId);
-            const windows = assessWorkWindow(state, field?.trafficable ?? true);
+            const windows = assessWorkWindow(
+              state,
+              field?.trafficable ?? true,
+              { activeEvents: state.events, completedTick: state.clock.ticks },
+            );
             return {
               state,
               code: 'OK' as const,
               data: {
                 day: state.clock.day,
                 fieldId: field?.id ?? null,
+                smokeIndex: effectiveWorkWindowSmokeIndex(
+                  state,
+                  state.clock.ticks,
+                ),
+                smokeRestrictIndex: SMOKE_RESTRICT_INDEX,
+                smokeMarginalIndex: SMOKE_MARGINAL_INDEX,
+                lightningProbability: lightningWindowProbabilityForDay(
+                  state.clock.day,
+                ),
+                restartDelayHours:
+                  state.extendedSystems?.workWindow?.today?.restartDelayHours ??
+                  0,
+                smokeBasis:
+                  state.extendedSystems?.workWindow === undefined
+                    ? 'work-window seam not enabled'
+                    : 'work-window seam',
                 windows,
                 alerts: workWindowAlerts(state).map((alert) => alert.id),
               },

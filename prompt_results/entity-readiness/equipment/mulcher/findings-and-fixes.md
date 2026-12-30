@@ -1,70 +1,126 @@
-# Findings and fixes — The mulcher (`mulcher`)
+# Findings and fixes
 
-Ranked **Critical / High / Medium / Low**. Every finding names the exact source authority to change and a paired positive/negative regression scenario. No source, test, catalog, config or `lat.md/` file was modified by this audit.
-
-| Severity | Definition |
-|---|---|
-| Critical | Core-loop blocker, state corruption, harness crash or money mint |
-| High | Advertised capability dead, materially misleading, economically exploitable or major compliance gap |
-| Medium | Partial mechanic, hidden state or material agent friction |
-| Low | Localized schema/document/helper drift |
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/equipment-22-mulcher.md`. Evidence class: `source-verified` only.
+No source, test, catalog, config or `lat.md/` file was modified.
 
 ## Ranked findings
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| MULCHER-M-01 | Medium | Open (source-verified) | Residue-incorporation calibration debit has no settlement consumer |
-| MULCHER-M-02 | Medium | Open (source-verified arithmetic) | Used purchase books NAV ≈59% below its price at acquisition |
-| MULCHER-M-03 | Medium | Open (source-verified) | Two cover-termination N authorities; possible double N/residue credit |
+### MULCHER-H-01 — High: a bare tractor can run both mulcher operations
 
-No Critical or High findings were established from current source. Prior items COMMON-06, COMMON-08, invariants-at-post-invoke, F-EQ-02, MULCHER-CALIBRATION-KIND, TERMINATE-COVER-LOOP, MULCH-BONUS and MU-COLD-CAP are resolved (see README "Resolved since prior audit").
+- **Where:** `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+  (`mountedOperation` at lines 613–631; `fleetCaps` at 376–392).
+- **What:** `mountedOperation` only includes `till | roll | weed | stone_pick`. `mulch` and
+  `terminate_cover` are not required to bind an implement, and `fleetCaps` is built from the
+  whole catalog (so it always contains `mulch`/`terminate_cover` once the catalog has the
+  `mulcher` row). A `utility_tractor_75` with no attachment passes every gate and receives
+  the order; `get_action_capacity` reads the same `ok` verdict, so nothing flags the missing
+  implement. **Impact:** the 1,200,000 c mulcher / 324,000 c lease is
+  never required to perform its own work — the asset is economically bypassed. This is the
+  single reason a rational agent does not need to acquire the entity.
+- **Fix:** add `'mulch'` and `'terminate_cover'` to the `mountedOperation` predicate in
+  `machineCapabilityVerdict`, and scope `fleetCaps` to the farm's owned, delivered,
+  serviceable fleet when one exists (keep the catalog fallback for catalog-less callers).
+  The existing refusal `IMPLEMENT_INCOMPATIBLE` plus `enablingTool: 'configure_machine'`
+  already covers the follow-up.
+- **Positive regression:** `activate_work_order` for a `mulch` order with a bare orchard
+  tractor and no `attachmentId` must return `IMPLEMENT_INCOMPATIBLE` naming
+  `configure_machine`; the order must be unchanged and no fuel or wear posted.
+- **Negative regression:** the same call with `attachmentId` set to an owned serviceable
+  `mulcher` and `machineId` set to an owned 75 hp tractor must return `OK` and activate;
+  a 60 hp tractor must be refused `IMPLEMENT_INCOMPATIBLE`.
 
----
+### MULCHER-M-01 — Medium: the mulcher calibration debit has no settlement consumer
 
-## MULCHER-M-01 — Residue-incorporation calibration debit has no settlement consumer
+- **Where:** `src/farmbench/engine/calibration.ts#mulcherCalibrationLossPct` (152–155) and
+  `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (1288–1548).
+- **What:** the mulcher calibration kind and 365-day interval are real and `calibrate_equipment`
+  stamps them, but `applyCalibrationConsequences` has no `order.operation === 'mulch'`
+  branch, and its early guard skips a mulch order whose `calibrationDays` is absent (which is
+  the purchase state). `mulcherCalibrationLossPct` has one occurrence in `src/` (its own
+  declaration). The calibrate tool description advertises a residue-incorporation debit that
+  is never applied, and `get_machinery_status` reports the stamp as overdue with no effect.
+- **Fix:** add to `applyCalibrationConsequences` a branch keyed on
+  `order.operation === 'mulch' && calibrationOverdue('mulcher', machine.calibrationDays?.mulcher, now)`
+  that reduces `field.residueKgHa` by `mulcherCalibrationLossPct(true)` and emits the same
+  add-once `MULCHER_UNCALIBRATED` notice used for the other kinds. Also include `mulch` in
+  the early-guard condition so a never-calibrated mulcher is treated as overdue rather than
+  skipped.
+- **Positive regression:** with a mulcher whose `calibrationDays.mulcher` is 366 days old,
+  a completed `mulch` order loses up to 5% of residue and emits the notice; the same order
+  with a fresh stamp loses none.
+- **Negative regression:** a `mulch` order with no calibration stamp at all must still
+  settle to the same residue as today unless the run opts into the new gate; no other
+  operation's calibration handling may change.
 
-**Severity:** Medium. **Status:** Open (source-verified). **Stage:** 5.
+### MULCHER-M-02 — Medium: `mulch` and `terminate_cover` are not discoverable from the tool schema
 
-**Claim.** The calibration seam advertises that a mulcher routine clears a "residue-incorporation debit," and `mulcherCalibrationLossPct(overdue)` returns 5% (`MULCHER_MAX_RESIDUE_LOSS_PCT=5`) — but the helper has no caller anywhere in `src/`, and `machinery-system.ts#applyCalibrationConsequences` has no `overdue('mulcher')` branch. An overdue mulcher therefore leaves no measurable residue/N trace, so the advertised setting consequence is dead. This is the prompt's MULCHER-M-01 / prior `MU-CAL-CONSUMER`, re-derived from current source.
+- **Where:** `src/farmbench/tools/registry/scheduler.ts#start_work_order` (description and
+  schema at 347–370); `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
+  (`operation` resolves to `{ not: { type: 'null' } }`); `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`.
+- **What:** the only way to create a mulch order is a free-form `operation` string; no tool
+  name or description mentions `mulch`, and the schema publishes no enum of admissible
+  operations. `terminate_crop` exists by name but the description names only a failed stand
+  or cover mix and the termination result is a work order for `terminate_cover`. A
+  schema-driven provider has no way to discover the vocabulary.
+- **Fix:** in `start_work_order`, add a hand-written `operation` property with
+  `enum: WORK_ORDER_OPERATIONS` and a description that names the field operations; or add a
+  `mulch_field` wrapper next to the other field-work tools.
+- **Positive regression:** `exportToolSchemas()` for `start_work_order` contains an
+  `operation.enum` that includes `mulch` and `terminate_cover`; an invalid operation is
+  rejected by schema validation instead of the handler.
+- **Negative regression:** the existing `start_work_order` calls used by the scripted driver
+  still validate and create the same orders.
 
-**Evidence.** `src/farmbench/engine/calibration.ts#mulcherCalibrationLossPct` (lines 149–153) — grep shows only its own definition/export. `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (lines 1215–1461) wires spray/plant/irrigate/till/mow/bale/tyres but not mulch. `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` description (line 117) advertises the debit.
+### MULCHER-L-01 — Low: `terminate_cover` lacks the `machine_operator` specialty
 
-**Fix.** Add a `mulch`-operation branch in `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` that, when `order.operation === 'mulch' && overdue('mulcher')`, applies `mulcherCalibrationLossPct(true)` to a persisted field outcome — e.g. reduce the residue returned by the mulch effect in `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (mulch branch, lines 2103–2144) and emit a `MULCHER_UNCALIBRATED` notice with `enablingTool: 'calibrate_equipment {kind:"mulcher"}'`. Import the helper from `calibration.ts` (already imported there by machinery-system for other kinds). Do not add a new price constant.
+- **Where:** `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` (249–270).
+- **What:** `mulch` maps to `machine_operator`; `terminate_cover` is absent, so an
+  unspecialized hand needs only the field-work skill floor to bind a mulcher termination
+  order, unlike mulching.
+- **Fix:** add `terminate_cover: 'machine_operator'` to `SPECIALTY_FOR_OPERATION`.
+- **Positive regression:** an unspecialized hired hand is refused `SPECIALTY_REQUIRED` for
+  `terminate_cover`; a `machine_operator` hand is accepted.
+- **Negative regression:** owner-operated termination is still accepted (owner is exempt
+  from the specialty map) and existing termination tests still pass.
 
-**Regression scenarios.**
-- Positive: an overdue mulcher pass leaves measurably more residue (or a smaller N credit) than a freshly calibrated pass; the persisted field differs and the notice names `calibrate_equipment`.
-- Negative: a freshly calibrated mulcher (`calibrationDays.mulcher = today`) produces exactly the legacy residue/N result; re-committing the same order is a no-op.
+### MULCHER-L-02 — Low: `FUEL_REQUIRED` refusal for an implement-bound order is a dead end
 
----
+- **Where:** `src/farmbench/engine/scheduler/machine-capability.ts` lines 326–340.
+- **What:** the fuel gate fires on `machine.fuelTankL === undefined` for
+  `mulch`/`terminate_cover` and returns `enablingTool: 'refuel'`. When the caller binds the
+  mulcher row itself as `machineId` (a plausible pick, because the mulcher is a machine
+  record), the mulcher has no fuel tank (`fuel_capacity_l: null`), so `refuel` can never
+  clear the refusal.
+- **Fix:** resolve the working power unit before the fuel gate; if the bound machine is a
+  tankless implement, return `IMPLEMENT_REQUIRES_TRACTOR` with
+  `enablingTool: 'configure_machine'` (or auto-resolve to the configured tractor).
+- **Positive regression:** binding a mulcher alone returns a recoverable code whose
+  enabling tool is `configure_machine` and the order remains proposed.
+- **Negative regression:** binding the tractor + mulcher still passes the fuel gate.
 
-## MULCHER-M-02 — Used purchase books NAV ≈59% below its price at acquisition
+### MULCHER-L-03 — Low: calibration copy overstates a consequence (same root as MULCHER-M-01)
 
-**Severity:** Medium. **Status:** Open (source-verified arithmetic). **Stage:** 2/11.
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`
+  description (line 127).
+- **What:** "Baler and mulcher routines clear their bounded bale-quality and
+  residue-incorporation debits" — the baler debit is live, the mulcher one is not.
+- **Fix:** resolved by MULCHER-M-01; no separate change needed.
 
-**Claim.** A used mulcher costs 630,000¢ but is minted at condition 58 / 2,000 h with `fullConditionValueCents = purchase_price_cents = 1,200,000¢` and `resaleValueCents = realisticResaleValueCents(...)`. That yields 696,000¢ × (1 − 0.4 hours − 0.1 age) × 0.75 haircut = **261,000¢** ≈ 41% of the price paid. The 369,000¢ gap is real NAV, applied by design but not explained in the `buy_machine` result, so an agent comparing new vs used sees an unexplained NAV cliff. This is prior `MU-USED-NAV`, re-derived.
+## Prior findings not reproducible
 
-**Evidence.** `src/farmbench/tools/registry/machinery.ts#buy_machine` lines 1162–1196; `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (line 580), `#resaleValueAtCondition` (line 506), `USED_MACHINE_SALE_HAIRCUT_PCT=0.25` (line 1897); `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (lines 122–137); `machineAgeYears(2000)=2` (line 1844).
+- The previous report listed `applyMachineLayUp`, `runScheduledMaintenance`,
+  `applyCalibrationConsequences`, `applyMachineOdometer` and `lay_up_machine` as "present
+  but not exported" Medium findings. They are internal helpers of `createMachinerySystem`
+  (or a tool definition field) and are invoked on the live Night pass — non-export is not a
+  defect. They are not re-reported.
+- `COMMON-06` (recommendationId in `buy_machine`), `COMMON-08` (lay-up silent no-op), the
+  invariants-at-dispatcher claim, `F-EQ-02` (odometer) and
+  `MULCHER-CALIBRATION-KIND` / `TERMINATE-COVER-LOOP` / `MULCH-BONUS` are confirmed resolved
+  in current source (see stages 01–13) and are not re-reported.
 
-**Fix.** In `src/farmbench/tools/registry/machinery.ts#buy_machine`'s returned `data`, disclose the minted-book gap explicitly — e.g. add `resaleValueCents`, `fullConditionValueCents`, `acquisitionNavHaircutCents = costCents - machine.resaleValueCents` and a `notice`/`explanation` field for used units — so the 261,000¢ book is an observed consequence of buying used rather than a surprise. Optionally set the used `fullConditionValueCents` basis to the used price (630,000¢) instead of the new price if the design intends a smaller cliff; that is a valuation-policy decision and must be mirrored in `appraisalResaleCents` inputs. Do not mint/double-post cash.
+## Positive / negative regression requirements (summary)
 
-**Regression scenarios.**
-- Positive: buying used returns a result that states the 261,000¢ book and the 369,000¢ haircut, and immediate `sell_machine` realizes exactly the published condition/hours basis once.
-- Negative: a new purchase at 1,200,000¢ still books 1,200,000¢ with no haircut field; replaying the same used order does not change cash or NAV twice.
-
----
-
-## MULCHER-M-03 — Two cover-termination N authorities; possible double N/residue credit
-
-**Severity:** Medium. **Status:** Open (source-verified). **Stage:** 4/10.
-
-**Claim.** A `terminate_cover` work order on a field that has both a `cover_mix` stand and a live intercrop companion runs `applyCoverTermination` (biomass-scaled N + residue ×0.6) and then `terminateIntercrop` (fixed species N, e.g. clover 55 kg/ha, plus residue ×0.6 again). `plantIntercrop` permits planting a companion into a field that already has a `cover_mix` stand (it only guards an existing un-terminated intercrop), so the double credit is reachable. Separately, the `terminate_intercrop` tool path banks the full fixed species N after only 30 days regardless of standing biomass, contradicting the "cover too immature to yield N" worst-field expectation and disagreeing with the biomass-scaled work-order credit.
-
-**Evidence.** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` lines 1621–1639; `#applyCoverTermination` lines 1446–1559; `src/farmbench/engine/intercropping.ts#terminateIntercrop` lines 427–475; `#plantIntercrop` lines 157–208; `INTERCROP_MIN_TERMINATION_AGE_DAYS=30` (line 88); `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` lines 1778–1789.
-
-**Fix.** Establish one N-credit authority for cover termination: make `terminateIntercrop` scale `nitrogenKgHa` by standing biomass (reuse `coverCropNitrogenCredit`/`coverMixBiomassKgHa` logic from `crop-operations.ts`) and skip its residue addition when the same field-year already received `applyCoverTermination`'s residue (use the existing `fieldHistory`/`terminatedYearIndex` watermark). In `applyFieldOperationCompletion`, if `applyCoverTermination` already banked a cover credit for the field-year, do not call `terminateIntercrop` for N/residue again — only clear the companion stamp. Keep the 30-day age gate.
-
-**Regression scenarios.**
-- Positive: terminating a sparse 30-day cover banks a small, biomass-proportional N credit; terminating a mature `cover_mix` stand with a companion banks the credit exactly once.
-- Negative: a field with only a companion (no cover stand) still banks its correct species N via the single authority; re-committing the same termination is a no-op and the nutrient-pool invariant holds.
-
-Back to the [pack index](README.md).
+Every fix above must land with a paired scenario: the positive case proves the guard fires
+or the consequence applies; the negative case proves the happy path and the owner-operated
+path still work and no state is mutated on refusal. No test was added or run in this audit.

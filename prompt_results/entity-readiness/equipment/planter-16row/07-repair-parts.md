@@ -1,36 +1,37 @@
-# Stage 7: Repair and parts
+# 07 — Repair and parts
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; no runtime probe.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `repair_machine` at 46/46.5 with a closed `inputSchema`; `manage_shop` seam present |
-| Reachable | PASS | broken/grounded machine triggers paused-order alert naming `repair_machine` |
-| Executed | PASS | handler computes one quote record, checks once-key, posts ledger and stamps downtime |
-| Effective | PASS | 2/4 days + 0/5/2 parts delay, express 1.5×, yard half-cash with skill/crew gate |
-| Observable and recoverable | PASS | specific refusals; `repairResumeWorkOrderIds` resumes exactly the paused orders |
-| Settled and durable | PASS | `repairs` debit equals `partsCents + labourCents`; cash/inventory credits balance; invariants post-invoke |
-| Repeatable and economical | NOT VERIFIED | no seed executed |
+| Gate | Tool / symbol | Evidence | Class |
+|---|---|---|---|
+| Quote | `src/farmbench/engine/machinery.ts#repairQuoteCents` (+ `dealerRepairQuoteCents`) | `max(1, round(resale × conditionGain / 100))`, express ×1.5 | source-verified |
+| Downtime | `repairDowntimeDays` | base 2 (gain ≤20) or 4; + parts delay (0 in stock, 5 peak, 2 off-peak); −1 express, −1 yard; floored at 1 | source-verified |
+| Parts delay | `repairPartsDelayDays` | 0 / 5 / 2; `isPeakRepairSeason` is days 110–150 and 270–310 | source-verified |
+| Express | `REPAIR_EXPRESS_MULTIPLIER = 1.5` | applied in `repairQuoteCents` | source-verified |
+| Yard | `repair_machine` (`vendor: yard`) | requires skill ≥ 0.5 (`INSUFFICIENT_SKILL`), 4 crew-hours, consumes spare parts, half cash | source-verified |
+| Tool surface | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | exposes `repair_machine` with dealer/yard/express options | source-verified |
+| Under-repair block | `outOfService` + `readyTick` | a planter under repair cannot activate/plant until the ready tick | source-verified |
+| Rejected repair | `repair_machine` guards | returns a code and posts nothing (no ledger entry, no condition change) | source-verified |
+| Single-post | `ALREADY_SETTLED` once-key | a replay cannot double-charge; quote and condition change post once | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `repair_machine` (`machinery-repair.ts#repairToolEntries`, order 46, phase `M/A/E`, domain `machinery`) with `machineId`, `conditionGain` (integer 1–100, default 20), `vendor: 'dealer'|'yard'`, `workerId`, `express`. Description advertises dealer queue + parts lead, express +50%/one day faster, yard half-cash with skill gate.
-- **Registration / availability.** `repairToolEntries` is a separate registry assembled into `TOOL_REGISTRY` (no shadow copy in `machineryToolEntries`); provider-visible; shop seam `shop.ts#openRepairJob`/`#completeRepairJob` shares the same quote engine.
-- **Handler checks.** Unknown machine, full condition, `REPAIR_ALREADY_PENDING` while `outOfService` with future `readyTick`, bad vendor, yard worker employment/injury/illness/fatigue and **skill ≥ 0.5** (`INSUFFICIENT_SKILL`), stocked `spare-parts` lot for yard (`PARTS_UNAVAILABLE`), `ALREADY_SETTLED` via `repairLedgerOnceKey`, and `INSUFFICIENT_CASH` — all return **before** any state write, so a rejected repair debits nothing (lines 92–351). Yard labour `REPAIR_YARD_LABOUR_HOURS = 4` is charged through `updateWorkerDay` (lines 356–367) or owner workload (lines 392–414).
-- **Engine math.** `src/farmbench/engine/machinery.ts#repairPartsDelayDays` = 0 in stock / 5 peak / 2 otherwise; `isPeakRepairSeason` = days 110–150 or 270–310; `repairDowntimeDays` = base 2 (gain ≤20) or 4 + parts delay − express(1) − yard(1), floor 1 (lines 997–1039); `repairQuoteCents` charges `resale × gain / 100` with express ×`REPAIR_EXPRESS_MULTIPLIER = 1.5` (lines 1042–1054); `machineRepairQuote` returns parts/labour/days/vendor/`resumeWorkOrderIds`, with yard labour at half price plus the stocked part (lines 1129–1172).
-- **Mutation / settlement.** `repairMachine` restores condition through `withRecomputedResale`; handler sets `outOfService: true`, `readyTick`, `repairResumeWorkOrderIds` (rewritten every job, so a stale list cannot resume orders the new job never paused). `postOnceKeyedLedgerEntry` debits `repairs = quote.totalCents` and credits `cash = labourCents` plus `inventory = partsCents`; `cash = accountBalanceCents(ledger,'cash')`; `assertStateInvariants(nextState)` (lines 369–463).
-- **Night / observation.** `createMachinerySystem`'s completion pass resumes exactly `repairResumeWorkOrderIds` via `pausedWorkOrderIdsForMachine`; a machine under repair cannot plant because `machineCapabilityVerdict` checks `outOfService`/`readyTick` and grounded state.
-- **Exact symbols / evidence.** `machinery.ts#repairDowntimeDays`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#machineRepairQuote`, `#pausedWorkOrderIdsForMachine`, `machinery-repair.ts#repairToolEntries`, `ledger.ts#postOnceKeyedLedgerEntry`/`#repairLedgerOnceKey`. **Source-verified.**
+`repair_machine` with a planter id and `conditionGain` → validates quote, vendor
+skill, cash/parts → posts a single `repairs`/`cash` ledger line → calls
+`repairMachine` / `withRecomputedResale` → stamps `outOfService` +
+`readyTick` based on `repairDowntimeDays`. Rejected or underfunded requests
+return a code and leave the state untouched.
 
-## Entity-specific checks
+## Finding
 
-- Peak planting (days 110–150) is exactly the 5-day parts-delay window, so a mid-window breakdown at 9 ac/h costs days of high-value capacity.
-- Quote and condition change post once through the ledger; a second identical call returns `ALREADY_SETTLED`/`REPAIR_ALREADY_PENDING` with no cash movement.
+- **F-P16-07** (Low, shared) — the repair rejection codes are specific
+  (`ALREADY_SETTLED`, `INSUFFICIENT_SKILL`, etc.), and nothing else was found
+  broken on the repair path.
 
-## Findings
+## Verdict rationale
 
-None open at this stage.
-
-Back to the [pack index](README.md).
+All of the prompt's repair mechanics (2/4-day downtime, 0/5/2 parts delay,
+1.5× express, skill-gated half-cash yard, once-only post, under-repair
+blocking) are present and live.

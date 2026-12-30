@@ -1,73 +1,62 @@
-# Stage 5 - Enabling tool
+# 05 — Enabling tool
 
-**Verdict: BROKEN through the public tool path.** The alert and the engine name
-enabling tools correctly, but the tool wrappers discard that data before the
-agent sees it, and a fresh reading is not pointed at the prescription tool at all.
+## Scope
 
-**Evidence:** source-verified; committed-artifact (`enabling-tools-baseline.json` read as text).
-**Design reference:** `lat.md/tools.md#Tool contracts and perception`
-(tools.md:43-51) on enabling-tool normalization and phantom-tool prevention.
+Confirm a stale or unusable reading names the tool that can refresh or apply
+it, on every surface the agent sees.
 
-## What works
+## What the docs promise
 
-- `src/farmbench/engine/imagery.ts#imageryAlerts` sets
-  `enablingTool: 'order_imagery'` on every stale/expiring alert
-  (imagery.ts:349-356, 378). `order_imagery` is a registered tool, so
-  `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` and
-  `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`
-  resolve it instead of producing `UNKNOWN_TOOL`.
-- `get_imagery_status` also returns top-level `enablingTool: 'order_imagery'`
-  (`src/farmbench/tools/registry/imagery.ts`, registry/imagery.ts:104).
-- The engine's stale refusal names the refresh tool and a reason:
-  `applyImageryPrescription` returns `PRECONDITION_FAILED` with
-  `reason: 'imagery reading has expired; re-order before prescribing'` and
-  `enablingTool: 'order_imagery'` (imagery.ts:274-283).
-- The no-zone refusal names the tool that can create zones:
-  `NO_MANAGEMENT_ZONES` with `enablingTool: 'soil_test'` and
-  `args: { samplingMode: 'precision_grid' }` (imagery.ts:292-303).
+- `lat.md/crops.md#Precision imagery and decision support`: `imageryAlerts`
+  surfaces stale readings; `applyImageryPrescription` refuses a stale order
+  (`PRECONDITION_FAILED`) and a field with no management zones
+  (`NO_MANAGEMENT_ZONES`, enabling `soil_test` in precision-grid mode).
 
-## What is broken or missing
+## What the code does (source-verified)
 
-### The tool wrapper throws the enabling data away (Medium, F4)
+- `engine/imagery.ts#imageryAlerts` sets `enablingTool: 'order_imagery'` on
+  every alert (line 378).
+- `engine/observe-views.ts#imageryObservation` sets the field-slice
+  `enablingTool` to `apply_imagery_prescription` when fresh and
+  `order_imagery` when stale (line 4902).
+- `tools/registry/imagery.ts#get_imagery_status` publishes a top-level
+  `enablingTool: 'order_imagery'` and the alert list (lines 75–110).
+- The engine rejection payloads are correct:
+  - stale order → `{code: 'PRECONDITION_FAILED', data: {reason: 'imagery
+    reading has expired; re-order before prescribing', enablingTool:
+    'order_imagery'}}` (`engine/imagery.ts:277`);
+  - unzoned field → `{code: 'NO_MANAGEMENT_ZONES', data: {fieldId,
+    enablingTool: 'soil_test', args: {samplingMode: 'precision_grid'},
+    reason: …}}` (`engine/imagery.ts:295`).
+- **The tool wrapper drops both payloads.** `tools/registry/imagery.ts:68`
+  returns `{state, code: result.code, data: {orderId}}` on any rejection, so
+  the agent receives `PRECONDITION_FAILED` with no `reason` and no
+  `enablingTool` (see **F1**).
+- Insufficient-funds rejections in `orderImagery` and
+  `applyImageryPrescription` carry no enabling tool, unlike `scout_field`
+  which returns `enablingTool: 'borrow_operating_line'` (see **F5**).
 
-`src/farmbench/tools/registry/imagery.ts#imageryToolEntries` returns, for every
-failure,
+## Probe evidence (`--seed 1`)
 
-```ts
-{ state, code: result.code, data: { orderId } }   // registry/imagery.ts:66-68
-```
+- `probes/probe-03-stale-alert-timing.seed1.out` day 16:
+  `apply_imagery_prescription` → `{ok: false, code: 'PRECONDITION_FAILED',
+  data: {orderId: 'IMG-F-001-0-1-1'}}` — the wrapper replaced the engine
+  payload, so `enablingTool: order_imagery` and `reason` are lost.
+- Same probe, days 13–15: the observation alert and field slice both carry
+  `enablingTool: order_imagery` / `apply_imagery_prescription` respectively,
+  so the agent still *can* discover the tool from the observation or
+  `get_imagery_status`.
+- `probes/probe-04-action.seed1.out`: removing both zone seams from `F-001`
+  is rejected by the dispatcher with `VALIDATION_ERROR`
+  (`field F-001 zones must list 1..6 zones`) before the tool runs, confirming
+  the `NO_MANAGEMENT_ZONES` branch is unreachable via the public surface in the
+  shipped single mode (**F3**).
 
-and for `order_imagery` `{ state, code: result.code, data: { fieldId, productId } }`
-(registry/imagery.ts:48-50). The engine's `data.reason`, `data.enablingTool` and
-`data.args` are not forwarded. The agent calling the registered tool therefore
-never sees `order_imagery` on a stale refusal nor `soil_test` on a no-zone
-refusal - the two hints the engine carefully builds.
+## Verdict
 
-The enabling-tool coverage gate already records this debt:
-`scripts/enabling-tools-baseline.json:155` has
-`"src/farmbench/tools/registry/imagery.ts#<dynamic>": 2` - two dynamic refusals
-in this file accepted as unannotated.
+**Partial pass.** The stale alert, the observation field slice and
+`get_imagery_status` all name the enabling tool. The rejected-prescription
+envelope does not: the registry wrapper drops the engine's `enablingTool` and
+`reason` payloads. Fix is one line in
+`src/farmbench/tools/registry/imagery.ts:68` (spread `result.data`).
 
-### A fresh reading is never pointed at the apply tool (Low)
-
-The only apply path is `apply_imagery_prescription`, but neither the alert (which
-only fires near/after expiry) nor `get_imagery_status` names it. The status
-readout for a fresh order says `enablingTool: order_imagery`, which is the
-refresh path even when refreshing makes no sense. A text-only agent that just
-bought a reading must discover the apply tool from the general tool list.
-
-### The cap refusal names nothing (High, F3)
-
-`orderImagery` returns bare `RECORD_CAP_EXCEEDED` when 12 orders are retained
-(imagery.ts:153-156), and the wrapper forwards no enabling tool. There is in
-fact no tool that can resolve it (no removal action exists), so the refusal is
-terminal for the run.
-
-## Fix
-
-- Return the engine data on failure:
-  `data: { orderId, ...result.data }` and
-  `data: { fieldId, productId, ...result.data }`.
-- Add an `enablingTools` pair for a fresh reading in status, e.g.
-  `refresh: order_imagery`, `apply: apply_imagery_prescription` with the order id.
-- Give the order cap a real remedy (pruning or a dismiss action) and name it.

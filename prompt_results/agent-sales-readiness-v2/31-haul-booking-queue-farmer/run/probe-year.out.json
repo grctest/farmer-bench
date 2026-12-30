@@ -1,0 +1,123 @@
+{
+  "book364": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 364,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "coop_contract",
+      "quantity": 500,
+      "unit": "bu"
+    }
+  },
+  "stepsToYear1": 8,
+  "clockAtYear1": {
+    "yearIndex": 1,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 1460
+  },
+  "standingAfterRollover": {
+    "coop_contract": 64
+  },
+  "navBeforeYear1": 22245700,
+  "navAtYear1": 21960999,
+  "buyerStandingYear1": {
+    "buyerId": "coop_contract",
+    "score": 57,
+    "band": "neutral",
+    "priceMultiplier": 1.004,
+    "termsMultiplier": 1.011,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": false,
+    "blacklistCause": null,
+    "reputationScore": 50,
+    "deliveryStanding": 64
+  },
+  "rankedYear1": [
+    {
+      "buyerId": "direct_csa",
+      "basisCents": 0
+    },
+    {
+      "buyerId": "coop_contract",
+      "basisCents": -6000
+    },
+    {
+      "buyerId": "spot_elevator",
+      "basisCents": 0
+    }
+  ],
+  "clockAtYear1Day200": {
+    "yearIndex": 1,
+    "day": 200,
+    "phase": "morning",
+    "ticks": 2256
+  },
+  "year1Attempts": [
+    {
+      "day": 200,
+      "phase": "morning",
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "haul_load",
+        "message": "tool haul_load returned unregistered result code TRAFFICABILITY",
+        "harness": true
+      }
+    },
+    {
+      "day": 201,
+      "phase": "morning",
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "lotId": "L-YEAR-PROBE",
+        "bushels": 500,
+        "available": 499
+      }
+    },
+    {
+      "day": 202,
+      "phase": "morning",
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "lotId": "L-YEAR-PROBE",
+        "bushels": 500,
+        "available": 498
+      }
+    },
+    {
+      "day": 203,
+      "phase": "morning",
+      "code": "LIMIT_REACHED",
+      "data": {
+        "tool": "haul_load",
+        "reason": "third identical failing call locked for this phase",
+        "lockedUntilPhase": "next phase",
+        "clearingPhase": "afternoon",
+        "expectedRecoveryTick": 2269
+      }
+    }
+  ],
+  "year1Book": {
+    "code": "OK",
+    "dayAttempts": 4
+  },
+  "year1Haul": {
+    "code": "LIMIT_REACHED",
+    "data": {
+      "tool": "haul_load",
+      "reason": "third identical failing call locked for this phase",
+      "lockedUntilPhase": "next phase",
+      "clearingPhase": "afternoon",
+      "expectedRecoveryTick": 2269
+    }
+  },
+  "year1Settle": {
+    "code": "NO_RECEIPT"
+  },
+  "year1CashDelta": -105452,
+  "elevatorSettlementsTotal": 0,
+  "finalNav": 22163948
+}

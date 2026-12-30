@@ -1,159 +1,60 @@
-# Findings and fixes — sharded-parity farmer
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**. The harness performs a genuine two-implementation, bit-identity
-comparison and that verdict gates release. The remaining defects are about *which* parity authority
-is used, where it is published, and how narrow the published case is.
+Lens: does the reference/sharded Night-close parity harness compare two real implementations and publish a trustworthy result? Audited on 2026-12-29 from current source plus fixed-seed (`--seed 1`) probes under `probes/`.
 
-All findings are **source-verified**. No tests, harnesses or dispatcher probes were executed
-(operator constraint); runtime behavior was not re-probed. Each finding cites a file/symbol pair
-and its caller chain.
+Severity: **High** = the parity claim is not trustworthy; **Medium** = gap between the published surface and the guarantee; **Low** = naming / labelling.
 
----
+## F1 (High) — The "bit-identical" guarantee is false; the gate passes only because the synthetic input is associative-exact
 
-## M1 [Medium] `verifyNightCloseParity` is a dead, tolerance-based parity helper
+- **Claim:** `lat.md/spatial-realism.md#Parallel determinism and caching` ("must be bit-identical"); `lat.md/validity.md#Performance profile evidence` ("requiring `Object.is` identity at every count").
+- **Code:** `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline` (pool.ts:58) computes per-shard sums then merges (`mergeGridPartials`, pool.ts:104), a different float association from `src/farmbench/engine/spatial/parallel/kernels.ts#referenceNightClose` (kernels.ts:62). The live notice's own comment admits this (`src/farmbench/engine/spatial/grid-tick.ts:1543`: *"Partial sums merge with a different float association ... exact bits are informative only"*), and the unit tests compare at 6 dp (`tests/unit/engine/grid-audit-fixes.test.ts:390`).
+- **Live-caller chain:** `runPerformanceProfile` (`src/farmbench/validity/performance.ts:485`) → `parityFailuresForSample` (`performance.ts:735`) → `comparePerformanceProfile` (`performance.ts:778`) → `scripts/validity-gates.ts:283`/`:691`. Notice chain: `applyGridTickToState` (`grid-tick.ts:1577`) → `shardParityNoticeForEntry` (`grid-tick.ts:1524`).
+- **Probe evidence (`--seed 1`):**
+  - `probes/probe-01-parity-identity.seed1.out`: synthetic input → `bitIdentical=true` at 1/2/4/8; 18-layer grid-tick-shaped input → `bitIdentical=false` at 2/4/8 (deltas ±1e-17), `checksumIdentical=true`; wide dynamic range → even the 6 dp checksum differs at 4/8 shards.
+  - `probes/probe-05-parity-notice-realistic.seed1.out`: real 63×63 `GridFieldEntry` with 18 non-uniform rasters → notice reports `bitIdentical:false, checksumIdentical:true`, message still "grid shard parity holds at 4 shards".
+- **Fix:** in `src/farmbench/validity/performance.ts#parityFailuresForSample` (performance.ts:735), gate on `checksumScalar(syncValue) === checksumScalar(shardedValue)` (import `checksumScalar` from `kernels.ts`) and keep `bitIdentical` as diagnostics; delete the `Object.is` requirement from `derivedPass`. If true bit identity is required, make `gridShardSum`/`herdShardSum` return per-cell contributions merged in reference order. Update both lat.md guarantees to the implemented contract (canonical 6 dp identity on ordinary inputs).
 
-- **Where:** `src/farmbench/engine/spatial/parallel/pool.ts#verifyNightCloseParity` (lines 164–175)
-  and its local `pool.ts#NightCloseParity` (lines 157–162). It compares
-  `checksumScalar(nightCloseSync(input).value) === checksumScalar(nightCloseShardedInline(input).value)`;
-  `kernels.ts#checksumScalar:98-100` is `Number(value.toFixed(6))`.
-- **Caller chain (missing):** grep of `verifyNightCloseParity` over `src/`, `scripts/`, `tests/`
-  found only the definition in `pool.ts` and a mention in
-  `ux_playwright/specs/extra-prompts/spatial/06-sharded-parity-farmer.e2e.ts`. No live caller. The
-  docs name it as the parity helper (`lat.md/spatial-internals#Shards and reference close`: "runs
-  ... and compares their checksums; it has no live caller in `engine/` or `scripts/`").
-- **Why:** the function named for parity would report `identical: true` for two values differing
-  below 1e-6, unlike the harness's `Object.is` bit identity (`performance.ts:556`). A future caller
-  would silently weaken the guarantee.
-- **Fix (exact):** in `pool.ts#verifyNightCloseParity`, replace the two `checksumScalar(...)` calls
-  with `hashF32([value])` (from `kernels.ts`) and compare with `Object.is`/digest equality; then
-  either call it from `performance.ts#runPerformanceProfile:550-571` as the single comparison
-  authority, or delete the helper and its `NightCloseParity` interface. Do not leave it published
-  and unused.
+## F2 (High) — The live "Night close parity" notice does not shape its input like the kernel and does not evaluate the live Night close
 
-## M2 [Medium] Runner parity notice decides with a 6-dp checksum, not bit identity
+- **Code:** `src/farmbench/engine/spatial/grid-tick.ts#shardParityNoticeForEntry` (grid-tick.ts:1524–1544) builds `rasters = LAYER_NAMES.map(n => entry.field.layers[n])` — 18 **per-layer** `Float32Array(grid.cells)` arrays (`src/farmbench/engine/spatial/layers.ts#allocFieldGrid`, layers.ts:169–172) — but passes `layers: LAYER_NAMES.length` (18). `gridShardSum` (`kernels.ts:27`) strides by `layers` and reads `raster[i]`, `raster[i+1]`, `raster[i+2]`, so it reads three neighbours of one layer and visits ~1/18 of the cells. The real Night close is `closeDayCell` (`src/farmbench/engine/spatial/kernels.ts`) driven by `applyGridTickToState`, single-threaded and never sharded; parity is not a property of it.
+- **Live-caller chain:** `farmbench run --shard-parity` (`src/farmbench/cli/args.ts:150` → `src/farmbench/cli/commands/run.ts:201`) → `createRun({shardParityCheckEnabled:true})` (`src/farmbench/engine/facade.ts:181`) → `applyGridTickToState` (`grid-tick.ts:1577`, branch at 1638).
+- **Probe evidence:** `probes/probe-02-runner-reachability.seed1.out` shows the notice emitted with `shardCount: 4` and equal values on the first tick; `probes/probe-05-parity-notice-realistic.seed1.out` shows `bitIdentical:false`.
+- **Fix:** in `shardParityNoticeForEntry`, pass each layer as `layers: 1` (so the stride matches the per-layer array) or build one interleaved raster per field and keep `layers: 18`. Rename the notice to state what it is (`GRID_REDUCTION_PARITY`) and stop claiming "Night close" parity; or add a sharded path to `closeDayCell` and compare the real thing.
 
-- **Where:** `src/farmbench/engine/spatial/grid-tick.ts#shardParityNoticeForEntry` (lines 1517–1560).
-  `bitIdentical = sync.value === sharded.value` (`:1538`), `checksumIdentical =
-  checksumScalar(sync.value) === checksumScalar(sharded.value)` (`:1539-1540`), and the agent-visible
-  `message` at `:1547` uses `checksumIdentical`. The comment at `:1535-1537` says the 6 dp checksum
-  "is the comparison that decides parity."
-- **Caller chain (live):** `cli/args.ts:150 --shard-parity` → `cli/commands/run.ts:86,189-190`
-  (`strictFlags`) → `engine/facade.ts:178-179` → `engine/run-config.ts:272-273` →
-  `grid-tick.ts:1586-1588` → `#shardParityNoticeForEntry` called at `:1631-1639` (appends a
-  `NoticeState`).
-- **Why:** the runner-facing verdict can read "parity holds" while `bitIdentical` is false — the
-  opposite of the harness's bit-identity decision. It is also advisory-only: it changes no
-  settlement, NAV or tool availability, so no decision can depend on it.
-- **Fix (exact):** compute the message and a single `pass` field from `bitIdentical`; keep
-  `checksumIdentical` in `metadata` only, explicitly labelled `tolerance6dp`. In
-  `applyGridTickToState:1631-1639`, either fail a `--shard-parity` run when `bitIdentical` is false
-  or rename the notice code `GRID_SHARD_PARITY_NOTICE_CODE` (`grid-tick.ts:131`) to
-  `GRID_SHARD_PARITY_ADVISORY` so agents do not read it as a gate.
+## F3 (Medium) — Parity is unreachable and unobservable for an agent playing a season
 
-## M3 [Medium] Parity paths are benchmark/validity-only; a default run never exercises sharded close
+- **Code:** `shardParityCheckEnabled` is only settable at run creation (`src/farmbench/engine/run-config.ts#shardParityCheckEnabledFor`, run-config.ts:354; `facade.ts:181`) from the operator CLI flag `--shard-parity`; there is no run-config tool and no parity field in `get_grid_status` (`src/farmbench/tools/registry/grid.ts:139`).
+- **Probe evidence:** `probes/probe-02-runner-reachability.seed1.out` — 520 tools, zero worker/shard/parity tools (the ten `worker` matches are farm-labour: `hire_worker`, `fire_worker`, …); `probes/probe-05-parity-notice-realistic.seed1.out` — `get_grid_status` payload contains no "parity".
+- **Fix:** add a read-only `grid.shardParity` block to `get_grid_status` (computed by `shardParityNoticeForEntry` metadata) and a `get_shard_parity` read tool; add a `set_*` or session option for `shardParityCheckEnabled`. Alternatively document in `lat.md` that parity is operator-only and not part of the agent surface.
 
-- **Where:** `pool.ts#nightCloseSync:39-50`, `#nightCloseShardedInline:58-96`;
-  `grid-tick.ts#applyGridTickToState:1570+` → `closeDayCell` (`:1433`) is the live Night close.
-- **Caller chains (live):** validity harness `validity-gates.ts:284,372,679` → `performance.ts:548,552,585`;
-  bench `scripts/bench/parallel-bench.ts:177,234,294` and `scripts/bench/parallel-workers.ts:41-42,222-223`;
-  opt-in notice `grid-tick.ts:1586-1588,1631-1639`; tests under `tests/unit/`.
-  No `src/farmbench/tools/**` tool and no dispatcher route reaches either path (grep of
-  `workerCount|shardCount|shard_count` under `tools/` found only labour worker records).
-- **Why:** the published "multi-worker parity" result is about two synthetic scalar folds, not the
-  engine Night close that actually settles `q_day`. An agent's default `--seed 1` run uses neither
-  path; the guarantee does not cover live settlement.
-- **Fix (exact):** add a harness case in `performance.ts#runPerformanceProfile` that runs
-  `applyGridTickToState` on two cloned `FarmState`s (reference vs a sharded close injection) and
-  compares `stateHash`, published under a new label (e.g. `grid_live_close_parity`) with its own
-  baseline. Keep the existing scalar verdict but rename its description to "synthetic night-close
-  reference parity" in `lat.md/validity.md#Performance profile evidence`.
+## F4 (Medium) — Published helpers with no live caller
 
-## L1 [Low] Default shard count is 1 while the result says `fallback: false`
+- **Code:** `src/farmbench/engine/spatial/parallel/pool.ts#verifyNightCloseParity` (pool.ts:164) has **zero** callers outside its declaration (rg across `src/`, `scripts/`, `tests/`). `src/farmbench/engine/spatial/grid.ts#shardChunks` (grid.ts:346) is called only by `tests/unit/engine/grid-tick-wiring.test.ts:492`.
+- **Fix:** route `runPerformanceProfile`'s per-count parity loop through `verifyNightCloseParity` (or delete it), and delete `shardChunks` or use it in a live path. Add a zero-caller check to the existing `unused-exports` gate for these.
 
-- **Where:** `pool.ts#nightCloseShardedInline:61` (`input.shardCount ?? 1`) and `:93-94`
-  (`workers: shardCount, fallback: false`).
-- **Caller chain:** the harness avoids the default (`performance.ts:552-555` pass explicit counts;
-  `:217` sweeps 1/2/4/8) and the notice passes `GRID_SHARD_PARITY_SHARD_COUNT = 4`
-  (`grid-tick.ts:133,1533`), so no published result is affected today.
-- **Why:** any other caller omitting `shardCount` would test one shard and silently leave the
-  multi-worker claim untested.
-- **Fix (exact):** make `shardCount` required in `NightCloseInput` (`pool.ts:27`) or add it to
-  `NightCloseResult` (`pool.ts:31-35`) and publish it alongside `workers` in every harness/notice
-  record.
+## F5 (Medium) — The summary `parity` block publishes the trivial 1-shard comparison
 
-## L2 [Low] Published bit-identity case is a single field at `layers: 1`
+- **Code:** `src/farmbench/validity/performance.ts` lines 546–553 build `parity = {...first, shardCount: 0, bitIdentical, pass}` where `first = parities[0]` (shardCount 1). `scripts/validity-gates.ts:300–309` reads only that block for `parityView`, so the published `--profile` summary's `syncValue`/`shardedValue`/`delta` are always the 1-shard tautology (`delta: 0`) and `shardCount: 0` is meaningless.
+- **Probe evidence:** `probes/probe-03-performance-profile.seed1.out` — the summary shows `workerCounts:{sync:0,sharded:1}` / identical values while `parities` carries 1/2/4/8.
+- **Fix:** drop the `shardCount: 0` sentinel; make the summary carry the worst-case count (largest) or the full `parities` array; update `validity-gates.ts#runProfile` to read `sample.parities` and publish per-count deltas.
 
-- **Where:** `performance.ts#syntheticNightCloseInput:489-508` (`rasters: [one 1024-value Float32Array]`,
-  `layers: 1`, `fieldIds: ['field-0']`), swept at `:550-571`. The merge order fix
-  `pool.ts#mergeGridPartials:104-134` and layer-stride snap `kernels.ts#gridShardSum:35` are present
-  but not exercised by the published harness.
-- **Why:** `referenceNightClose` accumulates cell-by-cell while the sharded path adds per-shard
-  partials; float regrouping (`(a+b)+(c+d)` vs `((a+b)+c)+d`) need not be bitwise equal for general
-  rasters. The verdict's "any shard count" guarantee is demonstrated on one narrow input only.
-- **Fix (exact):** extend `syntheticNightCloseInput` to 2 fields and `layers: 3` (or
-  `LAYER_NAMES.length = 18`, as the notice uses at `grid-tick.ts:1522-1525`) with values whose sums
-  are not exactly representable, and add that case to `NIGHT_CLOSE_PARITY_SHARD_COUNTS` output. If
-  it diverges, document a tolerance or change the merge to a single per-cell accumulation order.
+## F6 (Medium) — `grid_night_close` timing measures the single-shard path
 
-## L3 [Low] Parity rides a timing sample instead of standing alone
+- **Code:** `runPerformanceProfile` (`performance.ts:552–558`) calls `nightCloseShardedInline(nightCloseInput)` where `nightCloseInput` (`syntheticNightCloseInput`, performance.ts:459) has **no** `shardCount`; `pool.ts:61` defaults to 1. So the published `grid_night_close` p95 (baseline 100 ms) is the unsharded inline timing, not the 4/8-shard work.
+- **Probe evidence:** `probes/probe-03-performance-profile.seed1.out` (`grid_night_close` p50/p95 = 1 ms; parities show 8-shard work is not timed there).
+- **Fix:** time `nightCloseShardedInline({...nightCloseInput, shardCount: 4})` (or publish a per-shard timing breakdown).
 
-- **Where:** `performance.ts:589` `rows.push({ ...gridSample, parity, parities })`; the data lives on
-  `PerformanceSample` (`performance.ts#PerformanceSample:220+`), though
-  `comparePerformanceProfile:766-774` reads it for the gate.
-- **Why:** the verdict is real and gate-wired, but an agent must inspect a perf profile to find it;
-  there is no standalone parity artifact or `PublicationGateResult` field.
-- **Fix (exact):** add `readonly nightCloseParity?: NightCloseParity[]` to
-  `PerformanceProfile` and populate it in `runPerformanceProfile`; surface it in
-  `scripts/validity-gates.ts --collect` output beside `performanceParity` (`:694`).
+## F7 (Low) — `advisory: true` contradicts the release gate
 
-## L4 [Low] Other published helpers with no live caller
+- **Code:** `NightCloseParity.advisory` is documented "Bench-only verdict: this parity figure is not a nightly gate" (`performance.ts:204–222`), yet `scripts/validity-gates.ts:691–700` and `:383` include `performanceParity.pass` in `publishable`/`harnessPass`.
+- **Fix:** remove the `advisory: true` field (or set it false when the gate consumes it), and fix the comment; keep `lat.md` coherent.
 
-- **Where / caller chains:**
-  - `src/farmbench/engine/spatial/layers.ts#resampleFieldGridToCellM` (`:344`) — no caller in
-    `src/` or `scripts/`; `lat.md/spatial-internals#Level of detail` says it "has no live caller in
-    `engine/` or `scripts/`".
-  - `src/farmbench/validity/performance.ts#performanceProfileGate` (`:872-881`) — no caller outside
-    its own file (grep: definition + e2e spec mention only); the CLI calls
-    `comparePerformanceProfile(Strict)` directly (`validity-gates.ts:285,373,680`).
-  - `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup` (`:177`) — production
-    callers absent; only `tests/unit/parallel-rollup-cache.test.ts:97,108` calls it.
-- **Why:** the prompt requires recording published helpers with no caller (`lat.md` names each of
-  these). They are advisory/dead surface; an agent may assume they are live and mis-plan.
-- **Fix (exact):** wire each to its named consumer (LOD downgrade path, validity CLI gate, and the
-  grid rollup reader respectively) or mark them `@intentional-unwired` / remove from the public
-  barrel. Keep this lens narrow: these do not change the parity verdict.
+## F8 (Low) — `hashF32` hashes float64 bytes, not float32
 
----
+- **Code:** `src/farmbench/engine/spatial/parallel/kernels.ts#hashF32` (kernels.ts:84) uses `DataView.setFloat64`, 8 bytes per value. Probe 01 prints `hashF32([1.5]) = 0c564740`. The docs call it a "float64-byte digest", so only the symbol name is wrong.
+- **Fix:** rename to `hashFloat64Bytes` (update the ~4 call sites: performance.ts:13, parallel-bench.ts:18, tests) or change the implementation to hash actual float32 bit patterns and re-pin the digest expectations.
 
-## Verified working (source-verified, no defect)
+## F9 (Low) — No "nightly parity result" exists; the term belongs to the performance profile only
 
-- The harness compares two **real** implementations with an `Object.is` bit-identity verdict at
-  1/2/4/8 shards, publishing both values, both `hashF32` digests and worker counts
-  (`performance.ts:201-217,548-580`; caller `validity-gates.ts:284,372,679`).
-- `referenceNightClose` is the single authority both paths rely on
-  (`pool.ts#nightCloseSync:41-46`; `#nightCloseShardedInline:92` → `#recombineNightClose`;
-  `kernels.ts#referenceNightClose:62-78`).
-- Both close paths are pure computations that never touch run state (`pool.ts:39-96,137-155`;
-  `kernels.ts:27-78`). The live Night close is `grid-tick.ts:1433`, a different function.
-- The parity verdict is a genuine release gate: `validity-gates.ts:404,687` → `performanceParity.pass`
-  → `scripts/release.ts:310,462`.
-- `grid_night_close` is required exactly once with a baseline; an empty/truncated profile now fails
-  (`performance.ts:722-757`).
-
-## Resolved since prior audit
-
-The prior report in this folder (dated Dec 16) is treated only as a lead. Current source (Dec 17)
-shows:
-
-- **Prior F2 (runner notice has no producer) — RESOLVED.** `--shard-parity` now flows
-  `cli/args.ts:150` → `cli/commands/run.ts:189-190` → `facade.ts:178-179` → `run-config.ts:272-273`
-  → `grid-tick.ts:1586-1588,1631-1639`.
-- **Prior F4 (multi-field merge order) — RESOLVED in code.** `pool.ts#mergeGridPartials:104-134`
-  orders grid partials by `fieldIds` index then shard number (was `mergeScalarPartials`). Published
-  harness still uses one field (see L2), so the fix is untested by the verdict.
-- **Layer-alignment lead H1 from the e2e spec — RESOLVED.** `kernels.ts#gridShardSum:35` snaps shard
-  start up to the layer stride; every cell base is visited exactly once at any shard count.
-- **Empty-profile gap — RESOLVED.** `performance.ts#requiredProfileFailures:738-757` makes missing,
-  duplicate or unbaselined required labels fail.
-- **Still open from prior audit:** F1 → now M1 (helper still dead and tolerance-based); F3 → now
-  L1 (default still `?? 1`); F5 → now L3 (parity still on a timing sample).
+- **Code:** `src/farmbench/validity/nightly-harness.ts` never imports or calls the parity helpers (rg confirms); `lat.md/validity.md#Nightly harness` says so honestly, but the section's title suggests a nightly gate.
+- **Fix:** no code change required; point the nightly-harness doc at `validity#Performance profile evidence` explicitly and avoid "nightly parity" phrasing.

@@ -1,35 +1,49 @@
-# Stage 4 — Payment (conservation easement)
+# Stage 4 — Payment
 
-Verdict: **Partially functional** [source-verified].
+**Question:** does the annual amount post once on the documented day from persisted acres and rate, never a caller label, and is it counted once in NAV?
 
-`enrollLandEnterprise` posts the annual amount at enrollment time (`:233-236`, `:258-275`): `annualPaymentCents = round(acres × 6_500 × remainingDays / 365)` with `remainingDays = max(1, 365 − day + 1)` — state-derived from persisted acres and the published rate, never a caller label. A single `postLedgerEntry` credits `gov_payments` and debits `cash` with once-key `land-payment:${enrollment.id}`; `finance.cashCents` is rebuilt from `accountBalanceCents(ledger, 'cash')` (`:299-302`). One posting per enrollment, surviving the year boundary in cash and in NAV cash.
-
-Two caveats remain:
-
-- **CE-03 (Medium):** `paymentDueDay: 30` is published in `LAND_ENTERPRISES` (`:67`) and in `publishedLandEnterpriseBands` (`:100`, with the truthful `paymentAuthority: 'enrollment'` at `:101`), but no Night pass ever pays on day 30. `advanceLandEnterpriseNight` (`land-enterprises.ts:548-654`) only claws back breached duties; `events.ts:1234` calls it on night ticks. The day is disclosed but never honoured — the payment is prorated at enrollment instead. The honest `paymentAuthority` label mitigates deception but does not make the field meaningful.
-- **CE-02 (High) — RESOLVED:** the prior report claimed the same `annualPaymentCents` was counted twice (cash + NAV receivable). Current `scoring.ts` computes `landEnterprise = landEnterpriseNavBucket(state).valueCents` (`:824`), projects `landEnterpriseReceivable = apply(sums.landEnterprise, 'landEnterprise')` into the breakdown (`:947,997`) but **excludes it from `total`** (`:949-971`), with an explicit comment that named audit buckets are enumerable but not double-counted (`:1004-1007`). Cash is counted once; no NAV double count.
-
-**CE-01 (Critical) — RESOLVED:** the prior repeatable 80%-per-cycle mint is closed by the `LandEnterpriseCycle` replay guard (Stage 3) and the 20% clawback (Stage 5).
+**Stage verdict: Partial.** The amount is derived from acres × the published rate, posts once under a keyed idempotent entry, and is counted once in NAV `total`. But the published `paymentDueDay` (day 30) is never honoured: the payment is prorated and credited immediately at enrollment (CE-03).
 
 ## Complete trace
 
-| Stage gate | Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| Settled | `enroll_land_enterprise` | `registry/land-enterprises.ts:29-61` → `enrollLandEnterprise` ledger block | `cashCents` from ledger | none for payment (`advanceLandEnterpriseNight` only duty breach) | `data.amountCents`, bands `paymentDueDay`/`paymentAuthority` | `gov_payments` credit + `cash` debit, key `land-payment:<id>` | `land-enterprises.ts:233-236,258-275,299-302`; `scoring.ts:824,947,949-971` | source-verified |
-| Durable | `get_land_enterprise_status` | `landEnterpriseStatusView` | none | n/a | cash in NAV `total`; `landEnterpriseReceivable` audit-only | payment persists in cash | `scoring.ts:838-877,972-1003,1004-1007` | source-verified |
-| Documented day | `get_land_enterprise_status` | `publishedLandEnterpriseBands` | none | none | `paymentDueDay: 30` published, `paymentAuthority: 'enrollment'` | none on day 30 | `land-enterprises.ts:67,100-101`; `events.ts:1228-1234` | source-verified — **CE-03** |
+| Element | Current implementation | Evidence class |
+|---|---|---|
+| Public tool | `enroll_land_enterprise` (the only tool that posts the payment) | source-verified (`src/farmbench/tools/registry/land-enterprises.ts:21-74`) |
+| Rate authority | `LAND_ENTERPRISES.conservation_easement.annualPaymentCentsPerAcre = 6_500`; no caller-supplied amount is read | source-verified (`src/farmbench/engine/land-enterprises.ts:59-68`) |
+| Amount derivation | `annualPaymentCents = round(acres * 6_500 * remainingDays / 365)` where `remainingDays = max(1, 365 - clock.day + 1)` | source-verified (`land-enterprises.ts:264-267`) |
+| Persisted payment | stored on the enrollment as `annualPaymentCents` (integer cents) | source-verified (`land-enterprises.ts:274-279`) |
+| Ledger posting | `postLedgerEntry(..., 'land-payment:${enrollment.id}')`: credit `gov_payments`, debit `cash`; `finance.cashCents` set from `accountBalanceCents(ledger,'cash')` | source-verified (`land-enterprises.ts:288-307`) |
+| Idempotency | once-key; replaying the same key returns the unchanged ledger | source-verified (`land-enterprises.ts:297`; committed test `tests/land-enterprise-gates.test.ts:158-175`) |
+| Night posting | `advanceLandEnterpriseNight` never re-posts the payment; it only sweeps expiry and breaches duties | source-verified (`land-enterprises.ts:579-686`) |
+| Published payment day | `paymentDueDay: 30` on the band and on the persisted enrollment; **never read** by any engine path | source-verified (grep for `paymentDueDay` over `src/`) |
+| NAV | `landEnterpriseNavBucket` sums `annualPaymentCents` of active enrollments; `assembleNav` exposes `landEnterpriseReceivable` but **excludes it from `total`** (`scoring.ts:1054-1090`); cash already contains the payment | source-verified (`land-enterprises.ts:810-825`; `scoring.ts:929`, `:1054-1090`) |
+| Observation | enrollment result and `get_land_enterprise_status` expose `annualPaymentCents`, `paymentDueDay`, bands and `clawbackPreviews` | source-verified (`registry/land-enterprises.ts:55-60`, `:147-151`) |
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| One payment posts once | **Pass** | Keyed ledger entry; Night does not rebook; committed test asserts replay returns same ledger. |
+| Amount from persisted acres and rate, not caller label | **Pass** | Only `acres` is caller input; rate is the constant authority; amount then persisted. |
+| Posts on the documented day | **Fail** | Day 30 is advertised on band and enrollment but no code consumes it. Payment is prorated from enrollment day. |
+| Counted once in NAV | **Pass** | `total` includes cash but not `landEnterpriseReceivable`; committed test asserts `after.total - before.total == amountCents`. |
+| Durable across year boundary | **Pass** | Ledger and `cash` persist; the enrollment is swept at the new year and its duty/obligation record is removed. |
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Payment = round(acres × 6,500 × remainingDays / 365), state-derived | `land-enterprises.ts:233-236` | source-verified | pass |
-| One ledger posting keyed `land-payment:<id>` | `land-enterprises.ts:258-275` | source-verified | pass |
-| NAV counts payment once (bucket excluded from total) | `scoring.ts:824,947,949-971,1004-1007` | source-verified | pass — CE-02 resolved |
-| Published `paymentDueDay` never honoured | `land-enterprises.ts:67,100`; `advanceLandEnterpriseNight:548-654`; `events.ts:1234` | source-verified | **CE-03 (Medium)** |
-| Re-enroll/terminate mint repeatable | `enrollLandEnterprise:218-229`, `terminateLandEnterprise:466-470` | source-verified | pass — CE-01 resolved |
+| Check | Result | Class |
+|---|---|---|
+| `paymentDueDay` read by any production path | **No** — written/published only | source-verified |
+| Payment posts at enrollment, prorated by remaining days | Present | source-verified |
+| Caller can set payment amount | **No** | source-verified |
+| Ledger entry once-key `land-payment:<id>` | Present | source-verified |
+| Night caller rebooks payment | **No** | source-verified |
+| NAV total double counts the payment | **No** — bucket excluded from total | source-verified |
+| `landEnterpriseReceivable` bucket value equals full paid `annualPaymentCents` | Present, mislabelled as a receivable; excluded from `total` | source-verified |
+| Committed test "enrollment payment is counted once in NAV" | `tests/unit/engine/land-enterprises.test.ts:318-335` | committed-artifact |
+| Runtime payment-day probe | **Not run** | — |
 
-## Resolved since prior audit
+## Findings raised
 
-- **CE-02 (High) resolved:** `landEnterpriseReceivable` is a named audit bucket excluded from NAV `total` (`scoring.ts:949-971,1004-1007`); the payment enters NAV once via cash.
-- **CE-01 (Critical) resolved:** persisted cycle guard blocks same-field/same-year re-enrollment, so the 80%-per-cycle mint is no longer reachable.
+- **CE-03 (Medium)** — published `paymentDueDay` is not honoured; payment is prorated at enrollment.
+- **CE-02** — re-audited and **closed** as a NAV double-count; residual labelling issue only (see findings-and-fixes.md).

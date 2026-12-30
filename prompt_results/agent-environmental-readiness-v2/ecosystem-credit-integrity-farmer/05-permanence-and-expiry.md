@@ -1,54 +1,101 @@
-# Stage 5 — Permanence and expiry
+# 5. Permanence and expiry
 
-Question: do credits actually get clawed back and expired, with live callers?
+## Question
+
+`ecosystemPermanenceClawback`, `expireEcosystemRecords`; do credits actually get
+clawed back and expired, with live callers?
+
+## Caller graph (source-verified)
+
+| Helper | Live caller | Wired into the season loop? |
+|---|---|---|
+| `ecosystemPermanenceClawback` | `cancelEcosystemEnrollmentRecord` → `cancel_ecosystem_enrollment` tool (`src/farmbench/tools/registry/programs.ts`, order 24.5, phase M/A/E) | yes — agent-triggered |
+| `ecosystemYearsHeld` | cancel tool + `ecosystemPendingClawbackCents` | yes |
+| `ecosystemPendingClawbackCents` | `get_ecosystem_markets` and the observation ecosystem slice | yes, read-only projection |
+| `expireEcosystemRecords` | `expireEcosystemRecordsForState` | yes |
+| `expireEcosystemRecordsForState` | `src/farmbench/engine/compliance.ts#sweepComplianceFilings` → `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` → `finance-system.ts` Night tick | **live every Night** |
+
+Neither helper is dead or uncalled.
+
+## Permanence clawback (runtime-probed, seed 1)
+
+`cancel_ecosystem_enrollment` on a freshly verified season record
+(`probes/probe-ecosystem-loop.seed1.out` → `permanenceClawback`):
+
+- `yearsHeld = 0 < permanenceYears = 1` → `reason: permanence_breach`;
+- `clawbackCents = 50,400` (2× the 25,200 paid quote);
+- ledger posts `fines` debit / `cash` credit (or `accounts_payable` when cash is
+  short) and the record becomes `cancelled` with credits zeroed;
+- buyer standing 50 → 45;
+- the same-day cash fell 9,995,643 → 9,945,243.
+
+This is real, not cosmetic.
+
+## Expiry and auto-settlement (runtime-probed)
+
+`expireEcosystemRecordsForState` expires `enrolled`/`pending` and `verified`
+records whose contract term has ended, and auto-settles a verified unsettled
+record at its `settlementQuoteCents` with the shared once key and a notice
+(`ECOSYSTEM_CREDITS_SETTLED` / `ECOSYSTEM_RECORD_EXPIRED`).
+
+Probe results:
+
+- At **year 1 day 1** a day-1 season enrollment (ends year 1 day 1) was expired
+  and auto-settled: `status: expired`, `note: credits settled`, cash +25,200,
+  `ecosystemCreditsNavCents: 0` (`probes/probe-profit.seed1.out` →
+  `seasonBoundary.atYear1Day1`).
+- At year 1 day 1 a day-120 enrollment (ends year 1 day 120) did **not** expire
+  (`probes/probe-ecosystem-loop.seed1.out` → `expiryAutoSettlement`:
+  `cashDeltaCents 0`, `navAfter 25200`), which is correct for its term.
+
+## What is broken or missing
+
+- **The one-season term ends past the 365-day horizon (Medium, F4).**
+  `addYears(yearIndex, day, contractYears)` sets
+  `endsYearIndex = yearIndex + 1, endsDay = day` (same day next year). A crop
+  year is 365 days, so an enrollment on day D ends at absolute day 365 + D.
+  Therefore, inside a single 365-day season only a **day-1** enrollment reaches
+  its term end at the first tick of year 1 (after the final day-365 Night). Any
+  later enrollment's expiry is unreachable in-season; the agent must settle
+  explicitly via `settle_ecosystem_credits` (which exists and works).
+  `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1` therefore does not by itself make
+  "expire at season end" reachable.
+- **The observation deadline for the contract end is placed at the term end**
+  (`observe-alerts.ts#namedDeadlines` pushes `ecosystem_contract_end` at
+  `endsYearIndex/endsDay`), so a day-120 enrollment shows a deadline in year 1
+  that the 365-day runner never reaches.
+- **No per-record exposure of the permanence liability in the core
+  observation** (only `get_ecosystem_markets` shows
+  `pendingClawbackCents`); the 2× liability on a freshly verified record is
+  50,400 cents and the observation slice is pruned (F5).
 
 ## What works
 
-- **source-verified** expiry is live in two Night paths: `expireEcosystemRecordsForState`
-  (`src/farmbench/engine/ecosystem-markets.ts:834-928`) is called from the compliance sweep
-  (`src/farmbench/engine/compliance.ts:321`) and the financial-lifecycle pass also expires and settles
-  records (`src/farmbench/engine/financial-lifecycle.ts:246-315`).
-- **source-verified** term-end settlement now pays verified records automatically through the typed
-  ledger once key, with an `ECOSYSTEM_CREDITS_SETTLED` notice
-  (`ecosystem-markets.ts:849-898`; `financial-lifecycle.ts:261-295`), so expiry is no longer silent
-  for a verified record.
-- **source-verified** `ecosystemPermanenceClawback` prices 2× the paid amount on a permanence breach
-  or the declared percentage on a reversal (`ecosystem-markets.ts:954-993`), and
-  `cancel_ecosystem_enrollment` really posts the clawback as a `fines` debit with cash/AP legs and a
-  processor-standing hit (`src/farmbench/tools/registry/programs.ts:1744-1835`).
-- **source-verified** `ecosystemNavCents` excludes settled records, so an expired/paid record cannot
-  keep NAV value (`ecosystem-markets.ts:942-951`).
-- **source-verified** the season contract sets `permanenceYears = min(catalog permanence, 1) = 1`
-  (`ecosystem-markets.ts:225`), and `ecosystemYearsHeld` is day-adjusted (`998-1005`).
+- Clawback amount, ledger posting, status transition, buyer-standing dock and
+  the pending-clawback projection are all live and consistent.
+- The Night expiry consumer is a real caller and is idempotent: a second call
+  on the same clock posts nothing and does not re-settle (shared once key and
+  `ecosystemCreditsSettled` note/year/day marker).
+- `get_ecosystem_markets` surfaces `pendingClawbackCents` and
+  `totalPendingClawbackCents` before the agent acts.
 
-## Gaps
+## Evidence
 
-- Previous finding still present (F1): `ecosystemPermanenceClawback` has no Night caller. Its callers
-  are the cancel tool and the read-only pending projection; a practice breach without agent
-  cancellation claws back nothing. The prompt's claim that clawback callers were "re-verified live"
-  does not establish automatic enforcement.
-- New (N6): the two Night passes are not equivalent. `financial-lifecycle.ts` settles at the current
-  program price (261) with no CRP check and, when `ecosystemPrograms` is absent, expires a verified
-  record **without paying** (298-313); the compliance sweep settles at the verification quote with a
-  CRP check but only for records still `verified` (850-867). Whichever runs first wins. The shared
-  once key prevents a double payment but not a missed one.
-- New (N5): cancellation is a no-op for `enrolled`/`pending` records and still returns `OK`
-  (`ecosystem-markets.ts:960-962`, `programs.ts:1730-1731`, `1818-1835`).
-- New: `ecosystemPendingClawbackCents` projects a clawback for every verified record, including ones
-  already paid and about to expire (`ecosystem-markets.ts:1008-1019`), so the orientation readout
-  overstates liability.
+- `probes/probe-ecosystem-loop.seed1.out` → `permanenceClawback`,
+  `expiryAutoSettlement`.
+- `probes/probe-profit.seed1.out` → `arm3EarlyExit`, `seasonBoundary`.
+- `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback`,
+  `#ecosystemYearsHeld`, `#expireEcosystemRecords`,
+  `#expireEcosystemRecordsForState`, `#ecosystemPendingClawbackCents`.
+- `src/farmbench/engine/compliance.ts#sweepComplianceFilings`;
+  `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`.
 
-## Fix
+## Fix directions
 
-- Add a Night permanence audit that re-checks verified records against persisted practice evidence
-  and cancels breaching records through `cancelEcosystemEnrollmentRecord`, posting the clawback under a
-  typed once key and emitting a notice.
-- Keep one Night settlement authority (or share one helper) with the verification quote and the CRP
-  check; always pass catalog programs.
-- Return a rejection for non-verified cancellations, or support an explicit withdrawal.
-- Project pending clawback only for unsettled records.
-
-## Verdict
-
-Expiry and auto-settlement are live; permanence is still agent-voluntary, and the duplicate Night
-authority can lose a payment. **Gapped.**
+1. For the short-term contract, end at the season boundary: set
+   `endsYearIndex = yearIndex` and `endsDay = 365` (or the day before the
+   anniversary) so a one-season enrolment expires inside the 365-day horizon
+   regardless of enrolment day.
+2. Publish a compact per-record `pendingClawbackCents`/`endsDay` line in the
+   observation (see F5) so the agent can price early exit without calling
+   `get_ecosystem_markets`.

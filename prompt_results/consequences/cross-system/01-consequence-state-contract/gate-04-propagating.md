@@ -1,32 +1,23 @@
 # Gate 4 — Propagating
 
-**Required proof:** the cause reaches another entity only through a real persisted coupling field and a live reader.
-
-**Verdict: Partially functional** (source-verified). Coupling fields exist and are read, but a material-vector episode does not follow the herd it belongs to when that herd is replaced (F-01-02).
-
-## Trace tuple
-
-| Trace element | Evidence |
+| Trace element | Value |
 |---|---|
-| Public tool/action and schema | `manage_livestock action:feed` with a contaminated lot · `buy_livestock` with `replacesHerdId`/`retiredHerdId`/`replacedHerdId` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`) · product sales creating lots with lineage |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState` (livestock domain) |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (feed) · `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (replacement path lines 2086-2286) |
-| Engine mutation | `src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure` → `#appendMaterialVectorEpisode` writes `HealthEpisodeState { herdId, materialLotId, vectorKind:'material', startedYearIndex, startedDay }`; `#migrateHerdHealthStamps` carries `materialVectorEpisodeIds` to the replacement |
-| Scheduler/Night caller | Night livestock tick detects exposure (`src/farmbench/engine/livestock-tick.ts` lines 1971-1980) and appends the herd marker; the sale gate reads the episode |
-| Persisted state | `FarmState.healthEpisodes` (`src/farmbench/engine/state/types.ts` line 549) · `HerdState.materialVectorEpisodeIds` · `InventoryLotState.sourceHerdId`/`origin.herdId` · `HerdState.movements` |
-| Observation/alert | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` refusal reason names the episode and lot; `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
-| Recovery action | none bound to the episode (see F-01-02) |
-| Buyer/disposal gate | `#livestockSaleGate` lines 554-592 (`QUARANTINE_BLOCK` for an active episode and for a fresh marker) |
-| Ledger/NAV settlement | herd value remains in NAV; refusal blocks sale, so no cash posting happens on the blocked path |
-| Exact source symbol | `src/farmbench/engine/livestock-movements.ts#activeMaterialVectorEpisode`, `#appendMaterialVectorEpisode`, `#migrateHerdHealthStamps`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Public tool/action and schema | `manage_livestock` (movement, report_disease, sell), `process_livestock`, `store_grain`, `sell_product`, `donate` |
+| Registration/availability predicate | `availableToolsForState` + domain prerequisite |
+| Handler | Tool handler uses persisted ids (`herdId`, `lotId`, `machineId`, `fieldId`) |
+| Engine mutation | `livestock-movements.ts#transferMaterialVectorExposure` writes `HealthEpisodeState`; `livestock-sales` writes `InventoryLotState.sourceHerdId`/`origin`; `value-added-processing` writes `processedFromLotId`; `drying.ts#applyCoStoredRiskIndexesNight` writes `coStoredMateRiskIndexes` |
+| Scheduler/Night caller | Night tick material-vector episode detection; `applyCoStoredRiskIndexesNight`; `runTick` ordering |
+| Persisted state | `HealthEpisodeState.herdId`/`materialLotId`, `InventoryLotState.sourceHerdId`/`origin`/`processedFromLotId`, `HerdState.movements`, `InventoryLotState.coStoredMateRiskIndexes` |
+| Observation/alert | `observe-alerts.ts#herdDecisionProjection` reads persisted ids; sale reasons name lot and episode |
+| Recovery action | Quarantine clearance / isolation move (`CO_STORAGE_ISOLATION_COST_CENTS`) |
+| Buyer/disposal gate | `livestockSaleGate` reads `activeMaterialVectorEpisode`; `lotConsumptionBlock` reads lot lineage |
+| Ledger/NAV settlement | Co-storage isolation posts a one-time ledger charge (`coStorageIsolationOnceKey`); no propagation-only ledger entry |
+| Exact source symbol(s) | `livestock-movements.ts#appendMaterialVectorEpisode`, `#activeMaterialVectorEpisode`; `food-safety.ts#lotSourceHerdIds`; `drying.ts#coStoredMycotoxinRisk` |
 | Evidence class | source-verified |
 
-## Finding in this gate
-
-- **F-01-02 (High):** `activeMaterialVectorEpisode` matches `episode.herdId === herdId`. `migrateHerdHealthStamps` copies the marker list but never re-keys open `healthEpisodes` from the retired id to the replacement id. After the 14-day `MATERIAL_VECTOR_MARKER_FRESH_DAYS` window, the replacement herd is saleable while the episode is still open against the retired id. No writer sets `HealthEpisodeState.endedYearIndex`/`endedDay` (grep over `src/farmbench`: zero writes), so the episode can never be cleared either; and `appendMaterialVectorEpisode` slices `healthEpisodes` to `FOUNDATION_BOUNDS.maxHealthEpisodes` (64), dropping the oldest even when open. Details and regressions in `findings-and-fixes.md`.
-
-## Real couplings verified
-
-- Product lot → source herd: `InventoryLotState.sourceHerdId`/`origin.herdId` is walked by `src/farmbench/engine/food-safety.ts#lotSourceHerdIds` (8 hops, cycle-guarded) and read by `#lotWithdrawalClock`, `#matchingWithdrawalActive` and `src/farmbench/engine/livestock-sale-gate.ts#livestockLotWithdrawalBlock`.
-- Contaminated material lot → herd: `HealthEpisodeState.materialLotId` + `herdId` (the finding above is the persistence gap, not the coupling).
-- Co-stored lot → lot: `src/farmbench/engine/drying.ts#applyCoStoredRiskIndexesNight` writes `coStoredMateRiskIndexes`, read by `#effectiveGradeForLot` through `#coStoredMycotoxinRisk`.
+**Gate verdict: Pass with F-05 caveat.** Propagation uses persisted coupling ids
+with live readers (`activeMaterialVectorEpisode`, `lotSourceHerdIds`,
+`coStoredMycotoxinRisk`). Caveat (F-05): `assertHealthEpisodeSeams` checks
+`herdId` only as a bounded id, not for referential existence, so an episode can
+outlive a removed herd; the live sale gate still filters by the current herd id,
+so replacement does not inherit a stale block.

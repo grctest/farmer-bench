@@ -1,48 +1,74 @@
-# Veterinarian specialist entity audit (`vet`)
+# Veterinarian specialist (`vet`) — FarmBench individual-entity audit
 
-Fixed audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` (the single current mode) · opening scenario `default home-place farm` (`buildStartingState`: 60-head layer herd `H-001`, 10,000,000¢ opening cash) · horizon 365 days / 1,460 ticks (one crop year) · livestock detail `individual`.
+Audit of the hireable Veterinarian specialist described by
+`prompts/plan-prompt/contractors-10-veterinarian.md`.
 
-Source-only audit. No dispatcher probe and no live model provider were run, so every runtime claim is marked **not re-probed**. Evidence classes are **source-verified**, **committed-artifact**, **runtime-probed** (none) and **historical**; see [verification.md](verification.md).
+- Re-derived from current source on **2026-12-28** (`src/`, `lat.md/`).
+- Fixed probe frame (recorded for reproducibility, **not executed**):
+  seed `contractors-veterinarian`, ruleset `standard`, opening scenario
+  `buildStartingState(loadCatalogBundle())`, horizon 365 days / 1,460 ticks.
+- Evidence classes used: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none this pass), **historical** (none used for status).
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The consultation booking/payment/lag/reply/cancel/standing loop and the vet procedure surface exist and are wired, but one provider-visible booking alias is rejected at the dispatcher boundary, the consultation reply is not derived from herd state or brief content, and two vet gates can be bypassed/erased.
-- **Economic: not viable as an information purchase.** At neutral standing a vet consult costs 25,000¢ and can be bought six times a year. Its reply is an independent draw from the state: it cannot distinguish a healthy herd from a dying one, and for a health topic every non-verification suggestion maps to the same `call_vet` action. The procedure side (`call_vet`, euthanasia, routine care, reproduction) does change real herd state and does settle real fees, but neither the 25,000¢ fee nor one seed establishes profitability.
+**Partially functional** — the vet consultation and procedure surface exists
+and is wired end to end in source, with real ledger, state and invariant paths.
+Two vet guard paths return unregistered result codes that the dispatcher
+converts into harness faults; several medium/low gaps remain in next-tool
+routing, herd-disease observability, duplicate vet-visit pricing and docs.
 
-## Findings by severity
+- **Technical support:** Partially functional. Consultation booking, 2-day reply
+  scheduling, `consult.reliability` resolution, `call_vet`, `issue_vet_script`,
+  `pregnancy_check`, `assist_birth`, `euthanize_livestock`, routine procedures,
+  preventive diagnostics, sync/ET and reputation/ledger wiring all resolve in
+  source. Guard-path faults (`VETR-01`, `VETR-02`) and medium gaps remain.
+- **Economic result:** Not probed. Source-derived fees are reconciled in
+  `13-profit-invariants-repeatability.md`; no claim of entity profitability is
+  made from a source-only audit or from one seed.
 
-| Severity | Count | Ids |
+## Findings summary
+
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | – |
-| High | 4 | VET-101, VET-102, VET-103, VET-104 |
-| Medium | 8 | VET-105 … VET-112 |
-| Low | 10 | VET-113 … VET-122 |
+| VETR-01 | High | `callVetLivestock` returns unregistered `REPORTABLE_DISEASE_HOLD`; dispatcher converts it to `HARNESS_ERROR` |
+| VETR-02 | High | `runHealthDiagnostic` returns unregistered `CERT_REQUIRED` and `TASK_NOT_DUE`; dispatcher converts them to `HARNESS_ERROR` |
+| VETR-03 | Medium | `consultEnablingTool` for `health` always names `call_vet`, even for `seek_second_opinion` / `investigate` / `no_action` |
+| VETR-04 | Medium | `get_herd_status` omits persisted `disease`/`quarantine`; the active-disease alert only names `get_herd_status` |
+| VETR-05 | Medium | `husbandry_task action=vet` is a second 15,000¢ vet visit that bypasses `VET_SCRIPT_REQUIRED` and never clears disease |
+| VETR-06 | Low | Documented sync protocol name `cosynch` does not match source key `co_synch` |
+| VETR-07 | Low | Published 25,000¢ vet-consult fee is silently standing-scaled (±5%) without doc/description notice |
+| VETR-08 | Low | `manage_livestock` description omits `call_vet`, `pregnancy_check`, `assist_birth`; `issue_vet_script` fee is undocumented |
 
-Details and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Documents
+- [verification.md](verification.md) — anchor resolution, source/test drift, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes and regression scenarios
+- [01-identity-discovery.md](01-identity-discovery.md) — specialist ID, catalog, tool exposure
+- [02-advice-vs-procedures.md](02-advice-vs-procedures.md) — advice vs. real herd procedures
+- [03-timing-lag-escalation.md](03-timing-lag-escalation.md) — 2-day lag and decision timing
+- [04-booking-capacity.md](04-booking-capacity.md) — brief gate, 24/6 annual caps, queueing
+- [05-pricing-reputation.md](05-pricing-reputation.md) — fees, accuracy/bias, brief quality, standing
+- [06-quality-enabling-gates.md](06-quality-enabling-gates.md) — topic scope and script/qualification gates
+- [07-cancellation-failures.md](07-cancellation-failures.md) — cancellation, refunds, guard paths
+- [08-herds-fields-staff.md](08-herds-fields-staff.md) — herd, care, staff and tool interactions
+- [09-settlement-nav.md](09-settlement-nav.md) — ledger postings, NAV and durability
+- [10-standing-reputation.md](10-standing-reputation.md) — `COUNTERPARTY.vet` persistence and readouts
+- [11-observation-next-tool.md](11-observation-next-tool.md) — observation, alerts and enabling tools
+- [12-preventive-diagnostic-reproductive.md](12-preventive-diagnostic-reproductive.md) — diagnostics, sync, embryo transfer economics
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md) — season reconciliation, invariants, repeatability
 
-Each document covers one numbered stage of section 3 of the audit prompt, with an evidence matrix and the full end-to-end trace.
+## Current-state notes
 
-| # | Stage | Document | Stage result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Partial |
-| 2 | What it does vs what it only records | [02-advice-vs-procedures.md](02-advice-vs-procedures.md) | Pass (separation), advice ungrounded |
-| 3 | Best and worst time to hire: lag windows and escalation | [03-timing-lag-escalation.md](03-timing-lag-escalation.md) | Partial |
-| 4 | Booking, lead time and capacity | [04-booking-capacity.md](04-booking-capacity.md) | Pass with boundary notes |
-| 5 | Pricing, rate curves and reputation | [05-pricing-reputation.md](05-pricing-reputation.md) | Partial |
-| 6 | Quality of service and enabling-tool gates | [06-quality-enabling-gates.md](06-quality-enabling-gates.md) | Partial |
-| 7 | Cancellation, penalties and failure modes | [07-cancellation-failures.md](07-cancellation-failures.md) | Partial |
-| 8 | Interaction with fields, herds, machines and staff | [08-herds-fields-staff.md](08-herds-fields-staff.md) | Partial |
-| 9 | Settlement and ledger/NAV | [09-settlement-nav.md](09-settlement-nav.md) | Pass |
-| 10 | Standing and reputation consequences | [10-standing-reputation.md](10-standing-reputation.md) | Partial |
-| 11 | Observation and the next enabling tool | [11-observation-next-tool.md](11-observation-next-tool.md) | Partial |
-| 12 | Preventive, diagnostic and reproductive economics | [12-preventive-diagnostic-reproductive.md](12-preventive-diagnostic-reproductive.md) | Pass (actions real), prices inconsistent |
-| 13 | Profit, invariants and repeatability | [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md) | Not verifiable at runtime; economic analysis negative |
-
-## Three most important findings
-
-1. **VET-101 (High)** – the vet reply is computed from `accuracy × briefQuality`, the brief's *length* and a seeded draw; it never reads herd health, disease or the brief text, so the advertised 0.90 accuracy has no realized meaning and the 25,000¢ buys no herd information.
-2. **VET-102 (High)** – `request_consultation` is provider-visible, but its documented request arguments are absent from the recorded handler surface, so the dispatcher rejects the booking with `unsupportedArgs`; only `manage_consultation` works.
-3. **VET-103 (High)** – the restricted-product treatment gate accepts any non-empty caller-supplied `vetScriptId` string without checking persisted `vetScripts`, so a controlled sedative can be handled with a forged script id.
+- `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` is present,
+  exported and consumed by
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` as
+  `HUSBANDRY_ACTION_HANDLERS.call_vet`.
+- Prior caveats S-03 (no ready-reply advice alert) and S-04 (silent forfeiture)
+  are **not reproduced in current source**: `consultationAlerts` emits
+  `replyState: 'ready'` advice alerts for every specialist, and
+  `cancelConsultation` posts a `CONSULTATION_CANCELLED` notice plus a `losses`
+  debit when the fee is forfeited (see `07-cancellation-failures.md`).
+- One committed entity test still asserts the old zero-alert post-reply
+  behavior; see the source/test note in `verification.md`.
+- No runtime probe, test run, or full check chain was executed.

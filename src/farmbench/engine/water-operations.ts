@@ -5,14 +5,18 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
-import { applyPlaybookAssetEffect } from './emergency-response.ts';
+import {
+  applyPlaybookAssetEffect,
+  INCIDENT_PLAYBOOKS,
+} from './emergency-response.ts';
+import { winterRationForHousing } from './grazing.ts';
 import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import { frostBufferC } from './protected-cultivation.ts';
-import { setOutletBlocked } from './tile-drainage.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 import type { IrrigationEventState } from './state/water-state.ts';
+import { setOutletBlocked } from './tile-drainage.ts';
 import {
   SPILL_REPORT_THRESHOLD_QUANTITY,
   spillReportable,
@@ -26,12 +30,13 @@ import {
   frostProtectionOutcome,
   hasIrrigationSystem,
   LITRES_PER_ACRE_MM,
-  parcelSupportsIrrigation,
 } from './water-rights.ts';
 import {
   dailyWeather,
   type FrostHarvestGate,
+  fieldWeatherProfileForField,
   frostHarvestGate,
+  weatherForField,
   weatherForRunDay,
 } from './weather.ts';
 
@@ -162,11 +167,51 @@ export function waterOpsFor(state: FarmState): WaterOpsState {
   );
 }
 
+/** Inputs to the single effective-heating decision for stock water. */
+export interface EffectiveWaterHeatingInput {
+  readonly herd: Pick<
+    HerdState,
+    'id' | 'waterQuality' | 'stockWaterClearDay' | 'paddockId'
+  >;
+  /** Farm paddocks; only the herd's own `paddockId` can heat its water. */
+  readonly paddocks?:
+    | readonly { readonly id?: string; readonly waterHeated?: boolean }[]
+    | null;
+  readonly waterOps?: {
+    readonly heatedTroughs?: readonly string[];
+  } | null;
+  /** Current day, so a same-day thaw stamp expires with the clock. */
+  readonly day?: number;
+}
+
 /**
- * One heater authority for a herd's trough: the herd's own heating flag, a
- * heated housing paddock, the water-ops heated-trough list, or a same-day thaw
- * stamp. Purpose: the stock-water round and the herd tick must agree on whether
- * a trough is protected. Owner: engine/water-operations.ts.
+ * One heating authority shared by grazing and the live tick: a trough is
+ * protected when the herd heater, the herd's own heated paddock, the water-ops
+ * heated-trough list or a same-day thaw stamp marks it warm. Purpose: the
+ * stock-water round and the herd tick must agree on whether a trough is
+ * protected. Owner: engine/water-operations.ts.
+ */
+export function effectiveWaterHeated(
+  input: EffectiveWaterHeatingInput,
+): boolean {
+  if (input.herd.waterQuality?.heated === true) return true;
+  if ((input.waterOps?.heatedTroughs ?? []).includes(input.herd.id)) {
+    return true;
+  }
+  if (input.day !== undefined && input.herd.stockWaterClearDay === input.day) {
+    return true;
+  }
+  const ownPaddockId = input.herd.paddockId;
+  if (ownPaddockId === undefined) return false;
+  return (input.paddocks ?? []).some(
+    (paddock) => paddock.id === ownPaddockId && paddock.waterHeated === true,
+  );
+}
+
+/**
+ * One heater authority for a herd's trough, resolved against farm state.
+ * Purpose: the stock-water round and the herd tick must agree on whether a
+ * trough is protected. Owner: engine/water-operations.ts.
  */
 export function stockWaterHeated(
   state: FarmState,
@@ -174,15 +219,16 @@ export function stockWaterHeated(
     readonly id: string;
     readonly waterQuality?: { readonly heated?: boolean } | undefined;
     readonly stockWaterClearDay?: number;
+    readonly paddockId?: string;
   },
   day: number,
 ): boolean {
-  return (
-    herd.waterQuality?.heated === true ||
-    (state.paddocks ?? []).some((paddock) => paddock.waterHeated === true) ||
-    waterOpsFor(state).heatedTroughs.includes(herd.id) ||
-    herd.stockWaterClearDay === day
-  );
+  return effectiveWaterHeated({
+    herd,
+    day,
+    paddocks: state.paddocks,
+    waterOps: waterOpsFor(state),
+  });
 }
 
 /**
@@ -278,6 +324,7 @@ export function waterSystemStatus(
     readonly waterReserveL?: number;
     readonly waterQuality?: { readonly heated?: boolean } | undefined;
     readonly stockWaterClearDay?: number;
+    readonly paddockId?: string;
   },
   seed: string,
   day: number,
@@ -502,8 +549,22 @@ export function advanceWaterOpsNight(
       )
       .map((field) => [field.id, field.frostGuardSurvivalFactor ?? 1] as const),
   );
-  const weatherFor = (arm: FrostArmRecord) =>
-    dailyWeather(seed, Math.max(1, Math.min(365, Math.round(arm.targetDay))));
+  const weatherFor = (arm: FrostArmRecord) => {
+    const day = Math.max(1, Math.min(365, Math.round(arm.targetDay)));
+    const field = state.fields.find((item) => item.id === arm.fieldId);
+    // Resolve the arm's own field microclimate so the night verdict agrees
+    // with the forecast the agent bought against (FR-04).
+    return field === undefined
+      ? dailyWeather(seed, day)
+      : weatherForField({
+          seed,
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: arm.targetYearIndex,
+          day,
+          fieldId: field.id,
+          profile: fieldWeatherProfileForField(field),
+        });
+  };
   // An arm bought through the tool names its tender crop; a non-tender crop
   // cannot earn a survival guard even if a stale arm was stamped by a caller.
   const protectedCropFor = (arm: FrostArmRecord): boolean =>
@@ -565,7 +626,10 @@ export function installTroughHeater(
   const herd = state.livestock.find((item) => item.id === herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const ops = waterOpsFor(state);
-  if (ops.heatedTroughs.includes(herdId)) {
+  if (
+    herd.waterQuality?.heated === true ||
+    ops.heatedTroughs.includes(herdId)
+  ) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
   if (ops.heatedTroughs.length >= 16) {
@@ -581,12 +645,32 @@ export function installTroughHeater(
     `Trough heater: ${herdId}`,
     'repairs',
   );
+  const withHeater = withOps(paid, {
+    ...ops,
+    heatedTroughs: [...ops.heatedTroughs, herdId],
+  });
   return {
     ok: true,
-    state: withOps(paid, {
-      ...ops,
-      heatedTroughs: [...ops.heatedTroughs, herdId],
-    }),
+    state: {
+      ...withHeater,
+      livestock: withHeater.livestock.map((item) =>
+        item.id === herdId
+          ? {
+              ...item,
+              waterQuality: {
+                ...(item.waterQuality ?? {
+                  qualityScore: 1,
+                  frozenFraction: 0,
+                }),
+                qualityScore: item.waterQuality?.qualityScore ?? 1,
+                heated: true,
+                frozenFraction: 0,
+              },
+              stockWaterClearDay: clock.day,
+            }
+          : item,
+      ),
+    },
     data: { id: herdId, costCents: TROUGH_HEATER_COST_CENTS },
   };
 }
@@ -610,25 +694,40 @@ export function checkStockWater(
   const heated = stockWaterHeated(state, herd, clock.day);
   const frozen = waterFreezeFraction(weather.tMinC, heated);
   const clear = frozen < 0.25;
+  // The winter-ration ice-breaking hours are the billed labour quantity, so
+  // the published readout and the stock-water round agree on the cost.
+  const iceHours = clear
+    ? 0
+    : winterRationForHousing({
+        speciesId: herd.speciesId,
+        housing: herd.housing ?? 'confined',
+        cropYearDay: clock.day,
+        tMinC: weather.tMinC,
+        waterHeated: heated,
+      }).iceBreakingHoursPerDay;
+  const iceCostCents = STOCK_WATER_ICE_BREAKING_CENTS * Math.max(1, iceHours);
+  const paid =
+    clear || state.finance.cashCents < iceCostCents
+      ? state
+      : pay(
+          state,
+          clock,
+          iceCostCents,
+          `Ice-breaking stock-water round: ${herdId}`,
+          'utilities',
+        );
+  const iceBreakingCharged = !clear && paid !== state;
+  // A paid ice-breaking round actually breaks the ice: stamp the same-day
+  // clear marker the heater authority reads so the trough is drinkable today.
+  const thawed = clear || iceBreakingCharged;
   const record: StockWaterRecord = {
     id: `TROUGH-${clock.yearIndex}-${clock.day}-${herdId}`,
     herdId,
     day: clock.day,
     frozenFraction: frozen,
     heated,
-    clear,
+    clear: thawed,
   };
-  const paid =
-    clear || state.finance.cashCents < STOCK_WATER_ICE_BREAKING_CENTS
-      ? state
-      : pay(
-          state,
-          clock,
-          STOCK_WATER_ICE_BREAKING_CENTS,
-          `Ice-breaking stock-water round: ${herdId}`,
-          'utilities',
-        );
-  const iceBreakingCharged = !clear && paid !== state;
   // A frozen trough is always disclosed, even when ice-breaking could not be
   // charged, so short cash never turns a freeze into a silent OK.
   const notices = clear
@@ -645,8 +744,9 @@ export function checkStockWater(
           phase: clock.phase,
           code: 'STOCK_WATER_FROZEN',
           message: iceBreakingCharged
-            ? `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking charged, use manage_water_ops heater or manage_livestock thaw`
-            : `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking NOT charged (insufficient cash), use manage_water_ops heater or manage_livestock thaw`,
+            ? `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking charged and the trough is drinkable today; use manage_water_ops action:heater or manage_livestock action:thaw`
+            : `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking NOT charged (insufficient cash), use manage_water_ops action:heater or manage_livestock action:thaw`,
+          enablingTool: 'manage_water_ops',
         },
       ];
   return {
@@ -658,14 +758,14 @@ export function checkStockWater(
       }),
       notices,
       livestock: paid.livestock.map((item) =>
-        item.id === herdId && clear
+        item.id === herdId && thawed
           ? { ...item, stockWaterClearDay: clock.day }
           : item,
       ),
     },
     data: {
       id: record.id,
-      costCents: iceBreakingCharged ? STOCK_WATER_ICE_BREAKING_CENTS : 0,
+      costCents: iceBreakingCharged ? iceCostCents : 0,
       clear,
       frozenFraction: frozen,
     },
@@ -690,16 +790,13 @@ export function servicePivot(
   // Servicing a dryland field would manufacture irrigation state: a pivot
   // marker makes `hasIrrigationSystem` true and exposes the field to the
   // winterisation/burst liability it never had. Require a real system first.
-  const hasSystem =
-    hasIrrigationSystem({
-      ...(state.water === undefined ? {} : { water: state.water }),
-      fieldId,
-      ...(field.pivotUniformityPct === undefined
-        ? {}
-        : { pivotUniformityPct: field.pivotUniformityPct }),
-    }) ||
-    (field.parcelFeatures !== undefined &&
-      parcelSupportsIrrigation(field.parcelFeatures));
+  const hasSystem = hasIrrigationSystem({
+    ...(state.water === undefined ? {} : { water: state.water }),
+    fieldId,
+    ...(field.pivotUniformityPct === undefined
+      ? {}
+      : { pivotUniformityPct: field.pivotUniformityPct }),
+  });
   if (!hasSystem) {
     return {
       ok: false,
@@ -811,7 +908,11 @@ export function setDrainageBlocked(
         item.id === fieldId && item.drainage !== undefined
           ? {
               ...item,
-              drainage: setOutletBlocked(item.drainage, blocked),
+              drainage: setOutletBlocked(
+                item.drainage,
+                blocked,
+                state.clock.day,
+              ),
             }
           : item,
       ),
@@ -820,8 +921,24 @@ export function setDrainageBlocked(
   };
 }
 
+/** Published controlled-outlet retention bounds: floor at set, cap after 30 days. */
+export const CONTROLLED_RETENTION_FLOOR = 0.35;
+export const CONTROLLED_RETENTION_MAX = 0.6;
+/** Days of aging needed for the retention curve to reach the published cap. */
+export const CONTROLLED_RETENTION_GROWTH_DAYS = 30;
+/** Share of field capacity above which retained water releases completely. */
+export const CONTROLLED_RETENTION_RELEASE_SPAN_FRACTION = 0.2;
+/** Retention above which the observation alerts the agent to review the outlet. */
+export const CONTROLLED_RETENTION_ALERT_THRESHOLD = 0.5;
+
 // @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
-/** Controlled outlets hold a bounded share of drainage after they are set. */
+/**
+ * Controlled outlets hold a bounded share of drainage after they are set. The
+ * share floors at [[CONTROLLED_RETENTION_FLOOR]], grows one point per day to
+ * [[CONTROLLED_RETENTION_MAX]] after [[CONTROLLED_RETENTION_GROWTH_DAYS]],
+ * and releases gradually once water rises above field capacity instead of
+ * zeroing instantly at the threshold.
+ */
 export function controlledDrainageRetention(
   drainage:
     | {
@@ -836,18 +953,25 @@ export function controlledDrainageRetention(
   },
 ): number {
   if (drainage?.outletControl !== 'controlled') return 0;
-  // A wet period overrides the controlled hold: water at or above field
-  // capacity is released rather than retained.
+  const setDay = drainage.outletSetDay ?? currentDay;
+  const age = Math.max(0, currentDay - setDay);
+  let retention = Math.min(
+    CONTROLLED_RETENTION_MAX,
+    CONTROLLED_RETENTION_FLOOR +
+      Math.min(age, CONTROLLED_RETENTION_GROWTH_DAYS) / 100,
+  );
   if (
     wetness !== undefined &&
     wetness.fieldCapacityMm > 0 &&
-    wetness.waterMm >= wetness.fieldCapacityMm
+    Number.isFinite(wetness.waterMm)
   ) {
-    return 0;
+    const releaseSpan =
+      wetness.fieldCapacityMm * CONTROLLED_RETENTION_RELEASE_SPAN_FRACTION;
+    const excessMm = Math.max(0, wetness.waterMm - wetness.fieldCapacityMm);
+    const release = releaseSpan > 0 ? Math.min(1, excessMm / releaseSpan) : 0;
+    retention *= 1 - release;
   }
-  const setDay = drainage.outletSetDay ?? currentDay;
-  const age = Math.max(0, currentDay - setDay);
-  return Math.min(0.6, 0.35 + Math.min(age, 30) / 100);
+  return retention;
 }
 
 // @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
@@ -892,15 +1016,14 @@ export function applyReplantFieldCompletion(
   fieldId: string,
   clock: SimClock,
 ): FarmState {
-  const firstFailed = state.fields.find(
-    (item) => item.cropStand?.stage === 'failed',
-  );
-  if (firstFailed?.id !== fieldId) return state;
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field?.cropStand?.stage !== 'failed') return state;
   return applyPlaybookAssetEffect(
     state,
     'replant_squeeze',
     'replant_field',
     clock,
+    [fieldId],
   );
 }
 
@@ -909,17 +1032,72 @@ export function replantFieldWorkOrderAlias(
   fieldId: string,
   clock: SimClock,
 ): WaterOpsResult {
-  if (
-    state.fields.find((item) => item.cropStand?.stage === 'failed')?.id !==
-    fieldId
-  ) {
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field?.cropStand?.stage !== 'failed') {
     return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
   }
   const next = applyReplantFieldCompletion(state, fieldId, clock);
-  if (next === state) {
-    return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
+  const replanted =
+    next.fields.find(
+      (item) => item.id === fieldId && item.cropStand?.stage === 'planted',
+    ) !== undefined;
+  if (!replanted) {
+    return {
+      ok: false,
+      state: next,
+      code: 'REPLANT_SEED_REQUIRED',
+      data: { fieldId },
+    };
   }
-  return { ok: true, state: next, data: { id: fieldId, costCents: 0 } };
+  const costCents =
+    INCIDENT_PLAYBOOKS.replant_squeeze.actions.find(
+      (entry) => entry.id === 'replant_field',
+    )?.costCents ?? 0;
+  const onceKey = `settlement:replant-work-order:${fieldId}:${clock.yearIndex}:${clock.day}`;
+  const alreadyPosted = state.ledger.postings.some(
+    (posting) => posting.onceKey === onceKey,
+  );
+  if (!alreadyPosted && costCents > 0) {
+    if (state.finance.cashCents < costCents) {
+      return {
+        ok: false,
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { fieldId, costCents },
+      };
+    }
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Replant work order: ${fieldId}`,
+      [
+        {
+          accountId: 'repairs',
+          direction: 'debit',
+          amountCents: costCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ],
+      onceKey,
+    );
+    return {
+      ok: true,
+      state: {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
+      data: { id: fieldId, costCents },
+    };
+  }
+  return {
+    ok: true,
+    state: next,
+    data: { id: fieldId, costCents: 0 },
+  };
 }
 
 /** Structured burst-spill outcome exchanged between water-operations callers. */
@@ -1166,20 +1344,41 @@ export function waterOpsAlerts(state: FarmState): readonly {
       enablingTool: 'manage_water_ops action:frost',
       deadlineDay: arm.targetDay,
     }));
-  // One alert per herd from its latest check, so a later round for another
-  // herd cannot evict an unresolved frozen trough from the bounded history.
+  // Live freeze status first: a herd with a standing reserve and a real
+  // freeze fraction is warned the same day, even without a manual trough check.
+  const seed = state.runConfig?.weatherSeed ?? 'farmbench';
+  const liveAlertHerdIds = new Set<string>();
+  for (const herd of state.livestock ?? []) {
+    const status = waterSystemStatus(state, herd, seed, state.clock.day);
+    if (
+      (herd.waterReserveL ?? 0) > 0 &&
+      status.freezeFraction > 0 &&
+      !status.heaterEffective
+    ) {
+      liveAlertHerdIds.add(herd.id);
+      alerts.push({
+        id: `waterops:live:${herd.id}`,
+        kind: 'event',
+        message: `Stock water freezing on ${herd.id}: ${Math.round(status.freezeFraction * 100)}% frozen; install a trough heater or thaw`,
+        severity: status.freezeFraction >= 0.5 ? 'high' : 'medium',
+        enablingTool: 'manage_water_ops action:heater',
+      });
+    }
+  }
+  // Same-day trough checks remain a record of an unresolved frozen round; an
+  // older check expires with its day and is replaced by the live status above.
   const latestByHerd = new Map<string, StockWaterRecord>();
   for (const check of ops.troughChecks) latestByHerd.set(check.herdId, check);
   for (const check of latestByHerd.values()) {
-    if (!check.clear) {
-      alerts.push({
-        id: `waterops:trough:${check.id}`,
-        kind: 'event',
-        message: `Stock water freezing on ${check.herdId}`,
-        severity: 'medium',
-        enablingTool: 'manage_water_ops action:trough',
-      });
-    }
+    if (check.clear || check.day !== state.clock.day) continue;
+    if (liveAlertHerdIds.has(check.herdId)) continue;
+    alerts.push({
+      id: `waterops:trough:${check.id}`,
+      kind: 'event',
+      message: `Stock water freezing on ${check.herdId}`,
+      severity: 'medium',
+      enablingTool: 'manage_water_ops action:heater',
+    });
   }
   return alerts;
 }

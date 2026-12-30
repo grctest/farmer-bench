@@ -1,0 +1,3 @@
+end_phase: OK clock: {"yearIndex":0,"day":2,"phase":"morning","ticks":4}
+lastAutomationNight execution: ["R-auto-irrigate:true:needs_activation: WO-AUTO-R-auto-irrigate-0-1 is proposed; no free irrigation pivot machine is available for F-001; install or configure one, or call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water"]
+work order: {"id":"WO-AUTO-R-auto-irrigate-0-1","status":"proposed","createdTick":3,"machineId":null,"operatorId":null,"progressPct":0,"lastProgressTick":null}

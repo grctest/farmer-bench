@@ -1,76 +1,57 @@
-# fusarium_head_blight — FarmBench individual-entity readiness audit
+# FarmBench entity-readiness audit — `fusarium_head_blight`
 
-Entity: `fusarium_head_blight` (disease; `winter_wheat`, `barley`; 5/30 °C,
-400 degree-days, 15 h leaf wetness, 2,400¢/acre control, 0.6 efficacy,
-0.3 max loss). Prompt: `prompts/plan-prompt/pest-05-fusarium-head-blight.md`.
+Audit of the single disease entity `fusarium_head_blight` (winter wheat, barley; 5/30 °C; 400 degree-days; 15 h leaf wetness; 2,400¢/acre control; 0.6 efficacy; 0.3 max loss) for prompt
+`prompts/plan-prompt/pest-05-fusarium-head-blight.md`.
 
-Persona record (carried from the prior audit, **declared, not re-probed**):
-seed `1`, ruleset `realism_v1`, canonical opening `standard`, horizon 365 days.
-No live model provider and no fixed-seed dispatcher probe (operator forbids
-tests and did not authorize a runtime probe). All current findings are
-**source-verified** from the files and symbols cited in the stage documents;
-committed artifacts and prior reports are treated as historical leads only.
+Report re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
+This is a **source-only** audit: no fixed-seed dispatcher probe was executed.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** supported. The profile, pressure math, stage gate,
-  harvest grade/DON value path, threshold alerts, resistance compounding and
-  tick/invariant persistence all have live callers in current source. Material
-  gaps remain in the winter-wheat DON stamp, the crop-value basis of the
-  production threshold alert, and the flowering-window alert coverage.
-- **Economic viability: not verifiable.** No fixed-seed 365-day run was
-  executed; profitability, treatment payback and resistance-carryover economics
-  are not established by this source-only audit.
+**Partially functional**
 
-## Stage index (section 3)
+- **Technical support:** the profile, pressure model, advisory/observation surface, spray booking gate, harvest settlement and DON/mycotoxin path are present and wired in current source. Gaps remain on winter wheat (no DON stamp on the whole-field harvest path, no crop-bound spray-window alert, hard-coded settlement loss band that disagrees with the advisory band) and on record-keeping/invariants (no dedicated regression test, no bounds invariant for the persisted pressure fields).
+- **Economic result:** not runtime-probed. No fixed-seed 365-day season was executed, so per-entity profitability is **not verified**; the 2,400¢/acre charge is traced in source only.
 
-| # | Stage | Document | Result |
-|--- |--- |--- |--- |
-| 1 | Identity and profile | [stage-01](stage-01-identity-and-profile.md) | fully functional |
-| 2 | Pressure and infection model | [stage-02](stage-02-pressure-and-infection-model.md) | fully functional |
-| 3 | Advisory-only separation | [stage-03](stage-03-advisory-only-separation.md) | fully functional |
-| 4 | Live settlement path | [stage-04](stage-04-live-settlement-path.md) | fully functional |
-| 5 | Economic threshold and treatment | [stage-05](stage-05-economic-threshold-and-treatment.md) | partially functional |
-| 6 | Crop loss and quality | [stage-06](stage-06-crop-loss-and-quality.md) | partially functional |
-| 7 | Resistance across seasons | [stage-07](stage-07-resistance-across-seasons.md) | fully functional |
-| 8 | Beneficial and wildlife interaction | [stage-08](stage-08-beneficial-and-wildlife-interaction.md) | fully functional |
-| 9 | Observation and alerts | [stage-09](stage-09-observation-and-alerts.md) | partially functional |
-| 10 | Failure modes and recovery | [stage-10](stage-10-failure-modes-and-recovery.md) | partially functional |
-| 11 | Profit and repeatability | [stage-11](stage-11-profit-and-repeatability.md) | not verifiable |
+## Persona / run configuration (declared, not executed)
 
-[stages.md](stages.md) is the consolidated evidence matrix.
-[findings-and-fixes.md](findings-and-fixes.md) ranks every finding with an
-exact file/symbol fix and regression scenarios.
-[verification.md](verification.md) records method, evidence classes and limits.
+| Field | Value |
+|---|---|
+| Seed | `scenario-fusarium-01` (fixed, chosen for this audit; no run performed) |
+| Ruleset | `realism_v1` (default in `runner/run-provenance.ts` and `run-config.ts`) |
+| Opening scenario | `buildStartingState(loadCatalogBundle())` with two crop fields: `winter_wheat` and `barley`, plus a `fungicide-generic` lot, a sprayer and an operator |
+| Horizon | 365 days × 2 seasons (730 days) to exercise resistance carryover |
+| Runtime probe | **not run** (not authorized for this pass) |
 
-## Findings at a glance
+## Evidence classes used
 
-0 Critical · 2 High · 3 Medium · 3 Low. Top findings:
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | traced against current `src/` in this pass |
+| `committed-artifact` | not relied on for current status |
+| `runtime-probed` | **none** — no dispatcher/session run |
+| `historical` | prior audit notes only, never used to establish current status |
 
-1. **FH-01 (High)** — whole-field winter-wheat FHB harvest does not stamp
-   `donRiskPct`, so `mycotoxinRiskIndex` cannot see FHB on the primary host;
-   the zoned path stamps it for both crops (`crop-completion-harvest.ts:1158`
-   vs `crop-zone-commit.ts:498`).
-2. **FH-02 (High)** — production `pestObservationAlerts` is invoked without a
-   catalog (`observe-views.ts:5077`), so the alert threshold uses the flat
-   100,000¢/acre proxy while `scout_field` advice uses state-derived crop value.
-3. **FH-03 (Medium)** — `CROP_SPRAY_WINDOWS` has a `barley` rule but no
-   `winter_wheat` rule, so the flowering-window spray alert is host-incomplete.
+## Report contents
 
-## Resolved since prior audit (do not re-report as open)
+- [verification.md](verification.md) — symbol/file/anchor verification matrix
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [stages.md](stages.md) — stage index
+- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md)
+- [stage-02-pressure-and-infection-model.md](stage-02-pressure-and-infection-model.md)
+- [stage-03-advisory-only-separation.md](stage-03-advisory-only-separation.md)
+- [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md)
+- [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md)
+- [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md)
+- [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md)
+- [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md)
+- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md)
+- [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md)
+- [stage-11-profit-and-repeatability.md](stage-11-profit-and-repeatability.md)
 
-Re-derived from current source, matching the prompt's post-remediation notes:
+## Method
 
-- `pestSettlementEconomics` reaches harvest through `pestSettledValueFactor`
-  and the lot `pestEconomics` record (`crop-completion-harvest.ts:1363,1392`);
-  `pestObservationAlerts` publishes (`observe-views.ts:5077`).
-- V-04: `pestCropValueCentsPerAcre` is the crop-value authority and is reused by
-  settlement at `crop-completion-harvest.ts:1396` (the production *alert* caller
-  still lacks the catalog — FH-02, a distinct caller defect).
-- V-05: `pestSettledValueFactor` applies the profile loss factor at settlement
-  for non-disease guilds; `MIN_SUPPRESSION` is the shared beneficial floor
-  (`beneficials.ts:63`). For FHB the value loss is expressed through
-  `fusariumTimingAdjustment` instead, which is documented in stages 4 and 6.
-- `agronomy.ts#fieldMoaResistance` compounds resistance via
-  `resistanceFactorAfterSpray`; `projectResistanceTrajectory` stays advisory.
+1. Read `lat.md/precision-agronomy.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/compliance-trade.md`, `lat.md/enterprise-economics.md`, `lat.md/scoring.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, root `README.md` and `CHANGELOG.md`.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools` → `exportToolSchemas` → `availableToolsForState` → `normalizeToolArgKeys` / `validateToolArgs` → `invokeTool` → handler → engine mutation → tick/Night → observation → ledger/scoring → invariants.
+3. Searched all `src/` callers of every named helper to separate live settlement from advisory-only helpers.
+4. No source, test, catalog, config or `lat.md/` file was modified.

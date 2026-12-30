@@ -1,129 +1,93 @@
-# Stage 4 - Named deadlines
+# 04 — Named deadlines
 
-**Verdict:** BROKEN
+## Scope
 
-**Question:** confirm named contract dates, lease notices and RMA cutoffs use a
-much longer (about 60-day) horizon.
+Confirm named contract dates, lease notices and RMA cutoffs use a much longer
+(~60-day) horizon, and check that the named deadline has an action that can
+actually be taken.
 
-## What works
+## What the docs promise
 
-- The horizon exists: `NAMED_DEADLINE_HORIZON_DAYS = 60`
-  (`src/farmbench/engine/observe-alerts.ts:295`), applied at
-  `observe-views.ts:5109-5110`. That is 20x the 3-day payable window.
-- `namedDeadlines` (`observe-alerts.ts:590-1110`) emits state-backed dates for
-  contracts and specialty deliveries (626-672), option and futures expiry
-  (673-693), term loans (694-704), RMA dates (705-735), persisted policies
-  (736-758), certification expiry/reinstatement (759-782), lease notice and
-  renewal (783-801), negotiation expiry (802-818), lease rent (819-830), non-crop
-  renewals (831-856), compliance filings (857-876), chain windows (877-893),
-  labour filings (894-912), payroll (913-922), safety inspection (923-938), power
-  and generator (939-965), estimated and annual tax (966-984), FSA/CRP (985-1025),
-  ecosystem contracts (1026-1043), organic-transition completion (1044-1060),
-  lender review/line/covenant (1061-1084), land auctions (1085-1096) and machine
-  service (1097-1108).
-- Every non-empty tool hint is validated through
-  `validateRegisteredToolReference` before it is published
-  (`observe-alerts.ts:596-624`), so a hint never names a phantom tool.
-- The RMA Dec 10 cutoff and the lease notice do appear well before their action
-  dates by construction: Dec 10 is always present (see the defect below), and the
-  day-185 lease notice enters the 60-day window on day 125.
+- `lat.md/tools.md#Observations` — "Deadlines also include state-backed contract,
+  insurance, certification, lease and compliance dates on a 60-day horizon".
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — the insurance calendar
+  has one authority: `policyDeadlineDay` reads each persisted policy's own
+  dates; the RMA table is Jan-based and `rmaDeadlineRunDay` converts it once to
+  run days; the RMA cutoff is on the same authority.
 
-## What is broken or missing
+## What the code does (source-verified)
 
-1. **Past named deadlines never expire; they are pinned at `-7`.** The filter
-   keeps every negative `daysUntil` and the map rewrites it to `-7`
-   (`observe-views.ts:5109-5119`). After day 30 the lender-review row, after day 74
-   RMA sales closing, after day 90/180/270/360 the four estimated-tax rows, after
-   day 185 every lease notice, after day 196 RMA acreage, after day 227 premiums,
-   after day 344 Dec 10 - all remain as `-7 overdue` for the rest of the year. A
-   date 200 days late is reported as 7 days late.
-2. **Several named dates have no enabling action.**
-   - `insurance:rma:premium_due` (`observe-alerts.ts:721-727`) has no tool, and no
-     premium-payment tool exists in `src/farmbench/tools/registry/insurance.ts`
-     (the group registers only `enroll_insurance`, `report_crop_loss`,
-     `claim_prevented_planting`, `appeal_insurance_denial`,
-     `get_non_crop_insurance`, `enroll_non_crop_policy`,
-     `renew_non_crop_policy`, `claim_non_crop_loss`). The premium is auto-billed by
-     `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight`
-     (`insurance-night.ts:63-135`), so there is nothing for the agent to do, yet
-     the row is presented as a deadline.
-   - Every per-policy `sales_closing`, `acreage_report` and `premium_due`
-     (`observe-alerts.ts:736-758`) has no tool, even though the equivalent global
-     RMA rows name `enroll_insurance` and `file_acreage_report`.
-   - `certification:<id>:expiry` (`observe-alerts.ts:759-771`) has no tool.
-     `apply_certification` exists (`src/farmbench/tools/registry/certification.ts:80-253`),
-     but it refuses an existing non-expired application with `ALREADY_ENROLLED`
-     (122-136), so there is no action the agent can take *before* the date.
-3. **The global RMA rows ignore the per-policy calendar authority.** `policyDeadlineDay`
-   reads each persisted policy's own dates (`insurance-engine.ts:258-273`) and
-   `lat.md/finance.md:97` calls that "one authority", yet `namedDeadlines` emits
-   the catalog-wide `RMA_INSURANCE_DEADLINES` (`insurance-engine.ts:57-62`) plus
-   each policy's rows. A run with no insurance still gets the global insurance
-   deadlines.
-4. **The lease termination notice is split across two tools.** The compliance row
-   `filing:lease_notice` (`observe-alerts.ts:857-876`) names `file_report`, whose
-   named-requirement branch writes only `filed:lease_notice:<day>`
-   (`src/farmbench/tools/registry/compliance.ts:551-628`). Lease renewal reads only
-   `lease_notice:<leaseId>:<day>:<year>`, written by `give_lease_notice`
-   (`src/farmbench/tools/registry/leases.ts:1979-1990`; reader
-   `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`, 1598-1648).
-   `complianceFiledDay` reads only the `compliance_filed:` prefix
-   (`compliance.ts:201-267`). Filing the report therefore still auto-renews the
-   lease at the missed-notice uplift, and giving notice leaves the compliance row
-   open with its reputation hit.
-5. **Lease notice/renewal rows do not clear after notice is filed.** The loop only
-   checks `lease.terminated` (`observe-alerts.ts:783-801`), while
-   `get_lease_status` already reads the filed marker and reports
-   `noticeFiledDay`/`noticeMissed` (`leases.ts:1912-1949`).
-6. **The 72-hour notice-of-loss window is not a deadline.** The only RMA claim
-   deadline published is the Dec 10 hard cutoff. `RMA_DEADLINES.noticeOfLossDays`
-   is 3 (`calibrated-finance.ts:212-221`), enforced by
-   `rmaClaimTimeliness` (`calibrated-finance.ts:251-272`) and
-   `reportCropLossNotice` (`insurance-engine.ts:1096-1102`). A loss on day 340
-   must be reported by 343, but the slice shows only 344.
-7. **Dec 10 is appended outside the 60-day horizon.** When `named` does not
-   contain it, `observe-views.ts:5130-5147` adds it unconditionally, so on day 2 it
-   is published with `daysUntil = 342`. `tests/unit/tools/leakage.test.ts:151-160`
-   pins exactly that. This contradicts `lat.md/tools.md:33` ("on a 60-day horizon").
-8. **Certification expiry reads a stored label no writer sets.** The guard is
-   `application.status === 'expired'` (`observe-alerts.ts:761`), but expiry is
-   derived from the clock by `certificationStatus`/`certificationStatusFromState`
-   (`src/farmbench/engine/certifications.ts:79-140`) and the only persisted status
-   write is `suspended` (`certifications.ts:943`). An expired certification
-   therefore keeps its row forever.
-9. **Duplicate rows for one obligation.** The global RMA rows and the per-policy
-   rows share the same default days, so a policy produces two rows per RMA date.
-   A `lease_rent` item sourced from `state.obligations` (were the dead seam ever
-   populated) would also appear both as `obligation:<id>` in the 3-day slice and
-   as `lease_rent:obligation-<id>` in the named slice (`observe-alerts.ts:819-830`).
+- `src/farmbench/engine/observe-alerts.ts#NAMED_DEADLINE_HORIZON_DAYS = 60`
+  (line 362); `namedDeadlines` (line 780) pushes named rows with
+  `daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day)`.
+- `observe-views.ts` (lines 7672–7684) filters `namedDeadlines(...)` with
+  `daysUntil <= NAMED_DEADLINE_HORIZON_DAYS`, clamps overdue rows to −7 and sets
+  `overdue: true`.
+- Named sources include market contract delivery/payment, specialty delivery,
+  options/futures expiry, term-loan due, the four generic RMA dates, per-policy
+  RMA dates, certification expiry/reinstatement, lease notice/renewal,
+  negotiation expiry, herd work, lease rent (from `upcomingObligationItems(60)`),
+  non-crop renewal, compliance/labour filings, payroll, safety inspection, power
+  outages, estimated tax/annual return, FSA/CRP/ACP, ecosystem end, transitional
+  completion, lender review/line/covenant, auction close, and chain windows.
+- **Horizon boundary probed:** at day 124 the lease rows are absent; at day 125
+  `lease:home_place_40:notice` / `:renewal` appear with `daysUntil: 60`; at day
+  130 with 55.
+- **RMA Dec 10 bypasses the horizon:** `observe-views.ts` lines 7693–7712 append
+  `insurance:rma:dec10_cutoff` unconditionally when the filtered `named` list
+  does not contain it. The fallback row has no `severity`.
+- **Action coverage gaps:** `insurance:rma:premium_due` (line 923), the
+  per-policy `insurance:<id>:premium_due` (line 953) and
+  `certification:<id>:expiry` (line 966) are pushed with no `enablingTool`.
+  No premium-payment tool exists (`TOOL_REGISTRY` has no name matching
+  `/premium/`); premiums are auto-billed by
+  `src/farmbench/engine/finance/insurance-night.ts#billInsurancePremiums`
+  (line 61).
+- **Lease notice state:** `namedDeadlines` pushes `lease:${id}:notice` and
+  `lease:${id}:renewal` for every non-terminated lease using the current
+  `yearIndex`, ignoring (a) the `lease_notice:<leaseId>:...` application marker
+  written by `give_lease_notice` and (b) `noticeYearIndex` / `renewalYearIndex`
+  set by `renewLeasesOnNoticeDay` (`lease-engine.ts:1625`).
+- **Contract delivery hint:** `contract:delivery:${id}` names `schedule_delivery`
+  (`observe-alerts.ts:828–840`) although `schedule_delivery` only books elevator
+  receiving capacity (`tools/registry/logistics.ts:1371`); forward-contract
+  delivery is automatic at Night through `settleDueForwardContracts`
+  (`marketing-contracts.ts:973`, called from `market-system.ts:569`).
 
-## Fix
+## Probe evidence (`--seed 1`)
 
-- Replace the `-7` clamp with a bounded overdue policy: keep the true
-  `daysUntil`, add `overdue: true` to the `DeadlineObservation` type
-  (`observe.ts:2072-2093`), cap overdue rows separately, and roll recurring annual
-  rows to the next year (`dueDay < day ? dueDay + 365 : dueDay`) so a passed date
-  does not masquerade as seven days late.
-- Attach the real tool to every actionable row: `get_insurance_status` (and a
-  premium-payment action if one is added) on premiums, the global tool map on
-  per-policy rows, `get_certifications` plus a renewal action on certification
-  expiry. If a date truly needs no action, mark it `autoSettled: true` with the
-  settlement owner instead of publishing a bare date.
-- Route the compliance lease-notice row through `give_lease_notice` (or make that
-  tool write both markers), so one action satisfies both the renewal engine and
-  the compliance sweep.
-- Filter lease notice/renewal rows through the filed-notice marker for the current
-  term, and point the renewal row at `give_lease_notice`/`request_rent_renegotiation`
-  instead of the read-only `get_lease_status`.
-- Publish `min(lossDay + 3, dec10CutoffDay)` once a loss is known, and keep the
-  Dec 10 row inside the documented horizon.
-- Use `certificationStatusFromState(application, state.clock)` for the expiry
-  guard.
+`probes/probe-04-named-deadlines.seed1.ts` (output
+`probe-04-named-deadlines.seed1.out`), clock-injected seed-1 state:
 
-## Evidence chain
+| Day | Lease rows | Insurance rows |
+|---|---|---|
+| 1 | lease_rent@0 | filing:insurance_sales_closing@14, insurance:rma:sales_closing@14, dec10_cutoff@284 |
+| 124 | lease_rent only | — (lease rows absent: >60d) |
+| 125 | filing:lease_notice@60, lease:notice@60, lease:renewal@60 | dec10@160 (beyond 60) |
+| 130 | filing:lease_notice@55, lease:notice@55, lease:renewal@55 | acreage_report@7, premium_due@38 (**no tool**), dec10@155 |
+| 190/200 | lease notice/renewal overdue (−5/−7) | — |
 
-`namedDeadlines` (`observe-alerts.ts:590`) -> `buildObservationTail`
-(`observe-views.ts:4896`, filter at 5109, merge at 5120) -> `Observation.deadlines`
-(`observe.ts:3433`) -> `buildDayPrompt` (`providers/prompt.ts:497`) and the HUD pin
-(`src/_astro/src/game/deadline-pin.ts:68-90`, mounted in
-`src/_astro/src/islands/GameScreen.tsx:280-281`).
+`probes/probe-05-deadline-slice.seed1.ts` confirms at day 130 (pre-enrollment):
+18 deadlines, with `insurance:rma:premium_due` the only row with no `enablingTool`;
+every present enabling tool resolves in the registry.
+`probes/probe-06-action.seed1.ts` confirms `TOOL_REGISTRY` contains zero
+premium-named tools and that after `enroll_insurance` the new policy rows also
+carry no `enablingTool` (4 rows without a tool).
+
+## Verdict
+
+**Partial pass.** The 60-day horizon is live for named dates, including the
+lease notice (appears exactly 60 days before its action deadline) and the RMA
+dates. Defects:
+
+- Named deadlines exist that the agent cannot act on (`insurance:rma:premium_due`
+  and per-policy premium due; `certification:*:expiry` has no tool named). **F2**
+- Generic RMA rows are unconditional (show with no policy) and never clear after
+  enrollment; per-policy rows lose enabling tools. **F3**
+- The Dec 10 cutoff bypasses the 60-day filter (284 days out at day 1) and has
+  no severity. **F4**
+- Lease notice/renewal rows ignore the notice marker and term year and become
+  permanently overdue after day 185. **F1**
+- `contract:delivery` names a capacity-booking tool rather than the actual
+  automatic delivery mechanism. **F7**
+

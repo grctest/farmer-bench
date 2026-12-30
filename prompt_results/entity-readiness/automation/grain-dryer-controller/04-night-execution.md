@@ -1,47 +1,56 @@
-# Stage 4: Night execution and the advisory trap
+# Stage 04 — Night execution and the advisory trap
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | The Night loop is inside `createSchedulerSystem`; no new tool is needed to run it. |
-| Reachable | PASS | A serviced, powered, bound `grain_dryer_controller` reaches `executeAutomationAsset`. |
-| Executed | PARTIAL | The loop runs and logs an execution, but the dryer effect returns the input state unchanged whenever `state.dryer` is absent - which is every production run (GDC-01). |
-| Effective | FAIL | No drying, no moisture change, no fuel posting, no condition wear occurs; `applied` is false even though the reason reads `asset_executed:grain_dryer_controller`. |
-| Observable and recoverable | PARTIAL | An `AUTOMATION_NO_DRYER` notice is appended and the execution log records `applied:false`; the advisory for an unbound rule carries no enabling tool. |
-| Settled and durable | PASS | `lastAutomationNight` persists the execution list; notices and the log are canonical state. |
-| Repeatable and economical | FAIL | Repeating the Night repeats the no-op and the notice; the asset charges maintenance and labour without producing anything. |
+| Scheduler runs Night automations in the `night` phase | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` → `runNightAutomations` | source-verified |
+| Default seed is `'farmbench'` | `src/farmbench/engine/automation.ts#runNightAutomations(state, clock, seed = 'farmbench', ...)` | source-verified |
+| Rule executes only when a serviced asset exists | `automation.ts#runNightAutomations` → `assetForRule` | source-verified |
+| Worn-out asset is not returned by the binding | `automation-assets.ts#assetsForRuleKind` (filters `conditionPct > 0`) | source-verified |
+| Missing asset emits `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` with no mutation | `automation.ts#runNightAutomations` | source-verified |
+| Advisory-only rule is not counted as a working loop | execution `applied: false`, `reason: 'no_execution_seam'` | source-verified |
+| Unpowered asset records `power_unavailable` and no effect | `automation.ts#runNightAutomations` (`powerAvailable`) | source-verified |
+| Only one execution per asset per Night even when several rules bind it | `automation.ts#runNightAutomations` (`wornAssets` set) | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | No direct tool; the agent pre-commits `set_automation` in `M/A/E` and the scheduler resolves it at Night. | source-verified |
-| Registration/availability predicate | `runNightAutomations` is called only when `completedClock.phase === 'night'` in `createSchedulerSystem`. | source-verified |
-| Handler | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` → `runNightAutomations(state, completedClock, seed)`. | source-verified |
-| Engine mutation | For a non-irrigation rule: `assetForRule` → power gate → `executeAutomationAsset` → `applyAutomationEffect` → `useAutomationAsset` only when `didWork`. | source-verified |
-| Scheduler/Night caller | `createSchedulerSystem` at the `scheduler` slot; `runNightAutomations` default seed is `'farmbench'`. | source-verified |
-| Persisted state/invariants | `extendedSystems.lastAutomationNight = { yearIndex, day, executions }`; notices appended with `uniqueNoticeId`; asset condition 0..100 invariant. | source-verified |
-| Observation | `AUTOMATION_EXECUTED` notices; `get_power_status.lastNightExecutions`; `projectAutomationView.lastNight`; `AUTOMATION_NO_DRYER` notice. |
-| Ledger/NAV settlement | No posting on a no-op; labour and maintenance post in the same Night loop regardless (`chargeAutomationLabourNight`, `chargeAutomationAnnualMaintenance`). | source-verified |
-| Exact source symbol | `src/farmbench/engine/automation.ts#runNightAutomations`, `src/farmbench/engine/automation-effects.ts#autoGrainDrying`, `#applyAutomationEffect`. | source-verified |
+- Entry: `createSchedulerSystem` in `src/farmbench/engine/scheduler/index.ts` runs
+  `runNightAutomations(state, completedClock, context.seed)` when
+  `completedClock.phase === 'night'`.
+- `runNightAutomations` first runs `advanceInfrastructureNight`,
+  `advanceDrainageNight`, `advanceWasteInspectionNight`,
+  `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight`.
+- Then for each enabled rule of kind `overnight_work_continuation`:
+  1. `assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId, rule.assetId)`.
+  2. If `undefined` → push execution `{applied: false, reason:
+     'no_execution_seam'}` and append `AUTOMATION_RULE_ADVISORY` notice (three
+     variants: serviced-but-ambiguous, worn-out, no asset). `continue`.
+  3. If `!powerAvailable(next) || !automationLoadWithinBackup(next)` → execution
+     `{applied: false, reason: 'power_unavailable'}` + one `POWER_UNAVAILABLE`
+     notice per Night. `continue`.
+  4. `executeAutomationAsset(next, asset, clock, seed)`:
+     - `applyAutomationEffect` runs the kind branch.
+     - Notes are appended as `NOTICE-AUTO-EFFECT-<assetId>-<code>`.
+     - `didWork` = state changed, or a non-no-op notice (`NO_OP_EFFECT_CODES`).
+     - Only when `didWork` does `useAutomationAsset` wear condition by 1.
+  5. Push execution with `reason: 'asset_executed:grain_dryer_controller:0.25h_hands_required'`.
+- After the rule loop, a second loop walks installed assets that no rule bound →
+  pushes `no_enabled_rule` (no execution). This is the authoritative rule layer:
+  an unbound asset stays idle.
+- The scheduler stamps `AUTOMATION_EXECUTED` notices for every execution entry
+  (applied true or false), so advisory refusals are visible.
+- `lastAutomationNight` is recorded on `extendedSystems` whenever executions is
+  non-empty (`AUTOMATION_EXECUTED` + `get_power_status.lastNightExecutions`).
 
-## Entity-specific checks
+## Control-Night expectation (source-verified, not runtime-probed)
 
-- **Powered execution gate.** The non-irrigation path checks `!powerAvailable(next) || !automationLoadWithinBackup(next)` and records `power_unavailable` with a `POWER_UNAVAILABLE` notice; on the default opening there is no power seam, so `powerAvailable` returns true. With an outage and no usable generator it is false.
-- **Serviced-asset gate.** `assetForRule` only considers assets with `conditionPct > 0`; a worn-out asset is treated as absent and the rule logs `no_execution_seam`.
-- **Advisory trap is real.** With a rule but no serviced asset the loop pushes `{ applied: false, reason: 'no_execution_seam' }` and appends `AUTOMATION_RULE_ADVISORY`. It does not wear the asset, but it does persist a notice each Night (GDC-14). An advisory-only rule is therefore not counted as a working loop: `applied` stays false and no effect state changes.
-- **Dryer no-op.** `autoGrainDrying` returns `AUTOMATION_NO_DRYER` when `state.dryer === undefined` (`src/farmbench/engine/automation-effects.ts#autoGrainDrying`). That code is in `NO_OP_EFFECT_CODES`, so `didWork` is false and the asset is not worn. The execution reason is nevertheless the generic `asset_executed:grain_dryer_controller` (GDC-13).
-- **Once per asset per Night.** `wornAssets` prevents a second execution when several rules bind the same asset.
-- **Default seed.** `runNightAutomations(state, clock, seed = 'farmbench')`; the scheduler forwards the tick seed when it is a string, so a seeded run replaces the default deterministically.
-
-## Findings
-
-- `GDC-01` **Critical** - the dryer fixed asset has no production acquisition path, so the Night effect can never dry a lot (see stage 5).
-- `GDC-07` **Medium** - advisory has no enabling tool and misdirects worn-asset recovery.
-- `GDC-13` **Low** - execution log says `asset_executed` even when `applied:false`.
-- `GDC-14` **Low** - advisory Nights persist an unbounded notice series, so "changes no state" is not literal.
-
-Back to the [pack index](README.md).
+With no automation rule and no installed automation asset:
+`chargeAutomationAnnualMaintenance` returns the input state (no due assets);
+`chargeAutomationLabourNight` returns the input state (`assetCount === 0`);
+the rule and asset loops produce zero executions; no `lastAutomationNight`
+stamp is written. Other mandatory Night seams (infrastructure failure roll,
+drainage, waste, power) are independent and can still mutate state; the
+automation slice itself is a strict no-op.

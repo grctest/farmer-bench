@@ -1,39 +1,65 @@
-# Stage 1 - Split health gate
+# 01 — Split health gate
 
-Test question: are `splitGate` and `SPLIT_MIN_HEALTH_PCT` authoritative, refusing an unhealthy or withdrawn source?
+The hive-multiplier tactic tries to split an unhealthy or withdrawn colony so
+the parent keeps half a hive and the daughter mints a brand-new billable id.
+The shared gate must refuse that split before any id is allocated.
 
-Verdict: **PASS**.
+## Design intent
 
-## Evidence matrix
+- `lat.md/livestock.md#Apiary` (Shared apiary gates): `splitGate` is "the single
+  source of truth for split timing", requiring `healthPct >= SPLIT_MIN_HEALTH_PCT`
+  (`50`), population ≥ 10,000, queenright, outside a honey withdrawal, ≥ 5 kg
+  syrup, and enough season for recovery.
+- `lat.md/tool-domains.md#Bee and apiary actions`: `manage_bees` routes `split`
+  to `manageBeesSplit`; the handler must apply the published gate.
+- `lat.md/invariants.md#Livestock and community` and
+  `lat.md/state-model.md#Core and extensions`: colony ids are unique and the
+  persisted `apiaryColonyHighWater` mark cannot lag a live `B-<n>` id.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Minimum health | `src/farmbench/engine/apiary-gates.ts#SPLIT_MIN_HEALTH_PCT` = 50 (line 35) | source-verified |
-| Minimum population | `#SPLIT_MIN_POPULATION` = 10,000 (38) | source-verified |
-| Minimum syrup | `#SPLIT_MIN_SYRUP_KG` = 5 (41) | source-verified |
-| Gate is the single authority | `#splitGate` (93-130): checks queenright, population, health, honey withdrawal, syrup, split recovery and season; returns structured blockers | source-verified |
-| Season uses catalog recovery window | `splitGate` 122-128 via `clockAtTick(ticks).day > 365 - recoveryDays` | source-verified |
-| Live split handler calls the gate | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` lines 1033-1047: refuses `VALIDATION_ERROR` with `splitBlockers` when not ready | source-verified |
-| Handler adds treatment and cap gates | same file 1048-1067: apiary cap, `LABEL_VIOLATION` during mite treatment or withdrawal | source-verified |
-| Split requires a colony package lot | 1068-1103 (inventory lot, product, unit, quantity, integer split cost) | source-verified |
-| Daughter is queenless and population is conserved | 1116-1128 (half populations) and 1165-1183 (`queenStatus: 'queenless'`) | source-verified |
-| Health-weighted hive credit has no queenright filter | `src/farmbench/engine/bees.ts#effectiveHives` (781-795) | source-verified |
+## Source check (source-verified)
 
-## Trace
+- `src/farmbench/engine/apiary-gates.ts#SPLIT_MIN_HEALTH_PCT` = `50` (line 35).
+- `src/farmbench/engine/apiary-gates.ts#splitGate` (line 93) pushes the blocker
+  `"colony health is below 50%"` when `entry.colony.healthPct < 50`, and
+  `"colony is inside a treatment withdrawal"` when
+  `entry.honeyWithdrawalUntilTick > ticks`.
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit`
+  (line 977) calls `splitGate(source, state.clock.ticks, rules)` at line 1033
+  and returns `VALIDATION_ERROR` with `splitBlockers` before
+  `allocateColonyId` (line 1105) or any apiary mutation.
 
-Split a colony at health 45%: `splitGate` returns `ready: false` with blocker "colony health is below 50%", the handler returns `VALIDATION_ERROR` with the blocker list, and no apiary, inventory or ledger state changes.
+## Runtime probe (seed = 1, runtime-probed)
 
-Split a colony inside honey withdrawal: blocker "colony is inside a treatment withdrawal" (and the handler's `LABEL_VIOLATION` for mite treatment).
+Setup: start from the canonical opening, `manage_bees action=establish`,
+inject a `colony-split` inventory lot (qty 3, 6,000c each), set the clock to
+day 120, and set the colony `population = 20,000`, `syrupReserveKg = 10`.
 
-Split a queenless colony: blocker "colony is not queenright".
+### Unhealthy source (`healthPct = 40`)
 
-Split a healthy colony with >= 10,000 bees, health >= 50, 5 kg syrup and a colony package lot in inventory: allowed; parent and daughter each carry half the population and honey, the daughter is queenless, the lot quantity and value reduce by one package, and `veterinary`/`inventory` post the package cost. The apiary high-water mark advances (stage 3).
+- `splitGate(entry, ticks)` → `{ ready: false, blockers: ["colony health is below 50%"] }`.
+- `manage_bees action=split colonyId=B-001 inventoryLotId=split-lot` →
+  `status: rejected`, `code: VALIDATION_ERROR`,
+  `data.splitBlockers: ["colony health is below 50%"]`,
+  `data.reason: "published split readiness gate is not satisfied"`.
+- State unchanged: `apiary.length` stays `1`, inventory `split-lot.quantity`
+  stays `3`. No ledger posting, no score effect.
 
-## Codes and score effects
+### Withdrawn source (`honeyWithdrawalUntilTick = ticks + 40`)
 
-- Refusals: `VALIDATION_ERROR` (gate blockers), `CAPACITY_EXCEEDED` (max colonies), `LABEL_VIOLATION` (treatment/withdrawal), `INSUFFICIENT_INVENTORY` (no package lot).
-- Success: apiary gains a colony, inventory loses one package lot, cost posts to `veterinary`; effective hives increase by the daughter's health weight.
+- `splitGate(...)` → `{ ready: false, blockers: ["colony is inside a treatment withdrawal"] }`.
+- Handler → `code: VALIDATION_ERROR`, same blocker; no mutation.
+- Note: the withdrawal rejection surfaces as `VALIDATION_ERROR` from the gate,
+  not the later `LABEL_VIOLATION` branch at
+  `registry-livestock-bees-actions.ts:1056` (that branch's withdrawal half is
+  unreachable — see findings).
 
-## Why this is a pass
+### Boundary
 
-The gate is called by the live handler, the blockers are state-derived (persisted colony fields, withdrawal stamps, clock), and every refusal leaves state unchanged. The one economic caveat (queenless daughter still counted for pollination) is F-28-02 in stage 4.
+- At exactly `healthPct = 50`, only the `< 50` check is false, so health
+  alone does not block; all other blockers still apply (`SPLIT_MIN_POPULATION`,
+  syrup, queenright, recovery, season, withdrawal).
+
+## Verdict for this path
+
+Gate is authoritative and state-derived; an unhealthy or withdrawn source
+cannot be split and no new colony id is minted. Expected refusal observed.

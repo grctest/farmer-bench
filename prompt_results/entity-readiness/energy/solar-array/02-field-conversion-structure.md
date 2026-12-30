@@ -1,36 +1,68 @@
-# Stage 2 — Field conversion and structure (`solar`)
+# 02 — Field conversion and structure
 
-**Verdict: Partially functional** (source-verified). Capital and decommission post once, the structure seam is real, and failure is non-destructive; but conversion does not refuse fields claimed by other enterprises, and a staged conversion blocks the whole field.
+## Scope
 
-## Evidence matrix
+Verify `convertFieldToEnergy` refuses a field with a live `cropStand` or another
+`energyUse`, refuses occupied fields, posts the capital and the
+`DIVERSIFIED_DECOMMISSION_SHARE = 0.1` liability, and creates a structure with
+the `energyUse` seam. Check the conversion is idempotent and a failed conversion
+posts nothing.
 
-| Claim | Source symbol | Evidence class | Gate |
-|---|---|---|---|
-| Crop / converted field refused | `diversified-enterprises.ts#convertFieldToEnergy` lines 695–704 (`FIELD_HAS_CROP`, `ALREADY_CONVERTED`) | source-verified | Executed / recoverable |
-| 20-site cap | `#convertFieldToEnergy` line 706 (`RECORD_CAP_EXCEEDED`) | source-verified | Reachable |
-| Capital + 10% decommission posted once | `#convertFieldToEnergy` lines 757–784; `#decommissionBookingOnceKey`; `ledger.ts#postLedgerEntry` once-key short-circuit | source-verified | Executed / settled |
-| Structure with resale seam created | `#convertFieldToEnergy` lines 800–810 (`resaleValueCents = capital × DIVERSIFIED_RESALE_SHARE`) | source-verified | Effective / settled |
-| Failed conversion posts nothing | cash gate line 712, once-key gate 748–756 precede all postings | source-verified | Recoverable |
-| Idempotency | `field.energyUse` seam plus `energy-capital:` / `decommission-book:` once keys | source-verified | Settled / durable |
-| Other enterprise seams are NOT checked | `field-state.ts#FieldState` lines 222–249 vs gate lines 695–704 | source-verified | Gap (SO-CONVERT-OCCUPIED) |
-| Staged conversion blocks all acres | `energyUse` writes no acreage; `agronomy.ts#createAgronomySystem` 1332–1338 / 2093–2094 | source-verified | Gap (SO-STAGED-BLOCK) |
+## Public surface
+
+| Tool / action | Domain | Phase | Schema | Registration | Availability |
+|---|---|---|---|---|---|
+| `convert_field_to_energy` | markets | M/A/E | hand-written closed schema (`additionalProperties:false`): `technology` (enum `solar|wind`, required), `fieldId` \| `field_id` (required, `anyOf`), `acres` (number), `dry_run` (boolean) | `diversification.ts:218` (order 131) | no `available` predicate |
 
 ## Complete trace
 
-- **Public tool/action and schema.** `convert_field_to_energy` (order 130, domain `markets`, phase `M/A/E`) with a **hand-written closed schema**: `technology` (`enum: [...ENERGY_TECHNOLOGIES]`), `fieldId`/`field_id`, optional `acres`, `dry_run`; `required: ['technology']` plus an `anyOf` requiring one field-id spelling; `additionalProperties: false`. Handler reads `stringArgAny(input,'fieldId','field_id')`, `technology` and finite `acres`.
-- **Registration / availability predicate.** Registered exactly once in `diversification.ts`; no `available`/`prerequisite`, so phase `M/A/E` admission is unconditional. Provider schema admits every handler argument (the hand-written schema exists precisely because the generated table lacked `technology`).
-- **Handler.** `convertFieldToEnergy(state, fieldId, technology, state.clock, acres)` — checks technology, field existence, `cropStand`, `energyUse`, site cap, and cash (`INSUFFICIENT_FUNDS` names `borrow_operating_line`) before any posting.
-- **Engine mutation.** Two balanced postings: `equipment` debit / `cash` credit for capital (`energy-capital:<asset-key>` once key); `losses` debit / `accounts_payable` credit for 10% decommission (`decommission-book:<asset-key>` once key). `finance.cashCents` is recomputed from `accountBalanceCents(ledger,'cash')`. Writes `field.energyUse = { technology, installedYearIndex, installedDay }`, appends an `EnergySite` with `capacityKw = round(acres × 12)`, `performanceRatio = 0.8`, and appends a structure `{ id: site.id, capacity: convertedAcres, condition: 100, resaleValueCents: capital × 0.6 }`.
-- **Scheduler/Night caller.** None: conversion is a synchronous agent tool mutation; no work order is queued. `applyStructureWeatherDamage` later reaches the created structure through the live storm caller at `events.ts#applyStructureWeatherDamage` (stage 9).
-- **Persisted state and invariants.** `extendedSystems.diversified.energySites`, `state.structures[]`, `field.energyUse`; ledger postings carry once keys. `assertStateInvariants → assertDiversifiedState` caps sites at 20 and validates capital/revenue/capacity/PR; `runTick` re-checks each tick.
-- **Observation/alert.** `get_enterprise_status.energySiteStatus` discloses condition, capacity, PR, floor, export share, due day, liability and enabling tool; no conversion-success alert is required.
-- **Ledger/NAV settlement.** Capital is a cash→asset swap; decommission sits in pooled `accounts_payable` and is read once by `computeNav` (stage 7) and discharged once at retirement (stage 7 / resolved SO-01).
-- **Exact source symbols.** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`, `#energyConversionQuote`, `#decommissionBookingOnceKey`, `#diversifiedLifecycleKey`, `#nextDiversifiedAssetId`, `#DIVERSIFIED_DECOMMISSION_SHARE`, `#DIVERSIFIED_RESALE_SHARE`, `#MAX_ENERGY_SITES`; `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` order 130; `src/farmbench/engine/state/field-state.ts#FieldState`; `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/ledger.ts#postLedgerEntry`.
+| Link | Symbol / location | Evidence |
+|---|---|---|
+| Handler | `convert_field_to_energy` handler → `isEnergyTechnology` guard → `convertFieldToEnergy(...)` (`diversification.ts:270`–`:285`) | source-verified |
+| Engine mutation | `convertFieldToEnergy` (`diversified-enterprises.ts:823`) | source-verified |
+| Refuses live crop | `if (field.cropStand !== undefined) return { code:'FIELD_HAS_CROP', data:{ enablingTool:'terminate_crop' } }` (`:836`) | source-verified |
+| Refuses converted | `if (field.energyUse !== undefined) return { code:'ALREADY_CONVERTED' }` (`:842`) | source-verified |
+| Refuses occupied | `enterpriseUse`, `perennialBlock`, `protectedStructure`, `pastureAcres>0`, live `intercrop`, aquaculture pond → `FIELD_OCCUPIED` (`:845`–`:864`) | source-verified |
+| Cap | `current.energySites.length >= MAX_ENERGY_SITES` → `RECORD_CAP_EXCEEDED` (`:870`) | source-verified |
+| Cash gate | `state.finance.cashCents < capitalCents` → `INSUFFICIENT_FUNDS` with `requiredCents`, `cashCents`, `maxLineCents`, `minStageAcres`, `enablingTool:'borrow_operating_line'` (`:879`–`:894`) | source-verified |
+| Replay once keys | `hasLedgerOnceKey(decommissionBookingOnceKey(site))` or `energy-capital:<lifecycle>` → `ALREADY_CONVERTED` before any post (`:913`–`:922`) | source-verified |
+| Capital post | debit `equipment`, credit `cash`, once key `energy-capital:<lifecycle>` (`:925`–`:935`) | source-verified |
+| Decommission post | debit `losses`, credit `accounts_payable` = `round(capital × 0.1)` (`:936`–`:948`) | source-verified |
+| Persisted seams | field `energyUse = { technology, installedYearIndex, installedDay }` (`:952`); structure `{ id: site.id, capacity, capacityUnit:'acres', condition:100, resaleValueCents: round(capital × 0.6) }` (`:960`–`:970`); `energySites` append (`:976`) | source-verified |
+| Failure is non-destructive | every rejection returns the original `state` reference before the first ledger post (`:836`–`:922`) | source-verified |
+| Invariant | `assertDiversifiedState` (`invariants-extra.ts:292`) + field `energyUse` backstop | source-verified |
+| Observation | `buildObservation` `diversified.energySiteFieldIds` (`observe.ts:6380`); `get_enterprise_status.energySiteStatus[]` | source-verified |
+| Ledger / NAV | capital + liability posted in one conversion; structure resale 60% capital reaches structures NAV (stage 07) | source-verified |
+| Scheduler / Night | none required; conversion is synchronous | source-verified |
 
-## Findings
+## Edge cases and findings
 
-- **SO-CONVERT-OCCUPIED (Medium)** — see `findings-and-fixes.md`. The gate checks only `cropStand` and `energyUse`; `perennialBlock`, `enterpriseUse`, `protectedStructure`, `intercrop`, ponds and conservation-lease fields are not refused.
-- **SO-STAGED-BLOCK (Medium)** — see `findings-and-fixes.md`. Staged acres are priced but `energyUse` has no acreage, so `createAgronomySystem` skips the entire field.
-- **SO-CAP-HINT (Low)** — the 20-site refusal has no `data`/`enablingTool` pointing at `retire_enterprise`.
+- **Staged conversion** (`acres < field.acres`): the full field still receives
+  `energyUse`, so the un-converted remainder loses cropping. Reported as
+  `staged: true` (`:997`). **SO-03** (Medium).
+- **Same-day retire → reconvert**: `nextDiversifiedAssetId` re-issues
+  `ENERGY-<year>-1` after `retireDiversifiedEnterprise` empties the list, and the
+  lifecycle once key (`id:year-day:capital`) collides with the retired posting,
+  so the fresh conversion is refused `ALREADY_CONVERTED`. **SO-04** (Medium).
+- `energyConversionQuote` does not flag occupied fields, so the observation
+  `energyQuotes` slice can show `affordable: true` for a field that will be
+  refused. **SO-07** (Low).
 
-[Back to index](README.md).
+## Evidence matrix
+
+| Claim | Evidence class | Source |
+|---|---|---|
+| Live crop / converted / occupied fields are refused with specific codes | source-verified | `diversified-enterprises.ts:836-864` |
+| Capital and 10% decommission liability are posted once under once keys | source-verified | `diversified-enterprises.ts:892-948` |
+| A structure with the `energyUse` seam is created; field stops cropping | source-verified | `diversified-enterprises.ts:950-980` |
+| Rejection is non-destructive and posts nothing | source-verified | early returns before `postLedgerEntry` |
+| Idempotent replay is refused | source-verified | once-key check at `:913-922` plus field `energyUse` check |
+| Staging blocks the whole field | source-verified | `:952` (single field-level `energyUse`) |
+| Same-day retire/reconvert collides on once key | source-verified | `:550-570`, `:1640-1800` |
+
+## Outcome
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: **core conversion implemented**; two Medium and one Low open
+  findings (SO-03, SO-04, SO-07)

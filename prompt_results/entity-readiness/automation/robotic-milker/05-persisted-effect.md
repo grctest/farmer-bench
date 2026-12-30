@@ -1,85 +1,112 @@
-# Stage 5 — Effect on persisted state
+# 5. Effect on persisted state
 
-**Verdict: Partially functional.** The `robotic_milker` Night branch does mutate real herd state, but it is a stamp-only seam, and after the herd's first collect the stamp is overwritten by the livestock Night tick while the asset still wears (RM-02, RM-05).
+## Scope
 
-## The effect
+`applyAutomationEffect` → `autoMilking` stamps `missedMilkings: 0`,
+`lastMilkDay`, `lastMilkYear` and mints no milk lot; milk is produced through
+the separate gated `collect` path; the effect must mutate real herd state or be
+honestly reported as stamp-only.
 
-`src/farmbench/engine/automation-effects.ts#applyAutomationEffect` dispatches `case 'robotic_milker'` to `autoMilking(state, clock, linkedId)`.
+## Stage verdict
 
-`autoMilking`:
-
-1. Selects herds with `scopedHerds(state, linkedId, milkableDairyHerd)`, i.e. the asset's linked herd or every herd, filtered by `milkableDairyHerd`.
-2. `milkableDairyHerd` requires `speciesId === 'dairy_cow'`, `head > 0`, and `!dairyDryOffDue(lactationDay)`. `dairyDryOffDue` is `dayInMilk >= 245` (`calibrated-livestock.ts#DAIRY_DRY_OFF_LACTATION_DAY`), and `lactationDay` is clamped to 0–305 before the check.
-3. Computes `changed` = herds whose `missedMilkings !== 0`, `lastMilkDay !== clock.day` or `lastMilkYear !== clock.yearIndex`.
-4. If `changed` is empty it returns the **same state object** and no notes, so the Night caller does not wear the asset.
-5. Otherwise it stamps only `missedMilkings: 0`, `lastMilkDay: clock.day`, `lastMilkYear: clock.yearIndex` on the changed herds, and emits one `AUTOMATION_MILKING_DONE` note that says it “creates no milk lot” and that `collect` with parlor-or-robot, withdrawal, SCC and tank gates remains required.
-
-What it does **not** touch: `productUnits`, `milkingsToday`, `lastMilkingOrdinal`, `tankTempC`, `scc`, `mastitis`, `lactationDay`, inventory, cash or the ledger.
-
-## RM-03 / RM-M1: the historical “stamps dry and zero-head herds and always reports work”
-
-Refuted in current source for the literal claims:
-
-- Dry herds are filtered by `dairyDryOffDue`.
-- Zero-head herds are filtered by `head > 0`.
-- A herd already stamped reports no work (`changed.length === 0` returns the input state and no notes), and `executeAutomationAsset` computes `didWork` from `effect.state !== state` and from non-no-op notes, so no wear occurs.
-
-A residual variant remains: a herd with `lactationDay` 0 (never calved, or fresh) is not “dry”, so it is stamped and suppresses missed-milking risk. That is a Low-severity scope nuance, not the historical claim.
-
-## RM-05: the stamp is overwritten in the same Night
-
-Ordering: the scheduler system (index 3) runs before livestock (index 5) in `tick.ts#CANONICAL_SYSTEM_ORDER`, and both use the same `completedClock`. So the robot stamps first and `livestock-tick.ts` then recomputes `missed` for the same herd-day:
-
-```
-let missed = herd.missedMilkings ?? 0;
-...
-if (herd.milkingsToday === undefined) {
-  missed = todayOrd - lastMilked > 1 ? Math.min(3, missed + 1) : 0;
-} else {
-  const sessionsDone =
-    herd.lastMilkingOrdinal === todayOrd
-      ? Math.max(0, Math.min(milkings, herd.milkingsToday))
-      : 0;
-  missed = Math.min(3, Math.max(0, milkings - sessionsDone));
-}
-```
-
-`milkingsToday` is set by every dairy collect (`registry-livestock.ts`, `lastMilkingOrdinal` alongside it) and then **reset to 0, not deleted**, at the end of every Night (`livestock-tick.ts`: `...(herd.milkingsToday === undefined ? {} : { milkingsToday: 0 })`). No source path deletes it. Consequences:
-
-- Before the herd's first ever collect, `milkingsToday` is `undefined`, the robot's stamp makes `todayOrd - lastMilked = 0`, and `missed` stays 0. The robot works.
-- After the first collect, `milkingsToday` is defined (0 or more) forever. The robot's stamp is recomputed to `missed = milkings - sessionsDone` (2 on a no-collect day, 1 after a single session). The stamp has no persisted effect.
-- Wear is decided *before* the livestock tick (`executeAutomationAsset` → `useAutomationAsset`), so the asset still loses a condition point and the 1.5 h labour upkeep is still charged for a benefit that no longer survives the tick.
-
-The same overwrite means the `AUTOMATION_MILKING_DONE` message (“stamped all scheduled milkings”) can be false for the persisted state.
-
-## The milk authority: `collect`
-
-Milk is minted only by `manage_livestock action:collect` (`src/farmbench/tools/livestock/registry-livestock.ts`):
-
-- **Equipment gate:** a delivered `milking_parlor` machine or `assetForRule(state, 'set_milking', herd.id)`; otherwise `PREREQUISITE` with `prerequisite: milking_parlor`, `enablingTool: buy_machine`.
-- **Bound tank:** if `herd.tankMachineId` is set, `bulkTankServiceable` must pass, else `COOLER_UNAVAILABLE`.
-- **Holds/screens:** `milkHoldStatus` → `MILK_HOLD`; `antibioticScreenPositive` → `ANTIBIOTIC_SCREEN_POSITIVE`.
-- **Withdrawal:** `checkLivestockSaleAllowed` and `saleGateForHerd` → `WITHDRAWAL_BLOCKED` / per-cow gate.
-- **Quality:** `milkAndBlock` (withdrawal/SCC 400/tank temperature) → `SCC_DUMPED`, `COOLER_FAILURE`; components and SCC discount via `milkComponentPricing`.
-- **Lot:** a ledger-neutral inventory lot `LIV-<herd>-<year>-<day>-<phase>-<n>` at catalog value; component pricing settles at sale.
-
-No claim in this audit says the robot directly creates milk. The robot's only production influence is indirect: the stamp suppresses the missed-milking yield factor (`livestock-tick-helpers.ts#productUnitsPerHead` multiplies by `missedMilkingFactor(min(3, missed))`) and the missed-milking mastitis risk, and RM-05 limits that to pre-first-collect days.
+**Partial (source-verified).** The branch mutates real herd state and honestly
+advertises itself as stamp-only, and the dry/zero-head caveat in the prompt is
+no longer true. However, the stamp is overwritten by the same-Night livestock
+tick for any herd with `milkingsToday` defined (i.e. any herd that has ever been
+collected), so it does not protect yield in a normal dairy season (F-01).
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| `robotic_milker` branch runs `autoMilking` | source-verified | `automation-effects.ts#applyAutomationEffect` |
-| Dry and zero-head herds are excluded | source-verified | `automation-effects.ts#milkableDairyHerd`; `calibrated-livestock.ts#dairyDryOffDue` |
-| No-op returns the input state and no notes | source-verified | `automation-effects.ts#autoMilking` |
-| Only the milking clock is stamped; no milk lot or inventory | source-verified | `automation-effects.ts#autoMilking` |
-| Milk authority remains `collect` with its gates | source-verified | `registry-livestock.ts` collect path |
-| Missed milkings reduce yield and raise mastitis risk | source-verified | `livestock-tick-helpers.ts#productUnitsPerHead`; `dairy-operations.ts#missedMilkingFactor`, `#mastitisRiskFromMissedMilking` |
-| `milkingsToday` is persisted as 0 and overwrites the stamp | source-verified | `livestock-tick.ts` Night dairy block and final herd patch; `registry-livestock.ts` collect patch |
-| Scheduler runs before livestock | source-verified | `tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| `robotic_milker` branch exists | `automation-effects.ts#applyAutomationEffect` case | source-verified | Pass |
+| Stamps only three fields | `automation-effects.ts#autoMilking` | source-verified | Pass (`missedMilkings`, `lastMilkDay`, `lastMilkYear`) |
+| Mints no milk lot | `autoMilking` returns changed `livestock` only | source-verified | Pass |
+| Dry/zero-head filtered | `automation-effects.ts#milkableDairyHerd` | source-verified | Pass (prompt caveat stale) |
+| No-op when nothing milkable | `dairy.length === 0` → `{ state, notes: [] }` | source-verified | Pass |
+| Downstream yield read | `livestock-tick-helpers.ts#productUnitsPerHead` → `dairy-operations.ts#missedMilkingFactor` | source-verified | **Partial — overwritten (F-01)** |
+| Milk lot authority | `tools/livestock/registry-livestock.ts#collectLivestock` | source-verified | Pass (gated collect, not the robot) |
+| Honest stamp-only disclosure | `get_automation_status` `milkingEffect` + note text | source-verified | Pass |
+
+## Full trace
+
+- **Public tool/action**: none directly — the effect runs from
+  `runNightAutomations`; milk is collected by `manage_livestock action:collect`.
+- **Exact schema**: `AutomationAssetKind = 'robotic_milker'`; the collect gate
+  reads `assetForRule(state, 'set_milking', herd.id)`.
+- **Registration / availability predicate**: the asset must exist, have
+  `conditionPct > 0`, be bound by an enabled `set_milking` rule, and have power
+  (stage 7).
+- **Handler / engine mutation**: `automation-effects.ts#autoMilking`:
+  - `scopedHerds(state, linkedId, milkableDairyHerd)` filters to
+    `speciesId === 'dairy_cow'`, `head > 0`, and
+    `!dairyDryOffDue(lactationDay)`. `dairyDryOffDue` is true at day 245 of a
+    305-day lactation.
+  - If no herd remains, returns the input state and `notes: []` (no wear).
+  - Selects herds whose `missedMilkings !== 0`, `lastMilkDay !== clock.day` or
+    `lastMilkYear !== clock.yearIndex`.
+  - Rewrites those herds with `missedMilkings: 0`, `lastMilkDay: clock.day`,
+    `lastMilkYear: clock.yearIndex`.
+  - Emits `AUTOMATION_MILKING_DONE` stating that it creates no milk lot and that
+    `collect` still enforces parlor-or-robot, withdrawal, SCC and tank gates.
+- **Same-Night ordering and overwrite (F-01)**:
+  - `CANONICAL_SYSTEM_ORDER` runs `scheduler` (index 3) before `livestock`
+    (index 5), both in the tick that completes the `night` phase.
+  - `autoMilking` stamps `missedMilkings: 0` and `lastMilkDay`.
+  - `livestock-tick.ts#advanceHerdForTick` then computes `missed`:
+    - if `herd.milkingsToday === undefined`, it uses `lastMilkDay` (so the stamp
+      works for a never-collected herd);
+    - if `herd.milkingsToday !== undefined` (set by any prior
+      `manage_livestock action:collect`, and then reset to `0` each night), it
+      computes `sessionsDone` from `herd.lastMilkingOrdinal === todayOrd` and
+      sets `missed = milkings - sessionsDone`. The robot never writes
+      `lastMilkingOrdinal` or `milkingsToday`, so a day with no manual collect
+      yields `missed = milkings` (e.g. 2), overwriting the stamp.
+  - The same tick writes `missedMilkings: missed` back onto the herd and passes
+    the local `missed` to `productUnitsPerHead`, which multiplies by
+    `missedMilkingFactor = max(0, 1 - 0.15 × missed)`.
+  - Result: after the first collect, the milker charges condition wear but
+    removes no yield penalty.
+- **Named downstream read**: `productUnitsPerHead` (via
+  `advanceHerdForTick` → `dairyTick`) consumes `missed` for milk yield; the
+  observed herd also exposes `missedMilkings` and `lastMilkDay` in the animals
+  desk. Milk lots are minted only by `collectLivestock` from the herd's daily
+  product bucket.
+- **Scheduler / Night caller**: `runNightAutomations` →
+  `executeAutomationAsset` → `applyAutomationEffect(state, 'robotic_milker', ...)`.
+- **Persisted state / invariants**: `state.livestock[].missedMilkings`,
+  `lastMilkDay`, `lastMilkYear`; `invariants-livestock.ts` validates
+  non-negative integer missed counts and valid optional dates.
+- **Observation / alert**: `AUTOMATION_MILKING_DONE` notice; status
+  `milkingEffect` string; `get_automation_status` does not claim milk output.
+- **Ledger / NAV settlement**: no ledger posting and no inventory lot from the
+  effect. Milk revenue still flows only through the collect/sale path.
+- **Exact source symbols**:
+  `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`,
+  `#autoMilking`, `#milkableDairyHerd`, `#scopedHerds`,
+  `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`,
+  `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`,
+  `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor`,
+  `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-02 (Medium, open)** — the effect is a stamp, not a milk-production change.
-- **RM-03 (Resolved/refuted)** — dry and zero-head herds are no longer stamped, and a no-op no longer reports work.
-- **RM-05 (High, open)** — the stamp is overwritten once `milkingsToday` is defined, while wear and labour upkeep still occur.
+- **F-01 (High)**: the milking stamp is overwritten by the same-Night livestock
+  roll for any herd that has `milkingsToday` defined (any herd that has ever
+  been collected). The advertised "stops accruing missed sessions" effect is
+  therefore dead for a normal dairy season while condition wear still charges.
+- Prompt caveat `RM-03/RM-M1` ("stamps dry and zero-head herds") is **not**
+  present in current source: `milkableDairyHerd` rejects both.
+- The prompt caveat `RM-02` (stamp-only effect) is confirmed current.
+
+## Regression scenarios
+
+- Positive: a fresh never-collected lactating dairy herd with
+  `missedMilkings: 2` and `milkingsToday` undefined is stamped to 0 with
+  `lastMilkDay = clock.day`; the next livestock roll keeps `missed === 0`.
+- Negative: after one `manage_livestock action:collect` (so `milkingsToday` is
+  defined), a no-collect day with a bound, powered, serviced milker must still
+  end the Night with `missedMilkings === 0` and yield at full
+  `missedMilkingFactor`; today it ends with `missedMilkings === milkings` and
+  loses 15% per missed session.

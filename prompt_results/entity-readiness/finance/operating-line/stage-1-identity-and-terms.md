@@ -1,44 +1,88 @@
 # Stage 1 — Identity and terms
 
-Persona: seed `1` · ruleset `realism_v1` · standard opening (40 leased acres, 10,000,000¢ cash, 5,000,000¢ operating line, zero debt) · 365-day horizon.
-Runtime: **not re-probed** (no operator authorization). Every claim below is source-verified unless labelled otherwise.
+## Scope
 
-## What the instrument is
+`operating line` (Operating line, a revolving short-term credit line): verify its terms are
+catalog-/state-derived (`DEFAULT_PRIME_PCT = 8.0`, `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000`)
+and exposed by `get_credit_status` with state-derived values; a caller-supplied rate, price,
+premium or deadline is a finding.
 
-The `operating line` is one entry of the closed credit-product list `CREDIT_PRODUCTS` in `src/farmbench/engine/credit.ts` (`:23-33`), typed as `CreditProduct` and narrowed by `isCreditProduct` (`:39-41`). It is a **revolving facility on the farm finance state**, not a discrete position: principal lives in `finance.debtCents` and the `operating_loan` ledger account, accrued interest in `accrued_interest`, and the facility ceiling in `finance.operatingLineCents`. It is seeded by the opening scenario (`src/farmbench/engine/scenario.ts`, `OPERATING_LINE_CENTS = 5_000_000` at `:83`, stamped at `:774`), not opened by a tool.
+Parameters: seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+Evidence class: `source-verified` only (no dispatcher probe).
 
-## Trace
+## Identity in the product surface
 
-| Element | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Product identity | `'operating_line'`, term days 275, draw cap `COMMERCIAL_CREDIT_MAX_CENTS` (100,000,000¢) | `credit.ts#CREDIT_PRODUCTS`, `#CREDIT_PRODUCT_TERM_DAYS`, `#CREDIT_PRODUCT_CAPS_CENTS` | source-verified |
-| Prime authority | `DEFAULT_PRIME_PCT = 8.0`, a source constant ("provisional default prime rate when the caller states none") | `credit.ts#DEFAULT_PRIME_PCT` (`:909`) | source-verified |
-| Rating spread | `RATING_SPREAD_PCT = {A: 2.5, B: 4.0, C: 6.0}`; `creditRatePct(product, rating, prime)` = prime + spread for non-government products | `credit.ts#RATING_SPREAD_PCT` (`:81-85`), `#creditRatePct` (`:357-375`), `#creditRateBps` (`:893-899`) | source-verified |
-| Emergency micro cap | `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000`, flat `EMERGENCY_MICRO_PERIOD_PCT = 0.08` per `EMERGENCY_MICRO_PERIOD_DAYS = 10`, annual equivalent ≈ 292% | `credit.ts` (`:88`, `:126-146`), `#emergencyMicroLoanInterestCents` (`:487-498`) | source-verified |
-| Standing term factor | `lenderStandingTermFactor(state) = round((2 − reputationTermsMultiplier(lenderScore)) × 1000)/1000`, range 0.9–1.1, neutral 1.0 at score 50 | `credit.ts#lenderStandingTermFactor` (`:902-905`), `reputation.ts#reputationTermsMultiplier` (`:109-111`) | source-verified |
-| Terms readout | `get_credit_status` publishes `primePct: DEFAULT_PRIME_PCT`, `rateBps: creditRateBps(authoritativeProduct, …)`, `operatingLine {tierCapCents, persistedLineLimitCents, rolloverDay: 275}`, `lenderStandingScore`, `lenderStandingFactor` | `tools/registry/finance.ts#financeToolEntries` (`:1424-1474`) | source-verified |
-| Lender readout | `get_lender_status` publishes `recorded.rateBps = creditRateBps('operating_line', rating, DEFAULT_PRIME_PCT)`, `persistedSpreadPts`, `lineLimit`, `rollover`, `standingBand` | `tools/registry/finance.ts#financeToolEntries` (`:1660-1769`) | source-verified |
-| Calibrated commercial terms | `CALIBRATED_LENDERS.commercialOperating = {minRatePct 7.75, maxRatePct 8.75, primeSpreadPct 1, termYears 1, blanketLien true}` — **no caller anywhere in `src/`** | `calibrated-finance.ts` (`:509-516`) | source-verified |
+- The product id is `operating_line` in `CREDIT_PRODUCTS`
+  (`src/farmbench/engine/credit.ts#CREDIT_PRODUCTS`).
+- Published terms are code constants, not a mutable catalog row (documented in
+  `lat.md/catalog-domains.md`: "loan terms are code-driven"):
+  - `DEFAULT_PRIME_PCT = 8.0` — `src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT`
+  - rating spreads `A 2.5`, `B 4.0`, `C 6.0` — `RATING_SPREAD_PCT` /
+    `creditRateSpreadPct`
+  - `CREDIT_PRODUCT_TERM_DAYS.operating_line = 275`
+  - `BASE_LAG_DAYS.operating_line = 1`
+  - `CREDIT_PRODUCT_CAPS_CENTS.operating_line = COMMERCIAL_CREDIT_MAX_CENTS` (100,000,000¢)
+  - `OPERATING_LINE_DUE_DAY = 275`, review window days `1`–`30` then `275+`,
+    `COVENANT_CHECK_DAY = 306`, `CURE_WINDOW_DAYS = 7`, `GUARANTEE_FEE_BPS = 150`
+    (`src/farmbench/engine/lender.ts`)
+  - `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000` is the sibling micro-loan cap, exposed by
+    `emergencyMicroCreditObservation`; it is not an operating-line term.
+- Facility size is opening state, not a term lookup:
+  `OPERATING_LINE_CENTS = 5_000_000` in `src/farmbench/engine/scenario.ts` (written to
+  `finance.operatingLineCents`).
+
+## State-derived exposure (`get_credit_status`)
+
+`get_credit_status` (`src/farmbench/tools/registry/finance.ts#financeToolEntries`,
+phase `*`) reads live state and publishes:
+
+- `primePct: DEFAULT_PRIME_PCT` (constant), `lineRateBps: operatingLineRateBps(state, clock)`
+  (state-derived), `lenderStandingScore`, `lenderStandingFactor`
+- `operatingLineCents`, `outstandingDebtCents`, `availableLineCents`,
+  `operatingLine: { tierCapCents, persistedLineLimitCents, rolloverDay }`
+- `termLoans`, `defaultedLoanId`, `borrowingBaseCents`, `availabilityReason`,
+  `ignoredArgs`
+
+Caller overrides (`rating`, `product`, `amountCents`, filing booleans, etc.) are honoured
+only under `whatIf: true`; otherwise they are echoed in `ignoredArgs` (resolved prior
+finding `OL-01`). `CREDIT_RATE_TENOR_ARG_KEYS` (including `rateBps`, `primePct`,
+`tenorDays`, `lagDays`) is always echoed when supplied.
 
 ## Evidence matrix
 
-| Claim | Evidence | Basis |
+| Gate | Result | Evidence |
 |---|---|---|
-| The line's identity exists exactly once in the registry | `TOOL_REGISTRY` rejects duplicate names (`tools/registry.ts` `:908-917`); `borrow_operating_line`, `repay_operating_line`, `get_credit_status`, `get_lender_status` each occur once in `src/` | source-verified |
-| Prime and the emergency cap are fixed source constants, not caller inputs | `DEFAULT_PRIME_PCT` is a literal; `request_credit`/`get_credit_status`/`get_lender_status` echo `rateBps`/`primePct` arguments in `ignoredArgs` | source-verified |
-| The line rate is state-derived | `interestAccrualNight` reads persisted rating marker, `lender_spread_step_up_pts`, package spread and lender reputation each Night | source-verified |
-| The published line rate equals the charged rate | **No** — see OLC-03 (`findings-and-fixes.md`) | source-verified |
-| The calibrated commercial operating band is honoured | **No caller** of `CALIBRATED_LENDERS.commercialOperating`; charged spread is `RATING_SPREAD_PCT` | source-verified |
+| Exposed | pass | one registry entry, domain `finance`, action `get_credit`, phase `*`, no placeholder (`TOOL_REGISTRY`) |
+| Reachable | pass | available in every phase from the standard opening; no state predicate |
+| Executed | pass (source) | handler reads persisted finance/ledger/reputation; no caller economics outside `whatIf` |
+| Effective | partial | `lineRateBps` is state-derived but clamped to a constant (`OL-11`) |
+| Observable | partial | terms published, but the operating line is not evaluated as a product (`OL-13`, `OL-19`) |
+| Settled / durable | pass | read-only; no ledger post |
+| Repeatable | pass | pure read, recomputed each call |
 
-## Gate assessment
+## Complete trace
 
-- **Exposed** — yes: one registry entry each, phase `M/A/E` for mutations and `*` for readouts, provider-visible.
-- **Reachable** — yes: the facility exists from day 1 with a 5,000,000¢ tier cap.
-- **Executed** — yes: draw/accrue/repay all route to real handlers and engine functions.
-- **Effective** — partially: interest is real, but terms are split across `DEFAULT_PRIME_PCT` + provisional `RATING_SPREAD_PCT` while the calibrated commercial operating table is dead (OLC-07).
-- **Observable** — partially: prime, standing factor and persisted spreads are published, but no readout publishes the effective line rate (OLC-03).
-- **Settled** — yes: every movement is a balanced ledger posting; NAV counts `debtCents` as a liability (`scoring.ts` `:829-834`).
+| Element | Detail |
+|---|---|
+| Public tool | `get_credit_status`; schema via `schemaWithExtraArgs('get_credit_status','finance',{amount})`; handler also reads `whatIf`, `rating`, `product`, `amountCents`, filing booleans |
+| Registration / availability | `financeToolEntries`, phase `*`, no `available` predicate; `availableToolsForState` admits in all phases |
+| Handler | inline `invoke` in `src/farmbench/tools/registry/finance.ts#financeToolEntries` (order 27) |
+| Engine reads | `creditRatingFromApplications`, `operatingLineRateBps`, `lenderStandingTermFactor`, `lenderLineLimitCents`, `creditProductAvailable`, `creditDecision`, `creditRateBps`, `computeNav` |
+| Night caller | none (read-only) |
+| Persisted state | reads `finance.*`, `programsState.applications/funds`, `reputation.counterparties.lender`, `ledger` |
+| Observation / alert | tool result; observation deadlines carry `lender:line` and `lender:covenant` |
+| Ledger / NAV | none; `outstandingDebtCents` mirrors `finance.debtCents` |
+| Evidence class | `source-verified` |
 
-## Stage verdict
+## Findings
 
-**Partially functional.** Identity, caps and constants are source-verified and single-sourced; the effective-rate authority is fragmented and not fully disclosed.
+- **OL-11 (High)** — `operatingLineRateBps` can never leave the band ceiling; see stage 3.
+- **OL-13 (Medium)** — the tool's `availabilityReason`, `decision.product` and `enablingTool`
+  evaluate `equipment_term`/`government_direct`, not `operating_line`.
+- **OL-19 (Low)** — `rateBps` is the equipment/government product rate while `lineRateBps`
+  is the line rate; the two can differ (e.g. 1200 vs 875 bps).
+
+## What this stage cannot claim
+
+No runtime probe was executed, so it is not claimed that `get_credit_status` returns
+specific values through the live dispatcher; the claims above are read from current source.

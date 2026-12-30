@@ -1,51 +1,41 @@
-# Stage 13 — Profit, invariants and repeatability
+# 13. Profit, invariants and repeatability
 
-**Verdict: partially functional / not verifiable.** Gates E/R/X/F/O/S pass on
-static evidence; P (repeatable-and-economical, fixed-seed 365-day run) **not
-verified**. Evidence class: **source-verified** for modeled paths; **not
-runtime-probed** for outcomes; **historical** for prior economic leads.
+## Scope
 
-## Persona / horizon
+Reconcile a fixed-seed 365-day canola year through seed, N (80 lb/ac, no legume credit), P/K, lime, crop protection, 7 L/ha planting, hired hive, fuel, drying, freight, insurance and custom work, then through graded 1,050¢/bu sale, receivables, inventory and NAV; second-season rotation durability; guard paths.
 
-Seed `1` (declared, not re-probed), `realism_v1`, canonical opening, 365-day
-horizon. No dispatcher probe or test run was authorized, so no terminal-state
-or profitability claim is made.
+## Run identity
+
+Seed `1`, ruleset `standard`, opening `buildStartingState` (40-acre `F-001`), 365 days; second season to year 1. **No runtime probe was run**, so the numeric reconciliation is not performed and cannot be claimed.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| Full cost stack modeled (seed, N/P/K, lime, crop protection, 7 L/ha planting, hive, fuel, drying, freight, insurance, custom work) | `fertilizer.ts#fertilizerNutrientApplication`, `machinery.ts#machineFuelBurnL`, `input-market.ts`, `apiary-booking-fee.ts`, `drying.ts#dryerBatchFuelGallons`, `elevator.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM`, `insurance-engine.ts`, `finance.ts#publishedCustomWorkOffers` | source-verified |
-| Graded 1,050¢/bu sale, 60 bu/ac ceiling, receivables, NAV | `canola.json#base_price/#yield_ceiling`; `settledLotPriceCents`; `marketing-contracts.ts#settleDueCollections`; `scoring.ts#scoreFarmRun` | source-verified |
-| Paid hive changes realised yield via live path | `agronomy.ts` effectiveHiveCount → `bees.ts#pollinationFactor` → `phenology.ts` biological yield; `crop-completion-harvest.ts#harvestPollinationValueFactor`; fee once-keyed in `apiary-booking-fee.ts` | source-verified |
-| No legume credit appears in NAV after soybean/alfalfa | no canola key in `crop-zones.ts#LEGUME_N_CREDIT_LB_AC`; harvest credit gated to soybean; `LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS` contains canola; NAV reads persisted lot/soil | source-verified |
-| Two-year rotation interval & pathogen pressure durable across years | `crop-quality.ts#ROTATION_INTERVAL_YEARS.canola = 2`, `#rotationPathogenPressure`; `field-history.ts` four-season bound; harvest summaries retain four crop years | source-verified |
-| Guard paths fail safely (early/frozen plant, untrafficable, broken combine, damp self-heating bin) | `soil.ts#isTrafficable`/frost gate, `tillage-policy.ts`, `machinery.ts#machineGrounded`/breakdown, `storage-logistics.ts#siloHeatingRisk`/`market-system.ts` heating loss | source-verified |
-| Ledger/scoring/invariants survive tick, phase and year boundary | `ledger.ts#postLedgerEntry`/`#assertLedgerBalanced`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`, `tick.ts#runTick`, rollover in `facade.ts` | source-verified |
-| Fixed-seed 365-day canola run reaches terminal state, profitable-seed check, hive ROI | no canola lens lane in `docs/reference/*`; no runtime probe performed | **not verifiable** |
+| Gate | Public tool / action | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Input cost chain | `plant_field`, `fertilise_field`, `spray_field`, `manage_bees` | phase-gated | seed/fuel/fert/spray/hive charges through ledger on completion/bookings | `ledger`, `finance.cashCents` | ledger entries | source-verified |
+| 80 lb/ac N, no credit | `fertilise_field` / `get_nutrient_status` | `M/A/E` | `fertilizerNutrientApplication`; no canola legume credit (`rotationQualityCreditEligibleSuccessor=false`) | `field.soil` pools; `field.fieldHistory` | input debit + yield | source-verified |
+| 7 L/ha planting | `plant_field` | `*` | catalog seed rate 5.5 lb/ac (FS25 7 L/ha provenance-only) | order/stand | fuel/seed cost | source-verified |
+| Hive boost vs cost | `manage_bees` | bee tool | `bees.ts#pollinationFactor` ±7.5% at 0.5 hives/ac | apiary contract; pollination factor | yield vs hive fee | source-verified (mechanism only) |
+| Harvest/sale | `harvest_field`, `sell_spot`/`settle_specialty_contract` | `*` / `E` | `harvestToInventory`; `settledLotPriceCents` (1,050¢/bu) | lot, `finance`, `ledger` | cash/receivable | source-verified |
+| NAV/scoring | `scoreFarmRun` | end of run | `scoring.ts#scoreFarmRun`; `growingCropValueCents`; inventory NAV | score card | opening/terminal NAV | source-verified |
+| Invariants | `tick.ts#runTick` | each tick | `state/invariants.ts#assertStateInvariants` | state | crash-free guard | source-verified |
+| Second season | `runTick` year boundary | automatic | `field.fieldHistory` (4 seasons), `ROTATION_INTERVAL_YEARS.canola=2`, `rotationPathogenPressure` | history persisted; `unharvested` markers only pumpkin/dry_bean | repeat penalty | source-verified (marker gap CAN-A02) |
+| Guard paths | planting/harvest/storage/sale | gated | frozen/untrafficable refusal, broken combine (`outOfService`), 13% gate, `binEntryAllowed` | refusals/notices | no unsafe completion | source-verified (mechanism) |
 
-## Complete trace
+## Source arithmetic bounds (not a runtime result)
 
-- **Registration/availability:** this stage is cross-cutting; no single tool.
-- **Handler → engine mutation:** all cost/revenue mutations trace through the
-  order/sale/settlement handlers documented in stages 3–12.
-- **Scheduler/Night:** `tick.ts#runTick` orders systems; Night finance chain
-  (`finance-system.ts#createFinanceSystem`) posts obligations; market Night
-  settles storage/collections.
-- **Persisted state/invariants:** ledger double-entry, inventory, receivables,
-  field history, harvest summaries; invariants guard every tick/year boundary.
-- **Observation/alert:** NAV breakdown, payable wall, deadlines, profit levers.
-- **Ledger/NAV:** `scoring.ts#scoreFarmRun` reads posted balances; holding and
-  forced-liquidation marks both published.
-- **Repeatability:** deterministic seeds/streams make replay exact in principle;
-  **not demonstrated** for a canola-specific fixed-seed run here.
+- Planted population: 5.5 lb/ac × 110,000 seeds/lb = 605,000 seeds/ac; associated final stand 0.65 → 393,250 plants/ac.
+- Realised yield ceiling: catalog 60 bu/ac × 0.65 stand × soil/fitness/pollination/shatter/quality factors, always ≤ 39 bu/ac before stress unless the catalog ceiling multiplier is applied at the yield-potential layer (it is, so the realised ceiling is bounded by 60 × 0.65 = 39 bu/ac before stress).
+- Hive pollination: ±0.15 × 0.5 = ±7.5% of yield.
+- Canola shatter: 0–25% quantity and a US No. 2 ceiling at ≥20%.
+- Drying: output = qty × (100 − moisture)/(100 − target), dry-matter conserving.
+- Canola price: 1,050¢/bu spot; specialty premium +120¢/bu only with persisted identity gates.
 
-## Findings
+## Technical vs economic
 
-- CN-04 (Low): no paired hive/no-hive economic lane for canola (ROI unmeasured).
-- CN-05 (Low): no fixed-seed 365-day canola economics lane; economic viability
-  not established.
+- **Technical support:** partially functional. The full canola chain is present in source, with one High and four Medium gaps (see findings) and five Low drifts.
+- **Economic viability:** **not verifiable**. No fixed-seed 365-day run was executed; committed reference profitability or one seed would not establish canola profitability in any case.
 
-Neither generic reference profitability nor seed 1 is treated as proof of canola
-profitability. Technical support and economic viability are reported separately:
-the mechanics are source-verified; the economics are not established.
+## Verdict
+
+**Not verifiable (economic) / partially functional (technical, source-only).** No runtime probe was run.

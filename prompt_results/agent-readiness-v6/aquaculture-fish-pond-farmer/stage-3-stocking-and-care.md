@@ -1,48 +1,43 @@
-# Stage 3 - Stocking and care
+# Stage 3 — Stocking and care
 
-**Run identity:** seed `1` · realism_v1 · standard opening · 365 days · source-only.
-**Stage verdict:** Partially functional.
+**Header:** seed not executed (intended `--seed 1`); ruleset `realism_v1`; opening scenario default `buildStartingState`; horizon 365 days / 1,460 ticks. **No runtime probe.**
 
-Stocking is a complete, guarded mutation. Care has a real nightly effect, but the paid visits bypass cash sufficiency, require a hired worker even when the owner is free, and the provider schema hides the ration option. Harvest does not clear the stocked-year stamps the season gate reads.
+## Public tools and exact schema
 
-## Persona path
+- `stock_fish_pond` — order 150, `livestock`, `M/A/E`. Generated schema properties: `pondId` (string), `fingerlings` (`{"not":{"type":"null"}}`, not typed `integer`), `action`, `verb`, generic keys; `additionalProperties` is closed on the provider schema, but the dispatcher validates against `validationSchemaFor('livestock', true)`.
+- `manage_fish_pond` — order 152.6, `livestock`, `M/A/E`. Generated schema properties include `action` (any), `pondId`, `ration` (`not null`), plus unrelated generic keys. **`points` is absent and is rejected with `VALIDATION_ERROR` (`must NOT have additional properties`)** even though the handler reads it — verified by module-level `validateToolArgs` (F14-11).
+- `get_fish_pond_status` — order 152.5, `livestock`, `*` — read-only view of health, ration, oxygen, disease, condition, water and estimated harvest weight.
 
-1. `stock_fish_pond({pondId, fingerlings})` in the day-60..330 window. It is refused outside the window, for a non-integer/zero count, above `floor(acres × 500)`, or without cash; the cost is `fingerlings × (200 + 100)`.
-2. Each grow-out day, `manage_fish_pond({pondId})` (care) costs 500 cents, adds +10 health and stamps the care day. At Night a pond cared within the last three days gains +3 health instead of -2, and buffers mortality.
-3. When oxygen is low, `manage_fish_pond({pondId, action:'aerate'})` costs 800 cents and lifts oxygen by 30; when disease pressure is high, `action:'treat'` costs 1,200 cents, cuts pressure by 50 and adds +5 health.
-4. When condition is worn, `manage_fish_pond({pondId, action:'repair'})` restores points at 400 cents/point (full repair by default; `points` is not expressible in the provider schema) and writes the same condition to the structure.
-5. Recovery: an unknown pond returns `UNKNOWN_ID`, an unstocked pond `POND_NOT_STOCKED`, a second same-day visit `ALREADY_CARED`/`ALREADY_AERATED`/`ALREADY_TREATED` - but the last three are unregistered codes (AQ6-05).
+## End-to-end trace (evidence matrix)
 
-## Evidence matrix
+| Step | Source symbol | Behaviour / persisted result | Evidence |
+|---|---|---|---|
+| Admission | `registry.ts#availableToolsForState` | both actions admitted in M/A/E, no `aquaculture` prerequisite | source-verified (introspection) |
+| Stock handler | `crop-animal-expansion.ts` entry 150 | `stockFishPond(state, pondId, fingerlings, clock)`; propagates `enablingTool` | source-verified |
+| Stock validation | `animal-enterprises.ts#stockFishPond` (L1290) | unknown pond → `UNKNOWN_ID`; already stocked → `ALREADY_STOCKED` (**one-time stocking**); season gate `pondActionInSeason` (day 60–330, or carry-over before day 60 for a pond stocked in an earlier year) → `OUT_OF_SEASON` (`get_lifecycle_chain`); non-safe-int or <1 → `INVALID_QUANTITY`; `perAcreCap = floor(acres × 500)` → `FINGERLING_CAP_EXCEEDED`; cost = `fingerlings × (200+100)`; cash check → `INSUFFICIENT_FUNDS` (`borrow_operating_line`) | source-verified |
+| Stock posting | `stockFishPond` + `ledger.ts#postLedgerEntry` | ledger `livestock` debit / `cash` credit for `fingerlings × 300`; `finance.cashCents` re-derived | source-verified |
+| Stock state | `stockFishPond` | sets `fingerlings`, `stockedYearIndex/Day`, `growthDays: 0`, `healthPct: 100`, `survivalPct: 100`, `lastCareYearIndex/Day`, `ration: 'plan'`; strips prior maturity stamps | source-verified |
+| Care handler | `crop-animal-expansion.ts` entry 152.6 | maps `action`: `aerate`|`treat`|`repair` else **defaults to `care`**; reads `ration` (`under`/`over` else `plan`). Rejections return `data: {}` — engine `enablingTool` is dropped (F14-11) | source-verified |
+| Care engine | `animal-enterprises.ts#careForFishPond` (L1540) | one visit per pond-day → `ALREADY_CARED`; owner allowed when fatigue < 90, otherwise a `workerAvailable` hand; cost `500` (×1.5 over, ×0.75 under) posted `feed`/`cash`; health +10 (cap 100); stamps `lastCare*` and `ration`; appends `POND_CARE` notice | source-verified |
+| Aeration engine | `animal-enterprises.ts#aerateFishPond` (L640) | needs a **hired** worker (`workerAvailable`) else `WORKER_UNAVAILABLE` (`hire_worker`); one/day; posts `fuel`/`cash` 800c; oxygen +30 | source-verified |
+| Treatment engine | `animal-enterprises.ts#treatFishPond` (L702) | needs a hired worker; one/day; posts `veterinary`/`cash` 1200c; disease −50, health +5 | source-verified |
+| Repair engine | `animal-enterprises.ts#repairFishPond` (L770) | requires structure entry; `NOTHING_TO_REPAIR` at 100; restore = `points` if positive else all missing (tool cannot send `points`); cost = `restore × pondRepairCentsPerPoint(structure)`; `INSUFFICIENT_FUNDS` (`borrow_operating_line`); writes via `applyStructureConditionWrite` and updates `pond.conditionPct` | source-verified |
+| Repair price | `animal-enterprises.ts#pondRepairCentsPerPoint` (L157) | `max(400, ceil(fullConditionValue/100))` — for a 40-acre pond (16,000,000c) this is **160,000c per condition point**, while `get_fish_pond_status` advertises `repairCentsPerPoint: 400` (F14-08) | source-verified (arithmetic) |
+| Observation | `observe-views.ts` / `observe-alerts.ts` | `POND_CARE`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT` map to `manage_fish_pond`; `get_fish_pond_status` reports live `healthPct`, `ration`, `oxygenPct`, `diseasePressurePct`, `conditionPct`, `estimatedHarvestLb` | source-verified |
+| Invariants | `invariants-extra.ts#assertExpansionState` | fingerlings safe int ≥0 and ≤ `floor(acres×500)`; health/survival 0..100; growthDays 0..120 | source-verified |
+| NAV | `scoring.ts#environmentalQualityBreakdown` | care/aerate/treat/repair only move cash vs expense accounts; structure resale and write-down tracked by the generic structure loop | source-verified |
 
-| Gate | Public tool / action (exact schema keys) | Registration and availability | Handler → engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `stock_fish_pond` - schema keys `action, fingerlings, pondId, ppeStock, verb, dry_run`; `fingerlings` is untyped `{not:null}` | one entry, order 150, `livestock`, `M/A/E` | `stockFishPond` | none | sets `fingerlings, stockedYearIndex, stockedDay, growthDays:0, healthPct:100, survivalPct:100, lastCare..., ration:'plan'`; clears matured stamps | success data `{fingerlings, pondId}` | `livestock` debit / `cash` credit | `crop-animal-expansion.ts:548-579`; `animal-enterprises.ts:1202-1284` | source-verified |
-| Reachable | one-time and season gates | handler | `fingerlings !== undefined` → `ALREADY_STOCKED`; `pondActionInSeason` → `OUT_OF_SEASON` + `get_lifecycle_chain` | none | season 60..330; carry-over allowed only for a pond stocked in an earlier year before day 60 | clean refusals (OUT_OF_SEASON registered) | no mutation | `animal-enterprises.ts:1212-1221,431-441`; `lifecycle-chains.ts:318-357` | source-verified |
-| Reachable | quantity and cap | handler | safe integer ≥ 1; `fingerlings > floor(acres*500)` → `FINGERLING_CAP_EXCEEDED` + `build_fish_pond` | none | invariant repeats the cap (`invariants-extra.ts:238-242`) | cap refusal unregistered (AQ6-05) | no mutation | `animal-enterprises.ts:1222-1232,138` | source-verified |
-| Reachable | cash | handler | `cashCents < fingerlings*300` → `INSUFFICIENT_FUNDS` + `borrow_operating_line` | none | opening cash and line as above | enabling tool registered | no mutation | `animal-enterprises.ts:1233-1241` | source-verified |
-| Executed | `manage_fish_pond` care | one entry, order 152.6, `livestock`, `M/A/E`; schema has `action, pondId` but **no `ration` and no `points`** | `careForFishPond(state, pondId, clock, ration)` | Night reads the care stamp in `advanceAquacultureNight` | once per pond-day (`ALREADY_CARED`); health min(100,+10); ration stored; notice `POND_CARE` | `POND_CARE` maps to `manage_fish_pond` | `feed` debit / `cash` credit 500 | `crop-animal-expansion.ts:737-807`; `animal-enterprises.ts:1452-1531` | source-verified |
-| Executed | `manage_fish_pond` aerate/treat | same entry | `aerateFishPond` / `treatFishPond` | Night carries oxygen/disease into health and mortality | once per pond-day; oxygen +30; disease -50; health +5 | notices `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT` | `fuel`/`veterinary` debit / `cash` credit 800/1,200 | `animal-enterprises.ts:555-677` | source-verified |
-| Executed | `manage_fish_pond` repair | same entry; `points` dropped by the provider schema | `repairFishPond` | none | restores structure + pond `conditionPct`; `applyStructureConditionWrite` re-prices resale from the full basis | `POND_GRADE_READOUT` / status condition | `repairs` debit / `cash` credit `points*400`; NAV rises by basis/100 per point | `animal-enterprises.ts:685-764`; `machinery.ts:540-552` | source-verified |
-| Guard gap | cash on care/aerate/treat | handler | **no `cashCents` check** before `postLedgerEntry` | none | negative cash is allowed by the ledger | no refusal | can drive cash negative (unlike build/stock/repair) | `animal-enterprises.ts:555-614,617-677,1452-1531` vs `714-721,1148-1155,1233-1241` | source-verified |
-| Guard gap | worker on care/aerate/treat | handler | finds a `workerAvailable` hand in `state.labour.workers`; the owner is never considered | none | opening has no `labour` seam | `WORKER_UNAVAILABLE` + `hire_worker` | no mutation | `animal-enterprises.ts:571-580,633-642,1472-1481` | source-verified |
+## Recovery paths
 
-## Ration arithmetic (source-verified)
+- Insufficient cash for stocking → `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` (handler propagates it).
+- Invalid pond → `UNKNOWN_ID`; repeat stocking → `ALREADY_STOCKED`; over-cap → `FINGERLING_CAP_EXCEEDED`; out-of-season → `OUT_OF_SEASON`.
+- Care/repair rejection: code is specific but **not** the enabling tool (`manage_fish_pond` returns `data: {}`), so the agent is not told `hire_worker` / `borrow_operating_line` / `get_lifecycle_chain`.
+- An unknown `manage_fish_pond` `action` silently performs `care` (no validation error).
 
-`advanceAquacultureNight` increases `growthDays` by 1 at `healthPct >= 50`, or by 0.5 with ration `under`, and by 0 below 50 health (`animal-enterprises.ts:923-927`). `ration:'over'` adds 0.2 resource stress and -3 health per Night. The status tool publishes the ration actually persisted, but the only tool that can set it (`manage_fish_pond`) does not declare `ration` in its provider schema. A model that only sends declared keys is stuck on `plan`.
+## Gate verdicts
 
-## Committed-artifact note
-
-`tests/unit/entity-readiness/animals-fish-pond.test.ts` exercises stocking, care, ration and repair through direct engine calls and builds a 1-acre pond on the 40-acre opening field; `tests/unit/engine/crop-animal-expansion.test.ts:77-97` grows a pond by calling `advanceAquacultureNight` directly. They do not prove the provider schemas or the public activation path.
-
-## Findings in this stage
-
-- **AQ6-08 (Medium)** - harvest does not clear `stockedYearIndex`/`stockedDay`, so an off-season restock is admitted (see stage 5/7).
-- **AQ6-12 (Medium)** - care/aerate/treat bypass cash sufficiency.
-- **AQ6-13 (Medium)** - `manage_fish_pond` schema omits `ration` and `points`.
-- **AQ6-14 (Medium)** - care/aerate/treat require a hired worker and ignore owner labour.
-- **AQ6-05 (High)** - `ALREADY_CARED`, `ALREADY_AERATED`, `ALREADY_TREATED`, `NOTHING_TO_REPAIR`, `FINGERLING_CAP_EXCEEDED` are unregistered.
-
-## What is not proved
-
-The Night health/mortality curve and the actual survival after a full 120-day grow-out were not executed; they were read from source and from the committed test assertions.
+- **Exposed:** yes.
+- **Reachable:** yes (season, cash, cap all state-derived and checkable).
+- **Executed / Effective:** yes — stocking, health/oxygen/disease/condition all mutate real pond state; costs post to the ledger.
+- **Observable / recoverable:** partial — readouts are good, but response `enablingTool` is dropped on `manage_fish_pond` failures and partial repair is not expressible.
+- **Settled / durable:** yes — state persists on `extendedSystems.aquaculture`, validated each tick.

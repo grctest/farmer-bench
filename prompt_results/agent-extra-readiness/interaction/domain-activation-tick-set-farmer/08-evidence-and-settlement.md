@@ -1,74 +1,50 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-**Question (prompt §3.8):** does a fixed-seed 365-day year produce observable
-evidence that domains grow while the tick-system set never changes, or is the
-capability check cosmetic?
+## Scope
 
-## What the design says
+Does a fixed-seed 365-day year produce observable evidence that domains grow while the
+tick-system set never changes, or is the capability check cosmetic?
 
-- `lat.md/tools#Agent tools#Observations` — observations ground the agent;
-  advice/forecast numbers are basis-labelled and excluded from settlement.
-- `lat.md/state-model#State model#Active domains` — capability reports
-  distinguish intentionally absent from misconfigured state; the guard keeps a
-  tool from operating on an unpopulated seam.
-- `lat.md/validity#Validity#Publication and validity#Authority evidence` —
-  reachability (published helper vs live caller) is itself published as advisory
-  evidence; an export does not imply settlement authority.
-- `lat.md/engine-support#Engine support utilities#Advisories and evidence` —
-  advisory reports and evidence rows do not write state or post settlement.
+## Short-horizon evidence (seed `"1"`, runtime-probed)
 
-## Source-verified evidence path
+- **Real settlement, not a notice:** `manage_bees { action: "establish" }` returned `OK` with a
+  persisted colony (`B-001`, value 20000c) and posted a ledger entry (apiary debit / cash credit).
+  `get_observation.domains` grew from `farm, livestock, machinery, storage` to
+  `farm, livestock, apiary, bees, machinery, storage`.
+- **Fixed tick set:** `session.systems` and `session.expectedSystems` were the same 13 names
+  before/after activation and after two `end_phase` ticks.
+- **Capability check is cosmetic:** `assertDomainCapabilities` never threw, and every capability
+  row satisfies `enabled → present` by construction (see
+  [03-capability-validation.md](03-capability-validation.md)).
+- **Determinism:** repeated sequences yield the same hash (`94c1c68f…`).
 
-**Observable domain growth:** yes. `buildObservation` emits `domains:
-activeDomains(state)` and `capabilities: domainCapabilityMap(state)`
-(observe.ts:4367-4368) on every agent turn. After `manage_bees establish`
-appends to `state.apiary` (registry-livestock-bees.ts:338-352), the next
-observation's `domains` includes `apiary` and `bees`; a second activation (a
-filed MMP → `manure`, or a pond → `aquaculture`, or more livestock of a new
-species) further grows it. The dispatcher commits each mutation and the next
-`get_observation` is rebuilt from the new state object
-(`cachedObservation` keys on state identity, observe.ts:804-834).
+## Year-scale evidence status
 
-**Observable fixed system set:** yes *in the agent path*. `systems` is
-`options.systemNames ?? observedSystemNames(state)` (observe.ts:4369); the
-dispatcher always passes `systemNames: session.expectedSystems`
-(dispatcher.ts:1545), which was frozen at session creation and never changes.
-So a 365-day agent run shows a constant `systems` list while `domains` grows.
+A live 365-day dispatcher year with mid-season activation was **not** run. The committed seed-1
+tick bench (`realism/bench/bench.json`) reports 1,460 ticks at ~2,407,858 ms (~40 min), which makes
+a full live year impractical in this environment.
 
-**Persistence / proof:** no explicit activation artifact. `activeDomains` is a
-pure function of the current state (`active-domains.ts:11-35`); no notice, seam,
-or transcript field records "domain X became active at tick T". Snapshots and
-`FrameDiff` (`runner/replay-cursor.ts`) can reconstruct the transition by
-diffing state, but there is no first-class record. The prior report's F3 is
-confirmed in current source.
+Committed seed-1 reference artifacts:
 
-**Capability check is cosmetic:** yes — see stage 3.
-`assertDomainCapabilities` (active-domains.ts:155-163) cannot throw on any
-reachable state because `enabled ⊆ present` in every row; `enterpriseAlerts`
-(observe-alerts.ts:1841-1853) uses the same dead skip condition, so the
-advertised `domain:<name>` high-severity alert for "active domain not configured"
-never fires. The helper has live callers (facade.ts:220/280/334/384) but no
-observable effect: it is an advisory helper presented as an enforcement gate.
-This is the decisive answer to the prompt's closing question — the observable
-evidence for domain growth is the state-derived `domains` field, **not** a
-working capability check.
+- `docs/reference/scripted-year-baseline.json` seed `1`: `days: 365`, `outcome: "completed"`,
+  `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `profitCents: -23045970`,
+  `profitable: false`, `harvestedCropLots: 0`,
+  `finalHash: "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"`.
+  It establishes a deterministic completed year but does not include a mid-season domain
+  activation.
+- `realism/bench/bench.json` seed `1` (`mode: full-year`): `ticks: 1460`,
+  `totalMs: 2407857.72`, `finalStateHash: a8713b8e…` — used only as the cost bound.
 
-**Settlement reality:** the real settlement of an activation is the handler's
-ledger/cash/state write (buy_livestock at registry-livestock-sales.ts:2353+,
-manage_bees establish at registry-livestock-bees.ts:321-352, buy_machine via
-equipment-acquisition.ts:60-74), committed by dispatcher.ts:1618-1641. Those are
-genuine state mutations and feed scoring (`scoreFarmRun`, `computeNav`), so the
-enlarged domain set does affect NAV through real assets, not through a flag.
+## Verdict for this stage
 
-## Verdict
+- **Observable evidence at short horizon:** yes — domains grow from real state while the tick
+  set stays fixed and ticks succeed.
+- **Year-scale domain-activation evidence:** missing; the only year-scale seed-1 artifacts are
+  the committed reference year (no activation) and the day-cost bench.
+- **Capability check:** cosmetic, per [03-capability-validation.md](03-capability-validation.md).
 
-- **Works:** observable domain growth and a fixed agent-visible system set across
-  the season; real settlement of activations; deterministic replay contracts.
-- **Broken:** no persisted activation evidence (Low, F6); capability gate and its
-  alert are cosmetic (High, F1); fallback observation can show a varying system
-  list (Medium, F4).
+## Status
 
-**Fix:** persist a once-keyed `DOMAIN_ACTIVATED` notice from the activation
-handlers (or from a domain-set diff in the tick), and make capability
-`present` checks structurally stricter / independently sourced so the gate and
-`enterpriseAlerts` can actually fire.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1, short) + `reference-artifact`
+- Outcome: **verified short-horizon; year-scale unprobed (documented limitation)**.
+

@@ -1,42 +1,38 @@
-# Stage 3 - Deficit formation
+# 03 — Deficit formation
 
-Re-audit against the current tree. Evidence **source-verified**; no runtime
-probe or season run was executed.
+## Scope
 
-## What works (source-verified)
+Do dry spells actually accumulate an ET deficit relative to crop water demand at each growth stage?
 
-- Potential ET is `et0 * (droughtForEt ? 1.5 : 1) * cropKc / 4`
-  (`src/farmbench/engine/agronomy.ts` ~1952); actual ET is the settled
-  `waterFlux.evapotranspirationMm` (~1950), bounded by plant-available water in
-  `src/farmbench/engine/soil.ts#updateSoilWithFlux`.
-- The ratio feeds `etDeficitYieldFactor(crop, ETa, ETp, stage)` with
-  `etRatio = min(1, ETa/ETp)` (`src/farmbench/engine/yield.ts` ~312-328), so a
-  dry spell does accumulate a real deficit on the whole-field path.
-- `src/farmbench/engine/weather.ts#cropCoefficient` supplies Kc from
-  `CROP_COEFFICIENT_STAGE_BANDS` and is consumed by the tick.
+## What works (whole-field path)
 
-## Gaps for an agent
+- On every agronomy tick, if a stand exists, `src/farmbench/engine/agronomy.ts#createAgronomySystem` evaluates:
+  - `etActualMm = soilWeatherFlux.waterFlux.evapotranspirationMm` (the water the soil actually released this tick);
+  - `etPotentialMm = (localWeather.et0Mm * (droughtForEt ? 1.5 : 1) * cropKc) / 4`;
+  - `waterChannel = etWaterQualityFactor({cropId, stage, legacyWaterQuality, etActualMm, etPotentialMm, irrigated})`;
+  - and writes `etDeficitFactor: waterChannel` and `waterStressKyStage` into `CropStandTelemetry` via `withStandTelemetry` (`src/farmbench/engine/crop-zones.ts`).
+- `etWaterQualityFactor` = `Math.min(legacyWaterQuality, rainfedFactor)` where `rainfedFactor = etDeficitYieldFactor(cropId, etActualMm, etPotentialMm, stage)`.
+- Runtime (seed 1, unzoned corn_early F-001 planted day 105): soil water sat at 80 mm; the whole-field stand's daily `waterQuality` dropped from 0.002 (day 105) to 0 for days 106–120, recovered after the 18.9 mm rain (0.063), fell back to 0, and so on. Harvest report shows `cumulativeDailyQuality: 0.334` and `waterQuality: 0` for the dry spells.
 
-- **Kc only scales the denominator.** Actual ET is capped at reference `et0`
-  in the soil flux, so with Kc 1.15 at flowering the ratio is at most 0.87
-  even in saturated soil, and the corn flowering Ky 1.5 turns that into a
-  factor of at most 0.805 - below the alert threshold (High, **H2**).
-- **Kc ignores crop identity.** `cropCoefficient` never reads `cropId`
-  (Medium, **M1**).
-- **Two drought scopes.** Under a drought *regime* the denominator is raised
-  1.5x but actual ET is not; under a drought *event* both are raised and rain
-  is zeroed (Medium, **M2**).
-- **Unmapped crops.** Pumpkin has no Ky entry; the readout says Ky 0 with a
-  fallback flag while the linear availability index still applies
-  (Medium, **M7**).
-- **Zoned stands.** The agronomy zone pass supplies no water quality, so zone
-  crops never accumulate an ET deficit at all (Critical, **C1**).
-- There is no persisted running ETa/ETm per stand, so the agent cannot see the
-  seasonal deficit, only the latest channel value (Low, **L1**).
+## What is broken (default zoned path)
 
-## Verdict
+- **The deficit is never formed for the crop the farmer actually grows.** In the zoned branch, `qualityForZone` (in `agronomy.ts` around the `advanceAllZones` call) returns
+  `{ waterQuality: zoneWfps === undefined ? 1 : waterloggingStressFactor(zoneWfps), ... }`
+  — a wetness penalty only. It never calls `etWaterQualityFactor`, `etDeficitYieldFactor` or reads the soil ET flux.
+- Runtime (seed 1, F-001 zoned corn planted day 120): from day 140 to day 246 the field's soil water sat at the wilting point (80 mm) on most days, with only brief recharge spikes (129 mm after 56 mm rain, 115 mm after 42 mm rain). The zone stand's `qualityHistory[].waterQuality` was **1.0 on every day** (probe: `lastWaterQuality = 1` from day 121 to day 246), and `cumulativeQuality` stayed ~0.90 — produced by nutrient/thermal/pest channels, not water.
+- The only drought behaviour on a zoned crop is the drought **kill gate** (`crop-kill-gates.ts`), which requires an active `drought` event and `stage === 'emergence'` with 5 near-zero water-quality days — unreachable because zoned `waterQuality` is never near zero.
 
-**Partially functional.** A deficit forms from real ET shortfall on the
-whole-field path, but it is not a clean ET deficit: Kc inflates the
-denominator without raising demand, and the default zoned path bypasses the
-channel entirely.
+## Why it matters
+
+The dryland lens wants a dry spell to graduate into a stage-weighted deficit ("a dry spell at a critical stage is understood before it is too late"). On the default run, the soil-water truth is correct but the deficit never enters the crop's quality integral, so no depth or duration of dry spell (short of an unrelated frost/hail/heat kill) reduces yield. In seed 1 the zoned corn stand sat at wilting point through flowering and grain fill and its `cumulativeQuality` was indistinguishable from a well-watered stand.
+
+## Fix
+
+- In `agronomy.ts#createAgronomySystem`'s `qualityForZone`, compute the same water channel used by the whole-field path from `soilWeatherFlux.waterFlux.evapotranspirationMm`, the local `et0Mm`, the zone stage and `cropCoefficient(zoneStand.cropId, zoneStand.stage)`; take `Math.min` with the waterlogging factor.
+- Persist the telemetry per zone (`advanceZoneTick` → `withStandTelemetry`) so `etDeficitFactor`/`waterStressKyStage` exist on `zone.cropStand` and can be projected by `observe.ts`.
+- Add an engine test: a zoned stand held at the wilting point for 10 days must show `waterQuality < 0.5` and a lower `cumulativeQuality` than a well-watered zone under the same seed.
+
+## Evidence classes
+
+`source-verified` (`agronomy.ts`, `crop-zones.ts#advanceAllZones`, `yield.ts#etDeficitYieldFactor`), `runtime-probed` (seed-1 zoned vs unzoned traces).
+

@@ -1,44 +1,54 @@
-# Stage 11: Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-The engine refusals are specific and non-destructive, and no failure mints inventory or cash. The purchase-path failure (AF-C1) has no recovery inside the advertised schema, and two stale-link cases go quiet.
+Enumerate every refusal/failure mode for an `auto_feeder`, its code, its state
+effect and the recovery path; confirm no failed automation mints inventory or
+cash.
+
+## Failure matrix (source-verified)
+
+| Failure | Code / record | State effect | Recovery path |
+|---|---|---|---|
+| Scale below 40 head in the linked herd | `SCALE_NOT_MET` (engine) via `buy_automation` | No posting; returns `currentScale`, `minScale`, `scaleBasis`, `enablingTool: get_automation_status` | Grow the herd to 40+ or link a qualifying herd |
+| 20-asset cap reached | `RECORD_CAP_EXCEEDED` | No posting; `enablingTool: sell_automation` | Sell an asset through `sell_automation` |
+| Not enough cash | `INSUFFICIENT_FUNDS` | No posting; `enablingTool: borrow_operating_line` | Borrow operating line / raise cash |
+| Duplicate same-kind/link | Engine `ALREADY_INSTALLED`, tool `PRECONDITION_FAILED` with `reason: ALREADY_INSTALLED` | No posting | `get_automation_status` to see the existing asset; reuse or sell it |
+| Missing `linkedId` on `auto_feeder` purchase | Engine `VALIDATION_ERROR` | No posting | Pass `linkedId` of a persisted herd (weak hint — AF-L4) |
+| Unknown `linkedId` | `UNKNOWN_ID` | No posting | Use `get_herd_status` to get a valid id |
+| Unbound / ambiguous rule | Execution `applied:false, reason:no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | Notices + execution log only; no cash/inventory/condition change | `set_automation` with the matching `assetId` and a distinct `ruleId`, or `buy_automation` |
+| Worn-out asset (0%) | Advisory text names `service_automation` | Asset excluded from `assetForRule`; no execution | `service_automation` (180,000¢ at 0%) |
+| No power (grid down, no/insufficient generator) | Execution `power_unavailable` + `POWER_UNAVAILABLE` | No feed draw, no wear; notice only | `refuel_generator`, `report_grid_outage`, or `buy_automation` for a generator (hint gap AF-L3) |
+| No feed inventory | `AUTOMATION_NO_FEED` (mapped to `order_input`) | No inventory/reserve change; no wear | Buy/order feed |
+| Held/contaminated feed only | `AUTOMATION_FEED_HELD` → `manage_livestock` | No feed drawn from held lots; no wear | Release or dispose via `manage_livestock` |
+| Service at full condition | Tool `PRECONDITION_FAILED`, `reason: NO_REPAIR_NEEDED` | No cash posting | Nothing needed |
+| Night execution with no asset | Advisory notice | No economic mutation | Buy the asset |
+
+No failure path mints inventory or cash: purchases post only after all gates;
+the only successful effects move value from a lot to a herd reserve;
+advisory/power/feed failures return before mutation. The `AUTOMATION_NO_FEED`
+return uses the same state reference (`effect.state !== state` false), so
+`didWork` is false and no condition is lost.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | Every failure is returned as a tool code from the same single registration. |
-| Reachable | PARTIAL | All refusal branches are reachable at the engine level; the missing-`linkedId` branch is the *only* reachable branch for an agent that follows the provider schema. |
-| Executed | PASS | Each branch returns before mutating, or returns the unchanged input state. |
-| Effective | PASS | Codes are distinct: `VALIDATION_ERROR`, `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED` (wrapping `ALREADY_INSTALLED` or `NO_REPAIR_NEEDED`), `UNKNOWN_ID`, `UNKNOWN_PRODUCT`. |
-| Observable and recoverable | PARTIAL | Refusal payloads carry `reason`, `capitalCents`, `minScale`, `scaleBasis`, `currentScale` and an enabling tool for `ALREADY_INSTALLED`. Missing: a recovery hint for `INSUFFICIENT_FUNDS`, any recovery for the schema-blocked purchase, and an advisory for a stale herd link. |
-| Settled and durable | PASS | No refusal posts a ledger entry or changes state; `buyAutomationAsset` mutates only after all gates. |
-| Repeatable and economical | PASS (safety) | A duplicate purchase is refused; a failed rule/asset path leaves condition intact. |
+| Gates return before any ledger posting | source-verified | `automation-assets.ts#buyAutomationAsset` |
+| Codes are registered / specific | source-verified | `tool-codes.ts`; `operations.ts` buy/sell/service handlers |
+| Rule/power failures are non-destructive | source-verified | `automation.ts#runNightAutomations` |
+| No-op effect codes suppress wear | source-verified | `automation.ts#NO_OP_EFFECT_CODES`, `executeAutomationAsset` |
+| No failed path creates inventory/cash | source-verified | `autoFeed` returns; `buyAutomationAsset` ordering |
 
-## Failure matrix
+## Judgement
 
-| Failure | Where | Result | Non-destructive? | Recovery path |
-|---|---|---|---|---|
-| Scale not met | automation-assets.ts 170–172 | `SCALE_NOT_MET` + `currentScale` | yes | Grow the linked herd to 40 head. |
-| Record cap | 173–175 | `RECORD_CAP_EXCEEDED` | yes | Sell an asset (`sell_automation`). |
-| Insufficient cash | 176–178 | `INSUFFICIENT_FUNDS` | yes | Borrow/sell; no enabling tool is named. |
-| Missing feeder link | 155–157 | `VALIDATION_ERROR` | yes | **None expressible**: `linkedId` is absent from the provider schema (AF-C1). |
-| Duplicate | 162–169 → `PRECONDITION_FAILED` at the tool | `reason: ALREADY_INSTALLED`, `enablingTool: get_automation_status` | yes | Inspect status; link a different herd for a second unit. |
-| Unbound rule | automation.ts 749–767 | `no_execution_seam` + advisory | yes (notice only) | Buy/bind an asset; `set_automation` cannot express `assetId` (AF-M4). |
-| No power | 768–783 | `power_unavailable` + notice | yes | Refuel or buy generator; `report_grid_outage` is unusable (AF-H1). |
-| Worn out | automation-assets.ts 330–339, 247–257 | excluded from `assetForRule`; no execution | yes | `service_automation`. |
-| Failed Night effect | automation-effects.ts 105–211 | no-op note, no wear | yes | Restock feed, release held lots, re-link. |
-| Stale herd link | automation-effects.ts 119–121 | no notes, no advisory, `applied: false` | yes | Not announced (AF-L1). |
-| Duplicate sale / worn sale | automation-assets.ts 552–564 | `UNKNOWN_ID` / `PRECONDITION_FAILED` | yes | Service then sell. |
+**Pass with minor hint defects.** All eight requested failure modes are
+specific and non-destructive, and no failed automation path mints value. The
+only ergonomic gaps are the missing-`linkedId` message (AF-L4) and the power
+recovery hint (AF-L3).
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- Each rejection is specific, non-destructive and leaves an actionable path: mostly yes; the purchase schema block and the stale link are the exceptions.
-- No failed automation mints inventory or cash: `autoFeed` only moves value from lots to reserve; every other failure returns the input state; no automation effect creates cash. The only cash movements are charges (maintenance, labour, fuel, repairs) and the sale proceeds, which are balanced by asset removal.
-
-## Findings
-
-- **AF-C1 (Critical)**, **AF-H1 (High)**, **AF-M4 (Medium)**, **AF-L1 (Low)**, **AF-L4 (Low)** all manifest here as recovery gaps.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional

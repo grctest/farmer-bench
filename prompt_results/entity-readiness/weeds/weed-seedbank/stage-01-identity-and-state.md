@@ -1,60 +1,34 @@
 # Stage 1 — Identity and state
 
-Verdict: **fully functional** (all applicable gates pass). Evidence class:
-**source-verified**. Persona seed `1`, `realism_v1`, `standard` opening, 365-day
-horizon; no runtime probe.
+**Question.** Is the weed system `weed seedbank` (a 0–1 soil seedbank that grows, is controlled and is suppressed by cover), with a profile/state shape derived from catalog or engine constants, bounded and exposed through `get_field_status` as state-derived numbers rather than caller labels?
 
-## Gate summary
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed (E) | pass | `field.weedSeedbank` published in `get_field_status` via `weedRiskView`; state-derived numbers. |
-| Reachable (R) | pass | `get_field_status` is phase `'*'`, no domain prerequisite, provider-visible. |
-| Executed (X) | pass | Field state is persisted and advanced by live systems (see stage 2). |
-| Effective (F) | pass | State-derived `seedbank`, `stage`, `carryover`, `resistance`, not caller labels. |
-| Observable/recoverable (O) | pass | `weedRisk` alerts with `enablingTool`. |
-| Settled/durable (S) | pass | Bound 0..1 and validated on every tick. |
-| Repeatable/economical (P) | n/a | covered in stage 8. |
+**Gate verdict: Pass** (source-verified).
 
 ## Evidence matrix
 
-| Claim | Exact symbol / path | Evidence class |
-|---|---|---|
-| Seedbank is a persisted 0..1 field scalar | `src/farmbench/engine/state/types.ts` (`FieldState.weedSeedbank`); `engine/agronomy.ts#createAgronomySystem` L1482, L1571 | source-verified |
-| Canonical default is engine-derived | `engine/application-constraints.ts#DEFAULT_WEED_SEEDBANK = 0.15` L876; `projectWeedSeedbank` default L1305 | source-verified |
-| Stage bands are state-derived | `engine/application-constraints.ts#WEED_STAGE_SMALL_MAX = 0.25` L846, `#WEED_STAGE_MEDIUM_MAX = 0.5` L848, `#weedStageFromSeedbank` L883–891 | source-verified |
-| Bound enforced every tick | `engine/state/invariants.ts#assertFieldChemicalState` L701–719 (0..1, finite); `#assertStateInvariants` L189; `engine/tick.ts#runTick` L117 | source-verified |
-| Exposed through `get_field_status` | `tools/registry/observability.ts#weedRiskView` L428–493; `#getFieldStatus` L495–504 (phase `'*'`, order 1.5); published at L636 | source-verified |
-| Provider surface / alias parity | `tools/registry.ts#providerVisibleTools` L968, `#exportToolSchemas` L1157, `#findTool` L1002; `tools/tool-codes.ts` registers `WEED_SEEDBANK_HIGH` | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| Identity is a field soil scalar | `field.weedSeedbank?: number`, optional on `FieldState`, defaulted to `DEFAULT_WEED_SEEDBANK = 0.15` at use sites | `src/farmbench/engine/state/types.ts`; `src/farmbench/engine/application-constraints.ts:865` | source-verified |
+| State is engine-derived, not caller-facing as an input | Every public tool that writes it derives the new value from the persisted field + state (tick dynamics, work-order completion, tillage, spray). No public tool accepts `weedSeedbank` as an argument. | `src/farmbench/tools/registry/field-work.ts`; `src/farmbench/tools/registry-work-orders.ts`; `src/farmbench/engine/agronomy.ts` | source-verified |
+| Stage classification derived from seedbank | `weedStageFromSeedbank(seedbank)` → `'small' \| 'medium' \| 'large'` with cutoffs `WEED_STAGE_SMALL_MAX = 0.25`, `WEED_STAGE_MEDIUM_MAX = 0.5` | `src/farmbench/engine/application-constraints.ts:874, 902` | source-verified |
+| Bounded 0..1 | `advanceWeedSeedbank` clamps to 0..1; `mechanicalSeedbankAfter` clamps; `assertFieldChemicalState` enforces 0..1 and is called by `runTick` | `src/farmbench/engine/soil.ts:1263`; `src/farmbench/engine/application-constraints.ts:1091`; `src/farmbench/engine/state/invariants.ts:750–790, 191`; `src/farmbench/engine/tick.ts:84–125` | source-verified |
+| Exposed through `get_field_status` | `weedRisk: weedRiskView(state, field)` → `{ seedbank, stage, carryover, resistance, projection, alerts, advisory: true }` | `src/farmbench/tools/registry/observability.ts:441–503, 676` | source-verified |
+| Exposed in field observation | `weedRisk`, `weedStage`, bounded `weedPressure` (0.25 / 0.6 / 0.9), `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl { nextEnablingTool, activationTool }` | `src/farmbench/engine/observe-views.ts:5470–5595` | source-verified |
+| Catalog profile | No `lat.md`/catalog weed profile; constants live in `application-constraints.ts` and are re-exported; there is no `weedLadder` catalog key (see WD-07) | `src/farmbench/engine/application-constraints.ts:1619`; `src/farmbench/tools/registry/field-work.ts:1035–1048` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + schema:** `get_field_status` (`observe` domain, action
-  `get_field_status`, phase `'*'`). Description explicitly marks `weedRisk`
-  advisory-only; read-tool schema narrows to paging/field-id keys and `action`
-  (`tools/registry.ts#readToolArgKeys` / `READ_ARG_ALLOWLIST` L303–328).
-- **Registration/availability predicate:** one entry at order 1.5 in
-  `tools/registry/observability.ts#observabilityToolEntries`; no `available`
-  gate, so `availableToolsForState` admits it in every phase (registry L1054).
-  Not in `PLACEHOLDER_TOOL_NAMES` (registry L1136). Single name confirmed by
-  source search.
-- **Handler:** `getFieldStatus` reads `state.fields`; `weedRiskView` reads
-  `field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK`, `field.herbicideCarryover ?? 0`,
-  `sprayResistanceDecision`, and derives `stage` via `weedStageFromSeedbank`.
-- **Engine mutation:** none on this read path (identity is a state field,
-  written only by the Night/settlement paths in stages 2/4/5).
-- **Scheduler/Night caller:** `engine/agronomy.ts#createAgronomySystem`
-  L1481–1492 writes `weedSeedbank` each agronomy tick; `runTick` runs invariants
-  after systems.
-- **Persisted state/invariants:** `field.weedSeedbank` finite 0..1; zoned
-  counterpart `zone.weedSeedbank` also bounded 0..1 by
-  `engine/field-zones.ts` L117–121.
-- **Observation/alert:** `weedRisk` with `alerts[]` (`WEED_SEEDBANK_HIGH`,
-  `WEED_RESISTANCE_BUILDING/LIMIT`, `HERBICIDE_CARRYOVER_HIGH`) each carrying an
-  `enablingTool`; also `engine/observe-alerts.ts#weedManagementAlerts` (stage 6).
-- **Ledger/NAV settlement:** the scalar is not itself cash; its economic
-  consequence is priced through `engine/yield.ts#soilMemoryYieldFactor` L380–381
-  (`1 − 0.15 × seedbank`) on the harvest path.
-- **Exact source symbol:** `engine/soil.ts#advanceWeedSeedbank`,
-  `engine/application-constraints.ts#weedStageFromSeedbank`,
-  `engine/state/invariants.ts#assertFieldChemicalState`.
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | `get_field_status` (domain `observe`, phase `*`); accepts `field_ids[]`, `include_zones`, cursor; `weedRisk` is part of the per-field summary. `scout_field` (domain `field_work`, phase `*`) returns `weeds` pressure and `weedLadder`. | `src/farmbench/tools/registry/observability.ts:511–518`; `src/farmbench/tools/registry/field-work.ts:711+` | source-verified |
+| Registration / availability | Single registry entry; `availableToolsForState` filters by phase (`*`) and no opening-state prerequisite for `observe`. No shadow/placeholder entry. | `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`) | source-verified |
+| Handler | Reads persisted `field` from state; computes `weedRiskView(state, field)` on the fly; never accepts a seedbank argument. | `src/farmbench/tools/registry/observability.ts:517–690` | source-verified |
+| Engine mutation | None in the reader. Writes come from `agronomy.ts`/`crop-operations.ts`/`crop-zone-commit.ts`. | `src/farmbench/engine/agronomy.ts:1513` | source-verified |
+| Scheduler / Night caller | `advanceWeedSeedbank` runs in the Night agronomy pass each tick; `runTick` then validates invariants. | `src/farmbench/engine/agronomy.ts:1513`; `src/farmbench/engine/tick.ts:84–125` | source-verified |
+| Persisted state / invariants | `field.weedSeedbank` spread-preserved; bounded 0..1 by `assertFieldChemicalState`; across the opening `?? 0.15`. | `src/farmbench/engine/agronomy.ts:1606`; `src/farmbench/engine/state/invariants.ts:750–790` | source-verified |
+| Observation / alert | `weedRisk` + alerts (`WEED_SEEDBANK_HIGH >= 0.5`, `WEED_RESISTANCE_BUILDING >= 0.5`, `WEED_RESISTANCE_LIMIT` at blocked `>= 0.9`, `HERBICIDE_CARRYOVER_HIGH >= 0.4`); alerts also flow into `buildObservation`. | `src/farmbench/tools/registry/observability.ts:441–503`; `src/farmbench/engine/observe-alerts.ts:2855–2925`; `src/farmbench/engine/observe-views.ts:7639` | source-verified |
+| Ledger / NAV settlement | None tied to the identity/read path; no score line references the seedbank directly (economic exposure is via yield loss). | `src/farmbench/engine/yield.ts:384–393`; scoring callers | source-verified |
+
+## Findings in this stage
+
+None. (State shape, derivation and boundedness are correct. The defects in how state is *changed* are recorded under stages 2, 4 and 5.)

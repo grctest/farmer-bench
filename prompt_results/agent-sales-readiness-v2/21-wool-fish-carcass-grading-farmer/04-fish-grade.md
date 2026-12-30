@@ -1,98 +1,33 @@
-# Stage 4 · Fish grade
+# 04 — Fish grade
 
-**Lens question:** find live callers of `fishGrade`; does the grade change price
-or buyer acceptance?
+Find live callers of `fishGrade`; does the grade change price or buyer acceptance?
 
-## What works
+## Source trace (`source-verified`)
 
-`fishGrade` (animal-enterprises.ts:367) maps pond health to a grade with
-`FISH_GRADE_HEALTH_THRESHOLDS`: A at ≥85, B at ≥70, C otherwise. Live callers:
+- Declaration: [`animal-enterprises.ts:443`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:443). Thresholds from [`FISH_GRADE_HEALTH_THRESHOLDS`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:185): health ≥85 → A, ≥70 → B, else C. A missing health defaults to 100 (A).
+- Price table: [`FISH_GRADE_MULTIPLIER`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:132) = `{A: 1.1, B: 1.0, C: 0.85}`; `FISH_GRADE_MULTIPLIERS` is the published plural alias.
+- Live callers:
+  - [`harvestFishPond`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:1375) (grade at :1427) stamps the lot `grade` and computes `valueCents = qty × fishPrice × FISH_GRADE_MULTIPLIER[grade]`. Early harvest also caps grade at B/C.
+  - [`observe.ts:6309`](/workspace/farmer-bench/src/farmbench/engine/observe.ts:6309) adds `grade` to each observation pond row.
+  - [`observe-alerts.ts:2251`](/workspace/farmer-bench/src/farmbench/engine/observe-alerts.ts:2251) emits a pond grade alert with the multiplier.
+- Settlement: [`sellFish`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:1642) re-reads the lot's stamped grade, quotes `fishProvisionalPrice().centsPerLb × FISH_GRADE_MULTIPLIER[grade]`, and pays that through `settledLotPriceCents` (neutral `US No. 1` grade label so the table is not applied twice). Callers cannot supply a price.
+- Buyer acceptance: **none.** `sellFish` checks a lien guard, `DEAD_FISH_NOT_SALEABLE`, and `fishLotConsumptionBlock` (hold/quarantine/unsound grades). There is no buyer-standing or grade-based acceptance gate. `lat.md/livestock-systems.md:135` says this block "blocks grade-C lots", but the code does not: grade `C` is not in `UNSOUND_LOT_GRADES`.
 
-1. `harvestFishPond` (animal-enterprises.ts:1339) stamps the grade on the fish
-   lot and prices its book value at `fishProvisionalPrice() × FISH_GRADE_MULTIPLIER[grade]`
-   (lines 1350-1354). Immature harvests clamp the grade down (B before half
-   growth, C below half, lines 1340-1349).
-2. `observe.ts` (line 4522) publishes the pond grade as a settlement-input
-   observation.
-3. `observe-alerts.ts` (line 1940) raises a grade/deadline alert with the
-   multiplier and `manage_fish_pond` as the enabling tool.
+## Seed-1 probe results (`runtime-probed`)
 
-`sellFish` (animal-enterprises.ts:1548) reads the persisted lot grade and applies
-`FISH_GRADE_MULTIPLIER` to the market quote per lot (lines 1607-1622), then caps
-at the lot's book value through `settledLotPriceCents`.
+End-to-end fish loop (owned land required; clock set to day 60 for the aquaculture season; harvest work order activated):
 
-Seed-1 dispatcher probe (three harvested-shape lots injected, sole outlet
-`sell_fish`, 100 lb each):
+- `build_fish_pond` on a leased starting field → `FIELD_NOT_OWNED` (`enablingTool: buy_land`); after marking the parcel owned, `build_fish_pond` → `INSUFFICIENT_CASH` (`enablingTool: borrow_operating_line`); after crediting capital it builds `POND-0-1` at 40 acres (400,000c/acre).
+- `stock_fish_pond` on day 1 → `OUT_OF_SEASON` (`enablingTool: get_lifecycle_chain`); in-season (day 60) it stocks 500 fingerlings.
+- After 120 direct engine grow-out nights: 247 survivors, health 100, `grade: "A"`, harvest 371 lb, lot `valueCents: 204,050`.
+- `sell_fish {quantityLb: 371}` → `revenueCents: 204,050` (500c × 1.1 × 371).
+- Grade comparison on 100 lb lots: A → 55,000c, B → 50,000c, C → 42,500c. Price gap is real.
+- `sell_fish` with forged `price`/`priceCentsPerLb` args: the extra keys are silently accepted/ignored (no `INVALID_SALE`), unlike `sell_product`.
+- `sell_product {product: "fish"}` → `NOT_FOUND`.
+- `get_fish_pond_status` returns `healthPct` and the static multiplier table, but **no `grade` field**; only `buildObservation().ponds` carries `grade`.
 
-```
-fish grade A sale OK {"revenueCents":55000}   // 550 c/lb
-fish grade B sale OK {"revenueCents":50000}   // 500 c/lb
-fish grade C sale OK {"revenueCents":42500}   // 425 c/lb
-```
+## Verdict
 
-The grade changes cash by 25% from A to C, so it is a real settlement input, not
-a label. Grade C remains saleable at the discount. Buyer acceptance is not
-grade-driven: `sell_fish` only refuses dead or unsound lots, so a lower grade
-changes the price, never whether the buyer takes the lot.
+**Grade works on price; there is no buyer acceptance step.** `fishGrade` has live callers and its A/B/C multipliers reach settled cash. Acceptance is limited to lien/dead/held-lot gates and does not vary by grade. Two defects: the public pond status tool omits the grade (and health thresholds), and the docs claim grade C is blocked when it is actually saleable.
 
-## What is broken or missing
-
-### F-08 (medium) · The fish harvest work order has two owners and can strand the pond
-
-`harvest_fish_pond` books a proposed harvest work order
-(`createFishHarvestWorkOrder`, animal-enterprises.ts:767) and requires an
-**active** order at harvest time (lines 1317-1327: `WORK_ORDER_NOT_ACTIVE`
-otherwise). The scheduler advances the same order and marks it complete; its
-only fish-specific treatment is skipping crop settlement
-(src/farmbench/engine/scheduler/index.ts:2671-2680, `isFishHarvest`). Nothing
-pauses the order, and nothing in the scheduler mints the fish lot. If the
-scheduler completes the order first (a one-acre pond plans one hour of work),
-`harvestFishPond` refuses forever and the agent must book a new order.
-
-**Fix:** settle the fish harvest in the scheduler's `isFishHarvest` branch (call
-`harvestFishPond` there), or refuse scheduler dispatch for fish-harvest orders
-and let the tool own the order lifecycle.
-
-### F-10 (medium) · Pond husbandry requires a hired worker; an owner-only farm cannot do it
-
-`careForFishPond` (animal-enterprises.ts:1472-1480), `aerateFishPond` (571-580)
-and `treatFishPond` (633-642) all look for `state.labour.workers` with
-`workerAvailable(...)` and return `WORKER_UNAVAILABLE` with `enablingTool: 'hire_worker'`
-when none exists. The seed-1 opening farm has `labour seam: absent` (probe), so
-all pond care is impossible until the agent hires a hand. This is inconsistent
-with apiary chores, which explicitly fall back to a fit owner
-(`beeChoreWorkerAvailable`, livestock.md §Apiary).
-
-**Fix:** add the same owner fallback used by bee chores (owner capability +
-fatigue gate) before failing with `WORKER_UNAVAILABLE`.
-
-### F-17 (low) · Documentation says grade-C fish are blocked; the code sells them
-
-`lat.md/livestock-systems.md` (line 135) says `fishLotConsumptionBlock` "blocks
-grade-C lots". The code does the opposite and says so:
-`fishLotConsumptionBlock` (animal-enterprises.ts:1540) delegates to
-`lotConsumptionBlock` with `requireTraceability: false`, and `UNSOUND_LOT_GRADES`
-(food-safety.ts:530) does not contain `C`; the comment at line 1535 states grade
-C is saleable at the published discount. Keep the code, fix the doc (or add a
-deliberate refusal if C should be condemned).
-
-### F-18 (low) · `FISH_GRADE_MULTIPLIERS` is a published alias with no caller
-
-`FISH_GRADE_MULTIPLIERS = FISH_GRADE_MULTIPLIER` (animal-enterprises.ts:115) is
-re-exported through `public/engine.ts` and `api-manifest.json` but nothing in
-`src` reads it. Per the audit rule (a published helper with no caller is a
-defect), either delete it or make the plural name the one callers use.
-
-## Evidence
-
-- `src/farmbench/engine/animal-enterprises.ts#fishGrade`,
-  `#FISH_GRADE_HEALTH_THRESHOLDS`, `#FISH_GRADE_MULTIPLIER`,
-  `#FISH_GRADE_MULTIPLIERS`, `#harvestFishPond`, `#sellFish`,
-  `#fishLotConsumptionBlock`, `#careForFishPond`, `#aerateFishPond`,
-  `#treatFishPond`
-- `src/farmbench/engine/observe.ts` (pond projection line 4522)
-- `src/farmbench/engine/observe-alerts.ts` (pond grade alert line 1940)
-- `src/farmbench/engine/scheduler/index.ts` (fish harvest skip line 2671)
-- `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`
-- Probes: seed 1, `/tmp/opencode/probe-grade-tiers.ts` (dispatcher `sell_fish`
-  on injected harvested-shape lots) and `/tmp/opencode/probe-labour.ts`.
+Evidence class: `source-verified` + `runtime-probed` (fixed seed `1`).

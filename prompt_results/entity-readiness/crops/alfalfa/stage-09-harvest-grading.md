@@ -1,45 +1,61 @@
 # Stage 9 — Harvest execution and quality grading
 
-Verdict: **partially functional**. Evidence: source-verified.
+**Stage verdict:** Partially functional. The crop-scoped mower, integer-tonne lot, grade ladder
+and stand persistence work; wet-baling rejection and hay moisture grading are wrong on the
+graded path (F-04, F-05), and zoned rain grading is missing (F-03).
 
-## Gates
+## Public tools and schema
 
-| Gate | Result | Basis |
+| Tool / action | Handler | Notes |
 |---|---|---|
-| Exposed | pass | `harvest_field`, `mow_forage`/`rake_forage`/`bale_forage` work orders, `manage_forage`. |
-| Reachable | pass | crop-scoped mower/baler enforced; combine without scope rejected. |
-| Executed | pass | `baleForage`, `applyHarvestCompletion`, `harvestZone` mint lots. |
-| Effective | partial | grades persist, but hay grade is polluted by grain moisture grading and the zoned stand is destroyed after one cut (AF-26-01/03). |
-| Observable | pass | lot grade/quality/moisture in `get_inventory`, `manage_forage status`, harvest summary. |
-| Settled/durable | pass | integer tonnes/kg, ledger postings, harvest summaries. |
-| Repeatable | partial | blocked by AF-26-01. |
+| `harvest_field` (`harvest`) | `createHarvestWorkOrder` → `applyFieldOperationCompletion` → `applyHarvestCompletion` | whole-field or zoned fan-out |
+| `manage_forage` (`mow_forage`, `rake_forage`, `bale_forage`) | `createOperationWorkOrder` → `applyForageWorkOrderCompletion` | alternative baling seam |
+| `start_work_order` | scheduler `activate_work_order` | binds a capable machine + operator |
+
+## Closed loop trace
+
+| Step | Symbol | Evidence |
+|---|---|---|
+| Machine capability | `machineCapabilityVerdict` / `harvestImplementCoversCrop` require a `harvest` implement with `crop_scope` including `alfalfa`; a combine header fails with `CROP_SCOPE_MISMATCH` | source-verified |
+| Combine rejected | `COMBINE_HARVEST_CROPS` excludes `alfalfa`; `isCombineHarvestCrop` false | source-verified |
+| Yield | `harvestedYield = biologicalYield × losses × protectedYieldFactor`; whole-field `Math.round(...)` integer quantity; unit `t` | source-verified |
+| Per-cut ceiling | 1.5 t/ac (6 t/ac ÷ 4) | source-verified |
+| Quality overlay | `harvestQualityOverlay` → `alfalfaForageQuality` at `crop-quality.ts:1076` | source-verified |
+| Grade thresholds | `US No. 1` ≥ 0.85, `US No. 2` ≥ 0.7, else `sample` (`crop-quality.ts:638`) | source-verified |
+| Grade persisted | `harvestToInventory` stores `grade` on the lot (`harvest.ts:828`) | source-verified |
+| Grade mixing | `worstGrade([... quality.grade, harvestGradeForCrop(...)])` — the grain moisture ladder can override (F-05) | source-verified |
+| Rain on windrow | forage seam: `rainHits` feed `harvestQualityOverlay(rainDamagePct = min(1, rainHits*0.5))` | source-verified |
+| Wet bale | forage seam refuses ≥22%; graded path accepts (F-04) | source-verified |
+| Stand persistence | perennial `applyHarvestFieldChanges` resets GDD/quality, increments `cutIndex`, keeps the stand | source-verified |
+| Rejected work | work order stays non-terminal; state unchanged; specific code returned (`CROP_NOT_MATURE`, `PRECONDITION_FAILED`, `FIELD_NOT_TRAFFICABLE`, `FIELD_CROP_WORK_PENDING`) | source-verified |
+| Zoned harvest | `settleZonedHarvest` grades each zone independently; keeps `standStatus: 'active'`; increments `cutIndex` | source-verified |
+
+## Observation / settlement
+
+- Path 1 (`harvest_field`): lot `productId: 'alfalfa'`, unit `t`, grade from the overlay; sold by
+  `sell_spot` (channel `spot_elevator`, `direct_csa` both list `alfalfa`).
+- Path 2 (`manage_forage`): provenance record + ordinary `hay` lot in `kg`; grade from the same
+  overlay capped by `baleMustinessGradeCap`; sold by `sell_forage`.
+- `get_field_status` publishes `forageStage`, `cutIndex`, `harvestExplain`.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class |
+| Requirement | Result | Evidence class |
 |---|---|---|
-| Generic combine rejected; forage cutter crop-scoped | `equipment.json` mower crop_scope; `machine-capability.ts:522-556` | source-verified |
-| Rain on windrow / wet baling graded | `forage.ts#baleForage:1054-1067` (`foragePriceFactor`, moistureFactor, salvageFactor) | source-verified |
-| Expected yield 6 t/ac persisted as integer tonnes | `crop-completion-harvest.ts:1421-1431` `Math.round(...)` → `harvestToInventory` safe-integer check (`harvest.ts:843-849`) | source-verified |
-| US No.1 ≥0.85 / US No.2 ≥0.7 / sample | `crop-quality.ts#alfalfaForageQuality:616-621` | source-verified |
-| Grades persist on each lot | `harvestToInventory` `grade` field (`harvest.ts:901/919`); bale lot `grade`/`hayGrade` (`forage.ts:1145-1168,1216`) | source-verified |
-| Rejected work rolls back, no lot minted | `baleForage` returns before mint on combustion/storage/full/PREREQUISITE; `forageBaleBlockedNotice` keeps windrow | source-verified |
-| Stand regrows rather than destroyed | whole-field: `crop-completion-harvest.ts:429-451` resets stand with `cutIndex+1`; **zoned**: `crop-zones.ts#harvestZone:1432-1480` sets fallow (AF-26-01) | source-verified |
-| Grain moisture grade applied to hay | `crop-quality.ts#grainMoistureBandsForCrop:2648-2659` filters grain/oilseed; `crop-completion-harvest.ts:1454-1463` `worstGrade`; `grade-discounts.ts` `high moisture=0.12` | source-verified |
+| Crop-scoped mower enforced | pass | source-verified |
+| Generic combine rejected | pass | source-verified |
+| Integer-tonne lot persisted | pass | source-verified |
+| `alfalfaForageQuality` grade ladder persists | pass | source-verified |
+| Rain on windrow graded | pass (forage seam), **fail zoned (F-03)** | source-verified |
+| Wet baling 22%+ rejected | **fail on graded path (F-04)** | source-verified |
+| Rejected work rolls back, no lot minted | pass | source-verified |
+| Stand survives a cut (regrowth) | pass | committed-artifact (ALF-12) |
+| Correctly-cured hay not over-downgraded | **fail (F-05)** | source-verified |
+| Lot grade capped by quality, not relabelable | pass | source-verified |
 
-## Complete trace
+## Notes
 
-- **Exposed/schema**: `harvest_field` header/`use`/settings args validated;
-  `manage_forage` bale requires a valid `ForageStorageId` and acres.
-- **Reachable/executed**: `machineCapabilityVerdict` enforces `crop_scope` for
-  mow/rake/bale/harvest; `harvestZone` and `applyHarvestCompletion` mint exactly
-  one lot per order id (`L-<order.id>`, `L-<field>-<zone>-<crop>-Y<year>`).
-- **Effective**: grade from `worstGrade([forage grade, grain moisture grade, …])`;
-  in default mode the zoned stand returns to fallow so only one cut is possible;
-  the hay safe-band moisture is graded with the 15.5 % grain ceiling (AF-26-03).
-- **Observable/recoverable**: refusals `WET_BALING_COMBUSTION_RISK`,
-  `STORAGE_FULL`, `PREREQUISITE`, `NOT_FOUND` with non-destructive state.
-- **Settlement/NAV**: lot value = `referencePrice × settledValueFactor`, integer
-  quantity; harvested lot receivable/inventory carried into NAV.
-- **Repeatability**: AF-26-01.
-- **Findings**: AF-26-01 (Critical), AF-26-03 (Medium).
+- The `harvest_report` stores `forageFeedFactor` and `rainDamagePct` (whole-field) so the
+  settlement math is auditable after the fact.
+- `use: 'forage'` on `harvest_field` applies `foragePriceFactor` and is not the same as the
+  `manage_forage` baling seam.

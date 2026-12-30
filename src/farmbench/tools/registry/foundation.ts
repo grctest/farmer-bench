@@ -6,12 +6,22 @@ import {
 } from '../../engine/apiary-gates.ts';
 import {
   apiaryExtractionLabour,
+  apiaryStorageQuality,
+  assessHiveSiting,
   buyerStanding,
   driftExposureForPlacement,
+  HONEY_STORAGE_DEFAULTS,
+  hiveSitingLandscape,
   honeyGradeFromHiveState,
+  SMOKE_TAINT_ONSET_INDEX,
   varroaSeasonFactor,
 } from '../../engine/apiary-quality.ts';
-import { colonyWaterObservation, deriveWinterRisk } from '../../engine/bees.ts';
+import {
+  colonyWaterObservation,
+  deriveWinterRisk,
+  predictMiteThresholdDay,
+  WINTER_RISK_MITE_THRESHOLD,
+} from '../../engine/bees.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -21,6 +31,7 @@ import {
   chainAuditReport,
   recordChainAudit,
 } from '../../engine/chain-audit.ts';
+import { nearestSensitiveNeighbour } from '../../engine/community.ts';
 import {
   competitorArenaSummary,
   npcContractorSharePct,
@@ -32,13 +43,23 @@ import {
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
 import {
+  coolerForHerdWithTank,
   deriveMilkComponents,
   TANK_TEMP_TARGET_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { droughtActiveForState } from '../../engine/events.ts';
-import { droughtForageFactor } from '../../engine/grazing.ts';
+import {
+  assessWorkWindow,
+  effectiveWorkWindowSmokeIndex,
+  SMOKE_RESTRICT_INDEX,
+} from '../../engine/work-windows.ts';
+import {
+  dailyFeedNeedKgPerHead,
+  droughtForageFactor,
+  parasiteDaysToClean,
+} from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
 import { BEE_CHORE_HOURS } from '../../engine/labor-system.ts';
@@ -59,6 +80,7 @@ import {
   herdMeans,
   paginate,
 } from '../../engine/livestock-cohorts.ts';
+import { HERD_HOUSING_CAPS } from '../../engine/livestock-constants.ts';
 import {
   bcsTrend,
   COLD_DANGER_WINDCHILL_C,
@@ -68,7 +90,10 @@ import {
   heatStressThresholdForHumidity,
   stressIsDangerous,
 } from '../../engine/livestock-depth.ts';
-import { neighbourIntroductionMultiplier } from '../../engine/livestock-disease.ts';
+import {
+  annualDiseaseRisk,
+  neighbourIntroductionMultiplier,
+} from '../../engine/livestock-disease.ts';
 import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
 import {
   checkLivestockSaleAllowed,
@@ -77,6 +102,8 @@ import {
 import {
   beddingDryFor,
   disposalCompoundingPreview,
+  newbornAgeDaysFor,
+  parasiteLoadForHerd,
 } from '../../engine/livestock-husbandry.ts';
 import {
   defaultPremisesId,
@@ -97,14 +124,24 @@ import {
 import { standstillStatus } from '../../engine/livestock-reportable.ts';
 import {
   conditionScoreFromHealth,
+  dailyWaterNeedLPerHead,
   feedQualityFromValue,
+  LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
   reserveQualityReport,
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
 import { herdWelfare } from '../../engine/livestock-welfare.ts';
 import { noticeEnablingTool } from '../../engine/observe-alerts.ts';
 import { poultryNextActions } from '../../engine/poultry.ts';
+import {
+  predationIntroductionMultiplier,
+  predationLossWindowCents,
+  predationRisk,
+  predationRiskBand,
+} from '../../engine/predation.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
+import { pollinatorNoticeDaysRemaining } from '../../engine/sprayer-hygiene.ts';
+import { HIVE_SITE_KINDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { droughtSeverityForState } from '../../engine/water-rights.ts';
@@ -112,8 +149,8 @@ import {
   forecastWeatherWithConfidence,
   weatherForStateRead,
 } from '../../engine/weather.ts';
-import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import { isRankable, MIN_RANKED_ATTEMPTS } from '../../runner/rankability.ts';
+import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import {
   isSeasonManifestBundle,
   seasonManifestPath,
@@ -333,6 +370,17 @@ function herdStatus(
       const animal = context?.catalog?.animals.animals.find(
         (candidate) => candidate.id === herd.speciesId,
       );
+      const droughtActive = droughtActiveForState(state, state.clock);
+      const predationSeed = context?.seed ?? state.configId;
+      const predationView = predationRisk(
+        predationSeed,
+        herd,
+        state.clock,
+        state,
+      );
+      const predationPct = Math.round(predationView.probability * 1000) / 10;
+      const predationBand = predationRiskBand(predationPct);
+      const introductionMultiplier = predationIntroductionMultiplier(herd);
       const herdWeather = weatherForStateRead({
         seed: context?.seed ?? state.configId,
         climate: state.climate,
@@ -415,14 +463,25 @@ function herdStatus(
         herd,
         state.clock.yearIndex * 365 + state.clock.day,
       );
+      const dailyFeedNeedKg = dailyFeedNeedKgPerHead({
+        speciesId: herd.speciesId,
+        cropYearDay: state.clock.day,
+        tMinC,
+        ...(animal === undefined
+          ? {}
+          : { baselineFeedKgPerHeadDay: animal.daily_feed_kg_per_head }),
+      }).dailyKgPerHeadDay;
       const reserves = reserveQualityReport({
         feedReserveKg,
         feedReserveValueCents,
         waterReserveL,
         tMinC,
         heatedWater: waterHeated,
-        dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
-        dailyWaterL: animal?.daily_water_l_per_head ?? 0,
+        dailyFeedKg: dailyFeedNeedKg,
+        dailyWaterL: dailyWaterNeedLPerHead(
+          animal?.daily_water_l_per_head ?? 0,
+          droughtActive,
+        ),
         head: herd.head,
       });
       const housingStruct = state.housings?.find(
@@ -476,6 +535,23 @@ function herdStatus(
         dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
         dailyWaterL: animal?.daily_water_l_per_head ?? 0,
         head: herd.head,
+        ...(herdWeather === undefined
+          ? {}
+          : {
+              tMaxC: herdWeather.tMaxC,
+              relativeHumidityPct: herdWeather.relativeHumidityPct,
+            }),
+        ...(herd.ventilationAirflowHours === undefined
+          ? {}
+          : { airflowHours: herd.ventilationAirflowHours }),
+        ...(herd.shelterKind === undefined
+          ? {}
+          : { shelterKind: herd.shelterKind }),
+        densityRatio:
+          (HERD_HOUSING_CAPS[herd.speciesId] ?? 100) > 0
+            ? herd.head / (HERD_HOUSING_CAPS[herd.speciesId] ?? 100)
+            : 0,
+        waterAvailable: waterReserveL > 0,
       });
       const base = {
         herdId: herd.id,
@@ -495,6 +571,20 @@ function herdStatus(
           frozenFraction: waterFreezeFraction(tMinC),
         },
         premisesId: defaultPremisesId(herd),
+        paddockId: herd.paddockId ?? null,
+        lastGrazeDay: herd.lastGrazeDay ?? null,
+        lastGrazeYearIndex: herd.lastGrazeYearIndex ?? null,
+        parasite: (() => {
+          const parasite = parasiteLoadForHerd(state, herd);
+          return {
+            paddockId: parasite.paddockId,
+            parasiteLoad: parasite.load,
+            intakeFactor: parasite.intakeFactor,
+            healthPenaltyPerDay: parasite.healthPenaltyPerDay,
+            fecTargetEpg: parasite.fecTargetEpg,
+            daysToClean: parasiteDaysToClean(parasite.load),
+          };
+        })(),
         movements: herd.movements?.length ?? 0,
         certifications: (herd.movements ?? [])
           .map((movement) => movement.certificateId)
@@ -644,6 +734,9 @@ function herdStatus(
             ),
             coldThreshold: COLD_DANGER_WINDCHILL_C,
             shelterKind: herd.shelterKind ?? 'open',
+            ventilationAirflowHours: herd.ventilationAirflowHours ?? 0,
+            heatIntakeFactor: rationStatus.heatIntakeFactor,
+            thermalFactor: rationStatus.heatIntakeFactor,
           };
         })(),
         water: {
@@ -670,14 +763,17 @@ function herdStatus(
           heaterEffective: waterHeated,
           waterHeated,
         },
-        newborn: {
-          head: herd.colostrum?.newborns ?? 0,
-          daysSinceBirth: herd.daysSinceBirth ?? null,
-          beddingDry:
-            herd.care?.lastBeddingDay === undefined ? null : beddingDry,
-          coldWetRisk:
+        newborn: (() => {
+          const newbornHead = Math.max(
+            herd.colostrum?.newborns ?? 0,
+            herd.newbornHead ?? 0,
+          );
+          const newbornAge = newbornAgeDaysFor(herd, clockOrdinal);
+          const newbornPresent =
+            newbornHead > 0 || (newbornAge !== undefined && newbornAge <= 7);
+          const coldWet =
             herdWeather === undefined
-              ? null
+              ? undefined
               : assessColdWetNewborn({
                   ...(herd.shelterKind === undefined
                     ? {}
@@ -687,24 +783,52 @@ function herdStatus(
                     : { beddingDry }),
                   tMinC: herdWeather.tMinC,
                   precipMm: herdWeather.precipMm,
-                  newborn: (herd.colostrum?.newborns ?? 0) > 0,
-                }).code === 'COLD_WET_RISK',
-        },
+                  windMs: herdWeather.windMs,
+                  newborn: newbornPresent,
+                });
+          const coldWetRiskFlag =
+            coldWet === undefined ? null : coldWet.code === 'COLD_WET_RISK';
+          return {
+            head: newbornHead,
+            daysSinceBirth: newbornAge ?? herd.daysSinceBirth ?? null,
+            beddingDry:
+              herd.care?.lastBeddingDay === undefined ? null : beddingDry,
+            coldWetRisk: coldWetRiskFlag,
+            coldWetExposure: coldWetRiskFlag,
+            newbornColdWetRisk:
+              coldWetRiskFlag === null
+                ? null
+                : coldWetRiskFlag && newbornPresent,
+            creepZoneWarmed: herd.creepZoneWarmed ?? null,
+            creepAdequate:
+              herd.speciesId !== 'swine' || herd.creepZoneWarmed === true,
+          };
+        })(),
         dairy:
           herd.speciesId === 'dairy_cow'
             ? (() => {
-                const cooler = (
-                  herd as {
+                const boundTank =
+                  herd.tankMachineId === undefined
+                    ? undefined
+                    : state.machinery.machines.find(
+                        (candidate) =>
+                          candidate.machineId === herd.tankMachineId,
+                      );
+                const cooler = coolerForHerdWithTank({
+                  herd: herd as {
                     readonly cooler?: {
                       capacityCPerTick: number;
                       working: boolean;
                     };
-                  }
-                ).cooler;
+                  },
+                  ...(boundTank === undefined ? {} : { tank: boundTank }),
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                });
                 return {
                   tankTempC: herd.tankTempC ?? TANK_TEMP_TARGET_C,
-                  coolerWorking: cooler?.working ?? true,
-                  coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
+                  coolerWorking: cooler.working,
+                  coolerCapacityCPerTick: cooler.capacityCPerTick,
                   // Settlement grades the dump share from the temperature; a
                   // binary read would promise 0 or 100 where it pays a band.
                   dumpShare: tankDumpShare(
@@ -720,15 +844,37 @@ function herdStatus(
                 };
               })()
             : null,
-        predationRiskBand:
-          (herd.predation?.events.length ?? 0) >= 3
-            ? 'high'
-            : (herd.predation?.events.length ?? 0) >= 1
-              ? 'medium'
-              : 'low',
-        droughtForageFactor: droughtForageFactor(
-          state.climate?.regime?.kind === 'drought',
+        predationRiskBand: predationBand,
+        predationNightlyRiskPct: predationPct,
+        predationEnrolled: herd.predation !== undefined,
+        historicalEvents: herd.predation?.events.length ?? 0,
+        predationIntroductionMultiplier: introductionMultiplier,
+        predationDiseaseAnnualRiskPct:
+          Math.round(
+            annualDiseaseRisk({
+              densityRatio:
+                herd.head /
+                Math.max(1, HERD_HOUSING_CAPS[herd.speciesId] ?? 100),
+              ranging: herd.housing === 'range',
+              introductionMultiplier,
+            }) * 1000,
+          ) / 10,
+        predationLossCents: herd.predationLossCents ?? 0,
+        realizedLossCents: herd.realizedLossCents ?? 0,
+        predationLossWindow7Cents: predationLossWindowCents(
+          herd,
+          state.clock,
+          7,
         ),
+        predationLossWindow30Cents: predationLossWindowCents(
+          herd,
+          state.clock,
+          30,
+        ),
+        droughtForageFactor: droughtForageFactor(droughtActive),
+        droughtWaterNeedMultiplier: droughtActive
+          ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER
+          : 1,
         processorPickupRisk: processorPickupRiskBand,
         processorPickupMissProbability: pickupRisk.missProbability,
         processorPickupWeatherSeverity: pickupRisk.weatherSeverity,
@@ -828,8 +974,41 @@ function herdStatus(
     });
 }
 
+/** Pre-placement candidate scores for every declared hive site kind. */
+function hiveSiteCandidates(state: FarmState) {
+  const nearest = nearestSensitiveNeighbour(state);
+  const field = state.fields[0];
+  const pastureAcres = field?.pastureAcres ?? 0;
+  return HIVE_SITE_KINDS.map((siteKind) => {
+    const featureFactor =
+      siteKind === 'stock_route' && pastureAcres > 0
+        ? Math.max(0.2, Math.min(1, pastureAcres / 40))
+        : 1;
+    return {
+      siteKind,
+      ...assessHiveSiting(siteKind, {
+        ...(nearest === undefined
+          ? {}
+          : { neighbourDistanceKm: nearest.distanceKm }),
+        featureFactor,
+      }),
+      enablingTool: 'manage_bees',
+    };
+  });
+}
+
 /** Apiary quality. */
-function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
+function apiaryQuality(
+  state: FarmState,
+  colonyId: string,
+  seed: string,
+  apiaryRules?: {
+    readonly nectar_season_start_day: number;
+    readonly nectar_season_end_day: number;
+    readonly daily_nectar_flow_kg: number;
+    readonly daily_mite_growth?: number;
+  },
+) {
   const clock = state.clock;
   const entries = state.apiary.filter(
     (entry) => colonyId.length === 0 || entry.colony.id === colonyId,
@@ -839,6 +1018,8 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
     climate: state.climate,
     yearIndex: clock.yearIndex,
     day: clock.day,
+    events: state.events,
+    tick: clock.ticks,
   });
   const droughtActive = droughtActiveForState(state, clock);
   const droughtSeverity = droughtSeverityForState(state);
@@ -856,7 +1037,42 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
   const splitReference = validateRegisteredToolReference(
     'manage_bees action=split',
   );
+  const seamFieldByColony = new Map(
+    (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam.fieldId]),
+  );
+  const seamByColony = new Map(
+    (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam]),
+  );
+  const nearestSensitive = nearestSensitiveNeighbour(state);
+  const workWindowAssessment = assessWorkWindow(
+    state,
+    state.fields.some((field) => field.trafficable),
+    { activeEvents: state.events, completedTick: clock.ticks },
+  );
+  const smokeIndex = effectiveWorkWindowSmokeIndex(state, clock.ticks);
+  const smokeBasis =
+    state.extendedSystems?.workWindow === undefined
+      ? 'work-window seam not enabled'
+      : 'work-window seam';
   return entries.map((entry) => {
+    const seam = seamByColony.get(entry.colony.id);
+    const landscape = hiveSitingLandscape(state, seam, entry.placement);
+    const assessment = assessHiveSiting(landscape.siteKind, {
+      ...(nearestSensitive === undefined
+        ? {}
+        : { neighbourDistanceKm: nearestSensitive.distanceKm }),
+      featureFactor: landscape.featureFactor,
+    });
+    const activeSprayFieldId = state.workOrders.find(
+      (order) => order.operation === 'spray' && order.status === 'active',
+    )?.fieldId;
+    const noticeFieldId =
+      seamFieldByColony.get(entry.colony.id) ?? activeSprayFieldId;
+    const noticeDaysRemaining =
+      noticeFieldId === undefined
+        ? null
+        : pollinatorNoticeDaysRemaining(state, noticeFieldId, clock);
+    const sprayInFlight = activeSprayFieldId !== undefined;
     const grade =
       entry.honeyGrade === undefined
         ? honeyGradeFromHiveState({
@@ -866,6 +1082,7 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
               entry.colony.chemicalResidueViolation === true,
             smokeTaintPct: entry.smokeTaintPct,
             healthPct: entry.colony.healthPct,
+            forageWeatherStress: entry.forageWeatherStress,
           })
         : { grade: entry.honeyGrade };
     const prior = entry.buyerStanding;
@@ -880,15 +1097,40 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
           })
         : { score: prior.score, band: prior.band };
     const gate = splitGate(entry, clock.ticks);
-    const water = colonyWaterObservation(entry.colony);
+    const water = colonyWaterObservation(entry.colony, {
+      ...(weather === undefined ? {} : { tMaxC: weather.tMaxC }),
+      droughtSeverity: droughtActive ? droughtSeverity : 0,
+    });
     // One shared, state-derived readout so the published index uses the same
     // resolved weather, seam-field bloom, smoke and drought as settlement
     // instead of a calendar bloom and a fabricated 10 C / 0 C day (BEE-01).
-    const projection = forageReadoutFor(state, entry, seed);
+    const projection = forageReadoutFor(state, entry, seed, apiaryRules);
     const forage = projection.forageIndex;
+    const storedQuality = apiaryStorageQuality({
+      moisturePct: entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+      floralPurityPct:
+        entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
+      smokeTaintPct: entry.smokeTaintPct ?? 0,
+      tempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+      humidityPct:
+        entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+      days: entry.storageDays ?? 0,
+    });
+    const gradeRank: Record<string, number> = {
+      A: 0,
+      B: 1,
+      C: 2,
+      processing: 3,
+    };
+    const effectiveHoneyGrade =
+      (gradeRank[storedQuality.grade] ?? 0) > (gradeRank[grade.grade] ?? 0)
+        ? storedQuality.grade
+        : grade.grade;
     return {
       colonyId: entry.colony.id,
       honeyGrade: grade.grade,
+      effectiveHoneyGrade,
+      saleGrade: effectiveHoneyGrade,
       honeyMoisturePct: entry.honeyMoisturePct ?? null,
       honeyFloralPurityPct: entry.honeyFloralPurityPct ?? null,
       buyerStanding: standing,
@@ -909,42 +1151,117 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
         entry.honeyWithdrawalUntilTick !== undefined &&
         entry.honeyWithdrawalUntilTick > clock.ticks,
       placement: entry.placement ?? null,
+      siteKind: landscape.siteKind,
+      sitingCode: assessment.code,
+      sitingHazardFactor: entry.sitingHazardFactor ?? assessment.hazardFactor,
+      sitingLandscapeBasis: landscape.basis,
+      sitingDerivedFromLandscape: landscape.derived,
+      sitingAssessment: assessment,
       splitReady: gate.ready,
       splitBlockers: gate.blockers,
       winterRisk: deriveWinterRisk(entry),
       geographyBasis: entry.geographyBasis ?? null,
       forageDearthTicks: entry.forageDearthTicks ?? 0,
+      forageWeatherStress: entry.forageWeatherStress ?? 0,
       choreCount: entry.choreCount ?? 0,
       choreCapacityBound: (entry.choreCount ?? 0) > APIARY_CHORE_PHASE_CAP,
       directChargeChores: true,
       inBloom: projection.bloomActive,
+      nectarWindow: projection.nectarWindow,
+      nectarSeason: projection.nectarSeason,
       waterL: water.waterL,
       waterStressed: water.waterStressed,
       forageIndex: forage,
+      flyable: projection.flyable,
+      groundedReason: projection.groundedReason,
+      forageGates: projection.forageGates,
+      smokeIndex,
+      smokeRestrictIndex: SMOKE_RESTRICT_INDEX,
+      smokeTaintOnsetIndex: SMOKE_TAINT_ONSET_INDEX,
+      smokeBasis,
+      workWindow: workWindowAssessment,
+      projectedHoneyFlowKgPerDay:
+        Math.round(
+          apiaryRules.daily_nectar_flow_kg *
+            (entry.placementFactor ?? 1) *
+            forage *
+            (projection.bloomActive ? 1 : 0.3) *
+            1000,
+        ) / 1000,
+      contractSettlementProjection: (() => {
+        const contract = (state.apiaryContracts ?? []).find(
+          (candidate) =>
+            candidate.status === 'accepted' &&
+            candidate.colonyIds.includes(entry.colony.id),
+        );
+        if (contract === undefined) return null;
+        return {
+          contractId: contract.id,
+          endDay: contract.endDay,
+          forageIndex: forage,
+          droughtSeverity: droughtActive ? droughtSeverity : 0,
+          standFloweringDays: contract.standFloweringDays ?? 0,
+          bloomOverlapDays: contract.bloomOverlapDays ?? 0,
+          note: 'accepts settlement on endDay Night from the forage index, anthesis-heat loss on the target field, bloom overlap and spray coordination',
+          enablingTool: 'manage_bees action=inspect_contracts',
+        };
+      })(),
+      weather:
+        weather === undefined
+          ? null
+          : {
+              tMaxC: weather.tMaxC,
+              tMinC: weather.tMinC,
+              windMs: weather.windMs,
+              precipMm: weather.precipMm,
+            },
       varroaSeasonFactor:
         Math.round(varroaSeasonFactor(clock.day, weather?.tMaxC) * 1000) / 1000,
       miteDynamics: {
         accumulatedMiteGrowth: entry.miteTreatment?.accumulatedMiteGrowth ?? 0,
-        predictedThresholdDay: null,
+        predictedThresholdDay: predictMiteThresholdDay({
+          startDay: clock.day,
+          startMiteLevel: entry.colony.miteLevel,
+          healthPct: entry.colony.healthPct,
+          dailyMiteGrowth: apiaryRules?.daily_mite_growth ?? 0.001,
+          yearIndex: clock.yearIndex,
+          seed,
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          ...(state.events === undefined ? {} : { events: state.events }),
+          tick: clock.ticks,
+        }),
         treatmentWindowOpen:
-          entry.colony.miteLevel > 0.3 &&
+          entry.colony.miteLevel > WINTER_RISK_MITE_THRESHOLD &&
           (entry.honeyWithdrawalUntilTick === undefined ||
             entry.honeyWithdrawalUntilTick <= clock.ticks),
         withdrawalUntilTick: entry.honeyWithdrawalUntilTick ?? null,
       },
       droughtSeverity: droughtActive ? droughtSeverity : 0,
       smokeTaintPct: entry.smokeTaintPct ?? null,
-      sitingHazardFactor: entry.sitingHazardFactor ?? null,
-      driftExposureFactor: driftExposureForPlacement(
+      // Static placement proximity stays separately named; the live tick
+      // exposure (persisted from the last spray pass) is the readout agents
+      // plan around.
+      placementDriftExposureFactor: driftExposureForPlacement(
         entry.placement,
         nearestTargetDistanceKm ?? undefined,
       ),
+      driftExposureFactor: entry.driftExposureFactor ?? 0,
+      pollinatorNoticeActive: noticeDaysRemaining !== null,
+      noticeDaysRemaining,
+      sprayInFlight,
       storedGrade: entry.storedGrade ?? null,
       storageLossPct: entry.storageLossPct ?? null,
       storageTempC: entry.storageTempC ?? null,
       storageHumidityPct: entry.storageHumidityPct ?? null,
-      enablingTool:
-        gate.ready && splitReference.ok ? 'manage_bees action=split' : null,
+      storageDays: entry.storageDays ?? 0,
+      storageClimate: entry.honeyStorageClimate ?? 'ambient',
+      storageClimateNote:
+        'storage climate is a per-day exponential moving average of the seeded daily weather, updated on the Night tick while honey is held; the harvested lot takes the worse of the hive grade and this storage grade',
+      enablingTool: water.waterStressed
+        ? 'manage_bees action=water'
+        : gate.ready && splitReference.ok
+          ? 'manage_bees action=split'
+          : null,
     };
   });
 }
@@ -1264,7 +1581,9 @@ function invokeE2(
           state,
           colonyId,
           context?.seed ?? state.configId,
+          context?.catalog?.apiary.colony,
         ),
+        candidateSites: hiveSiteCandidates(state),
       },
     };
   }

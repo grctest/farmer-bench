@@ -1,39 +1,46 @@
-# Stage 7 - Failure modes and recovery
+# Stage 7 — Failure modes and recovery
 
-**Scenario:** seed `wasp-audit-2026`, standard ruleset, corn on `F-001`; each rejection exercised conceptually against the current source. Not run.
-**Verdict:** partial. Every documented rejection is specific, happens before any ledger or inventory write, and returns the input state. Recovery is mostly possible, but the exhausted-lot rejection is not recoverable by the default call path, and several rejections carry no recovery detail.
+**Verdict: Functional in source — every named rejection is specific and
+non-destructive; the field-level duplicate guard has no committed test.**
 
-## Evidence matrix
+## Failure matrix
 
-| Failure | Code and source | Destructive? | Recoverable? | Evidence class |
-|---|---|---|---|---|
-| Six active releases | `RECORD_CAP_EXCEEDED` (`beneficials.ts` 152-154) | no (before ledger) | yes: wait for expiry, which frees the cap | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` (172-174) | no | yes: earn/borrow cash | source-verified |
-| Insufficient inventory (explicit lot) | `INSUFFICIENT_INVENTORY` (162-164) | no | yes: order the product or omit the lot id | source-verified |
-| Exhausted matching lot (implicit) | `INSUFFICIENT_INVENTORY` (165-167) | no | **no** by the default call: the zero-quantity lot still matches first (WSP-02) | source-verified |
-| Invalid target pest / crop | `INCOMPATIBLE_BENEFICIAL` (145-147); no pest argument exists | no | yes: choose a hosting crop | source-verified |
-| Expired release | not an error: the record is inactive (`isActiveBeneficialRelease` 75-84) | no | yes: release again | source-verified |
-| Duplicate same-day release | `PRECONDITION_FAILED` + `DUPLICATE_RELEASE` (handler 1745-1759) | no | yes: next day, or a different organism | source-verified |
-| Unknown field / product | `UNKNOWN_FIELD` (140); `UNKNOWN_PRODUCT` (142, handler 1738) | no | yes: correct the id | source-verified |
-| No crop | `NO_ACTIVE_CROP` (143-144) | no | yes: plant first | source-verified |
-| Missing required args | boundary `VALIDATION_ERROR` with named path (`registry.ts` 563-566; dispatcher 1362-1381) | no | yes | source-verified |
+| Case | Condition | Result code / data | Destructive? | Recovery | Class |
+|---|---|---|---|---|---|
+| Six-release cap | `active.length >= MAX_BENEFICIAL_RELEASES_PER_FIELD` | `RECORD_CAP_EXCEEDED` (`beneficials.ts:150-154`) | no — returns original state before ledger/lot | wait for expiry or use another field/beneficial | `source-verified`; committed-artifact test at `tests/unit/biofixes-beneficials.test.ts:114` |
+| Insufficient cash | `cashCents < costCents` | `INSUFFICIENT_FUNDS` (`beneficials.ts:168-170`) | no | sell grain / draw credit / smaller field | `source-verified` |
+| Insufficient inventory (explicit lot) | explicit `lotId` missing or `quantity < 1` | `INSUFFICIENT_INVENTORY` (`beneficials.ts:156-166`) | no | omit `lotId` (cash-only path) or `order_input` a matching lot | `source-verified`; lot behaviour covered at `tests/unit/biofixes-beneficials.test.ts:152` |
+| Invalid target pest | `beneficialId` not a key of `BENEFICIAL_PROFILES` | `UNKNOWN_PRODUCT` with `{fieldId, beneficialId}` (`field-work.ts:1890-1892`) | no | list from the catalogue; no valid ids returned (PW-09) | `source-verified` |
+| Incompatible crop | crop has no targeted guild (`beneficialTargetsCrop` false) | `INCOMPATIBLE_BENEFICIAL` (`beneficials.ts:145-147`) | no | choose a matching crop field | `source-verified`; test at `tests/unit/biofixes-beneficials.test.ts:189` |
+| No active crop | `cropStand` undefined | `NO_ACTIVE_CROP` (`beneficials.ts:144`) | no | plant first | `source-verified`; test at `:241` |
+| Duplicate same-day release | `beneficialReleasedToday` | `PRECONDITION_FAILED` with `data.code:'DUPLICATE_RELEASE'` (`field-work.ts:1897-1910`) | no — checked before `releaseBeneficials` | wait a day | `source-verified`; only the greenhouse path is tested (`biofixes-beneficials.test.ts:335`), field path untested (PW-09) |
+| Expired release | window ended or year changed | no error; the record is inactive, suppression returns 1, and a new release is allowed (`isActiveBeneficialRelease`) | no | release again | `source-verified`; cap reset test at `:88` |
+| Unknown field | no matching `fieldId` | `UNKNOWN_FIELD` (`beneficials.ts:136`) | no | use `get_fields` | `source-verified` |
+| Duplicate registration | n/a | n/a — one entry at `field-work.ts:1876`; `TOOL_BY_NAME` would throw at load | n/a | n/a | `source-verified` |
 
-## Complete trace
+## Recovery and error classification
 
-| Layer | Observed | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Tool/schema | required alternatives produce a named-path validation error for an empty call | `registry.ts` 563-566; `tool-validation.ts#validateToolArgs` 252 | source-verified |
-| Registration/availability | the tool is present in M/A/E | `registry.ts#availableToolsForState` 1054-1088 | source-verified |
-| Handler | duplicate guard before the engine; failure returns the input state | `field-work.ts` 1745-1796 | source-verified |
-| Engine mutation | every domain gate precedes `postLedgerEntry` | `beneficials.ts` 140-197 | source-verified |
-| Scheduler/Night caller | none | - | - |
-| Persisted state/invariants | no partial write: the result state is only built on success (201-216) | `beneficials.ts` 201-216 | source-verified |
-| Observation | codes are registered; no recovery hints in the payload | `tool-codes.ts` 263-264, 272, 428, 443, 530, 615; handler 1796 returns `{fieldId, beneficialId}` only |
-| Ledger/NAV settlement | untouched on every rejection | `beneficials.ts` 140-174 | source-verified |
+- The named codes are registered in `src/farmbench/tools/tool-codes.ts`
+  (`RECORD_CAP_EXCEEDED` at :542, `INCOMPATIBLE_BENEFICIAL` at :283/:787,
+  `INSUFFICIENT_INVENTORY` at :274/:788, `INSUFFICIENT_FUNDS` at :273,
+  `UNKNOWN_PRODUCT` at :455, `DUPLICATE_RELEASE` at :673/:950).
+  `INSUFFICIENT_FUNDS` maps to the canonical `INSUFFICIENT_CASH`
+  (`LEGACY_TOOL_CODE_ALIASES`, `tool-codes.ts:69`), so it is a domain
+  rejection, not a harness fault.
+- Refusals are returned as `{ state, code, data }`; nothing is posted, so the
+  farm state is byte-identical on failure.
+- The dispatcher's content-addressed idempotency cache
+  (`runner/dispatcher.ts:939`) prevents a retried identical call in the same
+  round from charging twice.
+- The cap counts active releases only, so a refused seventh release leaves the
+  six existing records intact.
 
-## Findings touched
+## Gaps
 
-- **WSP-02 (High):** after a matching lot reaches quantity 0 the default release is permanently rejected; passing a different non-empty lot id is the only workaround and the schema does not advertise that.
-- **WSP-11 (Low):** the schema admits `beneficial` and `inventoryLotId`, but the field handler reads neither. `beneficial` alone fails the required-alternative clause (safe but confusing, since the property is listed); `inventoryLotId` is silently ignored, so the release may consume a different lot or none.
-- Minor (Low, folded into stage 2/7 notes): `INSUFFICIENT_FUNDS` publishes no required/available cents, the cap rejection publishes no active count or soonest expiry, and `INCOMPATIBLE_BENEFICIAL` publishes no target/crop explanation. Recovery still exists via `scout_field`, the observation catalogue and `get_inventory`.
-- The six-release cap is per field and counts only active records, so it cannot permanently brick a field; the year boundary clears it.
+- **PW-02:** the stage gate is missing — a paid release after the vegetative
+  stage is accepted and charged but cannot be effective at settlement.
+- **PW-09:** refusal payloads are thin (`{fieldId, beneficialId}`), do not
+  list valid ids or a recovery/enabling tool, and the field duplicate guard is
+  not covered by a committed test.
+- **PW-06:** a later-day repeat of the same active beneficial is accepted and
+  charged; only the same-day duplicate is refused.

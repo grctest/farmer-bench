@@ -1,71 +1,37 @@
 # Stage 9 — Observation and alerts
 
-Verdict: **partially functional** (two Medium sunflower-parity gaps, DBS-01/DBS-02).
+**Stage verdict: Partially functional.** The current pressure, threshold, stage window and next enabling tool are disclosed through several surfaces; however the scouting record's pressure basis differs from the persisted infection basis (SCL-04), the forecast alert cannot cross its own threshold (SCL-06), and harvest explanation omits the disease (SCL-07).
+Evidence: source-verified.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon. All evidence
-`source-verified`.
+## Surfaces that expose sclerotinia state
 
-## Gate matrix
-
-| Gate | Result | Basis |
+| Surface | Content | Source |
 |---|---|---|
-| Exposed | pass | `scout_field`, `get_field_status`, `get_spray_stop_status`, `get_observation`, `get_crop_guide` all registered |
-| Reachable | pass | read tools are phase `*`; alerts published in observation tail |
-| Executed | pass | scouting publishes profile/threshold; alerts published via `observe-views.ts#allAlerts`-equivalent array |
-| Effective | pass (dry_bean) / **partial** (sunflower) | sunflower pressure hidden in two status tools; no sunflower spray-window deadline |
-| Observable / recoverable | pass but incomplete | severity/action and enabling tool `spray_field` present; sunflower needs parity fixes |
-| Settled / durable | pass | observations are reads; alerts are derived from persisted state |
-| Repeatable / economical | pass (static) | deterministic from state |
+| `get_field_status` | `crop.id/stage`, `infectionPressure`, `leafWetnessHours`, `predictedFloweringDay`, `rotationPathogenPressure`, derived `sclerotiniaPressurePct` for hosts | `observe-views.ts:5037-5050` |
+| `get_spray_stop_status` | `sclerotiniaPressure` from the stand, plus resistance trajectory (advisory) | `observability.ts:2970+`, `3031` |
+| `scout_field` | `disease` (noised generic), `epidemiology` (`profileId`, `pressure`, `pressureSource`, `actionThreshold`, `treatment.{treat, economicThreshold, currentPressure}`, `forecast`, `advisoryOnly`), plus the scouting record | `field-work.ts:836-849`, `field-work-advisory.ts:116-260` |
+| `scout_field_visit` | paid noisy observation, `treatment` derived from the noisy read, `scoutingHistory` entry | `info-economy.ts:709-860` |
+| `get_scouting_history` | combined walks and paid visits | `info-economy.ts:872` |
+| threshold alert `pest:threshold:<field>:<profile>` | pressure vs economic threshold, `enablingTool: 'spray_field'`, advisory basis disclosed when using the flat crop-value proxy | `pests.ts:749-840` |
+| head-rot alert `crop:head_rot:<field>` | persisted `sclerotiniaDiseasePressure`, `enablingTool: 'spray_field'` | `observe-alerts.ts:1668-1686` |
+| crop spray window alert `crop:spray_window:<field>` | flowering-derived deadline and action pressure, `enablingTool: 'spray_field'` | `observe-alerts.ts:1691-1705`, `pests.ts:1420+` |
+| forecast alert `pest:forecast:<field>:<profile>` | next-day advisory pressure, `enablingTool: 'scout_field'` | `observe-alerts.ts:2445-2534` |
+
+The alert fan-in is in the observation tail: `pestObservationAlerts` is merged at `observe-views.ts:7640` and `pestForecastAlerts` at `7641`, both reached from `buildObservation` (`observe.ts:5519`). `buildObservation` is the single knob for prompts/tools/scoring.
+
+## Gaps
+
+- **SCL-04 (Medium).** `scout_field` writes `pressure = max(observed.weeds, observed.insects, observed.disease)` into `field.scoutingHistory` (`field-work.ts:944-952`). That value is the generic `pestPressureComponents` with noise, not the persisted infection pressure. But `pestObservationAlerts` (`pests.ts:787-801`) reads the stored `pressure`, and `sprayThresholdBlock` falls back to it. The `epidemiology.treatment` returned by the same scout uses the persisted infection pressure for diseases (`field-work-advisory.ts:162-180`). Consequence: the threshold alert can fire when the treatment decision says no, and vice versa. The persisted truth that settlement will price is not the one the alert reads.
+- **SCL-06 (Medium).** `pestForecastAlerts` (`observe-alerts.ts:2494-2503`) and the advisory `forecastPressure` (`field-work-advisory.ts:234-245`) call `pestDegreeDayPressure` with **one day's** GDD. `pestDegreeDayShare` divides by the seasonal 380 GDD threshold, so the thermal term is at most ~15/380 = 0.04 and forecast pressure cannot realistically reach the 0.2 action threshold for this profile. The forecast alert is effectively dead.
+- **SCL-07 (Medium).** `harvestExplainView` only includes the disease-pressure limiter/degree-day band for corn/soybean (`observe-views.ts:4528-4562`), so the dry bean sclerotinia loss is neither shown nor explained after the fact.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| Scouting discloses profile, threshold, pressure, stage | `field-work-advisory.ts#pestEpidemiologyAdvice` lines 257–288; `field-work.ts#scout_field` lines 824–840 | source-verified |
-| `pestObservationAlerts` published with `spray_field` enabling tool | `pests.ts#pestObservationAlerts` lines 735–800; spread into observation at `observe-views.ts:5077` | source-verified |
-| `crop:head_rot` alert covers **both** hosts | `observe-alerts.ts` lines 1411–1428 (`cropId === 'sunflower' || cropId === 'dry_bean'`) | source-verified |
-| `get_field_status` publishes `sclerotiniaPressure` for dry_bean **only** | `observability.ts` lines 696–705 (`cropId === 'dry_bean' ? … : null`) | source-verified |
-| `get_spray_stop_status` publishes `sclerotiniaPressure` for dry_bean **only** | `observability.ts` lines 2880–2892 (same gate) | source-verified |
-| No other tool publishes a sunflower `sclerotiniaPressure` | grep of `sclerotiniaPressure` in `src/farmbench` returns only `crop-quality.ts:883/1164/1168` and the two dry-bean-gated spots above | source-verified |
-| `CROP_SPRAY_WINDOWS` has no sunflower rule | `pests.ts#cropSprayWindowFor`/`CROP_SPRAY_WINDOWS` lines 1351–1392 — keys only `dry_bean`, `barley`, `potato` | source-verified |
-| `cropSprayWindowAlert` returns null for sunflower | `observe-alerts.ts:1444–1451` calls it with `cropId` = stand crop; rule lookup fails for sunflower | source-verified |
-| Settlement nonetheless uses the **dry-bean** window for sunflower protectant credit | `crop-completion-harvest.ts#sclerotiniaHarvestSettlement` lines 313–327 (`const sclerotiniaWindow = CROP_SPRAY_WINDOWS.dry_bean` for both hosts) | source-verified |
-| `get_crop_guide` alias map includes sunflower pod fill | `lat.md/tool-domains.md` documents `stageAliasMap` for dry_bean/soybean/canola/sunflower; source at `observability.ts#getCropGuide` | source-verified |
-| Alerts/enablement validated against registered names | `enabling-tool-integrity.ts#validateRegisteredToolReference`; `spray_field` registered in `field-work.ts` | source-verified |
-
-## Complete trace
-
-- **Public tool / action & schema:** `get_observation` (order 0), `get_field_status`
-  (1.5), `get_crop_guide` (7.5), `get_spray_stop_status` (1.96), `scout_field` (17.5).
-  Read-only tools are generated with narrowed key sets by `registry.ts`; paging caps
-  at 200 / 25 as documented in `lat.md/tool-catalog.md`.
-- **Registration & availability:** all phase `*`; no placeholder; `observabilityToolEntries`
-  in `observability.ts#observabilityToolEntries`.
-- **Handler:** `getFieldStatus` row builder in `observability.ts` lines ~600–724;
-  spray-stop handler lines ~2790–2896.
-- **Engine mutation:** none (read-only).
-- **Scheduler / Night caller:** alerts are assembled from persisted state in
-  `observe-alerts.ts`, called from `observe-views.ts` observation assembly.
-- **Persisted state / invariants:** observations derive from `field.cropStand`,
-  `field.scoutingHistory`, `state.workOrders`, catalog; no new persistence.
-- **Observation / alert:** `pestObservationAlerts`, `crop:infection`, `crop:head_rot`,
-  `crop:spray_window`; enabling tools `spray_field`, `get_spray_stop_status`,
-  `manage_work_windows`.
-- **Ledger / NAV:** none directly; the alert is what makes the treatment/NAV path
-  reachable in time.
-- **Exact symbols for the gaps:** `tools/registry/observability.ts#getFieldStatus`
-  row builder (line 697) and spray-stop handler (line 2880);
-  `engine/pests.ts#CROP_SPRAY_WINDOWS` / `#cropSprayWindowFor` (lines 1351–1392);
-  `engine/observe-alerts.ts` spray-window pressure gate (line 1434).
-
-## Findings referenced
-
-- **DBS-01 (Medium)** — sunflower sclerotinia pressure not published by the two
-  field-level status tools.
-- **DBS-02 (Medium)** — sunflower has no crop-bound fungicide-window alert/deadline
-  although settlement credits the dry-bean window for sunflower.
-- **Resolved since prior audit:** the prompt's post-remediation note holds —
-  `pestObservationAlerts` publishes and `pestTreatmentDecision` feeds the
-  threshold-alert path; the prior report's blanket "Stage 9 fully functional" is
-  narrowed here by the two host-parity gaps above, which are re-derived from current
-  source, not carried over from the prior report.
+| Gate | Claim | Source symbol | Class | Result |
+|---|---|---|---|---|
+| Observable | current pressure is exposed | `observe-views.ts:5037`, `observe-alerts.ts:1668` | source-verified | pass |
+| Observable | threshold + next tool are exposed | `pestObservationAlerts`, `scout_field` | source-verified | pass |
+| Observable | stage window + deadline are exposed | `cropSprayWindowAlert`, `observe-alerts.ts:1691` | source-verified | pass |
+| Consistent | alert/threshold use the settled pressure basis | `pests.ts:787`, `field-work.ts:944` | source-verified | **fail (SCL-04)** |
+| Reachable alert | forecast alert can cross 0.2 | `observe-alerts.ts:2494-2514` | source-verified | **fail (SCL-06)** |
+| Explained | harvest explains the loss | `observe-views.ts:4602` | source-verified | **fail (SCL-07)** |

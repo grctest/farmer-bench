@@ -1,27 +1,40 @@
 # Stage 5 — The bouquet value-added option
 
-**Verdict: Partial (Medium FG-03).** Evidence: **source-verified** / **committed-artifact** (register bands).
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Exposed | `bouquet` is a published `PROCESSING_LINES` profile: 1,800,000c capital, 160 kg/day, 40 min/kg, 60c/kg energy, 0.92 yield, 10-day shelf life, grade `bouquet`, input `flower` (aliases cut_flowers/sunflower_flowers), 4,200c/kg provisional register price. | `value-added-processing.ts#PROCESSING_LINES.bouquet` (`:157-169`) | source-verified |
-| Reachable | Requires `build_processing_line kind=bouquet` then `process_value_added_batch` on a flower bunch lot; distinct `processed_bouquet` finished lot. | `tools/registry/value-added-processing.ts:86-176`; `buildProcessingLine` (`:739`) | source-verified |
-| Executed | Consumes whole bunches via net-weight conversion; emits `VAL-LOT-<lineId>-...` kg lot with `processedFromLotId`, copied flower grade + `storageQuality`, labour/energy/packaging ledger. | `value-added-processing.ts:913-1189` | source-verified |
-| Effective | Own price via `finishedGoodPriceCentsPerKg('processed_bouquet')`; flower goods take the persisted-grade haircut at both outlets. | `value-added-processing.ts#finishedGoodPriceCentsPerKg` (`:206-214`); `market-channels.ts:1197-1222`; `markets.ts:195-207` | source-verified |
-| Caller proof | No caller price/grade accepted; cull lots diverted to disposal before processing. | `tools/registry/value-added-processing.ts:121-171` | source-verified |
-| As a step of grading | **No** — a second build + second batch with kg capacity, not an option of the grading bench. | `postharvest.ts:500-732` has no bouquet flag | source-verified |
+Is there an optional bouquet assembly step that consumes graded bunches plus packaging,
+adds its own labour/cost, produces a distinct value-added finished good with its own
+price, is reachable through an exact tool schema, cannot be minted free of input bunches,
+and prices from source state?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| Optional bouquet assembly consumes graded bunches + packaging | Partial (consumes raw flower bunches; `packaged` optional) | `processValueAddedBatch` |
-| Own labour/cost and distinct finished good with own price | Yes | profile + `:1019-1048` |
-| Reachable through an exact tool schema | Yes | `valueAddedToolEntries` |
-| Cannot mint bouquet free of input bunches | Yes (source lot + provenance required, `:1036-1038`) | `processValueAddedBatch` |
-| Source-derived bouquet price | Yes | `finishedGoodPriceCentsPerKg` |
-| Integrated as a grading-line option | **No** | bench has no bouquet step |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Line profile | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES.bouquet` | source-verified | `capitalCents 1,800,000`, `capacityKgPerDay 160`, `labourMinutesPerKg 40`, `energyCentsPerKg 60`, `yieldRatio 0.92`, `shelfLifeDays 10`, `grade 'bouquet'`, `inputProductId 'flower'`, aliases `cut_flowers`/`sunflower_flowers`, `salePriceCentsPerKg 4,200` |
+| Build | `build_processing_line` (`kind: 'bouquet'`) → `#buildProcessingLine` (`:785`) | source-verified | single registration; posts capital; `ALREADY_INSTALLED` / `INSUFFICIENT_FUNDS` guards |
+| Process | `process_value_added_batch` (`tools/registry/value-added-processing.ts:116`) → `#processValueAddedBatch` (`:945`) | source-verified | requires an owned line; refuses `cull` via `UNSOUND_LOT_GRADES`, refuse/dispose via `disposeRefusedLotForProcessing`; consumes only an existing inventory lot; cannot mint without input |
+| Price | `#finishedGoodPriceCentsPerKg` (`:211`) | source-verified | `processed_bouquet` → 4,200¢/kg engine register (no caller price) |
+| Output good | `outputLotId` `VAL-LOT-<lineId>-...`, `productId 'processed_bouquet'`, `unit 'kg'` | source-verified | distinct finished good; copies source `storageQuality` and grade |
+| Packaging | `packaged` boolean on `process_value_added_batch` | source-verified | +7 shelf-life days, 3¢/raw kg `PACKAGING_COST_CENTS_PER_KG`; optional and not forced by the bouquet profile |
+| Grade carry | `finishedGrade` (`:1150`) | source-verified | `flowerSource && source.grade` keeps the persisted florist grade; a graded bouquet prices on that grade |
+| Sale outlets | `sell_direct` (finished-price branch) / `sell_product` → `sellFinishedGoodLot` | source-verified | bouquet accepted at the engine price; grade haircut applied via `gradeMultiplier`/`GRADE_DISCOUNTS` |
+| Test evidence | `tests/unit/engine/enh-bouquet-grade.test.ts` | committed-artifact | pins that a `florist_a` bouquet sells above a `florist_c` bouquet at the same quantity |
 
-**Fix:** FG-03 — either add a `bouquet: true` option on the flower grading batch that consumes graded bunches, or publish the documented two-line chain (bench → bouquet line) in `get_value_added_status` with its enabling tools.
+## Trace
+
+- **Reachable**: `build_processing_line` (bouquet) → `process_value_added_batch(lineId, lotId)`
+  (a flower bunch lot) → `sell_direct`/`sell_product` on `processed_bouquet`.
+- **Cull guard**: the handler disposes a cull flower lot before processing; the engine also
+  refuses `UNSOUND_LOT_GRADES` (which includes `cull`).
+- **Caveat**: the bouquet line is a standalone value-added line, not a sub-stage of the
+  intended `flower_grading_line`, and it consumes any flower bunch lot, not specifically a
+  bench-graded/packed one.
+
+## Status
+
+- **Outcome: functional in source** (reachable, caller-proof price, defined input/cost,
+  no free minting); it does not require the bench to have run first (FG-05) and there is no
+  packing stage on the bench (FG-07).
+- Evidence class: `source-verified` + `committed-artifact` (test); runtime unprobed.
+

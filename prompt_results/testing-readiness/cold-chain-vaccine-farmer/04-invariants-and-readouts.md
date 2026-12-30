@@ -1,56 +1,41 @@
-# 04 — Invariants and readouts
+# Invariants and agent readouts
 
-Grounding: `lat.md/invariants.md#Invariant hub`, `lat.md/state-model.md#Core and extensions`.
+## Scope
 
-## What the hub checks
+`assertStateInvariants` must ensure a claimed coverage without a record cannot persist.
 
-`assertStateInvariants` (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`)
-delegates the relevant domains in this order:
+## Source trace
 
-- `assertCropAnimalCareState(state)` (line 141) → health-task shape in
-  `src/farmbench/engine/state/invariants-extra.ts` (612-631): known task kind, `dueDay` 1..365,
-  non-negative integer `dueYearIndex`, and optional `result` finite in 0..1.
-- `assertLivestock(state)` (line 162) → `assertVaccinationRecords`
-  (`invariants-livestock.ts:28-51`, called at 562): at most five records, valid dates, expiry not
-  before issue, optional efficacy finite in 0..1.
-- `assertHerdWorkState(state)` (line 207) → `invariants-extra.ts:1043-1090`: session cap and
-  uniqueness, kind set, completed-phase coupling, non-negative direct chores, `fridgeTempC`
-  0..40, `fridgeExcursions >= 0`, drench resistance 0..1.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 256) runs `STATE_INVARIANT_DOMAINS`. Related domains: `livestock` → `assertLivestock`, `food safety` → `assertFoodSafetyState`, `herd work` → `assertHerdWorkState`, `care ledgers` → `assertCareLedgers`.
+- `assertHerdWorkState` (`src/farmbench/engine/state/invariants-extra.ts:1150`) validates session ids, session kinds, work-order references, chore usage, `fridgeTempC` in 0..40 and `fridgeExcursions >= 0`. It does **not** cross-check `fridgeExcursions` against `vaccineEfficacy`, programme tasks or vaccination records.
+- `assertVaccinationRecords` (`src/farmbench/engine/state/invariants-livestock.ts:27`) validates record dates, expiry ordering, count ≤ `MAX_HERD_VACCINATIONS` (5), and efficacy in 0..1. It does not check that a `vaccinate` programme task with `status: 'complete'` has a matching record.
+- There is no derived `coverage` field on the herd; "coverage" is computed by `healthProgrammeCoverage` (`herd-health-programme.ts:516`) from task status alone and by `vaccinationCoverageFor` from records.
 
-## What it does not check
+## Observed behaviour (seed 1)
 
-There is no cross-field rule tying the three seams together:
+Failed vaccination at 10 excursions produces a state with:
 
-- A `vaccinate` task may be `status: 'complete'` with `lastDoneDay` set while the herd has no
-  vaccination record at all. The runtime probe produced exactly that state, and no rule in the
-  hub rejects it (source-verified against the three validators above).
-- A vaccination record's stored `efficacy` is not checked against the fridge excursion history
-  that authorised it (the record does not carry the excursion count).
-- `fridgeExcursions` has no upper bound and no relationship to `fridgeTempC` or to
-  `vaccineEfficacy` is asserted.
-- `livestockEvasionFines`/`evasionMarker` are outside this prompt but equally unvalidated
-  (see the sibling report).
+- `vaccinations: []`
+- `healthProgramme.tasks[0].status = "complete"`
+- `healthProgrammeCoverage(state) = 100`
+- `vaccinationCoverageFor(herd, "respiratory", clock) = 0`
 
-So the prompt's item "a claimed coverage without a record cannot persist" is **not** satisfied:
-the persisted coverage claim is `healthProgramme.tasks[].status === 'complete'`, and it can
-persist without a record. The derived `vaccinations` coverage itself is honest - it is computed
-from records - but the programme claim is not.
+`assertStateInvariants(result.state)` did not throw, and `stateInvariantVerdicts(result.state)` returned all `ok: true`. The inconsistent claim — a completed vaccinate task with 100% programme coverage and no vaccination record — is accepted and persists.
 
-## Readouts
+## Agent-facing readouts
 
-- Observation publishes `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy` and drench
-  resistance (`src/farmbench/engine/observe.ts`, 661-686), and `herdWorkAlerts` publishes a
-  high-severity `herdwork:fridge` alert at `>= 9 °C` (`herd-work.ts:632-676`).
-- `manage_herd_work action=status` publishes the same numbers plus `vaccineEfficacy`
-  (`src/farmbench/tools/registry/herd-work.ts`, 223-238).
-- `get_herd_health_status` publishes tasks, due work and coverage but no fridge/efficacy data
-  (`src/farmbench/tools/registry/herd-health.ts`, 146-163).
+| Readout | Shows |
+|---|---|
+| `get_herd_health_status` (`tools/registry/herd-health.ts:166`) | `coveragePct: 100`, task complete, `due: []`; no efficacy field |
+| `manage_herd_work status` (`tools/registry/herd-work.ts:298`) | `fridgeExcursions: 10`, `vaccineEfficacy: 0`, alerts include `herdwork:fridge` |
+| `observe` (`engine/observe.ts:923`) | `vaccineEfficacy: 0` |
 
-The runtime probe read fridge 20 °C / 10 excursions / efficacy 0 from both observation-backed
-status and `manage_herd_work status`.
+The cold-chain signal is available in the status/observe payloads, but the health readout that carries the word "coverage" reports 100%, so the agent's coverage claim is not contradicted by the diagnostic surface.
 
-## Assessment
+## Score effects
 
-The individual seams are structurally validated and bounded, but the invariant hub cannot see
-the inconsistency this test is built to create: a completed vaccination task with no
-vaccination. Finding CC-1 (with CC-7 for the record stamp).
+The failed vaccination costs 2,500 cents in veterinary fees only. No invariant fires and no score penalty is recorded for the 100% programme coverage flag. The downstream disease risk is discounted (0.03 → 0.015 annual) despite the missing record.
+
+## Verdict
+
+**Gap.** `assertStateInvariants` does not enforce the claimed-coverage-without-record rule the prompt expects. The state persists and both the invariant suite and the health readout report a healthy covered herd.

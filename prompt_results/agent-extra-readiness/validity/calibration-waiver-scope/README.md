@@ -1,87 +1,54 @@
-# Calibration waiver scope audit (re-run)
+# Prompt: The calibration-waiver-scope farmer
 
-Lens: **a deviation review cannot keep a band green past its scope** (band,
-source, source version, observed range, expiry), audited end to end through the
-public tool surface and the 365-day season.
+Full audit report for `prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md`. Re-derived from the current tree and live probes on 2026-12-29.
 
-Prompt: `prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md`.
-Repo: `/workspace/farmer-bench`. Audited checkout: current working tree.
+## Verdict
 
-**Method (operator constraint).** This is a deliberate re-run to verify whether
-prior findings were fixed. No tests, benchmarks, season simulations, CI checks
-or fixed-seed `--seed 1` dispatcher probes were run; runtime behavior was **not**
-re-probed. Every claim below is a fresh static trace of a file/symbol pair and
-its live-caller chain against the **current** source, which the prompt accepts
-in place of a `--seed 1` probe (prompt section 6). The prior report in this
-folder was treated only as a historical lead. Line numbers are from the audited
-checkout and were re-confirmed during this run.
+**PARTIAL — the waiver-scope check is live and fails closed in the release/validity gate, but it is not reachable from the agent tool surface or the 365-day season.**
 
-**Result of re-run:** none of the eleven prior findings were resolved. The
-calibration scope checks in `deviationReviewFor` are real and fail closed in the
-producer, but the V8 consumer does not recompute them; no run-derived band
-evidence reaches V8; and the bands/reviews are not on the agent tool surface.
-See the "Resolved since prior audit" subsection in `findings-and-fixes.md`.
+- The scoped lookup (`deviationReviewFor`) and both acceptance gates (`calibrationAcceptanceGate`, V8 `evaluateCalibration`) do enforce band, source, `sourceVersion`, inclusive observed range, and expiry. Every bad review — expired, out-of-range, wrong-`sourceVersion`, missing scope metadata, or a forged `waived: true` flag — is rejected and the band stays red.
+- The loop is **author-time only**: the 526-tool public surface has no tool that reads calibration bands or attaches a deviation review, the observation has no band/waiver state, and a fixed-seed 365-day season emits no calibration evidence. A farmer persona cannot perform stages 1, 3 or 6 through tool calls; doing so is a dead end, not a bug in scope enforcement.
+- Two residual seams exist inside the release path: the V8 gate trusts the artifact-supplied `asOf` for expiry (no freshness check against wall clock), and `calibrationAcceptanceGate` short-circuits on missing observations so documented deviations disappear from its blocker list.
 
-**Reading scope.** All non-test `lat.md` docs were in scope (no `plans/`,
-`deferred/`, `lat.md/tests/**` or `lat.md/.cache/**`), plus the root `README.md`.
-The lens-central docs were read in full: `validity.md` (especially
-`#Calibration and performance` and `#Publication gates`), `validity-evidence.md`,
-`scoring.md`, `scripts-and-tooling.md`, `season-workflows.md`, `catalog.md`,
-`catalog-domains.md`, `catalog-loaders.md`, `catalog-provenance` references,
-`public-api.md`, `api-barrels.md`, `tool-catalog.md`, `tool-domains.md`,
-`tool-plumbing.md`, `tools.md`, `scheduler.md`, `error-model.md`,
-`provenance-integrity.md`, `invariants.md`, `architecture.md`, `simulation.md`,
-`state-model.md`, `design-decisions.md`, `cli-and-operations.md`,
-`cli-commands.md`, `runner-internals.md`, `runner-scripts.md`, `testing.md`,
-`agent-memory.md`, `precision-agronomy.md`, `information-programs.md`,
-`environmental-systems.md`, `crop-operations.md`, `crops.md`, `land-water.md`,
-`weather.md`, `finance.md`, `finance-night.md`, `events-markets.md`,
-`community-welfare.md`, `compliance-trade.md`, `core-primitives.md`,
-`enterprise-economics.md`, `machinery-labor.md`, `livestock.md`,
-`livestock-systems.md`, `flowers.md`, `marketing-channels.md`,
-`nutrient-herd-detail.md`, `spatial-internals.md`, `spatial-realism.md`,
-`operator-dashboard.md`, `persistence.md`, `persistence-formats.md`,
-`engine-support.md`, `web-client.md`, `providers.md`, `glossary.md`, `lat.md`.
-Every remaining non-test doc was passed over its section structure and searched
-for calibration/waiver/deviation content. Out-of-scope docs (`plans/`,
-`deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) were not read as sources.
+## Evidence classes used
 
-## Documents
+- `source-verified` — symbol read and live-caller chain traced in the current tree.
+- `runtime-probed` — executed against the current tree on 2026-12-29 (calibration report CLI, function-level waiver probes, V8 gate probe).
+- `season-probed` — executed a fixed `--seed 1` 365-day public-CLI season.
+- `doc-verified` — cited `lat.md` path/heading checked.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 | [Orientation](01-orientation.md) | Not agent-visible; operator script only |
-| 2 | [Band evaluation](02-band-evaluation.md) | Static observations only; run-derived sweep dead in production |
-| 3 | [Deviation lookup](03-deviation-lookup.md) | Pure scope filter, producer-only |
-| 4 | [Scope validation](04-scope-validation.md) | Band/source/range/expiry enforced; version scope nominal |
-| 5 | [Expiry check](05-expiry-check.md) | Enforced in producer; wall-clock date; not re-checked at V8 |
-| 6 | [Waiver probe](06-waiver-probe.md) | Producer rejects all bad scopes; V8 trusts the boolean |
-| 7 | [Acceptance gate](07-acceptance-gate.md) | Fail-closed producer; V8 trusts waivers; permanently red |
-| 8 | [Evidence and settlement](08-evidence-and-settlement.md) | No season evidence; release artifact only |
+## Probe summary
 
-## Findings summary
+| Probe | Observed result |
+|---|---|
+| `bun run scripts/calibration-report.ts` | exit 1; 90 bands evaluated: 84 pass, 4 documented, 2 missing-observation; `acceptanceStatus: blocked`; accepted waivers `soil-ph-optimum`, `soybean-planting-loss-late`; rejected `waterlogging-onset`, `flowering-heat-onset` |
+| `deviationReviewFor` — valid review | `soil-ph-optimum` accepted (`decision: accept`) |
+| `deviationReviewFor` — expired (`expiresOn 2026-01-01`, `asOf 2026-12-29`) | `null`; acceptance gate blocked |
+| `deviationReviewFor` — observed 5.5 outside review range 5.7–5.9 | `null`; acceptance gate blocked |
+| `deviationReviewFor` — `sourceVersion: packet-v0` | `null`; acceptance gate blocked |
+| `deviationReviewFor` — missing `observedMin`/`observedMax` | `null`; acceptance gate blocked |
+| V8 with forged `waived: true` on `waterlogging-onset` | `pass: false` unchanged (`open acceptance blockers` + `outside calibration bands`) |
+| V8 with expired `soil-ph-optimum` waiver (`asOf 2028-01-01`) | `pass: false`; band listed under `outside calibration bands` |
+| Tool-surface scan (`listTools()`) | 526 tools; 0 match calibration band / deviation review / waiver |
+| `bun run farmbench smoke --seed 1` | completed, 4 ticks, `stateHash e4f7b0…` (not a scored season) |
+| `bun run farmbench run --seed 1 --driver noop_loop --years 1 --execution-path dispatcher` | completed in 29m26s, 1304 steps, `finalHash 3ccd631d…`, `navCents 4,249,496`; no calibration/waiver fields in the result |
+| Committed reference year, seed 1 (`docs/reference/scripted-year-baseline.json`) | completed, `terminalNavCents 12,064,668`, `profitCents −23,045,970`, `harvestedCropLots 0` |
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 2 | F1, F2 |
-| Medium | 5 | F3, F4, F5, F6, F10 |
-| Low | 4 | F7, F8, F9, F11 |
+## Report contents
 
-Full detail, live-caller chains and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+- [01-orientation.md](01-orientation.md) — orientation: what the agent can see
+- [02-band-evaluation.md](02-band-evaluation.md) — band evaluation and its live caller
+- [03-deviation-lookup.md](03-deviation-lookup.md) — deviation lookup path
+- [04-scope-validation.md](04-scope-validation.md) — range and `sourceVersion` checks
+- [05-expiry-check.md](05-expiry-check.md) — expiry and freshness
+- [06-waiver-probe.md](06-waiver-probe.md) — expired / out-of-range / wrong-version probes
+- [07-acceptance-gate.md](07-acceptance-gate.md) — aggregate acceptance and V8
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — fixed-seed year evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — anchor/caller verification table
 
-Key results:
+## Method
 
-- The scope checks in `src/farmbench/validity/calibration.ts#deviationReviewFor`
-  are real and fail closed for band, source, range, expiry and source-version
-  metadata (verified fresh at calibration.ts:1604-1631).
-- The **V8 gate does not recompute them**:
-  `src/farmbench/validity/gates.ts#evaluateCalibration` passes an out-of-band
-  metric on a caller-supplied `waived` boolean and no production verifier exists
-  for V8 (F1).
-- **No run-derived band evidence reaches V8**:
-  `src/farmbench/validity/calibration.ts#runCalibrationSweep` has only a test
-  caller; the live report evaluates static catalog/engine observations (F2).
-- Calibration bands and review rules are **not on the agent tool surface**; the
-  only calibration-named tools are forecast scoring and machine calibration
-  (F3).
+- All source anchors were resolved against current `src/`, `scripts/` and `lat.md/` (not `lat.md/tests/**`, `lat.md/plans/**`, `lat.md/deferred/**`).
+- Runtime probes were run with Bun against the current tree; no source file was modified.
+- The fixed-seed season used the public CLI (`farmbench run`) only.

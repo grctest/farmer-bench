@@ -1,33 +1,44 @@
-# Stage 11 — Cold chain: holding conditions, decay and decay-to-price
+# Stage 11 — Cold chain: ideal conditions, decay by condition, decay-to-price
 
-**Result: fully functional** (CF-A7 Low — capacity not checked at cut). Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `build_structure` (`structureKind:'flower_cooler'`, `tools/registry/structures.ts`), `manage_storage action=hold_flowers` (`storage.ts#1758`), `get_storage_status`, `sell_direct`, `repair_structure`. |
-| Exposed / schema | `build_structure` has a closed schema (`flower_cooler` among allowed kinds); `hold_flowers` ignores caller temperature/humidity/grade/price keys (`storage.ts#1814-1821`). |
-| Reachable | `buildFlowerCoolerStructure` posts capital and creates a bunch-denominated structure (`capacityUnit:'bunch'`, `bunchCapacity:2400`, holdingTempC 3.5, holdingRhPct 92.5) linked to a service-tracked asset; `flowerCoolingGate` refuses holding with `COOLING_REQUIRED` (no cooler → `build_structure`, unserviceable → `repair_structure`). |
-| Handler / engine | `holdFlowers` writes the cooler's setpoints and `storageStructureId` onto the lot after `flowerCoolerCapacityGate` (COOLER_FULL). `flower-quality.ts#advanceFlowerQuality` decays vase life/turgor/damage by persisted temperature and RH (12 C / 70% defaults; no-cooler 24 C / 55%), downgrading at 35%/65% of initial vase life or 45%/25% damage, and forcing cull at zero vase life / 75% damage. |
-| Night caller | `crop-quality.ts#advanceStoredCropQuality` (1264-1358) is the single decay writer, called from `agronomy.ts#2196` and `market-system.ts#createMarketSystem`; it reads the linked structure's `holdingTempC`/`holdingRhPct`/condition, stamps `lastFlowerDecayOrdinal`, and regrades/quantises the lot in place. |
-| Decay-to-price | `settleFloristDemand` uses `persistedFlowerSaleGrade(lot)` (decayed by Night) and `flowerLotHoldingFailed` → cull; `settledLotPriceCents` applies the florist haircut, so a warm-held lot earns strictly less. `valueCents` is haircut by `keep` at each decay step. |
-| Grain-path guard | `flowerLotMassPathRefusal`/`bushelOnlyLotBlock` refuse flower lots on bin/moisture/self-heating paths; `advanceStoredCropQuality` routes ornamental lots to `advanceFlowerQuality`, never US-number/rote labels. |
-| Persisted state / invariants | `lot.storageQuality.{flowerQuality, holdingTempC, holdingRhPct, storedYearIndex, storedDay, lastFlowerDecayOrdinal}`, `storageStructureId`, structure `bunchCapacity/condition`; storage invariants validate. |
-| Observation / alert | `get_storage_status` publishes flower lots with vase-life remaining, grade, holding setpoints and enabling tools; `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED` notices via `advanceFlowerEnterpriseNight`; officer alerts for unserviceable cooler (`observe-alerts.ts#2675`). |
-| Ledger / NAV | Cooler build posts capital; `flowerCoolerOperatingCostCents` posts nightly energy/handling (`FLOWER_COOLER_OPERATING_MEMO_PREFIX`); NAV counts the structure at conditioned resale basis. |
-| Evidence | **source-verified**. |
+Bunch-denominated cooler capacity, published holding temp/RH, hard cooling gate, nightly decay from persisted conditions, decay reaching price, no grain moisture logic on bunches.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Bunch-denominated cooler with holding temp/RH/capacity | `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC/#flowerCoolerStructures/#buildFlowerCoolerStructure` | source-verified |
-| Nightly decay driven by persisted temp/RH | `flower-quality.ts#advanceFlowerQuality`; `crop-quality.ts#advanceStoredCropQuality` (live from agronomy + market-system) | source-verified |
-| Hard cooling gate | `flowerCoolingGate` in `applyFlowerHarvestCompletion` (queues `COOLING_REQUIRED`) and `holdFlowers`/`sell_direct` | source-verified |
-| Decay reaches sale price | `flower-enterprise.ts#settleFloristDemand` persisted grade; `settledLotPriceCents` grade haircut | source-verified |
-| Grain moisture/self-heating not applied to bunches | `market-sale-paths.ts#bushelOnlyLotBlock`, `advanceStoredCropQuality` ornamental branch | source-verified |
-| Capacity gate live — but not at cut | `storage.ts#1803` and `observe-alerts.ts#2687`; absent in `crop-completion.ts#1459` | source-verified |
+| Exposed | pass | `build_structure` kind `flower_cooler`; `manage_storage action=hold_flowers`; `get_storage_status` cooler readout |
+| Reachable | pass | `FLOWER_COOLER_BUILD_SPEC` 2,400 bunches, 3.5 °C / 92.5% RH, 400,000c capital; `buildFlowerCoolerStructure` |
+| Executed | pass | `holdFlowers` writes `storageStructureId` + setpoints; `advanceStoredCropQuality` runs in the Night agronomy pass |
+| Effective | partial | `flowerCoolingGate` refuses/queues cuts without a serviceable cooler; capacity is checked only in `holdFlowers`, not at cut (F-02) |
+| Observable | pass | `get_storage_status` + `flowerDecayProfile` (`nextGrade`, `decayPerDay`, penalties); `flowerCoolerAlerts` |
+| Settled/durable | pass | `storageQuality.holdingTempC/Rh`, `lastFlowerDecayOrdinal`, `flowerQuality` persisted; invariants validate |
+| Repeatable | pass | nightly decay idempotent per day ordinal; grade only moves down |
 
-**Finding CF-A7 (Low)** — cooler capacity gate is not applied at cut booking/completion.
-Exact fix in `findings-and-fixes.md`. Cooler capacity (2,400) also contributes to CF-A2.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `build_structure` (`flower_cooler`), `manage_storage` (`action: hold_flowers`), `get_storage_status` | source-verified |
+| Schema | `hold_flowers {lotId}`; caller `holdingTempC`/`holdingRhPct`/`grade`/`priceCents` echoed as `ignoredArgs` | source-verified |
+| Registration | `src/farmbench/tools/registry/structures.ts` (line ~478), `.../storage.ts` (line 2299, 2598) | source-verified |
+| Availability predicate | `flowerCoolingGate` (structure exists, not failed, condition > threshold); `flowerCoolerCapacityGate` (bunches) | source-verified |
+| Handler | `holdFlowers`; `buildFlowerCoolerStructure` | source-verified |
+| Engine mutation | `advanceStoredCropQuality` (flower branch) → `advanceFlowerQuality`; `flowerDecayProfile` read | source-verified |
+| Scheduler/Night caller | `agronomy.ts#createAgronomySystem` night pass calls `advanceStoredCropQuality(inventory, clock, structures, state)` | source-verified |
+| Persisted state/invariants | `InventoryStorageQualityState.{flowerQuality, holdingTempC, holdingRhPct, lastFlowerDecayOrdinal}`; `invariants-sensing-marketing-water.ts#validFlowerQuality` | source-verified |
+| Observation/alert | `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED` notices (`advanceFlowerEnterpriseNight`); cooler full/service alerts | source-verified |
+| Ledger/NAV | cooler capital booking; nightly `FLOWER_COOLER_OPERATING_MEMO_PREFIX` energy/handling posts; grade downgrade shrinks quantity/value in place | source-verified |
+| Exact symbols | `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC`, `#FLOWER_COOLER_CAPITAL_CENTS`, `#buildFlowerCoolerStructure`, `#flowerCoolingGate`, `#flowerCoolerCapacityGate`, `#flowerLotCoolingGate`; `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`, `#flowerDecayProfile`, `#NO_COOLER_TEMPERATURE_C`, `#NO_COOLER_RH_PCT`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`; `src/farmbench/tools/registry/storage.ts#holdFlowers`; `src/farmbench/engine/flower-enterprise.ts#advanceFlowerEnterpriseNight` | source-verified |
+
+## Detail
+
+- Ideal: 3.5 °C / 92.5% RH → `temperaturePenalty = 0`, `humidityPenalty = 0`, `decayPerDay = 1`; no-cooler fallback 24 °C / 55% RH → `temperaturePenalty = 3`, `humidityPenalty = 0.75` → `decayPerDay = 4.75` (fast).
+- Decay-to-price: `advanceFlowerQuality` down-steps grade at 65% / 35% of initial vase life or 25% / 45% damage and forces `cull` at zero vase life or 75% damage; sale paths price `persistedFlowerSaleGrade` through `GRADE_DISCOUNTS`. A warm-held lot visibly earns less and is refused by the florist outlet (only the cull channel / disposal accepts it).
+- Grain logic avoided: the flower branch returns before the storability/moisture/produce branches; `storageQuality.storability` is stamped 1 and grain moisture/test-weight are null.
+- **CF-02 / F-02:** the cut gate checks only `flowerCoolingGate` (serviceability). A cut larger than the 2,400-bunch cooler succeeds; the excess bunches cannot be held (`COOLER_FULL`) and decay at 24 °C.
+
+## Status
+
+**Partially effective** — cold chain, nightly decay and decay-to-price are live; cut is not capacity-gated (F-02). Evidence: `source-verified`; runtime not probed.

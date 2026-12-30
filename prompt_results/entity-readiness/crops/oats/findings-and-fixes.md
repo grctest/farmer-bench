@@ -1,53 +1,160 @@
-# Findings and fixes — oats
+# Findings and fixes
 
-All findings are **source-verified** against current `src/` files. Severity per the
-prompt: Critical (core-loop blocker / state corruption / harness crash / money mint),
-High (advertised capability dead, materially misleading, economically exploitable or
-major compliance gap), Medium (partial mechanic, hidden state or material agent
-friction), Low (localized schema/document/helper drift). Runtime behaviour was **not
-re-probed**; no finding claims a runtime success.
+Re-derived on 2026-12-29 from current source for `prompts/plan-prompt/crops-05-oats.md`.
+Evidence class: `source-verified` only. No runtime probe was performed.
 
-| ID | Severity | Finding (source-verified) | Exact file/symbol fix | Positive / negative regression |
-|---|---|---|---|---|
-| OA-01 | **High** | The `food_grade_oats` specialty programme declares `moisture_record` and `test_weight_record` in `documents`, but `specialtyIdentityGates` has no gate for either document (only `variety_record`, approved SKU, `isolation_record`, `cleanout_log`, `off_type_sample`, `refuge_record`, stewardship audit). The +75¢/bu food-grade premium can therefore settle without the declared moisture/test-weight evidence. The lot's own moisture/test weight still price most outlets via `settledLotPriceCents`, but the specialty contract's documented compliance gates are inert, and `lotQualityPricingInputs` never passes `severeMoisturePct`. | `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`: add `moistureRecord` and `testWeightRecord` booleans, e.g. `const moisture = !has('moisture_record') || (typeof record.moisturePct === 'number' && record.moisturePct <= 13); const testWeight = !has('test_weight_record') || (typeof record.testWeightLbPerBu === 'number' && record.testWeightLbPerBu >= 32);`; extend `SpecialtyIdentityRecord` with those two fields; include both in `allMet` and in `specialtyIdentityFailures`; derive them in `src/farmbench/tools/registry/markets-specialty.ts#deriveIdentityRecord` from the persisted lot (`moisturePct`, `testWeight`/grain-handling band), never from caller args. | **Positive:** an in-spec, documented oats lot earns the 75¢/bu food-grade premium; a 12.5% / 32 lb lot passes. **Negative:** an 18% or sub-32 lb lot (or one missing either record) fails the gate and is downgraded to feed / spot at the 0.8× fallback with a named rejection code. |
-| OA-02 | **Medium** | The market catalog exposes `spot_elevator` and `food_hub` to oats, but `coop_contract.crop_ids` and `direct_csa.crop_ids` omit `oats`. Two of the four channels named in the prompt (co-op contract and direct/CSA) cannot accept oats, so their +2% / +22% premiums are unreachable. `food_hub` (+8%) and the `food_grade_oats` specialty premium do exist. | `src/farmbench/catalog/data/markets/markets.json`: add `"oats"` to the `crop_ids` arrays of the `coop_contract` and `direct_csa` channels (mirror the `food_hub` entry). Catalog hash/provenance will change; update any pinned catalog hash evidence. | **Positive:** `sell_spot` / direct-channel settlement of an oats lot through `coop_contract` and `direct_csa` succeeds at the channel premium. **Negative:** an unsupported channel still returns a specific `UNKNOWN_CHANNEL`/crop-not-served rejection rather than minting cash. |
-| OA-03 | **Medium** | The Jul 5–25 oats harvest window is advisory only: `outsideCatalogWindowWarning` is explicitly "Non-blocking", and `createHarvestWorkOrder` merely appends the warning to an otherwise successful booking. Early/late harvest is priced (moisture dock, shatter, mould) but never refused, so the published window is a display fact rather than an enforced gate. | `src/farmbench/tools/registry-work-order-harvest.ts` (harvest booking, ~line 625): either enforce a hard refusal outside the catalog window with an `OUTSIDE_HARVEST_WINDOW` rejection code and an enabling tool, or — if advisory-by-design is intended — publish that policy explicitly in `src/farmbench/tools/registry/observability.ts#getCropGuide` `catalogDetail` (`harvestWindowAdvisory: true`) so the agent is not misled. | **Positive:** a Jul 10 harvest books normally; a Jul 28 harvest is visibly flagged/blocked per chosen policy. **Negative:** a Jul 28 booking cannot silently claim an in-window lot grade/moisture. |
-| OA-04 | **Low** | `cropUptakeBaseline.oats.targetYield = 100 bu/ac` while the catalog ceiling is 90 bu/ac, and its `nitrogenKgHa = 99` (~88 lb/ac) exceeds the catalog's 60 lb/ac N reference. `smallGrainNitrogenRecommendation` correctly publishes 60 lb/ac, but the biological uptake profile is built for a larger crop than the ceiling permits. Realized uptake is scaled by realized yield, so this is calibration drift, not a production blocker. | `src/farmbench/engine/nutrient-demand.ts#cropUptakeBaseline.oats`: set `targetYield: 90` and reconcile `nitrogenKgHa` toward the 60 lb/ac (≈67 kg/ha) reference, or add an explicit `basis: 'biological-demand'` note distinguishing the higher demand curve from the agent-facing recommendation. | **Positive:** a 90 bu/ac ceiling lot reconciles its N uptake with the 60 lb/ac guidance. **Negative:** a 60 bu/ac lot is not over-debited by a 100 bu/ac baseline. |
-| OA-05 | **Low** | The prompt-named `estimateFieldHarvestMoisturePct` has no production caller; live harvest settlement and `get_field_status` use `estimateCalibratedHarvestMoisturePct` (same module) via `estimateHarvestMoisture` / `predictedHarvestMoistureFor`. The capability is live, but the named helper is not the authority. | Route production callers through `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` (or have it delegate to the calibrated helper), **or** update the implementation map / tool catalog to name `estimateCalibratedHarvestMoisturePct` as the live authority. | **Positive:** the named helper's output matches settled lot moisture. **Negative:** changing only the named helper cannot silently desync settlement. |
-| OA-06 | **Low** | Straw byproduct: `L-<order.id>-STRAW` is minted, but the dedicated anti-double-count helpers `strawIncomeOnceKey`/`strawIncomeAlreadyPosted` and `STRAW_INCOME_POST_KEY` have no callers. Straw is sold only through the generic `sell_product` livestock-product path; inventory consumption prevents a literal double sale, but the intended once-only income stamp is dead. | Wire `src/farmbench/engine/market-sale-paths.ts#strawIncomeAlreadyPosted` / `strawIncomeOnceKey` into the `straw-bedding` sale branch of `src/farmbench/tools/registry/markets.ts#sellProduct`, stamping `incomePostedStamp` on the sold lot before posting `other_income`; or delete the dead helpers and document that inventory consumption is the sole guard. | **Positive:** a straw lot sold once posts `other_income` once. **Negative:** a replay/retry cannot post straw income twice or re-sell a zero-quantity lot. |
-| OA-07 | **Low** | Most oats catalog provenance rows are `estimate`/`low` (calendar, gdd, seeding, economics, nitrogen), but `getCropGuide#catalogDetail` does not expose per-field confidence; only `get_observation` carries an evidence summary. An agent cannot tell that the 90 bu ceiling / 400¢ price / 1,100 GDD are provisional. | `src/farmbench/tools/registry/observability.ts#getCropGuide`: add `provenance: catalogCrop.provenance` to `catalogDetail` (and/or an `evidenceStatus: 'provisional'` label on `cropGuide`). | **Positive:** the guide marks the 400¢/bu and 90 bu/ac figures as estimate/low. **Negative:** a `usda_nass`-backed field is not mislabelled as estimate. |
+## Critical
 
-## Resolved since prior audit
+None found in current source.
 
-The prior report in this folder was treated as a historical lead only. The following
-prior findings are **resolved in current source** and are **not re-reported as open**:
+## High
 
-- **Prior OA-02 (0.85 final stand not applied to yield).** Now live:
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` computes
-  `yieldPopulationFactor = planterPopulationFactor * crop.planting.typical_final_stand_fraction`
-  (lines ~1025–1026) for **all** crops; `src/farmbench/engine/crop-zone-commit.ts` and
-  `src/farmbench/engine/crop-zones.ts#plantZone` pass `finalStandFraction` for zoned stands.
-- **"No co-op or CSA oats outlet" (partial resolution).** `food_hub` now includes oats,
-  providing a direct premium channel. The `coop_contract` and `direct_csa` omission is
-  reported above as OA-02 (narrowed, not a full resolution).
-- **Advisory legacy stress helper.** `waterStressKyDiagnostics` is now called from
-  `observe-alerts.ts`, `observe-views.ts` and `tools/registry/observability.ts`, so water
-  stress reaches published diagnostics. (Prompt "Current implementation notes".)
-- **Caller-controlled sale pricing.** `settledLotPriceCents` is the sale authority; no
-  caller price reaches cash at `sell_spot`, specialty, direct, elevator or forward paths.
-- **`MULCH_BONUS_CROPS`.** Now in `timing-curves.ts` and consumed at harvest by
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (~line 999).
-- **Grain handling profile resolution.** `grainHandlingCropIdFor` resolves oats' 32 lb/bu
-  profile rather than a missing-profile default (resolved; confirmed current source).
+### F-01 — Oats harvest window (Jul 5–25) is advisory, not enforced
 
-## Not a finding (verified live, source-verified)
+- **Evidence:** `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` only applies
+  `OUTSIDE_HARVEST_WINDOW` to `dry_bean`, `sugar_beet`, or crops with
+  `harvest.year_offset >= 1`. `src/farmbench/catalog/data/crops/oats.json` publishes
+  `harvest.kind = "date_range"`, `window` Jul 5–25, `year_offset: 0`, so the gate returns
+  `null` for oats and an agent may harvest on any mature day (earlier or later than the
+  catalog window). Only maturity latency, shatter (`shatterLossFactor`), moisture and
+  harvest delay penalties price timing.
+- **Impact:** the catalog advertises a hard window that the dispatcher never enforces;
+  `get_crop_guide` / `get_field_status` publish a window that is not actionable as a
+  rejection. Economically meaningful only through downstream loss curves, not the window.
+- **Fix:** in `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock`, include `oats`
+  alongside `dry_bean`/`sugar_beet` (or make the gate apply to every
+  `harvest.kind === 'date_range'` crop with a same-year window), returning
+  `OUTSIDE_HARVEST_WINDOW` with `enablingTool: 'end_day'`.
+- **Positive regression:** a mature oats stand harvested on Jul 4 is refused with
+  `OUTSIDE_HARVEST_WINDOW` and no lot; an order on Jul 26 is refused the same way.
+- **Negative regression:** an oats harvest booked on Jul 10 (inside Jul 5–25) still
+  succeeds and produces the expected grade/moisture lot; a `dry_bean`/`sugar_beet`
+  booking is unchanged.
 
-- The 16% severe-moisture gate is enforced at `sell_spot` via
-  `elevatorMoistureDisposition` → `ELEVATOR_REJECTED` with `dry_batch` as enabling tool.
-- The 32 lb/bu test weight drives `mycotoxinCoefficientForProfile`
-  (`Math.min(1.6, 50/testWeight)`), `grainTestWeightBand`, `harvestGradeForCrop`,
-  seeding conversion and the grain-handling shrink profile.
-- The nurse-crop companion role is a persisted state seam (`INTERCROP_PROFILES.oats_nurse`,
-  `plant_intercrop`), not a catalog label.
-- Straw byproduct lot is minted at harvest with a deterministic id and own quantity;
-  `stubble_crop` changes residue recovery.
+### F-02 — Food-grade oats contract documents are not gated at settlement
+
+- **Evidence:** `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`
+  (`food_grade_oats`, lines ~779–802) lists `moisture_record` and `test_weight_record`
+  and promises "Deliver at 12–13% moisture and at or above the 32 lb/bu test-weight band".
+  `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` only evaluates
+  `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge` and `audit`; it never reads
+  `lot.moisturePct` or `lot.testWeight`. A 15.5% / 31 lb/bu lot (below the 16% shared
+  severe moisture gate in `assertLotSaleable`) can therefore settle with the +75 c/bu
+  `premiumCentsPerBu` once the paperwork is filed.
+- **Impact:** the advertised food-vs-feed grading distinction for oats is economically
+  exploitable; the contract premium is earned on paperwork alone.
+- **Fix:** at the `food_grade_oats` settlement gate (in `specialtyIdentityGates` or the
+  market-specialty settlement caller), require persisted `moisturePct` in the catalog
+  `ideal_harvest_moisture_pct` band (12.5–13%) and `testWeight >= 32`, otherwise fall
+  back to the feed/spot band at `CONTRACT_FALLBACK_FACTOR` and persist the refusal reason.
+- **Positive regression:** a contracted oats lot at 15.8% moisture or 30 lb/bu test
+  weight settles at the feed/spot 0.8× fallback, not the premium.
+- **Negative regression:** a contracted food-grade oats lot at 12.5% and 32 lb/bu earns
+  the recorded premium exactly once.
+
+## Medium
+
+### F-03 — No small-grain pest/disease profile for oats
+
+- **Evidence:** `src/farmbench/engine/pests.ts#PEST_PROFILES` has no `oats` entry;
+  `fusarium_head_blight.cropIds` is `['winter_wheat', 'barley']` and the generic label
+  table (`src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS`) has no
+  oat-specific disease label. `sprayThresholdBlock` skips the scouting requirement where
+  a crop has no pest profile (`sprayThresholdBlock` in
+  `src/farmbench/tools/registry/field-work-resistance.ts`).
+- **Impact:** oats cannot experience in-season disease pressure or scouting-gated spray
+  decisions; the "small-grain disease profile" dependency named by the audit does not
+  exist for oats.
+- **Fix:** add an `oats`/small-grain rust or head-blight profile in
+  `PEST_PROFILES` (or extend `fusarium_head_blight.cropIds` with `oats`) and an
+  oats-labelled fungicide entry so `scout_field` is required before spraying.
+- **Positive regression:** after a wet flowering period with a pest profile present, an
+  unscouted oats spray is refused with `SCOUT_REQUIRED` and `enablingTool: scout_field`;
+  scouting then permits the spray.
+- **Negative regression:** with no profile/pressure the same bookings behave as today.
+
+### F-04 — `coop_contract` and `direct_csa` channels do not accept oats
+
+- **Evidence:** `src/farmbench/catalog/data/markets/markets.json` includes `oats` in
+  `spot_elevator.crop_ids` and `food_hub.crop_ids` only. `coop_contract.crop_ids` and
+  `direct_csa.crop_ids` omit `oats`.
+- **Impact:** two of the four named sale paths in the audit framing do not exist for
+  oats; only spot and a certified food hub can buy it. Agent discovery through
+  `cropSaleRedirectFor` / `sell_direct` sees a narrower set than documented.
+- **Fix:** add `"oats"` to `coop_contract.crop_ids` and `direct_csa.crop_ids` (or
+  document the reduced oats outlet set in `lat.md/marketing-channels.md`).
+- **Positive regression:** `sell_direct` accepts an `oats` lot through `coop_contract`
+  or `direct_csa` at their posted terms/premiums.
+- **Negative regression:** an uncertified oats lot is still refused by `food_hub`
+  (`local_csa` gate) and a non-oats crop is unaffected.
+
+### F-05 — Oats nutrient uptake baseline targets 100 bu/ac above the 90 bu/ac ceiling
+
+- **Evidence:** `src/farmbench/engine/nutrient-demand.ts#UPTAKE_BASELINES.oats` has
+  `targetYield: 100` (`bu/ac`), while `src/farmbench/catalog/data/crops/oats.json` sets
+  `yield_ceiling.quantity: 90`. `cropNutrientYieldScale` divides realized yield by
+  `targetYield`, so at the 90 bu/ac ceiling uptake demand is scaled to 0.90 of the
+  published baseline instead of 1.0.
+- **Impact:** the modeled N/P/K demand and `nitrogenStressFactor` input understate the
+  crop's own published baseline by ~10% at ceiling.
+- **Fix:** set `UPTAKE_BASELINES.oats.targetYield` to `90` (or derive it from the catalog
+  yield ceiling in one authority).
+- **Positive regression:** a 90 bu/ac oats stand resolves `cropNutrientYieldScale === 1`
+  and full baseline uptake; a 45 bu/ac stand resolves 0.5.
+- **Negative regression:** other crops' baselines are unchanged.
+
+## Low
+
+### F-06 — Straw byproduct has no registered sale outlet
+
+- **Evidence:** `src/farmbench/engine/crop-completion-harvest.ts` mints a `straw-bedding`
+  lot for `straw_yielding` crops (oats included) with a NAV value
+  (`STRAW_BEDDING_CENTS_PER_KG`), but no market channel lists `straw-bedding` and
+  `strawIncomeOnceKey` / `strawIncomeAlreadyPosted` in
+  `src/farmbench/engine/market-sale-paths.ts` have no production caller. Straw remains an
+  inventory/bedding asset.
+- **Fix:** either add a `straw-bedding` sale path (with the once-key idempotency guard) or
+  document that oats straw is NAV/bedding-only.
+- **Positive regression:** selling a `straw-bedding` lot posts income once; a replay is
+  refused.
+- **Negative regression:** grain-lot sale and straw NAV remain unaffected.
+
+### F-07 — `weatherYearFor` exported with zero production caller
+
+- **Evidence:** `src/farmbench/engine/weather.ts#weatherYearFor` is exported and appears
+  only at its declaration in `src/`.
+- **Fix:** wire a caller or drop the citation/export.
+- **Positive regression:** a test asserts the helper is used by the weather-year read.
+- **Negative regression:** removing the helper leaves existing weather hashes unchanged.
+
+### F-08 — Test-only `advanceStandDayWithClimate` cited as a live authority
+
+- **Evidence:** `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` is
+  referenced only by `tests/unit/engine/phenology.test.ts`; the live per-day authority is
+  `src/farmbench/engine/phenology.ts#advanceCropStandTick`.
+- **Fix:** keep the audit documentation accurate (the implementation note already names
+  `advanceCropStandTick` as live); no source change required unless the prompt is fixed.
+- **Positive regression:** the live tick path test asserts stage advance via
+  `advanceCropStandTick`.
+- **Negative regression:** the test-only helper is not removed from the test seam.
+
+### F-09 — Oats inherits the 60 °C grain drying-air ceiling
+
+- **Evidence:** `src/farmbench/engine/drying.ts#maxDryingAirTempCForCrop` special-cases
+  only `dry_bean` (35 °C), so oats resolves to `MAX_DRYING_AIR_TEMP_C` (60 °C). The
+  catalog handling note says oats' limited hull protection makes mould risk high when
+  warm, but there is no oats-specific drying-temperature ceiling.
+- **Fix:** add an oats ceiling if the published agronomy requires it; otherwise
+  document the shared ceiling in `lat.md/crop-operations.md`.
+- **Positive regression:** a state-persisted dryer setting above the oats ceiling
+  produces `heat_damaged`.
+- **Negative regression:** a 60 °C drying run on oats is unchanged.
+
+## Notes
+
+- Every finding above is `source-verified` against the current tree. None is
+  `runtime-probed`.
+- Resolved items confirmed in current source and not re-reported: caller-controlled
+  sale pricing (`settledLotPriceCents`), `MULCH_BONUS_CROPS` containing `oats` and
+  consumed at harvest, grain-handling profile resolution for oats, and
+  `waterStressKyDiagnostics` being live in observation/views/tools.

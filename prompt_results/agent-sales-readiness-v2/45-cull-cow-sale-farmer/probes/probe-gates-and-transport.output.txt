@@ -1,0 +1,6 @@
+standstill: STANDSTILL_BLOCK {"herdId":"H-SS","reason":"arrival 0 days ago: standstill blocks the quick sale","enablingTool":"manage_livestock action:standstill_status","daysRemaining":6,"withdrawalTicksRemaining":0,"blockingTreatmentId":null,"blockedIds":[]}
+withdrawal: WITHDRAWAL_BLOCKED {"herdId":"H-WD","reason":"herd H-WD sale blocked by withdrawal gate","enablingTool":"manage_livestock action:inspect","withdrawalTicksRemaining":8,"blockingTreatmentId":"TRT-H-WD-0","withdrawalCause":{"treatmentId":null,"product":null,"ticksRemaining":8,"daysRemaining":2},"blockedIds":[]}
+careful net: 371691 poor net: 262735 violation: true
+standing before: {"buyerId":"livestock_buyer","score":50,"band":"neutral","priceMultiplier":1,"termsMultiplier":1,"deliveryMissPenaltyCents":0,"blacklisted":false,"blacklistCause":null,"reputationScore":50,"deliveryStanding":null} after: {"buyerId":"livestock_buyer","score":54,"band":"neutral","priceMultiplier":1.004,"termsMultiplier":1.008,"deliveryMissPenaltyCents":0,"blacklisted":false,"blacklistCause":null,"reputationScore":54,"deliveryStanding":null}
+ledger balanced: yes
+cash: 10634426

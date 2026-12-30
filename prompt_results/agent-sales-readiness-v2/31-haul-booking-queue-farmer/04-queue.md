@@ -1,27 +1,110 @@
-# Stage 4 — Queue
+# 04 — Queue
 
-**Question:** does `elevatorQueueThroughput` produce a real wait that delays settlement?
+**Stage question:** does `elevatorQueueThroughput` produce a real wait that
+delays settlement?
 
-**Docs:** `lat.md/marketing-channels.md#Elevator and freight`, `lat.md/machinery-labor.md#Scheduler capacity and state invariants`.
+## Evidence class
+
+- Source: `source-verified`
+- Runtime: `runtime-probed`, seed `1` (`run/probe-haul.ts`,
+  `run/probe-loop.ts`)
+
+## What the design intends
+
+`lat.md/marketing-channels.md#Elevator and freight` says
+`elevatorQueueThroughput` and `elevatorQueueWaitHours` bound delivery.
+`lat.md/events-markets.md#Markets and prices` says quotes and settlement are
+state-derived.
+
+## What the code does
+
+- `elevatorQueueThroughput` (`src/farmbench/engine/elevator.ts:534`):
+  unloading capacity = `ELEVATOR_UNLOADING_RATE_BU_PER_HOUR` (500) ×
+  `ELEVATOR_OPERATING_HOURS_PER_DAY` (10) = 5,000 bu/day; it returns
+  `acceptedOfferedBu`, `deferredOfferedBu` and
+  `queueWaitHours = remainingQueueBu / 500` (`elevatorQueueWaitHours`,
+  `elevator.ts:518`).
+- `elevatorQueueCost` (`elevator.ts:132`) prices the wait at
+  `TRUCK_QUEUE_IDLE_CENTS_PER_HOUR = 4500`.
+- `unifiedReceivingQueue` (`logistics.ts:598`) adds
+  `bookedDeliveryBu` + `competitorQueueBuForDay(state, day)` (no destination
+  argument) and returns the wait and idle cost.
+- **Settlement path (`settle_elevator`):** computes the queue (`logistics.ts:1747`),
+  refuses with `DELIVERY_DEFERRED` when
+  `queue.throughput.deferredOfferedBu > 0` (`:1759`), and posts the idle cost
+  to the ledger (`:2093-2111`, `Elevator queue idle: <lot>`), reporting
+  `queueCostCents` and `netRevenueCents = finalRevenue - queueCostCents`.
+- **Haul path (`haul_load`):** computes the same queue (`logistics.ts:1175`)
+  and reports `queuedBu`, `queueWaitHours`, `queueIdleCents`, `acceptedBu`,
+  `deferredBu` in the result (`:1352-1353`) but only posts **freight**
+  (`:1309-1330`).
+- **`sell_spot` with `enforceDelivery`:** computes the queue
+  (`markets-tool-sell-spot.ts:733`), refuses `DELIVERY_DEFERRED` and posts
+  `queueIdleCostCents` (`:765-786`).
+
+## Runtime probe (seed 1, day 200)
+
+`run/probe-haul.ts` — haul 892 bu against a 5,000 bu coop booking:
+
+```json
+{
+  "code": "OK",
+  "queuedBu": 8108,
+  "queueWaitHours": 6.216,
+  "queueIdleCents": 27972,
+  "acceptedBu": 0,
+  "deferredBu": 892,
+  "freightCents": 777,
+  "cashDeltaAfterHaul": -777
+}
+```
+
+`run/probe-loop.ts` — after that single haul, `settle_elevator` on the receipt:
+
+```json
+{ "code": "DELIVERY_DEFERRED", "queueWaitHours": 4.432,
+  "deferredBu": 892, "queuedBu": 7216, "cashDelta": 0 }
+```
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/elevator.ts#elevatorQueueThroughput` allocates one receiving day deterministically: unloading capacity = `ELEVATOR_UNLOADING_RATE_BU_PER_HOUR (500) × ELEVATOR_OPERATING_HOURS_PER_DAY (10)` = 5,000 bu; it returns `processedQueueBu`, `acceptedOfferedBu`, `remainingQueueBu`, `deferredOfferedBu` and `queueWaitHours`.
-- **source-verified** It has live callers: `elevatorQueueCost` (used by `haul_load`, `settle_elevator`, `sell_spot`) and `elevatorBuyerAlternatives` (ranking). `elevatorQueueWaitHours` is used by `elevatorQueueThroughput` and `sell_spot`.
-- **source-verified** The deferred verdict is a real settlement block: `settle_elevator` returns `DELIVERY_DEFERRED` when `deferredOfferedBu > 0` before posting a sale.
-- **probe-verified (P2)** A 2,400-bu processor booking with an 800-bu haul produced `queuedBu 6600`, `queueWaitHours 3.2`, `acceptedBu 0`, `deferredBu 800` on the haul (the haul still succeeded), and `settle_elevator` then refused with `DELIVERY_DEFERRED {queuedBu: 5800, queueWaitHours: 1.6, deferredBu: 800}` until the leftover booking expired.
+- The wait is computed from state, is deterministic, and is real money at
+  settlement: `settle_elevator` posts the idle cost and can refuse with
+  `DELIVERY_DEFERRED`.
+- A load larger than the whole day's unloading capacity (5,000 bu) is deferred.
 
-## What is broken or missing
+## What is broken for an agent
 
-- **probe-verified (P2, P3) / source-verified** The wait never costs anything on a settling sale. `queueWaitHours = remainingQueueBu / rate`, and a load is accepted only when `acceptedOfferedBu > 0`, which requires `processedQueueBu < 5,000` and therefore `remainingQueueBu = 0`. Whenever the wait is positive, `acceptedOfferedBu` is zero and `settle_elevator` returns `DELIVERY_DEFERRED` before charging `queueCostCents`. In probe P3 the post-miss settlement reported `queueWaitHours 0, queueCostCents 0`. The `queue_idle` ticket line is structurally always zero.
-- **source-verified** `haul_load` computes `queue = elevatorQueueCost(...)`, exposes `queueIdleCents` in its result, and posts nothing. The 14,400c reported in P2 is an advisory number with no ledger effect.
-- **source-verified** `sell_spot`'s queue uses `bookedDeliveryBu − quantity` and **omits NPC occupancy entirely**, so its queue is a different number from the haul/settle queue for the same lot.
-- **source-verified** There is no persisted queue: deferred bushels are not carried to the next day, no truck waits, and `queueWaitHours` never advances a clock or extends a work order. The only reachable deferral is self-inflicted overbooking (farm bookings greater than the load), not the NPC queue: with zero farm bookings the queue is at most 5,000 and always fully processed.
-- **source-verified** The haul work order's duration comes from field acres and implement physics, not from queue hours (`src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` via `planOperationCapacity`). The queue cannot delay work it does not feed.
+1. **The queue never delays settlement in time.** A settlement that is not
+   deferred pays on the same phase; the "wait" is only a priced idle cost
+   (`queueIdleCents`), never a deferred delivery day. The doc's "bound delivery"
+   reads stronger than the code.
+2. **`haul_load` silently ignores its own deferral.** It reports
+   `deferredBu: 892, acceptedBu: 0` and still completes the haul, charging only
+   freight; the idle cost does not appear until `settle_elevator`, so an agent
+   cannot price the queue at booking time (`queueIdleCents` is shown but not
+   charged).
+3. **`unifiedReceivingQueue` charges the shared-elevator NPC queue to every
+   destination.** It calls `competitorQueueBuForDay(state, state.clock.day)`
+   without a `dest`, so the 4,000 bu NPC arena queue is counted against
+   `coop_contract` even though the booking gate counted zero NPC occupancy
+   there. That is why the 892 bu coop haul reports `queuedBu: 8108`.
+4. **Self-deferral from the farm's own booking.** `unifiedReceivingQueue` adds
+   `bookedDeliveryBu(state, canonicalDest(dest), today)` which still includes
+   the farm's unconsumed booking. After hauling 892 of a 5,000 bu booking,
+   `queuedBu = 4108 + 4000 - 892 = 7216`; `processed = 5000`, so
+   `accepted = 0` and `settle_elevator` returns `DELIVERY_DEFERRED` on a load
+   that is physically at the elevator. The agent must haul the entire booking
+   (impossible with one truck in one day — see `05-booking.md`) before any
+   receipt can settle.
 
-## Fix
+## Fixes
 
-1. Decide what the queue means. Either (a) charge idle cost when the load is accepted at haul time and persist the charge, or (b) persist a per-destination backlog that really delays the haul/settlement to a later day. The current middle ground reports a wait that can never be paid.
-2. If the intended gate is deferral, reject the haul when `acceptedOfferedBu === 0` instead of succeeding and leaving an unsettled elevator lot.
-3. Use `unifiedReceivingQueue` (farm + NPC) in `sell_spot` too, so one queue authority serves every outlet.
-4. Remove the `queue_idle` ticket line or wire it; a line that can never be non-zero trains agents to ignore it.
+- Pass `dest` into the `competitorQueueBuForDay` call in `unifiedReceivingQueue`
+  so NPC occupancy only hits the shared elevator keys.
+- Exclude the farm's own unconsumed booking from the settlement queue (it is
+  future/queued work, not a queue ahead of the receipt), or consume the booking
+  at `haul_load` before computing the queue.
+- Either post `queueIdleCents` in `haul_load` (matching the reported number) or
+  document that it is settled at `settle_elevator`; make `haul_load` refuse or
+  flag `deferredBu > 0` consistently with `settle_elevator`.

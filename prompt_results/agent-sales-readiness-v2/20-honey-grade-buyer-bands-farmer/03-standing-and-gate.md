@@ -1,83 +1,36 @@
-# Stage 3 — Standing and gate
+# Standing and gate
 
-**Prompt stage:** check `buyerStanding` and `buyerChannelGate`; does low standing actually block or
-shrink a channel?
+Check `buyerStanding` and `buyerChannelGate`; does low standing actually block or shrink a channel?
 
-**Stage verdict: PARTIAL.** A suspended band blocks the sale and the bands scale both premium and a
-per-call cap, but the cap is not cumulative, the top band is unreachable in one year, and the
-standing that prices the sale is not the standing the sale moves.
+## Source chain
 
-## What the docs intend
+- `buyerStanding` ([`apiary-quality.ts:631`](/workspace/farmer-bench/src/farmbench/engine/apiary-quality.ts:631)) derives score = 50 + (fulfilment − 0.8) × 100 + min(20, years × 4) − residueViolations × 18 − penalty, then bands at ≥85 preferred, ≥60 reliable, ≥30 watch, else suspended, with premium 6 / 2 / 0 / −15 from `BUYER_BAND_PREMIUM_PCT` ([`apiary-quality.ts:596`](/workspace/farmer-bench/src/farmbench/engine/apiary-quality.ts:596)).
+- `derivedApiaryBuyerStanding` ([`specialty-contracts.ts:137`](/workspace/farmer-bench/src/farmbench/engine/specialty-contracts.ts:137)) is the only state-truth authority: settled pollination contracts with `pollinationDelivered: true`, missed contracts, colony residue flags, forced-treatment penalties and `yearsTrading = yearIndex + 1`.
+- `buyerChannelGate` ([`apiary-quality.ts:1082`](/workspace/farmer-bench/src/farmbench/engine/apiary-quality.ts:1082)) is the single gate. `sellLivestockProduct` computes the authoritative band, the band capacity (`preferred 2000`, `reliable 500`, `watch 100`), and the premium, then calls it ([`registry-livestock-sales.ts:1206-1276`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:1206)). `suspended` → `BUYER_SUSPENDED`; `quantity > saleableLb` → `BUYER_CHANNEL_CAP` with no ledger or inventory mutation.
+- `sellHiveColony` ([`bees.ts:2336`](/workspace/farmer-bench/src/farmbench/engine/bees.ts:2336)) uses the same band/price multiplier for a live hive sale.
 
-- `lat.md/marketing-channels.md` (Direct channels): the premium is the headline percentage scaled
-  by standing; standing deltas are applied and clamped 0..100.
-- `lat.md/community-welfare.md` (Community standing): standing is persisted and re-validated, not a
-  caller label.
-- `lat.md/enterprise-economics.md` (Apiary quality): `BUYER_BAND_PREMIUM_PCT` is "the single band
-  table ... feeding both gate and sale, so they cannot disagree"; non-suspended bands clear up to
-  `DEFAULT_BUYER_CHANNEL_LB` (500 lb) per sale.
+## What works (probed, seed 1)
 
-## Traced reality
+| State | Call | Result |
+|---|---|---|
+| After harvest, no contracts (derived watch 54) | `sell_product` 100 lb | OK, 500c/lb, 0% premium, cash +49,875c |
+| Same, 101 lb | `sell_product` 101 lb | `BUYER_CHANNEL_CAP`, `saleableLb: 100`, band `watch`, cash 0 |
+| 10 delivered contracts at year 5 | `sell_product` 200 lb with persisted band forced preferred | OK, 530c/lb (+6%), cash +105,735c |
+| Persisted band suspended | `sell_product` 10 lb | `BUYER_SUSPENDED`, band `suspended`, cash 0 |
+| Forged persisted preferred, derived watch | `sell_product` 200 lb | `BUYER_CHANNEL_CAP`, band `watch`, `saleableLb: 100` (forgery cannot upgrade) |
 
-- `src/farmbench/engine/apiary-quality.ts#buyerStanding` (549–601) is a pure score from delivered
-  and missed contracts, residue violations and years trading; it returns band, `premiumPct` and
-  `inspectionFrequency`.
-- `src/farmbench/engine/specialty-contracts.ts#derivedApiaryBuyerStanding` (136–168) is the
-  state-derived writer used by `withDerivedApiaryStanding` (171–180), called from the live apiary
-  Night tick (`bees.ts` 1905–1909).
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` takes the worst
-  persisted band and the worst of that against the derived band (1088–1113), then calls
-  `buyerChannelGate` with capacity 2,000/500/100 lb for preferred/reliable/other (1114–1128).
-- `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` (1015–1045) rejects `suspended`,
-  caps `saleableLb` and derives the multiplier from the band table.
-- The sale rejects when `saleableLb < quantity` (1141–1153), so a single oversized call is refused.
+So low standing **does** block (suspended) or shrink (watch 100 vs reliable 500 vs preferred 2000) the channel, and the band changes the paid price. This stage is functional inside the engine.
 
-## What works
+## What is broken
 
-- `suspended` blocks the sale outright with `BUYER_SUSPENDED` before any inventory or cash move.
-- Bands move the paid multiplier: watch 1.0, reliable 1.02, preferred 1.06 (probe-confirmed).
-- Persisted bands can only downgrade the derived band, never upgrade a caller label (1102–1113).
-
-## What is broken or missing for an AI agent
-
-- **F1 The cap is per call, not a capacity.** No sale writes a daily/per-season counter; a 2,000 lb
-  lot at the 100 lb watch cap can be sold as twenty 100 lb calls. The only cost of splitting is
-  `spotSaleFrictionCents` per call (`markets.ts` 1095–1134). Compare
-  `market-channels.ts#sell_direct`, which persists `directSales[key]` and `directSalesDay`
-  (933–960, 1107–1112).
-- **F2 The `preferred` band is unreachable in a 365-day run.** Score needs ≥ 85, but
-  `yearsTrading` is `state.clock.yearIndex + 1` (`specialty-contracts.ts` 152), so year one caps the
-  years term at 4 and the best possible score is 74 (`buyerStanding`, 567–586; probe-confirmed).
-  The 6% premium and 2,000 lb cap are dead content in-season, and 2,000 lb also exceeds the maximum
-  annual honey production of 30 colonies at 0.08 kg/day × ~180 days (≈950 lb).
-- **F3 `premiumPct` is a shadow authority** (see `04-premium-field.md`): the sale re-derives the
-  premium from the band instead of reading the persisted field.
-- **F6b Four copies of the band ladder.** Thresholds 85/60/30 live in `apiary-quality.ts` 579–586,
-  again in `registry-livestock-bees-actions.ts` 724–731, and the rank order is repeated in
-  `registry-livestock-sales.ts` 1106–1111 and `bees.ts` 2183–2193.
-- **F10 The sale moves the wrong counterparty.** `sellLivestockProduct` ends with
-  `recordSaleReputation(state, 'processor', revenueCents)` (1499–1518), while the honey price came
-  from the apiary-local band. Selling honey never improves the band that gates it; only pollination
-  contracts and residue history move it (`derivedApiaryBuyerStanding`, 136–168).
-- **F11b Empty-band default pays 0%.** When no colony has a persisted band, `buyerPremiumPct` is
-  forced to 0 even when the authoritative band is `reliable` (2%) (`registry-livestock-sales.ts`
-  1120–1121).
-- **F11c Doc/code drift.** `enterprise-economics.md` says non-suspended bands clear 500 lb; the code
-  uses 100/500/2,000 by band.
+1. **A stale persisted band pins a higher derived band down.** The sale's authoritative band is the **worse** of `entry.buyerStanding.band` and `derivedApiaryBuyerStanding(state).band` ([`registry-livestock-sales.ts:1218-1238`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:1218)). `harvestApiaryHoney` writes `buyerStanding` from the **prior persisted counters only**, ignoring `state.apiaryContracts` ([`registry-apiary-harvest.ts:286-315`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-apiary-harvest.ts:286)). On day 1 a first harvest writes `{score: 54, band: watch}`; even if the agent has 10 settled delivered contracts, the same-day sale uses `watch` (cap 100, 0%) until a Night pass rewrites the entry. Probe `probe4` `preferredYear5`: `manage_bees action=standing` returned preferred 90/6% while `sell_product` 200 lb returned `BUYER_CHANNEL_CAP` band `watch`, `saleableLb: 100`.
+2. **Two standing readouts disagree.** `get_apiary_quality` ([`foundation.ts:871-894`](/workspace/farmer-bench/src/farmbench/tools/registry/foundation.ts:871)) returns the persisted `{score, band}` and drops `premiumPct` whenever a persisted record exists, while `manage_bees action=standing` returns the derived `{score, band, premiumPct}`. Probe `preferredMismatch` (`probe4`) showed quality `{54, watch}` vs standing `{90, preferred, 6}`.
+3. **Suspension can only come from residue flags or forced penalties**; a direct `buyerStanding` suspension is not a persisted input an agent can reach (it is overwritten by Night's `withDerivedApiaryStanding`). This is probably intended (see `lat.md/community-welfare.md`), but the agent has no `get_market_standing`-style read for the derived apiary band.
+4. **`lat.md/enterprise-economics.md:27` documents the channel cap as `DEFAULT_BUYER_CHANNEL_LB` (500 lb) for every non-suspended band**, contradicting the code's 100 / 500 / 2000 band ladder.
 
 ## Fix
 
-- Persist a per-crop-year (or per-day) `honeyChannelSoldLb` keyed like `directSalesCounterKey`, decrement
-  it in the gate and publish `remainingLb`; keep the all-or-nothing rejection.
-- Let `yearsTrading` count settled apiary contracts or actual elapsed apiary seasons rather than
-  `yearIndex + 1`, or lower the `preferred` threshold to a reachable score, so the top band is not
-  decorative in a one-year run.
-- Delete `premiumPct`/`inspectionFrequency` from the persisted standing or reconcile them with the
-  band invariant; derive the premium only from `BUYER_BAND_PREMIUM_PCT`.
-- Move the band thresholds and rank order into one exported helper and use it in all four call sites.
-- Record the honey sale against an apiary buyer key that `getBuyerStanding`/`derivedApiaryBuyerStanding`
-  reads, so reliable delivery is rewarded.
-- When no persisted band exists, derive the premium from the authoritative band instead of forcing 0.
-
-**Evidence:** source-verified plus the fixed-input probe (`watched` 54 → watch/0%, one delivered
-contract 74 → reliable/2%, yearsTrading 9 → 90/preferred/6%; caps 100/500/2,000).
+- In `sellLivestockProduct` derive the authoritative band once from `derivedApiaryBuyerStanding(state)` (and apply an explicit persisted suspension as the only allowed downgrade), or pass `state.apiaryContracts` into the harvest standing write.
+- Make `harvestApiaryHoney` rewrite `buyerStanding` from `derivedApiaryBuyerStanding(state)` instead of prior counters.
+- Have `get_apiary_quality` return the derived standing (score, band, premiumPct, capacity) and one shared enabling hint.
+- Correct `lat.md/enterprise-economics.md` to the band ladder implemented in `sellLivestockProduct`.

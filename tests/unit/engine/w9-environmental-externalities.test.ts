@@ -136,15 +136,26 @@ describe('playbooks change real assets', () => {
     expect(actions).toContain('sandbag');
   });
 
-  test('move_machinery sets floodSafe on every machine', () => {
+  test('move_machinery targets only the named machines', () => {
     const state = base();
+    const target = state.machinery.machines[0];
+    if (target === undefined) throw new TypeError('missing machine');
     const protectedState = applyPlaybookAssetEffect(
       state,
       'flood',
       'move_machinery',
+      state.clock,
+      [target.machineId],
     );
     expect(
-      protectedState.machinery.machines.every((m) => m.floodSafe === true),
+      protectedState.machinery.machines.find(
+        (m) => m.machineId === target.machineId,
+      )?.floodSafe,
+    ).toBe(true);
+    expect(
+      protectedState.machinery.machines
+        .filter((m) => m.machineId !== target.machineId)
+        .every((m) => m.floodSafe !== true),
     ).toBe(true);
   });
 

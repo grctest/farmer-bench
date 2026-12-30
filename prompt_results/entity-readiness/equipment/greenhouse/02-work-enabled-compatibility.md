@@ -1,36 +1,37 @@
-# Stage 2: Capability and compatibility
+# 2. Capability and compatibility
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+The seam supports climate mode + temperature + humidity target, scouting and
+IPM; the protected structure supplies physical shelter (frost buffer, yield
+lift, season extension). The two are coupled by
+`protectedStructureConditionFactor`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all six actions of `manage_greenhouse` share one provider-visible entry with alias-expanded closed schema |
-| Reachable | PASS | climate actions require the seam; `beneficials` requires field + crop + seam + valid species |
-| Executed | PASS | handler switch routes each action to its engine function |
-| Effective | PASS | validated setpoints persist; release changes pest pressure; compatible species only |
-| Observable and recoverable | PASS | `VALIDATION_ERROR`, `INCOMPATIBLE_BENEFICIAL`, `ENABLING_TOOL_REQUIRED`, `NO_ACTIVE_CROP`, `CONTROLLER_FAULT` |
-| Settled and durable | PASS | setpoints/climate stored on field; release posts one `crop_protection`/`cash` pair |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Check | Source symbol | Evidence | Result |
+|---|---|---|---|
+| Setpoint validation | `greenhouse-climate.ts:180-225` `setGreenhouseClimate` | mode ∈ {vent,heat,closed}; `Number.isFinite(setpointC)` and 2 ≤ C ≤ 40; 30 ≤ `targetHumidityPct` ≤ 95 → `VALIDATION_ERROR` | pass |
+| Caller cannot forge climate | `registry/greenhouse.ts` schema (fallback) has only action/fieldId/mode/setpointC/targetHumidityPct/beneficialId/lotId; no `humidityPct`, `degreeHours`, `diseaseFactor` key | pass |
+| Beneficials species gate | `greenhouse.ts:128-180`: `isBeneficialId`, `beneficialTargetsCrop(beneficialId, field.cropStand.cropId)`, `beneficialReleasedToday`, active count `< MAX_BENEFICIAL_RELEASES_PER_FIELD` (6) | pass (whole-field stand only) |
+| Needs an active crop | `NO_ACTIVE_CROP` if `field.cropStand === undefined` | pass for whole-field crops; **gap**: zones-only crops are refused while `fieldHasBeneficialTarget` (which reads zones) advises the action |
+| Seam required | `ENABLING_TOOL_REQUIRED` with `enablingTool: 'manage_greenhouse'`, `requiredAction: 'enable'` | pass |
+| Physical shelter coupling | `protectedYieldFactor` (`:167`) × `protectedCoverShare` × `protectedStructureConditionFactor`; `frostBufferC` (`:117`) same scaling; `protectedSeasonExtensionDays` (`:186`) | pass |
+| Observation distinction | `observe.ts:6117-6143` publishes `greenhouse` only for a climate seam; the structure is a separate `state.structures` row | pass |
+| Condition coupling | `syncProtectedStructureConditions` (`:364`) copies the structure row condition onto `field.protectedStructure.conditionPct` nightly | pass |
 
-## Complete trace
+## Trace
 
-- **Setpoint compatibility.** `setGreenhouseClimate` (`greenhouse-climate.ts`) accepts only `mode ∈ {vent,heat,closed}`, finite `setpointC` in `[2,40]`, finite `targetHumidityPct` in `[30,95]`; anything else → `VALIDATION_ERROR`. It writes to `field.greenhouseClimate` (`mode`, `setpointC`, `targetHumidityPct`), never to structure assets.
-- **Fault removes the affected control.** If an active fault is `sensor`, all setpoints are refused; a `heater` fault refuses `heat`; a `vent` fault refuses `vent` (`CONTROLLER_FAULT`). This is the compatibility gate for a broken controller.
-- **Beneficial compatibility.** `greenhouse.ts#beneficials` action requires `field.cropStand !== undefined` (`NO_ACTIVE_CROP`), `isBeneficialId`, `beneficialTargetsCrop(id, cropId)` from `beneficials.ts` (target pest guilds must match the crop's published `PEST_PROFILES`), a live seam (`ENABLING_TOOL_REQUIRED`), no `beneficialReleasedToday` duplicate (`PRECONDITION_FAILED`/`DUPLICATE_RELEASE`), and fewer than `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` active releases (`RECORD_CAP_EXCEEDED`). It then calls `releaseBeneficials` (paid, lot-aware) and `releaseGreenhouseBeneficials` (seam record).
-- **No forged climate.** No handler argument writes `humidityPct`, `degreeHours`, `stickyCount`, `diseaseFactor` or `fault`; those are engine-owned. Status and `buildObservation` are read-only.
-- **Seam vs structure.** `observe-views.ts#buildFieldObservation` publishes `greenhouse` only when `field.greenhouseClimate !== undefined`; protected structures are separate `state.structures` rows surfaced by `get_protected_structure_status`. A field with `protectedStructure` but no seam gets the flat frost buffer/quality multiplier only — never the managed-climate label.
-- **Owner.** `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate`, `#setGreenhouseClimate`, `#releaseGreenhouseBeneficials`; `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`.
+`setGreenhouseClimate` → `withClimate` writes `mode/setpointC/targetHumidityPct`
+only. `releaseGreenhouseBeneficials` is *additive*: the general
+`releaseBeneficials` (`beneficials.ts:130`) writes `field.beneficials` (crop
+suppression) and pays cash, while the greenhouse record drives the humidity
+disease discount.
 
-## Entity-specific checks
+## Gaps
 
-- A crop cannot be grown under the greenhouse *climate* label on a climate-less field: `setGreenhouseClimate` → `NOT_FOUND`, observation omits the block. **PASS (source).**
-- Every handler action is expressible in the provider schema (actions are an open string; aliases expanded). **PASS (source).**
-- Incompatible species are rejected before cash is debited (`beneficialTargetsCrop` runs before `releaseBeneficials`). **PASS (source).**
+- Zoned-only stands cannot take the beneficials action (F-01/F-06 family).
+- The humidity target is silently reset by the tool default (F-05).
+- 12 — the tool schema is broad but the handler reads 7 keys (F-11).
 
-## Findings
+## Result
 
-No stage-specific finding. The divergence of the *published* disease factor is recorded in [stage 3](03-field-conditions.md) / `GH2-DISEASE-TERM`.
-
-Back to the [pack index](README.md).
+**Functional with gaps** (source-verified).

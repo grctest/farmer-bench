@@ -3,81 +3,82 @@
 **Question:** can the agent see active supply shocks and current fuel/fertilizer
 quotes before committing to a sale?
 
-**Verdict: PARTIAL.** The read tools exist, are provider-visible and report
-state-derived quotes, but at `--seed 1` there is nothing active to see, and the
-compact observation exposes only the fuel quote (never fertilizer or a shock
-summary).
+## What works
 
-## Expected from the docs
+The public surface exposes the shock state through three reads:
 
-- `lat.md/events-markets.md` (Supply shocks and competitors): shocks shape input
-  availability; `supplyShockPriceMultiplier` and `rationedSupplyQuantity` shape
-  availability; the input-market read path surfaces the live multiplier
-  (`marketing-channels#Input market quote derivation`).
-- `lat.md/marketing-channels.md`: `get_input_market` returns per-product quotes
-  with `shockIds`, supplier standing and seeded `priceShockApplied`/`strikeExpected`
-  outcomes; the helpers are pure reads that mutate nothing.
-- `lat.md/tools.md`: `buildObservation` projects one compact view per round and
-  every number states its basis.
+- `get_supply_shocks` (`src/farmbench/tools/registry/advanced-systems.ts#supplyShocksTool`,
+  backed by `src/farmbench/engine/market-rhythm.ts#supplyShockReadContext`)
+  returns `active`, `expired`, `severity`, optional category-scoped
+  `priceMultiplier`/`rationingPct`, and an explicit
+  `context: "input-cost"` / `salePriceEffect: "none"` disclosure.
+- `get_input_market` (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`,
+  `order: 74`) returns every product quote plus `activeShocks`; each quote
+  carries `basePriceCents`, `unitPriceCents`, `priceMultiplier`, `rationingPct`,
+  `available`, `shockIds`, `substitutes`, `priceShockApplied` and
+  `strikeExpected`. The read path is
+  `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`; it
+  applies the same shock, macro and seeded supplier draws as the order path.
+- `get_observation` (`src/farmbench/engine/observe.ts#buildObservation`) puts a
+  `SUPPLY_SHOCK_STARTED` notice in `notices` with
+  `enablingTool: "get_input_market"`, includes buyer reputation rows in
+  `reputation` and contract buyer terms/standing in the sales slice, and shows
+  saleable lots via `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
+  with `netQuoteCentsPerUnit`, `buyerStandingMultiplier`,
+  `spotQuoteCentsPerUnit` and `enablingTool: "sell_spot"`.
 
-## What works (source-verified)
+`lat.md/events-markets.md#Supply shocks and competitors` and
+`lat.md/marketing-channels.md#Input market quote derivation` describe this
+boundary. `lat.md/enterprise-economics.md#Chains and sale paths` confirms that
+sale prices come from engine market state, not from input shocks; the
+`salePriceEffect: "none"` field makes that explicit for the agent.
 
-- `src/farmbench/tools/registry/markets.ts#marketsToolEntries` registers
-  `get_input_market` (order 74, phase `'*'`). Its handler computes
-  `activeSupplyShocks(state.supplyShocks?.records, clock)` and maps every catalog
-  product through `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`
-  (`markets.ts` lines ~2029–2057). Live-caller chain: dispatcher → `TOOL_REGISTRY`
-  → `marketsToolEntries` → `inputMarketQuote` → `supplyShockPriceMultiplier` /
-  `supplyShockRationingPct` / `rationedSupplyQuantity`.
-- `src/farmbench/tools/registry/advanced-systems.ts#supplyShocksTool` registers
-  `get_supply_shocks` (order 118, phase `'*'`, `readOnly: true`), which calls
-  `src/farmbench/engine/market-rhythm.ts#supplyShockReadContext` with optional
-  `category`/`productId`. It returns active and expired records, aggregate
-  `severity`, and (when a category is supplied) the stacked `priceMultiplier`
-  and tightest `rationingPct`, plus the explicit disclosure
-  `context: 'input-cost'` and `salePriceEffect: 'none'`.
-- The observation carries a diesel quote through
-  `src/farmbench/engine/observe.ts#buildObservation` →
-  `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` at `v6.fuel.quoteCentsPerL`.
+## Runtime evidence
 
-## Fixed-seed probes (runtime-probed)
+Fixed-seed dispatcher probe
+`probes/probe-supply-shock-orientation.seed10.ts` (seed 10, day 2 morning,
+after the year-0 night roll):
 
-- `get_input_market` at seed 1, day 1: `activeShocks: []`; diesel
-  `{unitPriceCents: 120, priceMultiplier: 1, rationingPct: 100,
-  priceShockApplied: false}`; first fertilizer (`fertilizer-n`)
-  `{unitPriceCents: 55, priceMultiplier: 1, rationingPct: 100}`.
-- `get_supply_shocks` at seed 1 with no active shock: `active: []`,
-  `severity: 0`, no `priceMultiplier`/`rationingPct` rows.
-- Observation with an injected fuel shock: `v6.fuel.quoteCentsPerL` moves
-  120 → 180. With an injected fertilizer shock the observation is unchanged:
-  there is no fertilizer quote in the compact view.
-- `get_supply_shocks` with the injected fertilizer record and
-  `category: 'fertilizer'` reports `priceMultiplier: 1.8`, `rationingPct: 75`,
-  `severity: 0.6`, `salePriceEffect: 'none'`.
+- `get_supply_shocks` returned the active `SS-0-shock-fuel-rationing` record
+  (`category: "fuel"`, `priceMultiplier: 1.5`, `rationingPct: 60`,
+  `expiresDay: 29`, `affectedProductIds: ["diesel"]`).
+- `get_input_market` returned diesel `basePriceCents: 120`,
+  `unitPriceCents: 180`, `priceMultiplier: 1.5`, `rationingPct: 60`,
+  `available: 27000`, `shockIds: ["shock-fuel-rationing"]`; fertilizer remained
+  at 55/60/55 with multiplier 1.
+- `get_observation` carried
+  `NOTICE-SHOCK-START-SS-0-shock-fuel-rationing` with
+  `enablingTool: "get_input_market"`. The dedicated sale probe
+  `probes/probe-supply-shock-sale.seed10.ts` (lot `L-000-CORN`) showed a
+  saleable lot with `netQuoteCentsPerUnit: 461`,
+  `buyerStandingMultiplier: 1`, `enablingTool: "sell_spot"` while the fuel
+  shock was active.
 
-## Gaps
+## Gaps and caveats
 
-- **S1 (High):** at `--seed 1` the orientation tools have nothing to report for
-  a whole season. See [02-shock-rolling.md](02-shock-rolling.md) and
-  findings S1.
-- **S19 (Low):** the observation's `opportunities` slice is built from
-  `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities`,
-  which contains no supply-shock or input-cost lever; the only shock hint is
-  the one-shot `SUPPLY_SHOCK_STARTED` notice mapped to `get_input_market` in
-  `src/farmbench/engine/observe-alerts.ts`. A shock that starts before the
-  agent's first round, or any later reminder, is invisible unless the agent
-  chooses to call the read tool.
-- **S13 (Low):** the observation's fuel quote calls
-  `dieselQuoteCentsPerL` without `catalogProduct`, so it uses the 120 c/L
-  fallback rather than the catalog diesel price that the order and refuel paths
-  use. Today both are 120, but the two read paths are not one authority.
+- `get_observation` does not inline the active shock record or the input quotes;
+  it only emits a notice whose `enablingTool` is `get_input_market`. An agent
+  that reads only the top-level observation payload must make one follow-up call
+  to see magnitude, duration and quotes. This is consistent with the
+  enabling-tool design, but it is worth surfacing in the prompt/persona so thin
+  agents do not skip the follow-up.
+- The sales slice caps `saleableLots` at
+  `SALES_SLICE_LIMIT` (4) sorted by lot id
+  (`src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_LIMIT`). Lots added
+  after the first four ids do not appear in `get_observation.sales`; the agent
+  must read inventory or the lot quote tool to discover them. My seed-10 probe
+  reproduced this: adding `L-OBS-CORN` did not surface it because four earlier
+  `L-0xx` lots filled the slice.
+- The observation's `v6.fuel.quoteCentsPerL` helper (from
+  `src/farmbench/engine/observe.ts#v6ObservationViews` /
+  `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`) includes the
+  catalog supply-shock multiplier and macro leg but not the supplier-standing
+  discount or the seeded supplier price shock. `get_input_market` is the
+  authority for a settleable quote.
 
-## Fixes
+## Verdict
 
-1. Give the observation a compact `inputCosts` block (diesel quote, fertilizer
-   quote range, active shock ids with expiry) so orientation does not depend on
-   remembering a tool name.
-2. Add an input-cost/shock lever to `PROFIT_OPPORTUNITIES` with
-   `requires: ['get_supply_shocks']`.
-3. Pass the catalog diesel product into the observation's
-   `dieselQuoteCentsPerL` call (S13).
+**Partial pass.** Shocks and quotes are observable before a sale through
+`get_supply_shocks` and `get_input_market`, and the observation notices point
+to the enabling tool. There is no top-level shock/quote readout inside
+`get_observation` and the sales slice is bounded to four lots.

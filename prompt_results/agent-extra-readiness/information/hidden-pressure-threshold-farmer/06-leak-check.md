@@ -1,48 +1,135 @@
 # Stage 6 — Leak check
 
-**Question:** does any tool, alert or notice expose the raw hidden draw?
+## Contract from the docs
 
-**Stage verdict: suspected seam CONFIRMED.** No tool returns the raw `wildlifePressure` object directly, but two tool responses publish values that are functions of it, and one of those paths is active exactly when the sighting is stale and `observedPressure` is `null`.
+- `lat.md/precision-agronomy.md#Vertebrate pests`: hidden truth "never publish
+  hidden truth"; "a stale sighting reports null pressure rather than stale
+  numbers"; the observation tail publishes the noisy estimate with age and
+  stale flag as an advisory projection (`settlementInput: false`).
+- `lat.md/precision-agronomy.md#Vertebrate pests#Seeded pressure`:
+  `wildlifeObservation` "adds bounded agent-facing noise that never publishes
+  the hidden draw".
 
-## Design intent
+## What works
 
-`lat.md/precision-agronomy.md#Vertebrate pests` (line 77): `wildlifeObservation`/`recordWildlifeObservation` "keep bounded noisy sightings that never publish hidden truth"; the field observation publishes only a noisy estimate with age/stale flag as an advisory projection (`settlementInput: false`). Prompt §4.42: `get_wildlife_status` and `get_scouting_history` must show noisy sightings and the treatment recommendation only — never the hidden `wildlife` draw.
+- Alerts are derived only from a **fresh** observation:
+  `wildlifeAlerts` (`src/farmbench/engine/wildlife.ts:920`) calls
+  `freshWildlifeObservation`; after ageing the sighting 35 days,
+  `get_observation().alerts` contains no `wildlife:` alerts
+  (`probes/probe-07-observation-surface.seed1.out`: `wildlifeAlertIds: []`).
+- A stale sighting correctly nulls the pressure on both surfaces: status
+  `observedPressure: null, staleObservation: true` (probe-04) and the
+  observation tail `pressure: null` for the field and every species (probe-07).
+- The scout response (`scout_wildlife`) and `get_wildlife_status` with a fresh
+  sighting publish only the noisy values (probe-02/03).
 
-## Finding F1 (HIGH) — stale-sighting economics from raw hidden pressure
+## What is broken: the raw hidden draw escapes
 
-**File/symbol + live-caller chain:**
+### F-01 (High) — `get_wildlife_status` recommendations use `wildlifePressure`
 
-`src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` → `get_wildlife_status` invoke (lines 190–283):
-- line 199–202 `observedWildlifePressureStatus(field, state.clock)` → `pressure: null`, `stale: true` when the sighting is older than 30 days.
-- line 203 `freshWildlifeObservation(...)` → `undefined`.
-- lines 204–208 `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))` → **raw hidden draw** because the seam exists.
-- lines 226–250 `recommendations` computed via `wildlifeTreatmentDecision(control, targetObservedPressure(control, decisionValues), undefined, decisionValues, field.acres)` and published with `economicThreshold`, `netBenefitCentsPerAcre`, `preventableLossCents`, `netBenefitCents`, `treat`.
-- lines 252–280 `controls[]` publishes the same decision fields for installed controls.
-- `wildlifeTreatmentDecision` (`engine/wildlife.ts#wildlifeTreatmentDecision` 343–402) → `economicThresholdForSpecies` (320–337) → `economicThresholdPressure` (`engine/pests.ts#economicThresholdPressure` 1124–1161).
+`src/farmbench/tools/registry/wildlife.ts:204-208`:
 
-**Inversion:** `netBenefitCentsPerAcre = round(cropValue × maxLossPct × efficacy) − costPerAcre`; `costPerAcre` and `efficacy` are published in `WILDLIFE_CONTROLS`/the observation catalogue, and `cropValue = 100,000¢/ac` is published (`engine/observe.ts:654`, `engine/wildlife.ts:155`). So `maxLossPct = (netBenefit + cost) / (cropValue × efficacy)`. For a single-target control (e.g. `rodent_control` → vole), `maxLossPct = min(0.18, pressure × damagePerAnimalDay × exposureDays)`, and all constants are published — the agent recovers the hidden pressure up to the 0.18 cap and 2-decimal rounding. The cap saturates many in-season pressures (e.g. deer factor 0.045×120=5.4 exceeds 0.18 at pressure ≥ 0.04), so the leak is *banded* rather than exact, but the numbers are still computed from hidden truth the same response reports as `null`.
+```ts
+const observation = freshWildlifeObservation(field, state.clock);
+const decisionValues =
+  observation?.values ??
+  (field.wildlife === undefined
+    ? undefined
+    : wildlifePressure(seed, state.clock, field));
+```
 
-## Finding F2 (MEDIUM) — `fieldDamageFactor` is a derived window into hidden pressure
+Once the sighting is older than `WILDLIFE_OBSERVATION_MAX_AGE_DAYS` (30), the
+`field.wildlife` seam still exists, so `decisionValues` becomes the **raw
+hidden day-of draw** and the `recommendations` block (`:226-247`) is computed
+from it — even though the same response reports `observedPressure: null` and
+`staleObservation: true`.
 
-**File/symbol + live-caller chain:**
+`probes/probe-04-leak-stale.seed1.out` (day 110 sighting, read at day 145):
 
-`tools/registry/wildlife.ts#get_wildlife_status` line 219 `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` → `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` (504–530) → `wildlifePressure` (515) + `economicThresholdForSpecies` (522) + `wildlifeDamageRemainingForSpecies` (524). With no controls `remaining = 1`, so `factor = 1 − min(0.18, Σ pressure×damage×remaining)` rounded to 3 decimals. The same function is the settlement authority at `engine/agronomy.ts:1742`, so the published number is a direct, precise view of what will reduce yield.
+| control | stale-sighting decision | published decision (hidden day 145) |
+|---|---|---|
+| `rodent_control` | `treat: true`, net 9,760¢/ac | `treat: false`, net 2,320¢/ac |
+| `deer_fence` | `treat: false`, net −988¢/ac | `treat: false`, net 8,840¢/ac |
+| `bird_netting` | `treat: true`, net 9,200¢/ac | `treat: true`, net 9,200¢/ac |
 
-## What does NOT leak
+The published `netBenefitCentsPerAcre` is a linear function of the hidden
+per-species pressure and is exactly invertible for vole:
+`(2320 + 1400) / (100000 × 0.05 × 120 × 0.62) = 0.01`, the hidden day-145 vole
+draw. The `treat` booleans give exact threshold comparisons over the hidden
+draw. This directly violates "noisy sightings only" and the stale-null
+guarantee.
 
-- No tool response contains the `wildlifePressure()` record under any key (grep of `wildlifePressure` under `src/` shows only engine internals and the one tool-layer fallback above).
-- `get_scouting_history` (`tools/registry/info-economy.ts:792–859`) reads `info.scoutingHistory` and field `scoutingHistory`, not `field.wildlife`.
-- `observe-alerts.ts:3958–3968` publishes only `observedWildlifePressureStatus` values (noisy/null) with `basis:'advisory-projection'`, `settlementInput:false`.
-- `wildlifeAlerts` (`engine/wildlife.ts#wildlifeAlerts` 829–880) derives its message from `observedWildlifePressure` on a **fresh** observation, so a stale sighting emits no alert/notice with hidden data.
-- `buildObservation`'s wildlife catalogue (`engine/observe.ts:629–656`) publishes static profile economics, not per-field draws.
+Fix: compute `decisionValues` from `observation?.values` only; when
+`observation === undefined` return `recommendations: undefined` plus an explicit
+`{ stale: true, enablingTool: 'scout_wildlife' }` hint. Add a test that ages a
+sighting 31 days and asserts `recommendations` is absent or equal to the stale
+reading, never the hidden draw.
 
-## Resolution status vs prior audit
+### F-02 (High) — `install_wildlife_control` payback gate uses the same fallback
 
-Prior target-folder report claimed both leaks (its F1 and F2). **Neither is resolved**: `tools/registry/wildlife.ts:204–208` and `:219` are byte-for-byte the same fallback/oracle pattern today. No hidden-pressure guard or coarse band was added.
+`src/farmbench/engine/wildlife.ts:782-793`:
 
-## Fix
+```ts
+const observations =
+  freshWildlifeObservation(field, clock)?.values ??
+  (field.wildlife === undefined
+    ? undefined
+    : wildlifePressure(options.seed ?? 'farmbench', clock, field));
+```
 
-1. F1: in `tools/registry/wildlife.ts#get_wildlife_status`, delete the `wildlifePressure(...)` term so `decisionValues = observation?.values`; when it is `undefined`, omit `recommendations` and return `recommendationsUnavailableReason: 'stale-or-no-sighting'` with `enablingTool: 'scout_wildlife'`. Remove the now-unused `wildlifePressure` import.
-2. F1 companion: in `engine/wildlife.ts#installWildlifeControl`, remove the hidden fallback (lines 695) so the default payback gate cannot consume the hidden draw (see [04-economic-threshold.md](04-economic-threshold.md)).
-3. F2: replace `fieldDamageFactor` with a coarse band (`damageBand: 'none'|'low'|'medium'|'high'` derived from the same factor) gated behind a fresh sighting, or label it `advisory-projection`/`settlementInput:false` with an `enablingTool`; keep the exact factor internal to `agronomy.ts`.
-4. If per-species modeled pressure is useful to the agent, publish it explicitly as a labelled advisory projection (as `observe-alerts.ts` already does for bird damage) rather than smuggling it through economics.
+With no fresh sighting the gate is enforced against the hidden draw. In
+`probe-04`, an `advisoryOnly: true` install on the stale seam returned
+`economicPayback: true` (hidden goose 0.43 ≥ 0.27). In `probe-05`, an enforced
+install on a seam with no observations returned `BELOW_ECONOMIC_THRESHOLD`
+computed from the hidden day-110 draw (goose 0.22 < 0.27). Because the public
+tool passes `requireEconomicPayback = advisoryOnly !== true`
+(`tools/registry/wildlife.ts:160`), the response itself is a threshold oracle
+over the hidden draw even without `advisoryOnly`.
+
+Fix: when `freshWildlifeObservation` is undefined, do not call
+`wildlifePressure`. Return `{ ok: false, code: 'SCOUT_REQUIRED' }` (or for
+`advisoryOnly`, record `economicPayback: null` / `unknown`). Enforcement must be
+based on published evidence only.
+
+### F-03 (Medium) — the hidden-truth damage factor is published when stale
+
+`get_wildlife_status` publishes `fieldDamageFactor: wildlifeFieldFactor(...)`
+(`tools/registry/wildlife.ts:219`) and the observation tail publishes
+`wildlifeObservation.fieldFactor` (`src/farmbench/engine/observe-alerts.ts:4586`).
+Both come from `wildlifeFieldFactor` (`engine/wildlife.ts:595`) which reads the
+raw hidden pressure. `probe-07` shows a stale sighting returning
+`fieldFactor: 0.973` while every species `pressure` is `null` and the hidden
+day-145 truth is `{deer 0.32, goose 0.43, crow 0.21, vole 0.01}`; combined with
+the published `damagePerAnimalDay` profiles an agent can solve for the hidden
+pressure (for `deer 0.32 × 0.045` etc., the factor is a noiseless aggregate).
+The same factor appears in `probe-08` (0.975) for an unscouted advisory seam.
+
+This is a declared readout in the docs ("get_wildlife_status reports the
+resulting damage factor"), so it is a design leak rather than an accidental bug,
+but it contradicts "hidden pressure never leaves the engine". Fix: keep the
+damage factor out of advisory reads / round and bucket it, or gate it on a fresh
+sighting, and label the last known factor as an old reading.
+
+### F-04 (Medium) — `get_scouting_history` never lists wildlife sightings
+
+`get_scouting_history` (`src/farmbench/tools/registry/info-economy.ts:873`)
+reads only `extendedSystems.information.scoutingHistory` and
+`field.scoutingHistory`. Wildlife sightings are stored on
+`field.wildlife.observations` (`engine/wildlife.ts:862`), so after a
+`scout_wildlife` visit `probe-07` shows `paidRecords: 0`, `walkRecords: 0` and
+no wildlife values in the payload. The prompt expects the history tool to show
+the noisy sightings and recommendation; the agent must discover
+`get_wildlife_status` or the observation tail instead.
+
+Fix: add a `wildlife` block to `get_scouting_history` (e.g. per-field
+`{ observations: field.wildlife?.observations, controls: ... }`) sourced from
+`field.wildlife`, or document the omission explicitly.
+
+## Not leaking
+
+- `get_observation()` top-level `wildlife` catalogue (`engine/observe.ts:870`)
+  is static profile data (ids, targets, costs, thresholds) — no hidden state.
+- No notice/alert contains `wildlifePressure` output; alerts come from fresh
+  noisy observations only.
+- `get_wildlife_status` returns `fieldDamageFactor` and `lastObservation` only
+  from the same noisy sources when fresh.

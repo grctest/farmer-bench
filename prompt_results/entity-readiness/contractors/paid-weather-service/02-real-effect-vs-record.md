@@ -1,34 +1,59 @@
-# Stage 2 - What it actually does versus what it only records
+# What it actually does versus what it only records
 
-**Gate (Effective):** the intended risk/economic variable changes; dependent reads and gates consume persisted state rather than caller labels. A low-quality forecast must change a plant/spray/harvest decision, not just a displayed label.
+## Scope
+
+Determine whether advice changes a real work decision or only returns a message.
+Verify the handler produces forecasts and work windows that a work-order gate
+consumes, that the multiplier chain is applied, and that a low-quality forecast
+changes a plant/spray/harvest decision rather than only a displayed label.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Weather truth is seeded, not a cash scalar | `weatherAdviceGround` derives truth from `workWindowGate` (storm), `dailyWeather(...).tMaxC` (heat), and `forecastWeatherWithConfidence(...).point.tMinC` (frost/cold/weather) (`src/farmbench/tools/registry/info-advice.ts:104-153`) | source-verified |
-| Fidelity chain is computed from state | `fidelityMultiplier = clamp(0.15,1, sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier(source.id) × adjustedRiskRate(1, knowledgeFlags))` (`info-advice.ts:545-569`); `adjustedRiskRate`'s own doc says its live consumer is advice fidelity only (`src/farmbench/engine/info-network.ts:644-656`, `:659-672`) | source-verified |
-| Fidelity tightens the published band | `publishedForecast` narrows every p10/p50/p90 by `fidelityMultiplier` (`info-advice.ts:186-211`, `:604-608`); observation band uses the same fidelity (`info-network.ts:429-468`) | source-verified |
-| Immediate read is explicitly not a decision input | `decisionUsable: false`, `provisional: true` on purchase (`info-advice.ts:744`, `:761`); only a delivered signal can move settlement, and `adviceSalePriceMultiplier` returns 1 for non-price topics (`src/farmbench/engine/market-advice.ts:521-526`) | source-verified |
-| Storm changes a real work decision (when a `signalRef` is supplied) | `createOperationWorkOrder` refuses with `LIGHTNING_WINDOW` + `enablingTool: get_advice` when a fresh delivered storm signal has `observation.value >= 1` (`src/farmbench/tools/registry-work-orders.ts:1008-1057`) | source-verified |
-| Frost changes a real harvest decision | A fresh paid read with `minTempC` that trips `frostHarvestGate` blocks the generic work order with `FROST_RISK` + `enablingTool: get_advice` (`registry-work-orders.ts:1075-1106`) | source-verified |
-| **Fidelity does not drive the frost decision** | The gate reads `read.minTempC`, set from `weather.forecast.point.tMinC` — the raw forecast point *before* the bias/noise/fidelity chain (`info-advice.ts:135`, `:623-625`). The chain only changes `observation.value` and the published band. Low- and high-fidelity reads with the same raw point produce the same frost verdict | source-verified |
-| Heat/cold do not change a work decision | `heatRisk` is only a view field with `advisoryOnly: true` (`registry-work-orders.ts:1014-1040`); `cold` is not in the `weatherSignal` selection (`:1008-1013`) and has no gate | source-verified |
-| Actual weather already gates frost for free | `harvest_field` derives `frostForecastMinC` from seeded `dailyWeather`/`forwardHarvestForecastMinC` and refuses with `FROST_RISK`; the comment states "Seeded weather is authoritative; a caller forecast cannot clear frost risk" (`src/farmbench/tools/registry-work-order-harvest.ts:506-570`) | source-verified |
+| Gate | Public surface / source symbol | What actually happens | Evidence class |
+|---|---|---|---|
+| Weather truth grounded | `src/farmbench/tools/registry/info-advice.ts#weatherAdviceGround` | `weather`/`frost`/`cold` → `forecastWeatherWithConfidence(seed, day+1, 1, day)`; `heat` → `dailyWeather(seed, day).tMaxC`; `storm` → `workWindowGate(state, 'outdoor').code === 'LIGHTNING_WINDOW'` | source-verified |
+| Multiplier chain applied | `info-advice.ts` `get_advice` handler | `fidelityMultiplier = clamp(0.15..1, sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier(source) × adjustedRiskRate(1, knowledgeFlags))` | source-verified |
+| Paired components | `info-sensors.ts#weatherSensorMultiplier`, `info-subscriptions.ts#adviceSubscriptionMultiplier`, `info-network.ts#adviceQualityMultiplier`, `info-network.ts#adjustedRiskRate` | all four read persisted state; paid quality = `0.82 - 0.01 = 0.81`, no conflict discount | source-verified |
+| Observation perturbed | `info-network.ts#adviceObservation` | `value = truth*(1+bias) + noise*(1-accuracy)*|truth|`, rounded; error band from published parameters only | source-verified |
+| Staged paid signal | `info-advice.ts` (`weatherPending`) | only `source.id === 'paid_weather_service'` stages a `PendingAdviceRequest` in `extendedSystems.infoNetwork.weatherSignalRequests` (`signalRef`, `dueAt`, `topicData`) | source-verified |
+| Signal delivered | `market-advice.ts#advanceAdviceNight`, called from `finance-system.ts:183` | resolves due requests into `deliveredSignals[signalRef]` with `observation`, `topicData`, expiry | source-verified |
+| Work-order gate (frost) | `tools/registry-work-orders.ts#createOperationWorkOrder` | on `operation === 'harvest'`, scans every fresh delivered signal for `topic === 'frost'` and calls `frostHarvestGate({cropId: field.cropStand.cropId, forecastMinC: signal.observation.value, protectedBufferC: frostBufferC(field)})`; refuses `FROST_RISK` with `enablingTool: 'get_advice'` | source-verified |
+| Work-order gate (storm) | same | only when the caller passes `signalRef`, refuses `LIGHTNING_WINDOW` when `topicData.storm === true` | source-verified |
+| Harvest is reachable | `registry-work-order-harvest.ts#createHarvestWorkOrder` → `createOperationWorkOrder` | the `harvest_field` path routes through the shared gate, so the frost signal is on the live harvest path | source-verified |
+| Heat / cold gate | none | `heatRisk`, `coldIndex`, `coldRisk` are published but no consumer gates work (`ADVICE_HEAT_TRIGGER_C = 32` is advisory) | source-verified |
+| Plant / spray gate | none from weather advice | frost signal only checked for `operation === 'harvest'`; only `storm` (caller-passed ref) can block plant/spray, and it merely duplicates the cached lightning window | source-verified |
 
 ## Trace
 
-- **Public tool/action and exact schema:** `get_advice` with `source='paid_weather_service'`, `topic ∈ {weather, heat, cold, storm, frost}`; result fields `observation`, `forecast`, `adviceReadId`, `signalRef`, `decisionUsable`, `observationFidelity`, plus sanitized topic data (`storm`, `workWindowCode`, `frostGate`, `frostQualityRisk`, `heatRisk`).
-- **Registration/availability predicate:** as stage 1; no state gating.
-- **Handler:** `infoAdviceToolEntries[0].tool.invoke` (`info-advice.ts:274-803`).
-- **Engine mutation:** staged `weatherSignalRequests` (`:666-680`) and persisted `adviceReads` (`:723`); `adviceReadId` is a one-way seeded id (`src/farmbench/engine/info-state.ts#adviceReadId`).
-- **Scheduler/Night caller:** `advanceAdviceNight` resolves `weatherSignalRequests` into `deliveredSignals` (`market-advice.ts:355-482`), called from `createFinanceSystem` Night (`src/farmbench/engine/finance-system.ts:184-187`).
-- **Persisted state and invariants:** delivered signal has distinct `expiresAt` and `signalExpiry`; freshness checked by `adviceSignalFresh` (`market-advice.ts:214-225`).
-- **Observation/alert:** `adviceReads`, expiry alerts; `get_weather_forecast` free band vs premium band (`src/farmbench/tools/registry/observe.ts:497-589`).
-- **Ledger/NAV settlement:** 2,000¢ once per read; price signals cannot move settlement for weather topics.
-- **Exact source symbols:** `weatherAdviceGround`, `publishedForecast`, `adviceObservation`, `adviceQualityMultiplier`, `adjustedRiskRate`, `createOperationWorkOrder`, `frostHarvestGate`, `adviceSaleDecision`, `advanceAdviceNight`.
-- **Evidence class:** source-verified; no dispatcher probe.
+`get_advice(source='paid_weather_service', topic='frost')` →
+`weatherAdviceGround` grounds truth on tomorrow's seeded forecast minimum →
+`adviceObservation` perturbs it by the fidelity-scaled noise →
+ledger debit `professional_fees`/`cash` (2,000¢) → `weatherSignalRequests`
+stores the request and the same observation is returned as the provisional
+read (`decisionUsable: false`) → at the next Night `advanceAdviceNight`
+publishes `deliveredSignals[signalRef]` → a later `createOperationWorkOrder`
+(harvest) reads the delivered observation, calls `frostHarvestGate`, and can
+refuse with `FROST_RISK` → the refusal names `get_advice` and the signal ref.
 
-## Assessment
+A lower fidelity multiplier (no paid source quality, no subscription, or a
+weather station absent) increases the noise amplitude, so the same seeded truth
+can flip the frost verdict; the forecast genuinely drives the verdict, not a
+label.
 
-**Partial.** Advice does change real work decisions for storm (via a supplied `signalRef`) and frost (via a fresh paid read). But the advertised fidelity chain changes only what the agent *sees*, not the frost verdict, and heat/cold never gate anything. See PW-H1, PW-H2, PW-H3.
+## Outcome
+
+**Partially fails** — one real decision path exists (paid `frost` signal →
+harvest refusal), and the multiplier chain is applied. The remaining advertised
+decision surface is absent or cosmetic:
+
+- `heat` and `cold` are advisory-only (no work-order gate) — PW-01 residual.
+- `storm` only re-encodes the same-day cached lightning window; the gate would
+  refuse the same order through `workWindowGateForOrder` regardless, so it adds
+  no decision information.
+- No paid weather read can enable a decision, only block one; a bad forecast can
+  delay a safe harvest and a good one does not unlock anything.
+- The free sources never stage a signal at all (PW-02), so "low-quality
+  forecast changes a decision" only holds for the paid source.
+
+Evidence class: `source-verified`. Runtime path not re-probed.
+

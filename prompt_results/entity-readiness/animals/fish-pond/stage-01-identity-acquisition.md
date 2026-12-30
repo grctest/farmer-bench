@@ -1,59 +1,60 @@
-# Stage 1 - Identity and acquisition: a bounded enterprise, not a species
+# Stage 01 — Identity and acquisition (bounded enterprise, not a species)
 
 ## Verdict
 
-**Partial.** Fish is correctly a bounded enterprise (not a catalog species), the capital and caps are real, and pond capital reaches NAV. Acquisition is only reachable after buying land, and two of its guard paths are returned as unregistered codes that the dispatcher turns into harness errors (FP-21). The pond's capital structure can also be sold out from under the pond (FP-23).
+**Partially functional.** Fish is a bounded enterprise with correct constants,
+caps and a real `build_fish_pond` path whose capital enters NAV. However, the
+pre-build siting preview does not report the ownership prerequisite (F-02), the
+whole-field/400,000¢-per-acre design makes entry capital-heavy (F-08), and the
+20-pond cap is non-binding under the shipped six-parcel catalog (F-16).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | Exactly one `build_fish_pond` (`order 149`), `stock_fish_pond` (150) and `get_fish_pond_status` (152.5) registration in `cropAnimalExpansionToolEntries`; no duplicate `name:` anywhere in `tools/` | source-verified | pass |
-| Reachable | `build_fish_pond` has no phase beyond `M/A/E`, no `available` predicate and no `prerequisite`, so it is offered on every farm. But the only opening field `F-001` sits on the leased `home_place_40` parcel, and `buildFishPond` refuses `parcel.tenure !== 'owned'` with `FIELD_NOT_OWNED` | source-verified | partial |
-| Executed | `buildFishPond` validates acres, caps, field ownership/occupancy, exact-acre match and cash, then writes the pond and a `structures[]` entry and posts the ledger | source-verified | pass |
-| Effective | `POND_CAPITAL_CENTS_PER_ACRE` 400,000; `MAX_FISH_PONDS` 20; `MAX_FINGERLINGS_PER_ACRE` 500 enforced at stock and in `assertExpansionState` | source-verified | pass |
-| Observable | `get_field_status` returns `aquacultureForField` (pond status or a pre-build preview); `get_fish_pond_status` returns ponds plus the published economics | source-verified | pass |
-| Settled / durable | Pond and structure persist in `extendedSystems.aquaculture` / `structures`; NAV prices the structure at its resale basis (`structures` bucket), forced basis at a 0.5 haircut | source-verified | partial |
-| Repeatable / economical | One pond per field, 20-pond cap; a second build on the same field refuses `FIELD_ALREADY_PONDED` (unregistered code -> harness error) | source-verified | partial |
-| Guard paths fail safely | `POND_LIMIT_REACHED`, `FIELD_NOT_OWNED` and `FIELD_ALREADY_PONDED` are not registered result codes, so the dispatcher returns `HARNESS_ERROR` and fails the day as `harness_error` | source-verified | fail (FP-21) |
+All rows `source-verified` unless noted.
+
+| Stage requirement | Public tool / action & schema | Registration & availability | Handler / engine mutation | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol |
+|---|---|---|---|---|---|---|---|
+| Fish is not a catalog species | `buy_livestock` (speciesId) | `ANIMAL_IDS` closed union; `buy_livestock` validates closed animal ids | No fish species id | `animals.json` has 9 species, no fish | — | — | `src/farmbench/catalog/schemas.ts#ANIMAL_IDS`, `src/farmbench/catalog/animals.ts#parseAnimalCatalog` |
+| Bounded enterprise constants | — | — | Constants exported from `animal-enterprises.ts` | — | `get_fish_pond_status` publishes economics | — | `POND_CAPITAL_CENTS_PER_ACRE=400000`, `FINGERLING_COST_CENTS=200`, `FISH_FEED_CENTS_PER_FINGERLING=100` |
+| Caps | `build_fish_pond`, `stock_fish_pond` | `MAX_FISH_PONDS=20`, `MAX_FINGERLINGS_PER_ACRE=500` | `buildFishPond` returns `POND_LIMIT_REACHED` at 20; `stockFishPond` returns `FINGERLING_CAP_EXCEEDED` above `floor(acres*500)` | `extendedSystems.aquaculture.ponds`; `assertExpansionState` rejects >20, duplicate ids, >cap fingerlings | `get_fish_pond_status` economics | — | `buildFishPond`, `stockFishPond`, `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` |
+| Acquisition schema | `build_fish_pond` (domain livestock, phase M/A/E) | One registry entry, provider-visible, no placeholder; provider schema `acres` + `field_id` | `buildFishPond(state, fieldId, acres, clock)` | Requires `acres === field.acres`; `CAPACITY_EXCEEDED` if larger, `VALIDATION_ERROR` if smaller | `get_fish_pond_status`; `aquacultureForField` preview | Posts `equipment` debit / `cash` credit; structure `resaleValueCents = capitalCents` | `src/farmbench/tools/registry/crop-animal-expansion.ts` order 149 |
+| Ownership and field availability | `build_fish_pond` | No `available` predicate | `buildFishPond` refuses non-owned parcel (`FIELD_NOT_OWNED`, enabling `buy_land`), occupancy (`FIELD_UNAVAILABLE`), duplicate field (`FIELD_ALREADY_PONDED`) | Pond + structure appended atomically | Preview uses `fishPondFieldBuildBlock` but not ownership (F-02) | Capital in `structures` NAV (`structureNavBasisCents`) | `fishPondFieldBuildBlock`, `buildFishPond` |
+| Pond capital is a NAV asset | — | — | Build adds structure with `resaleValueCents = 400000 * acres` and ledger debit | Structure condition written; `pondStructureConditionCents` prices wear | `get_nav_breakdown` includes structures | NAV includes `structures`; forced-liquidation haircut 0.5 | `src/farmbench/engine/scoring.ts#collectRawSums`, `#pondStructureConditionCents` |
+| 21st pond refused | `build_fish_pond` | `MAX_FISH_PONDS=20` | `POND_LIMIT_REACHED` | Invariant also rejects >20 | enabling tool not returned | No posting | `buildFishPond` |
+| Over-stocked acre refused | `stock_fish_pond` | Provider schema `pondId`, `fingerlings` | `FINGERLING_CAP_EXCEEDED` | Invariant rejects fingerlings > floor(acres*500) | `get_fish_pond_status` | No posting | `stockFishPond` |
+| Herd tools cannot acquire fish | `buy_livestock` / `manage_livestock` | Livestock domain; species map excludes fish | `speciesId='fish'` fails closed animal id validation | — | — | — | `schemas.ts#ANIMAL_IDS`, `parseAnimalCatalog` |
 
 ## Trace
 
-| Trace element | Value |
-|---|---|
-| Public tool / schema | `build_fish_pond` - generated closed schema. Tool-specific keys `action`, `acres`; `COMMON_TOOL_ARG_KEYS` admits `fieldId`/`field_id`. No `REQUIRED_TOOL_ARGS` entry, so `fieldId`/`acres` are not schema-required. Source: `src/farmbench/tools/registry/crop-animal-expansion.ts:471-511`, `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`. |
-| Registration / availability | `cropAnimalExpansionToolEntries`, `domain: 'livestock'`, `phase: 'M/A/E'`; available through `availableToolsForState` whenever the phase includes M/A/E and the tool is agent-admitted. No `available` predicate and no livestock-domain prerequisite. Source: `src/farmbench/tools/registry.ts:1054-1088`. |
-| Handler | Registry `invoke` -> `buildFishPond(state, fieldId, acres, clock)`. |
-| Engine mutation | `buildFishPond` (`animal-enterprises.ts:1098-1199`) pushes a `FishPondState` into `extendedSystems.aquaculture.ponds` and a structure `{ id: pond.id, capacity: acres, condition: 100, resaleValueCents: capitalCents }` into `state.structures`. |
-| Scheduler / Night caller | None for acquisition (day action). Pond structure wear runs in `advanceAquacultureNight`, called by the `aquaculture` TickSystem (`engine/systems.ts:116-126`) in the standard system list (`systems.ts:131-149`). |
-| Persisted state / invariants | `FishPondState` / `AquacultureState` (`animal-enterprises.ts:197-248`); `assertExpansionState` checks the 20-pond cap, unique pond ids, acres > 0, fingerling integer/cap and bounded health/survival/growth (`state/invariants-extra.ts:222-257`). It does not check duplicate field ids or structure linkage. |
-| Observation / alert | `get_field_status` field row `aquaculture` via `aquacultureForField` (`tools/registry/w3-read-tools.ts:107-132`); `get_fish_pond_status` (`crop-animal-expansion.ts:699-735`); pond alerts in `observe-alerts.ts:1935-2015`. |
-| Ledger / NAV | `postLedgerEntry(..., 'Fish pond <id>', [equipment debit, cash credit])` at `400000c/acre` (`animal-enterprises.ts:1148-1169`). NAV: structure resale basis is added in the `structures` bucket (`scoring.ts:790-796`) and its condition write-down is added by `environmentalQualityBreakdown` (`scoring.ts:569-577`). |
-| Exact source symbols | `POND_CAPITAL_CENTS_PER_ACRE`, `MAX_FISH_PONDS`, `MAX_FINGERLINGS_PER_ACRE`, `buildFishPond`, `stockFishPond`, `fishPondFieldBuildBlock`, `FishPondState`. |
-| Evidence class | source-verified |
+1. `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`) spreads
+   `cropAnimalExpansionToolEntries`, which registers `build_fish_pond` at order
+   149 and `stock_fish_pond` at order 150 (both domain `livestock`, phase
+   `M/A/E`, agent-admitted, non-placeholder).
+2. `exportToolSchemas` exposes the generated closed provider schema
+   (`acres`, `field_id`); `validateToolArgs` normalizes `field_id`/`fieldId`
+   and enforces validation before the handler.
+3. `buildFishPond` validates positive finite acres, the 20-pond cap, field
+   existence, owned parcel, occupancy, duplicate field, exact whole-field
+   acreage and cash; it posts a balanced ledger entry and appends both the
+   `FishPondState` and a `structures[]` capital asset.
+4. `stockFishPond` validates pond, not already stocked, season, integer
+   fingerlings ≥ 1, per-acre cap and cash; charges
+   `fingerlings * (200 + 100)` once and sets `growthDays: 0`, health/survival
+   100 and ration `'plan'`.
+5. `assertExpansionState` (invoked by `assertStateInvariants` on every validated
+   tick and persisted read) enforces the cap, unique ids, non-negative integer
+   fingerlings, survivorship/health/growth bounds and non-negative residue.
+6. NAV: `collectRawSums` includes `structures` at their recorded basis and
+   `pondStructureConditionCents` reports the condition write-down; pond capital
+   therefore appears as a real asset, with the forced-liquidation haircut
+   applied by the shared scoring table.
 
-## Species exclusion
+## Gaps
 
-- `ANIMAL_IDS` is the closed union `layer, broiler, beef_cow_calf, feedlot, sheep, swine, dairy_cow, guardian_dog, bees` - no fish (`src/farmbench/catalog/schemas.ts:319-329`).
-- `buy_livestock` resolves the species against `catalog.animals` and refuses `UNKNOWN_SPECIES` when absent (`tools/livestock/registry-livestock-sales.ts:1819-1827`), so no livestock purchase path can acquire fish.
-- `parseAnimalCatalog` only cross-checks manure-facility `species_id` against the same file (`src/farmbench/catalog/animals.ts:39-42`); adding fish would need a schema change, as documented in `lat.md/catalog-loaders.md` (committed-artifact).
-- Fish is therefore a bounded enterprise, as the brief requires.
-
-## Caps and pricing
-
-- `MAX_FISH_PONDS = 20` (`animal-enterprises.ts:135`), checked at `animal-enterprises.ts:1107-1110` and in the invariant (`invariants-extra.ts:222-225`).
-- `MAX_FINGERLINGS_PER_ACRE = 500` (`animal-enterprises.ts:138`), enforced at stock time against `Math.floor(pond.acres * 500)` (`animal-enterprises.ts:1225-1232`) and in the invariant (`invariants-extra.ts:238-242`). The cap is never read from the caller.
-- `POND_CAPITAL_CENTS_PER_ACRE = 400_000`, `FINGERLING_COST_CENTS = 200`, `FISH_FEED_CENTS_PER_FINGERLING = 100` (`animal-enterprises.ts:52-54`). Stocking charges `fingerlings * (200 + 100)` once (`animal-enterprises.ts:1233-1245`).
-- `buildFishPond` requires `acres == field.acres` exactly (`animal-enterprises.ts:1134-1147`) and one pond per field (`1131-1133`).
-
-## Findings
-
-- **FP-21 (Critical)** - `FIELD_NOT_OWNED`, `POND_LIMIT_REACHED`, `FIELD_ALREADY_PONDED` and `FINGERLING_CAP_EXCEEDED` are unregistered result codes. The dispatcher's `isKnownToolCode` gate (`runner/dispatcher.ts:1575-1588`, `tools/tool-codes.ts:989-997`) returns `HARNESS_ERROR`; `providers/session.ts:1358-1360` then ends the day `agent_failure`/`harness_error`. The first natural attempt (build on the leased home field) hits it.
-- **FP-23 (High)** - the pond's structure is a normal `structures[]` row, so `sell_structure` can sell it while the pond record remains and keeps operating (`tools/registry/structures.ts:191-279` has no pond linkage check). NAV loses the asset but the enterprise stays functional.
-- **FP-33 (Low)** - the generated fish schemas do not declare required alternatives; an empty `build_fish_pond` call reaches `UNKNOWN_FIELD` instead of a boundary validation error (`tools/registry.ts:491-608` has no fish entries).
-- **FP-39 (Low)** - the pond field is reserved only in specific systems (`createAgronomySystem` skips it, planting/intercrop/perennial/protected tools refuse it), but generic work orders do not check `fishPondForField`: `createOperationWorkOrder` (`tools/registry-work-orders.ts`) has no pond guard, so a till/spray/fertilize order can still be booked and completed on a pond field. Fix: add the same pond-field refusal to `createOperationWorkOrder` (or a shared field-use gate). Regression: positive - a till order on a pond field is refused with `FIELD_UNAVAILABLE` naming `get_fish_pond_status`; negative - the same order on a normal field is unchanged.
-
-## Proposed regressions
-
-- Positive: on an owned field, `build_fish_pond` creates one pond and one structure with equal id, NAV rises by `acres*400000`, and a 21st build returns a *registered* refusal.
-- Negative: `build_fish_pond` on the leased opening field returns a registered domain refusal (not `HARNESS_ERROR`) and leaves state unchanged; `sell_structure` on a live pond id is refused.
+- **F-02** — `aquacultureForField` preview can say `pondBuildable: true` on the
+  leased opening field; `buildFishPond` refuses it.
+- **F-08** — the smallest purchasable parcel is 35 acres, so 14,000,000¢ of
+  pond capital plus 6,426,000¢ land is required; standard opening cash is
+  10,000,000¢ with a 5,000,000¢ operating-line cap.
+- **F-16** — six parcels cap the practical pond count at six; the 20-pond
+  constant is still enforced but unreachable.

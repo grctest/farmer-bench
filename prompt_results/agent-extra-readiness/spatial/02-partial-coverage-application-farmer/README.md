@@ -1,55 +1,67 @@
-# Partial-coverage application farmer — agent-readiness audit (re-run)
+# The partial-coverage application farmer — agent-extra readiness audit
 
-**Lens:** half-field applications burn locally, spread pests and respect buffers.
-**Persona:** an AI agent playing a fixed-seed (`--seed 1`) 365-day season through the public
-tool surface, treating half a field at double the per-acre rate and checking that only the
-worked half gains nutrients/burns, that setbacks still block deposits, and that drift and
-hail shift the outcome. No live model provider was invoked.
+Audit of `prompts/extra-prompts/spatial/02-partial-coverage-application-farmer.md` against the current tree
+(`realism_v1`, seed 1). The lens is narrow: are half-field applications local, observable and
+correctly settled end to end through the public tool surface and the 365-day season?
 
-**Verdict: READY-WITH-GAPS.** The deposit helpers are live from work-order completion and
-apply only to target zones; over-spray burn is local and pest pressure does spill between
-zones. However, the published rate cap for a partial pass is a no-op on the live path,
-`setback` enforcement is advisory (a published buffer helper has no caller), the raster
-coverage mask is not carried into the deposit kernels, and zone spray settlement ignores
-wind/drift that the whole-field path uses.
+## Verdict
 
-## Stage documents
+**Partially ready — zone-granularity partial application is live and honest, but sub-zone coverage is
+unwired, the coverage mask is never consumed, and the manure tool bypasses zone/grid truth.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zone acreage/strip geometry and spray buffers are visible; a per-cell worked mask and blocked-buffer count are not. |
-| 2 | Coverage truth | [02-coverage-truth.md](02-coverage-truth.md) | A half-field pass marks only worked cells, but the mask is only cross-checked — it never reaches the appliers. |
-| 3 | Local nutrient deposit | [03-local-nutrient-deposit.md](03-local-nutrient-deposit.md) | Only target zones gain N/P/K, but `coverageCappedRate` is always `1`/absent on live paths, so a 2× half-field pass is not capped. |
-| 4 | Manure and buffers | [04-manure-and-buffers.md](04-manure-and-buffers.md) | Manure is zone-local and efficacy is cut on breach, but setbacks are never refused and `bufferMaskBlocked` is test-only. |
-| 5 | Spray damage and pests | [05-spray-damage-and-pests.md](05-spray-damage-and-pests.md) | Over-rate burn stays local and rolls up; pest spillover is additive and uses a hard-coded wind alignment. |
-| 6 | Weather coupling | [06-weather-coupling.md](06-weather-coupling.md) | Whole-field spray uses live wind/drift and per-cell weather/hail are live in the grid tick, but zone spray settlement never receives wind. |
-| 7 | Live callers | [07-live-callers.md](07-live-callers.md) | Four deposit helpers and the pest kernel have live caller chains; several sibling helpers are published with no caller. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Idempotent zone commits and application logs settle through the four-phase clock; per-zone nutrient truth is not agent-observable. |
+- **What works.** Zone-scoped `fertilise_field` / `spray_field` reach `applyZoneDECommit` → the E kernels
+  (`applyFertilizerToZones`, `applySprayToZones`). A 2× pass on Z-01 alone deposits 2× N on Z-01 only
+  (95 → 319.17 kg/ha) while Z-02 stays at 95 (probe 3). The kernel never mean-dilutes, and
+  `coverageCappedRate` only caps a partial pass (0.5 → 1×) when a fraction is supplied (probe 3).
+  `applySpilloverProducer` moves pest pressure to the neighbouring zone on commit (probe 5).
+  The rasterizer marks only worked cells (probe 2: 81,000 / 161,800 cells, 0.5006 worked) and work
+  orders validate the mask against `doneAcres`.
+- **What is broken or missing for an agent.** (1) The live zone-commit path only fires at
+  `zoneProgress === 100`, so `zoneWorkedFraction` is always 1 — the `workedFraction` cap is inert in
+  live runs and sub-zone partial coverage deposits nothing. (2) The crisp coverage mask
+  (`order.coverage.doneRuns`) is persisted and validated but never read by any deposit helper or the
+  grid delta — `applyZoneCommitDeltas` writes whole zone strips. (3) `bufferMaskBlocked` has zero
+  callers (only its declaration and a unit test); setbacks are soft-fined via `manureSetbackCheck`, not
+  blocked. (4) The public `apply_manure` tool writes only `field.soil`, ignores `zoneId` (returns `OK`),
+  and never touches `zoneSoils` or the grid — on a realistic zoned field it deposits nothing where the
+  crop and the raster read (probe 4: field ΔN 0.74, Z-01/Z-02 ΔN 0). (5) `applySprayToZones` is called
+  without `windMs` by the zone commit, so zone-level spray damage ignores wind drift that the grid tick
+  later applies to the raster. (6) The zone spray damage cap (0.7) and the per-cell kernel cap (0.5)
+  diverge above 2.5× label (probe 5: 0.70 vs 0.50 at 5×). (7) `get_field_status` rejects its documented
+  `include_zones` flag and camelCase `fieldId` with `VALIDATION_ERROR`, and no tool publishes the
+  coverage mask, the rasters or a burn receipt.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes.
+## Evidence classes
 
-## Findings snapshot
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher / pure-function probes in `probes/` (short runs,
+  not a full 365-day dispatcher year; see [verification.md](verification.md) for the year-scale evidence
+  used instead).
+- `source-verified` — file/symbol reads and live-caller greps against `src/farmbench/`.
+- `doc-verified` — the required `lat.md` docs and root `README.md`.
 
-- **High: 2** — partial-pass rate cap is a no-op in production; setbacks are advisory and
-  `bufferMaskBlocked` has no live caller.
-- **Medium: 2** — the raster coverage mask is discarded at the application boundary; zone
-  spray settlement ignores wind/drift.
-- **Low: 4** — pest spillover does not debit the source; a family of published helpers has
-  no live caller; per-zone nutrient/burn truth is not observable; unknown manure species
-  throws a harness-classified `TypeError`.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — method, probes, evidence anchors, limitations
+- [01-orientation.md](01-orientation.md) — what the agent sees before the pass
+- [02-coverage-truth.md](02-coverage-truth.md) — mask rasterization and whether it is carried in
+- [03-local-nutrient-deposit.md](03-local-nutrient-deposit.md) — `applyFertilizerToZones`, local burn
+- [04-manure-and-buffers.md](04-manure-and-buffers.md) — `applyManureToZones`, setbacks, `apply_manure`
+- [05-spray-damage-and-pests.md](05-spray-damage-and-pests.md) — `sprayDamageForDeposit`, spillover
+- [06-weather-coupling.md](06-weather-coupling.md) — hail swaths, drift, per-cell weather
+- [07-live-callers.md](07-live-callers.md) — caller chain of every named helper
+- [08-evidence-settlement.md](08-evidence-settlement.md) — year-scale evidence and observability
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-- **source-verified** — read directly in this checkout (`src/farmbench/**`, `lat.md/**`, root `README.md`).
-- **committed-artifact** — a committed doc/test/e2e spec used only as a historical lead, not as proof.
-- **not-runtime-probed** — no `--seed 1` dispatcher probe or test command was executed in this audit (operator forbids tests); all findings cite file/symbol pairs and their live-caller chains.
+## Probes
 
-## Resolved since prior audit
+| Probe | What it shows |
+|---|---|
+| `probes/probe-01-orientation.seed1.ts` | Tool surface: zones/acres/setbacks visible; `include_zones` refused; mask/raster unseen |
+| `probes/probe-02-coverage-truth.seed1.ts` | Half-field mask rasterization; live zone pass with `workedFraction: 1` |
+| `probes/probe-03-local-nutrient-deposit.seed1.ts` | 2× rate on half the field deposits only that zone; 0.5 fraction caps the rate |
+| `probes/probe-04-manure-and-buffers.seed1.ts` | Zone manure kernel, setback fines, `bufferMaskBlocked`; `apply_manure` skips zones/grid |
+| `probes/probe-05-spray-damage-and-pests.seed1.ts` | Local spray burn, damage cap divergence, zone-to-zone pest spillover |
+| `probes/probe-06-weather-coupling.seed1.ts` | Hail swath per cell; wind drift on the spray kernel; zone commit omits `windMs` |
+| `probes/probe-08-evidence-settlement.seed1.ts` | Committed 365-day seed-1 reference artifact (no partial-coverage signal) |
 
-No prior finding was resolved. Re-verification against current source found
-`bufferMaskBlocked` still has no production caller, `applyManureToZones` still records rather
-than refuses a setback breach, the cell mask is still reduced to `targetZoneIds` plus a
-`workedFraction` that is `1`/absent at commit, and no buffer overlay or painted-pass tool
-exists in `src/`. See the "Resolved since prior audit" subsection of
-[findings-and-fixes.md](findings-and-fixes.md).
+Run any probe with `bun <path>` from the repo root; each `.out` file is the captured stdout.

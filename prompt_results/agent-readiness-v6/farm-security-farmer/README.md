@@ -1,48 +1,55 @@
-# The farm-security farmer — agent-readiness v6 re-audit
+# Prompt: The farm-security farmer
 
-**Overall verdict: Partially functional**
+Audit of `prompts/scenario-prompts/79-farm-security-farmer.md` — the loss-prevention persona, re-derived from the current tree on 2026-12-29.
 
-| Result | Verdict | Basis |
+## Verdict
+
+**Partially functional** (source-only audit; no fixed-seed dispatcher probe was run).
+
+- **Technical support: partially functional.** The control → deterrence → `theftNight` path is wired end to end (four public mutation tools plus a status read, real cash postings, a persisted multiplier that `theftNight` consumes, and ledger/NAV settlement). Three advertised capabilities fail: alarm investigation has no effect on deterrence or theft loss (High), the theft path is farm-wide so site-scoped patrols/controls are not respected (Medium), and `get_security_status` rejects a `siteId` filter the handler supports (Medium). Two smaller gaps: control `conditionPct` never degrades (no wear caller) and the 12-record control cap never frees expired records.
+- **Economic result: not viable.** At the current theft magnitude (one low-severity theft per season, base 2,500c = $25, floored factor 0.05 → max avoided loss 2,375c = $23.75/yr) even the cheapest control (lock 45,000c = $450) has a ~150-year payback. The full stack (controls 605,000c + camera 400,000c) saves at most $23.75/yr. A patrol costs 1,200c to avoid at most 250c. See `07-profit-repeatability.md`.
+
+Every material claim is **source-verified** against the current `src/farmbench` and `lat.md` at audit time. No `runtime-probed` claims are made; committed artifacts are not treated as proof of current behaviour.
+
+## Scope and fixed context
+
+- Ruleset: `realism_v1` (single ruleset, `resolveRunConfig`).
+- Opening scenario: `standard` (`CANONICAL_OPENING_ID`), standard difficulty, starting capital 10,000,000c.
+- Horizon: 365-day season (four-phase clock: M/A/E/N).
+- Seed: none executed — no dispatcher probe was run. Probes were not authorized for this pass.
+- Paths not modified: `src/`, `tests/`, catalogs, config, `lat.md/`.
+
+## Evidence classes used
+
+| Class | Meaning | Used here |
 |---|---|---|
-| Technical support | **Partially functional** | The five public tools, the deterrence authority, the Night theft posting, the cash cap, the alarm cap recovery and the security invariant are source-wired. Alarm response and site-scoped patrols are not part of the settled loss path, and two observation/schema gaps remain. Runtime success is **not re-probed** (source-only audit). |
-| Economic viability | **Not functional** | Source-derived arithmetic proves the security tech tree cannot pay back inside a 365-day season at published costs and theft magnitudes. No fixed-seed dispatcher run was performed; the impossibility does not depend on a seed. |
+| `source-verified` | Read directly from current `src/` / `lat.md/` | All findings and traces |
+| `committed-artifact` | Dated artifact in repo | None relied upon |
+| `runtime-probed` | Fixed-seed dispatcher execution | None (not authorized) |
+| `historical` | Prior audit note, lead only | Only to confirm prior fix/status |
 
-**Scope.** One narrow persona: a loss-prevention officer whose entire edge is deterrence — controls, patrols, alarms, investigations — over one 365-day season through the public tool surface. Production expansion, trading and other enterprises are out of scope, as are home life and succession.
+## Report contents
 
-## Evidence discipline
-
-- Every material claim below is labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. There are **no runtime-probed claims** in this report: no dispatcher probe, no `bun test`, no full check chain and no live model provider were run, per operator instruction.
-- A one-off static import of `exportToolSchemas()` was used to read the provider-facing schema shapes; this is structural **source verification**, not a dispatcher probe, and no state was created or mutated.
-- **Seed / ruleset / opening scenario / horizon.** No runtime evidence was used, so no seed was exercised. Where committed artifacts are cited they are labelled **committed-artifact** and record their own seed (reference-year artifact: seeds 1/2/3). Ruleset is `realism_v1` (the only ruleset, **source-verified** at `src/farmbench/engine/run-config.ts#resolveRunConfig`). Opening scenario is the default `createRun` opening state; no opening transform was applied. Horizon is 365 days / 1,460 ticks (**source-verified** at `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR` and `#TICKS_PER_CROP_YEAR`). The economic impossibility is seed-independent: it follows from published constants and an unconditional annual theft event.
-- Prior reports were consulted only as **historical** leads (the in-prompt post-remediation notes and `prompt_results/entity-readiness/infra/farm-security-controls/`); they establish no current status.
-
-## Stage index
-
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Orientation](01-orientation.md) | Partially functional |
-| 2 | [Installation](02-installation.md) | Fully functional |
-| 3 | [Patrols](03-patrols.md) | Partially functional |
-| 4 | [Alarms](04-alarms.md) | Partially functional |
-| 5 | [Deterrence math](05-deterrence-math.md) | Partially functional |
-| 6 | [Losses](06-losses.md) | Partially functional |
-| 7 | [Profit and repeatability](07-profit-repeatability.md) | Not functional (economic) |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes, paired positive/negative regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — evidence classes, inspected sources, static schema export, probes deliberately skipped, and limits.
+- [verification.md](verification.md) — symbol/schema/doc resolution table and method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+- [01-orientation.md](01-orientation.md)
+- [02-installation.md](02-installation.md)
+- [03-patrols.md](03-patrols.md)
+- [04-alarms.md](04-alarms.md)
+- [05-deterrence-math.md](05-deterrence-math.md)
+- [06-losses.md](06-losses.md)
+- [07-profit-repeatability.md](07-profit-repeatability.md)
 
 ## Findings at a glance
 
-| ID | Severity | Status | Title |
+| ID | Severity | Summary | Status |
 |---|---|---|---|
-| FS-1 | High | Open | Alarm investigation has no effect on deterrence or theft loss |
-| FS-2 | High | Open | The security tech tree cannot pay back within 365 days |
-| FS-4 | Medium | Open | `theftNight` omits `siteId`, so a patrol at site A protects site B |
-| SEC-PERIMETER-OBSCURED | Medium | Open | Worn-but-unflagged fence/gate raises theft loss with no status or alert |
-| SEC-CONDITION-INERT | Low | Open | Control `conditionPct` has no writer; the condition multiplier is inert |
-| SEC-STATUS-SITE-SCHEMA | Low | Open | `get_security_status` exported schema does not admit `siteId`/`site_id` |
-| SEC-STACK-FLOOR | Low | Open | Duplicate controls across sites can pin deterrence at the 0.05 floor |
-
-Counts: **High 2, Medium 2, Low 3**. Resolved/not reproduced from the prior audit: F4 resolved; F3 not reproduced; FS-1, FS-2 and FS-4 confirmed still open at their current symbol owners.
+| FS-1 | High | Alarm investigation has no effect on deterrence or theft loss; alarms have no seeded source | Open |
+| FS-2 | High | Security tech tree cannot pay back within 365 days at current theft magnitudes | Open |
+| FS-4 | Medium | Theft path is farm-wide: `theftNight` calls `theftDeterrenceFactor(next)` without `siteId`; controls sum across all sites | Open |
+| FS-5 | Medium | `get_security_status` provider schema omits `siteId`/`site_id`; boundary rejects it although the handler supports it | Open |
+| FS-6 | Low | Security control `conditionPct` never degrades (no wear caller) | Open |
+| FS-7 | Low | Expired controls remain in `controls` and consume the 12-record cap | Open |
+| FS-8 | Low | Published theft exposure (`event_theft_exposure_cents`, 80,000c) and `compoundFactor` are unused by `theftNight` | Open |
+| F4 (prior) | — | Alarm cap now frees investigated records (`raiseSecurityAlarm` prunes + `nextSequenceAfter`) | Resolved, verified |
+| F3 (prior) | — | Uncovered theft remainder posts to `accounts_payable`, counted in NAV obligations | Not reproduced (verified) |

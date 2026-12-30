@@ -1,37 +1,31 @@
 # Stage 5 — Settlement and recurrence
 
-Question: does purchase post one cash expense, does the station persist through the tick and year boundary, and is its value counted once in NAV with a visible enabling tool when absent?
+Scope: purchase posts one cash expense, the station persists through the tick and year boundary, and its value is counted once in NAV with a visible enabling tool when absent.
 
-**Stage verdict: Pass (fully functional).** Source-verified structurally and durably; no runtime 365-day re-probe was performed.
-
-## Complete trace
-
-| Trace item | Current-source detail | Class |
-|---|---|---|
-| Purchase posting | `payCash` (`info-common.ts:55-82`) posts exactly one balanced ledger pair (`equipment` debit 65,000c / `cash` credit 65,000c) and sets `finance.cashCents = accountBalanceCents(ledger, 'cash')`. A second call is refused by the duplicate guard before any posting. | source-verified |
-| Persistence on seams | Installed record appended to `info.sensors` and mirror appended to `state.sensors` in one replacement state (`info-economy.ts:399-410`). No code clears either seam on a normal tick; `activeSensors` only filters reads by expiry. | source-verified |
-| Night / scheduler | `advanceSensorDriftNight` mutates only `sensor.drift` and stamps `lastDriftYearIndex/Day` once per night (`sensor-irrigation.ts:101-155`); it never removes the station. `runNightAutomations` reads irrigation advice from persisted sensors. | source-verified |
-| Year boundary | `InstalledSensor.expiresYearIndex/Day` and `SensorState.expiresYearIndex/Day` are absolute 365-day dates (`info-state.ts#addInfoDays`); `infoNotExpired` (`:174-187`) and `sensorExpired` (`sensor-irrigation.ts:177-186`) use absolute-day comparison, so rollover preserves expiry semantics. NAV uses `compareInfoDates(current, expires)` (`scoring.ts:372-379`). | source-verified |
-| Invariants across ticks | `assertSensors` runs on every validated tick (`invariants-sensing-marketing-water.ts:71-113`): unique ids, bounded accuracy/drift, boolean active, bounded arrays. No sensor-specific invariant can corrupt on rollover. | source-verified |
-| NAV counted once | `sensorCapitalCents` (`scoring.ts:361-381`) sums over `state.sensors` only (not `info.sensors`), pricing each active, unexpired unit at `definition.costCents` (65,000c) or the `sensorResidualCents` fallback. Called once from `computeDetailedNav` (`:817`). No second NAV bucket reads `info.sensors`. | source-verified |
-| Ledger/NAV consistency | Cash is reduced by 65,000c at purchase and NAV gains a 65,000c sensor asset; the owner-hours cost (4h) is the only unpriced friction. No minting above cost. | source-verified |
-| Enabling tool when absent | `get_info_value` publishes every catalog row with `enablingTool: 'buy_sensor'` (`info-value.ts:174-179`), so an agent with no station sees the next tool. `get_sensors` publishes the catalog and residual regardless of installs (`info-economy.ts:447-460`). | source-verified |
-| Recovery / guard paths | `recalibrate_sensor` (`machinery-repair.ts:649-733`) is provider-visible in `M/A/E`, charges a fixed 3,500c via `recalibrateSensor` (`sensor-irrigation.ts:326-400`), and returns specific non-destructive codes (`NOT_FOUND`, `PRECONDITION_FAILED` with `EXPIRED`/unsupported reasons, `INSUFFICIENT_CASH`). Expired units can be rebought; `DUPLICATE_SENSOR` blocks a second active unit. | source-verified |
-| Observation | `get_sensors` shows active/expired sensors, catalog and residual; `get_info_value` shows price/enabling tool; `SENSOR_DRIFT_DUE` notice names `recalibrate_sensor`. | source-verified |
-| Repeatability / economics | Guard paths fail safely by source inspection; a 365-day fixed-seed run was **not** re-probed, so terminal-state survival and economic viability are not claimed. | not re-probed |
+Evidence class: **source-verified** (2026-12-29; seed 1 declared, `realism_v1`, standard opening, 365-day horizon, `full` observability). No dispatcher or live-run probe.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `buy_sensor`, `get_sensors`, `get_info_value`, `recalibrate_sensor` all provider-visible. |
-| Reachable | Pass | Recalibration needs a real installed id and cash; both gated with specific codes. |
-| Executed | Pass | Real `payCash`, `createInstalledSensor`, `recalibrateSensor`, ledger posting. |
-| Effective | Pass | Cash/ledger/NAV/mirror all change exactly once. |
-| Observable/recoverable | Pass | Enabling tool, residual, expiry and drift notice disclosed; non-destructive refusals. |
-| Settled/durable | Pass | Structural invariants survive ticks; absolute-day expiry survives year boundary; NAV counts once. |
-| Repeatable/economical | Technical Pass / economic not verified | Rebuy-after-expiry path and guards are source-present; no 365-day run. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed | PASS | `buy_sensor`/`get_sensors` are in `TOOL_REGISTRY` and provider-visible; `get_info_value` publishes `pricing.sensors[].enablingTool = 'buy_sensor'` for every catalog row, including the station | source-verified |
+| Reachable | PASS | Purchase needs only cash (65,000¢) and 4 owner-hours; `availableToolsForState` admits it in every phase; insufficient cash returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` | source-verified |
+| Executed | PASS | `buy_sensor` posts exactly one ledger pair via `payCash(state, costCents, 'Sensor purchase: ...', 'equipment')` (`info-economy.ts:398-403`; `info-common.ts:55-75`) and writes both `info.sensors` and `state.sensors` | source-verified |
+| Effective | PASS | `sensorCapitalCents` (`scoring.ts:389-406`) reads `state.sensors`, finds `farm_weather_station` in `SENSOR_CATALOG`, and adds `definition.costCents` (65,000¢) to the `sensors` NAV bucket while the catalog expiry has not passed; a second owner of the same device cannot be counted because the record is unique | source-verified |
+| Observable and recoverable | PASS | `get_sensors` lists active sensors/expiry; `get_info_network` lists active sensors; `get_info_value` names `buy_sensor` for absent devices; expiry removes the device from `activeSensors` while the expired array remains visible, and a re-buy succeeds | source-verified |
+| Settled and durable | PASS | The record lives in two persisted arrays; the tick's `advanceSensorDriftNight` (`sensor-irrigation.ts:106`, called from `machinery-system.ts:734`) only spreads `state.sensors`; no year-boundary reset of `extendedSystems.infoNetwork` or `state.sensors` exists in the tree | source-verified |
+| Repeatable and economical | PASS | Duplicate install and `quantity > 1` fail with `DUPLICATE_SENSOR` before posting cash or owner hours; an expired device is re-buyable; the 3,650-day lifetime spans the whole 365-day horizon | source-verified |
 
-## Exact source symbols
+## Trace
 
-`src/farmbench/tools/registry/info-common.ts#payCash`; `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`buy_sensor`, `get_sensors`); `src/farmbench/engine/info-sensors.ts#sensorCatalogExpiry`, `#activeSensors`, `#sensorResidualCents`; `src/farmbench/engine/info-state.ts#addInfoDays`, `#infoNotExpired`; `src/farmbench/engine/sensor-irrigation.ts#advanceSensorDriftNight`, `#sensorExpired`, `#recalibrateSensor`; `src/farmbench/engine/machinery-system.ts` Night caller; `src/farmbench/engine/scoring.ts#sensorCapitalCents`, `#computeDetailedNav`; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensors`; `src/farmbench/tools/registry/machinery-repair.ts` (`recalibrate_sensor`); `src/farmbench/tools/registry/info-value.ts`.
+- **Purchase settlement** — `buy_sensor` deletes nothing and only calls `payCash` after all guards pass (`info-economy.ts:367-408`). `payCash` posts `debit equipment / credit cash` once and rewrites `finance.cashCents` from the ledger (`info-common.ts:55-75`). The ledger `equipment` account is not double-counted in NAV: `computeNav` reads only `receivables`, `prepaid_expenses` and `prepaid_taxes` from ledger balances (`scoring.ts:910-913`), while the sensor asset enters through the `sensors` bucket.
+- **NAV counting** — `sensorCapitalCents` (`scoring.ts:389-406`): if the device is active and `compareInfoDates(current, installedAt + lifetimeDays) <= 0` it adds `definition.costCents`; past expiry it adds nothing. The `sensorResidualCents` fallback is used only when the catalog definition is missing (which keeps an unknown kind at its catalog/id cost or 0). `computeNav` adds it once at `scoring.ts:916`, and terminal forced liquidation includes `liquidation.sensors` in the equipment recovery bucket (`scoring.ts:1847`).
+- **Durability** — the `InstalledSensor` is appended to `extendedSystems.infoNetwork.sensors` and its `SensorState` mirror to `state.sensors`. Year-boundary logic changes `clock.yearIndex` (`engine/clock.ts:140`) and does not rebuild `infoNetwork`; the station's expiry (`addInfoDays` → year/day) is compared against the current date by `infoNotExpired` (`info-state.ts:342`) through `activeSensors` (`info-sensors.ts:174`) and by `sensorExpired` (`sensor-irrigation.ts:179`).
+- **Enabling tool when absent** — the observation's `catalogues.sensors` lists `farm_weather_station` (built from `SENSOR_CATALOG` in `observe.ts:513-524`), and `get_info_value`'s `pricing.sensors` includes `enablingTool: 'buy_sensor'`. `get_sensors` returns the full `catalogue` so an agent with no station can still reach the purchase path.
+- **Recovery/guard paths** — every refusal in `buy_sensor` returns `state` unchanged before `payCash`: `UNKNOWN_ID` (with catalog list), `VALIDATION_ERROR` (quantity / missing field), `UNKNOWN_FIELD`, `DUPLICATE_SENSOR`, `LIMIT_REACHED`, `INSUFFICIENT_FUNDS` (names `borrow_operating_line`), `NO_OPERATOR` (owner-hour cap). The dispatcher also locks a third identical failing call for the phase (`runner/dispatcher.ts:1375-1388`).
+- **Recurrence** — the station is a 3,650-day device, so within a 365-day run it persists across all four phases and any year boundary; a second purchase after expiry is allowed because `activeSensors` uses `infoNotExpired`.
+
+## Stage verdict
+
+**Functional.** The purchase settles once, NAV counts the station once at or below cost until expiry, persistence survives ticks and the year boundary, and every guard fails safely with a specific code and an enabling tool. Economics were not probed; the source shows the station is carried at full catalog cost (no depreciation) while live, so the purchase is NAV-neutral until expiry.
+

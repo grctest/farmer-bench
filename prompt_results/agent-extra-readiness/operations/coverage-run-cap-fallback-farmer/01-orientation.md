@@ -1,51 +1,70 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** does the agent see the coverage-encoding and cell-addressing contracts before
-creating orders?
+**Question:** does the agent see the coverage-encoding and cell-addressing
+contracts before creating orders?
 
-**Verdict: partial.** A fallback, once it happens, is observable through the order view and the
-notice stream, but the cap constants and encoding contract are not available up front through
-the curated public tool/API surface. The prior audit's claim that the constants are
-agent-discoverable via public exports is **not** true in this checkout.
+## What the documentation promises
 
-## What works (source-verified)
+- `lat.md/scheduler.md#Coverage encoding and zone commits`: masks are
+  run-length encoded up to `WORK_ORDER_MASK_RUN_CAP` (512), beyond which legacy
+  permille bands are used with a logged fallback; progress stays acres-exact;
+  `assertCoverageInvariants` checks sorted, non-overlapping runs.
+- `lat.md/scheduler.md#Coverage and zones`: `coverageGridForOrder` synthesises a
+  square grid from `order.acres` at `cellM` 1/5/10 and returns `null` past
+  `WORK_ORDER_MASK_CELL_CAP` (100,000 cells).
+- `lat.md/spatial-internals.md#Cell addressing and hashing`: one geometry
+  authority (`gridGeometryFor`), `row * cols + col` addressing, 64-cell chunks.
+- `lat.md/spatial-internals.md#Coverage masks`: coverage mask rasterization and
+  the `WorkOrderCoverage` run contract.
 
-- `src/farmbench/engine/observe-views.ts#workOrderCoverageSlice` (:2077–2082) calls
-  `workOrderCoverageNote(order)` (`work-orders.ts:1426–1452`) and attaches a bounded
-  `coverageNote` with `mapState` (`full|simplified|unavailable|unknown`), `reason`
-  (`run-cap|cell-cap|unsupported-resolution`) and `capValue`, built into every non-terminal
-  `WorkOrderObservation` at `observe-views.ts#buildObservation` (:4820–4864). Live caller chain:
-  `get_observation` → `buildObservation` → `workOrderCoverageSlice` → `workOrderCoverageNote`.
-- `get_work_orders` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`, :450–469)
-  pages raw `state.workOrders`, so `coverage.maskDetail`, `coverage.doneRuns`, `cellM`,
-  `zoneProgress` and `committedZones` are readable directly even after an order completes.
-- The dashboard publishes the caps as `coverageCaps.{runCap,cellCap,maxCols}`
-  (`src/_elysia/app/src/sessions/observation.ts:5205–5209`) and renders a reason chip per cap
-  (`src/_astro/src/components/game/coverage-receipt.tsx#coverageMapState`, :91–130, :132–161).
-- `lat.md/scheduler.md#Coverage and zones` and `#Coverage encoding and zone commits`, and
-  `lat.md/spatial-internals.md#Cell addressing and hashing` / `#Coverage masks`, publish the
-  intended contract (square synthesis, 1/5/10 m, caps, RLE runs, idempotent commits) to readers
-  of the design docs, not to the in-run agent.
+## What the live agent surface exposes
 
-## Gaps
+- `lat.md/lat.md` and these two design docs are repository documentation, not
+  something the runtime tool surface returns.
+- The agent-facing `start_work_order` description is only "Create a proposed
+  field work order. Fertilizing requires product_id and rate_lb_ac; the product
+  must be in inventory." (`src/farmbench/tools/registry/scheduler.ts:347-357`).
+  It says nothing about `zones`, `cellM`, the cell cap, the run cap, RLE runs
+  or the permille fallback.
+- `cellM` is accepted for `start_work_order` only through the generated schema
+  fallback (`src/farmbench/tools/input-schema-fallbacks.json`); it has no
+  description, no allowed-value note, and no mention that it is ignored without
+  `zones`.
+- `get_observation` for F-001 returns the field zones (`Z-01:20`, `Z-02:20`)
+  but no coverage/mask/cell keys (`probe-02` `orientation.coverageKeysInField:
+  []`, and the pre-booking observation has zero work orders).
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts`) reports grid
+  geometry, LOD/checksum/cache telemetry, active orders and `dirtyZones`, but
+  not `runCap`, `cellCap` or `maxCols`.
+- The cap contract is visible only to the web/UI observation layer
+  (`src/_elysia/app/src/sessions/observation.ts:8142-8144`,
+  `coverageCaps: { runCap, cellCap, maxCols }`), which is not an agent tool.
 
-1. **F5 [Low] — cap constants are not on the public API/tool surface.** `WORK_ORDER_MASK_RUN_CAP`,
-   `WORK_ORDER_MASK_CELL_CAP`, `WORK_ORDER_MASK_FALLBACK_NOTE` and `assertCoverageInvariants` are
-   **absent** from `src/farmbench/public/engine.ts` and `src/farmbench/api-manifest.json` (only
-   `advanceWorkOrder` is exported there); no `get_coverage_caps` tool is registered. A text-only
-   agent must first trigger a fallback to learn a `capValue`. The only cap publication is the
-   human-facing Elysia spatial view (:5205–5209).
-2. The observation does not state the encoding contract (runs are `r0/r1/c0/c1`, exclusive ends,
-   lexicographic order), the precedence of fallback causes, or that `cellM` drives the cell cap.
-   An agent cannot predict *when* the mask will degrade before spending hours.
+## Verdict
+
+**Broken for agent orientation.** The contracts exist in `lat.md` and the
+engine, but the agent has no in-band way to discover the coverage encoding,
+the resolution domain, or the two caps before creating an order. In practice
+the agent must discover them by trial and error after booking.
 
 ## Fix
 
-- Export the four cap/note symbols through `src/farmbench/public/engine.ts` and regenerate
-  `src/farmbench/api-manifest.json`, or add a read-only `get_coverage_contract` observe tool that
-  publishes `{cellMs:[1,5,10], runCap, cellCap, maxCols, runEncoding, fallbackPrecedence}`.
-- Add a static `coverageContract` block to `WorkOrderObservation` so the agent sees the unit of
-  columns and the fallback order (`unsupported-resolution` → `cell-cap` → `run-cap`) before it
-  creates an order.
+1. Extend the `start_work_order` description in
+   `src/farmbench/tools/registry/scheduler.ts` to state: zone scoping
+   (`zones[]`/`zoneId`), `cellM ∈ {1,5,10}` (default 10; ignored without
+   zones), `WORK_ORDER_MASK_CELL_CAP = 100_000` cells, `WORK_ORDER_MASK_RUN_CAP
+   = 512` runs, and that crossing a cap publishes `coverageNote` /
+   `WORK_ORDER_MASK_FALLBACK` and falls back to permille bands.
+2. Add a bounded `coverageCaps` block (and `coverageNote` for orders) to
+   `get_grid_status` so the cap contract is readable on the agent surface.
+3. Validate `cellM` instead of silently coercing an invalid value to 10 in
+   `planForZoneRequest` (`src/farmbench/tools/registry-work-order-zones.ts:262-265`).
 
-**Evidence:** source-verified (public barrel + observe-views + registry/observe + dashboard view).
+## Evidence
+
+- `source-verified`: `src/farmbench/tools/registry/scheduler.ts:347-357`,
+  `src/farmbench/tools/registry/grid.ts`,
+  `src/_elysia/app/src/sessions/observation.ts:8142-8144`.
+- `runtime-probed`: `probes/probe-02-dispatcher-cap-order.seed1.out`
+  (`orientation`) and `probes/probe-04-mid-order-observation.seed1.out`.
+

@@ -1,0 +1,88 @@
+{
+  "seed": "1",
+  "sets": {
+    "registryCount": 526,
+    "providerVisibleCount": 533,
+    "aliasCount": 7,
+    "placeholders": 0,
+    "registryMinusVisible": [],
+    "infoDomainNames": [
+      "get_advice",
+      "buy_sensor",
+      "get_sensors",
+      "subscribe",
+      "get_subscriptions",
+      "scout_field_visit",
+      "get_scouting_history",
+      "run_strip_trial",
+      "get_trial_results",
+      "record_marketing_plan",
+      "get_marketing_plan",
+      "submit_forecast",
+      "get_forecast_calibration",
+      "attend_event",
+      "list_sensors",
+      "get_strip_trials",
+      "set_marketing_plan",
+      "get_value_of_information",
+      "get_info_network",
+      "get_observation",
+      "manage_consultation",
+      "request_consultation"
+    ],
+    "infoDomainUnregistered": [
+      "request_consultation"
+    ],
+    "infoDomainNotProviderVisible": []
+  },
+  "aliasDispatch": {
+    "alias": "get_field_weather",
+    "canonical": "get_field_microclimate",
+    "foundTool": "get_field_weather",
+    "ok": true,
+    "code": "OK",
+    "status": "ok",
+    "listedInSession": true,
+    "nativeSchemaPublished": true
+  },
+  "consultAlias": {
+    "canonical": "manage_consultation",
+    "ok": false,
+    "code": "VALIDATION_ERROR",
+    "dataKeys": [
+      "tool",
+      "issues"
+    ]
+  },
+  "consultPhaseTransitions": [
+    {
+      "phase": "morning",
+      "listed": true,
+      "callsRightNow": {
+        "ok": true,
+        "code": "OK"
+      }
+    },
+    {
+      "phase": "afternoon",
+      "listed": true,
+      "callsRightNow": {
+        "ok": true,
+        "code": "OK"
+      }
+    },
+    {
+      "phase": "evening",
+      "listed": true,
+      "callsRightNow": {
+        "ok": true,
+        "code": "OK"
+      }
+    }
+  ],
+  "canonicalToolCode": {
+    "INSUFFICIENT_FUNDS": "INSUFFICIENT_CASH",
+    "UNKNOWN_TOOL": "NOT_FOUND",
+    "get_field_weather": "get_field_weather"
+  }
+}

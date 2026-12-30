@@ -1,33 +1,29 @@
-# Stage 7 — Failure modes and recovery
+# 7. Failure modes and recovery
 
-**Verdict: Partial.** All six required paths fail closed without mutating cash in current source, but two are misleading to an agent (hidden-pressure fallback and an ignored alias), and one lacks an actionable season disclosure.
+| Failure | Code | Non-destructive | Specific | Recovery path |
+|---|---|---|---|---|
+| Out-of-season sighting | `NO_WILDLIFE_OBSERVATION` (all-zero, unseamed) / recorded zeros for `crow` | yes (no fee when all-zero; values recorded otherwise) | yes | values are 0 and the window is disclosed (`daysUntilWindow`); the `plant_field` hint is wrong (WLD-CROW-09) |
+| Stale observation (age > 30 d) | not an error; `stale: true`, `pressure: null`, confidence 0 | yes | yes | re-scout with `scout_wildlife`; however status falls back to hidden pressure (WLD-CROW-02) |
+| Control cap (4) | `RECORD_CAP_EXCEEDED` | yes | yes | unreachable in practice (WLD-CROW-06) |
+| Insufficient cash (scout) | `INSUFFICIENT_FUNDS` + `enablingTool: borrow_operating_line`, `requiredCents`, `cashCents` | yes | yes | actionable |
+| Insufficient cash (install) | `INSUFFICIENT_FUNDS` + `{fieldId, controlId}` only | yes | yes | no `enablingTool` / `requiredCents` (WLD-CROW-08) |
+| Habituation | no error; `controlEfficacy` decays (0.7 → 0.64 over 120 d at 0.0005/day) | n/a | yes (status exposes `habituationPerDay`, efficacy) | re-install after expiry |
+| Duplicate control | `DUPLICATE_CONTROL` (active-only) | yes | yes | wait for expiry or pick another product; expired controls are recycled |
+| Install on never-scouted field | `BELOW_ECONOMIC_THRESHOLD` (pressure read = 0) | yes | yes | recover with `scout_wildlife`; the payload does not say so (WLD-CROW-08) |
+| Unknown product | `UNKNOWN_PRODUCT` | yes | yes | catalogue is published in the observation |
+| Unknown field | `UNKNOWN_FIELD` | yes | yes | — |
 
-## Evidence matrix — six required failure modes
+## Verdict
 
-| Failure mode | Rejection / result | Source symbol | Non-destructive? | Recoverable? | Evidence class |
-|---|---|---|---|---|---|
-| Out-of-season sighting | `NO_WILDLIFE_OBSERVATION` (unseamed all-zero draw, no charge, `enablingTool:'plant_field'`); on an already-seamed field the zero read is recorded and charged — see CRW-06 | `tools/registry/wildlife.ts` lines 78–93; `wildlife.ts#wildlifeObservation` lines 242–244; `#recordWildlifeObservation` lines 796–803 | Yes (no charge only when unseamed) | Yes (plant a host crop / wait for season) | source-verified |
-| Stale observation | `observedPressure: null`, `stale: true`, confidence from age; but status/install fall back to hidden pressure — CRW-01/02 | `wildlife.ts#observedWildlifePressureStatus` lines 586–622; tool lines 204–219; install lines 691–695 | Yes (read path), but cash decision can be driven by hidden state | Yes (re-scout) | source-verified |
-| Four-control cap | `RECORD_CAP_EXCEEDED` before any ledger post | `wildlife.ts#installWildlifeControl` lines 681–683 | Yes | Yes (controls expire, freeing slots) | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` (scout: `borrow_operating_line` enabling tool; install: before ledger post) | tool lines 49–58; engine lines 688–690 | Yes | Yes (borrow) | source-verified |
-| Habituation / expiry | `controlEfficacy` decays by `habituationPerDay` and returns 0 after `persistenceDays`; expired controls drop out of the active-count and suppression sets | `wildlife.ts#controlEfficacy` lines 272–291; install lines 675–677; `wildlifeDamageRemainingForSpecies` lines 416–427 | N/A (state transition, not a rejection) | Yes (reinstall after expiry) | source-verified |
-| Duplicate control | `DUPLICATE_CONTROL` before any ledger post | `wildlife.ts#installWildlifeControl` lines 675–680 | Yes | Yes (choose another control or wait for expiry) | source-verified |
-| Below-threshold purchase (extra) | `BELOW_ECONOMIC_THRESHOLD` before cash moves | `wildlife.ts#installWildlifeControl` lines 703–705; tool default line 160 | Yes | Yes (advisoryOnly for research, or wait for higher pressure) | source-verified |
-| Unknown field / control | `UNKNOWN_FIELD` / `UNKNOWN_PRODUCT` | tool lines 41–43, 151–153; engine lines 672–674 | Yes | Yes (correct id) | source-verified |
+**Fully functional** for non-destructive, specific rejection; **partially** for recovery guidance (two payloads omit the enabling tool).
 
-## Complete trace
+## Evidence matrix
 
-- **Public tool/action:** `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`.
-- **Exact schema:** as stages 2/5/6. No required-argument alternatives for these tools, so missing ids reach the handler and return specific codes rather than a generic validation error.
-- **Registration and availability predicate:** single registration per tool; no domain/cash/certification gate hides them — refusals are handler-level and specific.
-- **Handler:** `tools/registry/wildlife.ts#wildlifeToolEntries` handlers for all three; engine helpers in `wildlife.ts` for each predicate.
-- **Engine mutation:** every refusal path returns the original `state` unchanged (tool returns `{state, code, ...}`; engine returns `{ok:false, code}` before any `postLedgerEntry`). Source-verified by reading the code order; not runtime-probed.
-- **Scheduler/Night caller:** none for rejections; habituation is evaluated on read/damage/tick via `controlEfficacy(clock)`.
-- **Persisted state and invariants:** no partial record on refusal; `accountBalanceCents(ledger,'cash')` recomputes cash after the single balanced posting, so no double-post.
-- **Observation/alert:** refusals carry `enablingTool` where an enabling step exists (`plant_field`, `borrow_operating_line`); `wildlifeAlerts` uses `install_wildlife_control` when no active control and `scout_wildlife` otherwise.
-- **Ledger/NAV settlement:** no posting on any refusal; accepted purchases post once (stage 5).
-- **Exact source symbol:** `src/farmbench/engine/wildlife.ts#installWildlifeControl`, `#recordWildlifeObservation`, `#controlEfficacy`, `#freshWildlifeObservation`, `#observedWildlifePressureStatus`, `#wildlifeExposureDaysForSpecies`; `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries`.
-
-## Findings
-
-- **CRW-01 (High)** — stale hidden-pressure fallback is a trust-boundary break even though it is non-destructive. **CRW-05 (Low)** — ignored `enforcePayback` alias is materially misleading. **CRW-06 (Low)** — zero-pressure scout on a seamed field has no season disclosure. See `findings-and-fixes.md`.
+| Claim | Source | Evidence class |
+|---|---|---|
+| Refusals return the original state (no partial mutation) | `wildlife.ts:760–797`, `registry/wildlife.ts:42–50,95–100,166` | source-verified |
+| Duplicate checked before any ledger post | `wildlife.ts:766–771` | source-verified |
+| Cash checked before any ledger post | `wildlife.ts:780–782` | source-verified |
+| Payback checked before any ledger post | `wildlife.ts:782–797` | source-verified |
+| Codes registered | `tool-codes.ts:207,220,293,542` | source-verified |
+| `NO_WILDLIFE_OBSERVATION` enables `plant_field` | `registry/wildlife.ts:88` | source-verified |

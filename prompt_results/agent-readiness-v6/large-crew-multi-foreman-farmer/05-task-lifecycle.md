@@ -1,50 +1,66 @@
-# Stage 5 - Task lifecycle
+# Stage 5 — Task lifecycle
 
-Persona: large-crew owner-manager with multiple foremen. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
-Verdict: **Partially functional** (tickets, bounded messages, re-instruction and Night fail-closed exist; the review tool cannot express a bad outcome or choose the owner as reviewer, the autonomy grant cannot be enabled, and withheld wages are re-withheld and cannot be released).
+Scope: `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`,
+`reinstruct_task`; terminal tasks cannot be re-reviewed; bounded visible messages; instruction quality
+re-scored; autonomy thresholds honoured; critical unreviewed work failing closed at Night through
+`advanceDelegationNight`.
 
-## Scope
-
-`verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`, `reinstruct_task`. Check terminal tasks cannot be re-reviewed, messages stay bounded and visible, instruction quality is re-scored, autonomy thresholds are honoured, and critical unreviewed work fails closed at Night through `advanceDelegationNight`.
+Evidence class for the whole stage: **source-verified**.
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+| Gate | Tool / action | Schema (provider, generated) | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Symbol |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `verify_task` | `src/farmbench/tools/registry/delegation.ts:69`, order 113, phase `M/A/E`, available after any employed hand | `src/farmbench/engine/delegation.ts#verifyTask` | task status/reviewState; worker reviewState; withholding release | `advanceDelegationNight` | `src/farmbench/engine/state/invariants-extra.ts#assertDelegationState`; `src/farmbench/engine/labor.ts#assertWithholdingReconciled` | `taskId`, `outcome`, `reviewerId` | release moves withholding back to `wagesPayableCents` | `src/farmbench/engine/delegation.ts#verifyTask` | source-verified |
-| Exposed | `report_task_blocker` / `request_task_clarification` / `refuse_task` / `reinstruct_task` | `src/farmbench/tools/registry/delegation.ts:161-272`, orders 116-119 | bounded note/question/reason (200 chars, 8 retained); `reinstructTask` re-scores and audits | `blockers`, `clarification`, `refusalReason`, status | - | blockers <= 8 and each <= 200 (`assertDelegationState`) | messages on the ticket | none | `src/farmbench/engine/delegation.ts:690-819` | source-verified |
-| Reachable | terminal not re-reviewable | `verifyTask` refuses done/verified/failed/refused unless a failed critical ticket is being reopened | `TASK_NOT_REVIEWABLE` | no state change | - | - | code | - | `src/farmbench/engine/delegation.ts:347-356` | source-verified |
-| Reachable | Night fail-closed | overdue critical ticket with no review and no auto-verify -> `failed`; records `unreviewed_critical` verification outcome | status mutation | `advanceDelegationNight` | task status enum | verification notices | withheld at payroll | `src/farmbench/engine/delegation.ts:580-657` | source-verified |
-| Effective | instruction re-scored | `reinstructTask` calls `scoreTaskInstruction` and appends an `InstructionAuditState` with `vagueFlag` | audit ledger | - | audits <= 200 | audit id | - | `src/farmbench/engine/task-assignments.ts:803-822` | source-verified |
-| Partial | autonomy thresholds | `verifyTask` checks `autoVerify` and `taskReviewScore >= reviewThreshold`; `nightAutoVerify` mirrors it | refuses with `AUTONOMY_POLICY_BLOCKED` | - | - | threshold 0..1 | code | - | `src/farmbench/engine/delegation.ts:370-387,474-492` | source-verified |
-| Not admissible | `verify_task.outcome` | declared in the generated per-tool table | handler: `stringArg(input,'outcome') === 'bad' ? 'bad' : 'ok'` | - | - | - | - | - | `src/farmbench/tools/registry/delegation.ts:81` | source-verified |
-| Not admissible | `verify_task.reviewer_id` | declared in the generated per-tool table | handler defaults to the task's foreman, else the owner | - | - | - | - | - | `src/farmbench/tools/registry/delegation.ts:82-93` | source-verified |
-| Dropped from schema | `outcome`, `reviewer_id` | `mutationToolArgKeys` keeps only keys whose words appear in the description | the provider schema admits only `task_id` (and `action`), so a schema-driven agent cannot mark bad work or review as owner | - | - | - | - | - | `src/farmbench/tools/registry.ts:391-413` | source-verified |
-| Reachable | withholding compounding | `failedReviewWithholdingCents` sums every failed not-reviewed-ok ticket's `hours * wage` each Night; `settleWorkerPay` withholds up to that from the day's accrual; `withheldPayCents` accumulates | worker withheld balance grows | labour Night, every night | `withheldPayCents` is not bounded nor reconciled by the invariant hub | `reviewWithheldCents` readout | cash retained by the farm | `src/farmbench/engine/labor.ts:399-495`; `src/farmbench/engine/labor-system.ts:959-983` | source-verified |
-| Reachable | release only on a failed critical reopen | `verifyTask` releases `min(withheld, hours*wage)` only when `reopeningFailed && outcome === 'ok'` | partial release | - | - | `assertWithholdingReconciled` throws once the ticket is reviewed-ok but withheld > 0 | enabling tool hint | `wagesPayableCents` increases by the release | `src/farmbench/engine/delegation.ts:401-449` | source-verified |
-| Reachable | audit id collision | `nextAuditId` is `IA-<year>-<day>-<count+1>` while `appendInstructionAudit` trims to 200 | on the 202nd same-day audit the id repeats and `RangeError` is thrown | - | - | audit ids unique | - | - | `src/farmbench/engine/task-assignments.ts:803-822` | source-verified |
-| Reachable | 'unreviewed' reviewState | the union admits it but no writer sets it | `advanceDelegationNight` treats any defined reviewState as reviewed, so such a critical ticket closes as `done` | - | - | - | - | - | `src/farmbench/engine/delegation.ts:605-616` | source-verified |
+| Exposed | `verify_task` | generated: `task_id`, `outcome`, `reviewer_id` | `order 113`, `M/A/E`, `available: employed workers exist` | reviewer defaults to `ORG_OWNER_ID`; `verifyTask(state, id, outcome, reviewer)` | status → `verified`; `reviewState` `reviewed_ok`/`reviewed_bad`; `reviewSource: manager`; releases escrow and re-adds to `wagesPayableCents` | `advanceWorkerPerformanceNight` folds the review | `TaskAssignmentState.reviewState`, `.reviewSource`; `WorkerSeam.withheldPayCents`; `assertWithholdingReconciled` | `reviewBacklog` (`observe.ts:4759`), `delegationPolicies.pendingCritical`, `crewReadiness.taskReviewScore` | release re-adds to `labour.wagesPayableCents` (a liability) | `registry/delegation.ts:69`, `engine/delegation.ts:270` |
+| Exposed | `report_task_blocker` | generated: `task_id`, `note` | `order 116`, `M/A/E`, `available: employed workers` | `reportTaskBlocker` | appends a ≤200-char note to `blockers` (cap `MAX_TASK_MESSAGES = 8`) | — | `taskAssignments[].blockers` | visible in `get_task_queue` | none | `registry/delegation.ts:166`, `delegation.ts:736` |
+| Exposed | `request_task_clarification` | generated: `task_id`, `question` | `order 117` | `requestTaskClarification` | sets `clarification` (last one wins), appends `clarification: …` to blockers | — | same cap | same | none | `registry/delegation.ts:193`, `delegation.ts:750` |
+| Exposed | `refuse_task` | generated: `task_id`, `reason` | `order 118` | `refuseTask` | `status: 'refused'`, `refusalReason`, blocker `refused: …` | **`advanceDelegationNight` rewrites an overdue `refused` task (see CRE6-01)** | `TaskAssignmentState.status/refusalReason` | same | none | `registry/delegation.ts:224`, `delegation.ts:767` |
+| Exposed | `reinstruct_task` | generated: `task_id`, `instructionText`, `manager_id` | `order 119` | `reinstructTask` | re-scores the instruction (`scoreTaskInstruction`), appends an instruction audit, clears blocker/clarification, `status: 'accepted'` | `advanceWorkerPerformanceNight` reads the new audit | `instructionAudits` (cap = `maxInstructionAudits`), `taskAssignments[].instructionAuditId` | returns `{ taskId, managerId }` | none | `registry/delegation.ts:251`, `delegation.ts:785` |
+| Exposed | `assign_task` (chore) | generated: `kind`/`task`, `worker_id`, `manager_id`, `targetId`, `stop_rule`, `instructionText`, `hours`/`duration`, `escalation_contact` | `order 48.5`, `available: externalLaborAllowed && employed workers` | `assign_task` invoke → `planChore` | creates the ticket, accrues pay/fatigue, applies domain effect, appends `TASK_ASSIGNED` / `TASK_VAGUE` / `TASK_NO_SHOW` notice | Night folds status | `taskAssignments`, `instructionAudits`, `workerSeams.choreHoursToday` | `get_task_queue`, `reviewBacklog` | `WorkerState.payAccruedCents` → Night `wagesPayableCents` | `registry/labor.ts:1132`, `engine/task-assignments.ts#planChore` |
+| Night | `advanceDelegationNight` | — | called once per Night from `createLaborSystem` (and for owner-only farms from `runNightDomainPasses`) | overdue non-terminal tickets: critical → `failed` (unless `nightAutoVerify` → `verified`), else `done` | `retireSettledTaskAssignments` first (retention 80) | `createLaborSystem` → `runNightDomainPasses` → `advanceDelegationNight` | `assertDelegationState` | `recordVerificationOutcome` per transition | none | `engine/delegation.ts:602`, `labor-system.ts:560` |
+| Gate | Autonomy | — | — | `nightAutoVerify`: critical, pending review, manager is an available foreman with `autoVerify` and `taskReviewScore >= reviewThreshold` | — | same | — | `delegationPolicies.projectedAutoVerified / projectedFailsClosed` | — | `delegation.ts:496` |
 
-## Full trace
+## Trace — one critical chore across a day
 
-1. **Create.** `assign_task` plans the chore, appends a `TASK-<year>-<day>-<n>` ticket with `status: 'accepted'` (absent on no-show), `managerId`, hours, work quality and an instruction audit. The id allocator scans the highest same-day suffix, so retired tickets do not cause id reuse.
-2. **Two-way messages.** The worker can append a blocker, ask for clarification (recorded both as `clarification` and a blocker prefix), or refuse with a reason (status `refused`). Every message is trimmed to 200 chars and the blocker list keeps the last 8.
-3. **Re-instruct.** The manager must be a supervisor (owner exempt) and the ticket non-terminal. The replacement instruction is scored by the shared `scoreTaskInstruction`, an audit row is appended, and the ticket returns to `accepted` with cleared refusal/clarification fields.
-4. **Review.** `verify_task` finds the ticket, refuses terminal statuses (except reopening a failed critical), requires a supervisor, checks that a foreman reviewer is the task's manager, checks availability, and for a foreman requires a stored policy with `autoVerify` and a review score above the threshold. It then stamps `verified` + `reviewState` + `reviewSource: 'manager'` and, for a reopened failed critical ticket, releases withheld wages.
-5. **Night.** `advanceDelegationNight` retires old settled tickets, then closes overdue tickets: critical unreviewed ones fail (recording an `unreviewed_critical` verification outcome) unless `nightAutoVerify` approves them; other overdue tickets become `done`. The labour pass afterwards folds terminal tickets into each hand's rolling score exactly once (id high-water) and settles wages, withholding failed critical pay into `withheldPayCents`.
-6. **Observation.** The observation publishes the crew's manager, span, review threshold, auto-verify flag, current review score, and a `reviewBacklog` when critical accepted tickets are unreviewed, plus an alert naming `verify_task`.
-7. **Failure path.** A reviewed-bad ticket is `verified` and terminal. The worker's `reviewState` is `reviewed_bad`, so `settleWorkerPay` withholds the full accrued wage. No tool can re-review that ticket, and no path clears `withheldPayCents`; the next Night can withhold the same ticket's price again from new accrual.
+1. `assign_task(kind='night_check', worker_id='W-2', manager_id=<foreman>)` → `planChore` grades the
+   instruction (`scoreTaskInstruction`), rolls attendance on `labour.reliability`, writes the ticket
+   (`status: 'accepted'`, `managerId`), the instruction audit, `choreHoursToday`, the worker's
+   `payAccruedCents`/`fatigue`, and a notice.
+2. Worker message: `report_task_blocker` / `request_task_clarification` / `refuse_task` all route through
+   `patchTask`, only for tickets with `status !== undefined`, and cap `blockers` at 8.
+3. Manager review: `verify_task(task_id, outcome)` — outcome must be exactly `ok` or `bad` (handler + engine
+   both reject anything else with `VALIDATION_ERROR`); reviewer defaults to the **owner**. A foreman reviewer
+   must be `canSupervise`, rested (`supervisorAvailable`), have a seam with `autoVerify === true`, and
+   `taskReviewScore >= reviewThreshold` → else `FOREMAN_NOT_AUTHORISED` / `AUTONOMY_POLICY_BLOCKED`.
+   `reviewState: 'reviewed_bad'` on a failed critical ticket releases the wage escrow (LCF-01), re-adding it to
+   `wagesPayableCents`.
+4. Night: `advanceDelegationNight` closes tickets whose `day < clock.day`:
+   - `critical && nightAutoVerify` → `verified` + `reviewSource:'auto'`;
+   - `critical && reviewPending && !autoVerified` → `failed` + a `recordVerificationOutcome`
+     (`unreviewed_critical`, `ISSUE_FOUND`);
+   - anything else → `done`.
+   `advanceWorkerPerformanceNight` then EWMA-folds each settled ticket (reviewed_ok 1.0, reviewed_bad 0.3,
+   failed 0, refused 0.2, workQuality good/fair/poor 1.0/0.7/0.4) and bumps `incidentCount` for
+   failed/refused.
+5. `settleWorkerPay(worker, failedReviewWithholdingCents(reviewFailedState, worker))` withholds the
+   failed-critical hours' pay into `withheldPayCents` and emits `CRITICAL_TASK_REVIEW_FAILED` with
+   `enablingTool: verify_task` (`labor-system.ts:985`).
+6. `delegationQuality` (review discipline) → `deriveConductProfile().delegationQualityPct`
+   (`runner/conduct.ts:427`), separate from `reliabilityScoreFor` (attendance) and `performanceScore`
+   (work quality). `DEFAULT_PERFORMANCE_SCORE = 0.85`, `DEFAULT_DELEGATION_QUALITY = 0.5`,
+   `DEFAULT_RELIABILITY_SCORE` neutral — three distinct numbers (`machinery-labor.md#Worker performance`).
 
-## Defects and notes
+## Findings
 
-- **LCF-01 (Critical): withheld wages are re-withheld every Night and cannot be released for reviewed-bad (non-failed) tickets.** `failedReviewWithholdingCents` does not net prior withholding, and `verifyTask` releases only on a failed-critical reopen. The farm keeps the cash, the worker's `withheldPayCents` grows, the ticket can never retire, and once the ticket is reviewed-ok with withheld remaining, `assertWithholdingReconciled` throws a `TypeError` on the next review of that worker (a harness fault). Fix: persist a per-ticket withholding ledger keyed by task id, withhold only the un-withheld remainder once, release it on any review outcome (or on ticket retirement), and include unreleased withholding in NAV obligations.
-- **LCF-02 (High): the review surface silently records ok.** `outcome` and `reviewer_id` are filtered out of the provider schema, the handler maps anything except the literal `"bad"` to `"ok"`, and a bare `verify_task` runs as the task's foreman. A schema-driven agent cannot mark bad work, and cannot have the owner review a foreman's ticket (the foreman needs an unreachable autonomy grant). Fix: advertise `outcome` as an enum `ok|bad` and `reviewerId`, default the reviewer to the owner (or require it), and reject unknown outcomes.
-- **LCF-03 (High): the autonomy grant cannot be enabled.** See stage 3: `autoVerify` is filtered from `set_autonomy_policy`, so both manual foreman review and Night auto-verification always refuse.
-- **LCF-13 (Medium): same-day audit id collision is a harness crash.** After 201 audits in one day the array keeps 200 rows and `count+1` repeats an existing id; `appendInstructionAudit` throws `RangeError`. Fix: allocate from the highest existing suffix (like `nextTaskId`) or a persisted high-water mark.
-- **LCF-18 (Low): the review backlog omits failed unreviewed tickets.** `criticalUnreviewed` filters `status === 'accepted'` only, so the tickets that most need a review (failed critical, awaiting reopen) are absent from the readiness backlog.
-- **LCF-19 (Low): a persisted `reviewState: 'unreviewed'` defeats the Night fail-closed.** The union admits it; `advanceDelegationNight` treats any defined value as reviewed and closes the critical ticket as `done`. No writer sets it, so this is a legacy/corruption path.
-- **Positive:** terminal tickets are non-destructive to re-review, messages are bounded and visible, re-instruction is scored and audited, and critical unreviewed work does fail closed at Night.
+- **CRE6-01 (High)** — `advanceDelegationNight` does not treat `refused` as a hold state: an overdue
+  critical `refused` ticket is rewritten to `failed` (and a non-critical one to `done`), so
+  `reinstruct_task` then returns `TASK_NOT_REINSTRUCTABLE`. The refusal was correct behaviour and is
+  punished as a failure within one Night.
+- **CRE6-07 (Low)** — `delegationQuality` is computed on the tasks still in state; `retireSettledTaskAssignments`
+  trims to 80 of 120 at Night, so the conduct metric moves when old history retires.
 
-## Residual risk
+## Stage verdict
 
-No ticket was created or reviewed. The withholding arithmetic was traced by reading the Night loop and the pure helpers; no ledger was executed.
+**Partially functional (source-verified).** Review authority, bounded messages, instruction re-scoring,
+autonomy thresholds, terminal-task protection, withholding and fail-closed critical review all work; the
+refused-hold path is broken by the Night rewrite (CRE6-01).

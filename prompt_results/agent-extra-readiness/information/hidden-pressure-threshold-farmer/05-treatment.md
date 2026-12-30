@@ -1,39 +1,78 @@
 # Stage 5 — Treatment
 
-**Question:** do `spray_field` and `install_wildlife_control` mutate state and charge the ledger (real state mutation and settlement, not a no-op or notice-only result)?
+## Contract from the docs
 
-**Stage verdict: WORKS.** Both treatments are exposed, reachable and functional.
+- `lat.md/precision-agronomy.md#Vertebrate pests`: `installWildlifeControl`
+  "charges the ledger, refuses duplicate active controls, and enforces
+  target-only payback by default in the public tool (`advisoryOnly` overrides
+  for research)", while `controlEfficacy` decays and expires it.
+- `lat.md/precision-agronomy.md#Pest pressure`: `spray_field` is the chemical
+  treatment path, gated on a fresh scouting read and its economic threshold.
 
-## Design intent
+## Code path verified (live-caller chains)
 
-`lat.md/tool-catalog.md#Field and animals` (line 21) registers `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`; `lat.md/tool-plumbing.md#Tool plumbing` (line 7) states handlers return a replacement `FarmState` committed by the dispatcher. `lat.md/precision-agronomy.md#Vertebrate pests` (77): `installWildlifeControl` charges the ledger and refuses duplicate active controls.
+- `scout_wildlife` (`src/farmbench/tools/registry/wildlife.ts:31`) posts a
+  `crop_protection` / `cash` ledger entry for `scoutingCostCents(field.acres)`
+  (`src/farmbench/engine/wildlife.ts` via `scout_wildlife` body) only after a
+  non-zero observation is recorded.
+- `install_wildlife_control` (`tools/registry/wildlife.ts:134`) →
+  `installWildlifeControl` (`engine/wildlife.ts:752`): validates field/control,
+  refuses active duplicates and over-cap, checks cash, computes
+  `wildlifeTreatmentDecision`, honours `requireEconomicPayback`, posts
+  `crop_protection` debit / `cash` credit, appends the `WildlifeControlRecord`,
+  returns the catalogue and decision numbers.
+- `spray_field` (`tools/registry/field-work.ts:348`) → `sprayThresholdBlock`
+  (`tools/registry/field-work-resistance.ts:118`) → `createSprayWorkOrder`.
+  `spray_field` carries no wild-side effect; it is the crop-pest treatment path
+  (wildlife is controlled with `install_wildlife_control` only).
+- `controlEfficacy` (`engine/wildlife.ts:363`) decays efficacy by
+  `habituationPerDay` and expires after `persistenceDays`.
 
-## Source evidence
+## What works (seed 1 evidence, `probes/probe-03-dispatcher-loop.seed1.out`)
 
-| Claim | Status | Citation |
-|---|---|---|
-| `install_wildlife_control` registered once, `field_work`, phase `M/A/E`, order 91.2 | source-verified | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` lines 131–179 |
-| `get_wildlife_status` registered read-only, phase `*`, order 91.3 | source-verified | `tools/registry/wildlife.ts` lines 180–285 |
-| `scout_wildlife` registered order 91.1, `M/A/E` | source-verified | `tools/registry/wildlife.ts` lines 27–130 |
-| Ledger debit `crop_protection` / credit `cash` and cash recomputed from ledger | source-verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` lines 715–747 using `postLedgerEntry` + `accountBalanceCents` |
-| Field `wildlife.controls` really appended; unique `WC-*` id; duplicate/expired pruned | source-verified | `wildlife.ts` lines 675–681, 706–735 |
-| Result carries threshold economics (`economicThreshold`, `netBenefitCentsPerAcre`, `economicPayback`, catalogue) | source-verified | `wildlife.ts` lines 748–763; echoed through tool at `tools/registry/wildlife.ts:164–176` |
-| `spray_field` gates on scouting/threshold, label rate and duplicate product, then creates a work order | source-verified | `src/farmbench/tools/registry/field-work.ts` lines 417–463; `sprayThresholdBlock` at `field-work-resistance.ts:118–219`; `createSprayWorkOrder` at `tools/registry-work-orders.ts:1952` |
-| Spray work order posts real cost and resolves machine/operator before activation | source-verified | `tools/registry-work-orders.ts` lines 1963–2131; `lat.md/tool-plumbing.md#Work-order variants` lines 47–51 |
+- `scout_wildlife` — `code: OK`, `costCents: 2500`, `cashDelta: -2500`,
+  `ledgerDelta: 1`, `damageModelActivated: true`, noisy values recorded on
+  `field.wildlife.observations`.
+- `get_wildlife_status` (fresh) — returns noisy `observedPressure: 0.3`,
+  `fieldDamageFactor: 0.973` and per-control recommendations with
+  `treat`/`economicThreshold`/`netBenefitCents`.
+- `install_wildlife_control` bird_netting — `code: OK`, `costCents: 136000`
+  (`3400 × 40 ac`), `cashDelta: -136000`, one ledger posting
+  (`crop_protection` debit 136000 / `cash` credit 136000, memo
+  "Wildlife control: Bird netting"), `controlCount` 0 → 1, `controlId: WC-001`.
+- The control really changes settlement: `fieldDamageFactor` 0.973 → 0.985
+  (`probe-03`), 0.973 → 0.977 at the day-110 engine check (`probe-05`).
+- Guards: a repeat `bird_netting` is refused with `DUPLICATE_CONTROL`; below-
+  threshold `deer_fence` is refused with `BELOW_ECONOMIC_THRESHOLD` before any
+  cash moves; `advisoryOnly: true` lets it through with
+  `economicPayback: false, economicPaybackAdvisoryOnly: true`.
+- `wildlifeAlerts` surfaces a medium `wildlife:F-001` alert in
+  `get_observation().alerts` with `basis: advisory-projection`,
+  `settlementInput: false` (probe-03).
 
-## Live caller chains
+## What is broken or missing
 
-- **Install:** `install_wildlife_control` tool → `engine/wildlife.ts#installWildlifeControl` → `postLedgerEntry` + field seam write → dispatcher commit (`src/farmbench/runner/dispatcher.ts#invokeToolCore`) → `assertStateInvariants`. Result state changes `finance.cashCents` and `fields[].wildlife.controls`; invariant caps at `invariants-extra.ts:566–583`.
-- **Spray:** `spray_field` tool → gates → `createSprayWorkOrder` → work order effect `{kind:'spray_field'}` → activation settles cost/credits via the machinery/operator path → night agronomy/quality settlement.
+- **Default payback enforcement is computed from the raw hidden draw when the
+  sighting is stale** (`engine/wildlife.ts:783-790`). That makes
+  `install_wildlife_control` a threshold oracle over hidden pressure. See
+  [findings-and-fixes.md](findings-and-fixes.md) F-02.
+- **`advisoryOnly: true` on a never-scouted field creates the wildlife seam**
+  (`engine/wildlife.ts:820-826`), activating hidden-pressure damage without any
+  sighting — the docs say scouting is the opt-in. Verified in
+  `probes/probe-08-seam-activation.seed1.out`: `install_wildlife_control` with
+  `advisoryOnly: true` at day 120 returned `OK` with
+  `observationsCount: 0` while `seamActive` became true and
+  `fieldDamageFactor` dropped from 1 to 0.975.
+- `get_wildlife_status` omits `activationNotice` until the seam already exists
+  (`tools/registry/wildlife.ts:221-226`), so an unscouted agent never sees the
+  warning that scouting activates damage (`probe-08`: `hasActivationNotice:
+  false` before the seam).
 
-## What works
+## Fixes
 
-Nothing here is notice-only: both treatments charge cash, write a bounded record, and change the physical model (`wildlifeDamageRemainingForSpecies` reduces damage for targeted species; spray suppression reduces pest pressure). Economic-threshold fields are visible on the install result and enforced by both gates.
-
-## What is missing (minor, not a functional dead end)
-
-- **F5 (Low):** the install schema (`src/farmbench/tools/input-schema-fallbacks.ts:112–117`) declares `enforcePayback`/`enforce_payback`/`advisoryOnly`/`advisory_only`, but the handler reads only `input['advisoryOnly']` (`tools/registry/wildlife.ts:160`). `advisory_only` is mirrored to `advisoryOnly` by `TOOL_ARG_ALIASES` (`registry-types.ts#GENERATED_TOOL_ARG_ALIASES` 251–262), so that spelling works; `enforcePayback`/`enforce_payback` have no handler read and are not echoed in `ignoredArgs`. An agent passing `enforcePayback:false` gets enforcement anyway with no signal. Doc boundary policy (`lat.md/tools.md` line 53) says discarded values must be echoed.
-
-## Fix
-
-Either honour the alias — e.g. `const advisoryOnly = input['advisoryOnly'] === true || input['enforcePayback'] === false || input['enforce_payback'] === false` — or add those keys to `ignoredArgs` in the install result, or remove them from `toolArgFallbackKeys` if intentionally unsupported. No change is needed to the ledger or work-order settlement paths.
+- Require a fresh sighting for the enforcement fallback (return a
+  `SCOUT_REQUIRED`-style code instead of `wildlifePressure(...)`).
+- Make `installWildlifeControl` leave an absent seam absent (or create it only
+  when `observations` exists), so an advisory install cannot opt a field into
+  the damage model.
+- Move the `activationNotice` into the pre-seam branch of `get_wildlife_status`.

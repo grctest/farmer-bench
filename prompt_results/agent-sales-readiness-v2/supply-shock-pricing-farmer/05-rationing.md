@@ -1,89 +1,91 @@
 # Stage 5 — Rationing
 
-**Question:** does `rationedSupplyQuantity` constrain availability, and does
-that reach a purchase or sale decision?
+**Question:** does `rationedSupplyQuantity` constrain availability, and does that
+reach a purchase or sale decision?
 
-**Verdict: PARTIAL.** Fuel rationing reaches the `order_input` decision. The
-fertilizer shock's rationing is cancelled by its own substitute recovery, and
-the `refuel` yard-restock path bypasses rationing entirely. No sale is ever
-rationed.
+## Source trace
 
-## Expected from the docs
+`src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity` is called from:
 
-- `lat.md/events-markets.md`: `supplyShockRationingPct` takes the tightest cap
-  across active records; `rationedSupplyQuantity` "recovers a provisional 50%
-  of a shortfall when substitutes are listed and reports both available and
-  shortfall quantities, so a rationing notice names a real shortfall".
-- `lat.md/marketing-channels.md`: the quote's availability uses the same capped
-  stock, rationing and substitutes as the order path.
+- `src/farmbench/engine/input-market.ts#placeInputOrder` (the settlement path)
+  — `fulfillable = floor(rationed.availableQuantity)` caps the order, charges
+  only the fulfilled quantity, and returns `PARTIAL_FILL` when the cap bites.
+- `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` (the
+  read path) — publishes `available` and `rationingPct` from the same helper.
+- `src/farmbench/engine/supply-shocks.ts#revalidateSupplyShockExposure` —
+  reduces already-scheduled input/fuel deliveries and refunds the prepaid
+  difference when a *new* shock starts. (The helper returns early when
+  `started.length === 0`, so it does not re-run on shock expiry; see F7.)
 
-## What works (source-verified)
+Tightest-cap selection is in
+`src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct`; substitutes are
+collected by `supplyShockSubstitutes`.
 
-- `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity` validates
-  non-negative desired quantity and a [0, 100] cap, then returns
-  `availableQuantity`, `shortfallQuantity` and `substituteUsed`.
-- `src/farmbench/engine/input-market.ts#placeInputOrder` (lines ~728–750)
-  resolves active shocks, the tightest cap and substitutes, floors the rationed
-  result, and returns `STOCK_OUT` when zero or a `PARTIAL_FILL` order with the
-  reduced quantity. `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`
-  mirrors the math for the read.
-- `src/farmbench/tools/registry/inputs.ts` (`order_input`) emits an
-  `INPUT_ETA_REVISED` notice when a short fill has `rationingPct < 100` and
-  names the active rationing shock through `activeRationingShock`.
-- `src/farmbench/engine/supply-shocks.ts#revalidateSupplyShockExposure` reduces
-  already-scheduled `input_delivery`/`fuel_delivery` quantities when a shock
-  starts, posts a balanced cash/prepaid refund, and appends a once-keyed
-  notice.
+## What works (no-substitute fuel shock)
 
-## Fixed-seed probes (runtime-probed)
+Seed 10 (`probes/probe-supply-shock-full-year.seed10.ts`), day 2 morning:
 
-- Fuel shock (60%, no substitutes):
-  `rationedSupplyQuantity({desiredQuantity:100, rationingPct:60})` →
-  `{availableQuantity: 60, shortfallQuantity: 40, substituteUsed: false}`.
-  `order_input` diesel 1,000 units under the shock → `PARTIAL_FILL`,
-  `fulfilledQuantity: 540`, `unitPriceCents: 180`, `rationingPct: 60`.
-- Fertilizer shock (75%, substitutes `['manure']`):
-  `rationedSupplyQuantity({desiredQuantity:100, rationingPct:75,
-  substitutes:['manure']})` → `{availableQuantity: 100, shortfallQuantity: 0,
-  substituteUsed: true}`. The order of 10 fertilizer units fulfils the same 9
-  units as without the shock (the 9 comes from supplier standing 0.9, not
-  rationing).
-- **Bypass:** `refuel` with `{litres: 1000}` under the fuel shock returns
-  `OK` and schedules a 1,000 L delivery at 185,250 cents; under `order_input`
-  the same 1,000 L is cut to 540 L. Without a shock, `refuel` delivers 1,000 L
-  at 128,250 cents and `order_input` fills 900 L at 120 c/L.
-- Sale side: no rationing helper is called from
-  `src/farmbench/engine/markets.ts#sellSpotLot` or
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
+- Shock `60%` ration, no substitutes → `get_input_market` reports
+  `available: 27000` for diesel (50,000 stock × 0.9 standing × 0.6 ration).
+- A 45,000 L order returned `code: "PARTIAL_FILL"`, `rationingPct: 60`,
+  `requestedQuantity: 45000`, `fulfilledQuantity: 24408` (due to supplier
+  standing 0.904 at that instant), `unitPriceCents: 180`,
+  `costCents: 4,173,768`, and the cash ledger dropped by exactly
+  `4,173,768` cents.
+- The day-3 morning snapshot showed the delivered `L-PO-000022` lot with
+  `quantity: 24408` and `valueCents: 4173768`; the unused 20,592 L was never
+  charged.
 
-## Gaps
+This is a genuine purchase-decision effect: the agent cannot buy the requested
+quantity and pays only for the fill.
 
-- **S2 (High):** `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`
-  → `orderYardFuel` (line ~1323) prices diesel with `dieselQuoteCentsPerL`
-  (which applies the shock multiplier) but never consults
-  `supplyShockRationingPct`/`rationedSupplyQuantity`. Rationing is therefore a
-  soft constraint an agent can evade by buying the same fuel through `refuel`.
-  The same bypass exists for the `pump` source (no rationing on the litres).
-- **S3 (High):** the substitute formula adds recovery to the cap:
-  `min(1, rationingPct/100 + recovery/100)`. With 75% and 50% that is 125%,
-  clamped to 100%. The documented "50% of the shortfall" would be
-  `0.75 + 0.25 × 0.5 = 87.5%`. The same cancellation hits the grid shock
-  (50% + generator 50%). Only shocks with no substitutes (fuel, parts) can
-  ration.
-- **S6 (Medium):** rationing never reaches a product for `parts`, `grid`
-  (the `electricity` product has `supplier_id: null`, so it cannot be ordered),
-  or `broadband` (cap 0, no affected category). Those shocks are notice-only.
-- **S18 (Low):** the cap ignores the product filter. See
-  [03-shock-record.md](03-shock-record.md).
+## Defect F1 — substitute recovery mathematically cancels fertilizer rationing
 
-## Fixes
+`rationedSupplyQuantity` computes:
 
-1. Route `refuel`'s yard restock and pump purchase through one shared
-   `placeInputOrder`-style purchase helper (or at minimum apply the same
-   `supplyShockRationingPct`/`rationedSupplyQuantity` cut) so a fuel shock binds
-   every outlet (S2). Keep the delivery-fee ladder as a separate term.
-2. Fix the substitute math to recover a share of the shortfall:
-   `available = desired × (cap + (1 − cap) × recovery)` (S3). Add a unit test
-   pinning 75% + 50% → 87.5%.
-3. Give the grid shock a real power-system effect and the parts shock a repair
-   lead-time effect, or remove those catalog rows (S6).
+```ts
+const recovery = substitutes.length > 0 ? (input.substituteRecoveryPct ?? 50) : 0;
+const available =
+  input.desiredQuantity * Math.min(1, input.rationingPct / 100 + recovery / 100);
+```
+
+The doc (`lat.md/events-markets.md#Supply shocks and competitors`) says
+substitutes "recover a provisional 50% of a shortfall". The code instead adds
+50 percentage points to the rationing cap, which for any cap ≥ 50% produces
+`min(1, ≥1) = 1` — no shortfall at all. It also sets `substituteUsed: true`
+whenever substitutes exist and recovery > 0, even if there is no shortfall.
+
+`shock-fertilizer-spike` has `rationing_pct: 75` and
+`substitutes: ["manure"]`. Probe `probes/probe-supply-shock-fertilizer.seed13.ts`
+(seed 13, day 2 morning) confirms the cancellation:
+
+- `get_input_market` shows `fertilizer-n` `unitPriceCents: 99`,
+  `rationingPct: 75`, `available: 900000` (same as without the ration cap).
+- A 10,000 lb `order_input` returned `fulfilledQuantity: 9000`,
+  `rationingPct: 75`, `substituteUsed: true` — the 9,000 is only the
+  supplier-standing 90% fill (`10,000 × 0.9`), not the 75% ration cap
+  (`10,000 × 0.9 × 0.75 = 6,750`).
+- So the fertilizer shock raises price 1.8× but does not ration availability
+  at all, contrary to the shock's published `rationing_pct: 75` and the doc's
+  shortfall claim.
+
+**Exact fix** in `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity`:
+
+```ts
+const baseAvailable = input.desiredQuantity * (input.rationingPct / 100);
+const shortfall = input.desiredQuantity - baseAvailable;
+const recovered = shortfall * (recovery / 100);
+const availableQuantity = Math.min(input.desiredQuantity, baseAvailable + recovered);
+const substituteUsed = substitutes.length > 0 && recovered > 0;
+```
+
+That makes 75% + 50%-of-shortfall recover 87.5% (a real 12.5% shortfall), and
+keeps `substituteUsed` false when there is no shortfall. Add a unit test for
+`rationingPct: 75, substitutes: ['manure']` asserting `availableQuantity` is
+0.875 × desired and `shortfallQuantity` is > 0.
+
+## Verdict
+
+**Partial pass.** Fuel rationing is live and reaches a real purchase and cash
+settlement. Fertilizer rationing is a no-op due to F1; the shock's published
+75% cap is not enforced on either the read or order path.

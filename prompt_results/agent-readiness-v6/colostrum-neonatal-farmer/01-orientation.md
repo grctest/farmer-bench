@@ -1,39 +1,60 @@
-# Stage 1 — Orientation (`get_herd_status` / `get_observation`)
+# 01 — Orientation
 
-**Gate result:** Exposed ✓ / Reachable ✓ / Executed ✓ / Effective ✓ / Observable ✓ / Settled ✓ (read-only) / Repeatable ✓ — **fully functional** for the persona's orientation needs. All claims **source-verified** unless marked `committed-artifact`.
+Can a correct agent see due births, calving dates, dystocia risk, newborns, the
+colostrum reserve/window and mineral deficiencies **before** the window closes?
 
-## Full trace
+Evidence class: **source-verified** (no dispatcher probe). Helper check: direct
+`colostrumStatus` call confirmed window open at ageDays 0/1/2.
 
-| Field | Detail |
-|---|---|
-| Public tool / action | `get_herd_status` (`herd_id`, `detail`, `cursor`, `limit`); `get_observation` (no colostrum-specific args). |
-| Exact schema | `get_herd_status` provider schema declares `herd_id`, `detail` (`herd|cohort|individual`), `cursor`, `limit` capped at 25 (`src/farmbench/tools/registry/foundation.ts#PLACEHOLDER_TOOLS`, entry order 130). `get_observation` is `observeToolEntries` order 0 (`lat.md/tool-catalog.md#Observation and memory`, `committed-artifact`). |
-| Registration / availability | `foundationToolEntries` maps every `PLACEHOLDER_TOOLS` entry to phase `'*'`, no `placeholder: true`, so provider-visible (`registry/foundation.ts#foundationToolEntries`, lines 1315–1339). `get_herd_status` is NOT in `LIVESTOCK_ONLY_TOOLS` (`registry.ts#availableToolsForState`), so it always resolves; it needs no herd to exist. |
-| Handler | `invokeE2('get_herd_status', …)` → `herdStatus(...)` (`registry/foundation.ts`, lines ~1030–1107); read-only, returns `{herds}`. |
-| Engine mutation | None (read path). |
-| Scheduler / Night caller | None. |
-| Persisted state & invariants | Reads `HerdState` seams: `colostrum`, `minerals`, `treatments`, `breeding`, `newbornHead`, `copperDoseStamps`. Guarded by `invariants-livestock.ts#assertLivestock` for colostrum/mineral shapes (`source-verified`). |
-| Observation / alert | `foundation.ts` publishes `colostrum: colostrumStatus(herd, state.clock)` (line 414/468), `minerals: mineralStatus(herd, state.clock)` (line 469), `damSideDystociaRisk` (line 409), `calvingDate` (lines 719–728), `calvingDue` from scheduled `parturition` (lines 729–744), `withdrawal` (lines 478–487). `observe-alerts.ts` publishes `colostrum:window` alert naming `give_colostrum` (lines 3158–3169). |
-| Ledger / NAV | None (read-only). |
-| Exact source symbols | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`, `#herdStatus`; `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus`, `#mineralStatus`; `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/engine/livestock-husbandry.ts#damSideDystociaRisk`. |
-| Evidence class | `source-verified` |
+## Gate matrix
 
-## What the agent can see before the window closes
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | `get_herd_status` (order 131), `get_observation`; both registered once | `src/farmbench/tools/registry/foundation.ts:148`, `observe.ts:5509` — source-verified |
+| Reachable | `phase:'*'`; `get_herd_status` always in `availableToolsForState`; `get_observation` read-only | `foundation.ts:1435` (`phase:'*'` for PLACEHOLDER_TOOLS) — source-verified |
+| Executed | direct handler `herdStatus()` / `buildObservation()`; read-only, no state change | source-verified |
+| Effective | fields derived from persisted `herd.colostrum`, `herd.minerals`, `herd.breeding`; no caller labels | source-verified |
+| Observable/recoverable | alerts name `give_colostrum`, `assess_copper_risk`, `manage_livestock`; `COLOSTRUM_WINDOW_OPEN`, `CALVING_RISK`, `WITHDRAWAL_ACTIVE`, `MINERAL…` | `foundation.ts` alerts block; `observe-alerts.ts:3578/3598/3609` — source-verified |
+| Settled/durable | reads only; survives tick/phase since state is persisted | source-verified |
+| Repeatable | recomputed every call; no cached verdict | source-verified |
 
-- **Due births / calving dates:** `breeding.status`, `daysBred`, `gestationDays`, `calvingDate`, `calvingDue` are all published by `get_herd_status` (`foundation.ts` lines 573–744). ✓
-- **Dystocia risk:** `damSideDystociaRisk(herd)` is computed and included in the herd status row (`foundation.ts` line 409). ✓
-- **Newborns / colostrum reserve / window:** `colostrumStatus` returns `{windowOpen, reserveL, calvesFed, calvesMissed, newborns, ageDays}` (`livestock-nutrition.ts#colostrumStatus`, lines 382–404) and is embedded as `colostrum` in the status row. ✓
-- **Mineral deficiencies:** `mineralStatus` returns state-derived flags and cover; published as `minerals` in the status row (line 469). ✓
-- **Alert funnel:** `colostrum:window` high-severity alert fires when `windowOpen && newborns - calvesFed > 0`, with `enablingTool: 'give_colostrum'` (`observe-alerts.ts` lines 3158–3169). ✓
+## Trace
 
-## Evidence matrix
+- **Public tool:** `get_herd_status` (`domain:'livestock'`, `action:'get_status'`,
+  `phase:'*'`), handler `herdStatus(state, herdId, detail, cursor, limit, context)`
+  in `src/farmbench/tools/registry/foundation.ts`.
+  - `colostrum: colostrumStatus(herd, state.clock)` (`foundation.ts:448`) →
+    `{windowOpen, reserveL, calvesFed, calvesMissed, newborns, ageDays}`.
+  - `minerals: mineralStatus(herd, state.clock)` (`foundation.ts:485`) →
+    `{inventoryKg, daysSinceSupplemented, deficiencyFlags, deficient, dailyNeedKg}`.
+  - `dystociaRisk: damSideDystociaRisk(herd)` (`foundation.ts:447`,
+    `care.ts:792`) → `{sireWeightKnown, severity, score, reasons}`.
+  - `withdrawal` from `checkLivestockSaleAllowed(herd.id, herd.treatments, ticks)`.
+  - Alerts: `COLOSTRUM_WINDOW_OPEN` (enablingTool `give_colostrum`),
+    `CALVING_RISK` (`manage_livestock`, `requires:'assist_birth'`),
+    `WITHDRAWAL_ACTIVE`.
+- **Calving dates:** the `calvingDue` block in `get_observation` is read from the
+  `scheduled` `parturition` forecast item (`observe-views.ts` ~6325), created by
+  `breedLivestock` (`registry-livestock-husbandry.ts:576`, `forecastOnly:true`,
+  `dueDay`, `dueYearIndex`). `herd.breeding.daysBred` is also published.
+- **`get_observation`** → `buildObservation` (`observe.ts:5509`) →
+  `projectHerdBlocks` (`observe-views.ts`):
+  - `newbornHead` from `herd.colostrum.newborns` (all species) (`observe-views.ts:6415`).
+  - `mineral` block (`deficiencyFlags`, `copperBand`, `copper.*`, `withdrawal`)
+    from `assessCopperRisk`/`mineralStatus` (`observe-alerts.ts:~5333`).
+  - `colostrum` and `dystociaRisk` detail blocks are **only emitted for species
+    matching `/beef|dairy|cow|cattle/`** (`observe-views.ts:~6500–6540`) — see CN-J.
+  - Global alerts are species-agnostic (`observe-alerts.ts:3578` etc.).
+- **Night writer:** `createStandardSystems` → livestock tick
+  (`advanceHerdForTick`, `livestock-tick.ts:731`) advances gestation, births,
+  colostrum window age, mineral tick and dystocia; invariant gate at night close.
 
-| Material claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Colostrum window is visible pre-close | source-verified | `foundation.ts#herdStatus` → `colostrumStatus` | Confirmed |
-| Due births and calving dates visible | source-verified | `foundation.ts` lines 719–744 | Confirmed |
-| Dam-side dystocia risk published | source-verified | `foundation.ts` line 409; CN-E | Confirmed (resolved) |
-| Mineral status state-derived & published | source-verified | `foundation.ts` line 469; CN-B | Confirmed (resolved) |
-| Colostrum alert names a registered tool | source-verified | `observe-alerts.ts` line 3166 → `foundation.ts#give_colostrum` | Confirmed — `give_colostrum` is registered |
+## Outcome
 
-**Stage verdict:** Fully functional. No stage-specific finding.
+Orientation is **functional** for `get_herd_status` on every species and through
+global alerts. `get_observation` is asymmetric: its detailed `colostrum` /
+`dystociaRisk` blocks silently omit sheep and swine (CN-J, Low), and its
+`windowHoursLeft` reports `0` while `windowOpen` is still true at age day 2
+(CN-I, Medium).
+
+Open/pending findings: CN-I, CN-J.

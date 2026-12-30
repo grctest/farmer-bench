@@ -1,43 +1,51 @@
-# Stage 3 - Per-sample check
+# 03 — Per-sample check
 
-**Question:** does `checkBudget` compare warmup/median elapsed time against each budget and set `pass`?
+## Scope
 
-## Trace
+Does `checkBudget` compare warmup/median elapsed time against each budget and
+set `pass`?
 
-`src/farmbench/validity/performance.ts#checkBudget` (lines 66-82):
+## Source trace
 
-1. Looks up the budget by label in `PERFORMANCE_BUDGETS`; an unknown label throws `RangeError`.
-2. Rejects non-finite or negative `elapsedMs` with `RangeError`.
-3. Returns `{ label, elapsedMs, maxMs, pass: elapsedMs <= maxMs }`.
+- `checkBudget(label, elapsedMs)` (`src/farmbench/validity/performance.ts:77`)
+  looks up the label in `PERFORMANCE_BUDGETS`, rejects unknown labels and
+  non-finite/negative times, and returns
+  `pass: elapsedMs <= budget.maxMs` plus `provisional` when the budget is
+  marked provisional.
+- `checkBudget` itself does not do warmup or median; those live in
+  `measureBudget` (`:103`) and `measureBudgetAsync` (`:120`):
+  1. one warmup call,
+  2. one extra untimed call,
+  3. four timed calls via `performance.now()`,
+  4. `medianElapsed(...)` rounding up to whole ms,
+  5. `checkBudget(label, median)`.
+- `summarizeBudgetChecks` (`:147`) computes
+  `pass = checks.every(c => c.pass)` and the failure strings.
+- `runPerformanceSuite` (`:172`) returns `pass` from that summary.
 
-It is called from `measureBudget` (line 104) and `measureBudgetAsync` (line 121) with `medianElapsed(elapsed)`; both helpers do one warmup call, one extra untimed call, then `samples` timed calls with `performance.now()` (default 4) and take the median, rounded up (`medianElapsed`, lines 125-132). `Date.now()` is not used.
+## Runtime probe
 
-Live caller chain: `checkBudget` -> `measureBudget`/`measureBudgetAsync` -> `runPerformanceSuite` -> `scripts/validity-gates.ts#runSelfCheck` -> `main(--self-check)`.
-
-## Probe (cheap, pure, no simulation)
-
-Executed `bun -e` importing only the pure helpers:
-
+```json
+{
+  "ok":   { "label": "tick",    "elapsedMs": 10, "maxMs": 50, "pass": true,  "provisional": true },
+  "fail": { "label": "tick",    "elapsedMs": 51, "maxMs": 50, "pass": false, "provisional": true },
+  "scoring": { "label": "scoring", "elapsedMs": 51, "maxMs": 50, "pass": false }
+}
 ```
-checkBudget('tick', 49).pass === true
-checkBudget('tick', 51).pass === false
-```
 
-Result: `{ at49: true, at51: false }`. The comparison and the `pass` bit are correct.
+The per-sample comparison is correct: median warmup/elapsed ms is compared to
+the label budget and `pass` flips at the boundary.
 
-## What works
+## Caveat
 
-- The per-sample logic is real: budget lookup, input validation and threshold comparison are all implemented, and the probe confirms the boundary.
-- Warmup + median is the documented intent, and `performance.now()` is the right monotonic clock.
-- `Math.max(1, samples)` guarantees at least one timed sample.
+`provisional: true` is carried on the `tick` result but is **not** honoured in
+`pass` or in `summarizeBudgetChecks`. A provisional budget therefore still makes
+the suite and collection fail (see F-01). There is no per-label warmup count or
+per-label p95 recorded by the budget suite; `warmupSamples` is only a
+profile-level field on `PerformanceProfile`.
 
-## What is broken/missing
+## Status
 
-**L-5 (Low): two untimed calls, not one warmup.** `measureBudget` does `fn();` then `let value = fn();` before the timed loop (lines 96-97); `measureBudgetAsync` does the same (lines 113-114). `lat.md/validity.md` § *Calibration and performance* says "one warmup call". The second untimed call is harmless but makes the documented contract inaccurate and doubles setup cost on expensive labels.
-
-**L-8 (Low, repeated from stage 2):** `checkBudget` is a median check while the committed baseline is a p95 check, so "pass" here does not mean the distribution is healthy.
-
-## Fix
-
-- L-5: either drop the extra untimed call or correct the doc to "two untimed warmup calls".
-- L-8: see stage 2.
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **correct per-sample comparison; provisional flag is informational
+  only and does not relax the gate.**

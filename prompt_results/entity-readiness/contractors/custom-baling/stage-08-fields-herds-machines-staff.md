@@ -1,55 +1,79 @@
-# Stage 8 - Interaction with fields, herds, machines and staff
+# Stage 08 — Interaction with fields, herds, machines and staff
 
-Fixed parameters: seed `farmbench-audit-baling-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour **not re-probed**.
-
-## Verdict
-
-**Fail on crew substitution; pass on isolation.** The booking consumes a real `fieldId` in phase `M/A/E`, and baling changes neither the field's crop nor its soil. Hired `bale_straw` crew-days do **not** substitute for an unavailable owned baler/operator (there is no double-count only because there is no count at all). Feed quality, livestock FCR and stored-feed inventory are affected only by the farmer's own curing/storage actions, and baling stays a distinct service id from `hauling`, `trucking`, `combine_harvest` and `till`.
+**Stage verdict:** Partial (source-verified). The baling hire consumes a real
+`fieldId`, does not touch field/crop/soil state, avoids owned machine wear and
+fuel, and does not double-count labour. However, it does not actually
+substitute for an owned baler/operator in the scheduler, and its capacity
+shortfall hint is missing (CB-AUD-06).
 
 ## Evidence matrix
 
-| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `hire_contractor service:baling` | order 72, `M/A/E`, external labour | `hireContractorToolEntry` | - | - | - | - | - | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` | source-verified |
-| Reachable | real field id | field exists (`UNKNOWN_FIELD`) | lines 285-288 | - | - | - | - | - | same | source-verified |
-| Executed | immediate | - | lines 714-1316 | no field change | - | completed order appended | - | posting | same | source-verified |
-| Executed | booked | - | lines 379-713 | no field change at hire | `settleDueContractorBookings` | `contractor_booking` | booking alert | posting at Night | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` | source-verified |
-| Effective | - | - | - | field crop/soil unchanged for baling | - | - | - | - | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (no contractor caller for baling) | source-verified |
-| Effective (crew) | - | - | - | crew-days never bound to a work order | `capacityResourcesForState` has no contractor source | - | - | - | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified |
-| Observable | - | - | - | - | - | - | recorded-only flag, next tool | - | `src/farmbench/engine/observe-views.ts` lines 5431-5505 | source-verified |
-| Repeatable | - | - | - | - | - | booking capped at 32, per-week pool | - | - | `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `hire_contractor` requires `fieldId`, validates `state.fields.find`, rejects `FIELD_IS_ENERGY_SITE`; baling maps to `bale_straw`. | source-verified |
+| Reachable | Any real field is accepted; no standing crop/residue prerequisite for the recorded-only hire. `manage_forage` separately requires a real windrow. | source-verified |
+| Executed | Immediate path adds a completed `contractorOrder` with `fieldId`, `acres`, `machineId:null`, `operatorId:null`, `status:'complete'`; it never calls `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion`/`baleForage`. Booked path persists `supplierId: fieldId` only. | source-verified |
+| Effective | `fuelCents: 0`, `wearHours: 0`, `machineId: null`; no machine condition/fuel mutation. No field `residueKgHa`, `cropStand`, `soil` or `forage` windrow/lot mutation. No herd/livestock mutation. | source-verified |
+| Observable | `hire_contractor` response and observation booking rows expose `fieldId`, `weekIndex`, `acres`, `crewDays`, `recordedOnly`; `fuelCents`/`wearHours` are 0 on immediate hire. | source-verified |
+| Repeated/guarded | `bookedCrewDaysForWeek` counts the farm's own bookings plus `hire_contractor_crew` markers so an owner's multiple hires are not additive with the market's seeded share. | source-verified |
 
-## Trace
+## Does hired baling substitute for an owned baler?
 
-### 1. Field binding without field mutation
+- The hay loop is `manage_forage` `bale_forage` → `createOperationWorkOrder` →
+  scheduler binding to an owned machine with the `bale_forage` capability plus
+  a qualified operator. `bale_straw` is an owned baler residue operation in
+  `WORK_ORDER_OPERATIONS` and `applyFieldOperationCompletion`.
+- A `hire_contractor` baling hire does **not** create a `forage_field` work
+  order, does not bind any machine, does not saturate `state.machinery`, and
+  does not create an operator-hour reservation. It is a recorded cost only.
+- Therefore a farm without a baler still needs a baler or an actual
+  `bale_forage` path to produce hay; the contractor booking does not itself
+  make hay. This is consistent with the prompt's recorded-only requirement, but
+  means "hire rather than own a baler" is only a cost-recording choice, not a
+  production substitute.
+- There is no double counting of labour: `hire_contractor` never calls
+  `recordOperatorHoursWorked`, never creates a worker shift/fatigue entry, and
+  the crew-day pool is a separate regional capacity market.
 
-- Both paths resolve a real field (`hire-contractor.ts` lines 285-288).
-- For baling `next` stays the input state through the whole effect block (`861-1210`): there is no `bale_straw` branch. The booked settlement likewise returns early for `recorded_only` (`coop-system.ts` lines 994-1000).
-- The field's `cropStand`, soil, residue and forage windrow are untouched by the hire. The generic `bale_straw` completion (which would consume residue and mint straw bedding) is not invoked (`crop-operations.ts` lines 2316-2345; see Stage 2).
-- The immediate hire *does* append a completed `bale_straw` order bound to the field (`hire-contractor.ts` lines 1232-1260), which is a durable field reference with no effect - the trigger for BAL-01.
+## Feed, herd, and FCR consequences
 
-### 2. Crew-day substitution fails (BAL-02)
+- `state.inventory` is untouched by baling hire/settlement/cancel.
+- `advanceForageNight` (curing, spoilage, combustion) and `baleForage` (hay
+  lot minting) are the only forage paths that change stored feed.
+- `livestock-nutrition.ts` reads the same `hay` inventory for ration/FCR;
+  hiring a custom baler cannot alter that inventory, so it cannot change FCR
+  except through the cash cost of the hire.
+- A pre-existing windrow is untouched by a baling hire: its `moisturePct`,
+  `status`, `qualityPct`, and `rainHits` are preserved. This is verified by
+  the absence of any forage import or call in `hire-contractor.ts` and
+  `coop-system.ts`'s recorded-only branch.
 
-- `capacityResourcesForState` derives crew from `1 + employed hands`, machines from the delivered fleet and trucks from the serviceable grain trucks. It has no contractor reference (`src/farmbench/engine/scheduler/capacity.ts`, `#capacityResourcesForState`).
-- The scheduler's activation gate requires a machine and operator for active/reserved orders (`registry-work-orders.ts#activateCropWorkOrderCore` lines 2656-2731; `invariants.ts` lines 954-961).
-- `manage_forage` bale orders are ordinary work orders (`registry-work-order-forage.ts` lines 211-224) and `start_work_order` `bale_straw` orders need an owned baler and operator too (`registry/scheduler.ts` lines 368-382; `registry-work-orders.ts` lines 2656-2731).
-- A `contractor_booking` is a scheduled item, not a machine, operator or capacity resource. Nothing reads its `quantity` to bind work: the only readers are the hire's own quote context, observation, the payable wall and NAV (`hire-contractor.ts` lines 107-153; `observe-views.ts` lines 5431-5505; `obligations-night.ts` lines 52-57; `scoring.ts` lines 1567-1575).
-- The immediate hire appends an already-complete order with `machineId: null, operatorId: null`; it does not dispatch anything (`machinery-system.ts` lines 1227-1254 skips it).
-- Therefore the paid crew-days cannot cover an unavailable baler or operator, and "without double-counting labour" is vacuous: the crew is never counted.
+## Distinction from adjacent services
 
-### 3. Feed, FCR and stored feed
+- `hauling` and `trucking`: recorded-only too, but they require `lotId` and
+  positive `bushels`, use `haul` operation, persist `recordedLotId`/
+  `recordedBushels`/`dest`, and explicitly say grain does not move.
+- `combine_harvest`: real field effect. It runs `harvestGateOutcome`, checks a
+  header, calls `applyCropWorkOrderCompletion` (or defers at Night until the
+  stand is mature).
+- `till`: real field effect through `applyFieldOperationCompletion`; requires
+  trafficability and no tillage conflict.
+- `baling` is the only one mapped to `bale_straw` and has no field-effect
+  branch.
 
-Forage lots (hay/silage) are minted only through the owned `forage_field` completion (`forage.ts#baleForage` via `crop-operations.ts` lines 1641-1655); they then enter inventory and feed reserves. The baling hire writes no forage lot and no inventory (`hire-contractor.ts` handles only the ledger and a null-machine order). Livestock FCR reads reserve feed quality (`livestock-tick.ts#finalizeHerdTick`, `calibrated-livestock.ts#calibratedFeedConversionRatio`), which the hire cannot change. The farmer's own `manage_forage` curing/baling and storage actions remain the only writers, as Stage 6 documents.
+## Staff and machine ledger safety
 
-### 4. Service distinction
+- Immediate baling posts no `fuel` entry and does not inspect
+  `state.machinery.machines`; the committed acceptance test
+  `tests/unit/entity-readiness/contractors-custom-baling.test.ts` (CB-03)
+  asserts `fuelCents:0`, `wearHours:0`, no fuel postings and unchanged
+  machine state (`committed-artifact`).
+- The booking path does not reserve an operator; a farmer cannot double-count
+  a hired bale crew against a worker's daily shift cap.
 
-`baling` is its own id in `CONTRACTOR_SERVICE_IDS` with its own pool entry, peak week, label and enabling tool (`contractor-capacity.ts` lines 14-70 and 79-120). It shares the recorded-only *classification* with hauling/trucking (`hire-contractor.ts` lines 68-72) but not their operation: baling maps to `bale_straw` while hauling/trucking map to `haul` (`789-800`). Combine harvest, till and spraying take different effect branches (`866-1210`). No alias collapses baling into another service.
+## Findings escalated
 
-## Findings
-
-- BAL-02 (High) - hired baling crew-days never substitute for a baler/operator or reach any production path.
-- BAL-01 (Critical) - the appended field-bound order (and any booked item) survives a land sale and crashes the Night invariant (Stage 9/12).
-
-## Not re-probed
-
-No work order was dispatched. The absence of a contractor capacity source is verified by reading the scheduler capacity derivation and every reader of `contractor_booking.quantity`.
+- CB-AUD-06 (Low): missing `bale_straw` in
+  `CONTRACTOR_SERVICE_FOR_OPERATION` means a queued owned `bale_straw` work
+  order's capacity shortfall does not suggest `hire_contractor`.
+- CB-AUD-05 (Medium): no swath/curing or windrow link for the baling hire.

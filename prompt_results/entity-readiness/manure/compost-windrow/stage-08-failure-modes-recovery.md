@@ -1,34 +1,53 @@
 # Stage 8 — Failure modes and recovery
 
-**Verdict: Source-functional.** Every enumerated rejection is specific, non-destructive (state/cash unchanged on the failure branch) and has a recovery path. No money or nutrients are minted on the guard paths. All evidence `source-verified`; no runtime probe.
+_Evidence as of 2026-12-29. Seed `compost-windrow-audit-2026`, ruleset `standard`, standard opening (60 layers, Home Place 40 ac), horizon 365 days. Source-only; no runtime probe._
+
+## Verdict
+
+**Partially functional.** Most refusals are specific, non-destructive and recoverable: overflow, insufficient inventory, cap exceeded, owner-hour gate, unknown id, cured-not-yet, and a caller-forged nutrient/composition value. Two paths are unrecoverable or exploit-shaped: sheep/guardian-dog windrows are permanently stuck (CW-01) and facility `dispose` is rejected by the invariant whenever a windrow exists (CW-02); a second same-day windrow is free (CW-03). The dead-stock and waste-collection deadlines are not part of the compost seam.
 
 ## Evidence matrix
 
-| Failure mode | Rejection / consequence | Recovery | Evidence class |
-|---|---|---|---|
-| Overflow | `MANURE_OVERFLOW` notice + once-per-event fine (`fines`/`cash`); mark cleared when level ≤ 90% capacity | haul/pile to reduce level | source-verified |
-| Missed collection | `COLLECTION_MISSED` notice, `enablingTool: collect_waste` | `collect_waste` | source-verified |
-| Expired dead stock | `deadStockDeadlineHours(severity)` 24–72 h; overdue notice `DEAD_STOCK_OVERDUE` → `manage_predation` | dispose via husbandry | source-verified |
-| Setback breach | efficacy ×0.5 + `manure_runoff` violation; committable ("free will with fines") | re-apply compliantly / accept penalty | source-verified |
-| Winter ban | efficacy ×0.5 + `manure_window` violation unless state-issued variance | wait for window / state variance | source-verified |
-| Insufficient spreader/hopper capacity | not a compost path gate; `applySoilAmendment` idempotent by clock stamp and cash-checked | retry after funds/stage window | source-verified |
-| Caller-forged nutrient/price value | compost handler accepts only `windrowId`/`fieldId`; dispatcher echoes ignored authority keys | n/a (cannot reach handler) | source-verified |
+| Failure mode | Rejection / outcome | Non-destructive? | Recoverable? | Evidence (class) |
+|---|---|---|---|---|
+| Overflow | Level clamped to capacity, one `fines` debit (8–18k c), `MANURE_OVERFLOW` notice, `manureOverflowMarks` key | Yes | Yes — haul/apply frees headroom; mark clears below freeboard | `manure-storage.ts:585-620` — source-verified |
+| Missed collection | No compost collection exists; `collect_waste`/`wasteCollectionDue` operate on the separate `waste` seam (single `COLLECTION_MISSED` notice + `collect_waste` hint) | Yes | Yes | `waste-system.ts:135`, `:487-530`; `observe-alerts.ts:5684` — source-verified |
+| Expired dead-stock deadline | Not part of the compost seam; `deadStockDeadlineHours` (24–72 h) is herd disposal | n/a | n/a | `waste-system.ts:379-400` — source-verified |
+| Setback breach | Committed at efficacy × 0.5 with `manure_runoff` violation (free will with fines) | Yes | Yes (no action needed to "recover"; inspection risk persists) | `manure-storage.ts:1007-1065` — source-verified |
+| Winter ban | Committed at efficacy × 0.5 with `manure_window` violation; only a state-issued variance lifts it | Yes | Yes — wait for the window or obtain `issue_dnr_variance` | `manure-storage.ts:1076-1089`; `manure-application.ts:183` — source-verified |
+| Insufficient spreader capacity | Not modelled — `applyFinishedCompost` has no machine gate (**CW-09**) | n/a | n/a | `manure-storage.ts:979-1145` — source-verified |
+| Caller-forged nutrient value | Closed schema (`additionalProperties: false`) has no N/P/K argument; feedstock profile and `finishedKg` are state-derived (`manage_manure` schema) | Yes | Yes | `registry/manure-storage.ts:36-48` — source-verified |
+| Caller-forged `animalUnitCapacity` / variance / snow / frozen (via `apply_manure`) | Echoed in `ignoredArgs`; state-derived values win | Yes | Yes | `tools/registry/manure.ts:271-279`, `:433-452`, `:534-555` — source-verified |
+| Unknown facility / windrow / field | `NOT_FOUND` / `UNKNOWN_FIELD` / `UNKNOWN_ID` | Yes | Yes | `manure-storage.ts:864-871`, `:934-941`, `:985-991` — source-verified |
+| Not cured | `NOT_READY`, windrow untouched | Yes | Yes — turn/cure | `manure-storage.ts:986-989` — source-verified |
+| Cap exceeded | `RECORD_CAP_EXCEEDED` (facilities 12, windrows 12, hauls 24/year) | Yes | Yes — retire/apply/haul, or next year | `manure-storage.ts:356-360`, `:883-886`, `:766-770` — source-verified |
+| Owner hours exceeded | `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day` | Yes | Yes — next phase/day | `registry/manure-storage.ts:77-99` — source-verified |
+| Sheep/guardian-dog feedstock | `UNSUPPORTED` at apply; windrow never removable; consumes a 12-slot cap and blocks facility disposal | **No** (record stranded) | **No** | `manure-storage.ts:992-997`; `manure-application.ts:525-528` — **CW-01** (source-verified) |
+| Facility `dispose` with a windrow | `dispose` drops the facility, then `assertManureStorageState` throws → dispatcher returns `VALIDATION_ERROR`/`INVARIANT_VIOLATION` and discards the candidate state | Yes (rejected before commit) | Partial — apply the windrow first; unreachable for CW-01 | `registry/manure-storage.ts:347-360`; `invariants-extra.ts:1565-1578`; `dispatcher.ts:1660-1676` — **CW-02** (source-verified) |
+| Same-day second cured windrow | Charge skipped (`costCents: 0`), raw nutrients still applied | Yes (money/nutrients asymmetry) | Exploit-shaped — needs a fix | `soil-amendments.ts:236-246`; `manure-storage.ts:1000-1125` — **CW-03** (source-verified) |
+| Applying an already-cured windrow twice | Second apply is `NOT_FOUND` (windrow removed) | Yes | Yes | `manure-storage.ts:984-989` — source-verified |
+| Turning a cured windrow | `ALREADY_CONTAINED` | Yes | Yes | `manure-storage.ts:942` — source-verified |
 
 ## Complete trace
 
-- **Public tool/action + exact schema:** `manage_manure` actions (stage 1) and `apply_manure` (`tools/registry/manure.ts:837-849`, accepts `herd_id`, `field_id`, `manure_kg`, `application_method` and optional calibrated inputs; `animal_unit_capacity` from caller is ignored). Dispatcher normalizes aliases and validates declared schema before invoke (`runner/dispatcher.ts:1346-1381`); `assertSourceDerivedArgs` (`:158-184`) forces successful envelopes to echo ignored price/authority args.
-- **Registration and availability predicate:** as stage 1; failure branches return the original `state` unchanged (`ManureResult` failure shape `{ok:false, state, code}`).
-- **Handler:**
-  - `registerManureFacility`: `VALIDATION_ERROR`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` — all before `pay` (`manure-storage.ts:349-370`).
-  - `haulManure`: `NOT_FOUND`, `VALIDATION_ERROR`, `INSUFFICIENT_INVENTORY`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` — all before state mutation (`:761-787`).
-  - `buildCompostPile`: `NOT_FOUND`, `VALIDATION_ERROR`, `INSUFFICIENT_INVENTORY`, `RECORD_CAP_EXCEEDED` (`:873-886`).
-  - `turnCompost`: `NOT_FOUND`, `ALREADY_CONTAINED`, `PREREQUISITE` (7-day cooldown) (`:946-954`).
-  - `applyFinishedCompost`: `NOT_FOUND`, `NOT_READY`, `UNKNOWN_FIELD`, `UNSUPPORTED` (before charging/consuming), plus forwarded `applySoilAmendment` codes `OUT_OF_WINDOW`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` (`:993-1007`, `soil-amendments.ts:235-300`).
-  - Waste: `wasteCollectionDue`/`collectionMissed` across year rollovers (`waste-system.ts:135-173`), `noticeFineCents` accrues incrementally past deadline (`:432-442`), `deadStockDeadlineHours` severity-scaled (`:379-389`), `pollutionLiabilityCents` nets an optional rider only from persisted rider state (`:929-943`).
-- **Engine mutation:** on success only; overflow fine and notices are the intentionally mutating guard paths, both once-keyed. No rejection path posts cash or mints inventory/nutrients. `sell_bulk_lot` refuses a settled lot with `ALREADY_SETTLED` and zero revenue (`tools/registry/manure.ts:66-89`).
-- **Scheduler/Night caller:** `advanceWasteNightTick` charges `noticeFineCents` once per due day and posts spill liability capped at `WASTE_NIGHT_LIABILITY_CAP_CENTS` (`waste-system.ts:487-750`); `advanceManureStorageNight` clears overflow marks when freeboard recovers (`manure-storage.ts:618-623`).
-- **Persisted state and invariants:** unchanged on failures; invariant hub re-checks each tick (`tick.ts:109-118`). Idempotency at dispatch via call-id fingerprints and cache (`runner/dispatcher.ts:944-1070`).
-- **Observation/alert:** specific codes with `enablingTool` hints (`manage_manure`, `collect_waste`, `contain_spill`, `get_waste_status`, `manage_predation`, `file_report`) mapped in `observe-alerts.ts#NOTICE_TOOL_BY_CODE:4512-4520`.
-- **Ledger/NAV settlement:** guard fines post to `fines`/`cash` once and never on a rejection; no minting path found.
-- **Exact source symbol:** `manure-storage.ts#haulManure`, `#buildCompostPile`, `#turnCompost`, `#applyFinishedCompost` rejection branches; `waste-system.ts#advanceWasteNightTick`, `#noticeFineCents`, `#deadStockDeadlineHours`, `#pollutionLiabilityCents`; `runner/dispatcher.ts#invokeToolCore` validation.
-- **Findings:** none specific to recovery; CW-02 is the one case where a *valid* windrow becomes stuck (an `UNSUPPORTED` dead end rather than a recoverable rejection).
+- **Public tool / action and exact schema:** `manage_manure` actions and their required keys (`registry/manure-storage.ts:130-190`).
+- **Registration and availability predicate:** phase `M/A/E`; no separate state gate besides the handler preconditions.
+- **Handler:** `manureStorageToolEntries`; `apply_manure` in `registry/manure.ts`.
+- **Engine mutation:** rejection paths in `registerManureFacility`, `haulManure`, `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `drawManureFromStorage`, plus `assertManureStorageState`/`assertManureStorageMassConservation` in the dispatcher guard chain (`dispatcher.ts:1660`).
+- **Scheduler / Night caller:** overflow in `advanceManureStorageNight` (`finance-system.ts:184`); waste collection in `advanceWasteNightTick`; the herd/dead-stock path is separate.
+- **Persisted state and invariants:** no partial writes on refusal (handler returns the original `state`); the invariant throw is converted to `VALIDATION_ERROR` before commit.
+- **Observation / alert:** rejected calls return a specific code and data; notices carry `enablingTool` via `noticeEnablingTool`.
+- **Ledger / NAV settlement:** only overflow/cure/amendment actuals post; no mint on refusal paths (except the CW-03 asymmetry).
+- **Exact source symbols:** `manureStorageSafe`, `MANURE_STORAGE_KINDS`, `assertManureStorageState`, `assertManureStorageMassConservation`, `recordViolation`, `manureVarianceActive`, `manureSetbackCheck`.
+- **Evidence class:** source-verified.
+
+## Findings referenced
+
+- **CW-01 [High]** — permanently stranded sheep/dog windrows.
+- **CW-02 [High]** — dispose blocked by windrow invariant.
+- **CW-03 [Medium]** — same-day free second windrow.
+- **CW-09 [Medium]** — insufficient spreader capacity is not modelled.
+
+## What would change the verdict
+
+Fixing CW-01 and CW-02 (and making dispose a declared `PRECONDITION_FAILED`) plus CW-03 would make Stage 8 **Fully functional (source)**.

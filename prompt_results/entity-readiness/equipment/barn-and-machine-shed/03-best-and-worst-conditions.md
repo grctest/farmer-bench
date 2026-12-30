@@ -1,33 +1,39 @@
-# Stage 3 — Best and worst conditions
+# 3. Best and worst conditions.
 
-**Verdict: Partially functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+Best is a sound, dry, well-drained barn with adequate head capacity and a clean, level, enclosed shed; worst is a storm-torn roof, a flooded site, an overstocked barn, or machinery parked outside through a wet freeze. Verify `applyStructureWeatherDamage` and `protectAssetsFromFlood` reach both structures through live callers, that failed capacity actually removes 20 head of housing, and that `buildObservation` publishes condition, storm/flood exposure and the next enabling repair or protection tool before the loss.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Best = sound/dry barn + clean level enclosed shed; worst = storm-torn roof, flood, overstock, outside wet freeze | `infrastructure-assets.ts#applyStructureWeatherDamage`, `#applyFloodAssetExposure`, `#barnCapacityLossHead`; `machinery-system.ts#applyMachineColdExposure` | source-verified | modeled |
-| `applyStructureWeatherDamage` and `protectAssetsFromFlood` have live callers | `src/farmbench/engine/events.ts` 1189–1195; `src/farmbench/tools/registry/infrastructure.ts` 938 | source-verified | pass |
-| Storm damage capped at 40% per event | `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (`infrastructure-assets.ts` 123), applied at 1329–1334 | source-verified | pass |
-| Flood base exposure capped at 15% | `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (126), applied at 1753–1758 | source-verified | pass |
-| Failed capacity actually removes 20 head of housing | `housing.ts` 472–477 (move-time only) | source-verified | partial |
-| `buildObservation` publishes condition, storm/flood exposure and next enabling tool | `get_structure_status` (`infrastructure.ts` 481–502); `projectInfrastructureView` (`observe-views.ts` 2822–2841); `projectAssetWatch` (2565–2588) | source-verified | pass |
-| A building weathers differently when sound vs storm-broken | `applyStructureConditionWrite` recomputes resale; `scoring.ts#structureWriteDownCents` prices the write-down | source-verified | pass |
-| Storm exposure is scoped to exposed structures | `events.ts` 1189–1195 passes no `structureIds`/`fieldId`; `applyStructureWeatherDamage` 1335–1347 then targets *all* structures | source-verified | fail → BS-STRUCTURE-STORM-SCOPE |
+| Storm damage is a live Night path | `src/farmbench/engine/events.ts:1185-1207` calls `applyStructureWeatherDamage` then `applyMachineStormDamage` for every triggered event in `STORM_DAMAGE_EVENT_IDS ∪ STRUCTURE_DAMAGE_EVENT_IDS` (storm, wind, hail, derecho, blizzard, winter_storm, fire) | source-verified | Passes; live caller exists |
+| Flood exposure is a live Night path | `events.ts:1208-1227` calls `applyFloodAssetExposure` only when `clock.phase === 'night'`, a `flood` event is active and an open `flood` incident exists | source-verified | Passes; flood incidents are opened from the event loop (`events.ts:1102-1140`) |
+| Both structures are reached | When `structureIds` is omitted and `fieldId` is undefined, `applyStructureWeatherDamage` maps **every** structure; `applyFloodAssetExposure` maps every structure | source-verified + in-process source evaluation | Passes; barn and shed both dropped 70 → 30 on `severity` 5 (capped) and 70 → 55 on flood |
+| Failed capacity removes 20 head | `barnCapacityLossHead` + `invokeMoveHerd` | source-verified + in-process source evaluation | Passes; 100 → 80 usable head at `condition <= 20` |
+| Condition model differentiates sound vs storm-torn | `applyStructureConditionWrite` re-prices `resaleValueCents` from the stable full-condition basis on every write | source-verified + in-process source evaluation | Passes; 3 571 429 → 1 071 429 at condition 30 |
+| Observation publishes condition + exposure + next tool | `observation.infrastructure.structures[].{condition,resaleValueCents,stormDamagePct,floodProtected,cause,enablingTool}` (`observe-views.ts:3661`); `STRUCTURE_STORM_DAMAGE → repair_structure`, `FLOOD_ASSET_DAMAGE → protect_flood_assets` (`observe-alerts.ts:5610-5612`) | source-verified + committed-artifact (BMS-10) | Passes |
+| Flood mitigation is reachable and priced | `protect_flood_assets` (`src/farmbench/tools/registry/infrastructure.ts:925`); free during an active/forecast flood, `SANDBAGGING_COST_CENTS = 25 000` otherwise | source-verified | Passes; `NO_FLOOD` names the paid enabling args |
+| Pre-loss warning | `buildObservation` infra watch lists `floodExposed` and `enablingTool` before the loss | source-verified | Passes (advisory rows), no forecast flood countdown is surfaced beyond the event itself |
 
-## Complete end-to-end trace
+## Trace
 
-- **Public tool / action and schema.** No direct weather-damage tool exists; damage is event-driven. Mitigations are public: `protect_flood_assets` (an `infrastructure` entry whose handler is at `infrastructure.ts` 880–950; accepts asset ids and `payForSandbags`), `repair_structure` (`machinery-repair.ts` 499–647), `lay_up_machine` and `draw_machine_from_layup`. `get_structure_status` is the read tool.
-- **Registration and availability predicate.** `protect_flood_assets`, `get_structure_status` are registered through `infrastructureToolEntries` (imported at `registry.ts` line 180); repair and lay-up through `machineryToolEntries`. All are provider-visible and phase-appropriate (`M/A/E`, status `*`).
-- **Handler.** `protect_flood_assets` validates every id against `state.structures`, machinery ids and infrastructure ids (`infrastructure.ts` 880–891), requires an active/forecast flood or a priced sandbag opt-in (`NO_FLOOD` code, 892–909), then calls `protectAssetsFromFlood` (938).
-- **Engine mutation.** `applyStructureWeatherDamage` clamps severity to [0,1], computes `damagePct = round(min(40, severity*40))`, writes condition through `applyStructureConditionWrite`, accumulates `stormDamagePct`, emits `STRUCTURE_STORM_DAMAGE` notice (`infrastructure-assets.ts` 1307–1447). `applyFloodAssetExposure` charges up to 15% (plus a bounded field-runoff bonus that is 0 for `barn`/`machine_shed` because their ids/names carry no field id) and consumes protection stamps (`infrastructure-assets.ts` 1742–1948).
-- **Scheduler / Night caller.** The `events` TickSystem runs after `clock`/`climate` in `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts` 26–43) and calls damage passes at `events.ts` 1189–1223; flood exposure fires only when a flood event is active and an open flood incident exists.
-- **Persisted state and invariants.** Condition, `stormDamagePct`, `cause`, `floodProtected*` are persisted on `state.structures` (augmented in `storage-logistics.ts` 53–65); `assertConditions` bounds condition 0–100 (`invariants-extra.ts` 890–896); `assertStateInvariants` runs at every tick and post-invoke (`tick.ts` 116–118, `dispatcher.ts` 1620).
-- **Observation / alert.** `STRUCTURE_STORM_DAMAGE`, `NO_COVERED_SHED`, `NOT_REQUESTED` and flood notices carry enabling tools; `get_structure_status` publishes `stormDamagePct = min(100-condition, structure.stormDamagePct ?? 0)`, `floodProtected`, `cause` and `enablingTool: repair_structure`.
-- **Ledger / NAV settlement.** Damage itself is a write-down of `resaleValueCents` and a NAV quality adjustment (`scoring.ts#structureWriteDownCents`), not a cash posting; protection and repair post cash once each.
-- **Evidence class.** **source-verified** for all paths; no runtime probe.
+- **Exposed**: `protect_flood_assets` (operations, `M/A/E`, closed schema `assetId`, `payForSandbags`), `get_structure_status` (operations, `*`).
+- **Reachable**: asset ids are validated against structures + machines + infrastructure (`UNKNOWN_ASSET` on bad ids); the storm/flood paths are event-driven, not tool-driven.
+- **Executed**: event loop → damage helpers → `applyInfrastructureServiceDerates` → notice append; `protect_flood_assets` → ledger (only when paying) → `protectAssetsFromFlood` stamps.
+- **Effective**: persisted `condition`, `resaleValueCents`, `stormDamagePct`, `cause`, `lastStormDamageDay`; flood stamp is consumed by the first exposure night and the event is idempotent per `eventId`.
+- **Observable**: `STRUCTURE_STORM_DAMAGE` / `FLOOD_ASSET_DAMAGE` notices carry `writeDownCents` and the recovery tool; `get_structure_status.enablingTool` returns `repair_structure` below 100 and `sell_structure` at 100.
+- **Settled**: no direct ledger line for storm/flood; the loss lands in NAV via the recomputed resale.
+- **Repeatable**: deterministic from `seed`, `yearIndex`, `day`, `phase` in the event roll.
 
-## Notes
+## Worst-case gap
 
-The "worst" state is reachable in source: two storms (each ≤40) take a condition-70 barn to ≤20 (the failure threshold `STRUCTURE_FAILED_CONDITION_PCT = 20` in `infrastructure-service.ts` 27), at which point `barnCapacityLossHead` counts it and `machineStormSheltered`/`layUpCoverActive` stop granting shed cover. However, the event caller supplies no structure scoping and structures have no per-event dedup (only infrastructure assets use `lastStormDamageEventId`), so a single storm event damages *every* structure on the farm. See BS-STRUCTURE-STORM-SCOPE.
+At `condition === 0` the barn cannot be repaired in the same crop year (F-BMS-02): `applyStructureConstruction` allows one construct gain per structure per **crop year** (`structure.constructYearIndex === clock.yearIndex` guard, verified in-process: second order `applied: false`), and `repair_structure` consumes `constructReady`. Max restoration is +10 (construct) +25 (repair) = 35 points per year.
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation + committed-artifact
+- Runtime probe: not performed
+- Outcome: **functional** with the recovery throttle noted
+

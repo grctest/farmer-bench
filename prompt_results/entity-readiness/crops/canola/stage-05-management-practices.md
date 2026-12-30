@@ -1,50 +1,39 @@
-# Stage 5 — Management practices: best and worst
+# 5. Management practices: best and worst
 
-**Verdict: fully functional.** Gates E/R/X/F/O/S/P pass. Evidence class:
-**source-verified**.
+## Scope
 
-## Public tool / action and schema
+5.5 lb/ac seed, 0.65 final-stand fraction, 7 L/ha planting-operation reference, shallow depth/downforce, seedbed preparation, hive density, scouting before spray, label/PHI/REI compliance, residue plan, no-till refusal, calibrations, header scope and combine settings.
 
-- `plant_field`, `spray_field`, `harvest_field`, `fertilise_field`, `irrigate_field`
-  (`field-work.ts#fieldWorkToolEntries`), `manage_bees` (apiary),
-  `manage_sprayer`/`scout_field`, `set_tillage_system`,
-  `activate_work_order`/`resume_work_order` (`scheduler.ts#schedulerToolEntries`).
-- Schemas admit per-order settings (depth/downforce/population/combine settings),
-  aliases normalised by `registry-types.ts#normalizeToolArgKeys`; caller
-  capacity/price attestations echoed as `ignoredArgs`.
+## Run identity
+
+Seed `1`, ruleset `standard`, 40-acre `F-001`, 365 days. Source-verified only.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| Seedbed/downforce/depth change establishment | `crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `timing-curves.ts#PLANTER_DEPTH.canola = 0.75 in, lossPerIn 0.3`; `crop-completion.ts` uses seedbedFactor/setupFactor (lines 1027–1062) | source-verified |
-| 0.65 final-stand fraction used (not 0.85/0.9 default) | `crop-completion.ts#applyPlantCompletion` lines 1025–1026: `yieldPopulationFactor = planterPopulationFactor * typical_final_stand_fraction (0.65)`; canola target 393,250/ac | source-verified |
-| 7 L/ha planting operations priced / calibration magnifies tiny-seed error | `crop-interventions.ts#downForceEstablishmentFactor`, `machinery.ts#machineFuelBurnL`, `physics.ts#planOperation`; planter population error folded by `machinery-system.ts`/`crop-completion.ts` | source-verified |
-| Hire hive = real capacity input boosting yield | `manage_bees` contract/placement → `effectiveHives` → `agronomy.ts` flowering pollination → `phenology.ts` biological yield; no notice-only boost | source-verified |
-| Scout-before-spray, label/PHI/REI compliance | `application-constraints.ts#weedStageFromSeedbank`, spray refusal `SCOUT_REQUIRED`/`enablingTool: scout_field`; `work-order-label-checks.ts#applySprayLabelChecks` blocking reasons PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED | source-verified |
-| Spray-at-flowering with hives penalised | `crop-quality.ts#beeHazardYieldFactor`, `crop-completion-harvest.ts#harvestBeeHazardFactor` | source-verified |
-| Sprayer/planter out of calibration priced | `sprayer-hygiene.ts#sprayEfficacyMultiplier`, `crop-interventions.ts#sprayCoverageEfficacy`, `agronomy-spray-efficacy.ts#sprayEfficacyForField`, `machinery.ts#checkMachineConfigure` | source-verified |
-| No-till refuses a `till` order | `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason`; `crop-operations.ts#applyFieldOperationCompletion` refuses a till order on a no-till field | source-verified |
-| Residue plan persisted | `crop-operations.ts#applyFieldOperationCompletion`, `tillage-policy.ts#tillagePolicySettlement`, `harvest-logistics.ts#setStrawFate` | source-verified |
+| Gate | Public tool / action | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Seed rate and stand | `plant_field` `seed_units`, `seed_unit='lb/ac'` | `*` | `crop-completion.ts#effectivePlantingSeedRate`; `finalStandFraction = crop.planting.typical_final_stand_fraction ?? 1`; `yieldPopulationFactor` | `stand.targetPlantsPerAcre: 393,250`, `populationFactor` | realised ceiling ×0.65 | source-verified |
+| 7 L/ha reference | `get_crop_guide` `fs25ReferenceSeedRate` | observation | provenance-only FS25 7 L/ha is not used for planted population | guide field `fs25ReferenceNote` | n/a | source-verified |
+| Planter depth/downforce | `plant_field` depth/downforce args | `*` | `timing-curves.ts#planterDepthFactor` (canola 0.75 in); `crop-interventions.ts#downForceEstablishmentFactor` | `stand.seedQuality`, `yieldPotentialPerAcre` | yield | source-verified |
+| Seedbed prep | `till` / seedbed flags | field work | `crop-interventions.ts#plantingSeedbedFactor` (+8% same-year prepared seedbed) | `field.seedbedPrepared`, `seedbedQuality` | yield | source-verified |
+| Planter calibration | `configure_machine`, `plant_field` meter | machine tool | `plateMeterEstablishmentFactor`; `calibrationSource` | machine config persisted | emergence/setup factor | source-verified |
+| No-till refusal | `start_work_order` till | field work | `tillage-policy.ts#tillageSystemForbids` in `registry-work-orders.ts:992` and contractor hire | `field.tillageSystem='no_till'` | refused, no charge | source-verified |
+| Spray compliance | `spray_field` (+`scout_field`) | `M/A/E` | `crop-interventions.ts#sprayCoverageEfficacy`; label/PHI/REI gates; `application-constraints.ts` scouting requirement where a pest profile exists | `field.sprayApplications`, `field.rei`, `field.phiUntil`; `get_field_status.rei` | PHI violation → sample grade | source-verified |
+| Hive density | `manage_bees` / pollination contract | bee tool | `bees.ts#pollinationHiveDeficit`; 0.5 hives/ac | `state.apiary`; `get_field_status.pollination` | ±7.5% yield | source-verified |
+| Residue plan | `bale_straw`/`set_straw_fate`/till | `manage_harvest` | `harvest-logistics.ts#setStrawFate`; `applyFieldOperationCompletion` residue | field residue state | nutrient/residue effect | source-verified |
+| Header/config | `harvest_field` `headerId`, combine settings | `*` | `machinery.ts#checkMachineConfigure`, `headerCoversCrop`; `harvest.ts#combineLossFromSettings`; `headerMismatchAtOrder` | order effect data; `combineLossApplied` | loss + dockage | source-verified |
+| Hive boost economics | n/a | n/a | pollination factor ±7.5% on ≤39 bu/ac realised ceiling | yield | hive cost vs yield not runtime-verified | source-verified (mechanism) |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** field-work verbs phase M/A/E with capacity
-  binding; `manage_bees` gated to apiary; `set_tillage_system` in operations.
-- **Handler → engine mutation:** each intervention writes persisted field/stand
-  state (`seedbedPrepared`, `prescriptions`, `cropStand`, `moaResistance`,
-  `tillageSystem`) through `crop-operations.ts#applyFieldOperationCompletion`
-  or the apiary handlers; blocked work stays queued with an enabling tool.
-- **Scheduler/Night:** work orders bound/queued by
-  `registry-work-orders.ts#maybeActivateCropWorkOrder`; scheduler dispatch
-  applies physics/fuel/wear; Night spreads resistance/carryover.
-- **Persisted state/invariants:** field+stand seams validated by
-  `assertStateInvariants`; one-shot stamps prevent double-charge.
-- **Observation/alert:** `fieldDecisionProjection`, scouting advice, resistance
-  alerts, pollination deficit, work-order recovery alerts (breakdown/weather).
-- **Ledger/NAV:** labelled costs (seed, chemical, hive fee, fuel, labour) posted
-  once by order id; quality changes flow to lot value at harvest.
-- **Repeatability:** replay-safe once keys; guard paths (untrafficable field,
-  bloom spray, no-till till) refuse without silent payment.
+Planting requires seed in inventory, validates the catalog rate, and applies `finalStandFraction` to the realised yield ceiling (whole-field and zoned). A no-till field refuses till at both the farm and contractor boundary. Sprays are gated on certification, scouting (where a pest profile exists), PHI/REI, and label/pollinator practice; a bloom insecticide with hives is priced through `beeHazardYieldFactor`. Combine settings outside the windows cause rotor loss/cracked-grain dockage, and an incompatible header is refused at order creation (with an explicit, priced mismatch override path). The 0.65 stand fraction is used, not a default 0.85/0.9.
 
-No open finding unique to this stage.
+## Findings
+
+- CAN-A01 (High): `spray_field` scouting/economic-threshold machinery does not apply to canola because `profileForCropState('canola')` is undefined; the "scout before spraying" path is effectively absent for canola (though the scouting gate is skipped where no pest profile exists).
+- CAN-A06 (Low): calibrated planting window family omits canola.
+- CAN-A10 (Low): stand-count verification generates an unseeded replant follow-up order.
+
+## Verdict
+
+**Partially functional.** Seed rate/stand fraction, calibration, no-till refusal, header/combine and per-label gates are source-wired; canola-specific pest scouting is missing. No runtime probe.

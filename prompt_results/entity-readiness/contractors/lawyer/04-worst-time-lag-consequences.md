@@ -1,54 +1,32 @@
-# Stage 4 — Worst time to engage and lag consequences
+# 04 — Worst time to engage and lag consequences
 
-**Stage verdict: Partial.** Too-late and too-early consequences are real and mostly fail safely, but one accepted booking day (day 359) pays 30,000¢ for a reply that resolves after the last interactive phase, and no request carries a deadline the lag could be checked against.
+**Stage result: Partially functional** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days / 1,460 ticks. No runtime probe.
+The lag itself is enforced honestly: `advanceConsultationNight` only resolves when the absolute day reaches arrival, the arrival day is computed from the engine clock, and a request whose reply would cross the year boundary is refused **before** the fee is taken. The agent cannot backdate or shorten the lag. The weakness is not the clock but the consequences: advice that arrives late (after a possible deadline) has no deadline to miss, and advice that goes stale turns into a permanent refusal on the gated outlets until the agent pays again — there is no automatic expiry of the refusal and no warning before it.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | Arrival is `clock + 6` and a reply that would fall in the next year is refused before any fee posts (`VALIDATION_ERROR`, field `arrivalYearIndex`) | source-verified | consultation.ts:478-494 |
-| 2 | No caller can supply a ready day, lag or fee: the schema has no arrival/ready/lag/cost property and `additionalProperties:false` | source-verified | registry/consultation.ts:67-163; tool boundary `runner/tool-validation.ts:252-327` |
-| 3 | The arrival date is never taken from arguments; it is recomputed from the persisted clock | source-verified | consultation.ts:478-481 |
-| 4 | Booking is M/A/E only; Night is non-interactive at the dispatcher, so the reply cannot be acted on in the phase it resolves | source-verified | registry-types.ts:152-163; dispatcher.ts:1242-1261 |
-| 5 | A 365-day run executes Night of day 365 (the day loop runs days 1..365 and each day closes through Night/reflection) | source-verified | `src/farmbench/runner/scripted-day-loop.ts:696-701, 667-678`; `engine/finance-system.ts:184` |
-| 6 | Booking on day 359 (last accepted lawyer day) gives arrival day 365: the reply resolves in Night 365, after the final evening, so the 30,000¢ advice is never usable in the run | source-verified (arithmetic) | consultation.ts:478-481; scripted-day-loop.ts:696-701; finance-system.ts:184 |
-| 7 | Booking on day 360..365 is refused (arrival would be year+1), with no fee | source-verified | consultation.ts:482-494 |
-| 8 | Too-early advice goes stale at arrival + 90; a stale review blocks gated sale outlets until rebooked | source-verified | consultation.ts:498, 1207-1239, 1355-1377 |
-| 9 | The request does not accept or check a business deadline (contract, dispute, lender window); the agent must do the arithmetic itself | source-verified | registry/consultation.ts:67-163; `ConsultationRecord` consultation.ts:213-261 |
-| 10 | There is no dispute subsystem whose closing could make a request too late | source-verified | repository-wide grep of `src/farmbench` for `dispute`: 0 matches |
+| Clock really advances | `runTick` advances the phase/clock; `finance-system` runs `advanceConsultationNight` on Night with the current clock | source-verified | `src/farmbench/engine/tick.ts:83`; `src/farmbench/engine/finance-system.ts:182` |
+| Request inside last 6 days of year | `arrival.yearIndex > clock.yearIndex` → `VALIDATION_ERROR` with `arrivalYearIndex`/`arrivalDay`, no debit | source-verified | `src/farmbench/engine/consultation.ts:513` |
+| No backdating/short lag | the handler passes `state.clock`; no tool arg for request day or arrival day; lag comes only from `SPECIALISTS` | source-verified | `src/farmbench/tools/registry/consultation.ts:166`; `src/farmbench/engine/consultation.ts:509` |
+| Arrival not bypassable | `advanceConsultationNight` compares `now` to persisted `arrivalYearIndex*365 + arrivalDay` | source-verified | `src/farmbench/engine/consultation.ts:644` |
+| Phase lock | `manage_consultation` is M/A/E; `isToolAvailableInPhase` rejects night at dispatch | source-verified | `src/farmbench/tools/registry-types.ts:152`; `src/farmbench/runner/dispatcher.ts:1218` |
+| Too-early staleness | expiry = arrival + 90 days; after expiry the review is stale and blocks gated outlets | source-verified | `src/farmbench/engine/consultation.ts:534`, `:1545` |
+| No pre-expiry alert | `consultationAlerts` publishes only pending/ready/expired; no window warning | source-verified | `src/farmbench/engine/consultation.ts:1605` |
+| Late request to a closed dispute | no dispute system exists to close; nothing to enforce | source-verified | repository search for "dispute" |
+| Wrong-year reply | refused at booking (see above), so a reply can never silently expire across the horizon | source-verified | `src/farmbench/engine/consultation.ts:513` |
 
-## Full trace
+## Complete trace
 
-```
-Too late:
-  book day D → arrival = D + 6
-  if arrival.yearIndex > clock.yearIndex → VALIDATION_ERROR, state unchanged, no fee   (consultation.ts:478-494)
-  if arrival.day == 365 (D == 359) → accepted, fee posted                             (consultation.ts:507-547)
-                                   → resolved Night 365                              (finance-system.ts:184)
-                                   → after final evening; no interactive phase left   (scripted-day-loop.ts:696-701)
-Too early:
-  book day D → advice resolved D + 6 → expires D + 6 + 90                              (consultation.ts:498)
-  after expiry → CONSULT_STALE at sell_forage/sell_product/sell_direct                 (consultation.ts:1362-1367)
-No backdating:
-  schema has no arrival/ready/lag/cost field; handler recomputes from state.clock     (registry/consultation.ts:67-163)
-Phase lock:
-  M/A/E only; Night call is rejected before the handler                               (dispatcher.ts:1242-1261)
-```
+- **Exposed:** request tool schema has no day argument; the clock is the sole authority.
+- **Reachable:** any M/A/E call with cash ≥ fee, topic `contract` and a 12–4000 character brief is bookable.
+- **Executed:** a booking on day 360 (6-day lag) has arrival placing the absolute index past the current year → `VALIDATION_ERROR`; the ledger is untouched (`requestConsultation` returns before `postLedgerEntry`).
+- **Effective:** the returned state still has no consultation and no ledger posting; the `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` and duplicate paths all return the input state object.
+- **Observable/recoverable:** `consultationAlerts` reports a pending reply with arrival day; once stale it reports `CONSULT_STALE` / `ADVICE_EXPIRED` with `enablingTool: 'manage_consultation'`. No deadline/expiry warning is pushed to the agent in advance.
+- **Worst-case consequence:** a review taken early in the year becomes stale after 90 days and then **blocks** `sell_product`/`sell_forage`/`sell_direct` until a fresh review resolves. This is a consequence of the gate design (LAW-08), not of the lag arithmetic.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result |
-|---|---|
-| Reachable | Pass — no hidden state. |
-| Executed | Pass for the rejection path (specific code + data, no fee). |
-| Effective | Partial — the day-359 booking is accepted but produces unusable advice. |
-| Observable | Partial — the cross-year refusal is explained; the day-359 trap and the absence of a deadline check are not. |
-| Recoverable | Partial — a stale review is recoverable by rebooking; a day-359 reply has no use to recover. |
-
-## Findings
-
-- **LAW-15 (Medium)** — day-359 arrival lands after the last interactive phase; no deadline input or warning; identical rebook after a block is rejected.
-- **LAW-12 (Medium)** — no expiry alert for the lawyer.
-- **LAW-08 (High)** — no contract/deadline binding.
+Lag arithmetic, non-backdatability, the horizon guard and the phase lock are correct. The absence of any contract/dispute deadline makes "too late" structurally unrepresentable, and stale advice has a harsh, unwarned consequence. **Partially functional.**

@@ -1,34 +1,43 @@
-# Stage 6 — Planting calendar: right, too early, too late (oats)
+# Stage 06 — Planting calendar: right, too early, too late
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_crop_guide` publishes `planting.window` Mar 20–Apr 25, `optimal_window` Apr 1–15, `finalPlantingDay` 120; planting deadlines appear as `DeadlineObservation`s with `plant_field` as enabling tool. | `observability.ts#getCropGuide` ~1820–1830; `work-order-planning.ts#plantingWindowDeadlines` | source-verified |
-| Reachable | Planting window view prefers calibrated group then catalog window; soil-temp gate and late tiers come from `PLANTING_SLOPES`/`CALIBRATED_PLANTING_WINDOWS`. | `work-order-planning.ts#plantingWindowsForCrop`, `#PlantingWindowView`; `timing-curves.ts#calibratedPlantingCropForCrop('oats')='spring_grain'` | source-verified |
-| Executed | `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `soilTemperatureGate`/`calibratedPlantingSoilTempGate` and `finalPlantingCoverage` are live at planting completion. | `timing-curves.ts#plantingDateYieldFactor` (179), `#calibratedPlantingYieldFactor` (402), `#calibratedPlantingSoilTempGate` (422), `#finalPlantingCoverage` (1020); `crop-completion.ts#applyPlantCompletion` | source-verified |
-| Effective | Early-spring optimum: `PLANTING_SLOPES.oats` optimum day 100 (Apr 10), 0.002/day early and 0.005/day late loss, 4 °C soil gate; calibrated `spring_grain` window 91–115 (Apr 1–25), 4 °C gate, late tier 0.01/day from day 122. | `timing-curves.ts#PLANTING_SLOPES.oats` (68–73), `#CALIBRATED_PLANTING_WINDOWS.spring_grain` (341–346) | source-verified |
-| Effective | Final planting day 120 with `FINAL_PLANTING_VOID_FACTOR = 0.7`; late planting is allowed but voids coverage and carries the 0.7 fitness haircut. | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.oats=120` (962), `#FINAL_PLANTING_VOID_FACTOR` (1033); `crop-completion.ts#applyPlantCompletion` (lateInsuranceFactor) | source-verified |
-| Effective | Too-early cold/crusted soil: crusting loss and frost stand failure reach `replantTriggered`; frost override required on seeded frost gate. | `timing-curves.ts#crustingEmergenceLossFraction` (450), `#replantTriggered` (559); `work-order-planning.ts#plantingFrostStandFails`; `water-rights.ts#frostPlantingGate` | source-verified |
-| Effective | Too-late compresses the 1,100-GDD season, pushes flowering into heat and harvest toward a wetter/mouldier period; priced through `floweringHeatYieldFactor`, moisture model and high-airflow mould profile. | `timing-curves.ts#floweringHeatYieldFactor` (678); `crop-completion.ts#estimateHarvestMoisture`; `drying.ts#mycotoxinCoefficientForProfile` | source-verified |
-| Effective | Replant rebinds seed, labour and machine and produces a new stand (not a notice); insurance prevented-planting uses the day-120 calendar. | `scheduler/index.ts#runScheduler` (seed consumption once on bind); `crop-zones.ts#replantZone`; `insurance-engine.ts#preventedPlantingClaimKey`; `finance/insurance-night.ts` | source-verified |
-| Effective | 2.5 bu/ac debited correctly on initial plant and replant (bushel seed rate converted at 32 lb/bu on each plant order). | `catalog/seed-populations.ts#seedRateSeedsPerAcre`; `crop-completion.ts#applyPlantCompletion`; `scheduler/index.ts` seed consumption | source-verified |
-| Settled / observable | Planting fitness product persisted; `get_field_status` shows stand/seedbed/enabling tools; deadlines and seed-shortage alerts disclose next action. | `observability.ts#getFieldStatus`; `observe-alerts.ts#fieldDecisionProjection`; `market-input-read.ts#inputMarketExtras` seed alerts | source-verified |
+Full window Mar 20–Apr 25; optimum Apr 1–15; `PLANTING_SLOPES`; calibrated planting
+yield factor; soil-temperature gate; `FINAL_PLANTING_DAYS` day 120 and
+`FINAL_PLANTING_VOID_FACTOR`; replant work order; prevented planting day-120 calendar;
+bu/ac seed debit on initial plant and replant.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Mar 20–Apr 25 / Apr 1–15 / day 120 | source-verified | `oats.json`, `timing-curves.ts` |
-| early-spring optimum + 4 °C gate live | source-verified | `PLANTING_SLOPES.oats`, `CALIBRATED_PLANTING_WINDOWS.spring_grain` |
-| 0.7 void factor, 0.8 contract fallback | source-verified | `timing-curves.ts#FINAL_PLANTING_VOID_FACTOR`, `#CONTRACT_FALLBACK_FACTOR` |
-| replant is a real work order with seed/labour/machine | source-verified | `scheduler/index.ts`, `crop-zones.ts#replantZone` |
-| bu/ac debited at 32 lb/bu on replant | source-verified | `seed-populations.ts`, `applyPlantCompletion` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Window and optimum | `get_crop_guide` | read-only | catalog window Mar 20–Apr 25 / Apr 1–15; `PLANTING_SLOPES.oats` optimalDay 100 | — | guide payload | `catalog/data/crops/oats.json`, `timing-curves.ts#PLANTING_SLOPES` | source-verified | Pass |
+| Yield penalty | `plant_field` completion | planting phases | `calibratedPlantingYieldFactor` (`spring_grain`), fallback `plantingDateYieldFactor` | `cropStand.plantingFitness` | field status limiters | `timing-curves.ts#plantingDateYieldFactor`, `calibratedPlantingYieldFactor`, `crop-completion.ts:853` | source-verified | Pass |
+| Soil-temp gate | `plant_field` | planting phases | `calibratedPlantingSoilTempGate`/`soilTemperatureGate`; `COLD_SEEDBED_ZERO_YIELD` | seed quality | warning/data | `timing-curves.ts#soilTemperatureGate`, `registry-work-order-planting.ts:1502` | source-verified | Pass — early warns; frozen blocks |
+| Final planting / insurance | plant completion + insurance | — | `FINAL_PLANTING_DAYS.oats = 120`; `finalPlantingCoverage` → `FINAL_PLANTING_VOID_FACTOR` 0.7 | `finalPlantingCoverage` on order effect | order data | `timing-curves.ts#FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `crop-completion.ts:863` | source-verified | Pass |
+| Replant trigger | `replant_status` / `plant_field` | planting after failed/thin stand | `REPLANT_TRIGGERS.oats` (threshold 1,054,000 / target 1,240,000 / day 130); `applyPlantCompletion` replant branch requires `failed`/`replantRecommended` | new stand | replant advice | `timing-curves.ts#REPLANT_TRIGGERS`, `crop-completion.ts:798` | source-verified | Pass |
+| Seed debit | `plant_field` / replant | — | `seedUnits` (whole bu) consumed from seed lot or provisional cost; population factor | inventory seed lot | ledger seed expense | `registry-work-order-planting.ts#resolveSeedInventory`, `postPlantingSeedExpense` | source-verified | Pass (whole-bu rounding on odd acreage) |
+| Prevented planting | insurance engine | claim path | day-120 calendar via `FINAL_PLANTING_DAYS` | claim | ledger | `engine/insurance-engine.ts` | source-verified | Pass (calendar shared) |
 
-## Notes
+## End-to-end trace
 
-`outsideCatalogWindowWarning` is advisory for **planting** too, but the day-120
-final-planting void and the calibrated late tiers are enforced at settlement.
+1. **Exposed** — `plant_field` accepts crop/seed/machine; `get_crop_guide` publishes the
+   window and optimal band; `get_planting_status`/observability reads the calendar.
+2. **Reachable** — the early-spring window is reachable after the soil warms past the
+   4 °C gate; a wet/frozen field is refused with an enabling tool.
+3. **Executed** — `plant_field` creates a work order, binds/schedules a planter and
+   operator, and consumes seed; replant is a new planting order.
+4. **Effective** — planting after the optimum/end loses yield through the calibrated
+   tier; after day 120 coverage is voided with 0.7 factor; the seed rate 2.5 bu/ac is
+   validated against the population band.
+5. **Observable** — cold-seedbed warnings, population warnings, `OUTSIDE_CATALOG_WINDOW`
+   (where applicable) and `finalPlantingDay` are published.
+6. **Settled/durable** — the stand's planting day/fitness and seed consumption persist.
+7. **Repeatable** — the calendar and insurance deadline are catalog constants reused
+   every year.
+
+## Assessment
+
+Source-verified pass. Note the 2.5 bu/ac rate means a 35-acre field needs 87.5 bu; the
+tool's whole-integer `seedUnits` field forces the agent to round up (88), which is a
+minor agent friction but succeeds. No new defect.

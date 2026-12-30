@@ -1,0 +1,66 @@
+{
+ "arm": "NO_THAW",
+ "log": [
+  {
+   "day": 1,
+   "waterCode": "OK",
+   "head": 60,
+   "healthPct": 100,
+   "welfare": 83,
+   "frozen": 0,
+   "notices": []
+  },
+  {
+   "day": 4,
+   "waterCode": "OK",
+   "head": 59,
+   "healthPct": 100,
+   "welfare": 83,
+   "frozen": 0,
+   "notices": [
+    "HERD_HUNGER_THIRST",
+    "WELLBEING_STATUS",
+    "FLOOR_EGG_DEGRADED"
+   ]
+  },
+  {
+   "day": 8,
+   "waterCode": "OK",
+   "head": 56,
+   "healthPct": 100,
+   "welfare": 87,
+   "frozen": 0,
+   "notices": [
+    "HERD_ATTRITION",
+    "WELLBEING_STATUS",
+    "FLOOR_EGG_DEGRADED"
+   ]
+  },
+  {
+   "day": 12,
+   "waterCode": "OK",
+   "head": 54,
+   "healthPct": 100,
+   "welfare": 87,
+   "frozen": 0,
+   "notices": [
+    "HERD_HUNGER_THIRST",
+    "WELLBEING_STATUS",
+    "FLOOR_EGG_DEGRADED"
+   ]
+  },
+  {
+   "day": 16,
+   "waterCode": "OK",
+   "head": 52,
+   "healthPct": 100,
+   "welfare": 87,
+   "frozen": 0,
+   "notices": [
+    "HERD_HUNGER_THIRST",
+    "WELLBEING_STATUS",
+    "FLOOR_EGG_DEGRADED"
+   ]
+  }
+ ]
+}

@@ -1,80 +1,55 @@
 # Stage 4 — Spray breach
 
-**Strategy question:** does `contractBloomSpray` price a bloom spray beside rented hives through
-standing, fee docket and colony health — not just a notice?
+**Scope:** `contractBloomSpray` prices a bloom spray beside rented hives through standing, fee docket and colony health, not just a notice.
 
-**Stage verdict: PARTIAL.** The fee/standing/colony-health side is live and state-derived for
-annual flowering fields, but the breach never reaches the fruit grade and cannot fire on a
-pure orchard block at all. Finding F106-02 (Medium, still open at its current owner).
+Audit context: seed `apiary-orchard-audit-106`, ruleset `realism_v1`, default opening, horizon 365 days / `yearIndex` 0, no runtime probe.
 
-## Evidence matrix
+## Verdict
 
-| Claim | Source symbol (current) | Class | Result |
-| --- | --- | --- | --- |
-| Breach evidence is derived from persisted work orders, not a caller label | `src/farmbench/engine/apiary-gates.ts#contractBloomSpray` (`:150-181`) | source-verified | Pass — needs `operation === 'spray'`, `effectData.kind === 'spray_field'`, status `active|complete`, and `lastProgressTick ?? createdTick` inside the contract year/day window |
-| Undelivered pass is not a breach | same (`:167-177`) | source-verified | Pass — pending/cancelled orders are excluded |
-| Breach docks the apiary fee and standing | `src/farmbench/engine/apiary-quality.ts#beekeeperFallout` (`:1061-1078`), `src/farmbench/engine/bees.ts:1745-1765`, `:1783-1787`, `:1858-1865` | source-verified | Pass for annual contracts — `feeDockShare = 0.25` + `standingHit = 12` when hives adjacent, bloom spray, no coordination |
-| Coordinated spray is rewarded | `bees.ts#pollinatorNoticeActive` (`:1745-1747`), `beekeeperFallout` (`:1073-1077`) | source-verified | Pass — coordination zeroes the dock |
-| Colony health is affected by the spray hazard | `bees.ts:1232` (`beekeeperFallout` on the on-farm hive path), `crop-completion-harvest.ts#harvestBeeHazardFactor` (`:255-282`) | source-verified | Partial — annual crop/insecticide path only; the orchard block has no such consumer |
-| Breach can fire on the orchard field | `bees.ts#floweringFieldIds` (`:1095-1110`), `:1748-1757` | source-verified | **Fail** — `floweringFieldIds` is built from annual `cropStand` stages only, and `targetFieldId` is absent for a block contract (Stage 1) |
-| Breach docks fruit grade | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` (`:1004`, `:1017-1027`), `#perennialBlockFactor` (`:1466-1515`) | source-verified | **Fail** — no spray or pollination term in fruit quality/grade |
-| Drift exposure is priced | `apiary-quality.ts#driftExposureForPlacement` (`:866-873`), `observe-views.ts:4356-4371`, `foundation.ts:888` | source-verified | Partial — observable only; no settlement caller |
+**Partial — the fee docket is real and once-keyed; the fruit grade is never docked, and the standing/colony-health legs are only the separate probabilistic drift path.**
 
-## Complete trace
+`contractBloomSpray` is live and derives breach evidence from persisted `spray_field` work orders (active/complete) whose applied tick falls inside the contract window. At apiary Night settlement it folds a 25% fee dock into `feeFactor` for a delivered/coordinated-absent contract. It does **not** dock the fruit lot grade (F106-02), and the contract settlement does not itself write standing or colony health; those only occur through the daily drift exposure roll (`spray_drift_exposure_probability = 0.1`, `spray_drift_health_loss_points = 5`).
 
-- **Public tool / action and schema:** the spray is created by `spray_field` work orders from
-  the field-work/scheduler tools (`tool-catalog.md:23`, `:25-30`); the contract side is
-  `manage_bees action=offers|accept_contract|cancel_contract` (Stage 1). The agent can also
-  read work-window status via `manage_work_windows` (`weather.md:80-82`).
-- **Registration and availability predicate:** spray work orders are bound through
-  `activate_work_order` (`tool-plumbing.md:49`); harvest/spray windows are gated by
-  `WORK_WINDOW_CLOSED` with an enabling tool (`weather.md:82`). No phase lock prevents a
-  bloom spray; the contract bloom window is published in days (Stage 1).
-- **Handler / engine mutation:** `contractBloomSpray` is called in the apiary Night system at
-  `bees.ts:1751`, gated by a field-timed `targetFieldId` (`:1738-1744`). Its result sets
-  `bloomSprayBreach` (`:1752-1753`) and `bloomSpray` (`:1754-1757`, additionally requiring
-  `floweringFieldIds.has(targetFieldId)`). `beekeeperFallout` then produces a 25% fee dock and
-  12-point standing hit (`:1761-1765`), multiplied into `feeFactor` (`:1783-1787`); the
-  contract record carries `bloomSpray`/`sprayOrderId` and the `deliveryBasis` string
-  (`:1833-1866`).
-- **Scheduler / Night caller:** `createApiarySystem` Night pass (`bees.ts:1695+`). Spray orders
-  are executed by the scheduler; only `active`/`complete` orders with an applied tick count
-  (`apiary-gates.ts:167-171`).
-- **Persisted state and invariants:** evidence is read from `state.workOrders` and
-  `state.clock` via `clockAtTick` (`apiary-gates.ts:170-176`); the fee result is once-keyed
-  (`bees.ts:1912-1949`) and `assertApiaryContracts` recomputes `settlementCents`
-  (`invariants-livestock.ts:816-842`).
-- **Observation / alert / recovery:** the contract's `deliveryBasis` explicitly reports
-  `bloom spray on (orderId)` (`bees.ts:1835`); `get_apiary_quality` surfaces standing and
-  drift geometry with `manage_bees` as enabling tool (`observe-views.ts:4362-4371`).
-  `manage_work_windows` gives a `WORK_WINDOW_CLOSED` reason; no alert offers to re-time a
-  bloom spray for an orchard field because the breach cannot be detected there.
-- **Ledger / NAV settlement:** the fee dock reduces the cash leg of the pollination contract
-  once (`bees.ts:1800-1809`, `:1912-1949`); standing moves through the apiary/community path;
-  NAV reads the resulting cash and colony basis (`scoring.ts:805-808`, `:838-877`).
-- **Where the grade should change but does not:** `harvestBlock` computes `qualityFactor =
-  perennialBlockFactor(field, clock, seed)` (`perennial-blocks.ts:1004`) and maps it to
-  `US No. 1 / US No. 2 / sample` plus a `gradeFactor` (`:1017-1024`). `perennialBlockFactor`
-  (`:1466-1515`) discounts juvenile age, a missed prune, over-target crop load, frost injury,
-  stand disease, biennial bearing and RNG noise — **no spray or pollination input**.
-  `harvestBeeHazardFactor` (`crop-completion-harvest.ts:255-282`) does price an insecticide
-  pass at `flowering`, but it takes annual `HarvestSprayRecord[]` and is not called by
-  `harvestBlock`. `driftExposureForPlacement` is likewise observation-only.
-- **Repeatability / economy:** the fee dock is idempotent under replay (once keys and a
-  persisted `bloomSpray` stamp), but an orchard run cannot experience a detectable breach, so
-  the grade consequence is untestable in this strategy; runtime not probed.
+## Gate evidence matrix
 
-## Gate classification
+| Gate | Result | Evidence | Source (line) | Class |
+|---|---|---|---|---|
+| Exposed | pass | `contractBloomSpray` exported; called from the apiary Night settlement; `bloomSprayHiveRisk` is the advisory readout; `POLLINATOR_ADJACENCY` label points at `manage_bees,spray_field` | `src/farmbench/engine/apiary-gates.ts:152`; `src/farmbench/engine/bees.ts:1878-1895`; `bees.ts:707`; `work-order-label-checks.ts:225-250` | source-verified |
+| Reachable | pass (annual) | Requires an `active`/`complete` `spray_field` work order on the contract's target field with `lastProgressTick ?? createdTick` within `[startDay, endDay]` and the contract's `yearIndex`. A block field can receive a spray order, but its `floweringFieldIds` entry never exists. | `apiary-gates.ts:152-183`; `bees.ts:1190-1225`, `1878-1888` | source-verified |
+| Executed | pass | Settlement sets `bloomSprayBreach = sprayEvidence.bloomSpray`; `bloomSpray = breach && floweringFieldIds.has(targetFieldId)`; `beekeeperFallout({hivesAdjacent:true, bloomSpray, coordinated})`; `feeFactor` multiplies `(1 - feeDockShare)`; persists `bloomSpray`, `sprayOrderId`, `beekeeperFeeDockShare`, `deliveryBasis`. | `bees.ts:1878-2007`; `apiary-quality.ts:1128-1155` | source-verified |
+| Effective | **partial** | Fee: intended 25% dock when uncoordinated; however `bloomSpray` is gated on `floweringFieldIds.has(targetFieldId)` at the settlement Night tick, and the field is at/past `grain_fill` by then (the code itself notes `endDay` is the 70% GDD boundary). In a normal contract the dock can therefore be 0 (F106-07). Standing: contract settlement discards `fallout.standingHit`; only the daily drift roll adds `beekeeperHit` → neighbour complaint (`BEEKEEPER_FALLOUT`). Health: only the daily drift roll subtracts `spray_drift_health_loss_points`; contract settlement does not. Grade: no path (F106-02). | `bees.ts:1329-1340`, `1878-1920`, `2122-2136`; `apiary-quality.ts:1128-1155`; `crop-completion-harvest.ts:1302`, `1452-1464`, `1531-1550` | source-verified |
+| Observable | pass | `bloomSpray`/`sprayOrderId` in contract data, `BEEKEEPER_FALLOUT` notice, `POLLINATOR_ADJACENCY` work-order label, `get_apiary_quality` advisory | `bees.ts:2003-2006`, `2171`; `observe-alerts.ts:5736`; `work-order-label-checks.ts:250` | source-verified |
+| Settled & durable | pass (fee) | Fee background is kept under the contract's persisted `feeFactor`; settlement posts once via `pollinationSettlementOnceKey`; `assertApiaryContracts` recomputes `settlementCents` from `feeFactor`. | `apiary-booking-fee.ts:74`; `invariants-livestock.ts:821-849`; `bees.ts:2072` | source-verified |
+| Repeatable & economical | **fail** | Apple/grape/peach/cherry cannot bear in horizon; no block delivery; a 25% dock is small relative to the 4-year capital lockup (F106-01) | `perennial-blocks.ts:112`, `979` | source-verified |
 
-| Gate | Status | Note |
-| --- | --- | --- |
-| Exposed | Pass | Spray work orders + `manage_bees` contract actions are single registered entries |
-| Reachable | Pass for annual; **Fail for orchard** | No block field in `floweringFieldIds`, no field-timed contract |
-| Executed | Pass for annual fee; **Fail for orchard** | `contractBloomSpray` live at `bees.ts:1751` but unreachable for a block |
-| Effective | **Fail** | Fee/standing change on annual fields; fruit grade never changes |
-| Observable / recoverable | Partial | Annual delivery basis names the order; block has no breach readout |
-| Settled / durable | Pass | Fee once-keyed; invariants recompute settlement |
-| Repeatable / economical | **Fail for orchard** | No grade consequence to repeat; runtime not probed |
+## End-to-end trace
 
-**Finding owner:** F106-02 (confirmed at current owner `perennial-blocks.ts#harvestBlock` /
-`#perennialBlockFactor`); secondary owner F106-04.
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `spray_field` creates the work order (has `fieldId`, `productId`, `rateLPerAc`, etc.); the breach is engine-derived, not a caller argument |
+| Registration & availability | `spray_field` is a field_work mutation available M/A/E; `manage_bees` contract actions are available M/A/E |
+| Dispatcher path | `spray_field` work order completion → persisted `WorkOrderState`; Night settlement `createApiarySystem` reads `contractBloomSpray(state, targetFieldId, contract)` |
+| Handler | `contractBloomSpray` (`apiary-gates.ts:152`); `beekeeperFallout` (`apiary-quality.ts:1128`); `createApiarySystem` settlement (`bees.ts:1823-2020`) |
+| Engine mutation | Reads `state.workOrders`; sets fee dock / settlement cents; persists breach fields. The daily tick separately rolls drift (`uniform`), subtracts colony health and increments `beekeeperHit` → complaint |
+| Scheduler / Night caller | `spray_field` work order; apiary Night system at `endDay`; daily apiary tick for drift |
+| Persisted state / invariants | `ApiaryPollinationContract.bloomSpray`, `sprayOrderId`, `beekeeperFeeDockShare`, `feeFactor`, `settlementCents`; invariant recomputes settlement |
+| Observation / alerts | `BEEKEEPER_FALLOUT` notice, `POLLINATOR_ADJACENCY` label, `bloomSprayHiveRisk` observation; `bloomSpray` in contract readout |
+| Ledger / NAV | Rent-out fee income posts once (cash debit / `custom_work` credit); internal contract moves no cash; NAV `apiary` + `environmentalQuality.honeyGradeCents` |
+| Exact source symbols | `contractBloomSpray`, `beekeeperFallout`, `pollinatorNoticeActive`, `beeDriftExposureFactor`, `createApiarySystem` |
+| Evidence class | source-verified; no runtime re-probe |
+
+## Traced gaps
+
+- **F106-02 confirmed at the current symbol owner.** `harvestBeeHazardFactor` (`crop-completion-harvest.ts:262`) detects `spray` at `flowering` with colonies and returns `factor: 0.88`, but line 1303 folds it only into `diseaseFactor`, which feeds `settledValueFactor` (`:1452`), not the `grade` expression (`:1531-1550`). `harvestBlock` (`perennial-blocks.ts:961`) has no `beeHazardLoss` or `contractBloomSpray` call at all. Thus a bloom-spray breach cannot dock fruit grade on either an annual or a perennial lot.
+- **F106-07 (High, new): fee-dock gate can be off in a normal season.** Settlement requires `floweringFieldIds.has(targetFieldId)`, but `createAgronomySystem` runs before `createApiarySystem`, `endDay` is the 70% GDD boundary, and `stageForGdd` turns `grain_fill` at `>= 0.7` (`phenology.ts:549-550`, `STAGE_GDD_FRACTIONS.grain_fill = 0.7`). The apiary settlement therefore sees a `grain_fill` stand for a normally timelined contract and sets `bloomSpray=false` even when `bloomSprayBreach=true`; `fallout.feeDockShare` becomes 0. The code comment at `bees.ts:1851-1853` already states the stand is at or past `grain_fill` on settlement day for delivery, but the spray gate still re-checks flowering.
+- **F106-07 also blocks the coordination relief logic**: `coordinated = pollinatorNoticeActive(...)` is combined with the same false `bloomSpray`, so the dispatcher cannot distinguish "coordinated" from "never docked".
+- **F106-08 (Medium, new): contract settlement discards the standing hit; colony health is only the separate drift roll.** `beekeeperFallout` returns `standingHit: 12`, but the contract settlement only reads `feeDockShare`; the only `beekeeperHit` writer is the daily drift roll (`bees.ts:1329-1340`), which is gated on `uniform(...) < spray_drift_exposure_probability` and runs on the spray's active/complete tick, not the contract window. A late sheet that is flagged as a contract breach can incur no standing or colony-health effect at all.
+
+## Findings referenced
+
+- F106-02 (Medium, confirmed open): bloom-spray breach never docks fruit grade.
+- F106-04 (Critical): no block harvest consumer.
+- F106-07 (High, new): fee dock is gated on settlement-day flowering (normal stand is `grain_fill`).
+- F106-08 (Medium, new): contract settlement drops standing hit; health/standing only via daily drift roll.
+
+

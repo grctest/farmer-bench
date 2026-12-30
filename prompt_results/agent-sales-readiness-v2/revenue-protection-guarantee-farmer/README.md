@@ -1,47 +1,45 @@
-# 70 - The revenue-protection-guarantee farmer
+# Revenue-protection guarantee farmer — agent readiness audit
 
-Audit of the RMA revenue-protection lens of FarmBench: projected price, harvest price and APH turning into one authority-bound indemnity that reaches cash.
+Narrow-lens audit of the calibrated RMA revenue-protection path in FarmBench: a policy must derive its projected price, harvest price, APH and producer premium from the RMA catalog, accept a timely documented crop-loss notice, and settle one state-derived indemnity to cash on day 365.
 
-- Prompt: `prompts/sales-prompts/70-revenue-protection-guarantee-farmer.md`
-- Codebase: `/workspace/farmer-bench`
-- Probe convention: `--seed 1` (no dispatcher probe executed; one arithmetic calendar probe)
-- Evidence labels: **source-verified** (this run), **arithmetic-probed** (cheap pure-function check, no simulation), **committed-artifact** (docs/reference), **runtime-probed** (none in this run).
-
-The operator forbade running the test suite for compute reasons, so every claim below is source-verified from live callers, constants and settlement code, with one cheap pure-function calendar probe. No test or benchmark was executed and no source file was changed.
+- **Audit date:** 2026-12-30
+- **Prompt:** `prompts/sales-prompts/70-revenue-protection-guarantee-farmer.md`
+- **Seed convention:** `--seed 1` / `createRun({ seed: '1' })`
+- **Report directory:** `prompt_results/agent-sales-readiness-v2/revenue-protection-guarantee-farmer/`
 
 ## Verdict
 
-**Partial - the guarantee is settled, but the RMA calendar is applied on the wrong day basis and several claim/acreage gates leak or dead-end.**
+**Broken settlement authority — the cash path is live but pays the wrong amount.** The revenue-protection profile is not a dead calibration seam: `enroll_insurance` is a live caller of `RMA_CROP_PROFILES`, `rmaProducerPremiumCentsPerAcre` and `rmaHarvestPriceCentsPerBu`, and the day-365 Night pass reaches `indemnityCentsFromPolicy` and posts a balanced cash/other-income entry.
 
-The core suspicion in the prompt is **not** confirmed: the calibrated RMA profile is not a table nobody calls. `RMA_CROP_PROFILES` prices enrollment, `rmaHarvestPriceCentsPerBu` is persisted on the policy and read by `indemnityCentsFromPolicy`, and `insuranceSettlementNight` is a real Day-365 Night pass (wired at `finance-system.ts:164`) that posts one balanced `cash`/`other_income` entry and stamps `settledYear`/`settledCents`. The invariant hub even refuses a paid claim without a covered notice.
+The live day-365 tick advances the clock into the next crop year before settlement, while `indemnityCentsFromPolicy` reads `state.clock.yearIndex`. It therefore looks for the new year's harvest and prices every eligible claim against zero actual bushels. A seed-1 probe paid the full 3,116,000-cent guarantee even when the insured crop yielded 200 bu/ac (twice the 164 bu/ac guarantee), where the correct indemnity was zero. This must be fixed before the revenue-protection guarantee can be considered a settled authority. The loop also has failed-stand, short-history APH, subset-field and caller-disclosure defects.
 
-What is broken is the loop around it: the RMA deadlines (sales closing, acreage report, premium due, Dec 10 cutoff, final planting) are January-based day-of-year values compared with March-based run days; a coverage-voiding compliance filing is required but hidden; APH is never history-derived inside the 365-day horizon; the 72-hour notice is refused when documents are missing; and multiple policies on the same crop each collect the full indemnity.
+## Evidence classes
 
-## Stage documents
-
-| Stage | Document | Status | Headline |
-|---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | partial | Status exposes the ladder, policies and deadlines, but no pre-purchase premium/price/guarantee and APH provenance is hardcoded |
-| 2 Authority | [stage-2-authority.md](stage-2-authority.md) | partial | Profile is the live price/premium authority, but premium is discounted twice (or against the wrong subsidy table) and the deadline basis is wrong |
-| 3 APH basis | [stage-3-aph-basis.md](stage-3-aph-basis.md) | partial | `aphYieldFromHistory` is correct and caller-proof, but has no reachable caller in a 365-day run and is misreported by status |
-| 4 Timeliness and dedupe | [stage-4-timeliness-and-dedupe.md](stage-4-timeliness-and-dedupe.md) | partial | One claim per policy-year holds, but timeliness uses caller loss days and a mis-based Dec 10 cutoff, and appeals are a dead end |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | partial | One state-derived posting exists, but multi-policy double pay, PP+plant fraud, caller-asserted PP acreage and zoned oilseed zero-bushel logs leak it |
-
-Full severity-ranked list with exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
-
-## Dead-seam check (prompt section 4)
-
-| Named symbol | Live caller chain | Verdict |
+| Class | Meaning | Used here |
 |---|---|---|
-| `calibrated-finance.ts#RMA_CROP_PROFILES` | `insurance.ts#insuranceToolEntries` (enroll/PP), `insurance-engine.ts#createInsurancePolicy`, `observe.ts#observeToolEntries`, `timing-curves.ts#FINAL_PLANTING_DAYS` | live |
-| `calibrated-finance.ts#rmaProducerPremiumCentsPerAcre` | `insurance-engine.ts#rmaInsurancePremiumCents` -> `enroll_insurance` -> `insurance-night.ts#insuranceBillingNight` | live |
-| `calibrated-finance.ts#rmaHarvestPriceCentsPerBu` | `createInsurancePolicy` stores it -> `indemnityCentsFromPolicy` -> `insuranceSettlementNight` | live in settlement, not only a notice |
-| `calibrated-finance.ts#rmaClaimTimeliness` | `insurance-engine.ts#reportCropLossNotice` -> `report_crop_loss` | live |
-| `insurance-engine.ts#indemnityCents` | `indemnityCentsFromPolicy` -> `insuranceSettlementNight` and `deniedIndemnityForPolicy` | live |
-| `insurance-engine.ts#aphYieldFromHistory` | `enroll_insurance` only when `historyYields.length >= 4` | live but unreachable in a 365-day run |
-| `finance/insurance-night.ts` | `finance-system.ts#createFinanceSystem` (billing :162, settlement :164) | live |
-| `tools/registry/insurance.ts#insuranceToolEntries` | spread into `TOOL_REGISTRY` at `registry.ts:174` | live |
+| `lat-verified` | Requirement read from the named `lat.md` document and checked against current code | Yes |
+| `source-verified` | File/symbol and live caller chain verified in current `src/` | Yes |
+| `runtime-probed` | Fixed-seed dispatcher/session probe executed against current code | Yes, see [verification.md](verification.md) |
 
-## Scope guardrails honoured
+## Stage reports
 
-The audit stays on the farming-operations loop. Owner home life and succession are out of scope; no unrelated tech tree was audited except where this lens directly depends on it (programs acreage filing, compliance filings, event staging, finance Night order, ledger, work orders).
+- [Stage 1 — Orientation](stage-1-orientation.md): does status expose the coverage ladder, premium, price, APH basis and claim deadlines before purchase?
+- [Stage 2 — Authority](stage-2-authority.md): are price, premium, APH and deadlines catalog/state derived, with caller values rejected or disclosed?
+- [Stage 3 — APH basis](stage-3-aph-basis.md): does `aphYieldFromHistory` average documented years and short histories without inflating the guarantee?
+- [Stage 4 — Timeliness and dedupe](stage-4-timeliness-and-dedupe.md): do `rmaClaimTimeliness` and the policy claim state allow exactly one earned indemnity per year?
+- [Stage 5 — Outcome](stage-5-outcome.md): does day-365 Night post one state-derived cash indemnity, while missed deadlines, over-reported acres or duplicate notices pay nothing?
+
+## Findings and support
+
+- [Findings and fixes](findings-and-fixes.md) — severity-ranked findings with symbol-level fixes.
+- [Verification](verification.md) — source anchor verification, doc references and fixed-seed probe records.
+
+## Design references used
+
+- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` — APH averaging window and prevented-planting encumbrance.
+- `lat.md/information-programs.md#Insurance` — RMA enrollment, policy deadline, notice and indemnity rules.
+- `lat.md/finance-night.md#Insurance and payroll` — day-365 settlement and premium billing.
+- `lat.md/validity-evidence.md` — calibration/evidence discipline and reference sources.
+- `lat.md/finance.md#Ledger` — balanced postings and single source of cash.
+- `lat.md/tools.md` and `lat.md/tool-catalog.md` — phase-gated tool registry and dispatcher boundaries.
+

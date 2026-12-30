@@ -2,6 +2,7 @@
 
 import { contractorRate } from './commercial-helpers.ts';
 import { BASE_RATE_CENTS } from './contractor-capacity.ts';
+import { isTrafficable, type SoilState } from './soil.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
 
 /** Fraction of design flow a controlled outlet passes after water-table retention. */
@@ -15,6 +16,29 @@ function outletControlFactor(
     currentDay ?? field.outletSetDay ?? 0,
   );
   return Math.max(0, 1 - retention);
+}
+
+/**
+ * Drainage factor for a blocked outlet. A freshly blocked outlet keeps the
+ * 0.25 legacy throttle; every further blocked day adds retention until a 0.10
+ * floor, so a long-blocked outlet retains more of each rainfall event.
+ */
+export function blockedOutletFactor(
+  field: Pick<FieldDrainage, 'outletBlocked' | 'outletBlockedSinceDay'>,
+  currentDay?: number,
+): number {
+  if (field.outletBlocked !== true) return 1;
+  const blockedSince = field.outletBlockedSinceDay;
+  if (
+    currentDay === undefined ||
+    blockedSince === undefined ||
+    !Number.isFinite(currentDay) ||
+    !Number.isFinite(blockedSince)
+  ) {
+    return 0.25;
+  }
+  const daysBlocked = Math.min(30, Math.max(0, currentDay - blockedSince));
+  return Math.min(0.25, Math.max(0.1, 0.25 - daysBlocked * 0.005));
 }
 
 export interface TileSystem {
@@ -51,6 +75,8 @@ export interface FieldDrainage {
   readonly outletControl?: 'free' | 'controlled';
   /** Day the outlet setting was last changed. */
   readonly outletSetDay?: number;
+  /** Crop-year day the outlet was blocked, so the throttle can age. */
+  readonly outletBlockedSinceDay?: number;
   /**
    * Service derate 0..1 persisted from failed ditch/culvert/lane/entrance
    * assets. Purpose: agronomy reads this seam directly, so the published
@@ -91,6 +117,20 @@ export interface FieldDrainage {
    */
   readonly lastBlowoutYearIndex?: number;
 }
+
+/**
+ * Surface pond depth at which standing water blocks field work even when the
+ * soil profile itself is still below the wetness threshold. Published so the
+ * trafficability gate, alerts and tools read one number.
+ */
+export const TRAFFICABILITY_POND_MM = 1;
+
+/**
+ * WFPS relief a fully effective tile run gives before the waterlogging stress
+ * curve: 0.10 of the 0.55–0.80 onset/full band, so a healthy tile moves the
+ * factor by more than a token amount without erasing the stress channel.
+ */
+export const DRAINED_WATERLOGGING_RELIEF_WFPS = 0.1;
 
 /** Conventional pattern tile for heavy soils: 15 m spacing at 1.1 m depth. */
 export const DEFAULT_TILE_SYSTEM: TileSystem = {
@@ -176,8 +216,8 @@ export function validateTileSystem(system: TileSystem): void {
  * Owner: engine/tile-drainage.ts. Sync: the public tool may override either
  * fraction with a caller value validated to the same [0, 1] band.
  */
-const WATERWAY_FRACTION_MAX = 0.25;
-const WET_SPOT_FRACTION_MAX = 0.35;
+export const WATERWAY_FRACTION_MAX = 0.25;
+export const WET_SPOT_FRACTION_MAX = 0.35;
 
 export function derivedDrainageGeometry(input: {
   readonly slopePct: number;
@@ -206,7 +246,18 @@ export function derivedDrainageGeometry(input: {
   };
 }
 
-/** Catalog-cost installation for tile: acres multiplied by the per-acre rate. */
+/** Per-acre rate scaled to the chosen design coefficient (published 12 mm/day = base). */
+export function tileInstallRateCentsPerAcre(system: TileSystem): number {
+  validateTileSystem(system);
+  const ratio = Math.max(
+    0.25,
+    system.drainageCoefficientMmPerDay /
+      DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
+  );
+  return Math.max(1, Math.round(system.installCostCentsPerAcre * ratio));
+}
+
+/** Catalog-cost installation for tile: acres multiplied by the design-scaled rate. */
 export function tileInstallationCostCents(
   acres: number,
   system: TileSystem = DEFAULT_TILE_SYSTEM,
@@ -216,10 +267,21 @@ export function tileInstallationCostCents(
   if (!Number.isFinite(acres) || acres <= 0) {
     throw new RangeError('tile acres must be finite and positive');
   }
+  const ratio = Math.max(
+    0.25,
+    system.drainageCoefficientMmPerDay /
+      DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
+  );
   const ratePerAcre =
     remainingCapacityPct === undefined
-      ? system.installCostCentsPerAcre
-      : contractorRate(BASE_RATE_CENTS.tiling, remainingCapacityPct);
+      ? tileInstallRateCentsPerAcre(system)
+      : Math.max(
+          1,
+          Math.round(
+            contractorRate(BASE_RATE_CENTS.tiling, remainingCapacityPct) *
+              ratio,
+          ),
+        );
   return Math.round(acres * ratePerAcre);
 }
 
@@ -236,8 +298,20 @@ export function installTile(
   validateTileSystem(system);
   const candidate: FieldDrainage = {
     ...field,
-    waterwayFraction: geometry?.waterwayFraction ?? field.waterwayFraction,
-    wetSpotFraction: geometry?.wetSpotFraction ?? field.wetSpotFraction,
+    waterwayFraction: Math.max(
+      0,
+      Math.min(
+        WATERWAY_FRACTION_MAX,
+        geometry?.waterwayFraction ?? field.waterwayFraction,
+      ),
+    ),
+    wetSpotFraction: Math.max(
+      0,
+      Math.min(
+        WET_SPOT_FRACTION_MAX,
+        geometry?.wetSpotFraction ?? field.wetSpotFraction,
+      ),
+    ),
   };
   assertFieldDrainage(candidate);
   return {
@@ -252,9 +326,22 @@ export function installTile(
 export function setOutletBlocked(
   field: FieldDrainage,
   blocked: boolean,
+  currentDay?: number,
 ): FieldDrainage {
   assertFieldDrainage(field);
-  return { ...field, outletBlocked: blocked };
+  if (!blocked) {
+    const { outletBlockedSinceDay: _cleared, ...rest } = field;
+    return { ...rest, outletBlocked: false };
+  }
+  return {
+    ...field,
+    outletBlocked: true,
+    ...(currentDay === undefined
+      ? field.outletBlockedSinceDay === undefined
+        ? {}
+        : { outletBlockedSinceDay: field.outletBlockedSinceDay }
+      : { outletBlockedSinceDay: currentDay }),
+  };
 }
 
 /**
@@ -265,13 +352,14 @@ export function setOutletBlocked(
  */
 export function effectiveDrainageCoefficientMmPerDay(
   field: FieldDrainage,
+  currentDay?: number,
 ): number {
   assertFieldDrainage(field);
   if (!field.tileInstalled || field.tile === null) return 0;
   const condition = Math.max(0, Math.min(1, field.tileCondition ?? 1));
   const blowout = field.tileBlowout === true ? 0.15 : 1;
-  const outlet = field.outletBlocked === true ? 0.25 : 1;
-  const control = outletControlFactor(field);
+  const outlet = blockedOutletFactor(field, currentDay);
+  const control = outletControlFactor(field, currentDay);
   const assetService = Math.max(0, Math.min(1, field.assetServiceFactor ?? 1));
   return (
     field.tile.drainageCoefficientMmPerDay *
@@ -288,6 +376,7 @@ export function dailyTileDrainageMm(
   field: FieldDrainage,
   excessWaterMm: number,
   hours = 24,
+  currentDay?: number,
 ): number {
   assertFieldDrainage(field);
   if (!Number.isFinite(excessWaterMm) || excessWaterMm < 0) {
@@ -297,7 +386,8 @@ export function dailyTileDrainageMm(
     throw new RangeError('drainage hours must be finite and non-negative');
   }
   const capacityMm =
-    effectiveDrainageCoefficientMmPerDay(field) * Math.min(1, hours / 24);
+    effectiveDrainageCoefficientMmPerDay(field, currentDay) *
+    Math.min(1, hours / 24);
   return Math.min(excessWaterMm, capacityMm);
 }
 
@@ -314,16 +404,35 @@ export function tileDrainageForSoilWater(input: {
   readonly fieldCapacityMm: number;
   readonly drainageRetentionFactor?: number;
   readonly hours?: number;
+  readonly currentDay?: number;
 }): number {
-  const retention = Math.max(
-    0,
-    Math.min(0.9, input.drainageRetentionFactor ?? 0),
+  const hours = input.hours ?? 24;
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('drainage hours must be finite and non-negative');
+  }
+  const retention =
+    input.drainageRetentionFactor === undefined
+      ? undefined
+      : Math.max(0, Math.min(0.9, input.drainageRetentionFactor));
+  assertFieldDrainage(input.field);
+  // Drainage only starts at field capacity; retention never lowers that
+  // threshold. A controlled outlet holds water by passing a smaller share of
+  // the drainable excess, never by draining sooner.
+  const excessMm = Math.max(0, input.waterMm - input.fieldCapacityMm);
+  const capacity =
+    effectiveDrainageCoefficientMmPerDay(input.field, input.currentDay) *
+    Math.min(1, hours / 24);
+  if (input.field.outletControl !== 'controlled') {
+    return Math.min(excessMm, capacity);
+  }
+  const ageRetention = controlledDrainageRetention(
+    input.field,
+    input.currentDay ?? input.field.outletSetDay ?? 0,
   );
-  const excessMm = Math.max(
-    0,
-    input.waterMm - input.fieldCapacityMm * (1 - retention),
-  );
-  return dailyTileDrainageMm(input.field, excessMm, input.hours ?? 24);
+  const tickRetention = retention ?? ageRetention;
+  const ageGate = Math.max(0.05, 1 - ageRetention);
+  const capacityWithTickRetention = capacity * ((1 - tickRetention) / ageGate);
+  return Math.min(excessMm, Math.max(0, capacityWithTickRetention));
 }
 
 /**
@@ -358,9 +467,10 @@ export function pondDepthMmForField(
   field: FieldDrainage,
   runoffMm: number,
   infiltrationMmPerDay: number,
+  currentDay?: number,
 ): number {
   const days = wetSpotPondingDays(field, runoffMm, infiltrationMmPerDay);
-  const gain = drainageTrafficabilityGain(field);
+  const gain = drainageTrafficabilityGain(field, currentDay);
   return Math.max(
     0,
     Math.min(runoffMm, days * infiltrationMmPerDay * (1 - gain) * 0.5),
@@ -377,6 +487,7 @@ export function drainedWaterloggingFactor(
   field: FieldDrainage,
   onsetWfps = 0.55,
   fullWfps = 0.8,
+  currentDay?: number,
 ): number {
   assertFieldDrainage(field);
   if (
@@ -392,7 +503,7 @@ export function drainedWaterloggingFactor(
           0,
           Math.min(
             1,
-            effectiveDrainageCoefficientMmPerDay(field) /
+            effectiveDrainageCoefficientMmPerDay(field, currentDay) /
               Math.max(1, field.tile.drainageCoefficientMmPerDay),
           ),
         )
@@ -406,7 +517,10 @@ export function drainedWaterloggingFactor(
   ) {
     throw new RangeError('waterlogging WFPS band is invalid');
   }
-  const relieved = Math.max(0, waterFilledPoreSpace - 0.05 * reliefShare);
+  const relieved = Math.max(
+    0,
+    waterFilledPoreSpace - DRAINED_WATERLOGGING_RELIEF_WFPS * reliefShare,
+  );
   if (relieved <= onsetWfps) return 1;
   return Math.max(0, 1 - (relieved - onsetWfps) / (fullWfps - onsetWfps));
 }
@@ -447,7 +561,10 @@ export function waterwayConveyanceShare(field: FieldDrainage): number {
 }
 
 /** Trafficability gain from drainage: drained fields reopen sooner when wet. */
-export function drainageTrafficabilityGain(field: FieldDrainage): number {
+export function drainageTrafficabilityGain(
+  field: FieldDrainage,
+  currentDay?: number,
+): number {
   assertFieldDrainage(field);
   if (!field.tileInstalled || field.tile === null) return 0;
   const design = Math.max(1, field.tile.drainageCoefficientMmPerDay);
@@ -455,7 +572,8 @@ export function drainageTrafficabilityGain(field: FieldDrainage): number {
     Math.round(
       Math.min(
         0.25,
-        0.25 * (effectiveDrainageCoefficientMmPerDay(field) / design),
+        0.25 *
+          (effectiveDrainageCoefficientMmPerDay(field, currentDay) / design),
       ) * 10_000,
     ) / 10_000
   );
@@ -472,6 +590,7 @@ export function tileReopensField(
   fieldCapacityMm: number,
   soilTempC: number,
   field: FieldDrainage,
+  currentDay?: number,
 ): boolean {
   assertFieldDrainage(field);
   for (const [label, value] of [
@@ -499,14 +618,101 @@ export function tileReopensField(
     0,
     Math.min(
       0.25,
-      field.trafficabilityGain ?? drainageTrafficabilityGain(field),
+      field.trafficabilityGain ?? drainageTrafficabilityGain(field, currentDay),
     ),
   );
   const gainCapacity = field.tile.drainageCoefficientMmPerDay * (gain / 0.25);
   return (
     excessMm <=
-    Math.min(effectiveDrainageCoefficientMmPerDay(field), gainCapacity)
+    Math.min(
+      effectiveDrainageCoefficientMmPerDay(field, currentDay),
+      gainCapacity,
+    )
   );
+}
+
+/**
+ * Single trafficability authority for field work: raw soil conditions plus a
+ * tile system that can reopen a saturated profile. Gates must call this rather
+ * than re-deriving raw soil or trusting only the persisted field flag.
+ */
+export function fieldTrafficableForWork(
+  field: {
+    readonly soil: SoilState;
+    readonly drainage?: FieldDrainage;
+    readonly trafficOverride?: boolean;
+  },
+  currentDay?: number,
+): boolean {
+  if (
+    field.drainage?.pondDepthMm !== undefined &&
+    field.drainage.pondDepthMm >= TRAFFICABILITY_POND_MM
+  ) {
+    return false;
+  }
+  if (isTrafficable(field.soil)) return true;
+  if (field.drainage === undefined) return false;
+  return tileReopensField(
+    field.soil.waterMm,
+    field.soil.wiltingPointMm,
+    field.soil.fieldCapacityMm,
+    field.soil.temperatureC,
+    field.drainage,
+    currentDay,
+  );
+}
+
+/**
+ * Live workability shared by the scheduler and order tools: the live soil (with
+ * tile reopening) is authoritative, so a cached `trafficable` flag cannot hold
+ * a one-tick stale true (frozen/saturated) or stale false (just dried). An
+ * active flood still blocks regardless of the soil profile.
+ */
+export function fieldWorkable(
+  field: {
+    readonly soil: SoilState;
+    readonly drainage?: FieldDrainage;
+    readonly trafficable?: boolean;
+  },
+  currentDay?: number,
+  floodActive = false,
+): boolean {
+  if (floodActive) return false;
+  return fieldTrafficableForWork(field, currentDay);
+}
+
+/**
+ * Estimated whole days until a field reopens for work. Purpose: lets an agent
+ * plan around a saturated or ponded field instead of re-polling. Returns 0 when
+ * already trafficable, null when the field cannot reopen from drainage (frozen
+ * ground, no tile, or no flowing capacity).
+ */
+export function estimatedDaysToTrafficable(
+  field: {
+    readonly soil: SoilState;
+    readonly drainage?: FieldDrainage;
+  },
+  currentDay?: number,
+): number | null {
+  if (fieldTrafficableForWork(field, currentDay)) return 0;
+  if (field.soil.temperatureC < 2) return null;
+  const drainage = field.drainage;
+  if (
+    drainage === undefined ||
+    !drainage.tileInstalled ||
+    drainage.tile === null
+  ) {
+    return null;
+  }
+  const rate = effectiveDrainageCoefficientMmPerDay(drainage, currentDay);
+  if (rate <= 0) return null;
+  const span = field.soil.fieldCapacityMm - field.soil.wiltingPointMm;
+  const thresholdMm = field.soil.wiltingPointMm + 0.95 * span;
+  const excessSoilMm = Math.max(0, field.soil.waterMm - thresholdMm);
+  const pondMm = Math.max(0, drainage.pondDepthMm ?? 0);
+  // Pond volume drains one-for-one, soil excess at the design coefficient.
+  const days = Math.max(excessSoilMm / rate, pondMm > 0 ? 1 : 0);
+  return Math.max(1, Math.ceil(days));
 }
 
 /** Rejects drainage records with impossible areas or fractions. */
@@ -537,6 +743,15 @@ function assertFieldDrainage(field: FieldDrainage): void {
     ) {
       throw new RangeError(`${label} must be between 0 and 1`);
     }
+  }
+  const blockedSince = field.outletBlockedSinceDay;
+  if (
+    blockedSince !== undefined &&
+    (!Number.isSafeInteger(blockedSince) || blockedSince < 0)
+  ) {
+    throw new RangeError(
+      'outlet blocked day must be a non-negative safe integer',
+    );
   }
   const blowoutYear = field.lastBlowoutYearIndex;
   if (
@@ -605,10 +820,12 @@ export function tileBlowoutProbability(input: {
  * calm night must never roll a blowout — the old unguarded 1% floor produced
  * ~99% blowout chances per season. Owner: engine/tile-drainage.ts. Sync: the
  * nightly settlement passes the resolved field rain/wind through this gate
- * before rolling `stormTileBlowoutProbability`.
+ * before rolling `stormTileBlowoutProbability`. The wind gate sits at the
+ * generator's upper tail (~12.5 m/s on the documented seeds) so a high-wind
+ * event can qualify without heavy rain.
  */
-const STORM_RAIN_MM = 25;
-const STORM_WIND_MS = 15;
+export const STORM_RAIN_MM = 25;
+export const STORM_WIND_MS = 12;
 
 function isBlowoutStormNight(input: {
   readonly rainMm: number;
@@ -752,10 +969,7 @@ export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
 export const TILE_CONDITION_DECAY_PER_YEAR = 0.015;
 
 /** Slow annual tile-condition decay from roots, silt and traffic. */
-function decayTileCondition(
-  field: FieldDrainage,
-  years = 1,
-): FieldDrainage {
+function decayTileCondition(field: FieldDrainage, years = 1): FieldDrainage {
   assertFieldDrainage(field);
   if (!Number.isFinite(years) || years < 0) {
     throw new RangeError('years must be finite and non-negative');
@@ -769,6 +983,14 @@ function decayTileCondition(
     ),
   };
 }
+
+/**
+ * Per-event waterway sediment coefficient. Raised from 2 so a storm's waterway
+ * loss is visible against the annual erosion rate (~4.4 kg/ha/day) instead of
+ * an invisible rounding error. Purpose: make a blown waterway an economically
+ * meaningful per-event debit. Owner: engine/tile-drainage.ts.
+ */
+export const WATERWAY_SEDIMENT_COEFFICIENT = 6;
 
 /** Sediment/erosion loss from a degraded waterway; sound grass holds soil. */
 export function waterwaySedimentLossKgHa(input: {
@@ -787,7 +1009,16 @@ export function waterwaySedimentLossKgHa(input: {
   const condition = Math.max(0, Math.min(1, input.waterwayCondition ?? 1));
   const exposure = 1 - fraction * condition;
   return Math.round(
-    Math.max(0, Math.min(5_000, input.rainMm * input.slopePct * 2 * exposure)),
+    Math.max(
+      0,
+      Math.min(
+        5_000,
+        input.rainMm *
+          input.slopePct *
+          WATERWAY_SEDIMENT_COEFFICIENT *
+          exposure,
+      ),
+    ),
   );
 }
 
@@ -876,6 +1107,7 @@ interface DrainageNightInput {
   readonly years?: number;
   readonly drainageRetentionFactor?: number;
   readonly runoffNutrientLossKgHa?: number;
+  readonly currentDay?: number;
 }
 
 /** Pure drainage effects a night pass can apply without duplicating the curves. */
@@ -913,13 +1145,18 @@ export function drainageNightEffects(
     ...(input.drainageRetentionFactor === undefined
       ? {}
       : { drainageRetentionFactor: input.drainageRetentionFactor }),
+    ...(input.currentDay === undefined ? {} : { currentDay: input.currentDay }),
   });
   const pondDepthMm = pondDepthMmForField(
     field,
     input.runoffMm,
     input.infiltrationMmPerDay,
+    input.currentDay,
   );
-  const trafficabilityGain = drainageTrafficabilityGain(field);
+  const trafficabilityGain = drainageTrafficabilityGain(
+    field,
+    input.currentDay,
+  );
   const tileMaintenance = tileAnnualMaintenanceCents(field);
   const waterwayMaintenance = waterwayAnnualMaintenanceCents(field);
   return {

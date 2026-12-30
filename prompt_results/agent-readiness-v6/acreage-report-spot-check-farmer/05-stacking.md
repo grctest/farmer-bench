@@ -1,40 +1,39 @@
-# Stage 5 — Stacking (normalized program keys, ARC/PLC, CRP/EQIP, bookkeeping exclusion)
+# 05 — Stacking
 
-**Stage verdict: Fully functional.** All applicable gates pass in current source; no finding is raised in this stage.
+## Scope
 
-Evidence basis: source-only; seed `1`, standard ruleset, canonical opening, 365-day horizon recorded for reference. No runtime probe.
+`apply_grant` and the ARC/PLC election path must enforce `programStackingConflict` / `programStackingAllowed` across normalized programme keys while excluding bookkeeping keys. Verify same-program duplicates, ARC versus PLC conflicts, CRP/EQIP conflicts, partial mutation on rejection, and recoverable correction paths.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Evidence class |
+| Gate | Detail | Source symbol | Evidence |
 |---|---|---|---|
-| Exposed | ✔ | `apply_grant` registered once (`programs registry:506`, domain `programs`, phase `M/A/E`, order 24) with a hand-written closed schema (`schemaWithExtraArgs('apply_grant','programs',{approved,strict})`, `:512-515`) that admits `programId`/`program_id`, `answers`, `filed_acres`, `crop_id`, `field_id`, etc. `apply_eqip_preapproval` (`:1409`) and `enroll_crp` (leases domain) are the other program-entry tools. | source-verified |
-| Reachable | ✔ | No `available`/`prerequisite` gate on `apply_grant`; phase M/A/E; no cash precondition for an election. | source-verified |
-| Executed | ✔ | Stacking is checked in the live handlers via `programStackingAllowed([...stackableApplications(applications), key])` at `:573-583` (disaster), `:756-758`, `:795-796` (cost-share/CRP), `:1280-1292` (ARC/PLC), `:1483` (EQIP). All rejection branches return the original `state` unchanged. | source-verified |
-| Effective | ✔ | `normalizeProgramId` (`programs.ts:54-63`) maps `arc_plc:ARC:*→arc`, `arc_plc:PLC:*→plc`; `programStackingConflict` (`:78-105`) detects same-id duplicates, same-crop ARC vs PLC, and the symmetric `crp:eqip`, `crp:arc`, `crp:plc` pairs; `programStackingAllowed` (`:108-115`) checks every pair. `NON_PROGRAM_PREFIXES` (`programs registry:196-208`) excludes `acreage_report:`, `filed:`, `applied:`, `fsa_paid:`, `fsa_election_day:`, `fsa_acreage_day:`, `program_doc:`, `program_docs_closed:`, `eqip_preapproval:` from `stackableApplications` (`:453-458`). | source-verified |
-| Observable / recoverable | ✔ | Conflicts return `PROGRAM_CONFLICT` with `conflictsWith`/`reasons` (`:1256-1273, 1287-1291`); ARC/PLC re-election simply replaces the same-crop key (`:1275-1296`), which is a recoverable correction path. | source-verified |
-| Settled / durable | ✔ | Only `programsState.applications` changes on success; no cash move. Marker uniqueness is guarded by `assertProgramsState` (`invariants-extra.ts:1976-1988`). | source-verified |
-| Repeatable / economical | ✔ / not verifiable | Duplicate elections of the same key are refused by the conflict check; re-election replaces rather than duplicates. Profitability not probed. | source-verified / not re-probed |
+| Registry | `apply_grant` registered once, domain `programs`, phase `M/A/E`, generated schema + `approved`/`strict` extras | `src/farmbench/tools/registry/programs.ts:505` | `source-verified` |
+| Key normalisation | `normalizeProgramId` strips `:...`; `arc_plc:ARC|crop` → `arc`/`plc` | `src/farmbench/engine/programs.ts:45`; `arcPlcElection` (line 60) | `source-verified` |
+| Conflict rule | same id conflicts; same-crop ARC vs PLC conflicts; cross-crop ARC/PLC does not; `eqip:crp`, `arc:plc`, `crp:arc`, `crp:plc` (both directions) | `src/farmbench/engine/programs.ts#programStackingConflict` (line 78) | `source-verified` |
+| Allowed predicate | pairwise `programStackingAllowed` across all keys | `programs.ts:108` | `source-verified` |
+| Bookkeeping filter | `NON_PROGRAM_PREFIXES` excludes `acreage_report:`, `filed:`, `applied:`, `compliance_penalized:`, `certification_audited:`, `fsa_paid:`, `fsa_election_day:`, `fsa_acreage_day:`, `program_doc:`, `program_docs_closed:`, `eqip_preapproval:` | registry `programs.ts:190–205`; `stackableApplications` line 452 | `source-verified` |
+| Same-crop election replacement | filters existing `arc_plc:*:<crop>` before the allowed check, then replaces; no duplicate election key | registry `programs.ts:1272–1300` | `source-verified` |
+| Same-program duplicate | `programStackingConflict(x,x)` true; live checks compare against existing stackable keys | program `programs.ts:82` | `source-verified` |
+| CRP ↔ EQIP | `enroll_crp` checks `programStackingConflict(entry, 'crp:<parcelId>')` and allowed list; `apply_grant eqip` checks `stackableApplications` including `crp:*` | `src/farmbench/tools/registry/leases.ts:2534–2555`; programs registry `programs.ts:1475–1495` | `source-verified` |
+| Partial mutation on rejection | every rejection returns the original `state`; `nextApplications` is built only after all gates pass | registry `programs.ts:1268–1405` | `source-verified` |
+| Recovery path | an election can be replaced in-window; a conflict rejection names `conflictsWith: applications` | registry `programs.ts:1283–1291` | `source-verified` |
+| Unknown program id (F-13) | an unknown non-special `programId` is accepted and appended with no stacking or duplicate check | registry `programs.ts:793–840` | `source-verified` |
+| Observation | conflict rejections return `PROGRAM_CONFLICT` with `conflictsWith` | registry `programs.ts:1283–1291` | `source-verified` |
+| Ledger / NAV | no stacking path posts cash; election appends only process keys | n/a | `source-verified` |
 
-## Complete trace
+## Verdict for this stage
 
-- **Public tools / exact schema:** `apply_grant` hand-written schema; `answers.election` (ARC|PLC), `answers.crop`, `answers.filedAcres`; `programId` selects the program; `program_id` is normalized to `programId` at invoke (`registry-types.ts:291, 354-378`).
-- **Registration / availability:** `programsToolEntries` → one registry entry; `TOOL_BY_NAME` uniqueness assertion (`registry.ts:908-917`) holds — the registry import succeeded during static inspection.
-- **Handler → engine:** `programs.ts#normalizeProgramId`, `#programStackingConflict`, `#programStackingAllowed`; `programs registry#stackableApplications`, `#eqipSiblings`, `#NON_PROGRAM_PREFIXES`.
-- **Scheduler / Night caller:** stacking is enforced at application time only; `postFsaArcPlc` reads whatever elections persisted (`programs.ts:1518-1533`) and pays one per crop (`fsa_paid:` + ledger once key). No separate Night stacking re-check is advertised or required.
-- **Persisted state / invariants:** `arc_plc:<ARC|PLC>:<crop>`, `crp:<parcelId>`, `eqip:…`, plus excluded bookkeeping prefixes in `programsState.applications`; `assertProgramsState` (`invariants-extra.ts:1970-2023`) validates non-empty unique strings.
-- **Observation / alert:** `get_programs` lists applied programs and FSA eligibility (`observe.ts:1311-1373`); `Observation.programHints` maps `crp:` to `enroll_crp` and other program rows to `get_programs` (`observe-views.ts:1695-1705`).
-- **Ledger / NAV:** no cash at application; later FSA payment is once per crop/year with sequestration applied (`programs.ts:1693-1722`).
-- **Exact source symbols:** `src/farmbench/engine/programs.ts#normalizeProgramId`, `#programStackingConflict`, `#programStackingAllowed`, `#arcPlcElection`; `src/farmbench/tools/registry/programs.ts#NON_PROGRAM_PREFIXES`, `#stackableApplications`, `#programsToolEntries`.
+**Fully functional** for the modelled programmes. Conflict symmetry, ARC/PLC same-crop exclusivity, CRP/EQIP exclusivity, bookkeeping exclusion, and no-partial-mutation-on-rejection all hold on the live handler paths.
 
-## Checks performed
+Two low-severity notes:
 
-- Same-program duplicate: `leftProgramId === rightProgramId` → conflict (`programs.ts:82`).
-- ARC vs PLC for the same normalized crop via `arcPlcElection` (`:83-90`); different crops do not conflict (`:85-89`).
-- Bookkeeping-prefix filtering in the live handler confirmed (`programs registry:453-458`, prefix list `:196-208`), so a filed acreage report, an `fsa_paid:` marker or a closure marker cannot be mistaken for a program election.
-- CRP/EQIP, CRP/ARC, CRP/PLC symmetry confirmed in the conflict set (`programs.ts:94-104`); `program_id=crp` is redirected to `enroll_crp` with eligible parcels disclosed (`programs registry:520-543`).
-- Partial mutation on rejection: every conflict/ineligibility branch returns the original `state` (`:551-560, 578-582, 1163-1175, 1192-1209, 1256-1273, 1287-1291`).
+- `NON_PROGRAM_PREFIXES` does not list `program_preapproval:`, `program_practice_cost:` or `arc_base:`. Because the conflict pair table is closed, those keys normalise to unknown program bases and never produce a false conflict; this is latency-drift, not an exploitable hole (F-13 note).
+- An unknown `programId` is appended verbatim; a second identical call trips the unique-application invariant. The handler should whitelist known programmes or dedupe.
 
-## Findings and fixes
+## Trace notes
 
-None in this stage. Cross-stage findings that touch application-time behavior are ACR-01/ACR-02 (stages 2 and 7).
+- `apply_grant arc_plc` calls `fsaEligibility` before the stacking check (`programs.ts:1247–1265`), then stacks. A rejected election does not mutate applications, funds, or the election-day marker.
+- `enroll_crp` enforces CRP conflicts on the parcel-scoped key while still accepting the legacy `crp` redirect from `apply_grant`.
+- Evidence class: `source-verified`; runtime path not re-probed.
+

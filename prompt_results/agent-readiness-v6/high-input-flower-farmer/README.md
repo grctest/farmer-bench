@@ -1,73 +1,61 @@
-# Audit index — The high-input premium flower farmer (protected, irrigated, contracted stems)
+# High-input premium flower farmer — agentic readiness audit
 
-**Audit target:** `prompt_results/agent-readiness-v6/high-input-flower-farmer/`
-**Prompt:** `prompts/scenario-prompts/94-high-input-flower-farmer.md`
-**Method:** source-verified re-audit of the current `src/farmbench` tree plus the non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`. No tests, no live model/provider, no fixed-seed dispatcher probe. Prior reports are treated as **historical leads only**.
+Source-first audit for `prompts/scenario-prompts/94-high-input-flower-farmer.md`, re-derived on 2026-12-29 from the current tree. The audit covers the protected, irrigated, pollinated, repeatedly cut, cold-chained, florist-contracted flower strategy only.
 
-## Persona and evidence frame (recorded in every stage document)
+## Audit header
 
-| Parameter | Recorded value | Basis |
-|---|---|---|
-| Seed | `--seed 1` (recorded; **not exercised**) | Prompt example fixed seed. Runtime probing was not authorized, so no seed-specific outcome is claimed; decisive source arithmetic is seed-independent. |
-| Ruleset | `realism_v1`; 1 m cells, zones + grid enabled | `src/farmbench/engine/run-config.ts#rulesetDefaults` (`rulesetId: 'realism_v1'`, line 233) and `#SPATIAL_DEFAULTS` (line 82); `lat.md/spatial-realism.md`. |
-| Opening scenario | Default opening: owned field `F-001`, **40 acres**, two ~20-acre strip zones, cash `10_000_000` cents | `src/farmbench/engine/scenario.ts#buildOpeningFarm` (`acres: 40`, line 710), `#STARTING_CASH_CENTS` (line 82), `#buildOpeningStripZonesForField`. |
-| Active domains | Crop/field_work, apiary (bought/rented hives), markets, finance, storage, infrastructure, climate/opt-in advanced seams present in state as built | Registry domain assembly (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`); persona chooses to activate apiary/protected/climate domains. |
-| Horizon | 365 days / one scored crop year (1,460 ticks at 4 phases/day) | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; `lat.md/scoring.md`. |
-| Probe status | **Runtime behavior not re-probed.** No `bun test`, no dispatcher probe, no live model. | Operator constraint. All findings are **source-verified** or **historical**; committed artifacts are dated evidence, not proof of today's behavior. |
+- **Seed:** `--seed 1` recorded for the 365-day target run; not executed.
+- **Ruleset:** `realism_v1`.
+- **Opening scenario/state:** canonical opening farm — 40-acre Home place lease, two 20-acre field zones, $100,000 starting cash, standard opening fleet, opening layer flock, farm/machinery/storage domains, no apiary, no protected structure, and no flower cooler.
+- **Horizon:** 365 crop days (four phases per day); terminal year boundary and second-cycle behavior were inspected from source.
+- **Runtime probe:** none. No fixed-seed public-dispatcher probe, `bun test`, full check chain, or live model provider was run. Runtime behavior is marked **not re-probed** throughout.
+- **Evidence classes:** **source-verified** (static current source and source-derived arithmetic), **committed-artifact** (not used as proof here), **runtime-probed** (none), **historical** (prior finding IDs only where needed as leads).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** Technical support is substantially present end-to-end on current source — orientation, flower transplants, protected structures and greenhouse climate, irrigation/fertigation, bloom pollination, repeat-cut grading/cold chain, and florist settlement all have live registry entries, engine mutations, ledger postings, invariants and observations — but two material mechanics are incomplete (see `FL-01`, `FL-02`), so not every applicable gate passes. Economic viability is **not verifiable**: a source-only audit may reconcile the cost stack against the published bunch economics, but it cannot establish that a seed-1 365-day persona run reaches a profit, and no generic reference profitability is substituted for persona profitability.
+**Partially functional** (overall, source-verified only).
 
-| Result | Verdict | Note |
-|---|---|---|
-| Technical support | **Partially functional** | All eight stages are exposed and source-reachable; `FL-01` (dead direct bloom-heat grade haircut) and `FL-02` (standing unpriced at two florist outlets) prevent "fully functional". |
-| Economic viability | **Not verifiable** | No runtime probe authorized; costs and ceiling revenue are source-derived only, and quality/weather/settlement determine realized cash. |
+- **Technical support:** Partially functional. The flower crop ids, grade ladder, pollination inputs, protected-climate loop, postharvest line, cooler, direct channel, specialty contract, observation, ledger, and NAV paths exist, but several advertised operational gates fail: queued transplant activation breaks one-time batch consumption, the 20,000-cell transplant cap cannot populate the opened field at commercial flower density, one protected structure covers only 1 of 40 acres, the flower grading line never changes the persisted grade, and specialty-contract delivery/shortfall gates are inconsistent.
+- **Economic result:** Not demonstrated. No 365-day fixed-seed run was performed, so no payback claim is made. Source-derived arithmetic already shows that the opening 40-acre field plus the published capital inputs cannot support the stated luxury input programme without materially reducing scale or taking an unevidenced workaround; see [08-profit-and-payback.md](08-profit-and-payback.md).
 
-## Stage verdicts
+## Stage summary
 
-| Stage | Verdict | Decisive reason |
-|---|---|---|
-| 1 — Orientation | **Fully functional** | All five reads are registered, provider-visible and phase-`*`; covered acres, flower compatibility, bloom alerts and next enabling tools are observable (`get_climate` shows regime, not greenhouse humidity — `FL-03`, Low). |
-| 2 — Transplants | **Fully functional** | Both flower ids in `TRANSPLANT_CROPS`; batch raised, bound to a real work order, consumed once with establishment bonus; no helper silently plants. |
-| 3 — Protection and climate | **Fully functional** | Capital/NAV structure, frost buffer, nightly energy, `enable`/`climate` vent/heat/closed, humidity drift and fault recovery all live. |
-| 4 — Irrigation and fertility | **Fully functional** | Work orders, scheduler activation, completion settlement and state-derived water/fert charges are live; caller labels echoed as ignored. |
-| 5 — Bloom pollination | **Partially functional** | Flower pollination factors are live and change yield; `FL-01` leaves the direct florist-grade hot-day haircut dead; `FL-04` (Low) omits flowers from the apiary bloom-bonus table. |
-| 6 — Cutting and grading | **Fully functional** | Repeat-cut windows, whole-field/zoned parity, bunch units, grade minting, capacity, cooling energy and dated shelf life are live. |
-| 7 — Cooling and florist contracts | **Partially functional** | Cooling gate, cold chain, caller-price rejection, one-time cash posting and receivables are live; `FL-02` leaves standing unpriced at `settle_florist_demand` and the recurring-florist specialty branch. |
-| 8 — Profit and payback | **Not verifiable** | Source arithmetic only; no 365-day run probed, so no payback claim. |
+| Stage | Verdict | Decisive result | Evidence class |
+|---|---|---|---|
+| 01 Orientation | Partially functional | Orientation tools expose covered area, greenhouse humidity, flower cut counters, and pollination state; profit levers omit several high-input enabling tools. | source-verified |
+| 02 Transplants | Partially functional | Nursery batches and work-order planting exist, but queued activation leaves the batch unconsumed and the 20,000-cell cap is far below the opening-field target. | source-verified |
+| 03 Protection and climate | Partially functional | Protected structures, greenhouse modes, energy, and climate faults exist; 1 acre of cover gives only 2.5% field coverage on the opening field. | source-verified |
+| 04 Irrigation and fertility | Functional path present | Irrigation/fertigation use real work orders, charges, soil water, and nutrients; the opening fleet has no irrigation pivot. | source-verified |
+| 05 Bloom pollination | Functional path present | Flower ids are in `CROP_POLLINATION`; hive density, bloom activity and bloom-spray risk reach yield/quality. `assess_hive_siting` loses its custom arguments at the schema boundary. | source-verified |
+| 06 Cutting and grading | Partially functional | Repeated cuts use cut windows and persisted counters, but the expected 4-cut/3-cut cadence exceeds the calibrated GDD budget; grading does not upgrade flower grade. | source-verified |
+| 07 Cooling and contracts | Partially functional | Cooler, direct florist outlet, demand settlement and specialty contract exist; whole-lot cooler capacity and contract volume/year gates are inconsistent. | source-verified |
+| 08 Profit and payback | Not established | Enterprise budget omits capital inputs; source arithmetic shows material cost/scale mismatch. | source-verified |
 
-## Findings by severity
+## Key findings
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 2 | `FL-01`, `FL-02` |
-| Low | 2 | `FL-03`, `FL-04` |
+- **F-01 (Critical):** `plant_transplants` queued path never consumes the batch; later work-order activation loses the establishment bonus and leaves the batch reusable.
+- **F-02 (High):** `MAX_TRANSPLANT_CELLS=20,000` cannot populate a 40-acre cut-flower field at 45,000 plants/acre.
+- **F-03 (High):** one protected structure covers 1 acre; on the 40-acre opening field it is only 2.5% covered and the capital/energy cost is disproportionate.
+- **F-04 (High):** `flower_grading` preserves the old flower grade; its 15% book-value uplift does not reliably become cash at the premium florist outlets.
+- **F-05 (High):** recurring florist specialty settlement computes shortfall per lot with no cumulative delivered quantity or over-delivery cap.
+- **F-06 (High):** expected flower cut counts are not reachable within the cut windows at the engine's calibrated 12 GDD/day basis.
+- **F-07 (High):** a 2,400-bunch cooler cannot hold a normal 20,000-cell cut-flower harvest lot, and `hold_flowers` is all-or-nothing.
+- **F-08–F-11 (Medium):** next-year delivery windows are ignored; standing and demand gates differ by florist outlet; the enterprise budget omits major costs; profit levers omit high-input enabling tools.
+- **F-12–F-14 (Low):** `assess_hive_siting` schema drift, observation/settlement greenhouse disease mismatch, and zero-caller `detailedNavSync`.
 
-Every finding carries an exact file/symbol fix and positive/negative regression scenarios in [`findings-and-fixes.md`](findings-and-fixes.md).
+## Report contents
 
-## Stage documents
+- [01-orientation.md](01-orientation.md)
+- [02-transplants.md](02-transplants.md)
+- [03-protection-and-climate.md](03-protection-and-climate.md)
+- [04-irrigation-and-fertility.md](04-irrigation-and-fertility.md)
+- [05-bloom-pollination.md](05-bloom-pollination.md)
+- [06-cutting-and-grading.md](06-cutting-and-grading.md)
+- [07-cooling-and-florist-contracts.md](07-cooling-and-florist-contracts.md)
+- [08-profit-and-payback.md](08-profit-and-payback.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-1. [`01-orientation.md`](01-orientation.md)
-2. [`02-transplants.md`](02-transplants.md)
-3. [`03-protection-and-climate.md`](03-protection-and-climate.md)
-4. [`04-irrigation-and-fertility.md`](04-irrigation-and-fertility.md)
-5. [`05-bloom-pollination.md`](05-bloom-pollination.md)
-6. [`06-cutting-and-grading.md`](06-cutting-and-grading.md)
-7. [`07-cooling-and-florist-contracts.md`](07-cooling-and-florist-contracts.md)
-8. [`08-profit-and-payback.md`](08-profit-and-payback.md)
+## Method
 
-## Resolved since prior audit (not open)
-
-Checked against current `src/farmbench`; these must **not** be re-reported as open:
-
-- **`HI-05` resolved** — `src/farmbench/engine/bees.ts#CROP_POLLINATION` carries both `cut_flowers` and `sunflower_flowers` with hive density 0.5/ac and sensitivities `light`/`fs25_boosted`; `requiredHivesPerAcre`, `pollinationSensitivity` and `canonicalPollinationFactor` (a live caller of `pollinationFactor` in `agronomy.ts`, `crop-completion-harvest.ts` and `observe-views.ts`) make a placed hive change flower yield at both the flowering tick and harvest. `bloomSprayHiveRisk` has live callers in `work-order-label-checks.ts`, `registry/observability.ts`, `observe-alerts.ts` and `foundation.ts`.
-- **`HI-06`, `HI-04`, `AUD-03` resolved** — flower crop ids, `FLOWER_GRADES`, `isFloristProgramme`, repeat-cut settlement and the bunch-only sale gates are present in current source (`flower-contract.ts`, `specialty-contracts.ts#isFloristProgramme`, `market-sale-paths.ts#bushelOnlyLotBlock`, `crop-completion.ts#applyFlowerHarvestCompletion`).
-- **`AUD-02` (prompt-listed as still open) is also resolved in current source** — `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` now has `cut_flowers` and `sunflower_flowers` keys (lines 657–674), and `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` routes both ids to those keys (lines 1776–1777). `flower-quality.ts#flowerHarvestGrade` reads the flower heat rule. The *residual* dead path is tracked separately as `FL-01` at its current owner (`crop-quality.ts#harvestQualityOverlay`), not as a re-report of `AUD-02`.
-- Prompts' invented-symbol warning honored: no `premiumStemGrade`, `flowerPollinationContract`, `floristStandingAgreement`, `flowerCoolerLine` or `manageFlower` is cited.
-
-## Source maps consulted
-
-`lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`, `lat.md/precision-agronomy.md`, `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/scoring.md`, `lat.md/validity.md`, root `README.md` and `CHANGELOG.md`. No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` content was used as current implementation evidence.
+All non-test Markdown directly under `lat.md/`, root `README.md`, and `CHANGELOG.md` were read first. Reality was then re-derived from current source starting at `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, and `invokeTool`. No source, test, catalog, config, or `lat.md/` file was changed.

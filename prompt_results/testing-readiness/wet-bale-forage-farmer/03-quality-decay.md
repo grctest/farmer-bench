@@ -1,51 +1,65 @@
-# Path 3 - Quality decay
+# Quality decay
 
-Claim under test: `advanceForageNight` must downgrade the lot from persisted
-moisture and storage type (`lat.md/crops.md#Forage enterprise`).
+## Scope
 
-## Source evidence (source-verified)
+`advanceForageNight` must downgrade the lot from persisted moisture and storage type.
 
-In `src/farmbench/engine/forage.ts#advanceForageNight` (795-906), per lot:
+## Sources
 
-- `roll = uniform(seed, 'forage.spoilage', day, lot:<id>, 0)`;
-- `qualityPct = max(30, round(quality - (roll < dailyLossRate ? 1 : 0) - (heating ? 2 : 0)))`
-  where `heating = lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT`;
-- `unsaleable = heating && qualityPct < 60`, `heatingRisk = heating`.
+- `lat.md/crops.md#Forage enterprise` — `advanceForageNight` resolves spoilage from the stored lot.
+- `lat.md/crop-operations.md#Hauling and storage` — stored lots age nightly.
+- `src/farmbench/engine/forage.ts#advanceForageNight` — provenance `qualityPct` write.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` — inventory grade and `storageLossPct` clock.
 
-`baleForage` refuses to mint a lot at or above the severe moisture gate and
-stamps `lot.moisturePct` from the windrow once (1177); nothing later rewrites it.
-So for every normally admitted lot `heating` is false: the -2/day heating decay
-and the `unsaleable` stamp never run. The sale gate still blocks such lots by
-moisture (`forageLotSaleBlockReason`).
+## What the code actually does
 
-A resolved lab test revalues the lot (`rfvFactor` clamped 0.6-1.2) and stamps
-`testedRfv` on both the lot and the hay inventory lot (907-938), so later sales
-scale by the same published RFV.
+`advanceForageNight` writes the provenance lot's `qualityPct` as
 
-The analogous grain/root decay runs on the same Night clock through
-`src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, called only on
-the Night phase from `src/farmbench/engine/agronomy.ts:2194-2201`.
+```text
+max(30, round(lot.qualityPct − (roll < dailyLossRate ? 1 : 0) − (heating ? 2 : 0)))
+```
 
-## Observed state changes
+where `heating = lot.moisturePct >= 22` and
+`dailyLossRate = FORAGE_STORAGE[storageId].monthlyLossPct / 100 / 30`.
+The inventory lot's `grade` and `storageLossPct` are instead owned by
+`advanceStoredCropQuality` (agronomy), which compounds the same monthly band and maps
+`targetLoss > 0.05 → US No. 2`, `targetLoss > 0.12 → sample`.
 
-Lot `qualityPct`, `heatingRisk`, `unsaleable`, optional `testedRfv`,
-`valueCentsPerKg`.
+## Observed state changes (seed `1`)
 
-## Rejection codes
+| Case | Nights | Provenance `qualityPct` | Inventory grade | `storageLossPct` |
+|---|---|---|---|---|
+| 16% moisture, field stack | 0 → 90 → 180 | 92 → 92 → 92 | US No. 1 → US No. 2 → sample | 0.04 → 0.1153 → 0.2172 |
+| 16% moisture, barn | 0 → 90 → 180 | 92 → 92 → 92 | US No. 1 → US No. 1 → US No. 1 | 0.005 → 0.0149 → 0.0296 |
+| 20% moisture, field | 30 → 90 | 92 → 92 | US No. 1 → US No. 2 | 0.04 → 0.1153 |
+| 22% moisture (forced lot) | 5 | 90 → 80 | — | — |
+| 23% moisture (forced lot) | 5 | 90 → 80 | — | — |
 
-Sale refusal for an over-moisture lot (`WET_BALING_COMBUSTION_RISK`);
-`STORAGE_FULL`.
+- The storage kind drives grade decay: after 90 nights the field lot was US No. 2 while the
+  barn lot stayed US No. 1.
+- The provenance `qualityPct` stayed at 92 for 180 nights in the legal bale band because
+  the deterministic `−2` branch requires moisture ≥ 22 (which `baleForage` refuses) and the
+  `−1` roll fires at 0.133%/night (field) / 0.0167%/night (barn), which did not hit on seed `1`.
+- At 22/23% the `−2` branch does fire (90 → 80 in five nights) and `heatingRisk` is true,
+  but such a lot cannot be produced by `baleForage` and is refused at sale.
+
+## Rejection / refusal codes
+
+- No per-night quality refusal. Quality shows at sale through `forageLotSaleBlockReason`
+  (wet-lot `WET_BALING_COMBUSTION_RISK`) and `settledLotPriceCents` via `storageLossPct`.
 
 ## Score effect
 
-Lower quality lowers sale and feed value.
+The provenance `qualityPct` change has no direct settlement caller; value arrives through
+the inventory lot's `valueCents`, `grade` and `storageLossPct`. Field-stack NAV was
+−33,030 c versus barn at 90 nights and −61,866 c at 180 nights (see
+[01-storage-kind-loss.md](01-storage-kind-loss.md)).
 
-## Findings
+## Status
 
-F1: the heating/unsaleable branch is unreachable by construction.
-F3: mass loss and quality share one roll, and integer flooring means a small lot
-can lose quality without losing mass.
+- Evidence class: `runtime-probed` (seed `1`) plus `source-verified`
+- Outcome: **partially enforced** — the inventory lot's grade/storage-loss decays from
+  storage type as documented, but `advanceForageNight`'s own provenance `qualityPct` decay is
+  effectively dormant for any legally baleable moisture (finding F-02, F-03 in
+  [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Verdict
-
-PASS-WITH-GAPS (source-verified).

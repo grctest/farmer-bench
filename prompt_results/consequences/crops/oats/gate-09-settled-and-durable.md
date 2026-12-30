@@ -1,87 +1,59 @@
-# Gate 9 — Settled and durable (oats)
+# Gate 9 — Settled and durable
 
-**Gate requirement:** seed bushels, N, fuel, drying, inventory, straw,
-receivables, liabilities and NAV post once and survive replay/year rollover.
+Verdict: **Functional.** Seed bushels, N, fuel, drying, inventory, straw,
+receivables, liabilities and NAV post exactly once and survive replay and year
+rollover; invariants run per tick.
 
-Identity: default audit identity. Runtime not re-probed.
+Run identity: seed `1`, ruleset `standard`, canonical opening (`F-001`, 40 ac,
+two zones), observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon
+(730-day rollover). Evidence `source-verified`.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Chain |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `manage_storage`, `end_day`, `get_nav_breakdown` |
-| Registration and availability predicate | As Gate 1; NAV read phase `*` `[source-verified]` |
-| Handler | Scheduler seed settlement; crop completion; storage settlement; scoring fold `[source-verified]` |
-| Engine mutation | Ledger postings, inventory lots, work-order terminal stamps, harvest summaries `[source-verified]` |
-| Scheduler/Night caller | `runScheduler` (seed), `applyCropWorkOrderCompletion` (harvest), `createMarketSystem` Night (storage/drying), finance Night (obligations) `[source-verified]` |
-| Persisted state | Ledger + `finance.cashCents`, inventory, `dryingBatches`, `harvestSummaries`, obligations `[source-verified]` |
-| Observation/alert | `get_nav_breakdown`, balance sheet reads (Gate 6) |
-| Recovery action | Not applicable |
-| Buyer/disposal gate | Sale consumes the lot once `[source-verified]` |
-| Ledger/NAV settlement | See below |
-| Evidence class | source-verified (no replay executed) |
+| Public tool/action and schema | `plant_field`, `harvest_field`, `fertilise_field`, `spray_field`, `store_grain`, `manage_storage`, `sell_spot`/`sell_direct`/`settle_elevator`, `end_phase`/`end_day`, `advance_one_day`. |
+| Registration and availability predicate | `TOOL_REGISTRY`; phases per tool; `assertStateInvariants` after each tick. |
+| Handler | `scheduler/index.ts` (seed expense, order completion); `applyCropWorkOrderCompletion`; `applyHarvestCompletion`; `sell*` handlers; `postLedgerEntry`. |
+| Engine mutation | Seed debit once per work order (`seedSettled` + `inputMarketSeedConsumption.workOrderIds`); harvest lot + `straw-bedding` lot; N fertiliser `fertilize_soil`/`applyCropNutrientUptake`; drying fee `drying`/`inventory`/`utilities`; `crop_sales`/`cash`; `receivables` for contracts; `computeNav`. |
+| Scheduler / Night caller | `runTick` (16 systems); scheduler posts seed on dispatch; `market-system.ts` settles contracts/Night; `assertStateInvariants` at tick end. |
+| Persisted state | `ledger` (balanced), `finance.cashCents`, `inventory` (grain + `straw-bedding`), `workOrders[].effectData` (`seedSettled`), `harvestSummaries`, `field.fieldHistory`, `receivables`/`contracts`, `loans`. |
+| Observation / alert | `get_cash_flow_projection`, `get_books` readout, `get_harvest_summary`; invariants fail tick on imbalance. |
+| Recovery action | `repay_loan`, `adjust_*`, sell/liquidate. |
+| Buyer / disposal gate | Gate 8. |
+| Ledger / NAV settlement | `postLedgerEntry` double-entry; `computeNav` holding + forced-liquidation; `scoreFarmRun`. |
+| Exact source symbol | `ledger.ts#postLedgerEntry`; `crop-completion.ts#applyCropWorkOrderCompletion`; `crop-completion-harvest.ts#applyHarvestCompletion`; `harvest.ts#harvestToInventory`; `scoring.ts#computeNav`, `#scoreFarmRun`; `state/invariants.ts#assertStateInvariants`; `input-market.ts#consumeSeedInventoryForPlantOrder`. |
+| Evidence class | `source-verified`. |
 
-## Once-only evidence
+## Idempotency receipts
 
-- **Seed.** The expense is posted only when a queued plant order first binds,
-  and the order is stamped `seedSettled: true` in the same pass. Seed
-  consumption is also recorded in
-  `extendedSystems.inputMarketSeedConsumption.workOrderIds`, and a second
-  consume returns `ALREADY_CONSUMED`
-  `[source-verified: src/farmbench/engine/scheduler/index.ts:1440-1504;
-  src/farmbench/engine/input-market.ts:1489-1548]`.
-- **Harvest.** One grain lot `L-<order.id>` and at most one straw lot
-  `L-<order.id>-STRAW` per completed order; the stand is cleared, so a second
-  harvest of the same stand is impossible
-  `[source-verified: src/farmbench/engine/crop-completion-harvest.ts:1407-1408,
-  :574-585, :1635-1666]`.
-- **Harvest summary.** Keyed `fieldId:cropId:yearIndex`; a replay by the same
-  order returns the series unchanged, and a different completion aggregates
-  instead of appending a duplicate
-  `[source-verified: lat.md/crops.md:68;
-  src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary]`.
-- **Drying.** Fuel and the commercial fee post behind `dryerBatchOnceKey`;
-  `assertDryingBatchState` rejects duplicate batch ids on restore
-  `[source-verified: lat.md/persistence.md:33;
-  src/farmbench/engine/drying.ts#recordFinishedDryingBatch]`.
-- **Ledger integrity.** The invariant hub requires `finance.cashCents` to equal
-  the ledger cash balance and term loans to match, so a double post or dropped
-  post fails the tick rather than silently skewing NAV
-  `[source-verified: lat.md/invariants.md:15;
-  src/farmbench/engine/state/invariants.ts#assertStateInvariants]`.
-- **NAV once.** A harvested field has no standing stand, so grain enters NAV as
-  inventory once; growing-crop value and inventory cannot count the same crop.
-  Straw is a separate inventory lot. Receivables and obligations are separate
-  NAV buckets
-  `[source-verified: lat.md/scoring.md:13, :29-43;
-  src/farmbench/engine/scoring.ts#computeNav, #computeDetailedNav]`.
+- **Plant seed debit:** `consumeSeedInventoryForPlantOrder` returns
+  `ALREADY_CONSUMED` when `workOrderId` is already in
+  `extendedSystems.inputMarketSeedConsumption.workOrderIds`; scheduler only
+  posts when `seedSettled !== true` and calls `markPlantingSeedSettled`; the
+  whole-field `postPlantingSeedExpense` / zoned postings are guarded by
+  `stateSeedConsumption`.
+- **Harvest:** `harvestToInventory` mints one lot per completion; order status
+  moves to complete; duplicate completion is filtered by scheduler state.
+- **Straw:** one `straw-bedding` lot appended ahead of the grain lot per harvest,
+  priced on recovered kg (`STRAW_HARVEST_RECOVERY_FRACTION`).
+- **Drying/aeration:** each call posts its cost once and writes the updated lot;
+  `dryingFeePaidCents` and the reconditioned `storageQuality` stamp make the
+  second pass a no-op on grade.
+- **Replay:** deterministic `uniform(seed, stream, …)` draws and persisted
+  `seedSettled`/`workOrderIds` mean replaying the same calendar cannot re-post
+  the same seed or harvest.
+- **NAV:** `computeNav` reads the post-settlement state; `forcedLiquidation`
+  applies `FORCED_LIQUIDATION_HAIRCUTS`.
 
-## Oats-specific arithmetic
+## Year boundary
 
-- Seed bushels: for a 40-acre field at 2.5 bu/ac, 100 bu. At the `seed-oats`
-  catalog price of 45 ¢/bu the inventory debit is 4,500 ¢; without seed
-  inventory the provisional cost is
-  `90 × 400 × 40 × 1.0 × 0.10 = 144,000 ¢`
-  `[committed-artifact: src/farmbench/catalog/data/products/seed.json#seed-oats;
-  source-verified: src/farmbench/engine/crop-valuation.ts:21-38]`. The two
-  values differ by 32×, so which seed source is used changes cash materially.
-  This is a catalog-pricing observation, not a proven bug.
-- Straw: `straw_yielding` mints `recoveredStrawKg × 12 ¢/kg` of inventory
-  value at harvest `[source-verified:
-  src/farmbench/engine/crop-completion-harvest.ts:574-585;
-  src/farmbench/engine/crop-operations.ts:123-124]`.
+- `advanceFieldCrop` at day 365 Night preserves the stand; `writeCarryOverFieldMarker`
+  backfills a no-yield row for marked crops (not oats, F1).
+- `ledger` / `finance` / `inventory` / `field` are all carried in the state; no
+  reset path was found.
 
-## Durability
+## Coverage caveats
 
-Ledger, inventory, obligations and summaries are persisted state verified by
-content hash on read; day-365 rollover only advances the clock. Replay from a
-snapshot recomputes the same deterministic state
-`[source-verified: lat.md/persistence.md:7-9, :23-31;
-src/farmbench/engine/clock.ts:99-131]`. This is a structural proof only: no
-replay was executed in this audit.
-
-## Verdict
-
-**Pass (source-derived).** The once-only guards exist at every posting seam
-audited for oats, and NAV counts each asset bucket once. Replay and
-year-boundary durability were not executed.
+- No runtime replay was executed; the checks are source-level.

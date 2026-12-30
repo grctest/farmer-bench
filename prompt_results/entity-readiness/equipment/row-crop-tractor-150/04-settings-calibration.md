@@ -1,33 +1,28 @@
-# Stage 4: Settings and calibration: best and worst
+# 4. Settings and calibration: best and worst
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed). Prior RT1-CAL-SCOPE is resolved: a paired planter's overdue debit now changes a persisted stand.
+## Scope
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment` single provider-visible entry; closed `kind` enum |
-| Reachable | PASS | catalog-applicable kind required; lay-up/frozen gates disclosed |
-| Executed | PASS | stamps `calibrationDays[kind]`; worker hours through labour path |
-| Effective | PASS | tyre debit changes fuel; planter debit changes persisted stand; sprayer debit posts cash |
-| Observable and recoverable | PASS | `CALIBRATION_NOT_APPLICABLE`, `FROZEN_GROUND`, `MACHINE_LAID_UP` with hints |
-| Settled and durable | PASS | `calibrationDays` persisted; `withRecomputedResale` keeps resale consistent |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+Ballast/tyre/planter calibration clock, an overdue paired planter's persisted outcome, and `configure_machine` recording the chosen implement.
 
 ## Trace
 
-`calibrateToolEntry` (`src/farmbench/tools/registry/machinery-logistics.ts:109`) requires a `CALIBRATION_KINDS` kind (`src/farmbench/engine/calibration.ts:39`: twelve kinds, tyres interval 365), checks `calibrationKindsForMachine` (`:65`: tractor → `['tyres']`, planter → `['planter']`), refuses laid-up/frozen machines, stamps `calibrationDays[kind] = dayOrdinal(...)` (`:277-284`), charges `CALIBRATION_WORKER_HOURS` through `updateWorkerDay`, and returns next due day. `calibrationOverdue` (`calibration.ts:293`) treats a missing stamp as never calibrated.
+| Gate | Public tool/action | Registration / availability | Handler | Engine mutation | Scheduler / Night | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Kinds & interval | `calibrate_equipment` | order 69, `M/A/E` | handler validates `kind ∈ CALIBRATION_KINDS` | writes `calibrationDays[kind] = dayOrdinal(year, day)` | Night reads the same stamp | `CALIBRATION_INTERVAL_DAYS` (planter 365, tyres 365, sprayer 180 …) | `nextDueDay/nextDueYearIndex` returned; status projects due/overdue | worker-hours via labour path (owner hours or pay), no extra cash line | `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS` | source-verified |
+| Applicability & gates | `calibrate_equipment` | `M/A/E` | handler | rejects `CALIBRATION_NOT_APPLICABLE`, `MACHINE_LAID_UP`, `FROZEN_GROUND`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED` | — | rejection is non-destructive | actionable hint/code | — | `tools/registry/machinery-logistics.ts` (`calibrateToolEntry`) | source-verified |
+| Overdue planter → stand | planting completion | scheduler `crop-completion` | reads `planterSeedErrorPct(calibrationOverdue('planter', …))` | population factor `(1 − seedErrorPct)`; `unevenEmergencePenaltyPct` reduces seed quality | — | persisted stand/population and graded lot | `PLANTER_UNCALIBRATED` notice at Night | — | `engine/calibration.ts#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`, `engine/crop-completion.ts` | source-verified |
+| RTK lapsed → overlap waste | spray settlement | — | `overlapWastePct(!rtkInstalled)` | extra spray litres and `crop_protection` debit | Night `applyCalibrationConsequences` | `efficacyStamps` per order | `SPRAYER_UNCALIBRATED` notice | repairs/crop_protection debit once per order | `engine/calibration.ts#overlapWastePct`, `machinery-system.ts` | source-verified |
+| Configure record | `configure_machine` | `M/A/E` | handler resolves fleet/catalog | stamps `machine.configure`, `attachmentId`, `headerId`; refuses mismatch | activation reads stored pairing | `configure` persisted in `MachineState` | `switchHours`/`switchKm` returned | option price if any | `tools/registry/machinery-configure.ts` | source-verified |
 
-Consequences are live, not notices-only: `regimeFuelUplift` (`src/farmbench/engine/machinery-system.ts:978-1019`) feeds `calibrationFuelUpliftPct` with `tyresOverdue` for every active order, so soft tyres raise burn via `UNCALIBRATED_SEED/…` constants (`calibration.ts:375-389`). `applyCalibrationConsequences` (machinery-system.ts:1215) posts a real cash waste debit and efficacy stamp for an overdue sprayer and emits named notices for planter/till/irrigation/mower/baler. Persisted planter effect: `applyCropWorkOrderCompletion` selects the bound planter/attachment and applies `planterSeedErrorPct` (0.12) and `unevenEmergencePenaltyPct` to stand population and seed quality (`src/farmbench/engine/crop-completion.ts:931-960`), using the calibration stamp rather than a caller label. `configure_machine` (stage 2) records the chosen implement in `attachmentId`/`configure`; a mismatched implement is refused by the power/capability gate before work.
+## Evidence matrix
 
-## Entity-specific checks
+| Claim | Evidence class | Source |
+|---|---|---|
+| Calibration stamps reset the clock | source-verified | `calibrate_equipment` handler |
+| Overdue planter changes persisted stand/seed quality | source-verified | `crop-completion.ts`, `planterSeedErrorPct`, `unevenEmergencePenaltyPct` |
+| Overlap waste on lapsed RTK | source-verified | `overlapWastePct`, `applyCalibrationConsequences` |
+| `configure_machine` persists the chosen implement | source-verified | configure handler |
 
-- The tractor itself carries `tyres` calibration (365-day interval); a correct ballast/tyre-pressure setup inside that interval avoids the 8% soft-tyre fuel debit.
-- A paired 16-row planter's stale calibration persists an emergence/population loss in the stand; recalibrating the planter clears it.
-- A bare tractor without a planter has no planter routine by design - the planter is a separate catalog machine with its own calibration.
+## Stage verdict
 
-## Findings
-
-- No open stage-specific finding. Prior RT1-CAL-SCOPE resolved in current source; see `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).
+**Fully functional** (source-verified) — calibration resets, overdue-planter penalties and configure persistence are all consumed by persisted outcomes.

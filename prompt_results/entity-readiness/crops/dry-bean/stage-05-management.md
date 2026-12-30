@@ -1,43 +1,39 @@
 # Stage 5 — Management practices: best and worst
 
-**Result: fully functional.** Evidence class: source-verified (static).
+## Scope
 
-## Gate assessment
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | Seedbed, planting, spray, tillage and work-order tools all provider-visible. |
-| Reachable | pass | Opening inventory/cash supplies seed, labour and implements; contractor fallback exists. |
-| Executed | pass | Work orders bind or queue resources; completion calls `applyCropWorkOrderCompletion`. |
-| Effective | pass | Interventions mutate persisted stand/soil state and affect yield/grade. |
-| Observable/recoverable | pass | Blocked work emits actionable enabling tools and non-destructive rejection codes. |
-| Settled/durable | pass | Costs posted once; stand state survives tick/year. |
-| Repeatable/economical | pass (source) | Second cycle works; guard paths fail safely. |
-
-## Complete trace
-
-| Attribute | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool/action + schema | `plant_field`, `spray_field`, `apply_fertilizer`, tillage, `hire_contractor`, work-order actions | `tools/registry-work-orders.ts`, `registry-work-order-planting.ts`, `registry/machinery/hire-contractor.ts` | source-verified |
-| Registration/availability | phase/domain/state predicates; `availableToolsForState` gates by cash, inventory, certification, external-labour policy | `tools/registry.ts:1054–1088` | source-verified |
-| Handler | proposed work orders **bind or queue before seed consumption** (resolved); activation checks `checkMachineConfigure`/`headerCoversCrop` | `tools/registry-work-order-activation.ts:1422,1462`; prompt resolved note | source-verified |
-| Engine mutation | completion → `applyCropWorkOrderCompletion` → `createCropStand`/`advanceCropStandTick`, soil seedbed state, disease stamps | `crop-completion.ts:1738,1896`; `crop-completion-harvest.ts:295–351` | source-verified |
-| Scheduler/Night caller | queued orders resumed by scheduler with machine/operator binding and contractor fallback | `engine/scheduler/index.ts:2689`; `scheduler/carry-over.ts` | source-verified |
-| Persisted state/invariants | stand, seedbed, spray stamps persist; invariants assert per tick | `invariants.ts:127`; `tick.ts:109–117` | source-verified |
-| Observation/alert | seedbedPrepared/Quality, compaction, `rotationPathogenPressure`, spray-window alerts, enabling tools | `observability.ts:648–686`; `observe-alerts.ts` | source-verified |
-| Ledger/NAV settlement | seed/fuel/chemicals/custom-work costs via `postLedgerEntry`; blocked work not paid-and-forgotten | `ledger.ts:150`; `registry-work-orders.ts:2526` | source-verified |
-| Exact symbols | `checkMachineConfigure`, `headerCoversCrop`, `application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `crop-completion.ts#applyCropWorkOrderCompletion` | `machinery.ts:849,984`; `application-constraints.ts`; `crop-completion.ts:1738` | source-verified |
+Verify seedbed preparation, seeding population, depth/downforce, residue/tillage
+compatibility, scouting, and label-compliant fungicide actually change persisted state and
+that blocked work stays recoverable.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Status |
-|---|---|---|---|
-| Prepared seedbed + 105,000 seeds/ac + 0.875 final stand affect realised yield | `dry_bean.json:33–39`; `crop-completion.ts:1025–1026,1027–1044` | source-verified | pass (resolved prior DB-02) |
-| Correct depth/downforce and crop-scope header required | `machinery.ts#checkMachineConfigure:849`, `#headerCoversCrop:984`; `equipment.json:794–800` (grain header lists `dry_bean`) | source-verified | pass |
-| Scouting + label-compliant fungicide window raises yield/grade | `pests.ts#CROP_SPRAY_WINDOWS`, `#cropSprayWindowAlert`; `crop-completion-harvest.ts:317–339` | source-verified | pass |
-| Wet/frozen/untrafficable seedbed and calibration failures block safely | `soil.ts#isTrafficable:684`, `#soilTrafficabilityReason:466`; `registry-work-order-planting.ts:886,1840`; `registry/machinery-configure.ts:330–348` | source-verified | pass |
-| Rotating away from sunflower reduces pathogen pressure (not only display) | `crop-quality.ts#rotationPathogenPressure:1722`; `crop-completion-harvest.ts:328–351` consumes it in settlement | source-verified | pass |
+| Claim | Evidence | Source anchor |
+|---|---|---|
+| Seedbed factor and same-year bonus | source-verified | `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#SEEDEBED_ESTABLISHMENT_BONUS_PCT` |
+| Downforce establishment factor | source-verified | `crop-interventions.ts#downForceEstablishmentFactor` |
+| 105,000 seeds/ac and 0.875 stand load into yield | source-verified | `catalog/seed-populations.ts#seedPopulationForCrop`; `crop-completion.ts#applyPlantCompletion` |
+| Spray coverage efficacy / drift / REI | source-verified | `crop-interventions.ts#sprayCoverageEfficacy`, `#applySprayDriftComplaints`, `#reiEntryOutcome` |
+| Scouting required before spray on pest crops | source-verified | `tools/registry/field-work-resistance.ts#sprayThresholdBlock`; `application-constraints.ts#scoutingVisibleResistance` |
+| No-till + till refusal | source-verified | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` |
+| Header mismatch / pod shatter | source-verified | `src/farmbench/engine/harvest.ts#headerMismatchOutcome`, `#HEADER_MISMATCH_LOSS_PCT`; `crop-quality.ts#dryBeanPodShatterLb` |
+| Work order binding / requeue | source-verified | `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder` |
+| Rotation-pathogen memory is durable | source-verified | `crop-quality.ts#rotationPathogenPressure`; consumed at harvest and field status |
 
-## Findings / resolved
-- **Resolved since prior audit:** prior DB-02 (0.875 not applied to dry-bean yield) is fixed at `crop-completion.ts:1025–1026`; the canola-only block at `:1047–1050` is a distinct emergence baseline.
-- No open findings at this stage.
+## Trace
+
+- **Exposed / Reachable** — `plant_field`, `spray_field`, `till_field`,
+  `scout_field`, `activate_work_order`, `cancel_work_order`; capacity and cash gates via
+  `availableToolsForState`.
+- **Executed** — work-order handlers settle seedbed, downforce, spray efficacy, drift and
+  REI; a blocked work order returns a proposal with an `activate_work_order` hint.
+- **Effective** — worst practice (wet/frozen seedbed, untrafficable field, mismatched
+  header, uncalibrated sprayer) reduces stand or pays loss/dockage; a blocked field
+  remains recoverable because the stand/ledger are untouched.
+- **Observable** — rejection payloads carry `enablingTool`; alerts name `spray_field`,
+  `activate_work_order`, etc.
+- **Settled and durable** — order completion is id-keyed; replays do not double-charge.
+
+## Verdict
+
+**Fully functional** (source-verified). No runtime probe.

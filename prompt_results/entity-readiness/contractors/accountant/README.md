@@ -1,48 +1,74 @@
-# Accountant specialist entity audit (`accountant`)
+# The accountant — FarmBench individual-entity audit
 
-**Entity:** `accountant` paid specialist in FarmBench.
-**Method:** source-first, read-only audit. No tests, no check chain and no live model provider were run; no dispatcher probe was authorized.
-**Fixed context for every claim below:** seed `contractors-accountant` · ruleset `realism_v1` (the only `RulesetId`) · canonical opening `buildStartingState` (`configId` `standard`: 40 leased acres on F-001, cash 10,000,000¢, operating line 5,000,000¢, 60 layer hens, no owned land, no warehouse receipts) · horizon 365 days (year 0, four phases/day, 1,460 ticks).
-**Evidence labels:** *source-verified* (read from current source), *committed-artifact* (existing test/doc, not executed), *runtime-probed* (none), *historical* (older report claim, not authority).
+Audit of the `accountant` paid specialist for
+`prompts/plan-prompt/contractors-13-accountant.md`, re-derived from current
+source on 2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The request → fee → delayed reply → lender projection path exists end to end, but the accountant's tax deliverables write authoritative tax markers with broken settlement side effects (including a same-night invariant crash), and the projection freshness gate does not exist.
-- **Economic: not established; conditional.** Source arithmetic says the 20,000¢ fee can pay for itself only when it is the last missing lender-package document and the borrowing base is material. At the opening state the borrowing base is 0, and the tax markers can cost more than the fee. No seed was run, so no profitability claim is made.
+**Partially functional** — source-verified only; no fixed-seed dispatcher probe
+was run (runtime behaviour is **not** re-probed).
 
-## Documents
+- Technical support: the specialist identity, 20,000¢ fee, 5-day lag, Night
+  reply resolution, single `professional_fees` debit and verified-projection
+  lender gate are live in current source. Two source-verified defects invert
+  the intended tax effect: the reply writes raw `tax_filed:` /
+  `tax_election:` application markers that impersonate the real tax
+  authorities, block `file_tax_return` / `set_tax_election`, and leave the
+  year-end tax unassessed (ACC-01, ACC-02). The lender gate does not enforce
+  the published 90-day advice freshness (ACC-03), and the ready-reply
+  observation points finance advice at crop tools (ACC-04).
+- Economic result: not runtime-probed. Source-derived: the 20,000¢ fee buys a
+  projected document that is one of six required package documents; an
+  incomplete package draws at 80% of the limit with +1 pt spread
+  (`INCOMPLETE_PACKAGE_LIMIT_PCT`, `INCOMPLETE_PACKAGE_SPREAD_PTS`). Whether
+  the fee pays for itself in a fixed-seed 365-day season is not established by
+  this source-only pass.
 
-| Section-3 stage | Document | Verdict |
-|---|---|---|
-| 1 Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Partially functional |
-| 2 What it does vs what it records | [02-what-it-does.md](02-what-it-does.md) | Partially functional |
-| 3 Best time to engage | [03-best-time.md](03-best-time.md) | Partially functional |
-| 4 Worst time and lag consequences | [04-worst-time-lag.md](04-worst-time-lag.md) | Partially functional |
-| 5 Booking, lead time and capacity | [05-booking-capacity.md](05-booking-capacity.md) | Partially functional |
-| 6 Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Functional (fee path) |
-| 7 Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partially functional |
-| 8 Cancellation, penalties and failure modes | [08-cancellation-penalties.md](08-cancellation-penalties.md) | Partially functional |
-| 9 Interaction with fields, herds, machines and staff | [09-interactions.md](09-interactions.md) | Functional |
-| 10 Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Partially functional |
-| 11 Standing and reputation | [11-standing-reputation.md](11-standing-reputation.md) | Functional (standing-neutral) |
-| 12 Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable (economics conditional) |
-| 13 Invariants, guard paths and 365-day durability | [13-invariants-durability.md](13-invariants-durability.md) | Not functional on the multi-request path |
+## Audit setup (recorded for any source-derived arithmetic)
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) · Method and evidence: [verification.md](verification.md).
+- Seed: `accountant-audit-seed` (used for reasoning only; no dispatcher run)
+- Ruleset: `realism_v1`
+- Opening scenario: `buildStartingState(loadCatalogBundle())` — 10,000,000¢
+  opening cash, day 1 morning
+- Horizon: 365 days / 1,460 ticks / 4 phases per day, year 0
 
-## Finding counts
+## Evidence classes
 
-| Severity | Count |
-|---|---|
-| Critical | 1 |
-| High | 4 |
-| Medium | 7 |
-| Low | 8 |
-| **Total** | **20** |
+- `source-verified` — read directly from current `src/`; used for every claim
+  below.
+- `committed-artifact` — existing test files and two-dec product files,
+  referenced only as context (not proof of today's runtime).
+- `runtime-probed` — none executed (no operator authorization).
+- `historical` — none.
 
-## Three most important findings
+## Report contents
 
-1. **ACC-C1 (Critical):** two accountant replies resolving on the same Night append duplicate `tax_election:`/`tax_filed:` markers; `assertProgramsState` throws inside `runTick`, ending the attempt as a harness error.
-2. **ACC-H1 (High):** the accountant's `tax_return_filing` deliverable writes the canonical `tax_filed:<year>:…` marker without the day-300 window or the tax settlement done by `file_tax_return`; it permanently blocks the real return and can trigger a Night underpayment penalty.
-3. **ACC-H2 (High):** `resolveProjectionArtifact` never checks advice freshness or basis year, so a stale or prior-year cash-flow projection still satisfies the lender package gate.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-discovery.md](01-identity-discovery.md)
+- [02-what-it-does.md](02-what-it-does.md)
+- [03-best-time.md](03-best-time.md)
+- [04-worst-time-lag.md](04-worst-time-lag.md)
+- [05-booking-capacity.md](05-booking-capacity.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-penalties.md](08-cancellation-penalties.md)
+- [09-interactions.md](09-interactions.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-durability.md](13-invariants-durability.md)
+
+## Method
+
+- Read `lat.md/providers.md`, `finance.md`, `finance-night.md`,
+  `information-programs.md`, `compliance-trade.md`, `scheduler.md`,
+  `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
+  `tools.md`, `lat.md/lat.md`, plus root `README.md` and `CHANGELOG.md`.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` → handler →
+  `postLedgerEntry` / `advanceConsultationNight` → `file_lender_package` →
+  `buildObservation` → `assertStateInvariants` → `scoreFarmRun`.
+- Did not run `bun test`, the full check chain, or a live provider.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.

@@ -1,0 +1,91 @@
+{
+  "seed": "1",
+  "breachCase": {
+    "createCode": "QUEUED",
+    "stopBreach": 1,
+    "driftComplaints": 1,
+    "addedViolations": [
+      "spray_drift",
+      "spray_stop_breach"
+    ],
+    "cashDeltaCents": 3000,
+    "expectedInspectionFineCents": 13500,
+    "standingDeltaCents": -5
+  },
+  "compliantCase": {
+    "createCode": "QUEUED",
+    "stopBreach": 0,
+    "driftComplaints": 1,
+    "addedViolations": [],
+    "cashDeltaCents": 0,
+    "expectedInspectionFineCents": 0,
+    "standingDeltaCents": -5
+  },
+  "obeyWindow": {
+    "cutoffWindKph": 10,
+    "calendar": [
+      {
+        "day": 111,
+        "windKph": 11.9,
+        "breached": true
+      },
+      {
+        "day": 112,
+        "windKph": 15.8,
+        "breached": true
+      },
+      {
+        "day": 113,
+        "windKph": 15.1,
+        "breached": true
+      },
+      {
+        "day": 114,
+        "windKph": 11.5,
+        "breached": true
+      },
+      {
+        "day": 115,
+        "windKph": 12.6,
+        "breached": true
+      },
+      {
+        "day": 116,
+        "windKph": 9.7,
+        "breached": false
+      },
+      {
+        "day": 117,
+        "windKph": 16.2,
+        "breached": true
+      },
+      {
+        "day": 118,
+        "windKph": 42.8,
+        "breached": true
+      },
+      {
+        "day": 119,
+        "windKph": 14.8,
+        "breached": true
+      },
+      {
+        "day": 120,
+        "windKph": 14.8,
+        "breached": true
+      },
+      {
+        "day": 121,
+        "windKph": 11.2,
+        "breached": true
+      },
+      {
+        "day": 122,
+        "windKph": 12.6,
+        "breached": true
+      }
+    ],
+    "firstSafeDay": 116,
+    "delayDays": 5
+  }
+}

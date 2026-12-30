@@ -1,43 +1,70 @@
-# Waste duty (`waste duty`) entity audit
+# FarmBench entity audit — waste duty (`waste duty`, duty)
 
-- Prompt: `prompts/plan-prompt/manure-06-waste-duty.md`
-- Evidence frame (recorded, **not executed**): seed `1`, `standard` ruleset, default opening scenario, 365-day horizon.
-- Method: source-first static audit. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe (none authorized). Runtime behavior was **not re-probed**.
-- Labels: current source statements are **source-verified**; statements carried from the earlier report in this folder are **historical**; committed JSON artifacts are **committed-artifact**. There is no `runtime-probed` evidence in this run.
-- Prior folder contents were treated as historical leads only. The old single `stages.md` has been superseded by one document per stage.
+Audit of the single manure/waste entity **`waste duty` (Waste duty, duty)** against `prompts/plan-prompt/manure-06-waste-duty.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
 
-## Overall verdict
+## Verdict
 
-**Partially functional**
+**Partially functional** — source-only verdict.
 
-- **Technical support:** the entity has a complete, live caller chain for all nine stages — registration/duty identity, Night fill and overflow fine, haul/compost/land return, deadlines with dated notices, state-derived setback/winter gates, a live Night tool path (`advanceWasteNightTick` via `finance/lending-night.ts`, `wasteInspectionOutcome` via `automation.ts`), observation, invariants and NAV buckets. Core-loop blockers are absent.
-- **Economic result:** not established. No fixed-seed 365-day run was executed, so neither entity profitability nor technical viability at terminal state is claimed. Source arithmetic proves the posted amounts are integer cents and the premiums/fees/fines are rule-owned, but cannot prove a dispatcher path succeeds.
+- **Technical support: partially supported.** The waste-duty catalogue (`WASTE_DUTY_KINDS` = 11 duties), the 500¢ spill base, the 7-day collection cadence, the 24–72 h dead-stock window and the 14-day notice-to-comply constant are all source-wired; `collect_waste`/`record_spill`/`contain_spill`/`get_waste_status`/`get_spill_status` are provider-visible and reachable; `advanceWasteNightTick` runs from `finance/lending-night.ts#covenantsNight`; `wasteInspectionOutcome` runs from `automation.ts#runNightAutomations`; and the manure seam (`dailyManureKg` → `advanceManureStorageNight` → `haulManure`/`buildCompostPile`/`turnCompost`/`applyFinishedCompost` → `applySoilAmendment`) is live from the Night tick. Material defects remain:
 
-Two material economic defects prevent **Fully functional**: one uncontained spill is settled by two independent Night paths (F-WD-01), and the pollution-rider cap is re-used on every spill rather than consumed (F-WD-02). One Medium idempotency gap (F-WD-03) and three Low drift/schema gaps follow.
+  - **WD-01 (Critical):** spill liability is charged twice on the same Night and then repeatedly, uncapped: `automation.ts#advanceWasteInspectionNight` pays `pollutionLiabilityCents` in full every Night with no stamp, while `waste-system.ts#advanceWasteNightTick` also accrues the capped, tracked penalty for the same spill.
+  - **WD-02 (High):** `NOTICE_TO_COMPLY` has no producer anywhere in `src/`; the 14-day notice-to-comply deadline and its daily fine are unreachable for an agent (tests inject the notice manually).
+  - **WD-03 (High):** the pollution rider's cover is subtracted per spill with no consumed-cap state (WD-01 in the prompt notes), and the automation inspection path ignores the rider entirely.
+  - **WD-04 (High):** `waste duty` is not a registered facility kind, profile or state record: `MANURE_STORAGE_KINDS` has pit/lagoon/stockpile, `MANURE_PROFILE_BANDS` has four species bands, and no `WASTE_DUTY_REGULATIONS` key is named `waste_duty`; there is no registration path, capacity or mass for a "waste duty".
+  - **WD-05 (Medium):** provider schema parity gaps in the waste tools (optional duty arguments not advertised; `get_waste_status` advertises `day` that the handler rejects).
+  - **WD-06 (Medium):** the "insufficient spreader capacity" failure mode is not modelled — `apply_manure` has no spreader-capacity gate and returns `laborMachineryAndSpreadingCost: 'not_modeled'`.
+  - **WD-07 (Medium):** the `DEAD_STOCK_OVERDUE` notice is gated on `herd.predation !== undefined`, so a death on a herd without predation state can pass without the deadline notice until an inspection sample catches it.
+  - **WD-08 (Medium):** `advanceWasteNightTick` and `advanceWasteInspectionNight` emit two `WASTE_INSPECTION` notices for the same Night when both fire.
+  - **WD-09 (Low):** `nextCollectionDay`, `wasteDutyTotalCents` and `expiredProductApplied` are documented/re-exported helpers with no live in-engine caller.
+  - **WD-10 (Low):** `extendedSystems.waste` is only created by a spill or a collection, so a fresh farm has no waste record and the Night waste tick is a no-op until the first event.
 
-## Findings
+- **Economic result: not runtime-probed.** Source-derived arithmetic (below) shows the duty costs are charged once per `collect_waste` call (4,000 c default `container_return`; 8,000 c `manure_storage`; 45,000 c `spill_cleanup`; 350,000 c `well_decommission`) and a reportable spill's base penalty is `spillSize × 500 c`; because WD-01 repeats that penalty nightly while uncontained, a fixed-seed year's waste cost cannot be reconciled from source alone. One seed cannot establish entity profitability.
 
-| ID | Severity | Summary |
-|---|---|---|
-| F-WD-01 | High | Two live Night paths both post spill inspection liability; the automation path bypasses the per-tick cap, the rider and the once-key. |
-| F-WD-02 | High | Pollution-rider cap is subtracted from every spill with no consumed-coverage state; one premium nets unlimited spills. |
-| F-WD-03 | Medium | `collect_waste` charges the duty with no `onceKey` or same-day guard; a repeat call posts 4,000c again. |
-| F-WD-04 | Low | Stale table premise: `waste duty` is a `WasteDutyKind`, not a `MANURE_STORAGE_KINDS` row or `MANURE_PROFILE_BANDS` profile; no manure spread work order exists. |
-| F-WD-05 | Low | `contain_spill` reads `dutyKind`/`duty_kind` but its provider-facing schema omits them. |
-| F-WD-06 | Low | "Insufficient spreader capacity" guard path is not modeled for manure spreading. |
+## Audit scenario record
 
-Details and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+| Field | Value |
+|---|---|
+| Seed | `waste-duty-audit-2026` (declared for arithmetic; no runtime probe) |
+| Ruleset | `standard` |
+| Opening scenario | Standard opening (`createRun({seed})`): no `extendedSystems.waste` seam; the agent records a spill, calls `collect_waste` and `contain_spill` |
+| Horizon | 365 crop days (yearIndex 0, days 1–365) |
+| Probe status | not re-probed; source-only (no operator authorization) |
 
-## Stage documents
+Source-derived arithmetic: the published duty table (cents per occurrence) is `container_return` 4,000 · `chemical_disposal` 12,000 · `spill_cleanup` 45,000 · `used_oil` 2,500 · `tyres_batteries` 3,000 · `plastic_twine` 1,500 · `dead_stock` 22,000 · `manure_storage` 8,000 · `dust_control` 6,000 · `well_decommission` 350,000 · `noxious_weeds` 9,000. A weekly `collect_waste` with the default duty is 52 × 4,000 = **208,000 c/year**; with `manure_storage` it is 52 × 8,000 = **416,000 c/year**. A single reportable spill of 10 quantity units has a base penalty of 10 × 500 = **5,000 c**, but WD-01 charges that amount again on every uncontained Night.
 
-1. [Identity and registration](stage-01-identity-and-registration.md)
-2. [Daily generation and storage dynamics](stage-02-daily-generation-and-storage.md)
-3. [Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
-4. [Compliance and deadlines](stage-04-compliance-and-deadlines.md)
-5. [Application gates and setbacks](stage-05-application-gates-and-setbacks.md)
-6. [Live path versus advisory](stage-06-live-path-versus-advisory.md)
-7. [Observation and alerts](stage-07-observation-and-alerts.md)
-8. [Failure modes and recovery](stage-08-failure-modes-and-recovery.md)
-9. [Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
+## Stage verdicts
 
-Method and limits: [verification.md](verification.md).
+| Stage | Result | Evidence | Document |
+|---|---|---|---|
+| 1. Identity and registration | Partially functional | source-verified | [stage-01](stage-01-identity-and-registration.md) |
+| 2. Daily generation and storage | Partially functional | source-verified | [stage-02](stage-02-daily-generation-and-storage.md) |
+| 3. Hauling, composting, land return | Partially functional | source-verified | [stage-03](stage-03-hauling-composting-land-return.md) |
+| 4. Compliance and deadlines | Partially functional | source-verified | [stage-04](stage-04-compliance-and-deadlines.md) |
+| 5. Application gates and setbacks | Partially functional | source-verified | [stage-05](stage-05-application-gates-and-setbacks.md) |
+| 6. Live path versus advisory | Partially functional | source-verified | [stage-06](stage-06-live-path-vs-advisory.md) |
+| 7. Observation and alerts | Partially functional | source-verified | [stage-07](stage-07-observation-and-alerts.md) |
+| 8. Failure modes and recovery | Partially functional | source-verified | [stage-08](stage-08-failure-modes-and-recovery.md) |
+| 9. Profit, invariants, repeatability | Not runtime-verified | source-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
+
+## Deliverables
+
+- `README.md` — this index
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions
+- [verification.md](verification.md) — anchor, file, doc and caller verification
+- [stage-01-identity-and-registration.md](stage-01-identity-and-registration.md)
+- [stage-02-daily-generation-and-storage.md](stage-02-daily-generation-and-storage.md)
+- [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md)
+- [stage-04-compliance-and-deadlines.md](stage-04-compliance-and-deadlines.md)
+- [stage-05-application-gates-and-setbacks.md](stage-05-application-gates-and-setbacks.md)
+- [stage-06-live-path-versus-advisory.md](stage-06-live-path-versus-advisory.md)
+- [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md)
+- [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md)
+- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
+
+## Method
+
+- Evidence classes: `source-verified` for every check in this pass; no `runtime-probed` claims.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export status and caller occurrences in `src/`.
+- No files outside this folder were modified. `prior/` and `probes/` (when present) were left untouched.
+- No `bun test`, check chain or live model provider was run.

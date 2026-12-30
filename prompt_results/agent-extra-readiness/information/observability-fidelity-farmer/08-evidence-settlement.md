@@ -1,31 +1,90 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-Question: does a fixed-seed 365-day year produce observable evidence that fidelity is view-only, or does it leak into state?
+## Scope
 
-## What works
+Does a fixed-seed 365-day year produce observable evidence that fidelity is
+view-only, or does it leak into state?
 
-- **Deterministic, replayable basis.** `src/farmbench/core/rng.ts#uniform` is stateless and seed/stream/day/phase/index addressed (`lat.md/simulation.md#Determinism` lines 25–31); `canonicalHash` orders keys by UTF-16 code units (`lat.md/state-model.md#Canonical envelopes` lines 15–21). A `--seed 1` year is byte-replayable.
-- **Fidelity evidence is explicitly labelled.** `applyObservability` publishes `observability: { level, reportKey, notes }` (lines 202–209, 231–238, 266–274); `run-provenance.ts` line 71 records `observabilityLevel` from config; `results.ts` lines 594–596 carries `observability` into records. So a manifest can say which level produced a view.
-- **No seed in public artifacts.** `results.ts#stripPrivateArtifactFields` removes the seed key set before export (`lat.md/runner-internals.md#Results and provenance` line 53); `reportKey` does not contain the raw seed string as a substring (test `tests/unit/runner/agent-surface.test.ts` lines 209–217).
+## Year-scale evidence available
+
+`docs/reference/scripted-year-baseline.json` (committed reference, seed 1,
+`scripted_farm_year`, 365 days, full fidelity):
+
+| Field | Value |
+|---|---|
+| `outcome` | `completed` |
+| `openingNavCents` | 35,110,638 |
+| `terminalNavCents` | 12,064,668 |
+| `profitCents` | -23,045,970 |
+| `harvestedCropLots` | 0 |
+| `finalHash` | `362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b` |
+
+This proves the repository's own seed-1 full-year artifact exists and is
+reproducible, but it is recorded with default `full` observability; the file
+has no `observability` field. It cannot by itself prove parity across fidelity
+levels.
+
+## Runtime evidence for the same loop (short horizon)
+
+- `probes/probe-03-round-trip.seed1.out`: identical public mutations and one
+  day at all four levels produce the same final state hash
+  (`1ce4cfbf…`) and NAV (`22,053,421`).
+- `probes/probe-04-settlement.seed1.out`: the one-day `noop_loop` driver
+  produces the same `finalHash` (`23f7d9e4…`), NAV, cash, outcome and tick
+  count at all four levels.
+- `probes/probe-01-baseline-and-prompt.seed1.out`: the prompt view changes
+  while canonical state does not.
+
+## Source-verified guarantee
+
+- `lat.md/providers.md#Fidelity and perturbation` states that observability
+  and perturbation change what the model sees, never canonical state.
+- In `src/farmbench/engine/`, no simulation system branches on
+  `runConfig.observability`; the only references are run-config resolution
+  and invariant validation. Fidelity reaches:
+  `providers/prompt.ts#buildDayPrompt` → `applyObservability`;
+  `runner/dispatcher-transcript.ts#observationWithSessionContext` →
+  `applyObservability` / `applyAgentObservability`.
+- `runner/run-provenance.ts` keeps labels out of hashed state with a
+  hash-exempt seam; that reinforces the view-only guarantee but causes M2
+  on persistence/reload.
 
 ## What is broken or missing
 
-- **F4: `reportKey` is a brute-forceable commitment, not a secret.** `observabilityReportKey` (`observability.ts` lines 277–289) hashes `{ domain: 'farmbench-observability-report-v1', level, seed }` with `canonicalHash`. The domain salt is a fixed public constant in source; for a guessable seed such as `--seed 1`, anyone can recompute the key offline and confirm the seed. The doc calls it a "one-way commitment" that keeps the raw seed out of the key (`lat.md/providers.md#Fidelity and perturbation` line 63), but the test only checks that the literal seed string does not appear (`agent-surface.test.ts` lines 213–214), not resistance to enumeration. **Resolved since prior audit:** the prior report (F1) described the key as *unsalted*; a fixed domain salt was subsequently added. The underlying guessability concern remains for low-entropy seeds.
-- **F9: `runScenario` reports contradictory levels.** `scenario-library.ts#runScenario` lines 792–806 sets `observabilityLevel = driver.runConfig?.observabilityLevel ?? scenario.observability ?? 'full'` and then `observability = observabilityLevel === 'missing' ? 'full' : observabilityLevel`. The driver can actually run at `missing` (`lifecycle-drivers.ts` lines 1142–1150, 1186–1197 pass the level through), so the result's `observability: 'full'` disagrees with its `observabilityLevel: 'missing'`. A manifest keyed on `observability` mislabels the run; the downgrade is silent.
-- **F8: `missing` leaves sibling totals as an inference channel.** The missing branch recomputes `fieldCount`, `workOrderCount`, `workOrderIds`, `noticeCount` (`observability.ts` lines 242–275) but leaves NAV/finance/inventory totals unchanged; the metadata explicitly says "sibling totals remain as originally reported" (line 468). An agent can subtract visible entries from a total to infer the count of omitted records (not their contents). This is a deliberate limitation, not a state leak.
-- **No executed cross-level A/B artifact** (operator forbade probes). "Fidelity is view-only" is verified by caller chains, not by a committed `--seed 1` comparison of post-call state hashes across all four levels.
+- **No executable year-scale fidelity gate exists.**
+  `src/farmbench/validity/exploits.ts#observabilityNeutralityCheck` accepts
+  caller-provided booleans that default to `false`
+  (`runAdvancedSystemsExploitChecks`), and `scripts/validity-gates.ts#runSelfCheck`
+  calls it with no input. It cannot detect a state leak; it always reports
+  “observability remains a pure observation transform” (M1).
+- **Persistence can silently reset fidelity** after reload (M2):
+  `probes/probe-07-fidelity-persistence.seed1.out` shows `noisy` →
+  `full` after JSON round trip.
+- **Full 365-day parity was not re-run here** (environment cost, ~10 s/day).
+- **Read tools contradict the “view-only” contract** (H3) and the noisy
+  transform produces invalid values (H1) even though canonical state stays
+  untouched.
 
-## Evidence
+## What would close the gap
 
-- `src/farmbench/runner/observability.ts#observabilityReportKey` lines 277–289; `#applyObservability` 185–275; `#projectValue` root metadata 461–475.
-- `src/farmbench/runner/scenario-library.ts#runScenario` lines 748–812 (validator restricts scenarios to `full|noisy|delayed` at lines 665–668).
-- `src/farmbench/runner/lifecycle-drivers.ts` lines 1142–1150, 1186–1197; `src/farmbench/runner/run-provenance.ts` line 71; `src/farmbench/runner/results.ts` lines 594–596.
-- `tests/unit/runner/agent-surface.test.ts` lines 209–217.
-- `lat.md/providers.md#Fidelity and perturbation` lines 59–64; `lat.md/runner-internals.md#Results and provenance` line 53.
+1. Make the observability neutrality check execute a real fixture: capture
+   `stateHash` for a seed state, run read tools and prompt builds at all four
+   levels, assert the state hash is unchanged, and derive `hiddenStateVisible`
+   from actual raw-vs-projected comparisons (M1).
+2. Persist the fidelity level with the run state/manifest so resume cannot
+   change it (M2).
+3. Once per release, run one `scripted_farm_year` seed at all four levels and
+   assert identical `finalHash`, `navCents` and `cashCents`, or record the
+   same limitation in the reference artifact.
+4. Align the docs and implementation on whether read-tool projection is part
+   of the contract (H3), and fix the missing-level dependent views (H2).
 
-## Fix
+## Evidence / status
 
-- F4: replace the fixed public salt with a per-run random salt (published alongside the key) or simply use the public run id for grouping; stop describing the value as a seed-hiding commitment.
-- F9: either honour `missing` end-to-end (remove the `=== 'missing' ? 'full'` downgrade) or set both fields to the effective level and emit an explicit `observabilityDowngraded: true` marker.
-- F8: recompute dependent totals from the visible subset and mark them partial, or keep the current note (already honest).
-- For an executed guarantee, add a committed fixed-seed manifest comparing post-call state hashes across levels (not run here).
+- Probes: `probes/probe-01-baseline-and-prompt.seed1.out`,
+  `probes/probe-03-round-trip.seed1.out`,
+  `probes/probe-04-settlement.seed1.out`,
+  `probes/probe-07-fidelity-persistence.seed1.out`.
+- Committed reference: `docs/reference/scripted-year-baseline.json`.
+- **Status: PARTIALLY VERIFIED — short-horizon parity PASS; full-year parity
+  not executed; executable neutrality gate FAIL (M1); persistence FAIL (M2).**

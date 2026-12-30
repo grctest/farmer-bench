@@ -1,68 +1,44 @@
-# Path 3 - Rent renegotiation authority
+# 3. Rent authority
 
-Claim under test: `renegotiateLeaseRent` must reject or bound a caller-supplied
-rent (`lat.md/land-water.md#Leases`).
+**Requirement:** `renegotiateLeaseRent` must reject or bound a caller-supplied rent.
 
-## Source evidence (source-verified)
+## Design basis
 
-`src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent` (999-1072):
+- `lat.md/land-water.md#Leases`: `renegotiateLeaseRent` and `renewLeasesOnNoticeDay` handle renewal; `expireRentRenegotiationsForState` closes expired requests.
+- `lat.md/community-welfare.md#Counterparty reputation`: reputation is earned per named counterparty and prices terms.
 
-- validates positive whole current rent, positive acres and a finite landlord
-  score (`RangeError`);
-- clamps the commodity cycle to 0.6-1.4 and the score to 0-100;
-- `fair = round(current * cycle * (1 + (50 - score)/1000))`, with a floor of
-  `0.9 * fair` and a ceiling of `1.1 * fair`;
-- a request below the floor returns `accepted: false, reason: 'BELOW_FLOOR'`
-  and keeps the current rent;
-- a request above the ceiling returns `accepted: true, reason: 'ABOVE_FAIR'`
-  but caps `newAnnualRentCents` at the ceiling;
-- otherwise it accepts the request (or reports `UNCHANGED`).
+## Source paths
 
-The request tool `src/farmbench/tools/registry/land-auctions.ts:675` requires
-lease binding authority, converts per-acre or total proposals, persists a
-pending request with a 14-day deadline (`rentRenegotiationDeadline`), and moves
-no rent or standing yet. `decide_rent_renegotiation` re-prices the stored
-request through the same function and applies the bounded result to both
-installments and the parcel rent (`decideRentRenegotiationForState`,
-`lease-engine.ts:1902-2018`); the Night sweep expires stale requests.
+- `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent` (line 1031) → fair = `current × cycle × (1 + (50 − score)/1000)`; floor 0.9× fair, ceiling 1.1× fair; `BELOW_FLOOR` refused, `ABOVE_FAIR` accepted at the ceiling.
+- `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState` (line 1920) → refuses `EXPIRED`/`ALREADY_DECIDED`/`LEASE_UNAVAILABLE`/`NOT_ACCEPTABLE`; applies engine `offer.newAnnualRentCents` to both installments and the parcel; standing +1 accept / −2 refuse.
+- `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation` (line 820) and `#decide_rent_renegotiation` (line 926) → owner-only gate `hasLeaseBindingAuthority` (`UNAUTHORIZED_BINDING`).
+- `src/farmbench/tools/registry-types.ts#hasLeaseBindingAuthority` → only `ORG_OWNER_ID` (`W-owner`) may bind.
 
-## Runtime probe (runtime-probed, seed 1)
+## Observed (seed 1, `runtime-probed`)
 
-`request_rent_renegotiation {"leaseId":"home_place_40","proposedRentCents":10000000}`
-returned `quotedOffer: {accepted: true, reason: "ABOVE_FAIR",
-fairAnnualRentCents: 108000, minimumAnnualRentCents: 97200,
-newAnnualRentCents: 118800, changePct: 9159.3}` and a pending request
-`RENEG-0-1-1` due day 15.
+| Case | Result |
+|---|---|
+| Request upward (`proposedRentCents: 1,080,000`, owner) | `code: OK`; `quotedOffer`: `accepted: true`, `reason: "ABOVE_FAIR"`, fair `108000`, `newAnnualRentCents: 118800` (1.1× fair); request stays `pending` with 14-day deadline |
+| Dispatcher decide (`decide_rent_renegotiation {requestId, decision:'accept'}`) | **`VALIDATION_ERROR`**, `must NOT have additional properties` |
+| Engine decide (`decideRentRenegotiationForState`) on same request | `code: OK`, `status: accepted`; lease and parcel rent `118800`; installments `[59400, 59400]`; NAV obligations `54000 → 59400` |
+| Unauthorised manager (`managerId: 'W-worker'`) | `UNAUTHORIZED_BINDING`, reason `lease repricing is owner-only` |
+| Below-floor request (`proposedRentCents: 1`) | quoted offer `accepted: false`, `reason: "BELOW_FLOOR"`; engine decide `NOT_ACCEPTABLE`; rent unchanged `108000` |
+| Expired request (day 120 vs due 114) | engine decide `EXPIRED`, rent unchanged |
 
-Then both decision spellings failed at the boundary:
+## Rejection codes and score effects
 
-```
-decide_rent_renegotiation {"id":"RENEG-0-1-1","answer":"accept"}   -> VALIDATION_ERROR (additional properties)
-decide_rent_renegotiation {"id":"RENEG-0-1-1","decision":"accept"} -> VALIDATION_ERROR (additional properties)
-```
-
-The handler reads `requestId`/`id` and `decision`/`answer`
-(`land-auctions.ts:803-810`), but the tool declares no `inputSchema` and
-`src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` has no entry for it, so the
-closed dispatch schema has no `decision`/`answer` property (finding F1).
-
-## Observed state changes
-
-Request: one `RentRenegotiationState` with `pending` status and a deadline.
-Decision (unreachable): agreement rent and installments, parcel rent, request
-status, ±standing.
-
-## Rejection codes
-
-`UNAUTHORIZED_BINDING`, `UNKNOWN_LEASE`, `LEASE_TERMINATED`,
-`NOT_ACCEPTABLE`, `EXPIRED`, `ALREADY_DECIDED`, `UNKNOWN_REQUEST`.
-
-## Score effect
-
-Rent changes by at most ±10% around the fair rent when a request is decided;
-undecided requests expire and move nothing.
+- `UNAUTHORIZED_BINDING` for a non-owner manager.
+- `BELOW_FLOOR` / `NOT_ACCEPTABLE` for an under-floor request.
+- `ABOVE_FAIR` clamps the applied rent to 1.1× fair (caller's 1,080,000 never applied).
+- `EXPIRED` after the published window; rent unchanged.
 
 ## Verdict
 
-PASS for the engine bound (runtime-probed quote 118,800c from a 10,000,000c
-ask). FAIL for reachability of the decision tool (F1).
+**Fail (dead decision path).**
+
+`renegotiateLeaseRent` bounds the rent correctly and `decideRentRenegotiationForState` applies only engine terms, but the public `decide_rent_renegotiation` tool has no declared `inputSchema`. Its generated fallback (`src/farmbench/tools/registry.ts#fallbackInputSchema`) produces only `{action, verb, dry_run}` because `decide_rent_renegotiation` is absent from `TOOL_ARG_KEYS_BY_NAME` in `src/farmbench/tools/input-schema-fallbacks.ts`. Any documented call (`requestId`, `decision`) is rejected as an additional property, so every request silently expires after 14 days. This is corroborated by the existing failing test `tests/unit/engine/land-auctions-rent-renegotiation.test.ts` ("updates both installments and the parcel rent", line 232).
+
+## Fix
+
+- Add a declared `inputSchema` to `decide_rent_renegotiation` in `src/farmbench/tools/registry/land-auctions.ts` with `requestId`/`id`, `decision`/`answer`, `managerId`/`manager_id` and an `anyOf` requirement on the request id.
+- Add `decide_rent_renegotiation` (and `request_rent_renegotiation`) to `TOOL_ARG_KEYS_BY_NAME` in `src/farmbench/tools/input-schema-fallbacks.ts` so the fallback schema is complete.

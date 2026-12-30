@@ -1,38 +1,56 @@
-# Stage 2 — Right acquisition and cost (`buy_water_right` / `acquireWaterRight`)
+# Stage 2 — Right acquisition and cost
 
-Verdict: **Fully functional** for the purchase mechanics; **Partially functional** for the entity loop because a free implicit right bypasses the purchase (RS-02). **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, 40-acre pivot farm, 365-day horizon. Runtime not re-probed.
+**Partially functional.** Price is handler-derived and non-forgeable, but the expiry boundary gives
+a one-year purchase two crop years of usable allocation (RS-04), and the purchase does not require
+an irrigable parcel (RS-05).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| IDs `WR-<fieldId>` / `WELL-<fieldId>` | `water-rights.ts#permitId:174-177`, `#wellId:179-182` | source-verified | pass |
-| expiry `year + max(1, years)` | `water-rights.ts#acquireWaterRight:332` | source-verified | pass |
-| price `limit×2,500×years + flow×100×years + acres×1,000`, handler-derived | `tools/registry/water.ts:368-372` | source-verified | pass |
-| caller cannot forge limit/term/acres | `water.ts:326-360` (id lookup, clamped years, `field.acres` used) | source-verified | pass |
-| used ML preserved on re-buy | `water-rights.ts:330` | source-verified | pass (WATER-B resolved) |
-| cash + right/well post once | `water.ts:443-480` | source-verified | pass |
-| drought-unavailable source refused | `water.ts:394-424` | source-verified | pass |
-| free implicit right bypass | `water-rights.ts#ensureFieldWater:275-278` | source-verified | **RS-02 open** |
+| Right id | `engine/water-rights.ts#permitId` | pass | `WR-${fieldId}` (surface); `WELL-${fieldId}` (well) |
+| Acquire | `engine/water-rights.ts#acquireWaterRight` | pass | writes `annualLimitMl = source.annualLimitMl`, `usedMl = min(prior, limit)`, `priorityYear = year`, `expiresYearIndex = yearIndex + max(1, years)`; rebuilds `WELL-<id>` with `capacityLpm = capacityLpm ?? source.maxFlowLpm`, `pumpEfficiency = 0.65`, `energyKwhPerMl = source.energyKwhPerMl` |
+| Price | `tools/registry/water.ts#waterToolEntries` (`buy_water_right`) | pass | `round(annual_limit_ml×2500×years + max_flow_lpm×100×years + field.acres×1000)`; 80 ML / 420 LPM / 40 ac / 1 yr = **282,000 ¢** |
+| Step-up guard | same | pass | `MAX_WATER_RIGHT_YEARS = 10`; non-safe-integer or `<= 0` cost refuses `VALIDATION_ERROR`; `INSUFFICIENT_FUNDS` names `borrow_operating_line` |
+| Caller-forged limit | `acquireWaterRight` args | pass | `annualLimitMl` comes only from the catalog row; caller `acres` is echoed in `ignoredArgs` and never priced; `energyCostCentsPerKwh` is echoed |
+| Caller-forged term | same | pass | `years` is clamped to `1..10`; the expiry is derived as `year + max(1, years)`; the price multiplies `years` so a longer term costs more |
+| Cash / ledger | `engine/ledger.ts#postLedgerEntry` | pass | one balanced entry, `land` debit 282,000 / `cash` credit 282,000; `finance.cashCents` decremented by `costCents` once |
+| Catalog tariff persistence | `buy_water_right` | pass | writes `energyCostCentsPerKwh: 11` onto the right after `acquireWaterRight`; settlement prefers that over the `surface → 11` fallback |
+| Drought-unavailable purchase | `buy_water_right` | pass | `waterSourceDailyCapacityLpm <= 0` refuses `VALIDATION_ERROR` with `rejectionCode: SOURCE_UNAVAILABLE_DROUGHT` |
+| Capacity regression | `parityWellCapacityLpm` | partial | regression only refuses when the caller passes `allowCapacityRegression === false` (see sibling DV-02) |
+| Expiry boundary | `ensureFieldWater` (`expiresYearIndex < yearIndex`) | **fail** | a right bought in year 0 with `years: 1` gets `expiresYearIndex = 1` and stays usable through year 1 (RS-04) |
+| Parcel gate on purchase | `parcelSupportsIrrigation` | **fail** | not consulted by `buy_water_right`; `hill_quarter_160` (`features: []`) can buy and irrigate a surface right at uniformity 100 % (RS-05) |
 
-## Complete trace
+## End-to-end trace
 
-- **Exposed.** `buy_water_right` — order 104, domain `water`, action `buy_water_right`, phase `M/A/E`, no availability predicate (`tools/registry/water.ts:315-323`). Generated provider schema includes required alternatives `[fieldId|field_id]` and `[sourceId|source_id|source]` (`tools/registry.ts#REQUIRED_TOOL_ARGS:558-561`) plus handler aliases (`input-schema-fallbacks.json#buy_water_right`). Handler arguments: `fieldId`/`field_id`, `sourceId`/`source_id`/`source`, optional `acres` (validated but **ignored** for price — `field.acres` is used), optional `years` (clamped ≥1, ≤`MAX_WATER_RIGHT_YEARS=10`, `water.ts:48`).
-- **Reachable.** No domain/cert gate; `M/A/E` phases. Cash gate returns `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` (`:383-393`). Source lookup is catalog-driven (`waterSourceById`); unknown id → `UNKNOWN_SOURCE`. Capacity regression is opt-in via `allowCapacityRegression` and otherwise only warned (`:426-512`).
-- **Executed.** Handler computes cost from catalog numbers (`:368-372`), derives `reliableFlowLpm = round(420×0.75)=315` and `deliverableCapacityLpm = waterSourceDailyCapacityLpm(...)` (`:399-409`), refuses if deliverable ≤0, then calls `acquireWaterRight(..., capacityLpm)` (`:443-451`). It stamps the catalog tariff on the persisted right (`:452-460`) and posts a single ledger pair `land debit / cash credit` (`:462-470`), decrementing `finance.cashCents` once (`:477-479`).
-- **Effective.** `acquireWaterRight` writes one right `WR-<fieldId>` with `sourceType: 'surface'`, `annualLimitMl: 80`, `acres: field.acres`, `usedMl: min(prior, 80)`, `priorityYear: yearIndex`, `expiresYearIndex: year + max(1, years)` and one well `WELL-<fieldId>` with `capacityLpm: 315`, `pumpEfficiency: 0.65`, `energyKwhPerMl: 0.9`, `condition: 100` (`water-rights.ts:325-356`). No caller value can set the limit or term; the only caller economics are `years` (bounded) and the ignored `acres`/`energyCostCentsPerKwh`.
-- **Observable and recoverable.** Result data publishes `rightId`, `wellId`, `costCents`, `annualLimitMl`, `capacityLpm`, `parityBasisLpm`, `droughtSeverity`, `availabilityFactor`, `droughtAdjustedCapacityLpm`, `energyCostCentsPerKwh` and `ignoredArgs`/`warnings` (`:482-513`). Denials are non-destructive.
-- **Settled and durable.** Ledger/cash posted once; daily summary and full `assertStateInvariants` run after each tick (`tick.ts:105-118`). `assertWater` checks one right per `WR-<fieldId>` id, positive well capacity, `usedMl ≤ annualLimitMl`, safe-integer event cost (`invariants-sensing-marketing-water.ts:359-428`).
-- **Repeatable and economical.** A second season reuses the persisted right; expiry is enforced by `ensureFieldWater` returning `undefined` when `expiresYearIndex < yearIndex` (`water-rights.ts:279-284`) and by NAV zeroing the bucket (`scoring.ts:390-402`). Re-buy preserves `usedMl` within a year. Economics caveat: purchase 282,000¢ vs NAV residual 40,000¢ with no resale path — **RS-04**.
+```
+buy_water_right(sourceId='river_surface_right', fieldId='F-...', years=1)
+  → waterSourceById(catalog, sourceId)
+  → costCents = 80*2500*1 + 420*100*1 + 40*1000 = 282000
+  → waterSourceDroughtAvailability(source, severity) != 0
+  → capacityLpm = round(waterSourceReliableFlowLpm(source, 0.75)) = 315
+  → acquireWaterRight(state.water, field, sourceToEngine(source), year, 1, day, 315)
+       → right { id: WR-F..., sourceType: 'surface', annualLimitMl: 80,
+                 usedMl: min(prior, 80), priorityYear: year, expiresYearIndex: year+1 }
+       → well  { id: WELL-F..., capacityLpm: 315, pumpEfficiency: 0.65,
+                 energyKwhPerMl: 0.9, condition: 100 }
+  → rightWithTariff.energyCostCentsPerKwh = 11
+  → postLedgerEntry(land debit / cash credit 282000); finance.cashCents -= 282000
+```
 
-## Exact source symbols
+## Economics-derived note
 
-`tools/registry/water.ts#waterToolEntries` (buy branch `:315-517`) · `tools/registry.ts#REQUIRED_TOOL_ARGS.buy_water_right` · `engine/water-rights.ts#acquireWaterRight/#permitId/#wellId/#ensureFieldWater/#defaultRight/#defaultWell`.
+- 1-year right (40 ac): 282,000 ¢; NAV residual `waterRightCapitalCents` = 40 ac × 1,000 ¢ =
+  **40,000 ¢** → an immediate ~242,000 ¢ NAV write-down on purchase.
+- Energy: `irrigationEnergyKwh` = ML × 0.9 / 0.65 = 1.3846 kWh/ML; at 11 ¢/kWh = 15.23 ¢/ML.
+  A full 80 ML season ≈ 1,219 ¢ (vs. the catalog `waterSourceCostCents` ideal of 792 ¢).
+- Winterisation: 6,000 ¢. Skipping it and meeting a freeze: 65,000 ¢ + 21 days out of service.
+- Break-even at the 460 ¢/bu corn base price: ~282,000 / 460 ≈ **613 bu** over 40 ac, i.e. ~15.3 bu/ac.
+  Source-derived arithmetic only. RS-04 halves this per-ML cost because the right survives a second year.
 
-## Gaps
+## Findings referenced
 
-RS-02 (free implicit right), RS-04 (NAV/payback). See `findings-and-fixes.md`.
+- RS-04 (High) — 1-year purchase yields two crop years.
+- RS-05 (Medium) — purchase does not require an irrigable parcel.

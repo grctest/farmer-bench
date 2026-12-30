@@ -1,69 +1,69 @@
-# Stage 7 — Profit
+# 07 — Profit
 
-**Verdict: Not verifiable (technical support partially functional).**
+## Scope
 
-The mechanics that determine profit are live: collect books a ledger-neutral inventory
-lot, sale settles cash/receivables once, Night full dump posts a real loss, paid
-cooler/mastitis/diagnostic actions post their costs, and scoring includes inventory,
-cash, herd value and liabilities in both holding and forced-liquidation NAV. No
-milk-quality-specific fixed-seed margin exists, and the catalog/calibrated price
-conflict makes any dairy margin measured today ambiguous.
+Compare the premium, high-SCC, warm-tank, withdrawn and missed-milking strategies
+through dumped units, realized price, inventory, cash and NAV.
+
+## Stage verdict
+
+**Not verifiable economically.** No fixed-seed 365-day dispatcher probe was run.
+The strategy levers exist and their formulas are readable, so a per-unit comparison
+is `source-verified` arithmetic, but no season-level cash/NAV result is proven.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `get_nav_breakdown` (`observability.ts` order 6.6), `get_observation` cash-flow slice, `get_herd_status`/`manage_dairy get_dairy_status` cost readouts | source-verified |
-| Reachable | Pass | read tools phase `'*'`; NAV and ledger readers need no extra domain | source-verified |
-| Executed | Pass (code) | `postLedgerEntry` (`ledger.ts:150-189`) rejects unbalanced postings; collect (`registry-livestock.ts:1792-1799`), sale (`registry-livestock-sales.ts:1301-1360`), Night dump (`livestock-tick.ts:639-650`), paid care/diagnostic (`herd-health-programme.ts:362-400`) all post balanced entries | source-verified |
-| Effective | Partial | `scoreFarmRun`/`computeNav`/`forcedLiquidationNav` (`scoring.ts`) read ledger balances; herd value rescales by head/health/condition (`zone-observability.ts#livestockNavValueCents`); inventory milk lots carry `valueCents` at catalog value, not the settled multiplier (`registry-livestock.ts:1772-1783`) | source-verified |
-| Observable / recoverable | Partial | `get_nav_breakdown` publishes bucket bases; cash-flow runway and payable wall in observation; but no pre-sale milk quote or quality write-down is published in observation | source-verified |
-| Settled / durable | Pass (code) | balanced ledger, `assertLedgerBalanced`, cash/ledger invariant, safe-integer sweeps, unique ids (`invariants.ts`, `invariants-livestock.ts`); cash re-derived from posted ledger after fees | source-verified |
-| Repeatable / economical | Not verifiable | no persona run; committed mixed reference unprofitable on seeds 1-3; price conflict | committed-artifact / source-verified |
+| Gate | Public surface / engine | Mechanism | Persisted outcome | Evidence |
+|---|---|---|---|---|
+| Exposed | `manage_dairy`, `manage_livestock collect`, `milk_test`, `sell_product` | each strategy is reachable through public actions | — | source-verified |
+| Effective | `milkComponentPricing` / `milkSettlementMultiplier` | premium vs standard vs high-SCC price multiplier | `lot.netPriceMultiplier`, sale `revenueCents` | source-verified |
+| Effective | `tankDumpShare` / `milkSpoilageShare` | warm tank cuts realised units and price | `productUnits`, revenue | source-verified |
+| Effective | `milkAndBlock`, `checkLivestockSaleAllowed` | withdrawn milk is refused at collect (`WITHDRAWAL_BLOCKED`) | held units, no sale | source-verified |
+| Effective | `missedMilkingFactor` + `mastitisRiskFromMissedMilking` | missed sessions cut yield and raise SCC | `herd.productUnits`, `herd.scc` | source-verified |
+| Durable | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | cash, inventory and NAV | ledger / `scoreFarmRun` | source-verified |
+| Runtime | fixed-seed 365-day probe | **not run** | — | not re-probed |
 
-## Full trace
+## Source-derived strategy comparison (per 100 lb of milk, catalog 19 c/lb = 1900c)
 
-1. **Strategy comparison (source-level expectation, not executed)**:
-   - *Premium*: fat/protein above reference and SCC ≤100k ⇒ component ≥1 and SCC
-     +40c/cwt, net >1, cash up.
-   - *High-SCC*: >400k is hard-blocked (not just discounted); 350-400k pays −75c/cwt
-     only; ≥750k rejected. The intended 400-750k ladder is unreachable.
-   - *Warm tank*: >4 °C hard-blocks sale; 4-9 °C graded dump/spoilage haircuts never
-     execute on a sale; ≥9 °C Night dump posts a calibrated-base loss.
-   - *Withdrawn*: collect and sale both refuse; diagnostic/mastitis treatment posts a
-     withdrawal of `milkDiscardMaxHours/24×4` ticks.
-   - *Missed milking*: `missedMilkingFactor` cuts yield 15%/session and raises mastitis
-     risk; a later double session cannot recover it.
-2. **Cash/NAV**: collect debits `inventory`, credits `livestock_sales`; sale debits
-   `cash`/credits `inventory` plus margin; dump debits `losses`, credits
-   `livestock_sales`; paid cool/service/diagnostic debit `utilities`/`veterinary`,
-   credit `cash`.
-3. **Scoring**: `scoreFarmRun` scores opening vs terminal on the policy basis, always
-   returns holding and forced-liquidation marks; `computeDetailedNav` and
-   `assertNavBreakdownReconciles` keep parts summing to the whole
-   (`lat.md/scoring.md#NAV and outcomes`).
-4. **Invariants**: `assertStateInvariants` runs at Night close and on snapshot reads;
-   ledger cash equals `finance.cashCents`, all id collections unique, safe-integer
-   sweeps positive.
-5. **Evidence**: `docs/reference/scripted-year-baseline.json` records three fixed-seed
-   365-day attempts, all unprofitable (committed artifact); `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1`.
+Numbers below are computed from the current formula tables only — they are **not**
+a season result and do not prove the dispatcher path.
 
-## Findings and leads
+| Strategy | Persisted trigger | Dumped units | Multiplier | Realised revenue | Notes |
+|---|---|---|---|---|---|
+| Premium (fat 4.0, protein 3.3, SCC 80k) | `collect` passes the 400 SCC dump gate; components/SCC premium | 0% | ≈ 1.072 | ≈ 2037c | `milkGrade='premium'` |
+| Standard (fat 3.6, protein 3.05, SCC 250k) | — | 0% | ≈ 0.968 | ≈ 1839c | no SCC premium/penalty |
+| High SCC 450k (hypothetical lot) | `collect` dumps at >400 (MC-05); a hand-built lot prices at ≈ 0.91 | 0 or 100% | ≈ 0.91 / 0 | ≈ 1729c or 0 | band unreachable through collect |
+| Warm tank 6.5 C | `tankDumpShare` = 0.5; `productUnitsPerHead` scales by 0.5 and sale scales again by 0.5 (MC-15) | 50% accrual + 50% settlement = 0.25 | 0.5 twice | ≈ 250–475c | at ≥9 C full dump + Night loss |
+| Withdrawn (treated cow) | `collect` returns `WITHDRAWAL_BLOCKED`, no state mutation; `sell_product` refuses | 0 sold | 0 | 0 | held milk persists; `tankDumpNotice` quiet |
+| Missed milking (2 missed sessions) | `missedMilkingFactor(2)=0.70`; `mastitisRiskFromMissedMilking` adds SCC + possible case | yield −30% | SCC drag | ≈ 0.7 × base × lower multiplier | also pushes SCC toward the dump cliff |
+| Cold chain lapse (calibration overdue) | `parlorCalibrationOverdue` adds +120 SCC and ×0.9 component | 0% until SCC > 400 | ×0.9 | ≈ 0.9 × base | can cross the 400 collect dump cliff |
 
-- **Economic uncertainty (MF-01)**: the 42 c/lb catalog settlement base versus the
-  1,850 c/cwt calibrated Class III base changes milk revenue by ~2.27× before any
-  multiplier, so no dairy profit claim can be trusted until one authority owns the
-  price.
-- **Economic uncertainty (MF-03)**: the 1.25 processor ceiling is published in
-  `milkOutletBlock` but not applied at settlement, so a component/SCC/skill stack can
-  pay above the advertised maximum.
-- **Not established**: no premium-vs-high-SCC-vs-warm-tank margin was computed for a
-  365-day run; the persona could be technically live and still unprofitable.
-- **Committed-artifact**: mixed scripted reference is unprofitable on all published
-  seeds; seed 1 is not evidence of profitability (`lat.md/validity-evidence.md#Baselines`).
+## Trace detail
 
-## Not verified
+- **Dumped units** are realised in two places: per-tick `(1 - tankDumpShare)` in
+  `productUnitsPerHead`, and at sale `(1 - tankDumpShare) * (1 - milkSpoilageShare)`.
+  A full dump at Night also zeroes held units and posts `dumpedMilkLossCents`.
+- **Realized price** is the frozen lot multiplier
+  (`aggregateMilkLotQuality` + `blendMilkSettlementMultiplier`) capped at the outlet
+  ceiling (`1.25` processor, `1.0` alternate), applied to the catalog 19 c/lb base.
+- **Withdrawn milk** cannot be collected or sold; the herd's `productUnits` remain
+  and are not booked as an asset, so a withdrawal is a delay, not a write-off.
+- **Missed milking** makes the herd more likely to cross the 400 SCC cliff (MC-05),
+  which turns a gradual yield penalty into a total dump on the next collect.
+- **NAV:** `scoreFarmRun` values `state.inventory` by lot `valueCents` (collect book
+  value) and `state.livestock` by herd NAV; the component premium is realised in
+  cash at sale, not in inventory NAV. No NAV line carries a "milk grade" premium.
+- **No 365-day result exists:** the only committed 365-day reference is the mixed
+  crop+layer `docs/reference/scripted-year-baseline.json`, which is not a
+  milk-specialist run (historical/committed artifact, not relied on).
 
-No full-season run, NAV measurement or strategy comparison was executed
-(`not re-probed`). Technical support and economic viability are reported separately;
-neither generic reference profitability nor one seed establishes persona profitability.
+## Gaps
+
+- No fixed-seed milk-specialist 365-day driver/scenario was found; economic
+  viability is unestablished.
+- MC-05 makes the high-SCC "penalise, don't dump" strategy unreachable, so a
+  high-SCC comparison cannot be validated end to end.
+- MC-06 lets a weak lot exit through donation, which means the true "premium only"
+  margin can be bypassed rather than priced.
+- MC-15 double-applies the warm-tank dump share, so the warm-tank comparison above
+  overstates the loss by a factor `(1 - share)`.

@@ -1,227 +1,169 @@
-# Findings and fixes — coverage run-cap fallback farmer
+# Findings and fixes
 
-**Verdict: NOT READY for the narrow lens.** The coverage pipeline is live and invariant-checked,
-but the "run cap" boundary is unreachable through the public tool surface, the reachable cell-cap
-fallback is resolution-driven, and the fallback note conflates four causes. All findings below are
-**source-verified** static evidence with a live-caller chain; no tests were run and the fixed-seed
-dispatcher probe was skipped per operator instruction.
+Audit of the narrow coverage-cap / permille-fallback lens. Re-derived from the
+current tree on 2026-12-29 with fixed-seed (`seed: '1'`) probes in `probes/`.
 
-Severity order: High → Medium → Low.
+## Findings (severity-ranked)
 
----
+### H1 — The cap-fallback note fires on a resolution-driven quantization mismatch
 
-## F1 [High] The run-cap fallback branch is unreachable through the live public tool path
+**Severity: High.** Violates the core lens: the permille fallback must be
+cap-driven, not resolution-driven.
 
-- **Where (file/symbol + live caller):**
-  `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` (:1282–1290, cap check at
-  :1283 using `#WORK_ORDER_MASK_RUN_CAP` = 512 at :899). Live caller chain:
-  `src/farmbench/engine/systems.ts#createStandardSystems` (:152–174) →
-  `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` → `#runScheduler` →
-  `advanceWorkOrder(chargeOrder, productiveHours, completedClock.ticks, onNote)`
-  (`scheduler/index.ts:1120–1123`) → `onNote` `emit` effect `WORK_ORDER_MASK_FALLBACK`
-  (:1124–1130) → `applyEffects` (:1557–1559) → `state.notices`.
-- **Why:** the branch's precondition (`encoded.length > 512`) cannot be met by a live order.
-  (a) The live caller passes no `coverageOptions` geometry/polygon, so the grid is the square
-  synthesis from `work-orders.ts#coverageGridForOrder` (:956–960, :1244–1247).
-  (b) `src/farmbench/engine/spatial/grid.ts#gridGeometryFor` (:64–65) gives `cols = ceil(side/cellM)`,
-  and `coverageGridForOrder` returns `null` above `WORK_ORDER_MASK_CELL_CAP = 100_000` (:976);
-  a surviving square grid therefore has `cols ≤ 316 < 512`.
-  (c) `advanceWorkOrder` fills zones sequentially (:1199–1211), so `zoneProgress` has at most two
-  distinct non-zero heights; `rasterizeOrderCoverage` builds row-0-anchored rectangles
-  (:1024–1050) and `encodeMaskRuns` merges equal-span rows (:1108–1123), yielding ≤2 runs.
-  (d) `zoneProgress` has no live tool writer outside `createWorkOrder`/`advanceWorkOrder`, so a
-  multi-height staircase cannot be created through tools. The branch exists only for crafted state.
-- **Evidence:** source-verified. Committed artifacts (inspected, not run):
-  `tests/unit/engine/work-orders-zones.test.ts:412–423` stamps `maskDetail:'run-cap'` by hand and
-  `tests/unit/engine/p2-capacity-night-controls.test.ts:625–660` forces a note via unsupported
-  `cellM`; neither encodes a real >512-run mask.
-- **Fix:** give the run cap a live producer — pass `{widthM,lengthM}` from `state.fields` into
-  `coverageGridForOrder` via `coverageOptions.geometry` at `scheduler/index.ts:1120`, add an opt-in
-  `polygon` order field with a field-boundary producer, or advance zones proportionally so a
-  multi-band mask can exceed 512 runs; then add a `--seed 1` probe asserting the run-cap notice,
-  `maskDetail:'run-cap'`, permille `doneRuns` and held invariants. If 512 is only a defensive
-  ceiling, stop advertising two live cap boundaries in `lat.md/scheduler.md#Coverage encoding and
-  zone commits`.
+- **Observed** (`probes/probe-01-caps-boundaries.seed1.out`, `resolution`):
+  the same 40-acre F-001 order, same 2 hours, at `cellM: 10` emits
+  `[work-orders] mask cap exceeded; falling back to permille bands: WO-R10
+  (mask 24.771 acres disagrees with 24.000 worked acres)`, while
+  `maskDetail` is `'full'` and `doneAcres` is unaffected (24.0 at all
+  resolutions). At `cellM: 5` the same order emits no note. So the note varies
+  by resolution and claims a cap fallback that did not happen.
+- **Root cause:** `advanceWorkOrder` runs
+  `Math.abs(impliedAcres - doneAcres) > Math.max(cellAcres * 4, order.acres * 0.01)`
+  and calls the same `noteMaskFallback(..., 'mask ... disagree ...')`
+  (`src/farmbench/engine/scheduler/work-orders.ts:1310-1317`) used for cap
+  fallbacks (`:1319-1344`). The mask is a synthetic square:
+  `coverageColumnSlices` rounds the 40-acre order to `ceil(402.3/10)=41`
+  columns (`:1020-1048`), so the mask covers 41.55 acres for a 40-acre order —
+  3.9% error versus a 1% tolerance.
+- **Fix:** (a) give the mask/acres disagreement its own note code/string and do
+  not reuse `WORK_ORDER_MASK_FALLBACK_NOTE` when `maskDetail` stays `'full'`;
+  (b) size the tolerance to the ceil-rounding error of the grid (e.g.
+  `cols*rows*cellM²/ACRES_TO_SQM - order.acres`) or build the grid from the
+  real field `widthM/lengthM` so the residual stays within one cell; (c) emit
+  `WORK_ORDER_MASK_FALLBACK_NOTE` only when `doneRuns` really became permille
+  bands.
 
----
+### H2 — `WORK_ORDER_MASK_RUN_CAP` has no live producer; the run-cap fallback is dead
 
-## F2 [High] The cell-cap fallback is resolution-driven, contradicting the lens
+**Severity: High.** The documented guarantee cannot be exercised through the
+public tool surface or the scheduler.
 
-- **Where (file/symbol + live caller):**
-  `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder` (:949–976, cell cap at :976)
-  and `#advanceWorkOrder` cell-cap branch (:1292–1305). Live caller chain: zoned field-work tool →
-  `src/farmbench/tools/registry-work-orders.ts#planOperationCapacity` (:690–710,
-  `cellM` at :1210–1286) → `src/farmbench/tools/registry-work-order-zones.ts#planForZoneRequest`
-  (:240–265, `cellM ∈ {1,5,10}`) → `createWorkOrder` → `runScheduler` →
-  `advanceWorkOrder` → `coverageGridForOrder`.
-- **Why:** `cells ≈ acres × 4046.86 / cellM²`. On the opening field `F-001` (40 acres,
-  `src/farmbench/engine/scenario.ts:707–712`) `cellM:1` gives ≈161,874 cells (cap fires) while
-  `cellM:5/10` give ≈6,475/1,619 cells (full mask). The agent's raster resolution alone flips the
-  fallback, so the observed fallback is resolution-driven. `lat.md/scheduler.md#Coverage and zones`
-  says the cap is "a risk control, not a semantic change" — true for acres/progress, false for map
-  observability.
-- **Evidence:** source-verified (`work-orders.ts:949–976,1292–1305`; `scenario.ts:707–712`;
-  `registry-work-order-zones.ts:262–265`).
-- **Fix:** if resolution-independence is the contract, derive the work-order mask grid at a fixed
-  canonical `cellM` (or cap effective resolution by acres) so all `cellM` values on one field
-  yield the same map state; otherwise publish `derivedCells` in `WorkOrderCoverageNote` and correct
-  the "not by raster resolution" wording in `lat.md/scheduler.md`.
+- **Observed** (`probes/probe-01-caps-boundaries.seed1.out`, `runCap`): a
+  40-acre order with **600 explicit zones** at `cellM: 5` reaches completion
+  with `maxRunsObserved: 2` (cap 512). `reachableFromLiveStripRasterizer:
+  false`.
+- **Root cause:** `advanceWorkOrder` fills zones sequentially and
+  `encodeMaskRuns` merges vertically identical spans
+  (`src/farmbench/engine/scheduler/work-orders.ts:1129-1160`), so the mask is
+  at most a prefix rectangle plus one partial rectangle (≤2 runs). The
+  >512-run branch at `:1319-1324` is only reachable with a polygon mask or
+  pre-built checkerboard; `order.coverage.polygon` has no tool setter and no
+  live caller passes `polygonCoverageMaskingEnabled` (see M4). Tests only call
+  `assertCoverageInvariants` directly (`tests/unit/engine/enh-slice-19.test.ts`).
+- **Fix:** wire a real complex-mask producer (field geometry / field polygon
+  passed into `advanceWorkOrder` from `runScheduler`) and add a test that
+  drives `advanceWorkOrder` past 512 encoded runs; or remove the run-cap claim
+  from `lat.md/scheduler.md#Coverage encoding and zone commits` and treat it
+  as a defensive guard.
 
----
+### M1 — No agent-facing coverage contract before booking
 
-## F3 [Medium] One fallback note text labels four different causes as a cap breach
+**Severity: Medium.** The agent cannot see how coverage is encoded, what
+`cellM` means, or the caps before creating an order.
 
-- **Where (file/symbol + live caller):**
-  `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE` (:909–910) and
-  `#noteMaskFallback` (:917–923), called from `advanceWorkOrder` at :1276–1281 (mask/acres
-  disagreement), :1283–1284 (run cap), :1298–1299 (unsupported resolution), :1301–1302 (cell cap).
-  Live caller chain: `advanceWorkOrder` → `scheduler/index.ts:1124–1130` → `emit` effect
-  `WORK_ORDER_MASK_FALLBACK` → `applyEffects` → `state.notices` → `get_notices` /
-  `get_observation`.
-- **Why:** every case emits the literal "mask cap exceeded; falling back to permille bands".
-  Case 3 (`cellM:7`-style unsupported resolution) and case 4 (mask/acres quantization mismatch,
-  where `maskDetail` may stay `'full'` and no cap is exceeded) are mislabeled. An agent cannot
-  tell a cap fallback from a resolution/quantization warning using the note string; only the
-  parenthesized reason suffix distinguishes them, and the typed `reason` lives on the order rather
-  than the notice.
-- **Evidence:** source-verified (note constant + four call sites + live note chain).
-- **Fix:** add `MASK_FALLBACK_RUN_CAP`, `MASK_FALLBACK_CELL_CAP`,
-  `MASK_FALLBACK_UNSUPPORTED_RESOLUTION` and a separate `MASK_ACRES_DISAGREEMENT` warning that does
-  not claim a cap; add typed `reason`/`capValue` to the emitted notice payload; keep the old
-  constant as a compatibility alias if needed.
+- **Observed** (`probes/probe-02-dispatcher-cap-order.seed1.out`, `orientation`):
+  the F-001 observation has no coverage/mask/cell keys and no work orders.
+- **Root cause:** the `start_work_order` description contains no coverage text
+  (`src/farmbench/tools/registry/scheduler.ts:347-357`); `cellM` enters only
+  through the generated schema fallback (`src/farmbench/tools/input-schema-fallbacks.json`)
+  with no description; the caps are published only to the UI session
+  (`src/_elysia/app/src/sessions/observation.ts:8142-8144`) and `lat.md`.
+  `get_grid_status` (`src/farmbench/tools/registry/grid.ts`) reports no caps.
+- **Fix:** document `zones`/`cellM` and both caps in the tool description; add
+  a bounded `coverageCaps` block to `get_grid_status` or `get_observation`.
 
----
+### M2 — Terminal orders lose the bounded `coverageNote`
 
-## F4 [Medium] The fallback cause disappears from the primary status view after completion
+**Severity: Medium.** After completion the agent cannot read the bounded
+reason/cap value.
 
-- **Where (file/symbol + live caller):**
-  `src/farmbench/engine/observe-views.ts#TERMINAL_WORK_ORDER_STATUSES` (:35–39, includes
-  `'complete'`) filters orders at :4820–4822; `#workOrderCoverageSlice` (:2077–2082) attaches
-  `coverageNote` only to surviving rows. Live caller chain: `get_observation` →
-  `buildObservation` → `workOrderCoverageSlice` → `workOrderCoverageNote`
-  (`work-orders.ts#workOrderCoverageNote`, :1426–1452). Raw fallback:
-  `src/farmbench/tools/registry/observe.ts#get_work_orders` (:450–469) pages raw `state.workOrders`
-  and `get_notices` (:490–495) exposes the notice.
-- **Why:** `Stage 6` asks whether the agent can see that a fallback was cap-driven in the
-  order/status view. While an order is active/queued it can (`reason`, `capValue`). Once complete,
-  the main observation drops the row, so the typed cause is no longer in the primary view; the
-  agent must fall back to raw work orders or parse notice text.
-- **Evidence:** source-verified (`observe-views.ts:35–39,2077–2082,4820–4864`; `registry/observe.ts`).
-- **Fix:** add a bounded terminal-order coverage receipt to `buildObservation` (e.g. keep the last
-  `coverageNote` on a completion row) or attach typed `reason`/`capValue` to the completion notice.
+- **Observed** (`probes/probe-04-mid-order-observation.seed1.out`, step 2):
+  on completion `observationHasOrder: false`, `observationCoverageNote: null`.
+  Raw `get_work_orders` still holds `coverage.maskDetail` + `doneRuns`
+  (`probe-02` `rawMaskDetail: 'cell-cap'`), but no bounded
+  `reason`/`capValue`, and `doneRuns` can be long.
+- **Root cause:** `get_observation` filters terminal work orders
+  (`src/farmbench/engine/observe-views.ts:7333-7335`).
+- **Fix:** add a read-only single-order/archival view (or include a bounded
+  terminal coverage summary in `get_work_orders`) that publishes
+  `coverageNote` and `coverageRuns`.
 
----
+### M3 — Whole-field orders get no coverage; invalid `cellM` silently becomes 10
 
-## F5 [Low] Coverage cap/note symbols are not exported through the public API barrel
+**Severity: Medium.**
 
-- **Where:** `src/farmbench/public/engine.ts` and `src/farmbench/api-manifest.json` list
-  `advanceWorkOrder` (:271 / :264) but not `WORK_ORDER_MASK_RUN_CAP`,
-  `WORK_ORDER_MASK_CELL_CAP`, `WORK_ORDER_MASK_FALLBACK_NOTE`, `MAX_COVERAGE_COLS` or
-  `assertCoverageInvariants`; no `get_coverage_caps` tool is registered. The only agent-adjacent
-  cap publication is the dashboard `coverageCaps` block
-  (`src/_elysia/app/src/sessions/observation.ts:5205–5209`).
-- **Why:** an agent cannot discover the caps before creating an order; it learns a `capValue` only
-  after a fallback. The prior audit's Stage 1 claim of public-export discoverability was wrong.
-- **Evidence:** source-verified (generated public barrel + manifest + registry).
-- **Fix:** export the symbols through `public/engine.ts` and regenerate `api-manifest.json`, or add
-  a read-only `get_coverage_contract` observe tool publishing caps, allowed `cellM`, run encoding
-  and fallback precedence.
+- **Source:** `createWorkOrder` attaches `coverage` only when `zones` is
+  present (`src/farmbench/engine/scheduler/work-orders.ts:644-655`), and the
+  tool forwards `cellM` only with zones
+  (`src/farmbench/tools/registry-work-orders.ts:1334`). An agent passing
+  `cellM: 1` without zones silently gets the legacy path (no mask, no note).
+  `planForZoneRequest` maps any non-1/5/10 `cellM` to 10
+  (`src/farmbench/tools/registry-work-order-zones.ts:262-265`).
+- **Fix:** initialise an implicit whole-field zone or reject `cellM` without
+  zones; reject invalid `cellM` instead of coercing it.
 
----
+### M4 — Polygon/geometry/dirty-chunk seams have no live producer
 
-## F6 [Low] `coverageGridForOrder` returns a bare `null` with no reason for direct callers
+**Severity: Medium (dead seam / perf).**
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder` (:930–978),
-  `null` returns at :950, :951, :953, :958, :973, :976. Live caller is only
-  `#advanceWorkOrder` (:1244–1247), which re-derives the reason at :1292–1304.
-- **Why:** every direct caller other than `advanceWorkOrder` cannot distinguish cell cap from bad
-  `cellM`, non-positive acres or bad geometry. There is no live direct caller in `engine/` or
-  `tools/` today, so this is an API/ergonomics defect, not a current agent blocker.
-- **Evidence:** source-verified (grep of callers + implementation).
-- **Fix:** return `{ok:false, reason:'cell-cap'|'cell-m'|'geometry'|'acres'}` or export
-  `coverageGridRefusalReason(order, geometry)`.
+- **Source:** `polygonCoverageMaskingEnabled` and
+  `coverageGeometryFromFieldEnabled` are resolved flags
+  (`src/farmbench/engine/run-config.ts:320-329`) but no `advanceWorkOrder`
+  caller passes `coverageOptions` (`src/farmbench/engine/scheduler/index.ts:1135`
+  passes none); `zoneStepPolygon` is therefore unreachable from live play.
+  `persistCoverageDirtyChunks` has no setter in any tool, so
+  `coverage.dirtyChunks` is never persisted and
+  `src/farmbench/engine/spatial/grid-tick.ts:1806-1820` always marks all chunks.
+- **Fix:** wire the flags into the scheduler's `advanceWorkOrder` call (and
+  persist dirty chunks for zoned orders), or delete the published seam.
 
----
+### L1 — Newly created orders report `coverageNote: { mapState: 'unknown' }`
 
-## F7 [Low] "Permille" bands are percent-scaled and the note carries no permille value
+**Severity: Low.** `workOrderCoverageNote` falls through to `unknown` when
+`maskDetail` is undefined (`work-orders.ts:1479-1481`); `probe-04` step 0 and
+`probe-02` show this on a fresh order. Fix: return `undefined` until an advance
+records a mask detail, or set an explicit `pending` state.
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE`
-  (:909–910, says "permille"), `#permilleBandsForProgress` (:1127–1139, `c1 = round(pct)` in
-  `0..100`), `COVERAGE_GRID_COLS = 100` (:1332).
-- **Why:** per-mille means `0..1000`; the encoded fallback bands are `0..100`. The note also never
-  states a numeric band — "state the permille deterministically" is only satisfied by reading
-  `coverage.doneRuns` from the raw order.
-- **Evidence:** source-verified (note constant + band builder + column constant).
-- **Fix:** rename to "percent bands" (and update `lat.md/scheduler.md`) or rescale to `0..1000`,
-  and include the per-zone band values in the fallback payload/note.
+### L2 — Fallback notice repeats on every advance
 
----
+**Severity: Low.** `probe-02` shows 2 identical notices for 2 advances
+(`capNoticeCount: 2`). The scheduler pushes a fresh `emit` each time
+(`src/farmbench/engine/scheduler/index.ts:1133-1148`). Fix: dedupe by
+orderId+cap (e.g. one notice per order).
 
-## F8 [Low] No live field-geometry/polygon mask path
+### L3 — Published `maxCols` cap is not enforced
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts:1244–1247` uses
-  `coverageGridForOrder(order)` (square synthesis); live caller `scheduler/index.ts:1120–1123`
-  passes no `coverageOptions` or `persistCoverageDirtyChunks`. `lat.md/spatial-internals.md#Cell
-  addressing and hashing` states the geometry/polygon flags have no live caller and no field
-  boundary polygon producer exists on default paths.
-- **Why:** encoded runs describe a synthesized square, not the real 200×809 m field geometry from
-  `scenario.ts:707–712`; polygons and dirty-chunk persistence are unreachable from a live order.
-- **Evidence:** source-verified (`work-orders.ts`, `scheduler/index.ts`, `scenario.ts`,
-  `lat.md/spatial-internals.md`).
-- **Fix:** pass `geometry` from `state.fields` and add an opt-in polygon producer/dirty-chunk
-  persistence flag through the field-work tool and `coverageOptions`.
+**Severity: Low.** `coverageCaps.maxCols = MAX_COVERAGE_COLS` is reported in
+the UI session observation (`src/_elysia/app/src/sessions/observation.ts:8144`),
+but `assertCoverageInvariants` applies the cell cap directly and no longer
+constrains columns to `MAX_COVERAGE_COLS` (see the comment at
+`src/farmbench/engine/scheduler/work-orders.ts:937-942`). Fix: drop `maxCols`
+from the published caps or relabel it as legacy.
 
----
+### L4 — Agent tools do not publish `coverageInvariants`
 
-## F9 [Low] O(n²) overlap scan in the invariant check
+**Severity: Low.** The UI computes `coverageInvariants: 'pass'|'fail'` and
+`coverageRuns` (`src/_elysia/app/src/sessions/observation.ts:9294-9321`), but
+no agent-facing tool returns them. Fix: add the same fields to the
+observation work-order rows or a read-only work-order view.
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` (:1507–1517),
-  reached from `advanceWorkOrder` (:1186, :1327) and `invariants.ts#assertStateInvariants`
-  (:178–187).
-- **Why:** each run is compared with every earlier run, up to 512² checks per advance. Live masks
-  have ≤2 runs (F1), so this is defensive cost rather than a current problem.
-- **Evidence:** source-verified (loop body + callers).
-- **Fix:** replace with a sorted row-interval sweep; the runs are already lexicographically ordered.
+### L5 — No test drives the run-cap branch or the quantization note
 
----
+**Severity: Low.** `tests/unit/engine/work-orders-zones.test.ts` covers the
+cell cap; `tests/unit/engine/enh-slice-19.test.ts` covers
+`assertCoverageInvariants` with hand-built runs. No test advances an order
+through `encoded.length > 512` or checks the `cellM: 10` mismatch note. Fix:
+add both regressions.
 
-## Resolved since prior audit
+## What works (not findings)
 
-The prior report in this folder is treated as a historical lead only.
+- Cell cap is detected and logged on the advance path; progress stays
+  acres-exact and `assertCoverageInvariants` passes (`probe-01`, `probe-02`).
+- The note sink from `runScheduler` through `WORK_ORDER_MASK_FALLBACK` notices
+  is live and agent-readable via `get_notices` (`probe-02`, `probe-04`).
+- `assertCoverageInvariants` rejects overlaps, >512 runs, out-of-range cells
+  and invalid zone progress, directly and through `assertStateInvariants`
+  (`probe-03`).
+- Zone commits are idempotent and commit both zones for the capped order
+  (`probe-02` `committedZones: ['Z-01','Z-02']`).
 
-- **Prior F1 (one note for four causes)** — **still open**, escalated with the complete cause list
-  and the observation that case 4 is explicitly not a cap; now F3, plus a new naming defect F7.
-- **Prior F2 (silent `null` from `coverageGridForOrder`)** — **still open** as F6, but its live
-  blast radius is smaller than the prior report implied: the only live caller is `advanceWorkOrder`,
-  which logs a reason and sets `maskDetail`.
-- **Prior F3 (run-cap branch has no real execution test)** — **confirmed and escalated** to F1:
-  the branch is not merely untested, it is structurally unreachable through the public tool path.
-- **Prior F4 (no live geometry)** — **still open** as F8.
-- **Prior F5 (O(n²) invariant scan)** — **still open** as F9, but practically inert because live
-  run counts are ≤2.
-- **Prior claim "fallback is resolution-independent"** — **corrected** by F2: the permille *band
-  values* are resolution-free, but the cell-cap *trigger* is resolution-dependent.
-- **Prior Stage 1 claim "constants discoverable via public exports"** — **corrected** by F5: they
-  are absent from `public/engine.ts` and `api-manifest.json`.
-- **Newly verified, not in the prior report:** `assertCoverageInvariants` is also wired into the
-  state hub (`invariants.ts:178–187`) and the dashboard truth view
-  (`_elysia/.../observation.ts:6047–6072`); the terminal-order observability gap is F4; and the
-  fixed-seed dispatcher probe was explicitly skipped, so no runtime claim is made here.
-
-## Verified working (no defect found)
-
-- `WORK_ORDER_MASK_RUN_CAP` / `WORK_ORDER_MASK_CELL_CAP` / `WORK_ORDER_MASK_FALLBACK_NOTE` each
-  have live callers: `advanceWorkOrder` → `scheduler/index.ts` note sink → `emit` effect →
-  `state.notices` (F1/F2 trace). No named helper in `lat.md/scheduler.md` or
-  `lat.md/spatial-internals.md` for this lens is published without a live caller:
-  `coverageGridForOrder`, `rasterizeOrderCoverage`, `coverageColumnSlices`, `encodeMaskRuns`,
-  `permilleBandsForProgress`, `assertCoverageInvariants`, `commitZone`,
-  `workOrderCoverageNote`, `workOrderCoverageView`, `zoneFactor`, `applyProportionalFieldEffect`
-  and `applyZoneCompletion` were each found with at least one live `engine/`, `tools/` or
-  dashboard caller.
-- `assertCoverageInvariants` holds on every advance, every zone-commit effect application and
-  every validated commit; it checks sorted, non-overlapping, capped, acres-exact coverage.
-- `doneAcres` stays acres-exact on both the cell-mask and permille paths; zone commits are
-  idempotent via commit bits (`commitZone`, `applyZoneCompletion`).
-- The fallback notice is a real state mutation (`emit` → `notices`), not a notice-only no-op, and
-  the sealed order state records `maskDetail` and `reason`/`capValue`.

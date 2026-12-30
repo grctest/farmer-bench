@@ -1,47 +1,53 @@
-# Stage 2 — Resource derivation: does `capacityResourcesForState` reflect live real slots?
+# 02 Resource derivation
 
-**Verdict: PARTIAL.** It is live and mostly state-derived; it counts one class of unbindable
-machine as a slot.
+**Question:** does `capacityResourcesForState` reflect the live state's real slots?
 
-## Works
+**Contracts:** `lat.md/scheduler.md#Capacity` (`capacityResourcesForState` derives crew/machines/trucks from state, `DEFAULT_CAPACITY_RESOURCES` is a floor/fallback, `lat.md/scheduler.md#Crew capacity caveat`).
 
-`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:343-408`):
+## What works
 
-- crew = `1 + employed hands` (`:348-352`, `:389`); `base.crew` is never a phantom slot.
-- machines = serviceable delivered fleet minus grounded, excluding yard-only `construct`
-  implements when a catalog is supplied (`:372-394`).
-- trucks = serviceable units whose `equipmentId` starts with `grain_truck` (`:219-234`, `:381-383`, `:398`).
-- `nightLights`, fatigue-derived multiplier, slip risk and clamped `sleepDebt` are read from state
-  (`:400-406`; `fatigueCapacityMultiplier` `:106-122`, `capacitySlipRisk` `:128-139`,
-  `CAPACITY_SLEEP_DEBT_CAP` `:98`).
+- `capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:350`)
+  derives crew as `1 + employed workers`, machines from the delivered,
+  serviceable fleet (condition > 0, not out of service, not laid up for the year,
+  delivered, excluding yard-only `construct` implements when a catalog is
+  supplied), trucks strictly from serviceable `grain_truck*` units, night lights
+  from the installed `lighting` security control and fatigue/slip/sleep-debt
+  readouts from owner wellbeing. `DEFAULT_CAPACITY_RESOURCES` is only a fallback.
+- Live callers exist on the public loop:
+  - `src/farmbench/tools/registry/scheduler.ts` (`get_action_capacity`),
+  - `src/farmbench/engine/observe-views.ts` (observation capacity slice),
+  - `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2309) and
+    `#runScheduler` (~709),
+  - `src/farmbench/tools/registry-work-order-activation.ts` (~168),
+  - `src/farmbench/tools/registry-work-order-zones.ts` (~279),
+  - `src/farmbench/runner/dispatcher.ts` (~439, ~1579).
+- Crew fields are distinct and both meaningful: `crew` is the hours basis and
+  `bindableCrew` excludes hands `workerAvailable` would refuse
+  (injury/illness/leave/fatigue).
+- `nightLightsForState` reads persisted state; a worn lighting control yields no
+  lights, so night field hours collapse to 0.
 
-**Live callers (from grep, current source):** `scheduler/index.ts#runScheduler` `:676`,
-`scheduler/index.ts#createSchedulerSystem` `:2292`, `runner/dispatcher.ts` `:429` and `:1539`,
-`tools/registry-work-order-activation.ts` `:155`, `tools/registry-work-orders.ts` `:2721`,
-`tools/registry-work-order-zones.ts` `:279`, `tools/registry/scheduler.ts` `:201`,
-`tools/registry/animal-care.ts` `:171` and `:491`, `engine/herd-work.ts` `:212`,
-`engine/observe-views.ts` `:2115` and `:5325`, `capacity.ts#capacityTruthView` `:1044`.
-So the helper is **not** dead. This matches `lat.md/scheduler.md#Capacity` and
-`lat.md/scheduler.md#Economy, information and capacity`.
+## Evidence from the seed-1 probe
 
-## Broken / missing for an AI agent
+`probes/probe-orientation-capacity.seed1.ts`:
 
-- **Service-overdue machines counted as slots.** The serviceable filter (`:372-379`) checks
-  `condition > 0`, `!outOfService`, `!laidUp`, `machineDelivered` — but **not**
-  `machineServiceOverdue`. Meanwhile
-  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` refuses the same
-  machine with `DUE_SERVICE` (`machine-capability.ts:246-256`). The capacity tool therefore
-  advertises a machine slot that no activation/dispatch will bind. An agent that acts on
-  `get_action_capacity.machines` will see its order queued/refused with no matching slot freed.
-- `capacityResourcesForState` ignores a caller-supplied `base.trucks` entirely and returns
-  `base.machines` only when the fleet is empty; this is documented as a fallback/floor
-  (`lat.md/scheduler.md#Capacity`) but is not exposed as such in the tool data.
-- `capacityTruthView` (`:1039-1083`) is called only internally by
-  `capacityWithChoreReserve` (`:801`) to read `choreReserveHours`; no agent tool exposes its
-  `dispatchSlots` or `governingConstraint` (F3).
+- Derived: `crew: 1`, `bindableCrew: 1`, `machines: 10`, `trucks: 1`,
+  `nightLights: false`; fleet has 10 serviceable machines and 0 employed workers.
+- The 10 serviceable machines are the initial fleet (3 tractors/power units,
+  planter, sprayer, combine, headers, truck, plow, cultivator); all are counted
+  as machine slots, matching the docs.
+- `observationMatchesDerived: true` for crew, machine and truck slots.
 
-## Fix
+## What is broken or missing
 
-Add `!machineServiceOverdue(machine)` to the serviceable filter in `capacityResourcesForState`
-(`:372-379`), reusing the same predicate as `machineCapabilityVerdict`, so reporting and dispatch
-share one definition of "serviceable". Publish `governingConstraint` through `get_action_capacity`.
+- `machines` counts implements and the truck alongside power units, so
+  `machineSlots` overstates parallel field passes (10 machines, 1 crew). This is
+  documented behaviour, not a derivation bug, but it can mislead a fresh agent.
+- `schedulableCrewSlots` (`capacity.ts` ~779) is exported and tested but has no
+  runtime caller; dispatch uses `crewSlotsAfterReserves` (~740). A published
+  helper with test-only callers (F5).
+
+## Verdict
+
+**Works.** `source-verified`, `runtime-probed`, `docs-verified`.
+

@@ -1,64 +1,76 @@
-# Stage 4 - Sale or payment resolution
+# Stage 4 — Sale / payment resolution (`resolveCertificationSale`)
 
-**Verdict: Partially functional.** `resolveCertificationSale` is the single premium authority and is called from every sale family that can carry a covered product. For `grass_fed` it pays the full 10% on milk/wool/cull-cow/lamb at product and processor outlets, withholds it at alternate milk outlets, requires complete records, and cannot be set from caller price keys. The remaining defects are the uncapped-premium/per-acre-fee asymmetry (`GFA-02`), a double-penalty interaction (`GFA-07`), a cross-certification zeroing bug (`GFA-08`), a processed-goods dead end (`GFA-10`), the shared acreage-vs-units proration (`CER-02`) and the documented species-level scope with no herd-level check at sale (`CER-13`).
+## Verdict
 
-Coordinates: seed `grass-fed-audit-2026` (declared, no draw evaluated), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
+**Partially functional** (source-verified; runtime not re-probed). The premium is state-derived and applies through one resolver at all four covered products' eligible outlets, but the livestock volume cap contradicts its own published basis (CER-02), one eligible outlet bypasses the cap (CER-12), the grazing gate is not re-checked at sale (CER-16), and the non-processor milk gate is unreachable through the dispatcher schema (CER-27).
 
-## What the design intends
+## Scope
 
-`lat.md/compliance-trade.md` (Certifications): `resolveCertificationSale` pays the premium only when `certificationRecordsComplete` passes the audit; crop, livestock and specialty sale paths all resolve through the same function so a suspended claim cannot be paid by switching channel; premiums prorate against published enrolled acres, compare the outlet's declared certification value through `#certificationOutletMatches`, and apply on the forage outlet as well as spot, direct and livestock sales.
-
-## Trace
-
-1. **Engine authority.** `src/farmbench/engine/certifications.ts#resolveCertificationSale` (lines 1039-1223). Inputs: state, definitions, `cropId`, seed, clock, optional `saleUnits`, `outletRequiresCertification`, `outletCertification`, `processorOutlet`, and `recordViolation`.
-2. **Eligibility filter.** Active (derived-certified) applications are filtered by `#certificationCoversCrop(definition, cropId)`, by `processorOutlet === false` for livestock-product programs, and by the `local_csa` outlet match. `grass_fed` covers only its four `product_ids` (feed crops are rejected by `#isLivestockProductCertification`), and its processor gate applies only when a caller explicitly passes `false`.
-3. **Rate.** `#certificationPremiumPct` takes the best active rate. With `requireRecords: true` a claim whose `#certificationRecordsComplete` is false is skipped. For livestock-product programs `saleUnits` is forced to `undefined`, so the rate is the published 10% regardless of volume; for other programs it is `premium_pct * min(1, acres / saleUnits)` (`CER-02`).
-4. **Call sites (all source-verified).**
-   - `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (line 921) - backs `sell_product` (`src/farmbench/tools/registry/markets.ts` order 52) and the livestock branch of `sell_direct` (`src/farmbench/tools/registry/market-channels.ts` line 1021). `cropId = productId`; `saleUnits = quantity`; `processorOutlet = productId !== 'milk' || milkOutlet === 'processor'`, where `milkOutlet` is the `MILK_ALTERNATE_OUTLETS` enum (donation, feed_diversion, custom_slaughter, insurance, salvage, collateral) or `processor`.
-   - `src/farmbench/tools/registry/markets.ts` `send_to_processing` (line 1855) - `cropId = CULL_PRODUCT_BY_SPECIES[species]` (dairy/beef -> `cull-cow`, sheep -> `lamb`), `processorOutlet: true`, no saleUnits.
-   - `src/farmbench/tools/registry/markets.ts` `sell_forage` (line 854) - crop id from lot provenance or caller `alfalfa`.
-   - `src/farmbench/tools/registry/markets-tool-sell-spot.ts` `sell_spot` (line 393) - crop id, sale units.
-   - `src/farmbench/tools/registry/market-channels.ts` `sell_direct` crop branch (line 1179) - channel outlet certification forwarded.
-   - `src/farmbench/tools/registry/logistics.ts` `settle_elevator` (line 1868) and `src/farmbench/tools/registry/markets-specialty.ts#postSpecialtySettlement` (line 1761) - crop settlement.
-5. **Premium application.** Each handler multiplies its engine-derived price or payout by `(1 + premiumPct/100)` and posts the result: e.g. `registry-livestock-sales.ts` line 1227 folds it into `settlementStageMultiplier` before `baseRevenueCents` and the ledger at lines 1487-1518; `send_to_processing` at line 1867 prices `certifiedPayoutCents`; `sell_direct` at line 1243; `sell_spot` applies it at `markets-tool-sell-spot.ts` line 695; `sell_forage` at `markets.ts` lines 866-868. No handler accepts a caller premium: price-like keys are rejected or echoed (`ignoredCallerArgs`, `ignoredArgs`).
-6. **Record gate and withdrawal.** With incomplete records, `premiumPct` is 0 (the best other certification may still pay), a `CERTIFICATION_PREMIUM_WITHHELD` notice is appended with `uniqueNoticeId`, and `premiumWithheldReason` plus `recordsIncompleteApplicationIds` are returned to the tool result. A suspended application is not active, so it cannot pay at any outlet.
-7. **Audit side effect.** For every active covering claim with incomplete records, `#certificationAuditFires` draws on the `events` stream; a hit suspends, records a violation and fines. `fraudCaught` is farm-wide for the sale: `paidPct = fraudCaught ? 0 : premiumPct` (line 1181).
-8. **Rollback.** The livestock sale captures `preAuditState` before the certification call and every later rejection (milk outlet, tank/SCC, antibiotic, honey gate, cooler) returns `preAuditState`, so a rejected sale does not keep the audit suspension or fine. `sell_direct`, `sell_spot` and `settle_elevator` do the same.
-9. **Persisted effects.** Suspension writes `status`, `suspendedUntil*`, `lastAudit*`; the fine posts debit `fines` / credit `cash` and `accounts_payable`; the violation is appended to `extendedSystems.compliance.violations`.
-
-## Outlet coverage for `grass_fed` products
-
-| Outlet | Product | Certification call | Pays 10%? |
-|---|---|---|---|
-| `sell_product` (markets) | milk, wool, cull-cow, lamb | `sellLivestockProduct` | yes; milk only at `processor` |
-| `sell_direct` (market-channels) livestock branch | milk, wool, cull-cow, lamb | `sellLivestockProduct` | yes; milk only at `processor` |
-| `send_to_processing` | cull-cow, lamb via `CULL_PRODUCT_BY_SPECIES` | `resolveCertificationSale` | yes |
-| `manage_livestock action:sell` (live cull) | live head | none | no premium |
-| `process_livestock` / value-added finished goods | processed dairy/meat | none | no premium |
-| donation/salvage/insurance/collateral milk outlets | milk | `sellLivestockProduct` with `processorOutlet: false` | no |
+Verify `resolveCertificationSale` applies the grass-fed premium at eligible outlets on every eligible path, only with recorded certified status, and that a caller cannot forge a premium.
 
 ## Evidence matrix
 
-| Claim | Authority | Evidence class | Result |
-|---|---|---|---|
-| One premium authority used by all sale families | seven call sites above | source-verified | pass |
-| Product scope enforced (feed crops never pay) | `#certificationCoversCrop` | source-verified | pass |
-| Premium requires complete records | `#certificationPremiumPct(requireRecords)` | source-verified | pass |
-| Alternate milk outlets withhold | `processorOutlet` gate; `MILK_ALTERNATE_OUTLETS` | source-verified | pass |
-| Caller cannot set the premium | handlers' price-key rejection/echo | source-verified | pass |
-| Rejected sale rolls back audit state | `preAuditState` returns | source-verified | pass |
-| Premium is bounded by enrolled acres | `#certificationPremiumPct` | source-verified | fail for livestock (GFA-02) |
-| One caught claim affects only itself | `paidPct = fraudCaught ? 0 : premiumPct` | source-verified | fail (GFA-08) |
-| Each seeded event is charged once | sale audit vs Night marker | source-verified | fail (GFA-07) |
-| Processed goods keep the badge | finished-good branch in `sell_product` | source-verified | fail (GFA-10) |
-| Shared crop proration is dimensionally sound | `acres / saleUnits` | source-verified | fail (CER-02) |
-| Species-level claim has no per-herd check | no herd argument in `resolveCertificationSale` | source-verified | documented limit (CER-13) |
+| Claim | Evidence (file#symbol) | Class |
+|---|---|---|
+| One resolver owns every premium: `#resolveCertificationSale` | `src/farmbench/engine/certifications.ts` | source-verified |
+| Only `certified` applications are eligible (suspended/expired/applying excluded) | `#activeCertifications` → `#certificationStatus` | source-verified |
+| Coverage is restricted to `product_ids` (`milk`, `wool`, `cull-cow`, `lamb`); feed crops and monogastrics never pay | `#certificationCoversCrop` | source-verified |
+| Livestock-product premium is withheld at non-processor outlets | `#certificationPremiumPct` (`processorOutlet === false`); `#resolveCertificationSale` filter | source-verified |
+| The amount paid is the best active rate but only when records are complete | `#certificationPremiumPct({requireRecords:true})` | source-verified |
+| Incomplete records withhold the premium and emit `CERTIFICATION_PREMIUM_WITHHELD` | `#resolveCertificationSale` | source-verified |
+| Seeded audit on the sale path can suspend and fine (`certification_fraud`, 50,000 c) | `#certificationAuditDecision`, `#suspendCertification`, `#settleCertificationFraudFines` | source-verified |
+| Caller cannot supply a premium or price: `sell_product` schema excludes price keys and the handler rejects `PRODUCT_PRICE_ARGS` | `sell_product` fallback schema; `#sellLivestockProduct` | source-verified |
+| `sell_product` applies the premium to the settled unit price (milk processor; wool/lamb/cull-cow) | `registry-livestock-sales.ts#sellLivestockProduct` (`settlementStageMultiplier`) | source-verified |
+| `process_livestock` applies the premium to lamb/cull-cow at the processor | `src/farmbench/tools/registry/markets.ts` `process_livestock` | source-verified |
+| Crop/forage sale paths resolve the same function but grass_fed never covers those ids | `markets.ts#sell_spot`, `markets-tool-sell-spot.ts`, `market-channels.ts`, `logistics.ts#settle_elevator`, `markets-specialty.ts` | source-verified |
+| Milk alternate outlets (`donation`, `feed_diversion`, `custom_slaughter`, `insurance`, `salvage`, `collateral`) do not pay | `MILK_ALTERNATE_OUTLETS`; `processorOutlet: productId !== 'milk' || milkOutlet === 'processor'` | source-verified |
+| Committed tests intended a full 10% for processor product sales and expect a "not acreage-prorated" basis string | `tests/unit/engine/grass-fed-certification-livestock.test.ts` | committed-artifact |
 
-## Findings
+## End-to-end trace
 
-- **GFA-02 (High)** - uncapped livestock premium against a per-acre fee.
-- **GFA-07 (Medium)** - the same seeded event can suspend and fine twice after an in-day reinstatement because the sale path writes no yearly audit marker.
-- **GFA-08 (Medium)** - one caught claim zeroes the premium for every active certification on the sale.
-- **GFA-10 (Medium)** - processed dairy/meat products bypass certification at every outlet.
-- **CER-02 (Medium, preserved)** - `min(1, acres / saleUnits)` compares acres to bushels/pounds; `grass_fed` is exempt because livestock premiums ignore sale units.
-- **CER-13 (Medium, preserved)** - coverage is species-level and no sale path checks that the source herd is grazing; the catalog description discloses the diet limitation.
+| Link | Detail | Class |
+|---|---|---|
+| Tool/action | `sell_product` (order 52, markets) and `process_livestock` (markets) | source-verified |
+| Schema | `sell_product`: `product`/`productId`/`crop`/`product_id`, `quantity`/`qty`, `channel` (processor schedules pickup), `outlet`; no price keys | source-verified |
+| Registration | `marketsToolEntries`; `sell_product` gated by `LIVESTOCK_ONLY_TOOLS` + livestock/stock/lot presence | source-verified |
+| Handler | `sell_product` → `#sellLivestockProduct`; `process_livestock` inline | source-verified |
+| Engine mutation | `#resolveCertificationSale` (audit markers, suspension, fines, unit ledger, withheld notice); then sale mutation | source-verified |
+| Night/scheduler | none for the premium itself; the same seeded audit also runs nightly (stage 5) | source-verified |
+| Persisted state | `programsState.applications` outcome markers (`certification_audited:<id>:<year>:fired|skipped`); `programsState.funds['cert_premium_units:<appId>:<yearIndex>']` | source-verified |
+| Invariants | `#assertCertifications` validates records and app fields after the tick | source-verified |
+| Observation/alert | `CERTIFICATION_PREMIUM_WITHHELD` notice; `grassFedCertification.recordsComplete`; sale response `certificationPremiumPct`, `certificationProrationBasis`, withheld reason | source-verified |
+| Ledger/NAV | premium rides the settled price into `cash`/`receivables` and `crop_sales`/`livestock_sales` once; no separate posting | source-verified |
+| Key symbols | `#resolveCertificationSale`, `#certificationPremiumPct`, `#certificationPremiumUnitsUsed`, `#CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE` | source-verified |
+
+## Resolution order (source)
+
+1. `active` = certified applications covering the sale id and passing the outlet filter.
+2. `eligiblePremiumPct` = best rate ignoring records (used only to phrase the withheld reason).
+3. `premiumPct` = best rate requiring `#certificationRecordsComplete`.
+4. For every active application with incomplete records: resolve the one seeded audit decision for the application-year; stamp once; if it fires, suspend, record the violation, and set `fraudCaught`.
+5. `basePaidPct = fraudCaught ? 0 : premiumPct`; emit `CERTIFICATION_PREMIUM_WITHHELD` when an otherwise-eligible rate is withheld; settle fraud fines once per caught application.
+6. If `saleUnits` was supplied, apply the cumulative unit ledger: `capUnits = maxAcreageApplication.acres × 200`, `eligibleUnits = min(saleUnits, capUnits − used)`, `paidPct = basePaidPct × eligibleUnits / saleUnits`, persist `used + eligibleUnits`.
+
+## Outlet coverage for `grass_fed`
+
+| Product | Outlets that pay | Outlets that withhold |
+|---|---|---|
+| `milk` | `sell_product` with outlet omitted/`processor` (processor; `channel: processor` enabled) | `donation`, `feed_diversion`, `custom_slaughter`, `insurance`, `salvage`, `collateral` — **gated in the handler but `outlet` is not admitted by the public schema (CER-27)** |
+| `wool` | `sell_product` | — (no alternate outlet path) |
+| `lamb` | `sell_product`; `process_livestock` (species `sheep`, exit `lamb`) | — |
+| `cull-cow` | `sell_product` (head-denominated lot); `process_livestock` (species `beef_cow_calf`/`dairy_cow`) | — |
+| feed crops (`corn`, `oats`, `barley`, `sorghum`, `alfalfa`, `cover_mix`) | none — `#certificationCoversCrop` returns false for a livestock-product definition | all crop/forage channels |
+
+## Caller-forgery check
+
+- No tool accepts a premium percentage or price for a certified sale; `sell_product` rejects `PRODUCT_PRICE_ARGS` with `INVALID_SALE`, and its generated schema filters those keys out.
+- The premium is always derived from persisted `extendedSystems.certifications` + `clock`; a caller cannot claim without an active certified application and complete records.
+- `certificationPremiumPct` accepts an unused `saleUnits` option (CER-21) but it is inert and cannot influence the rate.
+
+## Defects in this stage
+
+- **CER-02 (Medium):** the 200 units/acre/year ledger prorates the livestock premium, contradicting the `prorationBasis` string `"full published premium (livestock product premium is not volume-capped)"` and the committed grass-fed test's expectation (`'not acreage-prorated'`). On 40 acres it caps milk at 15,200 c of premium against a 48,000 c fee — a structurally negative dairy claim.
+- **CER-12 (Medium):** `process_livestock` calls `#resolveCertificationSale` without `saleUnits`, so the ledger block is skipped and lamb/cull-cow pay the full 10% on unlimited volume, while the identical product via `sell_product` is capped. The same claim therefore has two different payout rules depending on outlet.
+- **CER-16 (Medium):** `#resolveCertificationSale` never re-reads grazing/pasture state; a certified farm that later moves herds to confinement or releases pasture still pays the premium for species-matching products.
+- **CER-27 (Medium):** the `outlet` argument read by `sellLivestockProduct` is absent from `sell_product`'s fallback/validation schema (`input-schema-fallbacks.json`, `ALL_TOOL_ARG_KEYS`, handler key maps), so the dispatcher rejects `outlet` and the non-processor milk gate is unreachable through the public tool (the committed donation test calls the handler directly).
+- **CER-21 (Low):** `#certificationPremiumPct` declares and ignores `options.saleUnits`.

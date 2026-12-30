@@ -1,32 +1,107 @@
-# Stage 4 — Nightly life and deadlines (term loan)
+# Stage 4 — Nightly life and deadlines
 
-Verdict: **Partially functional (findings TL-C, TL-D)**. Claims are **source-verified**; runtime not re-probed.
+## Scope
 
-## Evidence matrix
+Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay,
+notice and payment days) runs in `src/farmbench/engine/finance/` or the relevant system,
+with a specific deadline and a non-destructive missed-deadline path.
 
-| Gate | Evidence | Result |
+## Night wiring
+
+`createFinanceSystem` (`src/farmbench/engine/finance-system.ts`) orders the Night
+passes; the lending tail runs `interestAccrualNight`, `settlementSweepsNight`,
+`covenantsNight`. Within `interestAccrualNight`
+(`src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`):
+
+1. `accrueInterest` (operating line)
+2. `accrueTermLoanInterest` — every term loan except defaults (`termLoanDefaultSettled`)
+   accrues `round(balance × bps / (10 000 × 365))`, capitalised and posted
+3. `accrueEmergencyMicroInterest` — prefix-gated, 10-day period charge
+4. `serviceDueTermLoans` — for loans whose `dueYearIndex`/`dueDay` is at or before the
+   clock: fills any shortfall from the operating line, then either pays the balance and
+   removes the loan, or records a default
+5. `settleDueCreditDisbursements` — issues the term loan for any `credit_disbursement`
+   scheduled for today
+
+`covenantsNight` then checks `COVENANT_CHECK_DAY = 306` (only when `hasLenderExposure`,
+see `TL-08`) and the day-275 rollover resets/year-checks the breach markers.
+
+## Deadlines
+
+| Deadline | Source | Behaviour |
 |---|---|---|
-| Accrual runs Night only | `interestAccrualNight` (`lending-night.ts:63`) calls `accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`, `settleDueCreditDisbursements` (`:86-90`); composed in `createFinanceSystem` (`finance-system.ts:182`) behind `clock.phase !== 'night'` early return (`finance-system.ts:140`). | Pass |
-| Daily interest math | `accrueTermLoanInterest` (`finance.ts:513`) capitalises `round(balance * bps / (10000*365))` per Night and posts `interest`/`term_loan`; defaulted loans quarantined via `termLoanDefaultSettled` (`:503`). | Pass |
-| Emergency micro cadence | `accrueEmergencyMicroInterest` (`finance.ts:572`) charges once per 10-day period using `microInterestChargedThroughDay`; no double charge inside a period. | Pass |
-| Maturity / payment day | `serviceDueTermLoans` (`finance.ts:641`) sorts loans by due year/day/id, skips future dues (`:653-659`), pays from cash then available operating credit (`:667-681`), posts `term_loan`/`cash` (`:714-725`). | Pass |
-| Non-destructive missed deadline | On shortfall, `recordLoanDefaultConsequences` (`finance.ts:683`, `credit.ts:667`) downgrades rating and hits lender reputation, sets `defaultedLoanId` and `term_loan_default_settled:<id>` marker (`:684-700`); the loan remains in state and is quarantined, no cash minted. | Pass |
-| Notice of auto-draw | `serviceDueTermLoans` calls `borrowOperatingLine` (`:676`) with no notice; `interestAccrualNight` calls it again for negative cash (`:96-101`) with no notice. Only a generic `Operating line draw` ledger memo exists. | **Fail — TL-C** |
-| Notice of default | No `TERM_LOAN_DEFAULT`/similar notice is posted by `serviceDueTermLoans`; default is only visible through `defaultedLoanId` in status tools and the lender observation slice. | **Fail — TL-D** |
-| Covenant check day | `COVENANT_CHECK_DAY = 306` (`lender.ts:105`), `CURE_WINDOW_DAYS = 7` (`:108`); `covenantsNight` (`lending-night.ts:149`) calls `checkLenderCovenants` (`lender.ts:1076`) and posts `COVENANT_WAIVER`/`COVENANT_DEFAULT` notices (`:1201`, `:1242`). | Pass |
-| Year boundary | `runTick` (`tick.ts:83`) advances the clock then runs systems in canonical order and always checks summary invariants, full invariant hub unless disabled; `assertStateInvariants` reconciles ledger/loan balances. | Pass |
+| Loan maturity | `TermLoanState.dueYearIndex`/`dueDay` from `CREDIT_PRODUCT_TERM_DAYS` | one balloon on that day; no intermediate payments exist |
+| `COVENANT_CHECK_DAY` | `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY` | breach pricing at day 306; `LENDER_CURE_BY_PREFIX` day 313; default after the cure day |
+| Obligation wall | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | term loans listed as `term_loan` rows with balance and due date; surfaces in `Observation.cashFlow` (14 days) and `get_upcoming_obligations` |
+| Named deadline | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | `lender:covenant` (day 306) and `lender:line` (day 275); **no per-loan term deadline** |
+
+### Missed-deadline path
+
+`serviceDueTermLoans` is specific and non-corrupting: it records
+`recordLoanDefaultConsequences` (credit rating +1 tier, `recordDefaultReputation` against
+`LENDER_REPUTATION_KEY`), persists `finance.defaultedLoanId` for the first default and
+`programsState.funds['term_loan_default_settled:<id>'] = 1` for every default, inside a
+single bounded update. The loan stays in `termLoans` and interest is quarantined
+(`termLoanDefaultSettled` skips it).
+
+The default is also **terminal**: `bankruptcyReason` returns `'loan_default'` whenever
+`finance.defaultedLoanId !== undefined`, so the run stops at that tick. This matches the
+published bankruptcy order, but it means the missed-maturity path is not recoverable after
+the Night — the agent's only recovery is paying before the Night on the due day.
+
+## Horizon geometry (source-derived)
+
+Every non-government commercial product is > 1 year:
+
+| Product | Term days |
+|---|---|
+| `equipment_term` | 1825 |
+| `government_direct` | 2555 |
+| `government_direct_ownership` | 3650 |
+| `government_guaranteed` | 1825 |
+| `storage_facility` | 2555 |
+| `dealer_financing` | 1095 |
+| `supplier_credit` | 90 |
+
+Consequently, in a 365-day season issued from any day except the very end, no term loan
+issued from a standard request reaches its maturity deadline, so the default path is
+unreachable in-run except for `supplier_credit`. There is also no amortisation code in
+`src/` (`rg -i amorti` matches only crop nutrients and lease improvements).
 
 ## Complete trace
 
-- **Public tool / action / schema**: no Night tool; the lifecycle is system-driven. Agent-facing reads are `get_upcoming_obligations` (payable wall) and `get_credit_status`/`get_lender_status`.
-- **Registration and availability predicate**: `createFinanceSystem` is the finance slot of `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-43`); `assertSameSystemSet`/`validateSystemOrder` enforce exact set and order.
-- **Handler / engine mutation**: `finance.ts#accrueTermLoanInterest`, `#serviceDueTermLoans`, `#settleDueCreditDisbursements`, `#borrowOperatingLine`; `credit.ts#recordLoanDefaultConsequences`, `#applyCreditRatingEvent`.
-- **Scheduler/Night caller**: `lending-night.ts#interestAccrualNight` (`:63`), `#covenantsNight` (`:149`), composed by `finance-system.ts#createFinanceSystem` (`:182`, `:192`).
-- **Persisted state and invariants**: `finance.termLoans`, `finance.defaultedLoanId`, `programsState.funds['term_loan_default_settled:<id>']`, ledger `term_loan`/`interest`; `assertFinance` (`invariants.ts:1275`).
-- **Observation/alert**: `namedDeadlines` (`observe-alerts.ts:694`) `term_loan:due:<id>`; `upcomingObligationItems` (`obligations-night.ts:170`) term-loan payable; `lenderObservation` (`observe.ts:3954`) `enforcementActive` on default.
-- **Ledger/NAV settlement**: balanced postings via `applyEffects`/`postLedgerEntry`; NAV liability in `scoring.ts#computeNav` (`:829`).
-- **Evidence class**: **source-verified**; no runtime probe.
+| Element | Detail |
+|---|---|
+| Public tool | none for Night; `get_upcoming_obligations` and `get_lender_status` expose deadlines |
+| Engine mutation | `accrueTermLoanInterest`, `serviceDueTermLoans`, `settleDueCreditDisbursements` |
+| Night caller | `interestAccrualNight` from `createFinanceSystem` |
+| Persisted state | `finance.termLoans[].balanceCents`, `defaultedLoanId`, `funds['term_loan_default_settled:…']`, `ledger` |
+| Observation / alert | `cashFlow` (14-day), `namedDeadlines` (`lender:covenant`), `COVENANT_DEFAULT`/`COVENANT_WAIVER` notice enabling tools |
+| Ledger / NAV | daily `interest`/`term_loan` post; maturity `term_loan`/`cash` post |
+| Evidence class | source-verified |
 
-## Findings at this stage
+## Evidence matrix
 
-**TL-C (Medium)** and **TL-D (Medium)** — see `findings-and-fixes.md`. The Night servicing loop is mechanically live and non-destructive, but two financially material state changes (an emergency operating-line draw to service a term loan / cover negative cash, and a term-loan default) are not accompanied by a bounded notice, and the engine draws do not record `new_debt_without_consent:<year>` the way the manual `borrow_operating_line` tool does (`finance.ts:467`).
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | Night wired in the composer; tools in phases |
+| Reachable | partial | accrual and issuance reachable; maturity unreachable inside one year for every product except `supplier_credit` |
+| Executed | pass (source) | real Night functions called unconditionally |
+| Effective | partial | accrual is real; no periodic payments (`TL-07`); covenant tail skipped for term-only farms (`TL-08`) |
+| Observable | partial | 14-day wall and covenant deadline; no per-loan deadline in `namedDeadlines` |
+| Settled / durable | pass | balance, ledger and invariant survive ticks and year boundaries |
+| Repeatable | partial | interest recovers each year; a loan never reaches the payment window to exercise the settlement path |
+
+## Findings
+
+- **TL-07 (High)** — no amortising schedule; every commercial loan is a balloon past the horizon.
+- **TL-08 (High)** — `covenantsNight` skips the check for term-loan-only farms.
+- **TL-14 (Medium)** — a defaulted loan that is not `defaultedLoanId` can still be
+  refinanced, escaping the quarantine.
+- **TL-13 (Medium)** — `terminalSettlementPayout` adds a full extra year of interest on top
+  of the capitalised balance.
+
+## What this stage cannot claim
+
+No tick loop was executed; "runs each Night" means `createFinanceSystem` invokes these
+functions unconditionally, not that a probe observed a posting on a given seed.

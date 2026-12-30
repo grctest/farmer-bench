@@ -1,124 +1,49 @@
-# Stage 3 - Budget coverage
+# 03 — Budget coverage
 
-**Question:** do the performance budgets and p95 baselines cover the realism-heavy labelled
-cases, with unlabelled cases skipped rather than invented?
+## Contract
 
-**Short answer:** no. There are two independent authorities. The wall-clock budget table has
-no grid/realism label at all, and the p95 baseline table has the grid label but no budget
-entry; their only common label is `provider_day`. The only full-year realism measurement in
-the repo is unlabelled and is compared against a self-generated baseline, not either
-authority.
+- `lat.md/validity.md#Calibration and performance` publishes the budget labels and limits: `tick` 50 ms (12-system tick), `observation` 25 ms, `dispatch_round` 100 ms, `provider_day` 120,000 ms, `catalog_load` 2,000 ms, `scoring` 50 ms. It also says `tick` is provisional because the live 1 m-grid Night tick measured around two seconds.
+- `lat.md/validity.md#Performance profile evidence` publishes the committed p95 baseline labels: `scoring_full` 250 ms, `phase_commit` 500 ms, `archive_write` 2,000 ms, `archive_verify` 2,000 ms, `manifest_write` 1,000 ms, `grid_night_close` 100 ms, `provider_day` 120,000 ms, with `toleranceMultiplier` 3.
+- The same section says every `REQUIRED_PROFILE_LABELS` entry must be measured exactly once and carry a baseline entry; a label with no committed expected p95 is skipped for optional cases.
 
-Probe substitute (operator constraint): committed artifacts `realism/bench/bench.json` and
-`realism/baseline/2026-12-01/baseline.perf.json` are cited instead of re-running `--seed 1`.
+## Code path and implementation
 
-## Contract read from the docs
+- `src/farmbench/validity/performance.ts#PERFORMANCE_BUDGETS` (`performance.ts:42-72`) and `checkBudget` (`77-93`) are the wall-clock budget authority; `measureBudget` (`103-117`) uses one warmup and the median of four samples.
+- `runPerformanceSuite` (`172-218`) builds one run from seed `performance` and budgets catalog load, `endPhase` as `tick`, observation, scoring, a dispatcher read, and a full scripted provider day.
+- `PERFORMANCE_BASELINE` (`678-691`) and `REQUIRED_PROFILE_LABELS` (`693-701`) are the profile p95 authority. `runPerformanceProfile` (`485-669`) produces `scoring_full`, `grid_night_close`, `phase_commit`, `archive_write`, `archive_verify`, `manifest_write`, `provider_day`.
+- The `grid_night_close` sample uses `syntheticNightCloseInput()` (`459-476`): default 1,024 cells, one layer, 128-head herd. The live seed-1 field is `widthCells 200 x heightCells 809 = 161,800 cells`, and `LAYER_NAMES` has 18 layers.
+- A separate full-year gate exists in `scripts/bench/check-budgets.ts` (p95 tolerance 1.25) driven by `scripts/bench/tick-bench.ts --year`; its committed baseline is `realism/baseline/2026-12-01/baseline.perf.json` with `tickP95Ms: 6265.16` and `gridNightCloseP95Ms: 53.64` for seed 1. That gate is not in `scripts/release.ts#RELEASE_COMMANDS`.
 
-- `lat.md/validity.md:19-25` - "performance suites keep hot paths budgeted";
-  `PERFORMANCE_BUDGETS` sets budgets; `measureBudget` samples percentiles and
-  `comparePerformanceProfile` compares against the committed baseline. Published limits:
-  50 ms for a 12-system tick, 25 ms observation, 100 ms dispatch round, 2,000 ms catalog load,
-  50 ms scoring, 120,000 ms provider day; baseline p95: scoring 250, phase commit 500,
-  archive write/verify 2,000, manifest write 1,000, grid Night close 100, provider day
-  120,000; `toleranceMultiplier` 3.
-- `lat.md/validity.md:41` - the live 1 m grid Night tick was measured "far above" the nominal
-  50 ms tick budget (about two seconds), so 50 ms is "a provisional guardrail rather than an
-  achieved time".
-- `lat.md/validity.md:57-63` - what a profile records and how it is compared.
+## Seed-1 runtime probes
+
+- `checkBudget('tick', 49)` -> pass; `checkBudget('tick', 3500)` -> `pass:false`, `maxMs:50`, `provisional:true`.
+- A direct seed-1 `endPhase` measured **2,926 ms**; `checkBudget('tick', 2926)` returned `pass:false`. The seed-1 state was the real fixed opening (`gridTickEnabled:true`).
+- `checkBudget('grid_night_close', 10)` throws `RangeError: unknown performance budget: grid_night_close`; the grid label exists only in the profile baseline, not in the budget table.
+- `runPerformanceProfile({samples: 1, warmupSamples: 0})` (~15 s wall) returned every required label once; `grid_night_close` p95 **1 ms** vs `baselineP95Ms 100` / `limitMs 300`; `provider_day` p95 14,784 ms; `comparison.pass: true`.
+- Budget-label inventory: `tick`, `observation`, `dispatch_round`, `provider_day`, `catalog_load`, `scoring`. Baseline-label inventory: `scoring_full`, `phase_commit`, `archive_write`, `archive_verify`, `manifest_write`, `grid_night_close`, `provider_day`. Only `provider_day` is shared by name; there is no live `grid` or `zone` label in either authority.
 
 ## What works
 
-- `performance.ts#PERFORMANCE_BUDGETS` (`:40-55`) names six hot paths with descriptions.
-- `#checkBudget` (`:66-82`) rejects an unknown label and non-finite/negative elapsed times,
-  and returns the observed value beside the limit.
-- `#measureBudget` / `#measureBudgetAsync` (`:91-122`) use `performance.now()`, discard
-  warmup, and budget the **median** of four samples rather than one wall-clock reading.
-- `#PERFORMANCE_BASELINE` (`:707-720`) publishes p95 expectations for seven profile labels and
-  a tolerance; `#REQUIRED_PROFILE_LABELS` (`:722-730`) makes each required label mandatory
-  exactly once and requires a baseline entry (`#requiredProfileFailures`, `:738-757`).
-- `#comparePerformanceProfile` (`:760-786`) skips a sample with no baseline (documented
-  behaviour) and `#performanceBaselineRows` (`:829-860`) marks it `no-baseline`; strict mode
-  (`:788-814`) turns that into a failure.
-- `summarizeBudgetChecks` (`:135-147`) reports every failed label with its number.
-
-## Label coverage
-
-| Label | Wall budget | p95 baseline | Measured by |
-|---|---|---|---|
-| `tick` | 50 ms | - | `runPerformanceSuite` |
-| `observation` | 25 ms | - | `runPerformanceSuite` |
-| `dispatch_round` | 100 ms | - | `runPerformanceSuite` |
-| `catalog_load` | 2,000 ms | - | `runPerformanceSuite` |
-| `scoring` | 50 ms | - | `runPerformanceSuite` |
-| `provider_day` | 120,000 ms | 120,000 ms | both |
-| `scoring_full` | - | 250 ms | profile |
-| `phase_commit` | - | 500 ms | profile |
-| `archive_write` | - | 2,000 ms | profile |
-| `archive_verify` | - | 2,000 ms | profile |
-| `manifest_write` | - | 1,000 ms | profile |
-| `grid_night_close` | **none** | 100 ms | profile |
-| full-year realism | **none** | **none** (self-baseline x1.25) | `tick-bench` |
+- Required labels are enforced as exactly-once in both default and strict comparison, and a missing label fails closed.
+- The budget table has no `grid_night_close` entry, so callers cannot quietly attach the synthetic close to a budget name; it is a baseline-only label.
+- `comparePerformanceProfile` skips an unlabelled optional sample in default mode rather than inventing an expected p95 (confirmed with `live_1m_grid_tick`: default pass, strict fails with `missing from baseline expectedP95Ms`).
+- The wall-clock timing probe is deterministic in structure (fixed seed, bounded samples), and the profile uses one warmup/median rather than one noisy `Date.now()` sample.
 
 ## What is broken or missing
 
-| Id | Finding | Severity |
-|---|---|---|
-| H-1 | Realism is gated against a self-baseline, not the 50 ms tick budget | High |
-| M-1 | The two authorities are disjoint and hand-duplicated | Medium |
-| M-7 | p95 equals max at the default sample counts | Medium |
-| M-9 | The grid baseline is uncalibrated and times one shard | Medium |
-| M-10 | The budget suite is off the release path; provider/dispatch cases are shallow | Medium |
-| L-2 | `measureBudget` does two untimed calls, not one warmup | Low |
-| I-1 | The 50 ms provisional status is prose only, not data | Info |
+1. **No realism-heavy live labelled case (High).** The profile's only realism-heavy label is `grid_night_close`, which measures 1,024 cells x 1 layer, not the live 200 x 809 x 18-layer grid or the live `applyGridTickToState` path. The committed full-year baseline says the real 1 m grid Night close was 53.64 ms p95; the profile reports 1 ms on a synthetic fixture. A real grid regression does not move the profile metric.
+2. **Stale live tick budget (High).** `PERFORMANCE_BUDGETS.tick` is 50 ms while `runPerformanceSuite` measures a live `endPhase` (seed 1 probe 2,926 ms) and the committed full-year baseline is 6,265 ms p95. The `provisional: true` field is carried but does not stop `pass:false`, so the suite is unconditionally red on this hardware rather than detecting changes.
+3. **Two budget authorities diverge (Medium).** The profile compares `grid_night_close` against 100 ms x 3 and full-year `check-budgets` compares real Night close against 53.64 ms x 1.25 (67 ms); one gate is synthetic, the other is real, and the real one is absent from `RELEASE_COMMANDS`.
+4. **No realism activation in the artifact (Medium).** The profile records no `runConfig`/seed/spatial settings, so a profile measured with realism disabled and a profile measured with realism enabled are indistinguishable to the comparator.
 
-### H-1 - the budget is not the gate
+## Fixes
 
-`realism/bench/bench.json` records `fullYear.tick.p95 = 6265.164 ms`; the published
-`PERFORMANCE_BUDGETS` tick limit is 50 ms. `scripts/bench/check-budgets.ts` compares the
-measured p95 only with `baseline.fullYear.tickP95Ms * 1.25` (`:13`, `:101-139`), and the
-baseline is generated from the same bench command. The 50 ms limit is never read by that
-script. `lat.md/validity.md:41` admits 50 ms is provisional, but `PerformanceBudget` has no
-status field, so the code cannot distinguish a provisional limit from an enforced one.
+- Build the profile's `grid_night_close` sample on the live path (`applyGridTickToState` or `closeDayCell` over the real 1 m grid fixture) and use the committed full-year baseline (53.64 ms) or a new measured bound; keep the synthetic helper for unit parity only.
+- Re-baseline `PERFORMANCE_BUDGETS.tick` from the committed reference or make `provisional` a non-blocking advisory that does not make `runPerformanceSuite.pass` permanently false; update the description to match the actual `CANONICAL_SYSTEM_ORDER`.
+- Fold the full-year `scripts/bench/check-budgets.ts` gate into the release path (or align the profile baseline with it) so the real 1 m grid Night close is covered by one authority.
+- Add `seed`, `catalogHash`, `rulesetId`, `spatial` and `realismDomainsActive` fields to `PerformanceProfile` so the comparator can reject cross-configuration profiles.
 
-### M-1 - disjoint authorities
+## Status
 
-`checkBudget('grid_night_close')` throws because the label is absent from
-`PERFORMANCE_BUDGETS`; `checkBudget('tick')` works but no baseline entry exists for `tick`.
-`REQUIRED_PROFILE_LABELS` is a third hand-maintained copy of the baseline keys. Adding a case
-to one list does not update the others, and nothing asserts the sets agree.
-
-### M-7 - p95 is the maximum for the default counts
-
-`percentiles` (`:251-270`) uses index `ceil(0.95*n)-1`: for n=8 (profile default), n=10
-(`measureProfile` default) and n=4 (`measureBudget` default) that index is the last element.
-A single noisy sample sets p95 despite the comment claiming otherwise.
-
-### M-9 - the grid baseline is not the realism workload
-
-The 100 ms p95 baseline is attached to a 1,024-cell, one-layer sliding-window sum
-(`syntheticNightCloseInput`, `:489-508`) timed at one shard. The committed full-year realism
-close is 53.639 ms p95 over 161,800 cells. At the x3 tolerance the profile allows about
-0.293 ms/cell versus the measured ~0.00033 ms/cell - roughly 880x slack if read per cell. The
-multi-shard cost is never timed.
-
-### M-10 - the budget suite cannot block release
-
-`runPerformanceSuite` is called only by `scripts/validity-gates.ts#runSelfCheck` (`:371`);
-`RELEASE_COMMANDS` does not run `--self-check`. Its `provider_day` uses
-`new ScriptedProvider([])` and its `dispatch_round` includes session creation, so neither
-measures what its label claims.
-
-## How to fix
-
-1. One case table with `label`, `maxMs`, `expectedP95Ms`, `required`, `category`,
-   `provisional?`; derive `PERFORMANCE_BUDGETS`, `PERFORMANCE_BASELINE` and
-   `REQUIRED_PROFILE_LABELS` from it and assert consistency at module load (M-1, I-1).
-2. Add `grid_night_close` (and the live full-year case) to the budget table; add baseline
-   entries for `tick`, `observation`, `dispatch_round`, `catalog_load`, `scoring` or document
-   why the labels are intentionally different (M-1, M-9).
-3. In `check-budgets`, fail on the absolute budget as well as x1.25; remove or flag the 50 ms
-   number if it is not enforceable (H-1).
-4. Raise sample counts to at least 20 or use a trimmed estimator (M-7).
-5. Put the budget suite on the release path and measure a real scripted provider day from a
-   pre-created session (M-10).
-6. Drop the second untimed call in `measureBudget` or document it (L-2).
+- Evidence: `docs-verified`, `source-verified`, `runtime-probed` (seed 1 endPhase, bound checks, one-sample profile).
+- Outcome: **fail** — the published profile does not cover the live realism-heavy path, and the live tick budget is stale relative to the committed baseline.

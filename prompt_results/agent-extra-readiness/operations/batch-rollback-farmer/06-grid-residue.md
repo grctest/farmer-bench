@@ -1,42 +1,62 @@
-# Stage 6 — Grid residue
+# 06 — Grid residue
 
-Question: is the deep-cloned grid raster restored with no mutated cells surviving?
+## Question
 
-## What works
+Is the deep-cloned grid raster restored with no mutated cells surviving?
 
-- **source-verified** `cloneGridStore` / `cloneGridEntry`
-  (`runner/session-snapshot.ts:38-63`) deep-clone every `GridFieldEntry`: the SoA `field` typed arrays
-  via `structuredClone`, a fresh `DirtyChunks` with restored bits, sliced thermal arrays, and a cloned
-  `zoneIndexCache`. This is necessary because the grid store holds mutable arrays in place, unlike
-  the immutable `run.state` (`lat.md/design-decisions.md#Immutable state`).
-- **source-verified** `restoreSessionMutable:141-147` clears `session.gridWorld.store`, re-inserts
-  every cloned entry, and clears `rollupCache.entries` so no cached zone mean can reference the
-  rolled-back raster (`lat.md/runner-internals.md:45` documents this). The persisted companion
-  `snapshotFieldGrid`/`restoreFieldGrid` round-trip is described at
-  `lat.md/spatial-realism.md#Grid snapshots`.
-- **source-verified** `get_grid_status` (`tools/registry/grid.ts:138`) exposes `dirtyChunkIds`,
-  `deltaChecksum`, `snapshotId`, a live checksum and `dirtyZones` (:214-251) — enough to notice that
-  dirty chunks changed across a batch.
+## What works (in isolation)
 
-## Gaps
+`cloneGridStore` / `cloneGridEntry`
+(`src/farmbench/runner/session-snapshot.ts`, lines 39–64) deep-clone every
+`GridFieldEntry`:
 
-- **The correct grid reversion is unreachable from the live path.** `invokeBatch:1812-1822` never
-  restores, so grid mutations made by an early call in a failed batch survive. Live caller chain:
-  `providers/session.ts:1191` → `invokeBatch` → `invokeToolInternal` → tool handler mutating
-  `session.gridWorld.store` in place → no restore. The snapshot's grid clone is currently pure
-  overhead: `invokeBatch` uses the snapshot only for phase/round/idempotency metadata (:1800-1806).
-- `gridWorld.lastStats` (`engine/spatial/grid-tick.ts:1860`, read by `get_grid_status` live summary) is
-  **not captured** by `snapshotSessionMutable`, so even a wired restore would leave stale grid
-  telemetry that an agent could mistake for a successful reversion.
-- `get_grid_status.snapshotLayers` read the persisted grid snapshot store, not the in-memory grid world
-  that a batch mutates, so they cannot directly prove the intra-batch raster was restored.
+- `field` via `structuredClone` (preserves typed-array layers);
+- `dirty` rebuilt from `entry.dirty.snapshot()`;
+- `thermalUnweighted` / `thermalCount` via `.slice()`;
+- `zoneIndexCache` via `structuredClone` when present.
 
-## Fix
+`restoreSessionMutable` then clears `session.gridWorld.store`, re-inserts the
+cloned entries, and clears `gridWorld.rollupCache.entries` so no memo can
+reference rolled-back rasters.
 
-- Wire the restore (stage 5) and extend the snapshot with `gridWorld.lastStats` (stage 2).
-- Add a probe that mutates a grid cell in batch call A, fails call B, then asserts the cell value,
-  `DirtyChunks` bits and `liveGrid` checksum equal the pre-batch values.
+`probes/probe-snapshot-restore.seed1.out` (after one `end_phase` to allocate
+the grid) shows the mechanism is exact:
 
-## Evidence
+| | cell `nitrogenKgHa[0]` | checksum |
+|---|---|---|
+| original | `98.53699493408203` | `6764c273` |
+| after direct mutation | `999` | — |
+| after `restoreSessionMutable` | `98.53699493408203` | `6764c273` |
 
-source-verified; no runtime probe.
+This is the correct capture/restore behaviour for the raster.
+
+## What is broken
+
+1. **The restoration is unreachable through the live batch path.**
+   `invokeBatch` snapshots but never restores, so a grid mutation applied by an
+   early step survives any later failing step. The fix is the same as F1:
+   call `restoreSessionMutable` on failure, or stop claiming transactional
+   batches.
+2. **Pending zone-commit deltas are a second, un-captured raster seam.**
+   `queueZoneCommitDelta` writes into module-level maps
+   (`pendingZoneCommitDeltasByWorld`, `src/farmbench/engine/spatial/grid-tick.ts`
+   lines 420–460) that are drained by the next grid tick. They are not part of
+   `SessionMutableSnapshot` and `restoreSessionMutable` does not clear them.
+   Even after wiring restore, a rolled-back zone commit could still be applied
+   on the next Night tick. Snapshot/restore needs a
+   `clearPendingZoneCommitDeltas(session.gridWorld)` step (or the pending deltas
+   must move into `GridWorld`).
+3. **No public observation of the restored raster.** `get_grid_status`
+   (`src/farmbench/tools/registry/grid.ts` order 1.7) exposes a live checksum
+   and, only when a run store is attached, persisted `GridTickSnapshot` records
+   (`readLatestGridSnapshots`). A default session has no persistence, so after a
+   would-be rollback the agent cannot read the pre-batch raster or a
+   "restored" receipt; it can only compare the live checksum by hand.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (dispatcher)`.
+- Outcome: deep clone and restore are correct in isolation; **live batch route
+  does not call them**, and pending zone deltas are an additional seam leak.
+  See findings F1, F3, F5 in [findings-and-fixes.md](findings-and-fixes.md).
+

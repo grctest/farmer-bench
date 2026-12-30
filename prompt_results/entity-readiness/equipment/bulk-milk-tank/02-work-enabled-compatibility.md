@@ -1,37 +1,71 @@
 # Stage 2 — Work enabled and compatibility
 
-**Stage verdict: Fully functional**
+**Status: partial (bind/surface pass; capacity gate and unbinding fail).**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## Tool surface
 
-## End-to-end trace
+`manage_dairy` (`src/farmbench/tools/registry/animal-care.ts:1970`) is the only
+bulk-tank control surface: `bind_tank`, `cool_tank`, `service_cooler`,
+`treat_mastitis`, `clean_spill`, `repair_fire`, `get_dairy_status`.
+It is `domain: 'livestock'`, `phase: 'M/A/E'`, one registry entry, schema
+admitting `action`/`verb`, `herdId`/`herd_id`, `machineId`/`machine_id`,
+`tankTempC`.
 
-| Gate | Evidence class | Exact source / reality |
-|---|---|---|
-| Exposed — construct + milk-storage operations | source-verified | `catalog/equipment.ts#EQUIPMENT_OPERATIONS` (8–30) includes `construct`; the `bulk_tank` row carries `capabilities: ['construct']` and `milk_capacity_l: 2000` (`equipment.json:973`). The tank's storage operation is reached through `manage_dairy` (`tools/registry/animal-care.ts#manageDairy`, order 94.5, `domain: 'livestock'`, `phase: 'M/A/E'`) and `manage_livestock action=collect`, both registered once in `TOOL_REGISTRY` (uniqueness asserted at registry.ts:908). |
-| Exposed — exported schema admits all actions/aliases | source-verified | `manage_dairy` accepts `action`/`verb` aliases via `stringArgAny` (animal-care.ts:1930); `manage_livestock` action table is layered (`tool-plumbing.md# Livestock action tables`), with `collect` in the shared handler. `registry.ts#canonicalizeProviderSchema` + `input-schema-fallbacks.ts` expose the handler surface; `dispatcher.ts#normalizeToolArgKeys` (1361) mirrors snake aliases. |
-| Reachable — bind tank to herd and milking source | source-verified | `manage_dairy action=bind_tank` (animal-care.ts:1965–2008) requires an `equipmentId === 'bulk_tank'` machine and calls `bulkTankServiceable` (`engine/dairy-operations.ts#587`), returning `COOLER_UNAVAILABLE` with `enablingTool: repair_machine` on failure. The milking source is the separate parlor gate in `manage_livestock collect` (registry-livestock.ts:1252–1461: delivered `milking_parlor`, lease-expiry, out-of-service/grounded, capacity and busy-session gates). |
-| Reachable — compatibility gate | source-verified | `engine/machinery.ts#checkMachineConfigure` (849) is the live construct-attachment/header compatibility gate (loader `subTask`, `actualLoadT`/`ratedLoadT`, hp and capabilities), consumed by `tools/registry/machinery-configure.ts#configureMachineToolEntry` (348) and `tools/registry-work-order-activation.ts` (1462). It does **not** bind the tank to a herd — that is `bind_tank`, which is the correct authority for a milk asset; no tank-specific compatibility seam is missing. |
-| Executed — 2,000 L caps what can be held | source-verified | `engine/dairy-operations.ts#BULK_TANK_CAPACITY_L = 2000` (524) and `#bulkTankOccupancyLitres` (550) derive occupancy from unsold `milk` lots + dairy-herd `productUnits` in litres (`MILK_KG_PER_L 1.03`, `milkUnitsToLitres` 534). `manage_livestock collect` (registry-livestock.ts:1559–1583) refuses `TANK_FULL` with `{usedL, capacityL, requiredL, enablingTool: sell_product, enablingArgs: {productId:'milk'}}` instead of minting phantom milk. `bind_tank` returns the same `capacityL: BULK_TANK_CAPACITY_L` (animal-care.ts:2005). |
-| Executed — over-capacity queues/rejects with actionable path | source-verified | `TANK_FULL` is non-destructive (state unchanged) and names `sell_product`; the Night tick also clamps herd `productUnits` to the litre capacity via `milkLitresToUnits(BULK_TANK_CAPACITY_L)` (`engine/livestock-tick.ts:582–590`). |
-| Effective — both operations change real state | source-verified | `bind_tank` persists `herd.tankMachineId`; `collect` either books a `milk` inventory lot at ledger-neutral catalog value (registry-livestock.ts:1772+) or dumps drawn units on a failed block (1690–1737). |
-| Observable | source-verified | `get_dairy_status` reports the bound machine and cooler; `TANK_FULL` discloses the three volumes. Fill/headroom is absent from the primary observation — see **BT-HEADROOM-OBS**. |
-| Settled / durable | source-verified | Occupancy derives from persisted lots and herd buckets, so a sale frees space automatically; invariants run post-invoke (dispatcher.ts:1620) and every tick (tick.ts:117). |
+`bind_tank` (`animal-care.ts:2013`) requires the machine to exist in
+`state.machinery.machines` with `equipmentId === 'bulk_tank'` and to pass
+`bulkTankServiceable` (delivered, not out of service, not grounded, not laid up).
+It writes only `herd.tankMachineId`. There is no compatibility check binding
+tank to a herd beyond "a dairy herd exists"; that is acceptable for this asset.
+
+`checkMachineConfigure` (`src/farmbench/engine/machinery.ts:894`) is the
+implement/header binding gate and is **not** part of the bulk-tank path: the
+tank has no attachment, header or work-order operation. The prompt's "binds the
+tank to a herd and a milking source" is satisfied by `bind_tank` (herd) plus the
+herd's `milkingParlorMachineId` (milking source), not by `checkMachineConfigure`.
+
+## Capacity
+
+`bulkTankOccupancyLitres` (`src/farmbench/engine/dairy-operations.ts:477`)
+derives occupancy from unsold `milk` inventory lots plus each dairy herd's
+`productUnits`, converted pounds → litres through `MILK_KG_PER_L` (1.03).
+It is shared by the collect gate and persisted herd state (`bulkTankUsedL`).
+The tank's catalog `milk_capacity_l` is copied onto the machine at acquisition
+(`milkCapacityL`) and read by the collect gate (`registry-livestock.ts:1565`).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| `construct` and milk storage are catalog-registered | committed-artifact / source-verified | `equipment.json:973`; `equipment.ts#EQUIPMENT_OPERATIONS` |
-| `bind_tank` serviceability gate is live | source-verified | `animal-care.ts#manageDairy` (1965–1991); `dairy-operations.ts#bulkTankServiceable` |
-| `checkMachineConfigure` gates loader construct attachment, not tank binding | source-verified | `machinery.ts#checkMachineConfigure`; `machinery-configure.ts:348` |
-| 2,000 L cap is enforced from persisted volume | source-verified | `dairy-operations.ts#bulkTankOccupancyLitres`; `registry-livestock.ts:1559–1583` |
-| Capacity number is not catalog-only | source-verified | `livestock-tick.ts:582–590` Night clamp + collect gate |
+| Exposed | Pass | One `manage_dairy` entry admitting all handler actions/aliases. |
+| Reachable | Pass | Requires a delivered serviceable tank; failure is explicit (`COOLER_UNAVAILABLE`). |
+| Executed | Pass | `bind_tank` persists `tankMachineId`; `cool_tank`/`service_cooler` debit cash and write herd seam. |
+| Effective | Partial | Binding drives real cooling (`coolerForHerdWithTank`); capacity gate is weak (F-TANK-02). |
+| Observable | Partial | `get_dairy_status` returns temp, cooler, dump share, bound id; no fill/headroom (F-TANK-06). |
+| Recoverable | Fail | No unbind action; `sell_machine` sends the agent to `manage_dairy` for a non-existent unbind (F-TANK-04). |
+| Settled | Pass | Paid actions post one integer-cent ledger entry. |
 
-## Findings and notes
+## Key code paths
 
-- **BT-HEADROOM-OBS** (Medium, open) applies here: the agent learns occupancy only through the `TANK_FULL` rejection, not from grounding observations. Fix in `engine/observe.ts#buildObservation` + `animal-care.ts#manageDairy get_dairy_status` (see `findings-and-fixes.md`).
-- **BT-REPAIR-ACCEPTS-MILK** (Medium, open) is cross-referenced from stage 7: `bind_tank` gates serviceability, but the collect fallback tank selection does not (see stage 7).
-- Clarification: a capacity number only in the catalog would be a finding; here it is consumed by two live gates.
+- `bulkTankServiceable` (`dairy-operations.ts:514`) gates binding/collect.
+- Collect gate `registry-livestock.ts:1490` → `COOLER_UNAVAILABLE` on a
+  bound-but-unserviceable tank; `15xx` → `TANK_FULL` only when pre-collect
+  occupancy already exceeds capacity.
+- `registry-livestock.ts:1550-1590` compares `usedL` to `tank.milkCapacityL`
+  before drawing from the herd bucket (the draw moves bucket → inventory; total
+  occupancy is unchanged), so the gate cannot see an over-capacity projection.
 
-Back to [pack index](README.md).
+## Findings
+
+- **F-TANK-02 (Medium):** tank capacity is not enforced at production. Daily
+  milk accrues into `herd.productUnits` with no capacity check; the only clamp
+  is `Math.min(heldUnits, milkLitresToUnits(tankCapacityL))` in
+  `finalizeHerdTick` (`src/farmbench/engine/livestock-tick.ts:588-594`), which
+  silently discards the excess with no notice, no `TANK_FULL` code and no ledger
+  loss. `TANK_FULL` is effectively unreachable with a single bound herd.
+- **F-TANK-04 (Medium):** `bind_tank` writes `tankMachineId` but nothing clears
+  it (no unbind action); `sell_machine` refuses a herd-referenced tank with
+  `enablingTool: 'manage_dairy'`, which has no unbind action.
+- **F-TANK-06 (Medium):** `buildObservation` publishes `tankTempC` and dump
+  share per dairy herd but not fill/headroom; fill exists only through the
+  stale `herd.bulkTankUsedL` snapshot in `get_machinery_status`.

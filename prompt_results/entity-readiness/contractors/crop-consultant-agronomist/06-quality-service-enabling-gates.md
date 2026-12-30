@@ -1,63 +1,62 @@
-# Stage 6 - Quality of service and enabling-tool gates
+# Stage 6 — Quality of service and enabling-tool gates
 
-**Stage verdict: Partially functional.** The brief gate, `crop`-topic scope,
-conflict disclosure and the downstream label/PHI/REI gates are all enforced,
-and no caller-supplied diagnosis can bypass them. But the "service" itself is
-not a diagnosis: the reply never reads the field, so quality is a length
-function plus a seeded draw.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+The 12-character brief gate, `crop` topic scope, out-of-scope `VALIDATION_ERROR`
+and conflict disclosure all enforce in `requestConsultation` /
+`consultationAlerts`. Label, PHI/REI and enabling `spray_field` gates still
+apply to a real treatment, and a caller-supplied diagnosis cannot bypass them.
+The gap is in the recovery/quality path after a conflict hold is cleared
+(AGRO-01, AGRO-02).
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| `MIN_BRIEF_CHARS = 12` enforced | `consultation.ts` 105, 412-415 | SV | Pass |
-| `crop` topic scope enforced | `SPECIALIST_TOPICS.agronomist = ['crop']` 164; check 386-398 | SV | Pass |
-| Out-of-scope topic returns `VALIDATION_ERROR` | 383-398 (unknown topic 383-385; wrong specialist 386-398) | SV | Pass |
-| Conflict surfaced before accepting `treat` | tool description line 165; status `conflict` field 234; record `conflictOfInterest` 518; alert field 1439 and message 1492 | SV | Pass |
-| Label/PHI/REI and enabling `spray_field` gates still apply | `spray_field` -> `createSprayWorkOrder`; `sprayLegalContextWithBuffer`, `checkStandardSprayBlocks`, `checkZoneSprayBlocks` (`registry-work-orders.ts` 2204-2252); blocking taxonomy in `work-order-label-checks.ts` per `tool-domains.md` line 45 | SV | Pass |
-| A caller-supplied diagnosis cannot bypass those gates | consult suggestion is not a spray argument; the spray gate reads the persisted record, and label blocks are independent of it (`field-work-resistance.ts` 220-255 runs before label checks) | SV | Pass |
-| Quality is a real function of the brief's content | only `trimmed.length` enters `briefQuality` (497); the brief text is stored but never parsed | SV | Fail (AGR-AUD-01) |
-| The service can produce a treatment recommendation | conflict conversion 694-700 makes `treat`/`change_plan` unreachable for `crop` | SV | Fail (AGR-AUD-02) |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| `MIN_BRIEF_CHARS = 12` | `manage_consultation action=request` (`brief`/`question`) | schema requires one alternative | trimmed length < 12 → `VALIDATION_ERROR` before fee | no record | n/a | no posting | `engine/consultation.ts#MIN_BRIEF_CHARS`, `#requestConsultation` | source-verified |
+| `crop` topic scope | same (`topic`/`subject`) | schema requires one alternative | `SPECIALIST_TOPICS.agronomist = ['crop']`; a valid topic outside scope (e.g. `finance`) → `VALIDATION_ERROR` with `{field:'topic', reason:'topic outside specialist scope', specialistId, topic}`; an unknown topic → `VALIDATION_ERROR` | no record | `status` shows `topics: ['crop']`; tool description lists Crop: 15000c/3d/0.86/0.12 | no posting | `engine/consultation.ts#SPECIALIST_TOPICS`, `#requestConsultation` | source-verified |
+| Conflict surfaced before treatment | `manage_consultation action=status`; `get_observation`; tool description | 92.6 | `conflict: true` in `specialists[]`; tool description states "0.12 disclosed bias" and "resolve_second_opinion clears a conflict-verification spray hold" | `conflictOfInterest` (booking) and `conflictNoted` (reply) persisted | advice alert message appends `(conflict disclosed)` and carries `conflictOfInterest: true`; `conflictOfInterest` is exposed on the `AlertObservation` | n/a | `engine/consultation.ts#consultationAlerts`, `#advanceConsultationNight`; `engine/observe.ts#AlertObservation` | source-verified |
+| Conflict drives `seek_second_opinion` | same | n/a | low confidence (< 0.6) → `seek_second_opinion`; and for `conflict && topic in {crop,nutrition}`, any confident `treat`/`change_plan` is rewritten to `seek_second_opinion` | `conflictNoted: true`; suggestion membership invariant | alert names `manage_consultation action=resolve_second_opinion`; `sprayThresholdBlock` returns `BELOW_ACTION_THRESHOLD` | n/a | `engine/consultation.ts#advanceConsultationNight`; `tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
+| Label / PHI / REI gates on real treatment | `spray_field` (closed schema with rate/product/field args) | `field-work.ts` order 15, phase `M/A/E` | `createSprayWorkOrder` + spray effect enforce label max-rate, PHI/REI/plant-back/buffer and (strict mode) pollinator/wind/rainfast/inversion; `sprayThresholdBlock` runs before creation | work order + `pesticidePhiUntilDay`/REI stamp persisted | `LABEL_RATE_EXCEEDED`, `ZONE_PHI_BLOCKED`, `LABEL_VIOLATION`, `BELOW_ACTION_THRESHOLD` | treatment costs post once at execution | `tools/registry/field-work.ts#spray_field`; `tools/registry-work-orders.ts#createSprayWorkOrder`; `engine/crop-operations.ts` | source-verified |
+| Enabling spray gate | `spray_field` | same | `sprayThresholdBlock`: no fresh matching scout (for crops with a pest profile) → `ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED`; non-treating scout → `BELOW_ACTION_THRESHOLD`; held crop consult → `BELOW_ACTION_THRESHOLD` | scouting history; consult record | `enablingTool` names `scout_field` or `manage_consultation action=resolve_second_opinion` | n/a | `tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
+| Caller diagnosis cannot bypass | `spray_field` schema | closed schema (`additionalProperties: false`) | handler ignores a caller `suggestion`/`confidence`; the gate reads only persisted `consultations` and `scoutingHistory` | none | rejection leaves state unchanged (no work order) | no posting | `tools/registry/field-work.ts#spray_field`; `tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation action=request`; `spray_field` for the downstream action | SV |
-| Exact schema | request alternatives 120-160; spray schema `schemaWithExtraArgs('spray_field','field_work',ZONE_SCOPE_PROPERTIES)` (`field-work.ts` 377-381) | SV |
-| Registration/availability | `manage_consultation` M/A/E; `spray_field` M/A/E, domain `field_work` | SV |
-| Handler | consult 174-210; spray 382-464 | SV |
-| Engine mutation | consult record + fee; spray creates a work order (`createSprayWorkOrder`) | SV |
-| Scheduler/Night caller | reply at `finance-system.ts` 184; spray completion by scheduler | SV |
-| Persisted state | `ConsultationRecord`; `WorkOrderState` with `effectData.kind='spray_field'` | SV |
-| Observation/alert | conflict on consult alert; pest/scouting alerts are separate (`pests.ts` 735-800) | SV |
-| Ledger/NAV | fee 15,000c at booking; spray costs at completion | SV |
+1. **Scope validation precedes charge.** `requestConsultation` checks
+   `CONSULT_TOPICS` then `SPECIALIST_TOPICS[specialistId]`; for an agronomist
+   only `crop` passes. The `VALIDATION_ERROR` payload names the field and reason.
+2. **Conflict is visible three ways.** (a) The tool description states the
+   disclosed bias and the conflict-verification hold; (b) `status` lists the
+   specialist with `conflict: true`; (c) the advice alert carries
+   `conflictOfInterest` and appends "(conflict disclosed)" to the message.
+3. **The spray gate is state-derived.** `sprayThresholdBlock` finds the latest
+   fresh agronomist crop consult. If it is `seek_second_opinion` or low
+   confidence, and `secondOpinion.cleared !== true`, the gate refuses with
+   `BELOW_ACTION_THRESHOLD` and names `manage_consultation action=resolve_second_opinion`.
+   A caller supplied `suggestion: 'treat'` does not change persisted state and
+   does not satisfy the gate.
+4. **Recovery path.** `manage_consultation action=resolve_second_opinion` writes
+   `secondOpinion` (from the free `extension_bulletin` draw, or a supplied
+   second paid consult) and `cleared` satisfies the gate.
+5. **Label gates remain.** `createSprayWorkOrder` (and the spray effect) apply
+   the product label's PHI/REI/max-rate/plant-back/buffer, independent of any
+   consultation.
+6. **Ordering.** `sprayThresholdBlock` runs before label checks in the
+   `spray_field` handler, so a held consult refuses with a specific
+   `BELOW_ACTION_THRESHOLD` result instead of an unrelated label error.
 
-## Detail
+## Defects touching this stage
 
-The quality ceiling is `accuracy * briefQuality - bias` before the seeded
-term: 0.74 at best for the agronomist, with a ±0.1 draw. The brief's *content*
-is never examined - "my corn has rust" and "my corn is fine" of equal length
-produce identical quality. The only way quality improves is a longer brief up
-to the clamp.
-
-The conflict is disclosed on three surfaces, and the conversion to
-`seek_second_opinion` means the agronomist cannot hand the agent a
-self-serving `treat` label. That is a real strength of the current design. It
-also means the specialist's advertised treatment role is empty (AGR-AUD-02).
-
-## Findings touching this stage
-
-- **AGR-AUD-01 (High)** - quality is length-only and ungrounded.
-- **AGR-AUD-02 (High)** - treatment outcomes unreachable.
-- **AGR-AUD-09 (Low)** - `treat` names `spray_field` without its scouting
-  prerequisite.
-
-## Not re-probed
-
-No spray was booked. The gate order is read from source: scouting -> consult
-hold -> resistance -> label rate -> duplicate -> work order creation.
+- **AGRO-01 (Medium):** after `secondOpinion.cleared === true`, `consultEnablingTool`
+  still returns `manage_consultation action=resolve_second_opinion` (a call that
+  now returns `PRECONDITION_FAILED`) and the `consult:<id>:advice` alert still
+  reports `suggestion: 'seek_second_opinion'`.
+- **AGRO-02 (Medium):** `resolveSecondOpinion` uses the `extension_bulletin`
+  source (cost 0, lag 3 days, 0.25 owner-hours) but charges no fee, owner hours
+  or wait, and the confidence draw is keyed on the clock day so a failed clear
+  can be re-rolled for free the next day.
+- **AGRO-04 (Low):** `sprayThresholdBlock` has a `conflictHold` branch for a
+  confident `treat`/`change_plan` suggestion; because `advanceConsultationNight`
+  rewrites those to `seek_second_opinion` for the conflicted agronomist, the
+  branch is reachable only from legacy/synthetic records.

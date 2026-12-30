@@ -1,91 +1,84 @@
-# Stage 6 - Audit failure: does a failed audit revoke the certificate and remove the premium?
+# 06 — Audit failure
 
-**Question:** fail an audit under `--seed 1`; is the certificate revoked and the premium
-removed on the next sale?
+**Question:** fail an audit under `--seed 1`; is the certificate revoked and the premium removed on the next sale?
 
-## What the design docs promise
+## Audit authorities
 
-`lat.md/compliance-trade.md#Certifications`: `certificationAuditFires` runs audits,
-`suspendCertification` penalizes failures, and "a failed audit can zero the paid premium even
-while a definition is active". `lat.md/community-welfare.md#Community standing` ties
-neighbour standing to local access. The tool description
-(`tools/registry/certification.ts:88`) says audits are seeded by the run seed and cannot
-be booked or scheduled.
+- Draw: `certificationAuditFires` (`src/farmbench/engine/certifications.ts:654`) draws
+  `uniform(seed, 'events', yearIndex, phaseCoordinate(yearIndex,'night','certification',appId), 0)`
+  and fires when the draw is below `audit_probability_pct/100`. The day is deliberately **not**
+  in the coordinate, so the draw is one annual chance per application-year.
+- Persistence: `certificationAuditDecision` (`:697`) writes a fired/skipped outcome marker once
+  per application-year (`certification_audited:<app>:<year>:fired|skipped`), so retrying a sale
+  cannot re-roll a missed draw.
+- Suspension: `suspendCertification` (`:1033`) sets `status: 'suspended'`,
+  `lastAuditPassed: false` and a 365-day `suspendedUntil` window.
+- Fine: `settleCertificationFraudFines` (`:764`) posts
+  `INSPECTION_FINE_CENTS.certification_fraud = 50000` (`compliance.ts:887`) to `fines`/`cash`
+  (any unpaid remainder to `accounts_payable`) and marks the violation inspected.
+- Triggers: the nightly sweep `auditCertificationsNight` (`:839`) is called from
+  `settlementSweepsNight` (`src/farmbench/engine/finance/lending-night.ts:181`) whenever any
+  certification application exists. `resolveCertificationSale` runs the same decision at a
+  sale attempt for incomplete records.
 
-## The two audit surfaces
+## Seed-1 failure (runtime-probed)
 
-**Nightly** - `engine/finance/lending-night.ts:132-144` calls
-`certifications.ts#auditCertificationsNight` (`:748-849`) once per Night:
+Seed-1 draw for application id `CERT-0-90-1`:
 
-- For each active application with incomplete records, the yearly marker
-  `certification_audited:<appId>:<year>` is checked (`:776-783`) and written.
-- One draw `certificationAuditFires(seed, appId, definition, clock)` (`:785-790`,
-  `:630-649`) decides the year.
-- A fired draw suspends (`:814-819`), records a `certification_fraud` violation
-  (`:820-823`) and posts the 50,000-cent fine (`settleCertificationFraudFines`, `:666-730`,
-  `INSPECTION_FINE_CENTS.certification_fraud` at `engine/compliance.ts:829`).
+- `organic_transitional` (35%) fires (`draw < 0.35`); `local_csa` (10%) also fires for this id.
+- `CERT-0-91-1` (`organic_transitional`) does **not** fire — that arm is the "missed draw"
+  counter-example.
 
-**Sale-time** - `resolveCertificationSale` (`:1154-1180`) draws the same function for every
-active claim with incomplete records on **every sale**, with no marker check.
+Arm `CERT_NO_RECORDS` (enrol day 90, no records filed):
 
-**Suspension** - `suspendCertification` (`:929-952`) sets `status: 'suspended'`,
-`lastAuditPassed: false` and `suspendedUntilDay/YearIndex = today + 365`. `certificationStatus`
-(`:84-92`) reports suspended until that date, so `activeCertifications` excludes it from every
-sale outlet and every channel gate for the rest of a 365-day run. `reinstate_certification`
-(`tools/registry/compliance.ts:1042-1187`) can lift it for a fee equal to the enrolment fee.
+- after `plant_field` ticks: `status: certified`;
+- after harvest ticks / Night sweep: `status: suspended`, violation
+  `{ kind: 'certification_fraud', fineCents: 50000, inspected: true }`;
+- first sale after suspension: `sell_spot` `OK`, **no `certificationPremiumPct`**, effective
+  price 385c (same as BASE), gross 616,385c. The premium is removed;
+- `get_certifications`: `status: suspended`, `lastAuditYearIndex: 0`,
+  `lastAuditPassed: false`, `recordsComplete: false`.
 
-## Fixed-seed probe (`--seed 1`)
+Arm `CERT_FIELD_RECORD` (attempted field record refused, see F1) reproduces the same
+suspension and fine.
 
-`certificationAuditFires` = `uniform(seed, 'events', day, rngPhaseCoordinate(yearIndex,
-'night', 'certification', appId), 0) < probability`. Computed with
-`src/farmbench/core/rng.ts` for the first transitional application `CERT-0-1-1`
-(created day 1, id format `CERT-<year>-<day>-<n>` at
-`tools/registry/certification.ts:154`):
+Arm `CERT_SKIPPED_DRAW` (application id `CERT-0-91-1`, incomplete records):
 
-| day | draw | 0.35 threshold |
-|---|---|---|
-| 1 | 0.4694 | skip (Night audit day-1 marker written) |
-| 2 | 0.5315 | skip |
-| 3 | 0.0324 | **fires** |
-| 5 | 0.0609 | **fires** |
-| 10 | 0.2830 | **fires** |
+- stays `status: certified` (draw missed, no suspension, no fine);
+- every sale returns `premiumWithheldReason: "No 9% certification premium paid: records incomplete for [CERT-0-91-1]"` and pays base 385c.
 
-Second application `CERT-0-1-2`: day 3 draw 0.1545 (fires), day 4 0.2302 (fires).
+Arm `LOCAL_CSA_FAIL` (local_csa, incomplete records, night draw fires):
 
-Reproduce:
+- `get_market_channels` initially `gateSatisfied: true`; after the Night audit
+  `status: suspended`, fine 50,000c; `sell_direct food_hub` → `CERTIFICATION_REQUIRED`
+  (see `07-channel-access.md`).
 
-```sh
-bun -e "import { uniform, rngPhaseCoordinate } from './src/farmbench/core/rng.ts'; for (const d of [1,2,3,5,10]) console.log(d, uniform('1','events',d,rngPhaseCoordinate(0,'night','certification','CERT-0-1-1'),0))"
-```
+## Gaps found
 
-**Observed under seed 1:** the day-1 Night audit is a skip, but a day-3 sale of a covered crop with incomplete records is caught deterministically: the claim is suspended, a 50,000-cent fine is posted (cash or accounts payable), the sale pays 0 certification premium, and every later sale pays 0 until reinstatement. The removal half of the mechanic is real. The "revocation" is a 365-day suspension plus an optional paid reinstatement.
+- **F1 (HIGH)**: a field-only certification cannot be audited cleanly because field evidence is
+  refused — see `findings-and-fixes.md`.
+- **F3 (MEDIUM)**: a clean audit is never *recorded*. Both audit paths `continue` when
+  `certificationRecordsComplete` is true, so `lastAuditPassed` stays undefined for every
+  compliant claim; the only writer of `lastAuditPassed: true` is `reinstateCertification`.
+  In the current model "passing an audit" is not a reachable state.
+- **F4 (MEDIUM)**: `get_certifications` reports `expectedRecords: 0` while suspended
+  (`certificationExpectedRecords` returns 0 unless `certified`), concealing the 2 records the
+  claim still owes.
+- **F6 (LOW)**: the suspension and fine are not surfaced as a `notices` row. In every suspended
+  arm `get_observation.alerts` filtered on `/certif|audit|suspens/i` was `[]`. The agent can
+  only learn from `get_certifications` or the compliance requirement row.
 
-## What works
+## Reinstatement (source-verified, not probed)
 
-- A caught audit zeroes the premium for that sale and all later sales, at every outlet.
-- The fine is posted once and the violation is marked inspected so the Night inspection
-  lottery (`engine/finance/compliance-night.ts:14-111`) skips it.
-- The suspension is visible in observation and `get_certifications`, and reinstatement is a
-  real, priced tool.
+`reinstate_certification` (`src/farmbench/tools/registry/compliance.ts:1053`) lifts a suspension
+for `certificationReinstatementFeeCents` (`fee_cents_per_acre * acres`) and restores
+`lastAuditPassed: true`. It is listed as the `enablingTool` on the compliance requirement row and
+on the observation alert `certification:<id>:reinstatement` (`observe-alerts.ts:978–983`).
 
-## What is broken
+## Evidence class
 
-- **F-02 (High):** the yearly draw is taken on the first incomplete Night - normally the
-  enrolment Night - so later record-keeping cannot prevent it; and the sale path re-rolls
-  the same 35% per sale day (`1 - 0.65^saleDays` over a season), which the published
-  `auditProbabilityPct` does not describe.
-- **F-05 (Medium):** a skipped Night draw still writes `lastAuditPassed: false`
-  (`auditCertificationsNight:791-802`), so the readout says the audit failed when it never ran.
-- **F-03 (Medium):** reinstatement drops the filed `records` and sets `lastAuditPassed: true`
-  (`reinstateCertification:990-1008`), so the paid recovery leaves the claim
-  record-incomplete and reports a pass that never happened.
-- **F-07 (Medium):** no expiry writer, so the certificate can never lapse naturally.
-- No `CERTIFICATION_SUSPENDED` notice is pushed by the Night path; the agent must notice the
-  status change in the next observation.
-
-## Fix
-
-Take one draw per application-year inside a published window after records can be filed,
-share the marker between Night and sale surfaces, report skip/fail distinctly, and preserve
-records through reinstatement. See
-[findings-and-fixes.md](findings-and-fixes.md#f-02-high---audit-draws-are-scheduled-before-records-can-exist-and-re-roll-per-sale-day).
+- `runtime-probed` (seed 1): `CERT_NO_RECORDS`, `CERT_FIELD_RECORD`, `CERT_SKIPPED_DRAW`,
+  `LOCAL_CSA_FAIL`.
+- `source-verified`: `certifications.ts#certificationAuditFires`,
+  `#certificationAuditDecision`, `#suspendCertification`, `#settleCertificationFraudFines`,
+  `#auditCertificationsNight`; `lending-night.ts:181`.

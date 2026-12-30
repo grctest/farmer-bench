@@ -1,38 +1,96 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Stage verdict:** Not functional as a year-scoped, full-cost flower profit loop. A deterministic season path exists (cut labour, graded sales, cooler nights, ledger, NAV and invariants all survive ticks), but the budget is not year-scoped (FBE-02), re-expenses capital (FBE-03), omits required cost lines (FBE-04), corrupts partially sold lot value (FBE-07), and the demand cap is bypassable (FBE-01). Economic viability is **not verifiable** without an authorized fixed-seed run.
+## Scope
 
-**Persona:** seed `1`, default ruleset, standard opening scenario, 365-day horizon; second season for year-boundary reconciliation. No fixed-seed dispatcher probe was run; runtime **not re-probed**.
+Reconcile a fixed-seed 365-day flower year end to end: four graded cuts of each
+crop, seed/plug, fertility, cutter hire, per-cut labour, cooler nights,
+grading/packing/packaging, cull loss, demand-capped sales, receivables, cash and
+NAV; repeat a second season to prove costs, assets and margin persist and
+reconcile at the year boundary; report technical support and economic viability
+separately.
 
-## End-to-end trace (source-derived intended path)
+## Verdict
 
-1. Four graded cuts of `cut_flowers` and three of `sunflower_flowers`: `flower-contract.ts#flowerHarvestReady`, `crop-completion.ts` (whole-field) and `crop-zone-commit.ts` (zoned) mint one `-cutN` lot per cut with flower grade and integer bunch quantity; `flowerCutting.cutsThisYear` is the persisted counter.
-2. Seed/plug and fertility: planting/nutrient ledger paths post cash, but **no flower budget line** (FBE-04).
-3. Cutter hire + per-cut labour: `postFlowerCutLabour` books hours/pay; owner fallback posts cash labour; leased cutter hire not in budget (FBE-04).
-4. Cooler nights, grading/packing/cull: `postFlowerCoolerOperatingCost` nightly; `processValueAddedBatch` packaging; `disposeFlowerLot` paid cull; build capital re-expensed (FBE-03).
-5. Demand-capped sales: `settleFloristDemand` (one outlet, FBE-01; schema gap FBE-05) plus direct channels (uncapped) post `cash`/`crop_sales` once.
-6. Receivables/cash and NAV: `postLedgerEntry` single posting; `computeNav`/`scoreFarmRun` reconcile; stale cull value inflates inventory (FBE-07), cooler basis double in `structures` (FBE-10).
-7. Year boundary: `flowerDemandRolloverSnapshot` and invariant checks keep settlement keys/counter seams stable; **budget postings are not year-filtered** (FBE-02), so year 2 inherits year 1.
-8. Invariants: `runTick` → `assertSummaryInvariants` always, `assertStateInvariants` on validate cadence → `assertExtendedSubSeams` validates `flowerDemand`/`flowerCutLabour`.
-9. Observation: `flowerEnterpriseObservation` reaches `buildObservation` (activity-gated), so the agent sees a margin each tick.
+**Not verifiable** for the full 365-day economic run (no fixed-seed dispatcher
+probe was executed). Source analysis establishes partial technical support and
+several defects; it does not establish enterprise profitability.
+
+- Technical support: **Partially functional** (source-verified); see stages 1–10.
+- Economic result: **not established**; no seed's flower-year profitability is
+  claimed. The scripted bunch/ac gross is not used as proof of profitability.
+
+## Persona / baseline declared
+
+- Seed: `'3'` (reference fallback seed; lens seed list `['2','3','1']`), ruleset
+  `standard`, opening scenario `standard` farm from `buildStartingState`, horizon
+  365 crop-days (1,460 ticks).
+- No public-dispatcher probe was authorised or run; no `bun test` or live model
+  provider was used.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Evidence | Class |
 |---|---|---|
-| Deterministic cut lifecycle and counters | `flower-contract.ts#flowerHarvestReady/#createFlowerCuttingState`, `crop-completion.ts` | source-verified |
-| Single posting + ledger reconciliation | `ledger.ts#postLedgerEntry`, `scoreFarmRun` | source-verified |
-| Invariants survive tick/year boundary | `tick.ts#runTick:109-118`, `invariants.ts#assertStateInvariants`, `invariants-extra.ts:3215-3275` | source-verified |
-| Rollover snapshot pins demand keys/cull | `flower-enterprise.ts#flowerDemandRolloverSnapshot` | source-verified |
-| Year-1 postings leak into year-2 margin | `salePostings`/`cullLossPostings`/`labourLedgerPostings`/`coolerCostCents` | source-verified (FBE-02) |
-| Capital build re-expensed each year | `coolerPostings`/`coolerCostCents` | source-verified (FBE-03) |
-| Full cost stack incomplete | `FlowerCostProvenance.line`/`costStack` | source-verified (FBE-04) |
-| Second season inherits stale lot value | `settleFloristDemand:583-613` | source-verified (FBE-07) |
-| Profitability from catalog bunch/ac gross | `economics.ts#grossRevenueCentsPerAcre` (advisory only) | source-verified — not proof of realised margin |
+| Fixed-seed 365-day flower run | Not run. Source offers a complete cut->cooler->sale loop, but no runtime artefact was produced in this pass | not verifiable (runtime) |
+| Four graded cuts of each crop | Catalog has 4 windows for `cut_flowers` and 3 for `sunflower_flowers`; `flowerCutCycleForYear`/`cutsThisYear` persist the cut counter; zoned harvest mirrors `-cutN` lots and history; rollout replay guard `assertFlowerCutRolloverReplay` | source-verified |
+| Per-cut labour | `postFlowerCutLabour` on both whole-field and zoned completion; `flowerCutLabour.postings` keyed by crop/year/cut/scope | source-verified |
+| Seed/plug & fertility | live ledger + agronomy paths, but omitted from the enterprise budget (**FBE-07**) | source-verified |
+| Cutter hire | `lease_machine`/`leaseMachineCostCents` and `flower_cutter` machine exist, but cost not attributed to the flower budget (**FBE-07**) | source-verified |
+| Cooler nights | `postFlowerCoolerOperatingCost` posts once per structure/year/day via Night automation; cooler asset counted once in NAV | source-verified |
+| Grading/packing/packaging | post-harvest `flower_grading` line and value-added bouquet/wreath/dried lines exist; costs not fully attributed (**FBE-13**) | source-verified |
+| Cull loss | grade ladder + cull channel + `disposeFlowerLot` cost; partial-settlement cull has no write-down (**FBE-10**) | source-verified |
+| Demand-capped sales | annual cap live at `settle_florist_demand`; bypassable at other outlets (**FBE-08**) | source-verified |
+| Single cash posting | `postLedgerEntry` once-keyed; lien missing at `settle_florist_demand` (**FBE-09**) | source-verified |
+| Year-boundary persistence | `flowerDemandRolloverSnapshot` keys by `${yearIndex}:${crop}:${day}`; `assertFlowerCutRolloverReplay` guards cut replay; no year-scoping in `flowerEnterpriseBudget` revenue/cooler/cull (**FBE-11**) | source-verified |
+| Second-season repeatability | Cut-cycle and demand keys are year-indexed; the budget's cross-year leakage means second-season margin is not clean without **FBE-11** fix | source-verified (defect) |
+| Invariants on tick/read | `assertStateInvariants` validates ledger parity, unique flower demand and cut-labour keys, lot bounds; `invariants-extra.ts` flower demand/cut labour rules | source-verified |
+| Observation survives tick | `buildObservation` recomputes `flowerEnterprise` from persisted state each round; notices are stable-id deduplicated | source-verified |
+| Cash/NAV reconcile | `finance.cashCents` = ledger cash balance; NAV computed from ledger-consistent state; cooler asset not double-counted | source-verified |
+| Profitability | Not established; screenshot/scripted gross is not a margin; contract artifacts are not proof of today's runtime | not verifiable |
 
-## Technical support vs economic viability
+## Complete trace
 
-- **Technical support:** Partially functional — the cut→sale→ledger→NAV→observation chain executes on paper, but year scoping, full-cost completeness, single-outlet demand and stale-value defects prevent a clean, repeatable, auditable annual flower margin.
-- **Economic viability:** Not verifiable. The catalog bunch-per-acre gross (`7,800,000 c/ac` cut flowers, `4,860,000 c/ac` ornamental sunflowers) is a provisional `estimate`/`low` indicator, not realised margin; no authorized fixed-seed 365-day run was performed, and one seed would not establish enterprise profitability regardless.
+- **Public tools / actions:** plant (`plant_field`), cut harvest
+  (`harvest_field`/work order), hold (`manage_storage action=hold_flowers`),
+  process (`process_value_added_batch`/`process_harvest_lot`), sell
+  (`settle_florist_demand`/`sell_direct`), discard (`dispose_flower_lot`), read
+  (`get_flower_enterprise_budget`/`get_observation`/`get_nav_breakdown`),
+  advance tick (`advance_one_day`/`end_day`).
+- **Schema / registration / availability:** all tools registered in
+  `TOOL_REGISTRY` with phase gates; workflow can start from an opening farm
+  (no hidden prerequisite for the flower loop beyond a built cooler and a hired
+  cutter/crew for labour).
+- **Handler / engine mutation:** the ledger is the single economic authority;
+  `flowerEnterpriseBudget` aggregates it; `flowerDemand` and `flowerCutLabour`
+  persist the operational counters.
+- **Scheduler / Night:** `runTick` → phase systems → `dailyLaborCycle` →
+  `advanceFlowerEnterpriseNight`; all cut settlements and cooler operating
+  postings are once-keyed by year/day.
+- **Persisted state / invariants:** `assertStateInvariants` at tick/read;
+  `flowerDemand`/`flowerCutLabour` invariants in `invariants-extra.ts`;
+  ledger balanced checks.
+- **Observation / alert:** `flowerEnterprise` budget (revenue, cost stack,
+  margin, cull share, demand headroom), cooler view, expiry/settlement notices.
+- **Ledger / NAV:** one posting per sale/cost; end-of-year `computeNav` and
+  `terminalNavAssessment`; `scoreFarmRun` uses them.
+- **Exact source symbols:** `flower-enterprise.ts#flowerEnterpriseBudget`,
+  `#flowerDemandRolloverSnapshot`, `#advanceFlowerEnterpriseNight`;
+  `crop-zones.ts#assertFlowerCutRolloverReplay`; `scheduler/index.ts` seed post
+  and cut completion; `labor-system.ts#runNightDomainPasses`;
+  `tick.ts#runTick`; `state/invariants.ts#assertStateInvariants`;
+  `scoring.ts#computeNav`, `#scoreFarmRun`, `#terminalNavAssessment`;
+  `state/nav.ts#terminalNavCents`.
 
-**Gates:** Exposed ⚠ (FBE-05) · Reachable ✓ · Executed ✓ · Effective ✗ for full-cost year margin (FBE-02/03/04) · Observable ✓ · Settled ⚠ (FBE-02/07) · Repeatable ✗ for a clean second-season margin.
+## What would change the verdict
+
+A fixed-seed 365-day dispatcher run (two consecutive seasons) that:
+1. plants and cuts four graded crops, holds them in a cooler, sells within the
+   annual demand cap and disposes of cull;
+2. reconciles the enterprise margin to ledger postings (including seed,
+   fertility, labour, cutter hire, cooler, grading, packing and cull);
+3. confirms NAV at year boundaries counts the cooler and grading line once and
+   carries the enterprise's cash/receivables correctly.
+
+The source defects **FBE-07…FBE-13** must be fixed and covered by positive
+(profitable, fully reconciled) and negative (caller price, over-demand, lien,
+cull-as-a) regression scenarios before the economic result can be claimed.

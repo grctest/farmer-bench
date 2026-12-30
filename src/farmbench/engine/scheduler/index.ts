@@ -1,5 +1,5 @@
 /** Coordinates work-order planning, capacity checks, and scheduled execution. */
-import { CONTRACTOR_SERVICE_FOR_OPERATION } from '../contractor-capacity.ts';
+
 import type { EquipmentCatalog } from '../../catalog/equipment.ts';
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
@@ -8,13 +8,14 @@ import { compareCodeUnits } from '../../core/canonical.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { runNightAutomations } from '../automation.ts';
 import type { SimClock } from '../clock.ts';
+import { CONTRACTOR_SERVICE_FOR_OPERATION } from '../contractor-capacity.ts';
 import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
 import { applyFieldOperationCompletion } from '../crop-operations.ts';
 import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { foremanCanAssignOrder } from '../delegation.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
-import { WILDFIRE_SMOKE_INDEX } from '../events.ts';
+import { isEventActive, WILDFIRE_SMOKE_INDEX } from '../events.ts';
 import { isForageBaleBlockedResult } from '../forage.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { infrastructureFieldGate } from '../infrastructure-service.ts';
@@ -77,9 +78,14 @@ import {
   rollTaskAttendance,
 } from '../task-assignments.ts';
 import type { TickSystem } from '../tick.ts';
+import { fieldWorkable } from '../tile-drainage.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
 import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
-import { dailyWeather } from '../weather.ts';
+import {
+  dailyWeather,
+  type FieldWeatherProfile,
+  fieldWeatherProfileForField,
+} from '../weather.ts';
 import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
 import { workWindowGateForOrder } from '../work-windows.ts';
 import {
@@ -598,6 +604,23 @@ function trafficOverrideFor(order: WorkOrderState): boolean {
   );
 }
 
+/** Live field workability for scheduler gates, respecting an active flood. */
+function schedulerFieldWorkable(
+  state: FarmState,
+  field: {
+    readonly soil: FarmState['fields'][number]['soil'];
+    readonly drainage?: FarmState['fields'][number]['drainage'];
+    readonly trafficable?: boolean;
+  },
+  clock: SimClock,
+): boolean {
+  return fieldWorkable(
+    field,
+    clock.day,
+    isEventActive(state.events, 'flood', clock.ticks),
+  );
+}
+
 type GatedWorkOrder = WorkOrderState & {
   readonly resumeAfterTick?: number | undefined;
 };
@@ -608,7 +631,11 @@ function workWindowGateForDispatch(
   field: { readonly trafficable?: boolean } | undefined,
   clock: SimClock,
 ): ReturnType<typeof workWindowGateForOrder> {
-  const trafficable = (field?.trafficable ?? true) || trafficOverrideFor(order);
+  const trafficable =
+    (field === undefined
+      ? true
+      : schedulerFieldWorkable(state, field, clock)) ||
+    trafficOverrideFor(order);
   return workWindowGateForOrder(state, order.operation, trafficable, {
     sprayTrafficable: trafficable,
     activeEvents: state.events,
@@ -626,6 +653,7 @@ function strictStopRuleBreach(
   order: WorkOrderState,
   clock: SimClock,
   seed: string,
+  profile?: FieldWeatherProfile,
 ): { readonly breached: boolean; readonly reasons: readonly string[] } {
   if (
     order.effectData?.kind !== 'spray_field' ||
@@ -640,6 +668,7 @@ function strictStopRuleBreach(
       seed,
       fieldId: order.fieldId,
       day: clock.day,
+      ...(profile === undefined ? {} : { profile }),
     }),
   });
 }
@@ -983,7 +1012,8 @@ export function runScheduler(
         : infrastructureFieldGate(state, order.fieldId);
     if (
       field === undefined ||
-      (!field.trafficable && !trafficOverrideFor(order)) ||
+      (!schedulerFieldWorkable(state, field, completedClock) &&
+        !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId)
     ) {
       const reason =
@@ -1012,6 +1042,33 @@ export function runScheduler(
           infraGate?.blocked === true
             ? `${order.id} paused: ${reason}; ${infraGate.data.enablingTool} then resume_work_order`
             : `${order.id} paused: ${reason}; advance_one_day then resume_work_order`,
+      });
+      continue;
+    }
+
+    // An active order cannot work through a closed smoke/lightning window:
+    // pause it before it takes a slot or advances, so starting a job the day
+    // before a closure cannot bypass the gate.
+    const windowGate = workWindowGateForDispatch(
+      state,
+      order,
+      field,
+      completedClock,
+    );
+    if (windowGate.code !== 'OK') {
+      const pausedOrder = pauseWorkOrder(
+        order,
+        'weather',
+        windowGate.code,
+        completedClock.day,
+        completedClock.yearIndex,
+      );
+      byId.set(order.id, pausedOrder);
+      effects.push({
+        type: 'emit',
+        code: 'WORK_ORDER_PAUSED',
+        enablingTool: windowGate.enablingTool,
+        message: `${order.id} paused: ${windowGate.code}; ${windowGate.enablingTool} then resume_work_order`,
       });
       continue;
     }
@@ -1083,7 +1140,19 @@ export function runScheduler(
       });
       continue;
     }
-    const stopBreach = strictStopRuleBreach(order, completedClock, seed);
+    const stopField = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const stopProfile =
+      stopField === undefined
+        ? undefined
+        : fieldWeatherProfileForField(stopField);
+    const stopBreach = strictStopRuleBreach(
+      order,
+      completedClock,
+      seed,
+      stopProfile,
+    );
     if (stopBreach.breached) {
       const pausedOrder = pauseOnStopRuleBreach(order, completedClock);
       byId.set(order.id, pausedOrder);
@@ -1261,8 +1330,17 @@ export function runScheduler(
       const field = fieldById.get(order.fieldId);
       if (
         field === undefined ||
-        (!field.trafficable && !trafficOverrideFor(order)) ||
+        (!schedulerFieldWorkable(state, field, completedClock) &&
+          !trafficOverrideFor(order)) ||
         infrastructureBlocksField(state, order.fieldId)
+      ) {
+        continue;
+      }
+      // Keep a queued order queued while the smoke/lightning window is closed
+      // so auto-dispatch cannot start work on a restricted day.
+      if (
+        workWindowGateForDispatch(state, order, field, completedClock).code !==
+        'OK'
       ) {
         continue;
       }
@@ -1437,10 +1515,16 @@ export function runScheduler(
       }
       const reserved = reserveWorkOrder(order, machineId, operatorId);
       const activated = activateWorkOrder(reserved, completedClock.ticks);
+      const activationField = state.fields.find(
+        (candidate) => candidate.id === order.fieldId,
+      );
       const activationBreach = strictStopRuleBreach(
         activated,
         completedClock,
         seed,
+        activationField === undefined
+          ? undefined
+          : fieldWeatherProfileForField(activationField),
       );
       if (activationBreach.breached) {
         const pausedOrder = pauseOnStopRuleBreach(activated, completedClock);
@@ -1831,7 +1915,8 @@ function resumeWeatherPausedOrders(
     );
     if (
       field === undefined ||
-      (!field.trafficable && !trafficOverrideFor(order)) ||
+      (!schedulerFieldWorkable(state, field, completedClock) &&
+        !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId) ||
       machine === undefined ||
       machine.condition <= 0 ||
@@ -1909,7 +1994,8 @@ function resumeWeatherPausedOrders(
     );
     if (
       field === undefined ||
-      (!field.trafficable && !trafficOverrideFor(order)) ||
+      (!schedulerFieldWorkable(state, field, completedClock) &&
+        !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId) ||
       machine === undefined ||
       machine.condition <= 0 ||

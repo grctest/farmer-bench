@@ -1,0 +1,222 @@
+{
+  "seed": "1",
+  "catalogLoaded": true,
+  "persistedRegime": {
+    "id": "CLIMATE-0",
+    "regimeId": "climate-normal",
+    "kind": "neutral",
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 365,
+    "severity": 0.775,
+    "precipitationMultiplier": 1,
+    "temperatureDeltaC": 0,
+    "growingSeasonShiftDays": 0
+  },
+  "spikeDayCases": [
+    {
+      "day": 96,
+      "month": 6,
+      "upliftC": 8.5,
+      "regionalTMaxC": 36.4,
+      "localTMaxC": 36.2,
+      "noSpikeTMaxC": 27.7,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.5951272971463202,
+        "cumulativeQuality": 0.5951272971463202,
+        "testWeightLbPerBu": 57.6,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 136,
+      "month": 7,
+      "upliftC": 7.8,
+      "regionalTMaxC": 36.7,
+      "localTMaxC": 36.4,
+      "noSpikeTMaxC": 28.6,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.5847385949184224,
+        "cumulativeQuality": 0.5847385949184224,
+        "testWeightLbPerBu": 57.5,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 143,
+      "month": 7,
+      "upliftC": 7.9,
+      "regionalTMaxC": 39,
+      "localTMaxC": 38.4,
+      "noSpikeTMaxC": 30.5,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": "heat",
+      "settled": {
+        "stage": "failed",
+        "deathCause": "heat",
+        "floweringHotDays": null,
+        "dailyQuality": 0,
+        "cumulativeQuality": 0.02,
+        "testWeightLbPerBu": 54.1,
+        "grade": "US No. 2"
+      }
+    },
+    {
+      "day": 150,
+      "month": 7,
+      "upliftC": 8.5,
+      "regionalTMaxC": 38.5,
+      "localTMaxC": 37.7,
+      "noSpikeTMaxC": 29.2,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.5465385573560654,
+        "cumulativeQuality": 0.5465385573560654,
+        "testWeightLbPerBu": 57.3,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 151,
+      "month": 7,
+      "upliftC": 7.2,
+      "regionalTMaxC": 37.6,
+      "localTMaxC": 37.4,
+      "noSpikeTMaxC": 30.2,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.5674328684300192,
+        "cumulativeQuality": 0.5674328684300192,
+        "testWeightLbPerBu": 57.4,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 159,
+      "month": 8,
+      "upliftC": 6.2,
+      "regionalTMaxC": 36.5,
+      "localTMaxC": 35.6,
+      "noSpikeTMaxC": 29.4,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.6023406082930696,
+        "cumulativeQuality": 0.6023406082930696,
+        "testWeightLbPerBu": 57.6,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 160,
+      "month": 8,
+      "upliftC": 5.4,
+      "regionalTMaxC": 32.8,
+      "localTMaxC": 32.2,
+      "noSpikeTMaxC": 26.8,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.663480013883209,
+        "cumulativeQuality": 0.663480013883209,
+        "testWeightLbPerBu": 58,
+        "grade": "US No. 1"
+      }
+    },
+    {
+      "day": 162,
+      "month": 8,
+      "upliftC": 7.8,
+      "regionalTMaxC": 35.8,
+      "localTMaxC": 36.6,
+      "noSpikeTMaxC": 28.8,
+      "noSpikeFactor": 1,
+      "noSpikeHotDays": 0,
+      "withSpikeFactor": 0.925,
+      "withSpikeHotDays": 1,
+      "withSpikeKillCause": null,
+      "settled": {
+        "stage": "vegetative",
+        "deathCause": null,
+        "floweringHotDays": 1,
+        "dailyQuality": 0.5829563618181403,
+        "cumulativeQuality": 0.5829563618181403,
+        "testWeightLbPerBu": 57.5,
+        "grade": "US No. 1"
+      }
+    }
+  ],
+  "gradeCurve": [
+    {
+      "cumulativeQuality": 0.6,
+      "testWeightLbPerBu": 57.6,
+      "grade": "US No. 1"
+    },
+    {
+      "cumulativeQuality": 0.66,
+      "testWeightLbPerBu": 58,
+      "grade": "US No. 1"
+    },
+    {
+      "cumulativeQuality": 0.67,
+      "testWeightLbPerBu": 58,
+      "grade": "US No. 1"
+    },
+    {
+      "cumulativeQuality": 0.72,
+      "testWeightLbPerBu": 58.3,
+      "grade": "US No. 1"
+    },
+    {
+      "cumulativeQuality": 0.8,
+      "testWeightLbPerBu": 58.8,
+      "grade": "US No. 1"
+    }
+  ]
+}

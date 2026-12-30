@@ -1,33 +1,26 @@
-# Stage 10: Resale, auction and NAV
+# 10. Resale, auction and NAV
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+The climate seam is not an asset. The protected-cultivation structure is
+(one `state.structures` row per build).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `sell_structure`, `sell_machine`/auction tools, `sell_produce`/direct channels |
-| Reachable | PASS | structure must exist and pass in-use/lien gates; caller prices ignored |
-| Executed | PASS | sale handler posts once and removes the structure |
-| Effective | PASS | price from condition/resale truth; storm damage lowers it |
-| Observable and recoverable | PASS | `PRECONDITION_FAILED`/`SALE_REQUIRES_LIEN_RELEASE`/`UNKNOWN_STRUCTURE` with enabling tools |
-| Settled and durable | PASS | one cash/structures/other_income posting; seams cleared; NAV counts structures only |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Mechanic | Source symbol | Evidence | Result |
+|---|---|---|---|
+| Structure sale price from source truth | `structureSaleGrossCents` (`structures.ts:201`) = `min(structureResaleValueAtCondition(structure), structureSaleBasisCents(structure))`; caller price args collected into `ignoredArgs` | pass |
+| `resaleValueAtCondition` live for structures | `structureResaleValueAtCondition` (`machinery.ts:514`) → `resaleValueAtCondition` (`:493`) | pass |
+| Commission / transport | `auctionSettlement(gross, AUCTION_TRANSPORT_CENTS)` (`machinery.ts:2218`) | pass |
+| `auctionRealisedGrossCents` for structures | `:2058` requires `engineHours`/`machineId`; only `machinery-auction.ts` calls it | **not wired** (**F-12**) |
+| Storm-damaged worth less | `applyStructureWeatherDamage` → `applyStructureConditionWrite` → condition-scaled `resaleValueCents` | pass |
+| Sale clears the seams | `clearProtectedStructureSeams` (`protected-cultivation.ts:230`) removes `field.protectedStructure` + `greenhouseClimate` + the `extendedSystems.protectedStructures` record | pass |
+| Sale removes NAV asset | `sell_structure` filters `state.structures` before clearing seams | pass |
+| Double sale blocked | second call → `UNKNOWN_STRUCTURE`; invariants require every `protectedStructures` record to have a `state.structures` row (`invariants-extra.ts:238`) | pass |
+| In-use sale blocked | `structureInUse` (`structures.ts`) — inventory, herd, laid-up machine, active work order | pass |
+| Ledger balanced | cash debit, `structures` credit up to live balance, `other_income`/`losses` balancing | pass |
+| NAV counts protected structures | `computeNav`/`scoreFarmRun` sums `state.structures` (condition-scaled) | pass |
+| Seam has no NAV | invariants reject a climate seam without an owning structure (`assertGreenhouseState`) | pass |
+| Distinct disable path | `manage_greenhouse action=disable` → `disableGreenhouseClimate` keeps the cover | pass |
 
-## Complete trace
+## Result
 
-- **Valuation authorities.** `machinery.ts#resaleValueAtCondition` (line 506) is the condition-scaled quote from `assetFullConditionValueCents`; `machinery.ts#auctionRealisedGrossCents` (line 1954) is the seeded auction gross; `auctionSettlement` (line 2106) uses it. `structures.ts#structureSaleGrossCents` (line 176) calls `structureResaleValueAtCondition` → `resaleValueAtCondition`. `quotes.ts` and `machinery-auction.ts` are live callers of `auctionRealisedGrossCents`.
-- **Live sale.** `sell_structure` (`structures.ts`, domain `machinery`, M/A/E) derives gross from source truth, ignores caller price keys (`IGNORED_STRUCTURE_PRICE_ARGS`/`IGNORED_STRUCTURE_TRANSPORT_ARGS` echoed in `ignoredArgs`), applies 3% commission plus `AUCTION_TRANSPORT_CENTS` via `auctionSettlement`, posts cash/structures/other_income (or losses) once, removes the `state.structures` row, clears `housingId`/`layUpStructureId`, and calls `clearProtectedStructureSeams(structureId)` — which removes the field cover, `greenhouseClimate`, and `extendedSystems.protectedStructures` row together.
-- **Storm/flood worth less.** `applyStructureWeatherDamage`/`applyFloodAssetExposure` write condition and resale through `applyStructureConditionWrite`, which recomputes from the stable full-condition basis; a damaged greenhouse therefore quotes below an intact one.
-- **NAV.** `scoring.ts#scoreFarmRun` reduces `state.structures` into the `structures` bucket with condition haircuts (`StructureWithBasis`, lines 426-516, 790-842). The `greenhouseClimate` seam has no NAV bucket — correct, since it is not an asset. Protected structures contribute their condition-priced residual; `scoreFarmRun` counts them once.
-- **Double sale.** After a sale the id is gone, so a second `sell_structure` returns `UNKNOWN_STRUCTURE` without posting; `structureInUse` blocks a sale while inventory/herd/machinery/work orders still reference it.
-
-## Entity-specific checks
-
-- `resaleValueAtCondition` and `auctionRealisedGrossCents` are live callers for protected structures. **PASS (source).**
-- A storm-damaged structure is worth less; disposal removes it and the seam is cleared through the distinct climate-disable path. **PASS (source).**
-- `scoreFarmRun` counts structures, not the seam. **PASS (source).**
-
-## Findings
-
-No stage-specific finding. Back to the [pack index](README.md).
+**Functional** (source-verified), with no structure auction path (F-12).

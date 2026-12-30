@@ -1,193 +1,143 @@
-# Findings and fixes - agritourism season revenue
+# Findings and fixes
 
-Severity: **High / Medium / Low**. Every finding cites a file/symbol pair with its live-caller
-chain, or a fixed-seed probe result. Probe: `bun /tmp/opencode/agri-probe.ts`, seed 1, output
-`/tmp/opencode/agri-probe.out`. No test suite was run.
-
-Summary: 2 High, 6 Medium, 4 Low.
-
----
+Severity-ranked. Every finding is `source-verified` and, unless marked, also
+`runtime-probed` on `SEED=1` (and `SEED=2` where stated) on 2026-12-30.
 
 ## High
 
-### F66-1 - Agritourism owner hours bypass the shared owner-hours budget
+### F66-1 — Zero-revenue agritourism event throws `HARNESS_ERROR`
 
-- Evidence: `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` (591-607) enforces
-  only its private `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8, `:264`). It never writes
-  `extendedSystems.wellbeing.workedHoursToday`, never calls
-  `src/farmbench/engine/ancillary-income.ts#ownerHourConflict` (83-90), and never reads
-  `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState` (549-567).
-- Caller chain: `TOOL_REGISTRY` -> `diversificationToolEntries#offer_agritourism`
-  (`tools/registry/diversification.ts:149-186`) -> `hostAgritourism`. `ownerHourConflict`'s
-  live callers are `tools/registry/finance.ts:2900-2911` (`record_ancillary_income`) and
-  `engine/custom-job-market.ts:377`; agritourism is not among them.
-- Probe: after hosting 8 owner-hours of events, `ownerHoursUsed` is still `0`.
-- Effect: an agent can host a full agritourism day and still bind a full owner field day; fatigue,
-  sleep debt and the 12h owner cap never see the work.
-- Fix: in `hostAgritourism`, add the event hours to the owner workload and refuse through
-  `ownerHourConflict(ownerHoursForState(state).ownerHoursUsed + ownerHours, ownerHoursBudget)`
-  (or `recordOperatorHoursWorked` when the event is staffed), returning `CAPACITY_EXCEEDED`
-  with the remaining hours.
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism`,
+  the two `postOnceKeyedLedgerEntry` calls near the end of the function.
+- **What:** when `revenueCents` resolves to `0` (phase cap already spent, or the
+  4,000,000c season ceiling reached), the function still posts
+  `amountCents: revenueCents`. `postOnceKeyedLedgerEntry` rejects a zero amount,
+  the dispatcher reports
+  `HARNESS_ERROR {"message":"ledger entry amount must be a positive safe integer","harness":true}`
+  and the whole call rolls back.
+- **Repro:** day 200 morning, `u_pick` 4 heads (`OK`, 6,000c), then
+  `offer_agritourism {offeringId:"u_pick", heads:1}` → `HARNESS_ERROR`.
+  Seeds 1 and 2 identical.
+- **Fix:** before any posting, return a clean refusal:
+  ```ts
+  if (revenueCents <= 0) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        reason: 'ancillary_cap_exhausted',
+        phase, day: clock.day,
+        remainingPhaseCap, seasonRemainingCents,
+        enablingTool: 'end_phase',
+      },
+    };
+  }
+  ```
+  and add a regression test (same phase, two calls) to
+  `tests/unit/engine/diversified-enterprises.test.ts`.
 
-### F66-2 - The 40-event lifetime cap ends the agritourism season mid-year
+### F66-2 — Shared off-farm phase cap nullifies headcount and the policy gate
 
-- Evidence: `src/farmbench/engine/diversified-enterprises.ts#MAX_AGRITOURISM_EVENTS` (256) is
-  checked against the whole persisted list at `hostAgritourism` (608-610) and against the
-  invariant cap at `state/invariants-extra.ts#assertDiversifiedState` (261-281). Nothing removes
-  an event: `tools/registry/diversification.ts#retire_enterprise` (663-724) accepts only
-  `livestock`, `apiary`, `energy` and `digester`.
-- Probe: after 40 hosted events (2 real + 38 loop events), the next event returned
-  `RECORD_CAP_EXCEEDED`; `afterEvents.events` is `40`.
-- Effect: at 2 events/day the enterprise dies after 20 in-season days; at 1 farm tour/day from
-  the day-90 tour window the 40-event budget is exhausted on day 129, before u-pick opens on
-  day 150. The refusal carries no enabling tool, so the agent has no recovery path.
-- Fix: count only the current crop year's events
-  (`events.filter(e => e.yearIndex === clock.yearIndex).length`), or age old events out; add an
-  agritourism target to `retire_enterprise`; name the enabling tool in the refusal.
-
----
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism`
+  (`cappedAncillaryIncomeCents` / `phaseAncillaryCapCents` from
+  `src/farmbench/engine/ancillary-income.ts`).
+- **What:** agritourism revenue is capped by the off-farm wage phase cap
+  (6,000 / 9,000 / 4,500c). `u_pick` reaches the cap at 4 heads; above that,
+  heads only add labour. Hosting 60 heads pays 6,000c against 10,800c labour
+  (net −4,800c). The >20-head non-crop policy gate can therefore never pay for
+  itself, and the standing-scaled headline gross is almost never what is paid.
+- **Fix (choose one, keep one authority):**
+  1. Give agritourism its own per-phase enterprise cap (e.g.
+     `AGRITOURISM_PHASE_CAP_CENTS`) separate from the off-farm wage cap, keeping
+     the 4,000,000c season ceiling shared; **or**
+  2. keep the shared cap and publish it on
+     `get_enterprise_status` + the observation catalogue, and lower the
+     offering `maxHeadsPerDay` / the policy gate so the published offer matches
+     what is payable.
+  Any fix must keep the `ancillary` seam invariants
+  (`assertAncillaryAndLabourSeams`) satisfied.
 
 ## Medium
 
-### F66-3 - Standing scaling is a private formula over one neighbour with a wrong default
+### F66-3 — `INSURANCE_REQUIRED` does not tell the agent how much cover to buy
 
-- Evidence: `hostAgritourism` (611-612) computes `max(0.8, min(1.2, 0.9 + standing/1000))` from
-  `state.neighbours?.[0]?.standing ?? 100`; the published authority is
-  `src/farmbench/engine/community.ts#communityStandingMultiplier` (144-146),
-  `0.95 + standing/1000`, with `COMMUNITY_DEFAULT_STANDING = 50` (`:86`) and
-  `averageCommunityStanding` (343-354).
-- Probe: at standing 50, `publishedMultiplierAt50 1` vs `agritourismFactorAtStanding50 0.95`.
-  The event credits the delta only to `neighbours[0]` (`:648-653`).
-- Effect: gross is 5% low at the default standing, depends on array order, can never reach the
-  published 1.05 band, and a no-neighbour farm would default to the *maximum* standing.
-- Fix: use `communityStandingMultiplier(averageCommunityStanding(state))` (or a named
-  counterparty), share it with the standing-delta target, and publish `standingFactor` and
-  `standingBasis` in the result and the event record.
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism`
+  (`INSURANCE_REQUIRED` return) and
+  `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism`.
+- **What:** the refusal carries only `{enablingTool: "enroll_non_crop_policy"}`.
+  The threshold (`heads × 25,000`) and the 20-head trigger are not published in
+  `get_enterprise_status`, the observation catalogue or the tool description.
+- **Fix:** return
+  `requiredCents: heads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD`,
+  `headsRequiringPolicy: 20`, `liabilityCentsPerHead:
+  AGRITOURISM_LIABILITY_CENTS_PER_HEAD` with the refusal, and add the same
+  fields to the `agritourism` block in `get_enterprise_status` and to
+  `observe.ts`'s `agritourismOfferings`.
 
-### F66-4 - Diversified gross bypasses the ancillary phase cap, season ceiling and dominance guard
+### F66-4 — Two different owner-hour day budgets
 
-- Evidence: `src/farmbench/engine/ancillary-income.ts` defines `PHASE_CAP_CENTS` (17-22),
-  `SEASON_ANCILLARY_CAP_CENTS` (29), `cappedAncillaryIncomeCents` (66-75) and
-  `ancillaryDominanceGuard` (183-193). `hostAgritourism` calls none of them.
-  `record_ancillary_income` does (`tools/registry/finance.ts:3001,3016,3019`).
-  `lat.md/enterprise-economics.md#Ancillary income` calls diversified enterprises "the other
-  ancillary-income arm".
-- Probe: one morning event grossed 102,600c against the 6,000c morning phase cap.
-- Effect: the documented "all ancillary income combined" rule is not enforced on this arm. The
-  40-event cap incidentally keeps the annual total in the same order as the 4,000,000c season
-  ceiling, but per day and per phase the cap is exceeded by multiples - and if F66-2 is fixed,
-  the bypass becomes material.
-- Fix: route gross through `cappedAncillaryIncomeCents`/`seasonAncillaryRemainingCents` and
-  report `ancillaryCapped`/`seasonRemainingCents`, or delete the "ancillary arm" claim and add a
-  separate published agritourism ceiling.
+- **Where:** `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) in
+  `src/farmbench/engine/diversified-enterprises.ts` vs
+  `SUSTAINABLE_DAILY_HOURS` (10) read by
+  `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`.
+- **What:** the private 8-hour cap and the shared 10-hour budget both gate the
+  same booking, and a `CAPACITY_EXCEEDED` caused by the 80-head/day cap still
+  reports `maxOwnerHoursPerDay: 8`.
+- **Fix:** drop the private 8-hour constant and let `ownerHoursForState` own
+  the day budget; report only the gate that actually failed (separate
+  `headsRemaining` and `ownerHoursRemaining` fields).
 
-### F66-5 - Status and success results do not disclose season, remaining capacity or the policy requirement
+### F66-5 — No `dry_run` / preflight for an offering
 
-- Evidence: `tools/registry/diversification.ts#get_enterprise_status` (421-559) returns the
-  static offering table but no `openToday`, no remaining heads/owner hours, and no liability
-  requirement; `offer_agritourism` success returns only `revenueCents` (170-178), and
-  `hostAgritourism` has no success `data`.
-- Probe: `status.hasSeasonToday false`, `status.hasPolicyGate false`,
-  `host60.data {"revenueCents":102600}`. The daily caps appear only inside a refusal
-  (`overHours.data {... "maxHeadsPerDay":80,"maxOwnerHoursPerDay":8}`).
-- Effect: an agent must guess which offering is open, how much capacity remains and how much cover
-  an event needs; it cannot see the labour it paid or the standing it gained.
-- Fix: add per-offering `openToday`, `remainingHeadsToday`, `remainingOwnerHoursToday`,
-  `requiredLiabilityCents`, `policyCoverageOk` and `enablingTool`; return `labourCostCents`,
-  `netCents`, `standingDelta` and `ownerHours` on success.
-
-### F66-6 - The agritourism lever is discoverable only after it has already been used
-
-- Evidence: `src/farmbench/engine/profit-opportunities.ts#opportunityRelevance` gates the
-  agritourism case on `diversifiedActive` (`:759`, `:871-874`), which is true only once
-  `extendedSystems.diversified` exists. `opportunityAvailable` (`:584-586`) returns true for any
-  farm with fields or livestock, ignoring season and policy, while the lever's published
-  `requires` text says "non-crop cover above 20 heads" (`:196-201`).
-- Effect: the observation's opportunity slice never surfaces the lever before the first
-  diversified action, and once surfaced it reports `available` even when the agent would be
-  refused for season or cover.
-- Fix: give agritourism non-zero relevance when a season is open or on a farm with fields, and
-  make availability season/cover-aware (or expose a `conditional` state with the missing
-  prerequisite).
-
-### F66-7 - Non-crop cover is caller-set and active before any premium is paid
-
-- Evidence: `tools/registry/insurance.ts#enroll_non_crop_policy` (1266-1396) accepts any positive
-  `sumInsuredCents` unrelated to the insured asset's value; `policyActive`
-  (`non-crop-insurance.ts:164-193`) is purely renewal-day/re-enrolment based, and the premium is
-  posted only by `settleDueNonCropPremiums` (`:762-859`) on `renewalDay`.
-- Probe: `enroll.code "OK"` with `sumInsuredCents 2000000`, `renewalDay 365` and
-  `afterEnroll.cash 10000000` - no premium at enrollment.
-- Effect: an agent unlocks the >20-head gate for the whole season with an arbitrary cover amount
-  and pays (if at all) at year end. Cover is not tied to a real liability exposure.
-- Fix: cap `sumInsuredCents` by the insured asset's value or a published liability limit, and
-  either post a pro-rata premium at enrollment or require the current-year premium paid before
-  the policy counts as active for `nonCropCoverageForAgritourism`.
-
-### F66-8 - The season model is uncalibrated and has no end-to-end coverage
-
-- Evidence: the windows are declared on the March-based run calendar
-  (`src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` 32-73;
-  `src/farmbench/core/calendar.ts#calendarDateFromRunDay`), so `u_pick` 150-280 is Jul 28 - Dec 5
-  and `school_visits` 120-270 includes summer break; read on a January basis they are plausible
-  (u_pick May 30 - Oct 7). Every in-season day pays the same price: `hostAgritourism` consumes no
-  RNG and has no demand or weather factor, and there is no venue prerequisite. The offering table
-  is labelled "provisional bands" (`:29`) with no calibration band. Agritourism is absent from
-  `runner/scripted.ts#SALES_MECHANIC_SCENARIOS` (47-59, consumed by
-  `scripts/check-reference-year.ts:266,293`), from every persona and lifecycle driver, and from
-  the reference-year artifact; only unit tests touch it.
-- Effect: the agent cannot manage demand or weather, the season dates are likely two months off,
-  and no gate would catch a regression in this lens.
-- Fix: re-author the windows in run-day terms (or convert a Jan-based table through
-  `janDayOfYearFromRunDay`), add a demand/weather factor and a venue or capital prerequisite, add
-  the constants to the provisional register with a calibration band, and add an `agritourism`
-  sales-mechanic scenario plus a persona probe.
-
----
+- **Where:** `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
+  (`offer_agritourism` has no `dry_run` handling).
+- **What:** an agent cannot see the paid revenue, labour cost or remaining cap
+  before committing owner hours, so it can only discover the truncation after
+  the cash has moved.
+- **Fix:** accept `dry_run` in `offer_agritourism`, call a pure projection
+  (reuse the `hostAgritourism` maths) and return
+  `{ grossRevenueCents, revenueCents, labourCostCents, ownerHours, remainingPhaseCap, seasonRemainingCents }`
+  without posting.
 
 ## Low
 
-### F66-9 - Agritourism labour is posted to an income account
+### F66-6 — Standing delta hits only one neighbour
 
-- Evidence: `hostAgritourism` (635-647) debits `custom_work`; `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` (86, 104) classifies `custom_work` as income and `labor` as expense.
-  Work-order, payroll and verification labour paths debit `labor` (`crop-completion.ts:1694`,
-  `herd-work.ts:164`, `labor-payroll.ts:119`), while real custom-work settlement credits
-  `custom_work` (`custom-job-market.ts:437`).
-- Probe: `customWorkDelta -10800`, `laborDelta 0`.
-- Fix: debit `labor` and keep the cash credit.
+- **Where:** `hostAgritourism` → `adjustNeighbourStanding(state, state.neighbours?.[0]?.id ?? '', offering.standingDelta, clock)`.
+- **What:** the delta always lands on `neighbours[0]` while the price factor is
+  the rounded average of all neighbours, so +1 per event does not move the
+  factor for the first three events (average remains 50).
+- **Fix:** publish and use a neighbour target (or apply the delta to the
+  neighbour whose average is reported), and document `standingDelta`'s scope in
+  `AGRITOURISM_OFFERINGS`.
 
-### F66-10 - Event records are weakly validated and id allocation is fragile
+### F66-7 — `ancillaryDominanceGuard` is reported, not enforced
 
-- Evidence: `state/invariants-extra.ts#assertDiversifiedState` (261-281) checks `heads >= 1`,
-  revenue/day bounds but not `offeringId` membership, `heads <= offering.maxHeadsPerDay`,
-  `yearIndex`, `labourCostCents` or unique ids; the id is
-  `AGRI-${yearIndex}-${events.length + 1}` (`hostAgritourism:655`).
-- Effect: a persisted malformed offering would throw in the next `hostAgritourism` call
-  (`AGRITOURISM_OFFERINGS[event.offeringId]` is dereferenced at `:585`), and any future pruning
-  would reuse ids.
-- Fix: validate the full event shape in the invariant, and allocate ids from a persisted
-  high-water mark (as `nextDiversifiedAssetId` does for energy).
+- **Where:** `hostAgritourism` (`dominanceTripped` in the response data) and
+  `src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard`.
+- **What:** the guard flips a boolean in the response but changes no state and
+  refuses nothing, contrary to the `lat.md` wording that it "stops ancillary
+  income from dominating the score".
+- **Fix:** either enforce it (refuse on `dominanceTripped` with a named code) or
+  document it as advisory-only in `lat.md/enterprise-economics.md`.
 
-### F66-11 - The non-crop policy codec is looser on read than on write, and the agritourism gate drops year context
+### F66-8 — Refusal payloads omit the season window
 
-- Evidence: `encodeNonCropPolicy` (`non-crop-insurance.ts:411-449`) rejects negative cents and
-  out-of-range renewal days, while `decodeNonCropPolicy` (452-492) accepts any finite/safe
-  numbers; `nonCropCoverageForAgritourism` (`programs.ts:1147-1151`) calls `policyActive` without
-  the year context that `get_insurance_status` passes (`observe.ts:1229-1244`).
-- Effect: a corrupt policy string can decode into a nonsensical policy, and a lapsed-year policy
-  could read active in the first days of a new year. Not reachable through the tool surface
-  (`encode` gates the write and the state hash gates persistence), but it is an asymmetry in the
-  trust boundary.
-- Fix: apply the `encode` bounds in `decode`, and pass `{yearIndex, lapsedYearIndex,
-  reEnrolledYearIndex}` at the agritourism gate.
+- **Where:** `hostAgritourism` `OUT_OF_SEASON` return.
+- **What:** returns only `{offeringId}`; the agent must look up the offering to
+  learn when it opens.
+- **Fix:** return `seasonStartDay`, `seasonEndDay`, `day` and the next open day.
 
-### F66-12 - Agritourism postings rely on dispatcher idempotency only
+## Non-findings (verified working)
 
-- Evidence: `hostAgritourism` (622-647) posts the revenue and labour entries without a
-  `onceKey`; energy, biogas and the non-crop premium all use persisted once keys
-  (`energy-settlement:`, `biogas-settlement:`, `noncrop_premium_paid:`).
-- Effect: a direct engine caller or a future batch path that re-runs the handler can double-post;
-  current safety comes from `invokeTool`'s content/round idempotency
-  (`runner/dispatcher.ts#idempotencyKey`, `#invokeTool` 944-966), not from the engine.
-- Fix: stamp a per-event id in the ledger memo and guard with `hasLedgerOnceKey`, or allocate the
-  event id before posting and key both entries on it.
+- Out-of-season, over-cap, uninsured (>20 heads), night-phase and out-of-cash
+  gates all refuse with named codes and roll back cleanly.
+- The gross is engine-derived (`pricePerHeadCents × heads ×
+  communityStandingMultiplier`) and a caller `priceCents` argument is echoed in
+  `ignoredArgs` with identical settlement.
+- Revenue and labour post as two separate balanced postings with independent
+  once keys (`agritourism-revenue:` / `agritourism-labour:`).
+- The policy is encoded/decoded from `programsState.applications`
+  (`encodeNonCropPolicy` / `decodeNonCropPolicy`), never caller-attested.
+- Repeating a call in the same phase cannot mint cash (the cap holds; only the
+  crash in F66-1 remains).

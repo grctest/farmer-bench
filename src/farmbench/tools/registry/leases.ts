@@ -74,6 +74,7 @@ import {
   programStackingConflict,
 } from '../../engine/programs.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
+import { buildFieldGridRef } from '../../engine/spatial/field-grid-ref.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { landBasisKey, recordPurchaseBasis } from '../../engine/tax.ts';
 import {
@@ -151,6 +152,14 @@ function soilTextureForClass(soilClass: string): SoilTexture {
   if (soilClass.startsWith('A')) return 'silt_loam';
   if (soilClass.startsWith('C')) return 'clay_loam';
   return 'loam';
+}
+
+/** Explicit parcel texture wins so soil class and texture vary independently. */
+function soilTextureForParcel(parcel: {
+  readonly soil_class: string;
+  readonly soil_texture?: SoilTexture;
+}): SoilTexture {
+  return parcel.soil_texture ?? soilTextureForClass(parcel.soil_class);
 }
 
 /** Drops a satisfied conservation duty from a lease without changing other terms. */
@@ -671,7 +680,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 soilClass: parcel.soil_class,
                 trafficable: true,
                 gddAccrued: 0,
-                soil: createSoil(soilTextureForClass(parcel.soil_class)),
+                soil: createSoil(soilTextureForParcel(parcel)),
+                gridRef: buildFieldGridRef({
+                  fieldId,
+                  widthM: sideM,
+                  lengthM: sideM,
+                }),
               },
             ],
           },
@@ -821,7 +835,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 soilClass: parcel.soil_class,
                 trafficable: true,
                 gddAccrued: 0,
-                soil: createSoil(soilTextureForClass(parcel.soil_class)),
+                soil: createSoil(soilTextureForParcel(parcel)),
+                gridRef: buildFieldGridRef({
+                  fieldId,
+                  widthM: sideM,
+                  lengthM: sideM,
+                }),
               },
             ],
             negotiation: {
@@ -1153,7 +1172,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                     soilClass: parcel.soil_class,
                     trafficable: true,
                     gddAccrued: 0,
-                    soil: createSoil(soilTextureForClass(parcel.soil_class)),
+                    soil: createSoil(soilTextureForParcel(parcel)),
+                    gridRef: buildFieldGridRef({
+                      fieldId,
+                      widthM: sideM,
+                      lengthM: sideM,
+                    }),
                   },
                 ],
             ...(isBuyout
@@ -1878,6 +1902,11 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   soil: createSoil('loam' as SoilTexture),
                   pastureAcres: acres,
                   forageKgHa: Math.min(PASTURE_FORAGE_CEILING_KG_HA, 1500),
+                  gridRef: buildFieldGridRef({
+                    fieldId,
+                    widthM: sideM,
+                    lengthM: sideM,
+                  }),
                 },
               ]
             : fields;

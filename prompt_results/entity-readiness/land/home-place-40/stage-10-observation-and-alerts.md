@@ -1,28 +1,34 @@
-# Stage 10 — Observation and alerts (`home_place_40`)
+# Stage 10 — Observation and alerts
 
-Verdict: **Partially functional**. The home place's features, lease deadlines, rent payables, zone briefings and notices are all projected, but two reads can mislead: the rent auction is advertised open while unbiddable (HP40-08) and `get_field_status` can show a catalog feature the engine has not persisted on the field (HP40-09). Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
+**Verdict: Partially functional (source-derived; runtime not re-probed).**
+Feature disclosure and the observation caps are live. The lease-notice deadline is not surfaced by observation, alerts or the obligations wall; the agent can only find it by calling `get_lease_status`.
 
 ## Evidence matrix
 
-| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_field_status` (1.5, `*`, `observe`) | always visible; no `dry_run` | `getFieldStatus` | none | none | reads `fields`, `soil`, `drainage`, `water`, `programsState` | parcelFeatures, soil, drainage, water budget, weed risk, trafficability, erosion, microclimate projection, market info | none | `src/farmbench/tools/registry/observability.ts#getFieldStatus` | source-verified |
-| Exposed | `get_land_auctions` (106, `*`) | always visible | inline | none | expired lots close on the lifecycle sweep | reads catalog + `landAuctions` | lots with rent/reserve/engine quote/neighbour preview/window | none | `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` | source-verified |
-| Exposed | `get_lease_status` (29.6, `*`) | always visible | inline | none | none | reads agreements + notice applications | structure, rent, installments, notice/renewal days, `noticeMissed`, pending settlement quotes | none | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | source-verified |
-| Executed | composed observation | `buildObservation` every round | `buildObservation` | none | none | `MAX_OBSERVED_NOTICES = 100` notices kept (actionable first, then recent); `NEAR_TERM_DEADLINE_DAYS = 3` marks near-term deadlines | deadlines include `lease:<id>:notice` with enabling tool `give_lease_notice` and `lease:<id>:renewal` with `get_lease_status`; `lease_rent` items name `get_upcoming_obligations`; zone alerts from `zoneBriefingAlerts` | cash-flow slice carries the same payables | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-views.ts#MAX_OBSERVED_NOTICES`, `#NEAR_TERM_DEADLINE_DAYS` | source-verified |
-| Executed | named deadlines | `observe-alerts.ts#namedDeadlines` | push helper validates the enabling tool against the registry | none | none | only persisted settlement inputs are pushed | lease notice/renewal, insurance, contracts, certifications, negotiations, rent installments | none | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | source-verified |
-| Executed | zone briefings | `buildObservation` | `zoneBriefingAlerts` | none | none | empty without zones | cause-chain lines with severity and enabling tool | none | `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| `get_field_status` publishes parcel features, soil class, drainage, water budget, history, zones | `src/farmbench/tools/registry/observability.ts:504-1220`; features fall back to catalog at `543-546`, emitted `633-647` | source-verified |
+| `get_land_auctions` publishes features + soil class | `registry/land-auctions.ts:255-280` | source-verified |
+| `buildObservation` composes alert/deadline/notice slices | `src/farmbench/engine/observe.ts:5509`; `observe-views.ts:7459-7795` | source-verified |
+| `MAX_OBSERVED_NOTICES = 100`, `NEAR_TERM_DEADLINE_DAYS = 3` | `observe-views.ts:138-141`; applied `7691,7788-7792` | source-verified |
+| `zoneBriefingAlerts` included in observation alerts | `observe-views.ts:7597-7603` | source-verified |
+| Lease-notice deadline exposed in observation/deadlines | No lease notice or `noticeMissed`/`noticeRequiredDay` read exists in `observe.ts`/`observe-views.ts`; only `get_lease_status` returns it (`leases.ts:2275-2284`) | source-verified |
+| Lease rent in upcoming obligations | `finance/obligations-night.ts:219-252` emits `lease_rent` items (payment days 1, 215), not the day-185 notice | source-verified |
+| Home place starting features observable | `get_field_status` and `get_land_auctions` both return `['home_yard','shed','hopper']` | source-verified |
+| Next enabling tool definitions | `get_drainage_status` returns `install_tile`/`repair_tile`; `get_lease_status` returns notice info; `get_land_auctions` lot points to `bid_on_land_auction`; no lease-notice enabling tool hint in observation | source-verified |
 
-## What the agent sees on day 1 for the home place
+## Trace
 
-- `parcelFeatures: ['home_yard','shed','hopper']`, `soilClass: 'B'`, soil water/N/P/K/pH, `trafficabilityReason`, `waterFilledPoreSpace`.
-- Lease status: `annualRentCents 108000`, installments `[54000, 54000]`, `noticeDay 185`, `renewalDay 185`, `noticeFiledDay null`, and `noticeMissed: true` (the field means "no notice on file", not "past the deadline", even on day 1).
-- Deadlines: `lease:home_place_40:notice` (day 185, `give_lease_notice`) and `lease:home_place_40:renewal` (day 185, `get_lease_status`); rent installments on days 1 and 215 in the current and next year.
-- Auction: `auction_home_place_rent` listed, `isOpen` true only in the day 250–265 window, with features and soil class.
+| Element | Evidence |
+|---|---|
+| Public reads | `get_observation`, `get_field_status`, `get_land_auctions`, `get_lease_status`, `get_notices`, `get_upcoming_obligations`, `get_zone_alerts` |
+| Engine builders | `buildObservation`, `buildObservationTail`, `zoneBriefingAlerts`, `upcomingObligationItems` |
+| Persisted state read | fields, parcels, leases, landAuctions, scheduled, programsState |
+| Limits | notices capped at 100; deadlines shown near-term within 3 days; prompt alert slices capped separately |
+| Observation | `observation.alerts`, `observation.deadlines`, `observation.notices`, field status rows, auction rows |
+| Ledger/NAV | Read-only; no settlement |
 
 ## Findings
 
-- **HP40-08 (Medium, cross-ref stage 9)** The open home-place rent lot cannot be bid while the parcel is held; the readout gives no "already held" indication.
-- **HP40-09 (Medium, cross-ref stages 1/2)** `get_field_status` prefers `catalogParcel.features` over `field.parcelFeatures`, so the readout can advertise `home_yard` while `ensureFieldWater` (which reads the field) sees no features on a re-acquired field.
-
-Notes (not counted): `noticeMissed` is true before the notice day and stays true until a notice is filed; past deadlines remain in the deadline list with negative `daysUntil`. Both are noisy but not hidden.
+- **HP-05 (Medium): lease-notice deadline is invisible to observation.** `get_lease_status` publishes `noticeRequiredDay` and `noticeMissed`, but `buildObservation`'s alert/deadline wall never emits the day-185 notice deadline or the renegotiation action, and the obligations wall only shows rent payments. An agent that does not call `get_lease_status` will silently hit the deadline. Fix: add a lease-notice deadline/missed alert in `observe-views.ts` with `enablingTool: 'give_lease_notice'` and, when missed, `'request_rent_renegotiation'`; include it in the near-term filter. Regression: on day 182 with no notice, `observation.deadlines` must include the day-185 lease notice and the enabling tool; a filed notice clears the alert.
+- **HP-17 (Low): the `home_yard`/`shed`/`hopper` observation is descriptive only.** They are surfaced as `parcelFeatures` but no `enablingTool` links them to a yard/hopper improvement, and `shed`/`hopper` have no live effect (see stage 1). Fix: add per-feature enabling hints or remove the implied capability. Regression: a feature-driven action must appear for a parcel that carries it.

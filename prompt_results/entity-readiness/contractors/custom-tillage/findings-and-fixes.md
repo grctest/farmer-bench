@@ -1,192 +1,351 @@
-# Findings and fixes — `till` (Custom tillage)
+# Findings and fixes — custom tillage (`till`)
 
-Counts: **Critical 0 · High 2 · Medium 7 · Low 12 (21 total)**.
-
-Every finding is source-verified against the current working tree. No runtime probe was authorized, so "effect" statements are about code paths, not observed runs.
+Ranked by severity: Critical > High > Medium > Low. No Critical finding was
+established. All findings are **source-verified** against the 2026-12-28 tree.
+No source, test, catalog, configuration or `lat.md` file was modified.
 
 ---
 
-## CT-01 (High) — Immediate hire never draws down the seeded crew-day pool
+## F-01 — High — Published contractor quote diverges from the rate actually charged
 
-- **Location.** `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` immediate branch (L714–747, L1232–1276); `src/farmbench/engine/contractor-capacity.ts#bookContractor`.
-- **Evidence.** The immediate path calls `bookContractor` only to obtain a rate (so the week's capacity is checked once), then returns a state with a completed work order and a ledger entry. It never appends a `contractor_booking`, so `bookedCrewDaysForWeek` (which reads `state.scheduled`) never sees it. Repeated same-week hires each see the same undrawn pool and the same quote; the 8-week horizon and the "physical pool" constraint apply only to the booked-window branch.
-- **Impact.** The central scarcity claim of the service ("a seeded physical crew pool that money cannot buy away") is not enforced on the default synchronous path. An agent can hire repeatedly per week as long as cash allows, and its own demand never raises the price.
-- **Fix.** In the immediate branch, record a consumed crew-day drawdown that `bookedCrewDaysForWeek` reads (a separate persisted drawdown record, or a booking marked consumed so Night cannot re-apply the effect), before applying the field effect. Alternatively route immediate `till` entirely through the booked path and settle at Night.
-- **Positive regression.** Two 40-acre immediate tills in the same week: the second quote shows lower `remainingCapacityPct` than the first, and a third is refused once the pool is exhausted.
-- **Negative regression.** A single immediate till still charges exactly `round(quote × acres)` once and applies the field effect once.
+**Status:** open in current source
+**Evidence class:** source-verified
 
-## CT-02 (High) — Contractor till never prepares the seedbed seam
+**Where**
+- Charge: `src/farmbench/engine/contractor-capacity.ts#bookContractor` (prices
+  from `quote.remainingCapacityPct`, the seeded-only remaining).
+- Published quote:
+  - `src/farmbench/tools/registry/machinery.ts#contractorMarketView` →
+    `publishedRatePerAcreCents(service, quote.baseRateCents, adjusted)` (used by
+    `get_machinery_status` and `get_contractor_market`);
+  - `src/farmbench/engine/observe-views.ts` (till/spraying/harvesting/etc. quote
+    strips and booked `quotedRatePerAcre`);
+  - `src/farmbench/tools/registry/foundation.ts#sharedMarketReport`
+    (`get_shared_market`);
+  - `src/farmbench/tools/registry/advanced-systems.ts` (competitor marketing
+    tool's `contractorCapacity`).
 
-- **Location.** `hire-contractor.ts` L1187–1207; `src/farmbench/engine/coop-system.ts#contractorBookingWorkOrder` L872–893; consumer `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` L1906–1913.
-- **Evidence.** `seedbedPrepared`/`seedbedQuality`/`seedbedYearIndex` are written only when `order.effectData.kind === 'till_soil'`. Both contractor paths build a synthetic order without `effectData`, so `tillEffect` is `undefined`, `seedbedQuality` is 0, and the seedbed stamp is `{}`. Planting's establishment bonus requires `seedbedPrepared === true` in the same year (`crop-interventions.ts` L108–126).
-- **Impact.** The "seedbed preparation" purpose of the service is not delivered. The pass changes residue/compaction/weeds, but the one directly modelled seedbed credit is unreachable, while an owned-machine till can earn it.
-- **Fix.** Set `effectData: { kind: 'till_soil', depthCm, passes }` on the synthetic order in both paths, reading `depthCm`/`passes` with the same bounds as `planTillEffect` (defaults 10 cm / 1 pass), or make `applyFieldOperationCompletion` derive a default till plan when none is supplied.
-- **Positive regression.** After a contractor till, `field.seedbedPrepared === true`, `seedbedQuality > 0`, `seedbedYearIndex === clock.yearIndex`, and the planting establishment factor is above 1 in the same year.
-- **Negative regression.** A previous-year seedbed stamp yields no bonus; the no-till refusal and the single ledger charge are unchanged, and residue/compaction move only through the seedbed-quality term.
+**Impact**
+`contractorAdjustedRemainingPct` applies both the farm's own bookings and the
+reputation factor (`0.8 + score/250`). At a neutral score of 50 with no own
+bookings it equals the seeded percentage, so fresh-farm quotes match the charge.
+After the first honoured hire (score 52) the published remaining pct is higher
+than the seeded pct, so the published quote is *lower* than the rate
+`hire_contractor` charges. An agent that offers the published quote gets
+`VALIDATION_ERROR` ("offered rate must be a whole cent at or above the quote").
+After a cancellation (score 47) the published quote is *higher* than the charge,
+so the agent pays less than displayed; with own bookings the published quote is
+also inflated. The in-code contract (comment in `bookContractor`) is explicit that
+standing changes queue priority, never price, so the published view is the wrong
+side of this mismatch.
 
-## CT-03 (Medium) — No work-window weather gate on contractor till
+**Exact fix**
+- Publish the seeded quote on every read surface: in
+  `machinery.ts#contractorMarketView`, set
+  `quotedRateCents = quote.quotedRateCents` (or compute with
+  `quote.baseRateCents, quote.remainingCapacityPct`) instead of `adjusted`.
+  Apply the same change in `observe-views.ts` (all `contractorWeekQuote` strips
+  and the booked `quotedRatePerAcre`), in
+  `foundation.ts#sharedMarketReport` and in the
+  `advanced-systems.ts` competitor `contractorCapacity` map.
+- Keep `remainingCapacityPct`/`availableCrewDays` adjusted (those genuinely carry
+  standing priority) and leave `bookContractor` charging the seeded quote.
+- Add a shared `publishedContractorRateCents(quote)` helper so the quote value
+  cannot drift again.
 
-- **Location.** `hire-contractor.ts` L306–332 (only tillage-plan and trafficability gates); `src/farmbench/tools/registry-work-orders.ts` L1058–1074 (owned path applies `workWindowGateForOrder`); `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder` L331–338.
-- **Evidence.** `till` maps to the `outdoor` window (lightning/smoke). The owned till path checks it; the contractor hire and the Night settlement do not. Trafficability is checked, but the window is not.
-- **Impact.** A contractor till can run on a lightning or smoke-restricted day that would hold the same operation with owned equipment.
-- **Fix.** In `hireContractorToolEntry` before booking/effect and in the Night deferral, call `workWindowGateForOrder(state, 'till', isTrafficable(field.soil))` and refuse/defer with its code and enabling tool.
-- **Positive regression.** On a closed window, the hire returns `LIGHTNING_WINDOW` or `SMOKE_RESTRICTED` with `enablingTool`.
-- **Negative regression.** On an open window the hire completes as today.
+**Positive regression**
+- Raise contractor standing (+2 via an honoured hire), read
+  `get_contractor_market` and `get_machinery_status`, then call
+  `hire_contractor` with `rateCentsPerAcre` equal to the published quote for the
+  same week. Expect `OK`, `data.ratePerAcre === publishedQuote`, and no
+  `ignoredArgs`.
+- Repeat after a −3 cancellation; expect the same equality.
 
-## CT-04 (Medium) — Published availability can exceed bookable capacity
+**Negative regression**
+- On a fresh farm (score 50, no bookings) the published quote and `ratePerAcre`
+  remain equal (guard against a one-sided change).
+- An offer below the published quote is still rejected; an offer above is still
+  ignored and echoed in `ignoredArgs`.
 
-- **Location.** `src/farmbench/tools/registry/machinery.ts#contractorMarketView` L472–474 and L490–495; compare `contractor-capacity.ts#contractorAvailableCrewDays` L464–477 used by `bookContractor` L397–401.
-- **Evidence.** The market view computes `availableCrewDays = floor(adjustedRemainingPct/100 × pool)` where `adjustedRemainingPct` is reputation-adjusted. `bookContractor` additionally caps at the physical free crew-days. With score 100 (factor 1.2) and 20% physical remaining, the view advertises 24% of the pool. `nextAvailableWeek` is the first week with ≥1 crew-day, not enough for the requested job.
-- **Impact.** A trusted agent is shown crew-days it cannot book, and `nextAvailableWeek` can point at an unusable week.
-- **Fix.** Use `contractorAvailableCrewDays(quote, context)` in `contractorMarketView`, and compute `nextAvailableWeek` with `nextWeekWithCapacityFor(weeks, 0, crewDays)` for the job size.
-- **Positive regression.** At score 100 and 20% physical remaining, `availableCrewDays` equals `floor(0.20 × pool)`.
-- **Negative regression.** At score 50 the row is unchanged.
+---
 
-## CT-05 (Medium) — Four disagreeing booked-crew-day/quote computations
+## F-02 — Medium — Contractor `till` never stamps the prepared-seedbed seam
 
-- **Location.** `hire-contractor.ts#bookedCrewDaysForWeek` L113–140; `src/farmbench/engine/observe-views.ts` L5518–5523 and L5689–5694; `src/farmbench/tools/registry/foundation.ts` L940–949, L976–985; `src/farmbench/tools/registry/advanced-systems.ts` L3019–3029; `src/farmbench/tools/registry/markets.ts#get_contractor_rate` L326–345.
-- **Evidence.** The booking gate splits a booking's crew-days across the weeks its spec window spans; observation counts the full quantity in `weekIndex`; the shared market counts the full quantity in the due-day week; `get_contractor_rate` ignores this farm's bookings and standing entirely.
-- **Impact.** The same booking reports different remaining capacity and rate on different surfaces, so an agent cannot reconcile "what I see" with "what I will be charged".
-- **Fix.** Export one `bookedCrewDaysForWeek(state, service, weekIndex)` from `contractor-capacity.ts` and use it in every surface (and in `get_contractor_rate`'s context).
-- **Positive regression.** For one 4-crew-day booking spanning two weeks, all four surfaces report the same per-week drawdown.
-- **Negative regression.** With no bookings every surface equals the seeded quote.
+**Status:** open in current source
+**Evidence class:** source-verified
 
-## CT-06 (Medium) — Standing prices the rate, not only capacity
+**Where**
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — the immediate
+  `operation === 'till'` branch (≈lines 1400–1431) builds a `syntheticTill`
+  without `effectData`.
+- `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` — the
+  `service === 'till'` branch (≈line 1109) calls `contractorBookingWorkOrder`
+  with no `effectData`.
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` —
+  `seedbedStamp` is created only when `effectData?.kind === 'till_soil'`
+  (≈line 1953); with no `till_soil` effect, `depthCm` defaults to 10 but
+  `tillEffect` is `undefined`, so `seedbedQuality = 0` and no stamp is written.
+- `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor` gates the
+  `SEEDEBED_ESTABLISHMENT_BONUS_PCT` (0.08) on same-year `seedbedPrepared`.
 
-- **Location.** `contractor-capacity.ts#bookContractor` L389–405; `machinery.ts#contractorMarketView` L463–471.
-- **Evidence.** `remainingCapacityPct` passed to `contractorQuotedRateCents` is `contractorAdjustedRemainingPct`, which already multiplied by `0.8 + score/250`. The same physical scarcity therefore yields a lower rate at score 100 and a higher rate at score 0. The documentation describes standing as a capacity/priority signal only.
-- **Impact.** Reputation silently changes price, not just allocation, and an agent comparing two farms' quotes cannot attribute the difference to scarcity.
-- **Fix.** Price from the physical remaining percentage (`contractorRemainingCapacityPct(pool, booked + context.booked)`) and keep `reputationAdjustedContractorCapacityPct` only for the capacity gate and display.
-- **Positive regression.** At the same booked share, score 0 and score 100 quote the same cents/acre.
-- **Negative regression.** Capacity still differs (0.8× vs 1.2×) between the two scores.
+**Impact**
+Hiring custom tillage does change residue, compaction, organic matter, weed
+seedbank, phosphorus stratification, failed-stand state, `plowRequiredNext` and
+lime incorporation, but the "seedbed" leg named in the prompt never happens. An
+owned till order created with `depthCm`/`passes` (via
+`src/farmbench/tools/registry-work-orders.ts#planTillEffect`) gets the seam and
+up to +8% establishment; a contractor till can never get it, because
+`hire_contractor` exposes no depth/passes argument and the synthetic order carries
+no effect data.
 
-## CT-07 (Medium) — Night no-till skip waives the cancellation term
+**Exact fix**
+- In both contractor till branches, build the effect data from a published
+  default, e.g. `{ kind: 'till_soil', depthCm: 10, passes: 1 }` (or
+  `TILL_SETTINGS_DEFAULTS.workingDepthCm` / a documented shallow-pass default), and
+  thread it into `contractorBookingWorkOrder` as `effectData`.
+- Optionally accept validated integer `depthCm` (0–20) and `passes` (1–3) on
+  `hire_contractor` and pass them through, mirroring `planTillEffect` validation
+  and rejecting out-of-band values with `VALIDATION_ERROR`.
+- Do not duplicate the effect logic in the contractor path: the one
+  `applyFieldOperationCompletion` authority must remain the writer.
 
-- **Location.** `src/farmbench/engine/coop-system.ts` L1247–1270.
-- **Evidence.** A due till booking whose field became no-till is deleted with a notice and no charge, while every other abandoned booking forfeits 25% and −3 standing. Changing `set_tillage_system` before the due day is therefore a free cancellation.
-- **Impact.** The locked-booking term is optional; an agent can exit a regretted booking at zero cost.
-- **Fix.** Call `settleBookingForfeiture(next, item, clock, reason)` (or an explicitly documented waiver code with no free capacity release).
-- **Positive regression.** Setting the field to no-till before the due day forfeits 25% and −3.
-- **Negative regression.** A booking on a conventional field still settles normally.
+**Positive regression**
+- Immediate and booked contractor till on a conventional trafficable field:
+  after the call/settlement assert `field.seedbedPrepared === true`,
+  `field.seedbedYearIndex === clock.yearIndex`, and
+  `field.seedbedQuality > 0`.
+- Plant the field in the same year and assert the planting completion records the
+  seeded establishment factor (> 1) for a prepared seedbed.
 
-## CT-08 (Medium) — Cross-year booking-id reuse can strand a booking forever
+**Negative regression**
+- A no-till field refused with `TILLAGE_SYSTEM_CONFLICT` leaves
+  `seedbedPrepared` false and posts no ledger entry.
+- A frozen/untrafficable field or a refused booking leaves no seedbed stamp.
 
-- **Location.** `hire-contractor.ts` L615–621 (id prefix without year); `coop-system.ts` L1154–1155 and L1440–1448 (notice-id dedupe).
-- **Evidence.** Ids are `CONTRACTOR-${service}-${startDay}-${sequence}` with the sequence derived only from currently scheduled items. After a year-0 booking settles, `NOTICE-CONTRACTOR-BOOKING-${id}` stays in `state.notices`. A year-1 booking for the same service/startDay reuses the id and is skipped by the `continue` before the expiry/cash checks, so it is never charged, applied or expired, and remains a NAV liability until manually cancelled.
-- **Impact.** Repeat-cycle state can become permanently stuck; the agent sees a live booking that will never execute.
-- **Fix.** Include `dueYearIndex` in the booking id (or key the settlement notice by id + due year, or ignore notices older than the booking's due year).
-- **Positive regression.** Book day 100 in year 0, settle it, then book day 100 in year 1: the second booking settles.
-- **Negative regression.** Re-running the same Night does not double-post the first booking.
+---
 
-## CT-09 (Low) — 8-week horizon checked with the in-year week index
+## F-03 — Medium — Contractor `till` bypasses the outdoor work-window gate
 
-- **Location.** `hire-contractor.ts` L496–538.
-- **Evidence.** `startWeek` is derived from `startDay` alone and compared with today's `currentWeek`; `bookingYearIndex` is computed separately. A `startDay` earlier than today rolls to next year week 0, which passes `startWeek > currentWeek + 7` even though it is ~51 weeks away.
-- **Impact.** The published horizon is bypassable for next-year bookings.
-- **Fix.** Compare absolute week ordinals (`bookingYearIndex × 52 + startWeek` vs `clock.yearIndex × 52 + currentWeek + 7`).
-- **Positive regression.** A past `startDay` (next-year week 0) is refused as beyond horizon.
-- **Negative regression.** A start day within the 8-week window still books.
+**Status:** open in current source
+**Evidence class:** source-verified
 
-## CT-10 (Low) — Overlap check ignores the year
+**Where**
+- `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` /
+  `#workWindowOperationForOrder` (`till` → `'outdoor'`); the owned path applies
+  this at `src/farmbench/tools/registry-work-orders.ts:1097` and at dispatch in
+  `src/farmbench/engine/scheduler/index.ts#workWindowGateForDispatch`.
+- `src/farmbench/tools/work-window-gates.ts#workWindowBlock` only accepts
+  `'spray' | 'harvest'` (its doc comment claims it is shared by contractor hires).
+- `hire-contractor.ts` calls `workWindowBlock` only for `combine_harvest`; the
+  till immediate branch and the Night till settlement
+  (`coop-system.ts#contractorBookingFieldEffect`) check trafficability but not
+  smoke/lightning.
 
-- **Location.** `hire-contractor.ts` L438–456.
-- **Evidence.** The overlap predicate compares `startDay`/`endDay` numbers only, not `dueYearIndex`.
-- **Impact.** The same field/service window in a different year is falsely refused.
-- **Fix.** Include `dueYearIndex` in the comparison.
-- **Positive regression.** The same window in consecutive years can be booked.
-- **Negative regression.** Same-year overlaps are still refused.
+**Impact**
+A paid contractor till can complete on a day with smoke index ≥ 55 or a lightning
+window, which the farm's own till work order refuses. This is a weather-safety
+compliance gap and a "pay for prohibited work" path.
 
-## CT-11 (Low) — `contractorSpec.startDay` missing from the type; `settled` never written
+**Exact fix**
+- Extend `workWindowBlock` (or add an `outdoor` variant) to accept `till` and
+  consult `assessWorkWindow(..., 'outdoor')`.
+- Call it in the immediate `hire_contractor` till branch before any mutation, and
+  add the same verdict to `coop-system.ts#settleDueContractorBookings` for a due
+  till booking (defer rather than charge when the window is closed, and expose the
+  smoke/lightning reason and enabling tool).
+- Keep the existing `trafficOverride` semantics: it must not bypass the
+  smoke/lightning legs.
 
-- **Location.** `src/farmbench/engine/state/record-state.ts#ScheduledItemState` L92–106, L115–116.
-- **Evidence.** `hire-contractor.ts` persists `startDay` inside `contractorSpec` and readers cast to `{startDay?: number}`; the declared type omits it. `settled` is read by NAV (`scoring.ts` L1570) but no writer sets it.
-- **Impact.** Type-checking cannot cover a persisted field, and a dead field suggests a settlement flag that does not exist.
-- **Fix.** Declare `readonly startDay?: number` and remove the casts; delete `settled` or add its writer.
-- **Positive regression.** Typecheck covers `contractorSpec.startDay`.
-- **Negative regression.** Older items without it still fall back to `dueDay`.
+**Positive regression**
+- With a cached work window whose `smokeIndex >= 55` (or `lightningWindow: true`),
+  `hire_contractor { service: 'till' }` returns a closed-window code and leaves
+  cash, ledger and field state unchanged.
+- A due till booking on such a day is deferred, not settled/charged.
 
-## CT-12 (Low) — Booked till leaves no work-order record
+**Negative regression**
+- On a neutral day with trafficable soil, the same hire completes and
+  `applyFieldOperationCompletion` runs.
+- Wrong-phase (`night`) and closed-window cases still keep distinct codes.
 
-- **Location.** `coop-system.ts` L1039–1050 vs `hire-contractor.ts` L1232–1271.
-- **Evidence.** The immediate path appends a completed contractor order; the booked path applies the field effect and returns state without a `state.workOrders` entry.
-- **Impact.** No audit trail/field-history record for settled booked till, and the two paths are not reconcilable.
-- **Fix.** Allocate an order id and append the completed order in the booked path as well.
-- **Positive regression.** A settled booked till appears in `state.workOrders`.
-- **Negative regression.** No second ledger charge is posted.
+---
 
-## CT-13 (Low) — lat.md publishes peak week 6 for till, source owns 5
+## F-04 — Medium — Booked crew-days return to the weekly pool on settlement
 
-- **Location.** `lat.md/machinery-labor.md` L85 vs `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK.till` L101.
-- **Evidence.** Doc: "`6` for till/plant/drill"; source: `till: 5`. Known documentation-only caveat C-04/TL-09.
-- **Fix.** Correct the doc to 5 for till (plant/drill stay 6).
-- **Positive regression.** Doc matches `PEAK_WEEK`.
-- **Negative regression.** Plant/drill remain 6.
+**Status:** open in current source
+**Evidence class:** source-verified
 
-## CT-14 (Low) — lat.md says `applyContractorBookings` posts bookings
+**Where**
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts#bookedCrewDaysForWeek`
+  sums scheduled `contractor_booking` rows plus the `hire_contractor_crew` and
+  `custom_job_crew` markers.
+- The immediate path persists `programsState.funds['hire_contractor_crew:<year>:<week>:<service>']`
+  (≈line 1483).
+- `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` removes the
+  scheduled row on settlement but does **not** write the marker.
 
-- **Location.** `lat.md/machinery-labor.md` L81 vs `contractor-capacity.ts#applyContractorBookings` L503–515.
-- **Evidence.** The function only computes the remaining capacity percentage; posting happens in `settleDueContractorBookings` and `hire_contractor`.
-- **Fix.** Reword the doc to "computes the booked-share drawdown".
-- **Positive regression.** Doc names the real poster.
-- **Negative regression.** The capacity formula is unchanged.
+**Impact**
+Once a booked till settles, the farm's own crew-days drop out of the week's
+capacity calculation. A second booking in the same week can exceed the physical
+pool (for example book 30 crew-days, settle, re-book 30 in the same week).
+Immediate hires do not have this leak because their marker persists.
 
-## CT-15 (Low) — Zero capacity published as a zero rate
+**Exact fix**
+- In `settleDueContractorBookings`, on the successful settlement path (after the
+  ledger and standing updates), increment
+  `programsState.funds['hire_contractor_crew:<year>:<week>:<service>']` by
+  `item.quantity` using the item's `dueYearIndex`/`weekIndex` (fall back to
+  `Math.floor((item.dueDay - 1) / 7)`), matching the immediate path's key format.
+- Reuse one helper for the key so the write and the read cannot diverge.
 
-- **Location.** `machinery.ts` L436–439; `observe-views.ts` L5703–5706; `foundation.ts` L957–960.
-- **Evidence.** Views set `quotedRateCents: 0` at zero remaining, while `contractorRate` represents the same condition as a thrown `RangeError('CONTRACTOR_UNAVAILABLE')`.
-- **Impact.** An agent can read 0 as free instead of unavailable.
-- **Fix.** Publish `quotedRateCents: null` (or `unavailable: true`) at zero capacity.
-- **Positive regression.** A zero-capacity week is clearly unavailable.
-- **Negative regression.** Positive-capacity quotes are unchanged.
+**Positive regression**
+- After a booked till settles, `bookedCrewDaysForWeek` for that week increases by
+  the booked crew-days and a second hire in the same week sees the reduced pool
+  (and refuses if the physical pool is exhausted).
 
-## CT-16 (Low) — `get_shared_market` service enum narrower than the hire surface
+**Negative regression**
+- A settlement in week W does not alter the capacity of week W+1.
+- Re-running the same Night state is a no-op (notice guard) and does not double
+  the marker.
 
-- **Location.** `src/farmbench/tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES` L179–187 vs `CONTRACTOR_SERVICE_IDS`.
-- **Evidence.** The read enum omits `drill` and `baling` while `hire_contractor` and `get_contractor_market` support them. `till` is included.
-- **Fix.** Include all hireable services or document the narrower market view.
-- **Positive regression.** `get_shared_market service=drill` returns a quote.
-- **Negative regression.** `till` output is unchanged.
+---
 
-## CT-17 (Low) — Immediate hires farm +2 standing
+## F-05 — Medium — Contract till trafficability uses raw soil, disagreeing with the tile-aware field readout
 
-- **Location.** `hire-contractor.ts` L1262–1276.
-- **Evidence.** Each immediate hire applies +2 with no booking record and no weekly guard; standing clamps at 100. The cheapest repeat is a whole-field hire (40 acres on the opening field), so the cost is real but the increment is unbounded per week.
-- **Fix.** Grant the +2 on an honoured booking (or once per service/week), and return the delta in the result.
-- **Positive regression.** Five immediate hires in one week move standing by +2 once.
-- **Negative regression.** A booked honoured job still grants +2.
+**Status:** open in current source
+**Evidence class:** source-verified
 
-## CT-18 (Medium) — `acres` silently overridden without `ignoredArgs`
+**Where**
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts:350` and
+  `src/farmbench/engine/coop-system.ts:1341`
+  `if (service === 'till' && !isTrafficable(field.soil))` /
+  `if (target !== undefined && !isTrafficable(target.soil))`.
+- `src/farmbench/engine/agronomy.ts:1490-1501` sets the daily
+  `field.trafficable` using `soilTrafficable = isTrafficable(soil) ||
+  (drainage !== undefined && tileReopensField(...))`.
+- `src/farmbench/engine/observe-views.ts:3475` publishes `field.trafficable`.
 
-- **Location.** `hire-contractor.ts` L349–372 and L680–711.
-- **Evidence.** `requestedAcres` is validated (positive integer, ≤ field acres) and then `acres = field.acres`; the result reports `acres: field.acres` but never echoes the caller's value as ignored.
-- **Impact.** An agent asking to till 10 of 40 acres is charged for 40 with no explicit signal beyond the returned acres.
-- **Fix.** Refuse a partial request for whole-field services, or return `ignoredArgs: { acres: requestedAcres }` with the settled acreage.
-- **Positive regression.** A 10-acre request on a 40-acre field is refused or reports `acres: 40` plus `ignoredArgs`.
-- **Negative regression.** A whole-field request is unchanged.
+**Impact**
+A field with working tile drainage can be published as `trafficable: true` while
+`hire_contractor` refuses it with `FIELD_NOT_TRAFFICABLE` (or a booked hire
+defers/forfeits it). The gate is stricter than the field's own state and the
+observation misleads the agent about why.
 
-## CT-19 (Low) — No conservation gate reads till residue
+**Exact fix**
+- Extract one shared predictor (for example
+  `fieldTrafficable(field)` in `soil.ts` or `tillage-policy.ts`) that mirrors the
+  agronomy rule: `isTrafficable(field.soil)` plus the drainage relief path.
+- Use it in `hire-contractor.ts` and `coop-system.ts` (and, for parity, the owned
+  work-order creation gate if it should match). Do not create a second threshold.
 
-- **Location.** `src/farmbench/engine/programs.ts` L345/L378/L535/L628/L1082 (`conservationCompliant` is an application input); `crop-operations.ts` till branch (no residue gate).
-- **Evidence.** Till removes residue (policy retention 0.5 conventional) but no compliance or erosion gate consumes the resulting cover at the pass; erosion settles per tick in agronomy.
-- **Impact.** A residue-sensitive conservation rule cannot constrain the service.
-- **Fix.** Either wire a residue-cover check into the till completion (warn/refuse when below a published threshold) or document that conservation compliance is program-application-only.
-- **Positive regression.** A field below the cover threshold gets an explicit warning/refusal.
-- **Negative regression.** Fields above the threshold are unchanged.
+**Positive regression**
+- A tile-drained field whose soil alone is saturated but which
+  `tileReopensField` marks trafficable passes the till gate and completes.
+- A drainless saturated field is still refused with `FIELD_NOT_TRAFFICABLE`.
 
-## CT-20 (Low) — Cover intercrop not terminated by till
+**Negative regression**
+- A frozen field (temperature < 2°C) is still refused regardless of tile.
+- The observation's `trafficable` flag and the gate agree in both cases.
 
-- **Location.** `crop-operations.ts` L1621–1640 (termination only on `terminate_cover`) vs L1833–2039 (till branch).
-- **Evidence.** A till pass changes residue and soil but leaves `field.intercrop` intact; `terminateIntercrop` is reached only from the `terminate_cover` operation in this function.
-- **Impact.** A tilled cover crop keeps its live intercrop state. Whether that is intended is not documented on the till path.
-- **Fix.** Terminate the intercrop in the till branch (reuse `terminateIntercrop`) or state explicitly in `lat.md/crop-operations.md`/`lat.md/crops.md` that `terminate_cover` is required before tillage.
-- **Positive regression.** Tilling a cover intercrop clears it through biomass N and residue return.
-- **Negative regression.** A field without an intercrop is unchanged.
+---
 
-## CT-21 (Low) — Unregistered `set_drainage_outlet` in a deferral notice
+## F-06 — Medium — `get_shared_market` own-booking capacity differs from the contractor tools
 
-- **Location.** `coop-system.ts` L1304; compare `hire-contractor.ts` L327–329 and `observe-alerts.ts` L4414.
-- **Evidence.** The saturated-soil deferral message says "Use set_drainage_outlet", which is not a registered tool; the hire handler names `manage_water_ops action:outlet` (registered at `water-operations.ts` L89/L281), and the notice-code map says `end_day`.
-- **Impact.** An agent following the notice wastes calls on an unknown tool.
-- **Fix.** Use `manage_water_ops action:outlet` in the message and align the notice-code map.
-- **Positive regression.** The notice names a registered tool.
-- **Negative regression.** The frozen-ground branch still points at waiting/`end_day`.
+**Status:** open in current source
+**Evidence class:** source-verified
+
+**Where**
+- `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` computes the
+  `contractorCapacity` block by filtering
+  `item.kind === 'contractor_booking'` at a single week and summing `quantity`,
+  and the `contractor.weeks` block by matching `item.weekIndex === weekIndex`.
+  It ignores `hire_contractor_crew` / `custom_job_crew` markers.
+- `src/farmbench/tools/registry/machinery.ts#contractorMarketView` uses
+  `bookedCrewDaysForWeek(...)` (spread across multi-week windows and including
+  the immediate/custom markers).
+
+**Impact**
+After an immediate till hire (or a multi-week window), `get_shared_market`
+reports more remaining capacity / a different booked share than
+`get_contractor_market`, `get_machinery_status` and observation. The agent gets
+two answers for the same question, and may attempt a booking the engine refuses.
+
+**Exact fix**
+- Replace the bespoke filters in `foundation.ts#sharedMarketReport` with
+  `bookedCrewDaysForWeek(state, service, weekIndex, state.clock.yearIndex)` for
+  both the per-service capacity row and the detailed `serviceWeeks` block.
+
+**Positive regression**
+- After an immediate till hire, `get_shared_market`, `get_contractor_market` and
+  `get_machinery_status` report the same `bookedCrewDays` for the same till week.
+
+**Negative regression**
+- On a fresh farm, all surfaces agree (seeded-only booked share).
+- A booking in a different week does not perturb the current week's shared-market
+  figure.
+
+---
+
+## F-07 — Low — Prompt describes a 9-week scan via `nextWeekWithCapacity`; code/tests implement an 8-week horizon
+
+**Status:** open (documentation/prompt drift; code matches its own docs and tests)
+**Evidence class:** source-verified
+
+**Where**
+- `src/farmbench/engine/contractor-capacity.ts#bookContractor` builds 8 candidate
+  weeks with `nextWeekWithCapacityFor`.
+- `hire-contractor.ts` horizon gate: `absoluteWeek > currentAbsoluteWeek + 7`
+  (`horizonEndWeek: currentWeek + 8`).
+- `lat.md/machinery-labor.md` and the `contractor-quote` / CT-10 tests describe an
+  eight-week quote surface and horizon.
+- `nextWeekWithCapacity` exists and is used by `observe-views.ts` only for the
+  combine-harvest hint.
+
+**Impact**
+No runtime defect; an agent or reviewer following the prompt wording will expect a
+nine-week lookahead and a `nextWeekWithCapacity` call inside `bookContractor`.
+The actual discoverable horizon is eight weeks (current + 7).
+
+**Exact fix**
+- Align the prompt/audit wording to "eight-week horizon / current + 7" (matching
+  `get_contractor_market`, `get_machinery_status`, `lat.md`, and the horizon readout).
+- If a nine-week horizon is truly intended, extend `contractorMarketView`,
+  `bookContractor`'s candidate count, the handler horizon gate and the tests
+  together — do not change one surface alone.
+- Either way, either remove the unused `nextWeekWithCapacity` usage difference or
+  document which helper owns which hint.
+
+**Positive regression**
+- A booking at `currentWeek + 7` succeeds; at `currentWeek + 8` returns
+  `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek === currentWeek + 8`.
+- Observation and market read expose the same number of quoted weeks.
+
+**Negative regression**
+- The booking horizon matches the advertised quote surface (no off-by-one).
+
+---
+
+## Findings that are not re-reported as open
+
+The task notes flagged two previously open items; current source no longer
+supports them, so they are recorded here as **resolved (source-verified)** rather
+than as findings:
+
+- **Labels aligned** — `contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS` and the
+  `machinery.ts` service list both present `till` as "Custom tillage".
+- **Immediate-hire crew drawdown** — the immediate path now persists
+  `programsState.funds['hire_contractor_crew:…']` and
+  `bookedCrewDaysForWeek` reads it, so an immediate hire reduces the same week's
+  published pool. (The *booked*-settlement release in F-04 remains open.)
+- **Peak week** — `PEAK_WEEK.till = 5` in `contractor-capacity.ts` and
+  `lat.md/machinery-labor.md` now agrees (both say 5 for till).
+
+## Not a defect (notes)
+
+- **No `till` work-order record after booked settlement.** The booked Night path
+  calls `applyFieldOperationCompletion` directly; the durable evidence is the
+  field state, the `CONTRACTOR_BOOKING_SETTLED` notice and the ledger entry. The
+  immediate path appends a complete `till` order. This is an audit-observability
+  difference, not a double-charge or missing effect.
+- **`contractorRate` RangeError.** Only a direct call at ≤ 0% remaining throws;
+  the tool path pre-checks and returns structured `CONTRACTOR_UNAVAILABLE`. No
+  harness crash was found.

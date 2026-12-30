@@ -1,31 +1,33 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Gate verdict: PASS WITH GAPS** - a second lay year and a second molt are reachable with no harness fault in the layer path, and guard refusals leave state unchanged; the small-flock chore economics are thin and unverified at runtime.
+Verdict: **Partially functional** (source-verified).
 
-| Trace field | Evidence |
+A second lay cycle/year reaches terminal state without harness faults; guard paths fail safely and support cost is separate from economic viability.
+
+| Trace element | Current source |
 |---|---|
-| Public tool/action and schema | `manage_poultry action=molt\|light\|register`, `perform_species_chore`, `manage_livestock action=feed\|collect\|sell`, `sell_product`. |
-| Registration/availability predicate | Live at day 1; the molt action needs a registered laying batch. |
-| Handler | `startForcedMolt`, `setLayerLightProgram`, `advanceLayerProgramNight`, `performSpeciesChore`. |
-| Engine mutation | Molt stamps `moltYearIndex/moltDay`, `shellQualityPct - 6` (floor 60), `moltCount + 1`; after `MOLT_RECOVERY_DAYS` (45) the stamp is deleted and shell `+4` (cap 100). `layerAgeFactor` tapers from 1 to a 0.6 floor and never returns 0 after maturity. |
-| Scheduler/Night caller | `advanceLayerProgramNight` on every Night. |
-| Persisted state | `poultryCycle.batches[].moltDay/moltYearIndex/photoperiodHours/shellQualityPct`, `moltCount`, `ageOffsetDays`. Across a second year the ordinals keep growing (`yearIndex*365+day`). |
-| Observation/alert | `poultry:molt:*`, `poultry:shell:*`, `poultry:light:*`, `poultryNextActions`, `flock.moltRecoveryRemaining`, `daysToMolt`. |
-| Recovery action | Molt (2,500c) + light program; or depopulate and re-buy. |
-| Buyer/disposal gate | Unchanged through the second year. |
-| Ledger/NAV settlement | Molt posts labor/cash 2,500c once per batch; egg revenue continues through the taper. |
-| Exact source symbol | `startForcedMolt`, `MOLT_COST_CENTS`, `MOLT_RECOVERY_DAYS`, `layerAgeFactor`, `layerProductionFactor`, `advanceLayerProgramNight`, `setIncubatorEggs` (batch compaction), `compactPoultryBatches`. |
-| Evidence class | source-verified. |
+| Public tools / actions and schema | `manage_poultry` (register/set_eggs/place/light/molt/status), `perform_species_chore`, `manage_livestock`, `sell_product`, `buy_livestock`. |
+| Registration / availability predicate | Livestock domain present; `poultryCycle` for the lifecycle; `speciesDetail` for chores. |
+| Handler | `advanceLayerProgramNight` (rearing→laying, molt recovery), `registerPoultryCycle` (backdated seed), `advanceHatcheryNight`, `setIncubatorEggs`, `placeChicks`. |
+| Engine mutation | `layerAgeFactor` ramps `0.85` to `1.0` over 150 mature days then declines to `0.6`; `layerLayMultiplier` multiplies light × shell × age; `advanceLayerProgramNight` rears pullets to laying after `PULLET_REARING_DAYS 126`. |
+| Scheduler / Night caller | `runNightDomainPasses` each night; no year-conditional branch. |
+| Persisted state | `poultryCycle.batches[].{phase, placementYearIndex/Day, ageOffsetDays, photoperiodHours, shellQualityPct, moltYearIndex/Day}`, `moltCount`, `floorEgg*`, `productUnits`, lot `storageQuality`. |
+| Observation / alert | `poultryAlerts` (`poultry:shell`, `poultry:light`, `poultry:molt`, `poultry:housing`), `poultryNextActions`, `speciesChoreAlerts`. |
+| Recovery action | `manage_poultry action=light` (free, 8–18 h), `action=molt` (2 500 c; 45-day recovery), `manage_litter`/`check_brooder`, `collect_eggs`. |
+| Buyer / disposal gate | Same as Gate 8. |
+| Ledger / NAV settlement | Molt charge, chore costs, sale revenue, disposal loss; `computeNav` reads persisted state. |
 
-## What is proven
+## Repeatability evidence
 
-- **Second lay cycle**: molt sets a 45-day recovery; recovery raises shell quality and clears the molt stamps, after which `layerLayMultiplier` returns to the light/shell/age product instead of the 0.15 molt weight. `moltCount` records the cycle and a second molt is accepted once the first stamp is gone (`ALREADY_MOLTING` otherwise).
-- **No permanent deadlock**: `compactPoultryBatches` folds finished and empty batches and merges laying cohorts so the 12-batch incubator bound never becomes a permanent lock; `setIncubatorEggs` counts only pipeline batches.
-- **Guard paths fail safely**: `startForcedMolt` refuses with `NOT_READY`, `BATCH_REQUIRED`, `ALREADY_MOLTING`, `UNKNOWN_BATCH`, `INSUFFICIENT_FUNDS` without mutating state; `setLayerLightProgram` refuses `VALIDATION_ERROR`/`NOT_READY`/`UNKNOWN_BATCH`; `performSpeciesChore` refuses `PRECONDITION_FAILED`, `INSUFFICIENT_PRODUCTION`, `WITHDRAWAL_BLOCKED`, `INSUFFICIENT_FUNDS`, `WRONG_SPECIES` before/without stacking effects.
-- **Support cost is separate from viability**: the 700c/day egg collection, 1,400c/14-day litter and 900c/7-day brooder chores are fixed per flock, while the flock produces at 0.85 product units per head-day x multipliers. At the opening 60 head with the registered-batch multiplier (about 0.85 early), source arithmetic gives roughly 1,150c/day of egg value against roughly 250c of feed at the opening lot basis plus roughly 930c/day of chore cost - near break-even early and positive only as the age multiplier rises or the flock grows. These are source-derived estimates, not runtime cash.
+- `registerPoultryCycle` backdates a seeded laying batch by `PULLET_REARING_DAYS` and carries `ageOffsetDays` to survive an early-year clamp, so opting in does not suppress eggs for 126 days.
+- `advanceLayerProgramNight` moves a mature rearing batch to `laying`; `advanceHatcheryNight` resolves a seeded hatch on the `hatchery` stream after `INCUBATION_DAYS 21`; `placeChicks` is bounded by `checkHousingCapacity`.
+- `compactPoultryBatches` folds terminal batches so the 12-batch cap does not permanently lock the hatchery.
+- `harden` guards: a 13th simultaneous pipeline batch is refused; `startForcedMolt` refuses an ambiguous multi-batch herd and a `moltDay`-set batch.
 
-## What is not proven / gaps
+## Economical seams
 
-- No 730-day run was executed; the second-year behavior is derived from ordinal math and the absence of a terminal state for a laying batch.
-- The batch/cohort merge in `compactPoultryBatches` preserves bird totals but takes the minimum shell quality and maximum photoperiod across merged batches, so a merge can silently lower a later flock's shell grade. Noted, not filed.
-- The economics above omit welfare/certification premiums, weather, mortality, labor availability and taxes; no profitability claim is made.
+- No modeled egg cold-chain write-off path; the main support cost is feed (catalog value), labor chores (700/900/1 400 c) and the molt charge (2 500 c).
+- `collect_eggs` loses the inventory ledger entry (F-02), so the ledger's `inventory`/`livestock_sales` cannot reconcile across a second cycle.
+- `collect_eggs` alert dead-ends without `manage_poultry action=register` (F-07).
+
+Evidence class: source-verified.

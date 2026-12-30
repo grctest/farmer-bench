@@ -1,61 +1,29 @@
-# Stage 5 — Phase commit
+# Phase commit
 
-**Agent question:** does each boundary settle its work exactly once as the clock crosses it?
+## Scope
 
-## Documented contract (committed-artifact)
+Does each boundary settle its work exactly once as the clock crosses it?
 
-- `lat.md/simulation.md#Tick ordering`: `runTick` advances the clock first, runs systems, checks
-  invariants; cheap summary invariants every tick, full hub on Night close / `validateAlways`.
-- `lat.md/architecture.md#Run lifecycle`: each agent phase ends in `endPhase`, which runs `runTick`
-  and caches via `snapshot`; the run store commits phases.
-- `lat.md/runner-internals.md#Phase advancement module`: `advanceSessionPhase` commits a completed
-  phase; `advanceInteractivePhase` handles the evening→night→morning cascade; `commitSessionPhase`
-  owns transcript slicing and commit watermarks.
-- `lat.md/simulation.md#Farm state and invariants`: the invariant gate reconstructs the canonical
-  phase/day from `clock.ticks` and rejects contradictory triples.
+## Contract
 
-## Source evidence (source-verified)
+- `endPhase` (`src/farmbench/engine/facade.ts:300-358`) runs one `runTick`, which advances the clock once and passes the pre-advance clock as `completedClock` so systems price the phase that just closed (`src/farmbench/engine/tick.ts:83-124`).
+- `advanceSessionPhase` (`src/farmbench/runner/phase-advance.ts:109-176`) commits the completed phase through `commitSessionPhase`, keyed by the completed tick/day/phase.
+- Evening `end_phase` calls `advanceInteractivePhase` (`src/farmbench/runner/phase-advance.ts:229-276`), which advances evening → night and then night → morning, committing both ticks.
+- `assertStateInvariants` reconstructs the clock from `clock.ticks` and rejects a tick/day/phase mismatch (`src/farmbench/engine/state/invariants.ts:1415-1445`).
 
-- `src/farmbench/engine/facade.ts#endPhase` (lines 297–347): asserts invariants when `validate`,
-  returns the run untouched if bankrupt, else calls `runTick(...)` once and
-  `detachCatalogReferences` on the advanced state.
-- `src/farmbench/engine/tick.ts#runTick` (lines 98–119): exactly one `advancePhase` per call, then
-  systems in order, then `assertSummaryInvariants` always and `assertStateInvariants` per options.
-- `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (lines 109–176): calls `endPhase` once,
-  then `commitSessionPhase(...)` once with the **completed** clock's `day/phase/ticks` and the
-  advanced state. It returns early without committing when `advanced === run` (bankrupt) or there is
-  no persistence.
-- `src/farmbench/runner/session-commit.ts#commitSessionPhase` (lines 77–110): calls
-  `store.commitPhase(runId, day, phase, tick, payload, state, transcriptSlice, snapshotSessionGrid)`
-  once, merges checkpoint watermarks by `Math.max`, and trims transcript exactly.
-- `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (lines 1275–1307): one DB transaction
-  appends one day-log row via `appendDayLogImpl`, optionally writes a snapshot (nightly mode, tick 0,
-  night, or `tick === TICKS_PER_CROP_YEAR`), and appends the transcript slice.
-- `src/farmbench/runner/phase-advance.ts#advanceInteractivePhase` (lines 229–271): for `evening`,
-  advances evening→night then night→morning with one `advanceSessionPhase` per tick; other phases
-  advance once. `#closePhaseAtRoundLimit` in the dispatcher routes budget-triggered closes through
-  the same function.
-- `src/farmbench/season/attempt.ts` (lines 496–524) opens a managed run store and passes it into
-  `createSession`, so benchmark runs always have persistence; direct/no-store sessions deliberately
-  skip the commit.
+## Runtime evidence (seed 1)
 
-## What works
+Probe: `probes/probe-clock-core.seed1.ts` (`probes/probe-clock-core.seed1.out`).
 
-- One phase close = one `endPhase` = one `advancePhase` tick = one `commitPhase` day-log row. The
-  evening cascade covers two ticks with two commits; a full day is four commits. The invariant gate
-  runs on the night close (and on summary every tick), catching a contradictory clock triple at the
-  boundary that introduced it.
-- No double-commit path was found: `end_phase`'s tool handler
-  (`tools/registry/clock.ts#clockToolEntries`) returns the *same* state with an advisory payload; the
-  dispatcher alone performs the advance, exactly once, in either the single-step or sleep branch
-  (`dispatcher.ts` lines 1651–1691). Bankruptcy freezes the clock and stops commits.
+- A persisted session stepped 8 ticks:
+  - calls: morning→afternoon (1 tick), afternoon→evening (1 tick), evening→day-2-morning (2 ticks); then reflection close; then the same pattern to tick 8.
+  - day-log phase commits: ticks `0,1,2,3,4,5,6,7` with phases `morning, afternoon, evening, night, morning, afternoon, evening, night` — each of the eight completed phases committed exactly once, no duplicate and no gap.
+  - The only extra row was the explicit reflection resolution row (`tick 4, phase "reflection"`) created by `end_day`, not a duplicate phase tick.
+- After 8 ticks the final clock was `{ yearIndex: 0, day: 3, phase: "morning", ticks: 8 }`.
 
-## What is broken or missing for an AI agent
-
-- No phase-commit defect found. The only gap adjacent to this stage is **F5** (no artifact counts
-  the committed phase records to prove 1460 of them), which is recorded in stage 8.
+The one investigation seam suggested by the prompt (a multi-day advance skipping a commit) is tested separately in [06-multi-day-sleep.md](06-multi-day-sleep.md); no skipped or double-counted phase commit was observed.
 
 ## Verdict
 
-**WORKING.** Each boundary settles exactly once; no skipped or double-counted commit in source.
-No runtime probe was run.
+**Pass.** Each tick boundary settles exactly once, including the night→morning boundary crossed inside a single evening `end_phase` call.
+

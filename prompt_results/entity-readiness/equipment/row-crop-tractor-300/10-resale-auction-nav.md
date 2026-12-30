@@ -1,35 +1,27 @@
-# Stage 10: Resale, auction and NAV value
+# 10. Resale, auction and NAV value
 
-**Stage verdict: Partially functional** — evidence class **source-verified**; no runtime probe.
+## Scope
+
+Trace `sell_machine`, `list_machine_auction`, `settle_machine_auction` and `relist_machine_auction` through the valuation helpers; verify commission, transport, market noise, relist/failed-sale fee, lien gate and single posting.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` each registered once with aliases. |
-| Reachable | PASS | Lien gate `SALE_REQUIRES_LIEN_RELEASE`, `LEASED_MACHINE`, `MACHINE_IN_USE`, `ALREADY_LISTED`, `NEEDS_RELIST` with enabling tools. |
-| Executed | PASS | Handlers route to engine quote/settlement helpers; cash/receivable posted via `applyEffects` once. |
-| Effective | PARTIAL | Prices caller-proof and depreciated; used-unit minted NAV ≈59% below its price (RT3-USED-NAV). |
-| Observable and recoverable | PASS | `get_machinery_status` exposes sale quote, book value, condition-applied value, age; relist/dealer notice codes. |
-| Settled and durable | PASS | `auctionSettlement` nets 3% + 15,000¢ once; failed-sale fee once; NAV bucket includes machinery resale. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
-
-## Trace
-
-- **Primary sale.** `sell_machine` (`machinery.ts#machineryToolEntries` line 1460) ignores caller price keys (`IGNORED_SELL_MACHINE_PRICE_KEYS`, echoed in `ignoredArgs`), checks lien (`lender.ts#lienSaleGuard`) and work-order binding, computes `grossCents = machineSaleQuoteCents(machine, clock)` = `realisticResaleValueCents` (condition once, then hours/age/haircut), then `auctionSettlement(gross)` nets 3% commission and 15,000¢ transport. Cash/gain/loss posted once via `applyEffects` with `sellMachine(..., {cashAlreadyPosted: true})`.
-- **Auction.** `list_machine_auction` records an optional reserve and refuses leased/in-use/duplicate listings. `settle_machine_auction` draws `auctionRealisedGrossCents` from book × condition `[0,1]` × hours `1/(1+h/4000)` × age `max(0.4, 1 − 0.04·years)` × seeded ±10% noise (`machinery.ts:1954–2010`), gates reserve on gross (`auctionMeetsReserve`), and settles net of `AUCTION_COMMISSION_RATE` 0.03 and `AUCTION_TRANSPORT_CENTS` 15,000 (`auctionSettlement`, lines 2106–2125). Failed reserve stamps `not_sold` and posts the flat 7,500¢ fee once (`relistCostCents` marker); `relist_machine_auction` charges `AUCTION_RELIST_COST_CENTS` 7,500 and reopens without re-charging. Book basis is `fullConditionValueCents(machine)` (stable full-condition), not the already-depreciated opening resale.
-- **Caller-proof.** No buyer price is honoured; `bookCents`/reserve are engine-derived; `lienSaleGuard` blocks pledged units until `release_lien`.
-- **NAV.** `scoring.ts#computeDetailedNav` sums `machine.resaleValueCents` into the `machinery` bucket (line 780); both holding/forced bases include it. The documented opening-fleet basis-vs-quote split remains (scoring.md §23), but in-run purchases mint from the same `realisticResaleValueCents` authority.
-- **Symbols.** `machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`, `#auctionRealisedGrossCents`, `#auctionMeetsReserve`, `#auctionSettlement`, `#machineBookValueCents`, `#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#AUCTION_RELIST_COST_CENTS`, `#USED_MACHINE_SALE_HAIRCUT_PCT`; `transaction-friction.ts#appraisalResaleCents`; `machinery-auction.ts#auctionToolEntries`; `lender.ts#lienSaleGuard`; `scoring.ts#computeDetailedNav`.
-
-## Entity-specific checks
-
-- Auction nets 3% commission + 15,000¢ transport, depreciates ~4%/yr to a 0.4 floor, ±10% seeded noise, 7,500¢ relist, and honours lien release — source-verified.
-- Cash, receivable and NAV post once; no buyer-supplied price — source-verified.
-- **RT3-USED-NAV:** used unit bought at 8,400,000¢ mints NAV ≈3,480,000¢ (16M × 0.58 × 0.50 × 0.75), ~59% below price — source-verified arithmetic, Open.
+| Gate | Tool / action (schema) | Engine symbol | Predicate / branch | Persisted state | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|---|
+| Direct sale | `sell_machine` (generated schema; caller price keys ignored) | `machineryToolEntries` -> `sell_machine`, `machineSaleQuoteCents`, `auctionSettlement`, `machineBookValueCents` | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE`, sprayer hygiene `PRECONDITION_FAILED`; gross = `realisticResaleValueCents(machine, condition, clock)`; net = gross - 3% - 15,000 c; closes any open listing | removes machine; `detachSoldMachine` clears bindings; `releaseSprayerRegistration` | result publishes `proceedsCents`, `grossCents`, `commissionCents`, `transportCents`, `bookValueCents`, `gainCents`/`lossCents`, `ignoredArgs` | one `applyEffects` loop: debit cash, credit equipment (book), gain/loss to `other_income`/`equipment_disposal_loss`; NAV removes the machine | `source-verified` |
+| List auction | `list_machine_auction` (generated: `machineId`, optional `reservePriceCents`) | `auctionToolEntries` | `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `ALREADY_LISTED`, `AUCTION_LIMIT_EXCEEDED` (live lots < `maxMachineAuctions`), reserve must be non-negative safe integer | `machineAuctions` row status `open` | listing payload | — | `source-verified` |
+| Settle auction | `settle_machine_auction` (`listingId`) | `machineryAuctionQuoteFor`, `auctionRealisedGrossCents`, `auctionSettlement`, `auctionMeetsReserve` | `UNKNOWN_LISTING`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `MACHINE_IN_USE`, lien gate; gross = min(realised, NAV x 1.10); reserve compared against gross; failed reserve books 7,500 c failed-sale fee once | listing status `sold`/`not_sold`, `realisedPriceCents` | `MACHINE_AUCTION_SOLD`/`MACHINE_AUCTION_UNSOLD` notice | sale posting equivalent to direct sale; failed fee debits `contractor_expense`/`cash` | `source-verified` |
+| Relist | `relist_machine_auction` (`listingId`, optional reserve) | handler | only `not_sold`; `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`; does not re-charge the failed-sale fee | listing status `relisted` | result | — | `source-verified` |
+| Valuation authority | — | `resaleValueAtCondition`, `realisticResaleValueCents`, `appraisalResaleCents`, `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25 | condition once; wear `min(0.6, hours/5000)`; age `min(0.4, years x 0.05)`; 25% haircut; leased -> 0 | — | — | NAV and every sale/auction outlet share it | `source-verified` |
+| Noise | — | `auctionRealisedGrossCents` | seeded `machinery.auction` stream, ±`AUCTION_MARKET_NOISE_PCT` 0.10, capped by NAV x 1.10 | `noisePct` | — | — | `source-verified` |
+| Lien gate | all sale outlets | `lienSaleGuard` | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` | — | — | — | `source-verified` |
+| Caller price | all | `dealerQuote.ignoredArgs` / `IGNORED_SELL_MACHINE_PRICE_KEYS` | no seller-supplied price is honoured | — | `ignoredArgs` echoed | — | `source-verified` |
 
 ## Findings
 
-- `RT3-USED-NAV` **Medium** — used purchase mints NAV far below its price (Open).
+- **F-05 (Medium):** used purchase price 8,400,000 c vs booked NAV 3,480,000 c (see stage 1 arithmetic).
+- **F-02 (Low):** the prompt expects "depreciate roughly 4%/yr to a floor of 0.4". The 4%/yr and 0.4 constants (`AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`) are still exported but are no longer used by the hammer; the live authority is `appraisalResaleCents` (5%/yr aging capped at 0.4 plus hours wear and a 25% haircut). The legacy constants are dead pin data.
 
-Back to the [pack index](README.md).
+## Stage verdict
+
+**Partially functional (source-verified)** — the auction/sale loop is complete and caller-proof, but the used acquisition sets NAV well below what the buyer paid and the stated 4%/yr auction rule does not match the live appraisal authority.

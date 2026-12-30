@@ -1,35 +1,34 @@
-# Stage 5 — Settings and calibration: best and worst
+# 5. Settings and calibration: best and worst
 
-**Stage verdict: Partially functional.** Evidence: source-verified.
+## Scope
 
-## Requirement → implementation trace
-
-| Requirement | Source authority | Assessment |
-|---|---|---|
-| `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` (planter 365, sprayer 180, combine 365, tyres 365) apply only where genuinely exposed | `engine/calibration.ts# CALIBRATION_KINDS` (39–52), `#CALIBRATION_INTERVAL_DAYS` (76–91) | ✅ constants exist with those values |
-| Calibration consequences are live | `engine/machinery-system.ts#applyCalibrationConsequences` (1215–1478) has real debits/state writes for spray (over-apply waste), plant (population error), irrigate (uniformity), till (depth), mow (forage quality), bale (bale quality) and tyres (notice); `#regimeFuelUplift` (979–1019) adds combine/planter/sprayer/tyre/depth fuel uplift | ✅ for those machines |
-| Defoliator height / lifter depth / cleaner setting checked where exposed | No such setting seam exists. The set's only capability is `harvest`; no `defoliate` operation (stage 4/design). `deliveredCalibrationDays` maps `harvest → 'combine'` for any harvest-capable machine | ⚠ see finding BEET-AUD-05 |
-| Bad setting disclosed before sugar/tare booked | General notices are published (`CALIBRATION_STATUS`, tyre notice, spray/plant/etc.); no beet-specific setting tolerance exists to disclose | ⚠ partial |
-
-## Why partial
-
-`src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` stamps `calibrationDays.combine` for the beet set (capability `harvest`), and `deliveredCalibrationDays` is called unconditionally at purchase/lease (lines 1238–1248) and by the calibration kit. But `engine/machinery-system.ts#regimeFuelUplift` gates the `combine` overdue fuel uplift on `isCatalogCombine(machine)`, which is true only for `kind === 'combine'` or a machine with a grain tank. The beet set is `kind: 'specialist'`, `grain_tank_bu: null`, so the stamp has no consumer. `applyCalibrationConsequences` has no `overdue('combine')` branch either. `tyres` remains live for every machine. There is no persisted defoliator-height, lifter-depth or cleaner setting, so `applyCalibrationConsequences` cannot move sugar/tare for a genuine beet-setting tolerance breach.
-
-## Complete loop trace
-
-Exposed: `calibrate_equipment` is provider-visible (`machinery-logistics.ts:112`) with a `kind` enum; status exposes `calibrationDays`. ✅ Reachable: a calibration order can be booked for kinds the schema admits. ✅ Executed/Effective: consequences move real state for spray/plant/irrigate/till/mow/bale/tyres, not for `combine` on a specialist. ⚠ Observable: notices published. ✅ Settled/durable: calibration stamps persisted; invariant coverage exists. ✅ Repeatable: intervals deterministic. ✅
+A specialist harvester is not a planter or sprayer. Verify `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` (planter 365, sprayer 180, combine 365, tyres 365) apply only where the model genuinely exposes them and are not invented for this set. Check whether defoliator height, lifter depth and cleaner setting exist where exposed, whether `applyCalibrationConsequences` moves state for a real tolerance breach, and whether a bad setting is disclosed before sugar/tare losses are booked.
 
 ## Evidence matrix
 
-| Symbol | What it proves | Class |
-|---|---|---|
-| `calibration.ts# CALIBRATION_KINDS/#CALIBRATION_INTERVAL_DAYS/#calibrationOverdue` | published kinds/intervals | source-verified |
-| `machinery-system.ts#applyCalibrationConsequences` | real debits/state writes for genuine kinds | source-verified |
-| `machinery-system.ts#regimeFuelUplift/#isCatalogCombine` | combine uplift gated to real combines | source-verified |
-| `machinery.ts#deliveredCalibrationDays` | harvest → combine stamp written to beet set | source-verified |
-| `equipment.json:893–903` | specialist kind, no grain tank | committed-artifact |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| `CALIBRATION_KINDS` has no beet-lifter row | `engine/calibration.ts#CALIBRATION_KINDS` 35 | source-verified | Pass (not invented) — kinds are planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer, thermostat, milking_parlor, mower, baler, mulcher |
+| Intervals match the prompt | `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` 60 | source-verified | Pass — planter 365, sprayer 180, combine 365, tyres 365 |
+| No calibration stamp is created for this machine | `buy_machine`/`lease_machine` stamp `calibrationDays` from `CALIBRATION_KINDS` only; the beet lifter's kind `specialist` has no kind row | source-verified | Pass — no fabricated calibration clock |
+| `applyCalibrationConsequences` has no lifter branch | `engine/machinery-system.ts#applyCalibrationConsequences` (private, called from `createMachinerySystem`) | source-verified | Pass (neutral) — the function handles combine/planter/sprayer/mower/etc.; a specialist lifter is a no-op |
+| Defoliator height / lifter depth / cleaner setting | no state field, no tool argument, no tolerance constant exists for `beet_defoliator_lifter` | source-verified | **Gap (BEET-08)** — the "defoliator" half of the set has no modelled setting or work-order kind; the only lifter effect is the 6% tare/breakage penalty when the bound machine is not a beet lifter (`engine/crop-completion-harvest.ts` 1349) |
+| Harvest settings reach the 200 hp set where exposed | `parseHarvestSettingFields` in `src/farmbench/tools/registry-work-order-harvest.ts` (combine/header fields only) | source-verified | Pass (no lifter fields exposed, so no fake setting) |
+| A bad setting is disclosed before loss | no setting exists for this set, so nothing is silently booked | source-verified | Pass by omission — but see BEET-08 |
+| Manufacturer/tyre calibration reachable for the tractor | `manage_workforce`/`calibrate_machine` for `tyres` on the power unit | source-verified | Pass — a worn/half-calibrated tractor is the only calibration lever for this set |
 
-## Findings
+## End-to-end trace
 
-- **BEET-AUD-05 (Low)** — dead `combine` calibration stamp; no defoliator/lifter/cleaner settings modeled. Exact fix and regression scenarios in `findings-and-fixes.md`.
-- The stage's "partially functional" verdict reflects that a specialist root harvester has no machine-specific calibration mechanic; this is reported as support partiality, not as a core-loop blocker.
+- **Public tool/action**: `calibrate_machine` (kind-scoped), `get_machinery_status` (shows `calibrationDays` when present), `configure_machine`.
+- **Schema**: `calibrate_machine` requires `machineId` and a valid `CALIBRATION_KINDS` value; the beet lifter has no valid kind.
+- **Handler / engine mutation**: None for this machine — `calibrationDays` is never stamped; `applyCalibrationConsequences` is a no-op for `kind: 'specialist'`.
+- **Scheduler/Night**: `applyCalibrationConsequences` runs in `createMachinerySystem` every tick.
+- **Persisted state**: none specific to the lifter.
+- **Observation/alert**: none specific to the lifter.
+- **Ledger/NAV**: no calibration cost or loss is posted for this set.
+- **Invariants**: unaffected.
+- **Exact source symbols**: `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `applyCalibrationConsequences`, `lifterBreakagePct` (`crop-completion-harvest.ts` 1349).
+
+## Verdict
+
+**Partially functional (documented non-exposure).** The model correctly invents no calibration routine for a specialist beet lifter, so nothing is silently wrong. It likewise does not model defoliation as a distinct operation, setting or tolerance: the "defoliator" in the name is only reflected by the 6% lifter-breakage penalty applied when the bound harvester is not a beet-scoped lifter (BEET-08). A benchmark farmer gets no way to reason about defoliator height, lifter depth or cleaner setting.

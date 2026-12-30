@@ -1,105 +1,86 @@
-# Verification — ornamental sunflower (`sunflower_flowers`)
+# Verification — `sunflower_flowers` consequence audit
 
-## 1. Evidence contract compliance (source-derived)
+Re-derived on 2026-12-29 from current source. This audit did **not** run tests, lint, typecheck,
+`lat check`, full checks, live providers, or any runtime probe. All statements are source reads.
 
-Read in this audit:
+## Non-re-probed statement
 
-- Every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and
-  `lat.md/.cache/**`), with flower, tool-catalog, tool-plumbing, tools, market, finance, scoring,
-  state and persistence docs read in full; root `README.md` and `CHANGELOG.md` read.
-- Implementation-map docs `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `flowers.md` used as
-  callers map, then every claim re-checked in source.
-- Source read before any prior report: `catalog/data/crops/sunflower_flowers.json`,
-  `catalog/crops.ts#loadCropCatalog`/`#findCropDefinition`/`#assertFlowerCropContract`,
-  `catalog/schemas.ts#CROP_IDS`/`#FLOWER_CROP_IDS`, `catalog/seed-populations.ts`,
-  `engine/varieties.ts`, `engine/flower-contract.ts`, `engine/flower-quality.ts`,
-  `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`, `engine/crop-zones.ts`,
-  `engine/crop-zone-commit.ts`, `engine/phenology.ts`, `engine/bees.ts`,
-  `engine/agronomy.ts`, `engine/agronomy-field-weather.ts`, `engine/crop-quality.ts`,
-  `engine/yield.ts`, `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`,
-  `engine/water-rights.ts`, `engine/weather.ts`, `engine/crop-kill-gates.ts`,
-  `engine/timing-curves.ts`, `engine/greenhouse-climate.ts`,
-  `engine/infrastructure-assets.ts`, `engine/flower-enterprise.ts`,
-  `engine/market-sale-paths.ts`, `engine/grade-discounts.ts`, `engine/observe-alerts.ts`,
-  `engine/ledger.ts` (via callers), `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`,
-  `engine/labor.ts`, `engine/scheduler/capacity.ts`, `engine/field-history.ts`,
-  `engine/value-added-processing.ts` (via callers), `engine/enabling-tool-aliases.ts`,
-  `tools/registry/storage.ts`, `tools/registry/diversification.ts`,
-  `tools/registry/market-channels.ts`, `tools/registry/work-order-harvest.ts`,
-  `tools/registry/observability.ts`, `tools/registry/structures.ts`,
-  `tools/registry/markets.ts`/`market-channels`/`community`/`value-added-processing`.
-- Prior reports under `prompt_results/consequences/crops/ornamental-sunflower/` and `cut-flowers/`
-  read **after** source work, used only as historical leads; `findings-and-fixes.md` carries the
-  "Resolved since prior audit" subsection.
+- No fixed-seed public-dispatcher probe was authorized or executed. No runtime tick, batch, or
+  provider call was made.
+- All "runtime" wording in the reports means a source-derived path assertion, not an observed run.
+- Economic figures are arithmetic projections from published constants; they are not measured NAV.
 
-Not used as status truth: `plans/`, `deferred/`, old prompt text. No tests, lint, typecheck,
-`lat check`, full checks, providers or live models were invoked.
+## Evidence contract checked
 
-## 2. Authorized probe evidence
+- Read `lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/tools.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` relation material and root `README.md` /
+  `CHANGELOG.md` for the current implementation map.
+- No status was taken from `plans/`, `deferred/` or old prompt text.
+- Prior `prompt_results/` reports were read only as historical leads (see
+  `findings-and-fixes.md#resolved-since-prior-audit`).
 
-**None.** No minimal fixed-seed public-dispatcher probe was authorized. No tool call, state hash,
-ledger hash or runtime result was recorded; there is no `runtime-probed` evidence in this audit.
-All dynamic behaviour is derived from current source call chains and persisted-state shapes.
+## Source anchor verification
 
-## 3. Source-derived checks actually performed
-
-| Check | Result | Anchor |
+| Requirement | Verified anchor | Evidence |
 |---|---|---|
-| Flower identity distinct from oilseed | `CROP_IDS` and `FLOWER_CROP_IDS` both include `sunflower_flowers`; `isFlowerCropId` rejects `sunflower`; `assertFlowerCropContract` fixes category/stand life/per-cut GDD/windows/bunch units | `schemas.ts:44-69`, `flower-contract.ts#isFlowerCropId`, `catalog/crops.ts:152-189` |
-| Catalog numbers | 18,000 seeds/ac; 720 °C·d base 6.7/upper 38; planting 121–166, optimal 130–150; 3 windows Jul/Aug/Sep 5–25; 95 lb N/ac; 5,400 bunch/ac; 900¢/bunch; `fs25_boosted`; water peak flowering | `catalog/data/crops/sunflower_flowers.json` |
-| Bunch units / stems / mass | `FLOWER_SALE_UNIT='bunch'`, 8 stems, 1.2 lb/bunch; `flowerBunchesToPounds` used for nutrient/residue only | `flower-contract.ts:25,46-62,87-99`, `crop-completion.ts:1571-1579` |
-| Cut gate live at booking and completion | `flowerStandHarvestReady` used by whole-field and zoned booking and re-checked at whole-field completion; fourth cut impossible | `registry-work-order-harvest.ts:283-297`, `phenology.ts#flowerStandHarvestReady`, `crop-zones.ts#isZoneHarvestReady`, `crop-completion.ts:1402-1412` |
-| Per-cut cycle persistence | `createFlowerCuttingState` at plant, `flowerCutCycleForYear` at boundary, increment and stand reset/clear at cut | `crop-completion.ts:1158,1422-1428,1626-1643`, `phenology.ts:381-393` |
-| Pollination path live | `sunflower_flowers` has `fs25_boosted` sensitivity 0.5 and 0.5 hive/ac; `pollinationFactor` folded into daily quality at `flowering`; honey harvest excludes rented colonies | `bees.ts:594-639,688-713`, `agronomy.ts:1401-1412,2054`, `tool-plumbing.md#Bees and apiary` |
-| Water/N stress live | `WATER_STRESS_KY.sunflower_flowers.flowering = 1.25`, stage mapping live; N uptake shape distinct from oilseed and `nitrogenStressFactor` applied | `yield.ts:219-293`, `nutrient-demand.ts:118-122`, `crop-nutrients.ts:255-261` |
-| Planting/heat timing curves live | `plantingDateYieldFactor` and `floweringHeatYieldFactor` have live callers; `FINAL_PLANTING_DAYS` has no flower row (catalog window governs) | `timing-curves.ts:175-190,678-696,960-991`, `crop-completion.ts:855`, `crop-zones.ts:499`, `crop-kill-gates.ts:166` |
-| Frost hardiness live and provisional | `sunflower_flowers: 2` in `FROST_CROP_HARDINESS_C`, listed in `FROST_HARDINESS_PROVISIONAL_CROP_IDS`; `frostHarvestGate`/`frostKillGate` live; provisional disclosure has no live caller for annual flowers | `weather.ts:55,77,93-99,1471-1512`, `water-rights.ts:1260-1299`, `perennial-blocks.ts:739` |
-| Cold chain | `holdFlowers` writes cooler setpoints and `storageStructureId` with capacity gate; `advanceFlowerQuality` clamps decay/grade; `flowerCoolingGate` refuses whole-field cut; zoned path has no such gate | `storage.ts#holdFlowers`, `flower-quality.ts#advanceFlowerQuality`, `crop-completion.ts:1459-1492`, `crop-zone-commit.ts` (absence) |
-| Grade truth | `flowerHarvestGrade` thresholds 88/72/50; `GRADE_DISCOUNTS` 0/0.08/0.22/0.65; `persistedFlowerSaleGrade` authoritative at all outlets; `worstGrade` fallback 0.05 | `flower-quality.ts:56-80,235-250`, `grade-discounts.ts:15-107`, `market-channels.ts:169-200` |
-| Rotation coupling | `ROTATION_PATHOGEN_HOST_GROUPS` shares `sclerotinia` with oilseed `sunflower`/`dry_bean`; pressure applied at planting; no flower harvest timing grade | `crop-quality.ts:1160-1175,1652-1677,1722-1740`, `:675` |
-| Florist demand/settlement | cap 120–480 seeded per crop/year; once-key `${year}:${cropId}:${day}`; cull/failed holding refused; paid disposal 25¢/bunch | `flower-enterprise.ts:38-39,430-468,470-671,680-745` |
-| Bushel refusal | `bushelOnlyLotBlock` used live in drying, elevator, market-system, markets, food-safety, market-channels, quotes, work-order, perennial and observability paths; `flowerLotMassPathRefusal` has no caller | `market-sale-paths.ts:287-333`, caller grep (18 sites) |
-| NAV | inventory `valueCents` summed; cooler structure + infrastructure asset both summed; cull remainder keeps premium value | `scoring.ts:771-796`, `scoring-nav-helpers.ts:27-40`, `flower-enterprise.ts:583-613` |
-| Observation | expiry/settlement notices with stable ids and deadline mirroring; cooler/capacity/unit alerts; no hive-shortfall or cut-window deadline | `flower-enterprise.ts#advanceFlowerEnterpriseNight`, `observe-alerts.ts#flowerCoolerAlerts`, `#fieldDecisionProjection`, `tools.md#Observations` |
-| Year boundary | Day-365 Night resets cut counter; only perennials expire; settlements keyed by year; rollover snapshot unused | `crop-completion.ts:1871-1895`, `phenology.ts:381-393`, `flower-enterprise.ts:765-790` |
+| Crop identity in closed sets | `src/farmbench/catalog/schemas.ts#CROP_IDS` (line 61) and `#FLOWER_CROP_IDS` (line 69, exactly `cut_flowers`,`sunflower_flowers`) | `source-verified` |
+| Catalog row shape, windows, GDD, planting days, seed rate, ceiling, N, price, pollination | `src/farmbench/catalog/data/crops/sunflower_flowers.json` | `committed-artifact` |
+| Bunch unit, grades, stems/bunch (8), net weight (1.2 lb), cut window + readiness gates | `src/farmbench/engine/flower-contract.ts#FLOWER_SALE_UNIT`, `#FLOWER_GRADES`, `#FLOWER_STEMS_PER_BUNCH`, `#FLOWER_NET_WEIGHT_LB_PER_BUNCH`, `#flowerCutWindowAllows` (138), `#flowerHarvestReady` (155), `#createFlowerCuttingState` (187) | `source-verified` |
+| Per-cut GDD + stage + predicted flowering | `src/farmbench/engine/phenology.ts#gddForDay` (512), `#stageForStandGdd` (654), `#predictedFloweringDayFor` (22) | `source-verified` |
+| Yearly cut-cycle normalizer + readiness | `src/farmbench/engine/phenology.ts#flowerCutCycleForYear` (385), `#flowerStandHarvestReady` (406) | `source-verified` |
+| Cut completion, cooler gate queue, cut labour gate, per-cut reset, field history | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (1385), `#harvestDelayDays` (557), `#findMaturityOrdinal` (695), `#applyCropWorkOrderCompletion` (1743) | `source-verified` |
+| Zoned parity (cut readiness, cut counter reset, cooler gate, lot grade) | `src/farmbench/engine/crop-zones.ts#isZoneHarvestReady` (955-969), `#harvestZone` flower reset (~1563), `src/farmbench/engine/crop-zone-commit.ts` flower harvest branch (1360-1600) | `source-verified` |
+| Harvest grade ladder and vase-life decay | `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` (55), `#evaluateFlowerQuality` (84), `#flowerDecayParameters` (150), `#advanceFlowerQuality` (276), `#persistedFlowerSaleGrade` (340), `#NO_COOLER_TEMPERATURE_C` 24 / `#NO_COOLER_RH_PCT` 55 (144-145) | `source-verified` |
+| Sclerotinia host group, rotation pressure, timing grade | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (1743, `sunflower_flowers:'sclerotinia'`), `#rotationPathogenPressure` (1820), `#sclerotiniaTimingGrade` (2276); `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` (683) | `source-verified` |
+| In-season Sclerotinia settlement guard | `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` (297) — guard returns neutral unless `dry_bean`/`sunflower` (F-04) | `source-verified` |
+| Rotation interval map | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` (1778) — no `sunflower_flowers` row (F-05) | `source-verified` |
+| Harvest overlay (flower branch) includes flowering heat? | `crop-quality.ts#harvestQualityOverlay` (892, flower branch ~969) — no `floweringHotDays` passed (F-01) | `source-verified` |
+| Pollination factor range and grade linkage | `src/farmbench/engine/pollination-crops.ts#CROP_POLLINATION` (25: `sunflower_flowers: [0.5, fs25_boosted]`), `bees.ts#pollinationFactor` (747), `phenology.ts` (1006) — yield only, no grade input (F-03) | `source-verified` |
+| Water stress Ky, N stress | `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (199: `sunflower_flowers:{overall:1.0,flowering:1.25}`), `#nitrogenStressFactor`; `crop-nutrients.ts#settleCropNutrientsAtHarvest` (328) | `source-verified` |
+| Planting-date factor and flowering heat factor callers | `timing-curves.ts#plantingDateYieldFactor` (175), `#floweringHeatYieldFactor` (678), `#FLOWERING_HEAT_RULES` (585; `sunflower_flowers` threshold 32, kill 38), `crop-kill-gates.ts:166`, `crop-zones.ts:517`, `crop-completion.ts:856` | `source-verified` |
+| Final-planting deadline | `timing-curves.ts#FINAL_PLANTING_DAYS` (982) — no `sunflower_flowers` row; `work-order-planning.ts` deadline skips null final day | `source-verified` |
+| Frost hardiness + provisional list | `weather.ts#FROST_CROP_HARDINESS_C` (56: `sunflower_flowers: 2`); `water-rights.ts#FROST_HARDINESS_PROVISIONAL_CROP_IDS` (1280); only `perennial-blocks.ts:738` reads the provisional flag | `source-verified` |
+| Cooler build/spec, gates, failures, operating cost | `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` (399), `#COOLER_FULL_CODE`/`#COOLING_REQUIRED_CODE` (412-413), `#flowerCoolingGate` (464), `#flowerLotCoolingGate` (517), `#flowerCoolerCapacityGate` (564), `#flowerLotHoldingFailed` (612), `#postFlowerCoolerOperatingCost` (835), `#flowerCoolerSpoilageFactor` (1374) | `source-verified` |
+| Cold holding tool | `storage.ts#holdFlowers` (1871); `MANAGE_STORAGE_ACTIONS` contains `hold_flowers`; dispatch at `storageToolEntries` (~2642) | `source-verified` |
+| Sales, grades, demand cap, disposal | `market-sale-paths.ts#settledLotPriceCents` (645), `#GRADE_DISCOUNTS` (408) / `grade-discounts.ts#GRADE_DISCOUNTS` (15: 0/0.08/0.22/0.65), `#bushelOnlyLotBlock` (328); `flower-enterprise.ts#floristDemandCapBunches` (438), `#flowerDemandHeadroom` (455), `#settleFloristDemand` (478), `#disposeFlowerLot` (695), `#flowerDemandRolloverSnapshot` (780), `#flowerEnterpriseBudget` (808), `#flowerEnterpriseObservation` (944) | `source-verified` |
+| Direct channels / anti-laundering | `market-channels.ts#sell_direct` (499); `markets.json` `florist_direct` (2,400/day, bunches, a/b/c) and `flower_cull` (−60 %, cull only); `community.ts` donation cull disposal; `value-added-processing.ts` flower batch clock | `committed-artifact` / `source-verified` |
+| Observations / alerts | `observe-alerts.ts#flowerCoolerAlerts` (3011), flowering heat (1607), frost/hail (1598), infection (1666), head-rot (1669, excludes flowers), `flowerCutting` view (`observe-views.ts` 5147) | `source-verified` |
+| Night notices | `flower-enterprise.ts#advanceFlowerEnterpriseNight` (1001), `FLOWER_EXPIRY_WARNING_DAYS` (993), `recordNightNotice` upsert; `labor-system.ts:566` caller | `source-verified` |
 
-## 4. Replay / year-boundary assertions (static, not executed)
+## Replay / year-boundary assertions (source-derived)
 
-1. **Duplicate cut completion** — second completion at same cut index is refused by
-   `flowerStandHarvestReady` re-check (`crop-completion.ts:1402-1412`); booking refuses cut index ≥3
-   (`flower-contract.ts#flowerHarvestReady`); no second lot or labour posting.
-2. **Duplicate florist settlement** — `settlements.some(record.key === `${year}:${cropId}:${day}`)`
-   → `ALREADY_SETTLED` (`flower-enterprise.ts:496-500`); no second cash/crop_sales posting.
-3. **Cooler re-entry** — `holdFlowers` with `storageStructureId === cooling.structureId` skips capacity
-   and re-stamps the same setpoints; cooler operating cost keyed per structure/year/day
-   (`infrastructure-assets.ts:676-693`) → no double charge.
-4. **Night decay replay** — `lastFlowerDecayOrdinal >= currentOrdinal` short-circuits
-   (`crop-quality.ts:1286-1291`).
-5. **Notice replay** — `recordNightNotice` upserts by stable id; `NOTICE-FLOWER-EXPIRY-<lotId>` /
-   `NOTICE-FLOWER-SETTLEMENT-<key>` do not duplicate (`value-added-processing.ts#recordNightNotice`).
-6. **Reflection replay** — dispatcher admits only memory, clock and read-only tools in phase R
-   (`tools.md#Agent tools#Tool registry`); no mutation path.
-7. **Year rollover** — `flowerCutCycleForYear` resets `cutsThisYear` and stamps `cycleStartYearIndex`
-   (`phenology.ts:381-393`); settlement once-keys include `yearIndex` so year-0 records cannot block
-   year-1 settlement; cull grade and lot decay persist. **Assertion gap:** `flowerDemandRolloverSnapshot`
-   exists but is never called (F13), and a one-year stand is not cleared at the boundary (F11).
+1. `settleFloristDemand` keys settlements on `${yearIndex}:${cropId}:${day}`; a repeat same
+   crop-year-day returns `ALREADY_SETTLED` with no state change.
+2. `postFlowerCutLabour` keys on `${cropId}:${yearIndex}:${cut}` plus optional `field[:zone]`;
+   `flowerCutLabourPosting` lookup prevents a duplicate labour booking.
+3. `postFlowerCoolerOperatingCost` uses `flower-cooler-operating:${structureId}:${yearIndex}:${day}`
+   and skips when the `onceKey` exists; `market-system.ts:572` calls it once nightly.
+4. `flowerDemandHeadroom` filters settlements by `yearIndex`, so an old-year settlement cannot
+   consume the new year's headroom.
+5. `advanceFieldCrop` at `day === 365 && phase === 'night'` normalises `flowerCutting` for the
+   next crop year (`crop-completion.ts:1889`) and `writeCarryOverFieldMarker` writes a zero-yield
+   carryover row (`crop-completion.ts:1937`). **F-07**: the annual stand itself is not removed.
+6. `advanceStoredCropQuality` skips decay when `currentOrdinal <= storedOrdinal` and when
+   `lastFlowerDecayOrdinal >= currentOrdinal`; it never upgrades grade (monotone bounds).
+7. `persistedFlowerSaleGrade` takes the worst of the stamped grade and the decayed snapshot, so a
+   stale label cannot outlive decay.
+8. `flowerDemandRolloverSnapshot` rebuilds per-crop counters/settlement keys from persisted rows only
+   (no hidden store).
 
-## 5. Explicitly not verified / coverage caveats
+## Guard paths (fail-safe checks)
 
-- No runtime behavior was re-probed; no probe calls or hashes exist. Seeds `1`, `2`, `3`, the
-  730-day horizon, `realism_v1`, and the three-cut season were **not executed**.
-- Whether all three cut windows are reachable in a specific seeded weather year depends on GDD
-  accumulation; statically, a flower stand enters `flowering` at 360 °C·d and holds there, but
-  no weather outcome was computed.
-- Contamination path: no live mildew/residue-contamination hook for cut stems was found. The
-  generic `greenhouseDiseaseFactorForDay`/`MOLD_HUMIDITY_THRESHOLD` seam has no flower caller;
-  disease input to flower grade is `infectionPressure` from stand state and `frostDamagePct`/
-  `hailDamagePct` from `evaluateCropKillGates`. Reported as a gap rather than invented.
-- Provisional hardiness disclosure: `frostHardinessIsProvisional` has no live caller and
-  `FROST_HARDINESS_PROVISIONAL_CROP_IDS` is consumed only for perennial blocks; the 2 °C flower
-  threshold itself is live. Not treated as an implemented annual-flower disclosure.
-- `flowerLotMassPathRefusal` is an exported alias with no caller; the canonical
-  `bushelOnlyLotBlock` has live callers, so the refusal consequence is implemented — the alias
-  itself is not.
-- All 14 findings are source-verified; none relies on a historical report as truth. Prior numeric
-  claims (38–39 cap, 5,000¢ fee, live rollover snapshot) were corrected from current source.
+- `flowerHarvestReady` rejects non-flowering, exhausted and out-of-window stands.
+- `flowerHarvestReady` at completion re-check throws a `TypeError` only for an impossible completion
+  state; normal refusal is handled at booking (`CROP_NOT_MATURE`) or queue (`COOLING_REQUIRED`).
+- `bushelOnlyLotBlock` returns `FLOWER_BUNCH_ONLY` for a bunch lot on any bushel/test-weight/crush/
+  oilseed path rather than converting.
+- `hold_flowers` rejects non-ornamental/non-bunch lots (`NON_ORNAMENTAL_LOT`) and ignores caller
+  grade/temperature/price args.
+
+## Non-reprobe caveats recorded in the report
+
+- Economic result is "Not verifiable" (no probe).
+- `greenhouse-climate.ts` has no live field caller for `sunflower_flowers`.
+- `FINAL_PLANTING_DAYS` missing the flower row means `finalPlantingCoverage` returns
+  `no_deadline_priced` and `plantingWindowDeadlines` skips the crop.
+- The annual stand survives the crop-year boundary (F-07), the primary 730-day caveat.

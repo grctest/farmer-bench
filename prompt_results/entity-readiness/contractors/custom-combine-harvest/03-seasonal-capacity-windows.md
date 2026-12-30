@@ -1,34 +1,63 @@
-# Stage 3 - Best and worst time to hire: seasonal capacity windows
+# 03 — Best and worst time to hire: seasonal capacity windows
 
-**Gate (Reachable):** the agent can see the booked share before week 30; an early booking into a low-share week gives real capacity; a late booking at peak either finds remaining capacity or fails with `CONTRACTOR_UNAVAILABLE` rather than an invisible queue; maturity and capacity are reconciled in one decision.
+## Scope
+
+Verify the peak week 30 / 3-week Gaussian demand curve, the 24 base crew-day pool with its
+seeded 0.85–1.15 weekly variation, that the agent can see the booked share before week 30,
+that an early booking into a low-share week gives real capacity, and that a late booking
+into the starved peak returns `CONTRACTOR_UNAVAILABLE` rather than an invisible queue.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Seeded weekly pool, 24 base x 0.85-1.15 | `contractorPoolCrewDays` draws `uniform(seed,'contractors',year*365+week*7,rngPhaseCoordinate(year,'Morning',service,week),0)` and returns `max(1, round(24*(0.85+0.3*draw)))` = 20-28 crew-days (`contractor-capacity.ts:142-163`) | source-verified |
-| Gaussian demand around peak week 30 | `contractorBookedShare` = `exp(-0.5*((week-30)/3)^2) * (0.55+0.45*noise)` clamped 0..1 (`contractor-capacity.ts:171-196`) | source-verified |
-| Peak-week arithmetic | At week 30 the seasonal term is 1, so booked share is 0.55-1.00 and remaining capacity is 0-45%; at week 27 it is ~0.33-0.61 booked (39-67% remaining); at week 20 it is <1% booked | source-verified (arithmetic) |
-| Starvation is possible at peak | Remaining can round to 0 crew-days, `bookContractor` returns `CONTRACTOR_UNAVAILABLE` (`contractor-capacity.ts:401-435`) | source-verified |
-| Early week has real capacity | Off-peak booked share is near zero, so the pool is near full; the booking gate reads the same quote | source-verified |
-| Visibility is 8 weeks | `contractorMarketView(state, seed, 8)` (`machinery.ts:659`), `get_contractor_market` `weekCount = 8` (`machinery.ts:1955-1959`), observation `harvestWeeks` length 8 (`observe-views.ts:5570-5607`) | source-verified |
-| Late booking has no invisible queue | Failure returns the code and a `nextAvailableWeek` candidate (`hire-contractor.ts:558-579`, `:726-747`) | source-verified |
-| Maturity and capacity in one view | Observation booking rows carry `standStage`, `enablingTool`, `remainingCapacityPct` (`observe-views.ts:5431-5505`); harvest quote block carries `peakWeek` and `nextWeekWithCapacity` (`:5745-5752`) | source-verified |
-| Booked share in the pool readouts | `crewPoolStatus` publishes seeded pool/booked share per service (`src/farmbench/engine/workforce.ts:1241-1283`) but not this farm's bookings or standing | source-verified |
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| `PEAK_WEEK.combine_harvest = 30` | source-verified | `contractor-capacity.ts#PEAK_WEEK` | PASS |
+| `SEASON_SPREAD_WEEKS = 3` | source-verified | `contractor-capacity.ts#SEASON_SPREAD_WEEKS` | PASS |
+| `BASE_POOL_CREW_DAYS.combine_harvest = 24` | source-verified | `contractor-capacity.ts#BASE_POOL_CREW_DAYS` | PASS |
+| Pool varies 0.85–1.15 per seeded weekly draw | source-verified, runtime-probed | `contractorPoolCrewDays`: `Math.max(1, Math.round(base * (0.85 + 0.3 * draw)))`; probe week 30 = 26, week 27 = 28, week 33 = 21, week 0 = 27 | PASS |
+| Booked share is a Gaussian around peak with a 3-week spread | source-verified, runtime-probed | `contractorBookedShare`: `exp(-0.5*((w-peak)/3)^2) * (0.55 + 0.45*noise)`; probe 0 → 0.000, 27 → 0.404, 30 → 0.706, 33 → 0.603 | PASS |
+| Booked share grows into the peak, so the crunch is visible before week 30 | source-verified, runtime-probed | same; the 8-week quote strip is published every tick from `firstWeek = floor((day-1)/7)` | PASS |
+| Peak-week capacity can starve independent of price | source-verified | `contractorBookedShare` caps at 1.0; `bookContractor` returns `CONTRACTOR_UNAVAILABLE` when `remainingCapacityPct <= 0` or `crewDays > availableCrewDays`; `offeredRateCents` is disclosure-only | PASS |
+| A late peak booking fails with `CONTRACTOR_UNAVAILABLE` and a concrete next week | source-verified | `bookContractor` failure branch: `nextAvailableWeek` via `nextWeekWithCapacityFor`; handler wraps a notice naming `get_contractor_market` | PASS |
+| Observation exposes the same 8-week surface | source-verified, runtime-probed | probe `discovery.observationCombineWeek0` (8 weeks in `quotes.combineHarvest.weeks`); `observe-views.ts:8272-8304` | PASS |
+| Observation capacity agrees with the booking gate when an NPC arena exists | runtime-probed | probe week 0: observation `remainingCapacityPct: 100`, `availableCrewDays: 27`, rate 3500 vs `get_machinery_status` 45.45 / 12 / 5070 | **FAIL — CH-03** |
+| Observation capacity reflects immediate-hire marker drawdown | source-verified | `observe-views.ts:8288` builds `bookedCrewDays` only from `contractorBookings` (scheduled rows); `bookedCrewDaysForWeek` (which reads the `hire_contractor_crew` marker) is not called | **FAIL — CH-03** |
+| Observation per-booking quote uses the current crop year | source-verified | `observe-views.ts:8124` calls `contractorWeekQuote(seed, service, weekIndex)` without `clock.yearIndex` (defaults to 0) | **FAIL — CH-03** |
+| The maturity gate and the capacity window are reconciled | source-verified | immediate: `workWindowBlock` + `field.cropStand.stage !== 'mature'` → `CROP_NOT_MATURE`; booked: `stage !== 'mature'` defers without charge | PASS |
 
-## Trace
+## End-to-end trace
 
-- **Tool/schema:** `get_machinery_status`, `get_contractor_market`, `get_contractor_rate`, `get_shared_market`, `hire_contractor`.
-- **Registration/availability predicate:** read tools phase `'*'`; hire M/A/E and external labour allowed.
-- **Handler:** `contractorMarketView`, `sharedMarketReport`, `crewPoolStatus`, `bookContractor`.
-- **Engine mutation:** booking into `scheduled[]`; no pool state is written (the pool is a pure seeded function).
-- **Scheduler/Night caller:** no scheduler involvement; the booking is settled in the labor Night pass.
-- **Persisted state/invariants:** `scheduled[]` bookings are the only persisted drawdown; the seeded pool itself is stateless.
-- **Observation:** `contractor.quotes.combineHarvest` (8 weeks, peakWeek, nextWeekWithCapacity) and booking rows.
-- **Ledger/NAV settlement:** none in this stage beyond the locked booking liability.
-- **Exact source symbols:** `contractorPoolCrewDays`, `contractorBookedShare`, `contractorRemainingCapacityPct`, `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `BASE_POOL_CREW_DAYS`, `nextWeekWithCapacity`.
-- **Evidence class:** source-verified.
+- **Public tool / action / schema**: `get_machinery_status` (phase `*`, order 43, `contractorMarketView(state, seed, 8)` at `machinery.ts:666`); `get_contractor_market` (phase `*`, order 71.9); `get_contractor_rate` (phase `*`, order 38); observation
+  `contractor.quotes.combineHarvest`.
+- **Registration and availability predicate**: read tools are always available (`phase: '*'`).
+- **Handler**: `tools/registry/machinery.ts#contractorMarketView` → `contractorWeekQuote` /
+  `contractorAdjustedRemainingPct` / `contractorAvailableCrewDays`; observation path
+  `engine/observe-views.ts` `harvestWeeks` block.
+- **Engine mutation**: none (pure reads).
+- **Scheduler / Night caller**: no direct caller; the values feed `bookContractor` in
+  `hire-contractor.ts` and `contractorContext` in the same module.
+- **Persisted state and invariants**: reads seeded RNG coordinates
+  (`uniform(seed, 'contractors', yearIndex*365 + weekIndex*7, ...)`) and the persisted
+  `scheduled` bookings plus `programsState.funds['hire_contractor_crew:…']` markers.
+- **Observation / alert**: `observe.alerts` names `CONTRACTOR_UNAVAILABLE → get_contractor_market`
+  (`observe-alerts.ts:5568`); the 8-week quote strip is `contractor.quotes.combineHarvest`.
+- **Ledger / NAV settlement**: none for reads; booking settlement charges the locked cost.
+- **Source symbols**: `contractor-capacity.ts#contractorPoolCrewDays`, `#contractorBookedShare`,
+  `#contractorRemainingCapacityPct`, `#contractorWeekQuote`, `#contractorAdjustedRemainingPct`,
+  `#contractorAvailableCrewDays`, `#nextWeekWithCapacity`, `#nextWeekWithCapacityFor`,
+  `hire-contractor.ts#bookedCrewDaysForWeek`, `#contractorContext`,
+  `observe-views.ts` `harvestWeeks`.
 
-## Assessment
+## Stage verdict
 
-Partial. The capacity model is coherent: a seeded pool, a peak-week demand bell, and a price curve that rises as the pool empties; a peak-week hire can legitimately fail at 0% while an early week is plentiful. What an agent cannot do is plan the week-30 window from before week 22 - the horizon is 8 weeks (CCH-L1), so "too early" and "too late" cannot both be evaluated against the same quote. The observation also publishes `combineHarvest.nextWeekWithCapacity` from a percentage-only scan (`observe-views.ts:5604-5607`) while every other service uses the crew-day-aware `nextWeekWithCapacityFor`, so the harvest hint can name a week with no room for even one crew-day (CCH-M11). `crewPoolStatus` shows seeded-only capacity (CCH-M9), and there is no dedicated combine-harvest booking alert (CCH-M8).
+**Partially functional.** The seasonal pool, booked-share curve and peak starvation behaviour
+are present and price-immune; the agent can see the booked share before the peak. The
+observation capacity surface nevertheless disagrees with the live booking gate whenever an
+NPC arena or an immediate hire marker exists (`CH-03`), which is exactly the "worst week"
+decision this stage is about.
+
+## Findings
+
+- `CH-03` (Medium) — observation capacity ignores NPC arena share, immediate-hire markers
+  and the per-booking `yearIndex`.
+- `CH-04` (Medium) — `get_shared_market` reports two disagreeing capacities in one response.

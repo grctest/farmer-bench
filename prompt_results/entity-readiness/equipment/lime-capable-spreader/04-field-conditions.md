@@ -1,37 +1,78 @@
-# Stage 4 — Best and worst field conditions (trafficability, mud, frost, wear)
+# Stage 4 — Best and worst field conditions
 
-**Stage verdict: Fully functional.** Evidence: source-verified. No runtime probe.
+**Status: Partially functional (source-verified).** Weather, trafficability, pH
+and the lime recommendation are all derived from persisted state and disclosed
+before booking. The "wasted lime" cases are only partly consequential: pH above
+the ceiling is refused, but in-band pH and stale lime only warn, and the spreader
+itself does not slow or under-apply on a worn machine (F01/F05).
 
-Best practice (fresh lime, acidic trafficable field inside the sufficiency band, time to react) and worst practice (mud, frost, forced order, stale/sufficient field) are both represented: wear multipliers ×2.5 mud / ×1.6 frozen / ×1.5 forced; cold-season `wearFactor 4` vs 0.5 in season; grounding and work-rate read from persisted condition; trafficability, soil pH and the lime recommendation disclosed by `buildObservation` before booking. Sufficiency/staleness are only warnings (LIME-02, tracked in Stage 10).
+## What is real
+
+- `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts#weatherWearMultiplier`):
+  mud (`waterFraction >= 0.85`) → **×2.5**, frozen (`freezing` or temp < 2 °C) →
+  **×1.6**, and `trafficOverride` → **×1.5** on top. Cold-season wear factor is
+  `COLD_WEAR_MULTIPLIER = 4` against `0.5` in season
+  (`src/farmbench/engine/machinery-system.ts`, `wearFactor`).
+- The scheduled dispatch passes the worked field's soil/weather into the machine
+  pass (`machineWeatherContext`), and `applyMachineWear` persists the resulting
+  condition and `engineHours`, plus `mudWorkHours` / `weatherWearDeltaPct` when
+  the multiplier > 1.
+- `machineGrounded` (`condition < GROUNDED_CONDITION = 40`) pauses active orders
+  at Night (`MACHINE_GROUNDED` notice; `enablingTool: repair_machine`).
+  `machineWorkRateFactor` returns 1 at ≥70, 0.8–0.9 in 40–69 and 0 at <40; it is
+  read from persisted condition in the scheduler
+  (`src/farmbench/engine/scheduler/index.ts`, `productiveHours`).
+- `isTrafficable` (`src/farmbench/engine/soil.ts#isTrafficable`) gates frozen
+  ground (<2 °C) and ~95% field-capacity wet conditions; the work-window gate
+  refuses default untrafficable work and prices `trafficOverride`.
+- Disclosure before booking: `buildObservation`
+  (`src/farmbench/engine/observe.ts#buildObservation`) merges
+  `fieldDecisionProjection` (`observe-alerts.ts`), which publishes field `ph`,
+  `limeStale`, `limeAdvice` (ph, targetPh, optimalBand, status
+  `acidic|in-band|at-ceiling`, `tonsPerAcre`, `totalTons`, `expectedPhDelta`,
+  `enablingTool: 'apply_lime'`) and the P/K/N sufficiency block with `phQuality`.
+  `fieldWorkToolEntries`' `apply_lime` response also returns `workingWidthM`,
+  `hopperLoads`, `incorporationPlanned` and `expectedPhDelta` before tonnage is
+  spent.
+
+## What is only partly consequential
+
+- `createLimeWorkOrder` refuses only `field.soil.ph >= LIME_PH_CEILING` (7.0)
+  with `LIME_AGRONOMIC_WINDOW_CLOSED`. An in-band field (6.0–7.0) and a stale
+  lime record only append `warnings` (`agronomicWarnings`) — the order still
+  books and consumes lime. So the "already sufficient" and "stale lime" worst
+  cases are disclosed but not blocked (F03).
+- `applyLime` moves pH toward `LIME_NEUTRAL_PH = 6.8` with
+  `shift = min(1, tonsPerAcre / 2)`. Applying lime on a field at pH 6.5 or 6.9
+  therefore nudges pH toward 6.8 (still in band); on an acidic field it raises pH
+  as intended. No in-band guard prevents the low-value application (F06).
+- The spreader's own condition is not in the scheduler's `productiveHours`:
+  `conditionScalingAttachment` is only computed for `till` and `weed`
+  (`src/farmbench/engine/scheduler/index.ts`). A worn spreader does not slow a
+  lime pass and, for `fertilize`, `spreaderUniformityOutcome` never reads the
+  machine (F05, F01).
+- The 12.2 m width only enters the order area rate when the spreader is resolved
+  as the capacity row (its catalog row's `working_width_m`); if no spreader is
+  bound/configured the width falls back to the requested/default 6 m.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `CreateOperationWorkOrder` `trafficOverride`; `tools/registry/field-work.ts#apply_lime` schema | source-verified | Forced-work flag admitted; refusal codes registered. |
-| Reachable | Pass | `registry-work-orders.ts#createOperationWorkOrder` workWindowGate (1058–1074) | source-verified | `isTrafficable(field.soil) || trafficOverride`; lightning/smoke/trafficability codes with enabling tools. |
-| Executed | Pass | `engine/machinery-system.ts#createMachinerySystem` wear pass (438–440, 360–373) | source-verified | `weatherWearMultiplier`, `COLD_WEAR_MULTIPLIER`, cold risk on live tick. |
-| Effective | Pass | `engine/machinery.ts#applyMachineWear`/`#machineWorkRateFactor`/`#machineGrounded` | source-verified | Condition/hours persisted; work rate 1.0 ≥70, 0.8–0.9 at 40–69, 0 grounded <40. |
-| Observable/recoverable | Pass | `engine/observe.ts#FieldObservation` (ph, limeStale, limeAdvice); `observe-alerts.ts#fieldDecisionProjection` (3506–3539) | source-verified | pH, band status, tons/ac, expected pH step and `enablingTool: 'apply_lime'` before booking. |
-| Settled/durable | Pass | `applyMachineWear` → `withRecomputedResale`; `applyLimeWorkOrder` soil write (Stage 10) | source-verified | Wear and pH survive ticks; resale recomputed from stable basis. |
-| Repeatable/economical | Pass (technical) | `isFreezingSeason`, `soilTrafficabilityReason` | source-verified | Weather-driven, not caller-driven; economic result not claimed. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `apply_lime`; `get_field_status`, `get_observation`, `get_soil_status`; `trafficOverride` in work-order tools | source-verified |
+| Reachable | `weatherWearMultiplier` live in `machinery-system`; `isTrafficable` + work-window gate | source-verified |
+| Executed | `applyMachineWear` persists condition/hours; grounding pauses orders | source-verified |
+| Effective | mud/frozen/forced multipliers; pH ceiling refusal; pH `applyLime`; `phQualityFactor` via `nutrient-demand` | source-verified |
+| Observable | `limeAdvice`, `limeStale`, `expectedPhDelta`, `MACHINE_GROUNDED`, `FROZEN_GROUND` notices | source-verified |
+| Settled | condition persists; pH persists in `field.soil` | source-verified |
+| Repeatable | weather driven by seeded `weather` stream per day | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_lime` (field_work, `lime`, `M/A/E`) with `fieldId`, `tonsPerAcre`/aliases, `spreaderId`, `acres`, `incorporationPlanned`, zone keys; `trafficOverride` flows through `createOperationWorkOrder` into the order. `manage_work_windows` and `get_field_status` provide the enabling reads.
-- **Registration and availability.** As Stages 1–3; `apply_lime` is a provider-visible field_work entry at order 16.5 with a closed hand-written schema via `schemaWithExtraArgs`.
-- **Handler.** `createLimeWorkOrder` validates rate/acres, inventory, spreader kit and pH ceiling (Stage 3); `createOperationWorkOrder` checks field work windows with `isTrafficable(field.soil) || trafficOverride` and returns `WORK_WINDOW_*`/`TRAFFICABILITY` codes with `enablingTool`.
-- **Engine mutation.** `engine/machinery.ts#weatherWearMultiplier` (179–202): mud 2.5, frozen 1.6, forced ×1.5, rounded to 4 dp; `#terrainFuelUplift` (205–224): 0.15 mud / 0.05 frozen / 0.10 forced; `engine/machinery-system.ts` wear factor `(freezing ? COLD_WEAR_MULTIPLIER : 0.5) × (1 + fuelQualityUpliftPct)` at 438–440; `#machineWorkRateFactor` 375–382; `#machineGrounded` 722–724; `soil.ts#isTrafficable` 684–686; `soil.ts#phQualityFactor` 754–763 (band 6.0–7.0).
-- **Scheduler/Night caller.** `machinery-system.ts` freezes-aware pause of frozen orders (275–304), weather context via `workWeatherContext`, breakdown roll with `coldRisk`, wear on the worked pass; `scheduler/index.ts` re-validates trafficability and capability each tick (1044, 1249).
-- **Persisted state and invariants.** `machine.condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`, `coldStartRiskPct`; `field.soil` pH; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `get_machinery_status` reports `grounded`, `freezing`, `weatherWearDeltaPct`, `mudWorkHours`, `coldStartRiskPct`, `setupHint`; `get_observation` field cards carry `ph`, `limeStale`, `limeAdvice`, `trafficableAsOf`, work-window alerts (`LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`).
-- **Ledger/NAV settlement.** Forced work prices extra mud wear/fuel into the order; `applyMachineWear` → `withRecomputedResale`; lime inventory/expense at completion (Stage 6/10).
-- **Exact source symbols.** `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#machineWorkRateFactor`, `#machineGrounded`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (275–440); `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#phQualityFactor`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (1058–1074); `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (3506–3539).
-- **Evidence class.** source-verified.
-
-## Findings / resolved
-
-- No open finding unique to this stage; LIME-02 (sufficiency/staleness advisory) is tracked in Stage 10 / `findings-and-fixes.md`.
-- Resolved: pre-consumption pH/width disclosure — see `findings-and-fixes.md` "Resolved since prior audit".
-
-Back to the [pack index](README.md).
+- `apply_lime` → `createLimeWorkOrder` → `createOperationWorkOrder` → order
+  `areaRateAcH` from the spreader's 12.2 m width × 6 kph × 0.8 efficiency.
+- Scheduler tick → machine weather context (`waterFraction`, `temperatureC`,
+  `trafficOverride`) → fuel uplift (`terrainFuelUplift`), wear
+  (`applyMachineWear`), grounding (`machineGrounded`).
+- Completion → `applyLimeWorkOrder` (`src/farmbench/engine/crop-operations.ts`)
+  → `applyLime` → persisted `field.soil.ph` and `field.lime`.

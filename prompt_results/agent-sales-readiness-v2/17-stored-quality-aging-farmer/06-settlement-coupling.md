@@ -1,51 +1,67 @@
-# Stage 6 - Settlement coupling: does the elevator pay the regraded value?
+# 06 — Settlement coupling: does the elevator price use the regraded value?
 
-**Question:** does the elevator price use the regraded value, not the original harvest grade?
+## Live chain
 
-## The live chain
+```
+lot.grade  (rewritten nightly by
+            crop-quality.ts#advanceStoredCropQuality and
+            market-system.ts#ageStoredGrainGradesNight)
+   └─► drying.ts#effectiveGradeForLot(lot)            (persisted grade + refusal/bruise/germination caps)
+        └─► crop-quality.ts#settlementGradeCapForLot  (mycotoxin/sample ceiling)
+             └─► market-sale-paths.ts#settledLotPriceCents
+                  ├─ gradeAdjustedMarketPriceCents = marketPrice * (1 - GRADE_DISCOUNTS[grade])
+                  ├─ min(book value, gradeAdjustedMarketPriceCents)
+                  ├─ rootStorageSettlementDock(storageQuality) — storageLossPct cap on every lot
+                  └─ buyer terms / delivery-miss penalty
+                       └─ sell_spot / settle_elevator pays that price
+```
 
-1. Nightly aging writes `lot.grade` ([src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality](../../../src/farmbench/engine/crop-quality.ts), [src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight](../../../src/farmbench/engine/market-system.ts)).
-2. `effectiveGradeForLot(lot)` reads the persisted `lot.grade` plus lot-carried refusal/bruise/chilling/DON/mycotoxin truth ([src/farmbench/engine/drying.ts#effectiveGradeForLot](../../../src/farmbench/engine/drying.ts), ~1382-1473). It does not re-read a harvest snapshot.
-3. `spotQuoteForLot` uses that grade with the market price and buyer standing, then calls `settledLotPriceCents` ([src/farmbench/engine/markets.ts#spotQuoteForLot](../../../src/farmbench/engine/markets.ts), ~843-928).
-4. `settledLotPriceCents` applies the canonical grade haircut to the market quote and clamps the payable to `min(lot book value, grade-adjusted quote)` (finished goods excepted) ([src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents](../../../src/farmbench/engine/market-sale-paths.ts), ~476-718, clamp at ~698).
-5. `sellSpotLot` re-derives the authoritative quote before posting and refuses to settle at a caller price ([src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts), ~1014-1039; `UNPRICED_CROP` at ~1027-1031).
-6. `settle_elevator` uses `effectiveGradeForLot` and the same `settledLotPriceCents`, then builds a settlement ticket and posts cash ([src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts), ~1741-1794 and ~1992).
+Live callers verified:
 
-The canonical grade table is one object, [src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS](../../../src/farmbench/engine/grade-discounts.ts), re-exported as `CANONICAL_GRADE_DISCOUNTS`.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` builds
+  `spotGrade` via `settlementGradeCapForLotForLot` (line ~600) and passes it to
+  `settledLotPriceCents` (line ~632).
+- `src/farmbench/tools/registry/logistics.ts#settle_elevator` prices off the
+  engine market quote and the lot's persisted grade (`effectiveGradeForLot`),
+  and ignores caller `priceCentsPerBu` / `basisCentsPerBu` /
+  `premiumCentsPerBu` (echoed in `ignoredArgs`, line ~2241).
+- `src/farmbench/engine/markets.ts#spotQuoteForLot` (used by `get_spot_quote`)
+  uses `effectiveGradeForLot(lot)` and `settledLotPriceCents` — the same
+  chain, so a quote is not an advisory approximation.
 
-## Payable price by grade (probe)
+## Runtime evidence (seed 1, dispatcher probe)
 
-Book value 500 c/bu, market 500 c/bu, 1,000 bu:
+From `probes/probe-full-year-fast.ts` (same injected 1000-bu `corn_early` lot):
 
-| grade | payable c/bu | vs US No. 1 |
-| --- | --- | --- |
-| US No. 1 | 500 | - |
-| US No. 2 | 490 | -10 |
-| US No. 3 | 475 | -25 |
-| high moisture | 440 | -60 |
-| malting | 500 | 0 |
-| feed | 440 | -60 |
-| sample | 425 | -75 |
+- Day 1, `grade: US No. 1`, `settle_elevator` pays **460 c/bu** (`revenueCents = 460000`, `gradeDiscountCents = 0`).
+- After 82 night ticks (day 84) the grade is `US No. 3`; the fast dispatcher
+  probe shows `gradeAdjustedMarketPriceCents = 437` and
+  `priceCentsPerUnit = 400` before drying (the extra 37 c/bu is the hidden
+  `storageLossPct` settlement dock) and `priceCentsPerUnit = 437` after drying
+  (grade haircut still applied: `gradeDiscountCents = 20401` on 887 bu).
+- The full-year run selling at day 365 reproduces the same coupling with the
+  then-current grade (see [08-settlement-and-evidence.md](08-settlement-and-evidence.md)).
 
-The ladder is real and reaches the payable price. Malting carries no discount, which is why a malting -> feed regrade (12%) is the largest specialty loss.
+## Caller-price rejection
 
-## Caller-supplied prices are rejected
+- `sell_spot` rejects caller pricing keys before any cash move:
+  `attemptedSpotPriceArgs` → `INVALID_SALE` with
+  `rejectionCode: 'CALLER_PRICING_IGNORED'`.
+- `settle_elevator` with a `lotId` reads the engine market price and only uses
+  caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` in the
+  no-lot `PREVIEW_ONLY` calculator; on a real lot they are echoed as
+  `ignoredArgs`.
+- `get_spot_quote` documents and implements "caller prices are never accepted".
 
-- `sell_spot` returns `INVALID_SALE` / `CALLER_PRICING_IGNORED` with the offending keys when any caller price alias is present ([src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries](../../../src/farmbench/tools/registry/markets-tool-sell-spot.ts), ~249-261); the alias set is [src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS](../../../src/farmbench/engine/markets.ts).
-- `settle_elevator` echoes `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` in `ignoredArgs` ([src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts), ~2108-2111).
-- `dry_batch` ignores `rateCentsPerBu`, `dryingTempC`, `capacityBuPerHour`, `fuelLitresPerBu`, `exposureHours` and says so ([src/farmbench/tools/registry/storage.ts#dryBatch](../../../src/farmbench/tools/registry/storage.ts), ~1225-1231); the rate comes from `dryingRateCentsPerBu` and the air temperature from persisted dryer state.
-- A `sample`-grade lot always settles at the engine quote, and a non-state-derived caller price is replaced by it ([src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts), ~1032-1039).
+## Verdict
 
-## What is broken
+**Working.** The regraded grade and the hidden storage-loss share both reach
+the realised settlement price; caller marks cannot override them.
 
-No settlement defect was found. Two properties are worth stating explicitly because they shape the strategy:
+## Finding
 
-- **The book-value cap is asymmetric.** A downgrade always cuts cash (the quote falls below book), but a recovery only pays up to the booked value. When the market quote is above the lot's book value, drying and regrading recover nothing in cash. Book value is set at harvest ([src/farmbench/engine/harvest.ts#harvestToInventory](../../../src/farmbench/engine/harvest.ts)) and shrinks proportionally with quantity, so its per-unit value stays constant. This is anti-mint by design ([src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents](../../../src/farmbench/engine/market-sale-paths.ts)), but the agent is never told that grade recovery is capped by book.
-- **Sample grade is a hard ceiling.** Once mycotoxin risk or the persisted grade reaches sample, no drying, premium or caller mark can lift it at any outlet ([src/farmbench/engine/drying.ts#effectiveGradeForLot](../../../src/farmbench/engine/drying.ts), [src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts)).
+The `storageLossPct` settlement dock (`rootStorageSettlementDock`) is applied
+to grain lots but the number is not exposed in any grain readout (see
+[01-orientation.md](01-orientation.md)). An agent that checks the quote sees a
+price below `gradeAdjustedMarketPriceCents` with no visible cause.
 
-## How to fix
-
-- Add the book-value cap and the sample ceiling to the sale tool description and to `SaleableLotObservation` (e.g. `payableBasis: 'lot-value' | 'market-grade'` already exists as `spotQuoteSource`; expose `bookValuePerUnitCents` and `recoveryCappedByBook: boolean`).
-- No code change is required for the coupling itself.
-
-**Evidence:** [src/farmbench/engine/markets.ts#spotQuoteForLot](../../../src/farmbench/engine/markets.ts), [src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts), [src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents](../../../src/farmbench/engine/market-sale-paths.ts), [src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts), [src/farmbench/engine/drying.ts#effectiveGradeForLot](../../../src/farmbench/engine/drying.ts). Docs: `lat.md/enterprise-economics.md#Chains and sale paths` names `settledLotPriceCents` as the engine authority.

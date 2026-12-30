@@ -1,50 +1,44 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable** for economics; **partial** for technical support (source-verified). No fixed-seed 365-day × 2-season dispatcher run was executed, so no zone-level margin or NAV delta is claimed.
+**Verdict for this stage: Partially functional (source-verified); economic result not re-probed.**
 
-## Gates
+## What is verified
 
-| Gate | Result |
-|---|---|
-| Exposed | `get_nav_breakdown`, `get_finance_status`, `get_inventory`, `flowerEnterpriseObservation` publish value/margin views. |
-| Reachable | NAV read tools phase `'*'`; zoned growing lines require zoned stands. |
-| Executed | `computeNav` consumes `zoneGrowingLines`; ledger postings from cut labour, cooling, packing and cull disposal are engine-owned. |
-| Effective | Bunch lots carry value; florist settlement posts cash; per-zone costs exist as ledger postings. |
-| Observable/recoverable | `flowerEnterpriseBudget` aggregates ledger-settled bunch revenue and per-crop cost stack with posting ids; margin/cull share disclosed. |
-| Settled/durable | Invariants run on every validated tick and persisted read; snapshot hashes cover state/ledger/events. |
-| Repeatable | Year rollover pin; second-season zone/cut state pinned in code but not run. |
+| Check | Result | Evidence |
+|---|---|---|
+| Per-zone cut labour posts once per cut | pass | `postFlowerCutLabour` keyed by crop/year/cut/scope `${fieldId}:${zoneId}` (`crop-zone-commit.ts#settleZoneFlowerCutLabour`, line 933) |
+| Zoned cut labour reaches the ledger | pass | `postLedgerEntry` debit `labor` / credit `cash` when no posting exists, else the posting is ledgered by `postFlowerCutLabour` |
+| Zoned lots included in inventory NAV | pass | inventory lot is a normal `InventoryLot`; `computeNav` sums inventory (`src/farmbench/engine/scoring.ts#computeNav`, line 1141) |
+| Zoned standing crop reaches NAV | pass | `scoring.ts` line 1586 calls `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues` |
+| Flower enterprise budget | pass (partial cutCount) | `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` aggregates ledger-settled revenue + labour/cooler/packing/cull; `cutCount = Math.max(fieldCuts, postedCuts)` where `fieldCuts` reads only `field.cropStand` (0 on zoned fields) and `postedCuts` counts distinct cut numbers, so a 3-zone × 4-cut field reports 4 not 12 (FFZ-09) |
+| Year-boundary persistence | pass | `flowerCutCycleForYear` resets counters at the year boundary; `assertFlowerCutRolloverReplay` guards; invariants re-check on read |
+| Cooler / grading cost | pass | cooler allocation in `flowerEnterpriseBudget`; `flowerCoolingGate` enforced at commit |
+| Lot settlement outlets | pass | florist channels enforce unit/grade gates (`market-channels.ts`); cull disposal costed |
+
+## Economic result
+
+**Not re-probed.** No fixed-seed 365-day run was executed. Source establishes the
+settlement plumbing (per-zone labour posting, bunch revenue, cooler/packing/cull
+cost, NAV) but not whether a fixed-seed season is profitable. Generic reference
+profitability is explicitly not used as evidence.
 
 ## Evidence matrix
 
-| Claim | Exact symbol | Class |
-|---|---|---|
-| Zone stands reach NAV | `zone-observability.ts#zoneGrowingLines` (151–250); `scoring.ts#computeNav` (1032) imports/calls it at 1927; totals reconcile to `computeNav` | source-verified |
-| Per-zone cut labour posting | `crop-zone-commit.ts#settleZoneFlowerCutLabour` (698–724, 1257), `labor.ts#postFlowerCutLabour` | source-verified |
-| Cooler/grading/cull cost stack | `flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerEnterpriseObservation`, `FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH` | source-verified |
-| Ledger authority | `ledger.ts#postLedgerEntry`, `accountBalanceCents`, `assertLedgerBalanced`; cash equals `finance.cashCents` | source-verified |
-| Tick settlement | `engine/tick.ts#runTick`, `scoring.ts#scoreFarmRun`, `state/nav.ts#navFor/#terminalNavCents` | source-verified |
-| Invariants survive boundary | `state/invariants.ts#assertStateInvariants`, snapshot storage canonical hashing; zone cut-ledger gap FFZ-06 | source-verified |
-| No profitability evidence | Reference artifacts are committed/dated; all published reference attempts are `profitable:false` per `lat.md/scoring.md`; no runtime probe performed | historical + committed-artifact |
+| Gate | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| Per-zone margin flow | `get_flower_enterprise_budget` | yes | commit + Night | labour/revenue/cost lines | budget tool | ledger + NAV | yes across years |
 
-## Reconciliation sketch (source-derived, not executed)
+## Trace
 
-For each zone z with `cuts = 1..4`:
-- `yield_bunches(z,cut) = round(zoneHarvestYieldPerAcre(stand).harvestedYieldPerAcre × zone.acres)` (`crop-zones.ts:1189–1219` + `harvest.ts:843`).
-- `lot.value = round(referencePrice × (1 − dockRate) × valueFactor) − dockage` (`crop-zones.ts:1385–1390`), grade from the zone's persisted flower quality.
-- Costs: per-zone cut labour (`postFlowerCutLabour`, scope `field:zone`), cooler nights/handling (`infrastructure-assets.ts#FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY` / `#FLOWER_COOLER_BASE_HANDLING_CENTS_PER_DAY`, lines 386–387), packing and cull disposal (`flower-enterprise.ts#flowerEnterpriseBudget`).
-- Field-level flower margin = sum of zone lot revenue − sum of zone costs (`flowerEnterpriseBudget` sums to ledger postings).
-- NAV = `computeNav` holding basis; terminal forced basis via `forcedLiquidationNav`; zoned growing crops enter through `zoneGrowingLines`.
+- Revenue: `cropRevenueCents` from sale ledger postings (`flower-enterprise.ts`).
+- Cost: per-zone cut labour postings + cooler allocation + packing + cull loss.
+- NAV: `computeNav` (inventory + growing crop via `zoneCropValues`) and
+  `computeDetailedNav`.
+- Invariant: `assertStateInvariants` after each tick and read.
+- Evidence class: source-verified; economic result unprobed.
 
-This arithmetic is *structural* — it proves the settlement seams exist; it does not prove a seeded run reaches a positive margin. No seed is shown profitable, and seed 1 profitability is explicitly not assumed.
+## Repeatability
 
-## Complete trace
-
-- **Public tool/action + schema:** read tools only for economics; no tool sets price, grade, cost or NAV.
-- **Registration/availability:** observe/finance domain groups; `get_nav_breakdown` etc. phase `'*'`.
-- **Handler/engine mutation:** sale handlers call `market-sale-paths.ts#sellSpotLot`/settlement; ledger postings update cash/inventory once per once-key.
-- **Scheduler/Night:** Night systems post cooler energy, flower-quality decay and expiry notices; scheduler posts cut labour through completion.
-- **Persisted state/invariants:** `assertStateInvariants` + snapshot hashes; no zone cut ledger validation (FFZ-06).
-- **Observation/alert:** `flowerEnterpriseObservation`, NAV breakdown reconciliation rows with basis labels.
-- **Ledger/NAV:** single-authority posting; dual-basis NAV; no double count of pledged lots.
-- **Exact source symbols:** `scoring.ts#computeNav/#forcedLiquidationNav/#scoreFarmRun`, `zone-observability.ts#zoneGrowingLines`, `flower-enterprise.ts#flowerEnterpriseBudget`, `ledger.ts#postLedgerEntry`, `state/invariants.ts#assertStateInvariants`, `tick.ts#runTick`.
-- **Evidence class:** source-verified for seams; economics not runtime-probed.
+Two seasons are mechanically supported: zones persist, the cut ledger rolls over
+at day 365, and per-zone history is retained (bounded to 4 seasons). A second
+season's cut parity and soil quality persistence is not runtime-verified.

@@ -1,33 +1,41 @@
-# Stage 7 — Repair and parts
+# 07 — Repair and parts
 
-**Stage verdict: Fully functional**
+## Scope
 
-Repair is priced by one quote authority, delayed by real calendar time, once-keyed for cash, and non-destructive on rejection. A repair-out wagon cannot mix.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Quote authority | `machineRepairQuote` produces one record (`partsCents`, `labourCents`, `days`, `vendor`, `resumeWorkOrderIds`, `conditionGainApplied`, `totalCents`); `repairQuoteCents` applies 1.5× express, `dealerRepairQuoteCents` uses the NAV-consistent resale basis. | source-verified — `engine/machinery.ts#machineRepairQuote`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `REPAIR_EXPRESS_MULTIPLIER`. |
-| Downtime | `repairDowntimeDays` = 2 (gain ≤20) or 4, plus `repairPartsDelayDays` (0 in stock, 5 peak, 2 otherwise), −1 express, −1 yard, floor 1. Peak = days 110–150 and 270–310. | source-verified — `machinery.ts#repairDowntimeDays`, `#repairPartsDelayDays`, `#isPeakRepairSeason`. |
-| Hard gates | `repair_machine` refuses unknown machine, full condition, a pending job (`REPAIR_ALREADY_PENDING`), invalid vendor, exhausted/unavailable operator, insufficient skill for yard (<0.5), missing spare-parts lot or insufficient cash — all non-destructive with specific codes. | source-verified — `tools/registry/machinery-repair.ts#repairToolEntries` lines 92–350. |
-| Yard labour | Yard repairs require 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS`) through `updateWorkerDay`, half-price labour plus stocked part value. | source-verified — `machinery-repair.ts` lines 39, 355–368. |
-| Once-only settlement | `settlementKey = repairLedgerOnceKey(...)`; `hasLedgerOnceKey` guard before any state write, and `postOnceKeyedLedgerEntry` posts repairs debit + cash (labour) + inventory (parts) once. | source-verified — `machinery-repair.ts` lines 322–448; `engine/ledger.ts#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry`. |
-| Downtime blocks work | `repaired` stamps `outOfService: true`, `readyTick`, `repairTimeDays`; `mix_tmr` refuses a broken wagon (`NO_CAPABLE_EQUIPMENT`, `repair_machine`); `machineCapabilityVerdict` refuses binding. | source-verified — `machinery-repair.ts` lines 369–388; `inputs.ts` lines 841–855; `machine-capability.ts#machineCapabilityVerdict`. |
-| Recovery | Night `completeReadyRepairs` returns the machine to service at `readyTick` and resumes exactly `repairResumeWorkOrderIds` captured at booking. | source-verified — `engine/machinery-system.ts` line 269; `machinery.ts#pausedWorkOrderIdsForMachine`. |
-| Invariants | `assertStateInvariants(nextState)` runs on the handler result. | source-verified — `machinery-repair.ts` line 463; `runner/dispatcher.ts`. |
+Verify `repairQuoteCents`, `repairDowntimeDays`, parts delay (0/5/2 days), express (1.5×, −1 day), yard repair (half cash, skill ≥ 0.5, 4 crew hours, stocked parts), single debit, rejection without mutation, and that the wagon cannot mix while downtime is active.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| Express 1.5×, yard half cash with skill ≥0.5 and 4 crew-hours | source-verified | Pass |
-| 2/4-day downtime + parts delay 0/5/2, payable once | source-verified | Pass |
-| Rejected/cancelled repair does not debit cash or change condition | source-verified | Pass |
-| Wagon cannot mix while downtime active | source-verified | Pass |
+| Gate | Public surface / symbol | Handler / engine | Persisted | Evidence |
+|---|---|---|---|---|
+| Repair tool | `repair_machine` (order 46, `machinery-repair.ts:49`) | Phase `M/A/E`, closed schema (`machineId`, `conditionGain` 1..100, `vendor`, `workerId`, `express`) | — | source-verified |
+| Quote | `machineRepairQuote` (`machinery.ts:1191`) | `dealerRepairQuoteCents` on realistic resale basis; express ×1.5; yard = labour half + stocked part | `repairQuote` in tool data | source-verified |
+| Downtime | `repairDowntimeDays` (`machinery.ts:1059`) | base 2 (≤20 gain) / 4; + `repairPartsDelayDays` (stock 0, peak 5, else 2); express −1; yard −1; floor 1 | `readyTick`, `repairTimeDays`, `partsStatus` | source-verified |
+| Parts | `repairPartsDelayDays` (`machinery.ts:1045`) | `isPeakRepairSeason` days 110–150, 270–310; stocked `spare-parts` lot skips delay; yard requires a spare-parts lot | `partsStatus` | source-verified |
+| Yard gate | handler | Skill ≥ 0.5, 4 crew hours charged through `updateWorkerDay`, owner path charges 4 h wellbeing; missing `spare-parts` → `PARTS_UNAVAILABLE`; bad worker → `NO_OPERATOR` / `OPERATOR_EXHAUSTED` / `INSUFFICIENT_SKILL` | — | source-verified |
+| Once-only debit | `repairLedgerOnceKey`, `postOnceKeyedLedgerEntry` | Key includes machineId, workshop job, condition and applied gain; replay → `ALREADY_SETTLED`; in-progress → `REPAIR_ALREADY_PENDING` | ledger once-key | source-verified |
+| Rejection safety | handler ordering | Validation, worker, parts and cash checks all run before the ledger/condition write | — | source-verified |
+| Blocks mixing | `outOfService` + `readyTick` | `mix_tmr` selection excludes out-of-service wagons; explicit machineId → `NO_CAPABLE_EQUIPMENT` with `repair_machine` | `outOfService`, `readyTick` | source-verified |
+| Repair completion | `createMachinerySystem` completion pass | Clears `outOfService`, resumes persisted `repairResumeWorkOrderIds` | machine state | source-verified |
 
-## Stage findings
+## Trace
 
-- None.
+`repair_machine` computes the quote once with `machineRepairQuote`, checks cash, posts a balanced `repairs` debit (cash + inventory for parts), then writes `outOfService: true` and `readyTick = ticks + days`. While `readyTick > clock.ticks`, `mix_tmr` refuses the wagon, with a non-destructive `NO_CAPABLE_EQUIPMENT` naming `repair_machine`.
 
-Back to [README index](README.md).
+## Gate verdicts
+
+- **Exposed:** pass — one `repair_machine` entry with closed schema.
+- **Reachable:** pass — requires an owned wagon and cash; dealer/yard both admitted.
+- **Executed:** pass — real quote, downtime, once-keyed postings.
+- **Effective:** pass — condition restored only after downtime, NAV updated by `repairMachine` / `withRecomputedResale`.
+- **Observable:** pass — `get_machinery_status` publishes `outOfService`, `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor`, `repairResumeWorkOrderIds`.
+- **Settled:** pass — balanced double entry; `repairLedgerOnceKey` stops replays.
+- **Repeatable:** pass.
+
+## Findings
+
+- None new in this stage. (TMR-F13 concerns the leased-sale hint, not repair.)
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **functional**.

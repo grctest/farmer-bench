@@ -1,41 +1,45 @@
-# Stage 3: Honest error band
+# Stage 3 — Honest error band
 
-Verdict: **Partial** — the advice band is honestly derived from published accuracy (F-01 High and F-02 Medium are external/fidelity defects, not arithmetic defects). All evidence **source-verified**; no runtime probe.
+Evidence class: `source-verified`; the noise multipliers below are source-derived arithmetic from the pure `moistureNoiseMultiplier` function (no dispatcher probe).
 
 ## Evidence matrix
 
-| Gate | Evidence | Exact symbol / line | Class |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Published band reaches advice | `moistureNoiseMultiplier` reads `publishedSensorNoiseMultiplier(sensor.sensorId)` (= `0.62` for the probe) and floors service noise at the catalog baseline. Advice noise = `0.62` for a fresh probe; `12 * 0.62 = 7.44` mm error bound. | `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` :189–236 (authority at :215); `info-sensors.ts#publishedSensorNoiseMultiplier` :101–105; `#sensorIrrigationAdvice` :239–268 | source-verified |
-| Band never derived from hidden draw | Error is `(draw*2−1) * BASE_MOISTURE_ERROR_MM * noise`; the `draw` is a seeded uniform on the `sensors` stream, not `field.soil.waterMm`; only `observedMoistureMm` (published) is produced. | `sensor-irrigation.ts#sensorIrrigationAdvice` :246–267; `BASE_MOISTURE_ERROR_MM = 12` :43 | source-verified |
-| Field scope / expiry / outage | Only active sensors of kind `soil_probe`/`soil_moisture`/`weather_station` matching the field count; `sensorExpired` skips expired units; an `outageUntil*` window skips the unit. | `sensor-irrigation.ts#moistureNoiseMultiplier` :195–214, `#sensorExpired` :177–186 | source-verified |
-| Drift widens the band | Nightly `advanceSensorDriftNight` accrues `SENSOR_DRIFT_ACCRUAL_PER_DAY = 0.02` once/day; `serviceNoise = max(baseline, min(1, baseline*(1+drift)*accuracyFactor))`. | `sensor-irrigation.ts#advanceSensorDriftNight` :101–155, `#accrueSensorDrift` :78–87, drift read :220–232; Night caller `machinery-system.ts` :682 | source-verified |
-| Priced recovery | `recalibrate_sensor` charges `SENSOR_RECALIBRATION_COST_CENTS = 3_500`, writes drift down and accuracy up through `sensorRecalibrationAction`; refusing expired/inactive/unsupported. | `sensor-irrigation.ts#recalibrateSensor` :326–400, `#sensorRecalibrationAction` :420–440; `tools/registry/machinery-repair.ts#recalibrate_sensor` :649–733 | source-verified |
-| Caller accuracy cannot mint fidelity | `accuracyFactor` floors at `0.15` and `serviceNoise` floors at `baselineNoise`, so no caller-set accuracy can narrow the band below the catalog `0.62`. | `sensor-irrigation.ts#moistureNoiseMultiplier` :224–233 | source-verified |
-| Combo with subscriptions | Scouting combines `sensorNoiseMultiplier` × `scoutingSubscriptionMultiplier` floored at `0.15`. | `info-economy.ts#scout_field_visit` :679–697 | source-verified |
-| **Free exact truth (defect)** | `get_fields` publishes `soil.waterMm` verbatim; `get_observation` publishes `field.soil.waterMm` via `projectFieldBlocks`. The paid band therefore has no information advantage. | `tools/registry/observe.ts#get_fields` :398; `engine/observe-views.ts#projectFieldBlocks` :3340, used :4529; `tools/registry/observe.ts#get_observation` :313–362 | source-verified |
-| **Fidelity inconsistency (defect)** | Scouting/weather/market reads use `info-sensors.ts#sensorNoiseMultiplier`, which ignores drift and accuracy; only irrigation advice is drift-aware. | `info-sensors.ts#sensorNoiseMultiplier` :203–220; callers `info-economy.ts:679/:982`, `observe.ts:540`, `info-advice.ts:547`, `field-work.ts:848` | source-verified |
+| Exposed | PASS | `sensorIrrigationAdvice` publishes `noiseMultiplier` and `confidencePct`; schema carries no accuracy override | source-verified |
+| Reachable | PASS | advice derived on every `get_observation` field block and every `schedule_irrigation` call | source-verified |
+| Executed | PASS | band comes from catalog accuracy + persisted drift/accuracy, never from the moisture draw | source-verified |
+| Effective | FAIL | `get_observation` / `get_field_status` publish exact `soilWaterMm`, so the band is bypassed in the default run | source-verified |
+| Observable | PARTIAL | drift visible through `irrigationAdvice.noiseMultiplier` and `SENSOR_DRIFT_DUE` notice; not in `get_sensors` | source-verified |
+| Settled and durable | PASS | drift/accuracy persist on `state.sensors`; no NAV/ledger effect from the band | source-verified |
+| Repeatable and economical | FAIL | one 3,500¢ recalibration permanently locks the best case | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public actions & schemas:** `buy_sensor` installs; `get_sensors` (read) publishes the catalog band and installed/expired units; `schedule_irrigation` returns `advice.noiseMultiplier`/`confidencePct`; `recalibrate_sensor` (`sensorId`/`sensor_id`) is the priced recovery, order 46.75, domain `observe`, phase `M/A/E` with a closed schema. `get_fields`/`get_observation` are free, phase `'*'`, read-only.
-- **Registration / availability:** single entries each; `recalibrate_sensor` lives in `repairToolEntries` → `machinery.ts#machineryToolEntries` :1608 → `TOOL_REGISTRY`.
-- **Handlers:** `get_sensors` → `activeSensors(info.sensors, current)`; `schedule_irrigation` → `sensorIrrigationAdvice(field, state.sensors, current, seed)`; `recalibrate_sensor` → `sensorRecalibrationAction(...).recalibrate`.
-- **Engine mutations:** advice is pure; drift writes `state.sensors[].drift`, `lastDriftYearIndex`, `lastDriftDay` and posts a `SENSOR_DRIFT_DUE` notice with `enablingTool: recalibrate_sensor`; recalibration posts a `repairs`/`cash` ledger pair.
-- **Scheduler / Night caller:** `machinery-system.ts#runMachineryNight` calls `advanceSensorDriftNight` on every Night tick (`:682`); drift stamped once/day prevents stacking.
-- **Persisted state & invariants:** drift clamped to `[0,1]` (`accrueSensorDrift`), accuracy clamped to `[0,1]` (`clampUnit`), noise floored at `0.15`; expiry mirrored from install date; invariants bound the sensing seam.
-- **Observation / alert:** exact moisture is *over*-published by `get_fields`/`get_observation` (F-01); the drift notice names the sensor id and enabling tool (actionable recovery). `get_sensors` does **not** expose drift/accuracy and does **not** return the advertised by-focus multiplier (F-03).
-- **Ledger / NAV:** recalibration debits `repairs` 3,500c and credits `cash`; advice itself posts nothing.
-- **Rejection codes:** `recalibrate_sensor` emits `NOT_FOUND`, `PRECONDITION_FAILED`, `INSUFFICIENT_CASH` (all registered).
+- **Band authority** — `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (line 229) calls `publishedSensorNoiseMultiplier(sensor.sensorId)` (`src/farmbench/engine/info-sensors.ts:101`), which reads the same `SENSOR_CATALOG` row that `buy_sensor` debits. A sensor id absent from the catalog is neutral (skipped), never trusted from a caller field.
+- **Liveness** — `sensorLive` requires `active === true`, kind ∈ {`soil_probe`, `soil_moisture`, `weather_station`}, not `sensorExpired` (mirrored expiry or `sensorCatalogExpiry` fallback), and not inside an outage window. Expired probes therefore leave the band (SMP-01 resolved).
+- **Published-accuracy formula**
+  - `baselineNoise = clampUnit(published)` (0.62 for the probe);
+  - `accuracy` is a quality index (1 = perfect), seeded at install as `1 − 0.62 = 0.38` by `toSensorState` (`src/farmbench/tools/registry/info-records.ts:51`);
+  - `accuracyFactor = clamp((1 − accuracy) / baselineNoise, 0.15, 1)`;
+  - `serviceNoise = max(baselineNoise, min(1, baselineNoise × (1 + drift) × accuracyFactor))`;
+  - field multiplier = ∏ serviceNoise, clamped to `[0.15, 1]`.
+- **Advice draw** — `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`: draws `uniform(seed, 'sensors', day, rngPhaseCoordinate(yearIndex, 'morning', 'moisture', fieldId), 0)`; `errorMm = (draw × 2 − 1) × BASE_MOISTURE_ERROR_MM(12) × noise`; `observedMoistureMm = max(0, field.soil.waterMm + errorMm)`; `targetMm = fieldCapacityMm × 0.75`; `advisedMm = clamp(round(target − observed), 0, 50)`. The reported `noiseMultiplier`/`confidencePct = round((1−noise)×100)` depend only on published accuracy and persisted state, never on the draw or hidden moisture. This part is honest.
+- **Drift generation** — `SENSOR_DRIFT_ACCRUAL_PER_DAY = 0.02`; `advanceSensorDriftNight` (`sensor-irrigation.ts:106`) runs from the Night machinery pass at `src/farmbench/engine/machinery-system.ts:734` (system created in `src/farmbench/engine/systems.ts`). It stamps `lastDriftYearIndex/Day` so a day cannot double-accrue and emits `SENSOR_DRIFT_DUE` with `enablingTool: 'recalibrate_sensor'`.
+- **Recalibration** — `recalibrate_sensor` (`src/farmbench/tools/registry/machinery-repair.ts` order 46.75) → `sensorRecalibrationAction` → `recalibrateSensor` (`sensor-irrigation.ts:353`): charges `SENSOR_RECALIBRATION_COST_CENTS = 3_500` (repairs/cash), writes `drift = drift × 0.25`, and adds `accuracyGain = (1 − driftAfter) × 0.5` to `accuracy`.
+- **Source-derived arithmetic** (pure `moistureNoiseMultiplier`, probe, field `f1`):
 
-## Resolved since prior audit
+| State | Multiplier |
+|---|---|
+| Fresh install (drift 0, accuracy 0.38) | 0.62 |
+| Drift 0.5, never recalibrated | 0.93 |
+| Drift 1.0 (≈ day 50 after install), never recalibrated | 1.00 (benefit erased) |
+| Immediately after one recalibration (drift 0.25, accuracy 0.755) | 0.62 |
+| Drift 1.0 **after** one recalibration (accuracy 0.755) | 0.62 (permanent) |
 
-- **SM-01** — `publishedSensorNoiseMultiplier` is consumed by `moistureNoiseMultiplier` at `sensor-irrigation.ts:215`, so the published `0.62` band reaches advice. Confirmed live.
-- **SMP-01** — expired probes are skipped in the band (`sensorExpired` at :205) and in NAV (`scoring.ts:378`). Historically open, now resolved.
-- **SMP-02** — drift reaches the band via :220–232 and accrues nightly via `machinery-system.ts:682`; recalibration writes it back down. Historically open, now resolved.
+  The last row is SENS-02: `accuracy` is only ever raised (never lowered by drift), and the `max(baselineNoise, …)` floor returns the multiplier to exactly the catalog 0.62 once `accuracyFactor × (1 + drift) ≤ 1`. A single paid visit therefore removes the drift mechanic for the sensor's lifetime — the documented "repeated visits have diminishing returns" never materializes after the first visit.
+- **Truth leak (SENS-01)** — `projectFieldBlocks` (`src/farmbench/engine/observe-views.ts:4907`) publishes `soilWaterMm: field.soil.waterMm` (line ~5003) and `fieldCapacityMm` (line ~5697); `get_field_status` publishes `soilWaterMm` rounded to 0.1 (`src/farmbench/tools/registry/observability.ts:622`). Under the default `full` observability (`DEFAULT_OBSERVABILITY` in `src/farmbench/runner/run-provenance.ts`), those are exact. An agent can compute the same `0.75 × fieldCapacityMm − soilWaterMm` target with zero error, so the probe's 12 mm × 0.62 error band cannot change its decision. Under `noisy` observability the runner perturbs `soilWaterMm` by ±8% (`src/farmbench/runner/observability.ts:104`), still independent of and tighter than the probe band for normal field capacities. The tool description "the exact hidden moisture is never revealed" is therefore false on the default surface.
 
-## Open findings touching this stage
+## Verdict for this stage
 
-- **F-01 (High)** — free exact soil moisture makes the paid band moot and violates the "never published" contract.
-- **F-02 (Medium)** — drift/recalibration fidelity is not applied to scouting/weather/market reads.
-- **F-03 (Low)** — `get_sensors` over-advertises and hides drift/accuracy.
+The advice-side band is derived honestly from published accuracy and persisted drift. The stage fails the Effective gate because the exact hidden moisture the band is supposed to protect is published free in the same observation, and it fails the economic/intent test because drift recovery is permanent after one visit.

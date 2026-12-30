@@ -7,7 +7,7 @@ import {
   buyerStanding,
   DEFAULT_BUYER_CHANNEL_LB,
   HONEY_STORAGE_DEFAULTS,
-  honeyGrade,
+  honeyGradeFromHiveState,
 } from '../../engine/apiary-quality.ts';
 import { resolveHoneyOversupply } from '../../engine/bees.ts';
 import { recordChainAudit } from '../../engine/chain-audit.ts';
@@ -30,19 +30,68 @@ import { beeChoreBlocked } from './registry-livestock-bees-actions.ts';
 
 type InventoryLotWithHold = FarmState['inventory'][number] & HoneyLotHoldState;
 
+type HoneyLotOrigin = {
+  readonly origin?:
+    | {
+        readonly apiaryId?: string;
+        readonly herdId?: string;
+      }
+    | string
+    | undefined;
+};
+
+/**
+ * Source colonies named by the lots being sold. Returns undefined when any lot
+ * lacks a resolvable source colony, so an untraceable lot keeps the farm-wide
+ * gate instead of silently escaping the hold.
+ */
+function honeyLotSourceColonyIds(
+  lots: readonly HoneyLotOrigin[],
+): string[] | undefined {
+  if (lots.length === 0) return undefined;
+  const ids = new Set<string>();
+  for (const lot of lots) {
+    const origin = lot.origin;
+    const id =
+      typeof origin === 'object' && origin !== null
+        ? (origin.apiaryId ?? origin.herdId)
+        : undefined;
+    if (typeof id !== 'string' || id.length === 0) return undefined;
+    ids.add(id);
+  }
+  return [...ids];
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /**
  * Authoritative honey-sale hold. Every trade outlet (spot sale, neighbour
  * trade or contract settlement) calls this before cash or inventory moves.
+ * With the lots supplied, only the lot's own source colony gates the sale so
+ * a clean colony's honey is not blocked by another colony's treatment.
  */
 export function honeyTradeBlocked(
   state: FarmState,
   productId: string,
+  lots?: readonly HoneyLotOrigin[],
 ): ToolInvocationResult | null {
-  if (productId !== 'honey_extracted' || !apiarySaleBlocked(state, productId)) {
+  if (productId !== 'honey_extracted') return null;
+  const sourceColonyIds =
+    lots === undefined ? undefined : honeyLotSourceColonyIds(lots);
+  if (!apiarySaleBlocked(state, productId, sourceColonyIds)) {
     return null;
   }
-  const residueViolation = honeyResidueViolationActive(state);
+  const scopedState =
+    sourceColonyIds === undefined
+      ? state
+      : (() => {
+          const matched = state.apiary.filter((entry) =>
+            sourceColonyIds.includes(entry.colony.id),
+          );
+          return matched.length === 0
+            ? state
+            : { clock: state.clock, apiary: matched };
+        })();
+  const residueViolation = honeyResidueViolationActive(scopedState);
   return {
     state,
     code: residueViolation
@@ -50,12 +99,22 @@ export function honeyTradeBlocked(
       : 'HONEY_WITHDRAWAL_ACTIVE',
     data: {
       productId,
+      ...(sourceColonyIds === undefined ? {} : { sourceColonyIds }),
       reason: residueViolation
         ? 'honey colony has an unresolved chemical-residue violation; dispose contaminated honey or pass a verified re-sample'
         : 'honey lot is inside an apiary treatment withdrawal hold; harvest after it clears',
       enablingTool: residueViolation
         ? 'clear_honey_residue'
         : 'manage_bees action:harvest',
+      ...(residueViolation
+        ? {
+            disposalTool: 'dispose_residue_failed_lot',
+            clearanceRoutes: [
+              'dispose_residue_failed_lot',
+              'residue_test (passing re-sample)',
+            ],
+          }
+        : {}),
     },
   };
 }
@@ -71,7 +130,11 @@ export function harvestApiaryHoney(
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { action: 'harvest', requiredPhase: 'evening' },
+      data: {
+        action: 'harvest',
+        requiredPhase: 'evening',
+        enablingTool: 'end_phase',
+      },
     };
   }
   if (
@@ -92,14 +155,26 @@ export function harvestApiaryHoney(
       },
     };
   }
-  const { rentedColonyIds, harvestableApiary, totalHoneyKg, gates } =
-    harvestCapacityPreview(state);
+  const initialPreview = harvestCapacityPreview(state);
+  const { rentedColonyIds, harvestableApiary } = initialPreview;
   const withdrawalViolations = harvestableApiary.filter(
     (entry) =>
       entry.colony.honeyKg > 0 &&
       (entry.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks,
   );
-  if (withdrawalViolations.length > 0) {
+  const heldColonyIds = new Set(
+    withdrawalViolations.map((entry) => entry.colony.id),
+  );
+  const cleanHoneyKilograms = harvestableApiary.reduce(
+    (total, entry) =>
+      !heldColonyIds.has(entry.colony.id) &&
+      entry.colony.population > 0 &&
+      entry.colony.honeyKg > 0
+        ? total + entry.colony.honeyKg
+        : total,
+    0,
+  );
+  if (withdrawalViolations.length > 0 && cleanHoneyKilograms <= 0) {
     return {
       state,
       code: 'LABEL_VIOLATION',
@@ -117,6 +192,14 @@ export function harvestApiaryHoney(
       },
     };
   }
+  // Clean colonies still harvest while a sibling is in withdrawal; the held
+  // colonies' honey stays in the supers and is reported, not condemned.
+  const preview =
+    heldColonyIds.size === 0
+      ? initialPreview
+      : harvestCapacityPreview(state, { excludeColonyIds: heldColonyIds });
+  const totalHoneyKg = preview.totalHoneyKg;
+  const gates = preview.gates;
   const product = context?.catalog?.products.products.find(
     (candidate) => candidate.id === 'honey_extracted',
   );
@@ -187,11 +270,20 @@ export function harvestApiaryHoney(
     };
   }
   const harvestedKg = quantityLb / 2.2046226218487757;
-  const harvestFraction = harvestedKg / totalHoneyKg;
+  // The lot sells in whole pounds, so a full-supers harvest leaves sub-pound
+  // rounding dust in the hive. Clear the supers when only that dust remains so
+  // a follow-up non-forced treatment is reachable.
+  const residualKg = Math.max(0, totalHoneyKg - harvestedKg);
+  const harvestFraction =
+    residualKg > 0 && residualKg < 1 / 2.2046226218487757
+      ? 1
+      : harvestedKg / totalHoneyKg;
   const lotId = `HNY-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
   const harvestedEntries = state.apiary.filter(
     (entry) =>
-      !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
+      !rentedColonyIds.has(entry.colony.id) &&
+      !heldColonyIds.has(entry.colony.id) &&
+      entry.colony.population > 0,
   );
   const ignoredCallerArgs = [
     'moisturePct',
@@ -216,17 +308,18 @@ export function harvestApiaryHoney(
       days: entry.storageDays ?? 0,
     });
   const gradeForEntry = (entry: FarmState['apiary'][number]) =>
-    honeyGrade({
-      moisturePct: entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
-      floralPurityPct:
-        entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
-      crystallized: storageQualityForEntry(entry).crystallized,
-      residueViolation: entry.colony.chemicalResidueViolation === true,
+    honeyGradeFromHiveState({
+      honeyMoisturePct: entry.honeyMoisturePct,
+      honeyFloralPurityPct: entry.honeyFloralPurityPct,
+      chemicalResidueViolation: entry.colony.chemicalResidueViolation === true,
       smokeTaintPct: entry.smokeTaintPct ?? 0,
+      healthPct: entry.colony.healthPct,
+      forageWeatherStress: entry.forageWeatherStress,
     });
-  const harvestedGrades = harvestedEntries.map(
-    (entry) => gradeForEntry(entry).grade,
+  const harvestedQualities = harvestedEntries.map((entry) =>
+    gradeForEntry(entry),
   );
+  const harvestedGrades = harvestedQualities.map((quality) => quality.grade);
   const storedQualities = harvestedEntries.map((entry) =>
     storageQualityForEntry(entry),
   );
@@ -244,6 +337,40 @@ export function harvestApiaryHoney(
     gradeMultiplier(lotGrade),
     ...storedQualities.map((quality) => quality.priceMultiplier),
   );
+  const healthPenaltyPct =
+    harvestedEntries.length === 0
+      ? 0
+      : Math.max(
+          0,
+          70 -
+            Math.min(
+              ...harvestedEntries.map((entry) => entry.colony.healthPct),
+            ),
+        ) * 0.2;
+  const gradeInputs = {
+    moisturePct:
+      harvestedQualities.length === 0
+        ? HONEY_STORAGE_DEFAULTS.moisturePct
+        : Math.max(...harvestedQualities.map((quality) => quality.moisturePct)),
+    floralPurityPct:
+      harvestedQualities.length === 0
+        ? HONEY_STORAGE_DEFAULTS.floralPurityPct
+        : Math.min(
+            ...harvestedQualities.map((quality) => quality.floralPurityPct),
+          ),
+    healthPenaltyPct: Math.round(healthPenaltyPct * 10) / 10,
+    smokeTaintPct: Math.max(
+      0,
+      ...harvestedEntries.map((entry) => entry.smokeTaintPct ?? 0),
+    ),
+    forageWeatherStress: Math.max(
+      0,
+      ...harvestedEntries.map((entry) => entry.forageWeatherStress ?? 0),
+    ),
+    issues: [
+      ...new Set(harvestedQualities.flatMap((quality) => quality.issues)),
+    ],
+  };
   const valueCents = Math.round(baseValueCents * lotGradeMultiplier);
   // Bumper honey beyond the buyer channel and booked store sells at the
   // published oversupply discount. Stamp it on the lot at harvest so the sale
@@ -276,6 +403,7 @@ export function harvestApiaryHoney(
       lastHoneyHarvestDay: state.clock.day,
     };
     if (rentedColonyIds.has(entry.colony.id)) return markedEntry;
+    if (heldColonyIds.has(entry.colony.id)) return markedEntry;
     if (entry.colony.population <= 0) return markedEntry;
     const grade = gradeForEntry(entry);
     const stored = storageQualityForEntry(entry);
@@ -298,6 +426,13 @@ export function harvestApiaryHoney(
         ...entry.colony,
         honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
       },
+      // Taint follows the extracted honey: the harvested lot carries the
+      // colony's current taint and the remaining stock only keeps the share
+      // that stays in the supers, so a full harvest clears the colony.
+      smokeTaintPct: Math.max(
+        0,
+        (entry.smokeTaintPct ?? 0) * (1 - harvestFraction),
+      ),
       honeyGrade: entryGrade,
       honeyMoisturePct: grade.moisturePct,
       honeyFloralPurityPct: grade.floralPurityPct,
@@ -359,6 +494,14 @@ export function harvestApiaryHoney(
             unit: product.base_price.unit,
             valueCents,
             grade: lotGrade,
+            origin: {
+              apiaryId:
+                harvestedEntries[0]?.colony.id ??
+                state.apiary[0]?.colony.id ??
+                'apiary',
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+            },
             ...(lotHoldTick === undefined
               ? {}
               : { lotHoldUntilTick: lotHoldTick }),
@@ -392,9 +535,14 @@ export function harvestApiaryHoney(
       productId: product.id,
       quantity: quantityLb,
       unit: product.base_price.unit,
+      enablingTool: 'sell_product',
+      quantityFloorNote:
+        'lot quantity is floored to whole pounds; fractional pounds remain in the supers',
       valueCents,
       honeyGrade: lotGrade,
       honeyGradeMultiplier: lotGradeMultiplier,
+      gradeInputs,
+      smokeTaintPct: gradeInputs.smokeTaintPct,
       honeyOversupplyDiscountCents: oversupply.discountCents,
       honeyOversupplyDiscountedLb: oversupply.discountedLb,
       ...(lotHoldTick === undefined ? {} : { lotHoldUntilTick: lotHoldTick }),
@@ -410,6 +558,21 @@ export function harvestApiaryHoney(
       capacityBound: gates.extractionBinding || gates.storageBinding,
       unharvestedKg: Math.round((totalHoneyKg - harvestedKg) * 100) / 100,
       capacityNote: gates.note,
+      labourBound: gates.labourBound ?? false,
+      availableCrew: gates.availableCrew ?? null,
+      ...(withdrawalViolations.length === 0
+        ? {}
+        : {
+            heldColonies: withdrawalViolations.map((entry) => entry.colony.id),
+            heldColonyWithdrawalDaysRemaining: withdrawalViolations.map(
+              (entry) =>
+                Math.ceil(
+                  ((entry.honeyWithdrawalUntilTick ?? state.clock.ticks) -
+                    state.clock.ticks) /
+                    4,
+                ),
+            ),
+          }),
       buyerStanding: apiary
         .filter((entry) => !rentedColonyIds.has(entry.colony.id))
         .map((entry) => ({

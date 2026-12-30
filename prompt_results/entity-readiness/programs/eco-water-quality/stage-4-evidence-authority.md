@@ -1,43 +1,78 @@
-# Stage 4: Evidence authority — `eco-water-quality`
+# Stage 4 — Evidence authority
 
-Verdict: **Partially functional** — the evidence authority itself is fully state-bound, but the Effective gate fails because measurement uncertainty is a caller label, not persisted truth. · Evidence class: **source-verified** (runtime not re-probed).
-
-The question: does `verifyEcosystemCreditsFromState` derive verification from a persisted soil-test record and reject hand-built `practiceVerified` or `loggedActions` flags?
+Status: **Not functional (source-verified impossibility)**. Verification is
+intended to derive authority from persisted state — a completed `fertilize`
+work order, a current-year soil test, no CRP conflict, no overlapping record,
+no prior field-year settlement. The path reaches the state-bound evaluator, but
+the evaluator rejects every machine-corroborated work-order entry (EWQ-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current source) | Exact symbol | Class |
-|---|---|---|---|---|
-| Exposed | Pass | `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, action `verify`, phase `*`) with a closed `inputSchema` (`additionalProperties: false`) admitting only `recordId`, `fieldId`, `field_id`, `loggedActions`, `practice`; `recordId` required | `advanced-systems.ts:2195-2215` | source-verified |
-| Reachable | Pass | Unknown record → `UNKNOWN_RECORD`; unknown program → `UNKNOWN_PROGRAM`; CRP conflict → `PROGRAM_CONFLICT` before verification | `advanced-systems.ts:2216-2252` | source-verified |
-| Executed — state authority | Pass | Tool calls `verifyEcosystemCreditsFromState(state, …)`; `practiceVerified: true` is supplied **internally** after state checks, never from caller args | `advanced-systems.ts:2258-2266`; `ecosystem-markets.ts:716-725` | source-verified |
-| Executed — hand-built flags rejected | Pass | No `practiceVerified` key in the tool schema; `loggedActions` are matched against persisted operations-log rows with `filedByAgent: true`, `action`, `targetId === fieldId` | `ecosystem-markets.ts:237-263`; `verification.ts:599-626` | source-verified |
-| Effective — soil test | Pass | `soil_test` measurement requires a current-year, result-available filed soil test on the claim field; stale/absent test → `missing_soil_test` | `ecosystem-markets.ts:360-379, :582-594`; `soil-test.ts:441-462` | source-verified |
-| Effective — practice evidence | Pass | `nutrient_management` requires a filed agent `fertilize` action on the field; evaluated from persisted operations log | `catalog/ecosystem-markets.ts:20-26`; `ecosystem-markets.ts:266-276, :664-678` | source-verified |
-| Effective — record-status gate | Pass | Only `enrolled`/`pending`/`verified` accepted; `cancelled`/`expired`/`rejected` → `record_not_active` | `ecosystem-markets.ts:646-656` (plus `:478-484`, `:538-544`) | source-verified |
-| Observable | Pass | Coded `reasons` (`invalid_evidence`, `missing_soil_test`, `PROGRAM_CONFLICT`, `FIELD_YEAR_SETTLED`, `already_verified_this_year`, `measurement_advisory`) and `accepted` are returned | `advanced-systems.ts:2280-2288`; `ecosystem-markets.ts:657-743` | source-verified |
-| Settled / NAV | Pass | Verification issues credits and a `settlementQuoteCents`; no cash moves; NAV bucket recognizes verified-unsettled records | `ecosystem-markets.ts:500-518, :747-766`; `scoring.ts:279-300` | source-verified |
-| Repeatable | Pass | One verification per record per crop year (`lastVerificationYearIndex` short-circuit) and one field-year verification after settlement (`FIELD_YEAR_SETTLED`) | `ecosystem-markets.ts:599-601, :704-715` | source-verified |
-| Credit quantity source | Note | The soil test is a pass/fail authority; quantity is the flat catalog rate `12 units/acre-year` less uncertainty, not the measured N value — consistent with `marketing-channels#Ecosystem markets` | `ecosystem-markets.ts:76-83, :610-615` | source-verified |
+| Check | Source symbol / path | Evidence class |
+|---|---|---|
+| Public tool is state-bound | `verify_ecosystem_credits` → `verifyEcosystemCreditsFromState` (`engine/ecosystem-markets.ts`) | source-verified |
+| `practiceVerified` flag cannot be passed | tool schema is closed (`recordId`, `fieldId`, `field_id`, `loggedActions`, `practice`); handler passes `practiceVerified: true` only after state gates | source-verified |
+| Evidence shape binds to the record's field/practice | `ecosystemEvidenceValid` (field match, `practice === record.practice`, non-empty actions, acreage ≤ field acres) | source-verified |
+| Each claimed action must be a completed work order in the current year | `corroboratedPracticeAction` (entry.action, entry.targetId, entry.workOrderId, order.status `complete`, order.operation, order.fieldId, `entry.yearIndex === clock.yearIndex`) | source-verified |
+| Required action set | `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS.nutrient_management = ['fertilize']` | source-verified |
+| Machine-filed work-order entries | `autoLogEntryForWorkOrder` (`engine/operations-log.ts`) sets `filedByAgent: false`; written by `recordCompletedWorkOrder` (called from `engine/scheduler/index.ts`) | source-verified |
+| Agent file path | `file_log_entry` → `fileOperationsLog` (`engine/operations-log.ts`) sets `filedByAgent: true`, requires a completed `workOrderId`, refuses duplicates (`ALREADY_FILED`) | source-verified |
+| **Field-practice gate rejects machine evidence** | `ecosystemFieldPracticeEligible` copies `filedByAgent: entry.filedByAgent` into the record passed to `evaluatePracticeEvidence`, which filters `entry.filedByAgent` truthy | source-verified — **EWQ-01** |
+| Soil-test evidence required for `soil_test` measurement | `ecosystemEvidenceKind` → `soil_test`; `ecosystemSoilTestEvidence` → `filedSoilTestForYear` (`engine/soil-test.ts`) with `soilTestResultAvailable` | source-verified |
+| Soil test is obtainable through a public tool | `soil_test` (`tools/registry/field-work.ts`) writes `field.soilTests` | source-verified |
+| Soil-test condition/warning data is ignored | `filedSoilTestForYear` only checks sampled year + availability; `SoilTestRecord.uncertaintyMultiplier` and `warnings` are never read by the credit path | source-verified — **EWQ-06** |
+| Caller-declared uncertainty sets the haircut | enroll handlers accept `measurementUncertaintyPct`; `verifyEcosystemCreditsFromState` passes `record.measurementUncertaintyPct ?? 0` | source-verified — **EWQ-06** |
+| CRP conflict gate | `crpConservationConflict` in handler and in `verifyEcosystemCreditsFromState` | source-verified |
+| Overlap gate | `ecosystemStackingConflict(records without self, field, clock.yearIndex)` | source-verified (see EWQ-03) |
+| One settlement per field-year guard | `hasLedgerOnceKey(ledger, ecosystemSettlementOnceKey(record, yearIndex))` → `FIELD_YEAR_SETTLED` | source-verified (key is per record — EWQ-03) |
+| One verification per crop year | `verifyEcosystemCreditsForYear` returns the record unchanged when `lastVerificationYearIndex === yearIndex` (`already_verified_this_year`) | source-verified |
+| Rejected record re-verification | `reVerifiable` when `status === 'rejected' && lastVerificationYearIndex !== current year` | source-verified |
+| Credits are one year per pass | `verifyEcosystemCreditsForYear` overrides `creditsIssued` with `ecosystemCreditUnits(program, acres, 1, uncertainty)` | source-verified |
+| Remote-sensing advisory | `measurementAdvisory` + 5% floor when imagery is absent (`ecosystemImageryEvidence`) — not used by `eco-water-quality` (soil_test) | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and exact schema:** as in the matrix; aliases `field_id` → `fieldId` are normalized by `normalizeToolArgKeys` (`tools/registry.ts#normalizeToolArgKeys`, `runner/tool-validation.ts:256`).
-- **Registration and availability predicate:** single entry (order 124), no placeholder/agentSafe gate, no `prerequisite`, phase `*` → admitted in every phase (`tools/registry.ts:962-970, :1054-1088`). The dispatcher's closed-schema validation rejects undeclared keys such as `practiceVerified` before the handler.
-- **Handler:** builds evidence `{fieldId, loggedActions, practice}` from caller input (defaulting `practice` to the record's), checks CRP conflict, then delegates to the state-backed verifier and writes the returned record back.
-- **Engine mutation:** on success sets `status: 'verified'`, `creditsIssued`, `creditUnit`, `measurementUncertaintyPct`, `settlementQuoteCents`, `lastVerificationYearIndex/Day`; on failure sets `status: 'rejected'`, `creditsIssued: 0`, `rejectionReason`.
-- **Scheduler / Night caller:** none for verification; the Night pass only expires and auto-settles already-verified records (`compliance.ts:321` → `ecosystem-markets.ts:834-928`).
-- **Persisted state and invariants:** all verification fields are enumerated and range-checked by `assertEcosystemRecord` (`invariants-advanced-systems.ts:1062-1090`), including the paired `settledYearIndex`/`settledDay` marker.
-- **Observation / alert:** reasons are returned verbatim; `get_ecosystem_markets` exposes the resulting record and its NAV/clawback preview.
-- **Ledger and NAV settlement:** no ledger entry at verification; `settlementQuoteCents` fixes the future payment so Night and tool settlement agree (`ecosystemSettlementCents`, `ecosystem-markets.ts:416-427`).
-- **Repeatability / economics:** repeat in the same year is a no-op; the uncertainty used is `max(caller-or-record value, advisory ? 5 : 0)` (`ecosystem-markets.ts:604-609`). For `soil_test` programs `advisory` is false, so a caller-claimed 0 is applied — carried as F-03.
+1. **Exposure.** `verify_ecosystem_credits` (domain `ecosystem_markets`, phase
+   `*`, no prerequisite). Its closed schema accepts only the record id plus the
+   evidence triple.
+2. **Handler.** Resolves the record from `state.ecosystemMarkets.records`,
+   the program from the catalog, checks `crpConservationConflict`, then calls
+   `verifyEcosystemCreditsFromState(state, { record, program, evidence })`.
+3. **State-bound evaluator.**
+   - Status gate: accepts `enrolled`, `pending`, `verified`, or a `rejected`
+     record from a prior year; everything else returns `record_not_active`.
+   - `ecosystemEvidenceValid(evidence, record, state)` → field match,
+     practice match, acreage bound, and every claimed action corroborated by
+     a *completed* work order in the current year.
+   - `ecosystemFieldPracticeEligible(state, ...)` → evaluates the required
+     action against corroborated entries through
+     `evaluatePracticeEvidence`.
+   - Stacking conflict, CRP conflict, and `hasLedgerOnceKey` guard the
+     field-year before any credit is computed.
+   - `verifyEcosystemCreditsForYear` then runs the soil-test check
+     (`missing_soil_test`), returns early when already verified this year, and
+     calls `verifyEcosystemCredits` to issue credits; `settlementQuoteCents` is
+     fixed from `ecosystemCreditPaymentCents`.
+4. **State write.** The handler maps the returned record back into
+   `state.ecosystemMarkets.records` and stamps `lastUpdateYearIndex/Day`.
+   On rejection the record is persisted with `status: 'rejected'`,
+   `creditsIssued: 0` and `rejectionReason` where applicable.
+5. **Observability.** `get_ecosystem_markets` returns the record and its
+   `navCents`/`pendingClawbackCents`; the sales slice reports `evidenceLogged`
+   (only `filedByAgent` entries — EWQ-07) and `settlementQuoteCents`.
+6. **Fail-safe.** A malformed or absent evidence payload is rejected with
+   `invalid_evidence`; malformed `loggedActions` cannot mutate state.
 
-## Findings
+## Critical finding
 
-- **F-03 (Medium, inherited from stage 3)** — caller-declared uncertainty is reused here and can zero the measurement haircut for a soil-test program. Fix belongs at enrollment plus a measurement-kind floor in the verifier; see `findings-and-fixes.md`. EW-04.
+**EWQ-01 (Critical)** — `evaluatePracticeEvidence` requires
+`entry.filedByAgent === true`, but the scheduler's completed-work-order entry
+sets `filedByAgent: false`, and `file_log_entry` refuses to file a second entry
+for that same order (`ALREADY_FILED`). The only admissible evidence is therefore
+unreachable. Every legitimate `eco-water-quality` verification ends `rejected`
+with `no_filed_practice:nutrient_management` / `missing_practice_action:fertilize`.
+No credits are issued; settlement, clawback and NAV never come into play.
 
-## Resolved since prior audit
-
-- **Prior F-03, cancelled/expired re-verification (resolved):** the status gate now exists in all three verification functions — `verifyEcosystemCredits` (`ecosystem-markets.ts:478-484`), `verifyEcosystemCreditsForYear` (`:538-544`) and the live `verifyEcosystemCreditsFromState` (`:646-656`) — and a rejected record cannot be settled (`settle_ecosystem_credits` requires `status === 'verified'`, `advanced-systems.ts:2311-2313`).
-- **Hand-built flags (resolved, per prompt's post-remediation note):** `practiceVerified` is not a public argument and is injected only after the state checks pass; `loggedActions` must map to persisted agent-filed operations-log rows. Source confirms both.
-- **Prior soil-test authority (holds):** `filedSoilTestForYear` enforces sampled-in-current-year and result-available (`soil-test.ts:452-462`), so a stale test cannot clear the gate.
+Other stage findings: **EWQ-06** (caller-declared uncertainty and ignored
+soil-test condition data), **EWQ-07** (observation evidence counter disagrees
+with the gate), **EWQ-03** (overlap guard, inherited from stage 3).

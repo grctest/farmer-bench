@@ -1,49 +1,65 @@
 # Stage 12 — Economics, invariants and repeatability
 
-**Verdict: Partial (Low LL-11, LL-13; High LL-01 economic distortion).** The bookkeeping is single-writer, once-keyed and invariant-checked, and a second lease cycle is structurally supported. Economic viability of the landlord relationship is **not** established: source arithmetic shows the negotiated path is re-priced, and no fixed-seed run was performed.
+## Scope
 
-## Seven-gate assessment
+Reconcile a fixed-seed 365-day run through rent, clawbacks, crop-share settlement and standing
+effects into `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants`; repeat a second lease
+cycle; prove guard paths fail safely. Report technical support and economic viability separately.
 
-| Gate | Result | Evidence |
+> **No fixed-seed 365-day run was executed.** The prompt forbids running `bun test` / the check
+> chain and a dispatcher probe requires explicit operator authorization that was not given.
+> Everything below is source-derived arithmetic and invariant inspection — **not** runtime success.
+
+## Source-derived economic walk (illustrative)
+
+Fixed-seed example shape (no actual run):
+1. Opening lease: `landlord-hansen`, `annualRentCents = annual_rent_cents_per_acre × acres ×
+   STARTING_LEASE_ANNUAL_RENT_FACTOR` (exact value in catalog), two installments (1, 215).
+2. Day 1: `leaseRentNight` posts `rent` debit / `cash` credit, once key
+   `settlement:lease-rent:<leaseId>:<year>:1`.
+3. Day 215: second installment posts (day-scoped key).
+4. Shortfall on either day: `cash` up to available, remainder to `accounts_payable`, landlord
+   standing −4 (once).
+5. Day 185: renewal for parcel-bound leases: rent × `leaseRentMultiplier(score)`, then ×1.05 if
+   the notice was missed; standing delta ±1.
+6. Renegotiation (if reachable): `fair = current × cycle × (1 + (50 − score)/1000)`, floor
+   `0.9 × fair`, cap `1.1 × fair`.
+7. NAV: `landlordStandingCents = (score − 50) × 400`, signed, part of `environmentalQualityBreakdown`.
+8. Crop-share: delivered bushels settle at the engine graded quote; landlord half posts to `rent`
+   and `cash`; the farm keeps the other half.
+
+## Invariants verified (source-verified)
+
+| Invariant | Detail | Result |
 |---|---|---|
-| Exposed | Pass | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, lease/negotiation tools all public. |
-| Reachable | Pass | No hidden state required for the standard opening lease. |
-| Executed | Pass | `runTick` runs systems then `assertStateInvariants` (`tick.ts:102-118`); Night finance composer posts rent/clawback/crop-share. |
-| Effective | Partial | Ledger balances; but negotiated rent is silently re-priced to the catalog maximum (LL-01). |
-| Observable and recoverable | Pass | Ledger/NAV breakdowns and notices; recovery tools for lapsed sessions and missed notice. |
-| Settled and durable | Pass | Once keys and markers survive tick/year; scores bounded; leases persist. |
-| Repeatable and economical | Partial | Repeatable structurally; economic result not verified from source alone and distorted on the negotiated path. |
+| lease id uniqueness | `UNIQUE_ID_COLLECTIONS['lease']` (`invariants.ts:1475`) | pass |
+| leased parcel uniqueness | active leases' `parcelId` unique (`invariants.ts:1479`) | pass |
+| leased field uniqueness | active leases' `pastureFieldId` unique (`invariants.ts:1486`) | pass |
+| rent installment integrity | `assertLeaseRentObligations` (`invariants.ts:1633`): positive safe-int installments summing to `annualRentCents` for fixed/grazing; skips flex/crop_share | pass (by design) |
+| landlordId shape | non-empty string when present | pass |
+| reputation bounds | `assertReputation`: 0..100 safe ints, timestamps valid (`invariants-community.ts:200`) | pass |
+| ledger balance | `assertLedgerBalanced` (`ledger.ts`) | pass |
+| ledger once keys | `settlement:lease-rent:*`, `lease_clawback:*`, `settlement:crp-breach:*` | pass |
 
-## Evidence matrix
+## Repeatability
 
-| Check | Evidence | Class |
-|---|---|---|
-| Rent/clawback/crop-share post once | once keys in `obligations-night.ts:412-477`, `lease-engine.ts:1742-1745`, `settleDueCropShare` removes schedule | source-verified |
-| NAV and `scoreFarmRun` include standing | `scoring.ts:655-660, 733-754, 1291-1313` | source-verified |
-| Invariants survive next tick/year | `runTick` asserts each tick (`tick.ts:109-118`); `assertStateInvariants` lease checks (`invariants.ts:1418-1477`) | source-verified |
-| Second lease cycle supported | `nextLeaseSequenceId` high-water ids, `leaseIdentityConflict` rejects duplicates, renewal sets next-year notice/renewal indices (`lease-engine.ts:1650-1665`) | source-verified |
-| Guard paths fail safely | early returns with original state; no cash mint | source-verified |
-| **No lessor-record invariant** | `assertLeaseRentObligations` does not check reputation key existence (LL-11) | source-verified |
-| **No vanished-unpaid-obligation invariant** | invariant checks installments sum only (LL-13) | source-verified |
-| No runtime economic proof | no dispatcher probe authorized; committed reference artifacts are dated | source-verified |
+- Negotiation reservation/acceptance are seeded from `seed + sessionId + openedDay`; reopens
+  re-seed from the reopen day to avoid bisection.
+- `settleDueCropShare` closes its scheduled item and releases the reservation even on shortfall.
+- No year-boundary reset of `state.reputation` or `state.leases` (state is carried by the clock).
+- **Not proven**: a second lease cycle cannot be confirmed without running the engine; and the
+  crop-share/flex once-per-year gap (LL-C2) means a second settlement schedule can double-post.
 
-## Complete trace
+## Technical support vs economic viability
 
-- **Public tool/action and schema:** bookkeeping/repeatability surfaces above.
-- **Registration/availability predicate:** n/a for engine authorities; tools as prior stages.
-- **Handler / engine mutation:** ledger postings, reputation deltas, lease rent updates.
-- **Scheduler/Night caller:** `createFinanceSystem`, `advanceFinancialLifecycles`, `runTick`.
-- **Persisted state and invariants:** ledger, reputation, leases, land, negotiated sessions; `assertLedgerBalanced`, `assertReputation`, lease checks.
-- **Observation/alert:** `get_nav_breakdown`, notices, deadlines.
-- **Ledger/NAV settlement:** `postLedgerEntry` balanced postings; holding NAV includes `landlordStandingCents`, forced basis haircut 0 for book-only overlay.
-- **Exact source symbols:** `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `assertStateInvariants`, `scoreFarmRun`, `computeNav`, `nextLeaseSequenceId`, `leaseIdentityConflict`.
+- **Technical support**: partially functional. Core paid-rent loop, standing, NAV and invariants
+  work in source; the renegotiation decision tool is unreachable, grazing leases evade the named
+  lessor, and the opening lease evades renewal.
+- **Economic viability**: not established. No fixed-seed run was executed; `workers-landlord.test.ts`
+  is a committed artifact pinned to direct handler calls (bypassing the dispatcher), so it is not
+  proof of a working end-to-end path.
 
-## Assessment
+## Status
 
-Technical support is **Partially functional**: the settlement/invariant machinery is present and robust. Economic viability is **not verifiable** here; the negotiated-lease defect (LL-01) means a source-only audit cannot assert that the agent's landlord strategy settles at the agreed terms. No single-seed profitability claim is made.
-
-## Open findings
-
-LL-01 (High, economic distortion), LL-11 (Low), LL-13 (Low).
-
-Runtime behavior was not re-probed.
+**Not verifiable** at runtime (source-derived only). Source-verified defects: LL-C1, LL-C2, LL-H2,
+LL-H3, LL-H4, LL-H5.

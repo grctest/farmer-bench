@@ -1,38 +1,46 @@
-# Stage 6 — Byproduct path
+# Byproduct path
 
-Question: is there a live byproduct sale, or does it no-op?
+## Scope
 
-## What works
+`sellLivestockProduct` byproducts: is there a live byproduct sale, or does it
+no-op?
 
-- Straw bedding is minted as a real kg lot at grain harvest
-  (`src/farmbench/engine/crop-completion-harvest.ts:574-585`) and by `bale_straw`
-  (`src/farmbench/engine/crop-operations.ts:2316-2345`); manure lots are minted in
-  `src/farmbench/engine/manure-storage.ts:841`.
-- The sale outlet is `sell_bulk_lot` (`src/farmbench/tools/registry/manure.ts:925-935`,
-  handler `:55-170`): it accepts any kg inventory lot whose catalog product exists and is
-  either category `feed` or priced per kg (`:101-115`), removes the lot value pro rata and
-  posts cash (`:128-160`). `straw-bedding` is 12c/kg (`catalog/data/products/bedding.json`)
-  and `manure` is 2c/kg (`catalog/data/products/livestock.json:195-201`), so both are
-  sellable and settle.
-- `byproductSaleGate` keeps genuinely unmountable lots out of the market: digestate is
-  `NOT_SELLABLE` and points at `apply_digestate` (`diversified-enterprises.ts:310-317`).
+## Answer: not through `sellLivestockProduct`; there is a live `sell_bulk_lot` path
 
-## What is broken for an AI agent
+- `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:481`)
+  is the handler behind the `sell_product` tool for category `livestock`.
+  There is **no byproduct branch** in it: the only byproduct code is the
+  `lotSettlementGuard` → `byproductSaleGate` **blocker** (it refuses seed and
+  digestate, it never enables a sale).
+- Probe seed 1: `sell_product {product: 'manure', qty: 10}` →
+  `INVALID_SALE` "catalogued livestock product has no source species mapping".
+  `manure` is a catalog `livestock` product but `isMappedLivestockProduct`
+  (`registry-livestock-sales.ts:203`) has no species for it, so the outlet
+  refuses. `sell_product {product: 'straw'}` → `NOT_FOUND` (there is no `straw`
+  product; the lot is `straw-bedding`).
+- The live byproduct sale path is **`sell_bulk_lot`**
+  (`src/farmbench/tools/registry/manure.ts:48`, tool at line 957):
+  - `sell_bulk_lot {inventoryLotId: L-MANURE, qty: 10}` → `OK`,
+    `revenueCents: 20` (catalog 2¢/kg).
+  - `sell_bulk_lot {inventoryLotId: L-003 (straw-bedding), qty: 10}` → `OK`,
+    `revenueCents: 120` (12¢/kg).
+  It requires `product.category === 'feed' || base_price.unit === 'kg'`,
+  debits the inventory lot pro-rata, posts `cash` debit / `other_income` credit,
+  ignores caller price, and checks the lien guard.
 
-- **The straw-income once guard is never armed.** `strawIncomeOnceKey` and
-  `strawIncomeAlreadyPosted` (`src/farmbench/engine/market-sale-paths.ts:249-257`) have no
-  callers, and the inline guard at `:642` reads `incomePostedStamp === STRAW_INCOME_POST_KEY`
-  while every minting site writes `incomePostedStamp: null`
-  (`crop-completion-harvest.ts:582`, `crop-operations.ts:2342`, `crop-zone-commit.ts:1200`).
-  No writer ever stamps the key, so the double-income guard is dead code by construction.
-- `sell_bulk_lot` pays the flat catalog base price, ignoring lot quality, RFV or spoilage,
-  so straw and manure realize the same cents/kg however they were produced.
+## Defects
 
-## Fix
+1. **The prompt's `sellLivestockProduct` byproduct branch is a dead end.**
+   `sell_product` can never sell `manure` (or any catalog livestock byproduct
+   with no source species). Fix: either map `manure` as an explicit
+   non-animal livestock product in `NON_ANIMAL_LIVESTOCK_PRODUCTS`
+   (`registry-livestock-sales.ts:195`) and add a kg quantity path, or remove
+   the "byproduct" wording from the `sell_product` description.
+2. **`sell_bulk_lot` is not surfaced as the byproduct outlet.** `byproductSaleGate`
+   returns `sellable: true` for `manure`/`straw-bedding`, but the observation
+   has no `byproduct` opportunity and `sell_bulk_lot` is not named in any
+   enablingTool field.
+3. `BYPRODUCT-` product ids are recognised by the `sell_forage_byproduct`
+   availability check (`profit-opportunities.ts`) but no engine path mints a
+   `BYPRODUCT-*` product, so that branch is dead.
 
-- Either stamp `incomePostedStamp: STRAW_INCOME_POST_KEY` when the straw income is posted
-  and delete the unused helpers, or remove the guard and the constant if it is obsolete.
-- Document (or price) the quality-blind bulk price in the tool description.
-
-Evidence: source-verified (`manure.ts`, `market-sale-paths.ts`, harvest/storage minters,
-catalog JSON).

@@ -1,63 +1,45 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Prompt `06-sheep` | Seed `1` | Ruleset `standard` (prompt default; source `realism_v1`) |
-Observability `full` | Detail `herd` (prompt default; source `individual`) |
-Perturbation `baseline` | Difficulty `standard` | Stance `pragmatist` | Horizon 365/730.
-
-Evidence: **source-verified**; **runtime-probed: none**; prior reports **historical**.
+**Verdict: Functional.**
 
 ## Trace tuple
 
-- **Public tool/action and schema**: repeated `graze_paddock`/`rotate_pasture`,
-  repeated `manage_livestock action=minerals` with `mineral-mix`, skipped
-  `perform_species_chore`, repeated `manage_predation` nights, repeated `shear_wool`
-  across the year boundary.
-- **Registration and availability predicate**: as Gate 1.
-- **Handler**: as Gate 1.
-- **Engine mutation and explicit clamps**:
-  - Parasite: `parasiteLoad` is `Math.min(1, load + 0.05*days)` on graze
-    (`src/farmbench/engine/grazing.ts#grazePaddock`), decays by 0.95/day down to
-    `PARASITE_LOAD_FLOOR` 0.01 (`#decayParasiteLoad`), and is capped at 1 by
-    `#assertPaddock`. Health penalty is `load * 0.3` and consequence mortality
-    `load * PARASITE_CONSEQUENCE_MORTALITY_SHARE` (`src/farmbench/engine/livestock-tick.ts`).
-    A herd standing in the paddock blocks rest, so load persists until it moves.
-  - Copper: `severity` clamps to 1 at `COPPER_TOXIC_MG_PER_HEAD` 50; deaths are
-    `floor(head * severity * 0.2)`; withdrawal is a fixed 28 days
-    (`COPPER_TOXICITY_WITHDRAWAL_DAYS`); stamps are capped at `MAX_COPPER_DOSE_STAMPS`
-    16 and per-head attribution at `COPPER_DOSING_PER_HEAD_CAP` 100 with
-    `copperAttributionDisclosure`. Repeated doses stack treatment records and extend
-    the sale block.
-  - Lameness: score clamped 0..3 (`LAMENESS_SCORE_CAP`), health penalty 0.25/night at
-    score >= 2.
-  - Mortality debt: `settleMortality` clamps to [-0.999, 0.999].
-  - Overstock: `overstock` is `min(2, ((density-0.85)/0.15)*2)`; mortality uplift is
-    bounded by `overstockingMortalityUplift`.
-  - Predation: retained events capped at `MAX_PREDATION_EVENTS` 24; nightly risk capped
-    at 0.2; carcass attractance up to +0.5; controls decay to a 0.3 floor over 730 days.
-  - Disposal compounding: `min(30,000c, 1,500c * 1.5^daysLate)`; outbreak probability
-    `min(0.25, 0.03*daysLate)`.
-- **Scheduler/Night caller**: `advanceHerdForTick`, `advancePredationNight`,
-  `disposalCompoundingNight`.
-- **Persisted state**: paddock parasite/forage, herd health, copper stamps and treatment
-  records, individual withdrawal stamps, lameness-derived health, mortality debt,
-  predation events, disposal settlement keys.
-- **Observation/alert**: parasite notice at load >= 0.3 and FEC target; copper band and
-  withdrawal countdown; welfare band; `HERD_PREVALENCE`.
-- **Recovery action**: rest/drench/sheep-mineral/footbath/cull.
-- **Buyer/disposal gate**: sale gate withdrawal/quarantine; processor welfare floor.
-- **Ledger/NAV settlement**: mortality write-offs and vet costs post; NAV reads health,
-  head and lot value.
-- **Exact source symbol and evidence class**: symbols above are **source-verified**.
-- **Caveat - wool clip is not progressive**: `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`
-  pays `shearingYield(head)` = 8 lb/head regardless of days since the last shear and
-  guards only `woolLastShearYearIndex === clock.yearIndex`. A shear on day 365 and again
-  on day 1 of the next year mints two full clips (F1). Also `#fleeceConditionGrade` maps
-  "never shorn" (`days === null`) to B, while a flock more than 365 days past a shear
-  grades C - total neglect is graded better than a late year (F4).
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool / schema | Repeat `graze_paddock`, skip `parasite_check`/`hoof_check`, skip feeding, repeat `minerals`/`feed` with `mineral-mix`, overstock via lambing. |
+| Registration / availability | All live (Gate 1). |
+| Handler | Night tick + grazing/chore/mineral handlers. |
+| Engine mutation | `parasiteLoad` clamped `[0,1]`; `healthPct` clamped `[0,100]`; `conditionScore` clamped `[1,5]`; `mortalityDebt` clamped `[-0.999,0.999]` with integer head loss only when `|debt| ≥ 1`; `copperDoseStamps` sliced to `MAX_COPPER_DOSE_STAMPS = 16`; `treatments` withdrawal is a bounded tick countdown. |
+| Scheduler / Night caller | `advanceHerdForTick`/`settleMortality`/`advancePaddocksNight`/`advanceSpeciesChoresNight`/`advanceHerdDisease`. |
+| Persisted state | Every accumulating field is bounded (see above) and grows monotonically under neglect. |
+| Observation / alert | Threshold alerts: `PADDOCK_PARASITE_LOAD` at `load ≥ 0.3`; `HERD_ATTRITION`; `HERD_PREVALENCE`; `species:*:missed` at `2 × intervalDays`; `mineral:copper` high/severe. |
+| Recovery action | Bounded reversal per gate (rest 21 d, `parasite_check`, `hoof_check`, `sheep-mineral`, `drench`, `treat`, `clean_incident`). |
+| Buyer / disposal gate | Accumulated health/condition/withdrawal feed `sheepCarcassGradeForHerd`, `woolGradeForHerd`, `livestockSaleGate`. |
+| Ledger / NAV | Cost postings are per-occurrence; no unbounded interest; `mortalityDebt` carries at most one head of fractional debt. |
+| Exact symbols | `livestock-tick.ts#advanceHerdForTick`; `livestock-husbandry.ts#parasiteLoadForHerd`; `livestock-tick-helpers.ts#settleMortality`; `livestock-nutrition.ts#applyNightlyCopperDose`, `#applyCopperPoisoning`. |
+| Evidence class | **source-verified**. |
 
-## Verdict
+## Clause check
 
-**PASS for health, parasites, copper, lameness, mortality and predation; PARTIAL for the
-wool clip.** The health consequences are explicitly clamped and integer-settled. The wool
-clip quantity does not progress with elapsed fleece growth and is not bounded against a
-second same-fleece shear across the year boundary.
+- **Parasite pressure**: `parasiteLoadForHerd` derives `healthPenaltyPerDay =
+  round(load × 0.3, 2)`, `intakeFactor = 1 − 0.25 × load`,
+  `fecTargetEpg = round(load × 1500)`; `PARASITE_CONSEQUENCE_MORTALITY_SHARE =
+  0.0001`/night. Values clamp at `ParasiteLoad ⊂ [0,1]`.
+- **Lameness**: `lamenessScoreForHerd` is a clamped 0..3 score (stale footbath
+  in wet +1, stale footbath + crowding > 1 +1, health < 75 or disease +1);
+  `LAMENESS_HEALTH_PENALTY = 0.25`/night when score ≥ `LAMENESS_CULL_SCORE = 2`
+  and no parasite programme (managed leg uses `programmePenalties`).
+- **Copper**: dose stamps capped at `16`; `COPPER_DOSING_PER_HEAD_CAP = 100`
+  head attribution, above which `copperAttributionCapped` is set and a clamped
+  group withdrawal applies; mortality `0.2` share; withdrawal 28 d (112 ticks).
+- **Mortality debt**: integer head loss only; debt clamped to `±0.999`.
+- **Overstocking**: `overstockingConditionPenalty` and
+  `overstockingMortalityUplift` scale with density over `sustainableAuPerHa`
+  and are bounded by their published functions.
+- **No instant arbitrary reset**: no path clears `healthPct` back to 100 or
+  removes a treatment withdrawal early; no unbounded integer grows.
+
+## Gate verdict
+
+**Functional** — all progressive consequences are explicitly clamped and no
+free reset exists.

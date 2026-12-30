@@ -1,0 +1,5 @@
+single grade A OK {"unit":150000,"revenue":300000,"pqq":1}
+single grade B OK {"unit":135000,"revenue":270000,"pqq":0.9}
+single grade C OK {"unit":108000,"revenue":216000,"pqq":0.72}
+mixed A+C sale 1: OK {"unit":108000,"revenue":216000,"pqq":0.72}
+mixed A+C sale 2: OK {"unit":108000,"revenue":216000,"pqq":0.72}

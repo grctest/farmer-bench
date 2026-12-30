@@ -1,49 +1,73 @@
-# Verification - cross-session cache-isolation probe
+# Verification
 
-## Verified
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree, with fixed-seed runtime probes (`--seed` equivalent seeds `1` and `2`).
 
-| Check | Method | Result |
-|---|---|---|
-| Sessions get separate grid worlds | source read (`dispatcher.ts` 431, 455-460, 1546-1547) | one `createGridWorld()` per `createSession` |
-| Worlds have separate stores and rollup scopes | runtime | store objects differ; scopes `world-2` vs `world-3` |
-| Zone mean in world A never answers for world B | runtime | B returned the original mean after A's raster mutation |
-| Owner cache is version-invalidated | runtime | stale hit before `markRollupDirty`, recomputed value after |
-| Dirty bump drops entries, not math | source read (`rollup-cache.ts` 79-85, 210-214) | bump + clear; `notifyZoneCommits` bumps every live cache |
-| Unscoped zone deltas cross worlds | runtime | first world gained +50 kg/ha N, second gained 0 |
-| Reset clears the global pending queue | runtime | after `resetGridTickStore(worldE)`, neither world gained a queued delta |
-| Default store shared without a world | runtime | same `GridFieldEntry` object; mutation visible through both handles |
-| Lens-seed memo is seed-only and unbounded | source read (`scenario-library.ts` 853-864) | module-level `Map<string, Promise<boolean>>`, no eviction |
-| `lastStats` global write | source read (`grid-tick.ts` 322, 1859) | global overwritten; world copy exists |
-| RNG caches bounded/content-keyed | source read (`rng.ts` 129, 177) | 1,024-entry cap, full coordinate key |
-| `canonicalHash` uncached; cached form verifiable | source read (`canonical.ts` 17, 40-47, 68-80, 124-135) | fresh serialize each call; opt-in verification |
-| Dispatcher caches are per session | source read (`dispatcher.ts` 304-317, 489-501, 675-694, 1728-1740) | state on `ToolSession`, identity-keyed |
-| Same seed reproduces a hash in one process | runtime | seed 1 twice: `5ac4b658...`; seed 2: `e69b87ac...` |
-| Archives compare without executing | runtime + source (`bundles.ts` 29-113) | identical for the same archive; one `changed` row for a different root |
+## Documents read
 
-## Not verified / not run
+The non-test `lat.md` docs were read and the remaining top-level `lat.md/*.md` files were scanned for cache/isolation claims. Focus docs:
 
-- No `bun test` (forbidden by the brief); no full-year scored run; no live provider.
-- Lens-seed profitability was not runtime-probed because it executes a full scripted
-  year per seed (F3 stays source-verified).
-- True multi-process concurrency was not exercised; the probes interleave two worlds
-  in one process, which is the condition under which module-level state can leak.
+- `lat.md/spatial-internals.md` — grid worlds, roll-up caches, dirty chunks.
+- `lat.md/runner-internals.md` — run-scoped session state and dispatcher caches.
+- `lat.md/design-decisions.md` — purity and per-session authority rules.
+- `lat.md/validity.md` — why cross-run leakage breaks comparability.
+- Plus `README.md`, `simulation.md`, `testing.md`, `invariants.md`, `tool-plumbing.md`, `spatial-realism.md`, `catalog.md`, `validity-evidence.md`.
 
-## Commands
+## Source symbol anchors
 
-```sh
-bun /tmp/opencode/cache-isolation-probe.ts
-bun /tmp/opencode/determinism-probe.ts
-```
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean` | yes | yes | yes | 5 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 40 |
+| `src/farmbench/core/canonical.ts#canonicalHash` | yes | yes | yes | 157 |
+| `src/farmbench/validity/bundles.ts#compareRunArchives` | yes | yes | yes | 1 (declaration only; test caller only) |
+| `src/farmbench/engine/spatial/parallel/rollup-cache.ts#markRollupDirty` | yes | yes | yes | 4 |
+| `src/farmbench/engine/spatial/parallel/rollup-cache.ts#notifyZoneCommits` | yes | yes | yes | 4 |
+| `src/farmbench/engine/spatial/grid-tick.ts#createGridWorld` | yes | yes | yes | 6 |
+| `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` | yes | yes | yes | 4 |
+| `src/farmbench/engine/spatial/grid-tick.ts#queueZoneCommitDelta` | yes | yes | yes | 4 |
 
-`cache-isolation-probe.ts` creates one opening run (seed 1), ticks it into several
-`GridWorld`s, exercises `cachedZoneMean` directly, queues one zone-commit delta, and
-compares archives. `determinism-probe.ts` creates seed 1 twice and seed 2 once, advances
-one phase each, and prints the three state hashes. Neither uses a provider or a test
-suite.
+## Source files cited
 
-## Environment
+- `src/farmbench/core/canonical.ts`
+- `src/farmbench/engine/spatial/grid-tick.ts`
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts`
+- `src/farmbench/engine/crop-zone-commit.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/facade.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/session-commit.ts`
+- `src/farmbench/runner/session-snapshot.ts`
+- `src/farmbench/tools/registry/grid.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/catalog/loader.ts`
+- `src/farmbench/validity/bundles.ts`
 
-- Project: `/workspace/farmer-bench` at commit `4c62961e3` (working tree carries
-  unrelated audit/docs changes).
-- Bun 1.4.5 (`package.json` declares bun 1.3.14).
-- No `NOTES.md` exists in the project root.
+## Suites run
+
+`bun test tests/unit/parallel-rollup-cache.test.ts` — 7 pass, 0 fail (includes `two-session world isolation > interleaved end_phase calls keep seeds, rasters and caches independent`).
+
+## Runtime probes
+
+All probes ran under Bun from `/tmp/` against the workspace source; no repo files were modified.
+
+1. `/tmp/cache-isolation-probe.ts`
+   - Grid-world isolation: two `FieldGrid`s sharing `fieldId` under one cache returned `16.5` and `100` with 2 misses / 0 hits.
+   - Dirty invalidation: mutation + `markRollupDirty` moved `16.5 -> 140.25` matching fresh `zoneMean`; scoped caches unaffected.
+   - Registry memoization: cached catalog identity stable, `fresh` object same hash, bundle frozen, mutation throws.
+   - Determinism / cross-seed: seed-1 sessions identical state hash, seed-2 differs; checksums follow.
+2. `/tmp/grid-status-leak-probe3.ts`
+   - Session B (`afternoon`) reported `lod.phase: "afternoon"` from session A's tick while B's own world stat was `"morning"` — cross-session telemetry leak.
+3. `/tmp/session-cache-hits-probe2.ts`
+   - First `get_grid_status` after one phase: `misses=2`; second: `hits=2`; state hash unchanged.
+4. `/tmp/session-cache-hits-probe.ts`
+   - One session's operator telemetry listed 2 live cache scopes (`world-1`, `world-2`), showing `liveRollupCacheStats()` is process-wide.
+
+## Summary
+
+- Anchors checked: 9
+- Missing anchors: 0
+- Zero-caller anchors: 1 (`compareRunArchives`)
+- Unresolved `lat.md` references: 0
+- Runtime findings: F-01 (cross-session `lastGridTickStats` leak), F-02 (unscoped zone delta queue), F-03 (all-scope telemetry), F-04 (mutable `SURFACE_CACHE` Set)
+

@@ -1,0 +1,259 @@
+{
+  "seed": "7",
+  "spikesSeen": [
+    {
+      "day": 25,
+      "phase": "morning",
+      "spikes": [
+        {
+          "id": "EV-0-24-night-price_spike",
+          "eventId": "price_spike",
+          "name": "Price spike",
+          "yearIndex": 0,
+          "day": 24,
+          "phase": "night",
+          "startTick": 95,
+          "expiresAtTick": 99,
+          "severity": "low",
+          "affectedSystems": [
+            "markets"
+          ],
+          "compoundFactor": 1
+        }
+      ],
+      "corn": 618,
+      "baseCorn": 468,
+      "spikeMult": 1.32
+    },
+    {
+      "day": 26,
+      "phase": "morning",
+      "spikes": [
+        {
+          "id": "EV-0-24-night-price_spike",
+          "eventId": "price_spike",
+          "name": "Price spike",
+          "yearIndex": 0,
+          "day": 24,
+          "phase": "night",
+          "startTick": 95,
+          "expiresAtTick": 99,
+          "severity": "low",
+          "affectedSystems": [
+            "markets"
+          ],
+          "compoundFactor": 1
+        }
+      ],
+      "corn": 628,
+      "baseCorn": 476,
+      "spikeMult": 1
+    }
+  ],
+  "atDay25Morning": {
+    "events": [
+      {
+        "id": "EV-0-19-night-theft",
+        "eventId": "theft",
+        "name": "Fuel and supply theft",
+        "yearIndex": 0,
+        "day": 19,
+        "phase": "night",
+        "startTick": 75,
+        "expiresAtTick": 76,
+        "severity": "low",
+        "affectedSystems": [
+          "finance"
+        ],
+        "compoundFactor": 1,
+        "stage": "resolved"
+      },
+      {
+        "id": "EV-0-24-night-price_spike",
+        "eventId": "price_spike",
+        "name": "Price spike",
+        "yearIndex": 0,
+        "day": 24,
+        "phase": "night",
+        "startTick": 95,
+        "expiresAtTick": 99,
+        "severity": "low",
+        "affectedSystems": [
+          "markets"
+        ],
+        "compoundFactor": 1,
+        "stage": "resolved"
+      }
+    ],
+    "market": {
+      "spikeMultiplier": 1,
+      "baseCorn": 476,
+      "corn": 628
+    },
+    "inputEvents": [
+      {
+        "id": "EV-0-24-night-price_spike",
+        "eventId": "price_spike",
+        "name": "Price spike",
+        "severity": "low",
+        "active": false,
+        "startTick": 95,
+        "startYearIndex": 0,
+        "startDay": 24,
+        "expiresAtTick": 99,
+        "endYearIndex": 0,
+        "endDay": 25,
+        "daysRemaining": 0
+      }
+    ],
+    "obsEventAlerts": [],
+    "quote": {
+      "lotId": "L-NAT-1000",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 628,
+      "marketPriceCentsPerUnit": 628,
+      "gradeAdjustedMarketPriceCents": 628,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "enablingTool": "sell_spot"
+    }
+  },
+  "day25Evening": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 26,
+      "phase": "evening",
+      "ticks": 102
+    },
+    "corn": 628,
+    "baseCorn": 476,
+    "spikeMult": 1,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 25
+    }
+  },
+  "eveningQuote": {
+    "lotId": "L-NAT-1000",
+    "crop": "corn",
+    "saleCropId": "corn",
+    "priceCentsPerUnit": 628,
+    "marketPriceCentsPerUnit": 628,
+    "gradeAdjustedMarketPriceCents": 628,
+    "grade": "US No. 1",
+    "buyerId": "elevator",
+    "source": "lot-value",
+    "enablingTool": "sell_spot"
+  },
+  "sale": {
+    "code": "OK",
+    "data": {
+      "droughtOutletAdvisory": {
+        "sale": {
+          "allowed": true,
+          "code": "OK",
+          "outlet": "neighbour_sale",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 1,
+          "payableMultiplier": 1,
+          "disposalCostCents": 0,
+          "enablingTool": "get_inventory",
+          "ignoredArgs": []
+        },
+        "donation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "donation",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "feedDiversion": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "feed_diversion",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "customIrrigation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "custom_slaughter",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "insurance": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "insurance",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "salvage": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "salvage",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "collateral": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "collateral",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        }
+      },
+      "priceCentsPerUnit": 628,
+      "marketQuoteUnit": "bu",
+      "effectivePriceCentsPerUnit": 628,
+      "grade": "US No. 1",
+      "mycotoxinRisk": 0,
+      "mycotoxinSuspect": false,
+      "grossQuantity": 100,
+      "paidQuantity": 100,
+      "scaleShrinkQuantity": 0,
+      "scaleShrinkPct": 0,
+      "grossRevenueCents": 62800,
+      "dryingFeeCents": 0,
+      "dryingFeeStatus": "unavailable",
+      "revenueCents": 62800,
+      "frictionCents": 157,
+      "netRevenueCents": 62643,
+      "deliveryEnforcementEnabled": false
+    }
+  },
+  "cashDeltaCents": 62643
+}

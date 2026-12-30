@@ -1,37 +1,37 @@
-# Gate 03 - Progressive and bounded
+# Gate 03 — Progressive and bounded
 
-**Verdict: Fail** (source-verified)
+## Verdict
 
-Pressure, mortality, withdrawal and quarantine do progress under published clamps, but the disease episode has no effective persisted end: the cleared result is discarded each Night. This is F-04-04 (Critical).
+**Partial** (source-verified). Prevalence, health, mortality, quarantine countdown, withdrawal and zone clocks progress under published clamps and never reset from a caller flag. The material-vector episode has no end stamp or clearance writer, so that hold is unbounded.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=report_disease`, `treat`, `call_vet`; `manage_bees action=treat` |
-| Registration and availability predicate | Livestock domain prerequisite; `call_vet` requires a vet script (`src/farmbench/engine/livestock-husbandry.ts#vetScriptFor`) |
-| Handler | `reportDiseaseFollowup`; `manageLivestockHusbandry` (`treat`); `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` |
-| Engine mutation | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` decrements `daysRemaining`, decays `severity` by `0.01` to a floor `0.1`, grows `withinHerdPrevalencePct` via `src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct` and subtracts `WITHIN_HERD_RECOVERY_DECAY`; `src/farmbench/engine/livestock-tick.ts#withinHerdMortalityFor` caps mortality at `WITHIN_HERD_MORTALITY_CAP` 0.0005 |
-| Scheduler/Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
-| Persisted state | `HerdState.disease.daysRemaining`, `severity`, `withinHerdPrevalencePct`; `HerdState.treatments[].startedTick/withdrawalTicks` |
-| Observation/alert | `HERD_PREVALENCE` only when prevalence rises; `HERD_INFECTION` on a new infection; no countdown alert for disease |
-| Recovery action | Vet clears the object; treatment does not clear disease, only records withdrawal |
-| Buyer/disposal gate | `livestockSaleGate` quarantine/withdrawal codes |
-| Ledger/NAV settlement | Mortality head loss through `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` and `updateLivestock`; health penalty through `diseasePenalties` |
-| Exact source symbol | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` |
-| Evidence class | source-verified |
+| Public tool / action and schema | No single "advance" tool; progression is driven by `end_phase`/`end_day`/dispatcher clock (`src/farmbench/tools/registry/clock.ts#clockToolEntries`), plus `manage_livestock action:treat` which starts a bounded withdrawal, `quarantine_herd`, and `manage_bees action:treat`. |
+| Registration and availability predicate | Night systems always run; terminal user tools are phase-gated `M/A/E` or `evening` (harvest). |
+| Handler | `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:731`); `advanceHerdDetail` (`src/farmbench/engine/livestock-detail-tick.ts:219`); `advanceAnimalsSeir` (`src/farmbench/engine/livestock-cohorts.ts:560`); `settleMortality` (`src/farmbench/engine/livestock-tick-helpers.ts:383`). |
+| Engine mutation | `advanceHerdDisease` decrements `daysRemaining` by 1/night and removes disease at `<= 0` (`src/farmbench/engine/livestock-disease.ts:288-296`), clamps severity floor `0.1` (`:293`), recovers prevalence by `WITHIN_HERD_RECOVERY_DECAY = 0.1` (`:37`, `:280-287`); `advanceAnimalsSeir` progresses healthy→exposed→infected→recovered with treated shortcut and 2% infected death (`src/farmbench/engine/livestock-cohorts.ts:581-625`). |
+| Scheduler / Night caller | `createLivestockSystem` (`src/farmbench/engine/livestock.ts:417-580`); `advanceDiseaseControlZonesNight` (`src/farmbench/engine/livestock-reportable.ts:205`); `advanceWasteNightTick` (`src/farmbench/engine/waste-system.ts:487`). |
+| Persisted state | `HerdState.disease.daysRemaining`, `withinHerdPrevalencePct`, `tickMortalityDebt`; `HerdState.treatments[].withdrawalTicks`; `quarantineUntilDay`; `healthEpisodes`; `diseaseControlZones[].daysRemaining`; `apiary[].honeyWithdrawalUntilTick`. |
+| Observation / alert | `herdDecisionProjection.outbreak` (`src/farmbench/engine/observe-alerts.ts:5382-5398`); `HERD_PREVALENCE` and `HERD_INFECTION` notices (`src/farmbench/engine/livestock-tick.ts:1167-1190`, `:1212-1228`). |
+| Recovery action | `manage_livestock action:treat`, `manage_livestock action:call_vet`, `manage_livestock action:depopulate`, `husbandry_task action:dispose`. |
+| Buyer / disposal gate | `livestockSaleGate` checks `herd.disease.quarantined`, `quarantineUntilDay > ordinal`, and withdrawal clocks. |
+| Ledger / NAV settlement | Mortality write-down via `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:140`) and `settleHerdBookValue` (`src/farmbench/engine/livestock.ts:377`). |
+| Exact source symbols | `WITHIN_HERD_RECOVERY_DECAY`, `WITHIN_HERD_QUARANTINE_FACTOR`, `WITHIN_HERD_INCIDENCE_CAP_PCT`, `WITHIN_HERD_CONTACT_CAP`, `tickMortalityDebt`, `withdrawalTicksRemaining`, `advanceDiseaseControlZonesNight`. |
+| Evidence class | `source-verified` |
 
-## Proof
+## Published clamps verified
 
-- **Clamps are real**: severity decays to `0.1`, prevalence is bounded 0..100 and rounded to three decimals, incidence is capped at `WITHIN_HERD_INCIDENCE_CAP_PCT` 2 points/Night, contact is capped at `WITHIN_HERD_CONTACT_CAP` 2, quarantine and treatment each halve spread, recovery decay is at least `0.1`, and prevalence-attributable mortality is capped at `0.0005`.
-- **No instant reset**: nothing clears `disease` from a caller flag; `clearHerdDisease` is reached only through the paid vet path, and `migrateHerdHealthStamps` deliberately carries quarantine unless `veterinaryCleared`.
-- **The bound fails**: on the Night when `daysRemaining` reaches 0, `advanceHerdDisease` returns a herd without `disease`, but `advanceHerdForTick` spreads the original `herd` (still carrying `daysRemaining: 1`) into `updateLivestock`, whose result is `{ ...group, ... }`. The persisted value therefore stays at 1 (or at a prevalence-only ghost) forever. See F-04-04.
-- **Material episodes are unbounded**: no writer sets `HealthEpisodeState.endedYearIndex/endedDay`, and `activeMaterialVectorEpisode` treats that as active forever (F-04-05).
-- **Clinical latch**: `clinicalSick` survives the disease object and is only released by a completed treatment course (F-04-07).
+- `WITHIN_HERD_INCIDENCE_CAP_PCT = 2` per night (`src/farmbench/engine/livestock-cohorts.ts:628`).
+- `WITHIN_HERD_CONTACT_CAP = 2`; quarantine treatment factor `0.5` (`src/farmbench/engine/livestock-disease.ts:31-34`).
+- `boundedPrevalencePct` clamps 0..100 (`src/farmbench/engine/livestock-disease.ts:39-44`).
+- Mortality debt clamped `[-0.999, 0.999]` (`src/farmbench/engine/livestock-tick-helpers.ts:480`).
+- Withdrawal countdown `Math.max(0, startedTick + withdrawalTicks - currentTick)` (`src/farmbench/engine/livestock-health.ts:185`).
+- Control zone days decremented and dropped at `<= 0` (`src/farmbench/engine/livestock-reportable.ts:205-224`).
 
-## Gate-specific regressions
+## Boundedness gap
 
-- Positive: `daysRemaining: 1` -> one Night -> `disease` absent.
-- Negative: `daysRemaining: 2` -> one Night -> `daysRemaining: 1`, still quarantined; a second Night clears it.
+- `appendMaterialVectorEpisode` (`src/farmbench/engine/livestock-movements.ts:607`) writes `startedYearIndex`/`startedDay` but no code in `src/` ever writes `endedYearIndex`/`endedDay`. `activeMaterialVectorEpisode` (`:704`) therefore returns the episode forever for that herd id, and `livestockSaleGate` blocks with `QUARANTINE_BLOCK` indefinitely. That is fail-closed but not recoverable or bounded.
+- The `livestock_disease` event adds health/mortality every active night without a persisted countdown, so it is not bounded by state either.
 
-Result: the progression machinery is bounded by design but the persisted outcome is not, so the gate fails.

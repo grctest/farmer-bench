@@ -1,64 +1,81 @@
 # Stage 5 — Profit
 
-Question: does the regraded lot settle at the lower grade through every outlet, with a fixed-seed
-counterfactual showing the protected lot earns more?
+## Question
 
-## What works
+Does the regraded lot settle at the lower grade through every outlet, with a fixed-seed counterfactual showing the protected lot earns more?
 
-- **source-verified** The regraded lot carries a lower grade and reduced quantity/value, and the
-  shared settlement authority prices that same persisted lot: spot passes
-  `settlementGradeCapForLot` → `settledLotPriceCents`
-  (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:608-669`), direct passes
-  `directEffectiveGrade` (`src/farmbench/tools/registry/market-channels.ts:1204-1222`), elevator
-  passes `effectiveGradeForLot` (`src/farmbench/tools/registry/logistics.ts:1741-1794`) and the
-  specialty/processing outlet passes the persisted lot grade
-  (`src/farmbench/tools/registry/markets-specialty.ts:1255-1299`). The grade haircuts are the one
-  table in `src/farmbench/engine/grade-discounts.ts:15-67` (US No. 1 / 2 / 3 / sample =
-  0 / 0.02 / 0.05 / 0.15).
-- **source-verified** Protecting the clamp costs a bounded 1,200¢ but keeps grade and quantity,
-  and raises storability by 0.1, so on a charged frost night the protected lot plainly earns
-  more per lot.
-- **source-verified** Root lots are sold through the root-aware redirect
-  (`application-constraints.ts:1939-1944` returns `sell_spot`), so the regraded lot has a live
-  outlet instead of a dead end.
+## What the code does
 
-## Gaps
+- `src/farmbench/engine/market-sale-paths.ts:201` — `rootStorageSettlementDock` returns
+  `max(storageLossPct, clampConditionDock + cellarRotPct)` (clamped 0..0.6) and
+  `settledLotPriceCents` (`market-sale-paths.ts:645`) applies it as
+  `min(price, gradeAdjustedMarketPriceCents * (1 - dock))`.
+- `src/farmbench/engine/market-sale-paths.ts:31` — `NO_CONTRACT_CODE = 'NO_CONTRACT'`;
+  `noContractRefusal` returns it for strict contract crops. `src/farmbench/engine/timing-curves.ts:1069`
+  lists `potato` and `pumpkin` in `CONTRACT_SALE_STRICT_CROPS`, so a potato lot with no open buyer contract
+  is refused by `sell_spot`.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts:675-687` returns
+  `code: settledPricing.refusal.code` — i.e. it returns the **unregistered** string `NO_CONTRACT` to the
+  dispatcher.
+- Grade discounts: `src/farmbench/engine/grade-discounts.ts` (`US No. 1: 0`, `US No. 2: 0.02`,
+  `US No. 3: 0.05`, `sample: 0.15`).
+- `sell_spot` is the only outlet for root weight lots (`isRootWeightLot` →
+  `rootAwareSaleRedirect = ['sell_spot']` in `application-constraints.ts:1970`); the elevator/coop paths are
+  bushel-only.
 
-- **source-verified (F4, still present)** No paired clamp/no-clamp counterfactual exists.
-  `COUNTERFACTUAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1613-1624`)
-  has no root-storage lens; the only storage lens is grain
-  (`ambient-humidity-aeration-farmer`, lines 1114-1120), and the `62-` id in the file is a flower
-  contract lens (line 1579). The protection payoff is inferred from per-lot arithmetic, not
-  published as a NAV delta.
-- **source-verified (N8)** The lower grade is threaded to every outlet but is not guaranteed to
-  reach cash: for root lots `settledLotPriceCents` pays
-  `min(bookValuePerUnit, gradeAdjustedMarketPriceCents)` whenever the lot carries a positive
-  `valueCents` and no state-derived factor above 1
-  (`src/farmbench/engine/market-sale-paths.ts:681-708`). Because the frost writer already cuts
-  book value, a book value below the grade-adjusted quote masks the US No. 1 → 3/sample haircut;
-  the guaranteed cash channel is the value shrink, not the regrade.
-- **source-derived** Under F3 the protection is expected-negative: with a 0.18/year, one-day
-  event, an assumed ~40-50% chance that day is freezing, and ~4% average loss when it is, the
-  avoided loss is roughly 0.3-0.4% of lot value per season versus a 1,200¢ fee. For a 50,000¢ lot
-  that is ~150-200¢ expected benefit against 1,200¢ cost. (Static arithmetic from the published
-  constants; not a runtime measurement.)
-- **source-verified** The observation pushes the lot toward sale before a long hold pays: a
-  medium `root-holding` alert fires after the 10-day catalog holding window
-  (`rootHoldingDays` → both potato and sugar beet clamp to 10 days,
-  `src/farmbench/engine/crop-quality.ts:361-382, 419-466`) and `CLAMP_HOLD_EXCEEDED` at 30 days
-  (`observe.ts:503-515`), so a winter-long cellar plan is constantly advised against.
+## Runtime probe (seed 1, same day 276 night, same starting lot)
+
+Both worlds: 1,000 cwt potato, `US No. 1`, value 1,200,000 c.
+
+| step | exposed (no protect) | protected (`protect_clamp`, 1,200 c) |
+|---|---|---|
+| after frost night | 966 cwt, `storageLossPct` 0.034, `US No. 1` | 1,000 cwt, `storageLossPct` 0, `US No. 1` |
+| `sell_spot` without contract | `HARNESS_ERROR`: "tool sell_spot returned unregistered result code NO_CONTRACT" | (same path) |
+| after `sign_marketing_contract` (`food_hub` forward, 2,000 cwt @ 1,133 c) | `OK` | `OK` |
+| `priceCentsPerUnit` (quote) | 1,197 | 1,197 |
+| `effectivePriceCentsPerUnit` | **1,156** (`1197 × 0.966`) | **1,197** |
+| `grossRevenueCents` | 1,116,696 | 1,197,000 |
+| `netRevenueCents` | 1,113,905 | 1,194,007 |
+| `cash` after night + protection + sale | 9,442,742 | 9,521,644 |
+| **cash delta (protected − exposed)** | — | **+78,902 c** (net of the 1,200 c protect cost) |
+
+The `grade` reported on both sales is `US No. 1` because one 3.4% night is below the 0.10 regrade threshold
+(see the 5-night ladder in [03-night-writer.md](03-night-writer.md)); the regrade path itself is real.
+
+## Verdict
+
+**Partial.**
+
+- The counterfactual is strongly positive: protecting the clamp avoids a 3.4% physical shrink and keeps the
+  full 1,197 c/cwt quote, worth ~+80,100 c before the 1,200 c cost.
+- The regraded lot does settle through the shared settlement helper (`settledLotPriceCents`) used by the
+  only root outlet, so every outlet that can sell root weight settles the same lot state.
+- Two blockers:
+
+  1. **Unregistered `NO_CONTRACT` code → harness error.** A potato lot without an open buyer contract is a
+     legitimate refusal, but returning an unregistered code makes the dispatcher surface
+     `HARNESS_ERROR` (`harness: true`) with no `enablingTool`; the agent is told a programming fault
+     occurred instead of "sign a forward contract". The `enablingTool: 'sign_forward_contract'` hint built
+     in `market-sale-paths.ts:110-120` is lost.
+  2. **Double dock.** The frost loss is charged twice against the same `storageLossPct`:
+     `applyRootFrostExposure` shrinks `quantity` by 3.4% (and `valueCents` proportionally, so per-unit value
+     is unchanged), and then `rootStorageSettlementDock` docks the unit price by the same 3.4% again
+     (`effectivePrice 1156` vs `1197`). The exposed lot nets 6.7% less revenue than the protected lot for a
+     3.4% physical loss.
 
 ## Fix
 
-- Add a `lotLens` in `lifecycle-drivers-environmental.ts` (mirroring
-  `ambient-humidity-aeration-farmer`) with `productId: 'potato'`, arms
-  `['protected', 'unprotected']`, `storageQuality.clampCondition` patched per arm, and a NAV
-  metric; regenerate the reference artifact. A true forced-cold-night arm needs a weather/event
-  patch seam in the lens harness, which does not exist today.
-- Either make root lots price from `gradeAdjustedMarketPriceCents` (state-derived grade is the
-  authority) or apply the grade haircut to the book-value cap as well, so a regrade cannot be
-  silently ignored.
-- Retune the frost gate (F3) before claiming the protection pays; otherwise publish the negative
-  expected value.
-- Make the holding-window alert storage-aware: use `clampHoldDays`/structure intent for root
-  cellar lots instead of the 10-day short-term catalog window.
+- Register `NO_CONTRACT` in the tool-result code set (`src/farmbench/tools/registry-types.ts` /
+  `src/farmbench/core/errors.ts` taxonomy and `src/farmbench/tools/tool-codes.ts`), or have
+  `sell_spot` map the refusal to an existing registered code (e.g. `CONTRACT_REQUIRED` / `PRECONDITION_FAILED`)
+  while carrying `enablingTool: 'sign_forward_contract'` in `data`.
+  A regression test should drive `invokeTool(session, 'sell_spot', …)` for an uncontracted potato lot and
+  assert `ok === false` with a registered code and no `harnessErrors` entry.
+- Fix the double dock: in `src/farmbench/engine/market-sale-paths.ts:201-223`, `rootStorageSettlementDock`
+  must not apply the share already charged by a Night shrink. Either subtract the already-settled
+  loss from `valueCents/quantity` (the lot value already carries it) or track a `settledLossPct` on the lot
+  and dock only the difference (`storageLossPct - settledLossPct`), matching the stated intent of the
+  comment at `market-sale-paths.ts:851-853` ("the cap never stacks on top of an already value-reduced lot").
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`: on refusal, ensure `data` includes the
+  `enablingTool` from `settledPricing.refusal` (it currently drops it).
+

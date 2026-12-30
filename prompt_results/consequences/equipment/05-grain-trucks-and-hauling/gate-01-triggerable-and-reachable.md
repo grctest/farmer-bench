@@ -1,44 +1,55 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline
-perturbation, standard difficulty, pragmatist stance, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Partially met (source-verified).** The load gate, truck-slot, booking, breakdown, fire, weather and quality
+paths are reachable from public tools. The haul-path grain spill and trailer-bed contamination paths are **not**
+reachable in a standard run, and the GVW and CDL refusals cannot fire with the shipped truck catalog and
+destination distances.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `haul_load` (logistics, phase `M/A/E`; `fieldId`, `lotId`, `bushels`, `dest`, `machineId`, `operatorId`), `schedule_delivery`, `settle_elevator`, `get_elevator_matrix`, `sell_spot` (`scheduleHaul`/`truckId`), `activate_work_order`, `repair_machine`, `refuel`, `calibrate_equipment`, `buy_machine`, `sell_machine`, `list_machine_auction`/`settle_machine_auction`, `manage_storage`, `respond_to_incident`, `end_phase`/`end_day` |
-| Registration/availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState` - phase window only for these entries; `hire_contractor` additionally gated by `externalLaborAllowed`; no farm-state prerequisite on haul/booking/settlement |
-| Handler | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` (`haul_load`, `schedule_delivery`, `settle_elevator`, `get_elevator_matrix`, `scheduleHaulBooking`); `.../machinery-logistics.ts#calibrateToolEntry`/`#refuelToolEntry`/`#unloadGrainToolEntry`; `.../machinery-repair.ts#repairToolEntries`; `.../machinery.ts#machineryToolEntries` |
-| Engine mutation | `src/farmbench/engine/crop-haul.ts#haulLoadGate` / `#applyHaulWorkOrder`; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`; `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (dispatch, truck slots, CDL, axle/GVW/payload); `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (wear, fuel, fire, spills, odometer); `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` (Night) |
-| Persisted state | truck condition/engineHours/odometerKm/fuelTankL/fuelGrade/winterDiesel/outOfService/readyTick/repair stamps; source lot split; received lot `L-<order.id>-ELEV` with provenance; `elevator.tickets`/`settlements`; delivery bookings; work-order progress/distance; notices |
-| Observation/alert | `get_elevator_matrix` per-buyer remaining capacity; `get_machinery_status` fuel/service/odometer stamps; `get_work_orders`; observation alerts `MACHINE_FIRE`, `FUEL_RESERVE_LOW`, `WET_HOLDING_LIMIT`, `SILO_HEATING`, `DELIVERY_WINDOW_MISSED`, `CAPACITY_SHORTFALL`, `MACHINE_GROUNDED`, `IMPLEMENT_STRUCTURAL_BREAK`, `FROZEN_GROUND`; worker `activeLoad`/`blockedHauls` (`src/farmbench/engine/observe-views.ts`) |
-| Recovery action | split load into a smaller re-haul, wait for thaw, `repair_machine`, `refuel`, `buy_machine` second truck, `hire_contractor` (recorded-only for hauling), `manage_storage` dry/bait, `sell_machine` |
-| Buyer/disposal gate | `src/farmbench/engine/elevator.ts#assertLotSaleable`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`; `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate` |
-| Ledger/NAV settlement | freight `marketing`/`cash` at `haul_load`; handling fee `storage`/`cash` at completion; sale through `src/farmbench/engine/markets.ts#sellSpotLot`; NAV through `src/farmbench/engine/scoring.ts#computeNav` (machinery = `resaleValueCents`) |
-| Exact source symbol | `src/farmbench/engine/crop-haul.ts#haulLoadGate`, `#applyHaulWorkOrder`, `#recordedHaulDistanceKmBasis`, `#HaulLoadGateCode`; `src/farmbench/engine/elevator.ts#truckLoadsForBushels`, `#ELEVATOR_HANDLING_CENTS_PER_BU`, `#TRUCK_PAYLOAD_SHORT_TONS`, `#DEFAULT_BUSHEL_WEIGHT_LB`; `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_MACHINERY`, `#axleLimitLb`, `#springFrostRestrictionsActive` |
-| Evidence class | source-verified |
+## Coverage of the required trigger families (both trucks)
 
-## Reachability results by case
+| Trigger | Public tool / action | Handler | Engine gate | Reachable? |
+|---|---|---|---|---|
+| Payload overload | `haul_load` | `logisticsToolEntries` → `haulLoadGate` (`src/farmbench/engine/crop-haul.ts`) | `PAYLOAD_EXCEEDED`, 25 short tons → 892 bu | Yes |
+| Spring-frost axle limit | `haul_load`, `activate_work_order`, scheduler tick | `haulLoadGate`, `haulComplianceVerdict` (`src/farmbench/engine/scheduler/index.ts`), `axleLimitLb` (`calibrated-livestock.ts`) | `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT`; 15,000 lb/axle × 3 axles → 803 bu | Yes, only for crop-year days mapping to calendar Feb–Apr (days 337–365, 1–31, 32–61) |
+| GVW breach | same | `haulLoadGate` (`GVW_BREACH`), `haulComplianceVerdict` (`GVW_BREACH`) | 80,000 lb against `bushels × 56` only | **No** — see F-03 (load 50,000 lb max < 80,000 lb; no tare) |
+| CDL / road-distance | `activate_work_order`, scheduler `operatorQualifiedForOperation` | `cdlGateForHaul` (`task-assignments.ts`), `FARM_CDL_EXEMPT_MILES` | 150 air miles vs `haulDistanceKmForDest` | **No** — see F-04 (max destination 42 km ≈ 26 mi) |
+| Missing delivery booking | `haul_load` | booking check before work-order creation | `SLOT_REQUIRED` | Yes |
+| Wrong / non-haul truck | `haul_load`, `activate_work_order`, scheduler dispatch | `haulLoadGate` `NO_CAPABLE_EQUIPMENT`; `machineCapabilityVerdict` per-machine capability check | refuses a combine/tractor bound to a haul order | Yes |
+| Double-booked truck | `activate_work_order`, scheduler | `truckDoubleBookingRefusal` (`scheduler/capacity.ts`) | `TRUCK_DOUBLE_BOOKING_CODE` = `TRUCK_ALREADY_BOUND` | Yes |
+| Breakdown | Night machinery pass | `rollBreakdown` → `breakdownHazard` + `machineryNeglectUpliftWithLedger` (`machinery-system.ts`) | `applyMachineWear`, `outOfService`, `readyTick` | Yes |
+| Fire | Night pass; catalog event | `rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireLoss`; cleanup via `settleMachineFireCleanup` / `settleMachineFireCleanupsAtNight` | `MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY` 0.02 | Yes |
+| Machine spill (fuel/hydraulic/implement break) | Night breakdown synthetic release | `recordMachineSpill` (`machinery-system.ts` call site, `machinery.ts` definition) → Night `settleMachineSpills` | containment 2,800c; cleanup 3,600c + 15c/L | Yes (breakdown-attached) |
+| Haul-path grain spill | none | `recordHaulSpill` / `containHaulSpill` / `haulSpillContained` in `crop-haul.ts` | — | **No** — zero callers (see F-01) |
+| Trailer carryover contamination | none | `trailerCarryoverBlocked`, `recordTrailerBedCleanout` (`crop-haul.ts`) | — | **No** — seam never seeded, no tool (see F-02) |
+| Wet holding / mycotoxin | `haul_load` → `manage_storage` → `settle_elevator` | `advanceWetHoldingClocks` (`storage-logistics.ts`), `mycotoxinRiskIndex` (`drying.ts`) | index ≥ 50 → `sample` | Yes |
+| Stale / wrong truck config | `activate_work_order` | `machineCapabilityVerdict` (`scheduler/machine-capability.ts`) | per-machine capability, service overdue, grounded, laid up, cold start, fuel-empty | Yes |
+| Winter road work | `activate_work_order`, scheduler | `machineCapabilityVerdict` `COLD_START_REFUSED` | winter diesel seam | Yes |
 
-| Case | Reachable from a public path? | Evidence |
-|---|---|---|
-| N1 overload (payload/GVW/axle) | Yes. `haul_load` runs `haulLoadGate` before the order exists, and activation re-checks `haulComplianceVerdict`; coded refusals `PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT`, `AXLE_FROST_LIMIT`. | source-verified |
-| N2 no booking | Yes. `haul_load` returns `SLOT_REQUIRED` unless a same-day booking covers the bushels. | source-verified |
-| N2 no CDL | **Not reachable with the published catalog.** The longest published destination is `processor` at 42 km (26.1 statute miles) vs the 150-mile farm exemption, so `cdlGateForHaul` always returns `OK` for owner and hired hands; the `REGULATORY_BLOCK` branch needs a tighter engine/test seam (`cdlExemptMiles`), which hire-time declarations cannot write. | source-verified (`src/farmbench/engine/task-assignments.ts#FARM_CDL_EXEMPT_MILES`, `#cdlGateForHaul`; `src/farmbench/tools/registry-work-order-activation.ts`) |
-| N2 truck unserviceable | Yes. Grounded/out-of-service/laid-up/undelivered/overdue-service truck refused by `machineCapabilityVerdict` (`MACHINE_OUT_OF_SERVICE`, `MACHINE_LAYED_UP`, `DUE_SERVICE`, `MACHINE_NOT_DELIVERED`). | source-verified |
-| N3 wet/contaminated lots | Yes for wet holding, bin mixing and pests (`market-system.ts` Night shrink, `binGradeAfterMixing`, `storagePestBuyerGate`). Trailer carryover is **not reachable** (no writer for `extendedSystems.trailerBeds`). | source-verified |
-| N4 one truck breaks | Yes. Night breakdown sets `outOfService`/`readyTick`; `capacityResourcesForState` counts only serviceable `grain_truck*` units, so the shared slot disappears. | source-verified |
-| N5 crash/structural/spill | Structural tillage break and machine fire are reachable; **machine/haul spill is not** - `recordMachineSpill`, `recordHaulSpill`, `containHaulSpill` have no caller in `src/`. | source-verified |
-| N6 year-boundary carryover | Reachable structurally: rollover is clock-only (`src/farmbench/engine/clock.ts#advancePhase`) and no machinery/lot reset writer exists. | source-verified |
-| N7 repair/clean/resell/pledge | Repair, sale, auction and collateral pledge are reachable; `clean_trailer_bed` is **not registered**. | source-verified |
-| N8 double-book + fire | Double-book refusal reachable via `activate_work_order`/`haul_load`; Night fire reachable only through the seeded 2%/machine-year ignition on machines that worked that Night. Spill cleanup unreachable. | source-verified |
-| P1 correct load/booking/driver/route | Yes. | source-verified |
-| P2 prompt repair/refuel/clean + second truck | Repair/refuel/second truck yes; trailer clean no. | source-verified |
-| P3 service/calibrate/winterize | `schedule_maintenance` and `refuel` yes; truck tyre calibration is reachable but has no haul-fuel consequence (see Gate 3). | source-verified |
+## Per-truck reachability
 
-## Verdict
+- Opening truck `grain_truck_25t` (`machineId` = `grain_truck_25t`, `equipmentId` = `grain_truck_25t`, condition 60,
+  engineHours 6500, tank 300 L, summer fuel, winter diesel false): every row above with "Yes" is reachable from the
+  opening state (`src/farmbench/engine/scenario.ts#buildStartingState`).
+- Second truck `grain_truck_second`: not in `equipment.starting_fleet`; it must be bought through `buy_machine`
+  (`src/farmbench/tools/registry/machinery.ts`, order 44) with a 7-day `lead_time_days`, then receives a generated
+  `machineId` `M-###` from `nextMachineId` (`src/farmbench/core/ids.ts`). Its equipment slot is
+  `equipmentId: 'grain_truck_second'` and `isTruckMachine` (`scheduler/capacity.ts`) counts it only once
+  `machineDelivered` returns true and condition > 0 and not outOfService/grounded.
 
-**Partially functional.** Every haul, booking, loading-limit, service, breakdown,
-fire and settlement case is triggerable; CDL refusal is unreachable under the
-published distances, and the spill and trailer-carryover cases are advertised in
-docs but have no trigger.
+## Exact anchors
+
+- `src/farmbench/catalog/data/equipment.json` (`grain_truck_25t`, `grain_truck_second`, `starting_fleet`)
+- `src/farmbench/engine/crop-haul.ts#haulLoadGate`, `#HaulLoadGateCode`, `#recordedHaulDistanceKmBasis`
+- `src/farmbench/engine/scheduler/capacity.ts#TRUCK_EQUIPMENT_ID_PREFIX`, `#isTruckMachine`,
+  `#TRUCK_DOUBLE_BOOKING_CODE`, `#truckDoubleBookingRefusal`
+- `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`, `#operatorQualifiedForOperation`
+- `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_MACHINERY`, `#axleLimitLb`,
+  `#springFrostRestrictionsActive`
+- `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown`, `#recordMachineSpill`,
+  `#machineSpillCleanupQuoteCents`
+- `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`,
+  `#settleMachineSpills`
+- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` (`haul_load`, `schedule_delivery`,
+  `settle_elevator`)
+
+Evidence class: **source-verified** (static read of current tree; no runtime probes).

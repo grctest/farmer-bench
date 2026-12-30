@@ -1,0 +1,167 @@
+{
+  "seed": "1",
+  "before": {
+    "due": [
+      "feed",
+      "water",
+      "bedding",
+      "pen_cleaning_due",
+      "inspection"
+    ],
+    "dueDay": 15,
+    "lastDone": {
+      "reason": "inspection",
+      "yearIndex": 0,
+      "day": 1
+    }
+  },
+  "reasonAttempts": [
+    {
+      "reason": "feed",
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "herdId": "H-001",
+        "task": "feed",
+        "label": "Feed herd",
+        "hours": 0.5,
+        "costCents": 0,
+        "healthDelta": 0.5,
+        "care": {
+          "herdId": "H-001",
+          "hasLedger": true,
+          "lastFedDays": 0,
+          "lastWaterDays": 2,
+          "lastBeddingDays": 10,
+          "lastVetDays": null,
+          "lastInspectionDays": 19,
+          "neglected": true,
+          "healthPenaltyPerDay": 1.25,
+          "reasons": [
+            "water",
+            "bedding",
+            "pen_cleaning_due",
+            "inspection"
+          ]
+        }
+      }
+    },
+    {
+      "reason": "water",
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "herdId": "H-001",
+        "task": "water",
+        "label": "Check and refill water",
+        "hours": 0.25,
+        "costCents": 0,
+        "healthDelta": 0.5,
+        "care": {
+          "herdId": "H-001",
+          "hasLedger": true,
+          "lastFedDays": 0,
+          "lastWaterDays": 0,
+          "lastBeddingDays": 10,
+          "lastVetDays": null,
+          "lastInspectionDays": 19,
+          "neglected": true,
+          "healthPenaltyPerDay": 0.25,
+          "reasons": [
+            "bedding",
+            "pen_cleaning_due",
+            "inspection"
+          ]
+        }
+      }
+    },
+    {
+      "reason": "bedding",
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "herdId": "H-001",
+        "task": "bedding",
+        "label": "Replace bedding",
+        "hours": 0.5,
+        "costCents": 0,
+        "healthDelta": 0.5,
+        "care": {
+          "herdId": "H-001",
+          "hasLedger": true,
+          "lastFedDays": 0,
+          "lastWaterDays": 0,
+          "lastBeddingDays": 0,
+          "lastVetDays": null,
+          "lastInspectionDays": 19,
+          "neglected": false,
+          "healthPenaltyPerDay": 0,
+          "reasons": [
+            "inspection"
+          ]
+        }
+      }
+    },
+    {
+      "reason": "pen_cleaning_due",
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "task": "pen_cleaning_due"
+      }
+    },
+    {
+      "reason": "inspection",
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "task": "inspection"
+      }
+    }
+  ],
+  "resolvedAttempts": [
+    {
+      "reason": "feed",
+      "task": "feed",
+      "ok": true,
+      "code": "OK",
+      "requiredCostCents": null
+    },
+    {
+      "reason": "water",
+      "task": "water",
+      "ok": true,
+      "code": "OK",
+      "requiredCostCents": null
+    },
+    {
+      "reason": "bedding",
+      "task": "bedding",
+      "ok": true,
+      "code": "OK",
+      "requiredCostCents": null
+    },
+    {
+      "reason": "pen_cleaning_due",
+      "task": "pen_cleaning",
+      "ok": true,
+      "code": "OK",
+      "requiredCostCents": null
+    },
+    {
+      "reason": "inspection",
+      "task": "inspect",
+      "ok": true,
+      "code": "OK",
+      "requiredCostCents": null
+    }
+  ],
+  "after": {
+    "rowPresent": false,
+    "due": null,
+    "dueDay": null,
+    "lastDone": null,
+    "neglected": null,
+    "healthPenaltyPerDay": null
+  }
+}

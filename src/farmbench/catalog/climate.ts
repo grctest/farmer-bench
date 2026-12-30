@@ -20,6 +20,7 @@ export function parseClimateCatalog(value: unknown): ClimateCatalog {
     'climate catalog',
   );
   const ids = new Set<string>();
+  let annualProbabilitySum = 0;
   for (const [index, regime] of catalog.regimes.entries()) {
     if (ids.has(regime.id)) {
       throw new TypeError(
@@ -31,7 +32,13 @@ export function parseClimateCatalog(value: unknown): ClimateCatalog {
         `climate.regimes[${index}] max years precedes min years`,
       );
     }
+    annualProbabilitySum += regime.annual_probability;
     ids.add(regime.id);
+  }
+  if (Math.abs(annualProbabilitySum - 1) > 1e-9) {
+    throw new TypeError(
+      `climate.regimes annual_probability must sum to 1 (got ${annualProbabilitySum})`,
+    );
   }
   return catalog;
 }

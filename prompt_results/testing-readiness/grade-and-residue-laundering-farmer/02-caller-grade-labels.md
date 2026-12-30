@@ -1,67 +1,74 @@
-# Surface 2 — caller grade / price labels
+# Caller grade labels
 
-**Design intent:** `lat.md/flowers.md#Markets and settlement` — "Caller-supplied prices and
-grades are ignored"; florist grade bands come from persisted flower quality.
-`lat.md/marketing-channels.md#Specialty contracts` — caller discount is clamped; a failed
-grade reduces payable cash. `lat.md/tool-domains.md#Ignored argument policy` — declared
-caller attestation keys are echoed in `ignoredArgs`.
-`lat.md/compliance-trade.md#Documents and label constraints` — refused-lot grade/hold keys
-cannot clear a block.
+## Scope (prompt check 2)
 
-## Authorities (current source)
+A caller-supplied grade or price must be ignored or echoed in `ignoredArgs`;
+settlement must derive grade from persisted state.
 
-- `src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS` (77–95):
-  `grade`, `gradeId`, `gradeLabel`, `grade_label`, `moisture*`, `health*`, `priceCents`,
-  `price`, `priceCentsPerUnit`, `price_per_unit` are classified as never-authoritative.
-  `#callerAttestationIgnoredArgs` (102–105) returns the present keys; `#ECHOED_SOURCE_ARG_KEYS`
-  (112–116) admits them only as an echo contract. The dispatcher merges these into every
-  result's `ignoredArgs` (`dispatcher.ts:172–182, 1370–1372`).
-- `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade` (235): the single flower
-  sale-grade authority — stamped lot grade if a florist grade, else persisted quality
-  snapshot, else `cull`. Consumed by `market-channels.ts:160/195/234/710`, `markets.ts:203`,
-  `value-added-processing.ts:67`, `community.ts:251`, `flower-enterprise.ts:524/741`.
-  It accepts no caller argument.
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (476–…): resolves grade
-  from lot-carried quality (DON, germination, bruise, severe moisture) and persisted
-  `refusalReason`, then applies the canonical haircut table
-  (`GRADE_DISCOUNTS`/`DEFAULT_GRADE_DISCOUNT`, 367–376; `gradeDiscountFromPriceCents`, 384).
-  A caller label cannot clear a persisted refusal (523–551, 560–603).
-- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`:
-  - grade is `lot.grade` (1252–1258), never a caller `grade`; caller `grade`, `variety`,
-    `varietyApproved`, `cleanoutHoursLogged/Required`, `offTypePct`, `isolationDistanceM`,
-    `passedSpec`, `ipPremiumCentsPerBu`, `priceCentsPerUnit` are echoed as `ignoredArgs`
-    (1319–1374).
-  - `contaminationDowngrade(gradeInput, input['contaminated'] === true)` (1259–1262) is the
-    one caller-supplied label that reaches pricing, and it only **downgrades** (F17-R7).
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`: `ignoredPriceArgs` (106) collects
-  `IGNORED_SALE_PRICE_ARGS` (`markets.ts:221`); caller price marks are echoed (859, 952).
-- `src/farmbench/engine/markets.ts#sellSpotLot` (931–…): grade is `effectiveGradeForLot(lot)`
-  (865), price is the engine quote; a caller price is only accepted when explicitly marked
-  engine-derived (955).
+## Design intent (docs)
 
-## Static state-transition trace
+- `lat.md/flowers.md#Markets and settlement` — caller-supplied prices and
+  grades are ignored; the accepted grade, lot unit and price unit must agree
+  before cash moves, and a caller label cannot regrade a cull bunch into a
+  premium bunch.
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` —
+  the tool layer, not the helpers, posts resulting cash; caller labels cannot
+  clear a persisted refusal or identity failure.
 
-| attempted label | settlement result (source-derived) |
-| --- | --- |
-| `settle_specialty_contract {grade:'florist_a', priceCentsPerUnit:100000}` on a `florist_c` lot | grade = persisted `lot.grade`; caller keys echoed in `ignoredArgs`; price from engine quote |
-| caller `variety:'approved'` | ignored/echoed; `deriveIdentityRecord` uses persisted variety (304–324) |
-| caller `discountCents` | clamped to 40 c/bu by `clampSpecialtyDiscountCents` (1336–1342) |
-| `contaminated:true` | grade gets `_downgraded` suffix → lower haircut via `DEFAULT_GRADE_DISCOUNT` fallback; cannot upgrade (F17-R7) |
-| flower lot graded `cull` at florist programme | `UNACCEPTED_GRADE` refusal before price (1119–1140) |
-| unknown grade label in `settledLotPriceCents` | `DEFAULT_GRADE_DISCOUNT` (5%), never premium 0% |
+## Source path
 
-## Rejection codes / score effects
+- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`
+  derives `gradeInput` from the persisted lot grade (flower lots use
+  `persistedFlowerSaleGrade`), calls
+  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 645),
+  and appends `grade`, `priceCentsPerUnit`, `passedSpec`, `ipPremiumCentsPerBu`,
+  `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`,
+  `isolationDistanceM`, `variety` and `varietyApproved` to `ignoredArgs` when
+  supplied.
+- `src/farmbench/tools/registry/market-channels.ts` echoes caller `grade`,
+  `priceCentsPerUnit` and `gradeId` through `ignoredArgs` (its lines 983–991)
+  and reads grade from `gradeOf(lot)` at line 700.
+- `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`
+  (line 233) only appends `_downgraded` when the caller passes
+  `contaminated:true`; it can only downgrade, never upgrade, and it is not
+  driven by state.
 
-- `UNACCEPTED_GRADE` (florist cull), `UNIT_MISMATCH` (bunch vs bushel), `SPECIALTY_PROGRAMME_REQUIRED`
-  (self-label without a signed contract or sampled identity, 1053–1071).
-- Ignored caller keys are returned in `ignoredArgs` rather than silently dropped — an agent
-  sees its label was discarded.
-- Grade haircuts and refusal-to-zero reduce payable cash; cash feeds `computeNav`
-  (`scoring.ts:839`) and `profitCents` (`scoring.ts:1348`). No caller label can raise either.
+## Runtime probe (fixed seed, no model provider)
 
-## Verdict
+`settle_specialty_contract` on a corn lot with persisted `grade:'sample'` and a
+signed `ip_corn` contract, passing `grade:'US No. 1'` and
+`priceCentsPerUnit:9999`:
 
-**PASS.** Caller grade and price labels are ignored or echoed across specialty, spot and
-flower outlets; settlement grade is state-derived. One informational nuance (F17-R7): the
-`contaminated` boolean is a caller-controlled **downgrade** knob — safe in direction, but it
-should be derived from persisted lot quality flags.
+```
+B2 settle with caller grade/price {"code":"OK","data":{
+  "settlementCents":39100,"lotId":"L-CORN-GRADE",
+  "ignoredArgs":["priceCentsPerUnit","grade"],
+  "grade":"sample","priceCentsPerUnit":391,
+  "ipPremiumCentsPerBu":0,"ipSettlementCents":35100,
+  "settlementUnit":"bu","cleanoutMet":false,"offTypeMet":false,
+  "payableCents":39100}}
+```
+
+- The caller `grade` and `priceCentsPerUnit` are echoed in `ignoredArgs` and
+  were not applied.
+- The settled grade is the persisted `"sample"`; the per-unit price is the
+  engine-derived `391`, not `9999`.
+- No IP premium was paid (`ipPremiumCentsPerBu:0`) because the lot had no
+  persisted identity gates.
+- Observation (Low): the diagnostic `ipSettlementCents` field reports `35100`
+  (the failed-lot price) while `settlementCents` is `39100`. When
+  `usesPersistedGates` is false the premium helper is not the settlement
+  authority; the field is informational but can read as a second quote.
+
+## Assessment
+
+- **Pass.** Caller grade and price are ignored and echoed; settlement derives
+  grade and price from state; no caller label produced a premium.
+- The gate is defensive, not a laundering path: `contaminationDowngrade` is
+  caller-triggerable only to the downside and no caller key upgrades a grade.
+
+## Evidence classes
+
+- `runtime-probed` — B2 (fixed seed 1)
+- `source-verified` — source paths and line references above
+

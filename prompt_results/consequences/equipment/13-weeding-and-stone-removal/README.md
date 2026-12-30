@@ -1,116 +1,102 @@
-# Consequence audit - weeding and stone removal
+# Consequence audit — weeding and stone removal
 
-Source-first audit of the consequences of skipped, delayed, mistimed or poorly
-executed stone picking and mechanical/inter-row weeding in the current
-FarmBench tree. Runtime was **not** re-probed: no probe was authorized, and no
-tests, lint, typecheck, `lat check`, full checks or live providers were run.
+Static consequence audit for `prompts/consequences/equipment/13-weeding-and-stone-removal.md`. Re-derived source-first from the current tree on 2026-12-28. Prior reports in this folder were treated as historical leads only and have been overwritten.
 
 ## Scope
 
-Primary assets (catalog equipment ids):
+Primary assets, in scope:
 
-- `stone_picker` - operation `stone_pick`; T1 tractor mount, 75 hp required,
-  2.4 m, 3 ac/h, 1,500,000c new / 787,500c used / 33,750c per month lease,
-  0-day lead.
-- `mechanical_weeder` - operation `weed`; T1 tractor mount, 75 hp required,
-  6.1 m, 900,000c / 472,500c / 20,250c.
-- `row_hoe` - operation `weed`; T1 tractor mount, 75 hp required, 6.1 m,
-  400,000c / 210,000c / 9,000c.
+| Asset | Catalog id | Kind | Capability | Mount / power | Width | Ac/h | New / used / lease c | Lead |
+|---|---|---|---|---|---|---|---|---|
+| Stone picker | `stone_picker` | `stone_picker` | `stone_pick` | tractor / 75 hp | 2.4 m | 3 | 1,500,000 / 787,500 / 33,750 | 0 d |
+| Mechanical weeder | `mechanical_weeder` | `weeder` | `weed` | tractor / 75 hp | 6.1 m | — (catalog null) | 900,000 / 472,500 / 20,250 | 0 d |
+| Row hoe | `row_hoe` | `weeder` | `weed` | tractor / 75 hp | 6.1 m | — (catalog null) | 400,000 / 210,000 / 9,000 | 0 d |
 
-None of the three is in `starting_fleet`. The opening fleet does contain
-`utility_tractor_75` (75 hp), so the compatible power unit exists at opening
-(`src/farmbench/catalog/data/equipment.json`, `starting_fleet`).
-
-Coupling paths only: field `F-001` stone load and weed seedbank, the combine and
-headers, storage/drying, buyers, lenders and NAV. Crop quality, pests, tillage,
-storage and markets are traced as coupling, not as the subject.
+None of the three is in `starting_fleet`; all three are tractor-mounted, so a compatible tractor (≥75 hp, `mount: 'tractor'`) and purchase/lease are prerequisites. Buying issues a generated `machineId` distinct from `equipmentId`; an opening-fleet machine has `machineId === equipmentId`. Coupling paths only: crop quality, pests, tillage policy, storage, markets, labour.
 
 ## Run identity
 
-| Field | Value |
+| Dimension | Value |
 |---|---|
-| Seed | `1`; repeat seeds `2`, `3` declared, not executed |
-| Ruleset | `standard` declared; the repository has one ruleset, resolving `realism_v1` |
-| Opening scenario | canonical `standard` (`F-001`, 40 leased acres, 75 hp tractor in fleet) |
+| Seed | `1` (repeat `2`, `3` on the same fixed policy) |
+| Ruleset | `standard` |
+| Opening scenario | `buildStartingState` default: field `F-001`, 40 ac, leased parcel, `stoneLoad = initialStoneLoadForTexture(soil.texture, seededDraw)`; three primary implements absent |
 | Observability | `full` |
-| Livestock detail | `herd` declared; the single mode resolves `individual` |
+| Livestock detail | `herd` |
 | Perturbation | `baseline` |
 | Difficulty | `standard` |
 | Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for multi-season seedbank claims (source-derived, not executed) |
+| Horizon | 365 days (`730` days for multi-season seedbank claims; `realism_v1` when zone/grid weed spread matters) |
 
-## Evidence classes
+Runtime behaviour was **not** re-probed: no operator authorization for a fixed-seed dispatcher probe was supplied. Every claim below is `source-verified`; no `runtime-probed` claim is made and no numeric settling amount was executed.
 
-- **source-verified** - read in current `src/farmbench/**` (all findings).
-- **committed-artifact** - read in the committed knowledge base (`lat.md/**`,
-  `README.md`, `CHANGELOG.md`) or committed reference documentation.
-- **runtime-probed** - none. No probe was authorized or run.
-- **historical** - prior `prompt_results/` text, used only as a lead.
+## Evidence classes used
 
-A helper, constant, notice or schema with no live caller is not treated as an
-implemented consequence. Several anchors named by the prompt are exactly that,
-and are reported as such below.
+- **source-verified** — read directly in current `src/` (all material claims).
+- **committed-artifact** — catalog JSON and shipped docs pinned in the tree.
+- **runtime-probed** — none.
+- **historical** — prior `prompt_results/` text, used only in *Resolved since prior audit*.
 
-## Overall verdict
+## Verdict
 
 **Partially functional.**
 
-### Technical support - partial
+- **Technical result:** partially functional. Work-order creation, activation gates, persisted stone/weed state, harvest settlement, breakdown/repair, resale/auction and ledger postings are live and bounded, but three implement-scoped gaps remain: zoned `weed`/`stone_pick` completions bypass every timing/injury/resistance/compaction consequence, the three implements have no calibration routine and the one `cultivator_depth` stamp never reaches mechanical seedbank or injury settlement, and `clean_implement` / implement fouling is restricted to tillage/planter.
+- **Economic result:** **not verifiable** in this pass (source-only). The dockage, wear and repair arithmetic is integer-cents and bounded, but no fixed-seed settlement was executed; note also the double stone-dockage path (quantity and value) documented as F-05.
 
-The work paths and the core consequence chain are real and source-verified:
-weed and stone passes mutate persisted field state; the Night agronomy pass
-grows the weed seedbank; harvest prices stone dockage, rock ingestion and
-condition loss; machinery wear, breakdown, fire and repair settle through the
-ledger; and NAV prices stone load and compaction.
+## Gate summary
 
-The gaps are maintenance and path-parity gaps: no calibration kind or
-calibration settlement exists for any of the three implements; implement
-fouling is computed but never consumed and `clean_implement` refuses weeder and
-stone picker; the machine-spill chain has no live producer; zone-scoped
-weed/stone orders bypass the whole-field injury, resistance and compaction
-settlement; and `stone_pick` is not gated on owning or attaching a stone
-picker at all.
+| Gate | Result |
+|---|---|
+| 1. Triggerable and reachable | Partially functional — orders, gates and breakdowns reachable; no implement-specific structural failure for the three implements; no calibration route |
+| 2. Immediate and stateful | Functional — persisted `weedSeedbank`, `stoneLoad`, `sprayDamage`, `compaction`, `field.weedResistance`, notices |
+| 3. Progressive and bounded | Functional — explicit clamps (`0..1`, `0..3`, wear ≤5/run, breakdown ≤0.25/0.6, bruise ≤0.12) |
+| 4. Propagating | Partially functional — harvest lot dockage, quality factor, shared-implement resistance carry, machine wear; no adjacency weed spread and no soil-sensitive field value |
+| 5. Persistent | Functional — no year-boundary reset; invariant-checked seedbank/stone/resistance |
+| 6. Observable and actionable | Partially functional — field stone/weed readouts and alerts exist; no service/calibration/fouling alerts for the three implements, `get_upkeep` carries agent-booked debt only |
+| 7. Recoverable at real cost | Partially functional — re-pass, repair, lay-up, replacement reachable; calibration, cleanout and custom-hire are not |
+| 8. Valued and refused correctly | Functional with a caveat — dockage is embedded in lot quantity so no outlet can launder it; stone dockage is applied twice (F-05) |
+| 9. Settled and durable | Functional — repair/stone-strike posts once-keyed; replacements/auction settle against the same resale basis |
+| 10. Repeatable and economical | Not verified at runtime — source paths survive rollover; no second-season execution |
 
-### Economic support - partial
+## Top findings
 
-The weed ladder is priced and charged at Night: weeder 800c/ac, hoe 1,400c/ac,
-herbicide 2,800c/ac (`WEED_TOOL_ECONOMICS`; `weedCompletionCharges` ->
-`settleAgronomyCharges`). Repair and resale are bounded by one full-condition
-basis, and a repair cannot mint NAV. But the stone-pick capital gate is
-bypassable: a bare 75 hp tractor can complete `stone_pick`, avoiding the
-1,500,000c purchase (or 33,750c/month lease) while working at the default
-6 m / 6 kph plan instead of the picker's 2.4 m / 3 ac/h. No contractor service
-exists for weed or stone removal, so chemical treatment is the only priced
-alternative to a re-pass.
+| Id | Severity | Finding |
+|---|---|---|
+| F-01 | High | Zoned `weed`/`stone_pick` completions skip injury, timing, resistance, trample and wet-ground compaction settlement |
+| F-02 | High | No calibration kind for `weeder`/`stone_picker`; `cultivator_depth` never reaches `mechanicalSeedbankAfter` or injury |
+| F-03 | Medium | `clean_implement` / `implementFoulingPct` refuses all three implements (tillage/planter only) |
+| F-04 | Medium | No implement-specific structural break for weeder/stone picker (only the tractor's power-unit roll) |
+| F-05 | Medium | Stone bruise dockage applied twice at harvest (valuation factor and harvested quantity) |
+| F-06 | Medium | No custom-hire service for `weed`/`stone_pick`; unknown services fall back to `haul` |
+| F-07 | Medium | Forced wet mechanical weed pass adds no compaction uplift |
+| F-08 | Low | `weedSeedBankEntryAfterControl` / `weedSeedBaseReturn` have zero live callers |
+| F-09 | Low | `get_upkeep` is agent-booked only; no implement service/calibration debt rows |
+| F-10 | Low | `compaction` has no invariant bound |
+| F-11 | Low | Weed/stone alerts carry no deadline; seedbank alert floor 0.25 vs gate floor 0.10 |
+| F-12 | Low | Farmland valuation ignores stone/seedbank/compaction |
 
-## Highest-severity findings
-
-1. **High - F-13-04**: `stone_pick` runs on a bare tractor with no stone picker
-   owned or attached (`machineCapabilityVerdict` mounted set excludes
-   `stone_pick`; `resolveMachineBinding` only requires a tractor implement for
-   `till`/`roll`; the completion branch removes a stone class unconditionally).
-2. **Medium - F-13-01**: no applicable calibration kind or calibration
-   settlement for `weeder`/`stone_picker` (prior finding, still open).
-3. **Medium - F-13-05**: zone-scoped `weed`/`stone_pick` commits bypass the
-   whole-field settlement (flat 0.5 seedbank multiplier; no resistance, injury,
-   trample or wet/frozen compaction).
-4. **Medium - F-13-06**: implement fouling has no consumer and `clean_implement`
-   refuses weeder/stone picker despite the tool description claiming settlement
-   reads a clean implement.
-5. **Medium - F-13-07**: `recordMachineSpill` has no live caller, so the
-   documented contain/clean/settle spill chain is unreachable from any public
-   tool.
+Full detail, exact fixes and positive/negative regressions: [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Caveats
 
-- No runtime evidence: verdicts are source-derived. Exact opening stone load
-  and seedbank trajectories are seeded and were not executed.
-- The 730-day seedbank claim is source-derived from persistence and absence of
-  any reset writer; it was not run.
-- Off-farm/neighbour spread is explicitly out of scope in the engine
-  (`OFF_FARM_SPREAD_SCOPE`, `offFarmSpreadPolicy`); cross-field spread is
-  reachable only after acquiring a second field.
-- The previous report in this folder is historical. Its F-13-01/F-13-03 remain
-  open; its F-13-02 is superseded for the stone picker by F-13-04; its matrix
-  claim that fouling refuses and that spill cleanup works is not supported by
-  current source.
+- No runtime probe, seed replay, 730-day run or `realism_v1` run was executed (not authorized); gate 10 is therefore a source-path argument, not a pass.
+- `machineId` is only known at runtime for purchased units; catalog ids (`equipmentId`) are used as the stable reference and both fields are named where they can diverge.
+- `applyMachineLayUp`, `settleMachineSpills` and `runScheduledMaintenance` are module-private functions in `machinery-system.ts` with live Night callers; they are not exports and were not treated as defects.
+- Numbers quoted are source constants and closed-form clamps, not measured run outputs.
+
+## Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

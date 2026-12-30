@@ -1,49 +1,39 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-**Persona intent.** Turn a full 365-day price-locked season into a profit: locked prices should be rewarded, and shortfalls, defaults, rolls, cancellations and adverse hedges should be punished through real postings, with terminal ledger, receivables, margin, both NAV bases and invariants reconciling.
+**Status: not verifiable from source alone; mechanics source-supported, economic outcome untested.**
 
-**Evidence basis.** seed: none executed (source-only); rulesetId: `realism_v1`; opening scenario:
-`standard`; horizon: 365 days / 1,460 ticks. No dispatcher probe was run, so no profit figure is claimed.
+Run identity: 365-day / 1,460-tick target horizon. `seed`, `rulesetId`, and opening scenario were **not exercised** — no fixed-seed dispatcher run was performed and no model provider was invoked. All claims `source-verified`.
 
-**Stage verdict: Not verifiable (source-only).** The profit mechanics are present in source and have the right sign in each path I could read, but a 365-day run cannot be executed under this audit's constraints, and the contract loop has hard blockers (CDM-01, CDM-02, CDM-03) that make a clean season path unreliable. Neither generic reference profitability nor one seed could establish this persona anyway.
+## Technical support vs persona economics
 
-## Evidence matrix
+| Question | Result | Evidence | Source |
+|---|---|---|---|
+| Rewards locked prices | Source-supported | Forward offer adds `FORWARD_PREMIUM_BPS=450`; HTA locks delivery-day price; basis adds bounded spread; min-price pays `max(floor, spot)`; each posts to `cash`/`receivables` via `sellSpotLot`. | `src/farmbench/engine/marketing-contracts.ts#forwardOfferPriceCents`, `#settleDueForwardContracts`; `#sellSpotLot` |
+| Punishes shortfall | Source-supported | Shortfall buys back at `spot + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` via `payOrAccrue`; cash first, remainder to `accounts_payable`; contract becomes `defaulted`. | `#settleDueForwardContracts` |
+| Punishes rolls/cancels | Source-supported | Roll fee from `htaRoll` band; cancel buys back at `max(contract, spot+15)` plus `htaShortfallCancellation` fee. | `#contractRollOutcome`, `#contractCancelOutcome` |
+| Punishes default | Partially dead | Default haircut/blacklist path requires an unwritten marker (F-02). | `#buyerDefaultKey`, `#settleDueForwardContracts` |
+| Punishes adverse hedges | Source-supported | Option settlement pays intrinsic/signed mark; short margin release; NAV marks; futures settlement entries route losses beyond margin to `accounts_payable`. | `src/farmbench/engine/options.ts#optionSettlementCashFlowCents`; `src/farmbench/engine/market-system.ts#futuresSettlementEntries` |
+| Second cycle | Not tested | All ids are state-monotonic (`FWD-*`, `OPT-*`) so a second cycle is structurally possible; not probed. | `#signForwardContract`, `nextOptionPositionSequence` |
+| Terminal ledger/NAV | Source-supported | `computeNav` includes cash, inventory, receivables, `margin + openPositionMarkToMarketCents`, and subtracts debt/obligations; `scoreFarmRun` reports holding and forced-liquidation bases. | `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` |
+| Invariants across ticks/years | Source-supported except F-01 | `assertStateInvariants` runs per tick, at Night and at dispatch; contract/option/forecast uniqueness is checked. F-01 can break a contract invariant. | `src/farmbench/engine/tick.ts`; `state/invariants*.ts` |
 
-| Function | Public tool/action & schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbols | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Reward for locked price | `sign_marketing_contract` + delivery | stage 2 | contract price = spot at sign × 1.045 (forward) | delivery pays stored price × standing × grade | settlement | contract fields | receipt | `crop_sales` credit, cash/receivables debit | `marketing-contracts.ts#forwardOfferPriceCents` line 395; `#settleDueForwardContracts` line 832 | source-verified (direction only) |
-| Punish shortfall | automatic | n/a | buyback at delivery spot + `15 × (2 − termsMultiplier)`; `payOrAccrue`; lien; default marker | payable/cash; contract defaulted | settlement | defaulted contract invariant | `CONTRACT_DEFAULT` | marketing debit, cash credit/AP credit | `marketing-contracts.ts` lines 1330-1456 | source-verified (direction only) |
-| Punish default | automatic | n/a | standing −25, reputation −25/30, marker | `marketSalePaths`, `reputation` | settlement | marker in applications | notices | later 50% receivable haircut | `reputation.ts#recordDefaultReputation` line 262; `marketing-contracts.ts` lines 936-1038 | source-verified |
-| Roll economics | `roll_forward_contract` | stage 3 | fee posted, contract repriced to engine spot | contract price | settlement | open contract | `unrealizedSpreadCents` | fee marketing/cash | `marketing-contracts.ts#contractRollOutcome` line 1526 | source-verified (direction only) |
-| Cancel economics | `cancel_forward_contract` | stage 3 | `net = contracted − buyback − fee`, posted | contract `cancelled` (rejected by invariant) | none | invalid status | `CONTRACT_CANCELLED` (never commits) | would post cash/marketing | `marketing-contracts.ts#contractCancelOutcome` line 1592 | source-verified |
-| Adverse hedge | `open_option`/`settle_option`, futures | stage 5 | premium paid, margin posted, mark/call posted, settlement at intrinsic | margin/cash | Night mark and expiry | options positions | `OPTION_MARGIN_CALL` | premium and settlement legs | `options.ts` lines 427-561; `market-system.ts` lines 2101-2194 | source-verified (direction only) |
-| Terminal NAV | scoring | `scoreFarmRun` | folds opening/terminal on holding and forced bases; bankruptcy forces forced | none | end of attempt | `SCORING_POLICY_HASH` pins policy | breakdown + stewardship signals | margin and receivables at par; no derivative mark | `src/farmbench/engine/scoring.ts#scoreFarmRun` line 1291; `#computeNav` line 1032; `#forcedLiquidationBreakdown` line 1370 | source-verified |
-| Terminal settlement | `terminalSettlementPayout` | attempt end | forced basis payout less deferred clawback and accrued liabilities | posts only on forced basis | `season/attempt.ts` terminal settlement | `AttemptSettlementManifest` | n/a | balanced ledger entries | `scoring.ts#terminalSettlementPayout` line 1702; `src/farmbench/season/attempt.ts` line 210 | source-verified |
+## Trace of the profit postings
 
-## What the source supports
+- Contract delivery: `settleDueForwardContracts` → `sellSpotLot(..., priceIsStateDerived=true)` posts `crop_sales` credit against `cash` or `receivables`; scale shrink reduces paid quantity; drying fee debited to `storage`; standing multiplier applied to the locked price. Contract settlement is the only place the locked price becomes cash.
+- Shortfall: `payOrAccrue` debits `marketing` and credits `cash` / `accounts_payable`; the penalty is not double-posted because the contract leaves `open`.
+- Roll: only the carry fee hits cash; the price spread is disclosed as unrealized and realized at delivery. A second roll pays another fee.
+- Cancel: `contractCancelOutcome` net is always ≤ 0 (buyback ≥ contract price and fee ≥ 0), so the path cannot monetise the forward premium; ledger posts the spread and fee separately.
+- Options: premium and short margin post at open; settlement cash flow excludes the premium again (`optionSettlementCashFlowCents`), margin is released, exchange fees are once-keyed.
+- NAV both bases: `computeNav` values `receivables` (par), `margin` (ledger margin + live option/futures marks), and `obligations` (including buyback payable). Forced-liquidation uses the same buckets with haircuts; no separate option liability bucket is invented.
+- Invariants: the contract block reconciles `delivered + shrink + moistureRejected + shortfall = quantity`; F-01 can violate this when wet-lot quantity exceeds the contract.
 
-- **Sign of the incentives is right.** A forward locks a 4.5% premium over the signing spot; a shortfall is bought back at delivery spot plus a standing-scaled adder and booked through `payOrAccrue` (cash then accounts payable); a default docks standing and reputation; rolls charge a band-clamped fee; cancels compute a signed spread; option premium and margin are real postings, and expiry settles at the engine intrinsic. None of these is a free win.
-- **Posting once.** Contract status transitions gate delivery, deferred receivables zero on payment, option status gates settlement, futures positions are removed on close/expiry/liquidation, and margin deposits update the position so a call is not charged twice. The V35-01 area (repeated margin deposit settlement) reads as closed in current source: `depositFuturesMargin` adds the deposit to the position and `postOptionMarginCalls` adds the call to `marginCents`.
-- **NAV reads postings, not labels.** Receivables and margin are ledger balances at par; inventory is the lot book; liabilities come from obligations and term loans.
+## Economic result
 
-## What the source does not support
+**Not verified.** Source-derived arithmetic shows the intended incentives and real postings, but a source-only audit cannot establish that the 365-day persona path is profitable, that a fixed seed reaches terminal state without harness faults, or that a second cycle earns a positive second margin. A fixed-seed public-dispatcher probe (with operator authorisation) is required before any persona-profitability claim; none was run here.
 
-- **A clean season path.** Wet deliveries (or a contract moisture spec) can trip the contract invariant at Night (CDM-01), and the two recovery tools cannot commit (CDM-03). A 365-day run that uses the full contract rail is therefore not reliably completable.
-- **Profitability.** No seed was run. The committed reference year is a different persona and all three seeds are published unprofitable (`docs/reference/scripted-year-baseline.json`, committed artifact). The persona's edge - locking a 4.5% premium and avoiding basis risk - is a modest, path-dependent spread; establishing whether it beats the shortfall/roll/margin costs needs authorized fixed-seed attempts.
-- **A second cycle.** The horizon is one crop year; a second contract/option cycle within a run is possible in principle (contracts can deliver and new ones be signed) but was not executed or proven.
-- **Complete terminal accounting.** Open futures/option positions are not marked in NAV (CDM-09), so a terminal state with a losing short option can overstate both bases; a short put can be under-margined while ITM (CDM-05). Terminal ledger, receivables and margin reconcile by construction, but the *economic* terminal position with derivatives is incomplete.
+## Open blockers for a clean full-season result
 
-## Economic assessment (source-derived, not a run result)
+1. F-01 (Critical) — invariant violation during forward settlement with `maxMoisturePct` and oversized wet lots.
+2. F-02 (High) — buyer-default / collection / appeal path unreachable.
+3. F-03/F-04 (Medium) — hedge constraint not enforced; option margin calls overdraw cash.
 
-- A forward locks spot × 1.045. If spot falls 20%, delivery beats spot by ~30.6%; if spot rises 20%, delivery loses ~12.9% versus spot. Direction is symmetric; no edge is proven.
-- A shortfall costs roughly delivery spot + 15 c/bu on the missing bushels, plus standing/reputation hits and a possible 50% receivable haircut (CDM-04) - a strong penalty, but the haircut is misattributed.
-- A short option collects premium but carries unbounded loss at expiry; margin is posted and calls are charged. Under CDM-05 the put side can carry a large un-margined loss.
-- Min-price pays a fee of `min(26.5 c/bu, 1.5% of floor)` at signing; it is the only contract variant with a real upfront fee.
-
-## Findings tied to this stage
-
-- **CDM-01 (Critical)**, **CDM-03 (High)**, **CDM-05 (High)**, **CDM-09 (Medium)**, **CDM-13 (Medium)**.
-
-## Probe design that would change the verdict (needs operator authorization)
-
-A fixed-seed 365-day attempt on the `standard` opening, ruleset `realism_v1`, driving: sign one 5,000 bu corn forward at a harvest-week delivery; deliver 4,000 dry bushels and leave 1,000 short (shortfall); open a short corn call and a short corn put; hold both to expiry; collect one deferred-pay receivable; appeal one default. Success criteria: no harness error; both NAV bases reconcile; `settlementCents` posts once; final cash/ledger identity holds; and the terminal NAV is compared with a no-contract control on the same seed. A paired control is required before any profitability claim.

@@ -1,34 +1,42 @@
-# Gate 7 — Repeatable and economical
+# Safety, PPE and health.
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+## Scope
 
-## Evidence matrix
+Verify `PPE_PROFILES` define the required protective equipment for machinery work and that the work order checks or consumes it, that `LABOUR_FILING_IDS` cover required operator filings, and that `heatInjuryFactor` raises injury risk in hot conditions. Check that missing PPE, an expired filing or a heat injury materially changes the outcome and is observable, not just a notice, and that the operator's health state persists across Night passes.
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| State fields are durable across ticks/years | `FarmState.machinery.machines[].engineHours/condition/fuelTankL/layUpYearIndex`, `workerSeams[].specialty/skill/fatigue`, `labour.workers[]`; `tick.ts#runTick` invariants after every tick | source-verified |
-| Guard paths fail safely | `registry-work-order-activation.ts` returns unchanged state on failed verdict; `runScheduler` pauses rather than mints work; `carry-over.ts#autoResumeDecision` holds/cancels closed windows | source-verified |
-| Second-cycle support (source) | `machinery.ts#machineGrounded`, `#machineServiceOverdue`, `workforce.ts#setWorkerSpecialty` and `#trainWorker` operate on persisted state; no per-year reset of specialty/fatigue beyond Night recovery | source-verified |
-| Fixed-seed 365-day dispatcher run | **Not re-probed** (operator forbids tests and no probe authorization). No `runtime-probed` claim | not verified |
-| Economic inputs priced | `labour.ts#updateWorkerDay`/`settleWorkerPay`; `machinery.ts#dieselQuoteCentsPerL`, `#machineRepairQuote`; `contractor-capacity.ts#bookContractor`; `crop-completion-harvest.ts` harvest loss | source-verified |
-| Economic result | `scoreFarmRun` reads NAV from ledger; reference profit figures in `CHANGELOG.md` are `committed-artifact` and do not prove this seed/role profitability | committed-artifact |
+## Gate assessment — Repeatable and economical
 
-## Complete trace
+| Stage | Repeatability / economy | Evidence class | Result |
+|---|---|---|---|
+| 1 | Rehire yields fresh unique worker, no silent skill duplication | source-verified | Pass |
+| 2 | Repeated bad-condition attempts stay refused | source-verified | Pass |
+| 3 | Second certification attempt blocked by cooldown | source-verified | Pass |
+| 4 | Daily hour cap and no-show roll reproduce per seed | source-verified | Pass |
+| 5 | Guard paths roll back without minting crop work | source-verified | Pass |
+| 6 | Second payroll call cannot move cash | source-verified | Pass |
+| 7 | Injury/illness state persists across a second season | source-verified | Pass |
+| 8 | Coaching/warning bounded per worker | source-verified | Pass |
+| 9 | Service cycle repeats each 100 h / 500 km | source-verified | Pass |
+| 10 | Cold/lay-up/fuel gates repeat each season | source-verified | Pass |
+| 11 | Combine loss applies once per lot, repeatable per order | source-verified | Pass |
+| 12 | Contractor capacity pool resets per weekly seeded draw | source-verified | Pass |
+| 13 | Fixed-seed 365-day run / second cycle | **not probed** | Unknown |
 
-- **Public tool/action + schema:** full tool surface available through `availableToolsForState`; no single "run season" tool — the loop is built from hire/assign/order/activate/repair/refuel/payroll calls plus clock advancement.
-- **Registration / availability:** M/A/E mutations, phase-`*` reads, `end_phase`/`end_day` in clock group; reflection phase admits only memory, clock and read tools.
-- **Handler:** each tool returns a replacement state; `invokeToolCore` commits it atomically after validation.
-- **Engine mutation:** all production/cost state persists in `FarmState`.
-- **Scheduler/Night caller:** `createSchedulerSystem` + `createLaborSystem` + `createMachinerySystem` + `createFinanceSystem` run in `tick.ts#CANONICAL_SYSTEM_ORDER`.
-- **Persisted state/invariants:** `assertStateInvariants` after every tick and commit; seed-keyed determinism in `core/rng.ts#RNG_STREAMS`.
-- **Observation/alert:** `buildObservation` per round; terminal NAV from `scoreFarmRun`.
-- **Ledger/NAV:** all money through `postLedgerEntry`; no caller price accepted at sale/settlement gates.
-- **Exact source symbols:** `runTick`, `CANONICAL_SYSTEM_ORDER`, `assertStateInvariants`, `scoreFarmRun`, `postLedgerEntry`, `invokeToolCore`, `autoResumeDecision`.
+## Technical support vs economic viability
 
-## Assessment
+- **Technical support:** source-verified support for every stage, with the open
+  gaps F-01, F-02, F-03, F-04, F-06, F-07, F-09. No harness-fault or state-
+  corruption defect was proven source-only.
+- **Economic viability:** **not established.** No fixed-seed 365-day dispatcher
+  run was executed (a minimal fixed-seed probe is optional only with explicit
+  operator authorization). Generic reference profitability and a single seed are
+  not evidence of machine-operator role profitability.
+- Guard paths fail safely at source level: rejected activation/order returns the
+  pre-mutation state; maintenance defers without partial posting when cash is
+  short; dry fuel draw pauses before wear.
 
-**Not verifiable** for the 365-day repeatability and economic-viability claims: source-only analysis can show that the state is durable and the guard paths are safe, but cannot prove a dispatcher path succeeds or that this role is profitable on any seed. No fixed-seed probe was run. The MO-06 wage/fatigue defect additionally makes any source-derived wage total unreliable until fixed.
+## Status
 
-## Suggested (not executed) probe
-
-Recorded seed `farmbench-audit-machineop-01`, standard ruleset, one hired `machine_operator` on a tractor/combine, horizon 365 days; drive one till + one harvest with a forced cold start, an overdue 100 h service, a header mismatch and a capacity shortfall; assert `assertStateInvariants` never throws, no duplicate `POST-` ids, hours-to-service non-negative, exact wage = regular + (capped OT × 1.5), and a terminal `scoreFarmRun` breakdown. **Skipped**: no operator authorization and tests are explicitly forbidden.
+- Evidence class: `source-verified` (economic result: not probed)
+- Runtime probe: not performed
+- Outcome: repeatable at source level; economical result unknown

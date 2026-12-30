@@ -1,87 +1,36 @@
-# Stage 4 — Base prices (`BASE_PRICES_CENTS`, `DEFAULT_PRICE_PROFILES`)
+# Base prices
 
-Question: do `BASE_PRICES_CENTS` and `DEFAULT_PRICE_PROFILES` come from catalog
-provenance or hard-coded literals? (named suspect seam)
+## Scope
 
-Design references: [[events-markets#Markets and prices]],
-[[catalog-domains#Products, markets, and finance]],
-[[catalog#Catalog bundle]].
+Do `BASE_PRICES_CENTS` and `DEFAULT_PRICE_PROFILES` come from catalog provenance or hard-coded literals?
 
-## What the code does
+## Evidence
 
-- Both tables are code literals in `src/farmbench/engine/markets.ts`:
-  `DEFAULT_PRICE_PROFILES` (lines 339–449) and `BASE_PRICES_CENTS`
-  (lines 458–464, derived from the profiles). Corn is 500c, soybeans 1200c in
-  the literal table.
-- A live run does **not** use those base prices: `buildStartingState`
-  (`src/farmbench/engine/scenario.ts`, lines 643–670) builds
-  `marketBasePrices` from each catalog crop's `base_price.amount_cents` and a
-  per-crop provenance record `catalog:<crop>#provenance.economics`, then
-  constructs `market: createMarketState(marketBasePrices, marketBasePriceProvenance)`
-  at line 781. `createMarketState` (`markets.ts`, lines 484–524) merges the
-  profiles, overrides `basePriceCents` with the catalog value, and fills
-  `priceProvenance`.
-- The base price then flows through `stepMarketPrices` →
-  `marketPrice` → `spotQuoteForLot`/`sellSpotLot`, and is surfaced by
-  `get_market_prices` (whole `MarketState`) and the sales observation
-  (`priceSourceId`, `observe-views.ts`, line 1353).
-- Probe P6 (`createRun({seed:'1'})`): live corn quote **460c**, provenance
-  `catalog:corn#provenance.economics`, confidence **low**.
+- `source-verified`: `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` is a hard-coded literal table (corn 500c, soybean 1200c, wheat 600c, etc.). `#BASE_PRICES_CENTS` is derived directly from that literal table by `Object.fromEntries`.
+- `source-verified`: live run creation does not use the literals when a crop catalog is present. `src/farmbench/engine/scenario.ts` builds `marketBasePrices` from `catalog.crops.crops[].base_price.amount_cents` and `marketBasePriceProvenance` labels each with `catalog:${crop.id}#provenance.economics` (confidence from `provenance.economics.confidence`). `createMarketState` is then seeded from those values.
+- `runtime-probed` (`--seed 1`): state market reports `basePricesCents.corn = 460` and `soybean = 1150`, matching the crop catalog (`corn.json` `base_price.amount_cents = 460`), not the literal fallback (500 / 1200). `priceProvenance.corn` is `{sourceId: "catalog:corn#provenance.economics", sourceLabel: "Catalog crop economics", confidence: "low", citation: "catalog/data/crops/corn.json#provenance.economics"}`.
+- `runtime-probed` (`--seed 1`): `get_market_prices` exposes the same provenance; a saleable corn lot in `get_observation` carries `priceSourceId: "catalog:corn#provenance.economics"`.
+- `source-verified`: `catalog/data/crops/corn.json` declares `provenance.economics = {source: "estimate", confidence: "low"}` — a low-confidence estimate, not a verified source. No crop `base_price` constant ID appears in `SOURCE_REGISTER` or `PROVISIONAL_REGISTER` (see [05-provenance-registers.md](05-provenance-registers.md)).
 
-So the literal `BASE_PRICES_CENTS` values are a fallback, not the live
-authority in a normal run; the base price itself comes from the catalog file.
+## What works
 
-## What is broken or missing for an AI agent
+- A standard seeded run prices crops from catalog values rather than the fallback literals.
+- `createMarketState` records per-crop provenance and `get_market_prices`/`get_observation` surface a source pointer.
 
-1. **The catalog value is not a sourced number (High, F03).** Every one of the
-   16 priced crop files carries `provenance.economics = {source: 'estimate',
-   confidence: 'low'}` (e.g. `src/farmbench/catalog/data/crops/corn.json`,
-   `base_price: {amount_cents: 460, unit: 'bu'}`), and no
-   `PROVISIONAL_REGISTER`/`SOURCE_REGISTER` row exists for any crop base
-   price (stage 5). The provenance id points at a tag, not a source.
-2. **`BASE_PRICES_CENTS` has no production caller (Medium, F11).** A repo-wide
-   search finds it only in `markets.ts` (its own definition and provenance
-   record) and in tests (`tests/unit/engine/enh-slice-07b.test.ts`,
-   lines 76–87; `tests/unit/engine/p0-markets-core-integrity.test.ts`,
-   line 120). It is not exported from any public facet or in
-   `api-manifest.json`. The engine reads `DEFAULT_PRICE_PROFILES` directly
-   (`createMarketState`, the `marketPriceUnit`/`seasonalMarketFactor`
-   defaults, `marketing-plan.ts`). It is a published-by-doc constant with no
-   consumer.
-3. **The seasonal shape is entirely literal (Medium, F11).** Even in a live
-   run only `basePriceCents` is overridden; `preHarvestPeakDay`/
-   `harvestPeakDay` always come from `DEFAULT_PRICE_PROFILES` (or the 150/225
-   synthesized default at `markets.ts`, lines 498–505), and
-   `seasonalMarketFactor` (lines 541–565) prices the pre-harvest 4% premium
-   and 10% harvest discount from them. No register row or provenance record
-   covers the peak days.
-4. **Unit provenance is derived from the literal profiles (Low, F13).**
-   `marketPriceUnit` (`markets.ts`, lines 320–332) reads
-   `profiles[key]?.unit` first. For potato the catalog price is per `cwt`,
-   alfalfa and sugar beet per `t`, dry bean and pumpkin per `lb`, but the
-   default profiles have no `unit`, so the engine reports `bu`. Consumers
-   include `marketPriceForLot` (used by flower enterprise),
-   `counterpartySalePriceCents` (`market-system.ts`, line 1454) and the
-   channel/bid/advice unit readouts (`market-channels.ts` line 1150,
-   `market-rhythm.ts` line 116, `info-economy.ts` line 1332). `marketLotUnitMatches`
-   (lines 666–671) has no caller at all.
-5. **Latent replay fallback prices closes from literals (Low, F17).**
-   `marketing-plan.ts#marketClosesForDay` (lines 58–81) reconstructs closes by
-   stepping `createMarketState()` defaults; it is reached by
-   `realizedMarketPriceCents` only when `allowReplayFallback` is true, and no
-   live caller passes it, but if enabled it would price from 500c corn rather
-   than the catalog's 460c.
+## What is broken or missing
 
-## How to fix
+- `src/farmbench/engine/markets.ts#BASE_PRICES_CENTS` has **no production caller**: every occurrence outside `markets.ts` is a test (`tests/unit/engine/enh-slice-07b.test.ts`, `p0-markets-core-integrity.test.ts`). The `export` is dead data kept alive only by its own provenance constant.
+- `#DEFAULT_PRICE_PROFILES` is still the live fallback whenever `state.market` is absent (`createMarketState()` calls across tools and engine systems), and its provenance is `code-literal:markets.ts#BASE_PRICES_CENTS` (`#MARKET_BASE_PRICE_FALLBACK_PROVENANCE`). Those paths quote hard-coded values, not catalog provenance.
+- Even the catalog path carries only `provenance.economics: estimate/low`; there is no registered source or provisional inventory row behind the 460c corn base price. The source pointer is therefore presentational, not a verified evidence chain.
 
-- Give each crop base price a register-backed constant (stage 5, F03) and
-  carry its id in `provenance.economics`, or reject a crop whose economics
-  provenance is not register-bound at `buildCatalogBundle`.
-- Delete or consume `BASE_PRICES_CENTS`; if kept, derive
-  `DEFAULT_PRICE_PROFILES` from it rather than duplicating the numbers, and
-  move the seasonal peak days into the crop catalog with their own provenance.
-- Stamp the quote unit into the market profile from `crop.base_price.unit` in
-  `buildStartingState`/`createMarketState`, so `marketPriceUnit` agrees with the
-  catalog unit for `cwt`/`t`/`lb` crops.
-- Make `marketClosesForDay` accept the run's base prices (or delete the
-  fallback).
+## Fix
+
+- Derive `BASE_PRICES_CENTS` from a generated/validated catalog artifact, or remove it and make every no-catalog call fail closed (`UNPRICED_CROP`) rather than quoting 500c.
+- In `createMarketState` and every `state.market ?? createMarketState()` fallback, pass catalog base prices (or reject the missing-market path) instead of `DEFAULT_PRICE_PROFILES`; keep the literal table only as an explicitly named dev fixture.
+- Replace per-crop `estimate` base prices with a register-backed source row (or a provisional row with owner, issue and tolerance) so `provenance.economics` resolves to `SOURCE_REGISTER`/`PROVISIONAL_REGISTER` rather than a bare catalog path.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Runtime probe: seed 1 market base prices and provenance
+- Outcome: **catalog-driven in normal runs; fallback literals and unregistered provenance remain**

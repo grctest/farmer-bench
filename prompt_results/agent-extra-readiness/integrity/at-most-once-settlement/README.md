@@ -1,45 +1,45 @@
-# At-most-once settlement farmer — agent-readiness audit
+# Prompt: The at-most-once settlement farmer
 
-Lens: **ecosystem credits cannot be paid twice by the explicit settlement tool and the Night auto-settlement path**. Persona: an AI agent running one 365-day season through the public tool surface, trying to drive one verified ecosystem record through `settle_ecosystem_credits` and then through the Night auto-settlement passes, and reading the ledger for duplicate `credits settled` postings.
-
-Method: static source trace only. Per the operator brief, no tests, benchmarks or season simulations were run; every claim below is a file/symbol trace with a live-caller chain (or a committed-artifact reference).
+Audit of FarmBench's at-most-once ecosystem-credit settlement guarantee across the explicit settlement tool and the Night auto-settlement path. Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29 for `prompts/extra-prompts/integrity/05-at-most-once-settlement-farmer.md`.
 
 ## Verdict
 
-**At-most-once holds at the ledger; the documented dual-path settlement does not exist in a 365-day season.**
+**Fail (agentic end-to-end)** — the settlement guard itself passes: the explicit tool and both Night passes post cash and `other_income` once, and a duplicate attempt is rejected with `ALREADY_SETTLED`. But an AI agent cannot obtain a verified ecosystem record through the public tool surface (the practice-evidence seam rejects every completed-work-order path), and the Night auto-settlement cannot fire inside the 365-day season because every public contract ends in a later crop year. The one-time nature of the credit is implemented, but the documented loop is not reachable end to end.
 
-- All three settlement writers (explicit tool, `advanceFinancialLifecycles`, `expireEcosystemRecordsForState`) post through one shared once key, `ecosystemSettlementOnceKey`, and `postLedgerEntry` refuses a second posting with the same key (`src/farmbench/engine/ledger.ts#postLedgerEntry`). No static path was found that credits the same field-year twice.
-- The typed completion marker plus note is written by every paying path and is checked by every paying path before payment, so the explicit tool and the Night passes cannot both pay one record.
-- **But** an in-season enrollment always ends in `yearIndex + 1` (`addYears`), and the benchmark season runs year 0, days 1–365 only. Neither Night settlement pass can ever see a newly expired record during a scored season, so the "Night auto-settlement" half of the dual-path guarantee is dead in the benchmark and only the explicit tool can settle a credit.
-- The two Night passes also duplicate settlement authority with different price sources and different idempotency behaviour, and one of them can write a `credits settled` marker without any ledger posting.
+- Settlement at-most-once: **pass** (runtime-probed in both path orders).
+- Public eligibility → verification → settlement loop: **fail / blocked** (runtime-probed).
+- Night auto-settlement inside a 365-day year: **unreachable** (source-verified; forced-expiry probe used for the guard).
 
-## Stage documents
+## Evidence summary
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Eligibility is discoverable, but the read surface never distinguishes verified from settled. |
-| 2 | Explicit settlement | [02-explicit-settlement.md](02-explicit-settlement.md) | Live, reachable, pays once, writes typed marker + note under the shared once key. |
-| 3 | Night auto-settlement | [03-night-auto-settlement.md](03-night-auto-settlement.md) | Live code, dead in-season: term end is always in year 1, the run stops at year 0 day 365. |
-| 4 | Record-completion guard | [04-record-completion-guard.md](04-record-completion-guard.md) | Marker blocks a second payment on every path; one Night pass can write it without paying. |
-| 5 | Dual-path probe | [05-dual-path-probe.md](05-dual-path-probe.md) | Not exercisable in-season; static sequence analysis shows no double-credit even in longer runs. |
-| 6 | Related controls | [06-related-controls.md](06-related-controls.md) | `claimPayoutCents` and `settleEnergyContracts` both carry persisted once markers at their live callers. |
-| 7 | Ledger reconciliation | [07-ledger-reconciliation.md](07-ledger-reconciliation.md) | One cash/other_income pair per field-year; duplicate once keys are rejected ledger-wide. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Exactly-once is evidenced; the 365-day season cannot demonstrate the two-path case. |
+| Check | Result | Evidence |
+|---|---|---|
+| Prompt source anchors resolve | pass | `ecosystemCreditPaymentCents`, `claimPayoutCents`, `settleEnergyContracts` present with live callers |
+| Explicit settlement pays once and writes `note: 'credits settled'` | pass | fixed-seed probe: +1,166,400 cents to `cash` and `other_income`, one posting, marker written |
+| Duplicate explicit settlement | pass | probe: `ALREADY_SETTLED`, no extra posting |
+| Night auto-settlement guard after explicit settle | pass | probe: forced expiry through both Night passes adds 0; still one posting |
+| Explicit tool after Night auto-settlement | pass | probe: auto-first pays once; explicit then returns `NOT_VERIFIED` |
+| Night auto-settlement reachable in-year | fail | `endsYearIndex = startedYearIndex + contractYears` (minimum 1), so no record expires in year 0 |
+| Public verification loop | fail / blocked | probe: `file_log_entry` → `ALREADY_FILED`; catalog enroll + verify → `REJECTED` with `no_filed_practice` / `missing_practice_action` |
+| Ledger reconciliation | pass | `accountBalanceCents(cash)` equals `finance.cashCents`; `assertLedgerBalanced` passes |
+| Related controls (`claimPayoutCents`, `settleEnergyContracts`) | pass (comparator) | source caller chain plus passing unit tests |
 
-Full severity-ranked list with fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Finding counts
+- [verification.md](verification.md) — evidence classes, probe command, test results, fixture disclosure and limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact symbol-level fixes
+- [01-orientation.md](01-orientation.md) — eligible programs, public tools and the contract-end constraint
+- [02-explicit-settlement.md](02-explicit-settlement.md) — `settle_ecosystem_credits`
+- [03-night-auto-settlement.md](03-night-auto-settlement.md) — Night composer and expiry settlement
+- [04-record-completion-guard.md](04-record-completion-guard.md) — `ecosystemSettlementMarker` and the once key
+- [05-dual-path-probe.md](05-dual-path-probe.md) — both paths on one verified record
+- [06-related-controls.md](06-related-controls.md) — `claimPayoutCents` and `settleEnergyContracts` comparators
+- [07-ledger-reconciliation.md](07-ledger-reconciliation.md) — cash and `other_income` movement
+- [08-evidence-settlement.md](08-evidence-settlement.md) — year-scale evidence and final outcome
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 4 |
-| Low | 7 |
+## Method
 
-## Evidence labels
-
-- **source-verified** — read directly in this checkout (file/symbol cited).
-- **committed-artifact** — an existing committed scenario or doc that exercises the path (cited, not executed here).
-- **static-trace** — the conclusion follows from the cited control flow and arithmetic; no runtime execution.
-- **runtime-probed** — none. The operator brief forbids tests, benchmarks and season simulations, so the fixed-seed `--seed 1` probe is replaced by a live-caller chain in every stage document.
+- Evidence classes: `source-verified` (live-caller chain read in the current tree), `runtime-probed` (fixed-seed `--seed 1` dispatcher probe), and `committed-artifact` (shipped seed-1 reference JSON).
+- Probe: `probes/probe-at-most-once.seed1.ts` → `probes/probe-at-most-once.seed1.out`.
+- A complete 365-day live dispatcher year was not run (the simulator costs roughly 10 s per simulated day in this environment). Year-scale claims use the committed seed-1 reference artifact plus source verification, as recorded in [verification.md](verification.md).
+- Finance and ledger state were never patched. The verified record used to exercise the post-verification seam was produced by the engine's own `verifyEcosystemCredits` helper after the public verification path was proven blocked.

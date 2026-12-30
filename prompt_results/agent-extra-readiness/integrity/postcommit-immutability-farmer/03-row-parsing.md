@@ -1,92 +1,47 @@
-# Stage 3 — Row parsing
+# 03 — Row parsing
 
-**Lens question:** trace `parseSnapshotRow`. Does it detect a row whose content was altered
-after commit, or does it accept it silently?
+Trace `parseSnapshotRow`; does it detect a row whose content was altered after commit?
 
-**Evidence label:** source-verified.
+**Verdict:** Yes. `parseSnapshotRow` re-derives the canonical digest, rejects missing or mismatched hashes with typed `PersistedDataError` codes, runs `assertStateInvariants`, and fails closed. The equivalent `parseHashedRow` guards ledger/event rows.
 
-## Contract
+## Docs that define intent
 
-- [[lat.md/persistence-formats.md#Snapshot storage module]]: "`parseSnapshotRow` re-verifies the
-  hash and `assertStateInvariants` on every read, wrapping failures in `PersistedDataError`."
-- [[lat.md/provenance-integrity.md#Snapshot integrity]]: "A mismatch raises `PersistedDataError`
-  instead of returning suspect state."
-- [[lat.md/simulation.md#Farm state and invariants]]: the invariant hub runs on snapshot reads and
-  is a single fail-fast gate.
-- [[lat.md/persistence.md#Canonical state and persistence]]: `parsePersistedState` "also accepts
-  an optional strict mode … the default one-argument path keeps legacy snapshots loadable".
+- [[lat.md/persistence-formats.md#Snapshot storage module]]: "`parseSnapshotRow` verifies stored hashes on read … `parseSnapshotRow` re-verifies the hash and `assertStateInvariants` on every read, wrapping failures in `PersistedDataError`."
+- [[lat.md/persistence-formats.md#Persisted JSON]]: "a NULL hash now fails closed instead of being replaced by the recomputed digest."
+- [[lat.md/validity.md]]: integrity is surfaced through typed errors.
 
-## Implementation trace
+## Implementation (`source-verified`)
 
-`src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` (lines 338–360):
+- `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow`:
+  - `decodeJsonArtifact(row.state_json, 'state snapshot')` → typed `INVALID_PERSISTED_DATA` on malformed JSON (`src/farmbench/persistence/persisted-json.ts#decodeJsonArtifact`).
+  - `parsePersistedState(...)` validates load-bearing shape (clock, finance, ledger, land, machinery, collections).
+  - Recomputes `sha256HexUtf8(canonicalStringify(state))` (raw SHA-256, not the domain-prefixed `canonicalHash`).
+  - Rejects `state_hash === null` with `STATE_HASH_MISMATCH`.
+  - Rejects a recomputed mismatch with `STATE_HASH_MISMATCH`.
+  - Runs `assertStateInvariants(state)` and wraps any non-`PersistedDataError` failure as `INVALID_PERSISTED_DATA`.
+- `src/farmbench/persistence/snapshot-storage.ts#parseHashedRow` (shared by `parseLedgerRow` / `parseEventRow`):
+  - Decodes the payload, rejects a null `row_hash` with `ROW_HASH_MISMATCH`, recomputes `sha256HexUtf8(canonicalStringify(decoded))`, and rejects a mismatch with `ROW_HASH_MISMATCH`.
 
-1. `decodeJsonArtifact(row.state_json, 'state snapshot')` — malformed JSON becomes
-   `PersistedDataError('INVALID_PERSISTED_DATA')`.
-2. `parsePersistedState(...)` — validates the load-bearing shape (`src/farmbench/persistence/persisted-json.ts:100–188`),
-   **non-strict**.
-3. `sha256HexUtf8(canonicalStringify(state))` recomputes the digest.
-4. `if (stored !== null && stored !== recomputed) throw STATE_HASH_MISMATCH` (lines 346–352).
-5. `assertStateInvariants(state)` inside a try/catch that converts non-`PersistedDataError` throws
-   to `INVALID_PERSISTED_DATA` (lines 353–358).
-6. Returns `{ state, stateHash: stored ?? recomputed }`.
+## Live-caller chain (`source-verified`)
 
-Live callers:
-- `snapshot-storage.ts#readSnapshotImpl` ← `readLatestSnapshotImpl` ← `RunStore.readLatestSnapshot`
-  / `readRun`;
-- `RunStore.readSnapshotStates` (`run-store.ts:607–632`) ← `openReplayCursor`
-  (`replay-cursor.ts:76–103`), the dashboard frame route (`runs.ts:578`), and replay resume
-  (`replay.ts:215`);
-- `readOpeningStateImpl` (`run-store.ts:958–971`) ← `RunStore.readOpeningState` ←
-  `scoreRunAtStop` (`run-store.ts:412–483`).
+- `parseSnapshotRow` ← `readSnapshotStates` (`src/farmbench/persistence/run-store.ts:679`), `readSnapshotImpl` (`run-store.ts:1025`), `readOpeningStateImpl` (`run-store.ts:1021`) ← `RunStore.readLatestSnapshot`/`readRun` ← session restore (`src/farmbench/runner/dispatcher.ts`), CLI `verify-run`, `replay-cursor.ts:84`.
+- `parseHashedRow` ← `parseLedgerRow`/`parseEventRow` ← `readLedgerRows`/`readEventRows` (`src/farmbench/persistence/snapshot-storage.ts:294,304`) ← `RunStore.readLedgerEvidence`/`readEventEvidence` (`run-store.ts:648,651`) ← web route `src/_elysia/app/src/routes/runs.ts:288`, CLI `timeline.ts:38`, and `listEventEvidenceWithSeq`.
+- `decodeJsonArtifact`/`parsePersistedState` are also used by migrations (`backfillOpeningStates`, `backfillNormalizedRecords`, `backfillStateHashes`), so legacy rows go through the same parsers.
 
-## What works
+## Runtime evidence (`runtime-probed`)
 
-- A `state_json` edit that leaves `state_hash` stale is rejected with `STATE_HASH_MISMATCH`.
-  This is the documented tamper check and the unit suite pins it
-  (`tests/unit/persistence/integrity.test.ts:62–96`).
-- A shape-valid but invariant-breaking state is rejected even when the hash is nulled
-  (`integrity.test.ts:98–151`).
-- `run_opening.state_hash` is `NOT NULL` (migration v8, `migrations.ts:157–164`), and
-  `parseSnapshotRow` also invariant-checks the opening state on read, so scoring cannot silently
-  invent a replacement baseline.
-- Malformed JSON and bad shapes fail closed with typed codes.
+`probes/probe-postcommit.seed1.ts`:
+- After `UPDATE state_snapshot SET state_json = json_set(...cashCents, 999999999)`: `store.readLatestSnapshot` threw `STATE_HASH_MISMATCH` (`blocked`).
+- After rewriting a ledger `payload_json` with a changed memo: `readLedgerEvidence` threw `ROW_HASH_MISMATCH` (`blocked`).
+- After rewriting an event `payload_json`: `readEventEvidence` threw `ROW_HASH_MISMATCH` (`blocked`).
+- Replay read of the untouched store passed all row checks (19 ledger rows, 1 event row, 5 snapshot frames).
 
-## What is broken or missing
+## What is missing / risky
 
-1. **A NULL `state_hash` is trusted.** Lines 346–352 skip verification when `stored === null` and
-   return the recomputed hash. Migration v5 backfills every existing row
-   (`run-store.ts:1025–1049`), and the schema is at v10 for any readable store, so a null hash
-   after that is tampering, exactly as the v10 comment for `row_hash` says
-   (`migrations.ts:189–192`). The parallel `parseHashedRow` treats a null digest as
-   `ROW_HASH_MISMATCH` (`snapshot-storage.ts:238–258`), but the state-row path does not. A
-   tampered `state_json` with `state_hash = NULL` is accepted if invariants pass (for example a
-   changed notice message, machine hour reading or lot grade). (Finding F1.)
-2. **Metadata columns are never checked against the state.** `readSnapshotStates` returns the
-   `tick` column beside `parsed.state.clock` with no equality check (`run-store.ts:625–629`), and
-   `listSnapshotsImpl` trusts `year_index/day/phase/state_hash` (`run-store.ts:1223–1272`). Those
-   columns are outside `state_hash`, so an edit reorders replay frames or shows a false clock
-   while every hash still verifies. (Finding F4.)
-3. **Canonicalization failures escape the typed error.** `canonicalStringify` at line 345 runs
-   outside the try/catch. It throws `TypeError` for unsafe integers, non-finite numbers, cycles or
-   accessor properties, so a tampered row with such a value raises a bare `TypeError` rather than
-   `PersistedDataError` as documented. (Finding F8.)
-4. **The strict parse option has no live caller.** `parsePersistedState(value, { strict: true })`
-   is implemented and documented (`persistence.md:35`) but no source file passes it; only
-   one-argument calls exist (`snapshot-storage.ts:342`, `run-store.ts:1006,1040,1105`,
-   `invariants-standing-reload.ts:23`). The load-bearing numeric/collection checks it adds are
-   therefore never applied to a snapshot read. (Recorded as F13.)
-5. Non-strict parsing deliberately relies on the invariant hub for everything else. That is a
-   documented trade-off, but it means the tamper verdict for a null-hash row depends entirely on
-   invariants, which check structure, not record identity.
+- `parseSnapshotRow` validates `state_hash` against the *recomputed state* only. It does not cross-check that the snapshot's embedded `ledger.postings` / `events` match the normalized `ledger`/`events` table rows (the v10 `snapshotRowHashes` cross-check runs only during `backfillRowHashes`, i.e. on migration). This is the read-side counterpart of the F1 watermark gap: see `findings-and-fixes.md` F1.
+- `parseSnapshotRow` returns `{ state, stateHash }` where `stateHash` is the raw digest; `get_observation` exposes the domain-prefixed hash, so an agent cannot directly compare the two (see `01-orientation.md` F2).
 
 ## Fix
 
-- Treat a NULL `state_hash` as `STATE_HASH_MISMATCH` whenever the store schema is ≥ 5 (pass the
-  schema version into `parseSnapshotRow` or require a non-null digest), and add a migration that
-  rebuilds `state_snapshot` with `state_hash TEXT NOT NULL`. Keep a legacy branch only for a
-  pre-v5 store, which read-only access already refuses.
-- Derive `tick/day/phase/yearIndex` from the parsed state and reject a mismatch with the columns
-  (or drop the columns from the read path and use `json_extract`-free state reads).
-- Wrap the canonicalization in the same try/catch as the invariants and rethrow
-  `PersistedDataError('INVALID_PERSISTED_DATA', ...)`.
-- Either use the strict parse on the snapshot path or delete the option so docs and code agree.
+- Add a `verifySnapshotRowMatchesLedger(db, runId, snapshotId)` check (reuse `snapshotRowHashes` logic from `src/farmbench/persistence/run-store.ts`) and call it from `verifyRun` and the replay path.
+- Add a public read that returns both hash families via `src/farmbench/validity/state-identity.ts`.

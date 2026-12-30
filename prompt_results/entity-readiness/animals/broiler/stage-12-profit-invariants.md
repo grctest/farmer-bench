@@ -1,55 +1,57 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Verdict: not verifiable** as a fixed-seed run (no run is authorized in this audit); the source-level invariant and settlement reads are clean, with one Medium finding on repeatability and two Low NAV/disposal caveats. Findings: **BR-18 (Medium), BR-21 (Low), BR-16 (Critical, year boundary), BR-14/BR-15 (Low, cross-referenced)**.
+## Scope
 
-Run identity as in `README.md`; no run was executed. Runtime claims are explicitly not re-probed.
+Reconcile a fixed-seed 365-day broiler year through chick placement, phase rations, water, bedding, vet and chores, then through the single live/processing sale, manure and receivables to NAV — confirming value appears only at sale. Repeat a second batch to prove the hatchery seam, phase paths and FCR are durable, then prove the guard paths fail safely (out-of-range batch, wrong-phase ration, HPAI, active-withdrawal sale). Use `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` to confirm the batch and its receivable survive the next tick and year boundary. Do not infer profitability from the scripted reference or one seed; report technical support and economic viability separately.
+
+**Stage verdict: partially functional (source-verified).** The loop is wired and durable; the `live_sale_only` NAV contract is violated (F-01) and no fixed-seed probe was run, so runtime and profitability are not established.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | All mutation and read tools for the broiler loop are registered (stages 1-11). |
-| Reachable | pass | From the canonical opening ($100,000 cash, 60 layers, 40 acres) an agent can buy a 300-2,500 broiler batch, feed, house, treat and sell. |
-| Executed | pass (source) | Tick systems run livestock (slot 32) before labor (slot 36), so the Night pass re-derives broiler age from placement after the age increment. |
-| Effective | partial | Growth reaches the 3.5 kg cap at ~day 57; the sale realizes value. But outlet choice dominates margin (BR-10) and the hatchery seam dies with a full sale (BR-18). |
-| Observable | partial | Herd, ration, batch, welfare, cohort and NAV readouts exist; finish/late-sale alerts do not (BR-08), and year-end observation faults (BR-16). |
-| Settled | pass (source) | `postLedgerEntry` rejects unbalanced postings; herd book value moves once through `removeHeadAndValue`; receivables collect on pickup; NAV sums `herd.valueCents` and `receivables` from the same ledger. |
-| Repeatable | partial | Second cycle possible only with a keeper herd or a fresh purchase; the batch/phase functions themselves are reusable. |
+| Check | Public tool/action — schema | Handler | Engine mutation / state | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Tick choke point | `runTick` | `advancePhase` + ordered systems + `assertSummaryInvariants` | full `FarmState` | `buildObservation` | system order includes `livestock`, `labor`, `finance`, `scoring` | `src/farmbench/engine/tick.ts#runTick` | source-verified |
+| Observation / status | `get_observation`, `get_herd_status` | `buildObservation`, `observe-views` | reads only | `poultryNextActions`, `poultryAlerts`, herd detail (`poultry`, brooder, litter, withdrawal, welfare) | `get_nav_breakdown` | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Ledger post once | internal | `postLedgerEntry` (once-keyed where needed) | journal rows | n/a | `cash` reconciliation via `assertSummaryInvariants` | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+| Score includes the batch | `get_nav_breakdown`, `scoreFarmRun` | `scoreFarmRun` -> `navCore` | `livestock` sum + `herdConditionCents` overlay + receivables | `NavBreakdown` | holding and forced-liquidation bases | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#navCore` | source-verified |
+| Invariants on the batch | `runTick` | `assertStateInvariants` -> `assertLivestock`, `assertPoultryState` | validates head/reserves/health/poultry batches | throws on violation | n/a | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Second batch repeatability | `manage_poultry action=set_eggs` after sale | `setIncubatorEggs` -> `compactPoultryBatches` | `finish` batches archived; pipeline cap freed; same herd id | `poultryNextActions` | egg cost debited again | `src/farmbench/engine/poultry.ts#compactPoultryBatches` | source-verified |
+| Year boundary | `runTick` day 365 -> next year day 1 | `advancePhase`, `advanceSpeciesChoresNight`, `advanceHatch...` | `daysSinceBirth` persisted; `herd.manureKg` retained; `poultryCycle` retained | `get_observation` | receivables carry `dueYearIndex` | `src/farmbench/engine/clock.ts#advancePhase`, `market-system.ts#settleDueProcessing` | source-verified |
+| Guard: out-of-range batch | `buy_livestock` | `buyLivestock` | none | `BATCH_BELOW_MINIMUM` / `HOUSING_CAP_EXCEEDED` | none | `registry-livestock-sales.ts` | source-verified |
+| Guard: wrong-phase ration | tick | `herdDiscipline` | gain cut 0.6 | `HUSBANDRY_DISCIPLINE` | n/a | `livestock-husbandry.ts#herdDiscipline` | source-verified |
+| Guard: HPAI | Night / report / depopulate | `advanceHerdDisease`, `depopulationPlan` | standstill + zone + depopulate | alert + notice | indemnity once | `livestock-disease.ts`, `livestock-reportable.ts` | source-verified |
+| Guard: active-withdrawal sale | all outlets | `livestockSaleGate` | none | `WITHDRAWAL_BLOCKED` | none | `livestock-sale-gate.ts`, `livestock-health.ts` | source-verified |
+
+## Profit arithmetic (source-derived, not a probe)
+
+Per head at catalog list prices, 63-day grow-out:
+
+- Chick: `purchase_price_cents_per_head` 400.
+- Feed: 0.11 kg/day × 63 d = 6.93 kg; phase-correct list prices 55/50/45 c/kg for days 0–21/22–42/43+ -> `2.31*(55+50+45) = 346.5` c.
+- Manure handling: `MANURE_HANDLING_CENTS_PER_HEAD_DAY = 1` × 63 = 63 c.
+- Subtotal before water/bedding/vet/chores: ~809.5 c.
+- Revenue at processing (3.5 kg, dressing 0.72 -> 5.56 lb, 130 c/lb): 722 c at grade A, × up to 1.08 welfare premium ≈ 780 c.
+- Gross margin at default list prices: roughly **−30 to −90 c/head** before water, bedding, vet, chores and transport; the live-head outlet pays only 206 c/kg live (~721 c at 3.5 kg, minus commission/shrink) so it is not a better route.
+
+This is a **source-derived arithmetic estimate only**; actual margins depend on feed price index, welfare standing and processor standing, and no fixed-seed run was executed. It does not establish batch profitability either way.
 
 ## Trace
 
-| Step | Exact source symbol | Evidence class | Detail |
-|---|---|---|---|
-| Tool/schema | `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER` | source-verified | 16-slot canonical order; observation/scoring are reporting passes in the order list. |
-| Registration/availability | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified | Phase + `available(state)` + prerequisite domain + livestock-only list. |
-| Handler | the stage-1..11 handlers | source-verified | - |
-| Engine mutation | `src/farmbench/engine/livestock.ts#createLivestockSystem` -> `advanceHerdForTick` -> `finalizeHerdTick` -> `advanceHerdDetail` | source-verified | Growth, mortality, feed consumption, detail table all in one herd pass. |
-| Scheduler/Night caller | livestock tick, then labor Night passes (hatchery, poultry program, predation, species chores, herd work), then finance Night chain (manure, disposal, obligations) | source-verified | Order is part of run identity. |
-| Persisted state/invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` -> `#assertLivestock`, `#assertPoultryState` | source-verified | `runTick` asserts summary invariants every tick and the full hub on the Night-close/validate cadence. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Broiler heat-window fault at year end (BR-16). |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` (`profitCents = terminal NAV - opening NAV`) | source-verified | One clue: `environmentalQualityBreakdown.herdConditionCents` can mark a live_sale_only batch up 20% before sale (BR-21). |
-
-## Source-derived season economics (no run; catalog prices, grade A, 57-day finish)
-
-| Line | Cents/head | Basis |
-|---|---|---|
-| Chick | -400 | `purchase_price_cents_per_head` |
-| Feed | -313 to -317 | 6.27 kg at the 55/50/45c/kg phase blend |
-| Bedding/chores/vet | -0+ | per action |
-| Processor revenue (grade A) | +722 | `send_to_processing` |
-| `process_livestock` lot / live cull revenue | +1,003 / +1,005 | live-lb basis |
-| Processor margin before mortality | ~+5 to +9 | not profitable once mortality/grade dock |
-| Live/lot margin before mortality | ~+286 to +292 | driven by BR-10 |
-
-The processor path is roughly break-even at catalog prices and turns negative at any mortality or a B/C grade; the live/lot path is profitable because of the weight-basis drift. This is arithmetic, not a fixed-seed result.
+- **Exposed:** the full chain is exposed across `buy_livestock`, `create_housing`, `manage_livestock` (feed/water/treat/sell/microclimate/depopulate), `manage_poultry`, `perform_species_chore`, `send_to_processing`, `process_livestock`, `manage_manure_storage`, `get_herd_status`, `get_observation`, `get_nav_breakdown`.
+- **Reachable:** every stage has an enabling path from the opening farm, no hidden prerequisite beyond having a herd, and every rejection names a tool.
+- **Executed:** the systems order (`clock`, `climate`, `events`, `scheduler`, `agronomy`, `livestock`, `apiary`, `aquaculture`, `machinery`, `labor`, `markets`, `supplyShocks`, `competitors`, `finance`, `scoring`, `observation`) is the single choke point; the broiler lifecycle runs in the `livestock` system (herd tick), the `labor` system (Night: hatchery, species chores, predator), and the `markets` system (processing receivable settlement).
+- **Effective:** persisted truth drives growth, grade, price, withdrawal and HPAI; the caller cannot inject weight/grade/price.
+- **Observable and recoverable:** observation + `get_herd_status` + alerts + specific codes; recovery paths are named.
+- **Settled and durable:** ledger postings reconcile to `cashCents` via `assertSummaryInvariants`; livestock value write-downs match removed head; the processing receivable is booked once and collected once.
+- **Repeatable:** second batch path is the same hatchery seam with compaction; batch either stays via `poultryCycle` or is re-bought.
+- **Failing:** `herdConditionCents` raises holding NAV for a growing batch before sale (F-01).
 
 ## Findings
 
-- **BR-18 (Medium)** - hatchery state destroyed by a full sale.
-- **BR-21 (Low)** - condition-based NAV uplift on an unrealized meat batch (only for a herd present in the opening state).
-- **BR-16 (Critical)** - year-end observation harness fault (see stage 4).
+- **F-01 (High)** — see stage 08; repeated here because it is the one place the "value only at sale" reconciliation fails.
+- **F-12 (Low):** the source-derived margin is negative at catalog list prices; this may be intentional (provisional estimates) but should be recorded as an economics calibration gap rather than a hard defect.
 
-## Notes
+## Regression scenarios
 
-- Guard paths read safely at source: out-of-range batch (`BATCH_BELOW_MINIMUM`/`HOUSING_CAP_EXCEEDED`), wrong-phase ration (partial), HPAI (`QUARANTINE_BLOCK`), active-withdrawal sale (`WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`), immature processing (`IMMATURE_BATCH`), deadstock (`DEADSTOCK_NOT_SALEABLE`).
-- A batch and its receivable are persisted in state (`livestock`, `scheduled`, `receivables`) and are read by the next tick and the next year's NAV, but no fixed-seed run was performed to prove it end to end.
+- **Positive:** fixed seed, buy 2,500 broilers -> tick 63 days with phase-correct feed/water -> `scoreFarmRun` before sale has `livestock` = 1,000,000 c and `herdConditionCents` = 0; `send_to_processing` -> receivable equal to sale value; one Night later cash reflects it; `assertStateInvariants` passes at each phase boundary and the year rollover.
+- **Negative:** a second batch set after the first finishes is accepted (not blocked by the 12-batch cap); an out-of-range buy, wrong-phase ration, HPAI depopulation and withdrawal sale all reject without mutating persisted state.

@@ -1,80 +1,40 @@
-# Stage 4 — Best and worst use (`fertilizer-n`)
+# Stage 4 — Best and worst use
 
-Persona: seed `1` (declared), `realism_v1`, canonical `standard` opening,
-365-day horizon. Runtime not re-probed. All claims **source-verified**.
-
-**Stage result: partially functional** — the good/bad mechanics exist and are
-observable, but the live urea-incorporation penalty is weaker than documented
-(F-N-3) and the retention factor can be caller-inflated (F-N-1), so the
-good-vs-bad outcome differential is not trustworthy end to end.
-
-## Evidence matrix
-
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| E Exposed | pass | Stage tags are accepted at `createFertilizerWorkOrder` (:1492-1509); `isSplitNStage` allows only `pre_plant|side_dress|top_dress` (nutrient-timing.ts:220-226) | source-verified |
-| R Reachable | pass | Best use reachable with `growth_stage` (declared alias) + `incorporation_planned` handler path; the documented alias `growth_stage_at_application` is not declared (F-N-2) | source-verified |
-| X Executed | pass | `splitNitrogenEfficacy` and `ureaIncorporationEfficacy` called from `nitrogenRetentionEfficacyForOrder` (crop-operations.ts:504-514); burn factors called from `applyCropNutrientUptake` (crop-nutrients.ts:284-311) | source-verified |
-| F Effective | partial | Split 0.67 / 0.75 / 1.0 applied (nutrient-timing.ts:243-265); N burn floor 0.3 at soil N/total > 1.4 (spatial-nutrients-spray-health.ts:69-72, :250-269); rain-driven urea 0.55 unreachable live (F-N-3) | source-verified |
-| O Observable | pass | `warnings` (`single_pass_upfront`, `same_stage_split`, `corn_underfed`, `wet_spring_loss`), `get_nutrient_status` sufficiency, `get_fertilizer_applications` | source-verified |
-| S Settled | pass | Retention is baked into delivered `nitrogenKgHa` at completion and persists in soil; no separate re-settlement | source-verified |
-| P Repeatable | partial | Two distinct staged passes are rewarded, but the stage tags are caller-supplied with no cross-check against the stand stage (except top-dress cutoff), so "genuine split" can be claimed by tagging | source-verified |
-
-## Good use (source-verified)
-
-- Two N applications tagged to **distinct** stages yield `efficacyFactor: 1.0`;
-  two in the same stage `0.75`; a single upfront pass `0.67`
-  (`engine/nutrient-timing.ts#splitNitrogenEfficacy`, :243-265).
-- Untagged N passes are treated as `pre_plant` rather than bypassing the loss
-  (`nitrogenRetentionEfficacyForOrder` :485, :560).
-- Corn guidance is state-derived: `authoritativeCreditedNRecommendation`
-  (nutrient-recommendations.ts) nets manure/OM/nitrate credits; the order echoes
-  `creditedNRecommendation` and `corn_underfed` warnings
-  (registry-work-orders.ts:1603-1667). MRTN 135-160 after soybean / 185-218
-  after corn at ref 148 (`lat.md/nutrient-herd-detail.md#Recommendations`,
-  `catalog/data/realism/calibration.json:212`).
-- Incorporation planned avoids the urea efficacy haircut
-  (nutrient-timing.ts:315-329).
-
-## Bad use / penalties (source-verified)
-
-- **Over-application:** `RATE_ABOVE_MAX` from `fertilizerMaxRateLbPerAcre`
-  (:1472-1488); below the cap, excess soil N still burns roots via
-  `burnFactorsForSoil` (`N_BURN_RATIO_TRIGGER=1.4`, `N_BURN_FLOOR=0.3`,
-  `N_BURN_SLOPE=0.25`) folded into `nutrientQuality` at
-  crop-nutrients.ts:292-305.
-- **Out-of-window top dress:** `TOP_DRESS_CUTOFF` when stage is
-  flowering/grain_fill/mature (`isTopDressPastCutoff`, nutrient-timing.ts:268-292;
-  field-level gate :1517-1535, per-zone gate :1735-1760).
-- **Fall anhydrous on warm soil:** `FALL_N_GATED` before day 274 or soil ≥10 °C
-  (`fallAnhydrousAllowed`, nutrient-timing.ts:22-29; `fallNitrogenOrderCheck`
-  at :1792-1813), with retained N reduced by `wetSpringRetention` (:35-53).
-- **Expired stock:** `EXPIRED_PRODUCT` from persisted lot markers
-  (`fertilizerLotExpiryDay`, registry-work-orders.ts:1541-1565).
-- **Stale/carryover:** nitrate decay `nitrateCreditDecay` (60-day half-life,
-  nutrient-timing.ts:128-142) used in the credited-rate readout
-  (:1617-1632); soil N persists across ticks through `applyNutrientFlux`.
-- **Unincorporated urea:** delivered N is reduced to `0.8` in the live path
-  because `rainMmBeforeIncorporation` is hardcoded to 0
-  (crop-operations.ts:509-513); the published `0.55` after ≥15 mm rain
-  (nutrient-timing.ts:320-324) is reachable only through the uncalled
-  `ureaIncorporationEfficacyFromHistory` (:106-126) — see F-N-3.
+Verify good and bad use produce different outcomes: correct rate/timing/window improves the intended variable, while over-application, stale or out-of-window use produces the documented burn, leaching, carryover or waste penalty and is observable.
 
 ## Complete trace
 
-- Public tool/action + schema, registration, handler, engine mutation, scheduler,
-  persisted state, observation, ledger/NAV: identical anchors to
-  [stage 3](stage-3-application-mechanics.md). The "effective" variable here is
-  `nutrientQuality` (crop-nutrients.ts:297-311) and delivered `nitrogenKgHa`
-  (fertilizer.ts:79); both are consumed by agronomy/harvest, not by caller labels.
-- Exact source symbols listed in the matrix plus
-  `engine/spatial-nutrients-spray-health.ts#burnFactorsForSoil`,
-  `engine/nutrient-timing.ts#splitNitrogenEfficacy`, `#isTopDressPastCutoff`,
-  `#ureaIncorporationEfficacy`, `#wetSpringRetention`,
-  `engine/crop-nutrients.ts#applyCropNutrientUptake`.
+| Mechanic | Exact source |
+|---|---|
+| Rate ceiling | `src/farmbench/engine/nutrient-timing.ts#FERTILIZER_MAX_RATE_LB_PER_ACRE` (line 442), `#fertilizerMaxRateLbPerAcre` (line 475), enforced in `createFertilizerWorkOrder` (line 1523 → `RATE_ABOVE_MAX`) |
+| Under-application warning | `authoritativeCreditedNRecommendation` → `corn_underfed:rate_<n>_below_credited_rate_<m>` (`registry-work-orders.ts:1736–1755`) |
+| Split-N efficacy | `nutrient-timing.ts#splitNitrogenEfficacy` (line 243): single pass 0.67, same-stage second pass 0.75, two distinct stages 1.0; applied at completion by `nitrogenRetentionEfficacyForOrder` (`crop-operations.ts:470`); advisory notes from `splitNStagingNotes` |
+| Urea incorporation | `nutrient-timing.ts#ureaIncorporationEfficacy` (line 304): unincorporated surface urea 0.8 (or 0.55 with ≥15 mm rain); applied via `nitrogenRetentionEfficacyForOrder` when `incorporationPlanned === false` |
+| Fall anhydrous gate | `nutrient-timing.ts#fallAnhydrousAllowed` (line 22): anhydrous refused before day 274 or soil temp ≥ 10 °C; mapped to `FALL_N_GATED` by `fallNitrogenOrderCheck` (`work-order-planning.ts:398`) |
+| Wet-spring retention | `nutrient-timing.ts#wetSpringRetention` (line 35): fall-applied 25% base loss vs 8% spring, scaled by spring precip (cap 300 mm), +10 points with inhibitor; called by `fallNitrogenAssessment` (`nutrient-recommendations.ts:353`) |
+| Top-dress cutoff | `nutrient-timing.ts#isTopDressPastCutoff` (line 279) refused at booking with `TOP_DRESS_CUTOFF` (`registry-work-orders.ts:1564`) and per-zone (`:1786`) |
+| N burn (over-application) | `spatial-nutrients-spray-health.ts#burnFactorsForSoil` (line 259) with `N_BURN_RATIO_TRIGGER = 1.4`, floor 0.3; multiplied into `nutrientQuality` in `crop-nutrients.ts:297`; per-cell path in `applyCropNutrientUptakeToCell` |
+| Excess N at fruit set | `crop-nutrients.ts#nitrogenFruitSetFactor` (line 89): corn VT-Quality penalty when supply ratio < 1; pumpkin/dry_bean vine penalty above 1.25 |
+| Leaching / denitrification | `soil.ts#updateSoilWithFlux` (lines 603/611) calls `dailyDenitrificationLossKgHa`, `nitrateLeachingKgHa`; readable via `get_nitrogen_balance` (`observability.ts:2816`) |
+| Expiry | `nutrient-timing.ts#isFertilizerProductExpired` (line 403) and `#fertilizerLotExpiryDay` (line 423); booking gate `EXPIRED_PRODUCT` (`registry-work-orders.ts:1611`) |
+| Spreader uniformity | `nutrient-timing.ts#spreaderUniformityOutcome` (line 348) → audit note `actualRateLbPerAcre` in the booking result; spreader condition read as source |
+| Carryover credit | `nutrient-timing.ts#nitrateCreditDecay` (line 129) feeds the recommendation only |
 
-## Notes
+## Evidence matrix
 
-- No runtime N-rate comparison was executed; the good/bad differential is
-  established only at the formula level (source-derived), not by a measured
-  harvest delta. See [stage 8](stage-8-profit-and-repeatability.md).
+| Claim | Exact symbol | File:line | Evidence class | Result |
+|---|---|---|---|---|
+| Rate above the published ceiling is refused | `fertilizerMaxRateLbPerAcre` | `src/farmbench/tools/registry-work-orders.ts:1523–1536` | source-verified | PASS |
+| A genuine split gets full N, a lone pass leaches | `splitNitrogenEfficacy` | `src/farmbench/engine/nutrient-timing.ts:243` | source-verified | PASS |
+| Unincorporated urea loses efficacy | `ureaIncorporationEfficacy` | `src/farmbench/engine/nutrient-timing.ts:304`, `crop-operations.ts:510` | source-verified | PASS |
+| Fall anhydrous is gated by day/soil temperature | `fallAnhydrousAllowed` | `src/farmbench/engine/nutrient-timing.ts:22`, `work-order-planning.ts:398` | source-verified | PASS |
+| Over-application reduces `nutrientQuality` | `burnFactorsForSoil` | `src/farmbench/engine/spatial-nutrients-spray-health.ts:259`, `crop-nutrients.ts:297` | source-verified | PASS |
+| Top-dress past cut-off is refused | `isTopDressPastCutoff` | `src/farmbench/tools/registry-work-orders.ts:1568`, `:1792` | source-verified | PASS |
+| **Expiry can be produced by state** | `productExpiryDay` | `src/farmbench/engine/state/storage-state.ts:216` (declared, never written in `src/`) | source-verified | **FAIL (F-N4)** |
+| **Caller `expiredStock` is ignored** | `expiredFromLotMarker` | `src/farmbench/tools/registry-work-orders.ts:1592` | source-verified | **FAIL (F-N4)** |
+| **Retention reflects persisted weather, not caller hints** | `wetSpringRetentionFromHistory` (no production caller) | `src/farmbench/engine/nutrient-timing.ts:91`, `work-order-planning.ts:410` | source-verified | **FAIL (F-N5)** |
+| **Metered spreader rate settles the applied N** | `spreaderUniformityOutcome` vs `applyFertilizerWorkOrder` | `src/farmbench/tools/registry-work-orders.ts:1616`, `crop-operations.ts:573` | source-verified | **FAIL (F-N6)** |
+
+## Gate verdict
+
+**Partially functional.** Best-vs-worst use is real for split timing, incorporation, fall gating, top-dress cutoff and burn, but expiry cannot be reached from persisted state, retention is caller-hinted, and a worn spreader's metered shortfall is recorded without affecting the amount of N applied.

@@ -1,42 +1,45 @@
-# Stage 4 — Settings, moisture and calibration
+# 4. Settings, moisture and calibration
 
-**Stage verdict: Partially functional** — moisture-derived settlement and combustion risk are live; the baler calibration interval exists and has a live quality debit, but no bale density/size setting is persisted on the machine or lot, and a duplicate machinery-side calibration branch is dead.
+## Scope
 
-## Trace
-
-| Aspect | Current source | Evidence class |
-|---|---|---|
-| Public tool / action | `manage_forage {action:'schedule', operation:'bale_forage'}` + `createOperationWorkOrder` (effect `forage_field`); `calibrate_equipment {kind:'baler'}` via `calibrateToolEntry`; `configure_machine` for settings. | source-verified |
-| Registration / availability | `CALIBRATION_KINDS` includes `baler`; `CALIBRATION_INTERVAL_DAYS.baler = 365` (planter 365, sprayer 180, combine 365, tyres 365). `calibrateToolEntry` requires a catalog-applicable `kind`. | source-verified |
-| Handler | `forage.ts#applyForageWorkOrderCompletion` (live bale settlement authority), `#baleForage`, `#beginForageCut`/`#advanceCuring`; `machinery-system.ts#applyCalibrationConsequences` (duplicate notice branch). | source-verified |
-| Engine mutation | Moisture read from windrow (`windrow.moisturePct`), not a caller label. `WET_BALING_SEVERE_MOISTURE_PCT = 22` (alfalfa catalog). `moistureFactor = moisture ≤ safe max ? 1 : 0.75`; combustion risk derived from moisture above the safe band ceiling. | source-verified |
-| Scheduler / Night caller | `machinery-system.ts#applyCalibrationConsequences` runs each tick (line ~665); `forage.ts#advanceForageNight` applies nightly combustion/spoilage. | source-verified |
-| Persisted state / invariants | `state.extendedSystems.forage.fields[]` windrow (cutDay, moisturePct, status curing/ready/baled), `lots[]` with `moisturePct`, `qualityPct`, `combustionRiskPct`, `grade`; `machine.calibrationDays['baler']`. Invariants bound moisture/quality fields. | source-verified |
-| Observation / alert | `buildObservation` → `projectForageWindrows` discloses moisture, safe band 15–18%, `daysToBaleWindow`; `combustionRiskReadouts` publishes persisted risk with `manage_storage` enabling tool; `BALER_UNCALIBRATED` / `MOWER_UNCALIBRATED` notices. | source-verified |
-| Ledger / NAV | Wet-bale combustion loss posts `losses` debit / `inventory` credit once per hit (`forage.ts#advanceForageNight:857–874`); bale storage cost posted at intake; no caller-supplied price enters settlement. | source-verified |
-
-## Gate assessment
-
-- **Exposed / Reachable** ✅ — the agent sees windrow moisture and forecast before baling; cut alfalfa at 20–30% must cure to the safe band; a generic bale_forage order is refused until a `manage_forage` windrow plan exists.
-- **Executed** ✅ — `baleForage` refuses `moisture ≥ 22` with `WET_BALING_COMBUSTION_RISK`; below-severe but above-band bales are minted with a `combustionRiskPct`; a wet lot takes a nightly seeded combustion draw plus quality dock.
-- **Effective** ✅ — moisture changes value (0.75 factor) and risk; calibration debit changes quality (6% when overdue) through the live forage path.
-- **Observable / recoverable** ✅ — safe band, `daysToBaleWindow`, combustion risk and enabling tools published; blocked bale requeues after drying (`scheduler/index.ts#requeueBlockedWorkOrder`).
-- **Settled / durable / repeatable** ✅ — combustion once per lot-night, balanced loss posting; persisted moisture/quality survive ticks.
-- **Technical caveat** ⚠️ — no persisted bale density/size setting (BH-BALE-SETTINGS); `L-<order.id>` calibration lookup is dead (BH-DEAD-CAL-BRANCH). Both are Medium, not core-loop blockers because the live quality debit exists.
+Alfalfa cut at 20–30% must reach a safe 15–18% before baling; the bale order reads actual forage moisture (not a caller label); wet baling raises a spontaneous-combustion risk with a real Night consequence; bale density/size settings persist on the lot; the `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` / `applyCalibrationConsequences` seam for the baler.
 
 ## Evidence matrix
 
-| Claim | Value | Source |
-|---|---|---|
-| Harvest moisture (alfalfa) | 20–30% | `forage.ts#FORAGE_CROPS.alfalfa.cutMoistureBandPct` (catalog-derived) |
-| Safe storage band | 15–18% | `forage.ts#FORAGE_CROPS.alfalfa.safeMoistureBandPct` |
-| Severe bale refusal | ≥22% → `WET_BALING_COMBUSTION_RISK` | `forage.ts#WET_BALING_SEVERE_MOISTURE_PCT`, `#baleForage:1015–1017` |
-| Combustion max loss | 20%/night, 0.02 + risk/400 share | `forage.ts#FORAGE_COMBUSTION_MAX_LOSS_SHARE`, `:840–849` |
-| Calibration kinds/interval | baler 365 d; published set matches prompt | `calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS` |
-| Live baler quality debit | 6% when overdue | `forage.ts#applyForageWorkOrderCompletion:1356–1368`, `calibration.ts#balerCalibrationLossPct` |
-| Dead duplicate lookup | `L-${order.id}` never minted (live id `L-FORAGE-...`) | `machinery-system.ts:1412–1416`; `core/ids.ts#canonicalForageInventoryLotId` |
-| No density/size field | absent in current source | grep of `src/farmbench/engine`, `src/farmbench/tools` |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| Moisture bands published (safe 15–18, cut 20–30) | `src/farmbench/engine/forage.ts#FORAGE_CROPS` (71, from `grainHandlingCatalog` alfalfa `safe_storage_moisture_pct` 15–18, `typical_harvest_moisture_pct` 20–30) | source-verified | Pass (alfalfa target 18, safe 15–18, cut 20–30) |
+| Bale reads actual windrow moisture, not caller label | `forage.ts#baleForage` (1054) reads `windrow.moisturePct`; `manage_forage`/`createOperationWorkOrder` never accept a moisture argument | source-verified | Pass |
+| Wet windrow refused at completion | `baleForage` (1068) `WET_BALING_SEVERE_MOISTURE_PCT` (22) → `WET_BALING_COMBUSTION_RISK`; below-ready → `PREREQUISITE`; refusal returns a `FORAGE_BALE_BLOCKED` notice and retains the windrow | source-verified | Pass |
+| Wet-bale combustion risk stamped and consumed at Night | `baleForage` (`combustionRiskPct` scaled on the safe-band ceiling); `advanceForageNight` (799) `forage.combustion` draw → kg loss + `losses`/`inventory` ledger + `FORAGE_COMBUSTION` notice | source-verified | Pass |
+| Wet lot sale gate | `forage.ts#forageLotSaleBlockReason` (320), `haySiloHeatingRisk` (304); called from `src/farmbench/tools/registry/markets.ts` (1248) | source-verified | Pass |
+| Bale density / size setting persists on lot | (none found) | source-verified | **Fail — no seam (F-BAL-05)** |
+| Calibration kinds include baler (365 d) | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (39), `#CALIBRATION_INTERVAL_DAYS` (76; `baler: 365`), `#balerCalibrationLossPct` (140; 6%) | source-verified | Pass |
+| Calibration effect wired to real bale quality | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` (1363; `balerOverdue` × `(1 − balerCalibrationLossPct/100)`) → `baleForage` `settledQuality` | source-verified | Pass (single live authority) |
+| Night calibration branch | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (1288; baler branch ~1480) looks up `L-${order.id}` | source-verified | **Fail — dead branch (F-BAL-04)** |
+| New baler arrives calibrated | `buy_machine` → `deliveredCalibrationDays` (336: plant/spray/harvest only) | source-verified | **Fail — new baler overdue day 1 (F-BAL-06)** |
 
-**Resolved since prior audit:** BH-WET-FUEL — `scheduler/index.ts#reverseWorkOrderCosts` reverses the cure-blocked bale's posted fuel/wear; the baler has no tank to drain. Verified, not re-reported.
+## End-to-end trace
 
-Back to the [pack index](README.md).
+| Layer | Detail |
+|---|---|
+| Public tool/action & schema | `manage_forage status` (windrow `moisturePct`, `safeMoistureBandPct`, `cutMoistureBandPct`, `baleWindowDays`); `calibrate_equipment` (`kind: 'baler'`); `manage_forage schedule op=bale_forage`. |
+| Registration / availability | `forageToolEntries` (24.85); `calibrateToolEntry` (69); `get_machinery_status` publishes `calibration.overdueKinds`. |
+| Handler | `manage_forage schedule` requires a windrow; completion → `applyFieldOperationCompletion` → `applyForageWorkOrderCompletion` → `baleForage`. |
+| Engine mutation | `baleForage` stamps `moisturePct`, `qualityPct`, `combustionRiskPct`, `valueCentsPerKg`, `foragePriceFactor`; `advanceForageNight` applies combustion/spoilage. |
+| Scheduler / Night caller | `createSchedulerSystem` (completion), `createMachinerySystem` (`applyCalibrationConsequences`), `createLaborSystem` (`advanceForageNight`). |
+| Persisted state & invariants | `extendedSystems.forage.lots[]`, `state.inventory` `hay` lot, `machine.calibrationDays`. |
+| Observation / alert | `manage_forage status` lots with `combustionRiskPct`; `get_observation` forage lots `heatingRisk`; `FORAGE_COMBUSTION`, `FORAGE_BALE_BLOCKED`, `BALER_UNCALIBRATED` notices. |
+| Ledger / NAV settlement | Combustion/spoilage post `losses` debit / `inventory` credit; bale mint multiplies `quantityKg` so NAV moves. |
+| Exact source symbol(s) | `src/farmbench/engine/forage.ts#baleForage`, `#applyForageWorkOrderCompletion`, `#advanceForageNight`, `#forageLotSaleBlockReason`; `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#balerCalibrationLossPct`; `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`. |
+
+## Detail
+
+- **Moisture gate** — `baleForage` refuses `windrow.moisturePct >= 22` (`WET_BALING_COMBUSTION_RISK`) and a not-ready windrow (`PREREQUISITE`). The 15–18% safe band drives the price factor (`moistureFactor 0.75` above the ceiling) and the combustion-risk percentage; the windrow's moisture is a persisted state value, never a caller argument.
+- **Combustion** — a bale at 18–22% carries a nightly draw; a hit consumes kg and posts a balanced loss + `FORAGE_COMBUSTION` notice. Bales above 22% are refused at sale.
+- **Calibration** — 365-day expiry; live seam at `applyForageWorkOrderCompletion`; the Night branch that looks for `L-${order.id}` is dead (F-BAL-04).
+- **Bale settings** — no density/size seam exists (F-BAL-05).
+
+## Stage status
+
+**Partially functional (source-verified).** Moisture gate, combustion and a live calibration seam exist; bale density/size is missing and the Night calibration branch is dead. No runtime probe.

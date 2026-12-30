@@ -1,71 +1,190 @@
 # Verification — sunflower
 
-Run identity for every item: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary items), `realism_v1` for pollination/head-rot weather seams. Seeds `2` and `3` were not probed.
+Re-verified against the current checkout on the audit date. Static re-verification on the current checkout (re-run on the current source
+after the previous audit). **No runtime probe, test, lint, typecheck, `lat
+check`, full check chain or provider was run.** Every check below is
+`source-verified`; catalog values are `committed-artifact`.
 
-## Runtime probing status
+## Run identity
 
-**Not re-probed.** No operator authorization was given, so this audit ran no dispatcher probe, no test, no lint, no typecheck, no `lat check`, no full check chain and no live model provider. There is no runtime-probed evidence in this report. Every verdict is source-derived or committed-artifact. A source-derived calculation can prove a unit, window or valuation gap; it cannot prove that a dispatcher call succeeds.
+- Default: seed 1, ruleset `standard`, observability `full`, livestock detail
+  `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`,
+  365-day horizon.
+- Source-only repetition: seeds 2 and 3; 730-day year-boundary; `realism_v1`
+  pollination/head-rot weather seams. None were executed.
 
-A minimal probe that would settle the open runtime questions, if later authorized:
+## Source-derived checks performed
 
-1. Fixed seed 1, standard ruleset, one field: plant sunflower in the optimal window with seed inventory and hives; advance to maturity; harvest; store; sell at spot and at `oil_crush`.
-2. Record exact tool calls, the returned state hash and the lot/ledger fields before and after each call.
-3. Repeat with the hives removed at flowering, then with hives added only at harvest, to measure the pollination timing.
-4. Harvest a second field at 20% moisture and attempt `manage_storage action=dry_batch`, then `sell_spot`.
-
-## Source anchors verified
-
-| Claim | Source |
+| Check | Result |
 |---|---|
-| Identity and units | `catalog/data/crops/sunflower.json`: GDD 6.7/38/1200, no vernalization, plant May 1–Jun 15 (opt May 10–30), harvest Oct 1–Nov 10, 2,200 lb/ac, 25¢/lb, 22,000 seeds/ac, typical final stand 0.9, N reference 50 lb/ac, flags `row_crop`,`stubble_crop`,`pollination_dependent`,`storage_sensitive`, `pollination_effect: fs25_boosted`, water peak `seed fill` |
-| Catalog membership | `catalog/schemas.ts#CROP_IDS` includes `sunflower`; `catalog/crops.ts#SPECIALTY_CROP_IDS`, `#STORAGE_SENSITIVE_CROP_IDS` |
-| Pollination is live | `engine/bees.ts#CROP_POLLINATION.sunflower = [0.5, 0.5]` (621) → `#pollinationFactor` (688) → `engine/agronomy-field-weather.ts#canonicalPollinationFactor` (8) → `engine/agronomy.ts:1403` and `engine/crop-completion-harvest.ts#harvestPollinationValueFactor` (217) → `#applyHarvestCompletion` (~1323), `engine/crop-zone-commit.ts:553` |
-| Pound settlement | `engine/markets.ts#marketPriceUnit` (`sunflower: 'lb'`, 305–310); `#DEFAULT_PRICE_PROFILES.sunflower` 25 (375); `crop-completion.ts:1152` stand `yieldUnit`; `crop-completion-harvest.ts:1419` lot `unit: stand.yieldUnit`; `crop-quality.ts#oilseedLbPerBushel` (2609) = 30 |
-| Shared Sclerotinia | `engine/pests.ts#PEST_PROFILES.dry_bean_sclerotinia` (`cropIds: ['dry_bean','sunflower']`, 490); `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (1664–1666), `#ROTATION_INTERVAL_YEARS` (1685) |
-| Oilseed self-heating | `storage-logistics.ts#SILO_HEATING_OILSEED_THRESHOLDS` 15% / 15 °C / 12 h (1058), `#siloHeatingRisk` (1039), `#SILO_HEATING_LOSS_RATE_PER_DAY` 0.002 (1130); `market-system.ts:665–690` applies the loss and notice |
-| Storage-sensitive shrink | `drying.ts#STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` 1.25 (618) → `#grainNightShrinkLoss` (726) |
-| Frost hardiness | `engine/weather.ts#FROST_CROP_HARDINESS_C.sunflower = 0` (64); `crop-kill-gates.ts#evaluateCropKillGates` |
-| Header scope | `catalog/data/equipment.json`: `corn_header_8row` includes `sunflower`; `grain_header_20ft` does not |
+| All 39 prompt anchor symbols resolve in `src/` | yes (see table below) |
+| All 35 cited source files present | yes |
+| `sunflower.json` unit and price (`2200 lb/ac`, `25¢/lb`) | yes |
+| Harvest lot `unit` derived from `yield_ceiling.unit` → `lb` | yes (`crop-completion.ts:1153`) |
+| `oilseedLbPerBushel('sunflower')` = 30 (28–32 midpoint) | yes (`crop-quality.ts:2793`) |
+| `marketPriceUnit('sunflower')` = `lb` | yes (`markets.ts:319`) |
+| `fs25_boosted` sensitivity = 0.5 and sunflower hive density 0.5/ac | yes (`pollination-crops.ts`) |
+| `pollinationFactor` clamp `[0.925, 1.075]` | yes (`bees.ts:747-765`) |
+| Flowering tick calls `canonicalPollinationFactor` | yes (`agronomy.ts:1434`) |
+| Harvest calls `harvestPollinationValueFactor` and multiplies `settledValueFactor` | yes (`crop-completion-harvest.ts:1408,1462`) |
+| Harvest-day recompute (not persisted flowering record) | confirmed — Finding F1 |
+| Sclerotinia cropIds includes sunflower; timing grade live at harvest | yes (`pests.ts:493`; `crop-completion-harvest.ts:292`) |
+| `ROTATION_PATHOGEN_HOST_GROUPS` groups dry_bean/sunflower | yes (`crop-quality.ts:1761`) |
+| In-season inoculum ignores dry_bean history | confirmed — Finding F6 |
+| Bird damage cap 30%, 0.8%/day past maturity, netting reduces | yes (`wildlife.ts:526-556`) |
+| Standing shatter accrues nightly after maturity, 0.4%/day base | yes (`timing-curves.ts:699-737`; `phenology.ts:849`) |
+| Storage-sensitive multiplier 1.25 and 1.5× grade ageing | yes (`drying.ts:695`; `crop-quality.ts:3025`) |
+| Oilseed self-heating gate (15% / 15 °C / 12 h) and 0.002/night loss | yes (`storage-logistics.ts:1197,1293`; `market-system.ts:694`) |
+| Wet-holding clock stamped above 10% safe moisture | yes (`crop-completion-harvest.ts:1689-1708`; `drying.ts:1795`) |
+| `store_grain` converts lb oilseed to bu capacity via 30 | yes (`storage.ts:2700-2745`) |
+| `assertLotSaleable` severe-moisture gate only for `unit === 'bu'` | confirmed — Finding F7 |
+| `sell_spot` has oilseed-aware gate and 30 lb/bu drying basis | yes (`markets-tool-sell-spot.ts:480-585`) |
+| `sunflower_oil` IP premium 120 c/bu ÷ 30 = 4 c/lb | yes (`specialty-contracts.ts:860-884`; `markets-specialty.ts:1506-1511`) |
+| `oil_crush` channel accepts sunflower lb, 4% premium, 500,000 lb/day | yes (`markets.json:134-150`) |
+| Caller price/grade marks ignored at settlement | yes (`markets-tool-sell-spot.ts`; `market-channels.ts`) |
+| Harvest clears stand so replay throws before re-mint | yes (`crop-completion-harvest.ts:683`; `crop-completion.ts:1789`) |
+| `hasCombineLossApplied` once stamp | yes (`harvest.ts`) |
+| Harvest summary idempotent key and invariant | yes (`harvest-summary.ts`) |
+| `UNHARVESTED_HISTORY_MARKERS` omits sunflower | confirmed — Finding F3 |
+| `REPLANT_TRIGGERS` omits sunflower | confirmed — Finding F4 |
+| `harvestWindowBlock` omits sunflower | confirmed — Finding F5 |
+| `CROP_SPRAY_WINDOWS.sunflower` exists; settlement uses dry_bean | confirmed — Finding F8 |
+| `harvestQualityOverlay` oilseed return precedes Sclerotinia branch | confirmed — Finding F9 |
+| `cropSprayWindowAlert` uses raw pressure for sunflower | confirmed — Finding F10 |
+| `WET_HOLDING_LIMIT` raw notice has no enablingTool | confirmed; resolved to `manage_storage` at observation via `NOTICE_TOOL_BY_CODE` + `noticeEnablingTool` (residual cosmetic — F11) |
 
-## Source-derived arithmetic
+## Prompt anchor resolution
 
-| Check | Derivation | Result |
+| Anchor | Present | Exported |
 |---|---|---|
-| Gross ceiling | 2,200 lb/ac × 25¢/lb | 55,000¢/ac |
-| Specialty premium | 120¢/bu ÷ 30 lb/bu | 4¢/lb = 8,800¢/ac at ceiling |
-| Contract fallback | 55,000 × 0.8 | 44,000¢/ac |
-| Pollination band | 1 ± 0.15 × 0.5 | 0.925 .. 1.075 (±7.5%, ±4,125¢/ac) |
-| Planting slope at Jun 15 | Jan DOY 166 − 140 = 26 late days × 0.005 | 0.87 |
-| Final planting | Jan DOY 165 → run day 106 (Jun 14); catalog window ends run day 107 (Jun 15) | Jun 15 is `void_uninsured` ×0.7 |
-| Combined late factor | 0.87 × 0.7 | 0.609 |
-| Frost kill at flowering | hardiness 0 °C, frost floor −2.2 °C, slope 2.2 | factor 0 → stand killed |
-| Standing shatter | 0.4%/day at the 20% basis | 12% at 30 d, 24% at 60 d |
-| Bird exposure | 0.8%/day | 24% at 30 d, capped 30% at 37.5 d |
-| Storage heating gate | >15% moisture, >15 °C, >12 h for oilseed | fires on a 18–25% harvest lot |
-| Bin grade aging | US No. 1 → No. 2 at 60 d, No. 3 at 120 d, sample at 240 d; ×1.5 storage-sensitive | No. 2 at 40 d, No. 3 at 80 d, sample at 160 d |
-| Moisture bands | `safe_storage_moisture_pct` max 10; `elevator_drying_gate_pct` 10; `elevator_severe_moisture_pct` 15; `gradeCeilingPct = min(15.5, 10)` | wet sunflower is capped and rejected early |
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | yes | yes |
+| `src/farmbench/catalog/crops.ts#findCropDefinition` | yes | yes |
+| `src/farmbench/catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS` | yes | yes |
+| `src/farmbench/catalog/crops.ts#SPECIALTY_CROP_IDS` | yes | yes |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes |
+| `src/farmbench/engine/drying.ts#grainHandlingCropIdFor` | yes | yes |
+| `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes |
+| `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents` | yes | yes |
+| `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` | yes | yes |
+| `src/farmbench/engine/scenario.ts#buildStartingState` | yes | yes |
+| `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` | yes | yes |
+| `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines` | yes | yes |
+| `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning` | yes | yes |
+| `src/farmbench/tools/work-order-planning.ts#plantingFrostStandFails` | yes | yes |
+| `src/farmbench/tools/registry-work-order-planting.ts` | yes | — |
+| `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#soilTemperatureGate` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#replantTriggered` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#replantEconomics` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#frostKillFactor` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#MULCH_BONUS_CROPS` | yes | yes |
+| `src/farmbench/engine/phenology.ts#createCropStand` | yes | yes |
+| `src/farmbench/engine/phenology.ts#gddForDay` | yes | yes |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes |
+| `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` | yes | yes |
+| `src/farmbench/engine/phenology.ts#predictedFloweringDayFor` | yes | yes |
+| `src/farmbench/engine/bees.ts#pollinationSensitivity` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor` | yes | yes |
+| `src/farmbench/engine/yield.ts#WATER_STRESS_KY` | yes | yes |
+| `src/farmbench/engine/yield.ts#waterStressFactor` | yes | yes (advisory) |
+| `src/farmbench/engine/yield.ts#nitrogenStressFactor` | yes | yes |
+| `src/farmbench/engine/yield.ts#diseaseSeverityYieldFactor` | yes | yes |
+| `src/farmbench/engine/yield.ts#hailDamageFactor` | yes | yes |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes |
+| `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes |
+| `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` | yes | yes |
+| `src/farmbench/engine/pests.ts#advancePestPressure` | yes | yes |
+| `src/farmbench/engine/pests.ts#diseaseInfectionPressure` | yes | yes |
+| `src/farmbench/engine/pests.ts#pestSettledValueFactor` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#sclerotiniaTimingGrade` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#specialtyCropEconomicsBand` | yes | yes |
+| `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` | yes | yes |
+| `src/farmbench/engine/soil.ts#advanceWeedSeedbank` | yes | yes |
+| `src/farmbench/engine/application-constraints.ts#weedStageFromSeedbank` | yes | yes |
+| `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter` | yes | yes |
+| `src/farmbench/engine/agronomy.ts#weededRecently` | yes | yes |
+| `src/farmbench/engine/soil-grading.ts#compactionUplift` | yes | yes |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes |
+| `src/farmbench/engine/crop-completion-harvest.ts` | yes | — |
+| `src/farmbench/engine/wildlife.ts#birdDamagePctForExposure` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#dryBeanPodShatterLb` | yes | yes |
+| `src/farmbench/engine/harvest.ts#harvestToInventory` | yes | yes |
+| `src/farmbench/engine/harvest.ts#combineLossFromSettings` | yes | yes |
+| `src/farmbench/engine/harvest.ts#headerMismatchOutcome` | yes | yes |
+| `src/farmbench/engine/harvest.ts#rockIngestionOutcome` | yes | yes |
+| `src/farmbench/engine/harvest.ts#drydownMoisture` | yes | yes |
+| `src/farmbench/engine/harvest.ts#moistureDiscountCents` | yes | yes |
+| `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes |
+| `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#shatterLossFactor` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` | yes | yes (advisory) |
+| `src/farmbench/engine/timing-curves.ts#contractSettlementMode` | yes | yes |
+| `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | yes | yes |
+| `src/farmbench/engine/drying.ts#estimateDrying` | yes | yes |
+| `src/farmbench/engine/drying.ts#safeStorageMoisture` | yes | yes |
+| `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` | yes | yes |
+| `src/farmbench/engine/drying.ts#grainNightShrinkLoss` | yes | yes |
+| `src/farmbench/engine/drying.ts#binEntryAllowed` | yes | yes |
+| `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes |
+| `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` | yes | yes |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | yes |
+| `src/farmbench/engine/storage-logistics.ts#binSpoilageLossBu` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` | yes | yes |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` | yes | yes |
+| `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes | yes |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes |
 
-## Replay and year-boundary assertions
+## Replay / year-boundary assertions (source-derived, not executed)
 
-These are source-derived assertions to be checked by any authorized probe; none was executed.
-
-1. **No stand reset at day 365/730.** `engine/clock.ts#advanceClock` increments `yearIndex`; `engine/crop-completion.ts#advanceFieldCrop` removes a stand only for an expired perennial. A search for `cropStand: undefined` writers found none for annual stands. Assert: the year-2 opening stand stage/GDD equals the year-1 close.
-2. **No phantom pounds.** An unharvested stand writes no inventory lot and no cash. Assert: inventory count and cash are unchanged across the boundary with the stand intact.
-3. **No double harvest.** The scheduler skips a `complete` order (`scheduler/index.ts:156`), the harvest lot id is derived from the order id, and the invariant uniqueness sweep rejects duplicate lot ids (`invariants.ts:1356, 1510`). Assert: a replayed completion call leaves inventory and the ledger unchanged.
-4. **No double seed debit.** `effectData.seedSettled` gates the seed posting (`scheduler/index.ts:1440–1500`). Assert one `seed` debit per order.
-5. **No hive double-post.** Deposit, refund and final settlement are once-keyed on the offer identity (`apiary-booking-fee.ts`). Assert one posting per key.
-6. **Ledger/finance parity.** `assertStateInvariants` requires ledger cash to equal `finance.cashCents`. Assert after every sale, storage loss and replant.
-7. **NAV continuity.** Year-2 opening NAV equals year-1 closing NAV; no reset posting exists.
-8. **Storage condition persists.** A lot's `storageQuality`, grade, moisture, `birdDamagePct` and `refusalReason` are unchanged by the rollover itself; only Night passes change them.
+- **Replay.** `applyHarvestCompletion` throws for a stand whose
+  `cropStand.cropId` no longer matches; `applyHarvestFieldChanges` clears the
+  stand, so a replayed completion cannot mint a second lot.
+- **Combine loss.** `hasCombineLossApplied` blocks a second Night charge.
+- **Harvest summary.** `fieldId:cropId:yearIndex` key plus
+  `assertHarvestSummaryState` rejects duplicates/reconciliation errors.
+- **Year boundary.** Day-365 Night runs `writeCarryOverFieldMarker` for marked
+  crops only; sunflower is absent from that map (F3). Annual sunflower stands
+  persist; late-harvest shatter floors at 0 so no phantom pounds mint.
+- **Storage.** `advanceWetHoldingClocks` and `advanceStoredCropQuality` operate
+  every Night and across year rollover; `siloHeatingRisk` fires only while the
+  oilseed lot is above its thresholds.
+- **Invariants.** `assertStateInvariants` is the load/replay boundary; this
+  browser did not invoke it.
 
 ## Explicit non-re-probed statements
 
-- No dispatcher call was made; no tool result is quoted as runtime evidence.
-- No test, lint, typecheck or `lat check` was run; no check-chain status is claimed.
-- No model provider was called.
-- Seed `1` only; seeds `2` and `3` were not run.
-- The hived-vs-unhived comparison, the dry-bean-predecessor comparison and the pounds-vs-bushel settlement comparison are source-derived, not executed.
+- No fixed-seed public-dispatcher probe was run; no authorization was supplied.
+- Seeds 2 and 3 were not executed; the 730-day and `realism_v1` runs were not
+  executed; no `sunflower` catalog reload at runtime was performed.
+- No test, lint, typecheck, `lat check`, full check chain or live provider was
+  run.
+- Any statement about realised NAV, cash, yield or price is source-derived
+  arithmetic, not a runtime measurement.
 
-## Cross-check of the prior audit
+## Historical-only items
 
-The prior sunflower report is historical. Its F1 (unharvested marker) is still open and is now SF-6; its F2 (pollination alert) is partially resolved by `fieldDecisionProjection` (4053) with the alert half open; its F3 (contract-discounted settlement) is intentional and remains a documentation duty. No prior finding is treated as current proof.
+Prior `prompt_results/` content is historical. The previous audit's F1–F11
+status on the current checkout is tabulated in `findings-and-fixes.md` →
+"Status of the previous audit's F1–F11": F1–F10 remain open, F11 resolves at
+the observation boundary. The entity-readiness SF-01..SF-14 items are
+historical and were not re-probed. See `findings-and-fixes.md` →
+"Resolved since prior audit".

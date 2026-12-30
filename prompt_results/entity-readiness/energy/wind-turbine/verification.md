@@ -1,37 +1,119 @@
-# Verification - wind turbine site (wind)
+# Verification — wind turbine site
 
-## What was verified
+Re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/energy-02-wind-turbine.md`.
 
-Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
+## Method
 
-This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
+1. Read the design docs first: `lat.md/enterprise-economics.md`,
+   `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/scoring.md`,
+   `lat.md/finance-night.md`, `lat.md/environmental-systems.md`,
+   `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+   `lat.md/tool-plumbing.md`, plus `README.md` and `CHANGELOG.md`.
+2. Traced the public surface from `TOOL_REGISTRY` through
+   `providerVisibleTools` / `availableToolsForState` / `exportToolSchemas`,
+   `validateToolArgs` + `normalizeToolArgKeys`, `invokeTool`/`invokeToolCore`,
+   each handler, its engine mutation, the `tick.ts#runTick` systems (notably
+   `systems.ts#settleEnergyAtYearEndNight` in the `finance` slot), observation,
+   scoring and `assertStateInvariants`.
+3. Checked caller sets for the named helpers and confirmed one registration per
+   energy tool (local import check for 7 tool names).
+4. Hand-checked a small set of pure boundary helpers (schema validation for
+   `convert_field_to_energy` / settlement tools; registry single-entry counts;
+   pure weather/wind arithmetic for the fixed seed). These are engine-level
+   source checks, not a public-dispatcher probe.
+5. No `bun test`, no check chain, no live model provider.
 
-## Source and corpus inspected
+## Evidence-class ledger
 
-Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
-
-Pack-specific source inspected:
-
-- `src/farmbench/engine/diversified-enterprises.ts`
-- `src/farmbench/engine/weather.ts#REGIME_SOLAR_WIND`
-- `src/farmbench/engine/power-system.ts#settlePowerExport`
-- `src/farmbench/tools/registry/diversification.ts`
-
-## Probes
-
-None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
-
-## Limits
-
-Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
-
-## Evidence classes used
-
-| Class | Used for |
+| Class | Use in this report |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates |
-| committed-artifact | catalog rows and checked-in reference artifacts |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs cited by the prompt notes |
+| `source-verified` | All behaviour claims, symbol anchors, registry/dispatcher/engine/mutation/invariant paths. |
+| `source-arithmetic` | Fixed-seed season wind/solar, kWh, floor counterfactual, payback, NAV-delta numbers computed from exported pure helpers/constants. |
+| `committed-artifact` | Committed tests cited in each stage (`tests/energy-settlement.test.ts`, `tests/unit/energy-fixes-weather.test.ts`, `tests/unit/energy-fixes-export.test.ts`, `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`). |
+| `runtime-probed` | None. |
+| `historical` | Prior finding IDs (EN-WIN-01, EN-WIN-R3) retained for tracking; status re-derived from source. |
 
-Back to the [pack index](README.md).
+## Fixed audit setup
+
+- Seed: `wind-audit-2026`
+- Ruleset: `realism_v1`, difficulty standard
+- Opening scenario: canonical `buildStartingState` (one 40-acre `F-001`, 10,000,000¢ cash)
+- Horizon: 365 days (year 0), then a repeat year 1
+- Year-0 climate regime: `neutral` (catalog draw for this seed)
+
+## Availability predicate
+
+None of the six wind-loop tools (`convert_field_to_energy`,
+`settle_energy_contracts`, `sell_power_export`, `settle_power_export`,
+`get_enterprise_status`, `get_power_status`) has a hidden state prerequisite
+beyond session admission, the `M/A/E` phase lock (readouts are `*`), and the
+standard opening-domain gate; none is marked placeholder or shadow-registered.
+`retire_enterprise` is likewise ungated.
+
+## Key source anchors checked
+
+| Authority | Exists |
+|---|---|
+| `engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES` | yes (line 95) |
+| `#ENERGY_ECONOMICS` | yes (99) |
+| `#ENERGY_METER_PROFILES` | yes (110) |
+| `#ENERGY_CONTRACTED_FLOOR_SHARE` | yes (121) |
+| `#ENERGY_GRID_EXPORT_SHARE` | yes (312) |
+| `#ENERGY_SETTLEMENT_DAYS` | yes (309) |
+| `#MAX_ENERGY_SITES` | yes (286) |
+| `#DIVERSIFIED_RESALE_SHARE` / `#DIVERSIFIED_DECOMMISSION_SHARE` | yes (295, 297) |
+| `#energyKwhForDay`, `#energyCapacityFactor` | yes (124, 136) |
+| `#windResourceMultiplier`, `#windSeasonMeanMs` | yes (160, 166) |
+| `#energyConversionQuote` | yes (182) |
+| `#convertFieldToEnergy` | yes (823) |
+| `#energySeasonSolarMjTotal` | yes (1035) |
+| `#settleEnergyContracts` | yes (1061) |
+| `#retireDiversifiedEnterprise` | yes (1640) |
+| `power-system.ts#POWER_BUY_CENTS_PER_KWH` / `#POWER_EXPORT_CENTS_PER_KWH` | yes (75, 72) |
+| `power-system.ts#catalogPowerPrices` | yes (84) |
+| `#applyPowerAvailabilityBucket` | yes (252) |
+| `#creditPowerExportMeter`, `#powerExportQuoteCents`, `#settlePowerExport` | yes (623, 700, 741) |
+| `weather.ts#DailyWeather`, `#dailyWeather`, `#REGIME_SOLAR_WIND`, `#weatherForRunDay` | yes (145, 460, 2244, 2109) |
+| `calibrated-weather.ts#AMES_ANCHOR` (solar 15.3) | yes (19) |
+| `observe-views.ts#solarMjToday` | yes (5695) |
+| `scoring.ts#structureWriteDownCents`, `#computeNav`, `#computeDetailedNav` | yes (467, 1141, 2045) |
+| `systems.ts#settleEnergyAtYearEndNight` | yes (146) |
+| `tick.ts#runTick` | yes (67) |
+| `state/invariants.ts` → `state/invariants-extra.ts#assertDiversifiedState` | yes (157, 292) |
+| `tools/registry/diversification.ts` energy tools + `get_enterprise_status` | yes (218, 289, 337, 349, 460, 701) |
+| `tools/registry/operations.ts#get_power_status` | yes (1045) |
+
+## Fixed-seed arithmetic record
+
+Evaluated the exported pure helpers (no dispatcher, no state mutation):
+
+| Seed | Year-0 regime | Mean wind (m/s) | Multiplier | Metered kWh/acre | Contracted cash | Total metered cash |
+|---|---|---:|---:|---:|---:|---:|
+| `wind-audit-2026` | neutral | 4.279 | 0.7132 | 13,120 | 52,480¢ | 104,960¢ |
+
+- Contracted floor = `160,000 × 0.4 × 0.5 = 32,000¢`; below-floor
+  counterfactual (multiplier 0.4): contracted cash 29,432¢ → floor pays 32,000¢.
+- 365-day NAV change (capital −1,400,000, liability −140,000, resale
+  +840,000, revenue +104,960) = **−595,040¢**.
+- Simple payback = 1,400,000 / 104,960 ≈ 13.34 years vs published 8.75.
+
+## Validation checks performed (engine-level, not dispatcher)
+
+- `validateToolArgs` accepts `convert_field_to_energy` with `technology` +
+  `fieldId` (or `field_id`) and optional `acres`.
+- `validateToolArgs` accepts forged `solarMj`/`windMs`/`year` on
+  `settle_energy_contracts` and `exportKwh`/`priceCents` on `sell_power_export`;
+  the handler does not read them.
+- `findTool` returns exactly one registry entry for each of the 7 cited energy
+  tools; `providerVisibleTools` includes each.
+
+## Limits / not verified at runtime
+
+- No fixed-seed run through `invokeTool`/`createSession` was executed (would
+  require explicit operator authorization). All such claims are source-only.
+- No second-year dispatcher run; second-year repeatability is derived from the
+  year-scoped once key and `lastSettledYearIndex` guard.
+- No storm event simulation; storm damage and repair behaviour is derived from
+  `events.ts` / `applyStructureWeatherDamage` / `repair_structure` source.
+- No tests were run; committed tests are cited only as existing artifacts.

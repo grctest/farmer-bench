@@ -1,68 +1,63 @@
-# Stage 3 — Stress
+# 03 — Stress
 
-Question: does a dry colony lose health and nectar gain through the published stress factor while
-forage is in dearth?
+Does a dry colony lose health and nectar gain through the published stress
+factor while forage is in dearth? Evidence: `source-verified` and
+`runtime-probed` (`probes/probe-stress.seed1.ts/.out`).
 
-**Answer: yes — a dry draw halves nectar and costs 0.5 health/tick, and drought-driven dearth
-adds its own 0.25 health/tick after a 28-tick grace — but the stress is a one-tick cliff and the
-stacking is undocumented.**
+## Design intent
 
-Design intent (`lat.md`): `lat.md/livestock.md#Apiary` documents the shared apiary gates
-(`FORAGE_DEARTH_GRACE_TICKS = 28`, `FORAGE_DEARTH_HEALTH_PER_TICK = 0.25`,
-`apiary-gates.ts:26,29`), and `lat.md/enterprise-economics.md#Apiary quality` documents
-`forageIndex`'s dearth floor (`FORAGE_DEARTH_FLOOR = 0.3`, `apiary-quality.ts:40`). It does not
-document water stress; the live constants are in `bees.ts`.
+`lat.md/livestock.md#Apiary` and `src/farmbench/engine/apiary-quality.ts`
+define the dearth floor (`FORAGE_DEARTH_FLOOR = 0.3`) and the drought
+desiccation factor; `src/farmbench/engine/apiary-gates.ts` publishes the
+dearth grace (`FORAGE_DEARTH_GRACE_TICKS = 28`) and its health debit
+(`0.25`/tick). The prompt expects a dry colony to lose health and nectar gain
+while forage is in dearth.
 
 ## What works
 
-- **source-verified** `bees.ts#consumeColonyWater` (128–138) returns
-  `nectarFactor = COLONY_WATER_STRESS_NECTAR_FACTOR` and
-  `healthLoss = COLONY_WATER_STRESS_HEALTH_PER_TICK` when `drawn < 1`, otherwise 1 and 0. The
-  constants are exported at `bees.ts:93` (0.5) and `bees.ts:95` (0.5).
-- **source-verified** the tick applies both: `bees.ts:1303` multiplies `nectarFlow` by
-  `water.nectarFactor` (so honey gain halves when dry), and `bees.ts:1339–1343` subtracts
-  `water.healthLoss` from `healthPct` (clamped at 0). Health feeds `updateColony`'s honey gain
-  (`bees.ts:418–423`) and the daily `valueCents` recompute (`bees.ts:1550–1556`).
-- **source-verified** dearth is drought-aware: `DROUGHT_DEARTH_SEVERITY = 0.6` (`bees.ts:96`) is
-  compared with tick drought severity (`bees.ts:1111–1121`: 0.8 event, 0.6 regime, up to 0.7
-  dry streak) or a bloom floor (`bloomMultiplier <= FORAGE_DEARTH_FLOOR`) at
-  `bees.ts:1273–1279`. `forageDearthTicks` increments under dearth and resets otherwise.
-- **source-verified** after 28 dearth ticks the colony also loses
-  `FORAGE_DEARTH_HEALTH_PER_TICK × (1 - bloomMultiplier)` health and ~0.1% population
-  (`bees.ts:1328–1337`); the projection's `forageDearth` flag uses the same grace
-  (`apiary-quality.ts:1082,1308`).
-- **source-verified** the stress and dearth reach the agent's view: `waterStressed` on all apiary
-  readouts (`foundation.ts:872`, `observe-views.ts:4444`, `apiary-quality.ts:1306`) and the water
-  alert with enabling tool (`bees.ts:863–871`).
+- **Nectar stress is live and halving.** `createApiarySystem` multiplies the
+  tick's nectar flow by `water.nectarFactor` (`src/farmbench/engine/bees.ts`,
+  the `((rules.daily_nectar_flow_kg * ... ) / 4) * water.nectarFactor`
+  expression). Probe (12 ticks, day 100–103, medium drought): dry honey
+  `0.03059 kg` vs watered `0.04552 kg` — the 4 starting litres cover 4 ticks,
+  the remaining 8 stress ticks yield half = `8/12 = 0.67×`. Over 40 ticks the
+  ratio is `0.086/0.161 = 0.535` (36/40 ticks stressed).
+- **Health debit is applied.** When `water.healthLoss > 0`,
+  `createApiarySystem` subtracts 0.5 from `colony.healthPct` after
+  `updateColony` (bees.ts line 1449–1453). Probe 12-tick: dry `88` vs watered
+  `92` — a difference of 4 = 8 stressed ticks × 0.5.
+- **Forage dearth responds to drought.** `forageDearth` is true inside the
+  nectar season when `droughtSeverity >= DROUGHT_DEARTH_SEVERITY (0.6)` or the
+  bloom multiplier is at `FORAGE_DEARTH_FLOOR`; after 28 ticks the colony
+  takes `FORAGE_DEARTH_HEALTH_PER_TICK * (1 - bloomMultiplier)` health debit
+  and a small population loss. Probe 40 ticks: `forageDearthTicks 40`,
+  `forageDearth: true`.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified — [Low]** one-tick cliff: `stressed = drawn < 1` (`bees.ts:131`). A colony at
-  0.99 L is fully healthy; at 0 L it takes the full 0.5 health and 0.5 nectar penalty, with no
-  graduated response to the shortfall fraction (F8).
-- **source-verified** water and dearth debits are independent and stack on a dry dearth day
-  (`bees.ts:1328–1344`); neither the docs nor the alert explains that a dry dearth day costs
-  both, so an agent cannot price the combined loss (F8).
-- **source-verified** there is no recovery bonus for a full tank beyond avoiding the loss, so the
-  only upside of watering is avoided damage (consistent with the lens, but worth stating).
-- **source-verified** stress touches honey *quantity*, not grade: the honey-grade adjustment in
-  NAV (`scoring.ts:662–668`) reads `colony.honeyGrade`, which water does not change (see
-  `05-profit.md`).
+| Id | Severity | Finding |
+|---|---|---|
+| M-03 | Medium | The water health debit is masked by `updateColony`'s blanket `+1` health/tick whenever mite load is at or below `MITE_HEALTH_DEBIT_THRESHOLD` (0.5). Net effect for a healthy colony is `+0.5` health/tick while dry; the probe shows health **rising** from 80 to 88 (dry) / 92 (watered) and ending 99.5 vs 100 in the 60-day window. A dry colony therefore never actually loses health unless mite load is already > 0.5. |
+| M-06 | Medium | A high-severity drought (severity 1.0) makes `droughtDesiccationFactor` zero (`max(0, 1 - 1.25 × severity)`), so `forageIndex = 0` and honey is zero for every colony. The water nectar factor (0.5) is unobservable during the worst drought, so the two lenses cannot jointly show a difference. |
+| L-03 | Low | Because stress begins only after the reserve is already empty (see 02-draw), a 4 L colony has one free tick before the 0.5 penalty applies. |
 
-## Fix
+## Fixes (exact symbols)
 
-- `src/farmbench/engine/bees.ts#consumeColonyWater`: return `requiredL` and a
-  `shortfallFraction = 1 - drawn / requiredL`, then set
-  `nectarFactor = 1 - (1 - COLONY_WATER_STRESS_NECTAR_FACTOR) * shortfallFraction` and scale
-  `healthLoss` the same way, so a partial refill has partial value.
-- `lat.md/livestock.md#Apiary`: document that water stress (`COLONY_WATER_STRESS_*`) and forage
-  dearth (`FORAGE_DEARTH_HEALTH_PER_TICK`) are additive, and that `forageIndex`'s
-  `FORAGE_DEARTH_FLOOR` is 0.3.
+- **M-03** — in `src/farmbench/engine/bees.ts#createApiarySystem`, suppress the
+  `updateColony` recovery (or apply the water debit before the recovery) while
+  `water.stressed` is true, or cap the net recovery below zero when stressed.
+  Alternatively move the water health term inside `updateColony` so one
+  authority owns the health transition.
+- **M-06** — floor the desiccation factor in
+  `src/farmbench/engine/apiary-quality.ts#droughtDesiccationFactor` (for
+  example `Math.max(0.1, ...)`) or let a hydrated colony partly offset it in
+  the apiary tick, so the water contract stays observable under a high drought.
+- **L-03** — see the 02-draw fix (`stressed` from post-draw reserve).
 
-## Resolved since prior audit
+## Verification evidence
 
-Confirmed here: the stress factor is applied to both nectar and health from the live colony tick,
-`waterStressed` is published, and dearth classification responds to drought severity. The
-earlier missing-stress-factor and non-drought-aware-dearth seams are resolved.
+`probes/probe-stress.seed1.ts` runs six counterfactual cases on seed `1`
+(12-tick stressed / no-drought and 40-tick stressed, each dry vs watered),
+using `createApiarySystem` + `runTick` for the full apiary tick. Raw output:
+`probes/probe-stress.seed1.out`.
 
-Evidence: **source-verified**; no runtime probe or test executed.

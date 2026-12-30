@@ -1,158 +1,52 @@
-# Findings and fixes - canonical replay farmer
+# Findings and fixes
 
-Severity: **Critical** = the central loop cannot be completed or verification is structurally always-failing; **High** = a sealed or documented guarantee is false in a way that affects evidence/publication; **Medium** = material gap with a workaround or limited blast radius; **Low** = documentation, dead code or hardening.
+Re-derived on 2026-12-29 from the current tree with fixed-seed (`seed 1`) probes and the committed seed-1 reference artifacts. Every finding cites a file/symbol pair with its live-caller chain or a probe observation.
 
-Counts: **Critical 1, High 5, Medium 9, Low 6** (21 findings).
+## F1 — Medium — the dispatcher's pre-call state-hash witness is dead on the public tool path
 
----
+- **What the contract claims:** a refusal or read leaves the caller able to prove "state before = after" on the wire; `ToolEnvelopeBase` publishes `stateHashBefore`/`navCentsBefore` "present only when the call left it unchanged" (`src/farmbench/runner/dispatcher.ts:328-331`).
+- **What the code does:** `invokeToolDispatch` caches every freshly executed envelope at `dispatcher.ts:1109` (`session.idempotency.set(cacheKey, final)`), then returns it. `invokeToolInternal` decides replay-vs-fresh by reference identity at `dispatcher.ts:1010` (`if (session.idempotency.get(cacheKey) === result) return result;`) — so **every fresh call takes the replay branch** and the decoration at `dispatcher.ts:1025-1030` is unreachable. The same bug applies to `cashBeforeCents`/`cashAfterCents`? No — that block is inside the failure-receipt branch before line 1010? It runs on line 1015-1024; only the "unchanged state" decoration after line 1025 is skipped.
+- **Evidence (`runtime-probed`, seed 1):**
+  - `get_observation` (read-only, state unchanged): envelope keys are `ok, status, code, data, stateHash, navCents, roundsUsed, roundsLeft, phaseClosing, availableTools`; `stateHashBefore === undefined`, `navCentsBefore === undefined`.
+  - `plant_field {}` (`VALIDATION_ERROR`, state unchanged): `stateHashBefore === undefined`.
+- **Impact:** an agent that obeys the design cannot prove a rejected action was a no-op from the response; it must call `get_observation` again and hold its own prior hash. This directly weakens the canonical-replay orientation lens.
+- **Fix:** in `invokeToolInternal` (`dispatcher.ts:1000-1030`), record whether the call was already cached **before** dispatch (`const wasCached = session.idempotency.has(cacheKey)` before `invokeToolDispatch`) and use that boolean, not object identity, to decide whether to decorate. Or delete the `set` in `invokeToolDispatch` and let `invokeTool` cache after decoration. Cover with a dispatcher test asserting `stateHashBefore === stateHash` on a fresh no-op read and a fresh `VALIDATION_ERROR`.
 
-## Critical
+## F2 — Medium — the 365-day canonical replay was not re-probed, and the committed seed-1 year is not profitable
 
-### F-01 - `replay --resume` can never verify a frame
+- **Evidence (`runtime-probed` + `committed-artifact`):**
+  - One simulated day (`advance_one_day`, seed 1) measured **15,659 ms** → a 365-day year is ≈95 minutes, impractical here.
+  - `docs/reference/scripted-year-baseline.json` seed 1: `outcome completed`, `terminalNavCents 12064668`, `profitCents -23045970`, `profitable false`, `harvestedCropLots 0`, `finalHash 362bcd64…`.
+  - `realism/bench/bench.json` seed 1 full-year: `finalStateHash a8713b8e…` (a different driver, so it does not reproduce the scripted reference hash).
+- **Impact:** the prompt's stage-8 question ("does a fixed-seed 365-day year show bit-identical replay and manifest verification") has no live proof in this environment, and the only committed seed-1 full-year artifact is an unprofitable year with zero harvests. "Run a profitable canonical replay year" is not supported by shipped evidence.
+- **Fix:** ship a committed `--seed 1` canonical-replay fixture (dispatcher scripted year with `stateHash`, manifest bytes hash and replay-frame fingerprint) and/or add a `--horizon-days <n>` flag to the dispatcher runner so a seeded sub-year can be replayed and kept byte-identical in CI. Record the expected hash in `docs/reference/` and assert it in `scripts/check-reference-year.ts`.
 
-**Where:** `src/farmbench/cli/commands/replay.ts#runReplayResume` (lines 189-299, comparison at 261-264).
-**Caller chain:** `src/farmbench/cli.ts#runCli` replay router -> `runReplay` -> `runReplayResume` -> `RunStoreReader.readSnapshotStates` (`run-store.ts` line 607) -> `parseSnapshotRow` (`snapshot-storage.ts` line 338).
-**Evidence:** `resumedStateHash = stateHash(session.run.state)` is the domain-prefixed `canonicalHash` (`engine/facade.ts` line 443), while `uninterruptedStateHash = target?.stateHash` is the stored raw `sha256HexUtf8(canonicalStringify(state))` (`snapshot-storage.ts` line 73, returned at line 359). They can never be equal for the same state. In addition `resumeAt = snapshots.at(-1)` is always the newest snapshot and the loop only advances forward, so a target at or before it is never replayed.
-**Impact:** `--strict` always reports "different" when a target frame exists, and can report "equal" without replaying anything when no target is given and the snapshot already carries the session's `marketRhythm` seam (`createSession` -> `enableMarketRhythm`, `engine/market-rhythm.ts` line 183). The documented strict-replay probe is meaningless; the only test of the path covers an error branch, not the verdict.
-**Fix:** resume from the snapshot at or before `--until-day`; compare canonical-to-canonical (recompute `canonicalHash(target.state)`) or raw-to-raw; refuse an out-of-range `--until-day`; add a test that replays a persisted run to an earlier day and asserts equality.
+## F3 — Low — `verifyRunManifest` does not bind `createdAt`
 
----
+- **What the code does:** `writeRunManifest` writes `createdAt: manifestTimestampFromClock(state)` (`src/farmbench/persistence/run-manifest.ts:88-101`), but `verifyRunManifest` only shape-checks `typeof record.createdAt === 'string'` (`run-manifest.ts:50-58,146-158`) and never recomputes it.
+- **Evidence (`runtime-probed`, seed 1):** rewriting `createdAt` to `1999-01-01T00:00:00.000Z` still returns `verifyRunManifest === true`.
+- **Impact:** the "sealed" manifest's timestamp is not sealed; a manifest can be silently edited while still verifying.
+- **Fix:** in `verifyRunManifest`, compare `manifest.createdAt === manifestTimestampFromClock(state)` (legacy manifests that hold a wall-clock value can be accepted only under an explicit legacy allowance). Add a unit test in `tests/unit/persistence/run-manifest.test.ts`.
 
-## High
+## F4 — Low — observation and replay frames expose opposite hash families with no crosswalk
 
-### F-02 - The canonical state hash never reaches an AI agent
+- **What the code does:** `get_observation` returns the domain-prefixed canonical hash (`tools/registry/observe.ts:362`), while `openReplayCursor` frames carry the raw SHA-256 family (`runner/replay-cursor.ts:98`, written by `snapshot-storage.ts:75-76`). `validity/state-identity.ts` documents the two families and `STATE_HASH_SURFACES`, but neither surface carries the other family.
+- **Evidence (`runtime-probed`, seed 1):** observation envelope `stateHash = 2fd19c9d…`; replay frame `stateHash = b5d9a0e5…` and `framesHashIsRawSha256 = true`, `framesHashIsCanonical = false`. `canonicalHash` (`2fd19c9d…`) ≠ `sha256HexUtf8(canonicalStringify(state))` (`c328fa…`).
+- **Impact:** an agent or verifier comparing an observation hash with a replay-frame hash sees a mismatch on an unchanged state and may conclude the replay diverged.
+- **Fix:** add `canonicalStateHash` (or `stateHashFamily`) to `ReplayFrame` in `runner/replay-cursor.ts`, and/or include `stateHashFamily: 'canonical'` in the `get_observation` data. Alternatively expose `stateIdentity` on both.
 
-**Where:** `src/farmbench/providers/conversation.ts#toolResultContent` (lines 122-145).
-**Caller chain:** `src/farmbench/providers/session.ts#runProviderDay` (line 1194 `appendBatchResults`) -> `toolResultContent`; the envelope is built by `src/farmbench/runner/dispatcher.ts#envelope` (line 727) with `stateHash` from `#snapshotCached`.
-**Impact:** `stateHash`, `status` and `stateHashBefore` are dropped before the model sees a tool result. No tool returns a state hash in `data` (`src/farmbench/tools/registry.ts` line 1211 is only a declarative output schema). The farmer cannot capture or compare the canonical hash. The human dashboard does show it (`lat.md/web-client.md#Outcome banner`).
-**Fix:** include `stateHash` (and `stateHashBefore` when present) in `toolResultContent`; add `stateHash`/`navBasis` to the `get_observation` payload.
+## F5 — Low — `buildFullReplayTimeline` has no agent-facing tool
 
-### F-03 - Two state identities with no crosswalk
+- **What the code does:** the only production caller is the `timeline` CLI (`src/farmbench/cli/commands/timeline.ts:83`); the other occurrences are `tests/unit/runner/replay-viewer.test.ts`.
+- **Impact:** an agent playing a season cannot itself verify the replay timeline through the public tool surface; it relies on an out-of-band CLI. The documented helper is reachable by operators, not by the farmer.
+- **Fix:** if in-season replay verification is part of the contract, expose a read-only `get_replay_timeline` / `get_replay_frame` tool over the persisted store (or document that replay verification is an operator/CLI-only guarantee). At minimum, record in `lat.md/runner-internals.md` that `buildFullReplayTimeline` is operator-only by design.
 
-**Where:** `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (line 73) and `src/farmbench/persistence/run-store.ts#writeOpeningImpl` (line 947) use raw SHA-256; `src/farmbench/engine/facade.ts#stateHash` (line 444), `src/farmbench/persistence/run-manifest.ts` (lines 92, 145) and `src/farmbench/season/attempt.ts` (line 661) use domain-prefixed `canonicalHash`.
-**Caller chain:** phase commits -> `commitPhaseImpl` -> `writeSnapshotImpl`; manifest write/verify -> `canonicalHash`.
-**Impact:** the same unchanged state has two published hashes; replay frames (`replay-cursor.ts` line 98) and sealed manifests disagree by construction. The one cross-family comparison is F-01.
-**Fix:** add a hash version/family column and compute both on read, or migrate persistence to `canonicalHash` with the raw digest kept as legacy; publish a `stateIdentity(state)` crosswalk; document which surface carries which family.
+## Non-findings (verified good)
 
-### F-04 - The season seal verifies itself, not the run
+- **No divergent state-hash path.** `facade.stateHash` (`facade.ts:447-449`) is a direct `return canonicalHash(state);` with no cache; `snapshot()`, `envelopeStateHash` (`dispatcher.ts:682-684`) and `get_observation` (`observe.ts:362`) all reach it. `canonicalHashCached` is `@intentional-unwired` (`canonical.ts:74-81`) and its digest equals the uncached path.
+- **No hash-valid/domain-invalid acceptance.** `verifyRunManifest` calls `assertStateInvariants(state)` (`run-manifest.ts:119`) and returns `false` on failure; the snapshot read path also calls it (`snapshot-storage.ts:378`). Probe: a ledger/cash-inconsistent but canonically hashed state is rejected on both paths.
+- **Manifest tamper detection.** Wrong `runId`, wrong `catalogHash`, changed state, rewritten `stateHash`, missing and malformed manifests all return `false` (probe).
+- **Replay determinism.** `buildFullReplayTimeline` is order-stable across repeated calls in one session and merges by tick → seq → id (`replay-cursor.ts:329-337`); frames carry the exact snapshot state hash.
+- **Re-run determinism.** Two independent seed-1 runs with the same action script produced identical step hashes, terminal hash, snapshot hash and byte-identical manifest JSON.
+- **Schema fallbacks are not permissive.** 526 tools total; 111 hand-written / 415 generated schemas, 0 permissive, 0 unknown (`get_validity_status` probe).
 
-**Where:** `src/farmbench/season/manifests.ts#readSeasonManifest` (lines 245-319).
-**Caller chain:** `src/farmbench/season/cli.ts#runSeasonCli` / `#runPilotReportCli` -> `readSeasonManifest` -> `verifyRunArchiveManifest` (`archive.ts` line 228).
-**Impact:** `attemptContentHash` is recomputed from the same recorded fields, and archive bytes are verified, but `attempt.stateHash` is never checked against `<runDir>/manifest.json` or the newest snapshot, `attempt.archiveDigest` is never compared with the verified archive root (the verifier returns only a boolean), and `archiveContentSeal` is never recomputed. A self-consistent manifest with a fabricated state hash or archive digest passes `readPublicationSeasonManifest`.
-**Fix:** in `readSeasonManifest`, read the run's `manifest.json`, require `attempt.stateHash === manifest.stateHash`, compare `attempt.archiveDigest` to the verified archive root (return the root from the verifier), and verify `archiveContentSeal` from `archive.json`. All are cheap file reads.
-
-### F-05 - The local attempt seal is not reproducible for the same seed
-
-**Where:** `src/farmbench/season/attempt.ts#executeAttempt` (lines 776-785) seals `archivePath` and `archiveDigest: archive.rootHash`; `archive.rootHash` comes from `src/farmbench/persistence/archive.ts#buildRunArchive` (lines 139-160) over `run.sqlite`, which contains wall-clock `created_at` values from `src/farmbench/persistence/run-manager.ts` (line 97), `src/farmbench/persistence/snapshot-storage.ts` (line 93) and `src/farmbench/persistence/run-store.ts` (lines 460, 711, 952, 1120).
-**Caller chain:** `executeAttempt` -> `writeRunManifest` -> `writeRunArchiveManifest` -> `buildRunArchive`; `archiveDigest` is in `SCORED_ATTEMPT_FIELDS` (`manifests.ts` line 67) -> `attemptContentHash` -> `archiveSeal`.
-**Impact:** two runs of the same seed produce different `attemptContentHash`/`archiveSeal`, contradicting `lat.md/season-workflows.md#Manifests and sealing` ("a seed's seal is reproducible across machines") and making the byte-for-byte manifest probe impossible. The docs elsewhere call the local seal operator-local, so the guarantee text is contradictory.
-**Fix:** remove wall-clock values from archived bytes (logical archive export or deterministic timestamps), or move `archivePath`/`archiveDigest` out of the scored core into a separate local envelope; persist the portable seal as an additive field and verify it on read.
-
-### F-06 - The only canonical replay-equality harness is dead scaffolding
-
-**Where:** `src/farmbench/engine/authorized-probe.ts#buildProbeDigest` (line 95), `#probeDigestsMatch` (line 122), `#recordProbeCall` (line 62), `#recordProbeTickHash` (line 80), `#assertProbeAuthorized` (line 22).
-**Caller chain:** none - no references in `src/`, `scripts/` or `tests/` (grep).
-**Impact:** the one primitive that records dispatcher calls + per-tick state hashes into a canonical digest and compares two replays is unreachable and untested. `lat.md/validity-evidence.md` says recording is gated by `assertProbeAuthorized`, but nothing wires it.
-**Fix:** wire a `replay --probe` (or a validity harness) that builds and compares probe digests for a fixed-seed run and its replay; or delete the module and the doc claim.
-
----
-
-## Medium
-
-### F-07 - Season manifest and report are wall-clock by default; a repeat season cannot be written
-
-**Where:** `src/farmbench/season/manifests.ts#createSeasonManifestBundle` (line 122-158), `#writeSeasonManifest` (lines 184-242); `src/farmbench/season/reports.ts#buildSeasonReport` (line 330).
-**Caller chain:** `season` CLI -> `orchestrateSeason` -> `writeSeasonManifest`; `buildSeasonReport` -> `writeSeasonReport`.
-**Impact:** `generatedAt` defaults to `new Date().toISOString()`; the exclusive write then rejects a second identical season ("already exists with different content"). `--manifest-at` is a workaround, not the default.
-**Fix:** derive `generatedAt` from the run clock or require it explicitly; keep it outside the sealed bytes.
-
-### F-08 - The text-only tool surface is silently capped at 200 names
-
-**Where:** `src/farmbench/providers/prompt.ts#visibleToolNames` (lines 321-371), `MAX_PROMPT_TOOL_NAMES = 200` (line 217), rendered at line 644.
-**Caller chain:** `buildDayPrompt` -> `visibleToolNames`; registry modules contain ~528 `order:` entries across 97 files.
-**Impact:** a text-only agent cannot discover most tools, and nothing says the list was truncated. Native tool callers are unaffected.
-**Fix:** disclose `(+N more)` and provide a `list_tools`/paged discovery tool, or raise the cap and bound by characters.
-
-### F-09 - The reference-year probe hashes a sanitized state copy
-
-**Where:** `src/farmbench/runner/scripted.ts#sanitizeCanonicalInput` (lines 85-122), used at lines 424-426 and 971-973 before `stateHash`.
-**Caller chain:** `scripts/check-reference-year.ts` -> `runScriptedFarmYears`; `docs/reference/scripted-year-baseline.json`.
-**Impact:** undefined properties/array items are dropped or nulled before hashing, so a state that `canonicalHash` would reject can still match the committed `finalHash`.
-**Fix:** hash the live state and let a canonical failure fail the probe; assert sanitize is identity.
-
-### F-10 - `runtimeReprobe` hash evidence cannot change its decision
-
-**Where:** `src/farmbench/validity/runtime-reprobe.ts#reprobeSeveritySample` (lines 68-84).
-**Caller chain:** `src/farmbench/validity/persona-lanes.ts#runPersonaLensSweep` (line 343).
-**Impact:** `beforeStateHash`/`afterStateHash` are recorded but `pass` is only `envelope.ok && code === expectedCode`; a read that mutates state or a phase advance that does nothing scores the same.
-**Fix:** add per-seam hash expectations and fail on disagreement.
-
-### F-11 - `reconcileManagedRunResult` republishes a persisted score without replay or seal
-
-**Where:** `src/farmbench/persistence/run-manager.ts#reconcileManagedRunResult` (lines 268-292); `readRunScore` -> `parsePersistedScore` (`persisted-json.ts` lines 191-226) checks arithmetic only.
-**Caller chain:** exported through `src/farmbench/public/persistence.ts`; no internal caller (grep of `src/` and `scripts/` finds only the definition and the barrel).
-**Impact:** a tampered but arithmetically consistent score row becomes a fresh result card with no archive/manifest/invariant check.
-**Fix:** verify the run manifest and archive first, and mark reconciled cards non-rankable or replay the opening/terminal states.
-
-### F-12 - `verifyRunManifest` lets non-`TypeError` invariant failures escape
-
-**Where:** `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` (lines 113-124).
-**Caller chain:** `src/farmbench/cli/commands/verify-run.ts#runVerifyRun` (line 37); `src/_elysia/app/src/routes/runs.ts` (lines 159, 866).
-**Impact:** the documented `boolean` contract holds for `TypeError` but a `RangeError` (out-of-domain value, the documented error shape) propagates. The CLI exits 1; the dashboard route and library callers see an exception.
-**Fix:** convert every invariant failure into a typed verdict (`{ok:false, reason}` or `PersistedDataError('INVALID_PERSISTED_DATA')`).
-
-### F-13 - A second identical attempt cannot coexist with the first
-
-**Where:** `src/farmbench/season/manager.ts#planSeasonAttempts` (line 142) sets a deterministic run id; `src/farmbench/persistence/run-directory.ts#createRunDirectory` (lines 91-99) reuses the directory; `src/farmbench/persistence/run-store.ts#createRun` (lines 343-361) inserts `run_meta` with that primary key.
-**Impact:** re-running the same season/model/seed/run number fails on a SQLite uniqueness error instead of producing a second artifact to compare.
-**Fix:** add an attempt-instance suffix, or refuse with a clear `RUN_ALREADY_EXISTS` and a documented fresh-directory path.
-
-### F-14 - The dispatcher's after-hash is identity-cached
-
-**Where:** `src/farmbench/runner/dispatcher.ts#snapshotCached` (lines 675-701); contrast `src/farmbench/engine/facade.ts#snapshot` (line 431) and `lat.md/design-decisions.md#Immutable state`.
-**Impact:** on a cache hit the envelope returns a stored hash without re-serializing, so an in-place mutation is invisible unless `FARMBENCH_VERIFY_CACHE=1` (which also enables deep-freeze in `finalizeRun`, `facade.ts` lines 88-93).
-**Fix:** hash uncached for envelope identity, or make the verification flag the default.
-
-### F-15 - The portable seal is produced by nothing and verified only by hand
-
-**Where:** `src/farmbench/runner/run-provenance.ts#portableProvenanceView` (lines 50-57, no caller); `src/farmbench/validity/production-verifiers.ts#verifyPortableSeal` (lines 174-188) invoked from `publish-gate.ts` only when `evidence.portableSeals.declaredSeal` is supplied.
-**Impact:** the cross-machine artifact the docs rely on is neither emitted nor persisted by any manifest or result record.
-**Fix:** write `portableSeal` into the attempt manifest as an additive field outside the local scored core, and recompute it in `readSeasonManifest`/`readPublicationSeasonManifest`.
-
----
-
-## Low
-
-### F-16 - `canonicalHashCached` has no production caller, and one doc says `stateHash` uses it
-
-**Where:** `src/farmbench/core/canonical.ts#canonicalHashCached` (line 78); only callers are `tests/unit/zz-todo-v3-contracts.test.ts` and `tests/unit/runner/manifest-reproducibility.test.ts`. `lat.md/persistence.md` line 35 says `stateHash` delegates to it; `src/farmbench/engine/facade.ts#stateHash` calls uncached `canonicalHash`, matching `lat.md/design-decisions.md#Immutable state`.
-**Fix:** correct the doc; delete the helper or mark it `@intentional-unwired`.
-
-### F-17 - A comment misstates the snapshot digest
-
-**Where:** `src/farmbench/persistence/snapshot-storage.ts` lines 69-73 ("canonicalHash = sha256 over the canonical string").
-**Caller chain:** `src/farmbench/runner/session-commit.ts#commitSessionPhase` -> `RunStore.commitPhase` -> `commitPhaseImpl` -> `writeSnapshotImpl`.
-**Fix:** state that the stored digest is the raw SHA-256 of the canonical string, distinct from the domain-prefixed `canonicalHash`.
-
-### F-18 - Non-enumerable own properties are hash-invisible
-
-**Where:** `src/farmbench/core/canonical.ts#encode` (line 198 uses `Object.keys`).
-**Caller chain:** every digest path, e.g. `src/farmbench/engine/facade.ts#stateHash` (line 444) -> `canonicalHash` -> `canonicalStringify` -> `encode`; same for `snapshots` and manifest writes.
-**Impact:** accessors and symbols are rejected, but a non-enumerable data property is silently omitted; two states differing only there hash identically.
-**Fix:** iterate `Object.getOwnPropertyNames` and reject non-enumerable data properties.
-
-### F-19 - `envelopeStateHash` duplicates `stateHash`
-
-**Where:** `src/farmbench/runner/dispatcher.ts#envelopeStateHash` (lines 665-672).
-**Fix:** import and call `src/farmbench/engine/facade.ts#stateHash`.
-
-### F-20 - The committed reference artifact is labelled with the wrong ruleset
-
-**Where:** `scripts/reference-year.ts` line 59 writes `ruleset: 'standard'`; `runScriptedFarmYears` -> `createRun` always resolves `realism_v1` (`lat.md/architecture.md#Rulesets and comparability`). If `standard` meant the difficulty tier, it is under the wrong key.
-**Caller chain:** `scripts/reference-year.ts` -> `computeReferenceAttempts` (`scripts/reference-year-common.ts`) -> `runScriptedFarmYears`; the artifact is verified by `scripts/check-reference-year.ts`.
-**Fix:** write the resolved `state.runConfig.rulesetId` (and difficulty separately) and regenerate the artifact.
-
-### F-21 - The typed state-envelope codec is test-only
-
-**Where:** `src/farmbench/engine/state/canonical.ts` and `src/farmbench/engine/state/model-canonical.ts` have no production caller; `src/farmbench/validity/authority-map.ts` (lines 120-127) describes `toCanonical` as serving "canonical persistence and digests".
-**Fix:** correct the authority rationale, or wire the codec at the persistence boundary if that was intended.

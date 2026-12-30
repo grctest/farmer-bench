@@ -1,62 +1,97 @@
-# Findings and fixes: waste duty
+# Findings and fixes
 
-Evidence: **source-verified** (current `src/` only). No runtime probe, no tests. Severity order: Critical > High > Medium > Low. No Critical findings.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/manure-06-waste-duty.md`.
 
-## F-WD-01 (High) — Two live Night paths both post spill inspection liability; one bypasses cap, rider and once-key
+Method: static source verification. Evidence class `source-verified` only — runtime behaviour was not re-probed.
 
-- **Where:** `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (`:452-542`, liability post at `:503-521`, `wasteInspectionOutcome` call at `:495`) and `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (`:487-798`, spill accrual at `:547-617`, second `wasteInspectionOutcome` call at `:710`). Both are live in the same Night phase: `runNightAutomations` is called unconditionally by `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (`:2307-2314`, scheduler slot 4), and `advanceWasteNightTick` is called by `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (`:168`), reached from `src/farmbench/engine/finance-system.ts#createFinanceSystem` (`:192`, finance slot 14).
-- **Why it matters:** for one uncontained spill, the automation path posts `spillSize × WASTE_SPILL_BASE_PENALTY_CENTS` (500c/unit) with `payOrAccrue(..., 'fines', fineCents)` and **no `onceKey`**, no `WASTE_NIGHT_LIABILITY_CAP_CENTS` clamp, no `pollutionRiderFor` netting and no `alreadyPostedCents` counter. The finance path separately posts `wasteNightLiabilityAccrualCents(...)` capped at 50,000c/tick and rider-netted, with a `wasteLiabilityStamp` and a per-spill `wasteLiabilityPostedKey` counter. The automation post is invisible to that counter, so the same spill is charged twice on the same night and the advertised "fines accruing once per due day" / capped-per-tick contract (`lat.md/environmental-systems.md#Night-bound inspection and advisory separation`) is false. Both paths also emit a `NOTICE-WASTE-INSPECTION-<year>-<day>` notice, whose second copy is only distinguished by `uniqueNoticeId` suffixing.
-- **Fix:** keep `wasteInspectionOutcome` in `automation.ts` as the sampling/notice reader but **remove the `payOrAccrue` liability posting** from `advanceWasteInspectionNight` (leave `fineCents` display-only in the notice), and make `advanceWasteNightTick` the single settlement authority. Alternatively, route both through `wasteNightLiabilityAccrualCents` with the same `wasteLiabilityStamp`/`wasteLiabilityPostedKey` so a shared `alreadyPostedCents` prevents the second post. Update `lat.md/environmental-systems.md` to name the single posting caller.
-- **Positive regression:** one uncontained reportable spill of quantity 2 on one night yields exactly one `fines` ledger debit of at most `WASTE_NIGHT_LIABILITY_CAP_CENTS` (and rider-net when active), with one `NOTICE-SPILL-*`/`NOTICE-WASTE-INSPECTION-*` pair and a `wasteLiabilityPostedKey` increment.
-- **Negative regression:** a contained spill (or no waste state) yields zero spill-liability ledger entries from either path; a replay of the same night does not increase `alreadyPostedCents` twice.
+Ranked: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-## F-WD-02 (High) — Pollution-rider cap is re-subtracted on every spill; one premium nets unlimited spills
+---
 
-- **Where:** `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` (`:929-943`, `return Math.max(0, penalty - cap)`), `#activatePollutionRider` (`:946-960`, persists only `{active, capCents}`), `#pollutionRiderFor` (`:963-974`), `#pollutionRiderPremiumCents`/`POLLUTION_RIDER_PREMIUM_RATE` (`:913-921`, one-time 10% premium), and `#wasteNightLiabilityAccrualCents` (`:319-353`, tracks `alreadyPostedCents` **per spill**, never cap consumption). Live riders are bought by `src/farmbench/tools/registry/manure.ts#manureToolEntries` `activate_pollution_rider` (`:850-923`), which refuses a second purchase with `ALREADY_ACTIVE`, and read by `advanceWasteNightTick` (`:555`, `:709`) and `src/farmbench/engine/observe.ts#buildObservation` (`:3874-3881`).
-- **Why it matters:** `capCents` is a lifetime cover amount economically, but is applied in full to every distinct spill. `wasteLiabilityPostedKey(spill.id)` is keyed per spill, so each new spill gets the full `penalty - cap` reduction for a single premium of `0.1 × cap`. The rider is economically exploitable and the advertised "absorbs spill penalties up to its cap" description overstates what one purchase does.
-- **Fix:** add `usedCents` (non-negative whole cents, `<= capCents`) to the `pollutionRider` state shape declared at `waste-system.ts:28-35` and validate it in `src/farmbench/engine/state/invariants-extra.ts` (`:2767-2776`). Change `pollutionLiabilityCents` to consume `Math.max(0, cap - usedCents)`; have `wasteNightLiabilityAccrualCents`/`advanceWasteNightTick` increment `usedCents` by the portion of cap actually consumed when a spill closes out; expose `remainingCents` from `pollutionRiderFor` and `buildObservation`.
-- **Positive regression:** rider with cap 20,000c and two 100-unit spills (50,000c each) → first liability 30,000c, second 50,000c, `usedCents` 20,000.
-- **Negative regression:** no rider → both spills at full 50,000c each, and a second `activate_pollution_rider` call returns `ALREADY_ACTIVE` with no further premium.
+## WD-01 — Critical — Spill liability is charged twice and repeats uncapped every Night
 
-## F-WD-03 (Medium) — `collect_waste` is not idempotent and re-charges the duty on a repeat call
+- **Where:** `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (lines ~470-560) + `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (lines ~536-600).
+- **What:** Every Night, `runNightAutomations` (`automation.ts:576`) runs `advanceWasteInspectionNight`, which computes `outcome.liabilityCents = pollutionLiabilityCents({ spillSize, riderActive: false })` and calls `payOrAccrue(..., 'fines', fineCents)` with no once-key and no per-spill/per-tick stamp. In the same Night, `finance-system.ts:190` → `covenantsNight` (`finance/lending-night.ts:237`) runs `advanceWasteNightTick`, which also accrues the same spill through `wasteNightLiabilityAccrualCents` (capped at `WASTE_NIGHT_LIABILITY_CAP_CENTS` per tick, tracked in `programsState.funds['waste_liability_posted:{id}']`). Result: the first Night double-charges, and every subsequent uncontained Night charges the full `spillSize × 500` again forever.
+- **Fix:** delete the cash charge from `advanceWasteInspectionNight` and leave only its notice (waste-system owns the liability), or make it read/write the same `wasteLiabilityPostedKey`/`wasteLiabilityStamp` marker and pass `pollutionRiderFor(state)`. Do not charge `outcome.liabilityCents` unchecked.
+- **Positive regression:** one reportable spill of quantity 10 → after one Night tick, cumulative `fines` debit equals `min(5000, 50_000)` once (5,000 c), not twice; after N uncontained Nights, cumulative ≤ 5,000 c.
+- **Negative regression:** with the spill contained via `contain_spill`, subsequent Night ticks add zero `fines` entries; a non-reportable spill (`quantity < 1`) adds none.
 
-- **Where:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` `collect_waste` (`:226-275`): after stamping `lastCollectionDay`/`lastCollectionYearIndex`, it calls `chargeWasteDuty(collected, state.clock, 'container_return')` at `:259-263` with **no `onceKey`** and no "already collected today" guard. `chargeWasteDuty` (`waste-system.ts#chargeWasteDuty :190-215`) forwards the missing `onceKey` straight to `postLedgerEntry` (`ledger.ts#postLedgerEntry :150`), so a second `collect_waste` call in the same day posts another 4,000c debit to `utilities`/credit to `cash`.
-- **Why it matters:** violates the "cash ... post once" and idempotency gates; a retry or an agent re-checking the collection loses cash with no new service.
-- **Fix:** pass `wasteChargeOnceKey('collection', `${state.clock.yearIndex}:${state.clock.day}`)` as the `onceKey`, and/or return `ALREADY_COLLECTED` when `waste.lastCollectionDay === state.clock.day && waste.lastCollectionYearIndex === state.clock.yearIndex`. Add the code to `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` if the new literal is used.
-- **Positive regression:** two `collect_waste` calls on the same day post one 4,000c ledger pair and one updated `lastCollectionDay`.
-- **Negative regression:** a `collected: false` call returns `NOT_COLLECTED` with no state change; a collection on a later day posts exactly one more charge.
+## WD-02 — High — `NOTICE_TO_COMPLY` deadline has no producer
 
-## F-WD-04 (Low) — Stale table premise: `waste duty` is not a storage kind or nutrient profile, and has no spread work order
+- **Where:** `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (fine sweep at ~622-673) and `NOTICE_TO_COMPLY_DAYS` (`:45`).
+- **What:** `advanceWasteNightTick` looks for a notice with `code === 'NOTICE_TO_COMPLY'` and charges `NOTICE_TO_COMPLY_DAILY_FINE_CENTS` after `noticeToComplyDeadline`. No code path in `src/` ever creates such a notice (only the two unit tests inject one). Therefore the 14-day deadline and its daily fine are unreachable for an agent. (`file_report` also has no `notice_to_comply` branch, so even a notice's `enablingTool: 'file_report'` would not clear it.)
+- **Fix:** add a producer, e.g. in `advanceWasteNightTick` (or `compliance.ts#sweepComplianceFilings`): when a reportable spill or missed duty exists without a hearing, emit one `NOTICE_TO_COMPLY` notice (dated, with `enablingTool`) and add a `file_report` branch that marks it complied. Then the existing fine sweep has a live source.
+- **Positive regression:** a state with an open reportable spill produces a `NOTICE_TO_COMPLY` notice; after 14 days past it, a night posts `NOTICE_TO_COMPLY_DAILY_FINE_CENTS`; after filing/compliance the fine stops.
+- **Negative regression:** no notice → no `NOTICE_FINE`; a notice within the 14-day window → no fine.
 
-- **Where:** `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (`:89-93`) contains only `pit`, `lagoon`, `stockpile`; `src/farmbench/engine/manure-application.ts#MANURE_PROFILE_BANDS` (`:37-66`) contains only `swine_liquid_pit`, `beef_solid_feedlot`, `dairy_liquid_slurry`, `poultry_dry_litter`; `manage_manure`'s hand-written schema enumerates the same three kinds (`src/farmbench/tools/registry/manure-storage.ts:40,188`). The 500c figure is `WASTE_SPILL_BASE_PENALTY_CENTS` (`waste-system.ts:42`), not a storage-kind field; the 11 duty kinds are `WASTE_DUTY_KINDS` (`waste-system.ts:89-101`) and `WASTE_DUTY_REGULATIONS` (`:814-866`). No `createManureWorkOrder` exists; `apply_manure` is a synchronous tool (`tools/registry/manure.ts#applyManure :216-832`).
-- **Why it matters:** the prompt's stage-1 identity gate ("`MANURE_STORAGE_KINDS`/`MANURE_PROFILE_BANDS` load `waste duty`") and stage-5 "real spread work order" premise cannot be satisfied as written; treating the templates as a defect would misdirect a fix into the wrong table.
-- **Fix:** correct the prompt/`lat.md` premise to state that `waste duty` is a `WasteDutyKind` priced by `WASTE_DUTY_REGULATIONS`/`wasteDutyCostCents` with `WASTE_SPILL_BASE_PENALTY_CENTS = 500`, that land return is the synchronous `apply_manure`/`applyFinishedCompost` path, and that `MAX_MANURE_FACILITIES = 12` bounds `manureStorage.facilities`. Only add a `waste_duty` storage kind if product truly requires a fourth physical facility type.
-- **Positive regression:** an audit that queries the duty catalogue finds 11 kinds in `WASTE_DUTY_KINDS` and 500c in `WASTE_SPILL_BASE_PENALTY_CENTS`; the three storage kinds remain unchanged.
-- **Negative regression:** a `manage_manure action=register kind=waste_duty` call is still refused with `VALIDATION_ERROR`, confirming the tables are not silently conflated.
+## WD-03 — High — Pollution-rider cap is reused per spill, and the automation path ignores it
 
-## F-WD-05 (Low) — `contain_spill` reads a duty selector its provider-facing schema does not declare
+- **Where:** `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` (~929-944), `#pollutionRiderFor` (~963), `src/farmbench/engine/automation.ts#advanceWasteInspectionNight`.
+- **What:** `pollutionLiabilityCents` computes `Math.max(0, penalty - cap)` with no consumed-cap state. A single premium therefore absorbs the full cap on every spill. `advanceWasteInspectionNight` never reads the rider (`riderActive` omitted → false), so the live automation notice/charge ignores the purchased cover entirely. This is the prompt's noted WD-01 caveat.
+- **Fix:** persist remaining cover (e.g. `extendedSystems.pollutionRider.remainingCapCents`) and decrement it when a spill is netted; return the used/remaining cap. Read `pollutionRiderFor(state)` in `advanceWasteInspectionNight` (or let WD-01's single owner do it).
+- **Positive regression:** activate a 10,000 c rider, produce two 10,000 c spills → first is absorbed, second is charged (cover consumed once).
+- **Negative regression:** an inactive rider (`POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0`) never reduces liability; the premium is posted once on `activate_pollution_rider`.
 
-- **Where:** `src/farmbench/tools/registry/operations.ts#contain_spill` (`:356-415`) reads `dutyKind`/`duty_kind` at `:388-395` to choose among `chemical_disposal`, `used_oil`, `tyres_batteries`, `plastic_twine` (otherwise `spill_cleanup`). `src/farmbench/tools/input-schema-fallbacks.json` entry `contain_spill` lists `spillId` but not `dutyKind`/`duty_kind`; the name is present only in the broad dispatch set `ALL_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1174`). `fallbackInputSchema` (`tools/registry.ts:435-465`) builds the provider schema from the per-tool list, so the selector is not advertised to native callers.
-- **Why it matters:** a provider-visible agent cannot deliberately select the correct published duty cost (2,500/3,000/1,500 vs 45,000c) even though dispatch would accept it — schema/handler parity gap.
-- **Fix:** add `dutyKind` and `duty_kind` to the `contain_spill` array in `src/farmbench/tools/input-schema-fallbacks.json` (and regenerate any checked-in schema manifest); confirm `mutationToolArgKeys` keeps `dutyKind` by mentioning duty selection in the tool description.
-- **Positive regression:** a native `contain_spill` call with `dutyKind: 'used_oil'` posts 2,500c and echoes `dutyKind: 'used_oil'`.
-- **Negative regression:** an unknown dutyKind still falls back to `spill_cleanup` at 45,000c (no invented price), and no `unsupportedArgs` rejection appears for the declared key.
+## WD-04 — High — `waste duty` is not a registered entity
 
-## F-WD-06 (Low) — "Insufficient spreader capacity" guard path is not modeled
+- **Where:** `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (`:87`), `src/farmbench/engine/waste-system.ts#WASTE_DUTY_REGULATIONS` (`:814`), `src/farmbench/engine/manure-application.ts#MANURE_PROFILE_BANDS` (`:38`).
+- **What:** The prompt expects `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` to "load `waste duty`". None does: `MANURE_STORAGE_KINDS` is pit/lagoon/stockpile; `MANURE_PROFILE_BANDS` has four species profiles; `WASTE_DUTY_REGULATIONS` has 11 keys, none named `waste_duty`. There is no registration tool, no duty capacity and no duty mass record. The actual entity is the static 11-duty `WASTE_DUTY_KINDS` table plus the optional `extendedSystems.waste` record.
+- **Fix:** either (a) add an explicit waste-duty record (kind, capacity, last collection) and a `register` path exposed through `manage_manure`/`get_waste_status`, or (b) retarget the prompt entity map / `lat.md` to the existing `WASTE_DUTY_KINDS` + `extendedSystems.waste` seam so the described "facility" is not expected.
+- **Positive regression:** if (a), a registered waste-duty record is returned by `get_waste_status` and bounded by a cap; otherwise, a doc/link check resolves the prompt's entity identity to `WASTE_DUTY_KINDS`.
+- **Negative regression:** an unknown duty kind is rejected with `VALIDATION_ERROR` and `allowed: [...WASTE_DUTY_KINDS]` (already true for `collect_waste`).
 
-- **Where:** `src/farmbench/tools/registry/manure.ts#applyManure` (`:216-832`) returns `laborMachineryAndSpreadingCost: 'not_modeled'` at `:819`; there is no spreader id/capacity check in `manure-storage.ts`, `manure-application.ts`, `soil-amendments.ts#applySoilAmendment` (`:222`) or the manure tool schemas (`input-schema-fallbacks.json` `apply_manure` has no `spreaderId`). The only spreader-gated order path is lime (`tools/registry-work-order-lime.ts`), which manure does not use.
-- **Why it matters:** stage 8 asks this guard to fail safely; today the relevant failure is `INSUFFICIENT_INVENTORY`/`CAPACITY_EXCEEDED` (acres), not spreader capacity. Materially misleading if advertised as a rejection path.
-- **Fix:** either add a state-derived spreader capacity check to `apply_manure` (bound `manureKg/acres` by an owned spreader's rated load, returning a registered code with an enabling tool to acquire/repair one), or record the omission explicitly in `lat.md/environmental-systems.md#Manure application` and drop the guard from the audit premise.
-- **Positive regression:** an over-capacity spread with a worn/absent spreader is rejected with a specific code and no soil/nutrient mutation.
-- **Negative regression:** a within-capacity spread still writes field N/P/K and an idempotent application record.
+## WD-05 — Medium — Provider schema parity gaps in waste tools
 
-## Resolved since prior audit
+- **Where:** `src/farmbench/tools/registry/operations.ts` (`get_waste_status` ~79, `collect_waste` ~231, `contain_spill` ~402); fallback tables in `src/farmbench/tools/input-schema-fallbacks.ts`.
+- **What:** The generated provider schema omits handler-accepted optional arguments: `collect_waste` advertises `collected` but not `duty`/`dutyKind`; `contain_spill` advertises `spillId` but not `dutyKind`/`duty_kind`; `get_waste_status` advertises `day` (from the recorded common key) while the handler returns `VALIDATION_ERROR: {field:'day', reason:'day is read from current farm state'}`.
+- **Fix:** add hand-written closed `inputSchema`s (or explicit per-tool fallback entries) for the waste tools matching their handlers, and drop `day` from `get_waste_status`.
+- **Positive regression:** a schema-valid `collect_waste { collected: true, duty: 'manure_storage' }` and `contain_spill { spillId, dutyKind: 'used_oil' }` pass validation; `get_waste_status { collectionDay: 3 }` passes.
+- **Negative regression:** `get_waste_status { day: 3 }` is rejected at the boundary with `VALIDATION_ERROR` and state unchanged; unknown duty is rejected with the allowed list.
 
-These were open or flagged in the earlier report in this folder and are **not** re-reported as current defects (all **source-verified**):
+## WD-06 — Medium — "Insufficient spreader capacity" is not modelled
 
-- **Prior F-01 / M-09 — rider priced but unobtainable.** `activate_pollution_rider` is a registered, provider-visible tool (`tools/registry/manure.ts:850-923`) that debits `pollutionRiderPremiumCents(capCents)` and persists via `activatePollutionRider`; `pollutionRiderFor` feeds `advanceWasteNightTick` (`:555,709`) and `buildObservation` (`:3874-3881`). The cap-consumption defect that remains is tracked as F-WD-02 above, not as "dead rider".
-- **Prior F-03 / M-05 — hardcoded invariant caps.** `src/farmbench/engine/state/manure-invariants.ts:8-10,358-361` and `src/farmbench/engine/state/invariants-extra.ts:71-73,1398-1401` now import and assert `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS` and `MAX_MANURE_HAULS` from `manure-storage.ts`.
-- **Night generation path live.** `advanceManureStorageNight` is called from `finance-system.ts:186`; `advanceWasteNightTick` from `finance/lending-night.ts:168`; `wasteInspectionOutcome` from `automation.ts:495` (and inside `waste-system.ts:710`).
-- **Guardrail helpers live.** `manureStorageSafe` has callers in `manure-storage.ts#manureAlerts:1200` and `tools/registry/manure.ts:619` (spread path); `manureReconciliation` in the Night fill (`manure-storage.ts:568`) and status read (`tools/registry/manure-storage.ts:221`).
-- **MMP filing invariant relaxed / construction review notice maps to `file_report`; setback/winter gates live** — confirmed in `manure-invariants.ts#assertManureManagementPlanState`, `waste-system.ts:622-677` (`enablingTool: 'file_report'`) and `tools/registry/manure.ts:559-633`.
-- **Prior M-06 stale table premise** is now explicitly captured as F-WD-04 rather than treated as an open code failure.
+- **Where:** `src/farmbench/tools/registry/manure.ts#applyManure` (~217), `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` (~979).
+- **What:** No spreader capacity/availability gate exists on the manure application paths; `apply_manure` returns `laborMachineryAndSpreadingCost: 'not_modeled'`. The prompt asks to enumerate an "insufficient spreader capacity" failure; there is none to reject. Spreader capacity exists only for lime work orders (`registry-work-order-lime.ts`).
+- **Fix:** add a spreader capacity check (e.g. a published kg/hour or loads-per-day budget derived from saved spreader equipment) that returns a specific code + enabling tool before touching soil nutrients/records, or document the deliberate omission in `lat.md`.
+- **Positive regression:** an application above the spreader budget is refused before `applyNutrients`, state unchanged.
+- **Negative regression:** an application within the budget still applies once with the computed efficacy.
+
+## WD-07 — Medium — Dead-stock overdue notice is gated on predation state
+
+- **Where:** `src/farmbench/engine/predation.ts` (~1024-1064) `if (herd.predation === undefined) continue;`, and `src/farmbench/engine/waste-system.ts:688-708`.
+- **What:** The `DEAD_STOCK_OVERDUE` notice loop skips any herd without a `predation` record (e.g. a herd never exposed to the predation pass), so a death past the 24–72 h window produces no dedicated notice until the random 3-of-11 inspection sample includes `dead_stock` (22,000 c).
+- **Fix:** run the dead-stock gate for every herd with death movements, using `deadStockDeadlineHours(deadStockConditionSeverity(...))` from persisted health, not the predation-only loop.
+- **Positive regression:** a herd without a `predation` record with an undisposed death older than the deadline emits `DEAD_STOCK_OVERDUE` with `enablingTool`.
+- **Negative regression:** a herd with a matching `dispose` task emits no overdue notice; disposing clears it.
+
+## WD-08 — Medium — Duplicate `WASTE_INSPECTION` notices
+
+- **Where:** `src/farmbench/engine/waste-system.ts` inspection block (~679-745) and `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (~550-560).
+- **What:** When both systems fire on the same Night, both build `NOTICE-WASTE-INSPECTION-${yearIndex}-${day}`; `uniqueNoticeId` turns the second into a suffixed duplicate id, so the observation carries two inspection notices for the same day.
+- **Fix:** give the two paths distinct, non-overlapping codes (e.g. `WASTE_INSPECTION` from waste-system only; automation emits a `WASTE_AUTOMATION_CHECK` or suppresses when a notice id exists) or dedupe by a shared per-day stamp.
+- **Positive regression:** one Night with an uncontained spill yields one `WASTE_INSPECTION` notice.
+- **Negative regression:** a clean Night yields none.
+
+## WD-09 — Low — Documented helpers with no live caller
+
+- **Where:** `src/farmbench/engine/waste-system.ts#nextCollectionDay` (`:148`), `#wasteDutyTotalCents` (`:477`), `#expiredProductApplied` (`:408`).
+- **What:** These are exported and re-exported (`public/engine.ts`, `public/engine-operations.ts`) but have no caller under `src/`. A helper without a live caller is not an implemented loop.
+- **Fix:** wire them to a live surface (e.g. `nextCollectionDay` into `get_waste_status` schedule projection; `wasteDutyTotalCents` into an `apply/cost` quote; `expiredProductApplied` into an input-expiry check) or remove the re-export and mark them advisory in `lat.md`.
+- **Positive regression:** if wired, the named read/tool returns the derived value and any failing case produces a specific code.
+- **Negative regression:** the helper cannot change settlement/cash by itself; no state write occurs from a read.
+
+## WD-10 — Low — Waste state is lazily created
+
+- **Where:** `src/farmbench/engine/waste-system.ts:487` (`extendedSystems?.waste` early return), `tools/registry/operations.ts` `collect_waste`/`record_spill`, `engine/water-operations.ts:1067`, `engine/crop-haul.ts:146,171`.
+- **What:** A fresh run has no `extendedSystems.waste`; both Night writers no-op and `get_waste_status` has no `lastCollectionDay` until the agent calls `record_spill`/`collect_waste` or a burst/haul spill creates it.
+- **Fix (document or seed):** create an empty waste record at run opening (or document that the first collection establishes the schedule).
+- **Positive regression:** a fresh run's `get_waste_status` returns a documented default due day with `collectionDaySource: 'published_interval'` (already true) and `extendedSystems.waste` is initialized if intended.
+- **Negative regression:** uninitialised state does not throw and the Night tick is a no-op.
+
+---
+
+## Notes
+
+- Prior report contents were replaced: this run re-derives findings from the current tree only.
+- Runtime probes (fixed-seed dispatcher runs) were not performed in this pass, so no finding is claimed as runtime-probed.
+- Cross-checked against the prompt's current implementation notes: `advanceWasteNightTick` live from `finance-system.ts`, `pollutionRiderPremiumCents`/`activatePollutionRider` live, `manureStorageSafe`/`manureReconciliation` live, and WD-01's rider-cap caveat are all confirmed from source.

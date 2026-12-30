@@ -1,298 +1,130 @@
-# Findings and fixes - grain storage and drying
+# Findings and fixes
 
-Severity scale: Critical / High / Medium / Low. Every finding cites current
-source; prior reports in this folder are historical leads only.
+Re-derived on 2026-12-28 from the current tree for `prompts/consequences/equipment/06-grain-storage-and-drying.md`. All findings are **source-verified**; no runtime probe was executed.
 
 ## Resolved since prior audit
 
-The prior equipment audit left three findings (F-06-01, F-06-02, F-06-03).
-Status against current source:
-
-- **Prior F-06-01 (dryer service unreachable) - STILL OPEN** as F-06-01 below.
-  `serviceDryer`/`dryerServiceAdjustedBatch` still have no caller, and no path
-  creates the persisted dryer they operate on.
-- **Prior F-06-02 (confined-space gate) - PARTIALLY RESOLVED.**
-  The crusted-grain half is resolved: `src/farmbench/engine/bin-entry.ts#performBinEntry`
-  (lines 207-209) now derives `crustedGrain` from the lot itself
-  (`wetHoldingLimitHours !== undefined && wetHoldingHours > wetHoldingLimitHours`)
-  and passes it to `binEntryAllowed`, so a crusted lot is refused even though
-  `resolveBinEntrySafety` still reports the literal `false` and echoes caller
-  attestations. The oxygen half remains open as F-06-03.
-- **Prior F-06-03 (bin-prep freshness shorter than a crop year) - STILL OPEN**
-  as F-06-08, with the additional year-scope evidence that
-  `binPrepStampMatchesYear` rejects a stamp from the previous year regardless of
-  elapsed days.
+| Prior id | Prior claim | Current status | Evidence / implementing symbol |
+|---|---|---|---|
+| F-01 | `scenario.ts#STRUCTURES` present but not exported | **Resolved — not a defect** | `STRUCTURES` is a module-local opening table fully consumed by `buildStartingState` (`src/farmbench/engine/scenario.ts#STRUCTURES`, `#buildStartingState`). No external caller needs an export; the anchor resolves correctly. |
+| F-02 | `machinery-repair.ts#repairStructureToolEntries` had no reference beyond declaration | **Resolved — live through `repairToolEntries`** | `repairToolEntries` contains the `repair_structure` entry and is spread into `machinery.ts#machineryToolEntries`; `repairStructureToolEntries` is a filtered reference symbol, not the dispatch path. Tool is live and tested by registry construction. |
 
 ## Findings
 
-### F-06-01 - High - Dryer fixed-asset lifecycle is unreachable
+### F-01 — High — Dryer-service derate and repair helpers have no public caller
 
-- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts#serviceDryer`
-  (L2607), `#dryerServiceAdjustedBatch` (L2492),
-  `DRYER_SERVICE_COST_CENTS` (L2473);
-  `src/farmbench/tools/registry/storage.ts#dryerIsServiced` (L586),
-  `#dryBatch` (L1151), `#refuelDryer` (L635);
-  `src/farmbench/engine/machinery.ts#dryerResaleValueCents` (L2067),
-  `#dryerAuctionSettlement` (L2085), `#withDryerDisposed` (L2096);
-  `src/farmbench/engine/automation-effects.ts#autoGrainDrying` (L781);
-  `src/farmbench/engine/scenario.ts#buildStartingState` (L540-833).
-- **Caller chain:** none for service, derate, or disposal. `manage_storage`
-  actions are only `prep_bin`, `assign_bin_observer`, `bait`, `bin_prep_status`,
-  `enter_bin`, `dry_batch`/`dry`, `aerate`, `hold_flowers`, `protect_clamp`,
-  `refuel_dryer`, `move`, `estimate` (`storage.ts#storageToolEntries` L2344-2404).
-  `dry_batch` calls only `dryerIsServiced`; on failure it returns `DRYER_BROKEN`
-  with `enablingTool: 'repair_infrastructure_asset'`, but a dryer is not an
-  InfrastructureAssetKind (`INFRASTRUCTURE_ASSET_KINDS` L162-176), so that tool
-  can only answer `UNKNOWN_ID`. `refuel_dryer` requires `state.dryer` to exist.
-  The Night controller `autoGrainDrying` also requires `state.dryer` and tells
-  the agent to "repair it with manage_storage", which has no such action.
-  `buildStartingState` never writes `dryer`, no tool writes a new dryer, and
-  `build_structure` kinds are `barn`, `machine_shed`, `grain_bin_hopper`,
-  `flower_cooler` only. Repo-wide search finds the definitions of
-  `serviceDryer`/`dryerServiceAdjustedBatch` only (one UX report mentions the
-  gap).
-- **Persisted before/after:** a restored state carrying
-  `dryer: { outOfService: true }` (or condition 0) stays that way forever:
-  `dry_batch` is refused on every call, the Night controller idles, and the
-  asset cannot be serviced, sold, or disposed. A state with no dryer stays
-  no-dryer: `dry_batch` runs on provisional capacity and `refuel_dryer` refuses
-  with `PRECONDITION_FAILED` ("no persisted dryer to refuel").
-- **Ledger/NAV effect:** the 15,000-cent repair never posts and the dryer's
-  `fullResaleValueCents` can never be realized through
-  `dryerAuctionSettlement`/`withDryerDisposed`, so NAV can carry a dryer value
-  that no path converts to cash. The 900,000-cent `grain_dryer_controller`
-  automation can be purchased (60-acre minimum) while no dryer can exist, so its
-  Night rule always records `AUTOMATION_NO_DRYER`.
-- **Evidence class:** source-verified.
-- **Exact fix:** (1) add `manage_storage` action `service_dryer` calling
-  `serviceDryer` behind a once key `dryer-service:<dryerId>:<year>:<day>`;
-  (2) change the `DRYER_BROKEN` data to
-  `enablingTool: 'manage_storage', enablingAction: 'service_dryer'`;
-  (3) call `dryerServiceAdjustedBatch` from `dryBatch` so condition derate,
-  fuel starvation and commercial overflow settle; (4) give the dryer a public
-  acquisition path (an `equipment.json` dryer machine id or a
-  `build_structure` kind) **or** delete the dead asset/controller; (5) add a
-  disposal action using `dryerAuctionSettlement` + `withDryerDisposed` behind a
-  once key.
-- **Regressions:**
-  - Negative: `manage_storage {action:'dry_batch', lotId:'L-wet'}` with
-    `state.dryer = {id:'DRYER-1', outOfService:true, ...}` -> code
-    `DRYER_BROKEN`, `enablingTool: 'manage_storage'`, ledger length unchanged.
-  - Positive: `manage_storage {action:'service_dryer'}` -> one
-    `repairs` debit / `cash` credit of 15,000; a second call on the same tick
-    posts nothing; the next `dry_batch` runs and burns fuel.
-  - Negative: `manage_storage {action:'refuel_dryer'}` with no dryer ->
-    `PRECONDITION_FAILED` and no ledger entry.
-  - Positive disposal: `manage_storage {action:'sell_dryer'}` -> auction net
-    posted once, `state.dryer` removed, `computeNav` falls by the removed asset
-    and rises by the net cash; second call is a no-op.
+- **Where / symbols:** `src/farmbench/engine/infrastructure-assets.ts#dryerServiceAdjustedBatch`, `#serviceDryer`, `#DRYER_SERVICE_COST_CENTS`, `#DRYER_OVERFLOW_COMMERCIAL_SCHEDULE`; `src/farmbench/tools/registry/storage.ts#dryBatch`, `#resolveDryer`, `#MANAGE_STORAGE_ACTIONS`.
+- **Caller chain:** `manage_storage action=dry_batch` → `dryBatch` → `dryerIsServiced` (only `outOfService`/`conditionPct <= 0` refusal) → `planDryerBatch`. No registry tool or `manage_storage` action invokes `dryerServiceAdjustedBatch` or `serviceDryer`; no action exposes `service_dryer`.
+- **Persisted state effect:** A persisted dryer never receives a `conditionPct`-based `serviceFactor` derate and never gets the fuel-starved `commercial_drying` overflow disposition. `serviceDryer` never clears `outOfService`/condition and never posts its 15,000¢ repair. On the opening farm `state.dryer` is absent (provisional path), and `set_drying_temp` creates a dryer with no `conditionPct`/`outOfService`, so a broken dryer cannot arise from public tools; if a seeded/imported dryer has `outOfService: true`, `dry_batch` refuses `DRYER_BROKEN` and there is no way to repair it.
+- **Ledger / NAV:** No `repairs` 15,000¢ posting occurs from `service_dryer`; no service-factor capacity loss is priced. The output of `dryerServiceAdjustedBatch` (accepted/overflow/commercial fee) is never settled.
+- **Evidence class:** `source-verified` (caller graph).
+- **Exact fix:**
+  1. Add `service_dryer` to `MANAGE_STORAGE_ACTIONS` and dispatch `serviceDryer(state, state.clock)` in `storage.ts`, with cash precheck and an `enablingTool: 'manage_storage'` result. Publish `DRYER_SERVICE_COST_CENTS`.
+  2. Replace the hand-rolled service gate in `dryBatch` with `dryerServiceAdjustedBatch` output for capacity (`effectiveCapacityBuPerHour = capacity * serviceFactor`), fuel starvation, `overflowDisposition` and `commercialFeeCents`; post the commercial fee with a `dryerBatchFeeOnceKey(batchId)`-style once key.
+  3. Add an invariant test that `serviceDryer`'s repair is once-only and that `outOfService` is cleared.
+- **Positive regression:** After a persisted dryer is marked `outOfService: true`, `manage_storage action=service_dryer` posts exactly 15,000¢ (`repairs` debit / `cash` credit), sets `conditionPct: 100`, clears `outOfService`; subsequent `dry_batch` succeeds. Assert `ledger` once and `dryer.conditionPct === 100`.
+- **Negative regression:** With insufficient cash, `service_dryer` returns `INSUFFICIENT_FUNDS` and leaves `state.dryer.outOfService === true` with no ledger change; a second `service_dryer` at full condition is a no-op with zero cost. Before the fix, assert the gap: no tool action dispatches `serviceDryer` (caller search has no hits).
+- **Related note:** `dryerServiceAdjustedBatch` also derives provisional litres from `dryerProvisionalFuelLitresPerBu()`; `resolveDryer` currently uses the mismatched 0.02 L constant (F-06).
 
-### F-06-02 - High - Pest-contaminated lots settle at spot/elevator without the buyer gate
+### F-02 — High — Pest contamination is not a universal outlet/collateral gate
 
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate`
-  (L615), `#advanceStoragePestsNight` (L439), `#baitStoragePests` (L513);
-  `src/farmbench/engine/crop-haul.ts` (L538, the only gate caller);
-  `src/farmbench/engine/markets.ts#spotQuoteForLot` (L843),
-  `#sellSpotLot` (L932); `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-  (L476); `src/farmbench/engine/drying.ts#effectiveGradeForLot` (L1382);
-  `src/farmbench/tools/registry/logistics.ts` (settle path, ~L1473).
-- **Caller chain:** Night `advanceStoragePestsNight` grows the structure
-  population (+2, +2 more if warm/moist, capped 100) and at
-  `STORAGE_PEST_SPREAD_THRESHOLD` (40) stamps `pestContaminated` on every
-  co-stored positive lot plus a `STORAGE_PEST_SPREAD` notice. The only reader of
-  the stamp is `storagePestBuyerGate`, called from haul completion. `sell_spot`
-  -> `sellSpotLot` -> `spotQuoteForLot` -> `effectiveGradeForLot` (which never
-  reads `pestContaminated`) -> `settledLotPriceCents` (which never reads it);
-  `settle_elevator` likewise. The hauled received lot (`crop-haul.ts` L577-666)
-  carries grade, moisture, DON, heat damage and storage quality but not
-  `pestContaminated`.
-- **Persisted before/after:** before, `lot.pestContaminated === true` with a
-  pest population >= 40 in its structure. After `sell_spot`, the lot is removed
-  and cash is credited at the normal grade price; no refusal record is written.
-  After a paid bait, the flag clears.
-- **Ledger/NAV effect:** the spot sale credits `crop_sales`/`cash` at full
-  grade value and avoids the 4,000-cent `storage`/`cash` bait debit; the
-  contamination has no NAV or price effect outside the haul path.
-- **Evidence class:** source-verified.
-- **Exact fix:** consume `storagePestBuyerGate` (or cap to `sample` in
-  `effectiveGradeForLot`) in every outlet: `sellSpotLot`, `settle_elevator`,
-  market-channel/direct sales, donation/feed diversion and collateral; carry the
-  flag onto received elevator lots.
-- **Regressions:**
-  - Negative: after a Night with population 40, `sell_spot {lotId}` -> refused
-    `PEST_CONTAMINATED_LOT` with `enablingTool: 'manage_storage'`; cash and
-    inventory unchanged.
-  - Positive: `manage_storage {action:'bait', structureId}` -> 4,000-cent
-    posting once, flag cleared, then `sell_spot` settles at the engine quote.
-  - Negative: a second bait the same day -> `PRECONDITION_FAILED`, no second
-    debit.
+- **Where / symbols:** `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate`, `#pestContaminated`; `src/farmbench/tools/registry/market-channels.ts#sell_direct`; `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`, `#limitOrderFillHandling`; `src/farmbench/engine/lender.ts#collateralOutletLotDecision`; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`.
+- **Caller chain:** The only live gate is `crop-haul.ts` at `haul_load` completion (`storagePestBuyerGate`). `sell_direct` accepts grain channels (`direct_csa` includes corn, soybean, winter_wheat, dry_bean, canola) and never reads `pestContaminated`; `settleLimitOrdersNight` accepts lot fills without `storagePestBuyerGate`; `collateralOutletLotDecision` calls `lotGradeHoldQuarantineBlock` only, and that block has no pest branch.
+- **Persisted state effect:** A lot with `pestContaminated: true` after `advanceStoragePestsNight` (population ≥ 40) is refused at `haul_load` with `PEST_CONTAMINATED_LOT` and left unsold, but can still be sold by `sell_direct` or a Night limit fill, and can be pledged as collateral at full `valueCents` (no pest markdown). This is the N8 laundering path.
+- **Ledger / NAV:** The bypassing sale posts cash via `settleLot`/`sellSpotLot` and removes the contaminated lot; the collar/NAV carries full `valueCents` until sale. A `bait` at 4,000¢ is avoided.
+- **Evidence class:** `source-verified` (caller graph + absence of call).
+- **Exact fix:**
+  1. Add a pest branch to `lotGradeHoldQuarantineBlock` or add `storagePestBuyerGate` to `effectiveGradeForLot`/`settledLotPriceCents` so every outlet sees the same refusal. Also add it to `collateralOutletLotDecision` (pledge zero) and to `limitOrderFillHandling` (block with `PEST_CONTAMINATED_LOT`, `enablingTool: 'manage_storage'`).
+  2. Keep `haul_load`'s existing gate; it can delegate to the shared block.
+- **Positive regression:** With `pestContaminated: true`, `sell_direct` on `direct_csa` for corn returns `PEST_CONTAMINATED_LOT` with unchanged lot quantity/value; `settleLimitOrdersNight` does not fill; `collateralOutletLotDecision` returns `allowed: false, valueCents: 0` with `disposal` naming `manage_storage`. After `manage_storage action=bait`, all three proceed and the once-charged 4,000¢ ledger entry is present.
+- **Negative regression:** A clean lot with `pestContaminated` absent passes all three gates; a lot with only `pestContaminated` false and no bait still sells normally. Before the fix, assert the gap: `sell_direct` on a contaminated lot succeeds.
 
-### F-06-03 - Medium - Oxygen probe has no writer; bin entry defaults to safe air
+### F-03 — Medium — Repeated `enter_bin` can compound dust/fire loss on the same lot/day
 
-- **File/symbol:** `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety`
-  (L61-126), `BIN_ENTRY_SAFE_OXYGEN_PCT` (L39);
-  `src/farmbench/tools/registry/infrastructure.ts#resolveBinEntryInput` (L83);
-  `src/farmbench/tools/registry/storage.ts#enterBin` (L1026),
-  `#assignBinObserver` (L1056, writes only `standbyObserverId` at L1104-1107).
-- **Caller chain:** `bin_entry` and `manage_storage action=enter_bin` ->
-  `resolveBinEntryInput` -> `resolveBinEntrySafety` -> `performBinEntry` ->
-  `binEntryAllowed`. `extendedSystems.binEntrySafety.oxygenPct` is read but no
-  tool writes it; the only writer of any field is `assignBinObserver`.
-- **Persisted before/after:** no probe -> `oxygenPct` 21 with source
-  `engine_safe_air_default`; the oxygen leg of the gate can never fail, even in
-  a bin whose lot has high wet-holding / heating risk.
-- **Ledger/NAV effect:** none directly; the safety incident and entry record
-  are the consequence, and an unsafe entry avoids the denial path.
-- **Evidence class:** source-verified.
-- **Exact fix:** expose a paid oxygen-test action (or require a persisted probe
-  reading) and fail closed when unknown; keep the lot-derived crust check.
-- **Regressions:**
-  - Negative: no persisted probe -> entry refused or requires a paid test.
-  - Positive: persisted `oxygenPct: 18` -> `ENTRY_DENIED` with the oxygen
-    reason; persisted `oxygenPct: 20.9` + harness + standby observer -> `OK`.
+- **Where / symbols:** `src/farmbench/engine/bin-entry.ts#recordBinEntry`, `#BIN_DUST_FIRE_LOSS_SHARE`, `#BIN_DUST_FIRE_QUANTITY_LOSS_SHARE`; `src/farmbench/tools/registry/storage.ts#enterBin`.
+- **Caller chain:** `manage_storage action=enter_bin` → `authorizeStorageEntry` (dust advisory/refusal; no per-day loss stamp) → `performBinEntry` → `recordBinEntry`. When risk index > 60 and entry is allowed, each call posts a `losses`/`inventory` ledger entry and removes 2% quantity + 10% value, appending a `BinEntryState` record but never checking/consuming a once-per-day stamp.
+- **Persisted state effect:** On a high-risk lot (e.g., 22% moisture, high dust), N allowed entries in one day apply N×(10% value + 2% quantity); up to `MAX_BIN_ENTRIES = 40` entries are retained, so the lot can be nearly destroyed in one phase. There is no counter reset or once-key on the ledger post.
+- **Ledger / NAV:** Each repeat posts a fresh `losses` debit / `inventory` credit; state falls below the true single-entry consequence.
+- **Evidence class:** `source-verified`.
+- **Exact fix:** Add a day/lot idempotency stamp (e.g., `lastDustFireEntryYearIndex/Day` on the lot or a `dust-fire:<lotId>:<year>:<day>` once key) so `recordBinEntry` applies the hazard loss at most once per lot per day; still record subsequent successful entries as history but with zero additional loss.
+- **Positive regression:** Two back-to-back `manage_storage action=enter_bin lotId=L-X` calls on the same high-risk lot/day produce one dust/fire ledger posting and one quantity loss; the second returns `OK` with `dustFireLossApplied: false` and unchanged quantity/value.
+- **Negative regression:** A different lot or a new day applies one fresh loss; an entry below the 60 threshold never posts a loss.
+- **Worst-case bound:** Without the fix, 40 calls × 2% quantity = 80% quantity loss plus 10% value loss each; with the fix the one-night bound is 2% quantity / 10% value.
 
-### F-06-04 - Medium - Dust cleanup and the dust entry gate have no caller
+### F-04 — Medium — `clean_bin` can be repeated for no benefit while still charging 7,500¢
 
-- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts#cleanStorageStructure`
-  (L2209), `#authorizeStorageEntry` (L2119), `#storageDustStatus` (L2076),
-  `applyStorageNightTail` (L3333); `src/farmbench/tools/registry/storage.ts#enterBin`
-  (L1026); `src/farmbench/tools/registry/infrastructure.ts#get_bin_safety_status`
-  (L508).
-- **Caller chain:** `manage_storage enter_bin` -> `enterBin` ->
-  `performBinEntry` directly; it never calls `authorizeStorageEntry`. The Night
-  tail raises the dust advisory and the explosion draw. `cleanStorageStructure`
-  is the only writer of `lastDustSweepYearIndex/Day`, and it has no caller
-  (only its definition and the explosion notice text mention it). The dust
-  notice's `enablingTool` is `repair_infrastructure_asset`, which restores
-  condition/failed state but does not reduce dust load (dust derives from lot
-  moisture, wet hours and oilseed class).
-- **Persisted before/after:** a 24%-moisture corn lot gives dust load
-  `(24-14)*6 = 60`, at the refusal threshold. The 7,500-cent cleanup and the
-  25-point sweep credit can never be bought; the only real mitigation is drying
-  or moving the grain. Entry proceeds with no dust refusal (the separate
-  `recordBinEntry` dust/fire loss can still fire above its own risk threshold).
-- **Ledger/NAV effect:** the 7,500-cent `storage`/`cash` cleanup never posts;
-  explosions still post 25,000-cent liability plus lot loss.
-- **Evidence class:** source-verified.
-- **Exact fix:** route `enter_bin` through `authorizeStorageEntry`; add
-  `manage_storage action=clean_bin` calling `cleanStorageStructure`; point the
-  dust notice's enabling tool at that action.
-- **Regressions:**
-  - Negative: dust load 60 -> `manage_storage enter_bin` returns
-    `STORAGE_ENTRY_REFUSED` naming the dust reason; no entry record.
-  - Positive: `manage_storage {action:'clean_bin', structureId}` posts 7,500
-    once; a second call the same week posts nothing; entry then passes.
+- **Where / symbols:** `src/farmbench/engine/infrastructure-assets.ts#cleanStorageStructure`; `src/farmbench/tools/registry/storage.ts#cleanBin`.
+- **Caller chain:** `manage_storage action=clean_bin` → `cleanStorageStructure` → posts `storage` debit / `cash` credit whenever the asset exists and cash ≥ 7,500¢, with no check of `lastDustSweepDay` or `STORAGE_DUST_SWEEP_WINDOW_DAYS`. `storageDustStatus` already credits 25 points for 7 days.
+- **Persisted state effect:** Repeated same-day calls lower cash by 7,500¢ each time and only refresh the sweep stamp; NAV decreases with no extra dust credit after the first call.
+- **Ledger / NAV:** Repeated `storage`/`cash` postings; cash/NAV drain without benefit.
+- **Evidence class:** `source-verified`.
+- **Exact fix:** In `cleanStorageStructure`, if the existing sweep is still inside `STORAGE_DUST_SWEEP_WINDOW_DAYS`, return `{ cleaned: false, costCents: 0 }` (tool maps to a no-op code) or use a `dust-sweep:<structureId>:<year>:<day>` once key.
+- **Positive regression:** Two `clean_bin` calls on the same structure/day post 7,500¢ once; the second returns cleaned false with `costCents: 0` and unchanged cash.
+- **Negative regression:** A structure with a stale sweep (>7 d) pays once and resets the credit; a different structure pays separately.
 
-### F-06-05 - Medium - Wet/dry mixing refusal is bypassed by transfer paths
+### F-05 — Low — `binMixingDockageCents` has no live caller
 
-- **File/symbol:** `src/farmbench/tools/registry/storage.ts#store_grain`
-  stored-lot transfer branch (L2565-2633, no `binMixingDecision`),
-  `#moveStorageLot` (L1868-2099, no `binMixingDecision`);
-  `src/farmbench/engine/storage-logistics.ts#transferGrainLot` (L920).
-- **Caller chain:** `manage_storage action=move` and the `store_grain`
-  re-home branch -> `transferGrainLot` -> Night `binMixingSpreadPct` ->
-  `binMixingSpoilageShare`/`binMixingSpoilageLoss` +
-  `settlementGradeAfterStorage`. The preventive `binMixingDecision` refusal is
-  applied only when an unstored lot is stored fresh (L2680).
-- **Persisted before/after:** a 20%-moisture lot can be moved into a 14% bin
-  without `BIN_MOISTURE_SPREAD`; the Night then writes losses and a downgraded
-  grade on both lots. The state is priced, but the documented refusal is not
-  enforced.
-- **Ledger/NAV effect:** Night storage loss postings and grade-driven price
-  loss; no refusal.
-- **Evidence class:** source-verified.
-- **Exact fix:** run `binMixingDecision` (including handling class) in both
-  transfer branches and refuse above `BIN_MOISTURE_SPREAD_LIMIT_PCT`.
-- **Regressions:**
-  - Negative: move a 20% lot into a 14% bin -> `BIN_MOISTURE_SPREAD`, state
-    byte-identical.
-  - Positive: 15.5% into 14% -> `OK`, Night spread 0.
+- **Where / symbols:** `src/farmbench/engine/elevator.ts#binMixingDockageCents`; `src/farmbench/engine/storage-logistics.ts#binMixingDecision`, `#binMixingSpoilageShare`; `src/farmbench/engine/market-system.ts` storage block; `src/farmbench/tools/registry/logistics.ts#settle_elevator`.
+- **Current status:** The helper is exported but `rg` finds no call outside its own file. Bin mixing is live through `binMixingSpoilageShare` (Night shrink) and `binGradeAfterMixing`/`settlementGradeAfterStorage` (settlement), so the consequence is implemented; the helper is dead code that could mislead a plan.
+- **Ledger / NAV:** No effect (unused).
+- **Evidence class:** `source-verified`.
+- **Exact fix:** Remove `binMixingDockageCents` or call it from the `settle_elevator` ticket path instead of duplicating the share formula; add a unit test binding it to `binMixingDecision` if retained.
+- **Positive regression:** `settle_elevator` on a lot with spread >2 applies exactly one mixing effect (grade cap via `binGradeAfterMixing`, with no second cash dock).
+- **Negative regression:** A spread ≤2 leaves grade/price unchanged.
 
-### F-06-06 - Medium - Dry-bean drying under the generic 60 C default always applies heat damage
+### F-06 — Low — Provisional dryer fuel litres constant disagrees with the calibrated fuel authority
 
-- **File/symbol:** `src/farmbench/engine/drying.ts#effectiveDryingAirTempC`
-  (L1920), `#maxDryingAirTempCForCrop` (L1908), `#cropHeatDamageShare` (L1956),
-  `MAX_DRYING_AIR_TEMP_C` (L1893), `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` (L1902);
-  `src/farmbench/tools/registry/storage.ts#dryBatch` (L1256-1271).
-- **Caller chain:** `dry_batch` -> `effectiveDryingAirTempC(asRecord(undefined))`
-  = 60 -> `planDryerBatch(..., { dryingTempC: 60, cropId: 'dry_bean' })` ->
-  `cropHeatDamageShare` with the 35 C bean ceiling -> positive `heatDamageShare`
-  -> `gradedLot` sets `grade: 'heat_damaged'` and haircuts value. The generic
-  "air above 60 C" path cannot fire because no persisted dryer (the only source
-  of `airTemperatureC`) can exist.
-- **Persisted before/after:** any wet dry-bean lot dried with the default
-  settings is stamped heat-damaged; a 5,000 bu batch at 18% moisture is a 25%
-  value haircut. A persisted dryer set to <=35 C would avoid it, but none can
-  exist.
-- **Ledger/NAV effect:** value write-down on the lot through the grade and
-  `valueCents` haircut, persisting into NAV and settlement.
-- **Evidence class:** source-verified.
-- **Exact fix:** clamp the effective air temperature to
-  `maxDryingAirTempCForCrop(lot.productId)` when planning, or make
-  `effectiveDryingAirTempC` accept the crop ceiling.
-- **Regressions:**
-  - Negative: wet `dry_bean` -> `dry_batch` -> `heatDamageShare === 0` and grade
-    is not `heat_damaged`.
-  - Positive: persisted dryer `airTemperatureC: 45` -> `heatDamageShare > 0` and
-    the 35 C ceiling is disclosed.
+- **Where / symbols:** `src/farmbench/tools/registry/storage.ts#PROVISIONAL_DRYER_FUEL_LITRES_PER_BU` (0.02 L/bu/pt) vs `src/farmbench/engine/drying.ts#DRYER_FUEL_GALLONS_PER_BU_PER_POINT` = 0.02 gal/bu/pt × `DRYER_LITRES_PER_GALLON` 3.785411784 ≈ 0.0757 L/bu/pt; `src/farmbench/engine/infrastructure-assets.ts#dryerProvisionalFuelLitresPerBu`.
+- **Current effect:** `resolveDryer` returns 0.02 L as `fuelLitresPerBu` when `state.dryer` is absent; it feeds `planDryerBatch.fuelLitres` (currently not returned or charged by `dryBatch`, which uses `estimateDrying.fuelGallons` from the calibrated gallons authority). No live cash error today, but `dryerServiceAdjustedBatch` and any future wiring of `plan.fuelLitres` would under-price by ~3.8×.
+- **Ledger / NAV:** No effect in the current public dry path; latent risk only.
+- **Evidence class:** `source-verified`.
+- **Exact fix:** Import/derive from `dryerProvisionalFuelLitresPerBu()` (or `DRYER_FUEL_GALLONS_PER_BU_PER_POINT * DRYER_LITRES_PER_GALLON`) in `storage.ts` and delete the duplicate literal; assert in a unit test that the two authorities agree to 1e-9.
+- **Positive regression:** A 1,000-bu batch removing 7 points reports the same fuel gallons from `estimateDrying` and from `planDryerBatch.fuelLitres / DRYER_LITRES_PER_GALLON`.
+- **Negative regression:** A caller-supplied fuel rate is echoed as ignored and never changes either value.
 
-### F-06-07 - Medium - Opening grain_bin/silo assets are unlinked from the only grain structure; hopper build is permanently duplicate
+### F-07 — Low — Dust-refused bin entry does not append a `BinEntryState` history row
 
-- **File/symbol:** `src/farmbench/engine/scenario.ts#STRUCTURES` (L113-162),
-  `#OPENING_INFRASTRUCTURE` (L190-196), `#buildStartingState` (L785-830);
-  `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`
-  (L1203-1231); `src/farmbench/tools/registry/structures.ts` grain_bin_hopper
-  branch (L445-509, fixed id `grain_bin_hopper`, `DUPLICATE_STRUCTURE` at
-  L463-469); `src/farmbench/engine/state/storage-state.ts#StructureState.infrastructureAssetId`
-  (L26-33).
-- **Caller chain:** `store_grain` -> `failedStorageSpoilageFactor(state,
-  'grain_bin_hopper')` resolves asset id `structure.infrastructureAssetId ??
-  structureId` = `'grain_bin_hopper'`, which is absent, so the factor is 1
-  forever. The opening `grain_bin`/`silo` assets have no StructureState, so
-  their failure only writes down their own NAV and emits notices
-  (`INFRASTRUCTURE_SERVICE_DERATES.silo/grain_bin` are 1). `build_structure
-  {structureKind:'grain_bin_hopper'}` always returns `DUPLICATE_STRUCTURE` while
-  the opening hopper exists.
-- **Persisted before/after:** failing the opening `grain_bin` asset changes no
-  lot spoilage in the hopper; a new hopper cannot be built until the opening one
-  is sold.
-- **Ledger/NAV effect:** infrastructure NAV write-down for the failed asset
-  (`infrastructureAssetNavValueCents`), no storage consequence.
-- **Evidence class:** source-verified.
-- **Exact fix:** link the opening hopper to an opening `grain_bin` asset (and
-  give `silo` a silo StructureState or drop the asset), and allocate unique
-  grain-bin structure ids instead of the fixed `grain_bin_hopper`.
-- **Regressions:**
-  - Negative: mark the opening `grain_bin` asset failed -> Night loss on a lot
-    in the hopper rises by the 1.25 factor; after `repair_infrastructure_asset`
-    -> factor 1.
-  - Positive: `build_structure {structureKind:'grain_bin_hopper', capacityBu:
-    2000}` -> `OK` with a distinct id and linked asset, not
-    `DUPLICATE_STRUCTURE`.
+- **Where / symbols:** `src/farmbench/tools/registry/storage.ts#enterBin` (early return on `!authorization.allowed`), `src/farmbench/engine/infrastructure-assets.ts#authorizeStorageEntry`, `src/farmbench/engine/bin-entry.ts#recordBinEntry`.
+- **Current effect:** Safety refusals (oxygen/harness/observer) are recorded by `performBinEntry`, but a dust refusal returns before `performBinEntry`, so `extendedSystems.binEntries` contains only the notice, not the refused-entry history row (id, risk, reasons).
+- **Evidence class:** `source-verified`.
+- **Exact fix:** On `!authorization.allowed`, append a `BinEntryState` record with `allowed: false` and the reasons before returning, or move the dust gate inside `performBinEntry`.
+- **Positive regression:** A dust-refused `enter_bin` leaves `binEntries` length +1 with `allowed:false` and matching `dustFireRiskIndex`, and no safety-incident charge.
+- **Negative regression:** A clean entry above 60 still records `allowed:true` and applies the single dust loss.
 
-### F-06-08 - Low - Bin-prep freshness is year-clipped at 180 days
+### F-08 — Low — Explosion has no per-day once-key (normal scheduler is single-call)
 
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS`
-  (L338), `#binPrepStampMatchesYear` (L641-667).
-- **Caller chain:** Night `binPrepSpoilageMultiplier` -> `binPrepStampMatchesYear`.
-  A prep on day 300 of year 0 is invalid on day 10 of year 1 (elapsed 75) because
-  `lastBinPrepYearIndex !== clock.yearIndex`.
-- **Persisted before/after:** prep stamp persists, but the multiplier returns
-  1.0 (unprepped) after year rollover; 0.6/0.45 applies only in the same year.
-- **Ledger/NAV effect:** higher Night spoilage after rollover despite the paid
-  2,500-cent prep.
-- **Evidence class:** source-verified.
-- **Exact fix:** either document the single-season intent on the tool readout,
-  or compute freshness from absolute elapsed days only (drop the same-year
-  conjunct), or make the storage cycle explicitly year-aware.
-- **Regressions:**
-  - Negative: prep day 300, hold past day 1 next year -> multiplier 1.0.
-  - Positive: prep day 10, hold day 60 same year -> 0.6 (0.45 if baited).
+- **Where / symbols:** `src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion`, `#applyStorageNightTail`.
+- **Current effect:** Normally `advanceInfrastructureNight` calls `applyStorageExplosion` once per Night per dust-refusing structure, so a single run applies one explosion; replay from the same snapshot is deterministic. A double scheduler invocation on the same state/clock would apply the same deterministic draw twice (condition, lots, ledger, incident), because there is no `explosion:<structure>:<year>:<day>` marker.
+- **Evidence class:** `source-verified`.
+- **Exact fix:** Add a structure/asset once key for the explosion episode or a `lastStorageExplosionYearIndex/Day` stamp checked before applying; keep the seeded draw.
+- **Positive regression:** Two invocations with the same state/clock produce one ledger/liability/condition write.
+- **Negative regression:** A later day still draws fresh with the correct deterministic draw and no stale suppression.
 
-## Helper-only notes (not counted as implemented consequences)
+### F-09 — Low — Linked `grain_bin`/`silo` failure write-down is reported in a NAV sub-bucket but excluded from total NAV
 
-- `src/farmbench/engine/elevator.ts#binMixingDockageCents`: no settlement
-  caller supplies `mixingDockageCents` to `buildSettlementTicket`; mixing is
-  realized through the Night grade downgrade instead.
-- `src/farmbench/engine/drying.ts#WET_HOLDING_LIMIT` notice: emitted without an
-  `enablingTool`; `manage_storage` is the implicit recovery.
+- **Where / symbols:** `src/farmbench/engine/scoring.ts#collectRawSums` (linked infrastructure exclusion at `linkedInfrastructureAssetIds` / `unlinkedInfrastructureAssetNavCents`), `scoring-nav-helpers.ts#infrastructureAssetNavValueCents`; `infrastructure-assets.ts#inspectInfrastructureAsset`, `#advanceInfrastructureNight`.
+- **Current effect:** `grain_bin_hopper.infrastructureAssetId === 'grain_bin'`; NAV excludes the linked asset from the structures bucket to avoid double counting, while `structureNavBasisCents` is derived only from structure condition/resale. An inspection/Night failure that reduces the asset's `conditionPct` by 15 and stamps `failed: true` does not reduce `structure.condition`; the repair-cost write-down appears only in the `infrastructureAssetNavCents` audit sub-bucket and is not added to `total`. The liability is recognized only when repair cash is spent.
+- **Ledger / NAV:** No ledger posting on the failure; total NAV is unchanged by the asset failure, despite `failedStorageSpoilageFactor` raising spoilage and `store_grain` refusing.
+- **Evidence class:** `source-verified`.
+- **Exact fix:** Include the linked asset's condition/failure write-down on its linked structure's basis (or add a signed liability/sub-total to `total`) so a failed `grain_bin`/`silo` is carried consistently in the total, without double counting the undamaged asset.
+- **Positive regression:** An inspected asset failure reduces `computeNav(...).total` by the failed write-down amount once; `structureNavBasisCents` and the asset sub-bucket reconcile to the same figure.
+- **Negative regression:** A healthy linked asset is counted once (structure value only), not twice; a repaired asset restores the same basis without NAV minting.
+
+## Severity summary
+
+| Id | Severity | Gate impact | Fix owner |
+|---|---|---|---|
+| F-01 | High | Gate 1, 7 (dryer service unreachable) | tools/registry/storage.ts + infrastructure-assets.ts |
+| F-02 | High | Gate 1, 8 (pest outlet/collateral bypass) | food-safety.ts / drying.ts / market-channels.ts / market-system.ts / lender.ts |
+| F-03 | Medium | Gate 2, 9 (repeat dust/fire loss) | tools/registry/storage.ts + bin-entry.ts |
+| F-04 | Medium | Gate 7, 9 (repeat clean charge) | infrastructure-assets.ts |
+| F-05 | Low | Dead helper / gate 8 documentation | elevator.ts |
+| F-06 | Low | Gate 1/3/10 latent fuel unit mismatch | tools/registry/storage.ts |
+| F-07 | Low | Gate 5 history preservation | tools/registry/storage.ts |
+| F-08 | Low | Gate 9 replay idempotency | infrastructure-assets.ts |
+| F-09 | Low | Gate 8/9 linked-asset NAV write-down | scoring.ts |
+
+## Notes
+
+- No Critical finding was identified in current source; all worst-case chains terminate in bounded state and integer cents.
+- Runtime probes, seeds 2/3, 730-day runs and `realism_v1` zoned execution were not performed.

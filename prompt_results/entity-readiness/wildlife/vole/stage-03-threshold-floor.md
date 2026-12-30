@@ -1,51 +1,50 @@
 # Stage 3 — Economic threshold floor
 
-Verdict: **fully functional** for the floor gate; **partially functional** for the
-reported economics (finding WLD-VOL-02, Low). The floor is live in the damage path
-and in the install guard; the magnitude it prices is the 0.18 cap rather than an
-expected seasonal loss.
+## Stage verdict
+
+**Partially functional (source-verified).** The threshold floor exists, is the single authority (`economicThresholdForSpecies` → `economicThresholdPressure`), is enforced as a damage floor in `wildlifeFieldFactor`, and the default install guard refuses a below-threshold purchase before cash moves. However the threshold and payback are derived from a **season-sum** loss share that the live **per-day** quality path never approaches (VOLE-01), and the threshold is also used as a per-day damage cliff.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / location | Evidence class | Result |
-| --- | --- | --- | --- |
-| `economicThresholdPressure` is the single formula authority | `src/farmbench/engine/pests.ts#economicThresholdPressure` (1124–1160): `preventable = cropValue*maxYieldLossPct*efficacy`; threshold = `clamp(cost/preventable, 0..1)`, returning 1 when `preventable <= 0` | source-verified | Pass |
-| Vole threshold derived by the species authority | `wildlife.ts#economicThresholdForSpecies` (320–337) calls `economicThresholdPressure` with the cheapest targeting control (`#cheapestControlForSpecies`, 463–480) | source-verified | Pass |
-| `vole` numbers (source arithmetic) | cheapest targeting control = `rodent_control` (1,400¢/ac, efficacy 0.62). `maxYieldLossPct = min(0.18, 0.05*120)=0.18`. `preventable = 100000*0.18*0.62 = 11,160¢/ac`. Threshold = `1400/11160 = 0.125449…` (unrounded in `economicThresholdPressure`; rounded to `0.125` by `wildlifeTreatmentDecision.economicThreshold` at line 390 for display) | source-verified | Pass |
-| Below-threshold pressure does not damage the field | `wildlife.ts#wildlifeFieldFactor` lines 522–523: `pressureFloor = economicThresholdForSpecies(id); if (speciesPressure < pressureFloor) continue;` | source-verified | Pass |
-| Below-threshold observation does not silently command a purchase | `registry/wildlife.ts#install_wildlife_control.invoke` passes `requireEconomicPayback: input['advisoryOnly'] !== true` (default true, line 160); `wildlife.ts#installWildlifeControl` lines 703–705 refuse with `BELOW_ECONOMIC_THRESHOLD` before any ledger write | source-verified | Pass |
-| Acre-scaled decision totals exist | `wildlife.ts#wildlifeTreatmentDecision` lines 343–402 returns `preventableLossCents`, `netBenefitCents` when `acres` is finite/positive (387–400) | source-verified | Pass |
-| Threshold published to agents | `observe.ts` lines 641–651 publishes per-species `economicThreshold`; `get_wildlife_status` returns `economicThreshold` per control (`registry/wildlife.ts` 233–248, 259–278) | source-verified | Pass |
-| Reported loss uses the cap, not expected seasonal pressure | `economicThresholdForSpecies` line 330–333 uses `min(MAX_WILDLIFE_DAMAGE_SHARE, damagePerAnimalDay*exposureDays)` = 0.18 for `vole`; `wildlifeTreatmentDecision` lines 364–375 also clamp at 0.18. At any pressure ≥ 0.125 the clamp binds, so `preventableLossCentsPerAcre` is a constant 11,160¢ regardless of the observed pressure | source-verified | **Finding WLD-VOL-02 (Low)** |
+| Gate / field | Evidence | Class |
+|---|---|---|
+| Floor function | `economicThresholdForSpecies` (`wildlife.ts:411`) calls `economicThresholdPressure` (`pests.ts:1146`): `clamp01(cost / (cropValue × maxYieldLossPct × efficacy))`, returns `1` if preventable ≤ 0. | source-verified |
+| Vole input values | `maxYieldLossPct = min(MAX_WILDLIFE_DAMAGE_SHARE, damagePerAnimalDay × wildlifeExposureDaysForSpecies('vole'))` = `min(0.18, 0.05 × min(120, 365−0))` = `min(0.18, 6)` = `0.18`. Cheapest control targeting vole is `rodent_control` (1400¢/ac, 0.62). | source-verified |
+| Vole threshold | `1400 / (100000 × 0.18 × 0.62) = 1400 / 11160 = 0.12545`, rounded to `0.125`. | source-derived arithmetic |
+| Single authority | `economicThresholdForSpecies` is called by `wildlifeFieldFactor` (floor), `wildlifeTreatmentDecision`, `buildObservation` per-species threshold, and `get_wildlife_status` recommendations; no second formula. | source-verified |
+| Below-threshold purchase refused | `install_wildlife_control` (`registry/wildlife.ts:134`) passes `requireEconomicPayback: input['advisoryOnly'] !== true`. `installWildlifeControl` returns `{ ok: false, code: 'BELOW_ECONOMIC_THRESHOLD' }` before `postLedgerEntry` when `decision.treat` is false. | source-verified |
+| `decision.treat` | `effectivePressure >= economicThreshold && netBenefitCentsPerAcre > 0` (`wildlifeTreatmentDecision`, `wildlife.ts:434`). | source-verified |
+| Acre-scaled totals | `preventableLossCents` / `netBenefitCents` returned when `acres > 0`, matching `data` in the install handler and recommendations in `get_wildlife_status`. | source-verified |
+| Damage floor | `wildlifeFieldFactor` skips a species entirely when `speciesPressure < economicThresholdForSpecies(id)` (`wildlife.ts:613`). | source-verified |
 
-## Complete trace
+## Source-derived economics (the VOLE-01 mismatch)
 
-- **Public tool/action and exact schema:** `install_wildlife_control` with
-  `advisoryOnly?: boolean` (default false ⇒ payback enforced); `get_wildlife_status`
-  (read-only) publishes `economicThreshold`, `netBenefitCentsPerAcre`,
-  `preventableLossCents`, `netBenefitCents`.
-- **Registration and availability predicate:** order 91.2 (`M/A/E`, domain
-  `field_work`) and 91.3 (`'*'`, readOnly). No required-alternative group is declared
-  for either; a missing control id fails in-handler as `UNKNOWN_PRODUCT`
-  (specific, non-destructive).
-- **Handler:** `registry/wildlife.ts#install_wildlife_control.invoke` (lines 147–177);
-  decision built in `wildlife.ts#installWildlifeControl` (696–705).
-- **Engine mutation:** none when the guard fails (returns before `postLedgerEntry`,
-  line 715). On success, cost posted and control stored.
-- **Scheduler/Night caller:** the floor is re-evaluated every agronomy tick inside
-  `wildlifeFieldFactor`, not by a work order.
-- **Persisted state and invariants:** decision figures are returned in tool `data`,
-  not persisted as state; `field.wildlife.controls` is the only persisted decision
-  artifact. Captured by `invariants-extra.ts` cap checks.
-- **Observation/alert:** the threshold is disclosed on the per-species catalogue and
-  in `get_wildlife_status` recommendations; `wildlifeAlerts` uses a fixed observed
-  pressure floor of `0.3` for alerting (distinct from the economic floor).
-- **Ledger/NAV settlement:** none below threshold; above threshold the control debit
-  posts to `crop_protection`/`cash` (see stage 5).
-- **Exact source symbols:** `economicThresholdPressure` (`pests.ts`),
-  `economicThresholdForSpecies`, `wildlifeExposureDaysForSpecies`,
-  `cheapestControlForSpecies`, `wildlifeTreatmentDecision`,
-  `MAX_WILDLIFE_DAMAGE_SHARE`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE`,
-  `requireEconomicPayback`, `BELOW_ECONOMIC_THRESHOLD`.
-- **Evidence class:** **source-verified** (expected-loss magnitude caveat is a
-  source-level finding; no runtime probe).
+`wildlifeExposureDaysForSpecies('vole') = min(120, 365) = 120`. For every species the product `damagePerAnimalDay × 120` exceeds 0.18, so the `MAX_WILDLIFE_DAMAGE_SHARE` cap **always** binds in the threshold and payback math. Consequently, in `wildlifeTreatmentDecision`:
+
+- `maxLossPct = min(0.18, pressure × 0.05 × 120)`.
+- The cap binds as soon as `pressure ≥ 0.18 / 6 = 0.03`.
+- At any `pressure ≥ 0.03`, `preventableLossCentsPerAcre = 100000 × 0.18 × 0.62 = 11160` and `netBenefitCentsPerAcre = 11160 − 1400 = 9760` — **independent of pressure**.
+- `treat` therefore reduces to `pressure ≥ 0.125` (since netBenefit is always positive).
+
+Meanwhile the live damage path multiplies a **per-day** quality factor `1 − pressure × 0.05 × remaining` into `fieldPestQuality`; `seasonQualityIndex` averages the daily pest category and raises it to the crop sensitivity exponent (corn 0.15, soybean 0.22, potato 0.26, sugar_beet 0.16, alfalfa 0.15 from `CROP_STRESS_WEIGHTS`, `phenology.ts:927`). At `pressure = 1.0` every day of the whole season on corn, the maximum season quality factor is `0.95^0.15 = 0.9923` (0.77% yield loss), never 18%. See Stage 4 for the full table. So the threshold and the `9,760¢/acre` advertised net benefit are not reachable by the live model.
+
+## Source-derived issue: per-day damage cliff
+
+Because `wildlifeFieldFactor` uses the *season-scale* threshold (`0.125`) as a **daily** gate, a real but modest vole pressure (e.g. 0.10) causes **zero** damage on every day, while 0.125 begins damage immediately. This is a discontinuity in a continuous pressure variable; it is documented in `lat.md/precision-agronomy.md` only as a "floor" and may be intended, but it makes the guard's `pressure ≥ 0.125` line coincide with a hard damage jump.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — threshold published in `buildObservation` and `get_wildlife_status`. |
+| Reachable | Pass — computed from state constants; no caller input. |
+| Executed | Pass by source trace. |
+| Effective | Partial — enforced, but mis-calibrated against the live per-day damage path (VOLE-01). |
+| Observable | Pass — per-species threshold with pricing control disclosed. |
+| Settled / durable | Pass — pure recomputation. |
+| Repeatable / economical | Economic viability fails (VOLE-01). |
+
+## Findings tied to this stage
+
+- **VOLE-01** — High, threshold/payback prices an 18% loss the live path never approaches.
+- **VOLE-04** — Low, `enforcePayback` / `advisory_only` schema aliases are ignored (relevant to how the guard can be bypassed).

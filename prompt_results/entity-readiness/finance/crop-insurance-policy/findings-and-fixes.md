@@ -1,90 +1,137 @@
 # Findings and fixes — crop insurance policy
 
-Re-derived from current source (2026-12-15 → 2026-12-17 `src/farmbench/**`). Prior report findings CI-A/CI-B/CI-C were re-verified against today's source, not merely inherited. No source, tests, catalogs, config or `lat.md/` were modified.
-
-Severity key: **Critical** = core-loop blocker/state corruption/harness crash/money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
-
-## Summary
-
-| ID | Severity | Title |
-|---|---|---|
-| CI-C | High | Insurance adjuster is standing-neutral; no remembered default or standing-derived terms |
-| CI-E | High | `insurance_maintained` covenant has no sale/payment-outlet gate; wrong-crop exclusion unreachable |
-| CI-D | Medium | `enroll_insurance` cancel/renew rejected without an irrelevant `crop` argument |
-| CI-A | Low | Indemnity acre basis exceeds planted acres by up to 5% |
-| CI-B | Low | Planted-acre double count can inflate the indemnity |
-| CI-F | Low | `get_insurance_status` misreports state-derived APH as a catalog constant |
-| CI-G | Low | Caller deadline arguments declared but silently ignored |
-| CI-H | Low | Premium billing has no insufficient-cash rejection |
+Re-derived on 2026-12-29 from current source for `prompts/plan-prompt/finance-03-crop-insurance-policy.md`. Every finding below is **source-verified**; none is runtime-probed. `CI-01` and `CI-02` from the prompt note are present in current source (resolved) and are not re-reported as open. `CI-03` (economics not evidenced) and `CI-04` (adjuster standing-neutral) remain open and are re-expressed as stage evidence and CI-08.
 
 ---
 
-## CI-C — High [source-verified; prompt caveat CI-04 historical] — standing-neutral insurance adjuster
+<a id="ci-05"></a>
+## CI-05 — High — Denial appeal is unreachable after the year-end settlement
 
-- **Where:** `src/farmbench/engine/insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` (`standingNeutral: true`); `src/farmbench/engine/reputation.ts#COUNTERPARTY` (no insurance/adjuster key); `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` fraud branch (posts fine, no `recordDefaultReputation`); `src/farmbench/tools/registry/observe.ts#get_insurance_status` (description "standing-neutral by design").
-- **Why:** Stage 6 requires `COUNTERPARTY`, `reputationPriceMultiplier`/`reputationTermsMultiplier`/`reputationServiceFeeMultiplier` and `recordDefaultReputation` to change insurance terms from persisted standing and to remember a default. For this instrument none of that exists: premium/subsidy come only from `RMA_CROP_PROFILES`/`INSURANCE_RATES`, and a fraud fine leaves every score untouched. This is an explicit product decision, but it leaves the persona's reputation consequence unsupported and is flagged by the prompt as a high-priority caveat.
-- **Exact fix:** Add a counterparty key (e.g. `insuranceAdjuster: 'insurance-adjuster'`) to `reputation.ts#COUNTERPARTY` and pre-seed it; in `enroll_insurance.invoke` apply `reputationTermsMultiplier(getReputationScore(state, COUNTERPARTY.insuranceAdjuster))` to the farmer-paid premium (or a service-fee line via `reputationServiceFeeMultiplier`), publishing the source and multiplier; in `insuranceSettlementNight`'s fraud branch call `recordDefaultReputation(state, COUNTERPARTY.insuranceAdjuster, fine)` once behind a completion key, and add an `assertStandingReloadRoundTrip`-style check. If the neutrality decision is to stand, change `standingNeutral` documentation and mark stage 6 not-applicable for this instrument.
-- **Positive regression:** Enroll with adjuster standing 30 → farmer-paid premium is scaled by the published multiplier and the result names `reputationTermsMultiplier` as source; a later fraud finding lowers adjuster standing once and a repeat Night does not lower it again.
-- **Negative regression:** A normal, timely, documented claim with no finding leaves adjuster standing unchanged; a caller-supplied `reputationScore`/`standing` argument is echoed in `ignoredArgs` and cannot move terms.
+- **Evidence class:** `source-verified`.
+- **Claim:** The only writer that records a crop-claim denial is `insuranceSettlementNight`, which runs on day 365 and stamps the denial notice with the current `yearIndex`. The next agent turn is year `Y+1` day 1. `findInsuranceClaimDenial` (called by `appeal_insurance_denial` with `yearIndex: state.clock.yearIndex`) requires `denial.yearIndex === yearIndex`, so it returns `null`; `appeal_insurance_denial` consequently returns `APPEAL_DENIED` / `reason: 'no_denial'`. The 60-day appeal window advertised by `INSURANCE_APPEAL_POLICY` cannot be exercised for the day-365 denial.
+- **Source:** `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` and `#claimDenialNotice`; `src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial`, `#insuranceAppealDecision`, `#INSURANCE_APPEAL_POLICY`; `src/farmbench/tools/registry/insurance.ts` (`appeal_insurance_denial`).
+- **Fix:** Make the denial lookup search the current and immediately prior crop year (or search for the most recent un-appealed denial for the policy and anchor the 60-day window to `denial.yearIndex * 365 + denial.day`). Preserve the current-year path and the authoritative denial amount stored in the notice; do not mint a new claim if no recorded denial exists.
+- **Regression (positive):** Create a day-365 `INSURANCE_CLAIM_DENIED` notice with a recorded denied indemnity and complete documents; on year `Y+1` day 1, `appeal_insurance_denial` returns `OK`, pays the recorded denied cents once and emits `INSURANCE_APPEAL_GRANTED`.
+- **Regression (negative):** With no recorded denial, appeal still returns `APPEAL_DENIED` (`no_denial`); with a denial on year `Y` day 50, an appeal on year `Y+1` day 1 with `appealDay` beyond 60 days is refused as `late` and posts no cash.
 
-## CI-E — High [source-verified] — insurance-maintained covenant not enforced at sales
+<a id="ci-06"></a>
+## CI-06 — High — Payable wall double-applies the crop-premium subsidy
 
-- **Where:** `src/farmbench/engine/lender.ts#covenantInputsFromState` (only caller of `cropPolicyActiveFor`), `#checkLenderCovenants` (calls it with no `cropId`), `#covenantResults` (`insurance_maintained` breach); `src/farmbench/engine/insurance-engine.ts#cropPolicyActiveFor` (wrong-crop exclusion); sale outlets `market-system.ts`, `marketing-contracts.ts`, `perennial-blocks.ts`, `tools/registry/structures.ts`, `tools/registry/diversification.ts#powerExportLienBlock`.
-- **Why:** Design docs (`lat.md/finance.md`, `lat.md/information-programs.md#Insurance`) state that a lapsed, settled or wrong-crop policy cannot satisfy the insurance-maintained covenant "when a sale names the crop it is supposed to insure." In source, `cropPolicyActiveFor(state, cropId)` is never called with a crop id from a sale; `checkLenderCovenants` passes none, so the covenant degenerates to "any active policy exists". A wrong-crop or absent policy never blocks a sale; it only raises a day-306 waiver fee.
-- **Exact fix:** Add a shared sale/payment gate (e.g. in `market-sale-paths.ts`, alongside `bushelOnlyLotBlock`) that resolves the lot's crop and calls `covenantInputsFromState(state, computeNav(state).total, crop)`; when `insuranceMaintained` is false and an operating line is active, return registered code `INSURANCE_NOT_MAINTAINED` with `enablingTool: 'enroll_insurance'` and no state change. Wire it into spot, elevator, direct and forward delivery paths; add the code to `tools/tool-codes.ts` and the enabling-tool map in `observe-alerts.ts`; or, if intentionally Night-only, delete the crop-specific claim from `cropPolicyActiveFor`'s docstring and both `lat.md` pages.
-- **Positive regression:** With a loan and a corn lot, a lapsed/corn-less policy blocks `sell_spot` with `INSURANCE_NOT_MAINTAINED` + `enroll_insurance`; renewing a corn policy lets the same sale settle.
-- **Negative regression:** A soybean policy does not satisfy a corn-lot sale; a no-loan farm is not blocked by this gate; a lot already released by `release_lien` still honors the lien decision independently.
+- **Evidence class:** `source-verified` (arithmetic source-derived).
+- **Claim:** `policy.premiumCents` is already the producer-paid premium (`rmaInsurancePremiumCents` = producer premium per acre × acres; `insuranceBillingNight` deliberately charges `policy.premiumCents` directly). `upcomingObligationItems` nevertheless calls `insuranceSubsidyCents(policy.premiumCents, policy.subsidyPct)`, applying the federal share a second time. Example (corn, 80%, 100 ac): stored `premiumCents = 128,500`; `insuranceSubsidyCents(128,500, 0.48) = 66,820`. The wall, `Observation.cashFlow` and `project_cash_flow` understate the upcoming premium by 48%.
+- **Source:** `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`; `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight`; `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`).
+- **Fix:** Pass `policy.premiumCents` directly into `push(...)` and remove the `insuranceSubsidyCents` import from `obligations-night.ts` (or, if the policy is ever changed to store gross premium, make billing and the wall use the same single conversion).
+- **Regression (positive):** Enroll corn at 80% for 100 acres; `get_upcoming_obligations` reports `insurance_premium` = `policy.premiumCents` (128,500), and the day-168 Night posting debits the same amount.
+- **Regression (negative):** A policy with `premiumCents` already producer-paid must never be reduced again by `subsidyPct`; a wall amount different from the future ledger debit fails the test.
 
-## CI-D — Medium [source-verified] — cancel/renew require an unused `crop` argument
+<a id="ci-07"></a>
+## CI-07 — Medium — `enroll_insurance` requires `crop` on cancel/renew and contradicts the default
 
-- **Where:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.enroll_insurance = [['crop']]` (added through `withRequiredArgs` to the provider `allOf` and copied into `validationInputSchema` at lines ~876–903); `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` `enroll_insurance.invoke` cancel branch (~185) and renew branch (~239) never read `crop`.
-- **Why:** The tool description says "Optional crop (default corn). Pass action=cancel with policyId..." but the boundary requires `crop` for every action. A documented cancel/renew call with only `policyId` is rejected with `VALIDATION_ERROR` at `/crop`; the agent must supply an irrelevant crop to cancel or renew — material friction and a hidden prerequisite that also blocks the only second-year restore path (stage 9).
-- **Exact fix:** Remove `enroll_insurance: [['crop']]` from `REQUIRED_TOOL_ARGS`; add a conditional rule to `CONDITIONAL_REQUIRED_TOOL_ARGS`, e.g. `enroll_insurance: [{ actions: ['cancel','renew'], groups: [['policyId','policy_id']] }]`, so the `crop` requirement applies only to the default enrollment action (or is simply dropped, since the handler defaults to corn). Keep `crop` in `TOOL_ARG_KEYS_BY_NAME`/validation keys so enrollment can still name a crop.
-- **Positive regression:** `enroll_insurance {action:'cancel', policyId:'POL-1'}` returns `{status:'cancelled', refundCents:0}`; `enroll_insurance {action:'renew', policyId:'POL-1'}` on day ≤ 74 returns `coverageYearIndex` and `coverageStartDay`.
-- **Negative regression:** `enroll_insurance {action:'cancel'}` with no `policyId` fails at `/policyId`; `enroll_insurance {crop:'soybean'}` enrollment still succeeds and a `crop` value cannot change a cancel/renew outcome.
+- **Evidence class:** `source-verified` (static registry schema inspection).
+- **Claim:** `REQUIRED_TOOL_ARGS.enroll_insurance = [['crop']]` creates an unconditional `allOf` requirement for `crop`. The handler defaults `crop` to `corn` for enrollment and ignores the field for `action: 'cancel'` / `'renew'`; the description also calls crop "optional (default corn)". A schema-valid cancel/renew call that supplies only `action` + `policyId` is rejected at the boundary as `VALIDATION_ERROR`.
+- **Source:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`; `src/farmbench/tools/registry.ts#withRequiredArgs`; `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`).
+- **Fix:** Replace the unconditional required group with conditional clauses (only `action: 'enroll'` requires `crop`, row `[['crop']]`) or remove `crop` from required because the handler has a default; keep `policyId` required for cancel/renew through `CONDITIONAL_REQUIRED_TOOL_ARGS`.
+- **Regression (positive):** `{ action: 'cancel', policyId }` and `{ action: 'renew', policyId }` pass validation and reach the handler; `{}` (implicit enrollment) reaches the default-corn handler.
+- **Regression (negative):** `{ action: 'enroll', crop: 'not_a_crop' }` still fails schema/domain validation without changing state.
 
-## CI-A — Low [source-verified; prior report finding] — indemnity on unplanted acres within 5%
+<a id="ci-08"></a>
+## CI-08 — Medium — No insurance counterparty standing, fraud record or default consequence
 
-- **Where:** `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (`policy.insuredAcres > plantedAcres * 1.05` fraud test); `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` (passes `policy.insuredAcres` to `indemnityCents`).
-- **Why:** At 1.049× planted acres no fraud is recorded, yet the indemnity is multiplied by insured acres, so the farm collects on acres it never planted.
-- **Exact fix:** In `indemnityCentsFromPolicy`, use `Math.min(policy.insuredAcres, plantedAcres)` as the acre basis (or make the fraud test exact: `policy.insuredAcres > plantedAcres`). Keep the fraud notice/fine for material over-insurance.
-- **Positive regression:** insured 100, planted 100, shortfall 40 bu/acre at 475¢ → indemnity on exactly 100 acres.
-- **Negative regression:** insured 104, planted 100 → no payment on the extra 4 acres (either reduced basis or fraud denial), never 104-acre indemnity.
+- **Evidence class:** `source-verified`.
+- **Claim:** `COUNTERPARTY` contains no insurance adjuster key; `INSURANCE_ADJUSTER_SERVICE.standingNeutral` is `true`; no insurance path calls `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier` or `recordDefaultReputation`. A fraud finding (`INSURANCE_FRAUD`) only posts a fine; it leaves no remembered standing/default consequence. This is the remaining CI-04 caveat.
+- **Source:** `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#recordDefaultReputation`; `src/farmbench/engine/insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE`; `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`.
+- **Fix:** Add a stable insurance adjuster counterparty key (or use a documented insurer key), record a reputation/default hit on `INSURANCE_FRAUD` and a clean claim/standing change where intended, and derive any future premium treatment from that persisted score rather than a caller label. Preserve `standingNeutral` only if the product decision is explicitly to keep the adjuster neutral.
+- **Regression (positive):** A fraud settlement lowers the insurer standing and increments the remembered default count; a subsequent `get_insurance_status`/reputation read shows the persisted change.
+- **Regression (negative):** A clean claim leaves insurer standing unchanged and cannot be influenced by a caller-supplied score.
 
-## CI-B — Low [source-verified; prior report finding] — planted-acre double count
+<a id="ci-09"></a>
+## CI-09 — Medium — Caller premium and deadline keys are advertised but silently ignored
 
-- **Where:** `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` (harvestLog acres loop plus `field.cropStand` acres loop) and `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (same two loops for the fraud comparison).
-- **Why:** A partially harvested field with a surviving stand of the same crop/year contributes its acres twice, lowering `actualBuPerAcre` and raising the indemnity.
-- **Exact fix:** Extract one shared `plantedAcresForCrop(state, cropId, yearIndex)` helper that counts each field once — prefer harvest-log acres when a harvest entry exists for that field/crop/year, otherwise the stand's acres — and call it from both sites (and from `preventedPlantingAcresBlock` where relevant).
-- **Positive regression:** A fully harvested 100-acre field gives plantedAcres = 100 and actual bu/acre = harvested bu / 100.
-- **Negative regression:** A 100-acre field with a 40-acre harvest-log entry and a 60-acre surviving stand gives 100, not 160.
+- **Evidence class:** `source-verified` (static schema inspection + handler read).
+- **Claim:** The exported `enroll_insurance` schema includes `premiumCents`, `salesClosingDay`, `acreageReportDay` and `premiumDueDay` (via `PRICE_ARGS_USED_BY_TOOL` and the generated/fallback arg union). The handler computes all of these from the RMA catalog and `RMA_INSURANCE_DEADLINES`, and its `ignoredArgs` list only echoes `aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct`. A caller that sets a premium or deadline receives no signal that the value was discarded.
+- **Source:** `src/farmbench/tools/input-schema-fallbacks.ts#PRICE_ARGS_USED_BY_TOOL`; `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`, `#fallbackInputSchema`; `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`).
+- **Fix:** Add `premiumCents`, `salesClosingDay`, `acreageReportDay` and `premiumDueDay` to the handler's `ignoredArgs` filter (and remove `premiumCents` from `PRICE_ARGS_USED_BY_TOOL` if it should not be advertised at all). Do not let any of them affect the policy.
+- **Regression (positive):** A call supplying all four keys returns them in `ignoredArgs`; the persisted policy still uses the catalog premium and RMA deadlines.
+- **Regression (negative):** Changing the supplied `premiumCents` or deadline never changes `policy.premiumCents` or any stored deadline.
 
-## CI-F — Low [source-verified] — `get_insurance_status` reports stale APH provenance
+<a id="ci-10"></a>
+## CI-10 — Medium — Payable wall reports a lapsed prior-year policy premium
 
-- **Where:** `src/farmbench/tools/registry/observe.ts#get_insurance_status` `coverageBasis` block (`aphHistory: []`, `aphSource:'rma_profile'`, note "no multi-year production history is modeled").
-- **Why:** `enroll_insurance` derives APH from `harvestYieldsBefore` when ≥4 years exist and stamps `aphHistoryYears`; the status read never reflects this, so an agent cannot tell the price basis is state-derived.
-- **Exact fix:** Populate `aphHistory` from the policy's `aphHistoryYears`/`harvestYieldsBefore(state, cropId, yearIndex)` and set `aphSource` to `'state_history'` when history was used, `'rma_profile'` otherwise; drop or condition the "no multi-year production history is modeled" note.
-- **Positive regression:** A policy enrolled with 4 prior harvest years reports 4 bounded history yields and `aphSource:'state_history'`.
-- **Negative regression:** A fresh enrollment without history reports `aphHistory: []` and `aphSource:'rma_profile'`; no caller argument can change either.
+- **Evidence class:** `source-verified`.
+- **Claim:** `upcomingObligationItems` iterates every `state.insurance.policies` entry and only checks `state.clock.day > policy.premiumDueDay`. It does not check that the policy's `coverageYearIndex` equals the current year, that `status` is active, or that `premiumBilledYearIndex` is not current. A year-0 policy that was not renewed is still reported as a crop premium due in year 1 (until run day 168), even though `insuranceBillingNight` skips it because its coverage year is stale.
+- **Source:** `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`; `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight`.
+- **Fix:** Filter the crop-premium loop to policies where `(coverageYearIndex ?? currentYear) === currentYear`, `status !== 'cancelled'` (or treat cancelled-year premiums consistently with billing), and `premiumBilledYearIndex !== currentYear`; keep the enrollment-year non-refundable rule explicit rather than implicit.
+- **Regression (positive):** At year 1 day 1, a lapsed year-0 policy adds no `insurance_premium` item; renewing it adds the row, and the day-168 bill matches the row.
+- **Regression (negative):** A policy active for the current year and not yet billed still appears exactly once.
 
-## CI-G — Low [source-verified] — caller deadline arguments silently ignored
+<a id="ci-11"></a>
+## CI-11 — Medium — `report_crop_loss` accepts an unsupported caller loss day
 
-- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME.enroll_insurance` declares `salesClosingDay`, `acreageReportDay`, `premiumDueDay`; `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` `enroll_insurance.invoke` `ignoredArgs` only lists `aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct`.
-- **Why:** The ignored-argument policy ("honoured, echoed or rejected") is violated: a caller can supply a deadline that is neither used nor reported back, contrary to the prompt's "caller-supplied deadline is a finding".
-- **Exact fix:** Add `salesClosingDay`, `acreageReportDay`, `premiumDueDay` (and `dec10CutoffDay` if declared) to the handler's `ignoredArgs` filter alongside the existing four, or remove them from `TOOL_ARG_KEYS_BY_NAME` so they are not advertised. Keep `RMA_INSURANCE_DEADLINES` as the only deadline authority.
-- **Positive regression:** `enroll_insurance {crop:'corn', salesClosingDay:1}` returns `ignoredArgs:['salesClosingDay']` and policy deadlines remain 74/196/227/344.
-- **Negative regression:** A valid enrollment with no deadline arguments returns no deadline keys in `ignoredArgs` and still publishes `rmaDeadlines` 74/196/227.
+- **Evidence class:** `source-verified`.
+- **Claim:** When no harvest record exists, `report_crop_loss` uses the caller's `lossDay` (bounded only by `1 <= lossDay <= currentDay`) to compute the 72-hour notice window. It does not require an event, incident, scouting record or field-loss evidence. An agent can file a "loss" at the start of the season, pass `claimNoticeMet`, then collect the year-end shortfall indemnity without ever meeting a real notice deadline.
+- **Source:** `src/farmbench/tools/registry/insurance.ts` (`report_crop_loss`); `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`, `#recordedCropLossDay`, `#cropClaimReadiness`.
+- **Fix:** Derive the loss day from persisted loss evidence (harvest log, a recorded field event/incident, or a scouting/stand-failure observation); when no evidence exists, reject with a specific code such as `NO_LOSS_RECORD` and an enabling tool rather than accepting a caller-provided date. If a caller hint remains, echo it in `ignoredArgs` when overridden.
+- **Regression (positive):** With a recorded harvest/event loss day, a report within three days is `OK` and `claimLossDay` equals the persisted evidence day; a report later than three days returns `INSURANCE_CLAIM_LATE`.
+- **Regression (negative):** A report with no persisted evidence and no harvest returns a specific refusal and posts no claim fields.
 
-## CI-H — Low [source-verified] — premium billing has no insufficient-cash rejection
+<a id="ci-12"></a>
+## CI-12 — Medium — Policy `fields` are ignored at year-end settlement
 
-- **Where:** `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` posts `insurance` debit / `cash` credit for the full farmer-paid share with no `payOrAccrue` or `postUncoveredObligation` guard.
-- **Why:** Stage 8 asks for a specific, non-destructive, recoverable insufficient-cash path. A cash-poor farm is driven negative with only a `INSURANCE_PREMIUM_DUE` notice and no enabling tool; no minting occurs, but the agent cannot see or repair an unpaid premium deliberately.
-- **Exact fix:** Use `ledger.ts#payOrAccrue` (or `finance/obligations-night.ts#postUncoveredObligation`) for the farmer-paid share: debit `insurance` for the gross farmer share, credit `cash` for the payable portion and `accounts_payable` for the remainder; emit a distinct `INSURANCE_PREMIUM_UNPAID` notice with `enablingTool: 'borrow_operating_line'` and keep the `premiumBilledYearIndex` stamp so it posts once.
-- **Positive regression:** Cash 0, premium due 500¢ → 500¢ in `accounts_payable`, one unpaid notice naming `borrow_operating_line`, ledger balanced, `finance.cashCents` unchanged.
-- **Negative regression:** Cash 5,000¢ → 500¢ debited from cash once, no unpaid notice, and a second Night with the same stamp posts nothing.
+- **Evidence class:** `source-verified`.
+- **Claim:** `enroll_insurance` persists the chosen field list, but `insuranceSettlementNight` and `indemnityCentsFromPolicy` sum `harvestLog` acres/bushels and `cropStand` acres for the crop across the whole farm, ignoring `policy.fields`. A policy on a subset of acres has its yield blended with uninsured fields; an uninsured field can dilute the indemnity, and the persisted `fields` term is not effective.
+- **Source:** `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`; `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`; `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`).
+- **Fix:** Either allocate harvested acres/bushels to the policy's fields (requires a field id on harvest records or a field-scoped aggregation helper) or explicitly restrict enrollment to the whole farm/enterprise unit and remove the field subset from the stored terms. Keep `plantedAcres` and `harvestedBu` in one consistent insured-acre basis.
+- **Regression (positive):** A policy insuring field A only measures yield on field A's acres; a high-yield field B cannot dilute an otherwise covered loss.
+- **Regression (negative):** Uninsured acres never receive indemnity and never change the measured yield of the insured unit.
 
-## Prompt-citation notes (historical, not re-reported as open)
+<a id="ci-13"></a>
+## CI-13 — Low — Prevented-planting recompute parser fails on hyphenated policy ids
 
-- CI-01 — deadlines now publish 74/196/227 from `calibrated-finance.ts#RMA_DEADLINES` and `insurance-engine.ts#policyDeadlineDay`; **resolved**.
-- CI-02 — fraud fine cash shortfall is posted to `accounts_payable` in `insurance-night.ts#insuranceSettlementNight`; **resolved**.
-- CI-03 — economics not evidenced; recorded as "Not verifiable" in the verdict, not a source defect.
+- **Evidence class:** `source-verified`.
+- **Claim:** `itemId` is `PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-${yearIndex}-${day}`; `encodeURIComponent` leaves `-` unescaped. At settlement, `preventedPlantingDedupeKey` joins middle tokens with `-`, and `settleDuePreventedPlanting` recovers the policy with `dedupeKey.split('-')[0]`. A policy id like `POL-1` becomes `POL`, so the policy lookup fails and the code falls back to the originally scheduled amount instead of recomputing from the persisted policy guarantee and calibrated factor.
+- **Source:** `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting`, `#preventedPlantingDedupeKey`, `#preventedPlantingClaimKey`.
+- **Fix:** Store the policy id and event id as separate fields on the scheduled item (or use a separator that cannot occur in the encoded policy id), and resolve the policy by `policyId` rather than splitting the item id.
+- **Regression (positive):** A prevented-planting claim with policy id `POL-1` recomputes its settlement from `insuranceGuaranteeCentsPerAcre(policy)` and `preventedPlantingCentsForCrop`; changing the persisted policy guarantee changes the payout accordingly.
+- **Regression (negative):** A scheduled item with no matching policy cannot mint an amount above the persisted/filed claim and is refused or consumed with a notice.
+
+<a id="ci-14"></a>
+## CI-14 — Low — `get_insurance_status` omits documented crop-claim counts and per-policy next action
+
+- **Evidence class:** `source-verified`.
+- **Claim:** The tool description promises "active status and recorded claim counts", but the response adds only `holdActive`/`holdCleared` to each crop policy; it has no crop `claimCount` and no per-policy `nextEnablingTool`/`enablingArgs`. The raw policy status (`active`/`cancelled`) is present, and claim fields are present, but the promised summary is not. The prevented-planting factor is not exposed there either (it is only returned by `claim_prevented_planting` and stored in `RMA_CROP_PROFILES`).
+- **Source:** `src/farmbench/tools/registry/observe.ts` (`get_insurance_status`); `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES`; `src/farmbench/engine/insurance-engine.ts`.
+- **Fix:** Add a derived `claimCount`, an `active` boolean and a `nextAction`/`enablingTool` per crop policy (with `enablingArgs`), and publish the crop prevented-planting factor alongside `coverageBasis` so the terms readout is complete.
+- **Regression (positive):** A policy with one recorded claim returns `claimCount: 1`, `active: true` and the next action (`report_crop_loss` or `appeal_insurance_denial`); a policy with a denied claim points to the appeal tool.
+- **Regression (negative):** No caller-controlled value is accepted for any of these fields; unknown policy ids return no fabricated data.
+
+<a id="ci-15"></a>
+## CI-15 — Low — `MISSING_DOCUMENT` refusal does not name the document tool
+
+- **Evidence class:** `source-verified`.
+- **Claim:** When `report_crop_loss` finds no filed acreage report or proof-of-loss document, it returns `MISSING_DOCUMENT` with a reason string only. The prompt requires observations and rejections to disclose the next enabling tool; the other refusal branches include `enablingTool` (e.g., `get_fields`), but this one does not.
+- **Source:** `src/farmbench/tools/registry/insurance.ts` (`report_crop_loss`); `src/farmbench/engine/insurance-engine.ts#claimDocumentsFiledForCrop`.
+- **Fix:** Add `enablingTool: 'file_acreage_report'` when the acreage report is missing and a document-filing tool hint (e.g., the registered proof-of-loss filing tool) when only the proof-of-loss is missing; include the missing item in `data`.
+- **Regression (positive):** A fresh policy with no acreage report returns `MISSING_DOCUMENT` with an actionable enabling tool and `missing: ['acreage_report']`.
+- **Regression (negative):** With both documents filed, the report advances normally and no refusal is returned.
+
+<a id="ci-16"></a>
+## CI-16 — Low — Sales-closing compliance marker is not year-scoped
+
+- **Evidence class:** `source-verified`.
+- **Claim:** `enroll_insurance` writes `filed:insurance_sales_closing:<day>` without a year segment. `complianceFiledDay` reads any `filed:insurance_sales_closing:<day>` entry and returns its day for every later year. Once a policy was sold in year 0, `coverageVoidForFilings` can never void coverage for a missing sales-closing filing in year 1, even though the policy was renewed separately.
+- **Source:** `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`); `src/farmbench/engine/compliance.ts#complianceFiledDay`; `src/farmbench/engine/insurance-engine.ts#coverageVoidForFilings`.
+- **Fix:** Put the crop year into the marker (`filed:insurance_sales_closing:<year>:<day>`) or have `coverageVoidForFilings` compare against the policy's `coverageYearIndex` and require a marker written in that year; keep the legacy un-scoped marker readable for year 0 only.
+- **Regression (positive):** A year-1 renewal with no year-1 sales-closing filing is treated as missing and voids coverage; a same-year filing passes.
+- **Regression (negative):** A year-0 filing still satisfies the year-0 check and legacy fixtures keep loading.
+
+---
+
+## Resolved in current source (not re-reported open)
+
+- **CI-01 —** The RMA calendar now has one authority: `src/farmbench/engine/calibrated-finance.ts#RMA_DEADLINES` holds the Jan-based 74/196/227/344 values, `rmaDeadlineRunDay` converts them to crop-year run days, and `src/farmbench/engine/insurance-engine.ts#RMA_INSURANCE_DEADLINES` publishes the converted set used by policies and comparisons. **Source-verified.**
+- **CI-02 —** The fraud path in `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` debits `fines` for the full 25%-of-premium amount, credits available cash and posts the shortfall to `accounts_payable`; it no longer truncates the liability. **Source-verified.**
+
+## Cross-instrument scope note
+
+`lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` gates collateral sales (grain/equipment/structures/etc.), not insurance premiums or indemnities; a crop insurance payout is not a sale of a pledged lot. The only insurance-linked cross-gate is the lender `insurance_maintained` covenant via `cropPolicyActiveFor`. See [stage 5](stage-5-cross-instrument-gates.md).
+

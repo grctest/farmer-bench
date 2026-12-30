@@ -217,6 +217,34 @@ export function herdQuarantined(herd: HerdState): boolean {
 }
 
 /** Advances one herd's disease state and rolls a new infection at Night. */
+/**
+ * Annual disease-introduction hazard from the same inputs the Night tick uses.
+ * Purpose: one authority for the tick and the advisory observation/status read,
+ * so clean hygiene lowers and a dirty barn raises the published annual risk.
+ */
+export const DISEASE_ANNUAL_BASE_RISK = 0.02;
+export function annualDiseaseRisk(input: {
+  readonly densityRatio: number;
+  readonly ranging: boolean;
+  readonly vaccinationCoverage?: number;
+  readonly programmeMultiplier?: number;
+  readonly introductionMultiplier?: number;
+}): number {
+  const density = Math.max(0, Math.min(2, input.densityRatio));
+  const housingRisk = input.ranging ? 0.4 : 1;
+  const vaccination = Math.max(0, Math.min(1, input.vaccinationCoverage ?? 0));
+  const programme = Math.max(0, input.programmeMultiplier ?? 1);
+  const introduction = Math.max(0.25, input.introductionMultiplier ?? 1);
+  return (
+    DISEASE_ANNUAL_BASE_RISK *
+    housingRisk *
+    (0.5 + density) *
+    (1 - vaccination) *
+    programme *
+    introduction
+  );
+}
+
 export function advanceHerdDisease(
   herd: HerdState,
   input: {
@@ -243,11 +271,12 @@ export function advanceHerdDisease(
   if (current !== undefined) {
     const daysRemaining = current.daysRemaining - 1;
     const prevalencePct = boundedPrevalencePct(current.withinHerdPrevalencePct);
-    const contact = withinHerdContactFactor({
-      densityRatio: input.densityRatio,
-      ranging: input.ranging,
-      sharedWater: input.sharedWater,
-    });
+    const contact =
+      withinHerdContactFactor({
+        densityRatio: input.densityRatio,
+        ranging: input.ranging,
+        sharedWater: input.sharedWater,
+      }) * Math.max(0.5, Math.min(1.5, input.introductionMultiplier ?? 1));
     const draw = uniform(
       input.seed,
       'livestock',
@@ -316,14 +345,13 @@ export function advanceHerdDisease(
   const programmeMultiplier =
     coveragePct === null ? 1 : healthCoverageRiskFactor(coveragePct);
   const density = Math.max(0, Math.min(2, input.densityRatio));
-  const housingRisk = input.ranging ? 0.4 : 1;
-  const annualRisk =
-    0.02 *
-    housingRisk *
-    (0.5 + density) *
-    (1 - vaccinationCoverage) *
-    programmeMultiplier *
-    Math.max(1, input.introductionMultiplier ?? 1);
+  const annualRisk = annualDiseaseRisk({
+    densityRatio: density,
+    ranging: input.ranging,
+    vaccinationCoverage,
+    programmeMultiplier,
+    introductionMultiplier: input.introductionMultiplier ?? 1,
+  });
   const dailyRisk = 1 - (1 - annualRisk) ** (1 / 365);
   const draw = uniform(
     input.seed,

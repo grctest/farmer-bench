@@ -1,39 +1,61 @@
-# Stage 5 - Harvest
+# 5. Harvest
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
-
-The Evening `manage_bees action=harvest` path mints an integer-pound `honey_extracted` lot after capacity, contract, withdrawal, labour, grade and storage checks. `extraction`/`extraction_plan` is correctly read-only with `quantityKg`, `grade`/`honey_grade` is state-derived and read-only, `storage`/`dry_storage` is a priced action, `forage`/`forage_report` is read-only, and `standing`/`buyer_standing` is read-only. The lot it mints is nevertheless incomplete for the downstream sale (no origin lineage, HNY-08), and the storage action has a repeatable charge.
+**Stage verdict: predominantly functional** — Evening `harvest` mints the saleable `honey_extracted`
+lb lot with capacity, contract, withdrawal, labour, grade and hold gates and balanced postings; the
+advisory `extraction`/`extraction_plan` is read-only (does not book labour or reduce honey — the
+prompt text that described it as booking labour is now outdated). Grade inputs use defaults because
+tick moisture/purity are not persisted (HNY-10), the storage gate is per-harvest (HNY-16) and the
+Evening requirement is not advertised (HNY-17).
 
 ## Evidence matrix
 
-| Gate | Finding | Source | Evidence class |
-|---|---|---|---|
-| Exposed | `harvest` routed to `harvestApiaryHoney` | `src/farmbench/tools/livestock/registry-livestock-bees.ts:272` | source-verified |
-| Reachable | requires Evening, a live non-rented colony with honey, worker/owner availability and cash for extraction labour | `src/farmbench/tools/livestock/registry-apiary-harvest.ts:68-74,212-233` | source-verified |
-| Executed | mints one lot per apiary day (`lastHoneyHarvest*` stamped on every colony), removes honey proportionally, appends a chain-audit row and posts the harvest ledger | `registry-apiary-harvest.ts:75-92,234-357,358-404` | source-verified |
-| Effective | capacity gate is `min(honeyKg, booked+default extraction, booked+default storage)`; partial harvest is a success; zero capacity is `CAPACITY_EXCEEDED`; a second harvest same day is `CAPACITY_EXCEEDED` | `registry-apiary-harvest.ts:143-211`; `src/farmbench/engine/apiary-quality.ts:948-997` | source-verified |
-| Effective | withdrawal-active colonies with honey block harvest with `LABEL_VIOLATION` and days remaining | `registry-apiary-harvest.ts:101-123` | source-verified |
-| Effective | lot grade is the worst of hive-state grade and stored grade; value = lb × catalog price × worst multiplier | `registry-apiary-harvest.ts:252-289` | source-verified |
-| Observable | returns lot id, quantity lb, grade, multiplier, labour, capacities, unharvested kg, buyer standing, hold tick and ignored args | `registry-apiary-harvest.ts:405-440` | source-verified |
-| Recoverable | `INSUFFICIENT_INVENTORY`, `CAPACITY_EXCEEDED`, `LABEL_VIOLATION`, `WORKER_UNAVAILABLE` and `INSUFFICIENT_FUNDS` all return the unchanged state | `registry-apiary-harvest.ts:106-123,180-233` | source-verified |
-| Durable | lot persists in `inventory`; `lastHoneyHarvest*` is invariant-checked as a paired year/day | `src/farmbench/engine/state/invariants-livestock.ts:716-724` | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `manage_bees` `harvest` | order 82 `apiary`, phase `M/A/E`; description does not say Evening | `registry-apiary-harvest.ts#harvestApiaryHoney` (64) | mints `honey_extracted` lot (`quantityLb`), reduces colony honey by harvest fraction, writes `lastHoneyHarvestYearIndex/Day`, sets grade/hold/chain audit/standing | next tick; `honey` lot now sellable | `inventory` lot integer lb; `apiary[]`; `apiaryContracts`; invariants; chain audit bounded 64 rows | returns lot id, grade, capacity, labour, oversupply, standing | debit `inventory` / credit `livestock_sales` + debit `labor` / credit `cash` | `harvestApiaryHoney`, `harvestCapacityPreview`, `apiaryExtractionLabour`, `honeyGrade` | source-verified |
+| Exposed | `manage_bees` `extraction`/`extraction_plan` | `quantityKg` not in exported schema (HNY-08) | `manageBeesExtraction` (actions:1457) | **read-only**; `advisoryOnly:true`, `mintsLot:false`, returns `enablingTool:'manage_bees action=harvest'` | — | — | quotes `quotedKg`, worker hours, capacity, unharvested kg | none | `manageBeesExtraction`, `harvestCapacityPreview` | source-verified |
+| Exposed | `manage_bees` `grade`/`honey_grade` | same | `manageBeesGrade` (actions:1412) | read-only; `honeyGradeFromHiveState` | — | reads moisture/purity/residue/smoke/health | returns per-colony grade + `gradeSource:'state'`; caller grade keys in `ignoredArgs` | none | `manageBeesGrade` | source-verified |
+| Exposed | `manage_bees` `storage`/`dry_storage` | same | `manageBeesStorage` (storage:34) | charges one weekly carryover (once-keyed) when unsold honey and booked store; echoes caller storage keys | Night storage climate in `settleApiaryWinterAndStorage` | `apiarySeams` storage caps; `storageDays`; ledger once-key | `storedGrade`, `priceMultiplier`, `storageLossPct`, `storageCostCents` | debit `storage` / credit `cash` once per week | `manageBeesStorage`, `honeyStorageEconomics` | source-verified |
+| Exposed | `manage_bees` `forage`/`forage_report` | same | `manageBeesForage` (actions:1587) | read-only | — | reads seam fields + events | `forageIndex`, `geographyFactor`, gates | none | `manageBeesForage`, `forageIndex` | source-verified |
+| Exposed | `manage_bees` `standing`/`buyer_standing` | same | `manageBeesStanding` (actions:1670) | read-only; caller counters in `ignoredArgs` | — | `derivedApiaryBuyerStanding` | band, score, premium, quote | none | `manageBeesStanding`, `derivedApiaryBuyerStanding` | source-verified |
+| Executed | phase gate | — | `harvestApiaryHoney` line 70 | non-Evening → `VALIDATION_ERROR {requiredPhase:'evening'}` | — | — | specific rejection | — | `harvestApiaryHoney` | source-verified |
+| Executed | once-per-day gate | — | `harvestApiaryHoney` line 78 | any entry with `lastHoneyHarvestDay === day` → `CAPACITY_EXCEEDED` + `nextAvailableDay` | — | `lastHoneyHarvest*` persisted | specific rejection | — | `harvestApiaryHoney` | source-verified |
+| Executed | contract / withdrawal gate | — | `harvestCapacityPreview`, `harvestApiaryHoney` | rented colonies excluded; any harvestable colony with honey in withdrawal → `LABEL_VIOLATION` + `withdrawalDaysRemaining` | contract window from `activePollinationContractColonyIds` | `honeyWithdrawalUntilTick` | specific rejection | — | `activePollinationContractColonyIds`, `harvestCapacityPreview` | source-verified |
+| Effective | grade | — | `gradeForEntry` / `storageQualityForEntry` (harvest:205-232) | grade = worst of hive grade and stored grade; value = base × grade multiplier; oversupply stamped | tick sets `storedGrade` | lot `grade`, `valueCents`, `honeyOversupplyDiscountCents` | lot grade returned | inventory value | `honeyGrade`, `honeyGradeFromHiveState`, `apiaryStorageQuality` | source-verified |
+| Effective | labour | — | `apiaryExtractionLabour` (apiary-quality.ts:260) | worker hours = ceil(kg/200×8+0.5) at state worker/owner rate | — | no lot yet | returns hours/cost/crew | debit `labor` / credit `cash` | `apiaryExtractionLabour`, `extractionLabour` | source-verified |
+| Effective | hold | — | `honeyLotHoldUntilTick` (food-safety.ts:537) | lot `lotHoldUntilTick` set from any harvestable colony withdrawal tick | Night ticks advance clock | `lotHoldUntilTick`; `lotFoodSafetyBlock` at sale | `holdCountdown` in observation; `apiary_hold` alert | sale blocked (`HONEY_WITHDRAWAL_ACTIVE`) | `honeyLotHoldUntilTick`, `lotHoldActive` | source-verified |
+| Settled | postings | — | `postLedgerEntry` (ledger.ts:150) | balanced: inventory/livestock_sales + labor/cash | — | ledger postings | — | NAV +value-labour at harvest; revenue counted at sale | `postLedgerEntry` | source-verified |
 
-## Trace
+## Trace detail
 
-- **Public tool/action and schema.** `manage_bees action=harvest` with optional `colonyId` (not used to scope harvest), `sell` (ignored, HNY-19), and echoed quality args (`moisturePct`, `floralPurityPct`, `smokeTaintPct`, `tempC`, `humidityPct`, `days`, `crystallized`, `crewSize`, `hourlyWageCents`).
-- **Availability predicate.** `manage_bees` phase `M/A/E`; the handler adds the Evening gate.
-- **Handler.** `harvestApiaryHoney`.
-- **Engine mutation.** `apiary[]` (honey removed, grade/standing/audit stamped), `inventory` (new lot), `ledger`.
-- **Scheduler/Night caller.** No work order; the apiary tick refills honey and advances storage each phase.
-- **Persisted state and invariants.** Lot: `{id, productId:'honey_extracted', quantity (integer lb), unit:'lb', valueCents, grade, lotHoldUntilTick?}` - **no `origin`, `seedLot`, `harvestReport` or `processedFromLotId`** (`registry-apiary-harvest.ts:373-390`).
-- **Observation/alert.** `get_food_safety_status` reports the honey grade; `apiaryStorageAlerts` publishes taint and hold countdowns (`src/farmbench/engine/observe-alerts.ts:2735-2770`).
-- **Ledger/NAV settlement.** One posting: `inventory` debit `valueCents`; `livestock_sales` credit `valueCents`; `labor` debit and `cash` credit for extraction cost. The lot is booked at full expected sale value and the income is recognised before sale (`registry-apiary-harvest.ts:358-372`).
-- **Repeatable/economical.** Once per day; capacity-limited partial harvests are repeatable on later days after `stand_upkeep` books more capacity (`fee = 2500 + 20c/kg extraction + 20c/kg storage`, `src/farmbench/tools/livestock/registry-apiary-upkeep.ts:366-449`).
+- **Capacity**: `harvestCapacityPreview` sums harvestable colony honey, excludes active contract
+  colonies, and applies `harvestCapacity(honeyKg, bookedExtractionKg, bookedStorageKg)` — default
+  200 kg extraction / 500 kg storage for unbooked colonies, plus seam bookings from `stand_upkeep`.
+  Capacity-limited lots are successful partial harvests; zero capacity returns `CAPACITY_EXCEEDED`
+  with `capacityBound:true` and `unharvestedKg`.
+- **Integer pounds**: `quantityLb = Math.floor(harvestableKg × 2.2046...)`, and `baseValueCents =
+  quantityLb × 500`; the code refuses with `INSUFFICIENT_INVENTORY` if `quantityLb <= 0` or the
+  product is not a `lb` honey product.
+- **Grade** (HNY-10): the harvest reads `entry.honeyMoisturePct ?? 17.5`,
+  `entry.honeyFloralPurityPct ?? 92`, `crystallized` from `apiaryStorageQuality`, plus
+  `chemicalResidueViolation` and `smokeTaintPct`. The tick's computed moisture/purity are not
+  persisted, so the harvest grade does not follow measured ambient humidity.
+- **Oversupply** (HNY-09): `resolveHoneyOversupply` computes `discountedLb` and
+  `discountCents`, and `withHoneyOversupplyOnLot` stamps them on the lot; `storageCostCents` is
+  passed 0. The `sell_product` path never reads the stamp (see stage 6).
+- **Once per day**: any successful harvest marks every entry's `lastHoneyHarvestYearIndex/Day`,
+  including rented colonies.
+- **Ledger**: balanced — `inventory` debit / `livestock_sales` credit for `valueCents`, plus
+  `labor` debit / `cash` credit for `labour.costCents`.
+- **Chain audit**: `recordChainAudit` writes a `harvest-sell` chain completion row; each colony's
+  `chainAudit` keeps a bounded 64 extraction rows.
 
-## Gaps
+## Status
 
-- **HNY-08 (Critical, see stage 6):** the minted lot carries no origin lineage, so the residue-tested honey outlet refuses it as `TRACEABILITY_INCOMPLETE`.
-- **HNY-14 (Medium):** `storage` charges the full weekly carryover cost on every call with no once-key, and the oversupply discount it computes is never persisted on a lot (`src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:55-108`; `src/farmbench/engine/specialty-contracts.ts:88-119` `withHoneyOversupplyOnLot` has no caller outside its own module).
-- **HNY-24 (Medium):** harvest grade and the later sale grade aggregate over *every* colony (including zero-honey and rented ones), so one residue-flagged or sick colony drags every lot to `processing` (`registry-apiary-harvest.ts:237-288`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:233-250`).
-- **HNY-19 (Low):** `sell: true` is silently ignored; `sell_honey`/`sell`/`trade` actions pass the hold guard and then fall through to `VALIDATION_ERROR` (`src/farmbench/tools/livestock/apiary.ts:28-37`; `registry-livestock-bees.ts:273-275`).
-- `manage_bees action=storage` reads only the first honey-bearing colony for its quality readout (`registry-livestock-bees-storage.ts:34-40`).
+- Exposed: **partial** (`quantityKg` for the extraction quote is not in the schema; HNY-08).
+- Reachable: **yes**.
+- Executed: **yes** (phase, once-per-day, capacity, withdrawal, labour and hold gates).
+- Effective: **partial** (grade ignores measured moisture; oversupply lacks a consumer).
+- Observable/recoverable: **yes** (named codes; `holdCountdown`; `enablingTool`).
+- Settled/durable: **yes** (balanced ledger; lot + audit persist across ticks).
+- Evidence class: `source-verified`; no runtime probe.
+

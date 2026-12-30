@@ -1,46 +1,38 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Prompt `03-dairy-cow-and-milk` | Evidence: **source-verified**; no runtime probe.
+**Verdict: Partially functional (H4 dilution weakens cross-herd propagation; H1 cull hole).**
+Evidence class: `source-verified`. No runtime probe.
 
-## Trace tuple
+## Required proof
 
-- **Public tool/action and schema**: `manage_livestock action=collect`, `sell_product product=milk`,
-  `process_livestock`, Night tick.
-- **Registration/availability predicate**: as gate 1.
-- **Handler**: `collectLivestock`, `sellLivestockProduct`, `processLivestock`.
-- **Engine mutation**: `advanceHerdForTick` (per-herd tank, SCC), `headWeightedTankTempC` /
-  `bulkTankObservation` (cross-herd read), `bulkTankOccupancyLitres` (shared volume).
-- **Scheduler/Night caller**: `createLivestockSystem`.
-- **Persisted state**: each herd's `tankTempC`, `scc`, `mastitis`, `milkHoldUntilTick`,
-  `productUnits`; milk lots with frozen `scc`/grade; the shared `cooler_failure` event;
-  parlor session stamps `parlorSessionCows/YearIndex/Day`.
-- **Observation/alert**: `parlourCrew` (crew, misses, withdrawal), warm-tank alert, dump notice.
-- **Recovery action**: service cooler, cool tank, treat, screen, extra milking sessions.
-- **Buyer/disposal gate**: `milkOutletBlock` reads the shared head-weighted tank temperature;
-  `livestockSaleGate` reads each lineage herd.
-- **Ledger/NAV settlement**: one sale posting per milk lot; the Night dump loss per herd.
-- **Exact source symbol**: `headWeightedTankTempC`, `bulkTankObservation`,
-  `bulkTankOccupancyLitres`, `milkHoldStatus`, `saleGateForHerd`.
-- **Evidence class**: source-verified.
+One diseased cow reaches the common tank, the rest of the herd's milk, the calf/cull outlets, shared crew and milkhouse capacity.
 
-## What really propagates
+## Complete trace tuple
 
-| Coupling | Real in source | Limit |
+| Trace element | Value | Evidence class |
 |---|---|---|
-| Cooler failure / hot ambient | **Yes.** `cooler_failure` is one farm-wide event read by every herd; each herd's `tankTempC` climbs on the same ambient, so every commingled lot can reach the dump band together | Each herd still has its own cooler capacity; servicing one herd does not fix another |
-| Tank temperature at sale | **Yes.** `bulkTankObservation(welfareHerds)` is a head-weighted mean over every dairy herd, and the sale block uses it | It is a mean, not a max: one warm cow among many cool head-weighted cows can be diluted below `4 C`, although it can never be capped at the safe threshold |
-| Bulk-tank volume | **Yes.** `bulkTankOccupancyLitres` sums unsold milk lots plus all dairy herd buckets, so one herd's milk fills the tank for every herd | Capacity is enforced only when a delivered tank exists |
-| HPAI / antibiotic hold | **Per lineage only.** `livestockProductGateBlock` checks `milkHoldStatus` for herds in `lineageHerds` (herds that produced the lots being sold) | A held herd's milk in the common tank does not block another herd's lot; see finding `DC-05` |
-| High SCC | **Lot-local.** SCC/fat/protein are frozen on each lot at collection; the sale gate reads the worst settled lot being sold and blends by quantity | A clean lot can be sold separately from a high-SCC lot, so one cow does not make the whole tank unsaleable |
-| Cull/cow and calf outlets | **Shared herd truth.** `process_livestock` runs `livestockSaleGate` on the same herd; `sell_product` for `cull-cow`/`beef-calf` resolves lineage herds for the gate | Welfare pricing for `beef-calf` only counts `beef_cow_calf` herds, not the dairy source |
-| Shared crew / parlor | **Yes.** One parlor with `parlorStalls` (6) serves every dairy herd; `PARLOR_BUSY` and `PARLOR_OVER_CAPACITY` gate sessions; `HERD_CHORE_PHASE_CAP` is 8 | Overtime is charged rather than refused once past the cap |
+| Public tool / action and schema | `manage_livestock action=report_disease`; `buy_livestock` (introduce diseased/carrier risk via `advanceHerdDisease`); `manage_livestock action=collect`; `sell_product` (`milk`, `cull-cow`, `beef-calf`); `cull_livestock` | source-verified |
+| Registration / availability predicate | livestock domain; phase `M/A/E`; Night disease tick | source-verified |
+| Handler | `advanceHerdDisease` (per-herd merge, `herdSharesWaterWith` cross-herd water); `advanceHerdForTick`; `sellLivestockProduct`; `cull_livestock` | source-verified |
+| Engine mutation | `applyDairyHpaiMilkHold` writes `milkHoldUntilTick` on the infected dairy herd; `mastitisSccUplift` raises herd SCC; `milkOutletBlock` reads `welfareHerds` and `settledForGate` (worst settled lot); `antibioticScreenPositive` blocks any sale when any `welfareHerds` member is positive | source-verified |
+| Scheduler / Night caller | `advanceHerdForTick` on Night with `sharedWater: herdSharesWaterWith(herd, state.livestock)`, `currentTick` passed to `advanceHerdDisease` | source-verified |
+| Persisted state | `disease` on the herd (`pathogen`, `severity`, `daysRemaining`, `quarantined`), `milkHoldUntilTick`, `scc`, `mastitis`, `treatments`; milk lot frozen `scc`/`grade` | source-verified |
+| Observation / alert | `HerdObservation.milkHold` (active, untilTick, remainingTicks); `get_herd_status`; `enterpriseAlerts` `herd:<id>:attrition_risk`; sale `MILK_HOLD` payload with `remainingTicks` | source-verified |
+| Recovery action | `manage_livestock action=standstill_status`; treat; `report_disease`; `cull_livestock`; `buy_livestock` replacement | source-verified |
+| Buyer / disposal gate | `livestockProductGateBlock` (`MILK_HOLD`, `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK`), `milkOutletBlock`, `lotGradeHoldQuarantineBlock`; `cull-cow`/`beef-calf` via `livestockSaleGate` | source-verified |
+| Ledger / NAV settlement | Full dump posts `dumpedMilkLossCents`; culled head posts `removeHeadAndValue` write-off; treatment posts `veterinary`/`cash`; replacement posts purchase cost | source-verified |
+| Exact source symbol | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`, `#herdSharesWaterWith`, `#DAIRY_ADDED_PATHOGENS`; `src/farmbench/engine/livestock-reportable.ts#applyDairyHpaiMilkHold`; `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `#bulkTankObservation`, `#milkOutletBlock`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | source-verified |
 
-## Verdict
+## Gate verdict detail
 
-The shared tank temperature, shared tank volume, farm-wide cooler event, and shared parlor/crew
-are genuine propagation paths. The strongest design claim - "a high-SCC or HPAI cow contaminates
-the common tank and the rest of the herd's milk" - is only partly implemented: SCC is lot-local
-and the hold is lineage-local, so neither spreads to another herd's lots the way the shared tank
-temperature does.
+- **HPAI to the tank:** a `high_path_ai` dairy herd gets `milkHoldUntilTick = currentTick + 56`; `livestockProductGateBlock` returns `MILK_HOLD` for any milk lot whose `lineageHerds` include the held herd. A mixed-load sale is blocked and the case surfaces in `HerdObservation.milkHold`.
+- **One positive screen:** `sellLivestockProduct` rejects any milk sale while any dairy `welfareHerds` member has `antibioticScreenPositive === true`, so a positive cow in one herd blocks the whole sale.
+- **Calf/cull outlets:** `speciesIdsForLivestockProduct('cull-cow')` = `['dairy_cow','beef_cow_calf']`; `sellLivestockProduct`'s `livestockProductGateBlock` runs the same `livestockSaleGate` (quarantine/standstill/withdrawal/clinical sick).
+- **Common-tank temperature propagation is diluted:** `headWeightedTankTempC` is a head-weighted **mean**. A 1-head 12 °C herd with a 39-head 3 °C herd yields ≈ 3.2 °C, so the sale `TEMPERATURE` block does not fire (H4). `bulkTankObservation` is the single temperature authority on sale; collect still reads only the collecting herd's own `tankTempC` (`herd.tankTempC ?? 3`).
+- **Cull hole:** if the infected/culled herd is removed from `state.livestock` while a lot remains, `welfareHerds`/`lineageHerds` are empty and the hold/screen gates disappear (H1).
+- Shared crew/milkhouse capacity: `manage_livestock` collect computes `milkingHours`/`milkingWageHours` and gates on worker availability (`workerAvailable`, `workerWithinDailyShiftCap`, `operatorQualifiedForOperation`), but the parlor session counter is reset on every collect, so the parlor does not water-fill across herds (M2).
 
-Result: **PARTIAL**.
+## Regressions for this gate
+
+- **N-G1 (negative):** a held HPAI herd's milk lot returns `MILK_HOLD` at `sell_product`; a clean herd's lot with the same path is allowed only after the shared antibiotic screen is cleared.
+- **P-G1 (positive):** with two clean herds, `bulkTankObservation([cool, cool]).coolingOk === true`; with one warm herd, the aggregate must not silently pass (currently only when the warm herd is not out-weighted).

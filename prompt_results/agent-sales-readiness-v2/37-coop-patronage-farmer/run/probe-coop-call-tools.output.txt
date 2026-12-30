@@ -1,0 +1,76 @@
+RESULT {
+  "schedule": {
+    "code": "OK",
+    "data": {
+      "id": "COOPCALL-ENGINE-0",
+      "kind": "coop_capital_call",
+      "callCents": 10000,
+      "callPct": 0.1,
+      "dueDay": 15,
+      "dueYearIndex": 0,
+      "ignoredArgs": [
+        "callPct",
+        "dueDay"
+      ]
+    }
+  },
+  "scheduledAfter": [
+    {
+      "id": "COOPCALL-ENGINE-0",
+      "dueDay": 15,
+      "dueYearIndex": 0,
+      "amountCents": 10000
+    }
+  ],
+  "duplicateSchedule": {
+    "code": "CALL_ALREADY_SCHEDULED",
+    "data": {
+      "code": "CALL_ALREADY_SCHEDULED",
+      "reason": "a capital call is already scheduled for this year",
+      "existingId": "COOPCALL-ENGINE-0",
+      "dueYearIndex": 0,
+      "dueDay": 15,
+      "enablingTool": "pay_coop_call"
+    }
+  },
+  "defer": {
+    "code": "OK",
+    "data": {
+      "callId": "COOPCALL-ENGINE-0",
+      "deferred": true,
+      "deferrals": 1,
+      "cap": 3,
+      "dueDay": 22,
+      "dueYearIndex": 0,
+      "enablingTool": "coop_capital_call"
+    },
+    "cashDelta": 0
+  },
+  "afterDefer": [
+    {
+      "id": "COOPCALL-ENGINE-0",
+      "dueDay": 22,
+      "amountCents": 10000
+    }
+  ],
+  "pay": {
+    "code": "OK",
+    "data": {
+      "callId": "COOPCALL-ENGINE-0",
+      "callCents": 10000,
+      "dueDay": 22,
+      "dueYearIndex": 0,
+      "deferrals": 1,
+      "deferralCap": 3,
+      "capitalCallCents": 10000
+    },
+    "cashDelta": -10000,
+    "equityDelta": 10000
+  },
+  "scheduledAfterPay": 0,
+  "coopAfter": {
+    "equityCents": 110000,
+    "membershipShares": 1,
+    "capitalCallCents": 10000
+  }
+}

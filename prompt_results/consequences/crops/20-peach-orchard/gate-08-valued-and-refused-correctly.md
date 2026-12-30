@@ -1,68 +1,52 @@
 # Gate 8 — Valued and refused correctly
 
-**Verdict: Partially functional.** Grade, book value, instant-sale basis, lien and
-salvage basis all come from persisted truth, and relabeling is refused. The same truth
-is *not* consumed by NAV (refused lots are still fully counted), by food-safety holds,
-or by disposal outlets with respect to liens.
+**Verdict: PARTIAL** (source-verified; runtime not re-probed).
 
-## One truth chain (source-verified)
+Grade, lot value, lien and refusal share one engine truth for the sale path, and a relabelled or liened lot cannot settle. Three weaknesses remain: a refused `sample` lot still carries full book value in NAV (F3), only `sample` is refused (no buyer-side demand/price refusal, F10), and there is no cold-chain/holding consequence (F9).
 
-`perennialBlockFactor` → `harvestBlock` grade/quantity/value →
-`FRUIT-<fieldId>-<year>` lot → `sellPerennialFruitLot` → cash → NAV. Block salvage
-reads the same structure record (`resaleValueCents`) that NAV prices.
+## Trace tuple
 
-- Grade from factor: `>= 0.85 → US No. 1 (×1)`, `>= 0.7 → US No. 2 (×0.85)`, else
-  `sample (×0.65)` (`harvestBlock:1017-1024`). `FRUIT_REFUSED_GRADES = ['sample']`
-  (`:295`).
-- Book value: `round(quantity × priceCentsPerLb × gradeFactor)` (`:1025-1027`). Peach
-  price is 50¢/lb from the profile; no catalog quote is invented.
-- Instant-sale basis stamped by harvest: `FRUIT_INSTANT_SALE_BASIS` with
-  `holdingWindow: 'none'`, `holdingTimeDiscountCents: 0` (`:308-312,1071`). A lot whose
-  `fruitSaleBasis.saleBasis` is relabelled is refused with `INSTANT_SALE_ONLY_CODE`
-  via `isFruitInstantSaleBasis` (`:323-328,1171-1175`).
-- Flower-bunch lots are refused by the shared `bushelOnlyLotBlock` gate with
-  `FRUIT_FLOWER_LOT_CODE` (`:1161-1163,1275-1277`).
-- Lien: `lienSaleGuard` on lot id at sale and on structure id at removal
-  (`:1182-1185,1353-1368`), enabling `pay_off_lien`/`release_lien` from
-  `lender.ts:856-871`.
-- Refused grade exit: `disposePerennialFruitLot` posts 2,500¢ to `losses` and removes
-  the lot (`:1257-1318`); reachable from donation, forced-sale and processing fallbacks
-  (`registry/community.ts:226-249`, `registry/market-channels.ts:209-233`,
-  `registry/value-added-processing.ts:54-56`).
+- **Public tool / action and schema.** `harvest_perennial_block` (creates the lot), `sell_perennial_fruit` (`lotId`, `lot_id`), plus the refusal paths in `donate`, `process_value_added_batch`, `sell_direct` (forced-sale branch).
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`).
+- **Handler.** `harvestBlock` → `sellPerennialFruitLot` / `disposePerennialFruitLot`.
+- **Engine mutation.** `harvestBlock` stamps grade and `valueCents`; `sellPerennialFruitLot` posts cash and removes the lot; `disposePerennialFruitLot` posts the 2,500¢ loss.
+- **Scheduler / Night caller.** None; `advanceStoredCropQuality` returns fruit lots unchanged (no `storageQuality` seam).
+- **Persisted state.** `InventoryLotState {id, productId, quantity, unit, valueCents, grade, fruitSaleBasis}`; optionally `provisional*` for strawberry only.
+- **Observation / alert.** `get_inventory` shows the lot; grade/holding fields are visible; `sample` is not flagged in NAV but is refused at sale.
+- **Recovery action.** Disposal on refusal; no re-grade path.
+- **Buyer / disposal gate.** `bushelOnlyLotBlock` → `FLOWER_BUNCH_ONLY`; `isFruitInstantSaleBasis` → `INSTANT_SALE_ONLY`; `FRUIT_REFUSED_GRADES` → `QUALITY_REFUSED`; `lienSaleGuard` → `SALE_REQUIRES_LIEN_RELEASE`; `priceCentsPerUnit <= 0` or non-integer → `INVALID_SALE`.
+- **Ledger / NAV settlement.** Sale: cash debit / `crop_sales` credit = `lot.valueCents`. Disposal: `losses` debit / `cash` credit = 2,500. NAV: inventory bucket sums `lot.valueCents`; refused-lot haircut consults `lotGradeHoldQuarantineBlock` + `refusalReason`.
+- **Exact source symbols.** `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `FRUIT_REFUSED_GRADES`, `FRUIT_DISPOSAL_COST_CENTS`, `isFruitInstantSaleBasis`, `bushelOnlyLotBlock`, `lienSaleGuard`, `refusedLotNavHaircutCents`, `lotGradeHoldQuarantineBlock`.
+- **Evidence class.** source-verified.
 
-## Same-truth violations
+## Valuation flow (graded by `perennialBlockFactor`)
 
-1. **P2 (High)** — `computeNav.collectRawSums` sums raw `lot.valueCents` for every
-   inventory lot (`scoring.ts:766-773`), including a `sample` lot that
-   `sell_perennial_fruit` refuses. A refused 368,400 lb peach lot at book 11,973,000¢
-   still inflates holding NAV by that amount (forced-liquidation basis by the 0.85
-   inventory haircut). The lot's grade is not consulted by valuation.
-2. **P16 (Medium)** — `sellPerennialFruitLot` never calls
-   `lotGradeHoldQuarantineBlock` / `lotConsumptionBlock` (`food-safety.ts:590,892`), so a
-   lot held or quarantined by the shared safety authority still settles here at book
-   value.
-3. **P6 (Medium)** — disposal fallbacks omit the lien check, so a pledged refused lot
-   can be destroyed without `SALE_REQUIRES_LIEN_RELEASE`; the pledge/funds marker is
-   left dangling.
-4. **P3 (High)** — `frostHarvestGateForField` (`water-operations.ts:810-842`) accepts a
-   block's crop id and provisional hardiness (`peach: −2 °C` in
-   `weather.ts#FROST_CROP_HARDINESS_C`, provisional flag in
-   `water-rights.ts#FROST_HARDINESS_PROVISIONAL_CROP_IDS`) but has **zero callers**; a
-   frost-day block harvest mints a full-value lot with no risk stamp or refusal.
+- `quantityLb = round(acres × 15000 × factor × trainingYieldFactor)`.
+- `grade = factor ≥ 0.85 ? 'US No. 1' : factor ≥ 0.7 ? 'US No. 2' : 'sample'`.
+- `gradeFactor = 1 | 0.85 | 0.65`.
+- `unhaircutValueCents = round(quantityLb × 50 × gradeFactor)`.
+- `sellPerennialFruitLot` settles `revenueCents = lot.valueCents` (no market quote; fruit ids are outside the spot catalog).
+- `priceCentsPerUnit = round(lot.valueCents / lot.quantity)` must be a positive safe integer, else `INVALID_SALE`.
 
-## Stated gaps (not invented mechanics)
+## Refusal paths
 
-- **No cold chain for fruit lots.** Lots carry `fruitSaleBasis` only; there is no
-  `flowerQuality`/cooler seam and `FRUIT_INSTANT_SALE_BASIS` declares no holding
-  discount. Holding a lot warm/long cannot change settlement — disclosed by design,
-  and reported as a missing consequence per prompt §6.
-- **No buyer-side acceptance/discount gate.** There is no buyer identity or standing
-  path for fruit; the only "refusal" is the grade/basis/lien gate above. A sound-but-low
-  US No. 2 lot settles at its 0.85 grade factor at the single outlet; there is no
-  distressed buyer that discounts further. Report as a gap, not a fabricated mechanic.
-- **Duplicate lot/sale** is prevented by unique lot id and full-quantity consumption
-  (`harvestBlock:1000-1003`, `storage-logistics.ts:890-893`).
+| Attempt | Result | Evidence |
+|---|---|---|
+| Sell a `sample` lot via `sell_perennial_fruit` | `QUALITY_REFUSED` | `FRUIT_REFUSED_GRADES.includes('sample')` |
+| Sell a `sample` lot via `donate` | disposal (lot removed, 2,500¢ loss, `outlet: 'donation'`) | `disposeRefusedLotForDonation` |
+| Sell a `sample` lot via `process_value_added_batch` | disposal (2,500¢ loss) + `QUALITY_REFUSED` | `disposeRefusedLotForProcessing` |
+| Sell a `sample` lot via `sell_direct` / `sell_spot` | not reachable for peach: no channel lists `peach` in `crop_ids` → `VALIDATION_ERROR`; no catalog spot quote → no sale | `market-channels.ts` crop gate; fruit ids are outside the spot catalog |
+| Sell a sound peach lot via any non-perennial outlet | refused by the same channel/quote gates; only `sell_perennial_fruit` settles it | `sellPerennialFruitLot` comment |
+| Relabel a fruit lot as cooled | `INSTANT_SALE_ONLY` | `isFruitInstantSaleBasis` |
+| Sell past a lien | `SALE_REQUIRES_LIEN_RELEASE` | `lienSaleGuard` |
+| Present a flower bunch lot | `FLOWER_BUNCH_ONLY` | `bushelOnlyLotBlock` |
+| Replay a sold lot | `NO_SUCH_LOT` | `consumeInventoryQuantity` removed it |
+| Second harvest in a crop year | `ALREADY_HARVESTED` / `PRECONDITION_FAILED` | field + history + lot guards |
 
-**Technical support:** partially functional. **Economic:** grades and book values are
-correct at settlement, but NAV overstates refused inventory and a frost/hold exposure
-never reaches the lot truth.
+## Valuation / refusal defects
+
+- **F3 — refused lot keeps par in NAV.** `harvestBlock` writes `grade: 'sample'` but no `refusalReason`. `lotGradeHoldQuarantineBlock` (`food-safety.ts:625`) only treats `UNSOUND_LOT_GRADES` (`unsound/spoiled/rotten/rotted/unsafe/rejected/condemned/contaminated/cull`) as unsound; `'sample'` is absent. `refusedLotNavHaircutCents` (`scoring.ts:803`) therefore returns 0, so a lot that can only be disposed at −2,500¢ is carried at its full 0.65-factor book value (e.g. 331,500¢ in gate 3's overload case). Fix: stamp a refusal reason / add `sample` handling for fruit and apply a 100 % write-down.
+- **F9 — no cold-chain seam.** `FRUIT_INSTANT_SALE_BASIS` explicitly publishes `saleBasis: 'instant-sale'`, `holdingWindow: 'none'`, `holdingTimeDiscountCents: 0`. Fruit lots carry no `flowerQuality`/cooler link, `advanceStoredCropQuality` skips them, and holding warm/long has no effect. The prompt's "poor storage" class is a documented gap, not a fabricated mechanic.
+- **F10 — no buyer-side refusal for sound grades.** `sellPerennialFruitLot` has no channel/buyer demand, buyer standing, capacity or discount beyond the fixed grade factor; every sound peach lot always clears at book. Only `sample` is refused.
+- **F7 — disposal lacks a lien guard.** `disposePerennialFruitLot` (`perennial-blocks.ts:1256`) does not call `lienSaleGuard`. `donate` calls `disposeRefusedLotForDonation` before its `lotSettlementGuard`, and `process_value_added_batch` calls disposal without any lien check. A pledged refused lot can therefore be destroyed without a release, while `market-channels.ts`'s refused-lot branch explicitly checks `lienSaleStatusForLot` before disposal (for crops a channel accepts).
+- **F4 — advisory history eviction.** Not a refusal path, but `record_block_yield` can change the factor and therefore a later lot's grade (see gate 5).

@@ -1,43 +1,48 @@
-# Stage 7 - Profit
+# Stage 7 — Profit and the 365-day drought season
 
-Does a fixed-seed 365-day year reward drought preparation and punish neglect?
+## Scope
 
-## Assessment
+Does a fixed-seed 365-day year reward drought preparation and aid and punish neglect through mortality, or is it cosmetic?
 
-- The drought economics are real in the engine: 1.5x water demand, 10% pasture
-  regrowth plus standing-forage wither, reserve depletion and drought-driven
-  mortality on the loss side; hay/silage purchases, aid, insurance and
-  destocking on the recovery side. Each settles through the herd, ledger and
-  NAV paths verified in stages 2-6.
-- The committed reference year is unprofitable on every seed: attempts 1-3 in
-  `docs/reference/scripted-year-baseline.json` have `profitable: false` with
-  `profitCents` -23,045,970 / -27,508,202 / -16,597,981 and terminal NAV
-  12,064,668 / 7,602,436 / 18,512,657 cents (**committed-artifact**). The
-  benchmark's own fallback is least-loss ranking (`lat.md/scoring.md` line 61),
-  so "turn a profit" is not the baseline outcome for this farm.
-- The `drought-pasture-failure-livestock-farmer` counterfactual in the same
-  artifact is `deltaCents: 142479`, `pass: true` on seed 3
-  (**committed-artifact**), but its arms are a soil N/P/K patch, not a drought
-  event, water reserve or aid claim (`src/farmbench/runner/lifecycle-drivers-environmental.ts`
-  lines 918-924). It therefore does not demonstrate that drought preparation
-  pays; it demonstrates that fertile soil prices higher.
-- No fixed-seed 365-day run was executed for this re-audit (compute limit), so
-  the size of the drought edge - how much mortality 1.5x water actually causes,
-  whether aid offsets it, and whether a prepared herd beats an unprepared one -
-  is unverified at runtime.
+## What the design says
 
-## What would decide it
+- `lat.md/scoring.md` / `lat.md/environmental-systems.md` (Environmental readiness integration): environmental effects settle in a 365-day run; committed evidence is the paired lens set with careful-vs-neglect counterfactuals (`evaluateEnvironmentalLenses`).
+- `lat.md/nutrient-herd-detail.md`: drought is a husbandry input, not a persisted new field.
 
-A fixed-seed run with an armed `drought` event (via `arm_disaster_campaign
-eventId=drought`), one herd, and two arms: prepared (full reserves, aid filed,
-destocked by half) versus neglect. Compare terminal NAV and mortality. Today
-the audit harness only has the soil-fertility lens, so that comparison does not
-exist.
+## What the code does
 
-## Assessment of the edge
+- Profit path: drought → `herdSufficiency` water/feed sufficiency → `updateLivestock` consumption, condition drift and shortfall mortality → `settleMortality` + ledger mortality write-off (via `sheepState`/`settleHerdBookValue` and `livestockWriteOffEntries`).
+- Aid path: `claim_disaster_aid` posts a receivable and schedules a `grant_payment` (Stage 6), which flows to cash at the due day through the night settlement.
+- Cost path: water/feed purchases, `manage_water` fills, `manage_livestock` feed, and `husbandry_task` water care are priced; drought raises the amount of water to buy (1.5x).
+- Counterfactual: `src/farmbench/runner/lifecycle-drivers-environmental.ts` defines the lens `drought-pasture-failure-livestock-farmer` as
+  - `soilLens('drought-pasture-failure-livestock-farmer', 'soil.waterMm + N', FERTILE, DEPLETED, ['watered','pasture-failed'])` at ~line 920.
+  - `FERTILE` / `DEPLETED` patch **only** soil N/Nitrate/Ammonium/P/K/organic matter. `waterMm` is never set, despite the seam label.
+  - `evaluateEnvironmentalLenses` computes `computeNav(applyEnvironmentalLens(state, lens, arm))` on the **opening state**; it does not run a season, does not arm a drought event, and touches no herd.
+  - The lens transform is used by the scripted driver only when a driver passes `options.lens`; no driver in `lifecycle-drivers.ts` passes this lens id (grep finds only the definition).
 
-The loop is live and consequential, but the agent's information edge is
-damaged: the herd read says no drought during an event (H1), reserve days are
-overstated (M1), the documented severe drought is inert (H2), and the aid claim
-is not expressible from the advertised schema (H3). Fixing those is worth more
-than any further multiplier tuning.
+## Probe evidence
+
+- The mechanics that would move profit are live: drought changes water need 1.5x, pasture regrowth 0.1x, reserve draw and health, and aid pays 120,000c for 10 acres (Stage 2–6 probes).
+- The dedicated environmental-lens NAV counterfactual for this prompt is a static soil-fertility valuation, not a drought-year simulation, so it cannot distinguish a drought-prepared herd from a neglected one.
+
+## What works
+
+- Drought is consequential in the engine: ignoring it draws reserves faster, drops condition/health, and can kill head; preparing reserves and claiming aid both have real cash/NAV effects.
+- A 365-day run with a seeded `drought` event will experience the effects through the normal tick path.
+
+## What is broken or missing
+
+1. **The lens counterfactual is proxy/static and mislabelled** (F4): `drought-pasture-failure-livestock-farmer` is a soil N/P/K patch whose seam claims `soil.waterMm + N`; it proves only an opening-state fertility NAV delta, not drought-survival profit. The "careful vs neglect through mortality" evidence for this prompt does not exist as a dedicated driver.
+2. **No scripted 365-day drought-resilient-farmer driver** exists for this lens (only the lens definition), so the end-to-end persona loop is not exercised by a committed driver.
+3. **Fixed-seed drought dependence:** `drought` annual probability is 0.12 and `severe_drought` 0.10 (catalog); seed 1 may or may not roll a drought in a given year. Without arming, the persona's edge may not appear in a single 365-day seed.
+
+## Fixes
+
+- Replace the soil-fertility patch for this lens with a drought-specific transform (arm a `drought` event, set a herd's feed/water reserves on the careful arm vs empty on the control, and/or a paddock with standing forage vs bare), so the NAV counterfactual prices the drought-survival mechanics.
+- Add a scripted 365-day driver using this lens with daily chores (water fill, feed, aid filing, claim) so the "prepared vs neglected" delta is measured, not assumed.
+- Align the seam label (`waterMm`) with the patched fields or update the label.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (targeted probes only; no full 365-day persona run)
+- Outcome: mechanics are consequential; the committed profit counterfactual for this lens is not a valid test.

@@ -1,0 +1,173 @@
+{
+  "ticks": 1460,
+  "progressEvents": 11,
+  "progressByQualified": 11,
+  "progressByUnqualified": 0,
+  "progressByFatigued": 0,
+  "progressAtZeroFieldHours": 0,
+  "progressOverDailyShiftCap": 0,
+  "bindings": 12,
+  "bindingsUnqualified": 0,
+  "bindingsAtZeroFieldHours": 0,
+  "completed": 3,
+  "ownerProgressEvents": 11,
+  "workerProgressEvents": 0,
+  "sprayOrderProgress": 0,
+  "sprayOrderFinalStatus": "queued",
+  "maximimumWorkerFatigue": 90,
+  "firstProgressDay": 1,
+  "lastProgressDay": 4,
+  "progressAfterOwnerExhaustion": 0,
+  "progressAfterWorkerExhaustion": 0,
+  "fatigueTrace": [
+    {
+      "day": 20,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 40,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 60,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 80,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 100,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 120,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 140,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 160,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 180,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 200,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 220,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 240,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 260,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 280,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 300,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 320,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 340,
+      "worker": 90,
+      "owner": 90
+    },
+    {
+      "day": 360,
+      "worker": 90,
+      "owner": 90
+    }
+  ],
+  "day5Snapshot": {
+    "ownerFatigue": 90,
+    "worker": {
+      "fatigue": 0,
+      "certifications": [
+        "equipment_training"
+      ],
+      "employed": true
+    },
+    "tractor": {
+      "condition": 55,
+      "outOfService": false
+    },
+    "allOrders": [
+      {
+        "id": "WO-TILL-1",
+        "status": "complete",
+        "operatorId": null,
+        "machineId": null
+      },
+      {
+        "id": "WO-TILL-2",
+        "status": "complete",
+        "operatorId": null,
+        "machineId": null
+      },
+      {
+        "id": "WO-TILL-3",
+        "status": "complete",
+        "operatorId": null,
+        "machineId": null
+      },
+      {
+        "id": "WO-TILL-4",
+        "status": "paused_operator",
+        "operatorId": null,
+        "machineId": "row_crop_tractor_150"
+      },
+      {
+        "id": "WO-TILL-5",
+        "status": "queued",
+        "operatorId": null,
+        "machineId": null
+      },
+      {
+        "id": "WO-TILL-6",
+        "status": "queued",
+        "operatorId": null,
+        "machineId": null
+      },
+      {
+        "id": "WO-SPRAY-1",
+        "status": "queued",
+        "operatorId": null,
+        "machineId": null
+      }
+    ],
+    "workerQualifiedForQueued": true
+  }
+}

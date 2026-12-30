@@ -1,282 +1,119 @@
-# Findings and fixes — predatory mite
+# Findings and fixes — predatory mite release
 
-Ranked **Critical / High / Medium / Low**. Every finding is **source-verified** against the current
-working tree unless marked otherwise. No finding is runtime-probed: no test, run or provider call
-was made. Proposed regressions are scenarios, not results.
+Re-derived on 2026-12-28 from the current tree. Evidence class:
+`source-verified` (no runtime probe authorized; no test run). Severity is
+relative to the `predatory_mite` end-to-end loop.
 
-Prior-report ids are preserved where the finding persists (BEN-M3 → BEN-05, BEN-M4 → BEN-03).
-BEN-M1's old claim (that `predatory_mite` targets the fungal `gray_leaf_spot`) is **no longer
-current**: the profile now targets `two_spotted_spider_mite`. Its stale trail survives in
-`SOURCE_REGISTER` and in the prompt, which is BEN-01.
+## Resolved items (re-verified in current source; NOT open)
 
-Severity counts: **Critical 0, High 1, Medium 4, Low 5.**
+- **BEN-03** — `MIN_SUPPRESSION` is exported (`src/farmbench/engine/beneficials.ts:63`).
+- **BEN-07** — provenance is exposed: `beneficialProvenanceId` is returned by
+  the release handler (`field-work.ts:1935`), the observation catalogue
+  (`observe.ts:490`) and `activeBeneficialReleaseView`.
+- **BEN-09 / BEN-10** — `releaseId` and `lotId` are returned, and a same-day
+  duplicate is refused before charging (`field-work.ts:1897-1910`).
+- **Dead settlement path** — `beneficialSuppression` reaches settlement via
+  `cropRelevantBeneficialSuppression` → `fieldPestSuppression` →
+  `fieldPestQuality`; `beneficialFieldFactor` is only the scouting read.
+- **`lotId`/`lot_id` schema gap** — forwarded as `options` and admitted by the
+  generated schema (`COMMON_TOOL_ARG_KEYS`, `TOOL_ARG_ALIASES`).
+- **Suppression floor** — `Math.max(MIN_SUPPRESSION, 1 - efficacy)` is present.
 
----
+## Open findings
 
-## BEN-01 — Target in profile contradicts the prompt and `SOURCE_REGISTER` (Medium)
+| ID | Severity | Finding | Fix (file / symbol) |
+|---|---|---|---|
+| P-01 | High | `consumeBeneficialLot` decrements `quantity` but leaves `valueCents` unchanged. `scoring.ts#collectRawSums` sums `lot.valueCents`, so after a release the inventory still carries the full value of the consumed lot (and keeps it at `quantity: 0`). An agent that buys a `beneficial:predatory_mite` lot and consumes it recovers the lot value through scored NAV, i.e. a NAV money-mint / state corruption. `invariants-extra.ts:2620-2626` only checks `quantity >= 0`. | `src/farmbench/engine/beneficials.ts#consumeBeneficialLot` (221-230): compute `perUnit = lot.quantity > 0 ? Math.round(lot.valueCents / lot.quantity) : 0`; write `quantity = Math.max(0, lot.quantity - 1)` and `valueCents = nextQty === 0 ? 0 : Math.max(0, lot.valueCents - perUnit)`. Add a consistency invariant in `invariants-extra.ts#assertHistoryAndGradedLots` that a zero-quantity lot has `valueCents === 0`. |
+| P-02 | Low | Prompt and `SOURCE_REGISTER` call the target `gray_leaf_spot` on corn. Current profile targets `two_spotted_spider_mite` on soybean; `beneficialTargetsCrop('predatory_mite','corn')` is false. | `src/farmbench/catalog/source-register.ts:1515`: change `applicableRange` to `two-spotted spider mite releases on soybean, central Iowa`; add a catalog-consistency test that every `BENEFICIAL_PROFILES` target resolves to an insect profile whose `cropIds` match the declared range (and that the prompt text is generated from the profile, not the register). |
+| P-03 | Low | `lat.md/precision-agronomy.md#Beneficial insects` says only `beneficialFieldFactor` "scales pest damage in `fieldPestQuality`" and never names the live settlement seam. | `lat.md/precision-agronomy.md` Beneficial insects: add that settlement uses `beneficials.ts#beneficialSuppression` via `#cropRelevantBeneficialSuppression` → `agronomy.ts#fieldPestSuppression` → `fieldPestQuality`, while `beneficials.ts#beneficialFieldFactor` is the scouting/release read. |
+| P-04 | Low | The per-acre release band (`2,000¢ × acres`) is charged in addition to consuming a catalog lot priced `2,000¢` per `each` (`bee_supply.json:111`). One `each` lot covers a whole field release, so the agent pays both the order price and the full per-acre band. | `src/farmbench/engine/beneficials.ts#releaseBeneficials` (155-175): when a matching lot is consumed, credit the lot's per-unit value against `costCents` (floored at 0) or scale lot units to acres; alternatively change `beneficial:predatory_mite.base_price.unit` to `acre` and order quantity to field acres. Document the unit in the tool description. |
+| P-05 | Low | The year-boundary clamp `untilDay = min(365, day + 27)` silently shortens a late release; the success payload omits `untilDay`, `effectiveDays` and `windowTruncated`. | `src/farmbench/tools/registry/field-work.ts#release_beneficials` (1924-1945): return `untilDay`, `effectiveDays`, `windowTruncated` from `isBeneficialWindowTruncated`; optionally pro-rate `costCents` or refuse a release whose effective window is <= 0. |
+| P-06 | Low | The `suppression` field in the release result is computed from `BENEFICIAL_PROFILES[beneficialId].targetPestIds`, not from the field's pressured guilds, so it reports `0.75` even on a field where settlement would be neutral (`activePestIds` empty). | `src/farmbench/tools/registry/field-work.ts#release_beneficials` (1939): reuse `pestProfileIdsForPressure(...)` for the active-pest ids or label the field `advisoryEfficacyFactor` and publish a separate `settlementSuppression`. |
+| P-07 | Medium | `pests.ts#pestObservationAlerts` raises a pest-threshold alert with hard-coded `enablingTool: 'spray_field'` (line 819) and never offers `release_beneficials`, so alert-following steers the agent to chemistry even when a compatible beneficial exists. The alert also ignores active releases when computing pressure. | `src/farmbench/engine/pests.ts#pestObservationAlerts` (749-830): when the crop has a pressured guild matched by a published beneficial (`cropRelevantPestIds(cropId)` ∩ a profile's `targetPestIds`), add `enablingTools: ['spray_field', 'release_beneficials']` (or a sibling biological alert) and discount / mention active beneficial suppression. |
+| P-08 | Low | Refusal payloads are thin: `{ fieldId, beneficialId }` only; no valid-id list and no enabling tool. | `src/farmbench/tools/registry/field-work.ts#release_beneficials` (1889-1948): on `UNKNOWN_PRODUCT` include `validBeneficialIds: Object.keys(BENEFICIAL_PROFILES)`; on `INCOMPATIBLE_BENEFICIAL` include `targetPestIds`; on `INSUFFICIENT_FUNDS` / `INSUFFICIENT_INVENTORY` / `RECORD_CAP_EXCEEDED` include an `enablingTool` (`sell_spot`/`order_input`/`advance_one_day`). |
+| P-09 | Low | A new release writes `beneficials: [...active, release]`, permanently dropping expired records for that field. | `src/farmbench/engine/beneficials.ts#releaseBeneficials` (201): append to the full `field.beneficials` array (`[...releases, release]`) and let `activeBeneficialReleaseView` / the cap predicate filter by window. |
+| P-10 | Low | `assertCropAnimalCareState` bounds `untilDay` and active count but does not bound `releasedDay` to 1..365 or require `releasedYearIndex >= 0`. | `src/farmbench/engine/state/invariants-extra.ts` (beneficial loop 537-565): add `releasedDay >= 1 && releasedDay <= 365` and `Number.isSafeInteger(releasedYearIndex) && releasedYearIndex >= 0`. |
 
-**Evidence:** `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES.predatory_mite`
-(`targetPestIds: ['two_spotted_spider_mite']`) versus
-`src/farmbench/catalog/source-register.ts` (constant `beneficial-predatory-mite-release-band`,
-`applicableRange: 'gray leaf spot releases on corn, central Iowa'`) and
-`prompts/plan-prompt/beneficial-04-predatory-mite.md` (“targeting gray_leaf_spot”).
-`PEST_PROFILES.two_spotted_spider_mite` is an insect on soybean; `PEST_PROFILES.gray_leaf_spot`
-is a disease on corn/corn_early. `beneficialTargetsCrop` refuses a corn field with
-`INCOMPATIBLE_BENEFICIAL`.
+## Required regression scenarios
 
-**Impact:** the identity of the entity is ambiguous. If the intended entity is the prompt's
-gray-leaf-spot treatment, it is unreachable (a mite also cannot suppress a fungus); if the
-implemented spider-mite treatment is intended, the only published source citation for its efficacy
-band describes a different pest and crop. Either way an auditor or agent reading provenance is
-misled about what the 2,000¢/acre buys. The product cannot be used on corn at all.
+### P-01 — no stale inventory value after a beneficial lot is consumed
 
-**Fix:** keep the biologically coherent profile and correct its provenance:
-in `src/farmbench/catalog/source-register.ts`, change the `beneficial-predatory-mite-release-band`
-row's `applicableRange` to `'two-spotted spider mite releases on soybean, central Iowa'`, and update
-the prompt/catalog copy that repeats the old target. If the operator actually intends a
-gray-leaf-spot product, that is a different biocontrol (microbial), not `predatory_mite`, and needs
-its own profile, product row and register entries.
+- Positive: a 2-unit `beneficial:predatory_mite` lot (`valueCents: 4000`)
+  releases once → field has one release, lot is `quantity: 1`,
+  `valueCents: 2000`; `get_nav_breakdown` inventory drops by 2,000¢.
+- Negative: consuming the last unit leaves `quantity: 0, valueCents: 0` (not
+  `valueCents: 2000`); a release refused for `INSUFFICIENT_FUNDS` leaves both
+  `quantity` and `valueCents` unchanged.
 
-**Regression scenarios:**
-- *Positive:* a test asserts every `SOURCE_REGISTER.applicableRange` for a beneficial names a pest
-  and crop that appears in its `targetPestIds`/`PEST_PROFILES.cropIds`; a soybean release succeeds
-  and its `suppression` is 0.75.
-- *Negative:* `release_beneficials {fieldId: <corn field>, beneficialId: 'predatory_mite'}`
-  returns `INCOMPATIBLE_BENEFICIAL` and posts no cash.
+### P-02 — target metadata matches the profile
 
----
+- Positive: `SOURCE_REGISTER`'s `beneficial-predatory-mite-release-band` row
+  names two-spotted spider mite / soybean and its target matches
+  `BENEFICIAL_PROFILES.predatory_mite.targetPestIds`.
+- Negative: a test asserting the row does not mention `gray_leaf_spot` or corn
+  passes; a `predatory_mite` release on corn is still `INCOMPATIBLE_BENEFICIAL`.
 
-## BEN-02 — Exhausted beneficial lot permanently blocks later releases (High)
+### P-03 — documentation names the settlement seam
 
-**Evidence:** `src/farmbench/engine/beneficials.ts#consumeBeneficialLot` writes
-`quantity: Math.max(0, lot.quantity − 1)` and keeps the lot in `state.inventory`.
-The next `releaseBeneficials` does
-`state.inventory.findIndex(lot => lot.productId === productId && (options.lotId === undefined || …))`
-and finds that zero lot first, then rejects with `INSUFFICIENT_INVENTORY` at
-`if (lot !== undefined && !(lot.quantity >= 1))`. `assertHistoryAndGradedLots`
-(`invariants-extra.ts:2318–2326`) accepts quantity 0, and no registered tool removes an arbitrary
-inventory lot. The tool description never mentions `lotId`.
+- Positive: the lat.md Beneficial insects section names
+  `fieldPestSuppression`/`cropRelevantBeneficialSuppression` as the settlement
+  path and `beneficialFieldFactor` as the scouting read.
+- Negative: the same section no longer claims `beneficialFieldFactor` is the
+  only scaling path (would fail a doc-consistency check).
 
-**Impact:** after one successful lot-consuming release (or after buying a 1-unit lot), every later
-release on every field is refused even with ample cash, because the exhausted lot shadows the
-product. The second cycle of the core loop fails on a hidden state condition. Passing a *new*
-positive `lotId` explicitly would work, but an agent cannot discover this.
+### P-04 — one economic price at the lot path
 
-**Fix:** in `beneficials.ts#releaseBeneficials`, skip non-positive lots in the lookup
-(`lot.quantity >= 1`), and in `consumeBeneficialLot` drop the lot when its quantity reaches zero
-(`filter(lot => lot.quantity > 0)` after decrement), so the inventory list never keeps a
-shadowing empty lot. Add a Night/observation cleanup only if legacy states may already contain one.
+- Positive: after `order_input` buys 1 `beneficial:predatory_mite` lot, a
+  40-acre release charges either the per-acre band alone (having credited the
+  lot) or a total cash outlay that never exceeds the intended release cost.
+- Negative: a release with no lot in inventory still charges
+  `2000 × acres` and succeeds.
 
-**Regression scenarios:**
-- *Positive:* buy one `beneficial:predatory_mite` lot, release on field A, then release on field B
-  the next day with no `lotId`; both succeed and the second falls back to the cash-only path.
-- *Negative:* `release_beneficials {lotId: <explicit exhausted lot>}` still returns
-  `INSUFFICIENT_INVENTORY` and posts nothing.
+### P-05 — truncated window is reported
 
----
+- Positive: a day-350 release returns `untilDay: 365`, `windowTruncated: true`,
+  `effectiveDays: 16`.
+- Negative: a day-1 release returns `untilDay: 27`, `windowTruncated: false`,
+  `effectiveDays: 28`.
 
-## BEN-03 — Per-acre cash charge plus per-each lot consumption, with no inventory expense posting (Medium)
+### P-06 — settlement-accurate suppression readout
 
-**Evidence:** `beneficials.ts#releaseBeneficials` always computes
-`costCents = max(1, round(acres × 2,000))` and always posts `crop_protection` debit / `cash` credit
-(lines 168–197); independently it consumes one unit of the matching lot (198).
-`consumeBeneficialLot` returns only `inventory`, so no ledger entry reverses the `inventory` asset
-that `input-market.ts:1055–1116` debited when the lot was delivered. The catalog row is
-`bee_supply.json` `beneficial:predatory_mite` at 2,000¢ **each**. By contrast
-`crop-operations.ts#consumeFertilizerInventory` returns `valueCents` which the work-order path
-posts. `lat.md/precision-agronomy.md` describes the lot as merely “decremented when present”.
+- Positive: a release on a soybean field with zero scouted insect pressure
+  returns `settlementSuppression: 1` (or an explicitly advisory
+  `advisoryEfficacyFactor: 0.75`).
+- Negative: a release on a soybean field with active
+  `two_spotted_spider_mite` pressure returns suppression `0.75`.
 
-**Impact:** an agent that buys the input and then releases pays twice for the same organisms
-(cash band + lot), and the balance sheet keeps a phantom inventory balance while NAV (which sums
-lots) drops. On a 40-acre field the release costs 80,000¢ cash and destroys a 2,000¢ asset, versus
-80,000¢ without the lot. The lot path is strictly dominated and hidden.
+### P-07 — threshold alert offers the biological alternative
 
-**Fix:** pick one basis. Preferred: in `releaseBeneficials`, when a lot is consumed, waive the
-per-acre cash band (or charge only a published release-service fee) and post the consumed lot's
-value as `crop_protection` expense / `inventory` credit; when no lot exists keep the current
-per-acre cash charge. Alternatively price the lot per acre (`unit: 'ac'`) so one lot covers a
-field. Return the basis in the tool result (`priceBasis` already exists) and document `lotId` in
-the tool description.
+- Positive: on a soybean field with `two_spotted_spider_mite` pressure above
+  threshold and no active release, the alert carries `release_beneficials` (or
+  `enablingTools` containing it).
+- Negative: on a corn field with `gray_leaf_spot` pressure (no beneficial
+  targets it), the alert must not advertise `release_beneficials`.
 
-**Regression scenarios:**
-- *Positive:* release with a 2,000¢ lot on a 40-acre field posts exactly one cost (the lot value)
-  and leaves `inventory` and NAV consistent; release without a lot posts 80,000¢.
-- *Negative:* a lot of a different `beneficial:*` product is never consumed, and a release whose
-  lot is exhausted falls back to the cash path instead of failing.
+### P-08 — actionable refusals
 
----
+- Positive: `release_beneficials` with `beneficialId: 'nope'` returns
+  `UNKNOWN_PRODUCT` plus the valid id list, and a refusal's data names an
+  enabling recovery tool.
+- Negative: a valid call under the cap does not include refusal-only fields.
 
-## BEN-04 — Broad-spectrum insecticide silently deletes paid releases (Medium)
+### P-09 — expired release history is retained
 
-**Evidence:** `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` lines 1108–1128:
-when `effectData.productId` starts with `insecticide-`, `survivingBeneficials` filters out every
-release active this year (`release.releasedYearIndex !== completedClock.yearIndex ||
-release.untilDay < completedClock.day`), and the field is rewritten with the survivors.
-No result field, notice or alert reports the removal; `applySprayWorkOrder` (1339–1380) adds only
-residue/contamination bookkeeping. The release tool and scout show only the survivors afterwards.
+- Positive: after a release expires and a new one is issued, the old release id
+  is still present in `field.beneficials`; the active view and cap count only
+  the new release.
+- Negative: the six-release cap still refuses the seventh active release.
 
-**Impact:** a spray can destroy up to six paid releases (up to 12,000¢/acre at the cap) with no
-disclosure, no alert and no way for an agent to notice except by diffing scout output. It also
-contradicts the “non-destructive rejection” expectation for paid state. Note the filter keeps
-expired and prior-year records while killing active ones.
+### P-10 — invariant bounds
 
-**Fix:** have the spray core return the removed release ids (e.g. `beneficialsRemoved`) and add a
-bounded notice/alert with `enablingTool: 'release_beneficials'`; document the interaction in the
-spray tool description and in `lat.md/precision-agronomy.md`. Optionally refuse the spray unless an
-override is passed, or keep the kill but make it visible.
+- Positive: a fixture with `releasedDay: 0` or `releasedYearIndex: -1` fails
+  `assertStateInvariants`.
+- Negative: a valid release at day 1 / year 0 passes.
 
-**Regression scenarios:**
-- *Positive:* spraying an `insecticide-*` product on a field with two active releases returns both
-  ids in `beneficialsRemoved` and emits one notice; scout then shows none.
-- *Negative:* a `fungicide-*` spray leaves the releases intact and returns an empty removed list.
+## Method notes
 
----
-
-## BEN-05 — Year-boundary window clamp and silent winter-kill (Low; prior id BEN-M3)
-
-**Evidence:** `beneficials.ts:183` `untilDay: Math.min(365, clock.day + profile.persistenceDays - 1)`
-and `isActiveBeneficialRelease` requires
-`release.releasedYearIndex === clock.yearIndex`. `clock.ts#advancePhase` rolls day 365 to day 1 of
-the next year. No warning is returned by the release tool and no notice is emitted at rollover;
-`beneficialExpiryAlerts` only sees active releases.
-
-**Impact:** a release on day 350 lasts 16 days, on day 365 one day, not the advertised 28; the
-remaining window is silently lost. An agent planning a late-season release is not told.
-
-**Fix:** store an absolute end coordinate (`absoluteRunDay(clock) + persistenceDays − 1`) or keep
-`untilYearIndex`/`untilDay`, and evaluate the window on absolute days in
-`isActiveBeneficialRelease`; if a same-year-only window is intended, return the effective
-`daysRemaining` and a `windowClampedByYearEnd` reason from the release tool.
-
-**Regression scenarios:**
-- *Positive:* a day-350 release stays active for 28 days across the rollover and is still counted by
-  the cap predicate.
-- *Negative:* a release exactly 28 days old is inactive on day 29, and an expired record never
-  suppresses or alerts.
-
----
-
-## BEN-06 — Release-view suppression is not the settlement suppression (Low)
-
-**Evidence:** `beneficials.ts#activeBeneficialReleaseView` (246–275) computes
-`beneficialFieldFactor(field, clock, profile.targetPestIds[0])` and its doc comment claims it is
-“the same suppression factor settlement uses”. Settlement instead calls
-`cropRelevantBeneficialSuppression(field, cropId, clock, activePestIds)` via
-`fieldPestSuppression` (`agronomy.ts:1715`), which additionally requires crop relevance and an
-active pressured guild, and handles every target pest, not just the first. The view can therefore
-report 0.75 when settlement applies 1 (outside a susceptible stage, or for a multi-target profile
-whose second target is the pressured one). `lat.md/precision-agronomy.md` lines 67/69 repeat the
-stale description.
-
-**Impact:** advisory overstatement of the release's effect; an agent may renew a release that is
-not doing anything. It is explicitly advisory, so severity stays Low.
-
-**Fix:** in `activeBeneficialReleaseView`, call
-`cropRelevantBeneficialSuppression(field, field.cropStand?.cropId ?? '', clock, profile.targetPestIds)`
-(or publish a clearly named `advisorySuppression`), and correct the doc comment and lat.md.
-
-**Regression scenarios:**
-- *Positive:* on a mature soybean stand, the view's suppression equals the settlement factor (1),
-  and during grain fill both equal 0.75.
-- *Negative:* a release on a non-target field never reports a suppression below 1.
-
----
-
-## BEN-07 — Release records lack a target/efficacy snapshot and keep expired history (Low)
-
-**Evidence:** `src/farmbench/engine/state/field-state.ts#BeneficialRelease` is only
-`{id, beneficialId, releasedYearIndex, releasedDay, untilDay}`. Target pest, efficacy and
-persistence are re-derived at read time from the mutable `BENEFICIAL_PROFILES`. Expired records are
-kept until the next release overwrites the list with `[...active, release]`
-(`beneficials.ts:200`).
-
-**Impact:** a future calibration or retargeting silently rewrites what a past release meant, and
-past-season releases vanish the moment a new one is bought. Neither corrupts state, but both make
-history unreconstructible.
-
-**Fix:** persist `targetPestIds`, `efficacy` and `provenanceId` on the release record (or a
-versioned profile snapshot id), and prune inactive records on the year rollover into a bounded
-history rather than dropping them on the next release.
-
-**Regression scenarios:**
-- *Positive:* after retargeting the profile in a fixture, a saved release still reports its
-  original target and suppression.
-- *Negative:* the active cap ignores history records, so six old records do not block a release.
-
----
-
-## BEN-08 — Provider schema admits caller keys the handler ignores (Low)
-
-**Evidence:** `fallbackArgKeysFor('release_beneficials')` merges `COMMON_TOOL_ARG_KEYS`, which
-includes `acres`, `quantity`, `crop`, `species`, `productId` and many others, and
-`runner/tool-validation.ts#validateToolArgs` admits them. The handler reads only `fieldId`,
-`beneficialId` and `lotId` (`field-work.ts:1731–1741`). `acres` is especially misleading: the
-release always prices the whole field (`beneficials.ts:168–171`) and the handler never reads the
-caller's acreage.
-
-**Impact:** an agent can express a partial-acre or scoped release that is silently priced across the whole field. No money is minted, but the caller's economics are discarded without an echo.
-
-**Fix:** narrow the fallback surface for this tool (a closed `inputSchema` with only
-`fieldId/field_id`, `beneficialId/beneficial_id`, `lotId/lot_id`, `action`, `dry_run`), or echo the
-ignored keys in `ignoredArgs` per the ignored-argument policy. If partial acres are intended,
-honour them in the engine and cap them at `field.acres`.
-
-**Regression scenarios:**
-- *Positive:* `release_beneficials {fieldId, beneficialId, acres: 10}` either charges 10 acres or
-  returns `acres` in `ignoredArgs`; the schema no longer advertises `species`/`quantity`.
-- *Negative:* an omitted `acres` still charges the full field and the existing per-acre result is
-  unchanged.
-
----
-
-## BEN-09 — Observability and recovery gaps (Low)
-
-**Evidence:** `src/farmbench/tools/registry/observability.ts#getFieldStatus` publishes no beneficial
-release or cap state; `MIN_SUPPRESSION` is referenced only inside `beneficials.ts`;
-`observe.ts#catalogues.beneficials` omits provisional status and `provenanceId`; the release result
-returns a bare `provenanceId` with no tool that resolves evidence status (`catalog/evidence-status.ts`
-is not exposed through a tool); `RECORD_CAP_EXCEEDED` carries `{fieldId, beneficialId}` only
-(`beneficials.ts:152–154`); and the expiry alert names `release_beneficials` even at the cap.
-
-**Impact:** an agent cannot see the floor, the cap count, or the confidence behind the efficacy
-band, and gets no recovery path at the cap. This is friction rather than a broken loop.
-
-**Fix:** add `beneficialReleases` and `activeCount/cap` to `get_field_status`; publish
-`minSuppression` and per-profile `provenanceId` + `evidenceStatus` in the observation catalogue
-(from `evidenceStatusFor`); return `activeCount`, `cap` and `earliestExpiryDay` in the cap
-rejection; choose the enabling tool from the cap state. Surface the top-level
-`DUPLICATE_RELEASE` code instead of nesting it.
-
-**Regression scenarios:**
-- *Positive:* after six releases, `get_field_status` shows 6/6 and the seventh call returns the
-  count, the cap and the earliest expiry day with a correct enabling tool.
-- *Negative:* a fresh farm's observation shows `minSuppression: 0.4` and no fabricated releases.
-
----
-
-## BEN-10 — Economic viability unproven and bounded negative (Medium, evidence gap)
-
-**Evidence:** no committed paired release/no-release harvest reconciliation exists; the efficacy
-band is `beneficial-efficacy-unverified` (25% tolerance, low confidence,
-`PROVISIONAL_REGISTER`/`SOURCE_REGISTER`). Source-derived bound (stage 4/8): with
-`two_spotted_spider_mite#maxYieldLossPct = 0.3` and efficacy 0.25, maximum daily pest-quality
-recovery is 0.075; over a ~150-day season one 28-day release raises the 0.22-weighted quality index
-by at most ~0.4%, and six releases by at most ~2.4% (≈1,900¢/acre at the 80,500¢/acre soybean
-ceiling) against 12,000¢/acre paid. An outbreak floor of 0.45 raises these to ~1.25% and ~6.7%,
-still short of cost.
-
-**Impact:** the release is advertised as a profit opportunity (`profit-opportunities.ts` id
-`beneficials`, relevance 6) while the bounded arithmetic suggests it cannot pay back. An agent
-optimizing NAV is likely to lose money using it. Economics is reported separately from technical
-support, as the prompt requires.
-
-**Fix:** either recalibrate (`costCentsPerAcre` down and/or `efficacy` up within a documented band,
-with a source review of `beneficial-efficacy-unverified`) or stop advertising the lever until a
-paired fixed-seed counterfactual shows a positive NAV delta. Add the paired run as the acceptance
-test; do not infer profitability from one seed.
-
-**Regression scenarios:**
-- *Positive:* same seed, same opening, twin soybean fields; one release on A; harvest both; A's
-  terminal NAV is strictly higher than B's after the 2,000¢/acre cost.
-- *Negative:* a release on a crop with no targeted guild is refused before any charge, and a run
-  with no release is bit-identical to the current no-release hash.
+- No source, test, catalog, config or `lat.md/` file was modified.
+- `prior/` and `probes/` do not exist for this entity and were left untouched.
+- No runtime probe was performed; every finding is source-verified.

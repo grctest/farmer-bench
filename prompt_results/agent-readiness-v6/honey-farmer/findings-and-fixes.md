@@ -1,159 +1,302 @@
 # Findings and fixes
 
-Ranking: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived on 2026-12-28 from the current tree for `prompts/scenario-prompts/06-honey-farmer.md`.
+Evidence class is `source-verified` unless stated. No runtime probe was run; runtime success is not claimed.
 
-All findings are **source-verified** unless noted. No runtime probe was authorized.
-
----
-
-## HNY-07 - Critical - `sell_product` is hidden on an apiary-only farm
-
-**Claim.** The only honey sale outlet disappears when the farm has colonies but no herd.
-**Evidence.** `src/farmbench/tools/registry.ts:1041-1051` lists `sell_product` in `LIVESTOCK_ONLY_TOOLS`; `availableToolsForState` (`registry.ts:1058-1077`) admits it only for `hasDomain(state,'livestock')` or value-added inventory; `src/farmbench/engine/active-domains.ts:13-17` activates `apiary`/`bees` from colonies and `livestock` only from a non-empty herd.
-**Fix.** In `src/farmbench/tools/registry.ts#availableToolsForState`, extend the final exception to `tool.name === 'sell_product' && (hasValueAddedInventory || hasDomain(state,'apiary'))` (or add an apiary-aware prerequisite predicate on the `sell_product` entry).
-**Positive regression.** A state with `apiary.length > 0`, no herds and no processed inventory exposes `sell_product`; honey can be sold.
-**Negative regression.** A state with no apiary, no herds and no processed inventory still hides it; `send_to_processing` and the other livestock-only tools stay hidden in an apiary-only state.
-
-## HNY-08 - Critical - harvested honey lots are untraceable, so honey sales are refused
-
-**Claim.** `harvest` mints a residue-tested product lot with no origin lineage; the sale path refuses it with `TRACEABILITY_INCOMPLETE`.
-**Evidence.** Lot creation `src/farmbench/tools/livestock/registry-apiary-harvest.ts:373-390` (no `origin`, `seedLot`, `harvestReport`, `processedFromLotId`); honey is residue-tested `src/farmbench/engine/food-safety.ts:17-29`; `traceabilityComplete` requires one of those origin fields `food-safety.ts:432-455`; the refusal is `src/farmbench/tools/livestock/registry-livestock-sales.ts:759-771`. Tests must patch `origin` by hand: `tests/unit/runner/apiary-tools.test.ts:52-59`, `tests/unit/engine/apiary-hive-management.test.ts:62-78` (committed-artifact).
-**Fix.** Stamp an origin on the lot in `harvestApiaryHoney` (e.g. `origin: { herdId: colonyId, day, yearIndex }` plus an apiary marker, or a `harvestReport` record) or exempt `honey_extracted` from the generic check in `sellLivestockProduct` because `apiarySaleBlocked`/`honeyTradeBlocked` already own its withdrawal and residue lineage.
-**Positive regression.** Establish → harvest in Evening → `sell_product {product:'honey_extracted', qty: N}` returns `OK` with no test-only state patch.
-**Negative regression.** A honey lot with an unresolved residue or an active withdrawal is still refused; a lot of another residue-tested product with no origin is still refused.
-
-## HNY-09 - High - split-recovery gate can never fire
-
-**Claim.** `splitGate` advertises "colony is inside split recovery", but nothing ever writes `lastSplitTick`.
-**Evidence.** `src/farmbench/engine/apiary-gates.ts:16-20` declares `lastSplitTick`; `apiary-gates.ts:119-121` reads it; a repository-wide grep finds no other reference (source-verified). `manageBeesSplit` (`registry-livestock-bees-actions.ts:977-1218`) never stamps it.
-**Fix.** In `manageBeesSplit`, set `lastSplitTick: splitRecoveryUntilTick(state.clock.ticks, rules.requeening_recovery_days)` on the parent (and daughter) before returning, importing `splitRecoveryUntilTick` from `apiary-gates.ts`.
-**Positive regression.** A ready colony split once is immediately blocked from a second split with the recovery blocker; the observation's `splitReady` is false for the same window.
-**Negative regression.** After the recovery ticks elapse, a qualifying colony can split again; an unrelated colony is unaffected.
-
-## HNY-10 - High - pollination settlement never claws back an excess deposit
-
-**Claim.** A delivered contract worth less than the 25% advance keeps the difference.
-**Evidence.** `src/farmbench/engine/bees.ts:1815-1818` computes `nightPayableCents = Math.max(0, settlementCents - depositAppliedCents)`; the invariant only recomputes `settlementCents` (`src/farmbench/engine/state/invariants-livestock.ts:822-847`). The deposit is `fee × colonyIds × 0.25` (`registry-apiary-contracts.ts:467-469`).
-**Fix.** In `bees.ts#createApiarySystem`, when `settlementCents < depositAppliedCents`, post a balanced reversal of the excess (`custom_work` debit / `cash` credit) under a once-key derived from `pollinationSettlementOnceKey`, and record it on the contract for the invariant to re-derive.
-**Positive regression.** A 10-hive contract delivering one low-factor hive settles `settlementCents` net of the deposit, not the deposit.
-**Negative regression.** A fully delivered contract still pays the remaining balance once; replaying the Night posts nothing twice.
-
-## HNY-11 - High - pollination cash has no paying counterparty
-
-**Claim.** Accepting and settling a pollination contract posts cash and income with no other party or crop-enterprise expense in state.
-**Evidence.** `registry-apiary-contracts.ts:520-540` posts `cash` debit / `custom_work` credit; `bees.ts:1912-1951` posts the remaining settlement the same way for `rent-out`; offers are generated from the farm's own fields (`registry-apiary-contracts.ts:71-135`).
-**Fix.** Either model an external grower counterparty and post its payable leg, or post the matching crop-enterprise expense when the contracted field belongs to the farm; do not credit `custom_work` without a contra party.
-**Positive regression.** Accepting one contract leaves total farm cash unchanged except a modelled counterparty payment; the ledger shows both legs.
-**Negative regression.** A booking-only contract cannot yield net cash above zero after the deposit reversal (HNY-10).
-
-## HNY-12 - Medium - watering can reduce the effective water reserve
-
-**Claim.** `water` tops up from `waterL ?? 0` while consumption treats unset as 4 L.
-**Evidence.** `registry-livestock-bees-actions.ts:525` vs `src/farmbench/engine/bees.ts:128-138` (`COLONY_WATER_DEFAULT_L` = 4).
-**Fix.** Use `(colony.colony.waterL ?? COLONY_WATER_DEFAULT_L) + quantityL` in `manageBeesWater`, capped at `maxWaterL`.
-**Positive regression.** Watering a never-watered colony by 1 L yields 5 L effective and clears the stress alert.
-**Negative regression.** The 300 L cap and the idempotency key still hold; an inactive colony is still refused.
-
-## HNY-13 - Medium - one paid clean-store action removes twice its advertised smoke taint
-
-**Evidence.** `registry-livestock-bees-actions.ts:1501-1511` subtracts 25 and stamps `smokeTaintMitigationPct: 25`; `src/farmbench/engine/bees-winter-storage.ts:90-93` subtracts the same 25 on the next tick; `bees.ts:1538-1540` then clears the marker.
-**Fix.** In `manageBeesCleanStorage`, either only stamp the mitigation (let the tick subtract once) or subtract and do not stamp; `SMOKE_TAINT_MITIGATION_PCT` stays the single constant.
-**Positive regression.** Cleaning a 60% tainted colony leaves 35% after one tick.
-**Negative regression.** A second clean action still costs 1,200c and removes another 25; a clean colony is unchanged.
-
-## HNY-14 - Medium - storage charges repeat per call and oversupply never reaches a lot (supersedes HNY-06's remaining economics)
-
-**Claim.** `storage` debits the full carryover cost on every call with no once-key, and the oversupply discount is computed but never persisted.
-**Evidence.** `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:55-108`; `src/farmbench/engine/specialty-contracts.ts:88-119` (`withHoneyOversupplyOnLot` has no caller outside its module); `honeyOversupplyDiscountForSale` is only read by `markets-specialty.ts:1383`.
-**Note on HNY-06.** The caller-input revaluation (`moisturePct`, `purity`, `tempC`, `humidity`, `days`) described in the prior report is **not reproduced** on current source: the handler reads persisted colony fields and echoes those keys in `ignoredArgs`, and returns `revaluedLots: 0`. HNY-14 is the remaining storage economics defect.
-**Fix.** Key the storage charge once per colony/phase (or per lot/week) in `manageBeesStorage`, and call `withHoneyOversupplyOnLot` when the storage outcome is computed so the sale path honours it.
-**Positive regression.** Calling `storage` twice in one phase charges once; a discounted lot settles the persisted discount at sale.
-**Negative regression.** A new week still charges; a lot without oversupply terms settles at full price.
-
-## HNY-15 - Medium - buyer-standing readout prices a quote from caller-overridden counters
-
-**Evidence.** `registry-livestock-bees-actions.ts:1643-1668`: overrides are merged into `counters`, `settledStanding = buyerStanding(counters)`, `effective = settledStanding`, and `standingAdjustedQuoteCents` uses `effective` while the response says caller counters are "never used for pricing".
-**Fix.** Compute `settledStanding` from the persisted counters only and return overrides under a separate advisory field.
-**Positive regression.** Passing `missedContracts: 5, residueViolations: 3` leaves band and quote identical to the persisted read.
-**Negative regression.** Real settled contracts and residue history still move the band.
-
-## HNY-16 - Medium - booking-only pollination settlements count as delivered contracts in buyer standing
-
-**Evidence.** `src/farmbench/engine/specialty-contracts.ts:140-148` counts every `settled` contract; `bees.ts:1788-1853` settles no-delivery contracts with `settlementKind:'booking'` and `pollinationDelivered:false`.
-**Fix.** Count only contracts with `pollinationDelivered === true` or `settlementKind === 'delivery'` as delivered.
-**Positive regression.** A booking-only season leaves `deliveredContracts` unchanged.
-**Negative regression.** A delivered contract still raises standing once.
-
-## HNY-17 - Medium - `manage_bees` description omits most routable actions
-
-**Evidence.** `src/farmbench/tools/livestock/apiary.ts:50-52` names inspect, establish, place, split, feed, treat, requeen, harvest, clean_storage, grade and contract actions, while `manageBeesCore` also routes `water`, `reposition`, `plan_move`, `stand_upkeep`, `storage`/`dry_storage`, `forage`/`forage_report`, `standing`/`buyer_standing`, `extraction`/`extraction_plan`, `sell_hive` and `dispose_colony` (`registry-livestock-bees.ts:208-272`; `registry-apiary-upkeep.ts:158-256`).
-**Fix.** Enumerate every action (and alias) in the description, or split into focused tools; keep `lat.md/tool-domains.md` in step.
-**Positive regression.** A description-driven agent can discover `plan_move`, `stand_upkeep` and `storage`.
-**Negative regression.** No action is advertised that the handler does not route.
-
-## HNY-24 - Medium - one colony's residue or sickness prices every honey lot
-
-**Evidence.** `registry-apiary-harvest.ts:237-288` grades over all live non-rented colonies; `registry-livestock-sales.ts:233-250` takes the worst across the whole apiary; `food-safety.ts:1024-1039` blocks every honey sale while any colony is in withdrawal.
-**Fix.** Scope grade and holds to the lots' source colony ids (stamp `colonyId` on the lot) and aggregate only those colonies at sale.
-**Positive regression.** A clean colony's lot sells at its own grade while a sick colony's lot is held.
-**Negative regression.** A residue-flagged colony still blocks its own honey and cannot clear without HNY-25's path.
-
-## HNY-25 - Medium - residue clearance is satisfiable by harvesting instead of disposing
-
-**Evidence.** `src/farmbench/engine/food-safety.ts:1060` treats `entry.colony.honeyKg <= 0` as disposed; harvesting moves the contaminated honey into a processing-grade lot (`registry-apiary-harvest.ts:297-357`) and the flag can then be cleared (`food-safety-residue-lab.ts:459-491`).
-**Fix.** Require a persisted passing residue test or a zero-value disposal of the honey lot (not merely an empty hive) in `clearApiaryResidueViolation`.
-**Positive regression.** Clearing requires `run_residue_test` pass or a posted disposal.
-**Negative regression.** Harvesting alone leaves the block in place.
-
-## HNY-18 - Low - caller `labourRateCentsPerHour` prices hive moves and is not in the provider schema
-
-**Evidence.** `registry-livestock-bees-actions.ts:153-157,1301-1305`; `src/farmbench/engine/apiary-quality.ts:687-704` clamps at 0; the key is absent from the generated `manage_bees` schema (`src/farmbench/tools/input-schema-fallbacks.json`).
-**Fix.** Derive the rate from `loadedWageCentsPerHour()` (as `apiaryExtractionLabour` does) and echo a caller rate as ignored.
-**Positive regression.** A move always costs at least the 0.5 h engine rate.
-**Negative regression.** A caller rate of 0 cannot zero the cost.
-
-## HNY-19 - Low - `sell_honey`/`sell`/`trade` fall through; `harvest sell:true` is ignored
-
-**Evidence.** `src/farmbench/tools/livestock/apiary.ts:28-37` checks `honeyTradeBlocked` then calls `manageBees`; `registry-livestock-bees.ts:273-275` returns `VALIDATION_ERROR`. `harvestApiaryHoney` never reads `sell`.
-**Fix.** Route the verbs to `sell_product` semantics or reject with an explicit `enablingTool: sell_product`; drop or implement `sell`.
-**Positive regression.** Each accepted verb either sells or names the real sale tool.
-**Negative regression.** A held lot still refuses.
-
-## HNY-20 - Low - forced-treatment condemnation credits a `inventory` asset it never booked
-
-**Evidence.** `registry-livestock-bees-actions.ts:781-798` posts `losses` debit / `inventory` credit while the honey sits on the colony (`valueCents` excludes honey).
-**Fix.** Post against the apiary/honey book account, or first book the condemned honey as a zero-value lot then dispose it.
-**Positive regression.** The inventory account stays equal to the lot book values.
-**Negative regression.** The loss is still charged once.
-
-## HNY-21 - Low - `miteDynamics.predictedThresholdDay` is always `null`
-
-**Evidence.** `src/farmbench/engine/observe-views.ts:4463-4471`; `src/farmbench/tools/registry/foundation.ts:876-884`.
-**Fix.** Derive it from `daily_mite_growth × varroaGrowthFactor` and the 0.5 gate, or remove the field.
-**Positive regression.** A high mite load publishes a day; a low load publishes `null`.
-
-## HNY-22 - Low - treatment-window threshold disagrees between readouts
-
-**Evidence.** `foundation.ts:879-882` uses `miteLevel > 0.3`; `observe-views.ts:4466-4469` uses `WINTER_RISK_MITE_THRESHOLD` (0.25).
-**Fix.** Share one published constant.
-**Positive regression.** Both readouts open the window at the same mite level.
-
-## HNY-23 - Low - `place` accepts a `siteKind` unrelated to `site`
-
-**Evidence.** `registry-livestock-bees-actions.ts:114-134,207-225` writes the briefing seam as given; `reposition` forces `siteKind: site` (`1258-1263`).
-**Fix.** In `manageBeesPlace`, force `siteKind` to the chosen `site` (or reject a mismatch).
-**Positive regression.** `site=near_bloom` always yields the near-bloom siting assessment.
-**Negative regression.** A contracted colony still needs a stand plan.
+| ID | Severity | Status | Summary | Evidence |
+|---|---|---|---|---|
+| HNY-01 | High | open | No fixed-seed apiary-only margin; the only apiary driver only inspects | source-verified + committed-artifact |
+| HNY-02 | — | resolved | `extraction` quote is read-only (`advisoryOnly`, `mintsLot:false`, enabling tool); state-changing `harvest` is Evening-gated | source-verified |
+| HNY-03 | — | resolved | `grade`/`honey_grade`, `standing`/`buyer_standing`, `storage`/`dry_storage`, `extraction`/`extraction_plan`, `forage`/`forage_report`, `clean_storage`/`ventilate_storage` all route | source-verified |
+| HNY-04 | — | partially resolved | `choreCapacityBound` published; `maxColonies` only appears in the cap error (see HNY-11) | source-verified |
+| HNY-05 | — | resolved | `inspect_contracts` returns retained contract records including `settlementKind` | source-verified |
+| HNY-06 | — | resolved | `manage_bees action=storage` no longer revalues lots from caller moisture/purity/temperature/humidity/days; it reads persisted state and echoes the keys in `ignoredArgs` | source-verified |
+| HNY-07 | High | open | Pollination fee revenue is unreachable on the public surface while offers advertise `feeCentsPerHive`; accepting binds a farm field, forces `direction:'internal'`, pays $0 and reserves colonies for the window | source-verified |
+| HNY-08 | High | open | Exported provider schema for `manage_bees` omits handler arguments `site`, `quantityKg`, `quantityL`, `distanceKm`, `force`, `smokeIndex`, `actionId` | source-verified |
+| HNY-09 | High | open | Honey oversupply discount is never applied by `sell_product`; the buyer channel cap is per call and can be bypassed by repeated sales | source-verified |
+| HNY-10 | Medium | open | Tick-computed `honeyMoisturePct`/`honeyFloralPurityPct` are not persisted; harvest grades from `HONEY_STORAGE_DEFAULTS` or last harvest's stale values | source-verified |
+| HNY-11 | Medium | open | `maxColonies` is not published in `get_apiary_quality` / observation; discoverable only on `CAPACITY_EXCEEDED` | source-verified |
+| HNY-12 | Medium | open | Honey sale prices every sale at the worst grade across all honey lots and current hive state; `lotId` is ignored | source-verified |
+| HNY-13 | Low | open | `priceCentsPerLb` validates and is silently ignored (not rejected as a caller price); `idempotencyKey` is rejected at the boundary though the water handler reads it | source-verified |
+| HNY-14 | Low | open | `manage_bees action=forage` trusts caller weather/geography/`blooming` overrides in its experimental readout | source-verified |
+| HNY-15 | Low | open | Observation `inBloom` and `forageGates.bloom` use the calendar bloom while settlement and projection use the seam field's bloom | source-verified |
+| HNY-16 | Low | open | `harvestCapacity` bounds one harvest's storage, not accumulated honey stock | source-verified |
+| HNY-17 | Low | open | `manage_bees` advertises `M/A/E` and the description never says harvest is Evening-only | source-verified |
+| HNY-18 | Low | open | `manage_bees` still accepts `sell_honey`/`sell`/`trade` strings that only return a redirect `VALIDATION_ERROR` | source-verified |
 
 ---
 
-## Open evidence gap
+## HNY-01 — High — No fixed-seed apiary-only margin
 
-- **HNY-01 (High, economic, still open):** no fixed-seed apiary-only margin exists. The only apiary artifacts are two seed-3 single-seam lens counterfactuals (`docs/reference/scripted-year-baseline.json` entries 34 and 74; committed-artifact). A 365-day apiary-only driver that establishes, manages, harvests and sells is the missing evidence; with HNY-07/HNY-08 unfixed it cannot currently produce honey revenue.
+- **Evidence class**: source-verified arithmetic; no committed fixed-seed apiary artifact found.
+- **What is true today**: the only apiary lifecycle driver is
+  `src/farmbench/runner/lifecycle-drivers.ts#apiary_season_loop` (line ~918), which posts
+  `manage_bees action=inspect` each phase and never establishes, feeds, harvests or sells.
+  There is no committed apiary-only reference margin.
+- **Source-derived frame** (does not establish success, only bounds):
+  `catalog/data/apiary/apiary.json` sets `max_colonies: 30`, `hive_value_cents: 25000`,
+  `starting_health_pct: 80`, `starting_population: 20000`, `daily_nectar_flow_kg: 0.08`,
+  `nectar_season_start_day: 60`, `nectar_season_end_day: 240`;
+  `CALIBRATED_APIARY` sets 55–75 lb/hive/yr surplus honey, 500 c/lb local price,
+  60 lb/hive winter reserve, 800 c/hive Varroa treatment, 25–35% winter loss and 4500 c/queen.
+  At 30 colonies the establishment outlay is 750,000 c for a possible gross honey band of
+  1,650–2,250 lb (8,250–11,250 USD-equivalent at 500 c/lb, grade A), against feed (27.2 kg
+  syrup/hive if honey is harvested), water haul (8 c/hive-day), treatment (800 c/hive),
+  extraction labour (8 h per 200 kg at loaded owner wage) and split/requeen costs.
+  Whether a fixed seed clears these is not demonstrated.
+- **Fix**: extend `src/farmbench/runner/lifecycle-drivers.ts#apiary_season_loop` (line ~919)
+  into a scripted apiary-only season that calls `manage_bees establish`/`water`/`feed`/`treat`/
+  `harvest` and `sell_product` in Evening, and commit a fixed-seed margin artifact (same
+  pattern as the crop baselines).
+- **Positive regression**: fixed seed 1, standard opening, 365 days → driver reaches terminal
+  state without harness fault and records a reproducible apiary-only margin band.
+- **Negative regression**: the same driver with no water/feed/treatment must lose colonies and
+  report a negative margin.
 
-## Re-verified as resolved (from the scenario notes)
+## HNY-02 — resolved — Advisory extraction vs state-changing harvest
 
-- HNY-02: `manageBeesExtraction` is read-only with `mintsLot:false` and `enablingTool:'manage_bees action=harvest'`; harvest is Evening-gated (`registry-livestock-bees-actions.ts:1435-1473`; `registry-apiary-harvest.ts:68-74`).
-- HNY-03: `grade`/`honey_grade` and `standing`/`buyer_standing` aliases route (`registry-livestock-bees.ts:254-270`).
-- HNY-04: `choreCapacityBound`/`maxColonies` are published (`foundation.ts:868`; `registry-livestock-bees.ts:90-102`).
-- HNY-05: `inspect_contracts` returns contracts with `settlementKind` (`registry-apiary-contracts.ts:219-225`).
+- `manageBeesExtraction` (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1457`)
+  returns `advisoryOnly:true`, `mintsLot:false`, `enablingTool:'manage_bees action=harvest'` and
+  returns the input state unchanged.
+- `harvestApiaryHoney` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:64`) rejects
+  `state.clock.phase !== 'evening'` at line 70 and is the only path that mints a honey lot.
+- The alias `extraction_plan` routes at `registry-livestock-bees.ts:300`.
+
+## HNY-03 — resolved — Grade/standing/storage aliases
+
+- `manageBeesCore` (`registry-livestock-bees.ts`, lines ~293-320) routes
+  `grade`/`honey_grade`, `extraction`/`extraction_plan`, `storage`/`dry_storage`,
+  `clean_storage`/`ventilate_storage`, `forage`/`forage_report`, and `standing`/`buyer_standing`.
+
+## HNY-04 — partially resolved — Published chore capacity / max colonies
+
+- `choreCount`/`choreCapacityBound`/`directChargeChores` are published by
+  `get_apiary_quality` (`src/farmbench/tools/registry/foundation.ts#apiaryQuality`) and by
+  `withApiaryChoreCount` in `registry-livestock-bees.ts` (lines ~50-130).
+- `maxColonies` is still only in the `CAPACITY_EXCEEDED` error payloads
+  (`registry-livestock-bees.ts:352`, `registry-livestock-bees-actions.ts:1052`) → HNY-11.
+
+## HNY-05 — resolved — `inspect_contracts` returns `settlementKind`
+
+- `manageApiaryContracts` (`registry-apiary-contracts.ts:233`) returns
+  `state.apiaryContracts ?? []` for `inspect_contracts`; settled objects keep
+  `settlementKind`/`settlementCents`/`feeFactor` (also projected in
+  `observe-views.ts` around line 6841).
+
+## HNY-06 — resolved — Storage action no longer trusts caller lot quality
+
+- `manageBeesStorage` (`registry-livestock-bees-storage.ts:34`) ignores caller
+  `moisturePct`, `floralPurityPct`, `smokeTaintPct`, `tempC`, `humidityPct`, `days`,
+  `storageBookedLb`, `unsoldLb`, `channelCapLb`, `priceCentsPerLb`, `weeksCarried`
+  (echoed in `ignoredArgs`), reads `entry.honeyMoisturePct` / storage fields from persisted
+  state, and returns `revaluedLots: 0`.
+
+---
+
+## HNY-07 — High — Pollination fee is advertised but unreachable
+
+- **Evidence class**: source-verified.
+- **What happens**:
+  1. `pollinationOffers` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:45`)
+     builds offers only from `state.fields` (`fieldId` is always a farm field) or a
+     calendar-fallback offer with no `fieldId`.
+  2. `accept_contract` (same file, lines ~487-520) rejects `bindingFieldId === undefined`
+     with `VALIDATION_ERROR` and rejects a non-farm field with `UNKNOWN_FIELD`. It then
+     computes `internalPollination = pollinationContractIsInternal(state, { fieldId: bindingFieldId })`
+     (`src/farmbench/engine/bees.ts:845`), which is **always true** because `boundField`
+     was found in `state.fields`.
+  3. Internal contracts get `feeDepositCents: 0`, `feePosted: false` and at Night
+     `nightPayableCents = 0` (`src/farmbench/engine/bees.ts` ~1900-1950), so
+     `feeCentsPerHive` is never paid.
+  4. While accepted, `activePollinationContractColonyIds` (bees.ts:826) excludes the
+     reserved colonies from `harvestCapacityPreview` (apiary-harvest-capacity.ts:28),
+     so the honey farmer loses the nectar season's harvest on those hives.
+  - The offer record nevertheless publishes `feeCentsPerHive` (8,250 c ± 10% from
+    `pollinationOfferFeeCentsPerHive`) with no `internal` flag.
+- **Impact**: the "earn pollination revenue" half of the persona is dead; following the
+  advertised fee traps an agent into reserving its hives for a $0 contract.
+- **Fix**:
+  - `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers`: add an
+    explicit `internal: true` flag (and omit or zero `feeCentsPerHive`) for farm-field
+    offers, or publish genuinely foreign-field (neighbour) offers.
+  - `#manageApiaryContracts` accept path: allow a non-farm `fieldId` to keep the documented
+    `direction:'rent-out'` cash flow (the `rent-out` settlement branch in
+    `src/farmbench/engine/bees.ts#createApiarySystem` already exists).
+  - Observation/`offers`: state the fee that will actually be paid.
+- **Positive regression**: accept a rent-out offer and run Night on `endDay` → the contract
+  settles `feeCentsPerHive × fulfilledColonies × feeFactor` into cash with the once-key.
+- **Negative regression**: accept a field-less offer with no field → `VALIDATION_ERROR`;
+  accepting an internal farm-field contract pays 0 and records `direction:'internal'`.
+
+## HNY-08 — High — Provider schema omits core `manage_bees` arguments
+
+- **Evidence class**: source-verified (registry module introspection; no dispatcher call).
+- **What happens**: `exportToolSchemas()` for `manage_bees` is the generated
+  `fallbackInputSchema` (`src/farmbench/tools/registry.ts:449`) filtered by
+  `mutationToolArgKeys`. The exported property set does **not** contain `site` (required by
+  `manageBeesPlace`/`manageBeesReposition`), `quantityKg` (feed/extraction quote),
+  `quantityL` (water), `distanceKm` (reposition cost), `force` (forced treat),
+  `smokeIndex` (forage) or `actionId` (water idempotency).
+  Dispatch validation uses the broad domain `validationInputSchema`
+  (`src/farmbench/runner/tool-validation.ts:283`), so a handler call still works if the
+  model emits a key the schema never showed it; the published contract is what providers
+  receive (`providers/prompt.ts:1124`, `providers/session.ts:1440`).
+- **Impact**: a schema-following provider cannot discover or legally emit `site`,
+  so `place`/`reposition` are unreachable from the schema; the same applies to
+  `quantityKg`/`quantityL`.
+- **Fix**: add these keys to `TOOL_ARG_KEYS_BY_NAME['manage_bees']` in
+  `src/farmbench/tools/input-schema-fallbacks.ts` (or give `manage_bees` a
+  `schemaWithExtraArgs(...)` hand schema in `src/farmbench/tools/livestock/apiary.ts`).
+  Add a parity assertion in `tests/unit/tools/schema-handler-parity.test.ts`.
+- **Positive regression**: `exportToolSchemas()` for `manage_bees` includes `site`,
+  `quantityKg`, `quantityL`, `distanceKm`, `force`, `smokeIndex`, `actionId`.
+- **Negative regression**: the exported property set must still omit `dry_run` on
+  read-only tools and must not add placeholder keys.
+
+## HNY-09 — High — Oversupply discount not enforced on the primary honey outlet
+
+- **Evidence class**: source-verified.
+- **What happens**: `harvestApiaryHoney` stamps `honeyOversupplyDiscountCents` /
+  `honeyOversupplyDiscountedLb` on the lot via `withHoneyOversupplyOnLot`
+  (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:391-402`), but
+  `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`)
+  never reads them. `honeyOversupplyDiscountForSale` is only called in
+  `src/farmbench/tools/registry/markets-specialty.ts:1541` (specialty contracts).
+  Additionally `buyerChannelGate` (`src/farmbench/engine/apiary-quality.ts:1082`) applies
+  `channelCapacityLb` per call (100 / 500 / 2000 lb by band), and nothing tracks cumulative
+  volume sold, so a 1,000 lb lot can be sold in repeated 500 lb calls at the full grade price.
+- **Impact**: bumper honey never takes the 25% discount or carryover cost on the advertised
+  outlet; the "storage/carryover and oversupply" mechanic is only a readout.
+- **Fix**:
+  - In `sellLivestockProduct`, compute `discount = honeyOversupplyDiscountForSale(lot, quantity)`
+    for the lots actually sold and subtract it from `revenueCents` (or from the per-unit price
+    before the buyer band).
+  - Persist a per-season cleared-pound counter (e.g. on the apiary buyer standing or
+    `extendedSystems`) so `buyerChannelGate` is a period cap, not a per-call cap.
+- **Positive regression**: no more than the band cap clears at full price; the excess is
+  discounted; repeat calls past the cap are partial or rejected with `BUYER_CHANNEL_CAP`.
+- **Negative regression**: a lot at or below the cap still sells at the full grade price.
+
+## HNY-10 — Medium — Computed honey moisture/purity is not persisted
+
+- **Evidence class**: source-verified.
+- **What happens**: `settleApiaryWinterAndStorage`
+  (`src/farmbench/engine/bees-winter-storage.ts:124-133, 146-147`) computes
+  `honeyMoisturePct` from ambient humidity and `honeyFloralPurityPct` from bloom, but
+  `createApiarySystem` (`src/farmbench/engine/bees.ts`, return object around lines 1600-1660)
+  writes back only `storageTempC`, `storageHumidityPct`, `storageDays`, `honeyGrade`,
+  `storedGrade`, `storageLossPct`. It omits `honeyMoisturePct`/`honeyFloralPurityPct`.
+  `harvestApiaryHoney` then grades with `entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct`
+  (17.5) and `entry.honeyFloralPurityPct ?? 92`
+  (`registry-apiary-harvest.ts:207-232`). After the first harvest the harvest tool writes the
+  grade's value back, so later seasons inherit stale values.
+- **Impact**: the humidity-derived measured quality never reaches the harvested lot grade;
+  a wet/high-humidity season is graded as 17.5% moisture.
+- **Fix**: destructure `honeyMoisturePct`/`honeyFloralPurityPct` from
+  `settleApiaryWinterAndStorage` in `createApiarySystem` and persist them; clear them when
+  `colony.honeyKg` reaches zero (e.g. in the harvest's apiary map) so new honey is re-measured.
+- **Positive regression**: a night with high ambient humidity persists a >18.6% moisture
+  and harvest yields a B/then processing grade; a dry season yields A.
+- **Negative regression**: a clean default season still grades A.
+
+## HNY-11 — Medium — `maxColonies` hidden until the cap is hit
+
+- **Evidence class**: source-verified.
+- **What happens**: `get_apiary_quality` (`registry/foundation.ts#apiaryQuality`) and
+  `projectApiaryBlocks` (`observe-views.ts`) do not publish the catalog cap; only
+  `CAPACITY_EXCEEDED` includes `maxColonies`.
+- **Fix**: add `maxColonies: context.catalog.apiary.colony.max_colonies` to
+  `apiaryQuality` (and optionally the observation apiary payload); add a test.
+- **Positive regression**: `get_apiary_quality` returns `maxColonies: 30` before the cap.
+- **Negative regression**: establish still refuses the 31st colony.
+
+## HNY-12 — Medium — Grade priced from the worst lot in all honey inventory
+
+- **Evidence class**: source-verified.
+- **What happens**: `sellLivestockProduct` computes
+  `settledLotGrade = worstGrade(lots.map(...))` over **all** `honey_extracted` lots
+  (`registry-livestock-sales.ts:749-765`), then
+  `productGrade = worstGrade([settledLotGrade, apiaryHoneyGrade])`, where
+  `apiaryHoneyGrade = honeyStateGrade(state)` is the worst current hive grade (line 741).
+  `lotId`/`inventoryLotId` are echoed as ignored (lines ~515-520); the sale decrements
+  lots in inventory array order.
+- **Impact**: a single grade-C lot (or a temporarily low-health colony) discounts every
+  honey sale, including sales of grade-A lots.
+- **Fix**: select the lots for the sale explicitly (honour `lotId` or FIFO but grade only
+  the consumed lots) and do not include `apiaryHoneyGrade` in `productGrade`; the lot's
+  stored `grade` is the settled truth.
+- **Positive regression**: sell 100 lb from an A lot while a C lot remains → pays A.
+- **Negative regression**: selling the C lot pays C.
+
+## HNY-13 — Low — Caller price aliases / idempotency key
+
+- **Evidence class**: source-verified.
+- **What happens**: `priceCentsPerLb` is in `ALL_TOOL_ARG_KEYS` (so `sell_product` validates)
+  but not in `PRODUCT_PRICE_ARGS` (`registry-livestock-sales.ts:211`), so a caller honey
+  price is silently ignored instead of `INVALID_SALE`. `idempotencyKey` is not in
+  `ALL_TOOL_ARG_KEYS`, so `manageBeesWater`'s `stringArgAny(input, 'actionId',
+  'idempotencyKey', 'action_id', 'id')` cannot be used with that spelling (VALIDATION_ERROR).
+- **Fix**: add `priceCentsPerLb`, `price_cents_per_lb` to `PRODUCT_PRICE_ARGS`; add
+  `idempotencyKey` to `ALL_TOOL_ARG_KEYS`/the manage_bees surface.
+- **Positive regression**: `sell_product` with `priceCentsPerLb` → `INVALID_SALE`;
+  `manage_bees action=water` with `idempotencyKey` replayed → `ALREADY_APPLIED`.
+- **Negative regression**: `actionId` idempotency still works.
+
+## HNY-14 — Low — `forage` action echoes caller weather/geography
+
+- **Evidence class**: source-verified.
+- **What happens**: `manageBeesForage` (`registry-livestock-bees-actions.ts:1587`) uses
+  caller `tMaxC`/`tMinC`/`windMs`/`precipMm`/`blooming`/`smokeIndex` and geography
+  (`distanceToBloomKm`, `waterDistanceKm`, `shadePct`, `windbreak`) directly; it only
+  reads `weatherForRunDay` when `tMaxC` is undefined. Read-only, so no settlement effect,
+  but the readout is caller-shaped.
+- **Fix**: mirror `manageBeesStorage`: always derive from state, echo overrides as
+  `ignoredArgs` (or remove the override arguments in favour of a preview flag).
+- **Positive regression**: a favourable caller `tMaxC` does not change the returned index.
+- **Negative regression**: the state-derived index still matches the settlement weather.
+
+## HNY-15 — Low — Observation calendar bloom vs seam-field bloom
+
+- **Evidence class**: source-verified.
+- **What happens**: `projectApiaryBlocks` sets `inBloom: apiaryBloomActive(clock.day)` and
+  `forageGates({ blooming: apiaryBloomActive(clock.day) })` (`observe-views.ts` ~6728 and
+  ~6818), while `createApiarySystem` and `apiaryObservationProjection` use
+  `bloomBonusForField` over the seam field (a fallow seamed field is dearth 0.3).
+- **Fix**: reuse the projection's `bloomActive`/`nectarWindow.bloomActive` for `inBloom`
+  and `forageGates.bloom`.
+- **Positive regression**: a seamed fallow colony reports `inBloom:false` while the calendar
+  window is open.
+- **Negative regression**: an unseamed colony keeps the calendar behaviour.
+
+## HNY-16 — Low — Storage capacity is per-harvest, not cumulative
+
+- **Evidence class**: source-verified.
+- **What happens**: `harvestCapacity` (`apiary-quality.ts:1032`) takes
+  `min(honeyKg, bookedExtractionKg, bookedStorageKg)` for the current harvest only;
+  honey already in `state.inventory` does not reduce the storage allowance.
+- **Fix**: subtract the existing `honey_extracted` inventory pounds from
+  `bookedStorageKg`/`harvestableKg` inside `harvestCapacityPreview`.
+- **Positive regression**: harvests that would exceed the total store are partial.
+- **Negative regression**: the first harvest under capacity is unchanged.
+
+## HNY-17 — Low — Harvest Evening gate is not advertised
+
+- **Evidence class**: source-verified.
+- **What happens**: `apiaryToolEntries` (`apiary.ts:46`) declares phase `'M/A/E'`;
+  `harvestApiaryHoney` requires `'evening'` and returns
+  `VALIDATION_ERROR {requiredPhase:'evening'}` (`registry-apiary-harvest.ts:70`).
+- **Fix**: add "harvest requires Evening" to the `manage_bees` description (or split the
+  Evening-only harvest into its own entry).
+- **Positive regression**: the description names Evening; the phase lock stays.
+- **Negative regression**: non-evening calls still return the phase error.
+
+## HNY-18 — Low — Deprecated honey sale aliases on `manage_bees`
+
+- **Evidence class**: source-verified.
+- **What happens**: `sell_honey`/`sell`/`trade` are routed in `manageBeesCore` to an explicit
+  `VALIDATION_ERROR` with `enablingTool: 'sell_product'`; the description already says
+  "Honey sells through sell_product".
+- **Fix**: return a registered redirect code (e.g. `USE_MARKET_TOOL`) instead of
+  `VALIDATION_ERROR`, or drop the aliases.
+- **Positive regression**: the call returns the redirect code and leaves state unchanged.
+- **Negative regression**: `sell_product` unchanged.

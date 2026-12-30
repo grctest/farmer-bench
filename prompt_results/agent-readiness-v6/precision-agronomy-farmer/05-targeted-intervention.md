@@ -1,79 +1,50 @@
-# Stage 5 — Targeted intervention
+# 5. Targeted intervention
 
-**Verdict: Partially functional.**
+## Scope
 
-Paid beneficial releases and wildlife controls are real, bounded, charged records whose suppression factors reach live crop settlement; pest thresholds, resistance, and label/REI gates are enforced at booking; a rejected spray leaves state unchanged and can be retried. The defect is honesty on the wildlife read side: after a sighting goes stale, `get_wildlife_status` and `install_wildlife_control` still derive their recommendations from the hidden seeded pressure rather than from an observation.
+`release_beneficials`, `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`, pest thresholds/resistance, label checks, and normal crop work orders; prove paid controls change live damage/yield and that rejected treatments preserve a retry path.
+
+Evidence class: **source-verified**. Runtime probe: **not performed**.
+
+## Persona configuration
+
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year`, horizon 365 days / 1,460 ticks. See [README.md](README.md).
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Beneficial release is priced per acre | `release_beneficials` | `beneficials.ts#releaseBeneficials`: `acres × costCentsPerAcre`, `crop_protection`/`cash` | source-verified | Pass |
-| Release requires a targeted crop guild | `release_beneficials` | `beneficialTargetsCrop` → `INCOMPATIBLE_BENEFICIAL` / `NO_ACTIVE_CROP` before ledger write | source-verified | Pass |
-| Active release cap, winter-kill aware | `release_beneficials` | `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` over `isActiveBeneficialRelease` | source-verified | Pass |
-| Inventory lot consumed once when present | `release_beneficials` | `consumeBeneficialLot` on a matching `beneficial:<id>` lot | source-verified | Pass |
-| Beneficial suppression reaches live settlement | agronomy tick | `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` passed into `fieldPestQuality` (`beneficialFactor`), folded into `dailyQualityProduct` → cumulative quality → yield/NAV | source-verified | Pass |
-| No release → factor exactly 1 | engine | `cropRelevantBeneficialSuppression` returns 1 with no relevant guild/release | source-verified | Pass |
-| Wildlife scouting is paid and noisy | `scout_wildlife` | `scoutingCostCents`; `wildlifeObservation(field, clock, seed, 1)`; `recordWildlifeObservation` | source-verified | Pass |
-| Scouting activates the damage seam | `scout_wildlife` | `damageModelActivated` from whether the seam existed before; zero draw returns `NO_WILDLIFE_OBSERVATION` with no charge | source-verified | Pass |
-| Wildlife control is priced and bounded | `install_wildlife_control` | `installWildlifeControl`: acres × per-acre cost, duplicate guard, `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4` | source-verified | Pass |
-| Payback is enforced by default | `install_wildlife_control` | `requireEconomicPayback: advisoryOnly !== true` → `BELOW_ECONOMIC_THRESHOLD` | source-verified | Pass |
-| Control efficacy decays/expires | `install_wildlife_control` | `controlEfficacy` read by `wildlifeDamageRemainingForSpecies` | source-verified | Pass |
-| Wildlife damage reaches live settlement | agronomy tick | `wildlifeFieldFactor(field, clock, seed)` passed into `fieldPestQuality` as `wildlifeFactor` (quality × factor) | source-verified | Pass |
-| Status does not publish hidden pressure | `get_wildlife_status` | **Fails when stale**: `observedPressure` is null, but `decisionValues` falls back to `wildlifePressure(...)` and the recommendations/economicPayback are computed from it | source-verified | **Fail** (PAF-05) |
-| Install decision does not use hidden pressure | `install_wildlife_control` | **Fails when observation stale**: same `wildlifePressure` fallback inside `installWildlifeControl` | source-verified | **Fail** (PAF-05) |
-| Pest threshold advice exists | `scout_field` | `pestTreatmentDecision`, `economicThresholdPressure`, `cropSprayWindowAlert` | source-verified | Pass |
-| Resistance is state-derived | spray gate | `agronomy.ts#fieldMoaResistance` from completed work orders; `application-constraints.ts#resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP = 2` | source-verified | Pass |
-| Label checks are one gate | spray booking | `checkApplicationLabel` (`CROP_PROTECTION_LABELS`, PHI/REI/buffer/stage/wind/rate/pollinator...) | source-verified | Pass |
-| Rejection is non-destructive and retriable | `spray_field` | handler returns `{ state, code, data }` with the original state; blocking reasons per `BLOCKING_LABEL_REASONS`/`STRICT_BLOCKING_LABEL_REASONS` | source-verified | Pass |
-| Duplicate spray and over-rate refused | `spray_field` | `DUPLICATE_SPRAY`, `LABEL_RATE_EXCEEDED` from `application-constraints.ts` | source-verified | Pass |
-| Drift decision is shared | `spray_field`, community tools | `application-constraints.ts#sprayDriftDecision`; `community.ts#sprayDriftDecision` delegates at `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` | source-verified | Pass |
-| Normal crop work orders exist | `spray_field`, `harvest_field`, … | `field-work.ts` entries + scheduler | source-verified | Pass |
-| Sensor fidelity improves wildlife scouting | `scout_wildlife` | hard-coded `noiseMultiplier = 1`; caller value echoed as ignored | source-verified | Gap (PAF-12) |
+| Gate | Public tool / action (schema) | Registration & availability | Handler → mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `release_beneficials` (`field_work`, phase `M/A/E`) | `fieldWorkToolEntries` order 24.6; required alternative `beneficialId/beneficial_id` | validates id, crop compatibility, active cap (6), cash; consumes `beneficial:*` lot if present; posts ledger; appends `field.beneficials` | none (persistence window checked on tick/scout) | active releases bounded; `isActiveBeneficialRelease` year+window; ids via `uniqueBeneficialReleaseId` | suppression factor, provenance id | debit `crop_protection`, credit `cash` (`acres × costCentsPerAcre`) | `src/farmbench/engine/beneficials.ts#releaseBeneficials` (129); `field-work.ts` line 1876 | source-verified |
+| Exposed | `scout_wildlife` (`field_work`, phase `M/A/E`) | `wildlifeToolEntries` order 91.1 | `wildlifeObservation` (bounded noised pressure) → `recordWildlifeObservation`; charges scouting fee only when a record is written | none | `field.wildlife.observations` (≤12; 30-day freshness) | species pressure values, `seamActive`, `damageModelActivated` | debit `crop_protection`, credit `cash` | `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` (862); `tools/registry/wildlife.ts` line 31 | source-verified |
+| Exposed | `install_wildlife_control` (`field_work`, phase `M/A/E`) | order 91.2; `schemaWithExtraArgs` adds `advisoryOnly` | `installWildlifeControl`: unknown id, duplicate active, cap 4, cash; payback gate (`requireEconomicPayback` unless `advisoryOnly`); posts ledger; stores control | controls decay/expire (`controlEfficacy`); Night agronomy reads `wildlifeFieldFactor` | `field.wildlife.controls` (≤4) | net benefit, economic threshold, catalogue | debit `crop_protection`, credit `cash` | `src/farmbench/engine/wildlife.ts#installWildlifeControl` (752); `wildlife.ts` tool line 134 | source-verified |
+| Exposed | `get_wildlife_status` (`field_work`, `*`, read) | order 91.3 | pure read | none | none | observed pressure + age + stale, `fieldDamageFactor`, recommendations, controls + efficacy | none | `tools/registry/wildlife.ts` line 183 | source-verified |
+| Exposed | `spray_field` / `fertilise_field` / `harvest_field` derive via `createCropWorkOrder` | `fieldWorkToolEntries` 15.5/16/17 | `createSprayWorkOrder`: product/rate/changeover/expiry/inventory/label gates; `applySprayLabelChecks` records violations; `maybeActivateCropWorkOrder` | scheduler runs; completion settles residue, resistance, yield | `workOrders`, violations, spray rate year index | `LABEL_VIOLATION` blocking codes; non-blocking cuts recorded + warnings | inventory reserved/consumed; spray treatment charge | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (2005); `tools/work-order-label-checks.ts` line 193 | source-verified |
+| Effective | beneficial suppression feeds yield | `fieldPestSuppression` / `cropRelevantBeneficialSuppression` passed into `fieldPestQuality` in both whole-field (agronomy ~1777) and zone (~2275) settlement paths | — | agronomy tick | `field.beneficials` active window | `beneficialReleases` + expiry alerts (`observe-alerts.ts` ~1383) | affects harvest yield | `src/farmbench/engine/beneficials.ts#beneficialFieldFactor` (412); `agronomy.ts#fieldPestQuality` (1047) | source-verified |
+| Effective | wildlife damage feeds yield | `wildlifeFieldFactor` reads hidden pressure + controls; returns 1 when seam absent; capped at 0.18 | — | agronomy tick both field/zone paths | seam persists; hidden pressure authoritative | `wildlifeAlerts` + status; observation is advisory-only | affects harvest yield | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` (595); `agronomy.ts` lines 1777, 2275 | source-verified |
+| Executed | pest pressure and settlement | `advancePestPressure` called from agronomy (966); `pestSettlementEconomics` from harvest completion (1477) | — | agronomy + harvest | `PestPressure` basis points in state | `pestObservationAlerts` via observation | affects quality/yield | `src/farmbench/engine/pests.ts#advancePestPressure` (87), `#pestSettlementEconomics` (852) | source-verified |
+| Observable / Recoverable | label/rejection non-destructive | `checkApplicationLabel` (538) returns `{allowed, reason}`; blocking set `BLOCKING_LABEL_REASONS`; `sprayThresholdBlock` refuses without a fresh matching-guild scouting read (`ENABLING_TOOL_REQUIRED`, `enablingTool:'scout_field'`) or below threshold | returns original `state` on rejection | — | nothing persisted on rejection | specific codes + `enablingTool` | no ledger movement on rejection | `tools/work-order-label-checks.ts` lines 283–318; `tools/registry/field-work-resistance.ts#sprayThresholdBlock` (118) | source-verified |
+| Reachable | beneficial release | requires crop with a targeted guild; `beneficialTargetsCrop` refuses mismatch before ledger | — | — | — | `INCOMPATIBLE_BENEFICIAL` | — | `beneficials.ts#beneficialTargetsCrop` (448) | source-verified |
+| Reachable | wildlife control | default `requireEconomicPayback:true`; with seam absent `targetObservedPressure` returns 0 → `treat=false` → `BELOW_ECONOMIC_THRESHOLD` (no enabling hint) | — | — | — | rejection lacks `enablingTool` | no ledger | `wildlife.ts#targetObservedPressure` (387), `#wildlifeTreatmentDecision` (434) | source-verified |
+| Settled / Durable | cash & state | `postLedgerEntry` balanced; beneficial/wildlife records bounded; harvest applies suppression via quality | — | — | invariants bound release/control lists | `beneficialExpiryAlerts`, `wildlifeAlerts` | included in harvest value/NAV | `beneficials.ts#activeBeneficialReleaseView` (358) | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Discovery
+- **Beneficials.** `releaseBeneficials` requires an active crop with a targeted guild, active-release cap (6), cash, and optional lot consumption. `beneficialFieldFactor`/`cropRelevantBeneficialSuppression` feed `fieldPestQuality` in the agronomy tick (whole field and zone paths), so an active release really reduces pest quality loss. Observations expose `beneficialReleases` and summary caps. **Gap:** when a `beneficial:*` lot is present, the handler both decrements one "each" unit and charges the full `acres × costCentsPerAcre` cash fee (the catalog item is already priced per acre, unit "each"). See **PA6-05**.
+- **Wildlife.** `scout_wildlife` activates the opt-in seam and writes bounded noisy sightings; `wildlifeFieldFactor` reads hidden pressure + active controls (returning 1 when the seam is absent) and is passed in both agronomy settlement paths. `install_wildlife_control` defaults to a payback gate, so with no prior sighting the purchase is refused `BELOW_ECONOMIC_THRESHOLD` and no `enablingTool` is returned. See **PA6-04**.
+- **Pest thresholds / resistance.** `sprayThresholdBlock` refuses a spray with no fresh matching-guild scouting read (`ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` + `enablingTool: 'scout_field'`) or if the last read is below the economic threshold (`BELOW_ACTION_THRESHOLD`). The rejection returns the untouched state, so the agent can scout and retry. `advancePestPressure` and `pestSettlementEconomics` are wired to agronomy and harvest completion.
+- **Labels.** `checkApplicationLabel` is the single legal gate; standard policy blocks `PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED` with `LABEL_VIOLATION`, records other cuts as violations, and yields specific codes. Rejections are non-destructive (`state` unchanged, no ledger post) and preserve the retry path.
 
-`release_beneficials` is a field_work entry (order 24.6, `M/A/E`), `scout_wildlife` (91.1), `install_wildlife_control` (91.2) and `get_wildlife_status` (91.3, read-only) are the wildlife group. `scout_field`, `spray_field`, `harvest_field` are field_work entries. All are provider-visible and phase-gated only.
+## Stage verdict
 
-### 2. Reachability
+**Partially functional.**
 
-- Beneficial release needs a planted crop with a matching guild; the opening field has no stand until the agent plants one.
-- Wildlife scouting needs a field (and `plant_field`/`configure_machine` are recommended first, though the handler does not require a stand to record a sighting; a zero draw on an unseamed field is a no-charge no-op).
-- Wildlife control needs a fresh sighting (or an existing seam) under the default payback enforcement.
-- Spray needs a planted crop, a catalog crop-protection product, and a machine/operator to activate.
+- Exposed / Reachable: beneficials and wildlife tools are exposed; beneficials are reachable; wildlife control is blocked without a prior scout and the rejection is not actionable (PA6-04).
+- Executed / Effective: **yes** — beneficial and wildlife factors are live settlement inputs in the agronomy tick (not advisory helpers), and label gates reject non-destructively.
+- Observable / Recoverable: mostly yes; wildlife rejection lacks `enablingTool`.
+- Settled / Durable: yes — balanced ledger posts, bounded records, invariants.
+- Repeatable: yes — releases/controls expire and re-buy.
 
-### 3. Execution
+### Related findings
 
-- `releaseBeneficials` rejects incompatible crops before the ledger, caps active releases, consumes a matching lot or charges cash, and appends the release with a 25–35 day window capped at day 365.
-- `scout_wildlife` records a bounded noisy sighting and activates the field's wildlife seam; it charges the standard scouting fee only when a record was actually written.
-- `installWildlifeControl` computes the economic decision, refuses below threshold by default, posts the cost, and stores a control record.
-- Spray booking validates product/category/rate/stage/hygiene, then label context, then creates the order; activation binds the machine/operator and the scheduler settles it.
-
-### 4. Settlement
-
-- `fieldPestQuality` receives beneficial suppression and wildlife remaining factor; it is folded into `dailyQualityProduct` and cumulative quality, which drive biological yield and harvest NAV.
-- Harvest settlement books the settled pest cost through `pestSettlementEconomics` and the state-derived `settledPestProfileId`.
-- Spray completion applies efficacy, residue, carryover and resistance stamps; a spray order that never completes settles nothing.
-
-### 5. Observation
-
-`scout_field` returns the observed pressure, treatment threshold, resistance, beneficial release view, label policy, weed ladder, epidemiology and advice text. `get_wildlife_status` returns the observed (noisy) pressure with age/staleness, installed controls with efficacy, the field damage factor, and (when relevant) recommendations.
-
-### 6. Ledger and NAV
-
-Releases/controls debit `crop_protection`; spray work orders debit fuel/chemical at completion. Beneficial and wildlife effects move yield and therefore NAV only through the quality path; controls themselves are not NAV assets.
-
-### 7. Invariants
-
-`assertCropAnimalCareState` caps only active beneficial releases while requiring globally unique release ids; wildlife controls/observations are bounded in `assert...` extra checks; spray resistance is bounded 0..1 in `assertFieldChemicalState`.
-
-### 8. Repeatability and recovery
-
-A rejected spray returns the same state and a specific code; the agent can correct wind/rate/stage/hygiene and retry. Beneficial releases are once per beneficial per day; controls are once per control per field while active. Active-only caps let a second season repeat the cycle.
-
-## Issues
-
-- **PAF-05** (Medium): hidden pressure drives wildlife recommendations after staleness.
-- **PAF-12** (Low): wildlife scouting ignores information fidelity.
+- **PA6-04** (Medium): `install_wildlife_control` unreachable without a scout and returns a non-actionable rejection.
+- **PA6-05** (Medium): `release_beneficials` double-charges when consuming a `beneficial:*` lot.

@@ -1,41 +1,46 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: PARTIAL**
+**Verdict: Partially functional (source-verified).** Each principal remedy is reachable and charged once; none restores full value free. Two real gaps: the general treatment course has no direct cash cost (F2), and the uniform spray-residue refusal gate is not wired into any outlet (F1). The shop repair quote basis also diverges from `repair_machine` (F4).
 
-**Evidence class: source-verified** for every price and bound below; no runtime cost was measured.
+## Trace tuple
 
-Every remedy is reachable and bounded, but three are not charged honestly: generic treatment is free, repair can add more NAV than it charges below 75% condition, and a residue failure has no remedy at all. The honey clearance can also be satisfied by non-matching evidence.
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | `manage_livestock treat` / `drench`; `manage_sprayer clean` / `rinsate`; `repair_machine`, `manage_shop open/complete`; `manage_storage dry`; `plant_field replant`; `cull_livestock` / `remove_perennial_block`; `manage_predation dispose`; `run_residue_test` |
+| Registration/availability predicate | As gate 1 (state-gated and phase-gated) |
+| Handler | As gate 1 |
+| Engine mutation | As gate 2 |
+| Scheduler/Night caller | As gate 1 |
+| Persisted state | As gate 2 |
+| Observation/alert | Alerts in gate 6 disclose the cost and deadline |
+| Recovery action | `cleanSprayer` fixed cleanout cost; `disposeRinsate` fixed cost + detection fine; `repairMachine` quote (parts + labour) with express/yards; `dryGrainLot` catalog rate + fuel; `drench` 1,500c; `run_residue_test` 2,500c; `chooseDisposalMethod` per-method fee; treatment `treat` only chore-cap overtime |
+| Buyer/disposal gate | Recovery cannot bypass the sale gate: withdrawal, grade, condition and residue are persisted and read by the gates |
+| Ledger/NAV settlement | All paid paths call `postLedgerEntry`/`postOnceKeyedLedgerEntry`; repair, drying, rinsate, cleanout, fine, custom work and prevented planting are once-keyed; `assertLedgerBalanced` runs on every posting |
+| Exact source symbol(s) | `sprayer-hygiene.ts#cleanSprayer`, `#disposeRinsate`; `machinery.ts#machineRepairQuote`, `#repairNetNavCents`; `shop.ts#openRepairJob`; `drying.ts#estimateDrying`; `livestock-value.ts#removeHeadAndValue`; `perennial-blocks.ts#removeBlock`; `waste-system.ts#chargeWasteDuty`; `herd-work.ts#recordDirectHerdChore` |
+| Evidence class | `source-verified` |
 
-## Trace tuple and cost comparison
+## Recovery cost comparison
 
-| Recovery | Public action | Cash / labour / parts | Downtime | Bounded gain | Residual damage | Once-only | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|
-| Treat (generic) | `manage_livestock action:treat` | **0 cents**, no inventory, no labour; withdrawal is the only cost | Withdrawal ticks (label) | Cure at a curing dose; withdrawal stamp | Treatment history | No charge to key | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` (M-05) | source-verified |
-| Treat (drench) | `manage_livestock action:drench` | 1,500c fee | 48 ticks | Health `+efficacy×2` capped 100 | Resistance accumulator | Fee per call | `src/farmbench/tools/livestock/registry-livestock-parasites.ts` | source-verified |
-| Treat (mastitis) | `manage_dairy action=treat_mastitis` | `VET_VISIT_FEE_CENTS` 8,000 | Milk discard ticks | Clears cases, lowers SCC | Withdrawal remains | Phase once key | `src/farmbench/tools/registry/animal-care.ts` mastitis branch | source-verified |
-| Clean sprayer | `manage_sprayer action:clean` | 4,000c + water; owner/crew labour per catalog | none | Clears that machine's residue and map | Other machines' field debit remains | No once key; a second clean of a clean machine charges again (L-05) | `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` | source-verified |
-| Repair (dealer) | `repair_machine vendor=dealer` | Quote `full basis × condition/100 × gain/100` | 2-4 days + parts delay, −1 express | Condition gain, clamped 0..100 | Hours/age + 25% haircut | `repair:<machine>:<job>` | `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `#repairValueGainCents`, `#repairNetNavCents` (M-03) | source-verified |
-| Repair (yard) | `repair_machine vendor=yard` | Half the dealer quote + one `spare-parts` lot + 4 crew hours | One day shorter | Same condition gain | Same residual | Same once key | `src/farmbench/engine/machinery.ts#machineRepairQuote` | source-verified |
-| Shop | `manage_shop action:open/complete` | Charge at open, 4 bay hours | Parts lead + repair days | `conditionGain ≤ 20` at completion | Same residual | Job `complete` flag | `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob` (M-04) | source-verified |
-| Dry | `manage_storage action:dry_batch` | Fee + fuel + dry-matter shrink | Dryer hours | Lower moisture and grade cap lifted | Heat damage; wet history deleted | `dryerBatchFeeOnceKey`, `dryerBatchOnceKey` | `src/farmbench/engine/drying.ts#dryGrainLot` | source-verified |
-| Replant | `plant_field` after a failed stand | Seed + work-order costs | Growing window | New stand at today's fitness | Lost window, history, pest carryover | Order keyed by id | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` | source-verified |
-| Cull | `cull_livestock` / `send_to_processing` | Transport/fees per outlet | Pickup slots | Removes head and proportional value | Replacement inherits stamps | Movement + sale keys | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` | source-verified |
-| Remove block | `remove_perennial_block` | Owner hours; salvage cash back | none | Releases structure NAV as cash | Disease history, replant pressure | Lien guard; same-year charge | `src/farmbench/engine/perennial-blocks.ts#removeBlock` | source-verified |
-| Dispose | `manage_predation action:dispose` | Render 1,800 / compost 400 / bury 600 | none | Ends a dead-stock duty for one carcass | Liability history remains | One care task per call | `src/farmbench/engine/predation.ts#chooseDisposalMethod`, `#DISPOSAL_METHODS` | source-verified |
-| Dispose refused lot | forced-sale disposal path | 2,500c floor to 50,000c cap | none | Removes the lot | Once key retained | `refused-lot-disposal:<lot>` | `src/farmbench/engine/food-safety.ts#disposeRefusedLot` | source-verified |
-| Honey residue | `clear_honey_residue` | 0 cents by itself | none | Clears the residue branch | Withdrawal still enforced | No once key needed (single flag) | `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation` (M-01, L-01) | source-verified |
-| Residue failure | none | none | none | none | Permanent (H-01) | n/a | `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest`; markets sale branch | source-verified |
+| Action | Cash / expense | Bounded gain | Residual damage | Verdict |
+|---|---|---|---|---|
+| `manage_livestock treat` | 0 for the course; chore-overtime only if >4 direct chores/phase | clears mastitis only when `clearsCondition`; withdrawal clock | withdrawal blocks sale 12–30 days; treatment history remains | Partial (F2) |
+| `drench` | 1,500c veterinary | health +`round(efficacy×2)`, max 0.95 efficacy | 48-tick withdrawal; resistance risk | Real cost |
+| `manage_sprayer clean` | fixed `CLEANOUT_COST_CENTS` | clears that machine residue/per-machine contamination | other machines'/field debits remain; no sale refusal wired | Partial (F1) |
+| `repair_machine` | `machineRepairQuote.totalCents` (parts + labour; express 1.5×) | condition gain ≤ 100−condition; resale re-priced | parts/downtime keeps capacity lost; wear history remains | Real cost |
+| `manage_shop open` | `repairQuoteCents(fullConditionValue)` | condition gain on completion | same downtime | Divergent basis (F4) |
+| `manage_storage dry` | catalog drying rate + fuel | moisture reduction + grade improvement bounded | shrink; heat damage; dried grade persists | Real cost |
+| `plant_field replant` | seed/work-order cost | new stand under late planting fitness | lost window and field history persist | Real cost |
+| `cull_livestock` / `remove_perennial_block` | book value realisation | removes value/head or block | no value mint; successor prices prior history | Real exit |
+| `manage_predation dispose` | per-method fee only when carcass pending | clears disposal care duty | death and liability history remain | Real cost |
+| `run_residue_test` | 2,500c + fine | failed lot gets −500 NAV; pass +100 capped | one retest only after withdrawal; second fail terminal | Real cost |
 
-## Repair economics (M-03)
+## Anti-double-charge evidence
 
-For a machine with full-condition value `V`, condition `c` and gain `g`:
+- `postOnceKeyedLedgerEntry` returns `posted:false` for an existing key; `cleanSprayer` no-ops with cost 0 when already clean; `disposeRinsate` returns `ALREADY_CONTAINED` for same-day replay; `repair_machine` returns `ALREADY_SETTLED`/`REPAIR_ALREADY_PENDING`; `manage_storage` returns `replayed:true`; `completeRepairJob` returns `ALREADY_CONTAINED` for a completed job.
+- No recovery path calls a "clear" function that removes persisted residual fields without a cost or a gate.
 
-- charged quote = `V × c/100 × g/100`
-- NAV gain = `0.75 × V × g/100` (realistic resale at `c+g` minus at `c`, ignoring hours)
+## Gaps
 
-`repairNetNavCents = V × g/100 × (0.75 − c/100)`, which is positive for every `c < 75`. Repairing a 20%-condition machine adds far more NAV than it costs. This contradicts `lat.md/machinery-labor.md`'s claim that repair quotes scale from the stable full-condition basis "so repairing a low-condition machine cannot compound NAV" (committed-artifact).
-
-## Verdict detail
-
-- Bounded gain everywhere else: withdrawal still blocks sale after a cure; a repaired machine keeps its higher hours and the used haircut; a dried lot is priced at its persisted post-dry grade; culling cannot mint (`valueRemoved + remaining === startingValue` enforced); block salvage cannot exceed the carried NAV basis.
-- Retries cannot double-charge the repair, drying, custom-work or prevented-planting paths (once keys). Retries can double-charge sprayer cleanout and waste collection (L-04, L-05).
+- **F1 (High):** cleanup recovers one machine/field debit only in state; a contaminated field never refuses a sale, so remediation has no economic consequence at re-sale.
+- **F2 (Medium):** `treat` is cash-free for the course.
+- **F4 (Medium):** shop repair price basis differs from `repair_machine`.

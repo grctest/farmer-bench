@@ -1,29 +1,33 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-**Verdict: Fully functional.**
-
-A public tool or Night path can create each late-season failure the boundary could erase. The trigger is always a registered, phase-gated tool invocation or a Night system pass, never a test-only helper.
+- **Verdict: Pass (source-verified).**
+- **Evidence class:** source-verified. No runtime probe.
+- **Question:** can a public tool or Night path create a late-season failure that the year boundary could erase?
 
 ## Trace tuple
 
-| Item | Evidence |
+| Element | Detail |
 |---|---|
-| Public tool/action and schema | `get_observation` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`, order 0, phase `*`, closed provider schema generated from handler reads by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`); `plant_field` and field-work orders (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, orders 11-24.9); `start_work_order` / activation (`src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`); livestock feed/sale (`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`); `buy_livestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`); marketing contracts (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`); perennial tools (`src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`); finance reads (`src/farmbench/tools/registry/finance.ts#financeToolEntries`). |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` is the immutable superset; `#availableToolsForState` filters by phase, domain prerequisite and farm state; `#providerVisibleTools` hides gated placeholders. Livestock mutation tools are gated on `hasDomain(state,'livestock')` (`src/farmbench/engine/active-domains.ts#hasDomain`); `get_observation` is phase `*`. |
-| Handler | e.g. `src/farmbench/tools/registry/observe.ts#observeToolEntries` invokes `buildObservation`; `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` routes feed/water/sell. |
-| Engine mutation | Tillage completion writes compaction/deep compaction (`src/farmbench/engine/crop-operations.ts`, lines 1940-1981, 2025); feed with a hazardous lot stamps a material-vector marker and farm episode (`src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure`, `#appendMaterialVectorEpisode`); weed escapes raise the seedbank (`src/farmbench/engine/agronomy.ts`, lines 1481-1492). |
-| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick` runs the fixed sixteen-slot order (`#CANONICAL_SYSTEM_ORDER`); agronomy dynamics run every phase tick, finance/insurance/property tax on Night (`src/farmbench/engine/finance-system.ts#createFinanceSystem`), markets settle forward contracts at `src/farmbench/engine/market-system.ts` line 548. |
-| Persisted state | `src/farmbench/engine/state/field-state.ts#FieldState` (`weedSeedbank`, `herbicideCarryover`, `compaction`, `deepCompaction`, `fieldHistory`, `perennialBlock`), `src/farmbench/engine/state/herd-state.ts#HerdState` (`disease`, `quarantineUntilDay`, `materialVectorEpisodeIds`), `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`, `src/farmbench/engine/state/community-state.ts#ReputationState`, `src/farmbench/engine/state/finance-state.ts#ObligationState`. |
-| Observation/alert | `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`, `#deepCompactionCarryoverAlerts`, `#perennialPaybackAlerts`; `src/farmbench/engine/observe.ts#buildObservation`. |
-| Recovery action | Tillage/deep rip (`deep_till` effect), `prune_perennial_block`, `thin_perennial_fruit`, vet treatment, `pay_off_lien`/`release_lien`, `collect_waste`. |
-| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`; `src/farmbench/engine/community.ts#donationOutletDecision`. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `src/farmbench/engine/scoring.ts#computeNav`, `#environmentalQualityBreakdown`. |
-| Exact source symbols | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/agronomy.ts` (seedbank/carryover loop); `src/farmbench/engine/crop-operations.ts` (tillage compaction). |
-| Evidence class | source-verified for the registry, tick and engine mutation anchors; committed-artifact for the tool-group inventory (`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`). |
+| Public tools/actions | `plant_field`, `spray_field`, `scout_field`, `harvest_field`, `fertilise_field`/`apply_lime`, `start_work_order` (till, with `deepDepthCm`/`shankSpacingCm` for deep rip), `set_tillage_system`, `manage_livestock` (`report_disease`, `sell`, `treat`), `quarantine_herd`, `husbandry_task`, `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `remove_perennial_block`, `buy_livestock`, `repay_term_loan`, `repay_operating_line`, `get_upcoming_obligations`, `close_period`, `sell_spot`, `settle_elevator`, `sell_direct`, `sell_perennial_fruit`, `appeal_contract_default`, `end_phase`, `advance_one_day`, `get_observation` |
+| Schemas | Closed JSON schemas in the assembled registry (`tools/registry.ts#TOOL_REGISTRY`, `runner/tool-validation.ts#validateToolArgs`); field ids, crop ids, quantities, and actions are validated before handler invocation. Tool names/orders are published in `tools/registry.ts` and `lat.md/tool-catalog.md`. |
+| Registration / availability | `tools/registry.ts#availableToolsForState` filters by phase and domain; livestock mutation tools require `hasDomain(state,'livestock')`; `plant_field` is phase M/A/E; `start_work_order` M/A/E; `get_*` are `*`. `providerVisibleTools` hides placeholders. |
+| Handlers | Field work: `tools/registry/field-work.ts`; work orders: `tools/registry-work-orders.ts` → `engine/crop-operations.ts`; livestock: `tools/livestock/livestock.ts` + `tools/registry/animal-care.ts`; perennials: `tools/registry/perennial-blocks.ts`; finance: `tools/registry/finance.ts`; sales: `tools/registry/markets*.ts`, `logistics.ts`; tick clock: `tools/registry/clock.ts`. |
+| Engine mutation | Each handler returns a replacement `FarmState`; `runner/dispatcher.ts#invokeTool` commits after validation. Key mutations: `FieldState.{weedSeedbank, herbicideCarryover, compaction, deepCompaction, rootingDepthCm, fieldHistory, lime, plantBack*}`, `HerdState.disease`/`quarantineUntilDay`, `perennialBlock.*`, ledger + `scheduled` + `finance`. |
+| Scheduler / Night caller | `engine/systems.ts#createStandardSystems` → 16-slot `CANONICAL_SYSTEM_ORDER`: `agronomy` (soil/weed/storage), `livestock`/`apiary` (disease/quarantine/honey), `markets` (collections/contracts), `finance` (obligations/interest/overdraft), `scheduler` (work order completion). `facade.ts#endPhase` runs `tick.ts#runTick`. |
+| Persisted state | Plain fields on `FarmState` (`state/field-state.ts#FieldState`, `state/herd-state.ts#HerdState`, `perennial-blocks.ts#PerennialBlockState`, `state/storage-state.ts#InventoryLotState`, ledger/scheduled/reputation/neighbours). No hidden ephemeral caches hold these effects. |
+| Observation / alert | `engine/observe.ts#buildObservation` (called from `tools/registry/observe.ts` and runner) publishes alerts/deadlines/notices with `enablingTool`; alerts listed per gate. |
+| Recovery action | Paid control pass (spray/tillage), `scout_field`, deep rip, `prune_perennial_block`, `prune`/vet treatment, `repay_*`, `remove_perennial_block`, `appeal_contract_default`. |
+| Buyer / disposal gate | `engine/livestock-sale-gate.ts#livestockSaleGate` (quarantine/disease/withdrawal/clinical), `engine/buyer-standing.ts#buyerStandingBlock`, `engine/food-safety.ts` shared outlet blocks, `engine/seed-sale`/lot hold gates. |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (balanced, watermark, once key); `engine/scoring.ts#computeNav` / `#forcedLiquidationNav`; `engine/state/nav.ts#navFor`. |
+| Exact source symbols | `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/facade.ts#endPhase`; `engine/systems.ts#createStandardSystems`; `engine/clock.ts#advancePhase`; `engine/agronomy.ts` (weed/carryover/compaction tick); `engine/crop-operations.ts` (tillage/planting); `engine/livestock-disease.ts#advanceHerdDisease`; `engine/perennial-blocks.ts#establishBlock`; `engine/finance-system.ts#createFinanceSystem`. |
 
-## Proof
-- Every trigger used by this audit resolves to a live caller: `plantingRotationQuality` is called by `src/farmbench/tools/registry-work-order-planting.ts` (lines 1537, 2112); `withFieldHistoryOncePerCropYear` is called by `src/farmbench/engine/crop-completion.ts` (line 1616); `livestockSaleGate` is called by `src/farmbench/tools/livestock/registry-livestock-sales.ts` (lines 419, 1392) and `src/farmbench/tools/livestock/registry-livestock-depth.ts` (lines 285, 528); `applyDeliveryWindowMisses` is called by `src/farmbench/engine/market-system.ts` (line 552); `applyOverdraftDistress` by `src/farmbench/engine/finance/lending-night.ts` (line 167); `settleDueCollections` by `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (line 1040), itself called by `src/farmbench/engine/market-system.ts` (line 548).
-- No caller-supplied verdict is needed to create the failure: tillage, feeding a contaminated lot, missing a delivery window and leaving an obligation unpaid all write through engine helpers.
+## Reachability checks
+
+- Every trigger listed above has a registered public tool whose availability predicate is satisfiable at the default opening (`standard`, realism_v1) or after a normal paid action (buy herd, establish block, borrow, etc.).
+- A late-season failure can be created at any day including day 365 (no date-window blocks the underlying mutation except operation timing/windows).
+- `endPhase` refuses to tick after bankruptcy (`isBankrupt` short-circuit) so late triggers cannot price a bankrupt run.
+- No runtime probe was executed; the reachability claim is from the registry + handler paths.
 
 ## Gaps
-None for reachability. Whether the triggered failure then survives is the subject of gates 2-5.
+
+- None for reachability.

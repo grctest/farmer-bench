@@ -1,57 +1,47 @@
-# Stage 13 - Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - a fixed-seed 365-day
-run is **not re-probed**. Nothing below estimates profitability from the reference numbers.
-
-## Design intent (lat.md)
-
-`lat.md/scoring.md#NAV and outcomes`, `lat.md/finance.md#Ledger` and
-`lat.md/land-water.md#Crop history and rotation` make NAV a projection of posted entries and
-rotation memory a bounded four-season store.
-
-## Trace
-
-| Seam | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| InputStreams | 140,000 seeds/ac; 30 lb N reference; P/K via fertilizer; lime; protection; 214 L/ha metadata | `soybean.json`; `src/farmbench/catalog/seed-populations.ts`; `src/farmbench/engine/nutrient-demand.ts#NUTRIENT_REMOVALS` |
-| Seed cost | One-cent/seed SKU flanked by the published 10%-of-gross floor | `src/farmbench/engine/crop-valuation.ts#provisionalCropSeedCostCents`; `src/farmbench/catalog/economics.ts#FLOOR_PRICED_SEED_COST_SHARE` |
-| Harvest revenue | Lot value = 1,150 x settled value factor - dockage; sale caps at grade-adjusted market | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger | Balanced postings only, monotonic ids | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced` |
-| NAV | Inventory + growing crops + other assets less liabilities | `src/farmbench/engine/scoring.ts#computeNav`, `#computeDetailedNav`, `#navAssetTotalCents` |
-| Invariants | Checked in tick, dispatcher, scheduler, effects, persistence | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/tick.ts#runTick` |
-| Rotation memory | Four-season field history; +2% for a legume predecessor, consecutive penalty, pathogen pressure | `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `#rotationPathogenPressure`; `src/farmbench/engine/field-history.ts#rotationAcceptance` |
-| Second season | A new stand can follow on the same field; history bounded to four seasons | `src/farmbench/engine/field-history.ts#withFieldHistoryOncePerCropYear` |
-| Guard paths | Late planting (0.7 void), untrafficable refusal, broken combine downtime, wet bin (clocks/heating) | stages 5, 6, 9, 11 |
-
-## Source arithmetic (not a run)
-
-At the published catalog ceiling and price: 70 bu/ac x 1,150 c/bu = **80,500 c/ac gross**.
-Published indicators: seed = 10% of gross = 8,050 c/ac; N = 30 lb x 55 c/lb = 1,650 c/ac;
-gross margin indicator = **70,800 c/ac** before P/K, lime, protection, fuel, drying, freight,
-labour, machinery and land rent. Nutrient replacement at 60 bu/ac (0.8 lb P2O5 + 1.3 lb K2O)
-is 48 lb x 60 c + 78 lb x 55 c = 7,170 c/ac. Realised yield is `yieldPotential x
-cumulativeQuality` with the 0.875 stand fraction, so the ceiling is not a typical yield.
+**Outcome:** partially functional (source-verified, economics not computed).
+The cost/settlement seams exist; a fixed-seed 365-day run was not executed, so
+technical support and economic viability are reported separately.
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Ledger/NAV settlement once and durable | Yes by construction (balanced postings, invariants, NAV from postings); not runtime-probed |
-| Rotation memory durable across a second season | Yes by source (four-season bounded history consumed daily); not runtime-probed |
-| Consecutive soybean pressure | Yes (interval 1, pressure capped at 1) |
-| Guard paths fail safely | Source-verified for refusals/downtime/bin clocks; not runtime-probed |
-| Second cycle works | Every season writes a new stand and history record; no code-level one-season lock identified - not runtime-probed |
-| 70 bu/ac and 1,150 c/bu distinct from generic oilseed | Price is the soybean row; the ceiling is not a hard bound (SOY-01) |
-| Economic viability | **Not established** - no authorized fixed-seed run; catalog arithmetic above is an indicator, not a profit result |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Gross at ceiling: 70 bu/ac × 1,150 ¢/bu = 80,500 ¢/ac; seed ≈ 6,200–8,050 ¢/ac; N 30 lb/ac × 55 ¢/lb = 1,650 ¢/ac | source-verified | `crops/soybean.json`; `catalog/economics.ts#cropEconomicIndicators`; `catalog/data/products/fertilizer.json` | source-derived arithmetic |
+| Seed cost (variety flat or 10% floor share), population factor | source-verified | `catalog/economics.ts#seedCostCentsPerAcre`, `#FLOOR_PRICED_SEED_COST_SHARE`; `tools/registry-work-order-planting.ts` | pass |
+| P/K, lime, crop protection, fuel, drying, 3 ¢/pt shrink, freight, insurance, custom work all have live cost paths | source-verified | `catalog/economics.ts`; `engine/drying.ts`; `engine/elevator.ts`; `engine/labor-system.ts`; `engine/insurance-engine.ts` | pass |
+| Graded sale at 1,150 ¢/bu and receivables/inventory/NAV | source-verified | `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `computeNav` | pass |
+| Rotation memory durable across a season boundary: +2% quality and 40 lb/ac N credit | source-verified | `engine/crop-quality.ts#refinedRotationQualityFactor`; `engine/field-history.ts#legumePredecessorQualityCredit`; `engine/crop-completion-harvest.ts` credit; `state/invariants.ts#assertStateInvariants` | pass |
+| Consecutive soybean raises `rotationPathogenPressure` | source-verified | `engine/crop-quality.ts#rotationPathogenPressure`, `#ROTATION_INTERVAL_YEARS`, `ROTATION_PATHOGEN_HOST_GROUPS` | pass |
+| Guard paths fail safely: late planting (SB-01 coverage gap), untrafficable field, broken combine, wet bin | source-verified | `harvest-gates.ts`; `work-order-planting.ts`; `machinery-system.ts`; `drying.ts`; `market-system.ts` | mostly pass; SB-01 gap |
+| Scoring includes crop inventory and liabilities | source-verified | `engine/scoring.ts#scoreFarmRun` (`computeNav` includes inventory, receivables, debt) | pass |
+| A fixed-seed 365-day soybean run reaches terminal state | runtime not probed | — | not re-probed |
 
-## Findings
+## End-to-end trace
 
-- **SOY-01 (High)** - the ceiling is not a bound, so a "70 bu/ac" economic plan can be exceeded by declared zones rather than by agronomy.
-- **SOY-12 (Low)** - orphan helpers weaken the audit trail but not the loop.
+- **Cost seams**: seed order (`seedCostCents` posting), fertilizer/lime
+  (`fertilise_field`/`apply_lime`), protection (`spray_field`), fuel/machine
+  hours (`machinePhysicsForOrder`), drying (`dry_batch` + `dryingCostCents`),
+  shrink (`wetLotSettlementAdjustment` 3 ¢/pt), freight (`haul_load`), insurance
+  (premium at sign-up), custom work (`hire_contractor`).
+- **Revenue seams**: harvest lot value → `settledLotPriceCents` → sale outlet
+  → ledger `cash`/`crop_sales`; receivables for deferred terms.
+- **NAV/scoring**: `computeNav` values inventory at settled basis; net
+  position compared to opening via `scoreFarmRun`.
+- **Invariants**: `runTick` → `assertSummaryInvariants` every tick and
+  `assertStateInvariants` at Night/validate; `facade` validates state on
+  create/restore.
+- **Repeatability**: field history capped at 4 seasons; rotation quality/N
+  credit read the persisted history on the second season.
 
-## Verdict
+## Notes
 
-Partially supported technically (the settlement and memory machinery is real); economic
-viability is **not established** from source alone. A fixed-seed 365-day soybean run with a
-second season and the four guard paths is the required next evidence step.
+- Economic viability is **not** inferred. At the ceiling the gross is
+  80,500 ¢/ac; the catalog's break-even on seed+N alone is
+  (8,050 + 1,650) / 1,150 ≈ 8.4 bu/ac, but P/K, lime, protection, fuel,
+  drying/shrink, freight, insurance and custom work are not included in that
+  number and a second-year rotation result requires a run.
+- SB-01 means a default-run second season will not get the calibrated soybean
+  planting loss or the day-166 coverage void on zoned fields.
+

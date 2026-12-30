@@ -1,34 +1,41 @@
-# Stage 10 - Settlement, ledger and NAV
+# Settlement, ledger and NAV
 
-**Gate (Settled and durable):** the 2,000¢ subscription posts once through `postLedgerEntry`; cash and NAV reflect it at the same tick; `scoreFarmRun` accounts for it; no second path recharges the same subscription.
+## Scope
+
+Verify the 2,000¢ subscription posts once through `postLedgerEntry`, that cash
+and NAV reflect it at the same tick, and that `scoreFarmRun` accounts for it.
+Check persistence across `runTick` and the year boundary and that no second path
+recharges the same subscription.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Fee posts through the ledger | `postLedgerEntry(state.ledger, state.clock, 'Advice visit: paid_weather_service', [{professional_fees,debit},{cash,credit}])` (`src/farmbench/tools/registry/info-advice.ts:628-647`) | source-verified |
-| Cash derived from the ledger at the same call | `finance.cashCents = accountBalanceCents(ledger, 'cash')` (`info-advice.ts:686-691`); cash is an asset so credit reduces it (`src/farmbench/engine/ledger.ts:418-435`) | source-verified |
-| Posting is balanced and once-safe | `postLedgerEntry` rejects unbalanced entries and supports an optional `onceKey` (`ledger.ts:150-191`); per-day advice dedupe and dispatcher idempotency provide the once semantics here | source-verified |
-| Subscription fee posts once | `subscribe` calls `payCash(state, offer.costCents, ...)` once after the `ALREADY_ACTIVE` guard (`src/farmbench/tools/registry/info-economy.ts:535-558`) | source-verified |
-| NAV accounts for the fee | `defaultPricers.accountBalance` reads every ledger account via `accountBalanceCents` (`src/farmbench/engine/scoring.ts:303-310`); `professional_fees` is an expense account (`src/farmbench/engine/ledger.ts:117`), so it reduces retained profit and NAV | source-verified |
-| `scoreFarmRun` is the scoring entry | `scoreFarmRun` scores opening vs terminal on the policy basis (`src/farmbench/engine/scoring.ts:1291`) | source-verified |
-| Persistence across `runTick` | `runTick` runs systems in canonical order then `assertStateInvariants` (`src/farmbench/engine/tick.ts:83-120`); ledger and `infoNetwork` are ordinary `FarmState` fields | source-verified |
-| No second recharge path | Only `get_advice` and `subscribe` post advice-related expenses; grep of `src/farmbench` finds no other `paid_weather_service` posting site | source-verified |
-| Signal delivery is a state write, not a post | `advanceAdviceNight` writes `deliveredSignals` without touching the ledger (`src/farmbench/engine/market-advice.ts:433-481`) | source-verified |
+| Gate | Public surface / source symbol | Verified behaviour | Evidence class |
+|---|---|---|---|
+| Per-visit 2,000¢ post | `info-advice.ts` → `ledger.ts#postLedgerEntry` | one journal entry `Advice visit: paid_weather_service`, debit `professional_fees` 2,000, credit `cash` 2,000; `finance.cashCents = accountBalanceCents(ledger, 'cash')` in the same returned state; skipped when `visitCostCents <= 0` | source-verified |
+| Subscription 18,000¢ post | `info-economy.ts` `subscribe` → `info-common.ts#payCash` → `postLedgerEntry` | debit `professional_fees`, credit `cash`; sets `finance.cashCents` in the same tick | source-verified |
+| Single post path | both handlers | ledger is derived once per call; no Night pass bills advice again | source-verified |
+| NAV reflects at the same tick | `scoring.ts#computeNav` | NAV reads `state.finance.cashCents` (`cash` bucket); the fee reduces cash 1:1 and `professional_fees` is an expense account, not a NAV asset | source-verified |
+| `scoreFarmRun` | `scoring.ts#scoreFarmRun` | `profitCents = terminal.total - opening.total`; both bases read `computeNav`, which includes the reduced cash | source-verified |
+| Ledger invariants | `ledger.ts#assertLedgerBalanced` via `invariants.ts#assertStateInvariants` | every post is balanced (debit = credit); no money mint | source-verified |
+| Persisted across `runTick` | `tick.ts#runTick` | advances clock, runs systems, calls `assertStateInvariants`; ledger and `finance.cashCents` persist | source-verified |
+| Year boundary | `info-state.ts#addInfoDays` / `infoNotExpired` | expiry uses absolute `yearIndex*365 + day`; the read expires before rollover; `adviceVisits` resets by `lastAdviceYearIndex` | source-verified |
+| No second recharge | `get_advice` `adviceRequestKeys`; `subscribe` `hasActiveSubscription` | same-day repeat returns `DUPLICATE_ADVICE_REQUEST`; active subscription returns `ALREADY_ACTIVE`; only the 24-key ring can evict an earlier key (PW-21) | source-verified |
+| Re-buy after expiry | `adviceAlerts` naming `enablingTool: 'get_advice'` | an expired read surfaces as a high/medium alert with the enabling tool; a fresh read is a new paid entry | source-verified |
 
-## Trace
+## Analysis
 
-- **Public tool/action and exact schema:** `get_advice`, `subscribe`, `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`.
-- **Registration/availability predicate:** as stages 1 and 5.
-- **Handler:** purchase branch `info-advice.ts:628-728`; `subscribe` `info-economy.ts:550-579`.
-- **Engine mutation:** one balanced posting per distinct paid read; subscription `payCash` once per year.
-- **Scheduler/Night caller:** `advanceAdviceNight` in Finance Night (`finance-system.ts:185`); `closePeriod` and statements derive from the same journal (`lat.md/finance.md:12-15`, committed-artifact).
-- **Persisted state and invariants:** `assertLedgerBalanced` (`ledger.ts:437-450`) and the invariant hub check that ledger cash equals `finance.cashCents` (`lat.md/invariants.md:15`, committed-artifact).
-- **Observation/alert:** postings visible in observation and financial reports; no separate fee alert.
-- **Ledger/NAV settlement:** one debit `professional_fees` / credit `cash` per read; NAV includes the expense once.
-- **Exact source symbols:** `postLedgerEntry`, `accountBalanceCents`, `payCash`, `scoreFarmRun`, `defaultPricers`, `runTick`, `assertLedgerBalanced`.
-- **Evidence class:** source-verified; no replay.
+- Both money paths (`get_advice` and `subscribe`) post exactly one balanced
+  ledger entry and update `finance.cashCents` from the same ledger, so the
+  charge is visible in cash and NAV on the same tick.
+- The fee is an expense, so NAV drops by the fee with no offsetting asset; a
+  purchase cannot mint NAV.
+- Nothing in the Night or scoring path re-bills a paid advice read or an active
+  subscription.
 
-## Assessment
+## Outcome
 
-**Pass.** The 2,000¢ fee posts once through the canonical ledger, cash and NAV both reflect it in the same returned state/tick, scoring reads it through the shared ledger pricers, and no alternative path recharges it. The delivered weather signal is a pure state write.
+**Pass** — the fee posts once, cash and NAV move together, and the year
+boundary and `runTick` preserve the ledger.
+
+Evidence class: `source-verified`. Runtime path not re-probed.
+

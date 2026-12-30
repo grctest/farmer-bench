@@ -1,0 +1,6 @@
+PROGRESS day=150 clock={"yearIndex":0,"day":149,"phase":"morning","ticks":592}
+PROGRESS day=200 clock={"yearIndex":0,"day":199,"phase":"morning","ticks":792}
+PROGRESS day=250 clock={"yearIndex":0,"day":249,"phase":"morning","ticks":992}
+PROGRESS day=300 clock={"yearIndex":0,"day":299,"phase":"morning","ticks":1192}
+PROGRESS day=350 clock={"yearIndex":0,"day":349,"phase":"morning","ticks":1392}
+SEASON {"crashed":null,"events":["plant:OK@110","growth@120:stage=emergence,gdd=118/1425","growth@160:stage=vegetative,gdd=660/1425","growth@200:stage=grain_fill,gdd=1117/1425","harvest:QUEUED@239","harvest-activate:OK@239","final-obs-sales-keys:assetSales,elevator,gradeDiscountLadder,programHints,saleableLots"],"hauls":[],"settlements":[],"finalDay":365,"cashCents":1758323,"navTotal":5044951,"cornLotsRemaining":[],"elevatorSettlements":[],"buyerStandingAfter":{"score":50,"defaults":0,"violations":0,"lastUpdateYearIndex":0,"lastUpdateDay":1,"lastReason":"no history"},"haulWorkOrders":[],"harvestWorkOrders":[{"id":"WO-002","status":"queued","progressPct":0}]}

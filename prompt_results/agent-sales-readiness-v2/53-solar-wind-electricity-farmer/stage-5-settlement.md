@@ -1,64 +1,68 @@
-# Stage 5 - Settlement
+# Stage 5 — Settlement
 
-- Status: **works mechanically**, but it is a manual last-day call with no
-  proration and no deadline.
-- Docs: `lat.md/enterprise-economics.md` (Final energy settlement guards,
-  Energy lifecycle), `lat.md/finance.md` (Ledger, Night settlement).
-- Seed: `1`. Probes: day-365 settlement; install day 1 versus day 365;
-  `weatherSeed` `'1'` versus `'2'`; zero-resource floor.
+**Question:** is revenue posted to cash/receivables, and does it depend on
+generation?
+
+## Docs
+
+- `lat.md/enterprise-economics.md` (Diversified enterprises) —
+  `settleEnergyContracts` is the single kWh authority: it meters each site once
+  per site-year behind a ledger once key, pays the on-farm contracted share, and
+  sends only the exported share to the power-export meter cashed by
+  `settlePowerExport`.
+- `lat.md/enterprise-economics.md` (Energy lifecycle) — the contracted floor
+  prices the catalog contract's non-export allocation, monotone in generation.
+
+## Source trace
+
+- `settleEnergyContracts` —
+  `src/farmbench/engine/diversified-enterprises.ts:1061`.
+- Tool handler `settle_energy_contracts` —
+  `src/farmbench/tools/registry/diversification.ts:289` (reads
+  `regimeWeatherForDay` at `:62`).
+- Automatic year-end path — `settleEnergyAtYearEndNight`
+  (`src/farmbench/engine/systems.ts:146`), wrapped onto the finance slot at
+  `systems.ts:304`, fires on the day-365 Night pass (`clock.phase === 'night'`,
+  `clock.day === 365`) and then calls `settlePowerExport`.
+- Guard codes: `NOT_DUE` (day < 365), `SALE_REQUIRES_LIEN_RELEASE`,
+  `ALREADY_SETTLED`, `NO_ENERGY_SITES`.
+- Ledger posting: debit `cash`, credit `other_income`, once key
+  `energy-settlement:<site>:<year>`.
+
+## Runtime probe (`--seed 1`)
+
+`probes/probe-energy-loop.seed1.out`:
+
+- Early call at day 1 → `NOT_DUE` (`settlementDueDay: 365`).
+- Day-365 call → `OK`, `revenueCents: 69984`, cash delta `+69984`;
+  `kwhGenerated: 17497` from `solarMjSeasonTotal: 6561.5`.
+- Replay → `ALREADY_SETTLED`.
+- Export share: the settlement credited the meter with `8749` kWh; a follow-up
+  `sell_power_export` returned `OK` at the engine tariff (8c/kWh) for
+  `69992c` and cleared the meter to 0.
+- Automatic year-end Night pass (wind site, no manual tool call): the tick
+  across day-365 night settled the site
+  (`lastSettledYearIndex: 0`, `lastSettledKwhGenerated: 13022`) and emitted
+  `ENERGY_AUTO_SETTLED`.
+- Weather dependence: seed 2 with the same 1-acre solar site settled `59888c`
+  from 14,973 kWh — not a flat annual figure.
+
+## Verdict
+
+**Pass.** Revenue posts to real cash, the generation figure is weather-derived,
+and settlement is exactly-once per site-year.
 
 ## What works
 
-- `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` posts
-  real cash: per due site it debits `cash` and credits `other_income` behind
-  `energySettlementOnceKey(site, yearIndex)` (lines 990-1013), and it stamps
-  `lastSettledYearIndex` so a replay returns `ALREADY_SETTLED`.
-- Revenue depends on generation: `kwhGenerated = round(resourceKwh * conditionFactor)`,
-  `exportKwh = round(kwhGenerated * 0.5)`, `contractedKwh = kwhGenerated - exportKwh`,
-  and `revenueCents = max(floor, contractedKwh * buyCentsPerKwh)` (lines 947-985).
-  Probe: 17,497 kWh generated, 8,748 contracted, 8,749 export, 69,984c revenue.
-- Export is paid only by the separate meter tool: probe `sell_power_export`
-  paid 69,992c and zeroed `power.exportMeterKwh`; `settle_power_export` is the
-  same engine behind a shared once key
-  (`src/farmbench/engine/power-system.ts#settlePowerExport`, lines 632-757).
-- The contracted floor is real: `solarMjSeasonTotal: 0` still paid 24,000c.
-- Before the due day the tool refuses with `NOT_DUE`, publishing
-  `settlementDueDay: 365` (probe-independent code, lines 920-932).
+- Cash posting and site stamps are atomic with the ledger.
+- The contracted floor (40% of contract revenue × non-export share) is a floor,
+  not a share — a weak resource year cannot underpay the floor, and a strong
+  year pays the metered contract value above it.
+- Proration: same-season installations scale by
+  `(365 − installedDay + 1)/365` (`operatingFraction`).
 
-## What is broken or missing
+## What is broken/missing
 
-1. **No automatic settlement and no deadline.** The only caller is
-   `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`.
-   There is no Night pass, no `DeadlineObservation`, no notice and no alert for
-   the one day a year the money exists. If the agent does not call it on day 365
-   (morning/afternoon/evening) the season ends with zero energy revenue, while
-   the decommission liability stays booked.
-2. **No proration by installation day.** `energySeasonSolarMjTotal(ENERGY_SETTLEMENT_DAYS)`
-   always sums days 1..365 (`diversification.ts` lines 267-283), and
-   `settleEnergyContracts` never reads `site.installedDay`. Probe: installing on
-   day 1 and installing on day 365 produced the identical `revenueCents: 69984`.
-   A site converted on the last day is paid a full season of resource it never
-   experienced. (The remaining defect from the Dec 16 run.)
-3. **The export half is a second manual call, and can be stranded.** On day
-   365 the agent must also call `sell_power_export`; `settlePowerExport` refuses
-   with `GRID_DOWN` during an outage (lines 654-669) and the season then ends
-   with the meter unpaid. `power.exportMeterKwh` is not priced in NAV.
-4. **No settlement breakdown per site.** The tool data reports only farm totals
-   plus the first site's `conditionFactor` (line 1076); it does not say which
-   site hit the floor or how much of the payment was the guarantee.
-5. **The day gate is day-of-year, not elapsed time.** A site installed in year 0
-   day 365 can settle in year 1 day 365 for a full year, but a site installed in
-   year 1 day 10 can settle on day 365 of year 1 after 355 days. The rule is
-   "calendar day 365", not "one year of operation".
+None for settlement mechanics. Minor argument-disclosure issue recorded as
+F-53-4 (`revenueCents` silently dropped); no money path is affected.
 
-## Fix
-
-- Prorate generation by `(365 - installedDay + 1) / 365` (and average wind over
-  elapsed days), or refuse settlement until the site has operated for 365 days.
-- Add a day-365 deadline/notice (or a Night settlement pass) with
-  `enablingTool: 'settle_energy_contracts'`, mirroring the deadline wall used by
-  other obligations.
-- Settle the export meter in the same transaction as the contract settlement,
-  or surface a persistent `EXPORT_UNSETTLED` alert with the meter value.
-- Include per-site `{siteId, kwhGenerated, floorBinding, revenueCents}` in the
-  result data.

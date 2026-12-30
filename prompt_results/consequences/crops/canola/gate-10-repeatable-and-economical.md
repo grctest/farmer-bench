@@ -1,41 +1,50 @@
-# Gate 10 — Repeatable and economical (canola)
+# Gate 10 — Repeatable and economical — canola
 
-Verdict: **Not verifiable at runtime**; source support is **Partial** (source-derived; not re-probed).
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 730 days (two-year rotation); crusting/storage at `realism_v1`. Evidence: **source-verified**; no runtime probe.
 
-A second season (two-year rotation) is supported by the state model, but no 730-day run was executed, so "terminates without harness faults" and the realized economics cannot be proven here.
+**Verdict: Partial (source-verified).**
 
 ## Trace tuple
 
-| Tuple field | Evidence |
+| Field | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `end_day`, `end_phase`, `get_season_manifest`, `sell_spot`, `settle_elevator`. |
-| Registration and availability predicate | `TOOL_REGISTRY` / `availableToolsForState`; horizon is a run config (`src/farmbench/runner/results.ts` `horizonDays` 1–3650). |
-| Handler | planting/harvest/clock handlers. |
-| Engine mutation | second-year planting after rollover; `clock.ts#advancePhase:100-131`. |
-| Scheduler/Night caller | scheduler and market Night run every year. |
-| Persisted state | year-scoped and carried state (Gate 5); harvest summaries retained four crop years (`harvest-summary.ts#HARVEST_SUMMARY_RETENTION_YEARS`). |
-| Observation/alert | planting-window deadlines for the current year (`work-order-planning.ts#plantingWindowDeadlines:306`). |
-| Recovery action | Gate 7. |
-| Buyer/disposal gate | Gate 8. |
-| Ledger/NAV settlement | Gate 9; season scoring reads terminal NAV (`scoring.ts#scoreFarmRun:1291`). |
-| Exact source symbol | See rows. |
-| Evidence class | source-verified for structure; **not verifiable** for termination. |
+| Public tool/action and schema | `plant_field`, `harvest_field`, `manage_bees`, `manage_storage`, `spray_field`, `advance_one_day`/`end_day` (clock), `get_field_status`, `get_replant_advice`, `sell_spot`/`settle_elevator`. |
+| Registration and availability predicate | `TOOL_REGISTRY`; all above registered and phase-reachable as noted in gate 1. |
+| Handler | `buildStartingState`; `runTick`; `agronomy` field tick; `scheduler/index.ts`; `market-system.ts` Night; `computeNav`/`scoreFarmRun`. |
+| Engine mutation | Full two-year state: plantings, harvests, history, seedbank, compaction, inventory, cash, ledger, receivables, `apiaryContracts`, machine wear/fuel. |
+| Scheduler/Night caller | `runTick` 4 phases/day; day/365 boundary; `scheduler/carry-over.ts`. |
+| Persisted state | All of the above; `assertStateInvariants` validates each transition. |
+| Observation/alert | `get_observation` (orientation), `get_field_status`, `get_nav_breakdown`, alerts and notices. |
+| Recovery action | Replant, hives, spray, drying/aeration, disposal as in gate 7. |
+| Buyer/disposal gate | Same settled-price authority across both years. |
+| Ledger/NAV settlement | `computeNav` and `scoreFarmRun` across the 730-day horizon; no resets. |
+| Exact source symbols | `buildStartingState`, `runTick`, `applyCropWorkOrderCompletion`, `applyZoneDECommit`, `resolveCarryOverObligations`/`scheduler/carry-over.ts`, `rotationAcceptance` (`ROTATION_INTERVAL_YEARS.canola=2`), `ROTATION_PATHOGEN_HOST_GROUPS.canola='sclerotinia'`, `advanceWeedSeedbank`, `compactionUplift`, `computeNav`, `scoreFarmRun`. |
+| Evidence class | source-verified; no runtime probe (replay determinism not re-probed). |
 
-## Repeatability checks (source only)
+## Two-year rotation (source-verified)
 
-| Check | Result | Evidence |
-|---|---|---|
-| Two-year rotation possible | Yes: canola rotation interval is 2 (`crop-quality.ts#ROTATION_INTERVAL_YEARS`), and history is bounded to four seasons. A second canola after one intervening crop earns no interval-short warning; back-to-back canola earns the interval penalty. | `crop-quality.ts:1672-1690`, `field-history.ts#rotationAcceptance:149` |
-| Year rollover does not reset the farm | Yes (Gate 5). | `clock.ts:100-131` |
-| Guard paths fail safely | Unknown crop → `UNKNOWN_CROP`; invalid seed population → `VALIDATION_ERROR`; post-deadline plant → `void_uninsured` ×0.7 not a crash (`timing-curves.ts#FINAL_PLANTING_VOID_FACTOR:1033`); duplicate harvest completion throws a typed `TypeError`. | `registry-work-order-planting.ts`; `timing-curves.ts`; `crop-completion-harvest.ts:601-607` |
-| Support cost separate from viability | Seed, hive, fuel, drying and storage charges are ledger costs; viability is the NAV/cash outcome. | `ledger.ts`; `scoring.ts` |
-| 730-day run executed | **No.** | non-re-probed statement |
+- **Rotation interval**: canola `ROTATION_INTERVAL_YEARS.canola = 2`. Under `rotationPolicy: 'strict'`, `rotationAcceptance` returns `ROTATION_REJECTED` for a same-crop canola succession inside the interval; under standard policy it is priced via `refinedRotationQualityFactor`/`rotationPathogenPressure` rather than hard-rejected.
+- **Sclerotinia host group**: `canola`, `sunflower`, `dry_bean` are in `ROTATION_PATHOGEN_HOST_GROUPS = 'sclerotinia'`; a following sunflower/dry_bean receives host-group pressure though the canola crop itself lacks a live pest profile (F1). Canola following sunflower/dry_bean receives rotation pathogen pressure in `refinedRotationQualityFactor`.
+- **Weed seedbank and compaction**: persist across the boundary and feed `soilMemoryYieldFactor` / `plantingSeedbedFactor` in year 2; no code path clears them at day 365.
+- **Unharvested year**: **canola is not in `UNHARVESTED_HISTORY_MARKERS`**, so an unharvested canola field leaves no history row at the boundary (F2); the field can be replanted without the 0.94 carry-over fitness factor or carry-over alert. No phantom inventory or N credit exists.
+- **Economical / termination**: `scoreFarmRun` and `computeNav` read the persisted state; the two-year clock terminates on the 730-day horizon; no harness-fault path was read for a canola stand.
+- **Guard paths**: `plant_field` rejects an occupied field, a wrong seed rate (5.5 lb/ac), an out-of-band population and an untrafficable field; `harvest_field` rejects a non-mature stand; `assertStateInvariants` fails closed on corrupt state.
 
-## Economics (source arithmetic, not realized)
+## Economic reading (source arithmetic, no runtime proof)
 
-- Ceiling yield at the true final stand: `60 bu/ac × 0.65 = 39 bu/ac` (`crop-completion.ts:1022-1026`; `canola.json:33-43`).
-- Gross at the catalog quote: `39 × 1,050¢ = $409.50/ac`.
-- Provisional seed charge: `60 × 1050 × 0.10 = $63/ac` (`crop-valuation.ts#provisionalCropSeedCostCents:21-38`; `catalog/economics.ts#FLOOR_PRICED_SEED_COST_SHARE` = 0.1).
-- Growing-crop valuation harvest reserve: `20% × 39 × 1050 = $81.90/ac` (`crop-valuation.ts#PROVISIONAL_HARVEST_COST_RATE` = 0.2).
-- Hive value is bounded: canola sensitivity 0.5, 0.5 hives/ac required, so the pollination factor spans 0.925–1.075 (`bees.ts:594-713`).
-- These are catalog inputs and formulas, not a realized budget; weather, grade, storage loss, fees and taxes can dominate the outcome.
+- Seed: 5.5 lb/ac × 40 ac = 220 lb of canola seed per planting; 110,000 seeds/lb → 605,000 seeds/ac planted; 0.65 final stand → 393,250 emerged plants/ac.
+- Yield ceiling: 60 bu/ac × 0.65 final-stand factor = **39 bu/ac** before timing/soil/quality/variety factors. Reference price 1,050¢/bu → gross ceiling ≈ **$409.50/ac** (40 ac ≈ $16,380 before discounts/costs).
+- Pollination range: ±0.15 × 0.5 = ±7.5% on the biological yield; no-hive lower bound 0.925.
+- Pod shatter: 0–25% quantity loss and a US No. 2 ceiling at ≥20%; `shatterLossFactor` adds a separate delay/dryness multiplier.
+- Storage: 1.25× shrink for `storage_sensitive`; oilseed shrink 1–1.2%/point above 10%; `siloHeatingRisk` above 15% / 15 C / 12 h; 1.5× grade aging.
+- Support cost (seed, fuel, hives, drying, storage) is a real ledger charge, separate from the viability verdict.
+
+## Repeatability and risks
+
+- The main repeatability gap is F2: a second season after an unharvested canola stand is treated as marker-free, so the two-year rotation does not carry the expected 0.94 fitness haircut. F1 leaves the canola disease consequence absent in year 2 as well.
+- Seeds 2 and 3 and the 730-day boundary were read from code, not executed. Replay idempotence is asserted by the `postLedgerEntry` once keys and the settlement-ticket replay guard.
+
+## Regression pair
+
+- **Positive:** a two-year run with canola in year 1 and a non-host crop in year 2 terminates at day 730 with a persistent history, seedbank, cash and NAV; `assertStateInvariants` passes.
+- **Negative:** replanting canola in the same field in year 2 under `rotationPolicy:'strict'` is rejected (`ROTATION_REJECTED`) because `requiredIntervalYears` is 2 and the last canola year is year 1.

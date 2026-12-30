@@ -1,247 +1,401 @@
 # Findings and fixes — corn
 
-Ranked by the shared contract's severity (Critical / High / Medium / Low). Every finding
-is source-derived; nothing was runtime-probed. Seed `1`, ruleset `standard`, observability
-`full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, 365-day horizon (730 for year-boundary claims).
+Re-derived on 2026-12-29 from the current tree for
+`prompts/consequences/crops/01-corn.md`. Method: static source verification.
+Evidence class `source-verified` (catalog values `committed-artifact`) — runtime
+behaviour was not re-probed. Run identity: seed `1`, ruleset `standard`, opening
+scenario canonical, observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for
+year-boundary claims).
+
+Severity counts: **Critical 0 · High 3 · Medium 3 · Low 1.**
 
 ## Resolved since prior audit
 
-The prior corn audit in this folder is historical only. Named status of each old finding
-against current source:
+The prior prompt_results contents in this folder were the **2026-12-28** audit
+(F1–F7 below). Source is unchanged since that audit (`git` HEAD `412ab859d`,
+2026-12-28 01:19 UTC; no subsequent edits to the audited files). Each prior
+finding was re-checked against the current symbols and is **still open**:
 
-| Prior id | Prior claim | Current status |
+| Prior finding | Status (2026-12-29) | Implementing symbol re-verified absent/resolved |
 |---|---|---|
-| F1 (High) | Unharvested corn writes no carry-over marker or horizon marker | **Still open.** `UNHARVESTED_HISTORY_MARKERS` still lists only `pumpkin` and `dry_bean` (`src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`, line 689). Carried forward as F2 below. |
-| F2 (Medium) | Mature unharvested stand is not blocked or priced beyond the stand itself | **Partially addressed, still open.** A generic standing-shatter alert now exists (`src/farmbench/engine/observe-alerts.ts`, lines 1380–1397) fed by `shatterPct` persisted in `src/farmbench/engine/phenology.ts#advanceCropStandTick` (lines 804–817). There is still no harvest-window deadline and no NAV mark for the accrued shatter. Carried forward as F2/F5 below. |
-| F3 (Low) | `corn_early` identity intentionally collapses into `corn` on two shared paths | **Still intentional, not a bug.** `src/farmbench/engine/drying.ts#grainHandlingCropIdFor` (line 424) and `src/farmbench/engine/yield.ts#waterStressCropIdFor` (line 230) collapse only for handling/Ky lookups; the distinct ceiling, price and identity gates remain in `corn_early.json`, `src/farmbench/engine/varieties.ts` and `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`. No fix required; retained as a verified alias note. |
+| F1 (High) — no unharvested-corn carryover marker | **Still open** | `field-history.ts#UNHARVESTED_HISTORY_MARKERS` still contains only `pumpkin`/`dry_bean`; `withUnharvestedCarryoverMarker` early-returns for `corn`; `observe-alerts.ts` ~1410 still maps markers only for pumpkin/dry_bean; `crop-zones.ts#plantZone` never reads `unharvestedCarryoverFitnessFactor`. |
+| F2 (High) — zoned planting path skips calibrated curve / final-planting void | **Still open** | `crop-zones.ts#plantZone` (line ~517) still calls `plantingDateYieldFactor` and never `calibratedPlantingYieldFactor`/`finalPlantingCoverage`; whole-field `crop-completion.ts` (~853–863) does both. |
+| F3 (High) — NAV marks standing corn without `shatterPct` | **Still open** | `crop-valuation.ts#growingCropValueCents` still computes `biologicalYieldPerAcre * acres * netPrice` with no `shatterPct` term; `scoring.ts#cropAssetValues` and `zone-observability.ts` both route through it. |
+| F4 (Medium) — no corn catalog harvest-window gate/alert | **Still open** | `harvest-gates.ts#harvestWindowBlock` still gates only `dry_bean`, `sugar_beet`, and `year_offset >= 1`; `observe-alerts.ts` has no corn harvest-window alert. |
+| F5 (Medium) — planting-window deadlines missing from observation/`get_field_status` | **Still open** | `plantingWindowDeadlines`/`deadlineObservation` still have a single caller (`registry/finance.ts` `get_upcoming_obligations`); `observe.ts#buildObservation` does not merge them. |
+| F6 (Medium) — harvest history dated by harvest year, not planting year | **Still open** | `crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear` calls at ~507/~531 still pass `completedClock.yearIndex`. |
+| F7 (Low) — corn has no zero-payable refusal row | **Still open** | `crop-quality.ts#cropQualityRefusal` still has only `dry_bean`/`barley` branches; corn mycotoxin degrades to `sample` (0.15 discount), not refusal. |
+
+Historical leads from other folders were checked only as leads:
+
+| Historical lead (source) | Current status |
+|---|---|
+| `plans/04-agronomy.md` mentioned corn/unharvested legacy (historical plan prose) | **Not current proof.** Current source still lacks an `unharvested_corn` marker; carried as F1. |
+| `prompt_results/consequences/crops/corn-early/` and sibling crop reports | Historical leads only; no corn finding was copied. `corn_early` aliases were re-verified in current source. |
+| `CHANGELOG.md` "legume-N credits keep the soil pool identity", "harvest grade resolves worst-of", "harvest frost gates ignore caller forecasts" | **Verified current** in the corn path (`legumeNCreditForCrop`, `worstGrade`, `plantingFrostAssessment` seeded forecast). No fix needed. |
 
 ---
 
-## F1 (High) — Storage-pest contamination is refused only on the haul path, so every direct sale outlet can consume a contaminated lot
+## F1 (High) — Unharvested corn leaves no persisted carryover marker, no rollover alert, and no next-season fitness penalty
 
-- **Where:** gate `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate` (line 615);
-  sole caller `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (line 538).
-- **Caller chain (source-verified):** Night storage pass
-  `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`
-  (line 3167, invoked from `src/farmbench/engine/automation.ts`, line 556)
-  → `src/farmbench/engine/storage-logistics.ts#advanceStoragePestsNight` (line 439)
-  stamps `pestContaminated: true` on every co-stored lot above
-  `STORAGE_PEST_SPREAD_THRESHOLD` → `storagePestBuyerGate` is consulted only by the haul
-  completion. The spot path `src/farmbench/engine/markets.ts#spotQuoteForLot` (line 843)
-  and `#sellSpotLot` (line 950), the elevator path (`src/farmbench/tools/registry/logistics.ts`),
-  the direct channels and `donationOutletDecision`/`sharedOutletLotBlock`
-  (`src/farmbench/engine/community.ts`, line 278) never read `pestContaminated`.
-  `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` (line 590) does not
-  include it either.
-- **Persisted before/after:** before, a lot in an infested bin has
-  `storageStructureId` set and ordinary grade/moisture. After the Night spread, the same
-  lot carries `pestContaminated: true`, `pestExposureYearIndex`, `pestExposureDay`
-  (storage-logistics lines 469–480), and the structure carries the raised
-  `pestPopulation`. `baitStoragePests` (line 513) is the paid recovery that zeroes the
-  population and clears the stamps for `STORAGE_PEST_BAIT_COST_CENTS`.
-- **Ledger/NAV effect:** none on contamination itself; the bypass lets the contaminated
-  lot settle at the ordinary grade-adjusted spot price instead of being refused, so full
-  sale value is realized without the bait/clean cost.
+- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`
+  (only `pumpkin` and `dry_bean`), `#unharvestedHistoryMarkerForCrop`,
+  `#withUnharvestedCarryoverMarker`, `#unharvestedHistoryMarkers`,
+  `#unharvestedCarryoverFitnessFactor`;
+  `src/farmbench/engine/scheduler/carry-over.ts#writeCarryOverFieldMarker`,
+  `#carryOverFieldMarkers`;
+  `src/farmbench/engine/crop-completion.ts` (plant settlement calling
+  `writeCarryOverFieldMarker`, and the day-365 Night call); `src/farmbench/engine/agronomy.ts`
+  (year-365 write site); `src/farmbench/engine/observe-alerts.ts` lines ~1410–1418
+  (only `unharvested_pumpkin`/`unharvested_dry_bean`); `src/farmbench/engine/crop-zones.ts#plantZone`
+  (does not apply `unharvestedCarryoverFitnessFactor`).
+- **Caller chain (source-verified):** `plant_field` → `createPlantingWorkOrder`
+  → `createOperationWorkOrder` → scheduler completion →
+  `applyCropWorkOrderCompletion` → `applyPlantCompletion` →
+  `writeCarryOverFieldMarker(field, 'corn', year)` → `withUnharvestedCarryoverMarker`
+  → **early return** because `unharvestedHistoryMarkerForCrop('corn')` is
+  `undefined`. The agronomy day-365 branch (`input.day === 365 &&
+  input.phase === 'night'`) calls the same writer and is also a no-op. Later
+  `terminate_crop` removes `cropStand` with no history row. On the next planting,
+  `unharvestedCarryoverFitnessFactor(history,'corn',year)` returns exactly `1`
+  because `UNHARVESTED_HISTORY_MARKERS` has no corn key.
+- **Persisted before/after:** before, `field.cropStand = {cropId:'corn', ...}`.
+  After planting, no `field.fieldHistory` row for `corn` is written (the marker
+  path is a no-op), and after day 365 the rollover row is still absent. After
+  `terminate_crop` the stand is gone and there is still no row. Contrast with
+  pumpkin/dry_bean, where the planting/rollover writer creates a no-yield row
+  that `hasUnharvestedHistoryMarker` reads and `unharvestedCarryoverFitnessFactor`
+  prices at `UNHARVESTED_CARRYOVER_PENALTY_PER_MARKER = 0.06` (floor 0.82).
+- **Ledger/NAV effect:** no direct posting, but the next crop gets no 6%
+  unharvested-carryover fitness haircut and no field-history rotation record;
+  `field.fieldHistory` no longer shows the corn season, so the next corn misses
+  the continuous-corn/host-group consequence until a later harvest row appears.
+  This turns an omitted harvest into a "vanishing" year for rotation purposes.
 - **Evidence class:** source-verified.
-- **Severity:** High (weaker outlet bypasses a persisted contamination gate; the docs
-  claim the gate covers "sale or haul": `lat.md/crop-operations.md`, line 43).
-- **Exact fix:** make the gate part of the shared outlet truth rather than a haul-only
-  check. Either fold `lot.pestContaminated === true` into
-  `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` as
-  `{ code: 'UNSOUND_LOT', enablingTool: 'manage_storage' }`, or call
-  `storagePestBuyerGate` from `src/farmbench/engine/market-sale-paths.ts` before pricing
-  (and from `donationOutletDecision`). Keep `baitStoragePests` as the only clearing path.
-- **Negative regression:** store a wet corn lot in a bin until the Night pest pass
-  contaminates it, then call `sell_spot` on the lot → the sale must refuse with the
-  storage-pest code and name `manage_storage`; assert inventory and cash unchanged.
-- **Positive regression:** after `manage_storage` bait/clean, the same lot sells at its
-  ordinary state-derived quote and the bait cost is posted exactly once.
-
-## F2 (High) — A mature never-harvested corn stand keeps its standing NAV while persisted shatter approaches a zero-yield harvest, and writes no carry-over marker
-
-- **Where:** `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` (line 42),
-  consumed by `src/farmbench/engine/scoring.ts` (lines 1489–1490);
-  `src/farmbench/engine/phenology.ts#advanceCropStandTick` (lines 804–817) persists
-  `shatterPct`; `src/farmbench/engine/crop-completion-harvest.ts#harvestShatterFactor`
-  (line 360) and `src/farmbench/engine/crop-completion.ts#harvestDelayDays` (line 556)
-  price the harvest delay; `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`
-  (line 689) omits corn.
-- **Caller chain (source-verified):** after maturity, each Night
-  `advanceCropStandTick` writes `shatterPct = max(prior, standingShatterPct(daysStanding))`
-  from `src/farmbench/engine/timing-curves.ts#standingShatterPct`. At harvest,
-  `daysDelayed = harvestDelayDays(stand, clock)` and
-  `shatterLossFactor(harvestMoisturePct, daysDelayed)` multiplies the harvested yield.
-  At 365 days delayed the generic curve is `1 − 365 × (0.004 + dryness × 0.01) → 0`, so a
-  stand left through one year boundary can only settle zero bushels. Meanwhile
-  `growingCropValueCents` reads `stand.biologicalYieldPerAcre` (which is never reduced by
-  `shatterPct`) and returns the full progress-capped net price; the forced basis applies
-  only the 0.85 growing haircut. The stand is not removed at rollover (only
-  `expiredPerennial` stands are, `src/farmbench/engine/agronomy.ts`, lines 1417–1421), so
-  it also blocks planting on that field (`src/farmbench/tools/registry-work-order-planting.ts`,
-  `FIELD_OCCUPIED` at lines 841–855).
-- **Persisted before/after:** before, field `F-001` carries a mature corn stand with
-  `biologicalYieldPerAcre ≈ potential`, `shatterPct` growing daily, and full growing NAV.
-  After day 365 it is the same stand one year older, with `shatterPct` near its cap and a
-  harvest that settles ~0 bu; field history has a corn planting row with no yield but
-  `unharvestedHistoryMarkers()` returns `[]` for corn because the marker table omits it.
-- **Ledger/NAV effect:** NAV is overstated by the unrealizable standing value for as long
-  as the stand is carried; the eventual harvest posts the work cost and mints a zero-value
-  lot. No next-season fitness penalty is applied to a corn successor.
-- **Evidence class:** source-verified.
-- **Severity:** High (material valuation failure plus missing persistence marker; the
-  prompt explicitly requires that a mature unharvested corn stand must not become a
-  phantom cash crop).
+- **Severity:** High — the prompt's N2 requires an unharvested stand to leave a
+  persisted, observable horizon marker; the current path leaves none at all.
 - **Exact fix:**
-  1. Add `corn: 'unharvested_corn'` (and `corn_early`) to
-     `UNHARVESTED_HISTORY_MARKERS`, and replace the hardcoded marker→crop mapping in
-     `src/farmbench/engine/observe-alerts.ts` (lines 1176–1177) with a reverse lookup of
-     the same table.
-  2. Mark the standing NAV with the same persisted truth settlement uses: multiply
-     `growingCropValueCents` by the persisted harvest shatter/quality factor (or cap
-     `biologicalYieldPerAcre` by `1 − shatterPct/100`) so the carried asset cannot exceed
-     its realizable value.
-  3. Publish a `harvest_window` deadline (`plantingWindowDeadlines`-style) with
-     `enablingTool: 'harvest_field'` for mature stands, so the miss is visible before it
-     is irreversible.
-- **Negative regression:** plant corn, never harvest, advance to day 366 → assert a
-  corn unharvested marker exists, that next-year corn planting fitness is `< 1`, and that
-  the growing-crop NAV line is at or below the harvest's realizable value.
-- **Positive regression:** plant corn and harvest before maturity delay → assert no
-  marker, fitness `1`, and no shatter haircut on the lot.
+  1. In `field-history.ts`, publish markers for both corn ids, e.g.
+     `corn: 'unharvested_corn', corn_early: 'unharvested_corn_early'` in
+     `UNHARVESTED_HISTORY_MARKERS` (with a bounded host-group entry already
+     `corn_row_crop` in `ROTATION_PATHOGEN_HOST_GROUPS`).
+  2. In `observe-alerts.ts` (~1410–1418), stop hard-coding the two-crop
+     conditional; iterate `unharvestedHistoryMarkers(...)` and map marker→crop id
+     through a small exported table (or use the `(cropId, yearIndex)` key), emit
+     `field:unharvested:<fieldId>:<cropId>` for corn and `corn_early` and set
+     severity high for corn (the prompt expects a persistent marker).
+  3. In `crop-zones.ts#plantZone` / `crop-zone-commit.ts` (the default zoned
+     path), multiply `plantingFitness` by
+     `unharvestedCarryoverFitnessFactor(input.priorHistory, input.cropId,
+     input.yearIndex)` — the zone path currently never reads it.
+  4. In `crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear` (F6) and
+     `withHarvestHistory` key the row by the stand's planting year so a
+     late-harvested stand does not lose the prior-year marker; keep the existing
+     `terminate_crop` path but write the no-yield marker before removal.
+- **Positive regression:**
+  - Plant `F-001` to `corn` on day 110, never harvest; call `terminate_crop` on
+    day 180 year 0; `get_field_status` / `carryOverFieldMarkers` returns
+    `unharvested: ['unharvested_corn']`.
+  - Plant `corn` again in year 1: `plantingFitness` is multiplied by `0.94`
+    (one marker) and the field-history row exists; observation includes
+    `field:unharvested:F-001:corn`.
+- **Negative regression:**
+  - An ordinary harvested corn field (`yieldPerAcre` present) produces no
+    `unharvested_corn` marker; `unharvestedCarryoverFitnessFactor` returns `1`.
+  - A fresh field with no history returns `1` (legacy hash unchanged).
+  - A `soybean` successor is unaffected (soybean is outside the corn host group),
+    proving the marker is host-scoped rather than a global yield penalty.
 
-## F3 (High) — Field corn is absent from the frost-hardiness table, so its stand-kill threshold and frost-harvest gate differ from `corn_early`
+---
 
-- **Where:** `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C` (line 55) lists
-  `corn_early: 2` but no `corn`; `#frostHardinessForCrop` (line 93) falls back to
-  `DEFAULT_FROST_HARDINESS_C = 0`; `#isFrostTenderCrop` (line 98) returns false for corn;
-  `#frostHarvestGate` (line 1471) returns ungated immediately when the crop is not tender.
-  The stand-kill read is `src/farmbench/engine/crop-kill-gates.ts#hardinessThresholdC`
-  (line 44) inside `#evaluateCropKillGates` (line 140).
-- **Caller chain (source-verified):** agronomy tick
-  `src/farmbench/engine/agronomy.ts#createAgronomySystem` calls `evaluateCropKillGates`
-  with `frostMinC` (lines ~1826–1930) and marks the stand `failed` on a kill; harvest
-  booking `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-  (line 233) calls `frostHarvestGate` at lines 533 and 874.
-- **Persisted before/after:** with a −1 °C frost, `corn_early` (hardiness 2) gets
-  `frostKillFactor` 0 → stand `failed` with `deathCause: 'frost'`; `corn` (hardiness 0)
-  gets `1 − 1/2.2 ≈ 0.545` → the stand survives with only a graded quality hit. At
-  harvest under the same forecast, `corn_early` is gated (`requiresOverride: true`,
-  `qualityRisk` 0.15/0.4) while `corn` is not gated at all.
-- **Ledger/NAV effect:** the surviving/graded stand carries more NAV than the earlier
-  hybrid would; the ungated corn harvest can mint a higher-grade lot than the frost
-  forecast justifies.
-- **Evidence class:** source-verified.
-- **Severity:** High (major missing consequence on the audited crop; the asymmetry is
-  between two ids of the same species and is not documented anywhere).
-- **Exact fix:** add `corn: 2` to `FROST_CROP_HARDINESS_C` (adjacent to `corn_early`), and
-  add a catalog-level check or test that every `CROP_IDS` member sharing a species/flag
-  family publishes a hardiness row (or an explicit documented default note).
-- **Negative regression:** a −1 °C frost on emerged field corn must either kill or gate
-  it exactly as it does for `corn_early`; harvesting into that forecast must require an
-  explicit override and persist the quality risk on the order.
-- **Positive regression:** a frost-free harvest for both `corn` and `corn_early` produces
-  identical gate fields (`gated: false`) and no quality-risk stamp.
+## F2 (High) — The default zoned planting path ignores the calibrated corn planting curve and the final-planting coverage void
 
-## F4 (Medium) — The displayed corn planting optimum (catalog) disagrees with the settlement optimum (calibrated tiers)
-
-- **Where:** `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`
-  (line 183) overrides `optimalStartRunDay/optimalEndRunDay` with the catalog optimum at
-  lines 223–226 when the catalog crop is supplied; settlement uses
+- **Where:** `src/farmbench/engine/crop-zones.ts#plantZone` (lines 503–545:
+  `plantingFitness = plantingDateYieldFactor(...)` and `createCropStand(...)`),
+  `src/farmbench/engine/crop-zone-commit.ts` (zone plant commit, no
+  `finalPlantingCoverage` use), `src/farmbench/tools/registry-work-order-planting.ts`
+  (`createZonedPlantingWorkOrder` lines ~1880–1910 rejects a supplied
+  `finalPlantingOverride` with "coverage is derived from published state" but
+  never derives it), `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`
+  (whole-field path applies `calibratedPlantingYieldFactor` and
+  `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR`), and
   `src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS.corn`
-  (`optimalStartDay 110`, `optimalEndDay 125`, late tiers from Jan day 131 at
-  0.005/day and 141 at 0.015/day) through
-  `#calibratedPlantingYieldFactor`, called by
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (line 852).
-- **Caller chain (source-verified):** `plant_field` builds its planting-window view with
-  `plantingWindowsForCrop(crop.id, crop)` (`src/farmbench/tools/registry-work-order-planting.ts`,
-  line 1759), so the agent is shown the catalog optimum Apr 25–May 20 (Jan days 115–140).
-  `plantingWindowDeadlines` calls the same helper with no catalog crop (line 322), so its
-  late tiers are the calibrated ones, while the optimum it publishes is calibrated
-  Apr 20–May 5.
-- **Persisted before/after:** a corn planting on May 20 (inside the shown optimum) settles
-  with a 5% late penalty (10 days × 0.005); a May 5 planting settles at factor 1.
-- **Ledger/NAV effect:** the stand's `plantingFitness` and yield potential are lower than
-  the displayed window implies; no state records the reason.
-- **Evidence class:** source-verified (catalog JSON + timing table + caller).
-- **Severity:** Medium (hidden settlement state and material agent friction).
-- **Exact fix:** make one authority for the optimum. Either set
-  `CALIBRATED_PLANTING_WINDOWS.corn.optimalEndDay` to the catalog's Jan day 140 and move
-  the first late tier to 141, or stop overriding the calibrated optimum with the catalog
-  optimum in `plantingWindowsForCrop` (keep the catalog window only as the outer
-  `catalogWindow*` fields). Keep `FINAL_PLANTING_DAYS` separate and disclose it as the
-  insurance final date.
-- **Negative regression:** plant corn on the last day of the published optimum → assert
-  `calibratedPlantingYieldFactor` is 1 (no hidden tier).
-- **Positive regression:** plant one day after the optimum → assert the first tier's
-  documented loss applies and the tool warned before booking.
+  (optimal 110–125, late tiers 131–140/141+) vs `PLANTING_SLOPES.corn`
+  (optimal 121, late 0.009/day) vs the catalog optimum (Apr 25–May 20 = 115–140).
+- **Caller chain:** `plant_field` on the canonical opening field `F-001` (two
+  zones) → `createZonedPlantingWorkOrder` → `effectData` → zone completion →
+  `plantZone` → `plantingDateYieldFactor('corn', janDayOfYearFromRunDay(day))`.
+  The whole-field `applyPlantCompletion` path is only reached on an unzoned
+  field; the single realism mode sets `SPATIAL_DEFAULTS.zonesEnabled = true` and
+  `buildOpeningStripZonesForField` attaches two zones to every opening field.
+- **Persisted before/after:** before, a `plant_crop` order. After, the zone
+  stand carries `plantingFitness` from the legacy slope. For day 140 (May 20,
+  the catalog optimum end) the zoned path persists 0.829 whereas the whole-field
+  calibrated path persists 0.95. For day 156 (Jun 5), the zoned path persists
+  0.685 and never applies the 0.7 final-planting void (it would be 0.497 =
+  0.71 × 0.7 on the whole-field path). The `plant_field` response advertises
+  `plantingWindow` from the catalog (115–140) so the agent is told a different
+  optimum than the one that actually settles in the default scenario.
+- **Ledger/NAV effect:** yield potential is wrong in the default path: early
+  optimum planting (day 115) is penalised 2.4% on zones although the catalog
+  says optimum; late planting loses the 0.7 coverage void entirely. This is a
+  persistent yield/NAV difference, not a notice.
+- **Evidence class:** source-verified (arithmetic computed from the tables).
+- **Severity:** High — the prompt explicitly requires out-of-window planting to
+  leave a consequential state, and the live default path bypasses the published
+  calibrated/final-date consequence.
+- **Exact fix:**
+  1. In `plantZone`, resolve `const calibrated = calibratedPlantingCropForCrop(input.cropId)`
+     and compute `plantingFitness` with `calibratedPlantingYieldFactor(calibrated, janDayOfYearFromRunDay(input.day))`
+     when non-null; keep `plantingDateYieldFactor` only as the no-calibration
+     fallback.
+  2. In the zoned completion path, compute `finalPlantingCoverage(cropId,
+     plantingJanDay, finalOverride)`; multiply `plantingFitness` by
+     `FINAL_PLANTING_VOID_FACTOR` when `'void_uninsured'`. Remove the blanket
+     rejection of `finalPlantingOverride`, or keep the rejection only after the
+     state-derived coverage is applied so the response's advice is true.
+  3. Align the three tables: make `CALIBRATED_PLANTING_WINDOWS.corn.optimalEndDay`
+     match the catalog optimum end (140) or derive `optimalStart/End` from the
+     catalog, so `plant_field`'s `plantingWindow` and settlement agree; document
+     the late tier start (131) against the catalog optimum rather than letting
+     `lateTiers[0].startRunDay < optimalEndRunDay`.
+- **Positive regression:**
+  - On `F-001` (zones present), plant on day 156: the persisted zone
+    `plantingFitness` is `0.71 × 0.7 = 0.497` (calibrated path), not 0.685.
+  - Plant on day 140: `plantingFitness` 0.95, matching the whole-field path.
+  - Plant on day 115 (catalog optimum start): `plantingFitness` 1.0, not 0.976.
+- **Negative regression:**
+  - A field with no zones still uses `applyPlantCompletion` and produces the
+    same values; `finalPlantingOverride` is still rejected (or honoured
+    consistently) for both paths.
+  - An in-window day 120 planting is unchanged (both curves = 1.0).
 
-## F5 (Medium) — No harvest-window deadline is published for a mature corn stand
+---
 
-- **Where:** `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines`
-  (line 306) only emits deadlines for unplanted fields; no harvest-window deadline builder
-  exists. The only corn harvest warning is the generic standing-shatter alert at
-  `src/farmbench/engine/observe-alerts.ts` (lines 1380–1397), which fires at ≥5% shatter.
-- **Caller chain (source-verified):** `deadlineObservation` (line 345) feeds the
-  observation deadlines; `createHarvestWorkOrder` returns `horizonDays` /
-  `requiredHorizonDays` as tool data (lines 353–357, 648–652) but nothing persists them.
-- **Persisted before/after:** a mature corn stand past the catalog harvest end (Nov 10)
-  has no deadline record and no persisted horizon marker; it has only the shatter alert
-  and the stand itself.
-- **Ledger/NAV effect:** none directly; it is the observability half of F2.
+## F3 (High) — NAV and forced-liquidation value a mature unharvested corn stand at full biological yield, ignoring persisted `shatterPct`
+
+- **Where:** `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`
+  (lines 42–60 uses `biologicalYieldPerAcre × acres × (referencePrice −
+  harvestCost)` and never reads `stand.shatterPct`); `src/farmbench/engine/scoring.ts#cropAssetValues`
+  (lines 1580–1615) and `#FORCED_LIQUIDATION_HAIRCUTS.growing = 0.85`;
+  `src/farmbench/engine/phenology.ts#advanceCropStandTick` (lines 859–868
+  persist `shatterPct = max(prev, standingShatterPct(daysStanding))`).
+- **Caller chain (source-verified):** agronomy Night → `advanceCropStandTick`
+  writes `stand.shatterPct` → scoring `computeNav`/`forcedLiquidationBreakdown`
+  → `cropAssetValues` → `growingCropValueCents`. The harvest path
+  (`crop-completion-harvest.ts#applyHarvestCompletion`) does apply
+  `harvestShatterFactor` to `harvestedYieldPerAcre`, so the value disappears
+  only when a harvest is booked — a never-harvested stand keeps the inflated
+  mark.
+- **Persisted before/after:** before, a mature corn stand with
+  `biologicalYieldPerAcre = 210 bu/ac` (40 ac) and `shatterPct = 0`. After 200
+  standing days (e.g., day 365→730, or day 300→500), `shatterPct ≈ 80`; the
+  total harvestable yield at the same curve would be 20% of biological. The
+  `growingCropValueCents` mark is still computed from
+  `biologicalYieldPerAcre × acres × netPrice` (net price =
+  460−92 = 368¢/bu), i.e. `3,091,200¢` at 210 bu/ac, with no shatter
+  reduction. With forced liquidation the same bucket is only haircut 0.85
+  (`2,627,520¢`), still far above the ~618,240¢ a 20%-remaining harvested crop
+  could fetch.
+- **Ledger/NAV effect:** no ledger posting is made for standing crops; the NAV
+  score is overstated by the ignored shatter. This is the prompt's "mature
+  unharvested corn stand must not become a phantom cash crop".
+- **Evidence class:** source-verified; arithmetic source-derived.
+- **Severity:** High — a required valuation consequence is missing on the score
+  path (not just a display readout).
+- **Exact fix:** in `growingCropValueCents`, multiply the current cut value by
+  `(1 − clamp(stand.shatterPct ?? 0, 0, 100) / 100)` when
+  `stand.stage === 'mature'` (or whenever `shatterPct > 0`); alternatively
+  derive the factor with the same `shatterLossFactor(20, daysStanding)` curve
+  used in `advanceCropStandTick` and apply the existing `harvestDelayDays`
+  moisture cap. Keep the clamp at 0..1 and apply it once; harvest already
+  consumes `stand.shatterPct` implicitly via `daysDelayed`, so the value leaves
+  the `growing` bucket when the stand is cleared. Also apply it in
+  `zoneCropValues` / `zone-observability.ts` (which call the same helper).
+- **Positive regression:**
+  - 40-acre corn stand, `biologicalYieldPerAcre=210`, `netPrice=368¢/bu`,
+    `shatterPct=0`: `growingCropValueCents` = `3,091,200¢` (unchanged).
+  - Same stand with `shatterPct=80`: value = `618,240¢`; the forced mark is
+    `85%` of that.
+  - Harvest the stand (at the same 80% shatter): lot bushels reflect the same
+    reduction and the `growing` bucket is 0.
+- **Negative regression:**
+  - A failed stand (`stage:'failed'`) is 0 before and after the change.
+  - A stand inside the same field with `shatterPct` absent/0 is unchanged
+    (legacy golden hash for zero-shatter states stays identical).
+  - A perennial block is unaffected (different valuation helper).
+
+---
+
+## F4 (Medium) — Corn has no catalog harvest-window gate and no pre-window alert; only generic shatter/moisture prices a late cut
+
+- **Where:** `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` (lines
+  55–95: only `dry_bean`, `sugar_beet` or `year_offset >= 1` return
+  `OUTSIDE_HARVEST_WINDOW`); `src/farmbench/engine/crop-completion-harvest.ts`
+  (`harvestDelayDays`, `harvestShatterFactor`); `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`
+  (advisory only, evaluated at the harvest call).
+- **Caller chain:** `harvest_field` → `createHarvestWorkOrder` →
+  `harvestWindowBlock` returns `null` for corn, so the stand is harvested on any
+  mature day inside/outside Sep 20–Nov 10. `outsideCatalogWindowWarning` is
+  attached to the response only when a cut is already booked; `observe-alerts.ts`
+  has no corn harvest-window alert (only standing-shatter after ≥5%).
+- **Persisted before/after:** a corn stand can be cut on day 263 (Sep 20) or
+  day 314+ (Nov 10+) with no `OUTSIDE_HARVEST_WINDOW` refusal; the persisted
+  lot gets the generic `daysDelayed` shatter/moisture losses. The catalog harvest
+  window is reported only on the tool response.
+- **Ledger/NAV effect:** generic losses exist, but the catalog window itself
+  does not gate or warn before the cut; a late harvest is only a surprise at the
+  tool call. This weakens the "mistimed harvest" consequence but does not erase
+  it.
 - **Evidence class:** source-verified.
 - **Severity:** Medium.
-- **Exact fix:** add a `harvest_window` `DeadlineObservation` keyed by field/crop with
-  `enablingTool: 'harvest_field'` and the catalog harvest end (or the horizon day), and
-  persist `horizonDays` on the stand or work order rather than returning it only.
-- **Negative regression:** advance a mature corn stand past Nov 10 → expect a
-  `harvest_window` deadline naming `harvest_field` before the stand reaches total shatter.
-- **Positive regression:** harvest inside the window → the deadline clears.
-
-## F6 (Low) — Carry-marker alert hardcodes the crop mapping, so any new marker would be misattributed
-
-- **Where:** `src/farmbench/engine/observe-alerts.ts`, lines 1176–1177:
-  `const cropId = marker === 'unharvested_pumpkin' ? 'pumpkin' : 'dry_bean';`
-- **Caller chain (source-verified):** `unharvestedHistoryMarkers` returns marker strings
-  from `UNHARVESTED_HISTORY_MARKERS`; the alert builder maps them back by a hardcoded
-  ternary. Adding `corn: 'unharvested_corn'` (F2's fix) would label the corn alert as
-  `dry_bean`.
-- **Persisted before/after:** no state change; only the published alert crop id is wrong.
-- **Ledger/NAV effect:** none.
-- **Evidence class:** source-verified.
-- **Severity:** Low (latent mislabel, becomes visible when F2 is fixed).
-- **Exact fix:** return `{cropId, marker}` pairs from the field-history helper (or invert
-  `UNHARVESTED_HISTORY_MARKERS` locally) and delete the ternary.
-- **Negative regression:** with a corn unharvested marker, the alert must say `corn`, not
-  `dry_bean`.
-- **Positive regression:** existing pumpkin/dry-bean alerts keep their exact ids.
-
-## F7 (Low) — Harvest grade thresholds drift from the committed corn handling profile
-
-- **Where:** `src/farmbench/engine/harvest.ts#harvestGrade` (line 273) defaults to
-  15.5% maximum moisture, 54 lb/bu minimum test weight and 58 lb/bu top grade; the corn
-  profile `src/farmbench/catalog/data/grain-handling.json` publishes a 15% elevator
-  drying gate, a 22% severe gate, 13–15% safe storage and 56 lb/bu typical test weight
-  (with an in-file note that 56 vs the 54 lb/bu US No. 2 threshold is not a calibrated
-  grade rule).
-- **Caller chain (source-verified):** harvest settlement calls
-  `harvestGradeForCrop` with the grain-handling moisture band
-  (`src/farmbench/engine/crop-completion-harvest.ts`, lines 1435–1450), so the grade
-  ceiling and test-weight band come from the profile, but the 15.5% default remains the
-  no-profile fallback and the 15% drying gate is a separate elevator charge.
-- **Persisted before/after:** a 15.2% corn lot can grade `US No. 2` yet pay elevator
-  drying from 15%. No money is minted; the mismatch is disclosure/UX.
-- **Ledger/NAV effect:** drying fees are charged on a lot the grade readout calls dry.
-- **Evidence class:** committed-artifact + source-verified.
-- **Severity:** Low.
-- **Exact fix:** publish the 15% drying gate beside the grade ceiling in the harvest
-  readout, or align the fallback to the profile; do not silently treat the two thresholds
-  as one.
-- **Negative regression:** a 15.2% lot sold at the elevator must show both the grade and
-  the drying fee basis, with no claim that it is storage-dry.
-- **Positive regression:** a 14.5% lot shows no drying fee and the same grade.
+- **Exact fix:** include the corn-family date ranges in `harvestWindowBlock`
+  (e.g., require the crop's `harvest.kind === 'date_range'` and return
+  `OUTSIDE_HARVEST_WINDOW` for corn and `corn_early`, with a bounded
+  `harvestWindowOverride` acknowledgement if early/late cutting is intended);
+  add a pre-window observation/deadline (from `catalogCrop.harvest.window`) and
+  a `crop:harvest_window` alert naming `harvest_field`. Keep the existing
+  shatter/moisture settlement so the override still carries real loss.
+- **Positive regression:**
+  - Harvest corn on day 314 (Nov 11): `OUTSIDE_HARVEST_WINDOW` with window data
+    and `enablingTool: harvest_field`; with a valid override the lot still gets
+    the shatter/delay loss.
+  - The `get_field_status`/observation for a mature corn stand within 10 days of
+    Nov 10 names the deadline and `harvest_field`.
+- **Negative regression:**
+  - A harvest on day 280 (inside Sep 20–Nov 10) is accepted as today.
+  - `corn_early` uses its own Sep 5–Oct 15 window, not corn's.
+  - `harvestWindowBlock` remains no-op for a crop with an open/unknown window.
 
 ---
 
-No Critical finding was established in this source-only pass. No finding here was
-runtime-confirmed.
+## F5 (Medium) — Corn planting-window deadlines are absent from `buildObservation` and `get_field_status`; only `get_upcoming_obligations` exposes them
+
+- **Where:** `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines`
+  + `#deadlineObservation`; the only caller is
+  `src/farmbench/tools/registry/finance.ts` line ~1232
+  (`get_upcoming_obligations`) — grep confirms no call from
+  `src/farmbench/engine/observe.ts#buildObservation`. `get_field_status`
+  (`registry/observability.ts`) has no planting-window field.
+- **Caller chain:** an agent in the round loop sees `Observation.deadlines` built
+  from other domains; `plantingWindowDeadlines` only runs if the agent explicitly
+  calls `get_upcoming_obligations`. A fallow field with no zone/history crop id
+  also has no candidate crop, so even that tool produces no opening deadline.
+- **Persisted before/after:** no state change; it is a readout gap. After a
+  prior harvest, the next year's planting deadline exists in
+  `get_upcoming_obligations` but not in the per-round observation.
+- **Ledger/NAV effect:** none directly; an agent can miss the late-planting
+  window, producing downstream yield/coverage loss.
+- **Evidence class:** source-verified.
+- **Severity:** Medium (actionable deadline missing from the primary loop).
+- **Exact fix:** in `observe.ts#buildObservation`, merge
+  `deadlineObservation(state)` into `publishedDeadlines` (keeping the
+  `basis:'state-derived'`, `settlementInput:false` labels); project the next
+  crop's `optimalWindows`/`finalPlantingRunDay`/`lateTiers` into
+  `get_field_status` for each field using `plantingWindowsForCrop`; set
+  `enablingTool: 'plant_field'`, `replantTool: 'get_replant_advice'`. Use a
+  catalog-configured crop hint (e.g., previous crop/history) for a fallow field
+  so the first planting also gets a deadline.
+- **Positive regression:**
+  - A field after a prior corn harvest reports a `planting_window` deadline at
+    day 151 with the late tiers and `plant_field` in `Observation.deadlines`
+    before day 151.
+  - `get_field_status` includes `plantingWindow` (catalog optimal plus final
+    day) for an empty field with a prior crop.
+- **Negative regression:**
+  - A field with an active corn stand does not emit a duplicate planting deadline.
+  - An out-of-window deadline after day 151 is not silently re-issued as if
+    still fresh (use the existing overdue semantics).
+
+---
+
+## F6 (Medium) — Harvest history is written under the harvest year rather than the stand's planting year, mis-dating an unharvested stand harvested after rollover
+
+- **Where:** `src/farmbench/engine/crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear`
+  (lines 465–480) and both calls at lines ~505 and ~531 pass
+  `completedClock.yearIndex`; `src/farmbench/engine/field-history.ts#withFieldHistory`.
+- **Caller chain:** `applyHarvestCompletion` reads the stand's `plantingYear`
+  but calls `withHarvestHistoryOncePerCropYear(field, crop.id,
+  completedClock.yearIndex, harvestedYieldPerAcre)`. If a corn stand planted in
+  year 0 is not cut until year 1, the `fieldHistory` row is `{cropId:'corn',
+  yearIndex:1}` instead of year 0. If the field is then replanted in year 1,
+  `rotationAcceptance`/`consecutiveCornSeasons` read the wrong year sequence.
+- **Persisted before/after:** before, `cropStand.plantingYear = 0`; after the
+  late harvest, `field.fieldHistory` contains the corn row at `yearIndex:1`,
+  and the year-0 season is gone. `harvestSummaries` also uses the completion
+  year (`upsertHarvestSummary` with `yearIndex` from the completion), so the
+  recap may also attribute a carryover crop to the later year.
+- **Ledger/NAV effect:** none direct; the rotation/continuous-corn penalty and
+  field-history recap are off by one year, changing next-season yield and
+  allowing a double-corn sequence to look like a single year.
+- **Evidence class:** source-verified.
+- **Severity:** Medium.
+- **Exact fix:** pass `stand.plantingYear` into
+  `withHarvestHistoryOncePerCropYear` and the `withFieldHistory` key for the
+  grain path; keep `completedClock.yearIndex` only for the ledger memo (or
+  store both a `plantingYear` and `harvestYear` in the history record if the
+  schema allows). In `upsertHarvestSummary`, use the stand's planting year if a
+  cross-year harvest should be attributed to the crop year, or document that
+  the recap is harvest-year based. Also add an absolute `harvestOrdinal` so
+  rotation does not rely on the crop-year field.
+- **Positive regression:**
+  - Plant corn on day 300 year 0, harvest on day 120 year 1: the field-history
+    row is `yearIndex:0` (or a row that carries the planting year); planting
+    corn again in year 1 sees the prior corn and applies the
+    `continuousCornYieldFactor` and `rotationPathogenPressure`.
+  - `harvestSummaries` year attribution matches the planted crop year.
+- **Negative regression:**
+  - A normal same-year corn plant/harvest still writes the single current-year
+    row (no duplicate).
+  - A two-year rotation corn→soybean keeps its correct year order in
+    `fieldHistory` and `rotationAcceptance`.
+
+---
+
+## F7 (Low) — Corn has no crop-specific zero-payable refusal row; mycotoxin-suspect corn is discounted to `sample` rather than refused
+
+- **Where:** `src/farmbench/engine/crop-quality.ts#cropQualityRefusal` (lines
+  2493–2590 handle `dry_bean` and `barley` only; no `corn` branch);
+  `src/farmbench/engine/drying.ts#effectiveGradeForLot` (line ~1474) returns
+  `sample` when `mycotoxinRiskIndex >= 50`;
+  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` applies
+  `GRADE_DISCOUNTS.sample = 0.15`.
+- **Caller chain:** every outlet (spot/elevator/direct) reads
+  `effectiveGradeForLot` → `settledLotPriceCents`; a `sample` corn lot pays
+  85% of the market base. Only a persisted `refusalReason` triggers a
+  zero-payable `SaleRefusal`.
+- **Persisted before/after:** a warm wet corn bin with `mycotoxinRiskIndex ≥ 50`
+  has `effectiveGradeForLot='sample'`; no lot field is set to zero-pay; the
+  discount is applied at sale. No caller can upgrade the lot.
+- **Ledger/NAV effect:** sale proceeds are reduced, not zero; no cash mint. The
+  prompt's "sample-grade/mycotoxin refusal" gate is only partially met (discount
+  rather than refusal).
+- **Evidence class:** source-verified.
+- **Severity:** Low (policy/coverage gap; no bypass or mint).
+- **Exact fix (if refusal is intended):** add a `corn` branch to
+  `cropQualityRefusal` for `mycotoxinRiskIndex` / `donRiskPct` at or above the
+  published `MALTING_DON_REJECT_RISK_PCT`/sample threshold, returning
+  `{ grade:'sample', zeroPayable:true }` for designated feed-only outlets while
+  leaving a discounted spot outlet available if the design permits; otherwise
+  document corn as discount-only and keep `MYCOTOXIN` disclosure.
+- **Positive regression:**
+  - A corn lot with warm wet storage reaching index 50 and a persisted
+    `refusalReason` → `effectiveGradeForLot='sample'`, `spotQuoteForLot` refusal
+    with disposal; no cash minted at any outlet.
+  - A clean corn lot remains US No. 1 and sells at the full market quote.
+- **Negative regression:**
+  - The existing `dry_bean`/`barley` zero-payable branches are unchanged.
+  - A corn `sample` lot from a clean-but-low-grade harvest still gets the
+    0.15 discount (not zero) when no mycotoxin refusal is set.
+
+---
+
+## Cross-finding regression pairing
+
+- The positive/negative pairs above are paired per finding and cover N1–N7 and
+  P1–P3 from the prompt: N1/F2, N2/F1+F3, N3/Gate 8, N4/Gate 8, N5/Gate 4,
+  N6/F1+F3+F6, N7/Gate 8; P1/F2, P2/F1, P3/Gate 8.
+- Each regression is written against **exact public calls and state/ledger/NAV
+  assertions**. They are proposed test specifications; no test was executed in
+  this audit (this prompt forbids running tests).

@@ -1,32 +1,26 @@
-# Stage 3 — Executed
+# Gate 03 — Executed
 
-**Gate:** dispatcher validation/normalization/idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+Pass criteria: dispatcher validation, normalization and idempotency route to the real handler;
+synchronous actions mutate state; work orders bind qualified resources or queue with an
+actionable activation path; scheduler/Night systems actually run.
 
-## Evidence matrix
+| Stage | Handler → engine mutation | Caller | Evidence |
+|---|---|---|---|
+| Hire | `hire_worker` → `hireWorker` → `WorkerState` + ledger entry | dispatcher (M/A/E) | source-verified |
+| Standing duty roster | `manage_workforce roster` → `setStandingDuty` → `extendedSystems.standingDuties` | dispatcher | source-verified |
+| Duty attendance | `advanceDelegationNight` → `advanceStandingDuties` (seeded `rollTaskAttendance`) | labor Night pass (`runNightDomainPasses`) | source-verified |
+| Manual duty round | `manage_workforce run_round` → `runDutyRound` (pay + `recordCareTask`) | dispatcher | source-verified |
+| Night chore | `assign_task` → `planChore` → `TaskAssignmentState` + night exposure | dispatcher | source-verified |
+| Hosted care chore | `husbandry_task` → `recordCareTask` + `payCost` + `creditCareReserves` | dispatcher | source-verified |
+| Payroll | Night `settleWorkerPay` → `wagesPayableCents`; `pay_payroll` → `labor`/`cash` | labor Night + dispatcher | source-verified |
+| Injury | Night `rollInjury` → `WorkerState.injury` + comp claim posting | labor Night | source-verified |
+| Work-order binding | `delegate_work_order` → `delegateWorkOrder` → `operatorId` | dispatcher | source-verified |
+| Review | `verify_task` → `verifyTask` → `TaskAssignmentState.status` | dispatcher | source-verified |
+| Observation | `buildObservation` runs in the `observation` tick system | `runTick` | source-verified |
 
-| Execution claim | Current-source result | Evidence class |
-|---|---|---|
-| Dispatcher routes to the handler | `invokeToolCore` applies call-id length, JSON serializability, arg-size, canonical-hash failure lock, phase/bankruptcy/external-labor/dry-run gates, then `validateToolArgs` closed schema, then `normalizeToolArgKeys` (snake→camel mirrored, originals kept), then `tool.invoke`; thrown handler faults classify as `HARNESS_ERROR`, agent mistakes as `VALIDATION_ERROR` (`lat.md/tools.md#Dispatcher sessions`, `lat.md/tool-domains.md#Argument normalization`) | source-verified |
-| Hire mutates state synchronously | `hire_worker` posts ledger, appends `WorkerState`, upserts seam, returns replacement state (`labor.ts:622-7xx`) | source-verified |
-| Standing duty rosters persist | `setStandingDuty` writes `extendedSystems.standingDuties.duties` with a deterministic id `DUTY-<task>-<herdId|farm>` (`workforce.ts:343-413`) | source-verified |
-| Manual round executes and settles | `manage_workforce(run_round)` → `runDutyRound`: checks eligibility + cash, calls `pay(state, clock, spec.costCents, …, CARE_EXPENSE_ACCOUNTS[task])`, `recordCareTask`, writes a `present` completion, stamps `lastDone*` (`workforce.ts:527-585`; `tools/registry/workforce.ts:161-182`) | source-verified |
-| Night materialises duties | `createLaborSystem` at Night calls `advanceDelegationNight` (`labor-system.ts:647-650`), which calls `advanceStandingDuties` (`delegation.ts:584`); the same function is also reached through `runNightDomainPasses` (`labor-system.ts:528`, called at `:628` and `:1174`) | source-verified |
-| Night attendance is real and consequential | `advanceStandingDuties` rotates assignees, rolls attendance via `rollTaskAttendance`/`noShowProbFor`, subtracts a day's (or half day's) pay on no_show/late, docks morale/reliability, stamps `recordCareTask` only when not no_show, writes a `DutyCompletionRecord` with status and a `DUTY_*` notice (`workforce.ts:693-852`) | source-verified |
-| **LW-01 — Night duty round bypasses care cost** | In `advanceStandingDuties` the only money effect is the worker pay *deduction* for late/no_show (`:763-831`). There is **no** `pay()` call and no `creditCareReserves` call, while `runDutyRound` (`:548-561`) does both the cost posting and the care stamp. `recordCareTask` explicitly "never touches cash" (`care.ts:511-515`). Paid tasks (vaccinate 5000c, deworm 1500c, foot_trim 3000c, shear 2000c, vet 15000c, dispose 2500c, pen_cleaning 1200c; `care.ts:76-129`) are therefore stamped at Night for free. **Economically exploitable settlement asymmetry.** | source-verified |
-| Chore tickets bind real hours/pay/fatigue | `assign_task` → `planChore` validates skill/specialty/certs/supervision/shift cap, rolls attendance, computes `nightPremiumCents = basePay × (1.25−1)` for muster chores, then the handler writes `payAccruedCents`, fatigue, morale, worker-seam `choreHoursToday`, `nightExposureCount`, `nightWorkExposure`, `nightWorkRecoveryDays` and a persisted lifecycle task plus notice (`task-assignments.ts:864-1119`; `labor.ts:1356-1414`) | source-verified |
-| Muster work runs at Night | `workWindowGateForOrder(state,'night_work')` maps to the `outdoor` gate (`work-windows.ts:331-354`); when clear, `nightWorkExposure` is charged as +5 fatigue per outstanding exposure against −12 nightly recovery (`labor-system.ts:101-114,919-948`) | source-verified |
-| Work orders bind qualified resources | `capacityResourcesForState` derives crew from `1 + employed hands`; `operatorQualifiedForOperation` applies employment, `workerAvailable`, shift cap, `FIELD_WORK_MIN_SKILL` 0.5, `SPECIALTY_FOR_OPERATION` (incl. `milking:'milker'`) and foreman blocklist; `delegate_work_order` records a preferred hand that survives queueing (`scheduler/capacity.ts:343+`, `scheduler/index.ts:275-345`, `delegation.ts:823+`) | source-verified |
-| **LW-13 — double night exposure clears in one night** | `labor.ts:1399-1404` increments `nightWorkExposure` per muster chore but **sets** `nightWorkRecoveryDays: 1` on each. At Night, `recoveryDue = recoveryDays > 0` consumes one and, when it reaches zero, clears the whole `nightWorkExposure` (`labor-system.ts:922-948`). Two same-day `night_check`+`lambing_watch` chores book 2 exposure but only 1 recovery night; the second exposure never earns its +5 fatigue debit. | source-verified |
-| Idempotency/replay guards | `careTaskClaimedThisTick`/`careTaskClaimedThisDay` stop duplicate care claims (`care.ts:478-509`); `nextDutyCompletionId` uses `uniqueNoticeId` (`workforce.ts:307-317`); payroll posts once and `pay_payroll` cannot move cash twice (`labor-payroll.ts:25-50,149-219`); `TOOL_BY_NAME` throws on duplicate registration | source-verified |
+- Dispatcher argument normalization (`validateToolArgs`/`normalizeToolArgKeys`) is shared for
+  all tools; duplicate/out-of-phase dispatch is refused before the handler (`source-verified`).
+- Missing: the Night standing-duty completion has no idempotency guard around cost, and no
+  cash gate (LW-01); `run_round` has no claim guard (LW-03).
 
-## Complete trace
-
-**Tool `manage_workforce`:** registration `tools/registry/workforce.ts#workforceToolEntries` order 98.1, domain `labor`, `M/A/E`, `available` none (always when phase admits) → handler `case 'roster'` calls engine `setStandingDuty` → writes `extendedSystems.standingDuties` → Night caller `advanceDelegationNight` → `advanceStandingDuties` → `rollTaskAttendance` + `recordCareTask` + worker pay/morale/reliability mutation + `DutyCompletionRecord` → persisted seam validated by `assertStandingDutiesState` (`invariants-extra.ts:1744-1800`) → observation via `standingDutyAlerts` (`workforce.ts:854-878`) and `readiness[].dutyStatus/standingDuties` → ledger: **manual** round posts care cost; **Night** round posts only the pay deduction (LW-01) → NAV: wages payable liability `scoring.ts:1583`.
-
-**Tool `assign_task`:** registration `tools/registry/labor.ts#laborToolEntries` order 48.5 → `planChore` → handler writes task + worker + seam + notice (`labor.ts:1116-1420`) → Night `createLaborSystem` consumes duty/chore hours via `dutyHoursForWorkerOnDay` and `choreHoursByOperatorForState` (`labor-system.ts:670-681`) → `updateWorkerDay`/`settleWorkerPay` → `wagesPayableCents` → `pay_payroll` ledger posting. Night-work exposure feeds `nightFatigueAfterRecovery` (LW-13).
-
-**Tool `pay_payroll`:** registration order 49.9 → `laborPayrollToolEntries` handler → engine `postLedgerEntry` labor/cash + insurance/cash premium → `finance.cashCents` recompute → once-only semantics from `wagesPayableCents` remaining and worker accrual drawdown (`labor-payroll.ts:113-219`).
-
-## Assessment
-
-**Partial.** The loop executes end to end, but the Night standing-duty path does not settle the care-task cost or care reserves (LW-01, High) and double night chores lose one exposure (LW-13, Medium).
+Verdict: **pass with the LW-01/LW-03 defect caveats** (source-verified).

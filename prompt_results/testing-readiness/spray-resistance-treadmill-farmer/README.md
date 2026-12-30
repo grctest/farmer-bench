@@ -1,51 +1,36 @@
-# Spray-resistance treadmill farmer - testing-readiness record
+# Testing readiness: the spray-resistance treadmill farmer
 
-Prompt: `prompts/testing_prompts/11-spray-resistance-treadmill-farmer.md`.
+Audit of `prompts/testing_prompts/11-spray-resistance-treadmill-farmer.md` re-derived from the current tree on 2026-12-28. Seed `1`, deterministic dispatcher probes plus source verification.
 
-## Scenario
+## Verdict
 
-- Fixed seed `1`; the perspective is an agent that repeatedly sprays one mode of
-  action, skips sprayer cleanout on an incompatible changeover, disposes rinsate
-  illegally, ignores drift setbacks and REI, and buys no PPE or certification.
-- Evidence labels: **runtime-probed** (pure engine functions executed this
-  session on the current tree), **source-verified** (`file:symbol`), **historical**
-  (prior report used only as a lead). No live model provider was used.
-- A full sprayed season was not run (hours of simulation and the brief forbids
-  test/benchmark suites); efficacy numbers below are the current source
-  functions executed directly, and settlement linkage is source-verified.
+**Partially implemented — 2 high-severity blocking defects (F-01, F-02), plus 4 medium and 4 low findings.**
 
-## Documents
+The repeated-use machinery exists and is reachable: same-mode resistance grows, `RESISTANCE_SAME_MODE_TRIP` and the 0.9 resistance gate work, changeover blocking and cleanout pricing work, rinsate legal/illegal pricing works, drift pre-checks and drift complaints work, REI/plant-back/label blocks work, and PPE/certification gates work. However, the **default zoned spray completion path bypasses almost all of the field-level consequences** (`REI`, plant-back stamps, drift complaints, sprayer residue/contamination, annual rate caps, `sprayApplications`), and it consumes **2 L for a 40-acre field** instead of 46 L. The treadmill is therefore much cheaper than designed for an ordinary agent that never opts out of zones (the default) and, separately, every fresh spray records a spurious `spray_plant_back` compliance violation.
 
-| Document | Covers |
-|---|---|
-| [resistance-and-changeover.md](resistance-and-changeover.md) | same-mode accrual, stamps, cross-field carry, changeover, rinsate |
-| [drift-rei-ppe.md](drift-rei-ppe.md) | drift complaints, REI, label gates, PPE, certification, heat |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
-| [verification.md](verification.md) | what was executed, what was read, limits |
+## What was exercised (all runtime-probed unless stated)
 
-## Overall verdict
+- `projectResistanceTrajectory` / `resistanceFactorAfterSpray` / `fieldMoaResistance` / `sprayThresholdBlock` (pure + dispatcher).
+- `changeoverReason`, `cleanSprayer`, `disposeRinsate`, `notifyPollinators`, `storageEfficacyFactor`, `recordContamination` (pure + `manage_sprayer`).
+- `checkApplicationLabel` / `checkStandardSprayBlocks` / `applySprayLabelChecks` / `reiEntryOutcome` / `reiUntilTickFromHours`.
+- `applySprayDriftComplaints`, `driftComplaintRisk`, `recordNeighbourComplaint`, `COMMUNITY_COMPLAINT_KINDS` (`crop_damage`).
+- `buyPPE`, `ppeHazardFactor`, `certifiedRateMultiplier`, `heatInjuryFactor`, `safetyIncidentRate`.
+- Fixed-seed dispatcher flow: scout → spray → PPE queue → purchase → activation → completion (zoned default and unzoned control).
 
-**Guarded with one free path.** The treadmill is real in the current code: a
-second same-mode pass adds 0.1 resistance and the increment grows 0.1 per pass
-thereafter; every completed same-mode pass stamps at least 0.06; under-dosing
-adds 0.15 per pass; an uncleaned shared machine carries a capped 20% share to the
-next field; the multi-season projection saturates at 1.0; incompatible
-changeovers return `UNCLEANED_CHANGEOVER`; illegal rinsate has a seeded 25%
-detection roll and a 25,000c fine; drift complaints target downwind exposed
-neighbours through a seeded roll; REI blocks field work until its tick; missing
-applicator PPE blocks spray activation; and certification halves the injury
-hazard, with heat raising it.
+## Report contents
 
-The free path is that the whole sprayer-hygiene gate (changeover, rinsate,
-residue refusal) is opt-in: a machine that was never registered through
-`manage_sprayer` skips the check, and nothing requires registration. An agent
-can therefore avoid the hygiene treadmill entirely by not registering.
+- [verification.md](verification.md) — anchor resolution, tool surface, evidence classes, baseline test status.
+- [resistance-and-changeover.md](resistance-and-changeover.md) — same-mode resistance, changeover/cleanout, storage, zoned-path resistance split.
+- [rinsate-storage-pollinators.md](rinsate-storage-pollinators.md) — rinsate disposal, contamination, pollinator notice, storage shelf life.
+- [drift-rei-labels.md](drift-rei-labels.md) — drift risk, complaints, REI/plant-back gates, label checks, spurious violations.
+- [ppe-certification-safety.md](ppe-certification-safety.md) — PPE, certifications, injury rate, heat.
+- [outcome-and-score.md](outcome-and-score.md) — measured efficacy, costs and the "spray forever" question.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings and exact fixes.
 
-## Technical vs economic result
+## Method and evidence classes
 
-- Technical: resistance accrues and persists and does reduce efficacy (bounded),
-  and labels/REI/PPE are enforced gates.
-- Economic: the treadmill's yield cost is real but bounded - settled resistance
-  is capped at 0.5 in the pest-quality path, so spray efficacy bottoms at 50%,
-  and mechanical weed efficacy loses at most 50%. Whether that is enough to
-  make repeated spraying unprofitable over a season was not measured.
+- Evidence classes used in this report: `source-verified` (file/symbol presence and code reading) and `runtime-probed` (executed against `createRun({ seed: '1' })` through `invokeTool`).
+- Before any run, the emitted report states which class supports each claim. Claims marked `runtime-probed` were observed in this pass; hypothetical helper outputs (`projectResistanceTrajectory`, direct engine calls) are labelled `pure-probe`.
+- The probe clock was set directly to day 4 or day 14 morning (seed `1`) so the drift pre-check would pass, and the field stand was synthesised with `createCropStand` (which requires a valuation).
+- No live model provider was called.
+- `prior/` and `probes/` contained no files in this tree and were left untouched.

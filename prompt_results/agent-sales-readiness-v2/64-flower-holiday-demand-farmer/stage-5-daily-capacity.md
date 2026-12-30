@@ -1,55 +1,79 @@
-# Stage 5 - Daily capacity: does `directCapacityRemaining` cap how many bunches can be sold into the peak close?
+# Stage 5 — Daily capacity
 
-**Status: works on the `sell_direct` path; the `settle_florist_demand` path does not use it and applies a much smaller annual cap instead (F-05).**
+**Question:** does `directCapacityRemaining` cap how many bunches can be sold
+into the peak close, so a spike cannot be captured beyond capacity?
 
-## Probe
+**Outcome:** `works` for `sell_direct` (enforced, resets daily); **readout
+stale** for crop-filtered `get_market_channels`; `settle_florist_demand` uses a
+separate **annual** headroom, not daily capacity. (`runtime-probed` +
+`source-verified`.)
+
+## Probe command and seed
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-details.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-readout.ts
 ```
 
-- Fixed seed: `'1'` primary; `'2'` direction check on the demand cap.
-- Observed ledger delta: one florist sale of 100 bunches at a 650c close moved cash +59,000c (65,000c revenue - 6,000c packing labour) and removed 100 bunches. The capacity counter moved 0 → 100 of 2,400.
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`.
+Fixed seed: `1`; direction check `2`. Probe blocks: `s5-sale-price`,
+`s5-capacity-2400`, `s5-capacity-over`, `s5-capacity-nextday`, `s5c-demand-cap`,
+`channels-readout`. Ledger deltas recorded below.
+
+## Observed result
+
+Capacity enforcement on `sell_direct` with a 2,400-bunch cooler-held lot:
+
+| Attempt | Code | Cash delta | Remaining |
+|---|---|---:|---:|
+| sell 2,400 on day 1 | `OK` | revenue paid, `remainingCapacity: 0` | 0 |
+| sell 100 more same day (second held lot) | `CAPACITY_EXCEEDED` | **0** | 0 |
+| sell 100 on day 2 (clock advanced) | `OK` | paid | 2300 |
+
+- `directCapacityRemaining(2400, 2300) = 100`, `directCapacityRemaining(2400, 2400) = 0`.
+- The counter is day-scoped: the sale writes
+  `directSales["florist_direct:cut_flowers:bunch:0:1"] = 100`, and the next
+  day's `sameDay` test resets it.
+- `get_market_channels({ cropId: 'cut_flowers' })` after a 100-bunch sale still
+  reports `soldToday: 0, remainingCapacity: 2400`, because the reader looks up
+  the unsuffixed key `florist_direct:cut_flowers:bunch` while the writer stores
+  the suffixed key. Unfiltered readout (`{}`) correctly reports `soldToday: 100,
+  remainingCapacity: 2300`.
+
+`settle_florist_demand` capacity semantics:
 
 ```
-PROBE capacity { remaining_at_2300_of_2400: 100, remaining_at_2400_of_2400: 0 }
-PROBE spike-capture { marketPriceCents: 650, directCode: "OK", directPriceCentsPerUnit: 650,
-  directStanding: 50, directCashDelta: 59000, directRemainingCapacity: 2300,
-  directCounterKey: "florist_direct:cut_flowers:bunch",
-  directSales: { "florist_direct:cut_flowers:bunch": 100 },
-  demandCode: "OK", demandRevenueCents: 32500 }
-PROBE demand-cap { seed1_cut_flowers_year0: 249, seed1_sunflower_flowers_year0: 477,
-  seed2_cut_flowers_year0: 211, seed1_cut_flowers_year1: 456 }
+cap = floristDemandCapBunches(state, 'cut_flowers') = 249 (seed 1)
+day1: settle 100 -> OK, headroom 149
+day2: request 249 -> CAPACITY_EXCEEDED (headroom 149)
+seed 2 cap = 211; seed 3 cap = 282
 ```
 
-An earlier ad-hoc version of the same probe also showed the capacity refusal is live: a second same-day request for 2,300 bunches with only 200 bunches left was refused `INVALID_SALE` ("insufficient cut_flowers inventory") before capacity, so the inventory gate binds first; the capacity arithmetic itself is `directCapacityRemaining(2400, 2400) = 0` above.
-
-## What works
-
-- `directCapacityRemaining` (`src/farmbench/engine/direct-channels.ts#directCapacityRemaining`, lines 110-121) is a pure clamp `max(0, capacity - soldToday)` with explicit bounds.
-- The live sale path enforces it before any cash moves: `sell_direct` (`src/farmbench/tools/registry/market-channels.ts`, lines 938-960) reads the same `directSalesCounterKey(channelId, crop, saleUnit)` bucket it later increments (line 1322-1325), and refuses `CAPACITY_EXCEEDED` with `remaining` when the request exceeds it.
-- The readout shares the key: `get_market_channels` (`src/farmbench/tools/registry/quotes.ts#getMarketChannels`) computes `sold` from the same counter and publishes `remainingCapacity`.
-- The unit is resolved once (`channelSaleUnit`): `florist_direct` is `bunch` (`src/farmbench/catalog/data/markets/markets.json` line 108), and a lot whose booked unit disagrees is refused with `UNIT_MISMATCH` before capacity is applied (market-channels.ts lines 630-645).
-- At 2,400 bunches/day the channel cap is far above a realistic single-day harvest, so a spike cannot be captured beyond capacity.
-
-## What is broken or missing
-
-1. **The demand-settlement path bypasses capacity.** `settle_florist_demand` (`src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, lines 470-671) never calls `directCapacityRemaining`; it uses `flowerDemandHeadroom` (annual 120-480 bunches, lines 430-468). Probe: 249 bunches for seed 1 in year 0. That is ~0.1% of the daily channel cap and is the real ceiling on the "florist demand" story.
-2. **Two incompatible demand authorities.** `florist_direct` capacity is 2,400/day (`markets.json` line 107) while the demand settlement is 120-480/year (`FLORIST_DEMAND_MIN_BUNCHES` / `MAX`, flower-enterprise lines 38-39). Neither one reads the other.
-3. **Different prices for the same bunch.** At a 300c close `sell_direct` paid 327c (standing 50 → 9% channel premium) while `settle_florist_demand` paid 300c (no premium, no standing, no labour). At 650c both paid 650c, but `sell_direct` also charged 6,000c labour. See F-05.
+- The "demand cap" is one draw per crop-year (`flowerDemandHeadroom` sums all
+  settlements in the year), not a daily draw: `floristDemandCapBunches` has no
+  day parameter. `lat.md/flowers.md` says "Daily florist demand is drawn between
+  ... bunches", which is not what the code does.
+- The once-per-day key only prevents two settlements of the same crop on the
+  same day; it does not reset the cap.
 
 ## Source symbols inspected
 
-- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining`, `#directSalesCounterKey`, `#channelSaleUnit`, `#directSalePriceCents`, `#directLabourCostCents`
-- `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` (`sell_direct`)
-- `src/farmbench/tools/registry/quotes.ts#getMarketChannels`
-- `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#floristDemandCapBunches`, `#FLORIST_DEMAND_MIN_BUNCHES`, `#FLORIST_DEMAND_MAX_BUNCHES`
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`settle_florist_demand`)
-- `src/farmbench/catalog/data/markets/markets.json` (`florist_direct`, `flower_cull`)
+- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining`
+- `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`
+- `src/farmbench/engine/flower-enterprise.ts#flowerDemandHeadroom`
+- `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+  (capacity gate, lines ~1001–1055)
+- `src/farmbench/tools/registry/quotes.ts#get_market_channels` (lines ~336–372)
+- `src/farmbench/catalog/data/markets/markets.json` (`florist_direct`
+  2400/day, `flower_cull` 900/day)
 
-## Fix
+## Fixes
 
-- Give the florist demand one authority. Either settle demand through the `florist_direct` channel (so capacity, standing, premium, labour and unit all apply), or make `settle_florist_demand` call `directCapacityRemaining` with the same counter and apply the same channel premium/standing/labour.
-- Reconcile the caps: an annual 120-480-bunch cap cannot be the "daily florist demand" the docs describe.
+1. Build the day-scoped counter key in `get_market_channels` using the same
+   `${channel}:${crop}:${unit}:${year}:${day}` form as the writer, or extract a
+   shared key helper next to `directSalesCounterKey`.
+2. Reconcile the demand-cap doc and code: either add `day` to the demand draw
+   seed/once-key and treat the cap as daily, or change the doc to say annual.
+3. Add a capacity test against the crop-filtered read model (the current tests
+   only cover the unfiltered path).

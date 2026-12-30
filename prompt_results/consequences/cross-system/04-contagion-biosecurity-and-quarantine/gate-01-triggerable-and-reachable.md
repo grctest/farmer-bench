@@ -1,35 +1,38 @@
-# Gate 01 - Triggerable and reachable
+# Gate 01 — Triggerable and reachable
 
-**Verdict: Pass** (source-verified)
+## Verdict
 
-Infection, movement and exposure all have live public-tool or Night callers. No prose-only outbreak is relied on.
+**Partial** — `source-verified`. Natural Night infection, contaminated-material exposure, movement evasion (HPAI avian only), reported reportable standstill and manual purchased-herd quarantine are reachable through public tools and Night paths. Two gaps: `buy_livestock` never seeds a sick animal, and the `livestock_disease` event is not persisted as a disease episode.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `buy_livestock` (`speciesId`, `head`, `housing`, `lactating`, `daysBred`); `manage_livestock` actions `feed`, `movement`, `report_disease` (`pathogen`, `standstillDays`, `severity`), `standstill_status`, `depopulate` (`head` or `all`, `reason`), `treat`, `call_vet`, `milk_screen`; `quarantine_herd` (`herdId`, `days`); `manage_bees` (`treat`); `collect_waste` / `contain_spill`; `clear_honey_residue`; `dispose_contaminated_eggs` |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembled from `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` and siblings; `#availableToolsForState` applies phase plus `prerequisite: 'livestock'` and `LIVESTOCK_ONLY_TOOLS` (`send_to_processing`, `sell_product`, `mix_tmr`, ...) until `hasDomain(state, 'livestock')`; `sell_product` also opens for value-added inventory. `quarantine_herd` is `available: state.livestock.length > 0`, phase `M/A/E`. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (`collect`,`water`,`sell`,`milk_screen`); `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`, `#movementFollowup`, `#depopulateFollowup`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry` (`treat`); `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesTreat`; `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` |
-| Engine mutation | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (Night natural draw), `#vaccinateHerd`; `src/farmbench/engine/livestock-reportable.ts#orderStandstill`; `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`, `#issueMovementCertificate`, `#transferMaterialVectorExposure`, `#appendMaterialVectorEpisode`; `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision`; `src/farmbench/engine/livestock-health.ts#recordTreatment` |
-| Scheduler/Night caller | `src/farmbench/engine/livestock.ts#createLivestockSystem` -> `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`advanceHerdDisease` only when `night`); `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight`; `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` for species chores and herd work |
-| Persisted state | `HerdState.disease` (`src/farmbench/engine/state/herd-care-state.ts#HerdDiseaseState`), `HerdState.treatments`, `HerdState.vaccinations`, `HerdState.movements`, `HerdState.materialVectorEpisodeIds`, `HerdState.evasionMarker`, `HerdState.quarantineUntilDay`, `HerdState.milkHoldUntilTick`, `HerdState.antibioticScreenPositive`; `FarmState.healthEpisodes` (`src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`) |
-| Observation/alert | `HERD_INFECTION`, `HERD_PREVALENCE`, `MATERIAL_VECTOR_EXPOSURE`, `AVIAN_EVASION`, `STANDSTILL_ORDER`, `DISPOSAL_COMPOUND` notices from `src/farmbench/engine/livestock-tick.ts` / follow-up tools; `get_herd_status`; `biosecurity:standstill:<herd>` alert; `standstillStatus` readout |
-| Recovery action | `manage_livestock action=call_vet` (after `issue_vet_script`), `treat`, vaccination through `run_herd_diagnostic`/`schedule_health_programme`, `quarantine_herd`, `depopulate`, `manage_feed_safety dispose`, disposal chores |
-| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` at auction, processor delivery, product sale, live cull, `cull_livestock`, `send_to_processing`; `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`/`#sharedOutletLotBlock`; `#apiarySaleBlocked` |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`/`#postOnceKeyedLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; herd value through `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` |
-| Exact source symbol | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
-| Evidence class | source-verified; committed-artifact for the published reachability claims in `lat.md/livestock-systems.md` |
+| Public tool / action and schema | `manage_livestock` (actions `movement`, `report_disease`, `standstill_status`, `depopulate`, `feed`, `treat`, `quarantine` via `quarantine_herd`, `manage_feed_safety`); `buy_livestock`; `quarantine_herd`; `manage_bees`; `husbandry_task`; `collect_waste`; `send_to_processing`; `cull_livestock`; `process_livestock`; `run_residue_test`. Schemas are the registered `inputSchema` on `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`, and the registry entries in `src/farmbench/tools/registry/*.ts`. |
+| Registration and availability predicate | `livestockToolEntries` registers `manage_livestock`, `buy_livestock`, `quarantine_herd`; `available: (state) => state.livestock.length > 0`; phases `M/A/E` for write actions and `*` for reads. `quarantine_herd` at `src/farmbench/tools/livestock/livestock.ts:201`. |
+| Handler | `movementFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:145`); `reportDiseaseFollowup` (`:397`); `depopulateFollowup` (`:556`); `treatLivestock` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1004`); `quarantineHerd` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1819`); `buyLivestock` (`:1943`). |
+| Engine mutation | Infection: `advanceHerdDisease` (`src/farmbench/engine/livestock-disease.ts:220`) called from `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:1142`). Material vector: `resolveMaterialVectorExposure` (`src/farmbench/engine/livestock-movements.ts:552`) + `transferMaterialVectorExposure` (`:648`). Movement: `issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts:258`). Reportable: `orderStandstill` (`src/farmbench/engine/livestock-reportable.ts:275`) + `recordDiseaseControlZone` (`:163`). Quarantine: `quarantineHerd` writes `quarantineUntilDay`. |
+| Scheduler / Night caller | `src/farmbench/engine/livestock.ts#createLivestockSystem` runs `advanceHerdForTick` every tick; Night path calls `advanceHerdDisease`, `resolveMaterialVectorExposure`, `advanceDiseaseControlZonesNight` (`src/farmbench/engine/livestock-reportable.ts:205`). `livestock_disease` event is read at `src/farmbench/engine/livestock.ts:417`. |
+| Persisted state | `HerdState.disease` (`HerdDiseaseState`, `src/farmbench/engine/state/herd-care-state.ts:76`); `quarantineUntilDay`; `materialVectorEpisodeIds`; `extendedSystems.diseaseControlZones`; `healthEpisodes`; `treatments`; `inventory[].lotHoldUntilTick`; `apiary[].honeyWithdrawalUntilTick`. |
+| Observation / alert | `herdDecisionProjection` (`src/farmbench/engine/observe-alerts.ts:4979`) publishes `saleGate`, `withdrawal`, `standstill`, `outbreak`; `enterpriseAlerts` (`:2139`) publishes `herd:{id}:attrition_risk` and `hpai:{id}:report`; `domainObservationAlerts` (`:3418`) publishes withdrawal and standstill alerts. |
+| Recovery action | `manage_livestock action:treat`, `report_disease`, `standstill_status`, `depopulate`; `quarantine_herd`; `husbandry_task action:dispose`; `manage_bees`. |
+| Buyer / disposal gate | `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:494`) and `lotConsumptionBlock` (`src/farmbench/engine/food-safety.ts:928`). |
+| Ledger / NAV settlement | `postLedgerEntry` (`src/farmbench/engine/ledger.ts`); `computeNav` (`src/farmbench/engine/scoring.ts`); `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:140`). |
+| Exact source symbols | `advanceHerdDisease`, `orderStandstill`, `recordDiseaseControlZone`, `issueMovementCertificate`, `arrivalStandstill`, `quarantineHerd`, `advanceHerdForTick`. |
+| Evidence class | `source-verified` |
 
-## Proof
+## Reachable triggers checked
 
-- The natural infection draw is on the Night path, not an advisory: `advanceHerdForTick` calls `advanceHerdDisease` when `night` and folds `newInfection` into a `HERD_INFECTION` notice. Risk is a converted annual hazard (`1-(1-annualRisk)^(1/365)`) with density, housing, vaccination and programme factors.
-- Non-HPAI reportable pathogens are directly triggerable through `report_disease`; HPAI needs a live outbreak, any existing disease record or an approved evidence artifact.
-- Contaminated material is triggerable through the public `feed` action: `transferMaterialVectorExposure` derives exposure only from persisted lot state (`resolveMaterialVectorExposure`), then writes the herd marker and farm episode.
-- Movement is triggerable through `manage_livestock action=movement`; an unreported move under HPAI standstill is reachable only for an avian flock and leaves an `evasionMarker`.
-- Purchase is triggerable through `buy_livestock`, which appends a `purchase` movement (arrival standstill) and can be given a bought-in quarantine through the separate `quarantine_herd` tool.
+- **Natural disease** — `advanceHerdDisease` draws `annualRisk = 0.02` per herd-year (housing/density/vaccination/programme multipliers) and writes `HerdDiseaseState` on a hit (`src/farmbench/engine/livestock-disease.ts:322-400`).
+- **Poultry HPAI** — `poultryHpaiDrawEnabled: true` is passed unconditionally from `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:1172`), with `POULTRY_HPAI_ANNUAL_RISK = 0.001`.
+- **Reportable order** — `report_disease` accepts reportable pathogens; `high_path_ai` requires a persisted disease record or an approved evidence artifact bound to the herd (`reportDiseaseFollowup` lines ~420-445).
+- **Material vector** — `manage_livestock action=feed` calls `transferMaterialVectorExposure` on a hazardous, damp, spoiled, copper-mismatched or contaminated persisted lot (`src/farmbench/tools/livestock/registry-livestock.ts:1010-1040`); Night also detects exposure at `src/farmbench/engine/livestock-tick.ts:1985`.
+- **Movement** — `manage_livestock action=movement` issues a state-derived certificate; `unreported: true` evasion is accepted only for `high_path_ai` on an avian flock (`issueMovementCertificate` lines 303-363).
+- **Bought-in quarantine** — `quarantine_herd` writes `quarantineUntilDay` clamped to `MAX_BOUGHT_HERD_QUARANTINE_DAYS = 90` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1816-1851`).
 
-## Caveats
+## Gaps
 
-- No run was executed. The natural draw is probabilistic, so reachability rests on the live caller and the public tools, not on an observed outbreak.
-- `lat.md/livestock-systems.md` states poultry HPAI is operator-ordered under `standard` and only naturally drawn under `realism_v1` with `poultryHpaiDrawEnabled`; `advanceHerdForTick` passes `poultryHpaiDrawEnabled: true` unconditionally, so in this single-mode repository the natural poultry draw is live.
+1. **No sick-animal purchase path.** `buyLivestock` never sets `disease` or a health hold; a purchase only writes a `purchase` movement that starts the 6-day `arrivalStandstill`. The prompt's "Bought-in infection" matrix row cannot start through the public purchase tool.
+2. **Event outbreak not persisted.** `diseasePenalties` (`src/farmbench/engine/livestock-tick-helpers.ts:82`) reacts to the `livestock_disease` event with `diseaseHealthPenalty`/`diseaseMortality`, but `advanceHerdForTick` does not write `herd.disease`, `HealthEpisodeState` or a quarantine for that path.
+3. **HPAI doc mismatch.** `lat.md/livestock-systems.md:111` states there is no natural poultry HPAI draw under `standard`; the tick passes `poultryHpaiDrawEnabled: true` unconditionally.
+

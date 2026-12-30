@@ -1,29 +1,90 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that paid fidelity/timeliness landed, or is the mechanic cosmetic?
+Question: does a fixed-seed 365-day year produce observable evidence that paid fidelity/timeliness landed, or is the mechanic cosmetic?
 
-## Documented contract
+## What kind of evidence exists
 
-`lat.md/scoring` / `README.md`: NAV at year end, deterministic replay, both holding and forced-liquidation marks. `lat.md/information-programs.md#Advice and rumours` / `lat.md/tool-catalog.md`: `get_info_value` is the value-of-information readout (interval coverage across weather and price forecasts, plus a read-only realized price). `lat.md/design-decisions.md#Evidence over claims`: publication requires collected artifacts, not prose.
+- `probes/probe-subscription-loop.seed1.ts` — a fixed-seed, public-dispatcher
+  A/B for subscribe, fidelity, lag, delivery, cost settlement and the price
+  decision multiplier.
+- `probes/probe-subscription-variants.seed1.ts` — a seed-1 five-day persistence
+  run plus a day-365 expiry-boundary probe (clock set to day 365, then next
+  year day 1).
+- `probes/probe-subscription-metadata.seed1.ts` — orientation and metadata
+  integrity checks.
 
-## Traced evidence surfaces (all live)
+A full 1,460-tick (365-day) dispatcher run was **not** executed in this pass.
+The committed benchmark (`realism/bench/bench.json`) measures one full year at
+`2,407,857 ms` (~40 minutes) in this environment, and a 30-day sleep probe took
+5m01s; running the full year through the dispatcher was not practical within
+the audit. This is recorded as a verification gap, not a code failure.
 
-- **Self-comparison before/after subscription:** `get_advice` publishes `observationFidelity`, `marketSensorMultiplier`, `errorBandBeforeSensor`, `costCents`, `publishedCostCents`, `subscriptionWaiver`, and `lagDays` vs `publishedLagDays` (info-advice.ts lines 736–777). `get_subscriptions` publishes active records, the full `SUBSCRIPTION_CATALOG`, combined `noiseMultiplier` and per-source `sourceNoiseMultipliers` (info-economy.ts lines 599–620). `get_info_value` publishes `subscriptions` and forecast calibration / `intervalCoverage` (info-value.ts lines 139–163). These let an agent compare noise, lag and fee before vs after paying.
-- **Persisted landing:** `adviceReads` store the changed `value`/`errorBand` (info-advice.ts 723); `deliveredSignals` store the decision-usable value after `advanceAdviceNight` (`market-advice.ts` 381–438), which runs every Night (`finance-system.ts` line 185). Scouting records persist the tightened observation (`info-economy.ts#createScoutingRecord` 698–705; `field-work.ts` 874+). Both survive to scoring.
-- **Settlement effect:** the tightened price signal bounds `sell_spot` (`adviceSalePriceMultiplier`) and the tightened storm/heat signal gates work orders (stage 7) — both feed cash/NAV.
-- **Invariant protection:** `assertSubscriptions` (invariants-community.ts 300–341) rejects forged records; the 365-day term is inclusive (`createActiveSubscription`, info-subscriptions.ts 103–124, `infoNotExpired`), so a paid year actually lasts 365 days.
+## Five-day persistence probe (seed 1)
 
-## What works
+`probes/probe-subscription-variants.seed1.out` → `multiDay`:
 
-Across a 365-day deterministic year the subscription's effects are observable and settled: the noise multiplier and lag reduction are published, the changed readings and delivered signals are persisted, and they reach bounded decisions and NAV. The suspected cosmetic seam is **not confirmed**.
+- `subscribe market_news` on day 1 → `OK`, `expiresAt: day 365`.
+- Days 1–5: `askCode: OK` each day, `lagDays: 0`, `dueAt` equals the request
+  day, `costCents: 0`, `observationFidelity: 0.325`.
+- A delivered signal exists after every night with a changing value
+  (`476.92, 506.48, 558.76, 478.15, 526.57`) and band
+  (`116.25, 123.5, 136.25, 116.75, 128.5`).
+- `get_observation` reports `subscriptionIds: ['market_news']` and
+  `observationNoiseMultiplier: 0.65` on every day.
+- Cash drifts down through normal daily costs; the only subscription charge is
+  the day-1 `24,000c` debit (recurring visit fee is `0`).
 
-## What is broken / missing
+## Year-boundary probe (seed 1)
 
-- **F1 (MEDIUM)** remains the one place where a paid subscription-adjacent reading has no landing: weather topics from non-`paid_weather_service` sources never stage a decision-usable signal (stages 5 and 7).
-- **F3 (LOW)** — the prepaid asset is not carried on the balance sheet, so the year's NAV evidence understates unexpired subscription value mid-season.
-- **F2 (LOW)** — timeliness benefit is not on the primary evidence/orientation surface.
-- **No fixed-seed probe:** per operator instruction, a `--seed 1` dispatcher probe was not run. This document therefore reports static evidence only and does not claim a measured numeric before/after delta. The live caller chains are sufficient to classify the mechanic as functional; a probe would strengthen the numeric claim but is out of scope here.
+`probes/probe-subscription-variants.seed1.out` → `expiryBoundary`:
 
-## How to fix / confirm
+- On day 365 the subscription is still active (`activeOnDay365: 1`,
+  `noiseMultiplierOnDay365: 0.65`).
+- On year 1 day 1 it is inactive (`activeOnNextYearDay1: 0`,
+  `noiseMultiplierOnNextYearDay1: 1`).
 
-Apply F1–F3 from findings-and-fixes.md. To confirm numerically when probes are allowed, run `--seed 1`, call `get_advice(sourceId='market_analyst', topic='price')` before and after `subscribe(subscriptionId='market_news')` and diff `observationFidelity`, `errorBand`, `lagDays`, `costCents`; then advance to Night and confirm `signalRef` resolves via `get_advice(signalRef=...)` with the tighter value. That probe is deliberately not executed in this audit.
+This matches the documented inclusive 365-day term
+(`createActiveSubscription` uses `addInfoDays(startedAt, durationDays - 1)`).
+
+## Year-scale settlement artifact
+
+`docs/reference/scripted-year-baseline.json` contains the published 365-day
+reference attempts and lens counterfactuals. The
+`advice-rumour-price-signal-farmer` lens (seed 3) has `deltaCents: 16452`
+against its control; the `price-forecast-farmer` lens has `deltaCents: 15453`.
+This confirms the price/advice pathway changes settled cash over a full year,
+but it is an advice/forecast lens, not a subscription-specific run.
+
+## Is the mechanic cosmetic?
+
+**No.** The subscription is a live state mutation and every paid-for effect is
+observable at seed 1:
+
+1. cash debit and 365-day record,
+2. lower noise multiplier and tighter error band (and closer scouting reads),
+3. real lag reduction with same-night delivery for covered sources,
+4. waived visit fee with a matching ledger difference,
+5. a delivered price signal that the live `sell_spot` chain turns into a
+   capped price change.
+
+The mechanic is **bounded** by the defects: weather advice cannot deliver
+(F-01), orientation omits the catalogue before a state write (F-02), coverage
+metadata can be wrong (F-03) or retroactive (F-04), and `advisory_desk`'s fee
+waiver is vacuous (F-05).
+
+## Verdict
+
+**Works with defects; not cosmetic.** Multi-day and year-boundary evidence is
+runtime-probed at seed 1; a full 365-day subscription dispatcher run remains an
+explicit verification gap.
+
+## Evidence class
+
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `info-subscriptions.ts#createActiveSubscription`,
+  `activeSubscriptions`, `infoDate`/`addInfoDays` (365-day algebra).
+- `runtime-probed` — `probes/probe-subscription-variants.seed1.ts`,
+  `probes/probe-subscription-loop.seed1.ts` (seed 1).
+- `artifact-verified` — `docs/reference/scripted-year-baseline.json`,
+  `realism/bench/bench.json`.
+

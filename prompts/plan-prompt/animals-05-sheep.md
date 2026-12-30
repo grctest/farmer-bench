@@ -93,7 +93,7 @@ Write results to `prompt_results/entity-readiness/animals/sheep/` under `prompt_
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` is exported and consumed by `src/farmbench/engine/livestock-health.ts` welfare gates; `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` is a new public alias for the herd movement cap.
+New/renamed symbols: `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` is exported and consumed by `src/farmbench/engine/livestock-health.ts` welfare gates; `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` is the herd movement cap.
 Changed files: `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-cohorts.ts`.
 Resolved (verified in current source; do not re-report as open):
 - SH-02 (formerly High, sheep/mineral-mix copper risk) is resolved by the live pre-feed domain alert in `observe-alerts.ts`.

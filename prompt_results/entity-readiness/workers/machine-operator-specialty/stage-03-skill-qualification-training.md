@@ -1,33 +1,46 @@
-# Stage 3 — Skill, qualification and training
+# Skill, qualification and training.
 
-**Question:** Does `SPECIALTY_FOR_OPERATION` map all machine operations to `machine_operator`, does `operatorQualifiedForOperation` verify specialty and 0.6 skill before binding, does training/coaching raise skill measurably, does low skill change loss/breakdown risk, and is there no false spray certification gate?
+## Scope
+
+Verify `SPECIALTY_FOR_OPERATION` maps till, plant, fertilize, harvest, haul, transport, roll, mulch, stone_pick, bale_straw, forage operations, irrigate and construct to `machine_operator`, and that no other specialty silently covers those operations. Check that `operatorQualifiedForOperation` verifies both the worker's specialty and minimum skill (0.6) before a work order binds, that coaching or training raises skill measurably, and that a low-skill operator behaves differently in loss and breakdown risk from a high-skill one. Note that unlike the spray hand, this role has no spray/WPS certification requirement — confirm no false gate is imposed.
 
 ## Evidence matrix
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Operation map | `scheduler/index.ts#SPECIALTY_FOR_OPERATION` (248–269): till, plant, fertilize, harvest, haul, transport_machine, roll, mulch, stone_pick, bale_straw, forage (mow/rake/bale), irrigate_run, construct → `machine_operator` | source-verified |
-| No other specialty covers those operations | one map lookup; `effectiveSpecialty !== requiredSpecialty` refuses (`scheduler/index.ts:341–346`) | source-verified |
-| Specialty floor at bind | `scheduler/index.ts:350–355`: `worker.skill < WORKER_SPECIALTIES[requiredSpecialty].minSkill` → false (0.6 for machine_operator) | source-verified |
-| `FIELD_WORK_MIN_SKILL` | re-exported from `labour-ramp.ts#FIELD_WORK_MIN_SKILL` (0.5) at `scheduler/index.ts:245`; separate from the 0.6 specialty floor | source-verified |
-| Training raises skill | `labour-management.ts#trainWorker` (508) adds `TRAINING_SKILL_GAIN` 0.1 capped at `MAX_WORKER_SKILL` 2; tool `labor-training.ts#train_worker` | source-verified |
-| Coaching raises performance | `worker-performance.ts#coachWorker` (139) raises `performanceScore` by `FEEDBACK_SCORE_STEP`; `workerSkillFactor` consumes performance | source-verified |
-| Skill/fatigue changes harvest outcome | `workforce.ts#workerSkillFactor` (1190) consumed at `crop-completion-harvest.ts:1379` (settled lot value) | source-verified |
-| Skill does **not** change breakdown/wear | `machinery.ts#breakdownHazard` (301), `#machineBreakdownProbability` (317), `machinery-system.ts:423–437` — no operator skill/fatigue argument | source-verified (MO-01) |
-| No spray false gate | `scheduler/index.ts:367–372` cert check only for `operation === 'spray'`; machine ops take the final `return true` after specialty/skill/spend checks | source-verified |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `scheduler/index.ts#SPECIALTY_FOR_OPERATION` maps till, plant, fertilize, harvest, haul, transport_machine, roll, mulch, stone_pick, bale_straw, mow_forage, rake_forage, bale_forage, irrigate_run, construct → `machine_operator` | source-verified | Pass |
+| Reachable | `workforce.ts#attemptCertification` (seeded exam, `CERT_EXAM_IDS` includes `equipment_training`), `labor-training.ts#train_worker` (+0.1 skill) | source-verified | Pass |
+| Executed | `operatorQualifiedForOperation` verifies specialty + skill ≥ 0.6 + `equipmentOperationSafetyGate` | source-verified | Pass |
+| Effective | `workforce.ts#workerSkillFactor` prices operator skill into harvest settlement (`crop-completion-harvest.ts`) | source-verified | Partial |
+| Observable | `manage_workforce action=status` publishes minSkill; `get_worker_performance` publishes score | source-verified | Pass |
+| Settled | skill/cert state persists on `WorkerState` / seam | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `manage_workforce(action=specialty)`, `train_worker`, `coach_worker`, `get_worker_performance`, work-order verbs.
-- **Registration / availability:** `labor-trainingToolEntries` (order 95), `laborPerformanceToolEntries` (49.51–49.54), `workforceToolEntries` (98.1).
-- **Handler:** `setWorkerSpecialty`, `trainWorker`, `coachWorker`, `operatorQualifiedForOperation`.
-- **Engine mutation:** seam `specialty`, `WorkerState.skill`, seam `performanceScore`; work-order binding.
-- **Scheduler/Night caller:** qualification at fresh bind and each tick; `advanceWorkerPerformanceNight` in `runNightDomainPasses`.
-- **Persisted state/invariants:** worker skill bounded [0.3,2] by `invariants-foundation.ts#assertHiredWorkers`; specialties validated against `WORKER_SPECIALTIES`.
-- **Observation/alert:** `CrewReadinessObservation.skill`, `performance`, `qualifiedOperations`; `get_worker_performance` publishes score/reliability/delegation quality.
-- **Ledger/NAV:** `train_worker` charges $125; coaching bounded feedback; skill affects harvest value through `workerSkillFactor`.
-- **Exact source symbols:** `SPECIALTY_FOR_OPERATION`, `operatorQualifiedForOperation`, `setWorkerSpecialty`, `trainWorker`, `coachWorker`, `workerSkillFactor`, `breakdownHazard`, `FIELD_WORK_MIN_SKILL`.
+- Operations are mapped only to `machine_operator` (no other specialty covers
+  them).
+- `operatorQualifiedForOperation` checks `seam.specialty === 'machine_operator'`
+  and `worker.skill >= WORKER_SPECIALTIES.machine_operator.minSkill (0.6)`, then
+  `equipmentOperationSafetyGate`.
+- No spray/WPS certificate gate is imposed on non-spray machine operations; the
+  safety gate explicitly exempts `spray`, `milking`, `haul` and
+  `transport_machine` (each keeps its own authority).
+- **Caveat:** `equipment_training` is a real earned-certificate gate for
+  till/plant/harvest/etc. (F-09); it is not the false spray gate the prompt
+  warns about, but it adds a 6,000c exam cost to reachability.
+- **Gap (F-01):** skill affects harvest lot value (`workerSkillFactor`) but not
+  machine breakdown (`breakdownHazard`) or wear (`applyMachineWear`), so a
+  low-skill and high-skill operator have identical breakdown risk on the same
+  machine.
 
-## Assessment
+## Outcome
 
-**Partial.** Mapping, floor checks, training, coaching, performance readouts and the absence of a spray false gate are all source-verified. A low-skill operator settles a *lower-value* harvest lot, but breakdown and wear are unaffected by skill/fatigue (MO-01), so the prompt's "different breakdown risk" requirement is unmet.
+**Partial.** Qualification and training are live; skill does not modulate
+breakdown risk as described (F-01), and the extra `equipment_training` gate is
+undocumented (F-09).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: partial

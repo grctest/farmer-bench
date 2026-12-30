@@ -1,30 +1,40 @@
-# Stage 3 — Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# 3. Best and worst field conditions (trafficability, mud, frost, wear, fuel)
 
-**Stage verdict: Fully functional.** Best (dry, trafficable, low wind, current calibration) and worst (mud ≥0.85 water fraction ×2.5, frozen <2 °C ×1.6, forced untrafficable ×1.5, high wind drift) conditions are all applied by live callers to persisted wear, fuel and gating.
+## Scope
+
+Best: dry, trafficable field, low wind, current calibration. Worst: mud water fraction ≥ 0.85 (wear ×2.5), frozen ground < 2 °C (×1.6), forced untrafficable (×1.5), high wind drift. Confirm `applyMachineWear` maths, cold `wearFactor` 4 vs warm 0.5, `machineGrounded`/`GROUNDED_CONDITION`, and `machineFuelBurnL` at 12 L/h against the 400 L tank.
 
 ## Evidence matrix
 
-| Check | Source symbol | Finding / evidence class |
-|---|---|---|
-| Wear formula | `engine/machinery.ts#applyMachineWear` (#265): `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1+overloadUplift))`; overload uplift is 0 for a sprayer (no loader load) | Confirmed — `source-verified` |
-| Weather multiplier | `machinery.ts#weatherWearMultiplier` (#179): `MUD_WEAR_MULTIPLIER=2.5` at water fraction ≥ `MUD_WEAR_WATER_FRACTION=0.85` (#159), `FROZEN_WEAR_MULTIPLIER=1.6` below `FROZEN_WORK_TEMPERATURE_C=2` (#161), `FORCED_WORK_WEAR_MULTIPLIER=1.5` with `trafficOverride` (#173) | Confirmed — `source-verified` |
-| Cold-season wear | `machinery.ts#COLD_WEAR_MULTIPLIER=4` (#167) used in `machinery-system.ts:439` `(freezing ? 4 : 0.5) × (1+fuelQualityUplift)`, fed into `applyMachineWear` at #497/#518 | Confirmed — `source-verified` |
-| Grounding | `machinery.ts#machineGrounded` (#722) / `GROUNDED_CONDITION=40` (#651); `machineWorkRateFactor` returns 0 below threshold; `machine-capability.ts:185-196` refuses binding with `repair_machine` hint; `machinery-system.ts:331-...` mid-order grounding pauses work | Confirmed — `source-verified` |
-| Fuel burn | `machinery.ts#machineFuelBurnL` (#1552) computes `round(hours × rate × (1+calibration+terrain+quality uplift) ×100)/100`; sprayer catalog rate 12 L/h; `machinery-system.ts#createMachinerySystem.run` debits via `fuelBurnAgainstReserve` (#413–419, #922) | Confirmed — `source-verified` |
-| Terrain fuel uplift | `machinery.ts#terrainFuelUplift` (#205): mud +0.15, frozen +0.05, forced +0.10 | Confirmed — `source-verified` |
-| Trafficability gate | `weather.md` documents `soil.ts#isTrafficable` (frozen <2 °C or ~95% field capacity); `engine/work-windows.ts#assessWorkWindow` emits `TRAFFICABILITY` with enabling tool `manage_work_windows`/`install_tile`; `tools/registry/field-work.ts#fieldWorkToolEntries` refuses with `WORK_WINDOW_CLOSED` | Confirmed — `source-verified` |
-| Wind / drift | `application-constraints.ts#DRIFT_MIN_WIND_MPH=5` (#18), `#driftOffTarget` (#461), `#complaintLikely` (#469); `weather.ts#driftSetbackDistanceM` widens buffer by `max(0,windMs−5)*6` m; `community.ts#sprayDriftDecision` holds high risk | Confirmed — `source-verified` |
-| Breakdown hazard under neglect/cold | `machinery.ts#breakdownHazard` (#301) is `min(.25, .01+.15×((100−condition)/100)×min(1,hours/10))`; `machineBreakdownProbability` (#317) caps uplifted total at 0.6 | Confirmed — `source-verified` |
+| Trace element | Value (source-verified on 2026-12-29) |
+|---|---|
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear`: `baseWear = hours × wearFactor × 0.1`; `wearPoints = Math.min(5, baseWear × weatherWearMultiplier(weather) × (1 + overloadWearUplift))`; `condition = max(0, condition − wearPoints)` |
+| Weather multipliers | `#weatherWearMultiplier`: mud (`waterFraction ≥ 0.85`, `MUD_WEAR_WATER_FRACTION`) ×2.5; frozen (`temperatureC < 2`, `FROZEN_WORK_TEMPERATURE_C`) ×1.6; `trafficOverride` ×1.5; frozen/mud mutually exclusive; rounded to 4 dp |
+| Weather context | `workWeatherContext` (`machinery-system.ts`) resolves `waterFraction` (soil `waterMm / fieldCapacityMm`) and `temperatureC` (soil temp, else weather mean); `trafficabilityReason` from `soilTrafficabilityReason(soil)` |
+| Cold/warm wear factor | `machinery-system.ts` line ~471: `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER : 0.5) × (1 + fuelQualityUpliftPct) × (1 + foulingUplift)`; `COLD_WEAR_MULTIPLIER = 4` |
+| Grounded gate | `#machineGrounded` = `condition < GROUNDED_CONDITION` (40); `machineWorkRateFactor` returns 0 below 40; `machineCapabilityVerdict` refuses bound work with `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) and the Night wear pass pauses an order mid-pass |
+| Frozen ground pause | `createMachinerySystem` pauses active orders on a field that turns frozen (`FROZEN_GROUND` notice) unless `trafficOverride` is set; forced work pays the ×1.5 wear and +10% fuel uplift |
+| Fuel burn | `#machineFuelBurnL(hours, rateLPerHour, calibrationUplift, terrainUplift, qualityUplift)`; `fuelRateLPerHour` uses catalog `fuel_l_per_hour` = 12 for `sprayer_self_propelled`; tank capacity `400` (`fuelCapacityL`) |
+| Fuel draw/outage | `#fuelBurnAgainstReserve` keeps `FUEL_TANK_RESERVE_L` (5 L) floor; a dry burn stops the machine and pauses the order (`dry` set → `pauseWorkOrder('machine refuel — tank dry')`); `machineCapabilityVerdict` refuses `FUEL_EMPTY` with `enablingTool: 'refuel'` |
+| Drift/wind | `sprayDecisionWeather` (from `crop-operations.ts`) supplies wind; `driftSetbackDistanceM` widens the buffer; `driftDepositionFactor` pays 0 downwind; `sprayDriftDecision`/`DRIFT_RISK_TOLERANCE` (0.35) in `application-constraints.ts`; `checkApplicationLabel` returns `WIND_SPEED`/`DRIFT_OFF_TARGET` |
+| Observation | `get_field_status` / `get_machinery_status` publish `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`, `usableFuelL`, `lowFuelReserve`, `grounded`, `freezing`, cold-start risk |
+| Invariants | `invariants-extra.ts` validates machine maintenance fields and conditions |
 
-## Complete trace
+## Gate verdicts
 
-- **Public tool / schema.** No condition-specific sprayer tool; conditions are consumed by `spray_field` creation/activation and the machinery Night pass. `trafficOverride` is an order effect field that the work-order tool can stamp (`scheduler.md#Work orders`).
-- **Registration / availability.** Governing helpers are engine-internal pure functions; the gating tools (`spray_field`, `manage_work_windows`, `refuel`) are registered once.
-- **Handler → engine mutation.** `createSprayWorkOrder`/`activateOperationWorkOrder` compute the capability verdict; `machinery-system.ts#createMachinerySystem.run` resolves the operating order for each machine, computes burn, wear, breakdown and fuel draw, and stamps `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`, `outOfService`, `readyTick`.
-- **Scheduler / Night caller.** `createMachinerySystem` is assembled by `engine/systems.ts#createStandardSystems` and run in canonical tick order; `createSchedulerSystem` posts fuel cost from `dieselQuoteCentsPerL` and gates completion.
-- **Persisted state / invariants.** `machine.condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`, `coldStartRiskPct`, `appliedWearMultiplier`; `state/invariants.ts` non-negative sweeps and `assertFieldChemicalState` bound chemical pressures (#1568, #214).
-- **Observation / alert.** `get_machinery_status` publishes `grounded`, `fuelTankL`, `fuelReserveL`, `usableFuelL`, `coldStartRiskPct`, `mudWorkHours`; `WORK_WINDOW_CLOSED`, `FUEL_RESERVE_LOW`, `MACHINE_COLD_EXPOSURE` notices carry enabling tools.
-- **Ledger / NAV settlement.** `withRecomputedResale` re-prices the machine on every condition write; scheduler/ledger posts fuel and wear costs; scoring folds resale into machinery NAV.
-- **Exact source symbols.** `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#terrainFuelUplift`, `#breakdownHazard`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineFuelBurnL`, `#COLD_WEAR_MULTIPLIER`.
+- **Exposed**: yes (weather/trafficability derive from existing state; no caller input).
+- **Reachable**: yes.
+- **Executed**: yes — Night wear pass and dispatch gates read the same `MachineWeatherContext`.
+- **Effective**: yes — mud/frost/override change persisted condition, fuel draw and order status.
+- **Observable/recoverable**: yes — `MACHINE_GROUNDED`, `FROZEN_GROUND`, `FUEL_EMPTY`, `lowFuelReserve` disclosures and enabling tools.
+- **Settled/durable**: yes — condition/fuel/odometer persisted under `machinery.machines`.
+- **Repeatable/economical**: static only.
 
-No open findings. All worst-case multipliers are reachable from current source (`source-verified`), and none is a dead helper with no live caller.
+## Stage verdict
+
+**Fully functional (static)**.
+
+## Findings
+
+None specific to this stage beyond SP-04 (`working_speed_kph` null) listed in [findings-and-fixes.md](findings-and-fixes.md).
+

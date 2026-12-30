@@ -1,38 +1,47 @@
-# Stage 5: Operation, capacity, buffers and refuelling
+# 05 — Operation, capacity, buffers and refuelling
 
-**Stage verdict: Fully functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+Fixed asset with no travel queue, a finite application window and water/fuel buffers. Verify `refuel` draws from the 2000 L yard tank with a 5 L reserve, diesel quote vs delivered price (15¢/L + bulk tiers at 500 L/1000 L), 20¢/L elevator pump, and that a depleted buffer gates the pass with an actionable refuel path and integer litres/cents with no caller-controlled price.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | `refuel` registered once (order 73) with complete schema |
-| Reachable | PASS | phase `M/A/E`; machine exists; yard or pump source validated |
-| Executed | PASS | handler draws tank FIFO, schedules shortfall, posts ledger |
-| Effective | PASS | `fuelTankL`, `winterDiesel`, inventory and cash change; capacity/reserve enforced |
-| Observable and recoverable | PASS | `lowReserve`/`usableL`/`fuelReserveL` in status; `FUEL_RESERVE_LOW`, `POWER_UNIT_REQUIRED`, `TANK_CAPACITY`, `INSUFFICIENT_FUNDS` codes |
-| Settled and durable | PASS | balanced ledger postings; once-keyed fuel delivery; invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed multi-pass refuel/fuel-price run executed |
+| Capacity buffer | `src/farmbench/engine/water-rights.ts#wellCapacityMm` (× 1440, condition, drought cut) and `pumpedTodayLitres`; `checkIrrigationFeasibility` clamps to `remainingCapacityMm` and refuses `WELL_CAPACITY_EXCEEDED` with `suggestedMm` + remedies | source-verified |
+| Application window | `irrigate_field` enforces `mm ∈ (0,100]`; one pass per order; `WINTERISATION_DEADLINE_DAY = 280` and freeze gates bound the season | source-verified |
+| Yard tank | `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L = 2000`; `refuel` (order 73, phase `M/A/E`) draws FIFO from yard stock and schedules next-morning delivery for a shortfall | source-verified |
+| Machine tank | `MACHINE_LAY_UP`/`catalogFuelStamp` stamps `fuelCapacityL = 100`, `fuelTankL = 100`; `refuel(machineId)` fills up to capacity, `TANK_FULL` when full | source-verified |
+| Reserve floor | `FUEL_TANK_RESERVE_L = 5`; `fuelBurnAgainstReserve` never burns below 5 L; `lowFuelReserveObservation` exposes `usableL`, `lowReserve`, `FUEL_RESERVE_LOW` alert | source-verified |
+| Diesel quote | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`: catalog diesel base (fallback `DIESEL_PRICE_CENTS_PER_L = 120`), supply-shock multiplier, macro coupling | source-verified |
+| Delivered price | `deliveredFuelPriceCentsPerL`: `(diesel + 15) × (1 − bulkRate)`; `FUEL_BULK_DISCOUNT_TIERS`: 5% at ≥1000 L, 2% at ≥500 L (no stacking) | source-verified |
+| Elevator pump | `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20` added for `source: 'pump'`; `refuel` posts `fuel_expense`/`cash` at `fill * (diesel + 20)` | source-verified |
+| Integer quantity | `refuel` fills `Math.min(litres, space)` and rounds tank litres to 2 dp; costs rounded cents; `fuelDeliveryCostCents` requires safe-integer litres | source-verified |
+| No caller price | `refuel`, `buy_machine`, `irrigate_field` ignore caller-supplied price labels (`IGNORED_SELL_MACHINE_PRICE_KEYS`, `dealerQuote.ignoredArgs`); fuel price is state/catalog derived | source-verified |
+| Depleted-buffer gate | machinery loop `fuelDraw.dry` pauses an order that cannot cover fuel; `refuel` returns `TANK_FULL`, `INSUFFICIENT_FUNDS` (with `borrow_operating_line`), `POWER_UNIT_REQUIRED` | source-verified |
+| Water buffer | refusal codes `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `NO_WATER_RIGHT` name the enabling tool (`buy_water_right`, `irrigate_field`) | source-verified |
+| Observation | `get_machinery_status` publishes `fuelTankL`, `usableL`, `fuelReserveL`, `pumpRateLPerHour`, `coldStartRiskPct`; `get_observation` field water block | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** `refuel {machineId?, litres, source:'yard'|'pump', grade?}`; `litres` must be a positive safe integer. `machineId` empty = yard-tank restock (next-morning delivery). Args admitted via `input-schema-fallbacks.ts#fallbackArgKeysFor`.
-- **Registration/availability.** `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (once). `availableToolsForState` admits by phase. No caller-controlled price argument is admitted; `grade` is a request label echoed in `ignoredArgs` for yard draws.
-- **Handler.** `dieselQuoteCentsPerL` reads the catalog diesel base (120¢/L fallback) then supply-shock and macro coupling. Yard path: consume diesel lots FIFO, refuse ungraded lots (`VALIDATION_ERROR` + `get_inventory`), stamp `winterDiesel` only when every drawn lot is winter grade, post `consumedValueCents` as `fuel_expense`/`inventory`, and schedule any shortfall via `orderYardFuel` using `fuelDeliveryCostCents(shortfall, dieselCentsPerL)` (15¢/L delivery + 2% at 500 L / 5% at 1,000 L, no stacking). Pump path: `costCents = fill × (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L=20)`, posts `fuel_expense`/`cash`.
-- **Engine mutation.** `refuelTank` caps at `fuelCapacityL` (pivot 100 L) and returns `TANK_OVERFILL`; `fuelBurnAgainstReserve` keeps 5 L unreachable (`FUEL_TANK_RESERVE_L`). `machineFuelBurnL(hours, 12 L/h, uplifts)` debits burn in the Night machinery pass against `fuelTankL`; a dry tank pauses the bound order without wear/hours.
-- **Scheduler/Night caller.** `machinery-system.ts#createMachinerySystem` calls `machineFuelBurnL` for the bound unit and `fuelBurnAgainstReserve`; `applyFuelReserveNotices` and `applyDeliveryNotices` publish low-reserve/delivery notices. `orderYardFuel` schedules next-morning delivery (respecting `deliveryOutsideHorizon`).
-- **Persisted state/invariants.** `machine.fuelTankL`, `fuelCapacityL`, `fuelGrade`, `winterDiesel`, `inventory` diesel lots, `scheduled` fuel deliveries, `ledger`. Invariants bound tank litres and keep diesel lots graded.
-- **Observation/alert.** `get_machinery_status`: `fuelTankL`, `fuelCapacityL`, `fuelReserveL`, `usableL`, `lowReserve`, `winterDiesel`, `inFuelRegime`, `pumpRateLPerHour` (catalog `fuel_l_per_hour`), `coldStartRiskPct`. `lowFuelReserveObservation` supplies `FUEL_RESERVE_LOW` alert code; `POWER_UNIT_REQUIRED` refuses implements with no on-board tank.
-- **Ledger/NAV settlement.** Yard draw debits `fuel_expense`/credits `inventory` at consumed lot value; pump debits `fuel_expense`/credits `cash`; work-order electricity posts separately at irrigation completion. No caller price; all cents integral from state-derived quotes.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `refuel`, `buy_machine`, `irrigate_field`, `get_machinery_status` once each with complete schemas |
+| Reachable | Pass — `refuel` is `machinery` domain; the pivot's 100 L tank is reachable from the 2000 L yard tank |
+| Executed | Pass — `refuel` debits cash and fills; irrigation burns fuel through `machineFuelBurnL` at 12 L/h |
+| Effective | Pass — depleted usable litres pause the pass; price includes delivery + bulk + pump premium |
+| Observable / recoverable | Pass — `FUEL_RESERVE_LOW`, `TANK_FULL`, `INSUFFICIENT_FUNDS` and capacity refusals name the next tool |
+| Settled / durable | Pass — `fuelTankL`, yard stock and ledger persist; fuel expense posts once |
+| Repeatable | Pass — a second refuel/irrigation cycle works; bulk tiers are deterministic |
 
-## Entity-specific checks
+## Notes
 
-- Pivot is a fixed asset: no travel queue; the only burn is the 12 L/h pump from its own 100 L tank. A depleted buffer pauses the irrigation order with `FUEL_RESERVE_LOW`/refuel as the actionable path.
-- `dieselQuoteCentsPerL` (catalog base + shocks + macro) and `deliveredFuelPriceCentsPerL` (15¢/L + bulk tiers) are both live; the pump adds 20¢/L where relevant. Verified constants: `FUEL_DELIVERY_FEE_CENTS_PER_L=15`, `FUEL_BULK_DISCOUNT_TIERS` 500→2%, 1000→5%, `YARD_TANK_CAPACITY_L=2000`, `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L=20`.
-- Litres and cents are integers at the boundary; price keys are not accepted. `TANK_CAPACITY` and `INSUFFICIENT_FUNDS` are non-destructive.
+- The pivot is fixed (no travel queue); `travelSpeedKphFor` / `ATTACH_SWITCH_HOURS` are irrelevant to `irrigate_run`.
+- `machineFuelBurnL` applies a `calibrationUplift` parameter, but the machinery loop passes only `fuelUplift` from `regimeFuelUplift` + `terrainFuelUplift`; stale irrigation calibration bites uniformity (see stage 4), not fuel.
+- One subtlety: `refuel` from the yard draws FIFO and schedules delivery for a shortfall, but the shortfall delivery is recorded and consumed at a later tick; the code reports `shortfall` in its data.
 
-## Findings
+## Stage outcome
 
-- None stage-specific. Over-application visibility via configured rate is tracked at PV-01.
+**Fully functional (technical)** — buffers, refuel pricing and gating are live and caller-proof.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

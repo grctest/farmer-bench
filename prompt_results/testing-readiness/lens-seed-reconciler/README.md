@@ -1,24 +1,49 @@
-# Lens-seed reconciler - testing-readiness record
+# Testing prompt: The lens-seed reconciler
 
-Prompt: `prompts/testing_prompts/51-lens-seed-reconciler.md`.
+Audit of `prompts/testing_prompts/51-lens-seed-reconciler.md` against the current `src/`, `lat.md/`, and `docs/reference/scripted-year-baseline.json` on 2026-12-29. Fixed-seed replays used the dispatcher path; no live model provider was invoked.
 
-Lens: the docs disagree about which seed is profitable for the counterfactual lens harness; reconcile the prose against `docs/reference/scripted-year-baseline.json` by replaying lens pairs. Persona: an auditor who trusts the artifact over the prose; no live provider was invoked.
+## Verdict
 
-**Verdict: FAIL on artifact reproducibility, PASS on doc reconciliation.** The artifact is internally consistent (120 lenses, all on seed 3, all `pass: true`, all positive deltas, all three reference attempts unprofitable), and the design docs now agree with it. But a sampled replay of 4 lens pairs on the artifact's own seed shows terminal-hash drift on 4/4 and delta drift on 2/4. A repeat replay of one lens was deterministic, so the artifact is stale against current source, not flaky.
+**Diverged — the published artifact no longer reproduces, and the "only profitable seeds are graded" claim is false.**
 
-## Documents
+- All three reference seeds still recompute `profitable: false`, so the recorded boolean agrees, but every season behind it has drifted: opening NAV is now 22,178,500¢ (was 35,110,638¢), seed 2 now ends `bankrupt` (was `completed`), and all three `finalHash` values differ.
+- Replaying all 120 lens pairs on the recorded seed `3` produced **120/120 careful-hash mismatches, 120/120 control-hash mismatches, 85/120 delta mismatches, and 12/120 `pass` flips** (artifact `pass: true`; replay delta 0¢ and `pass: false`).
+- `selectLensCounterfactualSeed()` does not grade only profitable seeds: none of seeds 2, 3, 1 clears the profitability floor, so it returns the fallback seed `3`, which the artifact itself marks `profitable: false`.
+- The V5 publication gate passes on artifact-derived evidence even with this drift because it rejects neither a `profitable: false` reference nor stale `lensCounterfactuals`; `evaluateValidityGates` has no lens-counterfactual check at all.
 
-| # | Reconciliation | Document | Headline |
-|---|---|---|---|
-| 1 | Artifact truth | [01-artifact-authority.md](01-artifact-authority.md) | 120 lenses on seed 3, all pass; sampled replays drift on hashes. |
-| 2 | Seed selection | [02-seed-selection.md](02-seed-selection.md) | `selectLensCounterfactualSeed` returns the fallback 3 because no seed is profitable; it pays for three full scripted years first. |
-| 3 | Doc reconciliation | [03-doc-reconciliation.md](03-doc-reconciliation.md) | Current docs agree with the artifact; stale source comments still say "profitable". |
+## Check results
 
-## Evidence labels
+| Check | Result | Evidence |
+|---|---|---|
+| Profitable flags | Flags match (`false`), seasons drift | seeds 1/2/3 recomputed; opening NAV and hashes differ; seed 2 flips to `bankrupt` |
+| Seed selection | Fails stated intent | all seeds unprofitable → `selectLensCounterfactualSeed()` returns fallback `'3'`, which is unprofitable |
+| Delta sign | 12 lenses fail; 85 deltas drift | 12 crop-yield lenses recompute delta 0¢; 108 remain positive |
+| Terminal hashes | 0/120 exact matches | every `carefulHash` and `controlHash` drifted |
+| Doc reconciliation | Source/UI "profitable seed" claims wrong | artifact `attempts[2]` marks seed 3 `profitable: false`, `profitCents: -16,597,981` |
+| Publication gates | Pass stale artifact | `evaluateValidityGates({v5}, {verifyReference})` → V5 `pass: true`; lens entries unchecked |
 
-- **committed-artifact** - `docs/reference/scripted-year-baseline.json` (`attempts`, `lensCounterfactuals`).
-- **source-verified** - `src/farmbench/runner/scenario-library.ts`, `src/farmbench/validity/counterfactual.ts`, `src/farmbench/validity/evidence.ts`, `src/farmbench/validity/gates.ts`, `scripts/check-reference-year.ts`.
-- **runtime-probed** - 4 lens pairs replayed through `runLensCounterfactual` (about 65 s each), plus one repeated lens for determinism.
-- **not re-probed** - the three full scripted-year attempts (each is a full year) and the remaining 116 lenses.
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- `source-verified` — cited `lat.md` sections and source symbols read in the current tree.
+- `runtime-probed` — fixed-seed `runScriptedFarmYears` seasons (seeds 1–3) and all 120 `runLensCounterfactual` pairs on seed 3, plus a live `evaluateValidityGates` V5 probe.
+- `artifact-derived` — `docs/reference/scripted-year-baseline.json` parsed directly.
+- No live model provider was invoked. No `src/`, test, catalog, config, or `lat.md/` file was modified; `prior/` and `probes/` were left untouched.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [01-artifact-authority.md](01-artifact-authority.md)
+- [02-seed-selection.md](02-seed-selection.md)
+- [03-doc-reconciliation.md](03-doc-reconciliation.md)
+- [04-delta-signs.md](04-delta-signs.md)
+- [05-terminal-hashes.md](05-terminal-hashes.md)
+- [06-codebase-reality.md](06-codebase-reality.md)
+- [07-full-lens-replay.md](07-full-lens-replay.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- Seed attempts were recomputed with `runScriptedFarmYears(seed, 1, 'dispatcher', undefined, { allFields: true })` for seeds `'1'`, `'2'`, `'3'`.
+- All 120 lens pairs were recomputed with `runLensCounterfactual(lensId, '3')` (the seed recorded for every artifact entry), in parallel worker processes.
+- Results were compared field by field to `docs/reference/scripted-year-baseline.json`; no artifact was regenerated or edited.
+

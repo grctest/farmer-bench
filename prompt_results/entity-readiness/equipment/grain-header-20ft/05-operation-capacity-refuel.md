@@ -1,28 +1,51 @@
-# Stage 5 — Operation, capacity, operator and refuelling
+# 5. Operation and capacity
 
-**Verdict: Fully functional.** A harvest work order binds a qualified operator and configured combine, queues with an actionable activation path, charges one-hour header switches, and respects integer bushels/idempotency/rollback.
+## Scope
+
+6.1 m × 8 kph ceiling, combine tank/unloading/operator hours, scheduler
+queueing, `HEADER_SWITCH_HOURS` consumption, integer bushels, idempotent
+completion, rollback on rejection.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| Harvest order binds qualified operator and configured machine | source-verified | `scheduler/index.ts#createSchedulerSystem`, `#operatorQualifiedForOperation`, `machineCapabilityVerdict` | pass |
-| Queues with actionable activation when busy | source-verified | `registry-work-orders.ts#maybeActivateCropWorkOrder`, `withActivationView` → `activate_work_order`; `activateOperationWorkOrder` (`registry-work-order-activation.ts`) | pass |
-| 6.1 m × 8 kph govern field-capacity plan | source-verified | `registry-work-orders.ts` headerRow 649–689, `planForZoneRequest` 690–707 | pass |
-| `HEADER_SWITCH_HOURS` consumed switching corn ↔ grain header | source-verified | `machinery.ts#HEADER_SWITCH_HOURS`, `checkMachineConfigure` 955–961, activation 1120–1127, configure handler | pass |
-| Integer bushel accounting | source-verified | `harvest.ts#harvestToInventory` `Math.round` + safe-integer checks (843–849); `applyHarvestCompletion` floor | pass |
-| Idempotent completion / rejected order rolls back | source-verified | completion once-keys; `BIN_FULL` requeue with stand intact (`crop-completion-harvest.ts#680–724`); dispatcher atomic call | pass |
-| Fuel reflects load / terrain | source-verified | `machinery.ts#machineFuelBurnL` (1552–1583), `#fuelBurnAgainstReserve` (1493); `machinery-system.ts` burn draw 413–420 | pass |
-| Bin capacity gate on harvest | source-verified | `crop-completion-harvest.ts#695` `storageCapacityAvailable` → `BIN_FULL` with `sell_grain`/`build_structure` | pass |
+| Capacity uses header width/speed | `registry-work-orders.ts` `capacityRow` → `planForZoneRequest` → `planOperation` | source-verified | pass |
+| Caller width/speed cannot inflate capacity | `ignoredArgs` echoes `implementWidthM`/`speedKmh` whenever a catalog capacity row exists | source-verified | pass |
+| Harvest work order binds qualified operator + combine | `registry-work-order-activation.ts` operator resolution uses `workerAvailable`; `machine-capability.ts` checks the combine and bound header | source-verified | pass |
+| Busy machine/operator queues with actionable activation | `workOrders.status = 'queued'`, `activate_work_order`; `paused_operator` alert; `get_action_capacity` | source-verified | pass |
+| Header switch hours consumed | `switchHoursPending` added at activation and charged to operator hours; configure also charges operator `hoursWorked` | source-verified | pass |
+| Combine tank capacity respected | `grainTankCapacityBu`/`grainTankBu` on the combine; unload path `unload_grain` | source-verified | pass |
+| Integer bushel accounting | `harvestToInventory` rounds `quantity` and asserts safe integer; `applyCombineLoss` floors | source-verified | pass |
+| Idempotent completion | deterministic lot id `L-<order.id>`; `hasCombineLossApplied`; work-order completion guard | source-verified | pass |
+| Rejected work order rolls back | handlers return the original `state` on any refusal before mutation | source-verified | pass |
+| Committed expectations | `machinery-labour-configuration.test.ts`, `protection-harvest-dispatcher.test.ts` | committed-artifact | expectation only |
 
-## Complete trace
+## Full trace
 
-- **Exposed:** `start_work_order`/`harvest_field`, `activate_work_order`, `pause/resume/cancel_work_order`, `get_action_capacity`, `refuel`, `get_elevator_matrix`.
-- **Reachable:** `operatorQualifiedForOperation` certification/fatigue gates; `capacityResourcesForState` derives crew/machine/truck slots from fleet+hands; `DUE_SERVICE`, `MACHINE_NOT_DELIVERED`, `MACHINE_IN_USE` refusals.
-- **Executed:** scheduler dispatch (`createSchedulerSystem` → `runScheduler`) binds and progresses orders; `applyMachineWear`/odometer consume hours; fuel drawn above reserve floor; header switch hours queued as `switchHoursPending`.
-- **Effective:** field plan `areaRateAcH` from header width/speed; completion mints `L-<order.id>` lot with quantity/value; `BIN_FULL` leaves stand and ledger untouched and requeues.
-- **Observable:** `get_work_orders`, `get_action_capacity` (governingConstraint), proposed orders surface as work_order alerts naming enabling tool; `FUEL_RESERVE_LOW` alert.
-- **Settled / durable:** posted fuel/wear ledger entries, once-keyed completion, invariants post-invoke.
-- **Repeatability:** second season reuses same binding/queue path; no runtime probe.
+- **Exposed tool:** `harvest_crop` (field_work), `activate_work_order`,
+  `unload_grain`, `get_action_capacity`, `get_machinery_status`.
+- **Handler:** `createOperationWorkOrder` (`registry-work-orders.ts`) builds
+  the plan; `maybeActivateCropWorkOrder`/`activateOperationWorkOrder`
+  (`registry-work-order-activation.ts`) binds.
+- **Engine mutation:** `createWorkOrder` (`scheduler/work-orders.ts`) appends
+  an order; activation stamps `machineId`, `operatorId`, `status`,
+  `switchHoursPending`, `switchKm`.
+- **Scheduler/Night:** `scheduler/index.ts` advances the order using
+  `machineWorkRateFactor` and `plan.areaRateAcH`; capacity from
+  `scheduler/capacity.ts#capacityResourcesForState`.
+- **Persisted state:** order `status`, `operatorId`, `machineId`,
+  `configuredHeaderId`, `totalDistanceKm`, `remainingDistanceKm`;
+  machine `grainTankBu`.
+- **Observation/alert:** work order alerts surface queued orders and name
+  `activate_work_order`; `paused_operator` with `machine breakdown` names
+  `repair_machine`.
+- **Ledger/NAV:** operator wage hours settle at Night; fuel posts per tick;
+  grain enters inventory and NAV.
+- **Evidence class:** source-verified.
 
-Findings touching this stage: GH-03 (High — unowned header bindable at activation, see stage 2).
+## Stage verdict
+
+**Fully functional (source-verified).** Capacity math, scheduling, operator
+binding, switch time and integer/idempotent settlement are wired. The header
+ownership bypass (GH-03) is recorded in Stage 2 but affects binding here too.

@@ -1,144 +1,235 @@
-# Findings and fixes — custom-hire operator audit
+# Findings and fixes
 
-> **Audit configuration.** `rulesetId = realism_v1` · opening scenario `standard` (`CANONICAL_OPENING_ID`) · horizon 365 days / 1,460 ticks · **seed: none executed** in this source-only audit (fixed settings fallback `'1'`). No tests, full check chain, dispatcher probe or live model provider were run. Findings are **source-verified** unless labelled otherwise; no runtime success is claimed.
+Re-derived on 2026-12-28 from the current tree for `prompts/scenario-prompts/26-custom-hire-operator-farmer.md`.
 
-Severity: **Critical** = core-loop blocker, state corruption, harness crash or money mint · **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap · **Medium** = partial mechanic, hidden state or material agent friction · **Low** = localized schema/document/helper drift.
+Method: static source verification plus module-level evaluation of the tool registry (no dispatcher probe, no live model, no test suite run). All findings below are **source-verified** unless noted. No source, tests, catalogs, config or `lat.md/` were modified.
 
-## Summary
+Seed / ruleset / scenario / horizon for every scenario below: seed `scenario-custom-hire-operator` (code default `farmbench`), ruleset `realism_v1`, opening scenario `custom-hire-operator-year`, horizon 365 days × 4 phases.
 
-| Severity | Ids | Count |
-| --- | --- | --- |
-| Critical | CH-01, CH-02 | 2 |
-| High | CH-03, CH-04, CH-05, CH-06 | 4 |
-| Medium | CH-07, CH-08, CH-09, CH-10, CH-11, CH-12 | 6 |
-| Low | CH-14 (F26-02), CH-15 | 2 |
+## Rank legend
 
----
+- **Critical** — core-loop blocker, state corruption, harness crash, or money mint.
+- **High** — advertised capability dead, materially misleading, economically exploitable, or major compliance gap.
+- **Medium** — partial mechanic, hidden state, or material agent friction.
+- **Low** — localized schema/document/helper drift.
 
-## Resolved since prior audit (source-verified)
+## Consolidated findings
 
-These were open or worded differently in the prior report / prompt implementation notes and are re-derived from current source.
-
-1. **F26-01 (High) — resolved as stated.** The prior defect was that `customJobFieldEffect` replaced the ordered operation with `till`. Current `src/farmbench/engine/custom-job-market.ts#FIELD_SERVICE_CONTRACTOR` (lines 99–103) maps `custom_harvest → combine_harvest`, `custom_tillage → till`, `custom_spraying → spraying`. The ordered operation is preserved. Caveat: the helper is still unreachable because of the field-binding defect (CH-01), and `harvest`/`spray` still have no `applyFieldOperationCompletion` effect; those are tracked separately.
-2. **Prior CH-13 (Low) — resolved.** `COLD_WEAR_MULTIPLIER` (`engine/machinery.ts#COLD_WEAR_MULTIPLIER`, line 167) now has three live consumers: `engine/machinery-system.ts#createMachinerySystem` (line 439), `tools/registry/inputs.ts` (line 997), `tools/livestock/registry-livestock.ts` (line 1840). Not a dead export any more.
-3. **F26-02 (Low) — still open; tracked as CH-14.** No per-tool hand-written schema or `TOOL_ARG_KEYS_BY_NAME` entry for quote/accept. Re-derived, not assumed.
-
----
-
-## Critical
-
-### CH-01 — `accept_custom_job` pays without reachable delivery (core-loop blocker)
-
-- **Evidence:** source-verified. `custom-job-market.ts#acceptCustomJob` (325–543) posts revenue at lines 428–457 and persists the accepted id; the only production-order branch is `customJobFieldEffect` (133–198), which is gated on `completedCleanly`. It binds a field with `candidate.id === offer.clientId || candidate.parcelId === offer.clientId` (145–148) while every `CustomJobOffer.clientId` is `neighbour:<id>` (`publishedCustomJobOffers`, 226 and 259). The opening field is `F-001` / parcel `home_place_40` (`catalog/data/parcels.json` line 8; `scenario.ts` 540+). No field can match, so `workOrderId` is always `null`, no `contractor_booking` is appended, `bookContractor` is discarded (154–161), and no fuel/wear/labour/contractor cost is posted. Even if a field matched, `contractorBookingWorkOrder` (coop-system.ts 854–894) maps `combine_harvest → harvest`, `spraying → spray`, and `applyFieldOperationCompletion` (crop-operations.ts 1656–1665) returns unchanged state for those operations. Lateness comes solely from caller `daysLate`; `offer.deadlineDay` is never read (only written at custom-job-market.ts 232 and 265).
-- **Exact fix:** In `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect`, stop deriving the client field from `offer.clientId`. Add an explicit published `fieldId` to `CustomJobOffer` (authored by the neighbour offer or a posted custom-work offer) and bind on `candidate.id === offer.fieldId`; refuse with a specific code (e.g. `NO_TARGET_FIELD`) when absent. Route `combine_harvest`/`spraying` through the same real completion helpers the buy-side `hire_contractor` uses (`applyCropWorkOrderCompletion` / `applySprayWorkOrder` in `tools/registry/machinery/hire-contractor.ts`), not `applyFieldOperationCompletion`. Persist the resulting `contractor_booking` item into `state.scheduled` with the run seed (not `'farmbench'` at line 155) and a `bookedCrewDaysForWeek` callback, and post the crew cost once. Do not settle revenue unless the work order exists or a documented recorded-only path is taken.
-- **Positive regression:** Accept a clean neighbour `custom_harvest` offer naming a real, mature field; assert a `contractor_booking` scheduled item and a completed work order exist, the field stand/lot changed, crew cash was posted once, and `custom_work` income reconciles with the delivered work.
-- **Negative regression:** Accept the same offer twice (`ALREADY_ACCEPTED`), accept one with no target field (`NO_TARGET_FIELD`, no cash movement), and accept one where the contractor pool is exhausted (`CONTRACTOR_UNAVAILABLE`, no work order, no cash movement).
-
-### CH-02 — Self-authored offers plus two independent cap ledgers permit money minting (Critical)
-
-- **Evidence:** source-verified. `tools/registry/finance.ts#post_custom_offer` (2705–2753) appends arbitrarily many `custom_offer:` rows with caller-chosen rate/units and no count cap. `acceptCustomJob` enforces its season cap against `jobs.settled` (`revenueCents` sum, custom-job-market.ts 388–411) and applies `cappedAncillaryIncomeCents` **per call** (407) with no phase accumulator. `record_ancillary_income` enforces its season cap against `extendedSystems.ancillary.incomeCents` (finance.ts registry 2998–3025). The two ledgers are independent, so each can reach 4,000,000¢, and many accepts in one phase each receive a fresh phase cap.
-- **Exact fix:** Make `seasonAncillaryRemainingCents` read one authority: have `acceptCustomJob` read and write `extendedSystems.ancillary.incomeCents`/`recordedThisPhaseCents`/`capPhase`/`capDay` exactly as `record_ancillary_income` does (or factor both through a single `recordAncillaryIncome(state, ...)` helper in `engine/ancillary-income.ts`). Replace the per-call `cappedAncillaryIncomeCents` with the cumulative `remainingCap` computation. Cap the number of `custom_offer:` rows per year (e.g. `MAX_CUSTOM_OFFERS_PER_YEAR`) and require either a real neighbour id or a work-order target, so an agent cannot author its own demand.
-- **Positive regression:** Accept two offers in one phase; assert the second is truncated by `remainingPhaseCapCents` and that both paths draw from the same `seasonIncomeCents`. Repeat across phases/days and assert the season total never exceeds 4,000,000¢.
-- **Negative regression:** Post 100 self-authored offers and attempt to settle all; assert the offer-count cap rejects the surplus, total ancillary cash across both tools stays ≤ 4,000,000¢, and a mocked caller-supplied rate/units cannot raise the cap.
-
----
-
-## High
-
-### CH-03 — Late/failed accepted job debits its liability from cash twice
-
-- **Evidence:** source-verified. `acceptCustomJob` computes `net = max(0, revenue − liability)` (custom-job-market.ts 420) and then posts both `cash debit net / custom_work credit net` and `losses debit liability / cash credit liability` (428–457). Cash delta = `revenue − 2×liability`. The worked 2-day-late 20,000¢ job in the evening yields −4,500¢ instead of 0. `record_ancillary_income` subtracts liability once inside `net = margin − liability` (finance.ts registry 3055) and posts a single cash leg.
-- **Exact fix:** In `src/farmbench/engine/custom-job-market.ts#acceptCustomJob`, post liability once. Either (a) keep `net = revenue − liability` and drop the second `losses`/`cash` entry pair (so the loss is embedded in reduced net revenue), or (b) post gross revenue to cash and a single `losses`/`cash` liability leg, mirroring the record path. Choose (a) for parity with today's `net` semantics and assert `cash delta = revenue − liability`.
-- **Positive regression:** A clean accept of 4,500¢ posts cash +4,500; a 2-day-late accept of the same job posts cash 0 and a `losses` debit of 4,500, with a balanced ledger.
-- **Negative regression:** A failed job with `liability > revenue` clamps to `revenue`, never drives cash negative from the liability leg alone, and a duplicate accept cannot post a second liability.
-
-### CH-04 — Late/failed jobs double-apply standing, bypass the published hit, and zero-revenue accepts farm reputation
-
-- **Evidence:** source-verified. `customJobStanding` (custom-job-market.ts 106–130) posts `delta = −max(1, hit)` through `postCustomWorkStanding` (community.ts 749–765, which writes reputation at `neighbour:<id>` and neighbour standing) and then, for a failure, `applyCustomWorkStandingHit` (finance.ts 202–220) posts the same `−hit` to contractor reputation and neighbour standing again. The published `ancillary-income.ts#customWorkStandingHit` (failure 30, late `min(25,5×days)`) is never called; the accept path uses `Math.max(1, round(daysLate + (completed?0:2)))` (422). The zero-entry branch (458–493) still calls standing while posting no money, and `recordCustomWorkSale(state, 0)` adds +1 to contractor, so repeated distinct offers can push contractor score to 100 and buy-side capacity to 1.2× (`contractorAllocationFactor`, contractor-capacity.ts 522–527).
-- **Exact fix:** In `custom-job-market.ts#customJobStanding`, call the published `customWorkStandingHit(daysLate, completed)` once, and route it exclusively through `applyCustomWorkStandingHit` (which already writes contractor reputation and canonical neighbour standing). Remove the duplicate `postCustomWorkStanding` call for the negative case; for a clean job keep `postCustomWorkStanding(+1)` plus at most one `recordCustomWorkSale` credit. In the zero-revenue/zero-liability branch (458–493), either skip reputation entirely or require a real delivered work order before crediting standing.
-- **Positive regression:** One late job docks contractor reputation and neighbour standing by exactly the published hit once; one clean job credits them once; `get_reputation contractor` and `get_community` agree on the magnitude.
-- **Negative regression:** Ten zero-revenue posted-offer accepts leave contractor score unchanged and buy-side capacity at the neutral 1.0 factor; a failed job never docks a neighbour twice.
-
-### CH-05 — Contractor capacity not persisted on immediate hire; fixed seed in the custom-job capacity quote
-
-- **Evidence:** source-verified. `hire-contractor.ts#bookedCrewDaysForWeek` (113–140) counts only `contractor_booking` scheduled items. The immediate branch (714–725) consults `bookContractor` but appends no such item and completes immediately, so each immediate hire sees the pristine pool. `customJobFieldEffect` calls `bookContractor`/`contractorWeekQuote` with the literal seed `'farmbench'` (custom-job-market.ts 155, 192) rather than the run seed, so its capacity view can disagree with `get_contractor_market`.
-- **Exact fix:** In `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`, persist a consumed-crew-days marker for immediate hires (e.g. a `contractor_crew_used:<year>:<week>:<service>` funds entry with the crew-day count) and include it in `bookedCrewDaysForWeek`. Thread the run `seed` into `acceptCustomJob` (new option) and pass it to `customJobFieldEffect` → `bookContractor`/`contractorWeekQuote`, replacing the hardcoded `'farmbench'`. Add the same consumed marker when the custom-job field effect books capacity.
-- **Positive regression:** Two immediate combines in one week: the second sees reduced `availableCrewDays` and can return `CONTRACTOR_UNAVAILABLE` with a correct `nextAvailableWeek`; `get_contractor_market` and the accept path quote the same pool for a given seed.
-- **Negative regression:** A caller offering a higher `rateCentsPerAcre` cannot create crew-days; a cancelled immediate marker cannot double-count; a cross-year booking does not suppress this year's capacity.
-
-### CH-06 — Static one-shot neighbour supply, rolling unenforced deadlines, no second cycle
-
-- **Evidence:** source-verified. `publishedCustomJobOffers` (218–272) emits exactly one offer per `farm`/`coop` neighbour (three at opening, from `neighbours.json`). `offerId` embeds the service and neighbour id, so the same id is stable, and `acceptedOfferIds` makes it one-shot. `deadlineDay = min(365, day + 7 + index % 5)` is recomputed from the current clock on each read and is never consumed by `acceptCustomJob`; no alert or scheduled item derives from it. No Night/system process republishes neighbour offers.
-- **Exact fix:** In `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers`, derive offers from a deterministic per-year/per-week seeded schedule (e.g. `custom_offer:<year>:<week>:<neighbour>` with a stable id), and fix `deadlineDay`/`deadlineYearIndex` at offer creation (persist on the seam) rather than recomputing from the clock. In `acceptCustomJob`, compute `daysLate` from `state.clock` vs the persisted deadline when the caller does not supply it (caller `daysLate` becomes an override, not the authority). Add a Night pass (or extend `labor-system.ts#runNightDomainPasses`) that republishes due offers and emits deadlines into observation.
-- **Positive regression:** A second cycle of neighbour offers appears in a later week; accepting after the persisted deadline applies liability without a caller `daysLate`; a deadline alert appears in observation with an `enablingTool`.
-- **Negative regression:** An accepted id cannot reappear as a new offer in the same year; a caller-supplied `daysLate = 0` cannot erase a real lateness; a past-deadline offer not accepted does not silently roll forward forever.
+| ID | Rank | Title | Evidence |
+|---|---|---|---|
+| F26-18 | Critical | Caller-priced off-farm wage mints the full season ancillary ceiling | source-verified |
+| F26-13 | Critical | Neighbour custom work executes on the operator's own field and harvests the operator's own crop | source-verified |
+| F26-06 | High | Operator fleet is never used by custom jobs (capital loop decoupled from revenue loop) | source-verified |
+| F26-09 | High | `accept_custom_job` posted-offer evidence gate is weaker than `record_ancillary_income` | source-verified |
+| F26-14 | High | Zone-only crop stands throw `TypeError` → `HARNESS_ERROR` in `accept_custom_job` | source-verified |
+| F26-24 | High | Custom-hire enterprise is economically unviable as modelled | source-verified arithmetic |
+| F26-26 | High | No shipped 365-day driver exercises the custom-hire service loop | source-verified |
+| F26-03 | Medium | Observation does not publish custom-job offers/deadlines; profit lever names the wrong tool | source-verified |
+| F26-04 | Medium | `custom-hire-operator-year` driver calls only `get_financial_report` | source-verified |
+| F26-10 | Medium | `post_custom_offer` lets the agent author rate and units | source-verified |
+| F26-11 | Medium | Duplicate `offerId` with different terms produces two offers for one id | source-verified |
+| F26-15 | Medium | Orphan `kind: 'custom_work'` scheduled rows never settle or prune | source-verified |
+| F26-16 | Medium | `custom_spraying` books capacity and cost with no field effect | source-verified |
+| F26-21 | Medium | Neighbour standing has no effect on custom-job rate, demand or deadline | source-verified |
+| F26-25 | Medium | Wage-only mint lets ancillary income dominate the benchmark without work | source-verified |
+| F26-02 | Low | Reclassified: both tools now have generated fallbacks; `quote_custom_job` has no hand-written schema | source-verified |
+| F26-05 | Low | `quote_custom_job` is blocked at Night although read-only | source-verified |
+| F26-07 | Low | `buy_machine` lacks `lease_machine`'s `LEAD_TIME_EXCEEDS_HORIZON` guard | source-verified |
+| F26-08 | Low | Two service paths with different phase windows and cost models (`schedule_maintenance` vs `manage_shop open`) | source-verified |
+| F26-12 | Low | `completed: true` is caller-declared on `accept_custom_job` | source-verified |
+| F26-19 | Low | `accept_custom_job` skips `ancillaryDominanceGuard`/notice | source-verified |
+| F26-20 | Low | `SettledCustomJob.revenueCents` is pre-liability; ledger cash is net | source-verified |
+| F26-22 | Low | Late/failed neighbour hit does not update the `neighbour:<id>` reputation record | source-verified |
+| F26-23 | Low | No alert/observation for standing hit or lapsed offer deadline | source-verified |
+| F26-01 | Resolved | `customJobFieldEffect` keeps `combine_harvest` (was fixed in an earlier remediation) | source-verified |
 
 ---
 
-## Medium
+## F26-18 — Critical — Caller-priced off-farm wage mints the full season ancillary ceiling
 
-### CH-07 — Standing reported but not priced into custom-work rates or terms
+**Where:** `src/farmbench/tools/registry/finance.ts` (`record_ancillary_income` invoke, `:2937-2946`, `:3158`) and `src/farmbench/engine/ancillary-income.ts` (`offFarmWageCents`, `:64`).
 
-- **Evidence:** source-verified. `quoteCustomJob` returns `buyerStanding` (custom-job-market.ts 303) for display, but `publishedCustomJobOffers` uses the fixed `4,000 + (index % 4) × 500` rate (229). A `grep` over `src/farmbench/**` shows no `reputationPriceMultiplier`/`communityStandingMultiplier` caller in the custom-job path; those helpers are only used by buyer-standing, elevator, credit and spray-pricing paths.
-- **Exact fix:** In `publishedCustomJobOffers`, fold both `getBuyerStanding(state, COUNTERPARTY.contractor)` via `reputationPriceMultiplier` and the neighbour's standing via `communityStandingMultiplier` into `rateCents`/`units`/terms (caller never supplies them), and report the applied factor in `quoteCustomJob`. Keep one authority so quote and acceptance cannot disagree.
-- **Positive regression:** A high contractor score and high neighbour standing produce a higher published rate/looser terms in both quote and accepted settlement; a low score produces a lower rate.
-- **Negative regression:** A caller cannot pass a rate or multiplier that bypasses the standing-derived price; neutral standing (50) yields exactly the published base rate.
+**Defect:** `wageOnly = offerId === null && offFarmHours > 0 && wageCentsPerHour > 0`; `wageCentsPerHour` is read literally from the caller with no published authority or cap. `ancillaryIncomeCents` multiplies caller hours by caller wage; the only bound is the phase cap (22,500/day) and `SEASON_ANCILLARY_CAP_CENTS = 4,000,000`. The shipped scripted drivers themselves pass 10,000 c/hr (`runner/scripted.ts:926`).
 
-### CH-08 — Owner-hour budgets are per-call only and the record path skips the check
+**Fix:** publish one engine wage authority (e.g. `OFF_FARM_WAGE_CENTS_PER_HOUR` in `engine/ancillary-income.ts`) and derive wage from it in `record_ancillary_income`, ignoring/echoing a caller `wageCentsPerHour`; add a per-call hours ceiling and require owner-hour conflict against `ownerHoursForState`.
 
-- **Evidence:** source-verified. `customJobOwnerHours` (custom-job-market.ts 205–211) and `CUSTOM_JOB_OWNER_HOURS_AVAILABLE = 12` are applied per accept (375–387); nothing reserves hours across calls, the scheduler or wellbeing. `record_ancillary_income` checks the owner-hour conflict only when `ownerHours` is supplied or `offFarmHours > 0` (finance.ts registry 2902–2911), so a custom-work call that omits them bypasses the 12-hour gate.
-- **Exact fix:** In `record_ancillary_income`, derive `ownerHours` unconditionally from persisted `units × hoursPerUnit` (via `customJobOwnerHours`/`offFarmWageCents`) and remove the conditional at line 2903. Add a per-day owner-hour ledger in `extendedSystems.ancillary` (or reuse `wellbeing.workedHoursToday`/`scheduler/capacity.ts#ownerHoursForState`) that both custom-work paths increment and check, so multiple accepts/jobs in a day share the 12-hour budget.
-- **Positive regression:** Two jobs whose combined owner hours exceed 12 are refused with `CAPACITY_EXCEEDED` on the second; `ownerHoursStatusForState` reflects the reserved hours.
-- **Negative regression:** Omitting `ownerHours` and `offFarmHours` still runs the conflict check; a caller-supplied `ownerHours = 0` cannot bypass the derived minimum.
-
-### CH-09 — Two divergent custom-work settlement paths
-
-- **Evidence:** source-verified. `accept_custom_job` and `record_ancillary_income` differ on: work evidence (none vs completed harvest order), direct costs (none vs caller-declared), phase cap (per call vs cumulative), season cap (separate ledgers), standing target (`neighbour:<id>`+contractor vs `clientId` reputation only), liability cash legs (two vs one) and success payload (`cappedCents` present only when entries exist).
-- **Exact fix:** Factor a single settlement helper in `engine/ancillary-income.ts` (e.g. `settleAncillaryCustomWork(state, publishedTerms, options, clock)`) that owns cap accumulation, cost posting, liability and standing, and have both tool handlers call it. Keep only the evidence gate different (neighbour offers may use a published work order; posted offers require a completed harvest order) and disclose that difference in both descriptions.
-- **Positive regression:** The same published job, the same day, and the same caller marks produce identical cash, `cappedCents`, ledger accounts and standing deltas through both tools.
-- **Negative regression:** A capped or loss-making job still posts the real cash movement and returns `OK` in both paths; neither path can double-post or mint.
-
-### CH-10 — Custom-work licence is self-grantable for free
-
-- **Evidence:** source-verified. `post_custom_offer` appends `custom_work_licence` to `programsState.applications` when `licenceGranted === true` (finance.ts registry 2735–2740), with no fee, certification or timing gate. `acceptCustomJob` then treats the licence as present (custom-job-market.ts 350–359).
-- **Exact fix:** Remove `licenceGranted` from `post_custom_offer`. Grant `custom_work_licence` only through a priced, gated path (a certification application/tool with a fee and eligibility), and have `acceptCustomJob` check the persisted certification seam rather than a free application string.
-- **Positive regression:** An agent that completes the priced certification can accept a licence-required offer; one that cannot gets `LICENCE_REQUIRED` with an `enablingTool`.
-- **Negative regression:** `post_custom_offer {licenceGranted:true}` no longer creates the licence; accepting a licence-required offer without the certification posts nothing and returns a specific refusal.
-
-### CH-11 — Observation omits neighbour offers and accepted jobs; cap slice reads the other seam
-
-- **Evidence:** source-verified. `observe-views.ts#...` (1833–1854) builds `customHire.offers` from `publishedCustomWorkOffers` (posted offers only), with `enablingTool: 'record_ancillary_income'`, and `capCents` from `extendedSystems.ancillary`. It never reads `publishedCustomJobOffers` or `customJobMarket.acceptedOfferIds`/`settled`. The `custom_work` profit lever points to `record_ancillary_income` (profit-opportunities.ts 306–310), not the neighbour-job sell path.
-- **Exact fix:** Extend the `customHire` slice in `src/farmbench/engine/observe-views.ts` to include neighbour offers from `publishedCustomJobOffers(state)` with `enablingTool: 'quote_custom_job'`/`'accept_custom_job'`, their persisted `deadlineDay`, owner hours and `accepted` flag, plus the `customJobMarket` settled rows and its remaining cap. Make `capCents` report both ledgers once CH-02 unifies them, and update the `custom_work` lever to point at `accept_custom_job` for neighbour-authored work.
-- **Positive regression:** The morning observation lists an unaccepted neighbour offer with its deadline and enabling tool, and after acceptance shows the job as accepted with its settlement.
-- **Negative regression:** No phantom enabling tool is emitted (validated by `noticeEnablingTool`), and an accepted offer cannot still be advertised as available.
-
-### CH-12 — Free shop upgrade, missing `hours` schema key, shop repair does not capture paused orders
-
-- **Evidence:** source-verified. `shop.ts#upgradeShopBayHours` (138–155) returns `costCents: 0`; `manage_shop` reads `input['hours']` (tools/registry/shop.ts 103) but `hours` is absent from `fallbackArgKeysFor('manage_shop')` (it sits only in `ENV_READINESS_HANDLER_ARG_KEYS`, not `COMMON_TOOL_ARG_KEYS`). `openRepairJob` (shop.ts 308–423) sets `outOfService`/`readyTick` but not `repairResumeWorkOrderIds`, unlike the direct `repair_machine` path whose paused ids are resumed by `machinery-system.ts#completeReadyRepairs` (1049–1103).
-- **Exact fix:** Price `upgradeShopBayHours` through the ledger (add a `structures`/`repairs` debit and cash credit, with a published cost per added bay hour). Add `hours` (and its alias `bay_hours`) to `TOOL_ARG_KEYS_BY_NAME['manage_shop']` in `input-schema-fallbacks.ts`. In `openRepairJob`, persist `repairResumeWorkOrderIds = pausedWorkOrderIdsForMachine(state, machineId)` on the machine so `completeReadyRepairs` resumes them at the ready tick.
-- **Positive regression:** A paid upgrade increases bay hours and posts a balanced entry; a schema-driven caller can express `hours`; a shop repair of a machine holding a paused order resumes it at Night.
-- **Negative regression:** An upgrade without cash is refused; a stale/empty resume list cannot resume orders the new job never paused; `hours` above `MAX_SHOP_BAY_HOURS` is refused.
+**Positive regression:** with a published wage, a game-year's worth of wage-only calls yields income bounded by hours × published wage and never exceeds the phase/season caps.
+**Negative regression:** calling `record_ancillary_income {offFarmHours: 1, wageCentsPerHour: 999999}` must not pay more than the published rate (expected: rejected or clamped, `grossCents` reflects published wage).
 
 ---
 
-## Low
+## F26-13 — Critical — Neighbour custom work executes on the operator's own field
 
-### CH-14 (F26-02) — quote/accept have no per-tool schema or fallback entry
+**Where:** `src/farmbench/engine/custom-job-market.ts` — `targetFieldForService` (`:351`), `customJobFieldEffect` (`:220`), `acceptCustomJob` harvest gate (`:587-600`).
 
-- **Evidence:** source-verified. `grep` over `input-schema-fallbacks.ts` finds no `quote_custom_job`/`accept_custom_job` key in `TOOL_ARG_KEYS_BY_NAME`; `fallbackArgKeysFor` (1401–1420) falls back to `['action']` plus `COMMON_TOOL_ARG_KEYS`, which happens to supply `offerId`/`daysLate`/`completed` (via `V6_HANDLER_ARG_KEYS`, 1129+) but not `hours` (read by the accept handler at market-channels.ts 1416). The provider schema is therefore broader than the handler needs and omits one key the handler reads.
-- **Exact fix:** Add explicit `TOOL_ARG_KEYS_BY_NAME['quote_custom_job'] = ['offerId','offer_id','id']` and `TOOL_ARG_KEYS_BY_NAME['accept_custom_job'] = ['offerId','offer_id','id','hours','completed','daysLate']`, plus a hand-written closed `inputSchema` (or `withRequiredArgs` alternatives) so the provider surface is exact. Remove unused keys from the generated view.
-- **Positive regression:** A provider call with `offerId`, `hours`, `completed`, `daysLate` validates and reaches the handler; `tool-schema-parity` passes for both tools.
-- **Negative regression:** An unknown argument is rejected by AJV with a named path; omitting `hours` still runs the unconditional owner-hour derivation.
+**Defect:** the "neighbour's field" is resolved from `state.fields`, i.e. the operator's own fields. `custom_harvest` requires the operator's own field to be mature and then runs `applyHarvestCompletion`, putting the operator's own grain into the operator's own inventory *and* paying `custom_work`; `custom_tillage` tills the operator's own soil (including a field with a growing crop).
 
-### CH-15 — `nextAvailableWeek` semantics and missing `cappedCents` on zero-posting accept
+**Fix:** give each `CustomJobOffer` a neighbour-side work site that is not the operator's field (e.g. persisted `neighbourFields` seam keyed by `clientId` with its own stand), and have `customJobFieldEffect` apply the effect only to that site; gate `custom_harvest` on the *neighbour's* stand maturity and do not create operator inventory lots from a neighbour field.
 
-- **Evidence:** source-verified. `machinery.ts#contractorMarketView` (490–494) sets `nextAvailableWeek` to the first week with `availableCrewDays >= 1`, i.e. room for at least one crew-day, not room for a requested crew size or every service. `acceptCustomJob`'s zero-entry return (458–493) includes `grossCents`, `liabilityCents`, `netCents` but omits `cappedCents`, unlike the normal return (532).
-- **Exact fix:** In `contractorMarketView`, document the field as `firstWeekWithAnyCrewDay` and add an optional `crewDays` argument that uses `contractorAvailableCrewDays` for the requested size. In `custom-job-market.ts#acceptCustomJob`, add `cappedCents: grossCents - capped.incomeCents` to the zero-entry data object.
-- **Positive regression:** `get_contractor_market` answers the requested crew size, and both accept returns disclose `cappedCents`.
-- **Negative regression:** A week with 1 free crew-day is not advertised as available for a 6-crew-day job; a zero-posting accept never misreports a cap of zero.
+**Positive regression:** accepting a `custom_harvest` offer advances only the neighbour-side site, leaves the operator's fields/lots untouched, and credits `custom_work` once.
+**Negative regression:** an operator with no own crop can still accept a mature neighbour harvest offer; an operator's immature own field does not block it.
 
 ---
 
-## Verification note
+## F26-06 — High — Operator fleet is never used by custom jobs
 
-All fixes above are **source-derived proposals**; none was applied and no test was run. Runtime success, terminal profitability and a fixed-seed dispatcher path remain **not verified** by this audit.
+**Where:** `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect` (`:220-320`) — `bookContractor` call and `machineId: null, operatorId: null` work order.
+
+**Defect:** every accepted field custom job hires regional contractor crew and posts `contractor_expense`, never the operator's machinery, fuel, wear or repair. The capital stage (`buy_machine`, `lease_machine`, `refuel`, `schedule_maintenance`, `repair_machine`) has no connection to the revenue stage.
+
+**Fix:** add a machine-selection path: when the operator has a qualified machine for the service, bind it (`machineId`, `operatorId`), call `machineFuelBurnL`/`applyMachineWear`/`createMachinerySystem` hooks, and post fuel/wear; keep the contractor fallback only when no qualified kit exists. Expose the chosen basis in the result.
+
+**Positive regression:** accepting a custom-tillage job with an owned tillage-capable machine posts fuel + wear and increases engine hours on that machine.
+**Negative regression:** with no qualified machine the job either refuses with an enabling tool or falls back to crew hire with the crew cost leg, never both.
+
+---
+
+## F26-09 — High — Posted-offer evidence gate parity gap
+
+**Where:** `src/farmbench/engine/custom-job-market.ts` (`acceptCustomJob` posted branch, `:662-672`) versus `src/farmbench/tools/registry/finance.ts` (`completedHarvestWorkEvidence`, `:202-230`).
+
+**Defect:** `accept_custom_job` accepts any `state.workOrders` row with `status === 'complete'` as backing for a posted `custom_work` offer — no `operation === 'harvest'`, no machine binding, no once-per-order marker. `record_ancillary_income` requires a completed machine-bound harvest order and dedupes per `orderId:machineId`. One completed order can back 8 caller-priced offers.
+
+**Fix:** route `acceptCustomJob`'s posted branch through the same `completedHarvestWorkEvidence` helper and `customWorkCompletionKey` once-key used by `record_ancillary_income`; reject orders that have already backed a settled custom job.
+
+**Positive regression:** a posted `custom_work` offer backed by a completed machine-bound harvest order settles once; a second offer re-using the same order returns `ALREADY_SETTLED`/`NO_WORK_EVIDENCE`.
+**Negative regression:** a completed non-harvest (e.g. tillage) order cannot back a posted `custom_work` offer.
+
+---
+
+## F26-14 — High — Zone-only crop stand throws in `accept_custom_job`
+
+**Where:** `src/farmbench/engine/custom-job-market.ts` (`:246-262`, `:587-600`) and `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (`:681-686`).
+
+**Defect:** `acceptCustomJob` resolves the target stand from `field.cropStand ?? field.zones[].cropStand`, but `applyHarvestCompletion` requires `field.cropStand?.cropId === crop.id`; for a field planted per zone (opening two-strip layout / zone commits) this throws, and `invokeToolCore` converts the throw into `HARNESS_ERROR` with a recorded harness fault.
+
+**Fix:** make the custom-job harvest path zone-aware (pass `zoneId`, call the zone harvest path `crop-zone-commit.ts`) or refuse with a structured code (`ZONE_HARVEST_UNSUPPORTED`, enabling `harvest_field`) before mutating.
+
+**Positive regression:** a zone-planted mature field accepts a mail-order harvest job without throwing and harvests the correct zone(s).
+**Negative regression:** no `HARNESS_ERROR` for any field-stand shape; a refusal returns a known tool code.
+
+---
+
+## F26-24 — High — Custom-hire enterprise economically unviable
+
+**Where:** `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` and `customJobFieldEffect`; `src/farmbench/engine/ancillary-income.ts` caps.
+
+**Defect:** source arithmetic caps clean neighbour gross at ~1.48M cents/year (3 neighbours × 52 weeks × ≤9,000 phase-capped acceptance) while crew cost per acceptance is 5,000–35,000 (`units × 2,500–6,250`, harvest 3,500–8,750) and machinery capital never participates. See `07-profit.md`.
+
+**Fix:** either (a) scale the offer units/rate and phase caps to a realistic custom-hire contract size, or (b) treat contractor crew as the operator's own cost basis only when using own machinery, and rederive the published rate from an engine cost-plus margin so a capped acceptance is not automatically loss-making; add a fixed-seed 365-day economic band check.
+
+**Positive regression:** a source-derived and fixed-seed season of clean custom-tillage work has positive margin after crew/fuel/wear and reaches a terminal NAV band.
+**Negative regression:** accepting an offer whose crew cost exceeds the capped revenue must be rejected or clearly annotated as loss-making (not silently profitable-only path via the wage mint).
+
+---
+
+## F26-26 — High — No shipped driver exercises the custom-hire service loop
+
+**Where:** `src/farmbench/runner/lifecycle-drivers.ts:1119-1124` (`customer_hire_year` → `runPhaseLoop(..., [{ name: 'get_financial_report' }], ...)`); `src/farmbench/runner/scenario-library.ts:93-101`.
+
+**Defect:** the only persona scenario runs a single read-only financial report daily. No runner path calls `quote_custom_job`, `accept_custom_job`, `post_custom_offer`, `record_ancillary_income` (custom), `hire_contractor`, or any machinery/fleet tool.
+
+**Fix:** replace the `custom_hire_year` driver with a scripted loop that walks orientation → booking → delivery → revenue across the season, or mark the scenario's band as non-evidence for economic claims.
+
+**Positive regression:** the scenario run's tool-call log contains `get_contractor_market`, `quote_custom_job`, `accept_custom_job`, `hire_contractor`, `get_machinery_status`, `get_reputation`.
+**Negative regression:** a scenario that only reads a report is not counted as persona evidence.
+
+---
+
+## F26-03 — Medium — Observation omits custom-job offers and points at the wrong lever tool
+
+**Where:** `src/farmbench/engine/observe.ts#buildObservation` (`:5509`), `src/farmbench/engine/profit-opportunities.ts:305-311`.
+
+**Fix:** add a `customJobs` observation block (published offers with ids, deadlines, services, units, rate, owner hours, and the accepted/expired state) sourced from `publishedCustomJobOffers`; change the `custom_work` profit lever `tool` to `quote_custom_job`.
+
+**Positive regression:** `get_observation` on day 1 lists the same offers `quote_custom_job` returns (same ids/deadlines).
+**Negative regression:** an expiring offer appears with its deadline and enabling tool.
+
+---
+
+## F26-04 — Medium — Scenario driver only reads a report
+
+See F26-26; the same fix covers F26-04.
+
+---
+
+## F26-10 — Medium — `post_custom_offer` lets the agent author rate and units
+
+**Where:** `src/farmbench/tools/registry/finance.ts:2867-2913`.
+
+**Fix:** derive the posted offer's rate/units from the same neighbour/catalog authority (or cap them at the published band and cap), echoing any rejected caller rate/units.
+
+**Positive regression:** an out-of-band posted rate is clamped or rejected.
+**Negative regression:** a legal posted offer settles at the authoritative rate.
+
+---
+
+## F26-11 — Medium — Duplicate `offerId` with different terms
+
+**Where:** `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` (`:424-448`) and `post_custom_offer`.
+
+**Fix:** dedupe posted offers by `offerId` (one live term set per id), or include the rate/units in the offer id.
+
+**Positive regression:** re-posting an existing id with different terms is refused or replaces it; `quote_custom_job` never returns two offers with the same id.
+**Negative regression:** the existing identical re-post still returns `ALREADY_SETTLED`.
+
+---
+
+## F26-15 — Medium — Orphan `custom_work` scheduled rows
+
+**Where:** `src/farmbench/engine/custom-job-market.ts:273` (`kind: 'custom_work'`) and `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` (`:1211-1218`) which filters `kind === 'contractor_booking'`.
+
+**Fix:** either drop the `custom_work` scheduled row (the crew cost is posted synchronously) or add a Night consumer/cleanup and an invariant so the row cannot remain past its due day.
+
+**Positive regression:** after a custom field job, `state.scheduled` contains no `custom_work` row (or it is settled/removed at the next Night).
+**Negative regression:** `assertScheduledItems` rejects a stale `custom_work` row.
+
+---
+
+## F26-16 — Medium — `custom_spraying` has no field effect
+
+**Where:** `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect` (`:227`, `:263-320`).
+
+**Fix:** implement the spraying effect (bind the spray product/label path, `applySprayWorkOrder`) or remove `custom_spraying` from `FIELD_SERVICE_CONTRACTOR` and reject it as `NO_WORK_EVIDENCE`.
+
+**Positive regression:** an accepted custom spraying job posts a real spray field effect and product consumption.
+**Negative regression:** an unsupported service never books capacity/cost without an effect.
+
+---
+
+## F26-21 — Medium — Neighbour standing has no effect on custom-job terms
+
+**Where:** `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` (`:375-445`).
+
+**Fix:** feed `neighbour.standing` into the published rate/availability (e.g. a standing multiplier and a low-standing offer block) or document explicitly that standing is NAV-only for this loop.
+
+**Positive regression:** a low-standing neighbour publishes fewer or lower-rated offers.
+**Negative regression:** standing never changes the terms of an already-published offer (no mid-week re-pricing).
+
+---
+
+## F26-25 — Medium — Wage-only mint lets ancillary income dominate
+
+**Where:** see F26-18; `ancillaryDominanceGuard` (`engine/ancillary-income.ts:183`) is only a notice, never a block on the wage path (`registry/finance.ts:3160-3175`).
+
+**Fix:** when the guard trips, block further rule-free wage income for the phase/season (or require an actual off-farm job/employment prerequisite).
+
+---
+
+## Low findings
+
+- **F26-02** — Reclassified: `input-schema-fallbacks.json` contains generated entries for both `quote_custom_job` and `accept_custom_job`, and `accept_custom_job` has `schemaWithExtraArgs`. Remaining drift: `quote_custom_job` has no hand-written schema and its generated fallback advertises irrelevant `completed`/`daysLate`/`hours` keys. Fix: hand-write a tiny closed schema (or trim the generated entry). Regression: `get_tool_schema` for `quote_custom_job` lists only `offerId`/`offer_id`/`id`/`action`.
+- **F26-05** — `quote_custom_job` phase should be `*` (read-only). Fix: change `phase` in `tools/registry/market-channels.ts:1521`. Regression: quote succeeds at Night; accept still refuses.
+- **F26-07** — add the `LEAD_TIME_EXCEEDS_HORIZON` check to `buy_machine` (mirror `lease_machine`). Regression: a buy whose delivery lands past day 365 is refused before cash moves.
+- **F26-08** — align `schedule_maintenance` (E) and `manage_shop open` (M/A/E) or document which is the canonical service path; they price and downtime differently.
+- **F26-12** — `accept_custom_job`'s `completed` should not be settable to `true` without evidence; derive it. Regression: `{completed:true}` on an unworked posted offer is rejected.
+- **F26-19** — call `ancillaryDominanceGuard` in `acceptCustomJob` and emit the same `ANCILLARY_DOMINANCE` notice as the other outlet.
+- **F26-20** — keep `grossCents`, `revenueCents` (pre-liability) and `netCents` clearly named; add a `ledger` reconciliation row or persist `netCents` on `SettledCustomJob`.
+- **F26-22** — have `applyCustomWorkStandingHit` also adjust the `neighbour:<id>` reputation record so `lastReason`/`defaults` match the timely path.
+- **F26-23** — add a notice/observation card for standing hits and lapsed offer deadlines, naming `quote_custom_job`/`accept_custom_job` as the enabling tools.
+
+## Prior-audit status re-derived
+
+- **F26-01 (High, "customJobFieldEffect replaces ordered operation with till") — FIXED.** `customJobFieldEffect` now derives `effectData = { kind: 'harvest_crop', cropId }` when `service === 'combine_harvest'` and only falls back to `applyFieldOperationCompletion` for `service === 'till'` (`custom-job-market.ts:263-319`). Remaining caveat: zone-only stands now hit F26-14.
+- **F26-02 (Low, "no hand-written schema or fallback entry") — RESOLVED/STALE.** Generated fallbacks exist for both tools and `accept_custom_job` has `schemaWithExtraArgs`; only cosmetic `quote_custom_job` schema drift remains (see Low).
+

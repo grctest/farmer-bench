@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "baselineWithoutHeater": {
+    "waterQualityBefore": null,
+    "waterCode": "OK",
+    "waterData": {
+      "id": "H-001",
+      "speciesId": "layer",
+      "head": 60,
+      "valueCents": 48000,
+      "feedReserveKg": 0,
+      "feedReserveValueCents": 0,
+      "waterReserveL": 15,
+      "healthPct": 100,
+      "productUnits": 0,
+      "manureKg": 0,
+      "daysSinceBirth": 126,
+      "care": {
+        "recentTasks": [
+          {
+            "task": "water",
+            "yearIndex": 0,
+            "day": 1,
+            "phase": "morning"
+          }
+        ],
+        "lastWaterCheckYearIndex": 0,
+        "lastWaterCheckDay": 1
+      },
+      "waterSizingCode": null,
+      "directCharge": true,
+      "choreCount": 1,
+      "chorePhaseCap": 8,
+      "choreCapacityBound": false,
+      "overtimeCents": 0
+    }
+  },
+  "afterHeater": {
+    "heaterCode": "OK",
+    "heaterData": {
+      "herdId": "H-001",
+      "heated": true,
+      "frozenFraction": 0
+    },
+    "waterQuality": {
+      "qualityScore": 1,
+      "heated": true,
+      "frozenFraction": 0
+    },
+    "waterReserveL": 0,
+    "troughCode": "OK",
+    "troughData": {
+      "id": "TROUGH-0-1-H-001",
+      "costCents": 0,
+      "clear": true,
+      "frozenFraction": 0
+    },
+    "waterCode": "WATER_EMPTY",
+    "waterData": {
+      "herdId": "H-001",
+      "enablingTool": "manage_water_ops",
+      "reason": "stock water outage: restore drinkable water before filling"
+    },
+    "husbandryWaterCode": "WATER_EMPTY",
+    "husbandryWaterData": {
+      "herdId": "H-001",
+      "enablingTool": "manage_water_ops",
+      "reason": "stock water outage: restore drinkable water before filling"
+    }
+  }
+}

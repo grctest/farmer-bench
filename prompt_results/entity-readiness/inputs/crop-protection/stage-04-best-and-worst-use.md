@@ -1,31 +1,44 @@
 # Stage 4 — Best and worst use
 
-Result: **fully functional**. Gates: E pass · R pass · X pass · F pass · O pass · S pass · P pass. Evidence class: **source-verified**.
+## Scope
+
+Verify good and bad use produce different outcomes: correct rate/timing/window improves the intended variable, while over-application, stale or out-of-window use produces the documented burn, leaching, carryover or waste penalty and is observable.
+
+## Verdict
+
+**Partially functional.** Over-rate burn, under-rate resistance, drift, wash-off, tank-mix antagonism, poor setup coverage, blind scouting, large-weed escapes and carryover are all live and observable. Two defects weaken the bad-use path: stock expiry is not time-based (F-CP2) and duplicate booking only checks completed orders (F-CP3).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Correct rate/timing/window preserves efficacy and controls weeds | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` — `sprayCoverageEfficacy`, `scoutingEfficacyFactor`, `sprayEfficacyMultiplier` (1016–1087) | source-verified |
-| Over-rate phytotoxicity and carryover are priced | `crop-operations.ts` (985–1012, 1167–1185); `application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` (1816) | source-verified |
-| Under-rate trains resistance and forces retreatment | `application-constraints.ts#subLabelRateOutcome`, `#resistanceFactorAfterSpray` (1785), `#RESISTANCE_UNDERDOSE_INCREMENT` (1777); `crop-operations.ts` (1002–1012) | source-verified |
-| Out-of-window / stale / drift / streaky setups lose efficacy observably | `work-order-label-checks.ts#applySprayLabelChecks` (64–240); `crop-operations.ts` (1013–1089); `sprayer-hygiene.ts#storageEfficacyFactor` (898–924) | source-verified |
-| Repeated same-mode selections compound through agronomy and pests | `engine/agronomy.ts` (669, 720); `engine/pests.ts` (1320) | source-verified |
-| Warnings and violations reach the agent | `work-order-label-checks.ts` (170–239); `engine/observe-alerts.ts#fieldDecisionProjection`; `engine/observe.ts#buildObservation` | source-verified |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Best use | Full-rate, in-window, scouted, calibrated pass lowers seedbank and raises pest quality | `applySprayWorkOrderCore`: `sprayCoverageEfficacy` (`crop-interventions.ts`), `subLabelRateOutcome`, `weedSeedbank` decrement (~line 1200); `sprayEfficacyForField` (`agronomy-spray-efficacy.ts`) | source-verified | Pass |
+| Best use | Correct window pays: `protectantWindow` and disease window read the same state | `crop-zones.ts#sprayControlRecently`; `observe.ts#FieldObservation.protectantWindow`; `crop-interventions.ts#diseaseWindowSprayValue` | source-verified | Pass |
+| Worst use | Over 1.5× label burns tissue | `sprayDamageForDeposit` (`spatial-nutrients-spray-health.ts`), `SPRAY_OVER_RATE_TRIGGER`; yield multiplier in `agronomy.ts:1867` (`1 - min(0.5, sprayDamage)`) | source-verified | Pass |
+| Worst use | Over-application cost is priced and applied | `applySprayWorkOrderCore` overapply/overlap; `sprayEfficacyForField` haircut `min(0.5, overapplyPct + overlapPct)` | source-verified | Pass |
+| Worst use | Under-rate trains resistance and forces a re-spray | `subLabelRateOutcome`; `resistanceIncrement: 0.15`; `sprayApplications + 1 + resistancePasses` | source-verified | Pass |
+| Worst use | Streaky setup/nozzle/pressure reduces efficacy | `sprayerCoverageFactor`; `sprayCoverageEfficacy` | source-verified | Pass |
+| Worst use | Drift and rain wash-off cut retention; stop breach is priced | `driftDepositionFactor`; `sprayRainWashoffFactor`; `priceSprayStopBreach`; `SPRAY_STOP_BREACH` notice | source-verified | Pass |
+| Worst use | Tank-mix conflict cuts efficacy and adds resistance | `firstTankMixConflict`; `tankMixAntagonismEfficacyFactor` | source-verified | Pass |
+| Worst use | Out-of-window / off-label application is refused or recorded | `checkZoneSprayBlocks`; `applySprayLabelChecks`; `STAGE_CUTOFF`, `ANNUAL_RATE`, `POLLINATOR` | source-verified | Pass in strict; standard prices as violation (by design) |
+| Worst use | Carryover/plant-back persists and decays | `herbicideCarryover` increment (`applySprayWorkOrderCore`); `carryoverPlantBackDays`/`carryoverPlantBackMet` (`application-constraints.ts`); agronomy decay | source-verified | Pass |
+| Worst use | Expired stock refuses and records a violation | `createSprayWorkOrder` `EXPIRED` marker; `expiredStockOverride` → `EXPIRED_STOCK_APPLIED` | source-verified | **Partial** — F-CP2 (no shelf life), F-CP6 (spurious violation) |
+| Worst use | A duplicate pass is refused | `duplicateSprayForField` (`application-constraints.ts:1181`) | source-verified | **Partial** — F-CP3 (completed-only) |
+| Observable | Bad use is visible (violations, notices, warning strings, field state) | `recordViolation`; `over_rate:`, `under_rate:`, `streaky_coverage:` warnings; `buildObservation` `sprayResistance` | source-verified | Pass |
+| Repeatable | Effects survive the tick and next season | `runTick` → `assertStateInvariants`; year-scoped annual counters | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema:** `spray_field` (stage 3) with optional `nozzleId`, `pressurePsi` (15–120), `boomHeightM` (0.3–1.5), `waterVolumeLPerAc` (20–400), `tankMixIds` (max 4, compatibility checked), `expiredStockOverride`, `strict`/`strictLabelMode`; companion reads `scout_field`, `get_field_status`, `get_crop_protection_label`, `get_advice`.
-- **Registration and availability:** same single `field_work` entry; no second "best use" handler; `sprayThresholdBlock` requires a fresh scouting read on crops with a published pest profile (`lat.md/crops.md#Soil`).
-- **Handler:** `createSprayWorkOrder` validates setup bounds and tank mix, records non-blocking violations through `applySprayLabelChecks`, and stamps `effectData` with setup/ticket fields; `duplicateSprayForField` blocks identical re-bookings within `DUPLICATE_SPRAY_WINDOW_DAYS = 7`.
-- **Engine mutation:** `#applySprayWorkOrderCore` composes `efficacyFactor` from stock efficacy × bloom notice × setup coverage × drift deposit × scouting × sub-label factor; `resistanceBump` adds under-dose and low-efficacy increments; `sprayDamage` and `herbicideCarryover` rise with over-rate; `weedSeedbank` is reduced only by effective herbicide passes and rises on escapes; `sprayRateByProduct` accumulates for the annual cap; `rei`, plant-back and residue stamps are written.
-- **Scheduler/Night caller:** same completion path as stage 3; `application-constraints.ts#carryoverPlantBackDays` / `#carryoverPlantBackMet` are consumed by the planting gate in `field-work.ts` lines 321–360, so carryover has a live downstream consequence.
-- **Persisted state and invariants:** `field.sprayDamage`, `field.herbicideCarryover`, `field.weedSeedbank`, `field.sprayRateByProduct`, `field.rei`, `field.plantBack*`, per-field resistance stamps in agronomy/pests, hygiene storage records. Invariants: `assertStateInvariants` → `assertSprayerHygieneState`; carryover and damage are bounded by `Math.min(1, ...)`.
-- **Observation/alert:** tool response `warnings` (for example `over_rate:`, `under_rate:`, `streaky_coverage:`, `annual_rate_exceeded`, `POLLINATOR_ADJACENCY`), violation records feeding the Night inspection lottery, `fieldDecisionProjection`, `get_field_status` yield-limiters and pest reads carrying confidence.
-- **Ledger/NAV settlement:** over-rate does not mint cash — the same litres are debited at the booked rate; extra chemical is charged by the machinery night pass (`crop-operations.ts` comments 878–881). Yield/quality deltas flow to `crop-valuation.ts#growingCropValueCents` and harvest lots.
-- **Exact source symbols:** `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `#subLabelRateOutcome`, `#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`; `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (985–1215); `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`.
-- **Evidence class:** source-verified.
+- **Best use.** A completed spray with a full label rate inside the susceptible window (fungicide protectant window, pest guild match, scouted threshold) reduces the relevant pressure and raises `fieldPestQuality` to ~1.0 for 21 days; a herbicide pass lowers `weedSeedbank` (factor `(1 - 0.5 × efficacyFactor)`, large-weed branch capped at 0.35).
+- **Over-rate.** `appliedRateLPerAcre` above `1.5 × maxRateLPerAcre` calls `sprayDamageForDeposit` (slope 0.4, cap 0.5). Agronomy multiplies yield by `1 - min(0.5, sprayDamage)`; a `MAX_RATE` violation is recorded and `over_rate:<n>L/ac` is returned. Over-application also raises the consumed-chemistry bill and the standing multiplier.
+- **Under-rate.** `subLabelRateOutcome` marks `underDosed` below 0.85× max, cuts efficacy to `ratio/0.85` (floor 0.3), increments resistance by 0.15 and bumps `sprayApplications` by an extra pass, while `weedSeedbank` rises because escapes remain.
+- **Out-of-window.** `CROP_STAGE_LADDER` and `stageCutoffStage`/`stageWindow` produce `STAGE_CUTOFF`/`STAGE_WINDOW`; PHI/REI/buffer/plant-back/crop-unlabeled hard-block in every policy.
+- **Carryover.** A herbicide pass adds `(appliedRate / maxRate) × 0.25` (plus 0.1 if under-dosed) to `herbicideCarryover`, which persists, decays in agronomy and feeds `soilMemoryYieldFactor` (up to −10% yield) and the next crop's plant-back gate.
 
-## Positive / negative shape
+## Findings touching this stage
 
-Correct full-rate, in-window, scouted, clean-equipment pass → high `efficacyFactor`, low resistance bump, seedbank reduction, no damage stamp. Over-rate (>1.5× label) → `sprayDamage`, carryover uplift. Under-rate (<0.85× label) → `underDosed`, `RESISTANCE_UNDERDOSE_INCREMENT = 0.15`, seedbank escape and retreatment need. Repeated same-mode passes → `RESISTANCE_SAME_MODE_TRIP = 2` then `+0.1` per extra pass. All are observable through warnings, field status and pest reads.
+- F-CP2 (Medium) — expiry is a lot-id substring, not a shelf life.
+- F-CP3 (Medium) — duplicate-spray gate only sees completed orders.
+- F-CP5 (Low) — annual maximum rate is only a violation under standard policy.
+- F-CP6 (Low) — `expiredStockOverride` records a violation on in-date stock.
+

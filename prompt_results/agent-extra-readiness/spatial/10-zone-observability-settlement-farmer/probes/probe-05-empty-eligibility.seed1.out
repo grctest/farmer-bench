@@ -1,0 +1,104 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "zoneIds": [
+    "Z-01",
+    "Z-02"
+  ],
+  "allZonesOccupiedPlant": {
+    "code": "OK",
+    "zoneResults": [
+      {
+        "zoneId": "Z-01",
+        "ok": false,
+        "code": "ZONE_OCCUPIED",
+        "detail": "zone Z-01 already carries corn"
+      },
+      {
+        "zoneId": "Z-02",
+        "ok": false,
+        "code": "ZONE_OCCUPIED",
+        "detail": "zone Z-02 already carries corn"
+      }
+    ],
+    "notices": [
+      {
+        "code": "MIXED_FIELD_USE_ZONE_TOOL",
+        "message": "skipped Z-01(ZONE_OCCUPIED), Z-02(ZONE_OCCUPIED); plant fanned out per zone on heterogeneous field F-001"
+      }
+    ],
+    "booked": {
+      "id": "WO-001",
+      "status": "active",
+      "zones": [
+        {
+          "id": "Z-01",
+          "acres": 20
+        },
+        {
+          "id": "Z-02",
+          "acres": 20
+        }
+      ]
+    },
+    "seedBefore": 2680000,
+    "seedAfter": 1340000,
+    "afterCompletion": {
+      "orderStatus": "complete",
+      "committedZones": [
+        "Z-01",
+        "Z-02"
+      ],
+      "stands": [
+        {
+          "zoneId": "Z-01",
+          "cropId": "corn",
+          "standStatus": "active"
+        },
+        {
+          "zoneId": "Z-02",
+          "cropId": "corn",
+          "standStatus": "active"
+        }
+      ],
+      "seedRemaining": 1340000
+    }
+  },
+  "allZonesFallowHarvest": {
+    "code": "OK",
+    "zoneResults": [
+      {
+        "zoneId": "Z-01",
+        "ok": false,
+        "code": "ZONE_NOT_MATURE",
+        "detail": "zone Z-01 has no standing crop"
+      },
+      {
+        "zoneId": "Z-02",
+        "ok": false,
+        "code": "ZONE_NOT_MATURE",
+        "detail": "zone Z-02 has no standing crop"
+      }
+    ],
+    "notices": [
+      {
+        "code": "MIXED_FIELD_USE_ZONE_TOOL",
+        "message": "skipped Z-01(ZONE_NOT_MATURE), Z-02(ZONE_NOT_MATURE); harvest fanned out per zone on heterogeneous field F-001"
+      }
+    ],
+    "booked": {
+      "id": "WO-001",
+      "status": "active",
+      "zones": [
+        {
+          "id": "Z-01",
+          "acres": 20
+        },
+        {
+          "id": "Z-02",
+          "acres": 20
+        }
+      ]
+    }
+  }
+}

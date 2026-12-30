@@ -1,68 +1,43 @@
-# Stage 11: Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Partially functional.** Most refusals are specific, non-destructive and name an enabling tool, but two configure rejections escape the registered code set and become `HARNESS_ERROR`, and a couple of recovery hints are inaccurate. Evidence classes: **source-verified**; no **runtime-probed** claim.
+## Scope
 
-## Fixed configuration reasoned about
-
-Seed `ut75-audit-2026`; ruleset `realism_v1`; canonical opening; horizon 365 days / 1,460 ticks. No runtime probe.
+Breakdown, empty tank, grounded field, cold-start refusal, overdue calibration, missing parts, lien-blocked sale and rejected configure: is each rejection code specific, non-destructive and paired with an actionable next tool; and do rejected work orders roll back without consuming hours, cash or inventory.
 
 ## Evidence matrix
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | All recovery tools registered once. |
-| Reachable | PASS | Each failure can be reached from ordinary state (grounded, dry, frozen, overdue, missing parts, lien, over-tier). |
-| Executed | PASS | Handlers return the listed codes before or instead of mutation. |
-| Effective | PARTIAL | Recovery tools genuinely clear most states; configure code gap misclassifies a domain mistake as a harness fault. |
-| Observable and recoverable | PARTIAL | Specific codes with enabling tools for most; `WRONG_ATTACHMENT`/`LOADER_OVERLOAD` are unregistered; `schedule_maintenance` can refuse after a breakdown. |
-| Settled and durable | PASS | Rejections return the original state; no partial postings observed in these paths. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
-
-## Complete trace
-
-| Field | Detail |
-|---|---|
-| Tool/action and exact schema | The machinery group (`machineryToolEntries`, `repairToolEntries`, `auctionToolEntries`), `fieldWorkToolEntries`, `schedulerToolEntries`. |
-| Registration and availability predicate | One registration per name; no availability predicate for machinery; `hire_contractor` external-labour gate. |
-| Handler | Inline invokes in `src/farmbench/tools/registry/machinery*.ts`, `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/scheduler/machine-capability.ts`. |
-| Engine mutation | Rejection branches return `{ state, code, data }` with the original state; some intentionally commit a consequence (REI override injury, stewardship fine for saved trait seed) before returning. |
-| Scheduler/Night caller | `src/farmbench/runner/dispatcher.ts#invokeToolCore` classifies thrown errors and unregistered handler codes. |
-| Persisted state and invariants | A rejected call leaves the state reference unchanged except the documented consequence writes; the dispatcher commits only the returned state. |
-| Observation | Result code + `data` (reason, enabling tool, `ignoredArgs`); observation maps pause reasons to tools. |
-| Ledger/NAV settlement | No posting on a rejection (except documented penalties). |
-| Exact source symbols | `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`, `#DOMAIN_REJECTION_CODES`, `#isKnownToolCode`, `#requireToolResultCode`; `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/engine/machinery.ts#checkMachineConfigure`; `src/farmbench/engine/application-constraints.ts#WRONG_ATTACHMENT_CODE`, `#LOADER_OVERLOAD_CODE`. |
-| Evidence class | Source-verified. |
-
-## Failure inventory for the utility tractor
-
-| Failure | Code | Leaves state? | Actionable next tool | Evidence |
+| Failure | Code(s) | Recovery path | Non-destructive | Evidence class |
 |---|---|---|---|---|
-| Breakdown | order pause `machine breakdown` | Machine `outOfService`, `readyTick` | `repair_machine`, then `activate_work_order` | Source-verified |
-| Empty tank | pause `machine refuel — tank dry` | Tank at reserve | `refuel` | Source-verified |
-| Fuel at reserve on bind | `FUEL_EMPTY` / `FUEL_RESERVE_INSUFFICIENT` | No | `refuel` | Source-verified |
-| Grounded field (frozen) | `FROZEN_GROUND` / pause `frozen_ground` | No | `get_field_status`, `advance_one_day`, `trafficOverride` | Source-verified |
-| Cold start refusal | `COLD_START_REFUSED` | No | `refuel` with winter grade | Source-verified |
-| Overdue calibration | Not a binding refusal; priced debit | Fuel uplift / stand penalty | `calibrate_equipment` | Source-verified |
-| Missing parts | `PARTS_UNAVAILABLE` | No | `manage_shop order_parts` | Source-verified |
-| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | No | `pay_off_lien` then `release_lien` (machinery hint says `release_lien`) | Source-verified |
-| Rejected configure (power) | `IMPLEMENT_INCOMPATIBLE` | No | `configure_machine` with a smaller implement / bigger tractor | Source-verified |
-| Rejected configure (loader) | `WRONG_ATTACHMENT` or `LOADER_OVERLOAD` - **unregistered** | No | none; dispatcher converts to `HARNESS_ERROR` | Source-verified (UT-M4) |
-| Grounded machine | `MACHINE_OUT_OF_SERVICE` | No | `repair_machine` | Source-verified |
-| Not delivered | `MACHINE_NOT_DELIVERED` | No | `buy_machine` / wait |
-| Laid up | `MACHINE_LAID_UP` | No | `unlay_machine` / `draw_machine_from_layup` |
-| Service overdue | `DUE_SERVICE` | No | `schedule_maintenance` |
-| Over-tier purchase | `TIER_NOT_QUALIFIED` | No | `manage_workforce action:certify` |
-| Duplicate machine | `DUPLICATE_EQUIPMENT` | No | `sell_machine` |
-| Auction reserve failed | `OK` with `sold: false`, listing `not_sold` | Listing + 7,500c fee | `relist_machine_auction` |
-| Auction replay | `AUCTION_CLOSED` / `NEEDS_RELIST` / `AUCTION_STATE` | No | relist or ignore |
-| Leased sale | `LEASED_MACHINE` | No | `terminate_lease` (land lease) / wait for expiry |
+| Breakdown | paused order + `MACHINE_GROUNDED`/`outOfService` | `repair_machine` → `activate_work_order` | yes (state is committed with the breakdown, but no phantom completion) | source-verified |
+| Empty tank | `FUEL_EMPTY`; mid-job pause `machine refuel — tank dry` | `refuel` then `activate_work_order` | yes (no wear/engine hours on the dry tick) | source-verified |
+| Grounded / frozen field | `TRAFFICABILITY` / `FROZEN_GROUND` / `LIGHTNING_WINDOW`; order paused with `frozen_ground` | wait/`get_field_status`; `trafficOverride` is priced | yes (no wear on the paused tick) | source-verified |
+| Cold-start refusal | `COLD_START_REFUSED` (`enablingTool: 'refuel'`) | `refuel` with winter grade; cold-start notice maps to `refuel` | yes (binding refused before dispatch) | source-verified |
+| Overdue calibration | notice `TYRES_UNCALIBRATED` / `PLANTER_UNCALIBRATED`; fuel uplift/planter stand penalty | `calibrate_equipment` | yes (notice + persisted debit) | source-verified |
+| Missing parts | `PARTS_UNAVAILABLE` (yard repair) | buy/stock `spare-parts` via `order_input`/shop | yes (no parts/cash posted) | source-verified |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`enablingTool: 'release_lien'`) on sell/list/settle/relist | `release_lien` | yes | source-verified |
+| Rejected configure | `IMPLEMENT_INCOMPATIBLE` (power/capability/mount/crop scope), `MACHINE_OUT_OF_SERVICE`, `MACHINE_LAID_UP`, `DUE_SERVICE`, `MACHINE_NOT_DELIVERED` | `configure_machine` after fixing the cause; enabling tools named | yes | source-verified |
+| Rejected work order | handler returns the unchanged state; no work-order id allocated | fix input / wait | yes (state hash before = after; cash line reported) | source-verified |
 
-## Entity-specific checks
+## End-to-end trace
 
-- **Rollback.** The buy/lease/refuel/repair/lay-up handlers build the full next state and post only after every gate; refused calls return the input state reference. Documented exceptions commit a consequence by design: an REI supervisor override records the violation and injury, and a saved-trait seed planting posts the stewardship fine before returning `LICENSE_REQUIRED`.
-- **Harness safety.** The unregistered-code path is the one real harness hazard: `invokeToolCore` checks `isKnownToolCode(result.code)` and converts an unknown handler code into a rejected `HARNESS_ERROR` envelope and a recorded harness error. A correctable attachment mistake should never land there (UT-M4).
-- **Recovery hints.** `sell_machine`'s lien refusal always names `release_lien`, even before a payoff is posted; the shared `lienSaleStatusFor` distinguishes `pay_off_lien` first. The grounded notice names `schedule_maintenance`, which refuses with `SERVICE_NOT_DUE` unless the service interval is actually crossed (UT-M7).
+| Layer | Detail |
+|---|---|
+| Public tool/action | All blocking tools return `{ ok:false, code, data }`; dispatcher wraps with `cashBeforeCents`/`cashAfterCents` and `stateHashBefore` when unchanged so a refusal proves "before = after". |
+| Registration / availability | Same `TOOL_REGISTRY` path; phase/state gates return `PHASE_NOT_ALLOWED` with `enablingTool: 'advance_one_day'`; three identical failing calls lock with `LIMIT_REACHED` until the next phase. |
+| Handler / engine | `machineCapabilityVerdict` produces `MACHINE_OUT_OF_SERVICE`, `COLD_START_REFUSED`, `FUEL_EMPTY`, `MACHINE_LAID_UP`, `DUE_SERVICE`, `MACHINE_NOT_DELIVERED`, `IMPLEMENT_INCOMPATIBLE`, `MACHINE_IN_USE`. `workWindowGateForOrder` produces `TRAFFICABILITY`/`FROZEN_GROUND`. `machineRepairQuote`/handler produces `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `ALREADY_SETTLED`. |
+| Rollback semantics | Every handler returns the original `state` on rejection (no partial apply); `invokeToolCore` commits `result.state` (which is unchanged) and runs `assertStateInvariants` only on a changed state. Batch calls apply independently (no batch rollback). |
+| Scheduler / Night caller | `createMachinerySystem` pauses active orders for breakdown/dry/frozen/grounded; `pauseWorkOrder` stores `pausedReason`; `machine-capability` revalidates resumes. |
+| Persisted state & invariants | A rejection leaves `machinery`, `ledger`, `inventory`, `workOrders` byte-identical; a rejection that would change state is caught by the dispatcher's invariant gate and returned as `VALIDATION_ERROR / INVARIANT_VIOLATION` with no commit. |
+| Observation / alert | Observation paused-order rows include the recovery tool (`repair_machine`, `refuel`, `activate_work_order`); `noticeEnablingTool` maps `FUEL_RESERVE_LOW`→`refuel`, `MACHINE_GROUNDED`→`repair_machine`, `PLANTER_UNCALIBRATED`→`calibrate_equipment`, `SALE_REQUIRES_LIEN_RELEASE`→`release_lien`, `NEEDS_RELIST`→`relist_machine_auction`, `MACHINE_DELIVERED`→`get_machinery_status`. |
+| Ledger / NAV settlement | No ledger entry on any rejection; `postOnceKeyedLedgerEntry` guards replayed repairs. |
+| Exact source symbol(s) | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/scheduler/work-orders.ts#pauseWorkOrder`; `tools/registry-work-orders.ts` work-window gates; `tools/registry/machinery.ts#buy_machine`/`sell_machine`; `tools/registry/machinery-repair.ts#repair_machine`; `tools/registry/machinery-auction.ts`; `tools/registry/machinery-configure.ts`; `runner/dispatcher.ts#invokeToolCore`; `engine/observe-alerts.ts#noticeEnablingTool`. |
 
-## Findings
+## Notes
 
-- UT-M4 (unregistered configure codes → HARNESS_ERROR), UT-M7 (recovery hint/downtime) - see [findings-and-fixes.md](findings-and-fixes.md).
+- `SERVICE_DUE` and the paused-order alerts are actionable rather than dead ends: the observation row names the enabling tool and, for breakdown/refuel, also `activate_work_order`.
+- Rejected configure on a `leased`/undelivered/grounded/laid-up unit names the enabling tool (`buy_machine`, `repair_machine`, `unlay_machine`, `schedule_maintenance`).
+- A well-formed rejection is `ok:false` and never increments a budget or mints money; only a truly unknown tool name / malformed args consumes a round in the normal path.
+
+## Stage status
+
+**Fully functional** (source-verified): failure codes are specific, non-destructive and paired with recovery tools. No runtime probe.

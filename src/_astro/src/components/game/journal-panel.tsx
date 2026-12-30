@@ -503,7 +503,12 @@ function TurnsTab({
 function standingBand(
   value: string | number | boolean | undefined,
 ): string | undefined {
-  return value === 'good' || value === 'watch' || value === 'poor'
+  return value === 'good' ||
+    value === 'watch' ||
+    value === 'poor' ||
+    value === 'trusted' ||
+    value === 'neutral' ||
+    value === 'blacklisted'
     ? value
     : undefined;
 }
@@ -511,7 +516,11 @@ function standingBand(
 export function StandingChip({ entry }: { entry: InboxEntryView }) {
   const details = entry.details ?? {};
   const band =
-    standingBand(details['standing']) ?? standingBand(details['standingBand']);
+    standingBand(details['advisorStanding']) ??
+    standingBand(details['creditStanding']) ??
+    standingBand(details['counterpartyStanding']) ??
+    standingBand(details['standing']) ??
+    standingBand(details['standingBand']);
   const weight = details['appliedWeighting'];
   if (band === undefined && weight === undefined) return null;
   return (

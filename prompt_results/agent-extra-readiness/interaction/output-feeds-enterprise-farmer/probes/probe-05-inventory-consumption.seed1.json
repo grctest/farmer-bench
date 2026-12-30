@@ -1,0 +1,76 @@
+{
+  "seed": "1",
+  "probe": "inventory-consumption",
+  "helper": {
+    "directSteps": [
+      {
+        "step": "consume30",
+        "lot": {
+          "id": "L-HELPER",
+          "productId": "potato",
+          "quantity": 70,
+          "unit": "kg",
+          "valueCents": 14000
+        }
+      },
+      {
+        "step": "consume70",
+        "remainingLots": 0
+      }
+    ],
+    "rejections": [
+      "overdraw: settlement quantity 70.0000001 exceeds lot L-HELPER quantity 70",
+      "zero: settlement quantity must be finite and positive",
+      "negative: settlement quantity must be finite and positive",
+      "unknown: inventory lot does not exist: L-MISSING"
+    ]
+  },
+  "publicSale": {
+    "sale1": {
+      "code": "OK",
+      "data": {
+        "channel": "direct_csa",
+        "crop": "corn",
+        "lotId": "L-RAW-CORN",
+        "quantity": 10,
+        "channelQuantity": 10,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 511,
+        "basePriceCentsPerUnit": 460,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 450,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 5110,
+        "saleUnit": "bu",
+        "counterKey": "direct_csa:corn:bu:0:1",
+        "grade": "A",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": 590
+      }
+    },
+    "lotAfterSale1": {
+      "quantity": 90,
+      "valueCents": 18000
+    },
+    "cashDeltaAfterSale1": 4660,
+    "ledgerPostingsAddedAfterSale1": 2,
+    "sale2FullRemainder": {
+      "code": "OK",
+      "quantity": 90
+    },
+    "lotAfterSale2": null,
+    "sale3AfterDepleted": {
+      "code": "NO_SUCH_LOT",
+      "data": {
+        "channel": "direct_csa",
+        "crop": "corn",
+        "lotId": "L-RAW-CORN",
+        "quantity": 1
+      }
+    },
+    "zeroQuantityLots": []
+  }
+}

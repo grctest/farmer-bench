@@ -1,0 +1,132 @@
+{
+  "seed": "1",
+  "pureAuthorities": {
+    "repairPartsDelayDays": {
+      "inStock": 0,
+      "not in stock, off-peak": 2,
+      "not in stock, peak": 5
+    },
+    "repairDowntimeDays": {
+      "gain20 inStock offpeak dealer": 2,
+      "gain20 notInStock offpeak dealer": 4,
+      "gain20 notInStock offpeak yard": 3,
+      "gain20 notInStock peak dealer": 7
+    },
+    "repairQuoteCents": {
+      "500000 basis, 20 gain, express": 150000,
+      "500000 basis, 20 gain, standard": 100000
+    }
+  },
+  "inventorySpareParts": [
+    {
+      "productId": "spare-parts",
+      "quantity": 1
+    }
+  ],
+  "beforeRepair": {
+    "capacity": {
+      "code": "OK",
+      "machines": 9,
+      "schedulableMachines": 9
+    },
+    "cashCents": 10000000,
+    "repairsDebitCents": 0
+  },
+  "repair": {
+    "code": "OK",
+    "quote": {
+      "machineId": "row_crop_tractor_150",
+      "partsCents": 0,
+      "labourCents": 54409,
+      "days": 2,
+      "vendor": "dealer",
+      "resumeWorkOrderIds": [],
+      "conditionGainApplied": 20,
+      "totalCents": 54409,
+      "conditionAfter": 55,
+      "resaleBeforeCents": 272045,
+      "resaleAfterCents": 427500,
+      "valueGainCents": 155455,
+      "netNavCents": 101046
+    },
+    "costCents": 54409,
+    "chargedQuoteCents": 54409,
+    "publishedQuoteCents": 1381818,
+    "downtimeDays": 2,
+    "express": false,
+    "vendor": "dealer",
+    "partsInStock": true,
+    "repairedMachine": {
+      "condition": 55,
+      "outOfService": true,
+      "readyTick": 8,
+      "repairTimeDays": 2,
+      "partsStatus": "in_stock",
+      "repairVendor": "dealer"
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 9,
+      "schedulableMachines": 9
+    },
+    "cashCents": 9945591,
+    "cashDeltaCents": -54409,
+    "repairsDebitDeltaCents": 54409,
+    "repairPosting": [
+      {
+        "memo": "Equipment repair row_crop_tractor_150 (dealer)",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 54409
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 54409
+          }
+        ]
+      }
+    ],
+    "statusRow": {
+      "condition": 55,
+      "outOfService": true,
+      "readyTick": 8,
+      "repairTimeDays": 2,
+      "partsStatus": "in_stock",
+      "repairVendor": "dealer",
+      "repairResumeWorkOrderIds": []
+    }
+  },
+  "repairWhilePending": {
+    "code": "REPAIR_ALREADY_PENDING",
+    "data": {
+      "machineId": "row_crop_tractor_150",
+      "readyTick": 8
+    }
+  },
+  "cashAfterRetry": 9945591,
+  "afterDowntime": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "ticks": 1
+    },
+    "machine": {
+      "condition": 55,
+      "outOfService": false,
+      "readyTick": null
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 10,
+      "schedulableMachines": 10
+    },
+    "noticeCodes": [
+      "REPAIR_COMPLETED"
+    ],
+    "repairsDebitDeltaCents": 0
+  }
+}

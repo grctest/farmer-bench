@@ -1,51 +1,52 @@
-# Domain activation vs. tick-system set — agent-readiness audit
+# Prompt: The domain-activation tick-set farmer
 
-**Lens (from the prompt):** adding an enterprise changes `activeDomains` but never
-the tick-system set. The audit asks whether that narrow slice works end-to-end
-through the public tool surface across a 365-day season — not whether the farm is
-broadly profitable.
+Audit report for `prompts/extra-prompts/interaction/01-domain-activation-tick-set-farmer.md`.
+Re-derived from the current tree on 2026-12-29 with source tracing, fixed-seed (`--seed 1`)
+dispatcher probes, and the committed seed-1 reference artifacts.
 
-**Persona:** an AI agent running one fixed-seed (`--seed 1`) season through the
-tool registry (no live model provider). It activates a new enterprise mid-season,
-watches the active-domain set grow, advances ticks, and compares the tick-system
-set against a baseline; then adds a second enterprise and re-checks, never
-hand-editing state.
+## Verdict
 
-**Verdict: WORKING WITH MATERIAL GAPS.** The tick system set is assembled from
-catalog options and is independent of active domains, and `assertSameSystemSet`
-is genuinely invoked on every real tick. However, the documented capability
-"enforcement gate" (`assertDomainCapabilities`) is **tautological** on every
-reachable `FarmState` (it cannot throw), it is absent from the tool-commit path,
-the capability map omits two active domains, and the observation fallback can
-show a state-derived "systems" list that changes with activation. The static
-system set itself does pass the assertion in the shipped catalog.
+**Conditionally verified** — the fixed tick-system set invariant holds end-to-end through the
+public dispatcher path while active domains grow from real state presence (apiary activation from
+`manage_bees action=establish`). Two defects keep it from being fully clean: the
+`assertDomainCapabilities` gate is tautological (cosmetic), and the non-dispatcher
+`buildObservation` fallback derives its `systems` list from live state, so that field can drift
+from the real, fixed tick set.
 
-## Evidence policy
+- Technical support: 6/6 prompt anchors resolve; `activeDomains` grows and the tick set stays fixed
+  in the live dispatcher path.
+- Economic result: not re-probed as a 365-day live dispatcher year (environment cost); the committed
+  seed-1 scripted-year reference is cited as year-scale evidence.
 
-- **source-verified** — read directly in this checkout; every finding cites a
-  `file#symbol` pair with its live-caller chain.
-- **doc** — cited `lat.md` guarantee or root `README.md`.
-- **historical lead** — the prior report in this folder was read as a lead only;
-  its claims were re-derived from current source (see the status table in
-  `findings-and-fixes.md`).
-- **runtime probe: NOT RUN.** The prompt offers a fixed-seed `--seed 1`
-  dispatcher probe as an acceptable evidence form; per operator instruction no
-  tests or runtime probes were executed. "Runtime behavior was not re-probed";
-  all conclusions are static file/symbol evidence. No live model/LLM API was
-  invoked.
+## Evidence summary
 
-## Stage documents
+| Check | Result |
+|---|---|
+| Active-domain growth via live tool | `manage_bees action=establish` → domains add `apiary` + `bees` |
+| Tick-system set invariant | 13-name set identical before and after activation |
+| `assertSameSystemSet` live enforcement | invoked via `advanceInteractivePhase` → `endPhase` → `runTick` |
+| `assertDomainCapabilities` | live on create/restore/night-close, but can never fail on derived state |
+| Observation fallback `systems` | state-derived; drifts from the real set (finding) |
+| Full 365-day live probe | not run (~40 min committed seed-1 bench); documented in verification.md |
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_observation` shows `domains`, `capabilities`, and a **fixed** `systems` list in agent sessions; activation tools are registered, but no "establish bees" lever is advertised. |
-| 2 | Domain derivation | [02-domain-derivation.md](02-domain-derivation.md) | `activeDomains` is a pure function of state presence; opening state already activates `farm`, `livestock`, `machinery`, `storage`. |
-| 3 | Capability validation | [03-capability-validation.md](03-capability-validation.md) | Live facade callers exist, but `assertDomainCapabilities` can never fail and skips `farm`/`bees`. |
-| 4 | Enterprise addition | [04-enterprise-addition.md](04-enterprise-addition.md) | `buy_livestock`, `manage_bees establish`, `buy_machine` all mutate real state; only apiary/bees grows the derived domain set from a clean opening. |
-| 5 | System-set construction | [05-system-set-construction.md](05-system-set-construction.md) | `createStandardSystems`/`standardSystemNames` depend on catalog, never on `activeDomains`. |
-| 6 | Tick-set assertion | [06-tick-set-assertion.md](06-tick-set-assertion.md) | `assertSameSystemSet` runs on every facade tick and every dispatcher phase advance; it is a self-consistency check, not independent coverage. |
-| 7 | Comparability | [07-comparability.md](07-comparability.md) | One ruleset, one seed-addressed RNG, one catalog hash; pivot runs stay deterministic and comparable. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Domains are observable per observation, but no activation event is persisted; capability alerts are dead by construction. |
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
-and exact file/symbol fixes.
+- [verification.md](verification.md) — method, anchors, probes, limitation
+- [probe-evidence.md](probe-evidence.md) — fixed-seed probe scripts and observed output
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-orientation.md](01-orientation.md)
+- [02-domain-derivation.md](02-domain-derivation.md)
+- [03-capability-validation.md](03-capability-validation.md)
+- [04-enterprise-addition.md](04-enterprise-addition.md)
+- [05-system-set-construction.md](05-system-set-construction.md)
+- [06-tick-set-assertion.md](06-tick-set-assertion.md)
+- [07-comparability.md](07-comparability.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+
+## Method
+
+- `source-verified`: every cited symbol was traced to its live callers in `src/`.
+- `runtime-probed`: fixed-seed `seed = "1"` dispatcher/engine probes (short horizons).
+- `reference-artifact`: `docs/reference/scripted-year-baseline.json` (seed 1) and
+  `realism/bench/bench.json` (seed 1, 1460 ticks) for year-scale context.
+

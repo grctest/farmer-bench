@@ -1,62 +1,43 @@
-# waterhemp — FarmBench individual-entity readiness audit
+# Prompt: waterhemp (FarmBench individual-entity audit)
 
-Entity: the `waterhemp` weed (weed; `corn`, `corn_early`, `soybean`; 10/35 °C; 250 degree-days; 1,800¢/acre control; 0.85 efficacy; 0.30 max loss). Prompt: `prompts/plan-prompt/pest-08-waterhemp.md`.
+Static, source-first audit of the `waterhemp` entity for `prompts/plan-prompt/pest-08-waterhemp.md`, re-derived on 2026-12-29 from the current tree.
 
-This is a **re-audit of the current codebase** dated 2026-12-18. Prior files in this folder were treated as historical leads only and are superseded. No source, test, catalog, config or `lat.md/` file was modified.
+## Overall verdict
 
-## Persona (declared, not re-probed)
+**Partially functional** (source-only; no fixed-seed dispatcher probe was executed).
 
-- Seed: `1` (fixed) · Ruleset: `realism_v1` · Opening scenario: canonical `standard` with host stands on corn/corn_early/soybean · Horizon: 365 days × 4 phases (1,460 ticks).
-- **No** fixed-seed dispatcher probe, **no** tests/check chain, **no** live model provider (operator instruction). Runtime behavior was **not re-probed**; all findings are source-verified.
+- **Technical support:** the core waterhemp loop is wired end-to-end in current source — profile identity, seeded bounded pressure, live crop quality/yield/seedbank, per-mode resistance, economic threshold, the 1,800¢/acre chemical charge, spray booking gates, observation and invariants. It is not "fully functional" because material gaps remain: the 10/35 °C degree-day band is advisory-only (documented V-03), the threshold alert selects the crop's first profile instead of the scouted one (waterhemp is reported as corn rootworm / soybean aphid), no beneficial release can target a weed, invalid mechanical-tool choices are only refused at completion (and then damage the stand), and `pestDailyGrowth` has zero callers.
+- **Economic result:** not established. Source arithmetic shows treatment pays at full pressure (corn: 25,806¢/acre preventable vs 1,800¢/acre cost; soybean: 20,527.5¢/acre vs 1,800¢/acre), but no fixed-seed 365-day production run was performed; no claim of entity profitability is made.
 
-## Verdict
+## Recorded lane (planned probe configuration)
 
-- **Overall: Partially functional.**
-- **Technical support:** waterhemp profile, seeded/bounded pressure, live per-tick crop-quality loss, state-priced weed-tool charges, seedbank persistence and same-mode resistance are source-live. The harvest settlement that is supposed to book the profile's published cost/efficacy is cross-wired to a disease-pressure scalar (**WH-01**, High), and weed/spray booking has no cash-affordability refusal (**WH-02**, Medium).
-- **Economic viability: Not verifiable / not established.** No fixed-seed 365-day waterhemp season was executed; no treatment-cost-versus-yield-saved figure is claimed from generic reference profitability.
+- Seed: `waterhemp-audit-2026` (fixed; not executed in this pass)
+- Ruleset: `standard`
+- Opening scenario: catalog starting state via `buildStartingState` (single starting lease, default field `F-001`), corn / corn_early / soybean
+- Horizon: 730 days (two 365-day seasons)
+- Evidence classes used: `source-verified` (current source read), `source-arithmetic` (derived from current source constants), `historical` (prior report only, not relied on)
+- Not used: `runtime-probed` (no dispatcher run); `committed-artifact` used only as a pointer, never as proof of current behaviour
 
-## Findings by severity
+## Stage index
 
-Critical **0** · High **1** · Medium **1** · Low **3**. See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and positive/negative regressions.
+| Stage | Result (source) |
+|---|---|
+| [1. Identity and profile](stage-01-identity-and-profile.md) | Fully wired |
+| [2. Pressure and infection model](stage-02-pressure-and-infection-model.md) | Partially wired (band advisory) |
+| [3. The advisory-only trap](stage-03-advisory-only-separation.md) | Correctly separated, one dead helper |
+| [4. Live settlement path](stage-04-live-settlement-path.md) | Live quality/yield path present |
+| [5. Economic threshold and treatment](stage-05-economic-threshold-and-treatment.md) | Fully wired |
+| [6. Crop loss and quality](stage-06-crop-loss-and-quality.md) | Partially wired at harvest booking |
+| [7. Resistance across seasons](stage-07-resistance-across-seasons.md) | Fully wired |
+| [8. Beneficial and wildlife interaction](stage-08-beneficial-and-wildlife-interaction.md) | Partially wired |
+| [9. Observation and alerts](stage-09-observation-and-alerts.md) | Partially wired |
+| [10. Failure modes and recovery](stage-10-failure-modes-and-recovery.md) | Partially wired |
+| [11. Profit, invariants and repeatability](stage-11-profit-invariants-and-repeatability.md) | Invariants wired; economics unprobed |
 
-Top findings:
+Also see: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md) · [stages.md](stages.md)
 
-1. **WH-01 (High)** — `crop-completion-harvest.ts#pestSettledValueFactor`/`#pestSettlementEconomics` use `diseasePressure`, never weed pressure; waterhemp's 1,800¢/0.85/30% band never reaches lot-value settlement (or is applied to a disease number).
-2. **WH-02 (Medium)** — no `INSUFFICIENT_FUNDS` preflight for `spray_field`/`start_work_order (operation:'weed')`; treatment can drive cash negative.
-3. **WH-03 (Low)** — waterhemp's "blocking weed" seedbank helpers (`application-constraints.ts#weedSeedBankEntryAfterControl`) have no production caller; live seedbank control is species-agnostic.
+## Method notes
 
-## Stage index (section 3)
-
-Gates: **E**xposed · **R**eachable · **X**ecuted · **F**effective · **O**bservable/recoverable · **S**ettled/durable · **P**repeatable/economical.
-
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and profile | fully functional | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Pressure and infection model | fully functional (weed path has no wetness term by design) | [stage-02-pressure-and-infection-model.md](stage-02-pressure-and-infection-model.md) |
-| 3 | Advisory-only separation | fully functional (documented gap, not a defect) | [stage-03-advisory-only-separation.md](stage-03-advisory-only-separation.md) |
-| 4 | Live settlement path | **partially functional** (WH-01) | [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md) |
-| 5 | Economic threshold and treatment | **partially functional** (WH-02) | [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md) |
-| 6 | Crop loss and quality | **partially functional** (WH-01) | [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) |
-| 7 | Resistance across seasons | fully functional | [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) |
-| 8 | Beneficial and wildlife interaction | fully functional (no beneficial targets weeds — expected) | [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md) |
-| 9 | Observation and alerts | **partially functional** (WH-04) | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
-| 10 | Failure modes and recovery | **partially functional** (WH-02) | [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md) |
-| 11 | Profit, invariants and repeatability | **Not verifiable** (WH-05 evidence gap) | [stage-11-profit-invariants-and-repeatability.md](stage-11-profit-invariants-and-repeatability.md) |
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-## Entity anchors (source-verified)
-
-- `src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp` — 10/35 °C, 250 DD, 1,800¢/acre, 0.85, 0.30, corn/corn_early/soybean, no wetness threshold.
-- `src/farmbench/engine/pests.ts#profileForCropState`, `#pestSettlementEconomics`, `#pestObservationAlerts`, `#economicThresholdPressure`.
-- `src/farmbench/engine/agronomy.ts#pestPressureComponents`, `#fieldPestQuality`, `#fieldMoaResistance`, `#weedCompletionCharges`.
-- `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS`, `#weedToolDecision`, `#weedPassChargeCents`, `#resistanceFactorAfterSpray`, `#carryoverPlantBackMet`.
-- `src/farmbench/engine/soil.ts#advanceWeedSeedbank`; `src/farmbench/engine/crop-completion-harvest.ts` harvest settlement (WH-01).
-
-## Resolved since prior audit
-
-The weed-ladder charge is priced and deduped (`agronomy.ts#weedChargeOrderTag`/`#ledgerRecordsWeedOrder`); carryover plant-back refusal is live (`tools/registry/field-work.ts:343` via `carryoverPlantBackMet`); resistance compounding is live through `application-constraints.ts#resistanceFactorAfterSpray` (`agronomy.ts:669,720`; `spatial-nutrients-spray-health.ts:860`). These are confirmed in current source and are **not** open findings. Advisory-only helpers (`projectResistanceTrajectory`, `pestDailyGrowth`, degree-day band) remain documented limitations (V-03), not defects.
-
-## Evidence classes
-
-Every material claim in the stage documents carries one of: **source-verified** (current file/symbol), **committed-artifact** (dated artifact; not used to prove current behavior), **runtime-probed** (none in this audit), **historical** (prior report lead only).
+- Read `lat.md/` design docs (non-test), `README.md`, `CHANGELOG.md`, then traced `TOOL_REGISTRY` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants.
+- All material claims below are `source-verified` unless explicitly marked otherwise. No `runtime-probed` claim is made.
+- No source, test, catalog, config or `lat.md/` file was modified by this audit.

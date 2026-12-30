@@ -1,29 +1,31 @@
-# Stage 1 — Identity and line profile (`curing`)
+# Stage 1 — Identity and line profile
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; doc intent **committed-artifact**; runtime **not re-probed**.
+## Verdict
+
+Pass (source-verified). The `curing` profile matches the prompt's values and is exposed from state. One wording caveat: `curing` is a value-added `PROCESSING_LINES` entry only — it is not a `POSTHARVEST_LINES` entry (those are wash/pack, cooling, grading and florist grading).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Source symbol / line | Evidence class |
-|---|---|---|---|
-| Exposed | Pass — `curing` is one row in the single profile table; no duplicate/shadow row | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES.curing` `:129-152`; `lat.md/crop-operations.md#Value-added processing` `:121` | source-verified / committed-artifact |
-| Reachable | Pass — profile resolved through `isProcessingLineId`/`PROCESSING_LINES[kind]`; status published in every phase | `value-added-processing.ts#isProcessingLineId` `:548-550`; `tools/registry/value-added-processing.ts` `:89-105`, `:177-186` | source-verified |
-| Executed | N/A for identity; exercised by stages 2–3 | — | source-verified |
-| Effective | Pass — published numbers match the audited profile exactly | `PROCESSING_LINES.curing` `:129-152` | source-verified |
-| Observable | Pass — status publishes `profiles` and `lineCatalog` | `tools/registry/value-added-processing.ts:241`; `observe-alerts.ts#valueAddedObservation.lineCatalog` `:2435-2443` | source-verified |
-| Settled/durable | Pass — the later structure contributes NAV once (stage 2/9) | `scoring.ts#collectRawSums` `:790-796` | source-verified |
-| Repeatable | Pass — `MAX_PROCESSING_LINES = 6` bounds line records; invariant enforces it | `value-added-processing.ts:288`; `state/invariants-extra.ts#assertValueAddedState` `:961-980` | source-verified |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_value_added_status` (phase `*`, `field_work`, readOnly), `build_processing_line` (phase `M/A/E`, `field_work`), `process_value_added_batch` (phase `M/A/E`, `field_work`) | `valueAddedToolEntries` orders 144.2 / 145.2 / 146.2; no `available` predicate, no prerequisite; provider-visible | `get_value_added_status` | none (read) | n/a | reads `state.extendedSystems.valueAdded` | publishes `profiles: PROCESSING_LINES`, `lines`, `batches`, `finishedLots` | n/a | `src/farmbench/tools/registry/value-added-processing.ts:193-325` | source-verified | Pass |
+| Profile values | `PROCESSING_LINES.curing` | n/a | n/a | n/a | n/a | constant | echoed by `get_value_added_status.profiles.curing` and `valueAddedObservation.lineCatalog` | n/a | `src/farmbench/engine/value-added-processing.ts:134-153` | source-verified | Pass: capital 6,800,000¢, 90 kg/day, 0.72 yield, 90-day life, 3,000¢/kg, grade `cured`, input `meat` |
+| Line cap | `MAX_PROCESSING_LINES` | enforced in `buildProcessingLine` and `assertValueAddedState` | n/a | n/a | n/a | rejects the 7th line with `RECORD_CAP_EXCEEDED`; invariant throws above 6 | `valueAddedObservation.maxLines` = 6 | n/a | `value-added-processing.ts:293, 801-803`; `src/farmbench/engine/state/invariants-extra.ts:1033-1040` | source-verified | Pass |
+| State-derived status | `get_value_added_status` | phase `*` | `get_value_added_status` | read-only | n/a | lines projected from state with `usedTodayKg` keyed to `processedDayKey`; batch age/shelf life from persisted dates | `valueAddedObservation` also exposed in `buildObservation` | n/a | `tools/registry/value-added-processing.ts:193-325`; `src/farmbench/engine/observe-alerts.ts:2619-2802`; `src/farmbench/engine/observe.ts:6534-6541` | source-verified | Pass |
+| Input alias surface | `PROCESSING_LINES.curing.inputAliases` | n/a | `process_value_added_batch` | alias gate in `processValueAddedBatch` | n/a | n/a | published in status profile | n/a | `value-added-processing.ts:144-160, 1005-1018` | source-verified | Partial — see F-01 (6 of 10 aliases unreachable) |
 
-**Verdict: Fully functional.**
+## Trace narrative
 
-## Complete trace
+1. `get_value_added_status` reads the persisted `state.extendedSystems.valueAdded` seam (lines, batches, day keyed counters) and the static `PROCESSING_LINES` table.
+2. `curing` is defined once in `PROCESSING_LINES` with `capitalCents 6_800_000`, `capacityKgPerDay 90`, `labourMinutesPerKg 22`, `energyCentsPerKg 540`, `yieldRatio 0.72`, `shelfLifeDays 90`, `grade 'cured'`, `salePriceCentsPerKg 3_000`, `inputProductId 'meat'`.
+3. `buildProcessingLine` refuses the 7th owned line with `RECORD_CAP_EXCEEDED`; `assertValueAddedState` throws if `lines.length > 6`.
+4. The same profile is published through `valueAddedObservation.lineCatalog` inside `buildObservation`, so a text-only agent sees it without calling status.
 
-- **Public tool/action + schema.** `get_value_added_status` (phase `*`, `field_work`, read-only) returns `profiles: PROCESSING_LINES` (`tools/registry/value-added-processing.ts:180-186`, `:241`); `build_processing_line` accepts `kind` / `lineKind` (`:89-105`). Generated schemas admit both spellings via the recorded table and `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199-1278`).
-- **Registration / availability.** `valueAddedToolEntries` (`:85-326`) registers each entry once; `isAgentAdmitted` (registry `:962`) plus `providerVisibleTools` (`:968-970`) make them provider-visible; neither identity tool has an `available(state)` predicate, so only phase gating applies (`toolsForPhase` `:1037-1039`).
-- **Handler.** `build_processing_line.invoke` reads `stringArgAny(input,'kind','lineKind')` and refuses `UNKNOWN_PRODUCT` before calling `buildProcessingLine` (`:97-104`).
-- **Engine mutation.** None for identity; the profile is a frozen-by-convention `as const` table entry.
-- **Scheduler/Night caller.** None at identity time; the profile is later read by `buildProcessingLine` (`:744`), `processValueAddedBatch` (`:897`), and Night expiry math (`:1205`).
-- **Persisted state / invariants.** `valueAdded.lines[].kind: ProcessingLineId`; `assertValueAddedState` calls `isProcessingLineId(line.kind)`, requires non-empty unique ids and `lines.length <= 6` (`invariants-extra.ts:961-980`).
-- **Observation / alert.** `get_value_added_status` returns the full `PROCESSING_LINES` table and per-line `label`, `capacityKgPerDay`, `resaleValueCents`; `valueAddedObservation.lineCatalog` returns `kind, label, capitalCents, capacityKgPerDay, yieldRatio, shelfLifeDays, salePriceCentsPerKg` (`observe-alerts.ts:2323-2341`, `:2435-2443`).
-- **Ledger / NAV settlement.** Not at identity; the line later posts 6,800,000¢ of equipment capital (stage 2) and its structure is counted once in NAV (stage 9).
-- **Exact profile (source-verified).** label `Curing and smoking`; `capitalCents = 6_800_000`; `capacityKgPerDay = 90`; `labourMinutesPerKg = 22`; `energyCentsPerKg = 540`; `yieldRatio = 0.72`; `shelfLifeDays = 90`; `grade = 'cured'`; `inputProductId = 'meat'` with 10 meat aliases; `salePriceCentsPerKg = 3_000`. This matches the prompt's stated identity (Curing, 6,800,000¢, 90 kg/day, 0.72, 90-day shelf life, 3,000¢/kg).
+## Findings
+
+- F-01 (Medium): the profile's `inputAliases` includes six ids that cannot be booked/measured in kg.
+

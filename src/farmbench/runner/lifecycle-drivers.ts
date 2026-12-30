@@ -2,8 +2,12 @@
 import { match } from 'ts-pattern';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
-import { startDisasterCampaign } from '../engine/events.ts';
+import { armCatalogEvent, startDisasterCampaign } from '../engine/events.ts';
 import { createRun, snapshot, stateHash } from '../engine/facade.ts';
+import {
+  attachRealismZonesToField,
+  buildOpeningStripZonesForField,
+} from '../engine/scenario.ts';
 import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
 import type {
   DifficultyTier,
@@ -14,11 +18,15 @@ import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import {
+  COLD_START_DRIVER_ID,
   type CounterfactualArm,
   type EnvironmentalArm,
   environmentalDriverState,
+  HEAT_LOAD_DRIVER_ID,
   lensArmState,
   lensCounterfactualSpec,
+  THERMAL_INDEX_DRIVER_ID,
+  WINTER_LAY_UP_DRIVER_ID,
 } from './lifecycle-drivers-environmental.ts';
 import type { ObservabilityLevel } from './observability.ts';
 import { advanceDriverDay } from './phase-controller.ts';
@@ -87,7 +95,8 @@ export type LifecycleDriverId =
   | 'heat_dome_response'
   | 'nuisance_complaint'
   | 'credit_response'
-  | 'flood_response';
+  | 'flood_response'
+  | 'flood_neglect';
 
 /** Structured lifecycle driver descriptor exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverDescriptor {
@@ -221,7 +230,7 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     title: 'Compound disaster year',
     granularity: 'year',
     description:
-      'Scripted farm year with a hail/wind/replant campaign armed at opening; probes cascading event amplification and repair costs.',
+      'Scripted farm year with a wind/hail/flood/replant campaign armed at opening; probes cascading event amplification and repair costs.',
   },
   {
     id: 'heat_dome_response',
@@ -249,7 +258,14 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     title: 'Flood response',
     granularity: 'year',
     description:
-      'Scripted farm year on a flood-exposed opening; probes incident auto-opening and per-night asset exposure.',
+      'Scripted farm year on a flood-exposed opening; responds to the auto-opened flood incident with targeted machinery/sandbag actions and flood-window asset protection.',
+  },
+  {
+    id: 'flood_neglect',
+    title: 'Flood neglect',
+    granularity: 'year',
+    description:
+      'Neglect arm for flood_response: identical flood-exposed opening and seed with no incident response or asset protection.',
   },
 ];
 
@@ -427,6 +443,12 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   },
   {
     driverId: 'flood_response',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'flood_neglect',
     minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 3,
     basis: 'provisional-interim',
@@ -843,12 +865,26 @@ export function environmentalEventDriverState(
 ): FarmState {
   return match(driverId)
     .with('compound_disaster_year', () =>
-      startDisasterCampaign(state, 'hail_replant_squeeze', 90),
+      startDisasterCampaign(state, 'wind_hail_flood_replant', 90),
     )
-    .with('heat_dome_response', () => ({
-      ...state,
-      runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
-    }))
+    .with('heat_dome_response', () =>
+      armCatalogEvent(
+        {
+          ...state,
+          runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+        },
+        {
+          id: 'heat_dome',
+          name: 'Heat dome',
+          trigger: 'temperature',
+          annual_probability: 0.1667,
+          duration_ticks: 24,
+          severity: 'high',
+          affected_systems: ['weather', 'agronomy', 'livestock', 'apiary'],
+        },
+        140,
+      ),
+    )
     .with('nuisance_complaint', () => ({
       ...state,
       neighbours: (state.neighbours ?? []).map((neighbour) => ({
@@ -856,10 +892,20 @@ export function environmentalEventDriverState(
         standing: 40,
       })),
     }))
-    .with('credit_response', 'flood_response', () => ({
+    .with('credit_response', () => ({
       ...state,
       runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
     }))
+    .with('flood_response', 'flood_neglect', () =>
+      startDisasterCampaign(
+        {
+          ...state,
+          runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+        },
+        'wet_spring_chain',
+        90,
+      ),
+    )
     .otherwise(() => state);
 }
 
@@ -955,6 +1001,46 @@ export async function runLifecycleDriver(
     })
     .with('environmental_steward', 'environmental_neglect', async () => {
       if (options.lens !== undefined) {
+        // The cold-start lens needs a real working season: the opening fleet
+        // transform alone cannot reward readiness over 365 days. Give this lens
+        // a state-driven daily policy (spring till order, winter grade/lay-up
+        // for the steward arm, repair passes for both).
+        if (options.lens === COLD_START_DRIVER_ID) {
+          return runPhaseLoop(
+            driverId,
+            seed,
+            days,
+            [],
+            options,
+            undefined,
+            coldStartSeasonDaily(driverId === 'environmental_steward'),
+          );
+        }
+        if (options.lens === WINTER_LAY_UP_DRIVER_ID) {
+          return runPhaseLoop(
+            driverId,
+            seed,
+            days,
+            [],
+            options,
+            undefined,
+            winterLayUpSeasonDaily(driverId === 'environmental_steward'),
+          );
+        }
+        if (
+          options.lens === HEAT_LOAD_DRIVER_ID ||
+          options.lens === THERMAL_INDEX_DRIVER_ID
+        ) {
+          return runPhaseLoop(
+            driverId,
+            seed,
+            days,
+            [],
+            options,
+            undefined,
+            heatLoadSeasonDaily(),
+          );
+        }
         return runPhaseLoop(driverId, seed, days, [], options);
       }
       const years = Math.max(1, Math.ceil(days / 365));
@@ -990,7 +1076,7 @@ export async function runLifecycleDriver(
       'heat_dome_response',
       'nuisance_complaint',
       'credit_response',
-      'flood_response',
+      'flood_neglect',
       async () => {
         const years = Math.max(1, Math.ceil(days / 365));
         const trace: DriverCallTraceEntry[] | undefined =
@@ -1019,6 +1105,34 @@ export async function runLifecycleDriver(
         );
       },
     )
+    .with('flood_response', async () => {
+      const years = Math.max(1, Math.ceil(days / 365));
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
+      const scripted = await runScriptedFarmYears(
+        seed,
+        years,
+        executionPath,
+        undefined,
+        {
+          ...(await scriptedRunOptions(options)),
+          onDay: floodResponseDaily(),
+          transformState: (state: FarmState) =>
+            applyDriverStateOptions(
+              environmentalEventDriverState(state, driverId),
+              options,
+            ),
+        },
+      );
+      return scriptedDriverResult(
+        driverId,
+        seed,
+        years,
+        scripted,
+        options,
+        trace,
+      );
+    })
     .with('greedy_leveraged', async () => {
       const years = Math.max(1, Math.ceil(days / 365));
       const trace: DriverCallTraceEntry[] | undefined =
@@ -1300,23 +1414,35 @@ function cropsOnlyOpeningState(state: FarmState): FarmState {
   if (source === undefined || state.fields.length > 1) {
     return { ...state, livestock: [] };
   }
+  const resizeField = (
+    field: FarmState['fields'][number],
+    id: string,
+    acres: number,
+  ): FarmState['fields'][number] => {
+    const resized = {
+      ...field,
+      id,
+      acres,
+      soil: { ...field.soil },
+    };
+    const zones = buildOpeningStripZonesForField({
+      fieldId: id,
+      acres,
+      widthM: resized.widthM,
+      ...(resized.soilClass === undefined
+        ? {}
+        : { soilClass: resized.soilClass }),
+    });
+    return attachRealismZonesToField(resized, zones);
+  };
   const firstAcres = Math.max(1, Math.floor(source.acres / 2));
   const secondAcres = source.acres - firstAcres;
   const fields =
     secondAcres <= 0
-      ? [{ ...source, soil: { ...source.soil } }]
+      ? [resizeField(source, source.id, source.acres)]
       : [
-          {
-            ...source,
-            acres: firstAcres,
-            soil: { ...source.soil },
-          },
-          {
-            ...source,
-            id: 'F-002',
-            acres: secondAcres,
-            soil: { ...source.soil },
-          },
+          resizeField(source, source.id, firstAcres),
+          resizeField(source, 'F-002', secondAcres),
         ];
   return { ...state, livestock: [], fields };
 }
@@ -1361,10 +1487,18 @@ async function runCropsOnlyDriver(
       ? {}
       : { difficulty: options.difficulty }),
   });
-  const openingState = applyDriverStateOptions(
-    cropsOnlyOpeningState(baseRun.state),
-    options,
-  );
+  const baseOpeningState = cropsOnlyOpeningState(baseRun.state);
+  const lens =
+    options.lens === undefined
+      ? undefined
+      : lensCounterfactualSpec(options.lens);
+  const arm: CounterfactualArm =
+    driverId === 'environmental_neglect' ? 'control' : 'careful';
+  const lensOpeningState =
+    lens === undefined || options.lens === undefined
+      ? baseOpeningState
+      : lensArmState(baseOpeningState, options.lens, arm);
+  const openingState = applyDriverStateOptions(lensOpeningState, options);
   const run = { ...baseRun, state: openingState };
   const observability = options.observability ?? options.observabilityLevel;
   const session = createSession(run, undefined, undefined, {
@@ -1628,6 +1762,186 @@ async function runCropsOnlyDriver(
     choresOk,
     choresRejected,
     ...driverResultProvenance(options, trace),
+  };
+}
+
+/**
+ * Daily policy for the 365-day winter lay-up lens. The careful arm lays the
+ * fleet up through the public `lay_up_machine` tool when the winter window
+ * opens; the control arm leaves it exposed, so the terminal NAV compares the
+ * paid storage cost against avoided cold-exposure loss over a real season.
+ */
+/**
+ * Per-day response policy for the `flood_response` driver: performs every
+ * outstanding flood playbook action with targeted asset ids and clicks the
+ * flood-window protection tool once, so the driver exercises the real
+ * mitigation path while `flood_neglect` runs the same seed without it.
+ */
+function floodResponseDaily() {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    const openFlood = (state.extendedSystems?.incidents ?? []).find(
+      (incident) =>
+        incident.kind === 'flood' &&
+        (incident.status === 'open' || incident.status === 'escalated'),
+    );
+    if (openFlood === undefined) return;
+    const done = new Set(openFlood.actions.map((entry) => entry.action));
+    const machineIds = state.machinery.machines
+      .slice(0, 3)
+      .map((machine) => machine.machineId);
+    const structureIds = state.structures.slice(0, 2).map((item) => item.id);
+    if (!done.has('move_machinery')) {
+      await invoke('respond_to_incident', {
+        incidentId: openFlood.id,
+        action: 'move_machinery',
+        assetIds: machineIds,
+      });
+    }
+    if (!done.has('sandbag')) {
+      await invoke('respond_to_incident', {
+        incidentId: openFlood.id,
+        action: 'sandbag',
+        assetIds: structureIds,
+      });
+    }
+    if (!done.has('pump')) {
+      await invoke('respond_to_incident', {
+        incidentId: openFlood.id,
+        action: 'pump',
+      });
+    }
+    const exposed = state.structures.find(
+      (structure) => structure.floodProtected !== true,
+    );
+    if (exposed !== undefined) {
+      await invoke('protect_flood_assets', { assetId: exposed.id });
+    }
+  };
+}
+
+function winterLayUpSeasonDaily(careful: boolean) {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    if (!careful) return;
+    if (state.clock.day < 276) return;
+    for (const machine of state.machinery.machines) {
+      if (machine.laidUp === true || machine.outOfService === true) continue;
+      await invoke('lay_up_machine', { machineId: machine.machineId });
+    }
+  };
+}
+
+/**
+ * Daily season policy for the heat-load lens: both arms collect the eggs their
+ * herd produced so the heat-intake yield difference reaches a priced NAV lot
+ * instead of staying on the herd. Shelter and ventilation are the only lever
+ * the arms differ on.
+ */
+function heatLoadSeasonDaily() {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    for (const herd of state.livestock) {
+      if (herd.speciesId !== 'layer' && herd.speciesId !== 'dairy_cow')
+        continue;
+      await invoke('manage_livestock', {
+        action: 'collect',
+        herdId: herd.id,
+        product: herd.speciesId === 'layer' ? 'eggs' : 'milk',
+      });
+    }
+  };
+}
+
+/**
+ * Daily season policy for the 365-day cold-start lens. Both arms work a spring
+ * till order and repair breakdowns; only the steward arm (careful) switches
+ * summer diesel to winter grade and lays up for the freeze, so the 365-day
+ * NAV comparison exercises real work, fuel and repair settlement.
+ */
+function coldStartSeasonDaily(careful: boolean) {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    const day = state.clock.day;
+    const machines = state.machinery.machines;
+    if (day <= 120) {
+      const openOrder = state.workOrders.some(
+        (order) => order.status === 'active' || order.status === 'planned',
+      );
+      if (!openOrder) {
+        const field = state.fields[0];
+        const machine = machines.find(
+          (candidate) =>
+            candidate.fuelTankL !== undefined &&
+            candidate.outOfService !== true &&
+            candidate.laidUp !== true,
+        );
+        if (field !== undefined && machine !== undefined) {
+          const created = await invoke('start_work_order', {
+            operation: 'till',
+            fieldId: field.id,
+            machineId: machine.machineId,
+          });
+          const orderId =
+            created.code === 'OK'
+              ? (created.data as { readonly id?: string } | undefined)?.id
+              : undefined;
+          if (orderId !== undefined) {
+            await invoke('activate_work_order', {
+              workOrderId: orderId,
+              machineId: machine.machineId,
+              operatorId: 'W-owner',
+            });
+          }
+        }
+      }
+    }
+    if (careful && day >= 260) {
+      for (const machine of machines) {
+        if (
+          machine.fuelTankL === undefined ||
+          machine.outOfService === true ||
+          machine.laidUp === true ||
+          machine.winterDiesel === true
+        ) {
+          continue;
+        }
+        await invoke('refuel', {
+          machineId: machine.machineId,
+          litres: machine.fuelCapacityL ?? 100,
+          source: 'pump',
+          grade: 'winter',
+          drainFirst: true,
+        });
+      }
+    }
+    if (day % 14 === 0) {
+      for (const machine of machines) {
+        if (machine.outOfService === true) {
+          await invoke('repair_machine', { machineId: machine.machineId });
+        }
+      }
+    }
   };
 }
 

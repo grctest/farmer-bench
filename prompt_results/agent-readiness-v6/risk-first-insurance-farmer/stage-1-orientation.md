@@ -1,65 +1,44 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Read the farm's risk position before acting: insurance status, the payable wall, cash
-projection, climate, forecast, work windows, events and profit levers.
+## Scope
 
-Header: seed `--seed 1` (probe convention), ruleset `realism_v1`, opening `standard`,
-horizon 365 days / 1,460 ticks. Probe status: **not re-probed** (source-only audit).
+`get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, and `get_profit_levers`. Verify actual deadlines, payable horizons, event stages, and named enabling tools.
 
-## Trace
+## Run frame
 
-Every row was followed from `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`) through
-`providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`
-and `normalizeToolArgKeys` into `invokeTool`.
+Seed `1` (target), ruleset `standard`, opening scenario `createRun` (year 0, day 1, morning), horizon 365 days. Source-only; no dispatcher probe.
 
-| Public tool/action | Registration and availability | Handler and engine mutation | Night/scheduler caller | Persisted state and invariant | Observation/alert | Ledger/NAV |
-|---|---|---|---|---|---|---|
-| `get_insurance_status` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` order 29, domain `observe`, action `get_insurance`, phase `*`. No `available` predicate, no placeholder. | `invoke` reads `state.insurance.policies`, decodes `noncrop_policy:` applications, adds `holdActive`/`holdCleared` from `adjusterHoldUntilDay`. No mutation. | None. | `assertInsuranceState` (`src/farmbench/engine/state/invariants-insurance.ts`) guards the policy fields on every validated tick. | Returns adjuster service descriptor (`INSURANCE_ADJUSTER_SERVICE`), `RMA_INSURANCE_DEADLINES`, policy holds, decoded non-crop policies, claim counts. | No posting. |
-| `get_upcoming_obligations` | `src/farmbench/tools/registry/finance.ts#financeToolEntries` order 26.5, action `get_obligations`, phase `*`, `readOnly: true`, closed `inputSchema` (`horizonDays`, `horizon_days`, `dry_run`). | `upcomingObligationItems` + `upcomingNamedDeadlines` + `deadlineObservation` + `coopDefaultExposure`. No mutation. | None. | Reads persisted scheduled items, obligations, term loans, policies, leases, property-tax accrual, failure record. | Same items feed `Observation.cashFlow` (14-day wall, runway) in `src/farmbench/engine/observe-views.ts`. | No posting. |
-| `project_cash_flow` | `finance.ts#financeToolEntries` order 26.6, phase `*`, `readOnly: true`, same horizon schema. | `upcomingObligationItems` then `buildCashFlowReport`; `projectedBalanceCents = cash - payables`, `shortfallCents`, `critical`. | None. | Same payable seam as above. | `basis: payables_only`, `receivablesModeled: false`. | No posting. |
-| `get_climate` | `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (`climateTool`) order 114, domain `climate`, action `get_regime`, phase `*`, `readOnly: true`. | Reads persisted `state.climate.regime/history` and the catalog regime definition. No mutation. | Climate regime advances in `src/farmbench/engine/weather.ts#createClimateSystem`. | `assertAdvancedSystemsState` bounds the climate seam. | Returns active regime, bounded history, last update day. | No posting. |
-| `get_weather_forecast` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` order 5, domain `observe`, phase `*`. | `forecastWeatherWithConfidence(seed, targetDay, horizon, issuedDay)` with sensor tightening and `weather_premium` subscription bands. No mutation. Rejects `days` outside 1..7 with `INVALID_FORECAST_WINDOW`; no seed gives `WEATHER_SEED_UNAVAILABLE`. | None. | Forecast is a derived view; no state. | p10/p50/p90 bands labelled by `FORECAST_UNCERTAINTY_LABEL` in the observation path (`src/farmbench/engine/observe-alerts.ts#publishedForecastBand`). | No posting. |
-| `manage_work_windows` | `src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries` order 108, domain `observe`, phase `M/A/E`. | `enable` calls `enableWorkWindows` (writes the optional `extendedSystems` work-window seam); `read` calls `assessWorkWindow` and `workWindowAlerts`. Unknown action returns `VALIDATION_ERROR`. | `src/farmbench/engine/work-windows.ts#advanceWorkWindowNight` caches tomorrow's flags. | Optional seam; absent means neutral reads. | Canonical codes `LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`, `OK`; enabling tool `manage_work_windows`. | No posting. |
-| `get_events` | `src/farmbench/tools/registry/events.ts#eventsToolEntries` order 5, domain `events`, phase `*`. | `summarizeEventBreadth` (`summary`/`stages`), lifecycle chain stages (`chains`), or raw `state.events` with `eventStage`. No mutation. | Event lifecycle advances in `src/farmbench/engine/events.ts#createEventSystem`. | Events persist `startTick`/`expiresAtTick`. | Stage ladder watch→warning→onset→active→resolved. | No posting. |
-| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` order 151.5, domain `finance`, phase `*`, `readOnly: true`. | `visibleValidatedProfitOpportunities` + `fullOpportunityReport` + advisory specialty band. No mutation. | None. | `assertOpportunityAvailabilityCoverage` runs at module load. | Each lever carries `tool`, `label`, `requires`. | No posting. |
+## Verdict
 
-Argument normalization and validation: `normalizeToolArgKeys`
-(`src/farmbench/tools/registry-types.ts`) mirrors snake_case ids before the handler; the
-finance entries are a dry-run domain and therefore accept the `dry_run` flag, while
-`get_weather_forecast` requires an explicit `days` integer.
-
-## What the agent can actually see
-
-- Named deadlines in the observation (`src/farmbench/engine/observe-alerts.ts#namedDeadlines`)
-  include the RMA sales-closing day (`RMA_INSURANCE_DEADLINES.salesClosingDay` = 74,
-  enabling tool `enroll_insurance`), the acreage-report day (196), premium day (227), the
-  Dec 10 claim cutoff (344), and per-policy dates for every enrolled policy.
-- The 14-day payable wall and a high-severity `cash_flow:payable_wall` finance alert are
-  wired from `upcomingObligationItems` (`src/farmbench/engine/observe-views.ts`), with
-  `project_cash_flow` named as the enabling tool.
-- The insurance claim denial/block notices map to `appeal_insurance_denial`
-  (`NOTICE_TOOL_BY_CODE` in `src/farmbench/engine/observe-alerts.ts`).
+**Fully functional** as an orientation surface (source-verified). Every read resolves through `TOOL_REGISTRY`, is provider-visible and callable from day 1, and publishes the deadlines, windows and enabling tools the persona needs. No runtime behaviour was probed.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| All eight orientation tools are registered once, provider-visible and phase-reachable | `src/farmbench/tools/registry.ts` spreads; `TOOL_BY_NAME` throws on duplicates; no placeholder flags on these entries | source-verified |
-| The reads are state-derived and non-mutating (except the work-window `enable` config write) | handler bodies listed above | source-verified |
-| The day-15 insurance sales-closing filing is not a named deadline; day 74 is | `src/farmbench/engine/observe-alerts.ts#namedDeadlines`; `src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS` | source-verified |
-| A full 365-day orientation run builds without harness faults | not run | not re-probed |
+| Gate | Public tool (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_insurance_status` (generated `get_` read schema) | `observe` domain, order 29, phase `*`, `readOnly` via `get_*`; no `prerequisite`/`available` gate | `observeToolEntries` | none (pure read) | none | reads `insurance.policies`, `programsState.applications`, funds | same data also shapes alerts | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `insuranceToolEntries` | source-verified |
+| Exposed | `get_upcoming_obligations` (declared schema: `horizonDays`/`horizon_days` 1–365, `dry_run`) | `finance`, order 26.5, phase `*`, `readOnly: true` | `financeToolEntries` | none | reads what `insuranceBillingNight`, `leaseRentNight`, `propertyTaxNight`, `settleDueNonCropPremiums`, `payrollPenaltyNight` will post | reads `scheduled`, `obligations`, `termLoans`, `insurance.policies`, `leases`, `labour.wagesPayableCents`, property tax accrual | `upcomingNamedDeadlines`, `planningDeadlines`, signup window | none | `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
+| Exposed | `project_cash_flow` (declared schema: `horizonDays`/`horizon_days`, `dry_run`) | `finance`, order 26.6, phase `*`, `readOnly: true` | `financeToolEntries` | none | same obligation source | reads cash, debt, operating line | returns `basis: payables_only`, `shortfallCents`, `coveredByLineCredit` | `historicalLedgerCashFlow` from `buildCashFlowReport` | `src/farmbench/engine/financial-report.ts#buildCashFlowReport` | source-verified |
+| Exposed | `get_climate` (generated read schema) | `climate`, order 114, phase `*`, `readOnly: true` | `advancedSystemsToolEntries` | none | `advanceClimateState` writes `state.climate` at year boundaries (`createClimateSystem`) | reads `climate.regime`, `history`, `lastUpdate*`; catalog `regimes.json` | regime/history readout | none | `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`, `src/farmbench/engine/weather.ts#createClimateSystem` | source-verified |
+| Exposed | `get_weather_forecast` (generated read schema) | `observe`, order 5, phase `*`; rejects `days` outside 1–7 | `observeToolEntries` | none | reads `forecastWeatherWithConfidence` off the seeded truth (`dailyWeather`/`weatherForField`) | reads `extendedSystems.infoNetwork` sensors/subscriptions for band tightening | coarse band free; `weather_premium` gives detailed 80% band; `enablingTool: subscribe` when coarse | none | `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence`, `tightenForecastInterval` | source-verified |
+| Exposed | `manage_work_windows` (generated schema; `action` enable/read, `fieldId`) | `observe`, order 108.0, phase `M/A/E`; `enable` seeds the seam, `read` is read-only | `workWindowToolEntries` | `enableWorkWindows` writes `extendedSystems.workWindows`; `read` mutates nothing | Night caches next-day flags through `advanceWorkWindowNight` (called from labor Night pass) | reads cached work-window flags, field trafficability | `assessWorkWindow` returns `LIGHTNING_WINDOW`/`SMOKE_RESTRICTED`/`TRAFFICABILITY`/`OK`; `workWindowAlerts` | none | `src/farmbench/engine/work-windows.ts#assessWorkWindow` | source-verified |
+| Exposed | `get_events` (generated read schema; `action` `summary`, `chains`, or `list`) | `events`, order 5, phase `*` | `eventsToolEntries` | none | `createEventSystem` writes `state.events`; auto-opens incident records | reads `state.events` | `summarizeEventBreadth` stages (onset/active/etc.), chain stages | none | `src/farmbench/engine/events-breadth.ts#summarizeEventBreadth` | source-verified |
+| Exposed | `get_profit_levers` (declared schema: `focus`) | `finance`, order 151.5, phase `*`, `readOnly: true` | `profitLeversToolEntries` | none | reads `visibleValidatedProfitOpportunities` | reads opportunities derived from current farm state | `opportunityReport` explains availability | advisory band flagged `settlementAuthority: false` | `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | source-verified |
 
-## Findings
+## Trace notes
 
-- **F16-07** (High): the operative crop-insurance filing deadline (day 15) is invisible in
-  the deadline wall, while the later RMA sales-closing day (74) is shown. See
-  [findings-and-fixes.md](findings-and-fixes.md).
-- **F16-16** (Low): `get_insurance_status` publishes `aphHistory: []` and states APH is
-  always the catalog constant, contradicting the harvest-history APH derivation in
-  `enroll_insurance`.
+- **Registry and dispatch.** All eight entries are in `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`), pass `isAgentAdmitted`, and appear in `availableToolsForState` from day 1 because none of them carries a phase limitation that excludes the opening phase or a `prerequisite`/`available` predicate. Dispatch validates through `validateToolArgs` against the per-tool `validationInputSchema`; `normalizeToolArgKeys` mirrors snake_case into camelCase.
+- **Deadlines are visible without a tool call.** `buildObservation` merges `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts#namedDeadlines`) into `Observation.deadlines` on a 60-day horizon (`NAMED_DEADLINE_HORIZON_DAYS`), including the RMA sales-closing day (run day 15), RMA acreage-report day (137), premium-due day (168) and Dec 10 claim cutoff (285), each with an enabling tool where applicable. `get_insurance_status` republishes `rmaDeadlines` and the adjuster descriptor.
+- **Payable wall.** `upcomingObligationItems` aggregates scheduled payable kinds (`contractor_booking`, `lease_payment`, `coop_capital_call`, `crop_share`), obligations, term loans, premium items, lease rent, wages, property tax and co-op calls within the horizon, and sorts by due ordinal. It feeds `Observation.cashFlow` at a 14-day horizon and `project_cash_flow` at the requested horizon. **Defect found here:** the crop-insurance premium line applies the subsidy a second time — see F-RF-02 in [findings-and-fixes.md](findings-and-fixes.md).
+- **Event stages.** `get_events` exposes the raw list, breadth summary (`stage`, magnitudes, affected systems) and lifecycle chain stages. Auto-opened incidents from events (`events.ts`) are separately readable through `get_incident_status`.
+- **Named enabling tools.** Every alert/notice reference is normalised through `noticeEnablingTool` → `resolveEnablingTool` and validated with `validateRegisteredToolReference`; the deadline rows name `enroll_insurance`, `file_acreage_report`, `report_crop_loss`, `get_upcoming_obligations`, etc.
+- **SAT/NAV.** Orientation tools are read-only; none posts ledger or NAV effects.
 
-## Stage verdict
+## Findings touched
 
-The orientation surface is complete and state-derived. It is not misleading about weather,
-climate, events or cash, but it does not disclose the one insurance deadline that decides
-whether an indemnity can ever be paid.
+- F-RF-02 (High): crop-insurance premium line on the payable wall is `premiumCents × (1 − subsidyPct)` while the Night charge is `premiumCents`.
+
+## Not verified at runtime
+
+- No fixed-seed dispatcher call was made, so the shape of the returned envelopes and the exact alert ordering are source-derived only.
+

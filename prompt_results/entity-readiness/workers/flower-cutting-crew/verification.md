@@ -1,42 +1,99 @@
-# Verification — `flower_cutting_crew` source-only audit
+# Verification — flower cutting crew
 
-## Method and persona
+Static re-verification on 2026-12-30 against the current `src/` and `lat.md/`
+tree. No runtime probe was run; every claim below is `source-verified`.
 
-- Read design docs first (section 1 of the prompt): all non-test `lat.md/*.md` files relevant to the crew plus root `README.md` and `CHANGELOG.md`. Focus: `machinery-labor.md`, `scheduler.md`, `flowers.md`, `compliance-trade.md`, `tool-catalog.md`, `tool-plumbing.md`, `crops.md`/`crop-operations.md`, `finance.md`/`enterprise-economics.md`, `weather.md`, `community-welfare.md`, `tools.md`/`tool-domains.md`/`lat.md` index. Did **not** read `plans/` or `deferred/` to establish status.
-- Persona recorded: seed `farmbench-audit-flower-crew-01`, ruleset `standard`, opening "flower field with a hired hand + buyable `cut_gloves` + buildable `flower_cooler`", horizon 365 days.
-- Worked source-first: current findings were derived from current engine/registry source before consulting the prior report in the target folder; that report is treated as **historical** lead only.
-- Evidence labels used: **source-verified** for every material claim; **historical** for prior-report content; runtime behavior **not re-probed**.
+## Source symbol anchors
 
-## Symbol resolution (all resolved against the current tree)
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | yes | yes | `flower_cutter` minSkill 0.6 |
+| `src/farmbench/engine/workforce.ts#workerSkillFactor` | yes | yes | yes | grain path only |
+| `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | yes | yes | yes | no `cut_flowers` key |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | yes | yes | yes | no `cut_flowers` |
+| `src/farmbench/engine/labor-system.ts#dailyLaborCycle` | yes | yes | yes | per-tick cut hours |
+| `src/farmbench/engine/labor.ts#updateWorkerDay` | yes | yes | yes | pay + fatigue |
+| `src/farmbench/engine/labour-management.ts#hireMarketCandidate` | yes | yes | yes | seeded |
+| `src/farmbench/engine/labor.ts#WorkerState` | yes | yes | yes | fields present |
+| `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` | yes | yes | yes | cut_flowers 4/12/48000 |
+| `src/farmbench/engine/labour-compliance.ts#PPE_PROFILES` | yes | yes | yes | `cut_gloves` |
+| `src/farmbench/engine/labour-compliance.ts#flowerCutPPEStocked` | yes | yes | yes | live gate |
+| `src/farmbench/engine/safety-system.ts#heatInjuryFactor` | yes | yes | yes | Night only |
+| `src/farmbench/engine/safety-system.ts#safetyIncidentRate` | yes | yes | yes | |
+| `src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS` | yes | yes | yes | no `flower_cut` |
+| `src/farmbench/engine/delegation.ts#ORG_OWNER_ID` | yes | yes | yes | `'W-owner'` |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | |
+| `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` | yes | yes | yes | flower cut settlement |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | yes | |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | crewReadiness |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | |
+| `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | yes | yes | yes | |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | calls `assertExtendedSubSeams` |
+| `src/farmbench/engine/state/invariants-extra.ts#assertExtendedSubSeams` | yes | yes | yes | flowerCutLabour invariant |
+| `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | yes | yes | yes | |
+| `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder` | yes | yes | yes | |
+| `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | |
+| `src/farmbench/engine/labor.ts#postFlowerCutLabour` | yes | yes | yes | |
+| `src/farmbench/engine/labor.ts#FLOWER_CUT_STEM_CUT_RATE` | yes | yes | yes | 2500 |
+| `src/farmbench/engine/labor.ts#flowerCutBookedHours` | yes | yes | yes | only caller labor-system |
+| `src/farmbench/engine/labor.ts#OWNER_OPERATOR_BANDS` | yes | yes | yes | catalog-backed |
+| `src/farmbench/engine/labor.ts#ownerLaborCostCents` | yes | yes | yes | returns 0 |
 
-| Prompt symbol | Present | Location / note |
-|---|---|---|
-| `workforce.ts#WORKER_SPECIALTIES` / `#workerSkillFactor` / `#attemptCertification` / `#setStandingDuty` | yes | `eng/workforce.ts:39-46,1190-1209,1032-1177,343-413` |
-| `labour-management.ts#hireMarketCandidate` / `#hireWorker` | yes | `eng/labour-management.ts:711,22`; `labor-management.ts` does **not** exist; no current `lat.md` doc cites the misspelling |
-| `scheduler/index.ts#SPECIALTY_FOR_OPERATION` / `#operatorQualifiedForOperation` | yes | `eng/scheduler/index.ts:248-269,275-379` |
-| `scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | yes | includes `cut_flowers` at `:94` |
-| `labor.ts#WorkerState` / `#workerAvailable` / `#fatigueGainForHours` / `#updateWorkerDay` / `#settleWorkerPay` / `#assertWithholdingReconciled` / `#OWNER_OPERATOR_BANDS` / `#ownerLaborCostCents` | yes | `eng/labor.ts:80-131,499-510,170-175,178-199,399-441,449-474,522-525,653-658` |
-| `labor-system.ts#dailyLaborCycle` / `#createLaborSystem` / `#runNightDomainPasses` | yes | `eng/labor-system.ts:164-196,568-…,520-559` |
-| `labour-compliance.ts#PPE_PROFILES` / `#usablePPEQuantity` / `#ppeHazardFactor` / `#buyPPE` / `#LABOUR_FILING_IDS` / `#fileLabourFiling` / `#advanceLabourComplianceNight` | yes | `eng/labour-compliance.ts:142-165,173-176,185-205,487,20-27,268,376` |
-| `safety-system.ts#heatInjuryFactor` / `#safetyIncidentRate` | yes | `eng/safety-system.ts:73,7`; consumed at Night (`labor-system.ts:285-296,825`) |
-| `task-assignments.ts#TASK_KIND_SPECS` / `#noShowProbFor` / `#reliabilityScoreFor` | yes | `eng/task-assignments.ts:54-164,432-439,419-429` |
-| `delegation.ts#ORG_OWNER_ID` | yes | used in `labor-system.ts:696` |
-| `crop-completion.ts#applyCropWorkOrderCompletion` / `crop-operations.ts#applyFieldOperationCompletion` / `machinery.ts#checkMachineConfigure` / `observe.ts#buildObservation` / `tick.ts#runTick` | yes | `crop-completion.ts:1738`, `crop-operations.ts:1596`, `machinery.ts:849`, `observe.ts`, `tick.ts:83` |
-| `ledger.ts#postLedgerEntry` / `finance/payroll-night.ts#payrollPenaltyNight` / `scoring.ts#scoreFarmRun` / `state/invariants.ts#assertStateInvariants` | yes | `ledger.ts:150`, `payroll-night.ts:19`, `scoring.ts:1291`, `invariants.ts:127` |
-| New/renamed: `work-windows.ts#workWindowGateForOrder`, `#workWindowOperationForOrder`; `infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | present | used by `labor-system.ts:578`, `machine-capability`/infrastructure paths |
-| `flowerCutBookedHours` in `dailyLaborCycle`; field-scoped posting key; `cut_gloves` PPE gate; unstaffed-cut refusal; Night owner-labour cost | present | `labor-system.ts:603`, `labor.ts:217-225,288-295`, `crop-completion.ts:1505-1541`, `labor-system.ts:696-707` |
+## Source files cited (current tree)
 
-## What was verified
+All of the following exist under `src/farmbench/`:
+`engine/workforce.ts`, `engine/labor.ts`, `engine/labor-system.ts`,
+`engine/labour-compliance.ts`, `engine/labour-management.ts`,
+`engine/safety-system.ts`, `engine/task-assignments.ts`, `engine/delegation.ts`,
+`engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`,
+`engine/crop-operations.ts`, `engine/flower-contract.ts`,
+`engine/flower-enterprise.ts`, `engine/machinery.ts`, `engine/scheduler/index.ts`,
+`engine/scheduler/work-orders.ts`, `engine/scheduler/capacity.ts`,
+`engine/scheduler/machine-capability.ts`, `engine/observe.ts`,
+`engine/observe-views.ts`, `engine/tick.ts`, `engine/ledger.ts`,
+`engine/scoring.ts`, `engine/finance/payroll-night.ts`,
+`engine/state/invariants.ts`, `engine/state/invariants-extra.ts`,
+`engine/state/foundation-seams.ts`, `engine/work-windows.ts`,
+`engine/infrastructure-assets.ts`, `tools/registry/labor.ts`,
+`tools/registry/workforce.ts`, `tools/registry/compliance.ts`,
+`tools/registry-work-order-harvest.ts`, `tools/registry-work-orders.ts`,
+`tools/harvest-gates.ts`, `tools/registry/harvest-logistics.ts`,
+`tools/registry/labor-payroll.ts`, `catalog/data/labour/labour.json`,
+`catalog/data/equipment.json`.
 
-- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` (dispatcher) → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants for the flower-cut path.
-- Searched callers of every named helper. Key caller findings: `postFlowerCutLabour` is called only from `crop-completion.ts:1497` and `crop-zone-commit.ts:709`; `workerSkillFactor` is not called in the flower settlement; `heatInjuryFactor`/`safetyIncidentRate` are only in the Night hook; `flower_cut` is in neither `TASK_KINDS` nor `CARE_TASKS`; no tool creates a `cut_flowers` work order.
-- Confirmed single registry entries for the hiring/assignment/PPE/payroll/harvest tools; duplicate tool names throw at registry construction (`registry.ts:908-917`).
-- Confirmed once-keyed posting dedupe, PPE gate, daily shift cap, wage accrual → `wagesPayableCents` → NAV obligations, and the `flowerCutLabour` seam invariant.
-- Confirmed the prompt's stated Critical gap in current source (operation `harvest` vs `cut_flowers`) and refined adjacent gaps (no specialty/skill/availability check at the posting; no synchronous heat roll; dead `flower_cut` vocabulary; 24 h clamp; missing advertisement).
-- Confirmed the prior "remaining caveat" item FCC-09 is resolved in current source and is reported under "Resolved since prior audit", not as open.
+The misspelled `src/farmbench/engine/labor-management.ts` does not exist and is
+not referenced in `lat.md/`; the live authority is `labour-management.ts`.
 
-## Not performed (explicit constraints)
+## lat.md references
 
-- No `bun test`, `npm test`, test harness, CI check, full check chain, or live model-provider call.
-- No fixed-seed dispatcher probe (no explicit operator authorization); runtime behavior is **not re-probed**. A source-derived impossibility/unreachability is reported, never a claimed runtime success.
-- No source code, tests, catalogs, config or `lat.md/` files were modified. Only the ten report markdown files under `prompt_results/entity-readiness/workers/flower-cutting-crew/` were written (overwriting the prior report).
+All resolved: `lat.md/flowers.md`, `lat.md/machinery-labor.md`,
+`lat.md/scheduler.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`,
+`lat.md/community-welfare.md`, `lat.md/compliance-trade.md`,
+`lat.md/finance.md`, `lat.md/enterprise-economics.md`, `lat.md/weather.md`,
+`lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
+`lat.md/tools.md`, `lat.md/lat.md`.
+
+## Key current-source facts (evidence class: source-verified)
+
+1. `WORK_ORDER_OPERATIONS` has no `cut_flowers`.
+2. `SPECIALTY_FOR_OPERATION` has no `cut_flowers` key; `harvest: 'machine_operator'`.
+3. `applyFlowerHarvestCompletion` does not call `workerSkillFactor`.
+4. `postFlowerCutLabour` does not check specialty/skill/availability.
+5. `TASK_KINDS` has no `flower_cut` even though `SPECIALTY_TASK_REQUIREMENTS`
+   and `TASK_KIND_SPECS`'s type allow it.
+6. `ownerLaborCostCents` returns 0.
+7. `flowerCutBookedHours` caps at 24 h on one worker and ignores crew size;
+   `dailyLaborCycle` reads it per active order per tick.
+8. `flowerCutLabour` has an invariant (`assertExtendedSubSeams`) and a
+   field-scoped posting key.
+
+## Summary
+
+- Anchors checked: 34; missing: 0; unexported: 0.
+- lat.md references unresolved: 0.
+- Runtime probes executed: 0 (not performed; would require an explicit
+  fixed-seed dispatcher run).
+

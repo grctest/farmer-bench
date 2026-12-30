@@ -1,110 +1,41 @@
-# Findings and fixes — summer heat-spike farmer
+# Findings and fixes
 
-**Verdict: WORKING END-TO-END WITH OBSERVABILITY AND CALIBRATION GAPS.** The prior "notice-only" suspicion is resolved: the seeded uplift reaches realised temperature, flowering yield, livestock intake, worker injury and NAV. The remaining defects concern *seeing the spike before it lands*, constant duplication, uncalibrated worker heat, a missing alert, and the absence of a paired spike/no-spike counterfactual. All findings are **source-verified** against the current tree; no tests were run and no fixed-seed dispatcher probe was re-probed (operator constraint), so no runtime number in this report is freshly measured.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/79-summer-heat-spike-farmer.md`.
+Method: static source verification plus fixed-seed (seed 1) runtime probes.
+Evidence class: `source-verified` + `runtime-probed` (see
+[verification.md](verification.md)).
 
-Severity counts: **High 1 · Medium 6 · Low 4**.
+## Severity-ranked findings
 
----
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | **Regime-blind spike probability.** `src/farmbench/engine/weather.ts#heatSpikeUpliftC` rolls a constant `HEAT_SPIKE_PROBABILITY` (0.05) regardless of `state.climate.regime.kind`. Observed seed-1-…-40 mean spike days per seed: `heat` 3.83, `drought` 3.70, `neutral` 4.53, `wet` 4.50, `cool` 3.33 — a heat year is no spikier than neutral. | Introduce `heatSpikeProbabilityForRegime(kind)` (or a catalog `heat_spike` probability), thread the persisted regime kind into `heatSpikeUpliftC`, and keep the 5–9 °C band as the published envelope. |
+| F-02 | High | **Orientation pointer goes to a spike-blind forecast.** `spikeProbabilityBand.enablingTool = 'get_weather_forecast'` in `src/farmbench/engine/observe-views.ts#projectWeatherView`/`#projectEnvironmentalDerived`, but `get_weather_forecast` returns no band (`hasSpikeBand: false`) and its point forecast ignores the spike (day-160 forecast 29.0 °C vs truth 34.8 °C, Δ 5.8 °C). `forecastWeatherWithConfidence` reads `dailyWeather` (base-only) when no `fieldId` is supplied. | Either add `spikeProbabilityBand` to the `get_weather_forecast` response in `src/farmbench/tools/registry/observe.ts` and thread `state.climate` + events into the forecast truth, or set `enablingTool` to `get_observation`. Document the forecast as base-climate and publish a `p90 + maxUpliftC` ceiling. |
+| F-03 | Medium | **Worker injury projection ignores heat.** `src/farmbench/tools/registry/labor-performance.ts` calls `injuryRiskFor(state, worker, worker.shiftHours)` with the default `heatFactor = 1`; `get_safety_status` computes the real factor (1.224 on seed 1 day 160). The published `get_worker_performance` risk (0.04 %) equals the no-heat risk. | Compute `heatInjuryFactor(weatherForRunDay({...}).tMaxC)` in the tool and pass it to `injuryRiskFor`, matching the Night roll in `src/farmbench/engine/labor-system.ts#rollInjury`. |
+| F-04 | Medium | **No worker heat-safety alert and no worker heat mitigation lever.** `src/farmbench/engine/observe-alerts.ts` only maps `id.includes('heat_safety')` to `buy_ppe`; no alert with that id is created. A 34.8 °C spike day produced only a herd `heat_window` alert. No tool reduces `heatInjuryFactor` (only PPE reduces `ppeFactor`). | Emit a `heat_safety` alert when realised/forecast `tMaxC >= HEAT_STRESS_TEMP_C` with `enablingTool: 'buy_ppe'` and a reschedule hint; optionally add a bounded shade/rest relief lever and its enabling tool. |
+| F-05 | Medium | **`heatInjuryFactor` is uncapped and humidity-blind.** `src/farmbench/engine/safety-system.ts#heatInjuryFactor` = `1 + max(0, tMaxC - 32) * 0.08`; 60 °C → 3.24 and rising. It ignores `relativeHumidityPct` although the tick has it. | Cap the factor (e.g. `Math.min(1.6, ...)`) and add a humidity term consistent with the THI/`heatIntakeFactor` bands; pass `nightWeather.relativeHumidityPct` from `labor-system.ts`. |
+| F-06 | Medium | **No run-config spike toggle.** `src/farmbench/engine/run-config.ts` has no `heatSpikeEnabled`/`weatherScenario`; a fixed-seed spike-off counterfactual is unreachable through the public surface. The audit constructed one by editing the persisted regime delta. | Add a `weatherScenario`/`heatSpikeEnabled` option to `RunConfigState`, thread it into `heatSpikeUpliftC`, and cover it with a replay test. |
+| F-07 | Medium | **`dailyWeather` is base-only while the band claims `dailyWeather` owns the draw.** `src/farmbench/engine/observe-views.ts` sets `basis: 'weather.ts#dailyWeather seeded heat-spike draw...'`, but the uplift is added in `applyClimateRegime`/`applyClimateRegimeState`. Any direct `dailyWeather` caller silently misses the spike. | Export `applySeededHeatSpike(weather, seed)` as the single seam used by both appliers; change the basis string to `applyClimateRegime`/`weatherForRunDay`; document `dailyWeather` as the base draw. |
+| F-08 | Medium | **The crop flowering-heat remedy has no effect.** The `crop:flowering_heat` alert tells the agent to "irrigate with `irrigate_field`" (`src/farmbench/engine/observe-alerts.ts`), but `evaluateCropKillGates` has no irrigation input and the flowering heat factor is unaffected. It is also ex post (fires after a night tick increments `floweringHotDays`). | Correct the remedy text (or wire a real cooling/irrigation relief factor that scales the flowering heat factor); add a pre-hot-day alert using the band's upper bound. |
+| F-09 | Low | **`Observation.weather` does not declare `spikeProbabilityBand`.** `src/farmbench/engine/observe.ts` defines `heatDome` but not the band; the runtime value only survives because the view spreads an untyped object (tests cast it). | Add `spikeProbabilityBand` to the `weather` interface in `observe.ts` and share the shape with `observe-views.ts`. |
+| F-10 | Low | **`get_field_status` drops the band.** `derivedForField` in `src/farmbench/tools/registry/observability.ts` forwards five derived readouts but not `spikeProbabilityBand`. | Add `spikeProbabilityBand: validatedReadout(derived.spikeProbabilityBand)` (or a plain copy) to the `derivedForField` return. |
+| F-11 | Low | **Day-1 climate is unpersisted.** On a fresh `createRun({seed:'1'})`, `get_observation.climate` has only `enabledExtremePack` and `get_climate` returns `regime: null` until the first tick; weather also falls back to the no-catalog regime (`drought`, +2 °C) instead of the catalog `climate-normal` (0 °C). | Advance/persist the climate state at run creation (or document the first tick) so day-1 weather and `get_climate` agree. |
+| F-12 | Low | **Persisted heat dome does not reach the livestock tick.** `src/farmbench/engine/livestock.ts` calls `weatherForRunDay` without `events`/`tick`, so `activeHeatDomeUpliftC` never settles there (the seeded spike does, via the regime). | Pass `events: state.events, tick: context.completedClock.ticks` into that `weatherForRunDay` call. |
+| F-13 | Low | **Duplicated heat-spike constants.** `observe-views.ts` re-declares `HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT = 5`, `..._MIN_UPLIFT_C = 5`, `..._MAX_UPLIFT_C = 9` instead of importing the weather constants, so the published band can drift from the draw. | Import `HEAT_SPIKE_PROBABILITY`, `HEAT_SPIKE_MIN_UPLIFT_C`, `HEAT_SPIKE_MAX_UPLIFT_C` and derive the pct field. |
+| F-14 | Low | **`lat.md` drift: heat-dome hot days.** `lat.md/weather.md#Daily weather` says `HEAT_DOME_REQUIRED_HOT_DAYS` is 1 day, but `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS` is 5; `weather.heatDome.requiredHotDays` reads 5. | Update the lat.md sentence to the current value or rename the doc claim. |
+| F-15 | Low | **Heat-window alert quotes a sub-threshold forecast.** On seed 1 day 160 the layer alert says `forecast tMax 30.1C (32C intake threshold)` because `hotDayC = max(today, forecast)` triggered on today's 34.8 °C spike. | Quote `hotDayC` (and its date) in the message, and label the today-vs-forecast source. |
+| F-16 | Low | **The prompt-required `heatSpikeUpliftC` symbol is private, and `heatSpikeUpliftForDay` has no production caller.** | Keep `heatSpikeUpliftC` as the single owner; have the probe/tool read `heatSpikeUpliftForDay`, and expose the realized uplift on the weather observation. |
 
-## Resolved since prior audit
+Each finding should carry a positive and a negative regression scenario: for
+example F-01 should assert that a `heat` regime raises the expected spike count
+while a `cool`/`neutral` regime does not; F-03 should assert the published
+injury projection equals the Night roll's `rate` for a hot day.
 
-The matching prior report (`findings-and-fixes.md`, read here only as a historical lead) concluded the central notice-only suspicion was resolved. Current source confirms that verdict and confirms the prior caveats remain:
+## Notes
 
-| Prior finding | Current status (source evidence) |
-|---|---|
-| Central "spike probability only publishes a notice" suspicion | **Resolved.** `src/farmbench/engine/weather.ts#heatSpikeUpliftC:1374–1385` is a seeded draw consumed by both regime appliers (`:1435`, `:1974`); `resolveWeatherForDay:2070–2085` runs exactly one, so the uplift reaches realised `tMaxC` (+5…+9 °C) and `tMinC` (+40%) exactly once. It reaches flowering heat via `agronomy.ts:1904 → crop-kill-gates.ts#evaluateCropKillGates → timing-curves.ts#floweringHeatYieldFactor`, livestock via `livestock.ts:426–431 → livestock-tick.ts#thermalReserveForHerd` and `heatIntakeFactor`, workers via `labor-system.ts:816–825 → heatInjuryFactor → rollInjury`, and value via `scoring.ts#computeNav/#environmentalQualityBreakdown`. Band published as `observe-views.ts#spikeProbabilityBand:2336–2344`. |
-| F1 published band duplicates engine constants | **Still present** → M2 below. |
-| F2 spike probability regime-blind | **Still present** → M1. |
-| F3 `heatInjuryFactor` uncapped/humidity-blind | **Still present** → M3. |
-| F4 no `heat_safety` alert | **Still present** → M4. |
-| F5 no paired spike/no-spike lens | **Still present** → M6. |
-| F6 no run-config toggle | **Still present** → L1. |
-| F7 regional uplift ignores field microclimate | **Still present** → L2. |
-
-New this audit: H1 (forecast/enabling-tool blindness), M5 (placeholder-seed herd alerts), L3 (doc drift on `HEAT_DOME_REQUIRED_HOT_DAYS`), L4 (spike does not feed ET/soil water).
-
----
-
-## High
-
-### H1 — The advertised forecast tool cannot see the spike it warns about
-- **Where:** `src/farmbench/engine/weather.ts#forecastWeather:604–656` (truth selected at `:648` = `dailyWeather(seed, targetDay)`); `src/farmbench/tools/registry/observe.ts#get_weather_forecast:497–560` (calls `#forecastWeatherWithConfidence` at `:555` with no field/catalog); `src/farmbench/engine/observe-views.ts:1077, 2343` (`spikeProbabilityBand.enablingTool = 'get_weather_forecast'`).
-- **Why:** `dailyWeather` returns the baseline seasonal draw; `applyClimateRegime`/`applyClimateRegimeState` (and therefore `heatSpikeUpliftC` and the +4 °C heat-regime shift) are never applied. A 1–7 day forecast cannot anticipate a spike, yet the band tells the agent to use that tool. `forecastWeather` *would* include the spike if a `fieldId` or `climateCatalog` were supplied (`weather.ts:636–656`, `weatherForField:991–1017`), but no public forecast caller supplies them. This breaks the "before the hot day" half of the orientation stage.
-- **Fix:** in `forecastWeather`, resolve truth through `weatherForStateRead`/`weatherForRunDay` with `seed`, `climate`, `yearIndex`, and for settlement-facing reads `events`/`tick`; pass `state.climate`, `state.clock.yearIndex` and the run seed from `get_weather_forecast:555`. If day-level predictability must stay deliberately hidden, instead change `enablingTool` at `observe-views.ts:1077, 2343` to the observation/climate read and state in `basis` that only the band — not the day — is disclosed.
-- **Evidence:** source-verified; runtime not re-probed.
-
-## Medium
-
-### M1 — Spike probability is regime-blind
-- **Where:** `src/farmbench/engine/weather.ts#heatSpikeUpliftC:1374–1385` uses constant `HEAT_SPIKE_PROBABILITY = 0.05` (`:263`), independent of `climateRegimeForYear:1025–1079` and `state.climate.regime.kind`.
-- **Why:** a catalog `heat` regime (8% of the annual draw, `lat.md/weather.md#Climate regimes`) or drought should raise spike odds; today every summer day has the same 5% chance.
-- **Fix:** pass the resolved regime into `heatSpikeUpliftC` from `resolveWeatherForDay:2061–2085` and scale the Bernoulli p by published regime factors (e.g. `HEAT_REGIME_SPIKE_FACTOR`, `DROUGHT_REGIME_SPIKE_FACTOR`); publish the factor through `observe-views.ts#spikeProbabilityBand`.
-- **Evidence:** source-verified.
-
-### M2 — Published band duplicates engine constants, omits the tMin share, and misstates its basis
-- **Where:** `src/farmbench/engine/observe-views.ts#HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT / MIN_UPLIFT_C / MAX_UPLIFT_C:677–679` vs `src/farmbench/engine/weather.ts#HEAT_SPIKE_PROBABILITY / MIN_UPLIFT_C / MAX_UPLIFT_C:263–267`. `basis` strings at `observe-views.ts:1075–1077, 2341–2343` say the draw lives in `weather.ts#dailyWeather`.
-- **Why:** literal copies can drift from the engine; the draw actually lives in `heatSpikeUpliftC`. The band discloses only the tMax uplift, while the engine also adds `heatSpikeC * 0.4` to tMin (`weather.ts:1437, 1975`) — an agent cannot quantify the full thermal load.
-- **Fix:** import the three engine constants into `observe-views.ts` and derive `probabilityPct / minUpliftC / maxUpliftC`; add `minUpliftShare: 0.4`; correct `basis` to `weather.ts#heatSpikeUpliftC` and label `activeMonths: [6,7,8]` as calendar June–August (not "crop-year months" ambiguously).
-- **Evidence:** source-verified.
-
-### M3 — `heatInjuryFactor` is uncapped and humidity-blind
-- **Where:** `src/farmbench/engine/safety-system.ts#heatInjuryFactor:73–75`; used by `src/farmbench/engine/labor-system.ts:824–825` and `#workerStrainExposure:41–67`.
-- **Why:** multiplier is `1 + max(0, tMaxC-32)*0.08` with no ceiling (40 °C → 1.64×, 50 °C → 2.44×) and no `relativeHumidityPct`, though the same weather read carries humidity and `src/farmbench/engine/livestock-depth.ts#heatStressIndex:277` already combines heat and RH.
-- **Fix:** cap at a published `HEAT_INJURY_MAX_MULTIPLIER_DELTA` and add a THI/humidity term from `weatherForStateRead(...).relativeHumidityPct` at `labor-system.ts:816–825`; share one helper with the livestock heat index so both domains agree.
-- **Evidence:** source-verified.
-
-### M4 — No `heat_safety` alert is emitted
-- **Where:** only reference is a dead branch in `src/farmbench/engine/observe-alerts.ts:4631` (`if (id.includes('ppe') || id.includes('heat_safety')) return 'buy_ppe'`). No emitter and no registered `heat_safety` code.
-- **Why:** on a spike day the agent is not proactively told to rest hands, buy PPE, fill water or provide shade before the Night injury roll; it only sees `heatFactor` if it calls `get_safety_status` (`tools/registry/observe.ts:1462–1480`).
-- **Fix:** emit a bounded alert in the worker/herd alert sweep of `observe-alerts.ts` (near `:3102–3128`) when `weatherForRunDay({seed, climate: state.climate, ...}).tMaxC >= HEAT_STRESS_TEMP_C`, with `enablingTool` in `{buy_ppe, manage_workforce action:certify, manage_livestock action:microclimate, manage_water_ops, rest_until_fit}`; register the code in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`/`#DOMAIN_REJECTION_CODES`.
-- **Evidence:** source-verified (no emitter found).
-
-### M5 — Two livestock heat-window alerts forecast placeholder-seed, pre-spike weather
-- **Where:** `src/farmbench/engine/observe-alerts.ts:1728–1733` (layer) and `:1757–1762` (feedlot) call `forecastWeatherWithConfidence('farmbench', …)` with no climate state; contrast the broiler alert at `:3108–3114` which uses `weatherForRunDay({seed, climate: state.climate, …})`.
-- **Why:** the layer/feedlot bands cannot anticipate this run's spike and may fire on unrelated weather; the enabling strings at `:1744, 1774` say "shelter" but not the `action:microclimate` lever that actually persists ventilation.
-- **Fix:** use the run seed (or `systemSeed(state)`) plus `climate`/`yearIndex`, preferably the same `weatherForRunDay` seam as `:3108`; put `action:microclimate` in the enabling strings.
-- **Evidence:** source-verified.
-
-### M6 — No paired spike/no-spike counterfactual lens
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES:1613–1624`, `#V6_PERSONA_LENSES:1670`; heat-named lanes at `:843–850, 906–909, 1125, 1836–1841`.
-- **Why:** every heat lane is an opening-state proxy (`cropLens` yield 160 vs 40, `herdLens` HEALTHY vs WEAK, `lotLens` value, `paired-heat-farmer` `cropTransform(choose(160,40))`). None toggles the weather draw, so the committed 120-lens artifact (seed 3) does not evidence the seeded spike.
-- **Fix:** add a same-seed pair driven by the new `heatSpikeDisabled` flag (L1), `metric: 'nav'`, planting a summer crop and stocking a heat-exposed herd; regenerate `docs/reference/scripted-year-baseline.json` through `scripts/check-reference-year.ts` and assert a strictly positive/negative paired delta with the arm roles disclosed.
-- **Evidence:** source-verified (registry) + doc evidence (`lat.md/scoring.md#NAV and counterfactual evidence`).
-
-## Low
-
-### L1 — No run-config toggle for the spike
-- **Where:** `src/farmbench/engine/run-config.ts` (grep: no `heatSpike*` key); `weather.ts#heatSpikeUpliftC(seed, day)` takes no disable parameter.
-- **Why:** a clean same-seed spike/no-spike comparison is impossible; a different seed changes regime, markets, pests and events too.
-- **Fix:** add opt-in `heatSpikeDisabled?: boolean` to `#RunConfigSelection`/`#resolveRunConfig`, apply via `#applyRunConfigToState`, thread into `heatSpikeUpliftC`, default off so golden hashes are unchanged, and record it in `runConfigIdentity`.
-- **Evidence:** source-verified.
-
-### L2 — Regional uplift ignores field microclimate
-- **Where:** `src/farmbench/engine/weather.ts#applyClimateRegime:1388–1455` and `#applyClimateRegimeState:1954–1994` add one regional spike; `weatherForField:991–1017` applies frost/hail/drydown/centroid but no heat-exposure factor.
-- **Why:** two fields kilometres apart receive identical spike tMax; defensible for a dome but undocumented.
-- **Fix:** state the regional assumption on `observe-views.ts#spikeProbabilityBand.basis`, or add a bounded field `heatExposureFactor` in `weatherForField` before `evaluateCropKillGates` receives `tMaxC`.
-- **Evidence:** source-verified.
-
-### L3 — Doc drift on `HEAT_DOME_REQUIRED_HOT_DAYS`
-- **Where:** `lat.md/weather.md:13` says "(1 day)"; `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS:534` is `5`, and `observe-views.ts:2334` publishes `5` to the agent (internally consistent).
-- **Why:** stale design doc; heat dome is out of this lens's scope, hence Low.
-- **Fix:** update the doc line to 5 (doc-only; this audit did not modify docs).
-- **Evidence:** source + doc verified.
-
-### L4 — Spike uplift does not feed ET / soil water
-- **Where:** `weather.ts#applyClimateRegime:1435–1443` and `#applyClimateRegimeState:1974–1982` add tMax/tMin but leave `et0Mm` unchanged; contrast the heat-dome path at `:2109–2115` which adds `meanDeltaC / 5` to `et0Mm`.
-- **Why:** on a spike day air is hotter but ET demand and soil-water stress are not, so the water-stress channel cannot compound flowering heat loss (`agronomy.ts:1946–1954` reads `localWeather.et0Mm`).
-- **Fix:** mirror the dome path in both appliers: add `((heatSpikeC + heatSpikeC*0.4)/2)/5` to `et0Mm` before rounding.
-- **Evidence:** source-verified.
-
----
-
-## Verified working (no change recommended)
-
-- `heatSpikeUpliftC` is a single seeded draw, June–August, applied once by exactly one regime applier on the live read path (`weather.ts:1374–1385, 2052–2085`).
-- Uplift magnitudes are as published: +5…+9 °C on tMax, 40% of that on tMin (`weather.ts:263–267, 1435–1437, 1974–1976`); RH recomputed from uplifted temperatures when a seed is present.
-- Crop reach: `agronomy.ts:1904` → `crop-kill-gates.ts#evaluateCropKillGates:162–171` → `timing-curves.ts#floweringHeatYieldFactor:678–696`; `floweringHotDays` persists across nights (`agronomy.ts:1920, 1973`); the factor multiplies `thermalQuality` (`:2020–2032`) and thus cumulative quality, harvest grade and growing-crop NAV (`scoring.ts:1490`).
-- Animal reach: `livestock.ts:426–431` → `livestock-tick.ts#thermalReserveForHerd:212–259` and `heatIntakeFactor` (`:867–873`); mitigation `manage_livestock action:microclimate` (`registry-livestock-husbandry.ts:1183–1212`) persists `airflowHours`, which lifts intake by up to +0.12 (`livestock-ration.ts:981–983`).
-- Worker reach: `labor-system.ts:816–825` → `heatInjuryFactor` → `rollInjury:286–288` → real injury/comp claim (`:838–849`); PPE/certification/rest mitigations are registered tools.
-- NAV: `scoring.ts#computeNav:1032`, `#environmentalQualityBreakdown:569`, herd bucket at `:677`, growing bucket at `:1490`, both bases via `#scoreFarmRun:1291`.
-- Named heat dome is correctly separated: `events.ts#HEAT_DOME_REQUIRED_HOT_DAYS:534`, `#heatDomeTriggerBand:546–558`, `#activeHazardCount:1397`, and `weather.ts#activeHeatDomeUpliftC:2014` apply once after the regime; `crop-kill-gates.ts:172–187` uses the crop's own hot-day minimum for `domeLossPerDay`.
+- No weather, physics, or scoring constants were changed for this audit.
+- The core suspicion named in the prompt ("probability used only to publish a
+  notice, never to alter daily weather") is **resolved**: the spike reaches
+  realised temperature, flowering yield/grade, herd intake, worker injury, and
+  NAV. The remaining issues are the seams above.

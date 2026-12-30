@@ -1,40 +1,41 @@
-# Stage 4 - Sale or payment resolution
+# Stage 04 — Sale or payment resolution
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. Verdict: **Partial**.
+**Verdict: Partially functional (source-verified).** `resolveCertificationSale` pays the 12% premium only at the catalog outlet that declares `requires_certification: "local_csa"` (`food_hub` via `sell_direct`), only with complete records, and independently of any caller value. The premium is nevertheless bounded by a unit-blind 200-unit/acre/year ledger that is not disclosed at that outlet (**CER-02**), and the engine still accepts a bare boolean outlet flag (**CER-12**).
 
-## Question
+## Scope
 
-Does `resolveCertificationSale` pay the `local_csa` premium only on the restricted outlet set at every eligible outlet, and can a caller claim it without the recorded status?
+Verify `resolveCertificationSale` pays the premium only on the restricted outlet set, at every eligible outlet, and only with recorded status and complete records; verify caller-forgery resistance and duplicate-payment guards.
+
+## Trace
+
+| Step | Detail | Symbol — evidence |
+|---|---|---|
+| Eligibility filter | `activeCertifications` (derived `certified` status) → `certificationCoversCrop` → livestock-processor filter → `local_csa` outlet gate `certificationOutletMatches(definition, outletCertification ?? outletRequiresCertification)` | `engine/certifications.ts#resolveCertificationSale` (lines 1150–1178) — source-verified |
+| Premium computation | `certificationPremiumPct` (line 275) returns the best active rate (12% for `local_csa`) only for crop-covering, outlet-matching, records-complete claims; `resolveCertificationSale` calls it with `requireRecords: true` (line 1226) | `engine/certifications.ts#certificationPremiumPct`; `#resolveCertificationSale` — source-verified |
+| Outlet set | `markets.json` declares only `food_hub` with `"requires_certification": "local_csa"`; `sell_direct` passes `outletCertification: channel.requires_certification` (line 1289) | `catalog/data/markets/markets.json:171`; `tools/registry/market-channels.ts` line 1280 — source-verified |
+| Channel gate | `sell_direct` returns `CERTIFICATION_REQUIRED {channel, required}` before any sale when `channel.requires_certification` has no active matching certification | `tools/registry/market-channels.ts` lines 591–612 — source-verified |
+| Price application | `salePrice = round(settledPrice × (1 + premiumPct/100))`; `sellSpotLot(..., trustedPrice=true)`; no caller price key is honoured; `ignoredArgs` echoes caller price keys | `tools/registry/market-channels.ts` lines 1335–1355; `engine/direct-channels.ts#directSalePriceCents` — source-verified |
+| Non-declaring outlets | `sell_spot`, `settle_elevator`, `sell_forage`, `settle_specialty_contract`, `sell_product` call `resolveCertificationSale` without an outlet declaration, so `local_csa` is filtered out (premium 0%). The three outlets that never call the resolver (`deliver_to_coop`, `trade_with_neighbour`, `settle_negotiated_sale`) likewise cannot pass an outlet declaration, so they cannot leak a `local_csa` premium | `markets-tool-sell-spot.ts:388`; `markets.ts:1314,2336`; `logistics.ts:1998`; `markets-specialty.ts:1906`; `registry-livestock-sales.ts:1012` — source-verified |
+| Records gate | `certificationRecordsComplete` false ⇒ premium 0 and `premiumWithheldReason`; the premium result is `fraudCaught ? 0 : premiumPct` | `engine/certifications.ts` lines 1245–1305 — source-verified |
+| Cumulative cap | `capUnits = acres × 200`; `paidPct = basePaidPct × min(saleUnits, remaining)/saleUnits`; ledger key `cert_premium_units:<appId>:<year>` in `programsState.funds` | `engine/certifications.ts` lines 1318–1345 — source-verified |
+| Audit on sale | incomplete records run `certificationAuditDecision`; a fired draw suspends, records a `certification_fraud` violation and posts the 50,000c fine once | `engine/certifications.ts` lines 1253–1308; `#settleCertificationFraudFines` — source-verified |
+| Rollback | `sell_direct` returns `preAuditState` on any settlement refusal, insufficient labour cash, or thrown sale | `tools/registry/market-channels.ts` lines 1346, 1372, 1500 — source-verified |
+| Result | `certificationPremiumPct`, `certificationFraudCaught`, `premiumWithheldReason` + incomplete/suspended ids + `enablingTool` | `tools/registry/market-channels.ts` lines 1465–1487 — source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact symbol | Result |
-|---|---|---|---|---|
-| 4.1 | Exactly one outlet declares `requires_certification: local_csa` (`food_hub`) | committed-artifact | `src/farmbench/catalog/data/markets/markets.json` | holds |
-| 4.2 | The direct-channel sale refuses the requiring outlet without an active `local_csa` application | source-verified | `src/farmbench/tools/registry/market-channels.ts` `CERTIFICATION_REQUIRED` gate over `activeCertifications` | holds |
-| 4.3 | The premium is resolved from persisted status, never a caller argument | source-verified | `src/farmbench/engine/certifications.ts#resolveCertificationSale`; `#certificationPremiumPct`; caller price keys echoed in `ignoredArgs` | holds |
-| 4.4 | The premium is applied to the price and reaches cash at `food_hub` | source-verified | `market-channels.ts` `price = round(settledPrice * (1 + premiumPct/100))` → `sellSpotLot` → ledger `cash`/`crop_sales` | holds |
-| 4.5 | Non-requiring outlets pay no `local_csa` premium | source-verified | `local_csa` outlet branch in `certificationPremiumPct`/`resolveCertificationSale` | holds (spot, elevator, specialty, forage, livestock product, processor all pass no outlet id) |
-| 4.6 | A caller cannot pass a boolean "requires certification" to unlock the premium | source-verified | `#certificationOutletMatches` returns `true` for boolean `true`; committed test pins it | **no** - latent contract (CER-12) |
-| 4.7 | Sale volume proration is economically sound and bounded | source-verified | `certificationPremiumPct` `min(1, application.acres / saleUnits)`; `resolveCertificationSale` `prorationBasis` | **no** - per-call cap in mixed dimensions (CER-02) |
-| 4.8 | A caught audit removes only the caught program's premium for that sale | source-verified | `resolveCertificationSale` `paidPct = fraudCaught ? 0 : premiumPct` | **no** - zeroes every program's premium for the sale (LCSA-15) |
-| 4.9 | The sale result explains a withheld premium | source-verified | `premiumWithheldReason`, `CERTIFICATION_PREMIUM_WITHHELD` notice; `certificationPremiumPct` in sale data | holds only when an *outlet-eligible* premium existed; a wrong outlet is silent |
+| Concern | Tool / action | Predicate | Engine | Persisted | Observation | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| 12% premium | `sell_direct` (`food_hub`) | certified `local_csa` + covered crop + `outletCertification === "local_csa"` + `recordsComplete` | `resolveCertificationSale` → `certificationPremiumPct` | inventory consumed; ledger revenue; `programsState.funds` cap units | `certificationPremiumPct` in result | `certifications.ts#resolveCertificationSale` (line 1133) | source-verified |
+| Outlet restriction | every sale path | outlet must be declared `local_csa` | `certificationOutletMatches` | — | `CERTIFICATION_REQUIRED` on `food_hub` without it; 0% elsewhere | `certifications.ts#certificationOutletMatches` (line 603) | source-verified |
+| Records gate | same | `certificationRecordsComplete` | `requireRecords: true` | — | `premiumWithheldReason`; `CERTIFICATION_PREMIUM_WITHHELD` notice | `certifications.ts#certificationRecordsComplete` (line 614) | source-verified |
+| Caller forgery | `sell_direct` args | no caller premium/pct accepted; caller prices echoed in `ignoredArgs` | engine price + channel standing + premium | ledger | `ignoredArgs` | `tools/registry/market-channels.ts` lines 1335–1355 | source-verified |
+| Annual bound | any resolved sale | `saleUnits` + `acres × 200` | `certificationPremiumUnitsUsed`; funds write | `programsState.funds['cert_premium_units:<id>:<year>']` | not disclosed by `sell_direct` (**CER-02**) | `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE` (line 337) | source-verified |
+| Audit & suspension | sale with incomplete records | seeded 10% | `certificationAuditDecision` → `suspendCertification` → `recordViolation` → `settleCertificationFraudFines` | application status, violation, ledger fine | `certificationFraudCaught`, `suspendedApplicationIds`, `enablingTool` | `certifications.ts#suspendCertification` (line 1023) | source-verified |
+| Duplicate payment | repeated sales | cumulative cap keyed by application-year; lot quantity depletes | `certificationPremiumUnitsUsed` | funds ledger | next sale's `certificationPremiumPct` shrinks | `certifications.ts#certificationPremiumUnitsUsed` | source-verified |
 
-## Full trace
+## Issues
 
-- **Public tool/action.** `sell_direct` (`market-channels.ts`, order 78, domain `markets`, phase `M/A/E`). Other `resolveCertificationSale` consumers: `sell_spot` (`markets-tool-sell-spot.ts`), `settle_elevator` (`logistics.ts`), `sell_forage` and `send_to_processing` (`markets.ts`), specialty settlement (`markets-specialty.ts`), livestock product sale (`registry-livestock-sales.ts`).
-- **Schema.** `sell_direct` has no hand-written schema; the provider schema is generated. `channel`/`buyer`/`buyerId`, `crop`/`cropId`, `quantity`/`qty` are read; price/grade keys are echoed in `ignoredArgs`.
-- **Registration and availability predicate.** One `sell_direct` entry, no `available` gate, phase `M/A/E`.
-- **Handler.** `buyerStandingBlock` → channel lookup → crop acceptance → `requires_certification` gate → quantity/lot/grade/capacity/labour checks → `resolveCertificationSale` → `sellSpotLot` → direct-sales counter and counterparty standing update.
-- **Engine mutation.** `resolveCertificationSale` may suspend caught applications, record a violation and post the fraud fine; `sellSpotLot` consumes the lot quantity and posts the sale. On a settlement refusal after the audit, the handler returns `preAuditState`, discarding the audit effects.
-- **Scheduler/Night caller.** None; the sale is synchronous. The same audit also runs at Night (stage 3).
-- **Persisted state and invariants.** `extendedSystems.marketSalePaths.directSales[channel:crop:unit]`, `directSalesDay/YearIndex`, `counterpartyStanding[channel]`; certification suspension/records from the audit. `assertStateInvariants` runs at the phase boundary.
-- **Observation/alert.** `get_market_channels` rows carry `requires_certification` and a clock-derived `gateSatisfied`; the sale returns `certificationPremiumPct` and, when withheld, the reason and enabling tool.
-- **Ledger/NAV settlement.** `sellSpotLot` posts cash/crop-sales at the premium-inclusive price; the premium is real sale revenue, not a ledger mint. The fraud fine posts `fines`/`cash`/`accounts_payable`.
-
-## Findings
-
-- **CER-02 (High).** Per-call proration of the premium.
-- **CER-12 (Low).** The outlet certification contract is split: `certificationOutletMatches` accepts boolean `true` as "any program", the committed unit test pins that, and only `sell_direct` passes the catalog id while the other sale paths never enforce `requires_certification` at all. A future catalog outlet on a spot/specialty path would be neither gated nor paid.
-- **LCSA-15 (Low).** A fraud catch on one active program zeroes the premium from every other active program for that sale (`paidPct = fraudCaught ? 0 : premiumPct`).
+- **CER-02 (High)** the 200-units/acre/year cap is unit-blind. `sell_direct` sells sunflower in pounds (`unit_by_crop.sunflower = "lb"`, 2,200 lb/ac ceiling): 40 acres × 200 = 8,000 lb cap ⇒ ≈1.1% effective 12% at ceiling. `sell_direct` does not publish `enrolledAcres`, `saleUnits` or `prorationBasis`; `get_certifications` advertises `premiumPct: 12` with no cap note.
+- **CER-12 (Low)** `certificationOutletMatches(definition, true)` returns `true`, so a bare boolean outlet flag would unlock `local_csa` anywhere. No production handler passes the boolean (all pass the catalog id), and an existing test asserts the boolean path.
+- The docs' claim that every crop sale path resolves through `resolveCertificationSale` is overstated (`deliver_to_coop`, `trade_with_neighbour`, `settle_negotiated_sale` bypass it), but that gap cannot leak a `local_csa` premium because those paths carry no declared outlet.

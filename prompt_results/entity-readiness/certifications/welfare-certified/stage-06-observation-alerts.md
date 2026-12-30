@@ -1,57 +1,62 @@
-# Stage 6 - Observation and alerts
+# Stage 6 — Observation and alerts
 
-**Question.** Do status tools and `buildObservation` disclose the certification's
-current status, due dates, eligible acres/crops, payment day and next enabling
-tool?
+## Scope
 
-**Verdict: PARTIAL.** The main reads exist and are state-derived, but the
-welfare card omits the next enabling tool and any due/payment date, the sales
-slice publishes the wrong scope and expected-record count, and the compliance
-row reads the stored status rather than the derived one.
+Verify status tools and `buildObservation` disclose the certification's current
+status, due dates, eligible acres/crops, payment day and next enabling tool.
+
+## Stage verdict
+
+**Partially functional** (source-verified). Status, coverage, records and the
+next enabling tool are available on `get_certifications` and the
+`sales.certifications` slice; the welfare card omits the next tool and there is
+no due date or alert for the annual record requirement (**CER-07**). There is
+no "payment day": the premium is paid at sale, not on a calendar date.
 
 ## Evidence matrix
 
-| Gate | What was checked | Evidence | Verdict |
-|---|---|---|---|
-| Exposed | `get_certifications` and `get_observation` are available in every phase | source-verified | PASS |
-| Reachable | The welfare card appears when a herd or application exists (the opening has a herd) | source-verified (`observe-views.ts` L1124) | PASS |
-| Executed | Card, sales slice and compliance row are built from persisted state each observation | source-verified | PASS |
-| Effective | Status is the clock-derived status, not a stale stored label | source-verified in the card and sales slice (`certificationStatusFromState`); the compliance row uses the stored `application.status` | PARTIAL (`WEL-08`) |
-| Effective | Scope shown to the agent matches what can pay | source-verified: the card lists `productIds`; the sales slice lists `cropIds` (feed crops) instead | PARTIAL (`WEL-06`) |
-| Effective | Expected record count matches the completeness rule | source-verified: card uses `certificationExpectedRecords`; sales slice uses one year's requirement | PARTIAL (`WEL-06`) |
-| Observable | Next enabling tool is named | source-verified: `get_certifications` and the sales slice name it; the welfare card does not | PARTIAL (`WEL-10`) |
-| Observable | Alerts/deadlines exist for suspension and expiry | source-verified: `certification_reinstatement` deadline names `reinstate_certification`; expiry branch is dead (`CER-07`) | PARTIAL |
-| Settled | Observation changes no state and posts nothing | source-verified (all views are pure reads) | PASS |
+| Disclosure | Where | Evidence |
+|---|---|---|
+| Current status (derived from clock, not stored label) | `get_certifications`, `welfareCertificationView`, `sales.certifications` | source-verified (`certificationStatusFromState`, `certificationStatus`) |
+| Premium %, fee/acre, audit chance, annual record requirement, transition years | all three surfaces | source-verified |
+| Eligible products (9) and eligible crops (empty for welfare) | `get_certifications`, `sales.availablePrograms`, `welfareCertificationView.productIds` | source-verified |
+| Eligible acres | not published (fee is on enrolled `acres`; no per-crop eligible-acre readout) | source-verified — part of **CER-07** |
+| Processor outlets | `welfareCertificationView.processorOutlets` | source-verified |
+| Per-herd welfare standing and premium multiplier | `welfareCertificationView.herds` (scores, band, meetsStandard, issues) | source-verified |
+| `recordsComplete`, `recordCount`, `expectedRecords` | `welfareCertificationView`, `sales.certifications`, `get_certifications` | source-verified |
+| Next enabling tool | `get_certifications.enablingTool` and `sales.certifications[].enablingTool`; **not** on the welfare card | source-verified — **CER-07** |
+| Audit history (`lastAuditYearIndex`, `lastAuditPassed`, `lastAuditSkipped`) | `get_certifications` | source-verified |
+| Audit schedule is seeded/not bookable | `get_certifications.auditSchedule` (`basis: 'seeded'`, `bookable: false`) | source-verified |
+| Certification expiry deadline | `observe-alerts.ts` only when `expiresAt` is set (never written → dead) | source-verified — **CER-11** |
+| Reinstatement deadline + `reinstate_certification` tool | `observe-alerts.ts` for any application with `suspendedUntilDay` (also after lapse) | source-verified — **CER-16** |
+| Transition-completion deadline | only for `organic_transitional` in `observe-alerts.ts` (welfare is certified at enrolment so none needed) | source-verified |
+| Withheld-premium notice | `resolveCertificationSale` notice `CERTIFICATION_PREMIUM_WITHHELD`, mapped to `apply_certification` | source-verified — **CER-14** |
+| `get_programs` certification surface | absent (FSA/CRP only) | source-verified — **CER-15** |
 
-## Trace
+## Full trace
 
-| # | Public tool/action (schema) | Registration / availability | Handler | Engine mutation | Night / scheduler | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 6.1 | `get_certifications` | order 77; `*`; read-only | `certification.ts` L400 | none | none | reads applications and program markers | status, daysRemaining, premium, unreachable flag, recordCount, expectedRecords, recordsComplete, last audit, skipped flag, auditSchedule, enablingTool, active ids | none | `certification.ts` L433-503 | source-verified |
-| 6.2 | `get_observation` -> `welfareCertification` | always when herds/application exist | `observe-views.ts#welfareCertificationView` L1102 | none | none | reads applications + `farmWelfare` | id/name/status/premium/fee/audit chance/annual requirement/transition/carryover/activation note/productIds/processorOutlets/recordsComplete/recordCount/expectedRecords/herds | none | `observe-views.ts` L1102-1157; `observe.ts` L2540 | source-verified |
-| 6.3 | `get_observation` -> `sales.certifications[]` | part of the sales slice | `observe-views.ts#buildSalesObservationSlices` L1622-1659 | none | none | reads applications | id, certificationId, name, status, recordCount, expectedRecords (one year), recordsComplete, cropIds (feed crops), transitionYears, auditChancePct, fee, premium, enablingTool | none | `observe-views.ts` L1622 | source-verified (`WEL-06`) |
-| 6.4 | `get_nmp_status` -> certification requirement row | compliance read | `compliance.ts#complianceRequirements` L972-990 | none | none | reads stored `application.status`, `suspendedUntilDay`, `expiresAt`, `startedAt` | kind `certification:<id>`, dueDay, status, enablingTool (`reinstate_certification` / `log_certification_record` / `apply_certification`), evidence text | none | `compliance.ts` L972-990 | source-verified (`WEL-08`) |
-| 6.5 | Deadlines: `namedDeadlines` | part of observation/`get_notices` | `observe-alerts.ts` L759-782 | none | none | reads stored application fields | `certification_expiry` only if `expiresAt` (never written) and `certification_reinstatement` if `suspendedUntilDay` (due "today", tool `reinstate_certification`) | none | `observe-alerts.ts` L759-782 | source-verified |
-| 6.6 | `get_upcoming_obligations` certification row | finance tool | `registry/finance.ts#upcomingNamedDeadlines` L307-319 | none | none | reads `certifiedAt` | `certification_expiry:<id>` at `certifiedAt + 365`, enabling `get_certifications` - a deadline nothing enforces | none | `registry/finance.ts` L307-319 | source-verified (`CER-07`) |
-| 6.7 | Profit opportunity `sell_certified_produce` | observation lever + `get_profit_levers` | `profit-opportunities.ts` L678-685 | none | none | derived certified status + any inventory | label points at `sell_direct` | none | `profit-opportunities.ts` L379-384, L678 | source-verified |
+- **`get_certifications`** (`certification.ts`, order 77, phase `*`, read-only):
+  reads catalog definitions and `extendedSystems.certifications.applications`,
+  emits `availablePrograms[]` and `certifications[]` with status, transitions,
+  records, audit history, `auditSchedule`, `enablingTool`.
+- **`buildObservation`** (`src/farmbench/engine/observe.ts`):
+  - `observation.welfareCertification` from
+    `observe-views.ts#welfareCertificationView` (category `welfare` row of the
+    catalog, herd panel, product ids, processor outlets, `activationNote`).
+  - `observation.sales.availablePrograms` / `observation.sales.certifications`
+    from `observe-views.ts#buildSalesObservationSlices`; the slice sets
+    `recordsComplete` and `enablingTool` from `certificationRecordsComplete`.
+  - `observation.deadlines` from `observe-alerts.ts#namedDeadlines` (expiry,
+    reinstatement) and notices carrying `CERTIFICATION_PREMIUM_WITHHELD`.
+- **Persisted reads**: `extendedSystems.certifications`,
+  `programsState.applications` (audit markers), `extendedSystems.compliance`
+  (violations).
+- **No mutation**: all observation tools are read-only.
 
-## What is missing
+## Gaps
 
-- The welfare card has no `enablingTool` and no due date or payment day. Its
-  `activationNote` explains the premium condition but does not tell the agent
-  to file a record.
-- No alert fires when records are incomplete; completeness is only a passive
-  field in observation and in `get_certifications`.
-- The sales slice's `cropIds` for welfare are the six feed crops that can never
-  pay; the covered product ids are absent from that slice.
-- The compliance row and reinstatement deadline read stored fields that are
-  never cleared when a suspension lapses (`WEL-08`).
-
-## Findings
-
-- `WEL-06` (Medium): wrong scope and expected count in the sales slice.
-- `WEL-08` (Medium): stored-versus-derived status divergence after a lapse.
-- `WEL-10` (Low): welfare card lacks next enabling tool and due/payment dates.
-- `WEL-11` (Low): audit schedule advertises days the Night pass will never audit.
-- `CER-07` (Medium): an expiry deadline is advertised by finance although no
-  expiry exists.
+1. No annual-record due date or alert; the welfare card does not name
+   `log_certification_record` as the enabling tool.
+2. No eligible-acre readout for the fee/proration basis.
+3. The withheld-premium notice routes the agent to `apply_certification`.
+4. Lapsed suspensions can leave a stale reinstatement deadline.

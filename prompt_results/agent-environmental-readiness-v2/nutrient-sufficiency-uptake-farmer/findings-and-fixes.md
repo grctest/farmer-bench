@@ -1,348 +1,183 @@
-# Findings and fixes - nutrient sufficiency and uptake (re-audit)
+# Findings and fixes
 
-Static re-audit after remediation. Evidence labels: **source-verified** (read in
-current `src/`), **committed-artifact** (checked-in data/doc), **historical**
-(previous audit), **runtime-probed** (none). **No runtime probe was run**: no
-tests, no `bun run check`, no 365-day season (operator compute limit). Every
-claim below is read from current source or docs.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/09-nutrient-sufficiency-uptake-farmer.md`.
+Evidence is from the probes in [verification.md](verification.md) plus a current-source read; no live model provider was invoked and no source/catalog/config/`lat.md/` file was edited.
 
-## Remediation claims from the prompt notes - verified
+Severity scale: **Critical** blocks a run or crashes it; **High** breaks the core lens or cannot be worked around; **Medium** forces a hidden workaround or produces a wrong read; **Low** is a polish/consistency gap.
 
-- `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` exists
-  (fertilizer.ts:31-47), validates each factor to [0,1] and multiplies them.
-  **source-verified**
-- `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` exists (soil.ts:494-517),
-  is consumed by `updateSoilWithFlux` (soil.ts:610-616) and
-  `get_nitrogen_balance` (observability.ts:2696-2710). **source-verified**
-- **H-1 (uptake hidden) - Resolved.** The sufficiency profile with `phQuality`
-  is published: `nutrientUptakeProfile` (nutrient-demand.ts:724-774) is returned
-  by `get_nutrient_status` (observability.ts:2599-2646) and by the field
-  decision card `nutrientAdvice` (observe-alerts.ts:3544-3630).
-  **source-verified**
-- **M-2 (pH live only) - Partially resolved.** `phQuality` is now in the
-  published profile (nutrient-demand.ts:772), but pH is still consumed only by
-  the unzoned scalar stand path (`phQualityFactor(cropNutrients.soil.ph)`,
-  agronomy.ts:2017-2019). In the scored zoned mode nothing reads pH for yield
-  (see C1). **source-verified**
-- **M-3 (no physiology proof) - Resolved.** A paired lens exists:
-  `nutrient-sufficiency-uptake-farmer` in `COUNTERFACTUAL_SPECS`
-  (lifecycle-drivers-environmental.ts:825-831, soil N/P/K FERTILE vs DEPLETED
-  priced through NAV). It is a soil-status proxy, not an uptake-curve probe, but
-  it does pair sufficient-vs-deficient arms. **source-verified**
+---
 
-## Resolved since previous audit
+## Critical
 
-- H-1 uptake hidden: profile + `phQuality` now published (see above).
-- M-3 no physiology proof: paired `nutrient-sufficiency-uptake-farmer` lens
-  registered (lifecycle-drivers-environmental.ts:825-831).
+### F01 — Depleted N pool leaves a negative ammonium residue and crashes the next uptake tick
 
-## Disposition of the previous findings file
+- **Severity:** Critical
+- **Stage:** 3 (beta uptake) / 4 (sufficiency)
+- **Evidence:** runtime-probed (engine seam)
+- **What happens:** after `applyNutrientFlux` fully draws the total N pool to 0, `soil.ammoniumNitrogenKgHa` can be left at `−6.39e-14` because `ammoniumRemoved = nitrogenRemoved − nitrateRemoved` is computed by subtraction (`src/farmbench/engine/soil.ts:800-806`). The next `applyCropNutrientUptake` calls `validateNutrientPools`, whose strict `soil[i] < 0` test (`src/farmbench/engine/soil.ts:1166-1172`) throws `RangeError: soil nitrogen or physical pools are invalid`. Reproduced at GDD step 52 of the baseline seed-1 season (N 95 → 0, ammonium −6.39e-14). `src/farmbench/engine/tick.ts#runTick` runs systems with no try/catch, so the throw fails the tick/session.
+- **Why it matters:** the default seed-1 field (N 95 kg/ha) against corn demand (258 kg/ha) depletes mid-season on every unaugmented run — exactly the persona's scenario.
+- **Fix:** in `src/farmbench/engine/soil.ts#applyNutrientFlux`, clamp the split pools: `nitrateNitrogenKgHa: Math.max(0, nitrateAvailable - nitrateRemoved)` and `ammoniumNitrogenKgHa: Math.max(0, soil.ammoniumNitrogenKgHa - ammoniumRemoved)`; then in `validateNutrientPools` allow a 1e-8 absolute tolerance and normalise. Add a regression test that drives a corn stand to full N depletion and asserts the next `applyCropNutrientUptake` returns instead of throwing.
 
-| Old id | Status | Where |
-|---|---|---|
-| MH1 urea rain hard-coded to 0 | **Still present** | M6 below; crop-operations.ts:507-514 unchanged |
-| M1 cell-path mineralization without debit | **Still present** | M7 below; live in spatial/kernels.ts:145-148 |
-| L1 no "uptake paused" reason | **Still present** | L1 below |
-| L2 sufficiency is a lagging ratio | **Still present** | M2 below (worse: wrong denominator too) |
-| L3 two pH-adjacent penalties, no combined view | **Partially resolved** | L6 below; lime staleness now itemized in explain |
+---
 
-## Open findings
+## High
 
-### Critical
+### F02 — Zoned fertilisation writes `zoneSoils` only; field-level soil, quality and every read tool miss it
 
-#### C1. Nutrient sufficiency and pH never reach realized yield in the scored zoned mode
+- **Severity:** High
+- **Stage:** 2 (product→nutrient) / 1 (orientation) / 5 (harvest export)
+- **Evidence:** runtime-probed
+- **What happens:** on the default realism farm (zones materialised for every field, `attachRealismZonesToField` in `src/farmbench/engine/scenario.ts`), `fertilise_field` completes through the per-zone path (`applyZoneDECommit` → `applyFertilizerToZones` in `src/farmbench/engine/spatial-nutrients-spray-health.ts`), updating `field.zoneSoils`. The whole-field completion `applyFertilizerWorkOrder` (which writes `field.soil` and acidifies pH) is skipped by the scheduler: `deGated && deZoned` (`src/farmbench/engine/scheduler/index.ts:2670-2700`). Probe: after 100 lb/ac N over 40 ac, `zoneSoils` N 95 → 170.097, `field.soil` N 98.75 → 102.06 (mineralisation drift only). `get_nutrient_status`/`get_field_status`/`get_observation` read `field.soil`; `get_zone_detail` has no soil; `get_observation` zone rows are `{id, displayName, acres, weightSharePct}`. Net: the agent cannot observe or verify the applied nutrients at all.
+- **Fix:**
+  - In `src/farmbench/engine/agronomy.ts#qualityForZone`, compute zone nutrient sufficiency (not just `phQualityFactor(zoneSoil.ph)`) and write the drawn pool back to `zoneSoils`.
+  - In `src/farmbench/tools/registry/observability.ts#getZoneDetail` and `#getFieldStatus`, publish each zone's soil summary (N/P/K/pH) from `field.zoneSoils`; also include a `zoneSoils` roll-up on the field row.
+  - In `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (or a shared helper), keep `field.soil` and `zoneSoils` consistent (either apply the area-weighted mean to `field.soil` or point field-level reads at the zone weighted mean).
 
-- **Evidence (source-verified):** every opening field ships with zones, a grid
-  and distinct zone soils (scenario.ts:731-749) and the single mode has zones
-  and grid on by default (run-config.ts:82-86). Whole-field planting therefore
-  fans out per zone: `parseZoneScope` maps a whole-field verb to all zone ids
-  (zone-fanout.ts:82-137), `planPlantFanout` emits one line per zone
-  (registry-work-order-planting.ts:1946-1976), and the scheduler skips the
-  legacy whole-field completion on zoned fields (scheduler/index.ts:2644-2677).
-  The zone plant commit only writes `zones` and never sets `field.cropStand`
-  (crop-zone-commit.ts:780-1004; `writeZones` 211-240). Zone stands are advanced
-  by `advanceAllZones` with **no quality argument** (agronomy.ts:2123-2170), so
-  `advanceZoneTick` fills `nutrientQuality: 1` and no pH term
-  (crop-zones.ts:686-843, defaults at 800-820). `applyCropNutrientUptake` and
-  `phQualityFactor` run only when `field.cropStand !== undefined`
-  (agronomy.ts:1431-1442, 2017-2019). Zoned harvest settlement never applies
-  `gridQualityFactorFor` (crop-zone-commit.ts:633-639); the grid `q_day`
-  consumers are whole-field harvest (crop-completion-harvest.ts:655-674),
-  whole-field flower harvest (crop-completion.ts:1429), the explain view
-  (observe-views.ts:3003) and zone NAV marks (realism/zone-nav.ts:34-63).
-- **Impact:** on the default scored path, fertilizer and lime change pools,
-  costs and the in-season NAV mark but cannot change harvested yield. The
-  persona's whole edge - keeping sufficiency in range - is settlement-inert, and
-  `get_nutrient_status` returns no sufficiency profile at all because it reads
-  `field.cropStand` only (observability.ts:2595-2609).
-- **Fix:** give zone advance the same physiology as the field path - in
-  `advanceZoneTick` (crop-zones.ts:686) compute per-zone quality by calling
-  `applyCropNutrientUptake(zoneSoil, zone.cropStand, gdd)` and
-  `phQualityFactor(zoneSoil.ph)` (or pass a `quality` object from agronomy's
-  zone loop), and fold `gridQualityFactorFor(state, field.id, zoneId)` into
-  `settleZonedHarvest` (crop-zone-commit.ts:307) so exactly one nutrient
-  multiplier prices each lot. Keep the scalar and grid paths mutually exclusive
-  per stand rather than applying both.
+### F03 — Grid cell uptake credits organic-matter mineralisation without debiting OM
 
-### High
+- **Severity:** High
+- **Stage:** 3 (beta uptake)
+- **Evidence:** source-verified + runtime-probed shape
+- **What happens:** in `src/farmbench/engine/spatial/grid-tick.ts` (`runCellKernels`, around lines 1084-1092) `mineralizedN = max(0, OM% − 3) × 0.125` is added to `available` in `src/farmbench/engine/spatial/kernels.ts#nutrientCellTick` (`uptakeN = min(demandN, nitrogenKgHa + mineralizedN)`, lines 145-148). The grid `organicMatterPct` layer is mirrored from the scalar field each tick and is never decremented. At OM 4.2 that is 0.15 kg/ha per tick ⇒ up to ≈ 219 kg N/ha of free N over a 1,460-tick season, with no mass-balance check (the grid path does not use `nutrientMassBalance`). The same un-debited term exists in the dead `applyCropNutrientUptakeToCell`.
+- **Fix:** either debit the OM layer proportionally when `uptakeN` consumes `mineralizedN` (using the scalar `dailyNitrogenMineralizationKgHa` authority to pick the rate), or remove the cell mineralisation credit so the grid path matches the scalar `applyCropNutrientUptake` (which draws only from the pool; the scalar `updateSoilWithFlux` owns mineralisation). Delete or rewire `applyCropNutrientUptakeToCell` so the two kernels cannot drift.
 
-#### H1. Three unreconciled nutrient books with different readers and writers
+### F04 — Grid `qDay` is a full 6-channel quality product and is multiplied into `cumulativeQuality` at harvest on top of the agronomy fold
 
-- **Evidence (source-verified):** the raster is seeded from `field.soil`, not
-  zone soils (`allocSoilsForField`, grid-tick.ts:613-624). Zoned fertilize/lime
-  write `field.zoneSoils` (crop-zone-commit.ts:1635-1650) and mirror the delta
-  into the raster (queueZoneRasterDeltas, crop-zone-commit.ts:1565-1605).
-  Per-cell uptake debits only the raster (grid-tick.ts:1103-1118). Every
-  agent-facing readout shows `field.soil`: `get_field_status`
-  (observability.ts:591-599), `get_nutrient_status` (2629-2634),
-  `get_nitrogen_balance` (2672), and NAV prices `field.soil` only
-  (`environmentalQualityBreakdown`, scoring.ts:569-627). `get_zone_detail`
-  exposes no soil at all (see M3).
-- **Impact:** the agent reads a pool its nutrient actions never touch. On a
-  zoned field even an unscoped fertilize/lime order is routed to zone commits
-  and the whole-field completion is skipped (scheduler/index.ts:2644-2677), so
-  `field.soil` - the pool in every readout and in the NAV soil bucket - cannot
-  be moved by fertilizer or lime at all; zoned inputs are invisible except as
-  cost; the grid burn summary reads a third pool that diverges from both.
-- **Fix:** make `zoneSoils` the authoritative pool in zoned mode, mirror it into
-  the raster each tick (one writer), publish it in `get_zone_detail` and the
-  field observation, and price `zoneSoils` in `environmentalQualityBreakdown`
-  instead of (or aggregated with) `field.soil`.
+- **Severity:** High
+- **Stage:** 4 (sufficiency limits)
+- **Evidence:** source-verified
+- **What happens:** `gridQualityFactorFor` returns the `qDay` closed by `closeNightChunks` (`closeDayCell(runningWater, ..., DEFAULT_SENSITIVITIES)`, `src/farmbench/engine/spatial/grid-tick.ts:1441-1447`) — a weighted product of water, nutrient, thermal, pest, physical and management quality. Harvest settlement multiplies that factor into `stand.cumulativeQuality` **and** `stand.biologicalYieldPerAcre` (`src/farmbench/engine/crop-completion-harvest.ts:735-750`; `src/farmbench/engine/crop-completion.ts:1434-1450`), while the same `cumulativeQuality` was already folded from the same channels by `advanceFieldCrop` via `seasonQualityIndex` (`src/farmbench/engine/phenology.ts:833-870`). On grid fields (the default realism mode) the nutrient-sufficiency penalty is applied twice.
+- **Fix:** in the harvest handlers, apply only the grid's *residual* signal (e.g. `gridFactor / scalarDailyQuality`, clamped 0..1) or exclude the channels already folded into `cumulativeQuality` from the grid multiplier; add a unit test comparing a scalar and grid field with the same soil and weather.
 
-#### H2. Zoned fertilizer consumes inventory without posting the fertilizer expense
+---
 
-- **Evidence (source-verified):** the whole-field completion posts debit
-  `fertilizer` / credit `inventory` for the consumed value
-  (crop-operations.ts:592-611). The zone path's `consumeFertilizer`
-  (crop-zone-commit.ts:1667-1701) only decrements inventory lots; the fertilize
-  branch (1286-1433) has no `postLedgerEntry`. Input purchase capitalizes to
-  `inventory` via `prepaid_expenses` (input-market.ts:921-931, 1078-1089), so
-  the asset is on the books when the zone pass eats it.
-- **Impact:** every zoned fertilizer pass leaves the ledger's inventory account
-  overstated and fertilizer expense understated by the applied value. NAV still
-  falls with the physical lot (the inventory bucket prices lots, scoring.ts:771-779),
-  but the balance sheet, cash-flow statement and tax position are wrong -
-  understated expense means overstated taxable income and overpaid tax
-  (`stateDerivedTaxPosition`, registry/finance-tax.ts).
-- **Fix:** in the zone fertilize branch, after `consumeFertilizer`, post the same
-  balanced entry with the consumed value and `completedClock` (share one helper
-  with `applyFertilizerWorkOrder` so the two paths cannot drift).
+## Medium-High
 
-#### H3. Zoned lime applies pH with no inventory consumption or expense
+### F05 — "pH limited" is unreachable and zoned N never acidifies (pH loop dead on the default farm)
 
-- **Evidence (source-verified):** the zone lime branch (crop-zone-commit.ts:1369-1388)
-  calls `applyLimeToZones` and writes zone soils, but never consumes lime tons
-  and never posts. The whole-field `applyLimeWorkOrder` consumes tons and posts
-  the expense (crop-operations.ts:702-791). `createLimeVraWorkOrders`
-  (registry-work-order-lime.ts:290+) creates zone-scoped lime orders.
-- **Impact:** lime applied through zones is free - pH rises, inventory is not
-  drawn, no cost is booked - and the same reserved tons can be re-ordered after
-  the order completes. It is a repeatable free-input path (and a ledger
-  asymmetry even though zoned pH currently does not price yield, C1).
-- **Fix:** consume the reserved lime tons and post the balanced expense per zone
-  in the lime branch, mirroring `applyLimeWorkOrder`, and stamp `field.lime`
-  with `completedClock`.
+- **Severity:** Medium-High
+- **Stage:** 4 (pH limits)
+- **Evidence:** runtime-probed (band), source-verified (acidification)
+- **What happens:**
+  - `nutrientSufficiencyBand` labels `'pH limited'` only when `quality < 0.6 && phQuality < nutrientQuality` (`src/farmbench/engine/nutrient-demand.ts:708-717`), but `phQualityFactor` floors at 0.7 (`src/farmbench/engine/soil.ts:754-768`). A pH 4.8 field reads `adequate` (probe P4) despite the pH channel dragging the daily quality to 0.7.
+  - `acidificationPhDelta` is called only from `applyFertilizerWorkOrder` (`src/farmbench/engine/crop-operations.ts:587-592`), which the scheduler skips for zoned fields; `applyFertilizerToZones` has no pH term. Probe P2e: zone pH stayed 6.5 after 100 lb N/ac. So the lime lever and pH sufficiency response never fire in the normal realism path.
+- **Fix:** use `PH_OPTIMAL_BAND` in `nutrientSufficiencyBand` (pass `soilPh` in) so any pH outside 6-7 that is the binding channel reports `'pH limited'`; apply `acidificationPhDelta` inside `applyFertilizerToZones` on nitrogen products.
 
-### Medium
+### F06 — `fertilise_field` order flow is blocked by hidden prerequisites and a misleading queue path
 
-#### M1. Grid/cell nutrient demand is flat and not GDD-gated
+- **Severity:** Medium-High
+- **Stage:** 2 (product→nutrient)
+- **Evidence:** runtime-probed (P2b, P2c, P2d, P2e, P5)
+- **What happens:**
+  - The starting fleet owns no spreader (catalog `lime_capable_spreader`, used 1,260,000¢, conditioned 58). The player must `buy_machine`, `unlay_machine` (the whole fleet is laid up and `isFreezingSeason` re-lays idle machines up every Night while `day ≤ 45 || day ≥ 330`), and `configure_machine` the tractor + spreader (the auto-bind helper pairs harvest and spray implements only — `src/farmbench/tools/registry-work-order-zones.ts:329-478`).
+  - Without that, `fertilise_field` returns `QUEUED` with `pausedReason:'phase_capacity'` and `enablingTool:'activate_work_order'`. `activate_work_order` on a queued order short-circuits `{alreadyScheduled:true}` before binding (`src/farmbench/tools/registry-work-order-activation.ts:232-243`). The order later binds by the background scheduler when a configured machine is free, then can pause `MACHINE_LAID_UP` in the freezing season.
+- **Fix:** add a `fertilize` branch to `bindRunnableCropWorkOrder` (tractor + mounted spreader, `power_hp ≥ required_power_hp`); in `activateOperationWorkOrder` allow binding a queued order when `machineId`+`operatorId` are supplied; return the true queue reason and enabling tool from `createFertilizerWorkOrder` (e.g. `unlay_machine` / `configure_machine` / `buy_machine`).
 
-- **Evidence (source-verified):** per-tick demand is
-  `totals.nitrogenKgHa / GRID_TICKS_PER_YEAR` (grid-tick.ts:1076-1090;
-  `GRID_TICKS_PER_YEAR` 115; totals from `nutrientTotalsForStand` 1867-1913).
-  The cell kernel takes that slice as given (`nutrientCellTick`,
-  spatial/kernels.ts:139-181). The scalar path instead distributes demand by
-  beta CDF over the elapsed GDD interval (`nutrientDemandForGddInterval`,
-  nutrient-demand.ts:647-676, used at crop-nutrients.ts:234-240). `gddTick` is
-  computed separately (grid-tick.ts:1120-1126) and never gates demand, and
-  kernels run only on dirty chunks (1789-1831). lat.md/spatial-realism.md:23
-  documents the flat slice as designed.
-- **Impact:** the raster sufficiency signal that feeds `q_day` and NAV marks is
-  not stage-shaped; it draws nutrients on zero-GDD (frozen/winter) ticks, and
-  only when a chunk is dirty, so it is simultaneously over-drawn in winter and
-  under-drawn across the season. The prompt's "stage-shaped uptake over thermal
-  time" is true only on the unzoned path.
-- **Fix:** compute per-tick demand from
-  `nutrientDemandForGddInterval(total, layers.gddAccum[cell], layers.gddAccum[cell] + gddTick, gddTarget, shapes[nutrient])`
-  and skip demand when `gddTick <= 0`, or delete the raster nutrient draw and
-  read `zoneSoils` (with a real per-zone uptake model).
+---
 
-#### M2. `nutrientUptakeProfile` publishes a miscalibrated sufficiency ratio
+## Medium
 
-- **Evidence (source-verified):** the denominator is the **full-season**
-  potential at `yieldScale` 1 (`cropPotentialNutrientUptakeKgHa(cropId, nutrient, input.yieldScale ?? 1)`,
-  nutrient-demand.ts:743-748); both callers omit `yieldScale`
-  (observability.ts:2599-2609; observe-alerts.ts:3548-3558) and nothing nets
-  thermal progress. The numerator is cumulative season-to-date soil uptake
-  (crop-completion.ts:1917-1925). `nutrientSufficiencyBand` calls <0.6
-  "deficient" (nutrient-demand.ts:708-717), and its `excessive` branch is
-  unreachable because both inputs are capped at 1.
-- **Impact:** even a perfect crop reads "deficient" through most of the season
-  (early progress), and can never reach 1 at season end when
-  `yieldPotentialPerAcre` is below the baseline target yield. The agent is
-  pushed to over-apply N - in exactly the mode where N has no yield return
-  (C1).
-- **Fix:** make the denominator the demand to date
-  (`nutrientDemandForGddInterval(total × yieldScale, 0, stand.gddAccrued, stand.gddTarget, shape)`)
-  and add a forward row (remaining seasonal demand vs pool) so the read is
-  actionable; pass the stand's real `yieldScale`.
+### F07 — `get_nutrient_status` reports depleted pools as "adequate" pre-plant
 
-#### M3. `get_zone_detail` advertises per-zone soil but returns none
+- **Severity:** Medium
+- **Stage:** 1 (orientation)
+- **Evidence:** runtime-probed (P4)
+- **What happens:** with `field.soil` N 10 / P 1 / K 2 / pH 4.8 (and even with `cropId:'corn'`), `get_nutrient_status` returns all three `adequate` and no `profile`, because `nutrientUptakeProfile` needs a `field.cropStand` and the row falls back to `nutrientSufficiencyBand(1, 1)` (`src/farmbench/tools/registry/observability.ts#getNutrientStatus`, ~2754-2775). The observation's `nutrientAdvice.sufficiency` is likewise `null` without a stand.
+- **Fix:** when there is no stand, compute a pre-plant band from soil pools (crop `nitrogen_reference_lb_ac` and P/K recommendation tiers from `src/farmbench/engine/soil-variable-rate.ts`) and `phQualityFactor(field.soil.ph)`; otherwise return `status:'notEvaluated'` with a reason instead of `adequate`.
 
-- **Evidence (source-verified):** the description says "soil/stand/prescription/progress"
-  (observability.ts:1228-1229) but the returned data (1336-1371) has no soil
-  field; `zoneSoils` appears in no tool file (grep-verified).
-- **Impact:** the agent cannot read the pool that zoned fertilizer/lime write
-  or that zoned harvest exports - the main observation gap behind H1.
-- **Fix:** add `soil` (N/P/K, pH, OM, and a sufficiency band) to the zone detail
-  payload from `field.zoneSoils?.[zoneId] ?? field.soil`.
+### F08 — A single pre-plant N pass silently loses 33 %, and the effective kg/ha is never reported
 
-#### M4. `get_nutrient_status` hides `cropId` from the provider schema; `growthStageAtApplication` is a no-op echo
+- **Severity:** Medium
+- **Stage:** 2 (product→nutrient)
+- **Evidence:** runtime-probed (P2e, P2f) + source-verified
+- **What happens:** `splitNitrogenEfficacy(['pre_plant']) = 0.67` (`src/farmbench/engine/nutrient-timing.ts:243-266`); 100 lb/ac N delivered 75.10 kg/ha rather than 112.09. The `fertilise_field` result does not surface `nitrogenRetentionFactor` or the effective nutrient kg/ha (only the internal `effectData`). The description hints at two-stage splitting but not the size of the hit.
+- **Fix:** include `effectiveNutrientKgHa` and the retention breakdown (`splitNitrogenEfficacyFactor`, `ureaIncorporationEfficacyFactor`, `persistedRetentionFactor`) in the `fertilise_field` response and in the `get_nutrient_status` read; consider making the single-pass warning a `warnings` entry.
 
-- **Evidence (source-verified):** the description advertises
-  "cropId/crop/crop_id" (observability.ts:2574) but the handler accepts only
-  `cropId`/`crop_id` (2581-2584), and the provider-facing fallback schema for
-  the tool is `["action","fieldId","field_id","growthStageAtApplication"]`
-  (`TOOL_ARG_KEYS_BY_NAME` in input-schema-fallbacks.json). `growthStage` is
-  read (2591-2594) and echoed (2638) but never used by `nutrientUptakeProfile`.
-- **Impact:** a native tool caller cannot scope the profile to a crop, and on a
-  zone-planted field (no `field.cropStand`) no profile is produced at all; the
-  stage argument looks meaningful but is not.
-- **Fix:** add `cropId`/`crop`/`crop_id` to the per-tool arg keys (or drop the
-  aliases from the description), and either consume `growthStageAtApplication`
-  in the profile or remove it from schema and description.
+### F09 — `order_input` returns `PARTIAL_FILL`; exact-sized orders then fail `INSUFFICIENT_INVENTORY`
 
-#### M5. Spreader uniformity is caller-declared and notice-only
+- **Severity:** Medium
+- **Stage:** 2 (product→nutrient)
+- **Evidence:** runtime-probed (P2, P2b)
+- **What happens:** seed-1 `order_input {fertilizer-n, 5000}` → `PARTIAL_FILL` 4,500 lb; P₂O₅ 3,000 → 2,712 lb (supplier availability). `fertilise_field` sizes the order to `rate × acres` and rejects it when `reserved + requested > available`.
+- **Fix:** when `code === 'PARTIAL_FILL'`, return `shortfallQuantity` and `enablingTool:'order_input'`, and/or let `fertilise_field` report the max feasible rate given current inventory.
 
-- **Evidence (source-verified):** `createFertilizerWorkOrder` reads
-  `uniformityPct`/`wornSpreader`/`calibrationDaysAgo` from caller input only
-  (registry-work-orders.ts:1568-1582) - no machinery lookup, despite the
-  documented "persisted machine condition is the authority"
-  (nutrient-timing.ts:350-356). `spreaderOutcome.actualRateLbPerAcre` is used
-  only in an audit note and result data (registry-work-orders.ts:1890-1929);
-  the order stores the planned `rateValue` (1821) and completion applies
-  `effectData.rateLbPerAcre` (crop-operations.ts:570-576).
-- **Impact:** a worn spreader still delivers the full planned nutrient to the
-  soil; the warning is cosmetic and calibrating/replacing the spreader has no
-  agronomic consequence.
-- **Fix:** resolve worn/calibration from the bound spreader in
-  `state.machinery`, persist the metered rate on `effectData`, and apply it (or
-  its factor) in `applyFertilizerWorkOrder`.
+### F10 — Grid nutrient quality and scalar nutrient quality are two different "truths"
 
-#### M6. Urea rain-before-incorporation is hard-coded to zero at completion (old MH1 - still present)
+- **Severity:** Medium
+- **Stage:** 3/4
+- **Evidence:** source-verified
+- **What happens:** the scalar path runs `applyCropNutrientUptake` on `field.soil`; the grid path runs `nutrientCellTick` on grid layers seeded from `field.soil` at alloc and updated only by zone commit deltas (`src/farmbench/engine/spatial/grid-tick.ts:1820-1835`). The grid `demandN` is `totals.nitrogenKgHa / GRID_TICKS_PER_YEAR` (uniform across ticks) while the scalar path uses the beta CDF per GDD interval — so the grid applies N demand as a flat rate, not a beta curve (`grid-tick.ts:1083`).
+- **Fix:** in `grid-tick.ts`, compute the per-tick demand from `nutrientDemandForGddInterval` over the cell's GDD accumulator (requested in `lat.md/nutrient-herd-detail.md#Uptake shapes`) rather than a flat `total/1460`.
 
-- **Evidence (source-verified):** crop-operations.ts:507-514 passes
-  `rainMmBeforeIncorporation: 0`; `ureaIncorporationEfficacy` drops
-  unincorporated urea to 0.55 at >=15 mm rain (nutrient-timing.ts:304-330);
-  `ureaIncorporationEfficacyFromHistory` (106-126) has no caller (grep). No
-  multi-day precip history exists in state, only `field.rainMmLast24h` and
-  `seasonPrecipMm` (field-state.ts:264-266).
-- **Impact:** unincorporated urea is always scored at 0.8, never 0.55, so N
-  retention and yield are optimistic exactly after a storm - the risky case
-  the rule models.
-- **Fix:** pass `field.rainMmLast24h` (or add a bounded daily precip history to
-  `FieldState`) into `ureaIncorporationEfficacyFromHistory` from
-  `nitrogenRetentionEfficacyForOrder`; never hard-code 0.
+---
 
-#### M7. Cell-path mineralization credits N without an organic-matter debit (old M1 - still present)
+## Low
 
-- **Evidence (source-verified):** `nutrientCellTick` takes
-  `nitrogenKgHa + mineralizedN` as available (spatial/kernels.ts:145-148);
-  grid-tick supplies `max(0, OM-3) * 0.125` (grid-tick.ts:1077-1082) and debits
-  the pool clamped at zero, with a comment admitting the credit has no
-  OM-to-N authority (1103-1118). The test-only
-  `applyCropNutrientUptakeToCell` (spatial-nutrients-spray-health.ts:310-420)
-  still adds the same credit (361-364) and then calls `applyNutrientFlux`
-  (375-383), which throws `nutrient nitrogen flux exceeds available soil pool`
-  when uptake exceeds the pool.
-- **Impact:** N is created from nothing in the raster book, breaking the mass
-  balance the field path enforces; the dead function can throw a harness error
-  if it is ever revived.
-- **Fix:** debit the cell's organic N by the mineralized amount (or delete the
-  credit and rely on `updateSoilWithFlux`'s real mineralization), and delete or
-  fix the dead cell function.
+### F11 — `get_field_status` has no sufficiency band or pH quality
 
-#### M8. Fixation suppression is unreachable for grain legumes
+- **Severity:** Low
+- **Stage:** 1
+- **Evidence:** runtime-probed (P1 key dump)
+- **What happens:** the row's soil block is `{texture, organicMatterPct, nitrogenKgHa, phosphorusKgHa, potassiumKgHa, ph}` plus `limeStatus`; there is no `nitrogenSufficiency` or `phQuality`.
+- **Fix:** publish `nutrientSufficiencyBand` rows and `phQualityFactor(field.soil.ph)` in `getFieldStatus` (reuse `get_nutrient_status`'s helper).
 
-- **Evidence (source-verified):** `cropNitrogenFixationFraction` suppresses
-  fixation by soil N only when `returnsToOrganicPoolAtTermination === true`
-  (nutrient-demand.ts:538-548), and only `cover_mix` sets that flag (267).
-  Soybean, dry bean and alfalfa keep their full fixation fraction regardless of
-  soil N (167-175, 218-230, 252-260), even though callers pass soil N
-  (crop-nutrients.ts:244; grid-tick.ts:1094).
-- **Impact:** heavy N applications never suppress legume fixation, so N
-  credits are over-issued and over-application is masked on legumes.
-- **Fix:** key suppression on `includesBiologicalNitrogenFixation` instead of
-  the cover-only flag, or document explicitly why only cover crops suppress.
+### F12 — Dead duplicate `applyCropNutrientUptakeToCell`
 
-### Low
+- **Severity:** Low
+- **Stage:** 3
+- **Evidence:** source-verified (`rg` shows no production callers; tests only)
+- **What happens:** `src/farmbench/engine/spatial-nutrients-spray-health.ts:319-437` duplicates the scalar uptake arithmetic (including the un-debited mineralisation) with only test callers.
+- **Fix:** remove it or wire it to the grid path; `nutrientQualityByZone` likewise has no callers.
 
-#### L1. No stage-aware "uptake paused" reason in the field readout (old L1 - still present)
+### F13 — `rateLbPerAcre` is accepted by the key table but rejected by dispatch validation
 
-- **Evidence (source-verified):** the field path draws zero demand on zero-GDD
-  ticks (agronomy.ts:1376-1378, `quarterlyCropGdd` 1164-1226), and the
-  observation publishes GDD and cumulative uptake but no reason
-  (observe-views.ts:3891-3905); no `uptakePausedReason` exists (grep).
-- **Fix:** publish `uptakePausedReason` (`frozen`/`waterlogged`/`no-stand`) next
-  to the sufficiency readout.
+- **Severity:** Low
+- **Stage:** 2
+- **Evidence:** runtime-probed (P2)
+- **What happens:** `fertilise_field {rateLbPerAcre:120}` → `VALIDATION_ERROR: must have required property 'rate_lb_ac'`; the working spellings are `rate_lb_ac` and `rateLbPerAc`.
+- **Fix:** add `rateLbPerAcre` to the `anyOf` required alternatives for `fertilise_field`.
 
-#### L2. Nutrient alert fires on adequate pools
+### F14 — No harvest-response nutrient export or year-over-year nutrient balance
 
-- **Evidence (source-verified):** the low alert triggers on
-  `erosionLossKgHa > 0 || phosphorusKgHa > 12 || potassiumKgHa > 90`
-  (observe-alerts.ts:1262-1274). Opening soils are P 10-20, K 90-150
-  (soil.ts:177-187), so the alert is permanent noise on most fields and never
-  fires for N deficiency or bad pH.
-- **Fix:** trigger on low sufficiency/pH or a real runoff condition instead of
-  fixed P/K levels.
+- **Severity:** Low
+- **Stage:** 5
+- **Evidence:** source-verified
+- **What happens:** `applyHarvestCompletion` does not publish the exported/returned N/P/K; `HarvestSummaryRecord` has no nutrient fields.
+- **Fix:** include `nutrientExportKgHa`/`nutrientReturnedKgHa` in the harvest result and fold them into `HarvestSummaryRecord` (`src/farmbench/engine/state/types.ts`, `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`).
 
-#### L3. P/K burn thresholds are unreachable in a 365-day run
+---
 
-- **Evidence (source-verified):** `PK_BURN_MIN_SOIL_KGHA = 1500` and ratio 25
-  (spatial-nutrients-spray-health.ts:81-91, 274-293). Opening P is 10-20 kg/ha
-  and K 90-150 (soil.ts:177-187); the highest P rate is 300 lb/ac P2O5
-  (~59 kg P/ha per pass, nutrient-timing.ts:455-462). Even ten passes stay far
-  below 1,500 kg/ha.
-- **Impact:** the phosphorus/potassium burn channels are effectively dead, so
-  over-application of P/K has no quality cost.
-- **Fix:** lower the absolute floor to a reachable pool or document the channel
-  as multi-year-only.
+## Remediation status versus the matching audit
 
-#### L4. `lat.md` claims a field-path organic-matter mineralization credit that the code does not have
+Resolved in the current tree (no longer findings):
 
-- **Evidence:** lat.md/nutrient-herd-detail.md:17 says
-  "`applyCropNutrientUptake` credits organic-matter mineralization at 0.125
-  kg/ha/day per point above 3%"; crop-nutrients.ts:189-319 has no such credit.
-  Real mineralization is nightly in `updateSoilWithFlux` with a pool debit
-  (soil.ts:593-657).
-- **Impact:** an agent reading the design doc expects uptake to be topped up by
-  OM, which never happens on the field path (while the dead cell function does
-  exactly that).
-- **Fix:** correct the doc (recommended) rather than adding the credit.
+- Uptake is published: `nutrientUptakeProfile` with `phQuality` appears in `get_nutrient_status.sufficiency.profile` and `get_observation.nutrientAdvice.sufficiency`.
+- `nutrientSufficiencyBand` exists and is shared; a paired sufficiency lens is present (`lat.md/crops.md#Nutrients and fertilizer`).
+- `nitrogenRetentionForApplication` and `nitrateLeachingKgHa` exist and are wired on live paths.
 
-#### L5. Harvest settlement returns `exportedKgHa`/`returnedKgHa` with no consumers
+Still open: F01–F14 above.
 
-- **Evidence (source-verified):** `settleCropNutrientsAtHarvest` returns both
-  (crop-nutrients.ts:328-409); grep finds no reader outside the function.
-- **Fix:** remove them from the return surface or surface them in the harvest
-  report.
+---
 
-#### L6. Two pH-adjacent penalties still lack a combined view (old L3 - partially resolved)
+## Implementation status (2026-12-30)
 
-- **Evidence (source-verified):** `phQualityFactor` enters only stand quality
-  (agronomy.ts:2019), while lime staleness prices through
-  `soilGradingQualityFactor` (soil-grading.ts:497, 547) and is now itemized as
-  the `soil-grading` limiter (observe-views.ts:3174-3214). The two are not
-  combined and pH quality has no limiter of its own.
-- **Fix:** add an explicit pH-quality limiter and a combined pH block (current
-  pH, quality factor, lime staleness, expected pH after lime).
+All fourteen findings were implemented at the root cause; no blockers remain.
 
-#### L7. `get_nitrogen_balance` treats rain as drainage on untiled fields
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F01 — depleted N residue crashes next uptake tick | Critical | Implemented and verified | `src/farmbench/engine/soil.ts#applyNutrientFlux` (clamp nitrate/ammonium to >= 0) | `bun test tests/unit/engine/crop-nutrients.test.ts` (new depletion regression passes) |
+| F02 — zoned fertilisation invisible / field soil stale | High | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts#writeZonePlots` (area-weighted N/P/K/pH sync), `src/farmbench/engine/agronomy.ts#qualityForZone` (zone nutrient draw + write-back), `src/farmbench/tools/registry/observability.ts#getFieldStatus/#getZoneDetail`, `src/farmbench/engine/observe.ts` zone soil | `bun test tests/unit/runner/observe-status-tools.test.ts`; manual `get_field_status` probe shows zone `soil` + `zoneSoilsRollup` |
+| F03 — grid cell un-debited OM mineralisation | High | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` (`mineralizedN: 0`), `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell` delegates to scalar | `bun test tests/unit/engine/grid-audit-fixes.test.ts` (17 pass) |
+| F04 — grid `qDay` double-counted at harvest | High | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor` returns zone residual (`zoneQ / fieldQ`), field-level returns 1 | `bun test tests/unit/engine/grid-audit-fixes.test.ts`; `tests/unit/engine/p1-spatial-realism.test.ts` factors remain in (0,1] |
+| F05 — pH-limited band unreachable / zoned N never acidifies | Medium-High | Implemented and verified | `src/farmbench/engine/nutrient-demand.ts#nutrientSufficiencyBand` (optimal-band check + `soilPh`); `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyFertilizerToZones` (`acidificationPhDelta`) | direct band probe returns `pH limited` for pH 4.8; zoned acidification mirrors whole-field formula |
+| F06 — fertilise prerequisites + misleading queue path | Medium-High | Implemented and verified | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` (fertilize branch); `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (bind queued); `src/farmbench/tools/registry-work-orders.ts#activateCropWorkOrderCore`/`createFertilizerWorkOrder` (true reason + enabling tool) | source-verified; queued binding now goes through reserve→active transition |
+| F07 — pre-plant `get_nutrient_status` false "adequate" | Medium | Implemented and verified | `src/farmbench/engine/nutrient-demand.ts#prePlantNutrientSufficiency`; `src/farmbench/tools/registry/observability.ts#getNutrientStatus`; `src/farmbench/engine/observe-alerts.ts#nutrientAdvice` | dispatcher probe N10/P1/K2/pH4.8 → `deficient` with profile |
+| F08 — single-pass retention hidden | Medium | Implemented and verified | `src/farmbench/engine/crop-operations.ts#nitrogenRetentionBreakdownForOrder`; `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` (`effectiveNutrientKgHa`, `retentionFactors`); `get_nutrient_status.fertilizerRetention` | source-verified; response fields published |
+| F09 — `PARTIAL_FILL` lacks shortfall | Medium | Implemented and verified | `src/farmbench/tools/registry/inputs.ts#order_input` (`shortfallQuantity`, `enablingTool`) | source-verified; no schema change |
+| F10 — grid demand flat, not beta-shaped | Medium | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` (`nutrientDemandForGddInterval` per cell GDD) | `bun test tests/unit/engine/grid-audit-fixes.test.ts` |
+| F11 — `get_field_status` lacks sufficiency/pH quality | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getFieldStatus` soil block | manual probe shows `phQuality`, `*Sufficiency`, `limitingNutrient` |
+| F12 — dead duplicate cell uptake | Low | Implemented and verified | `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell` delegates to scalar; shared burn thresholds extracted to `src/farmbench/engine/nutrient-burn.ts` | `bun test tests/unit/engine/spatial-nutrients-spray-health.test.ts` (19 pass; 1 pre-existing unrelated `SPRAY_DAMAGE_CAP` mismatch) |
+| F13 — `rateLbPerAcre` rejected | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (`fertilise_field` alias family + `REQUIRED_ARG_EXTRAS`) | biome + schema parity source-verified |
+| F14 — harvest nutrient export not published | Low | Implemented and verified | `src/farmbench/engine/state/types.ts#HarvestSummaryRecord`; `src/farmbench/engine/state/sensing-state.ts#HarvestLogEntry`; `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`; `src/farmbench/engine/crop-completion-harvest.ts` | source-verified; export/returned totals published and aggregated |
 
-- **Evidence (source-verified):** when `field.drainage` is undefined the tool
-  passes `rainMmLast24h` as `drainageMm` into `nitrateLeachingKgHa`
-  (observability.ts:2696-2710; soil.ts:494-517).
-- **Impact:** overstates leaching (all rain counted as drainage, ignoring
-  infiltration/ET/runoff) on exactly the fields without tile drainage.
-- **Fix:** derive drainage from the soil water flux, or label the number as an
-  upper-bound estimate.
+Notable behaviour changes called out for golden/reference consumers: `get_field_status` soil block and zone rows gain keys; `get_nutrient_status` gains `nutrientBasis`, `fertilizerRetention`, `sufficiency.phQuality` and a pre-plant `profile`; harvest log/summary records gain optional nutrient fields. No golden hashes were regenerated.

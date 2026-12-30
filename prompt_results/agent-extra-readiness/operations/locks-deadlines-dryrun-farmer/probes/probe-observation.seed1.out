@@ -1,0 +1,98 @@
+{
+  "seed": "1",
+  "buildObservation": {
+    "hasDeadlines": true,
+    "deadlineCount": 7,
+    "hasPhaseLocks": false,
+    "hasRounds": false
+  },
+  "getObservationOpening": {
+    "code": "OK",
+    "deadlineCount": 7,
+    "deadlineIds": [
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "filing:insurance_sales_closing",
+      "insurance:rma:sales_closing",
+      "lender:review:0",
+      "filing:property_tax_installment_1",
+      "labour_filing:minimum_wage_report:0",
+      "insurance:rma:dec10_cutoff"
+    ],
+    "sampleDeadline": {
+      "id": "lease_rent:lease-rent-home_place_40-0-1",
+      "kind": "lease_rent",
+      "dueYearIndex": 0,
+      "dueDay": 1,
+      "daysUntil": 0,
+      "amountCents": 54000,
+      "enablingTool": "get_upcoming_obligations",
+      "severity": "high"
+    },
+    "allDeadlinesHaveEnablingTool": true,
+    "enablingToolsRegistered": [
+      {
+        "tool": "get_upcoming_obligations",
+        "registered": true
+      },
+      {
+        "tool": "file_report",
+        "registered": true
+      },
+      {
+        "tool": "enroll_insurance",
+        "registered": true
+      },
+      {
+        "tool": "file_lender_package",
+        "registered": true
+      },
+      {
+        "tool": "file_report",
+        "registered": true
+      },
+      {
+        "tool": "file_labour_compliance",
+        "registered": true
+      },
+      {
+        "tool": "report_crop_loss",
+        "registered": true
+      }
+    ],
+    "hasPhaseLocks": true,
+    "rounds": {
+      "used": 0,
+      "left": 10,
+      "max": 10,
+      "phase": "morning"
+    },
+    "horizonFields": [
+      "deadlines"
+    ]
+  },
+  "whileLocked": {
+    "telemetryPhaseLocks": [
+      {
+        "tool": "unlay_machine",
+        "failureCount": 2,
+        "clearingPhase": "afternoon",
+        "expectedRecoveryTick": 1
+      }
+    ],
+    "observationPhaseLocks": [
+      {
+        "tool": "unlay_machine",
+        "failureCount": 2,
+        "clearingPhase": "afternoon",
+        "expectedRecoveryTick": 1
+      }
+    ],
+    "phaseLocksPresent": true
+  },
+  "afterMutation": {
+    "hireCode": "OK",
+    "crewBefore": 0,
+    "crewAfter": 1,
+    "observationRebuilt": true
+  }
+}

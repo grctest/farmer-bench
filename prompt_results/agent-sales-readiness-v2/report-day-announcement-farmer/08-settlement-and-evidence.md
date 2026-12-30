@@ -1,57 +1,35 @@
-# Stage 8 - Settlement and evidence: does a fixed-seed year show the value landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+# 8. Settlement and evidence
 
-**Verdict: PARTIAL - cash is reachable through a sale and is the only real landing zone; NAV, receivables and buyer standing are not moved by the report. The mechanic is not cosmetic, but its tradable upside is capped and on seed 1 every announcement is bearish.**
+**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic (the named suspect seam)?
 
-## What was examined
+## Verdict
 
-- The full live-caller chain from `MARKET_REPORTS` to a settlement account (stage 3-7 docs).
-- A pure-function fixed-seed probe of `reportStepBps` (stage 4): seed 1 gives -30/-34/-83/-91 bps.
-- No full 365-day x 1,460-tick replay was run: the operator forbids the test suite for compute reasons, and this audit ran no simulation. Conclusions below are from the live-caller trace plus the pure-function probe.
+**Partial — the mechanic is real, but the 365-day announcement-farmer edge is not reachable.** The report is not cosmetic: it mutates market prices, persists `appliedReports`/`appliedReportBps`, appends a stable notice, moves the engine quote, and a subsequent spot sale settles real cash, ledger, NAV and buyer standing. However, a 365-day first season has no crop inventory on any report day, seed 1's reports are all bearish, and the sale price is capped at the stored lot's book value. The strategy therefore does not turn a positive cash edge in the audited year.
 
-## Landing zones, one by one
+## End-to-end evidence (seed 1)
 
-| Landing zone | Moved by the report? | Evidence |
-|---|---|---|
-| Cash | **Only via a later `sell_spot`** | `advanceMarketRhythmNight` posts no ledger entry; `sell_spot` -> `sellSpotLot` debits cash at the stepped quote (`markets-tool-sell-spot.ts#sellSpotToolEntries`, `markets.ts#sellSpotLot`) |
-| Receivables | **No** | `sell_spot` settles to `cash`; `receivables` is only the deferred-channel parameter of `sellSpotLot` |
-| NAV | **No** | `scoring.ts#computeNav` values inventory at `lot.valueCents` (book), and no report field enters NAV |
-| Buyer standing | **Only via the sale**, not the report | `recordBuyerSale` runs on every spot sale; the report changes no standing |
+| Evidence | Result |
+|---|---|
+| Report applied on the live dispatcher tick (day 90) | `appliedReports: ["planting_intentions@0"]`, `appliedReportBps: -30`, notice `NOTICE-MARKET-REPORT-planting_intentions-0` (night, day 90), corn 470 → 469 |
+| 365-night finance path | All four reports fire on days 90/190/210/250; `appliedReportBps` `-30/-34/-83/-91`; notices for all four |
+| Spoofed price | `INVALID_SALE` / `CALLER_PRICING_IGNORED`, cash unchanged |
+| Legitimate spot sale (100 bu corn, book 460) | `OK`; gross 46,000c; friction 115c; cash +45,885c; standing 50 → 51; NAV −115c; ledger balanced |
+| Book 600 variant | quote 470 → 469, gross 47,000 → 46,900, cash +46,882 → +46,783 (~−100c report effect) |
+| Seed 4 favorable variant | quote 464 → 465, effective 460 (book cap), gross unchanged 46,000 |
 
-## The decisive asymmetry
+## Why the 365-day report-day farmer is blocked
 
-`sellSpotLot` -> `spotQuoteForLot` -> `settledLotPriceCents` pays `min(bookValuePerUnit, gradeAdjustedMarketQuote)` for an ordinary lot. Harvest books value from the static catalog base (`crop-completion-harvest.ts#applyHarvestCompletion`, line 1465), so:
+1. **No crop lot exists on any report day in year 1.** `probe-harvest-vs-report-calendar.ts` shows opening inventory contains only diesel, ration, bedding and spare parts (0 crop lots). The four report days are 90, 190, 210 and 250; corn harvest opens day 263, soybean day 268, winter wheat harvest is `year_offset: 1` (day 186–201 of the following year), and no report covers barley. The report calendar has no post-harvest announcement in the audited year (except the narrow early-corn edge: `corn_early` opens day 248, leaving only days 248–249 before the day-250 `supply_demand` report).
+2. **Seed 1 is all-bearish.** The persona "sells just after a favorable announcement" has zero triggers: all four seeded steps are negative.
+3. **The favorable half of any report is clipped at book.** `settledLotPriceCents` pays `min(book, quote)`; the stored lot is booked at catalog base price on harvest (`crop-completion-harvest.ts:1550`), and NAV keeps inventory at that book value (`scoring.ts:852-856`). Good news cannot be monetized; bad news below book is paid in full.
 
-- a **favorable** report raises the quote toward or above book and pays **at most book** - often zero extra;
-- an **unfavorable** report lowers the quote and pays **the lower quote** - the loss is fully passed through.
+The "value lands in cash" question is therefore **yes for an individual settled sale, no for the 365-day announcement-timing strategy**: with a synthetic lot the sale moves cash/NAV/standing, but the release conditions for a profitable report-day sale are absent in a first-season 365-day run.
 
-On seed 1 all four reports are unfavorable, so a lot held through any report day strictly loses sale value while held, and the persona's "sell just after a favorable announcement" never fires. The observation does at least show both legs: `buildSalesObservationSlices` publishes `netQuoteCentsPerUnit` (market) beside `spotQuoteCentsPerUnit` (settled, capped) with `enablingTool: 'sell_spot'`, so an agent can see when the cap binds.
+## Evidence-class note
 
-## What works
+- The report schedule was exercised over a full 365-day year through the live `createFinanceSystem` night caller (the only applier of the report) and the dispatcher path was exercised on the day-90 report night with real `end_phase`/`sell_spot` calls.
+- A full 1,460-phase dispatcher walk was not run because the dispatcher tick costs ~2 s per phase in this environment; the relevant report-night and post-report sale paths were executed individually. The report does not claim a full-shape `--seed 1` benchmark attempt beyond those probes.
 
-- The announcement moves a live market price that the sale quote and settlement actually read.
-- The applied-report ledger prevents double payment; notices are stable and deduped.
-- Caller prices cannot override the engine quote.
-- The agent can observe the post-report price and the report notice before selling.
+## Evidence class
 
-## What is broken or missing
-
-- **F1** - book-value cap makes the announcement edge asymmetric-negative (details in `06-finance-path.md`).
-- **F2** - the day-210 livestock report has no settlement consumer.
-- **F12** - seed 1 has no favorable announcement; the correct play is to sell before reports, contrary to the persona.
-- **F15 (info)** - the committed counterfactual lens that carries this persona's name is a static price proxy, not a report-day test: `src/farmbench/runner/lifecycle-drivers-environmental.ts` `marketLens('report-day-announcement-farmer', 'market.corn price', 520, 310, ['informed','uninformed'])` (lines 718-744 and 1134-1137) patches corn to 520 vs 310 cents on a stocked lot and runs the sale steps. It never touches `MARKET_REPORTS`, `reportStepBps` or `advanceMarketRhythmNight`, so the committed evidence for this persona does not exercise the mechanic it is named after.
-- **F3** - multi-year invariant cap (stage 5); outside the 365-day horizon but reachable through the CLI.
-
-## How to fix
-
-See `findings-and-fixes.md`. The highest-value change is F1: let the post-report market quote be the payable leg (or mark inventory NAV to a bounded market value) so a favorable announcement can actually pay. Second is F2/F15: either wire the livestock report and the persona lens to the real mechanic, or stop claiming the lens covers it.
-
-## Evidence
-
-- `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`.
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`.
-- `src/farmbench/engine/markets.ts#sellSpotLot`, `#spotQuoteForLot`.
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
-- `src/farmbench/engine/scoring.ts#computeNav`.
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`marketLens`, persona spec).
-- Fixed-seed probe: `bun -e` over `reportStepBps('1', ...)` -> -30/-34/-83/-91 bps (no test suite run).
+`runtime-probed` (three dispatcher variants + 365-night finance loop + harvest-vs-calendar probe) + `source-verified` (finance, scoring, harvest, sale paths, catalog harvest windows).

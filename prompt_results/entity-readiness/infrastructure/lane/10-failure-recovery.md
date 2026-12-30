@@ -1,51 +1,39 @@
-# Stage 10: Failure modes and recovery
+# 10 — Failure modes and recovery
 
-**Stage verdict: Fully functional (source-verified).** Every applicable lane rejection is specific, non-destructive and leaves an actionable path; a rejected repair mints neither condition nor cash. No runtime probe was performed.
+## Scope
 
-## Persona / frame
+Enumerate each lane-related failure and confirm the rejection is specific, non-destructive, leaves an actionable path, and that rejected repairs mint nothing.
 
-Seed `lane-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Enumerate the failure modes: overdue inspection, failed asset, blocked field, lost drainage service, storm damage at cap, and (where applicable) a lien-blocked asset sale.
+## Failure matrix
 
-## Evidence matrix
+| Failure | Trigger | Specific code / message | Non-destructive | Actionable path | Status | Evidence |
+|---|---|---|---|---|---|---|
+| Overdue inspection | day ≥ 150 without an inspection this year | `INFRASTRUCTURE_INSPECTION_DUE` notice; status `overdueDays > 0`, `enablingTool: inspect_infrastructure_asset`; Night failure risk applies | yes | `inspect_infrastructure_asset` | **pass** (clock arithmetic wrong — LANE-01) | source-verified |
+| Failed asset | inspection/Night/weather | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_LANE`; status `failed:true` | yes | `repair_infrastructure_asset` | **pass** | source-verified |
+| Blocked field | per-order dispatch | pause reason `field blocked by lane asset(s) <id> (field\|unscoped)`, code `FIELD_BLOCKED_BY_LANE`, `enablingTool: repair_infrastructure_asset`; `get_infrastructure_status` `blockingCode`; pasture `PASTURE_ASSET_FAILED` | yes — order stays queued, no state lost | repair lane | **pass** | source-verified |
+| Lost housing capacity | failed `barn` asset or structure `barn` ≤ 20 | `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` via `barnCapacityLossHead` | yes | repair barn | **pass** (not lane-specific) | source-verified |
+| Raised spoilage | failed linked `grain_bin`/`silo`/`flower_cooler` | `failedStorageSpoilageFactor` → 1.25 step, cap 2 | yes | repair/replace | **pass** (not lane) | source-verified |
+| Storm at cap | event severity 1 | `round(min(40, 1×40)) = 40` condition loss; failure promoted at ≤ 20 | yes | repair | **pass** | source-verified |
+| Flood at cap | flood severity 1 | 15 (+10 runoff) condition loss; protection via `protect_flood_assets` | yes | repair/protect | **pass** | source-verified |
+| Rejected repair — cash | `repair_infrastructure_asset` with `cashCents < repairCostCents` | `INSUFFICIENT_CASH` with `requiredCents` and `enablingTool: borrow_operating_line` | no state change | borrow / earn | **pass** | source-verified |
+| Rejected repair — nothing to do | healthy, condition 100 | `PRECONDITION_FAILED`, `NO_REPAIR_NEEDED` | no state change, no charge | — | **pass** | source-verified |
+| Rejected construct claim | missing/unbound/incomplete work order | `PRECONDITION_FAILED` (`no completed construct work order` / `not bound to this asset`), `enablingTool: start_work_order` | no state change | run a construct order | **pass** | source-verified |
+| Construct order blocked | construct order on the failed lane's field | pause (same gate as any order) | yes — but deadlocks the construct path | direct paid repair only | **FAIL** — LANE-04 | source-verified |
+| Construct completion | completed `construct_infrastructure` order | completes with no state change | yes but silently wasted | must also call repair with `work_order_id` (unhinted) | **FAIL** — LANE-03 | source-verified |
+| Re-inspect failed | `inspect_infrastructure_asset` on failed lane | returns `OK`/`failed:false` | state stays failed | agent may think it is fine | **FAIL** — LANE-07 | source-verified |
+| Lien-blocked sale | parcel sale with outstanding lien | `SALE_REQUIRES_LIEN_RELEASE`, names `pay_off_lien` then `release_lien` | no sale | pay off / release | **pass** (generic land path, out of lane scope) | source-verified |
+| Duplicate asset id | register same id twice | `VALIDATION_ERROR` from `addInfrastructureAsset` (inside try/catch) | no second asset/cash | choose another id | **pass** | source-verified |
+| Inventory full | 100 assets | `RECORD_CAP_EXCEEDED` + `enablingTool: get_infrastructure_status` | no cash charge | dispose an asset | **pass** | source-verified |
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | Specific codes on `register`/`inspect`/`repair`/`protect_flood_assets`/scheduler gates. |
-| Reachable | PASS | Each guard is hit by a distinguishable caller input/state. |
-| Executed | PASS | Guards return before mutation; original state preserved on rejection. |
-| Effective | PASS | Failed paths leave no partial state; recovery paths restore service. |
-| Observable and recoverable | PASS | Every rejection carries a `reason` and often `enablingTool`/`enablingArgs`. |
-| Settled and durable | PASS | Ledger/cash unchanged on rejection; once-key/duplicate guards prevent repeats. |
-| Repeatable and economical | Not re-probed | No fixed-seed dispatcher run executed. |
+## Trace
 
-## Complete trace and failure-mode table
+1. Rejections happen before mutation in every handler branch: field-id check, inventory cap, cash check, asset-exists check, `NO_REPAIR_NEEDED`, and the construct-claim validation.
+2. Repairs only post cash inside `repairInfrastructureAsset` after the guard; a failed `construct` claim never reaches `applyInfrastructureConstruction`.
+3. `inspect_infrastructure_asset` on a failed asset is the one inconsistent path (LANE-07): `data.failed` reflects the new roll rather than the persisted flag.
+4. The construct repair loop fails through two independent blockers (LANE-03 completion inert, LANE-04 order paused by the failed lane).
+5. `dispose_infrastructure_asset` refuses a structure-linked asset with `PRECONDITION_FAILED` + `enablingTool: sell_structure` (no cash), and removes unlinked assets without posting cash (LANE-10 stale derate).
 
-| Failure mode | Rejection / state change | Recovery path | Source | Class |
-|---|---|---|---|---|
-| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` notice, `enablingTool: inspect_infrastructure_asset`; `get_infrastructure_status` `overdueDays>0` → inspect hint | `inspect_infrastructure_asset` (free) | `infrastructure-assets.ts:3281–3302`, `registry/infrastructure.ts:435–437` | source-verified |
-| Failed lane | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_LANE` notices with `failedAssetIds`, `repair_infrastructure_asset`; `failed:true` | Paid repair or bound construct claim | `infrastructure-assets.ts:3296–3317`, `registry/infrastructure.ts:377–412` | source-verified |
-| Blocked field | `FIELD_BLOCKED_BY_LANE` with failed ids/kinds/scope, `enablingTool: repair_infrastructure_asset`; order paused, not cancelled | Repair clears `failed`; `resume_work_order` | `infrastructure-service.ts:302–327`, `scheduler/index.ts:964–995` | source-verified |
-| Lost drainage service | `field.drainage.assetServiceFactor` → 0.75 floor for failed lane (tile-drained fields) | Repair restores factor 1 | `infrastructure-service.ts:150,177–186`, `tile-drainage.ts:194` | source-verified |
-| Storm damage at cap | Condition −40 max; `STRUCTURE_STORM_DAMAGE` notice; `failedAssetStamp` at ≤20 | `repair_infrastructure_asset`; `protect_flood_assets` for flood | `infrastructure-assets.ts:1325–1410,1438–1440` | source-verified |
-| Flood exposure | Condition −15 (−25 with runoff); `FLOOD_ASSET_DAMAGE` notice with `protect_flood_assets` | Sandbag before the night; repair after | `infrastructure-assets.ts:1753–1764,1941–1942` | source-verified |
-| Lien-blocked sale | **Not applicable to a lane** — no `sell_infrastructure_asset` / deregistration tool exists; `lienSaleGuard` is used by structure/machinery/land/lot sale tools only | N/A (no sale path) | `tools/registry/*.ts` (no infrastructure sale entry) | source-verified |
+## Verdict
 
-- **Non-destructive rejections.** `register_infrastructure_asset`: `UNKNOWN_FIELD`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_CASH`, `VALIDATION_ERROR` all return the original `state` (registry 156–194, 248–254); the failed registration's ledger post is discarded with the uncommitted state. `repair_infrastructure_asset`: `UNKNOWN_ID`, `PRECONDITION_FAILED` (unbound/incomplete/no-remaining construct), `NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH` return original state (313–393). No rejected repair calls `repairInfrastructureAsset` or `applyInfrastructureConstruction`, so no condition or cash is minted.
-- **Idempotency.** `repairInfrastructureAsset` returns unchanged when not failed and condition ≥100 (1014); `applyInfrastructureConstruction` returns `applied:false` when `lastConstructWorkOrderId` matches or condition ≥100 (1083–1094); storm/flood damage stamps prevent a second charge per event (1380, 1881).
-- **Clear on repair.** `repairInfrastructureAsset` sets `failed:false` and clears both notice stamps via `withoutNoticeStamps` (295–306, 1015–1025), so a later failure in the same year notifies again.
-
-## Entity-specific checks
-
-- Overdue, failed, blocked, lost-service, storm, flood and recovery paths are all specific and leave an actionable path — PASS.
-- A rejected repair does not mint condition or cash — PASS.
-- Lien-blocked sale is out of scope because a registered lane has no sale outlet; this is recorded, not ranked.
-
-## Resolved since prior audit
-
-- Confirmed current: failed-asset notices carry kind-specific codes and ids (`infrastructureFailureCode`, `infrastructure-assets.ts:3296–3317`); repair clears notice stamps (`withoutNoticeStamps`).
-
-## Findings
-
-- No stage-specific finding; see the pack-wide findings in `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).
+- **Partially functional** — most rejections are specific and non-destructive, but the construct loop and the re-inspect path give wrong signals and the only practical repair is the paid direct call.
+- Evidence class: `source-verified`; `runtime-probed`: none.

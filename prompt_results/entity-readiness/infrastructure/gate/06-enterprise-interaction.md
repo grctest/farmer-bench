@@ -1,39 +1,62 @@
-# Stage 6: Interaction with the enterprise it serves
+# 6. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+## Scope
 
-Persona: seed `gate-audit-140`, ruleset `standard`, opening `standard`, horizon 365 days.
+Search for a live consumer of this gate's condition: `structureProvidesService`
+is called only for barn/shed and `failedStorageSpoilageFactor` only for a
+linked bin, silo or flower cooler. If no live read consumes the `gate`
+condition, record that as the finding rather than assuming the interaction
+exists; if one does, require it to change persisted service state and not only
+publish a notice.
+
+## Verdict
+
+**Partially functional.** There *is* a live consumer of gate condition:
+`theftUpliftForKind` → `theftExposureFactor` → `theftDeterrenceFactor` →
+`theftNight` changes the realised theft debit (persisted cash/losses) when a
+gate is failed. A failed gate also blocks pasture assignment via
+`failedInfrastructureKinds`. The new general derate
+(`fieldInfrastructureServiceFactor` → `field.infrastructureServiceFactor`) is
+persisted but has **no live reader** (GATE-07), and a failed gate does not
+block crop field work (GATE-08). `structureProvidesService` (barn/shed) and
+`failedStorageSpoilageFactor` (bin/silo/cooler) correctly ignore gate.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | condition-derived service helpers are exported and status-visible |
-| Reachable | PASS | theft and pasture paths read the persisted gate state on every Night/assignment |
-| Executed | PASS | `theftDeterrenceFactor` multiplies realized theft loss through `theftNight` |
-| Effective | PARTIAL | gate failure changes cash through theft uplift; the advertised general field derate has no reader |
-| Observable and recoverable | PASS | `get_security_status`, `get_infrastructure_status` and asset-watch expose the same factors |
-| Settled and durable | PASS | theft loss posts once per event via ledger once-key; derate is recomputed from persisted state |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Consumer | Live? | Result | Evidence class | Source |
+|---|---|---|---|---|
+| Theft exposure (realised loss) | yes | **pass** — failed gate raises `theftExposureFactor` 1.0 → 1.06 (u=0.2 × (1−0.7)) and multiplies the Night theft debit | source-verified | `farm-security.ts#theftUpliftForKind` 86–93, `#theftExposureFactor` 101–107, `#theftDeterrenceFactor` 563–567; `transfers-night.ts#theftNight` 227 |
+| `securityAlerts` / `securityStatusView` disclose failed perimeter assets | yes | pass | source-verified | `farm-security.ts#failedPerimeterAssetIds` 109–117; `securityAlerts` 627; `observe-views.ts` `perimeter` 4141–4152 |
+| Pasture assignment block | yes | pass | source-verified | `housing.ts#validatePastureAssignment` 589–598; `failedInfrastructureKinds` |
+| Field work / irrigation block | no | **fail** (by design) | source-verified | `infrastructureBlocksField` excludes gate (GATE-08) |
+| General field derate | write-only | **fail** | source-verified | `infrastructure-service.ts#fieldInfrastructureServiceFactor` 230–250 → `applyInfrastructureServiceDerates` 262–292 writes `field.infrastructureServiceFactor`; no reader in `src/` (GATE-07) |
+| `structureProvidesService` | n/a for gate | pass | source-verified | called only for barn/shed (`registry/housing.ts:320`, `registry/machinery-logistics.ts:1521`) |
+| `failedStorageSpoilageFactor` | n/a for gate | pass | source-verified | returns 1 unless `asset.kind` is `grain_bin`/`silo`/`flower_cooler` (`infrastructure-assets.ts` 1387–1422) |
+| `barnCapacityLossHead` | n/a for gate | pass | source-verified | counts only barn assets/structures (`infrastructure-assets.ts` 1352–1361) |
+| Power / generator seam | n/a for gate | pass | source-verified | `power-system.ts#powerAvailable` / `#generatorUsable` / `#advancePowerNight` are generator-driven; `derivePowerAvailabilityFactor` (228–250) is consumed by `applyPowerAvailabilityBucket` (252–265, opt-in `powerAvailabilityBucketEnabled`) and `assertPowerAvailabilityParity` only — no gate credit |
+| NAV impact | yes | pass | source-verified | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` 27–48; `scoring.ts` 877–886 (stage 9) |
 
 ## Complete trace
 
-- **Live gate-condition consumer.** `src/farmbench/engine/farm-security.ts#infrastructureKindFactor` (via `infrastructure-service.ts#infrastructureKindFactor`) feeds `theftUpliftForKind` (line 86): `uplift × (1 − kindFactor)` with `THEFT_UPLIFT_BY_ASSET.gate = 0.2`. `theftExposureFactor` (101) multiplies across perimeter kinds, `theftDeterrenceFactor` (481) multiplies it in at line 521, and `src/farmbench/engine/finance/transfers-night.ts#theftNight` (210–212) multiplies the seeded 25,000/10,000/2,500c severity loss by that factor, capping the debit at cash and booking any uncovered remainder once. `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `theftNight` in the composer's transfers tail. This is a **live** read of gate condition that changes persisted cash — not merely a notice.
-- **Pasture access.** `src/farmbench/engine/housing.ts#validatePastureAssignment` reads `failedInfrastructureKinds` (includes gate) and refuses assignment with `PASTURE_ASSET_FAILED` (stage 4).
-- **Structure/storage-only seams (out of gate scope).** `src/farmbench/engine/infrastructure-assets.ts#structureProvidesService` is called only from `src/farmbench/tools/registry/housing.ts#...` (line 319) and `src/farmbench/tools/registry/machinery-logistics.ts#...` (line 1512) for barn/shed; `#failedStorageSpoilageFactor` is called by `src/farmbench/engine/market-system.ts#createMarketSystem` (line 631) and `src/farmbench/tools/registry/storage.ts#storageToolEntries` (2435) for a linked bin/silo/cooler. Neither consumes `gate`.
-- **General field derate seam.** `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` (210) multiplies `infrastructureKindFactor` across the field's asset kinds (including gate); `#applyInfrastructureServiceDerates` (242) persists the result on `field.infrastructureServiceFactor`. **No settlement consumer reads that field** in `src/farmbench/` (only the writer and the drainage sibling `field.drainage.assetServiceFactor`, which `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` line 194 does read). Source-verified by exhaustive grep; corroborated by `ux_playwright/specs/plan-prompt/infra-01-ditch.e2e.ts` and `infra-02-culvert.e2e.ts`, which state the same gap (GT-02).
-- **Not credited.** `extendedSystems.power.availabilityFactor` (`src/farmbench/engine/power-system.ts#derivePowerAvailabilityFactor`) is a power-domain bucket with no gate dependency; a gate is unpowered, so no power continuity value is credited here.
-- **Observation.** `src/farmbench/engine/observe-views.ts` lines 2892–2893 publish `theftExposureFactor` and `theftDeterrenceFactor`; `get_security_status` and `get_infrastructure_status` publish the inputs.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_security_status` (read) and `get_infrastructure_status` (read) expose the condition and theft exposure; `run_security_patrol` / `install_security_control` reduce the deterrent multiplier | source-verified |
+| Exact schema | security tools are registered by `registry/farm-security.ts#farmSecurityToolEntries`; no gate-specific argument | source-verified |
+| Availability predicate | theft is a catalog event (`theft`, annual probability 0.05, severity low); security tools available at farm sites | source-verified |
+| Dispatcher | normal tool/event path | source-verified |
+| Handler | `theftNight` is a finance Night subsystem (`finance-system.ts:171`); `securityAlerts` and `securityStatusView` are reads | source-verified |
+| Engine mutation | `farm-security.ts#theftUpliftForKind` non-zero only when a matching gate is failed or degraded; `toFixed` multiplier in `theftNight`; `fields[i].infrastructureServiceFactor` written by `applyInfrastructureServiceDerates` | source-verified |
+| Scheduler/Night caller | `toNight` sequence in `createFinanceSystem` (`finance-system.ts:171`) | source-verified |
+| Persisted state & invariants | `finance.cashCents`/ledger on theft; `extendedSystems.infrastructure.assets[i].failed`; `fields[i].infrastructureServiceFactor` (unread) | source-verified |
+| Observation/alert | `observation.infrastructure.perimeter` publishes `theftExposureFactor`, `theftDeterrenceFactor`, `gateUpliftPct`, `failedAssetIds`; `securityAlerts` names failed perimeter assets | source-verified |
+| Ledger/NAV settlement | theft debit `losses` / `cash` capped at cash, uncovered remainder booked as a payable; condition flows to NAV | source-verified |
+| Exact source symbols | `theftUpliftForKind`, `theftExposureFactor`, `theftDeterrenceFactor`, `failedPerimeterAssetIds`, `fieldInfrastructureServiceFactor`, `applyInfrastructureServiceDerates` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- A live read of gate condition changes persisted cash via `theftNight` — source-verified. The operator note that theft is live is honored; the finding is not "theft missing".
-- `structureProvidesService` and `failedStorageSpoilageFactor` do not consume gate — source-verified; recorded as fact, not assumed interaction.
-- The persisted general derate has no consumer — source-verified (GT-02).
-- A note on disclosed magnitude: `THEFT_UPLIFT_BY_ASSET.gate = 0.2` is multiplied by `(1 − kindFactor)`, so a fully failed gate realizes ~0.06 uplift, not 0.20; see verification.md note (not an open finding per the operator's current-notes guidance).
+- The gate's condition changes persisted service state through the theft path
+  — this is not a notice-only interaction. The theft effect is small in the
+  reference ruleset (≈7.5c/yr expected) and is the basis of GATE-02.
+- A farm with no gate has exposure factor 1.0 (no uplift), so a gate's only
+  value is preventing its own failure's consequence; see GATE-02.
 
-## Findings
-
-- GT-02 (Medium) — persisted `field.infrastructureServiceFactor` has no settlement reader. See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).

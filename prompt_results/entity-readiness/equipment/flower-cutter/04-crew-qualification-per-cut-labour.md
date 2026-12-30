@@ -1,36 +1,85 @@
-# Stage 4 — Crew operability, qualification and per-cut labour
+# 04 — Crew operability, qualification and per-cut labour
 
-**Stage verdict: Partially functional** (per-cut hours, wage posting and fatigue are fully wired; the settled `harvest` path binds a generic `machine_operator` and `postFlowerCutLabour` does not require the `flower_cutter` specialty — FC-M2; the `cut_flowers` operation specialty is dead with the operation — FC-H1).
+## Verdict for this stage
+
+**Partially functional / broken on the crew-wage binding.** Two defining constraints
+of the prompt fail in current source: the cut is not bound to a `flower_cutter`
+specialty, and the per-cut worker wage posting is bypassed when settlement runs
+from the scheduler.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Cut work order binds an operator through qualification | source-verified | `scheduler/index.ts#operatorQualifiedForOperation` (275) + `SPECIALTY_FOR_OPERATION` (`cut_flowers: 'flower_cutter'`, `harvest: 'machine_operator'`) |
-| Worker skill factor prices assigned-operator skill | source-verified | `workforce.ts#workerSkillFactor` (re-exported by `tools/registry/workforce.ts`) |
-| Per-cut hours derived from stem/bunch rate and acreage | source-verified | `labor.ts#flowerCutHoursForAcres` (201) using `FLOWER_CUT_HOURS_PER_ACRE` (cut_flowers 12, sunflower_flowers 8); `flowerCutBookedHours` (26) using live `FLOWER_CUT_STEM_CUT_RATE = 2500` stems/h; `flowerCutHoursValueFactor` (207) |
-| Stem-cut rate is a live caller in the Night crew pass | source-verified | `labor-system.ts#createLaborSystem` (603) prices active flower-harvest operator hours from `flowerCutBookedHours(cropId, order.acres, biologicalYieldPerAcre)` |
-| `fatigueGainForHours`, `workerAvailable`, `settleWorkerPay`, `ownerLaborCostCents` post wage bill | source-verified | `labor.ts#fatigueGainForHours` (170), `#workerAvailable` (499), `#settleWorkerPay` (399), `#ownerLaborCostCents` (653), `#OWNER_LABOR_COST_CENTS_PER_HOUR = 0` (513) |
-| `postFlowerCutLabour` books hours once per crop-year-cut and posts one wage liability | source-verified | `labor.ts#postFlowerCutLabour` (253) with `flowerCutPostingKey` (217), `updateWorkerDay` (178), `recordOperatorHoursWorked` (324), posting at 331–360 |
-| `dailyLaborCycle` and two-phase payroll | source-verified | `labor-system.ts#createLaborSystem` accrues to `wagesPayableCents` at Night; `labor-payroll.ts#laborPayrollToolEntries` is the single `pay_payroll` cash debit |
-| Blocked work queues with an actionable activation path | source-verified | `postFlowerCutLabour` returns `WORKER_NOT_EMPLOYED`/`PPE_REQUIRED`/`OPERATOR_EXHAUSTED`/`PREREQUISITE` with `enablingTool` hire_worker/buy_ppe; `applyFlowerHarvestCompletion` surfaces the code on a notice without minting the lot |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Worker specialty exists | `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` (`flower_cutter`, minSkill 0.6) | exists | source-verified |
+| Speciality for order ops | `SPECIALTY_FOR_OPERATION` (`scheduler/index.ts:249`) | `harvest: machine_operator`; no `cut_flowers` key | source-verified |
+| Work-order op vocabulary | `WORK_ORDER_OPERATIONS` (`scheduler/work-orders.ts:71`) | no `cut_flowers` operation | source-verified |
+| Operator gate | `operatorQualifiedForOperation` (`scheduler/index.ts:275`) | enforces specialty for mapped ops; flower_cut not mapped | source-verified |
+| Harvest crew booking | `manage_harvest` `crew` action → `bookCustomCrew` (`harvest-logistics.ts:119`) | books a contractor crew (48,000c/ac for cut_flowers), no worker specialty | source-verified |
+| Hand-harvest gate | `handHarvestCrewCovers` (`tools/harvest-gates.ts:234`) | requires booked crew size/acres on the day | source-verified |
+| Per-cut hours (acre rate) | `FLOWER_CUT_HOURS_PER_ACRE` → `flowerCutHoursForAcres` (`labor.ts:19,200`) | 12 h/ac cut_flowers, 8 h/ac sunflower_flowers | source-verified |
+| Per-cut hours (stem rate) | `FLOWER_CUT_STEM_CUT_RATE = 2500`, `flowerCutBookedHours` (`labor.ts:24,26`) | stems / 2500, capped 24 h | source-verified |
+| Wage posting | `postFlowerCutLabour` (`labor.ts:253`) | resolves `workerId` in `labour.workers`; requires employed, PPE (`cut_gloves`), shift cap | source-verified |
+| Completion call | `applyFlowerHarvestCompletion` (`crop-completion.ts:1502`) | `workerId: order.operatorId ?? ''` | source-verified |
+| Operator released before settlement | `completeWorkOrder` → `withReleasedBindings` (`scheduler/work-orders.ts:814,1565`) | sets `operatorId: null` on the completed order | source-verified |
+| Scheduler passes cleared order | `scheduler/index.ts:2706` passes `progressed.order` (operatorId null); `progressed.operatorId` holds the worker | **worker id lost** | source-verified |
+| Owner fallback | `ownerCrewFallback` requires `operatorId === null` and `crewEmployed && PPE` | triggers on owner-run cut, posting cash `cutLabourCents` rather than worker pay | source-verified |
+| Fatigue / availability / shift cap | `fatigueGainForHours`, `workerAvailable`, `withinOperatorDailyShiftCap` | used by `postFlowerCutLabour` and labour system | source-verified |
+| Settle pay | `settleWorkerPay` → Night `wagesPayableCents` | wages settle nightly, but only if `postFlowerCutLabour` ran | source-verified |
+| Owner labour cost | `ownerLaborCostCents` returns 0 | owner time is unpriced | source-verified |
+| Night labour cycle | `labor-system.ts#dailyLaborCycle` | reads `flowerCutBookedHours` for order hours (stem rate) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_worker`, `manage_workforce` (`specialty` action → `setWorkerSpecialty`), `assign_task`, `pay_payroll`, `buy_ppe`; the cut itself is a `harvest_field` work order bound to an operator. The `flower_cutter` specialty is a closed `WORKER_SPECIALTIES` id with `minSkill: 0.6`, set through `manage_workforce`.
-- **Registration and availability predicate.** `operatorQualifiedForOperation` requires an employed hand, `workerAvailable` (fatigue < 90), the 1.5× daily shift cap, `FIELD_WORK_MIN_SKILL`, and an exact match to the mapped specialty when one exists (`effectiveSpecialty !== requiredSpecialty` refuses at line 341–344). The owner path is subject only to fatigue/CDL gates.
-- **Handler → engine mutation.** `postFlowerCutLabour`: dedupe by `flowerCutPostingKey(cropId, yearIndex, cut, scope)` → require employed worker → require `cut_gloves` PPE → compute hours → enforce daily shift cap → `updateWorkerDay` (pay + fatigue) → `recordOperatorHoursWorked` → append one `FlowerCutLabourPosting`. `applyFlowerHarvestCompletion` calls it before minting the bunch lot and spreads the returned state so the worker seam survives.
-- **Scheduler/Night caller.** `scheduler/index.ts` binds and re-checks the operator each dispatch tick; Night `createLaborSystem` accrues settled pay and, for an active flower `harvest_crop` order, books the operator's per-tick hours from `flowerCutBookedHours` (stems = acres × bunch yield × stems/bunch, ÷ 2,500 stems/h) rather than the generic per-tick flat hours (labor-system.ts:599–613); `pay_payroll` is the single cash debit; a same-day payroll call draws down `payAccruedCents` so Night cannot bill twice.
-- **Persisted state and invariants.** `state.labour.workers[].payAccruedCents/fatigue`, `extendedSystems.wellbeing` daily-hours seam, `extendedSystems.flowerCutLabour.postings[]`, `state.ledger` wage posting; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `crewHint` points at `hire_worker` on a fresh farm; a refused cut emits a notice carrying the specific code and enabling tool; `flowerEnterpriseObservation` publishes booked cut labour as a cost line.
-- **Ledger/NAV settlement.** Worker path: pay accrues to `wagesPayableCents`, cash moves once at `pay_payroll`. Owner/crew fallback path: `applyFlowerHarvestCompletion` posts one `labor debit / cash credit` line for the acreage cost when no worker posted. `ownerLaborCostCents` is 0, so owner hours are unpriced by design.
-- **Exact source symbols.** `labor.ts#postFlowerCutLabour`, `#flowerCutHoursForAcres`, `#flowerCutBookedHours`, `#FLOWER_CUT_STEM_CUT_RATE`, `#fatigueGainForHours`, `#workerAvailable`, `#settleWorkerPay`, `#updateWorkerDay`, `#ownerLaborCostCents`; `labor-system.ts#createLaborSystem` (603); `workforce.ts#WORKER_SPECIALTIES`, `#workerSkillFactor`; `scheduler/index.ts#operatorQualifiedForOperation`, `#SPECIALTY_FOR_OPERATION`; `crop-completion.ts#applyFlowerHarvestCompletion` (1497–1541, 1684–1721).
+1. **Booking.** `harvest_field` creates a `harvest` work order. For a flower stand,
+   `handHarvestLabourRequirementForCrop` returns `{crewSize:4, hoursPerAcre:12,
+   costCentsPerAcre:48000}` for `cut_flowers`. If no booked custom crew covers the
+   day/acres, the order stays `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` and
+   `crewEnablingTool: "manage_harvest"`.
+2. **Crew booking.** `manage_harvest {action:"crew", cropId:"cut_flowers", ...}`
+   debits `contractor_expense` 48,000c/acre and stores the crew row.
+3. **Dispatch.** The scheduler chooses an operator via `availableOperatorIds`
+   (`W-owner` first, then workers) and `operatorQualifiedForOperation(..., "harvest")`.
+   Because `SPECIALTY_FOR_OPERATION.harvest = "machine_operator"`, a
+   `flower_cutter`-specialised worker is **not** required (and if their specialty is
+   set to `flower_cutter` they are rejected by
+   `requiredSpecialty !== effectiveSpecialty`), so the crew specialty is not the
+   binding qualification.
+4. **Completion.** `advanceWorkOrder` → `completeWorkOrder` sets `operatorId: null`
+   before `applyCropWorkOrderCompletion` runs. `applyFlowerHarvestCompletion` calls
+   `postFlowerCutLabour` with `workerId: order.operatorId ?? ''` = `""`.
+5. `postFlowerCutLabour` finds no worker `""` → `WORKER_NOT_EMPLOYED`. The caller's
+   `ownerCrewFallback` only fires when `order.operatorId` is `null`/`undefined`, which
+   it now always is:
+   - If at least one employed worker exists and PPE is stocked, it books a cash
+     ledger line `cutLabourCents = 48000·acres / bookedHoursFactor` (≈ 96,000c/acre
+     at 12 h/ac because `bookedHoursFactor = 0.5`).
+   - Otherwise it refuses the cut with `WORKER_NOT_EMPLOYED`.
+6. **Per-cut posting path.** The worker-hour branch (`postFlowerCutLabour` →
+   `flowerCutLabour.postings`, wage accrual) is therefore unreachable from the
+   normal scheduler path; only direct unit calls (as in
+   `tests/unit/engine/flower-cut-labour-gate.test.ts`) exercise it.
 
-## Findings in this stage
+## Findings
 
-- **FC-H1** (High): the `cut_flowers` operation's `flower_cutter` specialty mapping cannot bind anything because the operation is never created or settled.
-- **FC-M2** (Medium): the settled flower harvest binds a generic `machine_operator`, and `postFlowerCutLabour` checks employment/PPE/shift-cap but never the `flower_cutter` specialty, so the advertised "qualified cutting crew" is not enforced on the live path.
+- **FC-F1 (High).** Thread the pre-release operator into settlement
+  (`progressed.operatorId` at `scheduler/index.ts:2706`) or retain `lastOperatorId`
+  on the completed order.
+- **FC-F2 (High).** Add a `cut_flowers`/flower-cut work-order operation and map it to
+  the `flower_cutter` specialty, or special-case flower harvest in
+  `operatorQualifiedForOperation`.
+- **FC-F3 (Medium).** A custom crew debit and an additional completion labour debit
+  both charge for the same cut.
+- **FC-F5 (Medium).** The two per-cut hour authorities disagree.
+- **FC-F7 (Low).** Owner-only / no-hired-crew farms cannot settle a flower cut even
+  with a booked custom crew.
 
-Both fixes and paired regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
+## Proposed regression scenarios
 
-Back to the [pack index](README.md).
+- **Positive:** fixed-seed run with one employed `flower_cutter` hand; complete a
+  flower harvest; expect one `flowerCutLabour` posting whose `hours` equal the
+  published acre rate, one wage accrual, and no cash fallback line.
+- **Negative:** complete the same order with `operatorId` cleared and no PPE; expect
+  `PPE_REQUIRED` and no state mutation.
+- **No free cut:** no booked crew → order stays queued with
+  `HAND_HARVEST_CREW_REQUIRED`; no bunch lot is minted.

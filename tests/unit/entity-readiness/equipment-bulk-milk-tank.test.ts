@@ -14,9 +14,13 @@ import {
   COOLER_DEFAULT_CAPACITY_C_PER_TICK,
   coolerForHerdWithTank,
   dumpedMilkLossCents,
+  MILK_SCC_THRESHOLDS,
+  TANK_TEMP_FULL_DUMP_C,
   TANK_TEMP_TARGET_C,
+  tankDumpNotice,
   tankDumpShare,
 } from '../../../src/farmbench/engine/dairy-operations.ts';
+import { isEventActive } from '../../../src/farmbench/engine/events.ts';
 import { machineryLeaseNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
@@ -29,11 +33,16 @@ import {
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
   MachineState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  lensArmState,
+  lensCounterfactualSpec,
+} from '../../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import {
   exportToolSchemas,
   findTool,
@@ -392,15 +401,40 @@ describe('BT-04 a full dump posts a real ledger loss', () => {
 
   test('an uncovered night emergency dumps milk and posts one loss line', () => {
     const state = withDairy(baseState(), { productUnits: 1000 });
-    const beforeLoss = debitsOf(state, 'losses');
-    const beforeCash = state.finance.cashCents;
-    const resolved = invoke('resolve_night_emergency', state, {
+    const activeEvent = {
+      id: 'EV-BT-COOLER-NE',
+      eventId: 'cooler_failure',
+      name: 'Bulk tank cooler failure',
+      day: state.clock.day,
+      yearIndex: state.clock.yearIndex,
+      phase: 'night' as const,
+      startTick: state.clock.ticks,
+      expiresAtTick: state.clock.ticks + 4,
+      severity: 'medium' as const,
+      affectedSystems: ['livestock'],
+    };
+    const withEvent = { ...state, events: [...state.events, activeEvent] };
+    const beforeLoss = debitsOf(withEvent, 'losses');
+    const beforeCash = withEvent.finance.cashCents;
+    const resolved = invoke('resolve_night_emergency', withEvent, {
       kind: 'cooler_failure',
+      herdId: DAIRY_ID,
     });
     expect(resolved.code).toBe('NIGHT_EMERGENCY_LOSS');
     expect(herdOf(resolved.state).productUnits).toBe(0);
     expect(debitsOf(resolved.state, 'losses')).toBeGreaterThan(beforeLoss);
     expect(resolved.state.finance.cashCents).toBe(beforeCash);
+    expect(dumpedMilkLossCents({ productUnits: 1000 })).toBeGreaterThan(1_000);
+  });
+
+  test('a cooler emergency without an active event is refused', () => {
+    const state = withDairy(baseState(), { productUnits: 1000 });
+    const refused = invoke('resolve_night_emergency', state, {
+      kind: 'cooler_failure',
+      herdId: DAIRY_ID,
+    });
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(herdOf(refused.state).productUnits).toBe(1000);
   });
 
   test('a cool night with a held load posts no dump loss', () => {
@@ -663,6 +697,177 @@ describe('BT-11 a milk tank ages on the calendar, not its hours', () => {
     expect(calendar.grossCents).toBeLessThan(hoursProxy.grossCents);
     expect(realisticResaleValueCents(tank, 100, later)).toBeLessThan(
       realisticResaleValueCents(tank, 100),
+    );
+  });
+});
+
+describe('BT-10 cold-chain readouts and settlement fixes', () => {
+  test('observation and herd status publish the resolved cooler capacity', () => {
+    const state = readyFarm();
+    const observed = buildObservation(state, { seed: SEED });
+    const view = observed.herds.find((herd) => herd.id === DAIRY_ID) as {
+      readonly coolerWorking?: boolean;
+      readonly coolerCapacityCPerTick?: number;
+    };
+    expect(view?.coolerWorking).toBe(true);
+    expect(view?.coolerCapacityCPerTick).toBe(
+      COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+    );
+    const status = invoke('get_herd_status', state, { herdId: DAIRY_ID });
+    const rows = status.data as {
+      herds?: readonly {
+        herdId?: string;
+        dairy?: { coolerCapacityCPerTick?: number };
+      }[];
+    };
+    expect(
+      rows.herds?.find((herd) => herd.herdId === DAIRY_ID)?.dairy
+        ?.coolerCapacityCPerTick,
+    ).toBe(COOLER_DEFAULT_CAPACITY_C_PER_TICK);
+  });
+
+  test('service_cooler ends an active cooler_failure event', () => {
+    const state = {
+      ...readyFarm(),
+      events: [
+        {
+          id: 'EV-BT-SERVICE',
+          eventId: 'cooler_failure',
+          name: 'Bulk tank cooler failure',
+          day: 1,
+          yearIndex: 0,
+          phase: 'morning' as const,
+          startTick: 0,
+          expiresAtTick: 4,
+          severity: 'medium' as const,
+          affectedSystems: ['livestock'],
+        },
+      ],
+      finance: { ...baseState().finance, cashCents: 1_000_000 },
+    };
+    expect(isEventActive(state.events, 'cooler_failure', 0)).toBe(true);
+    const serviced = invoke('manage_dairy', state, {
+      action: 'service_cooler',
+      herdId: DAIRY_ID,
+    });
+    expect(serviced.code).toBe('OK');
+    expect(isEventActive(serviced.state.events, 'cooler_failure', 0)).toBe(
+      false,
+    );
+  });
+
+  test('collect settles a graded warm-tank partial dump with a ledger loss', () => {
+    const state = {
+      ...withParlor(readyFarm()),
+      livestock: withParlor(readyFarm()).livestock.map((herd) =>
+        herd.id === DAIRY_ID
+          ? { ...herd, tankTempC: 6, productUnits: 1000 }
+          : herd,
+      ),
+    };
+    const beforeLoss = debitsOf(state, 'losses');
+    const collected = invoke('manage_livestock', state, {
+      action: 'collect',
+      product: 'milk',
+      herdId: DAIRY_ID,
+    });
+    expect(collected.code).toBe('OK');
+    const data = dataOf(collected);
+    expect(data['quantity']).toBe(Math.round(1000 * (1 - tankDumpShare(6))));
+    expect(data['tankDumpShare']).toBe(tankDumpShare(6));
+    expect(debitsOf(collected.state, 'losses')).toBeGreaterThan(beforeLoss);
+    expect(herdOf(collected.state).productUnits).toBe(0);
+  });
+
+  test('collect refuses only a full-dump tank and still posts the loss', () => {
+    const state = {
+      ...withParlor(readyFarm()),
+      livestock: withParlor(readyFarm()).livestock.map((herd) =>
+        herd.id === DAIRY_ID
+          ? { ...herd, tankTempC: TANK_TEMP_FULL_DUMP_C, productUnits: 1000 }
+          : herd,
+      ),
+    };
+    const beforeLoss = debitsOf(state, 'losses');
+    const refused = invoke('manage_livestock', state, {
+      action: 'collect',
+      product: 'milk',
+      herdId: DAIRY_ID,
+    });
+    expect(refused.code).toBe('COOLER_FAILURE');
+    expect(debitsOf(refused.state, 'losses')).toBeGreaterThan(beforeLoss);
+  });
+
+  test('pushed notice tools point at manage_dairy', () => {
+    expect(noticeEnablingTool('WARM_TANK')).toBe('manage_dairy');
+    expect(noticeEnablingTool('COOLER_FAILURE')).toBe('manage_dairy');
+  });
+
+  test('cooler-failure notice does not claim a dump before one happens', () => {
+    const notice = tankDumpNotice({
+      herdId: DAIRY_ID,
+      isDairy: true,
+      night: true,
+      coolerFailure: true,
+      dumpShare: 0,
+      productUnits: 1000,
+      tankTempC: 3,
+    });
+    expect(notice?.message).toContain('at risk');
+    expect(notice?.message).not.toContain('milk dumped');
+  });
+
+  test('quality dairyTanks rows point at manage_dairy', () => {
+    const observed = buildObservation(withDairy(baseState()), { seed: SEED });
+    const row = observed.v6?.quality.dairyTanks[0] as {
+      readonly enablingTool?: string;
+    };
+    expect(row?.enablingTool).toBe('manage_dairy');
+  });
+
+  test('SCC collect gate and copy agree with the published limit', () => {
+    expect(MILK_SCC_THRESHOLDS.limit).toBe(750);
+    const state = {
+      ...withParlor(readyFarm()),
+      livestock: withParlor(readyFarm()).livestock.map((herd) =>
+        herd.id === DAIRY_ID
+          ? { ...herd, tankTempC: 3, productUnits: 1000, scc: 800 }
+          : herd,
+      ),
+    };
+    const refused = invoke('manage_livestock', state, {
+      action: 'collect',
+      product: 'milk',
+      herdId: DAIRY_ID,
+    });
+    expect(refused.code).toBe('SCC_DUMPED');
+    expect(String(dataOf(refused)['reason'])).toContain('750');
+  });
+
+  test('dump loss values milk per pound, not per kilogram', () => {
+    const loss = dumpedMilkLossCents({ productUnits: 100 });
+    expect(loss).toBeGreaterThan(1_500);
+    expect(loss).toBeLessThan(2_500);
+  });
+
+  test('the heat-milk-cold-chain lens exercises the tank cold chain', () => {
+    const base = baseState();
+    const spec = lensCounterfactualSpec('heat-milk-cold-chain-farmer');
+    const careful = lensArmState(base, spec.id, 'careful');
+    const control = lensArmState(base, spec.id, 'control');
+    const carefulMilk = careful.inventory.find((lot) => lot.id === 'CF-LOT');
+    const controlMilk = control.inventory.find((lot) => lot.id === 'CF-LOT');
+    expect(carefulMilk?.valueCents ?? 0).toBeGreaterThan(
+      controlMilk?.valueCents ?? 0,
+    );
+    const carefulHerd = careful.livestock.find(
+      (herd) => herd.id === 'CF-DAIRY',
+    );
+    const controlHerd = control.livestock.find(
+      (herd) => herd.id === 'CF-DAIRY',
+    );
+    expect(carefulHerd?.tankTempC ?? 9).toBeLessThan(
+      controlHerd?.tankTempC ?? 0,
     );
   });
 });

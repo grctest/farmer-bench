@@ -1,51 +1,27 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Does failure reach tractor, seed supply, field zones, stand, later operations, workers,
-contractors and shared capacity through real callers?
+Requirement: failure reaches tractor, seed supply, field zones, stand, later operations, workers, contractors and shared capacity through real callers.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `activate_work_order`, `repair_machine`, `hire_contractor`, `order_input` **[source-verified]** |
-| Registration/availability predicate | `machineCapabilityVerdict`; `capacityResourcesForState`; `operatorQualifiedForOperation` |
-| Handler | `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `tools/registry/machinery-repair.ts#repairToolEntries` |
-| Engine mutation | `engine/machinery-system.ts` pause/resume; `engine/scheduler/index.ts#advanceWorkOrder`; `engine/crop-completion.ts#applyPlantCompletion`; `engine/input-market.ts#consumeSeedInventoryForPlantOrder` |
-| Scheduler/Night caller | `engine/scheduler/index.ts#createSchedulerSystem`; `engine/machinery-system.ts#completeReadyRepairs`; `engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | `workOrders[].status/pausedReason`, machine `outOfService`/`readyTick`/`repairResumeWorkOrderIds`, field stand and zone stands, inventory lots, `paddock`/pasture coupling |
-| Observation/alert | paused-order alert naming `repair_machine` and `activate_work_order`; `MACHINE_GROUNDED`; `SERVICE_DUE`; `SEED_INVENTORY_SHORTAGE` |
-| Recovery action | repair, service, recalibrate, refuel, replant, buy seed, reassign worker |
-| Buyer/disposal gate | harvested lot grade/price; machine sale |
-| Ledger/NAV settlement | repair/fuel/seed postings shared with the whole farm; growing-crop NAV |
-| Exact source symbol | `engine/machinery-system.ts#createMachinerySystem` (paired-unit pause); `engine/scheduler/capacity.ts#capacityResourcesForState` |
-| Evidence class | source-verified |
+| Spread link | Persisted coupling field | Live reader | Evidence |
+|---|---|---|---|
+| Planter → tractor | `WorkOrderState.powerUnitId`, `WorkOrderState.machineId`, `lastProgressTick`, `lastProgressHours` | `machinery-system.ts` burn/wear (`regimeFuelUplift`, breakdown for bound power unit); `operatorQualifiedForOperation` | source-verified |
+| Planter → seed supply | `effectData.seedLotId`, `InventoryLotState` consumption in `postPlantingSeedExpense` | inventory filter, `seedLotEstablishmentFactor` | source-verified |
+| Planter → field / zone | `FieldState.cropStand`, `FieldState.compaction`, `cropStand.zones[]` for zoned planting | `crop-completion.ts` harvest yield, `soilGradingQualityFactor`; `crop-zones.ts` | source-verified |
+| Planter → later operations | `FieldState.compaction` (yield × `compactionYieldFactor`), `cropStand.stage`, failed stand triggers replant recommendation | scheduler `plant_field` `REPLANT_REQUIRED`, `get_replant_advice` | source-verified |
+| Breakdown → shared capacity | `MachineState.outOfService/readyTick` → `machineCapabilityVerdict` blocks dispatch; repair queue/parts lead-time (`repairPartsDelayDays`, `repairDowntimeDays`); `shop.bayHours` | scheduler activation, `manage_shop`, `customHireWindowAvailable` | source-verified |
+| Planter → workers | yard repair `labour` worker hours/fatigue; planting operator `operatorQualifiedForOperation` fatigue/injury/certification | `updateWorkerDay`, scheduler | source-verified |
+| Planter → contractors | `customHireWindowAvailable` + `customHireWindowCostCents` (recorded-only cover) | `scheduler/work-orders.ts` | source-verified |
+| Planter → contamination | **No link**: `SeedLotState.contamination` has no writer; `seedLotExitGate` has no caller | — | source-verified |
+| Fire/spill → field/water | `machine.spill.spreadFieldId`, `spreadImplementId`, `workerExposed`; cleanup at Night via `settleMachineSpills` | `settleMachineSpills` | source-verified |
 
-## Propagation paths
+## Per asset
 
-| Source failure | Reaches | How (caller chain) |
-|---|---|---|
-| Planter breakdown | order, tractor slot, operator, shared machine capacity | `brokenUnit` checks both `order.machineId` and `workingMachineId`; `pauseWorkOrder(..., 'machine breakdown')`; `capacityResourcesForState` counts only serviceable machines |
-| Tractor breakdown | planter order | same paired-unit check; a healthy planter cannot keep a broken tractor working |
-| Planter grounded (<40) | binding and capacity | `machineGrounded` in `machineCapabilityVerdict` and `resolveFleetBinding`; grounded machines are subtracted from capacity |
-| Planter service overdue | binding | `DUE_SERVICE` from verdict and fleet binding; `schedule_maintenance` is the enabling tool |
-| Laid-up planter | binding | `MACHINE_LAID_UP`; the lay-up also removes the machine from the serviceable fleet |
-| Thin/failed stand | seed supply, cash, later operations, field history | `REPLANT_REQUIRED` with `replantEconomics`; replant creates a new order that consumes new seed and charges again; failed zones stay identifiable |
-| Wet planting | field compaction -> later yields | `applyPlantCompletion` writes `field.compaction`; `soilGradingQualityFactor` reads it; deep compaction carries 0.9/year |
-| Tender contamination | weed seedbank -> later weed pressure | `tenderCleanoutVerified: false` adds 0.05 to `weedSeedbank` |
-| Contractor planting booking | cash, standing, shared contractor pool | booking reserves crew-days; a drill/plant booking settles only against a completed `plant_field` order with the same `bookingId`, otherwise it defers three times and is forfeited |
-| Worker fatigue/injury | order availability | `operatorQualifiedForOperation`, `workerWithinDailyShiftCap`, activation refusals |
+- `planter_8row` / `planter_16row`: fuel and wear couple to the bound tractor; breakdown halts the order and occupies a shop bay (4 h/job) plus parts lead time.
+- `potato_planter_4row`: adds `crop_scope` coupling (`CROP_SCOPE_MISMATCH` at dispatch) and potato-specific plant windows/replant triggers.
+- No planter-specific contamination propagation exists, so the "contaminated seed reaches stored lots, crops, workers, soil and water" leg of the prompt is **not provable**.
 
-## Gate-specific proof
+## Gate result
 
-- Paired-unit gating is explicit: either half of a tractor/planter pair breaking pauses the
-  order (lines in `nextWorkOrders` of `createMachinerySystem`).
-- Shared capacity is state-derived: a grounded or laid-up planter is removed from the
-  machine-slot count, so one broken planter shrinks the whole farm's schedulable capacity.
-- Repair resumption is persisted and bounded: `repairResumeWorkOrderIds` is rewritten on
-  every repair and consumed once by `completeReadyRepairs`.
-- Not propagated: seed-lot contamination to any buyer/exit (no consumer of
-  `seedLotExitGate`), machine spills to soil/water (no producer of `MachineSpillState`), and
-  row-unit/meter/hydraulic failures (machine-level roll only).
-
-**Verdict: Partially functional.** Capacity, order, stand, seed and worker propagation is
-real; contamination, machine-spill and component-level propagation is absent.
+**Partially functional.** Tractor, field, seed inventory, later harvest, workers, contractors and shop capacity all propagate through persisted ids. The contamination spread chain is absent (dead `seedLotExitGate` / unproduced `contamination`).

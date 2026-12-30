@@ -1,35 +1,55 @@
-# Stage 4: Stacking conflict
+# Stage 4 — Stacking conflict
 
-Verdict: **Pass** (with an acreage-scope caveat, EQ-09) · Evidence class: **source-verified**.
+## Claim under audit
 
-Frame: seed 7, `standard`, default opening, 365-day horizon (recorded only; no dispatcher probe). The conflict is proved by reading the normalization and pair table; no seeded CRP/EQIP collision was executed.
+`programStackingConflict` rejects an eqip claim on acreage already enrolled in
+CRP for the same practice year.
+
+## End-to-end trace
+
+| Step | Evidence |
+|---|---|
+| Public tool | `apply_grant` (`programId: 'eqip'`) and `enroll_crp` (`src/farmbench/tools/registry/leases.ts:2456`). |
+| Conflict table | `programStackingConflict` (`src/farmbench/engine/programs.ts:78`–`106`) contains `eqip:crp` and `crp:eqip` (`:95`–`96`) and normalizes stored keys via `normalizeProgramId` (so `crp:crp_ready_strip_35` → `crp`). |
+| Apply-time gate | `apply_grant` filters applications through `eqipSiblings`/`stackableApplications` and calls `programStackingAllowed([...conflictApplications, 'eqip'])` → `PROGRAM_CONFLICT` (`programs.ts:795`–`806`). |
+| Engine gate | `evaluateExtendedProgram` rejects `PROGRAM_CONFLICT` when any `activeId` conflicts (`src/farmbench/engine/programs.ts:605`–`611`), so EQIP is guarded twice. |
+| Preapproval gate | `apply_eqip_preapproval` also refuses `PROGRAM_CONFLICT` (`programs.ts:1473`–`1479`) — so a CRP enrollment blocks a preapproval as well as a claim. |
+| CRP side | `enroll_crp` checks the same conflict against `crp:<parcelId>` (`leases.ts:2531`–`2550`), so a prior paid EQIP claim blocks CRP enrollment. |
+| Night caller | `crpRentalNight` (`src/farmbench/engine/finance/transfers-night.ts`) pays CRP; no EQIP-specific Night coupling beyond grant receipts. |
+| Observation | `PROGRAM_CONFLICT` is returned with `conflictsWith: applications`; `get_programs` returns raw `programsState.applications`. |
+| Ledger effect | None on rejection. |
+| Primary symbols | `programStackingConflict`, `programStackingAllowed`, `eqipSiblings`, `stackableApplications`, `enroll_crp`. |
+
+## Scope of the conflict (EQ-10)
+
+The check is **farm-wide, not acreage-scoped**. Any `crp:<parcel>` entry blocks
+every EQIP claim on every field and vice versa, because `programStackingConflict`
+compares normalized program ids only and never resolves the EQIP field to its
+parcel. The prompt's intent ("acreage already enrolled in CRP") is therefore
+implemented as a stricter whole-farm exclusion.
+
+Reachability note (source-verified): the starting state holds one leased,
+non-`program_eligible` parcel (`home_place_40`), while the only
+`program_eligible` catalog parcel is `crp_ready_strip_35`
+(`src/farmbench/catalog/data/parcels.json:56`), which must be purchased before
+`enroll_crp` can succeed. So the CRP half of the conflict is reachable only
+after a land purchase and a timely acreage report.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Exact source symbol |
-|---|---|---|---|
-| Exposed | Pass | Conflict checked in `apply_eqip_preapproval`, in the claim branch of `apply_grant`, and in the shared evaluator. | `registry/programs.ts:1483-1489`, `:792-802`; `src/farmbench/engine/programs.ts:603-612` |
-| Reachable | Pass | `normalizeProgramId` reduces `crp:<parcelId>` → `crp` and `eqip:<...>` → `eqip`; the pair table contains both `eqip:crp` and `crp:eqip`. | `src/farmbench/engine/programs.ts#normalizeProgramId:54-63`, `#programStackingConflict:78-105` (`:94-104`) |
-| Executed | Pass | `programStackingAllowed` rejects the pair; both callers return `PROGRAM_CONFLICT` and no state change. | `src/farmbench/engine/programs.ts#programStackingAllowed:108-115`; `registry/programs.ts:796-802`, `:1483-1489` |
-| Effective | Pass (broad) | An EQIP preapproval or claim is refused whenever *any* CRP enrollment exists. `eqipSiblings` removes EQIP's own `eqip`/`eqip:*` entries so a second EQIP practice is not blocked. | `registry/programs.ts#eqipSiblings:441-450`, `:793-802`, `:1483-1489` |
-| Observable | Pass | Rejection data reports `conflictsWith: applications`. | `registry/programs.ts:799-801`, `:1486-1488` |
-| Settled | Pass | Nothing posts on refusal. | `registry/programs.ts:797-802`, `:1484-1489` |
-| Repeatable | Pass | The claim re-checks stacking even if CRP was enrolled after preapproval. | `registry/programs.ts:792-802` |
-
-## Complete trace
-
-| Element | Value | Symbol |
+| Gate | Result | Evidence class |
 |---|---|---|
-| Public tool | `apply_eqip_preapproval`, `apply_grant`; CRP enrollment is `enroll_crp` (leases domain) | `registry/programs.ts:1406`, `:502`; `registry/leases.ts:2121` |
-| Handler | `programStackingAllowed([...eqipSiblings(applications), 'eqip'])` on preapproval; same on claim | `registry/programs.ts:1483`, `:796` |
-| Mutation | None on conflict; `crp:<parcelId>` is written by `enroll_crp` | `registry/leases.ts:2189` |
-| Night caller | `crpRentalNight` reads the same marker but is not the EQIP gate | `engine/finance/transfers-night.ts#crpRentalNight:349` |
-| Observation | `PROGRAM_CONFLICT` with `conflictsWith`; `get_programs` lists `crp` parcels | `registry/programs.ts:796-802`; `registry/observe.ts:1375-1407` |
-| Ledger effect | None for the EQIP side; CRP rental is separate | `engine/finance/transfers-night.ts:349-359` |
-| Evidence class | source-verified | all of the above |
+| `eqip:crp` in conflict set | yes | source-verified |
+| Enforced in `apply_grant` | yes (`PROGRAM_CONFLICT`) | source-verified |
+| Enforced in `evaluateExtendedProgram` | yes | source-verified |
+| Enforced on CRP enrollment | yes | source-verified |
+| Scoped to the same practice year | **no** — CRP enrollment is not year-stamped and blocks all later years | source-verified |
+| Scoped to the enrolled parcel/acreage | **no** — farm-wide (EQ-10) | source-verified |
 
-## Notes
+## Status
 
-- Confirmed live (post-remediation note): `eqip:crp` appears in `programStackingConflict` (`:95`) and `crp:eqip` in the same table (`:96`); the EQIP claim also passes `conflictApplications` into `evaluateExtendedProgram` (`:1017`), whose own conflict loop (`:603-612`) can reject via either `conflictsWith` or `programStackingConflict`. Two independent live gates exist.
-- **EQ-09 (Low):** the conflict is keyed by program id, not by the specific acreage or practice year. `src/farmbench/engine/programs.ts#crpConservationConflict` (`:265-284`) is parcel- and year-aware and is used by `enroll_ecosystem_market_season` (`registry/programs.ts:1544-1560`), but the EQIP branch never calls it. A CRP parcel anywhere on the farm blocks EQIP on an unrelated field; conversely there is no explicit "same practice year" binding. Conservative (fails closed), so rated Low. Fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
-- **Historical:** prior stage 4 passed and already noted the over-broad direction without filing it; current audit files it as EQ-09.
+- Evidence class: `source-verified` only. Not re-probed at runtime.
+- Outcome: **Functional but over-broad** — the conflict fires in both directions
+  and in both gates, but it is a whole-farm exclusion rather than an
+  acreage/parcel match.
+

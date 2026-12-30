@@ -1,157 +1,282 @@
-# Findings and fixes - solo do-it-yourself farmer
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding is **source-verified** in the current tree unless marked otherwise. No tests were run (operator constraint). Regression scenarios are proposals, not executed tests.
+Re-derived on 2026-12-28 from current `src/` and `lat.md/`. Evidence classes: `source-verified`
+unless stated; `committed-artifact` for the JSON baseline. No runtime probe was run.
 
-Summary: **0 Critical, 4 High, 6 Medium, 4 Low.**
+Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint) —
+High (advertised capability dead, materially misleading, economically exploitable, major
+compliance gap) — Medium (partial mechanic, hidden state, material agent friction) — Low
+(localized schema/document/helper drift).
 
----
+## Resolved since prior audit (re-verified in current source)
 
-## F-01 - High - No fixed-seed no-hire margin; the committed no-hire year is unprofitable on every seed
-
-- **Evidence (committed-artifact):** `docs/reference/scripted-year-baseline.json` (schemaVersion 2, driver `scripted_farm_year`, 365 days, seeds 1-3) reports profit of **-23,045,970**, **-27,508,202** and **-16,597,981** cents against a 35,110,638-cent opening NAV, `profitable: false` on all three. The scripted driver is a genuine no-hire driver (`src/farmbench/runner/scripted.ts#runScriptedFarmYears` never calls `hire_worker`, `assign_task` or `delegate_work_order`). `lat.md/validity-evidence.md#Counterfactual lens harness` also records all three candidate lens seeds as unprofitable.
-- **Why it matters for solo:** the persona's goal is to run a profitable farm alone. The only committed no-hire season loses 47-78% of opening NAV, and no profitable no-hire evidence exists. Owner labour is unpriced in the ledger (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, `src/farmbench/engine/labor.ts:513`), so the loss is before imputing any wage for the owner.
-- **Exact fix:** two parts.
-  1. Gate: `scripts/check-reference-year.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS` only checks flag consistency. Add a separate no-hire margin gate that fails when every published no-hire seed is unprofitable (and keep `reference:check` from being satisfied by regenerating a negative artifact).
-  2. Economics: recalibrate the opening terms or revenue authority until at least one fixed seed clears the gate - e.g. `src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS` / the starting lease rent in `src/farmbench/engine/scenario.ts#buildStartingState` (lines 558-582), or the crop price/yield authority in `src/farmbench/catalog/data/crops/*.json`. Choose one calibration input and document it; do not hide the loss by lowering the floor.
-- **Positive regression scenario:** fixed-seed no-hire scripted year on seed 1 produces `profitCents >= 1` and the gate passes; the same attempt hash is reproducible.
-- **Negative regression scenario:** a run that hires a worker, assigns a task or delegates an order must not count as no-hire evidence (the driver must stay hire-free); a seed that loses money must still make the margin gate fail.
-
----
-
-## F-02 - High - The committed reference year records zero harvested crop lots, so it cannot evidence a harvest-sale cycle
-
-- **Evidence (source-verified + committed-artifact):** `docs/reference/scripted-year-baseline.json` reports `harvestedCropLots: 0` on all three seeds. `src/farmbench/runner/scripted.ts#runScriptedFarmYears` throws at year end unless the year is weather-killed or work-stalled, or `planted && harvestStarted && yearCropLots.length > 0` with every remaining lot sold/rejected (lines 583-624). `yearCropLots` comes from `harvestedLotRecords`, populated only by `src/farmbench/runner/scripted-day-loop.ts#recordNewHarvestLots`. A completed year with zero lots therefore implies the weather-kill/work-stall bypass was taken, or the artifact predates the guard.
-- **Why it matters for solo:** this is the only committed 365-day no-hire artifact. A zero-lot year cannot show that a solo farmer can plant, harvest, sell and settle - the core loop the audit is about - and the negative profit in F-01 may simply be a failed crop plus fixed costs.
-- **Exact fix:** `src/farmbench/runner/scripted.ts#runScriptedFarmYears` - make the outcome explicit: record `weatherKilled`/`workStalled` in `ScriptedRunResult` and the artifact instead of reporting a plain `completed`, and require a non-zero harvest for a `completed` reference year. `src/farmbench/runner/scripted.ts#buildScriptedRunResult` - publish the crop-rotation lot counts and sold/rejected counts. Regenerate `docs/reference/scripted-year-baseline.json` only through the sanctioned script after the fix.
-- **Positive regression scenario:** a clean seed produces `completedYears >= 1`, `harvestedCropLots >= 1`, and at least one lot sold or explicitly rejected with a recorded reason; the artifact stores those fields.
-- **Negative regression scenario:** a weather-killed year must not be published as `completed`; an artifact with zero harvested lots must fail `scripts/check-reference-year.ts`.
-
----
-
-## F-03 - High - T2/T3 machine acquisition is unreachable for a no-hire farm
-
-- **Evidence (source-verified):** `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` allows T2/T3 only when `state.machinery.operatorQualifiedTiers` includes the tier, or an employed worker holds `equipment_training`. `operatorQualifiedTiers` has **no writer** in `src/farmbench` (only the `types.ts` declaration and this reader). The recovery hint in `src/farmbench/tools/registry/machinery.ts:853-864` (buy) and `1703-1714` (lease) is `manage_workforce certify equipment_training`, but `src/farmbench/engine/workforce.ts#attemptCertification` requires a `state.labour.workers` record that is `employed` (lines 1032-1043), and the standard opening has no labour record (`src/farmbench/engine/scenario.ts#buildStartingState`). The catalog has 6 T2 and 3 T3 machines (`src/farmbench/catalog/data/equipment.json`), including the class-9 combine, 16-row planter, self-propelled sprayer, irrigation pivot, 300-hp tractor and potato kit.
-- **Why it matters for solo:** the only scale-up path for a one-person farm is bigger/better machines, and every T2/T3 unit is permanently unbuyable and unleasable without hiring - directly contradicting the persona.
-- **Exact fix:** give the owner a certification path. E.g. add an owner record or owner branch in `src/farmbench/engine/workforce.ts#attemptCertification` for `W-owner`, have it write `state.machinery.operatorQualifiedTiers` (a writer for the existing seam), and make the `TIER_NOT_QUALIFIED` hint in `machinery.ts` name that owner action when `employed === 0`. Alternatively let `machineTierAllowedFor` accept the owner's own training/certifications seam.
-- **Positive regression scenario:** a solo farm with no workers completes the owner certification and then can buy/lease one T2 machine; the tier gate returns true.
-- **Negative regression scenario:** an uncertified solo farm is still refused T2/T3 with `TIER_NOT_QUALIFIED`; a hired worker's certification still does not silently qualify the owner for a different tier.
+- **SOLO-03 (Resolved):** tool references are validated at the attribution choke.
+  `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` is called
+  by `visibleProfitOpportunities` (`profit-opportunities.ts:1060`) and other alert/opportunity
+  builders; `installRegisteredToolNames` + `assertRegisteredToolsInstalled` in
+  `src/farmbench/tools/registry.ts` install the live name set fail-closed. A phantom enabling
+  tool is dropped rather than emitted.
+- **SOLO-02 (Partially resolved):** owner workload fields are published by
+  `ownerStatusPayload` and `ownerHoursForState` on the observation `owner` block
+  (`observe.ts:6518`–`6542`) and `get_action_capacity` (`registry/scheduler.ts:287`–`338`),
+  but `get_owner_status` itself still omits the hours cap (see SOLO-02 below).
+- **SOLO-04 (prior wording about stale-paused suppression) is not the same as the remaining
+  crew-oriented recovery text** — the latter is reported below as SOLO-04-reopen.
+  `crewHint` is now honest (`crewStrategyHint`: "solo run is viable — hire_worker and delegation
+  are optional", `labour-management.ts:154`).
 
 ---
 
-## F-04 - High - Published pumpkin hand-harvest cost and hours are never settled
+## SOLO-01 — High — No fixed-seed no-hire profitable margin (open)
 
-- **Evidence (source-verified):** `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` publishes pumpkin `{crewSize: 3, hoursPerAcre: 8, costCentsPerAcre: 12_000}`. The only completion consumer of `costCentsPerAcre` is `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (lines 1645-1658), which handles `cut_flowers`/`sunflower_flowers` only. `src/farmbench/tools/registry-work-order-harvest.ts#handHarvestCrewCovers` (lines 173-186) only checks booked custom crews and the booking path returns a soft `QUEUED` hint (lines 577-601) without activating. `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` has no crew-size gate, so a solo owner can activate the harvest manually; the generic harvest completion never charges the hand cost or records the hours.
-- **Why it matters for solo:** the docs say hand-picked crops "bind cash and hours instead of settling as a free machine pass" (`lat.md/scheduler.md#Capacity`), but a solo farmer gets the pumpkin harvest for free after a warning, which is both an unimplemented advertised mechanic and an economic exploit.
-- **Exact fix:** either (a) consume `HAND_HARVEST_LABOUR` in the generic harvest completion (`src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`) - post `costCentsPerAcre * acres` to `labor`/`cash` and record the hours - or (b) make the booking a hard refusal when `handHarvestCrewCovers` is false in `src/farmbench/tools/registry-work-order-harvest.ts:577-601`, and add the same gate to `activateOperationWorkOrder`. Option (a) keeps the crop reachable solo.
-- **Positive regression scenario:** a solo pumpkin harvest completes and the ledger shows the published hand-labour debit (12,000c/ac) and the owner-hours charge; or, under option (b), the harvest is refused with `HAND_HARVEST_CREW_REQUIRED` and no lot is minted.
-- **Negative regression scenario:** a booked 3-person crew covers the harvest and is charged the crew cost once (not twice); a non-hand-harvest crop (corn) is unaffected.
+**Evidence class:** committed-artifact + source-verified.
 
----
+**Finding.** No fixed-seed, no-hire 365-day result reaches positive terminal NAV. The shipped
+no-hire scripted driver (`runScriptedFarmYears`, `src/farmbench/runner/scripted.ts:478`) never
+calls a hiring/delegation tool. The committed reference artifact
+`docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, `allFields: true`)
+reports for seeds 1/2/3:
 
-## F-05 - Medium - Owner-hour authorities disagree (12 h, 18 h, capacity slots, two hour currencies)
+| Seed | Opening NAV (c) | Terminal NAV (c) | Profit (c) | Harvested crop lots |
+|---|---|---|---|---|
+| 1 | 35,110,638 | 12,064,668 | −23,045,970 | 0 |
+| 2 | 35,110,638 | 7,602,436 | −27,508,202 | 0 |
+| 3 | 35,110,638 | 18,512,657 | −16,597,981 | 0 |
 
-- **Evidence (source-verified):**
-  - `src/farmbench/tools/registry-work-order-activation.ts:302-315` refuses when `ownerHoursAfterBinding > OWNER_OPERATOR_BANDS.maxHoursPerDay` (12).
-  - `src/farmbench/engine/scheduler/index.ts#availableOperatorIds` (1978-2010) applies the owner band only at Night and only at `cap * overtimeMultiplier` (18 h).
-  - `src/farmbench/tools/registry/scheduler.ts:220-225` publishes `schedulableCrew: crewAfterReserve.slots`, which is `crewHours > 0 ? effectiveCrew : 0` and ignores `ownerHoursUsed`.
-  - `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` charges the owner `windowHours * fatigue`, while `src/farmbench/engine/labor-system.ts:585-614` charges `HOURS_PER_ORDER_PHASE_TICK` (2 h) per bound order per phase.
-  - `src/farmbench/tools/registry/scheduler.ts#resume_work_order` (1312-1476) re-checks qualification but not the 12 h band.
-- **Why it matters for solo:** the owner is the entire crew, so which hour authority binds decides what a solo day can do. Today the capacity tool can promise a slot that `activate_work_order` refuses, and a resume can exceed the cap the activation path enforces.
-- **Exact fix:** one authority. Have `capacityTruthView` (`src/farmbench/engine/scheduler/capacity.ts:1039-1083`) subtract the owner's used hours from `dispatchSlots` (or publish `ownerGatedSlots`), apply the 12 h band in `availableOperatorIds` in every phase, route `resume_work_order` through the same owner gate as `activateOperationWorkOrder`, and make `phaseCapacity` and `advanceOwnerWellbeingTick` charge owner hours in the same unit (`HOURS_PER_ORDER_PHASE_TICK`).
-- **Positive regression scenario:** with `ownerHoursUsed = 11`, `get_action_capacity` reports zero dispatchable owner slots and both `activate_work_order` and `resume_work_order` refuse with `OWNER_HOURS_EXCEEDED`; with 8 h used, one order binds.
-- **Negative regression scenario:** night overtime is still refused past the 18 h band; a hired hand's shift cap is unchanged; a weather-released pause does not count as owner hours.
+`harvestedCropLots: 0` on all three seeds is inconsistent with the current scripted-year
+completion check (which throws unless the year was weather-killed or stalled), so the artifact
+is stale evidence as well as a negative result. Neither generic reference profitability nor one
+seed exists to establish solo-persona viability.
 
----
+**Exact fix.**
+- Add a committed fixed-seed (e.g. seed 1) *no-hire solo* reference year to
+  `docs/reference/scripted-year-baseline.json` via `scripts/reference-year.ts`, with an
+  explicit `profitCents` floor/margin note, and add a regression that fails if the no-hire
+  scripted year cannot complete planting → harvest → sale (rather than passing with 0 lots).
+- Reconcile `src/farmbench/runner/scripted.ts#runScriptedFarmYears` so the reason a seed has 0
+  crop lots (weather kill / stall) is recorded in the artifact, not just a silent 0.
+- Do not cite the mixed-enterprise reference as evidence for this persona.
 
-## F-06 - Medium - A paused operator order holds the owner, accrues hours without progress, and blocks the only slot
+**Positive regression scenario.** Seed 1, `standard` ruleset, 365 days, `allFields` no-hire
+scripted run completes with `harvestedCropLots > 0`, a balanced ledger, valid invariants, and a
+documented terminal NAV/profit; the artifact includes the reason field for any skipped year.
 
-- **Evidence (source-verified):** `src/farmbench/engine/scheduler/work-orders.ts#orderHoldsOperator` counts `paused_operator`; `src/farmbench/engine/labor-system.ts:585-614` includes it in wellbeing hours (2 h per phase, 24 h/day cap); `src/farmbench/engine/scheduler/index.ts` uses `boundOperatorIds(nonActiveOrders)` so the paused order consumes the only crew slot; `registry-work-order-activation.ts:1036-1038` returns `OPERATOR_BUSY` with `{operatorId}` and no enabling tool. `nightlyOperatorRelease` clears the operator each Night, so it is day-scoped but real.
-- **Why it matters for solo:** one exhaustion or breakdown pause can stall the whole farm for the rest of the day while making the owner more tired for doing nothing.
-- **Exact fix:** `src/farmbench/engine/scheduler/work-orders.ts#orderHoldsOperator` (or its slot-accounting callers) should not count a non-progressing `paused_operator` order against the crew slot while keeping its pause stamp; `src/farmbench/engine/labor-system.ts:585-614` should charge hours only for orders that progress; and `registry-work-order-activation.ts:1036-1038` should add `enablingTool: 'resume_work_order'`.
-- **Positive regression scenario:** with one paused operator order bound to the owner, a second order can still be activated and dispatched the same day; the paused order's wellbeing charge is zero until it progresses.
-- **Negative regression scenario:** two *active* orders still cannot share the owner; resume still refuses an exhausted owner.
-
----
-
-## F-07 - Medium - Solo owner chore and care hours are never recorded
-
-- **Evidence (source-verified):** `src/farmbench/engine/labor.ts#recordOperatorHoursWorked` returns `state` unchanged when `operatorId === 'W-owner'` (lines 602-604). `choreHoursToday` is written only by `assign_task` (`src/farmbench/tools/registry/labor.ts:1366-1373`), which is employed-gated (`EMPLOYED_GATED_TOOLS`). Direct-charge care (`manage_livestock`, `manage_bees`, `manage_dairy`, milking, annual/perennial blocks) passes the owner id and is therefore dropped. `advanceOwnerWellbeingTick` reads `choreHoursByOperatorForState`, which reads that seam.
-- **Why it matters for solo:** the persona is capacity-limited by owner hours, yet care chores are free of owner-hour cost; the solo capacity test is partly vacuous, and care is bounded only by the per-herd/per-colony phase caps and the `herdChoreOvertimeCostCents` cash price rather than by the owner's day.
-- **Exact fix:** `src/farmbench/engine/labor.ts#recordOperatorHoursWorked` should accumulate owner hours into `extendedSystems.wellbeing.workedHoursToday` (same absolute-day key) instead of returning early, and `src/farmbench/engine/task-assignments.ts#choreHoursByOperatorForState` should include owner direct-charge chore hours.
-- **Positive regression scenario:** a day of livestock care + milking raises `get_action_capacity.ownerHoursUsed` and the Night fatigue advance reflects it.
-- **Negative regression scenario:** a hired hand's seam accounting is unchanged; a rest day with < 0.5 h still resets the streak.
+**Negative regression scenario.** A seed whose scripted year fails to plant or harvest without
+a weather-kill/stall must fail the regression with a named failure reason, not be written as a
+nice-looking 0-lot completed year.
 
 ---
 
-## F-08 - Medium - Cancellation never books sunk cost; `sunkCostCents` is hardcoded 0
+## SOLO-02 — Low — `get_owner_status` does not expose the owner-hour cap/budget
 
-- **Evidence (source-verified):** `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` returns `sunkCostCents: 0` in both cancel branches (lines 662, 697). `src/farmbench/engine/scheduler/carry-over.ts#applyResumeCancel` (750-796) posts `losses`/`cash` only when `cost > 0`, so the branch is dead. The prior note's `sunkCostPerAcre` symbol no longer exists in the tree.
-- **Why it matters for solo:** stage 5 explicitly expects "stale orders cancel with honest sunk costs". A solo farmer's only capital is their own work and the seed/fuel already spent; reporting 0 hides the loss.
-- **Exact fix:** compute a real sunk cost in `autoResumeDecision` from persisted order state (seed input posted, fuel/wear posted, acres covered) and pass it to `applyResumeCancel`; if booking it would double-count already-expensed costs, post it to a memo account (e.g. `sunk_cost_memo`) and disclose it, or remove the field and the dead branch and update the docs.
-- **Positive regression scenario:** a part-worked planting order cancelled at 21 paused days reports a non-zero `sunkCostCents` and posts exactly one balanced entry (or one memo record).
-- **Negative regression scenario:** a zero-cost cancellation posts nothing; replaying the same cancellation does not post twice.
+**Evidence class:** source-verified.
 
----
+**Finding.** `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload` returns
+`score`, `band`, `slipRate`, `restDayRecommended`, `hoursWorked`, `fatigue`, `stress`,
+`sleepDebt` (plus guardian-dog fields). The tool `get_owner_status`
+(`src/farmbench/tools/registry/observe.ts:1814`) returns only that payload. An agent calling
+the obvious owner-status tool sees `hoursWorked` but not `ownerHoursCap` (12),
+`ownerHoursBudget` (10) or `remainingHours`. Those exist only on the observation `owner` block
+and `get_action_capacity` (`ownerHoursForState` spread).
 
-## F-09 - Medium - `get_owner_status` omits hours remaining and any recovery path; no owner rest tool
+**Exact fix.** In `src/farmbench/tools/registry/observe.ts`, add
+`ownerHoursForState(state)` to the `get_owner_status` result (or extend
+`ownerStatusPayload` to accept/emit the cap/budget/remaining fields), so all three reads agree.
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/observe.ts:1699-1711` returns `ownerStatusPayload` only (score/band/slip/restDayRecommended/hoursWorked/fatigue/stress/sleepDebt). It has no budget, cap, remaining hours or `enablingTool`. `rest_worker` (`src/farmbench/tools/registry/labor.ts:817-861`) has `available: any employed worker`, so a solo owner cannot use it.
-- **Why it matters for solo:** an agent that starts with the owner status tool cannot discover how to recover, and there is no explicit rest action besides advancing the day.
-- **Exact fix:** extend `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload` with `hoursBudget`, `hoursCap`, `hoursRemainingSustainable`, `hoursRemainingCap` and `enablingTool` guidance, and either allow `rest_worker` for `W-owner` (relax the `available` predicate at `labor.ts:821-822`) or add an owner rest action that advances to the next day.
-- **Positive regression scenario:** at 11 h worked, `get_owner_status` reports 1 h to cap and recommends the rest action; invoking it recovers fatigue.
-- **Negative regression scenario:** a hired hand still cannot be rested while injured or not employed.
+**Positive regression scenario.** Calling `get_owner_status` on a fresh solo state returns
+`ownerHoursCap: 12`, `ownerHoursBudget: 10`, `ownerHoursUsed: 0`, `remainingHours: 12`.
 
----
-
-## F-10 - Medium - Night owner work hours never raise fatigue
-
-- **Evidence (source-verified):** `src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` (380-441) adds `hoursByOperator` only when `clock.phase !== 'night'`; at Night it advances from the accumulated `workedHoursToday` and then sets it to 0. `advanceOwnerWellbeing` is called without `nightHours`, so night overtime never enters the fatigue formula.
-- **Why it matters for solo:** night work with lights is the one overtime path a solo owner has; it is charged in the overtime band but not in fatigue, so an agent can work nights for free.
-- **Exact fix:** in `advanceOwnerWellbeingTick`, fold the Night tick's owner hours into `workedHoursToday` (or pass `nightHours` to `advanceOwnerWellbeing`) before advancing and resetting.
-- **Positive regression scenario:** a night shift with lights raises next-morning fatigue compared with the same day without it.
-- **Negative regression scenario:** a rest day (< 0.5 h) still recovers.
+**Negative regression scenario.** A tool-result schema test asserts `get_owner_status` output
+equals the fields published by `ownerHoursStatusForState` (no silent divergence).
 
 ---
 
-## F-11 - Low - `schedulableCrewSlots` has no production caller
+## SOLO-04 — High — Solo-owner paused-order recovery guidance names crew-only tools
 
-- **Evidence (source-verified):** grep finds it only in `src/farmbench/engine/scheduler/capacity.ts:766-779` (definition), `src/farmbench/public/engine.ts:806`, `src/farmbench/public/engine-operations.ts:142` and `api-manifest.json:960`. The live callers use `crewSlotsAfterReserves`.
-- **Exact fix:** remove it from the public surface (`public/engine.ts`, `public/engine-operations.ts`, regenerate `api-manifest.json`) or route a caller to it; keep one slot authority.
-- **Positive regression scenario:** `get_action_capacity.schedulableCrew` and dispatch still agree after removal.
-- **Negative regression scenario:** no caller starts using a legacy helper that ignores `crewHours > 0`.
+**Evidence class:** source-verified.
+
+**Finding.** In `src/farmbench/engine/observe-views.ts#buildObservationTail`
+(~lines 7485–7520), a `paused_operator` order whose reason is `operator_exhausted` or
+`operator no longer qualified` emits:
+
+> "…paused because the operator is unavailable — call rest_worker, then delegate_work_order to
+> reassign and resume_work_order to continue"
+
+and its `enablingTool` is `delegate_work_order`. On a no-employee farm:
+
+- `rest_worker` is only *available* when an employed worker exists
+  (`src/farmbench/tools/registry/labor.ts:821` `available: (state) =>
+  state.labour?.workers.some(worker => worker.employed) ?? false`), so the named first step
+  disappears from the tool list.
+- The paused owner can only recover by resting (`advance_one_day`/`end_phase` with sleep) and
+  then calling `resume_work_order`/`activate_work_order` with `operatorId: 'W-owner'`.
+- The provider prompt repeats the crew-oriented line
+  (`src/farmbench/providers/prompt.ts:155`: "A paused \"machine breakdown\" order needs
+  repair_machine then activate_work_order." is fine, but the exhaustion line sends the agent to
+  `delegate_work_order`).
+
+This is materially misleading for the persona whose entire premise is never delegating.
+
+**Exact fix.** Branch on whether the paused order's operator is the owner
+(`order.operatorId === 'W-owner'`) in
+`src/farmbench/engine/observe-views.ts#buildObservationTail`:
+- message: rest via `advance_one_day` then `resume_work_order` with the owner;
+- `enablingTool: 'resume_work_order'` (or `advance_one_day`);
+- only name `rest_worker`/`delegate_work_order` when a hired worker is the operator.
+Update the prompt playbook text in `src/farmbench/providers/prompt.ts:155` with the same
+owner branch.
+
+**Positive regression scenario.** A solo state with a paused `operator_exhausted` order for
+`W-owner` emits an alert whose `enablingTool` is `resume_work_order` (or `advance_one_day`) and
+whose message does not name `rest_worker` or `delegate_work_order`.
+
+**Negative regression scenario.** With an employed hand as operator, the existing
+`rest_worker`/`delegate_work_order` guidance remains for that hand only.
 
 ---
 
-## F-12 - Low - `heroScheduleDetected` has no production caller
+## SOLO-05 — High — Owner-hours seam under-accounts real field work; the owner cap is not a per-tick gate
 
-- **Evidence (source-verified):** `src/farmbench/engine/wellbeing-system.ts:310-323` is exported (public/engine.ts:561) but no production code calls it. `restDayRecommended` is the only live signal.
-- **Exact fix:** persist an hours history (or derive from `consecutiveWorkDays` / `workedHoursToday`) in `advanceOwnerWellbeingTick` and emit a `HERO_SCHEDULE` alert through `buildObservation`; otherwise delete the helper from the public surface.
-- **Positive regression scenario:** five >10 h days with no rest produce the alert once.
-- **Negative regression scenario:** a day with a rest day never alerts.
+**Evidence class:** source-verified (source-derived arithmetic).
+
+**Finding.**
+- `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` (line 470) computes
+  `crewHours = windowHours * (...)`; for a solo owner (`crew = 1`) that is the full window
+  (morning 6 h, afternoon 5 h, evening 4 h).
+- `src/farmbench/engine/scheduler/index.ts#runScheduler` (lines 936–948) lets one active order
+  take `min(fieldHours, remainingCrewHours / max(1, availableSlots))` hours per tick — up to ~6
+  in the morning for one owner.
+- `src/farmbench/engine/labor-system.ts` (`orderHoursByOperator`, lines 618–650) books
+  **`HOURS_PER_ORDER_PHASE_TICK` = 2** (`src/farmbench/engine/labor.ts:547`) per active owner
+  order per phase tick into `workedHoursToday`, irrespective of the 6 h actually progressed.
+- No per-tick check in `runScheduler` compares `workedHoursToday` with
+  `OWNER_OPERATOR_BANDS.maxHoursPerDay` (12). The only owner-hour checks are the binding
+  projection `ownerHoursAfterBinding` in
+  `src/farmbench/tools/registry-work-order-activation.ts:348`–`362` and the Night overtime
+  band in `availableOperatorIds` (`scheduler/index.ts:2000`–`2020`).
+
+Result: a solo owner with one active order can perform ~15 h of field work per day while
+`workedHoursToday` reports 6 h and never crosses `SUSTAINABLE_DAILY_HOURS` (10) or the
+wellbeing overload threshold; pre-binding several owner orders passes the 12 h binding check
+and they all keep running.
+
+**Exact fix.**
+- In `src/farmbench/engine/labor-system.ts`, attribute each order's actual
+  `lastProgressHours` (or `progressHoursThisTick`) to the operator instead of the constant
+  `HOURS_PER_ORDER_PHASE_TICK` for owner and employee alike.
+- In `src/farmbench/engine/scheduler/index.ts#runScheduler`, clamp an owner-bound order's
+  `orderFieldHours` to the remaining owner budget (`cap - workedHoursToday`) and pause/queue
+  with `OWNER_HOURS_EXCEEDED` when it would exceed the cap; mirror the check in
+  `ownerHoursAfterBinding` so binding and dispatch agree.
+- Keep the 2 h value only as a planning estimate in the binder's projection, documented as an
+  estimate.
+
+**Positive regression scenario.** A solo owner with one active 20-acre till order over a
+morning tick cannot progress more hours than the remaining owner budget; `workedHoursToday`
+after the tick equals the actual `lastProgressHours` summed across owner orders; after 12 h of
+owner work the next owner bind returns `OWNER_HOURS_EXCEEDED` in the same units.
+
+**Negative regression scenario.** A four-hand crew still progresses at the shared phase budget
+and each hand's hours still feed `workerWithinDailyShiftCap`; the owner-hours fix does not
+create phantom crew slots (`capacityResourcesForState.crew` stays `1`).
 
 ---
 
-## F-13 - Low - `wake_in_days=1` semantics and the sleep-clamp floor
+## SOLO-06 — Medium — Cancelled paused orders always report zero sunk cost
 
-- **Evidence (source-verified):** `end_phase` schema accepts `wake_in_days` 1-30 (`src/farmbench/tools/registry/clock.ts:36-50`) but `src/farmbench/runner/phase-controller.ts#parseSleepRequest` returns null for `<= 1`, so a "1-day sleep" is a single phase advance (the tool description says "single-phase sleeps are unchanged"). `src/farmbench/runner/dispatcher.ts#clampSleepToHorizon` returns `Math.max(1, remaining)`, so at `remaining = 0` it advances a full day past the horizon (only reachable on a session already at its horizon).
-- **Exact fix:** align the schema and parser (either accept 1 as one full day or publish 2-30), and make `clampSleepToHorizon` refuse or no-op when `remaining <= 0`.
-- **Positive regression scenario:** `wake_in_days=1` advances exactly one day (or is rejected with a clear range error), and a sleep at the horizon does not cross it.
-- **Negative regression scenario:** `wake_in_days=30` still clamps to the remaining days and reports `clampedToDays`.
+**Evidence class:** source-verified.
+
+**Finding.** `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` returns
+`sunkCostCents: 0` for both cancel branches (lines 682 and 717). `applyResumeCancel` (line
+770) only posts a `losses`/`cash` entry when `cost > 0`, so the cancellation path never books
+anything. No engine function computes a non-zero sunk cost (the prompt's `sunkCostPerAcre`
+does not exist in the current tree). Meanwhile `src/farmbench/validity/exploits.ts` models
+`stale_pause` with an injected `sunkCostCents: 80_000` and describes the expected result as
+"stale pause is auto-cancelled with sunk cost", so the exploit evidence asserts a behaviour no
+engine path can produce.
+
+Context: seed/crop inputs are already expensed to `seed` at planting-order creation
+(`registry-work-order-planting.ts:565`–`610`), so cancelling does not lose cash twice; but the
+order never records what was spent on it and the resume-cancel notice reports zero.
+
+**Exact fix.** Add a single engine authority (e.g.
+`src/farmbench/engine/scheduler/carry-over.ts#sunkCostForCancelledOrder`) that derives cost
+from persisted order effects (seed quantity/value consumed, fertiliser/spray product consumed,
+any other posted input) and return it from both cancel branches; pass it to
+`applyResumeCancel`. Or, if double-charging is a concern, record it as a metric on the order
+without a cash posting and stop advertising a sunk-cost booking; also correct the
+`validity/exploits.ts` `stale_pause` probe to exercise the real producer.
+
+**Positive regression scenario.** A planting order that consumed 100 kg of seed and then goes
+past the auto-cancel cap produces `sunkCostCents` equal to the persisted seed value, a notice
+that names the amount, and a single well-balanced posting (never double-posted across replay).
+
+**Negative regression scenario.** A paused order with no consumed inputs cancels with
+`sunkCostCents: 0` and no ledger entry.
 
 ---
 
-## F-14 - Low - `advance_one_day` lives in the labor group; `rest_until_fit` no longer exists
+## SOLO-07 — Medium — Owner-hour ceiling constants diverge (16 h vs 12 h)
 
-- **Evidence (source-verified):** `advance_one_day` is registered in `src/farmbench/tools/registry/labor.ts:867` (order 47.15, labor domain), not in `clock.ts`. `CHANGELOG.md:183` and `lat.md/tool-catalog.md` reference `rest_until_fit` (dispatcher-owned at 47.1), but the current tool is `rest_worker` (`labor.ts:817`), hired-only.
-- **Exact fix:** move the `advance_one_day` entry to `src/farmbench/tools/registry/clock.ts#clockToolEntries` (or document the labor grouping as deliberate), and reconcile the `rest_until_fit` references in `CHANGELOG.md`/`lat.md` with `rest_worker`.
-- **Positive regression scenario:** `advance_one_day` appears in the same group as `end_phase`/`end_day` and is discoverable from the clock tools.
-- **Negative regression scenario:** it stays dispatcher-owned and honors the horizon guard.
+**Evidence class:** source-verified.
+
+**Finding.** `OWNER_OPERATOR_BANDS.maxHoursPerDay` is 12
+(`src/farmbench/engine/labor.ts:541`; catalog `owner_operator.max_hours_per_day: 12`), enforced
+in `registry-work-order-activation.ts:348`, `tools/registry/perennial-blocks.ts:52`, and
+`tools/registry/manure-storage.ts:85`. By contrast these owner-hour gates use a hard-coded
+`16`:
+
+- `src/farmbench/tools/registry/machinery.ts:1090` (`buy_machine`)
+- `src/farmbench/tools/registry/storage.ts:524`, `:924` (root store build, bin prep)
+- `src/farmbench/tools/registry/structures.ts:690` area (build structure)
+- `src/farmbench/tools/registry/operations.ts:662` (root store build)
+- `src/farmbench/tools/registry/info-advice.ts:532` (paid advice)
+
+A solo owner can therefore book up to 16 owner-hours through those tools while the published
+cap for field work is 12.
+
+**Exact fix.** Introduce a single published helper (e.g.
+`src/farmbench/engine/labor.ts#ownerDailyHourCeiling`) returning
+`OWNER_OPERATOR_BANDS.maxHoursPerDay` and replace every `> 16` comparison in the listed files
+and the `OWNER_OPERATOR_BANDS` references that encode 12. Document the overtime band (1.5×)
+as the only place above the cap is allowed (Night).
+
+**Positive regression scenario.** On a day with `workedHoursToday = 11`, `buy_machine` for
+an owner 2-hour purchase refuses with `OWNER_HOURS_EXCEEDED` naming the 12 h cap.
+
+**Negative regression scenario.** `workedHoursToday = 10` + 2-hour purchase is admitted at
+exactly 12; the boundary is `>` not `>=` consistently across all tools.
 
 ---
 
-## Cross-cutting positives worth preserving
+## SOLO-08 — Low — Uncalled owner-work helpers and hero-schedule detector
 
-- One dispatcher guard order (`ROUND_BUDGET -> PAYLOAD_TOO_LARGE -> UNKNOWN_TOOL -> TOOL_NOT_AVAILABLE -> BANKRUPT -> PHASE_NOT_ALLOWED -> LIMIT_REACHED`) shared by direct and session paths.
-- Caller prices, crew counts, capacities and attestations are refused or echoed; the engine price/state is authoritative.
-- The solo owner is a real resource (`crew: 1`), never backed by a phantom crew slot, and the crew hint honestly says hiring is optional.
-- Every observed refusal is typed and non-destructive; no handler rejection mutated state.
+**Evidence class:** source-verified.
+
+**Finding.** `src/farmbench/engine/labor.ts#ownerWorkOutcome` (line 678) is exported (public
+API) but has no engine caller; only `ownerLaborCostCents` is used (in
+`labor-system.ts:737`). `src/farmbench/engine/wellbeing-system.ts#heroScheduleDetected`
+(line 302) is exported but has no live caller; `restDayRecommended` is the only live
+hero-schedule-adjacent signal. The `lat.md/community-welfare.md` text describes
+`ownerWorkOutcome` as recording owner hours, but nothing invokes it.
+
+**Exact fix.** Either call `ownerWorkOutcome` from the owner-hours materialisation path or
+delete it from the public surface and correct the `lat.md` statement; wire
+`heroScheduleDetected` into `ownerStatusPayload` (e.g. as an advisory `heroSchedule` flag)
+or remove the dead export.
+
+**Positive regression scenario.** A test asserting the published owner-workout helper is
+either called by a state transition or absent from the public API manifest.
+
+**Negative regression scenario.** No call site or export manifests a helper that changes no
+state and is never read by any status path.
+
+---
+
+## Cross-cutting note (by design, not a finding)
+
+`OWNER_LABOR_COST_CENTS_PER_HOUR = 0` and `ownerLaborCostCents = () => 0` mean the solo
+persona's profit is *before the owner's own wage*. That is documented intent
+(`lat.md/machinery-labor.md`), but it means a "profitable" solo year is not a return-on-owner-
+time result; the audit's economic result is stated with that caveat.
+

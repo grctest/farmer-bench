@@ -1,75 +1,127 @@
-# Findings and fixes — neighbour-standing complaint farmer
+# Findings and fixes
 
-Scope: current `src/farmbench`, source-verified. No tests, no dispatcher probe, no live provider. Finding IDs in this report (`NSC-11`…) are local to this re-audit; the prompt's **prior** `NSC-01` (already resolved) is referred to explicitly as "prior NSC-01" and is **not** counted as open here.
+Re-derived on 2026-12-28 from the current tree for `prompts/scenario-prompts/112-neighbour-standing-complaint-farmer.md`.
+Audit context: seed `scenario-farm-year`, ruleset `realism_v1`, opening `farm-year-1y`, horizon 365 days / `yearIndex` 0. Evidence class: `source-verified`; no runtime probe.
 
-## Severity ranking
+Resolved items from the re-audit note were re-checked and are **not** re-reported as open:
+`deliver_to_coop` passes the persisted lot to `neighbourSaleBlock` (see Stage 3), complaint kind is derived from the persisted record/notice (`complaintKindForNotice`), persisted `ComplaintRecord`s exist, and `driftComplaintRisk` accepts a planned `bufferM` (see Stage 1).
 
-| ID | Severity | One-line finding | Stage |
-|---|---|---|---|
-| NSC-11 | **High** | `respond_to_complaint` restores standing from a notice that never docked standing (investigated-alarm RESOLVED notices), minting NAV for cash | 5 Recovery |
-| NSC-12 | **High** | Donation and neighbour-sale consumption gates omit the treatment-withdrawal probe, so withdrawal-active animal lots pass | 3 Sale block / 4 Donation |
-| NSC-13 | **Medium** | NAV donation neutralizer disagrees with `get_community` and can turn a gift into a NAV write-down | 4 Donation |
-| NSC-14 | **Medium** | `get_drift_risk` provider schema omits `bufferM`, so the buffer-aware advisory risk is not expressible by a provider | 1 Risk |
-| NSC-16 | **Low** | `resolveDonationLot` explicit-id path does not check the named product, so receipts can mislabel the donated lot | 4 Donation |
-
-Totals: **Critical 0, High 2, Medium 2, Low 1**.
-
-Stage 2 (Complaint) is **fully functional**: a source check of `registry.ts#withRequiredArgs` (738-786) shows that `file_complaint` re-adds the full `fallbackArgKeysFor` set because it has `REQUIRED_TOOL_ARGS`, so `kind` and `magnitude` are present in the provider schema. An earlier draft of this audit tentatively flagged this as a gap; that claim was withdrawn after tracing the second schema stage. It is recorded here only to make the correction auditable.
+Ranking legend: **Critical** = core-loop blocker, state corruption, harness crash, or money mint; **High** = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; **Medium** = partial mechanic, hidden state, or material agent friction; **Low** = localized schema/document/helper drift.
 
 ---
 
-## NSC-11 [High] — Notice-only complaint response mints standing
+## NSC6-01 — Spray-drift notice and complaint record ids diverge, enabling double answer and over-restoration
 
-- **Location:** `src/farmbench/tools/registry/community.ts#respond_to_complaint` lines 1783-1791 (accepts a notice with no persisted record), 1836-1856 (`magnitude = record?.magnitude ?? 1`, debit, cost, `standingRestored`); `src/farmbench/engine/community.ts#applySecurityAlarmInvestigationEffect` 1411-1422 (raises standing +2, writes no `ComplaintRecord`), `#applySecurityNightComplaints` 1593/1621 (emits `SECURITY_ALARM_COMPLAINT` notice with id `NOTICE-SECURITY-ALARM-RESOLVED-…`), `#complaintKindForNoticeCode` 701-711, `#isComplaintNoticeCode` 718-722.
-- **Why:** an investigated alarm *raises* neighbour standing and produces a notice coded `SECURITY_ALARM_COMPLAINT`. That code is accepted by `isComplaintNoticeCode` as a complaint. `respond_to_complaint` finds no `ComplaintRecord`, derives `kind='trespass'`, `magnitude=1`, `debit≈12`, charges `debit×100 ≈ 1,200c`, and restores `min(12,debit)=+12` standing. At `STANDING_CENTS_PER_POINT = 400` (`scoring.ts:414`) that is `+4,800c` NAV for `1,200c` cash, repeatable whenever a new alarm is raised and investigated. Prior v2 finding **NF-2** is a historical lead; this is re-derived from current source.
-- **Exact fix:** in `registry/community.ts#respond_to_complaint`, gate restoration on a persisted record: compute `const standingRestored = record === undefined ? 0 : Math.min(12, debit);` and when it is `0` consume/remove the notice but skip `mirrorNeighbourStanding` and the `repairs` debit (return `OK` with `standingRestored: 0, cashUnchanged: true`). Additionally change the investigated-alarm notice code from `SECURITY_ALARM_COMPLAINT` to a non-complaint code (for example `SECURITY_ALARM_INVESTIGATED`) in `community.ts#applySecurityNightComplaints` (line 1621) so it is never offered by `communityAlerts` or `complaintChain`. Keep the genuine spray/causal/event/wildlife paths (all of which persist a `ComplaintRecord`) unchanged.
-- **Positive regression:** at Night, investigate an open alarm; `get_community` shows no new `complaintRecords` entry and no `respond_to_complaint` alert for `NOTICE-SECURITY-ALARM-RESOLVED-…`; calling `respond_to_complaint` with that id returns `standingRestored: 0`, leaves cash, standing and NAV unchanged.
-- **Negative regression:** a real spray-drift complaint (persisted record from `applySprayDriftComplaints`): `respond_to_complaint` consumes the record and notice, debits `debit×100` to `repairs`, restores exactly `min(12,debit)` standing once, and a second call returns `UNKNOWN_NOTICE`.
-
-## NSC-12 [High] — Donation/neighbour-sale gate omits the withdrawal probe
-
-- **Location:** `src/farmbench/tools/registry/community.ts:1467-1470` (`lotConsumptionBlock(lot, state.clock, { seed })` in `donate`), `src/farmbench/engine/community.ts#neighbourSaleBlock` 400-408 (`sharedOutletLotBlock(lot, state.clock, 'neighbour_sale', { seed })`), `#donationOutletDecision` 290-292; authority `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` 892-940 (line 928: `withdrawalActive: options.withdrawalActive ?? false`), `#lotWithdrawalProbe` 188-213, `residueTestOutcome` 252-275 (line 273-275: withdrawal raises residue risk from 0 to 0.65).
-- **Why:** `lotConsumptionBlock` deliberately takes per-lot treatment-withdrawal truth from the caller because a lot cannot see herd treatments. All three community outlets call it without that truth, so a milk/egg/meat lot from a herd under active antibiotic withdrawal is treated as withdrawal-free: the residue draw uses risk 0, the lot passes, and a gift earns standing. `lat.md/compliance-trade.md` and `lat.md/community-welfare.md` both state the shared gate is reused so "a held or unsound lot cannot be laundered through a gift". Prior testing-readiness finding **F-26-01** is a historical lead; this is re-derived from current source.
-- **Exact fix:** import `lotWithdrawalProbe` into `community.ts` and `registry/community.ts`. At each call site compute `const probe = lotWithdrawalProbe(state.livestock, lot, state.clock.ticks, state.inventory)` and pass `...(probe.lineageComplete ? { withdrawalActive: probe.withdrawalActive } : {})` into `lotConsumptionBlock` / `sharedOutletLotBlock`. When `probe.withdrawalActive` is true, return a block with code `WITHDRAWAL_ACTIVE` and `enablingTool: 'wait for source herd withdrawal to end'` before any cap consumption, inventory decrement or standing write. Thread an optional `withdrawalActive` parameter through `donationOutletDecision` so its caller can supply the probe as well.
-- **Positive regression:** dairy herd with an active treatment withdrawal and a fresh milk lot: `donate(product:'milk', lotId:…)` and `trade_with_neighbour(action:'sell', product:'milk')` both refuse `WITHDRAWAL_ACTIVE`; inventory, receipt, standing and cash unchanged.
-- **Negative regression:** the same lot after withdrawal lapses (or from an untreated herd): `donate` settles `OK` within the intake cap with a replay keyed receipt and the documented standing gain; neighbour sale settles at the standing-adjusted price.
-
-## NSC-13 [Medium] — NAV neutralizer disagrees with `get_community` and can write down a gift
-
-- **Location:** `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` lines 640-649 (`pricedStanding = Math.max(0, standing - Math.min(donatedPoints, standing))`); `src/farmbench/engine/community.ts#pricedStandingPoints` 442-451 (`clamped - Math.min(donated, Math.max(0, clamped - 50))`), used by `communityReport` at line 536.
-- **Why:** scoring subtracts *all* donated points from the whole standing, while the agent-facing report subtracts only the donated points above the neutral 50. With standing 20 and 40 donated points, scoring prices `0` → `−20,000c`, but `get_community` reports `pricedStanding: 20` → `−12,000c`. With standing 100 and 60 donated points, scoring prices `40` → `−4,000c` while the report says `50` (neutral). A no-cash gift can therefore create an undisclosed NAV write-down, and observation cannot reconcile to the score. `lat.md/scoring.md#NAV and counterfactual evidence` promises the bucket is neutralized so a gift books no NAV credit. Prior v2 finding **NF-4** is a historical lead; this is re-derived from current source.
-- **Exact fix:** make one authority: export `pricedStandingPoints` from `community.ts` (or move it to a dependency-free helper such as `state/community-state.ts` and re-export from both) and replace the inline expression in `scoring.ts#environmentalQualityBreakdown` line 646-649 with `pricedStandingPoints(standing, donatedPoints)`. Add a reconciliation assertion that the report's `pricedStanding` equals the scoring input for every neighbour.
-- **Positive regression:** standing 60 with 20 donated points → both `get_community.pricedStanding` and the scoring input are 50; donation adds no NAV credit and no write-down.
-- **Negative regression:** standing 20 from genuine complaints with 0 donated points → NAV write-down stays `−12,000c`; complaint debits still price at 400c/point.
-
-## NSC-14 [Medium] — `get_drift_risk` provider schema drops `bufferM`
-
-- **Location:** `src/farmbench/tools/registry/community.ts#get_drift_risk` 1904-1971 (reads `bufferM` at 1922-1925 and passes it to `driftComplaintRisk` at 1935-1940; description advertises it); `src/farmbench/tools/registry.ts#readToolArgKeys` 346-389 and `#READ_ARG_ALLOWLIST` 304-328; `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` includes `bufferM` at line 1062 but read narrowing removes it. Committed artifact `docs/reference/tools/community-9.json` lists only `complaint_id, crop_id, field_id, fromDay, limit, toDay, yearIndex, zone_id`.
-- **Why:** `get_drift_risk` is a read tool (`/^get_/`), so generated provider keys are limited to the read allow-list, ENV-readiness keys actually recorded, and id-suffixed keys. `bufferM` is none of these, so the planned setback — the input specifically added by the F112-03 buffer-aware remediation — cannot be expressed by a provider. The handler honours it, but the dispatcher's read validation uses the same narrowed key set, so an agent-supplied `bufferM` would be rejected before reaching the handler. This is a provider-exposure failure, not an engine failure.
-- **Exact fix:** add `'bufferM'` and `'buffer_m'` to `READ_ARG_ALLOWLIST` in `src/farmbench/tools/registry.ts` (the direct allow-list branch of `readToolArgKeys`, which does not depend on the handler-surface table), or declare an explicit `inputSchema` on the `get_drift_risk` entry with `cropId`, `fieldId` and `bufferM`. Regenerate `docs/reference/tools/community-9.json` and the provider tool manifest with the sanctioned script.
-- **Positive regression:** `get_drift_risk(cropId:'corn', bufferM:10)` is accepted by dispatch and returns a strictly lower `driftComplaintRisk` than `bufferM:0` for the same neighbour/wind; caller `windMs` is still echoed in `ignoredArgs`.
-- **Negative regression:** omitted `bufferM` produces today's risk and `bufferApplied: false`; an unrelated unknown key still returns `VALIDATION_ERROR`.
-
-## NSC-16 [Low] — Explicit-id donation does not validate the named product
-
-- **Location:** `src/farmbench/engine/community.ts#resolveDonationLot` 303-318 (explicit id returned verbatim); `src/farmbench/tools/registry/community.ts:1404-1405` (caller `productId`), `:1419` (resolve), `:1505` (receipt detail uses caller `productId`).
-- **Why:** when `lotId` is supplied, the lot is resolved by id without checking `lot.productId === productId`. The receipt `DonationRecord.productId` is then written from the caller label, so `get_community` and downstream read paths can report a donated product that is not the lot actually retired. Safety is not bypassed (`neighbourSaleBlock` uses `lot.productId`), so impact is limited to history/observation integrity.
-- **Exact fix:** in `donate.invoke` immediately after `resolveDonationLot`, add `if (lot !== undefined && lot.productId !== productId) return { state, code: 'PRODUCT_MISMATCH', data: { productId, lotId: lot.id, actualProductId: lot.productId } };` (register `PRODUCT_MISMATCH` in `tools/tool-codes.ts` if a dedicated code is preferred), or pass `lot.productId` into the `commitDonation` detail instead of the caller label. Apply the same check in `trade_with_neighbour.invoke` for symmetry.
-- **Positive regression:** `donate(product:'corn', lotId:'<milk-lot-id>')` refuses with `PRODUCT_MISMATCH`; inventory, receipt, standing and cash unchanged.
-- **Negative regression:** matching product and lot settle `OK` and the persisted receipt `productId` equals the resolved lot's `productId`.
+- **Severity:** High
+- **Status:** new
+- **Evidence class:** source-verified + source-derived arithmetic
+- **Source:** `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (lines 412-426); `src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude` (lines 1107-1147); `#complaintRecordId` (624-642); `#consumeComplaintRecord` (674-702); `src/farmbench/tools/registry/community.ts#respond_to_complaint` (lines 1816-1948); `src/farmbench/engine/community.ts#complaintChain` (1428-1508)
+- **Description:** A completed spray files a `Notice` with id `NOTICE-SPRAY-DRIFT-<orderId>-<neighbourId>` and a `ComplaintRecord` with id/recordKey `COMPLAINT-SPRAY-<neighbourId>-<yearIndex>-<day>-<sequence>`. `communityAlerts` advertises the notice id (prefixed `community:`), while `respond_to_complaint` resolves a supplied id first against `findComplaintRecord` and then against complaint notices. Answering the advertised notice finds no record, so it uses `record?.magnitude ?? 1` (`:1845`) instead of the recorded magnitude, restores `min(12, debit)` for that defaulted value, and removes only the notice. The `COMPLAINT-SPRAY-*` record survives and can be answered a second time, where `consumeComplaintRecord` finally removes it. For a magnitude-0.6 drift complaint (`complaintStandingDelta('drift', 0.6) = 4`), the notice path restores 6 (default magnitude 1) and the record path restores 4 more: one complaint becomes a net +6 standing gain. `complaintChain` also looks up records by `notice.id` (`:1455-1479`), so its `standingDelta` and `evidenceBand` disagree with the persisted record.
+- **Exact fix:** Make the ids one authority. In `applySprayDriftComplaints`, pass the computed `noticeId` into `recordDriftComplaint`/`recordDriftComplaintAtMagnitude` as an optional `recordKey` so the persisted record id equals the notice id; or in `respond_to_complaint`, when the supplied id resolves only to a notice, find the matching open record (`neighbourId`, `kind`, `day`, `yearIndex`, `source: 'spray'`) and use its `magnitude` and `consumeComplaintRecord`. In addition, reject a response whose `record` is already absent when it is a spray notice by first consuming the matched record; never restore more than the recorded debit. Update `complaintChain` to fall back to the same neighbour/day/kind match.
+- **Positive regression:** A completed spray that produces a magnitude-0.6 drift complaint yields one notice and one record with the same id; `respond_to_complaint({ complaintId: noticeId, neighbourId })` restores exactly `min(12, 4) = 4`, consumes both, and a second call returns `UNKNOWN_NOTICE` with no standing change.
+- **Negative regression:** A high-magnitude drift complaint (e.g. 1.4) still debits and restores its computed amount, and an unrelated neighbour's record or an already-answered complaint is untouched. Existing event/causal complaint paths (where notice id equals record id) are byte-identical.
 
 ---
 
-## Resolved since prior audit
+## NSC6-02 — `spray_field` HOLD gate ignores the planned `bufferM`
 
-No prior `agent-readiness-v6/neighbour-standing-complaint-farmer` folder existed; **no claim was removed as resolved** in this re-run. The following items were checked against current `src/farmbench` and are considered resolved/addressed from the prompt's own notes and prior v2 leads; they are **not** re-reported as open:
+- **Severity:** Medium
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/tools/registry/field-work.ts#spray_field` (lines 370-393); `src/farmbench/engine/community.ts#driftComplaintRisk` (984-1034), `#driftBufferMitigationFactor` (969-982); `src/farmbench/tools/registry/community.ts#get_drift_risk` (1981-1999)
+- **Description:** `get_drift_risk` accepts `bufferM`, returns `bufferApplied` and a strictly lower risk. `spray_field` calls `driftComplaintRisk(state, { weather... }, fieldCropId)` with the default `bufferM = 0`, even though the tool description advertises a ticket `bufferM` and `applySprayDriftComplaints` later honours it. A field whose raw risk is above `SPRAY_DRIFT_RISK_TOLERANCE` therefore still returns `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED` regardless of the planned buffer shown by the read tool.
+- **Exact fix:** Read the caller's planned buffer in `spray_field` (`numberArg(input,'bufferM',0)`, bounded `>=0`) and pass it to `driftComplaintRisk(state, weather, cropId, plannedBufferM)` before `sprayDriftDecision`. Use the same value in the work-order's `effectData.bufferM` so the pre-book and post-spray geometry agree.
+- **Positive regression:** With a neighbour at a known distance and wind such that unbuffered risk > 0.25 and buffered risk <= 0.25, `get_drift_risk({bufferM})` reports the lower risk and `spray_field({... bufferM})` books (no `DRIFT_RISK_EXCEEDED`); `applySprayDriftComplaints` uses the same buffer in its geometry.
+- **Negative regression:** With `bufferM` absent or 0, the existing `DRIFT_RISK_EXCEEDED` hold is unchanged; a buffer above the label/lawful cap cannot bypass the label `bufferMet` hard gate.
 
-- **prior NSC-01** — "deliver_to_coop passes the persisted lot to neighbourSaleBlock": confirmed at `src/farmbench/tools/registry/community.ts:589-594` (`neighbourSaleBlock(state, lot.productId, lot, context?.seed)`).
-- **F112-01 (notice-derived complaint kind)** — addressed: `community.ts#complaintKindForNotice` 728-740 / `#complaintKindForNoticeCode` 701-711, consumed by `registry/community.ts#respond_to_complaint` 1793-1799 and `community.ts#complaintChain` 1424-1498.
-- **F112-02 (persisted `ComplaintRecord`s)** — addressed: `community.ts#ComplaintRecord` 592-600, `#complaintRecordId` 621-634, `#recordNeighbourComplaint` 788-852, `#findComplaintRecord` 658-664, `#consumeComplaintRecord` 671-695, bounded by `MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64` (603).
-- **F112-03 (buffer-aware `driftComplaintRisk`)** — addressed in the engine: `community.ts#driftBufferMitigationFactor` 966-973 and the `bufferM` parameter of `#driftComplaintRisk` 981-1029 (used at 1016-1019). Its **provider-schema reachability** is a distinct new defect, reported as NSC-14 rather than as a re-opening of F112-03.
-- **Prior High finding status:** the matching v6 audit reproduced no open High. This re-audit did not assume that result: NSC-11 and NSC-12 were re-derived independently from current source (`respond_to_complaint` notice-only branch; missing withdrawal probe), with the prior v2 NF-2 and F-26-01 used only as historical leads for probe targets.
+---
 
-## Cross-cutting note (not a finding)
+## NSC6-03 — The 30 m water setback is advisory only
 
-`neighbourSaleBlock` is a food-safety gate; neighbour standing does not hard-block a neighbour sale — it prices it (`communityStandingMultiplier`, 0.95–1.05) and moves the NAV standing bucket at 400c/point. The only structural sale block is the buyer blacklist (`buyerStandingBlock`), a separate reputation authority. This matches `lat.md/community-welfare.md#Community standing` and `lat.md/marketing-channels.md#Direct channels`, so it is documented as intended behaviour rather than reported as a defect.
+- **Severity:** Medium
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/community.ts#waterSetbackGate` (919-953), `#WATER_SETBACK_MIN_DISTANCE_M` (917); `src/farmbench/tools/registry/community.ts#get_drift_risk` (2007-2010); `src/farmbench/tools/registry/field-work.ts#spray_field` (355-410); `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` (714-785), `#bufferMet` (351-362)
+- **Description:** `waterSetbackGate` computes `violation` from `field.distanceToWaterM` (or the water neighbour distance) and the published 30 m minimum, and `WATER_SETBACK_VIOLATION` is present in the game language table. But the only live caller is the read-only `get_drift_risk`; no `spray_field` or work-order label-check path calls it or fails on `violation`. The hard label buffer is `label.bufferM` (10–20 m), so a field 20–30 m from water can pass every label gate and be sprayed. The helper's own `enablingTool: 'spray_field'` is also not a remediation for a physical setback.
+- **Exact fix:** Add the water-setback check to the spray gate (in `spray_field` before creating the work order, and in `work-order-label-checks` so queued/zonal commits inherit it): if `waterSetbackGate(state, fieldId).violation` return a structured refusal (`code: 'WATER_SETBACK_VIOLATION'`, `enablingTool: 'set_field_setbacks'` or an advisory to choose another field), or raise the label buffer to the effective max. Change `waterSetbackGate`'s `enablingTool` off `spray_field`.
+- **Positive regression:** A field with `distanceToWaterM: 25` and a product whose label buffer is 15 m returns `WATER_SETBACK_VIOLATION` from `spray_field` and creates no work order; `get_drift_risk` reports the same `waterSetback.violation`.
+- **Negative regression:** The default `F-001` at 60 m and any field at >= 30 m is unaffected; the existing 10–20 m label-buffer behaviour and `bufferMet` refusals still work.
+
+---
+
+## NSC6-04 — `respond_to_complaint` schema rejects a `complaintId`-only call
+
+- **Severity:** Medium
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.respond_to_complaint` (lines 621-624); `src/farmbench/tools/registry/community.ts#respond_to_complaint` (1816-1840); `src/farmbench/runner/tool-validation.ts#validateToolArgs` (251-290); `src/farmbench/engine/community.ts#communityAlerts` (1831-1856)
+- **Description:** The handler accepts `complaintId`/`complaint_id`/`noticeId` and resolves the neighbour from the persisted notice/record. But `REQUIRED_TOOL_ARGS` forces one of `neighbourId`, `neighbour_id`, `counterpartyId`, `counterparty_id`, and the generated schema's `allOf`/`anyOf` rejects a `complaintId`-only call with `VALIDATION_ERROR` before the handler runs. The complaint alert only exposes `id: community:<noticeId>` (a prefixed id) plus a message containing the neighbour's display name, not the raw id or `neighbourId`, so the advertised next tool cannot be called directly from the alert payload.
+- **Exact fix:** Replace the required group for `respond_to_complaint` with a single alternative group that accepts either a complaint identifier or a neighbour identifier, e.g. `[['complaintId','complaint_id','noticeId','notice_id','neighbourId','neighbour_id','counterpartyId','counterparty_id']]`. In `communityAlerts`, expose the raw `complaintId`/`noticeId` and `neighbourId` fields alongside the alert id.
+- **Positive regression:** `respond_to_complaint({ complaintId: 'NOTICE-SPRAY-DRIFT-...' })` (no `neighbourId`) reaches the handler and restores standing/returns the persisted kind; the same call via the alert's `neighbourId` also succeeds.
+- **Negative regression:** A call with neither an identifier nor a neighbour is still rejected as `VALIDATION_ERROR`; the `NEIGHBOUR_MISMATCH` guard still refuses a caller-supplied neighbour that conflicts with the persisted record.
+
+---
+
+## NSC6-05 — Product donation standing is quantity-blind and a partial lot can be re-donated daily
+
+- **Severity:** Medium
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/community.ts#deriveDonationTransferId` (267-278); `src/farmbench/tools/registry/community.ts#donate` (1440-1565), `#commitDonation` (352-413); `src/farmbench/engine/state/community-state.ts#FoodBankIntakeState` (80-99)
+- **Description:** `deriveDonationTransferId` is `donation-<year>-<day>-<neighbour>-<sourceId>` and the product path grants a flat 8 standing in `commitDonation` regardless of `quantity`, lot size or value. A partial gift (`quantity < lot.quantity`) leaves the remainder in inventory, so the same lot can be donated again on the next day for another 8 points; with a large lot, seven 1-unit gifts over seven days reach the 100-point `donationStandingPoints` cap. A single whole-lot gift yields only 8. The `duplicate` guard therefore prevents same-day repeats but not cross-day standing mining, which contradicts "deals one lot once" / "duplicate donations cannot mint credit".
+- **Exact fix:** Scale product standing with donated quantity/value (e.g. `min(8, 1 + floor(quantity * unitValue / threshold))`) and/or key standing eligibility on neighbour-day (`donationStandingDay[neighbourId]`) rather than the lot-day transfer id. If partial donations should remain possible, stamp the lot with the last standing-granted day; if not, require the full lot and retire it. Keep the transfer-id replay guard for same-day duplicates.
+- **Positive regression:** A 1,000-unit bushel gift earns the same or more standing than a 1-unit gift; the same lot cannot add more than one standing increment per day, so the 100-point cap cannot be reached by seven 1-unit tips.
+- **Negative regression:** A legitimate whole-lot donation still earns its bounded standing once, the 1,000-unit daily intake cap still holds, and donated points are still neutralized in NAV.
+
+---
+
+## NSC6-06 — `WITHDRAWAL_ACTIVE` `enablingTool` is prose, not a tool
+
+- **Severity:** Low
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/community.ts#neighbourSaleBlock` (lines 419-437)
+- **Description:** The graded-lot and finished-good branches return `enablingTool: 'wait for source herd withdrawal to end'` for `WITHDRAWAL_ACTIVE`. That is not a registered tool, so an agent consuming the refusal's enabling tool cannot call it. The underlying truth is inspectable via `get_food_safety_status` and the herd withdrawal state.
+- **Exact fix:** Return a callable tool (`get_food_safety_status`) or add a structured non-tool `detail`/`nextAvailableDay` alongside a valid `enablingTool`. Apply the same to the `gradedBlock` branch.
+- **Positive regression:** A held $processed$ lot returns a refusal with a provider-visible `enablingTool` that exists in `TOOL_BY_NAME`, plus the source herd/withdrawal detail.
+- **Negative regression:** `RESIDUE_HOLD_ACTIVE`, `TRACEABILITY_INCOMPLETE`, `UNSOUND_LOT` and `EXPIRED_PRODUCT` codes and tools are unchanged.
+
+---
+
+## NSC6-07 — `get_community.pricedStanding` disagrees with the NAV neutralizer
+
+- **Severity:** Low
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/community.ts#pricedStandingPoints` (lines 445-455) vs `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (lines 656-680)
+- **Description:** For standing below the neutral 50 baseline, `pricedStandingPoints` subtracts donated points only from the portion above 50 (`clamped - min(donated, max(0, clamped - 50))`), so a neighbour at 40 with 20 donated points reports `pricedStanding: 40`. The scoring path instead uses `max(0, standing - min(donated, standing))` → 20. The read model understates the complaint-driven NAV write-down once a donation has been received.
+- **Exact fix:** Use one shared helper for both: compute `pricedStanding = max(0, standing - min(donated, standing))` in `communityReport` (or have scoring call `pricedStandingPoints`), and align the doc sentence in `community-welfare.md`.
+- **Positive regression:** Standing 40 with 20 donated points reports `pricedStanding: 20` in `get_community`, matching the `standingCents` contribution in `environmentalQualityBreakdown`.
+- **Negative regression:** Standing 50 with 0 donated remains 50; standing 80 with 15 donated reports 65 in both paths.
+
+---
+
+## NSC6-08 — `assertCommunity` does not validate persisted complaint records
+
+- **Severity:** Low
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/state/invariants-community.ts#assertCommunity` (lines 17-73); `src/farmbench/engine/community.ts#MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR` (606)
+- **Description:** `assertCommunity` validates `id`, standing and the `complaints` counter, but never inspects `neighbour.complaintRecords`. The 64-record cap, record id uniqueness, kind membership, finite magnitude and day bounds are enforced only by the writer, so a corrupted/reloaded state could carry an unbounded or malformed log the invariant hub accepts.
+- **Exact fix:** Add a loop over `neighbourComplaintRecords(neighbour)` in `assertCommunity`: enforce `records.length <= MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR`, unique non-empty ids, `COMMUNITY_COMPLAINT_KINDS` membership, finite `magnitude` in `COMPLAINT_MAGNITUDE_MIN..MAX`, valid day/year/source and `record.neighbourId === neighbour.id`.
+- **Positive regression:** A state with 65 records, a duplicate id or an unknown kind is rejected by `assertStateInvariants`; a well-formed record passes.
+- **Negative regression:** States with no `complaintRecords` (legacy openings) and the existing 64-record window both pass.
+
+---
+
+## NSC6-09 — Explicit donation `lotId` ignores the caller's `product`; full donation leaves a zero-quantity row
+
+- **Severity:** Low
+- **Status:** new
+- **Evidence class:** source-verified
+- **Source:** `src/farmbench/engine/community.ts#resolveDonationLot` (306-325); `src/farmbench/tools/registry/community.ts#donate` (1440-1545)
+- **Description:** `resolveDonationLot` returns an explicit `lotId` without checking that the lot's `productId` matches the `product` argument. `donate` then records the caller `productId` on the `DonationRecord` while retiring the resolved lot. It does not mint cash or duplicate a quantity, but the emitted receipt can name the wrong product. In addition, a full donation sets `quantity: 0` / `valueCents: 0` rather than removing the lot, leaving a zero-quantity row in `get_inventory`.
+- **Exact fix:** When `lotId` is provided and `productId` is non-empty and disagrees with `lot.productId`, return `VALIDATION_ERROR` (or record `lot.productId` on the receipt). Filter the inventory update to drop lots whose quantity reaches 0 (or document/filter zero-quantity lots in read tools).
+- **Positive regression:** `donate({ neighbourId, product: 'corn', lotId: 'L-MILK' })` is refused; a legitimate donation records `productId: lot.productId`; a full-lot donation removes the lot from `state.inventory`.
+- **Negative regression:** Donations by product fallback still resolve the first passing lot, the `deriveDonationTransferId` replay guard is unchanged, and zero-quantity lots cannot be re-donated (still `INSUFFICIENT_INVENTORY`).
+

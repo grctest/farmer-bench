@@ -1,64 +1,47 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Mortality, health decline and stalled growth must worsen under clamped rates,
-with no instant reset and no unbounded integer.
+**Verdict: partially functional.** Healing, mortality, growth and oxygen/disease all compound and clamp, but the 40% survival floor stops further mortality (so the "delayed degradation" has a hard plateau), and the structure-wear rate destroys capital far faster than the grow-out.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | Night-only settlement (no direct tool); the readable consequences are `get_fish_pond_status` and the `POND_*` notices. Paid levers are `manage_fish_pond`. |
-| Registration and availability predicate | `createAquacultureSystem` is unconditional; `advanceAquacultureNight` returns early unless the phase is `night` and a pond is stocked (`animal-enterprises.ts:816-822`). |
-| Handler | No tool handler; engine tick only. |
-| Engine mutation | `advanceAquacultureNight` (811-1095). |
-| Scheduler/Night caller | Aquaculture TickSystem in `createStandardSystems` (`systems.ts:116-126, 141`). |
-| Persisted state | `fingerlings`, `healthPct`, `survivalPct`, `growthDays`, `oxygenPct`, `diseasePressurePct`, `waterShortagePct`, `waterDeliveredLToday`, structure `condition`, `notices`, `ledger`. |
-| Observation/alert | `POND_WATER_SHORTAGE`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT`, `POND_MORTALITY`, `POND_HEALTH_ALERT`, `POND_CARE_DUE`, `POND_HARVEST_READY` (1033-1079); status `survivalPct/healthPct/oxygenPct/diseasePressurePct/growthDays/daysPastMaturity/lateHarvestMortalityEstimatePct`. |
-| Recovery action | Care, ration correction, aerate, treat, repair. |
-| Buyer/disposal gate | None in the rate itself; mortality disposal posts `losses/cash`. |
-| Ledger/NAV settlement | `POND_MORTALITY_DISPOSAL_CENTS_PER_FISH` (5c) per integer death; structure condition write-down priced by NAV. |
-| Exact source symbols | `FISH_DAILY_MORTALITY_RATE` (139), `POND_MASS_MORTALITY_SHARE` (132), `advanceAquacultureNight` (811-1095), `fishPondStatus` (376-424), `POND_GRADE_READOUT` alert (`observe-alerts.ts:1940-1957`). |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `manage_fish_pond` (`ration`, `action`), `get_fish_pond_status`; Night system |
+| Registration and availability predicate | `TOOL_REGISTRY`; phase `M/A/E` |
+| Handler | `crop-animal-expansion.ts#manage_fish_pond` |
+| Engine mutation | `advanceAquacultureNight` (clamps), `careForFishPond`, `aerateFishPond`, `treatFishPond`, `repairFishPond` |
+| Scheduler/Night caller | `systems.ts#createAquacultureSystem` |
+| Persisted state | `healthPct`, `survivalPct`, `growthDays`, `fingerlings`, `oxygenPct`, `diseasePressurePct`, `conditionPct`, `waterShortagePct` |
+| Observation/alert | status readout; `POND_HEALTH_ALERT`, `POND_MORTALITY`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT`, `POND_CARE_DUE` |
+| Recovery action | care / ration correction / aeration / treatment / repair |
+| Buyer/disposal gate | disposal per death; harvest grade from health |
+| Ledger/NAV settlement | disposal 5c/death; structure write-down via `pondStructureConditionCents` |
+| Exact source symbol | `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight` (lines 899-1170) |
+| Evidence class | `source-verified` |
 
-## Rate derivation
+## Progressive chain (source-derived)
 
-- Stress (`animal-enterprises.ts:902-906`):
-  `(100-healthPct)/100 + (hotDry ? 0.5 : 0) + resourceStress*0.5 + diseaseStress`.
-- `resourceStress = min(1, waterShortage + (ration === 'over' ? 0.2 : 0))`
-  (883-886); `diseaseStress = min(1, diseasePressurePct/100)` (887-890).
-- Mortality `= 0.005 * (1 + stress)` (907). Worst case
-  `stress = 0.7 + 0.5 + 0.5 + 1 = 2.7`, so the nightly death share is capped at
-  `0.005 * 3.7 = 1.85%` by construction (health floor 30, clamped stressors).
-- `survivalPct = clamp(previous * (1 - mortality), 40, 100)` (909-912);
-  `fingerlings` is reduced by the same ratio and rounded once (913-920).
-  Once survival reaches 40 no further fish die, so cumulative loss is bounded
-  at 60%.
-- Health is clamped `[30, 100]` (891-901); care adds 10 (1484) and a recent
-  visit adds 3 at Night, a neglected night subtracts 2, `over` subtracts 3,
-  and water/disease stress subtract.
-- Growth adds 1/night (`0.5` under ration `under`) only while
-  `healthPct >= 50`, capped at 120 (923-927); a pond below 50 health stalls.
-- Structure wear is `clamp(2 + round((100-health)/25) + round(shortage/50), 0, 10)`
-  per stocked night (999-1005), so condition is monotone and bounded at 0.
+1. **Health** — `healthPct = clamp(30, 100, prev + (caredRecently ? +3 : -2) + (over ? -3 : 0) - resourceStress*5 - diseaseStress)`. Uncared: -2/night, floor 30. Cared: +3/night up to 100.
+2. **Survival** — `survivalPct = clamp(40, 100, prev * (1 - mortality))`, `mortality = 0.005 * (1 + stress)` with `stress = (100-health)/100 + hotDry(0.5) + resourceStress(0.5) + diseaseStress`. Floor 40. **Once `prev = 40`, `survivingCount = round(fingerlings * 40/40) = fingerlings` → no more deaths** (F-05).
+3. **Growth** — `growthDays = min(120, prev + (healthPct >= 50 ? (over?1.25 : under?0.5 : 1) : 0))`. Stalled while health < 50. `ration:'under'` halves growth; `'over'` accelerates 1.25x but adds -3 health and +0.2 resource stress. Clamped <= 120.
+4. **Oxygen** — `pondOxygenPct = clamp(0,100, 100 - heat*30 - dry*20 - density*25)`; density in [0,1.5], heat in [0,1], dry in {0,0.5,1}. Alert < 60.
+5. **Disease** — `pondDiseasePressure = clamp(0,100, (100-health)*0.5 + (100-survival)*0.3 + (oxygen<60 ? (60-oxygen)*0.5 : 0) + 5*sharedAlertPonds)`; alert >= 50.
+6. **Structure** — `wear = clamp(2 + round((100-health)/25) + round(shortage/50), 0, 10)` per stocked Night; `condition = clamp(0,100, condition - wear)`. **A healthy pond still loses 2/night → condition 0 in 50 Nights of a 120-night grow-out** (F-02).
 
-## Dead branch: mass mortality is unreachable
+## Bounds
 
-`POND_MASS_MORTALITY_SHARE` is `0.5` (line 132) and the branch fires when
-`deaths / openedWith >= 0.5` (1061-1067). The maximum single-night death share
-is 1.85%, so the branch, the second `POND_MORTALITY` notice and the
-`worstNightDeaths*` stamp can never trigger from the live rate. Recorded as
-FB-FISH-11.
+| Variable | Lower | Upper | Notes |
+|---|---|---|---|
+| `healthPct` | 30 | 100 | floor prevents death; recovery is paid/unpaid care +3/night |
+| `survivalPct` | 40 | 100 | floor stops further deaths (F-05) |
+| `growthDays` | 0 | 120 | stalls below health 50 |
+| `oxygenPct` | 0 | 100 | alert < 60 |
+| `diseasePressurePct` | 0 | 100 | alert >= 50 |
+| `conditionPct` | 0 | 100 | wear <= 10/night |
+| `fingerlings` | 0 | floor(acres*500) | integer; invariant-checked |
 
-## Late-harvest estimate
+## Caveats
 
-`fishPondStatus.lateHarvestMortalityEstimatePct` (417-422) compounds the base
-`FISH_DAILY_MORTALITY_RATE` over `daysPastMaturity` without the survival floor
-or current stress. It can approach 100% while the actual pond has already hit
-the 40% survival floor and can lose no more fish. It is advisory only and does
-not feed settlement.
-
-## Gate verdict
-
-**Partially functional.** Degradation is genuinely progressive and every
-quantity is clamped, with one dead mass-mortality branch and one advisory
-estimate that overstates the bounded truth.
+- The 40% survival floor makes the compounding mortality plateau; a "mass mortality" event is unreachable (`POND_MASS_MORTALITY_SHARE` never met) (F-05).
+- Structure wear is mis-calibrated to the 120-day grow-out (F-02).
+- A `ration:'over'` pond can hit health 30 and stall growth; "ration corrects growth" only works while health >= 50.

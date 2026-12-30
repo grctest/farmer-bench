@@ -1,63 +1,58 @@
-# Stage 4 — Caller marks
+# Caller marks — does `deriveIdentityRecord` rebuild identity from state and ignore caller flags?
 
-Question: does `deriveIdentityRecord` rebuild identity from state, ignoring caller-supplied
-flags?
+## Answer
 
-## What works
+**Mostly yes — settlement rebuilds identity from state and ignores/rejects sale-argument marks — but two caveats leave caller marks with real effect.**
 
-- **source-verified** `markets-specialty.ts#deriveIdentityRecord` (`:254-360`) reads only
-  persisted state: work orders, sprayer-hygiene cleanout records, bin-prep stamps, field/lot
-  identity, the seed lot's purity/trait/refuge fields and the clock. It takes no caller
-  arguments other than the lot and programme id.
-- **source-verified** At settlement the engine price is `settledPricing.priceCentsPerUnit`
-  (`:1266-1318`) and the IP premium is `specialtyProgrammePremiumCentsPerBu` (`:1354-1358`);
-  `priceCentsPerUnit` is echoed in `ignoredArgs` when supplied (`:1319-1321`).
-- **runtime-probed** `--seed 1`: `settle_specialty_contract` with
-  `priceCentsPerUnit: 99999, passedSpec: true, cleanoutHoursLogged: 99,
-  isolationDistanceM: 100, offTypePct: 0.01` returned `VALIDATION_ERROR` with
-  `{"issues":[{"path":"","message":"must NOT have additional properties"}],
-  "ignoredArgs":["priceCentsPerUnit"]}`. The caller identity marks are rejected at the
-  boundary; the price mark is echoed as ignored. The handler's echo branches for
-  `passedSpec`/`ipPremiumCentsPerBu`/`cleanoutHoursLogged`/`isolationDistanceM`/`offTypePct`
-  (`:1360-1374`) are therefore unreachable under the default dispatch schema.
-- **runtime-probed** The malting branch refuses a caller `malting` flag as authority: it is
-  echoed (`:1322-1329`), and the branch is selected only by a persisted
-  `contract.programmeId === 'malting_barley'` (`:1410-1411`).
-- **source-verified** Caller `contaminated: true` can only *downgrade* the grade
-  (`contaminationDowngrade`, `:1259-1262`), and an excessive caller discount is clamped to
-  40¢/bu (`clampSpecialtyDiscountCents`, `:1336-1342`) - neither can raise payable cash.
+## What is state-derived
 
-## What is broken or missing for an agent
+`deriveIdentityRecord` (`src/farmbench/tools/registry/markets-specialty.ts:266`) reads:
 
-- **source-verified (Medium)** Three gate inputs are caller-typed rather than state-measured:
-  - `record_isolation` accepts any finite `distanceM` and writes it as measured isolation
-    (`markets-specialty.ts#record_isolation` `:691-757`); `deriveIdentityRecord` reads it at
-    `:295-297`. Typing `50` satisfies the 50 m gate.
-  - `engine/input-market.ts#refugeOrderGate` (`:1253-1333`) uses caller-attested refuge acres
-    when no persisted identity exists (`useAttestation = !persistedIdentity`, `:1268-1275`)
-    and reports `persistedViaAttestation: true` (`:1320`), despite
-    `lat.md/tools.md` describing the gate as checking the persisted seam.
-  - `tenderCleanoutVerified` is a caller boolean that bypasses the `TENDER_CLEANOUT_REQUIRED`
-    refusal at planting (`tools/registry-work-order-planting.ts:1248-1253`, gate at `:1296`),
-    and is then persisted as effect data.
-- **source-verified (Low)** `varietyApproved` defaults to `true`
-  (`markets-specialty.ts:323`), and `floristVarietyRecordMet` only rejects an explicit
-  `false` (`specialty-contracts.ts:1121-1129`); `deriveIdentityRecord` also accepts the seed
-  product id as the "named variety" (`:306-308`), so the florist variety gate is effectively
-  always met once any seed chain exists.
-- **source-verified (Low)** On the gate-passing IP path the accepted caller `discountCents`
-  is not applied (`ipSettlementCents` is used instead of `amount`, `:1375-1402`) and is not
-  echoed unless clamped (`:1341-1342`), so an accepted-but-ignored argument is silent.
+- the seed chain from completed work orders (`seedChainForLot`) → seed lot SKU, purity, trait licence;
+- cleaned machinery counts from `hygieneFor(state).machines` and bin-prep stamps from `state.structures`;
+- isolation distance from persisted field/lot `specialtyIdentity`;
+- variety from persisted lot/field identity or the seed chain product id;
+- refuge acres from the seed lot's persisted identity;
+- stewardship audit from `seedLot.traitLicensed`.
 
-## Fix
+It never reads a caller `passedSpec`, `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM` or `variety` mark.
 
-1. Derive isolation from field/neighbour geometry or a persisted inspection record; keep a
-   caller-entered distance as a disclosure only (`record_isolation`, `:691-757`).
-2. Require persisted refuge identity in `refugeOrderGate` or relabel the attestation path as
-   non-evidence (`input-market.ts:1268-1275`).
-3. Remove `tenderCleanoutVerified` from the gate (or make it a recorded inspection read);
-   the verification path already prices `false` (`engine/verification.ts:342,511`).
-4. Require a persisted approval record (not `?? true`) for the florist variety gate, and echo
-   any ignored `discountCents` on the IP path.
+## Probe (seed 1)
 
-Evidence: **source-verified** + **runtime-probed**.
+- Settling the good lot with allowed forged arguments `{ priceCentsPerUnit: 1, grade: 'grade_1', discountCents: 9999, contractKind: 'malting_barley' }`:
+  - returned `code: OK`;
+  - `ignoredArgs: ["priceCentsPerUnit","discountCents","grade","contractKind"]`;
+  - `priceCentsPerUnit: 460` (engine market), `ipPremiumCentsPerBu: 50`, `settlementCents: 51,000`;
+  - forged price 1c and caller discount did not change the cash posted.
+- Attempting extra forged identity fields (`passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM`, `variety`) produced `VALIDATION_ERROR: must NOT have additional properties`. The closed schema rejects them before the handler.
+- Bad lot with forged `{ priceCentsPerUnit: 999, grade: 'grade_1', discountCents: 0 }` still returned `IDENTITY_GATES_FAILED` with `settlementCents: 0`.
+
+## Findings
+
+### C-1 (Medium) — Settlement response echoes `programmeTerms` from caller `contractKind`
+
+`postSpecialtySettlement` builds `programmeTerms` from `input['contractKind']` (`markets-specialty.ts:2006-2012`), not from the bound contract's `programmeId`. A caller can make the response describe a different programme than the one that actually settled.
+
+- Probe: settling the `ip_corn` contract with `contractKind: 'malting_barley'` returned `programmeTerms.name: "Malting barley contract"`, `premiumCentsPerBu: 150` in the same response that posted the 50c IP corn premium.
+- Fix: derive `programmeTerms` from the resolved `programmeId` (`contract.programmeId`), not from caller text; keep `contractKind` in `ignoredArgs`.
+
+### C-2 (Medium) — `record_isolation` accepts a caller distance as persisted evidence
+
+See G-3. `record_isolation` writes `distanceM` directly into the identity record; it is the one identity gate whose evidence is caller-supplied rather than state-derived.
+
+- Fix: make isolation state-derived (geometry/neighbour) or explicitly mark the record as an attestation and do not let it satisfy the gate without verification.
+
+### C-3 (Low) — `discountCents` is clamped then discarded on the IP branch
+
+`appliedDiscount` is passed to `contractSettlementCents` into `amount`, but when `usesPersistedGates` is true the payable uses `ipSettlementCents` (`identityPreservedSettlementCents`), which never applies a discount (`markets-specialty.ts:1500-1545`). The caller discount is echoed in `ignoredArgs` and has no cash effect.
+
+- Probe: `discountCents: 9999` on the good lot → `ignoredArgs` includes `discountCents`, payout remained 51,000 (no 4,000c deduction).
+- `lat.md/marketing-channels.md` says settlement clamps caller discounts through `clampSpecialtyDiscountCents`; that clamp is live but the clamped discount is not posted on the IP path.
+- Fix: pass `appliedDiscount` into the IP settlement (or stop publishing/claiming the discount and always echo it as ignored).
+
+### C-4 (Low) — `record_isolation` returns OK for unknown field/lot ids
+
+`withFieldIdentity`/`withLotIdentity` no-op when the id is unknown, but `record_isolation` still returns `code: OK` with `isolationMet: true`. A caller gets a false success.
+
+- Probe: `record_isolation { fieldId: 'F-NOPE', distanceM: 999 }` → `OK`.
+- Fix: return `UNKNOWN_FIELD` / `UNKNOWN_LOT` when no record matched.

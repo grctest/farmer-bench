@@ -1,0 +1,623 @@
+{
+  "seed": "1",
+  "dailyAccrualAndOverflow": {
+    "dailyManureKg": 15,
+    "capacityKg": 15,
+    "overflowFineCents": 12000,
+    "timeline": [
+      {
+        "completedDay": 1,
+        "clock": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 15,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 0
+        },
+        "overflowMarks": [],
+        "cashCents": 9858789,
+        "overflowNotices": [],
+        "cashDeltaCents": -141193
+      },
+      {
+        "completedDay": 2,
+        "clock": {
+          "yearIndex": 0,
+          "day": 3,
+          "phase": "morning",
+          "ticks": 8
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 30,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 15
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9844596,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -155386
+      },
+      {
+        "completedDay": 3,
+        "clock": {
+          "yearIndex": 0,
+          "day": 4,
+          "phase": "morning",
+          "ticks": 12
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 44,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 29
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9842403,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -157579
+      },
+      {
+        "completedDay": 4,
+        "clock": {
+          "yearIndex": 0,
+          "day": 5,
+          "phase": "morning",
+          "ticks": 16
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 59,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 44
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9840210,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -159772
+      },
+      {
+        "completedDay": 5,
+        "clock": {
+          "yearIndex": 0,
+          "day": 6,
+          "phase": "morning",
+          "ticks": 20
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 74,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 59
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9838017,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -161965
+      },
+      {
+        "completedDay": 6,
+        "clock": {
+          "yearIndex": 0,
+          "day": 7,
+          "phase": "morning",
+          "ticks": 24
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 88,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 73
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9835824,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -164158
+      },
+      {
+        "completedDay": 7,
+        "clock": {
+          "yearIndex": 0,
+          "day": 8,
+          "phase": "morning",
+          "ticks": 28
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 103,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 88
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9833631,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -166351
+      },
+      {
+        "completedDay": 8,
+        "clock": {
+          "yearIndex": 0,
+          "day": 9,
+          "phase": "morning",
+          "ticks": 32
+        },
+        "herdKg": 15,
+        "storageKg": 15,
+        "fillKg": 0,
+        "facilities": [
+          {
+            "id": "PIT-1",
+            "kind": "pit",
+            "capacityKg": 15,
+            "levelKg": 15,
+            "fillPct": 100
+          }
+        ],
+        "massLedger": {
+          "filledKg": 118,
+          "appliedKg": 0,
+          "hauledKg": 0,
+          "windrowFeedKg": 0,
+          "clampLossKg": 103
+        },
+        "overflowMarks": [
+          "PIT-1"
+        ],
+        "cashCents": 9831438,
+        "overflowNotices": [
+          "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+        ],
+        "cashDeltaCents": -168544
+      }
+    ]
+  },
+  "massConservation": {
+    "beforeHaul": {
+      "herdKg": 2,
+      "storageKg": 2,
+      "fillKg": 0,
+      "facilities": [
+        {
+          "id": "PIT-1",
+          "kind": "pit",
+          "capacityKg": 2,
+          "levelKg": 2,
+          "fillPct": 100
+        }
+      ],
+      "massLedger": {
+        "filledKg": 15,
+        "appliedKg": 0,
+        "hauledKg": 0,
+        "windrowFeedKg": 0,
+        "clampLossKg": 13
+      },
+      "overflowMarks": [
+        "PIT-1"
+      ],
+      "cashCents": 9846805,
+      "overflowNotices": [
+        "NOTICE-MANURE-OVERFLOW-0-1-PIT-1"
+      ]
+    },
+    "afterHaul": {
+      "herdKg": 1,
+      "storageKg": 1,
+      "fillKg": 0,
+      "facilities": [
+        {
+          "id": "PIT-1",
+          "kind": "pit",
+          "capacityKg": 2,
+          "levelKg": 1,
+          "fillPct": 50
+        }
+      ],
+      "massLedger": {
+        "filledKg": 15,
+        "appliedKg": 0,
+        "hauledKg": 1,
+        "windrowFeedKg": 0,
+        "clampLossKg": 13
+      },
+      "overflowMarks": [
+        "PIT-1"
+      ],
+      "cashCents": 9844955,
+      "overflowNotices": [
+        "NOTICE-MANURE-OVERFLOW-0-1-PIT-1"
+      ]
+    },
+    "checks": [
+      {
+        "label": "intact-state",
+        "rejected": false
+      },
+      {
+        "label": "intact-after-haul",
+        "rejected": false
+      },
+      {
+        "label": "double-debit",
+        "rejected": false
+      },
+      {
+        "label": "mass-mint",
+        "rejected": false
+      }
+    ]
+  },
+  "carcassCompounding": {
+    "deadlineDays": 2,
+    "pathogenConstant": "enteric",
+    "chargeTable": [
+      {
+        "daysLate": 1,
+        "fineCents": 2250,
+        "outbreakProbability": 0.03
+      },
+      {
+        "daysLate": 2,
+        "fineCents": 3375,
+        "outbreakProbability": 0.06
+      },
+      {
+        "daysLate": 3,
+        "fineCents": 5063,
+        "outbreakProbability": 0.09
+      },
+      {
+        "daysLate": 4,
+        "fineCents": 7594,
+        "outbreakProbability": 0.12
+      },
+      {
+        "daysLate": 5,
+        "fineCents": 11391,
+        "outbreakProbability": 0.15
+      },
+      {
+        "daysLate": 8,
+        "fineCents": 30000,
+        "outbreakProbability": 0.24
+      }
+    ],
+    "gateAtClock": {
+      "overdueHead": 1,
+      "deadlineHours": 53,
+      "oldestAgeHours": 120,
+      "overdue": true
+    },
+    "uncollectedCarcasses": 1,
+    "nightRows": [
+      {
+        "clockDay": 6,
+        "fineDeltaCents": -3375,
+        "disposalNotices": 1,
+        "pathogen": null
+      },
+      {
+        "clockDay": 7,
+        "fineDeltaCents": -5063,
+        "disposalNotices": 2,
+        "pathogen": null
+      },
+      {
+        "clockDay": 8,
+        "fineDeltaCents": -7594,
+        "disposalNotices": 3,
+        "pathogen": null
+      }
+    ],
+    "sameNightRepeatCashDeltaCents": 0
+  },
+  "predationCoupling": {
+    "multiplierNoCarcass": 1,
+    "multiplierOneCarcass": 1.02,
+    "multiplierThreeCarcasses": 1.06
+  },
+  "observationWarning": {
+    "preOverflowDays": [
+      {
+        "day": 1,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 0,
+          "fillPct": 0,
+          "freeboardKg": 15,
+          "daysToFull": 1,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 2,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillPct": 100,
+          "freeboardKg": 0,
+          "daysToFull": 0,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "high",
+            "enablingTool": "manage_manure"
+          },
+          {
+            "id": "manure:unsafe_freeboard:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 3,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillPct": 100,
+          "freeboardKg": 0,
+          "daysToFull": 0,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "high",
+            "enablingTool": "manage_manure"
+          },
+          {
+            "id": "manure:unsafe_freeboard:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 4,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillPct": 100,
+          "freeboardKg": 0,
+          "daysToFull": 0,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "high",
+            "enablingTool": "manage_manure"
+          },
+          {
+            "id": "manure:unsafe_freeboard:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 5,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillPct": 100,
+          "freeboardKg": 0,
+          "daysToFull": 0,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "high",
+            "enablingTool": "manage_manure"
+          },
+          {
+            "id": "manure:unsafe_freeboard:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 6,
+        "facility": {
+          "id": "PIT-1",
+          "kind": "pit",
+          "label": "Slurry pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillPct": 100,
+          "freeboardKg": 0,
+          "daysToFull": 0,
+          "overflowFineCents": 12000,
+          "conditionPct": 100,
+          "enablingTool": "manage_manure"
+        },
+        "manureAlerts": [
+          {
+            "id": "manure:full:PIT-1",
+            "severity": "high",
+            "enablingTool": "manage_manure"
+          },
+          {
+            "id": "manure:unsafe_freeboard:PIT-1",
+            "severity": "medium",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      }
+    ],
+    "overflowNotices": [
+      {
+        "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+        "code": "MANURE_OVERFLOW",
+        "message": "PIT-1 is over capacity",
+        "enablingTool": null
+      }
+    ],
+    "afterOverflowManureAlerts": [
+      "manure:full:PIT-1",
+      "manure:unsafe_freeboard:PIT-1"
+    ]
+  },
+  "nightPassIdempotency": {
+    "firstNightCashDelta": 0,
+    "repeatSameTickCashDelta": 0,
+    "overflowMarks": []
+  }
+}

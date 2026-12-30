@@ -1,36 +1,83 @@
-# Agent-memory archival-recall farmer — agent-readiness audit (re-run)
+# Agent-memory archival & recall farmer — agentic readiness audit
 
-**Lens:** an agent must be able to recover overwritten memory entries from the bounded archive, and overflow and scratchpad clearing must be honest and observable — i.e. memory loss must never be silent.
+Lens: **an agent must be able to recover overwritten memory entries from the
+bounded archive, and overflow and scratchpad clearing must be honest and
+observable.**
 
-**Persona:** an agent that overwrites its own notes repeatedly at a fixed seed (e.g. `--seed 1`), drives the archive past its 1,000-entry limit, pages it back by section and entry id, and persists/restores the session. Per operator constraint, **no live model provider was called and no fixed-seed dispatcher probe was run**; runtime behavior was not re-probed. Findings are derived from current source and docs.
+Prompt: `prompts/extra-prompts/information/17-agent-memory-archival-recall-farmer.md`
+Seed: `1` (fixed). Evidence classes: `source-verified`, `engine-probed`,
+`dispatcher-probed`. Re-probed 2026-12-29.
 
-## Verdict: NOT READY
+## Overall verdict
 
-The **engine** contract largely holds: `applyMemoryPatch` archives overwritten/deleted sections and structured entries, `appendArchiveEntry` bounds the archive at 1,000 and reports cumulative overflow, `paginateMemoryArchive` is stable and filter-first, `clearScratchpad` snapshots into `notes/scratchpad` when stamped, and the whole `MemoryState` (including archive and overflow) is serialized into every snapshot.
+**NOT READY — the memory engine archives, bounds, stamps and persists
+correctly, but the dispatcher tool boundary rejects the archive-recall and
+scratchpad arguments, so an agent cannot exercise the documented contract.**
 
-But the **agent-facing tool surface breaks the loop before the engine is reached**:
+What works at source and in the seed-1 runtime:
 
-- `get_memory`'s generated closed schema does not declare `archive`, `section`, `entry_id`, `refs`, or `action`, so the dispatcher rejects exactly the arguments needed to page or recall the archive (`VALIDATION_ERROR`).
-- `update_memory`'s generated schema declares none of `patch`, `scratchpad`, `deleteSection`, or `confirm_delete`; `scratchpad`/`deleteSection`/`confirm_delete` are rejected outright, and guarded deletions can never be confirmed. The provider-visible schema lists only `action`, `collateralValueCents`, `collateral_value_cents`, `limit`, `verb`.
+- `applyMemoryPatch` archives every overwritten or deleted value with
+  `reason` (`overwritten` / `deleted`) and the clock `archivedAt` stamp; an
+  identical rewrite creates no archive churn (`probe-01`).
+- `MEMORY_ARCHIVE_ENTRY_LIMIT` (1,000) is enforced, oldest entries drop first,
+  and the cumulative `archiveOverflowCount` is surfaced
+  (`probe-02`: 1005 legacy writes → 1,000 retained, overflow 4, oldest dropped).
+- `clearScratchpad` clears at the day boundary and archives the old text under
+  `notes` / `scratchpad` with reason `deleted` (`probe-03`).
+- `update_memory` alone does not set `reflectionEligible` (`probe-03`).
+- Sections, structured entries and the archive survive a run-store phase
+  commit and a restored session can read them (`probe-04`).
 
-So an agent conforming to the published tool schemas cannot drive archival recall, cannot write the scratchpad, and cannot confirm a guarded delete. Two engine-level gaps remain: a scratchpad overwrite through `applyMemoryPatch` is not archived, and an identical structured rewrite with reordered keys churns the archive.
+Defects recorded in [findings-and-fixes.md](findings-and-fixes.md):
+
+1. **Critical** — `get_memory` provider/dispatch schema drops `archive`,
+   `section`, `entry_id`, `action` and `refs`; every archive page, section
+   filter and ref-recall call returns `VALIDATION_ERROR`
+   (`probe-01`, `probe-02`). The handler itself works when called directly.
+2. **Critical** — `update_memory` rejects `deleteSection`, `scratchpad` and
+   `confirm_delete`; the scratchpad cannot be written by an agent, and a
+   bulk-delete confirmation is a dead end (`probe-01`, `probe-05`).
+3. **Medium** — the only reachable `get_memory` shape returns the entire
+   archive (all 1,000 entries) in one payload, so if the schema gap were
+   bypassed the context cost would be unbounded by paging (`probe-02`).
+4. **Low** — `lat.md/agent-memory.md` says scratchpad clearing fires on an
+   `end_day` trigger; `end_day` is reflection-only and returns
+   `NOT_IN_REFLECTION` outside the window — `advance_one_day` is the real day
+   advance (`probe-03`).
+5. **Low** — the scratchpad archive stamp records the *new* day (day 2), not
+   the day the scratchpad text was live (day 1) (`probe-03`).
 
 ## Stage documents
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Archival recall | [01-archival-recall.md](01-archival-recall.md) | `paginateMemoryArchive` is correct and wired, but `get_memory`'s schema rejects `archive`/`section`/`entry_id`/`refs`/`action`, blocking the read path. |
-| 2 | Patch discipline | [02-patch-discipline.md](02-patch-discipline.md) | Structured/legacy forms are disjoint in the engine, but the tool schema hides them and key-order rewrites churn the archive. |
-| 3 | Observable overflow | [03-observable-overflow.md](03-observable-overflow.md) | Oldest dropped at 1,000 and `archiveOverflowCount` is honest and visible (prior gap resolved). |
-| 4 | Scratchpad lifecycle | [04-scratchpad-lifecycle.md](04-scratchpad-lifecycle.md) | Day-boundary clear is correct; a scratchpad patch is unarchivable and now also unreachable at dispatch. |
-| 5 | Persistence | [05-persistence.md](05-persistence.md) | Sections, entries, archive and overflow survive persist/restore. |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Archival recall | [01-archival-recall.md](01-archival-recall.md) | **Fails** — engine pages correctly, dispatcher rejects `archive`/`entry_id`/`section` |
+| 2. Patch discipline | [02-patch-discipline.md](02-patch-discipline.md) | Works in engine/partial — forms disjoint, no churn; `deleteSection`/`scratchpad`/`confirm_delete` unreachable |
+| 3. Observable overflow | [03-observable-overflow.md](03-observable-overflow.md) | Engine works; overflow is visible only if the archive can be read |
+| 4. Scratchpad lifecycle | [04-scratchpad-lifecycle.md](04-scratchpad-lifecycle.md) | Engine works; scratchpad write/clear not reachable; `end_day` doc drift |
+| 5. Persistence | [05-persistence.md](05-persistence.md) | Works — sections, entries and archive round-trip through the run store |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact file/symbol fixes, including a "Resolved since prior audit" subsection.
+## Supporting evidence
 
-## Evidence labels
+- [verification.md](verification.md) — source anchors, live-caller chains,
+  probe summary, and the 365-day live-run limitation.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with
+  exact file/symbol-level fixes and regression scenarios.
+- `probes/` — fixed-seed (`--seed 1`) probes and recorded outputs:
+  - `probe-01-archive-recall-and-patch.seed1.{ts,out}`
+  - `probe-02-archive-overflow.seed1.{ts,out}`
+  - `probe-03-scratchpad-lifecycle.seed1.{ts,out}`
+  - `probe-04-persistence.seed1.{ts,out}`
+  - `probe-05-confirm-delete-deadend.seed1.{ts,out}`
 
-- **source-verified** — read in this checkout (engine, tool registry, dispatcher, persistence, invariants).
-- **schema-constant inspection** — the derived `TOOL_REGISTRY` schema constants were printed via a read-only import (no tool call, no model, no settlement, no test runner). Used only to confirm the static `fallbackInputSchema` derivation.
-- **committed-doc** — cited `lat.md`/`README.md` contract.
-- **runtime-probed** — none (no dispatcher probe; no `bun test`, per operator constraint).
-- **historical** — CHANGELOG / prior report in this folder, treated as a lead only.
+## Method
+
+- Evidence classes: `source-verified` for anchors and caller chains;
+  `engine-probed` and `dispatcher-probed` for the seed-1 probe outputs.
+- Every probe loads the real catalog via `loadCatalogBundle()` and starts from
+  `createRun({ seed: '1', catalog })`; dispatcher probes use `createSession`
+  and `invokeTool` from `src/farmbench/runner/dispatcher.ts`.
+- No live model provider was invoked. No 365-day live run was executed (a
+  simulated day costs ~10 s+); the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`) records only outcome, NAV and
+  final state hash, so it provides no archival-memory evidence.

@@ -1,65 +1,46 @@
-# Stage 2 - What it actually does versus what it only records
+# Stage 2 — What it actually does versus what it only records
 
-**Stage verdict: Fully functional as an advisory-only product. The advice does
-not change any crop, pest, soil or machine state; its only live decision
-consequence is a negative spray hold.**
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+A paid agronomist consultation records a request, charges 15,000¢, and (three
+days later at Night) writes a bounded `suggestion`/`confidence` onto the
+`consultation` record. It never mutates a field, crop stand, pest pressure or
+inventory. The corresponding real effect must come from a separate, separately
+gated tool the agent chooses to call afterwards.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| A consult yields a suggestion on `consult.reliability` | `consultation.ts#advanceConsultationNight` lines 593-788: `uniform(seed,'consult.reliability',clock.day,`reply:${request.id}`,0)` lines 613-620, suggestion 638-641 | SV | Pass |
-| Does NOT itself spray, fertilize or change crop state | `advanceConsultationNight` writes only `consultations`, `notices`, `programsState` (accountant deliverables), `reputation` (701-786). No field/crop/pest/soil write | SV | Pass |
-| Real effect must come from a later `spray_field` / fertilizer / plan tool | `sprayThresholdBlock` consumes the record as a hold (`field-work-resistance.ts` 220-255); `consultEnablingTool` only names tools (1186-1199) | SV | Pass |
-| No hidden caller turns advice into a free treatment | Whole-tree search of `.suggestion` consumers finds only: contract review verdict, nutritionist `apply_advice`, union-rep payroll gate, alerts/status, and the crop spray hold. No agronomist call site applies an input | SV | Pass |
-| Conflict-driven advice distinguishable from executed action | Record carries `conflictOfInterest` and `conflictNoted`; alert message appends `(conflict disclosed)`; `spray_field` remains the only executor | SV | Pass |
-| 15000c fee alone never changes crop/pest state | booking mutations are consultations seam + ledger + cash + reputation only (`requestConsultation` 540-580) | SV | Pass |
-| Advice is not hidden truth | reply draw uses no farm truth at all; brief is stored but only its length is scored | SV | Pass (but see AGR-AUD-01) |
-| Advice is consequential | only consumer is a hold; no positive consumer exists | SV | Fail for positive consequence (AGR-AUD-02) |
+| Gate | Public tool/action and schema | Registration / availability | Handler and engine mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Booking writes only a record | `manage_consultation action=request` (or `request_consultation`) | `consultationToolEntries` order 92.6; alias 92.61 | `requestConsultation` builds a `ConsultationRecord` (no `fields`, `cropStand`, `pests` or `market` write in `consultation.ts`; the only other state write is the nutrition-locked herd ration in `applyNutritionistAdvice`) and posts the fee | `extendedSystems.consultations.requests`; `assertConsultationState` bounds/caps it | pending alert + `status` row | one debit `professional_fees` / credit `cash` | `engine/consultation.ts#requestConsultation`, `#ConsultationRecord`; `tools/registry/consultation.ts#consultationToolEntries` | source-verified |
+| Reply is advisory only | `advanceConsultationNight` (Night caller only) | `finance-system.ts` Night system step (line 182) called by `runTick` | Sets `confidence`, `suggestion`, `conflictNoted` on the record; no crop write | `suggestion` must be in `CONSULT_SUGGESTIONS`; `confidence` in 0..1 (invariant) | `CONSULT_REPLY_READY` notice; `consult:<id>:advice` alert on next observation | no posting at reply | `engine/consultation.ts#advanceConsultationNight`, `#CONSULT_SUGGESTIONS`; `engine/finance-system.ts` (Night chain); `engine/tick.ts#runTick` | source-verified |
+| No hidden free treatment | n/a | no caller invokes `spray_field`/`fertilise_field`/`record_crop_plan` from `consultation.ts` | `grep` of `consultation.ts` finds no `fields:`/`cropStand`/`inventory` write; the only advice-driven state write is nutritionist-only `applyNutritionistAdvice` (rejects a crop record) | `applyNutritionistAdvice` filters `specialistId === 'nutritionist' && topic === 'nutrition'` | n/a | n/a | `engine/consultation.ts#advanceConsultationNight`, `#applyNutritionistAdvice` | source-verified |
+| Real action required | `spray_field` (gated), `fertilise_field`, `record_crop_plan`, `scout_field` | separate registry entries in `field-work.ts` | Only these handlers create work orders or write crop state | work orders / crop plan persisted separately | enabling hints from `consultEnablingTool` | separate cost postings on the real action | `tools/registry/field-work.ts#spray_field`, `#scout_field`, `#record_crop_plan`; `engine/crop-operations.ts` | source-verified |
+| Advice distinguishable from execution | `manage_consultation action=status` (a `suggestion` field) vs `get_observation` alerts (`replyState: 'ready'`) | n/a | `suggestion` is descriptive; the gate reads it but does not remove the separate tool | `suggestion`, `confidence`, `secondOpinion.cleared` persisted independently of any work order | advice alert says "advises <suggestion>; enabling tool <tool> (conflict disclosed)" | n/a | `engine/consultation.ts#consultationAlerts`, `#consultEnablingTool` | source-verified |
+| Fee alone changes nothing | n/a | n/a | `requestConsultation` posts ledger and returns; no other mutation | only the request record + ledger | pending alert | fee hits `professional_fees` and cash | `engine/consultation.ts#requestConsultation` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation action=request` -> record; reply later appears through `action=status` and observation alerts | SV |
-| Exact schema | `manage_consultation.inputSchema` lines 67-163; request alternatives 120-160; no argument can set a suggestion or confidence | SV |
-| Registration/availability | order 92.6, domain `observe`, phase `M/A/E`, no `available` predicate, no prerequisite (`registry.ts` 149, 1054-1088) | SV |
-| Handler | `tools/registry/consultation.ts#manage_consultation.invoke` cases `request` 174-210 and `status` 211-278 | SV |
-| Engine mutation (booking) | `requestConsultation` 367-586: appends `ConsultationRecord`, posts 15,000c, adjusts standing | SV |
-| Engine mutation (reply) | `advanceConsultationNight` 593-788: fills `confidence`, `suggestion`, `conflictNoted`, optional deliverables, appends `CONSULT_REPLY_READY` notices, adjusts standing | SV |
-| Scheduler/Night caller | `finance-system.ts` line 184, inside the Night-only finance composer (138-194) | SV |
-| Persisted state | `ConsultationRecord` (213-261) in `extendedSystems.consultations.requests` | SV |
-| Invariants | `assertConsultationState` (invariants-extra.ts 1565-1648) | SV |
-| Observation/alert | `consultationAlerts` pending/advice/expired entries; `alertObservation` fields; `CONSULT_REPLY_READY` notice mapped to `manage_consultation` (`observe-alerts.ts` 4501) | SV |
-| Ledger/NAV | only the fee; no settlement on reply | SV |
-| Downstream executor | `spray_field` (`field-work.ts` 370-465) remains gated by scouting, labels, resistance and stock | SV |
+1. **Book.** `requestConsultation` validates specialist/topic/brief/caps/cash,
+   then computes `briefQuality` and `arrival`, then posts
+   `professional_fees` debit / `cash` credit and writes the record. It returns
+   `{ id, costCents }` only.
+2. **Wait.** Nothing else reads the request until `advanceConsultationNight`
+   runs from the finance Night chain.
+3. **Resolve.** `advanceConsultationNight` draws on the isolated
+   `consult.reliability` RNG stream (`uniform(seed,'consult.reliability',clock.day,'reply:'+id,0)`),
+   computes `confidence = clamp(round((accuracy*briefQuality - bias + (draw-0.5)*0.2)*terms*1000)/1000, 0.3, 1)`,
+   chooses a suggestion from `CONFIDENT_CONSULT_SUGGESTIONS`, converts confident
+   `treat`/`change_plan` to `seek_second_opinion` for a conflicted crop/nutrition
+   specialist, and writes `conflictNoted: true`. No field/crop mutation.
+4. **Act.** The agent must still call `spray_field` (which re-checks
+   `sprayThresholdBlock`), `record_crop_plan`, or `scout_field`. So the advice is
+   a priced, noisy input to a separate decision, not a treatment.
+5. **Counter-case check.** The only advice-driven engine state change anywhere is
+   `applyNutritionistAdvice` (a herd ration change, scoped to `nutritionist`/
+   `nutrition`), and it rejects a crop consult. No path in `consultation.ts`
+   writes `fields`, `cropStand`, `pests`, or `inventory`.
 
-## Detail
+## Defects touching this stage
 
-The consultation is a receipt machine plus one gate. The reply is generated
-from `(seed, day, request id)` and the specialist's published constants; it
-reads no crop, pest, scouting, soil or weather value. The only state-derived
-inputs to the whole reply path are the vet's reputation terms and the
-accountant's tax/cash-flow artifacts. For the agronomist, none applies.
-
-The one consequential edge is `sprayThresholdBlock`: a fresh crop reply that
-is `seek_second_opinion`, below 0.6 confidence, or (legacy) a conflicted
-`treat`/`change_plan` refuses the spray booking until a second opinion is
-recorded. That edge is strictly negative - it can delay or block an action but
-can never enable one, because `spray_field` has no branch that treats a
-consult as permission.
-
-## Findings touching this stage
-
-- **AGR-AUD-01 (High)** - reply is state-independent.
-- **AGR-AUD-02 (High)** - no positive causal channel; `treat`/`change_plan`
-  unreachable for crop.
-
-## Not re-probed
-
-No dispatcher call and no Night tick was executed. The "no crop-state write"
-claim is a complete read of the two mutation functions, not a runtime trace.
+- None.

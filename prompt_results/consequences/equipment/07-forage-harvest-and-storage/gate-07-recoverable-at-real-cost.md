@@ -1,39 +1,32 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Gate question:** are re-cut, re-rake, re-bale/dry, move to better storage, test, feed supplement, repair/parts, custom hire and replacement reachable, bounded and charged once?
+**Verdict: Partial.** Repair, re-bale destination selection, testing, selling, supplemental feed purchase and replacement purchase are life-cycled and charged once. Re-cut/re-rake/re-bale, storage move and custom hire replacement do not exist as live recovery paths.
 
-**Verdict: Partially supported.**
+## Recovery comparison
 
-Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days. Runtime not re-probed.
+| Recovery | Public path | Cost / charge | Bounded? | Once? | Source symbol | Evidence |
+|---|---|---|---|---|---|---|
+| Re-mow a cut field | No re-cut/re-rake operation exists; a second `mow_forage` is blocked by `ALREADY_CONTAINED` while a non-baled windrow exists | n/a | no new windrow | `forageCutBlockReason` | `engine/forage.ts#forageCutBlockReason` | **not available** — only `rake_forage` (+2 quality) before baling |
+| Re-bale after a blocked bale | re-schedule `bale_forage` with a new `storageId` | storage cost `costCentsPerKg` | capacity gate | blocked notice requeues the order (`requeueBlockedWorkOrder`), `reverseWorkOrderCosts` | `engine/forage.ts#baleForage`, `engine/scheduler/index.ts` | source-verified |
+| Dry/move to a better storage | no tool path | — | — | — | — | **missing** (F13) |
+| Test | `manage_forage {action:'test', lotId}` | `FORAGE_TEST_COST_CENTS = 4500`, 3-day turnaround | pending cap `MAX_FORAGE_TESTS` | test sequence + `resultDay` | `engine/forage.ts#testForageLot` | source-verified |
+| Sell the lot | `sell_forage {product, quantity, lotId}` | cash + `crop_sales` | capacity/refusal gate | depletes inventory; syncs forage lot | `tools/registry/markets.ts#sell_forage`, `engine/markets.ts#sellSpotLot` | source-verified |
+| Feed the lot | `topUpWinterReserve` (Night) / herd feed | inventory book value transferred to reserve | integer kg | per Night | `engine/livestock-nutrition.ts#topUpWinterReserve` | source-verified |
+| Emergency feed purchase | Night budget closure | `NOMINAL_FEED_VALUE_CENTS_PER_KG` × kg, cash debit, inventory debit | cash-checked (`_UNFUNDED` notice) | `FORAGE-EMERGENCY-FEED-<year>` key | `engine/forage.ts#applyForageBudgetClosure` | source-verified |
+| Repair | `repair_machine {machineId}` | `repairQuoteCents` + `repairPartsDelayDays` + `repairDowntimeDays`; `partsStatus` | condition gain 20; `readyTick` | `workshopJobId`; once per breakdown | `engine/machinery.ts#repairMachine`, `#repairQuoteCents` | source-verified |
+| Replacement purchase | `buy_machine` (used immediate; new 0/7 d lead) | purchase + dealer quote; tier gate | lead/queue | idempotent order key | `tools/registry/machinery.ts#buy_machine` | source-verified |
+| Custom hire replacement | **no caller** for `quoteCustomHireReplacement` / `customHireWindowAvailable` / `customHireWindowCostCents`; `hire_contractor` `baling` is recorded-only | quoted `8,500¢/day + 900¢/ac` are unreachable | — | — | `engine/shop.ts#quoteCustomHireReplacement`, `engine/scheduler/work-orders.ts#customHireWindowAvailable` | **dead** (F7) |
+| Lay-up / winterize | `lay_up_machine` | `MACHINE_LAY_UP_COST_CENTS = 8,500` | one shed; requires free floor | `layUpRequested` cleared; `layUpYearIndex` | `engine/machinery-system.ts#applyMachineLayUp` | source-verified |
+| Clean implement | `clean_implement` | worker hours | till/plant only | hygiene record | `tools/registry/machinery-logistics.ts` | **not applicable to forage implements** (F9) |
 
-## Consequence record
+## Change outcome without minting
+- Baling refusal never mints a phantom lot; the refused `baleForage` returns `ok:false` and the scheduler requeues the order and reverses work-order costs (`reverseWorkOrderCosts`).
+- Testing revalues the lot by `rfv/100` (clamped 0.6–1.2) exactly once per result, normalizing by the prior factor so repeated tests cannot compound (F: `advanceForageNight`).
+- Combustion/spoilage losses reduce inventory and post `losses`/`inventory` once per Night; they never mint.
+- Emergency feed is the only mint, and it is a paid cash purchase once per crop year.
 
-| Recovery | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Re-rake | `manage_forage schedule operation=rake_forage` | Live windrow; acres must match cut acres | `forageToolEntries` | +2 quality | Scheduler completion | Windrow quality | Status windrows | Yes | None | Fuel/wear | `forage.ts:1340-1351` | source-verified |
-| Re-bale / salvage bale | `manage_forage schedule operation=bale_forage` | `ready`, or salvage when `rainHits >= 2` or `quality <= 60` | Same | Mints lot at salvage x0.7 quantity and x0.5 price; refuses >=22% | Scheduler completion | Lot + inventory | Blocked notice if refused | Yes | `STORAGE_FULL` | Storage cost; lot value | `forage.ts#baleForage` | source-verified |
-| Re-cut | `manage_forage schedule operation=mow_forage` next crop year | One cut per field per crop year | Same | New windrow | Scheduler completion | Field stamp | Cut window | Next season only | None | Fuel/wear | `forage.ts#forageCutBlockReason` | source-verified |
-| Dry / move to better storage | `manage_storage dry_batch` targets grain; no forage action exists | Hay is not a dryer lot; forage storage kind is fixed at bale | n/a | None | n/a | n/a | n/a | **Not reachable for forage lots** (F-07-05) | n/a | None | `registry-work-order-forage.ts` (no move/dry action); `forage.ts:1174` | source-verified |
-| Lab test | `manage_forage {action:'test', lotId}` | Live lot, held kg > 0, cash >= 4,500, pending < 24 | `testForageLot` | Test record; result after 3 days revalues lot by RFV factor | Labor Night pass | Tests, `testedRfv`, value | `pendingTests`, `labTurnaroundDays` | Yes, but repeatable per lot (F-07-18) | None | 4,500c each | `forage.ts#testForageLot` | source-verified |
-| Feed supplement / emergency feed | `manage_forage budget` then Night closure | Budget set, winter demand | `applyForageBudgetClosure` | Buys deficit once per crop year, posts inventory/cash | Labor Night pass | Emergency lots | Shortfall notice | Yes | None | Inventory/cash | `forage.ts:692-770` | source-verified |
-| Repair / parts | `repair_machine {machineId, ...}` | Machine owned/out of service | Repair tool | Quote, downtime, resume ids, condition gain | Machinery tick | Machine + ledger | Repair notices | Yes | None | Parts/labour ledger; NAV | `machinery.ts#machineRepairQuote`; `machinery-system.ts#completeReadyRepairs` | source-verified |
-| Custom hire / replacement | Repair result quote; Night alert | Quote only | `quoteRepairReplacementCover` | None | Shop readout | None | `shop:replacement:<machine>` | **No action spends it** (F-07-10) | n/a | None | `shop.ts:592-718` | source-verified |
-| Storage cleanup | None | Helper not registered | `cleanStorageStructure` | None | None | n/a | Notice text only | **Not reachable** (F-07-09) | n/a | None | `infrastructure-assets.ts:2209` | source-verified |
-
-## Bounded and once-only
-
-- Forage bale storage cost is charged once at bale time (`pay` with the `storage` account, `forage.ts:1185-1192`).
-- Lab tests are bounded in count (24 pending) but the same lot can be tested repeatedly; each resolved test re-multiplies `valueCentsPerKg` (F-07-18).
-- Repair posts through one `machineRepairQuote` (`partsCents + labourCents`) and resumes persisted order ids once.
-- Emergency feed purchase is once per crop year keyed by notice id; the guard depends on notice retention (F-07-16).
-
-## Per-asset decisions
-
-- **Baler:** repair, salvage bale, test and supplement work; custom hire does not settle; storage move does not exist.
-- **Forage cutter:** repair, re-cut next season, re-rake.
-- **Roller:** repair only; a repeated roll cannot double-dip (single-use stamp).
-- **Mulcher:** repair; recalibration is charged but has no effect.
-
-## Notes
-
-The recovery half of the prompt is the thinnest area: three named recoveries (move to better storage, storage cleanup, custom-hire replacement) have no settling path, and testing is not once-per-lot.
+## Gaps
+- F13: no storage-move tool. A bale's `storageId` can only be chosen at bale time; once baled it is fixed.
+- F7: custom hire cannot preserve the cut window after breakdown; replacement is the only option.
+- F9: no cleaning seam between crops for mower/baler/mulcher.
+- F1/F3/F4: paying for implement calibration does not change the baler/mower/mulcher outcome (baler over-charges always; mower/mulcher do nothing).

@@ -1,0 +1,11 @@
+command: bun probes/probe-04-wear-service.seed1.ts   (seed 1, 2026-12-29; fixture sets conditionPct=2 to reach wear-out quickly)
+
+N1-cond2 cond 1 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_MAINTENANCE,AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+N2-cond1 cond 0 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+N3-cond0 cond 0 exec [{"r":"R-feed","a":false,"why":"no_execution_seam"},{"r":"asset:AUTO-ASSET-1","a":false,"why":"no_enabled_rule"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_RULE_ADVISORY,AUTOMATION_EXECUTED,AUTOMATION_EXECUTED
+N4-worn cond 0 exec [{"r":"R-feed","a":false,"why":"no_execution_seam"},{"r":"asset:AUTO-ASSET-1","a":false,"why":"no_enabled_rule"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_RULE_ADVISORY,AUTOMATION_EXECUTED,AUTOMATION_EXECUTED
+status service {"assets":[{"assetId":"AUTO-ASSET-1","kind":"auto_feeder","conditionPct":0,"serviceDue":true,"wornOut":true,"serviceCostCents":180000,"enablingTool":"service_automation","serviceDueDay":5}],"serviceDueCount":1,"wornOutCount":1,"lowestConditionPct":0,"nextServiceCostCents":180000}
+status alerts [{"code":"AUTOMATION_ASSET_WORN_OUT","id":"automation:condition:worn:0:5:AUTO-ASSET-1","message":"Automation asset AUTO-ASSET-1 (auto_feeder) is worn out; service_automation restores it for 180000 cents","enablingTool":"service_automation","assetId":"AUTO-ASSET-1","conditionPct":0}]
+service at 0 -> OK {"assetId":"AUTO-ASSET-1","costCents":180000,"conditionBefore":0,"conditionAfter":100,"serviceDueThresholdPct":10,"annualMaintenanceCents":180000}
+service at 100 -> PRECONDITION_FAILED {"assetId":"AUTO-ASSET-1","reason":"NO_REPAIR_NEEDED","conditionPct":100,"annualMaintenanceCents":180000}
+N5-serviced cond 99 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED

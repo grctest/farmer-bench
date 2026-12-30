@@ -1,43 +1,71 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Persona: solo owner-operator, no employees. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
-Verdict: **Fully functional** (one owner, no crew view needed; one recovery-discoverability gap recorded as F-07).
+**Scope:** `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`,
+`get_profit_levers`; what the solo owner can see without a crew view (hours, fatigue, payable
+wall, queue state, resume conditions, next enabling tools).
 
-## Scope
-
-Can the owner see, before acting, the day's working hours, fatigue, cash/payable wall, work-order queue and resume state, and the next enabling tool - without any crew view? Public tools checked: `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`, `get_profit_levers`.
+**Stage status: Functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_observation` | `src/farmbench/tools/registry/observe.ts:316`, order 0, phase `*`, read-only | `invoke` -> `buildObservation(state, options)` | none (read) | reads scheduler/capacity/wellbeing state | reads `FarmState` only | full observation | `finance.navCents` via `terminalNavCents` | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Exposed | `get_action_capacity` | `src/farmbench/tools/registry/scheduler.ts:194`, order 9, phase `*` | `invoke` builds capacity readout | none (read) | derives `capacityResourcesForState` + `crewSlotsAfterReserves` | reads clock/wellbeing/fleet/work orders | publishes `ownerHours*`, `ownerStatus`, `pausedOrders[].predictedClearTick` | none | `src/farmbench/engine/scheduler/capacity.ts#capacityTruthView` | source-verified |
-| Exposed | `get_owner_status` | `src/farmbench/tools/registry/observe.ts:1699`, order 71, phase `*` | `ownerStatusPayload({wellbeing})` | none (read) | wellbeing seam | reads `extendedSystems.wellbeing` | score/band/slip/rest recommendation/hours worked | none | `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload` | source-verified |
-| Exposed | `get_work_orders` | `src/farmbench/tools/registry/observe.ts:450`, order 3, phase `*`, read-only | paged `optionalPage(state, input, state.workOrders)` | none (read) | scheduler owns the queue | reads `state.workOrders` | cursor/limit 200 | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified |
-| Exposed | `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21`, order 151.5, finance domain, phase `*`, read-only | `visibleValidatedProfitOpportunities` + `fullOpportunityReport` | none (read) | none | reads state/catalog | levers with `tool`/`requires` | advisory band marked `settlementAuthority: false` | `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | source-verified |
-| Reachable | all five | all five entries declare phase `*` and no `available` predicate, so they are admitted every phase (reflection included for read-only entries); livestock-only gating is irrelevant | - | - | - | - | - | - | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Effective | hours/fatigue | `get_action_capacity` spreads `ownerHoursForState` and `ownerStatusPayload` | - | - | - | `workedHoursToday`, `fatigue`, `sleepDebt`, `stress` | budget 10 h, cap 12 h, 1.5x band | none | `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`; `src/farmbench/engine/wellbeing-system.ts#SUSTAINABLE_DAILY_HOURS` | source-verified |
-| Effective | payable wall | `Observation.cashFlow` from upcoming obligations; high-severity finance alert when payables exceed cash | - | - | Night obligations feed the same items | scheduled/payable state | `cashFlow`, finance alert | read-only projection | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | committed-artifact (lat.md) |
-| Observable | solo crew hint | `buildObservation` publishes `crewHint: crewStrategyHint(state)` | - | - | - | - | text: `crew: 0 hired; a solo run is viable - hire_worker and delegation are optional` | none | `src/farmbench/engine/labour-management.ts#crewStrategyHint` | source-verified |
-| Recoverable | next enabling tool | notices/alerts carry `enablingTool`; `pausedOrders` carry `predictedClearTick` | - | - | - | - | `get_owner_status` carries **no** recovery hint (F-07) | none | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified |
+| Gate | Check | Source evidence | Class |
+|---|---|---|---|
+| Exposed | Single `get_observation` entry, `phase: '*'` | `src/farmbench/tools/registry/observe.ts:328` | source-verified |
+| Exposed | `get_action_capacity`, `phase: '*'` | `src/farmbench/tools/registry/scheduler.ts:194` | source-verified |
+| Exposed | `get_owner_status` (`order 71`, `phase: '*'`, inferred read-only by `isReadOnlyTool`) | `src/farmbench/tools/registry/observe.ts:1814`, `src/farmbench/tools/registry-types.ts:131` | source-verified |
+| Exposed | `get_work_orders` (`order 3`, `phase: '*'`, `readOnly: true`) | `src/farmbench/tools/registry/observe.ts:507` | source-verified |
+| Exposed | `get_profit_levers` (`phase: '*'`, `readOnly: true`) | `src/farmbench/tools/registry/profit-levers.ts:21` | source-verified |
+| Reachable | `availableToolsForState` has no domain prerequisite / `available` predicate on these five | `src/farmbench/tools/registry.ts:1092` | source-verified |
+| Reachable | All five are admitted (`placeholder !== true`, `agentSafe !== false`) | `src/farmbench/tools/registry.ts#isAgentAdmitted` | source-verified |
+| Executed | `get_observation` → `buildObservation` builds `owner`, `cashFlow`, `workOrders`, `alerts`, `deadlines`, `opportunities`, `capacity` | `src/farmbench/engine/observe.ts:5509`, `:6521`, `:6040` | source-verified |
+| Executed | `get_action_capacity` spreads `ownerHoursForState(state)` and `ownerStatusPayload` | `src/farmbench/tools/registry/scheduler.ts:287`–`338` | source-verified |
+| Executed | `get_work_orders` returns the persisted `state.workOrders` rows | `src/farmbench/tools/registry/observe.ts:515`–`531` | source-verified |
+| Executed | `get_profit_levers` → `visibleProfitOpportunities` → `validateRegisteredToolReference` | `src/farmbench/engine/profit-opportunities.ts:1045`, `:151` | source-verified |
+| Effective | Observation `owner` combines `ownerStatusPayload` + `ownerHoursForState` (budget, used, cap, overtime band) | `src/farmbench/engine/observe.ts:6518`–`6542`; `src/farmbench/engine/scheduler/capacity.ts:562` | source-verified |
+| Effective | `capacity` block carries `crew`, `effectiveCrew`, `schedulableCrew`, `bindableCrew`, `machines`, `trucks`, `queued`, `pausedOrders` | `src/farmbench/tools/registry/scheduler.ts:264`–`338` | source-verified |
+| Effective | `cashFlow` payable wall is built from `obligations` + `scheduled` every round | `src/farmbench/engine/observe.ts:4865` area, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
+| Observable | Paused/queued/proposed orders surface as `work_order` alerts with `enablingTool`; `carryover` names `autoCancelDays` and `nextEnablingTool` | `src/farmbench/engine/observe-views.ts:7465`–`7540`; `src/farmbench/engine/observe.ts:5212`–`5250` | source-verified |
+| Observable | `get_work_order_resume` pre-validates a paused order against real state | `src/farmbench/tools/registry/scheduler.ts:1181`–`1245` | source-verified |
+| Observable | `get_profit_levers` validates every advertised tool via the registered-name choke | `src/farmbench/engine/enabling-tool-integrity.ts:152` | source-verified |
+| Settled/durable | Read-only; no state mutation | handlers return the same `state` | source-verified |
+| Repeatable | Phase `'*'` means every phase/reflection can call them | `isToolAvailableInPhase` | source-verified |
 
-## Full trace
+## Complete trace
 
-1. **Session opens at morning, day 1, phase M.** `initialClock()` is `{yearIndex:0, day:1, phase:'morning', ticks:0}` (`src/farmbench/engine/clock.ts#initialClock`). For a fresh solo farm `state.labour` is absent and `state.livestock` holds the opening layer herd (60 head, `H-001`), so `hasDomain(state,'livestock')` is true and livestock tools are visible from day 1.
-2. **`get_observation`** is admitted by phase `*` and read-only status; the handler returns `buildObservation`. The observation carries `capacity` (derived from `capacityResourcesForState` + `phaseCapacity`), `owner` (from `ownerStatusPayload` plus `ownerHoursForState`, span 1/8), `crewHired: 0`, the honest `crewHint`, `workOrders`, `alerts`, `deadlines`, `notices`, `cashFlow`, `pendingInputs`, `fields`, `finance` (cash, debt, line, NAV) and `settlementBasis`. No crew view is required: `readiness.crew` is empty and every solo-relevant number is top-level.
-3. **`get_action_capacity`** returns the same reserve math the scheduler uses: `capacityResourcesForState` gives `crew: 1`, serviceable `machines`, truck slots from the serviceable `grain_truck` fleet, `nightLights` from the installed lighting control, `fatigueMultiplier` from wellbeing, plus `ownerHoursBudget/Used/Cap/OvertimeMultiplier/OvertimeHours`, `ownerStatus`, `schedulableCrew`, `boundMachines`, `queued`, `active`, `pausedWeather` and per-paused-order `predictedClearTick`. This is the solo owner's primary planning read.
-4. **`get_owner_status`** returns score, band, slip rate, `restDayRecommended`, hours worked, fatigue, stress and sleep debt. It does not return the hours budget, cap or remaining hours, and it names no enabling tool; the recovery path (stop working / advance a day) is not disclosed there. `get_action_capacity` covers the missing hour fields (F-07).
-5. **`get_work_orders`** pages the persisted queue (cursor/limit, max 200). Terminal orders are filtered only from the observation projection, not from this tool, so history stays readable.
-6. **`get_profit_levers`** resolves the full lever catalog through `visibleValidatedProfitOpportunities`; each lever carries `tool` and `requires`, and the optional advisory band is explicitly marked `settlementAuthority: false`. `bootstrap_crew` (hire_worker) and contractor levers are listed but are just suggestions - the solo persona can ignore them and still see crop/sale/storage levers.
-7. **Enabling-tool integrity.** `validateRegisteredToolReference` is applied to every opportunity before it is published in the observation (`src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`), and legacy hint names resolve through `ENABLING_TOOL_NAME_ALIASES`. A solo agent is therefore never pointed at a phantom tool.
-8. **No hidden state.** Every number above is derived from `FarmState` (read-only handlers return the same state object); nothing is caller-forged. The observation's projections are labelled `advisory-projection`/`advisory-forecast` and excluded from settlement (`ObservationBasis`, `settlementBasis.persistedIds`).
+| Element | Detail |
+|---|---|
+| Public tool / action | `get_observation` (`action: get`), `get_action_capacity` (`action: capacity`), `get_owner_status` (`action: get_owner`), `get_work_orders` (`action: get_work_orders`), `get_profit_levers` (`action: get_profit_levers`) |
+| Schema | All are `phase: '*'`; `get_work_orders` accepts `cursor`/`limit` (max 25); `get_profit_levers` accepts `focus`; the rest take `{}`-compatible args; `dry_run` rejected on the `observe` domain (`DRY_RUN_DOMAINS` excludes `observe`) |
+| Registration / availability | `observeToolEntries`, `schedulerToolEntries`, `profitLeversToolEntries`; no `available` predicate; `availableToolsForState` applies phase + `isAgentAdmitted` only |
+| Dispatcher | `invokeTool` → `invokeToolCore` (guard order `ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPTCY → PHASE_NOT_ALLOWED → LIMIT_REACHED`) |
+| Handler | read-only projections; `get_observation` calls `buildObservation(state, options)`; `get_owner_status`/`get_wellbeing_status` call `ownerStatusPayload` |
+| Engine mutation | none (read-only) |
+| Scheduler / Night caller | observation is also rebuilt by the provider loop each round; `cashFlow` reads Night obligations; `resumeTelemetry` is written by the scheduler |
+| Persisted state & invariants | reads `state.workOrders`, `extendedSystems.wellbeing`, `finance`, `obligations`, `scheduled`; `assertStateInvariants` validates the underlying seams (`invariants.ts:256`) |
+| Observation / alert | owner hours + fatigue + stress + sleepDebt; `cashFlow` payable wall; `workOrders` list; `carryover` block; `opportunities` truncated to `MAX_OBSERVED_OPPORTUNITIES` (8) |
+| Ledger / NAV | `finance.cashCents`, `navCents` on observation (terminal-basis rule) |
+| Source symbol | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`, `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` |
+| Evidence class | source-verified |
 
-## Defects and notes
+## Gaps found in this stage
 
-- **F-07 (Medium):** `get_owner_status` publishes `restDayRecommended` but no hours remaining, cap or recovery/enabling tool, and there is no owner rest tool (`rest_worker` is hired-hand-only, `src/farmbench/tools/registry/labor.ts:817-861`). `get_action_capacity` compensates, so the stage passes, but an agent that starts from `get_owner_status` alone cannot discover how to recover.
+1. **`get_owner_status` does not publish the owner-hour cap or remaining hours (SOLO-02, Low).**
+   It returns `score`, `band`, `slipRate`, `restDayRecommended`, `hoursWorked`, `fatigue`,
+   `stress`, `sleepDebt` (`wellbeing-system.ts:381`), while `get_action_capacity` and the
+   observation `owner` block include `ownerHoursBudget`, `ownerHoursUsed`, `ownerHoursCap`,
+   `ownerOvertimeMultiplier`, `ownerOvertimeHours`. A solo agent that reaches for the most
+   obviously named tool gets raw hours worked but not the cap it is compared against.
+2. **Paused-owner recovery alert text is crew-oriented (SOLO-04, High) — see Stage 5.**
+   It is emitted from the same observation layer this stage depends on.
 
-## Residual risk
+## Gate summary
 
-- The `cashFlow`/payable-wall and alert projections were verified by symbol and lat.md contract, not by executing a session; their exact runtime shape is not re-probed.
-- Seed `1` was not run, so opening values are read from source, not from a live observation.
+- **Exposed:** yes (single registry entry each).
+- **Reachable:** yes (phase `*`, no prerequisite, no crew view required).
+- **Executed:** yes (read handlers; no mutation).
+- **Effective:** yes for observation/capacity; partial for `get_owner_status`.
+- **Observable & recoverable:** yes for queue state and resume conditions via `carryover` +
+  `get_work_order_resume`, with the SOLO-04 recovery-text defect.
+- **Settled & durable:** n/a (reads).
+- **Repeatable & economical:** free reads; repeatable in every phase.
+

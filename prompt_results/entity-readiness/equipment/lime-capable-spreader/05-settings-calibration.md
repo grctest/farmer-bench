@@ -1,36 +1,82 @@
-# Stage 5 — Settings and calibration (`spread` is not a bogus overdue interval)
+# Stage 5 — Settings and calibration: best and worst
 
-**Stage verdict: Fully functional.** Evidence: source-verified. No runtime probe.
+**Status: Partially functional (source-verified).** There is no bogus overdue
+spreader calibration interval: `CALIBRATION_KINDS` contains no `spreader`.
+Calibration consequences are live for sprayer, planter/till and tyres. A
+mis-set rate or overlap for the spreader is **visible before tonnage is consumed
+for lime** (pre-consumption `expectedPhDelta` + `tonsPerAcre`), but the
+**fertilizer** spreader uniformity is caller-claimed rather than derived from
+condition (F01).
 
-`CALIBRATION_KINDS` has no `spreader` entry, so a spreader never gets an invented overdue interval; published intervals are planter 365, sprayer 180, combine 365, tyres 365 (plus five other kinds). `applyCalibrationConsequences` changes state for genuine sprayer/planter/till/baler breaches. For lime, width and rate are locked at booking and `expectedPhDelta` is disclosed before tonnage is spent, while tyre pressure is handled only through the shared `tyres` kind where exposed.
+## Calibration authority
+
+- `CALIBRATION_KINDS` (`src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`):
+  `planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer,
+  thermostat, milking_parlor, mower, baler, mulcher`.
+- `CALIBRATION_INTERVAL_DAYS`: planter 365, sprayer 180, combine 365, tyres 365,
+  cultivator_depth 365, irrigation 180, tmr_mixer 180, thermostat 180,
+  milking_parlor 180, mower 365, baler 365, mulcher 365. No spreader entry exists,
+  so no spreader can appear as an overdue calibration.
+- `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts`)
+  validates `kind` against `CALIBRATION_KINDS`, then against
+  `calibrationKindsForMachine(machine, context)`; for the spreader row
+  (`kind: 'spreader'`) the mapping returns `[]`, so a calibration request is
+  refused `CALIBRATION_NOT_APPLICABLE` with `validKinds: []` and the reason
+  "this implement has no calibration routine". Gated by `MACHINE_LAID_UP` and
+  `FROZEN_GROUND`.
+- Tyre pressure and width/rate arguments are present on work orders
+  (`implementWidthM`, `speedKmh`, `tyrePressureKpa` via configure) and are
+  derived from the catalog where published.
+
+## `applyCalibrationConsequences`
+
+- Runs every tick (`src/farmbench/engine/machinery-system.ts`, called in the
+  machinery pass, always, on every phase). It handles:
+  - uncalibrated `sprayer` → over-application cash waste + drift notice,
+  - uncalibrated `planter` → population/emergence penalty persisted into the
+    stand via `crop-completion`,
+  - `till` → tyre/depth uplift,
+  - soft tyres raised burn in the fuel draw.
+- It does **not** have a spreader branch: a worn/uncalibrated spreader is not a
+  calibration consequence; for fertilizer the penalty is chosen by the caller
+  through `spreaderUniformityOutcome` (`plannedRateLbPerAcre`, caller
+  `uniformityPct`, `wornSpreader`, `calibrationDaysAgo`). The helper's own doc
+  says "Persisted machine condition (worn spreader, stale calibration) is the
+  authority", yet `createFertilizerWorkOrder` never resolves `spreaderId` to a
+  machine to read `condition` or `calibrationDays`. It is therefore
+  caller-controlled (F01).
+- Lime does not run `spreaderUniformityOutcome` at all; its rate response is
+  fixed by `applyLime` and the persisted `tonsPerAcre`.
+
+## Best / worst
+
+- **Best:** clean tractor and spreader, operator with adequate skill, in-season
+  weather, `incorporationPlanned: true` (full credit) on an acidic field,
+  rate from `limeAdvice.tonsPerAcre`; response echoes `expectedPhDelta`.
+- **Worst (visible):** for lime a mis-set rate shows up as a different
+  `expectedPhDelta` and `tonsPerAcre` in the booking response before tonnage is
+  consumed. For fertilizer a mis-set `uniformityPct`/`wornSpreader` is echoed
+  back in `warnings`; a caller can hide a worn spreader by omitting the flag.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/machinery-logistics.ts#calibrateToolEntry`; `engine/calibration.ts#CALIBRATION_KINDS` | source-verified | `calibrate_equipment` requires a catalog-applicable kind; no `spreader` kind exists. |
-| Reachable | Pass | `machinery-system.ts#applyCalibrationConsequences` (1215–) | source-verified | Runs on the tick for active/complete orders with persisted `calibrationDays`. |
-| Executed | Pass | `applyCalibrationConsequences` sprayer/planter/till/baler branches | source-verified | Over-application waste debits `crop_protection` and posts a notice; planter emergence notice. |
-| Effective | Pass | `applyLime` expected-pH calculation in `createLimeWorkOrder` (205–211) | source-verified | Mis-set rate visible as `expectedPhDelta` and a warning before tons spent; rate locked at completion. |
-| Observable/recoverable | Pass | `get_machinery_status` `calibrationDays`, `CALIBRATION_STATUS` notice enabling tool `calibrate_equipment` | source-verified | No phantom spreader due date; tyres/sprayer/planter dues disclosed. |
-| Settled/durable | Pass | `applyCalibrationConsequences` ledger posts once via once-keyed notices | source-verified | No double charge. |
-| Repeatable/economical | Pass (technical) | `calibrationOverdue` (calibration.ts 162–174, 298–319) | source-verified | Intervals state-derived; economics not claimed. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `calibrate_equipment`, `configure_machine` (tyrePressureKpa, implementWidthM), work-order setting args | source-verified |
+| Reachable | `CALIBRATION_KINDS` has no spreader; `calibrationKindsForMachine` empty for spreader | source-verified |
+| Executed | `applyCalibrationConsequences` called on every machinery tick | source-verified |
+| Effective | spray/planter/till consequences persist; **spreader outcome not machine-derived** | source-verified |
+| Observable | `CALIBRATION_NOT_APPLICABLE` carries `validKinds`; `warnings` on `fertilise_field`; `expectedPhDelta` on `apply_lime` | source-verified |
+| Settled | planter population persists via crop completion; sprayer cash posts | source-verified |
+| Repeatable | deterministic per tick | source-verified |
 
-## Complete trace
+## Finding
 
-- **Public tool/action + exact schema.** `calibrate_equipment` (machinery/logistics, `calibrate`, `M/A/E`) requires `kind` ∈ `CALIBRATION_KINDS`; `apply_lime` schema exposes `tonsPerAcre` and `incorporationPlanned` but no spreader calibration kind; `get_machinery_status` reads `calibrationDays`.
-- **Registration and availability.** `calibrateToolEntry` is concatenated into `machineryToolEntries` (registry/machinery.ts 1944); catalog-applicable kind gate at `machinery-logistics.ts#calibrateToolEntry`.
-- **Handler.** `calibrate_equipment` validates the kind against `MACHINE_FACTORY_OPTIONS`/catalog and stamps `calibrationDays[kind]`; `createLimeWorkOrder` computes `expectedPhDelta = round((applyLime(soil, effectiveRate).ph - soil.ph)×1000)/1000` with `effectiveRate = incorporationPlanned ? rate : max(0.05, rate×0.3)` and returns `workingWidthM` from the catalog.
-- **Engine mutation.** `engine/calibration.ts#CALIBRATION_KINDS` (39–52), `#CALIBRATION_WORKER_HOURS` (58–73), `#CALIBRATION_INTERVAL_DAYS` (76–89: planter 365, sprayer 180, combine 365, tyres 365), `#calibrationOverdue` (162–174, 298–319), `#SOFT_TYRE_FUEL_UPLIFT_PCT`/`#tyreFuelUpliftPct` (277, 353); `machinery-system.ts#applyCalibrationConsequences` (1215–).
-- **Scheduler/Night caller.** `createMachinerySystem` calls `applyCalibrationConsequences(next, clock, seed)` at line 665 on every tick; tyre fuel uplift feeds the fuel draw at 386–408.
-- **Persisted state and invariants.** `machine.calibrationDays` map; `order.effectData` rate/width; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `CALIBRATION_STATUS`, `SPRAYER_UNCALIBRATED`, `PLANTER_UNCALIBRATED`, `TYRES_UNCALIBRATED` notices with enabling tool `calibrate_equipment` (`observe-alerts.ts` 4429–4434); `expectedPhDelta`/`workingWidthM` in the `apply_lime` result.
-- **Ledger/NAV settlement.** Genuine sprayer breach posts a balanced `crop_protection`/`cash` waste entry; no spreader-specific charge exists or is needed.
-- **Exact source symbols.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`; `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` (201–268); `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`.
-- **Evidence class.** source-verified.
-
-## Findings / resolved
-
-- No open finding in this stage. The only spreader-adjacent limitation (no per-pass hopper cap) is Stage 6 / LIME-01.
-
-Back to the [pack index](README.md).
+**F01 (High):** `src/farmbench/engine/nutrient-timing.ts#spreaderUniformityOutcome`
+plus `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` make
+the worn-spreader rate penalty a caller claim. Fix: resolve the bound spreader
+from `spreaderId`/`configuredAttachmentId` and derive `wornSpreader` and
+`calibrationDaysAgo` from `machine.condition`/`machine.calibrationDays`; echo
+caller values as `ignoredArgs`. Positive regression: condition 45 gives the 62%
+uniformity band regardless of caller flags. Negative regression: passing
+`wornSpreader: false` with a worn machine must not restore 95%.

@@ -1,70 +1,61 @@
-# Rankability and minimum-sample audit
+# The rankability-min-sample farmer
 
-Prompt: `prompts/extra-prompts/validity/07-rankability-min-sample-farmer.md`
-Repo: `/workspace/farmer-bench`
-Lens: only rankable outcomes enter leaderboards, and small samples cannot be
-published as strong results.
-Date: 2026-12-17
+Audit of FarmBench's rankability allowlist and minimum-ranked-sample gate:
+only clean `completed`/`bankrupt` outcomes enter a leaderboard, and fewer than
+`MIN_RANKED_ATTEMPTS = 5` ranked samples cannot be published as a strong result.
 
-## Method
+Prompt: `prompts/extra-prompts/validity/07-rankability-min-sample-farmer.md`.
+Audit date: 2026-12-29. Re-derived from the current tree with fixed-seed
+`--seed 1` dispatcher/CLI probes.
 
-Static audit. Per the operator constraints, no test suite, benchmark or
-365-day season was executed. Evidence is a file/symbol pair plus its live
-caller chain, or a documented absence of one (grep over `src/`). The
-fixed-seed `--seed 1` probe the prompt allows was replaced by that static
-chain form, which the prompt explicitly permits. The only committed runtime
-artifact cited is `docs/reference/scripted-year-baseline.json`, which is
-read, not regenerated.
+## Overall verdict
 
-Reading scope: every non-test `lat.md` doc file (not `plans/`, `deferred/`,
-`tests/`, `.cache/`) plus root `README.md`. Source and test files were read
-only to trace the claims.
+**Fail — blocking.** The rankability slice is structurally implemented
+(`isRankable`, `RANKABLE_OUTCOMES`, `shouldExcludeFromRanking`,
+`MIN_RANKED_ATTEMPTS`, `isSmallRankedSample`, `buildLeaderboard`,
+`replaceHarnessFailedAttempt`, V10), but it cannot be exercised end-to-end on a
+real scored run. `NavBreakdownSchema` in `src/farmbench/runner/results.ts` is
+missing two published NAV buckets (`fieldTileNavCents`,
+`npcCapacityAdjustmentCents`) that `scoreFarmRun` emits, so
+`validateRunResultRecord` rejects every real score card. Every season attempt
+therefore ends as `harness_error` at zero simulated days, no result card is
+written, and the season evidence step aborts on the missing `results/`
+directory. The minimum-sample rule itself is a real hard gate (not merely an
+annotation) on the leaderboard-publication and `publish` paths, but the season
+release report never emits a V10 verdict, and five replicates on one committed
+seed are collapsed into a single sample.
 
-## Documents
+## Stage results
 
-| # | Stage | File |
-|---|-------|------|
-| 1 | Orientation: rankable outcomes and the minimum ranked sample | `01-orientation.md` |
-| 2 | Outcome classification through the exposed helpers | `02-outcome-classification.md` |
-| 3 | Exclusion check: excluded, not merely flagged | `03-exclusion-check.md` |
-| 4 | Failed-attempt handling and same-seed replacement | `04-failed-attempt-handling.md` |
-| 5 | Leaderboard build consumes only rankable outcomes | `05-leaderboard-build.md` |
-| 6 | Small-sample probe: block or annotation? | `06-small-sample-probe.md` |
-| 7 | Strong-claim check for a small sample | `07-strong-claim-check.md` |
-| 8 | Evidence and settlement over a 365-day year | `08-evidence-and-settlement.md` |
+| Stage | Result | Evidence |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Partial — tool readout exists, list of rankable outcomes not exposed | `source-verified`, `runtime-probed`, `docs-verified` |
+| [02 Outcome classification](02-outcome-classification.md) | Works for outcomes; delegated-review exclusion is unreachable in production | `source-verified`, `runtime-probed` |
+| [03 Exclusion check](03-exclusion-check.md) | Works — excluded outcomes are filtered, not just flagged | `source-verified`, `runtime-probed` |
+| [04 Failed-attempt handling](04-failed-attempt-handling.md) | Works — harness failures are replaceable only on the same seed; replacement can rank | `source-verified`, `runtime-probed` |
+| [05 Leaderboard build](05-leaderboard-build.md) | Works against valid records; blocked in reality by the score-card schema defect | `source-verified`, `runtime-probed` |
+| [06 Small-sample probe](06-small-sample-probe.md) | Hard block on publication paths; annotation on advisory boards; replicates collapse | `source-verified`, `runtime-probed` |
+| [07 Strong-claim check](07-strong-claim-check.md) | V10 stops a small board on `publish`; season `validity.json` omits V10; `--board`-only V10 is self-referential | `source-verified`, `runtime-probed` |
+| [08 Evidence and settlement](08-evidence-and-settlement.md) | Fixed-seed 365-day seasons produce only harness-error manifests; no ranked year exists | `source-verified`, `runtime-probed` |
 
-All findings, their live-caller chains and file/symbol-level fixes are
-collected in `findings-and-fixes.md`.
+## Report contents
 
-## Finding counts
+- [verification.md](verification.md) — evidence classes, probe commands, source anchors, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- Stages: [01-orientation.md](01-orientation.md), [02-outcome-classification.md](02-outcome-classification.md), [03-exclusion-check.md](03-exclusion-check.md), [04-failed-attempt-handling.md](04-failed-attempt-handling.md), [05-leaderboard-build.md](05-leaderboard-build.md), [06-small-sample-probe.md](06-small-sample-probe.md), [07-strong-claim-check.md](07-strong-claim-check.md), [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- Probes: `probes/probe-rankability-surface.seed1.*`,
+  `probes/probe-leaderboard-min-sample.seed1.*`,
+  `probes/probe-replace-harness-attempt.seed1.*`,
+  `probes/probe-result-card-schema.seed1.*`,
+  `probes/probe-season-cli.seed1.out`,
+  `probes/probe-season-year.seed1.out`,
+  `probes/probe-publish-small-board.seed1.out`
 
-| Severity | Count |
-|----------|-------|
-| Critical | 0 |
-| High | 4 |
-| Medium | 8 |
-| Low | 7 |
+## Method and limitation
 
-## Headline conclusions
+- Evidence classes: `source-verified`, `runtime-probed` (fixed-seed 1 dispatcher and CLI probes), `docs-verified` (`lat.md/scoring.md#Rankability and validity gates`, `lat.md/season-workflows.md`, `README.md`).
+- A full 365-day live dispatcher year was not run because the P0 schema defect
+  aborts every attempt before day 1; a fixed-seed 1/2 365-day CLI season probe
+  confirms the abort (`probe-season-year.seed1.out`). See
+  [verification.md](verification.md).
 
-- The rankability predicate itself is real and is used by manifests,
-  season reports, orchestration medians, the human baseline and the
-  dashboard: `RANKABLE_OUTCOMES` only admits `completed`/`bankrupt`, and a
-  failure class always excludes.
-- The *hard* minimum-sample gate exists in two places only: `buildLeaderboard`
-  with `{ publication: true }` and validity gate V10. The default
-  `buildLeaderboard` call, the `leaderboard` CLI and the dashboard all
-  annotate `smallSample` instead of blocking, and the web client never renders
-  the flag.
-- The harness-failure replacement path is documented as a close-time
-  requirement but is not wired in the shipped season path:
-  `replaceHarnessFailedAttempt` has no production caller and
-  `assertSeasonCloseable` only runs when `archiveContentReader` is supplied,
-  which the CLI never does.
-- V2's same-seed replacement check keys on `outcome.status`, while a real
-  harness failure is recorded as `outcome: agent_failure` +
-  `failureClass: harness_error`; the gate therefore cannot see the case it is
-  meant to enforce.
-- V10's "independent" recount is performed on the same caller-supplied
-  `--board` file that supplies the submitted count, and that file is not bound
-  to the season manifest.

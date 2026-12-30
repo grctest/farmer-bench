@@ -1,0 +1,52 @@
+{
+  "seed": "1",
+  "rawObservationHash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+  "projection": {
+    "full": {
+      "hash": "ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279",
+      "differsFromRaw": false
+    },
+    "noisy": {
+      "hash": "1e30d3aa89ece92880339fbafa9223a444791fd1c0719312201939c72ad73350",
+      "differsFromRaw": true,
+      "observabilityField": {
+        "level": "noisy",
+        "reportKey": "c4dfab521ff26300f9a501d2c169e0ee7ea039f2e98317932f6f71726feecc20",
+        "notes": [
+          "Field moisture, temperature, GDD and herd readings carry published noise bands.",
+          "Alerts may be ambiguous; confirm with a scouting visit before irreversible actions."
+        ]
+      }
+    },
+    "delayed": {
+      "hash": "51a67aeadb297994cc635729491d33e1f5bd961e8c4ed531900cfdd4da11efb3",
+      "differsFromRaw": true,
+      "observabilityField": {
+        "level": "delayed",
+        "reportKey": "b06c5f6a8251d1c196c01f1d0f9296a7604d8a6725ad17c252c5f7f83e910f76",
+        "notes": [
+          "Current-day postings and events are withheld until the next day close.",
+          "Current-day notices are delayed by one day; earlier records remain complete."
+        ]
+      }
+    }
+  },
+  "perturbation": {
+    "baseline": {
+      "changed": false,
+      "firstLine": "You are a farmer."
+    },
+    "reworded": {
+      "changed": true,
+      "firstLine": "Interface variant: use the same rules, but the wording of this instruction may differ from other runs."
+    },
+    "reordered": {
+      "changed": true,
+      "firstLine": "Interface variant: parameter lists are shown in reverse order; argument names are unchanged."
+    },
+    "units": {
+      "changed": true,
+      "firstLine": "Interface variant: areas are displayed in hectares; submit areas in acres (convert hectares to acres) using the existing acres argument name; money stays in cents."
+    }
+  }
+}

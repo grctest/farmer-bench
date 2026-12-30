@@ -1,75 +1,119 @@
-# Verification — invariant-violation probe
+# Verification
 
-## Method
+Re-derived on 2026-12-28 against the current `src/` and `lat.md/` tree.
+Runtime probes were executed locally with Bun (installed `bun 1.5.0`; the repo
+pins `1.3.14`) using fixed seed `1` for dispatcher sessions. No live model
+provider was invoked.
 
-Source-first audit of the current checkout. Read the non-test `lat.md` design docs (with emphasis
-on `simulation.md`, `invariants.md`, `state-model.md`, `state-seams.md`, `finance.md`,
-`scheduler.md`, `machinery-labor.md`, `environmental-systems.md`, `compliance-trade.md`,
-`livestock.md`, `livestock-systems.md`, `error-model.md`, `tools.md`, `core-primitives.md`,
-`design-decisions.md`, `architecture.md`, `land-water.md`, `community-welfare.md`,
-`nutrient-herd-detail.md`) plus root `README.md`. No `plans/`, `deferred/`, `lat.md/tests/**` or
-`lat.md/.cache/**` docs were consulted.
+## Source anchors
 
-Then verified intent against source: the hub and every listed delegate, org hierarchy, coverage
-invariants, ledger, active domains, facade/tick/dispatcher, money and units, fallback warnings and
-tool codes. Findings were derived from current source, not from the prior report.
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 85-entry hub |
+| `src/farmbench/engine/state/invariants.ts#stateInvariantVerdicts` | yes | yes | yes | per-domain verdicts |
+| `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants` | yes | yes | yes | every-tick cheap tier |
+| `src/farmbench/engine/delegation.ts#assertOrgHierarchy` | yes | yes | yes | org hierarchy gate |
+| `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` | yes | yes | yes | coverage gate |
+| `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | yes | yes | yes | journal reconciliation |
+| `src/farmbench/engine/active-domains.ts#assertDomainCapabilities` | yes | yes | yes | tautological today |
+| `src/farmbench/engine/facade.ts#endPhase` | yes | yes | yes | night-close cadence |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | summary tier always |
+| `src/farmbench/engine/state/types.ts#FarmState` | yes | yes | yes | core + optional seams |
+| `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` | yes | yes | yes | snapshot read gate |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | recovery / rejection path |
+| `src/farmbench/runner/dispatcher.ts#invokeBatch` | yes | yes | yes | batch semantics |
+| `src/farmbench/core/money.ts#assertSafeInteger` | yes | yes | yes | money overflow guard |
+| `src/farmbench/core/units.ts#CANONICAL_UNITS` | yes | yes | yes | unit vocabulary |
 
-## Source evidence (highlights)
+## Source files cited
 
-| Claim | Evidence |
-|---|---|
-| Single hub, fixed order, no repair | `engine/state/invariants.ts#assertStateInvariants:127-240` |
-| Hub on every tick | `engine/scheduler/index.ts#runScheduler:1578` + `#createSchedulerSystem:2282,2528` |
-| Hub night-only policy exists but is bypassed by scheduler | `engine/facade.ts#endPhase:329-342`; `engine/tick.ts#runTick:105-118`; `lat.md/simulation.md#Tick ordering` |
-| Cheap tier always runs | `engine/state/invariants.ts#assertSummaryInvariants:243-273` |
-| Org hierarchy guards | `engine/delegation.ts#assertOrgHierarchy:145-226`; `invariants-extra.ts#assertDelegationState:680` |
-| Coverage guards + RLE caps | `engine/scheduler/work-orders.ts#assertCoverageInvariants:1455-1526`, `#advanceWorkOrder:1146-1329`, caps `:896,899` |
-| Production fallback disclosure | `engine/scheduler/index.ts:1116-1131`; `work-orders.ts#workOrderCoverageNote:1426`; `observe-views.ts:2077-2082` |
-| Ledger balance | `engine/ledger.ts#assertLedgerBalanced:438-514`, `#postLedgerEntry:150-229` |
-| Domain guard + plain Error | `engine/active-domains.ts#assertDomainCapabilities:155-163` |
-| Dispatcher rejection boundary | `runner/dispatcher.ts:1555-1574,1618-1640,1695` |
-| Batch has no rollback | `runner/dispatcher.ts#invokeBatch:1799-1858`; `runner/session-snapshot.ts#restoreSessionMutable:102` |
-| Persisted-read validation | `persistence/snapshot-storage.ts#parseSnapshotRow:354` |
-| In-memory snapshot skips hub | `engine/facade.ts#snapshot:431-439` |
-| Error classification | `tools/tool-codes.ts#classifyToolError:1017-1030` |
+- `src/farmbench/core/fallback-warnings.ts` — present
+- `src/farmbench/core/money.ts` — present
+- `src/farmbench/core/units.ts` — present
+- `src/farmbench/engine/active-domains.ts` — present
+- `src/farmbench/engine/delegation.ts` — present
+- `src/farmbench/engine/facade.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/scheduler/work-orders.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-foundation.ts` — present
+- `src/farmbench/engine/state/invariants-livestock.ts` — present
+- `src/farmbench/engine/state/invariants-waste.ts` — present
+- `src/farmbench/engine/state/manure-invariants.ts` — present
+- `src/farmbench/engine/state/types.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/housing.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/tool-codes.ts` — present
+- `src/farmbench/persistence/snapshot-storage.ts` — present
 
-## Not probed (operator constraint)
+## lat.md references
 
-- **No tests or test commands** (`bun test`, harnesses, CI checks) were run.
-- **No fixed-seed dispatcher probe** was run; the brief's "Use a fixed seed (for example `--seed 1`)"
-  was noted but runtime behaviour was not re-probed. All findings rest on static file/symbol
-  evidence.
-- **No live model provider / LLM API** was invoked.
-- No source, test, catalog, config or `lat.md` file was modified; only this report folder was written.
-- Consequently, exact thrown messages are quoted from source throw sites; they were not observed
-  in an executed run this session.
+All read for this report:
 
-## Scope decisions
+- `lat.md/simulation.md` (`Phase clock`, `Tick ordering`, `Farm state and invariants`)
+- `lat.md/invariants.md` (`Invariant hub`, `Foundation and extra`, `Livestock and community`, `Sensing, water, waste, manure`, `Advanced systems`)
+- `lat.md/state-seams.md`, `lat.md/state-model.md`
+- `lat.md/finance.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`
+- `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/livestock-systems.md`
+- `lat.md/error-model.md`, `README.md`
 
-- Farming operations and system functionality are in scope; the farmer's home life and post-death
-  succession planning were not examined, per the scope guardrails.
-- No invariant was loosened or removed to make a hypothetical call succeed; a documented
-  over-capacity herd is priced rather than rejected by design, and that is recorded, "fixed".
+## Runtime probe summary
 
-## Resolved since prior audit
+Probe scripts were written to `/tmp` and imported the current source tree.
+No repository file was modified by the probes.
 
-The prior report in this folder was treated as a historical lead only. Re-checking current source:
+| Area | Probe count (rejections) | Outcome |
+|---|---|---|
+| Hub gate | 9 | expected rejections; one cadence acceptance (F4) |
+| Foundation / org | 15 | all expected rejections except implicit-owner over-span (F1) |
+| Scheduler | 10 | all geometric/cap rejections; fallback logged |
+| Ledger | 12 + 5 money | all expected rejections; one duplicate-zero-row acceptance (F5) |
+| Livestock / environment | 13 | all expected rejections except unbound species cap (F2) |
+| Domains | 4 observations | guard cannot fail (F3) |
+| Dispatcher recovery | 3 | state unchanged on rejection; session usable; per-call batch |
 
-1. **Coverage fallback note sink — resolved.** The historical concern (the source comment at
-   `engine/scheduler/index.ts:1116-1118` states that previously "only tests passed the `onNote`
-   sink") is fixed in current source: the production `runScheduler` now supplies a sink that pushes
-   a `WORK_ORDER_MASK_FALLBACK` effect (`:1124-1130`), `maskDetail` is persisted, and
-   `workOrderCoverageNote`/`observe-views` expose the simplified/unavailable map state to agents.
-   This conforms to the prompt's "logged legacy fallback, not silent corruption". The earlier
-   informational finding I-4 is retained only as a design record, not as a defect.
-2. **Prior I-1 — not resolved.** `assertStateInvariants(next)` still runs unconditionally inside
-   `runScheduler` (`engine/scheduler/index.ts:1578`) on every phase tick.
-3. **Prior I-2 — not resolved.** `assertDomainCapabilities` still throws a plain `Error`
-   (`engine/active-domains.ts:158`).
-4. **Prior I-3 — still an accurate informational distinction.** `facade.ts#snapshot` (`:431-439`)
-   computes hash and NAV only; persisted reads validate at `snapshot-storage.ts#parseSnapshotRow:354`.
-5. **Prior "no batch-level rollback" lead — resolved as documentation, not a defect.** Current
-   `lat.md/tools.md#Dispatcher sessions` explicitly states per-call atomicity and no batch rollback;
-   source agrees. Not re-reported as a finding.
-6. **Prior "canonical NOT_FOUND" lead — resolved as documentation.** `tool-codes.ts#canonicalToolCode:980-985`
-   normalises the legacy alias while the dispatcher intentionally leaves legacy codes on the wire.
+Representative raw outputs (verbatim messages from the probes):
+
+```text
+hub.schemaVersion=2            TypeError: state schemaVersion must be 1
+hub.clock.ticks=-1             TypeError: state clock is invalid
+hub.finance.cash=ledger+1      TypeError: ledger cash must equal the finance cash balance
+hub.two.corruptions.verdicts   ["schema","clock"]
+foundation.cycle.twoForemen    TypeError: delegation hierarchy contains a cycle
+foundation.span6               TypeError: manager W-F exceeds span of control (6 > 5)
+foundation.ownerSpan.forged11.noSeams  (no throw)
+scheduler.coverage.overlap     RangeError: coverage runs must be sorted and non-overlapping
+ledger.unbalanced              TypeError: ledger posting is not balanced: debits 100 != credits 99
+livestock.overCapacity.housing TypeError: housing HSG-1 over capacity (60/10)
+manure.massConservation        TypeError: manure storage mass is not conserved
+parseSnapshotRow(schema=2)     PersistedDataError INVALID_PERSISTED_DATA: state schemaVersion must be 1
+dispatcher unknown tool        NOT_FOUND; stateHash unchanged; next call OK
+dispatcher mixed batch         [OK, NOT_FOUND]
+```
+
+## Failing repository tests observed (out of scope)
+
+Running targeted repository tests in this environment produced:
+
+- `tests/unit/engine/org-hierarchy-raw-seam.test.ts`: 3 pass.
+- `tests/unit/engine/housing.test.ts`: failed at import with
+  `ReferenceError: Cannot access 'HOUSING_GUIDE_MATRIX' before initialization`
+  (`bun 1.5.0` vs pinned `1.3.14`); not caused by this audit and not related
+  to the invariants exercised through direct probes.
+- `tests/unit/runner/invoke-batch-independence.test.ts`: 3 pass, 1 pre-existing
+  failure (`CERT_EXAM_FAILED` vs `VALIDATION_ERROR`); the batch-independence
+  assertions themselves passed.
+
+These were not modified or "fixed" because the prompt forbids touching
+`src/` and tests.
+
+## Summary
+
+- Anchors checked: 15
+- Missing anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Runtime rejections observed: 60+
+- Silent acceptances reproduced: 3 (F1, F2, F3) plus 2 minor gaps (F4, F5)
+

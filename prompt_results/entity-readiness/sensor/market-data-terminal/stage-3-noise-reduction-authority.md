@@ -1,35 +1,54 @@
 # Stage 3 — Noise reduction authority
 
-**Stage verdict: Fully functional.** The terminal's catalog 0.7 multiplier is a live input to price-advice fidelity on `topic=price` reads; it never publishes hidden price truth and cannot be set by a caller.
+## Scope
+
+`marketSensorMultiplier` tightens advice error only for covered market sources, never for hidden prices or a caller override.
+
+## Engine authority
+
+| Item | Detail | Source |
+|---|---|---|
+| Multiplier entry | `marketSensorMultiplier(sensors, current)` = `sensorNoiseMultiplier(sensors, ['market_terminal'], null, current)` | `src/farmbench/engine/info-sensors.ts:260-265` |
+| Core combiner | loops active sensors, keeps only allowed kinds, skips field-scoped records when `fieldId` differs (family = `null`), dedupes by `sensorId:fieldId`, multiplies and clamps to `0.15..1` | `info-sensors.ts:203-220` |
+| One terminal value | with one active farm-wide `market_terminal`, multiplier = `0.7` | `info-sensors.ts:84-95` |
+| No hidden truth | `adviceObservation` computes `value` and a coarse `errorBand` from published `accuracy`/`bias` and the fidelity-scaled noise, never the realized noise draw; `truth` is omitted from the published observation | `src/farmbench/engine/info-network.ts:432-471` |
+
+## Wiring in `get_advice`
+
+`src/farmbench/tools/registry/info-advice.ts` (`get_advice` handler):
+
+1. `sensorMultiplier` at lines 577-583:
+   - weather topics → `weatherSensorMultiplier(...)`
+   - `topic === 'price'` → `marketSensorMultiplier(...)`
+   - every other topic → `1`
+2. `fidelityMultiplier = max(0.15, min(1, sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier(source.id) × adjustedRiskRate(1, knowledgeFlags)))` (lines 588-601).
+3. `noise = uniform(...) × fidelityMultiplier × stalenessMultiplier` (lines 607-621); `adviceObservation(source.id, truth, noise, fidelityMultiplier)` (line 627).
+4. Response publishes `observationFidelity`, `marketSensorMultiplier`, and for `topic === 'price'` the `errorBandBeforeSensor` / `errorBandAfterSensor` pair (lines 824-840).
+5. The staged request carries `noise` and `fidelity` (`makePendingAdviceRequest`), and `advanceAdviceNight` recomputes `adviceObservation` with the stored fidelity on the due day, so the delivered signal keeps the tighter band (see stage 4).
+
+## "Only for covered market sources"
+
+- The multiplier is applied to the `price` topic for any published source; it is not gated by source identity, but every price-topic read is a grounded market price read (`adviceTopicTruth` `price` branch), so this is the intended coverage.
+- Basis, HTA, options, and supply-shock reads are all valid `marketTopic`s (`ADVICE_TOPICS`) but receive `sensorMultiplier = 1` because of the `topic === 'price'` condition. Two of those (`basis`, `hta`) are decision-usable contract rails (`adviceBasisLockDecision`, `adviceHtaDecision`), so the terminal cannot tighten those market decisions. This is F6.
+- Weather/crop topics correctly get no market-terminal multiplier: `sensorKindsForFocus` excludes `market_terminal` for scouting and moisture (`info-sensors.ts:223-234`), and `sensorLive` in irrigation advice only accepts `soil_probe`/`soil_moisture`/`weather_station` (`src/farmbench/engine/sensor-irrigation.ts:191-205`).
+- No caller argument can set the multiplier or fidelity: `get_advice` validates a closed set of keys (`source`, `topic`, `crop_id`, `signalRef`, `adviceReadId`, …) and the handler reads only those (`info-advice.ts:279-309`). A forged fidelity value has no path.
 
 ## Evidence matrix
 
-| Gate | Result | Exact source symbol / lines | Class |
-|---|---|---|---|
-| Exposed | Pass — the benefit is reachable via `get_advice` (order 54, domain `observe`, phase `'*'`, `readOnly:false`, closed schema at `:247-271`) | `info-advice.ts:235-273`; `registry.ts#providerVisibleTools:968` | source-verified |
-| Reachable | Pass — price topic is valid and priced against state truth; cash/hours checked | `info-advice.ts:345-361`, `:511-528`, `:500-510` | source-verified |
-| Executed — live caller | Pass | `marketSensorMultiplier` imported at `info-advice.ts:14` and called at `:549`; `info-sensors.ts#marketSensorMultiplier:260-265` → `#sensorNoiseMultiplier:203-220` | source-verified |
-| Effective — real fidelity change | Pass | `sensorMultiplier` folds into `fidelityMultiplier` (`info-advice.ts:560-569`), scales `noise` (`:581-597`), and narrows `adviceObservation`'s value/errorBand (`:598-603`) and the pending signal's `noise`/`fidelity` (`:648-665`) | source-verified |
-| Hidden price / caller override refused | Pass | `adviceObservation` derives `errorBand` from published accuracy/bias/rounded value and fidelity only, never the realized noise draw (`info-network.ts#adviceObservation:429-468`, `#MIN_ADVICE_ERROR_BAND_MULTIPLIER:402`); `truthObservedAt` is a date label only (`info-advice.ts:322-324`); `get_advice` closed schema has no `noiseMultiplier` key (`:247-271`) and that alias is admitted only for wildlife tools (`input-schema-fallbacks.ts:104-105`) | source-verified |
-| Sale cap holds | Pass | signal `capBps` is server-owned `ADVICE_SALE_PRICE_CAP_BPS=100` (`market-advice.ts:65`, delivered at `:409`) and any caller/published cap is clamped down at `:546-551` | source-verified |
-| Observable and recoverable | Pass | `get_advice` publishes `observationFidelity`, `marketSensorMultiplier`, `errorBandBeforeSensor`, `errorBandAfterSensor` (`info-advice.ts:773-786`); stale signal alert names `get_advice` (`observe-alerts.ts:3084-3096`) | source-verified |
-| Settled / durable | Pass — advisory only; no settlement input | `observation.info` carries `basis:'advisory-projection'`, `settlementInput:false` (`observe.ts:2881-2887`, `:4185-4220`) | source-verified |
-| Repeatable | Pass — active expiry shared with info-date algebra | `activeSensors`/`infoNotExpired` (`info-sensors.ts:174-187`); 365-day `infoDate` algebra (`info-state.ts`) | source-verified |
+| Claim | Evidence class | Source symbol |
+|---|---|---|
+| `marketSensorMultiplier` returns 0.7 for one farm-wide terminal and 1 with none | source-verified | `src/farmbench/engine/info-sensors.ts#marketSensorMultiplier` |
+| The multiplier feeds the advice `fidelityMultiplier` and the error band | source-verified | `src/farmbench/tools/registry/info-advice.ts:577-601,827-840` |
+| A terminal-derived read never publishes hidden truth (band from published params) | source-verified | `src/farmbench/engine/info-network.ts#adviceObservation` |
+| No caller override of sensor fidelity exists | source-verified | `src/farmbench/tools/registry/info-advice.ts:279-309` |
+| `marketSensorMultiplier` appears in the response for every advise read | source-verified | `info-advice.ts:827` |
+| Noise band tightens only for `topic === 'price'` | source-verified | `info-advice.ts:577-583` |
 
-## Complete operational trace
+## Findings touching this stage
 
-- **Public tool / action and exact schema:** `get_advice` with `topic:'price'`, `source`/`sourceId`, optional `crop_id`, `signalRef`, `adviceReadId`/`read_id`; explicit closed `inputSchema` (`info-advice.ts:247-271`, `additionalProperties:false`) so a caller cannot inject `noiseMultiplier`, a price, a band or a cap.
-- **Registration and availability predicate:** `infoAdviceToolEntries:235`, order 54, domain `observe`, phase `'*'`; `readOnly:false` despite the `get_` prefix.
-- **Handler:** `info-advice.ts#get_advice:274-787`. For a price topic it derives truth from `adviceTopicTruth`/`marketPrice` (`:524-528`), computes `sensorMultiplier` via `marketSensorMultiplier` (`:545-550`), folds it into a clamped `[0.15,1]` `fidelityMultiplier` (`:560-569`), scales the noise draw (`:581-597`), and produces a provisional noisy observation plus a staged pending request carrying the request-day `groundedValue` (`:648-665`).
-- **Engine mutation:** only information records change on the buy read: `adviceReads`, `adviceRequestKeys`, `pendingAdviceRequests`, `adviceVisits` (`info-advice.ts:694-728`); a balanced `professional_fees`/`cash` ledger entry is posted when the visit is paid (`:628-647`).
-- **Scheduler / Night caller:** `finance-system.ts:185` calls `market-advice.ts#advanceAdviceNight:355-482`, which resolves due requests into delivered `PriceSignal`s with a server-owned 100 bps cap (`:409`) and stores them under `deliveredSignals`/`lastPriceSignal` (`:433-474`).
-- **Persisted state and invariants:** `extendedSystems.infoNetwork.{adviceReads,pendingAdviceRequests,deliveredSignals,lastPriceSignal}`; `MAX_PENDING_ADVICE`, `MAX_DELIVERED_ADVICE_SIGNALS` bound retained records; freshness via `infoNotExpired`/`adviceSignalFresh`.
-- **Observation or alert:** `get_advice` sensor/fidelity readouts (`:773-786`), stale-read and stale-signal alerts with `get_advice` as enabling tool (`info-advice.ts:765`, `observe-alerts.ts:3057-3071,3084-3096`); `get_sensors`/`get_info_network` show the active feed (stages 1–2).
-- **Ledger and NAV settlement:** none from the fidelity benefit; the advice read may debit `professional_fees`/`cash` once (`:628-647`) and is labelled advisory (`observe.ts:2881-2887`).
-- **Exact source symbols:** `src/farmbench/engine/info-sensors.ts#marketSensorMultiplier:260-265`, `#sensorNoiseMultiplier:203-220`, `#publishedSensorNoiseMultiplier:101-105`; `src/farmbench/tools/registry/info-advice.ts#get_advice:235-787` (`:545-550`, `:560-603`, `:773-786`); `src/farmbench/engine/info-network.ts#adviceObservation:429-468`; `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:65`, `#advanceAdviceNight:355`; `src/farmbench/providers/prompt.ts#buildDayPrompt:497` (prompt is built from `cachedObservation` at `:523`).
-- **Evidence class:** source-verified; no runtime probe.
+- **F6 (Medium)** — market-terminal coverage stops at the `price` topic; `basis`/`hta` (decision-usable) and `options`/`supply_shock` reads see no noise reduction.
 
-## Notes
+## Outcome
 
-- `marketSensorMultiplier` passes `fieldId=null`; with `buy_sensor` forcing farm-wide scope to `null` (stage 2), the `sensor.fieldId !== null` skip in `sensorNoiseMultiplier:213` cannot silently disable the installed terminal.
-- Prior lead F-01 (drift/recalibration not reaching the market multiplier) is **not re-reported as an open defect**: drift is deliberately scoped to moisture sensors by `sensor-irrigation.ts#RECALIBRABLE_SENSOR_KINDS:271-275`, and the market terminal advertises a static catalog multiplier. It is listed under "Resolved since prior audit" in the findings file.
+Noise-reduction authority is **partially functional**: the price-advice path is source-verified and cannot be forged or leak truth, but the terminal's fidelity benefit is not wired to the other market-topic reads.
+

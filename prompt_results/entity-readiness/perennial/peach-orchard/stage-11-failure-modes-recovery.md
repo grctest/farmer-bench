@@ -1,51 +1,69 @@
 # Stage 11 — Failure modes and recovery
 
-**Verdict: fully functional.** Evidence class: `source-verified`.
+## Scope
+
+Enumerate a non-empty field, insufficient cash, out-of-window prune/thin,
+repeated work in one year, a NOT_BEARING harvest, a low grade, a lien-blocked
+sale and a stale structure after removal. Verify each rejection is specific,
+non-destructive and recoverable, and that no failed action mints a lot or cash.
+
+**Verdict: pass.** Every refusal is specific and non-destructive (engine
+functions are pure and return the original state; the ledger is only posted
+after all gates). No failed action mints a lot or cash. Some recovery payloads
+are thinner than ideal (see F-01 and the lien-sale detail in stage 8), but the
+enabling tools are still discoverable from the engine's own error bodies or from
+the readouts.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Every failure returns a registered domain code (canonical vocabulary via `tool-codes.ts`). |
-| Reachable | Pass | Each guard is evaluated before mutation; no hidden caller state. |
-| Executed | Pass | Guards return `{ state, code, data }` with the original state unchanged. |
-| Effective | Pass | No failed action mints a lot, cash or work order. |
-| Observable | Pass | Codes are specific; care failures add window disclosure; lien failures name enabling tool. |
-| Settled | Pass | No posting on failure. |
-| Repeatable | Pass | Retry after correcting the named precondition succeeds. |
+| Failure | Code | Destructive? | Recovery | Evidence |
+|---|---|---|---|---|
+| Non-empty field (crop stand / pond / enterprise / energy) | `FIELD_OCCUPIED` | no | clear the occupant, then establish | `perennial-blocks.ts:421-433` |
+| Field already has a block / same-year re-establish | `PRECONDITION_FAILED` | no | remove the block or wait a year | `:410-420` |
+| Annual planting onto a block field | `PRECONDITION_FAILED` (`BLOCK_FIELD_OCCUPIED`, `enablingTool: remove_perennial_block`) | no | `remove_perennial_block` | `registry/field-work.ts:269-282` |
+| Insufficient cash (establish / prune / thin) | `INSUFFICIENT_FUNDS` | no | raise cash then retry (no ledger post occurred) | `perennial-blocks.ts:436-438`, `:538-540`, `:594-596` |
+| Out-of-window prune / thin | `PRECONDITION_FAILED` | no | retry inside `expectedWindow` (`careWindowData` publishes window + `nextOpenDay`) | `:523-525`, `:584-586`; `registry/perennial-blocks.ts:240-360` |
+| Repeat prune in the same dormant season | `PRECONDITION_FAILED` | no | wait for the next season | `:526-533` |
+| Repeat thin in the same crop year | `PRECONDITION_FAILED` | no | wait for the next year | `:587-589` |
+| Repeat harvest in the same year | `ALREADY_HARVESTED` | no | no second lot; lot collision maps `DUPLICATE_LOT` → `PRECONDITION_FAILED` | `:970-991`, `:1042-1044`; `registry/perennial-blocks.ts:438-445` |
+| Harvest while juvenile | `NOT_BEARING` | no | wait until `establishedYearIndex + 2`; `nextHarvestYearIndex` tells the agent when | `:976-983`; `perennialBlockView:1771-1774` |
+| Harvest on establishment day | `NOT_BEARING` | no | next day | `:979-983` |
+| Low grade (`sample`) sale | `QUALITY_REFUSED` | no | `disposePerennialFruitLot` (2,500¢ `losses` debit) is reachable through the `donate` product path, `process_harvest_lot`, or a forced-sale outlet; see F-02 for the processing bypass | `:1177-1180`; disposal at `:1256-1310`; callers `community.ts:245-262`, `value-added-processing.ts:58-68`, `market-channels.ts:242-262` |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | no | `pay_off_lien` then `release_lien` | `:1181-1183`; sale handler returns `{lotId}` only (`registry/perennial-blocks.ts:466-468`), the general `get_inventory`/lien readout names the enabling tool |
+| Lien-blocked removal | `SALE_REQUIRES_LIEN_RELEASE` | no | `pay_off_lien` / `release_lien`; data names `enablingTool: pay_off_lien` | `:1349-1363` |
+| Missing / stale structure on removal | `UNKNOWN_STRUCTURE` | no | repair the ledger/structure row from state | `:1337-1347` |
+| Selling a live block's structure | `PRECONDITION_FAILED` with `enablingTool: remove_perennial_block` | no | `remove_perennial_block` | `tools/registry/structures.ts:60-80` |
+| Owner-hour cap | `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day` | no | `end_day` | `registry/perennial-blocks.ts:44-70` |
+| Frost at harvest | `FROST_BEFORE_COMPLETION` with `ignoredArgs` | no | wait for the frost window to pass | `registry/perennial-blocks.ts:374-399` |
+| Caller overwrite of a grade/price | no such argument exists; unknown keys fail `VALIDATION_ERROR` | no | call with the documented keys only | closed schemas; `validateToolArgs` |
 
-## Enumerated failure modes
+## End-to-end trace
 
-| Failure | Code | Source | Recovery |
-|---|---|---|---|
-| Non-empty field | `FIELD_OCCUPIED` | `establishBlock:424–434` (fish pond, `cropStand`, `enterpriseUse`, `energyUse`) | Clear the occupying enterprise, or pick an empty field. |
-| Existing block / same-year harvest or removal | `PRECONDITION_FAILED` | `establishBlock:412–423` | Remove block / advance year. |
-| Insufficient cash (establish) | `INSUFFICIENT_FUNDS` | `establishBlock:435–438` | Borrow/earn, then retry. |
-| Insufficient cash (prune/thin) | `INSUFFICIENT_FUNDS` | `pruneBlock:540–542`, `thinFruit:592–594` | Same. |
-| Out-of-window prune (peach outside 350–60) | `PRECONDITION_FAILED` + `expectedWindow` | `pruneBlock:524–526`, `careWindowData` | Wait for `nextOpenDay`. |
-| Out-of-window thin (peach outside 90–150) | `PRECONDITION_FAILED` + `expectedWindow` | `thinFruit:582–584` | Wait for `nextOpenDay`. |
-| Invalid crop load (non-finite / <0 / >100) | `VALIDATION_ERROR` | `thinFruit:579–581` | Send a finite 0–100 value. |
-| Repeated prune in one care season | `PRECONDITION_FAILED` | `pruneBlock:527–535` | Next care season. |
-| Repeated thin in one year | `PRECONDITION_FAILED` | `thinFruit:585–587` | Next year. |
-| Juvenile harvest (peach) | `NOT_BEARING` | `harvestBlock:980–987` | Advance to bearing year. |
-| Same-year second harvest | `ALREADY_HARVESTED` | `harvestBlock:975–999` | Next year. |
-| Duplicate lot id | `DUPLICATE_LOT` → tool `PRECONDITION_FAILED` with `reason` | `harvestBlock:1000–1003`, registry 408–416 | Remove/consume the lot; retry next year. |
-| Unknown/missing structure at removal | `UNKNOWN_STRUCTURE` | `removeBlock:1344–1350` | Re-establish a block with its structure. |
-| Low (`sample`) grade sale | `QUALITY_REFUSED`; paid disposal clears it | `sellPerennialFruitLot:1179–1181`, `disposePerennialFruitLot:1257–1318` | `dispose` at 2,500¢, or keep the lot; no cash mint. |
-| Lien-blocked fruit sale | `SALE_REQUIRES_LIEN_RELEASE` | `sellPerennialFruitLot:1182–1185`, `lienSaleGuard` | `pay_off_lien` then `release_lien`. |
-| Lien-blocked structure removal | `SALE_REQUIRES_LIEN_RELEASE` + `enablingTool`, `structureId` | `removeBlock:1353–1368` | Same. |
-| Relabelled cooled lot at instant-sale outlet | `INSTANT_SALE_ONLY` | `sellPerennialFruitLot:1173–1175` | Do not relabel engine-owned basis. |
-| Bunch lot at fruit outlet | `FLOWER_BUNCH_ONLY` | `sellPerennialFruitLot:1161–1163`, `bushelOnlyLotBlock` | Use the florist outlet. |
-| Owner-hour capacity | `OWNER_HOURS_EXCEEDED` + `enablingTool: end_day` | `perennialCapacityGate:42–64` | End day / wait. |
+| Trace element | Value |
+|---|---|
+| Public tool / action | all eight block tools |
+| Schema | closed schemas reject unknown keys with `VALIDATION_ERROR` (`runner/tool-validation.ts:252-327`) |
+| Availability predicate | phase `M`/`A`/`E`, owner-hour cap |
+| Handler | `registry/perennial-blocks.ts` |
+| Engine mutation | every refusal path returns `{ ok:false }` before state copy/ledger post; the handler returns the input `state` |
+| Scheduler / Night caller | none |
+| Persisted state | unchanged on refusal; successful recoveries persist the relevant stamp |
+| Observation / alert | alerts keep naming the enabling tool until the stamp/step clears |
+| Ledger / NAV settlement | no failed action posts cash, mints a lot, or moves a structure |
+| Key symbols | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`, `perennialCapacityGate` |
 
-## Non-destructive evidence
+## Notes
 
-- All handlers construct a new state only on success. Failure returns the incoming `state`
-  object (e.g. `establishBlock` 407–442, `pruneBlock` 520–542, `thinFruit` 575–594,
-  `harvestBlock` 968–1003, `sellPerennialFruitLot` 1161–1197, `removeBlock` 1330–1368).
-- `postLedgerEntry` is called only after guards, so no failed action posts cash or mints a
-  lot. `assertLedgerBalanced` and `assertStateInvariants` remain satisfied because no
-  partial mutation is written.
-- Error codes resolve through `CANONICAL_TOOL_ERROR_CODES` / `DOMAIN_REJECTION_CODES`
-  (`tool-codes.ts`), so failures are `rejected`, not `harness_error`.
-- Evidence class: source-verified for every row. No runtime probe of rejection paths.
+- One recoverability gap is captured in F-01: the `INSUFFICIENT_FUNDS` refusal on
+  establishment returns only `{fieldId, cropId}`, with no `requiredCents`,
+  `availableCents` or `enablingTool`.
+- The refusal codes are specific enough for an automated agent to branch on
+  (`PRECONDITION_FAILED` vs `UNKNOWN_FIELD` vs `NO_PERENNIAL_BLOCK` vs
+  `NOT_BEARING` vs `ALREADY_HARVESTED` vs `INSUFFICIENT_FUNDS` vs
+  `SALE_REQUIRES_LIEN_RELEASE` vs `QUALITY_REFUSED`).
+
+## Evidence classes
+
+- source-verified: every row above.
+- runtime-probed: none.
+- committed-artifact: `tests/unit/tools/perennial-block-schemas.test.ts` (schema rejections) and `tests/unit/engine/perennial-blocks.test.ts`; not re-run.

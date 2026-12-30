@@ -1,35 +1,27 @@
 # Stage 4 — Delivery discipline
 
-Persona question: feed integer kg from a real lot; trace sequential share allocation, hunger/thirst tiers, bunk-space intake discount, sorting waste and ration-switch penalties through Night; verify the 7-day transition and that a failed/repeated feed cannot consume the same lot twice.
+**Verdict: Partially functional (source-verified; not runtime-probed).**
 
-## Evidence matrix
+## Tool surface and trace
 
-| Gate | Result | Evidence class | Source |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=feed` (livestock.ts L97); `bunkCmPerHead`, `transitionDays`, `components`, `rationId`, `quantityKg` in provider schema (`input-schema-fallbacks.ts` V3/V6 keys). |
-| Reachable | Pass | source-verified | Lot must be `unit:'kg'`, catalog feed or ration SKU, not quarantined, `quantityKg` a safe integer >0 and ≤ lot quantity (registry-livestock.ts L552-586). |
-| Executed | Pass | source-verified | `feedLivestock` computes `evaluateRation`, hazard, bunk, sorting, and debits every named lot with integer shares (`registry-livestock.ts#feedLivestock` L846-916). |
-| Effective | Pass | source-verified | `herdDiscipline` applies ration output, switch penalty, bunk discount, water sizing; `finalizeHerdTick` applies `gainMultiplier` to gain. Hunger/thirst tiers and sequential shares consume usable reserves in `livestock-reserves.ts` (L540-726) and `livestock-detail-tick.ts#advanceHerdDetail` for individual detail. |
-| Observable / recoverable | Pass | source-verified | `herdRationProjection.switchPenalty` publishes `active`, `daysOnRation`, `daysLeft`, `endsYearIndex/endsDay`, `healthPenaltyPerDay` (observe-alerts.ts L4096-4113). Failures return specific codes (`INSUFFICIENT_INVENTORY`, `RATION_INCOMPLETE`, `FEED_HAZARD_REFUSED`, `FEED_HOLD`) without debiting. |
-| Settled / durable | Pass | source-verified | Debits and credits applied once per call; dispatcher commits after invariant check (dispatcher.ts L1620). |
-| Repeatable / economical | Pass | source-verified | Integer/debit guards; dispatcher idempotency keyed on `callId` + canonical hash of tool/args/phase/round (`lat.md/tools.md#Dispatcher sessions`). |
+| Gate | Public tool / action | Schema & registration | Handler | Mutation / effect | Observation | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `manage_livestock action=feed` | `livestock.ts:131-140`; keys `components`, `quantityKg`, `rationId`, `phase`, `transitionDays`, `bunkCmPerHead`, `moldRisk` | `feedLivestock` `registry-livestock.ts:519-1161` | integer-safe debit of each component lot; rejects short lot before any mutation (`:846-890`) | `consumedComponents`, `bunkCode`, `sortingWastePct` | source-verified |
+| Share allocation | proportional | `allocateProportionalShares` (`livestock-reserves.ts:540-572`); `allocateSequentialShares` is a deprecated alias (`:575`) with no live caller | `rollupCohortsHungerThirst` (`:706`), `tierHeadsNutrition`, `herdSufficiency` | — | tier readout | source-verified |
+| Hunger/thirst tiers | — | `hungerTierForShare` / `thirstTierForShare` (`livestock-reserves.ts:462-478`) | used by cohort rollup and `herdDecisionProjection` | — | tier labels; note the dashboard tier uses generic 5/30 defaults (RF-03) | source-verified |
+| Bunk discipline | `bunkCmPerHead` | `assessBunkSpace` (`livestock-ration.ts:731-770`); recorded on `feedLot` at feed (`registry-livestock.ts:815-820`) | consumed in `herdDiscipline` (`livestock-husbandry.ts:515-525`): `gainMultiplier *= 1 − intakeDiscount`, `yieldMultiplier *= 1 − discount/2` | persisted `feedLot.bunkCmPerHead`; Night gain/yield | `BUNK_CROWDED` code + note | source-verified |
+| Sorting waste | — | `sortingWastePct` (`livestock-ration.ts:778-790`) | feed handler computes `creditedKg = round(qty × (1−waste))` and credits that to reserve (`registry-livestock.ts:830-840`) | persisted reserve kg | `sortingWastePct` / `creditedKg` | source-verified |
+| Ration switch | `transitionDays` | `RATION_TRANSITION_DAYS = 7` (`livestock-ration.ts:435`); `rationSwitchPenalty` (`:444-456`) | `abrupt = rationChanged && transitionDays < 7`; stamps `lastRationChange{Year,Day}` only when abrupt (`registry-livestock.ts:689-698, 960-967`) | Night adds `healthPenaltyPerDay = 0.6` while elapsed < 7 days (`livestock-husbandry.ts:360-372`) | `ACIDOSIS_RISK` hazard on abrupt switch; switch clock in projection | source-verified |
+| Idempotency | dispatcher | content-addressed key (name+args+phase+day+year) in `invokeTool` (`runner/dispatcher.ts:944-980`) | identical repeat returns the cached envelope, no second debit | — | — | source-verified |
+| Failure safety | feed handler | debit loop validates every component lot before any `inventory` mutation; short lots return `INSUFFICIENT_INVENTORY` with original state | — | — | — | source-verified |
 
-## Full trace
+## Checks
 
-- **Public tool/action + schema:** `manage_livestock action=feed` with `components`, `rationId`, `quantityKg`, `phase`, `transitionDays`, `bunkCmPerHead`, `moldRisk`.
-- **Registration/availability predicate:** `livestockToolEntries` entry 81, gated on `state.livestock.length > 0` + `prerequisite: 'livestock'`.
-- **Handler:** `feedLivestock` (registry-livestock.ts L513).
-- **Engine mutation/detail:**
-  - **Sequential shares** — `allocateProportionalShares` (livestock-reserves.ts L540) is authority; `allocateSequentialShares` is a deprecated alias (L575), and `rollupCohortsHungerThirst` (L696) is called from `livestock-cohorts.ts#...` L1985 on the individual path. Shares are proportional to per-head need, so no id-order preference.
-  - **Hunger/thirst tiers** — `hungerTierForShare`/`thirstTierForShare` (L462/L472), rolled by `tierHeadsNutrition`/`rollupCohortNutritionFlags` (L578/L593).
-  - **Bunk-space intake discount** — `assessBunkSpace` (`livestock-ration.ts#assessBunkSpace` L731) records `bunkCmPerHead` on the feedLot seam (registry-livestock.ts L980-982); `herdDiscipline` multiplies `gainMultiplier *= 1 - bunk.intakeDiscount` and `yieldMultiplier *= 1 - bunk.intakeDiscount/2` (husbandry L509-521). **Resolved since prior audit (RF-07):** `assessBunkSpace` has a live consumer; `sizeWater` acts through `sizingShare` plus a separate flat trough penalty.
-  - **Sorting waste** — `sortingWastePct` (livestock-ration.ts L763), `creditedKg = quantityKg × (1 - sortingWaste)` (registry-livestock.ts L822-828).
-  - **Ration-switch penalty** — `RATION_TRANSITION_DAYS = 7` (livestock-ration.ts L438); `rationSwitchPenalty` (L444) active for elapsed 0..6 days with `0.6` health/day. The feed handler stamps `lastRationChangeYearIndex/Day` only when `rationChanged && transitionDays < 7` (`abrupt`, registry-livestock.ts L696, L983-988). A declared ≥7-day transition is therefore penalty-free, matching the advertised behavior; an abrupt switch is penalized for seven days.
-  - **Multi-lot debit (RF-01 resolved)** — `feedLivestock` splits the requested kg into integer shares across `components`, rejects any uncovered component lot with `INSUFFICIENT_INVENTORY` (registry-livestock.ts L858-891), and debits each index exactly once (L892-916). `consumedComponents` is returned (L1077).
-- **Scheduler/Night caller:** `advanceHerdForTick` → `herdDiscipline` (tick.ts L855) → `finalizeHerdTick` (L1656-1660); individual-detail share tiering via `advanceHerdDetail` (`livestock-detail-tick.ts#advanceHerdDetail`).
-- **Persisted state/invariants:** `feedLot` seam, inventory lots, `feedReserveKg/ValueCents`, `healthPct`; `assertStateInvariants` on commit/tick.
-- **Observation/alert:** `herdRationProjection` switch card; discipline notices named in stage 2/3.
-- **Ledger/NAV settlement:** consumed reserve value charged in `updateLivestock` (livestock.ts L285-293, L332-335); ledger unchanged for a clean feed (no cash movement at feed time), NAV shifts value from inventory to livestock reserve.
-- **Exact source symbols:** `registry-livestock.ts#feedLivestock`, `livestock-ration.ts#rationSwitchPenalty`/`#assessBunkSpace`/`#sortingWastePct`/`#RATION_TRANSITION_DAYS`, `livestock-reserves.ts#allocateProportionalShares`/`#allocateSequentialShares`/`#hungerTierForShare`/`#thirstTierForShare`/`#rollupCohortsHungerThirst`, `livestock-husbandry.ts#herdDiscipline`, `livestock-tick.ts#finalizeHerdTick`.
+- **Sequential vs proportional:** the handler and tick use proportional shares (`allocateProportionalShares`); the `allocateSequentialShares` alias has zero live callers. The brief's "sequential share allocation" is historical wording. **RF-07 (Low).**
+- **Seven-day transition:** feeding the same components again yields `rationChanged = false`; a changed mix fed with `transitionDays: 7` does not stamp the acidosis clock, while `< 7` does and settles after 7 days. Source-verified.
+- **Double-debit protection:** a repeated identical call in the same phase/day is served from the idempotency cache; a rejected call returns the pre-call state. Two distinct feed calls in different phases legitimately debit again.
+- **Lot ids:** a `mix_tmr` lot gets id `TMR-<year>-<day>-<postings.length+1>` seeded from ledger growth, so it cannot collide on repeat mixes; state uniqueness invariants cover collections.
 
-**Stage verdict: fully functional** — all delivery levers are live and idempotent guards hold at source. **Evidence class: source-verified**; runtime not re-probed.
+## Stage verdict
+
+Delivery discipline is implemented and wired end-to-end (integer debits, sorting waste, bunk discount, 7-day switch penalty, idempotent repeat). No blocking defect; the proportional/sequential naming is stale.

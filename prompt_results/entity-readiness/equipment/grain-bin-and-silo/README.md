@@ -1,51 +1,81 @@
-# The grain-bin-and-silo manager (`grain_bin_hopper` / `grain_bin` / `silo`) — entity-readiness audit
+# Grain bin (hopper) / silo — individual-entity readiness audit
 
-**Overall verdict: Partially functional**
+Static, source-first audit of the fixed grain-storage complex (`grain_bin_hopper`,
+`grain_bin`, `silo`) for `prompts/plan-prompt/equipment-33-grain-bin-and-silo.md`.
+Re-derived from the current tree on 2026-12-29. No source, test, catalog or
+`lat.md/` file was modified.
 
-| Result | Verdict | Summary |
-|---|---|---|
-| Technical support | **Partially functional** | The bin-prep clock (180 d / 0.6 / 0.45 / 1.0), wet-holding clocks, mixing spread, night shrink, heating loss, mycotoxin sample grade, storm/flood exposure, entry safety gates, repair, resale and most recovery codes are source-wired to Night and sale callers. Two core identity seams are broken: the `silo` has no storage structure, and the opening `grain_bin_hopper` is not linked to the `grain_bin` asset that fails, so the advertised .25 failed-structure spoilage step never reaches the persona's bin. |
-| Economic viability | **Not verifiable** | No fixed-seed 365-day dispatcher run was executed (no runtime probe authorized). Prep/fill/draw, shrink and sale arithmetic is source-derived; it does not establish storage profitability for any seed. |
+## Overall verdict
 
-## Persona and scope (recorded, not re-probed)
+**Partially functional**
 
-- **Fixed seed (analysis lens only):** `gb-audit-2026` — recorded for reproducibility of evidence, never dispatched.
-- **Ruleset:** `standard` (Night prep multiplier is active in every ruleset per `src/farmbench/engine/market-system.ts:562`).
-- **Opening scenario:** default `createOpeningState` (`src/farmbench/engine/scenario.ts:113`, `:190`, `:818`) — one `grain_bin_hopper` structure (1000 bu, condition 70, `resaleValueCents` 800,000 at condition 70) plus `grain_bin` (due day 160) and `silo` (due day 210) infrastructure assets, both condition 70.
-- **Horizon:** one 365-day year, 4 phases/day (`src/farmbench/engine/tick.ts:26`); a second-year repeatability check is reasoned from year-boundary arithmetic, not executed.
-- **Out of scope:** livestock nutrition, greenhouse, processing line except where a stored lot feeds a grade gate or buyer.
+- **Technical support — Partially functional.** The hopper-bin half of the
+  complex is wired end to end: persisted structure identity, capacity, prep
+  freshness/multipliers, wet-holding clocks, Night shrink, silo-heating
+  predicate, storm/flood damage, failed`grain_bin` spoilage, bin-entry safety
+  gates, grade aging, condition-priced sale and NAV all have live callers.
+  The **silo** half is not a storage structure at all — only an
+  `InfrastructureAssetState` — so no grain can be stored in it and its failure
+  state is inert. The fill/draw work-order vocabulary is declared but inert,
+  and structures have no auction outlet.
+- **Economic result — not re-probed.** No fixed-seed dispatcher run was
+  executed, so no claim is made about storage profitability. Rotation,
+  shrink, prep cost, fee haircuts and condition loss are traced from source
+  only.
 
-No `bun test`, no check chain, no live provider and no dispatcher probe were run. Runtime behavior was **not re-probed**; all findings are **source-verified** unless labelled otherwise. Historical report files in this folder were treated as leads only and overwritten.
+## Persona record (fixed for this pass)
 
-## Findings by severity
-
-| Severity | Count |
+| Field | Value |
 |---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 1 |
+| Seed | `farmbench` (published default, `drying.ts#aerateGrainLot` fallback) |
+| Ruleset | `standard` |
+| Opening scenario | `standard` (`engine/scenario.ts#buildStartingState`) |
+| Horizon | 365 crop days, 4 phases/day = 1,460 ticks (no year boundary crossed in-run) |
+| Opening asset | `grain_bin_hopper`: 1,000 bu, condition 70, 800,000¢ resale; linked `grain_bin` asset; separate `silo` asset |
+| Runtime probe | **not performed** (no operator authorization) |
 
-Top findings: **GB-OPEN-BIN-FAIL-LINK** (opening hopper bin unlinked from the failing `grain_bin` asset → .25 spoilage step and failed-bin store refusal never fire), **GB-SILO-SEAM** (silo is only an infrastructure asset, no storage structure), **GB-INVARIANT-FAILED-BIN** (state invariants do not reject a lot held in a failed bin at healthy rates).
+## Evidence classes used
 
-## Stage index
+- `source-verified` — read from the current `src/` and `lat.md/` tree.
+- `committed-artifact` — not relied on for current status; existing tests were
+  not executed and are not treated as proof.
+- `runtime-probed` — none. No `runtime-probed` claim appears in this report.
+- `historical` — prior findings noted only where they explain why a claim was
+  re-checked.
 
-| # | Stage document | Stage verdict |
+## Report contents
+
+- [verification.md](verification.md) — anchor table, cited files, doc anchors
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-capability-compatibility.md](02-capability-compatibility.md)
+- [03-best-worst-conditions.md](03-best-worst-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity.md](05-operation-capacity.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-cold-storm-exposure.md](08-winter-cold-storm-exposure.md)
+- [09-interaction-crops-livestock-storage.md](09-interaction-crops-livestock-storage.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+
+## Headline gaps
+
+| Id | Severity | Summary |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Capability and compatibility](02-capability-compatibility.md) | Partially functional |
-| 3 | [Best and worst conditions](03-best-worst-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity.md) | Partially functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter, cold and storm exposure](08-winter-cold-storm-exposure.md) | Fully functional |
-| 9 | [Interaction with crops, livestock and storage](09-interaction-crops-livestock-storage.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| F-01 | High | `silo` is an infrastructure asset only — no `StructureState`, no stored-grain path |
+| F-02 | High | A failed `silo` asset raises no spoilage anywhere (no structure links to it) |
+| F-03 | Medium | `store_grain` / `draw_grain` work-order vocabulary is declared but has no creator or settler |
+| F-04 | Medium | Opening structures cannot be repaired until a `construct` work order completes first |
+| F-05 | Medium | Silo-heating temperature falls back to a fixed 25 °C, not the lot's/weather's reading |
+| F-06 | Medium | Published 800,000¢ resale is a gross anchor; cash realisation nets 3% + 15,000¢ |
+| F-07 | Medium | Structures have no auction outlet; `auctionRealisedGrossCents` is machinery-only |
 
-## Companion documents
+## Method
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and resolved-since-prior-audit notes.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+Start at `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, follow
+`providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` /
+`validateToolArgs` / `normalizeToolArgKeys` / `invokeTool`, then handler → engine
+mutation → scheduler/Night → observation → ledger/scoring → invariants. Every
+named helper was searched for production callers (tests excluded).

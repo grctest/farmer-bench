@@ -1,95 +1,77 @@
-# Continuity path: illness onset -> unavailability -> reassignment -> recovery
+# Continuity path
 
-Scenario: seed `1`, default ruleset, canonical opening farm, two hired operator hands
-`W-A`/`W-B`, one crop year. Evidence classes: `source-verified (file:symbol)`,
-`runtime-probed`, `not probed`.
+Fixed scenario for `prompts/testing_prompts/04-worker-illness-reassignment-farmer.md`:
+
+- Seed `271`, `configId: "standard"`, opening `buildStartingState(catalog)` (year 0, day 1, morning, no workers, field `F-001`).
+- Horizon: Night ticks at `clockAtTick(3)` (day 1), `clockAtTick(7)` (day 2), `clockAtTick(11)` (day 3).
+- Probe: `/tmp/probe_final.ts` (and `/tmp/probe_sched.ts` for the scheduler path). Runtime probe, no live model provider, no season.
 
 ## 1. Illness onset
 
-- **Source.** `src/farmbench/engine/labor-system.ts#rollWorkerIllness` draws the daily
-  hazard `WORKER_ILLNESS_DAILY_RISK = 0.003` on the `labor` stream at phase coordinate
-  `rngPhaseCoordinate(yearIndex, 'night', 'worker-illness', worker.id)` and the duration
-  from a second coordinate `worker-illness-duration`; the result is
-  `WORKER_ILLNESS_MIN_DAYS (2) + floor(draw * WORKER_ILLNESS_DURATION_DAYS (3))`, i.e.
-  `2..4` nights. It runs only in the Night labor pass and only when the hand is not
-  already injured or ill (`labor-system.ts` lines 316-348).
-- **Runtime.** Recomputing the same stream/coordinate with `uniform(seed,'labor',day,...)`
-  gives the first hit for `W-B` on day 169 (none for `W-A`). Running the real Night pass
-  at day 169 produced `W-B {daysRemaining: 2}` and no illness on `W-A`.
-- **Verdict: deterministic and seed-addressed.** Same seed -> same onset day and duration.
+**Public action and schema.** No tool starts an illness directly. It is a seeded Night-pass consequence reached through the clock advance (`end_phase`/`advance_one_day`). The persisted field is `WorkerState.illness = { daysRemaining: number }` (`src/farmbench/engine/labor.ts:96-97`).
 
-## 2. Availability (ill hand excluded)
+**Night caller.** `createStandardSystems` registers the scheduler before the labor system (`src/farmbench/engine/systems.ts:240,272`), so the illness roll in the Night labor pass becomes visible to the following tick's dispatch. The labor pass skips the owner (`src/farmbench/engine/labor-system.ts:734`), so owner illness is never modeled.
 
-- **Source.**
-  - `src/farmbench/engine/labor.ts#workerAvailable` returns false when
-    `worker.illness !== undefined` (also injury, time off, fatigue >= 90, over-shift).
-  - `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` calls
-    `workerAvailable`, so dispatch, activation and chore assignment share the gate.
-  - On the Night pass `hoursWorked = injury === undefined && illness === undefined ? rawHours : 0`,
-    so the ill hand books no hours and no wage for the day
-    (`labor-system.ts`, around lines 762-775).
-- **Runtime.** `assign_task {kind:'water_round', workerId:'W-B'}` returned
-  `OPERATOR_EXHAUSTED` with `data.reason: 'worker is ill'` and
-  `data.enablingTool: 'rest_worker'`.
-- **Duration bounded and persisted.** `WorkerIllnessState` is part of `WorkerState`
-  (`src/farmbench/engine/labor.ts#WorkerState.illness`), survives state copies and is
-  bounded by `src/farmbench/engine/state/invariants-foundation.ts#assertLabourWorkers`
-  (`daysRemaining` must be a safe integer in `1..4`).
-- **Verdict: held.**
+**Roll.** `rollWorkerIllness` (`src/farmbench/engine/labor-system.ts:345`) is called only when `isNight`, the hand is employed and non-owner, and has no injury or existing illness (`labor-system.ts:896-904`). It draws `uniform(seed, 'labor', day, rngPhaseCoordinate(yearIndex, 'night', 'worker-illness', worker.id), 0)` and accepts the draw when it is `< WORKER_ILLNESS_DAILY_RISK = 0.003`. Duration is `WORKER_ILLNESS_MIN_DAYS (2) + floor(durationDraw * WORKER_ILLNESS_DURATION_DAYS (3))`, i.e. 2–4 days (`labor-system.ts:340-375`).
+
+**Persisted state and observation.** The roll stamps `worker.illness` and pushes the notice `NOTICE-ILLNESS-<worker>-<yearIndex>-<day>` with code `WORKER_ILLNESS` (`labor-system.ts:905-913`). `buildObservation` exposes the illness on `readiness.crew[].illness` (`src/farmbench/engine/observe-views.ts:7231`).
+
+**Wage / ledger.** An ill hand is booked with `hoursWorked = 0`, so `updateWorkerDay` (`src/farmbench/engine/labor.ts:178`) accrues no wages for the day; `settleWorkerPay` (`labor.ts:402`) still settles any pay already accrued. Unlike injury, illness pushes no workers-comp claim and posts no ledger entry (`src/farmbench/engine/labor-system.ts:1040-1095` comp claims are built only from `rolledInjury`).
+
+**Runtime probe (`source-verified` + `runtime-probed`).**
+- Seed `271`, day 1 Night: `W-F1.illness = { daysRemaining: 2 }`; re-running the identical Night produced the same `{ daysRemaining: 2 }`.
+- Notice id `NOTICE-ILLNESS-W-F1-0-1` (code `WORKER_ILLNESS`).
+- `payAccruedCents = 0`, `wagesPayableCents = 0`, `lastSettledPayCents = 0`.
+- Negative controls: seeds `1`, `2`, `42` and `worker-illness` produced no illness; a morning-phase pass at seed `271` produced no illness.
+
+## 2. Availability
+
+**Gate.** `workerAvailable` (`src/farmbench/engine/labor.ts:518`) requires `employed`, no injury, no illness, no approved time off (`timeOffDays <= 0`), `fatigue < 90`, and requested hours `<= shiftHours * 1.5`. `operatorQualifiedForOperation` (`src/farmbench/engine/scheduler/index.ts:275`) calls `workerAvailable` at `index.ts:309`, so the scheduler refuses to bind or re-bind an ill hand. `availableOperatorIds` filters the same way (`scheduler/index.ts:2027`), `capacityResourcesForState` excludes ill hands from `bindableCrew` (`src/farmbench/engine/scheduler/capacity.ts:397-402`), and the scheduler pauses an already-bound order whose hand becomes injured/ill/fatigued (`scheduler/index.ts:878-905`).
+
+**Other assignment surfaces.** `activate_work_order` refuses an ill hand (`src/farmbench/tools/registry-work-order-activation.ts:383`), `assign_task` refuses an ill hand with `OPERATOR_EXHAUSTED` and reason `worker is ill` (`src/farmbench/tools/registry/labor.ts:1198`), and standing-duty/spray-duty assignment uses `workerAvailable` (`src/farmbench/engine/workforce.ts:370,533`).
+
+**Bound and persisted duration.** `assertLabourWorkers` (`src/farmbench/engine/state/invariants-foundation.ts:406`) validates `illness.daysRemaining` as an integer in 1..4 (`invariants-foundation.ts:442-446`). The live roll produces 2–4 and the Night decrement can store 1 before clearing.
+
+**Runtime probe (`source-verified` + `runtime-probed`).**
+- `workerAvailable(W-F1, 8) === false` and `operatorQualifiedForOperation(state, 'W-F1', 'verify_field') === false`.
+- `buildObservation(state).readiness.crew` contains `illness: { daysRemaining: 2 }` for `W-F1`.
+- A forged `illness: { daysRemaining: 5 }` makes `assertStateInvariants` throw `labour worker W-F1 is invalid`.
 
 ## 3. Reassignment
 
-- **Source.** `src/farmbench/engine/delegation.ts#delegateWorkOrder` accepts only
-  `queued`/`proposed` orders (`WORK_ORDER_NOT_QUEUED` otherwise), rebinds the single
-  order's `operatorId` in place (no new order), and refuses an injured/ill/fatigued hand
-  with `OPERATOR_EXHAUSTED`. The scheduler still owns progress and emits
-  `WORK_ORDER_REASSIGNED` if a delegated hand becomes unavailable
-  (`src/farmbench/engine/scheduler/index.ts`, around line 1412). A manual
-  `resume_work_order` also rebinds the operator and re-checks qualification
-  (`lat.md/scheduler.md#Carry-over and resume`).
-- **Runtime (seed 1).**
-  - Delegating a proposed till order to ill `W-B`: `OPERATOR_EXHAUSTED`,
-    `enablingTool: 'rest_worker'`; the order stayed `proposed` with `operatorId: null`.
-  - Delegating the same order to a healthy but non-qualified hand: `OPERATOR_NOT_QUALIFIED`
-    (expected gate, not a bug).
-  - Delegating an order already bound to ill `W-B` back to `W-B`: `OK` - see finding
-    WIR-07.
-  - Delegating a `paused_operator` order: `WORK_ORDER_NOT_QUEUED` with
-    `enablingTool: 'activate_work_order'`; `resume_work_order` with a hand that was not
-    qualified for the operation returned `OPERATOR_EXHAUSTED` and left the order bound to
-    `W-B`.
-- **Verdict: the rebind path is single-order and cannot duplicate work; the refusal
-  hints are misleading (findings WIR-01/WIR-02).** A successful positive rebind needs a
-  hand with the operation's specialty (`machine_operator` for till); the probe hands had
-  none, so the positive rebind was not observed end-to-end at runtime - it is
-  source-verified through `delegateWorkOrder`/`resume_work_order`.
+**Public action.** `delegate_work_order` is registered at order 120, phase `M/A/E`, in `src/farmbench/tools/registry/delegation.ts:279-330`. Its schema accepts `workOrderId`/`work_order_id`, `workerId`/`worker_id`, and optional `managerId`/`manager_id`. The handler calls `delegateWorkOrder` (`src/farmbench/engine/delegation.ts:845`) and passes `operatorQualifiedForOperation` as the `isQualified` callback.
+
+**Handler gate.** `delegateWorkOrder` rejects an ill hand with `{ ok: false, code: 'OPERATOR_EXHAUSTED' }` at `delegation.ts:880-886`, before copying or mutating `workOrders`. On success it writes the same order record with the new `operatorId` (a `proposed` order becomes `queued`), preserves the order id and operation, and pushes a `WORK_ORDER_DELEGATED` notice plus a `work_order_delegated` operations-log entry (`delegation.ts:904-936`). The scheduler's own dispatch branch emits `WORK_ORDER_REASSIGNED` if a delegated operator is unavailable and another qualified operator is chosen (`scheduler/index.ts:1421-1436`); `reserveWorkOrder`/`activateWorkOrder` keep one order record. `resume_work_order` re-applies `operatorQualifiedForOperation` and refuses an ill operator with `OPERATOR_EXHAUSTED` (`src/farmbench/tools/registry/scheduler.ts:1383`).
+
+**Runtime probe (`source-verified` + `runtime-probed`).**
+- Tool `delegate_work_order` with ill `W-F1`: `OPERATOR_EXHAUSTED`; order stayed `{ id: "WO-ILL", operatorId: null, status: "queued" }` and the returned state was the identical reference (`unchanged true`).
+- Tool `delegate_work_order` with qualified `W-H`: `OK`; order became `{ id: "WO-ILL", operatorId: "W-H", status: "queued" }` with notice `NOTICE-DELEGATED-WO-WO-ILL`.
+- Scheduler pass with `WO-ILL` delegated to ill `W-F1`: emitted `WORK_ORDER_REASSIGNED` and bound another qualified operator; `workOrders.length === 1`.
+- `resume_work_order` on a paused order with ill operator `W-F1`: `OPERATOR_EXHAUSTED`, order unchanged.
 
 ## 4. Recovery
 
-- **Source.** Night pass decrements `daysRemaining` for employed hands and drops the
-  record at zero (`labor-system.ts` lines 720-727); `workerAvailable` then returns true
-  again. Approved time off is handled on the same branch.
-- **Runtime.** Starting from `daysRemaining: 2`, two real Night passes cleared the
-  record and the hand was available again.
-- **Gap.** An unemployed ill hand never recovers (finding WIR-04), and the recovery
-  night cannot roll a fresh injury/illness (finding WIR-05).
+**Night caller.** In the Night labor pass, an existing illness is decremented first (`labor-system.ts:757-763`): `daysRemaining - 1`, cleared when `<= 0`. The same decrement runs inside the approved-leave branch, so leave does not freeze an illness. The cleared field is omitted from the returned worker (`labor-system.ts:989`). There is no `WORKER_RECOVERED` notice.
 
-## 5. Observation, notices, invariants
+**Runtime probe (`source-verified` + `runtime-probed`).** Starting from `daysRemaining: 2` after the onset Night, subsequent Nights produced `daysSeen [2, 1]`, then `illness === undefined`; `workerAvailable(W-F1, 8) === true` and `operatorQualifiedForOperation(..., 'verify_field') === true`.
 
-- **Observation.** `src/farmbench/engine/observe-views.ts` publishes the illness record
-  on readiness rows (`...(worker.illness === undefined ? {} : { illness: worker.illness })`,
-  line 4743). Runtime row keys included `illness: {daysRemaining: 2}`. The declared
-  `src/farmbench/engine/observe.ts#CrewReadinessObservation` has `injury?` at line 1825
-  but no `illness?` - finding WIR-03.
-- **Notice.** Onset emits `WORKER_ILLNESS` with
-  `${worker.id} is temporarily ill; reassign scheduled work`
-  (`labor-system.ts` line ~866). `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
-  maps `WORKER_INJURY` and `WORKER_QUIT` to `hire_worker` but has no `WORKER_ILLNESS`
-  entry (lines 4509-4510), and the message carries no remaining days - finding WIR-06.
-- **Paused-order alert.** `observe-views.ts` (around line 4936) tells the agent, for an
-  `operator_exhausted` pause, to call `rest_worker`, then `delegate_work_order`, then
-  `resume_work_order`. `delegate_work_order` refuses paused orders - finding WIR-01.
-- **Invariants.** Illness bound `1..4` is checked in `assertLabourWorkers`
-  (`invariants-foundation.ts` lines 439-442), not in `invariants-extra.ts` as
-  `lat.md/invariants.md` line 23 claims (finding WIR-10). The invariant hub was not
-  re-probed across a full tick; the validator was read, not executed.
+## 5. Observation and invariants
+
+**Notices.** `WORKER_ILLNESS` is a high-severity notice code (`src/farmbench/engine/observe-alerts.ts:5756`). The alert-to-tool map maps it to `rest_worker` (`observe-alerts.ts:5700`); this is misleading for illness (see findings).
+
+**Worker status.** `buildObservation` (`src/farmbench/engine/observe.ts:5509`) publishes the surviving illness on the crew entry (`observe-views.ts:7231`). The `delegate_work_order` tool returns `OPERATOR_EXHAUSTED` plus `enablingTool: 'rest_worker'` and does not echo the order's unchanged state in an error response.
+
+**State validation.** `assertStateInvariants` → `assertLabourWorkers` enforces the 1..4 illness bound (`invariants-foundation.ts:442-446`). `assertStateInvariants` was called on the onset state, the reassignment state, and the recovered state; all passed.
+
+**Wage/ledger summary.** Illness has no ledger posting of its own; remaining wages are the ordinary `settleWorkerPay` settlement of hours accrued before the absence. No comp claim arises from illness.
+
+## Probe summary
+
+| Step | Probe | Outcome |
+|---|---|---|
+| 1 | Seed 271 Night; repeat | `daysRemaining: 2` both times; `WORKER_ILLNESS` notice |
+| 2 | `workerAvailable` / `operatorQualifiedForOperation` / invariants | unavailable, refused, duration bounded |
+| 3 | `delegate_work_order` ill then healthy; scheduler pass | refusal + unchanged order; `W-H` assigned; `WORK_ORDER_REASSIGNED`, one order |
+| 4 | Night ticks 7 and 11 | `daysSeen [2, 1]`, cleared, available |
+| 5 | `buildObservation`, `assertStateInvariants` | illness observed; invariants pass on all states |
+

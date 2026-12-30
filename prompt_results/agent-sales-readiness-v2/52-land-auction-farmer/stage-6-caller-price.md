@@ -1,43 +1,58 @@
-# Stage 6 - Caller-supplied price
+# Stage 6 — Caller price
 
-Question: attempt a caller-supplied price; is the engine-derived quote authoritative and the caller price rejected?
+## Scope
 
-Status: **works with an echo caveat** - caller price keys never move the reserve or the NAV mark, but they are echoed, not rejected.
+Attempt a caller-supplied price; confirm the engine-derived quote is
+authoritative and the caller price is rejected.
 
-## What the docs say
+## Source chain
 
-`lat.md/tool-domains.md` (Ignored argument policy): every declared argument must be honoured, echoed in `ignoredArgs`, or rejected with `unsupportedArgs`. `lat.md/events-markets.md`: all paths derive from persisted market state rather than caller input.
+- `bid_on_land_auction` accepts only `auctionId`, `bidCents`, `bidCentsPerAcre`,
+  `bid` (`tools/input-schema-fallbacks.json`, `tools` map) and the dispatcher
+  validates with a closed schema (`additionalProperties: false`,
+  `src/farmbench/tools/registry.ts` line 270).
+- The handler ignores `priceCents`, `purchasePriceCents`, `salePriceCents`
+  (`land-auctions.ts` lines 418–422) and echoes them in `ignoredArgs`.
+- The settlement price is the caller's **bid** (first-price), never a caller
+  *quote*; the reserve it must beat is engine/catalog-derived and is returned
+  in the response as `reserveCents`, `reserveCentsPerAcre`,
+  `engineQuoteCentsPerAcre`.
 
-## What the code does
+## Runtime evidence (seed 1)
 
-`bid_on_land_auction` (`land-auctions.ts:381-385`):
+Probes: `probes/probe-land-auction.seed1.ts` (`callerPrice`) and
+`probes/probe-rejections.seed1.ts`.
 
-```ts
-const ignoredArgs = ['priceCents', 'purchasePriceCents', 'salePriceCents']
-  .filter((key) => input[key] !== undefined);
-```
-
-- These keys are never read into `reserveCents`, `bidCents`, `priceCents` or the ledger. They are echoed in the result data on the below-reserve, outbid and win branches (`:401`, `:419`, `:479`, `:568`, `:664`).
-- The bid itself is caller-supplied **by design** - an auction is a bid - but the reserve, the neighbour ladder and the NAV mark are engine-derived:
-  - reserve: `land-auctions.ts:362-373`;
-  - neighbour ladder: `lease-engine.ts:842-891`;
-  - NAV mark: `marketValueCents = min(catalogQuote, cashPaid)` on sale (`land-auctions.ts:589-600`), and the rent liability is `scoring.ts:1523-1585`.
-- The echo is the documented policy-compliant behaviour (`tool-domains.md`: caller price keys are admitted only as an echo contract), so this is not a silent ignore.
-
-## Probe (seed 1, day 1)
-
-A bid carrying `salePriceCents` while the window is closed returns `AUCTION_NOT_OPEN` before `ignoredArgs` is computed (`land-auctions.ts:326-341`), so the echo is not visible on that branch. Static reading of the in-window branches shows the echo. No in-window probe was run because reaching day 250 requires ~1,000 grid ticks (operator compute constraint).
+| Call | Result |
+|---|---|
+| `bid_on_land_auction` with `priceCents: 1`, `purchasePriceCents: 1`, `salePriceCents: 1` | `VALIDATION_ERROR` — `must NOT have additional properties`; `ignoredArgs: ["priceCents"]` |
+| `bid_on_land_auction` with `bidCentsPerAcre` only | accepted as the agent's bid; reserve is engine-derived |
+| sale win response | `priceCents: 6963040` (echo of the winning bid), `gateReserveSource: "catalog_reserve"` |
+| rent win response | `annualRentCentsPerAcre: 27000` (echo of the winning bid), `gateReserveSource: "engine_soil_cycle"` |
 
 ## What works
 
-- No caller price reaches the reserve, the clearing comparison, cash or NAV.
-- The engine quote is the only reserve/mark authority.
+- A caller-supplied price is rejected before any state change, and the quote
+  that matters (the reserve) is always engine/catalog-derived.
+- The response echoes both the bid and the derived reserve so the caller can
+  see the authority.
 
 ## What is broken or missing for an AI agent
 
-- The keys are echoed rather than rejected, so an agent that passes `purchasePriceCents` thinking it is its bid silently gets the default bid (`reserveCents`, `land-auctions.ts:394`) instead of an error. A rejection with `unsupportedArgs` would be safer for an agent that cannot see the echo on early-return branches.
-- Alias confusion: `bid` is a real alias for the bid, while `priceCents`/`salePriceCents` are ignored - all price-shaped names with different fates.
+- **Low — the handler's `ignoredArgs` path for price keys is unreachable
+  through the dispatcher.** Because the schema is closed, the call fails as
+  `VALIDATION_ERROR` before `bid_on_land_auction` runs; only `priceCents` is
+  reported in `ignoredArgs` and the `purchasePriceCents`/`salePriceCents`
+  keys the handler lists are never echoed in a normal response.
+- **Low — the rejection message does not name the authoritative reserve.** The
+  error is `must NOT have additional properties`; an agent that tries
+  `priceCents` is not told "use `bidCents`; the reserve is 6,300,000".
 
-## Fix
+## How to fix
 
-- Reject `priceCents`/`purchasePriceCents`/`salePriceCents` with a structured `VALIDATION_ERROR` naming `bidCents`/`bidCentsPerAcre` as the supported spelling, or at minimum include `ignoredArgs` on every branch.
+- Either keep the closed schema and update the error/`ignoredArgs` metadata to
+  list every ignored price key, or allow the keys through and let the handler
+  return the `ignoredArgs` with `copyFrom: 'reserveCents'` guidance.
+- Include the derived `reserveCents` / `reserveCentsPerAcre` in the
+  validation-failure payload when the failed tool is an auction bid.
+

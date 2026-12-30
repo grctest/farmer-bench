@@ -1,33 +1,42 @@
-# Stage 7 — Settlement ticket
+# Settlement ticket
 
-Question: trace cash/receivable posting for hay and confirm no phantom seed/byproduct
+## Scope
+
+Trace cash / receivable posting for hay and confirm no phantom seed/byproduct
 revenue.
 
-## What works
+## Hay settlement (runtime-probed, seed 1)
 
-- **Hay:** `sell_forage` settles through `sellSpotLot` with `receivableMode = 'cash'`
-  (`src/farmbench/tools/registry/markets.ts:869-884`); the tool response carries
-  `revenueCents` and `priceCentsPerKg` from the settlement, and the ledger receives the
-  cash posting inside `sellSpotLot` (see `lat.md/marketing-channels.md#Unit-aware crop sale routing`).
-  The committed scenario at `docs/reference/scripted-year-baseline.json:331` exercises a
-  100 kg hay sale through this path.
-- **Straw/manure:** `sell_bulk_lot` posts a balanced entry, cash debit and `other_income`
-  credit for the catalog-derived revenue (`src/farmbench/tools/registry/manure.ts:128-160`),
-  and removes the matching inventory value (`:117-127`).
-- **Seed:** no sale path exists (stage 5), so there is no seed revenue posting to leak; the
-  10% deposit is a cost inside the order, not a receivable.
+`sell_forage` → `sellSpotLot(..., settlementAccount: 'cash', priceIsStateDerived: true)`:
 
-## Gaps
+```
+memo: "Forage sale: hay"
+  cash        debit  1200   (untested, 12¢/kg × 100 kg)
+  crop_sales  credit 1200
+memo: "Forage sale: hay"
+  cash        debit  1100   (tested RFV 92, 11¢/kg × 100 kg)
+  crop_sales  credit 1100
+```
 
-- The straw once-key (`market-sale-paths.ts:249-257`, `:642`) is never stamped, so the
-  ticket cannot distinguish straw income already posted from fresh income (stage 6).
-- The hay sale posts to `cash` only; there is no receivable option for forage, unlike
-  grain contracts. That is a design choice, not an inconsistency, but it means a hay
-  seller cannot use the deferred-payment machinery at all.
+- Immediate `cash`, not `receivables` (no receivable leg is created).
+- The posting is balanced and reflects the engine price; no caller price leaks.
+- `sell_spot` for hay posts the same `cash`/`crop_sales` path with a 3¢ friction
+  deduction (cash delta 1197 on a 1200¢ revenue) — that is the spot path, not
+  `sell_forage`.
 
-## Fix
+## Seed / byproduct revenue
 
-- Arm or remove the straw once-key (stage 6 fix).
+- **No seed revenue**: no sale tool accepts seed; `byproductSaleGate` returns
+  `NOT_SELLABLE` for seed; `seedOrderDepositCents` is a cost only. No phantom
+  posting observed.
+- **Byproduct revenue exists via `sell_bulk_lot`**: it posts `cash` debit /
+  `other_income` credit (probe: 200¢ / 2500¢ lots). This is a legitimate posting,
+  but it names the income account `other_income` rather than `crop_sales`, and it
+  does not touch the forage provenance lot (see [02-storage.md](02-storage.md)).
 
-Evidence: source-verified (`markets.ts`, `manure.ts`, `market-sale-paths.ts`);
-committed-artifact (`scripted-year-baseline.json`).
+## Defect
+
+- `sell_bulk_lot` for hay posts to `other_income` and pays 18¢/kg without any
+  RFV/quality adjustment, creating a second hay settlement ledger that disagrees
+  with `sell_forage`'s `crop_sales` posting.
+

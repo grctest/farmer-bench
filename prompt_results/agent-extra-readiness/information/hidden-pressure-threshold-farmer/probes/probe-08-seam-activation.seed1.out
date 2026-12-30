@@ -1,0 +1,27 @@
+{
+  "seed": "1",
+  "unscoutedStatusBefore": {
+    "code": "OK",
+    "seamActive": false,
+    "fieldDamageFactor": 1,
+    "hasActivationNotice": false,
+    "hasRecommendations": false
+  },
+  "advisoryInstallOnUnscoutedField": {
+    "code": "OK",
+    "economicPayback": false,
+    "economicPaybackAdvisoryOnly": true,
+    "costCents": 136000
+  },
+  "seamAfterAdvisoryInstall": {
+    "seamActive": true,
+    "observationsCount": 0,
+    "controlsCount": 1
+  },
+  "unscoutedStatusAfter": {
+    "seamActive": true,
+    "observedPressure": null,
+    "staleObservation": false,
+    "fieldDamageFactor": 0.975
+  }
+}

@@ -1,82 +1,98 @@
-# Stage 2 - Contract and tools
+# Stage 2 — Contract and tools
 
-Question: is `specialtyMarketToolEntries` fully exposed through the dispatcher (sign, document,
-sample, settle)?
+Is `specialtyMarketToolEntries` fully exposed through the dispatcher (sign, document, sample, settle)?
 
-**Verdict: PARTIAL.** All six entries are registered and callable; the contract *lifecycle* and the
-read-back surface are missing.
+## What works
 
-## Design intent (lat.md)
+All six entries are registered in `src/farmbench/tools/registry.ts` (import line 85, spread line 172)
+and are reachable through `availableToolsForState` for Morning/Afternoon/Evening
+(`run/probe-identity-preserved.ts OBSERVE` and the phase check):
 
-- `lat.md/tool-catalog.md` (Markets and logistics) names
-  `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` as the specialty
-  sale channel beside `marketsToolEntries`.
-- `lat.md/tool-domains.md` (Registry groups) says the registry is one immutable catalog filtered by
-  phase and state, and that every tool is registered once.
-- `lat.md/marketing-channels.md` describes sign, documentation, sampling and settlement as the
-  contract path.
-
-## What the code does (source-verified)
-
-`specialtyMarketToolEntries` (`src/farmbench/tools/registry/markets-specialty.ts` line 364)
-registers exactly six tools, spread into the registry by `src/farmbench/tools/registry.ts` line 171:
-
-| Order | Tool | Persists |
+| Tool | Declared phase | Observed reachable |
 |---|---|---|
-| 31.5 | `sign_specialty_contract` | contract seam + delivery scheduled item |
-| 31.6 | `file_specialty_document` | document label on the contract |
-| 31.7 | `sample_lot` | `specialtyIdentity` on lot and field |
-| 31.8 | `record_isolation` | isolation fields on field/lot identity |
-| 32 | `get_specialty_terms` | nothing (read) |
-| 33 | `settle_specialty_contract` | cash/crop_sales, lot quantity, contract lot ids, slot counts |
+| `sign_specialty_contract` | M/A/E | yes |
+| `file_specialty_document` | M/A/E | yes |
+| `sample_lot` | M/A/E | yes |
+| `record_isolation` | M/A/E | yes |
+| `get_specialty_terms` | `*` | yes (all phases, incl. night) |
+| `settle_specialty_contract` | M/A/E | yes |
 
-The seed-1 probe confirms all six appear in the 511 tools available in the morning phase:
+Each tool mutates persisted state — sampled identity (`lots[].specialtyIdentity` /
+`fields[].specialtyIdentity`), contract documents (`extendedSystems.signedSpecialtyContracts`),
+isolation distance, and a real ledger cash posting on settlement — not a notice.
 
-```
-TOOLS: ["sign_specialty_contract","file_specialty_document","sample_lot",
-        "record_isolation","get_specialty_terms","settle_specialty_contract"]
-```
+Contract-time enforcement observed:
 
-`sign_specialty_contract` writes `extendedSystems.signedSpecialtyContracts` through
-`markets-specialty.ts#withSignedContracts`; the seam is validated by
-`src/farmbench/engine/state/invariants-extra.ts` (unique ids, status union, signed date, slot/basis
-strings). `file_specialty_document` refuses a document that is not in the programme's
-`documents` list and is idempotent for duplicates.
+- `file_specialty_document` refuses an unlisted document with `VALIDATION_ERROR` and an
+  unlisted contract with `UNKNOWN_CONTRACT` (markets-specialty.ts lines 567-631).
+- `settle_specialty_contract` refuses a contract with an unfiled required document:
+  `MISSING_DOCUMENT` with `{missing:["delivery_slot","moisture_record","test_weight_record"], enablingTool:'file_specialty_document'}`
+  (`/tmp` probe `contract-gate.ts`, reproduced below).
+- A contract whose `deliveryDay` has not arrived refuses with `DELIVERY_WINDOW_NOT_OPEN`
+  (`{deliveryDay:100,currentDay:1,enablingTool:'end_day'}`).
+- A second settlement of the same lot against the same contract returns `ALREADY_SETTLED`
+  (observed in `ETHANOL` arm).
 
 ## What is broken or missing
 
-1. **No status / list / read-back tool.** There is no tool that lists signed contracts, filed
-   documents or remaining documents after the fact. `sign` returns the id once; `file` returns
-   `remaining` once. After context collapse or a restart the agent cannot recover them from the
-   tool surface.
-2. **No cancel or expire path.** `SignedSpecialtyContract.status` is `'signed' | 'cancelled'`
-   (`specialty-contracts.ts`), but the only writer is `markets-specialty.ts`, and it never writes
-   `'cancelled'`. The `cancelled` branch in the invariant and in `settle` is unreachable. The
-   contract also has no expiry.
-3. **The delivery scheduled item is never consumed.** `sign` appends `SPEC-DELIVERY-<contractId>`
-   (`markets-specialty.ts` line 514). `postSpecialtySettlement` removes only items whose id starts
-   `SPEC-DELIV-` **and** whose `productId === buyer` (line 1850); the contract item's product is the
-   programme id and `buyer` is an optional free string, so the item usually survives settlement.
-4. **Cap counts dead contracts.** `MAX_SIGNED_SPECIALTY_CONTRACTS = 12` is compared with
-   `prior.length`, which includes any future cancelled contract.
-5. **No buyer entity.** The contract carries no buyer id; `buyer` at settlement is an unvalidated
-   string used only for slot keys, so there is no counterparty to hold standing.
-6. **Signing is unconstrained by crop or seed.** Any programme can be signed at any time with no
-   cash, acreage or seed check; the crop check is deferred (and largely absent, see Stage 3).
+### 1. A signed contract is optional to earn the premium (HIGH)
 
-## Fixes
+`settle_specialty_contract` reads `contractId` optionally (markets-specialty.ts lines 1054-1065).
+When omitted, the handler still resolves a `programmeId` from the lot/field identity or the
+caller's `contractKind`, runs `specialtyIdentityGates`, and pays
+`identityPreservedSettlementCents` — i.e. the same premium the contract advertises.
+Seed-1 dispatcher probe `NOCONTRACT`: sample a harvested corn lot with
+`contractKind: 'ethanol_processor'`, then settle with **no contractId** →
+`code: OK, cashDelta: 41100, contracts: null`.
 
-1. Add `get_specialty_status` (read-only) returning contracts, filed/missing documents, per-lot gate
-   state and the programme unit.
-2. Add `cancel_specialty_contract`, writing `status: 'cancelled'`, releasing the scheduled delivery
-   and applying the published cancellation terms; or delete the unreachable status from the union.
-3. Remove the delivery scheduled item in `postSpecialtySettlement` by contract id
-   (`SPEC-DELIVERY-<contractId>`), independent of `buyer`.
-4. Count only `status === 'signed'` contracts against the cap.
-5. Bind a contract to a named counterparty from the catalog so standing and slots have an owner.
+This contradicts the programme traps published by `get_specialty_terms`
+("An unsigned or cancelled contract never pays the premium even if the lot carries a
+caller programme label", `specialty-contracts.ts` lines 820/975/1085) and makes the signed
+contract, its required documents and its delivery window decorative for the premium path.
 
-## Evidence
+### 2. `deliveryDay` is a caller-chosen knob and the sign response echoes the wrong day (MEDIUM)
 
-- source-verified: `markets-specialty.ts#specialtyMarketToolEntries`,
-  `registry.ts` line 171, `invariants-extra.ts` signed-contract checks.
-- seed-1 probe: `probes/probe-specialty-loop.ts` (tool list and successful sign).
+`sign_specialty_contract` accepts any `deliveryDay` in 1..365 and lets it override the
+programme's published day (markets-specialty.ts lines 424-437). An agent can sign with
+`deliveryDay: 1` and settle immediately. Worse, the response spreads `...terms` after the
+contract fields, so it reports the programme default rather than the committed day:
+
+```
+SIGN FRESH PUMPKIN day200: OK SPEC-0-1-fresh_pumpkin-2 reported 240 persisted {"deliveryDay":200,...}
+```
+
+(`contract-gate.ts`). The persisted value is 200; the wire answer tells the agent 240.
+
+### 3. The contract's own premium and commitment are ignored at settlement (MEDIUM)
+
+- `SignedSpecialtyContract.premiumCentsPerBu` is stored at signing but `settle_specialty_contract`
+  derives the premium from `specialtyProgrammePremiumCentsPerBu(programmeId)`
+  (markets-specialty.ts lines 1512-1516), never from the contract.
+- `committedQuantity` has no effect outside the recurring florist programme:
+  `specialtyShortfallCents` only reads `shortfallPenaltyCentsPerUnit`, which is defined
+  only for `florist_recurring` (`specialty-contracts.ts` lines 1036, 1125-1137). For
+  `ip_corn`/`ethanol_processor` the `{ shortfallQuantity: 0, shortfallPenaltyCents: 0 }`
+  fields are always zero.
+- `settle_specialty_contract` never touches buyer standing (`markets-specialty.ts`
+  contains no `buyerStanding` call), so the published trap
+  "Missed windows ... cost counterparty standing" is not implemented.
+
+### 4. `settle_specialty_contract` accepts `contractKind` as a programme selector (LOW)
+
+A caller can name `contractKind: 'ip_corn'` on the settle call and the handler will
+select the programme and the premium from that string (gates still computed from state).
+The programme should come from the persisted lot/field identity or the signed contract,
+not from the settlement call.
+
+## How to fix
+
+- Require a signed contract for any premium settlement in `settle_specialty_contract`
+  (for example: when `usesPersistedGates && contract === undefined`, return
+  `SPECIALTY_PROGRAMME_REQUIRED` with `enablingTool: 'sign_specialty_contract'`).
+- Price from `contract.premiumCentsPerBu` after clamping to
+  `MAX_IP_PREMIUM_CENTS_PER_BU`, and enforce `deliveryDay` whether or not `contractId`
+  was passed.
+- Do not let the sign response overwrite the persisted contract day: return
+  `{...terms, contractId, deliveryDay}`.
+- Validate a caller `deliveryDay` against the programme's published window (or drop the
+  override entirely), and add a buyer-standing delta on late/missed deliveries.

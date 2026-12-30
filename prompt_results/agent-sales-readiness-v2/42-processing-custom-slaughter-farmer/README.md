@@ -1,45 +1,56 @@
-# Processing / custom slaughter — agent-readiness audit (re-run)
+# Prompt: The processing custom slaughter farmer
 
-Lens: **dressing yields, welfare multipliers, slots and fourteen-day receivables**, including the advertised acceptance helper that was suspected of being unwired. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface, sending animals to processing and waiting for the receivable to become cash.
+Runtime + source audit of `prompts/sales-prompts/42-processing-custom-slaughter-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Verdict: **NOT READY** (for native tool-calling agents)
+## Overall verdict
 
-The settlement core is real: `send_to_processing` removes head and books a receivable, `settleDueProcessing` pays it into cash on Night, receivables count in NAV at par, and welfare/transport/standing multipliers change the payout. The acceptance helper is **not** dead — it has two live, enforcing callers.
+**Works end-to-end, with a pickup-day slot-bookkeeping gap and missing enabling-tool hints on refusals.** The custom-slaughter loop is real, not cosmetic: `send_to_processing` removes head, derives the carcass value from live weight through the published dressing share and the herd's state-derived grade/welfare, books a `processing` receivable, and `settleDueProcessing` converts that receivable to cash on the pickup night. The fourteen-day lag, the slot refusal and the welfare/dressing multipliers all change real cash, receivable or standing values in dispatcher probes.
 
-What blocks readiness:
+- **Works:** `send_to_processing` (`src/farmbench/tools/registry/markets.ts:1880`) is exposed and mutates herd head, `scheduled` processing items, the ledger (`receivables` debit / `livestock` credit / `losses` write-off), processor standing (50→52, delta +2) and both slot counters; `processorDeliveryAcceptance` (`src/farmbench/engine/livestock-processing.ts:1006`) has two live callers (`markets.ts:2233`, `registry-livestock-depth.ts:677`) — it is **not** unwired; `processorDeliverySlots` (`livestock-processing.ts:847`) runs at booking (`markets.ts:2067`) and over-capacity is refused `NO_DELIVERY_SLOT`; `get_processor_queue` (`markets.ts:2593` → `registry-livestock-depth.ts:99`) reads live state; `settleDueProcessing` (`engine/market-system.ts:1150`, invoked from the night pass at `market-system.ts:571`) posts `PROCESSOR-PAYMENT:PROC-0-1-1` advice cash `9027` c on day 15 night (probe); dressing yield (62% feedlot) and welfare (83→79 score) move the receivable by 4,463 c; caller-supplied prices/grades are rejected (`VALIDATION_ERROR`, `ignoredArgs`) and the engine quote is used.
+- **Broken / misleading:** the slot ledger is keyed on the **request** day, not the pickup day (`markets.ts:2227-2231, 2445-2450`; `livestock-processing.ts:225-235`), so two bookings for the same pickup day are accepted on different request days (probe: `prairie_processing:0-1` = 40 head and `prairie_processing:0-2` = 19 head, both due day 15); `send_to_processing` gate refusals drop the `gate.enablingTool` that the shared gate computes, so `STANDSTILL_BLOCK`/`CLINICAL_SICK` return with no remediation tool; `NO_DELIVERY_SLOT` and `DELIVERY_REJECTED` also omit an enabling tool (probe shows neither key); observation exposes no `send_to_processing` slot, queue-depth or dressed-value terms — only `get_processor_queue` and the post-sale response reveal them; and there is no pre-sale processing quote.
+- **Blocker:** the fixed-seed 365-day dispatcher season reached day 300 and then stalled: the dispatcher freezes the clock when `isBankrupt` fires (`scoring.ts#bankruptcyReason`), and a send-only farm that does not manage crops/feed goes insolvent before day 365. The run is reported as **partial** in [08-settlement-and-evidence.md](08-settlement-and-evidence.md); the 15-day settlement window itself was completed end-to-end.
 
-1. **The send tool is not natively callable.** Its provider schema omits `headCount`/`head` (and `transportCondition`/`transportHours`/`weightKg`) even though the prompt and committed parity specs advertise them. Text/JSON callers work; native function-calling agents get `VALIDATION_ERROR`.
-2. **Slot capacity is charged to the booking day, not the pickup day.** A delivery for tomorrow consumes today's slots and blocks a delivery for today; the pickup day itself is never charged. Reproduced on seed 1.
-3. **The dressed-value model is inconsistent.** `send_to_processing` applies 62/74/72% dressing; `process_livestock` applies none and pays 1.35–1.61× more for the same animal.
-4. **Pickup-miss penalties strand receivable value.** The scheduled amount is cut but the receivable is never written down, so the penalty is NAV-neutral and an uncollectible asset remains. Reproduced on seed 29.
-5. **The queue read is not a queue**, and the persona lens that claims to represent this scenario sells corn.
+## Evidence classes
 
-## Stage documents
+- `source-verified` — file/symbol existence and live-caller chain traced in the current tree.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher probes recorded in [verification.md](verification.md), with scripts and transcripts in `probes-current/`.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Standing and pickup risk visible; slots, queue and dressed value are not. |
-| 2 | Send tool | [02-send-tool.md](02-send-tool.md) | Real mutation; provider schema cannot express a head count. |
-| 3 | Acceptance helper | [03-acceptance-helper.md](03-acceptance-helper.md) | Live at two call sites and enforced; a second acceptance helper is dead. |
-| 4 | Slots | [04-slots.md](04-slots.md) | Same-day cap binds; ledger keyed to the wrong day. |
-| 5 | Queue | [05-queue.md](05-queue.md) | Hypothetical plan, not persisted queue depth. |
-| 6 | Yield and welfare | [06-yield-and-welfare.md](06-yield-and-welfare.md) | Welfare prices; dressing is one-outlet-only. |
-| 7 | Settlement | [07-settlement.md](07-settlement.md) | Receivable→cash works; miss penalty unreconciled. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Lens 42 is a corn sale; no committed processing year. |
+The pre-existing `probes/` directory (if present) was left untouched. All executed probes live in `probes-current/`.
 
-Full severity-ranked list with file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence summary
 
-## Evidence labels
+| Check | Result |
+|---|---|
+| `processorDeliveryAcceptance` live callers | 2 (`markets.ts:2233`, `registry-livestock-depth.ts:677`) — not dead code |
+| `processorDeliverySlots` live callers | 3 (`markets.ts:2067`, `registry-livestock-depth.ts:115, 712`) |
+| `settleDueProcessing` live caller | Night pass, `market-system.ts:571` |
+| `send_to_processing` exposed | yes (`registry.ts:1088`, event handler `markets.ts:1880`) |
+| `get_processor_queue` exposed | yes (`markets.ts:2593`) |
+| Dressing yield applied | yes — 600 kg feedlot × 0.62 → `basePayoutCents` 495,936 (probe) |
+| Welfare multiplier changes receivable | yes — welfare 83 → 1.041 vs 79 → 1.032; payout 500,895 vs 496,432 (probe) |
+| 14-day settlement to cash | yes — `POST-000028`, day 15 night, 9,027 c cash (probe) |
+| Slot enforcement on same-day boundary | yes — `NO_DELIVERY_SLOT`, `deferredHead: 20` |
+| Slot enforcement on pickup day | **no** — ledger keyed by request day (probe) |
+| Caller price rejected | yes — `VALIDATION_ERROR`, `ignoredArgs: [grade, priceCents]` |
+| Enabling tool on `NO_DELIVERY_SLOT` | **no** |
 
-- **source-verified** — read in this checkout, cited as `file#symbol` (or `file:line`).
-- **runtime-probed** — executed here with `bun` on fixed seeds, no test suite:
-  - schema export probe of `send_to_processing` / `get_processor_queue`;
-  - `--seed 1` dispatcher: `send_to_processing` → Night → receivable cleared to cash;
-  - `--seed 1` dispatcher: future-day booking consumes the booking day's slot budget;
-  - `--seed 29` dispatcher: day-1 pickup miss cuts the scheduled amount but not the receivable.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `scripts/enabling-tools-baseline.json`.
-- **not run** — the unit/golden/property suites (operator constraint) and a full 365-day season (compute constraint; the repo itself notes a full-year realism replay is impractically slow).
+## Report contents
 
-## Scope
+- [verification.md](verification.md) — anchor/caller inventory
+- [01-orientation.md](01-orientation.md) — observation and livestock reads
+- [02-send-tool.md](02-send-tool.md) — `send_to_processing`
+- [03-acceptance-helper.md](03-acceptance-helper.md) — `processorDeliveryAcceptance` wiring
+- [04-slots.md](04-slots.md) — `processorDeliverySlots` enforcement
+- [05-queue.md](05-queue.md) — `get_processor_queue`
+- [06-yield-and-welfare.md](06-yield-and-welfare.md) — dressing yield and welfare multipliers
+- [07-settlement.md](07-settlement.md) — `settleDueProcessing`
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — fixed-seed season evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-Focused on the processing/receivable loop. Herd health and auction mechanics were touched only where processing reads them (sale gate, transport welfare, cull quote). No source file was modified; all output lives in this folder.
+## Method
+
+- Seed: `1` for every runtime probe; `createRun({ seed: '1' })` + `createSession` + `invokeTool`.
+- No live model provider was called.
+- Staged state in the dressing/acceptance probes is disclosed in those documents; the staging only clears the purchase-arrival marker and sets a weighed pen.
+- All probes are reproducible from the `.ts` files in `probes-current/` with `bun`.
+

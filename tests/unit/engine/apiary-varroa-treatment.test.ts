@@ -7,7 +7,11 @@ import {
   varroaSeasonFactor,
   varroaTreatmentGrowthFactor,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
-import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
+import {
+  apiaryAlerts,
+  createApiarySystem,
+  predictMiteThresholdDay,
+} from '../../../src/farmbench/engine/bees.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -135,5 +139,86 @@ describe('varroa treatment growth suppression', () => {
     expect(treated.apiary[0]?.colony.miteLevel).toBeLessThan(
       untreated.apiary[0]?.colony.miteLevel ?? 0,
     );
+  });
+
+  test('the cumulative knockdown tick does not add one more growth tick', () => {
+    const peakStartTick = (169 - 1) * 4;
+    const windowTicks = VARROA_TREATMENT_WINDOW_DAYS * 4;
+    const treated = runApiary(
+      hiveState({
+        startedAtTick: peakStartTick,
+        startingMiteLevel: 0.2,
+        accumulatedMiteGrowth: 0,
+        immediateKnockdownApplied: true,
+      }),
+      peakStartTick,
+      windowTicks + 1,
+    );
+    expect(treated.apiary[0]?.colony.miteLevel).toBeCloseTo(
+      0.2 * (1 - catalog.apiary.colony.mite_cumulative_efficacy),
+      6,
+    );
+    expect(treated.apiary[0]?.miteTreatment).toBeUndefined();
+  });
+
+  test('projects a threshold day before the gate and null once past it', () => {
+    const input = {
+      yearIndex: 0,
+      seed: 'threshold-projection',
+      dailyMiteGrowth: catalog.apiary.colony.daily_mite_growth,
+      healthPct: 100,
+    };
+    const projected = predictMiteThresholdDay({
+      ...input,
+      startDay: 120,
+      startMiteLevel: 0.1,
+    });
+    expect(projected).not.toBeNull();
+    expect(projected).toBeGreaterThan(120);
+    expect(projected).toBeLessThanOrEqual(365);
+    expect(
+      predictMiteThresholdDay({
+        ...input,
+        startDay: 240,
+        startMiteLevel: 0.6,
+      }),
+    ).toBeNull();
+    expect(
+      predictMiteThresholdDay({
+        ...input,
+        dailyMiteGrowth: 0,
+        startDay: 120,
+        startMiteLevel: 0.1,
+      }),
+    ).toBeNull();
+  });
+
+  test('mite alert onset scales with the warm-brood season', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 1 },
+      apiary: [
+        {
+          colony: {
+            id: 'B-001',
+            healthPct: 100,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.12,
+          },
+          valueCents: 25_000,
+        },
+      ],
+    };
+    const hasMiteAlert = (candidate: FarmState) =>
+      apiaryAlerts(candidate).some((alert) => alert.id === 'apiary:mite:B-001');
+    expect(hasMiteAlert(state)).toBe(false);
+    expect(
+      hasMiteAlert({
+        ...state,
+        clock: { ...state.clock, day: 180 },
+      }),
+    ).toBe(true);
   });
 });

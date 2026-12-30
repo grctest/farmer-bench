@@ -1,331 +1,177 @@
-# Findings and fixes — weed-program farmer
+# Findings and fixes
 
-Severity ranking: **Critical** (core-loop blocker, state corruption, harness
-crash, money mint), **High** (advertised capability dead, materially misleading,
-economically exploitable, major compliance gap), **Medium** (partial mechanic,
-hidden state, material agent friction), **Low** (localized schema/document/helper
-drift). Counts: 0 Critical, 0 High, **3 Medium**, **3 Low**. All findings are
-`source-verified`; none was runtime-probed.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/41-weed-program-farmer.md`.
 
-ID reconciliation: a prior tracked report (present in git HEAD but absent from
-the working tree at the start of this run) used `F41-*` IDs. `F41-02` is the same
-defect as `L-41-4` below; `F41-03` and `F41-04` remain open and are recorded
-under their prior IDs. The prompt's `L-41-3` and `M-41-1` are the resolved leads
-from an earlier revision.
+Method: static source verification. Evidence class `source-verified` only —
+runtime behaviour was not re-probed. No Critical or High static defects were
+found; the ordered list below is Medium then Low.
 
 ---
 
-## M-41-2 — Free scouting can leave no weed-guild record, blocking a herbicide booking
+## F-41-1 — Medium — Mechanical-resistance stamp is hidden state
 
-**Severity: Medium** (material agent friction; recovery exists via a paid tool)
+**Where:** `src/farmbench/engine/crop-operations.ts#weedResistanceForOrder`
+(writes `field.weedResistance`), `src/farmbench/engine/crop-operations.ts`
+weed completion (`efficacyShare = 1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE`),
+`src/farmbench/tools/registry/observability.ts#weedRiskView`,
+`src/farmbench/engine/observe-views.ts` `weedRisk` block.
 
-**Evidence class:** source-verified.
+**What:** A completed mechanical weed pass persists a `WeedResistanceStamp`
+(`factor`, `mode`, `sameModeStreak`, machine id, day/year). That factor reduces
+the next pass's efficacy by up to 50%. It is validated by
+`src/farmbench/engine/state/invariants.ts#assertFieldChemicalState`, but no
+observation read publishes it: `weedRiskView` and the observation `weedRisk`
+publish only `sprayResistanceDecision(...)` (the chemistry axis). The agent sees
+the mechanical axis only through the `WEED_RESISTANCE_STAMPED` notice raised at
+completion when `factor >= 0.2` or caller resistance args were ignored.
 
-**Current source:**
-- `src/farmbench/tools/registry/field-work.ts#scout_field` lines 763 and
-  916–941 selects `profile = pestProfileForCrop(stand.cropId, scopedComponents)`
-  and stamps `scoutingEntry.focus = profile?.kind === 'weed' ? 'weed' : 'pest'`.
-  `profileForCropState` (`src/farmbench/engine/pests.ts#profileForCropState`,
-  lines 517–564) picks the profile with the **highest pressure** among weed,
-  insect and disease for the crop/stage.
-- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
-  lines 125–177: for a herbicide (`guild === 'weed'`), `matchingScout` requires
-  `focus === 'weed'`; otherwise it returns `ENABLING_TOOL_REQUIRED` with
-  `code: SCOUT_REQUIRED` and `enablingTool: 'scout_field'`. It also rejects when
-  `treatment.profileId` resolves to another guild.
-- On corn/soybean (which publish weed, insect and disease profiles), a free walk
-  taken when insect or disease pressure exceeds weed pressure therefore produces
-  a `focus:'pest'` record that cannot open a herbicide booking, even though the
-  tool the agent was told to call ("re-scout with scout_field") was called.
-- Recovery is available: `src/farmbench/tools/registry/info-economy.ts#scout_field_visit`
-  accepts `focus=weed` and writes `focus:'weed'` with weed-only pressure through
-  `src/farmbench/tools/registry/info-records.ts#toScoutingObservationState`.
+**Why it matters:** the persona is explicitly managing same-mode resistance.
+A hidden persisted factor that changes the next pass's efficacy is hidden state
+and pushes the agent into a trial-and-error loop on the mechanical branch.
 
-**Why it matters:** the advertised enabling tool for the core weed loop is
-non-sufficient on multi-pest crops; a correct agent burns rounds and cash before
-discovering the paid variant. It is materially misleading, not a blocker.
+**Fix:** add a `mechanicalResistance` block to `weedRiskView` (and the matching
+observation projection) reading `field.weedResistance` (factor, mode,
+sameModeStreak, machineId) plus the cross-field carrier slice from
+`weedResistanceForOrder`; mirror it in `fieldDecisionProjection` so the field
+read and the scouting read agree.
 
-**Exact fix:**
-1. `src/farmbench/tools/registry/field-work.ts#scout_field` — accept an optional
-   `focus` argument (`'weed' | 'pest' | 'nutrient' | 'moisture' | 'stand'`) and
-   stamp `scoutingEntry.focus` from it when provided; when no focus is given,
-   emit one bounded row per observed guild above its action threshold rather
-   than collapsing to the single highest-pressure profile. Keep the 12-row cap.
-2. `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` —
-   when `guild === 'weed'`, accept a fresh `focus:'weed'` entry even if
-   `treatment?.profileId` resolves to a different guild, while still applying
-   `scoutingPressureBlock` from the weed pressure; keep `RESISTANCE_LIMIT` and
-   consultation holds intact.
-
-**Positive regression scenario:** seed 1, standard realism opening, corn field
-with insect pressure > weed pressure; call `scout_field focus=weed` then
-`spray_field product_id=herbicide-broadleaf rate_l_ac ≤ label max`; expect
-`OK`/`QUEUED` (not `SCOUT_REQUIRED`) and a persisted weed-focused scouting row.
-Also verify paid `scout_field_visit focus=weed` still satisfies the gate.
-
-**Negative regression scenario:** only a `scout_field_visit focus=pest` (or a
-weed read older than `SPRAY_SCOUT_FRESHNESS_DAYS` = 45) is present; expect
-`ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` with no inventory, cash or ledger
-change. A fresh but below-threshold weed read must still return
-`BELOW_ACTION_THRESHOLD`.
+**Regression scenarios:**
+- Positive: two consecutive `weeder` passes on the same field and machine raise
+  the published `mechanicalResistance.factor` and show the same-mode streak; a
+  rotated `hoe` pass starts at streak 1.
+- Negative: a field with no mechanical pass publishes no stamp; a cleanout via
+  `manage_sprayer clean` prevents the cross-field carrier uplift from appearing.
 
 ---
 
-## M-41-3 — Advertised weed-ladder economics are advisory, not the settlement authority
+## F-41-2 — Low — Advisory seedbank projection disagrees with live math
 
-**Severity: Medium** (materially misleading economics; persona compares controls
-with these numbers)
+**Where:** `src/farmbench/engine/soil.ts#projectWeedSeedbank`; callers
+`src/farmbench/tools/registry/observability.ts#weedRiskView` and
+`src/farmbench/engine/observe-views.ts` (`projection` inside `weedRisk`),
+`src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`.
 
-**Evidence class:** source-verified.
+**What:** The live seedbank runs through `advanceWeedSeedbank` every tick with
+`days = 1/4`, `escaped = planted && !weededRecently`, `controlled: false`; real
+control is applied only at completion through `mechanicalSeedbankAfter` /
+spray completion. `projectWeedSeedbank` instead replays a fixed number of
+per-season "escape" and "control" events, and both status callers pass
+`escapesPerSeason: 1, controlsPerSeason: 0`. The projection therefore always
+monotonically grows and cannot represent the effect of a control pass, while
+its per-season step sizes (0.06 escape, 0.18 control) do not correspond to the
+live tick accrual.
 
-**Current source:**
-- `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS` publishes
-  weeder 800¢/ac (0.4 h/ac), hoe 1,400¢/ac (0.6 h/ac), herbicide 2,800¢/ac
-  (0.1 h/ac); `src/farmbench/tools/registry/field-work.ts#scout_field` lines
-  996–1009 shows that ladder and its labour hours to the agent with note
-  "scouting itself charges no weed tool cost and books no work".
-- `src/farmbench/engine/agronomy.ts#weedCompletionCharges` lines 810–835 charges
-  an `operation:'weed'` order by `weedPassChargeCents(tool, acres)` for a
-  weeder/hoe, but a `spray_field` order by
-  `pestTreatmentChargeCents(profile, acres)` — e.g. waterhemp 1,800¢/ac
-  (`src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp`), not the advertised
-  2,800¢/ac. The 2,800¢ row is reachable only if an `operation:'weed'` order
-  carries a `configuredAttachmentId` containing "herbicide", which no public
-  work-order tool produces (only weeder/hoe are recognized).
-- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` lines
-  943–969 separately debits the chemical inventory value at completion, so the
-  true chemical cost is profile charge + product litres, not the flat ladder row.
-- A `grep` of `labourHoursPerAcre` across `src/farmbench/**` finds only the
-  constant, the catalog row builder and the scouting readout: no settlement
-  caller. Actual labour hours/wages come from the scheduler/crew capacity,
-  while fuel/wear are scaled by tillage policy in
-  `src/farmbench/engine/scheduler/index.ts` lines 2545–2571.
+**Why it matters:** the readout is explicitly labelled advisory and excluded
+from settlement (`advisory: true`, `forecast: true`), so this is not a
+correctness break; but an agent that plans its rotation from the projection
+will mis-price the effect of a pass.
 
-**Why it matters:** the persona's whole edge is pricing mechanical control
-against chemistry. The readout it is given (2,800¢/ac herbicide, fixed labour
-hours) is not the posted charge, so a season plan built on it is miscalibrated.
+**Fix:** either (a) make the projection reuse the live constants
+(`advanceWeedSeedbank` per-tick rates over `365 * seasons` days with the
+published escape/control cadence), or (b) rename the field to a
+one-directional "uncontrolled growth" forecast and publish the assumed
+escape/control counts alongside it so the basis is honest.
 
-**Exact fix (single-authority option):**
-1. `src/farmbench/engine/agronomy.ts#weedCompletionCharges` — for a completed
-   `spray_field` whose guild is `weed`, charge the cost through the same ladder
-   authority (`weedPassChargeCents('herbicide', order.acres)`), keeping the
-   pest-profile price as an advisory explanation and the product-inventory
-   debit separate; or, if profile pricing is intended to win, change
-   `src/farmbench/tools/registry/field-work.ts#scout_field`'s `weedLadder` block
-   to publish the state-derived settled basis (`treatmentCostCentsPerAcre` plus
-   the catalog product price) and mark `labourHoursPerAcre` with
-   `advisoryOnly: true`.
-2. `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS` — either
-   remove the unreachable `herbicide` row from the charged ladder or document
-   that it is a comparison proxy and align its number with the actual profile
-   price; route published labour hours to a settlement consumer (scheduler
-   capacity for weed orders) or label them explicitly advisory in the readout.
-
-**Positive regression scenario:** on seed 1, a 10-acre herbicide spray posts a
-`crop_protection` debit equal to the published ladder figure × acres (or the
-readout reports the true profile+product basis); a 10-acre weeder pass posts
-800¢/ac and its 0.4 h/ac appears in the labour/capacity ledger.
-
-**Negative regression scenario:** caller-supplied `costCentsPerAcre`,
-`labourHoursPerAcre` or `price` keys cannot change either posting; a work order
-claiming `tool=herbicide` with no owned herbicide implement is refused
-`VALIDATION_ERROR`; replaying the same completed order id posts no second weed
-charge.
+**Regression scenarios:**
+- Positive: a projection built with one control per season reports a strictly
+  lower end-of-season seedbank than the same seedbank with zero controls.
+- Negative: an unchanged projection call must not mutate `field.weedSeedbank`.
 
 ---
 
-## F41-03 — Resistance gate is checked at booking but not at activation
+## F-41-3 — Low — Weed-ladder catalog row is never bundled
 
-**Severity: Medium** (rotation discipline bypassable through a queued order;
-confirmed still open from the prior report)
+**Where:** `src/farmbench/engine/application-constraints.ts`
+`WEED_LADDER_CATALOG_ROW`; reader
+`src/farmbench/tools/registry/field-work.ts` (`weedLadderRow =
+context?.catalog?.weedLadder`); consumer `weedLadderCostOrdering`,
+`weedToolEconomics`, `weedEconomicsFromCatalogRow`.
 
-**Evidence class:** source-verified.
+**What:** `scout_field` reads `context.catalog.weedLadder`, but no catalog
+loader, bundle type or shipped JSON populates that key. As a result
+`weedLadderSource` is always `'constants'` and the validated
+`WEED_LADDER_CATALOG_ROW` has no live consumer — the published catalog row and
+the fallback constants cannot be reconciled by an agent or an operator.
 
-**Current source:**
-- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
-  (lines 118–269) is the only resistance gate; `grep` shows its only booking
-  caller is `src/farmbench/tools/registry/field-work.ts#spray_field` line 418.
-  The other callers are read-only advice (`#scout_field` line 777,
-  `observability.ts#weedRiskView` line 446).
-- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  re-checks legal label cuts, REI, weed-tool capability, fuel and machine
-  capability, but contains **no** resistance call. It is the handler behind
-  `activate_work_order` (scheduler group order 12).
-- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` returns
-  `QUEUED` (with `enablingTool: order_input` or capacity recovery) while
-  reserving no inventory; `spray_field.invoke` still wraps a `QUEUED` result with
-  `withRecordedSprayMode`. Several same-mode orders can therefore be booked while
-  resistance is below the 0.9 gate and activated later, after completed passes
-  have pushed `fieldMoaResistance` past it.
-- `DUPLICATE_SPRAY_WINDOW_DAYS` is 7, so a same-product repeat is legal after a
-  week; the mode streak in `#fieldMoaResistance` continues to accrue.
+**Fix:** add `weed_ladder` to the catalog bundle (with a loader and type in the
+catalog package) and export it as `catalog.weedLadder`, or delete the dead
+branch and the unused `WEED_LADDER_CATALOG_ROW` export.
 
-**Why it matters:** the persona's advertised resistance gate can be bypassed by
-booking ahead and activating later — exactly the queued-order pattern the tool
-surface encourages when inventory or a certified operator is short.
-
-**Exact fix:** in `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`,
-after the legal re-check (around line 727) and before resource binding, call
-`sprayThresholdBlock(state, order.fieldId, effect.productId)` when
-`order.effectData?.kind === 'spray_field'`, returning `{ state, code: blocked.code,
-data: blocked.data }` when non-null. Apply the same check to resume/auto-resume
-paths in `src/farmbench/engine/scheduler/carry-over.ts` and
-`src/farmbench/engine/scheduler/index.ts` that bind a previously queued spray.
-Keep `scout_field` as the enabling tool and preserve `RESISTANCE_LIMIT`.
-
-**Positive regression scenario:** seed 1, book two `herbicide-broadleaf`
-sprays while resistance is 0.2; complete enough intervening same-mode passes for
-`fieldMoaResistance` to reach ≥ 0.9; `activate_work_order` on the still-queued
-second order returns `RESISTANCE_LIMIT` with no state change.
-
-**Negative regression scenario:** a queued `herbicide-grass` (rotated mode)
-order activates normally under the same resistance level; a refusal leaves
-inventory, cash, work orders and ledger byte-identical.
+**Regression scenarios:**
+- Positive: a catalog bundle whose `weed_tool_ladder` row prices `weeder` at a
+  different rate makes `scout_field` report `weedLadderSource: 'catalog'` and
+  the changed rate, and the booking charge uses that rate.
+- Negative: a bundle with no `weed_tool_ladder` row falls back to the constants
+  and reports `weedLadderSource: 'constants'` without throwing.
 
 ---
 
-## L-41-4 — Advisory seedbank projections use fixed assumptions and contradict each other
+## F-41-4 — Low — `STAGE_WINDOW` breach is silently allowed
 
-**Severity: Low** (advisory-only; no settlement consumer)
+**Where:** `src/farmbench/engine/application-constraints.ts`
+`checkApplicationLabel` (returns `STAGE_WINDOW`); `isBlockingLabelReason` /
+`BLOCKING_LABEL_REASONS` / `STRICT_BLOCKING_LABEL_REASONS` and
+`violationKindForLabelReason` / `sprayWarningForLabelReason` in
+`src/farmbench/tools/work-order-label-checks.ts`.
 
-**Evidence class:** source-verified.
+**What:** `checkApplicationLabel` emits `STAGE_WINDOW` when a crop stage is
+outside a label's `stageWindow` (currently `fungicide-blight`, window
+`vegetative`–`flowering`). `STAGE_WINDOW` is in neither the standard nor the
+strict blocking set, and `violationKindForLabelReason` maps it to `undefined`,
+so `applySprayLabelChecks` records no violation and no warning. A blight
+fungicide applied at `planted`/`emergence` is therefore allowed silently in
+both policies.
 
-**Current source:**
-- `src/farmbench/engine/soil.ts#projectWeedSeedbank` applies fixed defaults:
-  `escapesPerSeason = 1` (+0.06 per event), `controlsPerSeason = 1` (−0.18 per
-  event), `coverCrop = false`, each with `days = 1`.
-- `src/farmbench/tools/registry/observability.ts#weedRiskView` lines 484–489
-  calls it with `seasons: 3, escapesPerSeason: 1, controlsPerSeason: 0` →
-  +0.06/season (seedbank always rises).
-- `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts` lines
-  2530–2553 calls it with only `seasons: 1` → defaults controls=1 →
-  −0.12/season (seedbank always falls), and publishes that as a
-  "next-season forecast".
-- Live math disagrees with both: `src/farmbench/engine/agronomy.ts` lines
-  1481–1492 advances escape by 0.01/day (with `days = 1/4` per tick) and cover
-  by −0.0125/day; completion control is multiplicative
-  (`src/farmbench/engine/crop-operations.ts` lines 1186–1213 and
-  `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter`).
+**Why it matters for this lens:** the weed labels (`herbicide-broadleaf`,
+`herbicide-grass`) use `stageCutoffStage` only, so the weed loop is not
+directly affected; but the single label-gate authority is shared and the gap is
+a compliance hole in the stage-window mechanic the prompt asks to verify.
 
-**Why it matters:** the `get_field_status` weedRisk block and the observation
-weed alert give the agent opposite advice from the same persisted seedbank, and
-neither reflects a completed control pass. They are explicitly advisory
-(`settlementInput: false`, `forecast: true`), so this is localized drift, not a
-broken settlement path. This is the "still open (Low)" item in the prompt's
-current implementation notes, re-derived from current source.
+**Fix:** add `'STAGE_WINDOW'` to `STRICT_BLOCKING_LABEL_REASONS` and to the
+`match` in `violationKindForLabelReason` / `sprayWarningForLabelReason`
+(`'spray_stage'` / `'stage_window'`).
 
-**Exact fix:** in `src/farmbench/tools/registry/observability.ts#weedRiskView`
-and `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`, derive
-`escapesPerSeason`/`controlsPerSeason`/`coverCrop` from the persisted stand and
-completed work orders (`field.cropStand?.cropId`, `weededRecently`, completed
-spray/weed passes) through one shared helper; or expose the fixed assumption in
-the response (`basis: 'fixed-escapes-1-controls-0'`) and make both call sites use
-identical parameters. If the math should match completion, extend
-`src/farmbench/engine/soil.ts#projectWeedSeedbank` to accept per-event efficacy
-instead of the hard-coded 0.18.
-
-**Positive regression scenario:** a field with a completed weeding pass projects
-a strictly lower next-season seedbank than the same field without one, and
-`get_field_status` and `get_observation` publish the same projected value for
-the same field/day.
-
-**Negative regression scenario:** a high seedbank with no control event never
-projects a decline; both advisory reads leave `field.weedSeedbank` and the ledger
-unchanged (they remain `settlementInput: false`).
+**Regression scenarios:**
+- Positive: `spray_field` with `fungicide-blight` on a `potato` stand at
+  `emergence` under `strict: true` returns `LABEL_VIOLATION` with reason
+  `STAGE_WINDOW`; under standard it books and records a `spray_stage` violation.
+- Negative: the same product at `flowering` books with no stage-window warning.
 
 ---
 
-## L-41-5 — Missing-implement weed order names a read tool as the enabling path
+## F-41-5 — Low — No mechanical implement in the opening fleet
 
-**Severity: Low** (localized enabling-tool drift)
+**Where:** `src/farmbench/catalog/data/equipment.json` `starting_fleet`;
+`src/farmbench/engine/scenario.ts#buildStartingState`.
 
-**Evidence class:** source-verified.
+**What:** The standard opening fleet has no `mechanical_weeder` or `row_hoe`.
+Mechanical control is reachable (the catalog sells `mechanical_weeder` at
+900,000c and `row_hoe` at 400,000c with `lead_time_days: 0`, and opening cash is
+10,000,000c), but the weed-program persona must buy or lease an implement before
+its first mechanical pass. Tool descriptions do not name this prerequisite on
+`start_work_order`.
 
-**Current source:**
-- `src/farmbench/tools/registry-work-orders.ts#resolveOperationSeams` lines
-  760–778 refuses `tool=weeder|hoe` when no owned implement matches and returns
-  `enablingTool: 'get_machinery_status'` with an `ownedImplements` list.
-- The real enabling path is `buy_machine` followed by `configure_machine`
-  (`src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`),
-  because the opening fleet
-  (`src/farmbench/catalog/data/equipment.json#starting_fleet`) has no implement
-  with `capabilities: ['weed']`, and
-  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-  lines 565–589 requires a tractor-mounted weed-capable attachment at activation.
+**Fix:** (preferred, low-risk) add a `weed` capability note to the
+`start_work_order` description naming the implement and the acquisition tool;
+alternatively seed a `row_hoe` onto the standard opening fleet.
 
-**Why it matters:** a correct agent that starts a weed order on the opening farm
-is told to read machinery status; the read does not purchase or attach the
-implement, so the loop stalls one step longer.
-
-**Exact fix:** in `src/farmbench/tools/registry-work-orders.ts#resolveOperationSeams`,
-set `enablingTool: 'buy_machine'` when no owned implement matches the requested
-tool, and `enablingTool: 'configure_machine'` when a matching owned implement
-exists but is not attached to the bound power unit; keep `ownedImplements` as
-diagnostic data. Mirror the code in
-`src/farmbench/engine/observe-alerts.ts` enabling-tool coverage if a notice is
-emitted.
-
-**Positive regression scenario:** fresh seed 1 opening, call
-`start_work_order operation=weed tool=weeder fieldId=F-001`; expect
-`VALIDATION_ERROR` with `enablingTool: 'buy_machine'`. After `buy_machine` +
-`configure_machine`, the same call returns `OK`/`QUEUED` and
-`activate_work_order` binds the implement successfully.
-
-**Negative regression scenario:** `tool=hoe` with no owned row hoe is still
-refused (no free tool synthesis); the refused call leaves `workOrders`, cash and
-inventory unchanged; a caller-supplied implement id that is not owned is also
-refused.
+**Regression scenarios:**
+- Positive: with no weed implement owned, `start_work_order operation=weed
+  tool=weeder` returns `VALIDATION_ERROR` with `ownedImplements` and
+  `enablingTool: get_machinery_status`; after purchasing `mechanical_weeder`
+  the same call returns `OK` with `resolvedTool: 'weeder'`.
+- Negative: with the implement owned the order books without an ownership error.
 
 ---
 
-## F41-04 — `advanceWeedSeedbank` mixes per-day and per-event control units
+## Verified resolved
 
-**Severity: Low** (API unit drift; confirmed still open from the prior report)
+- **L-41-3** — `projectWeedSeedbank` is wired to two status reads
+  (`weedRiskView`, `weedRisk` observation block) and to `weedManagementAlerts`.
+  Confirmed `source-verified`.
+- **M-41-1** — Weed-pass charges dedupe on structured ledger order tags:
+  `weedChargeOrderTag` / `ledgerRecordsWeedOrder` / `withWeedOrderTags` in
+  `src/farmbench/engine/agronomy.ts`, wired at the Night agronomy settlement.
+  Confirmed `source-verified`.
 
-**Evidence class:** source-verified.
-
-**Current source:** `src/farmbench/engine/soil.ts#advanceWeedSeedbank` lines
-1271–1279 scales `growth` and `cover` by `days` but applies `control = 0.18` as a
-flat per-call term. A caller batching four days into one `controlled: true` call
-gets one control credit; four daily calls get four. Today the only
-`controlled: true` caller is `#projectWeedSeedbank`, which uses `days = 1` per
-event, so no live state is mispriced; the live Night caller passes
-`controlled: false` with `days = 1/4`.
-
-**Why it matters:** the helper is exported on the public engine surface and its
-units invite a future batched caller to under-control the seedbank. This is the
-per-tick-versus-per-day unit check required by the prompt.
-
-**Exact fix:** in `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, either
-multiply the control term by `days` for consistency with growth/cover, or keep
-it per-event but rename the input to `controlEvents` and document the unit in the
-JSDoc and in `lat.md/crops.md#Soil` (documentation change is for a later,
-non-audit pass). Adjust `#projectWeedSeedbank` only if the chosen unit changes.
-
-**Positive regression scenario:** `advanceWeedSeedbank({ current: 0.5, days: 4,
-escaped: false, controlled: true, coverCrop: false })` equals four successive
-daily controlled calls, before clamping.
-
-**Negative regression scenario:** `days: 0` returns the clamped current seedbank
-unchanged; a negative or non-finite `days` still throws `RangeError`.
-
----
-
-## Resolved since prior audit
-
-Both items below appear in the prompt's "Current implementation notes
-(post-remediation)" and were re-derived from current source; they are historical
-leads closed by source evidence, not runtime claims.
-
-| Id | Prior claim | Current source verdict |
-| --- | --- | --- |
-| **L-41-3** | `projectWeedSeedbank` had no live caller; seedbank projection was unwired. | **Resolved (source-verified).** `src/farmbench/tools/registry/observability.ts#weedRiskView` calls `projectWeedSeedbank` and is returned by `get_field_status` (order 1.5, phase `'*'`). The result is advisory (`advisory: true`) and posts no settlement. Assumptions remain wrong — now tracked as L-41-4. |
-| **M-41-1** | Weed-pass charges deduped on memo substrings, so duplicate completion could bill twice. | **Resolved (source-verified).** `src/farmbench/engine/agronomy.ts#weedChargeOrderTag` produces `weed-pass-order:<orderId>`; `#ledgerRecordsWeedOrder` checks `posting.orderIds`; `#withWeedOrderTags` stamps all completed order tags onto the single `crop_protection`/`cash` posting built by `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges`. No memo text is consulted. |
-
-The prior report was tracked in git HEAD (`01-orientation.md` … `07-profit.md`,
-`README.md`, `findings-and-fixes.md`, `verification.md`) but absent from the
-working tree at the start of this audit; it was consulted only after the
-source-first findings above were formed, solely to preserve finding IDs. Its
-`F41-02` is reported here as `L-41-4`; `F41-03` and `F41-04` are retained under
-their original IDs. The prompt's `L-41-3`/`M-41-1` belong to an earlier revision
-and are not reused.

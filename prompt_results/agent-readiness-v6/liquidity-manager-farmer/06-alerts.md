@@ -1,90 +1,39 @@
-# Stage 6 - Alerts
+# 06 — Alerts and recovery
 
-Follow `buildObservation`, the payable/deadline alerts, finance notices, credit denials and overdraft/distress
-warnings to their exact next tool. Check that truncation does not drop the highest-severity cash warning and
-that rejection paths preserve state.
+## Scope
 
-## Metadata
+`buildObservation`, the payable/deadline alerts, `MAINTENANCE_DEFERRED`-style finance notices, credit denials, and overdraft/distress warnings, each followed to its exact next tool; prompt truncation must not drop the highest-severity cash warning, and rejection paths must preserve state.
 
-| Item | Value |
-| --- | --- |
-| `rulesetId` | `realism_v1` |
-| Opening scenario | `standard` |
-| Horizon | 365 days / 1,460 ticks |
-| Seed | None - source-only audit |
+> Evidence provenance — audit date 2026-12-29; runtime **not re-probed**. Committed artifact: seed `1`/`2`/`3`, rulesetId `realism_v1`, opening scenario `farm-year-1y`, horizon 365 days. All claims below are `source-verified`.
 
-## Surfaces in this stage
+## Stage verdict
 
-| Surface | Producer | Contents | Next tool |
-| --- | --- | --- | --- |
-| `Observation.cashFlow` | `observe-views.ts` 5285-5310 | 14-day horizon, `payableCents`, `overdueCents`, `runwayDays`, `critical` | n/a (data) |
-| `cash_flow:payable_wall` alert | `observe-views.ts` 5311-5321 | severity `high`; shortfall message | `project_cash_flow` |
-| Named deadlines | `observe-alerts.ts#namedDeadlines` 590+ | contracts, specialty, options, futures, term loans, insurance, certifications, ecosystem, lender, auctions, machinery | per row, e.g. `enroll_insurance`, `repay_term_loan`, `get_lender_status` |
-| Finance notices | `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts` 4406-4532) via `noticeEnablingTool` 4562-4581 | 100+ codes | e.g. `COVENANT_WAIVER`/`COVENANT_DEFAULT`/`OPERATING_LINE_FROZEN`/`OVERDRAFT_DISTRESS`/`LIEN_RELEASED` -> `get_lender_status` |
-| Credit denials | `request_credit` result (`finance-credit.ts` 358-378) | `CREDIT_DENIED`, reason, `commercialScreen`, `fsaFallbackProduct`, `enablingTool` | `creditDenialEnablingTool` (clear_supplier_hold / request_credit / file_lender_package / build_structure / get_credit_status) |
-| Bankruptcy / forced window | `forcedWindowDeadline` (`scoring.ts` 1831-1878), `get_insolvency_status` | reason, haircut amount, affected ids | `sell_spot` (only meaningful before bankruptcy) |
-| Prompt truncation | `providers/prompt.ts` 270-484, 660-940 | severity rank, 25-alert cap, 8-deadline floor, floor truncation | n/a |
+**Fully functional (source-verified).** Every finance warning has a resolved enabling tool; critical cash alerts outrank high/medium/low under prompt trimming; and refusals are completed before any state commit (state hash unchanged). A minor enabling-tool choice is flagged in LM-10.
 
-## Trace
+## Evidence matrix
 
-1. **Severity ranking.** `alertPriority` orders `critical` (0), `high` (1), `medium` (2), `low` (3), unknown
-   (4) (`observe-alerts.ts` 4674-4684). Duplicate ids collapse to the highest severity (`mergeAlertsById`).
-2. **Engine-side caps.** Observation notices keep 100 actionable-first rows (`MAX_OBSERVED_NOTICES`,
-   `observe-views.ts`), with passive notices only filling the remainder.
-3. **Prompt-side caps.** `selectPromptAlerts` re-ranks and de-duplicates; the alert trim keeps the first 25
-   plus up to 8 deadline-bearing warnings and records dropped counts (`providers/prompt.ts` 701-746).
-4. **Floor truncation.** When the prompt still overflows, `truncatePromptToFloor` appends a JSON block holding
-   the top 8 critical alerts, ids/causes/deadlines/enabling tools of dropped critical (critical **or high**)
-   alerts, critical enabling tools and the nearest deadlines (`providers/prompt.ts` 378-484).
-5. **Next-tool integrity.** Every hint is validated against the live registry by
-   `validateRegisteredToolReference` at publication, so a mapped code cannot point at a phantom tool.
-6. **Rejection state.** Credit denials may add a commercial-denial marker (documented) but never move cash;
-   over-limit borrows, failed repayments and lien refusals return the original state object.
+| Warning / path | Producing symbol | Emitted to | Next tool | Evidence |
+|---|---|---|---|---|
+| Payable wall (14 d) | `observe-views.ts` `buildObservation` → `upcomingObligationItems(state, 14)` | `Observation.cashFlow` `{payableCents, overdueCents, lineHeadroomCents, runwayDays, critical}`; `cashFlow:payable_wall` alert when `total > cash+lineHeadroom` | `project_cash_flow` | source-verified |
+| Payable wall (30 d) | `upcomingNamedDeadlines` / `get_upcoming_obligations` | `deadlines` (each with `enablingTool`) | e.g. `get_lender_status`, `settle_option`, `close_position`, `get_contract_terms`, `apply_grant`, `file_acreage_report`, `close_program_documents`, `appeal_contract_default`, `get_certifications` | source-verified |
+| Covenant breach / default / line frozen | `lender.ts` notices `COVENANT_WAIVER`, `COVENANT_DEFAULT`, `COVENANT_BREACH`, `OPERATING_LINE_FROZEN` | `state.notices` → `noticeEnablingTool` (`NOTICE_TOOL_BY_CODE`), severity from `noticeSeverity` (`COVENANT_DEFAULT`/`COVENANT_BREACH` high; `OPERATING_LINE_FROZEN` medium) | `get_lender_status` | source-verified |
+| Overdraft distress | `credit.ts` `OVERDRAFT_DISTRESS` notice | `notices` → alert | `get_lender_status` | source-verified |
+| Micro-loan default receipt | `emergencyMicroCreditObservation` (`credit.ts`) → `Observation.finance.emergencyLoan` | detail object with `enablingTool:'get_insolvency_status'` | `get_insolvency_status` | source-verified |
+| Credit denial | `request_credit` returns `CREDIT_DENIED` with `enablingTool` | tool result (`creditDenialEnablingTool`: `clear_supplier_hold`, `request_credit`, `file_lender_package`, `build_structure`, `get_credit_status`) | per reason | source-verified |
+| Upkeep deferred | `finance-upkeep.ts` / `upkeep.ts` `UPKEEP_DEBT_ACCRUAL`, `MAINTENANCE_DEFERRED` | notices / alerts with mapped tools (`manage_shop`, `schedule_maintenance`, etc.) | mapped | source-verified |
+| Lien block | `lienSaleStatusForLot` / guard | `SALE_REQUIRES_LIEN_RELEASE` notice | `pay_off_lien` → `release_lien` (routing through `NOTICE_TOOL_BY_CODE`→`release_lien`) | source-verified |
+| Micro-loan cross-year | `MICRO_LOAN_CROSS_YEAR` notice | notices | (informational) | source-verified |
 
-## Findings
+## Complete trace
 
-**LM-12 (Medium) - finance notices with no next tool.**
-`MAINTENANCE_DEFERRED` (`machinery-system.ts` 2734-2745) and `UPKEEP_DEBT_ACCRUAL`
-(`upkeep.ts` 418-431, `finance-upkeep.ts` 143-166) have no entry in `NOTICE_TOOL_BY_CODE` and carry no
-`enablingTool` of their own; `salesAlertEnablingTool` only recognizes id prefixes such as `perennial:` or
-`pond:` (`observe-alerts.ts` 4587+). The agent is told maintenance could not run or deferred debt accrued, but
-not that `repair_machine`/`complete_upkeep`/`get_upkeep` is the way out. Fix: map both codes (e.g.
-`MAINTENANCE_DEFERRED` -> `repair_machine` or `get_upkeep`; `UPKEEP_DEBT_ACCRUAL` -> `complete_upkeep`).
-Regression: (positive) the notice carries the enabling tool and the tool resolves in the registry; (negative) a
-notice without a lawful next action stays unmapped rather than pointing at a phantom.
+1. **Observation build.** `buildObservation` (`observe.ts` → `observe-views.ts`) attaches `cashFlow` from `upcomingObligationItems(state,14)` and computes `lineHeadroomCents = min(operatingLineCents − debtCents, persistedLineLimit + pledgedCollateralHeadroom − debtCents)`. It marks the wall `critical` only when `obligations.totalCents > cashCents + lineHeadroomCents`. When critical it appends alert `{id:'cash_flow:payable_wall', kind:'finance', severity:'critical', enablingTool:'project_cash_flow'}`.
+2. **Notice → tool.** `noticeEnablingTool` (`observe-alerts.ts`) maps a persisted notice's `code` through `NOTICE_TOOL_BY_CODE` and validates the resolved name against the live provider-visible registry (`validateRegisteredToolReference`); an unresolved reference is dropped rather than advertised. `noticeSeverity` classifies `COVENANT_DEFAULT`/`COVENANT_BREACH`/`OVERDRAFT_DISTRESS` as high. Finance codes mapped: `COVENANT_WAIVER`/`COVENANT_DEFAULT`/`COVENANT_BREACH`/`OPERATING_LINE_FROZEN`/`OVERDRAFT_DISTRESS`/`LIEN_RELEASED` → `get_lender_status`; `SALE_REQUIRES_LIEN_RELEASE` → `release_lien`.
+3. **Deadlines.** The 60-day deadline projection names contract, insurance, certification, lease and compliance dates; obligations and scheduled items stay within three days. `get_upcoming_obligations.deadlines` carries per-item `enablingTool` (`loan_due`/`covenant_check` → `get_lender_status`; option → `settle_option`; futures → `close_position`; contract → `get_contract_terms`; FSA → `apply_grant`/`file_acreage_report`/`close_program_documents`; certification → `get_certifications`). LM-10 notes `loan_due`'s tool is an inspection rather than the repayment/refinance action.
+4. **Truncation safety.** `selectPromptAlerts` sorts by `alertPriority` (`critical` 0, `high` 1, `medium` 2, `low` 3) then id, dedupes by id keeping the highest severity, and the prompt keeps the first `MAX_PROMPT_ALERTS` (25). A `critical` `cash_flow:payable_wall` alert is therefore never dropped in favour of a lower-severity row; dropped critical alerts are separately enumerated (bounded) in the prompt context (`MAX_DROPPED_CRITICAL_ALERT_IDS`).
+5. **Rejection/retry state safety.** Every finance refusal (`LOAN_LIMIT_EXCEEDED`, `VALIDATION_ERROR`, `INVALID_AMOUNT`, `NOT_ELIGIBLE`, `PRECONDITION_FAILED`, `INSUFFICIENT_FUNDS`, `PAYOFF_REQUIRED`, `CREDIT_DENIED`, etc.) returns the original `state` reference unless an intentional record is made (`commercial_denial:` marker on a commercial denial; `COLLATERAL_PLEDGED`/`LIEN_RELEASED` on success). The dispatcher shadows `stateHashBefore` when a refusal leaves state untouched, so the agent sees before == after. Identical failures are locked after three attempts per phase with `lockedUntilPhase` and a recovery hint. `dry_run:true` runs the handler on `structuredClone` and returns the original state plus a `previewDigest`.
 
-**LM-17 (Low) - deadline surface gaps and one wrong hint.**
-(a) `upcomingNamedDeadlines` in `finance.ts` 250-321 adds `line_due` and `covenant_check` only when
-`state.finance.termLoans.length > 0`, although operating-line debt can exist with no term loan; it also omits
-insurance sales-closing/acreage/premium deadlines that `namedDeadlines` publishes. (b) The observation's
-`lender:review` deadline names `file_report` (`observe-alerts.ts` 1066-1071), which files nutrient/manure
-reports, not the lender package; the correct tool is `file_lender_package`. (c) `NOTICE_TOOL_BY_CODE` maps
-`SALE_REQUIRES_LIEN_RELEASE` to `release_lien` even before a payoff exists, when the guard's own next tool is
-`pay_off_lien` (`lender.ts` 856-871). Fix: gate on operating-line debt, add insurance deadlines, correct the two
-hints. Regression: (positive) an operating-line-only farm sees the day-275 deadline; (negative) a paid-off line
-does not.
+## Findings surfaced
 
-**LM-24 (Low) - the payable-wall alert is not severity-protected.**
-The cash warning is `high` (`observe-views.ts` 5313-5319), so it ranks behind every `critical` alert. With more
-than 25 critical/high alerts it is dropped from the prompt by the alert trim; on a day where the trimmed prompt
-then fits the budget, no floor truncation runs, so the dropped warning is not re-appended. The prompt window
-reports `alertsDropped`/`criticalAlertsDropped` as metadata (`providers/prompt.ts` 917-936), but the model never
-sees it. Fix: give the payable-wall alert its own guaranteed slot (like the deadline floor) or promote it to
-`critical` when the shortfall exceeds cash. Regression: (positive) a day with 30 critical alerts still carries
-the cash warning or an explicit dropped-cash-warning marker; (negative) a solvent day adds nothing.
+- **LM-10 (Low)** — `loan_due` names `get_lender_status` (inspection) rather than the repayment/refinance action.
+- **LM-08 (Low)** — the per-round `Observation.finance.navCents` is one basis; the alert theme still surfaces solvency via `cashFlow`.
 
-**LM-18 (Low) - property-tax installments post in full despite a computed shortfall, and premium deadlines
-vanish after their due day.**
-`propertyTaxNight` computes `paymentShortfallCents` but still credits cash for the whole installment
-(`property-tax.ts` 119-155); the shortfall only seeds a failure candidate. Contrast `leaseRentNight`, which
-books the uncovered portion to `accounts_payable` (`obligations-night.ts` 458-497). Separately, crop/non-crop
-premium rows disappear from the wall once their due day passes even if unpaid (`obligations-night.ts` 183-218).
-Fix: pay what cash plus credit covers and book the rest as an accounted liability, and keep unpaid premiums on
-the wall as overdue. Regression: (positive) a 100,000c installment with 40,000c available books 60,000c to
-payables and the wall shows it; (negative) a fully funded installment posts once and leaves the wall.
-
-**Pass - rejection paths preserve state.** Checked in source: over-limit borrow (`finance.ts` 398-432),
-invalid repay amount (`finance.ts` 496-503), ineligible micro (`finance.ts` 584-596), denied credit
-(`finance-credit.ts` 336-378 - only the documented denial marker is added), unknown/refused collateral
-(`finance-credit.ts` 816-845), lien release without payoff (`finance-credit.ts` 930-940), and insufficient-cash
-payoff (`finance-credit.ts` 1066-1082) all return the original state or a documented marker-only state.

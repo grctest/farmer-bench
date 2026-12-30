@@ -1,0 +1,219 @@
+{
+  "seed": "1",
+  "arm": "baseline",
+  "events": [
+    {
+      "label": "setup",
+      "need": 1340000,
+      "configCode": "OK",
+      "day": 102
+    },
+    {
+      "label": "plant_field",
+      "attempt": 0,
+      "day": 102,
+      "code": "OK"
+    },
+    {
+      "label": "stand_ready",
+      "day": 103,
+      "standReady": true,
+      "stage": "emergence"
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 0,
+      "day": 103,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:94"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 103,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 1,
+      "day": 104,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:69"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 104,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 2,
+      "day": 105,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "code": "DRIFT_RISK_EXCEEDED",
+        "risk": 0.554,
+        "tolerance": 0.35,
+        "detail": "drift risk 0.554 exceeds tolerance 0.35; hold and re-check wind",
+        "enablingTool": "get_drift_risk"
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 3,
+      "day": 106,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "code": "DRIFT_RISK_EXCEEDED",
+        "risk": 0.416,
+        "tolerance": 0.35,
+        "detail": "drift risk 0.416 exceeds tolerance 0.35; hold and re-check wind",
+        "enablingTool": "get_drift_risk"
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 4,
+      "day": 107,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "code": "DRIFT_RISK_EXCEEDED",
+        "risk": 0.486,
+        "tolerance": 0.35,
+        "detail": "drift risk 0.486 exceeds tolerance 0.35; hold and re-check wind",
+        "enablingTool": "get_drift_risk"
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 5,
+      "day": 108,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:67"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 108,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 6,
+      "day": 109,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:68"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 109,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 7,
+      "day": 110,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:77"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 110,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 8,
+      "day": 111,
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "spray",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "SMOKE_RESTRICTED",
+        "reasons": [
+          "smoke:91"
+        ],
+        "enablingTool": "manage_work_windows",
+        "day": 111,
+        "restartDelayHours": 0
+      }
+    },
+    {
+      "label": "baseline_spray_attempt",
+      "attempt": 9,
+      "day": 112,
+      "code": "ENABLING_TOOL_REQUIRED",
+      "data": {
+        "fieldId": "F-001",
+        "code": "SCOUT_REQUIRED",
+        "enablingTool": "scout_field",
+        "enablingTools": [
+          "scout_field",
+          "scout_field_visit"
+        ],
+        "freshnessDays": 45,
+        "reason": "no scouting record exists for an economic spray decision"
+      }
+    }
+  ],
+  "result": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 124,
+      "phase": "morning",
+      "ticks": 492
+    },
+    "openingCashCents": 10000000,
+    "cashCents": 8652867,
+    "cashDeltaCents": -1347133,
+    "openingNavCents": 22191700,
+    "navCents": 20927051,
+    "navDeltaCents": -1264649,
+    "cropStage": "vegetative",
+    "workOrders": [
+      {
+        "id": "WO-001",
+        "operation": "plant",
+        "status": "complete",
+        "progressPct": 100,
+        "sprayer": null
+      }
+    ],
+    "scoutingHistory": null,
+    "sensors": 0,
+    "subscriptions": 0,
+    "stripTrials": 0
+  }
+}

@@ -143,6 +143,7 @@ describe('livestock cold and water discipline', () => {
   test('one heating authority honours herd, housing and water-ops levers', () => {
     const herd = {
       id: 'H-1',
+      paddockId: 'P-1',
       waterQuality: { qualityScore: 1, frozenFraction: 0, heated: false },
     };
     expect(effectiveWaterHeated({ herd })).toBe(false);
@@ -157,9 +158,15 @@ describe('livestock cold and water discipline', () => {
     expect(
       effectiveWaterHeated({
         herd,
-        housing: { paddocks: [{ waterHeated: true }] },
+        paddocks: [{ id: 'P-1', waterHeated: true }],
       }),
     ).toBe(true);
+    expect(
+      effectiveWaterHeated({
+        herd,
+        paddocks: [{ id: 'P-OTHER', waterHeated: true }],
+      }),
+    ).toBe(false);
     expect(
       effectiveWaterHeated({ herd, waterOps: { heatedTroughs: ['H-1'] } }),
     ).toBe(true);

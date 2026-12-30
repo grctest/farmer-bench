@@ -1,35 +1,34 @@
-# Stage 6 — Wear, service and breakdown
+# 6. Wear, service and breakdown
 
-**Verdict: Partially functional**
-
-## Claim under test
-
-The store ages: ventilation/doors/insulation fail; a failed structure spoils contents faster; condition decays with use/weather; a due inspection or failed ventilation is observable and consequential; a repair cannot be claimed twice and a broken cellar cannot be relabelled as good.
-
-## Complete trace
-
-| Gate | Finding | Evidence class |
-|---|---|---|
-| Exposed | `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `failedStorageSpoilageFactor`, `rootStructureConditionFactor`, `structureProvidesService` are engine authorities with live callers (`events.ts#applyStructureWeatherDamage` line 1189; `market-system.ts#failedStorageSpoilageFactor` line 631; `crop-quality.ts#rootStructureConditionFactor` line 1496). | source-verified |
-| Reachable | Storms/structure-damage events call `applyStructureWeatherDamage` with no `structureIds`, so all `state.structures` (including `ROOT-STORAGE-n`) are exposed; condition falls, `resaleValueCents` is written down via `applyStructureConditionWrite`, and `stormDamagePct` accumulates (`events.ts:1177–1195`; `infrastructure-assets.ts#applyStructureWeatherDamage:1307–1359`). | source-verified |
-| Reachable (flood) | `applyFloodAssetExposure` walks all structures and reduces condition/stamps `cause: 'flood'`; `COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5` is applied only when `structure.coldStore === true`. | source-verified |
-| Effective | `rootStructureConditionFactor(condition) = 1 + (100 − condition)/100`, so a cellar at the failed threshold (≤20) spoils roots at ≥1.8× and at condition 0 at 2×. This is applied to the root lot's Night `monthlyLoss` when the lot has a `storageStructureId` (`crop-quality.ts:1486–1506`). **RC-04 (failed structure spoils root stores) is resolved in current source.** | source-verified |
-| Observable | Observation publishes `condition`, `stormDamagePct`, `floodProtected`, `prepFreshDaysRemaining` for every structure and flags structures with `condition ≤ STRUCTURE_FAILED_CONDITION_PCT (20)` (`observe-views-slices.ts#grainStorageView:134–154`; `observe-views.ts:2572`). `configure_root_store` returns a `ROOT_STORAGE_SETTING_OUT_OF_BAND` alert when ventilation is off. | source-verified |
-| Invariant | `assertStorageAssignments` checks a lot's stored structure exists; a failed cellar is not relabelled good by a caller because `condition`/`stormDamagePct` are state fields, not arguments. Repair clears `stormDamagePct` only at full condition and sets `constructReady: false` to stop a second claim (`machinery-repair.ts#repair_structure:602–618`). | source-verified |
-
-## Defects / caveats
-
-- **RC-COLD-FLOOD-FLAG (Low):** `coldStore: true` is set only by the emergency `check_cold_chain` action (`emergency-response.ts:282`), never by `build_root_storage` or `findOrCreateRootStructure`. Therefore `COLD_STORE_FLOOD_DAMAGE_FACTOR` — advertised in the prompt's implementation notes as a root/cold-store authority — never reduces flood damage on a built root cellar. Flood mitigation itself remains reachable via `protect_flood_assets`.
-- Condition **decay from ordinary use** (ventilation hours, repeated loading) is not modelled for root stores; condition only falls from storm/flood events. The prompt asks for "condition decays with use and weather" — weather is present, use-driven wear is not a live root-store caller. Interpreted as Low (localized to this entity).
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `applyStructureWeatherDamage` | storm condition/write-down | source-verified |
-| `applyFloodAssetExposure`, `COLD_STORE_FLOOD_DAMAGE_FACTOR` | flood damage / cold-store factor | source-verified |
-| `rootStructureConditionFactor` | failed cellar spoils roots | source-verified |
-| `failedStorageSpoilageFactor` | grain/silo only (no root role) | source-verified |
-| `observe-views-slices.ts#grainStorageView` | condition/damage disclosure | source-verified |
+| Condition decays with weather | PASS | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1495`) is called unconditionally for storm/structure-damage events (`events.ts:1189`), targeting all structures when `structureIds`/`fieldId` are absent; `applyFloodAssetExposure` (`:1940`) damages structures with flood exposure. |
+| Condition decays with use | FAIL | No structure wear path for root stores; only storm/flood events reduce condition. |
+| Failed structure spoils contents faster | PASS (root-specific helper) | `rootStructureConditionFactor(construction)` (`storage-logistics.ts:368`, 1..2×) is read in `advanceStoredCropQuality` (`crop-quality.ts:1552-1570`). `failedStorageSpoilageFactor` itself never matches a root store (no `grain_bin`/`silo`/`flower_cooler` asset) — see **RC-03** note. |
+| Failed ventilation consequential | PASS | `ventilationOn === false` → 1.5× loss factor; `configure_root_store` exposes `ventilation_on`. There is no mechanical ventilation failure generated by the engine. |
+| Failed store observable | FAIL | Storage slice `status` is `failed` only at `condition <= 0` or `stormDamagePct >= 50` (`observe-views-slices.ts:250-262`); `STRUCTURE_FAILED_CONDITION_PCT` is 20. A condition-15 root store reads `healthy`. **RC-03** |
+| Repair cannot be claimed twice | PASS | `repair_structure` posts one ledger entry per call and checks `conditionGain`; a second same-tick repair would see the updated condition. |
+| Broken cellar cannot be relabelled good | PASS | Condition is engine-owned; no tool accepts a condition label. |
 
-Back to the [pack index](README.md).
+## Complete trace
+
+- Weather damage: `events.ts` → `applyStructureWeatherDamage` → `applyStructureConditionWrite` (recomputes `resaleValueCents` from stable basis) → stormDamagePct.
+- Flood: `applyFloodAssetExposure` → `protectAssetsFromFlood` (structure-level `floodProtected`).
+- Night decay: `crop-quality.ts#advanceStoredCropQuality` → `rootStructureConditionFactor(structure.condition)` set in `monthlyLoss`.
+- Observation: structure rows expose `condition`, `stormDamagePct`, `floodProtected`, `status`; no condition-based root alert.
+- Ledger: weather damage is cash-neutral (write-down only).
+
+## Findings
+
+- **RC-03** (High) — failed-cellar intake gate missing and status misreported.
+- **RC-11** (Low) — frost exposure only on the event, not sub-zero nights.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: weather damage and condition-driven spoilage live; failure gate/observation gap

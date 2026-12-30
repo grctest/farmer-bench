@@ -1,56 +1,38 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Scope: lot creation/removal, cull, fees, fuel, repair, cash, receivables,
-liabilities and NAV must post exactly once under dual hooks/replay and survive
-the year boundary.
+Evidence class: `source-verified`.
 
-## Once-only authorities
+## Settlement map (once-only and replay-safe)
 
-| Settlement | Guard | Source symbol |
-|---|---|---|
-| Harvest summary row | key `fieldId:cropId:yearIndex`; same order returns unchanged, other order aggregates | `upsertHarvestSummary` (`harvest-summary.ts`) |
-| Flower cut labour | `flowerCutPostingKey(cropId, yearIndex, cut, scope)` | `postFlowerCutLabour` (`labor.ts:269-276`) |
-| Machine repair | `repairCompletionKey(machineId, tick, gain)` + `lastRepairKey` | `machinery.ts:2553-2595` |
-| Fire cash loss | `machine-fire-loss:<fireEventId>` | `settleMachineFireLoss` (`machinery-system.ts:1777-1790`) |
-| Fire cleanup | `machineFireCleanupOnceKey(fireEventId)` | `settleMachineFireCleanup` (`emergency-response.ts:844-868`) |
-| Spill cleanup | `spill-cleanup:<machineId>:<onsetTick>` | `settleMachineSpills` (`machinery-system.ts:2099-2124`) |
-| Cooler build | duplicate structure/asset id refused before posting | `buildFlowerCoolerStructure` (`infrastructure-assets.ts:584-591`) |
-| Clamp protection | already-protected refused; one ledger posting | `storage.ts:315-375` |
-| Flower disposal | once-keyed integer-cent loss | `disposeFlowerLot` (`flower-enterprise.ts:680`) |
-| Florist settlement | `${yearIndex}:${cropId}:${day}` key | `settleFloristDemand` (`flower-enterprise.ts:496-500`) |
-| Root storage shrink | single writer: agronomy Night; market Night explicitly skips root weight units | `agronomy.ts:2194-2201`, `market-system.ts:602-611` |
-| Auction listing/settlement | listing status + engine fees; failed reserve leaves cash untouched | `machinery-auction.ts` |
+| Event | Ledger accounts | Once / idempotency key | NAV | Source symbol |
+|---|---|---|---|---|
+| Root/beet harvest lot | no sale posting at harvest; inventory `valueCents` set | deterministic lot id `L-<orderId>` | inventory bucket counts `valueCents`; `computeNav` | `harvestToInventory` (`harvest.ts:828`), `applyHarvestCompletion` |
+| Flower cut lot | cut labour `labor` debit / `cash` credit (or worker pay accrual); lot `FL-<orderId>` | harvest summary key `fieldId:cropId:yearIndex`; cut-labour posting key `crop:year:cut[:scope]` | inventory `valueCents`; `crop_sales` only on sale | `applyFlowerHarvestCompletion` (`crop-completion.ts:1385`) |
+| Stone/fire/rock damage | `repairs` debit / `cash` credit | once per `field+day` stone roll; per `fireEventId` for fire; `repairLedgerOnceKey` for repairs | condition loss writes resale (NAV), plus cash cost | `crop-completion-harvest.ts` postHarvestLedger; `machinery-system.ts`; `machinery.ts#withRecomputedResale` |
+| Repair | `repairs` debit / `cash` credit (dealer or yard labour); yard consumes `spare-parts` inventory and credits inventory | `repairLedgerOnceKey`; `hasLedgerOnceKey` before any state write; `ALREADY_SETTLED` | condition gain via `repairValueGainCents`; `computeNav` reads resale | `registry/machinery-repair.ts`; `machinery.ts:1090,1108` |
+| Fire cleanup | `losses` debit / `cash` credit (4,500 c) | `machineFireCleanupOnceKey`; `settleMachineFireCleanupsAtNight` once | no NAV gain from cleanup | `emergency-response.ts:965` |
+| Spill contain + clean | `losses` debit / `cash` credit (containment + base + L×rate) | `spill-cleanup:<machine>:<onsetTick>` and containment once-key | no NAV gain; deferred notice if cash short | `machinery-system.ts:2097` |
+| Parts order | `repairs` (or shop account) debit / `cash` credit | single line per part; `MAX_PARTS_LINES`; arrival date | inventory/parts value | `shop.ts:179` |
+| Flower cooler build | `structures` debit / `cash` credit (400,000 c) | unique structure + asset id; `structureRecordedSaleBasisCents` caps resale at cost | structures bucket; `infrastructureAssetNavValueCents` | `infrastructure-assets.ts:727` |
+| Flower cooler operating | `utilities` debit + `storage` debit / `cash` credit | `flower-cooler-operating:<id>:<year>:<day>` | expense; no NAV gain | `infrastructure-assets.ts:828` |
+| Florist settlement | `cash` debit / `crop_sales` credit | `onceKey = <year>:<crop>:<day>`; `ALREADY_SETTLED` | revenue reduces inventory | `flower-enterprise.ts:478` |
+| Flower cull disposal | `losses` debit / `cash` credit (25 c/bunch) | inventory quantity consumed once; re-call returns `NO_SUCH_LOT` | inventory removed; no NAV | `flower-enterprise.ts:700` |
+| Root cellar funding | `structures` debit / `cash` credit | one build per structure id; `fundRootStore` | structures bucket, cost basis | `storage-logistics.ts:380` |
+| Machine sale/auction | `cash` debit + `machinery` credit (or gain/loss) | deterministic auction draw `machinery.auction` | resale/auction NAV once; no asset double count | `machinery.ts:2058`; `tools/registry/machinery-auction.ts` |
+| Night fire loss | `losses` debit / `cash` credit (resale delta) | `machine-fire-loss:<eventId>` | condition write-down already in NAV | `machinery-system.ts#settleMachineFireLoss` |
 
-## Dual-hook / replay
+## Invariants and replay
 
-- Whole-field harvest settles once through the scheduler completion hook; zoned
-  D/E orders settle per zone at `ZONE_COMPLETE` and the legacy whole-field call
-  is skipped when `deGated && deZoned` (`scheduler/index.ts:2644-2678`).
-- A completion settlement fault is caught and recorded as
-  `settlementFailedReason` plus one deduplicated `CROP_SETTLEMENT_FAILED`
-  notice instead of an illegal complete->failed transition
-  (`scheduler/index.ts:2697-2704`).
-- Harvest lot identity is deterministic (`L-<orderId>`, `FL-<orderId>`), and
-  the stand is cleared/reset in the same settlement, so replaying from a
-  pre-completion snapshot reproduces the same lot rather than minting a second.
-- Repair, fire, spill and clamp postings check the journal before cash or
-  condition writes (`hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`,
-  `ledger.ts`), so a retry across hooks cannot double-post.
-- NAV reads the same persisted resale/grade through `computeNav` and
-  `forcedLiquidationNav` (`scoring.ts`), with the forced basis applying the
-  published haircuts (machinery 0.75, inventory 0.85, structures 0.5).
+- `assertStateInvariants` (`state/invariants.ts:256`) runs at every validated tick and persisted read: it checks `finance.cashCents == ledger cash balance`, bounded records, unique ids, ledger balance, and `harvestSummaries` reconciliation.
+- `runTick` (`tick.ts:83`) runs the system set once per tick; `applyCropWorkOrderCompletion` is a pure state function; a replayed order id is idempotent through `harvestSummaries` / deterministic lot ids / `once-key` ledger checks.
+- Double hooks (field + work-order completion) rely on deterministic lot ids (`L-<orderId>`, `FL-<orderId>`) and `once-key`s; `applyHaulWorkOrder` shares this pattern.
+- `postLedgerEntry` keeps double-entry balance; `postOnceKeyedLedgerEntry` / `hasLedgerOnceKey` guard retries.
+- No code found in this scope that resets `condition`, `storageQuality` or `flowerQuality` on year rollover (see gate 5).
 
-## Year boundary
+## Unverified
 
-Ledger postings, machine records, lot grade/storage quality and settlements are
-plain farm state and are never rebuilt from scratch at rollover. `POST-`
-sequence ids are monotonic and survive replay (`ledger.ts`), and harvest
-summaries keep four years. No reset of receivables, payables or machine debt was
-found in the root/specialty paths.
+- No fixed-seed run was executed, so opening/closing hash equality and exact NAV deltas are not claimed as runtime facts.
 
-## Gate verdict
+## Verdict
 
-**Passes.** Every cash-moving root/specialty settlement I traced has a persisted
-once key or a structural single-writer guard, and the root shrink has exactly
-one Night writer. This is a source-derived conclusion; no replay was executed
-(see `verification.md`).
+**Functional** — each settlement posts once with an explicit key/guard and survives replay by design; source-level reconciliation and invariants are intact.

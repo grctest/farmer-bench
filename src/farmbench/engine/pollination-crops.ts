@@ -48,11 +48,24 @@ export const CROP_POLLINATION: Readonly<
 };
 
 /**
- * Bloom crops whose acreage pays hive placement. Derived from the pollination
- * table so a crop that pays for hives is never also scored as distant from
- * bloom; potato blooms without a pollination requirement and stays explicit.
+ * Bloom crops whose acreage pays hive placement and nectar forage. Trimmed to
+ * the planted annual crop ids (`CROP_IDS`) so the apiary's field-stand reader
+ * can actually reach every member: pollination-table entries that are neither
+ * planted annual crops nor read by the apiary (almond, cucumber, melon, berry,
+ * buckwheat) are excluded. Perennial orchard blocks are not nectar sources in
+ * this build. Potato blooms without a pollination requirement and stays
+ * explicit.
  */
 export const BLOOM_CROPS: readonly string[] = [
   'potato',
-  ...Object.keys(CROP_POLLINATION),
+  'pumpkin',
+  'canola',
+  'sunflower',
+  'soybean',
+  'alfalfa',
+  'dry_bean',
+  'sugar_beet',
+  'cover_mix',
+  'cut_flowers',
+  'sunflower_flowers',
 ];

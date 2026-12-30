@@ -1,41 +1,38 @@
-# Id-uniqueness farmer — agent-readiness audit
+# The id-uniqueness farmer — audit report
 
-**Lens:** uniqueness across the twelve id collections plus machine/operator ids holds even after sell/re-buy pivots that reuse array lengths.
-**Persona:** an AI agent playing a full 365-day season through tool calls on a fixed seed, selling livestock and machines and then re-buying them, with id sets snapshotted at validated ticks.
+Audit of `prompts/extra-prompts/integrity/03-id-uniqueness-farmer.md` through the narrow lens: **uniqueness across the twelve typed id collections plus machine/operator ids holds after a sell/re-buy pivot that reuses array lengths.** Re-derived from the current tree on 2026-12-29 with fixed-seed (`seed 1`) dispatcher probes.
 
-**Verdict: READY-WITH-GAPS.** The fail-fast half of the slice works: the invariant hub checks every id list it knows about, the dispatcher re-runs the full hub after every state-changing tool call, and the Night tick validates before committing. The allocation half is inconsistent: a handful of families use persisted high-water marks (work orders, credit disbursements, colonies, herds, mixing-pad spills, housing, ledger), while a long tail still mints ids from `array.length + 1` over arrays that shrink on settlement. A sell/re-buy pivot can therefore re-mint a live id (caught as an invariant rejection) or re-mint an id whose old referent is gone from state (silently aliased). No Critical finding was confirmed statically; the failures are functional blockers and evidence aliasing, not cash minting.
+## Verdict
 
-## Stage documents
+**Qualified pass — the uniqueness gate is live and fail-fast, and the seed-1 sell/re-buy pivot produced no duplicate ids in the twelve collections; four defects remain in the allocator seam.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | The branded twelve-prefix scheme is mostly a naming convention; the hub is the real uniqueness authority. |
-| 2 | Baseline snapshot | [02-baseline-snapshot.md](02-baseline-snapshot.md) | Opening ids are `F-001`, `H-001`, `L-001..004`, catalog-named machines/structures/parcels; no high-water marks exist yet. |
-| 3 | Sell pivot | [03-sell-pivot.md](03-sell-pivot.md) | Sales remove herds, machines, scheduled rows and land fields; persisted references to those ids survive. |
-| 4 | Re-buy pivot | [04-re-buy-pivot.md](04-re-buy-pivot.md) | Herd/colony/work-order allocators are pivot-safe; scheduled, lot and field families are not. |
-| 5 | Notice path | [05-notice-path.md](05-notice-path.md) | `uniqueNoticeId` dedupes only the live list; `stableNoticeId` has no emitter caller and the tick check is flag-gated and synthetic. |
-| 6 | Cross-collection check | [06-cross-collection-check.md](06-cross-collection-check.md) | The hub compares within lists, never across them, and never against a retirement log. |
-| 7 | Per-tick invariant | [07-per-tick-invariant.md](07-per-tick-invariant.md) | Same-state duplicates fail fast as `VALIDATION_ERROR`/`INVARIANT_VIOLATION`; Night-system throws become harness errors. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No committed fixed-seed pivot probe or id-set snapshot exists; recycled ids are not recorded at settlement. |
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs `assertUniqueIds` over 20 collections (including `herd`, `machine`, `notice`, `work order`, `field`, `labour worker`, `bound machine`, `bound operator`) on every mutating tool commit (`dispatcher.ts:1660`), on the Night-close tick (`facade.ts:337` / `tick.ts:122`), on persisted reads (`snapshot-storage.ts:378`) and on archive verification.
+- A seed-1 pivot (sell all `H-001` layer head, buy/lease/sell a machine, re-buy) stayed unique at every checked state and re-buy minted `M-2` (never `M-1`). `assertStateInvariants` rejects a duplicated id with `TypeError: state contains duplicate herd IDs`, surfaced to the agent as `VALIDATION_ERROR / INVARIANT_VIOLATION`.
+- Defects: (1) `effects.ts` `emit` mints `NOTICE-<notices.length+1>` instead of using `uniqueNoticeId` — a notice gap causes a real duplicate and a fail-fast rejection; (2) `nextMachineId` has no persisted high-water, so after a lease return is cleaned it can re-mint an id still named in a `LEASE_EXPIRED` notice; (3) the livestock sell path never removes a herd row, so the "collection shrinks" pivot is unreachable and the herd high-water guard is never exercised by a same-species re-buy; (4) `nextMachineId` / worker ids are not zero-padded `PREFIX-###` even though `parseId` rejects them.
+- Opening state already contains one cross-collection id overlap (`home_place_40` is both parcel and lease id); the hub checks per-collection, not cross-collection.
 
-Full ranked list: [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence classes
 
-## Findings by severity
+- `source-verified` — symbol/file citations read directly in the current tree.
+- `runtime-probed` — fixed-seed (`seed 1`) probes run 2026-12-29; commands and outputs in [verification.md](verification.md).
+- `committed-reference` — committed seed-1 full-year artifacts (`docs/reference/scripted-year-baseline.json`, `realism/bench/bench.json`). No live 365-day dispatcher rerun was performed (~10 s+ per simulated day).
+- `lat.md` — design-intent citations.
 
-| Severity | Count | Ids |
-|---|---|---|
-| Critical | 0 | — |
-| High | 3 | F1, F2, F3 |
-| Medium | 4 | F4, F5, F6, F7 |
-| Low | 3 | F8, F9, F10 |
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — evidence classes, probe log, anchor/caller checks, limitations.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+- [01-orientation.md](01-orientation.md) — enumerate the id collections and the uniqueness promise for each.
+- [02-baseline-snapshot.md](02-baseline-snapshot.md) — seed-1 opening id snapshot through the harness.
+- [03-sell-pivot.md](03-sell-pivot.md) — sell livestock and machines; does the collection shrink and free ids?
+- [04-re-buy-pivot.md](04-re-buy-pivot.md) — re-buy so lengths are reused and new ids are minted.
+- [05-notice-path.md](05-notice-path.md) — notice ids after the pivot; `uniqueNoticeId` coverage.
+- [06-cross-collection-check.md](06-cross-collection-check.md) — all collections + machine/operator ids compared for collisions.
+- [07-per-tick-invariant.md](07-per-tick-invariant.md) — `assertStateInvariants` at each validated tick and duplicate-id rejection.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — year-scale evidence and whether recycled ids are recorded at settlement.
 
-- **source-verified** — read in this checkout (`src/` and `lat.md/`); every finding below is source-verified.
-- **committed-artifact** — a checked-in doc, baseline or test source read for context.
-- **runtime-probed** — none. Per the runner brief, no test, benchmark or long season simulation was run and no `--seed 1` probe was executed. Where the prompt asks for a probe, each stage document gives the static file/symbol live-caller chain instead.
-- **historical** — prior-run report claims, retained only where re-verified.
+## Method
 
-## Reading scope
-
-The audit followed the prompt's scope: the root `README.md` and the non-test `lat.md` documents (no `plans/`, `deferred/`, `lat.md/tests/` or `lat.md/.cache/`), then the source files they name.
+- Every prompt-named symbol was resolved to its file, export status and live production callers.
+- Focus docs read directly: `lat.md/core-primitives.md#Identifiers`, `lat.md/invariants.md#Invariant hub`, `lat.md/state-seams.md#Catalog references`, plus `README.md`, `lat.md/state-model.md`/`simulation.md` sections and the tool-surface docs.
+- Probes were run from `/tmp/id-uniqueness-probes/` so the report folder's `prior/` and `probes/` (not present) were left untouched; probe sources are reproduced in [verification.md](verification.md).

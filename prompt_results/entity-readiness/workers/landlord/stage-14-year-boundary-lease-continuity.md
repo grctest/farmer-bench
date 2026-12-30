@@ -1,46 +1,45 @@
 # Stage 14 — Year-boundary lease continuity
 
-**Verdict: Pass with Low caveat (LL-11, LL-13).** Lease, standing and negotiated/renegotiated rent carry across the day-365/year-index boundary without duplication or erasure, and the next season's negotiation reads persisted standing; two invariant refinements remain.
+## Scope
 
-## Seven-gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_lease_status`, `get_reputation`, `get_negotiation_status`, `get_land_auctions`, `assertStateInvariants`. |
-| Reachable | Pass | Opening state already carries the lease and lessor score; no season reset tool exists. |
-| Executed | Pass | `renewLeasesOnNoticeDay` stamps `noticeYearIndex`/`renewalYearIndex` to `clock.yearIndex + 1` (`lease-engine.ts:1660-1664`); clock `advancePhase` rolls year at 365. |
-| Effective | Pass | Renewed rent persists to lease and parcel; standing deltas persist; crop-share scheduled items are year-stamped and blocked if from another year (`lease-engine.ts:1190-1199`). |
-| Observable and recoverable | Pass | `get_lease_status` reports notice/renewal indices and pending settlements; `LEASE_RENEWAL` notice. |
-| Settled and durable | Pass | `assertStateInvariants` runs every tick incl. year boundary; once keys include crop year. |
-| Repeatable and economical | Pass structurally | Next season negotiation reads `getReputationScore(state, landlordReputationKey(state))` — no reset (LL-11/LL-13 hardening only). |
+Lease, standing and any crop-share obligation carry across the year boundary without duplication or
+erasure; `assertStateInvariants` rejects a second lease on the same field or an unpaid rent
+obligation that vanished; next season's negotiation starts from persisted standing, not a reset.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Lease carries across year boundary | `state.leases.agreements` is never cleared at year roll; renewal keeps the same `leaseId` with updated rent (`lease-engine.ts:1650-1666`) | source-verified |
-| Standing carries, not reset | Only explicit `adjustReputation` writers move scores; `createReputationState` is called once at opening (`scenario.ts:811`) | source-verified |
-| Crop-share obligation carries / year-guarded | stored `cropshare_<id>_yearIndex` checked against `clock.yearIndex` (`lease-engine.ts:1190-1199`) | source-verified |
-| Invariant rejects second lease on same field/parcel | `assertUnique` over lease ids, active parcel ids and pasture field ids (`invariants.ts:1418-1433`) | source-verified |
-| Invariant rejects vanished installments | `assertLeaseRentObligations` requires `annualRentCents === first + second` (`invariants.ts:1464-1476`) | source-verified |
-| Next negotiation starts from persisted standing | `open_negotiation` relationshipScore via `landlordReputationKey` (`advanced-systems.ts:458-463`) | source-verified |
-| **No lessor-seed invariant** | LL-11 | source-verified |
-| **No unpaid-marker invariant** | LL-13 | source-verified |
+| Gate | Detail | Evidence class | Result |
+|---|---|---|---|
+| Exposed | clock rollover (`clock.ts:140`) increments `yearIndex`, resets `day` to 1; `state` (reputation, leases, scheduled) is carried unmodified | source-verified | pass |
+| Executed — no reset | no code path resets `state.reputation` or `state.leases` at year boundary | source-verified | pass |
+| Executed — lease continuity | `renewLeasesOnNoticeDay` updates `noticeYearIndex`/`renewalYearIndex` to `yearIndex + 1`; rent uplift applied to `annualRentCents` | source-verified | pass for parcel-bound leases |
+| Executed — opening lease | no `parcelId` → not renewed; carries the original terms with no uplift/standing delta | source-verified | **fail (LL-H2)** |
+| Executed — crop-share obligation | a pending `scheduled` item is not year-stamped for crop-share (only flex stores `cropshare_<id>_yearIndex` and a mismatch closes with `CROP_SHARE_SETTLEMENT_BLOCKED`) | source-verified | partial (LL-C2) |
+| Executed — standing | `lastRenegotiatedYearIndex` is set but never read; no per-year guard | source-verified | **fail (LL-H4)** |
+| Invariant — duplicate lease | `lease` id unique + active `leased parcel` unique + `leased field` unique (`invariants.ts:1475-1492`) | source-verified | pass |
+| Invariant — vanished rent | `assertLeaseRentObligations` (`invariants.ts:1633`) requires positive installments summing to `annualRentCents` for fixed/grazing; a zeroed/vanished fixed installment throws | source-verified | pass (flex/crop-share excluded by design) |
+| Invariant — reputation | `assertReputation` bounds 0..100 safe ints | source-verified | pass |
+| Repeatable — next season's negotiation | `open_negotiation` reads `landlordReputationKey` from persisted `state.reputation` → no reset | source-verified | pass |
+| Repeatable — second lease cycle | not runtime-probed; source shows the same state fields persist | source-verified | not verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_lease_status` (`leaseId`), `get_reputation`, `get_negotiation_status`, `assertStateInvariants` via `runTick`.
-- **Registration/availability predicate:** status tools `'*'`; mutation tools `M/A/E`; year rollover handled by dispatcher/tick, not a tool.
-- **Handler:** `renewLeasesOnNoticeDay` at day 185; `leaseRentNight` at days 1/215; `settleDueCropShare` on scheduled due day/year.
-- **Engine mutation:** lease renewal (rent + year indices), parcel rent sync, standing delta, notice clearing.
-- **Scheduler/Night caller:** `createFinanceSystem` → `lending-night.ts:130-131`; `runTick` → invariants.
-- **Persisted state and invariants:** lease ids/parcels/fields uniqueness, installment integrity, bounded reputation, once keys keyed by year.
-- **Observation/alert:** `lease_renewal` deadline, `LEASE_RENEWAL` notice, `get_lease_status`.
-- **Ledger/NAV settlement:** rent year keys in once markers; NAV standing bucket persists.
-- **Exact source symbols:** `renewLeasesOnNoticeDay`, `missedNoticeRecurrenceDay`, `assertStateInvariants`, `landlordReputationKey`, `getReputationScore`.
+- `clock.ts:140` rollover → same `FarmState` with new clock.
+- Next-year `leaseRentNight` day 1 posts the persisted installments.
+- `renewLeasesOnNoticeDay` on day 185 (for parcel-bound leases) has already stamped
+  `noticeYearIndex = yearIndex + 1`.
+- `assertStateInvariants` runs on every state transition (`invariants.ts` registry).
+- `open_negotiation` → `landlordReputationKey` → persisted `state.reputation`.
 
-## Open findings
+## Findings
 
-LL-11 (Low) — add seeded-lessor invariant. LL-13 (Low) — add passed-due-day unpaid-obligation invariant.
+- LL-H2: opening lease not carried through renewal.
+- LL-H4: renegotiation metadata not read across years.
+- LL-C2: crop-share/flex can be re-scheduled each year (and multiple times per year).
+- LL-M3: the abstract-vs-named key write asymmetry can leave standing split across years.
 
-Runtime behavior was not re-probed; continuity conclusions are source-verified.
+## Status
+
+**Partially functional** — persisted reputation and leases survive the boundary and invariants
+guard duplicate leases and vanished fixed installments; the opening lease lacks renewal continuity
+and renegotiation has no year cap. Evidence: source-verified; no runtime probe.

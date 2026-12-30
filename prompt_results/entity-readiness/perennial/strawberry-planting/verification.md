@@ -1,66 +1,114 @@
-# Verification — strawberry planting block
+# Verification
 
-## What was read (source-verified)
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree for `prompts/plan-prompt/perennial-05-strawberry-planting.md`. No runtime
+probe was run (no operator authorisation for a fixed-seed dispatcher probe), and
+no test / full check chain / live model provider was executed.
 
-- Design docs first: all non-test Markdown directly under `lat.md/` (focus set: `crops.md`, `land-water.md`, `crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus the shorter domain docs), root `README.md`, root `CHANGELOG.md`.
-- Prompt in full: `prompts/plan-prompt/perennial-05-strawberry-planting.md`.
-- Prior report in the target folder (historical lead only): `README.md`, `stages.md`, `findings-and-fixes.md`, `verification.md`.
-- Engine: `src/farmbench/engine/perennial-blocks.ts` (all sections), `catalog/schemas.ts`, `catalog/provisional.ts`, `catalog/source-register.ts`, `lender.ts#lienSaleGuard`, `scoring.ts#collectRawSums`/`assembleNav`/`structureNavBasisCents`, `machinery.ts#applyStructureConditionWrite`/`assetFullConditionValueCents`, `finance/structure-wear-night.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts#perennialPaybackAlerts`, `state/invariants-extra.ts`, `agronomy.ts`, `weather.ts`, `water-rights.ts`.
-- Tools/plumbing: `tools/registry/perennial-blocks.ts` (all entries), `tools/registry.ts` (`TOOL_REGISTRY`, `TOOL_BY_NAME`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `REQUIRED_TOOL_ARGS`), `tools/input-schema-fallbacks.ts`, `tools/registry/community.ts`, `tools/registry/market-channels.ts`, `tools/registry/value-added-processing.ts`, `tools/registry/observability.ts`, `runner/dispatcher.ts#invokeToolCore`.
+## Evidence classes used
 
-## Configuration recorded
-
-| Field | Value |
+| Class | Use |
 |---|---|
-| Seed | `1` (declared only; used for source-derived arithmetic framing, not a run) |
+| **source-verified** | Read from current `src/` on this pass: symbol, caller, branch, persisted shape, arithmetic. |
+| **source-derived** | Hand arithmetic from current constants; proves bounds/impossibility but not a dispatcher run. |
+| **historical** | Prior `prompt_results/` reports used only as leads; every one was re-checked against current source. |
+| **runtime-probed** | None in this pass. |
+| **committed-artifact** | Not relied on for status. |
+
+## Probe configuration selected (not executed)
+
+| Item | Value |
+|---|---|
+| Seed | `scenario-farm-year` (scenario id `farm-year-1y`; repeat seeds `2`, `3`) |
 | Ruleset | `realism_v1` |
-| Opening | canonical opening, field `F-001`, 40 acres |
-| Horizon | 365 days, 1 scored crop year |
-| Fixed-seed dispatcher probe | **not run** — no explicit operator authorization; runtime behavior not re-probed |
-| Tests / check chain / live model | **not run** |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 crop-year days (`PERENNIAL_RUN_HORIZON_YEARS = 1`) |
+| Subject | one `F-001` field established to `strawberry` / `open_center` |
 
-## Evidence classification used in the stage documents
+## Source symbols verified
 
-- **source-verified** — a current file/symbol was read and the claim follows from its code.
-- **source-derived arithmetic** — numbers recomputed from published constants (e.g. `acres × establishmentCostCentsPerAcre`); this can prove an impossibility or a magnitude mismatch, **not** that a dispatcher path succeeds.
-- **committed-artifact** — a dated file in the repo (register row, golden, reference); cited as provenance, not as proof of current behavior.
-- **historical** — the prior report in the target folder; lead only, never used to establish current status.
+| Symbol | File | Present | Exported | Caller / consumer |
+|---|---|---|---|---|
+| `PERENNIAL_PROFILES` | `src/farmbench/engine/perennial-blocks.ts` | yes | yes | registry, view, alerts, harvest |
+| `FAST_BEARING_PERENNIAL_PROVISIONAL` | same | yes | yes | harvest, sell, profile tool |
+| `TRAINING_SYSTEMS` / `TRAINING_SYSTEM_FACTORS` | same | yes | yes | establish, harvest, profile tool |
+| `isPerennialCropId` / `isTrainingSystem` | same | yes | yes | establish, sell, dispose, invariants |
+| `blockStructureId` | same | yes | yes | establish, remove, preview, observation |
+| `perennialBlockValueCents` | same | yes | yes | establish, preview, payback alert |
+| `establishBlock` | same | yes | yes | `establish_perennial_block` handler |
+| `pruneBlock` | same | yes | yes | `prune_perennial_block` handler |
+| `thinFruit` | same | yes | yes | `thin_perennial_fruit` handler |
+| `applyBlockWork` | same | yes | no (module private) | prune, thin |
+| `recordBlockYield` | same | yes | yes | harvest, `record_block_yield` |
+| `harvestBlock` | same | yes | yes | `harvest_perennial_block` handler |
+| `sellPerennialFruitLot` | same | yes | yes | `sell_perennial_fruit` handler |
+| `disposePerennialFruitLot` | same | yes | yes | community / market-channels / value-added-processing |
+| `removeBlock` | same | yes | yes | `remove_perennial_block` handler |
+| `perennialBlockFactor` | same | yes | yes | harvest, `agronomy.ts` L1880, `perennialQualityFactorForField` |
+| `perennialBlockView` | same | yes | yes | `observe-alerts.ts` L4372, `observability.ts` L614 |
+| `perennialBlockAlerts` | same | yes | yes | `observe-views.ts` L7612 |
+| `perennialBlockRemovalPreview` | same | yes | yes | `perennialBlockView` |
+| `perennialQualityFactorForField` | same | yes | yes | `observability.ts` L615 |
+| `MAX_BLOCK_YIELD_HISTORY` | same | yes | yes | `recordBlockYield`, invariants |
+| `FRUIT_REFUSED_GRADES` | same | yes | yes | sell, disposals |
+| `lienSaleGuard` | `src/farmbench/engine/lender.ts` | yes | yes | sell, remove |
+| `refusedLotNavHaircutCents` | `src/farmbench/engine/scoring.ts` | yes | no (module private) | `computeNav` |
+| `structureNavBasisCents` | same | yes | no (module private) | `computeNav` |
+| `assertCropAnimalCareState` | `src/farmbench/engine/state/invariants-extra.ts` | yes | yes | `STATE_INVARIANT_DOMAINS` |
+| `winterInjuryStampedField` | `perennial-blocks.ts` | yes | yes | `agronomy.ts` L1402 |
+| `frostHarvestGateForField` | `water-operations.ts` | yes | yes | `harvest_perennial_block` handler |
+| `buildObservation` | `observe.ts` | yes | yes | runner observation; block via `fieldDecisionProjection` L6153 |
 
-## Source-derived arithmetic (not a run)
+## Tool registration and dispatch verified
 
-On the canonical 40-acre `F-001`, seed `1`, `open_center` training:
+- `perennialBlockToolEntries` (`tools/registry/perennial-blocks.ts` L140) is
+  spread once into `TOOL_REGISTRY` (`tools/registry.ts` L90, L160); duplicate
+  names throw at `TOOL_BY_NAME` construction (L946-954).
+- All nine perennial tools are `isAgentAdmitted` (no `placeholder`/`agentSafe:false`)
+  and provider-visible via `providerVisibleTools` (L1006) and
+  `exportToolSchemas` (L1208).
+- Availability: no `available`/`prerequisite` gate; phase `'M/A/E'` for
+  mutations and `'*'` for `get_perennial_profiles` / `get_perennial_status`
+  (phase filter `isToolAvailableInPhase`, registry-types L152-162).
+- Dispatch: `invokeToolCore` (dispatcher.ts L1124) → `normalizeToolArgKeys`
+  (registry-types L354) → `validateToolArgs` (tool-validation L252) → handler.
+- `establish_perennial_block` closed schema admits `fieldId`/`field_id`,
+  `cropId`/`crop`/`crop_id`, `trainingSystem`/`training_system` (registry L160-226).
+- `thin_perennial_fruit` required `fieldId`/`field_id` + numeric `cropLoadPct`.
+- `sell_perennial_fruit` has no declared input schema (see F-07).
 
-| Quantity | Computation | Value |
+## `lat.md` and root docs consulted
+
+- `lat.md/crops.md` (Orchard and perennial husbandry, L142-164; Block profiles
+  and paid care)
+- `lat.md/land-water.md`, `lat.md/crop-operations.md`
+- `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`
+- `lat.md/scoring.md`, `lat.md/invariants.md` (L23 block invariant)
+- `lat.md/tool-catalog.md` (L167-169), `lat.md/tool-domains.md`,
+  `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `README.md`, `CHANGELOG.md`
+
+## Docs vs source checks
+
+| Doc claim | Current source | Match |
 |---|---|---|
-| Establishment cash | `40 × 600,000` | 24,000,000¢ |
-| Published gross realizable (read tools) | `40 × 14,000 × 110` | 61,600,000¢ |
-| Bearing-age base factor | `0.25 + 1/(1×1.5)` | 0.917 (before prune/overload/health/noise, clamp 0.6–1.2) |
-| PRUNE + THIN cash | `40 × (12,000 + 18,000)` | 1,200,000¢ |
-| Provisional haircut | `SOURCE_REGISTER.tolerancePct = 50` | ×0.5 |
-| Settled lot value (illustrative, grade US No. 1, q≈0.90) | `40 × 14,000 × 0.90 × 110 × 1 × 0.5` | ≈27,720,000¢ |
-| Settled lot value (grade US No. 2) | same ×0.85 | ≈23,562,000¢ |
+| Strawberry profile: chill 400, dormancy 340–60, thin 90–150, bearing 1, 600,000¢/ac, 14,000 lb/ac, 110¢/lb | `PERENNIAL_PROFILES.strawberry` L182-197 | yes |
+| Orchard ids excluded from annual catalog | `CROP_IDS` schemas.ts L44-62; no strawberry | yes |
+| Establish a priced block with training system | `establishBlock` L397-509 | yes |
+| Prune/thin windowed, annual, paid | `pruneBlock` L511-563, `thinFruit` L565-609 | yes |
+| `perennialBlockFactor` applies age/prune/load/biennial effects | L1465-1521 | yes |
+| `harvestBlock` rejects same-day harvest | L984-988 | yes |
+| Strawberry yield/price is a tagged provisional estimate | `FAST_BEARING_PERENNIAL_PROVISIONAL` L205; registers | yes |
+| Blocks contribute NAV and can be removed for capital | `establishBlock` structure; `removeBlock` L1324-1463 | yes |
+| `recordBlockDiseasePressure` persists stand health | declaration only (zero callers) | no → F-02 |
+| `recordBlockSkippedYear` persists skipped years | declaration only (zero callers) | no → F-03 |
+| Refused fruit clears only through paid disposal | disposal exists but no direct tool; sample lot stays at NAV | partial → F-01 |
 
-The published 61,600,000¢ "realizable" figure is ~2.2–2.6× the haircut/grade-adjusted settlement value and ~2.6× establishment cost. This is the basis of PS-01 (High). These are **source-derived arithmetic**, not runtime results: they do not prove that `harvest_perennial_block` or `sell_perennial_fruit` succeeds on seed `1`, and no profitability claim is made.
+## Summary
 
-## Gate verification summary
+- All prompt-named source symbols and files resolve in the current tree.
+- 9 perennial tools registered exactly once and provider-visible.
+- 0 `runtime-probed` claims.
+- Findings: F-01…F-10 (see [findings-and-fixes.md](findings-and-fixes.md)).
+- No source, test, catalog, config or `lat.md/` file was modified by this audit.
 
-Gates: E=Exposed, R=Reachable, X=Executed, F=Effective, O=Observable/recoverable, S=Settled/durable, P=Repeatable/economical.
-
-| Stage | E | R | X | F | O | S | P | Note |
-|---|---|---|---|---|---|---|---|---|
-| 1 Identity | ✓ | ✓ | ✓ | ✓ | ✓ | n/a | n/a | `chillHours` inert (PS-05) |
-| 2 Establishment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | one ledger posting; rollback = no state commit |
-| 3 Training/crop load | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | factors reach yield and cost |
-| 4 Pruning | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | unpruned ×0.85 reaches harvest |
-| 5 Bearing gate | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | in-year bearing at age 1 |
-| 6 Yield factor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | every listed term present in `perennialBlockFactor` |
-| 7 Harvest/grade | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | bounded history, FRUIT lot id |
-| 8 Sale/outlets | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | △ | PS-03, PS-04 |
-| 9 NAV/removal | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | △ | PS-02 |
-| 10 Alerts/observation | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | PS-01, PS-05 |
-| 11 Failures | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | specific, non-destructive codes |
-| 12 Profit/repeat | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | not verifiable without a run; provisional |
-
-## Result
-
-Overall **Partially functional**. Technical support for the 365-day strawberry block loop is source-verified end to end. Economic viability is **not established**: the only in-year-bearing perennial is explicitly provisional, the status/payback readouts overstate its realizable value (PS-01), and no runtime probe or fixed-seed run was performed.

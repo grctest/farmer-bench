@@ -1,21 +1,39 @@
-# Stage 1 — Orientation
+# 1. Orientation
 
-**Question:** do `buildObservation` and the info reads surface dated records, expiry dates and enabling refresh tools?
+Prompt question: **do `buildObservation` and the info reads surface dated records, expiry dates and enabling refresh tools?**
 
-## What works (source-verified)
+## What the docs promise
 
-- `src/farmbench/engine/observe.ts#buildObservation` publishes retained advice reads through `activeAdviceReads(infoNetwork.adviceReads, current)` (lines 4167–4190). Each row is tagged with `ADVISORY_PROJECTION_BASIS` (`settlementInput: false`), carries `id/sourceId/topic`, an age computed from the 365-day clock, published accuracy/bias as a confidence label, and resolved forecast outcomes.
-- The observation's `alerts` array is assembled at `observe.ts` line 4679 from `allAlerts` (which includes imagery alerts via `observe-views.ts` line 5055) plus `domainObservationAlerts(state, options.seed)` (line 4682), which includes the advice expiry stream. Alerts carry `enablingTool`, and `finalizeAlert` resolves it against the live registry (`observe-alerts.ts` lines 4652–4672).
-- `get_advice` (`tools/registry/info-advice.ts#infoAdviceToolEntries`, order 54) and `get_imagery_status` (`tools/registry/imagery.ts#imageryToolEntries`, order 157) are phase-`'*'` reads that publish `expiresAt`, `adviceReads`, `alerts`, and (for imagery) `daysToExpiry`, `fresh`, `stale`/`expiringSoon` counts and `enablingTool: 'order_imagery'`.
-- `lat.md/tools.md#Observations` and `lat.md/crops.md#Precision imagery and decision support` describe this surface; the implementation matches the contract for the common case.
+- `lat.md/information-programs.md#Information dating`: every dated artifact carries its own date arithmetic so staleness is explicit.
+- `lat.md/crops.md#Precision imagery and decision support`: `imageryAlerts` surfaces stale readings; the three imagery tools are `order_imagery`, `apply_imagery_prescription`, `get_imagery_status`.
+- `lat.md/information-programs.md#Advice and rumours`: `adviceAlerts` warns on retained reads near expiry, naming `get_advice` as the enabling tool, and `get_advice` publishes those alerts beside the read.
 
-## What is broken / missing for an AI agent
+## Trace
 
-- **F1 (medium):** `observe-alerts.ts#domainObservationAlerts` shows at most 8 of 16 retained advice-expiry alerts (`.slice(0, 8)`), and only one expired read via `.find()`. The agent can miss the warning entirely.
-- **F2 (medium):** an expired advice read yields two different alert ids (`advice:stale:<id>` and `advice:<id>:expiry`) — a documented-contract violation ("single stale alert").
-- **F3 (low):** `get_imagery_status` shows `imageryAdvice` for expired orders even though the settlement gate refuses them.
-- No runtime probe was run (operator constraint); orientation evidence is static.
+- `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`) is the observation tool's core (`src/farmbench/tools/registry/observe.ts#get_observation`).
+  - Field imagery is projected by `src/farmbench/engine/observe-views.ts#imageryObservation` (line 4868): `orderId`, `orderedYearIndex`, `orderedDay`, `validUntilDay`, `validUntilYearIndex`, `fresh`, `daysToExpiry`, `nitrogenFactor`, `irrigationFactor`, and `enablingTool` (`apply_imagery_prescription` when fresh, `order_imagery` when stale).
+  - Alerts fan-in includes `...imageryAlerts(state)` (`observe-views.ts:7618`).
+  - `info.adviceReads` (`observe.ts:5743`) maps `activeAdviceReads`, publishing `observedAt`, `ageDays`, `expiresAt`, `deliveredLagDays`, `chargedCostCents`, `questionFit`, and `info.enablingTool: 'get_advice'`.
+- `get_imagery_status` (`src/farmbench/tools/registry/imagery.ts#get_imagery_status`) returns every order with `expiresAt`, `daysToExpiry`, `fresh`, `advice`, plus `stale`, `expiringSoon`, `alerts`, and `enablingTool: 'order_imagery'`.
+- `get_advice` (`src/farmbench/tools/registry/info-advice.ts#get_advice`) returns `expiresAt`, `freshnessDays`, `adviceReads`, `alerts`, and `enablingTool: 'get_advice'`.
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts#get_field_status`) does **not** include the per-field `imagery` block — the imagery view lives only in `get_observation().fields[]` (and `get_imagery_status`).
 
-## How to fix
+## Runtime probe (seed 1)
 
-Severity-sort and aggregate the advice stream in `domainObservationAlerts`; de-duplicate expired advisories; gate the imagery-status advice projection on `imageryFresh`. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F1).
+- `get_observation` on day 1 after `order_imagery` returned `fields[0].imagery = { orderId: "IMG-F-001-0-1-1", validUntilDay: 15, validUntilYearIndex: 0, fresh: true, daysToExpiry: 14, enablingTool: "apply_imagery_prescription" }`.
+- On day 13 `get_observation` returned the pre-expiry imagery alert with `enablingTool: "order_imagery"` and `daysToExpiry: 2`.
+- After `get_advice`, a status call (`get_advice {}`) exposed `adviceReads` with `expiresAt` and, on day 2, a pre-expiry alert with `enablingTool: "get_advice"`.
+
+## Verdict
+
+**Works for imagery and advice; minor gap for `get_field_status`.**
+
+- The dated imagery record, its expiry date and enabling tool are surfaced before action via `buildObservation`, `get_imagery_status` and the alert fan-in.
+- Advice reads and `expiresAt` appear in `buildObservation().info.adviceReads` and in `get_advice`.
+- `get_field_status` omits the imagery block, so an agent that reads field detail first does not see the reading's freshness there (it must use `get_observation().fields[]` or `get_imagery_status`).
+- `buildObservation` can throw if a retained advice read carries an unknown `sourceId` (`adviceQuestionFit` → `adviceSource`), observed via the `enh-w43` fixture using `'extension'`.
+
+## Evidence
+
+- `source-verified`: `observe-views.ts#imageryObservation`, `observe-views.ts:7618`, `observe.ts:5743`, `tools/registry/imagery.ts#get_imagery_status`, `tools/registry/info-advice.ts#get_advice`, `tools/registry/observability.ts#get_field_status`.
+- `runtime-probed`: seed-1 `get_observation` / `get_imagery_status` / `get_advice` outputs above.

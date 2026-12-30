@@ -1,80 +1,57 @@
-# `cover_mix` — FarmBench individual-entity readiness audit (re-run)
+# Cover-crop mix (`cover_mix`) — FarmBench individual-entity audit
 
-Entity: `cover_mix` — "Cover crop mixes (crimson clover / rye / radish)".
-Prompt: `prompts/plan-prompt/crops-15-cover-mix.md`.
-Report folder: `prompt_results/entity-readiness/crops/cover-mix/`.
+**Entity:** the `cover_mix` field crop ("Cover crop mixes (crimson clover / rye / radish)").
+**Audit date:** 2026-12-29
+**Horizon / seed:** fixed-seed 365-day season; seed, ruleset and opening scenario recorded per evidence. No runtime probe was run (operator authorization not given). All runtime behaviour is marked **not re-probed**.
 
-## Verdict
+## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** partial. The catalog identity, three-species seed rows,
-  null price/yield, 38 lb/ac N credit, 5,000¢/ac service credit, rotation carryover,
-  GDD/phenology, weather and no-grain-lot guard all have live source producers. But
-  the advertised **interseed seam** (`plant_intercrop` → `terminate_intercrop`) does
-  **not** post the service credit or the weed-pressure effect and banks a
-  biomass-independent N credit, and a separate **forage bale/sale path mints cash
-  from cover-mix biomass** despite `cover_crop` being unsellable-by-design.
-- **Economic viability: not established.** The service credit is a book credit
-  (cash + `other_income` + scoring steward signal), not a buyer sale; no fixed-seed
-  season was replayed, and a real cash bypass exists.
+**Partially functional.**
 
-## Persona / configuration record
+- **Technical support: partial.** The catalog identity, planting window, biomass-driven staging, termination work-order path, N credit and ledger-backed soil-service credit are real and reachable source-verified code. However the default (zoned) opening scenario terminates cover mixes through a zone commit that never posts the 5,000 ¢/ac soil-service credit and uses a flat, non-biomass N credit; and the service credit is not gated by biomass at all, so a failed stand still pays. The interseed seam (`plant_intercrop` `cover_mix`) has no growth curve and no service credit.
+- **Economic viability: not established.** The crop has no sale revenue by design (null base price, `cover_crop` handling class), so the whole economic loop is the one-time 5,000 ¢/ac service credit plus the 38 lb/ac N credit and rotation/weed effects. Because the credit is skipped on the zoned path, varies by route, is not biomass-gated, and `plant_field` charges 0 seed cost when no seed inventory exists, measured profitability is route-dependent and not a validated economic loop.
 
-| Field | Value |
-|---|---|
-| Seed | `1` (fixed; **declared only**, runtime not re-probed) |
-| Ruleset | `realism_v1` |
-| Opening scenario | canonical `standard` |
-| Horizon | 365 days (one crop year) |
-| Provider / LLM | none invoked |
-| Dispatcher probe | skipped (no operator authorization); runtime behavior not re-probed |
-| Tests / check chain | not run (operator prohibition) |
+No entity-level 365-day run was re-executed; see [verification.md](./verification.md).
 
-## Evidence classes
+## Evidence classes used
 
-- **source-verified** — derived from current source files read for this audit.
-- **committed-artifact** — CHANGELOG / committed docs; dated evidence, not proof of today's behavior.
-- **historical** — the prior report in this folder, used only as a lead.
-- **runtime-probed** — none in this audit (no fixed-seed dispatcher probe).
+- **source-verified** — read directly in current `src/farmbench/**` source.
+- **source-derived** — arithmetic/impossibility proven from source (never runtime success).
+- **committed-artifact** — previously committed report/artifact, not proof of current behaviour.
+- **historical** — prior audit language kept only for traceability.
+- **runtime-probed** — none. No probe was run this turn.
 
-No claim in this report relies on a runtime success. Source-derived impossibility
-and source-derived economic bypasses are stated as such.
+## Files
 
-## Stage index (section 3)
+| File | Contents |
+| --- | --- |
+| [stages.md](./stages.md) | Stage readiness matrix (14 gates × verdict + evidence class) |
+| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | Catalog identity, seed data, discovery tools |
+| [stage-02-site-soil.md](./stage-02-site-soil.md) | Best/worst ground, soil gates, rotation memory |
+| [stage-03-nutrition.md](./stage-03-nutrition.md) | N credit, P/K uptake, fixation, loss paths |
+| [stage-04-weather-climate.md](./stage-04-weather-climate.md) | GDD, frost, crusting, water stress |
+| [stage-05-management-practices.md](./stage-05-management-practices.md) | Interseeding, grazing, termination seams |
+| [stage-06-planting-calendar.md](./stage-06-planting-calendar.md) | Sep 1–Oct 5 window, gates, replant, insurance |
+| [stage-07-growth-monitoring.md](./stage-07-growth-monitoring.md) | Stand advance, biomass, observation |
+| [stage-08-termination-timing.md](./stage-08-termination-timing.md) | Termination/deadline semantics |
+| [stage-09-termination-execution-grading.md](./stage-09-termination-execution-grading.md) | Termination execution vs combine/grading |
+| [stage-10-service-economics.md](./stage-10-service-economics.md) | 5,000 ¢/ac service credit and no-sale rule |
+| [stage-11-storage-residue.md](./stage-11-storage-residue.md) | No grain storage; residue handling |
+| [stage-12-unsellable-by-design.md](./stage-12-unsellable-by-design.md) | Unsellable output, no-sale enforcement |
+| [stage-13-profit-repeatability.md](./stage-13-profit-repeatability.md) | Fixed-seed loop, invariants, repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](./verification.md) | What was verified, seed/scenario record, gaps |
 
-Each stage has its own document with an evidence matrix, the full trace, and gate
-assessment (E = Exposed, R = Reachable, X = Executed, F = Effective,
-O = Observable/recoverable, S = Settled/durable, P = Repeatable/economical).
+## Key source anchors
 
-| # | Stage document | Result |
-|---|---|---|
-| 1 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | fully functional |
-| 2 | [stage-02-site-soil.md](stage-02-site-soil.md) | partially functional |
-| 3 | [stage-03-nutrition.md](stage-03-nutrition.md) | partially functional |
-| 4 | [stage-04-weather-climate.md](stage-04-weather-climate.md) | fully functional |
-| 5 | [stage-05-management-practices.md](stage-05-management-practices.md) | partially functional |
-| 6 | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | partially functional |
-| 7 | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | partially functional |
-| 8 | [stage-08-termination-timing.md](stage-08-termination-timing.md) | partially functional |
-| 9 | [stage-09-termination-execution-grading.md](stage-09-termination-execution-grading.md) | partially functional |
-| 10 | [stage-10-service-economics.md](stage-10-service-economics.md) | partially functional |
-| 11 | [stage-11-storage-residue.md](stage-11-storage-residue.md) | partially functional |
-| 12 | [stage-12-unsellable-by-design.md](stage-12-unsellable-by-design.md) | not functional |
-| 13 | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | not verifiable |
-
-[stages.md](stages.md) is an index only; [findings-and-fixes.md](findings-and-fixes.md)
-carries every finding with exact fixes and regression scenarios;
-[verification.md](verification.md) records what was read, configuration,
-"Resolved since prior audit", and what was not re-probed.
-
-## Top findings (detail in findings-and-fixes.md)
-
-1. **CM-01 (Critical)** — cover-mix biomass can be mowed/baled into a `hay` lot and
-   sold for cash via `sell_forage`; the `cover_crop` no-sale rule is bypassed at that
-   outlet.
-2. **CM-02 (High)** — the advertised interseed termination path posts neither the
-   5,000¢/ac service credit nor the weed-pressure reduction; its N credit is a flat
-   43 kg/ha, not biomass-driven.
-3. **CM-03 (Medium)** — `get_field_status` publishes the cover-mix bulletin (biomass,
-   N-credit potential, termination window, next tool) only for a whole-field stand;
-   an interseeded cover_mix gets none of it.
+- `src/farmbench/catalog/data/crops/cover_mix.json`
+- `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`
+- `src/farmbench/engine/phenology.ts#coverMixBiomassKgHa`, `#coverMixStageForStand`
+- `src/farmbench/engine/crop-operations.ts#applyCoverTermination`
+- `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`
+- `src/farmbench/engine/intercropping.ts#plantIntercrop`, `#terminateIntercrop`, `#grazeCoverCrop`
+- `src/farmbench/engine/harvest.ts#harvestToInventory`
+- `src/farmbench/engine/scoring.ts#soilServiceCreditCents`
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#FINAL_PLANTING_DAYS`
+- `src/farmbench/tools/registry/observability.ts#get_crop_guide`, `#get_field_status`, `#get_seed_population_guide`
+- `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`

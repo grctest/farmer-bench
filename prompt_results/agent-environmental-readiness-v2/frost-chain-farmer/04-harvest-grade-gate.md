@@ -1,43 +1,65 @@
-# Stage 4 - Harvest-grade gate
+# 04 — Harvest-grade gate
 
-Lens: does frost before harvest downgrade grade and price through a real gate
-at settlement? Evidence is **source-verified**; no runtime probe.
+## Scope
 
-## What works
+Does frost before harvest downgrade grade and price through a real gate at
+settlement?
 
-- `src/farmbench/engine/weather.ts#frostHarvestGate` (lines 1471-1522) reads
-  the single hardiness table, treats a forecast at or below hardiness as gated,
-  requires an explicit override, and returns a bounded `qualityRisk`
-  (0.4 severe / 0.15 near-threshold, severity relative to the crop threshold).
-- The harvest work-order tools call it for whole-field harvest
-  (`tools/registry-work-order-harvest.ts` lines 533-565) and for multi-crop
-  harvests (lines 874-912), passing `frostBufferC(field)` at both sites (lines
-  539, 878). `registry-work-orders.ts` lines 1080-1105 adds the advice-read
-  gate. Without an override the tool returns `FROST_RISK` with the forecast,
-  quality risk and warnings.
-- The override is persisted on the work order (`frostOverride: true`,
-  `frostQualityRisk`) and reaches **settlement**: `crop-completion-harvest.ts`
-  clamps it to 0.5 and multiplies the harvest value factor (lines 1317-1321,
-  1374), so an overridden harvest really is docked rather than just warned.
-- The info-advice `frost` topic exposes the same verdict
-  (`registry/info-advice.ts` lines 136-161).
+## What works (`runtime-probed`)
 
-## Gaps for an agent
+- `harvestFrostOutcome` (`harvest-gates.ts:151`) resolves the seeded forecast
+  (`dailyWeather(seed, state.clock.day).tMinC`; sugar beet uses the horizon
+  forecast) through the canonical `frostHarvestGate` (`weather.ts:1546`), adding
+  `frostBufferC(field)`.
+- Both harvest creation paths call it: `createHarvestWorkOrder`
+  (`registry-work-order-harvest.ts:432`) and the zoned path
+  (`registry-work-order-harvest.ts:750`). Without an override they return
+  `FROST_RISK`; with `frostOverride: true` they accept and stamp
+  `effectData.frostQualityRisk` (`0.15` mild, `0.4` severe).
+- Probe P6 (seed 1, day 20, mature corn):
+  - `harvest_field { fieldId:'F-001' }` → `FROST_RISK`, `qualityRisk: 0.4`,
+    `requiresOverride: true`.
+  - `harvest_field { ..., frostOverride:true }` → `OK`, work order
+    `WO-001` with `effectData: { frostQualityRisk: 0.4, frostOverride: true }`.
+- At settlement `crop-completion-harvest.ts:1385-1389` reads
+  `effectData.frostQualityRisk` (clamped to 0.5) and sets
+  `frostFactor = 1 - risk`, which is multiplied into `settledValueFactor`
+  (`:1459`) → `valueCentsPerUnit` (price). The standing crop's
+  `gradedFrostFactor` also feeds `cumulativeQuality` and therefore grade.
+- The perennial-block harvest path now routes through
+  `frostHarvestGateForField` (`registry/perennial-blocks.ts:408`, P8/source).
 
-- **The field-level wrapper is dead and pure block harvests are ungated.**
-  `water-operations.ts#frostHarvestGateForField` (line 810) has no caller
-  anywhere, and `harvest_perennial_block` does not consult any frost gate, so
-  the perennial-block fallback it implements never runs. `lat.md/weather.md`
-  line 27 describes the wrapper as the delegated gate, which the code does not
-  support. (Medium - M2)
-- **Corn, soybean and sorghum never reach the gate** because they are not in
-  the hardiness table. (High - N1)
-- **The gate prices regional temperature**, not the field frost floor, so a
-  frost-pocket field can be harvested under a green gate. (Medium - N3)
-- The info-advice read does not pass the field buffer, so its verdict can
-  differ from the harvest tool's on a protected field. (Low)
+## What is broken or missing for an AI agent
+
+1. **Risk is a price factor, not a grade-band rewrite.** The harvest gate does
+   not push the lot into a lower named grade; it multiplies `valueCentsPerUnit`
+   by `1 - qualityRisk`. Grade changes only indirectly through cumulative
+   quality. An agent expecting a grade downgrade (e.g. "US No. 2") will not see
+   it.
+2. **Stamped at booking, never re-checked at settlement (FR-05).**
+   `crop-completion-harvest.ts:1385` reads only the stored
+   `effectData.frostQualityRisk`. A work order booked on a warm day and
+   completed after a frost night (machine/crew delay, wet field) pays no frost
+   factor. Fix: re-run `harvestFrostOutcome` at completion against the
+   completion day's forecast and take the max risk.
+3. **Regional weather only (FR-04).** `harvestFrostOutcome` uses
+   `dailyWeather`, not `weatherForField`, so a field frost pocket (down to
+   -5.5 °C) is invisible to the harvest gate.
+4. **Soybean bypasses the gate (FR-02).** `frostHarvestGate` returns ungated for
+   `soybean` because it is absent from `FROST_CROP_HARDINESS_C` (P9).
+5. **Only `dailyWeather` at the booking day.** A crop whose harvest runs past a
+   multi-day forecast peak is gated on today's minimum only (sugar beet is the
+   documented exception with `forwardHarvestForecastMinC`) — the window horizon
+   is not applied to other crops.
+
+## Docs vs code
+
+`lat.md/crops.md` "Yield and harvest" and `lat.md/weather.md` "Field weather"
+document `frostHarvestGate` as the gate. The code matches and the
+`assertFrostHarvestGateParity` pin still holds.
 
 ## Verdict
 
-**Reachable and functional on the annual harvest path**, with real settlement
-teeth; the block path and three major crops are not covered.
+**Partial.** The gate blocks, conditions and settles a real price haircut; it is
+not a grade-band gate, is booking-time only, and ignores field microclimate and
+soybean.

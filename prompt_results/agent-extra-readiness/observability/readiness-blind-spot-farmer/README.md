@@ -1,68 +1,50 @@
-# Readiness blind spot - agent-extra readiness audit
+# The readiness-blind-spot farmer
 
-Lens: **crew and herd readiness name the exact due chore and enabling tool.**
-Persona: an AI agent playing a full 365-day season through the public tool
-surface on a fixed seed, reading `readiness` each phase and trying to satisfy a
-due chore from what the row says - including an alternative when a capability
-is blocked.
+Audit prompt: `prompts/extra-prompts/observability/03-readiness-blind-spot-farmer.md`.
+Re-derived from the current source tree on 2026-12-29, with fixed-seed (`seed = "1"`) dispatcher probes stored under `probes/`.
 
-**Verdict: NOT READY for this slice.** Readiness is live and reaches the
-observation from the care ledger, but the row cannot be acted on as published:
+## Verdict
 
-- four reason ids (`pen_cleaning_due`, `inspection`, `feed_reserve_empty`,
-  `water_reserve_empty`) are not accepted by `husbandry_task` or
-  `manage_workforce roster`;
-- all reasons collapse into one minimum due day;
-- `blockedCapabilities`/`alternatives` are declared on herd, crew and owner
-  readiness but never emitted;
-- the prompt front-loads `manage_livestock` instead of the named
-  `husbandry_task`, which sits outside the 200-name text-prompt slice.
+**Not ready — readiness is live but not actionable.**
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 4 |
-| Medium | 8 |
-| Low | 6 |
+The readiness channel itself is real: `careStatus` is state-derived, reaches `Observation.readiness.herdCare` through the live `get_observation` tool, names `husbandry_task` as the enabling tool, clears once the chore is performed, and the chore settles state (care ledger, reserve credit, health, cost). That part is runtime-verified (`probes/probe-01..05`).
 
-## Stage documents
+What fails the lens is the payload the agent has to act on:
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Observe tool registered and routed; care tool outside the text slice. |
-| 2 | Care status source | [02-care-status-source.md](02-care-status-source.md) | Ledger-derived reasons + neglect; reason vocabulary drifts from `CARE_TASKS`. |
-| 3 | Readiness in observation | [03-readiness-in-observation.md](03-readiness-in-observation.md) | Reasons reach the row; one due day, one generic tool, no alternatives. |
-| 4 | Alternative paths | [04-alternative-paths.md](04-alternative-paths.md) | Alternative fields dead; real alternatives appear only after a failed call. |
-| 5 | Crew readiness | [05-crew-readiness.md](05-crew-readiness.md) | Rich worker rows that never mirror herd care; duty due-date bug. |
-| 6 | Action | [06-action.md](06-action.md) | Chores settle state, but published ids are rejected and accounting splits. |
-| 7 | Feedback | [07-feedback.md](07-feedback.md) | Ledger updates are visible; success can leave a reason due; duties diverge. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Care settles health/welfare; no probe proves readiness drives chores. |
+- the `due` reason codes are not `CARE_TASKS` ids (`pen_cleaning_due`, `inspection`, `feed_reserve_empty`, `water_reserve_empty` are rejected as `task` values — `probe-03`);
+- every reason collapses into one `dueDay` / `lastDone` / `overdueDays` triple, so per-chore due dates are lost (`probe-02`);
+- `blockedCapabilities` and `alternatives` exist on the readiness row but are never populated anywhere (`probe-06`, `rg` shows declarations only);
+- the signal is reactive (`reserve <= 0`), so a readiness-driven loop still starves a herd between the "fed OK" row and the next alarm (`probe-05`, `probe-04`).
 
-Master list with evidence chains and fixes:
-[findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## What works
+- [verification.md](verification.md) — evidence classes, probe inventory, limitations
+- [01-tool-exposure.md](01-tool-exposure.md)
+- [02-care-status-source.md](02-care-status-source.md)
+- [03-readiness-in-observation.md](03-readiness-in-observation.md)
+- [04-alternative-paths.md](04-alternative-paths.md)
+- [05-crew-readiness.md](05-crew-readiness.md)
+- [06-action.md](06-action.md)
+- [07-feedback.md](07-feedback.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes
 
-- `get_observation` is registered at order 0, phase `*`, and routed through
-  `availableToolsForState` + `invokeTool`.
-- `careStatus` is derived from persisted ledger stamps and reserves; its health
-  penalty is applied on the Night tick and feeds the welfare index.
-- `husbandry_task` performs real state mutations (care records, health, feed and
-  water reserves, wages, disposal) with phase idempotency.
-- Herd-care due-day arithmetic is one-based and handles year rollover.
-- Crew rows are detailed per worker and state-derived.
+## Design contract being audited
 
-## Evidence labels
+- `lat.md/tools.md#Observations` — "A compact `readiness` view reports each employed hand's role, skill, fatigue and certifications alongside per-herd care-due reasons, so delegation and daily chores do not need hidden-state lookups".
+- `lat.md/community-welfare.md#Animal care` — `CARE_TASK_SPECS`/`CARE_TASKS`, `careStatus` aging, `careTaskClaimedThisTick`, and `careDutyCoverage`.
+- `lat.md/tools.md#Observations` — observations are the only agent perception path; `husbandry_task` is the only livestock care writer.
 
-- **source-verified** - read in this checkout (file/symbol/line cited).
-- **committed-artifact** - `docs/reference/tools.json` (tool order/count) and
-  `lat.md` docs.
-- **runtime-probed** - none. Operator constraints forbid tests and season
-  simulations, so the prompt's fixed-seed probe is replaced by static
-  live-caller chains, which the prompt permits.
+## Method summary
 
-## Scope
+| Probe | What it exercised | Result |
+|---|---|---|
+| `probe-01-tool-exposure` | registry / schema / dispatcher for `get_observation`, `husbandry_task`, `get_herd_status`, `manage_herd_work` | all exposed, admitted, callable |
+| `probe-02-care-status-and-observation` | `careStatus` vs readiness row for a multi-debt herd | reasons reach the row; due days collapse |
+| `probe-03-reason-to-task` | each due reason fed back as `husbandry_task.task`; canonical chore ids after | two reasons rejected `VALIDATION_ERROR`; mapped chores succeed and clear the row |
+| `probe-04-short-season-loop` | 10 fixed-seed days, readiness-driven chores via `end_phase` + `end_day` | 16 chore attempts, 15 OK; herd health collapses |
+| `probe-05-readiness-says-fed-but-starving` | feed once via readiness, then one night | health 100 → 82 with a silent, already-"fed" herd |
+| `probe-06-blocked-capability` | remove the `water_system` structure; observe then call water | no alternative surfaced pre-call; error names `repair_infrastructure_asset` |
+| `probe-07-crew-readiness` | hire one hand, compare `readiness.crew` to `readiness.herdCare` | crew is worker-centric; no herd linkage |
 
-Farming operations and system functionality only; owner home life and
-post-death succession are out of scope. No source file was modified - only this
-deliverable folder was written.
+Evidence classes: `runtime-probed` (probe outputs in `probes/*.out`) and `source-verified` (file + symbol + line).

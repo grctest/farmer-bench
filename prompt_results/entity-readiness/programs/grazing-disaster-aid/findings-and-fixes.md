@@ -1,101 +1,233 @@
 # Findings and fixes: grazing disaster aid
 
-Evidence: **source-verified**. No runtime probe was run; no dispatcher path is claimed to succeed. Severity ranking: Critical → High → Medium → Low. Every finding has an exact file/symbol fix and a positive and negative regression scenario.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/program-07-grazing-disaster-aid.md`.
 
-## GD-H1 (High) — Aid kind is a caller label, not a state-bound entitlement
+Method: static source verification. **source-verified** only — no fixed-seed
+dispatcher probe was authorised or run, and no `bun test` / full check chain / live
+provider was invoked.
 
-- **Where:** `src/farmbench/tools/registry/disaster-aid.ts#claim_disaster_aid` (`:93-99` reads `kind`; `:154-159` picks `requiredDocuments` from `KIND_DOCUMENTS[aidKind]`; `:159-163` picks pool) and `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents` (`:2176-2245` records no `kind`).
-- **Why it matters:** the caller chooses whether a qualifying forage loss draws `6,000c/acre` from the grazing pool or `12,000c/acre` from the feed pool. No persisted pasture/grazing record decides the kind. This is exactly the "second copy of feed aid" the entity audit is meant to rule out.
-- **Fix:** add `kind` to `AidFiling` and require it at `file_disaster_aid_documents`; derive it from state (a persisted pasture/grazing assignment on a field ⇒ `grazing`, a filed feed inventory ⇒ `feed`) and reject a caller `kind` that disagrees; in `evaluateDisasterAid`, stop trusting `input.kind` for the rate/pool — read the kind from `filing.kind` and use `aidRequiredDocuments(filing.kind)`.
-- **Positive regression:** a pasture-backed filing resolves to `grazing`, claim pays from `funds['grazing_disaster']` at 6,000c/acre.
-- **Negative regression:** a caller passes `kind='grazing'` for a filing whose state evidence is feed-only → `INVALID_LOSS`/`UNVERIFIED_DOCUMENT`, nothing posts.
+Open count: **2 High, 5 Medium, 4 Low.** Two prior caveats were re-verified and one is
+resolved.
 
-## GD-H2 (High) — Document ids self-attest the pasture loss
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| GD-01 | High | Open | `pasture_records` is a caller string; no persisted pasture evidence is consulted |
+| GD-02 | High | Open | Grazing payment uses caller-declared acres, not pasture state |
+| GD-03 | Medium | Open | `farmAcreageForAid` double-counts `pastureAcres` |
+| GD-04 | Medium | Open | Filing requires `feed_inventory` for grazing (document-set mismatch) |
+| GD-05 | Medium | Open | 45-day lag truncated at day 365 |
+| GD-06 | Medium | Open | `get_disaster_aid_status` hides active unfiled events |
+| GD-07 | Medium | Open | `FORAGE_DISASTER_EVENTS` omits `severe_drought` |
+| GD-08 | Low | Open | Notice not enforced at filing; re-filing rewrites acres/documents |
+| GD-09 | Low | Open | Duplicated `DISASTER_PROGRAMS.grazing_disaster` metadata |
+| GD-10 | Low | Open | `get_disaster_aid_status` silently coerces unknown `kind` to feed |
+| GD-11 | Low | Open | Claim collapses specific refusals; requires echoed acres; ignores amount |
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents` (`:2185-2206` validates only id membership; `:2227-2245` writes the strings) and `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (`:90-130` stores them verbatim).
-- **Why it matters:** `pasture_records` and `loss_evidence` can be filed with no pasture assignment, no grazing record and no loss artifact in state; the claim then "verifies" by comparing the caller's echoed strings to the stored strings.
-- **Fix:** before `recordAidFiling`, resolve each id to persisted evidence — `pasture_records` requires an active pasture/grazing assignment (`state.fields[].pastureAcres` or the grazing seam) on the named field; `loss_evidence` requires the active event on the loss day plus a recorded field/livestock loss; `feed_inventory` requires a feed lot. Return `MISSING_DOCUMENT`/`UNVERIFIED_DOCUMENT` with the enabling tool when the backing record is absent.
-- **Positive regression:** a filing naming a field with a real pasture assignment and the active drought event succeeds.
-- **Negative regression:** `documents=['pasture_records','loss_evidence']` on a farm with no pasture record returns `UNVERIFIED_DOCUMENT` and no filing is stored.
+## Prior caveat disposition (re-verified source-only)
 
-## GD-H3 (High) — Claim acres are caller-declared, not state pasture acreage
+| Prior caveat | Current ID | Disposition | Evidence |
+|---|---|---|---|
+| Second filing replaces the first and can launder the 30-day notice | GD-08 (partial) | **Notice laundering refuted**; replacement of acres/documents remains | `engine/disaster-aid.ts#recordAidFiling` 130–143 keeps `filedDay = min(prior, new)` and refuses a shorter lag; `file_disaster_aid_documents` passes `state.clock.day` as `filedDay` |
+| Recovery cap bypassed across buckets and by later insurance | — | **Resolved** | `engine/disaster-aid.ts#disasterRecoveryKey` 203–209 is farm-scoped; `engine/finance/insurance-night.ts#disasterRecoveryRoomCents` 140–180 clamps year-end indemnity |
+| Lag clamped to day 365 | GD-05 | Open (Medium) | `engine/disaster-aid.ts#evaluateDisasterAid` 567 |
+| Self-attested document ids | GD-01 | Open (High) | `tools/registry/logistics.ts` 2330–2380; `engine/disaster-aid.ts#evaluateDisasterAid` 445–460 |
+| Hidden active events | GD-06 | Open (Medium) | `engine/disaster-aid.ts#disasterAidStatus` 316–326 |
+| Feed document required for grazing | GD-04 | Open (Medium) | `tools/registry/logistics.ts` 2361–2370 uses `REQUIRED_AID_DOCUMENTS` (all three) |
+| Raw caller acres | GD-02 | Open (High) | `tools/registry/logistics.ts` 2318, 2343–2349; `engine/disaster-aid.ts#farmAcreageForAid` 158–166 |
+| Aid-event allowlist gap | GD-07 | Open (Medium) | `engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` 13–20 vs `catalog/data/events/events.json` |
+| Duplicated rate/pool | GD-09 | **Resolved for values**; metadata record remains | `tools/registry/programs.ts#DISASTER_PROGRAMS` 108–121 references the constants; `paymentLagDays: 45` literal remains |
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts:2184` and `:2209-2215` (`acres` from input, capped only by `farmAcreageForAid`); `src/farmbench/engine/disaster-aid.ts#farmAcreageForAid:132-141`; `src/farmbench/tools/registry/disaster-aid.ts:139-143` (`verifiedAcres = min(acres, filing.acres, field.acres)`).
-- **Why it matters:** the ceiling is all field + pasture acres, not the grazeable acres the grazing program covers. A caller can price a whole-farm loss at the grazing rate with no pasture, and the claim-time `min` still starts from the caller number.
-- **Fix:** derive `acres` at filing from the persisted pasture assignment for the named field (sum of `field.pastureAcres` / grazing seam units), echo any caller acres in `ignoredArgs`, and have `evaluateDisasterAid` compare against that state value rather than `input.acres`.
-- **Positive regression:** a 40-acre pasture field yields a 40-acre filing and a 240,000c claim at 6,000c/acre.
-- **Negative regression:** `acres=400` on a 40-acre pasture farm is clamped/refused with `INVALID_ACRES` and `maxAcres=40`.
+---
 
-## GD-M1 (Medium) — 45-day lag clamped to day 365
+## GD-01 (High, OPEN) — Pasture evidence is a self-attested string
 
-- **Where:** `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid:542` — `dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS)`.
-- **Why it matters:** a day-350 claim is due day 365 (15 days later), not day 30 of the next year. The 45-day receivable lag is silently truncated, contradicting the published rule and the "survives the year boundary" gate.
-- **Fix:** compute the absolute due day `state.clock.yearIndex * 365 + input.reportedDay - 1 + DISASTER_AID_LAG_DAYS` and return both `dueYearIndex` and `dueDay` (1-based within year), mirroring `apply_grant`'s `dueDayRaw` split in `programs.ts:663-666`; drop the `Math.min(365, ...)`.
-- **Positive regression:** a day-350 claim yields `dueYearIndex = yearIndex + 1`, `dueDay = 30`.
-- **Negative regression:** the returned due absolute day is always ≥ the filed absolute day + 45.
+- **Where:** `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`
+  2330–2380 accepts `documents` as arbitrary strings from a closed id list and persists
+  them through `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (116–154).
+  `#evaluateDisasterAid` (445–460) checks only id membership. No paddock, rotation,
+  standing-forage, or pasture state is read.
+- **Why it matters:** the audit question is whether grazing aid pays only for a
+  "qualifying forage loss with pasture evidence". Today any caller can pass
+  `['feed_inventory','pasture_records','loss_evidence']` on a farm with zero pasture
+  and receive `acres × 6,000c`, so the document gate proves nothing.
+- **Exact fix:** resolve `pasture_records` from persisted state instead of caller
+  strings. Add `aidEvidenceForKind(state, kind, fieldId, lossDay)` in
+  `engine/disaster-aid.ts` that requires (a) persisted `field.pastureAcres > 0` for a
+  named field or farm pasture total, and (b) a persisted pasture/forage record for that
+  field and year (e.g. `extendedSystems` rotation/forage record or an event-linked
+  `GRAZING_LOSS` marker written by the event system). Have
+  `file_disaster_aid_documents` recompute the evidence from that helper and have
+  `evaluateDisasterAid` verify the persisted evidence, not merely the id list.
+- **Positive regression:** with a field carrying `pastureAcres` and a persisted forage
+  loss record, a grazing filing returns `OK` and the claim pays.
+- **Negative regression:** a farm with `pastureAcres === 0` (or no persisted forage
+  record) that supplies `pasture_records` returns `MISSING_DOCUMENT` / a new
+  `UNVERIFIED_DOCUMENT` and posts no ledger entry.
 
-## GD-M2 (Medium) — Severe forage hazards are absent from the aid allowlist
+## GD-02 (High, OPEN) — Grazing payment uses caller-declared acres
 
-- **Where:** `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS:13-20` vs `src/farmbench/catalog/data/events/events.json` — `severe_drought` (`:311-318`, p=0.10), `heat_dome` (`:167-174`, p=0.1667) and `blizzard` (`:275-282`, p=0.25`) are missing.
-- **Why it matters:** the highest-severity/highest-probability weather hazards cannot trigger aid, while milder `drought`/`heat_wave`/`cold_snap` can. Forage-loss coverage is systematically biased toward the less severe events named in the allowlist.
-- **Fix:** add the three ids to `FORAGE_DISASTER_EVENTS` (or derive the allowlist from catalog entries tagged with a forage/livestock `affected_systems` flag) and keep `eventCoversLossDay` as the single gate.
-- **Positive regression:** an active `severe_drought` on the loss day permits `file_disaster_aid_documents`.
-- **Negative regression:** an unrelated event such as `theft` still returns `UNLINKED_EVENT`.
+- **Where:** `src/farmbench/tools/registry/logistics.ts` 2318 reads `acres`;
+  2343–2349 bounds it only by `farmAcreageForAid`. The claim handler
+  (`tools/registry/disaster-aid.ts` 142–146) takes `min(callerAcres, filing.acres,
+  field.acres)`, and `evaluateDisasterAid` prices with
+  `round(acres × DISASTER_AID_RATES_CENTS[kind])` (542–544). Nothing reads
+  `field.pastureAcres` or grazing livestock.
+- **Why it matters:** a crop-only 40-acre farm can claim all 40 acres as grazing loss;
+  the grazing pool is 1,500,000c (250 acres at 6,000c/ac), so caller-declared acreage
+  can drain it without a matching pasture loss.
+- **Exact fix:** in `file_disaster_aid_documents`, derive the grazing acre ceiling from
+  persisted pasture acreage (`sum(field.pastureAcres)`) and store `verifiedAcres` on
+  `AidFiling`; in `evaluateDisasterAid`, for `kind === 'grazing'` require
+  `acres <= persistedPastureAcres(state, fieldId)` and reject caller acreage above it.
+  Keep `maxAcres` in status aligned to the same ceiling.
+- **Positive regression:** a 40-acre field with 20 pasture acres yields a 20-acre cap;
+  a 20-acre filing pays `20 × 6,000 = 120,000c`.
+- **Negative regression:** a request for 40 acres on 20 pasture acres returns
+  `INVALID_ACRES` (or `CLAIM_DENIED`) and the grazing pool is unchanged.
 
-## GD-M3 (Medium) — Re-filing backdates changed acres and documents to the original filing day
+## GD-03 (Medium, OPEN) — Whole-farm acreage double-counts pasture
 
-- **Where:** `src/farmbench/engine/disaster-aid.ts#recordAidFiling:117-125` — `next = {...recorded, filedDay: earliestFiledDay}` replaces the whole record while keeping the first filed day.
-- **Why it matters:** after an on-time filing, a second filing with larger acres or different documents inherits the original `filedDay`, so newly asserted evidence is backdated inside the 30-day notice window. (The notice clock itself is correctly protected; see Resolved below.)
-- **Fix:** on a repeat filing, either refuse with `ALREADY_FILED` (preferred for a one-shot claim) or preserve `prior.acres`/`prior.documents` and record the new values with their real `state.clock.day`, never with `earliestFiledDay`.
-- **Positive regression:** the first on-time filing is accepted and a genuine correction within the window is recorded with its true day.
-- **Negative regression:** a post-window re-filing that raises acres keeps the original 40-acre record (or is refused), not a backdated 200-acre record.
+- **Where:** `src/farmbench/engine/disaster-aid.ts#farmAcreageForAid` 158–166 sums
+  `field.acres + field.pastureAcres`, while `src/farmbench/engine/forage.ts#setPastureAcres`
+  172–188 bounds `pastureAcres` to be a subset of `field.acres`.
+- **Why it matters:** a 40-acre pasture field produces an 80-acre aid ceiling, doubling
+  the maximum filing and the recovery cap.
+- **Exact fix:** sum `Math.max(field.acres ?? 0, field.pastureAcres ?? 0)` (effectively
+  `field.acres`) in `farmAcreageForAid`.
+- **Positive regression:** 40 crop acres + 40 pasture acres on the same field yields
+  40; a 40-acre filing is accepted.
+- **Negative regression:** an 80-acre filing on that field returns `INVALID_ACRES`.
 
-## GD-L1 (Low) — Grazing filing must also carry the feed document
+## GD-04 (Medium, OPEN) — Filing requires a superset of the claim's documents
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts:2227-2236` requires all of `REQUIRED_AID_DOCUMENTS`; `src/farmbench/engine/disaster-aid.ts#aidRequiredDocuments:240-245` already defines the correct kind-specific pair.
-- **Why it matters:** the filing path demands `feed_inventory` for a grazing claim, coupling the two aid kinds at the evidence boundary.
-- **Fix:** add `kind` to the filing tool and validate against `aidRequiredDocuments(kind)` (`feed_inventory` or `pasture_records`, plus `loss_evidence`) instead of the union.
-- **Positive regression:** a grazing filing with `pasture_records` + `loss_evidence` succeeds.
-- **Negative regression:** a grazing filing missing `pasture_records` returns `MISSING_DOCUMENT`.
+- **Where:** `src/farmbench/tools/registry/logistics.ts` 2361–2370 requires every id in
+  `REQUIRED_AID_DOCUMENTS` (all three), while
+  `src/farmbench/engine/disaster-aid.ts#aidRequiredDocuments` (265–270) and
+  `tools/registry/disaster-aid.ts` (157–161) require only `pasture_records` +
+  `loss_evidence` for grazing.
+- **Why it matters:** `get_disaster_aid_status kind=grazing` publishes two required
+  documents; following it produces `MISSING_DOCUMENT` at filing because
+  `feed_inventory` is still demanded.
+- **Exact fix:** add a `kind` argument to `file_disaster_aid_documents` restricted to
+  `DISASTER_AID_KINDS`, resolve `aidRequiredDocuments(kind)`, validate against that
+  set (keeping `DISASTER_AID_DOCUMENT_IDS` as the closed vocabulary), and persist
+  `kind` on `AidFiling`. Align the recovery view's checklist to the same set.
+- **Positive regression:** a grazing filing with `['pasture_records','loss_evidence']`
+  returns `OK`.
+- **Negative regression:** a grazing filing without `loss_evidence` returns
+  `MISSING_DOCUMENT`; an unknown id returns `VALIDATION_ERROR`.
 
-## GD-L2 (Low) — `get_disaster_aid_status` hides active events before filing
+## GD-05 (Medium, OPEN) — 45-day lag truncated at day 365
 
-- **Where:** `src/farmbench/engine/disaster-aid.ts#disasterAidStatus:288-301` filters to events with a filing; `src/farmbench/tools/registry/quotes.ts#getDisasterAidStatus:920-926` advertises "active eligible events".
-- **Why it matters:** the read tool's description promises pre-filing discovery but returns an empty event list until a filing exists. Discovery currently depends on `get_events` (`events.ts:49`), which is live but not named from the status tool.
-- **Fix:** return two lists — `activeEvents` (qualifying events covering the current day, no filing required) and `filings` (current behaviour) — and set `enablingTool: 'file_disaster_aid_documents'` on each active event.
-- **Positive regression:** with an active drought and no filing, the status tool lists the drought event and its enabling tool.
-- **Negative regression:** an off-event or expired event is not listed.
+- **Where:** `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` 567
+  `dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS)`; handler rollover
+  at `tools/registry/disaster-aid.ts` 277–279.
+- **Why it matters:** a day-350 claim pays after 15 days, and a day-365 claim pays the
+  same Night (0-day lag), breaking the documented 45-day receivable lag and the
+  "settled and durable across the year boundary" expectation.
+- **Exact fix:** return the raw ordinal `input.reportedDay + DISASTER_AID_LAG_DAYS`;
+  the handler already computes `dueYearIndex`/`dueDay` from it and `grantReceiptsNight`
+  matches both fields.
+- **Positive regression:** a day-350 claim is `dueDay 30`, `dueYearIndex + 1`, and pays
+  on day 30 next year.
+- **Negative regression:** a day-365 claim does not settle on day 365.
 
-## GD-L3 (Low) — Status recovery cap uses filed acres, claim cap uses verified acres
+## GD-06 (Medium, OPEN) — Status hides active unfiled events
 
-- **Where:** `src/farmbench/engine/disaster-aid.ts#disasterAidStatus:318` uses `disasterRecoveryCapCents(filing.acres)`; `#evaluateDisasterAid:503` uses `disasterRecoveryCapCents(input.acres)` where `input.acres = verifiedAcres = min(acres, filing.acres, field.acres)` (`registry/disaster-aid.ts:139-143`).
-- **Why it matters:** a status readout can advertise a larger cap than the claim will allow when a `fieldId` constrains acres, so the agent plans against a misleading ceiling.
-- **Fix:** derive one verified acreage helper (state-backed) used by both `disasterAidStatus` and `evaluateDisasterAid`.
-- **Positive regression:** with a 40-acre filing on a 25-acre field, both status and claim report a cap of `25 × 12,000c`.
-- **Negative regression:** status cap never exceeds the claim cap for the same event/field.
+- **Where:** `src/farmbench/engine/disaster-aid.ts#disasterAidStatus` 316–326 returns
+  `[]` for any event with no complete filing.
+- **Why it matters:** an agent has no event id or notice deadline before filing, so the
+  program is not discoverable through its own read tool; the observation slice
+  `disaster-recovery-view.ts` mitigates but does not fix the tool.
+- **Exact fix:** emit a row per active qualifying event even when unfiled, with
+  `documents: []`, `claimed: false`, `lossDay` from the event start, a positive
+  `daysToNoticeDeadline`, and `enablingTool: 'file_disaster_aid_documents'`; keep the
+  existing filed row.
+- **Positive regression:** with an active `drought` and no filing, status returns the
+  event and required document list.
+- **Negative regression:** after filing, the same event appears once and status posts
+  no ledger entry.
 
-## GD-L4 (Low) — Non-crop insurance is outside the shared disaster recovery cap
+## GD-07 (Medium, OPEN) — `FORAGE_DISASTER_EVENTS` omits live hazards
 
-- **Where:** `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss:1442-1521` and `src/farmbench/engine/non-crop-insurance.ts` contain no `disasterRecoveryPaidCents`/`disasterRecoveryKey` reference; contrast `src/farmbench/engine/finance/insurance-night.ts#disasterRecoveryRoomCents:141-175` for crop cover.
-- **Why it matters:** crop indemnity is bounded by prior aid, but a non-crop indemnity on the same event can be paid in full, so combined recovery is not capped at one ceiling.
-- **Fix:** route `claimPayoutCents` through the same `disasterRecoveryRoomCents` helper (or a shared recovery ledger) before posting the non-crop indemnity, and echo any caller loss hint as ignored.
-- **Positive regression:** a non-crop claim on an event with no aid pays its documented indemnity.
-- **Negative regression:** after a grazing claim exhausts the shared cap, a non-crop claim on the same event pays `0` with `INSURANCE_CLAIM_BLOCKED`.
+- **Where:** `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` 13–20 lists
+  `drought, flood, winter_storm, forage_failure, heat_wave, cold_snap`.
+  `src/farmbench/catalog/data/events/events.json` defines a live `severe_drought`
+  (`annual_probability 0.1`, 40 ticks, `agronomy/livestock`), and
+  `src/farmbench/engine/calibrated-weather.ts` 353–359 describes it as the PDSI
+  severe-drought band. `eventCoversLossDay` 176–183 rejects any id outside the list.
+- **Why it matters:** the most forage-relevant drought hazard cannot ground a grazing
+  claim; the program is unreachable exactly when the pasture failure is worst.
+- **Exact fix:** add `severe_drought` to `FORAGE_DISASTER_EVENTS` (and decide
+  explicitly for `blizzard` and `wind`), or derive eligibility from event affected
+  systems (`agronomy`/`livestock` + forage) rather than a hand-maintained id list.
+- **Positive regression:** a loss day inside an active `severe_drought` window files and
+  claims successfully.
+- **Negative regression:** an active `theft` or `price_spike` event still returns
+  `UNLINKED_EVENT`.
 
-## Resolved since prior audit (do not re-report as open)
+## GD-08 (Low, OPEN) — Notice unenforced at filing; re-filing overwrites the record
 
-All items below were historical leads from the matching audit / prompt notes and were re-derived from current source.
+- **Where:** `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`
+  2343–2382 never calls `claimNoticeMet`; `src/farmbench/engine/disaster-aid.ts#recordAidFiling`
+  130–143 replaces the stored filing (including `lossDay`, `acres`, `documents`) when a
+  second filing has an equal or earlier loss day.
+- **Why it matters:** a late filing returns `OK` and only fails later at claim; a second
+  filing can change the acreage and document list of an already-filed event. (The
+  notice window itself cannot be laundered: the recorded `filedDay` is always the
+  clock day and the earliest filed day is preserved.)
+- **Exact fix:** validate `claimNoticeMet(lossDay, state.clock.day, 30)` inside
+  `file_disaster_aid_documents` and return `DEADLINE_PASSED`; make `recordAidFiling`
+  merge only missing fields or refuse to overwrite an existing filing.
+- **Positive regression:** a day-1 loss filed on day 20 returns `OK`.
+- **Negative regression:** a day-1 loss filed on day 40 returns `DEADLINE_PASSED` with
+  no `aidFilings` mutation; a second filing for the same event does not change
+  `acres`.
 
-| Prior item | Current status | Source |
-|---|---|---|
-| Grazing has its own rate and pool | **Resolved** — `grazing: 6_000` / `1_500_000`, distinct from feed, reusing one constants table | `engine/disaster-aid.ts#DISASTER_AID_RATES_CENTS:23-28`, `#DISASTER_AID_POOLS_CENTS:36-41`; `tools/registry/programs.ts:109-121` |
-| Event-kind membership enforced on claim path | **Resolved** — `eventCoversLossDay` gates both filing and claim | `engine/disaster-aid.ts:143-166`, `:401-409`; `tools/registry/logistics.ts:2216` |
-| Dedupe by kind/event/field/year | **Resolved and tighter than noted** — `disasterAidDedupeKey(eventId, yearIndex)` is event+year only, so one event cannot pay twice under any kind or field | `tools/registry/disaster-aid.ts:72-78`, `:248-256` |
-| Once-only `grantReceiptsNight` settlement | **Resolved** — `settlement:grant:<id>:<yearIndex>` once key plus scheduled-item removal | `engine/finance/transfers-night.ts:279-298`; `engine/finance-system.ts:174` |
-| `REPLANT_SEED_UNITS` / `REPLANT_YIELD_FACTOR` / `applyReplantFieldCompletion` back the post-disaster replant seam | **Resolved** — constants at `engine/emergency-response.ts:168-170`, helper at `engine/water-operations.ts:844-859` with a live caller at `:872` | as cited |
-| GD-01 notice laundering | **Resolved for the notice clock** — earliest `filedDay` retained and later-loss-day re-filing refused; only the residual backdating of acres/documents remains (GD-M3) | `engine/disaster-aid.ts#recordAidFiling:101-118` |
-| GD-02 recovery cap across buckets and later crop insurance | **Resolved** — farm-level `disaster_recovery:` key and `disasterRecoveryRoomCents` cap crop indemnity against prior aid; only non-crop cover remains (GD-L4) | `engine/disaster-aid.ts:177-184`; `engine/finance/insurance-night.ts:141-175`, `:389-421` |
-| GD-09 duplicated rate/pool | **Resolved** — both program definition and claim handler read the shared constants | as cited above |
-| GD-06 hidden active events | **Partly resolved** — `get_events` discloses active events; the status tool's pre-filing gap is re-scoped as GD-L2 | `tools/registry/events.ts:45-98` |
+## GD-09 (Low, OPEN) — Duplicated grazing program metadata
 
-Open caveats re-verified unchanged: GD-03 lag clamp → GD-M1; GD-04 self-attested documents → GD-H2; GD-05 feed document for grazing → GD-L1; GD-07 raw caller acres → GD-H3; GD-08 aid-event allowlist gap → GD-M2.
+- **Where:** `src/farmbench/tools/registry/programs.ts#DISASTER_PROGRAMS` 108–121
+  declares a second `grazing_disaster` record (`deadlineDay: 336`,
+  `paymentLagDays: 45`, `poolCents`, `rateCentsPerAcre`) that the live claim path
+  never reads; `close_program_documents` 1846 is its only consumer.
+- **Why it matters:** two sources for the program's lag/deadline can drift (the literal
+  45 duplicates `DISASTER_AID_LAG_DAYS`).
+- **Exact fix:** import `DISASTER_AID_LAG_DAYS` for `paymentLagDays` (and derive
+  `poolCents`/`rateCentsPerAcre` from the shared constants as already done), or drop
+  the `grazing_disaster`/`feed_disaster` records and let `close_program_documents` build
+  them from `aidRequiredDocuments(kind)`.
+- **Positive regression:** `DISASTER_PROGRAMS.grazing_disaster.paymentLagDays ===
+  DISASTER_AID_LAG_DAYS`.
+- **Negative regression:** changing `DISASTER_AID_LAG_DAYS` no longer leaves the
+  program metadata at 45.
+
+## GD-10 (Low, OPEN) — Unknown `kind` silently coerces to feed
+
+- **Where:** `src/farmbench/tools/registry/quotes.ts#getDisasterAidStatus` 961–963:
+  `kind === 'grazing' ? 'grazing' : 'feed'`.
+- **Why it matters:** a typo such as `kind: 'grazng'` returns the feed pool and feed
+  requirements instead of a validation error, so a grazing auditor can be misled.
+- **Exact fix:** validate against `DISASTER_AID_KINDS` and return `VALIDATION_ERROR`
+  with `{ allowed: [...DISASTER_AID_KINDS] }`.
+- **Positive regression:** `kind: 'grazing'` returns grazing status.
+- **Negative regression:** `kind: 'grazng'` returns `VALIDATION_ERROR` and no feed data.
+
+## GD-11 (Low, OPEN) — Claim refusals collapse; acres echo and ignored amount
+
+- **Where:** `src/farmbench/tools/registry/disaster-aid.ts` 207–241 maps only
+  `LATE_NOTICE`, `MISSING_DOCUMENT`, `FUNDS_EXHAUSTED`; all other engine codes
+  (`UNLINKED_EVENT`, `INVALID_ACRES`, `INVALID_LOSS`, `UNVERIFIED_DOCUMENT`) become
+  `VALIDATION_ERROR`. Lines 142–146 require the caller to re-send the filing acreage
+  (`acres` defaults to 0 → `INVALID_ACRES`). The handler never reads a caller `amount`
+  or `rate`, and the runner's closed schema rejects the unknown key.
+- **Why it matters:** specific recovery guidance is lost, and a caller who simply
+  claims by event id is rejected unless it echoes the filed acreage.
+- **Exact fix:** map each decision code to an existing registered domain code
+  (`UNLINKED_EVENT`, `INVALID_ACRES`) and add one for `INVALID_LOSS`; default
+  `verifiedAcres` to `filing.acres` when `acres` is omitted; explicitly echo a caller
+  `amount` in `ignoredArgs`.
+- **Positive regression:** omitting `acres` succeeds using `filing.acres`.
+- **Negative regression:** an off-event claim returns `UNLINKED_EVENT`; a caller
+  `amount` is reported in `ignoredArgs` without changing the payment.
+

@@ -1,31 +1,77 @@
 # Stage 5 — Quality and grade
 
-**Stage verdict: Partial.** Sufficiency, fruit-set quality, barley protein and potato excess-N grade all read the same credited soil-N pool, so the net credit does reach quality and value. But because settlement can manufacture phantom N and no consumer honours the settlement stamp, a test can inflate quality beyond what one real credit permits. A caller still cannot forge a nitrate value (the test reads state), and the prompt's cited consumer `yield.ts#biologicalYield` is an imprecise citation for the direct N→quality coupling.
+**Gate under test.** Sufficiency and harvest grade reflect the net credited
+N, and a forged test cannot manufacture quality.
 
-## Complete trace
+**Result: Functional (source-verified), with a citation clarification
+(STN-09).**
 
-| Element | Source-verified detail |
-|---|---|
-| Public tool | Reads: `get_soil_report` (`observe.ts:905`), `get_field_status`/`get_corn_mrtn_n_rate_band` (`observe.ts:690`). No direct "quality" tool is a settlement input; quality settles at harvest. |
-| Handler / mutation | `agronomy.ts:1431-1442` `applyCropNutrientUptake(amendedSoil, stand, cropGdd)` returns `nutrientQuality`; `:2017-2018` multiplies it into the stand's daily quality product. |
-| Night caller | `finance-system.ts:189` Night settlement updates `field.soil`; the next agronomy tick reads that pool. |
-| Observation | Field observation publishes explain split and yield limiters (`observe-views.ts#harvestExplainView`); `get_soil_report` publishes the credit and `decisionValidity`. |
-| Ledger effect | None at quality time; value settles through harvest lot grading and sale (out of scope for the credit value). |
-| Exact quality consumers | `crop-nutrients.ts#nitrogenStressFactor` call (`:260`, via `yield.ts#nitrogenStressFactor:104-111`), `#nitrogenFruitSetFactor` (`:89-122`, called `:306`), `#barleyProteinPctFromNitrogen` (`:129-147`, called in `crop-operations.ts:652`, `crop-completion-harvest.ts:982` reading `field.soil.nitrogenKgHa`), `crop-quality.ts#potatoExcessNitrogenGradeFactor` (`:122`, called via `field.soil.nitrogenKgHa` at `:971,:1003`), `yield.ts#biologicalYield` (`:29-34`, `potential × dailyQualityProduct`). |
-| Evidence class | **source-verified**. |
+- Exposed — yes: the test request is the only source of the measurement.
+- Reachable — yes: N supply after settlement feeds the crop nutrient pass.
+- Executed — yes: `applyCropNutrientUptake` runs every agronomy tick for a
+  standing crop.
+- Effective — yes: nitrogen sufficiency lowers `nutrientQuality`, which
+  lowers `cumulativeQuality`, which lowers `biologicalYield`, test weight
+  and the grade band.
+- Observable — partial: the field explain block and observation expose
+  yield limiters, but the settled credit amount itself is not disclosed
+  (STN-08).
+- Settled and durable — yes: the pool and the quality product persist.
+- Repeatable and economical — yes: no second credit source and no
+  caller-forged test path.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Finding | Gate |
-|---|---|---|---|---|
-| Net credited N reaches sufficiency | source-verified | `crop-nutrients.ts:258-261` `nitrogenStressFactor((uptake+fixation)/potential)` | none | Quality and grade |
-| Net credited N reaches fruit-set/quality | source-verified | `crop-nutrients.ts#nitrogenFruitSetFactor:89-122`, invoked `:306` | none | Quality and grade |
-| Net credited N reaches barley protein grade | source-verified | `crop-operations.ts:625-654`, `crop-completion-harvest.ts:982-989` | none | Quality and grade |
-| Net credited N reaches potato excess-N grade | source-verified | `crop-quality.ts:122-126`, `:971,:1003` | none | Quality and grade |
-| `biologicalYield` consumes the folded daily quality | source-verified | `yield.ts:29-34` | F-06 (citation only) | Quality and grade |
-| A forged caller nitrate cannot manufacture quality | source-verified | `createSoilTestRecord`/`measureComposite` take no nitrate argument; invalidated analytes → `null` credit (`soil-test.ts:490-496`) | none | Quality and grade |
-| Phantom N can inflate quality | source-verified (arithmetic) | settlement top-up (`soil-test.ts:552-556`) raises `soil.nitrogenKgHa`, which feeds the consumers above | F-01 | Quality and grade |
+| Check | Evidence class | Source |
+|---|---|---|
+| N sufficiency = `(uptake + fixation) / potential`, clamped to 0..1 | source-verified | `src/farmbench/engine/crop-nutrients.ts:236-241`, `src/farmbench/engine/yield.ts:104-111` (`nitrogenStressFactor`) |
+| `nutrientQuality` enters `dailyQualityProduct` | source-verified | `src/farmbench/engine/agronomy.ts:2050-2052`; `src/farmbench/engine/phenology.ts:882-905` |
+| Daily quality accumulates to `cumulativeQuality` | source-verified | `phenology.ts:867-871` (`seasonQualityIndex`) |
+| `biologicalYield(potential, cumulativeQuality)` | source-verified | `src/farmbench/engine/yield.ts:29-34`; caller `src/farmbench/engine/crop-completion-harvest.ts:752` |
+| Test weight derives from `cumulativeQuality` | source-verified | `src/farmbench/engine/crop-quality.ts:2938-2986` (`grainTestWeightBand`); caller `crop-completion-harvest.ts:1468` |
+| Grade uses the derived test weight | source-verified | `src/farmbench/engine/crop-quality.ts:2922-2936` (`harvestGradeForCrop`) → `src/farmbench/engine/harvest.ts:280-302` (`harvestGrade`) |
+| No caller path can inject nitrate into a record | source-verified | `field-work.ts:1078-1104` schema; only writer `field-work.ts:1353` |
+| `soilTestNitrateCredit` fails closed on invalidated nitrate | source-verified | `soil-test.ts:490-509` |
+| `harvestGrade` reads moisture and test weight only (not N directly) | source-verified | `harvest.ts:280-302` |
 
-## Assessment
+## End-to-end trace
 
-The causal chain from credited soil N to crop quality is real and single-authority: one pool (`soil.nitrogenKgHa`, invariant-equal to nitrate + ammonium) is read by `applyCropNutrientUptake`, `nitrogenFruitSetFactor`, the barley-protein response and the potato excess-N grade, and the resulting `nutrientQuality` is one of the daily quality factors multiplied by `biologicalYield`. A caller cannot declare nitrate, so a forged test cannot manufacture quality. What *can* inflate quality is F-01: repeated tests top the pool back up to their own measurements, and no consumer checks the settlement stamp, so more N is available to the crop than one real credit permits. The prompt's citation of `yield.ts#biologicalYield` as the quality consumer is directionally correct but imprecise — the direct N-quality couplings live in `crop-nutrients.ts#nitrogenFruitSetFactor` and `#barleyProteinPctFromNitrogen` (F-06, documentation only).
+| Leg | Detail |
+|---|---|
+| Public tool | `soil_test` (measurement) → `get_corn_mrtn_n_rate_band` (advice); grade read through the harvest path |
+| Handler | `applyCropNutrientUptake` inside `createAgronomySystem` (`agronomy.ts:1465`); harvest completion `crop-completion-harvest.ts` |
+| Mutation | `applyNutrientFlux` draws N as crop uptake; `cumulativeQuality` updated per tick; harvest lot carries `testWeight` and `grade` |
+| Night caller | `settleStripTrialsNight` applies the credit before the next agronomy tick; agronomy runs per tick |
+| Observation | Field `explain` block (`yieldLimiters`, `qualitySplit`); harvest report carries `cumulativeDailyQuality`, `qualityHistory`, `testWeight`, `grade` |
+| Ledger effect | Harvest valuation uses the graded lot (`valueCentsPerUnit`); no ledger write in the nutrient pass itself |
+| Exact source symbols | `applyCropNutrientUptake` (`crop-nutrients.ts:189`), `dailyQualityProduct` (`phenology.ts:882`), `biologicalYield` (`yield.ts:29`), `grainTestWeightBand` (`crop-quality.ts:2938`), `harvestGradeForCrop` (`crop-quality.ts:2922`), `harvestGrade` (`harvest.ts:280`) |
+| Evidence class | source-verified (all rows) |
+
+## Clarification on the cited consumer (STN-09)
+
+`src/farmbench/engine/yield.ts#biologicalYield` is a scalar multiply
+(`potential * dailyQualityProduct`). It does not itself read any nutrient
+symbol; the nutrient path enters through the `cumulativeQuality` argument
+that harvest passes in. The prompt's citation is therefore accurate as an
+endpoint but not as a quality authority: the real chain is
+`applyCropNutrientUptake` → `dailyQualityProduct` → `seasonQualityIndex`
+→ `cumulativeQuality` → `biologicalYield` / `grainTestWeightBand`.
+
+## Forgery resistance
+
+- `soil_test` accepts no nitrate (or any analyte) argument; its schema is
+  closed and the caller's `samplingConditions` is parsed for validation and
+  echoed in `ignoredArgs` (STN note, `field-work.ts:1166-1190`).
+- Composite values come from `field.soil` through seeded log-normal error
+  (`measureComposite`), so a model cannot claim a specific ppm.
+- `assessSoilTestSamplingConditions` invalidates nitrate on recent
+  fertiliser/manure, waterlogging or >50 mm rain; `soilTestNitrateCredit`
+  returns `null` on invalidated analytes, so an invalid sample cannot
+  produce quality.
+- Because the farmer cannot write `SoilTestRecord`, a forged test is not a
+  reachable path through the provider surface.
+
+## Findings surfaced in this stage
+
+- STN-09 (Low) — citation precision: `biologicalYield` is not the quality
+  authority; `cumulativeQuality` is.

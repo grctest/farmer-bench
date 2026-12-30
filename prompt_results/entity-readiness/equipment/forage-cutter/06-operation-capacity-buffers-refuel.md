@@ -1,37 +1,42 @@
-# Stage 6: Operation, capacity, buffers and refuel
+# Operation, capacity, buffers and refuel.
 
-**Stage verdict: Fully functional.** Evidence classes: **source-verified**, **committed-artifact**. No runtime probe.
+## Scope
+
+There is no grain tank, so the forage inventory and storage capacity are the buffer: verify `storageCapacityAvailable` gates how much cut forage can be accepted and that a full store blocks the order with a next step. Diesel follows 120¢/L plus 15¢ delivery, bulk 2% at 500 L and 5% at 1000 L with a 5 L reserve enforced by `machineFuelBurnL`. Check condition, `machineHoursUntilService` and weather scale the 5.5 ac/h rate, that a partial field stops at the stored boundary and that an empty tank queues refuel instead of silently completing the pass.
+
+## Evidence class and reference run
+
+- Evidence class: **source-verified**. No runtime probe was run.
+- Reference run if probed: seed `farmbench`, `standard` ruleset, canonical opening state, 365-day horizon.
+
+## Verdict for this stage
+
+**Partially functional (source-verified).** Fuel, capacity, rate scaling and dry-tank queueing are wired; storage capacity gates bale intake but **not** the `mow_forage`/`rake_forage` work orders (Finding **F-02**, previously FORAGE-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `manage_forage` schedule/mow/rake/bale, `refuel` (`machinery-logistics.ts#refuelToolEntry`, order 73), `get_storage_status`, work-order creation. |
-| Reachable | PASS | Storage and fuel gates are state-derived; `get_action_capacity` and `capacityTruthView` expose the governing constraint. |
-| Executed | PASS | Scheduler posts work-order costs from catalog-aware fuel quote; Night machinery pass burns tank fuel and pauses dry orders. |
-| Effective | PASS | `storageCapacityAvailable` gates bale intake; fuel burn 120¢/L + 15¢ delivery, 2%/5% bulk, 5 L reserve; condition/rate scale 5.5 ac/h. |
-| Observable and recoverable | PASS | `STORAGE_FULL` with next-storage/sell enabling tool, `FUEL_EMPTY`/`FUEL_RESERVE_LOW`, `machine refuel — tank dry` pause reason. |
-| Settled and durable | PASS | Balanced ledger postings, fuel tank and inventory persisted, post-invoke invariants. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; arithmetic source-verified. |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Rate from 5.5 ac/h | `src/farmbench/tools/registry-work-orders.ts` sets `areaRateAcH` from catalog `acres_per_hour`; `src/farmbench/tools/registry-work-order-forage.ts#manage_forage` `schedule` → `createOperationWorkOrder` | source-verified | 5.5 ac/h, width 4.6 m |
+| Condition & slip scale the rate | `src/farmbench/engine/scheduler/index.ts`: `productiveHours = hours × machineWorkRateFactor(condition) × machineWorkRateFactor(attachment) × (1 - slip)` | source-verified | Slowdown below 70 condition |
+| Weather scales the rate via wear/fuel | `machinery-system.ts` weather context (mud/frozen/forced) → wear & fuel uplift (`terrainFuelUplift`) | source-verified | Mud/frozen increase burn and wear |
+| Storage buffer gates cut forage | `src/farmbench/engine/forage.ts#baleForage` uses `storageCapacityAvailable(occupiedKgFor(storageId), FORAGE_STORAGE_CAPACITY_KG[storageId])`, returns `STORAGE_FULL` with `nextStorage`/`enablingTool`, leaves windrow intact | source-verified | Bale refused when full |
+| **Mow/rake order gated by storage** | `forageCutBlockReason` / `manage_forage` `schedule` do not read storage capacity; only `bale_forage` checks it | source-verified | **F-02: mow/rake accepted on a full store** |
+| Diesel price base + delivery | `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L` (120), `#FUEL_DELIVERY_FEE_CENTS_PER_L` (15), `#DIESEL_BULK_DISCOUNT_TIERS` (500 L 2%, 1000 L 5%, no stacking); `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL` | source-verified | Matches prompt |
+| 5 L reserve enforced | `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L` (5); `#fuelBurnAgainstReserve` refuses burn below reserve and reports `dry`; Note: the reserve is enforced by `fuelBurnAgainstReserve` in the tick, not by `machineFuelBurnL` | source-verified | Tank cannot be drained to 0 by a pass |
+| Empty tank queues refuel | Tick: `fuelDraw.dry` → order paused with `'machine refuel — tank dry'` and no wear/engine hours; capability gate `FUEL_EMPTY` (`enablingTool: refuel`) | source-verified | Does not silently complete the pass |
+| Partial field stops at boundary | `advanceWorkOrder` caps `progressPct` at 100 over `order.acres`; `forageCutBlockReason` rejects `acres > sourceAcres` (`CAPACITY_EXCEEDED`) | source-verified | No acreage overrun |
+| Refuel path | `refuel` tool (`machinery-logistics.ts`) fills tank / yard tank through `refuelTank`; `deliverDueFuel` Night delivery; `FUEL_RESERVE_LOW` alert | source-verified | Refuel next step disclosed |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action & schema:** generation of `manage_forage` work orders (`registry-work-order-forage.ts`), `refuel` (`machinery-logistics.ts` line 796), `get_storage_status` (`storage.ts`), `get_action_capacity` (`scheduler.ts`).
-- **Registration / availability:** all in `TOOL_REGISTRY` once; machinery and storage domains are dry-run wrapped; refuel phase `M/A/E`.
-- **Handler / engine mutation:** `createOperationWorkOrder` publishes `areaRateAcH` from catalog 5.5 (`registry-work-orders.ts` lines 696–707) and `machinePhysicsForOrder` applies `machineWorkRateFactor` (`crop-operations.ts` line 437). `planForZoneRequest` computes hours/pass/distance so duration, fuel and wear share one capacity model (`crop-operations.ts#machinePhysicsForOrder`, line 384). Partial work stops at the stored boundary: `commitZone`/coverage track `progressPct = doneAcres/acres*100` and never double-count.
-- **Fuel math (source-verified):** `machineFuelBurnL` (`machinery.ts` line 1552) = hours × rate × (1+calibration+terrain+quality), rounded to 0.01 L. `dieselQuoteCentsPerL` (line 1424) uses catalog/macro-aware base with `DIESEL_PRICE_CENTS_PER_L = 120` fallback; `deliveredFuelPriceCentsPerL` (line 1378) adds `FUEL_DELIVERY_FEE_CENTS_PER_L = 15`; `FUEL_BULK_DISCOUNT_TIERS` (`fuel-pricing.ts` line 16) = 5% at 1,000 L, 2% at 500 L, no stacking; `FUEL_TANK_RESERVE_L = 5` (machinery.ts line 1400); `fuelBurnAgainstReserve` (line 1493) enforces the floor.
-- **Night caller:** `createMachinerySystem` burns only for the power unit (line 381–408), draws against reserve (line 413), and when dry adds the machine to `dry` (line 418). `nextWorkOrders` pauses the active order with reason `'machine refuel — tank dry'` (lines 588–600) instead of completing it. Low-reserve notice via `applyFuelReserveNotices` (line 2313).
-- **Storage buffer:** `storageCapacityAvailable(used, capacity)` (`storage-logistics.ts` line 762) is the gate; `baleForage` (`forage.ts` lines 1080–1117) computes occupancy from persisted lots and refuses `STORAGE_FULL` with `nextStorage` or `enableTool: manage_forage/action: sell_forage`. `storageIntakeRuleReadout` (`storage.ts`) discloses that bale/grain intake is capacity-gated while mow/rake are not (the FORAGE-01 caveat).
-- **Persisted state / invariants:** `fuelTankL`, `winterDiesel`, inventory lots, order progress; `assertStateInvariants` post-invoke and daily-totals invariants.
-- **Observation / alert:** `get_storage_status`, `capacityTruthView` `fuel-buffer` kind, `lowFuelReserveObservation`, forage windrow `cureAdvice`/`daysToBaleWindow`.
-- **Ledger / NAV:** `postWorkOrderCosts` debits fuel from catalog-aware quote; delivered fuel posts bulk-adjusted cost; inventory value persists in lots counted by scoring.
-
-## Entity-specific checks
-
-- The cutter has no grain tank (`grain_tank_bu: null`); the forage inventory/store is its buffer. Full storage refuses bale intake and leaves the windrow intact (no half-applied cut).
-- 5.5 ac/h is the published `areaRateAcH`; condition scales via `machineWorkRateFactor`, and weather scales wear/fuel (stage 4). A partial field stops at the stored boundary through coverage/zone commit semantics.
-- An empty tank pauses the pass with a refuel reason and posts no wear/hours on that tick; it does not silently complete.
+- Public tools: `refuel`, `manage_forage`, `get_field_status`, `get_machinery_status`.
+- Registration: `refuel` (`machinery-logistics.ts`), `manage_forage` (`registry-work-order-forage.ts`), all in `TOOL_REGISTRY`.
+- Handler → engine: `manage_forage` `schedule` → `createOperationWorkOrder` → scheduler `advanceWorkOrder`; `baleForage` `storageCapacityAvailable`.
+- Scheduler/Night: `createMachinerySystem` burns fuel at `machineFuelBurnL`, pauses dry tanks, `applyFuelColdNotice`, `applyFuelReserveNotices`, `deliverDueFuel`.
+- Persisted state: `machine.fuelTankL`, `fuelCapacityL`, `mudWorkHours`; forage `fields[].status`, `lots[]`.
+- Observation/alert: `FUEL_RESERVE_LOW`, `MACHINE_FUEL_DELIVERY`/`MACHINE_DELIVERED`, `FORAGE_BALE_BLOCKED`.
 
 ## Findings
 
-None at this stage. The storage-gate placement caveat is tracked as [FG-FORAGE-STORAGE (Medium)](findings-and-fixes.md#fg-forage-storage-medium) and is scored in stage 10. Back to the [pack index](README.md).
+- **F-02 (Medium)** — full storage blocks bale intake but not the mow/rake order; see [findings-and-fixes.md](findings-and-fixes.md).

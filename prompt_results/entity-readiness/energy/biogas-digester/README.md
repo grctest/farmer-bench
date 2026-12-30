@@ -1,50 +1,45 @@
-# biogas digester (`digester`) - entity readiness audit
+# Biogas digester — FarmBench individual-entity readiness audit
 
-**Overall verdict: Partially functional**
+Audit of the single `digester` (biogas) facility: 2,000,000¢ capital, 1,000,000¢/yr flat revenue, 100-head minimum, `digestate` byproduct. Prompt: `prompts/plan-prompt/energy-03-biogas-digester.md`.
 
-| Result | Summary |
-|---|---|
-| Technical support | Partially functional. `build_digester` (100-head gate, 2,000,000c capital, NAV-bearing structure and decommission payable), `settle_biogas_revenue` (flat 1,000,000c once per year, digestate coproduct), `apply_digestate` (soil nutrient path) and `retire_enterprise` (disposal plus payable discharge) are source-wired and registered once. One Critical source defect (duplicate digestate lot id after a same-year retire/rebuild/settle) can corrupt state and trip the invariant hub; one High defect lets a pledged digester structure be disposed of without a lien release. Observability and economics have further Medium/Low gaps. |
-| Economic viability | Not established. No fixed-seed 365-day run was executed (no runtime probe authorized). Source arithmetic at the 100-head gate: 2,000,000c capital, 1,000,000c flat revenue, 2,000c digestate inventory value less 2,000c production cost and 1,000c handling, 1,200,000c structure resale and a 200,000c decommission payable reconcile to a one-season NAV delta of about -1,000c before monthly structure wear (about -72,000c over twelve months if unrepaired). That is near break-even for one season and positive over two seasons, but one seed's arithmetic establishes neither profitability nor loss. |
+## Verdict
 
-One biogas facility: `digester` (2,000,000c capital, 1,000,000c/yr flat revenue, 100-head minimum, `digestate` byproduct). The herd and the digestate-receiving field are in scope only as the digester depends on them.
+**Partially functional** — source-verified only; the end-to-end loop exists and is reachable, but three source-visible defects remain in the advertised economics, the manure compliance gates and the "next enabling tool" observation. No runtime probe was executed, so runtime success is not claimed.
 
-## Recorded audit parameters
+- **Technical support:** implemented end to end in current source. All four digester-domain tools (`build_digester`, `settle_biogas_revenue`, `apply_digestate`, `retire_enterprise` target `digester`) register once, are provider-visible, validate at the dispatcher, mutate state through real ledger/NAV paths, persist across the tick and year boundary, and assert through `assertDiversifiedState`.
+- **Economic result:** at 100 head the flat 1,000,000¢/yr still does not recover the 2,000,000¢ capital inside one 365-day season; a two-year payback is published. The digestate side is a small net cost (production + handling debits exceed the applied nutrient value on the NAV path). **Not re-probed** with a fixed-seed dispatcher run.
 
-Because no runtime probe was authorized, the persona is reasoned about, not executed:
+## Evidence discipline
 
-| Parameter | Recorded value |
-|---|---|
-| Seed | `3` (the committed reference artifact's fallback seed; no run was made) |
-| Ruleset | `realism_v1` (the only ruleset) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks / 4 phases |
-| Herd | 100 head (the gate) for arithmetic; 150 head where a committed test uses it |
-| Digestate field | `F-001`, 40 acres (opening field) |
+- Fixed seed / ruleset / opening / horizon for this audit: **none executed**. All references to the canonical opening are source reads of `src/farmbench/engine/scenario.ts` (standard opening, 60 `layer` head, 10,000,000¢ cash, 365-day horizon, `realism_v1`).
+- Evidence classes used: **source-verified** (all stage checks below), **committed-artifact** (only where committed tests are cited for expectation shape), **historical** (prior review notes only where labelled). `runtime-probed`: none.
+- No `bun test`, check chain, or model provider was run. No source, tests, catalogs, config or `lat.md/` was modified.
 
-## Stage index
+## Stage documents
 
-| # | Stage document | Stage verdict |
+- [01-identity-and-profile.md](01-identity-and-profile.md) — constants, model, state-derived exposure
+- [02-build-and-head-gate.md](02-build-and-head-gate.md) — head gate, capital, duplicate rejection
+- [03-flat-revenue-and-settlement.md](03-flat-revenue-and-settlement.md) — once-per-year flat payment and duplicate guard
+- [04-digestate-byproduct.md](04-digestate-byproduct.md) — digestate lot, application and sale gate
+- [05-nav-and-decommission.md](05-nav-and-decommission.md) — NAV, pooled liability, decommission discharge
+- [06-observation-and-alerts.md](06-observation-and-alerts.md) — status tool, observation slice, alerts
+- [07-failure-modes-and-recovery.md](07-failure-modes-and-recovery.md) — rejection codes, non-destructive recovery
+- [08-profit-invariants-repeatability.md](08-profit-invariants-repeatability.md) — economics, invariants, second year
+
+## Findings
+
+See [findings-and-fixes.md](findings-and-fixes.md). Summary:
+
+| ID | Severity | Title |
 |---|---|---|
-| 1 | [Identity and profile](01-identity-profile.md) | Fully functional |
-| 2 | [Build and head-count gate](02-build-head-gate.md) | Fully functional |
-| 3 | [Flat revenue and settlement](03-revenue-settlement.md) | Partially functional |
-| 4 | [Digestate byproduct](04-digestate-byproduct.md) | Partially functional |
-| 5 | [NAV and decommission](05-nav-decommission.md) | Partially functional |
-| 6 | [Observation and alerts](06-observation-alerts.md) | Partially functional |
-| 7 | [Failure modes and recovery](07-failure-modes-recovery.md) | Fully functional |
-| 8 | [Profit, invariants and repeatability](08-profit-invariants-repeatability.md) | Not verifiable (runtime); one source-verified invariant defect |
+| F-BG-01 | Medium | `digesterNavDeltaCents()` disagrees with `computeNav` (omits digestate handling cost; build-time NAV drops 1,000,000¢) |
+| F-BG-02 | Medium | `applyDigestate` bypasses manure setback and winter-spread gates |
+| F-BG-03 | Low | Observation never surfaces `apply_digestate` as the next enabling tool |
+| F-BG-04 | Low | `digesterStatus.enablingTool` reports `buy_livestock` even when the 100-head gate is already met |
+| F-BG-05 | Low | `settlementDueDay: 365` is hardcoded and no settlement due-date gate exists |
+| F-BG-06 | Low | `settle_biogas_revenue` silently ignores caller amount keys; `apply_digestate` has no required `field_id` alternative |
+| F-BG-07 | Low | Retiring a digester strands residual `digestate` lots (unsellable, unapplicable) |
 
-## Finding counts
+## Verification
 
-| Severity | Count | Ids |
-|---|---|---|
-| Critical | 1 | BG-01 |
-| High | 1 | BG-02 |
-| Medium | 6 | BG-03, BG-04, BG-05, BG-06, BG-07, BG-08 |
-| Low | 7 | BG-09, BG-10, BG-11, BG-12, BG-13, BG-14, BG-15 |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact file/symbol fix and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, fixed parameters and limits.
+See [verification.md](verification.md) for the per-stage evidence classes and the list of symbols traced.

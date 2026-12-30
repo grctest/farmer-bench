@@ -39,8 +39,10 @@ import {
   WOOL_CENTS_PER_LB,
   woolGradeForHerd,
 } from './animal-enterprises.ts';
+import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import {
   apiaryStorageQuality,
+  forageGateFactors,
   HONEY_STORAGE_DEFAULTS,
 } from './apiary-quality.ts';
 import {
@@ -54,11 +56,14 @@ import {
 import {
   activePollinationContractColonyIds,
   bloomSprayHiveRisk,
+  coloniesForagingField,
+  colonyWaterObservation,
   effectiveHives,
   pollinationSensitivity,
   rentedHivesForField,
   requiredHivesPerAcre,
 } from './bees.ts';
+import type { BeneficialId } from './beneficials.ts';
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
@@ -66,10 +71,8 @@ import {
   beneficialFieldEligibility,
   strongestBeneficialRelease,
 } from './beneficials.ts';
-import type { BeneficialId } from './beneficials.ts';
 import {
   crpPaymentDay,
-  FSA_DEADLINE_BASIS_DAY,
   fsaElectionDeadlineFor,
 } from './calibrated-finance.ts';
 import {
@@ -79,6 +82,7 @@ import {
 import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
+import { unionRepLabourBlock } from './consultation.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
 import { EMERGENCY_MICRO_LOAN_PREFIX } from './credit.ts';
 import { harvestDelayDays } from './crop-completion.ts';
@@ -88,17 +92,19 @@ import {
   dryBeanPodShatterLb,
   pumpkinFrostInjuryPct,
 } from './crop-quality.ts';
-import { floweringHeatGroup } from './crop-zones.ts';
+import { fieldZoneStands, floweringHeatGroup } from './crop-zones.ts';
 import { tankDumpNotice, tankDumpShare } from './dairy-operations.ts';
 import { aerationEquilibriumMoisturePct } from './drying.ts';
 import { ENABLING_TOOL_NAME_ALIASES } from './enabling-tool-aliases.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
-import { isEventActive } from './events.ts';
+import { droughtActiveForState, isEventActive } from './events.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
 import { honeyLotHoldUntilTick, lotConsumptionBlock } from './food-safety.ts';
+import { dailyFeedNeedKgPerHead, winterRationForHousing } from './grazing.ts';
 import { clampHarvestLossPct } from './harvest.ts';
+import { eggPremiumMultiplierFor, HOUSING_GUIDE_MATRIX } from './housing.ts';
 import { adviceAlerts, infoNotExpired } from './info-state.ts';
 import {
   COOLER_FULL_CODE,
@@ -118,17 +124,19 @@ import {
   OPERATING_LINE_DUE_DAY,
   REVIEW_WINDOW_CLOSE_DAY,
 } from './lender.ts';
-import { BREEDING_WINDOWS } from './livestock-breeding.ts';
+import { BREEDING_WINDOWS, herdBreedingSpecies } from './livestock-breeding.ts';
 import {
   geneticsStatusForHerd,
   saleGateForHerd,
   sireEpdHerdProjection,
 } from './livestock-cohorts.ts';
 import {
+  COLD_DANGER_WINDCHILL_C,
+  coldStressIndex,
   enterpriseDailyOutput,
   LAYER_EGG_RATE_PER_HEAD_DAY,
+  stressIsDangerous,
 } from './livestock-depth.ts';
-import { eggPremiumMultiplierFor, HOUSING_GUIDE_MATRIX } from './housing.ts';
 import {
   cohortStatus,
   withdrawalDaysRemaining,
@@ -136,7 +144,10 @@ import {
 } from './livestock-health.ts';
 import {
   arrivalStandstill,
+  beddingAgeDays,
+  beddingDryFor,
   daysSinceShearFor,
+  newbornAgeDaysFor,
   shearingYield,
 } from './livestock-husbandry.ts';
 import {
@@ -153,6 +164,7 @@ import {
   assessBrooder,
   assessColdWetNewborn,
   evaluateRation,
+  HEAT_BANDS,
   RATION_TRANSITION_DAYS,
   rationSwitchPenalty,
   SPECIES_RATIONS,
@@ -160,21 +172,28 @@ import {
 import { REPORTABLE_STANDSTILL_DAYS } from './livestock-reportable.ts';
 import {
   conditionTrendIsFalling,
-  DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
-  DEFAULT_ALERT_T_MIN_C,
+  dailyWaterNeedLPerHead,
   hungerTierForShare,
+  LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
   NOMINAL_FEED_VALUE_CENTS_PER_KG,
   reserveAlerts,
   reserveQualityReport,
   thirstTierForShare,
+  waterFreezeFraction,
 } from './livestock-reserves.ts';
 import {
   herdWelfare,
   welfareBand,
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
-import { GROUNDED_CONDITION, machineServiceOverdue } from './machinery.ts';
+import {
+  coldStartFailureRisk,
+  GROUNDED_CONDITION,
+  machineLayUpWindowForState,
+  machineServiceOverdue,
+  sprayerWaterFreezeRisk,
+} from './machinery.ts';
 import { adviceSignalFresh } from './market-advice.ts';
 import { bushelOnlyLotBlock, gradeMultiplier } from './market-sale-paths.ts';
 import {
@@ -187,6 +206,7 @@ import {
 import {
   nutrientSufficiencyBand,
   nutrientUptakeProfile,
+  prePlantNutrientSufficiency,
 } from './nutrient-demand.ts';
 import {
   cornMRTNNitrogenBand,
@@ -220,13 +240,14 @@ import {
   PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
   PEST_PROFILES,
   type PestCropValueInput,
+  pestAdvisoryPressure,
   pestCropValueCentsPerAcre,
-  pestDegreeDayPressure,
   pestDegreeDayShare,
   pestScoutingAccumulatedPressure,
   pestTreatmentDecision,
   profileForCropState,
   sclerotiniaDiseasePressure,
+  treatmentProfileForGuild,
 } from './pests.ts';
 import { daysPastMaturityForStand } from './phenology.ts';
 import {
@@ -279,6 +300,7 @@ import {
   stoneBruiseRiskPct,
   stoneCeilingByCrop,
 } from './soil-grading.ts';
+import { latestAvailableSoilTest } from './soil-test.ts';
 import { limeRecommendationTonsPerAcre } from './soil-variable-rate.ts';
 import { signedSpecialtyContractsFor } from './specialty-contracts.ts';
 import {
@@ -287,6 +309,7 @@ import {
   LOW_LITTER_HEALTH_PENALTY,
   LOW_LITTER_PCT,
 } from './species-husbandry.ts';
+import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
 import type {
   FarmState,
   ObligationState,
@@ -294,11 +317,12 @@ import type {
 } from './state/types.ts';
 import { stripTrialAlerts } from './strip-trials.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
-import { unionRepLabourBlock } from './consultation.ts';
+import { TRAFFICABILITY_POND_MM } from './tile-drainage.ts';
 import {
   advisoryLossFactorLabel,
   FLOWERING_HEAT_RULES,
   finalPlantingDayForCrop,
+  floweringHeatYieldFactor,
   mulchCarryStateForField,
   PLANTING_SLOPES,
   REPLANT_TRIGGERS,
@@ -315,13 +339,25 @@ import {
 } from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
 import {
+  CONTROLLED_RETENTION_ALERT_THRESHOLD,
+  controlledDrainageRetention,
+  stockWaterHeated,
+} from './water-operations.ts';
+import {
   BURST_PIPE_REPAIR_COST_CENTS,
   BURST_REPAIR_WINDOW_DAYS,
   checkIrrigationFeasibility,
+  DEFAULT_PUMP_EFFICIENCY,
+  DROUGHT_ENERGY_UPLIFT_PCT,
+  droughtEnergyUpliftFactor,
   droughtSeverityForState,
   ensureFieldWater,
+  FROST_PROTECTION_FORECAST_BUFFER_C,
+  fieldWaterBudgetView,
+  frostHardinessForCrop,
   hasIrrigationSystem,
   irrigationWindowAdvice,
+  isFrostTenderCrop,
   LITRES_PER_ACRE_MM,
   pivotUniformityFactor,
   WATER_RIGHT_EXPIRED_CODE,
@@ -334,8 +370,10 @@ import {
   dailyWeather as dailyWeatherForDay,
   FORECAST_ADVISORY_BASIS,
   type ForecastFieldOptions,
+  fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   type WeatherForecast,
+  weatherForField,
   weatherForRunDay,
   weatherForStateRead,
 } from './weather.ts';
@@ -374,6 +412,89 @@ export function canolaCrustAlertDeadlineRunDay(): number {
   const final = finalPlantingDayForCrop('canola');
   const janDay = final ?? REPLANT_TRIGGERS.canola.deadlineDay;
   return Math.max(1, Math.min(365, runDayFromJanDayOfYear(janDay)));
+}
+
+/** First day in the forward outlook whose seeded tMax clears a threshold. */
+export interface ForwardHeatWindow {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly offset: number;
+  readonly tMaxC: number;
+  readonly todayMaxC: number | undefined;
+}
+
+/**
+ * Forward heat window read from the same seeded weather the tick and weather
+ * tools consume, so a noisy day-ahead forecast never hides a 38-41 C day.
+ * Any species with head on the farm gets the same outlook.
+ */
+export function forwardHeatWindow(input: {
+  readonly seed: string;
+  readonly climate?: FarmState['climate'];
+  readonly clock: { readonly yearIndex: number; readonly day: number };
+  readonly todayMaxC?: number;
+  readonly thresholdC: number;
+  readonly horizonDays?: number;
+  readonly events?: FarmState['events'];
+  readonly tick?: number;
+}): ForwardHeatWindow | null {
+  const horizonDays = input.horizonDays ?? 3;
+  const startOrdinal =
+    input.clock.yearIndex * DAYS_PER_CROP_YEAR + input.clock.day - 1;
+  for (let offset = 0; offset <= horizonDays; offset += 1) {
+    const absolute = startOrdinal + offset;
+    const yearIndex = Math.floor(absolute / DAYS_PER_CROP_YEAR);
+    const day = (absolute % DAYS_PER_CROP_YEAR) + 1;
+    const weatherTMaxC =
+      offset === 0 && input.todayMaxC !== undefined
+        ? input.todayMaxC
+        : weatherForRunDay({
+            seed: input.seed,
+            ...(input.climate === undefined ? {} : { climate: input.climate }),
+            yearIndex,
+            day,
+            ...(input.events === undefined ? {} : { events: input.events }),
+            ...(input.tick === undefined ? {} : { tick: input.tick }),
+          }).tMaxC;
+    // A noisy day-ahead forecast can miss a 38-41 C spike, so the outlook
+    // takes the higher of the seeded day and the forecast's upper band. The
+    // forecast is regime/events aware so it cannot understate a spike day.
+    const forecastTMaxC =
+      offset > 0 && input.clock.day + offset <= DAYS_PER_CROP_YEAR
+        ? forecastWeatherWithConfidence(
+            input.seed,
+            day,
+            offset,
+            input.clock.day,
+            {
+              ...(input.climate === undefined
+                ? {}
+                : { climate: input.climate }),
+              yearIndex: input.clock.yearIndex,
+              ...(input.events === undefined ? {} : { events: input.events }),
+              ...(input.tick === undefined ? {} : { tick: input.tick }),
+            },
+          )
+        : null;
+    const tMaxC =
+      forecastTMaxC === null
+        ? weatherTMaxC
+        : Math.max(
+            weatherTMaxC,
+            forecastTMaxC.point.tMaxC,
+            forecastTMaxC.confidence.tMaxC.p90,
+          );
+    if (tMaxC >= input.thresholdC) {
+      return {
+        yearIndex,
+        day,
+        offset,
+        tMaxC,
+        todayMaxC: input.todayMaxC,
+      };
+    }
+  }
+  return null;
 }
 
 const waterCatalog = parseWaterCatalog(rawWaterCatalog);
@@ -1229,12 +1350,6 @@ export function namedDeadlines(
   if (apps.some((entry) => entry.startsWith('arc_plc:'))) {
     dayDeadline('fsa:election', 'fsa_election', enrolDay, 'apply_grant');
     dayDeadline(
-      'fsa:election_basis',
-      'fsa_election_basis',
-      FSA_DEADLINE_BASIS_DAY,
-      'apply_grant',
-    );
-    dayDeadline(
       'fsa:acreage_report',
       'fsa_acreage_report',
       acreDay,
@@ -1395,6 +1510,53 @@ export function beneficialExpiryAlerts(state: FarmState): AlertObservation[] {
 
 export { daysPastMaturityForStand };
 
+/**
+ * One drought alert for a whole-field or per-zone stand. The ET-deficit Ky
+ * channel is the live settlement path, so this alert is not advisory-only and
+ * points at the field status reads rather than the soil test tool.
+ */
+function waterStressAlert(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  stand: {
+    readonly cropId: string;
+    readonly stage: string;
+    readonly waterStressKyStage?: string;
+    readonly etDeficitFactor?: number;
+  },
+  alertId: string,
+): AlertObservation {
+  const deficit = stand.etDeficitFactor ?? 1;
+  const hasRight = (state.water?.rights ?? []).some(
+    (right) => right.id === `WR-${field.id}`,
+  );
+  const advice = hasRight
+    ? 'a water right exists for this field; irrigate or accept the yield loss'
+    : 'rainfed stand with no water right: this Ky deficit cuts yield at harvest; read get_field_status/get_zone_detail';
+  return {
+    id: alertId,
+    kind: 'event',
+    severity: deficit < 0.5 ? 'high' : 'medium',
+    message: `${field.id} is in stage ${stand.waterStressKyStage} with ET deficit factor ${deficit.toFixed(2)}; ${advice}`,
+    enablingTool: 'get_field_status',
+    data: {
+      fieldId: field.id,
+      cropId: stand.cropId,
+      stage: stand.stage,
+      ky: waterStressKyDiagnostics({
+        cropId: stand.cropId,
+        stage: stand.stage,
+      }),
+      etDeficitFactor: stand.etDeficitFactor ?? null,
+      advisory: advisoryLossFactorLabel('waterStressFactor'),
+      advisoryOnly: false,
+      settlementPath:
+        advisoryLossFactorLabel('waterStressFactor')?.livePath ??
+        'WATER_STRESS_KY',
+    },
+  };
+}
+
 /** Environmental-readiness alerts; every actionable alert names its enabling tool. */
 export function environmentalReadinessAlerts(
   state: FarmState,
@@ -1406,6 +1568,58 @@ export function environmentalReadinessAlerts(
   // disagree with every seeded weather surface in the same run.
   const runSeed = state.runConfig?.weatherSeed ?? 'farmbench';
   for (const field of state.fields) {
+    // Pre-frost arming prompt (FR-06): a tender standing crop facing a
+    // forecast night at or below hardiness + the protection buffer, with no
+    // arm or guard already in place for tonight.
+    const frostStand = field.cropStand;
+    if (
+      frostStand !== undefined &&
+      frostStand.stage !== 'failed' &&
+      frostStand.stage !== 'mature' &&
+      isFrostTenderCrop(frostStand.cropId)
+    ) {
+      const todayOrdinal = clock.yearIndex * 365 + clock.day;
+      const hardinessC = frostHardinessForCrop(frostStand.cropId);
+      const forecastMinC = weatherForField({
+        seed: runSeed,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        fieldId: field.id,
+        profile: fieldWeatherProfileForField(field),
+      }).tMinC;
+      const alreadyArmed = (
+        state.extendedSystems?.waterOps?.frostArms ?? []
+      ).some(
+        (arm) =>
+          arm.fieldId === field.id &&
+          !arm.resolved &&
+          arm.targetYearIndex * 365 + arm.targetDay === todayOrdinal,
+      );
+      const alreadyGuarded = field.frostGuardOrdinal === todayOrdinal;
+      if (
+        !alreadyArmed &&
+        !alreadyGuarded &&
+        forecastMinC <= hardinessC + FROST_PROTECTION_FORECAST_BUFFER_C
+      ) {
+        alerts.push({
+          id: `field:frost_forecast:${field.id}`,
+          kind: 'event',
+          severity: forecastMinC <= hardinessC ? 'high' : 'medium',
+          message: `${field.id} ${frostStand.cropId} faces a forecast night low of ${forecastMinC.toFixed(1)} C (hardiness ${hardinessC} C); arm manage_water_ops action:frost before the night`,
+          enablingTool: 'manage_water_ops',
+          data: {
+            fieldId: field.id,
+            cropId: frostStand.cropId,
+            forecastMinC,
+            hardinessC,
+            thresholdMinC: hardinessC + FROST_PROTECTION_FORECAST_BUFFER_C,
+            action: 'frost',
+            targetDay: clock.day,
+          },
+        });
+      }
+    }
     const carryMarkers = carryOverFieldMarkers(field, clock.yearIndex);
     for (const marker of carryMarkers.unharvested) {
       const cropId = marker === 'unharvested_pumpkin' ? 'pumpkin' : 'dry_bean';
@@ -1481,6 +1695,67 @@ export function environmentalReadinessAlerts(
         enablingTool: 'repair_tile',
       });
     }
+    const pondDepthMm = field.drainage?.pondDepthMm ?? 0;
+    if (isEventActive(state.events, 'flood', clock.ticks)) {
+      alerts.push({
+        id: `flood:active:${field.id}`,
+        kind: 'event',
+        severity: 'high',
+        message: `${field.id} is flooded: field work is blocked until the flood event recedes; call get_drainage_risk and respond_to_incident`,
+        enablingTool: 'respond_to_incident',
+        data: {
+          fieldId: field.id,
+          floodActive: true,
+          pondDepthMm,
+        },
+      });
+    } else if (pondDepthMm >= TRAFFICABILITY_POND_MM) {
+      alerts.push({
+        id: `drainage:ponded:${field.id}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `${field.id} has ${pondDepthMm.toFixed(1)} mm of standing ponded water (> ${TRAFFICABILITY_POND_MM} mm): field work is blocked; call get_drainage_risk`,
+        enablingTool: 'get_drainage_risk',
+        data: {
+          fieldId: field.id,
+          pondDepthMm,
+          pondThresholdMm: TRAFFICABILITY_POND_MM,
+        },
+      });
+    }
+    if (field.drainage?.outletBlocked === true) {
+      const blockedSince = field.drainage.outletBlockedSinceDay;
+      alerts.push({
+        id: `drainage:outlet_blocked:${field.id}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `${field.id} has a blocked tile outlet: drainage is throttled and the field will reopen late; call manage_water_ops action:unblock`,
+        enablingTool: 'manage_water_ops',
+        data: {
+          fieldId: field.id,
+          outletBlocked: true,
+          blockedSinceDay: blockedSince ?? null,
+          action: 'unblock',
+        },
+      });
+    }
+    if (field.drainage?.outletControl === 'controlled') {
+      const retention = controlledDrainageRetention(field.drainage, clock.day);
+      if (retention >= CONTROLLED_RETENTION_ALERT_THRESHOLD) {
+        alerts.push({
+          id: `drainage:retention:${field.id}`,
+          kind: 'event',
+          severity: 'low',
+          message: `${field.id} controlled outlet is retaining ${Math.round(retention * 100)}% of drainage; review manage_water_ops action:outlet before the next wet spell`,
+          enablingTool: 'manage_water_ops',
+          data: {
+            fieldId: field.id,
+            retention: Math.round(retention * 1000) / 1000,
+            action: 'outlet',
+          },
+        });
+      }
+    }
     if (
       (field.erosionLossKgHa ?? 0) > 0 ||
       (field.cropStand?.soilLostKgHa ?? 0) > 0
@@ -1552,7 +1827,7 @@ export function environmentalReadinessAlerts(
         },
       });
     }
-    const stand = field.cropStand;
+    const stand = field.cropStand ?? fieldZoneStands(field)[0]?.stand;
     if (stand !== undefined) {
       if (stand.replantRecommended === true) {
         alerts.push({
@@ -1591,8 +1866,8 @@ export function environmentalReadinessAlerts(
           id: `crop:hail:${field.id}`,
           kind: 'event',
           severity: 'medium',
-          message: `${field.id} has ${Math.round((stand.hailDamagePct ?? 0) * 100)}% hail damage; check get_field_microclimate exposure`,
-          enablingTool: 'get_field_microclimate',
+          message: `${field.id} has ${Math.round((stand.hailDamagePct ?? 0) * 100)}% hail damage; check get_field_status and get_replant_advice`,
+          enablingTool: 'get_field_status',
         });
       }
       if ((stand.frostDamagePct ?? 0) >= 0.2) {
@@ -1606,26 +1881,31 @@ export function environmentalReadinessAlerts(
       }
       const floweringHotDays = stand.floweringHotDays ?? 0;
       const heatGroup = floweringHeatGroup(stand.cropId);
-      if (floweringHotDays >= 1 && heatGroup !== undefined) {
+      if (
+        stand.stage === 'flowering' &&
+        floweringHotDays >= 1 &&
+        heatGroup !== undefined
+      ) {
         const heatRule = FLOWERING_HEAT_RULES[heatGroup.crop];
-        const floweringHeatFactor = Math.max(
-          0,
-          1 -
-            ((heatRule.minimumLossPctPerDay + heatRule.maximumLossPctPerDay) /
-              2 /
-              100) *
-              floweringHotDays,
+        const floweringHeatFactor = floweringHeatYieldFactor(
+          heatGroup.crop,
+          heatGroup.stage,
+          Number.MAX_SAFE_INTEGER,
+          floweringHotDays,
         );
-        // A remedy must exist for this run: irrigation only when the field
-        // actually has a water system, otherwise the season is already set and
-        // the honest advice is harvest timing plus next season's variety.
-        const canIrrigate = hasIrrigationSystem({
+        // No field operation reduces the recorded flowering-heat factor: the
+        // loss is already booked. A water system can still cool the canopy at
+        // the margin, so the advice names it when it exists.
+        const hasWater = hasIrrigationSystem({
           ...(state.water === undefined ? {} : { water: state.water }),
           fieldId: field.id,
+          ...(field.pivotUniformityPct === undefined
+            ? {}
+            : { pivotUniformityPct: field.pivotUniformityPct }),
         });
-        const remedy = canIrrigate
-          ? 'open the flowering window and irrigate with irrigate_field'
-          : 'no water system on this field: protect the rest with harvest timing and a later-maturing variety next season';
+        const remedy = hasWater
+          ? 'irrigation (irrigate_field) can cool the canopy and reduce further heat loss; no operation reverses the already-recorded factor'
+          : 'no water system: no field operation reduces the recorded flowering-heat factor: protect the rest with harvest timing and a later-maturing variety next season';
         alerts.push({
           id: `crop:flowering_heat:${field.id}`,
           kind: 'event',
@@ -1637,6 +1917,59 @@ export function environmentalReadinessAlerts(
           }`,
           enablingTool: 'get_field_status',
         });
+      }
+      if (
+        heatGroup !== undefined &&
+        stand.stage !== 'flowering' &&
+        stand.stage !== 'mature' &&
+        stand.stage !== 'failed' &&
+        stand.predictedFloweringDay !== undefined
+      ) {
+        const lead = stand.predictedFloweringDay - clock.day;
+        if (lead >= 0 && lead <= 7) {
+          const heatRule = FLOWERING_HEAT_RULES[heatGroup.crop];
+          let hotOffset: number | null = null;
+          for (let offset = 0; offset <= Math.min(lead, 7); offset += 1) {
+            const targetDay = clock.day + offset;
+            if (targetDay > 365) break;
+            const tMaxC = (() => {
+              const forecast = forecastWeatherWithConfidence(
+                runSeed,
+                targetDay,
+                offset,
+                clock.day,
+                {
+                  fieldId: field.id,
+                  profile: fieldWeatherProfileForField(field),
+                  ...(state.climate === undefined
+                    ? {}
+                    : { climate: state.climate }),
+                  yearIndex: state.clock.yearIndex,
+                  events: state.events,
+                  tick: clock.ticks,
+                },
+              );
+              return Math.max(
+                forecast.point.tMaxC,
+                forecast.confidence.tMaxC.p90,
+              );
+            })();
+            if (tMaxC > heatRule.thresholdC) {
+              hotOffset = offset;
+              break;
+            }
+          }
+          if (hotOffset !== null) {
+            const when = hotOffset === 0 ? 'today' : `in ${hotOffset} day(s)`;
+            alerts.push({
+              id: `crop:flowering_heat_forecast:${field.id}`,
+              kind: 'event',
+              severity: 'medium',
+              message: `${field.id} ${stand.cropId} flowering is projected day ${stand.predictedFloweringDay}: forecast above ${heatRule.thresholdC} C ${when}; pre-bloom heat risk on a pollination-sensitive stand (harvest timing and a later-maturing variety are the only hedges)`,
+              enablingTool: 'get_field_status',
+            });
+          }
+        }
       }
       // Standing shatter: grain shed while the stand waits past maturity, so
       // the loss is visible before a harvest is booked (canola and dry bean
@@ -1656,11 +1989,23 @@ export function environmentalReadinessAlerts(
           enablingTool: 'harvest_field',
         });
       }
-      if ((stand.infectionPressure ?? 0) >= 0.5) {
+      // Infection alerts follow the crop disease profile's action threshold
+      // (e.g. 0.22 for corn gray leaf spot) instead of a fixed 0.5 band that
+      // ordinary seed-1 seasons never reach.
+      const infectionAlertThreshold =
+        treatmentProfileForGuild({
+          cropId: stand.cropId,
+          guild: 'disease',
+          ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+        })?.actionThreshold ?? 0.5;
+      if ((stand.infectionPressure ?? 0) >= infectionAlertThreshold) {
         alerts.push({
           id: `crop:infection:${field.id}`,
           kind: 'event',
-          severity: 'medium',
+          severity:
+            (stand.infectionPressure ?? 0) >= infectionAlertThreshold * 2
+              ? 'high'
+              : 'medium',
           message: `${field.id} leaf-wetness disease pressure is ${Math.round((stand.infectionPressure ?? 0) * 100)}%; call get_spray_stop_status before spraying`,
           enablingTool: 'get_spray_stop_status',
         });
@@ -1877,6 +2222,22 @@ export function environmentalReadinessAlerts(
         }
       }
       // DRIFT_PLACEHOLDER
+      // Pre-spray coordinator: a flowering stand beside live foraging hives
+      // with no notice active is the hazard the agent can still prevent.
+      if (
+        stand.stage === 'flowering' &&
+        pollinationSensitivity(stand.cropId) > 0 &&
+        coloniesForagingField(state, field.id) &&
+        !pollinatorNoticeActive(state, field.id, clock)
+      ) {
+        alerts.push({
+          id: `crop:pollinator_notice_required:${field.id}`,
+          kind: 'event',
+          severity: 'high',
+          message: `${field.id} is flowering with foraging hives and no pollinator notice; file manage_sprayer action=notify before a bloom insecticide`,
+          enablingTool: 'manage_sprayer',
+        });
+      }
       // Bloom-time spray drift onto foraging hives: an insecticide at bloom
       // with colonies foraging costs pollination and yield, so adjust first.
       if (
@@ -1905,25 +2266,7 @@ export function environmentalReadinessAlerts(
         stand.waterStressKyStage !== undefined &&
         (stand.etDeficitFactor ?? 1) < 0.85
       ) {
-        alerts.push({
-          id: `crop:water_stress:${field.id}`,
-          kind: 'event',
-          severity: 'medium',
-          message: `${field.id} is in stage ${stand.waterStressKyStage} with ET deficit factor ${(stand.etDeficitFactor ?? 1).toFixed(2)}; check irrigation`,
-          enablingTool: 'get_soil_report',
-          data: {
-            ky: waterStressKyDiagnostics({
-              cropId: stand.cropId,
-              stage: stand.stage,
-            }),
-            etDeficitFactor: stand.etDeficitFactor ?? null,
-            advisory: advisoryLossFactorLabel('waterStressFactor'),
-            advisoryOnly: true,
-            settlementPath:
-              advisoryLossFactorLabel('waterStressFactor')?.livePath ??
-              'WATER_STRESS_KY',
-          },
-        });
+        alerts.push(waterStressAlert(state, field, stand, field.id));
       }
       // Lodging warning before commitment: a tangled standing crop will lose
       // extra bushels at the header, so surface the risk while it is still
@@ -1957,14 +2300,70 @@ export function environmentalReadinessAlerts(
         });
       }
     }
+    // Zoned stands live on `field.zones`; the field-level block above only
+    // covers `field.cropStand`, so the default zoned farm would otherwise
+    // never emit the flowering-heat or standing-shatter alert.
+    if (field.cropStand === undefined) {
+      for (const zone of field.zones ?? []) {
+        const zoneStand = zone.cropStand;
+        if (zoneStand === undefined) continue;
+        const suffix = `${field.id}:${zone.id}`;
+        const zoneHotDays = zoneStand.floweringHotDays ?? 0;
+        const zoneHeatGroup = floweringHeatGroup(zoneStand.cropId);
+        if (
+          zoneStand.stage === 'flowering' &&
+          zoneHotDays >= 1 &&
+          zoneHeatGroup !== undefined
+        ) {
+          const heatRule = FLOWERING_HEAT_RULES[zoneHeatGroup.crop];
+          const floweringHeatFactor = floweringHeatYieldFactor(
+            zoneHeatGroup.crop,
+            zoneHeatGroup.stage,
+            Number.MAX_SAFE_INTEGER,
+            zoneHotDays,
+          );
+          alerts.push({
+            id: `crop:flowering_heat:${suffix}`,
+            kind: 'event',
+            severity: floweringHeatFactor <= 0.8 ? 'high' : 'medium',
+            message: `${suffix} has ${zoneHotDays} hot flowering day(s) above the ${heatRule.thresholdC} C ${zoneStand.cropId} threshold: flowering heat factor is ${floweringHeatFactor.toFixed(3)} (loss applies without a kill); protect the rest with harvest timing and a later-maturing variety next season`,
+            enablingTool: 'get_field_status',
+          });
+        }
+        const zoneShatterPct = zoneStand.shatterPct ?? 0;
+        if (
+          zoneStand.stage === 'mature' &&
+          zoneShatterPct >= 5 &&
+          zoneStand.cropId !== 'canola' &&
+          zoneStand.cropId !== 'dry_bean'
+        ) {
+          alerts.push({
+            id: `crop:standing_shatter:${suffix}`,
+            kind: 'event',
+            severity: zoneShatterPct >= 15 ? 'high' : 'medium',
+            message: `${suffix} ${zoneStand.cropId} has shed ${zoneShatterPct.toFixed(1)}% of its grain standing past maturity; cut with harvest_field before more is lost`,
+            enablingTool: 'harvest_field',
+          });
+        }
+      }
+    }
   }
+  const layUpWindow = machineLayUpWindowForState(state, runSeed);
+  const machineFreezing = layUpWindow.freezing;
   for (const machine of state.machinery.machines) {
-    if ((machine.coldStartRiskPct ?? 0) >= 25) {
+    const coldRiskPct =
+      machine.fuelTankL !== undefined
+        ? coldStartFailureRisk(machine.winterDiesel === true, machineFreezing) *
+          100
+        : machine.winterExposureEligible === true
+          ? sprayerWaterFreezeRisk(machineFreezing) * 100
+          : 0;
+    if (coldRiskPct >= 25) {
       alerts.push({
         id: `machine:cold_start:${machine.machineId}`,
         kind: 'event',
         severity: 'medium',
-        message: `${machine.machineId} cold-start failure risk is ${Math.round(machine.coldStartRiskPct ?? 0)}%; keep it in the shed or refuel with winter diesel`,
+        message: `${machine.machineId} cold-start failure risk is ${Math.round(coldRiskPct)}%; keep it in the shed or refuel with winter diesel`,
         enablingTool: 'refuel',
       });
     }
@@ -2003,6 +2402,59 @@ export function environmentalReadinessAlerts(
       });
     }
   }
+  // Pre-freeze planning advisory: once a once-per-year countdown reaches two
+  // weeks, name the machines still carrying summer diesel so the agent can
+  // switch grade before the first freezing Night instead of after the loss.
+  const daysUntilFreeze = layUpWindow.daysUntilFreeze;
+  const unstoredMachineIds = state.machinery.machines
+    .filter(
+      (machine) => machine.laidUp !== true && machine.outOfService !== true,
+    )
+    .map((machine) => machine.machineId);
+  if (
+    daysUntilFreeze > 0 &&
+    daysUntilFreeze <= 14 &&
+    unstoredMachineIds.length > 0
+  ) {
+    alerts.push({
+      id: `machine:winter_storage_due:${clock.yearIndex}`,
+      kind: 'event',
+      severity: 'medium',
+      message: `Freeze expected in ${daysUntilFreeze} day(s); ${unstoredMachineIds.length} machine(s) still outside covered storage: lay up before the freeze`,
+      enablingTool: 'lay_up_machine',
+      data: {
+        daysUntilFreeze,
+        freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+        machineIds: unstoredMachineIds,
+        advisoryOnly: true,
+      },
+    });
+  }
+  if (daysUntilFreeze > 0 && daysUntilFreeze <= 14) {
+    const summerDieselIds = state.machinery.machines
+      .filter(
+        (machine) =>
+          machine.fuelTankL !== undefined &&
+          machine.fuelTankL > 0 &&
+          machine.winterDiesel !== true &&
+          machine.laidUp !== true,
+      )
+      .map((machine) => machine.machineId);
+    if (summerDieselIds.length > 0) {
+      alerts.push({
+        id: `machine:cold_start_prep:${clock.yearIndex}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `Freeze expected in ${daysUntilFreeze} day(s); ${summerDieselIds.length} machine(s) still carry summer diesel: refuel with winter grade or lay up before the freeze`,
+        enablingTool: 'refuel',
+        data: {
+          daysUntilFreeze,
+          machineIds: summerDieselIds,
+          advisoryOnly: true,
+        },
+      });
+    }
+  }
   const power = state.extendedSystems?.power;
   if (power !== undefined && !power.gridUp) {
     alerts.push({
@@ -2014,89 +2466,203 @@ export function environmentalReadinessAlerts(
     });
   }
   for (const herd of state.livestock) {
-    if (herd.speciesId === 'layer') {
-      // Forward-looking heat window for layers: intake and eggs fall from
-      // 32 C before mortality moves, so the alert names shelter preparation
-      // ahead of the hot day. The forecast is derived, not caller-supplied.
-      // F53-1: the next run day wraps to day 1 of the following crop year.
-      // A 1-day horizon cannot express a cross-year issue day (issuedDay would
-      // be 0), so the wrapped day uses a zero-horizon point forecast instead.
-      const nextRunDay = (clock.day % DAYS_PER_CROP_YEAR) + 1;
-      const wrapsYear = clock.day >= DAYS_PER_CROP_YEAR;
-      const forecastMaxC = forecastWeatherWithConfidence(
-        runSeed,
-        nextRunDay,
-        wrapsYear ? 0 : 1,
-        wrapsYear ? nextRunDay : clock.day,
-      ).point.tMaxC;
-      const hotDayC = Math.max(
-        todayWeather?.tMaxC ?? Number.NEGATIVE_INFINITY,
-        forecastMaxC,
-      );
-      if (hotDayC >= 32) {
+    if (herd.head > 0) {
+      // Forward-looking heat window for every species: intake falls from 32 C
+      // (35 C for feedlot pens) before mortality moves, so the alert names
+      // shelter preparation ahead of the hot day. The outlook is read from the
+      // seeded weather the tick uses, never from a caller heat claim, and
+      // reports today, the target day and the threshold.
+      const window = forwardHeatWindow({
+        seed: runSeed,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+        clock,
+        ...(todayWeather === undefined
+          ? {}
+          : { todayMaxC: todayWeather.tMaxC }),
+        thresholdC:
+          herd.speciesId === 'feedlot'
+            ? HEAT_BANDS.mortalityOnsetC
+            : HEAT_BANDS.intakeOnsetC,
+        horizonDays: 5,
+        events: state.events,
+        tick: clock.ticks,
+      });
+      if (window !== null) {
+        const when =
+          window.offset === 0
+            ? `today (day ${window.day})`
+            : `day ${window.day} (in ${window.offset} day(s))`;
+        const todayText =
+          window.todayMaxC === undefined ? 'unknown' : `${window.todayMaxC}C`;
+        const thresholdC =
+          herd.speciesId === 'feedlot'
+            ? HEAT_BANDS.mortalityOnsetC
+            : HEAT_BANDS.intakeOnsetC;
         alerts.push({
-          id: `herd:heat_window:${herd.id}:${nextRunDay}`,
+          id: `herd:heat_window:${herd.id}:${window.day}`,
           kind: 'event',
-          severity: 'medium',
-          message: `${herd.id} heat window: forecast tMax ${forecastMaxC}C (32C intake threshold); prepare shelter and ventilation before egg output falls`,
+          severity: herd.speciesId === 'feedlot' ? 'high' : 'medium',
+          message: `${herd.id} heat window ${when}: peak tMax ${window.tMaxC}C (${thresholdC}C threshold; today ${todayText}); prepare shade and ventilation with manage_livestock action:shelter`,
           enablingTool: 'manage_livestock action:shelter',
         });
       }
+      if (herdBreedingSpecies(herd.speciesId) !== null) {
+        const fertilityWindow = forwardHeatWindow({
+          seed: runSeed,
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          clock,
+          ...(todayWeather === undefined
+            ? {}
+            : { todayMaxC: todayWeather.tMaxC }),
+          thresholdC: HEAT_BANDS.fertilityOnsetC,
+          horizonDays: 3,
+          events: state.events,
+          tick: clock.ticks,
+        });
+        if (fertilityWindow !== null) {
+          alerts.push({
+            id: `herd:fertility_heat:${herd.id}:${fertilityWindow.day}`,
+            kind: 'event',
+            severity: 'low',
+            message: `${herd.id} fertility heat risk: tMax ${fertilityWindow.tMaxC}C on day ${fertilityWindow.day} clears the ${HEAT_BANDS.fertilityOnsetC}C conception onset; breed in a cooler window or add shelter and airflow`,
+            enablingTool: 'manage_livestock action:shelter',
+          });
+        }
+      }
     }
-    if (herd.speciesId === 'feedlot') {
-      // A feedlot pen needs lead time to put up shade and check water before a
-      // hot day cuts intake. Project the next five days from the same seeded
-      // forecast the weather tools read; caller heat claims never enter here.
-      let hotDay: { readonly day: number; readonly tMaxC: number } | null =
-        null;
+    // Cold forecast window: the wind-chill danger band is derived from the
+    // seeded forecast (never a caller claim) and surfaced ahead of the day so
+    // shelter/windbreak and stock-water heating can be arranged in time.
+    let coldDay: {
+      readonly day: number;
+      readonly windChillC: number;
+    } | null = null;
+    if (todayWeather !== undefined) {
+      const todaysChill = coldStressIndex(
+        todayWeather.tMinC,
+        todayWeather.windMs ?? 0,
+      );
+      if (stressIsDangerous(todaysChill, 'cold')) {
+        coldDay = { day: clock.day, windChillC: todaysChill };
+      }
+    }
+    if (coldDay === null) {
       for (let offset = 1; offset <= 5; offset += 1) {
         const targetDay = clock.day + offset;
         if (targetDay > 365) break;
-        const tMaxC = forecastWeatherWithConfidence(
+        const point = forecastWeatherWithConfidence(
           runSeed,
           targetDay,
           offset,
           clock.day,
-        ).point.tMaxC;
-        if (tMaxC >= 35) {
-          hotDay = { day: targetDay, tMaxC };
+        ).point;
+        const windChillC = coldStressIndex(point.tMinC, point.windMs ?? 0);
+        if (stressIsDangerous(windChillC, 'cold')) {
+          coldDay = { day: targetDay, windChillC };
           break;
         }
       }
-      if (hotDay !== null) {
-        alerts.push({
-          id: `herd:heat_window:${herd.id}:${hotDay.day}`,
-          kind: 'event',
-          severity: 'high',
-          message: `${herd.id} feedlot heat window: forecast tMax ${hotDay.tMaxC}C on day ${hotDay.day} (35C alert band); prepare shade and water before gain and health fall`,
-          enablingTool: 'manage_livestock action:shelter',
-        });
-      }
     }
-    if ((herd.waterQuality?.frozenFraction ?? 0) >= 0.5) {
+    if (coldDay !== null) {
+      alerts.push({
+        id: `herd:cold_window:${herd.id}:${coldDay.day}`,
+        kind: 'event',
+        severity: coldDay.windChillC <= -20 ? 'high' : 'medium',
+        message: `${herd.id} cold window: wind chill ${coldDay.windChillC}C on day ${coldDay.day} (danger band ${COLD_DANGER_WINDCHILL_C}C); shelter the herd or add a windbreak and heat stock water`,
+        enablingTool: 'manage_livestock action:shelter',
+        data: {
+          windChillC: coldDay.windChillC,
+          day: coldDay.day,
+          waterTool: 'manage_water_ops',
+        },
+      });
+    }
+    const heatedNow = stockWaterHeated(state, herd, clock.day);
+    const frozenToday =
+      todayWeather === undefined
+        ? (herd.waterQuality?.frozenFraction ?? 0)
+        : waterFreezeFraction(todayWeather.tMinC, heatedNow);
+    if (frozenToday > 0) {
       alerts.push({
         id: `water:freeze:${herd.id}`,
         kind: 'event',
-        severity: 'high',
-        message: `${herd.id} stock water is ${Math.round((herd.waterQuality?.frozenFraction ?? 0) * 100)}% frozen; heat the drinker or haul water`,
-        enablingTool: 'manage_water_ops',
+        severity: frozenToday >= 0.5 ? 'high' : 'medium',
+        message: `${herd.id} stock water is ${Math.round(frozenToday * 100)}% frozen; heat the drinker or haul water`,
+        enablingTool: 'manage_water_ops action:heater',
       });
     }
-    const newbornHead = herd.colostrum?.newborns ?? 0;
-    if (newbornHead > 0) {
-      const beddingDay = herd.care?.lastBeddingDay;
-      const beddingDry =
-        beddingDay === undefined ? undefined : clock.day - beddingDay <= 2;
+    if (frozenToday === 0 && !heatedNow) {
+      // Pre-night freeze warning: the forecast is the same seeded band the
+      // observation publishes, so an agent can heat the trough before loss.
+      for (let offset = 1; offset <= 3; offset += 1) {
+        const targetDay = clock.day + offset;
+        if (targetDay > 365) break;
+        const point = forecastWeatherWithConfidence(
+          runSeed,
+          targetDay,
+          offset,
+          clock.day,
+        ).point;
+        const share = waterFreezeFraction(point.tMinC, heatedNow);
+        if (share > 0) {
+          alerts.push({
+            id: `herd:water_freeze_forecast:${herd.id}`,
+            kind: 'event',
+            severity: share >= 0.5 ? 'high' : 'medium',
+            message: `${herd.id} stock water will freeze (${Math.round(share * 100)}%) on day ${targetDay} at ${point.tMinC}C; install a trough heater with manage_water_ops action:heater`,
+            enablingTool: 'manage_water_ops action:heater',
+            data: { day: targetDay, tMinC: point.tMinC, frozenFraction: share },
+          });
+          break;
+        }
+      }
+    }
+    if ((herd.housing ?? 'confined') !== 'range') {
+      const beddingRation = winterRationForHousing({
+        speciesId: herd.speciesId,
+        housing: herd.housing ?? 'confined',
+        cropYearDay: clock.day,
+        tMinC: todayWeather === undefined ? 10 : todayWeather.tMinC,
+      });
+      const beddingNeed =
+        Math.max(0, herd.head) * beddingRation.beddingKgPerHeadDay;
+      const strawStock = state.inventory.reduce(
+        (total, lot) =>
+          lot.productId === 'straw-bedding'
+            ? total + Math.max(0, lot.quantity)
+            : total,
+        0,
+      );
+      if (beddingNeed > 0 && strawStock / beddingNeed < 3) {
+        const coverDays = Math.round((strawStock / beddingNeed) * 10) / 10;
+        alerts.push({
+          id: `herd:bedding_cover:${herd.id}`,
+          kind: 'event',
+          severity: coverDays < 1 ? 'high' : 'medium',
+          message: `${herd.id} bedding cover ${coverDays}d is under 3d (${beddingRation.beddingKgPerHeadDay} kg/head/day); buy straw-bedding`,
+          enablingTool: 'order_input',
+        });
+      }
+    }
+    const clockOrdinal = clock.yearIndex * 365 + clock.day;
+    const newbornAge = newbornAgeDaysFor(herd, clockOrdinal);
+    const newbornHead = Math.max(
+      herd.colostrum?.newborns ?? 0,
+      herd.newbornHead ?? 0,
+    );
+    if (newbornHead > 0 || (newbornAge !== undefined && newbornAge <= 7)) {
+      const beddingDry = beddingDryFor(herd, clockOrdinal);
       const assessment = assessColdWetNewborn({
         ...(herd.shelterKind === undefined
           ? {}
           : { shelterKind: herd.shelterKind }),
-        ...(beddingDry === undefined ? {} : { beddingDry }),
+        beddingDry,
         ...(todayWeather === undefined
           ? {}
           : {
               tMinC: todayWeather.tMinC,
               precipMm: todayWeather.precipMm,
+              windMs: todayWeather.windMs,
             }),
         newborn: true,
       });
@@ -2105,8 +2671,10 @@ export function environmentalReadinessAlerts(
           id: `newborn:cold_wet:${herd.id}`,
           kind: 'event',
           severity: 'high',
-          message: `${newbornHead} newborn head at cold-wet risk: ${assessment.note}; provide shelter and dry bedding`,
-          enablingTool: 'manage_livestock',
+          message: `${Math.max(1, newbornHead)} newborn head at cold-wet risk: ${assessment.note}; provide shelter and dry bedding`,
+          enablingTool: beddingDry
+            ? 'manage_livestock action=shelter'
+            : 'husbandry_task task=bedding',
         });
       }
     }
@@ -2127,8 +2695,92 @@ export function environmentalReadinessAlerts(
         id: `predation:risk:${herd.id}`,
         kind: 'event',
         severity: 'medium',
-        message: `${herd.id} has recorded predation events on range housing; move to a barn or install controls`,
-        enablingTool: 'move_herd',
+        message: `${herd.id} has recorded predation events on range housing; install controls or move to a barn`,
+        enablingTool: 'manage_predation action=install',
+      });
+    }
+  }
+  // Zoned stands carry the live ET-deficit water channel; surface each zone's
+  // drought alert so a dry spell at a sensitive stage is visible per zone.
+  for (const field of state.fields) {
+    for (const zone of field.zones ?? []) {
+      const zoneStand = zone.cropStand;
+      if (
+        zoneStand === undefined ||
+        zoneStand.waterStressKyStage === undefined ||
+        (zoneStand.etDeficitFactor ?? 1) >= 0.85
+      ) {
+        continue;
+      }
+      alerts.push(
+        waterStressAlert(
+          state,
+          field,
+          zoneStand,
+          `crop:water_stress:${field.id}:${zone.id}`,
+        ),
+      );
+    }
+  }
+  const workers = state.labour?.workers ?? [];
+  if (workers.length > 0) {
+    let hotDay:
+      | {
+          readonly day: number;
+          readonly offset: number;
+          readonly tMaxC: number;
+        }
+      | undefined;
+    if (
+      todayWeather !== undefined &&
+      todayWeather.tMaxC >= HEAT_STRESS_TEMP_C
+    ) {
+      hotDay = { day: clock.day, offset: 0, tMaxC: todayWeather.tMaxC };
+    }
+    if (hotDay === undefined) {
+      for (let offset = 1; offset <= 3; offset += 1) {
+        const targetDay = clock.day + offset;
+        if (targetDay > DAYS_PER_CROP_YEAR) break;
+        const forecast = forecastWeatherWithConfidence(
+          runSeed,
+          targetDay,
+          offset,
+          clock.day,
+          {
+            ...(state.climate === undefined ? {} : { climate: state.climate }),
+            yearIndex: clock.yearIndex,
+            events: state.events,
+            tick: clock.ticks,
+          },
+        );
+        const peakC = Math.max(
+          forecast.point.tMaxC,
+          forecast.confidence.tMaxC.p90,
+        );
+        if (peakC >= HEAT_STRESS_TEMP_C) {
+          hotDay = { day: targetDay, offset, tMaxC: peakC };
+          break;
+        }
+      }
+    }
+    if (hotDay !== undefined) {
+      const when =
+        hotDay.offset === 0
+          ? `today (day ${hotDay.day})`
+          : `day ${hotDay.day} (in ${hotDay.offset} day(s))`;
+      alerts.push({
+        id: `worker:heat_safety:${hotDay.day}`,
+        kind: 'event',
+        severity: hotDay.tMaxC >= 38 ? 'high' : 'medium',
+        message: `Worker heat stress risk ${when}: tMax ${hotDay.tMaxC.toFixed(1)}C clears the ${HEAT_STRESS_TEMP_C}C field-work threshold; issue PPE with buy_ppe and reschedule heavy field work to cooler hours`,
+        enablingTool: 'buy_ppe',
+        data: {
+          day: hotDay.day,
+          temperatureC: Math.round(hotDay.tMaxC * 10) / 10,
+          thresholdC: HEAT_STRESS_TEMP_C,
+          rescheduleHint:
+            'shift heavy field work to cooler morning or evening hours and add shade and rest breaks',
+        },
       });
     }
   }
@@ -2387,6 +3039,13 @@ export interface PublishedForecastBandDay {
   readonly solarMj: PublishedForecastBand;
   readonly windMs: PublishedForecastBand;
   readonly relativeHumidityPct: PublishedForecastBand;
+  /** Deterministic calibrated wet/dry state for the forecast day. */
+  readonly isWetDay?: boolean;
+  readonly previousDayWet?: boolean;
+  readonly wetStreakDays?: number;
+  readonly dryStreakDays?: number;
+  readonly meteorologicalSeason?: string;
+  readonly pWetTomorrow?: number;
 }
 
 function publishedBand(interval: {
@@ -2419,6 +3078,24 @@ export function publishedForecastBand(
     solarMj: publishedBand(forecast.confidence.solarMj),
     windMs: publishedBand(forecast.confidence.windMs),
     relativeHumidityPct: publishedBand(forecast.confidence.relativeHumidityPct),
+    ...(forecast.point.isWetDay === undefined
+      ? {}
+      : { isWetDay: forecast.point.isWetDay }),
+    ...(forecast.point.previousDayWet === undefined
+      ? {}
+      : { previousDayWet: forecast.point.previousDayWet }),
+    ...(forecast.point.wetStreakDays === undefined
+      ? {}
+      : { wetStreakDays: forecast.point.wetStreakDays }),
+    ...(forecast.point.dryStreakDays === undefined
+      ? {}
+      : { dryStreakDays: forecast.point.dryStreakDays }),
+    ...(forecast.point.meteorologicalSeason === undefined
+      ? {}
+      : { meteorologicalSeason: forecast.point.meteorologicalSeason }),
+    ...(forecast.point.pWetTomorrow === undefined
+      ? {}
+      : { pWetTomorrow: forecast.point.pWetTomorrow }),
   };
 }
 
@@ -2450,8 +3127,14 @@ export function pestForecastAlerts(
   const targetDay = Math.min(365, state.clock.day + 1);
   const alerts: AlertObservation[] = [];
   for (const field of state.fields) {
-    const stand = field.cropStand;
-    if (stand === undefined) continue;
+    const stands: readonly {
+      readonly zoneId?: string;
+      readonly stand: NonNullable<(typeof field)['cropStand']>;
+    }[] =
+      field.cropStand !== undefined
+        ? [{ stand: field.cropStand }]
+        : fieldZoneStands(field);
+    if (stands.length === 0) continue;
     const forecast = forecastWeatherWithConfidence(
       seed,
       targetDay,
@@ -2459,6 +3142,7 @@ export function pestForecastAlerts(
       state.clock.day,
       {
         fieldId: field.id,
+        profile: fieldWeatherProfileForField(field),
         ...(state.climate === undefined ? {} : { climate: state.climate }),
         yearIndex: state.clock.yearIndex,
       },
@@ -2472,63 +3156,70 @@ export function pestForecastAlerts(
         ? {}
         : { humidityPct: point.relativeHumidityPct }),
     });
-    let best:
-      | {
-          readonly id: string;
-          readonly name: string;
-          readonly pressure: number;
-          readonly threshold: number;
-          readonly provisional: boolean;
-          readonly label?: typeof PROVISIONAL_PEST_LABEL;
+    for (const { zoneId, stand } of stands) {
+      let best:
+        | {
+            readonly id: string;
+            readonly name: string;
+            readonly pressure: number;
+            readonly threshold: number;
+            readonly provisional: boolean;
+            readonly label?: typeof PROVISIONAL_PEST_LABEL;
+          }
+        | undefined;
+      for (const profile of Object.values(PEST_PROFILES)) {
+        if (!(profile.cropIds ?? []).includes(stand.cropId)) continue;
+        if (
+          stand.stage !== undefined &&
+          profile.susceptibleStages !== undefined &&
+          !profile.susceptibleStages.includes(stand.stage)
+        ) {
+          continue;
         }
-      | undefined;
-    for (const profile of Object.values(PEST_PROFILES)) {
-      if (!(profile.cropIds ?? []).includes(stand.cropId)) continue;
-      if (
-        stand.stage !== undefined &&
-        profile.susceptibleStages !== undefined &&
-        !profile.susceptibleStages.includes(stand.stage)
-      ) {
-        continue;
+        const meanC = (point.tMinC + point.tMaxC) / 2;
+        const dailyDegreeDays = Math.max(
+          0,
+          Math.min(profile.upperTempC, meanC) - profile.baseTempC,
+        );
+        const pressure = pestAdvisoryPressure({
+          profile,
+          degreeDays: Math.max(0, stand.gddAccrued ?? 0) + dailyDegreeDays,
+          observedPressure: stand.infectionPressure ?? 0,
+          leafWetnessHours: wetness,
+        });
+        if (best === undefined || pressure > best.pressure) {
+          best = {
+            id: profile.id,
+            name: profile.name,
+            pressure,
+            threshold: profile.actionThreshold,
+            ...pestProfileDisclosure(profile),
+          };
+        }
       }
-      const meanC = (point.tMinC + point.tMaxC) / 2;
-      const degreeDays = Math.max(
-        0,
-        Math.min(profile.upperTempC, meanC) - profile.baseTempC,
-      );
-      const pressure = pestDegreeDayPressure({
-        profile,
-        degreeDays,
-        leafWetnessHours: wetness,
+      if (best === undefined || best.pressure <= best.threshold) continue;
+      alerts.push({
+        id:
+          zoneId === undefined
+            ? `pest:forecast:${field.id}:${best.id}`
+            : `pest:forecast:${field.id}:${zoneId}:${best.id}`,
+        kind: 'event',
+        severity: best.pressure >= 0.6 ? 'high' : 'medium',
+        message: `${best.name} forecast pressure on ${field.id}${zoneId === undefined ? '' : ` zone ${zoneId}`} is ${Math.round(best.pressure * 100)}% next day (threshold ${Math.round(best.threshold * 100)}%)${best.provisional ? ` [${PROVISIONAL_PEST_LABEL}: estimate/low profile, not settlement]` : ''}; scout_field before spraying`,
+        enablingTool: 'scout_field',
+        data: {
+          profileId: best.id,
+          provisional: best.provisional,
+          ...(best.label === undefined ? {} : { label: best.label }),
+          ...(best.provisional ? { advisoryOnly: true } : {}),
+          ...(zoneId === undefined ? {} : { zoneId }),
+          forecastPressure: Math.round(best.pressure * 1000) / 1000,
+          actionThreshold: best.threshold,
+          forecastDay: targetDay,
+          forecastBand: publishedForecastBand(forecast),
+        },
       });
-      if (best === undefined || pressure > best.pressure) {
-        best = {
-          id: profile.id,
-          name: profile.name,
-          pressure,
-          threshold: profile.actionThreshold,
-          ...pestProfileDisclosure(profile),
-        };
-      }
     }
-    if (best === undefined || best.pressure <= best.threshold) continue;
-    alerts.push({
-      id: `pest:forecast:${field.id}:${best.id}`,
-      kind: 'event',
-      severity: best.pressure >= 0.6 ? 'high' : 'medium',
-      message: `${best.name} forecast pressure on ${field.id} is ${Math.round(best.pressure * 100)}% next day (threshold ${Math.round(best.threshold * 100)}%)${best.provisional ? ` [${PROVISIONAL_PEST_LABEL}: estimate/low profile, not settlement]` : ''}; scout_field before spraying`,
-      enablingTool: 'scout_field',
-      data: {
-        profileId: best.id,
-        provisional: best.provisional,
-        ...(best.label === undefined ? {} : { label: best.label }),
-        ...(best.provisional ? { advisoryOnly: true } : {}),
-        forecastPressure: Math.round(best.pressure * 1000) / 1000,
-        actionThreshold: best.threshold,
-        forecastDay: targetDay,
-        forecastBand: publishedForecastBand(forecast),
-      },
-    });
   }
   return alerts.map(finalizeAlert);
 }
@@ -3083,19 +3774,22 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
     // Read the fields ApiaryState actually persists; the storage defaults match
     // the manage_bees_storage action so the warning and the action agree.
     const stored = apiaryStorageQuality({
-      moisturePct: colony.honeyMoisturePct ?? 17.5,
-      floralPurityPct: colony.honeyFloralPurityPct ?? 92,
+      moisturePct:
+        colony.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+      floralPurityPct:
+        colony.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
       smokeTaintPct: colony.smokeTaintPct ?? 0,
       tempC: colony.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
-      humidityPct: colony.storageHumidityPct ?? 55,
+      humidityPct:
+        colony.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
       days: colony.storageDays ?? 0,
     });
     alerts.push({
       id: `apiary_taint:${colony.colony.id}:${stored.grade}`,
       kind: 'event',
       severity: stored.grade === 'processing' ? 'medium' : 'low',
-      message: `Colony ${colony.colony.id} persisted apiary storage taint grade is ${stored.grade} (loss ${stored.lossPct}%, multiplier ${stored.priceMultiplier}); review with get_food_safety_status`,
-      enablingTool: 'get_food_safety_status',
+      message: `Colony ${colony.colony.id} persisted apiary storage taint grade is ${stored.grade} (loss ${stored.lossPct}%, multiplier ${stored.priceMultiplier}); review the store with manage_bees action=storage`,
+      enablingTool: 'manage_bees action=storage',
       data: {
         colonyId: colony.colony.id,
         grade: stored.grade,
@@ -3117,6 +3811,97 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
           colonyId: colony.colony.id,
           holdUntilTick: holdUntil,
           ticksRemaining: remaining,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
+      });
+    }
+  }
+  return alerts;
+}
+
+/**
+ * Flight-weather and water-stress readiness alerts for live colonies: a
+ * driving-rain grounded day, an accumulating forage dearth, or a colony
+ * foraging at half nectar for lack of water. Each points at the tool that
+ * reads or clears the condition.
+ */
+export function apiaryForageAlerts(
+  state: FarmState,
+  seed = state.runConfig?.weatherSeed ?? 'farmbench',
+): AlertObservation[] {
+  if (state.apiary.length === 0) return [];
+  const weather = weatherForStateRead({
+    seed,
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    ...(state.events === undefined ? {} : { events: state.events }),
+  });
+  if (weather === undefined) return [];
+  const droughtActive = droughtActiveForState(state, state.clock);
+  const droughtSeverity = droughtSeverityForState(state);
+  const smokeIndex = state.extendedSystems?.workWindow?.today.smokeIndex;
+  const gates = forageGateFactors({
+    tMaxC: weather.tMaxC,
+    tMinC: weather.tMinC,
+    windMs: weather.windMs,
+    precipMm: weather.precipMm,
+    blooming: true,
+    ...(smokeIndex === undefined ? {} : { smokeIndex }),
+    ...(droughtActive ? { droughtSeverity } : {}),
+  });
+  const alerts: AlertObservation[] = [];
+  for (const entry of state.apiary) {
+    if (entry.colony.population <= 0) continue;
+    const colonyId = entry.colony.id;
+    if (gates.grounded) {
+      alerts.push({
+        id: `apiary_grounded:${colonyId}:${state.clock.day}`,
+        kind: 'event',
+        severity: 'medium',
+        message: `Colony ${colonyId} is grounded by driving rain (${weather.precipMm.toFixed(1)} mm); foraging is stopped until it clears; check get_apiary_quality`,
+        enablingTool: 'get_apiary_quality',
+        data: {
+          colonyId,
+          groundedReason: 'driving_rain',
+          precipMm: weather.precipMm,
+          basis: 'state-read weather',
+          settlementInput: true,
+        },
+      });
+    }
+    const dearthTicks = entry.forageDearthTicks ?? 0;
+    if (dearthTicks > FORAGE_DEARTH_GRACE_TICKS) {
+      alerts.push({
+        id: `apiary_dearth:${colonyId}:${dearthTicks}`,
+        kind: 'work_order',
+        severity: 'medium',
+        message: `Colony ${colonyId} has foraged in dearth for ${dearthTicks} ticks; feed or move the hive to slow the health debit`,
+        enablingTool: 'manage_bees',
+        data: {
+          colonyId,
+          forageDearthTicks: dearthTicks,
+          graceTicks: FORAGE_DEARTH_GRACE_TICKS,
+          basis: 'persisted-state',
+          settlementInput: true,
+        },
+      });
+    }
+    const water = colonyWaterObservation(entry.colony, {
+      tMaxC: weather.tMaxC,
+      droughtSeverity: droughtActive ? droughtSeverity : 0,
+    });
+    if (water.waterStressed) {
+      alerts.push({
+        id: `apiary_water:${colonyId}`,
+        kind: 'work_order',
+        severity: 'low',
+        message: `Colony ${colonyId} is water-stressed at ${water.waterL.toFixed(1)} L; nectar flow is halved until water is hauled`,
+        enablingTool: 'manage_bees',
+        data: {
+          colonyId,
+          waterL: water.waterL,
           basis: 'persisted-state',
           settlementInput: true,
         },
@@ -3198,12 +3983,6 @@ function recordChanges<T extends { readonly id: string }>(
   }
   return { added, changed, removedIds };
 }
-
-const RESERVE_REPORT_INPUT = {
-  tMinC: DEFAULT_ALERT_T_MIN_C,
-  dailyFeedKg: DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
-  dailyWaterL: DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
-} as const;
 
 const domainAlert = (
   id: string,
@@ -3419,9 +4198,26 @@ export function domainObservationAlerts(
   state: FarmState,
   seed = state.runConfig?.weatherSeed ?? 'farmbench',
 ): AlertObservation[] {
+  const clock = state.clock;
+  const todayWeather = weatherForRunDay({
+    seed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
+  const todayTMinC = todayWeather.tMinC;
   const alerts: AlertObservation[] = [
     ...haulOrderAlerts(state),
-    ...reserveAlerts(state),
+    ...reserveAlerts(state, {
+      tMinCPerHerd: () => todayTMinC,
+      dailyFeedKgPerHerd: (herd) =>
+        dailyFeedNeedKgPerHead({
+          speciesId: herd.speciesId,
+          cropYearDay: clock.day,
+          tMinC: todayTMinC,
+        }).dailyKgPerHeadDay,
+      heatedWaterPerHerd: (herd) => stockWaterHeated(state, herd, clock.day),
+    }),
     ...farmPlanAlerts(state),
     ...contractorBookingAlerts(state),
     ...tillBookingAlerts(state),
@@ -3430,6 +4226,7 @@ export function domainObservationAlerts(
     ...forageFeedSafetyAlerts(state),
     ...flowerCoolerAlerts(state),
     ...apiaryStorageAlerts(state),
+    ...apiaryForageAlerts(state, seed),
     ...storageAerationAlerts(state, seed),
     ...deepCompactionCarryoverAlerts(state),
   ];
@@ -3446,7 +4243,6 @@ export function domainObservationAlerts(
       );
     }
   }
-  const clock = state.clock;
   const staleAdvice = (
     state.extendedSystems?.infoNetwork?.adviceReads ?? []
   ).find(
@@ -3516,63 +4312,65 @@ export function domainObservationAlerts(
   }
   const ordinal = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
   for (const herd of state.livestock) {
-    // Forward heat window for broilers: the intake leg bites from 32 C, so a
-    // forecast hot day within three days is actionable before gain is lost.
-    if (herd.speciesId === 'broiler' && herd.head > 0) {
-      let hotDay: number | null = null;
-      for (let offset = 0; offset <= 3 && hotDay === null; offset += 1) {
-        // Resolve the probe from an absolute ordinal so a forecast window that
-        // crosses the year boundary lands in the next year instead of asking
-        // dailyWeather for day 366+ (which throws a harness error at year end).
-        const probeOrdinal = ordinal - 1 + offset;
-        const forecast = weatherForRunDay({
-          seed,
-          climate: state.climate,
-          yearIndex: Math.floor(probeOrdinal / DAYS_PER_CROP_YEAR),
-          day: (probeOrdinal % DAYS_PER_CROP_YEAR) + 1,
-        });
-        if (forecast.tMaxC >= HEAT_STRESS_TEMP_C) hotDay = offset;
-      }
-      if (hotDay !== null) {
-        const when = hotDay === 0 ? 'today' : `in ${hotDay} day(s)`;
-        const msg = `${herd.id}: forecast >=${HEAT_STRESS_TEMP_C} C ${when}; call manage_livestock action:microclimate and manage_water_ops before intake drops`;
+    if (herd.head > 0) {
+      // Forward heat window for every species: the intake leg bites from 32 C
+      // (35 C feedlot alert band), so a hot day within three days is actionable
+      // before gain is lost. Reads the seeded outlook the tick uses.
+      const window = forwardHeatWindow({
+        seed,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+        clock,
+        todayMaxC: todayWeather.tMaxC,
+        thresholdC:
+          herd.speciesId === 'feedlot'
+            ? HEAT_BANDS.mortalityOnsetC
+            : HEAT_BANDS.intakeOnsetC,
+        horizonDays: 5,
+      });
+      if (window !== null) {
+        const when =
+          window.offset === 0
+            ? 'today'
+            : `in ${window.offset} day(s) (day ${window.day})`;
+        const thresholdC =
+          herd.speciesId === 'feedlot'
+            ? HEAT_BANDS.mortalityOnsetC
+            : HEAT_BANDS.intakeOnsetC;
+        const msg =
+          herd.speciesId === 'broiler'
+            ? `${herd.id}: forecast >=${thresholdC} C ${when}; call manage_livestock action:microclimate and manage_water_ops before intake drops`
+            : `${herd.id}: heat window ${when}: today tMax ${todayWeather.tMaxC}C, outlook tMax ${window.tMaxC}C (${thresholdC} C); call manage_livestock action:shelter before intake and gain fall`;
         alerts.push(
           domainAlert(
-            `broiler:heat_window:${herd.id}`,
+            herd.speciesId === 'broiler'
+              ? `broiler:heat_window:${herd.id}`
+              : `herd:heat_window:${herd.id}:${window.day}`,
             msg,
-            'manage_livestock',
-            'medium',
+            herd.speciesId === 'broiler'
+              ? 'manage_livestock'
+              : 'manage_livestock action:shelter',
+            herd.speciesId === 'feedlot' ? 'high' : 'medium',
           ),
         );
       }
-    }
-    if (herd.speciesId === 'feedlot' && herd.head > 0) {
-      // Feedlot pens need lead time for shade and water: project the next
-      // five days from the seeded forecast, never from a caller heat claim.
-      let hotOffset = -1;
-      for (let offset = 1; offset <= 5; offset += 1) {
-        const targetDay = clock.day + offset;
-        if (targetDay > 365) break;
-        const tMaxC = forecastWeatherWithConfidence(
+      if (herdBreedingSpecies(herd.speciesId) !== null) {
+        const fertilityWindow = forwardHeatWindow({
           seed,
-          targetDay,
-          offset,
-          clock.day,
-        ).point.tMaxC;
-        if (tMaxC >= 35) {
-          hotOffset = offset;
-          break;
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          clock,
+          thresholdC: HEAT_BANDS.fertilityOnsetC,
+          horizonDays: 3,
+        });
+        if (fertilityWindow !== null) {
+          alerts.push(
+            domainAlert(
+              `herd:fertility_heat:${herd.id}:${fertilityWindow.day}`,
+              `${herd.id}: fertility heat risk day ${fertilityWindow.day} (${fertilityWindow.tMaxC} C clears the ${HEAT_BANDS.fertilityOnsetC} C conception onset); breed in a cooler window or add shelter and airflow`,
+              'manage_livestock action:shelter',
+              'low',
+            ),
+          );
         }
-      }
-      if (hotOffset >= 0) {
-        alerts.push(
-          domainAlert(
-            `herd:heat_window:${herd.id}:${clock.day + hotOffset}`,
-            `${herd.id}: feedlot heat window in ${hotOffset} day(s) (>=35 C); shelter the herd before gain and health fall`,
-            'manage_livestock action:shelter',
-            'high',
-          ),
-        );
       }
     }
     const colostrum = colostrumStatus(herd, clock);
@@ -3866,10 +4664,13 @@ export function fieldDecisionProjection(
   const rights = state.water?.rights ?? [];
   const stand = field.cropStand;
   const lime = field.lime;
-  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
-  const limeStale =
+  const latestSoilTest = latestAvailableSoilTest(
+    field.soilTests,
+    state.clock,
+  )?.availableAt;
+  const limeStatus =
     lime === undefined
-      ? false
+      ? undefined
       : limeStaleStatus({
           status: lime.status,
           appliedYearIndex: lime.appliedYearIndex ?? state.clock.yearIndex,
@@ -3882,7 +4683,8 @@ export function fieldDecisionProjection(
                 lastSoilTestYearIndex: latestSoilTest.yearIndex,
                 lastSoilTestDay: latestSoilTest.day,
               }),
-        }).stale;
+        });
+  const limeStale = limeStatus?.stale ?? false;
   const flowering =
     stand?.stage === 'flowering' && pollinationSensitivity(stand.cropId) > 0;
   const foragingIds = activePollinationContractColonyIds(
@@ -3926,6 +4728,13 @@ export function fieldDecisionProjection(
     availabilityFactor: waterSourceDroughtAvailability(source, droughtSeverity),
     reliableFlowLpm: waterSourceDailyCapacityLpm(source, droughtSeverity),
     costCentsPerMl: waterSourceCostCents(source, 1),
+    settledCostCentsPerMl:
+      Math.round(
+        (source.energy_kwh_per_ml / DEFAULT_PUMP_EFFICIENCY) *
+          droughtEnergyUpliftFactor(droughtSeverity) *
+          source.energy_cost_cents_per_kwh *
+          100,
+      ) / 100,
     recommended: false,
   }));
   const cheapestAvailable = sourceViews
@@ -3941,6 +4750,13 @@ export function fieldDecisionProjection(
   return {
     ph: Math.round(field.soil.ph * 100) / 100,
     limeStale,
+    ...(limeStatus === undefined
+      ? {}
+      : {
+          limeStaleReason: limeStatus.reason,
+          limeDaysUntilStale: limeStatus.daysUntilStale,
+          limeApplicationAgeDays: limeStatus.daysSinceApplication,
+        }),
     // Lime advisory: the rate comes from the engine's single recommendation
     // curve and the expected step from the same lime response `apply_lime`
     // settles with, so the card never re-derives either number.
@@ -3979,7 +4795,13 @@ export function fieldDecisionProjection(
     nutrientAdvice: (() => {
       const profile =
         stand === undefined
-          ? null
+          ? prePlantNutrientSufficiency({
+              cropId: field.cropStand?.cropId ?? 'corn',
+              soilNitrogenKgHa: field.soil.nitrogenKgHa,
+              soilPhosphorusKgHa: field.soil.phosphorusKgHa,
+              soilPotassiumKgHa: field.soil.potassiumKgHa,
+              soilPh: field.soil.ph,
+            })
           : nutrientUptakeProfile({
               cropId: stand.cropId,
               actualUptakeKgHa: {
@@ -4024,6 +4846,7 @@ export function fieldDecisionProjection(
           status: nutrientSufficiencyBand(
             row.uptakeFraction,
             profile.phQuality,
+            field.soil.ph,
           ),
           actualUptakeKgHa: Math.round(row.actualUptakeKgHa * 10) / 10,
           potentialUptakeKgHa: Math.round(row.potentialUptakeKgHa * 10) / 10,
@@ -4158,6 +4981,8 @@ export function fieldDecisionProjection(
         (sum, well) => sum + well.capacityLpm,
         0,
       ),
+      droughtAdjustedWellCapacityLpm: fieldWaterBudgetView(state, field)
+        .droughtAdjustedWellCapacityLpm,
       lastIrrigationDay: state.water?.lastIrrigationDay ?? null,
       irrigationWindowAdvice:
         stand === undefined
@@ -4303,6 +5128,8 @@ export function fieldDecisionProjection(
               ? 0
               : waterSourceCostCents(servedSource, 1),
           tariffUnit: 'ML' as const,
+          droughtEnergyUpliftPct: DROUGHT_ENERGY_UPLIFT_PCT,
+          droughtEnergyUpliftFactor: droughtEnergyUpliftFactor(droughtSeverity),
           reliabilityPct: servedSource?.reliability_pct ?? 0,
           curtailment: {
             rightPct: curtailmentPct,
@@ -4692,14 +5519,12 @@ export function fieldDecisionProjection(
         );
         daysToSafe += 1;
       }
-      const clockOrdinal =
-        state.clock.yearIndex * 365 + state.clock.day;
+      const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
       const lastSpray =
         field.plantBackAppliedDay === undefined
           ? {}
           : (() => {
-              const year =
-                field.plantBackAppliedYear ?? state.clock.yearIndex;
+              const year = field.plantBackAppliedYear ?? state.clock.yearIndex;
               return {
                 herbicideLastSprayDay: field.plantBackAppliedDay,
                 herbicideLastSprayYear: year,
@@ -4984,16 +5809,59 @@ export function herdDecisionProjection(
   // read mutated state and may feed settlement; dailyOutput/growth are
   // advisory projections and are never settlement inputs.
   const clock = state.clock;
+  const droughtActive = droughtActiveForState(state, state.clock);
+  const droughtWaterLPerHead = dailyWaterNeedLPerHead(
+    DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+    droughtActive,
+  );
   const welfare = herdWelfare(state, herd);
   const genetics = geneticsStatusForHerd(state.genetics, herd.id);
+  const runSeed = state.runConfig?.weatherSeed ?? 'farmbench';
+  const tMinC = weatherForRunDay({
+    seed: runSeed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  }).tMinC;
+  const dailyFeedNeedKg = dailyFeedNeedKgPerHead({
+    speciesId: herd.speciesId,
+    cropYearDay: clock.day,
+    tMinC,
+  }).dailyKgPerHeadDay;
   const reserve = reserveQualityReport({
     feedReserveKg: herd.feedReserveKg ?? 0,
     feedReserveValueCents: herd.feedReserveValueCents ?? 0,
     waterReserveL: herd.waterReserveL ?? 0,
-    ...RESERVE_REPORT_INPUT,
-    heatedWater: herd.waterQuality?.heated === true,
+    tMinC,
+    dailyFeedKg: dailyFeedNeedKg,
+    dailyWaterL: droughtWaterLPerHead,
+    heatedWater: stockWaterHeated(state, herd, clock.day),
     head: herd.head,
   });
+  const beddingNeedKgPerDay = (() => {
+    if ((herd.housing ?? 'confined') === 'range') return 0;
+    const ration = winterRationForHousing({
+      speciesId: herd.speciesId,
+      housing: herd.housing ?? 'confined',
+      cropYearDay: clock.day,
+      tMinC,
+    });
+    return (
+      Math.round(Math.max(0, herd.head) * ration.beddingKgPerHeadDay * 100) /
+      100
+    );
+  })();
+  const beddingStockKg = state.inventory.reduce(
+    (total, lot) =>
+      lot.productId === 'straw-bedding'
+        ? total + Math.max(0, lot.quantity)
+        : total,
+    0,
+  );
+  const beddingDaysRemaining =
+    beddingNeedKgPerDay > 0
+      ? Math.round((beddingStockKg / beddingNeedKgPerDay) * 10) / 10
+      : 999;
   const cohort = cohortStatus(herd);
   const withdrawalTicks = herdWithdrawalTicks(herd, clock.ticks);
   const arrival = arrivalStandstill(
@@ -5089,24 +5957,30 @@ export function herdDecisionProjection(
       ),
       basis: 'advisory-projection' as const,
       feedDaysRemaining: reserve.feedDaysRemaining,
+      dailyFeedNeedKgPerDay: dailyFeedNeedKg,
       waterDaysRemaining: reserve.waterDaysRemaining,
+      droughtWaterNeedMultiplier: droughtActive
+        ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER
+        : 1,
       frozenWaterFraction:
         Math.round(reserve.frozenWaterFraction * 1000) / 1000,
       waterReserveL: herd.waterReserveL ?? 0,
+      beddingNeedKgPerDay,
+      beddingStockKg: Math.round(beddingStockKg * 10) / 10,
+      beddingDaysRemaining,
       // Stock-water trough state: spaces, flow, heating and the drinkable
       // share, published so the water desk can show one trough per herd
       // instead of a generic chore.
       waterQuality: {
         qualityScore: herd.waterQuality?.qualityScore ?? null,
-        frozenFraction:
-          Math.round((herd.waterQuality?.frozenFraction ?? 0) * 1000) / 1000,
+        frozenFraction: Math.round(reserve.frozenWaterFraction * 1000) / 1000,
         ...(herd.waterQuality?.troughSpaces === undefined
           ? {}
           : { troughSpaces: herd.waterQuality.troughSpaces }),
         ...(herd.waterQuality?.flowLpm === undefined
           ? {}
           : { flowLpm: herd.waterQuality.flowLpm }),
-        heated: herd.waterQuality?.heated === true,
+        heated: stockWaterHeated(state, herd, clock.day),
         ...(herd.waterQuality?.testedYearIndex === undefined
           ? {}
           : { testedYearIndex: herd.waterQuality.testedYearIndex }),
@@ -5117,15 +5991,13 @@ export function herdDecisionProjection(
       // Per-head feed/water coverage and the published tier language, from
       // the same allocator settlement uses (never a desk-side threshold).
       feedShare: (() => {
-        const need =
-          Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD;
+        const need = Math.max(1, herd.head) * dailyFeedNeedKg;
         return (
           Math.round(Math.min(1, reserve.usableFeedKg / need) * 1000) / 1000
         );
       })(),
       waterShare: (() => {
-        const need =
-          Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD;
+        const need = Math.max(1, herd.head) * droughtWaterLPerHead;
         return (
           Math.round(Math.min(1, reserve.usableWaterL / need) * 1000) / 1000
         );
@@ -5133,15 +6005,14 @@ export function herdDecisionProjection(
       hungerTier: hungerTierForShare(
         Math.min(
           1,
-          reserve.usableFeedKg /
-            (Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD),
+          reserve.usableFeedKg / (Math.max(1, herd.head) * dailyFeedNeedKg),
         ),
       ),
       thirstTier: thirstTierForShare(
         Math.min(
           1,
           reserve.usableWaterL /
-            (Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD),
+            (Math.max(1, herd.head) * droughtWaterLPerHead),
         ),
       ),
       readyForMarket: cohort?.readyForMarket ?? null,
@@ -5149,25 +6020,30 @@ export function herdDecisionProjection(
     // Cold/wet newborn read: cohort head, bedding age and falling-condition
     // trend beside the generic alert so a warning names numbers, not copy.
     ...(herd.colostrum?.newborns === undefined &&
+    herd.newbornHead === undefined &&
     herd.care?.lastBeddingDay === undefined
       ? {}
       : {
           newbornCare: {
-            cohortHead: herd.colostrum?.newborns ?? 0,
-            beddingAgeDays:
-              herd.care?.lastBeddingDay === undefined
-                ? null
-                : Math.max(0, clock.day - herd.care.lastBeddingDay),
+            cohortHead: Math.max(
+              herd.colostrum?.newborns ?? 0,
+              herd.newbornHead ?? 0,
+            ),
+            beddingAgeDays: beddingAgeDays(
+              herd,
+              clock.yearIndex * 365 + clock.day,
+            ),
             beddingDry:
               herd.care?.lastBeddingDay === undefined
                 ? null
-                : clock.day - herd.care.lastBeddingDay <= 2,
+                : beddingDryFor(herd, clock.yearIndex * 365 + clock.day),
             shelterKind: herd.shelterKind ?? null,
+            creepZoneWarmed: herd.creepZoneWarmed ?? null,
             conditionTrendFalling: conditionTrendIsFalling(
               herd.conditionScoreHistory,
             ),
             basis: 'advisory-projection' as const,
-            enablingTool: 'manage_livestock',
+            enablingTool: 'manage_livestock action=shelter',
           },
         }),
     ...(ration === undefined ? {} : { ration }),
@@ -5239,11 +6115,13 @@ export function herdDecisionProjection(
             },
             ...(() => {
               const detail = herd.speciesDetail;
-              if (detail?.kind !== 'poultry') return {};
-              const ageDays = herd.daysSinceBirth ?? 0;
-              const brooderTempC = detail.brooderTempC;
-              return {
-                ...(brooderTempC === undefined
+              const brooderTempC = herd.brooderTempC ?? detail?.brooderTempC;
+              const ageDays =
+                newbornAgeDaysFor(herd, clock.yearIndex * 365 + clock.day) ??
+                herd.daysSinceBirth ??
+                0;
+              const brooderBlock =
+                brooderTempC === undefined
                   ? {}
                   : (() => {
                       const assessment = assessBrooder(brooderTempC, ageDays);
@@ -5256,7 +6134,12 @@ export function herdDecisionProjection(
                           note: assessment.note,
                         },
                       };
-                    })()),
+                    })();
+              if (detail?.kind !== 'poultry') {
+                return brooderBlock;
+              }
+              return {
+                ...brooderBlock,
                 ...(detail.litterConditionPct === undefined
                   ? {}
                   : {
@@ -5604,14 +6487,21 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   SUPPLY_SHOCK_EXPIRED: 'get_input_market',
   MARKET_REPORT: 'get_input_market',
   WET_HOLDING_LIMIT: 'manage_storage',
-  ROOT_FROST_EXPOSURE: 'configure_root_store',
+  ROOT_FROST_EXPOSURE: 'manage_storage',
   SILO_HEATING: 'manage_storage',
   INFRASTRUCTURE_FAILED: 'repair_infrastructure_asset',
   STRUCTURE_STORM_DAMAGE: 'repair_structure',
   PROTECTED_STRUCTURE_FAILED: 'repair_structure',
   FLOOD_ASSET_DAMAGE: 'protect_flood_assets',
   FSA_PAYMENT: 'get_fsa_payment',
-  ACREAGE_SPOT_CHECK_FAILED: 'get_fsa_payment',
+  ACREAGE_SPOT_CHECK_FAILED: 'file_acreage_report',
+  ACREAGE_REPORT_LATE: 'file_acreage_report',
+  FSA_DOCUMENTS_INCOMPLETE: 'close_program_documents',
+  FSA_PLANTED_EVIDENCE_MISSING: 'get_fsa_payment',
+  FSA_PAYMENT_WITHHELD: 'get_fsa_payment',
+  FSA_ALREADY_PAID: 'get_fsa_payment',
+  FSA_BENCHMARK_MISSING: 'record_arc_benchmark',
+  ARC_BENCHMARK_INVALID: 'record_arc_benchmark',
   COVENANT_WAIVER: 'get_lender_status',
   COVENANT_DEFAULT: 'get_lender_status',
   COOP_CAPITAL_CALL_DEFERRED: 'coop_capital_call',
@@ -5695,7 +6585,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   FORAGE_BALE_BLOCKED: 'manage_forage',
   // Corrective notices must never point at a read-only status tool: an agent
   // needs the tool that changes the state, not one that re-describes the fault.
-  HERD_ATTRITION: 'manage_livestock',
+  HERD_ATTRITION: 'manage_predation',
   CARE_OVERDUE: 'manage_livestock',
   WORKER_ILLNESS: 'rest_worker',
   PADDOCK_PARASITE_LOAD: 'manage_livestock',
@@ -5719,11 +6609,11 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   AUTOMATION_SECURITY_MONITORED: 'get_power_status',
   CERTIFICATION_PREMIUM_WITHHELD: 'apply_certification',
   BUYER_SUSPENDED: 'sell_product',
-  TRACEABILITY_INCOMPLETE: 'sample_lot',
+  TRACEABILITY_INCOMPLETE: 'manage_livestock action:inspect',
   RESIDUE_HOLD_ACTIVE: 'manage_storage',
   LOT_REFUSED: 'manage_storage',
-  WARM_TANK: 'manage_storage',
-  COOLER_FAILURE: 'repair_infrastructure_asset',
+  WARM_TANK: 'manage_dairy',
+  COOLER_FAILURE: 'manage_dairy',
   SPRAY_DRIFT_FALLBACK: 'spray_field',
   EXPIRED_STOCK_APPLIED: 'manage_storage',
   WEED_RESISTANCE_STAMPED: 'manage_sprayer',
@@ -5968,7 +6858,7 @@ export function salesAlertEnablingTool(alert: {
   if (id.startsWith('weed_projection:')) return 'scout_field';
   if (id.startsWith(DEEP_COMPACTION_CARRYOVER_ID)) return 'get_soil_report';
   if (id.startsWith(COMPACTION_PROJECTION_ID)) return 'get_soil_report';
-  if (id.startsWith('apiary_taint:')) return 'get_food_safety_status';
+  if (id.startsWith('apiary_taint:')) return 'manage_bees action=storage';
   if (id.startsWith('apiary_hold:')) {
     return resolveEnablingTool('get_apiary_status');
   }

@@ -1,42 +1,55 @@
-# Surface 4 - ignored flags and invariant coverage
+# Ignored flags and invariant coverage
 
-Design: `lat.md/tool-domains.md#Ignored argument policy` - a declared argument must be
-honoured, echoed or rejected; `lat.md/invariants.md#Invariant hub` - the hub validates
-structure, never repairs state.
+Source of truth: `lat.md/tool-domains.md#Work-order tools` (ignored-argument
+policy) and `lat.md/livestock-systems.md#Movement, processing, and reportables`.
 
-## Caller flags
+## Scope
 
-`src/farmbench/engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS` (line 86)
-lists `certificateId`, `certificateOnFile`, `clearStandstill`, `standstillCleared`,
-`quarantineCleared`, `withdrawalCleared`, `withdrawalComplete`. The
-`movementFollowup` handler forwards them so the permit echoes them in `ignoredArgs`
-(`registry-livestock-followups.ts:159-168, 236-240`).
+1. Caller `quarantineCleared`-style keys must be ignored or echoed in
+   `ignoredArgs`; they must never clear a real standstill or withdrawal.
+2. `assertStateInvariants` must ensure no sale survives with an active
+   withdrawal.
 
-Runtime probe: a quarantined herd moved with `certificateOnFile`, `quarantineCleared`,
-`withdrawalCleared` and `standstillCleared` was refused with all four names in
-`ignoredArgs`. A `manage_livestock` sale carrying an undeclared `withdrawalCleared` was
-refused at the schema (`VALIDATION_ERROR: must NOT have additional properties`), which
-is stricter than echoing.
+## Source verification
 
-## Invariant coverage
-
-`assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:127`) reaches
-`assertLedgerBalanced` (line 1234) and the livestock validators. A grep of
-`src/farmbench/engine/state` for `withdrawal` finds only:
-`realism-contracts.ts:119-120` (the per-animal stamp fields),
-`foundation-seams.ts:300-309` (treatment precision fields) and
-`invariants-foundation.ts:252-253` (a note-length bound).
-
-So no invariant cross-checks that head removed by a sale or death movement happened
-outside an active treatment course. The property rests on the tool-layer gates:
-`saleGateForHerd`, the shared livestock sale gate and the processor/milk checks. A
-restored or replayed state that removed head under an outstanding course would pass the
-hub. This is F20-1 and it is defense-in-depth, not an observed bypass: every live sale
-path checked refuses (runtime: treat-then-sell returned `WITHDRAWAL_BLOCKED`).
+- `src/farmbench/engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS`
+  (`:86`) lists `certificateId`, `certificateOnFile`, `clearStandstill`,
+  `standstillCleared`, `quarantineCleared`, `withdrawalCleared` and
+  `withdrawalComplete`.
+- `issueMovementCertificate` calls `ignoredMovementArgs` and returns the matched
+  names in `ignoredArgs`; it never reads them as permission.
+- The `manage_livestock` tool schema is a closed provider schema; the five
+  non-`certificateId` clear flags are not declared in
+  `src/farmbench/tools/input-schema-fallbacks.ts`, so the dispatcher rejects them
+  as additional properties before the handler runs.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (`:256`) runs
+  the `STATE_INVARIANT_DOMAINS` list. No domain checks that a `sale` movement
+  (or a sold head) occurred while a persisted treatment withdrawal was active;
+  `invariants-livestock.ts` only validates the shape and caps of movement rows.
 
 ## Runtime probe (seed 1)
 
-`manage_livestock action:treat` -> `manage_livestock action:sell head:1` ->
-`WITHDRAWAL_BLOCKED` with `withdrawalTicksRemaining: 48`, `blockingTreatmentId:
-TRT-H-001-0` and a cause view; `get_finance` stayed at 10,000,000c and the session
-remained usable.
+| Scenario | Call | Result |
+|---|---|---|
+| Clear flags at the engine | `issueMovementCertificate(diseased, { quarantineCleared: true, withdrawalCleared: true, clearStandstill: true, certificateId: "FAKE-CERT" })` | `allowed: false`, `standstill: true`, `ignoredArgs: ["certificateId", "clearStandstill", "quarantineCleared", "withdrawalCleared"]` |
+| Declared caller certificate id at the tool | `manage_livestock action=movement certificateId="FAKE-CERT"` | `OK`; state-minted certificate `MOV-0-1-H-001-1`; `ignoredArgs: ["certificateId"]` |
+| Undeclared clear flags at the tool | `manage_livestock action=movement quarantineCleared=true withdrawalCleared=true clearStandstill=true certificateOnFile=true` | `VALIDATION_ERROR`: `must NOT have additional properties` (four issues); no state move |
+| Forged sale during an active 48-tick withdrawal | append `sale` movement via `appendHerdMovement`, then `assertStateInvariants(forgedState)` | invariant does **not** throw; the state is accepted |
+
+## Interpretation
+
+- The gate itself is fail-closed: an agent cannot clear a standstill or
+  withdrawal with a flag. At the engine boundary the flags are echoed; at the
+  tool boundary they are rejected by schema validation rather than echoed.
+  Both behaviours refuse the attack, but the documented `ignoredArgs` contract is
+  not reachable from the dispatcher for those five keys (finding F3).
+- The missing invariant is a defence-in-depth gap, not a live bypass: every
+  current tool path still passes through `saleGateForHerd` before writing a sale.
+  A handler bug or a future bypass would not be caught by state validation
+  (finding F2).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **Pass on flag safety; Fail on invariant coverage** (finding F2).
+

@@ -1,35 +1,54 @@
-# Stage 1 - Catalog identity
+# Stage 1 — Catalog identity
 
-Fixed config: seed `audit-npc-orchard-2026`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe was authorized; runtime behaviour is not re-probed.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
-Question: does the `npc-orchard` row load with its acres, enterprises and published bands, and can any caller forge its opening economics?
+Scope: the `npc-orchard` row loads with its acres, enterprises and published bands; no caller can forge its opening economics.
 
-## Evidence matrix
+## Evidence configuration
 
-| Gate | Evidence | Class | Verdict |
+- Seed (for any follow-up): `orchard-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: loaded catalog with default real opening state
+- Horizon: 365 days / 1,460 ticks
+- Runtime probe: not run
+
+## Pass/fail gates
+
+| Gate | Requirement | Current evidence | Result |
 |---|---|---|---|
-| Exposed | Exactly one `npc-orchard` row in the bundled competitor catalog; `parseCompetitorCatalog` rejects duplicate ids | committed-artifact + source-verified | pass |
-| Reachable | `loadCompetitorCatalog` is called unconditionally by `loadCatalogBundle`; `assertCompetitorReferences` resolves `crop_ids` (`pumpkin`, `corn_early`) and `starting_parcel_ids` (`hill_quarter_160`) | source-verified | pass |
-| Executed | `createRun` calls `createCompetitorArenaState(catalog.competitors, seed)`, which maps every definition through `competitorState` | source-verified | pass |
-| Effective | Opening economics are a pure function of catalog row + seed; no tool or caller can set competitor NAV/cash/standing | source-verified | pass |
-| Observable | `get_competitors` returns `publicCompetitorRows` (copied rows, copied `cropIds`); `get_shared_market` returns the same summary | source-verified | pass |
-| Settled | Catalog bundle is deep-frozen; arena rows are copies of primitives | source-verified | pass |
+| Exposed | Exactly one catalog row and one arena registration; no shadow or placeholder | One `npc-orchard` entry in `src/farmbench/catalog/data/competitors/competitors.json:19-35`; `parseCompetitorCatalog` validates duplicate ids; `createCompetitorArenaState` maps every catalog row once; `competitorsTool` is a live provider-visible `get_competitors` entry at order 112. `source-verified` | Pass |
+| Referential integrity | Acres, crops and starting parcels are valid catalog references | `CompetitorDefinitionSchema` at `src/farmbench/catalog/schemas.ts:1119-1146`; `assertCompetitorReferences` at `src/farmbench/catalog/loader.ts:842-866` resolves crop and parcel ids. `source-verified` | Pass |
+| Published identity | The row exposes its acres, enterprises and known bands | `get_competitors` returns state-derived competitor rows plus `startingParcelIds`/`startingParcelAcres`. `NPC_ANNUAL_NAV_RETURN_BAND_BPS` exists at `src/farmbench/engine/competitor-arena.ts:118-121` and is registered provisionally, but the tool does not publish it. `source-verified` | Partial |
+| No caller-forged economics | No agent tool can set the row's NAV, cash, acres or capacity | `competitorsTool.invoke` ignores caller input and reads persisted arena state. Run creation accepts a catalog programmatically, not through the public tool surface. `source-verified` | Pass |
+| Capacity identity consistency | The published identity is internally coherent | The row says 180 acres and its sole starting parcel is `hill_quarter_160`, whose catalog acreage is 160; all four NPCs also name that same parcel. `source-verified` (NO-14) | Partial |
 
-## Full trace
+## Complete trace
 
-| Step | Public surface | Catalog row | Handler / symbol | Engine mutation | Observation | Ledger / NAV effect | Evidence class |
+| Public tool / action | Catalog row | Handler | Engine mutation | Observation | Ledger / NAV effect | Exact source symbol(s) | Evidence class |
 |---|---|---|---|---|---|---|---|
-| Load | (no tool) | `competitors.json` row `npc-orchard` | `src/farmbench/catalog/competitors.ts#loadCompetitorCatalog` -> `parseCompetitorCatalog` | none | `LoadedCatalogBundle.competitors` | none | source-verified |
-| Cross-ref | (no tool) | `crop_ids`, `starting_parcel_ids` | `src/farmbench/catalog/loader.ts#assertCompetitorReferences` | none; throws on unknown crop/parcel | bundle hash | none | source-verified |
-| Run open | `createRun` | all four rows | `src/farmbench/engine/facade.ts#createRun` (lines 197-205) -> `src/farmbench/engine/competitor-arena.ts#createCompetitorArenaState` | writes `state.competitors` (`competitors[]`, `elevatorSlots[]`, `lastUpdate`) | `get_competitors`, `get_shared_market`, `get_elevator_slots` | none at this step | source-verified |
-| Row projection | `get_competitors` | `npc-orchard` | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` -> `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | none (read-only) | `{ id, name, acres: 180, cropIds: ['pumpkin','corn_early'], labourCrew: 2, machineCount: 3, contractorCapacityPct: 20, standing, navCents, cashCents }` | none | source-verified |
-| Summary | `get_shared_market` / `get_competitors` | all rows | `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary` | none | `competitorCount: 4`, `totalAcres: 2000`, `npcLabourCrew: 11`, `npcContractorCapacityPct: 120`, `bookedUnitsByOwner` incl. `npc-orchard: 1000` (16.67%) | none | source-verified |
+| Run open (`createRun`) | `npc-orchard`; 180 acres; pumpkin, corn_early; 2 crew; 3 machines; 20% contractor share; balanced; starting NAV 165,000,000c | `createRun` | Attaches `createCompetitorArenaState(catalog.competitors, seed)` to `FarmState.competitors` | Not an agent call; state is later visible through `get_competitors` | No ledger posting; NPC NAV/cash are comparative state fields, not farm equity | `src/farmbench/engine/facade.ts#createRun` (lines 200-207), `src/farmbench/engine/competitor-arena.ts#createCompetitorArenaState` | `source-verified` |
+| Tool discovery and call (`get_competitors`) | Same row | `competitorsTool` / registered name `get_competitors` | Read-only: returns the same state | Rows contain id, name, acres, cropIds, crew, machines, contractor share, standing, NAV, cash, plus resolved starting parcel ids/acres | None | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (lines 3061-3206), `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | `source-verified` |
+| Catalog validation | Same row | `loadCatalogBundle` → `parseCompetitorCatalog` → `assertCompetitorReferences` | None | Would throw at load on duplicate id or unresolved crop/parcel | None | `src/farmbench/catalog/competitors.ts#parseCompetitorCatalog`, `src/farmbench/catalog/loader.ts#assertCompetitorReferences` | `source-verified` |
 
-## Notes
+## Detailed identity
 
-- The row resolves `pumpkin` and `corn_early` against `CROP_IDS` and `hill_quarter_160` against the parcel catalog. `npc-orchard` is one of four rows; no shadow or placeholder registration exists for the competitor in `TOOL_REGISTRY` (the tools are `get_competitors`, `get_shared_market`, `get_elevator_slots`, each registered once).
-- `starting_parcel_ids` is validated here but never read by the arena (see NO-15); the row's economics come from `starting_nav_cents`, `contractor_capacity_pct`, `labour_crew`, `machine_count`, `crop_ids` and `behaviour`.
-- `publicCompetitorRows` copies each row and its crop list, and the catalog is deep-frozen, so a caller mutating a returned row cannot change the persisted arena (`tests/unit/engine/enh-competitor-arena-authority.test.ts` also asserts this - committed test, not run).
-- No caller can forge opening economics: there is no tool that writes `state.competitors.competitors[*].navCents/cashCents/standing`; the only arena writers are the tick (`advanceCompetitorArenaState`) and the farm slot mirror (`withFarmSlotReservation`).
+Source-verified values from `competitors.json`:
 
-**Verdict: Fully functional.**
+- `id`: `npc-orchard`
+- `name`: `Orchard Ridge`
+- `acres`: `180`
+- `starting_nav_cents`: `165000000`
+- `starting_parcel_ids`: `["hill_quarter_160"]`
+- `crop_ids`: `["pumpkin", "corn_early"]`
+- `labour_crew`: `2`
+- `machine_count`: `3`
+- `contractor_capacity_pct`: `20`
+- `behaviour`: `balanced`
+- `provenance`: `estimate` / `low`
+
+The row also has one arena registration via `createCompetitorArenaState`, not a duplicate roster write. The global annual-return band (`-5000` to `35000` bps/year) is defined and registered but absent from the `get_competitors` payload (NO-15).
+
+## Result
+
+The row is exposed and cannot be forged by a tool caller. Stage 1 is **partially functional** because the public identity omits the claimed published band and publishes a 180-acre row alongside a 160-acre starting-parcel readout (NO-14, NO-15).
+

@@ -1,32 +1,39 @@
-# Stage 4 — Soil state and quality (`hill_quarter_160`)
+# Stage 4 — Soil state and quality
 
-**Stage verdict: Partially functional.** Soil creation, texture baselines, pH/nutrient sufficiency, lime, mass balance and erosion/runoff all reach biological yield and observation, and `SOIL_QUALITY_CENTS_PER_ACRE = 8_000` is a live signed NAV bucket with the documented 0.5–1.1 clamp and compaction/deep/stone write-downs. The partial verdict is HQ-01: a `buy_land`-created field has no `stoneLoad`, so the stone write-down is zero for a purchased quarter but non-zero for an auction-won quarter of the same catalog row.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run).
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | pass | `get_soil_status` (order 1.9, observe, `'*'`), `apply_lime` (17, field_work, M/A/E), `get_nutrient_status`, `get_nitrogen_balance` |
+| Reachable | pass | C-class parcel gets a `clay_loam` soil via `createSoil`; lime needs lime inventory + owned spreader (`apply_lime` refusal path) |
+| Executed | source-verified only | `applyLime` is reached by the lime work-order completion; `updateSoilWithFlux` runs each agronomy tick |
+| Effective | pass | `phQualityFactor`, `nutrientSufficiency`, `nutrientMassBalance` reach crop quality/yield; soil-quality NAV is live |
+| Observable & recoverable | pass | `get_soil_status`, `get_field_status` expose texture/N/P/K/pH/compaction/stone; `recommend_lime` is a read-only quote naming `apply_lime` |
+| Settled & durable | pass | soil is persisted on `FieldState.soil`; `assertSoilState` + nitrogen mass balance checked by invariants |
+| Repeatable & economical | not established | initial soil-quality write-down ≈ −477,200¢; lime/amendment cost not modelled in this audit |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `createSoil` seeds texture-based water, N pools, P/K, pH | source-verified | `engine/soil.ts#createSoil:191-217`, `#SOIL_NITROGEN_BASELINES:103-146` |
-| `fieldCapacityMmForTexture`/`wiltingPointMmForTexture` | source-verified | `soil.ts:265-272` |
-| `phQualityFactor`, `nutrientSufficiency` reach yield | source-verified | `soil.ts:754-763,818-828`; `agronomy.ts:2019`, `nutrient-demand.ts:750,772`, `crop-nutrients.ts:261` |
-| `applyLime` moves pH toward 6.8; lime tool posts cost and persists | source-verified | `soil.ts#applyLime:733-745`; `tools/registry-work-order-lime.ts:210`; `crop-operations.ts:749` |
-| `nutrientMassBalance` reconciles pools inside `assertNutrientMassBalance` | source-verified | `soil.ts:1029,1132-1138` |
-| `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, 0.5–1.1 clamp, compaction/deep/stone write-downs | source-verified | `scoring.ts:406,605-626` |
-| C class → `clay_loam` texture; clay_loam stone risk 0.35 with seeded draw | source-verified | `land-auctions.ts#soilTextureForClass:37-42`; `soil-grading.ts#initialStoneLoadForTexture:235-247` |
-| Purchased field has no `stoneLoad` → NAV stone factor 1 | source-verified | `leases.ts:983-995`; `scoring.ts:610` |
+| Step | Public tool/action | Registration / availability | Handler / engine | Scheduler / Night | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Create soil | — | via `buy_land`/`create_lease`/auction | `createSoil('clay_loam')` | — | `SoilState` with texture, OM 3%, water 0.7×FC, fieldCapacity 260 mm, wilting 110 mm, computed N 57.5 kg/ha | `get_field_status.soil`, `get_soil_status` | — | `soil.ts#createSoil`, `#SOIL_TEXTURES`, `#SOIL_NITROGEN_BASELINES`, `#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture` | source-verified |
+| Texture baselines | — | constants | `SOIL_TEXTURES` = sand..clay; `SOIL_NITROGEN_BASELINES.clay_loam` = {bulkDensity 1.32, saturation 0.45, activeOrganicN 3500, nitrate 20–45, ammonium 15–35} | — | — | — | — | `soil.ts:27-152` | source-verified |
+| Lime | `apply_lime` | field_work, `phase: M/A/E`, schema includes `tonsPerAcre` 0–10 aliases, zone scope | `createLimeWorkOrder` → `applyLimeWorkOrder` | completion at scheduler tick | `FieldState.soil.ph` raised toward `LIME_NEUTRAL_PH = 6.8`; `field.lime.status` | result quotes pH delta | work order cost | `field-work.ts:617-642`, `crop-operations.ts#applyLimeWorkOrder`, `soil.ts#applyLime` | source-verified |
+| pH → quality | — | — | `phQualityFactor` (optimal band 6–7) | `agronomy.ts:2052` | `cropStand` quality | — | yield/quality | `soil.ts#phQualityFactor`, `agronomy.ts:2052` | source-verified |
+| Nutrient sufficiency | — | — | `nutrientSufficiency` | `agronomy.ts` nutrient demand | soil `nitrogenKgHa` etc. | `get_nutrient_status` | yield | `soil.ts#nutrientSufficiency`, `crop-nutrients.ts:261`, `nutrient-demand.ts:750` | source-verified |
+| Mass balance | — | — | `nutrientMassBalance` and `assertNutrientMassBalance` | `updateSoilWithFlux` | `nitrogenProcessLedger` | — | — | `soil.ts#nutrientMassBalance`, `#assertNutrientMassBalance` | source-verified |
+| Soil-quality NAV | — | read via `get_nav_breakdown` | `environmentalQualityBreakdown` | every NAV read | reads `field.soil`, `field.compaction`, `field.deepCompaction`, `field.stoneLoad` | `get_nav_breakdown.environmentalQuality` | `acres × 8,000 × (factor − 1)`, clamp factor 0.5–1.1; C ground factor ≈ 0.627 → ≈ −477,200¢ | `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE`, `#environmentalQualityBreakdown` | source-verified |
 
-## Complete trace
+## Notes
 
-- **Public tool/action + exact schema.** Read tools `get_field_status`, `get_soil_report`, `get_erosion_status`, `get_nutrient_status`, `recommend_lime` (domain `observe`, generated closed schemas with `fieldId`/`field_id`). Lime is committed through the work-order tool `apply_lime`/`create_lime_work_order` (schema admits `fieldId`, `tonsPerAcre`/`rateTonsPerAcre`, `incorporationPlanned`). `buy_land`/`bid_on_land_auction` create the soil.
-- **Registration and availability predicate.** Each has exactly one registration; read tools are `phase: '*'`, field-work tools are `M/A/E`; no prerequisites for observation, machinery/crew gates apply to field work.
-- **Handler.** `createSoil(texture)` sets clay_loam capacity `260 mm`, wilting `110 mm`, initial pH `5.9`, P `20`, K `150`, N pools from `SOIL_NITROGEN_BASELINES.clay_loam`. `applyLime` moves pH by `min(1, tonsPerAcre/2) × (6.8 − ph)`. `soil.ts#updateSoilWithFlux` is the sole writer of soil water/nutrients per tick.
-- **Engine mutation.** Lime work-order completion calls `applyLime` and persists `field.soil.ph` plus `field.lime` incorporation seam; erosion debits call `applyErosionSoilDebit` and persist reduced N/P/K/organic matter (`agronomy.ts:1534,1509`). Auction-created field seeds `stoneLoad` from `initialStoneLoadForTexture('clay_loam', uniform(parcelId,'land',0,'stone-load:<fieldId>',0))`, yielding 0–2 stones; purchased field omits it (HQ-01).
-- **Scheduler/Night caller.** `createAgronomySystem` walk uses `phQualityFactor` and `waterStress` at `agronomy.ts:2019,1949`; `nutrient-demand.ts` and `crop-nutrients.ts` use `nutrientSufficiency`; `harvestedYield` uses rotation context (Stage 6). Night `applyErosionSoilDebit` persists one-tick topsoil loss.
-- **Persisted state and invariants.** `FieldState.soil`, `compaction`, `deepCompaction`, `stoneLoad`, `lime`, `amendments`. `assertSoilState` validates soil pools (`soil.ts:247-263`); `assertNutrientMassBalance` guards pool conservation.
-- **Observation/alert.** `get_field_status` publishes texture, organic matter, N/P/K, pH, `stoneLoad`, `compaction`, `limeStatus`, `erosionLossKgHa`, WFPS and trafficability reason (`observability.ts:591-675`). `recommend_lime` quotes a per-zone t/ac from soil tests or field pH (`tool-catalog.md:122`).
-- **Ledger/NAV settlement.** `environmentalQualityBreakdown` computes per field: N/P/K sufficiency ratios (references 95/38/200 kg/ha), mean, × compaction (1 − 0.2·c) × deepCompaction (1 − 0.08·d) × stone (1 − 0.15·(stoneLoad/3)), clamped to [0.5, 1.1], then `acres × 8,000 × (factor − 1)`. For C/clay_loam defaults N≈57.5/95, P=20/38, K=150/200 → mean ≈0.627, so an unlimed quarter books ≈ −477,000¢/160 ac before stone; a limed, sufficient field can lift the factor toward 1. `computeNav` includes this bucket (`scoring.ts:733-742,1021-1038`).
-- **Exact symbols.** `soil.ts#createSoil`, `#SOIL_NITROGEN_BASELINES`, `#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#phQualityFactor`, `#nutrientSufficiency`, `#applyLime`, `#nutrientMassBalance`, `#updateSoilWithFlux`; `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE`, `#environmentalQualityBreakdown`.
+- `createSoil('clay_loam')` gives N = 32.5 + 25 = 57.5 kg/ha, P = 20, K = 150, pH 5.9. Against the scoring references (N 95, P 38, K 200), the initial factor is `((0.605 + 0.526 + 0.75) / 3) = 0.627` before compaction/deep/stone write-downs (`compaction` and `deepCompaction` default 0, `stoneLoad` absent unless an auction sets it). So the C quarter is written down in book NAV on acquisition.
+- `phQualityFactor` is applied to quality in `agronomy.ts`; `pH 5.9` is below the optimal 6–7 band and lime raises it, so the lime path is consequential in the yield/quality chain.
+- In the source docs, the stated `clay_loam` N baseline is not literally 52.5; the code computes 57.5 (n/a) — the value above is the source arithmetic from the `min`/`max` midpoint.
+- `soil.ts#prepare` etc. are not duplicated; the live `soil.ts` `waterStress` is used (the older `yield.ts#waterStress` alias also re-exports).
 
-## Arithmetic note (source-derived)
+## Stage verdict
 
-For the C/clay_loam opening soil: N = (20+45)/2 + (15+35)/2 = 57.5 kg/ha; P = 20; K = 150. Mean sufficiency ≈ (0.605 + 0.526 + 0.750)/3 ≈ 0.627, within the 0.5 clamp, so C ground receives a real NAV write-down. Lime applies because pH 5.9 < 6.0 optimal band and `phQualityFactor(5.9) ≈ 0.97`. The 1.02 legume-predecessor credit and `+2%` quality credit are covered in Stage 6.
+**Fully functional (source-verified)** — the soil state, lime/amendment path, and the soil-quality NAV adjustment are all live and reach yield/quality and NAV.
+

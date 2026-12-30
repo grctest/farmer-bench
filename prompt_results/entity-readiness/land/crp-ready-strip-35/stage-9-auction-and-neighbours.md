@@ -1,41 +1,32 @@
 # Stage 9 — Auction and neighbour competition
 
-**Verdict: Fully functional.** The public auction path and the engine helper share one soil/cycle reserve; neighbour bids are deterministic and caller bids cannot forge a win or a below-reserve rent. Evidence: source-verified. Persona: seed `1`, standard, 365 days; runtime not re-probed.
+## Scope
 
-## Complete trace
+The `auction_crp_ready_sale` lot, lease-auction reserve and neighbour logic, public bidding, and the no-forged-win / no-below-reserve gates.
 
-| Gate | Symbol / path | Registration | Handler → mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_land_auctions`, `bid_on_land_auction` | `land-auctions.ts` orders 106/107, domain `leases`, phase `*` / `M/A/E` | — | — | lots, reserve, neighbour preview, window | — | `land-auctions.ts:120–294,295–671` | source-verified |
-| Reachable | bid | open window (`days 120–135` for the strip); not won/withdrawn; not already held; sufficient cash for sale | — | `UNKNOWN_AUCTION`, `AUCTION_CLOSED`, `AUCTION_NOT_OPEN`, `ALREADY_HELD`, `INSUFFICIENT_FUNDS` | exact codes + suggested bid | — | `land-auctions.ts:306–358,578–588` | source-verified |
-| Executed | reserve | both read and bid call `engineReserveCentsPerAcre` → `leaseAuctionReserveCentsPerAcre` | uses catalog price + `soil_class C` + commodity cycle | — | `engineReserveCentsPerAcre`, `reserveCentsPerAcre` published | — | `land-auctions.ts:93–115,174–184,362–380`; `lease-engine.ts:791–813` | source-verified |
-| Effective | neighbour bids | `neighbourAuctionBids` | deterministic from neighbour standing/distance/kind + cycle + increment; farm-only | — | `topNeighbourId`, `topNeighbourBidCentsPerAcre`, `neighbourBidCount` | — | `lease-engine.ts:842–891`; `land-auctions.ts:207–221,423–435` | source-verified |
-| Executed | settlement | `settleLeaseAuction` | engine decides `won`/`BELOW_RESERVE`/`OUTBID`; rent win → lease+parcel+field; sale win → cash purchase with closing | lease/parcel/field/lot persisted | bid source `first_price_sealed_bid` | cash/land posting for sale | `lease-engine.ts:909–974`; `land-auctions.ts:429–668` | source-verified |
-| Effective | anti-forgery | — | caller price keys echoed in `ignoredArgs`; below-reserve returns `AUCTION_BELOW_RESERVE`; won flag from engine only | unchanged on refusal | suggested bid names exact gate | none on refusal | `land-auctions.ts:381–421,457–483` | source-verified |
-| Settled / durable | lot status | — | winning lot recorded `status:'won'` with year/day; second bid → `AUCTION_CLOSED` | persisted | — | once | `land-auctions.ts:541–550,636–645` | source-verified |
+## Audit frame
 
-## Constants (published via `LEASE_AUCTION_PRICING`)
+Seed `"1"`, ruleset `realism_v1`, canonical standard opening, 365-day horizon. Source-only; no dispatcher probe.
 
-| Constant | Value | Source |
-|---|---|---|
-| `SOIL_RENT_MULTIPLIER` A+ / A / B+ / B / **C** | 1.12 / 1.07 / 1.01 / 0.96 / **0.82** | `lease-engine.ts:736–742` |
-| `AUCTION_CAP_RATE` | 0.032 | `lease-engine.ts:735` |
-| `COMMODITY_CYCLE_MIN` / `MAX` | 0.6 / 1.4 | `lease-engine.ts:733–734` |
-| Strip sale reserve (catalog) | 6,300,000¢ (180,000 × 35), opening 6,200,000¢, days 120–135 | `catalog/data/land-auctions/auctions.json:17–26` |
+## Trace
 
-## Evidence matrix
-
-| Claim | Source | Class | Verdict |
+| Gate | Result | Exact source / evidence | Class |
 |---|---|---|---|
-| `leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `settleLeaseAuction` live | `lease-engine.ts:791,842,909`; `land-auctions.ts:429` | source-verified | Pass |
-| Soil multiplier C=0.82, cap 0.032, cycle 0.6–1.4 | `lease-engine.ts:732–749` | source-verified | Pass |
-| Public `bid_on_land_auction` and helper agree on reserve and soil class | `land-auctions.ts:362–380` vs `lease-engine.ts:791–813` | source-verified | Pass |
-| Caller cannot forge winning bid or below-reserve rent | `land-auctions.ts:397–421,457–483` | source-verified | Pass |
+| Exposed | Pass | `get_land_auctions` (`land-auctions.ts:107`, phase `*`) and `bid_on_land_auction` (`land-auctions.ts:329`, phase `M/A/E`; generated schema requires `auctionId`/`auction_id` and `bidCents`/`bidCentsPerAcre`/`bid`). One registration each. | source-verified |
+| Catalog lot | Pass | `auctions.json` sale lot `auction_crp_ready_sale`: parcel `crp_ready_strip_35`, reserve 6,300,000¢, opening 6,200,000¢, days 120–135, 5% neighbour increment. It opens after the lease installments, so the sale variant is the applicable auction. | source-verified |
+| Reserve math | Pass | `LEASE_AUCTION_PRICING` exposes `AUCTION_CAP_RATE = 0.032`, `COMMODITY_CYCLE_MIN = 0.6`, `COMMODITY_CYCLE_MAX = 1.4`, and `SOIL_RENT_MULTIPLIER` A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82. `leaseAuctionReserveCentsPerAcre(180000, 'C', 1)` = **4,723¢/acre**; `create_lease` and rent auctions share this function. | source-verified (arithmetic) |
+| Sale gate | Pass | `bid_on_land_auction` resolves the catalog parcel, checks the window, checks `ALREADY_HELD`, refuses a bid below the sale reserve with `AUCTION_BELOW_RESERVE`, and uses the catalog total reserve as the gate (`gateReserveSource: 'catalog_reserve'`). The sale gate is not disguised as the per-acre rent reserve. | source-verified |
+| Neighbour competition | Pass | `neighbourAuctionBids` is deterministic from neighbour id/standing/distance and commodity cycle; `settleLeaseAuction` compares the agent bid to the top neighbour bid and returns `WON`, `BELOW_RESERVE` or `OUTBID`. A caller bid is whole-cents validated before any write; `priceCents`/`purchasePriceCents`/`salePriceCents` are ignored. | source-verified |
+| Cannot forge win/reserve | Pass | A below-reserve bid is refused before `settleLeaseAuction` and again inside it; the sale branch has no caller-supplied clearing amount. Rent creation does not accept caller annual rent; bid rent is clamped to the published cash-rent band. | source-verified |
+| Executed / effective | Pass | A winning sale bid posts a `land`/`cash` ledger entry, creates the owned parcel and field, and records a won lot. The sale `marketValueCents` is bounded to `min(catalogQuote, totalCents)` so an under-reserve bid cannot mint NAV. | source-verified |
+| Cost basis | Fail (medium) | The sale-auction branch does not record the actual purchase basis, so `sell_land` later uses the catalog-derived basis (CRP-07). | source-verified |
+| Held-lot observable | Fail (low) | `get_land_auctions` does not consult `state.land.parcels`; a won/held parcel still appears open (CRP-10). The bid handler itself refuses with `ALREADY_HELD`. | source-verified |
+| Observation / persistence | Pass | `get_land_auctions` returns soil class, `parcelFeatures`, `programEligible`, reserve and neighbour counts; won lots persist in `state.landAuctions.lots` and `assertStateInvariants` keeps lot identities/status bounded. | source-verified |
 
-## Findings
+## Outcome
 
-- None in this stage. LAND-C (published rent vs bid gate) is resolved: both paths publish `reserveCentsPerAcre`/`engineQuoteCentsPerAcre`/`windowCode` and the refusal names `BID_BELOW_ENGINE_RESERVE`/`BID_OUTBID_BY_NEIGHBOUR`.
+**Partially functional.** The reserve, neighbour and anti-forgery gates are sound. The auction purchase's basis mismatch (CRP-07) and stale held-lot projection (CRP-10) remain.
 
-## Resolved since prior audit
+## Findings referenced
 
-- Auction constants are no longer private (`LEASE_AUCTION_PRICING`), so the reserve is reproducible by reads (prior L-01).
+CRP-07, CRP-10.

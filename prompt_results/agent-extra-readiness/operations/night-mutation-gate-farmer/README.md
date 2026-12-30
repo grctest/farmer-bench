@@ -1,62 +1,64 @@
-# Night-mutation-gate farmer - agent-readiness audit
+# The night-mutation-gate farmer
 
-Lens: **Night blocks mutations while reads, dry runs and phase advance survive.**
-Persona: an AI agent playing a 365-day season through the public tool surface who
-deliberately probes the Night boundary (mutating, reading, dry-running, advancing,
-aliasing and batching calls). No live model provider and no season simulation was
-run; evidence is static (source, docs, committed tests, caller chains).
+Audit of FarmBench's Night mutation gate: whether Night blocks mutations while
+reads, dry runs and phase advance survive, end-to-end through the public tool
+surface and across the 365-day season.
 
-**Verdict: READY-WITH-GAPS.** The mutation block itself is live and cannot be
-bypassed by tool-name aliases, argument aliases or batches. But the documented
-dry-run exemption is not implemented (a committed test pins the opposite), the
-Night-advertised tool list contains tools the gate refuses, and a default season
-never gives the agent a Night round at all, so no 365-day run produces evidence
-that the gate holds.
+Prompt: `prompts/extra-prompts/operations/02-night-mutation-gate-farmer.md`.
+Audit date: 2026-12-29. Re-derived from the current tree and fixed-seed
+`--seed 1` dispatcher probes.
 
-## Stage documents
+## Overall verdict
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Observation publishes `phase: night` and the tick, but a default season never builds a Night prompt. |
-| 2 | Read survival | [02-read-survival.md](02-read-survival.md) | `get_*` reads pass the gate; `list_sensors` is a pure read refused because its name lost the `get_` prefix. |
-| 3 | Dry-run survival | [03-dry-run-survival.md](03-dry-run-survival.md) | Dry-run previews of mutations are refused at Night, contrary to `lat.md/simulation.md#Phase clock`. |
-| 4 | Phase advance | [04-phase-advance.md](04-phase-advance.md) | `end_phase` advances out of Night; `end_day` and `advance_one_day` do not; a bankrupt run cannot advance at all. |
-| 5 | Mutation block | [05-mutation-block.md](05-mutation-block.md) | Every atomic call re-enters `invokeToolCore`; the Night gate refuses non-read tools with `PHASE_NOT_ALLOWED`. |
-| 6 | Alias probe | [06-alias-probe.md](06-alias-probe.md) | Tool-name aliases resolve before the gate and inherit phase/readOnly; no bypass found. |
-| 7 | Batch probe | [07-batch-probe.md](07-batch-probe.md) | `invokeBatch` dispatches each call through `invokeToolInternal`; no mutation slips past Night in a batch. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Night settlement is real, but no committed test, probe or season artifact exercises the agent gate end-to-end. |
+**Partial — the gate is live and leak-free, but Night is unreachable in normal
+play and three Night-surface contracts disagree with the code.**
 
-See [findings-and-fixes.md](findings-and-fixes.md) for all findings, severity-ranked.
+- The gate itself works: in a session whose clock is `night`, 38/38
+  non-read-only phase-`*` tools are refused with `PHASE_NOT_ALLOWED` and zero
+  state changes, every one of the 183 read-only tools survives, aliases and
+  batches re-enter the gate, and `end_phase` still escapes to morning.
+- The gate is **unreachable through the standard 365-day loop**:
+  `advanceInteractivePhase` commits `evening → night → morning` inside one
+  `end_phase` call, so a normal agent never observes a Night phase and never
+  makes a tool call while the clock says `night`.
+- `lat.md/simulation.md#Phase clock` says `dry_run` previews remain callable at
+  night, but the dispatcher's night gate rejects them (and every dry-run-capable
+  tool is a mutation, so no preview can ever run at night).
+- `availableTools()` advertises 40 non-read-only tools at night, 38 of which the
+  dispatcher is guaranteed to refuse, and the `PHASE_NOT_ALLOWED` hint points at
+  `advance_one_day`, which is itself rejected at night.
 
-## Findings at a glance
+## Stage results
 
-| Severity | Count | Ids |
+| Stage | Result | Evidence |
 |---|---|---|
-| Critical | 0 | - |
-| High | 1 | F1 |
-| Medium | 7 | F2, F3, F4, F5, F6, F7, F8 |
-| Low | 6 | F9, F10, F11, F12, F13, F14 |
+| [01 Orientation](01-orientation.md) | Partial — night is never observed in normal play; observation does show `phase: night` when a night clock is present | `source-verified`, `runtime-probed` |
+| [02 Read survival](02-read-survival.md) | Works — 183/183 read-only tools admitted; one pure read (`list_sensors`) is mis-flagged and blocked | `source-verified`, `runtime-probed` |
+| [03 Dry-run survival](03-dry-run-survival.md) | Broken vs. docs — `dry_run` previews are refused at night | `source-verified`, `runtime-probed`, `test-verified`, `docs-verified` |
+| [04 Phase advance](04-phase-advance.md) | Works — `end_phase` leaves night; the phase hint given to agents is a dead end | `source-verified`, `runtime-probed` |
+| [05 Mutation block](05-mutation-block.md) | Works — 0 leaks in a 221-tool sweep, 0 state changes | `source-verified`, `runtime-probed` |
+| [06 Alias probe](06-alias-probe.md) | Works — aliases share the canonical gate; case/space variants are `NOT_FOUND` | `source-verified`, `runtime-probed` |
+| [07 Batch probe](07-batch-probe.md) | Works — each atomic call re-enters `invokeToolCore`; misplaced phase tools fail the batch | `source-verified`, `runtime-probed` |
+| [08 Evidence and settlement](08-evidence-settlement.md) | Gate holds in probes; the committed seed-1 year never exercises it | `source-verified`, `runtime-probed`, `reference-artifact` |
 
-## What was read
+## Report contents
 
-- Root `README.md`.
-- `lat.md` docs (non-test, non-plan, non-deferred): `simulation`, `tool-domains`,
-  `finance-night`, `runner-internals`, `tools`, `error-model`, `tool-plumbing`,
-  `design-decisions`, `architecture`, `season-workflows`, `state-seams`,
-  `agent-memory`, `invariants`, `providers`, `validity`, `scoring`, `lat`,
-  `runner-scripts`, `cli-and-operations`. All other non-test `lat.md` docs were
-  grepped for `night`, `dry_run` and `PHASE_NOT_ALLOWED` so no documented
-  guarantee on this lens was missed.
-- Source: `runner/dispatcher.ts`, `runner/phase-advance.ts`,
-  `runner/tool-validation.ts`, `runner/invoke-guards.ts`, `tools/registry.ts`,
-  `tools/registry-types.ts`, `tools/dry-run.ts`, `engine/clock.ts`,
-  `engine/facade.ts`, `engine/observe.ts`, `providers/session.ts`,
-  `providers/prompt.ts`, selected registry domain files, and the committed
-  tests that pin Night behavior.
+- [verification.md](verification.md) — evidence classes, probe commands, source anchors, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and file/symbol fixes
+- Stages: [01-orientation.md](01-orientation.md), [02-read-survival.md](02-read-survival.md), [03-dry-run-survival.md](03-dry-run-survival.md), [04-phase-advance.md](04-phase-advance.md), [05-mutation-block.md](05-mutation-block.md), [06-alias-probe.md](06-alias-probe.md), [07-batch-probe.md](07-batch-probe.md), [08-evidence-settlement.md](08-evidence-settlement.md)
+- Probes:
+  - `probes/probe-night-gate-surface.seed1.ts` + `.out`
+  - `probes/probe-night-gate-sweep.seed1.ts` + `.out`
+  - `probes/probe-night-gate-multiday.seed1.ts` + `.out`
 
-## Evidence labels
+## Method and limitation
 
-**source-verified** = read in this checkout; **committed-artifact** = committed
-doc, test or data file; **runtime-probed** = executed here (none - the brief
-forbids tests and season runs, so every finding rests on source and committed
-artifacts); **historical** = CHANGELOG/lat.md past change.
+- Evidence classes: `source-verified`, `runtime-probed` (fixed-seed seed-1
+  dispatcher probes), `test-verified`, `docs-verified`, `reference-artifact`.
+- A full 365-day live dispatcher year is impractical here (~10 s+ per simulated
+  day, and the committed reference year already runs 365 days). Year-scale
+  evidence is therefore a 10-day fixed-seed walk plus a day-365 Night boundary
+  probe, backed by the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`). That artifact is produced by
+  the scripted driver, which never sits in Night, so it does not evidence the
+  gate. The limitation is recorded in [verification.md](verification.md).

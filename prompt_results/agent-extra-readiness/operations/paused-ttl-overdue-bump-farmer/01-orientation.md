@@ -1,49 +1,96 @@
-# Stage 1 — Orientation
+# 1. Orientation — can the agent see paused/overdue status, counters and rules?
 
-Question: before acting, can the agent see paused/overdue status, day counters and resume rules?
+**Verdict: works with gaps.** A paused order is visible on the observation,
+`get_work_orders`, `get_work_order_resume` and `get_night_resume_plan`. The
+computed `pausedDays`, `overdueDays`, `overdueBumps`, `bumpCap`, `autoCancelDays`
+and `windowOpen` fields are published. The gaps are split facts: the compact
+`carryover` slice does not include `resumeConditions`, the work-order rows do
+not include computed day counters, and no view publishes remaining days to the
+cancel boundary.
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/observe.ts#CarryoverObservation` (`:3623-3644`) publishes, per order,
-  `status`, `pausedDays`, `machineHoldRemainingDays`, `overdueDays`, `overdueBumps`, `bumpCap`,
-  `autoCancelDays` and `windowOpen`. `carryoverObservation` (`:3749-3784`) derives them with
-  the same `pausedDays`/`overdueDays`/`resumeWindowOpen` helpers the Night pass uses, and
-  `buildObservation` attaches the view as `observation.carryover` (`:4023`, `:4370`).
-  `get_observation` therefore gives the agent the countdown and the cap without recomputation.
-- `src/farmbench/engine/observe-views.ts#buildObservationContext` (`:4820-4864`) projects each
-  live work order with `status`, `pausedReason`, `priority`, `dueDay`, `pausedDay`,
-  `pausedYearIndex`, `stale` and `resumeConditions`; `buildObservationTail` (`:4912-4981`)
-  emits paused/queued alerts naming the correct enabling tool (`repair_machine`,
-  `activate_work_order`, `resume_work_order`, `get_zone_status`, `get_action_capacity`).
-- `src/farmbench/tools/registry/observe.ts#get_work_orders` (`:450-470`, phase `'*'`) pages the
-  raw work orders, so the persisted counters and status are directly readable too.
-- `src/farmbench/tools/registry/scheduler.ts#get_work_order_resume` (`:1176-1245`, phase `'*'`,
-  read-only) runs the same `autoResumeDecision` against real state and returns
-  `allowed`/`action`/`reason` plus `autoCancelPausedDays` (`:1212`, `:1241`).
-  `set_resume_conditions` (`:1250-1307`) exposes the closed gate set.
-- The dashboard renders "auto-cancels in Nd" from the same counters
-  (`src/_astro/src/components/game/farm-desk.tsx:69`,
-  `src/_astro/src/components/game/work-orders-desk.tsx:392`), but that is a human surface.
+`lat.md/scheduler.md#Carry-over and resume` promises paused or overdue orders
+carry forward with bounded auto-cancel and explicit resume rules;
+`MACHINE_HOLD_DAYS` is 5 and `AUTO_CANCEL_PAUSED_DAYS` is 21; the overdue bump
+cap is 7 `one-per-night visibility boosts`. `lat.md/tools.md#Observations` says
+`buildObservation` projects work orders, alerts, notices and deadlines into one
+view, and `lat.md/tools.md#Dispatcher sessions` says tools are the sole mutation
+path.
 
-## What is broken or thin
+## What the code does
 
-- `get_night_resume_plan` (`registry/scheduler.ts#get_night_resume_plan`, `:1481-1521`) is
-  registered with `phase: 'N'` (`:1484`). Night has zero interactive rounds
-  (`lat.md/simulation.md#Phase clock`), so a normal 365-day agent cannot call it; the
-  phase-`'*'` `get_work_order_resume` is the reachable equivalent. Not blocking, but the
-  "nightly plan preview" is not actually available to the persona.
-- `observation.carryover` carries `status` but not `pausedReason`; the reason lives in the
-  work-order slice. An agent that reads only the carryover view must cross-reference the
-  work orders to learn why the order paused.
+- `src/farmbench/engine/observe.ts#carryoverObservation` (lines 5206–5245)
+  filters orders that are paused, overdue or stale-year and emits `id`, `status`,
+  `operation`, `machineId`, `pausedReason`, `pausedDay`/`pausedYearIndex`,
+  `pausedDays`, `machineHoldRemainingDays`, `overdueDays`, `overdueBumps`,
+  `bumpCap`, `autoCancelDays`, `windowOpen` and `nextEnablingTool`.
+- `src/farmbench/engine/observe-views.ts#buildObservationContext`
+  (lines ~7338–7420) emits the `workOrders` rows with `pausedReason`, `status`,
+  `pausedDay`, `pausedYearIndex`, `resumeConditions`, `priority`, `basePriority`,
+  `overdueBumps`, `bumpCap`, `bumpsRemaining` and `nextBumpPriority`.
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries` exposes paged
+  read-only `get_work_orders` (raw order state); `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`
+  exposes read-only `get_work_order_resume` (phase `*`) and
+  `get_night_resume_plan` (phase `N`).
+- `src/farmbench/tools/registry/scheduler.ts#resumeContextFor` supplies the
+  resume read for `get_work_order_resume`; it returns `action`, `decisionCode`,
+  `reason`, `sunkCostCents` and `autoCancelPausedDays`.
 
-## Fix
+## Probe evidence — `runtime-probed (dispatcher)`
 
-- Widen `get_night_resume_plan` to M/A/E as an advisory preview (keep the Night mutation path
-  intact), or document that `get_work_order_resume` is the interactive equivalent.
-- Add `pausedReason` and the enabling tool to `CarryoverObservation` rows in
-  `observe.ts#carryoverObservation` so one view is self-contained.
+`probes/probe-dispatcher-resume-loop.seed1.out` (seed 1, order paused on day 1):
 
-## Prior audit
+```json
+"carryoverObservation": {
+  "id": "WO-001", "status": "paused_operator",
+  "pausedReason": "storm warning", "pausedDay": 1,
+  "pausedDays": 0, "machineHoldRemainingDays": 5,
+  "overdueDays": 0, "overdueBumps": 0, "bumpCap": 7,
+  "autoCancelDays": 21, "windowOpen": true,
+  "nextEnablingTool": "resume_work_order"
+}
+```
 
-The prior "no countdown" finding is **resolved**: `pausedDays`/`overdueDays`/`bumpCap`/
-`autoCancelDays` are now published. See `findings-and-fixes.md#Resolved since prior audit`.
+Field-presence checks captured in the same output:
+
+```json
+"carryoverFields": {
+  "hasPausedDays": true, "hasOverdueDays": true, "hasBumpCap": true,
+  "hasAutoCancelDays": true, "hasResumeConditions": false,
+  "hasDaysUntilCancel": false
+},
+"observationWorkOrderFields": {
+  "hasOverdueBumps": true, "hasBumpCap": true, "hasBumpsRemaining": true,
+  "hasNextBumpPriority": true, "hasBasePriority": true,
+  "hasPausedDay": true, "hasPausedDays": false, "hasOverdueDays": false
+},
+"workOrderListFields": {
+  "hasPausedDay": true, "hasPausedYearIndex": true,
+  "hasResumeConditions": true, "hasPausedDays": false,
+  "hasOverdueDays": false, "hasOverdueBumps": false,
+  "hasBumpCap": false, "hasBumpsRemaining": false,
+  "hasNextBumpPriority": false
+}
+```
+
+`probes/probe-night-plan.seed1.out` shows the Night plan order carries
+`pausedDay`, `pausedReason` and `resumeConditions`, while the decision is a
+`hold` until the gate clears (then incorrectly `resume` — see stage 6).
+
+## Gaps found here
+
+1. **Paused facts are split across three surfaces.** `carryover` has the
+   computed counters but not `resumeConditions`; `workOrders`/`get_work_orders`
+   have the gate but not `pausedDays`/`overdueDays`. An agent must join two
+   payloads to know "why held and how long until cancel" (F9).
+2. **No countdown to either cancel boundary.** The agent sees `pausedDays` and
+   `autoCancelDays`, and `overdueDays`, but must subtract itself. No
+   `daysUntilPausedCancel` / `daysUntilOverdueCancel` is published (F9).
+3. **The Night plan tool misstates the automatic outcome.** With no gates
+   attached, `get_night_resume_plan` reports `plannedResumes: 1` resp.
+   `decision: resume` for an operator pause, whereas the real Night pass holds
+   operator pauses; an agent that plans from this read will be wrong (F3).
+4. **`pause_work_order` never produces a weather pause**, so the "paused by
+   weather" orientation branch is unreachable from the pause tool (F4).
+

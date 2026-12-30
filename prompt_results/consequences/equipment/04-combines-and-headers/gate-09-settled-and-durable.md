@@ -1,35 +1,35 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: Partially functional.** Harvest lots, fuel, repair, drying/storage, sales, receivables and liabilities settle through balanced postings and mostly survive replay and year rollover, but zoned lot ids are not order-unique, so a second grain harvest of the same zone/crop/year can collide, and no replay was executed to prove durability at runtime.
+**Verdict: Functional (source-verified).** Postings are balanced, once-keyed or
+idempotency-stamped, and NAV reconciles to the same persisted state.
 
-## Gate record
+## Required proof
 
-| Field | Entry |
+| Field | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | Harvest, repair, shop, drying, storage, sale, unload, configure, refuel, auction. |
-| Registration/availability predicate | As gate 1. |
-| Handler | As gate 1. |
-| Engine mutation | One mint per completed order/zone; one ledger post per priced event. |
-| Scheduler/Night caller | Completion hooks (`applyCropWorkOrderCompletion`, `applyZoneDECommit` via `commitZone`), Night machinery/finance/market passes. |
-| Persisted state | Lots, postings with `onceKey`, `finance.cashCents`, machine once-key fields, `harvestLog`, `harvestSummaries`. |
-| Observation/alert | Sale receipts, notices, balance-sheet and cash-flow reports. |
-| Recovery action | Repair/dry/sell; no duplicate settlement path. |
-| Buyer/disposal result | `elevatorSettlementTicketId` refuses a retried ticket; refused lots dispose. |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry` rejects unbalanced entries and monotonic `POST-` ids survive rollback; `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` guard repair, spill, leak and incident posts; `scoring.ts#scoreFarmRun` returns both bases. |
-| Exact source symbol | `harvest.ts#hasCombineLossApplied`; `crop-zone-commit.ts#commitZone` (via `scheduler/work-orders.ts#commitZone`); `crop-zones.ts#harvestZone` lot id; `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`; `elevator.ts#elevatorSettlementTicketId`; `scoring.ts#scoreFarmRun`. |
-| Evidence class | source-verified; settlement contract also committed-artifact in `lat.md/finance.md` and `lat.md/scoring.md`. No runtime probe (no replay executed). |
+| Public tool/action and schema | Harvest/repair/sale/storage tools plus `get_balance_sheet`, `get_nav_breakdown`, `get_insolvency_status`, `close_period`. |
+| Handler | `postHarvestLedger` (rock/stone repairs), `settleMachineFireLoss`, `settleMachineFireCleanup`, `settleMachineSpills`, `sell_machine`, `repairToolEntries`, `manage_shop`, `logistics` settlement. |
+| Engine mutation | `postLedgerEntry` refuses unbalanced postings and closed ledgers, assigns monotonic `POST-` ids; `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` gate fire, spill and leak postings; `hasCombineLossApplied` + `combineLossApplied` gate duplicate combine loss. |
+| Scheduler / Night caller | `createSchedulerSystem` and `createMachinerySystem` call the settlement paths once per completed order/tick; `advanceIncidentsNight` settles cleanup; `createFinanceSystem` posts routine service and accruals. |
+| Persisted state | `ledger.postings[]`, `finance.cashCents`, `machinery.machines[].condition/resaleValueCents`, `inventory[]` lot quantities/values, `harvestSummaries`, `harvestLog`. |
+| Observation / alert | `get_nav_breakdown` reconciles `machinery` bucket to `computeNav`; `runReconciler`-style assertion `assertNavBreakdownReconciles`; `notice` ids are stable per order/machine/day. |
+| Recovery action | All paid recovery postings reconcile the same ledger; `repair_completion_key`/`pausedWorkOrderIdsForMachine` prevent duplicate repair effects. |
+| Buyer / disposal gate | Sale/auction ticketing is once-keyed (e.g. `elevatorSettlementTicketId`); `auctionRealisedGrossCents`/`auctionSettlement` used consistently. |
+| Ledger / NAV settlement | `computeNav` sums `lot.valueCents` + `machine.resaleValueCents` (holding); `forcedLiquidationNav` applies 0.75 to machinery; `scoreFarmRun` returns both bases; `terminalSettlementPayout` only on forced basis. |
+| Exact source symbol(s) | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `#assertNavBreakdownReconciles`; `src/farmbench/engine/harvest.ts#hasCombineLossApplied`; `src/farmbench/engine/machinery.ts#repairCompletionKey`, `#pausedWorkOrderIdsForMachine`; `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`. |
+| Evidence class | `source-verified`. |
 
-## Reconciliation checks
+## Durability notes
 
-| Event | Exactly once? | Evidence |
-|---|---|---|
-| Whole-field harvest lot + ledger | Yes per order id `L-${order.id}` | Deterministic id; stand cleared in the same write. |
-| Combine-loss/dockage | Yes | Lot minted with `combineLossApplied: true`; Night `applyCombineLoss` skips via `hasCombineLossApplied`. |
-| Zoned harvest per zone | Yes per zone commit bit | `commitZone` is idempotent; `applyZoneCompletion` checks the bit first. |
-| Zoned lot identity | **No across repeated harvests** | `L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}` has no order/cut suffix for grain (F-04-24). |
-| Repair | Yes | `repairLedgerOnceKey`, `lastRepairKey`. |
-| Fire loss/cleanup | Yes | `machine-fire-loss:`/`machine-fire-cleanup:` once keys. |
-| Drying fuel/fee | Yes | `dryerBatchOnceKey`. |
-| Elevator settlement | Yes | Persisted ticket id refuses a retry. |
-| Sale of a lot | Yes | Lot removed in the settled write. |
-| Year rollover | No reset found | Gate 5. |
+- Deterministic lot ids `L-<orderId>`, `L-<orderId>-STRAW`, `L-<orderId>-REMAINDER`
+  and the `combineLossApplied` marker prevent duplicate loss/dockage across completion,
+  Night and replay paths.
+- Fire loss is `max(1, before.resale − after.resale)` and posts only if the
+  `machine-fire-loss:<fireEventId>` once-key is absent; cleanup reuses a per-fire
+  once-key.
+- Spill containment/cleanup post `losses`/`cash` once per release
+  (`spill-contain:<machineId>:<onsetTick>`, `spill-cleanup:<machineId>:<onsetTick>`);
+  deferred postings emit an explicit deferral notice when cash is insufficient.
+- `applyCombineLoss` guard `if (lot === undefined || hasCombineLossApplied(lot)) continue`
+  closes the duplicate-loss path; lots produced at completion already carry
+  `combineLossApplied: true`.

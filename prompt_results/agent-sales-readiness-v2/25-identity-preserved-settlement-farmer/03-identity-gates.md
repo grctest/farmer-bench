@@ -1,98 +1,117 @@
-# Stage 3 - Identity gates
+# Stage 3 — Identity gates
 
-Question: do `cleanoutComplete`, `isolationDistanceMet`, `offTypeToleranceMet` and
-`refugeComplianceMet` all fail closed?
+Do `cleanoutComplete`, `isolationDistanceMet`, `offTypeToleranceMet` and `refugeComplianceMet`
+all fail closed, and can a real crop lot reach a conforming state?
 
-**Verdict: FAIL.** The AND gate is real, but three of its inputs can be waived or satisfied
-vacuously, and one is caller-asserted.
+## What works
 
-## Design intent (lat.md)
+`specialtyIdentityGates` (`src/farmbench/engine/specialty-contracts.ts`, line 1208) builds an
+AND gate over `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge` and `audit`, and
+`settle_specialty_contract` calls it before any money moves.
 
-- `lat.md/compliance-trade.md` (Specialty contracts and identity preservation): cleanout is "not
-  self-certifying"; isolation is `IP_ISOLATION_REQUIRED_M` (50 m); off-type tolerance is 2%;
-  refuge is `REFUGE_REQUIRED_PCT` (20%).
-- `lat.md/marketing-channels.md` (Specialty contracts): "Acceptance is an AND gate: cleanout
-  evidence, isolation distance and sampled off-type share are independent, so a premium quote
-  alone never pays a nonconforming lot."
-- `lat.md/tool-catalog.md` / `lat.md/tool-domains.md`: `sample_lot` is the sampling entry and
-  provider schemas are closed.
+Each predicate fails closed on a missing input:
 
-## What the code does (source-verified)
+- `cleanoutComplete(hoursLogged, hoursRequired)` delegates to
+  `cleanoutEvidenceStatus` — `0/0` logs are `'no_evidence'`, never `met` (lines 272-300).
+- `isolationDistanceMet(distanceM, requiredM)` requires both values to be defined and finite
+  (lines 302-312); a missing distance fails the gate.
+- `offTypeToleranceMet(pct)` requires `record.offTypePct !== undefined` before the predicate
+  is even called (gate expression line 1239).
+- `refugeComplianceMet(refugeAc, totalAc)` requires both numbers to be present
+  (lines 425-441, gate expression 1261-1268).
+- `approvedSku` fails when a programme publishes `approvedSkuIds` and the record has no
+  approved SKU or no variety record (lines 1225-1238).
+- `audit` fails unless `stewardshipAuditPassed === true` when the programme requires it.
 
-`src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` builds:
+Gates are waived only when the programme's `documents` array does not include the
+corresponding document id (`has(documentId)` helper, lines 1215-1216). That is deliberate:
+`ethanol_processor` and `fresh_pumpkin` do not require `cleanout_log` or `off_type_sample`,
+so their gates pass.
 
-| Gate | Helper | Failure behaviour |
-|---|---|---|
-| `approvedSku` | `seedSkuGateMet` | fails when the programme lists SKUs and none match |
-| `isolation` | `isolationDistanceMet` | fails when the document is required and distance/required are absent |
-| `cleanout` | `cleanoutComplete` -> `cleanoutEvidenceStatus` | fails on 0/0 (`no_evidence`) |
-| `offType` | `offTypeToleranceMet` | fails when the document is required and `offTypePct` is absent |
-| `refuge` | `refugeComplianceMet` | **waived** when no refuge document and no refuge fields |
-| `audit` | `stewardshipAudit` | requires `stewardshipAuditPassed === true` only when the terms say so |
+## What is broken or missing
 
-`allMet` is `Object.values(gates).every(Boolean)` (line 1262).
+### 1. The seed chain cannot be resolved for a harvested lot → `approvedSku` and `offType` always fail (BLOCKER)
 
-### The vacuous-gate proof (pure probe)
+`deriveIdentityRecord` (markets-specialty.ts, line 265) resolves seed identity exclusively
+through `seedChainForLot` (line 223):
 
-Fixed-input call of the exported helper:
+- `harvestOrder` is found by `L-${order.id} === lot.id`. Harvested lots are actually named
+  `L-F-001-Z-01-corn-Y0` (the `L-` prefix is applied to the field-zone-crop-year id), so
+  this never matches.
+- The fallback `plantOrder` requires `effectData.seedLotId !== undefined` **and** a matching
+  `lot.seedLotId` / `lot.seedLot?.lotKey`. Harvested lots carry neither field — the harvest
+  completion code never copies seed identity onto the lot
+  (`src/farmbench/engine/crop-completion-harvest.ts`, `harvestReport` block, lines 1550-1600).
+
+Seed-1 dispatcher probe `IP_CORN` (planted `seed-corn` with `seedLotId: 'L-PROBE-SEED-CORN'`,
+`seedLot: { purity: 0.99, traitLicensed: true }`; `record_isolation` recorded 80 m):
 
 ```
-ethanol_processor  {"approvedSku":true,"isolation":true,"cleanout":true,
-                    "cleanoutEvidence":"no_evidence","offType":true,
-                    "refuge":true,"audit":true,"allMet":true}      premium 25
-fresh_pumpkin      {... same ... "allMet":true}                    premium 1
-ip_corn            {"approvedSku":false,"isolation":false,"cleanout":false,
-                    "cleanoutEvidence":"no_evidence","offType":false,
-                    "refuge":true,"audit":false,"allMet":false}    premium 50
-florist_recurring  {"approvedSku":false,...,"allMet":false}        premium 18
+sample.gates  = { approvedSku:false, isolation:true, cleanout:false, cleanoutEvidence:"no_evidence",
+                  offType:false, refuge:true, audit:true, allMet:false }
+sample.failed = ["approvedSku","cleanout","offType"]
+sample.identity = { programmeId:"ip_corn", isolationDistanceM:80, ... }   // no approvedSkuId, variety, offTypePct
+settle.code  = "IDENTITY_GATES_FAILED"    settlementCents: 0, cashDelta: 0
 ```
 
-Two programmes accept an **empty** identity record. Their terms require only paperwork
-(`delivery_slot`, `moisture_record`, `test_weight_record`; `cool_holding_log`,
-`hand_harvest_labour_record`, `grade_certificate`), so no identity evidence is ever consulted.
+`seedChainForLot` also ignores `lot.fieldId` even though the harvested lot carries it, so
+`record_isolation` on the field (rather than the lot) does not reach the gate either.
 
-### Per-gate findings
+Consequences: no programme that publishes `approvedSkuIds` or `off_type_sample`
+(`ip_corn`, `ip_soybean`, `malting_barley`, `high_oleic_soybean`, `food_grade_oats`,
+`food_grade_dry_bean`, `ip_sorghum`, `sunflower_oil`, `canola_oil`, `ware_potato`,
+`premium_alfalfa`) can ever present a conforming lot. `florist_recurring` fails similarly
+because `variety_record` needs a `variety` that only the same dead seed chain supplies.
 
-1. **Refuge fails open.** `refugeRequired` is true only if the programme has a `refuge_record`
-   document, or the record already carries refuge acres. No row in `SPECIALTY_PROGRAMME_TERMS`
-   contains `refuge_record`, and `file_specialty_document` can only file documents listed on the
-   row, so a contract can never create the obligation.
-   `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct` likewise requires a
-   contract/terms document matching `/refuge/`, so `refugeOrderGate` never demands refuge at seed
-   order. Absence is a waiver, not a failure. The only way to activate the gate is to volunteer `refugeAcres` at `order_input`
-   (`input-market.ts#placeInputOrder` -> `seedIdentity`), which can then *fail* settlement if the
-   ratio is short - a self-inflicted trap.
-2. **Audit is self-satisfying.** `markets-specialty.ts#deriveIdentityRecord` sets
-   `stewardshipAuditPassed: !audit.blocked`, and `stewardshipAudit` blocks only when the seed lot is
-   marked `traitLicensed === false` or already `stewardshipAuditPassed === false`. No specialty
-   audit is executed, so `requiresStewardshipAudit` reduces to "seed is not flagged".
-3. **Isolation is caller-asserted.** `record_isolation` writes the caller's `distanceM` into
-   `field/lot.specialtyIdentity.isolationDistanceM`; `specialtyIdentityGates` then compares it with
-   the constant 50. No field geometry, neighbour distance or inspection record is consulted.
-   `record_isolation` also returns `OK` for a nonexistent field/lot id (both `withFieldIdentity`
-   and `withLotIdentity` are no-ops on a miss).
-4. **Cleanout is state-derived but can dead-end.** It counts machines bound to plant/harvest
-   orders on the field and requires each to be registered in the sprayer-hygiene seam and cleaned
-   this year, plus bin prep. A machine that was sold (or a contractor machine) cannot be
-   registered, so the gate can become permanently unsatisfiable (see Stage 8).
-5. **Off-type comes from seed purity, not the sampled lot.** `deriveIdentityRecord` reads
-   `seedLot.purity`; the persisted `offTypePct` from a prior sample is ignored at settlement. This
-   is state-derived (good) but makes the sample's off-type readout non-authoritative.
-6. **`allMet` folds a string into a boolean AND.** `cleanoutEvidence` is
-   `'met' | 'short' | 'no_evidence'`; both failure strings are truthy. Today `cleanout` keeps the
-   aggregate honest, but the type contract is wrong and `specialtyIdentityFailures` never reports
-   `cleanoutEvidence`.
+### 2. The cleanout requirement omits the planting/harvest machines (MEDIUM)
 
-## Fixes
+`deriveIdentityRecord` counts machines from `state.workOrders` whose `machineId !== null`
+for `plant_crop`/`harvest_crop` orders (lines 273-292). `completeWorkOrder` clears
+`machineId` to `null` and only keeps `lastMachineId`
+(`src/farmbench/engine/scheduler/work-orders.ts`, line 1573). By the time the crop is
+harvested and sampled, both work orders are complete, so the machine set is empty and
+`cleanoutHoursRequired` is 0.
 
-1. Make refuge mandatory where the programme intends it: add `refuge_record` to the relevant
-   programme rows, or make `refuge` fail when the programme is a trait programme and no persisted
-   refuge exists. Do not treat absence as a waiver.
-2. Derive isolation from field/neighbour geometry (`nearestSensitiveNeighbour`, field boundary
-   distance) or accept only an inspection record bound to a completed work order; reject unknown
-   field/lot ids in `record_isolation`.
-3. Run a real stewardship audit (seed licence + refuge + sample) instead of inferring it from two
-   seed-lot flags.
-4. Compute `allMet` from an explicit boolean list and keep `cleanoutEvidence` as a diagnostic.
-5. Source approved-SKU/purity/refuge/audit evidence from the plant order or lot stamp rather than
-   the consumable seed inventory (see Stage 8).
+Observed in `IP_CORN`:
+
+```
+cleanoutHoursLogged: 0, cleanoutHoursRequired: 0, cleanoutEvidence: "no_evidence"
+```
+
+Paid `clean_implement` on `planter_8row` (2,500c, OK) and `manage_storage action=prep_bin`
+(2,500c, OK) changed nothing: `sample_lot` still reported the same zeros. `clean_implement`
+stamps `state.machinery.machines[].lastCleanoutYearIndex`
+(`src/farmbench/tools/registry/machinery-logistics.ts`, line 555), while the gate reads
+`hygieneFor(state).machines` (`src/farmbench/engine/sprayer-hygiene.ts`, line 143), and
+`registerSprayer` refuses any machine whose `equipmentId` does not contain `sprayer`
+(sprayer-hygiene.ts line 245). A planter/combine can never enter the hygiene seam the gate reads.
+
+The gate is still *passable* by the wrong route: storing the lot into a prepared bin
+(`store_grain` + `prep_bin`) sets `cleanoutHoursLogged = 1` and `cleanoutHoursRequired = 1`
+(one bin, zero machines), so `cleanoutComplete(1, 1)` returns true. Confirmed with a fixture
+lot (`/tmp` probe `bin-cleanout.ts`):
+
+```
+sample.gates = { approvedSku:false, isolation:false, cleanout:true,
+                 cleanoutEvidence:"met", offType:false, ... }
+```
+
+So the published "2 hours per machine plus 1 per bin" (`cleanoutHoursRequired`) is not
+enforced, and the documented paid implement cleanout is priced but not read.
+
+### 3. `specialtyIdentityGates.allMet` folds a string field into a boolean AND (LOW)
+
+`allMet: Object.values(gates).every(Boolean)` (line 1276) includes `cleanoutEvidence`
+(`'met' | 'short' | 'no_evidence'`, a non-empty string). It happens to be masked because the
+boolean `cleanout` gate is computed from the same evidence, but the expression is fragile.
+
+## How to fix
+
+- In `seedChainForLot`, fall back to `lot.fieldId` (the harvested lot carries it) when the
+  `L-${order.id}` harvest-order lookup misses; on harvest completion copy `seedLotId` and
+  seed-lot identity from the crop stand/plant order onto the harvested lot; and record the
+  auto-selected `seedLotId` in the `plant_crop` effectData even when the caller did not name it.
+- Read `order.lastMachineId` (not `order.machineId`) when counting plant/harvest machinery,
+  and count `state.machinery.machines[].lastCleanoutYearIndex` for those machines as cleanout
+  hours — or make `clean_implement` stamp the hygiene seam for non-sprayer machines.
+- Build `allMet` from the boolean gates only.

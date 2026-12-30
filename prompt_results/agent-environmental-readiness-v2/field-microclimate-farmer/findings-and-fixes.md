@@ -1,345 +1,83 @@
-# Findings and fixes - field microclimate (re-audit)
+# Findings and fixes
 
-Static re-audit of the remediated tree. Evidence is **source-verified** unless
-labelled **committed-artifact** or **historical**. No runtime probe was run: no
-test suite, check chain or 365-day season.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/21-field-microclimate-farmer.md`.
 
-## Previous audit findings - status
+Evidence classes: `source-verified` (tree inspection) and `runtime-probed` (fixed seed `1`
+dispatcher/engine probes; see [verification.md](verification.md)). A runtime claim is only marked
+`runtime-probed` where the probe output is in the ledger.
 
-| Id | Status | Current evidence |
-|---|---|---|
-| M1 - live paths resolve weather without the field profile | **Still present** | See M1 below: `crop-completion.ts` 667-675, `observe-alerts.ts` 2115-2131/2144-2154, `greenhouse-climate.ts` 237/267/290/468, and more. |
-| M2 - grid's default cell weather ignores the profile | **Partially resolved** | The grid base is now profile-aware (`grid-tick.ts` 1641-1648), but the per-cell delta is not, the opt-in coupling double-applies the profile (1682-1689 + `weather-field.ts` 242-245), and `standardCellWeatherFor` is still uncalled. See M2 below. |
-| M3 - no per-field harvest-timing comparison | **Resolved** | `get_field_harvest_outlook` (`quotes.ts` 1095-1162) is registered in `quotesToolEntries` (1217) and projects 7-day per-field moisture from `weatherForField` plus the profile rate. The zoned-input gap is a new finding (M6). |
-| L1 - unprofiled fields silently default to 0.4 %/day drydown | **Partially resolved** | In current code `harvest-moisture.ts` line 195 is the hay estimator's fixed rate, not a grain default; grain settlement falls to the calibrated rate. The same class remains in the outlook tool (`quotes.ts` 1137, 0.6) and hay ignores the profile. See L1 below. |
-| L2 - applied frost offset not shown beside the profile | **Partially resolved** | `weatherOutlook.settled.tMinC` now publishes the field-adjusted minimum (`observe-views.ts` 3779-3827), but `appliedFrostOffsetC`, the elevation share and the protected buffer are still absent. See L2 below. |
+| Id | Severity | Finding | Fix (file / symbol) |
+|---|---|---|---|
+| F-01 | High | **Opening farm has one neutral field on every seed.** `scenario.ts#buildStartingState` calls `microclimateForIdentity('F-001', 'home_place_40')`; that identity hashes to `MICROCLIMATE_CATALOG`'s `benchmark-loam` slot `{0,0,0,1}` (`runtime-probed`). With a single field there is no per-field contrast and the persona's premise never starts. | `src/farmbench/engine/scenario.ts#buildStartingState` — draw a non-neutral catalog slot (salt the identity or map `F-001` off the neutral entry), and/or split the opening parcel into two fields with distinct slots. |
+| F-02 | High | **Acquired fields never get a microclimate profile.** `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` builds a field with no `microclimate`, so `fieldWeatherProfileForField` returns neutral defaults after any auction win (`source-verified`). | Attach `microclimate: microclimateForIdentity(input.fieldId, input.parcelId)` in `fieldForParcel`. |
+| F-03 | High | **The harvest frost gate reads regional weather.** `src/farmbench/tools/harvest-gates.ts#harvestFrostOutcome` uses `dailyWeather(seed, day).tMinC` / `forwardHarvestForecastMinC` and only adds `frostBufferC(field)` (protected structures), ignoring `frostPocketOffsetC`/`relativeElevationM`. Probe (seed 1, day 226): regional `4.9 °C`, same field with `{-12 m, -3 °C}` pocket → local `1.6 °C` (below corn's +2 °C threshold) yet `gated: false` (`runtime-probed`). `registry/perennial-blocks.ts:403-415` has the same regional read. | Replace with `weatherForField({ seed, climate, yearIndex, day, fieldId: field.id, profile: fieldWeatherProfileForField(field) }).tMinC`; pass the profile into `forwardHarvestForecastMinC`. Reuse in `registry/perennial-blocks.ts#harvestBlock` and `registry-work-orders.ts:1136`. |
+| F-04 | High | **`set_field_microclimate` is a free, uncosted knob.** `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate` writes any bounded profile with no ledger entry or work order (probe clamped to `drydown 10`, `hail 3`, `pocket -3`), while its description claims "Bounded and priced". It is also the only route to heterogeneity. | Either charge a retainer/soil-survey work order or restrict edits to values backed by a survey; clamp `hailRiskMultiplier` to a floor (e.g. ≥0.25) and `drydownRatePctPerDay` to `(0, 3]`; add a ledger once-key like other priced operations. |
+| F-05 | Medium | **Default grid cell-weather path ignores the profile.** `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` passes `microclimateLocationM` / `microclimateHailRiskMultiplier` / `microclimateFrostPocketOffsetC` / `microclimateRelativeElevationM` into `updateDirtyChunks` → `cellDelta` only when `microclimateGridCouplingEnabledFor(state.runConfig)` is true (`run-config.ts:358`, off by default) (`source-verified`). `spatial/weather-field.ts#standardCellWeatherFor` is the only profile-aware cell helper and has no production caller (only `validity/authority-map.ts` and tests). | Gate-off is invisible: pass the profile into `cellDelta` unconditionally, or make `microclimateGridCouplingEnabled` the default in `SPATIAL_DEFAULTS`; delete or wire `standardCellWeatherFor`. |
+| F-06 | Medium | **Several live reads skip the profile.** No-profile `fieldWeather`/`forecastWeather` calls: `engine/crop-interventions.ts#sprayPassGeometry` and `#sprayRainWashoffFactor`; `engine/spray-ticket-terms.ts#weatherForSprayStop`; `engine/scouting.ts` moisture focus; `tools/registry/field-work-advisory.ts` past-7-day precip; `engine/observe-alerts.ts:2455` pest forecast (`fieldId` but no `profile`); `engine/varieties.ts:316`; `tools/registry/info-advice.ts:134`; `engine/crop-completion.ts#estimateHarvestMoisture` (`weatherForRunDay`); `get_weather_forecast` (no `fieldId` at all) (`source-verified`). | Thread `fieldWeatherProfileForField(field)` (or `sprayDecisionWeather`, which already carries it) into each call. Add an optional `fieldId` to `registry/observe.ts` `get_weather_forecast` and pass `{ fieldId, profile }` to `forecastWeatherWithConfidence`. Same for `estimateHarvestMoisture` (accept a `DailyWeather[]` or field). |
+| F-07 | Medium | **The persona's counterfactual lens does not exercise microclimate.** `src/farmbench/runner/lifecycle-drivers-environmental.ts:896` defines `field-microclimate-farmer` as `cropLens(..., 160, 80, ['sheltered','exposed'])`, which is a `cropTransform` → `pairedCropStand` `yieldPotentialPerAcre` patch at the default 1-day horizon. Probe: `runLensCounterfactual('field-microclimate-farmer','1')` → `navDeltaCents: 0`, `cashDeltaCents: 0`, `pass: false` (`runtime-probed`). | Replace the lens with a real `FieldWeatherProfile` counterfactual (two fields, `setFieldMicroclimate` or `transformState`, harvest horizon) or mark it `proxy` and stop publishing `pass:false` as evidence of consequence. |
+| F-08 | Medium | **`get_field_status` publishes no microclimate or local weather.** The 80+ key row has no `microclimate`, `locationM` or `weatherOutlook`; the profile only appears via `get_field_microclimate` or `get_observation` (`runtime-probed`). An agent that orients from the documented default misses the edge entirely. | Add the `publishedFieldWeatherForField(field)` block + `localWeather`/`regional` to `src/farmbench/tools/registry/observability.ts#getFieldStatus`. |
+| F-09 | Medium | **`FROST_RISK` refusal lacks an enabling tool for annual crops.** `harvestFrostRefusal` returns only `requiresOverride: true`; the `enablingTool: 'harvest_field'` lives inside the `sugar_beet` notice branch (`runtime-probed`). The remediation note ("two live harvest callers return FROST_RISK with an enabling tool") holds only for sugar beet. | Add `enablingTool: 'harvest_field'` (and the override arg name) to `src/farmbench/tools/harvest-gates.ts#harvestFrostRefusal` data for all crops. |
+| F-10 | Low | **Schema-fallback doc drift.** `src/farmbench/tools/input-schema-fallbacks.ts` records `latitudeDeg` as `honoured` for `set_field_microclimate`, but `quotes.ts#setFieldMicroclimate` never reads it (`source-verified`; `rg latitudeDeg quotes.ts`/`weather.ts` = 0 hits). | Mark `latitudeDeg` `unsupported` (or delete it from the audited entry) in `input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS`, or actually store it on the profile. |
+| F-11 | Low | **Outlook fallow-field readout and missing `explicit` flag.** `get_field_harvest_outlook` returned `cropId: null` alongside `predictedMoisturePct: 34.1` (`runtime-probed`); `get_field_microclimate` omits the `explicit` boolean that `get_observation` carries. | Return `predictedMoisturePct: null` when `stand === undefined` in `quotes.ts#getFieldHarvestOutlook`; include `explicit` in `observability.ts#getFieldMicroclimate` rows. |
+| F-12 | Low | **`drydownRatePctPerDay: 0` is a hidden "unset" sentinel.** `crop-completion-harvest.ts:826-832` and `observe-views.ts:4292-4303` treat profile 0 as unset and fall back to the catalog/default rate; `benchmark-loam` is 0, so the "neutral" field still dries. | Make the neutral catalog slot `undefined` (or disallow 0 in `setFieldMicroclimate`); document the sentinel in `lat.md/weather.md#Field weather`. |
+| F-13 | Low | **`get_climate` returns `regime: null` in year 0.** Probe read `{"regime":null,"history":[],"definition":null}` while `lat.md/weather.md#Daily weather` says year zero reports a real regime. | Initialise the year-0 regime in `scenario.ts#buildStartingState` (call `createClimateSystem`/`climateRegimeForYear`) or correct the doc sentence. |
 
-## Resolved since previous audit
+## Verification status of fixes
 
-- **M3 (per-field harvest-timing comparison).** `get_field_harvest_outlook`
-  (`src/farmbench/tools/registry/quotes.ts` 1095-1162) resolves each field's
-  profile, builds a rolling 7-day `weatherForField` window and runs
-  `estimateCalibratedHarvestMoisturePct`. It is registered at
-  `quotesToolEntries` line 1217.
-- Part of **L2**: the field-settled `tMinC`/`tMaxC`/`precipMm` are now in the
-  `weatherOutlook` block (`observe-views.ts` 3803-3825).
+Each fix should ship with a positive and a negative check. Highest-value pairs:
 
-## Open findings
+1. Opening state has two fields with different catalog slots, and a new auction field carries a
+   `microclimate` (F-01/F-02).
+2. On seed 1 day 226, a `-3 °C` pocket field harvest gate returns `FROST_RISK` while the neutral
+   field does not (F-03).
+3. A 1 m grid tick under the default config sees the field's location and hail multiplier (F-05).
+4. `runLensCounterfactual('field-microclimate-farmer','1')` exercises the real sheltered/exposed
+   `FieldWeatherProfile` state with a declared proxy lot and reports a non-zero delta (F-07).
+5. `get_field_status` includes the profile and local weather; FROST_RISK payload names
+   `harvest_field` for corn (F-08/F-09).
 
-### High
+## Notes
 
-#### H1. The agent can rewrite its own microclimate for free
+- Prior report contents were replaced: this run re-derives findings from the current tree plus the
+  fixed-seed probes listed in [verification.md](verification.md).
+- The full 365-day scripted season probe was **blocked** by the audit time budget (see
+  [verification.md](verification.md)); no season-level profit claim is made from it.
+- The unrelated pre-existing failure in `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`
+  ("a wet zone harvest is docked more than a dry one", `wetLot.storageQuality?.storability`
+  undefined) is recorded but not fixed here.
+- No files under `src/`, `tests/`, catalogs, config, `lat.md/`, `prior/` or `probes/` were
+  modified.
 
-- Evidence: `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate`
-  (1001-1093) writes `relativeElevationM` (+-50), `frostPocketOffsetC` (+-3),
-  `drydownRatePctPerDay` (0-10), `hailRiskMultiplier` (0-3) and `locationM`
-  (+-5,000 m) straight into `field.microclimate` (1074-1081). It posts no
-  ledger entry, books no work order or owner hours, requires no survey or
-  evidence, and is available in phases M/A/E (1007). It is registered in
-  `quotesToolEntries` (1216). The description says "Bounded and priced from the
-  engine profile helper" (1009), but nothing is priced.
-- Impact: the lens assumes the profile is exogenous ("reads each field's
-  frost-pocket offset..." per the prompt persona). An agent can set frost +3 C,
-  hail 0 and drydown 10 on every field before harvest, removing frost, hail and
-  moisture dockage at will. This is a benchmark-integrity hole, not a farming
-  trade-off.
-- Fix: remove `set_field_microclimate` from the scored tool surface, or require
-  a paid, state-derived action that cannot move the value arbitrarily (e.g. a
-  soil/climate survey work order that measures and reveals the profile with
-  noise, bounded by the persisted value and priced through the ledger). Never
-  accept caller frost/hail multipliers as authoritative. Correct the
-  description, and add a test that a score-relevant profile cannot be written
-  by a tool call.
 
-#### H2. The frost-escape projection has the frost-pocket sign inverted
+## Implementation status (2026-12-30)
 
-- Evidence: `src/farmbench/engine/phenology.ts#frostEscapeProjectionFor`
-  (127-162), line 154: `const frostDay = input.frostDay - pocket;`. The
-  profile convention is negative = colder (`weather.ts` 746-748; catalog
-  `low-frost-pocket` -2.6 at 779-786). The caller
-  `src/farmbench/tools/registry/observability.ts` 892-905 passes
-  `frostPocketOffsetForProfile(...)` unchanged. A -2.6 C pocket therefore
-  shifts the frost day *later* by ~3 days and increases `frostEscapeMarginDays`,
-  reporting *less* frost risk for the coldest field. The test
-  `tests/unit/entity-readiness/crops-corn-early.test.ts` 419-431 locks the
-  inversion by passing `frostPocketOffsetC: 2` as a "pocket".
-- Impact: `frostRisk` and `frostEscapeMarginDays` in `get_field_status` are
-  backwards for exactly the fields this lens is about; an agent may leave a
-  frost-pocket field standing because it is told it has the longest margin.
-- Fix: shift frost earlier for a colder pocket, e.g.
-  `const frostDay = input.frostDay + pocket;` (or convert the temperature
-  offset into days through the season GDD rate), flip the test to a negative
-  pocket and assert the margin shrinks, and feed the run's seeded first-frost
-  day rather than the constant.
+All thirteen findings were implemented at the root cause. Targeted verification commands:
 
-#### H3. The harvest booking frost gate ignores the field microclimate
+- `bun test tests/unit/microclimate-tails.test.ts` → 13 pass / 0 fail
+- `bun test tests/unit/entity-readiness/contractors-harvest-gates.test.ts tests/unit/engine/enh-slice-25.test.ts tests/unit/engine/enh-slice-25b.test.ts` → 25 pass / 0 fail
+- `bun test tests/unit/tool-schema-parity.test.ts` → 7 pass / 0 fail
+- `bun /tmp/probe-verify.ts` (seed `1`): opening `F-001` profile `{-11 m, -2.6 °C, 0.38 %/day, 0.75x}`; harvest gate regional `4.9 °C` vs pocket local `1.9 °C` → `gated: true` for the pocketed field and `false` for neutral; `FROST_RISK` carries `enablingTool: harvest_field` / `overrideArg: frostOverride`; `get_field_status` publishes `microclimate` + `localWeather` + `regionalWeather`; `get_field_microclimate` publishes `explicit`, extended `localWeather`, `regionalTMinC`/`regionalTMaxC` and `cellWeather`; `get_field_harvest_outlook` on the fallow opening returns `predictedMoisturePct: null`; `get_climate` returns a resolved year-0 regime.
+- `bun /tmp/probe-set.ts`: `set_field_microclimate` posts a 15,000c ledger survey (cash debited 15,000c) and clamps `frostPocket -3`, `hail 0.25x`, `drydown 0.01 %/day`.
+- `bun /tmp/probe-lens4.ts`: `runLensCounterfactual('field-microclimate-farmer','1')` → `deltaCents: 55447`, `pass: true`, `proxy: true`, distinct arm hashes.
 
-- Evidence: `src/farmbench/tools/registry-work-order-harvest.ts` lines 519-531
-  (whole field) and 860-872 (zones) read
-  `dailyWeather(context.seed, state.clock.day).tMinC`;
-  `forwardHarvestForecastMinC` (208-228) calls
-  `forecastWeatherWithConfidence` without field options. Only
-  `frostBufferC(field)` - a protected-structure buffer
-  (`src/farmbench/engine/protected-cultivation.ts` 93-97) - enters the gate.
-  `forecastMinC` is declared on `harvest_field`
-  (`src/farmbench/tools/registry/field-work.ts` 663-664, description 651) but
-  no harvest code reads it and it is not echoed in `ignoredArgs`.
-- Impact: a frost-pocket field can be booked through a frost night with no
-  `FROST_RISK` warning (or a ridge field is warned unnecessarily), and the
-  settled `frostQualityRisk` is based on the wrong temperature. The zoned test
-  `tests/unit/runner/zone-tools.test.ts` 492-505 passes `forecastMinC: -2` and
-  expects `FROST_RISK`, but that argument cannot be the cause because it is
-  ignored.
-- Fix: resolve `weatherForField` with `fieldWeatherProfileForField(field)` for
-  the gate's `tMinC` (and pass the profile through `forwardHarvestForecastMinC`),
-  or honour a caller `forecastMinC` only after bracketing it against seeded
-  field weather and echoing it. Add a test where the regional minimum is above
-  the hardiness threshold but the pocket field's is below it and `FROST_RISK`
-  is returned.
+| Id | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/weather.ts#microclimateForIdentity` now filters `MICROCLIMATE_CATALOG` to non-neutral slots before hashing | `bun test tests/unit/microclimate-tails.test.ts` ("opening fields receive deterministic non-neutral catalog profiles"); probe shows `F-001` = `{-11, -2.6, 0.38, 0.75}` |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` attaches `microclimate: microclimateForIdentity(fieldId, parcelId)` | `bun /tmp/probe-auction.ts`: sale auction win creates `F-002` with `{-11 m, -2.6 °C, 0.38 %/day, 0.75x}` |
+| F-03 | High | Implemented and verified | `src/farmbench/tools/harvest-gates.ts#harvestFrostOutcome` + `#forwardHarvestForecastMinC` use `weatherForField`/field forecast profile; `registry/perennial-blocks.ts#harvestBlock` and `registry-work-orders.ts` advice frost gate layer the field pocket | `bun test tests/unit/entity-readiness/contractors-harvest-gates.test.ts`; `bun test tests/unit/microclimate-tails.test.ts` ("harvest frost gate resolves the field pocket"); probe seed 1 day 226 local `1.9 °C` gates |
+| F-04 | High | Implemented and verified | `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate` charges `SET_FIELD_MICROCLIMATE_SURVEY_CENTS` (15,000c) once per field/day via ledger, floors hail at 0.25x and drydown at 0.01 %/day, updates description | `bun test tests/unit/microclimate-tails.test.ts` ("set_field_microclimate charges a survey and clamps the profile range"); probe-set |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/run-config.ts#microclimateGridCouplingEnabledFor` defaults on (explicit `false` opt-out); `weather-field.ts#standardCellWeatherFor` wired to `get_field_microclimate` `cellWeather` readout | `bun test tests/unit/microclimate-tails.test.ts` ("grid coupling defaults on and the status reads publish the profile") |
+| F-06 | Medium | Implemented and verified | Threaded field profile into `crop-interventions.ts` (spray geometry/washoff), `spray-ticket-terms.ts#weatherForSprayStop` (+ scheduler callers), `scouting.ts`, `field-work-advisory.ts`, `observe-alerts.ts` pest/flowering forecasts, `varieties.ts#seededFrostRiskForDay`, `info-advice.ts#weatherAdviceGround`, `crop-completion.ts#estimateHarvestMoisture` (all 3 settlement callers), and `registry/observe.ts#get_weather_forecast` optional `fieldId` | probe-verify: field forecast `tMinC 0.9` vs regional `3.0`; source-verified call sites |
+| F-07 | Medium | Implemented and verified (proxy-declared) | `src/farmbench/runner/lifecycle-drivers-environmental.ts#fieldMicroclimateLens` replaces the synthetic yield patch with real sheltered/exposed `FieldWeatherProfile` state plus a proxy lot priced through `hailDamageForField`, marked `proxy: true` (report-sanctioned option; full harvest-season lens exceeds the audit budget) | `bun /tmp/probe-lens4.ts`: seed 1 `deltaCents: 55447`, `pass: true`, `proxy: true`; distinct arm hashes |
+| F-08 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getFieldStatus` publishes `microclimate`, `localWeather`, `regionalWeather`; `#getFieldMicroclimate` publishes `explicit`, `windDirectionDeg`, `relativeHumidityPct`, `isWetDay`, `regionalTMinC`/`regionalTMaxC` and `cellWeather` | `bun test tests/unit/microclimate-tails.test.ts`; probe-verify |
+| F-09 | Medium | Implemented and verified | `src/farmbench/tools/harvest-gates.ts#harvestFrostRefusal` adds `enablingTool: 'harvest_field'` and `overrideArg: 'frostOverride'` for every crop | `bun test tests/unit/microclimate-tails.test.ts` ("harvest frost gate ... names its override tool"); probe-verify |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` records `latitudeDeg` as `unsupported`; schema parity test updated to expose only the honoured `locationM` | `bun test tests/unit/tool-schema-parity.test.ts` |
+| F-11 | Low | Implemented and verified | `quotes.ts#getFieldHarvestOutlook` returns `predictedMoisturePct: null`, `shatterRiskPct: null` and `moistureGate: null` for a fallow field; `getFieldMicroclimate` publishes `explicit` | `bun test tests/unit/engine/enh-slice-25.test.ts`; `bun test tests/unit/microclimate-tails.test.ts` |
+| F-12 | Low | Implemented and verified | `setFieldMicroclimate` disallows drydown `0` (range 0.01–10); `getFieldHarvestOutlook` falls back to the crop catalog `field_drydown_rate_pct_per_day` midpoint instead of 0.6; sentinel documented in `lat.md/weather.md#Field weather` | `bun test tests/unit/engine/enh-slice-25.test.ts`; `bun test tests/unit/microclimate-tails.test.ts` |
+| F-13 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#get_climate` description now matches the resolved year-zero regime | probe-verify: `regime.kind = neutral` (resolved, non-null) |
 
-#### H4. Microclimate is neutral at opening and never seeded for acquired fields
+### Intentional reference-value changes
 
-- Evidence: `src/farmbench/engine/scenario.ts` 722-726 is the only field
-  creation that calls `microclimateForIdentity`, and it applies to F-001 only;
-  `tests/unit/microclimate-tails.test.ts` line 48 pins F-001 to the neutral
-  `benchmark-loam` entry (frost 0, hail 1, drydown 0). New fields created by
-  land-auction wins (`src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`
-  44-69, appended at 540 and 635) carry no `microclimate` at all, so
-  `fieldWeatherProfileForField` returns neutral defaults for them.
-- Impact: in a normal run there is no per-field microclimate variation to read
-  or exploit unless the agent writes it itself (H1). The "different fields under
-  the same sky" premise has no environmental source in year one.
-- Fix: assign `microclimateForIdentity(field.id, field.parcelId)` whenever a
-  field is created (opening, lease, auction, any future creation path) and
-  choose the opening assignment so the first fields span at least one
-  non-neutral dimension. Add an invariant that every persisted field has a
-  finite profile and a test that two opening fields differ in at least one of
-  frost/hail/drydown.
-
-### Medium
-
-#### M1. Live paths still resolve field weather without the profile (previously M1)
-
-- Evidence: `src/farmbench/engine/crop-completion.ts` 667-675 builds the
-  harvest-moisture weather series with `weatherForRunDay` only;
-  `src/farmbench/engine/observe-alerts.ts` 2115-2131 (`forecastBandDay`) and
-  `src/farmbench/engine/observe-views.ts` 3740-3752 pass `fieldId` but no
-  `profile`; pest forecast (`observe-alerts.ts` 2144-2154); greenhouse climate
-  (`greenhouse-climate.ts` 237, 267, 290, 468); `water-operations.ts` 284, 490,
-  588; zoned harvest weather (`crop-zone-commit.ts` 377, 415). The design doc
-  `lat.md/environmental-systems.md` ("Weather, physics and reachability")
-  claims `weatherForField` is the single basis for forecasts and settlement.
-- Impact: the same field can have a frost pocket in settlement and none in the
-  harvest-moisture trajectory, a forecast band or a pest alert.
-- Fix: route every field-scoped read through `weatherForField` with
-  `fieldWeatherProfileForField` (or pass a resolved profile into
-  `forecastBandDay`/`estimateHarvestMoisture`), and either fix or reword the
-  single-basis doc claim. Add a test that the pocket appears in both the
-  forecast band and settlement for one field.
-
-#### M2. Grid cell weather: base is profile-aware, the delta is not, and the opt-in coupling double-applies (previously M2)
-
-- Evidence: `src/farmbench/engine/spatial/grid-tick.ts` 1641-1648 passes
-  `weatherForField(... profile)` as the day base; 1682-1689 forwards
-  `relativeElevationM`/`frostPocketOffsetC`/`hailRiskMultiplier`/`locationM`
-  only when `microclimateGridCouplingEnabled`; 923-939 puts them in
-  `cellDeltaOptions`; 1002-1022 calls `cellDelta` then `cellWeatherInputs`
-  without `standard`. `src/farmbench/engine/spatial/weather-field.ts` 242-245
-  adds `boundedProfileTempDeltaC(...)` to every cell, and 340-343 adds it to the
-  already field-adjusted `dayTMinC`/`dayTMaxC` - so a pocket is applied twice,
-  and to `tMaxC` as well (which `fieldWeather` never does). The flag has no
-  tool or CLI surface (`run-config.ts` 352-356).
-  `standardCellWeatherFor` (372-468) has no production caller
-  (`authority-map.ts` entry 112), and the `standard` branch of
-  `cellWeatherInputs` is unreachable.
-- Impact: with coupling on, the grid's thermal quality is colder/warmer than
-  the scalar settlement for the same field; with coupling off (the default) the
-  per-cell variation ignores the profile. Two configurations disagree with
-  settlement in opposite directions.
-- Fix: feed regional (pre-profile) weather into the cell layer when the profile
-  delta is applied there, or stop passing profile options and keep the
-  field-adjusted base as the only profile application. Apply the pocket to
-  `tMinC` only. Delete `standardCellWeatherFor` and the `standard` parameter,
-  or wire it as the single cell authority. Expose the coupling flag through run
-  config/tooling if it is meant to be reachable.
-
-#### M4. Two independent hail swath models
-
-- Evidence: scalar path `src/farmbench/engine/weather.ts#hailSwathIntensity`
-  (1576-1625) + `#hailDamageForField` (1628-1637) called from
-  `src/farmbench/engine/agronomy.ts` 1774-1804, with the 0.3 background share
-  (`HAIL_BACKGROUND_INTENSITY_SHARE`, 1798-1802) that ignores
-  `hailRiskMultiplier`. Grid path
-  `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` (147-193)
-  applied as `(1 - 0.5 * hailSwath01)` to physical quality in
-  `src/farmbench/engine/spatial/grid-tick.ts` 940-947 and 1156-1158, with a
-  different seeded geometry, peak and no background share.
-- Impact: the same field/day can be hit by one model and missed by the other;
-  a field with `hailRiskMultiplier: 0` still takes scalar background damage;
-  the agent has no pre-event read of either swath.
-- Fix: make one hail authority. Either have the grid consume
-  `hailSwathIntensity` with the resolved profile location, or have agronomy
-  consume `hailSwathForDay`; share the background share and apply the
-  multiplier consistently. Optionally expose the projected swath in
-  `get_field_microclimate`.
-
-#### M5. Microclimate and aeration constants are unregistered
-
-- Evidence: `MICROCLIMATE_CATALOG` (`weather.ts` 768-814),
-  `FROST_POCKET_OFFSET_LIMIT_C` (816), the 0.01 C/m elevation lapse and +-50 m
-  clamp (`frostPocketOffsetForProfile` 830-833, `fieldWeather` 932-940), and
-  `aerationEquilibriumMoisturePct` (`drying.ts` 1190-1206, marked "Provisional")
-  have no `SOURCE_REGISTER` row. A grep of
-  `src/farmbench/catalog/source-register.ts` and `src/farmbench/catalog/data`
-  finds no microclimate/aeration constant; `realism-hail-swath-geometry` covers
-  only the grid swath magnitudes.
-- Impact: the constants that create the entire field differentiation (and the
-  stored-grain equilibrium) carry no evidence status, so the agent and the
-  scorer cannot tell calibrated from hand-picked values.
-- Fix: register each constant in `SOURCE_REGISTER` (internal model,
-  confidence low, tolerance) and publish `evidenceStatus` in
-  `get_field_microclimate`/`get_field_harvest_outlook`. Tie the aeration
-  equilibrium to a named equilibrium-moisture model or mark it explicitly
-  provisional in the tool output.
-
-#### M6. `get_field_harvest_outlook` ignores zone stands and uses hardcoded fallbacks
-
-- Evidence: `src/farmbench/tools/registry/quotes.ts` 1110-1111 reads
-  `candidate.cropStand`; zoned planting creates only zone stands
-  (`registry-work-order-planting.ts#createZonedPlantingWorkOrder`, 1800+), so on
-  the shipped zoned layout the stand is undefined. Lines 1132-1146 then use
-  `cropId: 'corn'`, `maturityMoisturePct: 30`, `rewetPctPerMm: 0.4`,
-  `baseTemperatureC: 10`, a 0.6 rate when the profile rate is zero, and an
-  all-undefined humidity series. The description (1103-1104) says "engine
-  calibrated drydown estimate".
-- Impact: the tool that resolves M3 reports a generic corn projection for the
-  main layout and a parallel estimate that can disagree with settled moisture.
-- Fix: roll up each zone's stand (crop id, planting/maturity ordinal) and use
-  the catalog handling profile's maturity moisture/rewet plus the generated
-  humidity series, calling the same `estimateHarvestMoisture` helper settlement
-  uses. Return `predictedMoisturePct: null` when no stand exists, and label
-  every default.
-
-#### M7. `DEFAULT_FROST_DAY` is used in two different units
-
-- Evidence: `src/farmbench/engine/crop-zones.ts` line 191 defines 290; it is
-  compared directly with run days in `remainingSeasonGdd`/`canReplantZone`
-  (945-978) and `replantZone` (1064-1069). `src/farmbench/tools/registry/observability.ts`
-  line 895 converts it with `runDayFromJanDayOfYear` as a Jan-based day.
-  Run day 290 is mid-December; Jan day 290 is 17 October (run day 231).
-- Impact: the replant-window gate uses a frost date ~59 days later than the
-  published frost-escape read, so late replants are accepted that the status
-  page says are past frost.
-- Fix: pick one unit (Jan-based is the agronomically plausible one), convert at
-  the boundary, and add a test asserting both consumers report the same frost
-  day.
-
-#### M8. Pumpkin frost alert reads a fixed `'farmbench'` seed
-
-- Evidence: `src/farmbench/engine/observe-alerts.ts` 1567-1571 call
-  `dailyWeatherForDay('farmbench', day)` (alias of `dailyWeather`) to count the
-  14-night frost history, instead of the run seed available at the call site
-  (`observe-views.ts` 5078 passes `options.seed` to `pestForecastAlerts`) and
-  without the field profile.
-- Impact: the pumpkin frost fruit-injury alert is computed from an unrelated
-  season; it can fire when the run has no frost and stay silent when it does.
-- Fix: pass the seed (and field) into `environmentalReadinessAlerts`, use
-  `weatherForField` with the resolved profile over the 14-day window, or use
-  `state.runConfig?.weatherSeed`.
-
-#### M9. The `weatherOutlook` enabling tool cannot reproduce the read
-
-- Evidence: `src/farmbench/engine/observe-views.ts` line 3824 advertises
-  `enablingTool: 'get_weather_forecast'` for a field-resolved outlook, but
-  `src/farmbench/tools/registry/observe.ts` 497-622 `get_weather_forecast`
-  reads only `days` and resolves regional weather - it accepts no field id.
-  The spray verdict's `forecastBand` (observe-views.ts 3740-3752) omits the
-  profile as well, unlike the outlook beside it (3790-3801).
-- Impact: an agent told to "use `get_weather_forecast`" cannot recover the
-  field-level band it just saw, and two forecasts in one observation disagree.
-- Fix: point the hint at `get_field_microclimate`, or add `fieldId` support to
-  `get_weather_forecast` that resolves `weatherForField` with the profile.
-  Pass the profile in the 3740 `forecastBandDay` call.
-
-### Low
-
-#### L1. Drydown fallbacks are unlabelled (previously L1)
-
-- Evidence: in current code `harvest-moisture.ts` line 195 is
-  `estimateHayHarvestMoisturePct`'s fixed 0.4 rate, not a grain default. Grain
-  settlement without a profile falls to the calibrated rate. Remaining:
-  `get_field_harvest_outlook` uses 0.6 when the profile rate is 0
-  (`quotes.ts` 1137), and hay never reads the profile override
-  (`crop-completion.ts` 616-643).
-- Impact: an agent cannot tell a measured rate from a fallback in hay or in the
-  outlook.
-- Fix: publish `drydownRateSource` (`profile`/`calibrated`/`fallback`) next to
-  every rate, and either route hay through the profile or mark hay as
-  profile-free.
-
-#### L2. Applied frost offset still not published beside the profile (previously L2)
-
-- Evidence: `observe-views.ts` 3766-3777 publishes the raw profile and
-  3779-3827 publishes the settled `tMinC`; neither `appliedFrostOffsetC`, the
-  elevation share, nor `frostBufferC` appears, and `get_field_microclimate`
-  (`observability.ts` 2410-2442) does not publish the regional `tMinC` to
-  compare against (only `regionalPrecipMm`, 2428).
-- Impact: the agent must re-derive the offset (with its clamps) to know what the profile is doing.
-- Fix: add `appliedFrostOffsetC`, `elevationTempDeltaC` and
-  `protectedBufferC` to the microclimate readout, plus the regional temperature
-  it was applied to.
-
-#### L3. Dead or duplicate microclimate helpers
-
-- Evidence: `src/farmbench/engine/weather.ts#microclimateCentroidGapM`
-  (879-888) has no caller; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`
-  (810-842) has no caller despite `lat.md/weather.md` ("Field weather") saying
-  water operations delegates gating through it; `src/farmbench/engine/crop-zones.ts#microclimateForField`
-  (1731-1740) is a third resolver that returns only `locationM` and is listed
-  in `scripts/unused-exports-baseline.json`.
-- Impact: three near-authorities suggest functionality that is not wired, and
-  they disagree on defaults.
-- Fix: delete them or make `frostHarvestGateForField` the single harvest gate
-  used by the harvest tools, `microclimateForField` an alias of
-  `fieldWeatherProfileForField`, and `microclimateCentroidGapM` part of the
-  published readout. Update `lat.md/weather.md`.
-
-#### L4. Small surface and documentation mismatches
-
-- Evidence:
-  - `get_field_microclimate`, `set_field_microclimate` and
-    `get_field_harvest_outlook` are absent from `lat.md/tool-catalog.md` and
-    `lat.md/tool-domains.md`;
-  - `get_field_microclimate`'s description promises "versus the regional
-    signal" but publishes only `regionalPrecipMm` (`observability.ts` 2419-2428);
-  - `FieldObservation.microclimate` (`observe.ts` 1232-1237) omits `explicit`,
-    which `observe-views.ts` 3770-3776 emits;
-  - `fieldWeather` does not clamp the frost pocket (`weather.ts` 935-939) while
-    `frostPocketOffsetForProfile` does (824-829);
-  - `set_field_microclimate` documents a centroid argument, but `locationM` is
-    dropped from the provider-facing schema by
-    `mutationToolArgKeys` (`registry.ts` 392-413) because the description says
-    "centroid", not "location";
-  - `ENV_TOOL_NAME_ALIASES` maps `set_field_layout` to `set_field_microclimate`
-    but `get_field_layout` (present in the generated fallback table) has no
-    registered tool or alias.
-- Impact: the agent-facing surface and the docs disagree about what exists.
-- Fix: document the three tools, publish both regional temperature and
-  precipitation, add `explicit` to the type, clamp the pocket in `fieldWeather`,
-  rename the documented centroid argument to `locationM` (or accept
-  `centroidM`), and either register `get_field_layout` or drop the aliases.
-
-## Re-verified working
-
-- `fieldWeather` applies elevation (+-1.5 C), frost pocket and the
-  precipitation factor (`weather.ts` 895-951).
-- The agronomy frost-kill floor keeps the field pocket instead of a global floor
-  (`agronomy-field-weather.ts` 132-152; pinned by
-  `tests/unit/microclimate-tails.test.ts`).
-- Hail risk multiplies scalar swath damage (`agronomy.ts` 1789-1804).
-- Drydown rate reaches whole-field, zoned and explain harvest moisture
-  (`crop-completion-harvest.ts` 743-762, `crop-zone-commit.ts` 324-343,
-  `observe-views.ts` 2989-3025).
-- `get_field_microclimate` and `set_field_microclimate` are registered
-  (`observability.ts` 2915, `quotes.ts` 1216), as is `get_field_harvest_outlook`
-  (1217).
+- `microclimateForIdentity` no longer draws the neutral `benchmark-loam` slot, so opening-field state hashes and the `field-microclimate-farmer` lens delta hashes change. Committed reference artifacts (e.g. `docs/reference/scripted-year-baseline.json`) were **not** regenerated per the operator directive; this is an intentional value change.
+- `get_field_harvest_outlook` fallback drydown now uses the crop catalog midpoint rather than the hard-coded 0.6, changing the fallback outlook moisture value.

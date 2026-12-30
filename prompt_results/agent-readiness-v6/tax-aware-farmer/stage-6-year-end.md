@@ -1,43 +1,52 @@
 # Stage 6 — Year-end
 
-Persona action: use `get_financial_report`'s advertised P&L view at year end and
-verify whether period close, trial balance, balance sheet and cash-flow are
-actually exposed with live engine callers, in the day-365 finance order.
-
-Public tools: `get_financial_report` (`*`, observe), `get_balance_sheet` (`*`,
-order 26), `get_cash_flow_statement` (`*`, order 27), `close_period` (`M/A/E`,
-order 25).
+Persona action: read the advertised P&L, close the period, produce balance-sheet and
+cash-flow views, and verify the day-365 finance order and year-boundary persistence.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_financial_report` at `observe.ts:636–645`; `close_period`/`get_balance_sheet`/`get_cash_flow_statement` at `finance-tax.ts:379–508`. All single entries, all with live handlers; no placeholder/shadow. **source-verified** |
-| Reachable | PASS | `get_balance_sheet`/`get_cash_flow_statement` are `phase:'*'`; `close_period` is `M/A/E` with a once-per-year marker guard (`finance-tax.ts:391–403`), not a hidden availability predicate. **source-verified** |
-| Executed | PASS | `close_period` calls `closePeriod` (`ledger.ts:609`), returns `trialBalanceCents` and `buildBalanceSheetReport`; `get_balance_sheet` calls `buildBalanceSheetReport` + `trialBalanceCents`; `get_cash_flow_statement` calls `buildCashFlowReport` + `buildFinancialReport`; `get_financial_report` → `financialReportTool` (`observe.ts:194`) → `buildFinancialReport`. **source-verified**; runtime not re-probed |
-| Effective | PASS | All statement helpers derive from the same ledger journal (`ledger.ts#profitAndLossCents` 517, `#trialBalanceCents` 531, `#balanceSheetCents` 551, `#cashFlowCents` 580; `financial-report.ts#buildFinancialReport` 76, `#buildBalanceSheetReport` 253, `#buildCashFlowReport` 268). No helper is orphaned. **source-verified** |
-| Observable & recoverable | PASS | `get_balance_sheet` publishes `periodStatus` with `closed`, `closedAtTick`, `postable`, `closedPeriods` (`finance-tax.ts:461–472`); a repeat close returns `ALREADY_CLOSED` (registered code) with yearIndex (`finance-tax.ts:397–403`). **source-verified** |
-| Settled & durable | PASS | `closePeriod` writes a ledger `closed`/`closedAtTick` watermark; `postLedgerEntry` rejects postings at or before the watermark and permits later ticks (`ledger.ts:157–168`); the `period_closed:<year>` application marker persists in `programsState`. **source-verified** |
-| Repeatable & economical | NOT VERIFIABLE | One close per crop year; multi-year replay not probed. Source shows the watermark is per-year and later-tick postings are allowed, so a second cycle is structurally supported but not executed. **source-verified / not verifiable** |
+| Gate | Tool / action | Schema (provider) | Availability | Handler | Engine mutation | Night caller | Persisted truth | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_financial_report` (observe, phase `*`, order 6.5) | range + `category`/`monthly` | always | `observe` registry | read -> `buildFinancialReport` | N/A | ledger postings | income/expense P&L | — | `buildFinancialReport` (`financial-report.ts:76`) | source-verified |
+| Exposed | `close_period` (finance, `M/A/E`, order 25) | generic finance args (any) | **not gated to year end**; `ALREADY_CLOSED` if `period_closed:<year>` or ledger already closed at current tick | `finance-tax.ts:382` | `closePeriod`: closes every income/expense balance into `retained_earnings`, sets `closed = true` + `closedAtTick`; appends `period_closed:<year>`; emits `PERIOD_CLOSED` | none | `ledger.closed*`, `programsState.applications` | data returns `trialBalance`, `balanceSheet` | retained earnings | `closePeriod` (`ledger.ts:609`) | source-verified |
+| Exposed | `get_balance_sheet` (finance, phase `*`, order 26) | generic args (handler takes none) | always | `finance-tax.ts:444` | read -> `buildBalanceSheetReport` + `trialBalanceCents` + `periodStatus` | N/A | ledger | `periodStatus.closed/closedAtTick/postable/closedPeriods` | — | `buildBalanceSheetReport` (`financial-report.ts:253`) | source-verified |
+| Exposed | `get_cash_flow_statement` (finance, phase `*`, order 27) | `monthly`, `category` | always | `finance-tax.ts:487` | read -> `buildCashFlowReport` + `buildFinancialReport` for the crop year | N/A | ledger | cash in/out + report | — | `buildCashFlowReport` (`financial-report.ts:268`) | source-verified |
+| Effective | statement math | — | — | — | `trialBalanceCents`, `profitAndLossCents`, `balanceSheetCents`, `cashFlowCents` are all exported and live (`close_period`, balance-sheet, cash-flow, `get_financial_report`, `consultation`, `farm-plan`, alerts). No orphaned statement helper remains. | — | — | — | — | `ledger.ts:517-608` | source-verified |
+| Settled | day-365 order | — | — | — | `createFinanceSystem`: `financialLifecyclesNight` -> `taxAuditNight` (moved after patronage on day 365) -> `leaseRentNight` -> `patronageNight` -> … -> `propertyTaxNight` -> … -> `settlementSweepsNight` (`postUnderpaymentPenalty`, `postYearEndTaxExtension`) -> … -> `covenantsNight` | — | `tax_extension:<year>` marker (when no return and income ≥ $5,000) | `TAX_EXTENSION` notice | no assessment, no lock | `createFinanceSystem` (`finance-system.ts:127`); `settlementSweepsNight` (`lending-night.ts:153`) | source-verified |
+| Observable | period status | — | — | — | `get_balance_sheet` publishes `closed`, `closedAtTick`, `postable`, `closedPeriods`; `get_tax_forms` publishes `yearEndComplete = filedThisYear || extensionThisYear` | — | — | — | — | — | source-verified |
+| Durable | post-close posting rule | — | — | — | `postLedgerEntry` rejects a posting at tick ≤ `closedAtTick`, accepts later ticks (watermark, not permanent lock). Closing entries remain in `postings`, so `taxYearIncomeCents` still sees the year's income. | — | — | — | — | `postLedgerEntry` (`ledger.ts:150`) | source-verified |
+| Repeatable | next year | — | — | — | day-1 checks in `applyPropertyTax` and `covenantsNight` reset yearly markers (consent, property-tax accrual/installments); `period_closed:<y>` remains per year | — | — | — | — | — | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Item | Detail | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `get_financial_report` accepts `days`, `from_day`/`fromDay`, `to_day`/`toDay`, `monthly`, `category` (`observe.ts:194–238`); `close_period`/`get_balance_sheet`/`get_cash_flow_statement` effectively no required args (`get_cash_flow_statement` accepts `monthly`/`category`) | source-verified |
-| Registration / availability | `financeTaxToolEntries` orders 25/26/27; `observeToolEntries` order 6.5; spread once into `TOOL_REGISTRY`; no duplicate. **source-verified** |
-| Handler | `close_period` marker guard → `closePeriod` → `trialBalanceCents` + `buildBalanceSheetReport`; read handlers build the same reports from `state.ledger` | source-verified |
-| Engine mutation | Only `close_period` mutates: ledger close watermark + `period_closed:<year>` marker + `PERIOD_CLOSED` notice. No money posting at close itself. **source-verified** |
-| Scheduler / Night caller | Year-end finance order in `createFinanceSystem`: `taxAuditNight` after patronage on day 365 (`finance-system.ts:158–172`), then obligations, `settlementSweepsNight` (postUnderpaymentPenalty, postYearEndTaxExtension) at 183, `covenantsNight` last at 192. Close is agent-invoked, not automatic. **source-verified** |
-| Persisted state & invariants | `ledger.closed`, `closedAtTick`; `programsState.applications` `period_closed:<year>`; `assertStateInvariants` (`state/invariants.ts:127`) validates ledger/clock consistency | source-verified |
-| Observation | `get_balance_sheet` period status; `get_financial_report` P&L categories; `get_cash_flow_statement` cash in/out | source-verified |
-| Ledger / NAV settlement | P&L/balance/cash reports read the single journal; NAV scoring reads the same account balances (`scoring.ts:812–814, 836–837`) | source-verified |
-| Exact symbols | `ledger.ts#closePeriod` 609 / `#trialBalanceCents` 531 / `#balanceSheetCents` 551 / `#cashFlowCents` 580 / `#profitAndLossCents` 517; `financial-report.ts#buildFinancialReport` 76 / `#buildBalanceSheetReport` 253 / `#buildCashFlowReport` 268; `finance-tax.ts#close_period` 382 / `#get_balance_sheet` 443 / `#get_cash_flow_statement` 481; `finance-system.ts#createFinanceSystem` 130 | source-verified |
+1. `get_financial_report` returns the P&L from `buildFinancialReport`; the
+   period-close path is separate (`close_period`), so the report alone never proves
+   close/trial-balance/balance-sheet/cash-flow exposure — all four are separately
+   registered and live (`TAX-03` in the prompt notes is confirmed resolved).
+2. `close_period` has no day guard. An agent can close at day 10 and the ledger
+   watermark then blocks same-tick postings only; subsequent ticks still post, and a
+   second `close_period` for the same year is rejected by the `period_closed:<year>`
+   marker. Because `taxAuditNight` and `taxYearIncomeCents` read postings (not account
+   balances), closing early does not corrupt the tax base — but it does zero the
+   income/expense accounts in the trial balance for the rest of the year, which can
+   mislead the agent. (TAX-AF-08, Low.)
+3. `get_balance_sheet` is declared with the broad validation schema but its `invoke`
+   ignores every argument (signature takes only `state`), so a caller passing stray
+   keys gets `OK` with no `ignoredArgs` echo. Low-severity observability friction.
+4. The day-365 finance order preserves the historical slot except that `taxAuditNight`
+   runs after `patronageNight` on day 365 so coop patronage income is in the measured
+   base. `postYearEndTaxExtension` writes `tax_extension:<year>` only when there is no
+   `tax_filed` and measured income ≥ `TAX_FILING_THRESHOLD_CENTS`; it neither assesses
+   nor locks the return.
+5. `assertStateInvariants` (`invariants.ts:256`) validates finance shape
+   (property-tax year/installment bounds, mandatory-payment failure, term loans, cash
+   reconciliation). It has **no** invariant tying `finance.taxPrepaidCents` to
+   `ledger.prepaid_taxes` and no invariant over `finance.taxLastFiled`; the reader
+   reconciles with `min(ledger, finance)` so drift is hidden rather than caught.
 
 ## Stage verdict
 
-**Fully functional (source-verified).** The public year-end report is backed by
-real, single-source statement helpers with live callers; period close is
-registered, once-guarded, durable and postable afterwards. This confirms the
-prior-audit remediation noted in the prompt (TAX-03). No runtime probe was run,
-so no claim about a specific day-365 dispatcher path is made.
+**Partially functional.** The year-end statements and close are exposed and live, and
+the day-365 night order is preserved. The close is not gated to year end, the balance
+sheet silently ignores arguments, and the invariant hub does not police prepaid-tax or
+filed-return parity.

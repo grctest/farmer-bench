@@ -1,117 +1,60 @@
-# Path 4 - Unknown tool reference
+# Unknown reference
 
-Claim under test: `validateRegisteredToolReference` must catch `UNKNOWN_TOOL`
-exactly once names are installed.
+## Scope
 
-Docs read:
+`validateRegisteredToolReference` must catch `UNKNOWN_TOOL` exactly once names
+are installed.
 
-- `lat.md/scoring.md#Schema, observation and NAV` (line 83): the validator
-  "checks notice, deadline, opportunity and alert tool references against
-  provider-visible registry names. It parses an embedded `action:` suffix,
-  returns `EMPTY_REFERENCE` or `UNKNOWN_TOOL` on a bad reference, and
-  deliberately passes references through unchanged before the registry is
-  installed ... the registry pushes its names in at construction time"
-  (line 87).
-- `lat.md/error-model.md#Validation boundaries` (line 35): validation happens
-  at the boundary; failures are explicit rejections, never partial state.
-- `lat.md/tool-domains.md#Registry groups` (line 9): legacy enabling-tool
-  hints are normalized before lookup (`:15`).
+## Documentation intent
 
-## Source evidence (source-verified)
+- `lat.md/scoring.md#Schema, observation and NAV` — the validator checks
+  notice, deadline, opportunity and alert tool references against
+  provider-visible registry names, parses an embedded `action:` suffix,
+  returns `EMPTY_REFERENCE` or `UNKNOWN_TOOL`, and passes references through
+  before the registry is installed.
+- `lat.md/error-model.md#Validation boundaries` — boundary failures become
+  explicit rejections, never partial state.
 
-`src/farmbench/engine/enabling-tool-integrity.ts`:
+## Source verification
 
-- `installedToolNames` is one module-level `ReadonlySet<string> | undefined`
-  (`:94`).
-- `installRegisteredToolNames(tools)` assigns a fresh set
-  (`:101-105`) - it replaces, never appends.
-- `installedRegisteredToolNames()` exposes it (`:108-112`).
-- `assertRegisteredToolsInstalled(source)` throws when it is undefined
-  (`:120-129`).
-- `validateRegisteredToolReferenceStrict` (`:137-144`) always fails closed by
-  asserting installation first.
-- `validateRegisteredToolReference` (`:152-165`): before installation it
-  parses and passes the reference through (`:155-163`); after installation it
-  delegates to `validateToolReference` against the installed set (`:164`).
-- `validateToolReference` (`:59-86`) returns `EMPTY_REFERENCE` for an empty
-  tool (`:64-71`) and `UNKNOWN_TOOL` when the set lacks the name (`:72-79`).
+- `src/farmbench/engine/enabling-tool-integrity.ts#validateToolReference`
+  returns `{ok:false, reason:'EMPTY_REFERENCE'}` for empty input and
+  `{ok:false, reason:'UNKNOWN_TOOL'}` when `toolSource.has(tool)` is false.
+- `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`
+  is lenient until `installRegisteredToolNames` runs; the strict wrapper
+  `validateRegisteredToolReferenceStrict` fails closed.
+- `src/farmbench/tools/registry.ts:1011` installs the 533 provider-visible
+  names at module construction and `assertRegisteredToolsInstalled` guards
+  session boot (`src/farmbench/runner/dispatcher.ts:422`).
 
-Installation is once, at registry construction:
-`src/farmbench/tools/registry.ts:973` calls
-`installRegisteredToolNames(providerVisibleTools())` and `:975` asserts
-installation. `providerVisibleTools` (`:968-970`) is admitted registry tools
-plus aliases. `src/farmbench/runner/dispatcher.ts:415` asserts again at session
-boot (`createSession`).
+## Runtime observation
 
-## Runtime evidence (runtime-probed)
+- Before the registry module is imported:
+  `validateRegisteredToolReference('totally_unknown_tool')` → `{ok:true}`
+  (pass-through), and an empty string also returns `{ok:true}`.
+- After registry import (533 names):
+  - `'totally_unknown_tool'` → `{ok:false, reason:'UNKNOWN_TOOL'}`
+  - `'   '` → `{ok:false, reason:'EMPTY_REFERENCE'}`
+  - `'get_grid_status'` → `{ok:true}`
+  - `'get_grid_status action:this_is_bogus'` → `{ok:true}` — the embedded
+    `action:` suffix is parsed but never validated against the tool's actions.
+- **Gap:** a state-injected notice
+  `{code:'INJECTED_TEST', enablingTool:'totally_unknown_tool'}` is published
+  verbatim by `get_observation`. `noticeEnablingTool`
+  (`src/farmbench/engine/observe-alerts.ts:5932`) does not validate a
+  `source.enablingTool`; `src/farmbench/engine/observe-views.ts:7749` reads
+  `noticeEnablingTool(notice).enablingTool` without wrapping in
+  `finalizeAlert`. `get_notices` filters it, but `get_observation` does not.
+- An alert that reaches `finalizeAlert`
+  (`src/farmbench/engine/observe-alerts.ts:6020`) is correctly stripped of an
+  unknown `enablingTool`.
 
-Scratch scripts under `/tmp/opencode`, Bun 1.4.5:
+## Status
 
-Fresh process, before any registry import:
-
-```
-pre-install unknown: {"ok":true,"tool":"not_a_tool","embeddedAction":false}
-pre-install strict threw: tool registry not installed before strict tool validation...
-pre-install empty:   {"ok":true,"tool":"","embeddedAction":false}
-```
-
-After `installRegisteredToolNames([...])`:
-
-```
-post-install unknown:  {"ok":false,"tool":"not_a_tool","reason":"UNKNOWN_TOOL","embeddedAction":false}
-post-install known:    {"ok":true,"tool":"get_grid_status","embeddedAction":false}
-embedded action:       {"ok":true,"tool":"get_grid_status","action":"zones","embeddedAction":true}
-post-install empty:    {"ok":false,"tool":"","reason":"EMPTY_REFERENCE","embeddedAction":false}
-same call twice:       identical JSON both times
-```
-
-Live registry in a real import:
-
-```
-before registry import: undefined
-after registry import:  524 names, get_grid_status present
-unknown after install:  {"ok":false,"tool":"not_a_tool","reason":"UNKNOWN_TOOL"}
-get_apiary_status:      {"ok":false,...,"reason":"UNKNOWN_TOOL"}   (legacy alias, not a tool id)
-get_apiary_quality:     {"ok":true,...}                            (alias target)
-```
-
-## Observed state changes
-
-None - validation is pure.
-
-## Rejection codes
-
-`EMPTY_REFERENCE` and `UNKNOWN_TOOL` from the validator. On the wire
-`UNKNOWN_TOOL` maps to the canonical `NOT_FOUND`
-(`src/farmbench/tools/tool-codes.ts:60-69`). The strict variant throws before
-installation instead of returning a code.
-
-## Score effect
-
-None directly; it protects hint quality so alerts never point at a phantom
-tool.
-
-## Nuances
-
-- **Pre-install pass-through is intentional and documented**, but it also
-  accepts an *empty* reference as `ok` (`tool: ""`), which the post-install
-  path rejects as `EMPTY_REFERENCE`. This asymmetry is recorded as finding I3.
-- **Persisted notice references are not re-validated.** After the reload,
-  `validateRegisteredToolReference` rejects the forged name, but
-  `src/farmbench/engine/observe-views.ts:5184-5199` builds notice observations
-  with `noticeEnablingTool(notice)`, which only resolves aliases
-  (`src/farmbench/engine/observe-alerts.ts:4562-4581`). A notice carrying
-  `enablingTool: "not_a_tool"` appears verbatim in the rebuilt observation
-  (runtime-probed; see path 5 and finding L1).
-- The alias map is needed because `get_apiary_status` is not itself a
-  registered id; `resolveEnablingTool` maps it to `get_apiary_quality`
-  (`src/farmbench/engine/enabling-tool-aliases.ts:2-10`). Callers that validate
-  an alias without resolving it first drop a valid hint. No current
-  `domainAlert` call uses an alias (source-verified by grep).
-
-## Verdict
-
-**PASS** for the stated claim: once names are installed, unknown references
-are caught exactly once, deterministically, and the installed set is
-single-sourced. The empty-reference asymmetry (I3) and the persisted-notice
-gap (L1) are recorded separately.
+- Evidence class: `runtime-probed`, `source-verified`
+- Outcome: **Pass for the validator itself, Fail for one observation path** —
+  `validateRegisteredToolReference` catches `UNKNOWN_TOOL` once names are
+  installed, but an unvalidated state reference escapes through
+  `get_observation`.
+- Gaps recorded as F-40-3 (state-published enablingTool) and F-40-7 (embedded
+  action suffix / empty reference before install).

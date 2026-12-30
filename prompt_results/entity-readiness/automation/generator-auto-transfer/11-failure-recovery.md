@@ -1,48 +1,54 @@
-# Stage 11 - Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Verdict: Partially functional.**
+## Scope verdict
 
-Scenario: seed `gat-audit-2026`, ruleset `realism_v1`, standard opening, 365-day horizon. No runtime probe: each rejection is traced statically and is *not re-probed*.
+**Fully functional (source-verified)** for specific, non-destructive refusals
+and no cash/inventory minting. One Medium recovery-tool message defect F-02
+and two Low drift findings remain.
 
-## Trace
+## Failure matrix
 
-| Trace point | Reality | Exact source symbol(s) | Evidence class |
-|---|---|---|---|
-| Tool/schema | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `report_grid_outage`, `refuel_generator`, `get_power_status`/`get_automation_status`. | `src/farmbench/tools/registry/operations.ts`; `src/farmbench/tools/registry/infrastructure.ts` | source-verified |
-| Registration/availability predicate | Every refusal below happens inside an admitted tool (no placeholder/shadow entry); the dispatcher's phase/prerequisite gates add none for these tools. | `registry.ts#isAgentAdmitted` (962-964), `#availableToolsForState` (1054-1088) | source-verified |
-| Handler | Tool-level rejections and their data are listed below. | `operations.ts`; `infrastructure.ts` | source-verified |
-| Engine mutation | Every rejection returns the original state; no failed path mints cash, inventory or NAV. | `buyAutomationAsset` returns before line 192; `serviceAutomationAsset` returns before 515; `sellAutomationAsset` returns before 565; `reportGridOutage` returns before 306. | source-verified |
-| Scheduler/Night caller | Night failures are recorded in executions/notices, never thrown for this entity. | `automation.ts` 749-783, 820-835 | source-verified |
-| Persisted state/invariants | Failed calls leave state unchanged; the dispatcher envelope carries `stateHashBefore` when unchanged. | `runner/dispatcher.ts#invokeToolInternal` (973-994) | source-verified |
-| Observation | `get_power_status` reports availability, switch condition, reserve alert, last executions; condition alerts name `service_automation`. | `operations.ts` 1000-1041; `automation-assets.ts` 766-793 | source-verified |
-| Ledger/NAV settlement | No posting on any refusal. | As above. | source-verified |
+| Failure | Code / behaviour | Non-destructive | Recovery path | Evidence |
+|---|---|---|---|---|
+| Unknown asset kind | `UNKNOWN_PRODUCT` | yes (same state) | `get_automation_status.profiles` | source-verified |
+| Auto feeder without herd link | `VALIDATION_ERROR` | yes | supply `linkedId`/`herdId` | source-verified |
+| Unknown linked id | `UNKNOWN_ID` | yes | existing field/herd id | source-verified |
+| Duplicate generator | `PRECONDITION_FAILED` (reason `ALREADY_INSTALLED`) | yes | `sell_automation` then rebuy, or reuse | source-verified |
+| Scale not met | `SCALE_NOT_MET` | yes | `get_automation_status` scale basis | source-verified |
+| Asset cap (20) | `RECORD_CAP_EXCEEDED` | yes | `sell_automation` | source-verified |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line` | source-verified |
+| Rule with unknown kind | `VALIDATION_ERROR` | yes | allowed kinds list | source-verified |
+| Rule bound to wrong asset kind | `VALIDATION_ERROR` | yes | match `ruleKind` (`security`) | source-verified |
+| Two enabled rules on one asset | `VALIDATION_ERROR` + `conflictingRuleId` | yes | overwrite or cancel | source-verified |
+| Rule list cap (400) | `RECORD_CAP_EXCEEDED` | yes | cancel/overwrite | source-verified |
+| Unbound rule | execution `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | yes (notice only) | `set_automation` with `assetId`, `buy_automation`, `service_automation` | source-verified |
+| No power | execution `power_unavailable` + `POWER_UNAVAILABLE` | yes | `refuel_generator`/`buy_automation`; **F-02** | source-verified |
+| Worn-out switch (0%) | excluded by `assetForRule`; advisory says `service_automation` | yes | `service_automation` | source-verified |
+| Service at 100% | `PRECONDITION_FAILED` + `NO_REPAIR_NEEDED` | yes | none required | source-verified |
+| Service with no cash | `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line` | source-verified |
+| Outage report invalid days / already out | `VALIDATION_ERROR` / `PRECONDITION_FAILED` (`ALREADY_OUT`) | yes | 1..30 days or `extend` | source-verified |
+| Refuel tank full | `TANK_FULL` | yes | already full | source-verified |
+| Refuel no generator | `UNKNOWN_ID` | yes | `buy_automation` | source-verified |
+| Refuel unaffordable | `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line` | source-verified |
 
-## Failure-mode matrix
+## No failed automation mints inventory or cash
 
-| Failure | Exact code and data | Recovery path | Non-destructive |
-|---|---|---|---|
-| Scale not met | `SCALE_NOT_MET` with `minScale`/`scaleBasis`/`currentScale` | Not reachable for this asset (`minScale: 0`) | yes |
-| Cap exceeded | `RECORD_CAP_EXCEEDED` with `kind`, `capitalCents`, … but no `enablingTool` | `sell_automation` frees a slot, but the tool does not name it | yes |
-| Insufficient cash | `INSUFFICIENT_FUNDS` with capital but no `enablingTool` | `borrow_operating_line`, not named here | yes |
-| Duplicate purchase | `PRECONDITION_FAILED`, `reason: ALREADY_INSTALLED`, `enablingTool: get_automation_status` | read the installed asset | yes |
-| Unbound/advisory rule | Night `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | message names `set_automation`/`buy_automation` (GAT-08) | yes (notice only) |
-| No power | Night `power_unavailable` + `POWER_UNAVAILABLE` (twice, GAT-12) | message names refuel/buy; no `enablingTool` field | yes |
-| Worn-out switch | Night advisory (GAT-08) + condition alert `service_automation` | `service_automation` | yes |
-| Failed Night execution | Dispatcher classifies a thrown handler error; no throwing path exists for the switch effect. | retry / status | n/a |
-| Outage already reported | `PRECONDITION_FAILED`, `reason: ALREADY_OUT`, prior cause/remaining | wait, or `extend` - which the schema cannot express (GAT-02) | yes |
-| Refuel with no generator | `UNKNOWN_ID`, reason `no installed automatic-transfer generator` | buy/register a generator | yes |
-| Refuel with no cash | `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` | borrow | yes |
-| Service at full condition | `PRECONDITION_FAILED`, `reason: NO_REPAIR_NEEDED`, condition/fee | nothing needed | yes |
-| Sell at 0% condition | `PRECONDITION_FAILED` (proceeds 0) | `service_automation` first | yes |
+- Every `buyAutomationAsset` refusal returns the input state before the ledger
+  call; the only successful purchase moves cash out and equipment in.
+- Every `service_automation`, `sell_automation`, `set_automation`,
+  `report_grid_outage`, `refuel_generator` refusal returns the input state.
+- The Night automation effect for this asset returns the same state plus a
+  notice; it never mints inventory or cash.
+- The only cash *in* path is `sell_automation`, bounded by
+  `capitalCents * condition/100` (never more than the purchase price).
+- Fuel burn, maintenance and labour upkeep only debit cash.
 
 ## Findings
 
-### GAT-17 - Purchase refusals omit the recovery tool (Low)
-
-`buy_automation` publishes `minScale`, `currentScale` and `capitalCents`, but for `INSUFFICIENT_FUNDS` and `RECORD_CAP_EXCEEDED` it does not name an enabling tool (compare `refuel_generator`, which returns `enablingTool: borrow_operating_line` for insufficient cash). The duplicate refusal does name `get_automation_status`.
-
-- **Fix:** in `operations.ts` 741-762 add `enablingTool: 'borrow_operating_line'` for `INSUFFICIENT_FUNDS` and `enablingTool: 'sell_automation'` (or `get_automation_status`) for `RECORD_CAP_EXCEEDED`.
-- **Positive regression:** a 1,000,000¢-cash purchase refusal carries `enablingTool: borrow_operating_line`; a full inventory carries `sell_automation`.
-- **Negative regression:** the duplicate refusal still carries `get_automation_status`, and every refusal leaves `stateHashBefore === stateHash`.
-
-See also GAT-02 (outage schema), GAT-08 (worn-out guidance) and GAT-12 (power notices) for the recovery defects of this stage.
+- **F-02 (Medium):** `POWER_UNAVAILABLE` always names `refuel_generator` as the
+  enabling tool, even when the actual blocker is a worn-out transfer switch,
+  a missing generator, or load exceeding capacity.
+- **F-04 (Low):** `linkedId` accepted for farm-wide kinds; can split rule
+  resolution.
+- **F-05 (Low):** resale credits equipment only at proceeds, stranding book
+  value.

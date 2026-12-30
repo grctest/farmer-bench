@@ -1,48 +1,71 @@
-# Stage 9: Profit, invariants and repeatability
+# Stage 9 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable** (runtime not re-probed). Technical support and economics are reported separately. Evidence class: **source-verified** for static facts; **source-derived arithmetic** for the margin; no **runtime-probed** claim.
+## Question
+
+Can a fixed-seed year for `cheese` be reconciled through 9,000,000¢ capital, processing
+labour, spoilage and the 8,500¢/kg sale; do lines and stock persist across a second season;
+and are technical support and economics reported separately?
 
 ## Evidence matrix
 
-| Gate | Evidence | Symbol / line |
-|---|---|---|
-| Exposed | Build/process/status/dispose/sell tools all registered and provider-visible | `valueAddedToolEntries:85-326` |
-| Reachable | Prerequisite chain: buy dairy herd + parlor + water + cooler → collect milk kg lot → build cheese line → process → sell | `registry-livestock.ts:69-74,1589-1604`; `value-added-processing.ts:739-1190` |
-| Executed | Real mutations guarded and ledger-posted at every step | stages 2–5 |
-| Effective | NAV buckets include structures and inventory lots at booked value | `scoring.ts#collectRawSums:765-803,790-796` |
-| Observable | Status and alerts disclose capacity, batches, age, price, spoilage | stage 7 |
-| Settled | Balanced entries; cash recomputed from ledger after each mutation | `value-added-processing.ts:759-775,1086-1105,1333-1355`; `markets.ts:274-287` |
-| Repeatable | Second season: lines persist in `state.extendedSystems.valueAdded.lines`; daily capacity keyed by `yearIndex-day`; batch ids monotonic | `:669-678`, `:955-959`, `:1055-1063` |
-| Economics | Source-derived per-day margin negative at full capacity; no runtime year run | see arithmetic below |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Capital | `PROCESSING_LINES.cheese.capitalCents` 9,000,000; `modes.json` standard starting cash 10,000,000 | source-verified | the build consumes 90% of the Standard opening cash |
+| Processing labour | `labourMinutesPerKg` 18 × `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` 25 = 450¢/raw kg | source-verified | `processValueAddedBatch` posts `round(consumedKg × 18 × 25)` |
+| Processing energy / packaging | `energyCentsPerKg` 420; `PACKAGING_COST_CENTS_PER_KG` 3 | source-verified | total 870¢/raw kg (873¢ if packaged) |
+| Yield | `yieldRatio` 0.11 | source-verified | 120 kg raw → 13.2 kg cheese/day; 43,800 kg raw → 4,818 kg cheese/year at full capacity |
+| Sale | `salePriceCentsPerKg` 8,500; `finishedGoodPriceCentsPerKg` | source-verified | 112,200¢/day, 40,953,000¢/year at 100% capacity through `sell_product` (premium direct channels raise it) |
+| Raw milk cost (opportunity) | catalog `milk` 19¢/lb ≈ 41.9¢/kg; `milkCollectValueCents` | source-verified | ~5,027¢/day at 120 kg/day |
+| Gross margin | derived from the above | source-verified (arithmetic) | 65¢/raw kg over processing = 7,800¢/day; ~2,773¢/day after raw milk cost; ~1.01M¢/year at absolute full utilisation; ~11.2%/yr on 9M; payback ~8.9 years |
+| Spoilage | `advanceProcessingNight`, `SHELF_LIFE_SPOILAGE_SHARE = 0.6`, 60-day shelf life | source-verified | unsold finished cheese loses 60% of book value; disposal adds 2,500¢; a working cooler extends shelf life (1.5× ≤7°C) |
+| Persistence across year | `extendedSystems.valueAdded` has no year reset; absolute-day expiry ordinals; year-keyed `processedDayKey`; `lineHighWater`/`batchSequence` | source-verified | lines, batches, high-water marks and finished lots persist; a second season continues the same ids |
+| Invariants | `assertValueAddedState` in `assertStateInvariants` | source-verified | line/batch caps, unique ids, day bounds, per-line processed kg ≤ capacity, sequence ≥ highest live id |
+| Structure NAV | `computeNav` structures sum | source-verified | the 9M structure is counted once on both bases (par / 0.5 forced) |
+| Repeatability (2nd cycle) | same code path keyed by absolute day and monotone ids | source-verified | a second build on the same farm is refused (`ALREADY_INSTALLED`); a second batch after selling succeeds and increments `batchSequence` |
+| Full 365-day harness run | not executed | — | not runtime-probed (no authorization) |
 
-## Complete trace
+## Economics — source arithmetic (not a fixed-seed run)
 
-- **Public tool / action & schema:** full surface from stages 1–8; no single "run season" tool — a 365-day loop is driven by the provider/day clock (`lat.md/tools.md#Dispatcher sessions`, `lat.md/simulation.md#Phase clock`).
-- **Registration & availability:** as above; `TOOL_REGISTRY` assembled once with duplicate guard (`registry.ts:908-912`).
-- **Handler / engine mutation:** build posts capital and appends structure + line (`:739-813`); process consumes raw lot and posts labour/energy (`:887-1190`); Night ages/spoils (`:1196-1305`); sale settles at engine price (stages 5); disposal removes expired lot/batch (`:1308-1382`).
-- **Scheduler / Night caller:** `runNightDomainPasses:533` (processing) and `:535` (postharvest); `runTick` advances the clock then runs systems and invariants (`tick.ts:83-120`).
-- **Persisted state & invariants:** `assertValueAddedState` caps lines ≤6 and batches ≤24, validates ids/day/sequence (`invariants-extra.ts:958-1009`); `assertUnique` on structures and inventory ids (`invariants.ts:1370-1377`); `runTick` runs `assertSummaryInvariants` each tick and full `assertStateInvariants` on the Night-close cadence (`tick.ts:105-118`). Lots, shelf-life stamps and cash therefore survive a tick unless an invariant throws.
-- **Observation / alert:** stage 7.
-- **Ledger / NAV settlement:** inventory lots valued at `lot.valueCents` and structures at condition/resale basis (`scoring.ts:771-796`); processing cost capitalised into finished lot value (`:1047-1048`); sale books `inventory → cash`; spoilage books `inventory → losses`; disposal books disposal cost. No double count: pledged lots keep one inventory NAV (`lat.md/scoring.md#NAV and outcomes`).
-- **Exact source symbol:** `src/farmbench/engine/scoring.ts#collectRawSums`, `#computeNav`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState`.
+Assumptions: the agent runs the line at the 120 kg/day raw capacity for every day of the
+365-day horizon and sells all 13.2 kg/day of cheese at the 8,500¢/kg register.
 
-## Source-derived economics (not a runtime result)
+| Line item | Per day | Per year (365) |
+|---|---:|---:|
+| Raw milk drawn | 120 kg | 43,800 kg |
+| Cheese minted (0.11) | 13.2 kg | 4,818 kg |
+| Revenue at 8,500¢/kg | 112,200¢ | 40,953,000¢ |
+| Labour (120 × 18 × 25) | 54,000¢ | 19,710,000¢ |
+| Energy (120 × 420) | 50,400¢ | 18,396,000¢ |
+| Processing cost | 104,400¢ | 38,106,000¢ |
+| Gross margin over processing | 7,800¢ | 2,847,000¢ |
+| Raw milk opportunity cost (≈41.9¢/kg) | 5,027¢ | 1,835,000¢ |
+| Net margin after raw milk cost | ≈2,773¢ | ≈1,012,000¢ |
+| Capital | — | 9,000,000¢ |
+| Return on the line capital | — | ≈11.2%/yr |
+| Payback at 100% utilisation | — | ≈8.9 years |
 
-At full 120 kg/day capacity, with catalog milk at 42¢/lb (`catalog/data/products/livestock.json:67-72`) and the kg booking conversion (`registry-livestock.ts:1925-1930`):
+- The line is **not economically recoverable within one 365-day season**; the 9M capital is
+  recovered only against terminal NAV (holding par, forced-liquidation haircut 0.5 = 4.5M).
+- Reaching 120 kg/day requires about 4–5 dairy cows (catalog `daily_product_units_per_head`
+  25) plus housing, feed, a bulk tank and parlor — extra capital and cash cost not included.
+- The margin is very sensitive to the milk grade discount and to whether a premium direct
+  channel is used (22% premium = 10,370¢/kg; that would rebuild the margin).
+- This is source-derived arithmetic, not a fixed-seed result.
 
-| Item | cents/day |
-|---|---:|
-| Raw milk value (120 kg × 2.2046 lb/kg × 42¢) | ≈ 11,111 |
-| Labour (120 kg × 18 min × 25¢/min) | 54,000 |
-| Energy (120 kg × 420¢/kg) | 50,400 |
-| **Total booked cost** | **≈ 115,511** |
-| Output (120 × 0.11 = 13.2 kg × 8,500¢/kg) | **112,200** |
-| **Net operating margin** | **≈ −3,311** |
+## Repeatability and persistence (source)
 
-The finished lot is booked at `consumedValueCents + totalCostCents` (`:1047-1048`), i.e. ≈ 115,511¢, while the sale realises 112,200¢, so a conforming full-capacity sale *reduces* NAV by ≈ 3,311¢. A hypothetical 365-day full-capacity year is ≈ −1,208,515¢ before herd/parlor upkeep, spoilage (60% haircut past 60 days) and the 9,000,000¢ capital tie-up. This contradicts the source comment claiming a "modest margin when the line is run well" (`:51-54`) and is recorded as **F-05 (Medium)**. It is source arithmetic only: real milk availability is governed by lactation/herd state, and no fixed-seed season was executed.
+- `buildProcessingLine` refuses a second cheese line (`ALREADY_INSTALLED`); a second cycle
+  requires the existing line, and the structure cannot be sold while the line is installed.
+- Finished batches are pruned from the active list when their output lot is gone, while
+  `batchSequence` remains high-water, so a later batch gets a fresh id.
+- The shipped code has no year-boundary reset of `valueAdded`; `advanceProcessingNight` and
+  `finishedGoodSaleGate` compare absolute day ordinals, so a batch made near the year boundary
+  ages correctly into the next year.
 
-## Notes
+## Status
 
-- **Technical support:** yes — every stage has a live caller and balanced settlement; the loop is source-verifiable end to end.
-- **Economic result:** not established. Neither generic reference profitability nor one seed was probed; source arithmetic points to a slightly negative operating margin at full capacity.
-- **Repeatability:** structurally supported (persistent `lines`, `batchSequence` high-water mark, day-keyed capacity), but unproven across a year boundary because no runtime run was performed. A same-day decommission + rebuild id collision is a defensive hazard inside F-01's fix.
+- **Technical support: fully functional (source-verified).**
+- **Economic result: marginal at full utilisation; not viable as a one-season investment on
+  the Standard opening.** Not runtime-probed.
+- Evidence class: `source-verified` for all statements; no dispatcher probe executed.
+

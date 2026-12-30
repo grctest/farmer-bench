@@ -1,41 +1,100 @@
-# Verification and limits — irrigation window, stage weights and energy
+# Verification
 
-## What was checked (source-first)
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe was executed and no live model provider was used.
 
-Read first, as required: all relevant non-test `lat.md/*.md` docs (`land-water.md`, `catalog-domains.md`, `weather.md`, `crops.md`, `information-programs.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus the rest of the focused set), root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used to establish status.
+## 1. Prompt anchor resolution
 
-Source files read/traced (current tree):
-- `src/farmbench/catalog/water.ts` (`#loadWaterCatalog`, `#waterSourceDroughtAvailability`, `#waterSourceCostCents`, `#waterSourceDailyCapacityLpm`, `#selectWaterSource`) and `catalog/data/water/water.json` (exactly two sources: `domestic_well` well/150 LPM/25 ML/1.8 kWh per ML/12 ¢; `river_surface_right` surface/420 LPM/80 ML/0.9 kWh per ML/11 ¢, reliability 92%/75%).
-- `src/farmbench/engine/water-rights.ts` (all named symbols: stage weights/window, volume/energy/tariff, feasibility codes, right acquisition/defaults, hazards, setbacks, VRI caller-input handling, settlement, budget view, priority advisory, frost guard).
-- `src/farmbench/engine/weather.ts#cropCoefficient`, `#CROP_COEFFICIENT_STAGE_BANDS`; `engine/soil.ts#waterStress`; `engine/yield.ts#waterStressFactor` (advisory); `engine/agronomy.ts#etWaterQualityCounterfactual`, `#etWaterQualityFactor`, live water-stress caller.
-- `src/farmbench/engine/water-operations.ts` (`#advanceWaterOpsNight`, `#setDrainageOutlet`, `#frostHarvestGateForField`, `#waterOpsAlerts`; Night caller `engine/labor-system.ts:546`).
-- `src/farmbench/engine/tile-drainage.ts` (`#tileDrainageForSoilWater`, `#effectiveDrainageCoefficientMmPerDay`, `#drainedWaterloggingFactor`, `#drainageTrafficabilityGain`, `#setOutletBlocked`), `engine/agronomy-field-weather.ts:312`, `engine/soil.ts` drainage write.
-- `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#WATER_REJECTION_SENTENCES`, `#waterRejectionEnablingTool`; `engine/observe.ts`, `tools/registry/observability.ts:635` (`get_field_status` → `fieldWaterBudgetView`).
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `engine/state/invariants-sensing-marketing-water.ts#assertWater`, `engine/crop-completion.ts:1769–1773`.
-- `src/farmbench/tools/registry/water.ts#waterToolEntries`, `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`, `tools/registry/field-work.ts`, `tools/registry/crop-animal-expansion.ts`, `tools/registry/water-operations.ts`, `tools/registry/infrastructure.ts#repair_burst_pipe`, `tools/registry/community.ts`, `tools/registry.ts#TOOL_REGISTRY/#providerVisibleTools/#availableToolsForState`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts` (via docs), `engine/variable-irrigation.ts`, `engine/sensor-irrigation.ts`.
+| Anchor (`src/...#symbol`) | File | Symbol | Exported | Non-test occurrences in `src/` | Live caller? | Evidence |
+|---|---|---|---|---|---|---|
+| `catalog/water.ts#loadWaterCatalog` | yes | yes | yes | 4 | yes (catalog loader) | source-verified |
+| `catalog/water.ts#waterSourceReliableFlowLpm` | yes | yes | yes | 5 | yes (`get_water_status`, `buy_water_right`, `waterSourceDailyCapacityLpm`) | source-verified |
+| `catalog/water.ts#waterSourceDroughtAvailability` | yes | yes | yes | 6 | yes (price, selection, capacity, `droughtAvailabilityForSource`) | source-verified |
+| `catalog/water.ts#waterSourceCostCents` | yes | yes | yes | 5 | yes (selection, observation, status) | source-verified |
+| `catalog/water.ts#selectWaterSource` | yes | yes | yes | 5 | yes (`get_water_status`, observation projection) | source-verified |
+| `engine/water-rights.ts#acquireWaterRight` | yes | yes | yes | 3 | yes (`buy_water_right`) | source-verified |
+| `engine/water-rights.ts#wellCapacityMm` | yes | yes | yes | 5 | yes (feasibility, settlement, status, observation) | source-verified |
+| `engine/water-rights.ts#checkIrrigationFeasibility` | yes | yes | yes | 4 | yes (order gate, observation probe) | source-verified |
+| `engine/water-rights.ts#irrigationVolumeLitres` | yes | yes | yes | 2 | yes (settlement, `irrigationEnergyKwh`) | source-verified |
+| `engine/water-rights.ts#irrigationEnergyCostCents` | yes | yes | yes | 3 | yes (settlement, status projection) | source-verified |
+| `engine/water-rights.ts#irrigationStageWeight` | yes | yes | yes | 2 | yes (settlement, window advice) | source-verified |
+| `engine/water-rights.ts#irrigationWindowAdvice` | yes | yes | yes | 8 | yes (status, field status, observation, settlement keys) | source-verified |
+| `engine/water-rights.ts#frostPlantingGate` | yes | yes | yes | 5 | yes (planting order, observation) | source-verified |
+| `engine/water-rights.ts#frostProtectionOutcome` | yes | yes | yes | 3 | yes (`advanceWaterOpsNight`) | source-verified |
+| `engine/water-rights.ts#winterisationStatus` | yes | yes | yes | 8 | yes (tools, Night, observation) | source-verified |
+| `engine/water-rights.ts#burstPipeOutcome` | yes | yes | yes | 5 | yes (Night, charges, repair tool) | source-verified |
+| `engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS` | yes | yes | yes | 6 | yes (Night charge, repair, winterisation status) | source-verified |
+| `engine/water-rights.ts#fieldWaterSetbackCheck` | yes | yes | yes | 4 | yes (order gate, settlement) | source-verified |
+| `engine/water-rights.ts#fieldWaterBudgetView` | yes | yes | yes | 2 | yes (`get_field_status`) — **live reader**, not advisory-dead | source-verified |
+| `engine/water-rights.ts#frostGuardActiveOn` | yes | yes | yes | 4 | yes (water ops Night, observation) — **live reader** | source-verified |
+| `engine/water-rights.ts#pipeBurstIrrigationGate` | yes | yes | yes | **1 (declaration only)** | **no** | source-verified |
+| `engine/variable-irrigation.ts#setVariableIrrigation` | yes | yes | yes | 3 | yes (`set_variable_irrigation`) | source-verified |
+| `engine/sensor-irrigation.ts#sensorIrrigationAdvice` | yes | yes | yes | 4 | yes (`schedule_irrigation`) | source-verified |
+| `engine/water-operations.ts#advanceWaterOpsNight` | yes | yes | yes | 4 | yes (agronomy Night, labor Night) | source-verified |
+| `tools/registry/water.ts#waterToolEntries` | yes | yes | yes | 3 | yes (registry assembly) | source-verified |
+| `engine/tile-drainage.ts#tileDrainageForSoilWater` | yes | yes | yes | 4 | yes (`agronomy-field-weather`, drainage night) | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | yes | — | yes | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 34 | yes | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 | yes | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 | yes | source-verified |
+| `engine/weather.ts#cropCoefficient` | yes | yes | yes | 3 | yes (live yield water channel) | source-verified |
+| `engine/water-rights.ts#fieldSetbackDistancesFromFeatures` | yes | yes | yes | 3 | yes (`set_field_setbacks`, gate) | source-verified |
+| `engine/community.ts#waterSetbackGate` | yes | yes | yes | 3 | yes (community tool) | source-verified |
+| `engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes | 3 | yes (named settlement diagnostic) | source-verified |
 
-Call-graph checks: `grep` for every named helper confirmed a live caller or confirmed advisory/no-caller status. Registry checks: each water tool name occurs exactly once; duplicate names are asserted impossible at construction (`registry.ts:908–917`); placeholder/agentSafe filtering (`#isAgentAdmitted`) and phase/state gates (`#availableToolsForState`) were verified. Schema checks: required-argument alternatives for `buy_water_right`/`irrigate_field` and alias normalization (`#normalizeToolArgKeys`) were verified through `registry.ts` and `input-schema-fallbacks.ts`.
+Summary: 34 anchors checked, 0 missing files, 0 missing symbols, 0 unexported, **1 zero-caller
+anchor** (`pipeBurstIrrigationGate`, IEW-07).
 
-## Not run
+## 2. Advertised vs live helpers
 
-- No `bun test`, `npm test`, check chain, CI or test harness of any kind (operator prohibition).
-- No live model provider / LLM API invocation.
-- No fixed-seed dispatcher probe (no explicit operator authorization). Runtime behavior was **not re-probed**; no claim in this report asserts dispatcher success. Persona record remains declared only: seed `1`, default ruleset, `standard` opening, 365-day horizon.
-- No committed artifact (manifest, golden, reference-year JSON) was used as proof that today's source behaves identically; prior reports were read only as historical leads.
+| Helper | Live production caller | Result |
+|---|---|---|
+| `yield.ts#waterStressFactor` | none (exported, advisory only) | **confirmed advisory** — matches IEW-03 doc fix |
+| `timing-curves.ts#lodgingLossFactor` | none (advisory, used by validity/tests) | confirmed advisory |
+| `soil.ts#waterStress` | `agronomy.ts` (legacy water-quality channel) + `automation.ts` | live |
+| `water-rights.ts#fieldWaterBudgetView` | `observability.ts` (get_field_status) | **live reader** (IEW-03 resolved) |
+| `water-rights.ts#frostGuardActiveOn` | `water-operations.ts`, `observe-views.ts` | **live reader** (IEW-03 resolved) |
+| `water-rights.ts#applyWinteriseCompletion` | `registry-work-orders.ts`, `crop-completion.ts` | **live** (doc-drift note confirmed) |
+| `water-rights.ts#pipeBurstIrrigationGate` | none | dead wrapper; `applyBurstFromField` is the real gate (IEW-07) |
+| `water-rights.ts#setDrainageOutlet` | `registry/water-operations.ts` | live (block/unblock via `setDrainageBlocked`) |
+| `tile-drainage.ts#setOutletBlocked` | `water-operations.ts#setDrainageBlocked` | live |
 
-## Evidence classes used
+## 3. `lat.md` references
 
-| Class | Use in this report |
-|---|---|
-| source-verified | All stage verdicts, arithmetic, call graph, registry/schema checks and all four findings |
-| committed-artifact | none |
-| runtime-probed | none (explicitly skipped) |
-| historical | Prompt notes IEW-01/02/03, WF-01/02, RESOLVED-5/6; prior report finding IDs — all cross-checked against source before being labelled resolved/open |
+Read in full (non-test): `lat.md/land-water.md`, `catalog-domains.md`, `weather.md`, `crops.md`,
+`information-programs.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`,
+`tool-plumbing.md`, plus root `README.md` and `CHANGELOG.md`. No unresolved `lat.md` path was cited by
+the prompt. Documentation drift found: `pipeBurstIrrigationGate` is described as the physical gate but
+has no caller (IEW-07).
 
-## Confidence and limits
+## 4. Tool registration / surface checks (read-only metadata inspection)
 
-- High confidence on all formulas, constants, codes and call-graph claims (direct symbol reads).
-- High confidence on the two Medium findings (IEW-01, WATER-A) and the two Low findings (IEW-02, WF-01).
-- Economic viability is **Not verifiable** without an authorized seeded 365-day run; source arithmetic only shows energy is negligible and that a right purchase is ~30–400× a whole season's energy bill.
-- A source-only audit can establish a defect or an impossibility but cannot prove that a dispatcher path succeeds; no such claim is made here.
-- No file outside `prompt_results/entity-readiness/water/irrigation-window-and-energy/` was written.
+`bun -e` was used once to project `inputSchema`/`validationInputSchema` property keys from
+`TOOL_REGISTRY` (no dispatch, no state mutation, no provider). Results:
+
+| Tool | Registered once | Phase | Domain | Provider schema keys (relevant) | Reachable |
+|---|---|---|---|---|---|
+| `get_water_status` | yes | `*` | water | `cursor,days,from_day,limit,mode,to_day,year_index,zone_id` — **no `plannedMm`, no `plannedAcres`** | yes (read-only) |
+| `buy_water_right` | yes | `M/A/E` | water | `fieldId,field_id,sourceId,source_id,source,years,acres,allowCapacityRegression,...` | yes |
+| `test_well` | yes | `M/A/E` | water | `wellId,well_id,fieldId,field_id` | yes |
+| `set_field_setbacks` | yes | `M/A/E` | water | domain-wide closed validation schema | yes |
+| `irrigate_field` | yes | `M/A/E` | field_work | `mm,depthMm,depth_mm,fieldId,zoneId,zones,uniformityPct,growthStage,machine_id,operator,...` | yes |
+| `winterise_irrigation` | yes | `M/A/E` | field_work | `field_id` (+ `machine_id,operator_id`) | yes |
+| `inspect_pivot` | yes | `*` | field_work | `fieldId,field_id,uniformityPct,uniformity_pct,service` | yes |
+| `manage_water_ops` | yes | `M/A/E` | water | `action,verb,fieldId,herdId,mode,targetDay,forecastMinC,...` | yes |
+| `schedule_irrigation` | yes | `M/A/E` | field_work | `fieldId,field_id,mm` | yes |
+| `set_variable_irrigation` | yes | `M/A/E` | field_work | `fieldId,field_id,rates,VRI,vri` | yes |
+| `schedule_fertigation` | yes | `M/A/E` | field_work | `fieldId,mm,productId,rateLbPerAcre` | yes |
+| `get_winterisation_status` | yes | `*` | operations | read-only | yes |
+| `repair_burst_pipe` | yes | `M/A/E` | operations | `fieldId,field_id` | yes |
+| `get_drainage_status` | yes | `*` | operations | `fieldId,field_id` | yes |
+| `repair_tile` | yes | `M/A/E` | operations | `fieldId,field_id` | yes |
+
+All are `additionalProperties:false` at validation time. No duplicate tool name exists (the registry
+throws on duplicate names at module load, `tools/registry.ts#TOOL_BY_NAME`).
+
+## 5. What was not verified
+
+- No fixed-seed 365-day dispatcher run, so business-end behaviour (order activation → completion →
+  ledger → year boundary) is **source-verified, not runtime-probed**.
+- Entity profitability and yield response were not simulated.

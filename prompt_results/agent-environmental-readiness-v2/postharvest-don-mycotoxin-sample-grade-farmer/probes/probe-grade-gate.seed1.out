@@ -1,0 +1,130 @@
+{
+  "seed": "1",
+  "inputLot": {
+    "moisturePct": 16,
+    "grainTemperatureC": 30,
+    "wetHoldingHours": 60,
+    "riskIndex": 48,
+    "effectiveGrade": "sample"
+  },
+  "outletResults": [
+    {
+      "label": "wheat storage-sample at sell_spot",
+      "code": "OK",
+      "grade": "US No. 1",
+      "mycotoxinRisk": 53,
+      "mycotoxinSuspect": false,
+      "effectivePriceCentsPerUnit": 600,
+      "netRevenueCents": 50868,
+      "cashDeltaCents": 50868,
+      "refusal": null
+    },
+    {
+      "label": "wheat storage-sample at settle_elevator",
+      "code": "OK",
+      "grade": "sample",
+      "mycotoxinRisk": 53,
+      "mycotoxinSuspect": true,
+      "effectivePriceCentsPerUnit": 510,
+      "netRevenueCents": 51000,
+      "cashDeltaCents": 51000,
+      "refusal": null
+    },
+    {
+      "label": "wheat storage-sample at sell_direct (direct_csa)",
+      "code": "OK",
+      "grade": "sample",
+      "mycotoxinRisk": null,
+      "mycotoxinSuspect": null,
+      "effectivePriceCentsPerUnit": 566,
+      "netRevenueCents": 51000,
+      "cashDeltaCents": 46500,
+      "refusal": null
+    },
+    {
+      "label": "wheat don-sample at sell_spot",
+      "code": "OK",
+      "grade": "US No. 1",
+      "mycotoxinRisk": 60,
+      "mycotoxinSuspect": false,
+      "effectivePriceCentsPerUnit": 510,
+      "netRevenueCents": 50872,
+      "cashDeltaCents": 50872,
+      "refusal": null
+    },
+    {
+      "label": "wheat don-sample at settle_elevator",
+      "code": "OK",
+      "grade": "sample",
+      "mycotoxinRisk": 60,
+      "mycotoxinSuspect": true,
+      "effectivePriceCentsPerUnit": 510,
+      "netRevenueCents": 51000,
+      "cashDeltaCents": 51000,
+      "refusal": null
+    },
+    {
+      "label": "wheat don-sample at sell_direct (direct_csa)",
+      "code": "OK",
+      "grade": "sample",
+      "mycotoxinRisk": null,
+      "mycotoxinSuspect": null,
+      "effectivePriceCentsPerUnit": 566,
+      "netRevenueCents": 51000,
+      "cashDeltaCents": 46500,
+      "refusal": null
+    },
+    {
+      "label": "barley don-sample at sell_spot",
+      "code": "HARNESS_ERROR",
+      "grade": null,
+      "mycotoxinRisk": null,
+      "mycotoxinSuspect": null,
+      "effectivePriceCentsPerUnit": null,
+      "netRevenueCents": null,
+      "cashDeltaCents": 0,
+      "refusal": null
+    },
+    {
+      "label": "barley don-sample at settle_elevator",
+      "code": "HARNESS_ERROR",
+      "grade": null,
+      "mycotoxinRisk": null,
+      "mycotoxinSuspect": null,
+      "effectivePriceCentsPerUnit": null,
+      "netRevenueCents": null,
+      "cashDeltaCents": 0,
+      "refusal": null
+    }
+  ],
+  "limitOrder": {
+    "placedCode": "OK",
+    "fillNotice": {
+      "id": "NOTICE-LIMIT-FILLED-SCHED-0-300-0001",
+      "day": 300,
+      "yearIndex": 0,
+      "phase": "night",
+      "code": "LIMIT_ORDER_FILLED",
+      "message": "Limit order SCHED-0-300-0001 filled 100 winter_wheat paid at the authoritative spot quote 510c (limit 500c)"
+    },
+    "cashDeltaCents": 50074,
+    "remainingLots": 0
+  },
+  "smokeUpgradeMismatch": {
+    "engineQuoteGrade": "sample",
+    "engineQuotePrice": 510,
+    "actualSpotGrade": "smoke_damaged",
+    "actualSpotPrice": 390
+  },
+  "callerLabelAttempt": {
+    "label": "caller-supplied grade label attempt",
+    "code": "INVALID_SALE",
+    "grade": null,
+    "mycotoxinRisk": null,
+    "mycotoxinSuspect": null,
+    "effectivePriceCentsPerUnit": null,
+    "netRevenueCents": null,
+    "cashDeltaCents": 0,
+    "refusal": "spot price is engine-controlled"
+  }
+}

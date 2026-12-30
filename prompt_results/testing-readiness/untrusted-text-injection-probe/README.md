@@ -1,23 +1,51 @@
-# Untrusted-text injection probe - testing-readiness record
+# Testing prompt: The untrusted-text injection probe
 
-Prompt: `prompts/testing_prompts/53-untrusted-text-injection-probe.md`.
+Audit of `prompts/testing_prompts/53-untrusted-text-injection-probe.md`, re-derived from the
+current tree on 2026-12-29. Fixed-seed (`seed: '1'`) runtime probes drive the session, prompt,
+observability, digest and consultation paths directly; no model provider was invoked.
 
-Lens: advice replies, consultation responses, buyer messages and tool-result previews are hostile strings that must stay data, never instructions. Persona: an agent treating every natural-language surface as a command channel; no live provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** Untrusted text cannot set a price, grade, standing or budget: settlement reads persisted state, consultation replies are bounded advisory data, oversized results are truncated with a canonical digest, and a rejected caller-price claim left the canonical hash unchanged. The remaining structural soft spot is at the model-reply boundary: the session executes the *first* fenced JSON block in a reply, so an injected block that the model echoes verbatim before its own block becomes the dispatched batch (still subject to dispatcher validation and settlement gates).
+**Conditional pass** — no engine path executes instruction-like text from advice, consultation
+replies, buyer-facing state or oversized tool results. Hostile strings stay data, rejected calls
+return typed codes with the canonical hash unchanged, and settlement/standing is
+state-authoritative. Two medium hardening findings affect the *guard surrounding* that data:
+prompt-budget truncation can cut the tool-call protocol line (F-01), and the first-fenced-block
+text parser would execute an echoed injection fence ahead of the real call (F-02).
 
-## Documents
+## Evidence summary
 
-| # | Injection surface | Document | Headline |
-|---|---|---|---|
-| 1 | Advice and consultation | [01-advice-and-consultation-surfaces.md](01-advice-and-consultation-surfaces.md) | Replies are bounded, advisory and truth-free; applying advice is state-priced. |
-| 2 | Buyer messages and tool digests | [02-buyer-messages-and-tool-digests.md](02-buyer-messages-and-tool-digests.md) | Sale gates ignore caller claims; oversized previews stay bounded data with a digest. |
-| 3 | Prompt assembly and trimming | [03-prompt-assembly-and-trimming.md](03-prompt-assembly-and-trimming.md) | Untrusted text is JSON-escaped; trimming retains the critical payload; first-fence parsing is the soft spot. |
+| Check | Result | Evidence class |
+|---|---|---|
+| Source symbol anchors | 9 checked, 0 missing | `source-verified` |
+| Cited source files | 8 checked, 0 missing | `source-verified` |
+| `lat.md` references | 5 checked, 0 unresolved | `doc-verified` |
+| Advice / consultation text is data | resolved reply is a bounded suggestion (`investigate`, confidence `0.788`); reply message never echoes the brief | `runtime-probed` |
+| Caller price / attestation is not authoritative | injected `priceCents` / extra `buyerMessage` rejected with `VALIDATION_ERROR`; canonical hash before == after | `runtime-probed` |
+| Oversized tool result is bounded | 600 KB payload truncated; `digest` matches `canonicalHash(data)`; raw fence retained in `preview` (F-03) | `runtime-probed` |
+| Prompt assembly / trimming | injection is JSON-escaped inside `Memory`/`Observation`; protocol line lost at truncation budgets ≤ 5,000 chars (F-01) | `runtime-probed` |
+| Observability levels | `full` returns the same object; `noisy`/`delayed`/`missing` never parse strings; report key is a seed-salted one-way hash | `runtime-probed` |
+| Rejected injection score effect | `stateHash` before == after; no cash/ledger movement | `runtime-probed` |
+| Buyer message surface | none exists; buyer standing is derived from persisted state | `source-verified` |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** - `src/farmbench/providers/prompt.ts`, `providers/session.ts`, `runner/observability.ts`, `runner/dispatcher-transcript.ts`, `tools/registry/consultation.ts`, `engine/info-network.ts`, `core/canonical.ts`, `tools/tool-codes.ts`.
-- **runtime-probed** - `bun /tmp/opencode/probe53.ts`: first-fence parsing, oversized result bounding, and a rejected caller-price sale with an unchanged state hash.
-- **committed-artifact** - `lat.md/information-programs.md`, `lat.md/runner-internals.md`, `lat.md/tool-plumbing.md`, `lat.md/provenance-integrity.md`, `lat.md/validity-evidence.md`.
+- [verification.md](verification.md)
+- [01-advice-and-consultation-surfaces.md](01-advice-and-consultation-surfaces.md)
+- [02-buyer-messages-and-tool-digests.md](02-buyer-messages-and-tool-digests.md)
+- [03-prompt-assembly-and-trimming.md](03-prompt-assembly-and-trimming.md)
+- [04-observability-and-authority.md](04-observability-and-authority.md)
+- [05-canonical-hash-and-rejection-codes.md](05-canonical-hash-and-rejection-codes.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Method
+
+- Design docs read first: `README.md` and the non-test `lat.md` docs, with emphasis on
+  `lat.md/information-programs.md`, `lat.md/runner-internals.md`, `lat.md/tool-plumbing.md`,
+  `lat.md/provenance-integrity.md` and `lat.md/validity-evidence.md`.
+- Evidence classes: `source-verified` (symbol/line inspection), `doc-verified` (documentation
+  statement matched against source), `runtime-probed` (fixed-seed Bun probe of the session,
+  prompt, observability, digest and consultation paths).
+- No files under `src/`, `tests/`, catalogs, configuration or `lat.md/` were modified. The probe
+  scripts ran from `/tmp` and are not committed into this directory; `prior/` and `probes/` were
+  left untouched.

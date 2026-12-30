@@ -1,0 +1,204 @@
+{
+  "seed": "1",
+  "stage1": {
+    "empty": {
+      "code": "OK",
+      "data": {
+        "hazards": 0,
+        "ppeStock": 0,
+        "ppe": {
+          "eligibleWorkers": 0,
+          "factor": 1,
+          "lines": []
+        },
+        "heatFactor": 1,
+        "strainExposure": [],
+        "enablingTool": "buy_ppe",
+        "requiredCertifications": [
+          "sprayer_applicator",
+          "cdl",
+          "equipment_training",
+          "wps_handler"
+        ],
+        "workers": [],
+        "recentNotices": []
+      }
+    },
+    "afterHire": {
+      "code": "OK",
+      "workers": [
+        {
+          "id": "W-1",
+          "role": "operator",
+          "certifications": []
+        }
+      ],
+      "strainExposure": [
+        {
+          "workerId": "W-1",
+          "temperatureC": 11.6,
+          "heatFactor": 1,
+          "ppeFactor": 1,
+          "strainRate": 0.00016
+        }
+      ],
+      "ppe": {
+        "eligibleWorkers": 1,
+        "factor": 1,
+        "lines": []
+      }
+    },
+    "afterPpe": {
+      "ppe": {
+        "eligibleWorkers": 1,
+        "factor": 0.8,
+        "lines": [
+          {
+            "ppeId": "gloves",
+            "quantity": 1,
+            "allocated": 1
+          }
+        ]
+      },
+      "ppeStock": 1,
+      "strainExposure": [
+        {
+          "workerId": "W-1",
+          "temperatureC": 11.6,
+          "heatFactor": 1,
+          "ppeFactor": 0.8,
+          "strainRate": 0.00012800000000000002
+        }
+      ]
+    },
+    "exposureDay1": {
+      "code": "OK",
+      "exposure": {
+        "workerId": "W-1",
+        "temperatureC": 9.6,
+        "heatFactor": 1,
+        "ppeFactor": 0.8,
+        "strainRate": 0.00012800000000000002
+      },
+      "incidents": 0,
+      "capacityOwnerHours": {
+        "ownerHoursBudget": 10,
+        "ownerHoursUsed": 0,
+        "ownerHoursCap": 12,
+        "ownerOvertimeMultiplier": 1.5,
+        "ownerOvertimeHours": 0,
+        "remainingHours": 12,
+        "remainingSustainableHours": 10,
+        "projectedHoursAfterBinding": 2
+      }
+    }
+  },
+  "stage2": {
+    "thresholdC": 32,
+    "hotDayCount": 25,
+    "hottestTen": [
+      {
+        "day": 143,
+        "tMaxC": 41,
+        "heatFactor": 1.72
+      },
+      {
+        "day": 150,
+        "tMaxC": 40.5,
+        "heatFactor": 1.6800000000000002
+      },
+      {
+        "day": 151,
+        "tMaxC": 39.6,
+        "heatFactor": 1.608
+      },
+      {
+        "day": 136,
+        "tMaxC": 38.7,
+        "heatFactor": 1.5360000000000003
+      },
+      {
+        "day": 159,
+        "tMaxC": 38.5,
+        "heatFactor": 1.52
+      },
+      {
+        "day": 96,
+        "tMaxC": 38.4,
+        "heatFactor": 1.512
+      },
+      {
+        "day": 162,
+        "tMaxC": 37.8,
+        "heatFactor": 1.4639999999999997
+      },
+      {
+        "day": 129,
+        "tMaxC": 34.8,
+        "heatFactor": 1.2239999999999998
+      },
+      {
+        "day": 160,
+        "tMaxC": 34.8,
+        "heatFactor": 1.2239999999999998
+      },
+      {
+        "day": 145,
+        "tMaxC": 34.7,
+        "heatFactor": 1.2160000000000002
+      }
+    ],
+    "heatTable": [
+      {
+        "tMaxC": 20,
+        "heatFactor": 1,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.00007,
+        "incidentRateCertified": 0.000035
+      },
+      {
+        "tMaxC": 31.9,
+        "heatFactor": 1,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.00007,
+        "incidentRateCertified": 0.000035
+      },
+      {
+        "tMaxC": 32,
+        "heatFactor": 1,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.00007,
+        "incidentRateCertified": 0.000035
+      },
+      {
+        "tMaxC": 33,
+        "heatFactor": 1.08,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.0000756,
+        "incidentRateCertified": 0.0000378
+      },
+      {
+        "tMaxC": 36,
+        "heatFactor": 1.32,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.0000924,
+        "incidentRateCertified": 0.0000462
+      },
+      {
+        "tMaxC": 38.4,
+        "heatFactor": 1.512,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.00010583999999999999,
+        "incidentRateCertified": 0.000052919999999999995
+      },
+      {
+        "tMaxC": 41,
+        "heatFactor": 1.72,
+        "incidentRateUncertifiedBase0_0002_ppe0_35": 0.00012039999999999999,
+        "incidentRateCertified": 0.00006019999999999999
+      }
+    ],
+    "day96Discrepancy": {
+      "day": 96,
+      "rawDailyWeatherTMaxC": 27.9,
+      "regimeAwareTMaxC": 38.4,
+      "settlementHeatFactor": 1.512,
+      "getSafetyStatusHeatFactor": 1.512,
+      "getWorkerExposureHeatFactor": 1
+    }
+  }
+}

@@ -1,30 +1,63 @@
-# Stage 2 - Recovery window
+# 02 — Recovery window
 
-Test question: does `SPLIT_RECOVERY_DAYS` prevent an immediate second split?
+A split must not be repeatable the same day or within the requeening recovery
+window; otherwise one healthy colony could be repeatedly halved into many
+daughter ids on a single phase.
 
-Verdict: **FAIL** - the recovery branch can never fire (F-28-01).
+## Design intent
 
-## Evidence matrix
+- `lat.md/livestock.md#Apiary` (Shared apiary gates): recovery defaults to
+  `SPLIT_RECOVERY_DAYS` (`25` days) and the catalog carries
+  `requeening_recovery_days = 25`.
+- `lat.md/livestock.md#Apiary`: a split is "ready only when … the day leaves
+  enough season for recovery", and the gate is shared between readouts and the
+  handler.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Recovery constant | `src/farmbench/engine/apiary-gates.ts#SPLIT_RECOVERY_DAYS` = 25 (line 23) | source-verified |
-| Gate reads the stamp | `#splitGate` lines 119-121: blocker when `entry.lastSplitTick !== undefined && entry.lastSplitTick > ticks` | source-verified |
-| Stamp is declared | `apiary-gates.ts` lines 16-20 (`declare module './bees.ts' { interface ApiaryState { readonly lastSplitTick?: number } }`) | source-verified |
-| No writer exists | `grep lastSplitTick` over `src/farmbench` returns only the declaration and the gate read (2 matches) | source-verified |
-| The split handler does not stamp | `registry-livestock-bees-actions.ts` 1152-1183 writes the parent and daughter entries without `lastSplitTick` | source-verified |
-| Recovery helper has no caller | `#splitRecoveryUntilTick` (132-137): no match outside its definition | source-verified |
+## Source check (source-verified)
 
-## Trace
+- `src/farmbench/engine/apiary-gates.ts#SPLIT_RECOVERY_DAYS` = `25` (line 23).
+- `src/farmbench/engine/apiary-gates.ts#splitRecoveryUntilTick` (line 134)
+  returns `ticks + recoveryDays * PHASES_PER_DAY`.
+- `src/farmbench/engine/apiary-gates.ts#splitGate` (line 93) blocks when
+  `entry.lastSplitTick > ticks`, with message
+  `"colony is inside split recovery until day <clockAtTick(lastSplitTick).day>"`.
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit`
+  sets `lastSplitTick` on **both** the parent (line 1156) and the daughter
+  (line 1170), and returns `splitRecoveryUntilTick` / `splitRecoveryUntilDay`.
+- `src/farmbench/catalog/data/apiary/apiary.json` pins
+  `requeening_recovery_days: 25`, matching the fallback constant.
 
-Documented behaviour: split a colony; the parent (and probably the daughter) should be unable to split again for 25 days; `splitGate` should report "colony is inside split recovery".
+## Runtime probe (seed = 1, runtime-probed)
 
-Actual behaviour: immediately after a split, `lastSplitTick` is still `undefined` on both entries. A second split call on the parent passes the recovery check. The only remaining brakes are the halved population (must still be >= 10,000, so only a colony that started >= 40,000 can split twice) and the colony-package inventory. The daughter is queenless, so it is blocked by the queenright check until requeened - but after a requeen it can split immediately too. The season check still blocks late splits.
+Clock at day 120 (`ticks = 476`), colony `B-001` healthy (90%, population
+20,000, syrup 10 kg), split lot qty 3.
 
-## Score effects
+1. First split:
+   - `code: OK`, `parentColonyId: B-001`, `daughterColonyId: B-002`,
+     `apiaryColonyHighWater: 2`, `parentPopulation: 10000`,
+     `daughterPopulation: 10000`, `daughterQueenStatus: "queenless"`,
+     `splitRecoveryUntilTick: 576` (`splitRecoveryUntilDay: 145`),
+     `splitCostCents: 6000`.
+   - Ledger posts debit `veterinary` 6,000c / credit `inventory` 6,000c.
+     Inventory `split-lot` quantity drops 3 → 2.
+2. Immediate second split on the same parent:
+   - `splitGate` → `{ ready: false, blockers: ["colony is inside split recovery until day 145"] }`.
+   - Handler → `code: VALIDATION_ERROR`, `data.splitBlockers` contains the same
+     message, `apiary.length` stays `2`, inventory qty stays `2`.
+3. Daughter readout at the same tick:
+   - `splitGate` → blockers `["colony is not queenright", "colony is inside split recovery until day 145"]`.
+4. After recovery (day 200): parent `splitGate` → `{ ready: true, blockers: [] }`.
+   The window is therefore real and time-bound; neither phase nor caller
+   argument shortens it.
 
-No direct cash effect; the missing brake allows repeated healthy splits within the season, each consuming a colony package lot (cost) and adding a colony entry that counts in `effectiveHives` (F-28-02). It multiplies billable hive count faster than a real recovery would allow.
+## Boundary observation
 
-## Why this is a failure
+`lastSplitTick` stores the *until* tick (`576` for day 145 start). At `ticks =
+576` the `>` comparison is false, so the gate re-opens on day 145 while the
+message says "until day 145". This is a strict-boundary wording nit, not an
+early re-open. Recorded as Low in findings.
 
-The constant, the field and the gate are all present and documented (`lat.md/livestock.md#Apiary#Shared apiary gates`), but the stamp that activates them is missing from the only writer. This is the exact "gate is authoritative" claim the prompt asks to verify, and it does not hold. Fix and regressions in `findings-and-fixes.md#F-28-01`.
+## Verdict for this path
+
+Recovery window blocks an immediate second split and expires only after
+~25 days. Expected refusal observed.

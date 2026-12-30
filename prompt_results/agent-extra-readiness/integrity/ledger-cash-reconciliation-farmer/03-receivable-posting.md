@@ -1,25 +1,78 @@
-# Stage 3 — Receivable posting
+# 03 — Receivable posting
 
-**Question:** does a deferred payment post a receivable without disturbing cash, then settle it into cash at Night?
+## Question
 
-**Docs:** `lat.md/finance.md#Ledger`, `lat.md/finance-night.md#Night finance internals`, `lat.md/marketing-channels.md#Forward contracts and collections`.
+Does a deferred payment post a receivable without disturbing cash, then settle it
+into cash at Night?
+
+## Verdict
+
+**Pass.** A `deferred_pay` marketing contract delivered grain into
+`receivables` with cash unchanged, and the payment-day evening tick settled the
+receivable into cash and cleared the contract.
+
+## Source trace
+
+- `sign_marketing_contract` (`src/farmbench/tools/registry/markets.ts:862`)
+  creates a `deferred_pay` contract.
+- Contract delivery runs in the live market tick:
+  `src/farmbench/engine/market-system.ts:569` calls
+  `settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:973`)
+  on every phase with `context.completedClock`.
+- For a `deferred_pay` contract, delivery settles the lot to
+  `proceedsAccountId 'receivables'` (`marketing-contracts.ts:1431`), so the
+  delivery posting debits `receivables` and credits `crop_sales`; cash is not
+  touched.
+- On `paymentDay` during the evening tick (`marketing-contracts.ts:1004-1014`),
+  the settlement posting debits `cash`, credits `receivables`, carries the
+  `DEFERRED-PAY:<contractId>` once-key, and marks the contract `settled`
+  (`marketing-contracts.ts:1030-1055`).
+- Both postings go through `postLedgerEntry`, which calls
+  `assertLedgerBalanced` (`ledger.ts:264`).
+
+## Runtime probe evidence (`--seed 1`)
+
+From `probes/probe-ledger-cash.seed1.out` → `receivablePosting`,
+`receivableSettlement`:
+
+Setup: the probe added one synthetic 5,000 bu corn lot (no finance/ledger edit).
+
+| Step | Cash | Ledger cash | Receivables | Reconciled |
+|---|---|---|---|---|
+| After sign (day 1 morning) | 10,312,375 | 10,312,375 | 0 | true |
+| After delivery (day 1 evening) | 10,312,375 | 10,312,375 | 460,000 | true |
+| After settlement (day 6 morning) | 10,694,268 | 10,694,268 | 0 | true |
+
+- Delivery posting `POST-000005`:
+  - debit `receivables` 460,000
+  - credit `crop_sales` 460,000
+  - `cashUnchangedOnDelivery: true`
+- Settlement posting `POST-000009` (`Deferred payment received: FWD-0-1-0001`):
+  - debit `cash` 460,000
+  - credit `receivables` 460,000
+- Contract `FWD-0-1-0001` status: `settled`; `receivableCents: 0`.
+
+Note: the probe field `cashIncreasedByReceivable` compares `afterSettlement` to
+`afterDelivery` across several intervening days, so it is `false` because normal
+daily postings also moved cash. The settlement posting itself is exactly
++460,000c to cash, as shown in `POST-000009`.
 
 ## What works
 
-- **Deferred-pay contracts.** `sign_marketing_contract` (`src/farmbench/tools/registry/markets.ts`, line 437) reaches `src/farmbench/engine/marketing-contracts.ts#signForwardContract`, which requires `paymentDay` for `type: 'deferred_pay'` (lines 435–438) and derives `paymentYearIndex`, rolling to the next year when payment precedes delivery (lines 520–531).
-- **Delivery posts the receivable.** `settleDueForwardContracts` delivers the crop through `sellSpotLot` with `settlementAccount: 'receivables'` (line 1291), accumulates `receivableCents` from the sale revenue (lines 1313–1315) and persists it on the contract with status `pending_payment` (lines 1462–1475). `sellSpotLot` posts a `receivables` debit and leaves `finance.cashCents` unchanged for this case (`markets.ts` lines 1048–1054).
-- **Night settles it.** The market system calls `settleDueForwardContracts(next, clock, grainHandling)` at `src/farmbench/engine/market-system.ts` line 548. Due deferred payments are selected when `postingClock.phase === 'evening'` and the payment date has arrived (`marketing-contracts.ts` lines 863–875). Settlement posts `cash` debit / `receivables` credit, applies the buyer-default haircut to `marketing`, and re-derives `finance.cashCents` from the ledger (lines 885–935).
-- **Other receivable producers follow the same model.** Processor deliveries post to `receivables` and schedule a `processing` item (`src/farmbench/tools/livestock/registry-livestock-depth.ts` lines 817–839; `src/farmbench/tools/registry/markets.ts` lines 1902–1925); `settleDueProcessing` pays it into cash at Night and mirrors cash (`market-system.ts` lines 1124–1173). Disaster aid posts a receivable and a scheduled `grant_payment` (`src/farmbench/tools/registry/disaster-aid.ts` lines 257–307); `grantReceiptsNight` pays cash against the receivable and mirrors cash (`src/farmbench/engine/finance/transfers-night.ts` lines 259–326).
+- Receivable creation has zero cash impact; the `receivables` asset balance
+  carries the deferred revenue.
+- Settlement is live, automatic, once-keyed and ledger-balanced.
+- The contract state (`settled`, `receivableCents: 0`) matches the ledger.
 
-## What is broken or missing
+## Gaps
 
-- **No receivable-to-ledger invariant.** Nothing checks that the `receivables` account equals the sum of outstanding contract receivables, processing payouts and aid payments. A missed settlement would leave a permanent receivable asset (counted at par in NAV) while cash and the ledger stay equal, so the cash-equality hub cannot see it. The only backstop is the individual settlement key.
-- **The deferred-pay settlement lives in the market system, not the finance composer.** `settleDueForwardContracts` runs at the evening close (`market-system.ts` line 548), so it is absent from the documented Night finance order in `lat.md/finance-night.md`. Agents reading the docs would plan for a settlement the docs do not place.
-- **Buyer nonpayment is not reachable end-to-end.** `buyerDefaultKey` is read by deferred-pay settlement, but `lat.md/marketing-channels.md#Forward contracts and collections` states no public workflow writes the marker.
-- `grantReceiptsNight` removes every due `grant_payment` from `scheduled` even when its once-key short-circuits the posting (`transfers-night.ts` line 280 `continue`, removal at 319–323). In committed-state play the key can only exist if the same item already paid, so this is a robustness edge rather than a live loss.
+- Receivables are not exposed in `get_observation.finance`, so the agent cannot
+  see an open deferred payment without reading `get_balance_sheet` (F-02).
+- The obligation to reach `paymentDay` evening is not surfaced as an upcoming
+  obligation action; settlement is silent unless the agent reads notices or the
+  balance sheet.
 
-## Evidence
+## Evidence class
 
-- source-verified: `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`; `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/market-system.ts#createMarketSystem` line 548 and `#settleDueProcessing`; `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight`; `src/farmbench/tools/registry/disaster-aid.ts`.
-- static-chain (deferred pay): `sign_marketing_contract` → `signForwardContract` → `settleDueForwardContracts` delivery → `sellSpotLot('receivables')` → Night `settleDueForwardContracts` → `postLedgerEntry(cash/receivables)` → `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
-- static-chain (processing): `send_to_processing` → receivable post + `processing` schedule → Night `settleDueProcessing` → cash mirror.
+`runtime-probed`, `source-verified`, `doc-verified`.
+

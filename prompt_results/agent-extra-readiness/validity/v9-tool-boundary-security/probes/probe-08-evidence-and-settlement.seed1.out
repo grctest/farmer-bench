@@ -1,0 +1,30 @@
+{
+  "collectedV9": {
+    "declaredToolsOnly": true,
+    "exposedSecrets": [],
+    "pass": true
+  },
+  "productionSecurityWithoutSecrets": {
+    "declaredToolsOnly": true,
+    "exposedSecrets": [],
+    "pass": true
+  },
+  "stubV9": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": true,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)"
+  },
+  "verifiersSatisfied": true,
+  "stubV9WithSecret": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=false (verifier present)"
+  },
+  "leakStillPassesWithoutSecretFlag": true,
+  "leakBlockedWithSecretFlag": true,
+  "directScan": [
+    "secret[0]:sha256:b26214f3fd98"
+  ]
+}

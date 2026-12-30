@@ -1,52 +1,56 @@
-# Stage 2 — View application
+# 02 — View application
 
-**Verdict: PARTIAL.** Both transforms are live and reachable, but the run-config fidelity knobs are dead (FB-07), one public surface applies the wrong transform (FB-12), and the four-level type is not accepted by `createRun` (FB-16).
+## Question
 
-## The two transforms and their live callers
+Trace `applyObservability` and `applyAgentObservability` and confirm which slices each level rewrites.
 
-`src/farmbench/runner/observability.ts` owns both:
+## Verdict
 
-- `#applyObservability(observation, options)` rewrites the canonical `Observation`. Live callers: `src/farmbench/providers/prompt.ts#buildDayPrompt` (line 540) and `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (line 91).
-- `#applyAgentObservability(value, options)` rewrites arbitrary read-tool payloads. Live callers: `dispatcher-transcript.ts#observationWithSessionContext` (line 72, for every read tool except `get_observation`) and `src/farmbench/runner/play.ts#playBriefing` (line 180, incorrectly applied to the canonical observation — FB-12).
+**Pass for the callers and the view-only boundary; partial for read-tool coverage.** Both published helpers have live callers, never touch canonical state, and apply to the observation at the expected boundaries. The read-tool projection (`applyAgentObservability`) is broader than the documents describe and has the F-01/F-03/F-05 defects.
 
-**Live-caller chain (dispatcher):** `runProviderDay` → `invokeTool` → `invokeToolDispatch` → `invokeToolCore` → `observationWithSessionContext` → `applyObservability` / `applyAgentObservability`.
+## Live callers (source-verified)
 
-No engine module calls either transform. `session.observability` is assigned once in `src/farmbench/runner/dispatcher.ts#createSession` (from `SessionOptions.observability`, else `state.runConfig?.observability`, else `full`) and has no writer afterwards.
+| Helper | Live caller chain | Scope |
+|---|---|---|
+| `src/farmbench/runner/observability.ts#applyObservability` | `dispatcher-transcript.ts#observationWithSessionContext` (line 364) ← `dispatcher.ts#invokeTool` (line 1086); `providers/prompt.ts#buildDayPrompt` (line 554) ← `providers/session.ts#runProviderDay`; `runner/play.ts#playBriefing` (line 180). | `get_observation` results and the provider prompt observation. |
+| `src/farmbench/runner/observability.ts#applyAgentObservability` | `dispatcher-transcript.ts#observationWithSessionContext` (line 345) ← `dispatcher.ts#invokeTool`, guarded by `tools/registry-types.ts#isReadOnlyTool`. | Every non-`get_observation` read-only tool result. |
+| `src/farmbench/runner/observability.ts#observabilityReportKey` | Called by `applyObservability` and `applyAgentObservability`; comment-documented as grouping metadata. | Not consumed outside `observability.ts` (F-06). |
+| `#parseObservabilityLevel` / `#isObservabilityLevel` | `dispatcher.ts#createSession`, `cli/commands/play.ts`, `settings.ts`. | Level validation. |
 
-## Exact rewrites per level
+The `applyObservability` transform is pure: `full` returns the same reference; non-full returns copies (`...observation`). No caller writes the transformed object back into `session.run.state`.
 
-### `applyObservability` on the canonical `Observation` (`observability.ts:185`)
+## Exact rewrites per level (source)
 
-| Level | Slices rewritten |
-|-------|------------------|
-| `full` | None — returns the input object by identity (line 190). |
-| `noisy` | `fields[]`: `soilWaterMm` ×(1±8%), `soilTemperatureC` ±1 °C, `gddAccrued` ×(1±3%). `herds[]`: `healthPct` ±3 points, `feedReserveKg` ×(1±5%) floored at 0. `alerts`: may append a synthetic `observability:ambiguous-alert`. Adds `observability {level, reportKey, notes}`. Ids, head counts, record counts and all other slices untouched. |
-| `delayed` | `notices` filtered to `yearIndex*365 + day < yearIndex*365 + runDay` (strictly before today). `activity.postings` and `activity.events` emptied. `alerts` filtered to `expiresAtTick === undefined || expiresAtTick <= tick`. `activity.transcript`, `deadlines`, `fields`, `herds`, `workOrders`, `finance`, `yesterday` untouched (FB-13). Adds `observability`. |
-| `missing` | `fields`, `herds`, `workOrders`, `notices` each filtered independently at a 20% per-id rate. Rewrites `fieldCount`, `workOrderIds`, `workOrderCount`, `noticeCount`. Leaves `noticesDropped`, `actionableNotices`, `capacity`, `readiness.herdCare`, `speciesChoreView`, `poultryNextActions`, `advisoryProjection.fieldIds/herdIds`, `alerts` and `deadlines` stale or full (FB-08). Adds `observability` with an `omitted` note. |
+| Level | `applyObservability` (observation) | `applyAgentObservability` (read tools) |
+|---|---|---|
+| `full` | returns input untouched, no `observability` block | returns input untouched |
+| `noisy` | rescales `fields[].soilWaterMm` ±8 % (zone copies share the field factor), `gddAccrued` ±3 %, `soilTemperatureC` ±1 °C, `herds[].healthPct` ±3 points, `feedReserveKg` ±5 %; may inject `observability:ambiguous-alert`; writes `observability` notes + reportKey | scales numeric keys present in `NOISY_NUMERIC_KEYS` (or all numbers only when `noisyScalars` is passed; dispatcher does not pass it); wraps bare arrays |
+| `delayed` | filters `notices` on `day < current day`; clears `activity.postings`, `activity.events`, `activity.transcript`; keeps persistent alerts and alerts with `expiresAtTick <= tick`, withholds active time-limited alerts and adds a note | clears any `transcript` key; recursively filters any array record whose `day`/`runDay` is `>= current day`; applies `withoutCurrentDay` under `CURRENT_DAY_KEYS` |
+| `missing` | drops fields/herds/workOrders/notices/alerts/deadlines at 20 % per id (`withoutRecord`); recomputes `fieldCount`, `workOrderCount`, `workOrderIds`, `noticesShown`; prunes `advisoryProjection`, `parlourCrew`, `readiness.herdCare` | drops array records at 20 % per id under root and `MISSING_RECORD_KEYS`; reconciles `{items,total,nextCursor}` page totals |
 
-### `applyAgentObservability` on arbitrary read payloads (`observability.ts:351`)
+## Runtime checks (`runtime-probed`, seed 1, day 1)
 
-| Level | Rewrites |
-|-------|----------|
-| `full` | Identity (line 362). |
-| `noisy` | Object-valued numbers whose key is in `NOISY_NUMERIC_KEYS` are rescaled (soil water 8%, soil temperature 1 °C, GDD 3%, herd health 3 points, feed 5%, water 5%). Primitive array numbers are rescaled only when `noisyScalars` is set, which the dispatcher never sets. |
-| `delayed` | Only values under keys in `CURRENT_DAY_KEYS` (`notices`, `postings`, `events`, `transcript`, `activity`) are filtered by `day === currentDay` (with an optional year match). Everything else, including a root-level array, is untouched (FB-01, FB-14). |
-| `missing` | Arrays whose containing key is in `MISSING_RECORD_KEYS` are filtered at 20% per id. No sibling totals are reconciled; the root note explicitly says "sibling totals remain as originally reported" (FB-02). |
-
-## Defects
-
-### FB-07 (Medium) — catalog/run-config fidelity knobs have no consumer
-`src/farmbench/engine/run-config.ts#resolveRunConfig` resolves `noisePct`, `delayHours`, `missingRecordPct` and `ambiguousAlertPct` from `src/farmbench/catalog/data/run-modes/modes.json` (noisy 8/0/5/50, delayed 5/24/10/25) and persists them in `RunConfigState` (`engine/state/advanced-systems-state.ts`); `engine/state/invariants-advanced-systems.ts#assertRunConfig` validates them. A grep over `src/` finds no reader other than that invariant: `applyObservability` hard-codes its own bands (8% water, 3% GDD, 3 health points, 1 °C, 5% feed), a 20% missing rate and a 50% ambiguity roll, applies no noise/missing/ambiguity at `delayed`, and has no catalog row for the four-level `missing` level. The published knobs are therefore decorative, and the implemented behaviour contradicts the catalog.
-
-### FB-12 (Medium) — `playBriefing` applies the generic payload projection to the canonical observation
-`src/farmbench/runner/play.ts#playBriefing` calls `applyAgentObservability(buildObservation(state), …)` instead of `applyObservability`. Consequences under the same level: `delayed` loses the expiry-aware alert filter but keeps all alerts; `missing` drops more record kinds (including `alerts` and `deadlines`, plus any payload array named in `MISSING_RECORD_KEYS`) without fixing `fieldCount`/`workOrderCount`/`noticeCount`; `noisy` uses different noise keys and never adds the ambiguous alert. `farmbench play --observability <level>` therefore shows a different farm than `get_observation` at the same level. The session itself is created with the level (`startPlayDay` → `createSession`), so only the briefing diverges.
-
-### FB-16 (Low) — `createRun({observability:'missing'})` crashes instead of rejecting
-`RunConfigState.observability` is the three-level engine type (`engine/state/advanced-systems-state.ts`), but `resolveRunConfig` indexes `FALLBACK_OBSERVABILITY[observability]` and immediately reads `noise.noisePct` (`run-config.ts`), so a JavaScript caller passing the fourth level gets a `TypeError: Cannot read properties of undefined`, not a `RangeError` naming the valid set. The CLI and season paths deliberately exclude `missing` from `createRun` and pass it only to `createSession` (`season/attempt.ts`), so this only hits direct API callers.
+- `applyObservability(obs, {level:'full'}) === obs` is `true`.
+- Non-full levels return new objects, set `observability.level`, `observability.reportKey` (64-hex), and notes; `JSON.stringify(full)` is unchanged after all calls.
+- `get_observation` at level `delayed` has `activity.transcript.length = 0`, `activity.postings.length = 0`, `activity.events.length = 0`.
+- `get_observation` at level `missing` retains `observability.level = "missing"` and a note; `noticeCount` equals the pre-omission count while `noticesShown` is the projected length.
 
 ## What works
 
-- Both transforms are pure: they copy and never mutate the input, and they are never called from an engine system.
-- Full fidelity is the identity on both paths.
-- The level reaches the provider prompt and the dispatcher read path from the same `session.observability` value.
-- `parseObservabilityLevel` accepts all four documented levels, so `missing` is legal for a session even though it is not legal run-config state.
+- The transform is seeded, deterministic and read-only.
+- The dispatcher projects exactly once per read result; there is no double application.
+- `reportKey` is published consistently and does not contain the raw seed.
+
+## What is broken or missing
+
+- **F-06 (Medium):** `observabilityReportKey` is published in the observation but has no reader in `src/` (grep for `reportKey` finds only `observability.ts` and tests). Results/ranking read `runConfig.observabilityLevel` / `configuration.observability`, so the documented "group results by fidelity" mechanism is advisory metadata only.
+- **F-01 (High):** `applyAgentObservability`'s date predicate is not limited to record-log keys; it treats any object with `day` as a current-day log record, stripping scheduled and forecast-adjacent data from reads.
+- **F-03 (High):** `noisy` read-tool projection only rescales camelCase keys in `NOISY_NUMERIC_KEYS`; read-tool payloads using other names (`soil.waterMm`) stay raw.
+- **F-05 (Medium):** `MISSING_RECORD_KEYS` includes `sensors` and `events`, so static catalogue blocks get thinned as if they were farm state.
+
+## Fixes
+
+- Scope the delayed date predicate to record-log keys/records (`notices`, `postings`, `events`, `transcript`, or records carrying an explicit `recordedDay`/`createdDay`) and add a separate test asserting scheduled `day` fields (`upcomingRent`, elevator `slots`, duty `rows`) survive `delayed`.
+- Drive read-tool noise from a shared field-alias table (or `noisyScalars` with explicit exclusions) so `soil.waterMm` and `soilWaterMm` use the same quantity rule.
+- Exclude `catalogue` and other static-reference containers from `MISSING_RECORD_KEYS`.
+- Either consume `reportKey` in result/board grouping or remove/relabel the promise in `lat.md/providers.md`.

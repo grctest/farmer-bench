@@ -1,39 +1,38 @@
-# Stage 6 — Quality of service and enabling-tool gates
+# 06 — Quality of service and enabling-tool gates
 
-**Question:** is the drainage benefit gated on a real, qualified installation rather than a paid booking or a caller label, and are storm blowouts and outlet maintenance real follow-up states?
-
-**Verdict: Pass on the gating principle and on blowout/outlet reality; the booked settlement lacks the field-state gate that the hire itself has (TDI-H1), and the blowout frequency is miscalibrated (TDI-M3).**
+**Stage verdict: Partially functional.** The drainage effect is gated on a real apply/install rather than a label, and storm/outlet/repair follow-ups are live. However, the contractor install omits the derived drainage geometry and install year (F-04), and tiling has no trafficability gate (only frozen ground), so a saturated field can be tiled on the same soil the `till` service refuses.
 
 ## Evidence matrix
 
-| Claim | Authority (exact symbol) | Evidence class | Result |
-|---|---|---|---|
-| Benefit comes from a real tile install, not a label | `coop-system.ts#contractorTileInstallEffect` → `installTile`; the handler never reads a caller "drained"/"quality" flag | source-verified | Pass |
-| Hire-time state gates | `hire-contractor.ts` lines 333–348: already tiled → `VALIDATION_ERROR`; `soil.temperatureC <= 0` → `VALIDATION_ERROR`; field must exist | source-verified | Pass |
-| Settlement-time state gates | none for tiling: `settleDueContractorBookings` special-cases `till` (tillage/trafficability) and `combine_harvest`, not `tiling`; `contractorTileInstallEffect` returning `null` is silently ignored | source-verified | **Fail — TDI-H1** |
-| A caller cannot declare the field drained by a booking label | no argument path reads such a label (schema may accept unrelated keys, but the handler reads only service/field/acres/window/rate/haul/spec inputs) | source-verified | Pass |
-| `till_field`-style enabling expectation | none required for tiling: the hire performs the install in the same call; `CONTRACTOR_SERVICE_ENABLING_TOOL.tiling = 'hire_contractor'` | source-verified | Pass (by design) |
-| Storm blowout is a real state | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` rolls `blowoutProbabilityForField(..., storm:true)` at Night, calls `applyTileBlowout`, emits `TILE_BLOWOUT`, queues a `repair_tile` construct order | source-verified | Pass |
-| Blowout throttles the benefit | `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` × 0.15 when blown | source-verified | Pass |
-| Repair restores it | `repairTileBlowout`; `src/farmbench/tools/registry/infrastructure.ts#repair_tile`; `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion` | source-verified | Pass |
-| Repair charges once | `repair_tile` tool sets the bound order's `repairCostCents = 0` and completes it; `applyTileRepairCompletion` posts `effectData.repairCostCents` | source-verified | Pass |
-| Outlet maintenance is real | `manage_water_ops` `outlet`/`block`/`unblock` → `src/farmbench/engine/water-operations.ts#setDrainageOutlet`, `tile-drainage.ts#setOutletBlocked`; blocked outlet × 0.25 coefficient; ditches/culverts/lanes derate via `assetServiceFactor` (`src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates`) | source-verified | Pass |
-| Blowout probability is calibrated to its documented unit | doc says "per wet season" but the roll is per Night; constant 1 % base + slope term even with no rain | source-verified | **Fail (calibration) — TDI-M3** |
+| Gate | Result | Evidence class |
+|---|---|---|
+| Drainage benefit not merely a paid booking | Immediate path installs tile before any ledger write; booking settlement defers/forfeits when `contractorTileInstallEffect` returns null, so no charge without a tile effect | source-verified |
+| Caller cannot declare field drained | No caller drainage/tile flag is read; only `field.drainage.tileInstalled` persisted state gates the second hire | source-verified |
+| Already-tiled refusal | Immediate: `VALIDATION_ERROR` "field is already tiled"; settlement: defers then forfeits; no double-post | source-verified |
+| Frozen-ground refusal | `field.soil.temperatureC <= 0` rejected in immediate path and returns null in `contractorTileInstallEffect` (settlement defers) | source-verified |
+| Trafficability gate | **Absent for tiling.** `isTrafficable` check applies only to `service === 'till'`; `contractorTileInstallEffect` does not call it | source-verified |
+| Real `till` operation through `applyFieldOperationCompletion` | Not for tiling; `installTile` is the durable writer. `till`/booked till does use `applyFieldOperationCompletion` | source-verified |
+| Storm blowout is a real follow-up | Night agronomy pass (`settleFieldWeatherAndSoil`) rolls `stormTileBlowoutProbability` on the `weather` RNG stream when rain ≥ 25 mm or wind ≥ 15 m/s; `applyTileBlowout` sets `tileBlowout`, reduces tile condition ×0.6 and waterway condition ×0.7, emits `TILE_BLOWOUT` notice and queues a `repair_tile` work order | source-verified |
+| Blowout once per field per crop year | `tileBlowoutCooldownActive` / `stampTileBlowoutSeason` (lastBlowoutYearIndex) | source-verified |
+| Repair restores drainage | `repair_tile` tool and `repairTileBlowout` clear `tileBlowout`, set condition ≥ 0.9 and waterway ≥ 0.9; work order completion calls it | source-verified |
+| Outlet maintenance is real | `manage_water_ops action:outlet block|unblock` → `setOutletBlocked`; `effectiveDrainageCoefficientMmPerDay` applies 0.25× when blocked and `controlled` retention factor; status/alerts disclose it; `install_tile`-style tile check refuses outlet work without tile | source-verified |
+| `till_field`-style enabling expectations | No `till_field` tool exists in this tree; enabling surfaces are `install_tile`/`hire_contractor`, `get_drainage_status`, `repair_tile`, `manage_water_ops` | source-verified |
+| Enabling tool hints valid | `contractorServiceEnablingTool('tiling') = 'hire_contractor'`; work-window/alerts reference `install_tile`/`repair_tile`, all registered | source-verified |
+| Asset wear/fuel gating | None for contractor work: no owned machine bound; no fuel/wear posted (`fuelCents: 0`, `wearHours: 0`) | source-verified |
 
-## Full trace
+## End-to-end trace
 
-1. **Install quality.** Every tiling hire installs `DEFAULT_TILE_SYSTEM` (15 m spacing, 1.1 m depth, 12 mm/day, 95,000¢/acre catalog basis). There is no condition/quality draw on installation: a new system is as-new (`tileCondition` undefined → 1). Quality variation arrives later through annual decay (`decayTileCondition`, −0.015/yr floor 0.35), blowouts (×0.6 condition), and waterway condition.
-2. **Blowout loop.** At each Night, if `drainage.tileInstalled && tile !== null && tileBlowout !== true` and no `repair_tile` order is pending, `settleFieldWeatherAndSoil` computes `stormTileBlowoutProbability` from today's rain/wind, slope, condition, outlet state, and rolls a seeded uniform on the `weather` stream at coordinate `tile-blowout:<fieldId>`. On a hit, `applyTileBlowout` sets `tileBlowout`, clears the outlet block, scales condition 0.6 and waterway 0.7, and a construct order is created with `repairCostCents = acres × tile.installCost × 0.08`.
-3. **Repair loop.** The agent can repair through the tool `repair_tile` (direct, charges `tileBlowoutRepairCostCents`, posts `structures`/`cash`, completes the bound order with zero cost) or by completing the queued construct order (`applyTileRepairCompletion` charges the stored cost). Both stamp `lastTileInspectionDay/Year` (which nothing reads later).
-4. **Outlet loop.** `manage_water_ops action:outlet` sets `free`/`controlled` (`controlledDrainageRetention` holds 35–60 % of flow, and raises blowout risk). `block`/`unblock` writes `outletBlocked` through `setOutletBlocked`; `setDrainageBlocked` only locates/validates the field and echoes, the tool performs the write. A failed ditch/culvert/lane/entrance asset writes `assetServiceFactor` into the field drainage, which multiplies the effective coefficient.
-5. **What the agent cannot do:** declare the field drained, choose a tile design, or bypass the blowout/outlet derates. `install_tile` (field_work) is a second install authority at the 95,000¢ catalog cost; it applies the same `installTile` and exemptions (already tiled / frozen).
+- **Tool/action + schema:** `hire_contractor { service: 'tiling', fieldId }`; `install_tile`; `repair_tile`; `manage_water_ops { action: 'outlet', fieldId, mode?: 'free'|'controlled', block?: boolean }`; `get_drainage_status`.
+- **Registration/availability:** phase `M/A/E` for mutation tools; `repair_tile` and `install_tile` use their domain registries; `get_drainage_status` read-only.
+- **Handler:** `hireContractorToolEntry.invoke` → `contractorTileInstallEffect`; `infrastructureToolEntries` `repair_tile`; `waterOpsToolEntries` outlet action.
+- **Engine mutation:** `installTile` writes tile; `applyTileBlowout` at Night; `repairTileBlowout`; `setOutletBlocked`; `effectiveDrainageCoefficientMmPerDay` feeds `tileDrainageForSoilWater` and `drainageTrafficabilityGain`.
+- **Scheduler/Night caller:** `settleDueContractorBookings` (Night); `settleFieldWeatherAndSoil` (agronomy tick, Night blowout gate); `advanceInfrastructureNight`; `advanceWaterOpsNight`.
+- **Persisted state and invariants:** `fields[].drainage` fields; `assertDrainageState` validates fractions, design bounds, condition/gain bands, non-negative ponding; `repair_tile` work-order `effectData.kind = 'repair_tile'` validated in `invariants-foundation`.
+- **Observation/alert:** field observation exposes `tileInstalled`, `tileBlowout`, `tileBlowoutDetail`, `outletBlocked`, `outletControl`; alerts emit `drainage:blowout:<field>` with `repair_tile`; `DRAINAGE_NIGHT` notice once per field-night; `TILE_BLOWOUT` notice.
+- **Ledger/NAV:** repair/outlet costs post through their own tools; blowout itself has no direct cash posting (repair cost is charged on `repair_tile`).
+- **Exact symbols:** `contractorTileInstallEffect`, `installTile`, `derivedDrainageGeometry`, `stormTileBlowoutProbability`, `tileBlowoutProbability`, `blowoutProbabilityForField`, `applyTileBlowout`, `repairTileBlowout`, `tileBlowoutCooldownActive`, `stampTileBlowoutSeason`, `setOutletBlocked`, `effectiveDrainageCoefficientMmPerDay`, `drainageTrafficabilityGain`, `tileReopensField`, `tileDrainageForSoilWater`.
 
-Source-derived blowout arithmetic for `F-001` (40 ac, class B → slope 3 %, condition 1, outlet free):
-- dry night: `0.01 + 0.04·(3/15) = 0.018` → 1.8 %/night → ~6.6 expected hits/year before repair downtime;
-- 10 mm rain night: base `0.01 + 0.00833 + 0.008 = 0.0263`, storm multiplier `1 + 1.4·0.4 = 1.56` → 4.1 %;
-- repair bill per hit: `40 × 95,000 × 0.08 = 304,000¢` ($3,040) versus the 480,000–1,200,000¢ install.
+## Gaps in this stage
 
-## Stage findings
-
-- **TDI-H1 (High):** the settlement path can charge without installing (frozen / already tiled) and still grants +2.
-- **TDI-M3 (Medium):** nightly roll of a per-season-documented probability makes blowouts and repair costs dominate the service.
+- **F-04 (Medium):** no derived wet-spot/waterway geometry and no `installYearIndex` on contractor installs. With starting fields carrying no drainage record, wet-spot ponding is permanently 0 for contractor-installed tile and the blowout age penalty is absent.
+- **F-12 (Low):** no trafficability check for tiling; the `till` service refuses saturated ground but tiling does not.

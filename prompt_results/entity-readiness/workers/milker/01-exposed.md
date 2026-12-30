@@ -1,36 +1,36 @@
-# Stage 1 — Exposed
+# 01 — Exposed
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+One registry entry, correct phase/domain, provider-visible, exported schema
+admits every handler action/argument, no placeholder or shadow registration for
+the milker surface.
+
+Evidence class: **source-verified** (no runtime probe).
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Specialty exists with exact label/floor | `WORKER_SPECIALTIES.milker = { label: 'Milking and parlor care', minSkill: 0.5 }` (`src/farmbench/engine/workforce.ts:39-46`) | source-verified |
-| Specialty is not a role string | `WorkerRole = operator|field|livestock|logistics|foreman` (`src/farmbench/engine/labour-management.ts:122-128`); `hire_worker` rejects other roles (`src/farmbench/tools/registry/labor.ts:343-356`); no `milker` wage band (`ROLE_WAGE_BAND`, `labour-management.ts:133-139`) | source-verified |
-| Parlour operation mapped to specialty | `SPECIALTY_FOR_OPERATION.milking = 'milker'` (`src/farmbench/engine/scheduler/index.ts:248-269`) | source-verified |
-| Single `manage_workforce` entry | `workforceToolEntries` = one entry, order 98.1, `domain: 'labor'`, `action: 'manage_workforce'`, `phase: 'M/A/E'` (`src/farmbench/tools/registry/workforce.ts:33-42`); registry throws on duplicate names (`lat.md/tools.md`) | source-verified |
-| Schema admits assignment arguments | generated key set for `manage_workforce` includes `action`, `workerId/worker_id`, `specialty`, `certification/cert`, `assignees`, `intervalDays`, `dutyId`, `limitCents` (`src/farmbench/tools/input-schema-fallbacks.json`); no hand-written schema, fallback closed with `additionalProperties: false` (`registry.ts#fallbackInputSchema`) | source-verified |
-| Provider-visible, not placeholder | no `placeholder: true`/`available` gate on the entry; `availableToolsForState` admits it in M/A/E without domain prerequisites (`registry.ts:1054-1088`) | source-verified |
-| Exported schema limitation | no `list_specialties` action; description names only `spray_hand`/`machine_operator`, so the `milker` id is expressible but not discoverable — MILK-05 | source-verified |
+| Surface | What the source does | Symbol | Evidence |
+|---|---|---|---|
+| Specialty vocabulary | `milker: { label: 'Milking and parlor care', minSkill: 0.5 }` in the closed map; ids validated by `isWorkerSpecialtyId` | `engine/workforce.ts#WORKER_SPECIALTIES`, `#isWorkerSpecialtyId` | source-verified |
+| No role string | `WorkerRole` is `operator|field|livestock|logistics|foreman`; `ROLE_WAGE_BAND` has no `milker`; `hire_worker` rejects `role: 'milker'` (`validRoles`) | `engine/labour-management.ts#WorkerRole`, `#ROLE_WAGE_BAND`; `tools/registry/labor.ts#laborToolEntries` | source-verified |
+| Assignment tool | `manage_workforce` (domain `labor`, phase `M/A/E`, no `available`/`prerequisite` gate) exposes `action=specialty` and `action=hire&specialty=…` | `tools/registry/workforce.ts#workforceToolEntries` | source-verified |
+| Schema admits args | generated fallback schema for `manage_workforce` contains `action, workerId, worker_id, specialty, certification, cert, task, chore, duty, assignees, intervalDays, herdId, herd_id, limitCents, limit_cents, dutyId` (`additionalProperties: false`); `specialty` is present | `tools/input-schema-fallbacks.json` (`tools.manage_workforce`), `tools/registry.ts#fallbackInputSchema` | source-verified |
+| Single registration | `TOOL_REGISTRY` is built from ordered entries and asserts duplicate names on construction; one `manage_workforce` entry | `tools/registry.ts#TOOL_REGISTRY` (`TOOL_BY_NAME` duplicate throw) | source-verified |
+| Parlor tool | `manage_livestock` (domain `livestock`, phase `M/A/E`, `available: state => state.livestock.length > 0`, `prerequisite: 'livestock'`) exposes `collect`; `product`, `unit`, `animalIds`, `tankTempC`, `force`, `timesPerDay` are admitted | `tools/livestock/livestock.ts#livestockToolEntries`; `tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` | source-verified |
+| Procedure map | `SPECIALTY_FOR_OPERATION.milking = 'milker'` | `engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | source-verified |
+| Chore spec | `TASK_KIND_SPECS.milking = { label: 'Parlor milking round', baseHours: 1.5, minSkill: 0.5 }`; `SPECIALTY_TASK_REQUIREMENTS.milking = 'milker'` | `engine/task-assignments.ts#TASK_KIND_SPECS`, `#SPECIALTY_TASK_REQUIREMENTS` | source-verified |
+| Care task | `CARE_TASK_SPECS.milking = { label: 'Milk herd', hours: 1, costCents: 0, wageAccount: 'wages' }` | `engine/care.ts#CARE_TASK_SPECS` | source-verified |
 
-## Complete trace
+## Notes / gaps
 
-- **Public tool/action + schema:** `manage_workforce` with `action: 'specialty'`, `workerId` (alias `worker_id`), `specialty` (string). Generated fallback schema: closed object, `action` plus shared keys, `dry_run` not applicable (domain `labor` is a dry-run domain — `lat.md/tool-domains.md`, `registry.ts#DRY_RUN_DOMAINS`). The `hire` action can also set `specialty` in the same call (`registry/workforce.ts:53-90`).
-- **Registration and availability:** `workforceToolEntries` spread into `TOOL_REGISTRY`, sorted once; phase `M/A/E`, domain `labor`; no `available` predicate; `availableToolsForState` filters by `isAgentAdmitted`, `available`, `prerequisite` (none here), external-labor policy (only `hire_contractor`), and livestock-only names (not applicable).
-- **Handler:** `manage_workforce.invoke → case 'specialty'` (`registry/workforce.ts:213-234`) → `engine/workforce.ts#setWorkerSpecialty`; `case 'status'` (`:235-261`) reads the seam and publishes `specialty`, `minSkill`, `skill`, `certAttempts`. `case 'certify'` (`:262-283`) → `attemptCertification`.
-- **Engine mutation:** `setWorkerSpecialty` refuses `UNKNOWN_WORKER`, `WORKER_NOT_EMPLOYED`, `VALIDATION_ERROR` (unknown id) and `SKILL_TOO_LOW` (`worker.skill < WORKER_SPECIALTIES[specialty].minSkill`); on success writes `upsertWorkerSeam(state, { workerId, ...seam, specialty })`. No `milker` role is created; the underlying worker role/wage band is untouched.
-- **Scheduler/Night caller:** none for the assignment itself; the specialty is *consumed* by `operatorQualifiedForOperation(state, id, 'milking')` (`scheduler/index.ts#operatorQualifiedForOperation`, via `SPECIALTY_FOR_OPERATION[operation]`), called from `collect` (`registry-livestock.ts:1376`) and readiness/dairy status readouts (`observe-views.ts:4729-4733`, `animal-care.ts:2338`).
-- **Persisted state and invariants:** `WorkerSeamState.specialty` (`foundation-seams.ts:418-419`) on `FarmState.workerSeams`; `invariants-extra.ts:1792-1799` validates the id is a known specialty. `WorkerState` has no specialty (MILK-01); no invariant ties seam to employed worker or skill floor.
-- **Observation/alert:** `buildObservation` readiness rows publish `specialty`, `minSkill` indirectly via `status`, `specialtyNote` for stockperson only, `qualifiedOperations`, `parlorQualified` (`observe.ts:1789-1794`, `observe-views.ts:4698-4746`). `parlourCrew` publishes `qualifiedCrew`, not the specialty id (`observe-views.ts:5347-5379`).
-- **Ledger/NAV settlement:** assignment is costless (`data: { id: workerId, costCents: 0 }` in `setWorkerSpecialty`); no ledger posting and no direct NAV line. Worker wages later flow through the hired role band (Stage 6).
-- **Exact symbols:** `WORKER_SPECIALTIES`, `isWorkerSpecialtyId`, `setWorkerSpecialty`, `workforceToolEntries`, `TOOL_REGISTRY`, `availableToolsForState`, `fallbackInputSchema`, `WorkerSeamState`.
-- **Evidence class:** source-verified throughout; no runtime probe.
+- The chore and care-task entries below are *exposed* but see
+  [stage-05](stage-05-task-assignment-review-delegation.md) and
+  [MILK-03](findings-and-fixes.md): `planChore` rejects `kind === 'milking'`
+  before the specialty check, and the care-task duty is not specialty-gated
+  ([MILK-04](findings-and-fixes.md)).
+- The specialty is exposed through one tool family (`manage_workforce`) and one
+  consumption family (`manage_livestock collect`); no placeholder or shadow
+  registration was found.
 
-## Section-3 stages covered
+## Stage verdict
 
-Stage 1 (identity/definition/assignment) — present and exactly as specified; Stage 3 (not a role string / no separate band) — present; Stage 11 (specialty visibility) — present via readiness, not via parlour crew.
-
-## Assessment
-
-**Pass** for exposure: one registry entry, correct phase/domain, provider-visible, schema admits `specialty`, no shadow registration and no `milker` role. Downgraded note only: MILK-05 (Low) — the provider surface does not *discover* the milker id or its 0.5 floor.
+**Fully exposed** (source-verified).

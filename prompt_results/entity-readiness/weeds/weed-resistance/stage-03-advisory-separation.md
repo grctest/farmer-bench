@@ -1,56 +1,40 @@
 # Stage 3 — Advisory separation
 
-**Result: partially functional.** E/R/X/F/O/S gates pass; the repeat /
-published-projection gate is partial because the published multi-season
-resistance projection has no production caller (WR-01).
-
-The current loop is correctly separated: `agronomy.ts#fieldMoaResistance`
-settles *current-season and carried* resistance from completed work orders,
-while `pests.ts#projectResistanceTrajectory` is a pure advisory calculator. No
-cross-season projection reaches settlement.
+Scope: verify `pests.ts#projectResistanceTrajectory` is advisory-only despite being the
+published multi-season projection, and report whether any cross-season projection reaches
+settlement.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Caller census | Evidence class |
-|---|---|---|---|
-| Published multi-season resistance projection exists | `src/farmbench/engine/pests.ts#projectResistanceTrajectory` (1294–1329) | definition only in `src/`; `resistanceFactorAfterSpray` at `:1320` is inside its own loop | source-verified |
-| No production caller | `grep projectResistanceTrajectory` across `src/` | only definition; tests at `tests/unit/engine/pests.test.ts:142–159` call it | source-verified |
-| Not registered as a tool | `TOOL_REGISTRY` / `providerVisibleTools` | no `get_resistance_trajectory` entry exists | source-verified |
-| Current-season resistance settles | `agronomy.ts#fieldMoaResistance` (623–732) | `fieldPestQuality` via `Math.min(0.5, fieldMoaResistance(...))` at `agronomy.ts:1713`; spray gate at `field-work-resistance.ts:256` | source-verified |
-| Advisory basis labelling | `observe-alerts.ts` `advisory-projection` / `settlementInput: false` (e.g. `:4000–4002`) | published projections are labelled; `sprayResistance` is `persisted-state` / `settlementInput: true` (`:4045–4046`) | source-verified |
-| Weed-seedbank projection is advisory | `soil.ts#projectWeedSeedbank` → `observability.ts:484` and `observe-alerts.ts:2531` | `weedRisk.advisory: true` (`observability.ts:491`) | source-verified |
+| Gate | Source symbol (file:line) | What current source does | Evidence class | Result |
+|---|---|---|---|---|
+| Projection helper | `projectResistanceTrajectory` (`pests.ts:1308-1345`) | Loops `seasons × sameModeUsesPerSeason`, calling `resistanceFactorAfterSpray`; streak is never reset inside the loop | source-verified | advisory |
+| Callers (whole repo) | `tools/registry/observability.ts:3036` only (plus `tests/unit/engine/pests.test.ts`) | Read-only tool surface | source-verified | advisory-only |
+| Tool surface is read-only | `get_spray_stop_status` (`observability.ts:2981`), `readOnly: true`, domain `observe`, phase `*`; field `resistanceTrajectory` at `:3036` | Returns a 3-season array; no ledger, inventory or field write | source-verified | pass |
+| No settlement callers | grep of `projectResistanceTrajectory` across `src/` | Not referenced by `agronomy.ts`, `crop-operations.ts`, `soil.ts`, `ledger.ts` or `scoring.ts` | source-verified | pass |
+| Seedbank projection separation | `projectWeedSeedbank` (`soil.ts:1287`) callers: `observe-alerts.ts:2876`, `observability.ts:497`, `observe-views.ts:5512` | `weed_projection:` alert sets `forecast: true`, `projectionSeasons: 1`, `settlementInput: false`; `weedRisk` sets `advisory: true` | source-verified | pass |
+| Settlement resistance is recomputed, not projected | `fieldMoaResistance` reads actual completed orders including prior years (`agronomy.ts:645-760`) | Real state, not the projection | source-verified | pass |
 
-## Complete trace
+## End-to-end trace (advisory surface)
 
-- **Exposed:** `projectResistanceTrajectory` is an exported pure engine
-  function, not a registered tool; there is no provider-visible schema for it.
-  The *weed-seedbank* projection is exposed through `get_field_status`
-  (`weedRisk.projection`, 3 seasons) with `advisory: true`.
-- **Reachable:** not reachable by an agent — no tool entry calls it.
-- **Executed:** no dispatcher path; no state mutation; returns `readonly
-  number[]` only.
-- **Effective:** zero settlement consequence by design. It does not write
-  notices, ledger, inventory or NAV and does not set `settledPestProfileId`.
-- **Observable:** the projection is not published anywhere, so an agent cannot
-  compare a hypothetical multi-season path with the live per-mode resistance
-  (contrast the weed-seedbank projection which *is* published, albeit
-  advisory).
-- **Settled / durable:** no posting; no snapshot field.
-- **Repeatable / economical:** pure and deterministic; a fixed-seed call would
-  reproduce `[...]` but no runtime call was made (not probed).
+| Link | Exact source | Evidence class |
+|---|---|---|
+| Public tool | `get_spray_stop_status` (`observe`, phase `*`, read-only) | source-verified |
+| Schema | generated fallback keys `fieldId`, `field_id`, `stopRule`, `stop_rule` | source-verified |
+| Registration / availability | `TOOL_REGISTRY` (`registry.ts:882`); admitted, phase `*`, no `available` gate | source-verified |
+| Handler | `observability.ts:2990` invoke | source-verified |
+| Mutation | none (`readOnly: true`); returns `resistanceTrajectory` | source-verified |
+| Scheduler/Night | none | source-verified |
+| Persisted state | none written | source-verified |
+| Observation/alert | field observation publishes real `sprayResistance`; projection is tool-only | source-verified |
+| Ledger/NAV | none | source-verified |
 
-## Finding
+## Stage verdict
 
-**WR-01 (Medium)** — the published multi-season resistance projection is dead
-code from the agent's perspective. The prompt calls out exactly this gap: a
-projection that never reaches settlement. The current-season path
-(`fieldMoaResistance`) is live and settles, so this is not a core-loop blocker;
-it is a documented advisory capability that is never surfaced, which is
-materially misleading to an agent that expects the published projection to be
-available. See `findings-and-fixes.md` for the exact fix and regression cases.
-
-## Resolved since prior audit (do not re-report)
-
-- The premise "all resistance helpers are advisory-only" is stale:
-  `fieldMoaResistance` settles resistance from completed work orders and the
-  spray gate consumes it. Do not re-report that as an open defect.
+**Pass on separation; the caveat is real but narrower than reported.** No cross-season
+projection reaches settlement — `projectResistanceTrajectory` is reachable only through the
+read-only `get_spray_stop_status` tool and unit tests. Note that the prior note "tests only /
+no production caller" is now stale: it has a live advisory surface. The remaining defects are
+that the published trajectory is not flagged `advisory: true`/`settlementInput: false` like
+`weedRisk` (WR-01) and that it models fixed same-mode repetition from the current peak with no
+rotation or mechanical relief, so it is not decision-relevant (WR-01, WR-02).

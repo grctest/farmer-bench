@@ -1,62 +1,38 @@
-# Stage 1 — Orientation: what the id scheme promises
+# Orientation
 
-## The documented scheme
+## What the docs promise
 
-`lat.md/core-primitives.md#Identifiers` states the contract:
+`lat.md/core-primitives.md#Identifiers` fixes twelve run-local prefixes in `src/farmbench/core/ids.ts#ID_PREFIXES`: `F` (field), `M` (machine), `I` (implement), `W` (worker), `H` (herd), `L` (lot), `B` (bin), `P` (parcel), `C` (contract), `WO` (work order), `POL` (policy), `DOC` (document). `createId` zero-pads to at least three digits and `parseId` rejects anything not in canonical `PREFIX-###` form. `nextSequenceNumber` takes one past the highest existing sequence (never `length + 1`); `uniqueNoticeId` suffixes repeated notice bases; `stableNoticeId` derives a notice id from the event key alone; `uniquePrefixedId` and `nextSequenceAfter` allocate above the highest in-use/high-water sequence.
 
-- `src/farmbench/core/ids.ts#ID_PREFIXES` fixes twelve run-local prefixes: `F`, `M`, `I`, `W`, `H`, `L`, `B`, `P`, `C`, `WO`, `POL`, `DOC`.
-- `#createId` zero-pads a positive safe-integer sequence to at least three digits, and `#parseId` rejects anything not in canonical `PREFIX-###` form before branding it.
-- `#nextSequenceNumber` takes one past the highest existing sequence rather than `length + 1`, "so culling an entity and replacing it cannot mint a duplicate on the next tick".
-- `#uniqueNoticeId` suffixes repeated notice bases; `#stableNoticeId` derives a notice id from the event key alone; `#uniquePrefixedId` allocates above the highest id in use; `#nextSequenceAfter` also respects a persisted high-water mark.
+`lat.md/invariants.md#Invariant hub` promises `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs "uniqueness across the twelve id collections plus bound machine and operator" at each validated tick, and `lat.md/state-seams.md#Catalog references` promises state does not embed catalog objects, so an id re-mint would be caught as a stale state reference.
 
-`lat.md/invariants.md#Invariant hub` adds that `src/farmbench/engine/state/invariants.ts#assertStateInvariants` enforces "uniqueness across the twelve id collections plus bound machine and operator" on each validated tick, and `lat.md/state-seams.md#Catalog references` says state may never embed catalog objects, with `#assertNoCatalogReferences` enforcing that at the commit boundary.
+## Collections and the promise for each
 
-## What the code actually does
+| Prefix | Collection | Where the hub checks it | Allocation on creation |
+|---|---|---|---|
+| `F` | field | `UNIQUE_ID_COLLECTIONS.field` (`invariants.ts:1473`) | `ids.ts#nextFieldId` scans live fields + parcel/lease/work-order refs; lease and land-auction tools call it (`leases.ts:643,790,1083,1815`, `land-auctions.ts:559`) |
+| `M` | machine | `machine` + `bound machine` (`invariants.ts:1453,1500`) | `ids.ts#nextMachineId` scans live machines + term loans, work orders, scheduled, programs applications, auctions |
+| `I` | implement | `bound attachment` (`invariants.ts:1504`) | **No `createId('implement')` path**; implements are machine rows/attachments |
+| `W` | worker | `labour worker` (`invariants.ts:1496`) | `labor.ts:627` `W-${nextSequenceNumber('worker', existing)}` (not padded) |
+| `H` | herd | `herd` (`invariants.ts:1463`) | `registry-livestock-sales.ts#allocateHerdId` (line 132), high-water `extendedSystems.herdIdHighWater` |
+| `L` | lot | `inventory lot` (`invariants.ts:1462`) | Many mints; `input-market.ts` uses posting length, `field-work.ts:1805` uses `inventory.length + 1` |
+| `B` | bin / colony | `apiary colony` (`invariants.ts:1465`) | `apiary-gates.ts#allocateColonyId`, persisted `apiaryColonyHighWater` |
+| `P` | parcel | `parcel` + `leased parcel` (`invariants.ts:1452,1479`) | Catalog/starting-state parcel ids; `nextFieldId` references them |
+| `C` | contract | not in `UNIQUE_ID_COLLECTIONS`; forward contracts use `FWD-...` (`marketing-contracts.ts:708`) | `marketing-contracts.ts:708` state-scoped monotonic suffix |
+| `WO` | work order | `work order` (`invariants.ts:1472`) | `scheduler/work-orders.ts#allocateWorkOrderId` from `workOrderIdSequence` + `highestWorkOrderSequence` |
+| `POL` | policy | delegated `assertInsuranceState` (unique non-empty ids) | `insurance.ts:456` `POL-${policies.length + 1}`; cancel keeps the row so length does not shrink |
+| `DOC` | document | delegated validators | No `DOC-` mint in `src/` |
 
-`src/farmbench/core/ids.ts` declares twelve branded kinds, but only three are ever minted through `createId` in production:
+Machine/operator ids are additionally checked as `bound machine`, `bound attachment` and `bound operator` derived from `state.workOrders` (`invariants.ts:1500-1511`, `scheduler/work-orders.ts#boundMachineIds`/`boundOperatorIds`).
 
-| Branded kind | Prefix | Production minter |
-|---|---|---|
-| field | `F` | `src/farmbench/core/ids.ts#nextFieldId` → `createId('field', …)` |
-| herd | `H` | `src/farmbench/tools/livestock/registry-livestock-sales.ts#allocateHerdId` → `createId('herd', …)` |
-| workOrder | `WO` | `src/farmbench/engine/scheduler/work-orders.ts#allocateWorkOrderId` → `createId('workOrder', …)` |
-| machine | `M` | hand-built in `src/farmbench/core/ids.ts#nextMachineId` as `` `M-${…}` ``, not `createId` |
-| implement, worker, lot, bin, parcel, contract, policy, document | `I W L B P C POL DOC` | never minted through `createId`; real ids are heterogeneous strings |
+## Runtime orientation (seed 1)
 
-`#parseId` has one caller, `#idSequence`, and `#idSequence` has no caller at all outside `ids.ts` (verified by grep over `src/`). So the parse/brand half of the scheme is published but not load-bearing.
+`stateUniquenessChecks(state)` returned 20 rows on the opening state (all `unique: true`): parcel 1, machine 10, term loan 0, structure 6, inventory lot 4, herd 1, apiary colony 0, event 0, obligation 0, notice 0, scheduled item 0, work order 0, field 1, lease 1, leased parcel 0, leased field 0, labour worker 0, bound machine 0, bound attachment 0, bound operator 0. `stateProbeAudit(state)` reported `uniqueness: 20 collections unique`.
 
-Real opening ids are not the branded ones:
+Opening ids: fields `[F-001]`, herds `[H-001]` (60 layer head), machines are the 10 catalog equipment ids (`utility_tractor_75` … `field_cultivator_15ft`, not `M-###`), inventory lots `L-001..L-004`, parcel `home_place_40`, lease `home_place_40`.
 
-- `src/farmbench/engine/scenario.ts` lines 198–237: inventory `L-001`–`L-004`, herd `H-001`, field `F-001` (line 708).
-- `src/farmbench/engine/scenario.ts` lines 113–162: structures `barn`, `machine_shed`, `grain_bin_hopper`, `fuel_tank`, `water_system`, `perimeter_fence`.
-- Starting fleet machine ids are catalog names such as `utility_tractor_75`, `row_crop_tractor_150`, `planter_8row`, `combine_class7` (`src/farmbench/catalog/data/equipment.json#starting_fleet`).
-- The starting lease/parcel id is `home_place_40` (`src/farmbench/catalog/data/parcels.json`).
+## Findings from this stage
 
-The one place where a branded prefix is shared with an unbranded family is `B`: `ID_PREFIXES.bin` reserves `B`, but no bin id is ever minted with it, while apiary colonies mint `B-###` through `src/farmbench/engine/apiary-gates.ts#allocateColonyId` (line 65). The branded table therefore does not describe the live id authority.
-
-## The real uniqueness authorities
-
-1. **Per-list uniqueness** in `src/farmbench/engine/state/invariants.ts#assertUniqueIds` (lines 1357–1444), backed by the private `#assertUnique` (lines 1508–1512), which throws `TypeError('state contains duplicate <label> IDs')`.
-2. **Per-family high-water marks**, each with its own invariant:
-   - work orders: `FarmState.workOrderIdSequence`, checked at `invariants.ts` lines 1406–1412 against `scheduler/work-orders.ts#highestWorkOrderSequence`;
-   - herds: `extendedSystems.herdIdHighWater`, checked at `invariants-livestock.ts` lines 639–658;
-   - colonies: `extendedSystems.apiaryColonyHighWater`, checked at `invariants-livestock.ts` lines 626–637;
-   - ledger postings: `ledger.nextPostingSequence`, checked at `invariants.ts` lines 1253–1261;
-   - mixing-pad spills: `extendedSystems.mixingPadSpillHighWater`, checked at `invariants-extra.ts` lines 3053–3122;
-   - housing: `programsState.funds['housing_seq']` read by `src/farmbench/tools/registry/housing.ts#invokeCreateHousing` (lines 264–272).
-3. **Reference-scanned allocators** `nextFieldId` and `nextMachineId` (`ids.ts` lines 221–268), which walk a hand-curated list of state slices.
-4. **Notice dedup** `uniqueNoticeId` (`ids.ts` lines 335–340) and the optional `assertNoticeStableIdReemission` boundary check.
-
-## What is exposed, reachable, and functional
-
-- The id helpers are exposed: `src/farmbench/public/core.ts` re-exports `nextSequenceNumber`, `uniqueNoticeId`, `stableNoticeId`, `uniquePrefixedId` and `nextSequenceAfter` (lines 64–69), matching `lat.md/api-barrels.md`.
-- The hub is reachable: `assertStateInvariants` is exported from `src/farmbench/public/engine-core.ts` line 155 and called by the dispatcher, facade, persistence readers and `verify-run`.
-- The high-water invariants are functional for the five families that have them.
-- The branded type surface is not functional as a uniqueness guarantee for the other families: nothing parses or brands their ids, so a typo or a recycled string is only caught by the per-list Set checks.
-
-## Findings originating here
-
-- **F8 (Low):** the branded twelve-kind table is mostly unminted and `idSequence` has no production caller.
-- **F6 (Medium):** high-water coverage is limited to five families; the hub has no cross-time identity.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- `nextMachineId` returns `M-1` (no zero-pad) while `parseId('machine', 'M-1')` throws — see finding F3 in [findings-and-fixes.md](findings-and-fixes.md).
+- `home_place_40` is both parcel and lease id at baseline — see finding F4.
+- `I`, `C`, `DOC` prefixes are not minted by the code paths that own those entities (implements are machine rows; contracts use `FWD-`).

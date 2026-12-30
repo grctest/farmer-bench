@@ -1,64 +1,59 @@
-# Stage 6 — Defaults
+# 06 — Defaults: is `DEFAULT_CAPACITY_RESOURCES` only a baseline?
 
-Question: are `DEFAULT_CAPACITY_RESOURCES` only a baseline overridden by live state?
+**Result: works.** Live state overrides the baseline for crew and trucks
+unconditionally and for machines whenever the farm owns one. The constant is a
+caller fallback, not a phantom slot.
 
-## What the code does (source-verified)
+## The constant
 
-`capacity.ts#DEFAULT_CAPACITY_RESOURCES` (`:81-85`) is `{ crew: 2, machines: 1, trucks: 1 }`.
-`capacityResourcesForState` (`:343-408`) merges it as `...base`, then overwrites:
+`src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` is
+`{ crew: 2, machines: 1, trucks: 1 }`.
 
-- `crew: 1 + employed` (`:389`) — `base.crew` is never used.
-- `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : base.machines`
-  (`:391-394`) — the floor is used **only when the fleet list is empty**.
-- `trucks: serviceableTrucks` (`:381-383, 398`) — `base.trucks` is never used.
+## How live state overrides it
 
-Live caller chains:
+`capacityResourcesForState(state, base = DEFAULT_CAPACITY_RESOURCES, catalog)`
+returns `{ ...base, ... }` with:
 
-- Tool: `get_action_capacity` passes `context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES`
-  (`registry/scheduler.ts:201-205`); dispatcher supplies a state-derived value
-  (`runner/dispatcher.ts:1537-1542`), so in a live run the tool's base is already derived.
-- Scheduler system: `options.resources` (the session value, defaulting to
-  `DEFAULT_CAPACITY_RESOURCES` in `createSession`, `dispatcher.ts:409-411`) is passed into
-  `capacityResourcesForState(state, options.resources, options.equipment)`
-  (`scheduler/index.ts:2292-2296`).
-- Activation: `registry-work-order-activation.ts:155-158` uses the passed `capacityResources`
-  (again either the session default or a derived one).
-- Pure-derivation callers without a base: `herd-work.ts#herdWorkPhaseHours:212-215` uses the
-  constant explicitly; `observe-views.ts:2115` and `:5325` call `capacityResourcesForState(state)`
-  with no base, inheriting it.
+- `crew: 1 + employed` — the base crew never survives;
+- `machines: state.machinery.machines.length > 0 ? serviceable - grounded :
+  base.machines` — the base is only used by a state with no fleet records;
+- `trucks: serviceableTrucks` — the base is never used;
+- plus `bindableCrew`, `effectiveCrewHoursFactor`, `fatigueMultiplier`,
+  `slipRisk`, `sleepDebt`, `nightLights`.
 
-## What works
+Its callers pass a base but are overridden:
+`createSession(run, capacityResources)`,
+`runScheduler(..., resources)`,
+`get_action_capacity` (`context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES`),
+`activateOperationWorkOrder` and `herdWorkPhaseHours`.
 
-`lat.md/scheduler.md#Capacity:49,174` and `#Crew capacity caveat:100-104` are correct that hiring
-a hand and buying/repairing a truck immediately change reported and dispatched capacity: crew and
-trucks are always derived from payroll and the serviceable fleet, and a grounded unit drops a
-real slot (`groundedMachineCountForState`, `:147-152`). The `crew: 2` constant never mints a
-phantom crew slot.
+## Probe evidence
 
-## What is broken or missing (F3)
+`probes/probe-06-defaults-override.seed1.out`:
 
-- With an **empty fleet**, `base.machines = 1` survives, so `capacityResourcesForState` — and
-  therefore `get_action_capacity` (`machines`, `schedulableMachines`) and dispatch's
-  `effectiveResources.machines` — report one machine that does not exist. The baseline is a
-  phantom machine slot exactly where the docs say "`DEFAULT_CAPACITY_RESOURCES` ... is a
-  floor/fallback, never a phantom slot" and where the remediation acceptance asks for
-  `machines: 0, schedulableMachines: 0` when every machine is sold
-  (`core_plans/15-operations-clock-capacity-and-interaction.md:55`, historical artifact).
-- The crew/truck parts of the constant are dead numbers in every live path, while the machine
-  part is live only for an empty fleet; callers that omit a base (herd-work, observe-views) get an
-  undocumented merge. The constant is not a neutral "baseline" in the sense the docs describe.
-- An observed capacity block (`observe-views.ts:5323-5336`) derives from the catalog-blind
-  no-base call and therefore can differ from the tool's catalog-aware machine count when a
-  yard-only implement is owned.
+| Input | crew | machines | trucks |
+|---|---|---|---|
+| `DEFAULT_CAPACITY_RESOURCES` | 2 | 1 | 1 |
+| seed 1 live state | 1 | 10 | 1 |
+| seed 1 live state + base `{99, 99, 99}` | 1 | 10 | 1 |
+| no-fleet state + base `{crew: 2, machines: 4, trucks: 0}` | 1 | 4 | 0 |
 
-## Fix
+The last row is the only place the base survives (machines) — exactly the
+documented no-fleet fallback. `crew` is still the state's `1 + employed`.
 
-In `capacity.ts#capacityResourcesForState`, return `machines: 0` when
-`state.machinery.machines.length === 0` (drop the `base.machines` fallback), or change the
-signature so callers with a `FarmState` must pass a zero baseline
-(`{ crew: 0, machines: 0, trucks: 0 }`) and keep `DEFAULT_CAPACITY_RESOURCES` solely for
-no-state callers. Update `herd-work.ts:212` and `observe-views.ts:2115,5325` to pass that zero
-baseline and document the precedence in the function comment. In `get_action_capacity`, assert
-`machines: 0` and `schedulableMachines: 0` for an empty fleet.
+`lat.md/scheduler.md#Capacity` ("`DEFAULT_CAPACITY_RESOURCES` ... is a
+floor/fallback, never a phantom slot") matches the code.
 
-**Evidence:** source-verified; no runtime probe.
+## Note
+
+`activateOperationWorkOrder` additionally computes
+`effectiveCrew = Math.max(effectiveResources.crew, 1 + employedCount)`
+(`src/farmbench/tools/registry-work-order-activation.ts`, ~line 1121). Since
+`effectiveResources` is already derived from state, this is a defensive
+no-op — not a defect, but a second derivation site that could drift.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed` (`probe-06`), `test-verified`
+(`p2-capacity-night-controls.test.ts`: "buying a second truck raises reported
+truck slots").

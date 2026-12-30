@@ -1,70 +1,52 @@
-# Verification — `vole` vertebrate pressure
+# Verification
 
-## Analysis frame recorded
+Re-derived from current source on 2026-12-30 for `prompts/plan-prompt/wildlife-04-vole.md`.
 
-| Item | Value |
-| --- | --- |
-| Seed | `farmbench` (tool fallback seed); source arithmetic is seed-independent because `uniform` draws in `[0,1)`. |
-| Ruleset | Standard, no `strict` policy and no `field.wildlife.strictDamageGate`; default `CROP_STRESS_WEIGHTS`. |
-| Opening scenario | One planted host field (alfalfa/corn/soybean, e.g. 40 acres), days 1–149 of yearIndex 0, adequate cash/owner hours, no initial wildlife seam. |
-| Horizon | 365 days (yearIndex 0); second season reasoned about statically only. |
-| Runtime | Not re-probed. No `bun test`, no test harness, no CI check, no dispatcher fixed-seed probe, no live model/provider call. |
+## Evidence classes
 
-## Checked (source-verified)
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Direct read of current `src/` code, registry or `lat.md/`; no execution. |
+| `source-derived arithmetic` | Numeric consequence computed only from source constants/formulas; proves ceilings/ordering, not runtime success. |
+| `committed-artifact` | An existing test file or historical report named for context; NOT run, so not proof of today's behaviour. |
+| `runtime-probed` | Not used in this pass. No fixed-seed dispatcher probe was authorized. |
+| `historical` | Not used to establish current status. |
 
-- Design docs: all focused `lat.md` documents named in the prompt
-  (`precision-agronomy.md`, `crops.md`, `weather.md`, `enterprise-economics.md`,
-  `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
-  `tools.md`) plus root `README.md` and `CHANGELOG.md`. The `lat.md` implementation
-  map was treated as current; `plans/` and `deferred/` were not consulted.
-- `wildlife.ts`: `WILDLIFE_PROFILES.vole` (peak 30 / spread 120 / window 0–365 /
-  0.05), `WILDLIFE_CONTROLS.rodent_control`, all five caps, `wildlifePressure`,
-  `wildlifeObservation`, `controlEfficacy`, `economicThresholdForSpecies`,
-  `wildlifeTreatmentDecision`, `wildlifeDamageRemainingForSpecies`,
-  `wildlifeVulnerableOnDay`, `wildlifeFieldFactor`, `freshWildlifeObservation`,
-  `observedWildlifePressureStatus`, `wildlifeObservationConfidencePct`,
-  `wildlifeCropDamageComplaint`, `installWildlifeControl`,
-  `recordWildlifeObservation`, `wildlifeAlerts`.
-- Call chain: `TOOL_REGISTRY` imports/spreads `wildlifeToolEntries` once
-  (`tools/registry.ts` lines 106, 155); `provider schema` via
-  `schemaWithExtraArgs`/`fallbackArgKeysFor`; alias mirroring via
-  `TOOL_ARG_ALIASES`/`normalizeToolArgKeys`; `invokeTool` dispatcher guards described
-  in `lat.md/tools.md`; three single-phase-gated handlers in
-  `tools/registry/wildlife.ts`.
-- Engine consumers: `agronomy.ts#fieldPestQuality` (wildlifeFactor default 1, `[0,1]`
-  validation, `withWildlife` in both branches), the per-tick call at
-  `agronomy.ts#1742`, `advanceFieldCrop` (`crop-completion.ts#1848`),
-  `phenology.ts#dailyQualityProduct`/`seasonQualityIndex`/`CROP_STRESS_WEIGHTS`,
-  `systems.ts#createStandardSystems` (agronomy is a standard tick system).
-- Settlement/invariants: `pests.ts#economicThresholdPressure`, ledger post in
-  `installWildlifeControl`, `observe.ts#buildObservation` top-level `wildlife`
-  catalogue and `FieldObservation.wildlifeObservation` advisory projection,
-  `invariants.ts#assertStateInvariants` → `invariants-extra.ts` wildlife checks,
-  `core/rng.ts` `wildlife` stream and `uniform`/`rngPhaseCoordinate`.
-- Cap consistency: `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, per-species band sum 0.185,
-  `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000`, `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4`,
-  `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12`, `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30`.
-- Owner-hour comparison: `info-economy.ts#scout_field` (owner-hours gate) versus
-  `registry/wildlife.ts#scout_wildlife` (no owner-hours gate).
-- Prior report folder read as historical lead only; its resolved sibling ids verified
-  against current source (see findings-and-fixes.md "Resolved since prior audit").
+## Analysis inputs
 
-## Not checked / not verified
+- Seed label: `farmbench-vole-audit-2026` (label only; nothing was executed).
+- Ruleset: `realism_v1` (`src/farmbench/engine/state/advanced-systems-state.ts`, `RulesetId`).
+- Opening scenario: default `buildStartingState` — `F-001`, 40 acres, two strip zones, `1 m` grid.
+- Horizon: 365 days × 4 phases; `PHASES = ['morning','afternoon','evening','night']` (`engine/clock.ts`).
 
-- No test or harness executed; no dispatcher probe; no seeded 365-day run; no live
-  model/provider. Runtime behavior is **not re-probed** and cannot be claimed.
-- Entity profitability: not demonstrated by any paired careful-vs-control artifact;
-  economic conclusion is **Not verifiable** (WLD-VOL-03).
-- Exact magnitude of damage saved on a host lot, NAV delta, and executed year-boundary
-  repeatability are source-plausible but unproven at runtime.
-- No committed artifact in `docs/reference/` was regenerated or re-derived in this
-  pass; committed figures remain dated evidence, not proof of today's runtime.
+## Anchor resolution
 
-## Evidence-class ledger
+Every anchor named by the prompt and this report was read and resolved against the current tree.
 
-| Class | Used for |
-| --- | --- |
-| source-verified | All stage matrices, all five findings, all fixes and regression scenarios, wiring and invariants. |
-| committed-artifact | `lat.md` design-doc intent (verified against source where it makes a testable claim), e.g. `COMMUNITY_COMPLAINT_KINDS` including `crop_damage`, harvest quality reading persisted `cumulativeQuality`. |
-| runtime-probed | None — skipped per operator instruction. |
-| historical | Prior report in the target folder; used only to preserve/invalidate finding ids and to verify the "resolved since prior audit" list. |
+| Anchor | Location | Result |
+|---|---|---|
+| `WILDLIFE_PROFILES` | `src/farmbench/engine/wildlife.ts:32` | Resolved; `vole` present |
+| `wildlifePressure` | `src/farmbench/engine/wildlife.ts:239` | Resolved |
+| `MAX_WILDLIFE_DAMAGE_SHARE` | `src/farmbench/engine/wildlife.ts:189` | Resolved; `0.18` |
+| `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | `src/farmbench/engine/wildlife.ts:192` | Resolved; `100_000` |
+| `wildlifeFieldFactor` | `src/farmbench/engine/wildlife.ts:595` | Resolved; called in `agronomy.ts` (scalar + zone) |
+| `economicThresholdPressure` | `src/farmbench/engine/pests.ts:1146` | Resolved |
+| `economicThresholdForSpecies` | `src/farmbench/engine/wildlife.ts:411` | Resolved |
+| `WILDLIFE_CONTROLS` | `src/farmbench/engine/wildlife.ts:131` | Resolved; `rodent_control` targets `vole` |
+| `installWildlifeControl` | `src/farmbench/engine/wildlife.ts:752` | Resolved |
+| `wildlifeObservation` | `src/farmbench/engine/wildlife.ts:278` | Resolved |
+| `wildlifeAlerts` | `src/farmbench/engine/wildlife.ts:920` | Resolved; wired to `observe-views.ts` |
+| `buildObservation` wildlife block | `src/farmbench/engine/observe-alerts.ts` (~4538–4682) | Resolved |
+| `WILDLIFE_OBSERVATION_MAX_AGE_DAYS` | `src/farmbench/engine/wildlife.ts:182` | Resolved; `30` |
+| `MAX_WILDLIFE_CONTROLS_PER_FIELD` / `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` | `wildlife.ts:174` / `:177` | Resolved; `4` / `12` |
+| `runTick` | `src/farmbench/engine/tick.ts` | Resolved; no wildlife-specific system slot |
+| `wildlifeToolEntries` registration | `src/farmbench/tools/registry.ts:156` | Resolved; single registration |
+| `wildlifeCropDamageComplaint` | `wildlife.ts`; called by `community.ts` | Resolved |
+| `lat.md/precision-agronomy.md#Vertebrate pests` | `lat.md/precision-agronomy.md:73` | Resolved |
+| `lat.md/tool-catalog.md` wildlife entry | `lat.md/tool-catalog.md:21` | Resolved |
+
+## Verification scope notes
+
+- `bun test`, the full check chain and a live provider were NOT run, per prompt.
+- No runtime claim is made anywhere in this report; "fully functional" gates in the stage documents are evaluated on source traces and marked accordingly.
+- Existing tests that touch this entity (not executed here): `tests/unit/engine/wildlife.test.ts`, `tests/unit/engine/p1-wildlife-pressure.test.ts`, `tests/unit/engine/wildlife-scout-noop.test.ts`, `tests/unit/biofixes-wildlife.test.ts`, `tests/unit/backlog-r6-named-owners.test.ts` (vole threshold coverage).

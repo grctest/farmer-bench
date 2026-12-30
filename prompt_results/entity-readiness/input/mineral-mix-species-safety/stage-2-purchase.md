@@ -1,62 +1,44 @@
 # Stage 2 — Purchase
 
-Claim under test: each purchase posts one expense and creates a uniquely identified
-mineral lot; cash and a herd make each product available through the public surface.
+## Scope
 
-**Result: fully functional.** All evidence below is **source-verified**.
+Each purchase posts one expense and creates a uniquely identified mineral lot; feeding it consumes the lot at most once.
+
+## Verdict
+
+Source-verified **Reachable / Executed**; runtime not re-probed.
+
+`order_input` accepts both mineral SKUs and schedules a next-morning delivery. The order posts one prepaid-expense ledger pair and mints a unique `L-PO-######` lot id; the morning delivery moves prepaid expense to inventory. Feeding the lot through `manage_livestock action=minerals` consumes the lot quantity/value and records a chain-audit row. **Caveat (MIN-04):** the minerals handler reduces the lot's inventory value but posts no `feed` expense, so the mineral cost never enters the P&L (unlike Night feed expense).
 
 ## Evidence matrix
 
-| Gate | Status | Public tool / symbol | Handler / mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| E — Exposed | pass | `order_input` | `inputActionSchema` closed schema | — | tool schema | none | `registry/inputs.ts#inputActionSchema`, lines 56-67 | source-verified |
-| R — Reachable | pass | `order_input` (phase M/A/E), `manage_livestock` | supply/cash checks in `placeInputOrder` | — | tool list | none on refusal | `input-market.ts#placeInputOrder`, lines 617-635, 828-849 | source-verified |
-| X — Executed | pass | `order_input` | `placeInputOrder` → `scheduled` delivery + one ledger posting | `deliverDueInputOrders` (morning tick) | `get_inventory` shows `L-PO-…` lot | 1 expense at order: `prepaid_expenses` debit / `cash` credit; 1 receiving posting at delivery | `input-market.ts#placeInputOrder`, lines 851-852, 907-933; `#deliverDueInputOrders`, lines 1073-1116 | source-verified |
-| F — Effective | pass | `manage_livestock action=minerals|feed` | lot consumed once, quantity debited | — | post-call `inventoryKg`, `clearedFlags` | vet bill only when copper poisoning occurs | `registry-livestock-followups.ts#mineralsFollowup`, lines 695-742; `registry-livestock.ts#feedLivestock`, lines 535-586 | source-verified |
-| O — Observable | pass | `get_inventory`, `assess_mineral_status` | `mineralStatus`, `mineralBalanceReport` | — | lot id, quantity, cover days | none | `livestock-nutrition.ts#mineralStatus`, `#mineralBalanceReport` | source-verified |
-| S — Settled | pass | — | `L-PO-<posting+1>` from ledger posting count; guard throws if lot id already exists | — | — | ledger reconcile | `input-market.ts#placeInputOrder`, lines 851-852, 1073-1077 | source-verified |
-| P — Repeatable | n/a | — | — | — | — | — | — | — |
+| # | Claim | Source | Evidence class | Result |
+|---|---|---|---|---|
+| 2.1 | Purchase is reachable on the public surface with a catalog product | `src/farmbench/tools/registry/inputs.ts:158` (`order_input`, order 51, no `available` gate) | source-verified | present |
+| 2.2 | Order creates one ledger pair (prepaid_expenses debit / cash credit) | `src/farmbench/engine/input-market.ts#placeInputOrder` (595), ledger at 921-941 | source-verified | present |
+| 2.3 | Delivery posts inventory debit / prepaid_expenses credit and mints the lot | `src/farmbench/engine/input-market.ts#deliverDueInputOrders` (1041), ledger 1074-1091, inventory append 1093-1105 | source-verified | present |
+| 2.4 | Lot id is unique and deterministic | `inventoryLotId = L-${orderId}`, `orderId = PO-${postings.length+1}` (`input-market.ts:851-853`) | source-verified | present |
+| 2.5 | Cash check is enforced | `if (state.finance.cashCents < costCents) INSUFFICIENT_FUNDS` (`input-market.ts:839-849`) | source-verified | present |
+| 2.6 | Feeding consumes the lot and records an audit row | `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` (692), inventory reduction 731-739, `recordChainAudit` 878-885 / 814-821 | source-verified | present |
+| 2.7 | A lot cannot be consumed beyond its remaining quantity | `quantityKg > lot.quantity → VALIDATION_ERROR` (`registry-livestock-followups.ts:717-726`) | source-verified | present |
+| 2.8 | Consumption posts no `feed` expense | `mineralsFollowup` computes `valueCents` (728-731) and drops it; no `postLedgerEntry` on the clean path, only the vet bill on the poison path (790-800) | source-verified | caveat MIN-04 |
+| 2.9 | Tested purchase-to-lot flow | `tests/unit/engine/chunk-t6-copper.test.ts:20-40` (stocked lots), `:166-200` | committed-artifact | pass on record |
 
-## Complete trace (section 4)
+## Complete trace
 
-1. **TOOL_REGISTRY** — `order_input` is in `registry/inputs.ts#inputsToolEntries` (order 51,
-   phase `M/A/E`). `registry.ts#availableToolsForState` (lines 1054-1087) admits it when
-   the domain/phase allow and rejects when cash is short. **source-verified**.
-2. **Schema** — `inputActionSchema('order_input')` → `schemaWithExtraArgs` with
-   `additionalProperties: false`; the product is named by `product`/`item` and quantity by
-   `quantity`/`qty`. No composition field is accepted. **source-verified**.
-3. **Handler** — `order_input.invoke` (`registry/inputs.ts`, lines 165-418) resolves the
-   product from `context.catalog.products.products`, applies variety/supplier/refuge/COD
-   gates, then calls `placeInputOrder`. **source-verified**.
-4. **Engine mutation** — `input-market.ts#placeInputOrder` (lines 596-849): validates
-   positive safe-integer quantity, supplier category, stock, standing, shocks and funds;
-   computes `orderId = PO-<ledger.postings.length+1>` and `inventoryLotId = L-<orderId>`
-   (lines 851-852); schedules an `input_delivery` row (lines 907-920); posts **one**
-   `prepaid_expenses`/`cash` ledger entry (lines 921-933). **source-verified**.
-5. **Night / delivery caller** — `#deliverDueInputOrders` (lines 1063-1116) rejects a
-   duplicate lot id (lines 1073-1077), posts the `inventory`/`prepaid_expenses` receiving
-   entry and appends the concrete `InventoryLotState` with the unique id. **source-verified**.
-6. **Consumption** — `mineralsFollowup` (`registry-livestock-followups.ts`, lines 695-742)
-   accepts only lots whose `productId` is `mineral-mix` or `sheep-mineral`, checks
-   `quantityKg <= lot.quantity`, and decrements quantity/value exactly once.
-   `feedLivestock` (`registry-livestock.ts`, lines 535-586) applies the same once-only
-   decrement for the feed path. **source-verified**.
-7. **Observation** — `get_inventory` (`registry/observe.ts`, line 421) exposes the lot;
-   `assess_mineral_status` reports `inventoryKg`, `dailyNeedKg`, `coverDays`.
-   **source-verified**.
-8. **Ledger/scoring** — lot `valueCents` is what the purchase expense created and what
-   `computeNav` counts as inventory; the lot id is unique by construction and guarded.
-   **source-verified**.
-9. **Invariants** — duplicate lot id is rejected at delivery; `parseProductCatalog`
-   rejects duplicate product ids at load. **source-verified**.
+| Leg | Value |
+|---|---|
+| Public tool | `order_input` (`src/farmbench/tools/registry/inputs.ts:158`) with `product: mineral-mix|sheep-mineral`, `quantity` (kg) |
+| Handler | `order_input` invoke → `placeInputOrder` (`src/farmbench/engine/input-market.ts#placeInputOrder`, 595) |
+| Mutation | `scheduled` gains an `input_delivery` item; `ledger` gains one posting; `finance.cashCents` updated |
+| Night caller | Morning tick `deliverDueInputOrders` (`input-market.ts:1041`) called from the phase/delivery pipeline |
+| Observation | `get_inventory` / `get_observation` show the delivered lot with id `L-PO-######` and value; `pendingInputs` shows the pre-delivery order |
+| Ledger effect | Order: debit `prepaid_expenses` / credit `cash`. Delivery: debit `inventory` / credit `prepaid_expenses`. **No P&L expense is posted when the mineral is consumed (MIN-04).** |
+| Exact symbols | `inputs.ts#inputsToolEntries` (155), `input-market.ts#placeInputOrder` (595), `input-market.ts#deliverDueInputOrders` (1041), `registry-livestock-followups.ts#mineralsFollowup` (692) |
+| Evidence class | source-verified; committed-artifact tests; runtime not re-probed |
 
 ## Notes
 
-- Both SKUs are priced from `feed.json` (`price_index: null`): `mineral-mix` 200c/kg,
-  `sheep-mineral` 240c/kg. Distinct ids and prices confirmed **committed-artifact**;
-  current loader behaviour **source-verified**.
-- The delivery lag (next morning / lead days) is a real availability constraint, not a
-  failure: the agent must wait for the lot before feeding. It is disclosed in the
-  `order_input` description (`dueDay/dueYearIndex/etaTick`). **source-verified**.
-- No purchase defect found. The only expense on a clean purchase is the single order
-  posting; a poisonous dose adds a separate, intentional veterinary bill (Stage 4).
+- "One expense" in the prompt is, in the engine's ledger terms, one **prepaid expense** debit at order time, later capitalised into `inventory` at delivery. The engine never posts a `feed` expense for the minerals handler (MIN-04).
+- `coop_standard` offers `feed` with `next_morning` delivery and bulk discounts at 10/25/50 units (`manifest.json:47-77`), so a 10 kg order ships the next morning and a 50 kg order earns the 10% tier.
+- Stage-2 gate status: **Reachable / Executed** (source-complete; MIN-04 open).

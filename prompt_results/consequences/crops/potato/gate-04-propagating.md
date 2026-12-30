@@ -1,32 +1,55 @@
-# Gate 4 — Propagating (potato)
+# Gate 4 — Propagating
 
-Verdict: **Partial** [source-verified; no runtime probe].
+**Verdict: Partially functional (source-verified).** Blight/solanaceous pressure
+reaches the next stand and harvest lot; a refused or bruised lot reaches every
+buyer through the same `settledLotPriceCents` truth. Spread into a shared cellar
+and an unharvested-field legacy do not propagate (F1, F6).
 
 ## Trace tuple
 
-| Field | Record |
+| Element | Value |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `spray_field`, `store_root_crop`, `sell_spot`, `sell_direct`, `settle_specialty_contract` |
-| Registration / availability predicate | phase-gated |
-| Handler | field/storage/market/specialty handlers |
-| Engine mutation | rotation pressure, blight pressure, lot grade/storability, cellar rot, contract premium |
-| Scheduler/Night caller | agronomy Night; market-system Night; scheduler completion |
-| Persisted state | `field.fieldHistory`, `field.cropQuality`, lot `grade`/`storageQuality`, `market.contracts`, `marketSalePaths` specialty contracts |
-| Observation/alert | rotation warnings, blight window, holding alerts, specialty gate failures |
-| Recovery action | rotate away for 3 years, spray, cure/cool, sort, contract/sample |
-| Buyer/disposal gate | grade discount + strict contract gate |
-| Ledger/NAV settlement | postings once per sale |
-| Exact source symbol | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (1652), `#ROTATION_INTERVAL_YEARS` (1680), `#rotationPathogenPressure` (1722), `#solanaceousSuccessorPressure` (2537), `#refinedRotationQualityFactor` (643); `storage-logistics.ts#binMixingSpoilageShare` (1217) |
-| Evidence class | source-verified |
+| Public tool/action + schema | `harvest_field` · `sell_spot` · `sell_direct` · `settle_specialty_contract` · `store_root_crop` · `process_harvest_lot` |
+| Registration/availability predicate | `TOOL_REGISTRY`; `settle_specialty_contract` phase `M/A/E`; `sell_direct` requires channel supporting crop |
+| Handler | `applyHarvestCompletion`, `sellSpot`, `settleSpecialtyContract`, `storeRootCrop`, `processHarvestLot` |
+| Engine mutation | `solanaceousSuccessorPressure`, `harvestQualityOverlay`, `lotQualityPricingInputs`, `settledLotPriceCents`, `postharvestProduceGrade` |
+| Scheduler/Night caller | `scheduler/index.ts#applyCropWorkOrderCompletion`; `agronomy.ts` Night; `tick.ts#runTick` |
+| Persisted state | `field.fieldHistory` (potato record), `lot.storageQuality.diseasePressure`, `lot.grade`, `field.plowRequiredNext`, `state.finance.cashCents`, `state.ledger` |
+| Observation/alert | `crop:spray_window`; `crop:handling_risk`; `crop:plow_obligation` |
+| Recovery action | `spray_field`, `till`, `stone_pick`, `process_harvest_lot`, `terminate_crop` |
+| Buyer/disposal gate | `potatoOutletGradeDecision` (specialty), `GRADE_DISCOUNTS`, `settledLotPriceCents` (bruise caps + `rootStorageSettlementDock`), `refusedSaleDisposal` |
+| Ledger/NAV settlement | `postLedgerEntry` sale/disposal; `computeNav`; `assertStateInvariants` |
+| Exact source symbol + evidence class | `engine/crop-quality.ts#solanaceousSuccessorPressure`, `#rotationPathogenPressure`, `#harvestQualityOverlay`, `engine/market-sale-paths.ts#settledLotPriceCents`, `#potatoOutletGradeDecision` — **source-verified** |
 
-## What propagates
+## Evidence
 
-- **Rotation/pathogen memory.** `potato: 'solanaceae'` joins the host-group table with a three-year interval. A recent potato season raises `rotationPathogenPressure` for the next potato, which lowers `refinedRotationQualityFactor` (management quality) and raises `potatoBlightPressure` through `priorPotatoSeasons` (max +0.25). `solanaceousSuccessorPressure` adds up to 0.5 × (0–1) to harvest blight pressure after a solanaceous predecessor. [source-verified `crop-quality.ts`, `crop-completion-harvest.ts` lines 1106–1120]
-- **Lot-to-buyer.** Persisted grade/bruise/storability flow through `settledLotPriceCents` → every sale outlet. A sample lot is discounted 15% by `GRADE_DISCOUNTS`, bruise ≥ 25 caps it at sample, and a signed marketing contract is required for any potato sale. [source-verified `market-sale-paths.ts`, `grade-discounts.ts`]
-- **Field to successor.** Harvest writes a history row with yield; the bounded four-season history feeds rotation, weed and pathogen factors for the successor. [source-verified `field-history.ts#withFieldHistory`, `crop-completion-harvest.ts#applyHarvestFieldChanges`]
+- **Rotation pressure** — `rotationPathogenPressure` groups hosts by
+  `ROTATION_PATHOGEN_HOST_GROUPS` (only `potato` is `solanaceae` today) and
+  accumulates per-season pressure capped at 1. `solanaceousSuccessorPressure`
+  sums sidecar-season pressure over the last 4 years, capped at 1, and
+  `applyHarvestCompletion` folds `0.5 × successorPressure` into the harvest
+  blight pressure via `Math.max`. **source-verified.**
+- **Field** — `potatoBlightPressure` also adds a `priorPotatoSeasons` rotation
+  component (+0.08/season, cap 0.25) so a potato-after-potato field starts the
+  next season hotter. **source-verified.**
+- **Lot** — the harvest lot inherits `diseasePressure` from the blight
+  calculation; grade/storability are written from it. **source-verified.**
+- **Buyer propagation** — all outlets read the same `lotQualityPricingInputs`
+  + `settledLotPriceCents`: bruise ≥ 25 → `sample`, bruise ≥ 10 → `US No. 2`,
+  `rootStorageSettlementDock` = `max(storageLossPct, conditionDock + cellarRotPct)`
+  capped 0.6, and `GRADE_DISCOUNTS` (US No. 2 = 0.02, sample = 0.15). A
+  `NO_CONTRACT` refusal fires for potato at `sell_spot` without a forward
+  contract. **source-verified.**
 
-## What does not propagate
+## Gaps
 
-- **Cellar to cellar.** `binMixingSpoilageShare`/`binMixingSpoilageLoss` are called only by the grain Night shrink, and `market-system.ts` returns early for root weight units (lines 602–611). A rotting potato lot cannot raise a co-stored lot's loss; `advanceStoredCropQuality` is per lot. [source-verified]
-- **Zoned blight.** On a zoned field the nightly blight-pressure write is gated on `field.cropStand?.cropId === 'potato'`, but zoned planting stores stands on `field.zones[].cropStand` and never sets `field.cropStand`; zone ticks receive no pest quality. Blight therefore does not reach the stand, the lot or the alert on the opening zoned field. [source-verified `agronomy.ts`, `crop-zones.ts#advanceAllZones`, `crop-zone-commit.ts`]
-- **PVY/blackleg.** `potato_pvy` and `potato_blackleg` are provisional profiles; they are scoutable but have no persisted pressure channel, grade effect or refusal (documented as not claimed). [source-verified `pests.ts#PEST_PROFILES`, `#profileForCropState`]
+- **F1:** an unharvested potato leaves no `fieldHistory` row, so no rotation
+  pressure propagates into the next season.
+- **F6:** a bruised/wet potato lot does not propagate rot into neighbouring
+  lots in the same cellar (`binMixingSpoilageShare` is grain-only).
+- **F7:** the specialty outlet refusal matrix (`processor` refuses sample,
+  `food_hub`/`direct_csa` discount sample) is enforced only on
+  `settle_specialty_contract`, not on generic channels.
+- **F2:** a post-harvest grading line can upgrade a sample lot to grade `A`,
+  which flows to generic outlets (`GRADE_DISCOUNTS['A'] = 0`) and is refused as
+  "unknown" at specialty outlets; either way the grade truth is laundered.

@@ -1,37 +1,40 @@
-# Stage 8 — Evidence and settlement: what a fixed-seed 365-day year actually shows
+# Evidence and settlement
 
-**Question.** Does a fixed-seed 365-day year demonstrate the invariants holding, or does it record fractional-kg lots and t/cwt conversions breaking them?
+**Scope:** does a fixed-seed 365-day year show invariants holding, or are fractional-kg lots and t/cwt conversions recorded breaking it?
 
-Per the operator brief, no season was run and no dispatcher probe was authorized. This document separates the evidence that exists from the evidence that does not.
+## Runtime evidence (seed 1)
 
-## Evidence that exists (committed-artifact)
+- **P8b (runtime-probed):** the fractional cwt path is real and live:
+  - 1000 cwt potato lot on an 8000 kg/day `grader_sizer` line →
+    `L-CWT.quantity = 823.6301902520979 cwt`,
+    `L-CWT-GRADED.quantity = 169.31501735798597 cwt`.
+  - `assertStateInvariants` **PASS** after the write.
+  - A 100 cwt lot that fits entirely in capacity produced `96 cwt` (integer) — i.e. full-capacity cases can look clean even though the code path is unrounded.
+- **P3 (runtime-probed):** `fertilise_field` + `applyFertilizerWorkOrder` leaves `4506.2 lb` in the fertilizer lot; hub PASS.
+- **Settlement (P4b, runtime-probed):** the live sale settles money in integer cents; `assertSaleAmounts` (`src/farmbench/engine/markets.ts:1162`) only requires integer quantity for units other than `kg`/`lb`/`L` — mass/volume sales are explicitly allowed to be fractional. Money side is sound.
+- **Committed 365-day seed-1 reference:** `docs/reference/scripted-year-baseline.json`: `days: 365`, seed `1`, `outcome: completed`, `harvestedCropLots: 0`, `openingNavCents 35110638`, `terminalNavCents 12064668`, `finalHash 362bcd64…`. It contains no key recording quantity integrality or invariant failures, and no harvested crop lots, so the year-scale artifact neither proves nor disproves the quantity invariant.
 
-- `docs/reference/scripted-year-baseline.json` records a `reference-year-baseline` with `days: 365`, `years: 1`, seeds `["1","2","3"]` and attempts that completed with a `finalHash`. Seed 1's attempt is `outcome: "completed"`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `finalHash: "362bcd64..."`. Read strictly: the scripted driver ran a full crop year and every committed phase passed the hub. It says nothing about post-harvest lines, root stores or mass conversions, because the artifact carries no inventory detail at all.
-- `docs/reference/consequence-wheat-730d-baseline.json` is a boundary contract for a 730-day wheat run. Its `comparedSlices` include "inventory lots (id, productId, quantity, moisturePct, grade)" and assert no diff except the clock advance across the year boundary. It is evidence that inventory quantities survive a year boundary unchanged on that path; it is not a mass-conversion exercise.
-- `src/farmbench/engine/authorized-probe.ts` (`PROBE_DIGEST_VERSION`, `assertProbeAuthorized`) gates dispatcher probe recording on explicit operator authorization. `lat.md/finance.md` line 91 states no probe has been run. There is therefore no committed dispatcher-level probe of a `--seed 1` agent season.
+## What works
 
-## Evidence that does not exist
+- The money invariant holds through settlement: postings are integer cents, balanced and safe, and the hub passes.
+- In the seed-1 year the simulation completes with a stable hash and no invariant exceptions.
+- Fractional units are consistently treated as fractional across the sale path (`assertSaleAmounts`), the invariant hub (`isFractionalInventoryUnit`) and the post-harvest converter (`kgToLotUnit`) — the *implementation* is internally consistent.
 
-- No committed artifact exercising `process_harvest_lot` on a `cwt`/`t` lot, a root-store placement, a partial mass sale, or a fractional-lot sale attempt.
-- No runtime probe was run for this audit, so the claims in H2, M3, M4 and M7 are source-verified call chains, not recorded outputs.
+## What is broken or missing
 
-## What the static trace says a fixed-seed year would show
+1. **The recorded evidence breaks the prompt's safe-integer quantity invariant.** Fractional cwt/lb lots are created by public tools and accepted by the hub (P8b, P3, P6). The lens says "fractional-kg lots and t/cwt conversions recorded breaking it"; confirmed.
+2. **The 365-day reference artifact is not evidence for this lens.** It records `harvestedCropLots: 0` and has no safe-integer fields, so the year-scale evidence gap remains. A full live dispatcher year was not feasible here (≈10 s+ per simulated day) — see [verification.md](verification.md#limitations).
+3. **Residual-capacity rounding bug (P8b):** after a partial pass reported `7999.999999999999` kg consumed on an 8000 kg line, a subsequent 10 kg lot on the same line threw `HARNESS_ERROR: ledger entry amount must be a positive safe integer` because the tiny residual (`~1e-12` kg) produced a zero-cost ledger posting that `validatePostingEntries` rejects. Evidence: `source-verified` `postharvest.ts:508–706` + `ledger.ts:664`; `runtime-probed` P8b.
 
-The invariant will **hold** in the sense of never throwing on the continuous-mass paths, because the hub exempts mass/volume quantities (`src/farmbench/engine/state/invariants.ts` 1514-1521, 1641-1645). It will not hold in the prompt's sense of "every inventory quantity is a non-negative safe integer":
+## Fix
 
-- `process_harvest_lot` stores fractional `keptUnits` for `cwt`/`t`/`tonne`/`short_ton` (`postharvest.ts` 605, 647, 667).
-- `process_value_added_batch` stores three-decimal kg output (`value-added-processing.ts` 1011, 1117).
-- `consumeInventoryQuantity` leaves fractional remainders and dust (`storage-logistics.ts` 890-915).
-- Root-store Night shrink rounds to zero for `t`/`short_ton` (`drying.ts` 754; `storage-logistics.ts` 1289-1310).
-- A subsequent sale of a fractional `cwt`/`t` lot is refused by `assertSaleAmounts` (`markets.ts` 990, 1155): `sell_spot`/`sell_direct` report `INVALID_SALE`, and `trade_with_neighbour` rejects a fractional quantity with `VALIDATION_ERROR` (`community.ts` 915-922). No outlet accepts it, so the fraction is stranded.
+- Round `consumedUnits`/`keptUnits` in `processHarvestLot` and `quantityLb` in `applyFertilizerWorkOrder` to integers (or change the documented contract to allow fractional mass — see finding F1).
+- In `processHarvestLot`, clamp the processed mass to remaining capacity using an epsilon and skip the ledger posting (or tolerate a zero line) when `costCents === 0`, so a 1e-12 residue cannot crash a grading run.
+- Extend `docs/reference/scripted-year-baseline.json` (or the year-runner output) with a quantity-integrity summary: count of non-integer lots and whether the hub would reject them.
+- Add a full-year CI probe that runs with a crop-producing scenario, because the default seed-1 scripted year never harvests (`harvestedCropLots: 0`).
 
-## Fix / next probe
+## Status
 
-Once the operator authorizes compute, record one dispatcher probe at `--seed 1` that:
+- Evidence class: `source-verified` + `runtime-probed` (P3, P4b, P6, P8b) + `committed-reference`
+- Outcome: **money settlement passes; quantity invariant is broken by fractional mass/volume writes; year-scale evidence not re-run live.**
 
-1. Buys or harvests a `cwt` (potato) and a `t` (sugar beet) lot.
-2. Builds a post-harvest line and processes each lot.
-3. Attempts `sell_spot` on the graded lot and records the envelope (expected today: `INVALID_SALE`), then attempts the same fraction through `trade_with_neighbour` (expected today: `VALIDATION_ERROR`).
-4. Places a `t` lot in a root store, advances 30 nights and records the lot quantity (expected today: unchanged).
-
-That probe would convert H2 and M3 from source-verified to runtime-probed.

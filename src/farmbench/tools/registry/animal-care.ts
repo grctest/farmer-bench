@@ -80,6 +80,7 @@ import {
   recordFootbath,
   SHEAR_HEAT_RELIEF_MONTHS,
   stockWaterOutage,
+  stockWaterOutageRemedy,
   VET_VISIT_FEE_CENTS,
   vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
@@ -414,7 +415,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               code: 'WATER_EMPTY',
               data: {
                 herdId,
-                enablingTool: 'manage_water_ops',
+                enablingTool: stockWaterOutageRemedy(state),
                 reason:
                   'stock water outage: restore drinkable water before filling',
               },
@@ -2005,6 +2006,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           climate: state.climate,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
+          events: state.events,
+          tick: state.clock.ticks,
         }).tMaxC;
         const requiredCapacityCPerTick = requiredCoolerCapacityCPerTick(
           ambientC,
@@ -2106,16 +2109,23 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             COOLER_SERVICE_COST_CENTS,
             'repairs',
           );
+          const servicedCapacity = servicedCoolerCapacityCPerTick(ambientC);
           return {
             state: {
               ...paid,
+              events: paid.events.map((event) =>
+                event.eventId === 'cooler_failure' &&
+                event.startTick <= state.clock.ticks &&
+                state.clock.ticks < event.expiresAtTick
+                  ? { ...event, expiresAtTick: state.clock.ticks }
+                  : event,
+              ),
               livestock: paid.livestock.map((candidate) =>
                 candidate.id === herdId
                   ? {
                       ...candidate,
                       cooler: {
-                        capacityCPerTick:
-                          servicedCoolerCapacityCPerTick(ambientC),
+                        capacityCPerTick: servicedCapacity,
                         working: true,
                         lastServiceYearIndex: state.clock.yearIndex,
                         lastServiceDay: state.clock.day,
@@ -2129,8 +2139,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               herdId,
               costCents: COOLER_SERVICE_COST_CENTS,
               ambientC,
-              installedCapacityCPerTick:
-                servicedCoolerCapacityCPerTick(ambientC),
+              installedCapacityCPerTick: servicedCapacity,
             },
           };
         }

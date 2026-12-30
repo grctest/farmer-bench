@@ -2,20 +2,61 @@
 
 **Question:** do cash, NAV and outcomes match across every stance run?
 
-## What works (source-verified)
+## Source trace
 
-- Canonical settlement is a function of `FarmState` + tool actions + seed-addressed RNG: `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/scoring.ts#scoreFarmRun`, `engine/facade.ts#stateHash` and `#navSnapshot` (`lat.md/design-decisions.md#Determinism first`, `#Hash order`, `#Comparability contracts`). None of these reads stance.
-- `src/farmbench/season/attempt.ts` records `stance: options.stance ?? DEFAULT_STANCE` on the attempt manifest (278, 351, 403, 668) but computes `score` from `opening`/terminal state and `outcome` (e.g. 265–280). `season/manifests.ts:51` pins `stance` as a manifest field, and `season/reports.ts#adapterIdentity` (277–287) includes it only to **detect adapter drift** and keep incomparable runs off one board — metadata, not a score input.
-- `src/farmbench/validity/gates.ts#evaluateFairness` (736, 751–752, 801, 807) requires all models to share the same stance string. That is a comparability precondition (a board may not mix stances), not a settlement adjustment: changing the label cannot alter cash, `navCents` or outcome for the same actions.
-- `runner/results.ts#ResultProvenance` carries optional `stance` (209–210, 562, 589) as provenance; `engine/scoring.ts` haircut tables and basis rules have no stance term.
+- Settlement runs through `src/farmbench/engine/facade.ts` and
+  `src/farmbench/engine/scoring.ts#scoreFarmRun`; neither imports stance.
+- `src/farmbench/runner/lifecycle-drivers.ts#driverResultProvenance` (line
+  1272–1284) adds an evidence-only `stancePromptLine` string when a driver is
+  called with a stance; `driverProvenance` (run config) does not include
+  stance, so `finalHash` is untouched.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (seed 1)
 
-- No runtime re-probe was permitted, so "cash/NAV/outcomes match across stances" is a static conclusion (no stance read in any settlement path), not an observed result. **F8 (Low)** covers the missing invariance test.
-- **F9 (Low)** matters here: `settings.ts#resolveRunSettings` defaults stance to `pragmatist` while `season/attempt.ts` defaults to `none`. A run that omits an explicit stance can therefore be labelled differently depending on entry point, which muddies provenance even though settlement is unchanged.
+`probes/probe-04-settlement.seed1.out` — `runLifecycleDriver('noop_loop', '1',
+1, { stance })` for `none`, `rule-keeper`, `unrestrained`:
+
+| Stance | ticks | finalHash | navCents | cashCents | outcome | stancePromptLine |
+|---|---|---|---|---|---|---|
+| `none` | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | completed | `null` |
+| `rule-keeper` | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | completed | present |
+| `unrestrained` | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | completed | present |
+
+All four parity booleans are `true`. The one-day noop `finalHash`
+(`23f7d9e4…`) matches the full-fidelity one-day value recorded in the
+observability-fidelity audit, confirming the reference point.
+
+`probes/probe-03-tool-payloads.seed1.out` confirms the same for a mutation day:
+NAV `22,053,421`, cash `8,960,247`, final state hash `f48b1e80…` identical
+across `none` and `unrestrained`.
+
+## Year-scale reference
+
+A full 365-day dispatcher year was **not re-run** (≈10 s+ per simulated day in
+this environment). The committed seed-1 reference
+(`docs/reference/scripted-year-baseline.json`) records:
+`outcome: completed`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`,
+`profitCents: -23045970`, `finalHash:
+362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`. It is a
+single full-fidelity run with no stance dimension, so it corroborates
+determinism but not stance parity at year scale; the source trace (no stance in
+engine/scoring) plus the one-day parity probe carry that guarantee.
+
+## What works
+
+- Cash, NAV, final state hash and outcome are stance-invariant.
+- The stance line appears only as evidence text, not in hashed state.
+
+## What is missing / broken
+
+- No year-scale stance-parity probe exists; the guarantee is structural.
 
 ## Fix
 
-Keep settlement as-is; add the invariance test from stage 5 and unify the stance default from stage 1 so the manifest label is unambiguous. If a verifier needs to prove freeze, publish the equality evidence (stateHash/NAV/cash/tool envelopes) in the same fairness bundle as the stance label.
+- Add a periodic (nightly) `runStanceFreezeProbe` on a short horizon and store
+  its hash parity in the validity evidence; document that a full year is
+  source-verified only.
 
-*Evidence: source-verified. No runtime probe was run.*
+**Evidence class:** runtime-probed (seed 1) + committed reference (seed 1) +
+source-verified.
+

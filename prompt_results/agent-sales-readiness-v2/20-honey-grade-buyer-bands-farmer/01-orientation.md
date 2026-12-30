@@ -1,74 +1,29 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Prompt stage:** does `buildObservation` show honey grade, buyer standing, capacity bands and
-sale terms before a sale?
+Does `buildObservation` show honey grade, buyer standing, capacity bands and sale terms before a sale?
 
-**Stage verdict: PARTIAL.** Grade and buyer band are visible (band per colony, grade only for the
-lead hive); capacity bands, the paid premium and the sale tool are not. Two readouts are actively
-misleading: the lead-hive credential slice and the generic saleable-lot board.
+## What the agent gets today
 
-## What the docs intend
+- `get_observation` returns a sales slice built by [`observe-views.ts`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:2529). The honey facts live in `sales.credentials` (`honeyGrade`, `honeyBuyerPremiumPct`, `honeyCapacity`, `honeyGrades`).
+- `credentials` is the **last** entry in `SALES_SLICE_PRUNE_ORDER` ([`observe-views-slices.ts:119-137`](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:119)) and the whole sales slice is capped at `SALES_SLICE_CHAR_BUDGET` 900 ([`observe-views-slices.ts:116`](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:116)). The budget is already exceeded by `saleableLots` + `gradeDiscountLadder` + `assetSales` + `elevator`, so `credentials` is always deleted.
+- Probe (seed 1): with an established colony and an empty inventory, `get_observation` sales keys were exactly `["saleableLots","gradeDiscountLadder","assetSales","elevator"]` and `credentials` was `null`. With a harvested 220 lb honey lot the same four keys appeared and `credentials` was still `null`.
+- The honey row in `saleableLots` is crop-oriented: [`observe-views.ts:1636`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1636) reads `market.pricesCents[lot.productId]`, which is undefined for `honey_extracted`, then computes `netQuoteCentsPerUnit = Math.max(1, ...)` ([`observe-views.ts:1645`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1645)). Probe: harvested grade-A lot reported `basePriceCentsPerUnit: 0`, `netQuoteCentsPerUnit: 1`, `spotQuoteCentsPerUnit: 0`, `gradeDiscountRate: 0` while `sell_product` actually paid 500c/lb.
+- There is no `buyerChannelCapacityLb` derived from the band; the sliced `honeyCapacity` hard-codes `DEFAULT_BUYER_CHANNEL_LB` 500 ([`observe-views.ts:2558`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:2558)) while the sale charges 100/500/2000 by band.
+- `saleableLots` also sorts by id and slices at `SALES_SLICE_LIMIT` 4; a honey lot can be dropped when other lots sort first.
 
-- `lat.md/livestock.md` (Apiary) makes `apiaryObservationProjection` the agent-facing readout, and
-  says `get_apiary_quality` publishes split readiness, winter risk and an enabling-tool hint.
-- `lat.md/marketing-channels.md` (Direct channels) says standing is part of the direct channel
-  terms and that a buyer with poor reliability pays less.
-- `lat.md/community-welfare.md` (Community standing) says standing is persisted and re-validated
-  by the invariant hub, so it cannot be re-rolled by a caller.
-- `lat.md/tools.md` (Observations) says a bounded `opportunities` list names each lever's `tool`,
-  `label` and `requires`, so a text-only agent can act on it.
+## What does work (read-only tools)
 
-## Traced reality
+- `get_apiary_quality` ([`foundation.ts:832`](/workspace/farmer-bench/src/farmbench/tools/registry/foundation.ts:832)) returns `honeyGrade`, `honeyMoisturePct`, `honeyFloralPurityPct`, `buyerStanding` and `extraction`, but not the channel cap or a sale quote. After harvest its `buyerStanding` shrinks to `{score, band}` and drops `premiumPct` (probe `quality` vs `preferredMismatch`).
+- `manage_bees action=standing` ([`registry-livestock-bees-actions.ts:1670`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1670)) returns the state-derived `score`, `band`, `premiumPct` and `standingAdjustedQuoteCents`, but does not report the band's `channelCapacityLb` and can disagree with the persisted band the sale actually uses.
+- `manage_bees action=inspect`/`get_apiary_quality` never surface a "sell honey via `sell_product`" enabling hint or the traceability requirement; the sale fails later with `TRACEABILITY_INCOMPLETE`.
 
-- `src/farmbench/engine/observe.ts#buildObservation` includes apiary rows through
-  `src/farmbench/engine/observe-views.ts#projectApiaryBlocks` → `ApiaryObservation`
-  (`observe-views.ts` 4372–4409): health, population, honeyKg, mite level, withdrawal flag,
-  `buyerStanding` **band only**, placement, bloom, stored grade and storage conditions.
-- The credentials slice (`observe-views.ts` 1706–1744) publishes `honeyGrade` (grade, moisture,
-  multiplier) and `honeyBuyerPremiumPct` **from `state.apiary[0]` only**, plus
-  `honeySaleBlocked` from `apiarySaleBlocked`.
-- `src/farmbench/engine/observe-alerts.ts#apiaryStorageAlerts` (2735–2770) publishes taint and hold
-  alerts with `get_apiary_quality` / `get_food_safety_status` as enabling tools.
-- `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` has a `bees` lever
-  "Manage hives and sell honey" whose `tool` is `manage_bees` (149–158), visible once
-  `state.apiary.length > 0` (561–566).
+## Verdict
 
-## What works
-
-- Buyer band per colony is state-derived and visible; the apiary hold/taint alerts are actionable
-  and name real registered tools.
-- `get_apiary_quality` (`src/farmbench/tools/registry/foundation.ts#apiaryQuality`, 806–899) adds
-  standing score/band, split blockers, winter risk, forage index, Varroa season factor, chore cap
-  and withdrawal countdown.
-
-## What is broken or missing for an AI agent
-
-- **F5a Lead-hive-only credentials.** The observation grades `state.apiary[0]` while the sale grades
-  the worst of every colony (`registry-livestock-sales.ts` 1088–1113, 649–676). A healthy lead hive
-  hides a sick second hive that will set the paid price.
-- **F5b No capacity bands or paid premium.** Nothing in `buildObservation` or
-  `get_apiary_quality` publishes the 100/500/2,000 lb band caps or the 0/2/6% band premium
-  (`apiary-quality.ts#buyerChannelGate`, 1015–1045). The agent learns them only from a rejected or
-  dry-run sale.
-- **F5c Saleable-lot board misprices honey.** `buildSalesObservationSlices` (`observe-views.ts`
-  1261–1335) puts every inventory lot on one crop board: honey has no `state.market` quote, so
-  `basePriceCentsPerUnit` is 0 and `netQuoteCentsPerUnit` floors to 1 cent, `buyerStandingMultiplier`
-  is the elevator's, and the honey band is absent.
-- **F5d Phantom grade readout.** `quality.apiaryGrades` reads `(colony as ApiarySeams).grade`
-  (`observe.ts` 209–213, 357–360), but `ApiaryState` only defines `honeyGrade` (`bees.ts` 283) and no
-  writer sets `grade`, so the row is always `null`.
-- **F5e The honey lever names a tool that cannot sell.** `manage_bees` has no sell action; the sale
-  is `sell_product` or `sell_direct`. The opportunity hint therefore points at hive management only.
+**Broken for an AI agent.** Pre-sale orientation cannot see grade, standing band, channel capacity or honey sale terms in the main observation, and the one quote it does show is wrong by ~500×.
 
 ## Fix
 
-- Publish per-colony `honeyGrade` (settled), band, `premiumPct` from `BUYER_BAND_PREMIUM_PCT` and the
-  band cap in `ApiaryObservation`; compute the credential slice from the same worst-of helper the
-  sale uses (`honeyStateGrade`).
-- Delete the legacy `grade` read in `observe.ts` or map it to `honeyGrade`.
-- Exclude livestock products from the crop saleable board, or give them a livestock quote row that
-  uses `sellLivestockProduct`'s own price chain (catalog base × grade × band).
-- Point the `bees` lever at `manage_bees` for hive work and add a sell-side lever naming
-  `sell_product`.
-
-**Evidence:** source-verified (files/symbols above); no dispatcher probe was run.
+1. In [`observe-views.ts:1636`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1636) resolve livestock/honey base price through `livestockProductBaseQuoteCents`/the product catalog instead of `market.pricesCents`, and quote the grade-adjusted, band-adjusted honey price.
+2. Add a compact honey-buyer row (`grade`, `band`, `premiumPct`, `channelCapacityLb`, `saleableLb`) to `SALES_SLICE_FLOOR` or before `gradeDiscountLadder` in the prune order so it survives the 900-char budget.
+3. Publish the same band-derived `channelCapacityLb` in `get_apiary_quality` and `honeyCapacity`, and add a `sell_product`/`manage_bees action=harvest` enabling hint.
+4. Raise/restructure the budget so `credentials` is not always the first casualty, and rank saleable lots by persona-critical sale readiness rather than raw id.

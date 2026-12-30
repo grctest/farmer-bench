@@ -1,317 +1,243 @@
-# Findings and fixes - compound disaster campaign (re-audit)
+# Findings and fixes
 
-Severity-ranked. Evidence labels: **source-verified** (read in current `src/`),
-**committed-artifact**, **historical**. No **runtime-probed** evidence exists in
-this report: this re-audit was static only - no tests, no full check chain and no
-365-day season run were executed.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/20-compound-disaster-campaign-farmer.md`.
 
-Re-audit baseline: the previous `findings-and-fixes.md` in this folder. Current
-code was re-read independently; the prompt's "post-remediation" notes were
-verified claim by claim rather than trusted.
+Evidence classes: `source-verified` for every symbol/line below; `runtime-probed` where a fixed-seed
+(`seed 1`) dispatcher probe was executed (`createRun` → `createSession` → `invokeTool`). Runtime probes
+used the public tool surface only.
 
-## Status of the previous findings
+Findings are ordered by severity. Each names the exact file and symbol.
 
-| Id | Title | Status |
-|---|---|---|
-| H1 | Arming a campaign with a past start day charges and skips | **Still present** |
-| M1 | Raw step severity persisted but never priced | **Partially resolved** |
-| M2 | Compound readers take the first active event, not the maximum | **Still present** |
-| M3 | Compound stamps frozen at event creation | **Still present** |
-| M4 | No campaign armed by default | **Still present** |
-| L1 | Steps without a matching incident playbook | **Still present** |
-| L2 | Retainer price is flat | **Still present** |
+---
 
-## Resolved since previous audit
+## F1 [High] Arming a campaign with a past `startDay` charges the retainer and silently skips elapsed steps
 
-- **None fully resolved.**
-- Partially resolved: **M1**. `src/farmbench/engine/events-breadth.ts#eventMagnitude`
-  now accepts an optional `rawSeverity` and interpolates the published band
-  (lines ~56-74), and `#summarizeEventBreadth` passes `event.rawSeverity`
-  (lines ~167-192), so the `get_events` summary magnitude reflects the campaign
-  step's 0..1 severity. The **loss** callers still never pass it
-  (`events-breadth.ts#eventLossCents` lines ~128-149, called from
-  `events.ts#createEventSystem` lines ~937-942 and
-  `non-crop-insurance.ts` lines ~672-681), and hail intensity still reads only
-  the label (`agronomy.ts` lines ~1769-1788).
-- The prompt's claim "M2 replant pricing now has named seed/yield constants" is
-  **not a resolution in this folder's numbering**: `REPLANT_SEED_UNITS` and
-  `REPLANT_YIELD_FACTOR` are already cited in the previous stage-6 document,
-  and this folder's M2 is the first-active compound read, which remains. The
-  underlying stage-6 concern (fixed seed/replant pricing regardless of acres or
-  crop) is still open (see N6).
-- The prompt's claim "`activeHazardCount` de-duplicates campaign steps" is true
-  for the engine function (`events.ts#activeHazardCount` lines ~1397-1426), but
-  the observation field of the same name does **not** use it (see N4).
+- **Where**: `src/farmbench/tools/registry/events.ts` (`arm_disaster_campaign` handler, ~line 263–340);
+  `src/farmbench/engine/events.ts#armDisasterCampaign` (~line 687).
+- **Problem**: the `eventId` branch rejects `startDay <= state.clock.day` (line 267) and returns
+  `VALIDATION_ERROR`. The campaign branch has no such check, and `armDisasterCampaign` only bounds
+  `startDay` to 1–365. The retainer is posted even when the campaign's early steps have already elapsed.
+- **Probe**: at day 3, `arm_disaster_campaign {campaignId:'hail_replant_squeeze', startDay:1}` → `OK`,
+  cash −250,000; then `hail` (day 1) and `wind` (day 2) never fired; only day-3 `power_outage` and
+  `replant_squeeze` did.
+- **Fix**:
+  - In `arm_disaster_campaign` (campaign branch, before calling `armDisasterCampaign`), mirror the
+    event-branch check:
+    ```ts
+    if (startDay <= state.clock.day) {
+      return { state, code: 'VALIDATION_ERROR', data: { campaignId, startDay, field: 'startDay' } };
+    }
+    ```
+  - Alternatively/additionally, reject inside `src/farmbench/engine/events.ts#armDisasterCampaign`:
+    if `startDay < state.clock.day` return `{ ok: false, code: 'CAMPAIGN_START_IN_PAST' }` and map it
+    to `VALIDATION_ERROR` in the tool. (Rejecting in the engine keeps non-tool callers safe.)
+  - Add a unit test in `tests/unit/engine/event-cycle-integration.test.ts` asserting no ledger posting
+    for a past `startDay`.
 
-## Open findings
+## F2 [High] No campaign is armed on a seeded year; the seeded driver arms a different campaign
 
-### High
+- **Where**: `src/farmbench/engine/facade.ts#createRun` (~line 209);
+  `src/farmbench/engine/run-config.ts#resolveRunConfig` (~line 288);
+  `src/farmbench/runner/lifecycle-drivers.ts#environmentalEventDriverState` (line 846);
+  `src/farmbench/runner/scenario-library.ts` (`compound-disaster-year`).
+- **Problem**: `createRun({ seed: '1' })` leaves `runConfig.activeDisasterCampaign` undefined and
+  `get_disaster_campaign` reports `{active:false}`. The prompt's wind→hail→flood→replant campaign is
+  never scheduled unless a caller passes `disasterCampaign` or pays the agent-facing retainer. The
+  `compound_disaster_year` driver arms `hail_replant_squeeze` (hail→wind→replant), not
+  `wind_hail_flood_replant`.
+- **Probe**: `get_disaster_campaign` on a fresh seed-1 run → `{"active":false,"availableCampaigns":[...]}`.
+- **Fix**: choose one operational contract and make it true:
+  - If the audit lens expects a scheduled campaign, wire `compound_disaster_year` (and/or the
+    `compound-disaster-year` scenario) to `startDisasterCampaign(state, 'wind_hail_flood_replant', 90)`
+    and add a run-config default for the scenario id; **or**
+  - If arming is intentionally opt-in, document that in `lat.md/events-markets.md` and have
+    `get_disaster_campaign` return, when inactive:
+    `{ active:false, availableCampaigns, retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+       enablingTool: 'arm_disaster_campaign' }`
+    so an agent can discover the cost and the action without reading source.
 
-#### H1 (carried). Arming a campaign with a past start day charges the retainer and silently skips elapsed steps
+## F3 [High] The `wind_hail_flood_replant` campaign never actually compounds
 
-- Evidence: `src/farmbench/engine/events.ts#armDisasterCampaign` (lines ~687-735)
-  validates only `1 <= startDay <= 365` (lines ~695-697) and posts
-  `DISASTER_CAMPAIGN_ARMING_COST_CENTS` (250,000) before persisting the campaign.
-  `#createEventSystem` fires a step only when `step.startDay === clock.day`
-  (lines ~874-881), so elapsed steps never materialise. The tool's campaign path
-  (`src/farmbench/tools/registry/events.ts#eventsToolEntries`, lines ~305-337)
-  adds no past-day check, while its `eventId` path does reject
-  `startDay <= state.clock.day` (lines ~266-273) - an inconsistent contract.
-- Impact: cash is spent for hazards that can never fire; no warning is returned.
-- Fix: in `armDisasterCampaign`, reject `startDay < state.clock.day` with a new
-  `CAMPAIGN_START_IN_PAST` code (or clamp to today and reprice), mirror it in
-  the tool mapping, and return the next unelapsed step in the arming result.
+- **Where**: `src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS` (steps);
+  `src/farmbench/engine/events.ts#createEventSystem` (~lines 874–925, the campaign step emitter and
+  `alreadyActive = activeHazardCount(state)` line 917).
+- **Problem**: compounding is computed from previously **live** events at the trigger tick. The
+  `wind_hail_flood_replant` step durations (1, 1, 2, 3 days → 4, 4, 8, 12 ticks) expire exactly when the
+  next step's night tick runs (wind starts tick 15, expires tick 19; hail fires at tick 19 where
+  `19 < 19` is false), so `activeHazardCount(state)` is 0 and every step is stamped
+  `compoundFactor = 1`. `get_disaster_campaign` (which counts calendar-day `activeCompoundDisasters`)
+  simultaneously reports `compoundFactor = 1.25`, so the public surface contradicts the settlement.
+- **Probe**: all four events of `wind_hail_flood_replant` had `compoundFactor = 1` and zero
+  `COMPOUND_EVENT_FACTOR` notices; on the same days `get_disaster_campaign` reported 1.25.
+  `hail_replant_squeeze` (overlapping steps) correctly stamped 1.25.
+- **Fix** (in `createEventSystem`, campaign branch of `events.ts`): compute the factor from the
+  campaign's own calendar-day overlap instead of only tick-live events, e.g.:
+  ```ts
+  const campaignSteps = activeCompoundDisasters(campaign.campaignId, campaign.startDay, clock.day);
+  const alreadyActive = activeHazardCount(state, campaignSteps, campaign.campaignId);
+  ```
+  (i.e. pass the day's `activeCompoundDisasters` into `activeHazardCount`, which already de-duplicates
+  step keys against recorded campaign events). Also consider aligning the `durationDays` so a step's
+  tick window covers its calendar `endDay` (`expiresAtTick = (startTick - clock.ticks) + durationDays * 4 + 1`
+  or `startTick + durationDays * PHASES_PER_DAY`).
+  - Add a regression test asserting `compoundFactor > 1` for `wind_hail_flood_replant` at step 2+.
 
-#### N1 (new). `createRun({ disasterCampaign })` throws `CAMPAIGN_ALREADY_ARMED` instead of arming
+## F4 [Medium] `get_events action=summary` / `action=chains` is advertised but rejected by the provider schema
 
-- Evidence: `src/farmbench/engine/run-config.ts#resolveRunConfig` puts the
-  selection on the config as `activeDisasterCampaign` (lines ~282-284);
-  `src/farmbench/engine/facade.ts#createRun` first applies that config
-  (`applyRunConfigToState`, line ~196, which sets `runConfig: config`, see
-  `run-config.ts#applyRunConfigToState` line ~466) and only then calls
-  `armDisasterCampaign(state, campaignId, startDay)` (lines ~206-216).
-  `#armDisasterCampaign` sees the identical persisted campaign and returns
-  `{ ok: false, code: 'CAMPAIGN_ALREADY_ARMED' }` (lines ~698-701), so
-  `createRun` throws `RangeError: cannot arm disaster campaign`.
-- Impact: the documented run-config arming path (`lat.md/events-markets.md`
-  line 35: "or a `disasterCampaign` run-config selection"; `lat.md/architecture.md`
-  line 29: `createRun` "arms ... any disaster campaign") is dead; the
-  `a3-seed-rates.test.ts` case that expects it to succeed (lines ~295-304)
-  should fail as soon as tests run.
-- Fix: strip `activeDisasterCampaign` from the config before
-  `applyRunConfigToState` and arm once afterwards (or arm before applying), then
-  keep the retainer posting single. Add a regression assertion that
-  `createRun({ disasterCampaign })` returns `ok` state with cash reduced once.
+- **Where**: `src/farmbench/tools/registry/events.ts#eventsToolEntries` `get_events` (description
+  promises `action=summary` / `chains`); schema generated by
+  `src/farmbench/tools/input-schema-fallbacks.ts` / `registry.ts#fallbackInputSchema`.
+- **Problem**: the provider schema for `get_events` contains only
+  `cursor, days, eventId, from_day, limit, mode, to_day, year_index, zone_id` — no `action`, no `view`.
+  Any call passing `action` fails dispatch validation before the handler runs.
+- **Probe**: `get_events {action:'summary'}` → `VALIDATION_ERROR` "must NOT have additional properties";
+  `get_events {}` → `OK`; `get_events_summary` → `OK`.
+- **Fix**: add `action` (and `view`) to `TOOL_ARG_KEYS_BY_NAME` for `get_events` in
+  `src/farmbench/tools/input-schema-fallbacks.ts`, or hand-write the closed schema on the entry (as
+  `respond_to_incident` does). Also add `eventId`/`includeDeclaredTrigger` to `get_extreme_outlook`'s
+  provider schema for the same reason.
 
-### Medium
+## F5 [Medium] Compound readers take the first active event's factor, not the maximum
 
-#### M1 (carried, partially resolved). Raw step severity reaches observation but not loss pricing
+- **Where**: `src/farmbench/engine/events.ts#compoundLossFactor` (line 1428);
+  `src/farmbench/engine/observe-views.ts#projectExternalities` (line 3099);
+  `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight` (line 703).
+- **Problem**: all three use `.find(...)` over active events. If an older active event carries a lower
+  factor and a newer overlapping event carries a higher one, the settlement and the observation use the
+  older value.
+- **Fix**: replace the `.find` with a max fold, e.g.:
+  ```ts
+  const compoundFactor = Math.min(2, Math.max(1,
+    ...state.events
+      .filter((e) => e.compoundFactor !== undefined && e.startTick <= tick && tick < e.expiresAtTick)
+      .map((e) => e.compoundFactor!)));
+  ```
+  in `compoundLossFactor`, and the equivalent fold in `projectExternalities` and
+  `advanceIncidentsNight`.
 
-- Evidence: `events-breadth.ts#eventMagnitude` honours `rawSeverity`
-  (lines ~56-74) and `#summarizeEventBreadth` passes it (lines ~173-177); but
-  `#eventLossCents` still calls `eventMagnitude(input.eventId, input.severity)`
-  with no raw severity (lines ~144-148), and both callers pass the coarse label
-  (`events.ts` lines ~937-942; `non-crop-insurance.ts` lines ~672-681). Hail
-  intensity also uses `activeEventSeverity`'s label
-  (`agronomy.ts` lines ~1769-1788 with `HAIL_EVENT_INTENSITY`). The incident
-  descriptor's severity is persisted (`emergency-response.ts#openIncident`
-  lines ~387-393) but never read by the loss pass either.
-- Impact: a 0.74 and a 0.75 step are identical to every priced channel; the
-  persisted `rawSeverity` is only cosmetic in the summary read.
-- Fix: thread `rawSeverity` through `eventLossCents` (add the optional field to
-  its input) and pass it at both callers; use the magnitude instead of the
-  label for hail regional intensity.
+## F6 [Medium] `replant_field` charges 3,200c and reports `contained: true` when no field has a failed stand
 
-#### M2 (carried). Compound readers take the first active event, not the maximum
+- **Where**: `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` (line 220, returns
+  `state` unchanged when no `stage === 'failed'` field); `respondToIncident` (line ~543, marks contained
+  purely from `actions.length`).
+- **Problem**: the action succeeds and the incident's containment loss relief is credited even though
+  no field was replanted. `order_seed` even mints seed for the default `corn` when no field is failed
+  (line 200–203).
+- **Probe**: no crop planted; `replant_field` → `OK {contained:true, responseScore:0.6}`, field
+  `cropStand` stayed `none`, seed lot `seed-replant-0-13-corn` was never consumed.
+- **Fix**:
+  - Before charging in `respondToIncident`, validate the precondition for `replant_squeeze`/`replant_field`
+    and return `{ ok: false, code: 'NO_FAILED_STAND' }` (a code already used in
+    `water-operations.ts#replantFieldWorkOrderAlias`) when no failed stand exists.
+  - In `order_seed`, do not mint a default `corn` seed when no field has a failed stand; return
+    `NO_FAILED_STAND` instead.
+  - Add a regression test asserting action-count containment is not granted when the effect no-ops.
 
-- Evidence: `events.ts#compoundLossFactor` (lines ~1428-1441) uses
-  `state.events.find(...)?.compoundFactor`. The same first-match read is now
-  duplicated in `emergency-response.ts#advanceIncidentsNight` (lines ~630-641)
-  for incident losses, in `observe-views.ts#projectExternalities`
-  (lines ~2144-2146) for the observation field, and in
-  `crop-zones.ts#activeEventSeverity` (lines ~1693-1708) for hail/wind severity.
-- Impact: an old single-hazard event stamped 1.0 shadows a later 1.5-1.75 stamp;
-  every one of these channels understates the overlap, and a fix to
-  `compoundLossFactor` alone would not fix incidents or observation.
-- Fix: one shared derived read, e.g.
-  `compoundFactorFor(state) = compoundEventFactor(activeHazardCount(state))`
-  (or a `Math.max` reduce over active stamps), and make all four readers call it.
+## F7 [Medium] `respond_to_incident` reports a deadline computed from "now", not from the incident's opening
 
-#### M3 (carried). Compound stamps are frozen at event creation
+- **Where**: `src/farmbench/engine/emergency-response.ts#respondToIncident` line 601
+  (`deadlineDay: clock.day + profile.deadlineDays`), plus `openIncident` line 463 (same shape) and
+  `incidentAlerts` (~line 800) which correctly derives `openedDay + deadlineDays`.
+- **Problem**: three different deadline values for one incident. Probe: incident opened day 3
+  (`deadlineDays = 3`, `deadlineTick = 23`), answered day 13 → `respond_to_incident` returned
+  `deadlineDay: 16`; `get_incident_status` alert showed day 6.
+- **Fix**: store the absolute deadline at open (`openedYearIndex * 365 + openedDay + profile.deadlineDays`)
+  or derive it the same way `incidentAlerts` does, and return that value (year + day) from
+  `respondToIncident` and `openIncident`.
 
-- Evidence: `events.ts#createEventSystem` assigns `compoundFactor` once to the
-  newly triggered events (lines ~917-923); nothing refreshes existing stamps as
-  later hazards start.
-- Impact: an event created alone keeps 1.0 for its whole duration even if three
-  hazards overlap it the next day.
-- Fix: recompute at read time (see M2) so stamps become display-only, or map
-  over active events and refresh on every creation.
+## F8 [Medium] `eventLossCents` never receives `rawSeverity`
 
-#### M4 (carried). No campaign is armed by default
+- **Where**: `src/farmbench/engine/events-breadth.ts#eventLossCents` (line 128) and `eventMagnitude`
+  (line 78); callers `src/farmbench/engine/events.ts` (~line 937) and
+  `src/farmbench/engine/non-crop-insurance.ts` (~line 751).
+- **Problem**: `EVENT_MAGNITUDES` band interpolation only runs when `rawSeverity` is supplied. Both
+  callers pass only `severity`, so campaign step severities (0.75/0.8/0.65/0.7) collapse to the band
+  midpoint. The non-crop insurance caller also omits `compoundFactor`.
+- **Fix**: add `readonly rawSeverity?: number` to the `eventLossCents` input and pass it through to
+  `eventMagnitude(eventId, severity, rawSeverity)`. Update both callers:
+  - `events.ts` fire loss: add `rawSeverity: event.rawSeverity`;
+  - `non-crop-insurance.ts`: add `rawSeverity: event.rawSeverity, compoundFactor: event.compoundFactor`.
 
-- Evidence: `activeDisasterCampaign` is optional and only set by the arm tool,
-  `startDisasterCampaign`, or a run-config selection (`run-config.ts`
-  lines ~282-284). `resolveRunConfig` never arms one. Mitigation found this
-  pass: `compound-disaster-year` scenario ships in
-  `scenario-library.ts` lines ~174-181, driven by
-  `lifecycle-drivers.ts#environmentalEventDriverState` (lines ~839-864), and
-  `get_disaster_campaign` lists campaign ids when nothing is armed.
-- Impact: a default 365-day run never experiences the persona's scenario; the
-  player must spend 2,500 cents to arm it (and the run-config path is broken,
-  N1).
-- Fix: keep the opt-in, but publish campaign descriptions (name, step count,
-  span, kinds) in `availableCampaigns` instead of bare ids, and add a documented
-  scenario preset arm.
+## F9 [Low] Dead replant work-order seam
 
-#### N2 (new). Campaign schedules are not bounded to the 365-day season
+- **Where**: `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion` (line 890) and
+  `#replantFieldWorkOrderAlias` (line 907).
+- **Problem**: no caller in `src/`; the `NO_FAILED_STAND` code is emitted nowhere else. The only live
+  replant path is the incident playbook.
+- **Fix**: either wire `applyReplantFieldCompletion` into the harvest/terminate order completion path
+  (and expose a field-scoped replant verb), or delete both symbols.
 
-- Evidence: `weather-compound-disasters.ts#compoundDisasterSchedule`
-  (lines ~205-235) validates only the start day; `startDay + offsetDays +
-  durationDays - 1` can reach 373 (e.g. `derecho_recovery` armed day 365:
-  price-spike start 367, end 373). `events.ts` fires only on
-  `step.startDay === clock.day` with `day` in 1..365, and
-  `activeCompoundDisasters` throws for days outside 1..365
-  (lines ~238-249). The arm tool's "stillRunning" guard compares
-  `state.clock.day <= lastStep.endDay` without a year component
-  (`tools/registry/events.ts` lines ~305-336).
-- Impact: late-arm steps can never fire, the retainer buys less than the
-  schedule implies, and a schedule ending past day 365 keeps the guard true in
-  every later year (`day` resets each year), blocking a new arm indefinitely.
-- Fix: reject or clamp schedules whose last `endDay > 365`, compare absolute
-  day (`yearIndex * 365 + day`) in the guard, and report the clamped span in the
-  arming result.
+## F10 [Low] `eventSeverityMagnitude` clamps at 1, so high-severity storms never feel compounding
 
-#### N3 (new). `get_disaster_campaign` reports schedule-derived stages as active and cannot preview an unarmed campaign
+- **Where**: `src/farmbench/engine/events.ts#eventSeverityMagnitude` (line ~443).
+- **Problem**: `Math.min(1, severityMagnitude * compoundFactor)`. A `high` event already has
+  `severityMagnitude = 1`, so the factor is discarded. Structure damage and machine storm damage
+  (which read this helper) are unaffected by compounding for high-severity steps.
+- **Fix**: apply the factor to the damage scaling after the severity clamp (e.g. return an unbounded
+  multiplier ≤ 2 and bound where consumed), or weight the mid bands so amplification is visible for
+  `medium` and add a separate compound multiplier to
+  `applyStructureWeatherDamage`/`applyMachineStormDamage`.
 
-- Evidence: `tools/registry/events.ts#eventsToolEntries` (lines ~201-237)
-  computes `active = activeCompoundDisasters(...)` from the *schedule*, not
-  from persisted events, and returns it as `activeStages`; it also feeds those
-  steps into `activeHazardCount`. `availableCampaigns` is
-  `Object.keys(COMPOUND_DISASTER_CAMPAIGNS)`. The fallback schema declares
-  `campaignId` and `activeStage`
-  (`src/farmbench/tools/input-schema-fallbacks.json`), but the handler ignores
-  both.
-- Impact: after a past-start arm (H1) or a season-overflow arm (N2), the tool
-  shows stages as active when no event exists, and an agent cannot inspect a
-  campaign's steps before paying for it.
-- Fix: take active stages from persisted events (`campaignId` match, tick
-  window), add `nextStep`/`daysUntilNextStep`/`skippedSteps`, and accept
-  `campaignId` to return a dry schedule preview.
+## F11 [Low] `get_disaster_campaign` surface issues
 
-#### N4 (new). Two different `activeHazardCount`/`compoundFactor` authorities disagree
+- **Where**: `src/farmbench/tools/registry/events.ts` `get_disaster_campaign` (order 5.06).
+- **Problems / fixes**:
+  - Accepts and ignores `campaignId` (declared in the provider schema). Either preview the named
+    campaign's schedule for a supplied `startDay`, or remove `campaignId` from the schema.
+  - Reports `active: true` forever after the last step ends. Add
+    `finished: state.clock.day > lastStep.endDay` and/or return `active: false` once elapsed.
+  - Inactive response omits `retainerCents` and `enablingTool` (F2 fix).
+  - The generated provider schema is the generic union (`mode`, `zone_id`, `yearIndex`, …). Give it a
+    hand-written closed schema with `campaignId` and `startDay`.
+  - Same for `arm_disaster_campaign`: its provider schema is a ~40-key generic soup (including
+    `payForSandbags`, `cullRate`, `rateLbPerAc`) — hand-write a closed schema with `campaignId`,
+    `eventId`, `startDay`.
 
-- Evidence: `observe-views.ts#projectExternalities` (lines ~2130-2157) sets
-  `activeHazardCount = currentActiveEvents.length + openIncidents` and
-  `compoundFactor = first active event's stamp`, with an inclusive expiry test
-  (`expiresAtTick >= ticks`) that differs from the engine's exclusive window
-  (`isEventActive`). The engine (`events.ts#activeHazardCount` lines
-  ~1397-1426) de-duplicates campaign steps and excludes incidents; the tool
-  reports the engine number. The observation type is declared at
-  `observe.ts` lines ~3230-3232.
-- Impact: the same field name carries different numbers depending on the
-  readout; an agent cannot tell which overlap count to trust, and the
-  off-by-one at expiry flips a hazard's last tick.
-- Fix: compute both observation fields from the engine helpers
-  (`activeHazardCount(state)`, `compoundEventFactor(...)`) and use
-  `tick < expiresAtTick`; keep the incident board separate.
+## F12 [Low] Three different definitions of "active hazard count"
 
-#### N5 (new). High-severity hazards can never be amplified because the magnitude is capped before compounding
+- **Where**: `src/farmbench/engine/events.ts#activeHazardCount` (tick-active events, de-duplicated
+  campaign steps); `src/farmbench/engine/observe-views.ts#projectExternalities` (active events plus
+  non-contained incidents); `get_disaster_campaign` (active steps + tick events).
+- **Problem**: the same term means three different numbers across three surfaces, which is
+  confusing for an agent trying to reason about compounding.
+- **Fix**: expose one helper (e.g. `activeHazardCount(state, activeSteps, campaignId)` from
+  `events.ts`) and use it in `projectExternalities`.
 
-- Evidence: `events.ts#eventSeverityMagnitude` (lines ~434-453) maps
-  `high` to 1 and then `Math.min(1, ... * compoundFactor)`, so any `high` event
-  is pinned at 1 regardless of overlap. Campaign steps with `severity >= 0.75`
-  are all labelled `high` (`events.ts` lines ~895-900). `compoundLossFactor`
-  separately amplifies only the thermal-quality deficit
-  (`agronomy.ts` lines ~1620 and ~2020-2032).
-- Impact: the strongest hazards - the ones the campaign is built around - get
-  zero amplification from the compound factor in structure/machine damage and
-  in the market/outage severity reads; only medium/low events amplify.
-- Fix: keep raw magnitude uncapped for amplification (cap at the consumer), or
-  apply the compound factor to the final loss instead of the pre-capped
-  severity; document which channels compound.
+---
 
-#### N6 (new). Replant playbook actions have no integrity gates
+## What is working (no fix required)
 
-- Evidence: `emergency-response.ts#applyPlaybookAssetEffect` (lines ~191-256):
-  `replant_field` finds the first failed field, resets it, and decrements
-  **every** inventory lot whose id starts `seed-replant-` by
-  `REPLANT_SEED_UNITS` (lines ~242-246); it never checks that a seed lot
-  exists or matches the field's crop. `order_seed` defaults to `corn` when no
-  stand is failed (lines ~198-200). `respondToIncident` (lines ~443-532)
-  charges the once-keyed action before applying the effect, so
-  `replant_field` with no failed stand costs 3,200 cents and changes nothing,
-  and it can replant with no seed purchased. No final-planting/GDD gate is
-  consulted (`REPLANT_TRIGGERS`/`replantFeasibleForDay` live in
-  `timing-curves.ts` and are not imported here).
-- Impact: an agent can pay for no-ops, get free replants, or burn several seed
-  lots at once; the "time-bounded decision" is not actually bounded by agronomy.
-- Fix: resolve one target field first and return a predicate code when none is
-  failed; require and consume exactly the matching `seed-<crop>` lot for that
-  field; carry field/crop through the incident descriptor; return
-  `replantFeasibleForDay`/deadline in the action data.
+- `COMPOUND_DISASTER_CAMPAIGNS`, `compoundDisasterSchedule`, `activeCompoundDisasters` exist and are
+  re-exported through `weather.ts`.
+- `compoundEventFactor` arithmetic (1 + 0.25 per extra hazard, cap 2) matches `lat.md`.
+- `eventMagnitude` band interpolation (with supplied raw severity) and ceiling work.
+- Campaign steps are converted into real `EventState` rows with `campaignId`/`rawSeverity`, notices,
+  auto-opened incidents, grid outage and storm damage.
+- `respond_to_incident` charges once-keyed ledger postings and applies real flood asset protection and
+  replant stand reset (when a failed stand exists).
+- `get_observation.weather.stormOutlook` publishes the armed campaign's upcoming steps.
 
-#### N7 (new). The only scripted compound-disaster driver never responds to incidents or replants
+---
 
-- Evidence: `lifecycle-drivers.ts#environmentalEventDriverState` arms
-  `hail_replant_squeeze` at day 90 (lines ~839-864) and the driver runs
-  `runScriptedFarmYears` (lines ~988-1019); `runner/scripted.ts` has no
-  incident/`respond_to_incident`/replant handling (grep: no matches for
-  `incident`, `respond_to`, `replant`). `DRIVER_BANDS` for
-  `compound_disaster_year` is a provisional 0.3-3 NAV ratio
-  (lines ~405-409).
-- Impact: the reference 365-day path measures passive damage only; the
-  playbook, containment and replant-squeeze decision loop has no automated
-  end-to-end coverage, so the "reward correct response" claim is unmeasured.
-- Fix: add a bounded response routine to the driver (respond to the highest-loss
-  open incident, replant only when `replantFeasibleForDay` says so) or split
-  the band into passive-damage and responded arms.
+## Implementation status (2026-12-30)
 
-### Low
+All findings are implemented at the root cause. Targeted regression coverage lives in
+`tests/unit/engine/compound-disaster-implementation.test.ts` (11 passing tests); affected
+pre-existing tests were updated only where the previous expectation contradicted the fix.
 
-#### L1 (carried). Campaign steps without an incident playbook
-
-- Evidence: `INCIDENT_PLAYBOOKS` (emergency-response.ts lines ~40-155) has no
-  `price_spike`, `fuel_shortage`, `drought` or `heat_wave` kinds; the auto-open
-  mapping in `events.ts` (lines ~1102-1117) covers only flood/fire/hail/
-  wind/derecho/replant/power. `fuel_shortage` has no engine consumer at all:
-  grep finds it only in `events-breadth.ts#EVENT_MAGNITUDES` and the campaign
-  table (`weather-compound-disasters.ts` line ~85), so that step is a notice.
-- Fix: add market/outage playbooks or drop the kinds, and wire
-  `fuel_shortage` into fuel pricing or a supply shock.
-
-#### L2 (carried). Retainer price is flat
-
-- Evidence: `events.ts#DISASTER_CAMPAIGN_ARMING_COST_CENTS` (line ~681) is one
-  250,000-cent constant for every campaign regardless of steps or severity.
-- Fix: derive it from step count and severity, or publish why it is flat.
-
-#### N8 (new). Campaign persists across years and repeats every season
-
-- Evidence: nothing clears `runConfig.activeDisasterCampaign`; step ids include
-  `clock.yearIndex` (`events.ts` line ~883), and firing is day-only
-  (line ~881), so a campaign armed in year 0 fires again on the same days in
-  year 1+. The arm guard's day-only comparison (N2) is the only "finished"
-  logic.
-- Impact: a one-time paid scenario silently becomes an annual one, which may be
-  intended but is undocumented and changes multi-year economics.
-- Fix: stamp the campaign year, clear it at year end (or document recurrence
-  and include the year in the guard).
-
-#### N9 (new). Playbook labels promise effects the engine does not deliver
-
-- Evidence: `get_replant_advice` ("Get replant economics") has no handler in
-  `applyPlaybookAssetEffect` and returns no economics, even though the
-  read-only observe tool of the same name does return feasibility
-  (`tools/registry/observability.ts` lines ~2731-2813); hail `file_claim` does
-  not create an insurance claim and `prepare_replant` prepares nothing
-  (emergency-response.ts lines ~105-122, ~191-256). Their only settled effect is
-  reducing the unmitigated-loss multiplier through `containment * 0.75`
-  (lines ~687-690).
-- Fix: either implement the promised payloads (economics from
-  `replantFeasibleForDay`, a real insurance-claim record) or rename the actions
-  to describe containment credit.
-
-#### N10 (new). Stale/ignored schema surface around the campaign tools
-
-- Evidence: `src/farmbench/tools/input-schema-fallbacks.json` carries an
-  `active_disasters` entry but no tool of that name is registered anywhere in
-  `src/` (grep: only the JSON). `get_disaster_campaign` declares
-  `campaignId`/`activeStage` in the same file while its handler reads no
-  arguments (registry/events.ts lines ~201-237).
-- Fix: remove the stale entry and either honour `campaignId` (N3) or drop it
-  from the declared keys.
-
-## Checked and working
-
-- Campaigns are catalogued with deterministic, sorted schedules
-  (`weather-compound-disasters.ts` lines ~37-197, ~205-235).
-- Steps materialise as deduped, bounded events with `campaignId` and
-  `rawSeverity` (`events.ts` lines ~874-915).
-- `compoundEventFactor` is correct and capped at 2 (`events.ts`
-  lines ~1444-1450); the market price-spike read takes the maximum over active
-  spikes (`market-system.ts` lines ~460-496).
-- Campaign steps auto-open real incidents for flood/hail/wind/replant/power and
-  feed structure/outage/damage systems (`events.ts` lines ~1102-1176).
-- Incident actions are once-keyed, cash-checked, late-surcharged and reduce the
-  unmitigated loss (`emergency-response.ts` lines ~443-572, ~622-734).
-- `eventMagnitude` now interpolates a supplied band for observation summaries.
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 past `startDay` charges retainer | High | Implemented and verified | `src/farmbench/engine/events.ts#armDisasterCampaign` (`CAMPAIGN_START_IN_PAST`); `src/farmbench/tools/registry/events.ts` `arm_disaster_campaign` guard + error mapping | `bun test tests/unit/engine/compound-disaster-implementation.test.ts` — past day 3 / startDay 1 rejected, cash unchanged |
+| F2 no default campaign / wrong seeded driver | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers.ts#environmentalEventDriverState`; `src/farmbench/runner/scenario-library.ts`; `lat.md/events-markets.md`; `get_disaster_campaign` inactive response | Test asserts `compound_disaster_year` arms `wind_hail_flood_replant`; campaign read exposes `retainerCents` + `enablingTool` |
+| F3 `wind_hail_flood_replant` never compounds | High | Implemented and verified | `src/farmbench/engine/weather-compound-disasters.ts` overlapping step durations; `src/farmbench/engine/events.ts#createEventSystem` counts calendar-active campaign steps | Test drives the event system across days 90–92 and asserts `compoundFactor > 1` and a `COMPOUND_EVENT_FACTOR` notice |
+| F4 `get_events action/view` rejected | Medium | Implemented and verified | `src/farmbench/tools/registry/events.ts` closed `get_events` and `get_extreme_outlook` schemas; `src/farmbench/tools/input-schema-fallbacks.ts` handler arg surfaces | Test validates `get_events {action:'summary'}`, `{view:'chains'}`, `get_extreme_outlook {eventId, includeDeclaredTrigger}` |
+| F5 first active compound factor wins | Medium | Implemented and verified | `src/farmbench/engine/events.ts#compoundLossFactor`; `src/farmbench/engine/observe-views.ts#projectExternalities`; `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight` max folds | Test with active factors 1.25 and 1.5 asserts `compoundLossFactor === 1.5` |
+| F6 replant no-op still contained/charged | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts` `NO_FAILED_STAND` precondition, target-field helper, `order_seed` no default corn | Test asserts `NO_FAILED_STAND` with no failed stand, no posting, and selection of the second failed field via `assetIds` |
+| F7 deadline computed from response time | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts` `incidentDeadline` used by `openIncident` / `respondToIncident` / `incidentAlerts`; returns `deadlineDay` + `deadlineYearIndex` | Test opens day 3 (deadline 6) and responds day 13 -> still day 6 |
+| F8 loss ignores raw severity | Medium | Implemented and verified | `src/farmbench/engine/events-breadth.ts#eventLossCents` rawSeverity input; `src/farmbench/engine/events.ts` fire caller; `src/farmbench/engine/non-crop-insurance.ts` caller | Test asserts raw-severity interpolation and compound amplification change loss cents |
+| F9 dead replant work-order seam | Low | Implemented and verified | `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion` / `#replantFieldWorkOrderAlias` now charged and wired to `manage_water_ops action:replant` | Test invokes `manage_water_ops {action:'replant'}` on a failed stand with seed and asserts planted + cash debit |
+| F10 severity magnitude clamps compounding at 1 | Low | Implemented and verified | `src/farmbench/engine/events.ts#eventSeverityMagnitude` (0..2); `src/farmbench/engine/infrastructure-assets.ts` `MAX_COMPOUND_STORM_DAMAGE_PCT` | Test asserts high severity × 1.25 -> 1.25 and × 2 -> 2; existing storm damage tests remain at 40% for severity 1 |
+| F11 campaign surface/schema issues | Low | Implemented and verified | `src/farmbench/tools/registry/events.ts` preview/finished/retainer + closed schemas for `get_disaster_campaign` and `arm_disaster_campaign` | Test asserts inactive retainer/enabling tool, named preview schedule, finished flag, and both tool schemas validate |
+| F12 three active-hazard definitions | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectExternalities` uses `events.ts#activeHazardCount` with campaign active steps | Covered by campaign observation and compound-factor surfaces; shared helper removes duplicate count semantics |
+| Orientation gaps | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` `get_climate` publishes `disasterCampaign`; `src/farmbench/engine/observe-views.ts` publishes a campaign alert | Test validates `get_climate`; alert is emitted from the same campaign state |

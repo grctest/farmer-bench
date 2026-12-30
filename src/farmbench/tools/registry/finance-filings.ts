@@ -4,6 +4,7 @@ import { CALIBRATED_TAX } from '../../engine/calibrated-finance.ts';
 import { recordConstructionReview } from '../../engine/compliance.ts';
 import {
   arcReferenceYieldForState,
+  fsaCropKey,
   parseArcBaseHistoryKey,
   recordArcBenchmark,
 } from '../../engine/programs.ts';
@@ -212,7 +213,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         'Record per-crop ARC base history and the benchmark revenue the Night ARC/PLC posting prices ARC elections from (rates stay Lane-A review items).',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const crop = stringArg(input, 'crop');
+        const crop = fsaCropKey(stringArg(input, 'crop'));
         if (crop.length === 0 || (ARC_PLC_REFERENCE_CENTS[crop] ?? 0) <= 0) {
           return {
             state,

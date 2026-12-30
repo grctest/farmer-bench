@@ -1,37 +1,43 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Verdict: Not verifiable**
+## Verdict: Not verified (source-only)
 
-## Claim under test
+## Technical support
 
-A fixed-seed 365-day year reconciles building cost, loading labour, ventilation/frost protection, repair, 1–12 %/30 d cwt loss, grade haircuts and cellar resale; a second year proves cure, storability, condition and frost memory are durable; guard paths fail safely; `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants` confirm survival across tick/year boundary. Report technical support and economic viability separately.
-
-## What the source establishes (source-verified)
-
-| Item | Source truth | Class |
+| Step | Result | Evidence (source-verified) |
 |---|---|---|
-| Build cost | `rootStoreBuildQuoteCents` from calibrated bin capital band; one `fundRootStore` ledger posting; 4 owner hours charged once. | source-verified |
-| Loading / protection / repair costs | 4 owner hours at build; `PROTECT_CLAMP_COST_CENTS = 1,200` once per protection; `repair_structure` charges from full-condition basis; 3 % + flat transport on `sell_structure`. | source-verified |
-| Loss arithmetic | `idealMonthlyLoss ∈ [0.01, 0.12]` from storability 0.45–0.95; clamp multipliers 1/1.8/2.4/3; condition factor up to 2×; ventilation off ×1.5; frost 0.5 %/sub-zero degree capped 5 %. Applied to persisted cwt at Night. | source-verified |
-| Grade haircuts | `regradedRootGrade`, sugar-beet measured-quality regrade, `GRADE_DISCOUNTS` at sale, all from persisted lot state. | source-verified |
-| Invariants across boundaries | `assertStateInvariants` runs on post-invoke state in the dispatcher; `assertStorageAssignments` enforces unit match and capacity; storage quality persists `storedYearIndex/Day`, `storageLossPct`, `clampHoldDays`, `clampCondition` across ticks and the 365-day ordinal (`currentOrdinal = yearIndex × 365 + day`). | source-verified |
-| Observation / ledger / scoring | `buildObservation` publishes root-lot rows and alerts; `postLedgerEntry` posts balanced entries; `scoreFarmRun`/`collectRawSums` count structures, lot values and receivables. | source-verified |
-| Repeatability (structural) | Root stores, their `storageQuality` and `StructureState.condition` are persisted fields; a second build gets the next `ROOT-STORAGE-n`; `rootHoldingWindowStatus` computes elapsed days across year boundaries via the 365-day ordinal. Nothing in source resets cellar state at a year boundary. | source-verified |
+| Build cost | Live | `rootStoreBuildQuoteCents` (`storage-logistics.ts:325`): 475 c/bu midpoint × cwt→bu at 60 lb/bu ⇒ ~791.7 c per cwt of capacity. 550 cwt store ≈ 435,417 c; auto-create 1,100 cwt ≈ 870,833 c. |
+| Loading labour | Absent | No work order / owner hours on `store_root_crop` (**RC-08**). |
+| Ventilation | Setting only | `ventilationOn` boolean; no energy charge / equipment model (**RC-01**). |
+| Frost protection | Live | `protect_clamp` 1,200 c (`storage.ts:289`); `protect_flood_assets` sandbagging cost only outside an active flood. |
+| Repair | Conditional | Cost = `basis × gain / 100`, but reachable only via a once-per-year construct order (**RC-06**). |
+| Loss | Live | 1–12 %/30 d (from storability 0.45–0.95) × cellar/clamp/condition/ventilation multipliers, real cwt + valueCents (**RC-01** source of the climate inputs). |
+| Grade haircut at sale | Live | `regradedRootGrade` + `rootStorageSettlementDock` cap in `settledLotPriceCents`. |
+| Cellar resale | Live | `structureResaleValueAtCondition` × condition; no `costBasisCents` so all proceeds are gain (**RC-07**). |
+| Persistence across tick / year boundary | Live (by construction) | `structures` and `storageQuality` persist; `elapsed` computed from `yearIndex*365 + day`; no year-end reset of structures or root quality found. |
+| Second-cycle repeatability | Plausibly repeatable | Structures persist; `potato` harvest window Aug 15–Oct 15 and `sugar_beet` Sep 20–Nov 15 recur yearly (`crops/*.json`); no one-shot flag on `store_root_crop`. Not executed. |
+| Guard paths fail safely | Mostly | see stage 11; cure and failed-cellar guards absent. |
 
-## What the source cannot establish
+## Economic result (source arithmetic only, not verified)
 
-- **No runtime probe.** Per operator instruction, no dispatcher probe was executed; no fixed-seed (seed `rc-audit-2026`) 365-day run was performed. A source-only audit cannot claim a dispatcher path succeeds or that a run reaches terminal state without harness faults.
-- **Economic viability unproven.** The presence of loss/grade/resale arithmetic does not show that a potato-cure → hold → sale plus sugar-beet-clamp year nets a profit after build, labour, protection, repair and decay. No seed's profitability is established; neither the scripted reference nor one seed is evidence of root-storage profitability.
-- **Guard paths are source-verified, not probed.** Overfill, grain-into-root-store, freeze and failed-cellar paths have specific codes (stage 11) but were not exercised at runtime.
+- Potato base quote 1,200 c/cwt; 550 cwt/ac → 660,000 c gross per acre. A same-size store costs ≈ 435,417 c (≈ 66 % of gross). Auto-created store (2× lot) ≈ 870,833 c (≈ 132 % of gross). Harvest costs, land, and 1–12 % storage loss are not included here, so single-season potato cellaring at base quotes is marginal-to-negative unless the market price rises into winter enough to cover the capital and loss.
+- No fixed seed, ruleset, opening scenario or horizon was executed, so the sign of a real 365-day return remains **unverified**.
 
-## Evidence matrix
+## Invariants and scoring checkpoints required for a probe
 
-| Symbol | Role | Class |
-|---|---|---|
-| `rootStoreBuildQuoteCents`, `fundRootStore` | build cost settlement | source-verified |
-| `advanceStoredCropQuality`, `potatoCureOutcome` | loss/grade arithmetic | source-verified |
-| `dispatcher.ts#invokeToolCore` → `assertStateInvariants` | invariant enforcement | source-verified |
-| `runTick` / Night `agronomy.ts#advanceStoredCropQuality` | tick/year persistence | source-verified |
-| `buildObservation`, `postLedgerEntry`, `scoreFarmRun` | observation, ledger, NAV | source-verified |
+If an authorized fixed-seed probe is run later, confirm with:
+- `runTick` across the year boundary with a stored potato and sugar-beet lot;
+- `buildObservation` showing `rootLotQuality`, `rootHolding` and `get_storage_status` rows;
+- `postLedgerEntry` shows one build debit and one sale credit;
+- `scoreFarmRun` `structures` + `inventory` reflect the cellar and stored cwt;
+- `assertStateInvariants` passes after every call (dispatcher post-invoke).
 
-Back to the [pack index](README.md).
+## Findings
+
+- **RC-01**, **RC-02**, **RC-03** (High); **RC-04**–**RC-08** (Medium); **RC-09**–**RC-12** (Low).
+
+## Status
+
+- Evidence class: `source-verified` (including source arithmetic)
+- Runtime probe: not performed
+- Outcome: technical support partial; economic viability not established

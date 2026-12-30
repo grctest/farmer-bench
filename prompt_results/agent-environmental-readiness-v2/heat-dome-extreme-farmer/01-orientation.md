@@ -1,52 +1,75 @@
-# Stage 1 - Orientation
+# 1. Orientation
 
-## What works (source-verified)
+Scope: `get_field_status`, `get_climate`, event reads — does the agent see the
+climate regime, the dome trigger bands, and its return interval?
 
-- `get_climate` publishes the active regime, bounded history, last update and
-  the matching catalog definition
-  (`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`,
-  `src/farmbench/engine/weather.ts#climateRegimeForYear`).
-- `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts#eventsToolEntries`)
-  now returns, for `heat_dome`: `enabled`, `annualProbability`, `triggered`,
-  `armedThisYear`, `triggerTempC`, `requiredHotDays`, `minDurationTicks`,
-  `hotDayStreak`, `pollinationLossPerDayPct`, and the matching event's
-  `impactBandMidpoint` / `tMaxUpliftC` when present (lines 131-168). This closes
-  the old "armed vs building" blind spot: today's streak is readable.
-- `get_events` returns the raw event list with stage, and `get_events_summary`
-  returns objective stage/magnitude rows via
-  `src/farmbench/engine/events-breadth.ts#summarizeEventBreadth`.
-- `get_observation` publishes `weather.heatDome` with `armed`, `hotDayStreak`,
-  `triggerTempC`, `requiredHotDays` and a `spikeProbabilityBand`
-  (`src/farmbench/engine/observe-views.ts#projectWeatherView`, lines 2330-2340).
-- `get_field_status` shows stage, GDD and heat-related stand telemetry through
-  `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`.
+## What works
 
-## Gaps for an agent
+- `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts#eventsToolEntries`,
+  order 5.05, phase `*`, read-only) is callable with no arguments and returns the
+  live dome band from the engine:
+  `eventId: "heat_dome"`, `enabled: true`, `annualProbability: 0.16666…`,
+  `armedThisYear`, `triggerTempC: 32`, `requiredHotDays: 5`,
+  `minDurationTicks: 20`, `hotDayStreak`, `pollinationLossPerDayPct: 0.075`.
+  Verified with a seeded dispatcher call on seed 1 (`runtime-probed`).
+- `get_observation` (`src/farmbench/engine/observe.ts#buildObservation` →
+  `observe-views.ts#projectWeatherView`) publishes
+  `weather.heatDome = { armed, hotDayStreak, triggerTempC, requiredHotDays }`
+  and `climate.enabledExtremePack` (the full extreme pack incl. `heat_dome`).
+  Verified: on seed 3 (an armed seed) `weather.heatDome.armed === true`.
+- `get_events` (raw list + `action: summary` staged breadth) exposes the event
+  record including `impactBandMidpoint` and `tMaxUpliftC` once armed or active.
+  Verified on a dispatched `arm_disaster_campaign` probe.
+- `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts`, order 114)
+  returns the persisted regime, bounded history, and the matching catalog
+  definition. Verified after the first climate tick.
 
-- **Declared-trigger branch is undiscoverable.** The handler reads
-  `includeDeclaredTrigger` (`tools/registry/events.ts:112`), but no fallback key
-  table declares it and the tool description never names it. A native caller
-  reading the provider schema cannot request `declaredTrigger`, `triggerBasis`,
-  `aspirational` or `liveBand` (new finding N4).
-- **`pollinationLossPerDayPct` is a fraction, not a percent.** It is fed
-  `extremeSeverityMidpoint(...)` = 0.075 under a `Pct` name
-  (`tools/registry/events.ts:156`), while `spikeProbabilityBand.probabilityPct`
-  is a true percent (5). A reader can mis-scale the dome band by 100 (N7).
-- **Armed readout uses a different pack fallback than the trigger.**
-  `projectWeatherView` passes `state.climate?.enabledExtremePack ?? []`
-  (observe-views.ts:2264-2268) while the trigger and `get_extreme_outlook` fall
-  back to `runConfig` then `DEFAULT_ENABLED_EXTREME_PACK`
-  (events.ts:767-770; registry/events.ts:118-121). Before the first climate
-  advance the observation can say `armed: false` while the trigger is armed
-  (N10).
-- **The active dome's heat is not on the observation.** `todayWeather` is read
-  without `events`/`tick` (observe-views.ts:4501-4506), so the dome's +5-9 C
-  uplift, which agronomy settlement does apply, is absent from the reported
-  `tMaxC` (N2).
-- The July-only band and whether live enforcement is on are still not disclosed
-  in the readout (old L3).
+## What is broken or missing for an AI agent
 
-## Verdict
+1. **The declared trigger band and basis are unreachable.**
+   `get_extreme_outlook` reads `includeDeclaredTrigger` and `eventId` from its
+   arguments, but the generated provider schema and dispatch validation for the
+   tool expose only generic read filters
+   (`days`, `fromDay`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`). The
+   fallback table in `src/farmbench/tools/input-schema-fallbacks.json` records
+   `"get_extreme_outlook": ["action","fieldId","field_id"]`.
+   A dispatched call with `{ includeDeclaredTrigger: true }` or
+   `{ eventId: "heat_dome" }` fails with
+   `VALIDATION_ERROR: must NOT have additional properties` (`runtime-probed`).
+   Consequence: `declaredTrigger` ("above 35 C for at least 5 July days"),
+   `triggerBasis`, `aspirational`, and `liveBand` are never published. The agent
+   sees the live 32 °C × 5-day band but cannot tell it is provisional/aspirational
+   or reconcile it with the documentation.
+2. **`get_climate` does not publish the extreme pack or any extreme/return
+   interval.** `climate.enabledExtremePack` is only on `get_observation`, so the
+   "regime" read alone does not tell the agent which extremes are live. Before
+   the first climate tick `get_climate` returns `regime: null` (the starting
+   state has the pack but no regime).
+3. **No dome dates or forward look.** `armedThisYear` is a boolean; `hotDayStreak`
+   is a backward-looking count. Nothing tells the agent whether a dome is likely
+   to land in the July flowering window, so "stage planting to avoid the window"
+   has no dates to plan against.
+4. **`get_field_status` carries no weather / dome context at all** — it returns
+   field stand state (including `floweringHotDays`, `predictedFloweringDay`) but
+   no dome arming or active-state flag. The agent has to combine
+   `get_field_status` + `get_observation` + `get_extreme_outlook` manually; that
+   is workable but the dome is not surfaced on the field card an agent reads
+   first.
 
-**Exposed and functional for orientation**; the declared-trigger branch and two
-published labels are not trustworthy. No runtime probe was run.
+## Evidence
+
+- Runtime: dispatcher calls on seed 1 and seed 3 for `get_extreme_outlook`,
+  `get_observation`, `get_climate`, `get_field_status`, `get_events`; schema
+  export and rejection of `includeDeclaredTrigger` / `eventId`.
+- Source: `src/farmbench/tools/registry/events.ts#eventsToolEntries`,
+  `src/farmbench/engine/observe-views.ts#projectWeatherView`,
+  `src/farmbench/tools/registry/advanced-systems.ts` (`get_climate`),
+  `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`.
+- Docs: `lat.md/events-markets.md`, `lat.md/weather.md`, `lat.md/tool-domains.md`,
+  `lat.md/tool-catalog.md`.
+
+## Stage verdict
+
+**Partial.** The armed/streak band and return-interval probability are readable;
+the declared trigger, extreme-pack on `get_climate`, and any forward planning
+signal are not.

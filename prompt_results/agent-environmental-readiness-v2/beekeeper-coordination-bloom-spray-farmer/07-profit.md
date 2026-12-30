@@ -1,62 +1,48 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-Evidence: source-verified unless labelled. **No fixed-seed 365-day run was
-executed**, so the profit verdict is an assessment of wired economics, not a
-measured outcome.
+Does a fixed-seed 365-day year reward coordinating with sprayers and punish careless bloom spraying, or is coordination cosmetic?
 
-## What is real
+## What the design says (doc-derived)
 
-- Apiary income and costs settle in the ledger: hive purchase (`25,000c`,
-  `src/farmbench/catalog/data/apiary/apiary.json` line 10), honey harvest creates
-  a graded lot with value and labour cost
-  (`src/farmbench/tools/livestock/registry-apiary-harvest.ts` lines 240-439),
-  honey sells at the livestock product price (`500c/lb`,
-  `src/farmbench/catalog/data/products/livestock.json` lines 20-35), and
-  pollination contracts post deposits, settlements and fee docks
-  (`src/farmbench/engine/bees.ts` lines 1695-1950).
-- Coordination is a real economic lever: an uncoordinated bloom spray with hives
-  adjacent costs 12 standing per exposed colony, a 25% pollination fee dock and
-  up to 12% crop yield; notifying costs nothing today
-  (`src/farmbench/engine/sprayer-hygiene.ts` lines 771-801).
-- Standing feeds spray pricing (`pricedSprayStandingMultiplier`) and community
-  terms, so repeated fallout is not a one-off.
+- `lat.md/community-welfare.md`: standing multiplies neighbour terms and `communityStandingMultiplier` (0.95–1.05); complaints dock 12 points by default.
+- `lat.md/compliance-trade.md`: drift complaints persist and price through the shared terms multiplier; pollination contracts settle through beekeeper fallout.
+- `README.md`: the run is scored on net asset value at year end, with holding and forced-liquidation marks.
 
-## What is wrong with the economics
+## Fixed-seed A/B probe (seed `1`, engine tick)
 
-- **Coordination is free, so there is no trade-off.** The optimal policy is
-  "always notify" (zero cost, strictly dominates), not a decision. Pricing the
-  notice would create the intended choice (Medium M2).
-- **The "coordinate then spray" path is blocked.** Under the only reachable
-  strict label policy, a hive owner cannot spray a flowering field at all, so the
-  intended profit trade-off (pay for a bloom spray, coordinate to reduce the
-  damage) is unreachable; the only legal option is not to spray (High H1).
-- **The yield loss cannot be managed.** `beeHazardYieldFactor` is a flat 0.88, so
-  product choice, timing and coordination do not change the crop-side loss
-  (Medium M1).
-- **Exposure is diffuse.** Every colony is effectively adjacent to every spray,
-  and the per-phase roll quadruples the daily exposure rate, so hive damage is
-  both unavoidable and noisier than the catalog implies (Medium N1, N2).
-- **The honey-grade counterfactual is synthetic.** The lifecycle-driver entry for
-  this prompt (`src/farmbench/runner/lifecycle-drivers-environmental.ts` lines
-  967-974) uses the `honey_grade` lens, which sets `honeyGrade` directly on the
-  apiary (lines 95-111) rather than driving it through spray, health or
-  coordination. It prices a NAV difference but cannot be cited as evidence that
-  this loop moves grade.
+Setup: two established colonies on `spray_adjacent` placement, a canola stand in `flowering` on `F-001`, a registered sprayer, and an insecticide order active on `F-001` for one afternoon tick on days 105–135 (30 bloom days). Three variants: no spray, careless (no notice), coordinated (notices on days 100, 125, 155).
 
-## Fixed-seed assessment
+| Variant | Honey at day 240 (kg/hive) | Beekeeper standing | Fallouts | Notes |
+|---|---|---|---|---|
+| no spray | 6.029 | 50 | 0 | baseline |
+| careless | 5.998 / 6.000 | **0** | 5 | 50 → 0 via five 12-point complaints |
+| coordinated | 6.006 / 6.005 | 50 | 0 | no drift health loss |
 
-- The committed scripted-year baseline is unprofitable for its scripted driver
-  on seeds 1-3 (`docs/reference/scripted-year-baseline.json`, committed-artifact:
-  `profitCents` -23,045,970 / -27,508,202 / -16,597,981), but it is not an apiary
-  run and says nothing directly about this lens.
-- Statically, the apiary can be profitable only if pollination contract revenue
-  and honey sales exceed hive cost (25,000c/hive), feed, treatments, chores and
-  extraction labour. The components are wired; the annual balance is not
-  established without a run.
+- Honey price is 500¢/lb (`src/farmbench/catalog/data/products/livestock.json`), so the ~0.03 kg/hive honey delta is ≈ 66¢/hive — tiny relative to hive value (20,000¢) and commodity crop value.
+- The **standing** difference is large: 50 (neutral) → 0 (hostile), which propagates through `communityTermsMultiplier`/`communityStandingMultiplier` to neighbour terms and local access.
+- The **pollination-contract fee** is docked 25% per uncoordinated bloom-spray event (`beekeeperFallout.feeDockShare`); a single notice on the field suppresses it.
+- At harvest, a bloom insecticide with any live colony applies `beeHazardYieldFactor = 0.88` (a 12% value cut) regardless of notice.
 
-## Verdict
+## What works
 
-**Consequential but not yet a coordination economy.** The damage, standing and
-fee channels are real; the decision is trivial (free notice) and the bloom-spray
-option is gated off, so a fixed-seed year would mostly measure "did the agent
-avoid spraying near hives", not "did the agent coordinate well".
+- Coordination is **not cosmetic**: a persisted notice changes real settlement inputs — colony health (5 points per exposed tick), beekeeper standing (12 points per fallout), pollination-contract fee (25%), and the 10% bloom-without-notice spray efficacy cut.
+- Careless bloom spraying is punished in standing (which is economically priced via community terms) and in contract fees, not just in a notice string.
+- The apiary path values live colonies: `effectiveHives` scales pollination yield by colony health/population.
+
+## What is broken or missing for an AI agent
+
+1. **[High] The profit signal is weak on honey and strong on standing/contracts.** In the 365-day probe a 30-day careless bloom-spray window cost only ~0.03 kg/hive of honey at day 240 but zeroed beekeeper standing and could dock 25% of a pollination fee. An agent that only looks at honey/NAV may under-weight coordination unless it reads `get_community` and contract settlement.
+2. **[Medium] Coordination does not change the harvest yield factor.** `beeHazardYieldFactor` (0.88) is computed from `sprayedAtBloom && coloniesForaging` only; `harvestBeeHazardFactor` does not read `pollinatorNoticeActive`. So even a well-coordinated spray takes the full 12% harvest hit. This is the clearest place where the "coordinate" action fails to change an economic outcome.
+3. **[High] The seam-field mismatch can silently erase the benefit of a well-timed notice.** If a colony is seamed to another field (common when hives are placed near a bloom field), notifying the sprayed field does not suppress the health/fee outcome (probed). A profit-maximising agent could coordinate correctly and still be punished.
+4. **[Medium] Standing loss is saturated.** 30 careless days drove standing to 0 (hostile) with 5 fallouts; after that there is no further marginal penalty, so the economic signal disappears for the rest of the year.
+5. **[Low] No coordination action has a cost.** `notifyPollinators` costs 0 and requires no labour or time, so once an agent learns the field key there is no trade-off to coordinating. That is fine as design but means "reward" is really "avoid the penalty".
+
+## Bottom line
+
+The loop works end to end and coordination has genuine economic effect through standing, contract fees and efficacy. It does **not** reach full "ready" because (a) the notice-field bug can nullify correct coordination, (b) the harvest bee-hazard factor ignores coordination and is flat, and (c) the agent-facing readouts do not publish the second half of the signal (notice state, live exposure, pre-spray hazard).
+
+## Evidence
+
+- `runtime-probed` (seed 1): full 365-day apiary A/B (honey, standing, fallouts), harvest `beeHazardYieldFactor` with/without live colonies, `beekeeperFallout` values.
+- `source-verified`: honey price in `catalog/data/products/livestock.json`, standing terms in `community.ts`, contract fee in `bees.ts`, harvest factor in `crop-completion-harvest.ts` / `crop-zone-commit.ts`, `effectiveHives` in `bees.ts`.
+- `doc-derived`: `lat.md/community-welfare.md`, `lat.md/compliance-trade.md`, `README.md` scoring.

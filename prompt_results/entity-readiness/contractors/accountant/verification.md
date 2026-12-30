@@ -1,59 +1,110 @@
-# Verification method and evidence — `accountant`
+# Verification
 
-## Task and scope
+Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree.
+Evidence class: **source-verified**. No runtime probe was executed, so no
+`runtime-probed` claim is made; committed test files are context only.
 
-Audit the `accountant` paid specialist in FarmBench for agentic readiness, source-first, read-only. The full prompt is `prompts/plan-prompt/contractors-13-accountant.md`. Scope is the accountant and only the systems its engagement directly depends on (fee ledger, lender package document, tax election/filing, asset basis, consultation state and invariants).
+## Setup
 
-## Fixed context
-
-| Item | Value | Why |
-|---|---|---|
-| Seed | `contractors-accountant` | Fixed reasoning seed; the opening scenario itself uses `OPENING_SEED = 'farmbench'` for scenario draws (`scenario.ts` line 313) |
-| Ruleset | `realism_v1` | The only `RulesetId` (`advanced-systems-state.ts`) |
-| Opening scenario | Canonical `buildStartingState` default (`configId:'standard'`): 40 leased acres on F-001, cash 10,000,000¢, operating line 5,000,000¢, diesel + L-002/L-003/L-004 inventory, 60 layer hens, no owned land or warehouse receipts | `scenario.ts` (82–83, 190–237, 576–581, 767–816) |
-| Horizon | 365 days, year 0, four phases/day, 1,460 ticks | `README.md`; `calendar.ts`; `SEASON_HORIZON_DAYS` |
-
-No seed was executed. Draw-dependent statements are about the formula's range and the source arithmetic, not a realized roll.
-
-## Evidence classes
-
-- **source-verified** — read directly from the current source tree (the authority for every finding).
-- **committed-artifact** — an existing test, doc or report in the repo. Not executed; it cannot establish current runtime status. Used only for cross-reference.
-- **runtime-probed** — none. No dispatcher probe was authorized and nothing was executed against the engine.
-- **historical** — older report claims. The previous report in this folder had two findings (ACC-A1 advice validation, ACC-A2 lag/deadline). ACC-A1 is superseded by the current `status` readout (accuracy/bias/conflict/topics) and the no-conflict accountant; ACC-A2 is carried forward in substance as ACC-M3 and expanded as ACC-H2.
-
-## What was done
-
-1. Read the prompt and the design docs (`lat.md/` non-test markdown, `README.md`, `CHANGELOG.md`), focusing on `information-programs.md`, `finance.md`, `finance-night.md`, `scheduler.md`, `scoring.md`, `compliance-trade.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `providers.md` and the `lat.md` index.
-2. Traced the accountant from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → `registry/consultation.ts` → `consultation.ts` → `finance-system.ts` Night → observation → ledger/NAV → invariants.
-3. Followed every accountant artifact consumer: `resolveProjectionArtifact`/`verifiedProjectionDocumentKeys` → `file_lender_package`; `TAX_ELECTION_PREFIX` → `recordedTaxElectionAssetClass`/`applyTaxElection`; `TAX_FILED_PREFIX` → `file_tax_return`/`postUnderpaymentPenalty`/`postYearEndTaxExtension`/`taxAuditNight`.
-4. Checked the return codes of every accountant-adjacent handler against `tool-codes.ts`.
-5. Read the existing entity tests as committed artifacts (`tests/unit/entity-readiness/contractors-accountant.test.ts`, `tests/unit/contractfixes-consultation.test.ts`, `tests/consultation-alias.test.ts`) without running them.
-
-Only read-only shell commands were used (`ls`, `find`, `grep`, `git log -S`). No file outside `prompt_results/entity-readiness/contractors/accountant/` was modified. No `bun test`, no check chain and no live model provider was invoked.
-
-## Why no runtime probe
-
-The prompt allows a minimal fixed-seed public-dispatcher probe only with explicit operator authorization. None was given, so every runtime claim is marked "not re-probed". Source-derived arithmetic can prove an impossibility (for example the same-Night duplicate marker set) but cannot prove a dispatcher path succeeds.
-
-## Limitations
-
-- The RNG stream was not sampled, so the exact accountant confidence for the fixed seed is unknown; the report reasons about the full range [0.76, 0.96] for a full brief.
-- The opening borrowing base was derived statically from the opening literals (tagless herd, receiptless lots, leased parcel, no prepaid inputs) rather than read from a run.
-- The economic verdict is conditional arithmetic, not a measured season result.
-- Existing tests were read but not executed; they are committed artifacts only.
-
-## Verdict rationale
-
-- **Overall: Partially functional.** The single-engagement loop (request → 20,000¢ fee → 5-day Night reply → projection artifact → lender gate) is present and connected in source. The accountant's broader advertised service (tax filing and election) writes authoritative tax markers with broken settlement semantics, the projection freshness gate is missing, and a realistic two-request night violates a state invariant. Repeatability and economics were not runtime-verified.
-- **Technical support: Partially functional.**
-- **Economic: not established; conditional.** The fee is a real 20,000¢ NAV cost. It is worth paying only when the projection completes an in-window lender package and the borrowing base is material (0.2 × min(5,000,000, base) of capacity plus 1 pt of spread). At the opening state the base is 0, so the fee is a loss; the tax-marker side effects can add a penalty and block the real return. No seed establishes profitability.
-
-## Finding summary
-
-| Severity | Ids |
+| Field | Value |
 |---|---|
-| Critical | ACC-C1 |
-| High | ACC-H1, ACC-H2, ACC-H3, ACC-H4 |
-| Medium | ACC-M1 … ACC-M7 |
-| Low | ACC-L1 … ACC-L8 |
+| Seed | `accountant-audit-seed` (reasoning only) |
+| Ruleset | `realism_v1` |
+| Opening scenario | `buildStartingState(loadCatalogBundle())` (10,000,000¢, day 1 morning) |
+| Horizon | 365 days / 1,460 ticks / 4 phases per day, year 0 |
+| Method | static trace of registry → dispatch → engine → Night → observation → ledger/NAV → invariants |
+
+## Source symbols traced
+
+| Symbol | File | Exported | Live caller | Evidence |
+|---|---|---|---|---|
+| `SPECIALISTS` | `src/farmbench/engine/consultation.ts:42` | yes | `requestConsultation`, `advanceConsultationNight`, status/export | source-verified |
+| `SPECIALIST_TOPICS` | `src/farmbench/engine/consultation.ts:174` | yes | `requestConsultation`, status export | source-verified |
+| `requestConsultation` | `src/farmbench/engine/consultation.ts:375` | yes | `consultationToolEntries` request, `consult_union_rep` | source-verified |
+| `advanceConsultationNight` | `src/farmbench/engine/consultation.ts:629` | yes | `createFinanceSystem` (night-gated) | source-verified |
+| `cancelConsultation` | `src/farmbench/engine/consultation.ts:1710` | yes | `consultationToolEntries` cancel | source-verified |
+| `consultationAlerts` | `src/farmbench/engine/consultation.ts:1605` | yes | `buildObservationTail` | source-verified |
+| `resolveProjectionArtifact` | `src/farmbench/engine/consultation.ts:1892` | yes | `file_lender_package` handler | source-verified |
+| `verifiedProjectionDocumentKeys` | `src/farmbench/engine/consultation.ts:1871` | yes | **none in `src/`** (tests only; ACC-08) | source-verified |
+| `consultationToolEntries` | `src/farmbench/tools/registry/consultation.ts:59` | yes | `TOOL_REGISTRY` | source-verified |
+| `consultationAliasToolEntries` | `src/farmbench/tools/registry/consultation.ts:497` | yes | `ALIAS_TOOL_ENTRIES` | source-verified |
+| `exportToolSchemas` | `src/farmbench/tools/registry.ts:1208` | yes | public API | source-verified |
+| `providerVisibleTools` | `src/farmbench/tools/registry.ts:1006` | yes | schema export, admission | source-verified |
+| `availableToolsForState` | `src/farmbench/tools/registry.ts:1092` | yes | dispatcher / prompt | source-verified |
+| `lenderPackageStatus` | `src/farmbench/engine/lender.ts:120` | yes | lender readout / rollover | source-verified |
+| `lenderReviewWindowOpen` | `src/farmbench/engine/lender.ts:131` | yes | `file_lender_package`, `rolloverOperatingLine` | source-verified |
+| `lenderFiledDocuments` | `src/farmbench/engine/lender.ts:632` | yes | `file_lender_package`, `rolloverOperatingLine` | source-verified |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts:150` | yes | `requestConsultation`, `cancelConsultation` | source-verified |
+| `scoreFarmRun` | `src/farmbench/engine/scoring.ts:1408` | yes | runner scoring | source-verified |
+| `computeNav` | `src/farmbench/engine/scoring.ts:1141` | yes | `scoreFarmRun`, observation | source-verified |
+| `buildObservation` | `src/farmbench/engine/observe.ts:5509` | yes | provider loop | source-verified |
+| `runTick` | `src/farmbench/engine/tick.ts:83` | yes | phase runner | source-verified |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts:256` | yes | `runTick` | source-verified |
+| `assertConsultationState` | `src/farmbench/engine/state/invariants-extra.ts:1786` | yes | invariants hub | source-verified |
+| `applyTaxElection` | `src/farmbench/engine/tax.ts:305` | yes | `set_tax_election` | source-verified |
+| `TAX_ELECTION_PREFIX` | `src/farmbench/engine/tax.ts:41` | yes | tax election read/write | source-verified |
+| `TAX_FILED_PREFIX` | `src/farmbench/engine/tax.ts:770` | yes | `file_tax_return`, audit, extension, penalty | source-verified |
+| `REPUTATION_TRUSTED_MIN_SCORE` | `src/farmbench/engine/reputation.ts:90` | yes | standing band helper (out of accountant scope) | source-verified |
+
+## Source files cited and present
+
+- `src/farmbench/engine/consultation.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/lender.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/tax.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/consultation.ts`
+- `src/farmbench/tools/registry/finance-credit.ts`
+- `src/farmbench/tools/registry/finance-tax.ts`
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
+
+## lat.md references read
+
+- `lat.md/providers.md`
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/information-programs.md`
+- `lat.md/compliance-trade.md`
+- `lat.md/scheduler.md`
+- `lat.md/scoring.md`
+- `lat.md/tool-catalog.md`
+- `lat.md/tool-domains.md`
+- `lat.md/tool-plumbing.md`
+- `lat.md/tools.md`
+- `lat.md/lat.md` (index)
+- `README.md`, `CHANGELOG.md`
+
+## Checks run
+
+| Check | Result | Evidence |
+|---|---|---|
+| Accountant defined with 20,000¢ / 5d / 0.88 / 0.02 / no conflict / finance topic | pass | `consultation.ts#SPECIALISTS`, `#SPECIALIST_TOPICS` |
+| Provider-visible consultation tool exported once as `manage_consultation` plus `request_consultation` alias | pass (alias is a provider-visible second name, not a shadow of another specialist) | `registry.ts#providerVisibleTools`, `#exportToolSchemas`, `registry/consultation.ts` |
+| Request path validates specialist/topic/brief, charges once, rejects duplicate/cap/insufficient cash | pass | `consultation.ts#requestConsultation` |
+| Reply resolves only at/after arrival through Night | pass | `finance-system.ts#createFinanceSystem`, `consultation.ts#advanceConsultationNight` |
+| Accuracy/bias draw lowers quality and gates the lender projection | pass | `consultation.ts#advanceConsultationNight`, `#resolveProjectionArtifact` |
+| Projection consumed by `file_lender_package` and package completeness | pass | `finance-credit.ts` `file_lender_package`, `lender.ts#lenderPackageStatus` |
+| Freshness of advice enforced at lender gate | **fail** (ACC-03) | `consultation.ts#resolveProjectionArtifact` omits `consultationIsFresh` |
+| Tax deliverable does not bypass tax authorities | **fail** (ACC-01/02) | `consultation.ts#advanceConsultationNight` writes `TAX_FILED_PREFIX`/`TAX_ELECTION_PREFIX` into `programsState.applications` |
+| Fee debited in `professional_fees` once, cash/NAV updated | pass | `consultation.ts#requestConsultation`, `ledger.ts#postLedgerEntry`, `scoring.ts#collectRawSums` |
+| No accountant reputation change | pass (standing-neutral by absence) | `consultation.ts` only adjusts vet/agronomist/nutritionist |
+| Invariants cover consultation seam and ledger balance | pass | `invariants.ts#assertStateInvariants` chain |
+| Fixed-seed 365-day run reaches terminal state | not verified (no runtime probe) | — |
+
+## Evidence limitation
+
+Source-only. No `runtime-probed` claim is made. Committed artifact
+`tests/unit/entity-readiness/contractors-accountant.test.ts` supports the
+intended shape but does not prove today's dispatcher behaviour, and it does
+not exercise the tax-deliverable markers (ACC-01/02) or freshness (ACC-03).

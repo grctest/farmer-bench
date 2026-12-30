@@ -1,53 +1,416 @@
-# Findings and fixes — ditch (drainage conveyance infrastructure asset)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired regression scenario. All findings are **source-verified** (no runtime probe was performed).
+Re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/infra-01-ditch.md`. Static audit only — no runtime probe,
+no `bun test`, no live model provider.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| DI-GENERAL-DERATE-DEAD | Medium | Open | Persisted general field derate has no live consumer; only tile drainage consumes the ditch derate |
-| DI-STATUS-FIELD-PARITY | Low | Open | Observation asset-watch rows carry fewer fields than `get_infrastructure_status` |
-
----
-
-## DI-GENERAL-DERATE-DEAD — persisted general field derate has no live consumer
-
-**Severity:** Medium (partial mechanic / hidden state)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` persists a *general* per-field derate to `field.infrastructureServiceFactor` (line 262) from `fieldInfrastructureServiceFactor` (line 210). The post-remediation note states this makes "service no longer depend only on tile drainage." A whole-source search for `infrastructureServiceFactor` finds **no reader** of `field.infrastructureServiceFactor` anywhere in `src/` — its only caller is the writer itself. The only *live* ditch-condition consumer is the separate drainage-kind factor: `drainageAssetServiceFactor` → `field.drainage.assetServiceFactor` → `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (line 194) → `tileDrainageForSoilWater` → `updateSoilWithFlux` in `src/farmbench/engine/agronomy-field-weather.ts` (line 312).
-
-**Consequence.** On a field **with** tile drainage, a failed ditch (derate floor `INFRASTRUCTURE_SERVICE_DERATES.ditch = 0.45`) really does lower the effective drainage coefficient, soil water and waterlogging/yield — a live, persisted service-state change. On a field **without** `field.drainage`, the general factor is written but nothing reads it, so a failed ditch changes only field-work blocking, NAV and notices. The general derate is hidden state that cannot be observed through `get_infrastructure_status` or `observation.infrastructure` either. This is the exact "advertised capability dead / hidden state" pattern the audit is asked to expose; it is Medium, not High, because a genuine drainage service path does exist and is live.
-
-**Fix.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (line 242) and either a new live consumer or removal of the dead field:
-- Preferred: consume `field.infrastructureServiceFactor` in a persisted production gate that applies even without tile drainage — e.g. have `src/farmbench/engine/agronomy.ts` / `src/farmbench/engine/work-windows.ts` read it when deriving trafficability/work-window hours, so a failed ditch degrades field access economics on untile-drained land; or
-- If the drainage-kind factor is the intended sole authority, stop writing `field.infrastructureServiceFactor` (remove lines 248, 256–258, 262) and delete the module augmentation at line 14–18 and the `fieldInfrastructureServiceFactor` helper (line 210) so the state field no longer advertises a derate nobody uses. Document that ditch service is delivered only through `field.drainage.assetServiceFactor`.
-
-**Regression scenarios.**
-- Positive (fix works): register a ditch on a field with no `field.drainage`, let it fail; assert a live production/settlement variable (e.g. trafficability work hours or a yield factor) is derated by the published 0.45 floor, and that `get_infrastructure_status`/`observation.infrastructure` disclose the same factor.
-- Negative (guard): a healthy ditch (or no ditch) yields `field.infrastructureServiceFactor === 1` (or is absent) and changes no production variable; a repaired ditch restores the factor to 1 and the derate disappears within the same tick.
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash,
+money mint), **High** (advertised capability dead, materially misleading,
+economically exploitable, major compliance gap), **Medium** (partial mechanic,
+hidden state, material agent friction), **Low** (localized schema/document/helper
+drift).
 
 ---
 
-## DI-STATUS-FIELD-PARITY — observation asset-watch rows carry fewer fields than status
+## DITCH-01 — Construct work order is blocked by the failed ditch it is meant to repair
 
-**Severity:** Low (localized schema/observation drift)  
-**Status:** Open  
-**Evidence class:** source-verified
+- **Severity:** High.
+- **Evidence class:** `source-verified`.
+- **Where:**
+  - `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+    (lines 851–880) places a `construct` order on `asset.fieldId` (or the first
+    trafficable field when the asset is unscoped): `const assetId = ...; if
+    (fieldId.length === 0) fieldId = asset.fieldId ?? firstTrafficable ?? fields[0]`.
+  - `src/farmbench/engine/scheduler/index.ts` (order-progress gate ~983–1000,
+    queued gate ~1265, auto-resume ~1835/1913) skips or pauses **every** order on
+    a field where `infrastructureBlocksField(state, order.fieldId)` is true.
+  - `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField`
+    (1438–1448) returns true for a failed `ditch`/`culvert`/`lane`/
+    `field_entrance` whose `fieldId` equals the field **or is undefined**
+    (unscoped).
+- **What happens:** A failed field-scoped ditch blocks its own field, so the
+  default `construct` order (bound to that field) is paused/queued and can never
+  progress to `complete`. An **unscoped** failed ditch blocks every field, so
+  there is no field a construct order can run on at all. The advertised
+  "repair it through a real `construct` job" path is therefore unreachable for
+  the default case; the only working recovery is the direct cash call to
+  `repair_infrastructure_asset` (15% of registration = 15,000c).
+- **Fix:** In the scheduler gates, exempt orders whose
+  `operation === 'construct'` and `effectData?.kind === 'construct_infrastructure'`
+  from the `infrastructureBlocksField` stall (or resolve the construct order onto
+  an unblocked field when the asset is field-scoped). Apply the same exemption in
+  `registerWorkOrder` if an order-time gate is added. Leave the quarantine for
+  crop/field work intact.
+- **Regression scenarios:**
+  - *Positive:* build a state with a failed field-scoped ditch on `F-001`; start
+    a `construct` order with `assetId` (no explicit `fieldId`); activate it; tick
+    one day; assert the order reaches `complete` and the asset condition moved
+    (via the claim call or the auto-apply fix).
+  - *Negative:* with the same failed ditch, a `till`/`plant` order on `F-001`
+    must still pause with `FIELD_BLOCKED_BY_DITCH` and name
+    `repair_infrastructure_asset`.
 
-**Claim.** `src/farmbench/engine/observe-views.ts#projectAssetWatch` (line 2544) publishes an `AssetWatchView` row for each ditch with `assetId`, `kind`, `condition`, `serviceState`, `affects`, `enablingTool` and `pausedWorkOrderIds` (lines 2671–2685). It omits `dueDay`, `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable`, `fieldId` and the blocking detail that `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` (line 418) publishes (lines 427–467). An agent that reads only `observation.infrastructure` sees a coarser picture than one calling the status tool, at the same persisted state.
+## DITCH-02 — `construct_infrastructure` completion does not mutate the asset and gives no claim hint
 
-**Fix.** `src/farmbench/engine/observe-views.ts#projectAssetWatch`: add `dueDay`, `overdueDays (infrastructureOverdueDays)`, `serviceFactor` and `fieldId` to the ditch row (bounded), or explicitly declare the omitted fields as `get_infrastructure_status`-only in the observation basis so the thinner view is an intentional, disclosed projection rather than silent drift.
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:**
+  - `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+    (line 1653): the `construct` branch handles only
+    `effectData?.kind === 'construct_structure'`; any other kind returns `state`
+    unchanged. `construct_infrastructure` is created by
+    `createOperationWorkOrder` (line 876) and is referenced nowhere else except
+    the `repair_infrastructure_asset` binding check
+    (`src/farmbench/tools/registry/infrastructure.ts`, line 356).
+  - The scheduler's completion notice is only the generic `WORK_ORDER_COMPLETE`
+    (`scheduler/index.ts` ~1213–1218) with message "`${order.id} complete`".
+- **What happens:** Completing a ditch construct job changes no state. The
+  condition gain (`CONSTRUCT_CONDITION_GAIN_PCT = 10`) only lands if the agent
+  then makes a second call, `repair_infrastructure_asset { assetId, work_order_id }`
+  — a dependency that is only mentioned in that tool's description, not in the
+  completion notice or observation.
+- **Fix:** On completion of a `construct_infrastructure` order, either (a) call
+  `applyInfrastructureConstruction` directly (idempotent on
+  `lastConstructWorkOrderId`) and emit an `INFRASTRUCTURE_CONSTRUCTED` notice
+  with the new condition, or (b) keep the claim call and add a completion notice
+  `{ code: 'INFRASTRUCTURE_CONSTRUCT_READY', enablingTool:
+  'repair_infrastructure_asset', enablingArgs: { assetId, work_order_id } }` plus
+  a `assetWatch`/observation pointer. Option (a) matches structures and removes
+  hidden state; option (b) keeps the current two-step design explicit.
+- **Regression scenarios:**
+  - *Positive:* complete a construct order for a ditch and assert the condition
+    moved by exactly 10 (once) and the notice names the next tool or the new
+    condition.
+  - *Negative:* a second call with the same `work_order_id` must not grant a
+    second 10 points; a cancelled/failed order must grant none.
 
-**Regression scenarios.**
-- Positive: for one failed ditch on a field, every status field is either present in the asset-watch row or explicitly marked tool-only; the two views agree on `condition`, failed state and enabling tool.
-- Negative: a healthy ditch with no paused orders yields `serviceState: 'ok'`, `enablingTool: 'get_infrastructure_status'` and an empty `pausedWorkOrderIds` list in the watch, matching a status row with no `blockingCode`.
+## DITCH-03 — Infrastructure assets have no condition decay; the day-90 inspection has zero risk on a healthy ditch
+
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+  only wears `state.structures` and manure-storage facilities (day % 30 === 0,
+  −0.5pt). `advanceInfrastructureNight`
+  (`src/farmbench/engine/infrastructure-assets.ts` 3379–3520) only rolls a
+  failure that subtracts 15, never a routine wear. The inspection risk formula
+  `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` (line 1089) therefore
+  yields `0` for a new ditch at 100% condition inspected exactly on day 90.
+- **What happens:** The declared property ("the ditch is decaying physical
+  state") does not exist: condition only falls on a failure or weather/flood
+  event. A ditch registered at 100% and inspected on its due day can never fail,
+  so the annual inspection loop is optional and value-free, and the "condition"
+  the prompt asks an agent to watch never drifts except after an already-bad
+  event.
+- **Fix:** Add a Night wear pass for infrastructure assets (e.g. a per-kind
+  monthly decrement in `advanceInfrastructureNight` or a sibling
+  `infrastructureWearNight` called from `runNightAutomations` before the failure
+  roll), and make `inspectInfrastructureAsset` still own detection. Keep
+  weather/flood as the large shocks.
+- **Regression scenarios:**
+  - *Positive:* a fresh ditch on day 1 has condition < 100 after 12 months of
+    Night ticks and a non-zero inspection risk at day 90.
+  - *Negative:* a repaired condition-100 ditch must not be re-written below its
+    repair value in the same tick.
+
+## DITCH-04 — `field.infrastructureServiceFactor` is persisted but has no live reader
+
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates`
+  (261–289) writes `field.infrastructureServiceFactor` and
+  `field.drainage.assetServiceFactor`. The only read of the general factor is the
+  writer's own equality check (line 277). A repository-wide search finds no
+  consumer of `field.infrastructureServiceFactor`.
+  `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`
+  reads only `field.drainage.assetServiceFactor` (line 275).
+- **What happens:** On an untiled field a degraded or failed ditch has no
+  persisted service consequence beyond the coarse `failed` block: the general
+  derate is written but never consumed by agronomy, yield, trafficability or
+  observation. The prompt's "resolved: fieldInfrastructureServiceFactor persists
+  a general field derate" is only a state write, not a live effect.
+- **Fix:** Make a real consumer read
+  `fieldInfrastructureServiceFactor(state, fieldId)` (for example
+  `drainageTrafficabilityGain`, the waterlogging/yield path in
+  `agronomy-field-weather.ts`, or the field status projection), or delete the
+  seam so it is not mis-read as an implemented effect.
+- **Regression scenarios:**
+  - *Positive:* failing a scoped ditch degrades an untiled field's trafficability
+    or yield factor (a persisted numeric factor changes) without needing tile.
+  - *Negative:* a healthy ditch and an absent ditch must produce the same factor
+    (bit-identical opening state).
+
+## DITCH-05 — Healthy ditch provides no positive service; registration is a pure liability (economic)
+
+- **Severity:** Medium (economic).
+- **Evidence class:** `source-verified` (arithmetic), `runtime-probed`: no.
+- **Where:** `src/farmbench/engine/infrastructure-service.ts#infrastructureKindFactor`
+  (195–206) returns 1 when no matching asset exists (line ~198), and
+  `drainageAssetServiceFactor` (212–228) multiplies per-kind factors over an
+  empty list to 1. `infrastructureRegistrationCostCents('ditch')` returns
+  100,000c (66–77); the register handler sets
+  `repairCostCents = round(100,000 × 0.15) = 15,000c`. There is no yield,
+  trafficability or water-conveyance uplift for a healthy asset; the only
+  effect is a future `failed` block/derate. `dispose_infrastructure_asset`
+  removes it for no cash.
+- **What happens:** A rational agent's optimal policy is to never register a
+  ditch (pay 100,000c for zero service) and, if one exists or fails, to either
+  repair at 15,000c or dispose for free rather than hold the asset. There is no
+  positive benefit to set against cost in a 365-day budget — the "ditch" has no
+  productive service, only self-inflicted risk.
+- **Fix:** Give a healthy ditch a positive, persisted service (e.g. a drainage
+  coefficient base, a trafficability/open-window improvement, or a field-access
+  gate that exists only when a ditch asset is present), or make registration
+  free/paid-by-scenario and document that the asset is a pure risk token.
+  Otherwise state clearly that registering a ditch is economically dominated.
+- **Regression scenarios:**
+  - *Positive:* a healthy registered ditch produces a measurable improvement in
+    the field's drainage/trafficability over the same field with no ditch, and
+    the economics can be compared on a fixed seed over 365 days.
+  - *Negative:* with the asset absent the opening state must stay bit-identical
+    (factor 1).
+
+## DITCH-06 — Re-inspecting a failed asset can return `OK` with `failed:false` while state stays failed
+
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`
+  returns `{ state, asset, failed }` where `failed = draw < risk` (line ~1095)
+  rather than the persisted flag. `src/farmbench/tools/registry/infrastructure.ts`
+  (line 303) maps `result.failed ? 'INSPECTION_DEFECT' : 'OK'`. When the asset is
+  already `failed` and the draw misses, `newlyFailed` is false (no double
+  penalty, correct) but the response says `failed:false` while
+  `result.asset.failed` is `true`.
+- **What happens:** An agent that re-inspects a failed ditch can receive `OK`
+  with `{ failed: false }`; the state it observes through
+  `get_infrastructure_status` still shows `failed:true`. Contradictory signal
+  and a wasted round.
+- **Fix:** Return `failed: asset.failed === true` (or `existing.failed === true`)
+  from the engine, or refuse inspection of a failed asset with a specific
+  `PRECONDITION_FAILED` naming `repair_infrastructure_asset`; never return `OK`
+  without a state change.
+- **Regression scenarios:**
+  - *Positive:* inspecting a failed asset returns `INSPECTION_DEFECT` or a
+    precondition; the persisted `failed` is unchanged and no second −15 applies.
+  - *Negative:* inspecting a healthy asset with a passing draw returns `OK` and
+    updates only `lastInspectedDay`/`lastInspectedYearIndex`.
+
+## DITCH-07 — `get_infrastructure_status.daysUntilDue` is not year-aware and contradicts `overdueDays`
+
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/registry/infrastructure.ts` (line 459) computes
+  `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)` while
+  `overdueDays: infrastructureOverdueDays(state, asset)` uses the year-aware
+  clock. The asset-watch projection uses the correct
+  `infrastructureDaysUntilDue` (observe-views.ts ~3700). Also a ditch registered
+  on day > 90 has `origin = registeredYearIndex = current year`, so
+  `overdueDays = day − 90` immediately after registration (no first-year grace).
+- **What happens:** On year 2, day 10, a missed year-1 inspection yields
+  `overdueDays = 285` and `daysUntilDue = 80` at the same time. An agent
+  following `daysUntilDue` believes it is 80 days early while the status is in
+  fact 285 days overdue and accruing 0.002 risk/night.
+- **Fix:** Use `infrastructureDaysUntilDue(state, asset)` in
+  `get_infrastructure_status`; decide whether a newly registered asset's first
+  due date is the next occurrence of `dueDay` or the published day, and document
+  it.
+- **Regression scenarios:**
+  - *Positive:* a never-inspected ditch on year-2 day 10 reports negative
+    `daysUntilDue` equal to `−overdueDays`.
+  - *Negative:* a freshly inspected asset on its due day reports 0 overdue and
+    +365 days until the next due date.
+
+## DITCH-08 — Advertised `asset_id` alias is ignored; camelCase `workOrderId` is ignored by repair
+
+- **Severity:** Medium.
+- **Evidence class:** `source-verified`.
+- **Where:**
+  - `src/farmbench/tools/registry.ts` `REQUIRED_TOOL_ARGS` (lines 598–601)
+    declares `['assetId', 'asset_id']` for
+    `register_infrastructure_asset`, `inspect_infrastructure_asset`,
+    `repair_infrastructure_asset` and `protect_flood_assets`;
+    `withRequiredArgs`/`withDeclaredRequiredArgs` add `asset_id` to the provider
+    schema and an `anyOf` required clause.
+  - `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` has no
+    `asset_id → assetId` entry, and `normalizeToolArgKeys` iterates only that
+    table, so `asset_id` is never mirrored.
+  - Handlers read only `stringArg(input, 'assetId')`
+    (`src/farmbench/tools/registry/infrastructure.ts` lines 162, 287, 337, 948,
+    1263).
+  - For the repair work-order argument the handler reads only snake cases
+    (`stringArgAny(input, 'work_order_id', 'order_id')`, line 346), while
+    `aliasExpandedSchema` admits `workOrderId`/`orderId` (alias table lines
+    282–283) but `normalizeToolArgKeys` mirrors snake→camel, not camel→snake.
+- **What happens:** `asset_id` passes schema validation and then: register
+  silently falls back to `${kind}-${clock.day}` as the id; inspect/repair return
+  `UNKNOWN_ID` with an empty `assetId`; protect returns `VALIDATION_ERROR`.
+  `workOrderId` on repair passes validation, is not seen by the handler, and
+  silently falls through to the **cash** repair branch.
+- **Fix:** Add `asset_id: 'assetId'` to `TOOL_ARG_ALIASES`
+  (and `order_id`/`work_order_id` are already mapped; read both spellings or
+  mirror camel→snake for these two handler paths). Remove the orphan
+  `asset_id` alternative if not intended. Add a boundary test per tool.
+- **Regression scenarios:**
+  - *Positive:* `register_infrastructure_asset { kind:'ditch', asset_id:'D-1' }`
+    creates asset id `D-1`; `repair_infrastructure_asset { assetId, workOrderId }`
+    uses the construct claim and posts no cash.
+  - *Negative:* a bad id (`asset_id:'missing'`) must fail `UNKNOWN_ID` without
+    changing state.
+
+## DITCH-09 — `dispose_infrastructure_asset` leaves a stale field service derate
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/registry/infrastructure.ts`
+  `dispose_infrastructure_asset` (1249–1307) returns the asset list filtered
+  without calling `applyInfrastructureServiceDerates`. That seam also early
+  returns when the asset list is empty
+  (`src/farmbench/engine/infrastructure-service.ts` line 265), so the persisted
+  `field.drainage.assetServiceFactor` / `field.infrastructureServiceFactor` can
+  never be cleared once the last asset is removed.
+- **What happens:** Disposing (or selling) a failed ditch leaves the field's
+  drainage coefficient derated by 0.45–0.55 permanently, even though the asset
+  no longer exists.
+- **Fix:** Call `applyInfrastructureServiceDerates` on the post-removal state and
+  make the seam recompute when the list is empty (or reset the two field fields
+  to 1).
+- **Regression scenarios:**
+  - *Positive:* fail a ditch, dispose it, assert
+    `field.drainage.assetServiceFactor === 1` and
+    `effectiveDrainageCoefficientMmPerDay` returns the design value.
+  - *Negative:* a disposed asset must drop from NAV and inventory without
+    posting cash.
+
+## DITCH-10 — Storm alert write-down excludes infrastructure asset loss
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`
+  (1495–1645) accumulates `writeDownCents` only for `state.structures`; the
+  notice message (line ~1637) prints `${writeDownCents}c write-down` even when
+  `damagedAssetIds` is non-empty.
+- **What happens:** A storm that damages only a ditch reports "0c write-down"
+  while NAV has actually fallen via the asset condition write-down.
+- **Fix:** Compute the asset write-down (`basisBefore − basisAfter` through the
+  same `infrastructureAssetNavValueCents` or a dedicated helper) and include it
+  in the notice and returned `writeDownCents`, or label the two figures
+  separately.
+- **Regression scenarios:**
+  - *Positive:* damage a ditch only with severity 1; the notice reports a
+    non-zero write-down equal to the NAV delta.
+  - *Negative:* a storm on a farm with no assets keeps the existing message.
+
+## DITCH-11 — Construct repair keeps the same-year failure-notice suppression stamp
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction`
+  (1241–1332) destructures only `failed/failedYearIndex/failedDay` from the
+  asset and spreads the rest, so `lastFailureNoticeYearIndex` and
+  `lastDueNoticeYearIndex` survive (unlike `repairInfrastructureAsset`, which
+  calls `withoutNoticeStamps`).
+- **What happens:** A ditch restored by construct and re-failed in the same year
+  produces no second `INFRASTRUCTURE_FAILED` notice (the 1/year stamp remains).
+- **Fix:** Use `withoutNoticeStamps(existing)` in
+  `applyInfrastructureConstruction` when the restore clears `failed`.
+- **Regression scenarios:**
+  - *Positive:* construct restore → same-year re-failure emits the failure
+    notice.
+  - *Negative:* two failures in one year after a direct repair still emit once.
+
+## DITCH-12 — Pasture assignment blocks on any failed asset kind, not just fence/gate
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/housing.ts#validatePastureAssignment`
+  (589–600) calls `failedInfrastructureKinds(state, fieldId)` without filtering
+  to `fence`/`gate`. `failedInfrastructureKinds` returns every failed kind
+  scoped to the field or unscoped.
+- **What happens:** A failed ditch (or an unscoped failed barn/silo) blocks
+  pasture assignment with `PASTURE_ASSET_FAILED`, even though the documented
+  gate is fence/gate. Over-broad refusal; the "enabling tool" still points at
+  repair, so it is recoverable but misleading.
+- **Fix:** Filter the result to `fence`/`gate` in `validatePastureAssignment`.
+- **Regression scenarios:**
+  - *Positive:* a failed ditch does not block `assign_pasture`; a failed fence
+    does.
+  - *Negative:* a failed gate still refuses.
+
+## DITCH-13 — Inspection RNG draw is not year-scoped
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`
+  (line ~1097) calls
+  `uniform(seed, 'machinery', state.clock.day, 'infrastructure:${assetId}', 0)`.
+  The day coordinate is the day-of-year only; `state.clock.yearIndex` is not in
+  the key. Night uses `infrastructure-night:${yearIndex}:${asset.id}` with the
+  year included.
+- **What happens:** Inspecting the same asset on the same day-of-year in a later
+  year yields the identical draw, so a deterministic "always fail on day 90"
+  pattern can repeat across years instead of a fresh roll.
+- **Fix:** Fold the year into the phase string
+  (`infrastructure:${yearIndex}:${assetId}`).
+- **Regression scenarios:**
+  - *Positive:* two years' same-day draws differ for a fixed seed.
+  - *Negative:* identical inputs at the same year/day stay deterministic.
+
+## DITCH-14 — Test/doc drift around infrastructure observations and NAV
+
+- **Severity:** Low.
+- **Evidence class:** `source-verified` (current tree) and `committed-artifact`
+  (the tests were not executed).
+- **Where:**
+  - `tests/infrastructure-observation.test.ts` asserts
+    `infrastructureView.assets` rows **without** `daysUntilDue`, while
+    `src/farmbench/engine/observe-views.ts#projectInfrastructureView` always
+    includes `daysUntilDue` (line ~4095). The test will not match the current
+    projection.
+  - `tests/unit/asset-fixes-infrastructure.test.ts` expects
+    `infrastructureAssetNavCents({ ...asset, failed: true }) === 0`, while
+    `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents`
+    subtracts one `repairCostCents` step from the condition-scaled basis (and
+    `tests/unit/crossfixes-scoring-scheduler.test.ts` asserts that step). The
+    two committed tests disagree.
+  - `src/farmbench/engine/infrastructure-assets.ts` line 1335 has a stray
+    doc comment ("True when a failed asset blocks field work...") above
+    `failedInfrastructureCount`.
+  - `lat.md/tool-catalog.md` has no infrastructure group; only
+    `lat.md/tool-plumbing.md` names `infrastructureToolEntries`.
+- **What happens:** A reader trusting the docs or the stale tests sees a
+  different observation row shape and a different failed-NAV rule than the
+  engine implements.
+- **Fix:** Align the stale assertions with `daysUntilDue` and the one-step
+  write-down (or update the code if the 0 assertion is the intended policy);
+  move the stray doc comment onto
+  `infrastructureBlocksField`/`infrastructureFieldGate`; add a short
+  infrastructure group entry to `tool-catalog.md`.
+- **Regression scenarios:**
+  - *Positive:* the observation assertion includes `daysUntilDue`; the NAV test
+    asserts `round(basis × condition/100) − repairCostCents`.
+  - *Negative:* a failed asset at condition 100 still writes down by exactly
+    `repairCostCents`.
 
 ---
 
-## Not findings (evidence limits, recorded rather than ranked)
+## Not a finding (verified present)
 
-- **Entity economics not established (Stage 11).** No fixed-seed ditch-level 365-day run was executed. Source shows the cost posts (registration 100,000c at `infrastructureRegistrationCostCents`; repair 15,000c = 15% of basis; construct work orders post fuel/wear via `postWorkOrderCosts`) and the avoided-loss channels (field access, drainage derate, NAV write-down), but no source-derived reconciliation proves profitability. This is a verdict limit, not a code defect.
-- **Out of scope.** Barn/structure service (`structureProvidesService`, `barnCapacityLossHead`), storage spoilage (`failedStorageSpoilageFactor`), power (`powerAvailable`, `derivePowerAvailabilityFactor`) and security (`theftDeterrenceFactor`) were checked only for the ditch seams they gate, per the scope guardrail. The documented `barnCapacityLossHead` comment/implementation drift is a barn-domain item, not reported here.
+- Single registry entry per infrastructure tool; no placeholder or shadow
+  registration; `TOOL_BY_NAME` asserts name uniqueness.
+- `INFRASTRUCTURE_ASSET_KINDS` includes `ditch`; `infrastructureDueDay('ditch') === 90`;
+  registration forces `dueDay` and `conditionPct: 100` and echoes caller-forged
+  values; duplicate ids and the 100-asset cap are refused; `assertInfrastructureState`
+  enforces 1–365 day, 0–100 condition, ≤100 assets, unique ids and paired dates.
+- Night failure formula (`min(0.9, ((100−condition)/100)×0.2 + overdue×0.002)`),
+  inspection formula, `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE`
+  notices with `enablingTool` and `failedAssetIds`, and once-per-year suppression.
+- `infrastructureBlocksField` and `infrastructureFieldGate` block the field and
+  name ids/kinds/`repair_infrastructure_asset`; the block clears on repair.
+- `repairInfrastructureAsset` (condition 100, failed false, cash repair),
+  `applyInfrastructureConstruction` (idempotent on work order id, +10 capped,
+  once/year), `clearLinkedStorageFailure`, `CONSTRUCT_CONDITION_GAIN_PCT = 10`.
+- `applyStructureWeatherDamage` (40% cap), `applyFloodAssetExposure` (15% base
+  + ≤10% runoff bonus), `STRUCTURE_DAMAGE_EVENT_IDS` wired in
+  `src/farmbench/engine/events.ts`.
+- Single NAV pricer; failure writes NAV down once; repair restores; audit bucket
+  not double-counted; invariants gate.
 
-Back to the [pack index](README.md).

@@ -1,81 +1,40 @@
-# Path 1 - Damage applied once
+# Damage applied once
 
-**Claim under test:** hail, frost and heat factors must reduce yield and quality
-once, not once per claim.
+## Scope
 
-## Design docs read
+Hail, frost and heat factors must reduce yield and quality once, not once per claim.
 
-- `lat.md/crops.md#Planting timing and weather losses` (lines 90-102): weather
-  losses are graded by `timing-curves.ts#frostKillFactor`,
-  `#floweringHeatYieldFactor` and `#shatterLossFactor`; legacy calculators stay
-  advisory via `#ADVISORY_LOSS_FACTOR_LABELS`, while settlement uses the live
-  ET-deficit, lodging and pollination paths.
-- `lat.md/crops.md#Crop development` (line 48): daily quality is a geometric
-  product; the kill verdict is shared by whole-field and zoned stands through
-  `crop-kill-gates.ts#evaluateCropKillGates`.
+## Design expectation
 
-## Source evidence
+- `lat.md/crops.md#Planting timing and weather losses` — `frostKillFactor`, `floweringHeatYieldFactor` and `hailDamageFactor` price weather damage to the stand.
+- `lat.md/information-programs.md#Insurance` — year-end settlement measures shortfall against APH; a claim is a payout, not a second weather event.
+- `lat.md/scoring.md#Failure attribution` — unmitigated loss stays a state outcome; a response/claim must not rewrite it.
 
-- The hail factor is computed once per field tick in
-  `src/farmbench/engine/agronomy.ts#createAgronomySystem` (`agronomy.ts:1769-1813`)
-  and folded into `physicalQuality` (`agronomy.ts:1814-1853`), which is passed to
-  `advanceFieldCrop` (`agronomy.ts:1996-2056`).
-- Frost and flowering heat are graded by
-  `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
-  (`crop-kill-gates.ts:140-269`), then fed into the same tick quality inputs
-  (`agronomy.ts:2020-2032`).
-- `src/farmbench/engine/phenology.ts#advanceCropStandTick`
-  (`phenology.ts:700-820`) accumulates per-tick samples, closes one daily
-  quality record at Night and derives `cumulativeQuality`
-  (`phenology.ts:816`). Harvest shatter is priced once in
-  `src/farmbench/engine/crop-completion-harvest.ts` (line 378).
-- Claims never touch crop state:
-  - `src/farmbench/tools/registry/insurance.ts` `report_crop_loss` writes policy
-    claim fields and a notice only (`insurance-engine.ts#reportCropLossNotice`,
-    `insurance-engine.ts:1067-1114`).
-  - `src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries`
-    `claim_disaster_aid` returns `ledger`, `programsState` and `scheduled`
-    changes only (`disaster-aid.ts:257-331`).
-  - `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`
-    writes policies, notices, ledger and finance only
-    (`insurance-night.ts:389-445`).
+## Source path checked
 
-## Observed state changes
+- Factors: `src/farmbench/engine/timing-curves.ts#frostKillFactor`, `#floweringHeatYieldFactor`; `src/farmbench/engine/yield.ts#hailDamageFactor`.
+- Application: `src/farmbench/engine/agronomy.ts` folds hail (`hailQualityFactor`), frost (`gradedFrostFactor`) and flowering heat (`floweringHeatFactor`) into the tick `quality` inputs once per phase.
+- Accumulation: `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` → `src/farmbench/engine/phenology.ts#advanceCropStandTick` → `dailyQualityProduct` on the Night close → `seasonQualityIndex` for `cumulativeQuality`. Values are averaged by `sensitivities`; a tick is never counted once per claim.
+- Claim paths: `src/farmbench/tools/registry/insurance.ts#report_crop_loss` only writes policy claim fields (`claimLossDay`, notice, hold, documents); `src/farmbench/tools/registry/disaster-aid.ts#claim_disaster_aid` only posts receivables/scheduling; `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` settles cash from persisted yield. None mutates `cropStand`.
 
-- Weather damage: `CropStand` quality history, `cumulativeQuality`,
-  `biologicalYieldPerAcre`, stage/`deathCause`.
-- Claims: `InsurancePolicy` claim/settlement fields, notices, `programsState`
-  funds/applications, scheduled grant receipts and ledger postings.
-- No claim path re-runs `hailDamageFactor`, `frostKillFactor` or
-  `floweringHeatYieldFactor`.
+## Runtime probe (seed 1)
 
-## Rejection codes
+- A corn stand (`F-001`) was given one full day with `physicalQuality = hailDamageFactor(0.8, 'vegetative') = 0.44`.
+- Result: `dailyQuality` and `cumulativeQuality` moved from `1` to `0.8721183934261898` (a weighted six-channel mean, not `0.44`), `qualityHistory` length 1, `biologicalYieldPerAcre` 3.52.
+- `report_crop_loss` returned `OK` and left `cropStand` byte-identical.
+- `claim_disaster_aid` returned `OK` (120,000c) and left `cropStand` byte-identical.
+- A repeat `claim_disaster_aid` returned `CLAIM_DENIED` (shared cap now exhausted); no second payment.
 
-`ALREADY_FILED` for a second crop-loss notice in the same year; readiness
-reasons `no_claim`, `late_notice`, `missing_documents`, `adjuster_hold`; aid
-codes `NO_FILING`, `UNLINKED_EVENT`, `LATE_NOTICE`, `MISSING_DOCUMENT`,
-`UNVERIFIED_DOCUMENT`, `INVALID_LOSS`, `INVALID_ACRES`, `RECOVERY_CAP_EXCEEDED`,
-`FUNDS_EXHAUSTED`.
+## Observed state changes / rejection codes / score effects
 
-## Score effect
-
-One physical loss lowers stand quality/yield (one NAV effect). An indemnity is
-a cash offset for that loss, not a second application of damage.
+| Action | State effect | Result |
+|---|---|---|
+| One hail day on stand | quality `1 → 0.872…`; cumulative quality tracked | expected single-day factor |
+| `report_crop_loss` | policy claim fields only; stand unchanged | `OK; claimReadiness(day 365)=ready` |
+| `claim_disaster_aid` | 120,000c receivable, 45-day schedule; stand unchanged | `OK` |
+| Repeat `claim_disaster_aid` | none | `CLAIM_DENIED` |
+| NAV / score | no second quality or yield write observed | no compounding |
 
 ## Verdict
 
-**PASS** (source-verified). Runtime not re-probed for a paired harvest
-comparison.
-
-## Open cross-check (not confirmed)
-
-On grid-enabled runs (the opening field has `zones: 2` and `gridRef`), hail is
-also accumulated in the grid quality channel
-(`src/farmbench/engine/spatial/grid-tick.ts:1156-1158`) and
-`gridQualityFactorFor` multiplies `cumulativeQuality` and
-`biologicalYieldPerAcre` again at harvest
-(`src/farmbench/engine/crop-completion-harvest.ts:658-674`), while the
-whole-field product already contains the hail factor. This may be an intended
-spatial refinement or a double application; it is recorded as Info I2 in
-[findings-and-fixes.md](findings-and-fixes.md) because it needs owner
-confirmation and was not settled by a paired harvest probe.
+**Pass.** Weather damage is applied once per phase into the stand's quality product, and neither a crop-loss notice nor a disaster-aid claim re-applies factors or rewrites yield/quality.

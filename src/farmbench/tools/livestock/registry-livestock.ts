@@ -8,7 +8,6 @@ import {
   woolGradeForHerd,
 } from '../../engine/animal-enterprises.ts';
 import { assetForRule } from '../../engine/automation-assets.ts';
-import { manureProfileIdForSpecies } from '../../engine/manure-application.ts';
 import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { calibrationDue } from '../../engine/calibration.ts';
@@ -23,11 +22,16 @@ import {
   consumeDairyIncidentTick,
   dairyReplacementValuation,
   deriveMilkComponents,
+  dumpedMilkLossCents,
+  MILK_SCC_THRESHOLDS,
   milkAndBlock,
   milkCollectValueCents,
   milkComponentPricing,
   milkGrade,
   milkUnitsToLitres,
+  TANK_TEMP_FULL_DUMP_C,
+  TANK_TEMP_SAFE_MAX_C,
+  tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import { droughtActiveForState } from '../../engine/events.ts';
 import { manureHandlingEconomics } from '../../engine/grazing.ts';
@@ -75,6 +79,7 @@ import {
   PEN_REMEDIATION_BEDDING_PCT,
   PEN_REMEDIATION_FEE_CENTS,
   stockWaterOutage,
+  stockWaterOutageRemedy,
 } from '../../engine/livestock-husbandry.ts';
 import {
   appendHerdMovement,
@@ -110,6 +115,7 @@ import {
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   feedQualityFromValue,
   LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
+  MAX_STOCK_WATER_RESERVE_DAYS,
   waterFreezeFraction,
   waterQualityFromTest,
 } from '../../engine/livestock-reserves.ts';
@@ -139,13 +145,14 @@ import {
   GROUNDED_CONDITION,
   type MachineWeatherContext,
   machineDelivered,
-  milkingSessionHours,
   machineLaidUpForYear,
+  milkingSessionHours,
   parlorLeaseExpired,
   parlorMilkingHours,
   readyTickAfterDays,
   rollBreakdown,
 } from '../../engine/machinery.ts';
+import { manureProfileIdForSpecies } from '../../engine/manure-application.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
 import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
@@ -166,7 +173,10 @@ import {
   LB_PER_KG,
   rawInputProductId,
 } from '../../engine/value-added-processing.ts';
-import { waterSystemStatus } from '../../engine/water-operations.ts';
+import {
+  stockWaterHeated,
+  waterSystemStatus,
+} from '../../engine/water-operations.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   WORKER_SPECIALTIES,
@@ -530,7 +540,7 @@ function feedLivestock(
       code: 'WATER_EMPTY',
       data: {
         herdId: _herdId,
-        enablingTool: 'manage_water_ops',
+        enablingTool: stockWaterOutageRemedy(state),
         reason: 'stock water outage: restore drinkable water before feeding',
       },
     };
@@ -1613,6 +1623,8 @@ function collectLivestock(
   // values and an SCC discount (provisional provisional grid).
   let sccApplied: number | undefined;
   let observedTankTempC: number | undefined;
+  let milkDumpShare = 0;
+  let saleableMilkUnits = stockUnits;
   let milkPricing:
     | {
         readonly fatPct: number;
@@ -1675,6 +1687,14 @@ function collectLivestock(
     // and sell agree. Only the persisted bulk tank state gates the lot; a
     // caller thermometer reading is reported but cannot change the outcome.
     const tankTempC = herd.tankTempC ?? 3;
+    milkDumpShare =
+      herd.speciesId === 'dairy_cow' && productId === 'milk'
+        ? tankDumpShare(tankTempC)
+        : 0;
+    saleableMilkUnits =
+      milkDumpShare > 0
+        ? Math.max(0, Math.round(stockUnits * (1 - milkDumpShare)))
+        : stockUnits;
     observedTankTempC =
       input['tankTempC'] === undefined
         ? undefined
@@ -1689,11 +1709,14 @@ function collectLivestock(
       },
       {
         withdrawalActive: !eligibility.allowed,
-        tankTempC,
-        sccLimit: 400,
+        // A 4-9 C tank settles as a graded partial dump below; only a full
+        // dump is a hard refusal.
+        tankTempC:
+          milkDumpShare >= 1 ? TANK_TEMP_FULL_DUMP_C : TANK_TEMP_SAFE_MAX_C,
+        sccLimit: MILK_SCC_THRESHOLDS.limit,
       },
     );
-    if (block.saleBlocked) {
+    if (block.saleBlocked || saleableMilkUnits <= 0) {
       const livestock = [...state.livestock];
       livestock[index] = {
         ...herd,
@@ -1704,8 +1727,44 @@ function collectLivestock(
           stockUnits,
         ),
       };
+      let ledger = state.ledger;
+      if (
+        block.blockReason === 'TEMPERATURE' ||
+        (milkDumpShare >= 1 && saleableMilkUnits <= 0)
+      ) {
+        const lossCents = dumpedMilkLossCents({
+          productUnits: stockUnits,
+          ...(herd.milkFatPct === undefined ? {} : { fatPct: herd.milkFatPct }),
+          ...(herd.milkProteinPct === undefined
+            ? {}
+            : { proteinPct: herd.milkProteinPct }),
+          ...(sccApplied === undefined ? {} : { scc: sccApplied }),
+          ...(herd.antibioticScreenPositive === undefined
+            ? {}
+            : { antibioticScreenPositive: herd.antibioticScreenPositive }),
+        });
+        if (lossCents > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            `Dumped bulk milk loss at collect: ${herd.id}`,
+            [
+              {
+                accountId: 'losses',
+                direction: 'debit',
+                amountCents: lossCents,
+              },
+              {
+                accountId: 'livestock_sales',
+                direction: 'credit',
+                amountCents: lossCents,
+              },
+            ],
+          );
+        }
+      }
       return {
-        state: { ...state, livestock },
+        state: { ...state, ledger, livestock },
         code:
           block.blockReason === 'WITHDRAWAL'
             ? 'WITHDRAWAL_BLOCKED'
@@ -1717,10 +1776,11 @@ function collectLivestock(
           productId,
           blockReason: block.blockReason,
           dumpedUnits: stockUnits,
+          ...(milkDumpShare > 0 ? { tankDumpShare: milkDumpShare } : {}),
           ...(block.blockReason === 'SCC'
             ? {
                 scc: sccApplied,
-                reason: 'SCC above 400: milk dumped, treat mastitis',
+                reason: `SCC above ${MILK_SCC_THRESHOLDS.limit}: milk dumped, treat mastitis`,
               }
             : {}),
           ...(block.blockReason === 'WITHDRAWAL'
@@ -1791,7 +1851,7 @@ function collectLivestock(
     herd.speciesId === 'dairy_cow' && productId === 'milk'
       ? milkCollectValueCents(
           product.base_price.amount_cents / unitsPerPriceUnit,
-          stockUnits,
+          saleableMilkUnits,
         )
       : Math.max(
           0,
@@ -1807,7 +1867,7 @@ function collectLivestock(
     };
   }
   const lotId = `LIV-${herd.id}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
-  const ledger = postLedgerEntry(
+  let ledger = postLedgerEntry(
     state.ledger,
     state.clock,
     `Collect ${productId}`,
@@ -1820,6 +1880,38 @@ function collectLivestock(
       },
     ],
   );
+  const discardedMilkUnits =
+    herd.speciesId === 'dairy_cow' && productId === 'milk'
+      ? Math.max(0, stockUnits - saleableMilkUnits)
+      : 0;
+  if (discardedMilkUnits > 0) {
+    const lossCents = dumpedMilkLossCents({
+      productUnits: discardedMilkUnits,
+      ...(herd.milkFatPct === undefined ? {} : { fatPct: herd.milkFatPct }),
+      ...(herd.milkProteinPct === undefined
+        ? {}
+        : { proteinPct: herd.milkProteinPct }),
+      ...(sccApplied === undefined ? {} : { scc: sccApplied }),
+      ...(herd.antibioticScreenPositive === undefined
+        ? {}
+        : { antibioticScreenPositive: herd.antibioticScreenPositive }),
+    });
+    if (lossCents > 0) {
+      ledger = postLedgerEntry(
+        ledger,
+        state.clock,
+        `Dumped warm bulk milk loss at collect: ${herd.id}`,
+        [
+          { accountId: 'losses', direction: 'debit', amountCents: lossCents },
+          {
+            accountId: 'livestock_sales',
+            direction: 'credit',
+            amountCents: lossCents,
+          },
+        ],
+      );
+    }
+  }
   let milkingWageCents = 0;
   let milkingDayWageSettled = false;
   let workersAfterMilking: readonly WorkerState[] | undefined;
@@ -1942,7 +2034,9 @@ function collectLivestock(
   }
   const lotQuantity =
     rawInput === undefined
-      ? stockUnits
+      ? herd.speciesId === 'dairy_cow' && productId === 'milk'
+        ? saleableMilkUnits
+        : stockUnits
       : Math.max(1, Math.round(stockUnits / LB_PER_KG));
   const lotProductId = rawInput ?? productId;
   const lotUnit = rawInput === undefined ? inventoryUnit : 'kg';
@@ -2093,6 +2187,12 @@ function collectLivestock(
             observedTankTempC,
             ignoredArgs: ['tankTempC'],
           }),
+      ...(milkDumpShare > 0
+        ? {
+            tankDumpShare: milkDumpShare,
+            dumpedUnits: Math.max(0, stockUnits - saleableMilkUnits),
+          }
+        : {}),
     },
   };
 }
@@ -2134,7 +2234,7 @@ function waterLivestock(
       code: 'WATER_EMPTY',
       data: {
         herdId,
-        enablingTool: 'manage_water_ops',
+        enablingTool: stockWaterOutageRemedy(state),
         reason: 'stock water outage: restore drinkable water before filling',
       },
     };
@@ -2171,6 +2271,7 @@ function waterLivestock(
       'tMinC',
       'nitratePpm',
       'salinityPpt',
+      'heated',
     ].filter((key) => input[key] !== undefined);
     const feeCents = WATER_TEST_FEE_CENTS;
     if (state.finance.cashCents < feeCents) {
@@ -2215,7 +2316,7 @@ function waterLivestock(
     const salinityPpt =
       Math.round(uniform(labSeed, 'water', state.clock.day, labPhase, 1) * 80) /
       10;
-    const heated = input['heated'] === true;
+    const heated = stockWaterHeated(state, herd, state.clock.day);
     let tMinC = 10;
     try {
       tMinC = dailyWeather(
@@ -2356,19 +2457,18 @@ function waterLivestock(
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,
-      waterQuality: {
-        qualityScore: priorWater?.qualityScore ?? 1,
-        frozenFraction: 0,
-        ...(priorWater?.nitratePpm === undefined
-          ? {}
-          : { nitratePpm: priorWater.nitratePpm }),
-        ...(priorWater?.salinityPpt === undefined
-          ? {}
-          : { salinityPpt: priorWater.salinityPpt }),
-        heated: true,
-        testedYearIndex: state.clock.yearIndex,
-        testedDay: state.clock.day,
-      },
+      // Thaw is a same-day service, not a permanent heater: stamp the clear
+      // day the heater authority reads and keep `heated` for installed heaters.
+      stockWaterClearDay: state.clock.day,
+      ...(priorWater === undefined
+        ? {}
+        : {
+            waterQuality: {
+              ...priorWater,
+              qualityScore: priorWater.qualityScore ?? 1,
+              frozenFraction: 0,
+            },
+          }),
     };
     return {
       state: {
@@ -2387,6 +2487,7 @@ function waterLivestock(
         hours,
         costCents,
         thawed: true,
+        thawedDay: state.clock.day,
         ...(ignoredWaterArgs.length === 0
           ? {}
           : { ignoredArgs: [...ignoredWaterArgs] }),
@@ -2470,7 +2571,8 @@ function waterLivestock(
         100,
     ) / 100;
   const heldWaterL = Math.max(0, herd.waterReserveL ?? 0);
-  const maximumFillL = Math.max(0, Math.floor(dailyNeedL - heldWaterL + 1e-9));
+  const reserveCapL = dailyNeedL * MAX_STOCK_WATER_RESERVE_DAYS;
+  const maximumFillL = Math.max(0, Math.floor(reserveCapL - heldWaterL + 1e-9));
   if (quantityL > maximumFillL) {
     return {
       state,
@@ -2481,7 +2583,8 @@ function waterLivestock(
         maximumFillL,
         heldWaterL,
         dailyNeedL,
-        reason: 'water reserve may not exceed one current-day need',
+        reserveCapDays: MAX_STOCK_WATER_RESERVE_DAYS,
+        reason: `water reserve may not exceed ${MAX_STOCK_WATER_RESERVE_DAYS} current-day needs`,
       },
     };
   }
@@ -2517,11 +2620,9 @@ function waterLivestock(
             ...(priorQuality?.salinityPpt === undefined
               ? {}
               : { salinityPpt: priorQuality.salinityPpt }),
-            ...(input['heated'] === true
-              ? { heated: true as const }
-              : priorQuality?.heated === undefined
-                ? {}
-                : { heated: priorQuality.heated }),
+            ...(priorQuality?.heated === undefined
+              ? {}
+              : { heated: priorQuality.heated }),
             ...(sizing === null
               ? {}
               : {
@@ -2550,6 +2651,7 @@ function waterLivestock(
       ...(cared.livestock[index] as object),
       ...(sizing === null ? {} : { waterSizing: sizing }),
       waterSizingCode: sizing === null || sizing.adequate ? null : sizing.code,
+      ...(input['heated'] === undefined ? {} : { ignoredArgs: ['heated'] }),
     },
   };
 }
@@ -2664,8 +2766,7 @@ export function cullQuoteForHerd(
     ...(liveWeightKg > 0
       ? {
           carcassLb:
-            Math.round(carcassWeightLb(herd.speciesId, liveWeightKg) * 10) /
-            10,
+            Math.round(carcassWeightLb(herd.speciesId, liveWeightKg) * 10) / 10,
         }
       : {}),
   };

@@ -1,0 +1,112 @@
+{
+  "seed": "1",
+  "PARASITE_DECAY_PER_REST_DAY": 0.95,
+  "PARASITE_LOAD_FLOOR": 0.01,
+  "afterGraze": {
+    "P1Load": 0.35,
+    "P1Rest": 0
+  },
+  "occupiedTenNights": {
+    "loadAfter": 0.35,
+    "restDaysAfter": 0,
+    "trace": [
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35,
+      0.35
+    ]
+  },
+  "advanceOneDay": {
+    "code": "OK",
+    "data": {
+      "phase": "morning",
+      "day": 2,
+      "skippedDay": {
+        "cause": "advance_one_day advances a full day",
+        "phase": "morning",
+        "day": 2,
+        "enablingTool": "end_phase"
+      }
+    }
+  },
+  "rotate": {
+    "code": "OK",
+    "data": {
+      "herdId": "H-002",
+      "toPaddockId": "P-2",
+      "fromPaddockId": "P-1",
+      "restDays": 0,
+      "parasiteLoad": 0.05,
+      "forageKgHa": 597.6,
+      "intakeKg": 51.4752,
+      "overgrazed": false,
+      "drinkableWaterShare": 0.766
+    }
+  },
+  "vacatedInstantly": {
+    "P1Load": 0.244,
+    "P1Rest": 7,
+    "expectedSevenDayDecay": 0.244418
+  },
+  "floorReachedDay": 64,
+  "finalP1": {
+    "load": 0.01,
+    "restDays": 96
+  },
+  "decayTraceSample": [
+    {
+      "day": 2,
+      "load": 0.23179999999999998,
+      "restDays": 8
+    },
+    {
+      "day": 3,
+      "load": 0.22020999999999996,
+      "restDays": 9
+    },
+    {
+      "day": 8,
+      "load": 0.17039430024687494,
+      "restDays": 14
+    },
+    {
+      "day": 15,
+      "load": 0.11899269490418919,
+      "restDays": 21
+    },
+    {
+      "day": 22,
+      "load": 0.0830970368143,
+      "restDays": 28
+    },
+    {
+      "day": 42,
+      "load": 0.02978911789179091,
+      "restDays": 48
+    },
+    {
+      "day": 62,
+      "load": 0.01067897940517546,
+      "restDays": 68
+    },
+    {
+      "day": 82,
+      "load": 0.01,
+      "restDays": 88
+    },
+    {
+      "day": 90,
+      "load": 0.01,
+      "restDays": 96
+    }
+  ],
+  "instantGiftDays": 7,
+  "geometricMatches": true,
+  "neverBelowFloor": true
+}

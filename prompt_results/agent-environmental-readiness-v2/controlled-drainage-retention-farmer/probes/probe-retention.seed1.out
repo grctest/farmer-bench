@@ -1,0 +1,115 @@
+{
+  "seed": "1",
+  "retentionCurve": {
+    "curve": {
+      "day1": 0.35,
+      "day2": 0.36,
+      "day5": 0.39,
+      "day10": 0.44,
+      "day15": 0.49,
+      "day20": 0.54,
+      "day25": 0.59,
+      "day26": 0.6,
+      "day30": 0.6,
+      "day60": 0.6,
+      "day200": 0.6,
+      "day365": 0.6
+    },
+    "min": 0.35,
+    "max": 0.6
+  },
+  "wetnessOverride": {
+    "belowCapacity": 0.6,
+    "atCapacity": 0,
+    "aboveCapacity": 0
+  },
+  "blockedRetention": {
+    "retention": 0.6,
+    "freeRetention": 0,
+    "effectiveFree": 12,
+    "effectiveControlled": 7.800000000000001,
+    "effectiveBlocked": 1.9500000000000002,
+    "dayAwareControlledAtDay60": 4.800000000000001
+  },
+  "dispatcherReadouts": [
+    {
+      "day": 1,
+      "retentionPct": 35,
+      "effectiveDrainageMmPerDay": 7.800000000000001,
+      "fieldDrainageRetention": {
+        "fraction": 0.35,
+        "basis": "controlled outlet set on day 1",
+        "enablingTool": "manage_water_ops"
+      },
+      "fieldEffectiveDrainageMmPerDay": 7.8
+    },
+    {
+      "day": 2,
+      "retentionPct": 36,
+      "effectiveDrainageMmPerDay": 7.800000000000001,
+      "fieldDrainageRetention": {
+        "fraction": 0.36,
+        "basis": "controlled outlet set on day 1",
+        "enablingTool": "manage_water_ops"
+      },
+      "fieldEffectiveDrainageMmPerDay": 7.8
+    },
+    {
+      "day": 10,
+      "retentionPct": 43.99999999999999,
+      "effectiveDrainageMmPerDay": 7.800000000000001,
+      "fieldDrainageRetention": {
+        "fraction": 0.44,
+        "basis": "controlled outlet set on day 1",
+        "enablingTool": "manage_water_ops"
+      },
+      "fieldEffectiveDrainageMmPerDay": 7.8
+    },
+    {
+      "day": 26,
+      "retentionPct": 60,
+      "effectiveDrainageMmPerDay": 7.800000000000001,
+      "fieldDrainageRetention": {
+        "fraction": 0.6,
+        "basis": "controlled outlet set on day 1",
+        "enablingTool": "manage_water_ops"
+      },
+      "fieldEffectiveDrainageMmPerDay": 7.8
+    },
+    {
+      "day": 60,
+      "retentionPct": 60,
+      "effectiveDrainageMmPerDay": 7.800000000000001,
+      "fieldDrainageRetention": {
+        "fraction": 0.6,
+        "basis": "controlled outlet set on day 1",
+        "enablingTool": "manage_water_ops"
+      },
+      "fieldEffectiveDrainageMmPerDay": 7.8
+    }
+  ],
+  "blockedOnly": {
+    "drainageStatus": {
+      "rainMm": 0.8,
+      "windMs": 11.1,
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 3,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": true,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        }
+      ]
+    },
+    "waterOpsStatus": []
+  }
+}

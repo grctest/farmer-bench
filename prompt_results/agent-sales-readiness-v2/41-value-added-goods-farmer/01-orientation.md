@@ -1,89 +1,33 @@
-# Stage 1 — Orientation: what an agent can see before it acts
+# Orientation
 
-## What the docs promise
+## Scope
 
-- `lat.md/crop-operations.md` § *Value-added processing*: `PROCESSING_LINES` publishes cheese,
-  butter, canning, freezing, curing, bouquet, wreath and dried-flower profiles; status publishes the
-  static profiles, each batch's engine shelf life and spoilage share, and a `redirect: ['sell_direct']`
-  hint for produce lines.
-- `lat.md/tools.md` § *Observations*: the observation carries a bounded `valueAdded` view, and Night
-  notices with deadlines are mirrored onto the deadline wall through
-  `recordNightNotice` → `observe-alerts.ts#scheduledDeadline`.
-- `lat.md/marketing-channels.md` § *Direct channels*: direct channels accept finished goods and a
-  standing-scaled premium applies.
-
-## What the code does
-
-- `src/farmbench/engine/observe.ts#buildObservation` attaches
-  `valueAdded: valueAddedObservation(...)` whenever `extendedSystems.valueAdded` exists
-  (`observe.ts:4664-4671`).
-- `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` (`:2304-2449`) publishes:
-  - `lines[]` with `capacityKgPerDay`, `usedTodayKg`, `remainingKg`, `yieldRatio`, `shelfLifeDays`,
-    `salePriceCentsPerKg`, `inputProductId`, `inputAliases`, `capitalCents`;
-  - `batches[]` with `ageDays`, `daysToExpiry`, `spoiled`, and the output lot's quantity, unit,
-    value and grade;
-  - `finishedLots[]` with `registerPriceCentsPerKg`, `estimatedRevenueCents`, `salvageValueCents`
-    when spoiled, and the lot grade;
-  - `lineCatalog[]` with every published profile field.
-- `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries` registers
-  `build_processing_line` (`:85-107`), `process_value_added_batch` (`:108-176`),
-  `get_value_added_status` (`:177-305`, phase `'*'`, read-only) and
-  `dispose_expired_finished_good` (`:306-325`). Status publishes `profiles: PROCESSING_LINES`
-  even before a line exists, so the catalog is discoverable on day 1.
-- `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts` (`:2229-2301`) raises a spoilage alert
-  and per-batch pending-expiry alerts (`VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`) with
-  `enablingTool: 'sell_direct'`; `observe-views.ts:5074-5075` merges them into the alert list.
-- `src/farmbench/engine/profit-opportunities.ts` publishes `value_added_line`
-  (`build_processing_line`) and `value_added_batch` (`process_value_added_batch`) levers
-  (`:33-43`, availability `:514-517`).
-
-### Schema surface (`tools/input-schema-fallbacks.ts`)
-
-- `VALUE_ADDED_HANDLER_ARG_KEYS` (`:237-242`) adds `packaged` to `process_value_added_batch` and
-  `lotId`/`lot_id` to `dispose_expired_finished_good`.
-- `COMMON_TOOL_ARG_KEYS` (`:1199-1348+`) already gives the sale and processing tools `lineId`,
-  `batchId`, `lotId`/`inventoryLotId`, `product`/`productId`, `quantity`, `channel`, `action`,
-  `packaged` (boolean table `:1466`), while `kind` reaches `build_processing_line` from the generated
-  handler table (`:1088`, `fallbackArgKeysFor` `:1401`).
-- `REJECTED_PRICE_ARG_KEYS` (`:752-762`) is the union of `IGNORED_SALE_PRICE_ARGS`,
-  `FINISHED_GOOD_PRICE_ARGS` and the livestock price aliases, so no finished-good price alias is
-  advertised; `PRICE_ARGS_USED_BY_TOOL` (`:783-793`) does not exempt any value-added tool.
-- There is no schema field for a finished-good `shelfLifeRemainingDays` or a disposal
-  `enablingTool`; those are result/observation-only. Conversely, `sell_product`'s schema inherits
-  `lotId`/`lot_id` and `unit` from the shared migration vocabulary, but the finished-good branch
-  reads neither and echoes neither (see [04-sale-tool.md](04-sale-tool.md)).
+Do observation and processing reads expose line yields, finished lots, grades and shelf life before a sale?
 
 ## What works
 
-- Line yields, capacity, shelf life, register price, grades and remaining shelf life are all
-  readable before and after a batch. The persona can "list the finished lot" through both
-  `get_value_added_status` and the observation.
-- Expiry and spoilage are visible ahead of time as alerts plus deadline-wall rows, and the status
-  readout names `dispose_expired_finished_good` once a batch is spoiled.
+- `get_value_added_status` is exposed and read-only. On the seed-1 probe it returned one owned cheese line, all 8 `PROCESSING_LINES` profiles (yield, capacity, labour, energy, shelf life, sale price, input aliases), and the finished lot with `salePriceCentsPerKg: 8500`, `expectedRevenueCents: 93500`, `shelfLifeRemainingDays: 60` and `spoilageSharePct: 0` (`src/farmbench/tools/registry/value-added-processing.ts:193-320`, probe `PROBE readouts`).
+- `buildObservation` publishes a `valueAdded` block. In the probe it contained `hasLines`, `lineCount`, `lines`, `batches`, `finishedLots` (with `lotId`, `registerPriceCentsPerKg: 8500`, `estimatedRevenueCents: 93500`, and `grade` spread from the lot) and `lineCatalog` (`src/farmbench/engine/observe.ts:6534-6538`, `src/farmbench/engine/observe-alerts.ts:2619-2795`).
+- The observation's `opportunities` slice on the probe included `{ id: "value_added_batch", tool: "process_value_added_batch" }`; `get_profit_levers` publishes both `value_added_line` (`build_processing_line`) and `value_added_batch` levers (`src/farmbench/engine/profit-opportunities.ts:34-42`, `:421-422`).
+- A finished-only state (`buildSalesObservationSlices(..., false)` with only the finished lot) quotes the register price correctly: `basePriceCentsPerUnit: 8500`, `netQuoteCentsPerUnit: 8500`, `buyerStandingMultiplier: 1` (probe).
+- All five value-added tools are admitted on the opening seed-1 state in the Morning phase: `build_processing_line`, `process_value_added_batch`, `get_value_added_status`, `dispose_expired_finished_good`, `decommission_processing_line`; `sell_product` and `sell_direct` are also admitted (`src/farmbench/tools/registry.ts:1096-1125`, probe `PROBE availability`).
+- `sell_product` is exposed when processed inventory, a value-added line, or a batch exists even with no livestock (`src/farmbench/tools/registry.ts:1096-1125`). `send_to_processing` / livestock-only tools remain herd-gated.
+- Finished lot grade is persisted (`grade: "artisan"` for the cheese run) and exposed in `observation.valueAdded.finishedLots`; the process response lists `ignoredArgs` for caller-supplied grade/price marks (`src/farmbench/engine/value-added-processing.ts:1171-1200`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **The sale opportunity is squeezed out of the observation.** The sales projection is capped at
-   `SALES_SLICE_LIMIT = 4` rows (`observe-views-slices.ts:41`) and then pruned to
-   `SALES_SLICE_CHAR_BUDGET = 900` characters (`:48`, prune order `:51-69`). In the seed-1 probe the
-   bounded observation kept only `credentials`; `saleableLots` was pruned entirely. Even unbounded,
-   the four slots were taken by `L-001..L-004`, because finished lots are named `VAL-LOT-…` and sort
-   last (`observe-views.ts:1261-1264`).
-2. **When the row does appear, it points at the wrong tool.** `buildSalesObservationSlices` sets
-   `enablingTool: 'sell_spot'` for every saleable lot (`observe-views.ts:1363`). For a finished lot
-   the probe shows `netQuoteCentsPerUnit: 8500` but `spotQuoteCentsPerUnit: 0`, and `sell_spot`
-   refuses with `INVALID_SALE: no current spot quote is available`
-   (`markets-tool-sell-spot.ts:271-286`).
-3. **No finished-good sale lever exists.** The opportunity catalog has build/process levers but no
-   "sell finished good" lever (`profit-opportunities.ts:33-43`), so discovery points at production,
-   not at the cash exit.
-4. `finishedLots` in the observation does not carry `shelfLifeRemainingDays` (only the status tool
-   and the separate `batches[]` rows do), so an agent must join two lists to see which lot expires.
+- **Finished goods are absent from `observation.sales.saleableLots` on the default seed-1 farm.** `buildSalesObservationSlices` filters `state.inventory` to positive-quantity lots, sorts by id and takes `slice(0, SALES_SLICE_LIMIT)` (4) before pricing (`src/farmbench/engine/observe-views.ts:1596-1609`). The opening `L-001..L-004` consumables occupy the slice, so the new `VAL-LOT-*` lot is dropped. Probe: `observationSaleableLotIds: ["L-001"]`, `unboundedSaleableIds: ["L-001","L-002","L-003","L-004"]`, `observationFinishedLotVisible: false`. The separate `valueAdded.finishedLots` readout is the only place the finished quote appears.
+- **Finished-lot rows have no enabling tool for a saleable lot.** `valueAddedObservation.finishedLots` adds `enablingTool` only for `spoiled` lots (`src/farmbench/engine/observe-alerts.ts:2720-2760`); there is no `enablingTool: "sell_product"` (or `sell_direct`) on an in-date finished lot, and no finished-good sale lever in `get_profit_levers`. The process tool's `redirect: ['sell_direct']` is the only hint (`src/farmbench/tools/registry/value-added-processing.ts:167-172`).
+- **The finished-good sale quote is only indirectly visible.** `saleableLots` caps at `SALES_SLICE_LIMIT` and then a character budget; there is no `saleableLotsDropped` counter, so an agent cannot tell whether the finished lot is missing because it is unsellable or because the slice was truncated.
+- **Buyer terms are not on the finished-good row.** The `saleableLots` row for a finished good carries `buyerStandingMultiplier` (probe: 1 with elevator standing 50); direct-channel standing and terms for `sell_direct` are not surfaced beside the finished lot, so the agent must infer them from `reputation`.
 
-## Fixes
+## Evidence
 
-- Add a dedicated finished-good slice (or reserve one saleable-lot slot) with
-  `enablingTool: 'sell_product'` and `alternateEnablingTools: ['sell_direct']`; exclude
-  `processed_*` lots from the generic spot slice.
-- Add a `value_added_sale` profit opportunity available when a processed lot exists.
-- Put `shelfLifeRemainingDays` and the spoilage block on each `finishedLots` row.
+- Source: `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1574), `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` (line 2619), `src/farmbench/engine/observe.ts#buildObservation` (line 5509), `src/farmbench/tools/registry.ts#availableToolsForState` (line 1093), `src/farmbench/tools/registry/value-added-processing.ts:193-320`.
+- Probe (`--seed 1`): `PROBE opening`, `PROBE availability`, `PROBE readouts` in [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out), and the observation key/valueAdded readout in [probes-current/probe-obs.seed1.out](probes-current/probe-obs.seed1.out).
+
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **partial** — line profiles, finished lots, grade and shelf life are readable, but the main sales slice drops finished lots and the finished-lot readout does not attach a sale enabling tool.
+

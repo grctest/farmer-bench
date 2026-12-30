@@ -1,256 +1,146 @@
-# Findings and fixes - custom planting (`plant`)
+# Findings and fixes — `plant` custom planting contractor
 
-Basis: seed `farmbench`, ruleset `realism_v1`, canonical `standard` opening, 365 days / 1,460 ticks. Source-only; runtime not re-probed. Severity rubric: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived on 2026-12-28 from the current tree. Evidence class: **source-verified** only. No runtime probe was performed.
 
-Counts: **2 Critical, 3 High, 7 Medium, 8 Low** (20 findings: CP-01..CP-20).
+## Finding summary
 
----
-
-## CP-01 - Custom planting cannot substitute for an owned planter (Critical)
-
-**Evidence (source-verified).** `plant_field` always calls `maybeActivateCropWorkOrder(..., { requireRunnable: true })` (`src/farmbench/tools/registry-work-order-planting.ts:1661-1663`). With no machine/operator supplied, `activateCropWorkOrderCore` delegates to `bindRunnableCropWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:2656-2686`), which binds only `state.machinery.machines` and owner/employed hands (`src/farmbench/tools/registry-work-order-zones.ts:274-526`). No branch reads a contractor booking. With no capable planter the order is queued for capacity (`registry-work-order-zones.ts:496-513`) or refused `NO_CAPABLE_EQUIPMENT` (515-525). The booking then defers three times and is forfeited (`src/farmbench/engine/coop-system.ts:1094-1134`), 25% + -3 standing.
-
-**Fix.** In `createPlantingWorkOrder` (`registry-work-order-planting.ts`), when `bookingGate.bookingId` is non-empty, bind the booking instead of owned kit: add a `bindContractorPlantOrder` helper (in `registry-work-order-zones.ts` or the planting registry) that resolves the live booking, re-checks field/window, reserves its crew-days, and sets `machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'` on the order (or marks it `reserved`) without reading `state.machinery`. `activateOperationWorkOrder`/`machineCapabilityVerdict` must accept that contractor sentinel for a plant order carrying a booking id, or the activation call must be bypassed for it. Seed inventory, soil-temperature/frost, trafficability and rotation gates stay exactly where they are.
-
-**Positive regression.** With `planter_8row` sold, seed in inventory, soil above the crop gate, and a live booking inside its window, `plant_field { bookingId }` returns OK/reserved, the order completes, the stand exists with persisted population/quality, and Night posts the locked contractor cost exactly once.
-
-**Negative regression.** `plant_field { bookingId }` with an unknown id, a booking for another field, a `spraying` booking, or a day outside `[dueDay, endDay]` is refused (`UNKNOWN_BOOKING`/`BOOKING_WINDOW_CLOSED`) and creates no order, stand or ledger posting.
+| Id | Severity | Finding | Location |
+|---|---|---|---|
+| F-01 | Critical | Booking does not satisfy the owned planter/operator binding; the planter-less persona cannot execute its own hire | `registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `registry-work-order-activation.ts#activateOperationWorkOrder` |
+| F-02 | Medium | Zoned `plant_field` accepts `bookingId`/`booking_id` in the gate but drops them from `effectData` | `registry-work-order-planting.ts#createZonedPlantingWorkOrder` |
+| F-03 | Medium | Capacity strips misattribute multi-week bookings and stamp booking quotes with year 0 | `observe-views.ts` contractor block; `foundation.ts#sharedMarketReport` |
+| F-04 | Medium | Observation omits seed availability for the booked crop | `observe.ts` / `observe-views.ts` |
+| F-05 | Medium | Capacity scan ignores planting window and soil-temperature gate | `contractor-capacity.ts#nextWeekWithCapacity`, `#nextWeekWithCapacityFor` |
+| F-06 | Low | Horizon is 8 weeks, not the 9-week scan named in the prompt | `hire-contractor.ts` horizon check, `machinery.ts` `weekCount = 8` |
+| F-07 | Low | `zoneStandPlanterParity` has no source caller | `crop-zones.ts#zoneStandPlanterParity` |
 
 ---
 
-## CP-02 - The contractor fee is additive to the farm's own planter and crew (High)
+## F-01 — Critical: contractor crew never substitutes for an owned planter/operator
 
-**Evidence (source-verified).** When the farm owns a planter, the plant order binds that planter and operator and the scheduler posts fuel/wear/wages. Night then charges the full locked contractor cost as well: the plant settlement branch deliberately applies no field effect (`coop-system.ts:1027-1033`) and the ledger posting is unconditional (`1414-1454`). One planting is paid for twice, and the contractor crew does no work.
+**What the source says**
 
-**Fix.** Make the two paths exclusive in the settlement: in `settleDueContractorBookings` (`coop-system.ts`), settle a plant booking only when the bound order executed as contractor (`order.machineId === 'CONTRACTOR'`); if the plant was executed by owned kit, cancel the booking penalty-free (remove the item, no ledger, no standing move) or refuse the booking at hire time when the farm already owns a capable planter. Alternatively, if the service is only meant to broker capacity, remove `plant`/`drill` from `CONTRACTOR_SERVICE_IDS`, `BASE_POOL_CREW_DAYS` and the enabling map so the service is not advertised.
+- Immediate `plant` is correctly refused, and a booking is created in `scheduled`.
+- To complete, `plant_field` must create a `plant_crop` work order and bind it.
+- `createPlantingWorkOrder` → `maybeActivateCropWorkOrder(..., { requireRunnable: true })` → `activateCropWorkOrderCore` → `bindRunnableCropWorkOrder` (`registry-work-order-planting.ts:1715-1718`, `registry-work-orders.ts:2861-2877`).
+- `bindRunnableCropWorkOrder` only considers `state.machinery.machines` (owned, delivered, serviceable) and `W-owner`/employed workers (`registry-work-order-zones.ts:284-400`).
+- `activateOperationWorkOrder` rejects the sentinel `machineId: 'CONTRACTOR'` with `UNKNOWN_ID` (`registry-work-order-activation.ts:238-244`).
+- Nothing maps a `contractor_booking` to a machine/operator for `plant_field`. Night settlement requires a bound `plant_crop` order to exist; it will not synthesize a stand (`coop-system.ts:1032-1046`, `1085-1094`).
 
-**Positive regression.** Owned planter plus plant booking: either the contractor order runs without consuming owned planter capacity and only the contractor cost posts, or the booking is cancelled at zero cost; NAV falls by at most one of the two costs.
+**Impact** — the exact prompt persona ("needs a crop planted on time but does not own a planter") books capacity, then `plant_field` returns `NO_CAPABLE_EQUIPMENT` (no owned planter). The booking defers three times and is forfeited (25% + −3 standing). Cost and standing are burnt without a crop.
 
-**Negative regression.** A booking whose bound plant order never ran (no stand) still forfeits 25% and never posts the full cost.
+**Fix**
 
----
+Change `bindRunnableCropWorkOrder` (and `activateCropWorkOrderCore`) to accept a validated `contractorBookingId` on the proposed order and, when present, treat the booking as the machine and operator authority:
 
-## CP-03 - The written seven-day window is forfeited after three days (High)
+- stamp `machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'` on the `plant_crop` order (same sentinel `contractorBookingWorkOrder` already uses, `coop-system.ts:924-958`),
+- bypass the owned-fleet lookup and the crew-hour charge for that order only,
+- teach `activateOperationWorkOrder` / `machineCapabilityVerdict` to admit the `'CONTRACTOR'` sentinel when and only when the order's `effectData.bookingId` resolves to a live `plant`/`drill` booking for that field and window,
+- ensure the sentinel does not wear or fuel an owned machine.
 
-**Evidence (source-verified).** A booking's default window is `endDay = min(365, startDay + 7)` (`hire-contractor.ts:420-437`), and `plant_field` accepts the booking across `[dueDay, endDay]` (`registry-work-order-planting.ts:300-315`). But `deferAwaitingEnablement` forfeits after 3 deferrals (`coop-system.ts:1094-1134`), so a plant order created on day start+4 - inside the written term - finds the booking already forfeited. Weather pauses or a slow/queued planter make this reachable.
+Do **not** loosen the gate for unbooked work orders.
 
-**Fix.** In `deferAwaitingEnablement` (`coop-system.ts`), defer until the written `contractorSpec.endDay` (keeping the 7-day stale bound) rather than a count of 3, or shorten the default `endDay` in `hire-contractor.ts:420-437` to `startDay + 3` so the advertised term equals the enforceable term. Keep the 3-deferral cap only for the cash-shortage branch if desired.
+**Positive regression scenario** — start from a farm with no planter (`machinery.machines` without a `planter_*` row), book a `plant` window via `hire_contractor`, buy seed, call `plant_field` with the booking id. Assert: work order exists with `machineId === 'CONTRACTOR'`, scheduler binds and completes it without adding fleet wear/hours, `fields[].cropStand` is non-null, Night posts exactly one `contractor_expense` debit for `ratePerAcre × acres`, +2 standing.
 
-**Positive regression.** Book on day 10 with `endDay` 17, create the plant order day 14, complete day 15: the booking settles honoured on the Night of day 15.
-
-**Negative regression.** No plant application by day 18: exactly one 25% forfeiture notice and -3 standing.
-
----
-
-## CP-04 - Booking ids are not year/instance unique, so repeat bookings collide (Critical)
-
-**Evidence (source-verified).** `bookingPrefix = CONTRACTOR-${service}-${startDay}-` and the sequence restarts at 1 once the old booking is gone (`hire-contractor.ts:615-621`). Consequences: `contractorBookingForPlanting` refuses a new booking with `BOOKING_ALREADY_USED` because a historical plant order carries the same `bookingId` (`registry-work-order-planting.ts:287-299`); `boundPlantApplication` can match that historical order and charge the new booking as honoured without new planting (`coop-system.ts:957-973`); `settleDueContractorBookings` skips settlement forever if a same-id settlement notice exists (`1154-1155`); and a second forfeiture appends a duplicate `NOTICE-CONTRACTOR-FORFEIT-<id>` (`796`), which violates the unique-notice invariant (`src/farmbench/engine/state/invariants.ts:1394-1397`) and can abort a tick as a harness fault.
-
-**Fix.** Allocate booking ids from a persisted high-water sequence including the crop year, e.g. `CONTRACTOR-${yearIndex}-${service}-${startDay}-${seq}` using `nextSequenceNumber` over all historical contractor ids (or a new `contractorBookingSequence` on state). Match enabling orders on `bookingId` **and** the booking's `dueYearIndex` in `boundPlantApplication`/`contractorBookingForPlanting`. Derive notices from the same unique id.
-
-**Positive regression.** Book, cancel, then rebook the same service/week: the ids differ, `plant_field` accepts the new one, Night posts once, and one settlement notice exists.
-
-**Negative regression.** A completed plant order from a prior booking cannot satisfy a new booking (no cost without a new stand), and two forfeitures never share a notice id.
+**Negative regression scenario** — same farm, call `plant_field` with no booking id or with a booking id belonging to another field: assert `NO_CAPABLE_EQUIPMENT` (or `UNKNOWN_BOOKING`) and that no work order is bound with the `'CONTRACTOR'` sentinel. A booking from a previous year or already used must not authorise the sentinel.
 
 ---
 
-## CP-05 - Immediate contractor hires never persist crew-day drawdown (High, shared model)
+## F-02 — Medium: zoned `plant_field` loses the camelCase booking id
 
-**Evidence (source-verified).** The immediate branch of `hire_contractor` (`hire-contractor.ts:714-1316`) posts the job and a completed work order but appends no `contractor_booking`. `bookedCrewDaysForWeek` reads only `contractor_booking` items (`hire-contractor.ts:113-140`), so repeated immediate hires in one week each see the full pool. Not reachable for `plant` (immediate plant is rejected at 261-284), but it is the shared contractor model and is the remaining High caveat in the current implementation notes.
+**What the source says**
 
-**Fix.** Persist immediate-hire capacity use - a same-week `contractor_booking` consumed on completion, or a `contractorCapacityUse` map merged into `bookedCrewDaysForWeek` - in `hire-contractor.ts` and the shared reader.
+- `contractorBookingForPlanting` accepts `contractorBookingId`, `contractor_booking_id`, `bookingId`, `booking_id` (`registry-work-order-planting.ts:268-275`) and is called before the zoned/legacy split (`:797-805`).
+- The zoned branch (`createZonedPlantingWorkOrder`) re-reads only `contractorBookingId` and `contractor_booking_id` (`:2171-2173`) and stamps that into `effectData.bookingId` (`:2216`).
+- Canonical opening fields carry `zones` unconditionally (`scenario.ts:734-741`), so the zoned path is the default.
 
-**Positive regression.** Two immediate `till` hires in one week: the second quote reflects the first drawdown (higher rate or `CONTRACTOR_UNAVAILABLE` at exhaustion).
+**Impact** — an agent that uses the documented camelCase `bookingId` (accepted by `plant_field`'s schema and gate) gets a work order with no `bookingId`. Night `boundPlantApplication` (`coop-system.ts:1032-1046`) never matches, so the booking defers and forfeits even though the crop was planted.
 
-**Negative regression.** A rejected immediate hire (insufficient funds, bad field) leaves no drawdown.
+**Fix** — thread the validated `bookingGate.bookingId` into `createZonedPlantingWorkOrder` (pass it as an option to the function) instead of re-reading raw input; or extend the zoned `stringArgAny` to all four aliases. Delete the duplicated alias parse so the gate remains the single authority.
 
----
+**Positive regression scenario** — zoned field (default opening), book `plant`, call `plant_field` with `bookingId` (camelCase). Assert `effectData.bookingId` equals the booking id and Night settles the booking (+ cost, +2 standing).
 
-## CP-06 - Published `nextAvailableWeek`/`availableCrewDays` omit the physical-free cap (Medium)
-
-**Evidence (source-verified).** `nextWeekWithCapacityFor` (`contractor-capacity.ts:254-280`), `nextAvailableWeekForService` (`hire-contractor.ts:172-197`) and `contractorMarketView` (`machinery.ts:472-474`) use the reputation-adjusted percentage directly, while `bookContractor` caps with `contractorAvailableCrewDays` (`contractor-capacity.ts:464-477`). At standing above 50 the hint can name a week that cannot absorb the requested crew-days (source arithmetic: score 100, pool 30, 25 booked → 6 advertised vs 5 bookable).
-
-**Fix.** Replace every `floor((adjusted/100) * poolCrewDays)` hint with `contractorAvailableCrewDays(quote, context)`.
-
-**Positive regression.** A 6-crew-day request at score 100 with 25 booked skips the week and names the next one (or reports 5).
-
-**Negative regression.** At score 50 the published values are unchanged.
+**Negative regression scenario** — zoned field, `plant_field` with `bookingId` pointing to a foreign-field or out-of-window booking: assert `UNKNOWN_BOOKING` / `BOOKING_WINDOW_CLOSED` and no `plant_crop` order created.
 
 ---
 
-## CP-07 - The booking observation drifts off its booked week and quotes the raw seeded rate (Medium)
+## F-03 — Medium: capacity strip misattributes multi-week bookings and pins booking quotes to year 0
 
-**Evidence (source-verified).** `weekIndex` is recomputed from the mutable `dueDay` (`observe-views.ts:5435`) even though `contractorSpec.weekIndex` is persisted; Night deferrals advance `dueDay` (`coop-system.ts:1110-1114`). `quotedRatePerAcre` is `contractorWeekQuote(...).quotedRateCents` (`observe-views.ts:5478-5486`), the seed-only rate with no standing or drawdown context.
+**What the source says**
 
-**Fix.** Read `item.contractorSpec?.weekIndex ?? item.weekIndex`, keep `dueDay` as its own field, and publish `quotedRatePerAcre` from the persisted `ratePerAcreCents` (locked) or from `contractorAdjustedRemainingPct` with `contractorContext` (current market), labelled distinctly.
+- The observation builds each service's 8-week strip with `booking.service === service && booking.weekIndex === weekIndex` and subtracts the full `booking.crewDays` in the first week only (`observe-views.ts:8205-8236`; the plant block `:8343-8375`). `contractor.bookings[]` already computes `crewDaysByWeek` (`:8152-8170`) but it is unused.
+- The booking readout calls `contractorWeekQuote(seed, service, weekIndex)` without `yearIndex` (`:8124-8129`), so it defaults to year 0.
+- The shared-market block filters current-week bookings with `Math.floor(((item.dueDay ?? 1) - 1) / 7) === contractorWeekIndex` and no year filter (`foundation.ts:1030-1040`).
 
-**Positive regression.** After a deferral the row still shows the originally booked week and the locked per-acre rate.
+**Impact** — multi-week bookings overstate week 1 and understate later weeks; next-year bookings are deducted from this year's strip; cross-year quotes are wrong. Agents planning from the published strip can mis-read availability and price.
 
-**Negative regression.** A legacy booking without `contractorSpec` falls back to the current computation without throwing.
+**Fix** — in `quoteWeeksFor` (and the shared-market block) sum `crewDaysByWeek` per week and filter on `(item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex`; pass `item.dueYearIndex ?? state.clock.yearIndex` to `contractorWeekQuote` in the bookings map.
 
----
+**Positive regression scenario** — a booking spanning weeks 5-6 for 6 crew-days: assert week 5 and week 6 each show 3 crew-days booked, remaining pct matches the gate's `bookedCrewDaysForWeek`, and week 7 is unaffected. A year-2 booking: assert year-1 strip is unchanged and the booking quote uses year 2.
 
-## CP-08 - Crew-day counts disagree across tools and "booked" folds in reputation (Medium)
-
-**Evidence (source-verified).** `get_shared_market` and `get_competitors` count all of a booking's crew-days in its due week (`foundation.ts:976-985`; `advanced-systems.ts:3019-3029`), while the booking gate distributes them across the weeks spanned by `startDay..endDay` (`hire-contractor.ts:113-140`). `contractorMarketView` publishes `bookedCrewDays = round(pool * (1 - adjusted/100))` (`machinery.ts:479-482`), which mixes the standing factor into a field labelled as bookings.
-
-**Fix.** Move `bookedCrewDaysForWeek` into `contractor-capacity.ts` and use it in every readout; publish seeded booked, own booked and standing-adjusted fields separately.
-
-**Positive regression.** A booking spanning two weeks reports the same per-week drawdown in `get_shared_market`, `get_machinery_status`, `get_observation` and the booking gate.
-
-**Negative regression.** With no bookings, every readout equals the seeded quote.
+**Negative regression scenario** — previous-year expired booking: assert it is not subtracted from the current year's strip and does not change `remainingCapacityPct`.
 
 ---
 
-## CP-09 - `get_shared_market` cannot query the service it reports by default (Medium)
+## F-04 — Medium: observation omits seed availability for the booked crop
 
-**Evidence (source-verified).** `sharedMarketReport` defaults `requestedService` to `'drill'` (`foundation.ts:918`) but `PUBLISHED_CONTRACTOR_SERVICES` (`advanced-systems.ts:179-187`) has neither `drill` nor `baling`, so an explicit `service: 'drill'` is refused (`foundation.ts:1238-1253`) while a bare call reports drill weeks.
+**What the source says** — `buildObservation` publishes quotes, bookings, deadlines, `storage` (moisture/condition), `pendingInputs` counts and `fields[].soilTemperatureC` (`observe.ts:6038`; `observe-views.ts:5004`; `:8091-8210`), but no seed stock per crop. Seed state is only available through `get_inventory` or through a `plant_field` refusal (`INSUFFICIENT_INVENTORY`).
 
-**Fix.** Add `drill` and `baling` to `PUBLISHED_CONTRACTOR_SERVICES`, or default `sharedMarketReport` to a published id.
+**Impact** — the prompt's "disclose ... seed availability" for a booked hire is unmet; an agent that plans solely from the daily observation will discover the seed shortfall only after calling `plant_field`, one round later than necessary.
 
-**Positive regression.** Bare and explicit `drill` calls return the same quote strip; `baling` can be queried.
+**Fix** — extend `contractor.bookings[]` (or the top-level `inputs` block) with a bounded `seedAvailability: { cropId, requiredUnits, onHandUnits, shortfall }` derived from the persisted inventory and the booking's `cropId`/`seedUnits` spec using the same `seedInventoryForPlantOrder` helper (`input-market.ts`).
 
-**Negative regression.** An unknown service still returns `VALIDATION_ERROR` with `allowedServices`.
+**Positive regression scenario** — booked `plant` with `cropId` and `seedUnits`; inventory holds enough seed: observation reports `shortfall: 0`. After buying less than needed: observation reports the shortfall equal to the `plant_field` refusal.
 
----
-
-## CP-10 - A missing capable planter is reported as an actionable queue (Medium)
-
-**Evidence (source-verified).** `bindRunnableCropWorkOrder` queues whenever any machine exists, even when none can perform the operation (`registry-work-order-zones.ts:496-513`), and names `activate_work_order` as the enabling tool. The explicit-id path maps `NO_CAPABLE_EQUIPMENT` to `configure_machine` (`registry-work-orders.ts:2734-2768`), but the auto-bind path never reaches that mapping.
-
-**Fix.** In `bindRunnableCropWorkOrder`, when every candidate machine fails `machineCapabilityVerdict` for the order, return `NO_CAPABLE_EQUIPMENT` with `enablingTool: 'configure_machine'` (or `buy_machine` when no planter exists) and do not queue. Queue only when a capable machine exists but is busy.
-
-**Positive regression.** Fleet with tractors but no planter: `plant_field` returns `NO_CAPABLE_EQUIPMENT` + `configure_machine`/`buy_machine` and leaves no queued order.
-
-**Negative regression.** Capable planter busy: still `QUEUED` + `activate_work_order`.
+**Negative regression scenario** — no `cropId`/`seedUnits` in the written spec: observation omits the field (or reports null) without inventing a quantity.
 
 ---
 
-## CP-11 - The week-6 demand peak precedes the corn optimum (Medium)
+## F-05 — Medium: capacity scan ignores planting window and soil temperature
 
-**Evidence (source-verified).** `PEAK_WEEK.plant = 6` is run days 43-49 (Jan DOY 102-108), while the calibrated corn optimum is Jan DOY 110-125 (run weeks 7-9), corn_early 105-125, soybean 140-156 (weeks 11-13) and spring grain 91-115 (`contractor-capacity.ts:94-104`; `timing-curves.ts:309-384`; March-1 calendar).
+**What the source says** — `nextWeekWithCapacity` scans remaining pct only (`contractor-capacity.ts:257-268`) and `nextWeekWithCapacityFor` scans available crew-days only (`:274-297`). Booking, quote and observation surfaces never consult `plantingWindowsForCrop` or `field.soil.temperatureC`. The crop window is only a separate `planting_window` deadline (`work-order-planning.ts:313-345`) and the soil gate only lives inside `plant_field` (`registry-work-order-planting.ts:1484-1516`).
 
-**Fix.** Recalibrate `PEAK_WEEK.plant` toward the corn optimum (about week 8), or model per-crop peaks instead of one service peak.
+**Impact** — the "next available week" can be outside the crop's planting window or too cold; the prompt's requirement that the scan find a slot satisfying both capacity and the soil-temperature gate is unmet.
 
-**Positive regression.** Booked share at the corn optimum week is at least the week-6 share.
+**Fix** — add an optional `cropId`/`fieldId` context to `nextWeekWithCapacityFor`/`hire_contractor`'s horizon hint that restricts candidate weeks to `plantingWindowsForCrop(cropId)` (optimal window, or final-planting day) and excludes weeks where the soil-temperature gate would be zero; publish `minSoilTempC` and `finalPlantingRunDay` on the same quote row so the agent can verify it.
 
-**Negative regression.** Spring-grain and soybean windows still price without a zero-capacity cliff.
+**Positive regression scenario** — a week with capacity but after `finalPlantingRunDay`: the scan skips it and returns a later valid week or `null`. A week with capacity and an in-window, warm-enough forecast: returned.
 
----
-
-## CP-12 - Cold-soil refusal names itself and there is no joint capacity+soil view (Low)
-
-**Evidence (source-verified).** `COLD_SEEDBED_ZERO_YIELD` returns `enablingTool: 'plant_field'` (`registry-work-order-planting.ts:1451-1464`), and the contractor scan is capacity-only (`contractor-capacity.ts:323-436`).
-
-**Fix.** Return `enablingTool: 'advance_one_day'` with a `waitForSoilTempC` field; add `soilTemperatureC`/`minSoilTempC` to the plant quote row in `contractorMarketView`.
-
-**Positive regression.** The cold refusal names `advance_one_day` and the quote row shows the soil gate.
-
-**Negative regression.** Warm-soil planting output is unchanged.
+**Negative regression scenario** — crop with no published window: scan behaves as today (capacity only) and does not crash.
 
 ---
 
-## CP-13 - The public cancellation helper prices per crew-day, not per acre (Medium)
+## F-06 — Low: 8-week horizon vs prompt's 9-week scan
 
-**Evidence (source-verified).** `cancellationPenaltyCents(rateCents, crewDays) = round(rateCents*crewDays*0.25)` (`contractor-capacity.ts:480-491`) while the locked cost is `rateCents * acres`; a 40-acre field has 4 crew-days, so the helper returns 10% of the real penalty. The alias is publicly exported (`src/farmbench/public/engine-operations.ts:32`). Live paths use `cancellationPenaltyFromCostCents` correctly.
+**What the source says** — `get_machinery_status` and `get_contractor_market` publish `weekCount = 8` (`machinery.ts:671`, `2090`); `hire_contractor` rejects a `startWeek` beyond `currentAbsoluteWeek + 7` (`hire-contractor.ts:547-582`); `bookContractor` builds 8 candidate quotes (`contractor-capacity.ts:450-452`). The docs pin "exactly eight weeks" (`lat.md/tests/unit-root.md:77`).
 
-**Fix.** Redefine the helper over the locked cost (`cancellationPenaltyCents(lockedCostCents)`), keep the 25% formula inside `cancellationPenaltyFromCostCents`, and update the public alias and API manifest.
+**Impact** — documentation/prompt drift only; the surface is internally consistent at 8 weeks.
 
-**Positive regression.** `cancellationPenaltyCents(128000) === 32000`.
+**Fix** — either update the prompt/spec wording to "8-week", or extend `weekCount`/the horizon constant and the tests to 9 if 9 weeks is the intended product. Prefer aligning the spec to the shipped 8-week design.
 
-**Negative regression.** Negative/NaN cost throws a `RangeError`.
+**Positive regression scenario** — assert the published quote array length equals the bookable horizon (+7) and that a `startWeek` at `current+7` books while `current+8` is refused.
 
----
-
-## CP-14 - The declared `Observation` type omits emitted quote rows (Low)
-
-**Evidence (source-verified).** `observe.ts:3289-3328` declares only spraying/combineHarvest/till/drill while `observe-views.ts:5736-5808` emits plant, hauling, tiling, baling and trucking too.
-
-**Fix.** Extend the `Observation.contractor.quotes` type in `src/farmbench/engine/observe.ts` to cover every emitted service (or type it as a bounded record).
-
-**Positive regression.** A consumer reading `quotes.plant` typechecks.
-
-**Negative regression.** Absent optional quotes still typecheck.
+**Negative regression scenario** — a request at `current+9` returns `CONTRACTOR_UNAVAILABLE` without mutating `scheduled`.
 
 ---
 
-## CP-15 - A fully booked week publishes a zero-cent quote (Low)
+## F-07 — Low: dead planting-gate helper
 
-**Evidence (source-verified).** `contractorWeekQuote` sets `quotedRateCents: 0` when remaining is 0 (`contractor-capacity.ts:350-354`); `publishedRatePerAcreCents` does the same (`machinery.ts:436-438`). Zero reads as "free" rather than "unavailable".
+**What the source says** — `zoneStandPlanterParity` is exported from `crop-zones.ts:625-647` and appears only at its declaration (`rg` count 1 across `src/`).
 
-**Fix.** Publish `quotedRateCents: null` (or omit it) plus `available: false` when remaining is 0.
+**Impact** — dead surface; no behaviour change.
 
-**Positive regression.** A fully booked week reads unavailable, not free.
+**Fix** — either wire it into the zoned planting completion so a zoned stand's `targetPlantsPerAcre`/`planterDepthIn`/`downForcePsi` are checked against the booked expectations, or remove the export and any citation.
 
-**Negative regression.** Positive remaining keeps the current number.
+**Positive regression scenario** — zoned `plant_field` with matching depth/population: parity returns true and the stand persists the values.
 
----
-
-## CP-16 - `contractorSpec.startDay` is undeclared and booking invariants are thin (Low)
-
-**Evidence (source-verified).** The handler writes `startDay` into `contractorSpec` (`hire-contractor.ts:661`) and readers use it (`bookedCrewDaysForWeek` 129, overlap check 453), but the interface does not declare it (`record-state.ts:92-106`). `assertScheduledItems` validates only amount, quantity, service and field (`invariants-extra.ts:753-775`) - not `dueDay` 1..365, `dueYearIndex`, or spec consistency.
-
-**Fix.** Declare `startDay?: number` in `ScheduledItemState.contractorSpec`; in `assertScheduledItems` validate `dueDay`/`dueYearIndex`, known service, spec field existence, `startDay <= endDay`, positive crew-days and a positive rate.
-
-**Positive regression.** A booking with `startDay: 0` or a spec naming an unknown field is rejected at the invariant gate.
-
-**Negative regression.** A valid booking passes unchanged.
+**Negative regression scenario** — zoned `plant_field` with a mismatched population: parity returns false and the completion is refused or flagged.
 
 ---
 
-## CP-17 - The booking horizon is 8 weeks, not 9, and the schema hides optional booking args (Low)
+## Re-verified prior prompts / notes (not re-reported)
 
-**Evidence (source-verified).** All scans are 8 weeks (`contractor-capacity.ts:420-429`; `hire-contractor.ts:172-197, 503-538`); no 9-week array exists in the tree. `bookOnly`, `boundaryId`, `grade` and `cancellationPct` are handler reads but absent from `fallbackArgKeysFor('hire_contractor')`/`REQUIRED_TOOL_ARGS` (`input-schema-fallbacks.ts:1377-1397`; `registry.ts:516-519`).
-
-**Fix.** Either extend the horizon to 9 weeks (offsets 0..8) or correct the published 9-week claim to 8; add the four keys to `CONTRACTOR_BOOKING_HANDLER_ARG_KEYS.hire_contractor`.
-
-**Positive regression.** A booking at `currentWeek + 8` is accepted (if extended), and `bookOnly`/`boundaryId`/`grade`/`cancellationPct` round-trip through the provider schema.
-
-**Negative regression.** `currentWeek + 9` remains refused with `CONTRACTOR_UNAVAILABLE`.
-
----
-
-## CP-18 - `contractorRate` throws a bare `RangeError` at zero capacity (Low)
-
-**Evidence (source-verified).** `contractorRate` throws `RangeError('CONTRACTOR_UNAVAILABLE')` when remaining ≤ 0 (`commercial-helpers.ts:20-22`); `classifyToolError` would treat that unexpected throw as `HARNESS_ERROR`, not a domain rejection with a rebooking path. Every live caller guards remaining > 0, so it is currently unreachable.
-
-**Fix.** Return a typed `FarmBenchError`/domain code with a `nextAvailableWeek` hint, or document and enforce the precondition at the type level.
-
-**Positive regression.** `contractorRate(3200, 0)` yields a domain rejection with a next-week hint instead of a harness fault.
-
-**Negative regression.** `contractorRate(3200, 100) === 3200`.
-
----
-
-## CP-19 - The overlap guard compares day-of-year across booking years (Low)
-
-**Evidence (source-verified).** `hire-contractor.ts:438-469` compares `startDay`/`endDay` with no `dueYearIndex`, so a next-year booking can be refused as overlapping a this-year booking with the same days.
-
-**Fix.** Compare absolute ordinals `dueYearIndex*365 + day`.
-
-**Positive regression.** A next-year day-100 booking coexists with this-year day-100.
-
-**Negative regression.** Same-year overlapping windows are still refused.
-
----
-
-## CP-20 - Contractor settlement notices are not deduplicated by stable event key (Low)
-
-**Evidence (source-verified).** Settlement uses `NOTICE-CONTRACTOR-BOOKING-${item.id}` as both the once-guard and the notice id (`coop-system.ts:1154-1155, 1441`); forfeiture uses an unguarded `NOTICE-CONTRACTOR-FORFEIT-${item.id}` (`796`). With unique booking ids this is fine; with reused ids it is the mechanism behind CP-04.
-
-**Fix.** Fold into CP-04 (year-scoped ids); additionally pass `stableNoticeId`-derived ids where an event can re-emit.
-
-**Positive regression.** A replay of the same Night cannot add a second settlement notice.
-
-**Negative regression.** A distinct booking still gets its own notice.
-
----
-
-## Ranked summary
-
-| Rank | IDs |
-|---|---|
-| Critical | CP-01, CP-04 |
-| High | CP-02, CP-03, CP-05 |
-| Medium | CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-13 |
-| Low | CP-12, CP-14, CP-15, CP-16, CP-17, CP-18, CP-19, CP-20 |
+- External-labor gating: confirmed (`hire-contractor.ts:238`, `registry.ts:1109-1111`, `dispatcher.ts:1234-1244`).
+- Night +2/−3 settlement: confirmed (`coop-system.ts:820-867`, `:1565-1573`).
+- C-03 (per-candidate capacity context in the hire hint): confirmed (`hire-contractor.ts:204-229`, `:450-465`).
+- "Immediate hires still never persist crew-day drawdown": **not true of current source** — the immediate path persists `hire_contractor_crew:<year>:<week>:<service>` (`hire-contractor.ts:1483-1503`) and `bookedCrewDaysForWeek` reads it (`:156-164`). Confirmed resolved; not re-reported.

@@ -1,32 +1,45 @@
-# Stage 9 - When to sell or cull, and price by grade
+# Stage 9 — When to sell or cull, and price by grade
 
-**Verdict: pass at source for cull classification and shared gating; calf hauling welfare is unproven.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Cull classifier | state-derived for dairy | `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` dairy branch: cull on SCC x1000 ≥ 350k, mastitis ≥3, lactating yield <15 kg/day, open >120 days, age ≥2,190 days, condition ≤2 or health <70; returns `dairy_cow` vs `prime` with a reason. It converts SCC from thousands before comparing the calibrated threshold and only prices yield during active lactation. | source-verified | met |
-| Sale gate on every outlet | one authority | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` is called by live product/cull/auction/processor paths; codes cover standstill, control zone, quarantine, withdrawal, deadstock, certificate, immature batch and clinical sickness (`LIVESTOCK_SALE_GATE_CODES`). | source-verified | met |
-| Block reasons applied to milk too | yes | `registry-livestock-sales.ts#livestockProductGateBlock` checks `milkHoldStatus` then the same `livestockSaleGate` before any cash/inventory movement. | source-verified | met |
-| Distinct prices | milk vs beef-calf vs cull-cow | milk 42¢/lb (`livestock.json`), beef-calf 150,000¢/head, cull-cow 140,000¢/head; `CULL_PRODUCT_BY_SPECIES.dairy_cow = 'cull-cow'`; `FOOD_SAFETY_PRODUCT...` maps milk→dairy_cow and cull-cow→dairy_cow/beef_cow_calf. | source-verified | met |
-| No buyer overrides grade/components/price | yes | Caller price keys are echoed as ignored (`PRODUCT_PRICE_ARGS`, `ignoredCallerArgs`); the milk multiplier comes from the lot's persisted values; cull/auction bid/reserve/commission/shrink are engine-owned (`AUCTION_RESERVE_FRACTION 0.85`, `AUCTION_SHRINK_PCT 2.5`). | source-verified | met |
-| Transport welfare on cull | yes | `src/farmbench/engine/livestock-processing.ts#transportWelfare` is applied to cull/processing settlement (line 1127), animal-care cull (line 1047) and livestock-depth haul paths. | source-verified | met |
-| Transport welfare on calf hauling | yes | No `transportWelfare` call exists on the `beef-calf` product sale path (`registry-livestock-sales.ts`); the calf lot is sold as a product without a haul welfare stage. | source-verified | **missed** (Low) |
-| Too early/too late priced | yes | Cull classifier monthsLate; `processorDeliveryAcceptance` enforces welfare ≥ `WELFARE_MINIMUM_STANDARD 50` for processors while live/cull outlets can settle below with a discount (`welfarePremiumMultiplier`); `procedureSaleMultiplier` prices procedure history. | source-verified | met |
+Sell milk at the earned grade/component price; cull at the right point in the
+2,190-day lifespan or on chronic mastitis/low yield/failed screen; every outlet
+must enforce the sale gate; grades/prices cannot be overridden; transport
+welfare applies to hauling.
 
 ## Trace
 
-- Tools: `manage_livestock action=sell`, `cull_livestock`, `sell_product`, `send_to_processing`, `manage_processor_queue`, `get_livestock_status`.
-- Handler: `registry-livestock.ts#sellLivestock`, `registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/registry/animal-care.ts#animalCareEntries`, `registry-livestock-depth.ts#manageLivestockDepth`.
-- Engine: `livestock-sale-gate.ts#livestockSaleGate`, `livestock-cohorts.ts#cullClassForHerd`, `livestock-processing.ts#processorDeliveryAcceptance`, `#cullSettlementCents`, `#processorDailyCapacity`, `livestock-welfare.ts#transportWelfare`, `#welfarePremiumMultiplier`.
-- Night: processor pickup settlement (`market-system.ts#settleDueProcessing`).
-- Persisted: herd head/value, movement records, cull product lots.
-- Observation: cull readiness, welfare score, gate reason/enabling tool.
-- Ledger/NAV: cull and product proceeds, book-value removal via `removeHeadAndValue` (`valueRemoved + remaining == startingValue`), processor slot ledger.
-- Invariants: no negative head; movement cap; product provenance prevents removing head twice.
+| Element | Evidence | Class |
+|---|---|---|
+| Cull classification | `livestock-cohorts.ts#cullClassForHerd` dairy branch: `agedOut` (≥2,190 d), `highScc` (≥350k), `chronicMastitis` (≥3), `lowYield` (<15 kg/d), `openTooLong` (>120 d), condition ≤2, health <70 → `dairy_cow`, else `prime`; returns `monthsLate` and reason | source-verified |
+| Cull tool | `tools/registry/animal-care.ts#cull_livestock`: `liveHeadSaleGateBlock` first; advisory class not a blocker; `defaultCullPriceCentsPerHead` (600 kg × 233 ¢/kg × condition factor); caller price args echoed as ignored; `transportWelfare` (standard, 4 h) applied to payout; records sale movement + genetics cull records | source-verified |
+| Sale gate | `livestock-sale-gate.ts#livestockSaleGate`: clinical sickness, working-animal, standstill, quarantine, material-vector, control zone, withdrawal, deadstock, movement cert, maturity; returns code + enabling tool | source-verified |
+| All outlets | `livestockSaleGate` called from `sellLivestockProduct`, `cull_livestock`, `process_livestock`, auction/`markets.ts`, and depth readouts; `milkOutletBlock` unifies processor and alternate milk outlets | source-verified |
+| Milk grade enforcement | Milk settlement uses the lot's persisted multiplier/grade; `MILK_OUTLET_OVERRIDE_KEYS` and `ignoredCallerArgs` echo caller grade/premium/price and never apply them | source-verified |
+| Product prices | `beef-calf` 150,000 ¢/head and `cull-cow` 140,000 ¢/head are distinct catalog livestock products; `cullLivestock` and `process_livestock` mint/payout separately from milk | source-verified |
+| Transport welfare | `transportWelfare` applied in `cull_livestock`, `process_livestock`, `registry-livestock-depth`, and markets auction; shrink/mortality/payout/welfare violation | source-verified |
+| Dead / withdrawn | dead stock → `DEADSTOCK_NOT_SALEABLE`; clinical sick → `CLINICAL_SICK`; quarantine/HPAI → `QUARANTINE_BLOCK`; withdrawal → `WITHDRAWAL_BLOCKED` | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- `animal-care.ts` and `markets.ts` both read the same cull classifier, so the readout and settlement agree.
-- Calf transport welfare is the one missing leg; the cull path has it.
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `sell_product`, `cull_livestock`, `process_livestock`, auction | source-verified |
+| Reachable | pass — cash/head and enabling tools; gate codes actionable | source-verified |
+| Executed | wired — sale/cull handler removes head, posts ledger, records movement | source-verified |
+| Effective | partial — cull/gate/price work; SCC and warm-tank collection defects still reduce realised milk (F-01/F-03) | source-verified |
+| Observable / recoverable | pass — specific rejection codes + enabling tools; cull advisory | source-verified |
+| Settled / durable | pass — sale proceeds, book-value offset, movement persisted | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- **F-03 (High):** milk SCC gate at sale (750k) is unreachable for collected
+  lots because collect dumps at 400k.
+- **F-04 (Medium):** withdrawal bands used in the cull gate are fixed ticks, not
+  the calibrated band; medicated-feed rule absent.
+- Note: culling a `prime` dairy cow is allowed (advisory only), which matches the
+  documented "never blocks a lawful cull" intent; too-early cull is an agent
+  choice, not a hidden gate.
+
+**Stage outcome:** source-verified as implemented; milk-gate defects open.

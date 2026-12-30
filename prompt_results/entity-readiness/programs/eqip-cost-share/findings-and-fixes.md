@@ -1,101 +1,284 @@
-# Findings and fixes: EQIP cost-share (current-source re-verification)
+# EQIP findings and fixes
 
-Evidence: every statement below is **source-verified** from current files. No runtime probe was run; "runtime-probed" and "committed-artifact" are not claimed. Prior-report content is **historical**.
+Re-derived on 2026-12-29 from the current tree. Evidence class for every finding
+below is `source-verified`; where a committed test already encodes the present
+behaviour it is noted separately as `committed-artifact`. No runtime probe was
+run, so none of these are `runtime-probed`.
 
-Severity counts: **Critical 0 · High 2 · Medium 4 · Low 3** (9 open items).
-
----
-
-## EQ-03 (High) — Preapproval can be obtained after the practice work
-
-- **Where:** `src/farmbench/tools/registry/programs.ts#eqipPreapprovalKey` (`:215-221`) and `#apply_eqip_preapproval` (`:1406-1511`); claim checks `src/farmbench/tools/registry/programs.ts:901-926`; engine gate `src/farmbench/engine/programs.ts#evaluateExtendedProgram` (`:621-627`).
-- **Current behavior:** the preapproval marker carries only year/field/practice, no issue day. The claim tests only whether that marker exists. A completed work order plus a later preapproval makes both `practiceWorkOrderIds.length > 0` and `preapproved === true`, so `PRACTICE_BEFORE_APPROVAL` is skipped and `practiceStarted && !approved` is false in the engine. Payment posts.
-- **Why it matters:** `requiresApprovalBeforePractice: true` (`registry/programs.ts:155`) is the central eligibility promise; an agent can complete the practice and then self-approve, turning a gated program into an on-demand grant.
-- **Exact fix:** extend the key to `eqip_preapproval:<year>:<field>:<practice>:<day>` (or store an issue tick in a parallel funds key), parse the day in `#eqipPreapproved`/`#eqipPreapprovedPractices` (`:258-291`), and at claim time compare it to each practice work order's completion tick (converted with `clockAtTick`). If any completed order's completion day precedes the preapproval day, return `PRACTICE_BEFORE_APPROVAL` with `enablingTool: 'apply_eqip_preapproval'`. Keep `NON_PROGRAM_PREFIXES` entry `eqip_preapproval:` (`:207`) unchanged.
-- **Positive regression:** preapprove on day 40, complete the practice work order on day 60, claim on day 70 → `OK`, one state-bound record, one scheduled payment.
-- **Negative regression:** complete the work order on day 40, preapprove on day 60, claim on day 70 → `PRACTICE_BEFORE_APPROVAL`, no `scheduled` item, no ledger posting, no `eqip_paid:` marker.
-
-## EQ-02 (High) — Eligible-cost basis counts unrelated completed work orders
-
-- **Where:** `src/farmbench/tools/registry/programs.ts:826-834` (`practiceWorkOrderIds`), `#eqipWorkOrderCostCents` (`:359-384`), `#resolveEqipCostBasis` (`:398-439`), cost gate `:927-943`.
-- **Current behavior:** every `status === 'complete'` work order on the field is treated as practice work; every expense-account debit whose memo mentions any of those ids is summed as eligible cost. A harvest or spray order on the same field both satisfies the work gate and inflates the 50% share (bounded by `acres × 3800c`).
-- **Why it matters:** the 50% share must be derived from the actual practice cost, not from unrelated field expenses; provenance is wrong even when the per-acre cap limits the amount.
-- **Exact fix:** filter `practiceWorkOrderIds` to orders whose `operation`/`effectData` matches the preapproved practice (e.g. cover-crop planting), restrict `eqipWorkOrderCostCents` to those ids and to expense postings bound to the same order id/field, and keep `calibrated_per_acre_fallback` explicitly flagged as today. Do not credit an order completed before preapproval (see EQ-03).
-- **Positive regression:** a preapproved cover-crop work order with a 400,000c expense posting on a 100-acre field yields `costBasis: 'work_order_cost'`, `paymentCents: 190,000` (min(400,000×50%, 100×3,800)).
-- **Negative regression:** a completed harvest order on the same field, with no cover-crop order and no recorded practice cost, yields `VALIDATION_ERROR` "no completed practice work or recorded practice cost on field"; its expense debits never enter `eligibleCostCents`.
-
-## EQ-01 (Medium) — Two lag authorities: paid lag is band minimum, midpoint helper is dead
-
-- **Where:** `src/farmbench/tools/registry/programs.ts:149` (`paymentLagDays: CALIBRATED_PROGRAMS.eqip.reimbursementLagMinDays`), response `reimbursementLagDays` at `:1142`; `src/farmbench/engine/calibrated-finance.ts#eqipReimbursementLagDays` (`:336-341`).
-- **Current behavior:** the live definition pays on day `applicationDay + 60`; `eqipReimbursementLagDays()` returns the band midpoint (90) but has **no caller in `src/`** (source-verified repository-wide symbol search). Prior audit claimed the midpoint was published in a readout; current source shows it is not.
-- **Why it matters:** two engine authorities describe "the" EQIP reimbursement lag; the choice of 60 vs 90 changes the cash date and the scheduled deadline, so the band midpoint cannot silently be assumed.
-- **Exact fix:** make one authority live — set `paymentLagDays: eqipReimbursementLagDays()` in `COST_SHARE_DEFINITIONS.eqip` and derive the tool's `reimbursementLagDays` field from `definition.paymentLagDays` (already done at `:1142`); alternatively delete the dead helper and document that the published paid lag is the band minimum. Assert `dueDay - applicationDay === definition.paymentLagDays` in a regression test.
-- **Positive regression:** definition lag equals `eqipReimbursementLagDays()`; an application on day 100 schedules `dueDay 190` (midpoint 90) and `reimbursementLagDays: 90` in the response.
-- **Negative regression:** the band-minimum constant can no longer be substituted for the published lag without changing the single authority; a test pins `dueDay - applicationDay` to the published value.
-
-## EQ-04 (Medium) — `allocateExtendedPrograms` is not live
-
-- **Where:** `src/farmbench/engine/programs.ts#allocateExtendedPrograms` (`:673-705`); live pool handling at `src/farmbench/tools/registry/programs.ts:999-1000`, `:1093-1095`.
-- **Current behavior:** the allocator evaluates applications in stable order and exhausts each pool, but no production path calls it. `apply_grant` reads `programsState.funds[baseProgram]` and writes `poolRemainingAfterCents` directly.
-- **Why it matters:** the documented pool-exhaustion semantics are advisory; concurrent applications in one batch each read the same pre-call state and are serialized only by dispatcher commit order, not by the allocator's declared ordering.
-- **Exact fix:** in the EQIP/cost-share branch, build one `ExtendedProgramApplication`, call `allocateExtendedPrograms([definition], [application])`, and persist the returned `poolRemainingAfterCents`, `poolTruncated` and `code`; reject `FUNDS_EXHAUSTED` from that decision. Keep `programsState.funds.eqip` as the persisted pool.
-- **Positive regression:** two sequential claims each read the updated pool, and the second is truncated or refused when the first exhausts it, matching allocator order.
-- **Negative regression:** no payment exceeds `CALIBRATED_PROGRAMS.eqip.aggregateCapCents` (45,000,000c) even across repeated claims.
-
-## EQ-06 (Medium) — Conservation gate checks only `crp_planting`
-
-- **Where:** `src/farmbench/tools/registry/programs.ts:994-998` and `:1472-1482`; `src/farmbench/engine/programs.ts:628-630`; `src/farmbench/engine/compliance.ts#ViolationKind` (`:780-809`).
-- **Current behavior:** `conservationCompliant` is `!violations.some(v => v.kind === 'crp_planting')`. Spray, manure, irrigation-allocation and certification-fraud violations are persisted but do not block EQIP.
-- **Why it matters:** a farm with an open conservation-relevant breach can still preapprove and claim a conservation practice.
-- **Exact fix:** add `conservationCompliantForEqip(state)` in `src/farmbench/engine/programs.ts` that fails on a typed set of conservation-relevant `ViolationKind`s (at minimum spray_label/drift/pollinator/annual_rate, manure_window/frozen/runoff, irrigation_allocation, crp_planting, certification_fraud), and call it from both `apply_eqip_preapproval` and `apply_grant`. Share the predicate with the certification evidence path instead of duplicating the list.
-- **Positive regression:** a farm with no active conservation violations preapproves and claims normally.
-- **Negative regression:** an open `manure_runoff` or `spray_drift` violation returns `CONSERVATION_NONCOMPLIANCE` from both tools with no state change.
-
-## EQ-07 (Medium) — Preapproval practice is an unbounded caller label
-
-- **Where:** `src/farmbench/tools/registry/programs.ts:1436-1445` (practice check), `:1447-1451` (key), `:812-822` (practice inferred from the single preapproved practice).
-- **Current behavior:** any non-empty string is accepted as a practice and becomes part of the preapproval and claim keys; no catalog, acreage or cost expectation is bound. A colon-containing label also breaks the `entryBinds`/`eqipPreapprovedPractices` parsing (`:241-291`).
-- **Why it matters:** an arbitrary label can be preapproved and then used to claim a 50% share on field work that was never a conservation practice.
-- **Exact fix:** introduce a closed `EQIP_PRACTICES` constant (e.g. `cover_crop`, `buffer_strip`, `habitat`) in `src/farmbench/engine/programs.ts`, validate `practice` against it in `apply_eqip_preapproval`, persist field acres with the marker, and reject unknown or colon-containing labels with `VALIDATION_ERROR` naming the catalog as enabling tool. Mirror the check in the claim branch.
-- **Positive regression:** `practice: 'cover_crop'` on a known field preapproves and later claims successfully.
-- **Negative regression:** `practice: 'anything'` returns `VALIDATION_ERROR` and writes no `eqip_preapproval:` marker.
-
-## EQ-05 (Low) — `fieldInfrastructureServiceFactor` has no EQIP caller
-
-- **Where:** `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` (`:210-233`); its only caller is `#applyInfrastructureServiceDerates` (`:242-248`). No reference in `registry/programs.ts` or `engine/programs.ts`.
-- **Current behavior:** the factor is computed and persisted to `field.infrastructureServiceFactor`, but the EQIP practice-condition/cost path never reads it; condition is judged only from completed work orders and booked expenses.
-- **Why it matters:** a failed access/drainage asset cannot degrade an EQIP practice's eligible cost, so two fields with identical work orders but different service condition pay the same share.
-- **Exact fix:** read `state.fields.find(f => f.id === eqipFieldId)?.infrastructureServiceFactor ?? fieldInfrastructureServiceFactor(state, eqipFieldId)` in `#resolveEqipCostBasis` and apply it as a documented multiplier on the non-fallback cost, surfacing the factor in the response; or remove the stale EQIP association if the product decision is to keep condition out of cost-share.
-- **Positive regression:** a field with a healthy asset (factor 1) keeps the full work-order cost basis.
-- **Negative regression:** a failed access asset (factor < 1) lowers `eligibleCostCents` and the payment by the published factor, with the factor disclosed.
-
-## EQ-08 (Low) — Advertised "recorded practice cost" basis has no writer
-
-- **Where:** `src/farmbench/engine/programs.ts#programPracticeCostKey` (`:212-226`) and `#filedProgramPracticeCostCents` (`:228-244`); `src/farmbench/tools/registry/programs.ts#eqipPracticeCostCents` (`:311-332`) and tool description at `:511`.
-- **Current behavior:** no tool or Night path calls `programPracticeCostKey`, so `eqipPracticeCostCents` always returns null and the `state_bound_practice_cost` branch of `resolveEqipCostBasis` is unreachable, despite the description offering "a recorded practice cost on the field" as a valid path.
-- **Why it matters:** the public description advertises an acceptance route the agent cannot execute; agents may spend rounds trying to record a cost.
-- **Exact fix:** add a `record_eqip_practice_cost` tool (or extend `apply_eqip_preapproval`) that calls `programPracticeCostKey('eqip', yearIndex, '<field>:<practice>', costCents)` only when a matching completed work order/expense exists, or delete the reader and remove the advertised path from the description.
-- **Positive regression:** a recorded practice cost for a preapproved field/practice is used as `costBasis: 'state_bound_practice_cost'`.
-- **Negative regression:** absent the marker, the resolver falls back to filtered work-order cost (EQ-02 fix) and never invents a state-bound cost.
-
-## EQ-09 (Low) — Stacking conflict is farm-wide, not acreage/practice-year bound
-
-- **Where:** `src/farmbench/engine/programs.ts#programStackingConflict` (`:78-105`), `#crpConservationConflict` (`:265-284`); `src/farmbench/tools/registry/programs.ts:793-802`, `:1017` and `:1483-1489`.
-- **Current behavior:** `normalizeProgramId` reduces every `crp:<parcel>` to `crp`, so any CRP enrollment on the farm blocks EQIP on any field. The parcel- and year-aware `crpConservationConflict` is used by `enroll_ecosystem_market_season` (`registry/programs.ts:1544-1560`) but not by EQIP. No practice-year binding exists.
-- **Why it matters:** over-broad false positives block a legitimate EQIP claim on acreage with no CRP, and the documented "same practice year" scope is not represented.
-- **Exact fix:** in the EQIP branch, resolve `crpConservationConflict(state, eqipFieldId, state.clock.yearIndex)` and reject with `PROGRAM_CONFLICT` naming that application; pass to `evaluateExtendedProgram` an `activeProgramIds` list with CRP entries for other parcels removed, while keeping the generic pair table for non-EQIP callers.
-- **Positive regression:** CRP on parcel A, EQIP claim on a field in parcel B with same practice year → `OK`, no conflict.
-- **Negative regression:** CRP on the claim field's own parcel (or a paid CRP year marker) → `PROGRAM_CONFLICT`, no state change.
+Ranking legend: **Critical** blocks the entity outright; **High** defeats a
+documented gate; **Medium** leaves a documented guarantee only partially
+enforced; **Low** is correctness/observability hygiene.
 
 ---
 
-## Resolved since prior audit
+## EQ-03 — High — Preapproval can be recorded after practice work (STILL OPEN)
 
-These were checked against current source and are **not** re-reported as open:
+**Evidence.** `apply_eqip_preapproval` (`src/farmbench/tools/registry/programs.ts:1412`)
+never inspects `state.workOrders` or the ledger for completed practice work, and
+its marker `eqip_preapproval:<year>:<field>:<practice>` (`eqipPreapprovalKey`,
+`:214`) carries no day. `apply_grant` only refuses `PRACTICE_BEFORE_APPROVAL`
+when no preapproval exists at claim time (`:907`–`920`). The committed test
+`tests/unit/engine/wave-i-certifications-programs.test.ts:219`–`250` proves the
+sequence: work → claim rejected → `apply_eqip_preapproval` → claim succeeds
+(`committed-artifact`).
 
-- **State-bound claim + once settlement** (operator post-remediation note): `apply_grant` writes `eqip:<field>:<practice>:<year>` (`registry/programs.ts:1083-1092`) and `funds.eqip_paid:<year>:<field>:<practice> = 1` (`:1096-1104`); `grantReceiptsNight` settles the `grant_payment` with once key `settlement:grant:<item.id>:<yearIndex>` and removes it from `scheduled` (`transfers-night.ts:268-324`), called from `finance-system.ts:174`. Source-verified.
-- **CRP conflict in both gates** (operator post-remediation note): `programStackingConflict` contains `eqip:crp`/`crp:eqip` (`engine/programs.ts:94-103`); `apply_grant` checks it at `:796` and passes `conflictApplications` to `evaluateExtendedProgram` at `:1017`, which re-checks at `:603-612`; preapproval checks at `:1483`. Source-verified. (The acreage-scope refinement is separately filed as EQ-09.)
-- **Documented rejection codes** (operator post-remediation note): `evaluateExtendedProgram` declares and returns `INVALID_APPLICATION`, `DEADLINE_PASSED`, `MISSING_DOCUMENT`, `PROGRAM_CONFLICT`, `PRACTICE_BEFORE_APPROVAL`, `CONSERVATION_NONCOMPLIANCE`, `PREAPPROVAL_REQUIRED`, `FUNDS_EXHAUSTED`, `CALLER_COST_REJECTED` (`engine/programs.ts:496-508`, `:583-644`). Source-verified.
-- **Field-infrastructure service factor status**: still exported with a live non-EQIP caller (`infrastructure-service.ts:210-233`, `:248`), confirming the operator's note that it has no EQIP caller; tracked as EQ-05 rather than as a new regression.
-- **EQ-01 re-scoping**: the prior audit's claim that the midpoint helper is used by a live readout is **not** supported by current source — `eqipReimbursementLagDays` is dead. The finding is retained only as a dual-authority issue.
-- No actual code remediation of EQ-01/02/03/04/05/06/07/08 was found between the prior report and this re-run; all are re-derived from current source, not carried over unverified.
+**Fix.**
+- Persist the approval day in the marker (e.g.
+  `eqip_preapproval:<year>:<field>:<practice>:<day>`) or a typed preapproval
+  record, and compare it with the earliest `startedTick`/`createdTick` of any
+  completed work order on the field.
+- In `apply_eqip_preapproval`, return `PRACTICE_BEFORE_APPROVAL` when any work
+  order for that field (and, after EQ-02, for that practice) is already
+  complete.
+- In `apply_grant`, reject with `PRACTICE_BEFORE_APPROVAL` when the preapproval
+  day is after the completing work order's day.
+
+**Regression (positive).** Preapprove on day 10, complete work on day 20, claim
+on day 21 → `OK`.
+**Regression (negative).** Complete work on day 20, preapprove on day 21, claim
+on day 22 → `PRACTICE_BEFORE_APPROVAL` with `enablingTool: 'apply_eqip_preapproval'`.
+
+---
+
+## EQ-02 — High — Cost basis is over-broad (STILL OPEN)
+
+**Evidence.** `eqipWorkOrderCostCents` (`src/farmbench/tools/registry/programs.ts:363`)
+sums every `expense`-type debit on every ledger posting whose memo mentions any
+completed work order on the field. `practiceWorkOrderIds` (`:830`) is every
+completed work order on the field regardless of operation or practice. Any
+planting/fertilizer/repair work on the field therefore prices the 50% EQIP share
+(`resolveEqipCostBasis`, `:402`). The committed test
+`tests/unit/tools/enh-eqip-cost-basis.test.ts:128`–`156` books a seed expense
+against a `plant` work order and asserts the EQIP payment is 50% of that cost
+(`committed-artifact`).
+
+**Fix.**
+- Restrict `practiceWorkOrderIds` to work orders whose `operation` (and optional
+  `practice` attribute) matches the claimed conservation practice.
+- Restrict the expense accounts counted to practice-eligible cost accounts (e.g.
+  seed/establishment/contractor for cover crop), not all expense accounts.
+- Only accept a state-bound cost when a practice-matching work order exists.
+
+**Regression (positive).** A `cover_crop` work order with a 40,000 c seed debit
+pays `min(0.5 × 40,000, 40 × 3,800) = 20,000 c`.
+**Regression (negative).** A field with an unrelated `plant` work order whose
+seed debit is 40,000 c claims `cover_crop` → cost basis must not use that
+debit; it falls back (flagged) or rejects.
+
+---
+
+## EQ-01 — Medium — Live payment lag diverges from the calibrated band
+
+**Evidence.** `COST_SHARE_DEFINITIONS.eqip.paymentLagDays` is
+`CALIBRATED_PROGRAMS.eqip.reimbursementLagMinDays` = 60
+(`src/farmbench/tools/registry/programs.ts:148`), while the published band is
+60–120 days (`CALIBRATED_PROGRAMS.eqip`, `calibrated-finance.ts:359`). The
+midpoint helper `eqipReimbursementLagDays()` = 90 (`:349`) has no live caller
+(only `tests/programs-authority.test.ts`). The per-acre rate is correctly the
+band midpoint (3,800), so only the lag diverges.
+
+**Fix.** Set `paymentLagDays: eqipReimbursementLagDays()` in
+`COST_SHARE_DEFINITIONS.eqip` (or publish the min-lag choice in
+`lat.md/information-programs.md` and add a regression pinning the choice).
+
+**Regression (positive).** A day-10 EQIP claim schedules `dueDay` = 10 + 90.
+**Regression (negative).** A test asserts `definition.paymentLagDays ===
+eqipReimbursementLagDays()` and fails while the min (60) is used.
+
+---
+
+## EQ-06 — Medium — Conservation gate is narrow and unscoped by year
+
+**Evidence.** `apply_grant` (`programs.ts:991`) and `apply_eqip_preapproval`
+(`:1466`) set `conservationCompliant` from a single violation kind
+(`crp_planting`) and do not filter by `violation.yearIndex`. Manure, irrigation,
+spray-buffer and other conservation-relevant violation kinds are ignored; a
+single historical `crp_planting` violation blocks EQIP forever.
+
+**Fix.** In both handlers derive compliance from the set of
+conservation-relevant `ViolationKind`s (e.g. `crp_planting`, `manure_runoff`,
+`manure_window`, `manure_frozen`, `irrigation_allocation`, `spray_buffer`) and
+scope it to `violation.yearIndex === state.clock.yearIndex`. Extract the rule
+into one helper (`conservationCompliantForEqip(state)`) shared by preapproval
+and claim.
+
+**Regression (positive).** A `manure_runoff` violation recorded this year
+blocks the claim with `CONSERVATION_NONCOMPLIANCE`.
+**Regression (negative).** A `crp_planting` violation recorded in year 0 does
+not block a year-1 EQIP claim.
+
+---
+
+## EQ-07 — Medium — Preapproval practice is unbounded free text
+
+**Evidence.** `apply_eqip_preapproval` validates only `practice !== ''`
+(`programs.ts:1447`); `ExtendedProgramDefinition` has no `practices` field
+(`engine/programs.ts:511`); `apply_grant` never compares `practice` to a
+published list. Any string (e.g. `'anything'`) can be preapproved and claimed.
+
+**Fix.** Publish an `EQIP_PRACTICES` allowlist (e.g. `cover_crop`,
+`nutrient_management`, `habitat_strip`, aligned with
+`src/farmbench/catalog/data/ecosystem-markets/programs.json`) and reject
+unknown practices in both `apply_eqip_preapproval` and `apply_grant` with
+`VALIDATION_ERROR` plus the allowed list.
+
+**Regression (positive).** `practice: 'cover_crop'` preapproves and claims.
+**Regression (negative).** `practice: 'anything'` is refused with a validation
+error naming the allowed practices.
+
+---
+
+## EQ-04 — Medium — `allocateExtendedPrograms` / ranked allocation is advisory-only
+
+**Evidence.** `allocateExtendedPrograms` (`src/farmbench/engine/programs.ts:673`)
+and `rankProgramApplications` (`calibrated-finance.ts:633`) appear only in
+public barrels and `api-manifest.json`; `rg` finds no live engine caller. The
+live pool is first-come-first-served in apply order.
+
+**Fix.** Either call `allocateExtendedPrograms` from the EQIP application path
+(ranking pending applicants by `conservationBenefitScore` then cost) or label the
+helper explicitly advisory in `lat.md/information-programs.md` and mark the
+readout `advisoryOnly: true` so an agent is not misled.
+
+**Regression (positive).** Two pending EQIP applications whose combined request
+exceeds the pool are awarded in ranking order.
+**Regression (negative).** A claim submitted after the pool is exhausted
+returns `FUNDS_EXHAUSTED` rather than silently truncating without disclosure.
+
+---
+
+## EQ-05 — Medium — `fieldInfrastructureServiceFactor` has no EQIP caller
+
+**Evidence.** `fieldInfrastructureServiceFactor`
+(`src/farmbench/engine/infrastructure-service.ts:230`) is exported and used only
+inside `infrastructure-service.ts:268`; the EQIP cost basis and conservation
+gate never consult it. Practice condition is judged only by the presence of a
+completed work order or an expense (EQ-02/EQ-03).
+
+**Fix.** Either gate the EQIP cost basis on the field's infrastructure service
+condition (e.g. reduce eligible cost when the factor falls below a published
+threshold) or delete the unused export and document the practice condition rule
+in `lat.md/information-programs.md`.
+
+**Regression (positive).** A field whose service factor is below the published
+threshold cannot claim the full cost-share basis.
+**Regression (negative).** A well-maintained field keeps the full factor and is
+unaffected.
+
+---
+
+## EQ-10 — Medium — CRP stacking conflict is farm-wide, not acreage-scoped
+
+**Evidence.** `programStackingConflict` (`engine/programs.ts:78`) compares
+normalized program ids only. Any `crp:<parcel>` entry blocks every EQIP claim,
+and any EQIP claim blocks `enroll_crp` on every parcel
+(`leases.ts:2531`–`2550`).
+
+**Fix.** Resolve the EQIP `fieldId` to its parcel (`state.fields` →
+`parcelId`) and only return `PROGRAM_CONFLICT` when the conflicting CRP entry is
+on that parcel; likewise scope `enroll_crp` to conflicts whose field sits on the
+target parcel.
+
+**Regression (positive).** CRP on parcel A and an EQIP claim on a field in
+parcel B both succeed.
+**Regression (negative).** CRP on parcel A blocks an EQIP claim on a field in
+parcel A with `PROGRAM_CONFLICT`.
+
+---
+
+## EQ-11 — Medium — Different practice labels re-claim the same field acreage
+
+**Evidence.** The once-only guard `eqipAlreadyPaid` (`programs.ts:293`) keys on
+`(year, field, practice)`, and the only acre check is per-call
+`acres <= field.acres` (`:880`). Two different practice strings on one field can
+each claim the full field acreage, and each can reuse the same field-wide
+work-order expense basis (EQ-02).
+
+**Fix.** Persist cumulative claimed acres per `(year, field)` (e.g.
+`eqip_acres:<year>:<field>`) and refuse a claim that would exceed
+`field.acres`; consume the shared cost basis once.
+
+**Regression (positive).** A second practice claim with remaining field acreage
+is capped at the remaining acres.
+**Regression (negative).** A second practice claim that would exceed the field's
+acreage is refused with `VALIDATION_ERROR` naming the remaining acreage.
+
+---
+
+## EQ-08 — Medium — Paid EQIP claim emits a daily "application pending" notice
+
+**Evidence.** `src/farmbench/engine/finance/compliance-night.ts:140`–`160`
+filters `/^(arc_plc|crp|eqip|disaster|cost_share):/`. The paid EQIP marker
+`eqip:<field>:<practice>:<year>` (`eqipClaimKey`, `programs.ts:232`) matches, so
+a paid claim generates `PROGRAM_APPLICATION_PENDING` every Night forever.
+
+**Fix.** Exclude the `eqip:` claim marker (and the `eqip_preapproval:` marker)
+from the pending filter, or record EQIP applications under a pending-excluded
+prefix and change the regex to match only true pending ids.
+
+**Regression (positive).** After a paid EQIP claim no
+`PROGRAM_APPLICATION_PENDING` notice is emitted.
+**Regression (negative).** A genuinely pending ARC/PLC election still emits the
+pending notice.
+
+---
+
+## EQ-09 — Low — Two documented result codes are unreachable from the public surface
+
+**Evidence.** `evaluateExtendedProgram` can return `CALLER_COST_REJECTED`
+(`engine/programs.ts:594`) and `PREAPPROVAL_REQUIRED` (`:619`), but `apply_grant`
+never passes `declaredCostCents` or `preapprovalRecords`/`preapprovalKey`
+(`programs.ts:1004`–`1025`). Only direct engine callers/tests reach them.
+
+**Fix.** Have `apply_grant` pass the caller's `declaredCostCents` (when
+supplied) so the engine returns `CALLER_COST_REJECTED`, and pass the
+preapproval record/key so `PREAPPROVAL_REQUIRED` is the standard preapproval
+rejection; or remove the dead codes from the public surface.
+
+**Regression (positive).** A claim with `declaredCostCents` is refused with
+`CALLER_COST_REJECTED` and the field is echoed in `ignoredArgs`.
+**Regression (negative).** A claim without preapproval returns
+`PREAPPROVAL_REQUIRED` (not a generic validation error).
+
+---
+
+## EQ-12 — Low — `get_programs` does not decode EQIP state
+
+**Evidence.** `get_programs` (`src/farmbench/tools/registry/observe.ts:1406`)
+publishes `programsState` raw plus FSA and CRP readouts; there is no EQIP
+readout for preapproval status, per-field pending claims, due day or next
+enabling tool. Only `scheduledDeadline` (`observe-alerts.ts:735`) surfaces the
+grant due day.
+
+**Fix.** Derive an `eqip` readout block from `programsState.applications` and
+`scheduled` (field, practice, preapproval day, claim status, `dueDay`,
+`enablingTool`) using the same state authority the handler uses.
+
+**Regression (positive).** `get_programs` returns the preapproved practice and
+the scheduled due day for a claimed field.
+**Regression (negative).** A field with no preapproval reports
+`enablingTool: 'apply_eqip_preapproval'`.
+
+---
+
+## Resolved / not re-reported
+
+Confirmed in current source (source-verified), consistent with the prompt's
+post-remediation notes:
+
+- `evaluateExtendedProgram` returns the documented rejection codes
+  (`INVALID_APPLICATION`, `DEADLINE_PASSED`, `MISSING_DOCUMENT`,
+  `PROGRAM_CONFLICT`, `PRACTICE_BEFORE_APPROVAL`, `CONSERVATION_NONCOMPLIANCE`,
+  `DISASTER_PREREQUISITE_MISSING`, `FUNDS_EXHAUSTED`) and `apply_grant` writes a
+  state-bound record settled once by `grantReceiptsNight`.
+- Stacking conflict includes `eqip:crp` in both `apply_grant` and
+  `evaluateExtendedProgram`.
+- `fieldInfrastructureServiceFactor` is exported but has no EQIP caller
+  (recorded as EQ-05 rather than a resolved item).
+
+## Historical
+
+Prompt context records EQ-01…EQ-07 as open in the prior matching audit, with
+EQ-03 High. This pass re-verified all seven as still present in the current
+source; no prior report displaced this source-first finding.
+

@@ -1,55 +1,38 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days; a second season is reasoned from source, not executed.
-No probe authorized.
+**Verdict: Fully functional (source-derived).** No harness fault is reachable in
+the source; a second season re-enters the same terminal-state paths. Economics
+are stated as source-derivable bounds, not measured cash (no probe run).
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | The whole machinery surface, then `end_day` into a second crop year. |
-| Registration/availability predicate | No per-year tool reset; calibration/lay-up/service stamps are year-aware. |
-| Handler | `machinery-system.ts#createMachinerySystem`; `scheduler/index.ts#createSchedulerSystem`. |
-| Engine mutation | Lay-up re-charge after the through-year window; calibration overdue after its interval; service clocks accumulate. |
-| Scheduler/Night caller | Night passes in the second year. |
-| Persisted state | All machine/field/ledger state from the first year. |
-| Observation/alert | Same notices; no harness-fault code is reachable from the audited path. |
-| Recovery action | Same tools in year 2. |
-| Buyer/disposal gate | Same quotes in year 2. |
-| Ledger/NAV settlement | Same. |
-| Exact source symbol | `machinery-system.ts#applyMachineLayUp`; `calibration.ts#calibrationOverdue`; `machinery.ts#machineServiceOverdue`. |
-| Evidence class | source-verified (second-season runtime is **not** probed) |
+| Public tool / action | Full seasonal loop: `buy_machine`/`lease_machine`, `configure_machine`, `start_work_order`, Night ticks, `repair_machine`, `sell_machine`/auction, `get_upkeep`, `get_nav_breakdown`. |
+| Registration / availability predicate | `machineCapabilityVerdict` + `workWindowGateForDispatch` + `operatorQualifiedForOperation`; failing paths return codes, not throws. |
+| Handler | All reducers return `{ state, code, data }`; guard paths return early (`IMPLEMENT_INCOMPATIBLE`, `DUE_SERVICE`, `FUEL_EMPTY`, `MACHINE_GROUNDED`, `SHED_FULL`, `NOT_READY`). |
+| Engine mutation | Persisted seasonal loop: condition, hours, service clocks, calibration ordinals, soil; year-scoped counter resets where designed (cold exposure, lay-up). |
+| Scheduler / Night caller | `advanceWorkOrder` auto-cancels paused orders after `AUTO_CANCEL_PAUSED_DAYS` or a closed window; no throw path. |
+| Persisted state | End of season: condition, hours, worn implements, compaction, debt survive to year 2 (Gate 5). |
+| Observation / alert | `get_machinery_status`, `get_upkeep`, `get_field_status` disclose the carry. |
+| Recovery action | The year-2 repairs, calibrations and lay-up are the same public tools. |
+| Buyer / disposal gate | The year-2 resale/auction consumes the same condition truth. |
+| Ledger / NAV settlement | `computeNav` / `forcedLiquidationNav` re-derive from persisted values each year. |
+| Exact symbols | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/machinery.ts#machineServiceOverdue`. |
+| Evidence class | source-verified. |
 
-## Support-cost evidence (technical)
+## Economics: support cost vs economic viability
 
-- Guard paths fail safely: no shed -> `NO_COVERED_SHED` notice and no charge;
-  insufficient cash -> `MAINTENANCE_DEFERRED` / `INSUFFICIENT_FUNDS` with no
-  partial posting; full tank -> `TANK_FULL`; implement without tank ->
-  `POWER_UNIT_REQUIRED`; ungraded diesel -> `VALIDATION_ERROR` before drawing.
-- Second season reaches a terminal state by construction: every year-scoped
-  stamp (`layUpYearIndex`, `calibrationDays` ordinals) is compared on absolute
-  ordinals, and the lay-up pass re-charges once the through-year window lapses.
-- No harness fault was found in the audited path. The only state-growth
-  concern is notices (bounded by the observation slice) and the ledger journal.
-
-## Economic viability (separate from support)
-
-Ownership is loss-making by design:
-
-- The 25% used-sale haircut plus hours/age depreciation means an immediate
-  round trip of a new `row_crop_tractor_300` (16,000,000c) realises at most
-  12,000,000c gross before 3% commission + 15,000c transport.
-- Repair is priced on the current resale basis while the NAV gain is the
-  post-haircut realistic resale delta, so `repairNetNavCents` is normally
-  negative: repairing a worn machine cannot pay for itself in NAV.
-- Service is priced at the greater of the full-basis dealer quote and the NAV
-  gain, so it cannot mint NAV either.
-- Automatic winter lay-up charges 8,500c per machine (opening shed fits all
-  ten opening machines at 200 sq ft each), and one charge covers two winters
-  because of the through-year stamp (F-01-01).
-- The double fuel expense (F-01-06) overstates operating cost in the P&L.
-
-## Verdict: PARTIAL / runtime repeatability NOT VERIFIABLE (no probe)
-
-Source-derived repeatability is sound (no per-year reset, bounded records,
-once keys). Whether a second season actually runs to termination without a
-harness fault is a runtime claim this audit does not re-probe.
+- **Support-cost evidence (separate)**: labour hours for `calibrate_equipment`
+  (0.5–1 h), `clean_implement` (1 h) at the worker wage; parts (`oil_filter`
+  2500 c, `drive_belt` 4000 c, `hydraulic_hose` 3200 c, `bearing` 5500 c,
+  `shear_pin` 800 c); shop bay 16 h with 4 h/job; dealer express ×1.5;
+  parts delay 2 d off-peak / 5 d peak; `repair_machine` quote scaled by
+  `conditionGain`; service Night charge = max(dealer 100-gain quote, NAV uplift).
+- **Economic viability**: cost of deferral is real — condition drops (0.1 ×
+  hours × wear factor), fuel rises (tyres 0.08, cultivator depth 0.03, weight up
+  to 0.15, fouling up to 0.08), breakdown odds rise, breakage loses a pass, and
+  compaction drags yield by up to 25 %. Repair net NAV is typically negative
+  (`repairNetNavCents`), i.e. a repair is a recovery cost, not value creation.
+- **Guard safety**: over-capacity requests return `SHED_FULL`, `LEAD_TIME_EXCEEDS_HORIZON`,
+  `TIER_NOT_QUALIFIED`, `DUPLICATE_EQUIPMENT`; no path aborts the harness.

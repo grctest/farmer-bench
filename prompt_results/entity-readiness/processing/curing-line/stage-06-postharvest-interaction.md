@@ -1,29 +1,35 @@
-# Stage 6 — Postharvest interaction and raw quality at intake
+# Stage 6 — Postharvest interaction
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; doc intent **committed-artifact**; runtime **not re-probed**.
+## Verdict
+
+Partial (source-verified). The raw lot's persisted grade and value feed the curing batch (not a caller label), and a graded postharvest lot can be consumed as that raw input. However the postharvest lines are not product-gated, so a raw meat lot can take the produce wash/pack premium before curing (F-10), and a lot with no `sourceHerdId` inherits any herd's withdrawal (F-03).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Source symbol / line | Evidence class |
-|---|---|---|---|
-| Exposed | Pass (produce side) — `POSTHARVEST_LINES` includes `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`; `processHarvestLot` exists | `postharvest.ts#POSTHARVEST_LINES` `:46-102`, `#processHarvestLot` `:500-674` | source-verified |
-| Applicability to curing | Pass with scoping note — `curing` accepts meat (`MEAT_INPUT_IDS`, aliases); postharvest crop lines act on crop harvest lots, not carcasses | `value-added-processing.ts:233-255`, `:138-151`; `postharvest.ts:500-554` | source-verified |
-| Effective (produce grade) | Pass — PH-02/PH-04 resolved: grade derived from persisted lot/crop state | `postharvest.ts#postharvestProduceGrade` `:107-126`; `crop-quality.ts#harvestGradeForCrop` `:2738-2752` | source-verified |
-| Raw quality reaches batch | **Partial** — expired graded lots are gated at intake, but the finished cured lot's grade is the static profile grade; source quality is not carried (F-01) | `value-added-processing.ts:903-908`, `:1112-1128` | source-verified |
-| Dated postharvest window | Pass — graded crop lots carry a 7-day life; 7-day processing-day window constant exists and is used by the retention cap | `postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS` `:184`, `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` `:199`, `:656-660`, `:319` | source-verified |
-| Caller label proof | Pass — `grade`/`priceCents` keys echo as ignored; graded-lot gate reads persisted stamps | registry `:159-164`; value-added `:481-512` | source-verified |
-| Settled/durable | Pass — graded lot value and stamps persisted once; lot cannot be re-graded | `postharvest.ts:519-535`, `:643-674` | source-verified |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Raw grade → batch | `process_value_added_batch` | n/a | `process_value_added_batch` | `sourceGradeFactor = gradeMultiplier(source.grade)`; `consumedValueCents = rawConsumedValueCents × factor`; `finishedGrade` inherits source grade when `factor < 1` | n/a | `sourceGrade` persisted on batch; finished lot `preProcessingGrade` | status shows `outputGrade` | value carried at grade-scaled book value | `value-added-processing.ts:1105-1140` | source-verified | Pass (value), F-02 (price) |
+| Raw value → batch | `process_value_added_batch` | n/a | n/a | `rawConsumedValueCents` proportional to source `valueCents`; `NO_PROVENANCE` when value ≤ 0 | n/a | `sourceValueCents` on batch | status `outputValueCents` | no register margin booked | `value-added-processing.ts:1098-1150` | source-verified | Pass |
+| Postharvest line | `process_harvest_lot` (`field_work`, phase `M/A/E`, `crop-animal-expansion.ts:109`) | `POSTHARVEST_LINES`: `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `flower_grading` | `processHarvestLot` | only `flower_grading` checks ornamental; all other lines accept any convertible lot | `advancePostharvestNight` ages graded lots at Night | minted `*-GRADED` lot with `gradedAt*`, `gradedShelfLifeDays: 7`; raw lot cannot be processed twice | `postharvestAlerts`; `get_postharvest_status` | premium posts `inventory` debit / `other_income` credit | `src/farmbench/engine/postharvest.ts:47-105, 508-690` | source-verified | **Fail (F-10): not product-gated** |
+| Graded lot → curing | `process_value_added_batch` on a `*-GRADED` lot | n/a | n/a | `gradedLotSettlementBlock` only refuses expiry; the graded lot then feeds `rawLotQuantityKg` and grade | n/a | `processedFromLotId` never set (graded lot uses `sourceLotId`) | n/a | n/a | `value-added-processing.ts:956-1040`; `postharvest.ts:660-690` | source-verified | Pass (state-derived) |
+| Postharvest window | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` | n/a | n/a | only bounds `processedKg` day-key retention (`pruneProcessedDays`), not lot age | n/a | graded-lot dated life is the separate `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7` | `postharvestAlerts` | n/a | `postharvest.ts:185, 200, 310-335` | source-verified | Pass (clarified) |
+| Withdrawal lineage | `sourceWithdrawalUntilTick`, `finishedGoodSaleGate` | n/a | `processValueAddedBatch` | empty `sourceHerdIds` (collect never stamps it) matches every herd | n/a | `sourceWithdrawalUntilTick` persisted on batch | alert `WITHDRAWAL_ACTIVE` at sale | n/a | `value-added-processing.ts:640-720`; `registry-livestock.ts:1995-2050` | source-verified | **Fail (F-03)** |
 
-**Verdict: Partial (F-01 High for the quality-to-finished-grade seam).**
+## Trace narrative
 
-## Complete trace
+1. A raw meat kg lot from `manage_livestock collect unit=kg` has `valueCents` but no `grade` (grades are stamped only for wool/eggs/some milk paths). When present, its persisted grade scales the finished batch's book value through `gradeMultiplier` and is carried as `sourceGrade`.
+2. A postharvest line (`wash_pack` etc.) can take any lot with a convertible unit; it trims `trimLossPct`, charges `POSTHARVEST_LABOUR_CENTS_PER_MINUTE` (30¢) labour plus energy, and adds `valuePremiumPct` as an `inventory`/`other_income` posting with a new `*-GRADED` lot id and a seven-day dated life.
+3. `postharvestProduceGrade(lot, lineGrade)` caps the graded grade by persisted storage loss, bruise and chilling — state-derived, never a caller label.
+4. That graded lot can then enter the curing line: only expiry blocks it; the added premium raises the consumed book value, while the finished sale is still the flat register price (so the premium does not translate into extra revenue).
+5. The `curing` raw lot has no `sourceHerdId`, so `sourceWithdrawalUntilTick` scans every herd and persists the longest withdrawal tick on the batch (F-03).
 
-- **Public tool/action + schema.** Produce side: `process_harvest_lot` and `build_postharvest_line` in `crop-animal-expansion` (`lat.md/tool-catalog.md:160`); graded lots are recognised by `GRADED_LOT_ID_SUFFIX = '-GRADED'` (`value-added-processing.ts:406-411`). Curing intake: `process_value_added_batch` with `lineId`, `lotId`, `packaged` (stage 3), schema keys from `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199-1278`).
-- **Registration / availability predicate.** Postharvest tools are registered once in `cropAnimalExpansionToolEntries` (`lat.md/tool-catalog.md:160`); the batch tool is registered once at order `145.2`; neither gates on the other. `availableToolsForState` only affects `sell_product`, not these.
-- **Handler.** `processHarvestLot(state, lotId, lineId, clock)` resolves the installed line and raw lot (`:506-515`), refuses an already-graded/processed lot (`:519-535`), and mints a `*-GRADED` lot with state-derived grade (`:643-661`). `processValueAddedBatch` then checks `isGradedLotId(source.id)` and refuses `EXPIRED_PRODUCT` via `gradedLotSettlementBlock` before any mutation (`:903-908`).
-- **Engine mutation.** Produce side: capacity/labour/energy priced from state (`:566-603`), trim loss and value premium applied (`:604-626`), collision-checked graded id (`:630-638`), `grade = postharvestProduceGrade(lot, profile.grade)` or a persisted florist grade (`:649-651`), seven-day stamps `gradedAtYearIndex/gradedAtDay/gradedShelfLifeDays = 7` (`:656-660`). `postharvestProduceGrade` caps grade by persisted `storageLossPct`, `bruisePct` and `chillingPct` (`:107-126`) — PH-04 resolved. `harvestGradeForCrop` derives grade from moisture/test-weight/ceiling state inputs (`:2738-2752`) — PH-02 resolved. Curing side: `rawInputProductId` maps meat ids to `'meat'` (`:247-255`) and `MEAT_INPUT_IDS` (`:233-244`) admits `graded-carcass`, `beef`, `pork`, etc.; the output lot's `grade` is `profile.grade = 'cured'` for every non-flower source (`:1120-1125`), and `storageQuality` is copied only for flowers (`:1126-1128`).
-- **Scheduler/Night caller.** Graded lots age via `advancePostharvestNight` (`labor-system.ts:535`); finished cured lots age via `advanceProcessingNight` (`:533`). Both are in the same Night pass.
-- **Persisted state / invariants.** Graded stamps and `sourceLotId` live on the inventory lot (`:643-661`); finished lots carry `processedFromLotId` (`:1129`). `assertValueAddedState` and graded-lot invariant checks bound these seams (invariants-extra `:958-1009`, `assertHistoryAndGradedLots`).
-- **Observation / alert.** `gradedLotSaleGate`/`gradedLotSettlementBlock` (`:481-545`) expose `EXPIRED_PRODUCT`/`WITHDRAWAL_ACTIVE` with recovery tools; `get_value_added_status` exposes finished-lot grade (`:242-299`); `valueAddedObservation.batches[].outputGrade` exposes the finished grade (observe-alerts `:2376-2379`).
-- **Ledger / NAV settlement.** Graded-lot processing posts labour/energy and revalues inventory (`:594-619`); finished-lot processing posts transformation cost (value-added `:1086-1105`). No caller price enters either value.
-- **Scoping note.** `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` (`:184`) bounds stale per-day postharvest capacity keys (`:319`), while postharvest graded lots carry a 7-day dated shelf life (`:199`, `:658`). Neither is a curing-line shelf life: curing uses the 90-day `shelfLifeDays` on its own batch (stage 4). The prompt's stage-6 ask is therefore satisfied on the produce path and *not* on the finished cured grade — that remaining gap is F-01.
+## Findings
+
+- F-03 (Medium): unrelated-herd withdrawal inheritance.
+- F-10 (Low): postharvest lines accept livestock lots.
+- F-02 (High): postharvest/graded source quality does not change the finished-good price.
+

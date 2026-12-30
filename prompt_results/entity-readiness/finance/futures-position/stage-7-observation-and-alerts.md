@@ -1,42 +1,68 @@
 # Stage 7 — Observation and alerts
 
-**Stage verdict: Partially functional.** The position, terms, engine mark, floor, expiry and enabling tools are disclosed through a dedicated readout, notices, deadlines and a persona slice. The cure-by deadline is missing from the deadline wall (FUT-06), the persona slice is prunable and under-typed (FUT-09), and the curve's day selector is not in its closed schema (FUT-08).
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+There are two observation surfaces for this instrument: the dedicated
+`get_futures_positions` read and the `sales.marketPositions` slice inside
+`buildObservation`. The dedicated read is complete and engine-derived. The
+default observation slice carries the same fields but is pruned by the sales
+character budget, and its per-position `enablingTool` is `buy_futures` even for
+an open position that is under a margin call.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| Exposed — `get_futures_positions`, `get_futures_curve`, `get_upcoming_obligations` single, read-only, `*` phase | Pass | source-verified |
-| Observable — position, terms, next deadline, collateral/margin status | **Partial (FUT-06, FUT-09)** | source-verified |
-| Observable — next enabling tool on every alert/notice/row | **Partial (FUT-09)** | source-verified |
-| Recoverable — specific, non-destructive rejection codes | Pass | source-verified |
-| Durable — observation derives from persisted state, not caller labels | Pass | source-verified |
+| `get_futures_positions` is read-only, phase `*`, no arguments | source-verified | `src/farmbench/tools/registry/quotes.ts#getFuturesPositions` |
+| It recomputes `markCents`, `unrealizedPnlCents`, `initialMarginAtMarkCents`, `maintenanceFloorCents` from live state | source-verified | same; `futuresMarkPriceCents`, `FUTURES_INITIAL_MARGIN_RATE`, `futuresMaintenanceFloorCents` |
+| It spreads persisted margin-call deadline fields | source-verified | `...position` includes `marginCallDeadlineDay`, `marginCallYearIndex` |
+| It always advertises `enablingTool: 'close_position'`, even with no positions | source-verified | same return object (**FUT-13**) |
+| `buildObservation` includes the futures slice via `buildSalesObservationSlices` | source-verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`; `observe.ts#buildObservation` |
+| The slice exposes margin, equity, floor, coverage, call amount, risk, days left, carry, liquidation price, worst-case loss, expiry | source-verified | `observe-views.ts#buildSalesObservationSlices` |
+| The slice's per-position `enablingTool` is `buy_futures` | source-verified | same (**FUT-14**) |
+| The slice is pruned by the sales character budget by default | source-verified | `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER` includes `marketPositions`; `#SALES_SLICE_FLOOR` does not; budget 900 (**FUT-08**) |
+| Expiry deadline is published with absolute year | source-verified | `observe-alerts.ts#namedDeadlines` pushes `futures:expiry:<id>` using `expiryYearIndex` |
+| `MARGIN_CALL` notice is emitted with `deposit_futures_margin` as enabling tool | source-verified | `market-system.ts#enforceFuturesMaintenance` |
+| `MARGIN_CALL` and `MARGIN_LIQUIDATION` codes are not in the notice alert-summary map | source-verified | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` has no entry; the notice itself carries `enablingTool` for `MARGIN_CALL` |
+| Every published enabling tool name resolves to a live registered tool | source-verified | `noticeEnablingTool` → `resolveEnablingTool` → `validateRegisteredToolReference` |
+| Cross-year futures expiry appears in `namedDeadlines` | source-verified | post-remediation note FUT-02; re-verified at `observe-alerts.ts#namedDeadlines` (not re-reported) |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `get_futures_positions` (`markets`, `*`, read-only, generated closed read schema; returns `positions[]` and `enablingTool: 'close_position'`); `get_futures_curve` (`markets`, `*`, read-only, handler keys `cropId`/`crop`/`deliveryDays`, last omitted from closed schema — FUT-08); `get_upcoming_obligations` (finance, read-only) publishes a horizon-sorted deadline wall. |
-| Registration / availability | Single entries in `quotes.ts#quotesToolEntries` and `finance.ts#financeToolEntries`; read-only `*` tools admitted in all phases by `availableToolsForState`; no placeholders. |
-| Handler | `getFuturesPositions.invoke` maps live `market.positions` through `futuresMarkPriceCents` and `futuresMaintenanceFloorCents` (lines 681–718); `getFuturesCurve.invoke` derives quotes from `futuresQuoteCents` (lines 156–207); `get_upcoming_obligations` adds `futures_expiry:<id>` with `close_position` (finance.ts, lines 286–289). |
-| Engine mutation | None — all three are read-only. |
-| Scheduler / Night caller | Not used by reads; the same authorities are written by `markFuturesToMarket` and `enforceFuturesMaintenance`, so observations and settlement cannot disagree. |
-| Persisted state / invariants | Rows are projections of `market.positions`, ledger margin and the reputation graph; no independent observation counter. |
-| Observation / alert | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` pushes `futures:expiry` with absolute `expiryYearIndex`/`expiryDay` and `close_position` (lines 684–692); `MARGIN_CALL` notice carries day, `enablingTool: deposit_futures_margin` (market-system.ts, lines 1385–1395); `noticeEnablingTool` prefers the notice's own field then a code map (`observe-alerts.ts`, lines 4567–4581). Persona slice `SalesMarketPositions.futures` (observe.ts, lines 2234–2250) is built in `observe-views.ts` lines 1368–1424 with `maintenanceFloorCents`, `equityCents`, `marginCallAmountCents`, `marginCallRisk`, `marginCallDeadlineDay`, `marginCallYearIndex` but `enablingTool: 'buy_futures'` and prunable under `SALES_SLICE_CHAR_BUDGET = 900`. |
-| Ledger / NAV | `initialMarginAtMarkCents` uses `FUTURES_INITIAL_MARGIN_RATE`; the displayed maintenance floor calls the same state-derived helper as enforcement; NAV margin bucket is ledger-derived. |
-| Exact symbols | `quotes.ts#getFuturesPositions:671`, `#getFuturesCurve:146`; `observe-alerts.ts#namedDeadlines:684`, `#noticeEnablingTool:4567`; `observe-views.ts:1368–1424`; `observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER:51`, `#SALES_SLICE_CHAR_BUDGET:48`; `finance.ts:286`. |
+| Layer | Exact tool / symbol | Behavior | Evidence |
+|---|---|---|---|
+| Public read | `get_futures_positions` | Position book with engine mark/floor/call fields | source-verified |
+| Public read | `get_futures_curve` | Term structure; schema defect FUT-05 | source-verified |
+| Public read | `get_futures_positions.enablingTool` | `close_position` even on empty book | source-verified |
+| Observation slice | `observe-views.ts#buildSalesObservationSlices` → `sales.marketPositions` | Per-position risk and next tool | source-verified |
+| Budget | `observe-views-slices.ts#boundSalesSlices` | Deletes `marketPositions` before floor slices when over 900 chars | source-verified |
+| Alerts | `state.notices` | `MARGIN_CALL` (with `deposit_futures_margin`), `MARGIN_LIQUIDATION`, `FUTURES_EXPIRY_SETTLED` | source-verified |
+| Deadlines | `observe-alerts.ts#namedDeadlines` | `futures_expiry` with absolute year and `close_position` | source-verified |
+| Opportunities | `profit-opportunities.ts#visibleProfitOpportunities` | `hedge_futures` opportunity names `buy_futures` | source-verified |
+| Notice cap | `observe-views.ts` actionable-first notice slice (100) | Keeps actionables; margin call carries enabling tool so it is in the actionable set | source-verified |
 
-## Resolved since prior audit
+## Agent experience
 
-- FUT-01 resolved: the displayed floor calls `futuresMaintenanceFloorCents` and therefore includes the standing uplift (`quotes.ts`, line 706).
-- FUT-02 resolved: expiry deadline uses absolute year/day in `namedDeadlines` (`observe-alerts.ts`, lines 684–692).
+- Before opening: `get_futures_curve` gives quotes; the `hedge_futures`
+  opportunity names `buy_futures`. The curve schema defect (FUT-05) makes the
+  natural `{crop, deliveryDays}` call a `VALIDATION_ERROR`; `{cropId}` works.
+- While open: `get_futures_positions` shows mark, unrealized P&L, floor,
+  margin and any call deadline; the default observation may not show the slice
+  when other sales data fills the 900-char budget (FUT-08).
+- Under a call: the `MARGIN_CALL` notice (when reached via the notice slice)
+  names `deposit_futures_margin`, with the deadline in its message. The
+  per-position desk tool points to `buy_futures` instead (FUT-14).
+- At expiry: the `futures_expiry` deadline names `close_position`; the Night
+  pass auto-settles regardless.
 
-## Open findings
+## Stage findings
 
-- FUT-06 (Medium): no `futures_margin_cure` row in `namedDeadlines` or `get_upcoming_obligations`.
-- FUT-08 (Low): `deliveryDays` unreachable through the closed `get_futures_curve` schema.
-- FUT-09 (Low): emitted observation fields exceed the published interface, `enablingTool` says `buy_futures` for an already-open/called position, and the slice is pruned before most others.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- **FUT-08 (Medium):** default observation prunes `marketPositions`, hiding
+  active margin-call risk.
+- **FUT-13 (Low):** `get_futures_positions` advertises `close_position` even on
+  an empty book (and never advertises `deposit_futures_margin` for a position
+  with a call).
+- **FUT-14 (Low):** the observation's per-position `enablingTool` is
+  `buy_futures` for every open position, including one under a margin call.
+- (Not re-reported: FUT-02 cross-year expiry, already fixed in `namedDeadlines`.)

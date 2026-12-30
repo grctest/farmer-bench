@@ -1,61 +1,54 @@
-# Stage 3 - Tile drainage relief and field reopening
+# 3. Tile drainage relief and field reopening
 
-Does drainage remove water and reopen fields for work? **Yes for ordinary
-wetness; no while a flood event is active.**
+**Question:** does drainage remove water and reopen fields for work?
 
-## What works (source-verified)
+## Design intent
 
-- `src/farmbench/engine/tile-drainage.ts#dailyTileDrainageMm(field, excessMm, hours)`
-  removes surplus at the design coefficient scaled by hours, capped by
-  condition/blowout/blocked-outlet/controlled-drainage/asset-service factors
-  (`effectiveDrainageCoefficientMmPerDay`).
-- `tileDrainageForSoilWater` is called from
-  `agronomy-field-weather.ts#settleFieldWeatherAndSoil` and its depth is the
-  sole tile writer into soil water through `updateSoilWithFlux`
-  (`lat.md/weather.md#Field weather`).
-- The previous stage-doc High (no `hours`, so 24 h of capacity drained every
-  quarter-day tick) is **fixed in the working tree**: the call now passes
-  `hours: 6` (`agronomy-field-weather.ts` lines ~309-318), matching one day of
-  capacity per day. `drainageNightEffects` still computes its advisory at 24 h,
-  but that value is never applied.
-- `tileReopensField(waterMm, wp, fc, soilTempC, field)` is consulted by the
-  agronomy trafficability path (`agronomy.ts` lines ~1458-1467): a tiled field
-  is workable when the excess over the 95% threshold drains within one design
-  day, unless frozen. Blowout/blocked outlets cut both the live coefficient and
-  the persisted gain, so a stale reading cannot exceed the live coefficient.
-- `drainedWaterloggingFactor` gives drained land a better waterlogging score
-  than the same undrained field, and `contractorTileWaterloggingRelief` exposes
-  the delta for contractor work.
-- Tile blowout now rolls only on the Night phase (working tree,
-  `agronomy-field-weather.ts` line ~161), queues a real `repair_tile` work
-  order, and the `repair_tile` tool completes the bound order and posts the
-  engine-derived repair cost. The `drainage:blowout` alert names `repair_tile`
-  (`observe-alerts.ts` lines ~1241-1249).
-- `manage_water_ops` can block/unblock the outlet (`setOutletBlocked` applied
-  in the registry) and set controlled drainage (`setDrainageOutlet`).
+`lat.md/land-water.md` (`#Drainage`) describes tile drainage changing waterlogging, trafficability and blowout risk, with `effectiveDrainageCoefficientMmPerDay`, `tileDrainageForSoilWater` as the sole writer of drainage to the soil water pool, `drainedWaterloggingFactor` improving yield conditions, `drainageTrafficabilityGain` reopening drained fields sooner, and `tileReopensField` as the reopen predicate. `lat.md/weather.md` (`#Per-field weather and soil settlement`) confirms tile drainage reaches `updateSoilWithFlux` at quarter-day scale.
 
-## Gaps for an agent
+## What the code does
 
-- **Tile is bypassed during an active flood.** `trafficable` is
-  `!floodActive && (...)`, so `tileReopensField` is never consulted while the
-  flood that triggered the incident is active, and no action shortens a flood
-  (finding N4). The lens's "tile reopens the field" story does not apply to the
-  flood recovery loop.
-- **Pond depth on tiled fields is always zero.** `wetSpotFraction` and
-  `waterwayFraction` are never set in production, and `install_tile` ignores
-  the caller's design/fraction arguments (finding N1). The waterway sediment
-  and conveyance curves are therefore pinned at full exposure / zero
-  conveyance, and the pond readout is a constant 0.
-- **Persisted pond depth is not fed back into drainage settlement** (finding
-  N7).
-- **`tileReopensField` ignores pond depth** - see L1.
-- Tile drainage only removes water above field capacity (and above the 60%
-  available-water floor in `updateSoilWithFlux`); it is not a surface pump, and
-  the playbook's `pump` action does nothing (finding N3).
+- `effectiveDrainageCoefficientMmPerDay` (`src/farmbench/engine/tile-drainage.ts:266`) applies condition, blowout (0.15×), blocked outlet (0.25×), outlet control and asset service derates to the design 12 mm/day.
+- `dailyTileDrainageMm` (`:287`) caps drainage at the effective coefficient × elapsed hours; `tileDrainageForSoilWater` (`:311`) computes the excess above field capacity after retention and feeds `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:521`).
+- `pondDepthMmForField` (`:357`) reduces ponding by `drainageTrafficabilityGain`; `drainedWaterloggingFactor` (`:375`) subtracts `0.05 × reliefShare` from WFPS before the stress curve.
+- `tileReopensField` (`:469`) returns true when excess above the 0.95 field-capacity threshold is within one effective design day, false when frozen.
+- `repair_tile` (`src/farmbench/tools/registry/infrastructure.ts:1149`) clears a blowout, restores capacity and posts the engine-derived repair cost.
 
-## Verdict
+## Runtime probe (seed 1)
 
-**Reachable and functional outside a flood event**: drainage really removes
-water, lowers waterlogging stress and reopens fields, now at the correct
-quarter-day rate. It is **not** a flood-reopening lever, and the wet-spot
-geometry that makes ponding observable is missing in production.
+Pure-function results on the opening `F-001` drainage record:
+
+| Call | Undrained | 12 mm/day tiled |
+|---|---|---|
+| `dailyTileDrainageMm(120 mm excess)` | 0 | 12 |
+| `pondDepthMmForField(120 mm runoff, 8 mm/day infiltration)` | 7.20 mm | 0.108 mm |
+| `tileReopensField(field-capacity water, 15 °C)` | false | true |
+| `tileReopensField(field-capacity water, 1 °C)` | false | false |
+| `tileReopensField(0.95-band + 3 mm, 15 °C)` | false | true |
+
+End-to-end tool path:
+
+- `install_tile` returned `OK` and charged 3,800,000 cents; the field's effective drainage became 12 mm/day and `drainageTrafficabilityGain` became 0.25.
+- After saturating the installed field and ticking one phase, soil water fell from 200 mm to 199.02 mm and the persisted pond depth was 0.00047 mm.
+- A flood-armed field still returns `trafficable: false` while the event is active even when tiled (the flood gate is independent of drainage), then reopens after the event expires.
+
+## What works
+
+- Tile installation/debit and the effective-capacity derivation are real.
+- Drainage genuinely removes excess water from the soil pool and materially reduces ponding (7.2 mm → 0.108 mm in the pure probe).
+- `tileReopensField` correctly reopens a saturated field when the excess is within one design day and refuses frozen ground.
+- Heavy waterlogging is relieved by the tile relief share, and a blown/blocked tile loses most of its coefficient through `effectiveDrainageCoefficientMmPerDay`.
+
+## What is broken or missing
+
+- **Drainage does not reopen a field that is blocked only by an active flood event** (`!floodActive` is a hard gate in `src/farmbench/engine/agronomy.ts:1500`). That is intentional for surface flooding, but the agent-visible message does not distinguish "tile cannot help while the flood event is active" from "tile is missing", so the `install_tile` enabling hint on a flood-closed work window is misleading.
+- **The waterlogging yield relief is very small.** `drainedWaterloggingFactor` subtracts at most `0.05 × reliefShare` from WFPS; the economic benefit of tile comes mainly from the drainage flux and trafficability, not the stress-factor curve. `lat.md` presents it as a meaningful "improves yield conditions" lever; the coefficient should be calibrated against the waterlogging onset/full band (0.55/0.8) so a healthy tile moves the curve by more than 0.05.
+- **Tile relief is not reflected as a `trafficabilityReason` or a reopen timestamp.** The agent must infer the reopen from `trafficable` flipping; there is no "reopenedByTile" or "daysToTrafficable" read.
+- `repair_tile` / blowout roll were source-verified only in this pass (no runtime blowout fixture), and the once-per-crop-year cooldown is handled in `agronomy-field-weather.ts` (`tileBlowoutCooldownActive` / `stampTileBlowoutSeason`).
+
+## Fixes
+
+1. Make the flood vs. tile gate explicit in the work-window refusal data (e.g. add `blockingCause: 'flood' | 'wet' | 'frozen'`) so the `enablingTool` is not `install_tile` when the blocker is an active flood.
+2. Calibrate the `drainedWaterloggingFactor` relief share (currently 0.05 in `src/farmbench/engine/tile-drainage.ts:375`) against the published waterlogging band, and add a test pinning the factor delta at a representative WFPS.
+3. Publish a derived reopen estimate (days until `tileReopensField` is true) on `get_drainage_risk` so the agent can plan work rather than re-poll.
+

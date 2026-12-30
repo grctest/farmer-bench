@@ -1,0 +1,254 @@
+{
+  "seed": "1",
+  "weatherSignal": {
+    "solarMin": 6.2,
+    "solarMax": 25.4,
+    "solarDistinct": 134,
+    "solarSeasonTotal": 6561.5,
+    "windMin": 2.1,
+    "windMax": 12.5,
+    "windDistinct": 59,
+    "windSeasonMean": 4.164
+  },
+  "orientation": {
+    "code": "OK",
+    "energyQuotes": [
+      {
+        "fieldId": "F-001",
+        "technology": "solar",
+        "acres": 40,
+        "capitalCents": 36000000,
+        "annualRevenueCents": 4800000,
+        "paybackYears": 7.5,
+        "capacityKw": 480,
+        "affordable": false
+      },
+      {
+        "fieldId": "F-001",
+        "technology": "wind",
+        "acres": 40,
+        "capitalCents": 56000000,
+        "annualRevenueCents": 6400000,
+        "paybackYears": 8.75,
+        "capacityKw": 240,
+        "affordable": false
+      }
+    ],
+    "weatherSolarMj": 8.9,
+    "weatherWindMs": 11.1,
+    "contractTermsInObservation": false
+  },
+  "conversion": {
+    "code": "OK",
+    "data": {
+      "technology": "solar",
+      "siteId": "ENERGY-0-1",
+      "fieldId": "F-001",
+      "acres": 1,
+      "capitalCents": 900000,
+      "annualRevenueCents": 120000,
+      "cashCents": 10000000,
+      "maxLineCents": 5000000,
+      "staged": true,
+      "paybackYears": 7.5,
+      "horizon": "multi-year",
+      "navDeltaCents": -330000,
+      "decommissionLiabilityCents": 90000,
+      "decommissionLiabilityTotalCents": 90000
+    },
+    "cashBefore": 10000000,
+    "cashAfter": 9100000,
+    "fieldEnergyUse": {
+      "technology": "solar",
+      "installedYearIndex": 0,
+      "installedDay": 1
+    },
+    "accountsPayable": 90000,
+    "equipment": 900000,
+    "structure": {
+      "id": "ENERGY-0-1",
+      "name": "solar energy installation",
+      "capacity": 1,
+      "capacityUnit": "acres",
+      "condition": 100,
+      "resaleValueCents": 540000
+    }
+  },
+  "conversionReplay": {
+    "code": "ALREADY_CONVERTED"
+  },
+  "enterpriseStatus": {
+    "code": "OK",
+    "energySiteStatus": [
+      {
+        "id": "ENERGY-0-1",
+        "fieldId": "F-001",
+        "technology": "solar",
+        "condition": 100,
+        "capacityKw": 12,
+        "performanceRatio": 0.8,
+        "conditionFactor": 1,
+        "contractedFloorShare": 0.4,
+        "gridExportShare": 0.5,
+        "settlementDueDay": 365,
+        "lastSettledYearIndex": null,
+        "lastSettledSolarMjTotal": null,
+        "lastSettledWindMultiplier": null,
+        "energyWindReferenceMs": 6,
+        "decommissionLiabilityCents": 90000,
+        "enablingTool": "settle_energy_contracts"
+      }
+    ],
+    "energyEconomics": {
+      "solar": {
+        "capitalCentsPerAcre": 900000,
+        "annualRevenueCentsPerAcre": 120000,
+        "paybackYears": 7.5,
+        "navDeltaCentsPerAcre": -330000
+      },
+      "wind": {
+        "capitalCentsPerAcre": 1400000,
+        "annualRevenueCentsPerAcre": 160000,
+        "paybackYears": 8.75,
+        "navDeltaCentsPerAcre": -540000
+      }
+    }
+  },
+  "earlySettle": {
+    "code": "NOT_DUE",
+    "data": {
+      "settlementDueDay": 365,
+      "currentDay": 1,
+      "enablingTool": "settle_energy_contracts"
+    }
+  },
+  "settlement": {
+    "code": "OK",
+    "data": {
+      "revenueCents": 69984,
+      "weatherSource": "state",
+      "solarMjSeasonTotal": 6561.5,
+      "windMultiplier": 0.6940182648401821,
+      "kwhGenerated": 17497,
+      "contractedKwh": 8748,
+      "exportKwh": 8749,
+      "exportTariffCentsPerKwh": 8,
+      "conditionFactor": 1,
+      "contractedFloorShare": 0.4,
+      "operatingFractions": [
+        {
+          "siteId": "ENERGY-0-1",
+          "operatingFraction": 1
+        }
+      ],
+      "ignoredArgs": [
+        "priceCents"
+      ]
+    },
+    "cashDelta": 69984,
+    "ignoredArgs": [
+      "priceCents"
+    ],
+    "siteAfter": {
+      "id": "ENERGY-0-1",
+      "fieldId": "F-001",
+      "technology": "solar",
+      "acres": 1,
+      "installedYearIndex": 0,
+      "installedDay": 1,
+      "capitalCents": 900000,
+      "annualRevenueCents": 120000,
+      "decommissionLiabilityCents": 90000,
+      "capacityKw": 12,
+      "performanceRatio": 0.8,
+      "lastSettledYearIndex": 0,
+      "lastSettledSolarMjTotal": 6561.5,
+      "lastSettledKwhGenerated": 17497,
+      "lastSettledConditionFactor": 1
+    }
+  },
+  "settlementReplay": {
+    "code": "ALREADY_SETTLED"
+  },
+  "strictPrice": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "settle_energy_contracts",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "powerExport": {
+    "code": "OK",
+    "data": {
+      "exportKwh": 8749,
+      "tariffCentsPerKwh": 8,
+      "creditCents": 69992,
+      "accumulatedExportKwh": 8749,
+      "lastExportYearIndex": 0,
+      "lastExportDay": 365,
+      "ignoredArgs": [],
+      "canonicalTool": "sell_power_export",
+      "aliasTool": "settle_power_export"
+    },
+    "cashDelta": 69992,
+    "meterAfter": 0
+  },
+  "seed2Settlement": {
+    "code": "OK",
+    "revenueCents": 59888,
+    "solarMjSeasonTotal": 5614.700000000004,
+    "kwhGenerated": 14973,
+    "seed1RevenueCents": 69984,
+    "seed1SolarMjSeasonTotal": 6561.5
+  },
+  "autoNightPass": {
+    "clockAfter": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "siteAfter": {
+      "id": "ENERGY-0-1",
+      "fieldId": "F-001",
+      "technology": "wind",
+      "acres": 1,
+      "installedYearIndex": 0,
+      "installedDay": 1,
+      "capitalCents": 1400000,
+      "annualRevenueCents": 160000,
+      "decommissionLiabilityCents": 140000,
+      "capacityKw": 6,
+      "performanceRatio": 0.35,
+      "lastSettledYearIndex": 0,
+      "lastSettledSolarMjTotal": 5548.600000000002,
+      "lastSettledWindMultiplier": 0.7078538812785391,
+      "lastSettledKwhGenerated": 13022,
+      "lastSettledConditionFactor": 1
+    },
+    "energyNotices": [
+      "ENERGY_AUTO_SETTLED"
+    ],
+    "otherIncome": 104176
+  },
+  "retirement": {
+    "code": "OK",
+    "data": {
+      "target": "energy",
+      "retired": 1,
+      "realizedProceedsCents": 540000,
+      "releasedDecommissionLiabilityCents": 90000,
+      "decommissionCashPaidCents": 90000,
+      "unpaidDecommissionCents": 0
+    },
+    "cashDelta": 450000,
+    "accountsPayableAfter": 0,
+    "energySitesAfter": 0,
+    "fieldEnergyUseAfter": null
+  }
+}

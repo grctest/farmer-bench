@@ -1,29 +1,84 @@
 # Stage 10 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** The full-year reconciliation and second-year persistence check require a fixed-seed dispatcher run, which was not performed. Source-derived arithmetic does establish two economic defects (EQ-C1, BLF-USED-NAV); it cannot establish entity profitability or runtime success.
+**Stage verdict: Partially functional (source-verified).** The state, ledger
+and invariants survive ticks and years, and a second year can repeat the loop;
+but the economics are dominated by a flat structure-condition grant (EQ-C1) and
+no fixed-seed 365-day run was executed, so no run-level profit is claimed.
 
-**Persona:** seed `3`, `standard`, 365 days (1,460 ticks); described second-year check. **Runtime:** not re-probed.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days (1,460 ticks). No runtime probe was performed.
+
+## Requirement
+
+Reconcile a fixed-seed year for `skid_loader_blade` through purchase/lease,
+configuration time, fuel, service, repair and resale against the construction
+value delivered; repeat a second year to prove hours and condition persist;
+report technical support and economics separately.
 
 ## Evidence matrix
 
-| Gate | Public tool / action & schema | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Invariants | dispatcher post-invoke `assertStateInvariants` | n/a | rejects state that violates machine ids, resale bounds, work-order refs, lay-up refs | Night tick checks via `facade#endPhase` | spreads survive tick/phase/year | n/a | n/a | `runner/dispatcher.ts#invokeToolCore` (1620), `state/invariants.ts` (799, 1363, 1568) | source-verified | Pass |
-| Year boundary | `advancePhase` rolls day 365 → next `yearIndex` | clock tools | lay-up/lease expiry stamped by year | `clock.ts#advancePhase`, `machinery-system.ts#repossessExpiredLeases` | `layUpThroughYearIndex`, `leaseExpiry*` | status `leaseRemainingDays`, notices | n/a | `simulation.md#Absolute day`, `machinery-system.ts` (1618) | source-verified | Pass (static) |
-| Profit reconciliation | n/a | n/a | source arithmetic only: used mint ≈ 39,150¢ vs 90,000¢; flat +10 condition/order | n/a | n/a | n/a | cash/NAV postings exist | `findings-and-fixes.md` EQ-C1 / BLF-USED-NAV | source-verified | Defects proven; profit not |
-| Repeatability / second year | n/a | n/a | hours/condition are persisted fields (`engineHours`, `condition`) recomputed by `withRecomputedResale` | Night odometer/wear on every phase | `engineHours`, `odometerKm` persist | second-year run not executed | n/a | `machinery.ts#withRecomputedResale`, `machinery-system.ts#applyMachineOdometer` (671) | source-verified | Not verifiable |
+| Gate | Status | Class | Exact source |
+|---|---|---|---|
+| Invariants run on every mutating invoke | pass | source-verified | `src/farmbench/runner/dispatcher.ts` calls `assertStateInvariants(nextState)` on post-invoke state; also runs at night close and snapshot |
+| Machine id uniqueness | pass | source-verified | `src/farmbench/engine/state/invariants.ts` `UNIQUE_ID_COLLECTIONS` includes `machine` |
+| Non-negative machine money | pass | source-verified | invariants money sweep covers `machinery.*.resaleValueCents` and `.purchaseCostCents` |
+| Lay-up structure reference | pass | source-verified | `assertStructureReferences` rejects a `layUpStructureId` that no longer exists |
+| Catalog-reference isolation | pass | source-verified | dispatcher `assertNoCatalogReferences` rejects handlers returning catalog objects |
+| Hours/condition persist across ticks | pass | source-verified | `MachineState` fields on `FarmState.machinery.machines`; no per-tick reset |
+| Repeatable in a second year | pass (code) | source-verified | `constructYearIndex` only blocks the current crop year; `layUpThroughYearIndex` expires; service clock resets on service; `duplicateEquipmentAcquisition` allows re-buy after a sale |
+| Fixed-seed year executed | **not done** | runtime-probed: none | operator instruction: no dispatcher/`bun test`/provider run |
+| Profit reconciliation | source arithmetic only | source-verified | see below |
 
-## Reconciliation (source-derived, not runtime)
+## End-to-end trace
 
-- **Acquisition.** New blade: −180,000¢ cash, +180,000¢ machine NAV at mint. Used blade: −90,000¢ cash, +≈39,150¢ NAV at mint (BLF-USED-NAV). Lease: −4,800¢ now + 11 scheduled payments, no equity.
-- **Configuration.** 0.5 h switch and 4 km travel charged to a bound order (or reported `plannedOnly`); operator pay accrues when an operator is bound.
-- **Operation.** 5 L/h from a 70 L tank for the power unit, fuel priced by `dieselQuoteCentsPerL` + delivery/bulk tiers; wear lowers condition and recomputes resale; a construct completion adds a flat 10 condition points and 10% of the structure's full resale basis to NAV (EQ-C1).
-- **Service/repair/lay-up.** 100 h / 500 km service clocks; repair quote from `repairQuoteCents`; 8,500¢ lay-up; each posts once.
-- **Resale.** `sell_machine` nets 3% commission + 15,000¢ transport; for a low-value blade the flat transport is a large fraction of the quote, another reason the used path is unattractive.
-- **Construction value.** Per order the priced NAV benefit is `10% × structure fullResaleValueCents`, independent of hours/fuel/load — the core reason EQ-C1 is Critical.
+- **Exposed** — every stage tool is provider-visible and phase-gated; the
+  machinery domain is a dry-run domain (`DRY_RUN_DOMAINS`) so previews exist.
+- **Reachable** — from opening cash the blade (180,000 new / 90,000 used /
+  4,800/mo) is affordable; the opening structures are at 60–80% condition, so a
+  construct target exists on day 1.
+- **Executed** — the scheduler, machinery tick and Night passes
+  (`applyMachineOdometer`, `runScheduledMaintenance`, `applyMachineLayUp`,
+  `applyMachineColdExposure`, `repossessExpiredLeases`) all iterate
+  `state.machinery.machines`.
+- **Effective** — each stage changes persisted condition/hours/cash/NAV.
+- **Observable** — see Stage 7.
+- **Settled and durable** — one ledger entry per cash event; the dispatcher
+  invariants check every mutation.
+- **Repeatable** — a second crop year allows another construct (if condition
+  < 100), another service, another lay-up/unlay, and a re-buy after sale.
 
-## Repeatability
+## Source-derived year reconciliation (no run result claimed)
 
-- Hours, condition, odometer, lay-up and lease stamps are persisted and recomputed through single-writer helpers (`withRecomputedResale`, `repairMachine`, `applyMachineOdometer`), so a second season has the seams needed to preserve state. **Whether an actual second-year dispatcher run preserves them without a harness fault is not verified** and would require the skipped probe.
+For a new blade bought at 180,000¢:
 
-**Finding(s):** EQ-C1 (Critical), BLF-USED-NAV (Medium); no runtime profitability claim. Back to the [pack index](README.md).
+| Item | Amount | Basis |
+|---|---|---|
+| Purchase | −180,000¢ | catalog price |
+| Construct work (new, 1 acre, blade rate 2.49 ac/h) | ~0.40 engine h, ~2.0 L | `planOperation` + 5 L/h |
+| Fuel | ~−240 to −270¢ | 120¢/L fallback (or delivered price) |
+| Switch trips | 0.5 h + 4 km each | `ATTACH_SWITCH_HOURS` + `SWITCH_TRAVEL_KMH` |
+| Owner labour | 0¢ cash (owner cost 0) | `OWNER_LABOR_COST_CENTS_PER_HOUR` |
+| Service (at 100 h) | `machineMaintenanceCostCents` | dealer quote = round(resale × gain/100), floored at NAV gain |
+| Resale after ~10 h at 99.5% condition | ~134,048¢ | 180,000 × 0.995 × (1 − 0.002) × 0.75 |
+| Structure condition gain (barn at 70% +10 pts) | **+357,143¢** NAV | `applyStructureConstruction` (flat `CONSTRUCT_CONDITION_GAIN_PCT`) |
+| Structure condition gain (machine shed at 70% +10 pts) | **+285,714¢** NAV | same |
+
+Conclusion (source): the blade's own asset economics are negative (25% haircut,
+~−45,000¢ buy/resell spread). The only positive return is the flat structure
+condition grant, which is not proportional to the blade's work. That makes
+technical support real but economic viability conditional on an exploit
+(EQ-C1); the entity cannot be called economically sound until the grant is
+priced by work.
+
+## Technical support vs economics
+
+- **Technical support: yes (source-verified).** Catalog → buy/lease → configure
+  → construct work order → wear/fuel → service/repair → lay-up → observe →
+  resell/NAV forms one continuous loop with registered codes and persisted
+  state.
+- **Economic result: not re-probed.** Source arithmetic shows the construct
+  grant dominates; a fixed-seed 365-day probe is required after the EQ-C1 fix.
+
+## Notes
+
+- No runtime probe was performed; no profit figure from a run is claimed.

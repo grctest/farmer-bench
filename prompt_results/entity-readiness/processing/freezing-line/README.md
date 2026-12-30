@@ -1,33 +1,60 @@
-# Freezing processing line — individual-entity agent-readiness audit
+# Freezing line — FarmBench individual-entity audit
 
-- **Prompt**: `prompts/plan-prompt/processing-04-freezing-line.md`
-- **Entity**: the `freezing` value-added processing line (`Blast freezer`) and its `processed_freezing` lots.
-- **Evidence frame (recorded, not executed)**: seed `1`, `standard` ruleset, default opening scenario, 365-day / 4-phase-day horizon.
-- **Runtime probe**: **not re-probed**. No fixed-seed dispatcher probe was authorized; no `bun test`, check chain, or live model provider was used. Every current claim is **source-verified** from the present working tree. Prior-report text is labelled **historical** and was used only as a lead. Committed artifacts are **committed-artifact** evidence, not proof of today's behavior.
+Audit of the **`freezing`** processing/postharvest line (`Freezing`, 5,600,000¢ capital, 300 kg/day,
+0.97 yield, 180-day shelf life, 1,500¢/kg) for agentic readiness.
 
-## Overall verdict
+Prompt: `prompts/plan-prompt/processing-04-freezing-line.md`.
+Re-derived from current source on 2026-12-29.
 
-**Partially functional.** The single-line end-to-end loop is present and source-reachable: the `freezing` profile is bounded and priced, `build_processing_line` charges 5,600,000¢ from state and appends a NAV-bearing structure with an `ALREADY_INSTALLED` guard, `process_value_added_batch` draws a real raw lot, applies the 0.97 yield, mints a `VAL-LOT-…`/`VAL-BATCH-…` kg lot and ignores caller quantity/price, Night spoilage ages the lot and posts one cash-neutral write-down, and both `sell_direct` and `sell_product` settle at the engine 1,500¢/kg register with a shared spoil/withdrawal gate. Two open High gaps and three lower gaps keep it short of fully functional.
+## Verdict
 
-- **Technical support**: core loop present and source-reachable; 2 High + 2 Medium + 1 Low findings remain.
-- **Economic result**: **not established**. No fixed-seed 365-day run was performed, and the published scripted reference driver does not exercise this line. Source-derived unit arithmetic is positive *conditional on obtaining raw produce lots* (§ Stage 9); this proves neither seed-specific profitability nor a completed-season path.
+**Partially functional** — source-verified: the build → batch → shelf-life → sale → NAV loop is
+implemented end to end for `freezing`, but several correctness gates do not pass (idempotency,
+lot selector, a persisted high-water mark dropped during batch processing, outlet grade parity,
+line-condition gate, stale deadline mirrors). Runtime behaviour was **not re-probed**.
 
-## Stage documents
+- Technical support: core loop present end to end in current source; 13 findings (1 High,
+  5 Medium, 7 Low) — see [findings-and-fixes.md](findings-and-fixes.md).
+- Economic result: **source-derived arithmetic only** — positive contribution margin at the
+  register price, payback ≈ 23 days at full capacity; neither a fixed-seed run nor an
+  entity-profitability claim was made.
 
-| Stage | Document | Verdict |
+## Persona and probe parameters (recorded; no runtime probe executed)
+
+| Parameter | Value | Evidence class |
 |---|---|---|
-| 1. Identity and line profile | [stage-01-identity.md](stage-01-identity.md) | Fully functional |
-| 2. Build and capital | [stage-02-build.md](stage-02-build.md) | Fully functional |
-| 3. Batch processing and lot minting | [stage-03-batch.md](stage-03-batch.md) | Partial |
-| 4. Shelf life and spoilage | [stage-04-spoilage.md](stage-04-spoilage.md) | Fully functional |
-| 5. Sale gate and price authority | [stage-05-sale-gate.md](stage-05-sale-gate.md) | Fully functional |
-| 6. Postharvest interaction | [stage-06-postharvest.md](stage-06-postharvest.md) | Partial |
-| 7. Observation and alerts | [stage-07-observation.md](stage-07-observation.md) | Fully functional |
-| 8. Failure modes and recovery | [stage-08-failures.md](stage-08-failures.md) | Partial |
-| 9. Profit, invariants, repeatability | [stage-09-profit.md](stage-09-profit.md) | Not verifiable |
+| Seed | `1` (fixed) | recorded, not run |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts:236`) | source-verified |
+| Opening scenario | `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) | source-verified |
+| Horizon | 365 days (1,460 ticks, 4 phases/day) | source-verified |
+| Runtime probe | **not executed** (no explicit operator authorization) | — |
 
-A compact cross-stage matrix is in [stages.md](stages.md).
+## Evidence classes
 
-## Findings
+- `source-verified` — read directly from current `src/` and `lat.md/`.
+- `source-derived arithmetic` — computed from published engine constants and catalog data.
+- No `runtime-probed` or `committed-artifact` evidence was produced for this pass.
 
-See [findings-and-fixes.md](findings-and-fixes.md) (5 open findings, ranked) and [verification.md](verification.md) (source files, method, limits, and resolved-since-prior-audit record).
+## Report contents
+
+- [stages.md](stages.md) — stage-by-stage gate summary
+- [stage-01-identity.md](stage-01-identity.md)
+- [stage-02-build.md](stage-02-build.md)
+- [stage-03-batch.md](stage-03-batch.md)
+- [stage-04-spoilage.md](stage-04-spoilage.md)
+- [stage-05-sale-gate.md](stage-05-sale-gate.md)
+- [stage-06-postharvest.md](stage-06-postharvest.md)
+- [stage-07-observation.md](stage-07-observation.md)
+- [stage-08-failures.md](stage-08-failures.md)
+- [stage-09-profit.md](stage-09-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Started at `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, followed the value-added tool
+  group, the engine helpers, the Night caller (`labor-system.ts`), observation, ledger/NAV,
+  and the invariant hub.
+- Verified every named symbol in the prompt against the current tree (see
+  [verification.md](verification.md)).
+- No source, test, catalog, config or `lat.md/` file was modified.

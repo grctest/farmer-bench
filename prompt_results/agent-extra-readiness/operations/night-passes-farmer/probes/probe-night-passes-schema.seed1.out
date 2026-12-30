@@ -1,0 +1,12 @@
+set_automation additionalProperties= false propertyCount= 48
+  keys: action, advisoryOnly, amount, amountCents, animal_id, assetId, cancel, cancelFeeCents, colony_id, contract_id, crop_id, cursor, enabled, field_id, from_day, frostPocketOffsetC, guardianHerdId, guardian_herd_id, herd_id, implement_id, inventoryLotId, kind, limit, loan_id, lot_id, machine_id, nightMove, operator_id, order_id, policy_id, premises_id, product_id, program_id, rainNextTicks, rule_id, rule_type, stop_rule, supplier_id, to_day, triggerCents, triggerPct, verb, withdrawal_ticks, work_order_id, worker_id, year_index, zone_id, dry_run
+  has camelCase ruleType/ruleId/fieldId/herdId: (none)
+buy_automation additionalProperties= false propertyCount= 11
+  keys: action, assetClass, assetId, assetKind, daysLate, kind, linkedId, monthsLate, offFarmHours, verb, dry_run
+  has camelCase ruleType/ruleId/fieldId/herdId: (none)
+service_automation additionalProperties= false propertyCount= 11
+  keys: action, assetClass, assetId, cancelFeeCents, conditions, feeCentsPerUnit, fromDay, read_back, transportCondition, verb, dry_run
+  has camelCase ruleType/ruleId/fieldId/herdId: (none)
+get_automation_status additionalProperties= false propertyCount= 9
+  keys: assetId, days, fromDay, limit, mode, toDay, yearIndex, zone_id, dry_run
+  has camelCase ruleType/ruleId/fieldId/herdId: (none)

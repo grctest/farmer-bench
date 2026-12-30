@@ -1,0 +1,204 @@
+{
+  "seed": "1",
+  "regimesByYear": [
+    {
+      "yearIndex": 0,
+      "regime": "drought"
+    },
+    {
+      "yearIndex": 1,
+      "regime": "neutral"
+    },
+    {
+      "yearIndex": 2,
+      "regime": "wet"
+    },
+    {
+      "yearIndex": 3,
+      "regime": "neutral"
+    },
+    {
+      "yearIndex": 4,
+      "regime": "cool"
+    }
+  ],
+  "year0Recurrence": [
+    {
+      "yearIndex": 0,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 75.16,
+      "maxOutsideRh": 84.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 0,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 71.97,
+      "maxOutsideRh": 84.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 0,
+      "mode": "heat",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 71.97,
+      "maxOutsideRh": 84.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    }
+  ],
+  "year0VentTarget80": {
+    "yearIndex": 0,
+    "mode": "vent",
+    "targetHumidityPct": 80,
+    "maxHumidityPct": 79.33,
+    "maxOutsideRh": 84.8,
+    "daysAboveThreshold": 7,
+    "firstAboveDay": 35
+  },
+  "wetYearRecurrence": [
+    {
+      "yearIndex": 0,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 75.16,
+      "maxOutsideRh": 84.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 0,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 71.97,
+      "maxOutsideRh": 84.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 1,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 77.89,
+      "maxOutsideRh": 86.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 1,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 73.47,
+      "maxOutsideRh": 86.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 2,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 78.94,
+      "maxOutsideRh": 88.6,
+      "daysAboveThreshold": 2,
+      "firstAboveDay": 316
+    },
+    {
+      "yearIndex": 2,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 74.03,
+      "maxOutsideRh": 88.6,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 3,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 77.89,
+      "maxOutsideRh": 86.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 3,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 73.47,
+      "maxOutsideRh": 86.8,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    },
+    {
+      "yearIndex": 4,
+      "mode": "vent",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 78.59,
+      "maxOutsideRh": 88,
+      "daysAboveThreshold": 1,
+      "firstAboveDay": 316
+    },
+    {
+      "yearIndex": 4,
+      "mode": "closed",
+      "targetHumidityPct": 70,
+      "maxHumidityPct": 73.84,
+      "maxOutsideRh": 88,
+      "daysAboveThreshold": 0,
+      "firstAboveDay": null
+    }
+  ],
+  "year0VentHeatCostIfEveryNight": 146000,
+  "year0HeatBillAtSetpoint20": "see probe-mode-night (4800 cents on day 1)",
+  "weatherSourceMismatch": {
+    "differingDays": 365,
+    "first": [
+      {
+        "day": 1,
+        "rawRh": 82.7,
+        "liveRh": 80.9,
+        "rawTMax": 9.6,
+        "liveTMax": 11.6
+      },
+      {
+        "day": 2,
+        "rawRh": 63.6,
+        "liveRh": 61.8,
+        "rawTMax": 10.5,
+        "liveTMax": 12.5
+      },
+      {
+        "day": 3,
+        "rawRh": 71.2,
+        "liveRh": 69.4,
+        "rawTMax": 10.8,
+        "liveTMax": 12.8
+      },
+      {
+        "day": 4,
+        "rawRh": 71.1,
+        "liveRh": 57.3,
+        "rawTMax": 10.5,
+        "liveTMax": 12.5
+      },
+      {
+        "day": 5,
+        "rawRh": 70.3,
+        "liveRh": 68.5,
+        "rawTMax": 8.7,
+        "liveTMax": 10.7
+      }
+    ]
+  },
+  "diseaseFactorExample": {
+    "closedRh90": 1.4152,
+    "ventRh90": 1.061,
+    "ventRh90WithFourReleases": 1,
+    "settlementHeatWithDegreeHours": 1.0041666666666667,
+    "settlementClosedCooldown": 1
+  }
+}

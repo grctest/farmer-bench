@@ -1,55 +1,34 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-**Verdict: Pass with caveats (source-verified).** Each degradation accumulates across ticks
-under explicit clamps and integer head/cash, and no single call can jump to an unbounded outcome.
-The caveat is manure mass, which has no economic or physical cap (only a finite-number check).
+**Verdict: Pass.**
 
-## Trace tuple
+Every degradation term is bounded, accumulates over ticks, and settles in integer head/cents.
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | Repeated `manage_livestock feed/water/treat`, `apply_manure`, `remove_manure`; or simply `end_phase`/`end_day` to let Night run |
-| Registration/availability predicate | `M/A/E` for mutations; Night path unconditional once the livestock system is assembled |
-| Handler | As gate 2 |
-| Engine mutation | `livestock-tick.ts#advanceHerdForTick`; `livestock.ts#updateLivestock`; `livestock-tick-helpers.ts#settleMortality`; `livestock-reserves.ts#conditionDrift`/`#dailyMortality`; `livestock-disease.ts#advanceHerdDisease`; `livestock-cohorts.ts#withinHerdIncidencePct`/`#advanceAnimalsSeir` |
-| Scheduler/Night caller | Livestock system each tick; 4 ticks/day |
-| Persisted state | `healthPct`, `conditionScore`, `tickMortalityDebt`, `disease.withinHerdPrevalencePct`, `disease.severity`, `individuals[].healthStatus`, `manureKg`, `feedReserveKg`, `waterReserveL`
-| Observation/alert | Health/condition trend in `get_herd_status`; `HERD_PREVALENCE` notice when prevalence rises; `HERD_ATTRITION`; BCS history alert |
-| Recovery action | Interrupt the accumulation with feed/water/treat/clean; some residual history stays (BCS history, treatment precision, pen history) |
-| Buyer/disposal outlet | Terminal value is written down by mortality and priced at sale |
-| Ledger/NAV settlement | Mortality write-down `livestockWriteOffEntries`; sale book-value settlement; feed expense as reserve is consumed |
-| Source and evidence class | Symbols above; **source-verified** |
+| Degradation | Progression and clamp | Symbol | Evidence |
+|---|---|---|---|
+| Ration completeness | `outputMultiplier`: complete 1.0, substitute-only 0.7, incomplete 0.45 (feedlot required `cattle-grain` + `hay`, substitute `silage`) applied to `gainMultiplier` nightly | `evaluateRation`, `herdDiscipline` | `source-verified` |
+| Abrupt switch | `RATION_TRANSITION_DAYS = 7`; `healthPenaltyPerDay = 0.6` while `elapsed < 7` | `rationSwitchPenalty` | `source-verified` |
+| Phase discipline | `cattlePhaseGainFactor` 1.0 / 0.8 / 0.6 by `cattlePhaseForAgeDays(daysSinceBirth)` | `cattlePhaseForAgeDays`, `cattlePhaseGainFactor` | `source-verified` |
+| Feed conversion | `feedConversionAtWeight('feedlot', kg)` from `SPECIES_GROWTH_CURVES.feedlot` (FCR 6, market 650 kg) | `feedConversionAtWeight` | `source-verified` |
+| Under/over-weight | `dailyMortality` adds condition, disease and water terms; head loss is integer | `dailyMortality` | `source-verified` |
+| Condition drift | `conditionDrift` / `CONDITION_FALLING_SLOPE = -0.05`; `healthPct` clamped 0..100 | `conditionDrift`, `herdSufficiency` | `source-verified` |
+| Pen density | `overstock` is 0 below 85% of 60 head (51), then up to 2.0 at 100%; adds to `stressLoad` and crowding mortality | `advanceHerdForTick`, `dailyMortality` | `source-verified` |
+| Thermal | `heatIntakeFactor` floors at `HEAT_INTAKE_FLOOR = 0.7`; `thermalLoadMultiplier` clamps 0.75..1.25; mortality rises above 32 °C | `heatIntakeFactor`, `thermalBandsForDay`, `mitigateThermalLoad` | `source-verified` |
+| BRD spread | `withinHerdIncidencePct` caps at `WITHIN_HERD_INCIDENCE_CAP_PCT = 2` percentage points/night; prevalence clamped 0..100; `WITHIN_HERD_CONTACT_CAP = 2` | `withinHerdIncidencePct`, `advanceHerdDisease` | `source-verified` |
+| Withdrawal | `withdrawalTicksRemaining = max(0, startedTick + withdrawalTicks - currentTick)`; overdose ×1.5 label days | `withdrawalTicksRemaining`, `assessTreatmentPrecision` | `source-verified` |
+| Manure | `penManureKgPerDay = head * 20 * captureShare`; `manureKg` accrues bounded; `remove_manure` clears what `manureHandlingEconomics` prices | `penManureKgPerDay`, `removeManureLivestock` | `source-verified` |
+| Ammonia | capped at `AMMONIA_PPM_CAP = 50`; health debit `0.5` and mortality `0.0002` above 25 ppm | `ammoniaPpmForHerd` | `source-verified` |
+| Incident (fire/spill) | `consumeHerdIncidentTick` caps grade write-down at 0.5, decays 25%, max 8 history entries | `consumeHerdIncidentTick`, `applyHerdIncidentTick` | `source-verified` |
 
-## Published clamps
+## Bounding notes
 
-| Quantity | Clamp | Symbol |
-|---|---|---|
-| Health | 0..100 | `adjustedHealthPct`, `updateLivestock` |
-| Condition | 1..5 | `conditionDrift`, `bodyConditionScore` |
-| Within-herd prevalence | 0..100 | `boundedPrevalencePct` |
-| Within-herd incidence | 2 points/night | `WITHIN_HERD_INCIDENCE_CAP_PCT` |
-| Within-herd mortality | 0.0005/night | `WITHIN_HERD_MORTALITY_CAP` |
-| Mortality debt | -0.999..0.999, integer head drained | `settleMortality` |
-| Heat intake | floor 0.35, max 1 | `heatIntakeFactor` |
-| Thermal load multiplier | 0.75..1.25 | `advanceHerdForTick` |
-| Mortality rate | 0..1 | `dailyMortality`, `updateLivestock` |
-| Head | non-negative safe integer | `updateLivestock` |
-
-## Progression (source-derived)
-
-- 10 kg/head/day at FCR 6 gives ~1.667 kg gain/day; 380 kg to the 650 kg cap needs ~162 days,
-  inside the 4-6 month cycle. Gain is `min(feedGain, cohortGrowthPotentialKg)` x
-  `discipline.gainMultiplier`, so a short ration lowers gain rather than overshooting.
-- A water shortfall of 50% adds ~0.0175 mortality/day plus condition/health drift; over weeks this
-  crosses integer head through the debt accumulator.
-- BRD prevalence grows by capped incidence and decays 10% per night; the herd's active-disease
-  severity decays 0.01/night but a rising pen prevalence keeps a prevalence-only disease alive.
-
-## Caveats
-
-- `manureKg` is unbounded: `updateLivestock` adds `head x 5 kg` per tick with no ceiling (60 head =
-  1,200 kg/day, ~438 t/year). Only `Number.isFinite` is enforced. This is bounded arithmetic, not
-  a bounded physical quantity.
-- Condition drift is applied only when `group.conditionScore` is defined; an unseeded herd gets
-  the tick's `conditionScore` from `herdSufficiency`, so it is defined after the first tick.
-- No runtime was run, so the numbers above are derivations from constants, not observed values.
+- Integer head/cash: `dailyMortality` returns an integer `headLost`; all ledger amounts are
+  `Math.round` integer cents (`postLedgerEntry`).
+- Year boundary: `daysRemaining` decrements daily and disease clears at 0; `conditionScore`,
+  `avgWeightKg`, `healthPct`, `manureKg`, `treatments` and `quarantine` are not reset by
+  `advanceHerdForTick` at day 365 (gate 5).
+- No path mints negative prices; `applyLateSaleDiscountCents` floors at 0. It is unarmed for
+  feedlot (F-02).
+- The `overstock` band only starts above 85% of the cap, so a pen at 51-60 head pays
+  crowding while a pen at 48 does not; the welfare space score has its own steps at
+  0.6/0.85/1.0.

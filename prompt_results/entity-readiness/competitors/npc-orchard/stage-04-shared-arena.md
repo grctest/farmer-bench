@@ -1,68 +1,47 @@
-# Stage 4 - Shared arena
+# Stage 4 — Shared arena
 
-Fixed config: seed `audit-npc-orchard-2026`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is not re-probed.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
-Question: does `shareArenaCapacity` (and the rest of the arena) make the competitor's contractor and elevator use genuinely reduce the agent's available capacity, and does the arena move market basis?
+Scope: `shareArenaCapacity` makes the competitor's contractor and elevator use genuinely reduce the agent's available capacity.
 
-## Evidence matrix
+## Evidence configuration
 
-| Gate | Evidence | Class | Verdict |
+- Seed (for any follow-up): `orchard-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `createRun({ seed: 'orchard-audit-2026' })`, standard opening catalog
+- Horizon: 365 days / 1,460 ticks
+- Runtime probe: not run
+
+## Pass/fail gates
+
+| Gate | Requirement | Current evidence | Result |
 |---|---|---|---|
-| Exposed | `shareArenaCapacity`, `clearSharedMarket`, `relativeNavRanking` in `src/farmbench/runner/competitors.ts`; `competitorQueueBuForDay` in `src/farmbench/tools/registry/logistics.ts`; `npcCapacityNavAdjustmentCents` in `src/farmbench/engine/scoring.ts` | source-verified | pass |
-| Reachable | `get_competitors` calls all three runner helpers; `schedule_delivery` / `haul_load` / `sell_spot scheduleHaul` call the elevator queue; `scoreFarmRun` calls the NAV adjustment | source-verified | pass |
-| Executed | Each path runs when its tool runs; no path throws for the default catalog | source-verified | pass |
-| Effective - elevator | NPC booked is charged to every delivery band; the shared elevator is at 100% occupancy so within-window bookings are refused | source-verified (arithmetic) | partial (a gate exists, but saturated and mis-scoped) |
-| Effective - contractor | Arena share is applied **only** in the `get_competitors` readout; `hire_contractor`/`bookContractor`/`customJobFieldEffect` never read it | source-verified | **fail** |
-| Effective - market basis | `clearSharedMarket` output is returned by `get_competitors` and consumed by nothing; no market or settlement path reads the arena | source-verified | **fail** |
-| Effective - broker | Broker capacity is not modelled at all (`brokerCapacityStatus` in the web client says so) | source-verified | **fail** |
-| Effective - farm NAV | Slot occupancy books a -20 bps adjustment on both opening and terminal NAV | source-verified | partial (see NO-10) |
-| Observable | `get_competitors` publishes capacity, clearing and relative rows; `get_elevator_slots` publishes slots | source-verified | pass |
-| Settled | Farm reservations mirror bookings in the slot window; stale reservations survive (NO-11) | source-verified | partial |
+| Contractor capacity | Competitor contractor shares reduce the agent's bookable crew-days | `npcContractorSharePct` sums the roster; `contractorContext` passes that share to `contractorAdjustedRemainingPct`; `hire_contractor` uses `contractorAvailableCrewDays` before booking. `source-verified` | Pass |
+| Elevator capacity | Competitor bookings reduce the agent's bookable elevator slots | `competitorElevatorQueueUnits` and `elevatorSlots` populate the shared slots; `schedule_delivery` and `scheduleHaulBooking` compare `booked + npcBooked + bushels` against capacity. `source-verified` | Pass |
+| Shared market clearing | NPC acres and demand change the agent's realised market basis | `clearSharedMarket` is a pure, `projection: true` function called only by `get_competitors`; no market-system or settlement module calls it. `source-verified` | Fail (NO-09) |
+| One capacity authority | All public surfaces quote the same remaining capacity | `get_shared_market`'s top-level `contractorCapacity` block omits `npcBookedSharePct` while its nested `contractor.weeks` block includes it. `source-verified` | Fail (NO-10) |
+| Honest allocation | Per-owner elevator bookings reconcile to the shared pooled slot | `elevatorSlots` publishes raw per-owner shares (sum 6,000 bu) while the pooled `bookedUnits` is capped at 4,000 bu. `source-verified` | Fail (NO-12) |
+| Destination isolation | Non-elevator deliveries do not consume or appear in the shared elevator slot | The daily refresh aggregates every `delivery` row without checking destination; one haul path calls `withFarmSlotReservation` without `dest`. `source-verified` | Fail (NO-13) |
 
-## Full trace
+## Complete trace
 
-| Step | Public surface | Catalog row | Handler / symbol | Engine mutation | Observation | Ledger / NAV effect | Evidence class |
+| Public tool / action | Catalog row | Handler | Engine mutation | Observation | Ledger / NAV effect | Exact source symbol(s) | Evidence class |
 |---|---|---|---|---|---|---|---|
-| Elevator booking | `schedule_delivery` | all rows | `src/farmbench/tools/registry/logistics.ts#schedule_delivery` -> `competitorQueueBuForDay`, `receivingCapacityBu` | none on failure; on success adds `scheduled` delivery + `withFarmSlotReservation` | `SLOT_FULL` data (`npcBookedBu`, `capacityBu`) or `OK` item | none | source-verified |
-| Elevator haul | `haul_load` | - | `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` -> `bookedDeliveryBu`, `competitorQueueBuForDay`, `unifiedQueueIdleCostCents` | requires a same-day farm booking; charges freight/queue | queue wait and idle cost | cash: freight + idle cost | source-verified |
-| Spot sale | `sell_spot` (`scheduleHaul: true`) | - | `logistics.ts#scheduleHaulBooking` (same gate) | as above | as above | as above | source-verified |
-| Contractor hire | `hire_contractor` | - | `src/farmbench/tools/registry/machinery/hire-contractor.ts#contractorContext` -> `contractor-capacity.ts#bookContractor` | reads `state.scheduled` contractor bookings only | week quote, `nextAvailableWeek` | cash: locked contractor cost | source-verified |
-| Custom job | `settle_custom_job` (custom work) | - | `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect` -> `bookContractor({ seed: 'farmbench', ... })` | no arena read; result `contractorCapacityPct` is data only | result data | cash: net job revenue | source-verified |
-| Repair cover | `manage_shop` | - | `src/farmbench/engine/shop.ts#replacementPoolCrewDays` | reads `state.contractorCapacityPct` (never written) | quote | cash: hire fee | source-verified |
-| Capacity readout | `get_competitors` | all rows | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` -> `shareArenaCapacity` | none (read-only) | `sharedCapacity`, `contractorCapacity[].remainingCapacityPct = round(quote * farmShare/100)` | none | source-verified |
-| Market clearing | `get_competitors` | all rows | `advanced-systems.ts#competitorsTool` -> `clearSharedMarket` | none | `sharedMarketClearing` (`totalNpcSupplyBu`, `localBasisCents`, `priceCents`, `farmAllocationBu`) | none | source-verified |
-| Shared market tool | `get_shared_market` | all rows | `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` | none | `contractorSource: 'npc_arena'` + seeded-market quotes | none | source-verified |
-| NAV adjustment | scoring (`scoreFarmRun`) | - | `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents` -> `withNpcCapacityAdjustment` | writes into the score breakdown `environmentalQuality` bucket and `total` | score card / leaderboard row | farm NAV: `-round(NAV*20/10000)` on every basis | source-verified |
+| `hire_contractor` | `npc-orchard` has 20% contractor capacity; roster sum is 120% | `hireContractorToolEntry` → `contractorContext` → `contractorAvailableCrewDays` → `contractorAdjustedRemainingPct` | Booking adds a contractor row to `state.scheduled`; a refused call returns `CONTRACTOR_UNAVAILABLE` | Result/refusal and later `get_contractor_market`/`get_competitors` expose remaining capacity | Booking charges the contractor rate and creates an obligation/ledger effect through the existing contractor path | `src/farmbench/tools/registry/machinery/hire-contractor.ts#contractorContext` (lines 166-184), `#hireContractorToolEntry` (lines 231-650), `src/farmbench/engine/contractor-capacity.ts#contractorAdjustedRemainingPct` (lines 481-498), `#contractorAvailableCrewDays` (lines 504-517), `src/farmbench/engine/competitor-arena.ts#npcContractorSharePct` (lines 81-94) | `source-verified` |
+| `schedule_delivery` / `haul_load` | Same row contributes to the shared elevator roster | `schedule_delivery`; `scheduleHaulBooking`; `competitorQueueBuForDay` | Accepted booking appends a `delivery` row and increments mirrored `farmBookedUnits`; over-capacity returns `SLOT_FULL` | `get_elevator_slots` and observation's `elevator` slice expose capacity, booked, farm booked and available units | A refused booking has no cash effect; a refused or accepted host channel does not itself create a market-price effect | `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay` (lines 305-332), `#schedule_delivery` (lines 1368-1480), `#scheduleHaulBooking` (lines 650-844), `#withFarmSlotReservation` (lines 341-371) | `source-verified` |
+| `get_shared_market` | Same row | `invokeE2` → `sharedMarketReport` | Read-only | Returns arena summary, competitor rows and contractor capacity blocks | Read-only | `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` (lines 964-1067), `#invokeE2` (lines 1347-1375) | `source-verified` |
+| `get_competitors` | Same row | `competitorsTool` → `shareArenaCapacity`, `clearSharedMarket`, `relativeNavRanking` | Read-only | Returns `sharedCapacity`, `sharedMarketClearing`, `relativeNavRows`, per-service contractor rows | Read-only | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (lines 3061-3206), `src/farmbench/runner/competitors.ts#shareArenaCapacity` (lines 234-268), `#clearSharedMarket` (lines 172-216) | `source-verified` |
+| `get_elevator_slots` | Same row | `invokeE2` → `elevatorSlotReport` | Read-only | Returns rolling slot rows, booked/capacity totals and available units | Read-only; the value is advisory to the booking gate | `src/farmbench/tools/registry/foundation.ts#elevatorSlotReport` (lines 1070-1094), `src/farmbench/engine/observe-views.ts` lines 2845-2904 | `source-verified` |
 
-## Source-derived arithmetic (default catalog)
+## Source-derived capacity arithmetic
 
-Elevator occupancy per slot:
+For the shipped four-row roster, the contractor shares total 120% (35 + 20 + 55 + 10). With a farm base of 100%, `npcContractorSharePct` returns 120 / 220 = 54.55%, so `contractorAdjustedRemainingPct` multiplies the base capacity by 45.45%. Removing `npc-orchard` would leave 100% NPC share, giving 50% farm share; the orchard row therefore contributes the remaining 4.55 percentage points of contractor contention in the full roster.
 
-| Owner | Contractor % | Booked units |
-|---|---|---|
-| npc-hansen | 35 | 1,750 |
-| npc-orchard | 20 | 1,000 |
-| npc-prairie | 55 | 2,750 |
-| npc-willow | 10 | 500 |
-| **Total** | **120** | **6,000 -> capped 5,000** |
+For the elevator, the per-owner shares total 6,000 bu/day (1,750 + 1,000 + 2,750 + 500) and the farm reserve is `floor(5,000 / 5) = 1,000`, so `competitorElevatorQueueUnits` caps the pooled NPC booking at 4,000 bu/day. Removing the orchard row yields 5,000 owner bu and a reserve of 1,250, which raises the farm's remaining allowance from 1,000 to 1,250 bu/day. This is real volume contention, not a decorative display.
 
-- Per slot `bookedUnits = min(5000, 6000) = 5000`; 7 slots -> 35,000 capacity and 35,000 booked.
-- **Removing `npc-orchard`: 5,000 -> still capped at 5,000.** Its elevator demand has zero marginal effect.
-- `spot_elevator`/`elevator` receiving capacity is 5,000 bu/day (`grain-handling/receiving.json`), so the farm's free capacity is 0 and `schedule_delivery` returns `SLOT_FULL` for any positive quantity within the 7-day window.
-- The same 5,000 NPC queue is subtracted from **every** buyer band - `coop_contract` (6,000), `processor` (8,000), `feed_mill` (6,000), `food_hub` (4,000), `direct_csa` (2,000) - although the NPCs deliver only to the one shared elevator id. `food_hub` and `direct_csa` are fully blocked, the others lose 5,000 bu/day of headroom.
-- The next-available-day search can land on day+8, just outside the 7-day window, where `npcBooked` is 0. The elevator is therefore not absolutely unusable, but the whole current window is.
-- Committed tests expect `schedule_delivery` with 100 bu (`tests/unit/contractmarket-fixes-elevator-slots.test.ts`, `tests/unit/entity-readiness/workers-elevator-buyer.test.ts`) and 2,500 bu (`workers-neighbour-farmer.test.ts` NF-06) to return `OK` while NPC occupancy is positive, while `tests/standing-pricing.test.ts` asserts `bookedUnits === 5000`. Those expectations cannot all hold under the current pooled-cap arithmetic; the discrepancy is recorded as committed-artifact evidence, not resolved by running tests (NO-07).
+However, the shared-market half is not settlement-effective: `clearSharedMarket` returns `projection: true` and has no production caller outside `get_competitors`. No `sell_spot`, `settle_elevator`, `stepMarketPrices` or `createMarketSystem` path consumes its `totalNpcSupplyBu`, `localBasisCents` or `priceCents` (NO-09). Thus `npc-orchard`'s acres affect contractor and elevator gates but not the agent's realised grain basis.
 
-Contractor share: farm base is `state.contractorCapacityPct ?? 100`. No engine writer ever sets `state.contractorCapacityPct` (only reads and result payloads reference it), so the base is always 100 in a run: farm share = 100/(100+120) = **45.45%** (50% without the orchard). This number reaches only the `get_competitors` display; `get_shared_market` prints the unshared seeded-market quotes while still labelling `contractorSource: 'npc_arena'`.
+## Result
 
-Market clearing: `totalNpcSupplyBu = round(2000 ac * 0.12) = 240 bu/day` (218 without the orchard). At farm supply 10,000 bu and base price 500c the basis impact is `min(5, 10240/10000*0.5) = 0.512%`, i.e. -3c; without the orchard it is also -3c after rounding. The orchard's marginal basis effect is zero at this resolution, and none of it is applied to a real quote anyway.
+The contractor gate and elevator gate are genuinely reduced by the competitor roster, but the shared market is only a read-only projection, one public contractor report disagrees with the live gate, and per-owner/farm-delivery slot accounting is inconsistent (NO-09, NO-10, NO-12, NO-13). **Stage 4 is partially functional.**
 
-NAV adjustment: occupancy = 35,000/35,000 = 1 -> 20 bps -> `-round(NAV*0.002)` on opening and terminal, both bases. With the committed opening NAV 35,110,638c that is -70,221c. Because the same factor applies at both ends, profit is scaled by 0.998 rather than charged a cost.
-
-## Notes
-
-- The elevator gate is real but saturated and destination-blind (NO-07); the contractor share and market clearing are readouts only (NO-08, NO-09); the NAV adjustment is constant and missing from the producer registry (NO-10); the reservation mirror drifts (NO-11); the declared opt-out `CreateRunOptions.competitors` is ignored (NO-12); slot `ownerId` is a rotation label (NO-13).
-- The web client states broker capacity is not modelled, and the basis panel prints `BASIS_ATTRIBUTION_NOTE` ("Attribution not reported...").
-- No ledger entry is posted by the arena itself. The only cash effects near the arena are ordinary logistics/contractor charges that the arena gates or prices.
-
-**Verdict: Partially functional.** The elevator gate and the NAV adjustment are effective (though saturated / constant); contractor, labour, market basis and broker capacity are not.

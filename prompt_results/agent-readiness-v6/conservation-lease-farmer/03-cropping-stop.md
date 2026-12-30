@@ -1,36 +1,63 @@
 # Stage 3 — Cropping stop
 
-**Stage verdict:** **Partially functional — one High open finding (F-02).** Full-acre conservation easements do stop agronomy and planting through `field.enterpriseUse`. **Partial-acre easements do not**: `enterpriseUse` is stamped only when every acre is committed, and the acres-based gate that would protect the remaining acres has no live tool caller. Hunting leases correctly impose no conservation restriction.
+## Verdict
+
+**Partially functional** (source-verified). A full-field conservation easement
+sets `field.enterpriseUse='conservation_easement'` and stops agronomy
+development; planting, energy conversion, perennial-block establishment, pond
+construction, contractor planting and livestock-enterprise paths check
+`enterpriseUse`. Hunting leases do **not** set the flag and leave cropping
+untouched. A **partial-acre** conservation easement does not stamp
+`enterpriseUse`, so the entire field continues to develop, plant and harvest at
+full acreage (CF-01). The harvest path has no `enterpriseUse` gate at all (CF-05).
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| `enterpriseUse` stamped only for full commitment | `enrollLandEnterprise` lines 276-292: `const committed = croppingAcresForLandEnterprise({acres: candidate.acres, enrolledAcres}) <= 0` gates `enterpriseUse: 'conservation_easement'` | source-verified |
-| `croppingAcresForLandEnterprise` subtracts committed acres | `land-enterprises.ts#croppingAcresForLandEnterprise` = `max(0, field.acres - (field.enrolledAcres ?? 0))` | source-verified |
-| Agronomy skips a fully committed field | `src/farmbench/engine/agronomy.ts#cropFullyCommittedForField`: `field.enterpriseUse !== undefined && croppingAcresForLandEnterprise(field) <= 0`; used at agronomy tick lines 1334 and 2094 | source-verified |
-| Planting handler refuses `enterpriseUse` fields | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` line 678 → `PRECONDITION_FAILED` with `enablingTool: 'terminate_land_enterprise'` | source-verified |
-| Contractor/hire and perennial paths also check `enterpriseUse` | `registry/machinery/hire-contractor.ts` lines 294-302; `engine/perennial-blocks.ts` line 427; `engine/animal-enterprises.ts` line 321 | source-verified |
-| Acres-based gate exists but is **never wired** | `src/farmbench/engine/zone-fanout.ts#rejectOversizedCroppingOrder` (`ACRES_EXCEED_CROPPABLE`, `enablingTool: 'terminate_land_enterprise'`) is called only inside `planPlantFanout` (line 202) and `planHarvestFanout` (line 281), each guarded by `input.croppingAcresField !== undefined`; the live tool call sites (`registry-work-order-planting.ts:1946`, `registry-work-order-harvest.ts:700`) never pass `croppingAcresField` | source-verified |
-| `croppingFractionForField` has no live caller | defined at `agronomy.ts:1233`, no references elsewhere in `src/` | source-verified |
-| Hunting lease does not set `enterpriseUse` | `LAND_ENTERPRISES.hunting_lease.restrictsCropping === false`; `enrollLandEnterprise` leaves `fields` untouched for non-restricting kinds | source-verified |
-| Prior audit F2 "partial-acre enrolled acres remain croppable" | historical finding; confirmed open at current symbols | historical → confirmed open |
+| Gate | Tool / action | Registration / availability | Handler → engine mutation | Night caller | Persisted / invariant | Observation / ledger | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Set restriction | `enroll_land_enterprise` | order 158, `M/A/E` | `enrollLandEnterprise`: `committed = croppingAcresForLandEnterprise({acres, enrolledAcres}) <= 0`; sets `enterpriseUse` only for `restrictsCropping` and `committed` | — | `field.enterpriseUse`, `field.enrolledAcres` | status view `enrolledAcresByField` | `enrollLandEnterprise` (`land-enterprises.ts:307-323`) | source-verified |
+| Agronomy skip | tick system | always registered (`createStandardSystems`) | `createAgronomySystem` field map returns the field untouched when `field.energyUse !== undefined \|\| cropFullyCommittedForField(field) \|\| pondFieldIds.has(...) \|\| conservationFieldIds.has(...)` | every tick, both day phases and night | field unchanged | — | `cropFullyCommittedForField` (`agronomy.ts:1271`), tick gate (`agronomy.ts:1364-1367`) | source-verified |
+| Zoned agronomy skip | tick system | zone path | second guard uses the same `cropFullyCommittedForField`; croppable zone ids from `croppingAcresZoneIds` | every tick | zone rows only advanced if inside croppable set | — | `agronomy.ts:2125-2145` | source-verified |
+| Whole-field planting gate | `plant_field` (`createPlantingWorkOrder`) | `field_work`, `M/A/E` | rejects `enterpriseUse !== undefined` with `PRECONDITION_FAILED`, `enablingTool:'terminate_land_enterprise'`; then requires `acres === field.acres` | — | no order created | — | `createPlantingWorkOrder` (`registry-work-order-planting.ts:685-697`, `977-985`) | source-verified |
+| Zoned planting gate | `plant_field` zoned path | same | calls `planPlantFanout` **without** `croppingAcresField`; no `enrolledAcres` check | — | — | — | `registry-work-order-planting.ts:2007`; `planPlantFanout` (`zone-fanout.ts:192`) | source-verified |
+| Harvest gate | `harvest_field` | `field_work` | no `enterpriseUse` or `enrolledAcres` check anywhere | — | — | — | `registry-work-order-harvest.ts:585`; grep of `enterpriseUse` in harvest/ops | source-verified |
+| Hunting lease | `enroll_land_enterprise` | same | `restrictsCropping:false` → field map skipped, no `enterpriseUse`, no `enrolledAcres`; agronomy and planting run normally | — | — | — | `LAND_ENTERPRISES.hunting_lease` (`land-enterprises.ts:69-77`), `enrollLandEnterprise:307` | source-verified |
+| Other enterprises | finance/conversion/perennial/pond | `M/A/E` | block `enterpriseUse` in `diversified-enterprises.ts:849`, `perennial-blocks.ts:426`, `animal-enterprises.ts:397`, `hire-contractor.ts:326` | — | — | — | `convertFieldToEnergy`, `establishPerennialBlock`, `createFishPond` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action and exact schema:** no dedicated "stop cropping" tool. The relevant public verbs are `enroll_land_enterprise` (`fieldId`/`field_id`, `kind`, `acres` — stage 02) and the existing `plant_field`/`harvest_field` work-order tools (see `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts`). `ACRES_EXCEED_CROPPABLE` is a result code in `zone-fanout.ts#CroppingAcreGateResult`, not a tool action.
-- **Registration and availability predicate:** `enroll_land_enterprise` is registered once (stage 02). Planting/harvest tools are registered in `field_work`; their availability is unaffected by land-enterprise state.
-- **Handler / engine mutation:** `enrollLandEnterprise` mutates `field.enrolledAcres` always (for both kinds? **no** — only for `restrictsCropping` kinds; hunting leases leave fields untouched) and `field.enterpriseUse` only when `croppingAcresForLandEnterprise(...) <= 0`. Agronomy skip is in `createAgronomySystem.run` via `cropFullyCommittedForField`.
-- **Scheduler / Night caller:** agronomy runs on the standard system set (`systems.ts#createStandardSystems`, always included). Work orders bind through the scheduler; the acres gate is in the fan-out helper, not the work-order binder.
-- **Persisted state and invariants:** `field.enrolledAcres`, `field.enterpriseUse` (declared in `src/farmbench/engine/state/field-state.ts` lines 120 and 237 and re-declared in `land-enterprises.ts` module augmentation). `assertLandEnterpriseState` does **not** check `field.enrolledAcres` against `enterpriseUse` consistency.
-- **Observation / alert:** `landEnterpriseStatusView.enrolledAcresByField` publishes `enrolledAcres` and `croppableAcres`; the planting refusal names `terminate_land_enterprise` as the enabling tool. No alert warns that enrolled acres are still being cropped in the partial case.
-- **Ledger / NAV settlement:** unchanged from stage 02 — the payment posts once; enrolled acres are not a separate NAV asset.
-- **Exact source symbols:** `land-enterprises.ts#enrollLandEnterprise`, `#croppingAcresForLandEnterprise`, `#croppingAcresZoneIds`; `agronomy.ts#cropFullyCommittedForField`, `#croppingFractionForField`, `#createAgronomySystem`; `zone-fanout.ts#rejectOversizedCroppingOrder`, `#planPlantFanout`, `#planHarvestFanout`; `registry-work-order-planting.ts#createPlantingWorkOrder`.
+1. `enrollLandEnterprise` computes `enrolledAcres` and, only when
+   `profile.restrictsCropping && croppingAcresForLandEnterprise(...) <= 0`,
+   writes `enterpriseUse: 'conservation_easement'`.
+2. The full-field condition is `cropFullyCommittedForField(field)` =
+   `field.enterpriseUse !== undefined && croppingAcresForLandEnterprise(field) <= 0`.
+   The agronomy tick returns early on it in both the whole-field and zoned
+   passes, so no GDD, soil flux, pest pressure or quality update runs.
+3. The whole-field planting tool rejects any `field.enterpriseUse !== undefined`.
+   Because a partial easement leaves `enterpriseUse` undefined, the whole field
+   plants, and `acres === field.acres` is enforced, so the field's full acreage
+   enters production while the agent is paid on the enrolled acres.
+4. The registry helper `rejectOversizedCroppingOrder` /
+   `planPlantFanout({..., croppingAcresField})` exists but has **no live caller**
+   from the planting or harvest tool. `croppingFractionForField` is also called
+   only from tests. The zoned agronomy pass uses `croppingAcresZoneIds`, but the
+   field-level whole-field crop stand is never scaled by the croppable fraction.
+5. The harvest tool has no `enterpriseUse` gate, so a stand that was planted
+   before enrollment (or a partial-enrollment field) still harvests.
 
-## Checks
+## Gaps
 
-- **Full-acre conservation:** pass — `enterpriseUse` set; agronomy skip and plant refusal both fire.
-- **Partial-acre conservation:** **fail (F-02)** — `enterpriseUse` absent; agronomy advances the whole field; plant and harvest tools do not gate acres; `croppingFractionForField` is dead; `rejectOversizedCroppingOrder` is unreachable from any tool. The agent collects easement rent on acres it can still crop and harvest.
-- **Hunting lease restriction:** correctly absent (by design, `restrictsCropping: false`); no silent conservation flag.
-- **Existing crop at mid-year full enrollment:** full commitment stops development of the standing crop (the field is skipped wholesale rather than scaled) — a consequence of the same whole-field flag design; reported as part of F-02's fix scope.
-- No runtime probe was performed.
+- **CF-01 (High)**: partial-acre enrollment leaves the whole field croppable,
+  developable and harvestable. The status read advertises `croppableAcres =
+  acres - enrolledAcres` while the planting path never checks it. Fix: make
+  `enrolledAcres` the stand acreage basis (scale planted/harvested acres or
+  refuse orders above croppable acres) and gate harvest on it; or reject partial
+  enrollments outright with a clear code.
+- **CF-05 (Medium)**: enroll does not check for a standing crop / pending crop
+  orders, and harvest does not check `enterpriseUse`; an agent can plant, enroll,
+  then harvest. Fix: refuse enrollment when `field.cropStand !== undefined` or a
+  live crop order exists, and gate harvest on `enterpriseUse`/`enrolledAcres`.
+- **CF-09 (Low)**: `croppingFractionForField`, `rejectOversizedCroppingOrder`,
+  `zonesWithinCroppingAcres` and the `croppingAcresField` parameter of
+  `planPlantFanout` have no production caller (tests only).
+- Runtime probe: not performed.

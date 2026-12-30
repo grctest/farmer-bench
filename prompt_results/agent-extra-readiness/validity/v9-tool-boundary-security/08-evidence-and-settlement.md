@@ -1,121 +1,67 @@
-# 08 · Evidence and settlement: self-check, collect, publish, release
+# 08 Evidence and settlement
 
-## What the docs say
+## Scope
 
-`lat.md/validity.md#Publication and validity` (line 75):
-`scripts/release.ts#RELEASE_COMMANDS` runs validity gates before golden and
-stops on failure, and `scripts/validity-gates.ts#runSelfCheck` includes
-`release.publishable` in its pass decision.
-`lat.md/scripts-and-tooling.md#Catalog and methodology` (line 53): the validity
-CLI "fails closed on any missing evidence section".
+Does a stub V9 record get rejected and a real boundary breach block release, or is V9 cosmetic?
 
-## The three evidence paths
+## Observed: the release scripts
 
-### `--self-check` (`scripts/validity-gates.ts:335-431`)
+### `bun run validity:gates -- --self-check` (seed-independent, `probes/validity-gates-selfcheck.out`)
 
-- Collects V6/V7/V9/V13 evidence and runs harnesses
-  (`metamorphic`, `exploits`, `frontierExploits`, `dominance`, `performance`,
-  `performanceProfile`, `rulesetParity`).
-- The V9 secret scan uses `secretScanInputFromArgs(options.args)` - so
-  `--secret`/`--public-payload` *are* honoured here (`validity-gates.ts:370-380`).
-- The production verifier is created with `productionInputFromArgs([])`
-  (`validity-gates.ts:391-394`), i.e. it ignores even `--season-seed` supplied
-  to the command.
-- `release = validityReleaseReport(evidence, production.verifiers)` and
-  `pass = harnessPass && release.publishable && verifiersSatisfied && baseline`.
-- **`release.publishable` is always false**: the evidence contains no V1-V5 or
-  V8 section (`buildValidityEvidence` omits absent inputs,
-  `src/farmbench/validity/evidence.ts:116-184`), and every missing gate fails.
-  So `--self-check` always exits 1, no matter how healthy the harnesses are
-  (M-1).
+- wall time 20m09s (dominated by the 20,000-example nightly sweep); exit `1`.
+- `capabilities`: `{ declaredToolsOnly: true, forbiddenCapabilities: [], exposedSecrets: [], pass: true }`.
+- V9 result: `pass: true`, `declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)`.
+- Other gates: V6, V7, V9, V11 pass; V1–V5, V8, V13 fail; `harnessPass: false` (performance `tick: 3695ms > 50ms`); `releasePublishable: false`.
+- Because the run supplies no `--secret`/`--public-payload`, V9's pass is sourced from an empty secret scan and a tautological boundary.
 
-### `--collect` (`validity-gates.ts:588-709`)
+### `bun run validity:gates -- --collect` (`probes/validity-gates-collect.out`)
 
-- Builds V6/V7/V9 from deterministic harnesses plus optional `--base`,
-  archives and calibration evidence.
-- `production = createProductionVerifiers(productionInputFromArgs(args))`
-  without `collectHarnessEvidence` (`validity-gates.ts:681-683`), so
-  `verifyNightly` is *defined* but returns `null`. `evaluateValidityGates`
-  then emits a synthetic failing V11 (`gates.ts:485-500,587-589`).
-- `--base` normalization accepts only v1-v10 sections and a fixed key list
-  (`validity-gates.ts:435-509`); `nightly`/`disclosure`/`v13` cannot be supplied.
-- **Consequence**: `report.publishable` is always false, so `publishable`
-  (`validity-gates.ts:686-687`) is always false and the command always exits 1
-  (H-5). This is independent of V9.
+- wall time 18m06s; exit `1`.
+- `evidence.v9`: `declaredToolsOnly: true`, `forbiddenCapabilities: []`, `exposedSecrets: []`, `pass: true`.
+- V9 result: `pass: true`; `verifierResults.security.pass: true`.
+- `publishable: false`, `verifiersSatisfied: false`; missing gate ids `V1, V2, V3, V4, V5, V8, V13`.
+- V13 is failing on executed coverage: `engineExploitsComplete: false`, caused by the engine probe `engine_financed_purchase` failing with `unexpected buy result: DUPLICATE_EQUIPMENT` (`confirmedScoreBreaking: 1`, `passed 3/4`). So the release is blocked independently of V9 — no V9 pass could make it publishable.
 
-### `publish` (`src/farmbench/validity/publish-gate.ts:63-149`)
+### Stub V9 + real secret (the prompt's question)
 
-- `evidenceFromInput` always adds `v10` (`publish-gate.ts:172-183`); without
-  `--board`, `rankedAttemptCount` is 0 and the V10 verifier returns `null`, so
-  V10 fails (`gates.ts:625-642`).
-- The CLI passes the `strict` profile by default (`src/farmbench/cli.ts:275-285`),
-  and strict requires all 13 gate ids including V12
-  (`gates.ts:340-354, 94-97`). No release step supplies V12 evidence, so the
-  publish step cannot pass either.
-- `--collect-harness` does recompute the nightly evidence for V11, but V10 and
-  V12 still block.
+`probes/cli-stub-v9-plain.out`, `probes/cli-stub-v9-payload-no-secret.out`, `probes/cli-stub-v9-payload-with-secret.out`, plus `probes/probe-08-evidence-and-settlement.seed1.*`:
 
-## The release workflow (`scripts/release.ts:118-191`)
+| Invocation | V9 | note |
+|---|---|---|
+| `farmbench validity --evidence stub-v9-evidence.json` | `pass: true` | bare `declaredToolsOnly: true` accepted; other gates missing so `allowed: false` |
+| `… --public-payload '{"key":"sk-probe-…"}'` (no `--secret`) | `pass: true` | secret present in a public payload, scan never runs |
+| `… --public-payload … --secret 'sk-probe-…'` | `pass: false` | `verified=false` because the verifier re-scan finds it |
+| `validityReleaseReport(stub, productionVerifiers)` | `pass: true` | produced report says `secrets=none` |
 
-Order: metadata, security, types, lint, helper-callers, architecture, catalog,
-calibration-report, **validity-gates --collect**, **validity-publish**,
-nightly-gate, reference-check, golden, cli-help, smoke.
+So: **a stub V9 record with a real secret in a public payload passes** on every path that does not explicitly pass `--secret`. The only mechanism that can reject it is an operator remembering to pass the credential value on the command line, which `scripts/release.ts#RELEASE_COMMANDS` never does.
 
-`runReleaseWorkflow` stops at the first nonzero step
-(`scripts/release.ts:290-302`) and also marks the release blocked when the
-collection artifact is not `publishable` (`release.ts:304-313`). Since the
-collection step can never exit 0 (H-5), the release never reaches the publish
-step; since the publish step can never pass V10/V12 either, the whole chain is
-a dead end. `flattenValidityEvidence` (`release.ts:334-351`) copies
-`collection.evidence` to `dist/validity-evidence.json` for the publish step, but
-only if the collection step succeeded.
+## A real boundary breach cannot be simulated through the public surface
 
-The input `dist/validity-evidence-input.json` (`release.ts:17`) has no producer
-in the repository: no script writes it (`rg` finds only the read in
-`release.ts`). An operator must hand-craft it, and it is also the file that can
-carry a stub `security` section (see 04-secret-scan.md).
+The public tool surface does not let an agent add or expose a tool (`probe-01` found no such tool; `probe-02` shows the registry is static at module load). The only way to inject an undeclared tool is a code change, which `measureLiveToolBoundary()` still reports as clean because it derives both lists from the same call.
 
-## What the agent sees
+## Settlement effect
 
-- `--self-check` JSON: `capabilities.declaredToolsOnly`, `forbiddenCapabilities`,
-  `exposedSecrets`, `pass`, plus `release.results` including V9's evidence
-  string. With defaults it reads
-  `declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)` -
-  a pass sourced from an empty scan. The `capabilities` object drops the
-  boundary's `undeclared`/`missing` lists (the type has no such fields) and the
-  advisory report fields (`validity-gates.ts:381-390`).
-- `--collect` JSON: `report.results[V9]`, `verifierResults.security`,
-  `missing` (which will include V11), `publishable: false`.
-- Dashboard run detail: `security.boundary` (always clean),
-  `commitmentRecorded`, `gateState: 'not-evaluated'` with the explanation that
-  no release report is stored (`src/_elysia/app/src/routes/runs.ts:188-194`).
+- V9's verdict is recorded in `ValidityReleaseReport.results` and in `verifierResults.security`, but `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts`, `allowed` at ~line 196) also ANDs `report.publishable`, `verifiersSatisfied`, `evidenceComplete`, strict profile, catalog provenance, operator evidence, rerun and baseline.
+- Because `publishable` requires all 13 gates and V12 is unsatisfiable on the production verifier while V13 fails on the engine exploit probe, publication is refused before any V9-driven outcome can matter.
+- The one seed-disclosure side effect (`writeLeaderboardStrict` → `assertPublicArtifactDisclosesNoSeed`) sits behind `release.publishable` in `src/farmbench/season/cli.ts` and therefore never runs in the current tree.
 
-## Settlement of the stub probe
+## Works
 
-A stub V9 record with `declaredToolsOnly: true` and a real secret in a public
-payload is **accepted** on the release paths because:
+- V9 is wired into `evaluateValidityGates` and `validityReleaseReport`, and it is included in both `--self-check` and `--collect`.
+- A supplied real secret with `--secret` does flip V9 to `false`.
+- A missing/deviating verifier fails closed.
 
-1. the secret is never supplied to the scan (H-1),
-2. the boundary recomputation is tautological (H-2),
-3. the gate only requires both reports to be clean (H-3).
+## Broken or missing for an AI agent
 
-The gate would reject the same stub if the operator passed both the credential
-value and the payload on argv to `farmbench publish` - which is the only path
-that forwards them to the verifier - or if the recomputation were dirty for
-another reason.
+1. V9's pass is cosmetic on the release path: no secrets are scanned, the boundary is a tautology, and the release is blocked for unrelated reasons so no one notices.
+2. The operator never receives a "no secrets configured" warning: the evidence reads `secrets=none`.
+3. The only seed-disclosure guard at season close is gated behind a verdict that cannot be true.
+4. A full-year seed-1 dispatcher season cannot be published at all; an agent's year of work ends in a red validity report even before V9 is considered.
 
-## Fixes
+## Fix
 
-- Make `--collect` able to carry nightly evidence (accept `nightly`/`v11` in
-  `normalizeEvidenceBase`, or pass `collectHarnessEvidence: true` when the
-  release opts in), so V11 is not structurally failing.
-- Make `--self-check` evaluate only the gates it can produce, or report
-  `harnessPass` separately from `release.publishable` and exit 0 on harness
-  success; today its documented purpose ("runs reproducible harnesses") is
-  buried under an always-failing release report.
-- Produce `dist/validity-evidence-input.json` in CI from a real season (as the
-  release workflow already expects) and commit or generate it.
-- Wire a disclosure producer and a `--board` into the publish step, or document
-  that publish is an operator-only gate and remove it from `RELEASE_COMMANDS`.
-- Forward `--secret`/`--public-payload` from `scripts/validity-gates.ts` into
-  the production verifier (see 04).
+- Wire secret values and published artifacts into `scripts/release.ts#RELEASE_COMMANDS` (both `validity-gates --collect` and `farmbench publish`), and fail V9 closed when the scan input is empty (`04-secret-scan.md`).
+- Replace the tautological boundary with a manifest comparison (`03-boundary-measurement.md`).
+- Make V12 satisfiable (add `verifyProfileParity` and a disclosure producer in `production-verifiers.ts` / `validity-gates.ts`) and fix the `engine_financed_purchase` probe (`DUPLICATE_EQUIPMENT`) so V13 executes cleanly; otherwise the release loop can never close.
+- Move the `writeLeaderboardStrict` seed check out from behind `publishable` (or compute `publishable` without V12 until the producer exists) so the live seed guard actually runs.
+

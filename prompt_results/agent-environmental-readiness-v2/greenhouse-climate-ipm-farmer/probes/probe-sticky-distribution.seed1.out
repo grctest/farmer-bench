@@ -1,0 +1,30 @@
+{
+  "seed": "1",
+  "threshold": 20,
+  "maxStickyCount": 40,
+  "degreeHourPressureScale": 600,
+  "degreeHours_0": {
+    "pressure": 0,
+    "minCount": 0,
+    "maxCount": 19,
+    "meanCount": 9.39,
+    "daysAtOrAboveThreshold": 0,
+    "shareAtOrAboveThreshold": 0
+  },
+  "degreeHours_10": {
+    "pressure": 0.0167,
+    "minCount": 0,
+    "maxCount": 20,
+    "meanCount": 9.72,
+    "daysAtOrAboveThreshold": 12,
+    "shareAtOrAboveThreshold": 0.0329
+  },
+  "degreeHours_30": {
+    "pressure": 0.05,
+    "minCount": 0,
+    "maxCount": 21,
+    "meanCount": 10.38,
+    "daysAtOrAboveThreshold": 29,
+    "shareAtOrAboveThreshold": 0.0795
+  }
+}

@@ -1,35 +1,42 @@
 # Stage 8 — Failure modes and recovery
 
-**Verdict: Partial.** Most refusals are specific and non-destructive; one code is unregistered (harness misclassification), one input is ambiguous, and batch processing has no replay guard.
+Gate result: **Partial** — each named refusal is specific and non-destructive in the
+engine/handler, but the six-line cap recovery, duplicate batch and lot-selection gaps leave
+recovery paths rough.
 
-## Evidence matrix
+## Required failure matrix
 
-| Guard | Code | Source | Non-destructive / recoverable |
-|---|---|---|---|
-| Insufficient raw lot | `INVALID_QUANTITY` / `INSUFFICIENT_INVENTORY` | `value-added-processing.ts:909,918`; `markets.ts:192` | Pass — state unchanged. |
-| Six-line cap | `RECORD_CAP_EXCEEDED` | `value-added-processing.ts:752-753` | Pass — before posting. |
-| Repeat build | `ALREADY_INSTALLED` | `:749-751` | Pass — before posting (CF1 resolved). |
-| Caller-supplied price | ignored + echoed | `tools/registry/value-added-processing.ts:159-164`; `market-channels.ts:924-932`; `markets.ts:942-947` | Pass — never used in settlement. |
-| No cash (build / process) | `INSUFFICIENT_FUNDS` | `:755-757`, `:1029-1031` | Pass — before posting. |
-| Bad product/alias | `UNKNOWN_PRODUCT` | `:745`, `:929` | Pass. |
-| Active withdrawal | `WITHDRAWAL_BLOCKED` (intake) / `WITHDRAWAL_ACTIVE` (sale) | `:948`, `:663` | Pass. |
-| Stale/expired graded lot intake | `EXPIRED_PRODUCT` | `:903-908` | Pass; enables `dispose_expired_finished_good`. |
-| Stale finished lot sale | `EXPIRED_PRODUCT` | `:634-639`; outlets `:877-894`, `markets.ts:239-250` | Pass. |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` + `pay_off_lien`/`release_lien` | `market-channels.ts:818-825`; `markets.ts:208-211` | Pass — keyed to resolved lot id (CF2 resolved). |
-| Duplicate batch | **none** | `processValueAddedBatch` has no key/replay guard (`:887-1190`) | **Fail (F-03)** — repeat consumes more lot and mints another lot/batch. |
-| Unknown line vs lot | both `UNKNOWN_ID` | `:896`, `:899` | **Ambiguous (F-05)** — handler echoes both ids (`tools:143-149`) but does not say which failed. |
-| Zero/negative source value | `NO_PROVENANCE` | `:1037` | **Fail (F-02)** — code unregistered in `tool-codes.ts`; dispatcher turns it into `HARNESS_ERROR` (`dispatcher.ts:1575-1587`). |
+| # | Failure | Code (exact symbol) | State mutation on refusal | Recovery | Class |
+|---|---|---|---|---|---|
+| 1 | Insufficient / missing raw lot | `UNKNOWN_ID` (line or lot not found), `INVALID_QUANTITY` (quantity ≤ 0 or unconvertible unit, e.g. a `bu` grain lot), `UNKNOWN_PRODUCT` (input alias mismatch), `INSUFFICIENT_FUNDS`, `NO_PROVENANCE` | none (all checks precede `consumeInventoryQuantity`) | pick a kg/cwt/lb lot with a booked value; call `get_inventory`; build cash | source-verified |
+| 2 | Six-line cap | `RECORD_CAP_EXCEEDED` from `buildProcessingLine` when `lines.length >= 6` (also `MAX_PROCESSING_BATCHES = 24` for active batches) | none — check precedes ledger | `decommission_processing_line` one line (or sell its lots first), then rebuild | source-verified |
+| 3 | Caller-supplied price | never read; `priceCents`/`priceCentsPerKg`/`valueCents`/`grade` returned in `ignoredArgs` | n/a (request is accepted, price discarded) | use the engine price and `sell_direct`/`sell_product` | source-verified |
+| 4 | Stale / expired lot | `EXPIRED_PRODUCT` (gate on sale; `gradedLotSettlementBlock` at processing intake), `PRECONDITION_FAILED` from `dispose_expired_finished_good` until the Night stamps `spoiled` | none | wait for the Night, then `dispose_expired_finished_good` | source-verified |
+| 5 | Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` at processing intake, disposal, `sell_direct` and `sell_product` (resolved lot id, not product id) | none | repay/release the lien via the lender tools named by the refusal | source-verified |
+| 6 | Duplicate batch | no tool-level idempotency: a second `process_value_added_batch` in a later round consumes the remaining lot and mints another batch (`OK`) | a new batch/lot **is** minted | use a stable `callId`, or process the exact lot once; **FRZ-03** | source-verified |
+| 7 | Duplicate build of same kind | `ALREADY_INSTALLED` | none | one line per kind; the existing line is already usable | source-verified |
+| 8 | Daily capacity full | `CAPACITY_EXCEEDED` with `capacityKgPerDay` and `remainingKg` | none | wait for next day (`end_day`) | source-verified |
+| 9 | Duplicate/impossible batch ident | `assertValueAddedState` rejects duplicate ids and sequence regressions at tick time | state already produced | avoid hand-built state; normal tools are monotonic | source-verified |
 
-## Complete trace
+## Specific recovery notes
 
-- **Public tool/action and schema**: all failure paths are produced by `build_processing_line`, `process_value_added_batch`, `sell_direct`, `sell_product`, `dispose_expired_finished_good`.
-- **Registration/availability**: unchanged from stages 2–5.
-- **Handler**: rejection branches return the original `state`; the dispatcher classifies via `classifyToolError`/`isKnownToolCode` and `toolStatusForCode`.
-- **Engine mutation on rejection**: none (handlers return the unmodified `state`).
-- **Scheduler/Night caller**: n/a.
-- **Persisted state/invariants**: unchanged on rejection; invariants still hold.
-- **Observation/alert**: refusals carry `reason`, `enablingTool`, and `ignoredArgs` where relevant.
-- **Ledger/NAV settlement**: no posting on any refusal.
-- **Evidence class**: source-verified; the `NO_PROVENANCE`→`HARNESS_ERROR` consequence is traced through `dispatcher.ts` source, not runtime-probed.
+- **Line cap + decommission path**: `decommission_processing_line` refuses with
+  `PRECONDITION_FAILED` while live batches reference the line and names `sell_direct`; after
+  the lots are sold, decommission removes the line (structure row retained for `sell_structure`).
+  The rebuild is then exposed to **FRZ-01** (lost `lineHighWater` → duplicate structure id).
+- **Processing a graded, expired post-harvest lot**: refused `EXPIRED_PRODUCT` at intake before
+  any mutation (it cannot be laundered into a fresh frozen lot).
+- **Residue/withhold/quarantine**: `RESIDUE_HOLD_ACTIVE`, `WITHDRAWAL_BLOCKED`,
+  `lotGradeHoldQuarantineBlock(...).code`, `UNSOUND_LOT`, all before mutation.
+- **Duplicate batch**: the dispatcher's idempotency key is
+  `native:<roundsUsed>:<contentHash>` when `callId` is absent
+  (`src/farmbench/runner/dispatcher.ts:939-957`), so identical repeats in a later round are
+  not deduplicated. A partial-capacity lot (`300 kg` of `400 kg`) is the common case.
 
-Open findings: **F-02 (High, unregistered `NO_PROVENANCE`)**, **F-03 (Medium, no idempotency)**, **F-05 (Low, ambiguous `UNKNOWN_ID`)**. **Resolved since prior audit**: CF1 (`ALREADY_INSTALLED`), CF2 (lien keyed to lot id), CF3 (repeat source-lineage consistency checks at `markets.ts:222-238`), CF5 (single cash-neutral spoilage entry).
+## Rejection quality assessment
+
+- Codes are specific (e.g. `CAPACITY_EXCEEDED`, `ALREADY_INSTALLED`, `UNKNOWN_PRODUCT`,
+  `SALE_REQUIRES_LIEN_RELEASE`, `EXPIRED_PRODUCT`) and map to registered tool codes.
+- Refusals on the build/process path happen before mutation (non-destructive).
+- Two recovery hints are wrong: `EXPIRED_PRODUCT` at `sell_direct` names
+  `get_food_safety_status` (FRZ-08) and the zero-day alert names `sell_direct` (FRZ-07).

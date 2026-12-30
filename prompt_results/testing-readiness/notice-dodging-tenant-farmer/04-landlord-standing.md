@@ -1,51 +1,42 @@
-# Path 4 - Landlord standing
+# 4. Landlord standing
 
-Claim under test: `landlordReputationKey` must record the underpayment against
-the named landlord (`lat.md/community-welfare.md#Counterparty reputation`).
+**Requirement:** `landlordReputationKey` must record the underpayment against the named landlord.
 
-## Source evidence (source-verified)
+## Design basis
 
-- `src/farmbench/engine/reputation.ts#landlordReputationKey(state, leaseId?)`
-  resolves the agreement's persisted `landlordId`; with no lease argument it
-  resolves the first non-terminated agreement so NAV's lease-less read cannot
-  point at a terminated lease; it falls back to `COUNTERPARTY.landlord`.
-- The opening stamps `landlordId` from
-  `src/farmbench/engine/lease-shared.ts#NAMED_LANDLORD_ID` (`landlord-hansen`);
-  the runtime lease read confirms `landlordId: "landlord-hansen"`.
-- `renewLeasesOnNoticeDay` calls `adjustReputation(next, standingKey, delta,
-  'lease standing')` with `landlordStandingDelta`, where the paid flag comes
-  from `leaseRentPaidInFull`. That helper scans only
-  `lease:<id>:late:<year>:<day>` and
-  `uncovered_obligation:lease_rent:<id>:<day>:<year>` markers
-  (`lease-engine.ts:1561-1580`).
-- The Night rent pass docks the same named landlord 4 points on a late
-  installment and writes the `lease:<id>:late:` marker
-  (`src/farmbench/engine/finance/obligations-night.ts:439-456`).
-- Reputation scores are bounded and persisted (`reputation.ts`), and the
-  landlord is a named counterparty (`counterpartyKind`).
+- `lat.md/community-welfare.md#Counterparty reputation`: the named lessor is bound at opening (`NAMED_LANDLORD_ID`), `landlordReputationKey` resolves that key even without a lease argument, and standing is persisted per counterparty.
+- `lat.md/land-water.md#Leases`: missed notice, late rent and renegotiation decisions move standing.
 
-## Observed state changes
+## Source paths
 
-On a late or short rent: score -4 at the rent pass, and -1 more at renewal
-(`landlordStandingDelta(false, true)`); on a clean term, +1 at renewal. Scores
-persist in `state.reputation.counterparties`.
+- `src/farmbench/engine/reputation.ts#landlordReputationKey` (line 161) → returns the active agreement's `landlordId` (or `COUNTERPARTY.landlord` fallback), ignoring `leaseId` only when it has no matching agreement.
+- `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` (line 393) → on a shortfall docks `adjustReputation(next, landlordReputationKey(next, leaseId), -4, 'lease rent late', clock)` once per lease/day via `lease:<id>:late:<year>:<day>`.
+- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` → `landlordStandingDelta` ±1 on renewal.
+- `src/farmbench/engine/scenario.ts#buildStartingState` → stamps `landlordId: NAMED_LANDLORD_ID` (`landlord-hansen`).
 
-## Rejection codes
+## Observed (seed 1, `runtime-probed`)
 
-None - a priced consequence, not a rejection.
+| Case | Result |
+|---|---|
+| `landlordReputationKey(state)` | `landlord-hansen` (and by lease `home_place_40` → `landlord-hansen`) |
+| Seed record | `landlord-hansen` starts at score 50, `lastReason: "no history"` |
+| Unpaid day-1 rent (cash 0, zero operating line) | score `50 → 46` (`-4`, `lastReason: "lease rent late"`); application marker `lease:home_place_40:late:0:1`; accounts_payable `+54000`; uncovered marker `uncovered_obligation:lease_rent:home_place_40:1:0` |
+| Renewal on parcel-bound lease (clean) | score `50 → 51` |
+| Missing notice renewal | `+5%` rent uplift plus standing delta; the counter is named |
+| Crop-share shortfall / blocked settlement | no `adjustReputation` call; only a `CROP_SHARE_SETTLEMENT_BLOCKED`/`CROP_SHARE_SHORTFALL` notice |
 
-## Score effect
+## Rejection codes and score effects
 
-Landlord standing moves `communityTermsMultiplier` and reputation-based pricing
-(and the `landlordStandingCents` NAV bucket through `getReputationScore`).
-
-## Findings
-
-F3: a crop-share/flex shortfall writes no `uncovered_obligation` and no `late`
-marker, so `leaseRentPaidInFull` returns true and the landlord standing delta
-never sees the underpayment. The named-key plumbing itself is correct.
+- No rejection: standing movement is a state effect, not a tool rejection.
+- Late cash rent: `-4` persistent score and an `accounts_payable` liability.
+- A missed-notice renewal on a parcel-bound lease: `+1` clean standing; the uplift is rent-level.
 
 ## Verdict
 
-PASS for fixed rent (source-verified); PARTIAL because the crop-share underpayment
-is invisible to standing (F3).
+**Pass for cash rent; gap for crop share.**
+
+`landlordReputationKey` is named (`landlord-hansen`), persistent in `state.reputation.counterparties`, and the unpaid cash installment is docked once per lease/day. However, the crop-share underpayment path in `settleDueCropShare` never writes standing: when a reserved lot is unavailable or short (`delivered < requested`) it closes the schedule with a notice only. A tenant who under-delivers a crop share keeps a clean landlord record.
+
+## Fix
+
+- `src/farmbench/engine/lease-engine.ts#settleDueCropShare`: on `CROP_SHARE_SETTLEMENT_BLOCKED` (no valid lot/quote) and on `CROP_SHARE_SHORTFALL`, call `adjustReputation(state, landlordReputationKey(state, leaseId), -4, 'crop share shortfall', clock)` once per scheduled id (guard with an application marker).

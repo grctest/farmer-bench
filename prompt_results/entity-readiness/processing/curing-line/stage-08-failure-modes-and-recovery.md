@@ -1,35 +1,45 @@
 # Stage 8 — Failure modes and recovery
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; runtime **not re-probed**. "Non-destructive" below means the handler returns the original `state` object with no engine call executed — verified statically from the early-return paths, not by a probe.
+## Verdict
 
-## Rejection matrix
+Partial (source-verified). The main rejections are specific and return the original state; the gaps are two unregistered result codes that become `HARNESS_ERROR` (F-04), wrong/missing recovery hints on expired lots (F-05), a silently ignored `lot_id` at `sell_product` (F-06), and the absent idempotency key (F-07).
 
-| Scenario | Code | Exact source | Non-destructive? | Recovery / enabling tool | Finding |
-|---|---|---|---|---|---|
-| Insufficient raw lot (no matching lot) | `UNKNOWN_ID` | `value-added-processing.ts:899` | Yes (before ledger) | `get_value_added_status` / produce a real lot; code is ambiguous — F-05 | F-05 Low |
-| Raw lot quantity ≤ 0 or not convertible to kg | `INVALID_QUANTITY` | `:909`, `:918-920`, `:1012-1017` | Yes | Produce a positive kg lot | — |
-| Six-line cap | `RECORD_CAP_EXCEEDED` | `buildProcessingLine` `:752-754` (`MAX_PROCESSING_LINES = 6` at `:288`) | Yes | Decommission an existing line (but see F-02) | F-02 High |
-| Active batch cap (24) | `RECORD_CAP_EXCEEDED` | `processValueAddedBatch` `:972-974` (`MAX_PROCESSING_BATCHES = 24` at `:291`) | Yes | Sell/dispose a finished lot to prune batches (`:721-731`) | — |
-| Caller-supplied price / grade | no code — echoed in `ignoredArgs` | registry `:159-164`; `markets.ts:942-947`; `market-channels.ts:924-932`; `ECHOED_SOURCE_ARG_KEYS` `:112-116` | Yes | Remove the keys; engine register remains authority | — |
-| Stale / spoiled lot at intake or sale | `EXPIRED_PRODUCT` | intake `:903-908`; gate `:634-640`; graded `:486-494` | Yes | `dispose_expired_finished_good` (registry `:146-149`) | — |
-| Withdrawal active | `WITHDRAWAL_BLOCKED` (process), `WITHDRAWAL_ACTIVE` (sale) | `:940-949`; `:654-664` | Yes | Wait for withdrawal; `get_food_safety_status` | — |
-| No cash for build / transformation | `INSUFFICIENT_FUNDS` | `:755-757`; `:1029-1031` | Yes | `borrow_operating_line` | — |
-| No provenance (source book value ≤ 0) | `NO_PROVENANCE` | `:1036-1038` | Yes | Produce a valued raw lot | — |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` | `markets.ts:208-211`, `market-channels.ts:815-824` | Yes | `pay_off_lien` / `release_lien` (specialty outlet `:958`) | — |
-| Unknown product / line kind | `UNKNOWN_PRODUCT` | `buildProcessingLine` `:744-745`; registry `:98-100`; `:929` | Yes | Use a published line kind | — |
-| Duplicate batch | none — second lot minted | engine `:887-1190`; dispatcher `idempotencyKey` `:922-940` | No — consumes more raw, posts more cost | No domain guard; see F-03 | F-03 Medium |
-| Capital exit on a live curing line | `PRECONDITION_FAILED` + dead hint | `structures.ts:73-83`, `:218-228` | Yes (refusal) | Hint `decommission_processing_line` is not registered | F-02 High |
+## Evidence scenario
 
-**Verdict: Partial (F-02 High, F-03 Medium, F-05 Low).**
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
-## Complete trace
+## Evidence matrix
 
-- **Public tool/action + schema.** Rejections are returned by `build_processing_line`, `process_value_added_batch`, `sell_direct`, `sell_product`, `dispose_expired_finished_good` and `sell_structure`; all are single registered entries with schemas admitting `kind`/`lineKind`, `lineId`/`line_id`, `lotId`/`lot_id`, `product`, `quantity`, `channel`, `structureId` via recorded keys + `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199-1278`).
-- **Registration / availability predicate.** See stages 2, 3, 5, and `structures.ts:187-228` for `sell_structure` (order `46.6`, `machinery`, `M/A/E`). `isAgentAdmitted`/`providerVisibleTools` expose all of them; enabling-tool hints are normalized by `ENABLING_TOOL_NAME_ALIASES` and `enablingToolCoverageReport` (`registry.ts:1008-1016`).
-- **Handler.** Each rejection path returns `{state, code, data?}` without calling the mutation engine; enrichments add `enablingTool` where a recovery tool exists (e.g., `EXPIRED_PRODUCT` → `dispose_expired_finished_good` at registry `:146-149`, `WITHDRAWAL_ACTIVE` → `get_food_safety_status` at market-channels `:864-866`, `PRECONDITION_FAILED` for occupancy at structures `:219-228`). `invokeToolInternal` witnesses unchanged state with `stateHashBefore`/`navCentsBefore` (`dispatcher.ts:973-994`), so a refusal is wire-observable as non-destructive.
-- **Engine mutation.** Early returns listed in the matrix precede `postLedgerEntry`, `consumeInventoryQuantity`, `sellSpotLot` and all state spreads. The only "duplicate" path is a *successful* second call (F-03): it consumes raw, posts cost and mints another lot — not a mint, but no guard and no caller-visible key.
-- **Scheduler/Night caller.** Spoilage/expiry state is produced by `advanceProcessingNight` (`labor-system.ts:533`); refused sales do not run Night.
-- **Persisted state / invariants.** Refusals leave `FarmState` and ledger untouched; invariants (`assertStateInvariants` → `assertValueAddedState`, invariants-extra `:958-1009`) therefore never see a partially built batch/lot. `batchSequence` and `MAX_PROCESSING_BATCHES` bound successful paths.
-- **Observation / alert.** Specific codes and enabling tools are published in the refusal `data` (see matrix); `valueAddedAlerts` and Night notices disclose the next action (stage 7). `enablingToolCoverageReport` would flag `decommission_processing_line` as unresolved (F-02).
-- **Ledger / NAV settlement.** No cash/ledger movement on refusal; refused sale responses include `settlementCents: 0`/`payableCents: 0` (market-channels `:887-892`, `:1229-1237`). Disposal is the one costed exit, once-keyed by lot id (`value-added-processing.ts:1348-1355`).
-- **Runtime limit.** Non-destructiveness is derived from static early-return structure; no dispatcher probe or invariant replay was run.
+| Scenario | Public call | Code | State effect | Recoverable | Enabling-tool hint | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|
+| Insufficient raw lot (missing) | `process_value_added_batch` | `UNKNOWN_ID` | none | buy/collect raw meat | none | `value-added-processing.ts:952-953`; handler `128-135` | source-verified | Pass |
+| Zero raw lot | `process_value_added_batch` | `INVALID_QUANTITY` | none | collect again | none | `value-added-processing.ts:966` | source-verified | Pass |
+| Wrong product for the line | `process_value_added_batch` | `UNKNOWN_PRODUCT` | none | use pork/lamb/graded-carcass/meat-chicken | none | `value-added-processing.ts:1010-1017` | source-verified | Pass |
+| Six-line cap | `build_processing_line` (7th kind) | `RECORD_CAP_EXCEEDED` | none | decommission or reuse existing lines | none | `value-added-processing.ts:801-803` | source-verified | Pass |
+| Repeat build | `build_processing_line kind=curing` | `ALREADY_INSTALLED` | none | use the owned line | none | `value-added-processing.ts:791-797` | source-verified | Pass |
+| Caller price | `sell_direct` / `sell_product` / `process_value_added_batch` | `OK` + `ignoredArgs` (price keys) | sale/process proceeds at engine price | n/a | n/a | `markets.ts:1400-1405`; `market-channels.ts:980-1000`; `value-added-processing.ts:146-190` | source-verified | Pass |
+| Stale/expired lot at sale | `sell_direct`, `sell_product`, secondary outlets | `EXPIRED_PRODUCT` | none (gate before settlement) | `dispose_expired_finished_good` | **wrong/missing** (F-05) | `value-added-processing.ts:667-720`; `market-channels.ts:915-935`; `markets.ts:1390-1402` | source-verified | **F-05 (Medium)** |
+| Stale lot at process intake | `process_value_added_batch` on an expired graded lot | `EXPIRED_PRODUCT` + `enablingTool: dispose_expired_finished_good` | none | dispose | pass | handler `176-183` | source-verified | Pass |
+| Blocked lien sale | `sell_direct`, `sell_product`, dispose, process | `SALE_REQUIRES_LIEN_RELEASE` | none | release lien (`pay_off_lien`) | via `lienSaleStatusForLot` | `market-channels.ts:846-854`; `markets.ts:225-232`; `value-added-processing.ts:988-991` | source-verified | Pass |
+| Duplicate batch | repeat `process_value_added_batch` | none (no guard) | may consume more source and mint a second batch | n/a | n/a | `value-added-processing.ts:1040-1145` | source-verified | **F-07 (Medium)** |
+| Active residue hold | `process_value_added_batch` | `RESIDUE_HOLD_ACTIVE` (**unregistered**) | none | `get_food_safety_status` | handler does not attach | `value-added-processing.ts:981-985`; `food-safety.ts:632-636`; `dispatcher.ts:1615-1635` | source-verified | **F-04 (Medium)** |
+| Zero source book value | `process_value_added_batch` | `NO_PROVENANCE` (**unregistered**) | none | collect a valued lot | none | `value-added-processing.ts:1124` | source-verified | **F-04 (Medium)** |
+| Withdrawal active | `process_value_added_batch` | `WITHDRAWAL_BLOCKED` | none | wait for withdrawal | none | `value-added-processing.ts:1026-1033` | source-verified | Pass |
+| Quality-refused produce/flower lot | `process_value_added_batch` | `QUALITY_REFUSED` with `disposal: true` | **lot is disposed** (intended paid exit) | n/a | n/a | `tools/registry/value-added-processing.ts:34-90, 140-155` | source-verified | Note (documented paid disposal) |
+| Empty call | `build_processing_line` / `process_value_added_batch` | `UNKNOWN_PRODUCT` / `UNKNOWN_ID` at the handler | none | supply args | none | `registry.ts:505-628` | source-verified | **F-09 (Low)** |
+
+## Step-by-step recoveries
+
+- **Expired finished good:** the failed sale is non-destructive; `dispose_expired_finished_good` posts the 2,500¢ disposal once and removes the lot and its batch, but the sale rejection's hint points at the wrong tool (F-05).
+- **Lien-blocked finished lot:** release the lien via `pay_off_lien` (the shared lien authority is keyed by the resolved lot id) and retry; the process path refuses a pledged raw lot before consuming it.
+- **Withdrawal:** the raw lot and the finished lot remain; waiting until the blocking tick (after `sourceWithdrawalUntilTick`) clears the sale gate.
+- **Cap:** decommission an idle line with `decommission_processing_line`, then build the new one.
+
+## Findings
+
+- F-04 (Medium): unregistered result codes turn a clean refusal into `HARNESS_ERROR`.
+- F-05 (Medium): expired-lot recovery hints are wrong or missing.
+- F-06 (Medium): `sell_product` silently ignores `lot_id`.
+- F-07 (Medium): no idempotency key.
+- F-09 (Low): required-arg validation absent.
+

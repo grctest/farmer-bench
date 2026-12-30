@@ -1,26 +1,87 @@
 # Stage 6 — Deadlines
 
-**Stage verdict:** **Partially functional (source-verified); runtime not re-probed.** `sweepMmpDeadlines` is wired into `settlementSweepsNight` inside the Night composer, posts a once-only late penalty and construction-review fine, and emits notices whose enabling tool resolves to `file_report`. Recovery is idempotent. Two material limits: the MMP annual-update late penalty cannot fall inside a 365-day season (MF-09) and the status read disagrees with Night on the grace boundary (MF-01); a notice-id collision exists between REQUIRED and OVERDUE construction-review notices (MF-13).
+Goal: prove the MMP obligations acquire a due date, that missing them posts a bounded
+penalty once, and that the agent can recover from the status/notice path.
+
+## Wiring (source-verified)
+
+`src/farmbench/engine/compliance.ts#sweepMmpDeadlines` is called from
+`src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`
+(`next = sweepMmpDeadlines(next, clock)`), which
+`src/farmbench/engine/finance-system.ts#createFinanceSystem` calls in its Night chain
+before `advanceManureStorageNight`.
+
+Constants: `MMP_ANNUAL_UPDATE_GRACE_DAYS = 30`, `MMP_LATE_PENALTY_PCT = 0.1`,
+`MMP_LATE_PENALTY_CAP_CENTS = 45_000`, `CONSTRUCTION_REVIEW_AU_THRESHOLD = 1_000`,
+`CONSTRUCTION_REVIEW_PENALTY_CENTS = 25_000`, `MMP_PENALTY_PREFIX = 'mmp_penalized:'`,
+`CONSTRUCTION_REVIEW_PENALIZED_KEY = 'construction_review_penalized'`.
+
+## Annual update penalty (source-verified)
+
+1. Returns early unless a plan exists with `initialFiledAt` and `anniversaryDayOfCropYear`.
+2. `window = mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS)` — the
+   **enforcement** window gives 30 days of grace.
+3. For every `overdueYear` not covered by `lastAnnualFeePaidYearIndex` and not already
+   marked `mmp_penalized:<year>`:
+   - fee = `min(50_000, max(1_500, round(lastFiling.animalUnitCapacity × 15)))`;
+   - penalty = `min(45_000, round(fee × 0.1))`;
+   - posts debit `fines` / credit `cash`; notice `MMP_ANNUAL_UPDATE_LATE`,
+     `id: NOTICE-MMP-LATE-<year>`, `code: MMP_ANNUAL_UPDATE_LATE`;
+   - `adjustReputation(state, COUNTERPARTY.regulator, -2, 'mmp annual update late')`;
+   - pushes `mmp_penalized:<year>` (once-only).
+4. `mmpCadenceView` (used by `manage_manure status` and observation) reports the same
+   penalty but keeps penalised-but-unpaid years visible as `penalizedUnpaidYears`.
+
+## Construction review (source-verified)
+
+When the last filing's `animalUnitCapacity ≥ 1_000`:
+
+- Per crop-year check marker `construction_review_checked:<year>` is written once.
+- If `constructionReviewPassed(applications)` (`construction_review:<year>:passed` for any
+  year) is false:
+  - within 90 days of the initial filing: notice `CONSTRUCTION_REVIEW_REQUIRED` (no fine);
+  - after 90 days: one-time `CONSTRUCTION_REVIEW_PENALIZED_KEY` marker + 25,000-cent
+    `fines`/`cash` posting + notice `CONSTRUCTION_REVIEW_OVERDUE`.
+
+Recovery writer: `file_report report_type=construction_review` →
+`recordConstructionReview(applications, yearIndex)` writes the passed marker.
+
+## Notice → enabling tool (source-verified)
+
+`src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` maps
+`MANURE_OVERFLOW → manage_manure`, `MMP_ANNUAL_UPDATE_LATE → file_report`,
+`CONSTRUCTION_REVIEW_OVERDUE → file_report`, `CONSTRUCTION_REVIEW_REQUIRED → file_report`.
+`complianceRequirements` (published through `get_nmp_status`) emits
+`kind: 'mmp:annual_update'` rows with `enablingTool: 'file_report'` and the 30-day grace
+overdue status, and they disappear once `lastAnnualFeePaidYearIndex` covers the year.
+
+## Horizon boundary (source-verified)
+
+`mmpCadenceWindow` iterates `yearIndex` from `initialFiledAt.yearIndex + 1` up to
+`clock.yearIndex`. In a single 365-day run (`clock.yearIndex = 0`), an initial filing made
+in year 0 produces **zero due years**: the first anniversary is day D of year 1, beyond
+the horizon. So the annual-update deadline/penalty path cannot fire inside a one-season
+run unless the opening state already carries an earlier-year filing. A year-boundary run
+(seed 1 extended to a second cycle) is required to exercise it.
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `file_report` (`report_type=mmp_annual_update`, `construction_review`, optional `year_index`), `record_construction_review`, `get_mmp_status` (`*`), `get_nmp_status` (`*`), `get_notices` (`*`), `get_observation` (`*`) | Single registrations; compliance (`file_report` order 34, `get_*` 38/40), finance-filings (`record_construction_review` 21.97), observe (notices/observation). All provider-visible | `file_report` annual branch → `fileManureManagementPlan(state,'annual_update')`; construction branch → `recordConstructionReview`; status reads expose due/overdue via `mmpCadenceView`/`complianceRequirements` | Annual filing posts fee and stamps `lastAnnualFeePaidYearIndex`; construction review adds `construction_review:<year>:passed` marker | `createFinanceSystem` (finance-system.ts:183) → `settlementSweepsNight` (lending-night.ts:106) → `sweepMmpDeadlines` (compliance.ts:628) → `postUnderpaymentPenalty`, … → `advanceManureStorageNight` (finance-system.ts:186) → `covenantsNight` (192) | `programsState.applications` markers `mmp_penalized:<year>`, `construction_review_checked:<year>`, `construction_review:<year>:passed`, `construction_review_penalized`; `manureManagementPlan.lastAnnualFeePaidYearIndex`; invariant checks filing/plan consistency | `NOTICE-MMP-LATE-<year>`, `NOTICE-CONSTRUCTION-REVIEW-<year>` (REQUIRED and OVERDUE), all mapped by `noticeEnablingTool` → `file_report`; `get_nmp_status` publishes `complianceRequirements` rows with `status` due/overdue | Late penalty debits `fines`/credits `cash` (10% of annual fee, cap 45,000c); construction-review overdue debits `fines` 25,000c; reputation −2 regulator on MMP late | `engine/compliance.ts#sweepMmpDeadlines` (628), `#MMP_LATE_PENALTY_PCT` (568), `#MMP_LATE_PENALTY_CAP_CENTS` (571), `#MMP_PENALTY_PREFIX` (580), `engine/finance/lending-night.ts#settlementSweepsNight` (106), `engine/finance-system.ts#createFinanceSystem` (130) | source-verified |
-| Reachable | Sweep returns immediately unless plan has `initialFiledAt` and `anniversaryDayOfCropYear`; annual penalty only for `overdueYears` (anniversary + 30 days) with positive `animalUnitCapacity` from last filing; construction review only at ≥1,000 AU and after 90 days from filing | Phase Night is non-interactive (mutations blocked), but the sweep is system-driven, not tool-driven | `file_report annual_update` refuses when `dueYearIndices.length === 0` or no plan; `construction_review` requires safe-integer `year_index ≥ 0` | — | — | — | Notice deadlines enter the 60-day named-deadline horizon only if a due day is within it | — | `engine/compliance.ts#sweepMmpDeadlines` (632–651), `tools/registry/compliance.ts#fileManureManagementPlan` (94–131) | source-verified |
-| Executed | Dispatcher validates `file_report`; Night composer runs sweeps deterministically in fixed order (hash order) | — | `recordConstructionReview` idempotent; `sweepMmpDeadlines` guards with `apps.includes(penaltyKey)` and `CONSTRUCTION_REVIEW_PENALIZED_KEY`, so a repeat Night cannot re-charge | `postLedgerEntry` + `adjustReputation(COUNTERPARTY.regulator, -2)` | Only on Night phase (`createFinanceSystem` early-returns otherwise) | — | `NOTICE-*` ids emitted once per guard | `accountBalanceCents(ledger,'cash')` keeps cash in step | `engine/compliance.ts#sweepMmpDeadlines` (663–709), `engine/finance-system.ts` (140–142) | source-verified |
-| Effective | Late penalty = min(45,000c, round(fee × 0.1)) where fee is derived from the *filed* `animalUnitCapacity` with min 1,500c / cap 50,000c — **not caller-supplied**; construction-review fine = 25,000c once | — | — | — | — | — | — | Cash reduced once per year/episode; NAV reflects through cash | `engine/compliance.ts#sweepMmpDeadlines` (649–662), `engine/manure-management.ts#manureManagementAnnualFeeCents` | source-verified |
-| Observable/recoverable | `get_mmp_status` shows `annualUpdateStatus`, `annualFeeDueYearIndices`, `annualFeeDueCents`; `get_nmp_status` shows `mmp:annual_update` requirement rows with `enablingTool: 'file_report'`; notices name `file_report`; `get_amendment_status`/`manage_manure status` show cadence | — | — | — | — | — | `noticeEnablingTool` maps MMP_LATE / CONSTRUCTION_REVIEW_OVERDUE / CONSTRUCTION_REVIEW_REQUIRED → `file_report`; `namedDeadlines` horizon 60 days | — | `engine/observe-alerts.ts#noticeEnablingTool` (4512–4515), `#NAMED_DEADLINE_HORIZON_DAYS` (295) | source-verified |
-| Settled/durable | Penalty markers persist in `programsState.applications`; once-only guards survive Night re-runs and save/load; filing `lastAnnualFeePaidYearIndex` prevents re-filing a paid year | — | — | — | — | No invariant specific to penalty markers beyond application-key validity; markers are strings in the bounded applications list | — | Ledger invariant holds after fine postings | `engine/compliance.ts#MMP_PENALTY_PREFIX`, `#CONSTRUCTION_REVIEW_PENALIZED_KEY`, `engine/state/invariants-extra.ts` application-key checks | source-verified |
-| Repeatable/economical | Repeated `file_report construction_review` returns `alreadyRecorded: true` with no new charge; repeated annual filing after payment → `PREREQUISITE`; late penalty posted once per due year | — | — | — | — | — | — | Guard paths leave state/cash unchanged | `tools/registry/compliance.ts#fileManureManagementPlan`, `engine/compliance.ts#recordConstructionReview` | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed — status + recovery tools | Pass | `get_mmp_status`, `file_report`, `get_nmp_status.requirements` |
+| Reachable — due date exists | Partial | reachable only across a year boundary (F-13) |
+| Executed — sweep runs in Night chain | Pass | `settlementSweepsNight` inside `createFinanceSystem` |
+| Effective — penalty posts once, bounded | Pass | `MMP_PENALTY_PREFIX` guard; capped at 45,000 |
+| Observable — deadlines in notice/alert wall | Partial | notice + `manure:mmp_overdue` alert; the `namedDeadlines` wall does **not** include MMP or construction review (F-01/F-13) |
+| Settled — ledger + reputation | Pass | balanced posting + regulator reputation |
+| Recovery — can clear the duty | Pass | `file_report` covers `mmp_initial`, `mmp_annual_update`, `construction_review` |
 
-## Complete trace
+## Outcome
 
-1. **Wiring order (source-verified):** `createFinanceSystem.run` early-returns outside Night; on Night it runs community/lifecycle/structure/insurance/payroll/tax/lease/transfers/compliance, then `interestAccrualNight`, `settlementSweepsNight`, consultation/advice, `advanceManureStorageNight`, market rhythm, inventory carry, strip trials, `covenantsNight`. `settlementSweepsNight` calls `sweepComplianceFilings`, `auditComplianceFilings`, `sweepMmpDeadlines`, `postUnderpaymentPenalty`, … `renewLeasesOnNoticeDay`, then optional certification audit. Both deadline settlement (`sweepMmpDeadlines`) and `advanceManureStorageNight` are present in the current order (MF audit checklist satisfied).
-2. **MMP late penalty:** `mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS = 30)` yields `overdueYears`; for each unpaid year with positive filed `animalUnitCapacity`, posts `fines` 10% of requirement-derived annual fee, capped 45,000c, plus a regulator standing hit and `NOTICE-MMP-LATE-<year>`; stamps `mmp_penalized:<year>`.
-3. **Construction review:** at filed AU ≥ 1,000, a `construction_review_checked:<year>` marker is set. Before `initialFiledAt + 90` days it emits `CONSTRUCTION_REVIEW_REQUIRED`; after that, if no `construction_review:<year>:passed` row exists, it posts a 25,000c fine once (`CONSTRUCTION_REVIEW_PENALIZED_KEY`) and `NOTICE-CONSTRUCTION-REVIEW-<year>` with code `CONSTRUCTION_REVIEW_OVERDUE`. Recovery through either `file_report report_type=construction_review` or `record_construction_review` is live and idempotent.
-4. **MF-09 (impossibility):** with a 365-day horizon (yearIndex 0) and `anniversaryDayOfCropYear` set to the initial filing day in year 0, `mmpCadenceWindow` loops years 1…0 and returns no due years. An invariant forbids `initialFiledAt.yearIndex < 0`. Therefore `mmp_annual_update`, its grace, 10% penalty and 45,000c cap **cannot fire in any tool-minted 365-day run** (source-derived impossibility, not a runtime claim).
-5. **MF-01:** `get_mmp_status` uses grace 0 (`manureManagementStatus` / `manureManagementAnnualFeeDueYears`), while the sweep and observation use grace 30; the status says "due" 30 days before Night treats it as late.
-6. **MF-13:** `NOTICE-CONSTRUCTION-REVIEW-<year>` is emitted for both the REQUIRED (day < filed+90) and OVERDUE (day ≥ filed+90) codes, so two notices can share an id with different codes; prompt truncation keeps the newest 25 notices, and the agent may see only one.
+Deadline enforcement is real and once-only. Two gaps: an **unfiled** initial MMP (above
+threshold) has no sweep at all, so the whole regime is opt-out (F-04), and the annual
+deadline is out of reach in a single 365-day season (F-13). `get_mmp_status` quotes the
+due year with zero grace while enforcement waits 30 days (F-01).
 
-**Findings referenced:** MF-01 (Medium), MF-09 (High), MF-13 (Low).
+Evidence classes: `source-verified`; runtime behaviour not re-probed.
+

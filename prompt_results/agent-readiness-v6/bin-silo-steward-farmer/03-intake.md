@@ -1,27 +1,124 @@
-# Stage 3 — Intake (`store_grain`, `manage_storage action=move`)
+# 03 — Intake (`store_grain`, `manage_storage action=move`)
 
-**Goal:** move a harvested bushel lot into a prepared bin, with capacity, unit and moisture-spread integrity, and repeatable/idempotent moves with overflow recovery.
-**Stage verdict:** **Fully functional at the engine layer; Partially functional at the provider surface.** `store_grain` exposes `lot_id`/`structure_id` and is fully reachable. The bin-to-bin `move` action lives on `manage_storage`, whose provider schema does not expose `structureId`/`lotId`, so a provider agent cannot drive it (C-42-1).
+Persona step: move a harvest lot into the prepared bin, enforce capacity,
+handling class, moisture spread, and keep the lot's persisted quality record
+across a bin-to-bin move.
+
+## Tools and schemas
+
+| Field | `store_grain` | `manage_storage action=move` | Evidence |
+|---|---|---|---|
+| Registry symbol | `storage.ts#storageToolEntries` order 26 | `storage.ts` order 25 | source-verified |
+| Domain/phase | `storage` / `M/A/E` | `storage` / `M/A/E` | source-verified |
+| Required args | none at boundary (handler validates `lotId`, `structureId`) | none (`lotId`, `structureId`/`toStructureId`/`destinationStructureId`) | source-verified |
+| Handler | inline `store_grain` invoke | `storage.ts#moveStorageLot` | source-verified |
+| Engine mutation | `storageQualityAtBinEntry`, `storageCapacityAvailable`, `binMixingDecision`, `wetHoldingClockAtHarvest` | `transferGrainLot`, `clearCoStorageStamps`, `transferMixingGate`, root branch | source-verified |
+| Observation | `get_storage_status`, `grainStorageView` | same | source-verified |
+
+## Trace — `store_grain`
+
+1. Lot and structure must exist → `VALIDATION_ERROR`.
+2. Failed bin/silo asset → `STRUCTURE_FAILED` with
+   `enablingTool: 'repair_infrastructure_asset'`.
+3. Handling profile must resolve → `GRAIN_HANDLING_PROFILE_UNAVAILABLE`;
+   only `grain`/`oilseed` profiles are accepted → `NON_GRAIN_STORAGE_PROFILE`.
+4. Capacity unit must be `bu`; capacity must be a finite non-negative number;
+   lot quantity must be positive.
+5. **Capacity math** converts a pounds-denominated oilseed lot to bushels via
+   `oilseedLbPerBushel` (sunflower 30 lb/bu) before comparing to
+   `storageCapacityAvailable`. Overflow returns `UNSAFE_STORAGE` with
+   `capacityShortfallBu` and `storageCapacityWorkOrderBlock('store_grain')`
+   (`enablingTool: 'build_structure'`, `queued: false`).
+6. **Idempotent re-store** — if the lot is already in that structure, returns
+   `OK` with state untouched (completing a missing storage record only).
+7. **Cross-bin re-store through `store_grain`** — reuses
+   `transferMixingGate` and the same overflow check; clears co-storage stamps
+   on both bins.
+8. **Moisture-spread gate** — `binMixingDecision(lot.moisturePct,
+   residentMoistures, undefined, incomingHandlingClass,
+   residentHandlingClasses)` refuses `BIN_MOISTURE_SPREAD` (>2 pts) or
+   `BIN_HANDLING_CLASS_MISMATCH`.
+9. **Wet-holding clock** — `wetHoldingClockAtHarvest` stamps
+   `wetHoldingHours`/`wetHoldingLimitHours` only above the catalog safe-storage
+   maximum, continuing the harvest clock (never resetting `initialHours`).
+10. **Persisted record** — `storageQualityAtBinEntry` fills missing
+    `cropId`, `handlingClass`, `storedYearIndex`, `storedDay`, `storageLossPct`.
+
+## Trace — `manage_storage action=move`
+
+1. Resolves `structureId` / `toStructureId` / `destinationStructureId`.
+2. Root weight lots go through `rootMoveResult` (cwt/t/short_ton), capacity
+   checked in cwt.
+3. A bushel bin accepts only `bu` lots or an oilseed weight lot
+   (`isOilseedWeightLot`), else `VALIDATION_ERROR`.
+4. Same-structure move is a no-op (`moved: false`).
+5. `transferMixingGate` enforces the same moisture spread and handling-class
+   rules as `store_grain`.
+6. Overflow returns `UNSAFE_STORAGE` plus an actionable `overflowHaul` block
+   (truckloads, distance, freight, ranked destinations) and
+   `storageCapacityWorkOrderBlock('draw_grain')`.
+7. `transferGrainLot` moves the lot, then `clearCoStorageStamps` clears mate
+   risk indexes on both bins. A separated wet lot that carried
+   `coStoredMateRiskIndexes` is charged
+   `CO_STORAGE_ISOLATION_COST_CENTS` (500c) once per lot-day via
+   `coStorageIsolationOnceKey`.
+
+## Findings on this stage
+
+- **F-02 (Critical, source-verified): the storage-assignment invariant rejects
+  every pounds-denominated oilseed assignment.**
+  `engine/state/invariants.ts#assertStorageAssignments` (via
+  `assertStateInvariants`) enforces two rules that contradict the oilseed
+  bridge:
+  1. any lot with a wet-holding clock must have `lot.unit === 'bu'`; but
+     harvest stamps a clock onto any wet grain/oilseed lot including a
+     `unit === 'lb'` sunflower lot (`crop-completion-harvest.ts` →
+     `withWetHoldingClockAtHarvest`), and the scheduler
+     (`scheduler/index.ts`) and dispatcher call `assertStateInvariants` after
+     every commit;
+  2. `structure.capacityUnit !== lot.unit` throws — so `store_grain` (or
+     `manage_storage action=move`) placing a `lb` oilseed lot in a `bu` bin
+     produces state that fails the invariant, and `dispatcher.ts#invokeTool`
+     rolls the whole call back as `VALIDATION_ERROR` / `INVARIANT_VIOLATION`.
+  The direct-handler unit test
+  (`tests/unit/entity-readiness/crops-sunflower.test.ts` "SF-01") bypasses the
+  dispatcher and never runs the invariant, so it passes while the real
+  dispatcher path fails.
+- **F-05 (Medium, source-verified): `move` capacity math is unit-blind.**
+  `moveStorageLot` compares `moveLot.quantity` (pounds for oilseed) against
+  `availableBu` and sums `storedQuantityInStructure` (raw quantities, no
+  test-weight conversion), unlike `store_grain`. A 60,000 lb sunflower lot
+  therefore requires 60,000 bu of free capacity to move.
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `store_grain` phase `M/A/E`, schema has `lot_id`, `structure_id`, `inventoryLotId`, `sourceLotId`, `bushels`; `manage_storage action=move` handler reads `structureId`/`toStructureId`/`destinationStructureId`, **`structureId` absent from provider schema** | `storageToolEntries` orders 25 / 26, no duplicates | `storeGrain` inline invoke at `storage.ts:2416`; `moveStorageLot` at `storage.ts:1868` | sets `storageStructureId`, `storageQuality`, wet-holding clock; clears co-storage stamps | Night shrink reads `storageStructureId`, `storageQuality`, `binMoistures`, `binQuantities` | lot `storageStructureId`; `assertStateInvariants` | `UNSAFE_STORAGE` with overflowHaul plan; `BIN_MOISTURE_SPREAD`; `STRUCTURE_FAILED` names repair tool | no cash at intake (only haul later) | `src/farmbench/tools/registry/storage.ts#store_grain`, `#moveStorageLot` | source-verified (static schema inspection) |
-| Reachable | lot + structure must exist; structure capacityUnit `bu`; failed-bin gate; handling class grain/oilseed; positive quantity | no domain/livestock gate | `store_grain` handler gates at lines 2424-2521 | — | — | failed asset factor > 1 blocks store | `GRAIN_HANDLING_PROFILE_UNAVAILABLE`, `NON_GRAIN_STORAGE_PROFILE`, `VALIDATION_ERROR` | — | `storage.ts:2424-2477` | source-verified |
-| Executed | capacity checked in canonical bushels; oilseed lb→bu via catalog test weight; moisture-spread gate via `binMixingDecision` | — | occupancy reduces over lots in same bin; `storageCapacityAvailable` | transfer re-homes lot, keeps quality; `clearCoStorageStamps` on both bins | — | state replacement commits through dispatcher | specific rejection codes, non-destructive | — | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `#binMixingDecision`, `#transferGrainLot`, `#rootQuantityCwt`, `#clearCoStorageStamps` | source-verified |
-| Effective | wet-clock stamped at bin entry with `initialHours: lot.wetHoldingHours ?? 0` (continues harvest clock, never resets) | — | storage record `storageQualityAtBinEntry` carries stored day/handling class | — | `advanceWetHoldingClocks` adds phase hours each phase | lot `wetHoldingHours`, `wetHoldingLimitHours` | `WET_HOLDING_LIMIT` notice when crossed | — | `storage.ts:2703-2758`; `market-system.ts:528-547` | source-verified |
-| Observable / recoverable | overflow refusal returns truckloads, freight, ranked destinations; duplicate/idempotent move returns `moved:false` with no charge | — | — | — | — | — | enabling tool on failed bin; overflowHaul on full bin | — | `storage.ts:1965-2016`, `2535-2564` | source-verified |
-| Settled / durable | lot id and structure id stable; no double posting; NAV reads `lot.valueCents` | — | — | — | — | `scoring.ts#collectRawSums` sums inventory value | — | value carried into NAV | `src/farmbench/engine/scoring.ts:771-779` | source-verified |
-| Repeatable / economical | `store_grain` already-in-bin returns OK with completed stamp; `move` same-bin returns `moved:false`; co-storage isolation once-keyed | — | — | — | — | `coStorageIsolationOnceKey` | — | isolation 500c posted at most once per lot/day | `storage.ts:2034-2096` | source-verified |
+| Check | `store_grain` | `move` | Evidence |
+|---|---|---|---|
+| Single registry entry | yes | yes | source-verified |
+| Schema admits `lotId`/`structureId`/`toStructureId` | yes | yes | source-verified |
+| Capacity gate | yes (bu-normalised) | yes (raw quantity — F-05) | source-verified |
+| `UNSAFE_STORAGE` + enabling tool | `build_structure` | `build_structure` + `overflowHaul` | source-verified |
+| Moisture-spread gate | yes (2 pts) | yes | source-verified |
+| Handling-class gate | yes | yes | source-verified |
+| Failed-asset gate | yes (`STRUCTURE_FAILED`) | root branch only | source-verified |
+| Wet-holding clock | stamped | preserved | source-verified |
+| Idempotent duplicate store/move | yes (no-op OK) | yes (`moved:false`) | source-verified |
+| Persists `storageQuality` | yes | yes (fills gaps only) | source-verified |
+| State invariant accepts result | **no for `lb` oilseed** (F-02) | **no for `lb` oilseed** (F-02) | source-verified |
+| Co-storage stamps cleared on move | yes | yes | source-verified |
+| Ledger effect | none | 500c once on isolation | source-verified |
 
-## Full trace
+## Gate verdict for this stage
 
-- **`store_grain`** (`storage.ts:2410-2786`) looks up lot and structure; refuses a failed bin (`STRUCTURE_FAILED`, enabling `repair_infrastructure_asset`); resolves the catalog handling profile; refuses non-grain/oilseed profiles; converts oilseed lb lots to bushels on catalog test weight so the bin's `bu` capacity is the canonical unit; checks positive quantity and finite capacity; checks `binMixingDecision` across resident moisture/handling classes (`BIN_MOISTURE_SPREAD` refusal); stamps a wet-holding clock from the profile's safe moisture and short-term holding window while preserving already-accrued field hours. Idempotent: a lot already in the target bin returns `OK` and only completes a missing stamp. **source-verified.**
-- **`manage_storage action=move`** (`moveStorageLot`, `storage.ts:1868-2099`) resolves `structureId || toStructureId || destinationStructureId`, enforces bushel capacity, and on overflow returns a full `overflowHaul` plan (truckloads, freight, ranked destinations) instead of a dead end. It transfers through `transferGrainLot` (quality preserved) and clears stale co-storage stamps. Repeating the same move returns `moved:false` with no ledger post. Co-storage isolation is once-keyed per lot/day (`CO_STORAGE_ISOLATION_COST_CENTS = 500`). **source-verified.**
-- **Provider-surface gap:** `store_grain`'s exported properties include `lot_id` and `structure_id`, which `normalizeToolArgKeys` mirrors to `lotId`/`structureId` — so fresh store is reachable. But `manage_storage` exports neither `structureId` nor `lotId` (it exports `bin_id`, `grainLotId`), so a provider agent cannot express `action=move` with a destination. **Critical C-42-1, source-verified (static schema inspection).**
-- **No runtime probe.** Capacity arithmetic and transfer semantics are source-derived; no dispatcher call was made.
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass for `bu` grain; **broken at commit** for `lb` oilseed (F-02) |
+| Executed | partial (F-02 rollback) |
+| Effective | partial (F-05 capacity error) |
+| Observable/recoverable | pass (coded refusals + enabling tools) |
+| Settled/durable | fail for `lb` oilseed |
+| Repeatable | pass for `bu` grain |
 
-## Findings touched
-
-C-42-1, H-42-2. See [findings-and-fixes.md](findings-and-fixes.md).
+**Stage verdict: partially functional** (bushel grain intact; pounds oilseed
+path broken by F-02/F-05).

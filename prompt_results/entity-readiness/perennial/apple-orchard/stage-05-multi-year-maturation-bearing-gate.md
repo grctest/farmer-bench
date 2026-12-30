@@ -1,36 +1,79 @@
 # Stage 5 — Multi-year maturation and the bearing gate
 
-**Result: fully functional for the gate and its disclosure; open economic caveat PA-01.** Evidence class: **source-verified** (no runtime probe; source arithmetic proves the impossibility).
+## Scope
 
-Gate summary: Exposed pass · Reachable pass (the rejection is reachable and specific) · Executed pass · Effective pass (no fake harvest) · Observable pass (honest horizon disclosure) · Settled pass (no lot/cash on rejection) · Repeatable N/A in one run — see PA-01.
+Verify `harvestBlock` returns `NOT_BEARING` while
+`clock.yearIndex − establishedYearIndex + 1 < bearingAgeYears` (4 for apple),
+and that a block that cannot bear inside one run is reported as a capital/NAV
+play rather than a fake harvest.
+
+## Design intent (docs)
+
+`lat.md/crops.md` L144–148: `get_perennial_status` reports years to bearing and
+flags blocks whose payback exceeds the 365-day scored horizon;
+`perennialBlockView` publishes `yearsToBearing` against `horizonYears`
+(`bearsWithinHorizon`).
+
+## Trace
+
+- **Gate:** `harvestBlock`
+  (`src/farmbench/engine/perennial-blocks.ts` L961–1121):
+  `age = clock.yearIndex − block.establishedYearIndex + 1` (L978);
+  `if (age < profile.bearingAgeYears) return NOT_BEARING` (L979–980).
+  For apple `bearingAgeYears = 4`, so a block established in year 0 first passes
+  the age gate in year 3 (fourth crop year).
+- **Same-day gate:** additionally rejects when
+  `clock.yearIndex === block.establishedYearIndex && clock.day <= establishedDay`
+  (L981–986) — relevant to the one-year strawberry profile, not apple.
+- **Horizon derivation:** `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(365 / 365) = 1`
+  (L109, `DAYS_PER_CROP_YEAR = 365` in `core/calendar.ts` L6).
+- **Status disclosure:** `perennialBlockView` L1561–1567 computes
+  `yearsToBearing = max(0, bearingAgeYears − ageYears)`,
+  `bearsWithinHorizon = yearsToBearing <= horizonYears`, `nextHarvestYearIndex`,
+  `paybackBeyondHorizon`, and `nextTool`; `get_perennial_status` reports
+  `yearsToBearing`, `paybackBeyondHorizon`, `warning`, and `horizonWarning`
+  (registry L665–729); `get_perennial_profiles` returns
+  `noMonetizationPath: bearingAgeYears > 1` and `inHorizonSaleOutlet: null` for
+  apple (registry L621–628).
+- **Alert:** `perennialPaybackAlerts` (`src/farmbench/engine/observe-alerts.ts`
+  L1343–1387) emits `perennial:<fieldId>:payback` when bearing is beyond the
+  run horizon, with `basis: 'advisory-projection'`, `settlementInput: false`,
+  and message "run horizon 1 year(s) (horizon ends before bearing)".
+- **Horizon arithmetic (source proof):** a 365-day run starting at
+  `yearIndex 0, day 1` ends before `yearIndex 3`; apple's first admissible
+  harvest year is `establishedYearIndex + bearingAgeYears − 1 = 3`. Therefore
+  no apple harvest, lot, or fruit sale can occur inside one 365-day run. This is
+  an impossibility derived from source, not a runtime success claim.
+- **Failure safety:** `NOT_BEARING` is returned before any inventory/lot is
+  created and before the harvest-year mark; the tool passes the code through
+  (registry L440–447).
 
 ## Evidence matrix
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | `harvest_perennial_block` (`tools/registry/perennial-blocks.ts:358-421`), order 150.5, `field_work`, `M/A/E`, closed schema requires `fieldId`/`field_id`, admits `dry_run` | source-verified | Single entry |
-| Registration / availability | No state prereq; phase `M/A/E` | source-verified | Rejection path is reachable |
-| Handler | Owner-hour gate then `harvestBlock(state, fieldId, state.clock, context.seed)`; `DUPLICATE_LOT` mapped to `PRECONDITION_FAILED` with `reason` | source-verified | Rejection returns original `state` |
-| Engine mutation | `engine/perennial-blocks.ts#harvestBlock` (`:962-1118`) computes `age = clock.yearIndex − establishedYearIndex + 1`, returns `NOT_BEARING` when `age < bearingAgeYears` | source-verified | Apple `bearingAgeYears = 4` |
-| Scheduler / Night caller | Synchronous; `PERENNIAL_OWNER_HOURS.harvest = 3`; no work order | source-verified | — |
-| Persisted state / invariants | `establishedYearIndex`, `establishedDay`, `lastPerennialHarvestYearIndex`, bounded `yieldHistory`; `PERENNIAL_RUN_HORIZON_YEARS = ceil(DAYS_PER_CROP_YEAR/365) = 1` | source-verified | Gate arithmetic uses the same clock as the view |
-| Observation / alert | `perennialBlockView.bearsWithinHorizon = yearsToBearing <= horizonYears`; `get_perennial_profiles`: `noMonetizationPath`, `inHorizonSaleOutlet: null`; `get_perennial_status`: `paybackBeyondHorizon`, `horizonWarning`; `perennialPaybackAlerts` in observation | source-verified | Honest, not a fake harvest |
-| Ledger / NAV settlement | No lot minted, no ledger post on `NOT_BEARING`; block remains a NAV structure | source-verified | — |
-| Exact source symbols | `engine/perennial-blocks.ts#harvestBlock`, `#PERENNIAL_RUN_HORIZON_YEARS`, `#perennialBlockView`, `#PERENNIAL_PROFILES.apple.bearingAgeYears`; `tools/registry/perennial-blocks.ts#get_perennial_profiles`, `#get_perennial_status` | source-verified | — |
+| Claim | Source | Evidence |
+|---|---|---|
+| Age gate uses `yearIndex − establishedYearIndex + 1 < 4` | `perennial-blocks.ts` L978–980; profile L120 | source-verified |
+| `NOT_BEARING` before any lot creation | L961–1121 ordering | source-verified |
+| Horizon is one year | L109; `calendar.ts` L6 | source-verified |
+| `bearsWithinHorizon`/status disclosure | L1561–1567; registry L665–729 | source-verified |
+| Payback alert discloses beyond-horizon | `observe-alerts.ts` L1343–1387 | source-verified |
+| No apple sale within 365 days (source proof) | arithmetic over L978–980, L109 | source-verified |
 
-## Complete trace and the 365-day honesty result
+## Gate checklist
 
-`harvestBlock` rejects in this order: unknown field/block/product; `lastPerennialHarvestYearIndex === clock.yearIndex` (`ALREADY_HARVESTED`); `age < profile.bearingAgeYears` (`NOT_BEARING`); establishment-day guard (`clock.yearIndex === establishedYearIndex && clock.day <= establishedDay`, `NOT_BEARING`); a real yield record for the year (`ALREADY_HARVESTED`); duplicate lot id.
+- Exposed: PASS (`harvest_perennial_block` M/A/E, `get_perennial_status` `*`).
+- Reachable: PASS (age gate is the only blocker).
+- Executed: PASS — state-based gate.
+- Effective: PASS — no fake harvest; capital/NAV status is surfaced honestly.
+- Observable: PASS.
+- Settled: PASS — rejected harvest mints nothing.
 
-For an apple block established in the scored year (`establishedYearIndex = 0`), `age = 0 − 0 + 1 = 1 < 4`, so **every** in-run `harvest_perennial_block` returns `NOT_BEARING`. Since the first bearing year is `establishedYearIndex + bearingAgeYears − 1 = 3` (year index 3), no apple lot can be minted and no apple sale posted inside the 365-day run. This is **source-derived arithmetic**, not a runtime probe.
+## Outcome
 
-Honesty is preserved at every read:
-- `get_perennial_profiles` publishes `noMonetizationPath: true` and `inHorizonSaleOutlet: null` for any profile with `bearingAgeYears > 1` (apple included).
-- `get_perennial_status` computes `yearsToBearing`, `realizableValueMinusEstablishmentCostCents` and `paybackBeyondHorizon`, and emits an explicit `warning` plus a top-level `horizonWarning`.
-- `perennialBlockView` publishes `horizonYears: 1` and `bearsWithinHorizon: false` for a year-1 apple block, and points `nextTool` at `prune_perennial_block`/`thin_perennial_fruit`/`end_day` rather than a guaranteed `NOT_BEARING` harvest.
+**Functional (by design)**. The multi-year gate is the intended behaviour and
+is honestly disclosed; it is not a defect. It does mean the apple block is a
+capital/NAV play over a single 365-day run, which the horizon flags state
+explicitly.
 
-The agent is therefore told it is running a capital/NAV play, not deceived by a fake harvest.
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-## Finding PA-01 (High, open)
-
-The 4-year bearing horizon is a **product/economic limitation** for this entity, documented in `CHANGELOG.md:185` ("Remaining findings require ... a product decision (perennial bearing horizon)"). It is not a settlement defect: source has no fake harvest, no money mint and no misleading read. Fix/regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md#open-findings). A single seed cannot establish profitability; strawberry (`bearingAgeYears: 1`, tagged `FAST_BEARING_PERENNIAL_PROVISIONAL`) is the explicit in-horizon option and remains advisory/unverified.

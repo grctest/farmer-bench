@@ -1,43 +1,67 @@
 # Stage 4 — PPE
 
-**Stage verdict: Partially functional.** `buy_ppe` is exposed, reachable, executes with integer quantities and cash checks, and PPE measurably reduces Night injury rolls through `ppeHazardFactor` → `safetyIncidentRate`/`ergonomicInjuryRate` in `rollInjury`. Two Medium defects remain: quantity above one unit per employed hand is paid for but inert (LC-2), and only the single strongest line contributes while the status readout does not say which line was applied (LC-3).
+**Goal:** `buy_ppe` with `ppeId`/`ppe_id` and integer `quantity` for `respirator`, `gloves`, `goggles`, `hearing`; stock caps, cash posting, hazard-factor composition and a measurable worker injury-roll change.
 
-**Basis:** standard ruleset, default opening scenario, 365-day horizon; seed `42` historical lead only; runtime not re-probed.
+**Stage status: Fully functional** (source-verified). No defects specific to PPE; quantity affects the hazard factor through coverage, not only presence.
+
+## Public surface
+
+| Item | Value |
+|---|---|
+| Tool / action | `buy_ppe` / `buy_ppe`, order 97 |
+| Domain / phase | compliance / `M/A/E` |
+| Schema | `{action, ppe_id, quantity, ...generated union}`; `ppeId` alias normalizes and validates (`validateToolArgs` `ok:true`); `quantity` is JSON `number`; the handler rejects non-integers |
+| Handler | `complianceToolEntries` invoke (`tools/registry/compliance.ts:972`) |
+| Engine | `buyPPE(state, ppeId, quantity, clock)` (`labour-compliance.ts:487`) |
+| Result codes | `OK`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED` |
+| Availability | no `available`/`prerequisite`; phase `M/A/E` |
+
+## Catalogue (PPE_PROFILES, `labour-compliance.ts:133`)
+
+| ppeId | cost | hazardFactor | role |
+|---|---|---|---|
+| `respirator` | 4,500c | 0.5 | general hazard |
+| `gloves` | 1,200c | 0.8 | general hazard |
+| `goggles` | 900c | 0.85 | general hazard |
+| `hearing` | 1,500c | 0.9 | general hazard |
+| `applicator_respirator` | 6,500c | 0.35 | spray booking gate (`sprayPPEStocked`) |
+| `cut_gloves` | 2,800c | 0.6 | flower-cut gate (`flowerCutPPEStocked`) |
+| `fall_harness` | 12,000c | 1 | confined-space harness gate (bin entry) |
+
+## End-to-end trace
+
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | single entry; provider schema admits `ppe_id`+`quantity`; `ppeId` alias dispatches | `compliance.ts:972`, `exportToolSchemas`, `validateToolArgs` | source-verified |
+| Reachable | no gate; requires cash ≥ `cost * quantity` | `buyPPE` 518-520 | source-verified |
+| Executed | safe-integer `quantity >= 1`; unknown id → `VALIDATION_ERROR`; merges into an existing line; distinct-line cap `MAX_PPE_LINES = 12` (a merge is allowed when full) | `buyPPE` 496-520, 505-516 | source-verified |
+| Cash posting | balanced `equipment` debit / `cash` credit; `finance.cashCents = accountBalanceCents(ledger,'cash')`; `usefulQuantity = min(qty, max(1, employed))` returned | `buyPPE` 529-560 | source-verified |
+| Persisted state | `extendedSystems.labourCompliance.ppe[]`; invariant: id in `PPE_PROFILES`, `quantity` safe integer ≥ 0, line cap 12 | `invariants-extra.ts:481-489` | source-verified |
+| Hazard composition | `usablePPEQuantity = min(qty, max(1, employed))`; `ppeHazardFactor` picks the lowest hazardFactor line, scales by `min(1, allocated/heads)`, returns `1 - coverage*(1-best)`; strongest single line only (lines never multiply) | `labour-compliance.ts:173,185-207` | source-verified |
+| Worker injury roll | `rollInjury` (`labor-system.ts:246`) reads `ppeStatus(state).factor` (263) and feeds both `ergonomicInjuryRate` (265) and `safetyIncidentRate` (288); `safetyIncidentRate = base * certDiscount * (1+fatigue/100) * clamp(ppe,0.2,1)` → a 0.5 factor halves the incident rate | `safety-system.ts:7`, `labor-system.ts:246-300` | source-verified |
+| Second injury readout | `injuryRiskFor` uses the identical formula (advisory only) | `labor-system.ts:318-338` | source-verified |
+| Machinery hazard | breakdown/header hazard multiplied by `ppeHazardFactor(next)` | `machinery-system.ts:433-434` | source-verified |
+| Spray / bin / flower gates | spray binding needs `applicator_respirator` stock (`sprayPPEStocked`), `fall_harness` satisfies the bin-entry harness gate, `cut_gloves` for flower cuts | `registry-work-order-activation.ts:571-600`, `bin-entry.ts:81`, `labour-compliance.ts:214-230` | source-verified |
+| Machine-order PPE gate | a hired operator cannot bind a machine order while `ppeHazardFactor >= 1`; rejection code `PPE_REQUIRED` naming `buy_ppe`, caller `ppe` arg echoed as ignored | `registry-work-order-activation.ts:565-585` | source-verified |
+| Observation | `get_labour_compliance_status.ppeAllocation`, `ppeHazardFactor`; `get_safety_status.ppe` / `ppeStock`; `get_observation.readiness.crew[].ppeFactor/ppeStocked/ppeEligible` | `compliance.ts:1017-1019`, `observe.ts:1548`, `observe-views.ts:7048,7168-7170` | source-verified |
+| Ledger / NAV | cash falls by the cost; the `equipment` asset account is not valued by `navAssetTotalCents` (machinery NAV comes from `state.machinery.machines`), so PPE is a net NAV cost | `scoring.ts:1495-1518`, `buyPPE` 529-545 | source-verified |
+
+## Notes
+
+- **Quantity has effect beyond presence**: coverage = `allocated / employed heads`; one respirator on five hands returns 0.9, five respirators return 0.5. With zero employed hands `heads = 1`, so one respirator gives full coverage (0.5) and still halves machinery breakdown hazard. This is consistent with `lat.md` ("one respirator must not protect a whole crew").
+- **No runtime distribution check**: a fixed-seed probe was not run; source arithmetic shows the rate changes (0.0002 → 0.0001 base incident rate; ergonomic rate also scaled), not the realised draw.
+- **Stock cap** is per line (`MAX_PPE_LINES`), not per unit; units are unbounded except by cash.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| `buy_ppe` registered once, order 97, compliance domain, phase M/A/E | `tools/registry/compliance.ts#complianceToolEntries` (958–986) | source-verified | pass |
-| Schema admits `ppeId`/`ppe_id` and `quantity`; handler reads both aliases | `input-schema-fallbacks.json#tools.buy_ppe`; `compliance.ts` (967–974) | source-verified | pass |
-| Closed SKU set (`respirator`, `gloves`, `goggles`, `hearing`, `applicator_respirator`, `cut_gloves`, `fall_harness`), integer `quantity ≥ 1` | `engine/labour-compliance.ts#PPE_PROFILES` (133–165), `#buyPPE` (503–510) | source-verified | pass |
-| 12-line cap bounds distinct lines; merging into an existing line stays allowed at cap | `buyPPE` (511–518); `MAX_PPE_LINES` (118) | source-verified | pass |
-| Cash check and balanced `equipment`/`cash` posting; cash mirrored from ledger | `buyPPE` (519–539, 544–550); `ledger.ts#postLedgerEntry` (150–) | source-verified | pass (account class noted in LC-3 of prior lead) |
-| `ppeHazardFactor` composed from allocated units / employed heads and clamped to [0.2,1] in the Night rate | `labour-compliance.ts#ppeHazardFactor` (185–205); `#usablePPEQuantity` (173–176); `engine/safety-system.ts#safetyIncidentRate` (7–18) | source-verified | pass |
-| Actual injury caller: `rollInjury` reads `ppeStatus(state).factor` for both strain and general injury rolls | `engine/labor-system.ts#rollInjury` (245–309; PPE at 262, 266, 287); `safety-system.ts#ergonomicInjuryRate` (24–39), `#heatInjuryFactor` (73–76) | source-verified | pass |
-| Machinery hazard also reads `ppeHazardFactor` | `lat.md/compliance-trade.md` (85); direct engine references to `ppeHazardFactor` | source-verified | pass (documentation + symbol) |
-| Quantity above headcount is charged but inert | `buyPPE` (519 cost × full quantity); `usablePPEQuantity` (173–176) | source-verified | **LC-2** |
-| Only the lowest-factor line contributes; no composition; `ppeStatus` does not disclose applied line | `ppeHazardFactor` (189–204); `ppeStatus` (232–251) | source-verified | **LC-3** |
-| `safetyHazardRate` has no live engine/tool caller but is documented as the incident pricer | `engine/safety.ts#safetyHazardRate` (21–23); `engine/safety-system.ts#safetyIncidentRate` (7–18) | source-verified | noted (worker-safety persona finding WS-09; out of scope) |
-
-## Complete trace
-
-**Public tool / action + exact schema.** `buy_ppe`, `action:'buy_ppe'`, order 97, phase `M/A/E`; provider keys `['action','ppeId','ppe_id','quantity']`; handler `buyPPE(state, stringArgAny('ppeId','ppe_id'), numberArg('quantity',1), state.clock)`. Source-verified.
-
-**Registration and availability predicate.** Single entry in `complianceToolEntries`; admitted by `TOOL_REGISTRY` (844–905) and `availableToolsForState` (1054–1088) with no domain prerequisite or placeholder flag. Source-verified.
-
-**Handler.** `compliance.ts` 966–984: calls `buyPPE`, returning `OK` with `costCents`/`usefulQuantity` or the engine code with unchanged state and empty data (no rejection detail; historical lead LC-4 in an older revision, currently a Low item in the worker-safety line — not re-raised here as a separate finding). Source-verified.
-
-**Engine mutation.** `extendedSystems.labourCompliance.ppe` stock line appended or merged; `ledger` `equipment` debit / `cash` credit; `finance.cashCents` from `accountBalanceCents`. Source-verified.
-
-**Scheduler / Night caller.** PPE is consumed only as a read factor: `labor-system.ts#createLaborSystem.run` uses `ppeStatus(state).factor` via `rollInjury` on Night ticks (826–837), and `runNightDomainPasses` is called at 628/1174. No tool-level stock consumption exists. Source-verified.
-
-**Persisted state and invariants.** `PPEStock {ppeId, quantity}` (96–99), `MAX_PPE_LINES` 12 (118); validated by `invariants-extra.ts` (408–437: known SKU, safe-integer quantity ≥ 0). Source-verified.
-
-**Observation / alert.** `get_safety_status` publishes `ppeStock`, `ppe` allocation, `heatFactor`, `strainExposure` and `enablingTool:'buy_ppe'` (`observe.ts` 1456–1479); `get_labour_compliance_status` publishes `ppeAllocation` and `ppeHazardFactor` (`compliance.ts` 1007–1008); `get_profit_levers`/observation surfaces the `buy_ppe` lever (`profit-opportunities.ts` 411–414). Source-verified.
-
-**Ledger / NAV settlement.** Purchase debits `equipment` (capital) and credits `cash`; both cash and equipment are NAV inputs via `computeNav` (1032), so NAV is balanced at purchase, but the cost never reaches an expense account and stock is never consumed (economic-accounting weakness noted under LC-3 family). Source-verified.
-
-**Exact source symbols (index).** `tools/registry/compliance.ts#complianceToolEntries`; `engine/labour-compliance.ts#PPE_PROFILES#usablePPEQuantity#ppeHazardFactor#ppeStatus#buyPPE`; `engine/labor-system.ts#rollInjury`; `engine/safety-system.ts#safetyIncidentRate#ergonomicInjuryRate#heatInjuryFactor`; `engine/state/invariants-extra.ts`.
-
-**Evidence class:** **source-verified**; no runtime injury-roll delta was probed.
+| Check | Result | Class |
+|---|---|---|
+| Exposed with `ppe_id`/`ppeId` + integer `quantity` | pass | source-verified |
+| Required ids `respirator`/`gloves`/`goggles`/`hearing` handled | pass | source-verified |
+| Stock caps + merge-when-full | pass | source-verified |
+| Cash posting balanced and reconciled | pass | source-verified |
+| Hazard-factor composition (coverage-scaled, strongest line) | pass | source-verified |
+| Injury callers consume persisted hazard factor | pass (`rollInjury`, `injuryRiskFor`, machinery breakdown) | source-verified |
+| Gates on spray/bin/flower/machine-order | pass | source-verified |
+| Observation exposes PPE and factor | pass | source-verified |
+| Measurable change in injury roll | source-verified formula; not runtime-probed | — |

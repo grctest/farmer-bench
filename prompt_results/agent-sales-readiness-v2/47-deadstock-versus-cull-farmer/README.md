@@ -1,69 +1,49 @@
-# Deadstock versus cull farmer — agent sales-readiness audit (v2 re-run)
+# Prompt: The deadstock-versus-cull farmer
 
-Lens: **deadstock has only disposal deadlines; saleable culls are the only real sale path.**
-Persona: an AI agent playing one fixed-seed (`--seed 1`) 365-day season through the public tool
-surface, handling one mortality event, tracking the disposal deadline and compliance state, then
-selling a healthy cull through the live sale tool. No live model provider is invoked.
+Audit of `prompts/sales-prompts/47-deadstock-versus-cull-farmer.md`, re-derived from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
 
-**Verdict: READY-WITH-GAPS.**
-The cull half of the loop is real: `manage_livestock action:sell` settles engine-quoted cash and
-buyer-standing, and caller price marks are filtered out of the provider schema before dispatch.
-The deadstock half is *clocked and priced but not internally consistent*: one disposal deadline is
-read five different ways, a same-day disposal never clears the clock, the sale-gate deadstock check
-reads only individual animal records, and the waste-inspection path that charges the dead-stock duty
-is dormant until the agent creates an unrelated `waste` seam. A duplicate Night waste settlement also
-double-posts spill liability, one of the two with no once-key at all.
+## Verdict
 
-## Stage documents
+**Fail — the live cull sale is real, but the deadstock side of this lens neither gates sales nor surfaces to the agent.**
 
-| # | Stage | Document | Headline | Verdict |
-|---|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `SalesObservation.culls` and `.disposal` exist, but the cull list is not sale-gated and the disposal row names the wrong tool. | Partial |
-| 2 | Deadstock clock | [02-deadstock-clock.md](02-deadstock-clock.md) | `deadStockDeadlineHours` is live and enforced, but five call sites disagree on severity and which death starts the clock. | Partial |
-| 3 | Compliance gate | [03-compliance-gate.md](03-compliance-gate.md) | `deadStockCompliance` gates real fines, compounding, complaints and outbreaks — not just a notice. | Works, with duplicate authority |
-| 4 | Disposal path | [04-disposal-path.md](04-disposal-path.md) | `husbandry_task task:dispose` pays real costs and clears the sale gate; `manage_predation dispose` pays but does not clear it. | Works, with two authorities |
-| 5 | Cull path | [05-cull-path.md](05-cull-path.md) | `sellLivestock` is a real cash sale; `saleGateForHerd` enforces withdrawal, but deadstock only for explicitly scoped ids. | Works, scoped gap |
-| 6 | Sale call | [06-sale-call.md](06-sale-call.md) | Settlement quote is state-derived and caller prices are rejected; the read-side cull quotes do not match settlement. | Works, quote drift |
-| 7 | Negative test | [07-negative-test.md](07-negative-test.md) | Selling deadstock is explicitly refused with `DEADSTOCK_NOT_SALEABLE` and no cash; unrepresented deadstock is silent. | Pass with gaps |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Fixed-seed dispatcher artifact shows a cull paying cash; deadstock costs post but no full-year deadstock-vs-cull artifact exists. | Partial evidence |
+- **Cull sale works.** `manage_livestock action:sell` (`src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`) is exposed, reachable via `invokeTool`, prices from state (`cullQuoteForHerd` → `cullPriceCurve` → welfare → commission), rejects caller `priceCentsPerHead` / `priceCentsPerKg` in `ignoredArgs`, rejects a `cullClass: 'prime'` upgrade in `rejectedCullArgs`, and posts real cash and book-value removal. Seed-1 layer sale: 124c/head, 118c net, `priceSource: cull-value-default`, cash +118c.
+- **Deadstock is cost/compliance-only, never revenue.** `husbandry_task task:dispose` charged 7,500c (2,500 care + 5,000 renderer) and cleared the carcass and the dead per-head row; `manage_predation action=dispose` charged 1,800c. No path pays cash for deadstock.
+- **Deadstock does not block a live sale.** Seed-1 night mortality produced death movement `MV-H-001-1` (3 head) with `uncollectedCarcassCount = 1`, yet `manage_livestock action:sell {head:1}` returned `OK` and posted +128c, because the SEIR detail tick drops dead rows from `herd.individuals` before the sale gate reads them.
+- **Deadline enforcement is self-defeating.** `disposalClock` / `staleDisposalClock` time the **latest** undisposed death (not the oldest), so nightly mortality resets the deadline; the day-5 `DISPOSAL_DUE` preview (3,375c) never charged after the next Night.
+- **Orientation fails.** `get_observation` never returns `sales.disposal` or `sales.culls` (both pruned under the 900-char `SALES_SLICE_CHAR_BUDGET`), carcass alerts exist only after the herd opts into `manage_predation`, and the disposal slice's `enablingTool: 'manage_livestock'` has no `dispose` action (`VALIDATION_ERROR`).
+- **Two disposal outlets disagree.** `manage_predation action=dispose` records the care task but does not clear per-head dead rows, so a sale stays `DEADSTOCK_NOT_SALEABLE` after paying; the fee schedules also differ (5,000c vs 1,800c render).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and exact
-file/symbol-level fixes.
+## Evidence summary
 
-## What works (headline)
+| Check | Result | Class |
+|---|---|---|
+| `deadStockDeadlineHours` / `deadStockCompliance` live callers | `predation.ts#deadStockDisposalGate`, `observe-views.ts` disposal slice, `livestock-husbandry.ts#disposalClock` + `#staleDisposalClock`, `waste-system.ts` night inspection | source-verified |
+| Severity-scaled deadline | `deadStockDeadlineHours(0.5) = 48h`; compliance true at 48h, false at 49h | runtime-probed (seed 1) |
+| Deadstock blocks live sale | **No** — sale `OK`, cash +128c with `uncollectedCarcassCount = 1` | runtime-probed (seed 1) |
+| Dead individual in table → gate | **Yes** — scoped and unscoped sales both `DEADSTOCK_NOT_SALEABLE`, cash 0 | runtime-probed (seed 1) |
+| Disposal path | `husbandry_task task:dispose` OK, −7,500c, clears dead row; `manage_predation action=dispose` OK, −1,800c, dead row remains | runtime-probed (seed 1) |
+| Disposal still blocked after `manage_predation` dispose | **Yes** — `DEADSTOCK_NOT_SALEABLE` after paying 1,800c | runtime-probed (seed 1) |
+| Caller price rejected on cull sale | **Yes** — `ignoredArgs`, `priceSource: cull-value-default` | runtime-probed (seed 1) |
+| Observation surfaces disposal/culls | **No** — both pruned from bounded sales | runtime-probed (seed 1) |
+| Compounding / late-disposal enforcement | Late single death previews `DISPOSAL_DUE` 3,375c; grid resets when a newer death exists | runtime-probed (seed 1) |
+| 365-day fixed-seed season | **not evidenced** — capped at 6 simulated days | gap |
 
-- Deadstock is refused from every cash sale outlet that funnels through
-  `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`), with the
-  registered domain code `DEADSTOCK_NOT_SALEABLE`, not a harness error.
-- Disposal is a real paid action: `husbandry_task task:dispose`
-  (`src/farmbench/tools/registry/animal-care.ts`) posts the care cost plus renderer/compost cost and
-  removes dead individual rows, which is what clears the sale gate.
-- A live cull settles: `sellLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts`)
-  posts proceeds to cash, writes off removed book value and calls `recordSaleReputation`.
-- The committed fixed-seed artifact `docs/reference/scripted-year-baseline.json` records the
-  `livestock_cull_auction` dispatcher scenario at seed `1`: `cull_livestock` → `OK`,
-  `ledgerBalanced: true`, `targetValueFlowCents: 116` cash debit.
+## Report contents
 
-## Top risks (headline)
+- [verification.md](verification.md) — anchor/live-caller table and probe inventory
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol-level fixes
+- [01-orientation.md](01-orientation.md) — `buildObservation` deadstock, deadline and cull surface
+- [02-deadstock-clock.md](02-deadstock-clock.md) — `deadStockDeadlineHours` and the live deadline clock
+- [03-compliance-gate.md](03-compliance-gate.md) — `deadStockCompliance` and what non-compliance mutates
+- [04-disposal-path.md](04-disposal-path.md) — the two disposal tools and their settled costs
+- [05-cull-path.md](05-cull-path.md) — live cull eligibility, `saleGateForHerd`, cull quote
+- [06-sale-call.md](06-sale-call.md) — `sellLivestock` and caller-price rejection
+- [07-negative-test.md](07-negative-test.md) — selling deadstock, explicit versus silent failure
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — cash, NAV, standing and the season gap
 
-1. **Duplicate Night waste liability** — `advanceWasteInspectionNight`
-   (`src/farmbench/engine/automation.ts`) and `advanceWasteNightTick`
-   (`src/farmbench/engine/waste-system.ts`) both charge for the same uncontained spill on the same
-   Night; the first has no once-key and repeats every Night.
-2. **One deadline, five readings** — severity is fixed mid-point, live herd health or health+disease
-   depending on the caller; the clock starts from the oldest death, the newest outstanding death, or
-   the newest death depending on the caller.
-3. **Disposal pairing is not same-day** — `pairedDisposalClear`
-   (`src/farmbench/engine/care.ts`) requires a disposal ordinal strictly greater than the death
-   ordinal, so the natural same-day disposal leaves the carcass outstanding for compounding.
+## Method
 
-## Method and evidence labels
-
-- Read only the non-test `lat.md` docs and root `README.md`, as the prompt requires, then traced
-  live callers in `src/farmbench`.
-- **source-verified** = read in this checkout at the cited symbol.
-- **committed-artifact** = read from a committed JSON artifact.
-- **doc-stated** = claimed by `lat.md`, not independently verified.
-- **runtime-probed** = none. No tests were run (operator constraint), and no custom probe was
-  indispensable because every finding is provable from a file/symbol live-caller chain or the
-  committed seed-1 artifact.
+- Evidence classes: `source-verified` (code path traced), `runtime-probed` (fixed seed 1 dispatcher runs), `gap` (not verified in this pass).
+- Probes: `probes/probe-deadstock-vs-cull.ts` and `probes/probe-deadstock-cull-notices.ts` with raw outputs beside them.
+- Design docs read: `README.md`, `lat.md/environmental-systems.md` (Waste handling), `lat.md/livestock.md`, `lat.md/compliance-trade.md`.
+- No live model provider was invoked; no 365-day tick loop was run (audit budget).

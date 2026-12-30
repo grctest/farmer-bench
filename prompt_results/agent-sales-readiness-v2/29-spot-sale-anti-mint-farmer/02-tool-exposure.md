@@ -1,71 +1,54 @@
-# Stage 2 — Tool exposure: is `sell_spot` registered, routed and callable?
+# 02 — Tool exposure
 
-## Stage map
+**Stage question:** is `sell_spot` registered, routed by the dispatcher and
+callable from a fixed-seed run?
 
-The persona can only sell through the public tool surface, so `sell_spot` must exist exactly once,
-be advertised in a phase the agent can act in, survive the state filter, and be dispatched to the
-handler that posts settlement.
+## Evidence class
 
-Relevant `lat.md` design docs:
-
-- `lat.md/tools.md` → Tool registry, Dispatcher sessions.
-- `lat.md/tool-domains.md` → Registry groups, Dry run.
-- `lat.md/tool-catalog.md` → Markets and logistics.
-- `lat.md/providers.md` → Prompt module (200-name text slice vs native schemas).
-
-## Trace
-
-1. **Definition.** `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
-   (markets-tool-sell-spot.ts:124–133):
-   `name: 'sell_spot'`, `domain: 'markets'`, `action: 'sell_spot'`, `phase: 'E'`, no `available`
-   predicate, no `prerequisite`, not a placeholder, `readOnly` absent (mutation).
-2. **Assembly.** Spread into `marketsToolEntries` (`src/farmbench/tools/registry/markets.ts`:292–293),
-   then into the single ordered list in `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY`, line 844,
-   with `...marketsToolEntries` at line 169). `TOOL_BY_NAME` (registry.ts:908–917) throws on a
-   duplicate, so there is exactly one registration.
-3. **Phase index.** `TOOLS_BY_PHASE` (registry.ts:983–999) indexes `sell_spot` only under `evening`.
-   `availableToolsForState` (registry.ts:1054–1088) applies the phase list, `available`,
-   `prerequisite`, external-labour and livestock-only filters; `sell_spot` has none, so it is
-   advertised whenever the evening phase is active.
-4. **Dispatcher.** `src/farmbench/runner/dispatcher.ts#invokeToolCore` (dispatcher.ts:1084)
-   resolves it with `findTool(name)` (dispatcher.ts:1146 → registry.ts:1002–1006), applies the phase
-   guard (dispatcher.ts:1178–1192, `PHASE_NOT_ALLOWED` with `enablingTool: 'advance_one_day'`), then
-   validates and invokes. Identical calls replay from the content-addressed idempotency map
-   (dispatcher.ts:921–924, :1039–1069), so a retried sale cannot post twice.
-5. **Dry run.** `markets` is in `DRY_RUN_DOMAINS` (registry.ts:235–247), so `sell_spot` is wrapped by
-   `withDryRunEntries` and accepts `dry_run`, which executes on a cloned state and commits nothing
-   (`src/farmbench/tools/dry-run.ts#invokeDryRun`).
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-anti-mint-loop.ts`, `--seed 1`)
 
 ## What works
 
-- Exactly one registration, no duplicate, phase `'E'`, no hidden state gate. In a fixed-seed run the
-  evening phase is reached 365 times, so the tool is callable every day of the season.
-- The dispatcher path is the same one used by scripted runs and human play; there is no second
-  routing authority.
-- Dry-run is available, which lets the persona preview a sale before committing a round.
-- Idempotent replay protects against duplicate settlement within a round.
+- Registered: `sellSpotToolEntries` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:119`)
+  declares `sell_spot` at `order: 22`, `domain: 'markets'`, `action: 'sell_spot'`,
+  `phase: 'E'`, `acceptsDryRun: true`. It is spread into `marketsToolEntries`
+  (`src/farmbench/tools/registry/markets.ts:378`), which is spread into the
+  public registry (`src/farmbench/tools/registry.ts:170`).
+- Dispatcher exposure: `listTools()` returns 526 tools on a seed-1 process and
+  **includes `sell_spot`** (`TOOL_EXPOSURE.registered === true`).
+- Callable: the fixed-seed dispatcher probe invokes `sell_spot` through
+  `invokeTool` and gets `code: "OK"` on a valid lot (`ENGINE_QUOTE_SALE`), and
+  the input/validation schemas are generated with the crop alias `anyOf`
+  (`crop` | `cropId` | `crop_id`).
+- The description tells the agent what the tool is: "Sell at the engine-controlled
+  elevator spot quote; crop-specific drying fees and scale shrink may apply, and
+  severe moisture may be rejected."
 
-## What is broken or missing for an AI agent
+## What is broken
 
-- **Evening-only is a hard scheduling constraint.** `phase: 'E'` means the agent must hold every sale
-  for the evening phase, and night is non-interactive (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`,
-  enforced by `invokeToolCore`:1243–1262). This is documented and intended, but a 365-day persona
-  must batch its market reads and sales into one phase per day; a missed evening costs a day.
-- **No availability predicate.** The tool is advertised in every evening even when the farm holds no
-  saleable lot; the handler then returns `INVALID_SALE`/`UNKNOWN_LOT`. This is noise, not a dead end.
-- **Text-prompt slice is not guaranteed to name it.** `src/farmbench/providers/prompt.ts#visibleToolNames`
-  caps the text list at 200 names, so `sell_spot` may not appear in the plain-text list on a busy
-  farm. Native tool schemas carry the full surface (`providerToolsForSession`), and the prompt's
-  evening cheat-sheet explicitly reminds the agent about `sell_spot`
-  (`src/farmbench/providers/prompt.ts#buildDayPrompt`), so the capability is still discoverable.
+### T-1 — a near-universal input schema makes the contract noisy but not unsafe (Info)
 
-## Fixes
+`sell_spot.inputSchema` publishes 403 properties and
+`validationInputSchema` publishes 2,005, including dozens of price-like keys
+(`priceCents`, `unitPriceCents`, `priceCentsPerBu`, `priceCentsPerKg`,
+`priceCentsPerLb`, `salePriceCents`, …). The tool handler rejects only the
+subset in `IGNORED_SALE_PRICE_ARGS` (see
+[03-parameter-rejection.md](03-parameter-rejection.md)). This is a
+discoverability hazard (an agent may believe a price field is accepted) and the
+root of F-03, not a mint: every accepted alias settled at the same 460 c/bu
+quote.
 
-- Optional: add an `available` predicate (`state.inventory.some(l => l.quantity > 0)`) to keep the
-  evening list clean. Keep the phase and name unchanged.
-- No change needed for routing; the chain `sellSpotToolEntries → marketsToolEntries → TOOL_REGISTRY →
-  findTool → invokeToolCore` is complete.
+### T-2 — the `sell_spot` symbol is not exported (Info)
 
-## Stage verdict
+The prompt cites `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot`.
+The tool entry is an inline `tool.name: 'sell_spot'` inside the exported
+`sellSpotToolEntries` array; there is no exported `sell_spot` symbol in that
+module. The anchor "resolves" to the tool-name string, and the entry is
+reachable (see above), so this is a citation nit rather than a wiring gap.
 
-**Pass.** `sell_spot` is exposed, phase-reachable, state-reachable and dispatched to a real handler.
+## Bottom line
+
+`sell_spot` is genuinely exposed on the public tool surface and reachable from
+the dispatcher on seed 1.
+

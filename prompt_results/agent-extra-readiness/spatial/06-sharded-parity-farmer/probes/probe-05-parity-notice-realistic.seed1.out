@@ -1,0 +1,17 @@
+== shardParityNoticeForEntry on non-uniform 18-layer rasters ==
+{
+  "bitIdentical": false,
+  "checksumIdentical": true,
+  "shardCount": 4,
+  "syncWorkers": 0,
+  "shardedWorkers": 4,
+  "syncFallback": true,
+  "shardedFallback": false,
+  "syncValue": 1.1117386744000013,
+  "shardedValue": 1.1117386744000017
+}
+message=grid shard parity holds at 4 shards (sync 1.1117386744000013, sharded 1.1117386744000017)
+
+== get_grid_status parity surface ==
+mentions parity=false
+payload bytes=11174

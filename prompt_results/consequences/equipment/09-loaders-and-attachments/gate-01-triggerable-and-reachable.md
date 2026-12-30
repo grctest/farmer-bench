@@ -1,45 +1,69 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-**Verdict: PARTIAL.** Every public loader-family tool is reachable, but several required misuse/overload/safety/defect consequences are only reachable when the caller volunteers an argument, and some have no live caller at all.
+## Outcome
 
-## Gate record
+**Partially functional (source-verified).**
 
-| Record | Value |
-|---|---|
-| Public tool/action and schema | `buy_machine` (44, M/A/E), `sell_machine` (45), `list_machine_auction` (45.5), `settle_machine_auction` (45.6), `relist_machine_auction` (45.7), `repair_machine` (46, `Type.Object` machineId/conditionGain 1..100/vendor/workerId/express), `repair_structure` (46.5), `schedule_maintenance` (47, E), `configure_machine` (47.5, M/A/E; accepts `attachmentId`, `headerId`, `subTask`, `actualLoadT`, `misuseOverride`, `tyrePressureKpa`, `options`, ...), `start_work_order` (10, M/A/E; `schemaWithExtraArgs` adds `requiredAttachmentId`, `attachmentKind`, `depthCm`, `passes`), `activate_work_order` (12), `calibrate_equipment` (69), `lay_up_machine` (72.8), `unlay_machine` (72.85), `refuel` (73, M/A/E), `register_infrastructure_asset` (59.91), `inspect_infrastructure_asset` (59.92), `repair_infrastructure_asset` (59.93), `get_infrastructure_status` (59.94, `*`), `get_structure_status` (59.95, `*`), `get_drainage_status` (60.01, `*`), `repair_tile` (60.02) |
-| Registration/availability predicate | Registry entries are phase-gated (`M/A/E` or `*`) and filtered by `availableToolsForState` for domain prerequisites; no loader-specific registration predicate exists. Ownership/attachment/delivery/condition predicates live in the handlers (`resolveFleetBinding`, `machineCapabilityVerdict`). |
-| Handler | `configureMachineToolEntry`; `start_work_order` invoke -> `createOperationWorkOrder`; `activate_work_order` -> `activateOperationWorkOrder`; `infrastructureToolEntries`; `machineryToolEntries`; `repairToolEntries`; `auctionToolEntries` |
-| Engine mutation | configure: `machine.attachmentId`, `machine.configure.attachmentId/tyrePressureKpa/installedOptions/...`, order `switchHoursPending`/distance; construct: structure `condition`/`resaleValueCents`/`lastConstructWorkOrderId`/`constructReady`, or infrastructure `conditionPct`/`lastConstructWorkOrderId`; wear: condition/engineHours/resale; fuel: `fuelTankL`; service: `lastServiceEngineHours`/`odometerKm`/condition; fire: condition/`outOfService`/`readyTick`/`lastFireEventId` plus once-keyed ledger; storm/flood: condition/resale/event stamps |
-| Scheduler/Night caller | `createSchedulerSystem` -> `runScheduler` (dispatch/advance); `createMachinerySystem` night pass (`runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`, `settleMachineSpills`, fire ignition/settlement); `runNightAutomations` -> `advanceInfrastructureNight` |
-| Persisted state | `machinery.machines[]` (condition, engineHours, fuelTankL, resale, `configure`, `attachmentId`, `outOfService`, `readyTick`, `calibrationDays`, `coldExposureCount`, `layUp*`, `lastFireEventId`, `spill`), `workOrders[]`, `structures[]`, `extendedSystems.infrastructure.assets[]`, `fields[].drainage.assetServiceFactor`, ledger |
-| Observation/alert | Machine readiness rows (`grounded`, `coldStartRiskPct`, `available`, `enablingTool`), fuel reserve rows, `SERVICE_DUE`, `MAINTENANCE_*`, `MACHINE_FIRE`, `MACHINE_STORM_DAMAGE`, `INFRASTRUCTURE_FAILED*`/`INFRASTRUCTURE_INSPECTION_DUE`, paused-order alerts naming `repair_machine`/`activate_work_order`, `get_infrastructure_status`/`get_structure_status`/`get_drainage_status` |
-| Recovery action | `repair_machine`, shop `openRepairJob`/`completeRepairJob`, `schedule_maintenance`, `refuel`, `configure_machine`, `repair_structure`, `repair_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_tile`, `unlay_machine`, `draw_machine_from_layup`, `respond_to_incident` |
-| Buyer/disposal gate | `sell_machine`/auction refuse `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`; hammer is book x condition x hours x age x noise with reserve |
-| Ledger/NAV settlement | purchase equipment/cash; scheduler `postWorkOrderCosts` fuel/repairs; service/repair/lay-up/cleanup once-keyed or state-guarded posts; NAV sums `machine.resaleValueCents` (machinery bucket, forced 0.75 haircut) and structure/asset condition |
-| Exact source symbol(s) | `src/farmbench/catalog/data/equipment.json`; `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`, `#loaderOverloadWearUpliftPct`, `#loaderTipHazardPct`, `#loaderHazardFires`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
-| Evidence class | source-verified unless marked; catalog rows committed-artifact |
+All four assets can be acquired, configured, refuelled, serviced, calibrated, laid up,
+repaired and sold through public tools. The *loader-specific construct gate* (attachment
+suitability, overload and tip hazard) is reachable only through `configure_machine` and
+is **not** reachable through the public `start_work_order` → `activate_work_order`
+construct path, because that path never persists a `subTask` or `actualLoadT`.
 
-## Per-asset coverage decisions (prompt section 2)
+## Per-asset reachability
 
-| Asset | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation/refusal | Settlement |
+| Asset | Acquire | Configure | Construct order | Fuel/service | Recovery | Sale |
+|---|---|---|---|---|---|---|
+| `skid_loader` | `buy_machine` / `lease_machine` (id `M-N` via `nextMachineId`) | `configure_machine` accepts `attachmentId`, `subTask`, `actualLoadT`, `misuseOverride` | `start_work_order(operation=construct, structureId|assetId)` + `activate_work_order` | `refuel`, `schedule_maintenance`, `calibrate_equipment(tyres)`, `lay_up_machine`/`unlay_machine` | `repair_machine`, `manage_shop`, `repair_structure`, `repair_infrastructure_asset` | `sell_machine`, `auction_machine` |
+| `skid_loader_bucket` | same | same | same (no `subTask` enforced) | phantom 70 L tank on purchase (see F-04) | same | same |
+| `skid_loader_blade` | same | same | same (can grade; no dig/lift/carry enforcement on order) | phantom 70 L tank on purchase | same | same |
+| `skid_loader_forks` | same | same | same (can lift/carry; no grade/dig enforcement on order) | phantom 70 L tank on purchase | same | same |
+
+## Tool / schema / predicate / handler evidence
+
+| Layer | Symbol | Evidence |
+|---|---|---|
+| Catalog | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#MachineSchema`, `#parseEquipmentCatalog`; `catalog/data/equipment.json` rows for all four ids | source-verified |
+| Opening | `src/farmbench/engine/scenario.ts#buildStartingState` builds opening fleet from `equipment.json.starting_fleet` (10 machines; **none is a loader or attachment**) | source-verified |
+| Acquisition | `src/farmbench/tools/registry/machinery.ts` `buy_machine` and `lease_machine`; `nextMachineId` in `src/farmbench/core/ids.ts` | source-verified |
+| Configure handler | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` reads `attachmentId`, `subTask`, `actualLoadT`, `misuseOverride` and calls `checkMachineConfigure` | source-verified |
+| Configure engine | `src/farmbench/engine/machinery.ts#checkMachineConfigure` → `constructAttachmentGate` (suitability + overload) | source-verified |
+| Construct order | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` / `start_work_order`; `WORK_ORDER_OPERATIONS`, `advanceWorkOrder`, `completeWorkOrder` in `src/farmbench/engine/scheduler/work-orders.ts` | source-verified |
+| Activation gate | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (re-run each tick by `src/farmbench/engine/scheduler/index.ts` ~1059) | source-verified |
+| Night | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (wear, fuel, breakdown, fire, spill, cold, lay-up, maintenance); `advanceInfrastructureNight` via `src/farmbench/engine/automation.ts` (~574) | source-verified |
+
+## Reachability gaps (source-verified)
+
+1. **`subTask`/`actualLoadT` are never persisted on a public work order.**
+   `createOperationWorkOrder` builds `constructEffect` for `structureId` and `assetId`
+   without `subTask`; `start_work_order`'s input schema has no `subTask`/`actualLoadT`
+   key. The loader branch in `machineCapabilityVerdict` is guarded by
+   `constructEffect?.subTask !== undefined`, so `constructAttachmentGate`,
+   `loaderOverloadWearUpliftPct`, `loaderTipHazardPct` and `loaderOperatorSafetyGate`
+   are skipped for every live construct order. (F-01)
+2. **No `loader_operation` certification is grantable.** `CERT_EXAM_IDS`
+   (`src/farmbench/engine/workforce.ts`) and `SAFETY_CERTIFICATIONS`
+   (`src/farmbench/engine/safety.ts`) do not include `loader_operation`, the value
+   required by `machineCapabilityVerdict` and `loaderOperatorSafetyGate` (`labor.ts`).
+   (F-02)
+3. **`skid_loader`/attachments are not in `starting_fleet`**, so the default seed-1
+   baseline has no opening instance; a purchase or lease is a precondition for every
+   loader chain. The prompt's "opening instances" premise is false here. (F-06)
+
+## Per-asset consequence decisions (explicit)
+
+| Asset | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation / refusal | Settlement |
 |---|---|---|---|---|---|---|---|---|
-| `skid_loader` | Yes - wear, breakdown, fire, storm/flood condition loss | Yes - fuel draw, 100 h/500 km service, cold exposure, neglect uplift | Yes - construct order pauses; attachment shares order | Yes - no year reset of condition/hours/fuel/service | Partial - readiness/fuel/service/fire alerts; no attachment or tip alert | Yes - refuel, service, repair, parts/shop, fire cleanup | Yes - sale/auction/collateral on condition/hours; leased/liened/in-use refused | Yes - balanced ledger posts, NAV from recorded resale |
-| `skid_loader_bucket` | Yes when configured/working - wear and hours are applied | Yes - but it wrongly gets its own 70 L tank, cold-start clock and 100 h service | Partial - can be bound as the power unit without the loader | Yes | Partial - no suitability or mount alert | Yes - `repair_machine` | Yes - sellable separately even while configured (stamp survives) | Yes |
-| `skid_loader_blade` | Same as bucket | Same | Partial | Yes | Partial | Yes | Yes | Yes |
-| `skid_loader_forks` | Same as bucket | Same | Partial - forks may grade when `subTask` is omitted | Yes | Partial - `WRONG_ATTACHMENT` only in the configure response | Yes | Yes | Yes |
+| `skid_loader` | wear/fuel per pass; breakdown `outOfService`; fire −25/+5d; spill record | condition → grounding at 40; service overdue at 100 h; cold exposure ≤8%/night cap 6 | all bound construct orders pause; shared capacity pinned | `condition`, `engineHours`, `fuelTankL`, `outOfService`, `readyTick`, stamps survive rollover | `MACHINE_BREAKDOWN`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`, `SERVICE_DUE`, `MACHINE_FIRE`, `MACHINE_SPILL` | refuel, `schedule_maintenance`, `repair_machine`, fire/spill cleanup | condition→resale/NAV; leased/lien/in-use refused | ledger posts once; `company`/NAV via resale |
+| `skid_loader_bucket` | wears as working implement; no separate fuel burn (bound power unit burns) | condition falls with hours; no attachment structural-break curve | binds to loader; blocked if grounded/out of service | `condition`, `engineHours`; **phantom tank** (F-04) | grounded/out-of-service reasons from capability verdict | `repair_machine`; reconfigure | condition→resale; can be sold separately | sale/purchase ledger; no phantom fuel debit at Night |
+| `skid_loader_blade` | same as bucket; intended `grade` only | same; no structural break | same; suitability unenforced on public order (F-01) | `condition`, `engineHours`; phantom tank (F-04) | same | `repair_machine`; reconfigure | condition→resale | same |
+| `skid_loader_forks` | same as bucket; intended `lift`/`carry` | same; no structural break | same; misuse unenforced on public order (F-01) | `condition`, `engineHours`; phantom tank (F-04) | same | `repair_machine`; reconfigure | condition→resale | same |
 
-No row is a cosmetic stamp: each has at least a wear/fuel/sale path. But the bucket/blade/forks rows are modelled as self-propelled power units, not implements, which is the central reachability defect (F-09-A02/F-09-A03).
+## Gate verdict
 
-## Reachability findings
+- Triggerable/reachable for fuel, service, wear, breakdown, fire, spill, repair,
+  resale, infrastructure inspection/failure/repair: **yes** (source-verified).
+- Triggerable/reachable for wrong-attachment, overload, operator-safety and tip/rollover
+  consequences on a live construct order: **no** (source-verified gap).
+- Evidence class: **source-verified**; runtime not re-probed.
 
-- **Reachable:** purchase, configure stamps, construct order creation/activation/dispatch/completion, structure and infrastructure condition gain, repair, service, fuel, breakdown, fire, storm, flood, lay-up, sale, auction, lien refusal.
-- **Reachable only by volunteer argument:** `constructAttachmentGate` runs only when `subTask` (or an operation literal named grade/dig/lift/carry) is passed to `configure_machine`. The generated provider schema for `configure_machine` declares neither `subTask`, `actualLoadT` nor `misuseOverride` (`input-schema-fallbacks.json`), and the closed machinery validation schema rejects undeclared keys, so overload and priced misuse are unreachable from the public surface; the suitability refusal is reachable through `operation: "grade"` but that same call then fails the capability check. No work-order tool stamps `subTask` or `actualLoadT` (`createOperationWorkOrder` stamps only `structureId`, `conditionGain`, `requiredAttachmentId`, `attachmentKind`; `start_work_order` has no such keys), so `machineCapabilityVerdict`'s loader branch (`constructEffect?.subTask !== undefined`) never runs from a public order.
-- **Unreachable:** `loaderHazardFires` (no caller), loader tip/rollover injury constants and `loaderReturnToService` (no consumers), `recordMachineSpill` (no caller), and any construct quality/defect write (no such state exists).
-- **Acquisition gate:** all four ids are absent from `starting_fleet`; construct begins only after buying the loader (3,000,000c) and optionally an attachment (150,000-180,000c) against 10,000,000c opening cash.
-
-## Positive/negative scenarios
-
-- Positive: after `buy_machine skid_loader` + `skid_loader_bucket`, `configure_machine` with `subTask: "dig"` succeeds and stamps `attachmentId`.
-- Negative: with no owned loader, `start_work_order operation: "construct"` cannot bind any machine; `configure_machine` of a bucket is `UNKNOWN_MACHINE`.
-- Negative: `configure_machine` with `subTask: "grade"` on the bucket returns `WRONG_ATTACHMENT`.
-- Negative (bypass): the same order without `subTask` is accepted; a bucket bound as `machineId` alone is accepted as a construct power unit.

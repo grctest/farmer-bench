@@ -1,68 +1,37 @@
-# Stage 1 — Orientation
+# Orientation
 
-Question: under realism, does the agent see the field's zones and their crop state before it acts?
+## Question
 
-## What works (source-verified)
+Under `realism_v1`, does the agent see the field's zones and their crop state before it acts?
 
-- `lat.md/spatial-realism.md#Field zones` and `lat.md/crops.md#Crop development` promise per-zone
-  soil, crop stand and yield potential. The engine delivers: `ZoneState` carries `cropStand`,
-  `standStatus`, GDD and yield potential (`src/farmbench/engine/state/realism-contracts.ts#ZoneState`).
-- `src/farmbench/engine/observe.ts#buildObservation` projects per-zone crop truth into every
-  `FieldObservation.zones` entry:
-  `observe.ts:1082-1091` declares `zones: { id, acres, soilWaterMm?, standStage?, gddAccrued?, gddTarget?, status? }[]`
-  and `observe.ts:4418-4440` fills `standStage = zone.cropStand.stage`,
-  `gddAccrued/gddTarget` and `status = zone.standStatus`. The public `get_observation` tool is the
-  live read surface for this (`lat.md/tool-catalog.md` → `src/farmbench/tools/registry/observe.ts`
-  `get_observation` at order 0). Live chain: `buildObservation` → `FieldObservation.zones` →
-  `get_observation`.
-- `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues` (`scoring.ts:1469` live caller) values
-  zone stands as the finer growing-book truth; `get_nav_breakdown` exposes `zones` lines
-  (`src/farmbench/tools/registry/observability.ts:1496` via `zoneGrowingLines`). So per-zone value
-  is observable too.
+## Contract
 
-## What is broken / missing
+`lat.md/spatial-realism.md#Field zones` says every field can split into up to six zones with their own soil, crop and yield potential; the live `realism_v1` run materializes two zones per opening field (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`). `lat.md/crops.md#Crop development` says thermal development is GDD-driven and stage-gated, and the zone helpers (`src/farmbench/engine/crop-zones.ts#plantZone`, `#advanceAllZones`, `#harvestZone`) run the per-zone lifecycle.
 
-- **`get_zone_detail` misreports zone crop state (Medium, finding F2).**
-  `src/farmbench/tools/registry/observability.ts#get_zone_detail` (`:1224-1375`) returns
-  `cropId: zone.cropId ?? field.cropStand?.cropId` and
-  `stage: field.cropStand?.stage ?? null` (`:1344-1345`). For a zoned field the live per-zone
-  stand is `zone.cropStand` (`crop-zones.ts#plantZone` writes it at `:576-600`;
-  `#advanceZoneTick` mutates its stage/GDD at `:831-842`). The zone-detail read therefore shows
-  the *whole-field* stand stage and never publishes `zone.cropStand.stage`, `gddAccrued`,
-  `gddTarget`, `cumulativeQuality` or `zone.standStatus`. On a heterogeneous (mixed-crop) field
-  the `cropId` can also be the field rollup rather than the zone's own crop. Live chain:
-  `get_zone_detail` tool → `observability.ts:1344-1345` → falls back to `field.cropStand` instead
-  of `zone.cropStand` → agent sees wrong stage while `get_observation` has the right one.
-- **`get_zone_detail` fabricates cell membership (Medium, finding F2).**
-  `observability.ts:1310-1314` builds `cells = Array.from({length: totalCells}, (_, i) =>
-  ({cellIdx: i, zoneId}))` — every cell is labelled as belonging to the requested zone, even on a
-  1 m grid where real zone strips come from
-  `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField`. Pagination (`:1315-1316`) then
-  pages these fabricated rows. An agent cannot trust zone cell scope from this read.
-- Per-zone quality/cell-scoped info is not in this read either (it publishes `pestLevel`,
-  `diseaseLevel`, `progress` but not the grid quality per zone), though that is secondary to the
-  crop-lens focus.
+The read surfaces are `get_field_status` (zone rows) and `get_zone_detail`, both in `src/farmbench/tools/registry/observability.ts`.
 
-## How to fix
+## What works
 
-- In `src/farmbench/tools/registry/observability.ts#get_zone_detail`, read
-  `zone.cropStand?.stage`, `zone.cropStand?.gddAccrued`, `zone.cropStand?.gddTarget`,
-  `zone.cropStand?.cumulativeQuality` and `zone.standStatus`; fall back to field stand only when
-  `zone.cropStand === undefined` (same rule as `zoneCropValues`). Use `zone.cropStand?.cropId`
-  ahead of `zone.cropId`/field rollup.
-- Replace the fabricated `cells` array with real membership from `zoneStripsForField`/gridRef
-  (or omit `cells` when no grid world is available) so the published `cellIdx` set is truthful.
-- Add a read-level test asserting `get_zone_detail.stage === zone.cropStand.stage` on a two-crop
-  zoned field.
+Runtime probe `probes/probe-01-orientation.seed1.ts` (seed 1, `realism_v1`):
 
-## Evidence / caller chain
+- `get_field_status` accepts `field_ids` and returns two zones for `F-001` (20 acres each) keyed by `zoneId`, with `cropId`, `stage` and `yieldPotentialPct` (113 for `Z-01`, 87 for `Z-02`).
+- `get_zone_detail` returns `zoneId`, `acres`, `cropId`, `stage`, `yieldPotentialPct`, `pestLevel`, `diseaseLevel`, `progress`, prescriptions and the zone grid page.
+- `get_observation` includes the field's zone data (`mentionsZones: true`).
+- A zone with no crop reads `cropId: null`, `stage: null`; this is distinguishable from a planted zone.
 
-- `observe.ts#buildObservation` (`:4418-4440`) ← `get_observation` — per-zone state IS observable.
-- `observability.ts#get_zone_detail` (`:1224`, `:1310-1316`, `:1344-1345`) — per-zone detail read
-  publishes field-level stage and synthetic cells; no live caller chain needed (it is itself the
-  public tool surface defect).
+## What is broken or missing
 
-## Resolved since prior audit
+1. **Per-zone progress and stand state are not exposed (findings F-04).** `get_field_status` zone rows contain only `acres`, `cropId`, `stage`, `yieldPotentialPct`, `zoneId`; `get_zone_detail` exposes no `gddAccrued`, `gddTarget`, `standStatus`, `cumulativeQuality`, `plantingDay` or `qualityHistory`. An agent cannot tell how close a zone is to harvest or why it is failing without trying a harvest and reading the rejection detail (`zone Z-01 stage X gdd N/M`). Source: `src/farmbench/tools/registry/observability.ts` field-status zone mapping and `get_zone_detail` return object; `src/farmbench/engine/crop-zones.ts#isZoneHarvestReady`.
+2. **`include_zones` is advertised but rejected by the schema (findings F-05).** The tool description (`observability.ts` around line 509) says `include_zones adds zone rows`, and the handler reads `input['include_zones'] !== false`, but the published schema has `additionalProperties: false` without an `include_zones` property. Probe 01 shows `get_field_status` with `include_zones: true` returns `VALIDATION_ERROR` (`must NOT have additional properties`). Zones are included by default, so the data is still reachable.
 
-- Prior report F5 ("zone detail cell listing mislabels cells") is confirmed still present and
-  broadened here to include the field-level `stage`/`cropId` fallback.
+## Recommended fix
+
+- Add `gddAccrued`, `gddTarget`, `standStatus`, `cumulativeQuality`, `plantingDay`/`plantingYear` to the zone rows returned by `get_field_status` and `get_zone_detail`.
+- Add `include_zones: { type: "boolean" }` to the `get_field_status` input schema (or correct the description and remove the `input['include_zones']` branch).
+
+## Evidence
+
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`.
+- Probe: `probes/probe-01-orientation.seed1.ts` → `probes/probe-01-orientation.seed1.out`.
+- Source: `src/farmbench/tools/registry/observability.ts#get_field_status` (zone row construction), `#get_zone_detail`; `lat.md/spatial-realism.md#Field zones`; `lat.md/crops.md#Crop development`.
+

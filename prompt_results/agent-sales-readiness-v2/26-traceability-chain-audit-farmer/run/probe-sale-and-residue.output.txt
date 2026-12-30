@@ -1,0 +1,11 @@
+RESIDUE_SCAN {"hit":"L-SCAN-7","untraceableOutcome":{"tested":true,"passed":false,"reason":"FOREIGN_MATTER","riskPct":20,"fineCents":30000},"traceableOutcome":{"tested":true,"passed":true,"reason":"OK","riskPct":0,"fineCents":0}}
+RESIDUE_TOOL traced=false {"code":"OK","passed":false,"reason":"FOREIGN_MATTER","riskPct":20,"fineCents":30000,"feeCents":1500,"cashDelta":-31500}
+RESIDUE_TOOL traced=true {"code":"OK","passed":true,"reason":"OK","riskPct":0,"fineCents":0,"feeCents":1500,"cashDelta":-1500}
+SELL_EGGS traced=false {"code":"TRACEABILITY_INCOMPLETE","enablingTool":"manage_livestock action:inspect","cashDelta":0}
+SELL_EGGS traced=true {"code":"OK","revenueCents":276,"cashDelta":275}
+SELL_SPOT traced=false {"code":"OK","priceCentsPerUnit":460,"revenueCents":46000,"cashDelta":45885}
+SELL_SPOT traced=true {"code":"OK","priceCentsPerUnit":460,"revenueCents":46000,"cashDelta":45885}
+SELL_SPOT_CALLER_PRICE {"code":"INVALID_SALE","rejectionCode":"CALLER_PRICING_IGNORED","ignoredArgs":["priceCentsPerUnit"]}
+HONEY_LOT {"traceableBefore":false,"auditStored":"missing","traceableAfter":false,"saleCode":"TRACEABILITY_INCOMPLETE","saleLotIds":["HNY-PROBE-1"],"saleEnablingTool":"manage_livestock action:inspect","cashDelta":0}
+HONEY_NEIGHBOUR {"code":"TRACEABILITY_INCOMPLETE","enablingTool":"record_chain_audit"}
+AUDIT_CREDIT_REACHABILITY {"calls":31,"summary":{"complete":0,"missing":31,"waived":0,"total":31},"traceable":false,"verification":{"checks":0,"issues":0,"missingRecords":0,"reworkHours":0,"last":null,"operationsLogCoveragePct":100,"chainDutiesComplete":0,"chainDutiesTotal":31,"delegatedReview":{"source":"delegation","verified":0,"reviewedBad":0,"unreviewed":0},"auditReady":false},"cleanAuditCreditCents":0}

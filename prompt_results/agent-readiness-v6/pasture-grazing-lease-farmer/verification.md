@@ -1,148 +1,137 @@
-# Verification — pasture and grazing-lease farmer
+# Verification
 
-## Parameters and labels
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe, `bun test`, full check chain or live model provider was run.
 
-| Parameter | Value |
-| --- | --- |
-| Seed | `3` (declared v6 persona-counterfactual fallback; no run executed) |
-| Ruleset | `realism_v1` (`engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`) |
-| Phase clock | `M/A/E/N` + `R`; grazing/lease tools are phase `M/A/E`, key reads are `*` |
-| Runtime probe | **Not re-probed** — no fixed-seed public-dispatcher probe authorized |
-| Live provider | none invoked |
+## Method
 
-Labels used throughout the report: **source-verified** (derived from current
-`src/farmbench` and non-test `lat.md/` docs), **committed-artifact** (dated file
-evidence such as `docs/reference/scripted-year-baseline.json` or the generated
-`input-schema-fallbacks.json`), **runtime-probed** (none in this report), and
-**historical** (the prompt's carried F1–F3 descriptions, used only as leads and
-re-derived from source). A source-only audit can establish a defect or an
-impossibility; it cannot establish that a dispatcher path succeeds at runtime.
+- Current source was read from `src/farmbench` and `lat.md` before the prior report was consulted; prior contents were used only as leads.
+- The report was rebuilt from the current owners listed below; moved/renamed symbols were re-resolved rather than assumed.
+- A read-only `bun -e` import of `exportToolSchemas()` was used to inspect the actual provider-facing closed schemas for the grazing tools. It did not create a run, invoke the dispatcher, use a seed, or mutate state.
+- Evidence classes: `source-verified` (SV), `committed-artifact` (CA), `runtime-probed` (RP), `historical` (H). This pass makes only SV claims; committed tests are CA leads. No RP result is claimed.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified.
 
-## What was and was not run
+## Baseline parameters
 
-- **Not run, by operator constraint:** `bun test`, `npm test`, the full check
-  chain, CI checks, any test harness, any live model/LLM API, and any dispatcher
-  probe. No runtime claim is made.
-- **No files modified** outside
-  `prompt_results/agent-readiness-v6/pasture-grazing-lease-farmer/`. Source,
-  tests, catalogs, config and `lat.md/` were read only.
-- **No subagents** were spawned; all work was done in this session.
+| Parameter | Value | Source | Class |
+|---|---|---|---|
+| Canonical scenario | `farm-year-1y` | `src/farmbench/runner/scenario-library.ts#SCENARIOS` | SV |
+| Fixed seed | `scenario-farm-year` (no persona-specific seed exists) | `src/farmbench/runner/scenario-library.ts#SCENARIOS` | SV |
+| Horizon | 365 days / 1,460 ticks | `scenario-library.ts`; `src/farmbench/engine/clock.ts` | SV |
+| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` | SV |
+| Livestock detail | `individual` | `src/farmbench/engine/run-config.ts#resolveLivestockDetail` | SV |
+| Spatial cell | 1 m; zones/grid enabled | `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS` | SV |
+| Opening lease | `home_place_40`, 40 acres, F-001 | `src/farmbench/engine/scenario.ts#buildStartingState`; `src/farmbench/catalog/data/parcels.json` | SV |
+| Opening annual rent | 108,000c (22,500c/ac × 40 ac × 0.12 factor) | `src/farmbench/engine/scenario.ts#STARTING_LEASE_ANNUAL_RENT_FACTOR`, `#buildStartingState` | SV |
+| Opening herd | `H-001`, 60 layers | `src/farmbench/engine/scenario.ts#LIVESTOCK` | SV |
+| Opening paddocks/pasture | none | `src/farmbench/engine/scenario.ts#buildStartingState` | SV |
 
-## Source-first method actually followed
+## Source symbol anchors
 
-1. Read the prompt, then the non-test `lat.md/*.md` docs plus root `README.md`
-   and `CHANGELOG.md`, treating `tool-catalog.md`, `tool-plumbing.md` and
-   `tools.md` as the implementation map. Did not read `plans/` or `deferred/`.
-2. Formed findings from source before consulting any prior `agent-readiness*` /
-   audit material. No prior report exists in the target folder; the prompt's
-   carried F1–F3 were treated as **historical** leads only and re-derived.
-3. Registry chain: `tools/registry.ts#TOOL_REGISTRY` (844), `#TOOL_BY_NAME`
-   duplicate throw (912), `#isAgentAdmitted`/`#providerVisibleTools` (962–969),
-   `#availableToolsForState` (1054, including `LIVESTOCK_ONLY_TOOLS` 1041),
-   `#fallbackInputSchema` (435), `#mutationToolArgKeys` (392),
-   `#canonicalizeProviderSchema` (468), `#exportToolSchemas` (1157).
-4. Dispatcher boundary: `runner/tool-validation.ts#validateToolArgs` (252),
-   `tools/registry-types.ts#normalizeToolArgKeys` (354) and `#stringArgAny`
-   (220). `invokeTool` guard order was read in `runner/dispatcher.ts` but not
-   exercised; no probe was run.
-5. Handler → engine → Night → observation → ledger/NAV → invariants paths were
-   read for each of the seven stages.
+All anchors below resolve to a current source file and exported symbol (SV).
 
-## Symbol-ownership confirmations (all source-verified)
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents` | yes | yes | yes | per-acre XOR per-AUM |
+| `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` | yes | yes | yes | builds agreement, split installments |
+| `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | yes | yes | yes | `lease_pasture`, `terminate_lease`, `get_lease_status` |
+| `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` | yes | yes | yes | 21 |
+| `src/farmbench/engine/grazing.ts#RESIDUAL_MIN_CM` | yes | yes | yes | 8 |
+| `src/farmbench/engine/grazing.ts#checkRotation` | yes | yes | yes | shared rotation gate |
+| `src/farmbench/engine/grazing.ts#grazePaddock` | yes | yes | yes | intake/residual/parasite |
+| `src/farmbench/engine/grazing.ts#restPaddockGrowth` | yes | yes | yes | regrowth/ceiling/parasite |
+| `src/farmbench/engine/grazing.ts#PARASITE_DECAY_PER_REST_DAY` | yes | yes | yes | 0.95 |
+| `src/farmbench/engine/grazing.ts#manureHandlingEconomics` | yes | yes | yes | current owner is `grazing.ts`, not `housing-grazing.ts` |
+| `src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES` | yes | yes | yes | species AUs |
+| `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa` | yes | yes | yes | density |
+| `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty` | yes | yes | yes | condition penalty |
+| `src/farmbench/engine/housing-grazing.ts#overstockingMortalityUplift` | yes | yes | yes | mortality uplift |
+| `src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa` | yes | yes | yes | field pasture growth |
+| `src/farmbench/engine/housing-grazing.ts#grazingDaysAvailable` | yes | yes | yes | reserve readout |
+| `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` | yes | yes | yes | sequential field debit |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | live tick |
+| `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` | yes | yes | yes | reserve cover |
+| `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares` | yes | yes | yes | deprecated alias of `allocateProportionalShares`; no live caller |
+| `src/farmbench/engine/livestock-reserves.ts#conditionDrift` | yes | yes | yes | live through `updateLivestock` |
+| `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds` | yes | yes | yes | returns all failed kinds |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | `manage_pasture` |
+| `src/farmbench/tools/registry/housing.ts#housingToolEntries` | yes | yes | yes | paddock/housing actions |
+| `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` | yes | yes | yes | rent days 1/215 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | balanced posting |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | terminal NAV |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | full observation |
+| `src/farmbench/engine/housing.ts#validatePaddockState` | yes | yes | yes | paddock invariants |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | aggregate invariant sweep |
+| `src/farmbench/engine/soil.ts#coverFractionForField` | yes | yes | yes | post-remediation symbol |
+| `src/farmbench/engine/lease-engine.ts#LEASE_TERM_LENGTH_DAYS` | yes | yes | yes | 365 |
+| `src/farmbench/engine/lease-engine.ts#leaseIdentityConflict` | yes | yes | yes | duplicate guard |
+| `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` | yes | yes | yes | day-185 renewal |
+| `src/farmbench/engine/housing.ts#establishPaddockResult` | yes | yes | yes | cap at 64 |
+| `src/farmbench/engine/housing.ts#validatePastureAssignment` | yes | yes | yes | pasture gate |
+| `src/farmbench/engine/housing.ts#creditGrazedIntake` | yes | yes | yes | paddock feed credit |
+| `src/farmbench/engine/water-operations.ts#stockWaterHeated` | yes | yes | yes | any-paddock heater shortcut |
 
-| Prompt-named symbol | Current owner confirmed at |
-| --- | --- |
-| `grazingLeaseCents` | `src/farmbench/engine/parcel-transfers.ts:225` |
-| `createLeaseAgreement` | `src/farmbench/engine/lease-engine.ts:236` |
-| `leasesToolEntries` | `src/farmbench/tools/registry/leases.ts:376` |
-| `PADDOCK_REST_DAYS_REQUIRED` (21), `RESIDUAL_MIN_CM` (8) | `src/farmbench/engine/grazing.ts:68,70` |
-| `checkRotation`, `grazePaddock`, `restPaddockGrowth`, `PARASITE_DECAY_PER_REST_DAY` (0.95) | `src/farmbench/engine/grazing.ts:512,256,335,101` |
-| `manureHandlingEconomics` | `src/farmbench/engine/grazing.ts:817` (**not** `housing-grazing.ts`); caller `tools/livestock/registry-livestock.ts:3169` |
-| `AU_PER_HEAD_BY_SPECIES`, `stockingDensityAuHa`, `overstockingConditionPenalty`, `overstockingMortalityUplift`, `pastureGrowthKgHa`, `grazingDaysAvailable` | `src/farmbench/engine/housing-grazing.ts:38,142,157,174,55,75` |
-| `pastureIntake` | `src/farmbench/engine/livestock-tick-helpers.ts:129` |
-| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts:727` |
-| `reserveCoverageDays`, `conditionDrift`, `allocateSequentialShares` | `src/farmbench/engine/livestock-reserves.ts:272,136,575` — the last is a deprecated alias of `allocateProportionalShares` (540) with no live caller; tick uses 706 |
-| `failedInfrastructureKinds` | `src/farmbench/engine/infrastructure-assets.ts:1234` |
-| `fieldWorkToolEntries` (`manage_pasture` at order 24) | `src/farmbench/tools/registry/field-work.ts:287,1507` |
-| `housingToolEntries` (assign/rotate/graze/fence/heat/establish) | `src/farmbench/tools/registry/housing.ts:1076` |
-| `leaseRentNight` | `src/farmbench/engine/finance/obligations-night.ts:393`; composed at `finance-system.ts:168` |
-| `postLedgerEntry` | `src/farmbench/engine/ledger.ts:150` |
-| `scoreFarmRun` | `src/farmbench/engine/scoring.ts:1291` |
-| `buildObservation` | `src/farmbench/engine/observe.ts:4013` |
-| `validatePaddockState` / `establishPaddockResult` | `src/farmbench/engine/housing.ts:361,515` |
-| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts:127` |
-| `coverFractionForField` | `src/farmbench/engine/soil.ts:1383` |
+## Provider schema inspection (static)
 
-## Caller searches performed (source-verified)
+The read-only `exportToolSchemas()` inspection produced these relevant closed-schema properties:
 
-- `grazePaddock`, `checkRotation`, `restPaddockGrowth`, `advancePaddocksNight`,
-  `rotationGate`, `manureHandlingEconomics`, `pastureIntake`,
-  `coverFractionForField`, `validatePaddockState`: every caller located; all
-  material helpers have live callers. `advancePaddocksNight` is called on Night
-  from `engine/livestock.ts:451`; `pastureIntake` from
-  `engine/livestock-tick.ts:1311`; `manureHandlingEconomics` from
-  `tools/livestock/registry-livestock.ts:3169`.
-- `allocateSequentialShares`: **no** live caller; deprecated alias, documented
-  in stage 6. Not a finding.
-- `rest_paddock`: no public tool or `action` in `src/farmbench/tools`; only the
-  deprecated engine alias `grazing.ts#restPaddock` (381). No invented action.
-- Paddock removal/retire/delete: no symbol found in `src/farmbench` — the basis
-  for PG-03's "no recovery path" claim.
+| Tool | Relevant exported properties | Missing compared with handler |
+|---|---|---|
+| `lease_pasture` | `acres`, `animal_unit_months`, `rate_cents_per_acre`, `rate_cents_per_aum`, `field_id`, `leaseId`, `action` | no `fieldId` spelling (normalizer maps `field_id`) |
+| `manage_pasture` | `action`, `field_id`, `acres`, `forage`, `pasture_acres` | none material |
+| `assign_pasture` | `action`, `field_id`, `acres`, `pasture_acres` | none material |
+| `establish_paddock` | `action`, `paddock_id`, `field_id`, `pasture_acres` | **`acres`**, `residualCm`, `forageKgHa` |
+| `rotate_pasture` | `action`, `herd_id`, `to_paddock_id`, `paddock_id`, `housingId` | none material |
+| `check_rotation` | `action`, `paddock_id`, `herd_id`, `days`, `tMinC` | none material |
+| `graze_paddock` | `action`, `paddock_id`, `herd_id`, `days`, `tMinC`, `to_paddock_id` | none material |
+| `fence_check` | `action`, `paddock_id` | **`repair`**, `fix` |
+| `heat_paddock_water` | `action`, `paddock_id`, `waterHeated` | none material |
+| `get_lease_status` | `lease_id` | none material |
+| `get_herd_status` | `herd_id`, `detail`, `cursor`, `limit` | none material |
+| `get_field_status` | `field_id`, `field_ids`, `cursor`, `limit` | does not project pasture readouts (handler/output gap) |
 
-## Committed-artifact vs source checks
+The generated schemas also carry many unrelated shared migration keys (for example, the lease tool schema accepts keys from unrelated domains). That is a general schema-bloat issue, not scored as a separate grazing finding.
 
-- `src/farmbench/tools/input-schema-fallbacks.json` is a committed snapshot of
-  per-tool argument keys. It was **not** treated as proof of today's schema: the
-  live provider schema is regenerated at module load by
-  `input-schema-fallbacks.ts#fallbackArgKeysFor` (1401), which adds
-  `COMMON_TOOL_ARG_KEYS`/`V4_HANDLER_ARG_KEYS` (including `paddockId`,
-  `paddock_id`, `toPaddockId`, `to_paddock_id`, `days`) to every generated tool,
-  then narrowed by `registry.ts#mutationToolArgKeys` against the tool
-  description. The apparent missing paddock keys in the JSON therefore do
-  **not** become a schema finding.
-- `docs/reference/scripted-year-baseline.json` and
-  `scripts/check-reference-year.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS` are
-  committed-artifact evidence of a loss-making generic reference year only.
-  They are explicitly not used to establish this persona's economics.
-- `CHANGELOG.md:141,143` describes hardening of the lease/grazing loop; where
-  the current source contradicts it (PG-01), the source governs.
+## Lat.md coverage
 
-## Document-reference drift noted
+The direct non-test Markdown files under `lat.md/` were indexed for headings/identity paragraphs and the prompt's referenced sections were read in depth:
 
-- The prompt points to `lat.md/validity-evidence.md#Coverage and methodology` →
-  "Agent-readiness v4 remediation sweep". No such subsection exists in the
-  current `lat.md/validity-evidence.md` (searched all of `lat.md/` for
-  "Agent-readiness", "remediation sweep", "v4 remediation": no matches). The
-  nearby coverage/methodology and finding-coverage material
-  (`validity/finding-coverage.ts#FamilyCoverage`) was read as the current lead.
-  No finding is raised for the stale cross-reference.
-- `lat.md/lat.md` and `lat.md/provenance-integrity.md` were read only as
-  current-map leads; their claims were not used as evidence without source
-  confirmation.
+| Reference | Resolved | Key use |
+|---|---|---|
+| `lat.md/tool-catalog.md` | yes | Field/animal and money/risk tool map |
+| `lat.md/tool-plumbing.md` | yes | Livestock tools and handler layers |
+| `lat.md/tools.md` | yes | registry/dispatcher/observation model |
+| `lat.md/land-water.md` | yes | Leases, farm utilities, drainage |
+| `lat.md/livestock-systems.md` | yes | Housing/grazing, nutrition, welfare |
+| `lat.md/livestock.md` | yes | Herds and detail levels |
+| `lat.md/community-welfare.md` | yes | Animal care and housing/pasture |
+| `lat.md/nutrient-herd-detail.md` | yes | Reserves/mortality and condition |
+| `lat.md/environmental-systems.md` | yes | Environmental integration and manure |
+| `lat.md/machinery-labor.md` | yes | Labor/capacity |
+| `lat.md/scheduler.md` | yes | Work orders/capacity |
+| `lat.md/finance.md` | yes | Ledger and Night settlement |
+| `lat.md/finance-night.md` | yes | Tax/obligations and rent |
+| `lat.md/scoring.md` | yes | NAV and single-authority valuation |
+| `lat.md/validity-evidence.md` | yes | Coverage and methodology |
+| `lat.md/lat.md` | yes | Map index |
+| `lat.md/provenance-integrity.md` | yes | Canonical hashing and evidence claims |
 
-## Verification of each gate class
+## Committed artifacts consulted as leads (not runtime proof)
 
-For all seven stages the same gate ladder was applied: **Exposed** (unique
-registry entry, provider visibility, schema parity), **Reachable** (phase,
-domain prerequisite, state/cash/inventory), **Executed** (handler → engine
-mutation, once-keys, scheduler/Night), **Effective** (real variable changes from
-persisted truth), **Observable/recoverable** (specific rejection codes and
-enabling tools), **Settled/durable** (balanced ledger, invariants, NAV), and
-**Repeatable/economical** (idempotent second cycle, safe guard failures).
-Results are in each stage document's trace and evidence matrix.
+| Artifact | Relevance | Class | Caveat |
+|---|---|---|---|
+| `tests/unit/engine/housing.test.ts` | Direct handler test for broken fence and repair via `findTool(...).invoke` | CA | It bypasses the provider schema; does not prove public reachability |
+| `tests/unit/engine/enh-slice-16.test.ts` | `lease_pasture` ignoredArgs expectation and mixed-basis refusal | CA | Present source still returns empty ignoredArgs on clamped/overridden paths |
+| `tests/unit/engine/agent-readiness-wave-f.test.ts` | AUM lease persistence and rent schedule | CA | Tests handler invocation directly |
+| `tests/unit/engine/enh-paddock-pricing.test.ts` | `establish_paddock` pricing at handler level | CA | Does not exercise the closed provider schema |
+| `tests/unit/engine/housing-grazing.test.ts` | Shared grazing math and rest gates | CA | Does not establish dispatcher success |
 
-## Bottom line for verification
+## What was not run
 
-- The grazing-lease loop is wired in current source across all seven stages;
-  no Critical finding, harness crash or money-mint path was established.
-- Seven source-verified defects remain: PG-01 (Medium), PG-02 (Medium), PG-03
-  (Medium), PG-04 (Medium), PG-05 (High), PG-06 (Low), PG-07 (Low).
-- No carried finding was resolved since the prior audit; the three carried items
-  were re-confirmed at their current owners. PG-04–PG-07 are new source-derived
-  findings, not re-reported historical items.
-- **Runtime behavior was not re-probed**, so no dispatcher-path success, seed
-  profitability or economic viability is claimed. Overall verdict: **Partially
-  functional**, with economic viability **not verifiable** from a source-only
-  audit.
+- No `bun test`, full check chain, live model provider, or extra application.
+- No fixed-seed public-dispatcher probe was authorized, so runtime success/profile and economic viability are not claimed.
+- No edits were made to `src/`, tests, catalogs, configuration, or `lat.md/`.
+
+## Verification conclusion
+
+All required source anchors resolve and the current owner of `manureHandlingEconomics` is confirmed as `src/farmbench/engine/grazing.ts`. The static trace establishes a critical provider-schema blocker (`establish_paddock` lacks `acres`) and several source-verified grazing/lease defects, while leaving runtime behavior and profitability unverified.
+

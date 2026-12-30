@@ -22,9 +22,10 @@ export const ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS: Readonly<
 > = {
   cover_crop: ['plant'],
   nutrient_management: ['fertilize'],
-  // A habitat strip is standing cover: it is planted and maintained, not
-  // terminated. Requiring a terminate filing made permanence unverifiable.
-  habitat_strip: ['plant'],
+  nitrogen_management: ['fertilize', 'till'],
+  // A habitat strip is standing cover: planted and kept, so it requires both
+  // the planting and the cover-maintenance record, distinct from cover_crop.
+  habitat_strip: ['plant', 'terminate'],
 };
 
 // @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]

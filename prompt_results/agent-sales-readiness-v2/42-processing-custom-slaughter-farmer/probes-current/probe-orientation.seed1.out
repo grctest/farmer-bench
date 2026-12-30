@@ -1,0 +1,122 @@
+{
+  "observation": {
+    "code": "OK",
+    "processorPaths": [
+      "opportunities.0.requires",
+      "opportunities.3.requires",
+      "welfareCertification.activationNote",
+      "reputation.19.counterpartyId"
+    ],
+    "dressingPaths": [],
+    "queuePaths": [
+      "rumours.2.tag"
+    ],
+    "salesKeys": [
+      "saleableLots",
+      "gradeDiscountLadder",
+      "assetSales",
+      "elevator"
+    ],
+    "opportunities": [
+      "send_to_processing",
+      "send_to_processing"
+    ]
+  },
+  "herdStatus": {
+    "code": "OK",
+    "herdKeys": [
+      "herdId",
+      "speciesId",
+      "head",
+      "healthPct",
+      "conditionScore",
+      "feedQuality",
+      "waterQuality",
+      "premisesId",
+      "movements",
+      "certifications",
+      "colostrum",
+      "minerals",
+      "replacement",
+      "standstill",
+      "neighbourIntroductionMultiplier",
+      "disposalCompoundingPreview",
+      "herdRationStatus",
+      "withdrawal",
+      "care",
+      "waterReserveL",
+      "reserves",
+      "bcsTrend",
+      "housing",
+      "drench",
+      "avgWeightKg",
+      "weightEstimated",
+      "fridge",
+      "dystociaRisk",
+      "careDutyCoverage",
+      "alerts",
+      "feedReserveKg",
+      "lactationDay",
+      "breeding",
+      "daysOpen",
+      "animalTag",
+      "calvingIntervalDays",
+      "rebreedingPressure",
+      "scc",
+      "milkFatPct",
+      "milkProteinPct",
+      "tankTempC",
+      "mastitis",
+      "pickupMisses",
+      "thermal",
+      "water",
+      "newborn",
+      "dairy",
+      "predationRiskBand",
+      "droughtForageFactor",
+      "processorPickupRisk",
+      "processorPickupMissProbability",
+      "processorPickupWeatherSeverity",
+      "processorPickupForcedMiss",
+      "processorPickupDue",
+      "missedMilkings",
+      "milkingsPerDay",
+      "gestationDays",
+      "calvingDate",
+      "calvingYearIndex",
+      "calvingDue"
+    ],
+    "firstHerd": {
+      "herdId": "H-001",
+      "speciesId": "layer",
+      "head": 60,
+      "avgWeightKg": 2,
+      "weightEstimated": true,
+      "processorPickupRisk": "low"
+    }
+  },
+  "queue": {
+    "code": "OK",
+    "data": {
+      "accepted": [
+        {
+          "id": "H-001",
+          "speciesId": "layer",
+          "head": 60,
+          "slotDay": 1,
+          "queuePosition": 0
+        }
+      ],
+      "queued": [],
+      "capacityUsed": 60,
+      "dailyCapacity": 60,
+      "deferredHead": 0,
+      "overflow": false,
+      "overflowCode": null,
+      "dailyCapacityHead": 60,
+      "usedToday": 0,
+      "remainingToday": 60,
+      "capacityBasis": "herd-scale"
+    }
+  }
+}

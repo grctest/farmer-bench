@@ -1,60 +1,39 @@
-# Stage 7 — NAV comparability
+# 7. NAV comparability
 
-Question: earlier audits found different state hashes with identical NAV; verify whether equal NAV
-can still hide hash drift, and whether equal-NAV runs produce equal hashes under differing spatial
-overrides.
+Goal: verify whether equal NAV can still hide stateHash drift.
 
-## Verdict
+## Result: yes — equal NAV hides hash drift, and this is structural
 
-**Equal NAV can hide hash drift — confirmed.** The suspected seam is reproduced statically: an
-explicit `gridEnabled: false` (or `cellM: 5`) override changes `stateHash` with identical NAV.
+- Runtime probe: after 40 phases, default (`54cd5724…01746`) and
+  `gridEnabled:false` (`c771b8e1…85ed9`) had identical NAV `22055442`.
+  At 16 phases, default, `gridEnabled:false`, `cellM:5` and
+  `zonesEnabled:false` had four different hashes and one common NAV
+  `22052029`.
+- `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1408`) takes only opening
+  and terminal states plus outcome/pricers and returns a NAV breakdown. It
+  does not take or return `stateHash`. NAV is computed from priced state
+  components, not from a state digest.
+- `snapshot` (`src/farmbench/engine/facade.ts:435`) returns both
+  `stateHash` and `navCents`; nothing in scoring compares the former.
 
-## What works (source-verified)
+## Why it matters
 
-- NAV and hash are deliberately separate authorities.
-  `src/farmbench/engine/scoring.ts#computeNav` / `#scoreFarmRun` (lines 1291+, breakdown type at
-  1135–1155) price only state seams that carry value; `SCORING_POLICY_HASH` (line 1122) pins the
-  policy. `scoreFarmRun` has **no read of `runConfig.spatial`** (grep: no matches), so a config
-  stamp cannot alter profit or NAV.
-- `src/farmbench/engine/facade.ts#navSnapshot` (lines 405–429) caches NAV by state identity and
-  deliberately avoids hashing; `snapshot` (lines 431–439) calls `stateHash` separately. This is
-  documented in `lat.md/design-decisions.md#Immutable state`: NAV equality does not imply hash
-  equality in general.
-- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` prices zone/soil/quality from
-  **actual** field and zone data (e.g. `zoneCropValues` at scoring.ts:1469–1472), which is
-  unchanged by the inert flags — so NAV is genuinely identical across the override legs.
-
-## What is broken / missing
-
-- **Reproduced seam:** the live-caller chain in `findings-and-fixes.md#F1` shows the override is
-  stamped into `FarmState.runConfig` (hashed) but no physics or NAV seam reads it. Therefore two
-  `--seed 1` runs differing only by `spatial: { gridEnabled: false }` have identical NAV and
-  different `stateHash`. Hash drift is invisible to NAV-based checks.
-- Hash drift can also hide inside NAV equality for many non-priced fields (config flags, notices,
-  ids), so the benchmark's NAV-only observability (`navSnapshot`, `ScriptedRunResult.navCents`)
-  cannot detect it.
-- **No comparability gate compares hashes across attempts.** Rankability
-  (`src/farmbench/runner/rankability.ts#isRankable`) keys on outcomes and evidence, not on a
-  replayed hash chain. `src/farmbench/engine/authorized-probe.ts#mixedRulesetRejection` (the only
-  leaderboard ruleset guard) has no live caller outside tests — it is advisory-only. The
-  single-mode determinism test asserts a seed replay chain but not cross-override neutrality.
-- `src/farmbench/season/attempt.ts:421–423` publishes `spatialCellM` from `runConfig.spatial.cellM`
-  rather than the physical `field.gridRef.cellM`, so a hash-drifting, physics-inert override is
-  *reported as if it were a real resolution change* — the opposite of an honest audit trail.
+- A leaderboard or audit that asserts comparability from equal NAV alone will
+  accept runs whose canonical state differs. Here the difference is only the
+  config provenance (`gridEnabled`/`zonesEnabled`/`cellM`), so it is benign
+  today — but it is precisely the "different hashes, identical NAV" seam the
+  prompt flagged.
+- The provenance gate in `src/farmbench/runner/results.ts#adapterConfigDigest`
+  (line 726) includes `spatialCellM` (line 748) and
+  `detectAdapterDrift` compares it, but it does not include the full spatial
+  config (`gridEnabled`, `zonesEnabled`) nor `stateHash`. Two runs with
+  different `gridEnabled` share the same adapter digest.
 
 ## Fix
 
-- Remove inert flags from hashed state or make them live (Stage 5), so a differing hash always
-  corresponds to a differing physical truth.
-- Wire `mixedRulesetRejection` into `buildLeaderboard`, and add a validity-evidence check that
-  two attempts sharing seed/catalog/config produce the same `stateHash` chain; explicitly include
-  an implicit-vs-explicit-default spatial leg.
-- Derive provenance `spatialCellM` from `field.gridRef.cellM` in `season/attempt.ts` and
-  `runner/results.ts`, so the published resolution cannot diverge from the run's physics.
-
-## Evidence
-
-**source-verified** — `scoring.ts#scoreFarmRun`/`#computeNav`/`#environmentalQualityBreakdown`,
-`facade.ts#navSnapshot`/`#snapshot`/`#stateHash`, `rankability.ts#isRankable`,
-`authorized-probe.ts#mixedRulesetRejection`, `season/attempt.ts:421–423`. No runtime probe was run
-(the delta is derived from the stamped config and NAV's lack of config reads).
+- Add a comparability assertion (in the validity/parity harness, not in the
+  score) that compares `snapshot.stateHash` between an implicit-default run
+  and an explicit-equal run at fixed ticks. This is the guard that would have
+  caught the flag drift directly.
+- If spatial config is meant to be single-mode, delete the config fields
+  (F1), which also removes the provenance gap.

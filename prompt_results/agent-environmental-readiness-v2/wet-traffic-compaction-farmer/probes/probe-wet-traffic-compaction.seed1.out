@@ -1,0 +1,531 @@
+{
+  "purePhysics": {
+    "thresholds": {
+      "TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION": 0.85,
+      "TRAFFICABILITY_MAX_WFPS": 0.75
+    },
+    "maxWfpsByTexture": {
+      "sand": {
+        "fieldCapacityMm": 120,
+        "wiltingPointMm": 40,
+        "saturation": 0.24,
+        "maxWfpsAtFieldCapacity": 0.5,
+        "wetUpliftReachable": false
+      },
+      "sandy_loam": {
+        "fieldCapacityMm": 120,
+        "wiltingPointMm": 40,
+        "saturation": 0.26,
+        "maxWfpsAtFieldCapacity": 0.462,
+        "wetUpliftReachable": false
+      },
+      "loam": {
+        "fieldCapacityMm": 200,
+        "wiltingPointMm": 80,
+        "saturation": 0.4,
+        "maxWfpsAtFieldCapacity": 0.5,
+        "wetUpliftReachable": false
+      },
+      "silt_loam": {
+        "fieldCapacityMm": 200,
+        "wiltingPointMm": 80,
+        "saturation": 0.4,
+        "maxWfpsAtFieldCapacity": 0.5,
+        "wetUpliftReachable": false
+      },
+      "clay_loam": {
+        "fieldCapacityMm": 260,
+        "wiltingPointMm": 110,
+        "saturation": 0.45,
+        "maxWfpsAtFieldCapacity": 0.578,
+        "wetUpliftReachable": false
+      },
+      "clay": {
+        "fieldCapacityMm": 260,
+        "wiltingPointMm": 110,
+        "saturation": 0.51,
+        "maxWfpsAtFieldCapacity": 0.51,
+        "wetUpliftReachable": false
+      }
+    },
+    "trafficabilityLoam": {
+      "atFieldCapacity200": {
+        "wfps": 0.5,
+        "reason": "saturated",
+        "trafficable": false
+      },
+      "atPaw85_182": {
+        "wfps": 0.455,
+        "reason": "saturated",
+        "trafficable": false
+      },
+      "atWfps75_300": {
+        "wfps": 0.75,
+        "reason": "saturated",
+        "trafficable": false
+      },
+      "atWetUpliftFloor341": {
+        "wfps": 0.8525,
+        "reason": "saturated",
+        "trafficable": false
+      }
+    },
+    "uplift": {
+      "dryLight": 0.0167,
+      "dryHeavy": 0.04,
+      "wetLight": 0.07,
+      "wetHeavy": 0.14,
+      "wetHeavyPressure": 0.1764,
+      "wetHeavyPressureLane": 0.0882,
+      "wetMax": 0.22,
+      "dryAtFieldCapacityWfps": 0.0491
+    },
+    "afterPass": {
+      "loamFieldCapacity": {
+        "wetBase": 0,
+        "uplift": 0.04
+      },
+      "loamWet090": {
+        "wetBase": 0,
+        "uplift": 0.04
+      }
+    },
+    "yieldFactor": [
+      {
+        "compaction": 0,
+        "factor": 1
+      },
+      {
+        "compaction": 0.25,
+        "factor": 0.85
+      },
+      {
+        "compaction": 0.417,
+        "factor": 0.75
+      },
+      {
+        "compaction": 0.5,
+        "factor": 0.75
+      },
+      {
+        "compaction": 0.75,
+        "factor": 0.75
+      },
+      {
+        "compaction": 1,
+        "factor": 0.75
+      }
+    ],
+    "gradingFactor": {
+      "clean": 0.85,
+      "compacted05": 0.6375,
+      "compacted09Wet": 0.6375,
+      "deep06Root60": 0.8091999999999999,
+      "deep06Root120": 0.8347
+    },
+    "deepCarry": {
+      "carried": 0.6,
+      "daysElapsed": 1,
+      "yearsElapsed": 0,
+      "id": "soil:deep_compaction_carryover",
+      "enablingTool": "get_soil_report",
+      "disclosure": "persisted deep compaction 0.6 carried 0 crop-year boundary(ies) (1d by absolute ordinals) to 0.6; advisory compactionUplift projections are excluded from settlement"
+    },
+    "deepPersistence": 0.9,
+    "doubleMode": {
+      "compactionFromUpliftOnly": 0.14
+    },
+    "forcedPassCost": {
+      "wearAtFieldCapacity": 3.75,
+      "wearDry": 1,
+      "fuelUpliftFieldCapacity": 0.25,
+      "fuelUpliftDry": 0
+    }
+  },
+  "orientation": {
+    "opening": {
+      "status": {
+        "code": "OK",
+        "trafficable": true,
+        "trafficabilityReason": "trafficable",
+        "waterFilledPoreSpace": 0.35,
+        "soilWaterMm": 140,
+        "soilTempC": 10,
+        "compaction": 0,
+        "compactionProjection": null,
+        "deepCompaction": null,
+        "rootingDepthCm": null,
+        "tillageSystem": null,
+        "zoneCount": 2
+      },
+      "statusHasCompactionProjection": false,
+      "statusHasDeepCompaction": false,
+      "statusHasRootingDepth": false,
+      "obsFieldCompactionKeys": [
+        "soilWaterMm",
+        "trafficabilityMaxWaterFraction",
+        "trafficabilityMaxWfps",
+        "trafficabilityReason",
+        "trafficable",
+        "trafficableAsOf",
+        "trafficableSourceTick",
+        "waterBudget",
+        "waterFilledPoreSpace",
+        "waterService",
+        "waterwayConditionPct"
+      ],
+      "soilReportCode": "VALIDATION_ERROR",
+      "soilReportHasCompaction": false,
+      "soilStatusCode": "OK",
+      "soilStatusHasCompaction": false
+    },
+    "afterCompactionSet": {
+      "status": {
+        "code": "OK",
+        "trafficable": true,
+        "trafficabilityReason": "trafficable",
+        "waterFilledPoreSpace": 0.35,
+        "soilWaterMm": 140,
+        "soilTempC": 10,
+        "compaction": 0.42,
+        "compactionProjection": null,
+        "deepCompaction": null,
+        "rootingDepthCm": null,
+        "tillageSystem": null,
+        "zoneCount": 2
+      },
+      "obsCompaction": 0.42,
+      "obsCompactionProjection": {
+        "compaction": 0.42,
+        "band": "moderate",
+        "yieldFactor": 0.75,
+        "basis": "persisted-state",
+        "settlementInput": true,
+        "enablingTool": "get_soil_report"
+      },
+      "obsDeepCompaction": 0.5,
+      "obsRootingDepthCm": 90,
+      "soilReportAfterCode": "VALIDATION_ERROR",
+      "soilReportAfterHasCompaction": false
+    }
+  },
+  "wetWindow": {
+    "workWindowAtOpening": null,
+    "enableCode": "OK",
+    "readOpen": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "outdoor": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      }
+    },
+    "readWet": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      },
+      "outdoor": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      }
+    },
+    "readFrozen": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      },
+      "outdoor": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      }
+    },
+    "tillWetBlocked": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "start_work_order",
+        "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+        "harness": true
+      }
+    },
+    "tillWetForced": {
+      "code": "OK",
+      "trafficOverride": true
+    },
+    "tillFieldCapacityBlocked": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "start_work_order",
+        "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+        "harness": true
+      }
+    },
+    "plantBlocked": {
+      "code": "FIELD_NOT_TRAFFICABLE",
+      "data": {
+        "fieldId": "F-001",
+        "soilTrafficBlock": "saturated"
+      }
+    },
+    "sprayBlocked": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "spray_field",
+        "issues": [
+          {
+            "path": "",
+            "message": "must have required property 'product_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'productId'"
+          },
+          {
+            "path": "",
+            "message": "must match a schema in anyOf"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'rate_l_ac'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'rateLPerAc'"
+          },
+          {
+            "path": "",
+            "message": "must match a schema in anyOf"
+          }
+        ]
+      }
+    },
+    "harvestBlocked": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "fieldId": "F-001",
+        "operation": "harvest",
+        "code": "WORK_WINDOW_CLOSED",
+        "reason": "TRAFFICABILITY",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "enablingTool": "install_tile",
+        "day": 1,
+        "restartDelayHours": 0
+      }
+    },
+    "operationMapping": {
+      "till": "outdoor",
+      "plant": "outdoor",
+      "spray": "spray",
+      "harvest": "harvest",
+      "fertilize": "outdoor"
+    }
+  },
+  "midOrderWet": {
+    "createCode": "OK",
+    "activateCode": "OK",
+    "statusAfterWet": "paused_weather",
+    "pausedReason": "field not trafficable",
+    "pausedDay": 1,
+    "progressPct": 0
+  },
+  "compactionDebit": {
+    "wetHeavy": {
+      "configureCode": "OK",
+      "createCode": "OK",
+      "activateCode": "OK",
+      "physics": {},
+      "phases": 0,
+      "status": "complete",
+      "compactionAfter": null,
+      "deepCompactionAfter": 0,
+      "rootingDepthAfter": 60,
+      "seedbedPrepared": null,
+      "soilWaterAfter": 199.20156250000002
+    },
+    "wetLight": {
+      "configureCode": "OK",
+      "createCode": "OK",
+      "activateCode": "OK",
+      "physics": {},
+      "phases": 0,
+      "status": "complete",
+      "compactionAfter": null,
+      "deepCompactionAfter": 0,
+      "rootingDepthAfter": 60,
+      "seedbedPrepared": null,
+      "soilWaterAfter": 199.20156250000002
+    },
+    "fieldCapacityHeavy": {
+      "configureCode": "OK",
+      "createCode": "OK",
+      "activateCode": "OK",
+      "physics": {},
+      "phases": 0,
+      "status": "complete",
+      "compactionAfter": null,
+      "deepCompactionAfter": 0,
+      "rootingDepthAfter": 60,
+      "seedbedPrepared": null,
+      "soilWaterAfter": 199.20156250000002
+    },
+    "directBoundOrderControl": {
+      "orderMachineId": "row_crop_tractor_150",
+      "orderConfiguredAttachmentId": "chisel_plow_12ft",
+      "compactionAfter": 0.0491,
+      "deepCompactionAfter": 0.007364999999999999,
+      "rootingDepthAfter": 60
+    }
+  },
+  "plantingCompaction": {
+    "zonedDefault": {
+      "plantCode": "OK",
+      "orderId": "WO-001",
+      "phases": 2,
+      "orderStatus": "complete",
+      "compactionAfter": null,
+      "zones": [
+        {
+          "id": "Z-01",
+          "cropId": "corn"
+        },
+        {
+          "id": "Z-02",
+          "cropId": "corn"
+        }
+      ],
+      "fieldCropStand": null
+    },
+    "unzonedControl": {
+      "plantCode": "OK",
+      "orderId": "WO-001",
+      "phases": 2,
+      "orderStatus": "complete",
+      "compactionAfter": 0.0187,
+      "zones": null,
+      "fieldCropStand": "corn"
+    }
+  },
+  "relief": {
+    "tillagePolicy": {
+      "perTickConstant": 0.02,
+      "undefPolicy": 0.5,
+      "conventional": 0.5,
+      "noTill": 0.497
+    },
+    "deepRip": {
+      "publicCreateCode": "VALIDATION_ERROR",
+      "publicCreateData": {
+        "tool": "start_work_order",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      },
+      "handlerCreateCode": "OK",
+      "effectKind": "deep_till",
+      "effect": {
+        "kind": "deep_till",
+        "workingDepthCm": 45,
+        "shankSpacingCm": 30,
+        "passes": 1
+      },
+      "compactionAfter": 0.2333333333333333,
+      "deepCompactionAfter": 0.26999999999999996,
+      "rootingDepthAfter": 120,
+      "orderStatus": "complete"
+    },
+    "noTillDeepRip": {
+      "code": "TILLAGE_SYSTEM_CONFLICT",
+      "data": {
+        "fieldId": "F-001",
+        "tillageSystem": "no_till",
+        "reason": "NO_TILL_FORBIDS_TILL"
+      }
+    }
+  },
+  "consequence": {
+    "infiltration": {
+      "clean": {
+        "waterMm": 158,
+        "infiltrationMm": 20,
+        "runoffMm": 0,
+        "drainageMm": 0,
+        "evapotranspirationMm": 2
+      },
+      "compacted": {
+        "waterMm": 149,
+        "infiltrationMm": 11,
+        "runoffMm": 9,
+        "drainageMm": 0,
+        "evapotranspirationMm": 2
+      },
+      "infiltrationRatio": 0.55
+    },
+    "yieldFactorFloor": 0.75,
+    "yieldFactorAt042": 0.75,
+    "gradingFactorCompact09": 0.75
+  }
+}

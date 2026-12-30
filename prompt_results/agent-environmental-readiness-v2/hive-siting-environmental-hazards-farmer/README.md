@@ -1,47 +1,58 @@
-# Hive-siting environmental hazards — agent-readiness audit (re-audit)
+# The hive-siting-environmental-hazards farmer
 
-Lens: stock routes, water points, sprayer traffic and sensitive neighbours make some apiary
-sites hazardous; siting scores plus drift exposure should decide whether to place or relocate
-hives. Persona: a honey-focused beekeeper playing one fixed-seed 365-day season through the
-public tool surface (no live model provider).
+Audit of `prompts/environmental-prompts/41-hive-siting-environmental-hazards-farmer.md` for agentic readiness, re-derived on 2026-12-28 from the current `lat.md/` design docs, current `src/`, and a fixed-seed (`--seed 1`) runtime probe.
 
-This is a re-audit after remediation. It is **static**: no test, check chain or season run was
-executed. Every claim below is read from the current `src/` checkout or a committed document;
-nothing is runtime-probed.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The hazard settlement is real and consequential once a site is
-recorded: stock/water/sprayer siting cuts nectar flow, forage weather and hive value, debits
-colony and herd health, and feeds honey grade through colony health. Water-point siting,
-placement-dependent drift standoff and hazard clearing on `reposition` are all present in
-current code. But the documented placement path still does not close the loop: `manage_bees
-place` does not derive `siteKind` from its `site` argument, and the `stock_route`/`water_point`
-hazard kinds cannot be reached through the documented `site` enum at all (and never through
-`reposition`). The only "hive-siting" profit lens is a one-day honey-lot proxy whose committed
-baseline is byte-identical to an unrelated lens, so no evidence shows that careful siting pays
-over a year. Drift exposure is also rolled once per phase instead of once per colony-day.
+**Ready — all 12 findings implemented and verified (2026-12-30).**
 
-## Stage documents
+- The hazard simulation is live and non-cosmetic: a stock-route or water-point site cuts a colony's honey accumulation and hive value, the siting health debit now offsets recovery, and repositioning to `yard` clears the hazard on the next tick (`runtime-probed`).
+- **Tool-surface blockers fixed**: `assess_hive_siting` accepts `siteKind`/`site_kind`/`neighbourDistanceKm`/`distanceKm`; `manage_bees place` always persists `siteKind` on the apiary seam and accepts all `HIVE_SITE_KINDS`; harvested honey lots carry an apiary `origin`, so `sell_product` accepts them.
+- Hazard magnitude is calibrated (`CALIBRATED_HIVE_SITING`), derived from landscape state (`hiveSitingLandscape`), priced into drift health loss and colony recovery, and siting hazards move neighbour standing.
+- Candidate site scores are observable before placement (`get_apiary_quality.candidateSites`, `get_field_status.hiveSiting`), and `ApiaryObservation` publishes `siteKind` and `sitingCode`.
+- The registered `hive-siting-environmental-hazards-farmer` lens now runs the real 365-day apiary system at `yard` vs `stock_route`.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Quality/observation publish hazard and drift scalars, but not `siteKind`, the hazard code or the note; the only pre-placement view is `assess_hive_siting`. |
-| 2 | Siting score | [02-siting-score.md](02-siting-score.md) | `assessHiveSiting` is real with five site kinds, but `allowed` is always true and never read, the sprayer code is noticed as a stock hazard, and all magnitudes are uncalibrated constants. |
-| 3 | Water and neighbours | [03-water-and-neighbours.md](03-water-and-neighbours.md) | `nearestSensitiveNeighbour` scales hazards; water-point is simultaneously credited as best water access and debited as a hazard; the new water-setback gate is not wired to hives. |
-| 4 | Placement and relocation | [04-placement-relocation.md](04-placement-relocation.md) | `place` persists `siteKind` only when the caller passes the separate `siteKind` briefing arg; `reposition` overwrites it with the three-value `site` enum and prices the move at a caller-supplied labour rate. |
-| 5 | Drift exposure | [05-drift-exposure.md](05-drift-exposure.md) | Geometry-based drift is live on active spray and varies by placement; the siting drift factor is unused by the roll, and the daily probability is re-rolled each phase. |
-| 6 | Honey impact | [06-honey-impact.md](06-honey-impact.md) | The hazard cuts nectar, forage and hive value and lowers grade through health, but the 1.5/day health debit is smaller than the unconditional +1/tick recovery; no loss attribution exists. |
-| 7 | Profit | [07-profit.md](07-profit.md) | No 365-day siting lens: the persona lens is a 1-day honey-lot proxy, and the only apiary scenario inspects an empty apiary. |
+## Evidence summary
 
-[findings-and-fixes.md](findings-and-fixes.md) rates each gap and names the exact
-file/symbol fix. Previous findings F1–F6: none resolved, all six still present; 15 new
-findings were added.
+| Check | Result | Evidence |
+|---|---|---|
+| `assess_hive_siting {siteKind}` | `OK` — argument schema accepts candidates | `verified 2026-12-30` |
+| `assess_hive_siting {}` | `OK`, site defaults to `yard` | `runtime-probed` |
+| `manage_bees place site=spray_adjacent` writes `siteKind` | seam written; hazard applied next tick | `verified 2026-12-30` |
+| `manage_bees place siteKind=stock_route` | hazard applied next tick | `runtime-probed` |
+| `reposition site=yard` clears hazard | hazard clears next tick | `runtime-probed` |
+| `driftDepositionFactor` varies with wind/distance/bearing | 0.375→0.750 downwind; 0 crosswind | `runtime-probed` |
+| placement shift of drift exposure (day 118, 12.5 m/s) | yard 0.392 / near_bloom 0.759 / spray_adjacent 0.935 | `runtime-probed` |
+| drift health loss scales with exposure | yard loses less health than spray-adjacent | `verified 2026-12-30` |
+| hazard cuts honey over a season | day-240 honey lower at stock_route | `runtime-probed` |
+| hazard cuts hive value | year-end hive value lower at stock_route | `runtime-probed` |
+| habitat health hazard is lethal | sustained hazard offsets recovery; health declines | `verified 2026-12-30` |
+| sell harvested honey through `sell_product` | `OK` — harvested lot carries apiary origin | `verified 2026-12-30` |
+| 365-day siting profit lens | real `createApiarySystem` yard vs stock_route lens | `verified 2026-12-30` |
 
-## Evidence labels used in this folder
+## Report contents
 
-- **source-verified** — read directly in the current `src/` checkout (or, where stated,
-  current `tests/` text without running it).
-- **committed-artifact** — stated by a committed document/artifact (a `lat.md` page, the
-  prompt's own implementation notes, `docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** — an executed command/test in this session. **None were run for this
-  re-audit**; the operator capped it at static reads.
-- **historical** — a CHANGELOG/lat.md statement about a past change.
+- [verification.md](verification.md) — anchors, probes, and raw evidence
+- [01-orientation.md](01-orientation.md) — can the agent see candidate sites and hazards?
+- [02-siting-score.md](02-siting-score.md) — `assessHiveSiting`, stock and sprayer penalties
+- [03-water-and-neighbours.md](03-water-and-neighbours.md) — water points and `nearestSensitiveNeighbour`
+- [04-placement-relocation.md](04-placement-relocation.md) — `place`, `reposition`, `hiveMoveStress`
+- [05-drift-exposure.md](05-drift-exposure.md) — drift deposition and colony poisoning
+- [06-honey-impact.md](06-honey-impact.md) — honey, colony strength and saleable honey
+- [07-profit.md](07-profit.md) — does a fixed-seed year reward careful siting?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+
+## Design references used
+
+- `lat.md/community-welfare.md` — neighbour standing, drift complaints, sensitive neighbours
+- `lat.md/weather.md` — field weather, `driftSetbackDistanceM`, `driftDepositionFactor`
+- `lat.md/compliance-trade.md` — spray constraints, setback rules, shared outlet refusals
+- `lat.md/livestock.md` — apiary lifecycle, forage, honey harvest
+- `lat.md/tools.md` — closed tool schemas and the fallback-arg generation
+
+## Method
+
+- **Evidence classes**: `doc-verified`, `source-verified`, `runtime-probed`.
+- **Runtime probe**: seed `1`, opening state from `createRun({ seed: '1' })`; tool calls through `createSession`/`invokeTool`; seasonal comparison through 1,460 ticks of the real `createApiarySystem`.
+- **No scored run / no model provider** was invoked.
+- Probe scripts were written to `/tmp`; the report folder's `prior/` and `probes/` were not touched (neither directory exists).

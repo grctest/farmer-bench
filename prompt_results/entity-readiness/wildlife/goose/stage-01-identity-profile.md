@@ -1,32 +1,41 @@
 # Stage 1 — Identity and profile
 
-**Verdict: fully functional** (all applicable gates pass at source).
+## Scope
 
-Evidence basis: **source-verified**. Seed `farmbench-audit-goose-1`, standard ruleset, planted corn opening field, 365-day horizon (persona only; no runtime probe).
+Verify that the vertebrate `goose` exists as one published profile (Geese, peak day 120, spread 90, active days 0–150, 0.03 damage/animal-day), that the damage cap and crop-value provisional are bounded, and that the record caps and observation age bound are enforced.
 
-## Complete trace
+## Stage verdict
 
-| Trace item | Exact source detail | Class |
-|---|---|---|
-| Public tool/action | No goose-specific action; identity is an engine profile. Public discovery via `get_observation.catalogues.wildlife` and `get_wildlife_status`. | source-verified |
-| Profile entry | `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES.goose` (lines 43–52): `id:'goose'`, `name:'Geese'`, `crops:['corn','soybean','wheat']`, `peakDay:120`, `spreadDays:90`, `vulnerableFromDay:0`, `vulnerableToDay:150`, `damagePerAnimalDay:0.03`. | source-verified |
-| Published caps | `#MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (152); `#WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100_000` (155); `#MAX_WILDLIFE_CONTROLS_PER_FIELD = 4` (137); `#MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12` (140); `#WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30` (146). | source-verified |
-| Registration | `src/farmbench/tools/registry.ts` imports `wildlifeToolEntries` (106) and spreads it (155); `TOOL_REGISTRY` (844–905) asserts unique names (908–917). | source-verified |
-| Availability | `providerVisibleTools` (968–970), `availableToolsForState` (1054–1088); wildlife tools carry no `available`/`prerequisite`/`placeholder`. | source-verified |
-| Handler / mutation | Profile is read-only; consumed by `wildlifePressure`, `wildlifeFieldFactor`, `economicThresholdForSpecies`, `wildlifeObservation`, `wildlifeAlerts`, `wildlifeControlCatalogue`. | source-verified |
-| Observation publication | `src/farmbench/engine/observe.ts#getObservation` `catalogues.wildlife` (629–656) publishes each species id/name/crops/peak/spread/vulnerable days/damage-per-animal-day/economic threshold plus `maxControlsPerField`, `maxDamageShare`, `cropValueCentsPerAcre`, `enablingTool:'install_wildlife_control'`; validated at 4610–4618. | source-verified |
-| Ledger / NAV | No profile-level posting; identity is state metadata. | source-verified |
+**Fully functional (source-verified).** Every profile field, cap and catalogue entry is present and bounded in current source. No runtime probe was run.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | One `goose` key in `WILDLIFE_PROFILES`; catalogue published via observation; no duplicate registration | source-verified | pass |
-| Reachable | `get_observation` phase `'*'`, no hidden prerequisite | source-verified | pass |
-| Executed | Profile read by live pressure/damage/threshold helpers | source-verified | pass |
-| Effective | Caps bounded and finite; figures match the prompt's contract (0.18, 100,000, 4/12/30) | source-verified | pass |
-| Observable/recoverable | Profile and caps are agent-discoverable in `get_observation` | source-verified | pass |
-| Settled/durable | N/A (metadata) | source-verified | pass |
-| Repeatable/economical | N/A (metadata) | source-verified | pass |
+| Gate | Exact source | Observed value | Evidence class | Pass |
+|---|---|---|---|---|
+| Identity | `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` (line 32) | key `goose`, `name: 'Geese'` | source-verified | yes |
+| Season band | `WILDLIFE_PROFILES.goose` (lines 43–52) | `peakDay: 120`, `spreadDays: 90`, `vulnerableFromDay: 0`, `vulnerableToDay: 150` | source-verified | yes |
+| Per-animal damage | `WILDLIFE_PROFILES.goose` | `damagePerAnimalDay: 0.03` | source-verified | yes |
+| Host crops | `WILDLIFE_PROFILES.goose.crops` | `corn`, `corn_early`, `soybean`, `winter_wheat` | source-verified | yes |
+| Aggregate cap | `MAX_WILDLIFE_DAMAGE_SHARE` | `0.18` (documented as under the 0.185 sum of the five species bands) | source-verified | yes |
+| Crop value | `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | `100_000` | source-verified | yes |
+| Control cap | `MAX_WILDLIFE_CONTROLS_PER_FIELD` | `4` | source-verified | yes |
+| Observation cap | `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` | `12` | source-verified | yes |
+| Staleness bound | `WILDLIFE_OBSERVATION_MAX_AGE_DAYS` | `30` | source-verified | yes |
+| Profile enumeration | `WILDLIFE_IDS` (line 126) | stable `Object.keys` order: deer, goose, crow, vole, rabbit | source-verified | yes |
+| Control catalogue | `WILDLIFE_CONTROLS` (line 131) / `wildlifeControlCatalogue` (line 208) | goose targets: `bird_netting`, `repellent`; each publishes cost/efficacy/persistence/habituation/enablingTool | source-verified | yes |
+| Invariant bounds | `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState` (lines 617–647) | rejects controls > 4, observations > 12, unknown control ids, out-of-range day/value | source-verified | yes |
 
-**Notes.** The 0.18 cap is the sum-of-full-pressure bands (0.045+0.03+0.025+0.05+0.035 = 0.185) rounded down; goose contributes 0.03 of that. The profile is correct and bounded. See WLD-G4 in `findings-and-fixes.md` for the *window* mismatch (peak/spread band vs vulnerable window), which is a behaviour defect, not an identity defect.
+## Complete trace
+
+- **Public exposure.** Profile is published through `buildObservation`'s top-level `wildlife.species` (`src/farmbench/engine/observe.ts`, lines 870–897): id, name, crops, peak/spread/vulnerable days, `damagePerAnimalDay`, `economicThreshold`, and `flockPhase`. `wildlifeControlCatalogue` is also attached to a successful install result and to the observation catalogue.
+- **Registration / visibility.** Not a tool itself. The profile is consumed by the three tools in `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (orders 91.1–91.3). All three are non-placeholder and provider-visible through `providerVisibleTools` (`src/farmbench/tools/registry.ts`, line 1006). No duplicate registration exists.
+- **Availability predicate.** No state prerequisite (`available`, `prerequisite`) on any wildlife entry; phase is `M/A/E` for `scout_wildlife` and `install_wildlife_control`, `*` for `get_wildlife_status`. `availableToolsForState` (registry.ts, line 1092) therefore exposes them in every phase they declare.
+- **Engine mutation.** None at profile level; the constants are read by `wildlifePressure`, `wildlifeVulnerableOnDay`, `wildlifeFieldFactor`, `installWildlifeControl`, `wildlifeObservation` and the observation projections.
+- **Persisted state and invariants.** Profile constants are not persisted. The derived `field.wildlife` seam is validated by `assertStateInvariants` → `assertCropAnimalCareState`.
+- **Observation / alert.** `wildlifeFlockPhase` publishes the seasonal phase (`arriving`/`peak`/`leaving`/`absent`) with the profile's own vulnerable window.
+- **Ledger / NAV.** No direct settlement at this stage; the cap and crop value feed the damage and threshold helpers.
+
+## Notes
+
+- The `0.18` cap is a per-day aggregate damage cap, not a season-long cap; the profile's own maximum daily contribution at pressure 1.0 is 0.03. See [stage-03-threshold-floor.md](stage-03-threshold-floor.md) and [stage-08-profit-invariants.md](stage-08-profit-invariants.md) for the economic consequence.
+- The `goose` seasonal band would remain positive until day 210, but `wildlifePressure` and `wildlifeVulnerableOnDay` both gate on `0–150` first, so the effective window is genuinely 0–150. This reported caveat is not a live defect.

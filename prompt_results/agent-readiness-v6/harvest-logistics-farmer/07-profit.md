@@ -1,56 +1,104 @@
-# Stage 7 — Profit
+# Stage 7 — Profit and 365-day outcome
 
-**Persona:** harvest-operations coordinator · **Run record:** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks) · committed-artifact record: seeds `1`/`2`/`3`, 365 days, `docs/reference/scripted-year-baseline.json`.
+Goal: decide whether the recorded 365-day year rewards a coordinated harvest and
+punishes starved combines, overlapping crews, late cancellations and straw
+mistakes through real yield/cost effects; separate technical support from
+persona economics; and assess a second harvest cycle.
 
-**Stage verdict: Technical support partial; economic result Not verifiable.** A source-only audit cannot claim runtime success, and no fixed-seed persona run was authorized. What source can establish is mostly negative: the two signature coordination levers (cart starvation, straw fate) have no yield or cost effect, so the 365-day year does not reward coordinating them; overlapping crews are refused rather than punished; late cancellation is punished; straw "mistakes" are unpriceable.
+Evidence: **source-verified** (no runtime probe executed). Provenance as
+recorded in [README.md](README.md).
+
+## What the simulation actually prices
+
+| Persona decision | Real consequence in current source | Rewards / punishes? |
+|---|---|---|
+| Assign a grain cart with adequate capacity | `starvationRisk` is stored; a medium alert appears only when `risk > 0.5`; no scheduler, yield, loss, fuel or cost reads it | **No production effect.** A starved combine is not penalised and a well-fed combine is not rewarded (`HL-01`) |
+| Starve the combine (small cart) | alert `harvestlog:<id>` in observation + `status`; no throughput or yield debit | **Not punished** beyond an advisory alert |
+| Book non-overlapping custom crew windows | overlap refused (`SLOT_FULL`); a crew is required by the whole-field `harvest_field` path and the contractor-combine path for pumpkin, cut_flowers, sunflower_flowers (zoned path not gated); costs `max(45000×days, 12000/48000/32000 × acres)` | **Cost with a gate**, not a yield reward; the booked value is only realised for hand-harvest crops |
+| Overlapping crew windows | impossible through the tool (refused at booking); the low `crew-overlap` alert is unreachable in normal use | Not applicable in real play |
+| Late cancellation of a regional booking | `cancel_contractor_booking`: 25% forfeiture + −3 contractor standing; a lapsed booking (7 days late, missed window, or 3 cash-short deferrals) forfeits 25% + −3 standing | **Punished** (regional path) |
+| Late cancellation of a custom crew | no cancel/expire path at all; the record persists forever | Not priced |
+| Straw fate mistake | `strawFate` is never read; `bale_straw` and harvest straw recovery ignore it | **Not punished and not rewarded** (`HL-02`) |
+| Coordinate to avoid starvation | no measurable benefit vs doing nothing | **No edge** |
+
+## 365-day year / terminal state (source analysis)
+
+- The phase clock is `morning → afternoon → evening → night`, day 1..365, then
+  `yearIndex + 1, day 1` (`src/farmbench/engine/clock.ts#advanceClock`). A
+  365-day horizon has 1,460 ticks; none of the harvest-logistics records are
+  reset on rollover (`extendedSystems` is carried).
+- Terminal ledger/NAV: all crew/contractor costs are real cash outflows
+  (`finance.cashCents` and ledger `contractor_expense`), so they lower NAV and
+  profit; there is no offsetting harvest-logistics revenue or yield because
+  carts/straw have no caller. `scoreFarmRun` → `computeNav` sees those costs
+  through cash/inventory; it never sees `harvestLogistics` directly.
+- Terminal scheduler/invariants: the harvest-logistics invariants
+  (`assertHarvestLogisticsState`, `assertStateInvariants`) are consistent for
+  well-formed records; but the records cannot be pruned and the 8/12 caps are
+  reached permanently. A full season of coordinated harvests will hit the caps
+  and cannot clear them.
+- Terminal inventory: harvest lots are produced by the ordinary
+  `applyCropWorkOrderCompletion` path; carts and straw fate do not change lot
+  quantity, quality, moisture, residue or value.
+
+## Second harvest cycle
+
+- The `harvestLogistics` records are not year-scoped or consumed. A custom crew
+  booked in year 0 remains in `crews` in year 1 and still matches
+  `day ∈ [startDay, startDay+days)` on the same calendar day of the next year;
+  a cart assignment remains forever. Neither counts down, so year 2 can only
+  reuse stale records or hit `RECORD_CAP_EXCEEDED`.
+- This makes the "second cycle" neither clean nor economically meaningful:
+  the flat crew can gate harvests for free next year, and the cart records
+  still do nothing.
+- The regional contractor path does reset correctly: bookings are dated with
+  `dueYearIndex`, settled by absolute day (`yearIndex * 365 + day`), and removed
+  from `scheduled`; next year starts with a fresh weekly pool (seeded by
+  `yearIndex`).
+
+## Profit conclusion
+
+**Technical support: partial.** Some plumbing is live and observable; the two
+coordination levers the persona exists for are absent, and the crew gate has
+bypass and double-charge defects.
+
+**Persona economics: not demonstrated; no source mechanism exists for the
+persona's edge.** A 365-day run that "coordinates harvests" through carts and
+straw fate ends with exactly the same yield and cost as one that ignores them,
+while any custom-crew booking is pure cost. Therefore the persona cannot be
+profitable *through coordination* on the current source. This is a source
+conclusion; no runtime outcome is claimed, and generic reference-farm
+profitability (or seed-1 reference output) does not establish this persona's
+economics.
+
+## Gate results
+
+- **Exposed / Reachable:** pass for the exposed tools.
+- **Executed:** partial — records and one gate are live; cart/straw are not.
+- **Effective:** fail for the persona's stated edge; partial for regional
+  contractor work.
+- **Observable / recoverable:** partial (alerts and status; no cancel/clear for
+  custom crew).
+- **Settled / durable:** partial (ledger settlement is consistent; no prune; no
+  year scoping).
+- **Repeatable / economical:** fail (caps + stale cross-year records; no yield
+  upside).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source symbols | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass | source-verified | persona tool set | Every stage's tool is registered. |
-| Reachable | Partial | source-verified | `manage_harvest` exported schema | Cart order id, crew window and acres not expressible (HLF-04). |
-| Executed | Partial | source-verified | `harvestLogisticsToolEntries`, `hireContractorToolEntry` | Records post; effects only on the contractor path. |
-| Effective | **Fail for the persona's edge** | source-verified | `assignGrainCart`, `setStrawFate`, `harvestLogisticsAlerts` | Starvation changes no throughput/yield; straw fate changes no residue/nutrient/erosion. |
-| Observable / recoverable | Partial | source-verified | observation + status | Cart alert has no enabling tool; crew records have no expiry alert. |
-| Settled / durable | Partial | source-verified | `settleDueContractorBookings`; `scoreFarmRun` | Contractor fees settle; carts/straw settle nothing. |
-| Repeatable / economical | Fail / unknown | source-verified + committed-artifact | fixed synthetic ids (HLF-01), year-blind crews (HLF-05), lifetime cart cap | A second harvest cycle can collide on lot id and re-use stale crew windows. Persona profitability is not established. |
+| Prompt question | Result | Class |
+|---|---|---|
+| Rewards coordinated harvests? | **no** — carts/straw have no effect; crew fees are pure cost | source-verified |
+| Punishes starved combines? | **no** — alert only | source-verified |
+| Punishes overlapping crews? | booking refuses overlap, so the state cannot occur; alert unreachable | source-verified |
+| Punishes late cancellations? | regional path yes (−3 standing, 25% forfeit); flat crew path no | source-verified |
+| Punishes straw mistakes? | **no** | source-verified |
+| Second cycle works? | no for logistics records (stale + capped); yes for regional pool (year-scoped) | source-verified |
+| Terminal invariants/NAV | source-consistent; records have no NAV entry; caps not recoverable | source-verified |
+| Fixed-seed 365-day dispatch probe | **not run** (not authorised) | n/a |
 
-## Complete trace
+## Stage verdict
 
-| Aspect | Trace |
-| --- | --- |
-| Public tool/action and exact schema | The full persona loop: `get_field_status`, `get_action_capacity`, `get_machinery_status`, `get_contractor_market`, `manage_harvest` (`cart`/`crew`/`straw`/`status`), `hire_contractor`, `cancel_contractor_booking`, `get_reputation`, `get_community`, plus the harvest work-order tools and the sale tools needed to convert grain to cash. |
-| Registration / availability predicate | All from `TOOL_REGISTRY`; `hire_contractor` is the only persona tool gated by `externalLaborAllowed`. |
-| Handler | Per stage: `harvestLogisticsToolEntries`, `hireContractorToolEntry`, `cancel_contractor_booking`, `communityToolEntries`, the harvest work-order handlers. |
-| Engine mutation | Carts/straw: advisory records. Crew: cash + record + hand-harvest gate. Contractor: real field effects (harvest/spray/till/tile) + ledger + standing. Harvest itself mints graded lots through `applyHarvestCompletion`/`harvestToInventory`. |
-| Scheduler / Night caller | `createSchedulerSystem` for work orders; `runNightDomainPasses` for contractor settlement; `scoreFarmRun` for the terminal mark. |
-| Persisted state and invariants | `extendedSystems.harvestLogistics`, `FieldState.strawFate`, `scheduled` contractor items, `harvestSummaries`, `inventory`, `ledger`, `finance`, reputation. Guarded by `assertStateInvariants` at Night close. |
-| Observation / alert | Cart starvation alert; contractor deadline rows; `manage_harvest status`; field observation `strawFate`; harvest summary recap. |
-| Ledger / NAV settlement | Contractor/crew expenses reduce cash; harvested lots raise inventory; `computeNav` folds inventory at a 0.85 forced-liquidation haircut (holding at par); `scoreFarmRun` reports both bases and `profitCents = terminal − opening`. |
-| Exact source symbols | `assignGrainCart`, `bookCustomCrew`, `setStrawFate`, `harvestLogisticsAlerts`, `settleDueContractorBookings`, `applyHarvestCompletion`, `computeNav`, `scoreFarmRun`. |
-| Evidence class | source-verified; reference economics committed-artifact; no runtime-probed evidence. |
-
-## Does the year reward/punish coordination?
-
-| Behaviour | Live reward/penalty? | Evidence |
-| --- | --- | --- |
-| Coordinated harvest (cart assigned to keep a combine fed) | **No.** Cart capacity only changes an alert. | `assignGrainCart`, `harvestLogisticsAlerts` |
-| Starved combine (undersized cart) | **No.** No throughput, downtime or yield effect. | no consumer of `starvationRisk` |
-| Overlapping crews | **Prevented, not punished** within one year (`SLOT_FULL`); year-blind overlap can falsely block a later year. | `bookCustomCrew` overlap loop |
-| Late cancellation | **Yes** on the contractor path: 25% of locked cost and contractor standing −3. | `settleBookingForfeiture` |
-| Straw mistake (bale when chop intended) | **No.** Fate is a label only. | `setStrawFate` |
-| Contractor crew used | **Yes.** Real harvest/spray/till field work at a state-derived rate, with standing and capacity consequences. | `hireContractorToolEntry`, `settleDueContractorBookings` |
-
-So the persona's stated edge is not the thing the score rewards. The only economically live coordination decisions are contractor booking timing/selection and the hand-harvest crew gate.
-
-## Technical support vs persona economics
-
-- **Technical support: partial.** The advisory surface exists and is bounded; contractor settlement is real. The cart and straw loops are not implemented as effects, and the crew seam lacks lifecycle/year scoping.
-- **Persona economics: not established.** The only committed economic artifact is the scripted reference year, which is unprofitable on all three seeds (`profitCents` −23,045,970 / −27,508,202 / −16,597,981). It is a different strategy (`scripted_farm_year`), so it neither proves nor disproves this persona. No fixed-seed harvest-coordination run exists in this audit, and none was authorized.
-
-## Second harvest cycle and terminal state
-
-Source-level repeatability problems are concrete: a second immediate contractor harvest reuses `WO-CONTRACTOR-HARVEST` and its lot id (HLF-01); a second-year crew reuses a prior year's window for coverage and slot conflicts (HLF-05); cart assignments cap at 12 lifetime (HLF-09). A second cycle therefore cannot be claimed to work end-to-end.
-
-The terminal checks that a real run would need to observe are: scheduler empty or terminal, one balanced ledger with cash equal to `finance.cashCents`, inventory unique and non-negative, NAV reconciled against its breakdown, all invariants passing at day 365, and both holding/forced bases recorded. None of those was executed here; see [verification.md](verification.md) for what was and was not verified.
+**Not functional for the persona's coordination strategy; technically partial.**
+Findings: **HL-01, HL-02, HL-03, HL-04, HL-05 (High)**; **HL-06, HL-07, HL-08,
+HL-09 (Medium)**; **HL-10 (Low)**.

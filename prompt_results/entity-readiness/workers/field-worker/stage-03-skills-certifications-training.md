@@ -1,30 +1,47 @@
-# Stage 3 — Skills, certifications and training
+# Stage 03 — Skills, certifications and training
 
-**Verdict: Fully functional** [source-verified]. No runtime probe.
+## Scope
+
+Verify `workerSkillFactor` scales field work and `trainWorker` raises skill with a real cost
+and persisted gain, that `WORKER_SPECIALTIES` and `CERT_EXAM_IDS` matter only where a field
+task needs them, that `FIELD_WORK_MIN_SKILL = 0.5` is consumed by `TASK_KIND_SPECS` /
+scheduler, and that training has a real cost and a persisted skill gain.
 
 ## Evidence matrix
 
-| Gate / claim | Current source reality | Source symbol | Evidence class |
-|---|---|---|---|
-| `workerSkillFactor` scales field work | Skill/performance/fatigue-derived multiplier applied to skill-sensitive harvest settlement; `workerId=null → 1` | `workforce.ts#workerSkillFactor:1190–1209` | source-verified |
-| `trainWorker` raises skill from starting value | `skill + 0.1` capped at 2.0; `training.daysCompleted` persisted; certifications never granted by training | `labour-management.ts#trainWorker:508–535` | source-verified |
-| Real cost and persisted gain | `train_worker` requires cash ≥ 12,500¢, posts `professional_fees`/`cash`, writes the improved worker; certification path charges 6,000¢ via `attemptCertification` | `tools/registry/labor-training.ts:54–150`; `workforce.ts#attemptCertification:1032+` | source-verified |
-| `WORKER_SPECIALTIES` / `CERT_EXAM_IDS` relevant only where a field task needs them | Specialty floors gate machinery/spray/stock work; `scouting_transect`/`harvest_support` use only the 0.5 field floor; spray needs `sprayer_applicator` + `wps_handler` and `spray_hand` | `workforce.ts#WORKER_SPECIALTIES:39–45`, `#CERT_EXAM_IDS:1180–1187`; `task-assignments.ts:987–1005`; `scheduler/index.ts:328–355` | source-verified |
-| `FIELD_WORK_MIN_SKILL = 0.5` consumed by scheduler | `if (worker.skill < FIELD_WORK_MIN_SKILL) return false` at operator binding; re-exported from scheduler index | `scheduler/index.ts:28,245,323` | source-verified |
-| Performance feeds skill factor / review score | `workerSkillFactor` reads `seam.performanceScore`; `taskReviewScore` consumes performanceScore and delegation quality | `workforce.ts:1198`; `worker-performance.ts#taskReviewScore:86–106` | source-verified |
+| Claim | Tool/symbol | Where | Result | Evidence |
+|---|---|---|---|---|
+| `train_worker` costs 12,500c and adds 0.1 skill | `TRAINING_COST_CENTS`, `TRAINING_SKILL_GAIN`, `trainWorker` | `labour-management.ts:523`; `labor-training.ts` | pass | source-verified |
+| training persists | `training: { daysCompleted, lastTrainingYearIndex, lastTrainingDay }` | `WorkerState.training` | pass | source-verified |
+| skill ceiling | `MAX_WORKER_SKILL = 2`, `math.min` in `trainWorker` | `labour-management.ts` | pass | source-verified |
+| `workerSkillFactor` scales field work | `0.9 + performance*0.1 + skillBonus` × fatigue debit | `workforce.ts:1342`; caller `crop-completion-harvest.ts:1464` | pass | source-verified |
+| specialties & their floors | `WORKER_SPECIALTIES`: machine_operator 0.6, spray_hand 0.6, milker/stockperson 0.5, flower_cutter 0.6 | `workforce.ts:42` | pass | source-verified |
+| certification exam (paid, seeded) | `attemptCertification`, `CERT_EXAM_COST_CENTS`, `CERT_EXAM_IDS` | `workforce.ts`; `manage_workforce` `certify` | pass | source-verified |
+| hiring cannot declare credentials | `hire_worker` rejects non-empty `certifications` at hire | `labor.ts` handler | pass | source-verified |
+| specialty set requires `skill >= minSkill` | `setWorkerSpecialty` `SKILL_TOO_LOW` | `workforce.ts:1139` | pass | source-verified |
+| `FIELD_WORK_MIN_SKILL` consumed by specs | see stage 02 | `task-assignments.ts` | pass | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / schema:** `train_worker` (`labor`, `train`, `M/A/E`) with `workerId`, optional `certification`/`cert`, `dry_run`; `manage_workforce action=certify` and `action=specialty`/`status` expose the exam and floors.
-- **Registration / availability:** `laborTrainingToolEntries` and `workforceToolEntries` each registered once; no placeholder.
-- **Handler / execution:** cash preflight → `trainWorker` (skill) or `attemptCertification` (seeded exam, retry cooldown, once-keyed fee) → ledger posting → state write; failures return `{state, code}` unchanged.
-- **Engine mutation:** worker `skill`, `training.daysCompleted`, `certifications` on pass; seam `certAttempts`/`nextAttemptDay`; ledger + cash.
-- **Scheduler / Night caller:** `advanceWorkerPerformanceNight` scores completed tasks into `performanceScore`; `workerSkillFactor` is consumed by harvest settlement; no separate scheduler caller needed for training itself.
-- **Persisted state / invariants:** `labour.workers`, `workerSeams`, ledger; worker-id uniqueness invariant.
-- **Observation / alert:** `CrewReadinessObservation.skill`, `certifications`, `certAttempts`, `nextAttemptDay`, `performance.score/tier`, `specialty`.
-- **Ledger / NAV:** training 12,500¢ to `professional_fees`; exam 6,000¢ on the `labour.cert` stream; cash decreases; no NAV asset minted.
-- **Evidence class:** source-verified.
+- **Exposed:** `train_worker` (order 95, phase `*`), `manage_workforce`
+  (specialty/certify/status).
+- **Reachable:** employed worker + cash for the training fee/exam.
+- **Executed:** `trainWorker` → `WorkerState.skill`; `attemptCertification` charges a
+  seeded exam, sets a pass or a retry cooldown.
+- **Effective:** skill participates in `workerSkillFactor` (harvest settlement), in
+  `operatorQualifiedForOperation` (floor + specialty floor), and in
+  `onboardingRampDays` (`skill >= 0.8` ends the ramp).
+- **Observable:** readiness publishes `skill`, `specialty`, `certifications`,
+  `certExamPassProbabilities`, `qualifiedOperations`.
 
-## Notes / findings
+## Findings
 
-None. The "certifications cannot be declared at hire" gate is enforced (`tools/registry/labor.ts:499–513`), closing the caller-forged-credential path.
+- None at this stage.
+
+## Verdict
+
+**pass** (source-verified).
+
+## Metadata
+
+Seed none; ruleset standard; opening `standard`; horizon 365 days (source only).

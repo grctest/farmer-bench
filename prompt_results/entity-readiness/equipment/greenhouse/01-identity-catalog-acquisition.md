@@ -1,36 +1,50 @@
-# Stage 1: Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+The greenhouse is a **field seam** on `field.greenhouseClimate`, not a
+structure asset. The separate protected-cultivation structures live in
+`extendedSystems.protectedStructures` with a NAV row in `state.structures`.
 
-## Evidence matrix
+## Public surface
 
-| Gate | Status | Evidence |
+| Gate | Evidence | Result |
 |---|---|---|
-| Exposed | PASS | `greenhouseToolEntries` registers `manage_greenhouse` exactly once, domain `field_work`, phase `M/A/E`, generated provider-visible closed schema |
-| Reachable | PASS | no `available`/`prerequisite` gate; phase filter admits M/A/E; enable requires only an installed protected structure |
-| Executed | PASS | handler `enable`/`disable` route to live engine writers |
-| Effective | PASS | `enableGreenhouseClimate` persists a real seam; `disableGreenhouseClimate` clears it |
-| Observable and recoverable | PASS | `status`, `ALREADY_CONTAINED`, `NOT_FOUND`, `PREREQUISITE`; distinct structure ids |
-| Settled and durable | PASS | build posts equipment/cash once; sale clears seams; seam carries no NAV bucket (correct) |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| `manage_greenhouse` registered exactly once | `src/farmbench/tools/registry/greenhouse.ts:44` `greenhouseToolEntries`, imported at `src/farmbench/tools/registry.ts:139`; registry name count = 1 | pass (source-verified) |
+| Correct domain/phase | `domain: 'field_work'`, `phase: 'M/A/E'` (`greenhouse.ts:46-48`) | pass |
+| Provider-visible | `providerVisibleTools()` = `TOOL_REGISTRY` + aliases filtered by `isAgentAdmitted` (`registry.ts:1006`); no `placeholder`/`agentSafe:false` | pass |
+| No shadow registration | `rg greenhouse src/farmbench/catalog` → none; no `greenhouse` machine/equipment entry; the only other surface is `build_protected_structure` (`crop-animal-expansion.ts:206`) | pass |
+| Availability predicate | no `available`/`prerequisite` on the entry → available in morning/afternoon/evening on any state | pass |
 
-## Complete trace
+## Acquisition path
 
-- **Public tool/action & schema.** `manage_greenhouse` (`src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`, order 110.1). Handler reads `action`/`verb`, `fieldId`/`field_id`, `mode`, `setpointC`, `targetHumidityPct`, `beneficialId` aliases, `lotId`/`lot_id`. Provider schema is generated in `src/farmbench/tools/registry.ts#TOOL_REGISTRY` via `fallbackInputSchema` → `fallbackArgKeysFor('manage_greenhouse')`; keys come from `input-schema-fallbacks.json` plus `COMMON_TOOL_ARG_KEYS` (which supplies `lotId`, `lot_id`, `inventoryLotId`), so every handler read is expressible. Closed `additionalProperties:false`.
-- **Registration & availability.** One entry; `registry.ts#TOOL_BY_NAME` throws on duplicate names; `isAgentAdmitted` (placeholder !== true, agentSafe !== false) admits it; `providerVisibleTools`/`exportToolSchemas` include it; `availableToolsForState` applies only the phase filter. No shadow registration: `src/farmbench/catalog/**` contains no greenhouse equipment/machine row — the greenhouse is a protected structure, not a buyable machine.
-- **Handler → engine mutation.** `enable` → `enableGreenhouseClimate(state, fieldId, clock)` writes `{mode:'closed', setpointC:18, humidityPct:70, targetHumidityPct:70, degreeHours:0, stickyCount:0, ...}` onto `field.greenhouseClimate`; refuses `UNKNOWN_FIELD`, `PREREQUISITE` (no `field.protectedStructure`), `ALREADY_CONTAINED`. `disable` → `disableGreenhouseClimate` → `clearProtectedStructureSeams`.
-- **Structures are distinct assets.** `buildProtectedStructure` (`src/farmbench/engine/protected-cultivation.ts`) appends one `ProtectedStructureState` with id from `nextProtectedStructureId` (scans live structures, installed seams and every `PROTECTED-<year>-<seq>` ledger token) and a separate `state.structures` row at condition 100; `isProtectedStructure` validates kind; `MAX_PROTECTED_STRUCTURES = 20`.
-- **Persistence, invariants, settlement.** The seam lives on `FieldState.greenhouseClimate`; `assertGreenhouseState` (`invariants-extra.ts`) requires an owning `protectedStructure`; `assertStateInvariants` (hub) runs from `dispatcher.ts` post-invoke, `tick.ts`, effects and scheduler. `scoring.ts` values `state.structures` only — the climate seam is deliberately not an asset. Build posts one balanced `equipment`/`cash` entry.
-- **Observation.** `manage_greenhouse action=status` lists seam fields; `buildObservation` emits a `greenhouse` block only when `greenhouseClimate !== undefined` (`observe-views.ts`), so a climate-less field is never labelled as a managed greenhouse.
+- `enableGreenhouseClimate` (`greenhouse-climate.ts:113`) — `UNKNOWN_FIELD`
+  when the field is missing, `PREREQUISITE` when
+  `field.protectedStructure === undefined`, `ALREADY_CONTAINED` when the seam
+  already exists. On success it persists
+  `{mode:'closed', setpointC:18, humidityPct:70, targetHumidityPct:70,
+  degreeHours:0, stickyCount:0, beneficialReleases:0, ...}` onto the field.
+- `disableGreenhouseClimate` (`:149`) removes only `greenhouseClimate`; the
+  purchased cover stays installed and NAV-bearing.
+- Structures: `PROTECTED_STRUCTURES` (`protected-cultivation.ts:19`) publishes
+  greenhouse/high_tunnel/nursery/cold_frame; `buildProtectedStructure` (`:267`)
+  debits `structures`/cash, appends a `ProtectedStructureState`, a
+  `state.structures` NAV row and sets `field.protectedStructure`.
+- Distinct ids: `nextProtectedStructureId` (`:202`) scans live structures,
+  installed seam records and every `PROTECTED-<year>-<seq>` ledger memo. A
+  rebuild after sale gets a new id.
+- Guards: `MAX_PROTECTED_STRUCTURES = 20`, `ALREADY_PROTECTED`,
+  `FIELD_UNAVAILABLE` (fish pond), `FIELD_IS_ENERGY_SITE`,
+  `INSUFFICIENT_FUNDS`.
 
-## Entity-specific checks
+## Trace
 
-- A second `enable` returns `ALREADY_CONTAINED` and does not reset a running crop; `enableGreenhouseClimate` never touches `cropStand`. **PASS (source).**
-- Protected structures resolve to distinct ids and can be sold/removed independently of the seam. **PASS (source).**
-- No duplicate seam from a second build: `buildProtectedStructure` refuses `ALREADY_PROTECTED`. **PASS (source).**
+`manage_greenhouse action=enable` →
+`registry/greenhouse.ts` invoke → `enableGreenhouseClimate` → `withClimate`
+persists `field.greenhouseClimate` → observation `observe.ts:6117` publishes
+the `greenhouse` block → `assertGreenhouseState`
+(`invariants-extra.ts:1252`) requires an owning `protectedStructure`.
 
-## Findings
+## Result
 
-No stage-specific finding. Historical lead GH-01 (disposal clears every protected-structure seam) is source-verified resolved: `clearProtectedStructureSeams` removes cover, climate, `extendedSystems.protectedStructures` and the NAV structure row together.
-
-Back to the [pack index](README.md).
+**Functional** (source-verified). No findings for this stage. Residual: the
+seam can be enabled for free, but the entry predicate is `field_work`, so
+`enable` on a field with no structure correctly fails with `PREREQUISITE`.

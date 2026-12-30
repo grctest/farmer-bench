@@ -1,50 +1,183 @@
-# Findings and fixes - multi-year continuity farmer
+# Findings and fixes
 
-Ranked by severity. Evidence classes: `runtime-probed`, `source-verified (file:line)`, `historical`.
+Re-derived on 2026-12-28 for `prompts/testing_prompts/05-multi-year-continuity-farmer.md`.
 
-## MY-1 - MEDIUM - Deferred-upkeep age restarts at the crop-year boundary
+Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`, `unverified`. No `src/`, tests, catalogs, config, or `lat.md/` files were modified.
 
-- **Evidence class:** `runtime-probed` + `source-verified`
-- **Where:** `src/farmbench/engine/upkeep.ts#upkeepTimeWeightedDebtPoints` (`upkeep.ts:354-366`), `#deferUpkeepItem` (`upkeep.ts:154-160`), `#postUpkeepTimeWeightedAccrual` (`upkeep.ts:387-405`); writer `src/farmbench/tools/registry/finance.ts:969-977`; bound `src/farmbench/engine/state/invariants-extra.ts:1324-1327`.
-- **What:** `UpkeepItem.deferredFromDay` stores `clock.day` (day-of-year, invariant-bounded 1..365). The time-weighted debt subtracts it from `clock.day`, clamped at 0. After day 365 -> day 1 the difference is negative, so the deferral age resets to zero.
-- **Runtime evidence (seed 1):** an item deferred on day 300 with 10 debt points scores 90 points at day 360, and 0 points at day 5 of year 2. A true 65-day deferral is `deferredDebtPoints(10, 65) = 100`. The item itself survives the boundary unchanged (`deferredFromDay: 300`); only its age is lost.
-- **Why it matters:** the prompt's explicit continuity target "upkeep debt" is under-charged (100 cents per debt point-week) and the asset-value haircut (`assetDebtHaircutPct`, up to 30%) is understated for every item deferred across a year boundary, biasing multi-year NAV upward versus a one-year run.
-- **Exact fix:** add `deferredFromYearIndex?: number` (or persist `deferredFromAbsoluteDay`) on `UpkeepItem`; write it in `deferUpkeepItem` from the full `SimClock` (change its signature to take the clock, or pass `absoluteRunDay(yearIndex, day)`); compute age as `absoluteRunDay(clock.yearIndex, clock.day) - absoluteRunDay(deferredFromYearIndex, deferredFromDay)`; update the invariant to accept a year index and keep the legacy day-only fallback for old snapshots. Pass the clock into `upkeepTimeWeightedDebtPoints` / `postUpkeepTimeWeightedAccrual`.
-- **Positive regression:** defer on day 300 of year 1, advance to day 60 of year 2, assert debt points reflect ~125 deferred days (not 60).
-- **Negative regression:** same-year deferral (day 10 -> day 40) keeps the current value exactly; an old snapshot without the year field keeps today's day-only behavior.
+## Ranked summary
 
-## MY-2 - MEDIUM - Perennial payback/horizon view is pinned to one crop year
+| ID | Severity | Area | Location | Summary |
+|---|---|---|---|---|
+| F1 | High | Upkeep / debt | `src/farmbench/engine/upkeep.ts` | Time-weighted deferred-upkeep accrual resets at the crop-year boundary |
+| F2 | High | Certifications | `src/farmbench/engine/certifications.ts` | Transition reachability is hard-coded to the remaining days of one 365-day year |
+| F8 | Medium | Compliance / programs | `src/farmbench/engine/compliance.ts`, `src/farmbench/engine/labour-compliance.ts` | Annual compliance lateness uses day-of-year, so missed filings stop accruing across the year boundary |
+| F3 | Medium | Perennials | `src/farmbench/engine/perennial-blocks.ts` | Perennial horizon readout is fixed at one year |
+| F4 | Medium | Stewardship | `src/farmbench/runner/stewardship.ts` | Stewardship report omits multi-year debt, lease, certification, and stored/perennial state |
+| F5 | Medium | Upkeep / NAV | `src/farmbench/engine/upkeep.ts`, `src/farmbench/engine/scoring.ts` | Documented asset-debt haircut has no NAV/scoring consumer |
+| F6 | Low | Weather / rollover | `src/farmbench/engine/weather.ts` | Base daily weather is keyed by day-of-year only and repeats each year |
+| F7 | Low | Work orders | `src/farmbench/engine/scheduler/work-orders.ts` | Missing `dueYearIndex` defaults to year 0 until the Night pass anchors it |
+| F9 | Low | Persistence | `src/farmbench/persistence/run-manifest.ts`, `src/farmbench/cli/commands/run.ts` | Multi-year scripted manifest does not record its horizon |
 
-- **Evidence class:** `source-verified`
-- **Where:** `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS` (`perennial-blocks.ts:110`), consumed by `#perennialBlockView` (`perennial-blocks.ts:1555-1558`) for `horizonYears`/`bearsWithinHorizon`.
-- **What:** the horizon is `Math.ceil(DAYS_PER_CROP_YEAR / 365)` = 1 regardless of the attempt length. In a 2-3 year run a block bearing in year 2 is still reported as beyond the horizon.
-- **Why it matters:** advisory only (no settlement reads it), but it is the gate an agent uses to decide whether to establish a perennial block - exactly the multi-year decision this prompt exercises.
-- **Exact fix:** thread the attempt horizon (e.g. `horizonDays`/`horizonEndAbsoluteDay`) into `perennialBlockView`, compute `horizonYears = max(1, ceil(horizonDays / 365))`, and default to `PERENNIAL_RUN_HORIZON_YEARS` when absent so one-year views do not change.
-- **Positive regression:** 2-year horizon with a 2-year bearing age reports `bearsWithinHorizon: true`.
-- **Negative regression:** 1-year horizon keeps `false` and the view remains non-hashed (no state/hash change).
+---
 
-## MY-3 - LOW - Base weather repeats every crop year
+## F1 — High: deferred-upkeep time-weighted accrual resets at the year boundary
 
-- **Evidence class:** `source-verified`
-- **Where:** `src/farmbench/engine/weather.ts#dailyWeather` (`weather.ts:419+`; draws at `433-435, 462, 478, 482, 540`, convective cells `389-394`), `#weatherYear` (`1698-1705`), `#weatherYearFor` (`1707-1727`).
-- **What:** every stochastic weather component is addressed by `(seed, stream, day, ...)` with no year index, and `weatherYearFor` pins the regime year to `climate.regime.startedYearIndex` for the whole emitted path. Year 2 repeats year 1's base path for the same seed; only regime shifts and state-dependent effects differ.
-- **Why it matters:** a 2-3 year continuity test cannot separate seasonal luck from regime effects, and "weather varies year to year" is not true for the base draw. It is not a rollover bug.
-- **Exact fix (choose one, deliberately):** (a) fold `yearIndex` into the phase coordinate for weather draws (`rngPhaseCoordinate(yearIndex, 'day', 'weather', ...)`) - a comparability-breaking change requiring golden/reference regeneration; or (b) document the repeat as intentional and add an opt-in `weatherYearSaltEnabled` run-config flag for multi-year realism scenarios only, leaving default hashes frozen.
-- **Positive regression (b):** with the flag on, year 2 day 100 differs from year 1 day 100; **negative:** with it off, the reference-year hash is byte-identical.
+**Location:** `src/farmbench/engine/upkeep.ts#UpkeepItem` (`deferredFromDay`), `deferUpkeepItem`, `upkeepTimeWeightedDebtPoints`, `postUpkeepTimeWeightedAccrual`; `src/farmbench/tools/registry/finance.ts` (`defer_upkeep` handler); `src/farmbench/engine/state/invariants-extra.ts` (deferred-day validation).
 
-## MY-4 - LOW - `missedNoticeRecurrenceDay` mixes day-of-year and absolute-day coordinates
+**What happens:** `UpkeepItem.deferredFromDay` stores only a 1..365 day-of-year. `upkeepTimeWeightedDebtPoints(items, currentDay)` computes `Math.max(0, currentDay - fromDay)`. An item deferred at `0/355` and evaluated at `1/5` yields `5 - 355 = 0` instead of `absoluteRunDay(1,5) - absoluteRunDay(0,355) = 20` days.
 
-- **Evidence class:** `source-verified`
-- **Where:** `src/farmbench/engine/lease-shared.ts#missedNoticeRecurrenceDay` (`lease-shared.ts:26-33`); callers `lease-engine.ts:1661` and `tools/registry/leases.ts:242`.
-- **What:** `termEndDay <= 365 ? LEASE_NOTICE_DAY : termEndDay + LEASE_NOTICE_DAY` treats small inputs as day-of-year and large inputs as absolute days, returning a day-of-year in the first case and an absolute day in the second.
-- **Why it matters:** current callers happen to pair it with a `renewalYearIndex`, so nothing breaks today; a future caller passing an absolute first-year day gets a past day-of-year.
-- **Exact fix:** rename to `nextTermNoticeDayOfYear()` and always return `LEASE_NOTICE_DAY`, or change the signature to `(yearIndex, day)` and return `{ yearIndex, day }`. Add a doc comment stating the coordinate.
-- **Positive regression:** passing an absolute first-year day still yields the next term's day-185 deadline; **negative:** day-of-year callers are unchanged.
+**Evidence:** `runtime-probed` — probe returned 0 incremental time-weighted points at next-year day 5 where 15 elapsed days (9 points, `deferredDebtPoints(3, 15)`) were expected. `lat.md/machinery-labor.md#Machinery, labor, and stores#Inputs and upkeep` says debt is "accrued at 100 cents per point per week time-weighted by how long each item has been deferred".
 
-## Stale references
+**Impact:** Multi-year deferral loses escalation at the boundary; `applyUpkeepDeferredAccrual` (flat daily) keeps running while the time-weighted top-up restarts, so the two accrual paths disagree.
 
-None: every source symbol named by the prompt resolved in the current tree. `applyProportionalFieldEffect` is prompt-06 territory and is a private helper in `zone-commit.ts:90` (exists, intentionally unexported).
+**Exact fix:**
+1. Add an optional `deferredFromYearIndex?: number` to `UpkeepItem` (optional keeps legacy states loadable).
+2. Change `deferUpkeepItem(item, day)` to accept the clock (or an optional year) and stamp both `deferredFromDay` and `deferredFromYearIndex`.
+3. Update the `defer_upkeep` tool in `src/farmbench/tools/registry/finance.ts` (around lines 960-1045) to pass `state.clock`.
+4. Compute elapsed days with `absoluteRunDay` in `upkeepTimeWeightedDebtPoints`:
+   - signature becomes `upkeepTimeWeightedDebtPoints(items, clock: SimClock)` or `(items, currentDay, currentYearIndex)`;
+   - use `absoluteRunDay(currentYearIndex, currentDay) - absoluteRunDay(fromYear, fromDay)` with a missing legacy year treated as current year (or 0 for legacy saves).
+5. Update `postUpkeepTimeWeightedAccrual` to call the new signature.
+6. Extend `invariants-extra.ts` to validate `deferredFromYearIndex` when present, and `observe.ts` to surface it.
+7. Regression test: defer at `0/355`, evaluate at `1/5`, assert 15 elapsed days / 9 debt points; verify a same-year deferral is unchanged.
 
-## Resolved since the previous report
+---
 
-No prior finding was re-reported as fixed; the previous three open findings (upkeep, perennial horizon, weather repeat) still reproduce in the current tree, and the lease coordinate hazard is kept as MY-4.
+## F2 — High: certification reachability is hard-coded to a 365-day run
+
+**Location:** `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun` (line 187), `certificationActivationNote` (line 212); consumers in `src/farmbench/tools/registry/certification.ts` (lines 150, 405, 418, 448) and the tool description at line 78.
+
+**What happens:** `certificationUnreachableThisRun(definition, clock)` compares `definition.transition_years * 365 > 365 - clock.day`. For a two-year run (`--driver ai --days 730` or `runScriptedFarmYears(seed, 2+)`), a one-year transition started at `0/100` is still reported `unreachableThisRun: true` and requires `CONFIRM_REQUIRED`, even though the run can certify it in year 1.
+
+**Evidence:** `source-verified`, `runtime-probed` — probe at `0/100` with a `transition_years: 1` definition returned `true`; the same application was `certified` at `1/100`.
+
+**Impact:** Multi-year certifications are presented as carryover-only and gated behind a confirmation step that was written for one-year seasons; agents cannot rely on the tool's reachability flag during a 2–3 year run.
+
+**Exact fix:**
+1. Resolve the run horizon once (season `days`, or an explicit `horizonDays`/`years` argument threaded from the session or run config) and pass `remainingDays = horizonDays - absoluteRunDay(clock.yearIndex, clock.day)` into the check.
+2. Change `certificationUnreachableThisRun(definition, clock, remainingDays)` to compare `definition.transition_years * 365 > remainingDays` (or `>=` to match the status boundary).
+3. Update the three tool call sites and `certificationActivationNote` to use the same remaining-days authority; update the description at `src/farmbench/tools/registry/certification.ts:78`.
+4. Add a regression test: 1-year transition at `0/100` reachable for a 730-day horizon and unreachable for a 365-day horizon; a 3-year transition reachable only for a >=1095-day horizon.
+
+---
+
+## F8 — Medium: annual compliance penalties reset at the crop-year boundary
+
+**Location:** `src/farmbench/engine/compliance.ts#sweepComplianceFilings` (line 395-415), `evaluateComplianceFiling`/`compliancePenaltyCents` callers; `src/farmbench/engine/labour-compliance.ts#fileLabourFiling` (line 302) and `advanceLabourComplianceNight` (line 434).
+
+**What happens:** Missing-filing lateness is computed from `clock.day - dueDay` with no year term. After a crop-year rollover `clock.day` restarts at 1, so a missing year-0 filing (for example the day-60 minimum-wage report or a day-137 acreage report) stops accruing penalties/alerts in year 1 instead of remaining overdue until filed.
+
+**Evidence:** `source-verified` — `sweepComplianceFilings` explicitly skips `if (missing && clock.day <= dueDay) continue;`; `labour-compliance.ts` uses `Math.max(0, clock.day - requirement.dueDay)`.
+
+**Impact:** Compliance obligations are year-keyed (`compliance_filed:<id>:<yearIndex>:<day>`, `LabourObligationRecord.yearIndex`), but the penalty clock is not; an agent can let a filing age past the year end and the consequence resets.
+
+**Exact fix:**
+1. Give each assessed due date an absolute ordinal: `dueYearIndex` (the year the obligation belongs to) * 365 + `dueDay`; for the current-year requirement, use the current `clock.yearIndex` (or the filing year for carried obligations).
+2. Compute `lateDays = max(0, absoluteRunDay(clock.yearIndex, clock.day) - absoluteRunDay(dueYearIndex, dueDay))` in both `sweepComplianceFilings` and `labour-compliance.ts`.
+3. Replace the `clock.day <= dueDay` early skip with an absolute comparison.
+4. Carry forward an unfiled year-0 obligation into year-1 compliance requirements (report its year), and add a regression test for a day-137 filing left unfiled across the boundary.
+
+---
+
+## F3 — Medium: perennial horizon readout is fixed at one year
+
+**Location:** `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS` (line 109), `perennialBlockView` (lines 1608-1667), `perennialBlockAlerts`; surfaced through `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status`, lines ~711-726).
+
+**What happens:** `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365)` is always 1. `bearsWithinHorizon` (`yearsToBearing <= 1`) and `paybackBeyondHorizon` (`paybackYears > 1`) do not consider the actual 2–3 year run, so a 3-year-bearing peach/grape block on a 3-year run is reported as beyond horizon.
+
+**Evidence:** `source-verified`, `runtime-probed` — constant evaluates to 1; `perennialBlockView` reads it directly.
+
+**Impact:** Planning readouts and horizon warnings mislead agents in a multi-year run. The settlement factor and harvest gate do not depend on this constant, so scoring is unaffected.
+
+**Exact fix:**
+1. Keep `PERENNIAL_RUN_HORIZON_YEARS = 1` as the documented one-year default for season runs.
+2. Accept an optional `horizonYears` (derived from the run's horizon days, e.g., `Math.ceil(horizonDays / 365)` or `years`) in `perennialBlockView` and `perennialBlockAlerts`, defaulting to 1 when absent.
+3. Thread the horizon from the tool/session context in `src/farmbench/tools/registry/perennial-blocks.ts`.
+4. Add a test for a 3-year horizon where a bearing-age-3 block has `bearsWithinHorizon === true`.
+
+---
+
+## F4 — Medium: stewardship report omits multi-year liabilities and tenure state
+
+**Location:** `src/farmbench/runner/stewardship.ts#StewardshipReport` / `buildStewardshipReport`; caller `src/farmbench/season/attempt.ts` (line 676); `src/farmbench/runner/scripted.ts#buildScriptedRunResult`.
+
+**What happens:** The report contains horizon days, soil OM, compaction, erosion, welfare, reputation, NAV and NAV delta. It does not expose outstanding debt, deferred-upkeep debt points, lease status/rent, certification status, stored-lot value, or perennial-block state. It is only built for season attempts, not for `runScriptedFarmYears`, the documented multi-year driver.
+
+**Evidence:** `source-verified` — field list in `StewardshipReport`; `rg buildStewardshipReport` shows only `season/attempt.ts` and tests.
+
+**Impact:** A 2–3 year run cannot be audited for lease/debt/certification carry-over from the stewardship artifact, despite the prompt's expectation that the report reflect them.
+
+**Exact fix:**
+1. Add optional additive fields to `StewardshipReport` (do not alter NAV): `debtCents`, `deferredUpkeepPoints`, `deferredUpkeepDebtCents`, `activeLeases`, `certifications` (id/status/daysRemaining), `storedInventoryValueCents`, `perennialBlockCount`.
+2. Populate them in `buildStewardshipReport` from `terminal` state (`finance.debtCents`, `upkeep.items`, `leases.agreements`, `extendedSystems.certifications.applications` via `certificationStatusFromState`, `inventory`, `fields[].perennialBlock`).
+3. In `buildScriptedRunResult`, when `completedYears > 1`, call `buildStewardshipReport` with the opening state and terminal state and attach it to `ScriptedRunResult` (optional additive field).
+4. Add a two-year scripted or unit test asserting the fields appear and are consistent.
+
+---
+
+## F5 — Medium: documented asset-debt haircut is advisory only
+
+**Location:** `src/farmbench/engine/upkeep.ts#assetDebtHaircutPct`, `src/farmbench/engine/observe.ts` (line 340); no consumer in `src/farmbench/engine/scoring.ts`.
+
+**What happens:** `assetDebtHaircutPct` computes up to a 30% haircut from deferred debt points, and `lat.md/machinery-labor.md` describes it as haircutting asset value. The only production reference is the observation field `assetHaircutPct`; `scoreFarmRun` / `computeNav` never apply it. Multi-year deferred upkeep therefore never reduces book/NAV value.
+
+**Evidence:** `source-verified` — `rg assetDebtHaircutPct` finds the definition, observe import/use, and public exports only.
+
+**Impact:** The financial consequence of long-deferred upkeep is under-realized, which is most visible over multi-year horizons.
+
+**Exact fix:**
+1. Wire the haircut into NAV: in `src/farmbench/engine/scoring.ts#collectRawSums` / `computeNav`, apply `assetDebtHaircutPct(totalDeferredDebtPoints)` to the machinery/structures raw bucket(s) (or to the relevant per-asset values) before haircut selection.
+2. Ensure the opening mark is unaffected (opening has no deferred debt in a fresh run) and include the scoring-policy hash bump only if the policy actually changes.
+3. If the intended design is advisory-only, instead change the documentation in `lat.md/machinery-labor.md` to state that it is a disclosure, not a valuation write-off.
+
+---
+
+## F6 — Low: base daily weather is keyed by day-of-year only
+
+**Location:** `src/farmbench/engine/weather.ts#dailyWeather` (line 460), `weatherYearFor` (line 1782).
+
+**What happens:** `dailyWeather(seed, day, regime)` draws from `uniform(seed, 'weather', day, ...)`; `yearIndex` never enters the stream key. Year 1 therefore repeats year 0's underlying weather path and only applies a different climate regime.
+
+**Evidence:** `runtime-probed` — `JSON.stringify(dailyWeather(seed, 100))` was identical for year-0 and year-1 calls. `source-verified` — `weatherYearFor` picks `yearIndex` only from `climate.regime.startedYearIndex` and delegates to `dailyWeather(seed, day)`.
+
+**Impact:** Deterministic and replay-safe, but multi-year weather is not a genuine second season of draws; agronomic stress is intentionally tied to the seeded season path. If this is intended for comparability across years, document it.
+
+**Exact fix:** Add an optional `yearIndex` parameter to `dailyWeather` and key the daily draws on `yearIndex * DAYS_PER_CROP_YEAR + day` (which leaves year 0 at stream coordinates 1..365, preserving existing single-year golden hashes, while years >= 1 get fresh draws). Thread `yearIndex` through `resolveWeatherForDay`/`weatherForStateRead`.
+
+---
+
+## F7 — Low: unanchored work-order due year defaults to year 0
+
+**Location:** `src/farmbench/engine/scheduler/work-orders.ts#absoluteDueDay` (line 1654), `isOverdue` (line 1668), `src/farmbench/engine/observe.ts#carryoverObservation`.
+
+**What happens:** `absoluteDueDay(order)` returns `absoluteRunDay(order.dueYearIndex ?? 0, order.dueDay)`. In year >= 1, an order with a `dueDay` but no `dueYearIndex` is treated as due in year 0 until the Night pass anchors it, producing inflated `overdueDays`/`isOverdue` results during the day.
+
+**Evidence:** `runtime-probed` — a fabricated order with `dueDay: 20` and no `dueYearIndex` was reported overdue at year 1 day 5 with 350 overdue days; the Night pass does anchor it before the overdue branch.
+
+**Impact:** Only transient observation/query misreports for dated orders created without a year; most current work orders have `dueDay: null`, and `createWorkOrder` callers that do set due dates (e.g. `herd-work.ts` passes `dueYearIndex`) are fine.
+
+**Exact fix:** In `absoluteDueDay`, accept a `fallbackYearIndex` (default 0 for legacy tests) and pass `currentYearIndex` from `isOverdue`/`overdueDays`; in `createOperationWorkOrder` set `dueYearIndex` whenever a due day is supplied. Keep the legacy 2-argument behaviour for existing callers.
+
+---
+
+## F9 — Low: multi-year scripted manifest does not record horizon
+
+**Location:** `src/farmbench/cli/commands/run.ts#persistScoredRun` (lines 104-177), `src/farmbench/persistence/run-manifest.ts#RunManifest` / `writeRunManifest`.
+
+**What happens:** `farmbench run --driver scripted_farm_year --years 2` persists a terminal state whose clock shows `yearIndex: 2`, but the run manifest has no horizon/days field. `--years` is a CLI flag only and is not carried into provenance. `runScriptedFarmYears` returns `completedYears` and `ticks`, but the persisted manifest cannot distinguish a 365-day and a 730-day run without inspecting state.
+
+**Evidence:** `source-verified` — `RunManifest` and `writeRunManifest` have no horizon field; `persistScoredRun` passes only state/catalog/provenance.
+
+**Impact:** Comparability/audit metadata is weaker for multi-year scripted runs (a reader must infer the horizon from `state.clock`).
+
+**Exact fix:** Add an optional `horizonDays` to `RunManifest` and `writeRunManifest` options; pass `years * 365` from `persistScoredRun` when the driver is `scripted_farm_year`. Leave existing manifests untouched (optional field).
+
+---
+
+## Verification notes
+
+- `bun test tests/unit/core/calendar.test.ts tests/unit/engine/paused-order-carryover.test.ts tests/unit/engine/perennial-blocks.test.ts tests/unit/engine/upkeep.test.ts tests/unit/engine/weather.test.ts tests/unit/engine/wave-i-certifications-programs.test.ts`: 74 pass, 2 fail (both unrelated to multi-year; see [verification.md](verification.md)).
+- `bun test` on persistence files: 15 pass, 3 fail (pre-existing/environmental; see [verification.md](verification.md)).
+- Full `runScriptedFarmYears('multi-year-probe-seed', 2)` probe timed out after 280 s under host load (load average ~38); the repo's `tests/unit/runner/scripted.test.ts` contains the 2-year rotation and recurring-rent tests but also did not complete in this audit window.
+- No live model provider was invoked.
+

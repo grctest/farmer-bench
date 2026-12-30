@@ -1,47 +1,65 @@
-# Stage 4 — Payment computation (`arc_plc`)
+# Stage 4 — Payment computation
 
-**Verdict: Partially functional.** ARC and PLC payments are integer-cent computations from persisted base acres, APH, FSA benchmark funds and the market spot, with the published 85%/86%/10% factors. A caller cannot supply the final payment amount, but it *can* supply the ARC benchmark price (FA-01), and the payment limit is applied per crop (FA-02). Evidence: **source-verified**; no runtime probe.
+**Scope.** Verify `arcPaymentCents` with `FSA_BASE_ACRE_FACTOR_PCT = 85`, `ARC_REVENUE_GUARANTEE_PCT = 86` and `ARC_MAX_PAYMENT_PCT = 10` is computed from persisted base acres with integer cents, and that no caller can supply the payment. Verify `postFsaArcPlc` withholds on the payment-day standing-crop spot check (`FSA_SPOT_CHECK_CODE = 'ACREAGE_SPOT_CHECK_FAILED'`) and on unclosed documents (`close_program_documents` must precede any payment).
 
-## Persona frame
+**Stage result: Partially functional** (the computation is state-derived and the withhold gates are live; the ARC benchmark that feeds the computation is caller-supplied — FA-01; the cap is per crop — FA-02).
 
-Seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+## Evidence matrix
 
-## Claim / evidence matrix
-
-| Claim | Source symbol | Evidence class | Gate |
+| Claim | Source symbol / file | Evidence class | Result |
 |---|---|---|---|
-| `arcPaymentCents` uses 86% guarantee and 10% benchmark cap | `programs.ts#arcPaymentCents:423-443` (`:432-438`) | source-verified | Effective |
-| `FSA_BASE_ACRE_FACTOR_PCT = 85` applied to base acres | `programs.ts:327`, `#arcPaymentCents:439-441`, `#plcPaymentCents:405-410` | source-verified | Effective |
-| Integer cents, non-negative assertions | `programs.ts#arcPaymentCents:424-431`, `#plcPaymentCents:395-400`; `assertProgramNonNegative:890-895` | source-verified | pass |
-| Payment derived from persisted base acres (never caller-supplied payment) | `postFsaArcPlc:1587,1636-1692`; helpers have no payment amount input | source-verified | pass |
-| Benchmark validated against state-backed yields | `programs.ts#validateArcBenchmarkAgainstState:1395-1419`, `#arcReferenceYieldFor:1334-1354`; `postFsaArcPlc:1649-1669` | source-verified | pass for yield; **price unguarded (FA-01)** |
-| Payment cap applied per crop | `programs.ts#plcPaymentCents:399,411`, `#arcPaymentCents:430,442`, crop loop `:1533-1545` | source-verified | **fail (FA-02)** |
-| Missing/zero spot maximizes payment | `postFsaArcPlc:1632-1644,1687-1691`; `fsa.ts:106-107,162-177` | source-verified | **fail (FA-09)** |
-| Sequestration netting is state-derived | `postFsaArcPlc:1694-1696`; `calibrated-finance.ts#fsaNetPaymentCents:315-317` (5.7%) | source-verified | pass |
-| `postFsaArcPlc` withholds on standing-crop spot check | `postFsaArcPlc:1555-1593`; `FSA_SPOT_CHECK_CODE:311`; `#acreageSpotCheck:1748-1796` | source-verified | pass |
-| `postFsaArcPlc` withholds on unclosed documents | `postFsaArcPlc:1615-1631`; `fsaDocumentClosureReady:826-840`; `close_program_documents` precedes payment | source-verified | pass (year-scope FA-04) |
-| `fsaReceivableValuation` is advisory only | `programs.ts#fsaReceivableValuation:456-487`; `finance.ts#get_fsa_payment:1825+` (`payable:false`) | source-verified | pass |
+| ARC formula (86% guarantee, 10% cap, 85% base acres) | `programs.ts#arcPaymentCents` | source-verified | implemented exactly |
+| PLC formula (reference–spot × yield × 85%) | `programs.ts#plcPaymentCents` | source-verified | implemented |
+| Integer cents | `Math.round` in both formulas | source-verified | rounded to whole cents |
+| Base acres from persisted state | `postFsaArcPlc` → `next.programs.baseAcres[crop]` | source-verified | not caller-supplied |
+| Payment not supplied by caller | `postFsaArcPlc` computes internally | source-verified | no payment arg in any tool |
+| Benchmark is caller-supplied | `record_arc_benchmark` (`priceCentsPerBu`, `yields`) → `recordArcBenchmark` | source-verified | **High gap (FA-01)** |
+| Benchmark validity re-checked at settlement | `postFsaArcPlc` → `validateArcBenchmarkAgainstState` | source-verified | `ARC_BENCHMARK_INVALID` withholds |
+| Missing benchmark withholds | `postFsaArcPlc` → `FSA_BENCHMARK_MISSING` | source-verified | enabling tool named |
+| Spot check withholds | `postFsaArcPlc` → `acreageSpotCheck` → notice `ACREAGE_SPOT_CHECK_FAILED` | source-verified | no ledger post |
+| Unclosed documents withhold | `postFsaArcPlc` → `fsaDocumentClosureReady` → notice `FSA_DOCUMENTS_INCOMPLETE` | source-verified | `close_program_documents` named |
+| Closure marker is year-scoped | `programDocsClosedKey` / `fsaDocumentClosureReady` | source-verified | **not year-scoped (FA-05)** |
+| Sequestration applied | `calibrated-finance.ts#fsaNetPaymentCents` (5.7%) | source-verified | net < gross |
+| Receivable haircut | `programs.ts#fsaReceivableValuation` (10% until due day 215) | source-verified | advisory only (`get_fsa_payment`) |
+| `FSA_SPOT_CHECK_CODE` | `programs.ts#FSA_SPOT_CHECK_CODE = 'ACREAGE_SPOT_CHECK_FAILED'` | source-verified | used by notice and readout |
 
 ## Complete trace
 
-- **Public tool / action & exact schema.** There is **no** agent tool that sets or supplies a payment amount. The two inputs to the ARC computation are produced by `record_arc_benchmark` (`finance-filings.ts:207-295`, domain `finance`, phase `M/A/E`, generated schema incl. `crop`, `yields`, `price`/`priceCentsPerBu`) and persisted by `apply_grant`/`file_acreage_report`/`close_program_documents`. The read side is `get_fsa_payment` (`finance.ts:1825`, domain `finance`, action `get_fsa`, phase `*`) with `payable:false`; `get_programs` (`observe.ts:1304`) embeds `fsaPaymentReadout`.
-- **Registration / availability predicate.** All single-registered, no `available`/`prerequisite`; see Stages 1–3.
-- **Handler.** At Night `postFsaArcPlc` builds the election map (`:1518-1529`), skips already-paid crops (`:1534-1554`), rechecks eligibility and filed acreage (`:1555-1586`), computes planted evidence (`fsaPlantedAcresForCrop:1165-1196`) and runs `acreageSpotCheck` with `FSA_ACREAGE_SPOT_TOLERANCE_PCT` (`:1588-1593`). It gates on `fsaDocumentClosureReady` (`:1615-1631`). PLC uses `FSA_PLC_REFERENCE_CENTS[crop]`, APH and the market spot through `plcPaymentCents` (`:1636-1645`); ARC reads `programsState.funds['fsa_arc_benchmark_<crop>']`, validates base-history yields, and calls `arcPaymentCents({baseAcres, benchmarkRevenueCentsPerAcre: benchmark, actualRevenueCentsPerAcre: spot*aph})` (`:1647-1692`). Gross is netted by `fsaNetPaymentCents` (`:1694-1696`).
-- **Engine mutation.** `arcPaymentCents`/`plcPaymentCents` are pure functions; the only state mutation is in Stage 5 (ledger posting + `fsa_paid:` marker). Benchmark recording mutates `programsState.funds` and `applications` (`finance-filings.ts:267-282`).
-- **Scheduler / Night caller.** `postFsaArcPlc` invoked from `lending-night.ts#settlementSweepsNight:129`, itself called by `finance-system.ts:183` in the Night composer.
-- **Persisted state & invariants.** `programsState.funds['fsa_arc_benchmark_<crop>']`, `fsa_arc_history_years_<crop>`, `arc_base:<crop>:<year>:<yield>`, `programs.aph`, `programs.baseAcres`, market close. Ledger once key `fsa-arc-plc-payment:<year>:<crop>` and `fsa_paid:` marker are the single-posting guards (Stage 5).
-- **Observation / alert.** `get_fsa_payment` returns `fsaPaymentReadout` with `grossPaymentCents`, `sequestrationCents`, `paymentCents`, `verification` and `arcBenchmarkValidation` (`finance.ts:1871-1925`, `fsa.ts:121-186`); `get_programs` embeds the same payment object (`observe.ts:1332-1345`). Withhold reasons are specific: `ARC_BENCHMARK_INVALID`, `FSA_BENCHMARK_MISSING`, spot-check code, `FSA_DOCUMENTS_INCOMPLETE`, `ACREAGE_REPORT_LATE`.
-- **Ledger / NAV settlement.** Computation only; posting in Stage 5. `fsaReceivableValuation` haircuts the un-due receivable for advisory NAV (`programs.ts:456-487`); no double count because value enters NAV through cash at posting.
-- **Exact source symbols.** `programs.ts#arcPaymentCents`, `#plcPaymentCents`, `#FSA_BASE_ACRE_FACTOR_PCT`, `#ARC_REVENUE_GUARANTEE_PCT`, `#ARC_MAX_PAYMENT_PCT`, `#FSA_PAYMENT_LIMIT_CENTS`, `#FSA_SPOT_CHECK_CODE`, `#postFsaArcPlc`, `#validateArcBenchmarkAgainstState`, `#recordArcBenchmark`, `#fsaReceivableValuation`, `#acreageSpotCheck`; `calibrated-finance.ts#FSA_CALIBRATED_REFERENCE_CENTS`, `#fsaNetPaymentCents`; `finance-filings.ts#record_arc_benchmark`; `fsa.ts#fsaPaymentReadout`.
-- **Evidence class.** Source-verified; committed-artifact only for the published provider key set; no runtime evidence.
+- **Trigger (no direct tool):** payment is a Night `postFsaArcPlc` event on day 215. The read-side tools are `get_fsa_payment` (`domain: finance`, `action: 'get_fsa'`, `phase: '*'`) and `get_programs` (`observe`, `phase: '*'`) — both label the estimate `payable: false` / advisory and call `fsaPaymentReadout`.
+- **Inputs fed to `postFsaArcPlc`:**
+  - `baseAcres = next.programs.baseAcres[crop] ?? 0` (persisted),
+  - `aph = next.programs.aph[crop] ?? 0` (persisted),
+  - `spot = marketPrice(next.market, marketCrop(crop)) ?? 0`,
+  - `benchmark = next.programsState.funds['fsa_arc_benchmark_' + crop] ?? 0` (persisted, written by `record_arc_benchmark`),
+  - `history = arcBaseHistoryFor(apps, crop)` (persisted `arc_base:` keys).
+- **ARC path:** `validateArcBenchmarkAgainstState` (invalid → `ARC_BENCHMARK_INVALID` notice, withhold, no post); missing benchmark (`<=0`) → `FSA_BENCHMARK_MISSING` notice, withhold; then `arcPaymentCents({baseAcres, benchmarkRevenueCentsPerAcre: benchmark, actualRevenueCentsPerAcre: spot * aph})`.
+- **PLC path:** reference price from `FSA_PLC_REFERENCE_CENTS` (calibrated table) → `plcPaymentCents({baseAcres, paymentYieldBuPerAcre: aph, referencePriceCentsPerBu: reference, effectivePriceCentsPerBu: spot})`.
+- **Engine mutation:** `postLedgerEntry(next.ledger, clock, memo, [cash debit, gov_payments credit], 'fsa-arc-plc-payment:<year>:<crop>')`; updates `finance.cashCents`; pushes `fsa_paid:<year>:<crop>`; appends `FSA_PAYMENT` notice.
+- **Scheduler / Night caller:** `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` → `postFsaArcPlc`; invoked by `finance-system.ts` line 181 every Night.
+- **Persisted state / invariants:** `programsState.applications` gains `fsa_paid:<year>:<crop>` (unique per `assertProgramsState`); ledger balance and cash updated together. `fsa_paid` is listed in `NON_PROGRAM_PREFIXES` so it is not treated as a stacking conflict.
+- **Observation / alert:** `FSA_PAYMENT` notice (net and sequestration text); `FSA_PAYMENT_WITHHELD` / `ACREAGE_REPORT_LATE` / `FSA_PLANTED_EVIDENCE_MISSING` / `ACREAGE_SPOT_CHECK_FAILED` / `FSA_DOCUMENTS_INCOMPLETE` / `FSA_BENCHMARK_MISSING` / `ARC_BENCHMARK_INVALID` / `FSA_ALREADY_PAID`; delivery codes map to `get_fsa_payment` via `observe-alerts.ts`.
+- **Ledger / NAV:** cash debit (asset up) and `gov_payments` credit (income up); `computeNav` sees the higher cash. Payment is a real inflow; the advisory `fsaReceivableValuation` haircut is not posted.
+- **Evidence class:** `source-verified`; `tests/unit/engine/fsa-arc-plc-night.test.ts` ("withholds payment when the spot check fails", "posts PLC on day 215…") is `committed-artifact`.
 
-## Gates
+## Withhold gates in `postFsaArcPlc` (all leave ledger unchanged)
 
-- **Exposed / Reachable:** pass — no callable "set payment" tool exists; all inputs come through registered tools.
-- **Executed:** pass — pure helpers are called from the Night path with persisted inputs.
-- **Effective:** partial — correct 85/86/10 arithmetic and yield validation, but caller-controlled price (FA-01) and per-crop cap (FA-02) defeat the published authority.
-- **Observable / recoverable:** partial — specific withhold codes exist; zero-spot case is silent (FA-09).
-- **Settled / durable:** see Stage 5.
-- **Repeatable / economical:** not verifiable (no run); economics partially exploitable in source.
+| Gate | Condition | Notice code |
+|---|---|---|
+| Already paid | `fsa_paid:<year>:<crop>` present | `FSA_ALREADY_PAID` |
+| Eligibility / report | `!eligibility.eligible \|\| filed === null` | `ACREAGE_REPORT_LATE`, `FSA_PLANTED_EVIDENCE_MISSING`, or `FSA_PAYMENT_WITHHELD` (reasons joined) |
+| Spot check | `!acreageSpotCheck(...).passed` | `ACREAGE_SPOT_CHECK_FAILED` (`FSA_SPOT_CHECK_CODE`) |
+| Document closure | `!fsaDocumentClosureReady(apps, crop)` | `FSA_DOCUMENTS_INCOMPLETE` (names `close_program_documents`) |
+| ARC benchmark | `history.length>0 && validation.status==='invalid'` | `ARC_BENCHMARK_INVALID` |
+| ARC benchmark missing | `benchmark <= 0` | `FSA_BENCHMARK_MISSING` (names `record_arc_benchmark`) |
+| Zero payment | computed `paymentCents <= 0` | none (silent) |
 
-Open findings: FA-01 (High), FA-02 (High), FA-09 (Low). Cross-stage: FA-04 (Medium).
+`close_program_documents` (`domain: finance`, `action: 'close_program_documents'`, `phase: 'M/A/E'`) is the only writer of `program_docs_closed:arc_plc`; it refuses (`MISSING_DOCUMENT`) when the current-year acreage report is absent or the required closure is incomplete.
+
+## Integer-cents check
+
+All money paths stay in integer cents: `arcBenchmarkRevenueCents` rounds `avgYield * price`, `arcPaymentCents` and `plcPaymentCents` round their products, `fsaSequestrationCents` rounds `gross * 5.7%`, and `fsaReceivableValuation` rounds the 10% haircut. No floating-point currency is persisted.
+
+## Exploit reachability (FA-01)
+
+`record_arc_benchmark` accepts any positive integer `priceCentsPerBu`; `recordArcBenchmark` only checks `> 0`. No cross-check against `FSA_CALIBRATED_REFERENCE_CENTS` exists, so `fsa_arc_benchmark_corn` can be set to `180 * 10_000_000`, making the 10% cap bind and paying the full 12,500,000¢ limit for one crop (then FA-02 allows the same on other crops). This is derived from source; it is not claimed as an executed `runtime-probed` result.
+

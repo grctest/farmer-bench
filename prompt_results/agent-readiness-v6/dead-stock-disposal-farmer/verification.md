@@ -1,62 +1,134 @@
-# Verification record — dead-stock and disposal farmer (v6 re-audit)
+# Verification
 
-## Operator constraints honored
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Evidence class: **source-verified** for every row unless stated otherwise.
+**No runtime probe was run** (no `bun test`, no full check chain, no live model
+provider); a fixed-seed public-dispatcher probe requires explicit operator
+authorization and was not performed.
 
-- No `bun test`, npm test, test harness, CI check or live model/provider call was executed.
-- No subagents or nested helpers were spawned; all work was done in this session.
-- No source, test, catalog, config or `lat.md/` file was modified. Only the ten report files in `prompt_results/agent-readiness-v6/dead-stock-disposal-farmer/` were written.
-- No fixed-seed dispatcher probe was run (operator authorization withheld). **Runtime behavior was not re-probed**; every material claim below is source-verified, committed-artifact, historical or explicitly labeled.
+## Run identity
 
-## Documents consulted (design-map layer)
+| Field | Value |
+|---|---|
+| Horizon | 365 days (`yearIndex * 365 + day`, four phases/day) |
+| Ruleset | `realism_v1` — the sole literal in `src/farmbench/engine/state/advanced-systems-state.ts#RulesetId` |
+| Seed | not run |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` — `H-001`, `layer`, 60 head, health 100, no care ledger, no `waste` seam, no predation seam |
+| Livestock detail | `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`) |
 
-All non-test Markdown directly under `lat.md/` was enumerated; the docs most relevant to this lens were read in full: `livestock-systems.md`, `environmental-systems.md`, `livestock.md`, `finance-night.md`, `compliance-trade.md`, `community-welfare.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, plus focused reads of `scoring.md`, `lat.md/lat.md` and `provenance-integrity.md` (leads only). Root `README.md` and `CHANGELOG.md` were read. `plans/` and `deferred/` were not read, per the prompt.
+## Source symbol anchors (all 43 from the prompt)
 
-## Source-first process
+| Anchor | File present | Symbol present | Exported | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/predation.ts#predationToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/operations.ts#operationsToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | source-verified |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | source-verified |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#disposalClock` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#LATE_DISPOSAL_FINE_CENTS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_CAP_CENTS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_PATHOGEN` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/finance-system.ts#createFinanceSystem` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | source-verified |
+| `src/farmbench/core/rng.ts#RNG_STREAMS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/predation.ts#DISPOSAL_METHODS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/predation.ts#chooseDisposalMethod` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/predation.ts#advancePredationNight` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#deadStockDeadlineHours` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#deadStockCompliance` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#noticeFineCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#WASTE_DUTY_REGULATIONS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#wasteDutyCostCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#SPILL_RESPONSE_HOURS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#sampleWasteDutiesForInspection` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/state/invariants-waste.ts#assertWasteState` | yes | yes | yes | source-verified |
 
-1. Enumerated `TOOL_REGISTRY` assembly (`tools/registry.ts#TOOL_REGISTRY:844-905`), `providerVisibleTools`/`exportToolSchemas` (`:968-973,1157-1171`), `availableToolsForState` (`:1054-1078`), schema generation (`fallbackInputSchema:435-465`, `mutationToolArgKeys:392-413`, `withRequiredArgs:738-785`), `normalizeToolArgKeys`/`TOOL_ARG_ALIASES` (`registry-types.ts`), `validateToolArgs` (`runner/tool-validation.ts`) and `invokeTool` (`runner/dispatcher.ts`).
-2. Read the three disposal registries in full: `tools/registry/predation.ts`, `tools/registry/animal-care.ts` (dispose branch), `tools/registry/operations.ts` (waste tools).
-3. Traced handler → engine mutation → Night caller → observation → ledger/scoring → invariants for each of the seven stages.
-4. Searched callers of every named helper: `recordDisposalCareTask`, `pairedDisposalClear`, `disposalClock`, `staleDisposalClock`, `disposalCompoundCharge`, `advanceDisposalCompounding`, `disposalCompoundingPreview`, `deadStockDeadlineHours`, `deadStockCompliance`, `noticeFineCents`, `wasteDutyCostCents`, `pollutionLiabilityCents`, `pollutionRiderPremiumCents`, `sampleWasteDutiesForInspection`, `wasteInspectionOutcome`, `advanceWasteNightTick`, `advanceWasteInspectionNight`, `predationIntroductionMultiplier`.
+All 43 anchors resolve in current source: 0 missing, 0 unexported.
 
-## Caller checks (source-verified)
+## Additional source files read (beyond the anchor list)
 
-| Symbol | Live callers found | Result |
-|---|---|---|
-| `recordDisposalCareTask` / `pairedDisposalClear` | `predation.ts#chooseDisposalMethod:770`; `care.ts:724-743`; `livestock-husbandry.ts#disposalClock:1462,#staleDisposalClock:1559`; `predation.ts#uncollectedCarcassCount:195,#deadStockDisposalGate:842` | live; DS-01 resolved |
-| `advanceDisposalCompounding` | `finance-system.ts#createFinanceSystem:176` → `lifecycle-night.ts#disposalCompoundingNight:42-47` | live, unconditional; no ruleset read |
-| `disposalCompoundingPreview` | `tools/registry/foundation.ts:432,476` (`get_herd_status`) | live read; hard-coded deadline (DS-06) |
-| `wasteInspectionOutcome` / `sampleWasteDutiesForInspection` | `waste-system.ts:710` (`advanceWasteNightTick`), `automation.ts:495` (`advanceWasteInspectionNight`) | Night-only; no read tool (DS-04) |
-| `advanceWasteNightTick` | `finance/lending-night.ts#covenantsNight:168`, reached from `createFinanceSystem` | live |
-| `advanceWasteInspectionNight` | `automation.ts#runNightAutomations:558`, reached from `scheduler/index.ts:2309` | live; duplicate posting path |
-| `predationIntroductionMultiplier` | `livestock-tick.ts:1155` → `advanceHerdDisease` | live; method affects disease |
-| `DISPOSAL_METHODS` | `predation.ts#chooseDisposalMethod`, `#predationIntroductionMultiplier` | live |
+- `src/farmbench/engine/care.ts` — `pairedDisposalClear`, `recordCareTask`, `recordDisposalCareTask`, `MAX_CARE_TASK_RECORDS`
+- `src/farmbench/engine/livestock-movements.ts` — `appendHerdMovement`, `HERD_MOVEMENT_CAP`
+- `src/farmbench/engine/livestock-sale-gate.ts` — `livestockSaleGate`, `livestockSaleEnablingTool`
+- `src/farmbench/tools/livestock/registry-livestock.ts` — `liveHeadSaleGateBlock`, `MANAGE_LIVESTOCK_ACTIONS`
+- `src/farmbench/engine/automation.ts` — `advanceWasteInspectionNight`, `runNightAutomations`
+- `src/farmbench/engine/finance/lending-night.ts` — `advanceWasteNightTick` caller
+- `src/farmbench/engine/scheduler/index.ts` — `runNightAutomations` Night caller
+- `src/farmbench/engine/observe-views.ts` — `buildSalesObservationSlices` (`disposal` slice)
+- `src/farmbench/engine/observe-alerts.ts` — `noticeEnablingTool` map
+- `src/farmbench/engine/state/invariants-extra.ts` — `disposalCompoundedMovementIds` checks
+- `src/farmbench/engine/scenario.ts` — opening state (no `waste` seam)
+- `src/farmbench/engine/run-config.ts` — `resolveLivestockDetail` default `individual`
+- `src/farmbench/engine/state/advanced-systems-state.ts` — `RulesetId = 'realism_v1'`
+- `tests/unit/engine/chunk-t7-disposal.test.ts` — committed-artifact lead (dormant `standard` expectations)
 
-## Evidence classes used
+## lat.md references read
 
-- **source-verified** — all findings and stage traces; current checkout at the cited file/symbol.
-- **committed-artifact** — `docs/reference/tools/livestock-4.json` and `livestock-8.json` (generated tool shards) were consulted only to corroborate the provider-facing property sets; they are dated evidence, not proof of today's behavior. `docs/reference/scripted-year-baseline.json` was not used as persona evidence.
-- **historical** — `prompt_results/agent-sales-readiness-v2/47-deadstock-versus-cull-farmer/` (the dated F1–F19 audit) was read after source analysis, as a lead for finding IDs only. Its F1/F2/F3/F5/F6 findings were re-derived independently; resolved items were not re-reported.
-- **runtime-probed** — none.
+`lat.md/livestock-systems.md`, `lat.md/environmental-systems.md`,
+`lat.md/livestock.md`, `lat.md/finance-night.md`,
+`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`,
+`lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+`lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`,
+`lat.md/scoring.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`,
+plus root `README.md` and `CHANGELOG.md`. All present.
 
-## Gate-by-gate stage result
+## Stage evidence matrix
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| 1 Orientation | yes | yes | n/a (reads) | partial | partial (DS-02) | n/a | yes | Partial |
-| 2 Deadlines | yes | yes | yes | yes | partial (DS-06) | yes | source-arithmetic only | Partial |
-| 3 Method choice | partial (DS-05) | yes (predation needs seam) | yes | partial (DS-11) | partial (DS-02) | yes | partial | Partial |
-| 4 Compounding | yes (read) | yes | yes | yes | partial (no enabling tool) | yes | yes | Works, doc drift |
-| 5 Pathogen risk | yes | yes | yes | yes | partial (DS-02) | yes | partial | Partial |
-| 6 Inspection | partial (no preview) | partial (no waste seam) | yes | partial (DS-04) | partial | partial (duplicate notice) | not re-probed | Partial |
-| 7 Profit | n/a | n/a | n/a | partial | yes | yes | not established | Partially verifiable |
+| Stage | Gate | Result | Evidence class | Primary symbols |
+|---|---|---|---|---|
+| 01 Orientation | Exposed / Reachable | pass | source-verified | `buildSalesObservationSlices`, `disposalCompoundingPreview`, `predationAlerts` |
+| 01 Orientation | Observable | partial (DS-02, F6) | source-verified | `observe-views.ts` disposal slice `enablingTool` |
+| 02 Deadlines | Effective | partial (F2, F7) | source-verified | `disposalClock`, `staleDisposalClock`, `deadStockDeadlineHours` |
+| 03 Method choice | Executed | pass | source-verified | `animalCareToolEntries` dispose branch, `chooseDisposalMethod` |
+| 03 Method choice | Effective / Repeatable | fail (F1, F4) | source-verified | `pairedDisposalClear`, `MAX_CARE_TASK_RECORDS`, `HERD_MOVEMENT_CAP` |
+| 04 Compounding | Executed / Settled | pass (source) | source-verified | `advanceDisposalCompounding`, `payOrAccrue`, `disposalCompoundingNight`, `createFinanceSystem` |
+| 04 Compounding | Ruleset | not gated; default-on | source-verified | `RulesetId = 'realism_v1'`, `enableDisposalCompounding` |
+| 05 Pathogen risk | Effective | partial (F4, F5) | source-verified | `predationIntroductionMultiplier`, `advanceHerdDisease`, `livestockSaleGate` |
+| 06 Inspection | Executed | two disagreeing callers (F3 / DS-04) | source-verified | `advanceWasteNightTick`, `advanceWasteInspectionNight`, `wasteInspectionOutcome` |
+| 06 Inspection | Observable | no preview (DS-04) | source-verified | `sampleWasteDutiesForInspection`, `wasteInspectionOutcome` |
+| 07 Profit | Economic result | not verifiable | source-verified arithmetic only | `DISPOSAL_METHODS`, `LATE_DISPOSAL_FINE_CENTS`, `disposalCompoundCharge` |
 
-## Re-audit guard confirmation
+## What was NOT verified
 
-- DS-01 confirmed resolved at `care.ts#recordDisposalCareTask:746` and `predation.ts#chooseDisposalMethod:770`; not reported as open.
-- DS-02 confirmed present-but-incomplete at `observe-views.ts:1615`; only the residual wrong hint is reported.
-- DS-03 confirmed not reproducible: `advanceDisposalCompounding` contains no ruleset read; only comment/doc drift reported (DS-08).
-- DS-04 confirmed still open at its current symbol owners (`automation.ts#advanceWasteInspectionNight`, `waste-system.ts#advanceWasteNightTick`).
+- **No runtime probe:** no fixed-seed 365-day dispatcher run, no `bun test`,
+  no full check chain, no provider. The claim "a correct agent can complete a
+  365-day season" is not established.
+- **No economic claim:** persona profitability on any seed is not asserted;
+  the profit page is source arithmetic.
+- **No live behaviour confirmation** for: Night ordering hash stability, the
+  double-inspection double-charge in a real tick, the care-ledger eviction
+  resurrection in a real run, and the `disposal.avian` draw outcomes.
+- **Opening state** was read from source, not instantiated.
 
-## Source-only limits
+## Methods
 
-A source-only audit can establish the defects and the cost arithmetic above, and can show that two Night authorities disagree. It **cannot** prove that a dispatcher path succeeds, that a fixed-seed 365-day run reaches terminal state without harness faults, or that the persona is profitable. No such claim is made here.
+- Every prompt anchor was resolved against the working tree (file presence,
+  symbol presence, exported).
+- Tool surface traced through `TOOL_REGISTRY` → `providerVisibleTools` /
+  `exportToolSchemas` → `availableToolsForState` → `normalizeToolArgKeys` /
+  `validateToolArgs` → `invokeTool` → handler → engine mutation → Night /
+  scheduler → observation → ledger / NAV → invariants.
+- No source, test, catalog, config, or `lat.md/` file was modified. Prior report
+  contents were overwritten; `prior/` and `probes/` (if present) were left
+  untouched.

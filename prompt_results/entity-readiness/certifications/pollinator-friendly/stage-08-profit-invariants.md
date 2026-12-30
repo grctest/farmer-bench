@@ -1,62 +1,58 @@
-# Stage 8 - Profit, invariants and repeatability
+# Stage 08 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable at runtime; source-derived results are below.** No test, dispatcher probe or model provider was run. The numbers are arithmetic over published constants and the `standard` opening, on the recorded fixed seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. Soybean price is the catalog 1,150 c/bu and 2,200 bu assumes the opening APH of 55 bu/ac on `F-001`'s 40 acres; realized yield is uncertain (provisional calibration) and is not claimed.
+**Verdict: Partially functional (`source-verified`; arithmetic only, no runtime probe).**
+State and invariants survive ticks, and the fee/premium are double-entry posted once. Repeatability and the intended positive economics are blocked by PF-01 (no field record can complete) and PF-02 (reinstatement drops evidence). Technical support and economics are reported separately.
 
-## Fixed-seed reconciliation (source-derived)
+## Fixed probe parameters (recorded, not executed)
 
-| Line | Cents | Basis |
-|---|---:|---|
-| Opening cash (`STARTING_CASH_CENTS`) | 10,000,000 | `scenario.ts:82` |
-| Pollinator fee, 40 acres x 1,000 c | -40,000 | `certifications.json:130`; `certifications.ts:861-863` |
-| Premium, one 2,200-bu sale at 1,150 c | +2,760 | 6% x min(1, 40/2,200) x 2,530,000 (`certifications.ts:327-330`) |
-| Premium, 55 sales of 40 bu | +151,800 | 6% x 2,530,000 |
-| Spot friction, 25 bps of notional (20 bps fee + 5 bps slippage; spread is zero because bid > ask) | -6,325 | `transaction-friction.ts:285-332` |
-| Fee + one-sale premium | -37,240 | before friction |
-| Fee + split-sale premium - friction | +105,475 | the profitable case depends on the proration defect |
-| Same with 1-acre enrolment (1,000 c fee) | +144,475 | minimum caller-chosen acres |
-| Night audit expected cost, records incomplete | -7,500 | 15% x 50,000 (`certifications.json:128`; `compliance.ts:829`) |
-| Sale-day audit expected cost, per selling day | -7,500 | same draw, no yearly marker in the sale path |
-| Reinstatement after suspension, 40 acres | -40,000 | `certifications.ts:955-967` |
-| Certification NAV, certified, holding basis | +40,000 | `scoring.ts:861-870` |
-| Certification NAV, suspended, holding basis | -40,000 | same |
-| Certification NAV, forced basis | 0 certified / -40,000 suspended | `scoring.ts:943-946,1072-1075` |
+- Seed: `pollinator-friendly-audit`
+- Ruleset: `realism_v1` (the only `RulesetId`, `src/farmbench/engine/state/advanced-systems-state.ts:18`)
+- Opening scenario: `standard` (canonical `buildStartingState`; `CANONICAL_OPENING_ID` in `opening-scenarios.ts`)
+- Horizon: 365 days, `yearIndex 0`, day 1–365; optional second season at `yearIndex 1`
+
+## Invariants and persistence
+
+| Check | Symbol | Result | Evidence |
+|---|---|---|---|
+| Certification invariants registered | `assertCertifications` (`src/farmbench/engine/state/invariants-extra.ts:972`), called from `assertStateInvariants` (`invariants.ts:217`) | Checks unique ids, status enum, `acres > 0`, integer fee/count, `startedAt` day/ticks, bounded valid `records` | `source-verified` |
+| Invariants run after mutations | `dispatcher.ts:1660`, `tick.ts:122`, `facade.ts` | Certified state cannot silently become structurally invalid | `source-verified` |
+| Representation survives tick/snapshot | `extendedSystems.certifications` lives in `FarmState`; snapshot storage validates via `assertStateInvariants` (`snapshot-storage.ts:378`) | Persisted with the rest of the state | `source-verified` |
+| Gap | Invariant does not check `recordCount === records.length` or record corroboration | PF-02 leaves `recordCount > 0` with `records: []`; invariant passes | `source-verified` |
+| Ledger posting | `apply_certification`: debit `marketing`, credit `cash`; `reinstate_certification`: same; premium is inside sale revenue | Balanced double entry; no separate receivable/NAV asset | `source-verified` |
+| Year boundary | `certificationRecordsComplete` loops `startedAt.yearIndex..clock.yearIndex`; premium ledger key is `(applicationId, yearIndex)` | A second year needs a fresh record and gets a fresh 200 units/acre cap; status itself persists (no expiry) | `source-verified` |
+
+## Economics (source arithmetic; 1000 c/acre fee, 6% premium, 200 units/acre cap)
+
+Baseline 40 eligible acres (e.g. soybean), one in-year certification:
+
+| Item | Formula | Amount |
+|---|---|---|
+| Certification fee | `40 ac × 1,000 c/ac` | −40,000 c |
+| Low-drift spray requirement | one real `spray_field` pass (cost depends on fuel/labour; not calculated) | ≥ 0 |
+| Annual record | 1 evidence-bearing record/year | — |
+| Eligible sale | 40 ac × 50 bu/ac = 2,000 bu at 1,200 c/bu | 2,400,000 c revenue |
+| Premium at 6% | `2,400,000 × 0.06` (under 8,000-unit cap) | +144,000 c |
+| **Net over fee** | `144,000 − 40,000` | **+104,000 c** |
+| Break-even sale value | `40,000 / 0.06` | 666,667 c (≈ 556 bu at 1,200 c/bu) |
+| Break-even yield | at 1,200 c/bu over 40 ac | ≈ 13.9 bu/ac |
+
+**As coded (PF-01 active):** field records cannot complete, so `recordsComplete` is false → premium **0** → net **−40,000 c** plus a 15% annual chance of suspension and a further reinstatement fee (40,000 c). For a crops-only farm this is economically non-viable.
+
+**After a PF-01 fix:** the 6% premium exceeds the fee once eligible sale value exceeds ~666.7 k c. The cap does not bind for normal yields (2,000 bu vs 8,000-unit ceiling). A second season adds no new fee (status persists), only one new record.
+
+## Repeatability
+
+- **Year boundary:** the application persists as `certified` (no `expiresAt`), the cap ledger resets by `yearIndex`, and `certificationRecordsComplete` requires a record for every certified year.
+- **Second-season path:** with PF-01 fixed, complete the second-year record from a fresh completed field order and the premium continues to pay. With the current source, the second-year record is blocked exactly like year 1.
+- **Suspension recovery:** a suspension writes `suspendedUntil*` and the following Night does not re-audit the same application-year (marker persisted in `programsState.applications`). `reinstate_certification` restores status, but **PF-02** deletes records, so a second season is not cleanly repeatable after a suspension.
 
 ## Evidence matrix
 
-| Gate | Reality | Evidence | Class |
+| Gate | Check | Evidence class | Result |
 |---|---|---|---|
-| Fees | Charged once at enrolment from `marketing`/`cash`; reinstatement charged again from the same accounts. | `certification.ts:198-230`; `compliance.ts:1129-1145` | source-verified |
-| Compliance work | Records cost no cash but require corroborated field/herd work; audit fines are 50,000 c each and suspension blocks the premium. | stages 3 and 7 | source-verified |
-| Premium received | Embedded in the sale price at the main outlets; prorated per sale; absent at three outlets. | stage 4 | source-verified |
-| NAV/settlement posts once | Fee posts once; fine posts once per recorded violation; premium is part of the single sale posting. | `certifications.ts:666-730`; `markets-tool-sell-spot.ts:691-785` | source-verified |
-| Invariants survive tick/phase/year | `assertCertifications` runs at Night close and snapshot reads; records cap 2,000; NAV reconciliation test `CA-10` asserts the fee bucket. | `invariants-extra.ts:899-955`; `tests/unit/entity-readiness/contractors-certification-auditor.test.ts:660-690` | source-verified + committed-artifact |
-| Repeatable - second season | Status persists (no expiry); a new year needs a new record before the premium resumes; the audit marker is per year. | `certifications.ts:594-625,776-782` | source-verified |
-| Guard paths fail safely | Invalid enrolment and sales refusals leave state unchanged (except the audit paths that intentionally mutate). | stage 7 | source-verified |
-| Terminal state without harness faults | Not established: the records-overflow path can produce a harness fault (PF-N9). | `invariants-extra.ts:930-936` | source-verified |
-| Observable | Terms, status and record completeness are published; pollinator readiness and acres are not. | stage 6 | source-verified |
-
-## Trace
-
-| Element | Value |
-|---|---|
-| Public tools/actions | `apply_certification`, `log_certification_record`, `get_certifications`, `reinstate_certification`, sale tools. |
-| Exact schema | Stages 2-4. |
-| Registration / availability | Certification and compliance groups; no availability predicates. |
-| Handler | `certificationToolEntries`; `reinstate_certification`. |
-| Engine mutation | Enrolment, records, audit, suspension, reinstatement, sale settlement. |
-| Scheduler / Night caller | `settlementSweepsNight` (`lending-night.ts:132-144`). |
-| Persisted state | Certifications, violations, program markers, ledger, inventory. |
-| Invariants | `assertCertifications`; ledger balance; NAV reconciliation. |
-| Observation / alert | Stage 6. |
-| Ledger / NAV | Fee, fine, premium, NAV certification bucket. |
-| Source symbols | `certificationNavCents`, `resolveCertificationSale`, `certificationPremiumPct`, `certificationRecordsComplete`, `certificationReinstatementFeeCents`. |
-| Evidence class | source-derived arithmetic; runtime behavior **not re-probed**. |
-
-## Technical and economic results (reported separately)
-
-- **Technical support: Partially functional.** The status, enrolment, records, audit, suspension, reinstatement and premium paths exist and are wired, but the proration defect, the caller-attested practice gate, the uncapped record writer, the dead corroboration branch and the observation gaps mean the loop is not end-to-end sound.
-- **Economic viability: Not established.** On one honest bulk sale the 6% headline pays ~0.11% and does not cover the fee; the only source-derived profitable path is splitting sales, which is the CER-02 defect. A fixed-seed run is required before claiming entity profitability, and one seed would not establish it anyway.
-
-## Findings
-
-- **CER-02 (High)**, **PF-N9 (Medium)**, **PF-N10 (Medium)**, **PF-N12 (Low)**, **CER-07 (Low)**.
+| Durable | Certification state survives a tick/snapshot and passes invariants | `source-verified` | Pass |
+| Settled | Fee/premium post once (ledger + idempotency + unit cap) | `source-verified` | Pass |
+| Settled | Second year needs a new record and gets a new cap | `source-verified` | Pass in logic; blocked by PF-01 |
+| Repeatable | A second year can reach complete + paid | `source-verified` | **Fail — PF-01/PF-02** |
+| Economical | In-year premium exceeds fee at normal yields | `source-verified` arithmetic | Pass only after PF-01 fix |
+| Technical vs economic | Reported separately | — | Technical: partial (PF-01/PF-02). Economic: not viable as coded, positive after fix |

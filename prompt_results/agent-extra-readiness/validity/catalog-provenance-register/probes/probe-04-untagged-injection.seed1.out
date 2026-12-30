@@ -1,0 +1,113 @@
+{
+  "seed": "1",
+  "beforeInjection": {
+    "counts": {
+      "total": 103,
+      "sourced": 17,
+      "decision": 2,
+      "provisional": 84,
+      "untagged": 0
+    },
+    "catalogConstants": [
+      {
+        "id": "AUCTION_COMMISSION_RATE",
+        "tag": "provisional",
+        "domain": "machinery",
+        "unit": "fraction",
+        "value": "0.03",
+        "numericValue": 0.03,
+        "numericUnit": "fraction",
+        "registerEntry": "internal_engine_constant: src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE; provisional engine-constant-unverified (machinery)",
+        "testId": null,
+        "decision": null,
+        "decisionExpiresOn": null
+      },
+      {
+        "id": "EXCHANGE_FEE_BPS",
+        "tag": "provisional",
+        "domain": "markets",
+        "unit": "basis points",
+        "value": "1",
+        "numericValue": 1,
+        "numericUnit": "basis points",
+        "registerEntry": "internal_engine_constant: src/farmbench/engine/markets.ts#EXCHANGE_FEE_BPS; provisional engine-constant-unverified (markets)",
+        "testId": null,
+        "decision": null,
+        "decisionExpiresOn": null
+      },
+      {
+        "id": "MALTING_PREMIUM_CENTS_PER_BU",
+        "tag": "provisional",
+        "domain": "marketing",
+        "unit": "cents/bushel",
+        "value": "150",
+        "numericValue": 150,
+        "numericUnit": "cents/bushel",
+        "registerEntry": "internal_engine_constant: src/farmbench/engine/market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU; provisional engine-constant-unverified (marketing)",
+        "testId": null,
+        "decision": null,
+        "decisionExpiresOn": null
+      }
+    ]
+  },
+  "afterInjection": {
+    "counts": {
+      "total": 104,
+      "sourced": 17,
+      "decision": 2,
+      "provisional": 84,
+      "untagged": 1
+    },
+    "injectedRow": {
+      "id": "PROBE_UNTAGGED_PRICE_CENTS",
+      "tag": "untagged",
+      "domain": null,
+      "unit": null,
+      "value": null,
+      "numericValue": null,
+      "numericUnit": null,
+      "registerEntry": null,
+      "testId": null,
+      "decision": null,
+      "decisionExpiresOn": null
+    },
+    "untaggedCount": 1,
+    "inventoryIds": [
+      "EXCHANGE_FEE_BPS",
+      "AUCTION_COMMISSION_RATE",
+      "MALTING_PREMIUM_CENTS_PER_BU",
+      "PROBE_UNTAGGED_PRICE_CENTS"
+    ]
+  },
+  "injectedChecks": [
+    {
+      "name": "assertCatalogConstantBindings(registered ids)",
+      "threw": true,
+      "error": "constant inventory entries have no source or provisional register row: PROBE_UNTAGGED_PRICE_CENTS"
+    },
+    {
+      "name": "buildCatalogBundle(loaded bundle)",
+      "threw": true,
+      "error": "constant inventory entries have no source or provisional register row: PROBE_UNTAGGED_PRICE_CENTS"
+    }
+  ],
+  "catalogProvenanceGate": [
+    "1 untagged catalog constants"
+  ],
+  "publicationWithUntaggedInventory": {
+    "allowed": false,
+    "reason": "gates failed: V1,V2,V3,V4,V5,V6,V7,V8,V9,V13,V10,V11",
+    "catalogProvenanceProblems": [
+      "1 untagged catalog constants"
+    ],
+    "evidenceUntaggedCount": 1
+  },
+  "afterRestore": {
+    "untaggedCount": 0,
+    "inventoryIds": [
+      "EXCHANGE_FEE_BPS",
+      "AUCTION_COMMISSION_RATE",
+      "MALTING_PREMIUM_CENTS_PER_BU"
+    ]
+  }
+}

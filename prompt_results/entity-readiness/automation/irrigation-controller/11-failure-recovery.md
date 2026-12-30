@@ -1,50 +1,41 @@
-# Stage 11: Failure modes and recovery
+# Stage 11 — Failure modes and recovery
 
-**Stage verdict: Partially functional** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Functional with friction (source-verified).** Every named refusal is specific, occurs before money/state mutation, and leaves a recovery path. The weakest recovery hints are the scale gate (points to `get_automation_status` instead of `inspect_pivot`, IC-01), missing `fieldId` on a rule (IC-02), and the unstructured power notice (IC-07).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Every rejection below is on a registered tool. |
-| Reachable | PASS | Each can be produced from ordinary state except the 401-rule crash, which needs repeated calls. |
-| Executed | PARTIAL | Rejections return the original state; one input gap (rule cap) escapes to the tick. |
-| Effective | PASS | No failed automation mints inventory or cash; the buy/sell/service paths return before posting. |
-| Observable and recoverable | PARTIAL | Most refusals name the reason; several name no enabling tool. |
-| Settled and durable | PASS | A refused call commits nothing. |
-| Repeatable and economical | N/A | Stage 12. |
-
-## Failure inventory
-
-| Failure | Source behaviour | Specific / non-destructive / actionable |
-|---|---|---|
-| Scale not met | `buyAutomationAsset` -> `SCALE_NOT_MET`; tool data carries `minScale`, `scaleBasis`, `currentScale` | Specific and non-destructive; **no enabling tool** (IC-M3) |
-| Record cap | `RECORD_CAP_EXCEEDED` at 20 assets | Specific; no enabling tool (`sell_automation` would free a slot) |
-| Insufficient cash | `INSUFFICIENT_FUNDS` -> `INSUFFICIENT_CASH`; data carries capital and profile facts | Specific; no enabling tool (`borrow_operating_line` is the usual path) |
-| Duplicate purchase | `ALREADY_INSTALLED` -> `PRECONDITION_FAILED` + `enablingTool: get_automation_status` | Yes |
-| Unbound or advisory rule | Non-irrigation: `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` with the exact next step. Irrigation: no advisory, rule proposes an order (IC-L4) | Partial |
-| No power | `power_unavailable`; `IRRIGATION_POWER_UNAVAILABLE` / `POWER_UNAVAILABLE` notices; `get_power_status` reserve alert -> `refuel_generator` | Yes |
-| Worn-out condition | `assetForRule` excludes it; condition alert with `service_automation`; execution log says `no_enabled_rule` (IC-L1) | Mostly |
-| Failed Night execution | Effect functions clamp/bound inputs; a thrown `TypeError` from the tick is classified `HARNESS_ERROR` by `classifyToolError` | Not agent-recoverable |
-| Too many rules | `set_automation` has no cap; the 401st rule persists and the next validated Night close throws in `assertAdvancedSystemsState` (IC-M5) | No |
+| Failure | Evidence class | Code / source | Non-destructive? | Recovery path |
+|---|---|---|---|---|
+| Scale not met (dryland / no tracked pivot) | source-verified | `automation-assets.ts:197-199`; tool returns `currentScale`, `minScale`, `scaleBasis` (`operations.ts:802-827`) | Pass — before ledger | `inspect_pivot`/`servicePivot` (not named — IC-01), then retry |
+| Cap exceeded (20 assets) | source-verified | `automation-assets.ts:200-202` | Pass | `sell_automation` (named) |
+| Insufficient cash | source-verified | `automation-assets.ts:203-205` | Pass | `borrow_operating_line` (named) |
+| Duplicate purchase | source-verified | `automation-assets.ts:185-196` → tool `PRECONDITION_FAILED`, reason `ALREADY_INSTALLED` | Pass | `get_automation_status` |
+| Unbound / advisory rule | source-verified | non-irrigation: `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` (`automation.ts:770-808`); irrigation: rule runs without controller (IC-04) | Pass (no mutation on advisory) | `set_automation` with `assetId`; `buy_automation`; `service_automation` |
+| Rule with no field | source-verified | accepted then Night `field_missing` (`automation.ts:607-617`) | No mutation, but inert | `set_automation` with `fieldId` (not named — IC-02) |
+| Mismatched asset link | source-verified | accepted then tuning skipped silently (`assetForRule`, IC-03) | Pass | `set_automation` with matching field/link (not surfaced) |
+| No power (grid outage, no backup) | source-verified | `automation.ts:656-682,817-834`; notice `IRRIGATION_POWER_UNAVAILABLE` | Pass — no order added | `buy_automation` generator / `refuel_generator` (message names only `buy_automation`; IC-07) |
+| Worn-out asset (0%) | source-verified | `automation-assets.ts:268-290,356-379`; alert `AUTOMATION_ASSET_WORN_OUT` | Pass — skipped | `service_automation` (named) |
+| Service already full | source-verified | `automation-assets.ts:556-557` → `PRECONDITION_FAILED` / `NO_REPAIR_NEEDED` | Pass | none needed |
+| Service insufficient cash | source-verified | `automation-assets.ts:559-561` | Pass | earn/borrow, retry |
+| No water right / expired | source-verified | `water-rights.ts:1770-1792` at completion (`NO_WATER_RIGHT` / `WATER_RIGHT_EXPIRED`) | Pass — no water/energy posted | `buy_water_right` (named) |
+| Well capacity / right clamp | source-verified | `water-rights.ts:1801-1841` (`IRRIGATION_CAPACITY_CLAMPED`, `irrigation_allocation` violation) | Pass — clamps, does not overdraw | broaden right/well, retry |
+| Burst pipe | source-verified | `water-rights.ts:1741-1760`; gate `PIPE_BURST_IRRIGATION_CODE` | Pass | `repair_burst_pipe` (named) |
+| Failed Night execution | source-verified | `runNightAutomations` has no per-rule try/catch; unreadable state throws inside the tick. All reads use persisted bounded values and invariants guard them (`automation-effects.ts`/`automation-assets.ts`), so no known throw path is reachable from a valid state | Guarded by invariants; no rollback | `assertStateInvariants` rejects corrupted state at the tick boundary |
+| No inventory/cash mint on failure | source-verified | Every refusal returns the input state before `postLedgerEntry`; the only ledger writers are purchase, service, maintenance, labour upkeep and generator fuel | Pass | — |
 
 ## Trace
 
-- Buy refusals: `src/farmbench/tools/registry/operations.ts#buy_automation` maps only `ALREADY_INSTALLED`; other engine codes pass through with `reason` and profile facts.
-- Service refusals: `service_automation` maps `NO_REPAIR_NEEDED` to `PRECONDITION_FAILED` with `reason`, `conditionPct` and `annualMaintenanceCents`; `UNKNOWN_ID` and `INSUFFICIENT_FUNDS` pass through.
-- Sale refusals: `sell_automation` -> `UNKNOWN_ID` with `reason: 'UNKNOWN_ASSET'`, or `PRECONDITION_FAILED` at zero proceeds.
-- Rule setup: `set_automation` returns `UNKNOWN_ID` for an unknown `assetId` or for cancelling a missing rule, and `VALIDATION_ERROR` for a kind mismatch or an asset already bound by another enabled rule.
-- Worn-out / unpowered: Stage 6 and Stage 7.
-- Rule cap: `src/farmbench/engine/state/invariants-advanced-systems.ts#assertAutomation` calls `boundedArray(automation.rules, ...)` with `MAX_ADVANCED_SYSTEM_ENTRIES = 400`; `set_automation` never checks the length.
-
-## Entity-specific checks from the prompt
-
-- Each rejection is specific, non-destructive and leaves an actionable path: mostly yes; exceptions are the missing enabling tools on scale/cap/cash and the rule-cap crash.
-- No failed automation mints inventory or cash: yes.
+- **Purchase failures** are ordered before the ledger posting: duplicate → scale → cap → cash. The tool returns `state` unchanged; it maps `ALREADY_INSTALLED` to `PRECONDITION_FAILED` and always includes `currentScale`, `minScale`, `scaleBasis` and an `enablingTool`.
+- **Execution failures** are recorded as execution rows with `applied: false` and a reason (`above_threshold`, `already_scheduled`, `automation_stale`, `power_unavailable`, `field_missing`, `no_enabled_rule`, `no_execution_seam`). The irrigation branch adds the `needs_activation` row (`applied: true` for scheduling) with `enablingTool: 'activate_work_order'`, `activationTargetId` and `fieldId`.
+- **Settlement failures** (right, well, burst) write a notice and call `failIrrigationOrder`, which marks the order failed with the reason; no irrigation event, right usage or energy cost is recorded.
+- **Recovery** is via existing tools: `inspect_pivot`/`manage_water_ops` (uniformity), `buy_machine` (pivot), `activate_work_order` (water order), `buy_automation`/`refuel_generator` (power), `service_automation` (condition), `sell_automation` (cap), `borrow_operating_line` (cash), `buy_water_right` (water).
 
 ## Findings
 
-- **IC-M5** - `set_automation` accepts more than the 400-rule invariant cap, turning agent input into a `HARNESS_ERROR`.
-- **IC-L4** - unbound `irrigation_timer` gets no asset advisory.
+- **IC-01** (High), **IC-02**, **IC-03**, **IC-07**, **IC-10** are the recovery-path gaps listed above.
+- Duplicate purchase, cap, cash, service and water-right failures are specific, non-destructive and name a recovery tool.
+
+## Regression scenarios
+
+- **Positive:** each refusal leaves `state.ledger.postings.length`, `finance.cashCents` and `automationAssets.assets.length` unchanged; after calling the named recovery tool, the same action succeeds.
+- **Negative:** a failed purchase must not mint an asset; a failed irrigation completion must not add `field.soil.waterMm` or increment `water.rights[].usedMl`; a `power_unavailable` Night must not create a work order.

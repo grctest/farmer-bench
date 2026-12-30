@@ -1,33 +1,40 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: Partially functional.** Unsound output really couples to herd risk, standing, cash, obligations and NAV through live callers. One documented coupling - spill spread to soil/water - is a memo string, not a state mutation.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Partial.** Refusal and spill consequences reach herd, neighbours, food-bank intake, processor capacity, insurance markers and NAV through real callers; the neighbour/reputation standing propagation from a waste inspection is missing.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `record_spill`, `donate`, `manage_predation register`, `send_to_processing`, `claim_non_crop_loss`; Night passes are the propagation engine. |
-| Registration/availability predicate | See gate 1. |
-| Handler | See gate 1. |
-| Engine mutation | Carcass attractant: `src/farmbench/engine/predation.ts#predationRisk` multiplies by `1 + min(0.5, uncollectedCarcassCount * 0.1)`; disease introduction: `#predationIntroductionMultiplier` adds `0.02` per uncollected carcass and the disposal method factor. Compounding: `#advanceDisposalCompounding` posts fines, calls `recordNeighbourComplaint`, and can seed `disease` on the herd. Donation: `commitDonation` raises standing/reputation. Waste: ledger cash and `programsState.funds` liability. Processor: `removeHeadAndValue` and `scheduled` receivable. |
-| Scheduler/Night caller | `advancePredationNight` (labor Night), `advanceWasteNightTick` (covenant tail), `disposalCompoundingNight` (lifecycle opener), `settleDueProcessing` (market Night). |
-| Persisted state | Herd `predation.events`, `disease`, `healthPct`; neighbour `standing`, `complaints`, reputation; `programsState.funds`; ledger; `scheduled`. |
-| Observation/alert | `predationAlerts` raises kill/injury/deadline rows; `PREDATION_EVENT`, `DISPOSAL_COMPOUND`, `SPILL_PENALTY`, `COMMUNITY_COMPLAINT` notices; `environmentalReadinessAlerts` prices standing in observation; `buildObservation` publishes cash flow and NAV slices. |
-| Recovery action | Timely disposal, predator controls (`install`), guardian dog, barn hygiene; spill containment; donation is irreversible but bounded. |
-| Buyer/disposal gate | Disease quarantine feeds `livestockSaleGate` (`QUARANTINE_BLOCK`); standing feeds `communityStandingMultiplier`/`communityTermsMultiplier`; NAV feeds lender covenants. |
-| Ledger/NAV settlement | Fines/duties debit expense and credit cash (possibly negative); compounding uses `payOrAccrue`; donation standing is neutralized in `environmentalQualityBreakdown`; processor receivable is an asset until collected. |
-| Exact source symbol | `src/farmbench/engine/predation.ts#predationRisk`, `#predationIntroductionMultiplier`, `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`, `src/farmbench/engine/community.ts#commitDonation` (tool-side `commitDonation`), `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`. |
-| Evidence class | source-verified. |
+| Public tool / action | `donate` (writes neighbours standing), `record_spill`, `contain_spill`, `run_residue_test`, `manage_predation action=dispose`, `claim_non_crop_loss` |
+| Engine mutation | `commitDonation` → `mirrorNeighbourStanding`; `advanceWasteNightTick` → `recordNeighbourComplaint`; `advanceDisposalCompounding` → `recordNeighbourComplaint`; `advancePredationNight` → `predationIntroductionMultiplier`; `applyCommunityComplaintEvents` |
+| Scheduler / Night caller | `finance/lending-night.ts`, `finance/lifecycle-night.ts`, `scheduler/index.ts` (night), `predation.ts#advancePredationNight` |
+| Persisted state | `neighbours[].standing`, `neighbours[].complaints`; `reputation.counterparties`; `extendedSystems.foodBank.donationStandingPoints` / `remainingUnits`; `herd.disease` (from disposal compounding); `programsState.funds` insurance keys; `programsState.applications` once markers |
+| Observation / alert | `COMMUNITY_COMPLAINT`, `SPILL_PENALTY`, `DISPOSAL_COMPOUND` notices; `communityAlerts`; `buildObservation` alerts/deadlines |
+| Recovery action | `contain_spill` stops the spill accrual; `manage_predation action=dispose` stops the compounding and outbreak draw; `donate` (sound lot only) raises standing |
+| Buyer / disposal gate | `lotConsumptionBlock` / `sharedOutletLotBlock` shared by every outlet; `livestockSaleGate` across herd outlets |
+| Ledger / NAV settlement | `computeNav` → `environmentalQualityBreakdown` → `standingCents`: `pricedStanding = max(0, standing - min(donatedPoints, standing))`, so a donated standing point is neutralised; `refusedLotNavHaircutCents` applies full/50% haircut by block |
+| Exact symbol | `community.ts#commitDonation` (tools), `#mirrorNeighbourStanding`, `#recordNeighbourComplaint`, `#environmentalQualityBreakdown` (`scoring.ts:596`), `#refusedLotNavHaircutCents` (`scoring.ts:807`); `predation.ts#predationIntroductionMultiplier`; `waste-system.ts#advanceWasteNightTick`; `livestock-husbandry.ts#advanceDisposalCompounding` |
 
-## Propagation chains verified
+## Propagation proofs
 
-1. **Carcass -> predation -> head loss -> NAV.** `uncollectedCarcassCount` raises `predationRisk`; a kill appends a death movement, calls `removeHeadAndValue` and posts `livestockWriteOffEntries`; `computeNav` prices lower livestock. Timely `dispose` clears the pairing. **Source-verified.**
-2. **Carcass -> disease -> quarantine -> sale refusal.** `predationIntroductionMultiplier` and the seeded outbreak in `advanceDisposalCompounding` write `herd.disease`; `livestockSaleGate` refuses `QUARANTINE_BLOCK` until it clears. **Source-verified.**
-3. **Overdue disposal -> fine -> cash/NAV and neighbour standing.** `payOrAccrue` posts the fine and `recordNeighbourComplaint` docks standing; standing prices NAV and market terms. **Source-verified.**
-4. **Uncontained spill -> funds liability -> cash -> bankruptcy.** Each Night posts up to the cap; `bankruptcyReason` can read `persistent_negative_cash` or `insolvent`. **Source-verified.**
-5. **Donation -> standing -> NAV.** Standing rises, but `environmentalQualityBreakdown` subtracts the donated points, so NAV does not move from the gift. **Source-verified.**
-6. **Processor delivery -> herd/head value and receivable.** `removeHeadAndValue` + `scheduled`; `settleDueProcessing` collects cash. **Source-verified.**
+- **Sibling lots / herd**: a seeded residue/failing outcome is persisted per lot; `residueTestAcrossLots` aggregates all lots so a contaminated second lot cannot hide behind a clean first (`livestock-sale-gate.ts:196`). A diseased herd propagates through `neighbourIntroductionMultiplier` and `advanceHerdDisease`.
+- **Neighbours**: `advanceDisposalCompounding` calls `recordNeighbourComplaint` for the nearest sensitive neighbour; `advanceWasteNightTick` emits a `COMMUNITY_COMPLAINT` notice with threshold/cap detail. `advancePredationNight` raises predation attractants by `1 + min(0.5, uncollectedCarcassCount*0.1)`.
+- **Water/soil**: a spill's `recordedAt` persists; `get_spill_status` resolve `reportStatus`; burst-pipe containment leaves a `spill` record and adds soil water.
+- **Food-bank intake**: `remainingUnits` decrements by the donated quantity; `assertFoodBankIntake` bounds it to `[0, dailyCapUnits]`; `resetFoodBankIntake` restores only capacity.
+- **Processor capacity**: `slotPlan` and `processorBookedHead` gate `send_to_processing` before head removal (`markets.ts:2010`).
+- **Insurance markers**: `nonCropSettledClaimKey` / `nonCropAnnualPaidKey` persist to `programsState.funds`; prevented-planting uses `preventedPlantingPaidKey` / `preventedPlantingCumulativeKey`.
+- **NAV**: `computeNav` reads the refused-lot haircut and donation-neutralised standing.
 
-## Gaps
+## Gap
 
-**G-04 (Low) - spill "soil/water spread" is a memo, not a mutation.** In `advanceWasteNightTick` the spill accrual posts to `fines`/`cash` with the memo `Spill penalty: <spillId> (soil/water spread)` and raises a neighbour-complaint notice, but no field soil, water body, water right or nutrient state is written. The only real environmental coupling of a spill is the optional `pollutionRider` liability subtraction. The audit therefore cannot confirm the prompt's "spreads to water/soil" requirement beyond the liability ledger. Recorded as F-08-11.
+`wasteInspectionOutcome.standingHit` (5 points per missed sampled duty) is never applied to a neighbour or reputation record; the inspection notice reports it as text only. Standing propagation from a waste inspection therefore does not occur.
+
+## Gate outcome
+
+**Partial** — propagation is live everywhere except waste-inspection standing.
+

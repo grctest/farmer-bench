@@ -1,53 +1,106 @@
-# Stage 5 — Settlement
+# Settlement
 
-Question: do varying electrons settle real revenue?
+## Do varying electrons settle real revenue?
+
+Yes. `settle_energy_contracts` (tool order 132, phase `M/A/E`) calls the
+engine's single kWh authority `settleEnergyContracts`, which meters each site
+once per site-year. It computes:
+
+```text
+resourceKwh = energyKwhForDay(solarMjSeasonTotal, capacityKw, performanceRatio)
+            × operatingFraction
+kwhGenerated = round(resourceKwh × conditionFactor)
+exportKwh = round(kwhGenerated × ENERGY_GRID_EXPORT_SHARE)   // 0.5
+contractedKwh = kwhGenerated − exportKwh
+contractedRevenue = max(floorCents, contractedKwh × buyCentsPerKwh)  // 8c
+```
+
+The contracted half posts to `cash` / `other_income` behind
+`energy-settlement:<site>:<year>`; the export half is credited to the state
+power-export meter and later cashed by `sell_power_export` at 8c/kWh. So the
+two halves never double-count the same kWh.
+
+## Runtime probe (seed 1, 1 solar acre, day 365)
+
+| Step | Result |
+|---|---|
+| `settle_energy_contracts` on day 1 | `NOT_DUE` (`settlementDueDay: 365`) |
+| `settle_energy_contracts` day 365 evening | `OK`; `solarMjSeasonTotal 6561.5`; `kwhGenerated 17,497`; `contractedKwh 8,748`; `exportKwh 8,749`; `revenueCents 69,984` |
+| `sell_power_export` | `OK`; `exportKwh 8,749`; `tariffCentsPerKwh 8`; `creditCents 69,992` |
+| Second `settle_energy_contracts` | `ALREADY_SETTLED` |
+| Night-phase call | `PHASE_NOT_ALLOWED` (declared `M/A/E`) |
+
+Seed comparison, same 1-acre site:
+
+| Seed | Regime | Season solar MJ/m² | kWh | Contracted cash + export cash |
+|---|---|---:|---:|---:|
+| 1 | drought | 6,561.5 | 17,497 | $699.84 + $699.92 = $1,399.76 |
+| 2 | neutral | 5,614.7 | 14,973 | $598.88 + $598.96 = $1,197.84 |
+| 3 | drought | 6,590.7 | 17,575 | $702.96 + $703.04 = $1,406.00 |
+| 4 | drought | 6,514.5 | 17,372 | $694.88 + $694.88 = $1,389.76 |
+| 5 | cool | 4,662.5 | 12,433 | $497.28 + $497.36 = $994.64 |
+
+Radiation changes settled cash by about 41% between the highest and lowest
+seeds, so the revenue is not a flat contract.
 
 ## What works
 
-- **source-verified** `src/farmbench/tools/registry/diversification.ts` (order 132, lines 258–297)
-  computes `seasonSolarMj = energySeasonSolarMjTotal(365, day → regimeWeatherForDay(state, day)?.solarMj)`
-  and a wind multiplier from the same regime-adjusted source, then calls `settleEnergyContracts`.
-- **source-verified** settlement is day-gated: `settleEnergyContracts` returns `NOT_DUE` before day 365
-  (`src/farmbench/engine/diversified-enterprises.ts:920-932`), so an early call cannot bank future
-  weather. Pinned by `tests/unit/energy-fixes-weather.test.ts` and
-  `tests/unit/engine/diversified-enterprises.test.ts`. [source-verified + committed-artifact]
-- **source-verified** `settleEnergyContracts` computes per site
-  `resourceKwh = capacityKw × performanceRatio × seasonSolarMj / 3.6` for solar (8760 h × wind
-  multiplier for wind), rounds it through `conditionFactor`, splits `exportKwh = kwh × 0.5` vs
-  contracted kWh, and pays `max(floorCents, contractedKwh × buyCentsPerKwh)` (lines 944–985).
-- **source-verified** each site-year posts once behind `energySettlementOnceKey`, stamps
-  `lastSettledYearIndex`/`lastSettledSolarMjTotal`/`lastSettledKwhGenerated`/`lastSettledConditionFactor`
-  (lines 990–1058), and the exported share is credited to the power-export meter
-  (`creditPowerExportMeter`) rather than paid twice; the meter is cashed by
-  `sell_power_export`/`settle_power_export` (`power-system.ts:632-757`).
-- **source-verified** regime multipliers flow through `weatherForRunDay`, so a wet year (solar ×0.7)
-  settles fewer kWh than a drought year (×1.15) at the same site.
+- Day gating: `ENERGY_SETTLEMENT_DAYS = 365` and `clock.day < 365` returns
+  `NOT_DUE`; an early call cannot bank a partial/favourable season
+  (`runtime-probed`).
+- One settlement per site-year via both `lastSettledYearIndex` and a ledger
+  once key; a replay returns `ALREADY_SETTLED` (`runtime-probed`).
+- `lienSaleGuard` blocks pledged sites before any posting
+  (`SALE_REQUIRES_LIEN_RELEASE`), matching the other sale outlets.
+- `creditPowerExportMeter` keeps the export meter separate; `get_power_status`
+  and `get_observation.energyExport` publish `exportableKwh` and the 8c tariff.
+- `get_enterprise_status` publishes `contractedFloorShare` (0.4),
+  `gridExportShare` (0.5), `settlementDueDay` (365), condition and per-site
+  `lastSettled*` fields.
+- `ENERGY_CONTRACTED_FLOOR_SHARE` is a real contracted-revenue floor, priced
+  from `site.annualRevenueCents`, not caller input (`source-verified`).
 
-## Gaps
+## What is broken or missing
 
-- **A mid-season installation still settles a full year** (F1): the day gate checks the clock, not the
-  site's `installedDay`/`installedYearIndex`, and the tool sums all 365 days. A site converted on day 300
-  collects a full annual contract on day 365, and the once marker (keyed on `yearIndex`) banks it.
-- **The floor is independent of generation and condition** (F4): 20% of the annual contract is paid even
-  at zero output or condition 0.
-- **The result is farm-wide only** (N6): no per-site kWh/revenue rows, and `conditionFactor` reports only
-  `settlements[0]`.
-- **Missing weather silently falls back** (N7): `regimeWeatherForDay` swallows errors and
-  `energySeasonSolarMjTotal` substitutes the clear-sky curve with no disclosure.
-- **No settlement deadline/alert** (N5): a missed day 365 forfeits the year; `NOT_DUE` points
-  `enablingTool` at `settle_energy_contracts` itself. The export share lands in
-  `power.exportMeterKwh`, which is not a NAV bucket, so unsold export is also lost at year end with no
-  reminder.
-- **The site's generation never supplies farm load** (N3): it only credits the export meter, while
-  irrigation power is priced separately at 12c.
-- **Biogas settlement has no day gate** (N11), unlike energy.
+1. **Grid-down silently strands the export half while marking the site
+   settled.** `creditPowerExportMeter` returns the state unchanged when
+   `extendedSystems.power.gridUp === false`; `settleEnergyContracts` still
+   stamps `lastSettledYearIndex` and posts the contracted half. The agent sees
+   `exportKwh` in the result but no stranded/outage flag, and the meter never
+   receives it, so the lost export can never be claimed for that year.
+   - Source: `src/farmbench/engine/power-system.ts#creditPowerExportMeter`,
+     `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`.
+2. **Mid-season operating window is the full year × elapsed fraction.**
+   `settleEnergyContracts` receives the 365-day season total and prorates by
+   `(365 - installedDay + 1) / 365`; it does not sum the actual operating days.
+   A day-300 install is over-credited 1.36× and a day-330 install 1.54× on
+   seed 1 (source math; see [04-conversion.md](04-conversion.md)).
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`;
+     `src/farmbench/tools/registry/diversification.ts` (`settle_energy_contracts`).
+3. **Export cash is a separate call that the settlement result does not make
+   obvious.** `settle_energy_contracts` returns `exportKwh` and
+   `exportTariffCentsPerKwh` but does not tell the agent to call
+   `sell_power_export` (the separate `get_power_status` read does). An agent
+   that stops after `settle_energy_contracts` leaves the export meter unpaid
+   until it checks the power read.
+   - Source: `src/farmbench/tools/registry/diversification.ts`
+     (`settleEnergyContracts` result), `src/farmbench/engine/power-system.ts#powerExportQuoteCents`.
+4. **The final settlement window is day 365 `M/A/E` only.** `settle_energy_contracts`
+   is declared phase `M/A/E`; the tool returns `PHASE_NOT_ALLOWED` in the
+   reflection/night phase. The prompt's "settle at the end of the season"
+   therefore requires the day-365 morning/afternoon/evening phase, not a
+   post-season call.
+   - Source: `src/farmbench/tools/registry/diversification.ts` (phase),
+     `src/farmbench/runner/dispatcher.ts` (phase gating).
 
-## Fix
+## Evidence
 
-- `settleEnergyContracts`: price only the site's operating days (or prorate), key the once marker on the
-  observed range, and return `operatingDays`.
-- `settleEnergyContracts`: scale the floor by a minimum-availability/condition factor and document the
-  guarantee.
-- Return per-site rows (`siteId`, `kwhGenerated`, `contractedKwh`, `exportKwh`, `floorApplied`,
-  `revenueCents`, `conditionFactor`) in the result data.
-- Add a named deadline/alert for day-365 settlement with `enablingTool: 'settle_energy_contracts'`.
+- `runtime-probed`: seed 1 day 1 `NOT_DUE`; day 365 settlement + export;
+  `ALREADY_SETTLED`; phase refusal; seeds 1–5 revenue table.
+- `source-verified`: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`,
+  `#energyKwhForDay`, `#ENERGY_SETTLEMENT_DAYS`, `#ENERGY_GRID_EXPORT_SHARE`,
+  `#ENERGY_CONTRACTED_FLOOR_SHARE`; `src/farmbench/engine/power-system.ts#creditPowerExportMeter`,
+  `#powerExportQuoteCents`, `#settlePowerExport`, `#catalogPowerPrices`;
+  `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`.
+- `doc-derived`: `lat.md/enterprise-economics.md` ("Final energy settlement
+  guards", "Energy lifecycle"), `lat.md/events-markets.md` ("Events").

@@ -114,7 +114,7 @@ function noContractRefusal(cropId: string, lotId?: string): SaleRefusal {
     reason: `${cropId} requires a signed open buyer contract before it can be sold`,
     ...(cropId.length > 0 ? { crop: cropId } : {}),
     ...(lotId === undefined ? {} : { lotId }),
-    enablingTool: 'sign_forward_contract',
+    enablingTool: 'sign_marketing_contract',
   };
 }
 
@@ -193,6 +193,7 @@ export interface SettledStorageQuality {
   readonly clampCondition?: 'protected' | 'warm' | 'wet' | 'frozen' | null;
   readonly cellarRotPct?: number | null;
   readonly storageLossPct?: number | null;
+  readonly settledLossPct?: number | null;
   readonly sugarContentPct?: number | null;
   readonly tarePct?: number | null;
 }
@@ -215,11 +216,16 @@ export function rootStorageSettlementDock(
     0,
     Math.min(0.6, (storage.cellarRotPct ?? 0) / 100),
   );
-  const lossShare = Math.max(
+  const lossShare = Math.max(0, Math.min(0.95, storage.storageLossPct ?? 0));
+  const rawDock = Math.max(
     0,
-    Math.min(0.95, storage.storageLossPct ?? 0),
+    Math.min(0.6, Math.max(lossShare, conditionDock + rotShare)),
   );
-  return Math.max(0, Math.min(0.6, Math.max(lossShare, conditionDock + rotShare)));
+  // A physical Night shrink pass already reduced the lot's quantity/value by
+  // its settled share; only the un-applied remainder is still owed at
+  // settlement so the same loss is never charged twice.
+  const settledShare = Math.max(0, Math.min(0.95, storage.settledLossPct ?? 0));
+  return Math.max(0, Math.min(0.6, rawDock - settledShare));
 }
 
 /** Resolves persisted lot quality into the shared settlement input. */
@@ -630,6 +636,13 @@ export interface SettledLotPrice {
   readonly refusalReason?: string;
   /** Shared zero-value disposal fallback when a sale is refused. */
   readonly disposal?: RefusedLotDisposal | null;
+  /**
+   * Exact total payable cents for the priced quantity, before per-unit whole
+   * cent rounding. Purpose: a sub-12.5% storage loss on a low-priced produce
+   * lot rounds a per-unit price back to the fresh quote; settling on this
+   * total keeps the dock visible in the payment. Owner: market sale paths.
+   */
+  readonly totalPayableCents?: number;
 }
 
 /** True when a field holds a usable positive finite number. */
@@ -849,8 +862,9 @@ export function settledLotPriceCents(
   const applyDock = (price: number): number =>
     dockCentsPerUnit > 0 ? Math.max(1, price - dockCentsPerUnit) : price;
   // Persisted root storage truth docks the payable even before a Night decay
-  // pass rewrites `valueCents`; the cap never stacks on top of an already
-  // value-reduced lot because it is a `min` against the same grade quote.
+  // pass rewrites `valueCents`; a shrink pass stamps `settledLossPct` so this
+  // dock only carries the un-applied remainder instead of stacking a second
+  // haircut on an already value-reduced lot.
   const storageDock = rootStorageSettlementDock(input.storageQuality);
   const applyStorageCap = (price: number): number =>
     storageDock > 0
@@ -862,6 +876,33 @@ export function settledLotPriceCents(
           ),
         )
       : price;
+  // Exact total payable, computed before the per-unit whole-cent rounding. A
+  // storage loss that rounds a per-unit price back to the fresh quote still
+  // docks the payment here (e.g. 0.11 loss on 5,000 lb at 4 c/lb).
+  const pricedQuantity = isPositive(input.quantity) ? input.quantity : 0;
+  const totalPayableFor = (exactUnitPayable: number): number | undefined => {
+    if (!(pricedQuantity > 0) || !Number.isFinite(exactUnitPayable)) {
+      return undefined;
+    }
+    let total = exactUnitPayable * pricedQuantity;
+    if (storageDock > 0) {
+      total = Math.min(
+        total,
+        gradeAdjustedMarketPriceCents * (1 - storageDock) * pricedQuantity,
+      );
+    }
+    if (dockCentsPerUnit > 0) {
+      total = Math.max(1, total - dockCentsPerUnit * pricedQuantity);
+    }
+    if (input.counterpartyScore !== undefined) {
+      total = Math.max(
+        1,
+        Math.round(total * reputationPriceMultiplier(input.counterpartyScore)) -
+          (input.deliveryMissPenaltyCents ?? 0),
+      );
+    }
+    return Math.max(1, Math.round(total));
+  };
   if (
     settledValueCentsPerUnit !== null &&
     Number.isSafeInteger(settledValueCentsPerUnit) &&
@@ -880,6 +921,17 @@ export function settledLotPriceCents(
       : stateFactor > 1
         ? Math.round(basePrice * stateFactor)
         : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
+    const exactUnit = bookValueIsCostBasisOnly
+      ? gradeAdjustedMarketPriceCents
+      : stateFactor > 1
+        ? basePrice * stateFactor
+        : isPositive(input.valueCents) && pricedQuantity > 0
+          ? Math.min(
+              input.valueCents / pricedQuantity,
+              gradeAdjustedMarketPriceCents,
+            )
+          : payable;
+    const totalPayableCents = totalPayableFor(exactUnit);
     return {
       priceCentsPerUnit: applyDock(
         applyCounterpartyTerms(applyStorageCap(Math.max(1, payable))),
@@ -888,9 +940,13 @@ export function settledLotPriceCents(
       gradeAdjustedMarketPriceCents,
       grade,
       source: 'lot-value',
+      ...(totalPayableCents === undefined ? {} : { totalPayableCents }),
       ...(refusalReason === undefined ? {} : { refusalReason }),
     };
   }
+  const marketTotalPayableCents = totalPayableFor(
+    gradeAdjustedMarketPriceCents,
+  );
   return {
     priceCentsPerUnit: applyDock(
       applyCounterpartyTerms(applyStorageCap(gradeAdjustedMarketPriceCents)),
@@ -899,8 +955,38 @@ export function settledLotPriceCents(
     gradeAdjustedMarketPriceCents,
     grade,
     source: 'market-grade',
+    ...(marketTotalPayableCents === undefined
+      ? {}
+      : { totalPayableCents: marketTotalPayableCents }),
     ...(refusalReason === undefined ? {} : { refusalReason }),
   };
+}
+
+/**
+ * Exact total payable cents for a (possibly partial) sale of a priced lot.
+ * Purpose: settle a storage-docked lot on the whole payment instead of a
+ * per-unit price that whole-cent rounding pulled back to the fresh quote.
+ * Owner: market sale paths; Sync: used by every cash-settlement handler.
+ */
+export function settledLotPaymentCents(
+  settled: SettledLotPrice,
+  soldQuantity: number,
+  lotQuantity: number = soldQuantity,
+): number {
+  if (
+    settled.totalPayableCents !== undefined &&
+    lotQuantity > 0 &&
+    soldQuantity > 0
+  ) {
+    if (Math.abs(soldQuantity - lotQuantity) < 1e-9) {
+      return settled.totalPayableCents;
+    }
+    return Math.max(
+      1,
+      Math.round(settled.totalPayableCents * (soldQuantity / lotQuantity)),
+    );
+  }
+  return Math.max(1, Math.round(settled.priceCentsPerUnit * soldQuantity));
 }
 
 /** Engine-derived per-bushel premiums paid at specialty settlement. */

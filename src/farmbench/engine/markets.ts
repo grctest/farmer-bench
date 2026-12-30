@@ -974,6 +974,12 @@ export function sellSpotLot(
    * anti-mint checks; the caller still owns `priceCentsPerUnit`.
    */
   authoritativePriceCentsPerUnit?: number,
+  /**
+   * Exact gross proceeds for this sale, computed from the settled lot total
+   * before per-unit whole-cent rounding (storage-docked produce/root lots).
+   * Only honoured when `priceIsStateDerived` is true.
+   */
+  totalProceedsOverrideCents?: number,
 ): {
   state: FarmState;
   revenueCents: number;
@@ -1058,7 +1064,13 @@ export function sellSpotLot(
     effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived
       ? authoritativePriceCents
       : priceCentsPerUnit;
-  const grossRevenueCents = Math.round(paidQuantity * settlementPriceCents);
+  const grossRevenueCents =
+    priceIsStateDerived &&
+    totalProceedsOverrideCents !== undefined &&
+    Number.isSafeInteger(totalProceedsOverrideCents) &&
+    totalProceedsOverrideCents > 0
+      ? totalProceedsOverrideCents
+      : Math.round(paidQuantity * settlementPriceCents);
   if (!Number.isSafeInteger(grossRevenueCents) || grossRevenueCents <= 0) {
     throw new RangeError('sale proceeds must be positive safe cents');
   }
@@ -1229,6 +1241,9 @@ export function grainGradeAfterAging(
     0,
     Number.isFinite(nightlyShrinkShare) ? nightlyShrinkShare : 0,
   );
-  const steps = Math.floor(cumulative * 10 + nightly * 1000);
+  // A single ordinary Night (well below 2% shrink) must not consume whole
+  // grade steps; cumulative loss still drives the ladder, and only a genuinely
+  // severe Night advances it by one step.
+  const steps = Math.floor(cumulative * 10) + (nightly >= 0.02 ? 1 : 0);
   return GRAIN_AGE_LADDER[Math.min(GRAIN_AGE_LADDER.length - 1, index + steps)];
 }

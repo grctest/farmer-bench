@@ -1,42 +1,41 @@
 # Gate 3 — Progressive and bounded
 
-> Required proof: frost, drought, disease, moisture and spoilage losses worsen with exposure under
-> clamps and integer settlement.
-
-**Verdict: Pass for frost, drought, heat, moisture and spoilage; Partial for disease (no sorghum pest/disease profile).**
-Run identity: seed 1, `realism_v1`, 365 days, `full`/`individual` resolved, `baseline`/`standard`/`pragmatist`. Runtime not re-probed.
+**Verdict:** Partially functional (source-verified). Frost, heat, wet-harvest,
+shatter and storage degradation all worsen monotonically with exposure under explicit
+clamps and integer settlement; the zoned drought channel does not compound at all (F-01)
+and sorghum has no disease curve (F-04).
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `spray_field`, `harvest_field`, `manage_storage` (`dry_batch`, `aerate`, `bin_prep_status`), `sell_spot`, plus the passive Night tick. |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState`. |
-| Handler | Field-work and storage handlers (Gate 1). |
-| Engine mutation | Daily quality product and storage shrink write persisted stand/lot fields. |
-| Scheduler/Night caller | `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/market-system.ts#createMarketSystem` (Night storage pass); `src/farmbench/engine/finance-system.ts#createFinanceSystem` (Night settlement). |
-| Persisted state | `qualityHistory`, `cumulativeQuality`, `dailyQuality`, `biologicalYieldPerAcre`, `shatterPct`, lot `quantity`/`grade`/`valueCents`/`storageQuality`/`wetHoldingHours`, notices, ledger. |
-| Observation/alert | `crop:water_stress`, `crop:frost`, `crop:lodging`, standing-shatter alert, `SILO_HEATING`, `WET_HOLDING_SPOILAGE`, storage risk readout. |
-| Recovery action | Drying/aeration/bait, replant, harvest, disposal. |
-| Buyer/disposal gate | Grade ladder + `settledLotPriceCents`; severe-moisture gate at 18%. |
-| Ledger/NAV settlement | Night shrink postings (losses/inventory), sale settlement, NAV via `#computeNav`. |
-| Exact source symbols | `src/farmbench/engine/phenology.ts#dailyQualityProduct`, `#seasonQualityIndex`; `src/farmbench/engine/yield.ts#etDeficitYieldFactor`; `src/farmbench/engine/timing-curves.ts#frostKillFactor`, `#floweringHeatYieldFactor`, `#shatterLossFactor`, `#standingShatterPct`; `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `#grainNightShrinkLoss`; `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`. |
-| Evidence class | source-verified. |
+| Public tool/action | `plant_field`, `harvest_field`, `manage_storage`, `get_field_status`, `get_inventory` |
+| Registration / availability | `TOOL_REGISTRY`; `get_field_status` phase `*` |
+| Handler | Agronomy tick; `applyHarvestCompletion`; `manage_storage` dry/aerate handlers |
+| Engine mutation | `etDeficitYieldFactor` (`yield.ts:319`) floored at 0; `diseaseSeverityYieldFactor` (`:464`); `heatStressFactor` (`:114`); `frostStressFactor` (`:126`); `waterloggingStressFactor` (`:145`); `shatterLossFactor` (`timing-curves.ts:699`); `estimateFieldHarvestMoisturePct` (`harvest-moisture.ts:30`); `moistureCoupledHarvestLossPct` (`:378`); `grainNightShrinkLoss` (`drying.ts:803`); `grainGradeAfterStorageDays` (`crop-quality.ts:3022`); `mycotoxinRiskIndex` (`drying.ts:1422`) |
+| Scheduler / Night caller | `agronomy.ts` daily quality product (`dailyQualityProduct`); Night `market-system.ts` shrink + `advanceWetHoldingClocks` (`storage-logistics.ts:959`); `siloHeatingRisk` (`:1202`) |
+| Persisted state | `cumulativeQuality`, `qualityHistory`, `moisturePct`, `grade`, `storageQuality.storageLossPct`, `storageQuality.storedDay`, `lot.quantity` |
+| Observation / alert | `crop:water_stress` (when `etDeficitFactor < 0.85`), `crop:frost` (≥20 % injury), `crop:standing_shatter` (≥5 %), `WET_HOLDING_LIMIT`, `SILO_HEATING`, `storage:aeration:<lot>` |
+| Recovery action | `manage_storage dry_batch`/`aerate`, `harvest_field` before frost, `terminate_crop` |
+| Buyer/disposal gate | `settledLotPriceCents`; `GRADE_DISCOUNTS` (`grade-discounts.ts`/`market-sale-paths.ts:408`) |
+| Ledger/NAV | `postLedgerEntry` for seed/N/fuel/drying/fan; `computeNav` |
+| Symbols | `dailyQualityProduct` (`phenology.ts`), `grainNightShrinkLoss`, `binMixingSpoilageShare` (`storage-logistics.ts:1380`), `binSpoilageLossBu` (`:1408`) |
+| Evidence class | source-verified + source-derived (Ky arithmetic); no runtime probe |
 
-## Progressive response and bounds
+## Boundedness checks
 
-| Exposure | Progression | Clamp / integer rule | Evidence |
-|---|---|---|---|
-| Drought (sorghum Ky 0.65) | `1 − 0.65·(1−ETa/ETm)` falls linearly as ET ratio falls; used every tick in the geometric quality product | floored at 0 (`etDeficitYieldFactor`); quality channels clamped to 0..1 | source-verified |
-| Drought vs corn | corn overall 1.3, VT_R1 1.5, R2_R5 0.8, V6_V12 0.4; sorghum 0.65 at every stage | At V6–V12 corn (0.4) loses *less* than sorghum (0.65); at flowering corn (1.5) loses more. The "hedge" is stage-dependent. | source-verified |
-| Shared soil-water term | `etWaterQualityFactor` returns `min(legacyWaterQuality, KyFactor)` where `legacyWaterQuality = 1 − waterStress(soil)` | Below ~0.35 available water the crop-independent legacy term can dominate and mask the 0.65 vs 1.3 difference | source-verified |
-| Frost | `frostKillFactor` ramps from 1 to 0 over 2.2 °C below the 0 °C default hardiness (tender slope) | grade factor in 0..1; stand becomes `failed` at ≤ 0 | source-verified |
-| Heat | flowering loss 3%/hot day above 38 °C (midpoint of 2–4%), lethal at 42 °C | factor floored at 0; GDD caps tMax at 38 °C (`gddForDay`) | source-verified |
-| Post-maturity shatter | `standingShatterPct(daysStanding)` persists on the stand each Night | monotone max of prior and new value; harvest's own `shatterLossFactor` floors at 0 | source-verified |
-| Harvest moisture | wet above 13.5% adds 0.4 loss points/point, delay adds 0.3/day | total loss clamped to 100% (`#moistureCoupledHarvestLossPct`) | source-verified |
-| Wet holding | `advanceWetHoldingClocks` adds elapsed hours each Night | hours grow without a cap, but `mycotoxinRiskIndex` caps at 100 and `siloHeatingRisk` is a boolean | source-verified |
-| Storage shrink | `grainNightShrinkLoss` applies `storage_sensitive` 1.25×; grade aging applies 1.5× | loss rounded to whole bushels each Night; cumulative `storageLossPct` capped at 0.95; zero-quantity lots dropped in `#advanceStoredCropQuality` | source-verified |
-| Mycotoxin | index rises with wetness × warmth × hours × profile coefficient (sorghum coefficient ≈ 0.0222 vs corn 0.02 because safe max is 13.5% vs 15%) | capped at 100; at 50 the lot is capped to `sample` at every outlet | source-verified |
-| Disease | **No sorghum profile** in `src/farmbench/engine/pests.ts#PEST_PROFILES`, so `#profileForCropState('sorghum', …)` is undefined, `src/farmbench/engine/crop-zones.ts` infectionPressure is 0, and harvest has no sorghum disease branch | generic daily pest quality still applies (floor 0.55) but cannot be treated or scouted against a profile | source-verified; see `findings-and-fixes.md` F1 |
+| Channel | Bound |
+|---|---|
+| ET-deficit Ky | `1 - Ky × (1 - ETa/ETm)` clamped to [0,1]; sorghum Ky 0.65 (whole-field) |
+| Daily quality | geometric product of channels; `cumulativeQuality` continues degrading, never resets on its own |
+| Night shrink | 1.25× multiplier for `storage_sensitive`; spoilage per Night bounded; `storageLossPct` clamp 0.95 |
+| Grade aging | `effectiveDays = daysInStorage × 1.5` for `storage_sensitive`; `US No. 1 → US No. 2` at 60 effective days, `US No. 3` at 120, `sample` at 240 |
+| Moisture | citrus/safe band 13–13.5 %; `> 13.5 %` holds the wet clock; elevator rejects `> 18 %` |
+| Standing shatter | `standingShatterPct(daysStanding)` grows to 100 % bound |
+| Drying | `estimateDrying` shrink uses dry-matter preservation; bushels rounded to integer after drying |
 
-No path was found where a loss is double-applied to the same persisted quantity: the harvest moisture loss is applied once to harvested yield, the storage shrink once per Night to the lot, and the sale grade once in `settledLotPriceCents`.
+## Gap summary
+
+- Zoned sorghum gets no Ky drought response (F-01).
+- Sorghum has no pest/disease profile, so disease severity does not progress (F-04).
+- `grainTestWeightBand` is clamped at 56 lb/bu, so test-weight degradation is not a progressive channel (F-06).

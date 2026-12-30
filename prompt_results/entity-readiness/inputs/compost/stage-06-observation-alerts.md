@@ -1,50 +1,54 @@
-# Stage 6 — Observation and alerts (`compost`)
+# Stage 06 — Observation and alerts
 
-Result: **partially functional** (window/stage not disclosed — F-03). Evidence class: **source-verified**.
+**Stage verdict: partially functional.** Inventory, active records, factors,
+remaining days and caps are disclosed by `get_amendment_status`,
+`get_inventory` and the field observation slice; expiry/over-application alerts
+name an enabling tool. The allowed **stage window** is hidden and empty compost
+inventory has no next-tool hint (M-2). Expired records are invisible to
+`amendmentAlerts` (C-2).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | `get_amendment_status` (phase `*`, readOnly) and `buildObservation` alerts provider-visible. |
-| Reachable | pass | No prerequisites; readable every phase. |
-| Executed | pass | Handler reads live `field.amendments`; alerts projected into `Observation`. |
-| Effective | partial | Inventory/effect disclosed; **application window and current stage are not** (F-03). |
-| Observable | partial | Expiry/over-apply alerts live; rejection gives no reason/enabling tool/window (F-01). |
-| Settled/durable | pass | Reads are derived from persisted state, not caller labels. |
-| Repeatable/economical | pass | Deterministic projections. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Status tool lists field amendment records and factors | pass | source-verified | `get_amendment_status` (`registry/soil-amendments.ts:84-116`) returns `records`, `uptakeFactor`, `waterFactor`, `nitrogenCreditKgHa` |
+| Field observation slice discloses `active` flag and remaining days | pass | source-verified | `amendmentProfile` rows (`observe-alerts.ts:4094-4132`) have `durationDays`, `elapsedDays`, `remainingDays`, `active`; `get_amendment_status` returns the raw records |
+| Observation discloses caps, penalty, profiles | pass | source-verified | `amendmentProfile` (`observe-alerts.ts:4134-4149`): `slotsUsed`, `slotsCap`, `uptakeCap`, `maxActivePerId`, `penaltyCentsPerAcre`, `profiles` |
+| Inventory readable | pass | source-verified | `get_inventory` (`registry/observe.ts:478-502`); lots carry `productId`, `quantity`, `unit`, `valueCents` |
+| Expiry alert fires within 30 days | pass | source-verified | `amendmentAlerts` (`soil-amendments.ts:420-429`), `AMENDMENT_EXPIRY_ALERT_DAYS = 30` |
+| Over-application alert observable | pass | source-verified | `soil-amendments.ts:407-418`, id `amendment:over_applied:…` |
+| Alerts joined into `buildObservation` | pass | source-verified | `observe-views.ts:7642` (`soilAmendmentAlerts(state)`), `buildObservation` calls `buildObservationTail` (`observe.ts:5519`) |
+| Alerts name the next enabling tool | partial | source-verified | alerts return `enablingTool: 'apply_soil_amendment'`; no hint for `order_input` when inventory is empty, and no hint for the window |
+| Allowed application window disclosed | **fail** | source-verified | `AMENDMENT_OUT_OF_WINDOW_STAGES` never appears in status/observation (M-2) |
+| Expired records surfaced for cleanup | **fail** | source-verified | `amendmentAlerts` skips `!isActiveAmendment` (`soil-amendments.ts:405`) (C-2) |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + schema:** `get_amendment_status` / `get_amendment_status`, domain `field_work`,
-  order 24.96, phase `*`, `readOnly: true`. Provider schema (generated read tool) keeps `field_id`
-  (description names "field") plus paging/unmodelled keys echoed as `ignoredArgs`.
-- **Registration / availability:** `tools/registry/soil-amendments.ts#soilAmendmentToolEntries[1]`.
-- **Handler:** `get_amendment_status.invoke` → `field.amendments ?? []`,
-  `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCredit` — all from current state/clock.
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** none; `engine/observe-views.ts#soilAmendmentAlerts` is called from
-  `buildObservation` alert assembly (`observe-views.ts#5079`).
-- **Persisted state / invariants:** records + clock; no caller-supplied quantity/identity.
-- **Observation/alert (`engine/soil-amendments.ts#amendmentAlerts`):**
-  - `amendment:over_applied:<field>:<record>` (severity medium) when
-    `overApplicationPenaltyCents > 0`, `enablingTool: 'apply_soil_amendment'`.
-  - `amendment:expiring:<field>:<record>` (severity low) when remaining ≤ `AMENDMENT_EXPIRY_ALERT_DAYS` (30).
-  - Uses authored `amendmentEndOrdinal`, not capped `untilDay` (prior shrink bug resolved).
-- **Ledger/NAV settlement:** none at read time.
-- **Exact symbols:** `tools/registry/soil-amendments.ts#get_amendment_status`;
-  `engine/soil-amendments.ts#amendmentAlerts/#AMENDMENT_EXPIRY_ALERT_DAYS/#amendmentEndOrdinal`;
-  `engine/observe-views.ts#soilAmendmentAlerts`; `engine/observe.ts#buildObservation`.
+- **Public tools:** `get_amendment_status` (read, phase `*`),
+  `get_inventory` (read, `*`), `get_field_status`, `get_observation`.
+- **Handler:** `soilAmendmentToolEntries[1].invoke`
+  (`registry/soil-amendments.ts:92-116`), calling `amendmentUptakeFactor`,
+  `amendmentWaterFactor`, `amendmentNitrogenCredit`.
+- **Engine mutation:** none (read-only); the status handler echoes unused
+  declared paging/zone args (`fromDay`, `toDay`, `limit`, `yearIndex`, `zoneId`)
+  in `ignoredArgs`.
+- **Scheduler/Night caller:** none; observation is built on demand and by
+  `buildObservation` (`observe.ts`).
+- **Persisted state:** reads `state.fields[].amendments`, `state.clock`,
+  `state.inventory`.
+- **Ledger/NAV:** none (read-only).
+- **Observation/alerts:** `get_amendment_status` data; `buildObservation` alerts
+  `amendment:expiring:*`, `amendment:over_applied:*`; `fieldDecisionProjection`
+  exposes `amendmentProfile` (profiles, caps, per-record rows).
 
-## Disclosure gaps
+## Notes
 
-`inventory` and unit are disclosed by `get_inventory`/observation; `rate` is fixed (whole-field acre
-rate, no caller rate to disclose); but the **out-of-window rule is engine-only**:
-`AMENDMENT_OUT_OF_WINDOW_STAGES` and `amendmentApplicationInWindow` have no live caller other than
-`applySoilAmendment`, and neither `get_amendment_status` nor `buildObservation` publishes the window,
-the current crop stage, or the next enabling action when the window is closed. An agent cannot preflight
-a late application and instead receives the misclassified F-01 rejection. Fix F-03 adds a
-`applicationWindow` block to status and rejection data.
+- The status response returns `records` verbatim (including `untilYearIndex`),
+  matching the docs; the `added`/`provenance` fields are absent (not needed).
+- `get_amendment_status` does not include `action` in its provider schema; it
+  is read-only and needs only `field_id`. The provider schema key list is
+  `days, field_id, fromDay, limit, mode, toDay, yearIndex, zone_id, dry_run`.
+- The field's `explain` block (`harvestExplainView`) does not name the amendment
+  channel; the agent sees physical/quality effects only via factors.
+- Runtime path not probed.
 
-An expired record is still returned verbatim by `get_amendment_status`, so a stale record is visible
-(not hidden), but it also holds a cap slot (F-04).

@@ -1,31 +1,69 @@
-# Stage 5 - Energy cost of pumping
+# Stage 5 — Energy cost
 
-Persona move: "irrigating a field should cost electricity - does the engine actually debit cash, and is it tied to power state?"
+## Question
 
-Docs consulted: `lat.md/land-water.md#Water rights`, `lat.md/land-water.md#Irrigation timing`, `lat.md/finance.md#Ledger`, `lat.md/crop-operations.md#Operation handlers`.
+Does `irrigationEnergyCostCents` debit cash as a real cost?
+
+## Source trace
+
+- `irrigationEnergyCostCents` (`src/farmbench/engine/water-rights.ts:892`)
+  computes `irrigationEnergyKwh(mm, acres, well) × electricityCentsPerKwh`
+  (default `DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12`, overridden by the right's
+  catalog `energyCostCentsPerKwh`).
+- `completeIrrigationOrder` prices each pass at
+  `water-rights.ts:1919-1930` and posts a balanced entry:
+  `utilities` debit / `cash` credit at `water-rights.ts:2070-2087`.
+  It also records `energyKwh` and `costCents` on the `IrrigationEventState`
+  (`water-rights.ts:1945-1956`) and writes a
+  `IRRIGATION_OVERAPPLICATION` notice that explicitly states the pumped volume
+  is charged to electricity.
+- Pre-irrigation quote: `get_water_status` (`water.ts:118`) reads
+  `plannedMm`/`plannedAcres` and computes `projectedEnergyCostCents`
+  (`water.ts:268-279`).
+
+## Probe (`--seed 1`)
+
+- `get_water_status` with no args → `code: OK`,
+  `fields[0].projectedEnergyCostCents: undefined` (no planned depth supplied).
+- `get_water_status {plannedMm: 25}` → `code: VALIDATION_ERROR`,
+  `issues: [{ path: '', message: 'must NOT have additional properties' }]`.
+- The engine-level irrigation debit is covered by the source call chain above;
+  `irrigationEnergyCostCents` has a live caller at `water-rights.ts:1927` and
+  the ledger posting at `water-rights.ts:2070`.
 
 ## What works
 
-- `irrigationEnergyKwh` converts applied depth x acres into litres (`LITRES_PER_ACRE_MM = 4,046.8564224`) and divides by pump efficiency (clamped 0.05..1) at the well's `energyKwhPerMl` (default 1.8) - `src/farmbench/engine/water-rights.ts` (`:873-889`).
-- `irrigationEnergyCostCents` prices the kWh at the supplied electricity rate (default 12 c/kWh) in whole safe-integer cents - `water-rights.ts` (`:892-908`).
-- The irrigation completion path computes the real kWh and cost from the order's acres, the field's well and the water right's persisted `energyCostCentsPerKwh` (`water-rights.ts`, `:1913-1932`), records them on the persisted `IrrigationEventState` (`:1938-1947`), and posts a balanced `utilities` debit / `cash` credit through `postLedgerEntry` (`:2073-2080`). This is a real cost, not advisory.
-- The water status tool projects the same cost before ordering - `src/farmbench/tools/registry/water.ts` (`:261-272`), using the same `irrigationEnergyCostCents`.
-- Caller-supplied electricity price keys are echoed as ignored (`registry/water.ts`, `:363-365`), so the caller cannot set the tariff.
+- Pumping energy is a real cash cost, posted to `utilities` against `cash`,
+  and the per-event `energyKwh`/`costCents` are persisted for later status
+  reads and audits.
+- The effective tariff is per water right, so a purchased right carries the
+  catalog source's `energy_cost_cents_per_kwh`.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **Cost-only, no power coupling.** The debit posts even when `powerAvailable(state)` is false (no grid and no generator). `water-rights.ts` has no power import at all; the pump gate is only failed well/pump assets (`field-work-irrigation-gates.ts`, `:41-46`; `infrastructure-assets.ts#pumpDependentOrdersGate`, `:2674-2707`). The agent pays for electricity it physically could not have received.
-2. **No netting or meter.** Pumped kWh are not written to the power export meter or any consumption meter; `IrrigationEventState` is a water-side record only. There is no surplus calculation against farm load, so a farm that generates power cannot offset pumping.
-3. **Three tariffs.** The right carries 12 or 11 c/kWh from `water.json` (`:11`, `:22`), the power seam uses 8 (`power-system.ts`, `:57-60`), and `utility.json` says 12 (`:9`). The same kWh has three prices depending on the path (F54-M3).
-4. **The cost is not levelized by power source.** A solar-powered pump and a grid pump pay the same tariff; the `energyKwh` formula has no source term beyond the well's efficiency.
+- **The pre-irrigation energy quote is unreachable through the tool surface.**
+  `get_water_status` reads `plannedMm` and `plannedAcres` from its arguments
+  (`water.ts:128-129`), but the tool entry at `water.ts:118-124` has no
+  `inputSchema`. The registry falls back to
+  `{ type: 'object', additionalProperties: false }`
+  (`src/farmbench/tools/registry.ts:1168-1171`), so the dispatcher rejects
+  `plannedMm` with `VALIDATION_ERROR`. As a result the only advertised way to
+  price the electricity cost before booking irrigation is dead, and the tool
+  description does not mention the inputs either.
+- The power-status `buyCentsPerKwh` (8) is not the irrigation tariff (12 by
+  default), so an agent estimating energy cost from `get_power_status` will be
+  off by ~4 c/kWh.
 
 ## Fix
 
-- Read power state at irrigation settlement: refuse (or post a `POWER_UNAVAILABLE` notice) when `!powerAvailable(state)`, and offer `refuel_generator`/`buy_automation` as enabling tools.
-- Route the tariff through one authority - preferably `catalogPowerPrices` fed by `utility.json` - so irrigation, power export and energy-contract revenue agree.
-- If net metering is intended, record pumping kWh on the farm meter so on-farm consumption nets against generation before export; today the export share is a fixed 50% of generation.
+- Add an `inputSchema` to the `get_water_status` tool entry in
+  `src/farmbench/tools/registry/water.ts` declaring `plannedMm` and
+  `plannedAcres` (number, minimum 0), and mention them in the description.
+- Publish the effective pumping tariff in `get_water_status` per field
+  (`energyCostCentsPerKwh`) so the agent sees the tariff that will actually be
+  charged.
 
-## Evidence summary
+## Evidence class
 
-- Works: `water-rights.ts#irrigationEnergyCostCents` -> `settleIrrigationOrder` (`:1913-1932`) -> `postLedgerEntry` `utilities`/`cash` (`:2073-2080`); `registry/water.ts` status quote (`:261-272`).
-- Gap: no `powerAvailable` read; no meter/netting; three tariffs.
+`runtime-probed` (`waterStatusNoArgs`, `waterStatusWithPlannedMm`) plus
+`source-verified` (`water-rights.ts:892,1927,2070`, `water.ts:118,270`).

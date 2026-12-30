@@ -1,41 +1,33 @@
 # Stage 6 — Postharvest interaction
 
-Verdict: **Partial** — a graded post-harvest produce lot is accepted as canning input and its persisted book value (including the packhouse premium) is carried into the batch, but the finished lot's grade label ignores that persisted quality (High F-01). All current claims **source-verified**; no runtime probe.
+## Verdict
+
+Partially functional (source-verified). Postharvest grading does feed the batch: a graded raw lot's persisted value and grade are consumed by `processValueAddedBatch`, its grade multiplier affects the finished book value and grade, and an expired graded lot is refused at intake. However, the seven-day postharvest window is only a capacity-ledger retention window, not an intake freshness gate, and the crop-to-batch withdrawal inheritance over-reaches to unrelated herds (F-06).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Exact source symbol |
-|---|---|---|---|
-| Exposed | `POSTHARVEST_LINES` with `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`; `process_harvest_lot` tool in the expansion group | source-verified | `engine/postharvest.ts#POSTHARVEST_LINES :46-102`; `tools/registry/crop-animal-expansion.ts` (per `lat.md/tool-catalog.md#Crop and animal expansion`) |
-| Reachable | A graded produce lot (`L-…-GRADED`, product id still the crop id, unit still the crop unit, e.g. `cwt`) passes the canning input gate | source-verified | `postharvest.ts#processHarvestLot :643-661`; `value-added-processing.ts#rawInputProductId :247-255`, `#PROCESSING_LINES.canning.inputAliases :93-103` |
-| Effective | `processHarvestLot` mints a graded lot with `grade = postharvestProduceGrade(lot, profile.grade)` (A/B/C/chilled ceiling) and a 7-day dated life | source-verified | `postharvest.ts:649-658`; `#postharvestProduceGrade :107-126`; `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` |
-| Value reaches batch | `processValueAddedBatch` books the source lot's `valueCents` into the finished-lot value | source-verified | `value-added-processing.ts#processValueAddedBatch :1039-1048` |
-| Grade reaches batch | **No for produce**: finished grade is `profile.grade` ('preserved'); only flower bunches inherit source grade/storage quality | source-verified | `processValueAddedBatch :1120-1128` (F-01) |
-| Expired graded lot | Intake gate refuses `EXPIRED_PRODUCT` before mutation | source-verified | `processValueAddedBatch :900-908`; `value-added-processing.ts#gradedLotSettlementBlock :527-545` |
-| Age window | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` bounds retained processed-mass day keys | source-verified | `postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS :184`, `#pruneProcessedDays :319` |
-| Grade derivation drift | `postharvestProduceGrade` and `harvestGradeForCrop` derive grade from lot/crop state, not a caller price | source-verified | `postharvest.ts:107-126`; `crop-quality.ts#harvestGradeForCrop :2738-2745`, `#publishedTestWeightBandForCrop :2669-2684` |
-| Double processing | A graded/processed lot is refused a second post-harvest pass (`ALREADY_GRADED`) | source-verified | `postharvest.ts:519-535` |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Postharvest surface | `build_postharvest_line`, `process_harvest_lot`; `POSTHARVEST_LINES` includes wash/pack, hydro-cooler, forced-air cooler, grader/sizer, flower grading | `cropAnimalExpansionToolEntries`; `field_work` domain; `processHarvestLot` | postharvest handlers | `buildPostharvestLine`, `processHarvestLot` | `advancePostharvestNight` | `extendedSystems.postharvest` lines and processed-kg map; `assertPostharvestState` bounds 8 lines and retained day keys | `postharvest` observation view and `postharvestAlerts` | Capital posted to `equipment`; premium posted to inventory/other income | `src/farmbench/engine/postharvest.ts:47-105, 368-470, 508-740`; `crop-operations.md:110-115` | source-verified | Pass |
+| Grade feed | `postharvestProduceGrade` -> raw lot `grade`; `processValueAddedBatch` reads `source.grade` | `processHarvestLot` stamps grade from persisted loss/bruise/chill; canning does not accept a caller grade | `processValueAddedBatch` | `sourceGradeFactor = gradeMultiplier(source.grade)` reduces consumed value; finished grade carries the source grade when discounted; `batch.sourceGrade` persists | n/a | `batch.sourceGrade` and lot `preProcessingGrade` persist | `valueAddedObservation` publishes `sourceGrade`, `outputGrade` | Grade affects book value, not the flat canning register price | `postharvest.ts:108-130, 655-680`; `value-added-processing.ts:1106-1150` | source-verified | Partial |
+| Expired graded lot intake | `gradedLotSaleGate` / `gradedLotSettlementBlock` | `isGradedLotId` matches `-GRADED` ids | `processValueAddedBatch` | Refuses `EXPIRED_PRODUCT` before any mutation | `advancePostharvestNight` marks graded lots spoiled at 7 days | Graded lot retains `gradedAt*`, `gradedShelfLifeDays`, `gradedSpoiled` | `postharvestAlerts` names `dispose_expired_finished_good` or `sell_direct` | No posting on refusal | `postharvest.ts:155-200`; `value-added-processing.ts:960-970, 449-520` | source-verified | Pass |
+| Seven-day window | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` | Used by `pruneProcessedDays` | `pruneProcessedDays` | Retains per-day capacity counters only within the 7-day age window (max 3 days) | Called from `processHarvestLot` and Night | `processedKg` map capped at `POSTHARVEST_MAX_RETAINED_DAY_KEYS = 3` | `postharvestAlerts` reports current-day capacity only | n/a | `postharvest.ts:178-205, 305-335` | source-verified | Pass as capacity window; not an intake age gate |
+| Quality-to-batch relationship | `postharvestProduceGrade` uses `storageLossPct`, `bruisePct`, `chillingPct` | n/a | `postharvestProduceGrade` | Caps a graded lot's grade to C/B/chilled from persisted storage loss/bruise/chill | `advancePostharvestNight` ages graded lots | Lot grade is state-derived; no caller argument | Observation reads persisted grade | A lower grade lowers the raw lot's value basis at canning; finished sale price remains register-flat unless F-02 is fixed | `postharvest.ts:108-130` | source-verified | Pass |
+| Lineage / withdrawal | `matchingWithdrawalActive` vs `sourceWithdrawalUntilTick` | Both used by `processValueAddedBatch` | `processValueAddedBatch` | Direct probe respects source herd; helper for inherited tick scans all herds when a crop has no source herd | `finishedGoodSaleGate` reads the inherited tick | Batch `sourceWithdrawalUntilTick` persists | Sale block `WITHDRAWAL_ACTIVE` | No sale when blocked | `value-added-processing.ts:640-668, 1005-1025, 711-719`; `food-safety.ts:74-88` | source-verified | **F-06 Medium** |
 
-## Complete trace
+## Trace narrative
 
-- **Public tool/action and exact schema.** `process_harvest_lot` (crop-animal-expansion group, field_work domain) and `process_value_added_batch` (stage 3). No caller grade/price is read by either: `processHarvestLot` takes `(state, lotId, lineId, clock)`; `processValueAddedBatch` takes `(state, lineId, lotId, clock, packaged)`.
-- **Registration / availability predicate.** Both are single admitted field_work entries; the expansion group occupies orders 141–160 and uses a stable fractional sort (`lat.md/tool-catalog.md#Crop and animal expansion`, `registry.ts:163`).
-- **Handler.** `processHarvestLot` (`postharvest.ts:500-732`) validates installed line/condition, positive quantity, prior processing (`ALREADY_GRADED`), crop-share reservation, line-kind/unit fit, daily capacity, cash, trim loss, then mints `L-…-GRADED[-…]` with `grade: postharvestProduceGrade(lot, profile.grade)` (`:649-651`), `gradedAtYearIndex`/`gradedAtDay`, `gradedShelfLifeDays` and `sourceLotId` (`:656-660`). Labour/energy and the premium post to the ledger (`:676-698`). `processValueAddedBatch` then accepts that graded lot as a raw source because its product id is still a produce alias (`:921-930`) and its dated life is checked (`:903-908`).
-- **Engine mutation.** Raw lot quantity/value reduced; graded lot minted; `postharvest.processedKg` day-key capped to the 7-day window (`postharvest.ts:713-728`). Canning then consumes the graded lot's units and books `consumedValueCents` (which contains the packhouse premium) into the finished lot (`value-added-processing.ts:1039-1048`, `:1113-1130`).
-- **Scheduler/Night caller.** `advancePostharvestNight` runs from `labor-system.ts#runNightDomainPasses :535`, just after `advanceProcessingNight` (`:533`). Graded-lot expiry is also checked in `gradedLotSaleGate` (`value-added-processing.ts:481-512`) and at sale/production intake.
-- **Persisted state and invariants.** Graded lot stamps live on the inventory lot; `assertHistoryAndGradedLots` bounds dated graded-lot stamps (`invariants-extra.ts:144`, called from `invariants.ts`), and `assertValueAddedState` validates the resulting batch (`invariants.ts:158`).
-- **Observation/alert.** `get_value_added_status` publishes batch `sourceLotId`; `valueAddedObservation` publishes batch lineage (`observe-alerts.ts:2361-2363`); graded-lot expiry notices come from `advancePostharvestNight` and the graded-lot sale gate.
-- **Ledger/NAV settlement.** Packhouse premium posts `inventory` debit / `other_income` credit once at grading (`postharvest.ts:684-697`); that book value flows into the canning batch at cost (`value-added-processing.ts:1047-1048`), so the finished good's NAV carries the premium but its grade label does not.
+1. **Postharvest creates graded lots.** `processHarvestLot` consumes a raw lot, applies trim and a 7-day dated stamp, and emits a `-GRADED` lot with a value premium. The grade is capped by persisted storage loss, bruise and chilling — never a caller label.
+2. **Canning consumes the graded lot.** `processValueAddedBatch` accepts the graded lot if it is not expired, not under a hold/lien/residue hold, and has an accepted product alias. The graded lot's `valueCents` (which includes the packhouse premium) and `grade` are read. `gradeMultiplier(source.grade)` discounts the consumed value when the grade is below par, and the finished lot inherits the discounted grade.
+3. **The seven-day window.** `POSTHARVEST_PROCESSING_WINDOW_DAYS` is used only by `pruneProcessedDays` to bound the per-day capacity counter map; it does not reject an old raw lot. The enforced postharvest freshness gate is the graded lot's own 7-day `gradedShelfLifeDays`, which `processValueAddedBatch` checks via `gradedLotSettlementBlock`.
+4. **Withdrawal lineage.** The direct `matchingWithdrawalActive` probe uses the consumed lot's source herd and returns no herd for a crop lot with empty lineage. The inherited-tick helper `sourceWithdrawalUntilTick`, however, treats `rawInputProductId(productId) !== undefined` as "check every herd" when `sourceHerdIds` is empty, so a potato or pumpkin lot on a mixed farm can inherit an unrelated cow's withdrawal. This is F-06.
 
-## Notes on quality authorities
+## Findings and caveats
 
-- `postharvestProduceGrade` caps a produce lot's grade by persisted `storageLossPct`, `bruisePct` and `storageQuality.chillingPct` (`postharvest.ts:107-126`), and `harvestGradeForCrop` / `publishedTestWeightBandForCrop` are the state/catalog-derived harvest grade and test-weight authorities (`crop-quality.ts:2669-2745`, used by `crop-completion-harvest.ts:1456`). None of these are read by `processValueAddedBatch` for a produce/finished canning lot.
-- A caller `grade` key on `process_value_added_batch` is echoed in `ignoredArgs` (`registry/value-added-processing.ts:159-172`) — so a caller cannot set the finished grade, but neither can the persisted source grade reach it.
-
-## Resulting finding
-
-- **F-01 (High)** — finished grade is static `preserved` for produce/canning; see `findings-and-fixes.md`. Fix should consume the persisted source grade (graded-lot `grade` or `harvestGradeForCrop`) as a ceiling, mirroring the flower branch at `value-added-processing.ts:1120-1128`.
-
-## Limits
-
-- No runtime probe; whether a specific seed yields a graded potato lot before canning was not executed.
+- F-06 (Medium): crop batches can inherit unrelated herd withdrawals.
+- The postharvest value premium flows into the finished lot's book value but not into the flat canning register price. That is a design consequence of the current price register, not a separate defect.
+- The 7-day window described in the prompt is the capacity-ledger window, not a raw-lot age gate; the graded-lot shelf life is the actual intake gate.

@@ -1,40 +1,41 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Stage verdict: Fully functional** (technical support only; runtime not re-probed).
+**Verdict: Fully functional (source-verified; runtime not re-probed).**
 
-The agent can see every field of the worker record before acting. No hidden-state lookup is required for id, role, skill, fatigue, certifications, spend limit, specialty, duties, quality, reliability or review discipline.
+Goal: an agent can see worker ids, roles, skills, certifications, spend limits, duties, quality, reliability and review discipline without hidden-state lookups, and can orient from read-only tools in any phase.
 
-## Public surface and availability
+## Public surface traced
 
-| Tool / action | Registration | Phase / availability | Schema source |
-|---|---|---|---|
-| `get_hire_market` | `src/farmbench/tools/registry/labor.ts:883` (`laborToolEntries`, spread once via `registry.ts:190`) | `*`; hand-written closed schema with `seasonPhase`, `season_phase`, `index`, `dry_run` | hand-written |
-| `get_worker_performance` | `src/farmbench/tools/registry/labor-performance.ts:111` (`laborPerformanceToolEntries`, spread once via `registry.ts:192`) | `*`; `readOnly: true`; generated schema, `worker_id`/`workerId` | `input-schema-fallbacks.json` → `fallbackArgKeysFor` |
-| `manage_workforce action=gaps` | `src/farmbench/tools/registry/workforce.ts:33` (single `manage_workforce` entry, `order: 98.1`) | `M/A/E`; no availability predicate (always registered); generated schema admits `action`, `verb` | `input-schema-fallbacks.json` → `fallbackArgKeysFor` |
-| observation `readiness` | `src/farmbench/engine/observe.ts:3337` built at `:4625`; assembled by `src/farmbench/engine/observe-views.ts:4571-4759` | every provider round via `buildObservation` | n/a (read view) |
-
-Duplicate-registration check: `TOOL_BY_NAME` is a frozen index that throws on duplicates at module load (`src/farmbench/tools/registry.ts:908`), and `laborTrainingToolEntries` is nested inside `laborToolEntries` (`labor.ts:2261`) rather than registered again at the root. Source-verified: no shadow or placeholder entry for any of the three tool names; all are `providerVisibleTools()` (no `placeholder: true`).
-
-## Evidence matrix
-
-| Gate | Verdict | Evidence (class) |
-|---|---|---|
-| Exposed | Pass | exactly one registry entry each; phase/domain correct; provider-visible; schemas admit the no-arg reads and `action` verb **source-verified** |
-| Reachable | Pass | no employed-worker gate on reads; `gaps` is a pure read of `standingDutiesFor`/`standingDutyAlerts`; `crewHint` from `crewStrategyHint` names `hire_worker` on an empty farm **source-verified** (`observe.ts:4379`, `labor.ts:41`) |
-| Executed | Pass | handlers are pure projections; dispatcher admits in all phases (`dispatcher.ts#invokeToolCore`) **source-verified** |
-| Effective | Pass | publishes state truth; no mutation, so no variable to change **source-verified** |
-| Observable/recoverable | Pass | `readiness.crew` carries role, skill, fatigue, `certifications`, `certAttempts`, `nextAttemptDay`, `spendLimitCents`, `qualifiedOperations`, `specialty`, `dutyCount`, `overdueDutyIds`, `dutyStatus`, `standingDuties[]` with `enablingTool`, `lastHoursWorked`, `payAccruedCents`, `withheldPayCents`, `performance`, `noShowProb`, `reviewThreshold`, `autoVerify`, `taskReviewScore` **source-verified** (`observe-views.ts:4691-4758`; interface `observe.ts:1767-1860`) |
-| Settled/durable | Pass (n/a) | read-only view; no posting **source-verified** |
-| Repeatable/economical | Pass | all reads idempotent, no cash effect **source-verified** |
+| Tool / action | Phase | Registration | Availability predicate | Handler | Read model |
+|---|---|---|---|---|---|
+| `get_hire_market` | `*` | `src/farmbench/tools/registry/labor.ts#laborToolEntries` (order 47.2) | none (phase `*`, read-only) | inline invoke → `hireMarketPoolSize` / `hireMarketCandidate` / `hiringCostCents` | candidate `index`, `skill`, `reliabilityScore`, `wageAskCents`, `hiringCostCents`; `poolSize`, `surgeMultiplier`, `weekIndex` |
+| `get_worker_performance` | `*` | `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` (order 49.54) | none (read-only) | `workerPerformanceReport`, `delegationQuality`, `failedReviewWithholdingCents`, `injuryRiskFor` | score/tier/morale band/resignation risk/tasks/coaching/warning/rework/incident/reliability; `delegationQuality`; `reviewThreshold`, `autoVerify`; `failedReviewTaskIds`; `reviewWithheldCents` |
+| `manage_workforce action=gaps` | `M/A/E` | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` (order 98.1) | none (phase only) | `standingDutiesFor`, `standingDutyAlerts` | duty id/task/assignees/interval/lastDoneDay, completion count, overdue ids |
+| `get_action_capacity` | `*` | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | none | `dutyHoursReservedForState`, `choreHoursByOperatorForState`, `ownerHoursForState` | `crewHours`, `dutyHoursReserved`, `choreHoursReserved`, `schedulableCrew`, `bindableCrew` |
+| `get_org_chart` / `get_task_queue` / `get_delegation_status` | `*` | `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | none (read-only) | `orgChart`, `delegationView` | supervisor tree, task lifecycle triples (id, kind, status, managerId, reviewState) |
+| observation `readiness` view | via `get_observation` | `src/farmbench/engine/observe.ts#buildObservation` | build always | `observe-views.ts` crew builder (≈7045–7250) | per hand: `workerId`, `role`, `skill`, `fatigue`, `certifications`, `certAttempts`, `nextAttemptDay`, `certExamPassProbabilities`, `spendLimitCents`, `specialty`, `stockChoresQualified`, `qualifiedOperations`, `performance`, `resignationRisk`, `morale`, `dutyCount`, `overdueDutyIds`, `standingDuties` (with `dueDay` + `enablingTool`), `dutyStatus`, `managerId`, `directReports`, `reviewThreshold`, `autoVerify`, `taskReviewScore`, `ppeEligible/ppeFactor`, `noShowProb`, `hourlyWageCents`, `shiftHours`, `hoursUsedToday` |
 
 ## Trace
 
-- **Handler → engine:** `get_hire_market` calls `hireMarketPoolSize` (`labour-management.ts:613`) and `hireMarketCandidate` (`:711`) with seed `context.seed`, season phase and week index, returning seeded `skill`, `reliabilityScore`, `wageAskCents` (`labor.ts:917-937`). `get_worker_performance` calls `workerPerformanceReport` (`worker-performance.ts:368`) and `delegationQuality` (`:62`), plus `failedReviewWithholdingCents` (`labor.ts:477`), exposing `failedReviewTaskIds` and `enablingTool: 'verify_task'` when a review is outstanding (`labor-performance.ts:126-146`). `gaps` maps `standingDutiesFor(state).duties` and `standingDutyAlerts(state).map(a => a.id)` (`workforce.ts:217`, `:855`).
-- **Persisted state / invariants:** worker records live on `state.labour.workers`; worker record extensions on `state.workerSeams`; rosters on `state.extendedSystems.standingDuties` and `.sprayStandingDuties` (`workforce.ts:185-191`). `assertStandingDutiesState` checks caps, unique duty/completion ids, valid task/interval/day and known specialty/non-negative authority counters (`invariants-extra.ts:1744-1800`), invoked from `state/invariants.ts:156` inside `assertStateInvariants`.
-- **Observation/alert:** `crewHint` and per-duty `enablingTool: 'manage_workforce'` are published; `standingDutyAlerts` returns `rosters:<dutyId>` events with `enablingTool: 'manage_workforce'` (`workforce.ts:871-877`).
-- **Settlement:** none in this stage; `get_worker_performance` reports `reviewWithheldCents` as an already-settled escrow figure (`labor.ts:477`), not a new posting.
+- **Exposed.** Each tool has exactly one `TOOL_REGISTRY` entry; `TOOL_BY_NAME` is a frozen index that throws on duplicate registration (`src/farmbench/tools/registry.ts`), and no duplicate names were found for these entries (verified by exporting the schema table: each name appears once). Phases match the prompt: `get_hire_market`/`get_worker_performance` are `*`; `manage_workforce` is `M/A/E`. None is a placeholder (`placeholder` flag absent), so `providerVisibleTools` admits them.
+- **Reachable.** None of these four read paths carries a `prerequisite` or `available` predicate, so they are callable on the opening state (domains `farm`, `livestock`, `machinery`, `storage`, day 1 morning). The observation `readiness` view is built unconditionally by `buildObservation`.
+- **Executed.** Read-only handlers project engine helpers; no state edit, no caller-supplied economics: `get_hire_market` ignores a caller `seasonPhase` and derives it from `onboardingPhaseForDay(state.clock.day)` (`ignoredArgs` echo).
+- **Effective.** `certifications`, `specialty`, `spendLimitCents`, `duty*`, `performance`, `resignationRisk`, `delegationQualityPct` are all read straight from persisted seams (`state.workerSeams`, `state.extendedSystems.standingDuties`, `state.taskAssignments`, `state.labour.workers`). `qualifiedOperations` is computed live by `operatorQualifiedForOperation`, so it matches dispatch rather than a second rule set.
+- **Observable and recoverable.** `reviewBacklog` lists critical unreviewed task ids; `overdueDutyIds` and `standingDuties[].enablingTool` point at `manage_workforce`; `failedReviewTaskIds` carries `enablingTool: 'verify_task'`; capacity publishes `dutyHoursReserved` before the agent books more.
+- **Settled and durable.** Worker seams are persisted on `FarmState` and validated by `assertWorkerSeams`-family checks (`src/farmbench/engine/state/invariants-foundation.ts` — `reliabilityScore`/`performanceScore` in `[0,1]`, non-negative counters) and `assertStandingDutiesState` (`invariants-extra.ts`, registered in `invariants.ts` as domain `standing duties`).
+- **Repeatable.** Pure reads; no idempotency surface.
 
-## Notes / limitations
+## Evidence matrix
 
-- The committed provider-schema artifact `docs/reference/tools/labor-4.json` shows `get_worker_performance`-style generated surfaces are narrow; however `worker_id` survives the description filter and is mirrored to `workerId` by `normalizeToolArgKeys` (`registry-types.ts:288`, dispatcher `:1361`), so the read is expressible. **committed-artifact + source-verified**.
-- No runtime probe: the readiness view was not observed in a live 365-day session.
+| Claim | Symbol | Evidence class |
+|---|---|---|
+| Hire market is seeded and readable in every phase | `laborToolEntries` order 47.2, `hireMarketPoolSize`, `hireMarketCandidate` | source-verified |
+| Worker performance separates quality / reliability / review discipline | `worker-performance.ts#performanceScore`, `delegationQuality`, `task-assignments.ts#reliabilityScoreFor` | source-verified |
+| Roster gaps and overdue duties are visible | `workforce.ts#standingDutiesFor`, `standingDutyAlerts` | source-verified |
+| Observation readiness exposes specialty, certs, spend limit, duties | `observe-views.ts` crew builder; `observe.ts#CrewReadinessObservation` | source-verified |
+| No hidden-state lookup needed for identity/role/skill | `src/farmbench/tools/registry.ts#availableToolsForState` (no prerequisite) | source-verified |
+
+## Verification
+
+No stage blockers. Anchor table: [verification.md](verification.md).
+

@@ -1,78 +1,99 @@
-# Findings and fixes — collateral and lien release
+# Findings and fixes
 
-Re-derived source-first from the current `src/` tree. Prior report in this folder (`04d291f4c`) is a historical lead only. Evidence classes: **S** = source-verified, **H** = historical, **not re-probed** for runtime.
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/finance-07-collateral-lien.md`.
+Evidence class: `source-verified` for all items below. No runtime probe was executed.
 
-Severity keys: Critical (core-loop blocker / corruption / mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/doc/helper drift).
+## Open findings
 
-## Severity summary
+### LIEN-05 — High: term-loan refinance orphans the collateral-secured binding, making the lien unreleasable
 
-| ID | Severity | Title | Evidence |
-|---|---|---|---|
-| F-01 | **High** | `no_collateral_sale_without_consent` covenant has no writer and can never breach | S |
-| F-02 | **Medium** | Livestock counted as eligible collateral but cannot be pledged through `pledge_collateral` | S |
-| F-03 | **Medium** | `request_credit` pending-pledge path bypasses the warehouse-receipt eligibility gate | S |
-| F-04 | **Low** | Alias tool names lack explicit per-tool fallback argument keys | S |
-| F-05 | **Low** | `whatIf` lender/credit readouts publish caller-influenced top-level fields (disclosed by `basis`) | S |
-| F-06 | **Informational** | Sale-outlet enumeration is informational; no new mint path found (LIEN-03) | S |
+- **Evidence:** `pledge_collateral` records `collateral_secured:<collateralId>:<loanId>` (`src/farmbench/engine/lender.ts#recordCollateralPledge`, lines ~680-702). `refinance_loan` (`src/farmbench/tools/registry/finance.ts:800`) replaces the loan with `<loanId>-refi-<n>` and never rewrites the marker. `pay_off_lien` (`src/farmbench/tools/registry/finance-credit.ts:1211-1340`) resolves the bound id, finds no `securedLoan`, checks `termLoanRepaidKey(<oldId>)`, and returns `PAYOFF_REQUIRED` with `enablingTool: 'repay_term_loan'`. Repaying the replacement loan sets `term_loan_repaid:<replacementId>`, never `<oldId>`. `repay_term_loan(<oldId>)` returns `UNKNOWN_LOAN`.
+- **Effect:** a pledged asset whose term loan is refinanced can never obtain a payoff artifact or release. Its sale is blocked forever (`SALE_REQUIRES_LIEN_RELEASE`), which breaks the loan payoff → release → sell loop.
+- **Fix:** add `rebindCollateralSecuredLoan(applications, oldLoanId, newLoanId)` in `src/farmbench/engine/lender.ts` and call it from the `refinance_loan` handler in `src/farmbench/tools/registry/finance.ts` when composing the replacement state. Alternatively make `collateralSecuredLoanId` resolve a `-refi-` chain; the explicit rewrite is safer. Also handle a replacement loan in `pay_off_lien` by following the refinance chain before returning `PAYOFF_REQUIRED`.
+- **Positive regression:** pledge a lot against loan `L`; refinance `L` to `L-refi-1`; repay `L-refi-1`; `pay_off_lien` returns `OK`, `release_lien` returns `OK`, and the lot sale is no longer `SALE_REQUIRES_LIEN_RELEASE`.
+- **Negative regression:** pledge against `L`; refinance to `L-refi-1` and do **not** repay it; `pay_off_lien`/`release_lien` must still refuse with `PAYOFF_REQUIRED` and the lot must remain blocked.
 
-Critical 0 · High 1 · Medium 2 · Low 2 · Informational 1.
+### LIEN-06 — Medium: lien release is permanent and the same asset cannot be re-pledged
 
----
+- **Evidence:** `recordLienRelease` adds `lien_release:<id>` but never removes `collateral_pledge:<id>` (`lender.ts:862-885`). `recordCollateralPledge` early-returns while `isCollateralPledged` is true (`lender.ts:680-702`), and `hasLienRelease` remains true forever (`lender.ts:887`). `deriveCollateralFunds` skips released ids (`:841-860`), so a second pledge contributes no headroom while reporting `alreadyPledged: true`.
+- **Effect:** in a second season the same asset cannot be re-encumbered. Its sale consent is also permanent, so a subsequent pledge never actually blocks a sale.
+- **Fix:** define the pledge lifetime explicitly. In `recordCollateralPledge`, when an existing `lien_release:<id>` is present, clear `lien_release:<id>`, `lender_payoff:<id>` and the stale `collateral_secured:<id>:*` marker and write a fresh pledge; expose a single `rebindCollateral` helper. Add an invariant that a live `collateral_pledge` and `lien_release` pair cannot both authorise a sale unless the release was recorded for the current pledge cycle.
+- **Positive regression:** pledge → pay off → release → pledge again: `get_lender_status` shows the asset pledged with headroom, and a sale attempt is refused until the new release.
+- **Negative regression:** after release and without a new pledge, the asset sale is allowed and `collateral_value:<id>` is not counted in headroom.
 
-## F-01 — High [source-verified] — the seventh covenant can never breach
+### LIEN-07 — Medium: `no_collateral_sale_without_consent` covenant has no live writer
 
-- **Where:** `src/farmbench/engine/lender.ts#LENDER_COVENANTS:83` publishes `no_collateral_sale_without_consent`; `covenantInputsFromState:1062–1066` reads `hasCovenantMarker(applications, COVENANT_COLLATERAL_SALE_MARKER, year)`; `covenantResults:525–529` reports its breach. `src/farmbench/engine/covenant-markers.ts#withCovenantMarker:68` is the only writer of year-scoped covenant markers, and its only call site is `src/farmbench/tools/registry/finance.ts:467` for `COVENANT_NEW_DEBT_MARKER`. A repo-wide search for the literal `collateral_sold_without_consent` finds only its declaration (`covenant-markers.ts:32`), a read (`finance.ts:446`, `lender.ts:1064`) and an invariant prefix check (`invariants-extra.ts:1966`). No code writes `collateral_sold_without_consent:<year>`.
-- **Why:** the covenant is advertised in `LENDER_COVENANTS` and published to the agent in `get_lender_status.covenants`/`lenderObservation.enforcementActive`, but it is structurally always green. An agent relying on it to detect unconsented collateral sales gets a false all-clear — a major compliance/observability gap. The prior LIEN-A fix correctly removed the marker from *refused* sale branches but left no writer of any kind.
-- **Exact fix:** either (a) add a single authoritative writer `withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER)` in the **completed** unconsented-sale path if such an outlet exists, and clear it on `recordLienRelease` (already done at `lender.ts:807–811`); or (b) if the sale guard makes a completed unconsented sale unreachable by design, remove `'no_collateral_sale_without_consent'` from `LENDER_COVENANTS` and document that this constraint is enforced by `lienSaleGuard`, and drop its read branch from `covenantResults`/`covenantInputsFromState` so the readout is honest. Do not reintroduce the marker on a refused sale.
-- **Positive regression:** with option (a), a deliberately unconsented completed sale of a pledged asset produces `covenant_breach_open:<year>:no_collateral_sale_without_consent`, is priced once at day 306, and a subsequent `release_lien` clears the marker so the next year is clean. With option (b), `get_lender_status.covenants` contains exactly six names and no permanently-green seventh row.
-- **Negative regression:** a sale refused by `lienSaleGuard` leaves `programsState.applications` byte-identical (no marker) in both options; a pledged asset still cannot be sold until payoff + release.
+- **Evidence:** `COVENANT_COLLATERAL_SALE_MARKER` is defined (`src/farmbench/engine/covenant-markers.ts:31`), read by `covenantInputsFromState` (`lender.ts:1165`) and `borrow_operating_line` (`finance.ts:459`), and cleared by `recordLienRelease` (`lender.ts:877`), but the only `withCovenantMarker` writer in `src/` is `finance.ts:484` for `COVENANT_NEW_DEBT_MARKER`. The `no_collateral_sale_without_consent` covenant therefore always observes `false`.
+- **Effect:** one of the seven published covenants can never breach; the readout advertises enforcement that does not exist.
+- **Fix:** either wire a live writer (record `covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, year)` from the sale path when a collateral sale proceeds without a recorded consent or through a disposal bypass such as LIEN-12) or remove the covenant from `LENDER_COVENANTS`. Wiring is preferable as a defence-in-depth backstop; keep the clear-on-release path.
+- **Positive regression:** force a sale/disposal of a pledged id without a consent marker; the next `covenantResults` reports `no_collateral_sale_without_consent` breached and day 306 prices a waiver.
+- **Negative regression:** a clean seasonal sale with a recorded `lien_release` leaves the covenant clean.
 
-## F-02 — Medium [source-verified] — livestock eligible but not pledgeable
+### LIEN-08 — Medium: cure-by deadline and open breach list are hidden after the day-306 check
 
-- **Where:** `src/farmbench/engine/lender.ts#eligibleCollateralFromState:260–265` adds `livestockWithIdCents` (herds with `animalTag`) to `eligibleCollateralCents`, which `borrowingBaseFromState:314` uses. The only public pledge opener, `src/farmbench/tools/registry/finance-credit.ts#pledge_collateral:830–845`, resolves ids through `lender.ts#resolveCollateralValueCents:706–741`, which searches machines (`machineId`/`equipmentId`), structures (`id`) and inventory lots (`id`) only — no herd lookup. A herd id therefore returns `UNKNOWN_COLLATERAL`.
-- **Why:** the borrowing base advertises livestock collateral, but the agent cannot record, lock or release a livestock pledge, so the advertised eligibility line is dead as an instrument action and livestock sales carry no lien gate.
-- **Exact fix:** extend `resolveCollateralValueCents` to resolve a real herd id from `state.livestock` (bounded, non-negative `herd.valueCents`, requiring `animalTag`), then add a livestock sale guard call (e.g. reuse `lienSaleGuard(applications, herdId)` in the live-animal/cull/processor outlet in `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`) so a pledged herd is blocked until payoff + release. If livestock pledging is intentionally out of scope, remove `livestockWithIdCents` from `eligibleCollateralCents`/`eligibleCollateralFromState` and its documentation so the advertised base matches the pledgeable set.
-- **Positive regression:** `pledge_collateral` with a real, tagged herd id returns `OK`, records `collateral_pledge:<herdId>`, raises headroom by 60% of its value, and a live sale of that herd returns `SALE_REQUIRES_LIEN_RELEASE` until `pay_off_lien` → `release_lien`.
-- **Negative regression:** an unknown herd id or an untagged herd still returns `UNKNOWN_COLLATERAL`/`INELIGIBLE_COLLATERAL` and posts nothing; an unpledged herd sale is unaffected.
+- **Evidence:** `lender.ts:1308` persists `LENDER_CURE_BY_PREFIX:<year>:313` and only the one-off `COVENANT_WAIVER` notice carries the date (`:1326`). `get_lender_status` (`finance.ts:1572-1860`) publishes `covenants`, `covenantBreached`, `enforcementActive` and `nextCovenantCheckDay: 306` but no cure day and no comment list. `upcomingNamedDeadlines` (`finance.ts:257`) and `namedDeadlines` (`observe-alerts.ts:1298`) add no `lender:cure` deadline.
+- **Effect:** an agent that misses the notice cannot discover the day-313 default deadline; violation of the "next deadline must be visible" gate.
+- **Fix:** compute `cureByDay` in `get_lender_status` from `LENDER_CURE_BY_PREFIX` for the current year, publish `cureByDay`, `openBreachCovenants`, `waiverFeeCents` and `defaultImminent`; add a `lender:cure` item to `namedDeadlines` and `upcomingNamedDeadlines` while the cure marker is live.
+- **Positive regression:** breach at day 306; `get_lender_status` returns `cureByDay: 313` and `openBreachCovenants` lists the covenant; `get_upcoming_obligations` includes `lender:cure`.
+- **Negative regression:** clean year returns `cureByDay: null` and no `lender:cure` deadline.
 
-## F-03 — Medium [source-verified] — `request_credit` pending pledge bypasses the warehouse-receipt gate
+### LIEN-09 — Low: warehouse receipt is free and accepts any inventory lot
 
-- **Where:** `src/farmbench/tools/registry/finance-credit.ts:492–514` accepts a caller-supplied `collateralId` and calls `recordPendingPledge` with only a blank-id check; `src/farmbench/engine/finance.ts:998–1015` converts that pending pledge into a live `collateral_pledge:` marker at disbursement without calling `hasWarehouseReceipt` or `resolveCollateralValueCents`. The canonical opener enforces both (`finance-credit.ts:808–845`; `lender.ts#hasWarehouseReceipt:169`).
-- **Why:** a stored lot can be pledged without a state-recorded warehouse receipt by using `request_credit` instead of `pledge_collateral`. No value funds key is created (`deriveCollateralFunds` resolves null), so headroom is not inflated, but the lot becomes unsellable with a lien the agent did not intentionally open, and the current receipt-gate remediation is inconsistent across the two writers.
-- **Exact fix:** in `request_credit`, before `recordPendingPledge`, apply the same gate as `pledge_collateral`: reject a stored lot without `hasWarehouseReceipt` with `INELIGIBLE_COLLATERAL` + `enablingTool: record_warehouse_receipt`, and reject any id for which `resolveCollateralValueCents` returns null with `UNKNOWN_COLLATERAL`. Alternatively, make `recordPendingPledge` itself validate against state. Add a defensive re-check in `engine/finance.ts:998–1015` before writing the live pledge.
-- **Positive regression:** `request_credit` with a receipted lot id records a pending pledge that becomes a live pledge at disbursement and raises headroom; `pledge_collateral` and `request_credit` agree on the same collateral set.
-- **Negative regression:** `request_credit` with an un-receipted stored lot or a fabricated id is rejected with unchanged state and no pending-pledge marker; a later sale of that lot is not blocked.
+- **Evidence:** `recordWarehouseReceipt` (`lender.ts:181-206`) checks only that the lot exists; it does not restrict to stored grain and charges no fee. `eligibleCollateralFromState` labels the sum `grainWithReceiptsCents` (`:258`) and includes every receipted lot via `collateralOutletLotDecision`.
+- **Effect:** processed goods, eggs and fish can pass the "stored grain" receipt gate and pad the borrowing base; the gate is a free formality.
+- **Fix:** restrict `recordWarehouseReceipt` to a published stored-grain/commodity product set (e.g. via the crop product definition or a grain-unit check) and/or price a receipt filing; update the label `grainWithReceiptsCents` to reflect allowed products.
+- **Positive regression:** a grain lot with a receipt is eligible; a finished-good/egg/fish lot is refused (`INELIGIBLE_COLLATERAL`).
+- **Negative regression:** a receipted grain lot still counts once and a stored lot without a receipt remains ineligible.
 
-## F-04 — Low [source-verified] — alias tool names lack explicit fallback argument keys
+### LIEN-10 — Low: non-finite covenant `observed` values reach the tool payload
 
-- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:297` has no entries for `record_collateral_pledge` or `record_lien_release`; `#fallbackArgKeysFor:1401` falls back to `['action']` plus `COMMON_TOOL_ARG_KEYS`. `collateralId`/`collateral_id` survive only because they are in `#V3_HANDLER_ARG_KEYS:1074–1075` merged into `#COMMON_TOOL_ARG_KEYS:1199`.
-- **Why:** today the aliases still admit the handler's id keys, so this is drift, not a live break; a future narrowing of `COMMON_TOOL_ARG_KEYS` would silently drop them (prompt caveat LIEN-04 / prior LIEN-C).
-- **Exact fix:** add `record_collateral_pledge: ['collateralId','collateral_id','loanId','loan_id']` and `record_lien_release: ['collateralId','collateral_id']` to `TOOL_ARG_KEYS_BY_NAME` (or to a `FINANCE_CREDIT_HANDLER_ARG_KEYS` map included in `HANDLER_ARG_KEY_MAPS:282`), mirroring the canonical entries.
-- **Positive regression:** the provider schemas for both aliases declare `collateralId`/`collateral_id`; dispatch accepts either spelling and forwards to the canonical handler.
-- **Negative regression:** an unrelated key (e.g. `collateralValueCents`) is not silently admitted as a new alias argument without an explicit echoed-ignore contract.
+- **Evidence:** `covenantResults` (`lender.ts:509-566`) sets `observed: Number.POSITIVE_INFINITY` for `min_current_ratio` when `currentLiabilitiesCents <= 0` and for `max_debt_to_nav` when `navCents <= 0`. `get_lender_status` returns `covenants: results` at `finance.ts:1749`. JSON serialisation converts Infinity to `null`; `canonicalHash` throws on non-finite numbers (`src/farmbench/core/canonical.ts:140`).
+- **Effect:** a normal opening state can produce a non-JSON-safe `observed` value and an audit-hash hazard.
+- **Fix:** in `covenantResults`, represent an unbounded ratio as `null` plus an explicit `unbounded: true` flag (or a bounded sentinel) before the result leaves the engine; keep the breached boolean as the authority.
+- **Positive regression:** opening state with zero liabilities returns `observed: null`, `unbounded: true`, `breached: false`; the payload serialises and hashes.
+- **Negative regression:** a finite ratio retains its numeric `observed` and threshold comparison.
 
-## F-05 — Low [source-verified] — `whatIf` readouts publish caller-influenced top-level fields
+### LIEN-11 — Low: `pledge_collateral` echoes an ignored invalid `loanId` in success data
 
-- **Where:** `src/farmbench/tools/registry/finance.ts#get_lender_status:1500`: with `whatIf === true`, top-level `borrowingBaseCents`, `covenantBreached`, `standingBand`, `rating`, `lineLimit`, `rollover`, `reviewWindowOpen` and `enforcementActive` derive from caller overrides (`:1552–1635`) while the tool publishes `basis: 'hypothetical'` (`:1700`) and a separate `recorded` block. `get_credit_status:1262` similarly publishes caller-influenced top-level `rating`/`product`/`amountCents`/decision under `whatIf` (`:1342–1358`, `:1414–1418`) without a top-level `basis` label. Top-level `rateBps` is **not** caller-influenced in either tool (`:1750` and `:1425` use persisted/authoritative values).
-- **Why:** a provider that reads top-level fields without checking `basis` can mistake a hypothetical for recorded state — material but disclosed in `get_lender_status`; underexposed in `get_credit_status`.
-- **Exact fix:** add `basis: whatIf ? 'hypothetical' : 'recorded'` to the `get_credit_status` data block and namespace its caller-influenced top-level decision fields under `hypothetical`/`whatIf` (mirroring `get_lender_status`), leaving `rateBps`, `authoritativeProduct` and `authoritativeRating` authoritative. No change is needed to `get_lender_status.rateBps`.
-- **Positive regression:** both read tools publish `basis`; with `whatIf: false`, every caller-supplied rate/rating/deadline key appears in `ignoredArgs` and top-level terms equal the `recorded` block.
-- **Negative regression:** with `whatIf: true`, the recorded rate/rating remains readable and unchanged; the caller-influenced fields are confined to the hypothetical label.
+- **Evidence:** `finance-credit.ts:974-1079`. When `loanId` does not name an existing term loan, `securedLoanId` is `''`, `ignoredArgs` includes `loanId`, yet the success data still spreads `...(loanId.length > 0 ? { loanId } : {})`.
+- **Effect:** a caller may believe the pledge is bound to that loan; binding is absent.
+- **Fix:** return `appliedLoanId: securedLoanId || null` instead of the raw `loanId`, and keep `loanId` only in `ignoredArgs` when it was not applied.
+- **Positive regression:** invalid `loanId` → `ignoredArgs` contains it, data has `appliedLoanId: null`; valid loan → `appliedLoanId: <id>`.
+- **Negative regression:** a valid binding still persists `collateral_secured` and blocks release until payoff.
 
-## F-06 — Informational [source-verified] — outlet enumeration (LIEN-03)
+### LIEN-12 — Low: contaminated egg disposal bypasses the lien guard
 
-The 22 enumerated lien call sites (stage 3) are informational evidence of coverage; no new money-mint path was found. `src/farmbench/engine/transaction-friction.ts#LIEN_LOCK_MODE` stays `memo_only` and explicitly notes `lienSaleGuard` handles sales, so no second hard lock is applied. No fix; keep the enumeration as a regression inventory.
+- **Evidence:** `disposeContaminatedEggs` (`src/farmbench/engine/food-safety.ts:846-910`) removes the lot without `lienSaleStatusForLot`. `record_warehouse_receipt` currently accepts an eggs lot (LIEN-09), so a pledged egg lot can be destroyed.
+- **Fix:** add a `lienSaleStatusForLot(state, lotId)` check at the top of `disposeContaminatedEggs` and return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool`.
+- **Positive regression:** pledged contaminated egg lot → refusal with the lien code; `pay_off_lien` → `release_lien` → disposal succeeds.
+- **Negative regression:** unpledged contaminated egg lot still disposes at the posted cost.
 
----
+### LIEN-13 — Low: refused/contaminated lot returns generic `UNKNOWN_COLLATERAL`
 
-## Resolved since prior audit
+- **Evidence:** `pledge_collateral` (`finance-credit.ts:1018`) returns `UNKNOWN_COLLATERAL` when `resolveCollateralValueCents` is null, which includes a lot refused by `collateralOutletLotDecision` (`lender.ts:208`) as well as a non-existent id.
+- **Effect:** the reason blames a missing asset instead of the specific disposal/hold code.
+- **Fix:** call `collateralOutletLotDecision` in the handler for stored lots and surface its disposal `code` as `INELIGIBLE_COLLATERAL` with the enabling tool, reserving `UNKNOWN_COLLATERAL` for ids that do not resolve at all.
+- **Positive regression:** food-safety-held lot → `INELIGIBLE_COLLATERAL` with the disposal code; unknown id → `UNKNOWN_COLLATERAL`.
+- **Negative regression:** a clean lot pledges normally.
 
-All items below were checked against current source and are **not** re-reported as open.
+### LIEN-14 — Low: collateral markers carry no date
 
-- **LIEN-A (prior report folder, High)** — "a refused sale records a covenant breach": resolved. No sale-outlet refusal calls `withCovenantMarker(COVENANT_COLLATERAL_SALE_MARKER)`; `withCovenantMarker` is only called at `finance.ts:467` for the new-debt marker on a completed draw. Each representative refusal returns `state` unchanged (`structures.ts:236`, `machinery.ts:1495`, `market-channels.ts:818`). **Side effect:** the removal left no writer at all, which is now F-01.
-- **LIEN-B (prior report folder, Medium)** — "covenant markers are permanent": resolved. `covenant-markers.ts#covenantMarkerKey:35` scopes markers per crop year, `hasCovenantMarker:40` reads the year-scoped key, and `lender.ts#recordLienRelease:807–811` clears the collateral-sale marker on release; `checkLenderCovenants:1109–1127` clears cured markers and resets the spread step-up.
-- **LIEN-01 (prompt note)** — canonical `pledge_collateral`/`release_lien`/`get_lender_status` schemas admit handler-read aliases: resolved; `input-schema-fallbacks.ts#CROSS_CUTTING_HANDLER_ARG_KEYS:124` + `#V3_HANDLER_ARG_KEYS:1029` carry `loanId`/`loan_id`, `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `consent`, the three RMA deadline labels, and `collateralId`/`collateral_id`. Aliases are distinct registered names forwarding through `finance-credit.ts#creditAliasInvoke:98`.
-- **LIEN-02 (prompt note)** — "caller-influenced top-level `rateBps`": resolved for `rateBps` specifically. `get_lender_status` top-level `rateBps` (`finance.ts:1750`) uses `persistedRating`; `get_credit_status` top-level `rateBps` (`1425`) uses authoritative values; caller ratings are confined to `hypothetical` with `basis: 'hypothetical'`. The remaining (disclosed) top-level whatIf fields are F-05.
-- **LIEN-03 (prompt note)** — sale-outlet enumeration informational; confirmed as F-06, no new mint path.
-- **Warehouse-receipt gate (new in current notes)** — `lender.ts#hasWarehouseReceipt:169`, `#warehouseReceiptKey:164`, `#recordWarehouseReceipt:178`, `#eligibleCollateralFromState:242–248` and `#resolveCollateralValueCents:730` are present and live; the enabling tool is registered (`finance-credit.ts:1362`). Verified present, not re-reported.
-- **LIEN-04 (prompt note)** — alias fallback arg keys: still open as F-04 (Low).
+- **Evidence:** `recordCollateralPledge` and `recordLienRelease` persist only prefixed ids (`lender.ts:680-702`, `:862-885`); `get_lender_status` and `lenderObservation` expose no pledge or release date.
+- **Fix:** add a year-and-day marker (e.g. `collateral_pledged_at:<id>:<year>:<day>` and `lien_released_at:<id>:<year>:<day>`), teach the invariant validator about the format, and include the dates in `pledgedCollateral` and `lenderObservation`.
+- **Positive regression:** after a pledge the readout returns `pledgedAt: {yearIndex, day}`; after release it returns `releasedAt`.
+- **Negative regression:** an unpledged asset has no dated marker.
+
+### LIEN-15 — Low: `COVENANT_BREACH` alert code has no producer
+
+- **Evidence:** `observe-alerts.ts:5643` maps `COVENANT_BREACH` to `get_lender_status`, but no `code: 'COVENANT_BREACH'` notice is emitted anywhere in `src/farmbench/engine` (only `COVENANT_WAIVER` and `COVENANT_DEFAULT` at `lender.ts:1325`, `:1363`).
+- **Fix:** either emit a `COVENANT_BREACH` notice when a new breach is recorded in `checkLenderCovenants` (or at the day-275 pre-check), or remove the dead mapping from the alert table.
+- **Positive regression:** a new breach produces a `COVENANT_BREACH` notice with `enablingTool: get_lender_status` at most once per year/covenant.
+- **Negative regression:** a clean year produces no breach notice.
+
+## Prior-audit items re-checked (not open)
+
+- **LIEN-01 — resolved.** `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_collateral_pledge`, `record_lien_release` provider schemas admit `collateral_id`/`collateralId`, `loan_id`/`loanId` (static `TOOL_REGISTRY` introspection; `validateToolArgs` runs on `aliasExpandedSchema`).
+- **LIEN-02 — resolved.** `get_lender_status` top-level `rateBps` under `whatIf` uses `persistedRating`, not the caller rating (`finance.ts:1832-1838`); caller-influenced values are confined to `hypothetical`.
+- **LIEN-03 — informational.** Sale-outlet enumeration is recorded in [stage-3](stage-3-pricing-and-settlement-math.md); no new mint path was found.
+- **LIEN-04 — resolved.** `input-schema-fallbacks.json` now carries per-tool key lists for `record_collateral_pledge` and `record_lien_release` including `loanId`/`loan_id` and `collateralId`/`collateral_id`.
+

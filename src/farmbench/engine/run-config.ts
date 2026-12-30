@@ -26,6 +26,11 @@ export interface RunConfigSelection {
   readonly profileIds?: readonly string[];
   /** Calibrated extreme ids to arm; defaults to every calibrated extreme. */
   readonly enabledExtremePack?: readonly string[];
+  /**
+   * Seeded summer heat-spike draw; defaults on. Set false for a same-seed
+   * counterfactual with the spike cancelled.
+   */
+  readonly heatSpikeEnabled?: boolean;
   /** Opt in to advancing the reserved per-cell raster layers on grid ticks. */
   readonly enableReservedRasterKernels?: boolean;
   /** Opt in to deriving the NAV power availability bucket from power state. */
@@ -49,11 +54,19 @@ export interface RunConfigSelection {
     readonly campaignId: string;
     readonly startDay: number;
   };
+  /**
+   * Arms one calibrated major flood on a chosen day so a fixed-seed year can
+   * exercise the flood-recovery loop even when the 8% natural draw misses.
+   */
+  readonly floodScenario?: {
+    readonly startDay: number;
+  };
 }
 
 declare module './state/advanced-systems-state.ts' {
   interface RunConfigState {
     readonly enabledExtremePack?: readonly string[];
+    readonly heatSpikeEnabled?: boolean;
     readonly enableReservedRasterKernels?: boolean;
     readonly enablePowerAvailabilityBucket?: boolean;
     readonly liveHazardTriggersEnabled?: boolean;
@@ -72,6 +85,9 @@ declare module './state/advanced-systems-state.ts' {
     readonly weatherSeed?: string;
     readonly activeDisasterCampaign?: {
       readonly campaignId: string;
+      readonly startDay: number;
+    };
+    readonly activeFloodScenario?: {
       readonly startDay: number;
     };
   }
@@ -198,6 +214,20 @@ export const FALLBACK_OBSERVABILITY: Readonly<
   },
 };
 
+/** Validates a fixed-seed flood arm day against the 365-day horizon. */
+export function normalizeFloodScenario(input: { readonly startDay: number }): {
+  readonly startDay: number;
+} {
+  if (
+    !Number.isSafeInteger(input.startDay) ||
+    input.startDay < 1 ||
+    input.startDay > 365
+  ) {
+    throw new RangeError('floodScenario.startDay must be an integer in 1..365');
+  }
+  return { startDay: input.startDay };
+}
+
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
  * Unknown labels fail closed instead of silently falling back to a default.
@@ -244,6 +274,9 @@ export function resolveRunConfig(
     profileIds,
     enabledExtremePack:
       selection.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
+    ...(selection.heatSpikeEnabled === undefined
+      ? {}
+      : { heatSpikeEnabled: selection.heatSpikeEnabled }),
     ...(selection.enableReservedRasterKernels === true
       ? { enableReservedRasterKernels: true }
       : {}),
@@ -278,9 +311,12 @@ export function resolveRunConfig(
     ...(selection.shardParityCheckEnabled === true
       ? { shardParityCheckEnabled: true }
       : {}),
-    ...(selection.microclimateGridCouplingEnabled === true
-      ? { microclimateGridCouplingEnabled: true }
-      : {}),
+    ...(selection.microclimateGridCouplingEnabled === undefined
+      ? {}
+      : {
+          microclimateGridCouplingEnabled:
+            selection.microclimateGridCouplingEnabled,
+        }),
     ...(selection.variableRegimeEnabled === true ||
     selection.enableVariableRegime === true
       ? { variableRegimeEnabled: true }
@@ -288,6 +324,11 @@ export function resolveRunConfig(
     ...(selection.disasterCampaign === undefined
       ? {}
       : { activeDisasterCampaign: selection.disasterCampaign }),
+    ...(selection.floodScenario === undefined
+      ? {}
+      : {
+          activeFloodScenario: normalizeFloodScenario(selection.floodScenario),
+        }),
     // The run-config invariant bounds the stored multiplier to [0, 1]. Higher
     // tier multipliers are derived from `difficulty` by the event system.
     ...(shockMultiplier <= 1
@@ -358,7 +399,7 @@ export function shardParityCheckEnabledFor(config?: RunConfigState): boolean {
 export function microclimateGridCouplingEnabledFor(
   config?: RunConfigState,
 ): boolean {
-  return config?.microclimateGridCouplingEnabled === true;
+  return config?.microclimateGridCouplingEnabled !== false;
 }
 
 export function variableRegimeEnabledFor(config?: RunConfigState): boolean {
@@ -366,6 +407,11 @@ export function variableRegimeEnabledFor(config?: RunConfigState): boolean {
     config?.variableRegimeEnabled === true ||
     config?.enableVariableRegime === true
   );
+}
+
+/** Seeded summer heat-spike draw; on unless a caller explicitly disables it. */
+export function heatSpikeEnabledFor(config?: RunConfigState): boolean {
+  return config?.heatSpikeEnabled !== false;
 }
 
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */

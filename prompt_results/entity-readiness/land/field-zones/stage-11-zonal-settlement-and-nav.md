@@ -1,30 +1,62 @@
 # Stage 11 — Zonal settlement and NAV
 
-**Verdict: Partially functional** [source-verified].
+## Verdict
 
-`scoring.ts#cropAssetValues:1462-1494` calls `realism/zone-nav.ts#zoneCropValues` first and only falls back to `field.cropStand` when the zone path returns null, so live zone stands are the finer truth with no double count. `zoneCropValues` values each non-failed zone stand with `growingCropValueCents`/`perennialStandValueCents` × zone acres × grid quality factor; zone `yieldPotentialPct` is embedded once at `plantZone` (`crop-zones.ts:507-571`), so `fieldZonesYieldFactor` is deliberately **not** reapplied here (`:66-68` comment). `harvestZone` mints one lot per zone at a state-derived reference price (`crop-zones.ts:1384-1394`). `computeDetailedNav` (`scoring.ts:1922`) delegates to `computeNav` and reconciles to it (`:1918-1920`). Under `standard` absent zone keys, `zoneCropValues` returns null and `computeNav` is unchanged.
+**Partially functional.** Per-zone harvest settlement, the zone crop reader and the no-double-count
+fallback are live. The soil-quality NAV bucket reads only the field mean, so zoned ground's soil
+improvements do not reach NAV, and `fieldZonesYieldFactor`/`rollupZoneScalars` are readouts, not
+settlement inputs.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Live caller / gate | Evidence class |
+| Claim | Source symbol | Evidence class | Detail |
 |---|---|---|---|
-| Zone value first, no double count | `scoring.ts#cropAssetValues:1469-1474`, `zone-nav.ts#zoneCropValues:17-69` | `computeNav` via `collectRawSums` (`scoring.ts:809,1032`) | source-verified |
-| Per-zone yield/quality → lot | `crop-zones.ts#plantZone:507-571`, `#harvestZone:1310-1431`, `harvestToInventory` | `crop-zone-commit.ts:1062-1124` settles lot + zone history | source-verified |
-| Rolled-up scalars reach readers | `field-zones.ts#rollupZoneScalars:254`, `#fieldZonesYieldFactor:175` | only `describeFieldZones:554-555` (reader), not the lot/sale path | source-verified |
-| Detailed NAV reconciles | `scoring.ts#computeDetailedNav:1922`, `#assertNavBreakdownReconciles:1450` | `state/nav.ts#detailedNavSync` (state-model map) | source-verified |
-| Soil-quality NAV adjustment | `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE:406`, `environmentalQualityBreakdown:579-626` | `collectRawSums:823`, `computeNav:1032`; uses `field.soil` only | source-verified |
-| Standard bit-identical | `zone-nav.ts:23-33` null; `scoring.ts:1475-1494` field fallback | absent `zones` → field stand path unchanged | source-verified |
+| Per-zone crop NAV | `realism/zone-nav.ts#zoneCropValues` | source-verified | sums each live zone stand (`growingCropValueCents` / `perennialStandValueCents`), scaled by `gridQuality.qDayByZone` |
+| Called by scoring | `scoring.ts#cropAssetValues` (`:1586`) | source-verified | returns null for fields with no zone stands → field stand fallback (no double count) |
+| Detailed NAV | `scoring.ts#computeDetailedNav` | source-verified | attaches `zoneGrowingLines` from `zone-observability.ts#zoneGrowingLines` |
+| Zonal harvest settlement | `crop-zone-commit.ts#settleZonedHarvest` | source-verified | one `CommodityLot` per zone; moisture/grade/pest/contract helpers shared with whole-field |
+| Zone yield potential | `crop-zones.ts#plantZone` (`:526`) | source-verified | scales the stand's `yieldPotentialPerAcre` by `yieldPotentialPct/100`; no second weighting in zone NAV |
+| Scalar roll-up | `field-zones.ts#rollupZoneScalars` | source-verified | called by `describeFieldZones` (readout) |
+| Yield factor | `field-zones.ts#fieldZonesYieldFactor` | source-verified | called by `describeFieldZones` (readout); not a settlement multiplier |
+| Soil-quality NAV | `scoring.ts#environmentalQualityBreakdown` | source-verified | reads `field.soil` only; ignores `field.zoneSoils` |
+| Standard fallback | `realism/zone-nav.ts#zoneCropValues` | source-verified | returns `null` when `field.zones` absent or no live zone stands |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool + schema.** `get_field_status`, `get_management_zones`, `get_observation` (NAV basis), `sell_product`/contract tools for the resulting lots; sale outlets apply grading/quality gates uniformly (`crops.md#Valuation and moisture`, `marketing-channels.md` map).
-- **Registration + availability.** Reads in `TOOL_REGISTRY`; sale tools gated by domain/inventory as in `registry.ts:1058-1078`; zone stands do not create a separate sale channel — one `CommodityLot` per zone settles through the same outlets.
-- **Handler.** `crop-zone-commit.ts#settleZonedHarvest:307` derives moisture/grade/combine/contract/nutrient/straw terms from this zone's stand and acres (`:1057-1111`), then `harvestZone` mints the lot and appends zone history.
-- **Engine mutation.** Lot is added to `state.inventory` with `fieldId`/`zoneId`; zone stand returns to fallow (or continues for flower cuts); `zoneSoils` nutrients exported; ledger posts once via the work-order completion path.
-- **Scheduler/Night caller.** D/E work-order completion (`crop-zone-commit.ts#applyZoneDECommit`); Night grid close publishes `qDayByZone` consumed by `zoneCropValues` (`zone-nav.ts:34,50`).
-- **Persisted state + invariants.** `InventoryLotState`, `field.zones[].cropStand`, `gridQuality.fields[field.id].qDayByZone`, `field.zoneHistories`; `assertStateInvariants` and `assertLedgerBalanced`; graded-lot stamps checked in `invariants-extra.ts#assertHistoryAndGradedLots:2377+`.
-- **Observation/alert.** `computeDetailedNav` emits per-zone/lot/head lines that reconcile to `computeNav`; `describeFieldZones` publishes `yieldFactor`/`scalars`.
-- **Ledger/NAV.** Growing/perennial crop buckets take zone values; soil-quality bucket uses field mean (ZONE-F); no double count because the fallback is exclusive.
-- **Exact source symbol set.** `scoring.ts:406,569-626,809,823,1032,1450,1462-1494,1922`; `zone-nav.ts:1-69`; `crop-zones.ts:485-571,1229-1431`; `crop-zone-commit.ts:307,1055-1139`; `field-zones.ts:175-190,254-296,528-566`; `state/nav.ts#detailedNavSync`.
+- **Public tools / actions / schemas** — `harvest_field` (zoned) creates the per-zone order;
+  `get_nav_breakdown` reads the resulting NAV.
+- **Registration and availability predicate** — harvest is in `field-work.ts`, interactive phase;
+  `get_nav_breakdown` is read-only, phase `*`; `get_management_zones` publishes `yieldFactor`.
+- **Handler** — the harvest handler fans out via `planHarvestFanout`; `settleZonedHarvest` mints a
+  lot per zone id; `zoneCropValues` values each zone stand independently.
+- **Engine mutation** — harvest completion writes zone history and the lot; zone stand returns to
+  fallow or regrows as a perennial.
+- **Scheduler / Night caller** — harvest completion runs in the scheduler commit path.
+- **Persisted state and invariants** — lots in `inventory`, `field.zones[].cropStand`,
+  `field.zoneHistories`; `assertHistoryAndGradedLots` validates histories and graded lots.
+- **Observation / alert** — `get_nav_breakdown` returns holding and forced bases and the
+  `zoneLines`; `get_management_zones` publishes `yieldFactor` and `scalars`.
+- **Ledger / NAV settlement** — `computeNav` → `cropAssetValues` → `zoneCropValues`; zone stands
+  replace (not add to) the field stand, preventing double count. The soil-quality bucket is
+  computed from `field.soil` only.
 
-**Findings:** ZONE-E (Low) — the prompt's claim that `rollupZoneScalars`/`fieldZonesYieldFactor` roll per-zone yield into the lot/sale is not literally true; they are reader-side only. ZONE-F (Medium) — the 8,000¢/acre soil-quality bucket ignores `zoneSoils`. See `findings-and-fixes.md`.
+## Gate assessment
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass for crop NAV and lots; partial for soil-quality NAV |
+| Observable | pass (`zoneLines`, `yieldFactor`, `scalars`) |
+| Settled / durable | pass (lots and zone stands persist; one lot per zone-year) |
+| Repeatable / economical | not re-probed |
+
+## Findings
+
+- **F-01** (High) — `environmentalQualityBreakdown` does not read `zoneSoils`; a zone-level soil
+  improvement never moves the NAV soil-quality bucket.
+- **F-11** (Low) — `fieldZonesYieldFactor` and `rollupZoneScalars` are readouts only; the prompt's
+  wording ("roll per-zone yield … into the field lot") is satisfied by `plantZone`'s per-zone
+  yield-potential scaling, not by these helpers.
+

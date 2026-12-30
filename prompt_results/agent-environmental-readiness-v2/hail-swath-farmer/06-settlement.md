@@ -1,51 +1,69 @@
-# Stage 6 - Settlement
+# 06 — Settlement
 
-Evidence: **source-verified** from current `src/`. No runtime probe was run.
+Stage 6: do field-specific hail losses flow into harvested bushels, revenue, and any claims?
 
-## What works (source-verified)
+## The settlement chain (source-verified)
 
-- **Stand path:** the hail quality factor is one channel of the daily quality
-  product, and `cumulativeQuality` carries it into `biologicalYield` and the
-  graded lot at harvest (`crop-completion-harvest.ts` ~676-689,
-  `harvest.ts#harvestGrade`). The stand records `hailDamagePct`
-  (`agronomy.ts` ~1974-1976), and the harvest lot carries the resulting
-  grade/moisture.
-- **Kill path:** a hail-killed stand stamps `stage: 'failed'`,
-  `deathCause: 'hail'` and `cumulativeQuality <= 0.02` (`agronomy.ts`
-  ~1922-1936), so it stops accruing and is valued at ~0.
-- **Insurance:** indemnity for a hail-caused shortfall settles through the
-  year-end insurance pass against APH x coverage with the harvest audited
-  (`finance/insurance-night.ts#insuranceSettlementNight`), and hail is eligible
-  for prevented-planting claims (`insurance-engine.ts` ~96-105).
+1. `agronomy.ts#createAgronomySystem` writes the hail-damaged `physicalQuality`
+   into the daily quality accumulator (~2067).
+2. `phenology.ts#advanceCropStandTick` computes `dailyQuality` from the six
+   channels, then `cumulativeQuality = seasonQualityIndex(qualityHistory, sensitivities)`.
+3. `phenology.ts` sets `biologicalYieldPerAcre = yieldPotentialPerAcre × cumulativeQuality`.
+4. Harvest settlement (`crop-completion-harvest.ts`) reads `stand.cumulativeQuality`
+   for grade/moisture and yield; the harvest overlay for cut flowers reads
+   `hailDamagePct` directly (`crop-quality.ts:974`).
+5. Insurance: `report_crop_loss` opens a 7-day adjuster hold; year-end indemnity
+   via `cropClaimReadiness`; `claim_prevented_planting` settles prevented-planting
+   indemnity. Both accept hail (in `PREVENTED_PLANTING_EVENT_IDS`).
 
-## Gaps for an agent
+## What works
 
-- **Grid quality is a per-day snapshot applied as a season factor** (H1).
-  `qDay` is closed and its accumulators are zeroed every Night
-  (`grid-tick.ts` ~1433-1469), the persisted value is overwritten each Night
-  (~1733-1740) and dropped when the field has no cropped stand (~1755-1766);
-  cells that are not dirty keep their older close, so `qDay` is a mixed
-  last-close map, not a season product. Harvest, flower
-  harvest and NAV all multiply the latest snapshot
-  (`crop-completion-harvest.ts` ~658-674, `crop-completion.ts` ~1429-1445,
-  `realism/zone-nav.ts` ~34-64). Hail damage is therefore discarded as soon as
-  any later dirty day closes, even though hail dirtied every chunk on its day
-  (`grid-tick.ts` ~1813).
-- **Zoned harvest never applies the grid factor** (H4):
-  `crop-zone-commit.ts#settleZonedHarvest` has no `gridQualityFactorFor` call,
-  so a zone-planted crop loses nothing from grid hail (and nothing from stand
-  hail, stage 4).
-- **Flower grading over-reads hail damage** (H2): `crop-quality.ts` ~925-926
-  multiplies the percent value by 100 before `flower-quality.ts` ~93-97 divides
-  by 100 and clamps, so any damage above 1% saturates the physical penalty.
-- **Field-specific hail loss is not itemised on the settlement/claim readouts**
-  beyond the stand percentage (historical, still true); the agent cannot
-  reconcile a claim to swath-hit fields (Low).
-- **The background share books loss on untouched fields** (H3), which masks the
-  real hit field in a claim review.
+- Hail flows into the same `cumulativeQuality` that harvest settlement reads
+  (`phenology.ts:854` / `crop-completion-harvest.ts:755`), so there is a genuine
+  state mutation path from swath to bushels.
+- `hailDamagePct` is stamped on the stand and exposed to `get_field_status` /
+  `get_observation`, so the settlement record is auditable.
+- The cut-flower harvest overlay does price `hailDamagePct` directly
+  (`crop-quality.ts:974`), showing the mechanism exists for at least one crop.
 
-## Verdict
+## What is broken or missing
 
-**Functional through the stand channel**: per-field hail damage reaches
-bushels, revenue and claims. The grid channel (the only per-cell spatial one)
-is a snapshot that usually washes out, and zoned harvest bypasses it.
+1. **The yield consequence is diluted to near zero (F-02, `runtime-probed` + arithmetic).**
+   `seasonQualityIndex` averages the physical channel across the whole season
+   before the weighted product. Probe P5: a single 2-tick hail day at grain_fill
+   (in-band intensity 0.49) is **0.014% yield** over 100 days; the background
+   0.21 intensity is **0.006%**. So a hail event that does not kill the stand
+   cannot move harvested bushels materially.
+2. **No grain-crop harvest pricing of `hailDamagePct`.** The harvest overlay uses
+   `hailDamagePct` only for flower crops (`crop-quality.ts:974`); grain
+   `harvestQualityOverlay` never calls `hailDamageFactor` or applies
+   `hailDamagePct`. Because `hailDamageFactor` is only called inside agronomy
+   (`agronomy.ts:1842`), the harvest settlement never sees the stage-weighted
+   factor directly.
+3. **Insurance doesn't read hail severity.** `report_crop_loss` does not consume
+   `hailDamagePct`; the payout is the policy guarantee/APH path, not a
+   field-specific hail severity (see [05-response.md](05-response.md)).
+4. **Two authorities disagree (F-11).** The grid path's `physicalQuality`
+   `(1 - 0.5 * hailSwath01)` and the scalar `hailDamageFactor` can differ, and
+   only one of them is in the `cumulativeQuality` that settles — depending on
+   whether the field has a gridRef.
+5. **Hail is only a quality channel.** Because `hailDamagePct` is not a
+   yield-reducing factor and the kill gate is the only real loss, the "field
+   specific hail loss" that reaches settlement is effectively binary (dead vs 1
+   minus ~0.01%).
+
+## Score for the stage
+
+**Partial.** The wiring exists (`swath → physicalQuality → cumulativeQuality →
+biologicalYield → harvest`), but the magnitude is negligible for non-lethal hail,
+which breaks the "field-specific hail losses flow into harvested bushels" claim.
+
+## Fixes
+
+- Apply a per-field cumulative hail yield factor at harvest: e.g. keep a
+  `hailYieldFactor` product or use `hailDamagePct` in the harvest settlement for
+  grain crops, rather than relying on the season-averaged physical channel. (F-02)
+- Use one hail damage formula for both grid and scalar paths. (F-11)
+- Let insurance claim evidence reference the stand's `hailDamagePct` and the
+  active hail event. (F-04/F-05 in findings)
+- Do not price out-of-swath fields at 0.3 (F-01).

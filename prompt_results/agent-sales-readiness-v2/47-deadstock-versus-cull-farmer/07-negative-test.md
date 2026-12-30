@@ -1,84 +1,46 @@
-# Stage 7 — Negative test: attempt to sell deadstock
+# 07 — Negative test: attempt to sell deadstock
 
-**Verdict: Pass with gaps.**
-When a dead animal exists as an individual record, every sale outlet refuses with the explicit,
-registered domain code `DEADSTOCK_NOT_SALEABLE` and posts no cash. When deadstock exists only as a
-death movement, the sale is not refused at all (silent). Paid disposal through `manage_predation`
-returns `OK` but does not clear the gate, and the live-animal sale itself can create deadstock that
-blocks the next sale.
+## What should happen
 
-## What the docs promise
+Selling a dead animal must be rejected before any quote or cash posting (`DEADSTOCK_NOT_SALEABLE`), and the failure should be explicit and actionable. `lat.md/livestock.md` distinguishes live culls from dead animals; `lat.md/compliance-trade.md` says sale paths re-check persisted truth before booking cash.
 
-- `lat.md/error-model.md#Tool result codes`: engine-emitted refusals are registered in the accepted
-  union and the domain-rejection set so a block "stays a domain rejection instead of degrading into
-  `HARNESS_ERROR`".
-- `lat.md/tool-plumbing.md#Livestock tools`: "A deadstock sale uses
-  `DEADSTOCK_REJECTION_CODE`, which resolves to the registered `DEADSTOCK_NOT_SALEABLE`; the cull
-  path in `animalCareEntries` forwards that engine gate code directly, so both outlets keep the
-  same explicit rejection."
-- `lat.md/livestock.md#Herds`: live sale and loss paths settle removed book value through the
-  common ledger.
+## How the gate is built
 
-## What the code does / observed result
+- `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1743`) checks scoped `animalIds` via `isDeadAnimal` → `DEADSTOCK_NOT_SALEABLE`.
+- `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:739`) filters `herd.individuals` for `status === 'dead' || healthStatus === 'dead'` (matching `animalIds` when supplied) → `DEADSTOCK_NOT_SALEABLE`.
+- `sellLivestock` (`registry-livestock.ts:2905`) repeats a scoped dead-id check → `DEADSTOCK_NOT_SALEABLE` with `reason: 'deadstock must be disposed of, not sold'`.
+- **All three gates read `herd.individuals` only.**
 
-| Attempt | Path | Result | Cash |
-|---|---|---|---|
-| `manage_livestock sell` with a dead individual id | `sellLivestock` → `liveHeadSaleGateBlock` → `livestockSaleGate:668-685` | `DEADSTOCK_NOT_SALEABLE`, reason "has dead stock that must be disposed of, not sold", `enablingTool`, `blockedIds` | none |
-| `manage_livestock sell` unscoped, herd has a dead individual | same | same explicit rejection | none |
-| `cull_livestock` | `liveHeadSaleGateBlock` (`animal-care.ts:1038-1040`) | explicit `DEADSTOCK_NOT_SALEABLE` with `enablingTool` | none |
-| `process_livestock` | `livestockSaleGate` (`animal-care.ts:1283-1314`) | explicit code, but **no `enablingTool` in data** | none |
-| `send_to_processing` | `livestockSaleGate` (`markets.ts:1533-1565`) | explicit code, but **no `enablingTool` in data** | none |
-| `sell_product` for a species whose herd has deadstock | `registry-livestock-sales.ts:418-463` | explicit code + `enablingTool` | none |
-| `manage_livestock sell` naming an animal with `status: 'culled'` | `saleGateForHerd` via `livestockSaleGate` (`livestock-cohorts.ts:1782-1793`) | `DEADSTOCK_NOT_SALEABLE` + `enablingTool`; the later explicit check (`registry-livestock.ts:2851-2870`) is unreachable defence | none |
-| Deadstock existing only as a death movement (no dead individual) | gate reads `individuals` only | **no rejection**: sale proceeds | cash posted for live head |
-| `manage_predation dispose` then sell | `predation.ts:747-779` does not remove dead rows | dispose `OK` and paid; later sale still `DEADSTOCK_NOT_SALEABLE` | disposal cost paid |
-| `husbandry_task task:dispose` then sell | `animal-care.ts:775-789` removes dead rows | gate clears | disposal cost paid |
+## Seed-1 evidence — the gate is unreachable through natural mortality
 
-The rejection code is in both `CANONICAL_TOOL_ERROR_CODES` and `DOMAIN_REJECTION_CODES`
-(`src/farmbench/tools/tool-codes.ts:197,745`), so it is a `rejected` status, not a harness error.
+1. Advance day 1 into the Night (3 `end_phase` + `end_day`). Night mortality records `MV-H-001-1` (`kind: 'death'`, 3 head, day 1) and `uncollectedCarcassCount = 1`.
+2. Dead rows in `herd.individuals` = **0** (head 57, 57 active rows) — `advanceHerdDetail` filters dead rows with `isTrackedAnimal` (`src/farmbench/engine/livestock-detail-tick.ts:601`).
+3. `manage_livestock {action:'sell', herdId:'H-001', head:1}` → **`OK`**, cash **+128c**. No block, no warning, no disposal reminder.
 
-## What works
+This contradicts the `scripted-day-loop.ts:545` comment that "Deadstock blocks every wholesale outlet until it is disposed of" and the intent of the deadstock gate.
 
-- No phantom revenue for represented deadstock: the refusal precedes head removal and every ledger
-  posting.
-- The refusal is explicit and carries the herd id and blocked animal ids.
-- Disposal is the documented cure and does clear the gate.
+## Seed-1 evidence — the gate works when a dead row exists
 
-## What is broken or missing for an AI agent
+Injecting a dead individual row (`status: 'dead', healthStatus: 'dead'`, id `H-001-A0001`):
 
-1. **Silent pass for unrepresented deadstock** (aggregate mortality, sentinel flocks): the sale
-   succeeds for live head and the carcass stays outstanding with no signal at the sale.
-2. **False-positive disposal**: `manage_predation dispose` reports success and charges cash but the
-   sale stays blocked; an agent has no way to know which disposal clears the gate.
-3. **Missing remedies** in `process_livestock` and `send_to_processing` (the scoped `sellLivestock`
-   branch is covered by the gate; its later explicit check is redundant defence).
-4. **Self-inflicted deadstock**: transport mortality in `sellLivestock` marks individuals dead
-   (`removeHeadAndValue(..., {status:'dead'})`, `registry-livestock.ts:2950-2953`) and records a
-   `dispose` care task without paying disposal or removing the rows (`:2999-3001`), so the next
-   sale can be refused by carcasses created by the previous one.
-5. **Wrong enabling tool** on the refusal that does carry one: `manage_livestock
-   action:depopulate` instead of `husbandry_task task:dispose`
-   (`livestock-sale-gate.ts:124-137`).
+| Attempt | Result |
+|---|---|
+| `manage_livestock {action:'sell', head:1, animalIds:['H-001-A0001']}` | `DEADSTOCK_NOT_SALEABLE`, `blockedIds: ['H-001-A0001']`, `domainCode: DEADSTOCK_NOT_SALEABLE`, cash delta 0 |
+| `manage_livestock {action:'sell', head:1}` (unscoped) | `DEADSTOCK_NOT_SALEABLE`, `reason: 'herd H-001 has dead stock that must be disposed of, not sold'`, `enablingTool: 'husbandry_task action:dispose'`, cash delta 0 |
+| `manage_predation action=dispose method=render` then sale | **Still `DEADSTOCK_NOT_SALEABLE`** — `manage_predation` did not remove the dead row (deadIndividualsAfter = 1) |
+| `husbandry_task {task:'dispose', method:'render'}` then sale | dead row removed; sale `OK` (net 129c) |
+
+Note the scoped rejection carries `reason: "herd H-001 sale blocked by withdrawal gate"` even though the code is `DEADSTOCK_NOT_SALEABLE` — the message is wrong (the withdrawal branch in `livestockSaleGate` wraps every `saleGateForHerd` failure with that string).
+
+## Assessment
+
+- **Explicit vs silent:** the failure is explicit *when a dead row exists* (`DEADSTOCK_NOT_SALEABLE` + `blockedIds` + `enablingTool`). On the live leave-a-carcass-on-the-ground test it is **silent**: the sale succeeds as if the death never happened.
+- **No phantom revenue from deadstock itself:** no path sells a carcass; the only revenue came from selling *live* head while an undisposed carcass was still on the record.
+- **Deadstock hands the agent a disposal pointer only after a dead row exists** — and there is no live path that leaves one there (except transport mortality inside `sellLivestock`). So the negative test passes only in an artificial state.
 
 ## Fixes
 
-- Make the sale gate's deadstock test include outstanding death movements (shared helper from
-  stage 2), so unrepresented deadstock is refused with the same code.
-- Remove dead rows in every paid disposal (predation and husbandry through one helper), and report
-  `clearsDeadstock: true` in the disposal result.
-- Copy `enablingTool` into every refusal payload (`process_livestock`, `send_to_processing`, scoped
-  `sellLivestock`).
-- In `sellLivestock`, settle the transport-mortality disposal cost and remove its rows before
-  returning, or do not record a `dispose` task for it.
-- Point `DEADSTOCK_NOT_SALEABLE` at `husbandry_task` + `task: dispose`.
-
-## Evidence ledger
-
-| Claim | Evidence | Label |
-|---|---|---|
-| Explicit refusal, no cash | `livestock-sale-gate.ts:668-685`; `registry-livestock.ts:2640-2717,2851-2870` | source-verified |
-| Code is a domain rejection | `tool-codes.ts:197,745` | source-verified |
-| Silent for movement-only deadstock | `livestock-sale-gate.ts:668-674` reads `individuals` | source-verified |
-| Predation dispose leaves gate blocked | `predation.ts:747-779`; `animal-care.ts:775-789` | source-verified |
-| Missing enabling tools | `animal-care.ts:1291-1314`; `markets.ts:1538-1564`; `registry-livestock.ts:2859-2869` | source-verified |
-| Sale-created deadstock | `registry-livestock.ts:2950-2953,2999-3001` | source-verified |
+- Gate on carcass state, not per-head row state: in `livestockSaleGate`, add `const carcass = deadStockDisposalGate(herd, clock); if (carcass.overdueHead > 0 || carcass.overdue) return DEADSTOCK_NOT_SALEABLE`, or check `uncollectedCarcassCount(herd) > 0`.
+- (Optional) Keep dead rows until disposal so the `isDeadAnimal` scoped check has a live producer.
+- Fix the withdrawal-branch reason wording in `livestock-sale-gate.ts` to depend on `withdrawal.code`.
+- Make `manage_predation action=dispose` clear dead rows via the shared disposal helper.

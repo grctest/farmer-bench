@@ -1,166 +1,44 @@
-# Findings and fixes — `tiling` (Tile drainage installation)
-
-15 findings: **2 High, 4 Medium, 9 Low**. No Critical finding (no core-loop blocker, state corruption, harness crash or money mint was found). Every fix names the exact file/symbol; every regression pair has a positive and a negative scenario. Evidence classes as in the stage documents; no runtime probe was performed.
-
----
-
-## High
-
-### TDI-H1 — A booked tiling can charge the full locked cost with no drainage effect, and still awards +2 standing
-
-**Evidence (source-verified).** `src/farmbench/engine/tile-drainage.ts#contractorTileInstallEffect` returns `null` when `field.drainage.tileInstalled === true` or `field.soil.temperatureC <= 0`. `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` ignores that signal (`contractorTileInstallEffect(...)?.state ?? state`). `#settleDueContractorBookings` only special-cases `item.productId === 'till'` for tillage/trafficability and `combine_harvest` for maturity; for `tiling` it computes `installed = tiledField?.drainage?.tileInstalled === true`, posts the full `costCents` to `structures` (or `contractor_expense`), removes the booking and calls `adjustReputation(..., +2, 'contractor booking honoured')` even when no new tile was installed.
-
-**Impact.** The locked cost (up to 30,000¢/acre × acres) is lost with no service. Reachable when (a) the field freezes between booking and the due week, (b) the field is tiled by a second non-overlapping booking, or (c) the agent uses `install_tile` before settlement. The +2 standing is also unearned.
-
-**Fix.** In `src/farmbench/engine/coop-system.ts#settleDueContractorBookings`, resolve the tiling effect once before the ledger step (e.g. make `contractorBookingFieldEffect` return `{state, applied}` or install in the settlement branch): if `contractorTileInstallEffect` returns `null`, defer exactly like `deferAwaitingEnablement` (bump `dueDay`, increment `contractor_booking_deferrals:<id>`, emit `CONTRACTOR_BOOKING_DEFERRED` naming `manage_water_ops`/thaw/`repair_tile`), and after three deferrals settle a forfeiture with a specific notice. Only call `adjustReputation(+2)` when a tile effect applied (or the service is recorded-only).
-
-**Positive regression.** Given a `contractor_booking` for `tiling` on a field whose `soil.temperatureC` is 0 at the due Night: expect the booking still scheduled with `dueDay + 1`, no `structures`/`contractor_expense` debit, no cash change, contractor score unchanged, and a deferral notice.
-**Negative regression.** Given the same booking on a thawed untiled field: expect `tileInstalled === true`, exactly one `structures` debit equal to `amountCents`, cash reduced once, `+2` once, booking removed; running settlement again does nothing.
-
----
-
-### TDI-H2 — The tiling price authority is split: 95,000¢/acre is published while 12,000–30,000¢/acre is charged
-
-**Evidence (source-verified + committed-artifact).** `src/farmbench/tools/registry/machinery.ts#publishedRatePerAcreCents` returns `tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)` = `DEFAULT_TILE_SYSTEM.installCostCentsPerAcre` = 95,000 for `tiling`, regardless of capacity or standing (even at 0 % remaining, where other services publish 0). `src/farmbench/tools/registry/machinery/hire-contractor.ts#tilingRatePerAcre` charges `contractorRate(BASE_RATE_CENTS.tiling = 12_000, adjusted)` ≤ 30,000. `src/farmbench/tools/registry/field-work.ts#install_tile` charges the 95,000 catalog cost with no crew pool, machine or external-labour gate. The acceptance test `tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` (its `TDI-H3` group) asserts the immediate hire cost equals `tileInstallationCostCents(field.acres)` (95,000¢/acre) and the market quote equals 95,000.
-
-**Impact.** An agent reading `get_machinery_status`/`get_contractor_market` is quoted 3–8× the charged price; or, if 95,000 is the intended price, the hire undercharges by 3–8× and `install_tile` is a different price for the identical persisted asset. Either way the service economics are not single-sourced, and the committed test and the current handler cannot both be right.
-
-**Fix.** Pick one authority. If the capacity curve is the contractor price: change `machinery.ts#publishedRatePerAcreCents` to `adjustedRemainingPct > 0 ? contractorQuotedRateCents(baseRateCents, adjustedRemainingPct) : 0` for `tiling`, and update the TDI-H3 assertion. If 95,000 is the contractor price: price the hire from `tileInstallationCostCents(acres, DEFAULT_TILE_SYSTEM)` (optionally through the capacity factor), update `BASE_RATE_CENTS.tiling`/the source register, and gate `install_tile` behind owned tile equipment so the two authorities stay distinct.
-
-**Positive regression.** For one week/standing, `get_machinery_status` tiling `quotedRateCentsPerAcre` equals the `ratePerAcre` returned by `hire_contractor` (single assertion).
-**Negative regression.** At 0 % remaining the tiling quote is 0/`CONTRACTOR_UNAVAILABLE`, not 95,000; a caller-supplied lower rate never lowers the charge.
-
----
-
-## Medium
-
-### TDI-M1 — Immediate tiling hires never draw the crew pool down
-
-**Evidence (source-verified).** `hire-contractor.ts` immediate branch (no `startDay`/`bookOnly`) installs the tile, posts the ledger and appends a completed order; it adds no `contractor_booking` item. `#bookedCrewDaysForWeek` counts only `state.scheduled` `contractor_booking` items, so every subsequent hire in the same week sees the original pool and the same adjusted rate.
-
-**Impact.** The 12-crew-day scarcity is bypassed by repeated immediate hires: e.g. three 40-acre hires = 12 crew-days against a 10-crew-day pool all succeed at the same price. The rate curve also never responds to the farm's own consumption.
-
-**Fix.** Persist immediate consumption: either append a settled `contractor_booking` record (e.g. `settled: true`, excluded from settlement but counted by `#bookedCrewDaysForWeek`), or stamp `weekIndex`/`crewDays` on the completed order and include completed contractor orders in `#bookedCrewDaysForWeek`.
-
-**Positive regression.** Against a pool of 10 crew-days, a third immediate 4-crew-day tiling in the same week is refused `CONTRACTOR_UNAVAILABLE`.
-**Negative regression.** An immediate hire in week N does not reduce the week N+1 pool.
-
-### TDI-M2 — Capacity hints can exceed the physically free crew-days and ignore the farm's own bookings
-
-**Evidence (source-verified).** `machinery.ts#contractorMarketView` publishes `availableCrewDays = floor(adjusted/100 × pool)` using the reputation-adjusted remaining %, not `contractorAvailableCrewDays` (which caps at physical free). `hire-contractor.ts#nextAvailableWeekForService`, `contractor-capacity.ts#bookContractor`'s `nextAvailableWeek`, and `observe-views.ts` `tilingNext = nextWeekWithCapacityFor(tilingWeeks, 0, 1, { contractorScore })` re-derive from reputation-adjusted capacity without the farm's bookings (the observation rows already carry bookings but the hint re-reads the raw quote).
-
-**Impact.** Worked example: pool 12, 6 crew-days booked, standing 100 → adjusted 60 % → shelf says 7 crew-days free, while `bookContractor` caps at 6 and refuses a 7-crew-day (70-acre) request. The observation hint can name a week the farm has already filled.
-
-**Fix.** Use `contractorAvailableCrewDays(quote, context)` for every published `availableCrewDays`; for next-week strips select the first row whose capped `availableCrewDays >= requestedCrewDays` instead of calling `nextWeekWithCapacityFor(..., { contractorScore })`; thread the farm's `bookedCrewDays`.
-
-**Positive regression.** Standing 100, pool 12, 6 booked: published available is 6 and a 7-crew request is refused; the next-week hint skips that week.
-**Negative regression.** Standing 50, no bookings: available equals the raw remaining share of the pool.
-
-### TDI-M3 — The nightly blowout roll applies a probability documented “per wet season”
-
-**Evidence (source-verified).** `tile-drainage.ts#tileBlowoutProbability` is documented as a "Blowout probability per wet season"; `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` rolls it every Night (storm variant) with a constant 1 % base plus slope term even when it is dry. Opening conditions (F-001, class B slope 3 %, condition 1): 1.8 %/night dry, ~4.1 % on a 10 mm rain day → ~6.6 expected hits/year before repair downtime, each costing `40 ac × 95,000 × 8 % = 304,000¢`.
-
-**Impact.** Expected blowout-repair cost (~2,000,000¢/year at prompt repair, more with rain) exceeds the 480,000–1,200,000¢ installation; the durable drainage benefit is repeatedly destroyed. This is a unit/calibration error, not a broken mechanic.
-
-**Fix.** Decide the period and encode it: either roll once per year/wet season with an exposure share, or convert the per-season probability to a nightly hazard (`1 − (1 − pSeason)^(1/365)`) and recalibrate `tileBlowoutProbability`; remove or rain-scale the constant dry-night base. Publish a named `TILE_BLOWOUT_PERIOD_DAYS` constant.
-
-**Positive regression.** Source-derived expected blowouts/year under median weather ≤ 1 and expected repair ≤ a small share of install.
-**Negative regression.** A 120 mm storm day still yields a higher probability than a dry day, and a blown tile still throttles drainage and offers a repair.
-
-### TDI-M4 — The durable tile asset is never counted in NAV
-
-**Evidence (source-verified).** Both success paths debit the ledger account `structures` (`hire-contractor.ts` line 1217; `coop-system.ts` line 1420). `src/farmbench/engine/scoring.ts#collectRawSums` prices the `structures` NAV bucket from `state.structures`, registered infrastructure and manure facilities — never from the ledger `structures` balance. The tile lives in `field.drainage`. Net scored effect of a tiling job is therefore −cash, with no asset offset, in both holding and forced bases.
-
-**Impact.** A durable multi-year improvement is fully expensed in the scored NAV even though the ledger calls it an asset; the tile has no resale/liquidation value and no depreciation basis. It also means the economics of stage 12 are structurally negative.
-
-**Fix.** Either (a) post the tile outlay to `contractor_expense` to match the stated audit intent, or (b) add a NAV bucket `fieldTileNavValueCents` (in `scoring.ts#collectRawSums` inside `structures`) that values each persisted tile system from its catalog basis, condition and effective/design coefficient, and include it in both bases and the audit-bucket serialization.
-
-**Positive regression.** NAV after a tiling hire equals NAV before − cash + tile asset value (capitalized option) or − expense (expensed option); the two bases agree on the bucket.
-**Negative regression.** A blown-out tile reduces the asset bucket but never mints cash; a second tiling on the same field is refused.
-
----
-
-## Low
-
-### TDI-L1 — The published booking horizon is 8 weeks while the acceptance test pins 9, and next-year bookings can bypass the horizon
-
-**Evidence (source-verified + committed-artifact).** `get_contractor_market` sets `weekCount = 8`; `bookContractor` scans `Array.from({length: 8})`; the horizon guard is `startWeek > currentWeek + 7`. The acceptance test expects `get_contractor_market.weekCount === 9` and 9 nested weeks. Because `startDay < clock.day` is treated as next year while the guard compares week-of-year only, a next-year booking ~40 weeks away is accepted.
-
-**Fix.** Introduce one `CONTRACTOR_QUOTE_WEEKS` constant used by the market view, booking scan and horizon guard (or update the test/doc if 8 is intended); compare the absolute ordinal `(dueYearIndex×365 + startDay)` against `now + 8×7` for the horizon.
-**Positive regression.** `get_contractor_market` weeks length equals the constant, and a next-year booking beyond the horizon is refused with the horizon reason.
-**Negative regression.** A booking inside the horizon still succeeds and persists.
-
-### TDI-L2 — Three 25 % cancellation authorities and a dimensionally ambiguous penalty helper
-
-**Evidence (source-verified).** `contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT = 0.25`, `coop-system.ts#CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25`, `task-assignments.ts#CONTRACTOR_SPEC_CANCELLATION_PCT = 0.25`. `contractor-capacity.ts#cancellationPenaltyCents(rateCents, crewDays)` multiplies rate × crew days × 25 %; it is only correct when called as `(lockedCostCents, 1)` through `cancellationPenaltyFromCostCents`.
-
-**Fix.** One constant in `contractor-capacity.ts`, re-exported by the others; change the helper to `cancellationPenaltyCents(lockedCostCents: number)` (or rename the two-argument form and keep one caller).
-**Positive regression.** Every call site returns exactly 25 % of `item.amountCents`.
-**Negative regression.** It is impossible to pass a per-acre rate and crew days without a type error.
-
-### TDI-L3 — Documentation/helper drift in the capacity model
-
-**Evidence (source-verified).** `lat.md/machinery-labor.md` says `applyContractorBookings` "posts the bookings"; it is a pure capacity calculation (`contractor-capacity.ts#applyContractorBookings`) with no posting. `bookContractor` declares an `acres` option that is never read. The same doc says `PEAK_WEEK` is 6 for till/plant/drill while `PEAK_WEEK.till = 5`.
-
-**Fix.** Update `lat.md/machinery-labor.md` to describe the pure drawdown; remove the unused `acres` option from `bookContractor`; align the till peak doc/value.
-**Positive regression.** Doc statement matches the function's purity; typecheck has no unused option.
-**Negative regression.** No behavioural change in any booking.
-
-### TDI-L4 — `hire_contractor` description omits tiling from the real-field-effect list
-
-**Evidence (source-verified).** `hire-contractor.ts` description says "real field effect for harvest/spray/till" although tiling installs drainage; it also describes the service as a `till` operation.
-
-**Fix.** Amend the description in `hire-contractor.ts` to include tiling's tile-installation effect (and that the recorded order is a completed hire, not a tillage pass).
-**Positive regression.** The exported schema description names `tiling` and tile installation.
-**Negative regression.** No code behaviour changes.
-
-### TDI-L5 — `get_drainage_status` names the wrong enabling tool for a healthy tiled field
-
-**Evidence (source-verified).** `src/farmbench/tools/registry/infrastructure.ts` line 1033 returns `enablingTool: 'manage_water'` (the livestock stock-water tool), while the outlet actions live on `manage_water_ops`.
-
-**Fix.** Return `'manage_water_ops'` with a suggested `action: 'outlet'`/`'block'|'unblock'` and `'repair_tile'` where appropriate.
-**Positive regression.** The hint resolves through `validateRegisteredToolReference` and the named tool can perform the action.
-**Negative regression.** Drainage state and probability math are unchanged.
-
-### TDI-L6 — Contractor capacity readouts disagree and `contractorSource` is not consulted by booking
-
-**Evidence (source-verified).** `contractorSource` is derived from the competitor arena (`foundation.ts#sharedMarketReport`, `competitor-arena.ts#competitorArenaSummary`) but `bookContractor`/`contractorPoolCrewDays` never read the arena. `get_competitors` multiplies remaining capacity by `contractorSharePct` when `npc_arena`; `get_shared_market` does not. Booked crew-days are computed four ways: split across the booking window (`hire-contractor.ts#bookedCrewDaysForWeek`), by `dueDay` week (`foundation.ts`), by `item.weekIndex` with full quantity per week (`foundation.ts` service strip), and per booking (`observe-views.ts`).
-
-**Fix.** One shared `bookedCrewDaysForServiceWeek(state, service, weekIndex, yearIndex)` used by all four; either apply the arena share in `bookContractor` or document `contractorSource` as informational; align `get_shared_market` and `get_competitors`.
-**Positive regression.** For identical state, the four readouts publish the same remainingCapacityPct.
-**Negative regression.** An arena share can never create crew-days in a booking.
-
-### TDI-L7 — Terminal `complete` work orders count as ongoing night work
-
-**Evidence (source-verified).** `src/farmbench/engine/community.ts#causalComplaintSignals` excludes `status !== 'cancelled' && status !== 'completed'`; `WORK_ORDER_STATUSES` contains `'complete'`, so any completed till/harvest/mow order permanently emits a `noise` complaint signal, which `recordNeighbourComplaint` turns into a neighbour complaint with standing consequences. The immediate tiling hire appends a `till` order with status `complete`.
-
-**Fix.** Change the exclusion to `order.status !== 'complete'` (and keep `'cancelled'`).
-**Positive regression.** A completed till order produces no noise signal.
-**Negative regression.** An active/queued till order still produces one.
-
-### TDI-L8 — Booked tiling records no work order and the immediate `till` order is not tillage-settled
-
-**Evidence (source-verified).** `settleDueContractorBookings` removes the item and posts a notice without appending an order. The immediate path appends `operation: 'till'` with no `effectData` and never calls `applyFieldOperationCompletion`; the drainage effect is applied by `installTile` outside the work-order settlement.
-
-**Fix.** Add a `tile_install` effect kind (or `effectData.kind: 'tile_install'`) and append one completed order in both paths, applying `installTile` idempotently from the completion handler (or a dedicated `applyTileInstallCompletion`), so the operations log and downstream readers see an honest terminal record.
-**Positive regression.** A booked tiling settlement appends exactly one complete order with the tile effect and a readable operations-log entry.
-**Negative regression.** Replaying the same settlement adds no second order and no second drainage write.
-
-### TDI-L9 — Dead drainage sub-seams
-
-**Evidence (source-verified).** A contractor install creates drainage with `wetSpotFraction: 0`, so `wetSpotPondingDays` returns 0 and `pondDepthMmForField` is always 0 for tiled fields; `lastTileInspectionDay/Year` is written by repair but never read; `tileBlowoutProbability`'s `yearsSinceInstall` is never supplied by the live caller (no install year is stored).
-
-**Fix.** Seed `wetSpotFraction` from soil/design at install; read `lastTileInspection*` in blowout/maintenance decisions; persist an install year and pass `yearsSinceInstall` to the blowout curve.
-**Positive regression.** A tiled heavy-soil field after runoff can report a positive pond depth, and an older tile has a higher blowout probability than a new one at equal condition.
-**Negative regression.** An undrained field's values are unchanged.
-
----
-
-## Summary
-
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 2 | TDI-H1, TDI-H2 |
-| Medium | 4 | TDI-M1, TDI-M2, TDI-M3, TDI-M4 |
-| Low | 9 | TDI-L1 … TDI-L9 |
+# Findings and fixes
+
+Re-derived on 2026-12-28 from the current tree for `prompts/plan-prompt/contractors-04-tile-drainage-installer.md`.
+Method: static source verification. Evidence class `source-verified` (plus source-derived arithmetic) only — no dispatcher runtime probe was executed.
+
+Ranking: **Critical** (core-loop blocker, corruption, harness crash or money mint) / **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) / **Medium** (partial mechanic, hidden state, material agent friction) / **Low** (localized schema/document/helper drift).
+
+| Id | Severity | Finding | Fix (exact file/symbol) |
+|---|---|---|---|
+| F-01 | High | Contractor tiling charges 12,000–30,000¢/acre (`BASE_RATE_CENTS.tiling` rate curve) but installs `DEFAULT_TILE_SYSTEM` and NAV values it at 95,000¢/acre (`DEFAULT_TILE_SYSTEM.installCostCentsPerAcre` × acres × condition × effective/design in `fieldTileValueCents`), so a hire is immediately NAV-accretive by ~65,000–83,000¢/acre (47,500¢/acre forced basis vs ≤30,000 paid). Economically exploitable NAV mint. | Align the basis in `src/farmbench/engine/coop-system.ts#contractorTileInstallEffect` and `src/farmbench/engine/tile-drainage.ts`: either store the paid `ratePerAcre` on the installed system (`tile.installCostCentsPerAcre = paidRate`) or charge `tileInstallationCostCents` in `src/farmbench/tools/registry/machinery/hire-contractor.ts` / `settleDueContractorBookings`. Prefer carrying the paid basis into `installTile` so `fieldTileValueCents` reconciles to cash paid. |
+| F-02 | Medium | The nine-week quote/booking scan is only eight weeks in source: `src/farmbench/tools/registry/machinery.ts#get_contractor_market` sets `weekCount = 8`, `contractorMarketView` is called with 8 in `get_machinery_status`, `observe-views.ts` quote strips use `Array.from({length: 8})`, and `hire-contractor.ts` rejects `absoluteWeek > currentAbsoluteWeek + 7` with an 8-element `horizonQuotes`; `nextAvailableWeekForService` loops `offset < 8`. The committed acceptance regression expects `weekCount === 9` and `weeks.length === 9`, and the prompt requires a 9-week scan. | Introduce one published constant (e.g. `CONTRACTOR_QUOTE_WEEKS = 9` in `src/farmbench/engine/contractor-capacity.ts`) and use it in `contractorMarketView`/`get_contractor_market`, `get_machinery_status`, `observe-views.ts` quote strips, the booking horizon (`currentAbsoluteWeek + (CONTRACTOR_QUOTE_WEEKS - 1)`), `horizonQuotes`, and `nextAvailableWeekForService`. |
+| F-03 | Medium | A settled `contractor_booking` frees its crew-days for same-week re-booking: `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` removes the scheduled row without writing the `hire_contractor_crew:<year>:<week>:<service>` marker that the immediate path writes in `hire-contractor.ts`. `bookedCrewDaysForWeek` then counts 0 for that week, so the 12-crew-day pool can be consumed repeatedly inside one week. | In `settleDueContractorBookings`, when a tiling/till/other booking is honoured (not forfeited), persist the consumed crew-days in `programsState.funds` under the same `hire_contractor_crew:<year>:<week>:<service>` key used by `hire-contractor.ts`, so `bookedCrewDaysForWeek` continues to count them for that week. |
+| F-04 | Medium | Contractor-installed tile omits the public path's geometry and install-year setup. `src/farmbench/engine/coop-system.ts#contractorTileInstallEffect` calls `installTile` with no geometry and no `installYearIndex`; starting fields have no `drainage` record, so the install leaves `wetSpotFraction = 0` and `waterwayFraction = 0` (permanently zero wet-spot ponding / no waterway benefit) and `agePenalty` never applies (`yearsSinceInstall` undefined in `blowoutProbabilityForField`). Public `install_tile` uses `derivedDrainageGeometry` and stamps `installYearIndex`. | In `contractorTileInstallEffect`, compute `{ waterwayFraction, wetSpotFraction } = derivedDrainageGeometry({ slopePct: slopePctForField(field), soilClass: field.soil.soilClass })` and pass it to `installTile`, and set `installYearIndex: state.clock.yearIndex` on the drainage record. |
+| F-05 | Medium | `get_shared_market` disagrees with the booking gate for tiling. `sharedMarketReport` in `src/farmbench/tools/registry/foundation.ts` filters scheduled rows by `item.weekIndex === weekIndex` / `dueDay` only; it ignores the immediate-hire `hire_contractor_crew` markers, multi-week `contractorSpec.startDay/endDay` spreading, and (in `contractorCapacity` rows) `npcBookedSharePct`. After an immediate or window booking, `get_shared_market` can report more remaining tiling capacity than `hire_contractor` allows. | In `sharedMarketReport`, reuse `bookedCrewDaysForWeek` + `contractorContext` from `src/farmbench/tools/registry/machinery/hire-contractor.ts` (or the `contractorMarketView` row helper) so every market surface shares one booked-share computation. |
+| F-06 | Medium | Pending `tiling` bookings produce no actionable alert. `src/farmbench/engine/observe-alerts.ts#tillBookingAlerts` filters `productId === 'till'`, `contractorBookingAlerts` covers baling/plant/drill/combine, and `contractorBookingAlerts` is the only booking alert feed; a tiling booking is visible only inside `observation.contractor.bookings`, never in `alerts`. | Extend the booking-alert filter to include `'tiling'` (same row shape as `till`) and attach `cancel_contractor_booking` with the 25% `cancellationPenaltyCents` and due day. |
+| F-07 | Low | A tiling booking ignores `rateCentsPerAcre`: `hire-contractor.ts` sets `offeredRate = service === 'tiling' ? undefined : rateRaw` in the booking branch, so a below-quote offer is accepted at the quote without `VALIDATION_ERROR` or `ignoredArgs`, while the immediate branch rejects below-quote offers for tiling. | In the booking branch, validate `rateRaw` for tiling against `quotedRatePerAcre` (reject if below quote) and echo over-market offers in `ignoredArgs`, matching the immediate path and non-tiling booking code. |
+| F-08 | Low | Standing-adjusted remaining capacity (0.8–1.2×) drives the tiling quote and published `remainingCapacityPct`, contradicting `bookContractor`'s "Standing changes queue priority, never price". `contractorMarketView`/`tilingRatePerAcre`/`get_contractor_rate` compute `contractorRate` from `contractorAdjustedRemainingPct` (includes `contractorScore` and arena share), while `bookContractor.booking.rateCents` uses the raw `quote.remainingCapacityPct`; at score 100 and physical remaining 50%, the quote surface shows 60% / 14,880¢ and `bookContractor` would quote 16,500¢. `contractorAvailableCrewDays` stays physically capped. | Use one capacity basis for both display and pricing: compute the quote from `contractorAvailableCrewDays / poolCrewDays` (physical, capped) in `machinery.ts#publishedRatePerAcreCents`, `hire-contractor.ts#tilingRatePerAcre`, `markets.ts#get_contractor_rate`, and `contractor-capacity.ts#bookContractor`, or change the `bookContractor` rate to the adjusted pct so no second price appears. |
+| F-09 | Low | `Observation.contractor.quotes` type in `src/farmbench/engine/observe.ts` declares only `spraying`, `combineHarvest`, `till`, `drill`; the runtime `observe-views.ts` emits `tiling` (plus plant, hauling, baling, trucking). Typed consumers cannot see the tiling quote block. | Add a `tiling?: { firstWeek; weeks: { poolCrewDays; bookedCrewDays; remainingCapacityPct; availableCrewDays; quotedRateCents }[]; peakWeek; nextAvailableWeek; nextAction; quotedOnDay }` entry to the `Observation` type (and align the other runtime services). |
+| F-10 | Low | `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` is a private duplicate of `CONTRACTOR_SERVICE_IDS` (contractor-capacity) and `PUBLISHED_CONTRACTOR_SERVICES` (advanced-systems). A service added to one list can be missing from the other two, causing quote/discovery drift. | Replace the local `CONTRACTOR_SERVICES` array with `CONTRACTOR_SERVICE_IDS` (or `PUBLISHED_CONTRACTOR_SERVICES`) imported from the capacity registry, and use it in `contractorMarketView`. |
+| F-11 | Low | Tiling does not complete a `till` operation through `applyFieldOperationCompletion` as the prompt models. It installs tile via `installTile`, then records a synthetic completed `operation: 'till'` work order with `machineId: null`/`operatorId: null` and no `effectData`/booking link. The effect is real, but the recorded order can be mistaken for a tillage pass by any consumer that filters `operation === 'till'` without checking `effectData`. | Either record a distinct `tile_install` effect/work-order marker (and keep the tiling service out of the `till` operation namespace), or stamp `effectData: { kind: 'tile_install' }` plus the booking id on the synthetic order in `hire-contractor.ts`. |
+| F-12 | Low | Tiling lacks a trafficability gate. `hire-contractor.ts` checks `isTrafficable` only when `service === 'till'`; `contractorTileInstallEffect` checks only frozen ground, so tiling can be (and is billed for) a saturated field that the `till` service refuses. | Add the same `isTrafficable(field.soil)` gate (with `FIELD_NOT_TRAFFICABLE` and the `manage_water_ops action:outlet` / `end_day` enabling hint) to the tiling branch in `hire-contractor.ts` and the tiling settlement deferral path in `coop-system.ts`, if tiling is intended to require trafficable ground. |
+
+## Regression scenarios (proposed)
+
+Each finding needs a positive and a negative regression in the source test suite (e.g. `tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts`).
+
+- **F-01:** Positive — hire tiling on a 100-acre field at a known quote; assert `NAV.structures` delta from `fieldTileNavCents` equals the cash paid (not 95,000¢/acre). Negative — assert no `fieldTileNavCents` increase exceeds the posted charge.
+- **F-02:** Positive — `get_contractor_market` `weekCount === 9` and each quote `weeks.length === 9`; a booking 8 weeks ahead is accepted; `nextWeekWithCapacity` over 9 slots finds slot 8. Negative — a 10th-week booking is refused as beyond horizon.
+- **F-03:** Positive — book + settle a tiling job in a week, then try to book again in the same week; capacity reduced by the first booking's crew-days and ultimately refused. Negative — cancellation/forfeiture does not consume crew-days.
+- **F-04:** Positive — contractor tile install yields `wetSpotFraction > 0`, `waterwayFraction > 0`, `installYearIndex === clock.yearIndex`; `pondDepthMmForField` and blowout age penalty respond. Negative — a second install is refused and does not mutate drainage.
+- **F-05:** Positive — after an immediate tiling hire, `get_shared_market` tiling capacity is reduced by the same crew-days as `hire_contractor`/`get_contractor_market`. Negative — with no bookings, all three read the same seeded remaining pct.
+- **F-06:** Positive — a pending tiling booking produces an alert naming `cancel_contractor_booking` and the 25% penalty. Negative — after settlement no booking alert remains.
+- **F-07:** Positive — booking tiling with `rateCentsPerAcre: 1` returns `VALIDATION_ERROR` and unchanged state. Negative — booking with quote-or-higher succeeds and charges the quote.
+- **F-08:** Positive — at score 100 the quote equals the physical `contractorAvailableCrewDays`-derived curve and `bookContractor.booking.rateCents === ratePerAcre`. Negative — the same field at score 50 has the neutral curve.
+- **F-09:** Positive — a type-level test (or observation contract snapshot) includes `contractor.quotes.tiling` for a base farm. Negative — no extra keys outside the declared type are relied upon.
+- **F-10:** Positive — every id in `PUBLISHED_CONTRACTOR_SERVICES` has a quote row via `contractorMarketView`; a test that adds no duplicate list compiles. Negative — mutating/removing a service from `CONTRACTOR_SERVICE_IDS` changes both market views (one source).
+- **F-11:** Positive — tiling work order carries a tile-specific effect marker and does not match a `till` work-order completion query for agronomy effects. Negative — the `till` service continues to create real tillage orders with `effectData`.
+- **F-12:** Positive — tiling a saturated field is refused with `FIELD_NOT_TRAFFICABLE` (or deferred, if policy is deferral) and no charge posts. Negative — a dry/untrafficable-neutral field is accepted and tiled.
+
+## Notes
+
+- The prompt's `contractor_expense` expectation is not what the current implementation does: tile charges are capitalised to `structures` (consistent with the committed regression). The actionable defect is the basis mismatch (F-01), not the account name.
+- The prompt's current-implementation note says "no High or Critical finding is verified open". This pass re-derived F-01 from current source arithmetic, so that statement is not carried forward.
+- No source, tests, catalogs, config or `lat.md/` were modified during this audit.

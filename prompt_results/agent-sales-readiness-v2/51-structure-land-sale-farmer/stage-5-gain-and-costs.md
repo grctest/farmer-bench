@@ -1,29 +1,77 @@
-# Stage 5 - Gain and costs
+# Stage 5 — Gain and costs
 
-- **Status: partial.** Both helpers have live settlement callers and closing costs really move net cash. The capital-gain figure reaches income (and later tax), not cash, and a loss sale silently leaves unrecovered basis on the land account.
-- Evidence: **source** + **probe** (`--seed 1`).
+## Scope
 
-## Symbols and paths
+Trace `parcelCapitalGainCents` and `parcelClosingCostsCents`; do they change net
+cash?
 
-- `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents` (:83-88), `#parcelCapitalGainCents` (:91-102, `max(0, sale - basis)`), `#parcelCostBasisCents` (:110-133), `#parcelSaleQuoteCents` (:135-144), `#parcelSaleNetCashCents` (:146-151), `#PARCEL_CLOSING_COST_PCT` = 2 (:11).
-- Live callers: `src/farmbench/tools/registry/leases.ts#sell_land` (:1166-1171), `#buy_land` (:848), `src/farmbench/tools/registry/land-auctions.ts` (:576, :589), `src/farmbench/engine/observe-views.ts` (:1547, :1861-1877).
-- Tax hand-off: `src/farmbench/engine/tax.ts#postLandSaleGain` (:1108-1201), `#applyPendingLandSaleGains` (:1408-1454), `#landSaleGainCents` (:998-1009), called from `financial-lifecycle.ts` (:395-396) and `finance-tax.ts` (:197-198).
+## Source chain and live callers
 
-## What works (probe)
+All helpers live in `src/farmbench/engine/parcel-transfers.ts`:
 
-- Closing costs change net cash: quote 6,426,000, closing 128,520, `netCashCents` 6,297,480; cash debited 6,297,480 and `professional_fees` debited 128,520.
-- Gain changes income, not cash: with the parcel marked at 8,000,000, probe returned sale 8,000,000, basis 6,426,000, `capitalGainCents` 1,574,000, closing 160,000, `netCashCents` 7,840,000. Cash delta was exactly 7,840,000 and `other_income` held 1,574,000 (later reclassified to `capital_gains` by `applyPendingLandSaleGains`). The gain is part of the 8,000,000 proceeds, not an extra cash credit.
-- The tax path is live: `untaxedCapitalGainsCents` feeds taxable income (tax.ts:164) and the sale posting is re-derived from the persisted memo/basis, not from the caller's `capitalGainCents` label.
+| Helper | Live caller |
+|---|---|
+| `PARCEL_CLOSING_COST_PCT` (2) | internal to `parcelClosingCostsCents` |
+| `parcelClosingCostsCents` | `leases.ts` `buy_land` (line ~1011) and `sell_land` (line ~1346); internal to `parcelCostBasisCents`, `parcelSaleNetCashCents` |
+| `parcelCostBasisCents` | `leases.ts` `sell_land` (line ~1325); `observe-views.ts` (parcel rows and land lots) |
+| `parcelSaleQuoteCents` | `leases.ts` `sell_land` (line ~1308); `observe-views.ts` (line ~2771) |
+| `parcelSaleNetCashCents` | `leases.ts` `sell_land` (line ~1347); `observe-views.ts` (line ~2779) |
+| `revaluedLandQuoteCents` | `leases.ts` `buy_land` (line ~1104) and `sell_land` (line ~1309) |
+| `parcelCapitalGainCents` | `leases.ts` `sell_land` (line ~1337) |
+| `parcelCapitalGainSignedCents` | `leases.ts` `sell_land` (line ~1341) |
+| `parcelMinimumDownPaymentCents` | `leases.ts` `buy_land` (LTV floor) |
 
-## What is broken
+There are no published helpers in this file without a live caller; the
+`parcelCapitalGainCents` / `parcelClosingCostsCents` seam is not advisory.
 
-1. **A loss sale keeps the basis on the books.** `parcelCapitalGainCents` floors at zero by design, and `sell_land` credits `land` with only `bookBasisCents = min(costBasis, salePrice)` (:1172, :1227-1231) and posts no loss. Probe: bought parcel basis 6,426,000; forced sale quote 3,000,000; result gain 0, closing 60,000, net 2,940,000; after the sale the parcel is gone but the `land` account still holds 3,426,000. The balance sheet overstates land and equity and no disposal loss reaches the income statement.
-2. **The ticket reports only a non-negative gain.** A loss sale publishes `capitalGainCents: 0` with no `lossCents`, so the agent cannot reconcile the 3,426,000 basis difference from the response.
-3. **Observation and settlement quotes disagree after year 0.** `sell_land` applies `revaluedLandQuoteCents` to the quote (:1137-1142); the parcel slice in `buildSalesObservationSlices` publishes `parcelSaleQuoteCents` without revaluation (observe-views.ts:1867). In year 0 they match; in later years the displayed quote is 3%/year below the settlement quote.
-4. **The closing-cost account is an expense, not a reduction of the sale.** That is consistent double entry, but it means NAV profit on the sale is `gain - closing`, and the ticket's `netCashCents` is the only line that reflects it; no `profitCents` field exists.
+## How the numbers settle
 
-## Fix
+- Buy: `buy_land` posts `land` debit of `price + closing` and `cash` credit of
+  the same (or the down payment plus a `term_loan`). The parcel's
+  `marketValueCents` is persisted at `revaluedLandQuoteCents(totalCents, 0)`.
+- Sell: quote is `revaluedLandQuoteCents(parcelSaleQuoteCents(pricingInput), yearIndex)`;
+  closing costs are `round(quote × 2%)`; `parcelSaleNetCashCents = quote − closing`
+  is the cash leg (before mortgage payoff and outstanding rent).
+- Gain is `max(0, quote − basis)`; a shortfall posts `losses`. Because basis
+  includes the purchase closing costs, a same-year round trip shows zero capital
+  gain and the 2% sale closing is the realised cost.
 
-- Keep the tax floor in `parcelCapitalGainCents` (or split it into `taxableCapitalGainCents`), but in `sell_land` credit `land` by the full recorded basis and post the negative difference to `losses`; report signed `gainCents`/`lossCents` on the ticket.
-- Reuse one quote helper (`revaluedLandQuoteCents` over `parcelSaleQuoteCents`) in both `sell_land` and the observation parcel slice.
-- Add a `profitCents` (gain minus closing) reconciliation line so the agent can tie the ticket to the cash delta.
+## Runtime evidence (seed 1)
+
+`buy_land` → `sell_land` on `home_place_40` in year 0:
+
+- quote 7,344,000; basis 7,344,000; gain 0; loss 0
+- closing costs 146,880 (2.0% of quote)
+- net cash 7,197,120 = quote − closing
+- cash after purchase + sale = 10,000,000 − 7,344,000 + 7,197,120 = 9,853,120
+  (−146,880 versus opening)
+- `land` ledger debit 7,344,000 = credit 7,344,000 (no stranded basis)
+
+The structure side uses a different cost model: `sell_structure` prices at the
+condition-scaled resale, then `auctionSettlement` deducts a 3% commission and a
+15,000c transport cost, and books the difference to `other_income` (gain) or
+`losses`. That also reduces net cash as designed.
+
+## What works
+
+- Closing costs and gains are engine-derived and actually reduce/increase cash
+  and NAV; no caller-supplied price or basis changes the outcome.
+- Basis clearing on sale leaves the ledger balanced and the `land` account at
+  zero.
+
+## What is broken or missing for an AI agent
+
+- The observation advertises the book quote and a `netCashCents` that omits the
+  2% closing on the revalued price path after year 0 (Stage 1).
+- No breakdown of `closingCostsCents` / `capitalGainCents` is offered before a
+  sale is made; the agent must simulate them from the constants.
+- Land sale closing costs (`professional_fees`) are not reflected in the
+  observation's `netCashCents` once the year mark applies.
+
+## How to fix
+
+- Compute the observation row with `revaluedLandQuoteCents`,
+  `parcelClosingCostsCents` and `parcelSaleNetCashCents` so the observation
+  matches the settlement exactly; add `estimatedGainCents` and
+  `estimatedClosingCostsCents` to the parcel row.
+

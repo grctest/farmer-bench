@@ -1,34 +1,60 @@
 # Stage 4 — Decision reach
 
-**Stage verdict: Fully functional.** A terminal-tightened price signal is a real, agent-visible marketing input: a fresh persisted signal can move a `sell_spot` quote within the published 100 bps cap, and the feed/next action is disclosed through observations, opportunities, alerts and the daily prompt.
+## Scope
+
+A terminal-derived signal changes a real marketing decision such as a report-day sale timing, and the agent can observe that the feed is active.
+
+## Signal delivery (Night caller)
+
+| Step | Detail | Source |
+|---|---|---|
+| Stage on read | `get_advice` with `topic: 'price'` creates a pending request carrying `noise`, `fidelity`, `groundedValue`, `subjectId`, `signalRef` | `src/farmbench/tools/registry/info-advice.ts:697-713`; `src/farmbench/engine/market-advice.ts#makePendingAdviceRequest` |
+| Night resolution | `advanceAdviceNight(state, clock)` resolves due requests on the Night sweep; the caller is `finance-system.ts` line 183 inside the Night system | `src/farmbench/engine/market-advice.ts:394-520`; `src/farmbench/engine/finance-system.ts:183` |
+| Delivered signal | `PriceSignal` with `observation` (recomputed from stored noise/fidelity), `capBps: ADVICE_SALE_PRICE_CAP_BPS`, `accuracy`, `signalExpiry`, `standingEffect: 'none'` | `market-advice.ts:440-480` |
+| Retention | stored in `deliveredSignals[signalRef]` (bounded to 24, oldest evicted) and `lastPriceSignal` | `market-advice.ts:481-510`; `MAX_DELIVERED_ADVICE_SIGNALS` |
+| Freshness | `adviceSignalFresh` uses `infoNotExpired` over `expiresYearIndex/Day` (three days after `dueAt`) | `market-advice.ts:246-253,527-553` |
+
+## Decision consumption (`sell_spot`)
+
+| Gate | Detail | Source |
+|---|---|---|
+| Argument | `signalRef` is read and resolved via `adviceSaleDecision`; unknown/stale → `UNKNOWN_ID` / `STALE_ADVICE` before any sale | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:149-168`; `market-advice.ts:527-553` |
+| Crop grounding | price signal `subjectId` must match the sold crop (`ADVICE_SUBJECT_MISMATCH`) | `markets-tool-sell-spot.ts:169-190` |
+| Price effect | `adviceSalePriceMultiplier(signal, enginePrice)` = bounded drift clipped to `capBps` (max `ADVICE_SALE_PRICE_CAP_BPS` = 100 bps), applied to the engine quote (never caller price) | `markets-tool-sell-spot.ts:697-716`; `market-advice.ts:563-600` |
+| Memo | sale ledger memo records `signal=<ref> topic=price value=...±...` | `markets-tool-sell-spot.ts:191-195`; `market-advice.ts#adviceSaleMemo` |
+| Contract rails | `basis`/`hta` signals are consumed by `sign_marketing_contract` / `price_hta` through `adviceBasisLockDecision` / `adviceHtaDecision` (topic-gated) | `market-advice.ts:620-734`; `src/farmbench/tools/registry/markets.ts:977`; `src/farmbench/engine/marketing-contracts.ts:872` |
+| Opportunity | an `advice_sale` opportunity appears when a fresh delivered price signal and saleable inventory exist, pointing at `sell_spot` | `src/farmbench/engine/profit-opportunities.ts:341-347,623-632` |
+
+The effect is engine-capped and direction-bounded: a signal can only move a settled sale inside ±1% of the engine quote, so the terminal improves the information behind a sale decision without becoming a price authority.
+
+## Observability that the feed is active
+
+| Surface | What it shows | Source |
+|---|---|---|
+| `get_sensors` | installed terminal record (`sensorId`, `noiseMultiplier`, expiry) and the catalog | `info-economy.ts:430-458` |
+| `get_info_network` | active sensors and `installedSensorCount` | `info-economy.ts:144-160`; `observe.ts:1625-1636` |
+| `get_observation` (and the daily prompt via `buildDayPrompt`) | `info.sensorCoverage.marketNoiseMultiplier` (0.7 when active), the sensor slice, labelled `settlementInput: false` | `src/farmbench/engine/observe.ts:5649-5705`; `src/farmbench/providers/prompt.ts:511` |
+| `get_advice` | `marketSensorMultiplier`, `observationFidelity`, `errorBandBeforeSensor`/`errorBandAfterSensor`, and `signalRef`/`dueAt` for the staged signal | `info-advice.ts:800-850` |
+| Report rhythm | `manage_markets` status and `get_input_market.marketStatus.rhythm` expose `marketRhythmStatus` (next report day) so an agent can time a read/sale around a report day; `createSession` stamps rhythm on by default | `src/farmbench/engine/market-rhythm.ts:166`; `src/farmbench/tools/registry/markets.ts:2580`; `src/farmbench/runner/dispatcher.ts:425-436` |
+
+Report timing is not hard-wired to the terminal: the terminal improves the price observation, and report days (planting intentions day 90/90 bps, crop progress 190/120, supply-demand 250/180, livestock-on-feed 210/140) move the quote the signal is compared against. The connection is agent-chosen, which is what the stage asks ("such as a report-day sale timing").
 
 ## Evidence matrix
 
-| Gate | Result | Exact source symbol / lines | Class |
-|---|---|---|---|
-| Exposed | Pass | `sell_spot` registered once (`markets-tool-sell-spot.ts:128`) with `signalRef`; `get_advice` (`:239`) issues the `signalRef` at `info-advice.ts:756` | source-verified |
-| Reachable | Pass — signal resolution requires a stored, fresh signal and matching crop | `market-advice.ts#adviceSaleDecision:485-508` (`UNKNOWN_ID`/`STALE_ADVICE`), crop check `markets-tool-sell-spot.ts:173-180` | source-verified |
-| Executed — real decision effect | Pass | `markets-tool-sell-spot.ts:154-172,701-719` applies `adviceSalePriceMultiplier` from `market-advice.ts:521-531`; `adviceBoundedMultiplier:533-555` clamps drift to ±100 bps | source-verified |
-| Effective — no caller value reaches settlement | Pass | caller supplies only `signalRef`; value/band/cap come from the persisted signal; non-price topics return multiplier 1 (`market-advice.ts:525`) | source-verified |
-| Observable — feed active and next action | Pass | `info.reads`/`info.pendingAdvice` (`observe.ts:4185-4220`); `advice_sale` opportunity when a fresh signal + inventory exist (`profit-opportunities.ts:622-632`); `adviceSignal` in the marketing plan view (`observe-views.ts:1984-1997`); stale-signal alert names `get_advice` (`observe-alerts.ts:3084-3096`); `buildDayPrompt` consumes `cachedObservation` (`providers/prompt.ts:497,523`) | source-verified |
-| Recoverable | Pass | `STALE_ADVICE`/`UNKNOWN_ID` with `enablingTool:'get_advice'` (`info-advice.ts:292-301`, `observe-alerts.ts:3096`) | source-verified |
-| Settled / durable | Pass — price quote authority stays in markets; signal only nudges within cap | `market-advice.ts:533-555`; `events-markets.md#Markets and prices` (engine-authoritative quote) | source-verified |
-| Repeatable | Pass — signal delivered once per due request, idempotent by request id | `advanceAdviceNight:427-466` keys `deliveredSignals` by `signalRef` and removes delivered ids from pending | source-verified |
+| Claim | Evidence class | Source symbol |
+|---|---|---|
+| A paid price read stages a signal delivered on a future due day by the Night sweep | source-verified | `market-advice.ts#makePendingAdviceRequest`, `#advanceAdviceNight`; `finance-system.ts:183` |
+| `sell_spot` consumes the signal as a bounded multiplier only | source-verified | `markets-tool-sell-spot.ts:149-195,697-716` |
+| The cap is 100 bps and server-owned | source-verified | `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS` |
+| An `advice_sale` opportunity surfaces when a fresh signal exists | source-verified | `profit-opportunities.ts:623-632` |
+| The active feed is visible in observation and via `get_advice` | source-verified | `observe.ts:5680-5705`; `info-advice.ts:827` |
+| `market_terminal` reduces advice noise only for the `price` topic | source-verified | `info-advice.ts:577-583` |
 
-## Complete operational trace
+## Findings touching this stage
 
-- **Public tool / action and exact schema:** `get_advice` (`topic=price`, `sourceId`) stages a pending signal and returns `signalRef`, `dueAt`, `signalExpiry`, `capBps`, `decisionUsableAt` (`info-advice.ts:730-787`). `sell_spot` accepts `signalRef` and resolves it against state; its closed schema admits only references, never a value/band/multiplier (`markets-tool-sell-spot.ts:154-172`).
-- **Registration and availability predicate:** `sellSpotToolEntries` registers `sell_spot` once at order 22, domain `markets`, phase `'E'` (evening close; `markets-tool-sell-spot.ts:124-131`), while `get_advice` is `'*'`. No placeholder or shadow entry.
-- **Handler:** `info-advice.ts#get_advice:274-787` builds the staged request; `markets-tool-sell-spot.ts:128+` gates unknown/stale/wrong-crop references before any inventory or cash movement (`:154-180`), then applies the bounded multiplier (`:701-719`).
-- **Engine mutation:** `advanceAdviceNight` (`market-advice.ts:355-482`, Night caller `finance-system.ts:185`) transitions pending → delivered signals; `sell_spot` settles inventory/cash at the engine quote adjusted by at most ±1% and records `adviceSaleMemo` provenance (`market-advice.ts:511-513`).
-- **Scheduler / Night caller:** Night `advanceAdviceNight`; market report rhythm (`market-rhythm.ts#advanceMarketRhythmNight`) is a separate opt-in cadence that publishes report-day notices/opportunities. The terminal signal is advisory to that timing — no code couples the two as a hard gate, which matches the "advisory, never settlement authority" design.
-- **Persisted state and invariants:** `deliveredSignals` bounded by `MAX_DELIVERED_ADVICE_SIGNALS` (`market-advice.ts:439-446`); `adviceSignalFresh` gates on `signalExpiry` (`:214`, `:504`); `adviceReadId` is one-way seeded (`info-state.ts`).
-- **Observation or alert:** `get_advice` signal read (`:303-344`), observation `info` slice, `advice_sale` opportunity, stale-signal alert, and the daily provider prompt (`providers/prompt.ts#buildDayPrompt:497`) all surface the feed and its enabling tool.
-- **Ledger and NAV settlement:** `sell_spot` posts the sale through the engine quote; the signal changes only the price multiplier inside the cap, never the grade/inventory math (stage 5 and `events-markets.md#Markets and prices`).
-- **Exact source symbols:** `src/farmbench/tools/registry/info-advice.ts#get_advice:235-787` (`signalRef` staging `:648-665`, result `:730-787`); `src/farmbench/engine/market-advice.ts#advanceAdviceNight:355`, `#adviceSaleDecision:485`, `#adviceSalePriceMultiplier:521`, `#adviceBoundedMultiplier:533`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:sell_spot:128,154-180,701-719`; `src/farmbench/engine/observe.ts:4185-4220`; `src/farmbench/engine/profit-opportunities.ts:622-632`; `src/farmbench/engine/observe-views.ts:1984-1997`; `src/farmbench/engine/observe-alerts.ts:3084-3096`; `src/farmbench/providers/prompt.ts#buildDayPrompt:497`.
-- **Evidence class:** source-verified; no runtime probe.
+- **F6 (Medium)** — basis/HTA contract-rail signals do not benefit from the terminal, so the "decision reach" is limited to spot sales.
 
-## Notes
+## Outcome
 
-- The "decision reach" is a bounded price nudge and an opportunity/alert, not an autonomous report-day timer. The prompt's stage-4 condition ("a real marketing decision such as a report-day sale timing") is met by the sell-side decision and its observability; a claim that the terminal *schedules* a report-day sale would not be source-verified.
-- A tighter advice band means a narrower `errorBand` on the read and a more accurate staged signal value; the realized sale effect is still capped at 1% by `ADVICE_SALE_PRICE_CAP_BPS`.
+Decision reach is functional for price-led spot sales (source-verified): the terminal-derived signal can change a real sale price up to the published cap and the feed is observable. Contract-rail decisions are not reached (F6).
+

@@ -1,82 +1,54 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Capital, fingerling/feed, care, disposal, sale, liabilities and NAV must post
-once and survive snapshots, replay and year rollover.
+**Verdict: partially functional.** Every fish action posts integer cents through the shared ledger and survives snapshots; one accounting mismatch (equipment vs structures), a non-idempotent Night disposal, and the structure-sale bypass remain.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | All pond verbs; Night settlement. |
-| Registration and availability predicate | Unconditional in phase. |
-| Handler | Pond handlers derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')` after every posting. |
-| Engine mutation | Ledger postings in each engine function; pond/structure/inventory state. |
-| Scheduler/Night caller | `advanceAquacultureNight`; scheduler explicitly skips fish harvest settlement (`scheduler/index.ts:2671-2706`). |
-| Persisted state | `ledger.postings`, `finance.cashCents`, pond/structure/inventory records inside hashed `FarmState`. |
-| Observation/alert | None for settlement; status shows cash-derived context through the tool envelope NAV. |
-| Recovery action | n/a |
-| Buyer/disposal gate | Lien guard before sale. |
-| Ledger/NAV settlement | See the posting table. |
-| Exact source symbols | `postLedgerEntry`, `accountBalanceCents` (`engine/ledger.ts`), `buildFishPond` (1166-1169), `stockFishPond` (1242-1245), `careForFishPond` (1490-1493), `aerateFishPond` (582-585), `treatFishPond` (644-647), `repairFishPond` (722-730), `advanceAquacultureNight` disposal (1017-1031), `sellFish` (1633-1640), `computeNav`/`forcedLiquidationNav` (`scoring.ts:1021-1038`). |
-| Evidence class | source-verified; committed-artifact for the ledger invariant and persistence docs. |
+| Public tool/action and schema | all fish tools + Night system |
+| Registration and availability predicate | `TOOL_REGISTRY` |
+| Handler | `crop-animal-expansion.ts` |
+| Engine mutation | `postLedgerEntry` in build/stock/care/aerate/treat/repair/disposal/sale |
+| Scheduler/Night caller | `systems.ts#createAquacultureSystem` |
+| Persisted state | `ledger`, `finance.cashCents`, `inventory`, `ponds[]`, `structures[]` |
+| Observation/alert | ledger-derived cash in `finance`; notices |
+| Recovery action | repair/aerate/treat/care; sell |
+| Buyer/disposal gate | sale + disposal |
+| Ledger/NAV settlement | details below |
+| Exact source symbol | `animal-enterprises.ts`; `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav` |
+| Evidence class | `source-verified` |
 
-## Posting inventory
+## Ledger postings (source-verified, exact)
 
-| Event | Debit | Credit | Once-guard |
+| Event | Debit | Credit | Amount |
 |---|---|---|---|
-| Build pond | `equipment` (capital) | `cash` | field/pond checks; no replay key, but a second build on the field is refused |
-| Stock | `livestock` (fingerlings+feed) | `cash` | `fingerlings !== undefined` -> `ALREADY_STOCKED` |
-| Care | `feed` 500 | `cash` | same-day stamp `ALREADY_CARED` |
-| Aerate | `fuel` 800 | `cash` | same-day stamp `ALREADY_AERATED` |
-| Treat | `veterinary` 1200 | `cash` | same-day stamp `ALREADY_TREATED` |
-| Repair | `repairs` 400/point | `cash` | bounded by missing condition |
-| Night mortality | `losses` 5/dead fish | `cash` | one Night per day (memo has no once key) |
-| Sale | `cash` revenue | `livestock_sales` revenue | inventory consumption; no double-sell of the same lb |
+| build pond | `equipment` (F-03; should be `structures`) | `cash` | `round(acres * 400,000)` |
+| stock | `livestock` | `cash` | `fingerlings * (200 + 100)` |
+| care | `feed` | `cash` | `round(500 * (over?1.5 : under?0.75 : 1))` |
+| aerate | `fuel` | `cash` | 800 |
+| treat | `veterinary` | `cash` | 1,200 |
+| repair | `repairs` | `cash` | `restore * pondRepairCentsPerPoint` |
+| Night mortality | `losses` | `cash` | `deaths * 5` |
+| sale | `cash` | `livestock_sales` | realized revenue |
 
-`postLedgerEntry` rejects any unbalanced posting
-(`engine/ledger.ts`; `lat.md/finance.md#Ledger`), and every handler recomputes
-cash from the journal rather than incrementing a counter.
+## NAV treatment
 
-## Duplicate completion hooks
+- `computeNav` prices `inventory` at `lot.valueCents`, `structures` at `fullResaleValueCents`, and applies `pondStructureConditionCents` (`resale - full`) through `environmentalQualityBreakdown`.
+- The `livestock` ledger account is **not** part of NAV's `livestock` bucket (`scoring.ts` sums `state.livestock[].valueCents`, not the account); stocking therefore lowers cash without adding a NAV asset until harvest.
+- Harvest mints a lot at `valueCents`; NAV rises by the lot value; sale converts the lot to cash (NAV neutral aside from realized price).
+- Structure wear (F-02) drives `environmentalQuality` down by up to the full pond basis.
+- `sell_structure` credits `structures` with `bookValueCents = min(costBasisCents ?? 0, structures balance) = 0` (no `costBasisCents` stamped) and books full proceeds as gain (F-03).
 
-- The scheduler is the only other potential harvest completer and it
-  deliberately skips fish settlement (`isFishHarvest`, 2671-2706), so the lot
-  is minted only by `harvestFishPond`.
-- `harvestFishPond` marks one order complete and clears the pond; a second
-  harvest returns `POND_NOT_STOCKED` (1296-1301).
-- `sellFish` removes consumed lots and reduces partial lots, so replaying the
-  same quantity with no inventory left returns `INSUFFICIENT_INVENTORY`
-  (1584-1586).
+## Idempotency / replay
+
+- Same-day care/aerate/treat are guarded (`ALREADY_CARED`/`ALREADY_AERATED`/`ALREADY_TREATED`).
+- Same-day repair is not guarded but is priced per restored point (no duplicate value).
+- `harvestFishPond` requires an active order and a stocked pond; a second call finds `POND_NOT_STOCKED`.
+- `sellFish` is not once-keyed in the engine; the dispatcher's idempotency key is the replay guard for identical calls.
+- **Night disposal posts once per Night call with no once-key** - replaying the same Night would post again.
+- `sell_structure` on a stocked pond posts structure proceeds with no fish disposal entry (F-01).
 
 ## Durability
 
-State is content-hashed and persisted with the transcript per phase commit
-(`lat.md/persistence.md`); ledger and event rows are hash-verified on read.
-`extendedSystems.aquaculture` is part of `FarmState` and is retained by
-`parsePersistedState` (`persisted-json.ts:139-141`) and validated by
-`assertCropAnimalCareState` (`invariants-extra.ts:222-257`). Replay of the same
-state and seed reproduces the same pond Night deterministically
-(`tests/unit/engine/crop-animal-expansion.test.ts:569-571` asserts
-`advanceAquacultureNight` is idempotent on identical input).
-
-## Defects
-
-- **Capital account mismatch.** The pond build debits `equipment`
-  (`animal-enterprises.ts:1166-1169`) while `sell_structure` credits
-  `structures` (`tools/registry/structures.ts:260-297`); a sale leaves the
-  equipment asset stranded and structures negative. FB-FISH-02.
-- **Stocking cost never retired.** `livestock` is debited at stock
-  (`animal-enterprises.ts:1242-1245`) and no fish path credits it at harvest or
-  sale. FB-FISH-07.
-- **No NAV mark for growing fish.** NAV sums `state.inventory` and
-  `state.livestock` only (`scoring.ts:771-800`); a stocked pond is neither, so
-  stocking is an immediate NAV loss and a (hypothetical) harvest is a NAV gain.
-- **No terminal pond settlement.** At year end a stocked pond is not liquidated
-  or written down; it carries into the next year.
-- Night disposal has no once-key, though the Night runs once per day.
-
-## Gate verdict
-
-**Partially functional.** Every posting is balanced and cash is ledger-derived,
-duplicates are guarded on the live paths, and state is durable; the asset
-accounts and the pond NAV mark do not reconcile.
+Ponds, structures, inventory and ledger are plain `FarmState` fields; snapshots/JSON round-trips preserve them; no year-end pass resets them.

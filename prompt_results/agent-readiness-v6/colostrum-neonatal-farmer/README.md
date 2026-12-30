@@ -1,37 +1,74 @@
-# Audit index — The colostrum-and-neonatal farmer
+# The colostrum-and-neonatal farmer — agentic readiness audit
 
-Prompt: `prompts/scenario-prompts/67-colostrum-neonatal-farmer.md`
-Target folder: `prompt_results/agent-readiness-v6/colostrum-neonatal-farmer/`
-Method: **source-first**, current `src/farmbench` and the design docs named in the prompt. No tests, no full check chain, no live model provider, no fixed-seed dispatcher probe (operator authorization not given).
+Audit of `prompts/scenario-prompts/67-colostrum-neonatal-farmer.md` against the
+current tree on **2026-12-29**. Source-first pass; no prior audit was used to
+establish status, only the resolved/open notes supplied in the prompt.
 
-## Evidence and run context
+## Verdict
 
-- **Run / seed / horizon:** No run was executed and no fixed-seed public-dispatcher probe was performed. Runtime behavior is **not re-probed**. All claims below are **source-verified** (or **committed-artifact** where explicitly citing a design doc). Seed `1` is the persona's suggested seed only; no profitability claim is made for it.
-- **Ruleset / detail / horizon context (doc-derived, not runtime-probed):** `lat.md/livestock.md#Detail levels` states the single mode resolves `rulesetId: realism_v1`, detail `individual` via `resolveRunConfig`/`resolveLivestockDetail`; `lat.md/simulation.md#Absolute day and horizons` fixes 365 days / 1,460 ticks per crop year. This audit does **not** assume those settings were exercised at runtime.
-- **Evidence labels used:** `source-verified` = derived from a current source symbol read; `committed-artifact` = derived from a checked-in design doc; `historical` = prior-audit lead only; `runtime-probed` = none in this audit.
+**Partially functional**
 
-## Overall verdict
+The whole neonatal tech-tree is wired through the public tool surface — colostrum,
+minerals, copper toxicity, dystocia, weaning and settlement — but the audit found
+one High compliance gap (per-head copper withdrawal is invisible to the herd-level
+withdrawal gates), one High dead capability (`lambing_prep` charges 6,000 ¢ and
+nothing reads the persisted `lambingKitReady`), one Medium unattributed survival
+intervention (CN-D, still open), and a risk-consistency gap between assisted and
+automatic calving.
 
-- **Technical support: Partially functional.** The neonatal loop is wired end-to-end (orientation → colostrum → minerals → copper → dystocia → survival → settlement), but one core safety path has a conditional double-application defect, the colostrum intervention has no cash/inventory trace, a retry inflates `calvesMissed`, and two hint/schema drifts remain.
-- **Economic viability: Not verifiable.** No 365-day run was permitted; source-only arithmetic cannot establish persona profitability. The only economic fact that *is* source-verified is that colostrum feeding is currently costless (finding CN-D), which is a defect in the cash trace rather than proof of profitability.
+- **Technical support:** Partially functional — all stage tools exist, validate,
+  dispatch, mutate state, settle through the ledger and survive the invariant gate
+  (source-verified); two gates and one paid path have real defects.
+- **Economic result:** Not re-probed. No fixed-seed dispatcher run was executed
+  (no operator authorization for a probe). Successful helm of the colostrum window
+  is currently **free** (CN-D) and therefore cannot move cash or NAV, and the
+  missed-window mortality penalty is a bounded ~0.4 % of one calf over the window
+  (see `07-profit.md`).
 
-## Stage documents (one per section-3 stage)
+## Evidence convention
 
-1. [01-orientation.md](01-orientation.md) — `get_herd_status` / `get_observation`
-2. [02-colostrum.md](02-colostrum.md) — `give_colostrum` / `manage_livestock action=colostrum`
-3. [03-minerals.md](03-minerals.md) — `manage_livestock action=minerals` and deficiency aliases
-4. [04-copper-safety.md](04-copper-safety.md) — sheep `mineral-mix` vs `sheep-mineral`, toxicity, withdrawal
-5. [05-dystocia.md](05-dystocia.md) — `manage_livestock action=assist_birth` and Night calving
-6. [06-survival-accounting.md](06-survival-accounting.md) — births, coverage, mortality, head/value, weaning
-7. [07-profit.md](07-profit.md) — timely vs missed vs poisoned vs unassisted economics
+| Label | Meaning |
+|---|---|
+| **source-verified** | Re-derived from the current file + symbol cited in this pass. |
+| **committed-artifact** | A committed test or dated artifact states it; not re-executed. |
+| **runtime-probed** | Executed through the fixed-seed public dispatcher. **None in this pass.** |
+| **historical** | Prior report claim kept only as a lead. |
 
-Each stage contains the full trace (public tool/action + schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state/invariants, observation/alert, ledger/NAV settlement, exact source symbol, evidence class) and an evidence matrix.
+"Direct helper check" = a Bun process calling a pure exported engine helper (never
+the dispatcher). It confirms arithmetic, not `availableToolsForState` / dispatch.
 
-## Findings and verification
+## Evidence summary
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 5 findings (1 High, 2 Medium, 2 Low), each with exact file/symbol fix plus positive and negative regression scenarios, and a **Resolved since prior audit** subsection for CN-A/B/C/E/F.
-- [verification.md](verification.md) — resolution checks for prior items, confirmation of the still-open item at its current owner, and explicit statement of what was and was not verified.
+| Check | Result |
+|---|---|
+| Stage documents | 7 of 7 |
+| Registry entries resolved (`give_colostrum`, `manage_livestock`, `get_herd_status`) | 1 each, 0 duplicate names |
+| Provider-visible `give_colostrum` schema admits `herd_id/herdId`, `calves`, `litres`, `litresPerCalf` | source-verified + direct validation check |
+| Colostrum window arithmetic | direct helper check: open at age 0/1/2, closed at 3 (finding CN-I) |
+| Open finding carried forward | CN-D (Medium) confirmed at its current owner |
+| Resolved findings CN-A…CN-F re-checked | all present at current symbols |
+| Runtime probe | not performed (no authorization) |
 
-## Re-audit guard
+## Report contents
 
-CN-A, CN-B, CN-C, CN-E and CN-F were checked against current source and are **not** re-reported as open. CN-D was confirmed still open at its current symbol owner (`livestock-nutrition.ts#giveColostrum` and `registry-livestock-followups.ts#colostrumFollowup`).
+- [verification.md](verification.md) — method, anchors, environment, re-probe recipe
+- [01-orientation.md](01-orientation.md) — `get_herd_status` / `get_observation`
+- [02-colostrum.md](02-colostrum.md) — `give_colostrum`, window, reserve, mortality
+- [03-minerals.md](03-minerals.md) — deficiency recovery and Night balancing
+- [04-copper-safety.md](04-copper-safety.md) — sheep dosing, toxicity, withdrawal
+- [05-dystocia.md](05-dystocia.md) — assisted and automatic calving
+- [06-survival-accounting.md](06-survival-accounting.md) — births through weaning
+- [07-profit.md](07-profit.md) — timely / missed / poisoned / unassisted comparison
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+
+## Run identity used for any fixed reference
+
+`seed=1`, `rulesetId=realism_v1`, opening `standard` (`CANONICAL_OPENING_ID`),
+`horizon=365` days / 1,460 ticks, `livestockDetail` **defaults to `individual`**
+(`resolveLivestockDetail`). "standard herd detail" means `livestockDetail: 'herd'`
+(aggregate herds only). Nothing below was executed through the dispatcher.
+
+## Scope guardrails honoured
+
+No mate selection, grower-ration, health-programme or price-strategy audit.
+No source, test, catalog, config or `lat.md/` file was modified.

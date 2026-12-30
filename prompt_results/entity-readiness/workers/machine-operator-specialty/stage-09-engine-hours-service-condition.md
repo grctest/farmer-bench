@@ -1,32 +1,41 @@
-# Stage 9 — Engine hours, service intervals and condition
+# Engine hours, service intervals and condition.
 
-**Question:** Does every machine operation accrue engine hours, does a 100 h service interval create a real requirement, do condition bands decay through use, does condition <40 ground the machine, does overdue service raise breakdown risk or block binding, are service cost/downtime posted and observable, and can the agent see hours-to-service and condition before committing?
+## Scope
+
+Verify every machine operation accrues engine hours and that a 100 h service interval triggers a real service requirement, with condition bands decaying through use. Check that condition below 40 grounds the machine, that overdue service raises breakdown risk or blocks binding, that service cost and downtime are posted and observable, and that the agent can see hours-to-service and condition before committing an operator to a long day.
 
 ## Evidence matrix
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Engine hours accrue | `machinery.ts#applyMachineWear` (265) increments `engineHours` and reduces condition; called from `machinery-system.ts:497/518` for worked machines | source-verified |
-| 100 h service interval | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (237) = 100; `#machineHoursUntilService` (245) | source-verified |
-| Condition bands / decay | `#applyMachineWear` base wear `hours * wearFactor * 0.1`, cold multiplier `COLD_WEAR_MULTIPLIER` 4 (`machinery.ts:167`), condition floored at 0; `#withRecomputedResale` | source-verified |
-| Grounding below 40 | `machinery.ts#GROUNDED_CONDITION` (651) = 40, `#machineGrounded` (723), `#machineWorkRateFactor` (379) returns 0 below 40 | source-verified |
-| Overdue service blocks binding | `scheduler/machine-capability.ts:246–256` `DUE_SERVICE` with `enablingTool: schedule_maintenance`, enforced at activation and each tick | source-verified |
-| Breakdown / repair cost and downtime | `machinery.ts#breakdownHazard` (301), `#machineBreakdownProbability` (317), `#machineRepairQuote`, `#repairQuoteCents`, `#repairDowntimeDays`; `machinery-system.ts` sets `outOfService`/`readyTick` | source-verified |
-| Service cost posted once | `ledger.ts#postOnceKeyedLedgerEntry`, `#repairLedgerOnceKey`; `tools/registry/machinery-repair.ts` | source-verified |
-| Observable hours-to-service/condition | `tools/registry/machinery.ts` `get_machine_status` publishes `hoursUntilService` (~697), `condition` (~695), `engineHours` (~695); `tools/registry/machinery-logistics.ts:579` | source-verified |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (100), `GROUNDED_CONDITION` (40), `schedule_maintenance`, `repair_machine` | source-verified | Pass |
+| Reachable | service due detected by `machineServiceOverdue`; `schedule_maintenance` requires it | source-verified | Pass |
+| Executed | `machinery-system.ts` Night pass accrues `engineHours` and `applyMachineWear`, runs `runScheduledMaintenance` | source-verified | Pass |
+| Effective | condition < 40 grounds (`machineGrounded` → `MACHINE_OUT_OF_SERVICE`); overdue service → `DUE_SERVICE` refusal; maintenance restores condition + resets clocks and debits cash | source-verified | Pass |
+| Observable | `workOrderGateView` publishes `machineHoursUntilService`/`machineServiceDue`; `SERVICE_DUE` notice | source-verified | Pass |
+| Settled | `repair_machine` / maintenance posts `repairs` debit to ledger; `scoreFarmRun` values resale | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `get_machine_status`, `repair_machine`, `schedule_maintenance`, `manage_shop`, work orders.
-- **Registration / availability:** machinery tool group orders 43–72.5; repair at 46/46.5; shop group separate.
-- **Handler:** `machinery.ts#applyMachineWear`, `#repairMachine`, `#machineServiceOverdue`; `shop.ts#completeRepairJob` resets hour/odometer clocks.
-- **Engine mutation:** `machine.engineHours`, `machine.condition`, `resaleValueCents`, `outOfService`, `readyTick`, `ledger`.
-- **Scheduler/Night caller:** `createMachinerySystem` nightly fleet pass; `runScheduler` re-checks `machineServiceOverdue` via the capability verdict before progress.
-- **Persisted state/invariants:** machine records in `FarmState`; `assertStateInvariants` validates machine install/seam and ledger balance.
-- **Observation/alert:** condition alerts from `observe-alerts.ts:1700–1708` naming the 40% grounding threshold; `get_upkeep` publishes service due list.
-- **Ledger/NAV:** repair debit `repairs` and labour leg cash once; stable `fullConditionValueCents` basis prevents NAV compounding.
-- **Exact source symbols:** `MACHINE_SERVICE_INTERVAL_HOURS`, `applyMachineWear`, `GROUNDED_CONDITION`, `machineGrounded`, `machineWorkRateFactor`, `machineServiceOverdue`, `machineCapabilityVerdict`, `repairMachine`, `machineRepairQuote`.
+- Every operating tick adds hours and wear to the working machine and its bound
+  implement (`applyMachineWear`, `engineHours += hours`), weather/fouling
+  multipliers included.
+- `machineHoursUntilService` returns `100 - (engineHours - lastServiceEngineHours)`;
+  `machineServiceOverdue` also checks the 500 km odometer.
+- `machineCapabilityVerdict` refuses overdue service (`DUE_SERVICE`) and grounded
+  machines (`MACHINE_OUT_OF_SERVICE`, condition < 40), with enabling tools.
+- `runScheduledMaintenance` charges `machineMaintenanceCostCents` and resets
+  `lastServiceEngineHours` / `odometerKm`; insufficient cash defers with a notice.
+- Breakdown probability (`breakdownHazard`) rises with condition loss and
+  overdue hours (`machineryNeglectUpliftPct`), but **not operator skill** (F-01).
 
-## Assessment
+## Outcome
 
-**Pass.** The full engine-hour/condition/service loop is live, blocks binding when overdue or grounded, posts real cost and downtime, and is observable before a long workday. This stage is source-verified, not runtime-probed.
+**Functional (source-verified).** Engine-hour service clock, grounding,
+condition decay, maintenance debit and hours-to-service readout are all live.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: functional

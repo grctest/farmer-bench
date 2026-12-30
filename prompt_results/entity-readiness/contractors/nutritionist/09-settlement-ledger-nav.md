@@ -1,48 +1,58 @@
-# Stage 9 - Settlement and ledger/NAV
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 9. Settlement and ledger/NAV
 
 ## Scope
 
-Does `postLedgerEntry` debit `professional_fees` 12,000 once per consult and not again at
-reply? Does a ration change post its own feed cost once? Does `scoreFarmRun` count them?
-Do the record, reply and expense survive the next tick and the year boundary?
+Verify `postLedgerEntry` debits `professional_fees` 12,000¢ exactly once per
+consult and does not charge again when the reply arrives; a ration change
+triggered by the advice posts its own feed costs once; and `scoreFarmRun`
+counts them in NAV. Check the consult record, reply and expense survive the next
+tick and the year boundary.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Fee posting | Booking: debit `professional_fees` 12,000 / credit `cash`; `finance.cashCents` re-derived from `accountBalanceCents(ledger,'cash')` (`consultation.ts:523-547`); `professional_fees` is a chart expense account (`src/farmbench/engine/ledger.ts:117`) | Pass | source-verified |
-| No second charge | `advanceConsultationNight` has no `postLedgerEntry` (`consultation.ts:593-788`) | Pass | source-verified |
-| Cancel settlement | Refund or forfeiture posts a balanced pair once (`:1546-1578`) | Pass | source-verified |
-| Ration change cost | Apply posts no ledger entry: feed value moves from `inventory` lots to herd `feedReserveValueCents` (`:1000-1045`), the same asset-transfer pattern as the normal feed tool (`registry-livestock.ts:998-1009`) | Pass with caveat | source-verified |
-| NAV counts it | `collectRawSums` adds herd `feedReserveValueCents` to the inventory bucket (`src/farmbench/engine/scoring.ts:771-778`), so the transfer is NAV-neutral and the fee reduces NAV through cash | Pass | source-verified |
-| No double count | Inventory lot is reduced by the same value added to the reserve; no lot remains counted twice | Pass | source-verified |
-| Persistence | Consultations live in `extendedSystems.consultations` (`consultation.ts:263-273`), validated by `assertConsultationState` (`invariants-extra.ts:1565-1648`) and reached from the hub (`invariants.ts:198`); absolute day arithmetic (`yearIndex*365+day`) spans the year boundary | Pass | source-verified |
-| Durability | `expiresYearIndex/Day` may cross into the next year; retention pruning only runs on a new request (`consultation.ts:322-364`, `498`) | Pass | source-verified |
+| Check | Tool / schema | Handler | Mutation | Ledger / NAV | Persistence / invariant | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Fee posting | request | `requestConsultation` | `postLedgerEntry` with `professional_fees` debit + `cash` credit | exact fee once | `posting` retained; finance.cash = account balance | `ledger.ts#postLedgerEntry` | source-verified |
+| No reply re-charge | reply | `advanceConsultationNight` | no ledger call | none | record retains cost | `advanceConsultationNight` | source-verified |
+| Account in chart | `professional_fees` | `CHART_OF_ACCOUNTS` | expense type | NOT an asset in `computeNav`; cash drop only | `assertLedgerBalanced` | `ledger.ts#CHART_OF_ACCOUNTS` | source-verified |
+| Ration feed value once | apply_advice | `applyNutritionistAdvice` | removes kg/value from inventory lots, adds same value to `herd.feedReserveValueCents` | value-neutral; later consumption charges `livestock` expense | inventory + herd reserve both in `collectRawSums` | `scoring.ts#collectRawSums` | source-verified |
+| No cash mint on apply | apply_advice | `applyNutritionistAdvice` | no cash/ledger | none | — | `applyNutritionistAdvice` | source-verified |
+| NAV includes fee | `scoreFarmRun` | `computeNav` | — | cash lower by fee, `professional_fees` expense not added back | `scoreFarmRun` | `scoring.ts#scoreFarmRun` | source-verified |
+| Cancellation ledger | cancel | `cancelConsultation` | refund credit/debit or `losses` forfeiture | balanced | notice | `cancelConsultation` | source-verified |
+| Tick survival | `runTick` | all systems | — | — | `assertStateInvariants` checks consultations | `invariants.ts#assertStateInvariants` | source-verified |
+| Year boundary | expiry uses absolute dates | `consultationIsFresh` / `addInfoDays` | — | — | invariant allows `expiresYearIndex >= arrivalYearIndex` | `consultationIsFresh` | source-verified |
 
-## Full trace
+## Trace
 
-1. At booking, the fee is a real expense: cash falls, the expense account rises, and the
-   cash/ledger invariant holds because `cashCents` is read back from the ledger.
-2. At reply, no money moves; the record gains fields and a notice.
-3. At apply, feed is an already-booked asset. The handler takes kg and value out of the
-   inventory lots and adds the same value to the herd feed reserve, which scoring counts
-   inside the inventory NAV bucket. No cash moves and no second expense is recognized.
-4. `scoreFarmRun` folds the same NAV at opening and terminal, so the 12,000-cent expense
-   is reflected as a lower terminal NAV (all else equal) and the feed transfer nets to
-   zero. The economic question is whether the production response exceeds the fee; this
-   stage only proves the accounting is single-counted.
-5. The record shape is persisted and re-validated on snapshot read; the year boundary
-   only affects expiry comparisons, which use absolute day ordinals.
+- **Booking posting:** `requestConsultation` builds a balanced entry
+  `professional_fees` (debit, expense) / `cash` (credit) and sets
+  `finance.cashCents = accountBalanceCents(ledger, 'cash')`. The fee is exactly
+  `record.costCents` (12,000 at neutral standing).
+- **Reply:** `advanceConsultationNight` performs no ledger writes; the fee is
+  never re-charged.
+- **Ration apply:** no ledger entry; inventory lots are decremented by the
+  drawn kg and their value, and the same value moves to
+  `herd.feedReserveValueCents`. Both sit in `collectRawSums` inventory bucket,
+  so NAV is unchanged by the transfer (but the herd now holds the feed).
+  Consumed feed is charged on the livestock tick from the herd reserve, once.
+- **NAV:** `computeNav` (inside `scoreFarmRun`) counts cash + inventory +
+  herd feed reserve. `professional_fees` is an expense, not an asset, so the
+  consult's economic cost appears as the cash reduction only; it is not
+  double-counted in NAV.
+- **Durability:** the consult record/reply lives in
+  `extendedSystems.consultations.requests`; `assertConsultationState` validates
+  ids, caps, cost band, brief quality, conflict equality, suggestion vocabulary,
+  expiry ordering and secondOpinion shape on every tick. `expiresYearIndex`
+  permits the next year, and `consultationIsFresh` compares absolute dates, so a
+  reply and its expiry survive a year boundary. The fee posting remains in the
+  ledger postings (monotonic `POST-` ids).
+- **Cancellation:** pre-arrival refund reverses the booking (credit
+  `professional_fees`, debit `cash`); post-arrival forfeiture reclassifies to
+  `losses` (debit `losses`, credit `professional_fees`). Cash is recomputed from
+  the ledger in both branches.
 
-## Findings
+## Stage outcome
 
-- None at this stage. (NUT-L5 is an invariant-coverage Low, filed under stage 10/13.)
-
-## Stage result
-
-**Pass.** The fee posts once, the reply does not recharge, the ration transfer is
-NAV-neutral and single-counted, and the record is durable across ticks and the year
-boundary.
+**Settled / durable: functional (source-verified).** One balanced fee posting,
+no re-charge, value-neutral feed transfer, NAV reconciliation and tick/expiry
+invariants all hold.

@@ -1,49 +1,84 @@
-# FarmBench entity-readiness audit — `winter_wheat` ("Winter wheat")
+# Winter wheat (`winter_wheat`) — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional.**
-**Technical support: partial** — autumn establishment, vernalization, monitoring, grading, storage and sale machinery are implemented and observable; the cross-year harvest half is unreachable in the default scored horizon and the Feekes spray gate is mis-anchored to the planting year.
-**Economic viability: not demonstrated** — in the 365-day scored horizon the crop can only accrue establishment costs; no grain or straw lot can be minted, so no revenue path exists for this entity. No fixed-seed run was executed, so no profitability claim is made.
+Source re-derivation on 2026-12-29 against `prompts/plan-prompt/crops-04-winter-wheat.md`.
+No fixed-seed dispatcher probe was executed; every claim below is **source-verified**
+unless explicitly labelled otherwise. `lat.md/` documents were read first and the
+current `src/` tree was then traced symbol by symbol.
 
-## Audit configuration (declared, not probed)
+## Overall verdict
 
-| Parameter | Value used / stated | Basis |
+**Not functional (in the benchmark's 365-day horizon); source-verified, not runtime-probed.**
+
+- **Technical support:** the crop loop is implemented in source — catalog identity,
+  seed population, autumn planting curve, vernalization-gated phenology, nutrient
+  uptake/export, conditioned harvest, grain grading, drying/storage rot, shared sale
+  settlement, invariants and NAV — and the `vernalization = TRUE` flowering gate is
+  live. However `winter_wheat` carries `harvest.year_offset = 1`, so its only valid
+  harvest window is absolute run days 551–566 (Jul 5–20 of year 2). A 365-day run
+  ends at absolute day 365, so `harvest_field` is refused `OUTSIDE_HARVEST_WINDOW`
+  for the entire run. A 730-day horizon is required (`requiredHarvestHorizonDays`
+  returns 730; `season --days 730` is accepted) and must be the entity's benchmark
+  horizon.
+- **Economic result:** not probed. Source arithmetic shows seed is priced at the
+  published 1¢/seed floor: 1,350,000 seeds/ac × 1¢ = 135,000,000 cents = $13,500/ac,
+  against an 80 bu/ac × $6.00/bu = $480/ac gross ceiling. The entity is uneconomic
+  as priced and the seed price is a High finding.
+
+## Evidence summary
+
+| Check | Result | Evidence |
 |---|---|---|
-| Seed | No runtime evidence used; seed `1` appears only in docs/historical lead | source-first, no dispatcher probe |
-| Ruleset | `realism_v1` / canonical single realism mode (`SPATIAL_DEFAULTS`, `resolveSpatialConfig`) | `lat.md/catalog.md`, `engine/run-config.ts` |
-| Opening scenario | Canonical opening state with 40-acre starting lease and per-field opening zones | `lat.md/crops.md`, `engine/scenario.ts` |
-| Scored horizon | **365 days** (default across scenarios/CLI) | `README.md`, `runner/lifecycle-drivers.ts#...days ?? 365`, `runner/scenario-library.ts` |
-| Cross-year requirement | **730 days** for `winter_wheat` | `engine/run-config.ts#HARVEST_HORIZON_REQUIREMENTS` |
+| Catalog identity / flags / GDD / windows | present, unique values | `source-verified` |
+| Seed population 1.35M seeds/ac + 0.85 stand | present | `source-verified` |
+| `vernalization = TRUE` flowering gate | live in `stageForStandGdd`, `effectiveGddForDay` | `source-verified` |
+| `year_offset = 1` harvest reachable in 365 days | **no** — absolute days 551–566 | `source-verified` |
+| 730-day horizon supported | yes (`--days` 1..3650) | `source-verified` |
+| Seed price at 1¢/seed | **economically unviable** ($13,500/ac) | `source-verified` |
+| Straw byproduct lot (`straw_yielding`) | persisted as `straw-bedding` kg lot | `source-verified` |
+| Shared sale settlement / refusal gates | every outlet via `settledLotPriceCents` | `source-verified` |
+| Storage rot / mycotoxin / grade aging | Night pass wired | `source-verified` |
+| Runtime probe | not performed | — |
 
-**Evidence classes used:** `source-verified` (current code/docs read directly), `historical` (prior report or committed artifact used only as a lead), `runtime-probed` (none — no dispatcher probe authorized), `committed-artifact` (none relied upon for status).
+## Findings at a glance
 
-## Stage index (one document per section-3 stage)
-
-| Stage | Document | Verdict |
+| ID | Severity | Summary |
 |---|---|---|
-| 1. Identity, catalog, discovery | [stage-01-identity.md](stage-01-identity.md) | Fully functional (Low finding WW-05) |
-| 2. Site and soil | [stage-02-site-soil.md](stage-02-site-soil.md) | Fully functional |
-| 3. Nutrition | [stage-03-nutrition.md](stage-03-nutrition.md) | Fully functional |
-| 4. Weather / vernalization | [stage-04-weather.md](stage-04-weather.md) | Fully functional (gate resolved) |
-| 5. Management practices | [stage-05-management.md](stage-05-management.md) | Partially functional (High WW-02) |
-| 6. Planting calendar | [stage-06-planting.md](stage-06-planting.md) | Partially functional (Critical WW-01) |
-| 7. Growth and monitoring | [stage-07-growth.md](stage-07-growth.md) | Fully functional for observation |
-| 8. Harvest timing | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) | **Not functional in 365-day horizon** (Critical WW-01) |
-| 9. Harvest execution / grading | [stage-09-harvest-execution.md](stage-09-harvest-execution.md) | Partially functional (Critical WW-01; Medium WW-04) |
-| 10. Sale economics by grade | [stage-10-sale-economics.md](stage-10-sale-economics.md) | Partially functional (no reachable lot in 365 days) |
-| 11. Storage / rot / spoilage-to-price | [stage-11-storage.md](stage-11-storage.md) | Fully functional machinery; no reachable lot in 365 days |
-| 12. Unsellable and failed output | [stage-12-unsellable.md](stage-12-unsellable.md) | Partially functional (High WW-03 cost path; Medium WW-04) |
-| 13. Profit, invariants, repeatability | [stage-13-profit.md](stage-13-profit.md) | Not verifiable / not viable in 365-day horizon |
+| WW-01 | Critical | `year_offset = 1` harvest at absolute days 551–566 is unreachable in a 365-day run |
+| WW-02 | High | Winter-wheat seed at 1¢/seed → $13,500/ac seed cost |
+| WW-03 | High | Published harvest-window `endDay` omits `yearOffset` on `get_crop_guide` / field status |
+| WW-04 | Medium | `waterStressFactor` and `lodgingLossFactor` are advisory-only, not settlement consumers |
+| WW-05 | Low | `src/farmbench/engine/weather.ts#weatherYearFor` has no production caller |
 
-Consolidated cross-stage index: [stages.md](stages.md).
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md) — evidence register, source anchor table, horizon arithmetic
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [stages.md](stages.md) — stage status summary
+- [stage-01-identity.md](stage-01-identity.md)
+- [stage-02-site-soil.md](stage-02-site-soil.md)
+- [stage-03-nutrition.md](stage-03-nutrition.md)
+- [stage-04-weather.md](stage-04-weather.md)
+- [stage-05-management.md](stage-05-management.md)
+- [stage-06-planting.md](stage-06-planting.md)
+- [stage-07-growth.md](stage-07-growth.md)
+- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
+- [stage-09-harvest-execution.md](stage-09-harvest-execution.md)
+- [stage-10-sale-economics.md](stage-10-sale-economics.md)
+- [stage-11-storage.md](stage-11-storage.md)
+- [stage-12-unsellable.md](stage-12-unsellable.md)
+- [stage-13-profit.md](stage-13-profit.md)
 
-| ID | Severity | Title |
-|---|---|---|
-| WW-01 | **Critical** | `year_offset: 1` harvest (run days 551–566) unreachable in the 365-day scored horizon |
-| WW-02 | **High** | Feekes 10.5.1 head-spray gate mis-anchored to planting year; Fusarium protection unreachable for winter wheat |
-| WW-03 | **High** | Winter-wheat seed priced at the 1¢/seed ledger floor (1.35M seeds/ac → $13,500/ac) |
-| WW-04 | **Medium** | At-harvest DON/Fusarium stamp (`donRiskPct`, `fusariumRejected`) persisted only for barley, not winter wheat |
-| WW-05 | **Low** | All winter-wheat magnitudes are estimate/low-confidence provenance |
+## Method
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and positive/negative regression scenarios, including the "Resolved since prior audit" subsection. See [verification.md](verification.md) for what was read and what was explicitly not run.
+- Read `lat.md/crops.md`, `crop-operations.md`, `catalog.md`, `catalog-domains.md`,
+  `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`,
+  `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`,
+  `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, plus `README.md` and
+  `CHANGELOG.md`.
+- Re-derived every dimension from current `src/`: `TOOL_REGISTRY`, schema export,
+  `availableToolsForState`, validation, handlers, engine mutation, scheduler/Night,
+  observation, ledger/NAV, invariants.
+- Evidence classes: `source-verified` for everything asserted here; no
+  `committed-artifact`, `runtime-probed` or `historical` claim is used as current proof.
+- A fixed-seed dispatcher probe was not run (no operator authorization in this pass).
+

@@ -1,0 +1,209 @@
+{
+  "orientation": {
+    "balanceSheetOk": true,
+    "balanceSheetKeys": [
+      "assetsCents",
+      "balanced",
+      "equityCents",
+      "liabilitiesCents",
+      "periodStatus",
+      "retainedProfitCents",
+      "trialBalance"
+    ],
+    "trialBalanceRows": 50,
+    "periodStatus": {
+      "yearIndex": 0,
+      "closed": false,
+      "closedAtTick": null,
+      "postable": true,
+      "closedPeriods": []
+    },
+    "financeKeys": [
+      "cashCents",
+      "debtCents",
+      "insolventDays",
+      "negativeCashDays",
+      "operatingLineCents",
+      "propertyTaxInstallmentsPaid",
+      "termLoans"
+    ],
+    "creditStatusKeys": [
+      "advisoryOnly",
+      "amountCents",
+      "approved",
+      "authoritativeProduct",
+      "authoritativeRating",
+      "availabilityReason",
+      "availableLineCents",
+      "borrowingBaseCents",
+      "cashFlowProjectionFiled",
+      "commercialDenialScreen",
+      "crossYearSettlement",
+      "defaultedLoanId",
+      "denialOnRecord",
+      "enablingTool",
+      "farmPlanFiled",
+      "ignoredArgs",
+      "lagDays",
+      "lastApplicationDay",
+      "lastApplicationDayByRating",
+      "lenderStandingFactor",
+      "lenderStandingScore",
+      "lineRateBps",
+      "nextApplicationDay",
+      "nextApplicationYearIndex",
+      "nextDue",
+      "operatingLine",
+      "operatingLineCents",
+      "outstandingDebtCents",
+      "primePct",
+      "processingLagDays",
+      "product",
+      "rateBps",
+      "rating",
+      "recordedRating",
+      "termLoans",
+      "whatIf"
+    ],
+    "creditStatusHasTrialBalance": false,
+    "creditStatusHasPeriodStatus": false
+  },
+  "posting": {
+    "tool": "sell_machine",
+    "toolOk": true,
+    "toolCode": "OK",
+    "postingsBefore": 1,
+    "postingsAfter": 2,
+    "cashBefore": 10000000,
+    "cashAfter": 10312375,
+    "financeCashAfter": 10312375,
+    "newPosting": {
+      "id": "POST-000002",
+      "memo": "Equipment sale utility_tractor_75",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 312375
+        },
+        {
+          "accountId": "other_income",
+          "direction": "credit",
+          "amountCents": 312375
+        }
+      ]
+    },
+    "allPostingsBalanced": true
+  },
+  "balanceCheck": {
+    "liveBalanced": true,
+    "tamperError": "ledger does not balance: debits 10620376 != credits 10620375",
+    "balanceSheet": {
+      "assetsCents": 10620375,
+      "liabilitiesCents": 0,
+      "equityCents": 10308000,
+      "retainedProfitCents": 312375,
+      "balanced": true
+    }
+  },
+  "trialBalance": {
+    "matchesEngine": true,
+    "rowCount": 50,
+    "nonZeroRows": 4,
+    "cashRow": {
+      "accountId": "cash",
+      "type": "asset",
+      "balanceCents": 10312375
+    },
+    "financeCash": 10312375
+  },
+  "periodClose": {
+    "firstCloseOk": true,
+    "firstCloseCode": "OK",
+    "closedFlag": true,
+    "closedAtTick": 0,
+    "ledgerTicks": 0,
+    "markerPresent": true,
+    "incomeExpenseAfterClose": 0,
+    "secondCloseOk": false,
+    "secondCloseCode": "ALREADY_CLOSED",
+    "periodStatus": {
+      "yearIndex": 0,
+      "closed": true,
+      "closedAtTick": 0,
+      "postable": false,
+      "closedPeriods": [
+        0
+      ]
+    }
+  },
+  "unbalancedProbe": {
+    "error": "ledger posting is not balanced: debits 100 != credits 99",
+    "ledgerUnchanged": true
+  },
+  "postCloseSameTick": {
+    "toolOk": false,
+    "toolCode": "HARNESS_ERROR",
+    "data": {
+      "tool": "sell_machine",
+      "message": "ledger period closed at tick 0 rejects further postings",
+      "harness": true
+    },
+    "postingsUnchanged": true,
+    "stillClosed": true
+  },
+  "endPhaseAfterClose": {
+    "outcome": "TypeError: ledger period closed at tick 0 rejects further postings",
+    "ticksAfter": null,
+    "stateClockTicks": 0,
+    "statePhase": "morning"
+  },
+  "postCloseNextTick": {
+    "ticksAfterAdvance": 1,
+    "toolOk": true,
+    "toolCode": "OK",
+    "ledgerClosedFlag": null,
+    "ledgerClosedAtTick": null,
+    "periodStatus": {
+      "yearIndex": 0,
+      "closed": true,
+      "closedAtTick": null,
+      "postable": true,
+      "closedPeriods": [
+        0
+      ]
+    },
+    "postCloseAuditRow": {
+      "family": "post-close",
+      "ok": true,
+      "detail": "ledger period is open"
+    },
+    "postingsCount": 4
+  },
+  "directSealDrop": {
+    "closedFlagBefore": true,
+    "closedAtTickBefore": 0,
+    "closedFlagAfter": null,
+    "closedAtTickAfter": null,
+    "keysAfter": [
+      "accounts",
+      "nextPostingSequence",
+      "postings"
+    ],
+    "cropSalesBalanceAfter": 500
+  },
+  "committedBaseline": {
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "mechanicScenariosTotal": 12,
+    "mechanicScenariosLedgerBalanced": 12
+  }
+}

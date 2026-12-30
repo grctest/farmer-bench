@@ -1,46 +1,87 @@
 # Stage 1 — Orientation
 
-**Persona:** harvest-operations coordinator · **Run record:** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks).
+Goal: verify that an agent can read harvest readiness, real scheduler slots,
+cart/crew records, regional contractor capacity and alerts without assuming
+advisory records consume capacity.
 
-**Stage verdict: Fully functional for orientation reads.** All five required reads are registered once, provider-visible, phase-admitted and backed by real handlers. Only Low schema/visibility drift was found (HLF-13).
+All claims below are **source-verified** on `farmbench` / `realism_v1` /
+`standard` opening / 365-day horizon (see [README.md](README.md)).
+
+## Tools in this stage
+
+| Tool | Action | Phase | Domain | Provider schema (canonical keys) |
+|---|---|---|---|---|
+| `get_field_status` | read | `*` | `observe` | `field_id`, `field_ids`, `zone_id`, `include_zones`, `cursor`, `limit`, plus generic read filters (observed surface: `cursor, days, field_id, field_ids, from_day, item_id, limit, mode, offset, seasonId, standPlanId, stand_id, to_day, year_index, zone_id`) |
+| `get_action_capacity` | read | `*` | `scheduler` | `cursor, days, from_day, limit, mode, to_day, year_index, zone_id` (+`dry_run`) |
+| `get_machinery_status` | read | `*` | `machinery` | `cursor, days, from_day, implement_id, limit, machine_id, mode, to_day, year_index, zone_id` (+`dry_run`) |
+| `get_contractor_market` | read | `*` | `machinery` | `days, fromDay, limit, mode, rate_card_id, toDay, yearIndex, zone_id` (+`dry_run`) |
+| `manage_harvest action=status` | read | `M/A/E` | `field_work` | `action`/`verb`; returns carts, crews, strawFates, alerts, harvestSummaries |
+
+Registration: `get_field_status` is entry 1.5 in
+`src/farmbench/tools/registry/observability.ts#observabilityToolEntries`;
+`get_action_capacity` is entry 9 in
+`src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`;
+`get_machinery_status` and `get_contractor_market` are entries 43 and 71.9 in
+`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`;
+`manage_harvest` is entry 115.1 in
+`src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries`.
+All are admitted by `src/farmbench/tools/registry.ts#isAgentAdmitted`
+(no `placeholder`/`agentSafe:false`) and exposed by
+`src/farmbench/tools/registry.ts#availableToolsForState` in their declared
+phases (`*` always, `M/A/E` in the three interactive phases). `manage_harvest`
+has no `prerequisite` domain and no `available` predicate, so it is reachable
+from the opening state in M/A/E.
+
+## Trace
+
+| Layer | Evidence (symbol) | Class |
+|---|---|---|
+| Provider schema | `exportToolSchemas` projects `manage_harvest` as a closed mutation schema with `action`, `order_id`, `cart_id`, `cartCapacityBu`, `crew_id`, `startDay`, `days`, `crop_id`, `acres`, `field_id`, `fate`, `verb` (module evaluation of `src/farmbench/tools/registry.ts#exportToolSchemas`). Required keys come from `input-schema-fallbacks.ts#fallbackArgKeysFor` + `AUDITED_TOOL_ARG_KEYS.manage_harvest` (`acres`, `orderId` honoured). | source-verified |
+| Dispatcher validation | `validateToolArgs` → `normalizeToolArgKeys` mirrors snake_case to camelCase; handler uses `stringArgAny`/`numberArg` in `harvestLogisticsToolEntries`. | source-verified |
+| Handler | `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries` (`action=status` returns `logisticsFor(state)` carts/crews, filtered `strawFates`, `harvestLogisticsAlerts(state).map(a => a.id)` and `state.harvestSummaries`). | source-verified |
+| Engine mutation | read-only (`state` returned unchanged). | source-verified |
+| Scheduler / Night caller | none needed for reads. | source-verified |
+| Persisted state / invariants | `state.extendedSystems.harvestLogistics` validated by `src/farmbench/engine/state/invariants-extra.ts#assertHarvestLogisticsState` via `assertStateInvariants`; `state.harvestSummaries` validated by `assertHarvestSummaryState`; `FieldState.strawFate` in `src/farmbench/engine/state/field-state.ts#FieldState`. | source-verified |
+| Observation / alert | `observe-views.ts` field rows include `residueKgHa` and `strawFate` when set; `get_field_status` does not publish either. `buildObservation` tail includes `harvestLogisticsAlerts(state)` (`src/farmbench/engine/observe.ts#buildObservation` → `buildObservationTail`, line ~7635) with `enablingTool: 'manage_harvest'` on every alert. | source-verified |
+| Ledger / NAV | reads only; no ledger/NAV mutation. | source-verified |
+| Capacity interaction | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` derives crew from payroll and machines/trucks from the serviceable fleet only; it never reads `harvestLogistics` or contractor bookings. Booking a custom crew therefore does not consume scheduler slots (correct for an external crew; documented). | source-verified |
+
+## Gate results
+
+- **Exposed:** pass. Each tool has one registry entry, correct phase/domain,
+  is provider-visible, and its schema admits the handler's arguments (module
+  evaluation of `exportToolSchemas`).
+- **Reachable:** pass for reads. `manage_harvest action=status` is reachable
+  from the opening state in M/A/E. Note the opening state has `workOrders: []`
+  (`src/farmbench/engine/scenario.ts`), so a cart assignment (`action=cart`)
+  is not reachable until a work order exists; `action=status` is reachable
+  immediately.
+- **Executed:** pass (simple state read, no mutation path).
+- **Effective:** pass for the reads: field stage/moisture, real capacity,
+  machinery list and regional contractor quotes are all derived from state
+  (not caller values). One gap: `get_field_status` does not publish hand-harvest
+  crew coverage or the `HAND_HARVEST_LABOUR` requirement; an agent must infer
+  that `harvest_field` will queue with `HAND_HARVEST_CREW_REQUIRED`.
+- **Observable and recoverable:** mostly pass. `manage_harvest status` returns
+  alert **ids only** (`harvestlog:...`), without message/severity; the full
+  alert objects are only in `get_observation`. A `action=cart` failure returns
+  `NOT_FOUND` with `{orderId}` and no `enablingTool` hint.
+- **Settled and durable:** not applicable (read-only) except that the records
+  it reads have the durability defects recorded in stages 2–3 and HL-09.
+- **Repeatable and economical:** not applicable to reads; see stage 7.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source symbols | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass | source-verified + committed-artifact | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries`, `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | One registry entry each; `TOOL_BY_NAME` throws on duplicates. Schemas read from `docs/reference/tools/*.json`. |
-| Reachable | Pass | source-verified | same entries; `src/farmbench/tools/registry.ts#availableToolsForState` | `get_field_status`/`get_action_capacity`/`get_machinery_status`/`get_contractor_market` are phase `*`; `manage_harvest` is `M/A/E`. None carries an `available` predicate or prerequisite domain. |
-| Executed | Pass | source-verified | `getFieldStatus` (`observability.ts`), capacity handler (`scheduler.ts`), status/market handlers (`machinery.ts`), `harvestLogisticsToolEntries` status branch | Reads only; no caller-forged values. |
-| Effective | Pass (for reads) | source-verified | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/tools/registry/machinery.ts#getContractorMarketToolEntry`, `harvestLogisticsAlerts` | Capacity is the same state-derived budget dispatch uses; the contractor market is the same seeded pool the booking path uses. |
-| Observable / recoverable | Pass | source-verified | the five handlers | Each returns a structured readout. `manage_harvest status` returns alert **ids** only (HLF-09/HLF-10). |
-| Settled / durable | n/a | source-verified | — | No mutation in this stage. |
-| Repeatable / economical | Pass | source-verified | phase `*`/`M/A/E` | Reads can be repeated freely; no round-budget or cash charge. |
+| Question the prompt asks | Finding | Class |
+|---|---|---|
+| Harvest readiness visible? | `get_field_status` exposes stage/moisture; hand-harvest crew requirement is not published there | source-verified |
+| Real scheduler slots visible? | `get_action_capacity` calls `capacityResourcesForState` (payroll + serviceable fleet) | source-verified |
+| Cart/crew records visible? | `manage_harvest action=status` and `get_observation` alerts | source-verified |
+| Regional capacity visible? | `get_contractor_market` (8 weeks × 9 services, `contractorMarketView`) | source-verified |
+| Alerts actionable? | alerts name `manage_harvest`; `status` returns ids only | source-verified |
+| Do advisory records consume capacity? | No — `capacityResourcesForState` never reads `harvestLogistics` | source-verified |
 
-## Complete trace
+## Stage verdict
 
-| Aspect | Trace |
-| --- | --- |
-| Public tool/action and exact schema | `get_field_status` (observe, `*`): `cursor`, `field_id`, `field_ids`, `from_day`, `item_id`, `limit`, `offset`, `seasonId`, `standPlanId`, `stand_id`, `to_day`, `year_index`, `zone_id`. `get_action_capacity` (scheduler, `*`): `cursor`, `from_day`, `limit`, `to_day`, `year_index`, `zone_id`, `dry_run`. `get_machinery_status` (machinery, `*`): `cursor`, `from_day`, `implement_id`, `limit`, `machine_id`, `to_day`, `year_index`, `zone_id`, `dry_run`. `get_contractor_market` (machinery, `*`): `fromDay`, `limit`, `rate_card_id`, `toDay`, `yearIndex`, `zone_id`, `dry_run`. `manage_harvest` (field_work, `M/A/E`): `action`, `cart_id`, `cartCapacityBu`, `crewSize`, `crew_id`, `crop_id`, `fate`, `field_id`, `verb`, `year`, `yearIndex`, `dry_run` and other shared migration keys. |
-| Registration / availability predicate | `observabilityToolEntries` (order 1.5 for `get_field_status`), `schedulerToolEntries` (`get_action_capacity`), `machineryToolEntries` (`get_machinery_status`, `get_contractor_market` at 71.9), `harvestLogisticsToolEntries` (`manage_harvest` at 115.1). No `available` predicate on any of them; `hire_contractor`, not these reads, is the external-labour-gated tool. |
-| Handler | `getFieldStatus`; the capacity entry in `schedulerToolEntries`; the status and market entries in `machineryToolEntries`; `harvestLogisticsToolEntries` action `status`. |
-| Engine mutation | None (read-only). `get_action_capacity` derives `capacityResourcesForState` + `phaseCapacity` + `resolveOverheadReserveHours`, the same values the scheduler uses. |
-| Scheduler / Night caller | `get_action_capacity` shares `capacityResourcesForState` with `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `get_contractor_market` shares `contractorMarketView`/`contractorWeekQuote` with `hire_contractor`. No Night caller for reads. |
-| Persisted state and invariants | None written. Field status reads persisted field/zone state; `manage_harvest status` reads `extendedSystems.harvestLogistics` and `state.harvestSummaries` (validated by `assertHarvestLogisticsState` and `assertHarvestSummaryState`). |
-| Observation / alert | `manage_harvest status` returns `carts`, `crews`, `strawFates`, `alerts` (ids), `harvestSummaries`, `harvestSummaryRetentionYears`. Cart alerts also enter the observation alert fan-in (`src/farmbench/engine/observe-views.ts`, `harvestLogisticsAlerts`). |
-| Ledger / NAV settlement | None. |
-| Exact source symbols | `observabilityToolEntries`, `getFieldStatus`, `schedulerToolEntries`, `machineryToolEntries`, `getContractorMarketToolEntry`, `harvestLogisticsToolEntries`, `capacityResourcesForState`. |
-| Evidence class | source-verified; schemas additionally committed-artifact (`docs/reference/tools/observe.json`, `scheduler.json`, `machinery.json`, `machinery-3.json`, `field-work-17.json`). |
-
-## What the orientation actually reveals
-
-- Harvest readiness is visible through `get_field_status` (per-field stand, stage, establishment factors, seven-day predicted harvest moisture) and through the general observation's field record.
-- Real scheduler slots: `get_action_capacity` returns the same reserve-adjusted crew slots dispatch books; carts and crews are advisory records and do **not** consume those slots (source-verified: no capacity call site reads `harvestLogistics`).
-- Cart/crew records: visible through `manage_harvest status`; they are not part of `get_action_capacity`.
-- Regional capacity: `get_contractor_market` and `get_machinery_status` publish the same eight-week seeded pool/rate rows that `hire_contractor` checks.
-- Alerts: cart starvation alerts are surfaced, but without an enabling tool and only as ids in the status payload.
-
-## Stage findings
-
-- **HLF-13 (Low)** — read-surface schema/visibility drift: `get_contractor_market` is not gated by `externalLaborAllowed` even though `hire_contractor` is; read-only machinery/scheduler tools advertise `dry_run`; `get_field_status` advertises `include_zones` in its description but the exported schema omits it. Details and fixes in [findings-and-fixes.md](findings-and-fixes.md#hlf-13).
-
-No other findings: the four reads plus `manage_harvest status` are a working orientation surface.
+**Fully functional as an orientation surface**, with two low-friction gaps
+(hand-harvest requirement not in `get_field_status`; status alert rows id-only).

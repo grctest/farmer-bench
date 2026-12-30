@@ -1,69 +1,47 @@
-# Reachability and replay evidence
+# 04 — Reachability and replay evidence
 
-## Intent
+## Scope
 
-`lat.md/providers.md#Agent observability`: "On overflow
-`truncatePromptToFloor` retains dropped critical alerts with enabling tools,
-and `PromptWindow` publishes their deduplicated ids as
-`droppedCriticalEnablingTools`, so a dropped count cannot hide an unreachable
-remedy." `lat.md/runner-internals.md#Turn transcripts` says a bounded,
-auditable transcript entry is kept per attempt so a truncated view can be
-replayed.
+A buried critical item must still be accompanied by the tool that remedies it, and the truncated view must be preserved for replay.
 
-## Reachability
+## Design intent
 
-- The floor payload (`src/farmbench/providers/prompt.ts:441-479`) contains:
-  `criticalAlerts` (max 8, with `enablingTool`, `deadlineDay`, `data`),
-  `droppedCritical` (max 8 of the same shape), `criticalEnablingTools` (dedup,
-  capped at 25), a `spillover` instruction naming ids/cause/deadline/enabling
-  tool, `deadlines` (max 8), `droppedWarnings` (max 8) and `nearestDeadlines`
-  (max 8).
-- `criticalEnablingTools` unions the enabling tools of *all* critical alerts in
-  the ranked observation with those of the dropped criticals
-  (`prompt.ts:419-428`), so it does not depend on the 8-id display caps.
-- Runtime probe at the 4,000-char floor (seed 1): the payload contained
-  `{"id":"reserve:feed:H-001","severity":"high",...,"enablingTool":"manage_livestock"}`
-  and `"criticalEnablingTools":["manage_livestock"]` - a real high-severity
-  alert and its remedy survived the cut, while the tools line did not
-  (`runtime-probed`).
+- `lat.md/providers.md#Agent observability` — `truncatePromptToFloor` retains dropped critical alerts with enabling tools, and `PromptWindow` publishes their deduplicated ids as `droppedCriticalEnablingTools`.
+- `lat.md/runner-internals.md#Turn transcripts` — transcript entries carry prompt window evidence; `boundToolResultData` keeps a bounded critical preview for oversized read results.
+- Code: `src/farmbench/providers/prompt.ts#truncatePromptToFloor`, `src/farmbench/providers/session.ts#promptWindowEvidence`, `src/farmbench/runner/observability.ts`, `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`.
 
-## What is recorded for replay
+## 4.1 Reachability — `runtime-probed` (partial)
 
-`TranscriptEntry` (`src/farmbench/providers/session.ts:89-150`) carries
-`promptFingerprint`, `promptChars`, `trimmedSections`,
-`droppedCriticalAlertIds`, `budgetChars`, `maxPromptChars`, `toolSchemaChars`,
-`outputReserveChars`, `truncated`, `alertsDropped`, `criticalAlertsDropped`,
-`droppedDeadlineAlertIds`, `droppedCriticalEnablingTools`, channel, usage,
-latency and error code. `promptWindowEvidence` copies them from the
-`PromptWindow` (`session.ts:524-557`) and the day loop stores it on every turn
-(`session.ts:818`, `832-855` for overflow turns).
+In the flooded state with `minPromptChars: 4000`:
 
-Gaps:
+- Window: `droppedCriticalEnablingTools: ["manage_fish_pond","manage_livestock"]`.
+- Floor payload: `criticalEnablingTools: ["manage_fish_pond","manage_livestock"]` plus `droppedCritical` entries that each carry `id`, `message`, `deadlineDay` and `enablingTool`.
+- `manage_livestock`, `manage_fish_pond` and `repair_machine` all appear in the 200-name `Available tools:` slice.
+- `truncatePromptToFloor` on a synthetic 12-alert dropped list returns a 3,999-char prompt whose `criticalEnablingTools` includes `repair_machine` and `manage_storage`, with 8 `droppedCritical` and 8 `nearestDeadlines`.
 
-- `unobservableCriticalAlerts` is produced by `buildDayPrompt`
-  (`prompt.ts:545-561`, `937-939`) for reduced observability (`noisy`,
-  `delayed`, `missing`), but it is **not** part of `TranscriptEntry` or
-  `promptWindowEvidence`. A replay therefore cannot see which critical alerts
-  were removed by the observability transform before the prompt slice.
-- `droppedCriticalEnablingTools` is sliced to 8 (`prompt.ts:908-916`) even
-  though the floor payload keeps up to 25 (`prompt.ts:423-428`).
-- The observation-body cache key (`prompt.ts:597-613`) omits the round
-  counters embedded in the observation (`rounds.used/left/max/phase`,
-  `src/farmbench/engine/observe.ts` `Observation.rounds`) and any options that
-  change the body. Two builds over the same state object with a different round
-  count but the same transcript length can reuse a stale body.
-- `applyObservability` (`src/farmbench/runner/observability.ts:185-275`)
-  is read-only and deterministic; `delayed` withholds current-day
-  notices/postings/events and unexpired alerts (`226-230`), `missing` drops
-  records from fields, herds, work orders and notices but not alerts
-  (`242-274`), and `noisy` may add an ambiguous alert without an enabling tool
-  (`162-177`). None of these transforms mutates farm state.
+Two gaps:
 
-## Assessment
+1. **Embedded-action hint**: `manage_poultry action=register` is never promoted by `visibleToolNames` because the membership check uses the composite string (see `02-tool-name-budget.md`). Its alert still names the remedy in its message, and native schemas retain the tool.
+2. **Head cut bisects the tool line**: `truncatePromptToFloor` cuts `prompt.slice(0, budget - needed)` at an arbitrary character, not a line boundary. When the head falls inside the `Available tools:` line, the line loses its `(+N more in native schemas)` suffix and, with a smaller budget, can end mid-name. Observed: with a discovered window on the baseline state, the prompt was `3999` chars and the tool line showed 136 of 200 names, ending at `get_action_capacity`, with `moreSuffixPresent: false`. The native schemas still carry the full 520-tool surface and the floor JSON restates critical enabling tools, so a native caller is still reachable; a text-only caller loses the explicit "more in native schemas" disclosure.
 
-- Buried critical item accompanied by its enabling tool: **holds** on the floor
-  path (runtime).
-- Dropped counts cannot hide a dropped critical id: **partially** - only 8 ids
-  and 8 enabling tools are published; the rest are counted but unnamed.
-- Truncated view preserved for replay: **mostly** - the window record is copied
-  onto transcript entries, but `unobservableCriticalAlerts` is dropped.
+## 4.2 Replay evidence — `runtime-probed` / `source-verified` (partial)
+
+`src/farmbench/runner/observability.ts` has no truncation-specific path; the truncated view is preserved by the session transcript evidence, not by the observability transform:
+
+- `promptWindowEvidence` (`src/farmbench/providers/session.ts`) records per transcript entry: `budgetChars`, `maxPromptChars`, `toolSchemaChars`, `outputReserveChars`, `truncated`, `trimmedSections`, `alertsDropped`, `criticalAlertsDropped`, `droppedCriticalAlertIds`, `droppedDeadlineAlertIds`, `droppedCriticalEnablingTools`.
+- Observed in the default-window `runProviderDay` stub: outcome `completed`, transcript entry `truncated: true`, `alertsDropped: 79`, `criticalAlertsDropped: 10`, `droppedCriticalEnablingTools: ["manage_fish_pond","manage_livestock"]`.
+- In the discovered-window run: outcome `context_overflow`, transcript entry has `toolSchemaChars: 1816083`, `maxPromptChars: 0`, `truncated: false`.
+
+Replay gaps:
+
+- `promptWindowEvidence` omits `droppedCriticalAlertIdsTotal`, `droppedDeadlineAlertIdsTotal`, `droppedCriticalEnablingToolsTotal` and `unobservableCriticalAlerts`; a replay sees the 8-entry capped id lists without the totals.
+- Observability levels do capture withheld critical alerts on the window: `delayed` → `windowUnobservableCriticalAlerts: 8`, `missing` → `5`; each is `presentInPrompt: false` with its enabling tool. No silent disappearance there.
+
+## State changes, rejection codes, score effects
+
+None. `buildDayPrompt` and `applyObservability` are read-only projections; the probe never mutated canonical state. The stubbed dispatch calls returned domain statuses (`OK`, `NOT_FOUND`, `VALIDATION_ERROR`), not `UNKNOWN_TOOL`/`PHASE_NOT_ALLOWED`, confirming the enabling tools are wired.
+
+## Verdict
+
+**Partial.** Reachability holds for plain enabling tool names and the window/transcript records the critical enabling tools, but the embedded-action hint is not prioritised, the floor cut can damage the tool line, and the transcript omits the dropped totals and unobservable-alert records.
+

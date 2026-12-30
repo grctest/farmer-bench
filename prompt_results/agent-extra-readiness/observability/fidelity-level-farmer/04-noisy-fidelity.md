@@ -1,43 +1,51 @@
-# Stage 4 — Noisy fidelity
+# 04 — Noisy fidelity
 
-**Verdict: PARTIAL.** Noise is deterministic, seed-addressed and value-only for ids and record counts, but it creates contradictory copies of the same quantity inside one view (FB-09) and is applied before delta computation, so delta mode reports noise as change (FB-10). Two perturbed bands are not documented.
+## Question
 
-## What the docs promise
+Confirm noise perturbs values only, not state, ids or counts.
 
-`lat.md/providers.md#Fidelity and perturbation`: `noisy` "rescales field soil water (±8%), GDD (±3%) and herd health (±3 points) with seed-addressed noise and may add an ambiguous alert". The perturbation must change what the model sees, never canonical state.
+## Verdict
 
-## What the code does
+**Partial.** The main observation applies the documented value-only noise and preserves ids/counts, but the noisy level can be bypassed by reading `get_fields`, which returns unperturbed soil water under a different key name (F-03).
 
-`src/farmbench/runner/observability.ts#applyObservability` (noisy branch, lines 196–211):
+## Source check (`source-verified`)
 
-- `#transformFields` rescales `soilWaterMm` by ±8%, `soilTemperatureC` by ±1 °C and `gddAccrued` by ±3%.
-- `#transformHerds` rescales `healthPct` by ±3 points and `feedReserveKg` by ±5% (floored at zero).
-- `#ambiguousAlerts` appends `observability:ambiguous-alert` when a 50% hash draw lands.
-- It adds `observability {level:'noisy', reportKey, notes}`.
+`src/farmbench/runner/observability.ts#applyObservability` for `noisy`:
 
-Every draw is `#unitDraw` → `canonicalHash({observability: key})`; the key includes the run seed, year, run day, phase and tick, so values are stable within a tick and change across ticks. No engine RNG stream is consumed and no state is written. Ids, `head`, `fieldCount`, `workOrderCount`, `noticeCount` and array lengths are unchanged except for the documented synthetic alert.
+- `transformFields`: soil water ±8 % (one shared factor per field, applied to matching zone copies), GDD ±3 %, soil temperature ±1 °C.
+- `transformHerds`: health ±3 points, feed reserve ±5 %; `herd.detail` copies the perturbed values.
+- `ambiguousAlerts`: 50 % chance to add one non-persisted `observability:ambiguous-alert` when the seed draw is low.
+- It copies `...observation`, so ids, counts and state are untouched.
+- `lat.md/providers.md#Fidelity and perturbation` documents these exact bands.
 
-`#applyAgentObservability` (noisy branch) rescales object-valued numbers whose key is in `NOISY_NUMERIC_KEYS`; primitive array entries are only rescaled when `noisyScalars` is set, and the dispatcher never sets it (`dispatcher-transcript.ts` lines 72–80).
+`src/farmbench/runner/observability.ts#applyAgentObservability` for `noisy`:
 
-**Live-caller chain:** `runProviderDay` → `buildDayPrompt` → `applyObservability`; `invokeTool` → `invokeToolDispatch` → `observationWithSessionContext` → `applyAgentObservability`.
+- Recursively scales numbers only when the object key is in `NOISY_NUMERIC_KEYS` (or when `noisyScalars` is true; `dispatcher-transcript.ts` does not pass `noisyScalars`).
+- `NOISY_NUMERIC_KEYS` contains camelCase names (`soilWaterMm`, `gddAccrued`, `healthPct`, `feedReserveKg`, `waterReserveL`) but not `waterMm`, `soil_water_mm` or similar snake/lower-case keys.
 
-## Defects
+## Runtime probe (`runtime-probed`, seed 1, day 1)
 
-### FB-09 (Medium) — one view carries two different values for the same quantity
-`buildObservation` derives nested copies from the same herd/field record before the fidelity transform runs:
-
-- `src/farmbench/engine/observe.ts#buildObservation` (herd loop, lines ~4443–4480) calls `src/farmbench/engine/observe-views.ts#herdDetailView` on the unperturbed herd and stores it as `herd.detail`. `transformHerds` then changes top-level `healthPct` and `feedReserveKg` but spreads `detail` unchanged, so `herd.healthPct ≠ herd.detail.healthPct` and the same for `feedReserveKg`.
-- `buildObservation` copies zone-level `soilWaterMm`/`gddAccrued` (`field.zones[]`, lines ~4418–4441). `transformFields` changes only the field-level values, so `field.soilWaterMm ≠ field.zones[i].soilWaterMm` and `field.gddAccrued` disagrees with its zones.
-
-An agent comparing the aggregate with the detail sees a contradiction that is an artifact of the perturbation, not farm truth. In addition, `soilTemperatureC` (±1 °C) and `feedReserveKg` (±5%) are perturbed without appearing in the providers.md contract.
-
-### FB-10 (Medium) — delta mode is computed after projection, so noise appears as change
-`src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` projects the current observation and then calls `observationDelta(previousProjected, projected)` (lines 91–97). Because the noisy key includes the tick, every phase the noise re-rolls and `optionalChanges` reports every perturbed field/herd as changed, even when the underlying state did not move; a real small change can also be masked by a larger noise swing in the opposite direction. The same ordering makes `missing` omissions appear as `removedIds` and `noticeCountDelta` changes. The baseline stored in `LAST_PROJECTED_OBSERVATION` is the projected view, not raw truth.
-
-**Fix:** store the raw observation as the delta baseline, compute the delta on raw views, and project the delta afterwards (or tag changes with a `fidelity` basis). For FB-09, perturb the source record before deriving `detail`/`zones`, or rewrite every copy with the same draw; document or drop the temperature/feed bands.
+- `get_observation` noisy: `fields[0].soilWaterMm` moved `140 → 134.44` (±8 % band); field ids identical; `fields.length` and `herds.length` unchanged; alert count stayed 18 (the ambiguous-alert draw did not fire that day).
+- `get_observation` noisy zone copies share the field water factor (covered by `tests/unit/runner/observability-zone-parity.test.ts`); herd `detail` mirrors perturbed health/feed.
+- **Bypass:** in the same noisy session:
+  - `get_fields` → `items[0].soil.waterMm = 140`, `items[0].zoneSoils["Z-01"].waterMm = 140` (raw);
+  - `get_observation` → `fields[0].soilWaterMm = 134.44`;
+  - `get_field_status` → `fields[0].soilWaterMm = 147.75` (a different ±8 % draw because the noise key includes the path).
+- A seed-3 style missing comparison is covered in [06-missing-fidelity.md](06-missing-fidelity.md).
 
 ## What works
 
-- Ids, head counts, record counts and array lengths survive noise (apart from the documented ambiguous alert).
-- The noise is deterministic for a given seed/coordinate and never consumes a simulation RNG stream.
-- Nothing is written back to farm state, so settlement is untouched (see stage 7).
+- Ids, counts and state are preserved under noisy.
+- The main observation applies each published band and keeps zone copies and herd detail consistent with their parent.
+- The ambiguous alert is labelled and does not replace real alerts.
+
+## What is broken or missing
+
+- **F-03 (High):** `get_fields` reveals raw soil water under `soil.waterMm` / `zoneSoils.*.waterMm` because those keys are not in `NOISY_NUMERIC_KEYS`; the agent can bypass the noisy fidelity on a decision-critical value.
+- The same quantity can read differently across surfaces (`134.44` via `get_observation` vs `147.75` via `get_field_status`) because the noise draw is keyed by the full projection path rather than by `(fieldId, quantity)`; a value-only perturbation should be consistent per record, or at least documented.
+
+## Fixes
+
+1. Normalize quantity keys before scaling (alias `waterMm`/`soil_water_mm` → `soilWaterMm`; align `gdd`/`gddAccrued`; snake_case variants of every key in `NOISY_NUMERIC_KEYS`).
+2. Prefer a record-keyed draw (`seed:level:fieldId:quantity`) so the same field quantity has one perturbed value across `get_observation`, `get_field_status`, `get_fields` and zone copies.
+3. Add a read-surface parity test that fails if any read tool returns the raw value for a noisy-covered quantity.

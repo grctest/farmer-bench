@@ -1,55 +1,52 @@
-# Stage 5 - Feed reserves
+# Stage 5 — Feed reserves and drought mortality
 
-With pasture failed, survival is stored feed, stored water and mortality
-settlement.
+## Scope
 
-## What works (source-verified)
+Do cover days track feed/water reserves, and does drought-driven shortfall settle as real mortality (not cosmetic)?
 
-- `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` lines 271-284
-  projects days of cover, `#conditionDrift` lines 136-188 ties reserves to
-  condition, and `#dailyMortality` lines 194-268 settles shortage mortality.
-  `#reserveQualityReport` lines 295-377 is the agent-facing roll-up, and
-  `#reserveAlerts` lines 792-860 feeds the observation.
-- The live tick consumes feed and water per head, applies the drought water
-  multiplier, and settles mortality through
-  `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` lines
-  387-494; `src/farmbench/engine/livestock.ts#updateLivestock` lines 230-284
-  applies the losses to head, health and book value, and
-  `#settleHerdBookValue` (lines 369-391) writes the value down once.
-- Hay/silage can be bought, cut (`manage_pasture action=cut`, `field-work.ts`
-  lines 1504-1688), stored and winter-topped-up from inventory
-  (`livestock-tick.ts` lines 1341-1413).
-- `insuranceSettlementNight` and forage disaster aid can offset losses; the
-  aid ledger settles through `grantReceiptsNight`
-  (`src/farmbench/engine/finance/transfers-night.ts` lines 259-326).
+## What the design says
 
-## Gaps for an agent
+- `lat.md/nutrient-herd-detail.md` (Reserves and mortality): `reserveCoverageDays` projects days of cover; `dailyMortality` applies shortage mortality; live mortality settles only through `settleMortality`; herd death rounds head loss up only at rates ≥ 0.5.
+- `lat.md/livestock.md` (Herds): `updateLivestock` runs in the live daily path; `settleMortality` is the settlement authority.
 
-- **Cover days ignore drought demand** (Medium, carried M1). The reserve report
-  is given the species' normal `dailyWaterL` with no 1.5x factor
-  (`foundation.ts` lines 384-393), and `reserveAlerts` defaults to 30 L/head/day
-  for every species with no drought input (`livestock-reserves.ts` lines
-  801-829). During drought the printed `waterDaysRemaining` is 50% too high and
-  the "water under one day" alert is late.
-- **No herd-level days-to-mortality projection**: the reserve helpers that
-  could publish it (`publishedReserveStatus`, `publishedGrazingDaysAvailable`,
-  `reserveCoverageDaysForHerd`, `livestock-reserves.ts` lines 286-292,
-  385-439) have no production callers (Low, new L5). The agent gets head counts
-  and alerts, not a time-to-failure estimate.
-- **Aid cannot bridge the same-week gap**: the 45-day receivable lag
-  (`disaster-aid.ts` line 54, applied at line 542) means the claim posts a
-  receivable but cash arrives later; an agent must hold feed/water reserves for
-  the gap (design fact, documented in stage 6).
-- **The aid evidence is self-declared** (Medium, new M8): the filing checks
-  document-id strings, not actual feed inventory or loss.
+## What the code does
 
-## Fix
+- `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` — cover days from usable reserve / daily need.
+- Deficit sufficiency: `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` computes
+  - `feedSufficiency = (pastureFeedKgPerHead + reserveIntakePerHead) / feedNeedPerHead` (reserve intake = `feedNeed − pasture`, capped by usable `feedReserveKg * feedQuality`),
+  - `waterSufficiency = (waterReserveL * waterAvailability) / head / waterNeedPerHead` (drought-adjusted need).
+- Settlement: `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` runs only on the night pass; `dailyMortality` adds shortfall rates; `updateLivestock` adds `shortfallMortalityRate = (1 - feedSufficiency) * 0.02 + (1 - waterSufficiency) * 0.035`, marks `starved`, drops `healthPct` by 2.5 and rounds head loss up when starved.
+- Reserve draw: `updateLivestock` consumes usable feed (`feedConsumedKg`) and water (`waterConsumedL`), preserving frozen/undrinkable water in the physical reserve.
+- Reserve quality: `feedQualityFromValue` (30 c/kg nominal), `waterFreezeFraction` (freezes up to 75% below −5 °C, all below −15 °C unless heated), `waterQualityFromTest` (nitrate/salinity).
 
-Publish drought-adjusted `waterDaysRemaining`, a days-to-mortality estimate and
-the effective per-head need on `get_herd_status`; wire the unused reserve
-helpers or remove them.
+## Probe evidence (fixed seed)
 
-## Verdict
+- 10-head feedlot with ample feed, water reserve 350 L (enough for ~2 nights normal), 4 night ticks:
+  - No drought: health 96.26, head 10.
+  - Active `drought`: health 91.29, head 10.
+  - Both water reserves ended at 0; the drought arm crossed the shortfall threshold sooner and lost condition/health.
+- Fully starved arms (0 L / 0 kg) lose 2 of 10 head in 5 days in both arms (the shortfall mortality applies once sufficiency is zero; the drought multiplier changes when that point is reached, not the zero-sufficiency outcome).
 
-**Functional settlement, incomplete projection.** Mortality responds to
-drought; the reserve dashboard does not.
+## What works
+
+- Feed and water reserves are consumed in the live tick against the drought-adjusted need.
+- Shortfall drives real condition/health loss and integer head loss through `settleMortality`; dead head is settled in the ledger.
+- Reserve quality (mould, freezing, nitrate) is applied.
+
+## What is broken or missing
+
+1. **Water cover days reported in status are not drought-adjusted** (F3): the tick uses 1.5x need but `get_herd_status`/observation report cover from base need, so the agent thinks it has ~50% more water cover than it does. This is the most operationally dangerous read error for the persona.
+2. **`severe_drought` never triggers the shortfall path** (F1).
+3. **`reserveAlerts` never emits a water-cover alert.** `src/farmbench/engine/livestock-reserves.ts#reserveAlerts` pushes feed-cover, frozen-water and condition alerts, but not the `water under one day` alert that `reserveQualityReport` itself computes; water shortfall is only surfaced indirectly via `nutrition.thirstTier`.
+4. Calibration note: `settleMortality`'s shortfall terms (2% feed / 3.5% water per night at zero sufficiency) mean a 7-day `drought` event with empty reserves can kill a herd, but the brief event window is the dominant limit (see F1/Stage 2).
+
+## Fixes
+
+- Pass drought-adjusted daily water need to `reserveQualityReport` in `foundation.ts` and `observe-alerts.ts` (F3), then cover days and alerts agree with the tick.
+- Add a `water under one day` `reserveAlerts` entry mirroring the feed alert, with `enablingTool: 'manage_water'`.
+- Fix `severe_drought` wiring (F1).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: settlement works; water cover reporting understates drought demand.

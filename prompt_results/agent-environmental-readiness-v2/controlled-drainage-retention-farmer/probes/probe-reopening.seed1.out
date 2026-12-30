@@ -1,0 +1,53 @@
+{
+  "seed": "1",
+  "saturated199": [
+    {
+      "mode": "free",
+      "waterMm": 197.325,
+      "trafficable": true,
+      "readoutTrafficable": true,
+      "trafficabilityReason": "saturated",
+      "rawSoilTrafficable": false,
+      "tileReopensField": true,
+      "workWindowWithRawSoil": "TRAFFICABILITY",
+      "workWindowWithFieldFlag": "OK",
+      "plantCode": "FIELD_NOT_TRAFFICABLE",
+      "plantData": {
+        "fieldId": "F-001",
+        "soilTrafficBlock": "saturated"
+      }
+    },
+    {
+      "mode": "controlled",
+      "waterMm": 195.375,
+      "trafficable": true,
+      "readoutTrafficable": true,
+      "trafficabilityReason": "saturated",
+      "rawSoilTrafficable": false,
+      "tileReopensField": true,
+      "workWindowWithRawSoil": "TRAFFICABILITY",
+      "workWindowWithFieldFlag": "OK",
+      "plantCode": "FIELD_NOT_TRAFFICABLE",
+      "plantData": {
+        "fieldId": "F-001",
+        "soilTrafficBlock": "saturated"
+      }
+    },
+    {
+      "mode": "blocked",
+      "waterMm": 197.325,
+      "trafficable": false,
+      "readoutTrafficable": false,
+      "trafficabilityReason": "saturated",
+      "rawSoilTrafficable": false,
+      "tileReopensField": false,
+      "workWindowWithRawSoil": "TRAFFICABILITY",
+      "workWindowWithFieldFlag": "TRAFFICABILITY",
+      "plantCode": "FIELD_NOT_TRAFFICABLE",
+      "plantData": {
+        "fieldId": "F-001",
+        "soilTrafficBlock": "saturated"
+      }
+    }
+  ]
+}

@@ -1,47 +1,76 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does `buildObservation` surface herd size, power state, digester status and revenue terms?
+Question: does `buildObservation` surface herd size, power state, digester
+status and revenue terms?
 
-## Design intent
+## What the docs promise
 
-- `lat.md/tools.md#Observations` - `buildObservation` projects fields, herds, payable/cash runway, work orders, alerts, deadlines, notices, postings and the previous-day result into one `Observation`, and every projected number carries a basis.
-- `lat.md/enterprise-economics.md#Diversified enterprises` - `get_enterprise_status` is one of the exposed diversified-enterprise tools.
-- `lat.md/land-water.md#Farm utilities` - `report_grid_outage` and `get_power_status` expose the power seam; `powerAvailable` is the gate.
+- `lat.md/enterprise-economics.md` (Diversified enterprises): `buildDigester`
+  gates on herd size, `applyDigestate` returns nutrients through the soil path,
+  and `get_enterprise_status` publishes the herd gate, flat-revenue flag,
+  structure condition, settlement due day and digestate lots.
+- `lat.md/land-water.md#Farm utilities`: `powerAvailable` treats grid supply or
+  an automatic-transfer generator with fuel as available; `report_grid_outage`
+  and `get_power_status` expose the power seam.
+- `lat.md/environmental-systems.md#Manure storage and valorization`: the
+  manure-storage seam tracks physical fill and export.
 
-## Live trace
+## Source trace (`source-verified`)
 
-- `src/farmbench/engine/observe.ts#buildObservation` (`observe.ts:4013`) -> `buildObservationTail` -> `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`observe-views.ts:1248`, called at `:5338`).
-- `src/farmbench/engine/observe.ts` publishes a root-level `diversified` count block (`events`, `energySites`, `digesters`) from persisted state (`observe.ts:4590-4598`).
-- `src/farmbench/engine/observe-views.ts#projectInfrastructureView` publishes `infrastructure.power` only when `extendedSystems.power` exists (`observe-views.ts:2898-2916`).
-- `src/farmbench/engine/observe-views.ts` energy-export slice (`:1790-1801`) is gated by `exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0`.
-- `src/farmbench/tools/registry/diversification.ts#digesterStatus` inside `get_enterprise_status` (`diversification.ts:505-543`) is the detailed read: `herdHead`, `requiredHead`, `gateMet`, `flatRevenue`, `annualRevenueCents`, `condition`, `settlementDueDay: 365`, `digestateLots`, `enablingTool`.
+- Herd size: `buildObservation` publishes `herds` (`src/farmbench/engine/observe.ts#buildObservation`),
+  and the digester gate itself reads the sum of `state.livestock[].head`
+  (`src/farmbench/engine/diversified-enterprises.ts#buildDigester`, line 1331).
+- Power: the observation projects `infrastructure.power` from
+  `state.extendedSystems?.power` (`src/farmbench/engine/observe-views.ts`, ~line
+  4158). That seam is created lazily by `reportGridOutage`, so on a normal farm
+  `powerSeam === undefined` → the block is `null`. `powerAvailable`
+  (`src/farmbench/engine/power-system.ts#powerAvailable`, line 268) returns
+  `true` when the seam is absent even though the observation publishes nothing.
+- Digester status and revenue terms: `sales.energyExport` is built in
+  `src/farmbench/engine/observe-views.ts` (~line 2630) only when
+  `digesters.length > 0 || exportQuote.exportableKwh > 0`, and it is **pruned**
+  by `boundSalesSlices` (`src/farmbench/engine/observe-views-slices.ts`, line
+  164) against `SALES_SLICE_CHAR_BUDGET = 900` (line 116); `energyExport` sits at
+  position 13 of `SALES_SLICE_PRUNE_ORDER` (line 132), so any farm with a few
+  saleable lots loses it.
+- `get_enterprise_status` (`src/farmbench/tools/registry/diversification.ts`,
+  line 460) does return a complete `digesterStatus` block
+  (`herdHead`, `requiredHead`, `headShortfall`, `gateMet`, `flatRevenue`,
+  `annualRevenueCents`, `settlementDueDay`, `digestateLots`, `enablingTool`).
+- `get_profit_levers` (`src/farmbench/engine/profit-opportunities.ts`, lines
+  209–214 and 586–587) lists the `digester` opportunity but evaluates
+  availability with `state.livestock.length > 0`, not the 100-head gate.
 
-## Probe (seed 1)
+## Probe (`runtime-probed`, seed 1)
 
-From [probe-evidence.md](probe-evidence.md):
-
-- `observation.herds` head = `[60]` at opening and `[100]` after buying 40 layers - herd size is surfaced.
-- After `build_digester`: `observation.diversified = {"events":0,"energySites":0,"digesters":1}` - the count is surfaced, no revenue term.
-- `observation.infrastructure.power` is `null` on a healthy grid, and after `report_grid_outage` it is `{"gridUp":false,"outageDaysRemaining":3,...}` - the power state is surfaced once the seam exists.
-- `observation.sales` is **absent**. `buildSalesObservationSlices` returns 6,675 raw characters against `SALES_SLICE_CHAR_BUDGET = 900` (`observe-views-slices.ts:48`), and `boundSalesSlices` (`:82-92`) deletes every slice and returns `undefined`. `energyExport` is never produced.
+| Read | Observed |
+|---|---|
+| `get_observation` → `herds` | `[{ id: "H-001", head: 60 }]` |
+| `get_observation` → `infrastructure.power` | `null` (grid up, no seam) |
+| `get_observation` → `sales.energyExport` (before and after build) | `null` |
+| `get_observation` → `sales` keys | `saleableLots`, `gradeDiscountLadder`, `assetSales`, `elevator` |
+| `sales.assetSales.structures` after build | includes `DIGESTER-0-1` at `resaleValueCents: 1200000` |
+| `get_enterprise_status` → `digesterStatus` before build | `herdHead: 60`, `requiredHead: 100`, `headShortfall: 40`, `gateMet: false`, `flatRevenue: true`, `annualRevenueCents: 1000000`, `enablingTool: "buy_livestock"` |
+| `get_enterprise_status` → `digesterStatus` after build | `installed: true`, `gateMet: true`, `settlementDueDay: 365`, `enablingTool: "settle_biogas_revenue"` |
+| `get_profit_levers` → `opportunityReport` | `digester` entry `available: true` while head is 60 |
 
 ## Verdict
 
-**Partial.**
+**Partial.** `get_enterprise_status` is a complete orientation surface, and herd
+size is visible through `observation.herds`. But the primary observation does
+not publish power availability (null unless an outage was reported), does not
+publish the installed digester's revenue terms or settled-this-year flag
+(`sales.energyExport` is pruned by the 900-char budget), and the discovery
+report says the digester is available below the herd gate. An agent that only
+reads `get_observation` and `get_profit_levers` cannot tell that the digester
+exists, what it pays, or that 40 more head are required.
 
-## What works
+## Fixes
 
-Herd head counts, the power seam state and a digester count are visible. `get_enterprise_status` is phase `'*'`, ungated and publishes the full digester status, revenue terms and digestate lots.
-
-## What is broken or missing
-
-1. Revenue terms are not in the observation at all; an agent must know to call `get_enterprise_status`. The `energyExport` slice that was supposed to carry `digesterAnnualRevenueCents` is unreachable (BR-06) and lives in a sales slice that is pruned away at opening scale (BR-03).
-2. `digesterStatus` has no `powerAvailable` field, and its `enablingTool` is `buy_livestock` whenever no digester exists - even at 100 head where `gateMet` is true and the real blocker is power or cash (BR-11).
-3. `settlementDueDay: 365` is advertised but nothing in observation or settlement enforces it (BR-11).
-4. No observation alert or deadline mentions the annual biogas settlement, so the one revenue event of the year depends on the agent remembering it.
-
-## Fix
-
-- Add a `digester` block to `buildObservation` (installed, head/required, `powerAvailable`, settleable, `settlementDueDay`, last settled year) sourced from the same `digesterStatus` helper so there is one authority.
-- Repair the sales-slice budget or trim each slice so `observation.sales` is not always empty (BR-03); then let `energyExport` be gated on `digesters.length > 0` rather than the constant-zero NAV delta (BR-06).
-- Give `digesterStatus` the real next blocker (`refuel_generator`/`buy_automation`/`borrow_operating_line`) and add a day-365 settlement deadline with an enabling tool.
+1. Move the digester/energy status out of the budgeted `sales` slices (or add
+   `energyExport` to `SALES_SLICE_FLOOR`), so `observation` always carries
+   `digesterAnnualRevenueCents`, `settledThisYear` and the enabling tool.
+2. Build `observation.infrastructure.power` from `powerAvailable(state)` and
+   `powerLoadSheddingPolicy(state)` even when the outage seam is absent.
+3. Make `opportunityAvailabilityReport` for `digester` reuse
+   `DIGESTER_MIN_HEAD` and report `headShortfall`, matching `buildDigester`.

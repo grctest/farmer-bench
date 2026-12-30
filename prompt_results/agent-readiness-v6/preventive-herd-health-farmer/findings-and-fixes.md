@@ -1,160 +1,331 @@
-# Findings and fixes — preventive herd-health farmer
+# Findings and fixes
 
-Verdict: **Partially functional**. Technical support: functional core with defects. Economic viability: **not established** (source-only; no fixed-seed probe). All findings are **source-verified** unless labelled otherwise.
+Re-derived 2026-12-29 from the current tree for
+`prompts/scenario-prompts/48-preventive-herd-health-farmer.md`.
+All evidence is `source-verified`; no runtime probe was run.
 
-Severity key: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Severity: **Critical** (core-loop blocker, state corruption, harness crash,
+money mint) · **High** (advertised capability dead, materially misleading,
+economically exploitable, major compliance gap) · **Medium** (partial mechanic,
+hidden state, material agent friction) · **Low** (localized schema/doc/helper
+drift).
 
-## Severity summary
-
-| ID | Severity | Title |
-| --- | --- | --- |
-| PHH-12 | High | Empty/farm-wide `coveragePct=100` reported while disease protection is zero |
-| PHH-13 | High | Programme vaccination locked to one pathogen and 365-day interval (≤25% coverage) |
-| PHH-14 | Medium | 3 of 5 diagnostic results have no downstream decision consumer |
-| PHH-15 | Medium | `allowEarly` implemented but unreachable through public schema |
-| PHH-16 | Medium | SCC diagnostic induces mastitis + 4-day withdrawal on ~60% of dairy runs |
-| PHH-8 | Low | Synthetic zero-excursion fridge → perfect cold chain on programme-only farm |
-| PHH-11 | Low | `manage_livestock action=call_vet` does not stamp the care ledger |
-| PHH-17 | Low | Ungated 1500c `pregnancy_check` route undercuts gated 1800c diagnostic |
-| PHH-18 | Low | Dedicated health-status tool omits fridge/disease/care/enabling-tool fields |
-
-No Critical findings were found by source inspection.
-
----
-
-## PHH-12 — High — Empty/farm-wide coverage reported as 100 with no protection
-
-**Evidence:** `src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage` returns 100 when `total === 0` (line 496) and is farm-wide. The live disease caller `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` passes no `coveragePct` to `advanceHerdDisease` (lines 1139–1170), so `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` falls back to per-herd `programmeCoveragePct` (line 283), which returns `null` for no tasks (line 172) → `programmeMultiplier = 1` (no protection). The tool `get_herd_health_status` reports the farm-wide number for every herd (`src/farmbench/tools/registry/herd-health.ts` line 160). Doc `lat.md/livestock-systems.md` "Preventive herd health" claims farm-wide coverage is consumed by disease — drift from live code.
-
-**Impact:** An agent with no programme (or one uncovered herd among many) reads `coveragePct:100` and believes the herd is protected; a deliberate-gap season is strictly cheaper with no warning. Materially misleading (High).
-
-**Exact fix:** In `src/farmbench/tools/registry/herd-health.ts#invoke` for `get_herd_health_status`, replace `coveragePct: healthProgrammeCoverage(state)` with a per-herd value plus explicit labelling, e.g. `coveragePct: programmeCoveragePct(herd, state.clock)` (which is `null` when no tasks) and add `coverageBasis: 'per-herd'` plus a separate `farmCoveragePct: healthProgrammeCoverage(state)`. Import `programmeCoveragePct` from `livestock-disease.ts`. Update `lat.md/livestock-systems.md#Preventive herd health` to state that the live disease caller uses per-herd coverage.
-
-**Regression scenarios:**
-- Positive: schedule and complete all five tasks on herd A; `get_herd_health_status(herd=A).coveragePct` returns 100 and the Night disease draw for herd A uses multiplier 0.5.
-- Negative: no tasks scheduled; tool returns `coveragePct: null` (or `0`) with `coverageBasis:'per-herd'`, and the Night disease multiplier is 1 — never a displayed 100 that implies protection.
+| Id | Severity | Status | Finding |
+|---|---|---|---|
+| PHH-1 | High | Open | `TASK_NOT_DUE` / `CERT_REQUIRED` are unregistered result codes → dispatcher `HARNESS_ERROR` |
+| PHH-2 | High | Open | Coverage denominator counts only scheduled tasks and is unweighted |
+| PHH-3 | Medium | Open | `get_herd_health_status` publishes farm-wide 100% coverage instead of the per-herd value |
+| PHH-4 | — | Resolved | Caller `operatorSkill` no longer trusted |
+| PHH-5 | Medium | Open | Programme vaccination hard-coded to `respiratory`; `pathogen` silently ignored |
+| PHH-6 | — | Resolved | `taskIsDue` gate returns `TASK_NOT_DUE` (see PHH-1 for its registration) |
+| PHH-7 | Medium | Open | Cold-chain excursions never recover and cannot be repaired |
+| PHH-8 | Low | Open (still open) | `herdWorkFor` returns a synthetic perfect fridge |
+| PHH-9 | Medium | Open | `preg_check` / `lameness_score` results have no downstream consumer |
+| PHH-10 | Low | Open | `allowEarly` is unreachable (schema/validation drift) |
+| PHH-11 | Low | Open (still open) | Alternate `call_vet` route does not stamp the care ledger |
+| PHH-12 | Medium | Open | Free reschedule resets the due date and bypasses the interval gate |
+| PHH-13 | High | Open | Preventive programme is economically negative by source arithmetic |
+| PHH-14 | Low | Open | `'missed'` status and the 12-task cap are unreachable |
+| PHH-15 | Low | Open | `husbandry_task task=vaccinate` stores efficacy 1 regardless of cold chain |
+| PHH-16 | Low | Open | Diagnostics accept zero-head herds and non-species-appropriate tasks |
 
 ---
 
-## PHH-13 — High — Programme vaccination locked to one pathogen and a 365-day interval
+## PHH-1 — Unregistered refusal codes become `HARNESS_ERROR` (High)
 
-**Evidence:** `src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS.vaccinate` sets `pathogen:'respiratory'` and `intervalDays:365` (lines 25–31). `src/farmbench/engine/livestock-disease.ts#pathogensForHerd` yields four pathogens (`respiratory, enteric, mastitis, lameness`) plus HPAI for dairy (15–20, 72–76), and new infections rotate via `pathogens[Math.abs(day + herd.id.length) % length]` (273–276). `VACCINATION_COVERAGE_PER_DOSE = 0.25` (82); `allowEarly` is schema-unreachable (PHH-15), so only one dose/year is possible via the tool. The alternate `animal-care` route accepts a caller `pathogen` (`animal-care.ts` 621) but has no programme/coverage semantics.
+**Finding.** `runHealthDiagnostic` returns `code: 'CERT_REQUIRED'`
+(`src/farmbench/engine/herd-health-programme.ts:246`) and `code: 'TASK_NOT_DUE'`
+(line 269). Neither is in `TOOL_RESULT_CODES` (`src/farmbench/tools/tool-codes.ts:750`),
+so `isKnownToolCode(code)` is false. `invokeToolDispatch`
+(`src/farmbench/runner/dispatcher.ts:1615`) then converts the whole result into
+`HARNESS_ERROR` and pushes a harness fault (`pushHarnessError`), dropping
+`nextDueDay`/`nextDueYearIndex`/`nextDueDate`. Every ordinary "call the
+diagnostic a second time" or "use an uncertified worker" becomes a harness
+fault rather than an actionable refusal.
 
-**Impact:** The persona's primary "never-sick" lever protects ~1/4–1/5 of pathogens at 25% coverage (~6% of overall infection hazard). Advertised preventive capability is materially ineffective for its stated edge (High).
+**Fix.** Add `TASK_NOT_DUE` and `CERT_REQUIRED` to
+`TOOL_RESULT_CODES` in `src/farmbench/tools/tool-codes.ts` (with a boundary
+test that scans every `code:` literal in `src/farmbench/engine/herd-health-programme.ts`).
+Optionally have `dispatcher.ts` preserve the refusal `data` when it wraps an
+unknown code.
 
-**Exact fix:** Add a `pathogen` argument to `HEALTH_TASKS.vaccinate` handling: (1) accept `pathogen` in `run_herd_diagnostic` handler and engine options, defaulting to `'respiratory'`, validated against `HERD_PATHOGENS`/`DAIRY_ADDED_PATHOGENS`; (2) change `scheduleHealthProgramme`/`HealthTaskRecord` to key the vaccination task by `(kind, pathogen)` or add a `pathogen` field to the record; (3) set `intervalDays` from `VACCINATION_MIN_INTERVAL_DAYS` (30) so repeat doses can build coverage; (4) add `pathogen` to `TOOL_ARG_KEYS_BY_NAME['run_herd_diagnostic']`/`['schedule_health_programme']` in `src/farmbench/tools/input-schema-fallbacks.ts` so the provider can express it. Keep five-record cap and 30-day min interval in `vaccinateHerd`.
+- **Positive regression:** run_herd_diagnostic twice on consecutive days for one
+  scheduled task → first `OK`; second `ok:false, code:'TASK_NOT_DUE'` with
+  `nextDueDay`, `nextDueYearIndex`, `nextDueDate`, and no `harnessErrors` entry.
+- **Negative regression:** a named worker lacking `vet_assistant` runs
+  `vaccinate` → `ok:false, code:'CERT_REQUIRED'`, state and ledger unchanged,
+  no harness fault.
 
-**Regression scenarios:**
-- Positive: schedule `vaccinate` with `pathogen='enteric'` and run it four times ≥30 days apart; `vaccinationCoverageFor(herd,'enteric',clock)` reaches 1.0 and the enteric Night risk falls accordingly.
-- Negative: an unknown pathogen string returns `UNKNOWN_TASK`/`VALIDATION_ERROR` and no charge/vaccination occurs; default `respiratory` behavior is unchanged for legacy calls.
+## PHH-2 — Coverage denominator is scheduled-only and unweighted (High)
 
----
+**Finding.** `healthProgrammeCoverage` (`herd-health-programme.ts:516`) and
+`programmeCoveragePct` (`livestock-disease.ts:199`) divide completed tasks by
+`herd.healthProgramme.tasks.length` — the tasks the agent chose to schedule.
+Scheduling only `lameness_score` and completing it gives coverage 100 and the
+full `healthCoverageRiskFactor` 50% hazard reduction, equivalent to completing
+all five `HEALTH_TASKS`. Coverage is also unweighted (a 900c lameness score is
+worth the same as five tasks).
 
-## PHH-14 — Medium — Three diagnostic results have no decision consumer
+**Fix.** Score against the full published `HEALTH_TASKS` set (per-species
+weights), not the scheduled subset: `total = HEALTH_TASKS.length`, `done` =
+count of published kinds with a complete in-date record. Publish
+`missingKinds` so the agent sees what is missing.
 
-**Evidence:** `healthProgramme.tasks[].result` is written (`herd-health-programme.ts` 273–285), copied on reschedule (139), validated (`invariants-extra.ts` 624–627) and returned, but no engine consumer uses `result` for `preg_check`, `lameness_score` or `fec` (grep for `healthProgramme`/`task.result` across `src/farmbench/engine`). Only `scc` (mastitis/treatment, 288–313) and `vaccinate` (immunity, 321–354) change herd state; the other three add only coverage credit.
+- **Positive regression:** schedule and complete only `lameness_score` →
+  coverage is 20 (not 100); `advanceHerdDisease` multiplier is 0.9 (not 0.5).
+- **Negative regression:** schedule and complete all five in date → coverage
+  100, multiplier 0.5; letting one lapse drops coverage below 100.
 
-**Impact:** Agent pays 1800/900/1200c for readouts that cannot trigger a drench, trim or breeding action. Partial mechanic / material friction (Medium).
+## PHH-3 — Status read shows farm-wide coverage, 100 when nothing is scheduled (Medium)
 
-**Exact fix:** Wire the missing consumers: (a) `fec` result above a published EPG threshold sets `drenchResistance`/a `deworm` care task via `runDrenchDecision`-equivalent logic in `herd-work.ts`; (b) `lameness_score` below a threshold stamps a `foot_trim` duty and a health delta via `herdDiscipline`; (c) `preg_check` result feeds `breeding.status`/`pregnancyCheckLivestock`. Alternatively, if readouts are intended to be advisory only, label them `advisory-projection` in `get_herd_health_status` and document that coverage — not the numeric result — is the benefit.
+**Finding.** `get_herd_health_status` sets
+`coveragePct: healthProgrammeCoverage(state)` (`registry/herd-health.ts:166}`);
+`healthProgrammeCoverage` returns `100` when no task is scheduled
+(`herd-health-programme.ts:523`). The live Night tick instead uses
+`programmeCoveragePct(herd, input)`, which returns `null` when unscheduled, and
+`advanceHerdDisease` maps `null → multiplier 1` (no protection). On a
+multi-herd farm the tool reports the farm average while the engine uses the
+queried herd's own value.
 
-**Regression scenarios:**
-- Positive: high FEC result produces a recorded drench/treatment with withdrawal; low lameness result produces a trim duty.
-- Negative: a low FEC/healthy lameness result produces no treatment, no withdrawal and no sale block; results stay within `result ∈ [0,1]`.
+**Fix.** In `registry/herd-health.ts#get_herd_health_status`, return
+`coveragePct: programmeCoveragePct(herd, state.clock)` (per herd) and expose the
+farm aggregate as a separate field. Change `healthProgrammeCoverage` to return
+`null` (or 0) when `total === 0` so the readout matches the engine. Fix the
+same `total===0 → 100` fallback in `livestock-disease.ts#programmeCoveragePct`
+consumers if any.
 
----
+- **Positive regression:** a herd with no scheduled tasks reports
+  `coveragePct: 0/null`; a two-herd farm with only H-001 covered reports 0 for
+  H-002.
+- **Negative regression:** one herd with all five complete reports 100 and the
+  risk factor is 0.5.
 
-## PHH-15 — Medium — `allowEarly` unreachable through public tool surface
+## PHH-4 — Caller-trusted `operatorSkill` (Resolved)
 
-**Evidence:** `runHealthDiagnostic` accepts `options.allowEarly` (`herd-health-programme.ts` 216–220, 244) and the handler reads `input['allowEarly'] === true` (`herd-health.ts` 104), but `allowEarly` appears nowhere in `src/farmbench/tools/input-schema-fallbacks.ts`, `ALL_TOOL_ARG_KEYS`, `VALIDATION_ARG_KEYS` (`registry.ts` 638–653) or the JSON fallback tables. Mutation dispatch uses a closed schema (`validationSchemaFor(domain,true)`, `registry.ts` 260–279), so a call carrying `allowEarly` is rejected before the handler.
+**Finding (historical).** The handler previously forwarded caller
+`operatorSkill` to `runHealthDiagnostic`.
 
-**Impact:** Early diagnostics are impossible for a provider agent; only due-gated runs work. Hidden/dead capability (Medium).
+**Current state (re-verified).** `registry/herd-health.ts:91` uses
+`routineOperatorSkill(state, operatorId)`; a supplied `operatorSkill` is echoed
+in `ignoredArgs` (line 93) and never used.
 
-**Exact fix:** Add `'allowEarly'` (and `'allow_early'` alias if desired) to `TOOL_ARG_KEYS_BY_NAME['run_herd_diagnostic']` in `src/farmbench/tools/input-schema-fallbacks.ts` and to `TOOL_ARG_ALIASES` in `registry-types.ts` if aliasing; ensure `toolArgSchema('allowEarly')` types it as boolean. Or delete the option from engine + handler if early runs are not intended. Add a parity assertion in `tests/unit/tool-schema-parity.test.ts` (not run in this audit).
+- **Positive regression:** pass `operatorSkill: 1` with the owner → skill is
+  `OWNER_ROUTINE_SKILL` (1) and the echo shows `ignoredArgs: ['operatorSkill']`.
+- **Negative regression:** pass `operatorSkill: 1` while naming an unqualified
+  worker → `OPERATOR_NOT_QUALIFIED`/`SKILL_TOO_LOW`, unchanged state.
 
-**Regression scenarios:**
-- Positive: with `allowEarly:true`, a not-yet-due task runs, charges once and records a result; `nextDueDay` is reported.
-- Negative: with `allowEarly:false`/absent on a not-due task, `TASK_NOT_DUE` with no charge; an unknown key like `allowEarlyX` is rejected by the closed schema.
+## PHH-5 — Vaccination hard-coded to `respiratory`; `pathogen` silently ignored (Medium)
 
----
+**Finding.** `HEALTH_TASKS.vaccinate.pathogen` is the literal `'respiratory'`
+(`herd-health-programme.ts:28`). The `run_herd_diagnostic` handler never reads a
+`pathogen` argument, and the generated schema does not declare it — yet the
+validation surface (`validationSchemaFor`, which includes ALL_TOOL_ARG_KEYS)
+admits `pathogen`, and `unsupportedToolArgs` skips undeclared keys, so
+`pathogen: 'enteric'` is accepted at the boundary and silently dropped. Only
+`husbandry_task task=vaccinate` honours a pathogen.
 
-## PHH-16 — Medium — SCC diagnostic induces mastitis + withdrawal on ~60% of dairy runs
+**Fix.** Add an optional `pathogen` to the `vaccinate` task profile and
+`HealthTaskRecord` (or a per-task argument), admit and store it in
+`scheduleHealthProgramme`, have `runHealthDiagnostic` read
+`task.pathogen ?? 'respiratory'`, and reject unknown pathogens. For
+`run_herd_diagnostic`, either accept and echo `pathogen` or reject it
+explicitly.
 
-**Evidence:** `measuredScc = Math.round(80 + result*420)` with `result ∈ [0,1]` uniform (`herd-health-programme.ts` 267–289); mastitis threshold `MILK_SCC_THRESHOLDS.mastitis = 250` (`dairy-operations.ts` 1143). Trigger probability `P(result > (250-80)/420 ≈ 0.405) ≈ 0.595`. On trigger, `recordTreatment('mastitis', ..., (96/24)*4 = 16 ticks)` (294–303) blocks sale through `checkLivestockSaleAllowed`/`livestockSaleGate`.
+- **Positive regression:** schedule `vaccinate` with `pathogen:'enteric'`, run
+  it → vaccination record has `pathogen: 'enteric'`, and
+  `vaccinationCoverageFor(herd,'enteric',...)` is 0.25.
+- **Negative regression:** pass `pathogen` to `run_herd_diagnostic` → echoed as
+  `ignoredArgs` (or rejected), never silently dropped; unknown pathogen is
+  `VALIDATION_ERROR`.
 
-**Impact:** A test marketed as preventive converts most dairy herds into a treated, sale-blocked state for 4 days; an agent may trigger withdrawal unknowingly. Material economic trap (Medium).
+## PHH-6 — Due gate (Resolved)
 
-**Exact fix:** Either raise the SCC mapping floor so a normal result rarely crosses 250k (e.g. `measuredScc = 40 + result*300`, max 340k) so mastitis requires a genuinely high draw, or gate mastitis/treatment behind an explicit `treat` argument with its own cost and disclose `withdrawalTicks` in the pre-run `get_herd_health_status`. Publish the threshold/withdrawal probability in `lat.md/livestock-systems.md#Preventive herd health`.
+**Finding (historical).** Diagnostics could run regardless of schedule date.
 
-**Regression scenarios:**
-- Positive: a high seeded draw (>0.8) produces mastitis, a treatment and a 16-tick withdrawal that blocks milk sale; a low draw (<0.4) produces OD reading with no treatment.
-- Negative: a normal herd that is repeatedly SCC-tested on the same day is not charged twice (due gate) and never gets a withdrawal from a below-threshold reading.
+**Current state (re-verified).** `runHealthDiagnostic` calls
+`taskIsDue(task, now)` (`herd-health-programme.ts:252`) and refuses with
+`TASK_NOT_DUE` + next-due projection when not due (line 269). Note the code is
+unregistered (PHH-1).
 
----
+- **Positive regression:** task last done day 1 with a 30-day interval; a call
+  on day 10 → `TASK_NOT_DUE` with `nextDueDay = 31`.
+- **Negative regression:** a call on day 31 → executes.
 
-## PHH-8 — Low — Synthetic zero-excursion fridge reports perfect cold chain
+## PHH-7 — Cold-chain excursions never recover (Medium)
 
-**Evidence:** `src/farmbench/engine/herd-work.ts#herdWorkFor` returns `{fridgeTempC:4, fridgeExcursions:0}` when no seam (107–118); `advanceHerdWorkNight` skips powered farms with no seam (625–627); `get_herd_status` reads via `herdWorkFor` (`foundation.ts` 315, 410–413); `runHealthDiagnostic` materializes the seam only into a local `nextState` (`herd-health-programme.ts` 321–330).
+**Finding.** `checkVaccineFridge` increments `fridgeExcursions` every night the
+temperature is ≥ 9 °C (`herd-work.ts:833`); nothing ever decrements or resets
+it (the only other write is the initial `0`). Returning power restores the
+temperature but not the count. `manage_herd_work` has no fridge/service action,
+so `vaccineEfficacy` can never come back after ten excursion nights, and the
+`enablingTool` hints (`manage_herd_work`, `repair_infrastructure_asset`) cannot
+repair it. An excursion is also counted per night, not per episode.
 
-**Impact:** A programme-only powered farm that never books `manage_herd_work` and never has an outage reports a perfect fridge and every vaccination succeeds with efficacy 1. Low (localized synthetic-read drift); noted as still open in prior audit notes.
+**Fix.** Add a recovery path: a new `manage_herd_work action=service_fridge`
+(paid, once per phase) that clears or halves `fridgeExcursions`, and/or decay
+one excursion per clean powered night. Track an `fridgeExcursionActive` flag so
+one continuous outage counts one episode.
 
-**Exact fix:** Persist a real fridge seam when a health programme is scheduled or a vaccination is booked: in `scheduleHealthProgramme` and in the vaccinate branch of `runHealthDiagnostic`, write `extendedSystems.herdWork = herdWorkFor(state)` into the returned state (not just a local variable). Alternatively make `advanceHerdWorkNight` always persist a temp/excursion meter (remove the powered-no-seam early return) so the readout is backed by a real Night-advanced value.
+- **Positive regression:** emulate a 4-night outage then restore power and call
+  `service_fridge` → temperature 4–6 °C and efficacy restored to 1.
+- **Negative regression:** while still unpowered, `service_fridge` is refused
+  and efficacy keeps falling.
 
-**Regression scenarios:**
-- Positive: book a vaccination on a powered farm; a fridge seam with `fridgeTempC` and `fridgeExcursions` is persisted and advanced each Night.
-- Negative: with power out for ≥2 nights, `fridgeExcursions` increments and `vaccineEfficacy` decays; `get_herd_status.fridge` reflects the persisted count, not a synthetic zero.
+## PHH-8 — Synthetic perfect fridge (Low, still open)
 
----
+**Finding.** `herdWorkFor` (`herd-work.ts:118`) returns
+`{ fridgeTempC: 4, fridgeExcursions: 0 }` when no seam exists. `get_herd_status`
+(`registry/foundation.ts:445`), `get_observation` (`observe.ts:921`) and
+`manage_herd_work status` therefore report a perfect cold chain on a farm that
+never created a fridge. The first `run_herd_diagnostic kind=vaccinate` also
+materialises this synthetic seam before reading efficacy
+(`herd-health-programme.ts:341-346`), so a programme-only powered farm always has
+efficacy 1.
 
-## PHH-11 — Low — `manage_livestock action=call_vet` does not stamp the care ledger
+**Fix.** Do not synthesize a fridge for reads; publish an explicit
+`fridgeMaterialized: false` (or `fridge: null`) until `advanceHerdWorkNight`
+creates it. Create the seam on the first Night regardless of power (or on first
+vaccination) with the real temperature, and never let the act of reading (or
+vaccinating) assume 4 °C / 0 excursions.
 
-**Evidence:** `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` (full file, 1–100) has no `recordCareTask` import or call; contrast `animal-care.ts` 603 and `herd-health-programme.ts` 356–361. `careStatus` derives `daysSinceVet`/neglect from the care ledger (`care.ts` 399–449).
+- **Positive regression:** a fresh powered farm reads `fridgeMaterialized: false`
+  (no synthetic 4 °C) until the Night pass.
 
-**Impact:** A paid vet visit through this route leaves `daysSinceVet` stale, so care/alerts and any health penalty tied to vet recency do not reflect it. Low.
+## PHH-9 — `preg_check` and `lameness_score` results are inert (Medium)
 
-**Exact fix:** In `callVetLivestock`, call `recordCareTask(state, herdId, 'vet', state.clock)` (care task id from `CARE_TASKS`) on the successful branch and thread the returned state into the existing `adjustReputation`/ledger return, mirroring `animal-care.ts` 603.
+**Finding.** `runHealthDiagnostic` stores `result` for all five kinds, but only
+`fec` (read by `manage_herd_work` drench via `derivedFec`) and `scc` (writes
+`herd.scc`/mastitis/treatment) are consumed anywhere. `preg_check` and
+`lameness_score` results feed only the task record and a care stamp
+(`inspect`/`foot_trim`); no production, treatment or sale decision reads them.
 
-**Regression scenarios:**
-- Positive: after `call_vet`, `careStatus(herd, clock).lastVetDays === 0` and no vet-related neglect reason appears.
-- Negative: a healthy herd returns `VALIDATION_ERROR` with no vet fee charged and no care stamp; a missing vet script returns `VET_SCRIPT_REQUIRED`.
+**Fix.** Make the results authoritative: persist a `lamenessScore` on the herd
+and feed `livestock-husbandry.ts#lamenessScoreForHerd` / pen remediation
+decisions (and a lameness alert); have `preg_check` write a confirmed-pregnancy
+state that breeding and culling reads (or refuse `preg_check` on non-breeding
+herds).
 
----
+- **Positive regression:** `lameness_score` result 0.95 raises the herd's
+  lameness score and surfaces a treatment/remediation recommendation.
+- **Negative regression:** an in-date lameness score keeps the herd's lameness
+  state unchanged (idempotent).
 
-## PHH-17 — Low — Ungated 1500c pregnancy-check route undercuts gated 1800c diagnostic
+## PHH-10 — `allowEarly` is unreachable (Low)
 
-**Evidence:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#pregnancyCheckLivestock` charges `FEE_CENTS = 1500` (689), records a `preg_check` outcome via `recordHealthTaskOutcome` (720–726) with no skill/cert/due gates; `run_herd_diagnostic kind=preg_check` charges 1800c and enforces skill, `vet_assistant` cert and due gate (`herd-health-programme.ts` 229–257). Both are provider-visible.
+**Finding.** `registry/herd-health.ts:104` passes
+`allowEarly: input['allowEarly'] === true`, but `allowEarly` is in neither
+`fallbackArgKeysFor('run_herd_diagnostic')` nor `VALIDATION_ARG_KEYS`, so
+`validateToolArgs` rejects it (`additionalProperties: false`). The early-run
+branch in `runHealthDiagnostic` can never be reached.
 
-**Impact:** An agent can skip the programme's skill/cert requirement and pay less for the same recorded readout. Low (localized route inconsistency).
+**Fix.** Either add `allowEarly` to the `run_herd_diagnostic` schema (and
+validation surface) and echo it, or delete the dead branch and document that
+diagnostics run only when due.
 
-**Exact fix:** Route `pregnancy_check` through `runHealthDiagnostic` (or apply the same `minSkill`/`VET_ASSISTANT_CERTIFICATION`/`taskIsDue` gates and set `FEE_CENTS = HEALTH_TASKS.preg_check.costCents`), and document the alternate route in `lat.md/tool-plumbing.md#Livestock action tables`.
+- **Positive regression (option A):** pass `allowEarly: true` → the diagnostic
+  runs and the result echoes `allowEarly`.
+- **Negative regression:** pass `allowEarly: false` with an overdue task → still
+  refused `TASK_NOT_DUE`.
 
-**Regression scenarios:**
-- Positive: `manage_livestock action=pregnancy_check` and `run_herd_diagnostic kind=preg_check` charge the same engine price and enforce the same gates.
-- Negative: an uncertified hired hand is rejected with `CERT_REQUIRED` on both routes; a not-due `preg_check` returns `TASK_NOT_DUE` on both.
+## PHH-11 — `call_vet` does not stamp the care ledger (Low, still open)
 
----
+**Finding.** `callVetLivestock` (`src/farmbench/engine/livestock/call-vet.ts`)
+clears disease and adds +10 health but never calls `recordCareTask(...,'vet')`,
+so `careStatus.lastVetDays` is not refreshed and one of the cheapest vet-visit
+side effects is invisible. `husbandry_task task=vet` does stamp the ledger.
 
-## PHH-18 — Low — Dedicated health-status tool omits fridge/disease/care/enabling-tool fields
+**Fix.** Call `recordCareTask(next, herdId, 'vet', state.clock)` after the paid
+vet visit succeeds.
 
-**Evidence:** `get_herd_health_status.invoke` returns only `{herdId, tasks, due, coveragePct}` (`herd-health.ts` 153–161). Fridge/disease/care/sale eligibility live in `get_herd_status` (`foundation.ts` 410–419, 488) and alerts in `get_observation`; enabling-tool hints come from `herdHealthAlerts`/`herdWorkAlerts` (`observe-views.ts` 5047/5073).
+- **Positive regression:** after `manage_livestock action=call_vet`,
+  `careStatus.lastVetDays` is 0.
+- **Negative regression:** a `REPORTABLE_DISEASE_HOLD` or
+  `VET_SCRIPT_REQUIRED` refusal does not stamp or charge.
 
-**Impact:** An agent calling only the tool named "herd health status" cannot see cold-chain or disease state; the three-tool orientation requirement is implicit. Low (documentation/schema drift).
+## PHH-12 — Free reschedule bypasses the interval gate (Medium)
 
-**Exact fix:** Extend `get_herd_health_status` response with `fridge: {tempC, excursions}`, `disease/herdQuarantined`, `care: careStatus(...)`, and `enablingTool:'run_herd_diagnostic'` per due task, or rename the tool to `get_health_programme_status` and document that `get_herd_status` is the authoritative health/cold-chain read.
+**Finding.** `scheduleHealthProgramme` replaces an existing record with
+`status: 'scheduled'`, `dueDay: clock.day`, `dueYearIndex: clock.yearIndex`
+while keeping `lastDone*` (`herd-health-programme.ts:132-160`). `taskIsDue`
+therefore treats a rescheduled task as immediately due, bypassing the published
+interval (and `allowEarly`). Combined with `runHealthDiagnostic`'s cash check,
+an agent can re-run any diagnostic (and re-vaccinate after 30 days) at will and
+be charged each time; the 365-day vaccinate interval is not enforced.
 
-**Regression scenarios:**
-- Positive: a cold-chain excursion is visible from `get_herd_health_status` alone, with `enablingTool:'manage_herd_work'`.
-- Negative: with no livestock, the tool is unavailable and `TOOL_NOT_AVAILABLE` names `buy_livestock` as enabling tool.
+**Fix.** Make reschedule preserve the due gate: either disallow rescheduling a
+complete task before `lastDone + interval`, or compute due from `lastDone`
+whenever present. Publish a distinct `reschedule` outcome rather than silently
+re-opening.
 
----
+- **Positive regression:** complete `lameness_score` day 1 (30-day interval),
+  reschedule it day 5, run day 6 → `TASK_NOT_DUE` (due day 31).
+- **Negative regression:** reschedule on day 31 → runs.
 
-## Resolved since prior audit
+## PHH-13 — Programme is economically negative (High)
 
-Source-verified in **current** code (prior notes in prompt section 7 treated as historical leads):
+**Finding.** Published prices produce 38,500–43,200 c/yr per herd for full
+programme coverage (or 10,800–11,700 c/yr for the single cheapest task that
+reaches 100% coverage — PHH-2). The maximum avoided expected loss on the
+opening 48,000 c layer flock is 259 c/yr (0.5 × 0.0108 annual hazard × herd
+value). Vaccination only covers `respiratory` (~25% of draws), so its ceiling is
+≈130 c/yr against 10,000 c of doses. A profit-maximising agent does not
+schedule any preventive task.
 
-1. **PHH-6 resolved — `taskIsDue` gate returns `TASK_NOT_DUE`.** `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` lines 243–257 call `taskIsDue` (421–444) and return `{ok:false, code:'TASK_NOT_DUE', nextDueDay}` when not due (unless `allowEarly`, which is schema-unreachable — PHH-15).
-2. **PHH-4 resolved — `routineOperatorSkill` replaces caller skill.** `src/farmbench/tools/registry/herd-health.ts` line 91 uses `routineOperatorSkill(state, operatorId)` and echoes caller `operatorSkill` in `ignoredArgs` (92–93); `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill` (132–142) derives skill from owner/worker state only.
-3. **Cold-chain Night-live resolved.** `advanceHerdWorkNight` is invoked from `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts` 547), which runs from `createLaborSystem` at night for both owner-only (628–634) and hired-labour (1174) farms.
-4. **New symbol verified live:** `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` (145–154) has real callers in `src/farmbench/tools/livestock/registry-livestock.ts` (2617, 2797) — not a dead helper.
+**Fix ideas (choose one coherent package):** cut `HEALTH_TASKS` prices by an
+order of magnitude; raise the hazard consequence (coverage also scales
+mortality/condition, not only new-infection probability); or require programme
+coverage as a processor/quality-programme gate (currently coverage touches no
+sale path). Until one is chosen, the strategy is dominated by doing nothing.
 
-Still open from prior notes: PHH-8 (Low), PHH-11 (Low) — both re-verified above as source-verified open.
+- **Positive regression:** a reference hazard and reference prices where
+  programme cost < avoided expected loss (documented in a calibration test).
+- **Negative regression:** no-programme baseline remains strictly cheaper than
+  the cheapest full-coverage schedule under the published constants.
+
+## PHH-14 — `'missed'` status and the 12-task cap are unreachable (Low)
+
+**Finding.** `HealthTaskRecord.status` allows `'missed'`
+(`state/herd-state.ts:113`), and `observe.ts:757` counts
+`task.status === 'missed'`, but no writer ever sets it — `missedTasks` is
+always 0. `MAX_HEALTH_TASKS_PER_HERD = 12` cannot be reached with 5 published
+kinds and one record per kind, so `RECORD_CAP_EXCEEDED` is dead.
+
+**Fix.** Add a Night task-ageing pass that marks a task `'missed'` after N days
+overdue and raises a notice; either reduce the cap to `HEALTH_TASKS` count or
+permit multiple tasks per kind (e.g. per-pathogen vaccinations).
+
+- **Positive regression:** an overdue task aged past the grace window becomes
+  `'missed'` and `observe.ts` counts it.
+- **Negative regression:** a task completed within interval never becomes
+  `'missed'`.
+
+## PHH-15 — `husbandry_task task=vaccinate` stores efficacy 1 regardless of cold chain (Low)
+
+**Finding.** `animal-care.ts:627-651` compares a cold-chain roll against
+`vaccineEfficacy(state)` and then calls `vaccinateHerd(candidate, pathogen,
+clock)` without passing the rolled efficacy. The stored record therefore always
+has `efficacy: 1`, so `vaccinationCoverageFor` grants 0.25 per effective dose
+even after a degraded cold chain. The programme route passes the true efficacy.
+
+**Fix.** Pass `efficacy` as the fourth argument to `vaccinateHerd` in
+`animal-care.ts`, matching `herd-health-programme.ts`.
+
+- **Positive regression:** with efficacy 0.5 and a successful roll, the stored
+  vaccination record has `efficacy: 0.5` and contributes 0.125 coverage.
+- **Negative regression:** with efficacy 1 the record stays 1 and coverage 0.25.
+
+## PHH-16 — No species or head gate on diagnostics (Low)
+
+**Finding.** `runHealthDiagnostic` accepts any `kind` on any herd with any
+`head` (including 0). `scc` only runs its effects for `dairy_cow` (layer flocks
+are charged 800c for nothing); `preg_check` is charged on non-breeding herds;
+latitude to run diagnostics on an empty herd remains.
+
+**Fix.** Gate at the handler before charging: reject `scc` when
+`herd.speciesId !== 'dairy_cow'` and `preg_check` when the herd has no breeding
+context, with a specific registered code; require `head > 0` for all
+diagnostics.
+
+- **Positive regression:** `scc` on a layer flock → refusal, no ledger posting.
+- **Negative regression:** `scc` on a dairy herd → charges and writes SCC.
+

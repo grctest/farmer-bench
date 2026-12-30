@@ -1,44 +1,49 @@
 # Stage 1 — Identity, catalog and discovery
 
-**Result: fully functional.** Evidence class: source-verified (static). No runtime probe.
+## Scope
 
-## Gate assessment
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | `dry_bean` is exactly one member of `CROP_IDS`; catalog JSON present; `get_crop_guide` / `get_field_status` registered once. |
-| Reachable | pass | `findCropDefinition` resolves `dry_bean` from `context.catalog.crops` with no hidden prerequisite. |
-| Executed | pass | `invokeTool` → `findCropDefinition` → catalog read; no caller id can widen the closed `CropId` union. |
-| Effective | pass | Catalog identity (flag, seed rate, GDD, price) reaches guide, planting, storage and settlement branches. |
-| Observable/recoverable | pass | `get_crop_guide` publishes name, window, stages, GDD, price, flag, handling profile. |
-| Settled/durable | pass | Catalog is loaded once at boot; no per-tick mutation of crop definition. |
-| Repeatable/economical | pass (source) | Identity is immutable; no money path here. |
-
-## Complete trace
-
-| Attribute | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool/action + schema | `get_crop_guide({crop:'dry_bean'})`; accepts `crop`/`crop_id`/`cropId`; read-only, phase `*`, domain `observe` | `tools/registry/observability.ts:1674–1683`; schema aliases `tools/input-schema-fallbacks.json` | source-verified |
-| Registration/availability predicate | one registry entry; `isAgentAdmitted` (no placeholder, agentSafe), `availableToolsForState` domain/state filters | `tools/registry.ts:844–917, 962–969, 1054–1088` | source-verified |
-| Handler | `findCropDefinition(context.catalog.crops, 'dry_bean')` | `catalog/crops.ts:236`; `observability.ts:1683–1686` | source-verified |
-| Engine mutation | none (read-only); catalog object loaded/validated at boot | `catalog/crops.ts#loadCropCatalog:19`; `catalog/loader.ts:258` | source-verified |
-| Scheduler/Night caller | none; static reference data | — | source-verified |
-| Persisted state/invariants | `CROP_IDS` order ↔ JSON filename ↔ registry key; `storage_sensitive` flag mirrored by `STORAGE_SENSITIVE_CROP_IDS` | `catalog/schemas.ts:44–62`; `catalog/crops.ts:135–139, 256–271` | source-verified |
-| Observation/alert | name, planting/harvest windows, stages, GDD, yield ceiling, `storageSensitive`, handling profile, `sharedPathogenNote` for dry bean | `observability.ts:1688–1770, 1821–1860, 1921–1984` | source-verified |
-| Ledger/NAV settlement | none at discovery; `advisoryEconomics` explicitly labelled "catalog estimate; sale settles from settledLotPriceCents" | `observability.ts:1732–1756` | source-verified |
-| Exact symbols | `loadCropCatalog`, `findCropDefinition`, `CROP_IDS`, `seedPopulationForCrop` | `crops.ts:19,236`; `schemas.ts:44`; `seed-populations.ts:229` | source-verified |
+Verify that `dry_bean` ("Dry beans") is a first-class catalog crop with its window, GDD
+basis, 105,000 seeds/ac and 0.875 final-stand fraction, `storage_sensitive` flag, 60 lb/bu
+grain profile, 170 final planting day, and that `get_crop_guide` / `get_field_status`
+publish it.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Status |
-|---|---|---|---|
-| `dry_bean` / "Dry beans" resolvable | `catalog/data/crops/dry_bean.json:2–3`; `schemas.ts:54` | committed-artifact + source-verified | pass |
-| 105,000 seeds/ac and 0.875 stand load distinctly | `dry_bean.json:33–39`; `seed-populations.ts:229–265` (band 60k–180k, `:132–136`) | source-verified | pass |
-| `storage_sensitive` live branch in storage/grading | `crops.ts:135–139,256–271`; `drying.ts#grainStorageRiskReadout:1835`; `crop-quality.ts#cropQualityRefusal` | source-verified | pass |
-| Day-170 final planting published | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS:960,970`; `observability.ts:1828` | source-verified | pass (see DB-07 for `window` sub-object drift) |
-| Grain profile 16–22% / 15–16% / 15% / 60 lb/bu / 22% severe | `grain-handling.json:160–179`; `crop-quality.ts#DRY_BEAN_SEVERE_MOISTURE_PCT:2244` | committed-artifact + source-verified | pass |
-| GDD 10/30, 1,100, no vernalization | `dry_bean.json:4–10`; `observability.ts:1940–1941` | source-verified | pass |
+| Claim | Evidence | Source anchor |
+|---|---|---|
+| Catalog id `dry_bean`, name `Dry beans` | source-verified | `src/farmbench/catalog/data/crops/dry_bean.json` |
+| `CROP_IDS` includes `dry_bean` | source-verified | `src/farmbench/catalog/schemas.ts` (`CROP_IDS`) |
+| `loadCropCatalog` / `findCropDefinition` resolve it | source-verified | `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` |
+| GDD 10/30 °C, 1,100 °C-days, no vernalization | source-verified | `dry_bean.json` `gdd` |
+| Planting window May 15 – Jun 20, optimum May 25 – Jun 5 | source-verified | `dry_bean.json` `planting.window` / `optimal_window` |
+| Harvest window Sep 20 – Oct 20 | source-verified | `dry_bean.json` `harvest.window` |
+| 105,000 seeds/ac, `typical_final_stand_fraction` 0.875 | source-verified | `dry_bean.json#planting` |
+| Yield ceiling 2,000 lb/ac, base price 35 ¢/lb, N reference 40 lb/ac | source-verified | `dry_bean.json` |
+| `storage_sensitive` flag mirrored by `STORAGE_SENSITIVE_CROP_IDS` | source-verified | `src/farmbench/catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS`, `#isStorageSensitiveCrop`, `parseCropCatalog` mirror check |
+| Grain profile 16–22 % harvest, 15–16 % ideal, 15 % safe, 22 % severe, 60 lb/bu | source-verified | `src/farmbench/catalog/data/grain-handling.json` (`crop_id: "dry_bean"`) |
+| 35 °C drying-air ceiling | source-verified | `src/farmbench/engine/drying.ts#DRY_BEAN_MAX_DRYING_AIR_TEMP_C`, `#maxDryingAirTempCForCrop` |
+| Final planting day 170 | source-verified | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS` (source: `NON_RMA_FINAL_PLANTING_DAYS`) |
+| Seed count 3,500 seeds/lb; band 60,000–180,000 seeds/ac | source-verified | `src/farmbench/catalog/seed-populations.ts#seedCountRow`, `#SEED_POPULATION_BANDS` |
+| `get_crop_guide` publishes stage alias map `pod fill → grain_fill` | source-verified | `src/farmbench/tools/registry/observability.ts#getCropGuide` |
+| 0.875 final-stand fraction now priced into yield | source-verified | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (`yieldPopulationFactor = planterPopulationFactor * finalStandFraction`) |
 
-## Findings / resolved
-- DB-01 (Low, provenance confidence) and DB-07 (Low, `window.finalPlantingDay` inconsistency) are catalog/guide-level and are listed in [findings-and-fixes.md](findings-and-fixes.md); neither breaks discovery.
-- No prior finding resolved at this stage beyond the closed identity set already noted as resolved in the prompt.
+## Trace
+
+- **Exposed** — one catalog row, `CROP_IDS` membership, registered `get_crop_guide`
+  (order 7.5, phase `*`) and `get_field_status` (order ~5) in the `observe` domain.
+- **Reachable** — both tools are read-only `observe` entries available in every phase.
+- **Executed** — `loadCropCatalog` parses the JSON, `findCropDefinition` resolves by id;
+  the `storage_sensitive` identity is mirrored to the engine through
+  `isStorageSensitiveCrop`.
+- **Effective** — the grain profile drives the harvest moisture band, drying gate and
+  test weight; the 0.875 stand fraction is applied to `yieldPotentialPerAcre` (this
+  closes the earlier caveat that only canola took the haircut).
+- **Observable** — `get_crop_guide` derives stage targets from the catalog and publishes
+  the `pod fill → grain_fill` alias; `get_field_status` publishes the window, stage and
+  predicted flowering.
+- **Settled and durable** — catalog identity is static; no ledger effect.
+- **Repeatable and economical** — identity is seed-independent.
+
+## Verdict
+
+**Fully functional** (source-verified). No runtime probe.

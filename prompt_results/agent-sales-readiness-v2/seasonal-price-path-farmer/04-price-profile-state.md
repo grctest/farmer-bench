@@ -1,97 +1,63 @@
-# Stage 4 — Price profile state: catalog provenance or hard-coded constants?
+# 4. Price profile state
 
-## What the docs promise
+**Question:** does `createMarketState` carry base price and volatility from catalog provenance, or from hard-coded constants?
 
-`lat.md/catalog-domains.md#Products, markets, and finance`: market pricing is
-catalog-driven for published numbers, while the engine owns live pricing and
-settlement formulas. `lat.md/events-markets.md#Markets and prices`: base prices
-and seasonal profiles come from `DEFAULT_PRICE_PROFILES`/`BASE_PRICES_CENTS`,
-with catalog provenance reported through `priceProvenance` when supplied.
+## Verdict
 
-The prompt names the suspect seam explicitly: volatility bands
-(`COMMON_DAILY_VOLATILITY`/`CROP_DAILY_VOLATILITY`) are code-literal constants
-with no provenance register, while base prices load from the crop catalog with
-`MARKET_BASE_PRICE_FALLBACK_PROVENANCE` only as fallback.
+**Partial.** Base prices are catalog-driven with per-crop provenance in a real run (this is the part the prompt says was already fixed). Volatility, mean reversion, pulse amplitudes and peak days are hard-coded code literals with no catalog, calibration or source-register row. `src/farmbench/catalog/markets.ts` is not a price domain at all: it owns sale channels and processors.
 
-## What the code does
+## Base price: catalog-backed (works)
 
-Base prices (catalog-backed in live runs):
+- `src/farmbench/engine/scenario.ts:637` builds `marketBasePrices` from `catalog.crops.crops[*].base_price.amount_cents` (skipping null, per-acre, and `corn_early`).
+- `scenario.ts:646` builds `marketBasePriceProvenance` with `sourceId: catalog:<crop>#provenance.economics`, `sourceLabel: 'Catalog crop economics'`, `confidence: crop.provenance.economics.confidence`, and a citation to `catalog/data/crops/<crop>.json#provenance.economics`.
+- `scenario.ts:775` calls `createMarketState(marketBasePrices, marketBasePriceProvenance)`.
 
-- `src/farmbench/engine/scenario.ts` builds `marketBasePrices` and
-  `marketBasePriceProvenance` from `catalog.crops.crops[].base_price` and
-  `provenance.economics`, skipping `null`, `acre`-unit and `corn_early` rows,
-  then calls `createMarketState(marketBasePrices, marketBasePriceProvenance)`
-  at line 781.
-- `src/farmbench/engine/markets.ts#createMarketState` copies
-  `DEFAULT_PRICE_PROFILES`, overrides each supplied crop's `basePriceCents`,
-  and stamps `priceProvenance` with the catalog row or
-  `MARKET_BASE_PRICE_FALLBACK_PROVENANCE`.
+Verified at `--seed 1`: corn opening quote 460c, `priceProvenance.corn.sourceId = "catalog:corn#provenance.economics"`, `confidence: "low"`, `citation: "catalog/data/crops/corn.json#provenance.economics"`.
 
-Not catalog-backed:
+`createMarketState` (`markets.ts:498`) starts from `DEFAULT_PRICE_PROFILES` and overrides `basePriceCents` for supplied crops; `MARKET_BASE_PRICE_FALLBACK_PROVENANCE` is applied per crop only when the caller supplies no provenance.
 
-- `COMMON_DAILY_VOLATILITY = 0.006`, `CROP_DAILY_VOLATILITY = 0.012`,
-  `DAILY_MEAN_REVERSION = 0.12`, `PRE_HARVEST_PREMIUM = 0.04`,
-  `HARVEST_DISCOUNT = 0.1` and the gaussian widths are private literals
-  (`markets.ts:476-480`) with no export, register row, calibration band or tool
-  readout.
-- Peak days are code literals; an unknown crop gets 150/225 hard-coded
-  (`createMarketState` lines 498-505).
-- The catalog base-price **unit** is dropped: only `amount_cents` is passed.
+## Volatility and seasonal timing: code literals (suspect seam confirmed)
 
-`src/farmbench/catalog/markets.ts#loadMarketCatalog` is a real catalog domain,
-but it owns only channel/processor definitions (`MarketCatalogSchema` has
-`channels` and optional `processors`, no price or volatility fields). It is
-wired into sale routing; it is not a price authority.
+`src/farmbench/engine/markets.ts:490-494`:
 
-## Probe result (`--seed 1`)
-
-`probes/probe-market-path.ts`, after
-`createMarketState({pumpkin: 4, dry_bean: 35, potato: 1200, sugar_beet: 4800,
-alfalfa: 15000, sunflower: 25, cut_flowers: 650})`:
-
-```
-quoteUnitsAfterCreateMarketState:
-  pumpkin "bu"    (catalog: lb)
-  dry_bean "bu"   (catalog: lb)
-  potato "bu"     (catalog: cwt)
-  sugar_beet "bu" (catalog: t)
-  alfalfa "bu"    (catalog: t)
-  sunflower "lb"  (catalog: lb, via MARKET_PRICE_UNITS)
-  cut_flowers "bunch"
+```ts
+const COMMON_DAILY_VOLATILITY = 0.006;
+const CROP_DAILY_VOLATILITY = 0.012;
+const DAILY_MEAN_REVERSION = 0.12;
+const PRE_HARVEST_PREMIUM = 0.04;
+const HARVEST_DISCOUNT = 0.1;
 ```
 
-All 17 catalog base prices are tagged `estimate`/`low` confidence in
-`provenance.economics`.
+These are module-private `const`s. A search across `src/farmbench/catalog` and `scripts` finds no volatility or seasonal-pulse record; `REQUIRED_SOURCE_CONSTANT_IDS` and `NON_REQUIRED_SOURCE_CONSTANTS` in `src/farmbench/catalog/source-register.ts` contain neither the volatility bands nor the peak days. `DEFAULT_PRICE_PROFILES` assigns `preHarvestPeakDay`/`harvestPeakDay` per crop as literals (`markets.ts:351-470`), and even the fallback `basePriceCents` values in that table are identical to `BASE_PRICES_CENTS`.
 
-## What works
+The named suspect seam is real. The base-price half of the 01-prompt seam is fixed; the volatility/peak-day half is not.
 
-- Live `createRun` gets catalog base prices and per-crop provenance; the
-  `sales` observation slice republishes the source id per lot
-  (`observe-views.ts#buildSalesObservationSlices`).
-- The fallback provenance is explicit and named.
+## `src/farmbench/catalog/markets.ts` is channels, not prices
 
-## What is broken / missing
+- `loadMarketCatalog` (`catalog/markets.ts:13`) validates `data/markets/markets.json`, whose shape is `{ schema_version, processors, channels }` — no price or volatility field.
+- It is live (bundle assembly at `catalog/loader.ts:281`), and consumers use `catalog.markets.channels` in `observe.ts:1852`, `logistics.ts:263/416/520/1134`, `market-channels.ts:549`, `storage.ts:3372`, and `community.ts:139/659`.
+- So it is not dead data, but it does not own commodity prices or volatility and cannot be the provenance source the docs imply.
 
-1. **Volatility calibration is unprovenanced** (the named suspect). The path's
-   amplitude is entirely set by private literals; no register row, no band, no
-   readout. Probe F3 evidence: measured σ 2.897% equals the AR(1) stationary
-   value implied by those literals, so they are load-bearing, not decorative.
-2. **Quote unit provenance is lost** for five crops (probe above). Consumers of
-   `markets.ts#marketPriceUnit` (`market-rhythm.ts`, `info-economy.ts`,
-   `marketPriceForLot`) can report or resolve a unit that contradicts the
-   catalog. `marketPriceForLot` returns 0 on a mismatch.
-3. **`BASE_PRICES_CENTS` has no live consumer.** `createMarketState` spreads
-   `DEFAULT_PRICE_PROFILES`, not `BASE_PRICES_CENTS`; the constant is only
-   referenced by its own provenance citation.
-4. **Peak days are hard-coded** and shared across crops that have very different
-   calendars.
+## `BASE_PRICES_CENTS` has no runtime caller
 
-## Fix
+`markets.ts:472` derives `BASE_PRICES_CENTS` from `DEFAULT_PRICE_PROFILES`. An `rg` scan across `src/farmbench` finds the declaration, the provenance citation string, and the API manifest export only; no engine path reads it (`createMarketState` reads `DEFAULT_PRICE_PROFILES` directly). `lat.md/events-markets.md#Markets and prices` names it as the no-catalog fallback, so the published authority is a dead alias (finding F4).
 
-- Export `MARKET_DAILY_VOLATILITY` / `MARKET_DAILY_MEAN_REVERSION` /
-  seasonal amplitudes and widths; add provisional-register rows plus
-  `CALIBRATION_BANDS` entries; surface them on `get_market_prices`.
-- Change `createMarketState` to accept `{amountCents, unit}` (or a profile
-  override map) and thread `crop.base_price.unit` from `scenario.ts`; add the
-  five crops to `MARKET_PRICE_UNITS` only as a stop-gap.
-- Delete `BASE_PRICES_CENTS` or derive `createMarketState` from it.
+## Catalog quote unit is not carried into the profile
+
+`createMarketState` merges only `basePriceCents` into the profile; it ignores `crop.base_price.unit`. `marketPriceUnit` (`markets.ts:329`) falls back to `MARKET_PRICE_UNITS` (`sunflower`, `cut_flowers`, `sunflower_flowers`) and then `'bu'`. The `--seed 1` probe shows:
+
+| crop | catalog unit | `marketPriceUnit` after `createMarketState` |
+|---|---|---|
+| pumpkin | lb | bu |
+| dry_bean | lb | bu |
+| potato | cwt | bu |
+| sugar_beet | t | bu |
+| alfalfa | t | bu |
+| sunflower | lb | lb |
+| cut_flowers | bunch | bunch |
+
+`marketPriceForLot` fails closed to 0 on a unit mismatch, so any future value-unit seller that routes through it would read 0; today it only guards flower lots. Finding F5.
+
+## Evidence class
+
+`runtime-probed` (seed 1 orientation probe, `probes/probe-market-path.ts`) + `source-verified` (`scenario.ts`, `markets.ts`, `catalog/markets.ts`, `source-register.ts`).

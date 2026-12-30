@@ -1,43 +1,56 @@
 # Stage 1 — Orientation
 
-Persona question: can the agent ground itself in condition, engine hours, service countdown, parts ETAs/on-hand stock, bay hours, open jobs, grounded/out-of-service state, and the next recovery tool before acting?
+Persona question: at the start of each day, can the agent see condition, engine hours,
+service countdown, part ETAs/on-hand stock, bay hours, open jobs, grounded/out-of-service
+state, and the recovery tools?
 
-## Gate result
+**Stage verdict: Partially functional.** All three orientation tools exist and are
+provider-visible, but the shop's provider schema is empty of operative arguments
+(MSH-13) and the per-round observation hides engine hours and shop state (MSH-36).
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_machinery_status` and `manage_shop` each have exactly one registry entry; `get_observation` is order 0 in `src/farmbench/tools/registry/observe.ts#observeToolEntries`. No placeholder/shadow duplicate. [S] |
-| Reachable | Pass | `manage_shop` phase `'M/A/E'`, domain `machinery`, no `prerequisite`/`available` predicate; `get_machinery_status` is phase `'*'`; both admitted by `isAgentAdmitted` and `availableToolsForState`. [S] |
-| Executed | Pass | Dispatcher guard chain runs `validateToolArgs` → handler → `assertStateInvariants`; `manage_shop action=due/status` are read-shaped switch branches returning `{state, code:'OK', data}`. [S] |
-| Effective | Pass | Reads are derived from live state: `machineHoursUntilService`, `machineGrounded`, `shopFor`, `maintenanceDue`, `shopAlerts`. No caller-supplied economics. [S] |
-| Observable/recoverable | Partial | `manage_shop action=due` stamps `enablingTool:'manage_shop'` on each alert; `get_observation`'s shop alerts (from `shopAlerts`) do **not** carry an `enablingTool`, so the observation surface alone does not name the next tool (MSH-21). [S] |
-| Settled/durable | Pass (read-only) | No state mutation; no ledger/NAV posting for this stage. [S] |
-| Repeatable/economical | Pass (read-only) | Pure reads; no hidden state. [S] |
+## Trace
 
-## Complete trace
+| Element | Exact source | Evidence |
+|---|---|---|
+| Public tool | `get_machinery_status` — `tools/registry/machinery.ts#machineryToolEntries` (order 43), phase `*`, domain `machinery` | source-verified |
+| Public tool | `manage_shop action=due` / `status` — `tools/registry/shop.ts#shopToolEntries` (order 112.1), phase `M/A/E` | source-verified |
+| Public tool | `get_observation` — `engine/observe.ts#buildObservation` | source-verified |
+| Registration | `tools/registry.ts#TOOL_REGISTRY` includes `shopToolEntries` at line 140; duplicate-name guard `TOOL_BY_NAME` throws on a second registration. Exactly one `manage_shop` entry. | source-verified |
+| Visibility | `providerVisibleTools` filters `isAgentAdmitted` (`placeholder !== true && agentSafe !== false`). `manage_shop` sets neither, so it is provider-visible. | source-verified |
+| Availability | `availableToolsForState` filters by phase and gates; `manage_shop` has no `available`, no `prerequisite`, so admitted in morning/afternoon/evening. `get_machinery_status` has phase `*`. | source-verified |
+| Schema | `manage_shop` has no hand-written `inputSchema`; `fallbackInputSchema` narrows `fallbackArgKeysFor('manage_shop')` by description words. `TOOL_ARG_KEYS_BY_NAME['manage_shop']` is absent, so only `action ∪ COMMON_TOOL_ARG_KEYS` is considered; the resulting provider schema is `{action, dueDay, dueYearIndex, evidenceComplete}`. `machineId`/`quantity`/`hours`/`partId`/`jobId` are not advertised. | source-verified (computed from `registry.ts#mutationToolArgKeys` + `input-schema-fallbacks.ts#fallbackArgKeysFor`) |
+| Validation | `runner/tool-validation.ts#validateToolArgs` validates a generated tool against the domain-wide closed `validationInputSchema` (`VALIDATION_ARG_KEYS` includes `partId`, `jobId`, `machineId`, `quantity`, `hours` from `raw.all`), then runs the unsupported-argument policy. A direct call with those args therefore passes validation even though the provider schema never offered them. | source-verified |
+| Dispatcher | `runner/dispatcher.ts#invokeTool` → `invokeToolCore` (guards, idempotency) → `validateToolArgs` → handler. | source-verified |
+| Handler | `shopToolEntries` `case 'due'`: returns `maintenanceDue(state)` mapping plus `shopAlerts(state)` ids with `enablingTool: 'manage_shop'`; `case 'status'`: `shopFor(state)` parts/jobs/bayHours and `bayCapacitySource`. | source-verified |
+| Engine read | `engine/shop.ts#maintenanceDue` — every machine with `machineHoursUntilService` and `kmUntilService` (500 km clock), plus every infrastructure asset (`dueDay`). `engine/shop.ts#shopAlerts` — overdue lines, ready jobs, service-due after a repair, replacement cover per out-of-service machine. | source-verified |
+| Machinery read | `get_machinery_status` publishes `condition`, `engineHours`, `outOfService`, `hoursUntilService`, `odometerKm`, `dueInKm`, `maintenanceScheduled`, `grounded`, `delivered`, plus lease and cold-regime state. | source-verified |
+| Observation | `buildObservation` includes `machines` (`condition`, `grounded`, `available`, `laidUp`, `readyTick`, `coldStartRiskPct`, `enablingTool: repair_machine` when grounded/out) and alerts from `observe-views.ts` which spreads `shopAlerts(state)`. `observe-alerts.ts` maps `shop:due` → `schedule_maintenance`, `shop:ready` → `manage_shop`, `shop:service-due` → `schedule_maintenance`. | source-verified |
+| Persisted state | `ExtendedSystemsState.shop` (`parts`, `jobs`, `bayHours`), optional; `assertShopState` enforces caps, unique part lines and non-negative quantities. | source-verified |
+| Ledger / NAV | read-only paths post nothing. NAV reads `machine.resaleValueCents` via `scoring.ts:863`. | source-verified |
+| Recovery tools | `repair_machine`, `schedule_maintenance`, `manage_shop action=open`, `activate_work_order`, `refuel`, `repair_infrastructure_asset`/`inspect_infrastructure_asset`. | source-verified |
 
-- **Public tools / exact schema.** `manage_shop` (`src/farmbench/tools/registry/shop.ts#shopToolEntries`, order 112.1, domain `machinery`, action `manage_shop`, phase `M/A/E`) accepts `action` (`due|order|open|complete|upgrade|status`), `verb` alias, `partId|part_id`, `quantity`, `machineId|machine_id`, `jobId|job_id`, `hours`. Provider schema is generated from `fallbackInputSchema` and narrowed by `mutationToolArgKeys`; see [02-parts.md](02-parts.md) and MSH-13 for the gap. `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, order 43) and `get_observation` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`, order 0). [S]
-- **Registration and availability.** `TOOL_REGISTRY` built once and sorted (`src/farmbench/tools/registry.ts:844-905`); `TOOL_BY_NAME` throws on duplicates (`:908-917`); `providerVisibleTools` filters `isAgentAdmitted` (`:962-970`); `availableToolsForState` applies phase, `available`, `prerequisite`, livestock and external-labor gates (`:1054-1088`). [S]
-- **Handler.** `manage_shop action=due` calls `maintenanceDue(state)` and `shopAlerts(state)` and maps each alert to `{id, enablingTool:'manage_shop'}` (`src/farmbench/tools/registry/shop.ts:37-58`). `action=status` returns `parts`, `jobs`, `bayHours`, `bayCapacitySource` (`:113-127`). `get_machinery_status` publishes `condition`, `engineHours`, `hoursUntilService`/`dueInHours`, `odometerKm`/`dueInKm`, `maintenanceScheduled`, `grounded`, `outOfService`, `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor`, `repairResumeWorkOrderIds`, fuel/winter fields (`src/farmbench/tools/registry/machinery.ts:691-740`). [S]
-- **Engine mutation.** None — all reads. `machineHoursUntilService` = `max(0, 100 - (engineHours - lastServiceEngineHours))` (`src/farmbench/engine/machinery.ts:240-247`); `machineGrounded` = `condition < 40` (`:651,:722-724`); `maintenanceDue` combines hour/distance clocks with dated infrastructure inspections (`src/farmbench/engine/shop.ts:270-305`). [S]
-- **Scheduler/Night caller.** `shopAlerts` has a live caller in `src/farmbench/engine/observe-views.ts:5070` and is merged into `get_observation` alerts (`:5091-5107`); `maintenanceDue` has live callers in the shop registry and inside `shopAlerts`. [S]
-- **Persisted state / invariants.** `ShopState` is optional (`state.extendedSystems.shop`), validating `parts.length<=12`, `jobs.length<=12`, `bayHours>=0`, unique part ids, non-negative quantities (`src/farmbench/engine/state/invariants-extra.ts#assertShopState`, called from `src/farmbench/engine/state/invariants.ts:203`). [S]
-- **Observation/alert.** `shopAlerts` emits overdue service (medium), ready jobs (low), service-due-after-repair (low, message names `schedule_maintenance`), and replacement-cover rows for every out-of-service machine (`src/farmbench/engine/shop.ts:468-558`). `get_observation` alert inference (`enablingTool ?? salesAlertEnablingTool ?? requires ?? /call (\w+)/`) finds no enabling tool for the ready/overdue shop alerts (MSH-21). [S]
-- **Ledger/NAV.** No settlement in this stage; the alerts are advisory reads. Replacement-cover rows quote money but post nothing (`quoteRepairReplacementCover` is pure; see [04-repair-jobs.md](04-repair-jobs.md)). [S]
-- **Exact source symbols.** `src/farmbench/tools/registry/shop.ts#shopToolEntries`; `src/farmbench/engine/shop.ts#maintenanceDue`, `#shopAlerts`, `#shopFor`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (status readout); `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `#machineGrounded`; `src/farmbench/engine/observe-views.ts` (shopAlerts fan-in); `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `#providerVisibleTools`. [S]
+## Gate check
+
+| Gate | Result | Note |
+|---|---|---|
+| Exposed | **Fail** | Exactly one registration, correct phase/domain, provider-visible — but the exported schema does not admit the handler's real arguments (MSH-13). |
+| Reachable | **Pass (by state)** | No prerequisite/availability gate; a fresh farm has no shop seam so `shopFor` returns the default 16 bay hours and empty parts. |
+| Executed | **Pass (source)** | `due`/`status` are pure reads that always return `OK`. |
+| Effective | n/a | read only. |
+| Observable | **Partial** | `get_machinery_status` and `manage_shop status` disclose everything required; the per-round `machines` observation omits engine hours, service countdown and shop state (MSH-36); infrastructure `enablingTool` is wrong (MSH-30). |
+| Settled | n/a | no mutation. |
+| Repeatable | **Pass (source)** | reads are idempotent. |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-| --- | --- | --- |
-| Single `manage_shop` registration, phase M/A/E, no prerequisites | [S] | `src/farmbench/tools/registry/shop.ts:23-134`; `registry.ts:844-905` |
-| Condition / engine hours / service countdown / grounding disclosed | [S] | `src/farmbench/tools/registry/machinery.ts:691-740`; `machinery.ts:240-247,722-724` |
-| Parts ETAs, on-hand stock, bay hours, open jobs disclosed | [S] | `src/farmbench/tools/registry/shop.ts:113-127`; `shop.ts#PartsLine/#RepairJobRecord` |
-| Shop alerts reach `get_observation` | [S] | `src/farmbench/engine/observe-views.ts:5070,5091-5107` |
-| Observation shop alerts lack `enablingTool` | [S] | `src/farmbench/engine/shop.ts:483-517`; `observe-views.ts:5091-5101` (MSH-21) |
-| Shop seam invariant caps | [S] | `src/farmbench/engine/state/invariants-extra.ts:1206-1227` |
-| Runtime availability of these tools in a real session | Not re-probed | Static evidence only (no dispatcher probe authorized) |
-
-## Stage verdict
-
-**Fully functional for orientation** except for the observation-surface recovery hint (MSH-21, Low). An agent using `manage_shop action=status|due` plus `get_machinery_status` can see every required state variable; the only material gap is that `get_observation` alone does not name the next shop tool.
+| Check | Evidence class | Result |
+|---|---|---|
+| Exactly one `manage_shop` registration and no placeholder | source-verified | pass |
+| Provider-visible set includes `manage_shop` and `get_machinery_status` | source-verified | pass |
+| Phase availability (M/A/E for shop, `*` for machinery status) | source-verified | pass |
+| Provider schema advertises operability args | source-verified | **fail (MSH-13)** |
+| Service countdown / ETAs / bay hours / open jobs disclosed by a tool | source-verified | pass via `manage_shop due|status` |
+| Per-round observation discloses engine hours + shop state | source-verified | **partial (MSH-36)** |
+| Grounded / out-of-service state + recovery hint | source-verified | pass |
+| Read-only orientation posts no ledger/NAV change | source-verified | pass |
+| Runtime orientation round | runtime-probed | **not re-probed** |

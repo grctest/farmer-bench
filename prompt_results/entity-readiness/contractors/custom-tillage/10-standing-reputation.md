@@ -1,39 +1,52 @@
 # Stage 10 — Standing and reputation consequences
 
-**Verdict: Partial.** +2 for an honoured job and −3 for a forfeited booking are applied once per booking event, persisted, and read back on the next booking; the 0/50/100 → 0.8/1.0/1.2 mapping is exact. But the same factor also prices the rate (CT-06), and the immediate path grants +2 on every call with no booking record (CT-17).
+**Verdict: Partially functional (source-verified).**
+The ±standing deltas, the 0.8–1.2 allocation factor, the persisted contractor
+score and the observation fields are all live. The stage is marked partially
+because the published quote uses the standing-adjusted capacity (F-01), even
+though the charge explicitly does not — after a standing change the visible quote
+and the charged rate disagree.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 10.1 | `adjustReputation` is deterministic, clamps 0–100, and persists score, last day/year and reason | source-verified | `src/farmbench/engine/reputation.ts#adjustReputation` L196–249, `#clampScore` L529 |
-| 10.2 | Immediate till honour applies +2 with reason `contractor job honoured` | source-verified | `hire-contractor.ts` L1262–1276 |
-| 10.3 | Booked till honour applies +2 with reason `contractor booking honoured` | source-verified | `coop-system.ts` L1427–1454 |
-| 10.4 | Cancellation/forfeiture applies −3 | source-verified | `coop-system.ts#settleBookingForfeiture` L787–814 |
-| 10.5 | The next booking reads the updated score from persisted state | source-verified | `hire-contractor.ts#contractorContext` L144–153; `reputation.ts#getCounterpartyReputation` L136–147 |
-| 10.6 | `contractorAllocationFactor` maps 0/50/100 to 0.8/1.0/1.2 | source-verified | `contractor-capacity.ts` L522–527 |
-| 10.7 | The score and band are surfaced in observation and market reads | source-verified | `src/farmbench/engine/observe-views.ts` L5809–5811; `src/farmbench/tools/registry/machinery.ts` L1974–1975; `foundation.ts` L1008 |
-| 10.8 | The reputation delta is not returned in the hire result data | source-verified | `hire-contractor.ts` L1277–1315 (no delta field) |
-| 10.9 | Repeated immediate hires each grant +2 with no booking and no weekly guard; the cheapest repeat is a whole-field hire (40 acres on the opening field) | source-verified | `hire-contractor.ts` L372, L1262–1276 |
+| Requirement | Public tool / action | Implementation | Persisted state | Observation | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| +2 honouring | immediate end / Night settle | `adjustReputation(..., 'contractor', 2, 'contractor job honoured' / 'contractor booking honoured')` once | `reputation.counterparties.contractor.score` | `reputationDelta: 2`; `contractorScore` | `hire-contractor.ts:1486`, `coop-system.ts:1583` | source-verified |
+| −3 cancellation | `cancel_contractor_booking`; Night lapse | `CONTRACTOR_BOOKING_CANCEL_STANDING = -3`; `settleBookingForfeiture` applies once | same | notice `CONTRACTOR_BOOKING_FORFEITED` | `contractor-terms.ts`, `coop-system.ts#settleBookingForfeiture` | source-verified |
+| Factor 0.8 + score/250 | allocation | `contractorAllocationFactor` clamps score to 0..100; 0→0.8, 50→1.0, 100→1.2 | derived | `contractorAllocationFactor` in observation | `contractor-capacity.ts#contractorAllocationFactor` | source-verified |
+| Scaling is capacity only | booking + quote | `reputationAdjustedContractorCapacityPct`; `contractorAvailableCrewDays` caps at physically free | — | `remainingCapacityPct`, `availableCrewDays` | `#reputationAdjustedContractorCapacityPct` | source-verified |
+| Score persisted and surfaced | `get_contractor_market`, observation | `getCounterpartyReputation(state,'contractor').score` | `state.reputation` | `contractorScore`, `contractorBand`, `contractorAllocationFactor`, `npcContractorCapacityPct` | `observe-views.ts`, `machinery.ts#getContractorMarketToolEntry` | source-verified |
+| Next booking reads updated score | `hire_contractor` | `contractorContext` calls `getCounterpartyReputation` on current state | — | next quote reflects new score | `hire-contractor.ts#contractorContext` | source-verified |
+| Trusted band exported | reputation bands | `REPUTATION_TRUSTED_MIN_SCORE = 85`; `reputationBand` used for `contractorBand` | — | `contractorBand` | `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | source-verified |
+| Vision of damaged/trusted contractor | observation | `contractor.contractorScore`, `contractorBand`, `contractorAllocationFactor`, `bookings[].standingOnSettle/standingOnCancel` | — | yes | `observe-views.ts` contractor block | source-verified |
+| Overpay neither buys capacity nor mints cash | booking | offer not used for capacity or cost | — | `ignoredArgs` | `bookContractor` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_contractor`, `cancel_contractor_booking`; reads `get_contractor_market`, `get_machinery_status`, `get_observation`.
-- **Registration and availability predicate.** As Stage 1.
-- **Handler.** `hireContractorToolEntry`, `cancel_contractor_booking`.
-- **Engine mutation.** `state.reputation.counterparties.contractor`.
-- **Scheduler/Night caller.** Night settlement applies the honour delta for booked items.
-- **Persisted state and invariants.** `CounterpartyReputationState`; read by `contractorContext`.
-- **Observation/alert.** `contractorScore`, `contractorBand`, `contractorAllocationFactor`.
-- **Ledger/NAV.** None directly.
-- **Exact source symbol.** `adjustReputation`, `contractorAllocationFactor`, `reputationAdjustedContractorCapacityPct`.
-- **Evidence class.** source-verified.
+1. `state.reputation.counterparties.contractor` starts at 50 (neutral) via
+   `createReputationState([...Object.values(COUNTERPARTY)])` in
+   `buildStartingState`. `getCounterpartyReputation` falls back to a neutral record
+   if the key were absent.
+2. Contractors are adjusted only through `adjustReputation` (bounded 0..100, saturating),
+   called by the immediate path (+2), the Night settlement (+2), and
+   `settleBookingForfeiture` (−3). A repeated night settlement cannot double-apply
+   because the scheduled row is removed and the notice id is replayed as a skip.
+3. `contractorAllocationFactor` is the single 0.8..1.2 authority. It is exposed in
+   the observation, `get_contractor_market` (`contractorScore`) and used by
+   `reputationAdjustedContractorCapacityPct`, which scales only the remaining
+   capacity percentage, never the price. `contractorAvailableCrewDays` clamps the
+   result to the physically free crew-days.
+4. The observation also exposes each locked booking's `standingOnSettle: 2` and
+   `standingOnCancel: -3` before the agent decides, and the per-service till quote
+   strip carries `contractorScore`/`contractorAllocationFactor`.
+5. The known defect is purely the read-side price: `contractorMarketView` and the
+   observation quote compute `quotedRateCents` from the standing-adjusted remaining
+   pct, whereas `bookContractor` charges from the seeded pct.
 
 ## Findings
 
-- **CT-06 (Medium)** standing prices the rate.
-- **CT-17 (Low)** immediate hires farm +2 standing.
-
-## Assessment
-
-The protocol is applied once per booking event and is not double-charged by observation or settlement. The score is persisted and visible, so an agent can plan around a damaged relationship. Two economic side effects remain: the factor leaks into price, and the immediate path lets an agent pay cash for unbounded standing increments.
+- **F-01 (High):** the published quote uses the adjusted pct while the charge uses
+  the seeded pct; after an honour (+2) the published quote is lower than the charged
+  quote and an agent that offers the published quote is rejected. Fix the read
+  surfaces to publish `quote.quotedRateCents` (seeded-only), consistent with
+  "standing changes queue priority, never price".

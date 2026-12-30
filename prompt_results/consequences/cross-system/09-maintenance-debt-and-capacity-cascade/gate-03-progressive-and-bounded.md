@@ -1,53 +1,23 @@
-# Gate 03 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-**Gate goal:** wear, hazard, exposure loss and debt grow under clamps with integer cents and no instant reset.
+## Required proof
+
+Wear, hazard, exposure loss and debt grow under clamps with integer cents and no instant reset.
 
 ## Trace tuple
 
-| Field | Value |
-|---|---|
-| Public tool/action and schema | Work orders (`start_work_order`/`activate_work_order`), `repair_machine`, `schedule_maintenance`, `manage_shop`, `defer_upkeep`, `refuel`, `lay_up_machine` |
-| Registration / availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; phase-only |
-| Handler | See gate 01 |
-| Engine mutation | `src/farmbench/engine/machinery.ts#applyMachineWear` (`:265-295`), `#breakdownHazard` (`:301-311`), `#machineBreakdownProbability` (`:317-335`), `#headerBreakageHazard` (`:351-369`), `#machineColdExposureLossPct` (`:1615-1632`), `#fuelBurnAgainstReserve` (`:1493-1513`); `src/farmbench/engine/upkeep.ts#deferredDebtPoints` (`:212-220`), `#neglectUpliftPct` (`:244-255`), `#postUpkeepTimeWeightedAccrual` (`:375-433`) |
-| Scheduler / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`:423-437`, `:2572-2677`); `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight` (`:690-692`) |
-| Persisted state | `condition`, `engineHours`, `mudWorkHours`, `coldExposureCount`, `fuelTankL`, `upkeep.items[].debtPoints`, `programsState.funds` accrual keys |
-| Observation / alert | Condition, cold-start and mud alerts; `UPKEEP_DEBT_ACCRUAL` notice per accrual |
-| Recovery action | `repair_machine` / `schedule_maintenance` / `manage_shop complete` restore condition under the same 0..100 clamp |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Integer cents in every posting (`Math.round` at `machinery-system.ts:2770-2776`, `finance-upkeep.ts:90-105`, `upkeep.ts:390-392`); NAV moves once per condition write through `resaleValueCents` |
-| Exact source symbol | `src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual`; `src/farmbench/engine/machinery.ts#applyMachineWear` |
-| Evidence class | source-verified |
-
-## Published clamps (source-verified)
-
-| Quantity | Bound | Symbol |
-|---|---|---|
-| Wear per machinery pass | `min(5, hours*wearFactor*0.1*weather*(1+overload))` | `machinery.ts:276-279` |
-| Weather wear multiplier | 1 / 1.6 / 2.5, x1.5 forced, `COLD_WEAR_MULTIPLIER = 4` | `machinery.ts:159-175` |
-| Breakdown hazard (standalone) | `min(0.25, 0.01 + 0.15*conditionFactor*hoursFactor)` | `machinery.ts:301-311` |
-| Breakdown probability after neglect/cold | `min(0.6, ...)` | `machinery.ts:317-335` |
-| Neglect uplift | `min(0.5, debtPoints*0.002*weight)` | `upkeep.ts:244-255` |
-| Header breakage | `min(0.25, 0.015 + 0.18*conditionFactor*hoursFactor)` | `machinery.ts:351-369` |
-| Cold exposure | max 8 points/night, 6 charged nights/machine-year, decaying with count | `machinery.ts:1608-1632`; `machinery-system.ts:2639-2648` |
-| Condition | clamped 0..100 on every write | `machinery.ts:561-574` |
-| Fuel reserve | never drawn below `FUEL_TANK_RESERVE_L = 5` | `machinery.ts:1400`, `:1493-1513` |
-| Shop repair gain | `min(20, 100-condition)` | `shop.ts:334` |
-| Structure repair gain | `min(callerGain, 25)` | `machinery-repair.ts:48`, `:570-573` |
-| Flat upkeep accrual | `UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP = 53` weekly units, tick marker per `(year, day, phase)` | `finance-upkeep.ts:28`, `:81-105` |
-
-## Where the bound fails
-
-`src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual` (`:375-433`) posts `round((weighted-baseTotal)*100/7)` cents with:
-
-- no tick marker or ledger once-key (unlike `finance-upkeep.ts:81-82`),
-- no annual cap (unlike `finance-upkeep.ts:98-105`),
-- a `weighted` value of `debtPoints * ceil((clock.day - deferredFromDay)/7)` (`upkeep.ts:354-369`), which grows linearly with days deferred and therefore makes the yearly posting grow quadratically.
-
-Source-derived projection at a constant load `D`: sum over one 365-day year of `D*(ceil(d/7)-1)*100/7 = D*132,600` cents, versus the published `D*5,300` cent cap for the flat leg - about 25x the cap per debt point per year, and not clamped at all. The prior-year deferral time also resets at the year boundary because only day-of-year is stored.
-
-`defer_upkeep` additionally accepts caller-supplied `debtPoints`, `hours` and `materialsCostCents` for a new item with no state-derived ceiling (`src/farmbench/tools/registry/finance.ts:923-978`), so the debt load itself is not bounded by engine state.
+| Signal | Formula / bound (source) | Progression | Instant reset? | Measurement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|
+| Wear per tick | `wearPoints = min(5, hours * wearFactor * 0.1 * weatherMultiplier * (1 + overloadUplift))`; `wearFactor = (freezing ? 4 : 0.5) * (1+fuelQuality 0..0.1) * (1+fouling 0..0.1)`; `weatherMultiplier` 1 / 1.6 frozen / 2.5 mud / ×1.5 forced override | accumulates every worked tick; engineHours += hours; `condition = max(0, condition - wearPoints)` | No. `withRecomputedResale` cannot raise condition; condition 0 blocks all work | resale falls via `realisticResaleValueCents` (condition × hours/age × 0.25 haircut) | `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#withRecomputedResale`, `#realisticResaleValueCents` | source-verified |
+| Breakdown hazard | `breakdownHazard = min(0.25, 0.01 + 0.15 * (100-cond)/100 * min(1, hours/10))`; `machineBreakdownProbability` adds `neglectUplift` (0.002/debt point × weight 1, cap 0.5) + 0.02 overdue-service + `coldStartFailureRisk` (0.25), total cap 0.6 | grows with worn condition, hours, neglect debt points and cold start | No (cap 0.6) | `machineryLedgerDebtPoints` reads `state.upkeep` machinery points; `machineryNeglectUpliftWithLedger` only when machine is in fuel/calibration regime | `machinery.ts#breakdownHazard`, `#machineBreakdownProbability`, `#machineryNeglectUpliftWithLedger`; `machinery-system.ts#machineryLedgerDebtPoints` | source-verified |
+| Cold exposure loss | `machineColdExposureLossPct = min(8, severity * (4 + coldRisk*16))`, `severity = clamp((2 - temp)/10)`, then × `max(0.1, 1/(1+count*0.25))`; cap `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` per machine-year | up to 6 nights/year; cumulative loss diminishing but positive | No free reset; per-year count resets (documented machine-year cap) | `coldExposureCount`, `lastColdExposureYearIndex` persisted | `machinery.ts#machineColdExposureLossPct`; `machinery-system.ts#applyMachineColdExposure` | source-verified |
+| Service clocks | `machineHoursUntilService = max(0, 100 - (engineHours - lastServiceEngineHours))`; `machineServiceOverdue` true at 0 h or `odometerKm >= 500` | monotone until paid service | resets only by paid service (`runScheduledMaintenance`, `completeRepairJob` service kind) | `lastServiceEngineHours`, `odometerKm` | `machinery.ts#machineHoursUntilService`, `#machineServiceOverdue`, `#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM` | source-verified |
+| Fuel reserve | `fuelBurnAgainstReserve` applies `min(requested, max(0, tank - 5))`; `dry` true if requested > usable; tank never below 5 L | drains monotonically on work; refuel raises | No; no fuel restored except `refuel`/delivery | `fuelTankL`, `lowReserve` | `machinery.ts#fuelBurnAgainstReserve`, `#FUEL_TANK_RESERVE_L`, `#lowFuelReserveObservation` | source-verified |
+| Flat deferred-upkeep accrual | `dailyCents = round(points * 100 / 7)`; `annualCapCents = round(points * 100 * 53)`; per-(year,day,phase) marker; cap high-water keyed by year | grows daily while deferred, stops at cap | No; marker stops replay for the same tick | `programsState.funds[...tick|total|cap]`; integer `Math.round` | `finance-upkeep.ts#applyUpkeepDeferredAccrual`, `#UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP`, `#upkeepDeferredAccrualAnnualCapCents` | source-verified |
+| Time-weighted accrual | `weighted = basePoints * ceil(deferredDays / 7)`; `incremental = weighted - basePoints`; posts `round(incremental * 100 / 7)` **every Night** with no tick marker and no year cap | grows with weeks deferred, then re-posts the same weekly increment nightly (up to 7×) | **Defect (F1):** no once-key and no annual cap; re-enters every Night; also not inclusion in `accrualCentsYtd` | `state.lock` not consulted; ledger grows; controls nothing | `upkeep.ts#upkeepTimeWeightedDebtPoints`, `#postUpkeepTimeWeightedAccrual` | source-verified |
 
 ## Verdict
 
-**PARTIAL.** Wear, hazard, fuel, cold exposure and condition are progressively applied and bounded with integer settlement. The deferred-upkeep debt is not: the time-weighted top-up is uncapped, unguarded and quadratic, and the caller can supply its debt load.
+**Partially functional.** Every wear, hazard, cold-exposure and service-clock bound holds under source inspection; the debt layer is not bounded: the time-weighted accrual bypasses `UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP`, lacks a per-tick marker, and can compound up to 7× the intended weekly increment per week. Also, `defer_upkeep` accepts arbitrary caller `debtPoints`, which sets the accrual cap directly (F2).
+
+- Evidence class: source-verified (no runtime probe).

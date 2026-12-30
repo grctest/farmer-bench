@@ -1,39 +1,70 @@
-# Stage 4 — Hand cutting (harvest, owner hours, per-cut cost, fatigue, unique lot ids)
+# Stage 4 — Hand cutting
 
-**Verdict: Partially functional.** Evidence class: **source-verified**. Seed/ruleset/opening scenario/active domains: N/A (no run). Horizon: 365 days / 4 phases / 1,460 ticks. Runtime behavior **not re-probed**.
+**Prompt scope:** `harvest_field` with `createLaborSystem`/`dailyLaborCycle` capacity; verify
+owner-hour charges, per-cut labour cost, hand-cut feasibility, fatigue exposure and unique lot IDs for
+each repeat cut.
 
-## Public tools and exact surface
+## Audit header
 
-| Tool / action | Phase | Domain | Registration | Availability predicate | Evidence |
-|---|---|---|---|---|---|
-| `harvest_field` (whole field) | M/A/E | `field_work` | `field-work.ts:646` | cut window re-checked at completion (`flowerStandHarvestReady`) | source-verified |
-| `harvest_field` with `zoneId`/`zones[]` | M/A/E | `field_work` | `field-work.ts:646` → `registry-work-order-harvest.ts#createZonedHarvestWorkOrder:675` | zone acreage tolerance | source-verified |
-| `start_work_order operation:'cut_flowers'` | M/A/E | `scheduler` | `scheduler.ts:342`; `cut_flowers` in `WORK_ORDER_OPERATIONS` (`work-orders.ts`) | resources/capacity | source-verified |
-| `activate_work_order`, `get_action_capacity` | M/A/E | `scheduler` | `scheduler.ts:388`, `:194` | resource binding | source-verified |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; not re-probed) |
+| Ruleset id | `realism_v1` |
+| Opening scenario | canonical `createOpeningState`: F-001 40 ac (two zones), cash 10,000,000c, opening fleet |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks / 1 crop year |
 
-`TOOL_ARG_KEYS_BY_NAME#harvest_field` (`input-schema-fallbacks.ts:374`) admits the handler keys; `normalizeToolArgKeys`/`validateToolArgs`/`invokeTool` normalize and validate (source-verified).
+## End-to-end trace (complete)
+
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Registration | `harvest_field` — domain `field_work`, action `harvest`, phase `*`, `schemaWithExtraArgs` admits machine/operator/header/combine settings + `zoneId`/`zones`; `manage_harvest` — domain `field_work`, action `manage_harvest`, phase `M/A/E` (action `crew` books the custom harvest crew) | `src/farmbench/tools/registry/field-work.ts` (L655); `src/farmbench/tools/registry/harvest-logistics.ts` (L26) | source-verified |
+| Availability predicate | `harvest_field` has no domain prerequisite; `manage_harvest` likewise | `registry.ts#availableToolsForState` | source-verified |
+| Handler — booking | `createHarvestWorkOrder` → (zoned) `createZonedHarvestWorkOrder`: requires stand at `flowering` inside a catalog cut window with cuts still owed (`flowerStandHarvestReady` → `flowerHarvestReady`), trafficable, price-unit `bunch`, then the hand-labour gate: `handHarvestLabourRequirementForCrop('cut_flowers')` = **crew 4, 12 h/ac, 48,000c/ac**; `handHarvestCrewCovers` must be true or the order returns `QUEUED` + `HAND_HARVEST_CREW_REQUIRED` (enablingTool `activate_work_order`, crewEnablingTool `manage_harvest`) | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` (L173); `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` (L176); `src/farmbench/tools/harvest-gates.ts#handHarvestCrewCovers` (L234) | source-verified |
+| Crew cost | `manage_harvest action=crew` → `bookCustomCrew` debits `contractor_expense`/`cash` at booking: `max(CUSTOM_CREW_COST_CENTS_PER_DAY × days, costCentsPerAcre × acres)` = 48,000c per acre per cut day for cut flowers | `src/farmbench/engine/harvest-logistics.ts#bookCustomCrew` (L119) | source-verified |
+| Handler — completion | `applyFlowerHarvestCompletion` (whole-field) / zoned commit branch: re-checks the cut window + cycle at completion, computes `harvestQualityOverlay` → `evaluateFlowerQuality` grade, calls `postFlowerCutLabour`, mints the bunch lot, advances the cut counter | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (L1385); `src/farmbench/engine/crop-zone-commit.ts` (L1355-1660) | source-verified |
+| Per-cut labour | `postFlowerCutLabour` keys the posting `cropId:year:cut[:field|zone]` (dedupes a repeat of the same cut), requires an employed worker (`WORKER_NOT_EMPLOYED`), cut-gloves PPE (`PPE_REQUIRED`), a published rate (`PREREQUISITE`), and the operator daily shift cap (`OPERATOR_EXHAUSTED`); accrues hours and pay via `updateWorkerDay` + `recordOperatorHoursWorked` | `src/farmbench/engine/labor.ts#postFlowerCutLabour` (L253), `#flowerCutHoursForAcres` (L201), `#flowerCutHoursValueFactor` (L206) | source-verified |
+| Owner / crew fallback | When the order has no operator and a hired crew exists with cut gloves stocked, the completion posts a cash `labor`/`cash` line (`cutLabourCents`, priced 48,000c/ac scaled by the cut-hours value factor) — the MF-04 remediation | `crop-completion.ts#applyFlowerHarvestCompletion` (L1500-1560, L1650-1700) | source-verified |
+| Labour system / fatigue | `createLaborSystem` accrues order hours and fatigue per operator; `dailyLaborCycle` caps hours at `shiftHours × DAILY_SHIFT_CAP_MULTIPLIER`, adds fatigue and overtime premium; owner fatigue ≥ 90 blocks operator qualification | `src/farmbench/engine/labor-system.ts#createLaborSystem` (L601), `#dailyLaborCycle` (L165); `scheduler/index.ts#operatorQualifiedForOperation` (L266) | source-verified |
+| Scheduler / Night caller | `runScheduler` advances/completes the harvest order; the labour system runs in the tick loop (order hours + fatigue); worker pay settles at Night | `scheduler/index.ts#runScheduler` (L662); `labor-system.ts`; `labor.ts#settleWorkerPay` | source-verified |
+| Persisted state & invariants | `flowerCutting.cutsThisYear` increments (`FlowerCuttingState`); `flowerCutLabour.postings` unique keys (invariant rejects duplicates); stand resets to `planted` with quality 1 on a non-final cut and clears on the final cut; harvest summaries upsert per field/crop-year | `src/farmbench/engine/state/invariants-extra.ts` (L3551); `invariants-advanced-systems.ts` (L354) | source-verified |
+| Lot IDs | Whole-field: `FL-${order.id}`. Zoned: `L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}-cut${cutNumber}` — distinct per cut and zone | `crop-completion.ts` (`id: `FL-${order.id}``); `crop-zones.ts#harvestZone` (L1310, lot id L1479) | source-verified |
+| Observation / alert | Cut refusals surface as notices with the code + enabling tool; `get_field_status` shows cuts-this-year; `get_observation` carries flower grade/vase life | `crop-completion.ts` notices; `observe.ts#buildObservation` | source-verified |
+| Ledger / NAV | Cut labour posts `labor`/`cash` (fallback) or accrues worker pay settled at Night; the bunch lot enters inventory at engine-derived value; `harvestSummaries` stores quantity + cost | `ledger.ts#postLedgerEntry`; `crop-completion.ts` (summary) | source-verified |
+
+## Hand-cut reality (what a minimum-input farmer actually hits)
+
+1. **A pre-paid custom crew is mandatory.** `handHarvestCrewCovers` needs a booked crew of ≥4 for the
+   crop with `bookedAcres ≥ field.acres` covering today; the booking is paid in cash at booking
+   (48,000c/ac for cut_flowers). There is no owner-only hand-cut booking. **MF-04.**
+2. **The order still binds a machine.** A harvest order requires a machine with the `harvest`
+   capability; the opening fleet's `combine_class7` (empty `crop_scope` = unrestricted) can execute a
+   "hand-cut" flower order. The dedicated `Flower cutting bar and bunching wagon` implement
+   (850,000c new / 19,000c/mo lease) is not required by any gate.
+3. **Per-cut labour is charged twice-in-spirit**: the booking cash (contractor) and then the operator
+   cut labour accrual at completion (`postFlowerCutLabour`, 12 h/ac). Guarded by the daily shift cap
+   and cut-glove PPE stock.
+4. **Repeat cuts** work: four June–Sept windows, `cutsThisYear` persisted, unique lot IDs per cut.
+5. **Cooler gate** applies at completion (see stage 6 / MF-01) — a full crew and valid cut still
+   queue if no serviceable flower cooler exists.
 
 ## Evidence matrix
 
-| Gate | Source evidence | Result |
+| Check | Result | Class |
 |---|---|---|
-| **Exposed** | one `harvest_field` entry; zone args admitted; aliases normalized | Pass |
-| **Reachable** | `flowerStandHarvestReady` (`flower-contract.ts:130-142`) requires `flowering` stage, inside a catalog cut window, cuts < expected; re-checked at completion (`crop-completion.ts:1402-1412`); **but** `flowerCoolingGate` must pass (MI-10) | Partial |
-| **Executed** | `applyFlowerHarvestCompletion` (`crop-completion.ts:1380`) mints `FL-<order.id>`, applies `postFlowerCutLabour`, posts labour line, writes field history | Pass |
-| **Effective** | `HAND_HARVEST_LABOUR.cut_flowers` = 4 crew / 12 h/ac / 48,000c/ac (`capacity.ts:183-189`); `flowerCutHoursForAcres` = 12 h/ac (`labor.ts:19-22`); value haircut `flowerCutHoursValueFactor` (`:207-214`) | Pass |
-| **Observable/recoverable** | cut-window/fatigue refusals name `hire_worker`, `buy_ppe`; notices persist with unique ids | Pass |
-| **Settled/durable** | labour `labor`/`cash` ledger line (MI-04 resolved), `harvestSummaries` upsert keyed `field:crop:year`, unique lot ids | Pass |
-| **Repeatable** | whole-field lot id `FL-<order.id>` is unique per work order; zoned lot `L-<field>-<zone>-<crop>-Y<year>-cutN` (`crop-zones.ts:1391-1392`); cut counter persisted (`flowerCuttingState`) | Pass |
-| **Owner-only feasibility** | `postFlowerCutLabour` requires an employed hand; `ownerCrewFallback` still needs `crewEmployed` (`crop-completion.ts:1509-1518`) | **Fail (MI-13)** |
+| `harvest_field` registered and admitted in all phases | yes | source-verified |
+| Repeat-cut gate (flowering + window + cuts left) | yes — shared `flowerHarvestReady` | source-verified |
+| Hand-cut crew requirement | yes — 4-person custom crew, 48,000c/ac paid at booking | source-verified |
+| Owner-only hand cut | **no** — no path without a booked crew | source-verified |
+| Owner-hour charge / per-cut labour | yes — `postFlowerCutLabour` + fallback `labor`/`cash` line | source-verified |
+| Fatigue exposure | yes — order hours → fatigue; owner blocked at ≥90 | source-verified |
+| Unique lot IDs per cut | yes — zoned `-cutN`; whole-field `FL-<orderId>` | source-verified |
+| Runtime reachability (seed 1) | **not re-probed** | — |
 
-## Complete trace
+## Status
 
-- **Handler → engine mutation:** `harvest_field` books the work order; `runScheduler` dispatches with bound operator/machine; `applyCropWorkOrderCompletion` routes flower crops to `applyFlowerHarvestCompletion` (`crop-completion.ts:1380`).
-- **Quality/quantity:** `harvestQualityOverlay` → `evaluateFlowerQuality` grade; `biologicalYield`/`quality.quantityFactor` × acres → integer bunches; `flowerBunchesToPounds` for nutrient/residue/cooling only; base lot `FL-<order.id>` with `unit: 'bunch'`, null moisture/test weight (`:1562-1612`).
-- **Labour and cost:** `postFlowerCutLabour` (`labor.ts:253-361`) keys `cropId:year:cut[:scope]`, checks an employed worker, `cut_gloves` PPE, 12 h/ac hours and the 1.5× daily shift cap, then records operator hours and a `payCents` posting. When no worker posts, `crop-completion.ts:1684-1705` posts `labor`/`cash` for `cutLabourCents = 48,000 × acres / max(0.5, bookedHoursFactor)`. Owner hours themselves are unpriced (`labor.ts:513`, `OWNER_LABOR_COST_CENTS_PER_HOUR = 0`); the acre-rate labour line is the real cash cost (source-verified).
-- **Fatigue:** `updateWorkerDay` + `withinOperatorDailyShiftCap` + `recordOperatorHoursWorked`; a repeat cut on the same day can be refused `OPERATOR_EXHAUSTED`, recovering via another hand or a later day (source-verified).
-- **Repeat-cut reset:** non-final cut resets stand to `planted` with zero GDD and quality restored to 1, increments `cutsThisYear` (`crop-completion.ts:1626-1643`); zoned path mirrors this (`crop-zones.ts:1451-1458`); `assertFlowerCutRolloverReplay` pins day-365/730 replay (`crops.md:152`).
-- **Ledger/NAV:** labour debit/cash credit once per cut; harvest summary `revenueCents - costCents`; growing-crop NAV multiplied by remaining cuts (`scoring.md:21`).
-- **Cooler gate:** whole-field completion queues the order with `pausedReason: COOLING_REQUIRED` when no serviceable cooler (`crop-completion.ts:1459-1492`) — MI-10. Zoned completion skips that gate — MI-11.
-
-**Finding:** MI-13 (Medium) — owner-only hand-cut blocked; see `findings-and-fixes.md`. MI-10/MI-11 are recorded at stages 6–7.
+- Evidence class: `source-verified` only.
+- Runtime probe: not performed.
+- Outcome: **partially functional** — the repeat-cut machinery and per-cut labour settlement exist, but
+  "hand cutting" is a pre-paid custom crew plus a machine work order, not an owner-labour path
+  (MF-04), and the cut cannot settle without the mandatory cooler (MF-01).

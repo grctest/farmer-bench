@@ -1,0 +1,98 @@
+{
+  "seed": "1",
+  "statusBefore": {
+    "code": "OK",
+    "fields": [],
+    "alerts": []
+  },
+  "build": {
+    "code": "OK",
+    "data": {
+      "costCents": 6000000
+    }
+  },
+  "cashAfterBuild": 4000000,
+  "enable": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001"
+    }
+  },
+  "statusAfterEnable": {
+    "code": "OK",
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "coveredAcres": 1,
+        "mode": "closed",
+        "setpointC": 18,
+        "humidityPct": 70,
+        "targetHumidityPct": 70,
+        "degreeHours": 0,
+        "stickyCount": 0,
+        "beneficialReleases": 0,
+        "fault": null,
+        "diseaseFactor": 1,
+        "nextTool": "manage_greenhouse action=climate"
+      }
+    ],
+    "alerts": []
+  },
+  "observationFieldGreenhouse": {
+    "humidityPct": 70,
+    "mode": "closed",
+    "setpointC": 18,
+    "targetHumidityPct": 70,
+    "degreeHours": 0,
+    "stickyCount": 0,
+    "beneficialReleases": 0,
+    "diseaseFactor": 1,
+    "enablingTool": "manage_greenhouse action=climate"
+  },
+  "observationGreenhouseAlerts": [],
+  "structureStatus": {
+    "code": "OK",
+    "structures": [
+      {
+        "id": "PROTECTED-0-1",
+        "fieldId": "F-001",
+        "kind": "greenhouse",
+        "installedYearIndex": 0,
+        "installedDay": 1,
+        "conditionPct": 100,
+        "resaleValueCents": 6000000,
+        "protectedYieldFactor": 1.00875,
+        "frostBufferC": 0.1,
+        "seasonExtensionDays": 2
+      }
+    ],
+    "profileEnergyCentsPerNight": 900
+  },
+  "orientationKeys": {
+    "statusFieldKeys": [
+      "fieldId",
+      "coveredAcres",
+      "mode",
+      "setpointC",
+      "humidityPct",
+      "targetHumidityPct",
+      "degreeHours",
+      "stickyCount",
+      "beneficialReleases",
+      "fault",
+      "diseaseFactor",
+      "nextTool"
+    ],
+    "observationGreenhouseKeys": [
+      "humidityPct",
+      "mode",
+      "setpointC",
+      "targetHumidityPct",
+      "degreeHours",
+      "stickyCount",
+      "beneficialReleases",
+      "diseaseFactor",
+      "enablingTool"
+    ]
+  }
+}

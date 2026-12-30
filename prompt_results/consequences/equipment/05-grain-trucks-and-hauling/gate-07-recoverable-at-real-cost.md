@@ -1,39 +1,44 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Met (source-verified).** Each failure has a paid, bounded recovery through a registered tool; each
+recovery posts once and leaves the ledger reconcilable. The spill-observation gap (F-06) weakens recovery
+visibility but not cost.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | split/re-haul via `haul_load`, thaw wait + `resume_work_order`, `repair_machine` (`vendor`, `express`, `conditionGain`), `refuel` (`machineId`, `litres`, `source`), `buy_machine grain_truck_second`, `hire_contractor` (hauling recorded-only), `manage_storage` (`dry_batch`, bait), `sell_machine`, `manage_shop` repair jobs |
-| Registration/availability predicate | phases `M/A/E`; yard repair needs an employed hand or owner; second truck leads 7 days; contractor gated by external labour |
-| Handler | `.../machinery-repair.ts#repairToolEntries`; `.../machinery-logistics.ts#refuelToolEntry`; `.../machinery.ts#machineryToolEntries`; `.../logistics.ts#haul_load`; `.../machinery/hire-contractor.ts` |
-| Engine mutation | `src/farmbench/engine/machinery.ts#repairMachine`, `#machineRepairQuote`, `#readyTickAfterDays`; `#refuelTank`; `#recordTrailerBedCleanout` (uncalled) |
-| Scheduler/Night caller | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` resumes the persisted `repairResumeWorkOrderIds`; Night spill/dryer settlement |
-| Persisted state | machine condition, `outOfService`, `readyTick`, `repairResumeWorkOrderIds`, fuel tank/grade, inventory parts, ledger |
-| Observation/alert | repair quote fields (`partsCents`, `labourCents`, `days`, `vendor`), `INSUFFICIENT_CASH` with `borrow_operating_line`, `PARTS_UNAVAILABLE`, `FUEL_RESERVE_LOW`, `SPILL_CLEANUP_DEFERRED` (unreachable) |
-| Recovery action | every listed action above |
-| Buyer/disposal gate | post-repair resale quote rises from the same basis; sale refuses in-use/leased/liened units |
-| Ledger/NAV settlement | repair `repairs` debit, `cash` credit labour, `inventory` credit parts, once key; refuel `fuel_expense`/`cash` or `inventory` |
-| Exact source symbol | `src/farmbench/engine/machinery.ts#machineRepairQuote`, `#repairQuoteCents`, `#repairDowntimeDays`, `#repairPartsDelayDays`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob` |
-| Evidence class | source-verified |
+## Recovery catalogue
 
-## Recovery economics (source-derived)
+| Failure | Recovery tool | Cost | Once-only mechanism |
+|---|---|---|---|
+| Overweight load | `haul_load` with fewer bushels, or `reschedule` outside the Feb–Apr frost window | no extra charge; freight re-quoted from the accepted bushels | — |
+| No delivery booking | `schedule_delivery` | free booking; capacity-gated by `schedule_delivery` | booking item id |
+| Truck breakdown | `repair_machine` (dealer/yard) or `manage_shop` (`open_repair_job`/`complete_repair_job`) | `repairQuoteCents` (or `dealerRepairQuoteCents`), `partsCents + labourCents`; downtime `repairDowntimeDays` | `repairLedgerOnceKey` (`ledger.ts`) |
+| Breakdown repair pauses | machine `readyTick`; `repairResumeWorkOrderIds` resumes only the paused orders | — | `repairResumeWorkOrderIds` rewritten per job |
+| Grounded truck (< 40) | `repair_machine` | quote from condition gain | `repairLedgerOnceKey` |
+| Truck fire | `repair_machine` after `readyTick`; cleanup via `settleMachineFireCleanup` (`MACHINE_FIRE_CLEANUP_COST_CENTS` 4,500c) | repair quote + 4,500c cleanup; or `respond_to_incident` mitigation | `machine-fire-loss:<EV>` once-key + fire cleanup once-key |
+| Machine spill | Night auto-settlement (`settleMachineSpills`) | containment 2,800c + cleanup `3,600 + 15×L` | `spill-contain:<machineId>:<onsetTick>`, `spill-cleanup:<machineId>:<onsetTick>` |
+| Dry tank | `refuel` (yard tank or delivered) | delivered fuel price + 15c/L delivery + bulk tier | tank capacity cap 300 L |
+| Service overdue | `schedule_maintenance` (Evening), or `manage_shop` service job | `machineMaintenanceCostCents` (floored at NAV uplift) | `NOTICE-MAINTENANCE-*`; `maintenanceScheduled` flag |
+| Overdue tyres / calibration | `calibrate_equipment` | calibration cost from the tool | `calibrationDays` stamp |
+| Cold start | `refuel` with winter diesel | delivered fuel price | `winterDiesel` stamp |
+| Wet / moldy grain | `manage_storage` `dry_batch` / `aerate` | dryer fuel + fee | `dryerBatchOnceKey` |
+| Pest-contaminated lot | `manage_storage` `bait` | `STORAGE_PEST_BAIT_COST_CENTS` 4,000c | structure bait stamp |
+| Elevator rejection (severe moisture) | `manage_storage` `dry_batch` | dryer cost | `dryerBatchOnceKey` |
+| Delivery window missed | none (booking removed); reputational/standing consequence persists | 8c/bu penalty posted to cash as a realized loss | booking removed from `scheduled[]` |
+| Truck loss | `buy_machine` for `grain_truck_second` | 4,500,000c + 7-day lead time | `nextMachineId` |
+| Alternative transport | `hire_contractor` service `hauling` (`haul_load` mapped enabling tool) | contractor quote | `bookContractor` weekly pool (60 crew-days base) — note: a hauling hire is recorded-only; grain still moves only through `haul_load` |
 
-| Recovery | Cost | Bound / once-only |
-|---|---|---|
-| Split load | second freight bill (`distanceKm * loads * 185c/km`); first freight not refunded | each haul order posts once |
-| Thaw wait | idle days, wet-holding clock keeps advancing | spring axle limit only months 2-4 |
-| Dealer repair | current-resale-scaled labour + parts delay (0/5/2 days) + 2-4 day base; express +50% and -1 day | `repairLedgerOnceKey` with workshop job id, condition and gain |
-| Yard repair | half labour + stocked spare part + 4 crew hours + skill gate | same once key |
-| Refuel | yard stock value or pump price + 20c/L premium | tank capped at 300 L |
-| Second truck | 4,500,000c new (or 2,362,500c used) + 7-day lead | one equipment id, generated `M-<n>` id |
-| Custom haul | contractor cost + standing; **recorded-only, grain does not move** | `RECORDED_ONLY_CONTRACTOR_SERVICES` |
-| Dry/bait | dryer fuel + commercial fee, or bait cost | dryer `dryerBatchOnceKey` |
-| Trailer cleanout | **not reachable** - no `clean_trailer_bed` tool and no bed writer | n/a |
+## Paid recoveries settled once
 
-## Verdict
+- `postLedgerEntry` with `onceKey` de-duplicates: `trailer-cleanout:<machine>:<y>:<d>` (unreachable as written,
+  F-02), `spill-contain:*`, `spill-cleanup:*`, `machine-fire-loss:*`, `repairLedgerOnceKey`.
+- `completeRepairJob` calls the same `repairMachine` used by the direct path and then clears `outOfService`, so a
+  direct repair and a shop job cannot both charge for the same condition gain.
+- `buy_machine` issues a unique `M-###` id; the second truck is a real asset, not a duplicated slot.
 
-**Partially functional.** Repair, refuel, drying, pests, second truck and sale are
-reachable, bounded and posted once. Trailer cleanout and spill containment/cleanup
-are documented recoveries with no public action; custom hauling does not move grain.
+## Recovery that is incomplete
+
+- Haul-path grain spill has no recovery tool and no cost (F-01).
+- Trailer-bed cleanout has a priced recovery (`recordTrailerBedCleanout`, 5,000c) but is unreachable from the public
+  surface (F-02).
+- Machine-spill state is not readable after the Night notice (F-06).
+
+Evidence class: **source-verified**.

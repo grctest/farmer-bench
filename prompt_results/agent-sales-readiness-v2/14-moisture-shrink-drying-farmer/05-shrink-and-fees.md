@@ -1,38 +1,43 @@
-# Stage 5 — Shrink and fees
+# Stage 5: Shrink and fees
 
-**Question:** trace `elevatorScaleShrink` and `elevatorDryingFeeCents` into the settlement ticket and net cash.
+## Scope
 
-## What the source shows
+Trace `elevatorScaleShrink` and `elevatorDryingFeeCents` into the settlement ticket and net cash.
 
-- `src/farmbench/engine/elevator.ts#elevatorScaleShrink` (L248–287) returns `grossQuantityBu`, `paidQuantityBu`, `shrinkQuantityBu`, `shrinkPct` from the catalog shrink rate above the drying gate; it throws if shrink reaches 100%.
-- `src/farmbench/engine/elevator.ts#elevatorDryingFeeCents` (L206–245) charges `quantity × rate × (moisture − gate)` when a per-point rate is supplied, or `quantity × 8` (flat) when it is not.
-- `settle_elevator` (`tools/registry/logistics.ts` L1403–2164) computes shrink from the catalog midpoint (L1664–1681) and drying with a **hard-coded `8` c/bu/point** (L1654–1659), crediting any `dryingFeePaidCents` already on the lot.
-- Both go to `src/farmbench/engine/markets.ts#sellSpotLot` (L932–1138): `grossRevenueCents = round(paidQuantity × settlementPriceCents)` (L1040), `revenueCents = gross − dryingFeeCents` (L1044), then the ledger postings (`cash`/`crop_sales`, `storage` for drying).
-- Other outlets resolve the drying rate differently: `sell_spot` uses the catalog midpoint (`tools/registry/markets-tool-sell-spot.ts` L548–555), the Night limit fill uses the midpoint (`engine/market-system.ts` L1654–1661), and forward delivery uses the midpoint (`engine/marketing-contracts.ts` L1266–1273).
-- Catalog (`catalog/data/grain-handling.json`): corn gate 15 / shrink 1.3–1.4 / fee 4–8; soybean gate 13 / shrink 3 / fee null; winter wheat gate 13.5 / shrink **null** / fee null; oats, barley, sorghum, dry bean shrink **null**; canola gate 10 / shrink 1–1.2 / fee 4–6.
+## Docs consulted
 
-## Fixed-seed probe
+- `lat.md/enterprise-economics.md#Chains and sale paths` — `settledLotPriceCents` and the sale-path settlement rules.
+- `lat.md/crop-operations.md#Hauling and storage` — elevator handling, drying and shrink.
+- `lat.md/marketing-channels.md#Elevator and freight` — the documented elevator settlement path.
 
-Seed `1`, 1,000 bu corn at 20%:
+## What works (`source-verified` + `runtime-probed`)
 
-| Outlet | Drying fee | Shrink | Paid bushels | Net |
-|---|---|---|---|---|
-| `settle_elevator` | **40,000 c** (8 × 5) | 67.5 bu | 932.5 | 337,663 c |
-| `sell_spot` (evening) | **30,000 c** (6 × 5) | 67.5 bu | 932.5 | 347,663 c |
+- `elevatorScaleShrink` applies `shrinkPct = (moisturePct - dryingGatePct) × shrinkPctPerMoisturePoint` and returns `paidQuantityBu` ([elevator.ts:210-247](/workspace/farmer-bench/src/farmbench/engine/elevator.ts:210)). At 20% corn, gate 15, rate 1.35: **67.5 bu** shrink on 1,000 bu → **932.5 paid bu**.
+- `elevatorDryingFeeCents` charges `quantity × feeRate × (moisturePct - gate)` above the gate ([elevator.ts:168-204](/workspace/farmer-bench/src/farmbench/engine/elevator.ts:168)). At 6c/bu/point: **30,000c** on 1,000 bu.
+- Both reach real cash:
+  - `settle_elevator` calls `wetLotSettlementAdjustment` ([logistics.ts:1793](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:1793)), which reproduces the same shrink and fee math ([market-sale-paths.ts:495-570](/workspace/farmer-bench/src/farmbench/engine/market-sale-paths.ts:495)); it then calls `sellSpotLot` with `paidQuantityBu` and `dryingFeeCents` ([logistics.ts:2035-2060](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2035), [markets.ts:951-1120](/workspace/farmer-bench/src/farmbench/engine/markets.ts:951)).
+  - `sell_spot` uses the same `wetLotSettlementAdjustment` ([markets-tool-sell-spot.ts:550-600](/workspace/farmer-bench/src/farmbench/tools/registry/markets-tool-sell-spot.ts:550)).
+  - `elevatorScaleShrink`/`elevatorDryingFeeCents` directly settle co-op delivery ([community.ts:736-755](/workspace/farmer-bench/src/farmbench/tools/registry/community.ts:736), `#1101-1120`), forward-contract delivery ([marketing-contracts.ts:1379-1415](/workspace/farmer-bench/src/farmbench/engine/marketing-contracts.ts:1379)), and the Night limit-order fill ([market-system.ts:1843](/workspace/farmer-bench/src/farmbench/engine/market-system.ts:1843)).
+- Seed-1 probe on 20% corn:
+  - `settle_elevator`: cash delta **347,663c** = 932.5 paid bu × 405c − 30,000c fee (grade haircut embedded in the 405c).
+  - `sell_spot`: cash delta **346,779c** = 377,663c gross − 30,000c fee − 884c friction.
+  - Both amounts are ledgered; the state balance changed and the lot was consumed.
 
-The same lot, same day, same catalog, same seed pays 10,000 c more drying at the elevator than at spot. For a crop with a null catalog fee (wheat), `settle_elevator` still charges 8 c/bu/point while `sell_spot` falls back to a flat 8 c/bu: a seed-1 1,000 bu wheat lot at 15% paid **12,000 c** drying at the elevator versus **8,000 c** at spot, with `shrinkQuantityBu: 0` on both.
+## What is broken or missing
 
-## Verdict
+1. **The two published helpers are not actually the spot/elevator settlement authority.** `settle_elevator` and `sell_spot` do not call `elevatorScaleShrink` or `elevatorDryingFeeCents`; they call `wetLotSettlementAdjustment`, which duplicates the same formulas inline. The values match today, but a rate or rounding change to the published helpers would silently diverge from the main cash path.
+2. **`get_elevator_matrix` does not use either shrink helper at all.** Probe: it advertised 430,000c (spot) and 439,000c (co-op contract) against actual payouts of 347,663c and 355,123c. The preview has no `shrinkQuantityBu` line and no grade line ([logistics.ts:946-961](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:946)).
+3. **The matrix mislabels an advisory moisture discount as a grade discount.** `get_elevator_matrix` passes `gradeDiscountCents: chosen.discountCents` ([logistics.ts:953](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:953)), but `chosen.discountCents` comes from `elevatorBuyerAlternatives` as the unused `moistureDiscountCentsPerPoint` amount ([elevator.ts:593-604](/workspace/farmer-bench/src/farmbench/engine/elevator.ts:593)). When a channel sets that rate, the preview would print a moisture discount labeled as a grade discount.
+4. **The scale-shrink rate is duplicated in `wetLotSettlementAdjustment`**, so the `lat.md` claim that `elevatorScaleShrink` is the settlement helper is only true for co-op/forward paths.
 
-**Live but not one authority.** Shrink really reduces paid bushels and drying really reduces cash (both reconciles, see stage 6). But the drying rate is selected at four call sites with two policies, so the price depends on which tool the agent uses. Scale shrink is also silently zero for five of the nine grain/oilseed profiles because the catalog value is null; the elevator still charges drying on those crops, so wet wheat pays a drying fee and keeps its wet bushels. Barley recovers part of that through the separate `BARLEY_MOISTURE_DOCK_ROWS` dock; wheat/oats/sorghum/dry bean do not.
+## Fixes
 
-## Fix
-
-- Add one authority in `engine/elevator.ts`, e.g. `elevatorDryingRateCentsPerBuPerPoint(profile)`, and use it in `settle_elevator`, `sell_spot`, `limitFillHandling`, `marketing-contracts` and `rankHaulDestinations`. Remove the hard-coded `8` at `logistics.ts` L1658.
-- Publish a shrink rate for every grain/oilseed profile, or derive it from dry-matter conservation (`shrinkPct = 100 × (1 − (100 − moisture)/(100 − target))`) when the catalog row is null, so wet bushels are never paid in full.
-- Add a test that the same lot settles the same drying/shrink cents through every outlet.
+- Make `wetLotSettlementAdjustment` delegate to `elevatorScaleShrink` and `elevatorDryingFeeCents` (or have `settle_elevator`/`sell_spot` call them directly) so one formula owns the rate and rounding.
+- Have `get_elevator_matrix` compute the same `wetLotSettlementAdjustment` + `settledLotPriceCents` result as `settle_elevator`; include `shrinkQuantityBu`, `paidQuantityBu`, and the grade line.
+- Rename the preview's `gradeDiscountCents` source: pass the real grade haircut from `gradeDiscountFromPriceCents`/`settledLotPriceCents`, and keep the advisory moisture discount separate or omit it.
+- Add a regression test asserting `get_elevator_matrix.settlementCents === settle_elevator.settlementCents` for a wet lot.
 
 ## Evidence
 
-Source-verified: `engine/elevator.ts#elevatorScaleShrink`, `#elevatorDryingFeeCents`; `tools/registry/logistics.ts` L1654–1681; `tools/registry/markets-tool-sell-spot.ts` L548–587; `engine/market-system.ts` L1654–1667; `engine/marketing-contracts.ts` L1239–1274; `engine/markets.ts#sellSpotLot`; `catalog/data/grain-handling.json`.
-Runtime-probed: seed-1 `settle_elevator` vs evening `sell_spot` on the same 1,000 bu / 20% corn lot.
+- `source-verified`: `elevator.ts#elevatorScaleShrink`/`#elevatorDryingFeeCents`, `market-sale-paths.ts#wetLotSettlementAdjustment`, `markets.ts#sellSpotLot`, `logistics.ts#settle_elevator`, `community.ts`, `marketing-contracts.ts`, `market-system.ts`.
+- `runtime-probed`: seed-1 wet settlement (347,663c), spot sale (346,779c), matrix preview (430,000/439,000c) and co-op/spot ticket lines.

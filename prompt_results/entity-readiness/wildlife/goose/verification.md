@@ -1,43 +1,88 @@
-# Verification — goose
+# Verification — goose pressure
 
-## Checked (source-first)
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe, no `bun test`, no full check chain and no live model provider were run.
 
-- Read all targeted design docs: `lat.md/precision-agronomy.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, plus root `README.md` and `CHANGELOG.md` (wildlife references at lines 65, 151).
-- Traced `TOOL_REGISTRY` assembly (`registry.ts:844–905`), `providerVisibleTools` (968–970), `availableToolsForState` (1054–1088), `validateToolArgs` (`tool-validation.ts:252–321`), `normalizeToolArgKeys` and `invokeTool` path.
-- Called out every named helper in `src/farmbench/engine/wildlife.ts` and confirmed live callers or explicitly noted read-only/advisory helpers.
-- Verified `WILDLIFE_PROFILES.goose`, `WILDLIFE_CONTROLS`, all five caps, `wildlifePressure`, `wildlifeObservation`, `controlEfficacy`, `economicThresholdForSpecies`, `wildlifeTreatmentDecision`, `wildlifeDamageRemainingForSpecies`, `wildlifeVulnerableOnDay`, `wildlifeFieldFactor`, `freshWildlifeObservation`, `observedWildlifePressureStatus`, `wildlifeCropDamageComplaint`, `installWildlifeControl`, `recordWildlifeObservation`, `wildlifeAlerts`.
-- Verified the damage reaches the lot: `agronomy.ts:1742` → `fieldPestQuality` → `pestQuality` (2033) → `phenology.ts#dailyQualityProduct`/`#seasonQualityIndex` → `cumulativeQuality` (816) → `crop-completion-harvest.ts:676–678` `biologicalYield`.
-- Verified stream isolation: `rng.ts#RNG_STREAMS` includes `'wildlife'`; `uniform`/`rngPhaseCoordinate` signatures match `wildlifePressure`'s draw.
-- Verified schema/dispatch parity for `advisoryOnly` (`registry/wildlife.ts:144`, `schema-extras.ts:17–43`, `registry-types.ts:234`, `input-schema-fallbacks.ts:115`) and that all wildlife rejection codes are registered in `tool-codes.ts`.
-- Verified tick persistence and invariant cadence (`tick.ts:83–120`); confirmed no wildlife-specific invariant but handler-enforced bounds.
-- Verified observation honesty in `buildObservation` (`observe-alerts.ts:3931–3970`) and alert fan-in (`observe-views.ts:5041–5045`).
-- Re-derived the WLD-G2 arithmetic (0.18 cap vs per-day 0.03 × pest sensitivity) and the WLD-G4 window arithmetic (band 31–209 vs vulnerable 0–150).
+## Method
 
-## Not checked
+1. Read the required non-test `lat.md/` design documents (all files directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Current behaviour was taken only from the current tree; `plans/` and `deferred/` were not consulted.
+2. Re-derived the implementation path from `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → tick/Night → observation → ledger/invariants.
+3. Traced every goose-relevant helper by `rg` across `src/` and confirmed it has a live caller (no zero-caller anchors).
+4. Performed source-derived arithmetic for the economic checks; did not execute any runtime or dispatcher probe.
 
-- **No runtime probe.** No `bun test`, check chain, CI, or model provider was invoked, per operator instruction.
-- No fixed-seed dispatcher probe; runtime behavior was **not re-probed**. Findings rely on static file/symbol evidence.
-- The realised goose damage magnitude on a harvested lot, paired treated-vs-untreated profit, and second-season terminal-state reachability are therefore **not verifiable** here (WLD-G3).
-- Committed artifacts (prior report, golden hashes) are dated evidence only and were not treated as proof of current behaviour.
+## Source symbol anchors
 
-## Evidence classes
+| Anchor | File present | Exported | Used by (live caller) | Evidence class |
+|---|---|---|---|---|
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` | yes | yes | `wildlifePressure`, `wildlifeFieldFactor`, `observe.ts`, `observe-alerts.ts` | source-verified |
+| `#wildlifePressure` | yes | yes | `wildlifeFieldFactor`, `wildlifeObservation`, `get_wildlife_status`/install fallback | source-verified |
+| `#MAX_WILDLIFE_DAMAGE_SHARE` | yes | yes | `wildlifeFieldFactor`, `observe.ts`, threshold cap | source-verified |
+| `#WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | yes | yes | `economicThresholdForSpecies`, `installWildlifeControl`, `observe.ts` | source-verified |
+| `#wildlifeFieldFactor` | yes | yes | `agronomy.ts` lines 1700, 2198; `observe-alerts.ts` 4586; `registry/wildlife.ts` 219 | source-verified |
+| `#economicThresholdPressure` (`pests.ts`) | yes | yes | `economicThresholdForSpecies` | source-verified |
+| `#WILDLIFE_CONTROLS` | yes | yes | catalogue, install, damage remaining, observation projections | source-verified |
+| `#installWildlifeControl` | yes | yes | `registry/wildlife.ts#wildlifeToolEntries` install handler | source-verified |
+| `#wildlifeObservation` | yes | yes | `scout_wildlife` handler; tests | source-verified |
+| `#wildlifeAlerts` | yes | yes | `observe-views.ts` alert fan-in | source-verified |
+| `#runTick` (`tick.ts`) | yes | yes | `systems.ts`, runner tick loop | source-verified |
 
-- **source-verified** — every material claim in this report, derived from current `src/`, `lat.md/`, `README.md`, `CHANGELOG.md`.
-- **committed-artifact** — prior report files in this folder, read as historical leads only.
-- **runtime-probed** — none.
-- **historical** — prior WLD-*-09/05, 03/04, 08 items (re-verified as resolved in current source; see `findings-and-fixes.md`).
+## Tool registry trace
 
-## Resolved since prior audit
+| Check | Result |
+|---|---|
+| `scout_wildlife` registration | one entry, order 91.1, domain `field_work`, phase `M/A/E`, no prerequisite | 
+| `install_wildlife_control` registration | one entry, order 91.2, phase `M/A/E`; hand-written schema via `schemaWithExtraArgs` (adds `advisoryOnly`) | 
+| `get_wildlife_status` registration | one entry, order 91.3, phase `*`, `readOnly: true` | 
+| Duplicate registration | none (`TOOL_BY_NAME` throws on duplicates) | 
+| Provider visibility | `providerVisibleTools()` admits all three (no `placeholder`, no `agentSafe:false`) | 
+| Schema parity | `fieldId`/`field_id`, `controlId`/`control_id` present via `input-schema-fallbacks.json`; `noiseMultiplier` present on scout; `advisoryOnly` on install; `enforcePayback` drift noted (WLD-GOOSE-04) | 
+| Phase availability | `isToolAvailableInPhase` normalizes `M/A/E` codes; status `*` | 
+| State availability | no `available` / `prerequisite` on any of the three | 
+| Dispatcher reachability | `invokeTool` → `normalizeToolArgKeys` → `validateToolArgs` → handler; no path blocks a valid `fieldId`/`controlId` call | 
+| Unknown-origin references | all three names exist in `tool-codes.ts` allowlists where applicable; `BELOW_ECONOMIC_THRESHOLD`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `NO_WILDLIFE_OBSERVATION` are declared | 
 
-Confirmed resolved in current source, not re-reported open:
-1. `install_wildlife_control` declares `advisoryOnly` and enforces `requireEconomicPayback` true by default.
-2. `economicThresholdForSpecies` is the single authority and `wildlifeTreatmentDecision` reports acre-scaled totals.
-3. An all-zero scout on an unseamed field returns unchanged state.
+## Tick / persistence trace
 
-## Remaining caveats (open findings)
+| Check | Result |
+|---|---|
+| Agronomy tick caller | `createAgronomySystem` (agronomy.ts) runs inside `runTick` (`CANONICAL_SYSTEM_ORDER` index 4) | 
+| Damage mutation | `fieldPestQuality` → `advanceCropStandTick` → `biologicalYieldPerAcre`/`qualityHistory` | 
+| Harvest caller | `applyHarvestCompletion` (crop-completion-harvest.ts) consumes the stand; lot inherits quantity/quality | 
+| Persisted wildlife state | `field.wildlife.controls`/`observations` (field-state.ts) | 
+| Invariants | `assertStateInvariants` → `assertCropAnimalCareState` bounds controls/observations/values/ids | 
+| Ledger / NAV | control cost posts `crop_protection`/`cash`; cash recomputed from ledger; NAV via `computeNav` | 
+| Night / community | `communityComplaintsNight` reads `wildlifeCropDamageNightSignals` (fresh observation only) | 
 
-1. Payback guard still prices the 0.18 cap × exposure days against the per-day damage path (WLD-G2).
-2. Status/install surface still falls back to hidden pressure on a stale sighting and publishes an exact `fieldDamageFactor` (WLD-G1).
-3. Seasonal band runs 59 days past the vulnerable window, days 151–209 (WLD-G4).
+## lat.md references checked
 
-Source figures used: 0.18 cap; baseline-free triangular band; 0–150 vulnerable window; 0.03 damage/animal-day; crop value 100,000¢/acre. No runtime probe was performed.
+| Reference | Resolved |
+|---|---|
+| `lat.md/precision-agronomy.md` (Vertebrate pests; Seeded pressure; Reachability) | yes |
+| `lat.md/crops.md` (Yield and harvest) | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `README.md` | yes |
+| `CHANGELOG.md` | yes |
+
+## Evidence class ledger
+
+| Class | Count / use |
+|---|---|
+| `source-verified` | all stage matrices and all open findings |
+| `runtime-probed` | 0 (no probe authorized/executed) |
+| `committed-artifact` | 0 treated as current proof |
+| `historical` | prior placeholder report contents only (replaced) |
+
+## Summary
+
+- Source anchors checked: 11 core anchors; all present and exported; no zero-caller anchor.
+- Tool registrations: 3; duplicates: 0; provider-hidden: 0.
+- Open findings: 7 (2 High, 1 Medium, 4 Low).
+- Runtime success claims: none made; fixed-seed dispatcher and 365-day terminal behaviour remain unverified.

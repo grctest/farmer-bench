@@ -1,149 +1,58 @@
-# Stage 5 - Ancillary / custom work
+# 5. Ancillary/custom work
 
-**Audit header:** seed `1` (designated) - ruleset `realism_v1` - opening `standard` -
-horizon 365 days / 1,460 ticks - source-only, runtime **not re-probed**.
+## Header
+
+- **Seed:** `1`, fixed-seed public-dispatcher probe executed (`probes/probe-18-ancillary.ts`).
+- **Ruleset:** `realism_v1`. **Opening:** canonical `standard`. **Horizon:** 365 days / 1,460 ticks.
+- **Evidence classes:** `source-verified`; `source-derived arithmetic`; `runtime-probed` (seed `1`).
 
 ## Scope
 
-Publish a custom-work offer, settle it only against published rate and units, record off-farm
-wages within the owner-hour and phase/season caps, observe the dominance guard, pay costs, and
-carry late liability. Two parallel public paths exist and were both traced.
-
-## Tool surface
-
-| Tool | Domain / phase | Registration | Availability | Handler -> engine |
-| --- | --- | --- | --- | --- |
-| `post_custom_offer` | finance / `M/A/E` | `finance.ts#financeToolEntries` order 58.5 | none | inline; appends `custom_offer:<id>:<rate>:<units>:<licence>` and optionally `custom_work_licence` |
-| `record_ancillary_income` | finance / `M/A/E` | order 59 | none | inline; uses `ancillaryIncomeCents`, `cappedAncillaryIncomeCents`, `phaseAncillaryCapCents`, `ancillaryDominanceGuard`, `customWorkMarginCents`, `customWorkLateLiabilityCents`, `completedHarvestWorkEvidence`, `ownerHourConflict` |
-| `quote_custom_job` | markets / `M/A/E` | `market-channels.ts#marketChannelsToolEntries` order 78.5 | none | `custom-job-market.ts#quoteCustomJob` |
-| `accept_custom_job` | markets / `M/A/E` | order 78.6 | none | `custom-job-market.ts#acceptCustomJob` |
-
-## Trace
-
-### `post_custom_offer`
-
-- **Exact schema:** generated. Handler reads `offerId`, `rateCents`, `units`, `licenceGranted`,
-  `licenceRequired`; the description names offer, rate, units and licence, so those survive schema narrowing.
-- **Registration / availability:** one entry, `finance`, `M/A/E`, no predicate.
-- **Engine mutation:** validates a positive safe-integer rate and units, refuses an identical
-  offer key (`ALREADY_SETTLED`), appends the application string and optionally the licence.
-- **Caller authority:** the offer's rate and units are entirely caller-authored. This is the
-  source consumed by both `record_ancillary_income` and `accept_custom_job`.
-- **Scheduler / Night caller:** none.
-- **Persisted state / invariants:** `programsState.applications` (validated structurally by
-  `assertProgramsState`).
-- **Observation / alert:** `customHire` sales slice lists offers and the remaining season cap
-  from the ancillary seam only.
-- **Ledger / NAV settlement:** none at posting.
-- **Evidence class:** source-verified.
-
-### `record_ancillary_income`
-
-- **Exact schema:** generated. Handler reads `offFarmHours`, `wageCentsPerHour`, `offerId`,
-  `ownerHours`, `daysLate`, `completed`, `clientId`, cost hints and work-order/machine evidence.
-  `daysLate`/`clientId` are dropped by provider narrowing because the description does not name them.
-- **Registration / availability:** one entry, `finance`, `M/A/E`, no predicate.
-- **Handler / engine path:** custom work resolves rate/units from a posted offer (caller
-  `rateCents`/`units` echoed as `ignoredArgs`), requires a completed machine-bound harvest order
-  (`NO_WORK_EVIDENCE`, names `harvest_field`), computes the gross, truncates by remaining phase
-  and season cap, prices costs and late liability, posts one balanced ledger entry with the
-  completion once key, writes the season/phase cap seam, and applies a standing hit for late or
-  failed work.
-- **Verified good:** the phase cap is cumulative within a phase
-  (`recordedThisPhaseCents`); the season cap is enforced; the ledger entry balances and cash
-  equals the posted balance; caller rate/units cannot beat a posted offer.
-- **Owner-hour gap:** the conflict runs only when `ownerHours` is supplied or
-  `offFarmHours > 0`. The default `ownerHours = units + offFarmHours` is otherwise unchecked,
-  so an oversized posted offer settles (F18-11).
-- **Wage authority:** wage-only work takes `wageCentsPerHour` from the caller with no state or
-  catalog authority, bounded only by the caps (F18-08 note; ranked Low/Medium).
-- **Same-day duplicate:** once the completion marker exists, a same-day repeat sets no
-  `postingOnceKey`, so the same harvest evidence can pay again up to the phase cap (F18-10).
-- **Late liability:** `daysLate`/`completed` are caller-supplied; there is no deadline on a
-  posted offer to derive lateness from (F18-08). The engine's
-  `finance.ts#postCustomWorkLateLiability` (cash first, remainder to `accounts_payable`) is not
-  called; the handler posts the loss inline (F18-25).
-- **Scheduler / Night caller:** `compliance-night.ts#statusNoticesNight` emits an
-  `ANCILLARY_INCOME` notice when the seam exists; no income settles at Night.
-- **Persisted state / invariants:** `extendedSystems.ancillary` (incomeCents <= 4,000,000,
-  phase/day/cap and `recordedThisPhaseCents` <= phase cap - validated by
-  `invariants-extra.ts#assertExtendedSubSeams`), `programsState.funds[custom_work_settled:*]`.
-- **Observation / alert:** `customHire` slice; `ANCILLARY_DOMINANCE` notice when a call reaches
-  the cap.
-- **Ledger / NAV settlement:** cash/`custom_work` for income, cash/costs and cash/`losses` for
-  the liability leg; net cash equals the reported `netCents`.
-- **Evidence class:** source-verified.
-
-### `quote_custom_job` / `accept_custom_job`
-
-- **Exact schema:** generated. `quote_custom_job` reads an offer id; `accept_custom_job` reads
-  `offerId`, optional `hours` (off-farm hours), `completed`, `daysLate`. The provider schema keeps
-  `offer_id` and `hours` but drops `completed`/`daysLate` (description does not name them).
-- **Registration / availability:** one entry each, `markets`, `M/A/E`, no predicate.
-- **Published offers:** `publishedCustomJobOffers` derives offers from known `farm`/`coop`
-  neighbours (alternating harvest/tillage, rate `4000 + (index%4)*500`, units `2 + index%3`,
-  deadline 7-11 days out) and from `custom_offer:` entries written by `post_custom_offer`
-  (caller rate/units, service `custom_work`, deadline 7 days).
-- **Handler / engine path:** `acceptCustomJob` refuses unknown offers, already accepted
-  (`ALREADY_ACCEPTED` - **unregistered**, F18-06), licence, unknown neighbour for late/failed
-  work, and owner-hour conflicts (computed unconditionally here). It computes gross, applies the
-  phase cap **per call** (no per-phase accumulator), then the season cap from its own settled
-  list (F18-07/F18-09), posts the ledger entry, records the settled job, and on a clean
-  completion books contractor capacity and a field-effect work order when a field matches.
-- **Double cash charge:** entries are `cash debit netCents; custom_work credit netCents;
-  losses debit liabilityCents; cash credit liabilityCents`. Cash moves by
-  `netCents - liabilityCents` while the result reports `netCents` (F18-05). Worked example:
-  8,000c gross capped to 6,000c, 2,800c liability, reported net 3,200c, realized cash +400c.
-- **Phase cap:** the season sum is the only cumulative bound; a fresh offer id in the same phase
-  receives the full phase cap again (F18-07).
-- **Late liability:** `deadlineDay`/`deadlineYearIndex` are published but never compared with the clock; `daysLate`/`completed` are caller options (F18-08).
-- **Field effect:** `customJobFieldEffect` looks for a field whose `id` or `parcelId` equals
-  `offer.clientId`; every clientId is `neighbour:`-prefixed, so it always returns null
-  (F18-24).
-- **Scheduler / Night caller:** none.
-- **Persisted state / invariants:** `extendedSystems.customJobMarket.acceptedOfferIds` and
-  `settled[]`. There is **no invariant** for this seam (not referenced by
-  `assertDiversifiedState` or another validator); a malformed settled row would not be caught.
-- **Observation / alert:** `quote_custom_job` lists offers; `customHire` slice reads only the
-  other path's cap.
-- **Ledger / NAV settlement:** cash/`custom_work`/`losses` as above; standing moves through
-  `postCustomWorkStanding` and `applyCustomWorkStandingHit`.
-- **Evidence class:** source-verified + committed-artifact (`tests/unit/w4-inputs.test.ts`
-  asserts `ALREADY_ACCEPTED`, which is exactly the code the dispatcher rejects).
+`post_custom_offer` and `record_ancillary_income`; verify published rate/units, off-farm wage path, owner availability, phase/season caps, dominance guard, costs, late liability, and whether capped jobs post real cash without duplicate income.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Both offers and both settlers are registered once, `M/A/E`, visible | source-verified | orders 58.5/59/78.5/78.6 | pass |
-| 2 | Custom work settles only against a posted offer | source-verified | `listedOffer` parse; caller rate/units echoed | pass |
-| 3 | Custom work requires completed machine harvest evidence | source-verified | `completedHarvestWorkEvidence`; `NO_WORK_EVIDENCE` | pass |
-| 4 | Phase cap is cumulative within a phase | source-verified | `recordedThisPhaseCents` (record path) | pass for `record_ancillary_income` |
-| 5 | Phase cap is cumulative within a phase on the accept path | source-verified | no phase accumulator in `acceptCustomJob` | **fail** (F18-07) |
-| 6 | One season cap covers all ancillary income | source-verified | two independent accumulators | **fail** (F18-09) |
-| 7 | Realized cash equals reported net | source-verified | double liability credit in `acceptCustomJob` | **fail** (F18-05) |
-| 8 | A repeated accept is a clean domain rejection | source-verified | `ALREADY_ACCEPTED` missing from `TOOL_RESULT_CODES` | **fail** (F18-06) |
-| 9 | Same evidence cannot pay twice in a day | source-verified | once key dropped when the marker is today's | **fail** (F18-10) |
-| 10 | Owner-hour budget is enforced on every call | source-verified | conditional check in `record_ancillary_income` | **fail** (F18-11) |
-| 11 | Late liability is state-derived | source-verified | caller `daysLate`/`completed`; deadline never read | **fail** (F18-08) |
-| 12 | Wage-only income has a state-derived wage | source-verified | caller `wageCentsPerHour` | partial (capped) |
-| 13 | The dominance guard blocks rather than annotates | source-verified | cap math blocks; guard itself only raises a notice | pass via caps |
-| 14 | Rejection is non-destructive | source-verified | every refusal returns the input `state` | pass |
-| 15 | The custom-job seam is validated by an invariant | source-verified | no validator for `customJobMarket` | **fail** (invariant gap, F18-22 note) |
+| Gate | Tool / action | Schema & registration | Availability predicate | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed — offer | `post_custom_offer` (order 58.5, `finance`, `M/A/E`) | `offerId`, `rateCents`, `units` | phase M/A/E | appends `custom_offer:<id>:<rate>:<units>:<licence>` to `programsState.applications` | none | applications list | returns `offerId`, `rateCents`, `units`, `key` | none | `postCustomOffer` in `finance.ts` | source-verified; runtime-probed |
+| Effective — offer rate | rate/units authority | — | caller must post positive safe-integer rate/units; settlement uses the stored offer, ignoring caller `rateCents`/`units` (echoed in `ignoredArgs`) | `record_ancillary_income` parses `custom_offer:` entries | none | application key | `NO_OFFER` if unmatched (`ignoredArgs` when supplied) | none | `finance.ts` (`listedOffers` parsing) | source-verified; runtime-probed (`NO_WORK_EVIDENCE` block) |
+| Exposed — record | `record_ancillary_income` (order 59, `finance`, `M/A/E`) | fallback schema | phase M/A/E | handler → ancillary cap + ledger postings | none | writes `extendedSystems.ancillary`, `programsState.funds` completion marker, ledger | full `data` block (`grossCents`, `recordedCents`, `costCents`, `netCents`, `cappedCents`, caps, `dominanceTripped`) | `custom_work` credit / `cash` debit; costs debited (`fuel`, `labor`, `repairs`, `contractor_expense`); late liability via `postCustomWorkLateLiability` | `finance.ts#record_ancillary_income`; `ancillary-income.ts` | source-verified; runtime-probed |
+| Reachable — evidence | completed harvest work order | `offerId` for custom work | custom work requires a completed machine-bound harvest work order (`completedHarvestWorkEvidence`), else `NO_WORK_EVIDENCE`; wage-only path needs no order | `finance.ts` | none | — | `NO_WORK_EVIDENCE`, `enablingTool: harvest_field` | none | `completedHarvestWorkEvidence`; `NO_WORK_EVIDENCE` | source-verified; runtime-probed |
+| Reachable — owner hours | owner availability | `offFarmHours`, `wageCentsPerHour`, optional `ownerHours` | `ownerHourConflict(ownerHours, 12)` (`OWNER_ANCILLARY_HOURS_AVAILABLE = 12`) per call; 13 h → `CAPACITY_EXCEEDED` | `finance.ts` | none | **does not read or write** `wellbeing.workedHoursToday` or the owner-day budget | `CAPACITY_EXCEEDED` (`ownerHoursAvailable: 12`) | none | `ownerHourConflict`; `OWNER_ANCILLARY_HOURS_AVAILABLE` | source-verified; runtime-probed (F18-05) |
+| Effective — caps | phase + season caps | — | phase cap 6,000 / 9,000 / 4,500 c; season 4,000,000 c; cumulative `recordedThisPhaseCents`; `recordedCents = min(capped, remainingPhaseCap, remainingSeasonCap)` | `finance.ts` → `phaseAncillaryCapCents`, `seasonAncillaryRemainingCents`, `cappedAncillaryIncomeCents` | none | `assertAncillaryAndLabourSeams` | `cappedCents`, `remainingPhaseCapCents`, `remainingSeasonCapCents` | posts at the capped amount; zero-revenue path returns `OK` early (no zero ledger entry) | `ancillary-income.ts`; `finance.ts` | source-verified; runtime-probed |
+| Effective — dominance | dominance guard | — | `ancillaryDominanceGuard(gross, phase, seasonIncome)`; when tripped it can block when caps are exhausted and emits a high-severity notice | `finance.ts` | none | notice `NOTICE-ANCILLARY-DOMINANCE-<year>-<day>` | `dominanceTripped`, `dominanceBlocked`, notice text | none | `ancillaryDominanceGuard` | source-verified |
+| Effective — costs/late | costs + late liability | `fuelCents`, `laborCents`, `wearCents`, `travelCents`, `daysLate`, `completed`, `clientId` | costs net against recorded revenue; late claim priced by `customWorkLateLiabilityCents` even when capped; late/failed work needs a real neighbour (`UNKNOWN_NEIGHBOUR`) | `finance.ts` | none | completion marker `custom_work_completion:<order>:<machine>`; late key `custom_work_late:<order>:<machine>` | `liabilityCents`, `marginCents`, `standingHit` | cash-first liability + `accounts_payable` remainder (`postCustomWorkLateLiability`) | `customWorkLateLiabilityCents`; `postCustomWorkLateLiability` | source-verified |
+| Effective — duplicate income | settlement once | — | completion marker prevents same-order re-settlement on a later day (`ALREADY_SETTLED`); same-day repeats still bounded by caps | `finance.ts` | none | `programsState.funds` marker; ledger once key | `ALREADY_SETTLED` | no duplicate | `isCustomWorkSettled`; `customWorkCompletionKey` | source-verified |
 
-## Stage verdict
+## Complete trace
 
-**Partially functional.** The record-ancillary path is a genuine engine-settled loop with
-offer matching, work evidence, a cumulative phase cap and a season ceiling. The custom-job path
-is parallel and weaker: a double cash charge on late work, a harness-error retry code, a
-non-cumulative phase cap over caller-authored offers, and caller-declared lateness. The two
-paths share no cap authority.
+1. `post_custom_offer` splits/validates `offerId`, `rateCents > 0`, `units > 0` and appends `custom_offer:<id>:<rate>:<units>:<licence>` to `programsState.applications`.
+2. `record_ancillary_income`:
+   - Determines `wageOnly = offerId === null && offFarmHours > 0 && wageCentsPerHour > 0`.
+   - Custom work (`!wageOnly`) requires a matching listed offer (`NO_OFFER` otherwise), ignores caller `rateCents`/`units`, requires the licence flag if posted, and requires `completedHarvestWorkEvidence` (`NO_WORK_EVIDENCE`).
+   - Checks owner hours against the fixed 12 h per call (`CAPACITY_EXCEEDED`), never against `ownerHoursForState` or `wellbeing.workedHoursToday` (F18-05).
+   - Late/failed work requires a known neighbour (`UNKNOWN_NEIGHBOUR`), and `customWorkLateLiabilityCents` sets the liability independently of the income cap.
+   - Caps gross at `min(phaseCap, remainingPhaseCap, remainingSeasonCap)` (morning 6,000 / afternoon 9,000 / evening 4,500; season 4,000,000) and computes `costCents = fuel + labor + wear + travel`, `netCents = recordedCents - costCents`.
+   - If no money moves (`recordedCents === 0 && costCents === 0 && liabilityCents === 0`) it returns `OK` with `recordedCents: 0` and no zero-amount ledger entry.
+   - Otherwise posts one balanced ledger entry (revenue credit `custom_work`, cash net, cost debits) under the completion/late once key; a late claim is settled by `postCustomWorkLateLiability` (cash-first, remainder `accounts_payable`).
+   - Writes `extendedSystems.ancillary` and the `programsState.funds` completion marker.
+3. `get_enterprise_status` exposes the ancillary income seam.
 
-## Notes / non-findings
+## Probe evidence (seed `1`, `probes/probe-18-ancillary.ts`)
 
-- `ancillaryDominanceGuard` is an annotation helper: the actual limit is the cap arithmetic
-  (`remainingCap`, `remainingSeasonCap`). That is consistent with the published "buffer, not a
-  strategy" intent.
-- Wage-only income intentionally has no neighbour or offer prerequisite; its caps are the only
-  bound. It is a documented trade-off, not a hidden gate.
-- The `custom_work` debit for costs is an accounting classification, not a cash error.
+- `OFFER_AND_NO_WORK_EVIDENCE`: `post_custom_offer offer1 5000×2` → `OK`, key `custom_offer:offer1:5000:2:0`; `record_ancillary_income` with `offerId: offer1` (caller rate 999,999, units 50) → `NO_WORK_EVIDENCE`, `enablingTool: harvest_field`.
+- `WAGE_PATH_CAPS`: day 200 morning: 4 h × 1,500 c → `OK` `recordedCents 6000` (morning cap); second 4 h call → `OK` `recordedCents 0` (safe zero-revenue path, cash delta 6,000 c total, `workedHoursToday 0`).
+- `OWNER_HOUR_BUDGET`: day 230 morning 19-head `harvest_dinner` → `ownerHours 7.9167`, `workedHoursToday 7.9167`; in the afternoon, 4 h off-farm at 1,000 c → `OK`, `recordedCents 4000`, and `workedHoursToday` stayed 7.9167 (11.92 h claimed in a day; F18-05).
+- `OWNER_HOUR_PER_CALL`: 12 h → `OK`; 13 h → `CAPACITY_EXCEEDED` (`ownerHoursAvailable: 12`).
+
+## Stage result
+
+- **Exposed:** yes — both tools one registration, `finance`, `M/A/E`.
+- **Reachable:** yes — wage-only path works with no offer/WO; custom work needs an offer plus a completed harvest work order.
+- **Executed:** yes — seed-1 probes reached `OK`, `NO_WORK_EVIDENCE`, `CAPACITY_EXCEEDED`.
+- **Effective:** **partial** — caps/costs/late liability/dominance behave; the 12 h owner-hour check is per call and does not touch the shared owner-day budget or `wellbeing.workedHoursToday` (F18-05).
+- **Observable/recoverable:** yes — full cap/dominance data and enabling tools on refusals.
+- **Settled/durable:** yes — balanced once-keyed postings; zero-revenue path returns `OK` (unlike agritourism F18-09).
+- **Repeatable/economical:** capped by the 4,000,000 c season ceiling; wage rate is caller-supplied but bounded by the phase/season caps.
+- **Outcome:** structurally complete, **partial** due to F18-05.
+

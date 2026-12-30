@@ -1,48 +1,50 @@
-# Stage 6 — Observation and alerts (`seed-*` / variety ids)
+# Stage 6 — Observation and alerts
 
-Persona: seed `1`, `realism_v1`, canonical opening `standard`, 365-day horizon.
-Evidence class: **source-verified**; runtime not re-probed.
+## Scope
 
-**Stage result: Fully functional.** Status/read tools disclose inventory, rate,
-window, population band, variety ranking, in-transit prepaid cash and the next
-enabling tool (`order_input`). One Low document drift: `plant_field`'s description
-names a phantom `buy_input` tool alongside the live `order_input` (S-6).
+Verify the status/scouting tools and `buildObservation` disclose inventory, rate, window and the next enabling tool; a hidden expiry or empty inventory is agent friction.
 
-## Gate summary
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `observe`/`observe` read tools phase `'*'`, single registrations, readOnly where appropriate. |
-| Reachable | Pass | No prerequisites; available from the opening state. |
-| Executed | Pass | Reads project persisted catalog/state through existing engine helpers, no mutation. |
-| Effective | Pass | Bands, rankings, ETA and shortage alerts reflect persisted truth. |
-| Observable/recoverable | Pass | Seed shortage alerts name `order_input`; pending inputs name due day; crop guide publishes variety ids/GDD. |
-| Settled/durable | Pass | Read-only; no posting. |
-| Repeatable/economical | Pass (support) | Bounded payloads via paging/guide caps. |
-
-## Complete trace
-
-| Lane | Source-verified detail | Evidence class |
-|---|---|---|
-| Public tool/action + schema | `get_seed_population_guide` (observe, `'*'`, readOnly), `get_variety_ranking` (observe, `'*'`), `get_crop_guide` (observe, `'*'`), `get_input_market` (markets), `get_inventory`, `get_fields`, `get_field_status`, `get_observation`, `get_replant_advice`, `get_planting_thermal_advice`. | source-verified |
-| Registration + availability | `w3-read-tools.ts#seedPopulationGuideTool`, `observe.ts#observeToolEntries`, `observability.ts#observabilityToolEntries`, `markets.ts#marketsToolEntries`, `foundation.ts#foundationToolEntries`; `registry.ts#availableToolsForState` returns phase `'*'` reads in all five phases. | source-verified |
-| Handler | `w3-read-tools.ts` 359–379 calls `seedPopulationForCrop` for one/all crops; `observe.ts` 1632–1659 calls `rankVarietiesCanonical` with catalog, seed, day, field soil multiplier; `market-input-read.ts#inputMarketExtras` merges `inputMarketObservation`. | source-verified |
-| Engine mutation | None — all listed tools are read-only or projection helpers. | source-verified |
-| Scheduler/Night caller | `engine/observe.ts#buildObservation` rebuilds per round from persisted state; `pendingInputs` at 341/2800/4062; no scheduler writes. | source-verified |
-| Persisted state + invariants | Reads consume `state.inventory`, `state.scheduled`, `state.workOrders`, `state.fields[].cropStand`, catalog bundles; `assertStateInvariants` guards their shape. | source-verified |
-| Observation/alert | `input-market.ts#inputMarketObservation` raises one `SEED_INVENTORY_SHORTAGE` alert per active plant order lacking seed, with required/available quantity and `enablingTool: 'order_input'`; `get_input_market` also exposes `refugeTerms`. | source-verified |
-| Ledger/NAV settlement | No posting; informational values carry `basis`/advisory labels per `observe.ts#ObservationBasis`. | source-verified |
+**Partially functional.** Inventory, quotes, population bands, variety rankings, field establishment factors, in-transit orders and pending deliveries are all readable. Remaining friction: `get_crop_guide.varieties` omits catalog varieties (F-S4), `buildObservation` does not carry the `SEED_INVENTORY_SHORTAGE` alert (only `get_input_market` does), the zoned target population is null immediately after planting (F-S3), and planting-window deadlines only surface for fields with a crop in zones/history.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Evidence class | Verdict |
-|---|---|---|---|
-| Population bands/rate and acceptance disclosed | `w3-read-tools.ts#getSeedPopulationGuide`, `catalog/seed-populations.ts#seedPopulationForCrop` | source-verified | Pass |
-| Variety choices, maturity/GDD and ranking disclosed | `observe.ts#get_variety_ranking`, `engine/varieties.ts#rankVarietiesCanonical`, `observability.ts#getCropGuide` | source-verified | Pass |
-| In-transit prepaid cash and seed shortage disclosed with enabling tool | `input-market.ts#inputMarketObservation`, `market-input-read.ts#inputMarketExtras`, `observe.ts#buildObservation#pendingInputs` | source-verified | Pass |
-| Next-morning ETA published | `inputs.ts` `order_input` description and result `dueDay`/`etaTick`; `input-market.ts#inputDeliveryEtaTick` | source-verified | Pass |
-| `plant_field` description names an unregistered `buy_input` tool | `field-work.ts` line 296; no `buy_input` registration under `src/farmbench/tools`, no alias in `engine/enabling-tool-aliases.ts` | source-verified | **S-6 (Low)** |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Exposed | `get_inventory` read-only, phase `*` | `observe.ts:478` | source-verified | Pass |
+| Exposed | `get_input_market` read-only, phase `*` | `markets.ts:2531` | source-verified | Pass |
+| Exposed | `get_seed_population_guide` read-only, phase `*` | `w3-read-tools.ts:352` | source-verified | Pass |
+| Exposed | `get_variety_ranking` read-only, phase `*` | `observe.ts:1702` | source-verified | Pass |
+| Exposed | `get_crop_guide` read-only, phase `*` | `observability.ts:1824` | source-verified | Pass |
+| Exposed | `get_field_status` read-only, phase `*` | `observability.ts:504` | source-verified | Pass |
+| Reachable | Observation/read tools need no domain/cash prerequisite | `availableToolsForState` (no gate on these entries) | source-verified | Pass |
+| Executed | Inventory read returns lots with unit, quantity, value, seedLot | `observe.ts:478` paging | source-verified | Pass |
+| Executed | Market read returns base seed quote with unit/provenance/stock/ETA | `market-input-quote.ts#inputMarketQuote` | source-verified | Pass |
+| Executed | Input extras carry in-transit cents, scheduled count, seed shortage alerts | `market-input-read.ts#inputMarketExtras`; `input-market.ts#inputMarketObservation` | source-verified | Pass via `get_input_market` |
+| Executed | Field read carries populationFactor, seedQuality, target, band | `w3-read-tools.ts#establishmentBlockFor`; `observability.ts:1227` | source-verified | Pass |
+| Effective | `buildObservation` lists pending seed deliveries | `observe.ts:467` and `:4036` (`pendingInputs`); `observe-views.ts:7011` | source-verified | Pass |
+| Effective | `buildObservation` surfaces active seed-shortage alerts | no caller of `inputMarketObservation` in `observe.ts` | source-verified | **Gap** (friction, no alert) |
+| Effective | `get_crop_guide` lists the variety choices for a crop | `observability.ts:1958` | source-verified | **Fail** for 4 crops (F-S4) |
+| Effective | Planting window visible | `get_crop_guide` (`planting.window`, `optimal_window`, `finalPlantingDay`); `outsideCatalogWindowWarning` in `plant_field` result | source-verified | Pass |
+| Effective | Planting window deadline | `work-order-planning.ts#plantingWindowDeadlines` → `get_upcoming_obligations` (`finance.ts:1232`) | source-verified | Partial — requires a crop in `zones`/`history` |
+| Observable | Every response carries a `basis` and `enablingTool` | `w3-read-tools.ts`, `observe-views.ts` conventions | source-verified | Pass |
+| Observability | F-S3: `targetPlantsPerAcre` present at booking | `plant_field` → `get_field_status` before first agronomy tick | source-verified | Fail on zoned path |
+
+## Trace
+
+1. **Inventory.** `get_inventory` paginates `state.inventory`; a seed lot carries `productId` (`seed-corn` or `seed-corn::corn_full_110rm`), `unit`, integer `quantity`, `valueCents`, and the nested `seedLot` (germination, vigor, purity, storage, harvestYear, certified, germTest stamps).
+2. **Market.** `get_input_market` maps every catalog product through `inputMarketQuote` and appends `inputMarketExtras` = `inputOrdersInTransitCents`, `scheduledInputOrders`, and `seedShortageAlerts`. A `seedShortageAlerts` row names the work order, missing product, required/available quantity and `enablingTool: order_input`.
+3. **Population and variety reads.** `get_seed_population_guide` prints the catalog band, planted/final-stand seeds/ac and acceptance; `get_variety_ranking` prints engine+catalog ranks with `assumptions` (`remainingGdd`, `frostRisk`, `soilClassYieldMultiplier`, `catalogVarietiesIncluded`).
+4. **Field read.** `get_field_status` includes the establishment block (`populationFactor`, `seedQuality`, `yieldPotentialPerAcre`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `seedPopulationBand`), the water budget, and the irrigation window.
+5. **Observation.** `buildObservation` exposes `pendingInputs` (productId, quantity, dueDay, dueYearIndex) and per-field stands; it does **not** call `inputMarketObservation`, so seeded shortage alerts are only on `get_input_market`.
+6. **Windows.** `get_crop_guide` publishes catalog planting/optimal windows, the RMA final planting day and windows; the `plant_field` result carries `plantingWindow`. `plantingWindowDeadlines` produces a deadline only for fields with a crop id in `zones` or `fieldHistory`, so a bare opening field only gets the window from the guide, not from `get_upcoming_obligations`.
+7. **Recovery pointers.** `plant_field` shortage → `enablingTool: order_input`; licence breach → `enablingTool: relicense_seed` (but see F-S5); late-crop help → `get_replant_advice`; frost refusal names `plant_field`/advice.
 
 ## Findings touching this stage
 
-S-6 (Low). Exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- F-S4 (Medium) — `get_crop_guide.varieties` hides catalog-only varieties.
+- F-S3 (Medium) — zoned target population null until the first agronomy tick.
+- F-S6 (Medium) — seed-SKU realism table has no calibration data to disclose.
+- (Observation) the seed-shortage alert is available only from `get_input_market`, not from `buildObservation`.
+

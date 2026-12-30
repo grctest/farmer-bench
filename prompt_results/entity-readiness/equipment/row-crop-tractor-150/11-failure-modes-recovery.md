@@ -1,43 +1,42 @@
-# Stage 11: Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
+## Scope
+
+Enumerate the 150-hp tractor's rejection paths, their codes, non-destructiveness and enabling next tools; verify a rejected order rolls back.
+
+## Trace
+
+| Failure mode | Triggering tool | Code | State effect | Enabling recovery | Source symbol | Evidence |
+|---|---|---|---|---|---|---|
+| Breakdown | Night machinery pass | — (sets `outOfService`, pauses order reason `machine breakdown`) | `outOfService:true`, `readyTick`, order paused | `repair_machine` | `engine/machinery-system.ts` | source-verified |
+| Empty tank | work order / Night | `FUEL_RESERVE_LOW` (notice); order paused reason `machine refuel — tank dry` | `fuelTankL` clamped at 5 L; no wear on dry tick | `refuel` | `fuelBurnAgainstReserve`, `machinery-system.ts` | source-verified |
+| Grounded machine | activation / Night | `MACHINE_GROUNDED`; machine `grounded` status | order paused; activation refused | `repair_machine` / `schedule_maintenance` | `machineGrounded`, `machinery-system.ts` | source-verified |
+| Frozen / untrafficable field | work order activation / Night | `FROZEN_GROUND` | order paused reason `frozen_ground`; rejection non-destructive | `get_field_status` | `machinery-system.ts`, `isFreezingSeason` | source-verified |
+| Cold start risk | status / work | `coldStartRiskPct` (no dedicated refusal; hazard uplift) | `coldStartRiskPct` persisted | `refuel` with winter grade; `lay_up_machine` | `coldStartFailureRisk` | source-verified |
+| Overdue calibration | Night / crop completion | `PLANTER_UNCALIBRATED`, `SPRAYER_UNCALIBRATED` | persisted stand/waste effect | `calibrate_equipment` | `applyCalibrationConsequences`, `crop-completion.ts` | source-verified |
+| Missing parts (yard) | `repair_machine` | `PARTS_UNAVAILABLE` | no cash, no parts consumed | stock `spare-parts` or use dealer | `tools/registry/machinery-repair.ts` | source-verified |
+| Lien-blocked sale | sell / list / settle / relist | `SALE_REQUIRES_LIEN_RELEASE` | no cash, no listing transition | `release_lien` | `lienSaleGuard` | source-verified |
+| Rejected configure | `configure_machine` | `IMPLEMENT_INCOMPATIBLE` / `UNKNOWN_IMPLEMENT` / `UNKNOWN_HEADER` | no binding written | pick a compatible implement | `checkMachineConfigure` | source-verified |
+| Tier / cash gate | `buy_machine` / `lease_machine` | `TIER_NOT_QUALIFIED`, `INSUFFICIENT_CASH`, `LEAD_TIME_EXCEEDS_HORIZON` | no asset created | `manage_workforce certify`, borrow, buy earlier | `buy_machine`, `lease_machine` | source-verified |
+| Laid-up machine | `calibrate_equipment` etc. | `MACHINE_LAID_UP` | no stamp written | `unlay_machine` | `calibrateToolEntry` | source-verified |
+| Replayed repair | `repair_machine` | `ALREADY_SETTLED` | no double posting | — | `repairLedgerOnceKey` | source-verified |
+| Double acquire | `buy_machine` | `DUPLICATE_EQUIPMENT` | no asset created | `sell_machine` | `buy_machine` | source-verified |
+
+## Rollback and harness safety
+
+- `assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts` (line ~1660); a violation returns a `VALIDATION_ERROR` envelope with `reason: 'INVARIANT_VIOLATION'` and the state is not committed.
+- Rejections return the original `state` object unchanged; they do not consume hours, cash or inventory.
+- Handler throws are caught by dispatcher dispatch wrapper and converted to rejection envelopes without crashing the harness (dispatcher module).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence class | Source |
 |---|---|---|
-| Exposed | PASS | all rejection codes emitted by registered handlers |
-| Reachable | PASS | failures are state-derived; no caller-supplied shortcut |
-| Executed | PASS | handlers return before mutation on refusal; guards fire pre-commit |
-| Effective | PASS | non-destructive: no cash/hours/inventory consumed on rejection |
-| Observable and recoverable | PASS | specific code + `enablingTool` on every path |
-| Settled and durable | PASS | once-keys and invariants keep retries safe |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Each failure code is specific and actionable | source-verified | codes listed above |
+| Rejections are non-destructive | source-verified | handlers return unchanged `state` |
+| Invariant failures roll back | source-verified | `dispatcher.ts` post-invoke `assertStateInvariants` |
+| Replay guards prevent double posting | source-verified | `repairLedgerOnceKey`, auction once-key |
 
-## Trace / failure catalogue
+## Stage verdict
 
-| Failure | Rejection code | Actionable next tool | Source symbol |
-|---|---|---|---|
-| Breakdown / grounding | `MACHINE_OUT_OF_SERVICE` / `MACHINE_GROUNDED` | `repair_machine`, `activate_work_order` | `machine-capability.ts:185-196`; `machinery-system.ts:638-649` |
-| Empty tank / low reserve | `FUEL_EMPTY` / `FUEL_RESERVE_LOW` | `refuel` | `machine-capability.ts:290-305`; `machinery.ts#fuelBurnAgainstReserve:1493` |
-| Frozen / untrafficable field | `FROZEN_GROUND`, work paused | `get_field_status`, `manage_work_windows` | `machinery-system.ts:278-304,626-637` |
-| Cold start with summer diesel | `COLD_START_REFUSED` | `refuel` (winter grade) | `machine-capability.ts:270-289` |
-| Overdue/stale calibration | `CALIBRATION_NOT_APPLICABLE`, overdue debit | `calibrate_equipment` | `machinery-logistics.ts:148-163`; `crop-completion.ts:931` |
-| Missing parts / skill | `PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL` | `manage_shop`, `train_worker` | `machinery-repair.ts:248-286,179-186` |
-| Liened sale | `SALE_REQUIRES_LIEN_RELEASE` | `release_lien`, `pay_off_lien` | `machinery.ts:1489-1503`; `machinery-auction.ts:192-207` |
-| Rejected configure / over-tier | `IMPLEMENT_INCOMPATIBLE` | `configure_machine`, `buy_machine` | `machinery-configure.ts:380-386`; `machinery.ts#checkMachineConfigure:918-926` |
-| Failed auction reserve | `not_sold`, `NEEDS_RELIST` | `relist_machine_auction` | `machinery-auction.ts:234-290` |
-
-A rejected work order never binds resources: `machineCapabilityVerdict` is computed before activation (`registry-work-order-activation.ts`) and at dispatch, and a mid-tick breakdown/grounding pauses rather than corrupts the order (`machinery-system.ts:531-602`). All money writes use once-keys (`postOnceKeyedLedgerEntry`, `repairLedgerOnceKey`) and `assertStateInvariants` runs post-invoke (`dispatcher.ts:1620`). ToolCodes classify agent input as `VALIDATION_ERROR` (harness false) and programming faults as `HARNESS_ERROR`; no tractor-specific handler throws on a documented bad input path found. Evidence class: source-verified.
-
-## Entity-specific checks
-
-- Every listed refusal leaves cash, inventory, hours, condition and work orders unchanged on the failed call.
-- Recovery tools (`refuel`, `repair_machine`, `calibrate_equipment`, `lay_up_machine`/`unlay_machine`, lien release) are registered and provider-visible.
-- A stale `repairResumeWorkOrderIds` list is rewritten on each repair, so a new job never resumes orders it did not pause.
-
-## Findings
-
-- No stage-specific open finding.
-
-Back to the [pack index](README.md).
+**Fully functional** (source-verified) — failure codes are specific, non-destructive, and carry an enabling next tool.

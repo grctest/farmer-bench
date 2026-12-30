@@ -1,128 +1,165 @@
-# Findings and fixes - flower bouquet value-added
+# Findings and fixes
 
-Severity: High / Medium / Low. Defect class: **mint defect**, **dead/missing**, **advisory-only**, **notice-only**, **silent default**, **caller price**.
+Re-derived on 2026-12-30 from the current tree for
+`prompts/sales-prompts/61-flower-bouquet-value-added-farmer.md`.
 
-Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed probe result. Probe convention: seed `1` (repeated on `2` where a quote could differ), scripts in `probes/`.
+Evidence classes: `source-verified` (file/symbol + live-caller chain) and
+`runtime-probed` (fixed-seed dispatcher run, `--seed 1` and `--seed 2`).
 
----
+## Severity-ranked findings
 
-## High
+### F-01 — High — observation/alert points finished flower lots at a dead `sell_direct` outlet
 
-### F61-01 - Held or unsound source lots launder through processing into a full-price finished-good sale
-**Class: mint defect**
-- Evidence (runtime, seed 1):
-  - `bun probes/flower-probe3.ts` - shared gate `lotGradeHoldQuarantineBlock` returns `{code: "RESIDUE_HOLD_ACTIVE", enablingTool: "get_food_safety_status"}` for the source lot; `process_value_added_batch` returns `OK`; `sell_product` returns `OK` and pays `revenueCents: 280426`.
-  - `bun probes/flower-probe4.ts` - shared gate returns `{code: "UNSOUND_LOT", enablingTool: "sample_lot"}`; processing `OK` with output grade `"unsound"`; `sell_product` `OK` with `saleGrade: "florist_a"`, `salePriceCentsPerKg: 4200`, `revenueCents: 280426`.
-- Source chain: `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:887`) checks only graded-lot expiry (`:903-908`) and herd withdrawal (`:940-949`); it never calls `lotGradeHoldQuarantineBlock` (`food-safety.ts:590`) or `lotConsumptionBlock` (`food-safety.ts:892`). `value-added-processing.ts#finishedGoodSaleGate` (`:625-665`) does not read holds/quarantine/unsound grades either. `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade` (`:235-250`) accepts only `FLOWER_GRADES` from `lot.grade` and otherwise falls back to `storageQuality.flowerQuality.grade`, so an `unsound` stamp resolves to the old `florist_a` snapshot.
-- Impact: a buyer-held, quarantined or condemned lot becomes a clean finished good and mints cash. This is the strongest mint risk in the lens.
-- Fix: call the shared lot gate at processing intake and at the finished-good sale; carry the hold onto the output lot; make `persistedFlowerSaleGrade` return `cull` for any known unsound grade instead of a higher snapshot.
+- **Symptom:** `valueAddedAlerts` emits `value_added:pending_expiry:<batch>` with
+  `enablingTool: "sell_direct"` and message "sell through the direct channel
+  before the haircut". The `sell_direct` tool description also advertises
+  "Processed_* finished goods are accepted at their provisional product price".
+  In practice every direct channel rejects a `processed_bouquet` lot:
+  `florist_direct` → `UNIT_MISMATCH` (expected `bunch`, actual `kg`);
+  `direct_local` / `direct_csa` → `UNIT_MISMATCH` ("ornamental bunches cannot
+  enter a non-flower channel"). The working outlet is `sell_product`.
+- **Evidence (probe, seed 1):**
+  `bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe2.ts`
+  returned `sell_direct` `code: "UNIT_MISMATCH"` for `florist_direct`,
+  `direct_local`, `direct_csa`; `get_observation` at day 6 returned
+  `enablingTool: "sell_direct"` on the pending-expiry alert while a separate
+  alert on the same lot pointed at `sell_product`.
+- **Fix:** in `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts`
+  (line 2625) set `enablingTool: 'sell_product'` and reword the message to the
+  finished-good outlet. Either (a) add a `processed_flower_goods` direct/channel
+  definition and a per-crop `unit_by_crop` entry or `crop_ids` acceptance so
+  `sell_direct` can settle kg finished flowers, or (b) remove "Processed_*"
+  from the `sell_direct` description in
+  `src/farmbench/tools/registry/market-channels.ts` (line ~505) and keep
+  `sell_product` as the documented finished-good outlet. Add a regression test
+  asserting the alert's `enablingTool` can actually settle the batch.
+- **Callers:** `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+  (line 499) → `finishedGoodSaleGate` (line 916) → unit gate (line 660–700);
+  `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts` (line 2625).
 
-### F61-02 - `sell_direct` cannot sell a finished flower good
-**Class: dead/missing**
-- Evidence (runtime, seed 1, `bun probes/flower-probe2.ts`):
-  - `florist_direct`: `UNIT_MISMATCH` `{expectedUnit: "bunch", actualUnit: "kg"}`.
-  - `direct_local`: `UNIT_MISMATCH` `{expectedUnit: "bu", actualUnit: "kg", reason: "ornamental bunches cannot enter a non-flower channel"}`.
-  - `direct_csa`: same `UNIT_MISMATCH`.
-- Source chain: `src/farmbench/tools/registry/market-channels.ts#sell_direct` unit resolution `:597-611` uses `src/farmbench/engine/direct-channels.ts#channelSaleUnit` (`:37-42`); the ornamental gate is `:826-847` over `src/farmbench/engine/elevator.ts#assertLotSaleable` (`:446`), which flags the finished lot because `processValueAddedBatch` copies `handlingClass: ornamental` from the source (`value-added-processing.ts:1126-1128`). The finished-good gate at `:876-894` is never reached for flowers.
-- Contradiction: `src/farmbench/tools/registry/value-added-processing.ts` process tool description (`:116`) says "Sell finished lots with sell_direct", and `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts` (`:2229`, enabling tool `sell_direct` at `:2233`) repeats it.
-- Impact: the advertised post-processing sale route is a dead end; the agent must guess `sell_product`.
-- Fix: for finished goods resolve the channel unit from the lot (`kg`) and skip the bunch ornamental gate; cap capacity in the same unit; or point every description/alert at `sell_product` until the direct path is fixed.
+### F-02 — High — `process_value_added_batch` emits unregistered result code `RESIDUE_HOLD_ACTIVE`
 
-### F61-03 - No 365-day flower evidence; the bouquet counterfactual is a corn-market proxy
-**Class: advisory-only**
-- Evidence (source-verified + committed artifact): `src/farmbench/runner/lifecycle-drivers-environmental.ts#FLOWER_SALES_LENSES` (`:1552-1609`) defines `61-flower-bouquet-value-added-farmer` through `marketLens` (`:718-744`), which stocks a `corn` lot and transforms the corn market price (640 vs 300). It exercises no bouquet, line, shelf life or grade. `COUNTERFACTUAL_LENSES` (`:1613`) feeds `runLensCounterfactual` (`runner/scenario-library.ts`) and the committed `docs/reference/scripted-year-baseline.json` (`lat.md/validity-evidence.md:19`). `runner/scripted.ts` and `runner/lifecycle-drivers.ts` contain zero `cut_flowers` references.
-- Impact: the full-season claim for this lens cannot be proven from any committed artifact. The full-year loop was **not-run** here (operator compute constraint); the runtime evidence in this audit is a dispatcher probe, not a season.
-- Fix: add a flower lifecycle driver (plant -> cut -> bouquet line -> process -> sell -> hold past shelf life -> refuse/dispose) and commit its fixed-seed artifact; or rename the proxy lens so it does not claim a bouquet mechanic.
+- **Symptom:** processing a raw flower lot that is under a persisted hold
+  (`lotHoldUntilTick`) returns `processValueAddedBatch` code
+  `RESIDUE_HOLD_ACTIVE`, which is not in `TOOL_RESULT_CODE_LITERALS` /
+  `BOUNDARY_RESULT_CODES`. The dispatcher classifies it as `HARNESS_ERROR`
+  instead of a domain rejection, so a legitimate state becomes a harness fault.
+  An unsound lot (`UNSOUND_LOT`) is registered and rejects cleanly.
+- **Evidence (probe, seed 1):**
+  `bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe3.ts`
+  returned `code: "HARNESS_ERROR"`, message
+  `tool process_value_added_batch returned unregistered result code RESIDUE_HOLD_ACTIVE`.
+  `flower-probe4.ts` returned clean `UNSOUND_LOT`.
+- **Fix:** add `'RESIDUE_HOLD_ACTIVE'` (and check `TRACEABILITY_INCOMPLETE`) to
+  `TOOL_RESULT_CODE_LITERALS` and `BOUNDARY_RESULT_CODES` in
+  `src/farmbench/tools/tool-codes.ts`, so the refusal is a domain rejection.
+  Alternative: map `sourceBlock.code` to a registered code in
+  `src/farmbench/tools/registry/value-added-processing.ts` (around line 148).
+- **Callers:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`
+  (line 984) → tool wrapper line 145 → `requireToolResultCode`
+  (`src/farmbench/runner/dispatcher.ts`).
 
----
+### F-03 — Medium — `get_food_safety_status` omits expiry for finished flower lots
 
-## Medium
+- **Symptom:** on an expired finished bouquet the sale gate blocks with
+  `EXPIRED_PRODUCT`, but `get_food_safety_status` reports `saleBlock: null`
+  because it calls `finishedGoodSaleBlock` (withdrawal + traceability only) and
+  passes `matchingWithdrawalActive` without the lot's source herd ids. The
+  sale-path gate is the separate `finishedGoodSaleGate`.
+- **Evidence (probe, seed 1):**
+  `flower-probe2.ts` at day 12 (batch not yet marked spoiled) returned
+  `sellCode: "EXPIRED_PRODUCT"` and `foodSafetyReadoutSaleBlock: null`;
+  the 12-day real-clock probe after Night showed `saleBlock: null` on the
+  spoiled lot.
+- **Fix:** in `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status`
+  (line 466) compute the readout `saleBlock` from
+  `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate`
+  (or fold expiry and `lotSourceHerdIds` into `finishedGoodSaleBlock` and call it
+  from `finishedGoodSaleGate`), so there is one authority and the readout agrees
+  with settlement.
+- **Callers:** `src/farmbench/engine/food-safety.ts#finishedGoodSaleBlock`
+  (line 495) has only this readout caller; the sale paths use
+  `value-added-processing.ts#finishedGoodSaleGate` (line 667) in `markets.ts`
+  (lines 201, 255), `market-channels.ts` (916), `community.ts` (432),
+  `markets-specialty.ts` (1007) and `market-system.ts` (1793).
 
-### F61-04 - `get_food_safety_status` uses a weaker forked finished-good gate
-**Class: advisory-only**
-- Evidence (runtime, seed 1): on expiry day 12 before Night, `sell_product` returned `EXPIRED_PRODUCT` while `get_food_safety_status` returned `saleBlock: null` for the same lot (`bun probes/flower-probe2.ts`).
-- Source chain: `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status` (`:401`) -> `src/farmbench/engine/food-safety.ts#finishedGoodSaleBlock` (`:464-474`), which checks only withdrawal and traceability. Settlement uses `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` (`:625`), which also checks batch `spoiled` and dated expiry and the inherited `sourceWithdrawalUntilTick`.
-- Impact: an agent trusting the readout sees a saleable lot that settlement refuses.
-- Fix: project `finishedGoodSaleGate` in the readout (or move the expiry/withdrawal checks into the shared food-safety helper and have both call it).
+### F-04 — Medium — expired finished lot cannot be disposed before the Night write-down
 
-### F61-05 - Sale readouts overstate the finished-good price and name the wrong enabling tool
-**Class: silent default**
-- Evidence (runtime + source, seed 1): `florist_c` bouquet settled at `3276` c/kg (`bun probes/flower-probe2.ts`) while the register is `4200`; `observe-views.ts:1285-1288` forces `gradeDiscountRate = 0` for finished goods and `:1363` hardcodes `enablingTool: 'sell_spot'`. `tools/registry/value-added-processing.ts#get_value_added_status` computes `expectedRevenueCents` as `priceCentsPerKg * lot.quantity` (`:264-267`), and `observe-alerts.ts#valueAddedObservation` the same (`:2419`).
-- Impact: an agent plans a sale at 4,200 that pays 3,276, and is pointed at `sell_spot`, which cannot price a `processed_*` lot.
-- Fix: publish `qualityAdjustedPriceCents(register, persistedFlowerSaleGrade(lot))` in every finished-good readout and name `sell_product` (or a fixed `sell_direct`).
+- **Symptom:** `dispose_expired_finished_good` requires `batch.spoiled === true`.
+  A lot past its dated shelf life but before the next Night (or in a probe that
+  stops at the expiry boundary) returns `PRECONDITION_FAILED`, even though the
+  sale gate already reports `EXPIRED_PRODUCT`.
+- **Evidence (probe, seed 1):** `flower-probe2.ts` (day 12, `batchSpoiled: false`)
+  returned `disposeCode: "PRECONDITION_FAILED"`; the 12-day real-clock probe
+  after the Night write-down returned `OK` with `writtenOffCents: 81532` and
+  `disposalCostCents: 2500`.
+- **Fix:** in `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood`
+  (line ~1415) accept either `batch.spoiled` or `finishedGoodSaleGate(state, lot, clock) === 'EXPIRED_PRODUCT'`
+  and write off the remaining book value once behind the existing
+  `value-added-expired-disposal:<lotId>` once key.
+- **Callers:** `src/farmbench/tools/registry/value-added-processing.ts#dispose_expired_finished_good`
+  (line 326) → `disposeExpiredFinishedGood` (line ~1408).
 
-### F61-06 - Expiry-day disposal dead-end
-**Class: dead/missing**
-- Evidence (runtime, seed 1): day 12 morning before Night - `sell_product` -> `EXPIRED_PRODUCT`; `dispose_expired_finished_good` -> `PRECONDITION_FAILED`; after `advanceProcessingNight` disposal succeeds (`bun probes/flower-probe2.ts`, `bun probes/flower-probe.ts`).
-- Source chain: `value-added-processing.ts#finishedGoodSaleGate` (`:637-639`) treats `now >= produced + shelfLife` as expired, while `#disposeExpiredFinishedGood` (`:1308`) requires `batch.spoiled` (`:1324`), written only by `#advanceProcessingNight` (`:1196`) on the Night tick.
-- Impact: a lot can be unsellable but not disposable for up to three phases (and indefinitely if Night never runs).
-- Fix: derive expiry in one helper and let `disposeExpiredFinishedGood` accept an expired-but-unmarked lot (posting the same once-keyed write-off).
+### F-05 — Low — `sellFinishedGoodLot` is private, not an exported anchor
 
-### F61-07 - Flower register prices are uncalibrated literals; wreath and dried lines are loss-making
-**Class: silent default**
-- Evidence (source-verified): `value-added-processing.ts#PROCESSING_LINES` (`:157-195`) is the only price authority; no `processed_*` product exists in `src/farmbench/catalog/data/products/` (grep), no entry in `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`, `source-register.ts#SOURCE_REGISTER` or `validity/calibration.ts#CALIBRATION_BANDS`. Arithmetic per kg of `cut_flowers` input (650 c/bunch, 0.8 lb/bunch = 1,791 c/kg): bouquet +1,013; wreath -146; dried_flowers -531 (packaging excluded, florist_a input).
-- Impact: the module comment claims every price recovers raw + labour/energy with a margin; two of three flower lines cannot. Nothing can catch a drift because no band exists.
-- Fix: add product/register/source/calibration rows and re-price `wreath` and `dried_flowers` (or label them as loss leaders).
+- **Symptom:** the cited symbol `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot`
+  is a module-private function (`function`, no `export`). It is reachable and
+  working through `sell_product`, but a caller or test importing the symbol
+  directly would fail.
+- **Evidence:** `rg -n "sellFinishedGoodLot" src/farmbench/` shows only the
+  declaration (line 170) and the `sell_product` call (line 1393).
+- **Fix:** export `sellFinishedGoodLot` if it is intended as an anchor, or
+  update the docs/citation to name `sell_product` as the exposed tool. No
+  behaviour change required.
 
-### F61-08 - Finished goods silently default to the bushel quote unit
-**Class: silent default**
-- Evidence (source-verified): `src/farmbench/engine/markets.ts#marketPriceUnit` (`:320-332`) falls back to `DEFAULT_MARKET_PRICE_UNIT` (`:301`) for `processed_bouquet`; `sell_direct` likewise books `saleUnit: 'bu'` on channels without a declared unit (probe `direct_local` above).
-- Impact: capacity counters, futures/spot guards and readouts can treat kilograms as bushels. Bushel-only gates do not classify `processed_*` lots.
-- Fix: resolve `kg` for `processed_*` (or publish a finished-good unit table) and use it in capacity keys and quote paths.
+### F-06 — Low — no catalog product rows for finished flower goods
 
-### F61-09 - Phantom decommission enabling tools
-**Class: dead/missing**
-- Evidence (source-verified): `src/farmbench/tools/registry/structures.ts#structureInUse` returns `enablingTool: 'decommission_processing_line'` (`:82`) and `'decommission_postharvest_line'` (`:90`); neither is registered (grep of `src/farmbench/tools`). `value-added-processing.ts#decommissionProcessingLine` (`:836`) and `postharvest.ts#decommissionPostharvestLine` (`:464`) have zero callers.
-- Impact: an agent that owns a processing line cannot sell or retire its structure; the refusal names tools that do not exist.
-- Fix: register both tools (and their dispatcher entries), or drop the hints and allow the structure sale once the line is stopped.
+- **Symptom:** `PROCESSING_LINES` is the only price register for
+  `processed_bouquet`, `processed_wreath` and `processed_dried_flowers`; the
+  product catalog has no `processed_*` rows. The code comment already declares
+  the prices provisional (`estimate`/`low`).
+- **Evidence:** `rg -n 'processed_' src/farmbench/catalog/data/` → no matches;
+  `lat.md/flowers.md` and `lat.md/catalog-domains.md` describe the catalog as
+  the data contract.
+- **Fix:** add catalog rows (with provenance) for the finished flower products
+  and load `salePriceCentsPerKg` from the catalog, or record the provisional
+  register in the provisional register so coverage checks track it.
 
-### F61-10 - Flower processing inherits withdrawal from every herd
-**Class: silent default**
-- Evidence (source-verified): `value-added-processing.ts#sourceWithdrawalUntilTick` (`:604-621`) loops all herds whenever `sourceHerdIds` is empty and `rawInputProductId(productId) !== undefined`; `rawInputProductId('cut_flowers')` is `'flower'` (`:253`). The max treatment end is stamped on the batch (`:1067-1069`) and `finishedGoodSaleGate` refuses while `sourceWithdrawalUntilTick > clock.ticks` (`:655`).
-- Impact: a bouquet made from flowers is blocked from sale by a treatment on an unrelated species (e.g. a dairy cow) for the whole withdrawal window.
-- Fix: resolve herds by the raw lot's own lineage/species (flowers have none) and skip the inheritance when there is no lineage.
+### F-07 — Low — cull flower input is refused, not priced below sound
 
----
+- **Symptom:** the stage-3 success criterion asks for a cull-input bouquet to
+  sell below a sound-input bouquet. In code, `cull` is in
+  `UNSOUND_LOT_GRADES`, so `process_value_added_batch` disposes a cull bunch lot
+  (`QUALITY_REFUSED`, 25 c/bunch) instead of producing a discounted bouquet.
+- **Evidence (probe, seed 1):** `flower-probe.ts` `C-cull` returned
+  `process_value_added_batch` `code: "QUALITY_REFUSED"`, `disposedBunches: 200`,
+  `costCents: 5000`; `flower-probe2.ts` shows the marketable ladder
+  `florist_a 4200` → `florist_c 3276`.
+- **Fix:** this is intended food-safety behaviour (`lat.md/flowers.md` says cull
+  is disposed). Either update the lens expectation to "cull is refused at
+  processing" or, if a discounted cull bouquet is desired, remove `cull` from the
+  florist ladder only for the value-added line — not recommended without a
+  design change. Recorded so the lens does not misread the refusal as failure.
 
-## Low
+## Regression coverage to add
 
-### F61-11 - `flowerLotGrade` is an orphan export
-**Class: dead/missing**
-- Evidence: `src/farmbench/engine/flower-quality.ts#flowerLotGrade` (`:225`) has zero callers anywhere in `src/farmbench`.
-- Fix: delete it, or use it at the harvest mint if the `crop:grade` label is wanted.
+- Positive and negative test for `sell_direct` on a `processed_bouquet` lot, and
+  one for the pending-expiry alert `enablingTool` settling the batch.
+- Dispatcher test that `process_value_added_batch` on a held lot returns a
+  domain rejection (not `HARNESS_ERROR`).
+- `get_food_safety_status` test asserting `saleBlock: "EXPIRED_PRODUCT"` for an
+  expired finished bouquet, matching `sell_product`'s refusal.
+- `dispose_expired_finished_good` test for an expired-but-unspoiled batch.
 
-### F61-12 - Processed lots skip the seeded residue screen
-**Class: silent default**
-- Evidence: `food-safety.ts#residueTestRequired` (`:47-51`) returns true for every `processed_*`, but `residueTestAcrossLots` (`:353`) is called only from the livestock product path (`registry-livestock-sales.ts:799`, `markets.ts:1054`), the quote read (`quotes.ts:847`), the sale gate (`livestock-sale-gate.ts:196`) and the residue-lab tool. The finished-good branch returns at `markets.ts:961` before `:1054`; `sell_direct` skips `lotConsumptionBlock` for finished goods (`market-channels.ts:895-901`).
-- Fix: run the residue screen (or an explicit finished-good residue gate) before a finished-good sale.
+## Summary
 
-### F61-13 - Finished flower goods carry two shelf-life clocks
-**Class: silent default**
-- Evidence: `processValueAddedBatch` copies `storageQuality` (`:1126-1128`); `crop-quality.ts#advanceStoredCropQuality` flower branch (`:1275-1363`, caller `agronomy.ts:2196`) decays the ornamental vase-life clock and can rewrite the finished grade to `cull`, while `advanceProcessingNight` (`:1196`) ages the batch shelf life independently.
-- Fix: exclude `processed_*` from the bunch vase-life decay, or reconcile both clocks in the batch record.
+| Id | Severity | Class | Finding |
+|---|---|---|---|
+| F-01 | High | advisory-only / wrong enabling tool | `valueAddedAlerts` points at `sell_direct`, which rejects finished flowers |
+| F-02 | High | harness fault | `RESIDUE_HOLD_ACTIVE` result code unregistered |
+| F-03 | Medium | readout gap / forked gate | food-safety readout omits expiry and source-herd withdrawal |
+| F-04 | Medium | dead end | disposal refused before Night spoilage write-down |
+| F-05 | Low | API surface | `sellFinishedGoodLot` private, reachable only via `sell_product` |
+| F-06 | Low | provisional data | no catalog rows for finished flower products |
+| F-07 | Low | design nuance | cull input refused/disposed, not discounted |
 
-### F61-14 - Cull-input processing is a silent disposal with an unposted book value
-**Class: silent default**
-- Evidence (runtime, seed 1): `process_value_added_batch` on a cull lot returned `OK` `{disposedBunches: 200, costCents: 5000, disposal: true}`; NAV delta -135,000 (inventory -130,000, cash -5,000) while `flower-enterprise.ts#disposeFlowerLot` (`:717-725`) posts only the 5,000c disposal to `losses`/`cash`. The disposal runs before the line id is validated (`tools/registry/value-added-processing.ts:121`).
-- Fix: validate the line first, return a distinct `REFUSED_LOT_DISPOSED` code, and post the remaining book value as a write-off.
-
-### F61-15 - Processing-line ids are allocated from array length
-**Class: silent default**
-- Evidence: `value-added-processing.ts#buildProcessingLine` (`:758`) uses `VAL-${kind}-${year}-${day}-${lines.length + 1}`; `decommissionProcessingLine` removes the line but keeps the structure (`:831-883`), so a same-day rebuild of the same kind can duplicate a structure id. Latent while F61-09 has no tool.
-- Fix: allocate from a persisted high-water mark.
-
-### F61-16 - Bouquet sales move elevator standing, not the florist relationship
-**Class: silent default**
-- Evidence (runtime, seed 1): `sellFinishedGoodLot` (`tools/registry/markets.ts:268`) calls `recordBuyerSale(sale.state, 'elevator', ...)`, and the probe observed elevator standing 50 -> 52 for a bouquet sale. The flower enterprise's buyer is `florist_direct`.
-- Fix: attribute finished flower-good sales to the florist counterparty (or to the outlet that actually bought the lot).
-
----
-
-## Passing checks (no finding)
-
-- `PROCESSING_LINES` flower entries are live in build, process, sale, status and observation (stage 2 probe).
-- `finishedGoodPriceCentsPerKg` has five live caller groups and the sale settles from it (stage 4).
-- Caller-supplied prices are ignored and reported at `sell_product`/`sell_direct`, and hard-rejected at `sell_spot` (stage 7 probe; identical ledger for honest and forged runs).
-- Batch expiry blocks the sale and the Night 60% write-down reaches NAV (stage 5 probe).
-- `advanceProcessingNight` runs on the shared Night clock for owner-only and hired-labour farms (`labor-system.ts:533`, `:623-643`).
-- The post-harvest graded-lot gate is enforced at spot, direct, product, donation and elevator outlets (stage 5 source chain).

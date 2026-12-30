@@ -1,162 +1,116 @@
-# Verification - sheep
+# Verification
 
-Prompt `06-sheep` | Seed `1` (repeats `2`/`3` specified, not executed) | Ruleset
-`standard` per prompt default; source note `resolveRunConfig` resolves `realism_v1` |
-Observability `full` | Detail `herd` per prompt default; source note
-`resolveLivestockDetail` defaults to `individual` | Perturbation `baseline` |
-Difficulty `standard` | Stance `pragmatist` | Horizon 365; 730 for multi-year flock
-memory.
+Static re-verification 2026-12-29 against current `src/` and `lat.md/`. **No
+runtime probe, test, lint, typecheck, `lat check`, full check chain, or live
+provider was executed.** Every check below is a source-derived reading.
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified**: `src/farmbench/**` read in this session.
-- **committed-artifact**: `lat.md/**`, root `README.md`, `CHANGELOG.md` and catalog JSON.
-- **runtime-probed**: **none** - no probe was authorized or executed.
-- **historical**: the prior `prompt_results/consequences/animals/06-sheep/` audit, used
-  only as leads and re-checked against source.
+- `source-verified` — read directly in the cited current symbol.
+- `committed-artifact` — published constant / catalog row / schema in the tree.
+- `runtime-probed` — **none** (no dispatcher runs were authorized).
+- `historical` — prior `prompt_results/` text, re-checked against source.
 
-## Design library read
+## Required source anchors (re-resolved)
 
-Fully read in this session: `lat.md/lat.md`, `livestock.md`, `livestock-systems.md`,
-`tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `simulation.md`, `architecture.md`,
-`persistence.md`, `nutrient-herd-detail.md`, `invariants.md`, `error-model.md`,
-`agent-memory.md`, `catalog.md`; root `README.md` and `CHANGELOG.md`.
+| Anchor | Present | Live caller / consumer | Class |
+|---|---|---|---|
+| `catalog/data/animals/animals.json` (`sheep`, `sheep-mineral`, `lamb`/`wool`/`manure`, `8-80`) | yes | `catalog/animals.ts#loadAnimalCatalog` | committed-artifact |
+| `catalog/schemas.ts#ANIMAL_IDS` | yes | buy_livestock enum | source-verified |
+| `state/herd-state.ts#HerdState`, `#SpeciesDetailState` | yes | engine | source-verified |
+| `livestock-constants.ts#HERD_HOUSING_CAPS` (sheep 80), `#WORKING_DOG_CAP` | yes | buy / overstock / welfare | source-verified |
+| `livestock-tick.ts#advanceHerdForTick` | yes | livestock tick | source-verified |
+| `livestock-tick-helpers.ts#settleMortality` | yes | `advanceHerdForTick` | source-verified |
+| `calibrated-livestock.ts#survivorsAfterDays` | yes | advisory only (not mortality) | source-verified |
+| `care.ts#careStatus`, `#herdIsNeglected`, `#daysSinceShear`, `#recordCareTask` | yes | observation + chores | source-verified |
+| `grazing.ts#grazePaddock`, `#restPaddockGrowth`, `#checkRotation`, `#PARASITE_GAIN_PER_GRAZE_DAY`, `#PARASITE_DECAY_PER_REST_DAY`, `#OVERGRAZE_CEILING_FACTOR`, `#RESIDUAL_MIN_CM`, `#RUMINANT_COLD_UPLIFT`, `#DROUGHT_FORAGE_FACTOR` | yes | housing tool + Night | source-verified |
+| `species-husbandry.ts#SPECIES_CHORES` (`hoof_check`, `parasite_check`), `#performSpeciesChore`, `#speciesChoreAlerts`, `#advanceSpeciesChoresNight` | yes | tool + observation + Night | source-verified |
+| `livestock-husbandry.ts#lamenessScoreForHerd`, `#ammoniaPpmForHerd`, `#applyPenRemediation`, `#fleeceConditionGrade`, `#applyWoolClip` | yes | tick/observe/shear (lameness **not** in cull class — F-01) | source-verified |
+| `livestock-nutrition.ts#COPPER_DISEASE_ID`, `#COPPER_OUTCOME_TAG`, `#COPPER_MG_PER_KG_CATTLE_MINERAL`, `#COPPER_TOXIC_MG_PER_HEAD`, `#COPPER_POISONING_MORTALITY_SHARE`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`, `#COPPER_DOSING_PER_HEAD_CAP`, `#applyMineralTick`, `#supplementMinerals`, `#deriveMineralDeficiencies`, `#MAX_COPPER_DOSE_STAMPS` | yes | minerals followup + tick | source-verified |
+| `tools/registry/w3-read-tools.ts#assess_copper_risk` | yes | pre-dose dry-run read | source-verified |
+| `livestock-disease.ts#pathogensForHerd`, `#advanceHerdDisease`, `#herdQuarantined`, `#vaccinateHerd`, `#VACCINATION_MIN_INTERVAL_DAYS` | yes | tick + tools | source-verified |
+| `tools/livestock/registry-livestock-followups.ts` | yes | `manage_livestock` followups | source-verified |
+| `predation.ts#predationRisk`, `#predationRiskView`, `#assignGuardian`, `#assignedGuardianReduction`, `#advancePredationNight`, `#uncollectedCarcassCount`, `#PREDATOR_CONTROLS`, `#MAX_GUARDIAN_HERDS` | yes | tick + tool + observation | source-verified |
+| `tools/registry/predation.ts#manage_predation` | yes | public tool | source-verified |
+| `animal-enterprises.ts#shearWool`, `#woolGradeForHerd`, `#WOOL_KG_PER_HEAD`, `#WOOL_CENTS_PER_LB` | yes (note `WOOL_KG_PER_HEAD` zero callers — F-07) | `shear_wool` | source-verified |
+| `market-sale-paths.ts#gradeMultiplier`, `#GRADE_MULTIPLIERS`, `#settledLotPriceCents` | yes | sale paths | source-verified |
+| `livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool` | yes | all sale outlets | source-verified |
+| `livestock-processing.ts#processorDeliveryAcceptance`, `#cullSettlementCents`, `#sheepCarcassGrade`, `#sheepCarcassGradeForHerd`, `#auctionSale` | yes | processing / auction | source-verified |
+| `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun` | yes | settlement | source-verified |
 
-Batched reads (harness-truncated on the long files, with the sheep-relevant sections
-reviewed): `community-welfare.md`, `finance-night.md`, `scoring.md`, `scheduler.md`,
-`compliance-trade.md`, `marketing-channels.md`, `enterprise-economics.md`,
-`environmental-systems.md`, `design-decisions.md`, `tool-domains.md`, `state-seams.md`.
-The remaining top-level docs are index-level context for this audit; no sheep consequence
-in this report rests on a claim taken only from them.
+## Constant audit (committed-artifact)
 
-## Source-derived checks (exact anchors)
+| Constant | Value | Read by |
+|---|---:|---|
+| `HERD_HOUSING_CAPS.sheep` | 80 | buy / overstock |
+| `PADDOCK_REST_DAYS_REQUIRED` | 21 | `checkRotation`/`rotationGate` |
+| `RESIDUAL_MIN_CM` | 8 | `grazePaddock` overgraze |
+| `PARASITE_GAIN_PER_GRAZE_DAY` | 0.05 | `grazePaddock` |
+| `PARASITE_DECAY_PER_REST_DAY` | 0.95 | `restPaddockGrowth` |
+| `OVERGRAZE_CEILING_FACTOR` | 0.9 | `grazePaddock` |
+| `RUMINANT_COLD_UPLIFT` | 0.12 | winter ration |
+| `DROUGHT_FORAGE_FACTOR` | 0.1 | drought |
+| `WOOL_CENTS_PER_LB` | 113 | `woolGradeForHerd` / sale |
+| `WOOL_LB_PER_SHEEP_SHEARING` | 8 | `shearingYield` |
+| `WOOL_KG_PER_HEAD` | 3.5 | **no consumer** (F-07) |
+| `SHEAR_RELIEF_DAYS` | 120 | `fleeceConditionGrade` |
+| `COPPER_TOXICITY_WITHDRAWAL_DAYS` | 28 | `applyCopperPoisoning` → treatments |
+| `COPPER_DOSING_PER_HEAD_CAP` | 100 | `ATTRIBUTION_CAP_HEAD` |
+| `MAX_COPPER_DOSE_STAMPS` | 16 | dose stamps slice |
+| `COPPER_MG_PER_KG_CATTLE_MINERAL` | 160 | copper assessment |
+| `COPPER_TOXIC_MG_PER_HEAD` | 50 | copper assessment |
+| `COPPER_POISONING_MORTALITY_SHARE` | 0.2 | copper poison kill |
+| `PARASITE_CONSEQUENCE_MORTALITY_SHARE` | 0.0001 | tick mortality |
+| `LAMENESS_CULL_SCORE` / `LAMENESS_HEALTH_PENALTY` | 2 / 0.25 | `lamenessScoreForHerd` / `herdDiscipline` |
+| `FOOTBATH_INTERVAL_DAYS` | 21 | `programmePenalties` |
+| `HERD_INCIDENT_CLEANUP_CENTS_PER_POINT` | 450 | `clean_incident` |
+| `DISPOSAL_METHODS` | render 1,800 / compost 400 / bury 600 | `chooseDisposalMethod` |
+| `PREDATOR_CONTROLS` | electric_fence 35,000 (0.65); night_penning 8,000 (0.45); lighting 18,000 (0.25); trap 10,000 (0.7, permit) | `installPredatorControl` |
+| `MAX_PREDATION_EVENTS` / `MAX_GUARDIAN_HERDS` | 24 / 4 | predation |
+| `SPECIES_CHORES.hoof_check` / `.parasite_check` | 1,600 c / 60 d / +2; 1,800 c / 45 d / +3 | `performSpeciesChore` |
+| `CARE_TASK_SPECS.shear.costCents` | 2,000 | `husbandry_task` (not `shear_wool` — F-05) |
 
-Catalog and identity:
+## Replay and idempotency assertions (source-derived)
 
-- `src/farmbench/catalog/data/animals/animals.json` - `sheep` row: units 8-80, housing
-  `pasture`, feeds include `sheep-mineral`, products `lamb`/`wool`/`manure`, purchase
-  25,000 c/head (**committed-artifact**).
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` (sheep
-  80) and `#HERD_MIN_CAPACITY_CAPS` (sheep 8); `#buyLivestock` capacity gate;
-  `#allocateHerdId` from the persisted `herdIdHighWater`.
+- `performSpeciesChore`: same chore, same `yearIndex/day/phase` →
+  `PRECONDITION_FAILED`, no second health/cost.
+- `recordCareTask`: same tick → no mutation; same day → stamp only, no health.
+- `applyWoolClip`: same-year or existing `WOOL-<year>-<herdId>` → `ALREADY_SHEARED`.
+- `applyCopperPoisoning` / feed copper: `copperDoseStampKey` dedupes a repeat
+  stamp on the same `(lot, year, day)` via the feed path
+  (`mineralsFollowup` currently has no stamp — F-03).
+- `chooseDisposalMethod`: free when no pending carcasses; pays once per pending
+  death + records one `dispose` task.
+- `livestockSaleGate`: returns before any head/cash move on any block code.
+- Residue fine: `postOnceKeyedLedgerEntry` + `residueFinePosted[fineKey]`.
+- Processor pickup miss: write-off once under `PROCESSING-MISSED-PICKUP:${item.id}`.
 
-Grazing and parasites:
+## Year-boundary assertions (source-derived)
 
-- `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` 21, `#RESIDUAL_MIN_CM` 8,
-  `#OVERGRAZE_CEILING_FACTOR` 0.9, `#PARASITE_GAIN_PER_GRAZE_DAY` 0.05,
-  `#PARASITE_DECAY_PER_REST_DAY` 0.95, `#PARASITE_LOAD_FLOOR` 0.01,
-  `#RUMINANT_COLD_UPLIFT` 0.12, `#DROUGHT_FORAGE_FACTOR` 0.1.
-- `#grazePaddock` (forage/residual/restDays/parasite mutation), `#restPaddockGrowth`,
-  `#advancePaddocksNight`, `#rotationGate`/`#checkRotation`.
-- `src/farmbench/engine/livestock.ts#updateLivestock` calls `advancePaddocksNight` on Night
-  (line 451).
-- `src/farmbench/engine/livestock-husbandry.ts#parasiteLoadForHerd` (line 989) consumed
-  by `src/farmbench/engine/livestock-tick.ts` (line 874) for intake, health (line 947),
-  `HERD_ATTRITION` (line 950), `PADDOCK_PARASITE_LOAD` (line 965) and mortality (line 978).
+`advancePhase` rolls `yearIndex + 1, day 1`; no code resets sheep flock state.
+The only year-scoped clear found on the livestock tick is
+`resetColostrumForYear` (`colostrum`). Persisted across day 365: `healthPct`,
+`care.*`, `minerals`, `copperDoseStamps`, `treatments` (absolute ticks),
+`quarantineUntilDay` (absolute ordinal), `disease`, `parasiteProgramme`,
+`woolLastShearYearIndex`, `predation`, `incidents`, `mortalityDebt`, paddock
+`parasiteLoad`/`restDays`/`residualCm`, inventory `WOOL-*` lots.
 
-Copper:
+Laundering via restock: `migrateHerdHealthStamps` carries disease/quarantine/
+withdrawal/evasion/vector only — **not** copper stamps/shear/parasite/care/
+mortality/predation (F-04).
 
-- `src/farmbench/engine/livestock-nutrition.ts#COPPER_DISEASE_ID`, `#COPPER_OUTCOME_TAG`,
-  `#COPPER_MG_PER_KG_CATTLE_MINERAL`, `#COPPER_TOXIC_MG_PER_HEAD` 50,
-  `#COPPER_POISONING_MORTALITY_SHARE` 0.2, `#COPPER_TOXICITY_WITHDRAWAL_DAYS` 28,
-  `#COPPER_DOSING_PER_HEAD_CAP` 100, `#MAX_COPPER_DOSE_STAMPS` 16,
-  `#assessCopperPoisoning` (line 558), `#applyCopperPoisoning` (line 781),
-  `#applyNightlyCopperDose` (line 926, called from `livestock-tick.ts` line 1949),
-  `#applyMineralTick` (line 163), `#supplementMinerals` (line 238).
-- `src/farmbench/tools/registry/w3-read-tools.ts` `assess_copper_risk` (order 2.02) and
-  `assess_mineral_status` (order 2.01) are read-only and mutatesState false.
+## Explicit non-re-probed statement
 
-Foot/lameness and chores:
+No dispatcher calls, JSON snapshots, fixed-seed runs, or empirical NAV values
+were produced in this pass. All "expected" statements in the gate documents and
+`findings-and-fixes.md` are **source-derived** assertions to be confirmed by a
+future authorized probe.
 
-- `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (hoof 1,600 c/60 d/+2,
-  parasite 1,800 c/45 d/+3), `#performSpeciesChore` (line 275; claim guard 296-303),
-  `#speciesChoreAlerts` (line 666), `#advanceSpeciesChoresNight` (line 937).
-- `src/farmbench/engine/livestock-husbandry.ts#lamenessScoreForHerd` (line 2106),
-  `#herdDiscipline` lameness call (line 542), `#FOOTBATH_INTERVAL_DAYS` 21.
-- `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` (line 1511, sheep branch
-  1679) and all callers listed in finding F6.
+## Prior audit re-check
 
-Wool:
-
-- `src/farmbench/engine/animal-enterprises.ts#WOOL_KG_PER_HEAD` 3.5 (no caller),
-  `#WOOL_CENTS_PER_LB` 113, `#KG_PER_LB`, `#woolGradeForHerd` (line 43),
-  `#shearWool` (line 268).
-- `src/farmbench/engine/livestock-husbandry.ts#WOOL_LB_PER_SHEEP_SHEARING` 8,
-  `#daysSinceShearFor` (line 1932), `#fleeceConditionGrade` (line 1947; moisture leg
-  1965-1970; never-shorn B at 1957-1959), `#applyWoolClip` (line 2007).
-- `src/farmbench/engine/market-sale-paths.ts#GRADE_MULTIPLIERS` (line 729),
-  `#gradeMultiplier` (line 744), `#settledLotPriceCents` (line 476).
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
-  (worst lot grade at line 653; withdrawal block at 783).
-
-Sale and processing:
-
-- `src/farmbench/engine/livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` (line 74),
-  `#livestockSaleEnablingTool` (line 124), `#livestockSaleGate` (line 471).
-- `src/farmbench/engine/livestock-processing.ts#sheepCarcassGrade` (line 402),
-  `#sheepCarcassGradeForHerd` (line 427), `#processorDeliveryAcceptance` (line 966),
-  `#cullSettlementCents` (line 590), `#auctionSale` (line 678).
-- `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` (line 1730; individual
-  withdrawal block 1881).
-
-Predation, disposal and welfare:
-
-- `src/farmbench/engine/predation.ts#PREDATOR_PROFILES`, `#PREDATOR_CONTROLS`,
-  `#MAX_GUARDIAN_HERDS` = `WORKING_DOG_CAP` 4, `#assignGuardian` (line 301),
-  `#assignedGuardianReduction` (line 272), `#predationRisk` (line 373),
-  `#advancePredationNight` (line 880), `#predationRiskView` (line 661),
-  `#predationRecoveryPath` (line 560), `#uncollectedCarcassCount` (line 188).
-- `src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid` (line 33; poultry-only
-  raid at line 46, ranging at 64).
-- `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` (line 1658;
-  no `enableDisposalCompounding` read), `#disposalCompoundCharge` (line 1631),
-  `#DISPOSAL_COMPOUND_CAP_CENTS` 30,000, `#staleDisposalClock` (line 1548).
-- `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` and
-  `src/farmbench/engine/finance-system.ts` line 176 (unconditional call).
-- `src/farmbench/engine/livestock-husbandry.ts#ammoniaPpmForHerd` (line 1904),
-  `#fleeceConditionGrade`, `#applyPenRemediation` (line 2140, 3,500 c fee constant).
-- `src/farmbench/engine/care.ts#careStatus` (line 399), `#penCleaningDueDays` (line 345,
-  no species guard), `#daysSinceShear` (line 386).
-
-Settlement and NAV:
-
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`,
-  `#accountBalanceCents`.
-- `src/farmbench/engine/livestock-value.ts#livestockSaleBookValueEntries` (line 369).
-- `src/farmbench/engine/scoring.ts#computeNav` (line 1032), `#collectRawSums` (line 766:
-  inventory = lot values + feed reserve; livestock = herd values), `#forcedLiquidationNav`.
-- `src/farmbench/engine/food-safety.ts#RESIDUE_TESTED_PRODUCTS` (line 17, wool absent),
-  `#herdWithdrawalActive` (line 59), `#matchingWithdrawalActive` (line 97),
-  `#lotWithdrawalProbe` (line 188), `#lotConsumptionBlock` (line 892),
-  `#sharedOutletLotBlock` (line 980).
-
-## Authorized probe evidence
-
-None. No operator authorization was given, so no fixed-seed dispatcher probe was run and
-there are no probe calls or hashes to record. The optional probe clause of the prompt is
-therefore unused.
-
-## Replay and year-boundary assertions (source-derived)
-
-1. No livestock pass clears health, care ages, `copperDoseStamps`, `copperAttributionCapped`,
-   treatments/withdrawal, `quarantineUntilDay`, paddock `parasiteLoad`, `woolLastShearYearIndex`,
-   lot grade or `mortalityDebt` at day 365; the clock rollover only advances the date
-   (`src/farmbench/engine/clock.ts#advancePhase`).
-2. Wool lot ids are year-scoped, so a year-2 clip cannot overwrite a year-1 lot; but the
-   year-scoped guard is exactly why a second clip one day later is allowed (F1).
-3. Disposal compounding is keyed `DISP-<herd>-<movement>@<clockOrdinal>`, so a Night
-   re-run is idempotent while the next Night compounds again.
-4. Evasion fines are once-keyed by movement (`livestockEvasionFineOnceKey`) and residue
-   fines by `residueFineOnceKey` plus a persisted marker; a replay cannot double-post.
-5. Sheep purchase merges into the first same-species herd row, so the usual restock
-   keeps copper history; a `replacesHerdId` swap does not carry it (F11).
-6. `applyWoolClip` is guarded by shear year and lot id, so a same-year replay cannot mint
-   a second lot; a cross-year replay can (F1).
-
-## Explicit non-reprobed statement
-
-No tests, lint, typecheck, `lat check`, full check chain, provider call or dispatcher probe
-was run in this audit. Every consequence in the gate documents is derived from current
-source and catalog truth. Seeded outcomes (death counts, parasite levels, predation
-kills, grades, prices) are asserted as mechanisms with their clamps, not as observed run
-values. Gate 10 (second season) is `NOT VERIFIED` for that reason.
+- Prior `consequences/animals/06-sheep` (2026-12-28): F-01 … F-09 all still
+  open; re-verified above.
+- Prior `entity-readiness/animals/sheep` F-01 (`callVetLivestock` unexported):
+  **resolved** — exported in `engine/livestock/call-vet.ts`, wired to
+  `manage_livestock action=call_vet`.
+- Prior `agent-readiness-v6/small-ruminant-sheep-lamb-farmer`: no findings.

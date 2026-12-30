@@ -1,60 +1,69 @@
-# Stage 8 — Profit, invariants and repeatability (`compost`)
+# Stage 08 — Profit, invariants and repeatability
 
-Result: **partially functional**; economics **not verifiable** in a source-only audit. Evidence class:
-**source-verified** (mechanics/invariants); economics **not re-probed**.
+**Stage verdict: technical support partially verified; economic result not
+evidenced.** The state persists across a year boundary, `assertStateInvariants`
+covers the amendment record, and the ledger posts once. No fixed-seed
+365-day dispatcher run was executed, so neither terminal state nor profitability
+is proven. Source arithmetic suggests a small, crop-and-weather-dependent return
+against a 4,200¢/acre cost.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | Purchase/application/status tools all registered and provider-visible (F-02 aside). |
-| Reachable | pass | Standard opening + 365-day horizon; no hidden prerequisite. |
-| Executed | pass (static) | Ledger, delivery, application and effects all have live callers. |
-| Effective | pass (static) | Yield/quality/soil N changes are source-live. |
-| Observable | pass (mechanics) | Status/alerts disclose effects. |
-| Settled/durable | pass | Ledger once; records survive tick/year; invariants asserted. |
-| Repeatable/economical | **not verifiable** | No fixed-seed 365-day compost run executed; no compost-vs-control lens. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| One application posts once (no double charge) | pass | source-verified | `applySoilAmendment` (`soil-amendments.ts:283-346`) single `postLedgerEntry`; same-day idempotent |
+| Cash reconciles to ledger | pass | source-verified | `finance.cashCents = accountBalanceCents(ledger, 'cash')` (`:337-340`); `assertSummaryInvariants` |
+| NAV includes the purchased lot and/or expensed cost | pass | source-verified | inventory lot at book value (`scoring.ts:852-853`); cost debited to `fertilizer` |
+| Record and effect survive a year boundary | pass | source-verified + committed-artifact | `appliedYearIndex`/`durationDays`/`untilYearIndex`; `isActiveAmendment` absolute ordinal (`:200-210`); `tests/unit/engine/enh-input-market-honesty.test.ts:363-401` |
+| `assertStateInvariants` validates amendments | pass | source-verified | `invariants.ts:151` → `assertCropAnimalCareState` → `invariants-extra.ts:566-580` |
+| Second season repeat path | present, but the 6-record cap is never reclaimed | source-verified | append-only (`soil-amendments.ts:222-337`), no pruning (C-2) |
+| Fixed-seed 365-day run reaches terminal state | **not verified** | none | runtime probe not authorized |
+| Profitability / payback | **not evidenced** | source arithmetic only | see below |
+| Economics reconciliation (cost vs yield/quality) | **not evidenced** | — | prompt caveat C-7 |
 
-## Complete trace
+## Source-derived cost arithmetic
 
-- **Public tool/action + schema:** `order_input` (stage 2), `apply_soil_amendment` (stage 3),
-  `get_amendment_status` (stage 6).
-- **Registration / availability:** all in `TOOL_REGISTRY`; phase `M/A/E` (status `*`); no enabling tool.
-- **Handler / engine / scheduler / Night:** per stages 2–7. Purchase posts `prepaid_expenses/cash` once;
-  morning `deliverDueInputOrders` mints the `acre` lot; application posts `fertilizer/cash(or inventory)`
-  once; agronomy consumes uptake/water/N per tick; finance Night settles unrelated obligations normally.
-- **Persisted state / invariants:** `state/invariants.ts#assertStateInvariants` covers cash, ledger
-  balance, inventory, scheduled deliveries and amendment records (`state/invariants-extra.ts` cap/id/day
-  checks; `state/invariants-foundation.ts` `durationDays`). Records carry `durationDays` and
-  `untilYearIndex`, so a day-300 compost still contributes to day 365 and into the next year.
-- **Observation/alert:** expiry/over-apply alerts; status factors.
-- **Ledger/NAV settlement:** cost lands in the `fertilizer` expense/cash once; effect lands in crop
-  value (`scoring.ts#growingCropValueCents` / harvest lots) and persisted soil N
-  (`scoring.ts#environmentalQualityBreakdown`). `scoreFarmRun` returns both holding and forced bases; the
-  amendment adds no phantom NAV bucket and no caller-supplied valuation.
-- **Exact symbols:** `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`,
-  `engine/scoring.ts#scoreFarmRun/#environmentalQualityBreakdown`,
-  `engine/state/invariants.ts#assertStateInvariants`, `engine/systems.ts#createAgronomySystem/#createMarketSystem`.
+Per treated acre (catalog price, no index/discount):
 
-## Reconciliation attempt (source arithmetic only)
+- Application cost: `round(acres × 4,200)` cents → **4,200¢/acre** (+ 900¢/acre
+  only when a third simultaneous same-id record is stacked).
+- N credit: **18 kg/ha ≈ 16.1 lb N/ac** amortised over 365 days.
+- Quality: `uptakeFactor = 1.04` multiplies the whole-field physical quality
+  product (only while active and only in the whole-field path).
+- Water: `waterFactor = 1 + 0.08 = 1.08` on the water-quality channel, capped at
+  1 (so it only helps when the water channel is below 1).
 
-A single 365-day compost acre costs 4,200¢ at purchase (`order_input`) **and** 4,200¢ again at
-`applySoilAmendment` if the agent buys inventory and then applies from cash rather than consuming the lot —
-the tool path chooses inventory when a positive-value `acre` lot exists, otherwise cash. Source arithmetic
-therefore shows two possible purchase-postings, but only **one** per applied acre in a normal
-order-then-apply loop (inventory credit offsets the lot value). No double-debit or mint found.
+This is an order-of-magnitude check only, not a profitability proof: 18 kg/ha
+of N is a small share of a corn crop's ~200+ kg/ha demand, and a 4% quality
+uplift on a stand that is otherwise healthy translates to at most a few percent
+of gross revenue — comparable to the 4,200¢/acre cost. Whether the return is
+positive depends on crop, yield potential, existing soil N and water stress, and
+on whether the stand is whole-field or zoned (H-1). The prompt's caveat C-7
+(economics not evidenced) remains open.
 
-The benefit side (×1.04 quality on a stressed stand, +0.08 water channel, 18 kg/ha N amortized over 365
-days) is source-live, but its **monetary delta is not computable without executing the seed-1 loop**:
-it depends on weather, stage, baseline soil N and whether quality is already capped at 1. Consequently:
+## End-to-end trace
 
-- **Technical support:** supported (source-live), with F-01/F-02/F-04 caveats.
-- **Economic viability:** **not established**. The V6 persona-lens registry
-  (`runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES`) has no compost arm, and the committed
-  reference-year counterfactuals are dated artifacts on seed 3, not this entity. A source-only audit must
-  not claim entity profitability. Fix F-07 proposes a compost-vs-control lens.
+- **Public tools:** `apply_soil_amendment`, `order_input`,
+  `get_amendment_status`, `get_observation`, plus the tick systems.
+- **Handler → engine mutation:** one balanced ledger entry; one new
+  `AmendmentRecord`; inventory consumption when a full lot exists.
+- **Scheduler/Night caller:** tick `runTick` → `createAgronomySystem` reads the
+  record each tick for N and quality; `buildObservation` reads it for alerts.
+- **Persisted state:** `FieldState.amendments`, `state.inventory`,
+  `state.ledger`, `state.finance.cashCents`.
+- **Ledger/NAV:** debit `fertilizer` 4,200¢/ac (cash path) or inventory book
+  value; `scoreFarmRun` returns holding and forced bases (`scoring.ts`).
+- **Invariants:** `assertStateInvariants` (`invariants.ts:256`) runs after each
+  handler and tick; amendment rules in `invariants-extra.ts:566-580`.
 
-A second cycle is mechanically supported: `#isActiveAmendment`/`#amendmentDurationDays` keep a new
-application's window intact across the year boundary, and `#amendmentAlerts` reports expiry. Guard paths
-fail safely except where F-01/F-04 apply. A fixed-seed 365-day run reaching terminal state was **not
-re-probed** (no authorization), so no harness-fault-free claim is made.
+## Notes
+
+- A 365-day compost applied on day 300 persists into the next season with
+  `untilYearIndex = 1`, so the repeat-season test is meaningful; a second
+  application in the following season is allowed until 6 records accumulate
+  (C-2).
+- No cost/payback reconciliation over a fixed-seed year was run; per the prompt,
+  technical support and economic viability are reported separately and no
+  runtime success is claimed.
+- Runtime path not probed.
+

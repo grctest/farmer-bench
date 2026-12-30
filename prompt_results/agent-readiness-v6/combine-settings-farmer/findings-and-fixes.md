@@ -1,91 +1,137 @@
-# Findings and fixes — combine-settings farmer
+# Findings and fixes
 
-**Run record.** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks). All claims below are **source-verified** unless labelled **committed-artifact** or **historical**. No source, test, catalog, config or `lat.md/` file was modified.
+Re-derived from the current tree on 2026-12-29 for `prompts/scenario-prompts/32-combine-settings-farmer.md`.
 
-## Severity ranking
+**Evidence class:** all findings are `source-verified`. No fixed-seed runtime probe was executed; no `committed-artifact` or `historical` claim is used as current proof.
 
-| Id | Severity | Finding | Type |
-| --- | --- | --- | --- |
-| CSF-01 | **High** | Rock-trap engagement is read by harvest settlement but no tool, argument, catalog row or opening state can set it. | Advertised capability dead / hidden state |
-| CSF-02 | **Medium** | Combine settings are penalty-only: no setting beats the no-settings default, loss has no crop/condition differential, and `groundSpeedKph` has no work-rate cost. | Materially misleading economics |
-| CSF-03 | **Low** | A shadowed Night combine-loss copy uses fraction units and a different loss model from the live percent/cents authority, and is dead behind the single-writer stamp. | Helper/unit drift |
+**Probe parameters (not executed):** seed = run seed, `rulesetId` = `realism_v1`, opening scenario = default starting farm, horizon = 365 days / 1,460 ticks.
 
-No Critical finding: no core-loop blocker, state corruption, harness crash or money-mint was found in the persona path. Caller-trusted economics are rejected at the boundary (`settledLotPriceCents`, `tool-validation.ts`), units/quantities are safe-integer checked (`harvestToInventory`), registrations are unique, and idempotency is held by order-id-keyed postings and the `combineLossApplied` stamp.
+**Resolved/refuted from the prompt's prior notes:**
+- `V32-01` (settings not admitted by exported schema) — **refuted**: `harvest_field` declares all five settings and aliases in its hand-written schema (`src/farmbench/tools/registry/field-work.ts:663-694`); dispatch validation accepts them and settlement consumes them (`src/farmbench/engine/crop-completion-harvest.ts:1113`).
+- `V32-02` (Night double count) — **verified fixed**: every harvest lot is stamped `combineLossApplied: true` (`src/farmbench/engine/crop-completion-harvest.ts:1518`; zoned `src/farmbench/engine/crop-zones.ts:1497`) and `applyCombineLoss` skips stamped lots (`src/farmbench/engine/machinery-system.ts:1656`).
+- `V32-03` (incompatible headers always refused) — **verified fixed**: default refusal is intact, `mismatchOverride` reaches the priced 18% + 5% branch (`src/farmbench/tools/registry-work-order-harvest.ts:300-330`; `src/farmbench/engine/harvest.ts:850-880`).
 
 ---
 
-## CSF-01 — High — Rock trap unreachable; rock damage/downtime unavoidable
+## C32-F1 — High — Rock-trap capability has no writer or public tool
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/crop-completion-harvest.ts#1072-1079`: `trapEngaged` resolves from `effectData.rockTrapEngaged ?? rockTrapEngaged ?? harvestMachine?.rockTrap?.engaged ?? false`.
-- `src/farmbench/engine/harvest.ts#516-527`: `rockIngestionOutcome` returns `ROCK_INGESTION_DAMAGE_CENTS = 25_000` (#500) and `ROCK_INGESTION_DOWNTIME_DAYS = 2` (#503) whenever `rockPresent && !trapEngaged`.
-- `src/farmbench/engine/crop-completion-harvest.ts#553-569` posts the `repairs`/`cash` pair; #1080-1088 calls `applyHarvestDowntime` (`harvest.ts#534-563`) setting `readyTick`, `outOfService`, `partsStatus: 'ordered'`, `workshopJobId: ROCK-*`.
-- Exhaustive grep of `src/`: no assignment constructs `rockTrap` or sets `engaged`; only reads and `invariants-foundation.ts#279-380,879-880` shape checks. Recorded tool key lists for `harvest_field` and `configure_machine` do not contain `rockTrapEngaged`/`rockTrap`, and neither tool's schema lists them (`field-work.ts#656-679`, `machinery-configure.ts#552-642`).
-- Opening fields get `stoneLoad` via `engine/scenario.ts#718` (`initialStoneLoadForTexture`); `rockPresent = field.stoneLoad > 0`, so stony fields always take the loss.
-- Stone picking (`engine/crop-operations.ts#2045-2075`) reduces load by 1 and is the only reachable mitigation, but it is a field verb, not a machine-tuning lever. Only a unit-test fixture sets the field (`tests/unit/w2-harvest.test.ts#203`) — **committed-artifact**, not a live path. A UX spec records the same gap — **historical** corroboration.
+**Finding.** The harvest completion path resolves trap engagement from `effectData.rockTrapEngaged` or `harvestMachine?.rockTrap?.engaged`, and the rock loss (`rockIngestionOutcome`) returns 25,000¢ plus 2 days downtime when `field.stoneLoad > 0` and no trap is engaged. However:
+- no registered tool parses `rockTrapEngaged` into `WorkOrderEffectData` (`createHarvestWorkOrder` never reads it);
+- nothing in `src/` writes `MachineState.rockTrap` (no configure option, no factory option, no scenario seed);
+- `get_machinery_status` does not publish `rockTrap`.
 
-**Impact.** The persona's "rock avoidance by machine tuning" is dead: an agent cannot engage a trap, so any stony-field harvest pays 25,000c plus two days of forced downtime regardless of how well it tunes. This is High (advertised capability dead / hidden state), not Critical, because stone picking still offers partial mitigation and the loss itself settles correctly.
+The capability is therefore dead: every stone-bearing field pays the rock bill and downtime at harvest unless the agent first runs `stone_pick` work orders to reduce `stoneLoad`.
 
-**Exact fix.**
-1. `src/farmbench/tools/registry/machinery-configure.ts` — add a `rock_trap` action in `configureMachineToolEntry` that validates a `rockTrapEngaged` boolean and writes `machine.rockTrap = { ...(machine.rockTrap ?? {}), engaged: true, ... }` through the same condition-safe machine write used for `combineSettings`; guard against grounded machines as at #103.
-2. `src/farmbench/tools/registry/field-work.ts#654-679` — add `rockTrapEngaged` to the `harvest_field` `schemaWithExtraArgs` extras (and the snake alias `rock_trap_engaged`).
-3. `src/farmbench/tools/registry-work-order-harvest.ts#56-165` — in `parseHarvestSettingFields`, accept `rockTrapEngaged` and include it in `HarvestSettingFields`/`effectData` (#499-505) so `crop-completion-harvest.ts#1074` can read it.
-4. `src/farmbench/tools/registry/machinery.ts#700-769` — expose `rockTrap` in `get_machinery_status` so the agent can verify engagement before booking.
-5. `src/farmbench/tools/input-schema-fallbacks.ts` — add `rockTrapEngaged`/`rock_trap_engaged` to `harvest_field` and `configure_machine` audited honoured keys so `validateToolArgs`/`handlerArgSurfaceFor` do not reject them. (The invariant shape check at `invariants-foundation.ts#279-380` already exists and needs no change.)
+**Sources.** `src/farmbench/engine/crop-completion-harvest.ts:1137-1150`, `:630-665`; `src/farmbench/engine/harvest.ts:526-555`; `src/farmbench/engine/state/land-state.ts:78`; `src/farmbench/engine/state/foundation-seams.ts:522`; `src/farmbench/tools/registry/machinery-configure.ts:148-830`; `src/farmbench/tools/registry-work-order-harvest.ts:274-420`; `src/farmbench/tools/registry/machinery.ts:645-820`.
+
+**Fix.**
+1. In `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`, accept a boolean `rockTrapEngaged` (alias `rock_trap_engaged`) and persist `machine.rockTrap = { ...machine.rockTrap, engaged }`, validated as boolean.
+2. Add `rockTrapEngaged`/`rock_trap_engaged` to `TOOL_ARG_KEYS_BY_NAME['configure_machine']` in `src/farmbench/tools/input-schema-fallbacks.ts` (or a hand-written schema on `configureMachineToolEntry`).
+3. Publish `rockTrap: machine.rockTrap ?? null` in `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`).
+4. Make `machineCapabilityVerdict` / `createHarvestWorkOrder` read the persisted trap state as the sole authority (the existing fallback already does this once written).
 
 **Regression scenarios.**
-- Positive: stony field (`stoneLoad ≥ 1`) + trap engaged via `configure_machine` → harvest posts no `Rock ingestion repair` cash entry, applies no downtime, and the combine remains bindable to a second order.
-- Negative: stony field without trap → exactly one 25,000c `repairs`/`cash` posting, `readyTick` set ~2 days out, `outOfService: true`, and a re-bind attempt returns `MACHINE_OUT_OF_SERVICE`; a second completion of the same order id posts no second charge.
+- *Positive:* a combine on a `stoneLoad > 0` field with `rockTrap.engaged = true` harvests with `rockIngestionOutcome = {0, 0}` — no repairs debit, no `outOfService`/`readyTick`, lot quantity unchanged.
+- *Negative:* the same field with no trap (or after `configure_machine` sets it false) produces the 25,000¢ repairs/cash posting and `readyTick = readyTickAfterDays(tick, 2)`; the machine cannot be bound while down.
 
 ---
 
-## CSF-02 — Medium — Combine settings are penalty-only; no tuning upside
+## C32-R2 — Medium — Combine settings are penalty-only and have no work-rate trade-off
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/harvest.ts#363-405`: `rotorLoss`/`cracked` start at 0 and every term is a non-negative penalty; default (no settings) and any in-window tuning (concave 3–20, fan 600–1200, speed ≤7, rotor 600–1100, sieve 6–20) both yield `{rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0}`.
-- Loss takes no crop/condition input (`priceCentsPerBu` only converts dockage), so "tune per crop and condition" has no differential effect.
-- `groundSpeedKph` appears only in settings parsing/loss/validation (`registry-work-order-harvest.ts#70-109`, `harvest.ts#360,425`, `machinery.ts#1727,1743`, `invariants-foundation.ts#354`); work rate/duration uses the separate `speedKmh` (`engine/physics.ts#11-76`, `registry-work-orders.ts#638,674`). No slow-speed time cost and no fast-speed throughput trade-off.
-- Live consumption confirmed at `crop-completion-harvest.ts#1047-1071,1421-1469`; settings persisted at `machinery-configure.ts#552-642`.
+**Finding.** `combineLossFromSettings` returns zero loss for every in-window value and only adds loss outside the window; no input value reduces loss below the no-settings default. `groundSpeedKph` is read solely by the loss helpers; `machinePhysicsForOrder` and `createOperationWorkOrder` never use it (they take `headerRow.working_speed_kph` or `speedKmh`), so faster ground speed does not shorten the job. Machine “tuning” is therefore pure avoidance with no optimisation margin: an untuned, calibrated combine is already optimal.
 
-**Impact.** The persona's entire advertised edge — tuning the iron to put every possible bushel in the tank — cannot raise bushels or value above the untuned baseline; it can only avoid self-inflicted losses. Materially misleading economics (Medium), not a mechanical failure.
+**Sources.** `src/farmbench/engine/harvest.ts:361-415`; `src/farmbench/engine/crop-operations.ts:387-443`; `src/farmbench/tools/registry-work-orders.ts:650-705`; `src/farmbench/engine/machinery.ts:1778-1845`.
 
-**Exact fix.**
-1. `src/farmbench/engine/harvest.ts#combineLossFromSettings` — introduce a bounded positive or trade-off basis relative to a published baseline (e.g. a small `yieldUpliftPct`/quality bonus for in-window concave/fan/rotor/sieve settings, or a crop/condition-sensitive loss curve), keeping all caps and safe-integer dockage.
-2. Wire `groundSpeedKph` into the work-rate model: have the harvest duration path (`src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder` / `src/farmbench/engine/physics.ts#fieldOperationHours`) consume the order's `groundSpeedKph` so slower speed extends hours/fuel/wear while reducing rotor loss, creating a real speed/throughput trade-off. Remove the now-inconsistent `speedKmh` override for harvest orders or document the mapping.
-3. Update `COMBINE_SETTING_WINDOWS` (`machinery.ts#1703`) and `lat.md/crop-operations.md`/`lat.md/machinery-labor.md` to state the chosen trade-off (docs change is for the operator, not part of this audit's edits).
+**Fix.**
+- Wire `groundSpeedKph` into the work-order duration so `createOperationWorkOrder` (or `machinePhysicsForOrder`) reduces hours as ground speed rises (bounded by the envelope).
+- Make the loss curve carry a real trade-off: either give a calibrated in-window band a modest positive yield/quality benefit over the unset default, or make the unset/default setting sit at a slightly worse loss than a tuned in-window setting.
+- Publish the safe window in the `harvest_field` description or `get_machinery_status` instead of only the outer envelope.
 
 **Regression scenarios.**
-- Positive: on a fixed field/seed, in-window tuned settings produce strictly more saleable bushels or higher `valueCents` than supplying no settings.
-- Negative: out-of-window settings (e.g. concave 25 mm or speed 11 kph) still reduce quantity/dockage exactly as today, and slow speed still increases hours/fuel/wear; default settings remain valid and non-exploitable.
+- *Positive:* with a fixed seed and identical field/crop/weather, `groundSpeedKph = 8` shortens the order's hours relative to `groundSpeedKph = 5` while increasing `rotorLossPct`; a tuned in-window setting yields a lower `rotorLossPct` than the unset default.
+- *Negative:* out-of-window settings still increase loss; the loss is still capped (25% rotor, 0.5 cracked) and rounded; no unit/rounding drift in `dockageCentsPerBushel`.
 
 ---
 
-## CSF-03 — Low — Shadowed Night combine-loss copy: unit/model drift
+## C32-F2 — Medium — Queued/activated work orders do not re-validate the smoke/lightning work window
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/machinery-system.ts#1559-1582`: `rawLoss = combineRotorLossPct(settings)` (fraction 0..1), `dockPct = crackedGrainDockPct(settings)` (fraction 0..1), applied as `quantity × (1−lossPct)` and `value × (1−lossPct) × (1−dockPct)`.
-- `src/farmbench/engine/machinery.ts#1724-1769`: `combineRotorLossPct` returns `(min(12, loss)/100)` — a fraction despite the `Pct` name; `crackedGrainDockPct` caps at 4 then divides by 100 — also a fraction, max 4 %.
-- Live authority `src/farmbench/engine/harvest.ts#354-412`: `rotorLossPct` is 0–25 percent points, `crackedGrainPct` 0–0.5, `dockageCentsPerBu` in cents (price × cracked × 0.5) — up to ~25 % of price. Two divergent unit/model authorities coexist.
-- The Night copy is currently dead: `crop-completion-harvest.ts#1433` and `crop-zones.ts#1408` stamp `combineLossApplied: true`, and `machinery-system.ts#1570` skips stamped lots (V32-02). So no live double count exists.
+**Finding.** `harvest_field` and `spray_field` call `workWindowBlock` at booking, and `resumeWeatherPausedOrders` calls `workWindowGateForOrder` on resume, but `activateOperationWorkOrder` has no work-window check and the scheduler's queued/active dispatch loop only re-checks soil trafficability, operator qualification, machine state and capacity. A proposal created on an open day and activated (or a queued order dispatched) on a smoke-restricted or lightning day proceeds without a `WORK_WINDOW_CLOSED` refusal.
 
-**Impact.** Low: localized helper/unit drift in a dead code path. It is a latent hazard — if any future lot reaches the Night pass unstamped, it would be haircut by a different, much smaller loss model.
+**Sources.** `src/farmbench/tools/registry/field-work.ts:695-705`; `src/farmbench/tools/work-window-gates.ts:19`; `src/farmbench/tools/registry-work-order-activation.ts:143`; `src/farmbench/engine/scheduler/index.ts:986`, `:1264`, `:1844`, `:1946`; `src/farmbench/engine/work-windows.ts:340`.
 
-**Exact fix.**
-1. Delete the Night copy in `src/farmbench/engine/machinery-system.ts#1535-1596`, or make it call `combineLossFromSettings` (`harvest.ts#354`) with one canonical percent/cents unit and the same settings merge.
-2. Alternatively, rename `combineRotorLossPct` → `combineRotorLossShare` and `crackedGrainDockPct` → `crackedGrainDockShare` in `machinery.ts#1724,1753` (and the import at `machinery-system.ts#43-44`) so names match units, and add a single conversion helper shared with the live path. Keep `hasCombineLossApplied` as the only guard.
+**Fix.** Call `workWindowGateForDispatch` (or `workWindowGateForOrder`) for `spray`/`harvest` at the top of the queued dispatch branch in `runScheduler` and in `activateOperationWorkOrder`; on a closed verdict, queue/pause the order with `WORK_WINDOW_CLOSED`, `enablingTool`, and `restartDelayHours` rather than progressing it.
 
 **Regression scenarios.**
-- Positive: a lot without the stamp that reaches the Night pass settles exactly once with the canonical percent-based loss (`combineLossFromSettings`) and emits one `COMBINE_SETTINGS_LOSS` notice.
-- Negative: a stamped lot is never re-haircut by the Night pass, and no second `combineLossApplied` write occurs (V32-02 preserved).
+- *Positive:* an order queued on an open day and dispatched on a smoke-index ≥ 55 (or lightning) day does not progress; it pauses/queues and exposes `enablingTool`.
+- *Negative:* an open day dispatches normally; `trafficOverride` still does not bypass smoke/lightning (it only clears the trafficability leg).
 
 ---
 
-## Resolved since prior audit (historical notes re-derived from current source)
+## C32-F3 — Low — `configure_machine` handler accepts combine settings its exported schema rejects
 
-The prompt's implementation notes designate V32-01/V32-02/V32-03 as resolved and C32-R1/C32-R2 as open. Each was re-derived from current source; none is reported as an open finding in this folder.
+**Finding.** `configureMachineToolEntry` parses and persists `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm` and `sieveOpeningMm` (with aliases) onto `machine.combineSettings`. The tool has no hand-written `inputSchema`, so `TOOL_REGISTRY` builds a closed `fallbackInputSchema` from `fallbackArgKeysFor('configure_machine')`, which contains none of the five keys (only `groundFrozen`). A native tool-caller therefore cannot use the documented persistent-combine-setup path; `validateToolArgs` rejects the keys.
 
-- **V32-01 — refuted (source-verified).** Combine settings are admitted by the exported schema and consumed at settlement. `registry/field-work.ts#654-679` uses `schemaWithExtraArgs('harvest_field', 'field_work', …)` with all five settings and aliases (closed schema, `schema-extras.ts#17-42`); `parseHarvestSettingFields` (`registry-work-order-harvest.ts#56-165`) maps them; `applyHarvestCompletion` consumes them (`crop-completion-harvest.ts#1047-1060`). No shadow registration. Not open.
-- **V32-02 — verified (source-verified).** The `combineLossApplied` stamp prevents a Night double count: written at `crop-completion-harvest.ts#1433` and `crop-zones.ts#1408`, read by `hasCombineLossApplied` (`harvest.ts#42`) at `machinery-system.ts#1570`. Not open. (The dead copy's units are tracked separately as CSF-03.)
-- **V32-03 — fixed (source-verified).** Incompatible headers are refused by default and priced only with `mismatchOverride`: `createHarvestWorkOrder` (`registry-work-order-harvest.ts#408-439`) returns `IMPLEMENT_INCOMPATIBLE` unless override; `effectData.headerMismatch` is stamped only when acknowledged (#503); `headerMismatchAtOrder` (#481-496) and `headerMismatchOutcome`/`harvestToInventory` (`harvest.ts#453-467,839-846,905-908`) price the acknowledged branch at settlement. Activation does not re-reject the mismatch (`machine-capability.ts#175-294`), so the priced branch is live. Not open.
-- **C32-R1 — re-derived, retained as CSF-03 (Low).** The Night copy's percent/fraction mismatch is confirmed but dead behind the stamp.
-- **C32-R2 — re-derived, retained as CSF-02 (Medium).** Penalty-only settings and absent speed/work-rate coupling are confirmed in current source.
+**Sources.** `src/farmbench/tools/registry/machinery-configure.ts:590-720`; `src/farmbench/tools/input-schema-fallbacks.ts:1594`; `src/farmbench/tools/registry.ts:449-480`; `src/farmbench/tools/input-schema-fallbacks.json` (`tools.configure_machine`).
+
+**Fix.** Add the five keys plus their snake/short aliases to `TOOL_ARG_KEYS_BY_NAME['configure_machine']`, or attach a hand-written `inputSchema` declaring them; add a sentence to the description.
+
+**Regression scenarios.**
+- *Positive:* `configure_machine` with `cylinderConcaveMm: 10, fanRpm: 800` passes validation and persists `machine.combineSettings`.
+- *Negative:* `cylinderConcaveMm: 99` still returns `VALIDATION_ERROR`; an unrelated unknown key is still rejected by the closed schema.
+
+---
+
+## C32-R1 — Low (reframed) — Shadowed Night combine-loss copy is a divergent second model
+
+**Finding.** `applyCombineLoss` (`machinery-system.ts`, called every tick from `createMachinerySystem`) reimplements combine loss using `combineRotorLossPct`/`crackedGrainDockPct` with different windows (`COMBINE_SETTING_WINDOWS`, 4–20 mm / 600–1200 rpm / ≤ 8 kph), ignoring `rotorSpeedRpm` and `sieveOpeningMm`. It is currently unreachable for completed harvests only because completion stamps `combineLossApplied: true`; any future lot minted without that stamp would be charged a different loss model (and, being a second writer, risk double counting). The prior “percent/fraction unit mismatch” is not reproducible in the current copy — the share/percent conversion in `applyCombineLoss` is internally consistent — but the duplication is a live drift hazard.
+
+**Sources.** `src/farmbench/engine/machinery-system.ts:1571-1685`, `:718`; `src/farmbench/engine/machinery.ts:1778-1845`; `src/farmbench/engine/harvest.ts:42`, `:945`; `src/farmbench/engine/crop-completion-harvest.ts:1518`.
+
+**Fix.** Delete `applyCombineLoss` and its call, or collapse it into the completion authority (a shared helper that takes the lot/order and respects the existing stamp) so one model prices all combine loss.
+
+**Regression scenarios.**
+- *Positive:* after a completion-settled harvest, the next tick’s machinery pass leaves lot quantity, value and notices unchanged.
+- *Negative:* a synthesized un-stamped lot (test fixture) priced by the single remaining authority matches the completion formula exactly (same windows, same rotor/sieve handling).
+
+---
+
+## C32-F4 — Low — `headerMismatchAtOrder` is a tautology as called
+
+**Finding.** `createHarvestWorkOrder` passes `context.catalog.equipment.machines.map(e => e.id)` — every equipment id, headers and tractors alike — as `compatibleHeaderIds` to `headerMismatchAtOrder`. The check therefore always passes for a known id and can never catch a non-header or incompatible header. (The actual refusal comes from the earlier `headerCompatibilityForCrop` call.)
+
+**Sources.** `src/farmbench/tools/registry-work-order-harvest.ts:352-368`; `src/farmbench/engine/harvest.ts:489`.
+
+**Fix.** Filter `compatibleHeaderIds` to catalog entries with `kind === 'header'` and `headerCoversCrop(e.crop_scope ?? [], stand.cropId)` (or remove the redundant check and rely on the earlier validation).
+
+**Regression scenarios.**
+- *Positive:* a tractor id passed as `headerId` is refused (`IMPLEMENT_INCOMPATIBLE`).
+- *Negative:* a genuinely matching header is accepted; a genuine mismatch without `mismatchOverride` is still refused, and with the override still priced.
+
+---
+
+## C32-F5 — Low — Observation gaps for rock trap and the harvest window
+
+**Finding.** `get_machinery_status` publishes `combineSettings` and calibration but not `rockTrap`; `get_field_status` does not publish the `assessWorkWindow` harvest verdict (it is only on `get_field_microclimate` and `manage_work_windows`), so the persona must call a second tool to see whether the field is workable today.
+
+**Sources.** `src/farmbench/tools/registry/machinery.ts:645-820`; `src/farmbench/tools/registry/observability.ts:504-1240`, `:2548`; `src/farmbench/engine/work-windows.ts:189`, `:374`.
+
+**Fix.** Add `rockTrap` to the machinery row; add a `workWindow.harvest` summary (status/code/enablingTool) to each `get_field_status` row using the same `assessWorkWindow` authority.
+
+**Regression scenarios.**
+- *Positive:* a field on a smoke-restricted day shows `workWindow.harvest.status = 'closed'` with `enablingTool: manage_work_windows` without a second call.
+- *Negative:* neutral/no-seam state reads as open; machinery status without a rock trap renders `null` rather than absent.
+
+---
+
+## Ranking summary
+
+| ID | Severity | Category | Fix owner (file) |
+|---|---|---|---|
+| C32-F1 | High | dead rock-trap capability | `machinery-configure.ts`, `machinery.ts` (status), `input-schema-fallbacks.ts` |
+| C32-R2 | Medium | penalty-only tuning, no speed trade-off | `harvest.ts`, `registry-work-orders.ts` |
+| C32-F2 | Medium | queued order skips work-window revalidation | `scheduler/index.ts`, `registry-work-order-activation.ts` |
+| C32-F3 | Low | schema/handler parity | `input-schema-fallbacks.ts` / `machinery-configure.ts` |
+| C32-R1 | Low | duplicate/divergent Night loss model | `machinery-system.ts` |
+| C32-F4 | Low | tautological header check | `registry-work-order-harvest.ts` |
+| C32-F5 | Low | observation gaps | `machinery.ts`, `observability.ts` |
+

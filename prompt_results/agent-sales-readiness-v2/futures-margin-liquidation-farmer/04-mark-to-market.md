@@ -1,82 +1,36 @@
-# Stage 4 — Mark-to-market
+# 04 — Mark-to-market
 
 Does `futuresSettlementEntries` post a real P&L entry each night from the live close?
 
-## What the docs promise
-
-`lat.md/finance.md` (line 33): `nightlyPositionMarks` reports one
-`{positionId, pnlCents, marginBalanceCents, marginFloorCents}` row per futures and open
-option position; `markFuturesToMarket` and `markOptionsToMarket` persist the same P&L and
-maintenance floor, "so the nightly mark reconciles to the single close or expiry posting
-instead of double-counting it". `lat.md/events-markets.md`: a losing hedge posts a
-balanced ledger entry instead of an exception; futures are cash-settled at expiry.
-
-## What the code does
-
-`src/farmbench/engine/market-system.ts#markFuturesToMarket` (lines 1963–1985) writes
-`markCents`, `unrealizedCents`, `marginFloorCents`, `lastMarkYearIndex` and `lastMarkDay`
-onto each position. It posts **nothing** to the ledger and moves **no cash**.
-
-`futuresSettlementEntries` is called only at:
-
-- voluntary close: `src/farmbench/tools/registry/markets.ts#close_position` line 1333;
-- roll: `src/farmbench/tools/registry/advanced-systems.ts#roll_futures` line 1695;
-- expiry: `src/farmbench/engine/market-system.ts#settleExpiredFutures` lines 2018, 2063;
-- forced liquidation: `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance`
-  line 1402.
-
-There is no nightly call. The mark-to-market report helper
-`nightlyPositionMarks` (`market-system.ts` line 1947, built from
-`futuresPositionMarks` line 1870 and `optionPositionMarks` line 1924) has **no
-production caller**: a repo-wide search finds only `tests/unit/engine/enh-lending-desk.test.ts`.
-It is named in `lat.md/finance.md` as the nightly report but is dead outside tests.
-(See F8.)
-
-## NAV does not see the mark
-
-`src/farmbench/engine/scoring.ts#rawNavSums` reads
-`margin = futuresMarginAssetCents(state)` (line 819), i.e. the ledger `margin` balance at
-par, and `FORCED_LIQUIDATION_HAIRCUTS.margin` is `1` (line 1069). No bucket carries
-unrealized futures P&L.
-
-Seed-1 probe (1,000 bu long, entry 502c, margin 40,160c):
-
-```
-at entry 500      | nav 22564950 | margin bucket 40160 | mark 502 | unrealized 0       | equity 40160
-spot crashed to 50| nav 22564950 | margin bucket 40160 | mark 50  | unrealized -452000 | equity -411840
-```
-
-The NAV is byte-identical while the position's equity is −411,840c. A losing position can
-be kept open (by depositing margin or by choosing an expiry in the next crop year) and the
-score never sees the loss; a winning position is equally invisible until it is closed.
-The forced-liquidation basis has the same blind spot, so a bankrupt terminal state still
-counts the full margin at par.
-
 ## What works
 
-- The mark is persisted and observable (`get_futures_positions`, the
-  `marketPositions` observation slice), and it is the same `futuresMarkPriceCents`
-  authority the curve and `close_position` use.
-- Realized P&L is booked once, at close/expiry/liquidation, so there is no double count
-  between mark and settlement.
-- The mark is deterministic (same query, same day) and survives save/load.
+- The Night market funnel runs `markFuturesToMarket` at night, after `settleExpiredFutures` (`src/farmbench/engine/market-system.ts:574`-`:575`).
+- `markFuturesToMarket` (`market-system.ts:2247`) marks every open position with `futuresMarkPriceCents` (`markets.ts:754`), which uses the same term-structure quote as entry. It persists `markCents`, `unrealizedCents`, `lastMarkYearIndex` and `lastMarkDay`. A position opened and marked on the same day is flat.
+- Unrealized P&L is carried in NAV by `openPositionMarkToMarketCents` (`market-system.ts:1561`) plus the `margin` ledger asset (`futuresMarginAssetCents`), wired in `src/farmbench/engine/scoring.ts:922`-`:925`.
+- Realized P&L is posted **once** through `futuresSettlementEntries` (`market-system.ts:1257`) at voluntary close, expiry (`settleExpiredFutures`), or forced liquidation (`enforceFuturesMaintenance`). The balanced cases are covered in 06-cash-balance.
+- This matches the published design: `lat.md/finance.md` says the nightly mark reconciles to the single close/expiry posting instead of double-counting, and `markFuturesToMarket` states marks are state postings, not cash postings.
 
-## What is broken
+## Seed-1 probe evidence
 
-1. **The mark never reaches NAV.** `margin` at par ignores unrealized P&L in both
-   bases. (F3; probe above.)
-2. **`nightlyPositionMarks` is dead.** (F8.)
-3. **Unrounded readout.** `get_futures_positions` computes
-   `(mark − entry) × quantityBu` without `Math.round` (`quotes.ts` lines 697–700), while
-   every settlement path rounds; fractional bushels can make the book disagree with cash
-   by a cent. (F15.)
+- Day 5: `FUT-0-1-001` short 8,000 at 463 marked at 474 → `unrealizedCents: -88000`; `FUT-0-1-002` long 8,000 → `+88000`. No cash posting occurred for the mark.
+- The `marginFloorCents` of 227,520 vs `equityCents` 208,320 on `FUT-0-1-001` triggered the margin call while cash was unchanged by the unrealized move (day-5 cash 9,260,471c; NAV 22,050,733c).
+- `settleExpiredFutures` on day 3 settled `FUT-0-1-004` at the expiry mark: cash debit 151,200, margin credit 147,200, other income credit 4,000.
 
-## Fix
+## What is broken or missing
 
-- Either post nightly variation margin (debit/credit `margin` against `marketing` or
-  `other_income`) so `margin` equals equity, or add a signed `futuresUnrealizedCents`
-  NAV bucket fed by `nightlyPositionMarks` and apply it in both holding and forced
-  bases. The smallest correct fix for scoring is the signed bucket.
-- Give `nightlyPositionMarks` a real consumer (observation, `get_nav_breakdown`, or the
-  score card) or delete it and fix the doc reference.
-- Round the readout with `Math.round`.
+1. **No nightly cash posting.** The prompt's literal ask ("post a real P&L entry each night from the live close") is not met: mark-to-market is a persisted state/variance, and cash is only settled once on close/expiry/liquidation. This is documented intent (cash-settled at close), and NAV is correct, so it is a design choice rather than an economic gap — but a downstream agent that expects daily variation-margin cash can see a large unrealized loss with cash untouched until close.
+2. **`nightlyPositionMarks` has no live caller.** It is published in `lat.md/finance.md` and implemented at `market-system.ts:2231`, but the only callers are unit tests; observation and `get_futures_positions` recompute the same values independently.
+3. **The observation slice that carries the nightly mark is pruned** (F-03), so the `unrealizedCents` persisted by `markFuturesToMarket` is invisible in the default `get_observation` response.
+
+## Fixes
+
+- Keep the close-only cash model (it matches the docs) but state it explicitly in `buy_futures`/`get_futures_positions` descriptions ("unrealized P&L is mark-to-market in NAV, cash settles at close/expiry").
+- Wire `nightlyPositionMarks` into the observation slice (budgeted) or delete the dead helper.
+- Fix the `marketPositions` budget prune (F-03) so the persisted mark actually reaches the agent.
+
+## Evidence
+
+- Source: `src/farmbench/engine/market-system.ts#markFuturesToMarket`, `#futuresPositionMarks`, `#nightlyPositionMarks`, `#openPositionMarkToMarketCents`; `src/farmbench/engine/scoring.ts` (margin bucket); `src/farmbench/engine/markets.ts#futuresMarkPriceCents`.
+- Probe: day 4-6 snapshots in [probes/probe-futures-margin.seed1.out](probes/probe-futures-margin.seed1.out); `AFTER_NIGHT_DAY3_EXPIRY`.
+- Docs: `lat.md/finance.md` (nightly mark), `lat.md/events-markets.md#Contracts and futures`.
+

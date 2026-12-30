@@ -1,0 +1,319 @@
+{
+  "seed": "1",
+  "saleBelowReserve": {
+    "code": "AUCTION_CLOSED",
+    "data": {
+      "auctionId": "auction_crp_ready_sale",
+      "opensDay": 120,
+      "closesDay": 135
+    },
+    "stateUnchanged": true
+  },
+  "rentWin": {
+    "code": "OK",
+    "data": {
+      "auctionId": "auction_hill_quarter_rent",
+      "parcelId": "hill_quarter_160",
+      "kind": "rent",
+      "leaseId": "LEASE-1",
+      "fieldId": "F-002",
+      "acres": 160,
+      "annualRentCents": 4320000,
+      "annualRentCentsPerAcre": 27000,
+      "firstInstallmentCents": 2160000,
+      "cashPortionCents": 2160000,
+      "payablePortionCents": 0,
+      "installmentOnceKey": "settlement:lease-auction-first:LEASE-1:0",
+      "installmentDays": [
+        1,
+        215
+      ],
+      "bidCents": 27000,
+      "bidUnit": "cents_per_acre",
+      "commodityCycleIndex": 1,
+      "reserveCents": 24500,
+      "gateReserveSource": "engine_soil_cycle",
+      "engineQuoteCentsPerAcre": 8922,
+      "bidSource": "first_price_sealed_bid",
+      "ignoredArgs": [],
+      "won": true,
+      "reason": "WON",
+      "reserveCentsPerAcre": 24500,
+      "agentBidCentsPerAcre": 27000,
+      "clearingBidCentsPerAcre": 27000,
+      "topNeighbourId": "neighbour-hansen",
+      "topNeighbourBidCentsPerAcre": 26563,
+      "bids": [
+        {
+          "neighbourId": "neighbour-hansen",
+          "bidCentsPerAcre": 26563
+        },
+        {
+          "neighbourId": "neighbour-orchard",
+          "bidCentsPerAcre": 24860
+        }
+      ]
+    },
+    "before": {
+      "cashCents": 10000000,
+      "parcelCount": 1,
+      "fieldCount": 1,
+      "leaseCount": 1,
+      "nav": {
+        "cash": 10000000,
+        "inventory": 308000,
+        "machinery": 5130000,
+        "structures": 9659882,
+        "livestock": 48000,
+        "apiary": 0,
+        "weanedHeadPremium": 0,
+        "growingCrops": 0,
+        "perennialStands": 0,
+        "land": 0,
+        "receivables": 0,
+        "prepaidExpenses": 0,
+        "coopEquity": 0,
+        "automationAssets": 0,
+        "sensors": 0,
+        "waterRights": 0,
+        "margin": 0,
+        "ecosystemCredits": 0,
+        "ecosystemCreditsNavCents": 0,
+        "environmentalQuality": -2900182,
+        "certificationNavCents": 0,
+        "infrastructureAssetNavCents": 665000,
+        "manureFacilityNavCents": 0,
+        "fieldTileNavCents": 0,
+        "npcCapacityAdjustmentCents": 0,
+        "complianceLiabilityNavCents": 0,
+        "landEnterpriseReceivable": 0,
+        "leaseRentLiability": 0,
+        "termLoanDebt": 0,
+        "debt": 0,
+        "obligations": 0,
+        "total": 22245700
+      }
+    },
+    "after": {
+      "cashCents": 7840000,
+      "parcelCount": 2,
+      "fieldCount": 2,
+      "leaseCount": 2,
+      "nav": {
+        "cash": 7840000,
+        "inventory": 308000,
+        "machinery": 5130000,
+        "structures": 9659882,
+        "livestock": 48000,
+        "apiary": 0,
+        "weanedHeadPremium": 0,
+        "growingCrops": 0,
+        "perennialStands": 0,
+        "land": 0,
+        "receivables": 0,
+        "prepaidExpenses": 0,
+        "coopEquity": 0,
+        "automationAssets": 0,
+        "sensors": 0,
+        "waterRights": 0,
+        "margin": 0,
+        "ecosystemCredits": 0,
+        "ecosystemCreditsNavCents": 0,
+        "environmentalQuality": -3417515,
+        "certificationNavCents": 0,
+        "infrastructureAssetNavCents": 665000,
+        "manureFacilityNavCents": 0,
+        "fieldTileNavCents": 0,
+        "npcCapacityAdjustmentCents": 0,
+        "complianceLiabilityNavCents": 0,
+        "landEnterpriseReceivable": 0,
+        "leaseRentLiability": 0,
+        "termLoanDebt": 0,
+        "debt": 0,
+        "obligations": 0,
+        "total": 19568367
+      }
+    },
+    "lease": {
+      "leaseId": "LEASE-1",
+      "acres": 160,
+      "annualRentCents": 4320000,
+      "installments": [
+        2160000,
+        2160000
+      ],
+      "noticeDay": 185,
+      "renewalDay": 185,
+      "terminated": false,
+      "structure": "fixed",
+      "parcelId": "hill_quarter_160",
+      "source": "auction",
+      "commodityCycleIndex": 1
+    },
+    "parcel": {
+      "parcelId": "hill_quarter_160",
+      "acres": 160,
+      "soilClass": "C",
+      "tenure": "leased",
+      "annualRentCents": 4320000
+    },
+    "marker": [
+      "lease_auction_installment:LEASE-1:0"
+    ]
+  },
+  "saleWin": {
+    "code": "OK",
+    "winningBid": 6963040,
+    "topNeighbourBidTotal": 6963040,
+    "data": {
+      "auctionId": "auction_crp_ready_sale",
+      "parcelId": "crp_ready_strip_35",
+      "kind": "sale",
+      "fieldId": "F-002",
+      "acres": 35,
+      "priceCents": 6963040,
+      "closingCostsCents": 139261,
+      "totalCents": 7102301,
+      "marketValueCents": 6426000,
+      "bidCents": 6963040,
+      "bidUnit": "total_cents",
+      "commodityCycleIndex": 1,
+      "reserveCents": 6300000,
+      "gateReserveSource": "catalog_reserve",
+      "engineQuoteCentsPerAcre": 4723,
+      "bidSource": "first_price_sealed_bid",
+      "cashAfterCents": 2897699,
+      "maxBidCents": 9803921,
+      "ignoredArgs": [],
+      "won": true,
+      "reason": "WON",
+      "reserveCentsPerAcre": 180000,
+      "agentBidCentsPerAcre": 6963040,
+      "clearingBidCentsPerAcre": 6963040,
+      "topNeighbourId": "neighbour-hansen",
+      "topNeighbourBidCentsPerAcre": 6963037,
+      "bids": [
+        {
+          "neighbourId": "neighbour-hansen",
+          "bidCentsPerAcre": 6963037
+        },
+        {
+          "neighbourId": "neighbour-orchard",
+          "bidCentsPerAcre": 6516606
+        }
+      ]
+    },
+    "before": {
+      "cashCents": 10000000,
+      "parcelCount": 1,
+      "fieldCount": 1,
+      "nav": {
+        "cash": 10000000,
+        "inventory": 308000,
+        "machinery": 5130000,
+        "structures": 9659882,
+        "livestock": 48000,
+        "apiary": 0,
+        "weanedHeadPremium": 0,
+        "growingCrops": 0,
+        "perennialStands": 0,
+        "land": 0,
+        "receivables": 0,
+        "prepaidExpenses": 0,
+        "coopEquity": 0,
+        "automationAssets": 0,
+        "sensors": 0,
+        "waterRights": 0,
+        "margin": 0,
+        "ecosystemCredits": 0,
+        "ecosystemCreditsNavCents": 0,
+        "environmentalQuality": -2900182,
+        "certificationNavCents": 0,
+        "infrastructureAssetNavCents": 665000,
+        "manureFacilityNavCents": 0,
+        "fieldTileNavCents": 0,
+        "npcCapacityAdjustmentCents": 0,
+        "complianceLiabilityNavCents": 0,
+        "landEnterpriseReceivable": 0,
+        "leaseRentLiability": 54000,
+        "termLoanDebt": 0,
+        "debt": 0,
+        "obligations": 54000,
+        "total": 22191700
+      }
+    },
+    "after": {
+      "cashCents": 2897699,
+      "parcelCount": 2,
+      "fieldCount": 2,
+      "nav": {
+        "cash": 2897699,
+        "inventory": 308000,
+        "machinery": 5130000,
+        "structures": 9659882,
+        "livestock": 48000,
+        "apiary": 0,
+        "weanedHeadPremium": 0,
+        "growingCrops": 0,
+        "perennialStands": 0,
+        "land": 6426000,
+        "receivables": 0,
+        "prepaidExpenses": 0,
+        "coopEquity": 0,
+        "automationAssets": 0,
+        "sensors": 0,
+        "waterRights": 0,
+        "margin": 0,
+        "ecosystemCredits": 0,
+        "ecosystemCreditsNavCents": 0,
+        "environmentalQuality": -3022129,
+        "certificationNavCents": 0,
+        "infrastructureAssetNavCents": 665000,
+        "manureFacilityNavCents": 0,
+        "fieldTileNavCents": 0,
+        "npcCapacityAdjustmentCents": 0,
+        "complianceLiabilityNavCents": 0,
+        "landEnterpriseReceivable": 0,
+        "leaseRentLiability": 54000,
+        "termLoanDebt": 0,
+        "debt": 0,
+        "obligations": 54000,
+        "total": 21393452
+      }
+    },
+    "parcel": {
+      "parcelId": "crp_ready_strip_35",
+      "acres": 35,
+      "soilClass": "C",
+      "tenure": "owned",
+      "annualRentCents": null,
+      "marketValueCents": 6426000
+    }
+  },
+  "observationAfterWin": {
+    "landAuctions": null,
+    "auctionsDropped": null,
+    "assetSalesParcels": [
+      {
+        "parcelId": "crp_ready_strip_35",
+        "acres": 35,
+        "quoteCents": 6426000,
+        "basisCents": 6426000,
+        "netCashCents": 6297480,
+        "enablingTool": "sell_land"
+      }
+    ]
+  },
+  "repeatDeterminism": {
+    "sameCode": true,
+    "sameData": true,
+    "sameCash": true
+  },
+  "repeatBid": {
+    "code": "AUCTION_CLOSED",
+    "data": {
+      "auctionId": "auction_hill_quarter_rent",
+      "status": "won"
+    }
+  }
+}

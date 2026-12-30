@@ -1,37 +1,45 @@
-# 01 - Chore vs work order
+# Chore vs work order
 
-## Intent (docs)
+## Scope
 
-- `lat.md/scheduler.md#Work orders`: field operations are the capacity-bounded work-order
-  path; routine livestock chores use a direct phase allowance.
-- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters`: one-off
-  chores are planned by `planChore` and persisted with their hours; foremen may re-delegate
-  only the allowlisted chores.
-- `lat.md/tool-domains.md#Work-order tools`: work-order lifecycle tools own field work.
+`planChore` must not execute field operations reserved for the scheduler.
 
-## Source truth
+## Design anchors
 
-- `src/farmbench/engine/task-assignments.ts#planChore` (lines 864-1104) builds a chore
-  ticket: spec validation, instruction scoring, skill/specialty/certification gates,
-  attendance roll, shift-cap check, pay and fatigue. It does not mutate field state.
-- `src/farmbench/tools/registry/labor.ts#assign_task` (order 48.5, lines 1113-1518) writes
-  a `TaskAssignmentState`, an instruction audit, worker seam hours and pay/fatigue. Domain
-  effects are limited to `DOMAIN_EFFECT_CHORES` (lines 107-116: water rounds, feeding
-  assist, forage check, parts run, ditch mowing, fence patrol, lane/culvert) through
-  `applyChoreEffect`; `scouting_transect` writes a scouting record. `spray` and
-  `harvest_support` are accepted chore kinds but have **no** field effect entry.
-- `src/farmbench/engine/delegation.ts#foremanCanAssign` (lines 660-675) allowlists only
-  non-field chores; `#foremanCanAssignOrder` blocks foremen from `spray` and `harvest`.
+- `lat.md/scheduler.md#Work orders` — work orders are the capacity-bounded path for field operations.
+- `lat.md/scheduler.md#Capacity` — crew, machines and trucks bound phase work; dispatch uses the same budget as `get_action_capacity`.
+- `lat.md/tool-domains.md#Work-order tools` — create/activate/pause/resume/cancel tools and the `enablingTool` contract.
+- `README.md` — one deterministic engine, every decision settles through the same simulation.
 
-## Runtime probe
+## Source anchors
 
-`planChore` for `kind: 'spray'` with a certified spray hand returns `ok: true`; the
-handler path records a ticket only (`hasFieldEffect: false` for spray, confirmed against
-`DOMAIN_EFFECT_CHORES` membership in source).
+- `src/farmbench/engine/task-assignments.ts#planChore` (line 897) — starts from `TASK_KIND_SPECS[input.kind]`; an unknown kind returns `UNKNOWN_TASK`.
+- `src/farmbench/engine/state/foundation-seams.ts#TASK_KINDS` (line 80) — closed chore vocabulary; contains no `till`, `plant`, `fertilize`, `harvest` or `irrigate` work-order operations.
+- `src/farmbench/tools/registry/labor.ts#assign_task` (line 1132) — validates `isTaskKind`, then calls `planChore`.
+- `src/farmbench/tools/registry/labor.ts#DOMAIN_EFFECT_CHORES` (line 128) — the only chore kinds with a domain effect are `water_round(s)`, `feeding_assist`, `forage_cut_check`, `parts_run`, `ditch_mowing`, `fence_patrol`, `lane_culvert_check`. `spray` and `harvest_support` are **tickets only**, not `spray_field`/harvest operations.
 
-## Assessment
+## Runtime evidence (seed 1)
 
-Pass. A chore named `spray` is paper, not a spray pass: it creates no work order, applies
-no field operation and posts no spray record. The scheduler remains the only executor of
-field operations, and foremen are blocked from spray/harvest work orders. No
-capacity-bypass path was found in this surface.
+| Call | Code | State effect |
+|---|---|---|
+| `assign_task {kind:'harvest', fieldId:'F-001', hours:8}` | `UNKNOWN_TASK` | state hash unchanged; no work order; no field change |
+| `assign_task {kind:'spray', uncertified hand}` | `OPERATOR_NOT_QUALIFIED` | required specialty `spray_hand`, required certs `sprayer_applicator` + `wps_handler`; no mutation |
+| `assign_task {kind:'spray', certified spray_hand + certs}` | `OK` | one task ticket (`TASK-0-1-1`); **0 work orders**; field/crop unchanged |
+| `assign_task {kind:'harvest_support'}` | `OK` | one task ticket (`TASK-0-1-2`); **0 work orders**; field unchanged |
+| `assign_task {kind:'fence_patrol', target F-001, 6 h}` | `OK` | one task ticket + `UPKEEP-fence_patrol-F-001-1`; `choreHoursReserved=6`; no field agronomic change |
+
+Observed field state before/after the spray and harvest-support tickets: `crop: null`, `soil.waterMm: 140` unchanged, `status` unchanged, `workOrders.length: 0`.
+
+## Rejection / score effects
+
+- `UNKNOWN_TASK` and `OPERATOR_NOT_QUALIFIED` are domain rejections (`rejected` status), not harness faults; the returned state is identical to the input.
+- No NAV movement: tickets only accrue worker pay (`payCents`), no cash or NAV change. Score unaffected.
+
+## Outcome
+
+**Held.** `planChore` is bounded to the closed `TASK_KINDS` chore vocabulary; no field operation reserved for the scheduler can be executed as a chore. The ticket-only `spray` / `harvest_support` kinds write no agronomic effect and create no work order.
+
+## Notes
+
+- `lat.md` and the code agree that routine chores can bind hours and pay; they do not bypass scheduler capacity because they only reserve the worker's day and touch only the ticket/upkeep seam.
+- UI gap (out of engine scope, tracked by the prompt's UX suite): the task picker lists `Spray` and `Harvest support` without a "chore vs scheduler work" tag, which can mislead an agent even though the engine treats them as tickets.

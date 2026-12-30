@@ -1,29 +1,57 @@
 # Stage 7 — Spoilage and lineage
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c, 40-acre base field, two zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged.
+## Scope
 
-**Stage verdict: Partially functional (source-verified; runtime not re-probed).** Finished-good lineage is persisted on the batch (`sourceLotId`) and on the lot (`processedFromLotId`), `finishedGoodSaleGate` blocks spoiled/untraceable goods and inherited withdrawals, and spoiled batches cannot be re-sold or haircut twice. Two defects remain: the production chain-audit row is forced to `missing` because its evidence rule is work-order-based (VA-08), and `get_lot_provenance` loses the raw stem lot after a full-consumption batch (VA-10).
+`record_chain_audit`, `sample_lot` and `get_lot_provenance`; verify finished-good lineage reaches a
+raw stem lot, spoilage is observable, and a spoiled batch cannot be re-sold or haircut twice.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `record_chain_audit` (`chainId`, `dutyId`, `status`, `evidenceTool?`, `note?`); `get_chain_audit`; `get_lot_provenance` (`lotId`/`lot_id` optional); `sample_lot`; `get_food_safety_status` | `foundation.ts` 197/251; `quotes.ts#getLotProvenance` 613–668; `markets-specialty.ts#sample_lot` 621; phase `*` for reads; no domain gate | Engine `processValueAddedBatch` also calls `recordChainAudit` internally (1109–1164) | `recordChainAudit` upserts a dated `ChainAuditRecordState` row; `getLotProvenance` is pure | Night notices from `advanceProcessingNight` | `state.chainAudit.records` bounded by `MAX_CHAIN_AUDIT_RECORDS`; `assertAdvancedSystemsState` covers chain audit; batch `sourceLotId`, lot `processedFromLotId` | `get_lot_provenance` returns `traceable`, `provenanceLotId`, `sourceLotId`, raw-bunch block; `get_chain_audit` returns rows/summary/`traceable` | n/a (read path) | `engine/chain-audit.ts#recordChainAudit` (117), `#chainAuditReport` (41); `registry/quotes.ts#getLotProvenance` (613–668) | source-verified | Pass |
-| Reachable | `record_chain_audit` validates `chainId`/`dutyId` against `LIFECYCLE_CHAINS` and `evidenceTool` against `duty.toolNames`; invalid input returns unchanged state (127–137) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `chain-audit.ts#recordChainAudit` (127–137); `lifecycle-chains.ts#VALUE_ADDED_CHAIN` (360–411) | source-verified | Pass |
-| Executed — lineage to raw stem lot | `processValueAddedBatch` sets `batch.sourceLotId = source.id` and lot `processedFromLotId = source.id` (1065, 1129); `getLotProvenance` resolves the raw lot by searching `state.inventory` (628–634) | n/a | n/a | n/a | n/a | **Defect (VA-10):** `consumeInventoryQuantity` deletes a fully consumed raw lot (storage-logistics.ts:891–892), so the readout falls back to `seedLotId`/null and the raw bunch block disappears | n/a | n/a | `quotes.ts#getLotProvenance` (628–659); `storage-logistics.ts#consumeInventoryQuantity` (891); `value-added-processing.ts#processValueAddedBatch` (1065, 1129) | source-verified | **Fail (VA-10)** |
-| Executed — chain audit | **Defect (VA-08):** `processValueAddedBatch` records status `'complete'`, but `recordChainAudit#dutyEvidenceFor` requires a completed work order whose operation matches the duty or its `toolNames` (chain-audit.ts:109–113). Value-added batches are synchronous; there is no such work order, so the status is forced to `'missing'` (139–146) | n/a | n/a | `VALUE_ADDED_PRODUCTION_DUTY_ID = 'cleanout'` (`lifecycle-chains.ts:418`) | n/a | `chainAuditReport(...).traceable` stays false for the value-added chain forever | n/a | n/a | `value-added-processing.ts#processValueAddedBatch` (1109–1164); `chain-audit.ts#dutyEvidenceFor` (100–114), `#recordChainAudit` (138–146); `lifecycle-chains.ts#VALUE_ADDED_PRODUCTION_DUTY_ID` | source-verified | **Fail (VA-08)** |
-| Effective — spoilage visible / no double haircut | `valueAddedAlerts` publishes spoilage once per seam with stable id `value_added:spoilage`; `advanceProcessingNight` skips `batch.spoiled === true`; disposal requires `spoiled === true` | n/a | n/a | n/a | Night gating at `labor-system.ts:533` | n/a | `get_value_added_status` marks spoiled lots with `enablingTool: 'dispose_expired_finished_good'` (280–285) | Write-down posted once at expiry; disposal once-keyed at `value-added-expired-disposal:<lotId>` | `observe-alerts.ts#valueAddedAlerts` (2240–2270); `value-added-processing.ts#advanceProcessingNight` (1206–1278), `#disposeExpiredFinishedGood` (1324–1355) | source-verified | Pass |
-| Effective — no re-sale after spoilage | `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` for spoiled batches or `now >= produced + shelfLifeDays` (631–640); applied in `sell_product`, `sell_direct`, specialty; `sellSpotLot` additionally gates graded lots | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#finishedGoodSaleGate` (625–666); `markets.ts:239–250`; `market-channels.ts:876–894`; `markets-specialty.ts:962–979` | source-verified | Pass at live outlets (sell_spot gap VA-07) |
-| Effective — traceability | `traceabilityComplete(lot)` accepts `processedFromLotId` as an origin (food-safety.ts:444–453); `finishedGoodSaleGate` returns `TRACEABILITY_INCOMPLETE` when batch or `processedFromLotId` is missing (641–643) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `food-safety.ts#traceabilityComplete` (432–455); `value-added-processing.ts#finishedGoodSaleGate` (641–643) | source-verified | Pass |
-| Settled / durable | `postOnceKeyedLedgerEntry` key `value-added-expired-disposal:<lotId>` prevents a second charge; write-down is cash-neutral `losses`/`inventory` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#disposeExpiredFinishedGood` (1348–1355); `ledger.ts#postOnceKeyedLedgerEntry` | source-verified | Pass |
-| Repeatable / economical | A second batch from another raw lot is independent; a spoiled batch releases its capacity slot only after disposal | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#activeProcessingBatches` (721–731), `#disposeExpiredFinishedGood` (1365–1374) | source-verified | Pass |
+| Step | Public tool / action | Schema / registration | Availability | Handler → engine | Persisted state + invariant | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Chain audit record | `record_chain_audit` (order 138.5, `chains`) | `chainId`, `dutyId`, `status`, `evidenceTool`, `note` | no `available` predicate | `recordChainAudit` validates against `LIFECYCLE_CHAINS`; `complete` only when duty evidence exists; `waived` needs a note; dedupes per year/day/duty | `chainAudit.records`; `traceable` when all duties complete | `get_chain_audit` rows; `get_observation` alert fan-in | none | `src/farmbench/engine/chain-audit.ts:165`, `src/farmbench/tools/registry/foundation.ts:262`, `src/farmbench/engine/lifecycle-chains.ts:360` | `source-verified` |
+| Automatic audit evidence | writing a batch via `process_value_added_batch` | — | — | calls `recordChainAudit({chainId:'value-added', dutyId:'cleanout', status:'complete', evidenceTool:'process_value_added_batch'})` | one row per year/day/duty (`AUD-...`) | `get_chain_audit` | none | `src/farmbench/engine/value-added-processing.ts:1220-1240` | `source-verified` |
+| Lot lineage read | `get_lot_provenance` (order 74.9, `markets`, phase `*`, readOnly) | generated schema (lot id / product) | always | `getLotProvenance` resolves `processedFromLotId` to the raw lot and returns `rawBunchLotId` / `rawBunch` (with `traceabilityLotId` and `flowerQuality`) plus `traceable` and `provenanceLotId` | reads persisted `processedFromLotId` and `traceabilityComplete` | this tool is the lineage readout | n/a | `src/farmbench/tools/registry/quotes.ts:654`, `src/farmbench/engine/food-safety.ts:463` | `source-verified` |
+| Sampling | `sample_lot` (order 31.7, `markets`, `M/A/E`) | `lotId` + contract/programme | — | `deriveIdentityRecord` + `specialtyIdentityGates`; requires a known specialty programme | writes `specialtyIdentity` to lot (and field when derivable) | returns `identity`, `gates`, `failed` | none | `src/farmbench/tools/registry/markets-specialty.ts:632` | `source-verified` |
+| Spoilage observable | `get_value_added_status`, `get_observation` | phase `*` | always | reads `batch.spoiled`, `effectiveShelfLifeDays`, expiry ordinal | `spoiled` set once by `advanceProcessingNight`; `valueCents` reduced | `valueAddedAlerts` spoilage alert + pending-expiry alerts | write-down posted | `value-added-processing.ts:1299`, `observe-alerts.ts:2540` | `source-verified` |
+| No double haircut | Night + sale gate | — | — | `expired` filter excludes `batch.spoiled === true`; a spoiled lot's `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` | haircut once, sale blocked afterwards | status `spoilageSharePct: 60` | `losses`/`inventory` once | `value-added-processing.ts:1306-1320`, `:667` | `source-verified` |
+| No re-sale | `sell_product`, `sell_direct`, `donate` | — | — | all call `finishedGoodSaleGate` → `EXPIRED_PRODUCT` / `TRACEABILITY_INCOMPLETE` | spoiled/untraceable cannot settle | refusal code + `settlementCents: 0` | zero cash | `market-channels.ts:916`, `markets.ts:255`, `community.ts:432` | `source-verified` |
+| Disposal frees batch | `dispose_expired_finished_good` | `lotId` | `M/A/E` | `disposeExpiredFinishedGood` → once-keyed `value-added-expired-disposal:<lotId>`; removes lot and batch | batch removed; `batchSequence` high-water retained | `OK` data `writtenOffCents`, `disposalCostCents` | debit `losses` / credit `inventory` + `cash` | `value-added-processing.ts:1413` | `source-verified` |
 
-## Complete trace (symbol level)
+## Lineage chain for a flower finished good (source-verified)
 
-`finishedGoodSaleGate` (`engine/value-added-processing.ts:625–666`) is the single finished-good safety gate: it refuses a non-`processed_` caller with `null`, returns `EXPIRED_PRODUCT` for a spoiled batch or a lot past `produced + shelfLifeDays`, returns `TRACEABILITY_INCOMPLETE` when the batch has no `sourceLotId` or `traceabilityComplete(lot)` is false, and returns `WITHDRAWAL_ACTIVE` for an inherited herd withdrawal. `traceabilityComplete` (`food-safety.ts:432–455`) accepts a `processedFromLotId` string as a valid origin, which is what `processValueAddedBatch` stamps (1129) `[source-verified]`.
+1. `harvest_field` → work-order completion → raw bunch lot `FL-<order>` with
+   `storageQuality.flowerQuality` and `harvestReport` (`traceabilityComplete` true).
+2. `process_value_added_batch` → output lot `VAL-LOT-<lineId>-...` with
+   `processedFromLotId = FL-<order>` and `productId = processed_bouquet|processed_wreath|processed_dried_flowers`.
+3. `get_lot_provenance` resolves `processedFromLotId` back to the raw bunch lot and exposes
+   `rawBunchLotId`/`rawBunch.flowerQuality`.
+4. The batch record carries `sourceLotId`, `sourceGrade`, `sourceValueCents`,
+   `sourceWithdrawalUntilTick` (no herd for flowers).
 
-`recordChainAudit` (`chain-audit.ts:117–191`) upserts one row per `(chainId, dutyId, yearIndex, day)`, and its `status` is *state-derived*: `dutyEvidenceFor` (100–114) scans `state.workOrders` for a completed order whose `operation` equals the duty id or appears in `duty.toolNames`. `VALUE_ADDED_CHAIN.duties[0].toolNames = ['process_value_added_batch','build_processing_line']` (`lifecycle-chains.ts:366–373`), but neither is a work-order operation — both are synchronous tools — so the engine's own `recordChainAudit(..., status:'complete')` call at `value-added-processing.ts:1109–1164` is downgraded to `'missing'` (139–146). This is VA-08 `[source-verified]`.
+## Gaps
 
-`getLotProvenance` (`registry/quotes.ts:613–668`) finds `rawBunchLot` only by `state.inventory.find(candidate => candidate.id === lot.processedFromLotId)` (628–634). `consumeInventoryQuantity` deletes a lot when `take >= lot.quantity` (`storage-logistics.ts:891–892`), and `processValueAddedBatch` fully consumes a small raw lot when its bunch count fits in the day's kg capacity (1040–1042, 1050–1054). In that case the finished lot keeps `processedFromLotId`, but the readouts `sourceLotId`, `rawBunchLotId` and the `rawBunch` block become null even though the batch still holds `sourceLotId`/`sourceProductId` (1065–1066) — VA-10 `[source-verified]`. VA-05 (the basic `processedFromLotId` resolution) remains resolved; this is a narrower edge case.
+- `sample_lot` requires a specialty programme; a plain `processed_bouquet` lot has none, so
+  `sample_lot` returns `UNKNOWN_PROGRAMME` (VA-17). The stage-7 "sample" step has no flower path.
+- `finishedGoodSaleGate` uses `batch?.sourceLotId` presence rather than the raw lot still being
+  in inventory; that is intended (the raw lot is consumed at batch time), and lineage is read from
+  the batch record.
+- `valueAddedAlerts` pending-expiry alert names `sell_direct` (see VA-11).
 
-**Not re-probed:** no chain-audit or provenance tool call was executed; call sites and data flow are source-verified only.
+## Gate assessment
+
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass for `record_chain_audit`/`get_lot_provenance`; `sample_lot` is not reachable for a non-specialty flower lot (VA-17) |
+| Executed | Not runtime-probed |
+| Effective | Pass — lineage resolves to the raw stem lot; spoilage blocks every sale outlet |
+| Observable & recoverable | Pass — spoilage is visible in status and alerts; disposal is reachable via `dispose_expired_finished_good` (after Night sets `spoiled`, VA-14) |
+| Settled & durable | Pass — write-down and disposal post once, batch removed |
+| Repeatable & economical | Not assessed — no run |

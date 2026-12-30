@@ -1,6 +1,7 @@
 /** Acceptance regressions for caller-proof manure/setback gates and graded-lot spoilage. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import {
   MANURE_PROFILES,
@@ -53,7 +54,7 @@ async function winterSession(seed: string, withVariance: boolean) {
     ...session.run,
     state: {
       ...state,
-      clock: { ...state.clock, day: 350, phase: 'morning' },
+      clock: clockAtTick((0 * 365 + 350 - 1) * 4),
       livestock: [dairyHerd()],
       fields: state.fields.map((field) => ({
         ...field,

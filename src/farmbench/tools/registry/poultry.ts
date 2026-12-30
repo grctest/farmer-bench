@@ -1,8 +1,10 @@
 /** Agent tool for the opt-in poultry lifecycle domain. */
 import {
   layerLayMultiplier,
+  layerProductionFactor,
   placeChicks,
   poultryAlerts,
+  poultryFlockObservation,
   registerPoultryCycle,
   setIncubatorEggs,
   setLayerLightProgram,
@@ -43,7 +45,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
           batchId: { type: 'string' },
           batch_id: { type: 'string' },
           eggs: { type: 'number' },
-          hours: { type: 'number' },
+          hours: { type: 'number', multipleOf: 1 },
           dry_run: { type: 'boolean' },
         },
         required: ['action'],
@@ -117,7 +119,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                   action: { const: 'light' },
                   herdId: { type: 'string' },
                   batchId: { type: 'string' },
-                  hours: { type: 'number' },
+                  hours: { type: 'number', multipleOf: 1 },
                 },
                 required: ['action', 'herdId', 'hours'],
               },
@@ -126,7 +128,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                   action: { const: 'light' },
                   herd_id: { type: 'string' },
                   batch_id: { type: 'string' },
-                  hours: { type: 'number' },
+                  hours: { type: 'number', multipleOf: 1 },
                 },
                 required: ['action', 'herd_id', 'hours'],
               },
@@ -249,6 +251,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                     id: result.data.id,
                     hours,
                     batchesUpdated: result.data.batchesUpdated ?? 1,
+                    costCents: result.data.costCents,
                   },
                 }
               : {
@@ -281,24 +284,37 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 herds: state.livestock
                   .filter((herd: HerdState) => herd.poultryCycle !== undefined)
-                  .map((herd: HerdState) => ({
-                    herdId: herd.id,
-                    head: herd.head,
-                    moltCount: herd.poultryCycle?.moltCount ?? 0,
-                    batches: (herd.poultryCycle?.batches ?? []).map(
-                      (batch) => ({
-                        id: batch.id,
-                        kind: batch.kind,
-                        phase: batch.phase,
-                        eggsSet: batch.eggsSet,
-                        hatched: batch.hatched,
-                        birdCount: batch.birdCount,
-                        photoperiodHours: batch.photoperiodHours ?? null,
-                        shellQualityPct: batch.shellQualityPct ?? null,
-                        layMultiplier: layerLayMultiplier(batch),
-                      }),
-                    ),
-                  })),
+                  .map((herd: HerdState) => {
+                    const factor = layerProductionFactor(herd, state.clock);
+                    const flock = poultryFlockObservation(herd, state.clock);
+                    return {
+                      herdId: herd.id,
+                      head: herd.head,
+                      moltCount: herd.poultryCycle?.moltCount ?? 0,
+                      layMultiplier: factor.multiplier,
+                      photoperiodHours: flock.photoperiodHours,
+                      daysToMolt: flock.daysToMolt,
+                      moltRecoveryRemaining: flock.moltRecoveryRemaining,
+                      batches: (herd.poultryCycle?.batches ?? []).map(
+                        (batch) => ({
+                          id: batch.id,
+                          kind: batch.kind,
+                          phase: batch.phase,
+                          eggsSet: batch.eggsSet,
+                          hatched: batch.hatched,
+                          birdCount: batch.birdCount,
+                          photoperiodHours: batch.photoperiodHours ?? null,
+                          shellQualityPct: batch.shellQualityPct ?? null,
+                          moltDay: batch.moltDay ?? null,
+                          layMultiplier:
+                            batch.phase === 'laying' &&
+                            batch.moltDay !== undefined
+                              ? 0.15
+                              : layerLayMultiplier(batch, state.clock),
+                        }),
+                      ),
+                    };
+                  }),
                 alerts: poultryAlerts(state).map((alert) => alert.id),
               },
             };

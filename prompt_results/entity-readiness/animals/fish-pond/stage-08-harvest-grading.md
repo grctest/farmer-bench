@@ -1,53 +1,56 @@
-# Stage 8 - Harvest execution and product grading
+# Stage 08 — Harvest execution and product grading
 
 ## Verdict
 
-**Not functional** as an end-to-end stage. The harvest handler itself is real: given an active order it mints one integer `fish` lot in pounds, grades it from persisted pond health, and prices it once at the catalog fish price times the A/B/C multiplier. But the order cannot be activated (FP-20), so the stage is unreachable through public tools. The post-harvest pond cleanup also leaves the pond's condition readout claiming 100% (FP-24) and leaves the ledger without a cost-of-goods relief (FP-32).
+**Functional at source (with the F-01 work-order timing caveat).**
+`createFishHarvestWorkOrder` builds a real harvest order, `harvestFishPond`
+requires an active order for the same pond field, writes an integer-lb `fish`
+lot with a persisted grade and clears the pond; the grade thresholds and
+multipliers are computed from persisted pond health. It does not mint fish on a
+rejected/incomplete order.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `harvest_fish_pond` order 151, `M/A/E`; schema admits `pondId`, `workOrderId`/`work_order_id` | source-verified | pass |
-| Reachable | Requires an `active` harvest order; activation is impossible (FP-20) | source-verified | **fail** |
-| Executed | `harvestFishPond` validates stocked/season/order/growth, then mints the lot | source-verified | pass (conditional) |
-| Effective | `fishGrade(healthPct)`: A >= 85, B >= 70, else C; multiplier 1.1 / 1.0 / 0.85; weight `surviving*1.5*growth/120` | source-verified | pass |
-| Observable | Tool returns `quantityLb`, `workOrderId`, `enablingTool: sell_fish`; lot carries grade | source-verified | pass |
-| Settled / durable | Lot persists in `state.inventory`; order set `complete`; no ledger posting at harvest | source-verified | partial |
-| Rollback | Every refusal returns `{ok:false}` with no state; the registry returns the original state | source-verified | pass |
+| Stage requirement | Public tool / action & schema | Registration & availability | Handler | Mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol |
+|---|---|---|---|---|---|---|---|---|---|
+| Harvest work order | `create_fish_harvest_work_order` `pondId` | order 149.5, livestock, M/A/E | `createFishHarvestWorkOrder` | Appends `harvest` order, `fieldId=pond.fieldId`, `effectData {kind:'harvest_crop', cropId:'fish'}`, `plan` | Scheduler can progress it | `workOrders`; order status proposed | returns `QUEUED`, `workOrderId`, `activate_work_order` | — | `src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder`, `createWorkOrder` |
+| Work order prerequisite | `harvest_fish_pond` `pondId`, `work_order_id` | order 151, livestock, M/A/E | `harvestFishPond` | Rejects missing (`WORK_ORDER_REQUIRED`), non-active, wrong operation, wrong field (`WORK_ORDER_NOT_ACTIVE`) | Scheduler may mark it complete (F-01) | order marked `complete` on success | returns `OK` + `quantityLb` + `sell_fish` | no ledger posting | `harvestFishPond` |
+| Inventory integration | — | — | `harvestFishPond` | Appends `InventoryLotState { productId:'fish', unit:'lb', quantity: integer, valueCents, grade, sourcePondId }`; clears pond grow-out fields | — | inventory lot; `sourcePondId` write-only; invariants check quantities | `fishOutletRefusalAlerts`; observation | NAV inventory value | `harvestFishPond`, `InventoryLotState` |
+| Health is persisted truth | — | — | `fishGrade(pond.healthPct)` | No caller health/grade arg | — | `healthPct` persisted from Night | `PondObservation.grade` | lot value = lb × 500 × multiplier | `fishGrade`, `FISH_GRADE_HEALTH_THRESHOLDS` |
+| Grade thresholds | — | — | `A` if health ≥85, `B` if ≥70, else `C`; immature cap (`<60` growth days → C, `<120` → B) | — | — | grade persisted on lot | status/alert shows `A/B/C` and multiplier | multiplier 1.1/1.0/0.85 | `fishGrade`, `FISH_GRADE_MULTIPLIER` |
+| Weight | — | — | `round(surviving × 1.5 × min(1, growthDays/120))`; integer lb | — | — | `quantity` integer | `estimatedHarvestLb` uses the same formula | value = `quantity × 500 × multiplier` | `harvestFishPond`, `FISH_LB_PER_FINGERLING`, `FISH_GROWTH_DAYS` |
+| Rollback on rejection | — | — | Any failed check returns `{ok:false}` with the original state; no lot/inventory/ledger change | — | — | — | — | — | `harvestFishPond` |
+| Work order activation | `activate_work_order` `workOrderId`/`machineId`/`operatorId` | scheduler, M/A/E | `activateOperationWorkOrder` | Capability verdict; `fish` is in `SPECIALTY_HAND_HARVEST_CROPS` (maps to a harvest-capable catalog header; the starting fleet owns a combine and headers) | Scheduler | order status active | — | fuel/wear | `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/scheduler/machine-capability.ts` |
 
 ## Trace
 
-| Trace element | Value |
-|---|---|
-| Public tool / schema | `harvest_fish_pond` - tool-specific keys `action`, `pondId`, `workOrderId`, `work_order_id`. With no work-order id it books a proposed order and returns `QUEUED` with `enablingTool: activate_work_order` (`crop-animal-expansion.ts:584-656`). |
-| Registration / availability | `cropAnimalExpansionToolEntries`, order 151, `M/A/E`, no state predicate. |
-| Handler | `harvestFishPond` (`animal-enterprises.ts:1287-1449`). |
-| Engine mutation | Mints `InventoryLotState { id: FISH-<pond>-<year>-<day>, productId:'fish', quantity: lb, unit:'lb', valueCents, grade, sourcePondId }`; marks the work order `complete`; strips fish/growth/health/survival/care/water/ration/oxygen/disease/condition/aeration/treatment/worst-night/maturity fields from the pond. |
-| Scheduler / Night caller | The order is progressed/completed by the scheduler; `isFishHarvest` skips crop settlement (`scheduler/index.ts:2671-2679`) while `applyFieldOperationCompletion` is a no-op for harvest (`crop-operations.ts:1656-1664`). |
-| Persisted state / invariants | Lot in `inventory` (unique id, non-negative quantity/value); pond fields bounded by `invariants-extra.ts`; `sourcePondId` is validated nowhere and read nowhere. |
-| Observation / alert | `pond:*:harvest_ready` alert (`observe-alerts.ts:1958-1968`); `POND_HARVEST_READY` notice; `fishOutletRefusalAlerts` for blocked lots (`2592-2612`). |
-| Ledger / NAV | No posting at harvest. The lot enters NAV through the `inventory` bucket. The `livestock` ledger asset from stocking is not relieved (FP-32). |
-| Exact source symbols | `harvestFishPond`, `fishGrade`, `FISH_GRADE_HEALTH_THRESHOLDS`, `FISH_GRADE_MULTIPLIER(S)`, `FISH_LB_PER_FINGERLING`, `FISH_GROWTH_DAYS`, `createFishHarvestWorkOrder`. |
-| Evidence class | source-verified |
+1. `createFishHarvestWorkOrder` creates a proposed `harvest` work order with a
+   stable id (`WO-FISH-<pond>-<year>-<day>`) and returns it with
+   `workOrderStatus: 'proposed'`, enabling `activate_work_order`.
+2. Activation requires a machine/operator; the capability gate checks the
+   combine/header path. `SPECIALTY_HAND_HARVEST_CROPS` explicitly includes
+   `fish`, so a fish harvest needs an owned harvest-capable implement but no
+   scoped fish header.
+3. `harvestFishPond` checks the pond, season, order presence/operation/field/
+   status, growth > 0 and non-zero quantity. It computes surviving count,
+   `growthFactor`, integer pounds, grade (health and growth-day cap), and value.
+4. It appends the fish lot, marks the order complete and clears the pond's
+   grow-out fields; residue is stored.
+5. The grade is persisted exactly once on the lot; the pond's health/grade can
+   change later without altering that lot (inventory grade is authoritative).
+6. Rejected orders return the original state. `WORK_ORDER_NOT_ACTIVE` can occur
+   when the scheduler has already completed the order (F-01).
 
-## Grading arithmetic
+## Gaps / notes
 
-- Health 100 -> A, 85 -> A, 84 -> B, 70 -> B, 69 -> C, 30 -> C.
-- At maturity: A lot value = `qty * 500 * 1.1 = 550c/lb`; B = 500; C = 425.
-- At half growth with health 100: B (immature downgrade), value 500c/lb on half the pounds.
-- The grade is computed from `pond.healthPct` at harvest; no caller argument can set it.
-
-## Findings
-
-- **FP-20 (Critical)** - the stage is unreachable without an active order; see stage 6.
-- **FP-24 (Medium)** - the harvest cleanup removes `conditionPct`, so `fishPondStatus` immediately reports `conditionPct: 100` (`animal-enterprises.ts:409`) even when the pond structure is worn to 0. Nothing operational reads condition anyway (see stage 10), so a 0-condition pond keeps producing.
-- **FP-31 (Medium)** - `sourcePondId` is written but never read (`storage-state.ts:126-132` promises a "fish grade gate resolves the lot back to its pond"; no such gate exists).
-- **FP-32 (Medium)** - no cost-of-goods or inventory-recognition posting at harvest.
-- **FP-21 (Critical)** - `WORK_ORDER_NOT_ACTIVE` and `NO_SURVIVORS` are unregistered.
-- Note: `harvestFishPond` correctly does **not** apply `survivalPct` a second time (Night already removed deaths) - a real double-count trap that the code avoids (`animal-enterprises.ts:1330-1332`).
-
-## Proposed regressions
-
-- Positive: with an active order at day 120 health 90, the lot is 1.5 lb/survivor, grade A, and `sell_fish` pays 550c/lb.
-- Negative: harvest with a proposed order mints nothing and returns a registered refusal; two harvests of the same pond cannot both succeed.
+- **F-01 (High)** — the active-order requirement conflicts with scheduler
+  progression; a completed fish order cannot complete the harvest.
+- **F-14** — residue is written but not consumed; `sourcePondId` is written but
+  never read.
+- `createFishHarvestWorkOrder` has no stocked/ready/season guard, so an agent
+  can create an order for an immature/unstocked pond; the actual harvest still
+  refuses with the specific code.
+- Grade C is **not** refused at harvest (only at consumption if the label is
+  unsound); grade is persisted as A/B/C.
+- `fishGrade` uses `healthPct ?? 100`; an unstocked pond therefore reads grade
+  A in observation, which is cosmetic noise (no lot exists).

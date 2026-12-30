@@ -65,16 +65,16 @@ describe('calibrated weather and moisture (Plan 29 batch 4)', () => {
     ]);
   });
 
-  test('wet/dry Markov transitions are per-season and state-conditional', () => {
+  test('wet/dry Markov transitions are per-season and persistent', () => {
     expect(WET_DRY_MARKOV.MAM).toEqual({
-      wetAfterWet: 0.26,
-      wetAfterDry: 0.48,
+      wetAfterWet: 0.48,
+      wetAfterDry: 0.26,
     });
-    expect(WET_DRY_MARKOV.JJA.wetAfterWet).toBe(0.21);
-    expect(WET_DRY_MARKOV.SON.wetAfterDry).toBe(0.39);
-    expect(WET_DRY_MARKOV.DJF.wetAfterWet).toBe(0.15);
-    expect(wetProbability('MAM', true)).toBe(0.26);
-    expect(wetProbability('MAM', false)).toBe(0.48);
+    expect(WET_DRY_MARKOV.JJA.wetAfterWet).toBe(0.42);
+    expect(WET_DRY_MARKOV.SON.wetAfterDry).toBe(0.18);
+    expect(WET_DRY_MARKOV.DJF.wetAfterWet).toBe(0.35);
+    expect(wetProbability('MAM', true)).toBe(0.48);
+    expect(wetProbability('MAM', false)).toBe(0.26);
   });
 
   test('Gamma amounts use the summer/spring bands and seed-stable draws', () => {

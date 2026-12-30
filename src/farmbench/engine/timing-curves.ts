@@ -232,6 +232,7 @@ export function soilTemperatureGate(
  * Owner: timing curves; delegates to the calibrated emergence-loss curve.
  * Sync: new work must call `crustingEmergenceLossFraction` directly; the live
  * curve and its bands are not changed here.
+ * @deprecated Advisory alias only; settlement uses `crustingEmergenceLossFraction`.
  */
 export function crustingStandFactor(
   rainMmSincePlanting: number,
@@ -689,6 +690,29 @@ export function floweringHeatYieldFactor(
     throw new RangeError('heat inputs must be finite and non-negative');
   }
   if (stage !== rule.stage || maxTempC <= rule.thresholdC) return 1;
+  if (hotDays < rule.minimumHotDays) return 1;
+  const lossPerDayPct =
+    (rule.minimumLossPctPerDay + rule.maximumLossPctPerDay) / 2;
+  return Math.max(0, 1 - (lossPerDayPct / 100) * hotDays);
+}
+
+/**
+ * Recorded flowering-heat loss factor for a crop stand, independent of today's
+ * temperature. Purpose: the apiary, contract settlement and harvest reads need
+ * the cumulative anthesis-heat hit that the crop's persisted hot-day counter
+ * already encodes, without re-running the daily temperature gate.
+ */
+export function floweringHeatRecordedFactor(
+  cropId: keyof typeof FLOWERING_HEAT_RULES,
+  hotDays: number,
+): number {
+  const rule = FLOWERING_HEAT_RULES[cropId];
+  if (rule === undefined) {
+    throw new RangeError(`unknown flowering-heat crop: ${String(cropId)}`);
+  }
+  if (!Number.isFinite(hotDays) || hotDays < 0) {
+    throw new RangeError('hotDays must be finite and non-negative');
+  }
   if (hotDays < rule.minimumHotDays) return 1;
   const lossPerDayPct =
     (rule.minimumLossPctPerDay + rule.maximumLossPctPerDay) / 2;

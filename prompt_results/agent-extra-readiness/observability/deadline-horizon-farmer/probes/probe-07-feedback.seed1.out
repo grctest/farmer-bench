@@ -1,0 +1,90 @@
+{
+  "seed": "1",
+  "trace": [
+    {
+      "step": "day1 morning",
+      "day": 1,
+      "phase": "morning",
+      "deadlineIds": [
+        "lease_rent:lease-rent-home_place_40-0-1",
+        "filing:insurance_sales_closing",
+        "insurance:rma:sales_closing",
+        "lender:review:0",
+        "filing:property_tax_installment_1",
+        "labour_filing:minimum_wage_report:0",
+        "insurance:rma:dec10_cutoff"
+      ],
+      "leaseRentRows": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "daysUntil": 0,
+          "amountCents": 54000
+        }
+      ],
+      "cashCents": 10000000
+    },
+    {
+      "step": "end_phase#1 ok=true code=OK",
+      "day": 1,
+      "phase": "afternoon",
+      "deadlineIds": [
+        "lease_rent:lease-rent-home_place_40-0-1",
+        "filing:insurance_sales_closing",
+        "insurance:rma:sales_closing",
+        "lender:review:0",
+        "filing:property_tax_installment_1",
+        "labour_filing:minimum_wage_report:0",
+        "insurance:rma:dec10_cutoff"
+      ],
+      "leaseRentRows": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "daysUntil": 0,
+          "amountCents": 54000
+        }
+      ],
+      "cashCents": 10000000
+    },
+    {
+      "step": "end_phase#2 ok=true code=OK",
+      "day": 1,
+      "phase": "evening",
+      "deadlineIds": [
+        "lease_rent:lease-rent-home_place_40-0-1",
+        "filing:insurance_sales_closing",
+        "insurance:rma:sales_closing",
+        "lender:review:0",
+        "filing:property_tax_installment_1",
+        "labour_filing:minimum_wage_report:0",
+        "insurance:rma:dec10_cutoff"
+      ],
+      "leaseRentRows": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "daysUntil": 0,
+          "amountCents": 54000
+        }
+      ],
+      "cashCents": 10000000
+    },
+    {
+      "step": "end_phase#3 ok=true code=OK",
+      "day": 2,
+      "phase": "morning",
+      "deadlineIds": [
+        "filing:insurance_sales_closing",
+        "insurance:rma:sales_closing",
+        "lender:review:0",
+        "filing:property_tax_installment_1",
+        "labour_filing:minimum_wage_report:0",
+        "insurance:rma:dec10_cutoff"
+      ],
+      "leaseRentRows": [],
+      "cashCents": 9859347
+    }
+  ],
+  "ledgerLeaseKeys": [
+    "settlement:lease-rent:home_place_40:0:1"
+  ],
+  "cashAfter": 9859347
+}

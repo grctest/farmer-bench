@@ -1,125 +1,213 @@
-# Findings and fixes — `corn_header_8row` entity readiness audit
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact current source authority to change and a paired positive and negative regression scenario. All findings are **source-verified** from current files; none are runtime-probed. Prior report IDs are kept as historical leads only.
+Re-derived from the current tree on 2026-12-29. Evidence class:
+`source-verified` unless a committed test is named. No runtime probe was run.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| CH8-FLEET-RECORD | High | Open (re-verified, narrower) | A header can be bound at activation with a catalog id and no owned, delivered fleet record |
-| CH8-USED-NAV | Medium | Open (re-verified) | Used purchase mints machinery NAV ~59% below the price paid |
-| CH8-SETTINGS | Medium | Open (re-verified) | Setting windows are shared, not header-specific, and two loss formulas disagree at 8 kph |
-| CH8-LOSS-INPUT | Medium | Open (re-verified) | Lodging/wetness loss input is generated weather, not a persisted stand condition |
-| CH8-FUEL-LOAD | Low | Open | The header contributes no incremental fuel load to the combine's burn |
-| CH8-INVARIANT-GROUNDED | Low | Open | `assertStateInvariants` does not check grounded/undelivered header bindings |
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash
+or money mint), **High** (advertised capability dead, materially misleading,
+economically exploitable or major compliance gap), **Medium** (partial mechanic,
+hidden state or material agent friction), **Low** (localized
+schema/document/helper drift).
 
----
+## Ranked findings
 
-## CH8-FLEET-RECORD — header bound without an owned, delivered fleet record
+### CH-01 — High — A harvest order can bind `corn_header_8row` without owning or receiving it
 
-**Severity:** High · **Status:** Open (re-verified; the prior finding is now narrowed to the activation path).
+- **Where:** `src/farmbench/tools/registry-work-order-activation.ts`
+  (`resolveMachineBinding`, `headerArg` branch ~line 1503–1600),
+  `src/farmbench/engine/scheduler/machine-capability.ts` (~line 917–1030),
+  `src/farmbench/tools/registry-work-orders.ts` (~line 662–700) and
+  `src/farmbench/tools/registry-work-order-harvest.ts` (~line 320–420).
+- **What happens:** In `resolveMachineBinding`, the `attachmentId` branch checks
+  `state.machinery.machines` (owned, delivered, not grounded, not laid up) but
+  the `headerId` branch only resolves `catalog.equipment.machines.find(...)`.
+  So a harvest order can name `corn_header_8row` with no owned/delivered fleet
+  record. `registry-work-orders.ts` then reads the catalog `headerRow` for
+  6.1 m width / 8 kph speed, so the capacity benefit is granted too. The
+  after-the-fact checks in `machine-capability.ts` only fire when an owned
+  header record is found (`harvestHeaderMachine !== undefined`), and a missing
+  record means no header wear is charged by `workingHeaderMachineId`.
+  This is the pre-existing GH-09 caveat that remains open.
+- **Exposure:** bypasses the 2,200,000¢ / 1,155,000¢ price or 49,500¢/month
+  lease, the 7-day lead time, condition 60 wear and header breakdown. Economically
+  exploitable.
+- **Fix:** resolve `headerArg` through the owned fleet record exactly as the
+  attachment branch does (`state.machinery.machines.find(candidate =>
+  candidate.machineId === headerArg || candidate.equipmentId === headerArg)`,
+  plus `machineDelivered`/`machineGrounded`/`machineLaidUpForYear`), then read
+  the catalog row from `fleetMachine.equipmentId` for width/speed. Mirror the
+  ownership check in `registry-work-orders.ts` before using `headerRow`, and in
+  `machine-capability.ts` fail closed with `MACHINE_NOT_DELIVERED` /
+  `UNKNOWN_MACHINE` when a header id is set but no fleet record exists
+  (enabling tool `buy_machine`).
+- **Positive regression:** with the opening owned header, `harvest_crop` binds
+  and capacity uses 6.1 m / 8 kph, and the header takes wear.
+- **Negative regression:** remove the owned header (or push its `availableDay`
+  into the future) and activate a harvest with `headerId: 'corn_header_8row'`;
+  activation must refuse, leave cash/work orders unchanged, and not grant the
+  catalog capacity.
 
-**Claim.** `configure_machine` was fixed: `src/farmbench/tools/registry/machinery-configure.ts#resolveFleetBinding` (lines 46–141) requires a fleet record and refuses unknown, out-of-service, grounded, laid-up, undelivered and overdue-for-service units, and `configureMachineToolEntry` uses that binding before accepting a `headerId` (lines 288–294). But the live work-order activation path still resolves a caller-supplied `headerId` against the **catalog only**: `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding` (lines 1288, 1388–1396) does `machines?.find(entry => entry.id === headerArg)` and returns `IMPLEMENT_INCOMPATIBLE` only for an unknown catalog row, never checking `state.machinery.machines` for an owned, delivered header. `resolveMachineBinding` is called from `activateOperationWorkOrder` at line 269, so the gap is on the provider-reachable activation path. By contrast the same function's `attachmentId` branch (lines 1305–1317) *does* require a fleet record. The result: a `corn_header_8row` that was never bought or not yet delivered (7-day lead) can be bound to a harvest order, and no header machine record accrues the header breakage/wear that `src/farmbench/engine/machinery-system.ts` applies only to fleet units (`isHeaderMachine`).
+### CH-02 — Medium — Standard opening fleet blocks a second corn-header acquisition
 
-**Evidence.** Source-verified: `machinery-configure.ts#resolveFleetBinding`; `registry-work-order-activation.ts#resolveMachineBinding` lines 1288/1305–1317/1388–1396; caller at line 269; `registry-work-order-harvest.ts` header scope check at 399–438. Historical: prior report rated this High, "not re-verified"; this re-audit re-verified it and located the surviving path.
+- **Where:** `src/farmbench/tools/registry/machinery.ts`
+  `duplicateEquipmentAcquisition` (~line 600), called by `buy_machine`
+  (~line 1006) and `lease_machine` (~line 1880);
+  `src/farmbench/engine/scenario.ts` starting fleet includes `corn_header_8row`.
+- **What happens:** The standard opening scenario already includes one
+  `corn_header_8row`. The persona's buy-new (2,200,000¢), buy-used
+  (1,155,000¢) or lease (49,500¢/month) paths return `DUPLICATE_EQUIPMENT`
+  until the opening header is sold. The 7-day lead-time queue can only be
+  exercised after a sell→buy cycle.
+- **Exposure:** not a money mint; it blocks the documented acquisition path in
+  the standard opening state and misleads a naive agent into believing the
+  header cannot be bought.
+- **Fix:** either exclude the pre-stocked header from the duplicate guard for
+  headers (allowing a second header for extra capacity), or allow
+  `buy_machine`/`lease_machine` to quote and queue a replacement while the
+  opening unit remains owned, distinguishing "duplicate catalog acquisition"
+  from "sell first". Alternatively document the sell-first requirement in the
+  `buy_machine` description and enabling data.
+- **Positive regression:** after selling the opening header, `buy_machine`
+  accepts `corn_header_8row` and queues a 7-day delivery.
+- **Negative regression:** attempting to buy a second copy while one is owned
+  returns `DUPLICATE_EQUIPMENT` with no cash movement, and the message names
+  the enabling `sell_machine`.
 
-**Fix.** `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding` — for the `headerArg !== undefined` branch, resolve through the same authority as `configure_machine`: export `resolveFleetBinding` from `machinery-configure.ts` (or extract it to a shared `machinery-binding.ts`) and call it with `label: 'headerId'` before the catalog lookup, returning `binding.code`/`binding.data` on failure. Then derive `attachmentEquipmentId`/`headerRec` from `binding.machine.equipmentId` rather than the raw arg. Keep the existing `headerCoversCrop` and `checkMachineConfigure` gates below it.
+### CH-03 — Medium — `configure_machine` provider schema omits the combine-setting keys its handler reads
 
-**Regression scenarios.**
-- **Positive:** An owned, delivered, in-service `corn_header_8row` fleet record binds to a corn harvest order at activation and the order becomes runnable; the header's `switchHours` are charged.
-- **Negative:** A catalog-only `headerId=corn_header_8row` with no fleet record, or a fleet record still inside its 7-day lead, or one that is grounded/laid-up/overdue, is refused with `MACHINE_NOT_DELIVERED` / `MACHINE_OUT_OF_SERVICE` / `MACHINE_LAID_UP` / `DUE_SERVICE` and a concrete `enablingTool`, with state unchanged.
+- **Where:** `src/farmbench/tools/registry/machinery-configure.ts` (handler
+  reads `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`,
+  `sieveOpeningMm`; tool has no hand-written `inputSchema`), produced through
+  `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`;
+  `src/farmbench/tools/registry.ts` `aliasExpandedSchema`.
+- **What happens:** `findTool('configure_machine').inputSchema.properties`
+  (inspected) has `machine_id` but not `machineId`, has `headerId` but not
+  `header_id`, and has none of the five combine-setting keys. The validation
+  schema (`validationInputSchema`) does admit them (and normalises camelCase),
+  so a call that supplies them validates, but an agent reading the exposed JSON
+  schema cannot discover that `configure_machine` persists combine settings.
+- **Exposure:** discoverability / parity gap only; the per-order
+  `harvest_field` schema does document the settings.
+- **Fix:** give `configure_machine` an explicit input schema (or add a
+  handler-surface parity row) listing the combine setting keys, `machineId`,
+  `headerId`, `cropId`, `operation`, `attachmentId`, `options` and
+  `mismatchOverride`, so the exported schema matches `validationInputSchema`.
+- **Positive regression:** `exportToolSchemas()` includes
+  `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`,
+  `sieveOpeningMm`, `machineId`, `headerId` on `configure_machine`.
+- **Negative regression:** a schema-parity test fails if the declared schema
+  and `handlerArgSurfaceFor('configure_machine')` diverge.
 
----
+### CH-04 — Medium — Combine setting windows are hardcoded and the two loss paths disagree
 
-## CH8-USED-NAV — used purchase mints NAV far below its price
+- **Where:** `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`
+  (4–20 mm, 600–1200 rpm, 8 kph) used by `combineRotorLossPct`; duplicated
+  local literals in `src/farmbench/engine/harvest.ts#combineLossFromSettings`
+  (3/20 mm, 600/1200/1300 rpm, speed >7 and >10).
+- **What happens:** The windows are constants, not catalog/run-config
+  authorities, and the settlement helper and Night helper disagree. A harvest
+  at 7.5 kph is inside the published 8 kph ceiling, yet `combineLossFromSettings`
+  charges `(7.5 − 7) × 0.9 = 0.45%` rotor loss. At 3.5 mm concave one path
+  charges dockage only while the other charges a full percentage point.
+- **Exposure:** a compliant agent is penalised; results depend on which pass
+  settles the lot.
+- **Fix:** make one authority (catalog per-combine `combine_setting_windows`,
+  or a single published constant) and have both `combineRotorLossPct` and
+  `combineLossFromSettings` read it.
+- **Positive regression:** a 7.5 kph, 12 mm, 900 rpm setting yields zero rotor
+  loss from both paths.
+- **Negative regression:** one point outside the authority yields identical
+  penalties from both paths.
 
-**Severity:** Medium · **Status:** Open (re-verified arithmetic).
+### CH-05 — Medium — Lodging is derived from same-day weather, not a persisted stand condition
 
-**Claim.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` `buy_machine` mints a used header with `fullConditionValueCents = equipment.purchase_price_cents` (2,200,000c), `condition = USED_MACHINE_CONDITION` (58) and `engineHours = 2000` (lines 1162–1195), and stamps `resaleValueCents = realisticResaleValueCents(...)`. With `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (`wear = min(0.6, 2000/5000) = 0.4`, `aging = min(0.4, 2*0.05) = 0.10`, haircut `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25`): `2,200,000 × 0.58 = 1,276,000`; `× (1 − 0.4 − 0.10) = 638,000`; `× 0.75 = 478,500c`. `src/farmbench/engine/scoring.ts#collectRawSums` (line 780) sums `machine.resaleValueCents` into the machinery NAV bucket, so buying a used header for 1,155,000c credits 478,500c of machinery NAV — about 59% of the cash paid vanishes from the headline NAV at acquisition. The ledger balances (equipment debit of the full 1,155,000c at lines 1250–1266), but the machinery NAV bucket does not read that account. The current comment ("used units mint at the engine's sale-quote basis from day 0") confirms this is deliberate; the defect is that the acquisition friction is invisible in NAV rather than posted as a disclosed loss line.
+- **Where:** `src/farmbench/engine/crop-completion-harvest.ts` (~line 1098–1117),
+  `src/farmbench/engine/crop-zone-commit.ts` (~line 484–500), and the
+  `crop:lodging` alert in `src/farmbench/engine/observe-alerts.ts` (~line 1932–1958),
+  all calling `lodgingPercentFromWeather`.
+- **What happens:** The lodging percentage is recomputed from the cut day's
+  seeded weather instead of a persisted stand field. A storm three days before
+  harvest is not remembered at cut, and the pre-commit alert disappears the
+  next day. The header loss is still applied when a lodged stand is cut on the
+  same day, but the "ruined conditions" memory is not durable.
+- **Fix:** stamp a `lodgingPct` on `CropStandState` in the agronomy/weather
+  pass, decay/recover over dry days, and read that persisted field from
+  `combineLossFromSettings`, `crop-zone-commit` and `buildObservation`.
+- **Positive regression:** a wind/rain event stamps stand lodging; a harvest on
+  a following dry day still charges the persisted lodging loss.
+- **Negative regression:** an unstormed stand keeps lodging 0 across the day
+  boundary and cuts with no extra header loss.
 
-**Evidence.** Source-verified: `machinery.ts` (tools) lines 1162–1195 and 1250–1266; `engine/machinery.ts#realisticResaleValueCents` (580–595), `#USED_MACHINE_SALE_HAIRCUT_PCT` (1897); `engine/transaction-friction.ts#appraisalResaleCents` (122–137); `engine/scoring.ts#collectRawSums` (780–783). Historical: prior report had this as Medium/Open; current source confirms it remains.
+### CH-06 — Low — Header load does not enter fuel burn
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` plus the `buy_machine` mint in `src/farmbench/tools/registry/machinery.ts` — either (a) add an acquisition-basis option so a freshly bought used unit's day-0 `resaleValueCents` equals the price paid and depreciation accrues only from subsequent wear/hours, or (b) if the 59% friction is intended, post an explicit `equipment_acquisition_discount` loss line equal to `pricePaid − realisticResaleValueCents` in the same `buy_machine` effect batch and expose it in the result data so NAV reconciles to cash. Do not simply change `USED_MACHINE_SALE_HAIRCUT_PCT`: it is also the resale quote authority.
+- **Where:** `src/farmbench/engine/machinery.ts#machineFuelBurnL`,
+  `machinery-system.ts` `fuelRateLPerHour` (combine `fuel_l_per_hour = 32`);
+  `equipment.json` has `fuel_l_per_hour: null` and no weight for
+  `corn_header_8row`; `machineWeightFuelUpliftPct` reads
+  `machine.configure.implementWeightKg` (absent for a header).
+- **What happens:** The combine's published rate is the only burn basis;
+  mounting a 6.1 m header cannot raise the weight/fuel uplift. The prompt's
+  "combine-plus-header load" is therefore not modelled.
+- **Fix:** add a catalog header mass/fuel-draw coefficient and fold the
+  mounted header into `machineWeightFuelUpliftPct`/burn in
+  `configure_machine`/the Night pass, or explicitly document the simplification.
+- **Positive regression:** mounting the header raises computed burn above a
+  bare combine.
+- **Negative regression:** an unmounted header raises nothing.
 
-**Regression scenarios.**
-- **Positive:** Buy a used `corn_header_8row` for 1,155,000c and immediately `sell_machine`; the cash delta and NAV delta reconcile exactly once and the acquisition discount is visible in the receipt (under option (b)).
-- **Negative:** The used purchase must not reduce NAV by an unexplained ~676,500c; a new-vs-used NAV comparison shows only the published condition/hours/haircut basis, and a second buy/replay mints no second asset or ledger line.
+### CH-07 — Low — Prompt-named `applyStructureWeatherDamage` is not the machine storm path
 
----
+- **Where:** prompt cites
+  `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`;
+  that helper handles `state.structures` and infrastructure assets only. The
+  live header storm path is
+  `src/farmbench/engine/infrastructure-assets.ts#applyMachineStormDamage`,
+  called from `src/farmbench/engine/events.ts` (~line 1190–1198).
+- **What happens:** Functionally correct (uncovered headers lose condition and
+  NAV with a `MACHINE_STORM_DAMAGE` notice), but the prompt's named helper is
+  not the machine path.
+- **Fix:** documentation-only; reference `applyMachineStormDamage` and
+  `lay_up_machine`/`machineStormSheltered` as the machine protection seam.
+- **Positive regression:** uncovered header loses condition on storm; laid-up
+  and covered header does not.
+- **Negative regression:** a failed shed re-exposes its stored header.
 
-## CH8-SETTINGS — shared windows, no corn-header-specific settings, two disagreeing loss formulas
+### CH-08 — Low — Routine service is a Night action, not a scheduler work order; header hours clock starts late
 
-**Severity:** Medium · **Status:** Open (re-verified; includes the prompt's GH-01 caveat).
+- **Where:** `src/farmbench/tools/registry/machinery.ts#schedule_maintenance`
+  (~line 1733); `machineServiceOverdue`; Night `runScheduledMaintenance`.
+- **What happens:** `schedule_maintenance` requires the 100 h or 500 km clock
+  to be due ({condition}-band alert points to `repair_machine` instead). The
+  header starts with `engineHours: null`, and `applyMachineWear` only converts
+  it to a numeric clock after the first worked pass; the header accrues no
+  odometer (only road-haul work orders do). Consequently routine service is
+  reachable only after 100 cutting hours. It is priced and applied at the next
+  Night tick, not as a calendar-delayed work order.
+- **Fix:** either accept and document the Night-tick model, or route overdue
+  service through a `service_machine` work order with the same quote; also set
+  the opening header's service baseline so the 100 h clock is meaningful from
+  day 1.
+- **Positive regression:** a due header services at Night for the quoted cost
+  and resets the service clock.
+- **Negative regression:** a not-due header returns `SERVICE_NOT_DUE` with no
+  cash movement.
 
-**Claim.** `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` (1703–1709) is a single constant (`concave 4–20 mm`, `fan 600–1200 rpm`, `maxGroundSpeedKph 8`) shared by every header: there is no snap-roll/head-height/reel/chains window keyed to `corn_header_8row` or to corn. Worse, two live loss authorities disagree: `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` uses `src/farmbench/engine/harvest.ts#combineLossFromSettings` (354–412), whose thresholds are `concave <3 / >20`, `fan >1200 / <600 / >1300`, **speed >7 kph with `+0.9%/kph`**; while `src/farmbench/engine/machinery-system.ts#applyCombineLoss` (1498–1598) uses `src/farmbench/engine/machinery.ts#combineRotorLossPct` (1724–1750) whose speed threshold is `>8 kph` (`+1.5%/kph`). At the header's own published 8 kph rating the live work-order path charges `(8−7)×0.9 = 0.9%` rotor loss, while the machinery-system path charges 0 — an agent cannot reconcile the two from the published windows. `hasCombineLossApplied` stamps the lot so the two paths do not double-charge, but the divergence remains materially misleading. `checkMachineConfigure` correctly refuses a combine header on a non-combine (`machinery.ts` 940–954), so the mount half of stage 4 is sound.
+## Confirmed resolved (not re-reported as open)
 
-**Evidence.** Source-verified: `machinery.ts#COMBINE_SETTING_WINDOWS`, `#combineRotorLossPct`, `#crackedGrainDockPct`; `harvest.ts#combineLossFromSettings`, `#combineSettingsInBounds`; `crop-completion-harvest.ts` lines 1047–1065 and 1432–1433; `machinery-system.ts#applyCombineLoss` lines 1532–1564. Historical: prior report GH-01 "fixed setting windows, no corn-header-specific settings" — re-verified.
+- COMMON-06 (`recommendationId` in `buy_machine`) — admitted by
+  `fallbackArgKeysFor` and normalised.
+- COMMON-08 (silent lay-up no-op) — `lay_up_machine` returns explicit
+  `NO_COVERED_STORAGE`/`SHED_FAILED` and posts one 8,500¢ line.
+- Invariants at effect/tick boundaries — `assertStateInvariants` runs on
+  post-invoke state in `runner/dispatcher.ts` (~line 1660) and in `runTick`.
+- F-EQ-02 (odometer only in realism rules) — `applyMachineOdometer` runs every
+  phase from `createMachinerySystem` (~line 723).
+- Lodging pre-commit alert and 8 kph publication — `crop:lodging` alert exists
+  and `corn_header_8row` publishes `working_speed_kph: 8`.
+- GH-04 (opening NAV anchor above immediate quote) — opening fleet is stamped
+  through `withRecomputedResale`, so 700,000¢ is the same-day quote.
 
-**Fix.** `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` — make it a per-crop/per-header table keyed by `headerId`/`cropId` (e.g. a `corn_header_8row` entry with snap-roll gap, head height and concave/fan bands), expose a `settingsWindowFor(headerId, cropId)` resolver, and read it from persisted `machine.combineSettings` in both `combineRotorLossPct` and `combineLossFromSettings`. Optionally collapse the two formulas into one authority (`combineLossFromSettings`) and have `applyCombineLoss` call it, keeping the `hasCombineLossApplied` single-writer stamp.
+## Regression-test requirement
 
-**Regression scenarios.**
-- **Positive:** A corn header in its published corn window at 8 kph takes no settings loss on a calibrated combine, and an out-of-window concave/fan takes a measurable integer-bushel loss on the lot.
-- **Negative:** In-window settings stay accepted for both corn and grain headers (no false refusal), and a caller-supplied uncalibrated setting cannot be settled as calibrated because settlement reads `machine.combineSettings` plus the stamped order settings, not the caller's grade label.
-
----
-
-## CH8-LOSS-INPUT — weather-derived rather than a persisted stand condition
-
-**Severity:** Medium · **Status:** Open (re-verified; the prompt's GH-03 caveat).
-
-**Claim.** The condition model is live but its inputs are regenerated at settlement, not read from the stand the agent observed. `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` computes `lodgingPct = lodgingPercentFromWeather({ windMs, precipMm, cropId, stage: 'mature', nitrogenKgHa })` from `dailyWeather(seed, completedClock.day)` at lines 1032–1043 and passes it into `combineLossFromSettings` (1047–1059); `stoneDockage` comes from `field.stoneLoad` at 1078. `src/farmbench/engine/machinery-system.ts#applyMachineWear` and `#applyMachineColdExposure` also derive `weatherWearMultiplier`/temperature from `weatherForRunDay`. `buildObservation` publishes a pre-commit `crop:lodging` alert from the same weather helper (`src/farmbench/engine/observe-alerts.ts` 1635–1665), so the agent can see the risk, but there is no persisted `standConditionPct`/`wetness` seam tying the alert to what settlement charges; a later weather draw can change the charged loss on an already-stamped stand.
-
-**Evidence.** Source-verified: `crop-completion-harvest.ts` lines 1032–1078; `harvest.ts#combineLossFromSettings` `lodgingPct` branch (396–403); `observe-alerts.ts` 1635–1665; `engine/yield.ts#lodgingPercentFromWeather`. Historical: prior GH-03 — re-verified.
-
-**Fix.** `src/farmbench/engine/harvest.ts#combineLossFromSettings` plus `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` — stamp a persisted per-field/per-stand `lodgingPct` and `wetnessPct` at the Night/agronomy pass (or at work-order booking) and have settlement read that persisted value first, using generated weather only as a fallback for legacy stands with no stamp. Make the `crop:lodging` alert read the same persisted field so observation and settlement share one authority.
-
-**Regression scenarios.**
-- **Positive:** A persisted lodged stand raises integer bushel loss on the harvested lot and a clean stand does not; the pre-commit alert names the same persisted percentage settlement uses.
-- **Negative:** A later day's weather must not rewrite an already-settled lot — re-running settlement with different weather but the same persisted stand yields the same `combineLossApplied` lot quantity and value.
-
----
-
-## CH8-FUEL-LOAD — no incremental fuel for the mounted header
-
-**Severity:** Low · **Status:** Open.
-
-**Claim.** `src/farmbench/engine/machinery-system.ts#fuelRateLPerHour` (766–786) reads only the bound machine's catalog `fuel_l_per_hour` or a kind fallback; the `corn_header_8row` catalog row has `fuel_l_per_hour: null`, and `machineWeightFuelUpliftPct` (machinery-system.ts 1002–1018) reads only `configure.implementWeightKg`/`ballastKg`. No header width, weight or power-take-off load reaches `machineFuelBurnL`. The combine's own catalog rate may already embed a nominal header, but a wide 6.1 m header and a narrow one burn identically, so the "combine-plus-header load" claim is only partially true.
-
-**Evidence.** Source-verified: `machinery-system.ts#fuelRateLPerHour`, `#machineFuelBurnL` caller at 404–408; `machinery.ts#machineFuelBurnL` (1552–1583); `catalog/data/equipment.json` `corn_header_8row.fuel_l_per_hour = null`.
-
-**Fix.** `src/farmbench/engine/machinery-system.ts#fuelRateLPerHour` — add an explicit `headerLoadUpliftPct` derived from the bound header's catalog `working_width_m` (e.g. `(widthM − 4.5) × 0.02`, clamped) and pass it into the existing `machineFuelBurnL` uplift argument; publish the basis in the work-order result so the operator sees it.
-
-**Regression scenarios.**
-- **Positive:** The same combine harvesting with the 6.1 m corn header burns more per hour than with no header, and the ledger fuel debit matches `machineFuelBurnL`.
-- **Negative:** A caller cannot inflate burn by passing a header width label; the uplift is derived from the catalog row of an owned, delivered header only.
-
----
-
-## CH8-INVARIANT-GROUNDED — invariants do not guard header bindings
-
-**Severity:** Low · **Status:** Open.
-
-**Claim.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (work-order loop 925–969) checks that an order's `machineId` exists, that an active/reserved order binds a machine and operator, and that duplicate ids/finite resale are rejected, but it does not refuse an active/reserved order whose machine is `outOfService === true` with a future `readyTick`, nor one whose `headerId`/`effectData.headerId` names an unowned or undelivered header. Runtime gates (`resolveFleetBinding`, `scheduler/capacity.ts#machineGrounded`, `machine-capability.ts`) stop these paths before they happen, so this is a defense-in-depth gap, not a currently exploitable mint. Dispatcher post-invoke invariants do run (`src/farmbench/runner/dispatcher.ts:1620`).
-
-**Evidence.** Source-verified: `invariants.ts` 933–961 and 1356–1376; `dispatcher.ts:1620`; `scheduler/capacity.ts#machineGrounded` readers.
-
-**Fix.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — in the work-order loop, reject `(status === 'active' || status === 'reserved') && machine.outOfService === true && (machine.readyTick ?? 0) > clock.ticks`, and reject an `effectData.headerId` that has no matching owned, delivered fleet record (carried from the activation stamp). Keep the check state-derived so a repair that clears `outOfService` immediately restores validity.
-
-**Regression scenarios.**
-- **Positive:** A normal bound header order survives `assertStateInvariants` and the dispatcher commit.
-- **Negative:** An injected state with a grounded header machine still bound to an active order, or a sold header id in `effectData`, is rejected with a specific `TypeError` before cash or inventory moves.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-All below are **source-verified** in current files; historical prior-report claims are superseded.
-
-| Prior claim | Current resolution | Source |
-|---|---|---|
-| COMMON-06 — `recommendationId` absent from closed `buy_machine` schema | `fallbackArgKeysFor` admits it with snake_case alias normalization | `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` 1365–1375 |
-| COMMON-08 — lay-up a silent Night no-op | `lay_up_machine` is provider-visible with `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` codes and one 8,500c ledger line | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` 1517–1703 |
-| Invariants only at effect/tick boundaries | Post-invoke state is checked from the dispatcher | `src/farmbench/runner/dispatcher.ts:1620`; `engine/tick.ts#runTick` 116–118 |
-| F-EQ-02 — odometer live only in realism ruleset | `applyMachineOdometer` runs unconditionally on every phase in every ruleset | `src/farmbench/engine/machinery-system.ts` (odometer night pass) |
-| Lodging unobservable; 8 kph only inferred | Pre-commit `crop:lodging` alert; catalog publishes `working_speed_kph: 8` | `observe-alerts.ts` 1635–1665; `catalog/data/equipment.json` 818 |
-| GH-04 — opening NAV anchor exceeds immediate sale quote | Opening fleet stamped through `withRecomputedResale`; invariant confirms persisted resale ≤ catalog anchor | `src/farmbench/engine/scenario.ts` 587–639 |
-| CH8-COLD-CAP — no annual cap on cold-exposure loss | `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` enforced per machine-year | `machinery.ts:1609`; `machinery-system.ts#applyMachineColdExposure` 2639–2643 |
-| CH8-FLEET-RECORD (configure half) — bare attachment id accepted | `configure_machine` now routes headers through `resolveFleetBinding` | `machinery-configure.ts` 46–141, 288–294 |
+Each finding must ship with a positive and a negative scenario in the
+entity-readiness test suite. None were runtime-probed in this pass.

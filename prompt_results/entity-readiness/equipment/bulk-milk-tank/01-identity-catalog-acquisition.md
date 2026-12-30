@@ -1,39 +1,59 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Stage verdict: Fully functional** (economic caveat BT-USED-NAV tracked in `findings-and-fixes.md`).
+**Status: pass (with one acquisition defect, F-TANK-01).**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## What exists
 
-## End-to-end trace
-
-| Gate | Evidence class | Exact source / reality |
+| Claim | Source | Result |
 |---|---|---|
-| Exposed — exactly one registry entry, correct phase/domain, provider-visible, exported schema | source-verified | `tools/registry/machinery.ts#machineryToolEntries` registers `buy_machine` once at order 44 (`phase: 'M/A/E'`, `domain: 'machinery'`), `lease_machine` at 68, `sell_machine` at 1460. `tools/registry.ts#TOOL_REGISTRY` (844) sorts all groups and throws on duplicate names (908–915); `#providerVisibleTools` (968) and `#exportToolSchemas` (1157) expose the single entry. `configureToolEntries` is a re-export alias of `configureMachineToolEntry` (machinery.ts:103), not a second registration. |
-| Exposed — schema admits every handler argument/alias | source-verified | `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (1365–1375) adds `options`, `optionIds`/`option_ids`, `recommendationId`, `used` to `buy_machine`; `#fallbackArgKeysFor` merges snake aliases; `registry.ts#withRequiredArgs`/`canonicalizeProviderSchema` finalize the provider schema. COMMON-06 is resolved here — `recommendationId` is present and normalized. |
-| Reachable — catalog + tier + cash + lead | source-verified | `buy_machine` handler (registry/machinery.ts:837–1161) resolves the catalog row from `context.catalog`, applies `machineTierAllowedFor` (`engine/equipment-acquisition.ts#33`; T1 is always admitted), rejects `UNKNOWN_EQUIPMENT`/`USED_UNAVAILABLE`/`UNKNOWN_EQUIPMENT_KIND`, checks `LEAD_TIME_EXCEEDS_HORIZON` (972–985), `INSUFFICIENT_CASH` (1146) and owner-hours cap (1046). `availableToolsForState` (registry.ts:1054) admits machinery tools by phase/domain with no hidden-state prerequisite. |
-| Executed — dispatcher normalization and idempotency | source-verified | `runner/dispatcher.ts#invokeToolCore` (1084) applies `normalizeToolArgKeys` (1361) and `validateToolArgs` (1362) before `tool.invoke`; invariants run post-invoke (1620). Buy replays from `equipment_order:` marker (machinery.ts:916–957) with `idempotentReplay: true`; caller `machineId` is echoed as ignored, ids come from `nextMachineId`. |
-| Executed — engine mutation, cash once, activation after lead | source-verified | `applyEffects` posts a single balanced `equipment`/`cash` pair (machinery.ts:1250–1267); `engine/equipment-acquisition.ts#buyMachine` (48) adds the machine with `cashAlreadyPosted: true` so cash is not debited twice. `leadTimeDays = equipmentLeadTimeDays(equipment)` = 14; `availableYearIndex`/`availableDay` stamped (1157–1161, 1229–1237); `engine/machinery.ts#machineDelivered` (710) gates binding until the ordinal is reached. Used units have `leadTimeDays = 0` and mint at condition 58 / 2,000 h (1169–1171). |
-| Executed — lease is not a free permanent asset or duplicate | source-verified | `lease_machine` (registry/machinery.ts:1681+) prices 12 months from `leaseMachineCostCents` (equipment-acquisition.ts:102): month 1 now, 11 scheduled; `leased: true`, `resaleValueCents = 0` via `realisticResaleValueCents` (machinery.ts:585), `fullConditionValueCents` = 12× monthly; `repossessExpiredLeases` (machinery-system.ts:1612+) removes it at `leaseExpiryYearIndex/Day`; auction/sale refuse leased kit. Both buy and lease reject a second `equipmentId` with `DUPLICATE_EQUIPMENT` (963, 1759). |
-| Effective — 2,200,000¢ / 1,100,000¢ / 50,000¢ / 14 d | committed-artifact + source-verified | `catalog/data/equipment.json` line 973: `purchase_price_cents 2200000`, `used_price_cents 1100000`, `lease_cents_per_month 50000`, `lead_time_days 14`, `capabilities ['construct']`, `milk_capacity_l 2000`, `kind specialist`, `tier T1`. `catalog/equipment.ts#parseEquipmentCatalog` (191) rejects duplicate ids and validates operations (8–30 includes `construct`). |
-| Observable / recoverable | source-verified | Rejection codes `UNKNOWN_EQUIPMENT`, `TIER_NOT_QUALIFIED` (with `enablingTool: manage_workforce`), `INSUFFICIENT_CASH` (with `borrow_operating_line`), `DUPLICATE_EQUIPMENT` (with `sell_machine`), `LEAD_TIME_EXCEEDS_HORIZON` (with `availableDay`), `STALE_ADVICE`/`UNKNOWN_ID` for `recommendationId` (1005–1044); `NOTICE-MACHINE-DELIVERED` emitted by `engine/machinery-system.ts#applyDeliveryNotices` (2233). |
-| Settled / durable | source-verified | `engine/ledger.ts#postLedgerEntry` posts the once-balanced pair; `recordPurchaseBasis` stamps tax basis; `engine/scoring.ts` machinery NAV fold (780) reads `machine.resaleValueCents`; `engine/tick.ts#runTick` (83, invariants 117) and `assertStateInvariants` preserve the asset across tick/phase/year boundaries. |
+| Exactly one `bulk_tank` catalog row | `src/farmbench/catalog/data/equipment.json:973` | One entry; duplicate-id sweep in `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (line 191) rejects duplicates. |
+| Display name "Bulk milk tank (2000 L)" | equipment.json:975 | Matches. |
+| `kind: specialist`, `tier: T1`, `capabilities: ["construct"]` | equipment.json:977-989 | Matches the prompt's "specialist T1 `construct` asset". |
+| New / used / lease prices | equipment.json:985-987 | `2,200,000` / `1,100,000` / `50,000` cents. |
+| 14-day lead | equipment.json:997 | `lead_time_days: 14`. |
+| Published capacity | equipment.json:992 | `milk_capacity_l: 2000`. |
+| Used purchase condition 58, 2000 h | `src/farmbench/engine/machinery.ts:643-646` (`USED_MACHINE_CONDITION`, `USED_MACHINE_ENGINE_HOURS`) | Confirmed; `buy_machine` stamps them at `src/farmbench/tools/registry/machinery.ts:1212-1215`. |
+| One registry entry, machinery domain, M/A/E | `machineryToolEntries` `buy_machine` (`order 44`, `domain: 'machinery'`, `phase: 'M/A/E'`) and `lease_machine` (`order 68`) | Single entry each. |
+| Specialist-domain gating | `machineTierAllowedFor` (`src/farmbench/engine/equipment-acquisition.ts:34`) | T1 is admitted without a tier gate (only T2/T3 gate on `equipment_training`). |
+| Cash posted once | `buy_machine` posts one `equipment`/`cash` ledger pair then calls `buyMachine` with `cashAlreadyPosted: true` (`src/farmbench/engine/equipment-acquisition.ts:49`) | Single debit. |
+| Idempotency | `equipmentOrderKey` marker consulted before writing (`src/farmbench/tools/registry/machinery.ts:956-1000`) | Repeat identical order returns the stored machine. |
+| Duplicate catalog acquisition | `duplicateEquipmentAcquisition` (`src/farmbench/tools/registry/machinery.ts:600`) | Second `buy_machine`/`lease_machine` of `bulk_tank` is refused `DUPLICATE_EQUIPMENT`; no duplicate catalog entry can be created. |
+| Lease never becomes a free asset | `lease_machine` sets `leased: true`, `resaleValueCents: 0`, `purchaseCostCents: 0`, schedules 11 further payments, expiry stamped | `sell_machine` refuses `LEASED_MACHINE`; `repossessExpiredLeases` removes it at expiry. |
+| Lead-time activation | `availableYearIndex`/`availableDay` stamped; `machineDelivered` gates binding | Tank cannot be bound before day 15 (14-day lead) after a day-1 order. |
+| Lead beyond horizon refused | `LEAD_TIME_EXCEEDS_HORIZON` guard in `buy_machine` and `lease_machine` | Cannot accept an order that can never arrive. |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| One `bulk_tank` entry with correct prices/lead/capacity | committed-artifact | `equipment.json:973`; `equipment.ts#parseEquipmentCatalog` |
-| Buy debits cash once and activates after 14 days | source-verified | `registry/machinery.ts:1250–1267`; `equipment-acquisition.ts#buyMachine`; `machinery.ts#machineDelivered` |
-| Used arrives at condition 58 / 2,000 h | source-verified | `registry/machinery.ts:1169–1196`; `machinery.ts#USED_MACHINE_CONDITION` (654) |
-| T1 needs no extra certification; T2/T3 gated | source-verified | `equipment-acquisition.ts#machineTierAllowedFor` |
-| Lease is 12 paid months, cannot be sold/auctioned, repossessed | source-verified | `registry/machinery.ts:1681+`; `machinery-system.ts#repossessExpiredLeases` |
-| Schema admits `recommendationId`/`used`/option aliases | source-verified | `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` |
+| Exposed | Pass | 1 catalog row, 1 `buy_machine`, 1 `lease_machine`, schema admits `used`/`equipmentId`/`options`/`recommendationId`. |
+| Reachable | Pass | Opening cash must cover 2,200,000 (or 50,000 lease month-1); no hidden state. |
+| Executed | Pass | Real ledger post + machine append + lead stamps. |
+| Effective | Pass | Cash, fleet, NAV and delivery date all change from persisted truth. |
+| Observable | Pass | Response returns machine id, price, lead, delivery, queue position. |
+| Recoverable | Partial | `cancel_machine_order` exists for undelivered orders; a delivered leased tank has no voluntary return path (see F-TANK-04). |
+| Settled | Pass | `equipment`/`cash` posted once; `recordPurchaseBasis` stamps cost. |
 
-## Findings and notes
+## Trace
 
-- **BT-USED-NAV** (Medium, open): a used unit is minted at ~574,200¢ NAV against a 1,100,000¢ price — a deliberate anti-flip haircut documented in `engine/transaction-friction.ts#appraisalResaleCents`, not a double-post. See `findings-and-fixes.md`.
-- No `placeholder`/shadow registration, no duplicate catalog entry, no caller-forged machine id.
+`buy_machine` (`src/farmbench/tools/registry/machinery.ts:874`) →
+`equipmentLeadTimeDays` (`src/farmbench/engine/machinery.ts:661`) →
+`applyEffects` ledger post → `buyMachine` (`src/farmbench/engine/equipment-acquisition.ts:49`) →
+`recordPurchaseBasis` (`src/farmbench/engine/tax.ts`) → machine appears in
+`state.machinery.machines` → `machineDelivered` gates `manage_dairy bind_tank`
+(`bulkTankServiceable`, `src/farmbench/engine/dairy-operations.ts:514`).
 
-**Resolved since prior audit:** COMMON-06 (`recommendationId` absent from closed `buy_machine` schema) is resolved by the fallback alias table cited above; do not re-report as open.
+## Findings
 
-Back to [pack index](README.md).
+- **F-TANK-01 (High):** a newly bought/leased tank carries no `calibrationDays`
+  entry because `deliveredCalibrationDays`
+  (`src/farmbench/tools/registry/machinery.ts:336`) only maps
+  `plant`/`spray`/`harvest` capabilities; the tank's only capability is
+  `construct`. `calibrationOverdue('thermostat', undefined, ordinal)` therefore
+  reads overdue from day 0, and `bulkTankCoolerCapacityCPerTick` multiplies the
+  cooler by `THERMOSTAT_LAPSE_CAPACITY_FACTOR` (0.6). The acquisition response
+  does not publish that initial state. See findings-and-fixes.md.
+- **F-TANK-09 (Low):** `BULK_TANK_CAPACITY_L` is a second hard-coded 2000 L
+  authority beside the catalog `milk_capacity_l` (used in `bind_tank` response
+  and `finalizeHerdTick`).

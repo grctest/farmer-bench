@@ -1,90 +1,83 @@
-# Findings and fixes - calf / piglet product
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The piglet product settles end-to-end; the beef-calf young-stock mechanics are not ready. Every finding below cites a file/symbol pair and its live-caller chain. No tests or full-season probes were run in this re-run (operator compute policy), so no finding rests on an unexecuted runtime claim.
+Re-derived from current source and fixed-seed (`--seed 1`) dispatcher probes on 2026-12-29 for `prompts/sales-prompts/46-calf-piglet-product-farmer.md`.
 
-## F1 [High] Cattle wean path is dead while processing derives age from weight
+Every finding cites a source file/symbol with its live-caller chain or a saved probe under `probes/`.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-followups.ts#weanFollowup` (`:1532`, `daysSinceBirth ?? 0`); `src/farmbench/tools/registry/animal-care.ts#process_livestock` (`:1232-1242`, weight-derived age fallback); `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (`:1949-1983`, `:2236`); `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`:1035-1039`, `:1787-1789`).
-- **Why:** a cattle herd bought in a run never receives `daysSinceBirth`, and the Night tick only increments an existing value. `manage_livestock action:wean` therefore reports `WEAN_NOT_READY` ("below weaning age") on the normal purchase + automatic-calving path, while `process_livestock` can pass the same decision by estimating age from weight. Only the manual `assist_birth`/`parturition` action resets the stamp to 0 (and then 180 days must still pass), so the weaned premium (and its NAV bucket) is effectively unreachable for cattle in a real run.
-- **Live caller chain:** `manage_livestock` -> `manageLivestockFollowups` -> `weanFollowup` -> `weanEligibility`; versus `process_livestock` -> `weanEligibility(ageFromWeightDays(...))`.
-- **Why it was missed:** the covering unit test injects `daysSinceBirth: 200` directly (`tests/unit/entity-readiness/animals-beef-cow-calf.test.ts:106-119`) instead of buying the herd.
-- **Fix:** one shared `ageDaysForHerd(herd)` helper (`daysSinceBirth ?? ageFromWeightDays(species, avgWeightKg)`) used by both gates; initialize `daysSinceBirth` at purchase from the catalog/curve; add an assertion that a purchased herd's wean and process verdicts agree.
+## Summary
 
-## F2 [Medium] Wean gate is herd-level, and calving paths stamp age differently
+| Id | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-01 | High | `sales.saleableLots` drops young-stock lots (4-lot cap) and misquotes them at 1¢ | `probe-observation.ts` |
+| F-02 | High | Grade is computed over all matching lots, so an unsold low-grade lot discounts the sale | `probe-grade.ts` |
+| F-03 | Medium | Per-herd `weanedHead` / mapped sale product id are not published | `probe-observation.ts` |
+| F-04 | Medium | No young-stock sale opportunity/enabling-tool hint; `livestock_processing` points at a different outlet | `probe-observation.ts` |
+| F-05 | Medium | `hatchery-chick`, `semen-straw`, `manure` unmapped; `weaned_lamb` / `weaned_piglet` are dead mapping entries | `probe-catalog.ts` |
+| F-06 | Low | Spot-sale friction reduces livestock proceeds and is undocumented for livestock | `probe-loop.ts` |
+| F-07 | Low | Sow herd can wean to `piglet` (species-only role resolution) | source trace |
+| F-08 | Medium | Weaned premium is not recovered at flat catalog price for beef-calf (book 930,000¢ vs rev 900,000¢) | `probe-loop.ts` |
+| F-09 | Blocker | Full 365-day season not run; 11-tick capped run only | `probe-season-capped.ts` |
 
-- **Where:** `weanFollowup` (`:1528-1535`); `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:225-260`); automatic calving in `src/farmbench/engine/livestock-tick.ts` (`:1740-1790`); manual `assist_birth`/`parturition` in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`:877-883`, `:1538-1544`).
-- **Why:** eligibility ages and weighs the *herd*, not the newborn. A swine herd bought at 180 days can tag newborn head as weaned on birth day. Automatic Night calving leaves `daysSinceBirth` untouched (parturition rows are forecast-only, `src/farmbench/engine/livestock.ts:744-756`), while the manual assist tools reset it to 0 - so the same herd's wean eligibility depends on how it calved.
-- **Fix:** derive weaned head from individual/cohort records and newborn age; reset the age stamp consistently on every calving path.
+## F-01 — High — Saleable-lot observation hides and misquotes young stock
 
-## F3 [Medium] Reverse species map excludes dairy from beef-calf
+- **Evidence**: `probes/probe-observation.ts` output. With `beef-calf` and `piglet` lots in inventory, `get_observation.sales.saleableLots` contains only the `beef-calf` lot (the 900-character `boundSalesSlices` budget trims the piglet row), and with default ids the 4 starter lots fill `SALES_SLICE_LIMIT = 4` so both young-stock lots are dropped. The shown `beef-calf` lot reports `basePriceCentsPerUnit: 0`, `netQuoteCentsPerUnit: 1`, `spotQuoteCentsPerUnit: 0`, while the same lot actually sells for 150,000¢/head.
+- **Source chain**: `src/farmbench/engine/observe.ts#buildObservation` → `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1574) → `saleable` slice at line 1596 → `SALES_SLICE_LIMIT` and `SALES_SLICE_CHAR_BUDGET` (`src/farmbench/engine/observe-views-slices.ts:109-114`) → `boundSalesSlices` trims floor rows to one. Quote at lines 1632-1652 uses `finishedGoodPriceCentsPerKg(...) ?? market?.pricesCents[lot.productId] ?? 0`; livestock products are absent from `state.market.pricesCents`.
+- **Fix**:
+  - In `buildSalesObservationSlices`, detect `isMappedLivestockProduct(lot.productId)` and quote with `livestockProductBaseQuoteCents(product)` + `settledLotPriceCents` (the same authority `sellLivestockProduct` uses), instead of the crop market register.
+  - Sort or prioritise saleable livestock lots ahead of generic inventory in the 4-lot slice, or raise the limit for distinct product families.
+  - Add a test asserting the observation quote equals the settled `priceCentsPerUnit` for a beef-calf lot.
 
-- **Where:** `speciesForLivestockProduct` / `speciesIdsForLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:143-185`); consumed by `livestockProductGateBlock` (`:394-464`) via `welfareHerds` (`:702-705`).
-- **Why:** `dairy_cow.products` includes `beef-calf` (`src/farmbench/catalog/data/animals/animals.json`), but the beef-calf reverse map returns only `beef_cow_calf`. A dairy source herd's standstill/quarantine/clinical-sick gate and welfare multiplier are skipped; `cull-cow` and `graded-carcass` already special-case dairy. The residue probe still follows lot lineage (`src/farmbench/engine/food-safety.ts:188-213`), so this is a gate gap, not a total blind spot.
-- **Fix:** return `['dairy_cow','beef_cow_calf']` for `beef-calf` and add a cross-species mapping test.
+## F-02 — High — Grade of unsold lots contaminates the price
 
-## F4 [Medium] Weaned premium is a NAV-only asset with no ledger leg
+- **Evidence**: `probes/probe-grade.ts` output. With a grade-A and a grade-C `beef-calf` lot in inventory, selling 2 head from the A lot pays `108000` (the C price) and reports `productQualityMultiplier: 0.72`; a second sale also pays `108000`.
+- **Source chain**: `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:481`) → `settledLotGrade = worstGrade(lots.map(...))` at lines 731-756 → `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`) → `gradeMultiplier` (line 930). `lots` is every inventory lot of the product, not only the quantity being consumed; `lotId` is ignored at line 532.
+- **Fix**: compute the worst grade over only the lots actually consumed by `quantity` (walk `lots` in allocation order and take the consumed slice), or honour an explicit `lotId` and filter both the grade and quantity to that lot. Add a regression test: A + C lots, sell 2 from A, expect 150,000¢/head.
 
-- **Where:** `weanedHeadPremiumCents` (`src/farmbench/engine/livestock-growth.ts:356-364`); NAV (`src/farmbench/engine/scoring.ts:801`, `:845`, `:956`); `weanedPremiumCentsFromLot` (`src/farmbench/engine/livestock-value.ts:286-317`); sale book value (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1298-1336`); `livestockSaleBookValueEntries` (`src/farmbench/engine/livestock-value.ts:369-445`).
-- **Why:** the premium enters NAV but is never posted to the ledger when it moves from herd to lot. At sale it is added to `bookValueCents`, so the posting credits `inventory` by lot value + premium even though only lot value was ever debited. The inventory account drifts below the sum of lot book values; no invariant reconciles them (`src/farmbench/engine/state/invariants-foundation.ts:137-160` only bounds the premium).
-- **Fix:** debit `inventory` when the premium is created (or exclude it from the sale's inventory credit and book the realized premium as a gain); add an inventory-ledger-vs-lots reconciliation.
+## F-03 — Medium — Per-herd weaned state is not observable
 
-## F5 [Medium] Young-stock prices are flat per head and ignore weight/age
+- **Evidence**: `probes/probe-observation.ts`. A herd with `weanedHead: 6` produces only the scalar `weanedHeadPremiumCents: 30000` in an extras block; `get_herd_status` omits `weanedHead`; no `saleProductId` appears anywhere.
+- **Source chain**: `HerdObservation`/`buildObservation` (`src/farmbench/engine/observe.ts`); `get_herd_status` projection in `src/farmbench/tools/livestock/registry-livestock.ts`.
+- **Fix**: add `weanedHead` and `weanedSaleProductId` (from `weanedSaleProductId(herd.speciesId)`) to `HerdObservation` and the `get_herd_status` payload.
 
-- **Where:** `livestockProductLotAmounts` (`src/farmbench/engine/animal-enterprises.ts:157-195`); `livestockProductBaseQuoteCents` (`registry-livestock-sales.ts:223-227`).
-- **Why:** a `head`-unit product prices as `basePrice x headCount`. A 550 kg finished beef animal and a newborn both mint a 150,000 c `beef-calf` lot; a 140 kg market hog and a 7 kg weaner both mint a 5,000 c `piglet` lot (a pork lot for the same hog is about 23,000 c). The agent gets no signal that it is selling the wrong cohort, and weight improvements earn nothing.
-- **Fix:** weight- or age-banded young-stock prices (engine-derived, not caller prices), or restrict the young-stock products to a bounded weight/age band with a refusal outside it.
+## F-04 — Medium — No young-stock opportunity or enabling-tool hint
 
-## F6 [Medium] `sell_product` disappears when no livestock domain remains
+- **Evidence**: `probes/probe-observation.ts`. `opportunities` contains `livestock_processing → send_to_processing`, which is the carcass/cull outlet, not `process_livestock`; no lever names `wean` or `sell_product` for young stock.
+- **Source chain**: `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` and `opportunityAvailabilityReport`, surfaced via `get_profit_levers` (`src/farmbench/tools/registry/profit-levers.ts`).
+- **Fix**: add a `young_stock_sale` opportunity whose `enablingTool` chain is `manage_livestock (action=wean)` → `process_livestock` → `sell_product`, with the species→product mapping in its description.
 
-- **Where:** `LIVESTOCK_ONLY_TOOLS` and `availableToolsForState` (`src/farmbench/tools/registry.ts:1041-1083`); `hasDomain` (`src/farmbench/engine/active-domains.ts:6-15`, livestock only when `state.livestock.length > 0`).
-- **Why:** the special case exposes `sell_product` without livestock only for `processed_*` inventory or value-added lines/batches. Raw `piglet`/`beef-calf` lots are not `processed_*`, so a farm that has sold or lost every herd cannot sell the young-stock lots it already owns.
-- **Fix:** expose `sell_product` when any inventory lot belongs to a mapped livestock product or the non-animal set, not only for finished goods.
+## F-05 — Medium — Catalog/mapping coverage gaps
 
-## F7 [Low] Observation lacks per-herd weaned head, product id and readiness
+- **Evidence**: `probes/probe-catalog.ts`. `isMappedLivestockProduct` is false for `hatchery-chick`, `semen-straw`, `manure`; a `sell_product` call on `hatchery-chick` returns `INVALID_SALE { reason: 'catalogued livestock product has no source species mapping' }`. `weaned_lamb` and `weaned_piglet` are mapped in `speciesForLivestockProduct` but absent from the catalog.
+- **Source chain**: `src/farmbench/catalog/data/products/livestock.json`; `speciesForLivestockProduct` (`registry-livestock-sales.ts:148`); `isMappedLivestockProduct` (line 196).
+- **Fix**: either add explicit non-animal/unsellable exemptions for `hatchery-chick`, `semen-straw`, `manure` with a clear `NOT_FOR_SALE` code, or wire a real producer/outlet; delete the dead `weaned_lamb` / `weaned_piglet` cases.
 
-- **Where:** `HerdObservation` (`src/farmbench/engine/observe.ts:1402-1418`); `HerdDetailView` (`:1631-1663`); premium total (`:657`, `:716`); `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:641`).
-- **Why:** the agent sees a farm-wide premium but cannot tell which herd is weaned, how many head, what product it becomes, or whether the gate is open.
-- **Fix:** publish `weanedHead`, `weanedCalfProductId`, `sowHead` and the `weanEligibility` verdict per herd, plus a `WEAN_READY` alert naming `manage_livestock action:wean`.
+## F-06 — Low — Undocumented spot-sale friction on livestock
 
-## F8 [Low] `saleableLots` quotes livestock products against the crop market
+- **Evidence**: `probes/probe-loop.ts`. Gross 950,000¢ → cash delta 947,625¢ (2,375¢ friction) through `sell_product`; calling `sellLivestockProduct` directly does not apply it.
+- **Source chain**: `src/farmbench/tools/registry/markets.ts` lines 1545-1565 (`spotSaleFrictionCents`) after `sellLivestockProduct`; `lat.md/enterprise-economics.md#Chains and sale paths` does not mention it for livestock.
+- **Fix**: document the friction in the chains section, or exempt catalog-priced livestock products from spot friction so the quoted price is the paid price.
 
-- **Where:** `buildSalesObservationSlices` (`src/farmbench/engine/observe-views.ts:1248-1385`); `market.pricesCents` is populated from the crop catalog only (`src/farmbench/engine/scenario.ts:643-660`, `:781`).
-- **Why:** a piglet or beef-calf lot has no market price entry, so `basePriceCentsPerUnit` is 0 and `netQuoteCentsPerUnit` collapses to the `max(1, ...)` floor - a 1-cent quote beside a 0-cent spot quote - and `enablingTool` says `sell_spot` (`:1363`) even though the real outlet is `sell_product`.
-- **Fix:** resolve mapped livestock products through their catalog price and name `sell_product` (with `sell_spot` only for crops).
+## F-07 — Low — Sow herd can map to `piglet`
 
-## F9 [Low] Advisory calf quote prices a grade the live sale ignores
+- **Evidence**: source trace. `weanFollowup` (`registry-livestock-followups.ts:1498`) calls `weanedSaleProductId(herd.speciesId)`; `weanedSaleProductId('swine')` (`livestock-growth.ts:269`) resolves the role via `resolveLivestockRoleBaseline('swine')` → `swine_finish` → `piglet`, ignoring `herd.sowHead`.
+- **Fix**: call `livestockRoleForHerd(herd)` before `weanedSaleProductId` and return `null` for `swine_sow`.
 
-- **Where:** `calfPreSaleQuote` (`src/farmbench/engine/livestock-processing.ts:1063-1103`, `gradeMultiplier` at `:1098`), surfaced by `src/farmbench/tools/registry/foundation.ts:713` and `src/farmbench/tools/registry/quotes.ts:507`; live sale `cullQuoteForHerd` (`src/farmbench/tools/livestock/registry-livestock.ts:2587-2622`) uses the cull-class curve and no grade multiplier.
-- **Why:** the displayed calf quote and the settled live sale are different formulas, so an agent that plans from the quote is mispriced.
-- **Fix:** have the quote call the same settlement helper, or label it explicitly as advisory with the settlement basis.
+## F-08 — Medium — Weaned premium is unrecovered at flat catalog price
 
-## F10 [Low] Tool descriptions omit `wean` and `piglet`
+- **Evidence**: `probes/probe-loop.ts`. Beef-calf lot book value 930,000¢ (900,000 herd value + 30,000 weaned premium) sold at 900,000¢ (150,000¢ × 6) at grade A → 30,000¢ booked to `losses`.
+- **Source chain**: `weanedHeadPremiumCents` (`src/farmbench/engine/livestock-growth.ts:356`: `weanWeightKg * head * 20`) → `removeHead` stamps `weanedPremiumCents` on the lot (`animal-care.ts:1532`) → `sellLivestockProduct` books proceeds vs book value (`livestock-value.ts:351`).
+- **Fix**: either price the weaned lot into the catalog quote (e.g., a per-head premium stage in `settlementStageMultiplier` for `beef-calf`/`piglet`) or do not capitalise the premium into lot book value when the catalog price is flat per head.
 
-- **Where:** `manage_livestock` description (`src/farmbench/tools/livestock/livestock.ts:92-105`); `process_livestock` description (`src/farmbench/tools/registry/animal-care.ts:1163`).
-- **Why:** `wean` is a live action (`FOLLOWUP_ACTION_HANDLERS`, followups `:1625-1626`) but is absent from the action list, and `piglet` is absent from the processing product list even though it is valid for swine. A text-only agent cannot discover either.
-- **Fix:** advertise `wean` in the action list and every mappable product in the processing description.
+## F-09 — Blocker — 365-day season not run
 
-## F11 [Low] `weanedSaleProductId` sow guard never fires for a sow-role herd
+- **Evidence**: `probes/probe-season-capped.ts` (11 Night ticks, ~7.2 s). 1,460 ticks would exceed the audit budget.
+- **Impact**: year-long profit, mortality and market drift for young stock are unverified. The settlement and short-horizon NAV legs are verified.
+- **Fix/next step**: run the reference-year harness (`bun run reference:year`) out of band and record the resulting waterfall.
 
-- **Where:** `weanedSaleProductId` (`src/farmbench/engine/livestock-growth.ts:269-280`) calls `resolveLivestockRoleBaseline(speciesId)`, which resolves `swine` to `swine_finish` (`src/farmbench/engine/calibrated-livestock.ts:202-208`, `:151-164`). The role-aware helper `livestockRoleForHerd` (`:224-245`) is not used.
-- **Why:** the comment promises "a breeding sow is culled, never weaned", but a herd with `sowHead > 0` still maps to `piglet`. `weanedHeadPremiumCents` has the same species-only guard (`livestock-growth.ts:356-364`).
-- **Fix:** pass herd facts (or the resolved role) into both helpers.
+## Verified-passing items (no fix needed)
 
-## F12 [Low] Declared arguments without a young-stock effect
-
-- **Where:** `sellLivestockProduct` (`registry-livestock-sales.ts:1338-1388`, `:606-611`).
-- **Why:** on a weaned lot `head`/`headCount` are ignored and only echoed in `ignoredArgs`; for `piglet`/`beef-calf`, `channel` is silently dropped (honoured only for honey). The ignored-argument policy in [[tool-domains#Ignored argument policy]] expects every declared key to be honoured, echoed or rejected.
-- **Fix:** echo `channel` in `ignoredArgs` when unused and reject `head` on weaned lots with an explicit reason.
-
-## Verified working
-
-- **source-verified** Both `beef-calf` and `piglet` are catalog livestock rows with positive head prices (`src/farmbench/catalog/data/products/livestock.json:114-145`).
-- **source-verified** `speciesForLivestockProduct` resolves `piglet` -> `swine` and `beef-calf` -> `beef_cow_calf`; an unknown id returns `null` and the sale refuses it with `INVALID_SALE`, never rerouting to beef-calf (`registry-livestock-sales.ts:143-170`, `:537-546`).
-- **source-verified** A caller price returns `INVALID_SALE` before state changes (`registry-livestock-sales.ts:518-530`), and the provider schema filters the same keys (`src/farmbench/tools/input-schema-fallbacks.ts:752-793`).
-- **source-verified** A successful sale posts a balanced cash or receivables entry, consumes the matching lots and premium proportionally, and records processor standing (`registry-livestock-sales.ts:1298-1518`; `src/farmbench/engine/livestock-value.ts:369-445`).
-- **source-verified** Processor pickup receivables settle into cash at Night (`src/farmbench/engine/market-system.ts:1124-1160`).
-- **source-verified** Lot grade is stamped at processing from persisted state and priced at sale through the canonical grade table (`animal-care.ts:1360-1400`; `market-sale-paths.ts:397-405`).
-
-## Evidence labels
-
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none).
+- `speciesForLivestockProduct('piglet') === 'swine'`, `('beef-calf') === 'beef_cow_calf'` — no fallback or misroute (F-prompt suspicion disproved).
+- `gradeMultiplier` is live on the settlement path via `settledLotPriceCents`; A/B/C produce 1 / 0.9 / 0.72.
+- Caller-supplied prices are rejected with `INVALID_SALE` before settlement.
+- `sellLivestockProduct` removes the correct species cohort and ignores caller `head` for weaned product sales.
+- Cash lands in `finance.cashCents`, the ledger balances, and `recordSaleReputation('processor', …)` moves buyer standing.

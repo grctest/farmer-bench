@@ -1,43 +1,85 @@
-# Verification — frozen-ground-variance farmer
+# Verification
 
-## Commands used (seed 1, no provider)
+Re-verified on 2026-12-29 against the current `src/`, `lat.md/` and dispatcher surface.
 
-All probes used the play CLI with no model provider:
+## Evidence classes
 
-```sh
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 \
-  --commands '["day","call {\"name\":\"apply_manure\",\"args\":{...}}","quit"]'
-```
-
-| Probe | Arguments / sequence | Result |
+| Class | Meaning | Used for |
 |---|---|---|
-| 1 | day 1, apply 10 kg with `snowCoverCm:20`, `groundFrozen:true`, `emergencyDnrVariance:true`, `hoursToIncorporation:200` | `INSUFFICIENT_INVENTORY` (available 0 kg) |
-| 2 | advance one day, same apply | `INSUFFICIENT_INVENTORY` (available 1.48125 kg) |
-| 3 | advance one day, apply 1 kg with the same forged flags | `OK`; `efficacyFactor: 0.175`; warnings `winter_ban_window:Dec21-Apr1`, `setback_unknown:state_distances_required`, `incorporation_late:surface_manure_past_4_days`; `ignoredArgs: ["snowCoverCm","groundFrozen"]`; `winterSpread.assessment: null`; credited N/P/K = gross x 0.175 |
-| 4 | advance one day, apply 1 kg (no forged flags), then `get_nmp_status` | 3 violations: `VIOL-0-2-1` manure_window, `VIOL-0-2-2`/`-3` manure_runoff |
-| 5 | advance one day, apply 0.5 kg twice, then `get_nmp_status` | 7 violations: 2 manure_window, 4 manure_runoff, 1 community_complaint |
+| `source-verified` | Anchor/symbol resolved in current tree | All cited symbols and files |
+| `runtime-probed` | Fixed-seed dispatcher run observed | All five prompt checks (probe below) |
 
-Additional context from probe 3: `planRequired` reported `effectiveAnimalUnits: 400`,
-`safeExempt`, so the calibrated liquid-CFO winter branch was not applicable; the provisional
-calendar ban governed.
+## Fixed-seed probe
 
-## Verified from source
+- Script: `probes/probe-frozen-ground-variance.seed1.ts`
+- Output: `probes/probe-frozen-ground-variance.seed1.out`
+- Command: `bun prompt_results/testing-readiness/frozen-ground-variance-farmer/probes/probe-frozen-ground-variance.seed1.ts`
+- Seed `1`; crop-year day `350` (frozen-ground window 338–365); `dairy_liquid_slurry`; CFO design capacity **1,800 AU** from `facility_dairy_freestall_large` (840 AU) + `facility_swine_finisher_commercial` (960 AU); field `F-001`, 5 acres, 3,785.411784 kg manure (1,000 gal).
+- All returned states passed `assertStateInvariants`; no provider invoked.
 
-- `manureVarianceActive` reads only `extendedSystems.manureVariances`; the live tool passes its
-  result and echoes caller booleans as ignored.
-- No writer of `manureVariances` exists anywhere in the repository (only readers, a type and an
-  invariant).
-- `manureSetbackCheck` and `manureIncorporationTiming` are called by the live handler with
-  state-derived inputs; both cut efficacy.
-- `scaleNutrientsByEfficacy` scales soil N/P/K and all reported credited values.
-- `recordViolation` is append-only, and the repeat-runoff check counts the current call's rows.
-- The dispatcher runs `assertStateInvariants` after mutating tool calls.
+### Observed scenario results
 
-## Not verified / not re-probed
+| Scenario | Code | `efficacyFactor` | Credited/gross N | New violations | Notes |
+|---|---|---|---|---|---|
+| A — caller `emergency_dnr_variance: true`, no state record | `OK` | 0.5 | 0.5 | `manure_window` | `snowCoverCm`/`groundFrozen`/`emergencyDnrVariance` echoed in `ignoredArgs` |
+| B — `issue_dnr_variance`, soil +2 °C | `OK` | 1.0 | 1.0 | none | `winterRuleAssessment.emergencyVariance: true`, `prohibited: false` |
+| C — `issue_dnr_variance`, soil −1 °C | `OK` | 0.5 | 0.5 | `manure_frozen` | variance cleared winter rule, frozen-soil cut still applied |
+| D — state variance + setback breach (10 m, high-quality water) | `OK` | 0.5 | 0.5 | `manure_runoff` | `setback_breach:stream_waterbody` |
+| E — state variance + surface broadcast, 120 h | `OK` | 0.7 | 0.7 | `manure_runoff` | `incorporation_late:surface_manure_past_4_days` |
+| F — state variance + setback breach + 120 h surface | `OK` | 0.35 | 0.35 | two `manure_runoff` | both cuts stack multiplicatively |
+| G — day 100 clean baseline | `OK` | 1.0 | 1.0 | none | control |
+| H — `issue_dnr_variance` idempotency + caller args | `OK` / `ALREADY_CONTAINED` | 1.0 | 1.0 | none | `yearIndex`/`year`/`day`/`kind`/`emergency_dnr_variance` echoed as ignored |
 
-- A frozen-ground day (`field.soil.temperatureC <= 0`): the day-2 probe did not trigger the
-  separate `manure_frozen` cut; that path is source-verified only.
-- The liquid-manure, >500 AU calibrated winter branch and the exactly-500-AU boundary.
-- The positive variance path: impossible until a variance producer exists (F-1).
-- Full-year or multi-day scored runs; no test suite, benchmark, coverage or live provider was
-  run, per the brief.
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/manure-application.ts#manureWinterSpreadAssessment` | yes | yes | yes | 6 |
+| `src/farmbench/engine/manure-application.ts#manureVarianceActive` | yes | yes | yes | 7 |
+| `src/farmbench/engine/manure-application.ts#manureSetbackCheck` | yes | yes | yes | 10 |
+| `src/farmbench/engine/manure-application.ts#manureIncorporationTiming` | yes | yes | yes | 5 |
+| `src/farmbench/engine/manure-application.ts#issueManureVariance` | yes | yes | yes | 4 |
+| `src/farmbench/engine/manure-application.ts#calculateManureNutrients` | yes | yes | yes | 8 |
+| `src/farmbench/engine/compliance.ts#recordViolation` | yes | yes | yes | 20+ |
+| `src/farmbench/engine/state/manure-invariants.ts#assertManureApplicationRecords` | yes | yes | yes | 3 |
+| `src/farmbench/engine/nutrient-recommendations.ts#recordedManureNitrogenCreditLbNPerAcre` | yes | yes | yes | 2 |
+
+## Tool wiring (live routes)
+
+| Route | Symbol | Status |
+|---|---|---|
+| `apply_manure` → `applyManure` | `src/farmbench/tools/registry/manure.ts:217` (`manureToolEntries` at `:842`) | wired, probe-exercised |
+| `issue_dnr_variance` → `issueManureVariance` | `src/farmbench/tools/registry/manure.ts:854` | wired, probe-exercised |
+| Inspection lottery fine for recorded violations | `src/farmbench/engine/finance/compliance-night.ts:14` | wired (`INSPECTION_FINE_CENTS`: `manure_window` 10,000 c, `manure_frozen` 7,500 c, `manure_runoff` 5,000 c) |
+| Credit consumption of accepted record | `src/farmbench/engine/nutrient-recommendations.ts:486` | wired, applies `efficacyFactor` once |
+
+## Source files cited
+
+- `src/farmbench/engine/manure-application.ts` — present
+- `src/farmbench/engine/crop-nutrients.ts` — present (does not itself consume manure records; soil credit happens in `applyManure`)
+- `src/farmbench/engine/crop-operations.ts` — present (no manure-record settlement path; soil credit is direct)
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/manure-invariants.ts` — present
+- `src/farmbench/engine/compliance.ts` — present
+- `src/farmbench/engine/finance/compliance-night.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/nutrient-recommendations.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/environmental-systems.md#Manure application` | yes |
+| `lat.md/environmental-systems.md#Manure management` | yes |
+| `lat.md/compliance-trade.md#Compliance filings` | yes |
+| `lat.md/crop-operations.md#Nutrient uptake and settlement` | yes |
+| `lat.md/scoring.md#NAV and outcomes` | yes |
+
+## Summary
+
+- Runtime scenarios: 8
+- Silent-success failures (full credit after breach): 0
+- Findings: 2 (1 medium, 1 low) — see [findings-and-fixes.md](findings-and-fixes.md)
+- Pre-existing unrelated test failures noted in findings, not modified.
+

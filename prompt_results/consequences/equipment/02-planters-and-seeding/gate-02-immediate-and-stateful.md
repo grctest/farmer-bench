@@ -1,44 +1,27 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-Does the first material effect change persisted planter/seed/order/field/stand/inventory/
-safety/liability state?
+Requirement: the first material effect changes persisted planter/seed/order/field/stand/inventory/safety/liability state.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `activate_work_order`, `calibrate_equipment`, `clean_implement`, `repair_machine`, `sell_machine` **[source-verified]** |
-| Registration/availability predicate | phase gate + `availableToolsForState`; `machineCapabilityVerdict`; `resolveFleetBinding` |
-| Handler | `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#cleanImplementToolEntry` |
-| Engine mutation | `engine/crop-completion.ts#applyPlantCompletion` (stand, seedQuality, field compaction, transplant/bonus spend); `engine/input-market.ts#consumeSeedInventoryForPlantOrder` (inventory + consumption marker); `tools/registry/machinery-logistics.ts#calibrateToolEntry` (`calibrationDays[kind]`); `#cleanImplementToolEntry` (`lastCleanoutDay/YearIndex`, `foulingPct: 0`, ledger) |
-| Scheduler/Night caller | `engine/scheduler/index.ts#createSchedulerSystem` calls completion hooks when an order reaches `complete`; `engine/machinery-system.ts#createMachinerySystem` applies wear/breakdown/service |
-| Persisted state | `FieldState.cropStand`, `field.compaction`, `field.weedSeedbank`, inventory lot quantities/values, `inputMarketSeedConsumption.workOrderIds`, `MachineState.calibrationDays`/`lastCleanout*`/`condition`/`engineHours`/`fuelTankL`, ledger postings |
-| Observation/alert | `PLANTER_UNCALIBRATED`, `SERVICE_DUE`, `MACHINE_GROUNDED`, `SEED_INVENTORY_SHORTAGE`, field stand/stress readouts |
-| Recovery action | recalibrate, repair, service, replant, buy seed |
-| Buyer/disposal gate | harvested lot grade/price; planter resale/auction |
-| Ledger/NAV settlement | seed posting at bind; fuel/repair/cleanout postings; growing-crop NAV |
-| Exact source symbol | `engine/crop-completion.ts#applyPlantCompletion` |
-| Evidence class | source-verified |
+| Trigger | First persisted mutation | Writer | Evidence |
+|---|---|---|---|
+| Uncalibrated planter used | `MachineState.calibrationDays.planter` stays undefined; `NoticeState` `PLANTER_UNCALIBRATED`; completion sets `FieldState.cropStand` with reduced `populationFactor` (×0.88) and `seedQuality` (×0.9856) | `machinery-system.ts#applyCalibrationConsequences`; `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Wrong / underpowered bind | `checkMachineConfigure` returns `IMPLEMENT_INCOMPATIBLE` before any state write; `configure_machine` stamps `machine.configure.attachmentId` only when accepted | `machinery.ts#checkMachineConfigure`; `machinery-configure.ts` | source-verified |
+| `precision_seed_meter` add without weight | `machine.configure.implementWeightKg` is overwritten with `optionsAdjust.weightKg` (40 kg), dropping the 2800/4500 kg implement weight | `machinery-configure.ts#configureMachineToolEntry` (bug) | source-verified |
+| Plant into wet soil | `FieldState.compaction` increases via `compactionUplift` (wet base 0.02 + weight term, clamps 0..0.25); `cropStand` stamped | `crop-completion.ts`; `soil-grading.ts#compactionUplift` | source-verified |
+| Cold planting | `field.frostRiskFlag` set by `plantingFrostStandFails`; frost stand factor reduces population | `registry-work-order-planting.ts`; `crop-completion.ts` | source-verified |
+| Planting completion | `InventoryLotState.quantity/valueCents` reduced; ledger `seed` debit / `inventory` credit; `cropStand` stored; `WorkOrderState.status='complete'` | `postPlantingSeedExpense`; `applyCropWorkOrderCompletion` | source-verified |
+| Breakdown | `MachineState.outOfService=true`, `readyTick`, spill stamp (`machine.spill`), paused order | `machinery-system.ts` (Night) | source-verified |
+| Fire | `MachineState.condition` reduced (15/25/35 by severity), `outOfService=true`, `lastFireEventId` | `machinery.ts#applyMachineFireDamage` | source-verified |
+| Day 365 boundary | `field.compaction` not reset; `calibrationDays` ordinals not reset; `engineHours` not reset | source | source-verified |
 
-## First persisted mutation per asset
+## Per asset
 
-| Asset | First material mutation | Bounds / guard |
-|---|---|---|
-| `planter_8row` | `plant_field` bound order consumes seed and writes a `cropStand` at completion; wear writes condition/engineHours; calibration writes `calibrationDays.planter` | seed consumed once per `workOrderId`; wear capped 5 points/pass (`applyMachineWear`); stand requires `order.acres === field.acres` |
-| `planter_16row` | same shared seams after acquisition; `buy_machine` writes a generated `machineId`, `fullConditionValueCents`, `purchaseCostCents`, delivery stamp | T2 qualification, 21 d lead, lead-exceeds-horizon refusal |
-| `potato_planter_4row` | same, crop-scoped to potato | 28 d lead, `CROP_SCOPE_MISMATCH` otherwise |
+- `planter_8row`: opening instance has no `calibrationDays`, `engineHours` is `null` (accumulates on first worked tick), `condition=65`. First planting without calibration stamps reduced stand in `FieldState.cropStand`.
+- `planter_16row`: same plus `tier T2` acquisition gate; first persisted effect is the `configure` stamp / `calibrationDays` when added.
+- `potato_planter_4row`: same; planting a non-potato crop is refused before state write (`CROP_SCOPE_MISMATCH`).
 
-## Gate-specific proof
+## Gate result
 
-- Planting completion writes the stand (`createCropStand`), spends `transplantBonusPct`/
-  `transplantHealthPct`, writes `field.compaction` from `compactionAfterPass`, and advances
-  weed seedbank for an unverified tender cleanout.
-- Seed consumption is a persisted once-per-order marker, and the ledger posts the seed
-  expense from the same consumed value.
-- Calibration writes an absolute day ordinal; a missing record is overdue by construction.
-- `clean_implement` immediately persists `lastCleanoutDay`, `lastCleanoutYearIndex` and
-  `foulingPct: 0` and posts 2,500c to `repairs`/`cash`; that is its only persisted effect
-  (see Gate 7).
-
-**Verdict: Fully functional** for the core planting/wear/calibration mutations. Every named
-first effect is persisted rather than a notice-only label.
+**Fully functional** for state mutation (all listed triggers mutate persisted state). The configure-weight overwrite is a state *correctness* defect carried to gate 3, not a missing mutation.

@@ -1,82 +1,87 @@
-# Stage 2 - Outcome classification
+# 02 Outcome classification
+
+## Scope
 
 From fixed-seed runs, are outcomes classified as rankable or not through the
 exposed helpers?
 
-## Documented contract
+## Contract and live callers
 
-- `lat.md/scoring.md#Rankability and validity gates`: "`isRankable` simply
-  negates `shouldExcludeFromRanking`, which excludes on an explicit flag, any
-  failure class, delegated task-review telemetry ... or any outcome outside
-  `completed`/`bankrupt`."
-- `lat.md/scoring.md#Failure attribution`: `seasonFailureClass` preserves
-  `context_overflow` as its own class; `completed` and `bankrupt` return
-  `null`; everything else falls through to `classifyFailure`. Only
-  `harness_error` triggers same-seed replacement.
+- `src/farmbench/runner/rankability.ts#isRankableOutcome` consults the private
+  `RANKABLE_OUTCOME_SET` built from `RANKABLE_OUTCOME_LIST = ['completed',
+  'bankrupt']`.
+- `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking` excludes on an
+  explicit flag, any `failureClass`, delegated-review telemetry, a missing
+  outcome, or an outcome outside the allowlist. `isRankable` negates it.
+- Live callers: `season/attempt.ts:659` stamps `excludedFromRanking` on every
+  attempt manifest; `validity/gates.ts:959` re-derives the expected exclusion
+  for V2; `season/reports.ts:256` and `results.ts:1226` filter boards;
+  `tools/registry/foundation.ts:1142` counts rankable attempts;
+  `season/orchestration.ts:731` filters medians; `validity/publish-gate.ts:322`
+  counts rankable attempts for V10.
 
-## What the code does
+## Runtime probe (`--seed 1`)
 
-- `src/farmbench/runner/rankability.ts#RANKABLE_OUTCOMES` is
-  `new Set(['completed', 'bankrupt'])`.
-- `#shouldExcludeFromRanking` (rankability.ts:71-85) excludes on
-  `excludedFromRanking === true`, any non-null `failureClass`, a delegated
-  review consequence, then `outcome !== undefined && !RANKABLE_OUTCOMES.has(outcome)`.
-  `#isRankable` (88-90) negates it.
-- `src/farmbench/season/attempt.ts#executeAttempt` builds the manifest:
-  `seasonFailureClass(outcome, failureClass)` (attempt.ts:633),
-  `excludedFromRanking: shouldExcludeFromRanking({ outcome: score.outcome, failureClass: failure })`
-  (656-659). `#DAY_OUTCOME_TO_FARM_OUTCOME` (162-170) maps
-  `context_overflow` and `agent_failure` to `agent_failure`.
-- `#recordHarnessFailure` (236-294) scores the unchanged opening as
-  `agent_failure` and writes `failureClass: 'harness_error'`,
-  `excludedFromRanking: true`.
-- Live consumers: `season/reports.ts#buildSeasonLeaderboard` /
-  `#buildSeasonReport`, `season/orchestration.ts#medianNavByModel`,
-  `season/human-baseline.ts`, `runner/results.ts#buildLeaderboard`,
-  `validity/gates.ts#evaluateOutcomes`, `_elysia/app/src/routes/runs.ts`,
-  `_elysia/app/src/sessions/leaderboard.ts`.
+`probes/probe-rankability-surface.seed1.out`:
+
+| Outcome | `isRankableOutcome` | `isRankable` |
+|---|---|---|
+| `completed` | true | true |
+| `bankrupt` | true | true |
+| `agent_failure` | false | false |
+| `provider_failure` | false | false |
+| `interrupted` | false | false |
+| missing outcome | n/a | false (fail closed) |
+
+- `failureClass: 'harness_error'` excludes an otherwise-completed record.
+- `excludedFromRanking: true` excludes.
+- Delegated-review telemetry with `reviewedBad: 1` excludes with reason
+  `UNVERIFIED_DELEGATED_WORK`; `unreviewed > verified` excludes.
+
+## Live run classification
+
+A fixed-seed season run (`probes/probe-season-cli.seed1.out`,
+`probes/probe-season-year.seed1.out`) produced attempts classified as
+`outcome: agent_failure`, `failureClass: harness_error`, and
+`excludedFromRanking: true` — the classifier itself is live and correct.
 
 ## What works
 
-The classification of a normal attempt is correct and closed by type: a clean
-completed or bankrupt attempt is rankable; a harness error, context overflow,
-round-budget stop, provider failure or interrupted run is excluded through
-`failureClass` even if its farm outcome happens to be `completed`. A bankrupt
-terminal state is authoritative through `scoring.ts#bankruptcyReason`, so it
-ranks on the forced basis. The manifest carries the exclusion flag in its
-content hash (`season/manifests.ts#SCORED_ATTEMPT_FIELDS`).
+- The allowlist, failure-class exclusion, explicit exclusion flag, and
+  fail-closed missing-outcome rule all behave as documented.
+- `excludedFromRanking` is stamped from the shared predicate at attempt time
+  rather than being a free-form caller field.
 
-## What is broken
+## What is broken or missing
 
-- **RB-07 (Medium).** `shouldExcludeFromRanking` fails open on a record with no
-  outcome. `RankabilityRecord.outcome` and `score.outcome` are optional
-  (rankability.ts:38-45), and line 84 returns `false` when both are absent, so
-  `isRankable({})` is `true`. The documented rule is "only clean completed and
-  bankrupt outcomes rank". `scoreFarmRun` also defaults an unknown day outcome
-  to `completed` (`src/farmbench/engine/scoring.ts:1300`), which compounds the
-  same fail-open at the source.
-- **RB-08 (Medium).** `RANKABLE_OUTCOMES` is an exported mutable `Set`. Any
-  consumer can `.add('agent_failure')` and change the canonical predicate for
-  every later caller in the process; nothing freezes it. It is re-exported
-  through `public/ops-runner.ts`.
-- **RB-09 (Medium).** The delegated-review exclusion cannot fire on real
-  evidence. `rankability.ts#RankabilityRecord.delegatedReview`/`verification`
-  has no carrier: neither `season/orchestration.ts#AttemptManifest` nor
-  `runner/results.ts#RunResultRecordSchema` has such a field.
-  `engine/verification.ts#verificationFieldsFor` computes a
-  `delegatedReview` object, but it is a field-report read model, not a ranking
-  input. So `UNVERIFIED_DELEGATED_WORK` is reachable only by hand-calling
-  `isRankable` with a synthetic object.
+1. **Delegated-review exclusion is unreachable in production.** The canonical
+   `delegatedReview` telemetry is computed in
+   `src/farmbench/engine/verification.ts#verificationFieldsFor` (line 898) for
+   the `get_verification_status` tool and scoring, but neither
+   `AttemptManifest` (`src/farmbench/season/orchestration.ts`) nor
+   `RunResultRecord` (`src/farmbench/runner/results.ts`) carries the field. No
+   production caller passes `delegatedReview` or `verification` to `isRankable`
+   — only `tests/verification-telemetry.test.ts`. So `UNVERIFIED_DELEGATED_WORK`
+   can never fire on a real run.
+2. **`RANKABLE_OUTCOMES` has no live consumer.** The exported read-only set
+   (`rankability.ts:22`) is only re-exported in
+   `src/farmbench/public/ops-runner.ts` and asserted by
+   `tests/unit/runner/rankability-min-sample.test.ts`. The live allowlist is the
+   private `RANKABLE_OUTCOME_SET`, reached through `isRankableOutcome`. Docs
+   name `RANKABLE_OUTCOMES` as the allowlist, so the published view and the
+   consulted policy are two separate objects.
 
-## Fix
+## Fixes
 
-1. `rankability.ts#shouldExcludeFromRanking`: `const outcome =
-   record.outcome ?? record.score?.outcome; return outcome === undefined ||
-   !RANKABLE_OUTCOMES.has(outcome);` (or make "unclassified" an explicit
-   caller option). In `scoring.ts#scoreFarmRun` reject an unmapped day outcome
-   instead of defaulting to `completed`.
-2. Replace the exported `Set` with `readonly RankableOutcome[]` plus a private
-   frozen set and an exported `isRankableOutcome(value)` function.
-3. Thread `verificationFieldsFor(state).delegatedReview` into the attempt
-   manifest and result card (and its seal), or remove the delegated-review
-   branch from the canonical predicate so the documented rule matches code.
+1. Wire delegated review into ranking: add an optional `delegatedReview` field
+   to `RunResultRecord` and `AttemptManifest`, populate it in
+   `season/attempt.ts` from `verificationFieldsFor(state).delegatedReview`, and
+   let `isRankable` consume it (already implemented).
+2. Have `isRankableOutcome` read `RANKABLE_OUTCOMES` directly (keep
+   `RANKABLE_OUTCOME_LIST` as the canonical literal), so there is one live
+   allowlist object and no dead published view.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed`.
+

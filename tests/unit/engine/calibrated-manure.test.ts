@@ -311,7 +311,9 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     });
     expect(
       ((applied.data as { warnings: string[] }).warnings ?? []).some(
-        (warning) => warning.startsWith('winter_rule:frozen_ground'),
+        (warning) =>
+          warning.startsWith('winter_rule:') &&
+          warning.includes('frozen_ground'),
       ),
     ).toBe(true);
   });

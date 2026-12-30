@@ -1,103 +1,154 @@
-# Verification — `seed-*` / variety ids
+# Verification
 
-## Declared persona / configuration
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. Source-only pass: no `bun test`, no full check chain, no live model provider, no dispatcher probe.
 
-- Fixed seed: `1` (declared for this audit; no run executed).
-- Ruleset: `realism_v1`.
-- Opening scenario: canonical `standard` opening.
-- Horizon: 365 days / 1,460 ticks.
-- Fixed-seed dispatcher probe: **skipped** (no explicit operator authorization),
-  so runtime behavior is **not re-probed**. All material claims are labelled
-  **source-verified**, **committed-artifact**, **historical**, or explicitly
-  **not verifiable**.
+## Fixed persona
 
-## Read (source-first)
+| Parameter | Value |
+|---|---|
+| Seed | `1` (fixed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` (lease `F-001`, 40 ac, 2 zones, 1 m grid) |
+| Horizon | 365 days (1,460 ticks) |
+| Entity | `seed-*` SKUs / `variety ids` |
 
-- Prompt in full: `prompts/plan-prompt/input-07-seed-and-varieties.md`.
-- Design docs (non-test, directly under `lat.md/`), with emphasis on `crops.md`,
-  `catalog-domains.md`, `enterprise-economics.md`, `land-water.md`,
-  `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`,
-  `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `catalog-loaders.md`,
-  `catalog.md`, `invariants.md`, `simulation.md`, `scheduler.md`, `flowers.md`,
-  `public-api.md`, `state-model.md`, `architecture.md`, `design-decisions.md`.
-  Excluded `lat.md/tests/**` and `lat.md/.cache/**`; did not use `plans/` or
-  `deferred/` for status. Root `README.md` and `CHANGELOG.md` read.
-- Catalog data: `catalog/data/products/seed.json`,
-  `catalog/data/varieties/varieties.json`, `catalog/data/realism/seed_skus.json`,
-  `catalog/data/crops/*` via schema, `tools/input-schema-fallbacks.json`.
-- Catalog code: `catalog/products.ts`, `catalog/schemas.ts`, `catalog/varieties.ts`,
-  `catalog/seed-populations.ts`, `catalog/loader.ts`, `catalog/validate.ts`.
-- Engine: `engine/input-market.ts`, `engine/varieties.ts`, `engine/fertilizer.ts`,
-  `engine/soil.ts` (`applyNutrients`, `applyLime`),
-  `engine/soil-amendments.ts` (`AMENDMENT_PROFILES`, `applySoilAmendment`),
-  `engine/crop-completion.ts`, `engine/crop-zones.ts`, `engine/phenology.ts`,
-  `engine/timing-curves.ts`, `engine/market-system.ts`, `engine/scheduler/index.ts`,
-  `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`,
-  `engine/state/invariants.ts`, `engine/observe.ts`, `engine/observe-views.ts`,
-  `engine/observe-alerts.ts`, `engine/harvest.ts`, `engine/crop-valuation.ts`,
-  `engine/market-sale-paths.ts`.
-- Tools/dispatcher: `tools/registry.ts`, `tools/registry-types.ts`,
-  `tools/input-schema-fallbacks.ts`, `tools/registry/schema-extras.ts`,
-  `tools/registry/inputs.ts`, `tools/registry/field-work.ts`,
-  `tools/registry-work-order-planting.ts`, `tools/registry/observe.ts`,
-  `tools/registry/observability.ts`, `tools/registry/market-input-read.ts`,
-  `tools/registry/markets.ts`, `tools/registry/w3-read-tools.ts`,
-  `tools/tool-codes.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`.
-- Historical lead only: the prior report files in this folder (README, stages,
-  findings-and-fixes, verification), all treated as dated evidence, not current
-  status.
-- Committed artifact: `docs/reference/scripted-year-baseline.json` (lens ids
-  checked for seed/variety coverage; none found; lenses recorded on seed `3`).
+## Evidence classes used
 
-## Deliberately not done
+- `source-verified` — every row below.
+- `committed-artifact` — prior report / prompt notes only; not used to establish current status.
+- `runtime-probed` — none.
+- `historical` — prior IDs S-1..S-4 and FLW-02 (cross-checked).
 
-- No `bun test`, `npm test`, test harness, check chain, `reference:check` or CI.
-- No live model / LLM provider and no fixed-seed public-dispatcher probe.
-- No edits to source, tests, catalogs, configuration or `lat.md/`.
-- Static JSON/array counts were computed by reading files only (no execution of
-  project code).
+## Prompt-cited source symbol anchors
 
-## Static checks performed (source-verified arithmetic)
+All checks performed by file read and `grep` over `src/farmbench`.
 
-- `seed.json`: 17 `seed-*` SKUs + 2 `plug-*` trays; all rows carry integer
-  `amount_cents`, a `unit`, supplier and provenance.
-- `varieties.json`: 13 rows, 13 unique ids, 9 crop ids.
-- `engine/varieties.ts#VARIETIES`: 13 rows, 13 unique ids, 8 crop ids.
-- Union variety coverage vs `CROP_IDS` (17): missing
-  `barley, cover_mix, dry_bean, pumpkin, sugar_beet` (S-1).
-- Exact engine/catalog duplicate ids: `canola-early-1000gdd`,
-  `canola-full-1100gdd`, `corn_early_95rm` (S-3).
-- `seed_skus.json`: one placeholder rule, no SKU rows, no consumer (S-2).
-- `get_variety_ranking` / `get_seed_population_guide` / `order_input` /
-  `plant_field` each have exactly one registration under `src/farmbench/tools`.
-- `phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` and
-  `#stageForStandGdd` have live callers in `phenology.ts`, `crop-zones.ts` and
-  `agronomy.ts`.
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/farmbench` | Evidence class |
+|---|---|---|---|---|---|
+| `src/farmbench/catalog/products.ts#ProductCatalogSchema` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/catalog/products.ts#loadProductCatalog` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | yes | 21 | source-verified |
+| `src/farmbench/engine/fertilizer.ts#isFertilizerProductId` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | yes | 19 | source-verified |
+| `src/farmbench/engine/soil.ts#applyLime` | yes | yes | yes | 9 | source-verified |
+| `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` | yes | yes | yes | 13 | source-verified |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/varieties.ts#varietiesForCrop` | yes | yes | yes | 13 | source-verified |
+| `src/farmbench/engine/varieties.ts#rankVarieties` | yes | yes | yes | 2 | source-verified |
+| `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | yes | yes | 9 | source-verified |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | 9 | source-verified |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 | source-verified |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 28 | source-verified |
+| `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | yes | 7 | source-verified |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | yes | 2 | source-verified |
 
-## Verdict accounting
+## Additional anchors traced for this entity
 
-| Stage | Result | Evidence class |
-|---|---|---|
-| 1 Identity and catalog | Partially functional (S-2, S-3) | source-verified |
-| 2 Purchase and inventory | Fully functional | source-verified |
-| 3 Application mechanics | Partially functional (S-1, S-5, FLW-02) | source-verified |
-| 4 Best and worst use | Partially functional (FLW-02) | source-verified |
-| 5 Enterprise interaction | Partially functional (S-5) | source-verified |
-| 6 Observation and alerts | Fully functional (S-6 Low) | source-verified |
-| 7 Failure modes and recovery | Fully functional | source-verified |
-| 8 Profit and repeatability | Not verifiable (S-4; no probe) | source-verified + committed-artifact |
+| Anchor | File present | Symbol present | Exported | Occurrences | Evidence class |
+|---|---|---|---|---|---|
+| `src/farmbench/catalog/varieties.ts#varietyOrderAvailability` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/catalog/varieties.ts#varietiesForCropFromCatalog` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/engine/varieties.ts#rankVarietiesCanonical` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/input-market.ts#placeInputOrder` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` | yes | yes | yes | 2 | source-verified |
+| `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` | yes | yes | no (module-local) | 2 | source-verified |
+| `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationBandFor` | yes | yes | yes | 9 | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 16 | source-verified |
 
-- **Overall: Partially functional.**
-- **Technical support:** partial — source-live loop with one High trust-boundary
-  defect and two Medium mechanic/coverage defects.
-- **Economic viability:** not established — no seed/variety paired lens in the
-  committed artifact and no runtime probe.
+## Source files cited
 
-## Evidence-class rules applied
+- `src/farmbench/catalog/products.ts` — present
+- `src/farmbench/catalog/schemas.ts` — present
+- `src/farmbench/catalog/varieties.ts` — present
+- `src/farmbench/catalog/seed-populations.ts` — present
+- `src/farmbench/catalog/economics.ts` — present
+- `src/farmbench/catalog/realism.ts` — present
+- `src/farmbench/catalog/data/products/seed.json` — present (17 `seed-*` + 2 `plug-*`)
+- `src/farmbench/catalog/data/varieties/varieties.json` — present (13 variety rows)
+- `src/farmbench/catalog/data/realism/seed_skus.json` — present (19 stub rows)
+- `src/farmbench/engine/varieties.ts` — present
+- `src/farmbench/engine/input-market.ts` — present
+- `src/farmbench/engine/market-system.ts` — present
+- `src/farmbench/engine/crop-completion.ts` — present
+- `src/farmbench/engine/crop-zone-commit.ts` — present
+- `src/farmbench/engine/crop-zones.ts` — present
+- `src/farmbench/engine/yield.ts` — present
+- `src/farmbench/engine/phenology.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/tools/registry/inputs.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/markets.ts` — present
+- `src/farmbench/tools/registry/observe.ts` — present
+- `src/farmbench/tools/registry/observability.ts` — present
+- `src/farmbench/tools/registry/w3-read-tools.ts` — present
+- `src/farmbench/tools/registry-work-order-planting.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.json` — present (no `order_input`/`relicense_seed`/`get_seed_population_guide` seed-specific entry)
+- `src/farmbench/tools/work-order-planning.ts` — present
+- `src/farmbench/engine/fertilizer.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/soil-amendments.ts` — present
 
-- **source-verified**: derived directly from current `src/` and `lat.md/` reads.
-- **committed-artifact**: `docs/reference/scripted-year-baseline.json` content.
-- **historical**: prior report in this folder; used only to preserve finding IDs
-  and suggest probes.
-- **not verifiable / not re-probed**: any claim that a dispatcher path succeeds or
-  a fixed-seed run reaches terminal state.
+## `lat.md` references
+
+Every referenced document was read (non-test files directly under `lat.md/`); the prompt's focus set resolves:
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/crops.md` | yes |
+| `lat.md/catalog-domains.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/catalog-loaders.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/spatial-realism.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+
+## Key source facts verified in this pass
+
+- `seed.json`: 19 products — 17 `seed-*` SKUs, 2 `plug-*` trays.
+- `varieties.json`: 13 variety rows over 9 crop ids.
+- `CROP_IDS`: 17 crops; each has a matching `seed-<crop>` SKU.
+- Union of engine `VARIETIES` and catalog varieties covers all 17 crops; engine alone misses 4 (`alfalfa`, `cut_flowers`, `potato`, `sunflower_flowers`); catalog alone misses 8.
+- `rankVarietiesCanonical` de-duplicates by id (S-3 resolved).
+- `seed_skus.json` rows are unit-only placeholders (S-2 remains).
+- `applyPlantCompletion` / `applyZoneDECommit` re-read open lots from `state.inventory` after seed consumption (F-S1).
+- Zoned plant effect/commit never sets `targetPopulationPerAcre` (F-S3).
+- `get_crop_guide.varieties` uses engine-only `varietiesForCrop` (F-S4).
+- `relicense_seed` provider schema has no `seedLotId`/`seed_lot_id` (F-S5).
+- Live seed price = `base_price × quantity`; economics indicator uses 10%-of-gross for 1c/seed SKUs (F-S2).
+- `plant_field` posts a stewardship fine before returning `LICENSE_REQUIRED` (F-S12).
+
+## Summary
+
+- Prompt anchors checked: 19 (0 missing, 0 unexported, 0 zero-occurrence)
+- Additional anchors traced: 13 (0 missing)
+- Catalog rows verified: 19 products (17 `seed-*` + 2 `plug-*`), 13 varieties, 17 crops
+- `lat.md` references unresolved: 0
+- Runtime probes: none (not authorised)
+- Evidence class for every claim in this report: `source-verified` unless explicitly marked `committed-artifact` / `historical`
+

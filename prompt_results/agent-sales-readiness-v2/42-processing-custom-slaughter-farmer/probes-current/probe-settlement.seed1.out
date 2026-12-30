@@ -1,0 +1,25 @@
+day 14 phase morning cash 9840291 recv 9027
+day 15 phase morning cash 9838698 recv 9027
+day 16 phase morning cash 9846132 recv 0
+[
+  {
+    "id": "POST-000028",
+    "day": 15,
+    "phase": "night",
+    "tick": 59,
+    "memo": "Processor payment: PROC-0-1-1",
+    "entries": [
+      {
+        "accountId": "cash",
+        "direction": "debit",
+        "amountCents": 9027
+      },
+      {
+        "accountId": "receivables",
+        "direction": "credit",
+        "amountCents": 9027
+      }
+    ],
+    "onceKey": "PROCESSING-PAYMENT:PROC-0-1-1"
+  }
+]

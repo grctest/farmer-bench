@@ -1,25 +1,28 @@
-# Findings and fixes - beef cow-calf
+# Findings and fixes
 
-## C-F1 - RESOLVED: THI conception/early-loss authority
+Re-derived on 2026-12-28 from the current tree for
+`prompts/plan-prompt/animals-03-beef-cow-calf.md`. Evidence class:
+`source-verified`. Runtime behaviour was not re-probed, so no finding is
+claimed as a runtime failure, only as a source-level defect or dead seam.
 
-- Evidence: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` is exported and applied inside `gestationLossProbability`, which `advanceHerdGestation` feeds day weather; bounded at 0.15 (source-verified). Do not re-report as open.
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | `parturition (assist)` is inert against dystocia: `registry-livestock-followups.ts#lambingPrepFollowup` charges 6,000¢ and writes `herd.lambingKitReady`, but `livestock-husbandry.ts#dystociaAtCalving` never reads it (only the invariant does). | In `dystociaAtCalving`, read `herd.lambingKitReady` (and/or a persisted assist prompt) and lower `assistedProbability` / `jackLossProbability` by a bounded factor when ready; alternatively schedule a pre-calving assist the calving handler consumes. Regression: positive — a kit-ready herd with a severe sire/dam ratio has fewer calf losses over seeded draws; negative — same seed without the kit reproduces the unassisted rate. |
+| F-02 | Medium | No forward-looking heat-window alert for beef cow-calf: `observe-alerts.ts` emits `herd:heat_window` only for `layer`, `feedlot` and `broiler`. Current-day `thi`/`heatDanger` is published by `herdClimateProjection`, but no advance warning. | Generalise the heat-window loop in `observe-alerts.ts` to cover every grazing/breeding species (especially `beef_cow_calf`), using the same seeded `forecastWeatherWithConfidence` and `HEAT_STRESS_TEMP_C`/THI threshold, naming `manage_livestock action:shelter` and the upcoming breeding window. Regression: positive — a seed with a ≥32 °C forecast within 5 days raises `herd:heat_window:<id>:<day>` for a beef herd; negative — a thermoneutral seed raises none. |
+| F-03 | Medium | The 450-day breeding-age floor cannot fire for a purchased beef herd: `buyLivestock` derives `ageDays` only from `purchase_age_days` (absent for `beef_cow_calf`), `adult`, layer/broiler maturity or feedlot weight, so `daysSinceBirth` is never created; `breedLivestock` then falls back to `readinessWindow.minAgeDays` (assumes mature). | Record a deterministic age at purchase for `beef_cow_calf` (add `purchase_age_days` to `animals.json` or derive from `SPECIES_GROWTH_CURVES`), and have `breedLivestock` treat a missing age conservatively instead of assuming maturity. Regression: positive — a beef herd with recorded age 300 returns `BREEDING_NOT_READY` (`under-age`); negative — age 450 passes. |
+| F-04 | Medium | The breed handler's rebreeding-interval gate uses lifetime age: `registry-livestock-husbandry.ts#breedLivestock` passes `herd.daysSinceBirth ?? 9_999` into `rebreedingStatus`, while the tick measures from the persisted calving stamp (`daysSinceCalving`). `REBREEDING_TOO_SOON` therefore never fires for beef cows. | Compute `daysSinceCalving` from `herd.colostrum.lastBirthYearIndex/Day` (or `lastFarrowing*`) in `breedLivestock` and pass it to `rebreedingStatus`, matching `livestock-tick.ts`. Regression: positive — a cow that calved 10 days ago is refused with `REBREEDING_TOO_SOON`; negative — the same cow at day 61 is accepted. |
+| F-05 | Low | `get_calf_quote` (`tools/registry/quotes.ts:523`) is registered and reachable but documented nowhere under `lat.md/` (no tool-catalog entry, no section). | Add `get_calf_quote` to `lat.md/tool-catalog.md` / `lat.md/tools.md` with its inputs and state-derived quote semantics. Regression: documentation (`lat check`) only. |
+| F-06 | Low | The prompt anchor `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#callVetLivestock` is an import, not a declaration; the live symbol is `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` (action table entry `call_vet`). | Correct the anchor/doc link to `engine/livestock/call-vet.ts#callVetLivestock`, or re-export the symbol from the registry module if the anchor must be stable. Regression: static link check. |
+| F-07 | Medium | Sire `weaning_weight`/`yearling_weight` EPDs never reach the live per-head growth path: `livestock-detail-tick.ts` calls `advanceAnimalsGrowth(animals, { feedShare, speciesId })` with no `epds`, so `epdGrowthMultiplier` is unreachable; `sireEpdHerdProjection` stores `sireGrowthProjection` but neither growth nor `scoring.ts` reads it. | Thread the herd's resolved sire EPDs into `advanceHerdDetail` → `advanceAnimalsGrowth` (`epds: sireGrowthEpdsFromRecord(...)`), and use `sireGrowthProjection` as a read (or remove it from the injected contract). Regression: positive — a `weaning_weight`/`yearling_weight` sire shifts the same-seed calf growth above a zero-EPD sire; negative — the zero-EPD sire matches the published curve. |
+| F-08 | Low | `get_cull_quote` (`quotes.ts:493`) reads caller `avgWeightKg`, `cullClass` and `monthsLate` into `cullPriceCurve` while its description promises a state-derived quote and ignored caller prices. | Derive weight/class/lateness from the named herd (or the species default when no herd) and echo any caller values as `ignoredArgs`; keep explicit overrides only on a clearly labelled hypothetical field. Regression: positive — a real herd quote matches `cullQuoteForHerd`; negative — supplying a 900 kg caller weight does not move the quote. |
+| F-09 | Medium | Confined-vs-pasture manure is a dead seam: `grazing.ts#MANURE_CAPTURE_SHARE` (0.95/0.3) and `penManureKgPerDay` are only used by planning helpers; `advanceHerdForTick` adds the full 25 kg/head/day to `herd.manureKg` regardless of housing. | Apply the capture share in `advanceHerdForTick` (or route the housing kind into the herd manure pool) so range/pasture deposition is distinct from stored pen manure, and document the pasture-drop path. Regression: positive — a range herd yields `0.3 × 25` kg/head/day to storage; negative — a confined herd yields `0.95 × 25`. |
+| F-10 | Medium | Old-age death for `beef_cow_calf` is not modelled: `SPECIES_GROWTH_CURVES.beef_cow_calf.lifespanDays = 2920` has no live mortality or beef-cull consumer (beef cull class reads only open/BCS). | Add a bounded age-based mortality/senility term in `settleMortality` (gated on a recorded age) and let `cullClassForHerd` return an aged class at `lifespanDays`; pair with F-03's recorded age. Regression: positive — an aged herd above 2,920 d carries a raised mortality/`aged_cow` class; negative — a mature 1,500 d cow is unchanged. |
 
-## C-F2 - No fixed-seed proof of in-run calving (High for evidence, not necessarily for code)
+## Notes
 
-- Evidence: 283-day gestation fits 365 days (arithmetic, source-verified); no dispatcher run exists in this audit.
-- Fix: add a unit test that breeds on day 1, advances 283 days, and asserts a calf row plus dam state in `tests/unit/engine/livestock-breeding-calving.test.ts`.
-- Regression: positive - calf appears, dam lactation starts; negative - an unbred cow produces no calf.
-
-## C-F3 - Verification limit only
-
-- The pony check can confirm shapes but not the realized calving; not a source defect.
-
-## C-F4 - No pre-sale calf grade (Medium)
-
-- Evidence: `processorDeliveryAcceptance` grades at delivery; no pre-sale grade is published on the calf lot (source-verified absence on the sale path read).
-- Fix: `src/farmbench/engine/livestock-processing.ts#beefCarcassGradeForHerd` - expose the projected grade on `get_herd_status` before sale.
-- Regression: positive - projected grade matches settled grade on the same state; negative - a withheld weight changes the projection, not the settled truth.
-
-## C-F5 - Dystocia assistance path not re-probed (Medium)
-
-- Fix: `src/farmbench/engine/livestock-breeding.ts#dystociaAtCalving` - assert the unassisted path raises calf loss and the assisted path clears it in a unit test.
+- Prior stub report contents were replaced; only the current tree was used.
+- No `bun test`, full check chain, live provider or fixed-seed dispatcher probe
+  was run in this pass; every row above is `source-verified`.
+- All fixes are localized to the named symbol; none requires schema migration
+  except adding an optional age field (F-03) and an optional `lambingKitReady`
+  read path (F-01).

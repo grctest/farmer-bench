@@ -77,7 +77,7 @@ Write results to `prompt_results/agent-readiness-v6/biosecurity-disease-farmer/`
 
 ## Current implementation notes (post-remediation)
 
-New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
+New/relevant symbols: `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
 Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
 Resolved since audit: BF-01 - `livestockSaleGate` is called before mutation at every livestock sale outlet with `evasionFinePosted` echoed; BF-03 - `appendHerdMovement` retains `purchaseOnFile.certificateId` after ring eviction and `issueMovementCertificate` persists `evasionMarker`; BF-02 - `postEvasionFine` is also called by the movement-permit handler, once-keyed by movement id, so evasion is fined at evasion time.
 Still open (Medium): standstill trace-back radius is skipped for a non-poultry herd when premises distance cannot be resolved (only avian flocks fail closed).

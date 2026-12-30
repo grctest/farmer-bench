@@ -1,39 +1,33 @@
 # Stage 7 — Spatial zones and per-zone truth
 
-**Verdict: Fully functional.** Zone bounds/builders/rollups are enforced and committed to state; zonal stands reach NAV and quality; zone alerts are additive so standard runs stay bit-identical. Evidence: source-verified. Persona: seed `1`, standard ruleset with `SPATIAL_DEFAULTS` zones+grid (`realism_v1`), 365 days; runtime not re-probed.
+## Scope
 
-## Complete trace
+Zone contracts, builders, rollups, zone-history storage, zone NAV and zone briefing alerts for `crp_ready_strip_35`.
 
-| Gate | Symbol / path | Registration | Handler → mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_field_status` (`include_zones`), `get_grid_status`, zone planting/harvest fan-out | observability order 1.5 / grid order 1.7, phase `*` | read-only / fan-out | — | per-zone soil/stand/yield potential | — | `observability.ts:549–557`; `tool-plumbing.md#get_grid_status entry` | source-verified |
-| Reachable | zone tools | field carries `zones`; `parseZoneScope` accepts `all`/`zoneId`/`zones`/`zone_ids`, unknown → `ZONE_NOT_FOUND` | — | — | mixed-field notice `MIXED_FIELD_USE_ZONE_TOOL` | — | `lat.md/engine-support.md#Zones and spatial readers`; `zone-fanout.ts` | source-verified |
-| Executed | `assertFieldZones` | loader + per-tick invariant | bounds check before state write | rejects bad plans | — | — | `field-zones.ts:73`; `lat.md/spatial-realism.md#Field zones` | source-verified |
-| Executed | `buildFieldZonesFromSamples` / `buildFieldZonesFromPlan` | zone creation | build zone geometry/soil | `field.zones`, `zoneSoils` | — | — | `field-zones.ts:315,382` | source-verified |
-| Executed | `createFieldZones` | single atomic writer | writes `zones`, `zoneSoils`, `zoneHistories` together | atomic on rejection | — | — | `field-zones.ts:463,502` | source-verified |
-| Effective | `rollupZoneScalars`, `fieldZonesYieldFactor` | createFieldZones | `yieldFactor` persisted from zones | zone yield potential | — | yield/quality | `field-zones.ts:175,254,554` | source-verified |
-| Effective | `zoneHistories` keyed `fieldId:zoneId`, last 4 seasons | zone commit | merge into field history (latest year wins) | persisted | — | — | `field-history.ts:347,497,593`; `field-zones.ts:502` | source-verified |
-| Settled / NAV | `realism/zone-nav.ts#zoneCropValues` → `scoring.ts#cropAssetValues` | scoring | values live zone stands; returns null when no zone stands → field-stand fallback, no double count | zonal growing book | — | NAV once per zone | `scoring.ts:38,1469`; `zone-nav.ts:17` | source-verified |
-| Observable | `realism/zone-observation.ts#zoneBriefingAlerts` | `observe-views.ts:5034` | flat cause chains into briefing lines with enabling tools | read-only | zone alerts in observation | none | `zone-observation.ts:45–69` | source-verified |
-| Durable | standard runs bit-identical | — | module returns empty slices when zones absent | absent zone keys omitted | — | neutral | `zone-observation.ts:1–5`; `lat.md/spatial-realism.md` | source-verified |
+## Audit frame
 
-## Evidence matrix
+Seed `"1"`, ruleset `realism_v1`, canonical standard opening, 365-day horizon. Source-only; no dispatcher probe.
 
-| Claim | Source | Class | Verdict |
+## Trace
+
+| Gate | Result | Exact source / evidence | Class |
 |---|---|---|---|
-| `assertFieldZones`, `FIELD_ZONES_MIN=1`, `MAX=6`, `ZONE_YIELD_POTENTIAL_MIN=0`, `MAX=200`, `ZONE_ACRES_TOLERANCE=0.01` | `field-zones.ts:31–41,73` | source-verified | Pass |
-| `buildFieldZonesFromSamples` / `buildFieldZonesFromPlan` / `rollupZoneScalars` live | `field-zones.ts:254,315,382` | source-verified | Pass |
-| `fieldZonesYieldFactor` committed to state | `field-zones.ts:175,554` | source-verified | Pass |
-| `zoneHistories` committed | `field-history.ts:593`; `field-zones.ts:502`; `crop-zone-commit.ts:251` | source-verified | Pass |
-| `zoneCropValues` reaches NAV | `scoring.ts:1469` | source-verified | Pass |
-| `zoneBriefingAlerts` observable under `realism_v1` | `zone-observation.ts:45`; `observe-views.ts:5034` | source-verified | Pass |
-| Absent zone keys bit-identical under `standard` | `zone-observation.ts:1–5` (empty slices), `lat.md/spatial-realism.md:5` | source-verified | Pass |
+| Exposed | Pass | `define_management_zones` (`src/farmbench/tools/registry/advanced-systems.ts:2776`, domain `management_zones`, phase `*`, explicit schema requiring `fieldId`; exactly one of `plan`/`samples`; 1–6 zones). `get_management_zones` and `get_zone_detail` expose the persisted layout. | source-verified |
+| Bounds | Pass | `field-zones.ts` defines `FIELD_ZONES_MIN = 1`, `FIELD_ZONES_MAX = 6`, `ZONE_YIELD_POTENTIAL_MIN = 0`, `ZONE_YIELD_POTENTIAL_MAX = 200`, `ZONE_ACRES_TOLERANCE = 0.01`; both the explicit handler parser and `assertFieldZones` enforce them. | source-verified |
+| Builders | Pass | `buildFieldZonesFromSamples` uses the quantile splitter from `soil-variable-rate.ts` and computes deterministic `Z-01..Z-06` ids; `buildFieldZonesFromPlan` validates an explicit plan. Both are used by the zone creation path. | source-verified |
+| Commit | Pass | `createFieldZones` writes `zones`, per-zone soils (`zoneSoils`), seeded `zoneHistories` and mirrored field history; the write is atomic. | source-verified |
+| Yield factor | Pass | `fieldZonesYieldFactor` returns 1 when zones are absent and an acre-weighted 0–2 factor otherwise. The per-zone `yieldPotentialPct` is also folded into the planted zone stand's `yieldPotentialPerAcre` at `crop-zones.ts:526`, so the settlement yield uses one authority. | source-verified |
+| Rollups | Pass | `rollupZoneScalars` computes acre-weighted optional scalars and per-operation progress; `rollupSoilWeighted` averages soil fields and retains the dominant texture. | source-verified |
+| Zone history | Pass with caveat | `zoneHistories` persists per-zone 4-season records and merges into field history; completion-time `mirrorHarvestZoneHistories` writes the current harvest into the zone series immediately. The zoned rotation-quality credit omission is CRP-08. | source-verified |
+| Zone NAV | Pass | `realism/zone-nav.ts#zoneCropValues` prices zoned growing/perennial stands and is called by `scoring.ts#cropAssetValues`. It returns `null` with no live zone stands, allowing the field stand fallback and preserving no-double-count/no-zone behavior. | source-verified |
+| Observation | Pass | `zoneBriefingAlerts` is fanned into `buildObservation` (`observe-views.ts:7597`) and surfaces zone stress/pen alerts with cause chains; `get_zone_detail` / `get_field_status` expose zone rows. | source-verified |
+| Standard compatibility | Source-supported | Optional `zones`, `zoneSoils` and `zoneHistories` are omitted when absent; zone readers return identity/null rather than writing new keys. No zone-specific NAV is added when no zone stands exist. | source-verified |
+| Invariants | Pass | `assertRealismContracts` / `assertFieldZones` enforce id uniqueness, acres within tolerance, yield range and bounded scalars; zone histories are bounded by `assertHistoryAndGradedLots`. | source-verified |
 
-## Findings
+## Outcome
 
-- None in this stage. (L-04 concerns the *history mirror*, tracked in stage 6; it does not negate zone-state truth. RES-FATE-01 is a cover-termination helper drift, not a zone defect.)
+**Functional with caveat.** The zone pipeline is fully wired into planting, persistence, observation and NAV. The only zone-specific open issue is the missing legume quality credit (CRP-08).
 
-## Resolved since prior audit
+## Findings referenced
 
-- Zoned stands now reach NAV and quality via `zoneCropValues` (`scoring.ts#cropAssetValues`), and `zoneStandPlanterParity`-style helpers are no longer relied on for the NAV path; no field-zone blocker to re-report.
-- Standard/realism hash parity is preserved by additive, empty-when-absent zone projections (`lat.md/spatial-realism.md`).
+CRP-08.

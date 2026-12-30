@@ -1,41 +1,43 @@
-# Stage 4: Settings and calibration
+# 04 — Settings and calibration
 
-**Stage verdict: Partially functional** — **source-verified**; no runtime probe.
+## Scope
+
+The provisional 0.02 gal/bu/point fuel rate against the calibrated 0.018–0.022
+band, the 500 bu/h capacity, a calibration action/value, the 60 °C heat-damage
+setting, observability and fail-safe out-of-band handling.
+
+## Trace
+
+| Gate | Tool / action & schema | Registration / availability | Handler | Engine mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Air-temperature setting | `manage_storage action=set_drying_temp` (`cropId`, `temperatureC`) | `storageToolEntries` 25 | `setDryingTemp` | `setDryingAirTempC` stores `airTemperatureC` capped at crop ceiling | `state.dryer.airTemperatureC` | `get_storage_status` publishes `airTemperatureC`, `maxAirTemperatureC` | none | `src/farmbench/engine/drying.ts#setDryingAirTempC` | `source-verified` |
+| Effective temperature | `dry_batch` | same | `dryBatch` | `effectiveDryingAirTempC` defaults an unset dryer to the crop ceiling | n/a | `dryingTempSource: 'persisted_dryer_state'` | none | `src/farmbench/engine/drying.ts#effectiveDryingAirTempC` | `source-verified` |
+| Fuel calibration | n/a | no action | none | `DRYER_FUEL_GALLONS_PER_BU_PER_POINT` = midpoint 0.02 | constant | point value only | none | `src/farmbench/engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` | `source-verified` |
+| Capacity | `dry_batch` engine cap | same | `planDryerBatch` | 500 bu/h provisional, 5,000 bu/call cap | `DryerState.capacityBuPerHour` | `maxBushelsPerPass`, `capacityBuPerHour` | none | `src/farmbench/engine/drying.ts#planDryerBatch` | `source-verified` |
+| Out-of-band setting | `set_drying_temp` request | same | `setDryingTemp` | clamps to crop ceiling (`capped: true`) rather than failing | persisted capped value | `capped`/`maxDryingAirTempC` | none | `src/farmbench/engine/drying.ts#setDryingAirTempC` | `source-verified` |
+| Calibration bounds | invariant | `assertStateInvariants` | `assertDryerAssetState` | allows `fuelLitresPerBu` 0..100, capacity 0..100,000 | — | — | — | `src/farmbench/engine/state/invariants-extra.ts#assertDryerAssetState` | `source-verified` |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Result | Detail |
 |---|---|---|
-| Exposed | PARTIAL | Provisional 500 bu/h and calibrated 0.018–0.022 gal/bu/point are published in source and partially in `estimateStorage`; no calibration tool. |
-| Reachable | PARTIAL | Calibrated rate is used by live settlement; no reachable calibration action. |
-| Executed | PARTIAL | `dry_batch` and Night controller consume `dryingFuelGalPerBuPerPoint()` via `dryerBatchFuelGallons`. |
-| Effective | PARTIAL | Temperature governs `heatDamageShare` only through persisted dryer state; caller temperature ignored. |
-| Observable and recoverable | PARTIAL | Estimate result publishes catalog fuel range and `fuelRateSource: 'calibrated_drying_band'`; no out-of-band rejection. |
-| Settled and durable | PASS | Fuel posts once behind `dryerBatchOnceKey`; rate is a catalog constant, durable across ticks. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; band is compile-time, not agent-calibrated. |
+| Exposed | partial | temperature settable; no calibration action |
+| Reachable | yes | `manage_storage` always available |
+| Executed | yes | `setDryingAirTempC` writes and reports `capped` |
+| Effective | partial | 0.02 is the calibrated midpoint; agent never sees the band |
+| Observable | partial | setpoint + ceiling published; no band/provisional label |
+| Settled / durable | yes | setpoint persists on `state.dryer` |
+| Repeatable | yes | setpoint survives tick/year |
+| Fail-safe out-of-band | partial | a > ceiling request is silently capped (no error), which also makes the overheat path impossible |
 
-## Complete trace
+## Key arithmetic
 
-- **Provisional vs calibrated.** `drying.ts#372 PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500`; `calibrated-livestock.ts#668 dryingFuelGalPerBuPerPoint: { min: 0.018, max: 0.022 }`; `dryingFuelGalPerBuPerPoint()` (#688-697) rounds the midpoint (0.02 gal) to 4 dp; `drying.ts#389 DRYER_FUEL_GALLONS_PER_BU_PER_POINT` is a derived alias, not an independent constant. `storage.ts#565` holds a separate provisional 0.02 **L**/bu/point used by `resolveDryer` (GD-FUEL-UNIT).
-- **Public tool/action + schema.** `manage_storage` echo-ignores caller `capacityBuPerHour`, `fuelLitresPerBu`, `rateCentsPerBu`, `dryingTempC`, `exposureHours` (`storage.ts#1225-1231`), so a caller cannot set capacity/fuel/temperature favourably. `estimateStorage` publishes `cropFuelGallonsRange` from catalog `propane_gal_per_bu_per_moisture_point` (#2215-2229) and labels rate provenance.
-- **Handler / engine mutation.** `estimateDrying` (#460-509) uses `dryerBatchFuelGallons(quantity, points, dryerFuelGallonsPerBuPerPoint())` (#483-489); `dryGrainLot` and `dryBatch` settle with `dryerFuelCostCents` (#1046-1052) and `dryerBatchFuelGallons`. `planDryerBatch` uses `dryer.fuelLitresPerBu` (#1145-1149, #1180-1184) — the unit split of GD-FUEL-UNIT.
-- **Temperature / heat damage.** `effectiveDryingAirTempC` (`drying.ts#1920-1928`) reads only persisted `state.dryer.airTemperatureC`, defaulting to `MAX_DRYING_AIR_TEMP_C = 60` (#1893); caller temperature is ignored. `heatDamageShare` (#1935-1949) returns 0 at ≤60 °C and is applied on the public `dry_batch` path (`storage.ts#1265-1271`, #1344-1359). `dry_bean` uses the 35 °C ceiling (#1902-1912) — but see GD-HEAT-CROP for the Night gap.
-- **Settings observable?** `estimateStorage` publishes `maxDryingAirTempC`, `dryingTempC` and `dryingTempSource: 'persisted_dryer_state'` (`storage.ts#1465-1468`); `get_storage_status` publishes equilibrium (`observability.ts#267-284`).
-- **Out-of-band handling.** `assertDryerAssetState` (`invariants-extra.ts#1230-1259`) bounds fuel to 0–100 and capacity to 0–100,000 but does **not** enforce the 0.018–0.022 band; no `OUT_OF_BAND` code exists (GD-CALIBRATION).
-- **Ledger/NAV.** `dryerFuelCostCents` converts gallons → whole litres at `DRYER_LITRES_PER_GALLON` and prices via `fuelDeliveryCostCents`; `dryerFuelLedgerLines` posts `fuel_expense`/`cash` once per batch (`storage.ts#711-727`, #1428-1436).
-- **Evidence class:** source-verified; band constants are committed-artifact.
+- `dryingFuelGalPerBuPerPoint()` = round(((0.018 + 0.022) / 2) × 10000) / 10000
+  = **0.02** gal/bu/point. The provisional figure and the calibrated midpoint
+  coincide; they are not distinct controls.
+- `DRYER_FUEL_GALLONS_PER_BU_PER_POINT` is the derived alias, so the live rate
+  follows a band change automatically.
 
-## Entity-specific checks
+## Status
 
-- Calibrated value reachable and used by `dryingCostCents`/`dryerBatchFuelGallons`? **Yes** for settlement.
-- Temperature governs damage only above 60 °C? **Yes on the public path**; see GD-HEAT-CROP on Night/direct-helper paths.
-- Out-of-band setting fails safely? **No** — merely clamped by coarse invariants, not band-checked.
-- Caller cannot set favourable capacity/fuel? **Yes** — ignored args.
-
-## Findings
-
-- **GD-FUEL-UNIT — Low** — litres/gallons inconsistency between plan and settlement.
-- **GD-CALIBRATION — Low** — no calibration action/band enforcement.
-- **GD-HEAT-CROP — Medium** — crop-specific ceiling bypassed on Night/public helper.
-
-Back to the [pack index](../README.md).
+- Outcome: **Partially functional**. Findings GD-04, GD-06, GD-13.

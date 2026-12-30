@@ -1,44 +1,77 @@
 # Stage 2 — Tick
 
-**Question.** Does the arena system advance exactly once per tick, without double
-booking or negative capacity, and is it wired into both live session paths?
+Does the arena system advance exactly once per simulation day, without double
+booking or negative capacity, and persist across ticks and the year boundary?
 
-**Verdict: FULLY FUNCTIONAL (all applicable gates pass). Runtime not re-probed.**
+## Outcome
+
+**Functional (source-verified).** `createCompetitorSystem` is registered as the
+canonical `competitors` tick system and calls `advanceCompetitorArenaState` with
+the completed clock. The function is idempotent on a repeated clock, advances at
+most one day per absolute day, recomputes (never appends) the seven elevator
+slots, and is bounded against a corrupt clock.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | **Pass** | `createCompetitorSystem` is an exported `TickSystem` with `name:'competitors'` (`competitor-arena.ts#createCompetitorSystem` 172–178); the name is a fixed slot in `engine/tick.ts#CANONICAL_SYSTEM_ORDER` (line 39, index 12, after `supplyShocks`, before `finance`). | source-verified |
-| Reachable | **Pass** | Wired in **both** assembly paths: `runner/dispatcher.ts#createSession` (450–454) and `engine/facade.ts#endPhase` (311–313) add `competitors: createCompetitorSystem(catalog.competitors)` when a competitor catalog exists. `engine/systems.ts#createStandardSystems` (201–202) pushes it and `#standardSystemNames` (146) includes `'competitors'`; `runTick` asserts the exact assembled set. | source-verified |
-| Executed once / no double booking | **Pass** | `advanceCompetitorArenaState` (266–334) returns `state` unchanged when `arena.lastUpdateYearIndex === completedClock.yearIndex && arena.lastUpdateDay === completedClock.day` (276–281). `createCompetitorSystem.run` passes `context.completedClock` (176). A fresh day bumps NAV/cash by `daily + customWorkBps + capacityBps + phaseNoise`, then refreshes `elevatorSlots` and the last-update date (302–332). | source-verified |
-| No negative capacity / bounded state | **Pass** | NAV and cash floored at 0 (304–317); `Math.max(0, Math.min(capacityUnits, prior?.farmBookedUnits ?? 0))` in `elevatorSlots` (143–146); `assertCompetitors` at `invariants-advanced-systems.ts#assertCompetitors` (710–747) rejects over-booked/negative slots. | source-verified |
-| Settled / durable | **Pass** | Immutable state return `{ ...state, competitors: { ...arena, competitors, elevatorSlots, lastUpdateYearIndex, lastUpdateDay } }` (319–333). Arena survives every tick and the year boundary because the state object is carried forward; slot ids `SLOT-<year>-<day>` with modulo-365 days preserve a farm reservation across the 7-day rolling window (110–149) and across the year roll (`slotYear = yearIndex + floor((absolute-1)/365)`). | source-verified |
-| Deterministic under replay | **Pass** | All draws come from `competitorJitter` → `canonicalHash({ competitorJitter: key })` (51–54) keyed by arena id, competitor id, year and day; catalogue and seed are the only inputs. No `Math.random`, no live farm-state read (282–300). | source-verified |
-| Repeatable across seasons | **Pass** | Each `createRun` rebuilds a fresh arena from catalog + seed (`facade.ts#createRun` 197–205), so a second season starts a new arena rather than resuming an old one. | source-verified |
+| Field | Detail |
+|---|---|
+| Public tool / action | No agent tool; internal tick system `competitors` |
+| Registration / availability predicate | `src/farmbench/runner/dispatcher.ts` adds `competitors: createCompetitorSystem(sessionRun.catalog.competitors)` to `systemOptions` only when both `catalog.competitors` and `state.competitors` exist; `src/farmbench/engine/facade.ts` builds the same option for the non-dispatcher run path. `createStandardSystems` / `standardSystemNames` include the slot; `runTick` with `expected` requires the full canonical set. |
+| Handler | `src/farmbench/engine/tick.ts#runTick` (captures `completedClock = state.clock`, advances the clock, then runs systems in order) |
+| Engine mutation | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState` → `advanceCompetitorArenaOneDay` → `advanceCompetitorDayEconomics`; rewrites `state.competitors.competitors[]`, `state.competitors.elevatorSlots` and `lastUpdateYearIndex/lastUpdateDay` |
+| Exact symbols | `competitor-arena.ts#createCompetitorSystem`, `advanceCompetitorArenaState`, `advanceCompetitorArenaOneDay`, `advanceCompetitorDayEconomics`, `competitorMarketReturnBps`; `tick.ts#CANONICAL_SYSTEM_ORDER` (slot 13, after `supplyShocks`, before `finance`) |
+| Scheduler / Night caller | No separate Night caller; the daily economics runs as part of the tick that closes the day. The arena reads `state.market` as already updated by the `markets` system earlier in the same tick. |
+| Persisted state and invariants | `state.competitors` is ordinary `FarmState` and is hashed/persisted with the run. `assertCompetitors` runs on the full invariant hub (Night-close / `FARMBENCH_VALIDATE=always`) and enforces `slot.bookedUnits <= slot.capacityUnits`. `assertSummaryInvariants` runs every tick. |
+| Observation / alert | No alert; `state.competitors.lastUpdateYearIndex/lastUpdateDay` are surfaced by `get_competitors` and `get_shared_market` |
+| Ledger / NAV settlement | None on the tick; NAV is only affected on read/settlement through `npcCapacityNavAdjustmentForArena` (stage 5) |
+| Evidence class | `source-verified` |
 
-## Complete operational trace
+## Ordering and no-double-tick reasoning (source-verified)
 
-| Element | Detail | Class |
-| --- | --- | --- |
-| Public tool / action | No public tool starts or advances the tick. The tick is engine-internal (`endPhase` / `createSession`); the public surface only reports the arena (`get_competitors`, `get_shared_market`, `get_elevator_slots`). | source-verified |
-| Exact schema / registration / availability | `TickSystem` name `'competitors'` is one of `TickSystemName` (`tick.ts#TickSystemName` 46); `createStandardSystems` builds it only when `options.competitors !== undefined` (`systems.ts#createStandardSystems` 152, 201–202), which is exactly when `catalog.competitors !== undefined` at both call sites. There is no provider-facing schema because no tool invokes the tick. | source-verified |
-| Handler | `competitor-arena.ts#createCompetitorSystem.run` → `advanceCompetitorArenaState(state, catalog, context.completedClock)` (175–176). | source-verified |
-| Engine mutation | Per-competitor `navCents`, `cashCents`, `lastActionYearIndex`, `lastActionDay`; arena `elevatorSlots` regenerated for the completed day; `lastUpdateYearIndex`/`lastUpdateDay` stamped (304–332). No farm cash/ledger row is written by this system. | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#CANONICAL_SYSTEM_ORDER` (line 39); `engine/facade.ts#endPhase` (297–331) assembles and runs it via `createStandardSystems`; `runner/dispatcher.ts#createSession` (435–466) supplies the same system for the session loop. `lat.md/runner-internals.md` line 59–61 describes `runner/competitors.ts#advanceCompetitorArena` as the advancing authority, but that helper has **no live caller** (see `05-reporting.md` and `findings-and-fixes.md` doc-drift note) — the live authority is the engine function. | source-verified |
-| Persisted state & invariants | `CompetitorArenaState` and `assertCompetitors` as in `01-opening.md`; full invariant validation runs on Night-close ticks (`facade.ts#endPhase` 293–295, 329–331). | source-verified |
-| Observation / alert | `observe-views.ts#elevator slice` (1941–1969) and `observe-alerts.ts` (3268–3282) read the refreshed arena; `get_competitors` publishes `lastUpdateYearIndex`/`lastUpdateDay` (advanced-systems.ts:3036–3037). | source-verified |
-| Ledger / NAV settlement | No NPC ledger posting. Farm NAV scoring later reads arena occupancy only (`scoring.ts#scoreFarmRun` 1317–1338, `#npcCapacityNavAdjustmentCents` 1250–1266), not competitor NAV. | source-verified |
-| Exact source symbols | `engine/competitor-arena.ts#createCompetitorSystem` (172–178), `#advanceCompetitorArenaState` (266–334), `#DAILY_RETURN_BPS` (41–47), `#competitorJitter` (51–54); `engine/tick.ts#CANONICAL_SYSTEM_ORDER` (26–43); `engine/systems.ts#createStandardSystems` (152–202); `engine/facade.ts#endPhase` (297–331); `runner/dispatcher.ts#createSession` (435–466). | source-verified |
+1. `runTick` copies `completedClock = state.clock` **before** advancing the
+   phase. Four phase ticks occur per day.
+2. `advanceCompetitorArenaState` compares
+   `targetAbsolute = completedClock.yearIndex * 365 + (completedClock.day - 1)`
+   with the arena's `currentAbsolute`. Within a day the completed clock is
+   unchanged, so the second, third and fourth phase ticks are no-ops.
+3. On the tick that rolls into day *N+1*, the completed clock is day *N*, so the
+   arena advances to day *N*. Each absolute day is therefore applied once, and a
+   re-run or restored clock cannot double-advance.
+4. `advanceCompetitorArenaOneDay` itself rejects an arena whose
+   `lastUpdateYearIndex/lastUpdateDay` already equals the supplied clock, which
+   is a second guard.
+5. `elevatorSlots` is recomputed from the catalog roster on every advance (with
+   slot ids `SLOT-<slotYear>-<absolute day modulo 365>`), so a day can never
+   accumulate duplicate bookings; farm `scheduled` delivery rows are mirrored
+   into `farmBookedUnits` and clamped to `capacityUnits - bookedUnits`.
 
-## Notes
+## Boundary behaviour
 
-- **F109-02 is resolved.** `DAILY_RETURN_BPS` has exactly one definition
-  (`competitor-arena.ts:41–47`), re-exported by `runner/competitors.ts` (13, 18–19)
-  and `validity/competitors.ts` (17). Grep found no second definition.
-- Live-tick wiring into dispatcher/facade is resolved and **not** re-reported.
-- `runner/competitors.ts#advanceCompetitorArena` (94–134) uses a different return
-  formula (`base + strength*volatile/10`) and is a published helper with no
-  production caller. A fixed-seed dispatcher probe was **not** run, so this
-  conclusion is static only: "helper has no live caller", not "runtime path
-  never executes".
+- **Year boundary:** slot ids carry `SLOT-<slotYear>-<day>`, and the absolute-day
+  loop increments `yearIndex = floor(absolute / 365)` and `day = absolute % 365 + 1`.
+  The arena does not reset at the year boundary; it continues compounding into
+  the next year (intended for multi-year runs).
+- **Replay determinism:** `competitorJitter` is a `canonicalHash` draw and
+  `advanceCompetitorDayEconomics` adds only catalog behaviour, booked capacity,
+  crew/machine/crop counts, the day-keyed jitter and the public market return.
+  The same arena + completed clock therefore yields the same state.
+- **Corrupt-clock bound:** the loop is capped at 365 × 200 days.
+- **Day lag:** because the arena advances against the *completed* day, its
+  `lastUpdateDay` is one behind `state.clock.day` until the night tick of the
+  last day. The arena is at day 365 after the night tick that closes day 365.
+
+## Gate check
+
+| Gate | Result |
+|---|---|
+| Executed | Pass — tick system wired in both facade and dispatcher assemblies |
+| Settled and durable | Pass — state persists in the snapshot and is invarianted; no double booking |
+| Repeatable | Pass — deterministic replay; a new `createRun` builds a fresh arena |
+
+## Notes / findings touched
+
+- `lastUpdateDay` trailing the live clock by one day is a reporting nuance, not
+  a defect: `get_competitors` reports both the arena timestamp and the live
+  clock, and the settlement uses the terminal state.
+- **NPC-03** (Medium): the tick advances NAV and cash only; competitor `standing`
+  is never recomputed, so the field is static for the whole season.

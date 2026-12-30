@@ -1,72 +1,73 @@
-# Stage 2 — Capacity report
+# 02 — Capacity report vs what the scheduler can bind
 
-Question: does `get_action_capacity` report the same slots the scheduler can bind?
+**Result: partial.** The tool reports the resource counts and the reserve
+correctly, but the reported crew and truck slots are not netted against the
+bindings the scheduler is already holding.
 
-## What works (source-verified)
+## What the report says
 
-The tool reuses production derivations rather than a second authority:
+`get_action_capacity` returns
+(`src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`):
 
-- `registry/scheduler.ts:201-213`: `capacityResourcesForState(state, context?.capacityResources ??
-  DEFAULT_CAPACITY_RESOURCES, context?.catalog?.equipment)`, `capacityWithChoreReserve`,
-  `phaseCapacity`, `resolveOverheadReserveHours`, `crewSlotsAfterReserves` — the same chain the
-  scheduler uses at `scheduler/index.ts#createSchedulerSystem:2292-2306` and in `runScheduler`
-  (`:708-716`).
-- Machine slots **are** netted: the tool builds a `Set` of machine ids from resource-holding
-  orders (`:226-238`, statuses matching `work-orders.ts#RESOURCE_HOLDING_STATUSES:1759-1765`) and
-  reports `schedulableMachines = machines - boundMachines.size` (`:293-296`).
+- `schedulableCrew: crewAfterReserve.slots` — the full crew count whenever
+  productive crew hours remain (`crewSlotsAfterReserves` returns
+  `slots = crewHours > 0 ? effectiveCrew : 0`).
+- `schedulableMachines: resources.machines - boundMachines.size` — this one
+  **is** netted for machines (a `Set` of distinct `machineId`s over
+  `reserved`/`active`/`paused_*` orders).
+- `trucks: resources.trucks` — the fleet count, never netted.
+- No `dispatchSlots` / `truckSlotsFree` field.
 
-## What the scheduler actually binds
+## What dispatch actually binds
 
-| Quantity | Tool result | Dispatch truth | Agreement |
-|---|---|---|---|
-| Crew hours | `crewHours` = window crew hours − milking only (`:272-276`); `availableCrewHours` = reserve-adjusted (`:286`) | `crewHoursBudget = crewAfterReserve.crewHours` (`scheduler/index.ts:715`), decremented as orders progress (`:1193`) | `availableCrewHours` agrees; `crewHours` does not represent the binding budget |
-| Crew slots | `schedulableCrew = crewAfterReserve.slots` (`:297`) | `availableSlotsFor(resources, usedMachineIds.size, usedOperatorIds.size, bookingCrewSlots)` (`:1266-1271`, `:1346-1351`) | **No** — tool gross, dispatch net |
-| Machine slots | `schedulableMachines` netted by `Set` (`:293-296`) | `effectiveResources.machines - boundMachineIds(nonActiveOrders).length` (`:782-788`) | Yes (same status authority) |
-| Truck slots | `trucks` raw (`:291`) | `truckSlots = resources.trucks`, `boundTruckSlots(...)` gate (`:798-799, 833-836, 1257-1262`) | **No** — tool never nets bound trucks |
-| One-order constraint | not surfaced | `capacityTruthView.dispatchSlots` / `governingConstraint` (`capacity.ts:1039-1083`) | **No** — helper has no tool caller |
+`runScheduler` (`src/farmbench/engine/scheduler/index.ts#runScheduler`):
 
-`lat.md/scheduler.md#Capacity` and `#Crew capacity caveat` claim
-"`get_action_capacity` reports the same slots" and "the same slots the scheduler can bind";
-the table shows that holds for machines and reserve-adjusted hours, not for operators or trucks.
+- `crewAfterReserve = crewSlotsAfterReserves(...)`, `bookingCrewSlots =
+  crewAfterReserve.slots`.
+- `remainingSlots = availableSlotsFor(effectiveResources,
+  usedMachineIds.size, usedOperatorIds.size, bookingCrewSlots)` — the shared
+  formula in `src/farmbench/engine/scheduler/capacity.ts#availableSlotsFor`.
+- Truck cap: `boundTruckSlots(workingOrders, state) >= truckSlots` keeps a
+  truck order queued; `boundTruckSlots` lives in
+  `src/farmbench/engine/scheduler/index.ts#boundTruckSlots`.
 
-## Confirmed suspected seam (F1)
+So the machine count matches, but the operator slot count and the truck slot
+count are overstated by the number already bound.
 
-The suspected dead/advisory seam is real but narrower than first stated: the tool **does** report
-reserve-adjusted `availableCrewHours` and `schedulableCrew`, and the reserve **is** shared with
-dispatch through `resolveOverheadReserveHours`. What it never reports is the net remainder:
+## Probe evidence
 
-- Live caller chain for the gap: `schedulerToolEntries#get_action_capacity`
-  (`registry/scheduler.ts:194-336`) → dispatcher `invokeTool` (`dispatcher.ts:1537-1556`) → agent.
-  The tool computes `schedulableCrew` at `:297` and `trucks` at `:291` but never calls
-  `work-orders.ts#boundOperatorIds` (`:1818-1822`) or `scheduler/index.ts#boundTruckSlots`
-  (`:508`). Both are live elsewhere (activation `:1036-1045`; dispatch `:799, 1259`), so the
-  numbers exist in the engine but are not projected to the agent.
-- `capacity.ts#capacityTruthView:1039-1083` already computes `dispatchSlots` with
-  `availableSlotsFor(...)` (`:1057-1062`), but its **only** live caller is
-  `capacityWithChoreReserve` (`:801`), which reads just `.choreReserveHours`. No tool result
-  includes `dispatchSlots` or `governingConstraint`. A second defect in that helper is recorded
-  as F4.
+`probes/probe-02-overload-and-net.seed1.out`, Part A:
 
-Observed effect (static): an agent that over-hires/over-orders reads N crew slots and 1 truck
-while N operators and the truck are already bound; the next dispatch tick queues the order
-(`queueWorkOrder(order, 'phase_capacity')`, `scheduler/index.ts:829-836, 1378-1401`) and emits
-`CAPACITY_SHORTFALL` with `enablingTool: 'hire_contractor'`.
+- after activating `WO-001` on `row_crop_tractor_150` + `W-owner`:
+  - `get_action_capacity.schedulableCrew = 1`
+  - `capacityTruthView.dispatchSlots = 0`
+- `get_action_capacity.schedulableMachines = 9` matches the bound count.
+
+`probes/probe-03-truck-slots.seed1.out`:
+
+- one `grain_truck_25t` bound to a live haul order:
+  - `get_action_capacity.trucks = 1`
+  - observation `truckSlots / truckSlotsBound / truckSlotsFree = 1 / 1 / 0`
+  - a second queued haul order is held queued by dispatch.
+
+## Impact for an AI agent
+
+An agent that reads `schedulableCrew` will believe it can bind another hand
+when no operator slot exists; it will retry activation, get `OPERATOR_BUSY` or
+a `phase_capacity` queue, and waste a phase. After ordering a haul the same
+agent still sees `trucks: 1` and will schedule a second haul that cannot
+dispatch until the first clears.
 
 ## Fix
 
-In `registry/scheduler.ts#schedulerToolEntries` `get_action_capacity` invoke:
+See findings F1 and F2 in [findings-and-fixes.md](findings-and-fixes.md):
+compute `usedOperators = boundOperatorIds(state.workOrders).length` and
+`truckSlotsBound = boundTruckSlots(state.workOrders, state)` in the
+`schedulerToolEntries` `get_action_capacity` invoke and publish
+`schedulableCrew = max(0, crewAfterReserve.slots - usedOperators)`,
+`truckSlotsBound`, `truckSlotsFree`, and `dispatchSlots` via the shared
+`availableSlotsFor` formula.
 
-1. Import `boundOperatorIds` from `engine/scheduler/work-orders.ts` and `boundTruckSlots` from
-   `engine/scheduler/index.ts` (the file already imports from both modules).
-2. Compute `holdingOrders` with `isResourceHoldingStatus`, then
-   `boundOperators = new Set(boundOperatorIds(holdingOrders)).size`,
-   `freeOperatorSlots = Math.max(0, crewAfterReserve.slots - boundOperators)`,
-   `boundTrucks = boundTruckSlots(holdingOrders, state)`,
-   `freeTruckSlots = Math.max(0, resources.trucks - boundTrucks)`.
-3. Publish `dispatchSlots = availableSlotsFor(resources, boundMachines.size, boundOperators,
-   crewAfterReserve.slots)` (or call `capacityTruthView` and take its `dispatchSlots` after F4
-   is fixed).
-4. Make `crewHours` reserve-adjusted or rename it `nominalCrewHours`.
+## Evidence classes
 
-**Evidence:** source-verified; dispatcher probe skipped, so the late-queue effect is inferred
-from the dispatch code path, not executed here.
+`source-verified`, `runtime-probed` (`probe-02`, `probe-03`).

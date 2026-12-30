@@ -1,78 +1,69 @@
-# Stage 2 - Window discovery
+# 02 — Window discovery
 
-## What this stage must prove
+## Scope
 
-The observation budget the day is assembled against is explicit, model-derived, or a
-disclosed fallback, and a degraded discovery cannot masquerade as a discovered budget. The
-contract is `lat.md/providers.md#Session loop` and
-`src/farmbench/providers/session.ts#discoverObservationChars`.
+Trace `discoverObservationChars`: is the chosen budget explicit,
+model-derived, or a degraded 12k fallback? Does a failed listing silently
+shrink the window? (`prompts/.../12-prompt-budget-truncation-farmer.md` §3.2;
+`lat.md/providers.md#Session loop`).
+
+## What the contract says
+
+- "Context sizing prefers an explicit `maxObservationChars`, then the adapter's
+  listed `contextTokens` times 4, then a 12,000-character default; a failed
+  model listing falls back but is marked `contextDegraded`, so reports cannot
+  mistake it for a discovered budget, and the usable window is floored at
+  `MIN_USABLE_PROMPT_CHARS = 4,000` characters"
+  (`lat.md/providers.md#Session loop`).
+- `CHARS_PER_TOKEN = 4` (`providers/prompt.ts:144`).
 
 ## What works
 
-`#discoverObservationChars` (session.ts:336-411) implements the documented order:
+`probe-02` exercises the full decision table:
 
-1. an explicit `maxObservationChars` (or `modelContextTokens * 4`) wins, source `explicit`;
-2. otherwise `adapter.listModels()` is consulted and the matching model's
-   `contextTokens * CHARS_PER_TOKEN` is used, source `model-context:<n>`;
-3. otherwise 12,000 characters, with a distinct source for every failure:
-   `fallback:empty-list`, `fallback:model-not-found`, `fallback:invalid-context`,
-   `fallback:list-error` and plain `default`.
+| Case | `maxChars` | `source` | `contextTokens` | `degraded` |
+|---|---|---|---|---|
+| Scripted empty listing | 12,000 | `fallback:empty-list` | null | true |
+| Scripted model with `contextTokens: 0` | 12,000 | `fallback:invalid-context` | null | true |
+| Scripted model with `contextTokens: 32768` | 131,072 | `model-context:32768` | 32768 | false |
+| Mock empty listing | 12,000 | `fallback:empty-list` | null | true |
+| Mock model with `contextTokens: 8192` | 32,768 | `model-context:8192` | 8192 | false |
+| Explicit 20,000 | 20,000 | `explicit` | 5000 | false |
 
-The degraded cases set `degraded: true` and carry an `error` string (session.ts:359-404), and
-`runProviderDay` records `contextDegraded` and `contextError` on the transcript and the day
-result (session.ts:704-707, 818). `src/farmbench/season/attempt.ts#executeAttempt` discovers
-once (attempt.ts:525-532) and passes a `contextWindow` into every `runProviderDay`
-(attempt.ts:533-540; session.ts:598-607), so one attempt cannot silently discover two
-different windows. The usable window is floored at
-`src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS` = 4,000 (session.ts:319,
-608-612).
+A full `runProviderDay` with an empty-model `ScriptedProvider` records
+`contextSource: "fallback:empty-list"`, `contextTokens: null`,
+`contextDegraded: true` on the result and on the turn evidence. A degraded
+listing does not silently masquerade as a discovered budget — it is labelled.
+The 12k fallback and the 4,000-char floor come from
+`session.ts:328` / `session.ts:345-419` and `session.ts:619-621`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for an agent
 
-1. **Schema characters are not part of the discovered budget on the default path**
-   (`PBT-10`). `includeToolSchemaChars` is false for `default` and every `fallback:` source
-   (session.ts:764-769), while `providerToolsForSession` is still called and the schemas
-   are still sent (session.ts:761-763, 944-960). The approximation from the committed
-   manifest is about 1,556,000 characters for 517 tools. On a 12,000-character default
-   window, `maxPromptChars` is computed as if the schema payload were zero, so the window
-   can report "fits" for a request that cannot fit.
-2. **No preflight adequacy check.** `src/farmbench/season/orchestration.ts` calls
-   `preflightProvider(adapter, modelKey, undefined, { probe: false, ... })`
-   (orchestration.ts:608-613) without `expectedContextTokens`, and
-   `src/farmbench/providers/preflight.ts#preflightProvider` only compares a context when
-   that option is supplied (preflight.ts:140-148). Nothing checks schemas plus the 4,000
-   floor against the advertised window.
-3. **Deterministic adapters advertise `contextTokens: 0`** (`PBT-11`), so the in-repo
-   scripted and mock seasons always take `fallback:invalid-context` (season/cli.ts:647-655;
-   session.ts:377-385) even though nothing failed.
-4. **The floor that was applied is not durable** (`PBT-15`).
-   `ProviderDayResult.contextFloorChars` is produced only when `floorChars > discovered.maxChars`
-   (session.ts:169, 708-710) but is not carried into the attempt manifest:
-   `src/farmbench/season/attempt.ts#executeAttempt` copies `contextSource`,
-   `contextTokens`, `contextDegraded` and `contextError` (attempt.ts:612-616) but drops
-   `contextFloorChars`. No reader anywhere references it.
-5. **Operators have no CLI knob for the window.** `maxObservationChars` and
-   `modelContextTokens` exist only on `ProviderDayOptions`/attempt options
-   (session.ts:227, 228; attempt.ts:528-531); the season CLI exposes observability,
-   perturbation, difficulty and span but not the prompt budget (season/cli.ts:114).
-
-## How to fix
-
-- Count the native schema payload on every path (cache it per phase), clamp it against
-  `maxChars` before the floor, and surface `toolSchemaChars` in the window record even
-  when the source is the default (`PBT-10`).
-- In the season preflight, pass `expectedContextTokens` derived from the floor plus a
-  measured schema allowance, and fail before the matrix starts rather than as an
-  agent-attributed `CONTEXT_OVERFLOW` (`PBT-10`).
-- Give `MockProvider`/`ScriptedProvider` a real context number in the season CLI
-  (`PBT-11`).
-- Add `contextFloorChars` to the attempt manifest or warnings (`PBT-15`).
-- Optionally expose `--max-observation-chars`/`--model-context-tokens` on `farmbench season`
-  and the dashboard job request so the budget is an explicit operator decision.
+- **A model-derived window is immediately destroyed by the tool-schema
+  subtraction.** `probe-06` shows a scripted adapter reporting
+  `contextTokens: 32768` gives `budgetChars = 131,072` but
+  `toolSchemaChars = 1,816,083` → `maxPromptChars = 0` → the prompt is cut to
+  `3,999` chars (`truncated: true`). The same arithmetic holds for 128k tokens
+  (512,000 chars): 1,816,083 > 512,000. So "model-derived" and "degraded 12k"
+  both collapse, and the discovered budget never reaches the agent.
+- **The `PromptWindow` record carries no `contextSource`/`contextDegraded`.**
+  Those fields are added by `promptWindowEvidence` only on the session
+  transcript entry (`session.ts:533-566`), not on the window itself; a caller
+  that builds a prompt directly (or reads only `window`) cannot tell a degraded
+  fallback from a discovered budget.
+- **The fallback is 12,000 chars while the seed-1 observation on day 1 is
+  97,880 chars** (`probe-03`). Every fallback-window turn is therefore
+  floor-truncated from day 1, so the "budget" is effectively a fold-down to the
+  floor plus its critical payload.
 
 ## Evidence
 
-Source-verified: session.ts:319, 336-411, 598-612, 704-707, 764-769, 944-960;
-attempt.ts:525-540, 612-616; orchestration.ts:608-613; preflight.ts:140-148;
-season/cli.ts:114, 647-655. Committed-artifact measurement: schema size approximated from
-`docs/reference/tools/*.json`. No runtime probe was run.
+- `source-verified`: `src/farmbench/providers/session.ts#discoverObservationChars`
+  (line 345), `MIN_USABLE_PROMPT_CHARS` (line 328),
+  `src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN` (line 144).
+- `runtime-probed-seed1`: `probes/probe-02-window-discovery.seed1.ts` /
+  `.seed1.out`; `probes/probe-03-prompt-assembly.seed1.ts` / `.seed1.out`;
+  `probes/probe-06-enabling-tool-survival.seed1.ts` / `.seed1.out`.
+- Finding references: F1 (schema chars collapse), F8 (missing output reserve
+  on the prompt budget).
+

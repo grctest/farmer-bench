@@ -1,57 +1,34 @@
-# Stage 1 — Identity, catalog and discovery
+# 1. Identity, catalog and discovery
 
-**Verdict: fully functional.** Gates: Exposed ✓, Reachable ✓, Executed ✓,
-Effective ✓, Observable/recoverable ✓, Settled/durable ✓, Repeatable/economical
-✓ (technical support only). Evidence class: **source-verified**.
+## Scope
 
-## Public tool / action and schema
+Catalog ID `canola`, display name `Canola/rapeseed (spring type)`, GDD 5/30/1,100, 60 bu/ac ceiling, 1,050¢/bu spot, 5.5 lb/ac seed, 0.65 final-stand fraction, `pollination_dependent` (`fs25_boosted`) and `storage_sensitive`, and the `canola_oil` specialty programme.
 
-- `get_crop_guide` (`src/farmbench/tools/registry/observability.ts#getCropGuide`,
-  observe domain, phase `*`, order 7.5) and `get_field_status`
-  (`src/farmbench/tools/registry/observability.ts#get_field_status`, phase `*`,
-  order 1.5) are the discovery reads. Provider schemas are generated/closed;
-  read tools keep only identity/filter/paging args
-  (`tool-catalog.md#Provider schema surface`, `tool-domains.md#Schema fallbacks`).
-- Registry assembly: `src/farmbench/tools/registry.ts#TOOL_REGISTRY` →
-  `providerVisibleTools` / `exportToolSchemas`; duplicate names throw at load
-  (`TOOL_BY_NAME`). `get_crop_guide`/`get_field_status` are `phase '*'`, so
-  available in every phase; no domain prerequisite.
+## Run identity
+
+Fixed seed `1`, ruleset `standard`, opening `buildStartingState` (40-acre `F-001`, no stand, no history), 365 days. Evidence class: source-verified; no runtime probe.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| Catalog ID `canola`, display name exact | `catalog/data/crops/canola.json#id/#name`; `catalog/schemas.ts#crops#CROP_IDS` (contains `canola`) | source-verified |
-| Loader resolves it | `catalog/crops.ts#findCropDefinition` (canonical-id guard → catalog find); `catalog/loader.ts#loadCropCatalog`/`#buildCatalogBundle` cross-check canonical registry | source-verified |
-| 5.5 lb/ac seed rate, among the smallest | `canola.json#planting.seed_rates[0]` = 5.5 lb/ac; `catalog/seed-populations.ts#seedPopulationForCrop` converts to 605,000 planted seeds/ac (5.5 × 110,000) | source-verified |
-| 0.65 final stand | `canola.json#planting.typical_final_stand_fraction` = 0.65; `seed-populations.ts#seedPopulationForCrop` finalStand = 393,250/ac | source-verified |
-| `pollination_dependent` + `fs25_boosted` + `storage_sensitive` | `canola.json#pollination_effect`, `#flags`; `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS` mirrors the flag; `engine/bees.ts#POLLINATION_EFFECT_SENSITIVITY.fs25_boosted` = 0.5 | source-verified |
-| GDD base 5 / upper 30 / 1,100; spring type | `canola.json#gdd` (base 5, upper 30, to_maturity 1100, `vernalization_included: false`); `crop-zones.ts#ZONE_GDD_BASE_C.canola` = 5, `#ZONE_GDD_TARGETS.canola` = 1100; `varieties.ts#varietiesForCrop` has spring canola rows (`canola-early-1000gdd`, `canola-full-1100gdd`) | source-verified |
-| 60 bu/ac ceiling, 1,050¢/bu unique | `canola.json#yield_ceiling.quantity` = 60, `#base_price.amount_cents` = 1050 (unit `bu`); `engine/calibrated-finance.ts#canola` mirrors 1050/60 for insurance | source-verified |
-| Specialty oil programme resolves | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` entry `programmeId:'canola_oil'`, `approvedSkuIds:['seed-canola']`, own documents/gates, `premiumCentsPerBu: 120` | source-verified |
-| Hive-density decision discoverable | `observability.ts#getCropGuide` publishes `pollinationEffect`/sensitivity and an enabling hint to `manage_bees`/pollination contract; `get_field_status` publishes realised `pollinationFactor` and deficit (`observability.ts#get_field_status`) | source-verified |
+| Gate | Public tool / schema | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Catalog load | `crops.ts#loadCropCatalog` → `CropDefinition` | catalog bundle only | reads `catalog/data/crops/canola.json` | `CropDefinition.id='canola'`, name, GDD, windows | n/a | source-verified |
+| `CROP_IDS` | `catalog/schemas.ts#CROP_IDS` | compile-time | includes `canola` (line 52) | schema union | n/a | source-verified |
+| Seed population | `seed-populations.ts#seedPopulationForCrop` | called by planting/validation | 5.5 lb/ac × 110,000 seeds/lb = 605,000 planted; ×0.65 = 393,250 final stand | band 300k–1.2M accepted | n/a | source-verified |
+| Guide discovery | `get_crop_guide` (`registry=observe`, phase `*`) | provider-visible | `observability.ts#getCropGuide` → `findCropDefinition` | returns planting/harvest windows, stages, GDD, `basePriceCentsPerUnit:1050`, `typicalFinalStandFraction:0.65`, flags, `pollinationEffect:'fs25_boosted'`, `specialtyProgrammes` (`canola_oil`), handling profile, varieties | n/a | source-verified |
+| Field discovery | `get_field_status` (`registry=observe`) | provider-visible | `observability.ts` field view | publishes stage, `gddAccrued`, `predictedFloweringDay`, `floweringProjection` (advisory), `frostRisk`, `pollination`/`pollinationDeficit` with `requiredHivesPerAcre:0.5` and `enablingTool:'manage_bees'` | n/a | source-verified |
+| Varieties | `varieties.ts#VARIETIES` / `varietiesForCrop` | planting `variety` arg | `canola-early-1000gdd`, `canola-full-1100gdd` | `resolveVarietyTraits` accepts only known ids | n/a | source-verified |
+| Specialty programme | `SPECIALTY_PROGRAMME_TERMS` | `get_crop_guide`, `settle_specialty_contract` | `canola_oil`: docs `approved_seed_sku, isolation_record, cleanout_log, off_type_sample, oil_quality_spec`; SKU `seed-canola`; +120¢/bu; stewardship audit | `specialtyIdentity` on lot; identity gates validated from persisted evidence | failed identity → failed-lot price; no caller label | source-verified |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** observe-domain entries in `observability.ts`;
-  sorted into `TOOL_REGISTRY`; `availableToolsForState` keeps them in all
-  phases; no livestock/domain gate hides them.
-- **Handler → engine mutation:** both are read-only projections over catalog and
-  `FarmState`; no mutation. `getCropGuide` derives stages from the catalog crop
-  and publishes the canola `pod fill`→`grain_fill` alias map (one of four
-  crops; `tool-domains.md#Crop guide aliases`).
-- **Scheduler/Night:** none (reads).
-- **Persisted state/invariants:** catalog bundle is immutable/validated
-  (`catalog/loader.ts#buildCatalogBundle`, `#hashCatalogBundle`); seeding IDs
-  unique (`tool-domains.md#Registry groups`, `tools.md#Tool registry`).
-- **Observation/alert:** `get_field_status` surfaces stand window, forecast,
-  stage; the guide marks the flowering forecast advisory, not a booking.
-- **Ledger/NAV:** none for discovery.
-- **Recovery:** unknown crop ids refused by the canonical-id guard; the guide
-  returns no stages for a crop absent from the catalog.
+`plant_field` resolves the crop via `findCropDefinition`; the catalog row is the single authority for the 5.5 lb/ac rate, 0.65 final stand, 1,100 GDD and 1,050¢/bu. `get_crop_guide` exposes windows, stages (`STAGE_GDD_FRACTIONS`), the 0.65 stand fraction, the 1,050 base price, the `fs25_boosted` pollination flag and its `0.5` sensitivity, the `canola_oil` programme, the oilseed handling profile and the named varieties. `get_field_status` exposes the stand observation, predicted flowering/maturity, frost risk and the hive requirement/enabling tool. No spring/winter confusion exists: only spring rows are catalogued for `canola` and `vernalization_included` is false.
 
-## Finding
+## Findings
 
-CN-01 (Low): canola's catalog provenance is uniformly `estimate`/`fs25_reference`
-at `low` confidence and is not surfaced as an `evidenceStatus` on the guide.
-See `findings-and-fixes.md`.
+- CAN-A01 (High) touches discovery: `sclerotiniaAffectsCrop('canola')` is false, so `get_field_status.sclerotiniaPressure` is `null` even though the crop has a Sclerotinia host-group row.
+- CAN-A08 (Low): `canola` is missing from `CONTRACT_DISCOUNTED_CROPS`, so the field status publishes no contract fallback block.
+
+## Verdict
+
+**Partially functional.** Identity, seed population, basis, price, flags, specialty programme and discovery are source-verified. No runtime probe; economic result not verified.

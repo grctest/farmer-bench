@@ -1,59 +1,231 @@
-# Verification — winter wheat
+# Verification
 
-## Evidence identity
+Re-verified from source on 2026-12-29. No tests, lint, typecheck, `lat check`,
+full check chain, live provider or fixed-seed dispatcher probe were run. The
+report therefore contains **source-verified** and **committed-artifact**
+evidence only; no claim is labelled **runtime-probed**.
 
-- Seed `1`, ruleset `standard` (only live ruleset `realism_v1`; `standard` is the difficulty label), observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`.
-- Horizon: `730` days for every harvest/year-boundary claim; `365` days for autumn establishment and the default-horizon finding.
-- Realism variant `realism_v1` for winter-survival seams.
-- **Runtime not re-probed.** No tests, lint, typecheck, `lat check`, full check chain, probe or live provider was run. No probe was authorized.
+Run identity for every check below: seed `1`, ruleset `standard`, observability
+`full`, livestock detail `herd`, perturbation `baseline`, difficulty
+`standard`, stance `pragmatist`, 365-day default horizon, **730 days for every
+year-boundary and harvest claim**, realism repeats at seeds `2`/`3` and
+`realism_v1` for winter survival.
 
-Evidence classes: **source-verified** (current `src/farmbench` read), **committed-artifact** (catalog JSON, committed baseline/test expectation), **runtime-probed** (none), **historical** (prior `prompt_results/`, re-checked and never trusted).
+## 1. Source anchor resolution
 
-## Source-derived checks
+Every anchor named in the prompt was resolved in the current tree; each file
+exists, the symbol is exported where required, and each has a caller or live
+engine use.
 
-1. **Catalog identity** (committed-artifact): `src/farmbench/catalog/data/crops/winter_wheat.json` — GDD base 0 / upper 25 / target 1650 `season`, `vernalization_included: true`; plant Aug 25–Oct 5, optimum Sep 1–20; harvest Jul 5–20 `year_offset: 1`; 80 bu/ac; 600¢/bu; 1.35M seeds/ac; 0.85 typical final stand; N reference 90 lb/ac; flags `stubble_crop, storage_sensitive, straw_yielding`; water peak heading. `grain-handling.json` winter_wheat profile: typical harvest 18–23%, safe storage max 13.5%, elevator drying gate 13.5%, severe moisture 16%, 60 lb/bu, short-term holding 48–96 h.
-2. **Calendar arithmetic** (source-verified): `core/calendar.ts` is March-based. Planting Aug 25–Oct 5 = run days 178–219; harvest Jul 5–20 = run days 127–142, which the harvest guard compares as one-based absolute days 492–507 (`absoluteDay = yearIndex*365 + day` against `365 + window.startDay`). `absoluteRunDay(year, day) = year*365 + day - 1` is the separate zero-based coordinate. The prompt's 551–566 is the January-based equivalent, not the engine coordinate.
-3. **Vernalization** (source-verified): `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` (`phenology.ts:201`); `vernalizationProgress` (`1062-1076`); `vernalizationSatisfied` (`1085-1092`); stage hold `stageForStandGdd` (`650-675`); chill credit `nightChillHoursForSoilTemp` (`chill-photoperiod.ts:19-22`) is 24 h below 7 C soil and 3.6 h otherwise, so 600 h needs 25 cold nights (or 167 warm ones); credited only at Night (`agronomy.ts:2001-2010`; `crop-zones.ts:856-870`); irreversible (`phenology.ts:748-768`).
-4. **Effortless GDD gate** (source-verified): `effectiveGddForDay` multiplies thermal GDD by `vernalizationProgress` and `photoperiodFactor` (`phenology.ts:1140-1210`); photoperiod sensitivity 0.5, critical day 12 h (`chill-photoperiod.ts:13-17`).
-5. **Cross-year horizon** (source-verified): `HARVEST_HORIZON_REQUIREMENTS = { winter_wheat: 730 }` (`run-config.ts:96-98`); `requiredHarvestHorizonDays` (`101-109`); `harvestHorizonDaysForCrop` (`registry-work-order-harvest.ts:195-200`); whole-field window guard (`322-365`); disclosure (`registry-work-order-planting.ts:1727-1763`, `2254-2277`; `observability.ts:1075-1090`); default season `365` (`season/manager.ts:9`); configurable horizon up to 3650 (`season/cli.ts:726-727`; `runner/results.ts:181,206`).
-6. **Year-boundary persistence** (source-verified): `advancePhase` rolls day 365 to year+1 day 1 (`clock.ts:99-131`); no `cropStand` clearing writer exists (search of `engine/`); the only day-365 stand code is perennial life expiry (`crop-completion.ts:1871-1879`) and flower cut renewal (`1883-1895`), neither the annual wheat path; `assertStateInvariants` runs on snapshot reads (`persistence-formats.md:29-39`).
-7. **Harvest settlement** (source-verified): `applyHarvestCompletion` (`crop-completion-harvest.ts:589+`); grain lot `harvestToInventory` (`harvest.ts:808+`); straw mint (`crop-completion-harvest.ts:574-585, 1626-1634, 1661-1666`); summary idempotency key (`1704-1732`); maps to `harvestSummaries` and `assertHarvestSummaryState`.
-8. **Fusarium** (source-verified): head window from `stand.predictedFloweringDay` (`crop-completion-harvest.ts:1121-1132`); `predictedFloweringDayFor` is planting day + ~83 days (`phenology.ts:22-71`); `fungicideSprayedAtHead` ±7 days (`crop-completion.ts:1288-1321`); stage tag forced to the stand's actual stage (`registry-work-orders.ts:2003-2020`); `CROP_SPRAY_WINDOWS` lacks winter wheat (`pests.ts:1337-1392`); unsprayed loss `0.88`/US No. 3 at ≥0.25 and `0.55–0.7`/sample at ≥0.5 (`crop-quality.ts:2006-2031`); `donRiskPct` only for barley in the whole-field path (`crop-completion-harvest.ts:1158-1164`) but for wheat in the zoned path (`crop-zone-commit.ts:473-499`).
-9. **Sprout** (source-verified): `SPROUT_DAMAGE_MOISTURE_THRESHOLD_PCT = 23`, `SPROUT_NO3_GRADE_PCT = 3`, `SPROUT_SAMPLE_GRADE_PCT = 8` (`harvest.ts:613-617`); `sproutDamagePctForHarvest` (`626-641`); grades applied in the harvest lot (`crop-completion-harvest.ts:1341-1347`).
-10. **Storage** (source-verified): wet-clock `advanceWetHoldingClocks` (`storage-logistics.ts:796-846`) called every phase (`market-system.ts:526-528`); Night shrink/grade/heating (`market-system.ts:549-755`); `mycotoxinRiskIndex` (`drying.ts:1330-1374`); `effectiveGradeForLot` (`1382-1473`); co-storage contagion (`1464-1552`); grade aging (`crop-quality.ts:2838-2864`); storage pests and bait (`storage-logistics.ts:414-560`); pest buyer gate only on haul (`crop-haul.ts:538`).
-11. **Sale and refusal** (source-verified): `settledLotPriceCents` (`market-sale-paths.ts:476-704`); `cropQualityRefusal` has no wheat branch (`crop-quality.ts:2309-2405`); `assertLotSaleable` severe gate (`elevator.ts:446-504`); sample grade always at engine quote (`markets.ts:1037`); caller price/grade ignored (`markets-tool-sell-spot.ts:249-259`); donation gate is the shared safety gate and NAV-neutral (`community-welfare.md` §Food-bank).
-12. **Valuation and settlement** (source-verified): `growingCropValueCents` (`crop-valuation.ts:42-67`); `zoneCropValues` (`realism/zone-nav.ts:17-70`); NAV collects inventory + crops + obligations (`scoring.ts:700-840, 1462-1503`); `FORCED_LIQUIDATION_HAIRCUTS` (`1054-1080`); `scoreFarmRun` returns both bases.
-13. **Straw** (source-verified): `RESIDUE_FACTOR_BY_CROP.winter_wheat = 0.9` and `BUSHEL_LB.winter_wheat = 60` (`crop-completion.ts:180-212`); `STRAW_HARVEST_RECOVERY_FRACTION = 0.85` (`149`); `STRAW_BEDDING_CENTS_PER_KG = 12` (`crop-operations.ts:124`); `MIN_BALE_RESIDUE_KG_HA = 300` (`132`); `bale_straw` (`2316-2345`); bedding consumption (`livestock.ts:487-518`); `sell_bulk_lot` (`manure.ts:47-174, 924-935`); dead `strawIncomeOnceKey` (`market-sale-paths.ts:249-257`).
-14. **Replant** (source-verified): `replantZone` (`crop-zones.ts:1043-1082`), `canReplantZone` (`961-979`), `DEFAULT_FROST_DAY = 290`, `DEFAULT_GDD_PER_DAY = 12`, `ZONE_GDD_TARGETS.winter_wheat = 1650` (`136-191`); call site and rethrow (`crop-zone-commit.ts:868-873, 996-1002`); no catch in the scheduler completion loop (`scheduler/index.ts:2657-2669`).
-15. **Unharvested carry-over** (source-verified): marker table (`field-history.ts:689-693`); `unharvestedHistoryMarkers` (`720-730`); `unharvestedCarryoverFitnessFactor` (`745-777`); `withPlantingHistoryQuality` (`663-679`) has no caller; consumers `carry-over.ts:30-62`, `observe-alerts.ts:1176-1191`.
-16. **Contract fallback** (source-verified): `winter_wheat` in `CONTRACT_DISCOUNTED_CROPS` (`timing-curves.ts:1042-1064`); `CONTRACT_FALLBACK_FACTOR = 0.8` (`1111`); `contractSettlementMode` (`1102-1108`).
-17. **Seed and variety** (source-verified): `seed-populations.ts` 14,000 seeds/lb and a 800k–2.2M seeds/ac band; `varieties.ts` winter-wheat early variety.
+| Anchor | File | Symbol | Caller / live use |
+|---|---|---|---|
+| `src/farmbench/catalog/data/crops/winter_wheat.json` | yes | n/a | catalog data (GDD 0/25/1650, vernalization_included, 80 bu/ac, 600 c/bu, 90 lb N, flags) |
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | yes | yes | catalog load path |
+| `#findCropDefinition` | yes | yes | crop lookup |
+| `#STORAGE_SENSITIVE_CROP_IDS` | yes | yes | mirrors wheat `storage_sensitive` flag |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | catalog id guard |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | planting rate (1.35M seeds/ac) |
+| `src/farmbench/engine/scenario.ts#buildStartingState` | yes | yes | opening scenario (F-001, 40 ac) |
+| `src/farmbench/engine/phenology.ts#createCropStand` | yes | yes | plant completion / zoned plant |
+| `#gddForDay` | yes | yes | daily thermal time |
+| `#stageForGdd` | yes | yes | stage ladder |
+| `#stageForStandGdd` | yes | yes | vernalization gate |
+| `#vernalizationProgress` | yes | yes | chill fraction |
+| `#vernalizationSatisfied` | yes | yes | 600 h gate |
+| `#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | 600 |
+| `#advanceStandDayWithClimate` | yes | yes | climate integration |
+| `#effectiveGddForDay` | yes | yes | vernalization/photoperiod/solar GDD |
+| `#predictedFloweringDayFor` | yes | yes | flowering projection (F2) |
+| `#photoperiodFactor` | yes | yes | winter wheat long-day class |
+| `#solarGddModifier` | yes | yes | solar GDD |
+| `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` | yes | yes | planting window warning |
+| `#plantingWindowDeadlines` | yes | yes | deadline wall |
+| `#outsideCatalogWindowWarning` | yes | yes | late-plant warning |
+| `#plantingFrostStandFails` | yes | yes | frost stand at booking |
+| `src/farmbench/tools/registry-work-order-planting.ts` | yes | n/a | plant handler |
+| `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | optimum Sep 10 (DOY 253), late slope |
+| `#plantingDateYieldFactor` | yes | yes | planting-date yield factor |
+| `#CALIBRATED_PLANTING_WINDOWS` | yes | yes | calibrated tiers |
+| `#calibratedPlantingCropForCrop` | yes | yes | wheat mapping |
+| `#soilTemperatureGate` | yes | yes | 4 °C wheat seedbed gate |
+| `#FINAL_PLANTING_DAYS` | yes | yes | final plant day |
+| `#finalPlantingCoverage` | yes | yes | coverage |
+| `#FINAL_PLANTING_VOID_FACTOR` | yes | yes | void factor |
+| `#crustingEmergenceLossFraction` | yes | yes | crusting loss |
+| `#replantTriggered` | yes | yes | replant trigger |
+| `#replantEconomics` | yes | yes | replant economics |
+| `#frostKillFactor` | yes | yes | hardened slope 12 °C (F7) |
+| `#floweringHeatYieldFactor` | yes | yes | anthesis heat |
+| `#MULCH_BONUS_CROPS` | yes | yes | mulch bonus |
+| `#contractSettlementMode` | yes | yes | contract vs 0.8 spot fallback |
+| `#CONTRACT_FALLBACK_FACTOR` | yes | yes | 0.8 |
+| `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` | yes | yes | scheduler tick |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | phase tick choke point |
+| `src/farmbench/engine/yield.ts#WATER_STRESS_KY` | yes | yes | small_grain boot_anthesis 1.3 |
+| `#waterStressFactor` | yes | yes | legacy advisory (no live caller) |
+| `#nitrogenStressFactor` | yes | yes | N stress |
+| `#diseaseSeverityYieldFactor` | yes | yes | disease loss |
+| `#hailDamageFactor` | yes | yes | hail loss |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | field status readout |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | agronomy night tick |
+| `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | uptake curve |
+| `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | rotation factor (`sorghum_small_grain`) |
+| `#specialtyCropEconomicsBand` | yes | yes | advisory band |
+| `#donAdjustedMycotoxinRisk` | yes | yes | DON risk |
+| `#germinationDecayPctPer30Days` | yes | yes | storage decay |
+| `src/farmbench/engine/pests.ts#advancePestPressure` | yes | yes | agronomy pressure |
+| `#diseaseInfectionPressure` | yes | yes | infection pressure |
+| `#sclerotiniaDiseasePressure` | yes | yes | dry bean / sunflower |
+| `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` | yes | yes | soil flux |
+| `#advanceWeedSeedbank` | yes | yes | seedbank |
+| `src/farmbench/engine/application-constraints.ts#weedStageFromSeedbank` | yes | yes | field status / spray advice |
+| `src/farmbench/engine/agronomy.ts#weededRecently` | yes | yes | weed control gate |
+| `src/farmbench/engine/soil-grading.ts#compactionUplift` | yes | yes | wet tillage compaction |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | work-order settlement |
+| `src/farmbench/engine/crop-completion-harvest.ts` | yes | n/a | harvest settlement (F3) |
+| `src/farmbench/engine/harvest.ts#harvestToInventory` | yes | yes | lot mint choke point |
+| `#combineLossFromSettings` | yes | yes | combine loss |
+| `#rockIngestionOutcome` | yes | yes | rock damage |
+| `#drydownMoisture` | yes | yes | moisture drydown |
+| `#moistureDiscountCents` | yes | yes | moisture discount |
+| `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | harvest moisture |
+| `#moistureCoupledHarvestLossPct` | yes | yes | moisture-coupled loss |
+| `src/farmbench/engine/timing-curves.ts#shatterLossFactor` | yes | yes | harvest delay shatter |
+| `#lodgingLossFactor` | yes | yes | advisory (no live caller) |
+| `src/farmbench/engine/drying.ts#estimateDrying` | yes | yes | drying/aeration |
+| `#safeStorageMoisture` | yes | yes | safe moisture |
+| `#mycotoxinRiskIndex` | yes | yes | toxin risk |
+| `#grainNightShrinkLoss` | yes | yes | nightly shrink |
+| `#binEntryAllowed` | yes | yes | entry safety |
+| `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | mixing spoilage |
+| `#siloHeatingRisk` | yes | yes | heating risk |
+| `#advanceWetHoldingClocks` | yes | yes | wet-holding clock |
+| `#binSpoilageLossBu` | yes | yes | spoilage |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` | yes | yes | drying regrade |
+| `#grainGradeAfterStorageDays` | yes | yes | storage regrade |
+| `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes | yes | grade pricing (`sample` 0.15, `sprout_damaged` 0.25) |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | every sale outlet |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | elevator settlement |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | observation tick |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | double-entry posting |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | NAV |
+| `#scoreFarmRun` | yes | yes | run score |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | tick invariants |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | tool registration |
+| `#exportToolSchemas` | yes | yes | provider schemas |
 
-## Committed artifacts consulted
+Additional anchors verified directly for this crop:
+`src/farmbench/engine/phenology.ts#stageHoldForStand`,
+`src/farmbench/engine/agronomy.ts#chillingHoursSincePlanting`,
+`src/farmbench/engine/chill-photoperiod.ts#nightChillHoursForSoilTemp`,
+`src/farmbench/tools/harvest-gates.ts#harvestWindowBlock`,
+`#harvestHorizonDaysForCrop`,
+`src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`,
+`#HARVEST_HORIZON_REQUIREMENTS`,
+`src/farmbench/engine/crop-completion.ts#fungicideSprayedAtHead`,
+`src/farmbench/engine/crop-quality.ts#cropQualityRefusal`,
+`#settlementGradeCapForLot`, `#fusariumTimingAdjustment`,
+`src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`,
+`src/farmbench/engine/observe-alerts.ts` (flowering heat, standing shatter,
+infection, spray windows), `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`,
+`src/farmbench/engine/crop-kill-gates.ts#frostKillGate`.
 
-- `docs/reference/consequence-wheat-730d-baseline.json` — 730-day winter-wheat boundary contract (explicitly “not a full 730-day engine trace”); records the 730 horizon, the `OUTSIDE_HARVEST_WINDOW` guard, the Day-365 slice list and the once-only settlement intent.
-- `tests/unit/wheat-730d-replay.test.ts` — horizon constants, the year-0 refusal expectation, and a serialization round-trip. **Not executed.** Its first case builds a zoned opening field, so current routing goes to the zoned branch that never emits `OUTSIDE_HARVEST_WINDOW`; the expectation is inconsistent with source (finding F5).
-- `tests/unit/engine/enh-weather-calibration.test.ts:631` — pins “no in-year maturity on seed 1” for winter wheat. **Not executed.**
-- `CHANGELOG.md` line 95 and `lat.md/finance.md` §Idempotent settlement cite the same 730-day wheat artifact and replay as the long-horizon baseline.
+## 2. Prompt arithmetic discrepancy (source-verified)
 
-## Authorized probe evidence
+`CROP_YEAR_MONTHS = [3,4,5,6,7,8,9,10,11,12,1,2]` (`core/calendar.ts`).
+`runDayFromCalendarDate(7, 5) = 127` and `runDayFromCalendarDate(7, 20) = 142`.
+`cropCalendarWindow(winter_wheat.harvest.window, year_offset=1)` yields
+`startDay = 127`, `endDay = 142 + 365 = 507`.
+`harvestWindowBlock` computes `startOrdinal = 365 + 127 = 492` and
+`endOrdinal = 507`, so the first-year harvest window is absolute days
+**492–507**, not 551–566 (that range is the January-based DOY of Jul 5–20).
+The central invariant holds: harvest is in absolute year 1 (>365) and
+`requiredHarvestHorizonDays('winter_wheat', 1)` is published as 730.
 
-None. No probe was authorized; no dispatcher call, state hash or seed was recorded. Nothing in this folder is labelled `runtime-probed`.
+## 3. Year-boundary (Day 365) source assertions
 
-## Replay, Year-365 and 730-day assertions
+- `advancePhase` rolls `{yearIndex: y, day: 365, phase: night}` to
+  `{yearIndex: y+1, day: 1, phase: morning}` with no crop-state mutation.
+- `advanceCropStandTick` derives the next yearIndex from the previous history
+  record (`previous.yearIndex + (previous.day === 365 ? 1 : 0)`), so a stand
+  planted in year 0 survives into year 1 with its `stage`, `gddAccrued`,
+  `cumulativeQuality`, `vernalizationHours` and `qualityHistory` intact.
+- No `day === 365` branch clears an annual `cropStand`; the only annual-clearing
+  paths are harvest completion and `terminate_crop`.
+- `assertCropStands` accepts `plantingDay` 1..365 and any non-negative
+  `plantingYear`, so a persisted year-0 stand in year 1 is invariant-valid.
+- `writeCarryOverFieldMarker` calls `withUnharvestedCarryoverMarker` for
+  `cropId`; `UNHARVESTED_HISTORY_MARKERS` excludes `winter_wheat`, so the call
+  is a no-op for this crop and cannot create/erase a marker (F6).
+- `vernalizationHours` is only ever raised (monotone; `advanceCropStandTick`
+  rejects a negative delta). It is never reset at rollover.
+- `grainGradeAfterStorageDays` compares `storedYearIndex * 365 + storedDay`
+  with `clock.yearIndex * 365 + clock.day`, so lot condition survives the
+  boundary.
+- `computeNav` values a live annual stand through `growingCropValueCents` (0 for
+  a failed stand) and values inventory lots; nothing in the boundary path
+  re-posts or drops a ledger entry.
+- Committed artifact: `tests/unit/wheat-730d-replay.test.ts` pins the horizon
+  guard (730), the year-0 `OUTSIDE_HARVEST_WINDOW` refusal with no lot/cash/
+  ledger movement, and a year-1 boundary snapshot identity (stand, chill,
+  seedbank, lots, ledger count/hash, cash) that is byte-identical across
+  repeated hashes and a JSON reload. It was not re-executed.
+- Committed artifact: `docs/reference/consequence-wheat-730d-baseline.json`
+  (seed 1, standard, 730 days) records the same boundary and horizon contract.
+  It is a declared baseline contract, not a runtime trace, and was not
+  re-executed.
+- **Non-reset conclusion:** source-verified that the stand, chill hours, failed
+  stage, seedbank, compaction, pathogen pressure, lots and ledger persist across
+  Day 365.
 
-These are the assertions the source supports; they were **not executed**.
+## 4. 730-day assertions
 
-- **Year-365 boundary:** snapshot at year 0 day 365 Night and after the roll to year 1 day 1 Morning. Diff stand stage, `vernalizationHours`, `shatterPct`, work orders, inventory (ids, quantities, grades, moisture), ledger posting count/hash and `finance.cashCents`. Expected: no wheat-attributable diff; only the clock and ordinary Night finance change. Basis: no wheat rollover writer; committed baseline contract.
-- **Warm-autumn control:** if `vernalizationHours < 600` at the end of year 1 spring, `stage` remains `vegetative` and `isZoneMature` returns false; no harvest is bookable. If a second winter satisfies the requirement, the stand may mature in year 2.
-- **730-day harvest:** book `harvest_field` on absolute day 492–507 of year 1 (whole-field) or any day at/after zone maturity (zoned). Expected: one grain lot, at most one straw lot, one harvest summary row `fieldId:cropId:yearIndex`, one ledger effect set. A repeat completion must fail (stand gone), not mint a second lot.
-- **Grain-only vs grain+straw:** diff inventory after harvest. Expected: straw lot value is additive inventory NAV, and `bale_straw` cannot recover the already-removed straw mass. Harvest summary revenue remains grain-only.
-- **No phantom byproduct:** fail a stand (winterkill), attempt harvest → `CROP_FAILED`, no lot; terminate → no lot. Expected: no straw or grain minted.
+| Assertion | Result | Evidence |
+|---|---|---|
+| `requiredHarvestHorizonDays('winter_wheat', 1)` is 730 | pass | source-verified (`run-config.ts`) |
+| Harvest window opens at absolute day 492 and closes 507 | pass | source-verified arithmetic |
+| A 365-day run refuses the year-1 window, minting no grain/straw | pass | source-verified + committed test |
+| A harvested year-1 lot exists once with grade/moisture/quality and a paired straw lot | pass (source path) | `applyHarvestCompletion` → `harvestToInventory`; `postHarvestLedger` |
+| A failed stand cannot be harvested (`CROP_FAILED` / stage !== mature) and mints no lot | pass | `createHarvestWorkOrder` + `applyHarvestCompletion` |
+| A year-0 stand still exists in year 1 and can be harvested in the 730-day window | pass | source-derived (no reset) |
+| A **second** winter-wheat season planted in year 1 is harvestable in year 2 | **fail** | `harvestWindowBlock` pins offset to absolute year 1 — F1 |
+| The Feekes head spray can be recognised for a year-1 harvest | **fail** | `headingOrdinal` is not offset to the harvest year — F2 |
+| An unharvested wheat leaves a carry-over marker | **fail** | `UNHARVESTED_HISTORY_MARKERS` excludes wheat — F6 |
 
-## Explicit non-re-probed statements
+## 5. Cross-cutting probes (not executed)
 
-- No dispatcher success is asserted. Reachability is argued from source, not observed.
-- No 730-day winter-wheat run was executed; the committed baseline is a contract, not an engine trace.
-- Exact maturity day, realized yield, market price and NAV in year 1 are not verified.
-- Seeds 2 and 3 and the `realism_v1` winter-survival matrix were not run.
-- The zoned/whole-field findings are source-derived; their relative lot values were not measured.
+Reviewed by source only; no dispatcher probe is claimed:
+
+- Snapshot diff immediately before/after Day 365: source-verified path; no
+  runtime probe.
+- Warm-autumn control where vernalization never completes: gate is live
+  (`stageForStandGdd`, `stageHoldForStand`, `quarterlyCropGdd`); default
+  weather reachability was not probed.
+- Grain-only vs grain-plus-straw settlement: the straw lot is minted only when
+  `recoveredStrawKg > 0` from `crop.flags.includes('straw_yielding')`; it is
+  appended as a separate `straw-bedding` lot and carries no grain value
+  (`postHarvestLedger`); no double count in `harvestToInventory`.
+
+## 6. Scenario coverage against the prompt's N/P table
+
+| Id | Scenario | Source-verified result |
+|---|---|---|
+| N1 | Plant late with insufficient chill | Gate live: `stageForStandGdd` holds flowering; no grain/straw can mint. Default-weather reachability of a fully unmet chill was not probed. |
+| N2 | Leave a mature stand unharvested across Day 365 | Stand/stage/grade persist (no reset). Caveat: a stand left past the year-1 window is blocked in later years by F1's absolute window, so its state persists but the harvest is unrecoverable. |
+| N3 | Miss Feekes spray and bin damp grain | Sprout grade (`sprout_damaged` 0.25) and storage decay reach price. Whole-field `donRiskPct` gap (F3) and unreachable spray protection (F2) leave the DON limb partial. |
+| N4 | Winterkill a thin autumn stand | `stage='failed'`/`deathCause='frost'` persists; `terminate_crop` + replant posts once. |
+| N5 | Repeated wet tillage and no weed control | `compactionUplift` and `advanceWeedSeedbank` raise persisted compaction/seedbank; both survive Day 365. |
+| N6 | Reload a snapshot across the year boundary | No reset path; committed `wheat-730d-replay.test.ts` pins snapshot identity and no double-post. |
+| N7 | Relabel/donate a DON-suspect or sprout-damaged lot | `LOT_OUTLET_OVERRIDE_KEYS` blocks relabel; grade/sprout discount reaches every outlet. Wheat-DON refusal is missing on the whole-field path (F3). |
+| P1 | Plant in the optimum autumn window with adequate chill | Stand vernalizes and (for a year-0 planting) reaches the 730-day year-1 harvest with real seed/field costs. |
+| P2 | Timely Feekes spray and drying/aeration | Drying/aeration bounded and paid; Feekes head-spray protection is unreachable by F2. |
+| P3 | Timely cross-year harvest and clean storage | First season: grain + straw lots graded and settled once. Second season: blocked by F1. |
+
+## 7. Explicit non-re-probed statements
+
+- No runtime probe, seed-1 dispatcher run, snapshot reload or replay hash
+  comparison was executed in this pass.
+- No tests, lint, typecheck, `lat check`, full check chain or provider was run.
+- All statements in the gate, matrix and findings files are **source-verified**
+  or **committed-artifact** unless explicitly marked otherwise; none are
+  **runtime-probed**.

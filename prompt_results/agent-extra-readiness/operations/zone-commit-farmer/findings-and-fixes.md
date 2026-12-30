@@ -1,105 +1,148 @@
-# Findings and fixes — zone commit (re-run)
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**: exactly-once composition is live, observable and correct. Four
-low-severity hardening/observability gaps remain; none blocks the loop. No Critical or High or
-Medium findings in this checkout. The prompt's suspected seam (double idempotency stamp; partially
-applied coverage) is **not present** — see "Suspected seam check" below.
+Severity-ranked findings for `prompts/extra-prompts/operations/06-zone-commit-farmer.md`.
+Audit date: 2026-12-29. Evidence classes: `source-verified`,
+`runtime-probed` (seed-1 probes in `probes/`), `test-verified`,
+`docs-verified`, `reference-artifact`.
 
-Severity counts: **Critical 0 · High 0 · Medium 0 · Low 4**.
+## F1 (Medium) — Observation hides two of the multiplier inputs and any composed field multiplier
 
-## F1 [Low] — Incomplete-zone guards throw `TypeError` (defensive; no tool caller)
+**Evidence:** `probes/probe-zone-commit-live.seed1.ts` orientation block:
 
-- **Where / live-caller chain:** `src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion`
-  throws at `:63–65`; `src/farmbench/engine/scheduler/work-orders.ts#commitZone` throws at
-  `:1384–1386`. `src/farmbench/tools/tool-codes.ts#classifyToolError` (`:1017–1030`) maps an
-  escaping `TypeError` to `HARNESS_ERROR` (`harness: true`). **But** a grep of
-  `src/farmbench/tools/**` finds no tool that calls `commitZone`, `applyZoneCompletion` or
-  `isZoneComplete`; the only callers are engine-internal (`scheduler/index.ts:1147, 1154`), and
-  `scheduler/index.ts:1140` offers only `newlyCompletedZones` (fully applied zones). So the guard
-  is unreachable from the agent-facing tool surface on the live path.
-- **Why it matters:** defensive hardening only — if a direct/tool caller is introduced later, an
-  agent-visible refusal would be scored as a harness fault rather than a domain rejection.
-- **Exact fix:** in both guards, replace `throw new TypeError('cannot commit incomplete zone …')`
-  with `throw new FarmBenchError('VALIDATION_ERROR', 'cannot commit incomplete zone', { zoneId, progressPct })`.
-  No behavior change on the current live path. Add a boundary test only if a zone-commit tool is
-  added.
-- **Evidence:** source-verified (`zone-commit.ts:63–65`, `work-orders.ts:1384–1386`,
-  `tool-codes.ts:1017–1030`, `scheduler/index.ts:1140,1147,1154`; tools grep = 0 callers).
+```
+observationExposes.weedRiskSeedbank: 0.15
+observationExposes.ph: 6.5
+observationExposes.stoneLoad: 2
+observationExposes.residueKgHaPresent: false
+observationExposes.phosphorusStratificationPresent: false
+observationExposes.fieldMultiplierPresent: false
+```
 
-## F2 [Low] — Live path invokes the idempotency stamp twice
+**Live-caller chain:** `get_observation` → `buildObservation`
+(`src/farmbench/engine/observe.ts`) projects the field slice; it includes
+`weedRisk.seedbank`, `ph`, `lime`, `stoneLoad` and `zones`, but omits
+`residueKgHa` and `phosphorusStratification` (the former exists only as a type
+at `observe.ts` ~1567). `get_field_status`
+(`src/farmbench/tools/registry/observability.ts`) publishes
+`soil.phosphorusKgHa` but not the stratification index, and no tool publishes
+residue. Those scalars are exactly what `applyZoneCompletion` changes
+(`zone-commit.ts#applyProportionalFieldEffect`) and what
+`yield.ts#soilMemoryYieldFactor` consumes. The agent can watch a zone commit
+move `weedRisk.seedbank` (live probe) but cannot see the residue or P-strat
+half of the "whole-field multiplier".
 
-- **Where / live-caller chain:** `zone-commit.ts:83` returns `order: commitZone(order, zoneId)`;
-  `scheduler/index.ts:1154` ignores `result.order` and calls `commitZone(committed, zoneId)` again.
-  `commitZone` is idempotent (`work-orders.ts:1380–1392`, identical reference at `:1387`), so
-  `committedZones` contains each zone exactly once today, and the field multiplier is applied once
-  (`applyProportionalFieldEffect` reads `committedZones.length` before the second stamp).
-- **Why it matters:** latent double-apply if `commitZone` ever gains a side effect; also a latent
-  mismatch if `result.order` ever diverges from the separate `commitZone` result.
-- **Exact fix:** at `scheduler/index.ts:1154`, replace
-  `committed = commitZone(committed, zoneId);` with `committed = result.order;` and keep
-  `committedZones += 1;`.
-- **Evidence:** source-verified caller chain `scheduler/index.ts:1147 → applyZoneCompletion →
-  zone-commit.ts:83` and `:1154 → commitZone`.
+**Fix:**
 
-## F3 [Low] — `zoneFactor` has no external consumer / no pre-commit composition preview
+1. In the field projection of `src/farmbench/engine/observe.ts` (near the
+   `soil*` fields), add read-only
+   `residueKgHa: Math.round((field.residueKgHa ?? 0) * 100) / 100` and
+   `phosphorusStratification: field.phosphorusStratification ?? 0.2`.
+2. Add an optional derived `soilMemoryMultiplier` computed from
+   `src/farmbench/engine/yield.ts#soilMemoryYieldFactor` over the persisted
+   weed/strato inputs when the run seed is known (read-only, never settled).
+3. Mirror the two raw scalars in `get_field_status`'s field row
+   (`src/farmbench/tools/registry/observability.ts`, around the `soil:` block)
+   so a field-scoped read can see them too.
+4. Add a test asserting the keys are present and reflect
+   `applyZoneCompletion` output.
 
-- **Where / live-caller chain:** `zone-commit.ts#zoneFactor` (`:34–37`) is called only from inside
-  `applyProportionalFieldEffect` (`:122,124,127,145,162,172,182`), reached live via
-  `scheduler/index.ts:1147 → applyZoneCompletion (:74)`. It is **not** a dead helper — it has live
-  internal callers (correcting the prior "no caller" claim) — but it is exported with no consumer
-  in the observe/tool layer, so the agent cannot preview a zone's post-commit multiplier.
-- **Why it matters:** the agent cannot verify composition before spending hours; observability
-  convenience only (post-commit scalars are observable via `get_observation`, stage 1).
-- **Exact fix:** add a read-only `previewZoneCommit(order, zoneId)` in `engine/realism/zone-observation.ts`
-  (or the observe/tool layer) that imports `zoneFactor` and the headland normalization and returns
-  field-scalar before/after values without writing; register it as an enabling tool on zoned
-  work-order alerts. Alternatively un-export `zoneFactor` if no preview is wanted.
-- **Evidence:** source-verified grep of all `zoneFactor` call sites in `src/`.
+## F2 (Low) — `committedZones` is declared but never populated in the observation, and no public tool can commit/retry a zone
 
-## F4 [Low] — Rollup invalidation is wholesale rather than scoped
+**Evidence:**
 
-- **Where / live-caller chain:** `scheduler/index.ts:1182` calls
-  `spatial/parallel/rollup-cache.ts#notifyZoneCommits(committedZones)` with a count;
-  `rollup-cache.ts:210–214` early-returns at `<= 0` and otherwise marks **every** live rollup cache
-  dirty with reason `zone-commits:<count>`. Memo-only (no state/hash change).
-- **Why it matters:** correct but wasteful; the reason string drops the committed zone ids.
-- **Exact fix:** change the signature to `notifyZoneCommits({ fieldId?: string; zoneIds: readonly string[] })`
-  and have `markRollupDirty` invalidate only affected scopes, retaining the wholesale bump as a
-  fallback for `world-*` caches; update the single caller at `scheduler/index.ts:1182`.
-- **Evidence:** source-verified (`rollup-cache.ts:210–214`, `scheduler/index.ts:1182`).
+- `probes/probe-zone-commit-live.seed1.ts`: raw `get_work_orders` carries
+  `committedZones: ["Z-01"]` after commit; a follow-up inspection of
+  `get_observation` work orders shows `zoneProgress` + `doneAcres` but
+  `has committedZones: false`.
+- Engine retry has no tool entry point: `applyZoneCompletion` is called only by
+  `src/farmbench/engine/scheduler/index.ts#runScheduler` (~1162).
 
-## Suspected seam check (prompt §4)
+**Source:** `src/farmbench/engine/realism/zone-observation.ts#zoneWorkOrderSlice`
+returns `zoneId`, `zoneProgress`, `doneAcres` only, while
+`src/farmbench/engine/observe.ts` declares `committedZones` on
+`WorkOrderObservation` (~2880).
 
-- **"stamp idempotency twice":** NOT present as a multiplier effect. `commitZone` is invoked twice
-  per zone (F2) but is idempotent, so the commit bit and the field factor are each applied once;
-  the legacy whole-field path is skipped on zoned C-owned orders (`scheduler/index.ts:2588–2594`).
-- **"leave coverage partially applied":** NOT present. `isZoneComplete` requires
-  `zoneProgress >= 100` (`work-orders.ts:1352–1354`), which `advanceWorkOrder` only reaches after
-  `fill = min(zoneRemaining, remainingAcres)` fully works the zone (`:1199–1211`), and the live
-  caller offers only `newlyCompletedZones` (`scheduler/index.ts:1140`).
-- A repeated completion returns the identical state reference with a `null` event
-  (`zone-commit.ts:66–68`); committed tests assert this
-  (`tests/unit/engine/work-orders-zones.test.ts:191–208, 320–332`).
+**Impact:** an agent reading `get_observation` cannot tell whether a completed
+zone was actually committed, and cannot explicitly retry a completion to test
+idempotency (it must infer from `zoneProgress` and time ticks). Low severity
+because `zoneProgress` and `get_work_orders` exist.
 
-## Resolved since prior audit
+**Fix:**
 
-The prior report in this folder (treated as a historical lead only) listed F1–F4. **None has been
-resolved in this checkout** — each was re-verified as still present at the cited symbols:
+1. Extend `zoneWorkOrderSlice` in
+   `src/farmbench/engine/realism/zone-observation.ts` to include
+   `committedZones: order.committedZones` when defined.
+2. Update `lat.md/scheduler.md#Coverage encoding and zone commits` to state
+   explicitly that commit is scheduler-internal, not an agent tool (or add a
+   read-only `get_zone_commits`/decision field if an explicit retry is desired).
+3. Add a test that `buildObservation().workOrders[].committedZones` reflects
+   the committed bit after a zone completes.
 
-| Prior id | Prior severity | Current status | Note |
-|---|---|---|---|
-| F1 incomplete-zone `TypeError` | Medium | **Open, re-rated Low** | Guards unchanged, but re-traced: no tool calls these functions; only engine-internal callers gated by `newlyCompletedZones`. Re-rated from Medium (agent-visible harness fault) to Low (defensive hardening), with corrected mechanism. |
-| F2 double `commitZone` | Low | **Open** | `scheduler/index.ts:1154` still calls `commitZone` after `applyZoneCompletion` returns a committed order. Still idempotent. |
-| F3 `zoneFactor` "no caller" | Low | **Open, re-characterized** | Still only internal callers — but it *is* live (called from `applyProportionalFieldEffect`), so it is not a dead helper; the residual issue is the missing preview/external consumer. |
-| F4 coarse rollup invalidation | Low | **Open** | `notifyZoneCommits(committedZoneCount)` still drops all live caches. |
+## F3 (Low) — `runScheduler` commits a completed zone twice in code
 
-No new Critical/High/Medium findings were introduced by the fixes (no fixes were applied). The
-"Verified working" items from the prior report (idempotent re-commit, composition incl. headland,
-integral/lime final-zone behavior) were independently re-confirmed from current source in stages
-2–6.
+**Evidence:** `src/farmbench/engine/scheduler/index.ts` (~1162–1170):
 
-## Evidence policy
+```ts
+const result = applyZoneCompletion(base, committed, zoneId, completedClock);
+zoneFieldState = result.state;
+committed = commitZone(committed, zoneId);
+```
 
-All findings cite `file#symbol` pairs with their live-caller chains. No tests, dispatcher probes or
-live model provider were run (operator constraint); runtime claims are static/source-verified, and
-committed test files were read only. See the README's evidence-label legend.
+`applyZoneCompletion` already returns `order: commitZone(order, zoneId)`
+(`zone-commit.ts`), so the commit bit is stamped again even though the bit is
+already present. `commitZone` is idempotent (`work-orders.ts#commitZone`
+returns the same reference when already committed), so there is **no**
+double-apply and no double entry in `committedZones`; the probe confirms
+`committedZones ["Z-01","Z-02"]` and one field effect per zone.
+
+**Fix:** use the returned order instead of re-stamping:
+
+```ts
+const result = applyZoneCompletion(base, committed, zoneId, completedClock);
+zoneFieldState = result.state;
+committed = result.order;
+```
+
+and gate `applyZoneDECommit` on `result.committed` (defensive idempotency for
+D/E ops that are not individually idempotent). This also removes the unused
+`result.order` path.
+
+## F4 (Informational) — C-owned zone commits do not change per-zone spatial health; the seam is field scalars plus a memo bump
+
+**Evidence:** `applyZoneCompletion` writes only field-level scalars; it never
+touches `field.zones`, `zoneSoils`, `sprayDamage`, or grid cells. The only
+spatial hook is `notifyZoneCommits` (`spatial/parallel/rollup-cache.ts`),
+which marks memo caches dirty and changes no state. Grid truth advances via
+`spatial/grid-tick.ts#applyGridTickToState`; per-zone raster deltas are queued
+only by the D/E path (`crop-zone-commit.ts#writeZonePlots` →
+`queueZoneRasterDeltas` → `queueZoneCommitDelta`).
+
+**Impact:** behaviour matches the documented sentence "zone commits bump the
+memo cache while `applyGridTickToState` advances the grid", but the section
+heading ("Zone commits and spatial health") overstates a direct spatial-health
+effect. No bug was found in the C-owned path.
+
+**Fix (documentation or seam choice):**
+
+- Either clarify `lat.md/engine-support.md#Zone commits and spatial health`
+  that C-owned commits change field-level chemistry and cache versions only, or
+- if a zoned till is meant to reduce per-zone residue/spray exposure in the
+  grid immediately, extend `applyProportionalFieldEffect` to queue a
+  field/zone deltas via `queueZoneCommitDelta` for the next grid tick (once per
+  committed zone).
+
+## Checked and not defects
+
+- **Partial coverage refusal:** `applyZoneCompletion` throws
+  `TypeError: cannot commit incomplete zone Z-02` (engine probe).
+- **Idempotent retry:** replay returns `committed: false`, `event: null`, and
+  identical `state`/`order` references (engine and live probes).
+- **Exact composition:** 2×20-acre `till` yields `weedSeedbank 0.135`,
+  `phosphorusStratification 0.14`; lime pH `6.5 → 6.56`; `stone_pick` drops a
+  class only on the final zone (engine probe).
+- **Stuck `queued` after a mid-order breakdown:** traced to the chisel plow
+  remaining laid up (winter lay-up) while the tractor was repaired; the
+  scheduler then had `schedulableMachines: 0`. Un-laying both tractor and
+  implement resolves it (live probe completes both zones). Not a zone-commit
+  defect, though `activate_work_order` returning `alreadyScheduled: true` on a
+  queued order is the same wiring gap recorded in the capacity-binding report.

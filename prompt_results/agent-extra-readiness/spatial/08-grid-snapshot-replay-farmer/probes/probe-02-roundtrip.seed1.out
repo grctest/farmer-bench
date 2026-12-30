@@ -1,0 +1,15 @@
+{
+  "fieldId": "F-001",
+  "cells": 161800,
+  "layerCount": 18,
+  "checksum": "203e0863",
+  "checksumV2": "c716e28d",
+  "beforeChecksum": "c0730ab2",
+  "afterChecksum": "c0730ab2",
+  "liveChecksumEqual": true,
+  "rasterLayersByteIdentical": true,
+  "mismatchedLayers": 0,
+  "tamperedChecksumV2Throws": "grid snapshot checksumV2 mismatch",
+  "droppedLayerThrows": "grid snapshot checksumV2 mismatch",
+  "tamperedV1ChecksumThrows": "grid snapshot checksum mismatch"
+}

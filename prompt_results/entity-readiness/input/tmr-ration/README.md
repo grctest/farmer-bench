@@ -1,79 +1,72 @@
-# tmr-ration — FarmBench individual-entity readiness audit
+# Total mixed ration (`tmr-ration`) — individual-entity audit
 
-Input product entity: `tmr-ration` (purchased / wagon-mixed feed).
-Prompt: `prompts/plan-prompt/input-10-tmr-ration.md`.
-Mode: **source-verified audit of the current `src/` tree**; no test commands, no
-live model/provider, no fixed-seed dispatcher probe (not authorized).
-
-## Persona / configuration (declared, not executed)
-
-| Setting | Value |
-|---|---|
-| Seed | `3` (fixed; declared only — no run performed) |
-| Ruleset | `realism_v1` (the single mode from `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` opening |
-| Horizon | 365 days / four phases per day |
-| Runtime evidence | **none re-probed** — no dispatcher probe, no tests, no provider call |
-
-Neither seed 3 nor any committed artifact is treated as proof of current runtime
-success. Committed artifacts are dated evidence, not proof that today's source
-still behaves identically.
+Audit of the `tmr-ration` purchased/farm-mixed feed product against
+[prompts/plan-prompt/input-10-tmr-ration.md](../../../../prompts/plan-prompt/input-10-tmr-ration.md).
+Re-derived from the current tree on **2026-12-29**; the prior placeholder report
+contents in this folder were overwritten.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** the ration path is live. `evaluateRation` scores the
-  persisted wagon-mix component list, completeness scales gain and milk **volume**
-  through `herdDiscipline` → `finalizeHerdTick`, the purchased lot is
-  catalog-priced and uniquely identified, the component gate rejects non-destructively
-  with the specific deficiency, and the 7-day top-dress stamp is persisted and
-  consumed. Two defects remain: a caller-declared `transitionDays` evades the
-  switch penalty (TMR-01), and ration cannot change priced milk fat/protein
-  (TMR-06). Two narrower gaps: the catalog row carries price only, not components
-  or species scope (TMR-08), and buying `tmr-ration` via `order_input` needs an
-  explicit supplier because `supplier_id` is null (TMR-10).
-- **Economic viability: not established.** No TMR-vs-single-feed lens or fixed-seed
-  feeding run was executed or re-probed; source arithmetic can show the discount
-  mechanics but cannot prove profitability (TMR-07).
+**Partially functional.**
 
-## Stage index (section 3)
+The entity is exposed, reachable, executable, observable and durable, and a
+complete farm-mixed ration really drives dairy milk volume (and health). It is
+not "fully functional" because:
 
-| # | Stage | Result |
-|---|---|---|
-| 1 | [Catalog identity](stage-1-catalog-identity.md) | Partially functional — price authority yes; components/species scope are engine constants (TMR-08) |
-| 2 | [Purchase and lot](stage-2-purchase-and-lot.md) | Partially functional — unique lot + one cash expense; null supplier needs explicit arg (TMR-10) |
-| 3 | [Component gate](stage-3-component-gate.md) | Fully functional |
-| 4 | [Growth or milk reach](stage-4-growth-or-milk-reach.md) | Partially functional — gain/milk volume live; milk fat/protein not ration-driven (TMR-06) |
-| 5 | [Switch discipline](stage-5-switch-discipline.md) | Partially functional — caller `transitionDays` evades penalty (TMR-01) |
+- the published ration-switch penalty is caller-declared (`transitionDays`), so
+  any caller can evade the 7-day acidosis clock;
+- `evaluateRation` scores a component-declared `tmr-ration` (no persisted mix) at
+  0.75 rather than 1.0;
+- `mix_tmr` grants the 7-day +10% milk top-dress at mix time, without feeding;
+- milk fat/protein is volume-only (`rationBasis: 'volume-only'`), so nutrition
+  never reaches component pricing;
+- the catalog `tmr-ration` row has `supplier_id: null`, so `order_input` cannot
+  buy it without a caller-supplied supplier;
+- no fixed-seed runtime probe was run, so the economics are not evidenced.
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- Technical support: **partially supported** — see the per-stage evidence
+  matrices and [findings-and-fixes.md](findings-and-fixes.md).
+- Economic result: **not evidenced** — source-only audit, no fixed-seed
+  dispatcher probe (no operator authorization). See
+  [verification.md](verification.md).
 
-## Findings by severity
+## Fixed probe scenario (recorded, not run)
 
-Critical 0 · High 0 · **Medium 2** (TMR-01, TMR-06) · **Low 4** (TMR-07, TMR-08, TMR-09, TMR-10).
+| Parameter | Value |
+|---|---|
+| Seed | `farmbench-tmr-ration-audit-01` |
+| Ruleset | `realism_v1`, livestock detail `individual` (`resolveRunConfig`) |
+| Opening | `buildStartingState(catalog)` (shipped standard opening farm) |
+| Horizon | 365 days / 1,460 ticks |
+| Start | Day 1, morning |
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** — read directly from current `src/` in this audit (all findings).
-- **committed-artifact** — checked-in catalog/docs (`feed.json`, `lat.md/`), dated evidence only.
-- **runtime-probed** — none; explicitly not performed.
-- **historical** — the prior report in this folder, used only to preserve IDs and suggest probes.
+- `source-verified` — read from current `src/` / `lat.md/` on 2026-12-29.
+- `committed-artifact` — not used for current status.
+- `runtime-probed` — **none** in this pass.
+- `historical` — prior audit IDs retained for continuity only.
 
-## Resolved since prior audit (not re-reported as open)
+## Stage results
 
-- TMR-02 "component-fed TMR still scores 0.75" — resolved: a wagon-mixed lot's
-  persisted component list scores 1.0 in both the feed handler and the nightly pass;
-  only a label-only TMR scores 0.75 (by design).
-- TMR-05 "top-dress stamp not persisted" — resolved: `fedTMRUntilDay/Year` is
-  persisted on `HerdState`, invariant-checked, and consumed by the live tick as a
-  1.1× milk-volume factor.
-- Prior "live component authority", "completeness scales gain/milk", "unique lots
-  consumed at most once" remain source-verified present.
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Catalog identity | Partially functional (exposed; no default supplier) | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
+| 2 | Purchase and lot | Partially functional (mix path complete; bought row needs explicit supplier) | [stage-2-purchase-and-lot.md](stage-2-purchase-and-lot.md) |
+| 3 | Component gate | Partially functional (gate rejects only in strict/mixed/forbidden cases; component-declared TMR mis-scores 0.75) | [stage-3-component-gate.md](stage-3-component-gate.md) |
+| 4 | Growth or milk reach | Partially functional (milk volume + health reach; fat/protein advisory-only; daily gain not a dairy channel) | [stage-4-growth-or-milk-reach.md](stage-4-growth-or-milk-reach.md) |
+| 5 | Switch discipline | Not functional (caller `transitionDays` evades the penalty) | [stage-5-switch-discipline.md](stage-5-switch-discipline.md) |
 
-## Design docs read (shared, once)
+## Report contents
 
-`lat.md/` non-test Markdown (excluded `lat.md/tests/**`, `lat.md/.cache/**`),
-focusing on `livestock-systems.md#Nutrition and growth`, `livestock.md#Dairy and
-processing`, `catalog-domains.md#Products, markets, and finance`, `finance.md#Ledger`,
-and the implementation map `tool-catalog.md` / `tool-plumbing.md` / `tools.md`,
-plus root `README.md` and `CHANGELOG.md`.
+- [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
+- [stage-2-purchase-and-lot.md](stage-2-purchase-and-lot.md)
+- [stage-3-component-gate.md](stage-3-component-gate.md)
+- [stage-4-growth-or-milk-reach.md](stage-4-growth-or-milk-reach.md)
+- [stage-5-switch-discipline.md](stage-5-switch-discipline.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+`prior/` and `probes/` were left untouched. No source, test, catalog, config or
+`lat.md/` file was modified.
+

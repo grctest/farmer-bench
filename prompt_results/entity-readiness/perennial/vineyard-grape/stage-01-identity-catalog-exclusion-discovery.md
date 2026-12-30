@@ -1,55 +1,63 @@
 # Stage 1 — Identity, catalog exclusion and discovery
 
-Result: **fully functional** (source-verified). Gates E/R/X/F/O/S/P all pass.
+## Scope
+
+Verify the `grape` block exists as a published perennial profile with the
+documented facts (Vineyard, 700 chill hours, dormancy 345–60, thinning 110–170,
+3-year bearing, 2,200,000 ¢/acre, 80 ¢/lb), that `isPerennialCropId` /
+`isTrainingSystem` admit it, that `get_perennial_profiles` exposes it, and that
+orchard ids are absent from the annual crop catalog so `plant_crop` / `plant_field`
+cannot silently accept one. Confirm display facts are catalog/state-derived, not
+caller-supplied.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `get_perennial_profiles` is one registry entry at order 150.85, `field_work`, phase `*`, `readOnly: true`; `get_perennial_status` at 150.8. Single-registration grep confirmed. | source-verified |
-| Reachable | No `available`/`prerequisite` gate on either tool; `availableToolsForState` applies none. `phase '*'` passes every window. | source-verified |
-| Executed | Both handlers are inline in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries`; no dispatcher probe. | source-verified (dispatcher not probed) |
-| Effective | `profiles` maps `Object.entries(PERENNIAL_PROFILES)`; grape row carries the declared facts. | source-verified |
-| Observable | The read tools disclose bearing age, windows, cost, yield/price, `noMonetizationPath`, training factors, owner-hour gate. | source-verified |
-| Settled/durable | Read-only; no ledger/NAV write. | source-verified |
-| Repeatable | Pure projection of the static profile table. | source-verified |
+| Check | Result | Evidence class | Source symbol |
+|---|---|---|---|
+| `PERENNIAL_PROFILES.grape` present with all facts | pass | source-verified | `perennial-blocks.ts#PERENNIAL_PROFILES` (`perennial-blocks.ts:112`, grape at 130-146) |
+| `isPerennialCropId('grape')` true | pass | source-verified | `perennial-blocks.ts#isPerennialCropId` (263) |
+| `isTrainingSystem` admits the 4 published systems | pass | source-verified | `perennial-blocks.ts#isTrainingSystem` (268), `#TRAINING_SYSTEMS` (233) |
+| `grape` absent from annual `CROP_IDS` | pass | source-verified | `catalog/schemas.ts#CROP_IDS` (44-63: 17 annual ids, none perennial) |
+| `grape` in any annual catalog file | pass (none) | source-verified | `rg 'grape' src/farmbench/catalog` → 0 hits |
+| `get_perennial_profiles` exposes `grape` | pass | source-verified | `tools/registry/perennial-blocks.ts:582`, `get_perennial_profiles` returns `Object.entries(PERENNIAL_PROFILES)` |
+| Profile facts are catalog/state-derived, not caller-supplied | pass | source-verified | `PERENNIAL_PROFILES` is a frozen `as const` registry; tool schema has no profile fields |
+| Tool surface schema rejects unknown block inputs | pass | source-verified | `inputSchema.additionalProperties: false` on `establish_perennial_block` (registry line 154) |
 
 ## Complete trace
 
-- **Public tool / schema.** `get_perennial_profiles` has no hand-written schema;
-  `registry.ts#fallbackInputSchema` + `COMMON_TOOL_ARG_KEYS` generate a closed
-  generated schema. `get_perennial_status` likewise. Both are exported by
-  `exportToolSchemas` via `providerVisibleTools` and are not in
-  `PLACEHOLDER_TOOL_NAMES` (source-verified).
-- **Handler.** `tools/registry/perennial-blocks.ts:562-606` and `:619-704`.
-- **Engine mutation.** None. `engine/perennial-blocks.ts#PERENNIAL_PROFILES` is a
-  `const` table; grape is line 130-145 with `label: 'Vineyard'`, `chillHours: 700`,
-  dormant `345/60`, thin `110/170`, `bearingAgeYears: 3`, `biennialStrength: 0.07`,
-  `targetCropLoadPct: 70`, `establishmentCostCentsPerAcre: 2_200_000`,
-  `pruneCostCentsPerAcre: 28_000`, `thinCostCentsPerAcre: 26_000`,
-  `yieldLbPerAcreAtBearing: 8_000`, `priceCentsPerLb: 80`.
-- **Identity guards.** `#isPerennialCropId` (`:264`) is `Object.hasOwn` over the
-  profile table; `#isTrainingSystem` (`:269`) admits exactly `open_center`,
-  `vertical_shoot`, `pergola`, `spur_pruned` (`:234-239`).
-- **Catalog exclusion.** `catalog/schemas.ts#CROP_IDS` (`:44-62`) has no
-  `grape`, `apple`, `peach`, `cherry`, `strawberry` or any orchard id;
-  `#isCatalogCropId` (`:92`) is pure membership, and planting resolves against
-  the catalog (`tools/registry-work-order-planting.ts:724` → `UNKNOWN_CROP`).
-  No `plant_crop` path can accept a block id (source-verified).
-- **Display facts.** All values returned by `get_perennial_profiles` come from
-  `PERENNIAL_PROFILES` and `TRAINING_SYSTEM_FACTORS`, never from caller args
-  (source-verified). Caveat: `chillHours` is *not* published by either read
-  tool; the 700 figure exists only inside the profile table (finding PG-09).
-- **Observation.** `get_field_status` attaches `#perennialBlockView` and
-  `perennialQualityFactorForField` (`tools/registry/observability.ts:578-587`).
-- **Invariants.** `state/invariants-extra.ts#assertCropAnimalCareState`
-  (`:530-547`) validates `isPerennialCropId`, `isTrainingSystem`,
-  established day 1..365, load 0..100 and history ≤ 4.
-- **Ledger/NAV.** None at discovery.
+| Layer | Trace |
+|---|---|
+| Public tool / action + schema | `get_perennial_profiles` (read-only, phase `*`, no input args), `establish_perennial_block` (phase `M/A/E`, `additionalProperties: false`, required alternatives `fieldId|field_id`, `cropId|crop|crop_id`, `trainingSystem|training_system`). |
+| Registration | `perennialBlockToolEntries` imported at `tools/registry.ts:90`, spread at `:160`; each name registered exactly once (verified no duplicate names). |
+| Availability predicate | `toolsForPhase` + `isAgentAdmitted` (`tools/registry.ts:1092-1150`); no domain prerequisite, no `available()` gate; `field_work` is a default active domain (`active-domains.ts`). |
+| Handler | `get_perennial_profiles` builds `profiles` from `Object.entries(PERENNIAL_PROFILES)` (`tools/registry/perennial-blocks.ts:582-636`); `establish_perennial_block` reads via `stringArgAny` → `isPerennialCropId`/`isTrainingSystem` → `establishBlock`. |
+| Engine mutation | `establishBlock` reads the profile from the code registry, never from args (`perennial-blocks.ts:397-508`). |
+| Scheduler / Night | None required for an identity read; no night mutation exists for the profile. |
+| Persisted state + invariants | `PerennialBlockState.cropId` is typed `string` but `invariants-extra.ts:582-600` rejects any block whose `cropId` is not `isPerennialCropId`, and whose `trainingSystem` is not `isTrainingSystem`. |
+| Observation / alert | `perennialBlockView` and `get_perennial_status` derive crop facts from `PERENNIAL_PROFILES[cropId]`; `buildObservation` field view reads the same view (`observe-alerts.ts:4372-4450`). |
+| Ledger / NAV settlement | None for the read; establishment is stage 2. |
+| Exact source symbol | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`, `#isPerennialCropId`, `#isTrainingSystem`, `src/farmbench/catalog/schemas.ts#CROP_IDS`, `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`. |
+| Evidence class | source-verified |
 
-## Regressions
+## Catalog exclusion detail (source-verified)
 
-- Positive (not run): a provider call to `get_perennial_profiles` returns a
-  grape row with the published facts and `noMonetizationPath: true`.
-- Negative (not run): `establish_perennial_block cropId=grape` succeeds on a
-  free field, while `plant_field crop=grape` is refused `UNKNOWN_CROP`.
+- `CROP_IDS` (`catalog/schemas.ts:44-63`) contains 17 annual/flower ids
+  (`corn`, `corn_early`, `soybean`, `winter_wheat`, `oats`, `sorghum`,
+  `sunflower`, `canola`, `pumpkin`, `dry_bean`, `barley`, `potato`,
+  `sugar_beet`, `alfalfa`, `cover_mix`, `cut_flowers`, `sunflower_flowers`).
+  No `grape`, `apple`, `peach`, `cherry` or `strawberry`.
+- `plant_field` refuses a block field explicitly (`tools/registry/field-work.ts:273`,
+  code `PRECONDITION_FAILED`, reason `BLOCK_FIELD_OCCUPIED`), and an annual
+  planting path cannot resolve a perennial id because it is not a catalog crop.
+- `get_perennial_profiles` is the discovery entry point; it publishes
+  `realizableValueCentsPerAcre = 640000`, `noMonetizationPath: true`
+  (`bearingAgeYears 3 > 1`), `inHorizonSaleOutlet: null`, and
+  `yearsToBearing: 3`.
+
+## Verdict
+
+**Fully functional** (for the identity/exclusion/discovery gate; in-year
+monetisation is covered by stage 5).
+
+Finding: low-severity doc drift logged at `findings-and-fixes.md` F-3 (docs
+tool list omits `sell_perennial_fruit` and `get_perennial_profiles`).

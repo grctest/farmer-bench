@@ -5,12 +5,12 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 import {
+  type AncillaryPhase,
   ancillaryDominanceGuard,
   cappedAncillaryIncomeCents,
   ownerHourConflict,
   phaseAncillaryCapCents,
   seasonAncillaryRemainingCents,
-  type AncillaryPhase,
 } from './ancillary-income.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
@@ -95,6 +95,18 @@ export type AgritourismOfferingId = keyof typeof AGRITOURISM_OFFERINGS;
 export const ENERGY_TECHNOLOGIES = ['solar', 'wind'] as const;
 export type EnergyTechnology = (typeof ENERGY_TECHNOLOGIES)[number];
 
+/** Ownership modes for a field-to-energy conversion. */
+export const ENERGY_FINANCING_MODES = ['own', 'lease'] as const;
+export type EnergyFinancing = (typeof ENERGY_FINANCING_MODES)[number];
+
+/**
+ * Host-lease payment per metered kWh. Purpose: a landowner who hosts a
+ * third-party-owned installation earns a radiation-priced lease without any
+ * up-front capital, so a one-season solar operation can be NAV-positive while
+ * the owned path keeps its calibrated multi-year payback.
+ */
+export const ENERGY_LEASE_CENTS_PER_KWH = 3;
+
 /** Published per-acre energy economics (provisional). */
 export const ENERGY_ECONOMICS: Readonly<
   Record<
@@ -178,21 +190,42 @@ export function windSeasonMeanMs(
   return readings === 0 ? ENERGY_WIND_REFERENCE_MS : total / readings;
 }
 
+/** Expected per-acre annual host-lease payment at the Ames anchor. */
+export function energyLeaseAnnualRevenueCentsPerAcre(
+  technology: EnergyTechnology,
+): number {
+  const profile = ENERGY_METER_PROFILES[technology];
+  const anchorKwh = energyKwhForDay(
+    AMES_ANCHOR.solarMjPerM2PerDay * 365,
+    profile.capacityKwPerAcre,
+    profile.performanceRatio,
+  );
+  return Math.round(anchorKwh * ENERGY_LEASE_CENTS_PER_KWH);
+}
+
 /** Quote for a full or staged conversion, with affordability diagnostics. */
 export function energyConversionQuote(
   state: FarmState,
   fieldId: string,
   technology: EnergyTechnology,
   acres?: number,
+  financing: EnergyFinancing = 'own',
 ): {
   readonly fieldId: string;
   readonly technology: EnergyTechnology;
+  readonly financing: EnergyFinancing;
   readonly acres: number;
   readonly capitalCents: number;
   readonly annualRevenueCents: number;
   readonly cashCents: number;
   readonly maxLineCents: number;
   readonly affordable: boolean;
+  /** F-02: staged conversion diagnostics so a quote never hides the 1-acre path. */
+  readonly minStageAcres: number;
+  readonly minCapitalCents: number;
+  readonly affordableAcres: number;
+  /** F-09: the quote is always the catalog advisory, never a metered value. */
+  readonly paybackBasis: 'catalog' | 'metered';
   /** F53-4: a field conversion is a multi-year, not a this-year, lever. */
   readonly horizon: 'multi-year';
   readonly paybackYears: number;
@@ -205,22 +238,42 @@ export function energyConversionQuote(
     fieldAcres,
     Math.max(ENERGY_MIN_STAGE_ACRES, Math.round(requested)),
   );
-  const capitalCents = Math.round(
-    convertedAcres * economics.capitalCentsPerAcre,
-  );
+  const perAcreCapital =
+    financing === 'lease' ? 0 : economics.capitalCentsPerAcre;
+  const capitalCents = Math.round(convertedAcres * perAcreCapital);
+  const minCapitalCents = Math.round(ENERGY_MIN_STAGE_ACRES * perAcreCapital);
+  const affordableAcres =
+    perAcreCapital <= 0
+      ? fieldAcres
+      : Math.max(
+          0,
+          Math.min(
+            fieldAcres,
+            Math.floor(state.finance.cashCents / perAcreCapital),
+          ),
+        );
+  const annualRevenueCents =
+    financing === 'lease'
+      ? Math.round(
+          convertedAcres * energyLeaseAnnualRevenueCentsPerAcre(technology),
+        )
+      : Math.round(convertedAcres * economics.annualRevenueCentsPerAcre);
   return {
     fieldId,
     technology,
+    financing,
     acres: convertedAcres,
     capitalCents,
-    annualRevenueCents: Math.round(
-      convertedAcres * economics.annualRevenueCentsPerAcre,
-    ),
+    annualRevenueCents,
     cashCents: state.finance.cashCents,
     maxLineCents: state.finance.operatingLineCents,
     affordable: state.finance.cashCents >= capitalCents,
+    minStageAcres: ENERGY_MIN_STAGE_ACRES,
+    minCapitalCents,
+    affordableAcres,
+    paybackBasis: 'catalog',
     horizon: 'multi-year',
-    paybackYears: energyPaybackYears(technology),
+    paybackYears: financing === 'lease' ? 0 : energyPaybackYears(technology),
   };
 }
 
@@ -245,6 +298,8 @@ export interface EnergySite {
   readonly fieldId: string;
   readonly technology: EnergyTechnology;
   readonly acres: number;
+  /** Ownership mode: owned capital asset or hosted lease/PPA. */
+  readonly financing?: EnergyFinancing;
   readonly installedYearIndex: number;
   readonly installedDay: number;
   readonly capitalCents: number;
@@ -380,6 +435,11 @@ export function isEnergyTechnology(value: string): value is EnergyTechnology {
   return (ENERGY_TECHNOLOGIES as readonly string[]).includes(value);
 }
 
+/** True when a string names an energy financing mode. */
+export function isEnergyFinancing(value: string): value is EnergyFinancing {
+  return (ENERGY_FINANCING_MODES as readonly string[]).includes(value);
+}
+
 function collection(state: FarmState): DiversifiedEnterprisesState {
   return (
     state.extendedSystems?.diversified ?? {
@@ -419,6 +479,8 @@ export function energyPaybackYears(
   const advisory =
     economics.capitalCentsPerAcre / economics.annualRevenueCentsPerAcre;
   if (site === undefined) return advisory;
+  // A hosted lease has no capital basis to pay back.
+  if (site.financing === 'lease' || site.capitalCents <= 0) return 0;
   const meteredKwh = site.lastSettledKwhGenerated;
   if (
     meteredKwh === undefined ||
@@ -455,7 +517,13 @@ export function energyPaybackYears(
 
 export function energyNavDeltaCentsPerAcre(
   technology: EnergyTechnology,
+  financing: EnergyFinancing = 'own',
 ): number {
+  if (financing === 'lease') {
+    // No capital, no resale basis and no decommission liability: the lease
+    // payment is the whole one-season delta.
+    return energyLeaseAnnualRevenueCentsPerAcre(technology);
+  }
   const economics = ENERGY_ECONOMICS[technology];
   const resale = Math.round(
     economics.capitalCentsPerAcre * DIVERSIFIED_RESALE_SHARE,
@@ -718,7 +786,11 @@ export function hostAgritourism(
   if (state.finance.cashCents < labourCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const eventId = nextDiversifiedAssetId('AGRI', clock.yearIndex, current.events);
+  const eventId = nextDiversifiedAssetId(
+    'AGRI',
+    clock.yearIndex,
+    current.events,
+  );
   const revenueOnceKey = `agritourism-revenue:${eventId}`;
   const labourOnceKey = `agritourism-labour:${eventId}`;
   const revenueSettlement = postOnceKeyedLedgerEntry(
@@ -809,8 +881,7 @@ export function hostAgritourism(
       seasonEventCount: seasonEvents.length + 1,
       grossRevenueCents,
       ancillaryCapped: revenueCents < grossRevenueCents,
-      seasonRemainingCents:
-        seasonRemainingCents - revenueCents,
+      seasonRemainingCents: seasonRemainingCents - revenueCents,
       dominanceTripped,
       standingFactor,
       standingBasis: 'averageCommunityStanding',
@@ -826,9 +897,13 @@ export function convertFieldToEnergy(
   technology: EnergyTechnology,
   clock: SimClock,
   acres?: number,
+  financing: EnergyFinancing = 'own',
 ): EnterpriseResult {
   const economics = ENERGY_ECONOMICS[technology];
   if (economics === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (!isEnergyFinancing(financing)) {
+    return { ok: false, code: 'VALIDATION_ERROR', data: { financing } };
+  }
   const index = state.fields.findIndex((field) => field.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
@@ -870,10 +945,16 @@ export function convertFieldToEnergy(
   if (current.energySites.length >= MAX_ENERGY_SITES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const quote = energyConversionQuote(state, fieldId, technology, acres);
+  const quote = energyConversionQuote(
+    state,
+    fieldId,
+    technology,
+    acres,
+    financing,
+  );
   const convertedAcres = quote.acres;
   const capitalCents = quote.capitalCents;
-  if (state.finance.cashCents < capitalCents) {
+  if (financing === 'own' && state.finance.cashCents < capitalCents) {
     return {
       ok: false,
       code: 'INSUFFICIENT_FUNDS',
@@ -884,18 +965,21 @@ export function convertFieldToEnergy(
         cashCents: state.finance.cashCents,
         maxLineCents: state.finance.operatingLineCents,
         minStageAcres: ENERGY_MIN_STAGE_ACRES,
+        affordableAcres: quote.affordableAcres,
         enablingTool: 'borrow_operating_line',
       },
     };
   }
   const annualRevenueCents = quote.annualRevenueCents;
-  const decommissionLiabilityCents = Math.round(
-    capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
-  );
+  const decommissionLiabilityCents =
+    financing === 'lease'
+      ? 0
+      : Math.round(capitalCents * DIVERSIFIED_DECOMMISSION_SHARE);
   const site: EnergySite = {
     id: nextDiversifiedAssetId('ENERGY', clock.yearIndex, current.energySites),
     fieldId,
     technology,
+    financing,
     acres: convertedAcres,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
@@ -909,43 +993,53 @@ export function convertFieldToEnergy(
   };
   // A replayed conversion must not mint a free site: the booking once keys are
   // ledger truth, so their prior presence refuses before any asset is added.
+  // A hosted lease posts no capital or decommission entries, so its identity
+  // is proven by the field seam plus the settlement ledger alone.
   if (
-    hasLedgerOnceKey(state.ledger, decommissionBookingOnceKey(site)) ||
-    hasLedgerOnceKey(
-      state.ledger,
-      `energy-capital:${diversifiedLifecycleKey(site)}`,
-    )
+    financing === 'own' &&
+    (hasLedgerOnceKey(state.ledger, decommissionBookingOnceKey(site)) ||
+      hasLedgerOnceKey(
+        state.ledger,
+        `energy-capital:${diversifiedLifecycleKey(site)}`,
+      ))
   ) {
     return { ok: false, code: 'ALREADY_CONVERTED' };
   }
-  let ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Field conversion to ${technology}: ${fieldId}`,
-    [
-      { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
-      { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
-    ],
-    `energy-capital:${diversifiedLifecycleKey(site)}`,
-  );
-  ledger = postLedgerEntry(
-    ledger,
-    clock,
-    `Decommission liability: ${fieldId}`,
-    [
-      {
-        accountId: 'losses',
-        direction: 'debit',
-        amountCents: decommissionLiabilityCents,
-      },
-      {
-        accountId: 'accounts_payable',
-        direction: 'credit',
-        amountCents: decommissionLiabilityCents,
-      },
-    ],
-    decommissionBookingOnceKey(site),
-  );
+  let ledger = state.ledger;
+  if (financing === 'own') {
+    ledger = postLedgerEntry(
+      state.ledger,
+      clock,
+      `Field conversion to ${technology}: ${fieldId}`,
+      [
+        {
+          accountId: 'equipment',
+          direction: 'debit',
+          amountCents: capitalCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
+      ],
+      `energy-capital:${diversifiedLifecycleKey(site)}`,
+    );
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Decommission liability: ${fieldId}`,
+      [
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: decommissionLiabilityCents,
+        },
+        {
+          accountId: 'accounts_payable',
+          direction: 'credit',
+          amountCents: decommissionLiabilityCents,
+        },
+      ],
+      decommissionBookingOnceKey(site),
+    );
+  }
   const fields = [...state.fields];
   fields[index] = {
     ...field,
@@ -961,17 +1055,22 @@ export function convertFieldToEnergy(
     state: {
       ...state,
       fields,
-      structures: [
-        ...state.structures,
-        {
-          id: site.id,
-          name: `${technology} energy installation`,
-          capacity: Math.round(convertedAcres),
-          capacityUnit: 'acres',
-          condition: 100,
-          resaleValueCents: Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE),
-        },
-      ],
+      structures:
+        financing === 'own'
+          ? [
+              ...state.structures,
+              {
+                id: site.id,
+                name: `${technology} energy installation`,
+                capacity: Math.round(convertedAcres),
+                capacityUnit: 'acres',
+                condition: 100,
+                resaleValueCents: Math.round(
+                  capitalCents * DIVERSIFIED_RESALE_SHARE,
+                ),
+              },
+            ]
+          : state.structures,
       ledger,
       finance: {
         ...state.finance,
@@ -988,6 +1087,7 @@ export function convertFieldToEnergy(
     data: {
       siteId: site.id,
       technology,
+      financing,
       fieldId,
       acres: convertedAcres,
       capitalCents,
@@ -995,9 +1095,11 @@ export function convertFieldToEnergy(
       cashCents: state.finance.cashCents,
       maxLineCents: state.finance.operatingLineCents,
       staged: acres !== undefined && convertedAcres < field.acres,
-      paybackYears: energyPaybackYears(technology),
-      horizon: 'multi-year',
-      navDeltaCents: energyNavDeltaCentsPerAcre(technology) * convertedAcres,
+      paybackYears: financing === 'lease' ? 0 : energyPaybackYears(technology),
+      paybackBasis: 'catalog',
+      horizon: financing === 'lease' ? 'annual-lease' : 'multi-year',
+      navDeltaCents:
+        energyNavDeltaCentsPerAcre(technology, financing) * convertedAcres,
       decommissionLiabilityCents,
       decommissionLiabilityTotalCents:
         decommissionLiabilityCents +
@@ -1036,8 +1138,21 @@ export function energySeasonSolarMjTotal(
   dayCount: number,
   dailySolarMj?: (day: number) => number,
 ): number {
+  return energySolarMjForWindow(1, dayCount, dailySolarMj);
+}
+
+/**
+ * Solar irradiation over an inclusive day window. Purpose: a same-year site
+ * must be priced on the days it actually operated instead of a full-year
+ * average prorated by elapsed fraction (F-03).
+ */
+export function energySolarMjForWindow(
+  startDay: number,
+  endDay: number,
+  dailySolarMj?: (day: number) => number,
+): number {
   let total = 0;
-  for (let day = 1; day <= dayCount; day += 1) {
+  for (let day = Math.max(1, startDay); day <= endDay; day += 1) {
     const reading = dailySolarMj?.(day);
     total +=
       reading !== undefined && Number.isFinite(reading)
@@ -1050,6 +1165,8 @@ export function energySeasonSolarMjTotal(
 /** Weather observation consumed by metered energy settlement. */
 export interface EnergySettlementWeather {
   readonly solarMjSeasonTotal?: number;
+  /** Per-day solar source for the actual operating window of each site. */
+  readonly dailySolarMj?: (day: number) => number;
   readonly windMultiplier?: number;
 }
 
@@ -1140,9 +1257,10 @@ export function settleEnergyContracts(
     const structure = structureById.get(site.id);
     const conditionFactor = energyCapacityFactor(structure?.condition ?? 100);
     // F53-3: the published horizon stays the single summation window (no caller
-    // may select a shorter, sunnier one), but a site only earns resource for the
-    // days it actually operated. A site carried in from a prior year runs the
-    // full horizon; a same-season installation is prorated by elapsed days.
+    // may select a shorter, sunnier one), but a same-season installation only
+    // earns the radiation of the days it actually operated (F-03). The
+    // elapsed-fraction proration survives only as a fallback for callers that
+    // supply no per-day solar source, and for the contracted floor.
     const operatingFraction =
       site.installedYearIndex < clock.yearIndex
         ? 1
@@ -1154,37 +1272,57 @@ export function settleEnergyContracts(
                 ENERGY_SETTLEMENT_DAYS,
             ),
           );
+    const siteSolarMj =
+      site.installedYearIndex < clock.yearIndex
+        ? seasonSolarMj
+        : weather.dailySolarMj !== undefined
+          ? energySolarMjForWindow(
+              site.installedDay,
+              ENERGY_SETTLEMENT_DAYS,
+              weather.dailySolarMj,
+            )
+          : seasonSolarMj * operatingFraction;
     const resourceKwh =
-      (site.technology === 'wind'
-        ? capacityKw * performanceRatio * 8760 * seasonWindMultiplier
-        : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio)) *
-      operatingFraction;
+      site.technology === 'wind'
+        ? capacityKw *
+          performanceRatio *
+          8760 *
+          seasonWindMultiplier *
+          operatingFraction
+        : energyKwhForDay(siteSolarMj, capacityKw, performanceRatio);
     const kwhGenerated = Math.round(resourceKwh * conditionFactor);
     // Price comes from the catalog-backed power tariff, never from the caller.
     const buyCentsPerKwh = catalogPowerPrices().buyCentsPerKwh;
-    const exportKwh = Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE);
+    const isLease = site.financing === 'lease';
+    // A hosted lease assigns the export to the installation owner: the farm is
+    // paid the per-kWh lease only, with no export meter credit and no floor.
+    const exportKwh = isLease
+      ? 0
+      : Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE);
     const contractedKwh = Math.max(0, kwhGenerated - exportKwh);
     // The floor is a contracted-revenue guarantee, not a share of realised
     // generation: it prices the contracted allocation (the non-export share)
     // from the site's catalog contract. Scaling it by realised contracted kWh
     // made a failed site out-earn a barely-working one.
-    const floorCents = Math.round(
-      site.annualRevenueCents *
-        ENERGY_CONTRACTED_FLOOR_SHARE *
-        (1 - ENERGY_GRID_EXPORT_SHARE) *
-        operatingFraction,
-    );
+    const floorCents = isLease
+      ? 0
+      : Math.round(
+          site.annualRevenueCents *
+            ENERGY_CONTRACTED_FLOOR_SHARE *
+            (1 - ENERGY_GRID_EXPORT_SHARE) *
+            operatingFraction,
+        );
     return {
       site,
+      siteSolarMj,
       kwhGenerated,
       conditionFactor,
       operatingFraction,
       exportKwh,
       contractedKwh,
-      revenueCents: Math.max(
-        floorCents,
-        Math.round(contractedKwh * buyCentsPerKwh),
-      ),
+      revenueCents: isLease
+        ? Math.round(kwhGenerated * ENERGY_LEASE_CENTS_PER_KWH)
+        : Math.max(floorCents, Math.round(contractedKwh * buyCentsPerKwh)),
     };
   });
   const revenueCents = settlements.reduce(
@@ -1249,7 +1387,7 @@ export function settleEnergyContracts(
                 ...(settled.site.performanceRatio === undefined
                   ? {}
                   : { performanceRatio: settled.site.performanceRatio }),
-                lastSettledSolarMjTotal: seasonSolarMj,
+                lastSettledSolarMjTotal: settled.siteSolarMj,
                 ...(site.technology === 'wind'
                   ? { lastSettledWindMultiplier: seasonWindMultiplier }
                   : {}),
@@ -1260,6 +1398,7 @@ export function settleEnergyContracts(
       },
     },
   };
+  const gridDown = state.extendedSystems?.power?.gridUp === false;
   return {
     ok: true,
     revenueCents,
@@ -1277,11 +1416,19 @@ export function settleEnergyContracts(
       contractedKwh,
       exportKwh,
       exportTariffCentsPerKwh,
+      /** F-07: the grid-down outage strands export cash but not the metered kWh. */
+      gridDown,
+      exportStrandedKwh: gridDown ? exportKwh : 0,
       conditionFactor: settlements[0]?.conditionFactor ?? 1,
       contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
       operatingFractions: settlements.map((item) => ({
         siteId: item.site.id,
         operatingFraction: item.operatingFraction,
+      })),
+      siteSolarMjTotals: settlements.map((item) => ({
+        siteId: item.site.id,
+        installedDay: item.site.installedDay,
+        solarMjTotal: item.siteSolarMj,
       })),
     },
   };

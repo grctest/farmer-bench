@@ -1,32 +1,39 @@
-# Stage 9 — Winter lay-up and cold start
+# 9. Winter lay-up and cold start
 
-**Stage verdict: Fully functional.** Evidence: source-verified.
+## Scope
 
-## Requirement → implementation trace
-
-| Requirement | Source authority | Evidence |
-|---|---|---|
-| `applyMachineLayUp` charges 8,500¢ and changes state so the set cannot be hitched without activation | `machinery-system.ts#applyMachineLayUp` (2442–2565) charges `MACHINE_LAY_UP_COST_CENTS = 8,500` via balanced posting, stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex = year+1`; `registry-work-order-activation.ts:1331–1341` refuses `MACHINE_LAID_UP` with `enablingTool:'unlay_machine'` | source-verified |
-| Explicit provider tool with non-destructive codes | `machinery-logistics.ts#lay_up_machine` (1520–1745): `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`, `DRY_RUN/PREVIEW_ONLY`, single 8,500¢ ledger line — resolves COMMON-08 | source-verified |
-| Cold exposure capped at 8%/night, decaying, with annual cap | `machinery.ts#machineColdExposureLossPct` = `min(8, severity×(4+risk×16))`; `machinery-system.ts#applyMachineColdExposure` multiplies `max(0.1, 1/(1+0.25n))`, increments `coldExposureCount`, and refuses charge once `n >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` — resolves prior BT9-COLD-CAP | source-verified |
-| Cold start 0.25 summer-diesel penalty | `COLD_START_UPSET_PCT = 0.25`, `coldStartFailureRisk(winterDiesel, freezing)` returns 0 / 0.25; surfaced in `get_machinery_status#coldStartRiskPct` and Night risk | source-verified |
-| Cold wear ×4 | `COLD_WEAR_MULTIPLIER = 4` applied in Night wear factor when freezing (see stage 7) | source-verified |
-| Un-lay-up and cold-start retry are real non-destructive transitions | `machinery-logistics.ts#unLayUpToolEntry` (`unlay_machine`, priced reversal clearing `laidUp` stamps) and `#drawMachineFromLayupToolEntry`; a laid-up machine is refused for work but can be unlaid | source-verified |
-
-## Complete loop trace
-
-Exposed: `lay_up_machine`, `unlay_machine`, `draw_machine_from_layup`, `refuel_machine` registered and provider-visible. ✅ Reachable: lay-up requires an intact, non-full covered shed (`coveredShedForLayUp`), cash, and an idle machine; each failure has a specific code. ✅ Executed: tool posts one ledger line and stamps; Night pass also auto-lays-up in freezing season when cover exists, charging exactly once (tool-stamped year prevents a second Night charge). ✅ Effective: laid-up machine is barred from binding; cold-soak condition loss avoided; cold-start risk observable. ✅ Observable: `laidUp`, `layUpDay`, `coldStartRiskPct`, `coldExposureApplicable`, setup hint, `MACHINE_COLD_EXPOSURE` notices. ✅ Settled/durable: balanced posting, year through-stamp, invariant checks. ✅ Repeatable: annual cap bounds exposure; unlay/draw allow a new season. ✅
+`applyMachineLayUp` charges 8,500¢ and changes stored state so the set cannot be hitched without an activation path. `machineColdExposureLossPct` caps exposure at 8% per night, decaying with each additional exposure night; `coldStartFailureRisk` applies the 0.25 summer-diesel-in-freeze penalty. Un-lay-up and cold-start retry are real non-destructive transitions.
 
 ## Evidence matrix
 
-| Symbol | What it proves | Class |
-|---|---|---|
-| `machinery.ts#coldStartFailureRisk/#COLD_START_UPSET_PCT/#machineColdExposureLossPct/#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` | cold authority + cap | source-verified |
-| `machinery-system.ts#applyMachineLayUp/#applyMachineColdExposure` | live Night lay-up/charge/cap | source-verified |
-| `machinery-logistics.ts#lay_up_machine/#unLayUpToolEntry/#drawMachineFromLayupToolEntry` | explicit tool, codes, reversal | source-verified |
-| `registry-work-order-activation.ts:1331–1341` | laid-up machine cannot be hitched | source-verified |
-| `MACHINE_LAY_UP_COST_CENTS = 8,500` | price | source-verified |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| `lay_up_machine` tool exists and is provider-visible with explicit codes | `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` 1529 | source-verified | Pass — explicit non-destructive codes (`NO_COVERED_STORAGE` / `NO_COVERED_SHED`), posts one 8,500¢ line (COMMON-08 resolved) |
+| Cost is 8,500¢ and state changes | `applyMachineLayUp` (`engine/machinery-system.ts`) → `{ laidUp: true, layUpYearIndex, shedId }`; ledger `repair`/`cash` 8,500¢ | source-verified | Pass |
+| Lay-up requires covered storage | `layUpCoverActive` / `NO_COVERED_SHED` when no shed capacity; explicit refusal with `enablingTool: build_structure` | source-verified | Pass |
+| A laid-up set cannot be hitched | `machineCapabilityVerdict` `MACHINE_LAID_UP` with `enablingTool: unlay_machine`; `machineLaidUpForYear` is year-scoped | source-verified | Pass |
+| Un-lay-up is a real transition | `unlay_machine` (`machinery-logistics.ts` 1763) and `draw_machine_from_layup` (1896) clear the stamp | source-verified | Pass |
+| Cold exposure loss cap | `machineColdExposureLossPct` (`engine/machinery.ts` 1690) = min(8, severity × (4 + coldStartRisk × 16)) | source-verified | Pass — capping at 8% |
+| Loss decays with each additional exposure night | `applyMachineColdExposure` (`engine/machinery-system.ts` 2720): `baseLoss × max(0.1, 1 / (1 + count × 0.25))`, annual cap 6 nights, per-year counter | source-verified | Pass |
+| Lay-up prevents cold exposure | `applyMachineColdExposure` skips laid-up and out-of-service machines; carries a per-year `coldExposureCount` | source-verified | Pass |
+| Cold-start penalty 0.25 | `COLD_START_UPSET_PCT = 0.25` (`engine/machinery.ts` 1660); `coldStartFailureRisk(winterDiesel, freezing)` | source-verified | Pass — summer diesel in a freeze gets the 0.25 penalty; winter diesel in a freeze is exempt |
+| Cold-start refusal is specific and disclosed | `machineCapabilityVerdict` `COLD_START_REFUSED` with `enablingTool: refuel` (and the persisted `coldStartRiskPct`) | source-verified | Pass |
+| Cold start retry is non-destructive | `machineCapabilityVerdict` is a pure read; the state is not mutated by a refusal | source-verified | Pass |
+| Cold exposure is disclosed | `MACHINE_COLD_EXPOSURE` notice each night; `get_machinery_status` exposes `coldStartRiskPct` | source-verified | Pass |
 
-## Findings
+## End-to-end trace
 
-None. All prompt-named cold helpers now have live callers; prior cold-cap and lay-up-tool gaps are resolved and not re-reported.
+- **Public tool/action**: `lay_up_machine` (`action: 'lay_up'`), `unlay_machine` (`action: 'unlay'`), `draw_machine_from_layup`, `refuel` (winter-diesel switch), `get_machinery_status`.
+- **Schema**: `lay_up_machine` requires `machineId`, optional `shedId`; `unlay_machine` requires `machineId`.
+- **Handler**: `lay_up_machine` 1529, `unlay_machine` 1763.
+- **Engine mutation**: `applyMachineLayUp` (stamp + 8,500¢), `applyMachineColdExposure` (condition loss, `coldStartRiskPct`, `coldExposureCount`), `coldStartFailureRisk` (risk only).
+- **Scheduler/Night**: `applyMachineLayUp`, `applyMachineColdExposure` run in `createMachinerySystem` Night; `layUpCoverActive` gates the wear/cold passes.
+- **Persisted state**: `machine.laidUp`, `machine.layUpYearIndex`, `machine.coldStartRiskPct`, `machine.coldExposureCount`, `machine.lastColdExposure*`.
+- **Observation/alert**: `get_machinery_status` cold/lay-up fields; `MACHINE_COLD_EXPOSURE` notice; `COLD_START_REFUSED` / `MACHINE_LAID_UP` refusal data.
+- **Ledger/NAV**: 8,500¢ lay-up debit; cold loss lowers condition and `resaleValueCents`.
+- **Invariants**: `assertStateInvariants` after invoke and at tick close.
+- **Exact source symbols**: `applyMachineLayUp`, `applyMachineColdExposure`, `machineColdExposureLossPct`, `coldStartFailureRisk`, `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`, `layUpCoverActive`, `lay_up_machine`.
+
+## Verdict
+
+**Fully functional.** Lay-up is a real costed, storage-gated transition, the set cannot be hitched while laid-up without `unlay_machine`, cold exposure is capped and decaying, and the summer-diesel cold-start penalty is enforced as a specific, non-destructive refusal.

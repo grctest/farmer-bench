@@ -1,0 +1,116 @@
+{
+  "seed": "1",
+  "day": 200,
+  "swath": {
+    "active": {
+      "centreU": 0.6722436684798805,
+      "halfWidthU": 0.18328336454327365,
+      "peak": 0.50930991177668,
+      "active": true
+    },
+    "inactive": {
+      "centreU": 0.5,
+      "halfWidthU": 0,
+      "peak": 0,
+      "active": false
+    }
+  },
+  "perCell": [
+    {
+      "col": 0,
+      "activeHail": 0,
+      "inactiveHail": 0,
+      "activeTempDeltaC": -0.3415181698055243,
+      "activePrecipFactor": 1.1087304034496341,
+      "driftExposure01": 0,
+      "cellTMaxC": 25.7
+    },
+    {
+      "col": 40,
+      "activeHail": 0,
+      "inactiveHail": 0,
+      "activeTempDeltaC": -0.30069552650545717,
+      "activePrecipFactor": 1.3126495608627653,
+      "driftExposure01": 0,
+      "cellTMaxC": 25.7
+    },
+    {
+      "col": 100,
+      "activeHail": 0.037659172126480664,
+      "inactiveHail": 0,
+      "activeTempDeltaC": -0.3379665704292464,
+      "activePrecipFactor": 1.2719569078103878,
+      "driftExposure01": 0,
+      "cellTMaxC": 25.7
+    },
+    {
+      "col": 160,
+      "activeHail": 0.14312805378352642,
+      "inactiveHail": 0,
+      "activeTempDeltaC": -0.1165010715469953,
+      "activePrecipFactor": 1.1864888027237799,
+      "driftExposure01": 0,
+      "cellTMaxC": 25.9
+    },
+    {
+      "col": 199,
+      "activeHail": 0,
+      "inactiveHail": 0,
+      "activeTempDeltaC": -0.06573511901098472,
+      "activePrecipFactor": 1.1018121926517592,
+      "driftExposure01": 0,
+      "cellTMaxC": 25.9
+    }
+  ],
+  "driftTransport": {
+    "calm": {
+      "driftLossFactor": 0,
+      "downwindDepositLPerAcre": 0,
+      "driftRisk": 0,
+      "warnings": []
+    },
+    "windy": {
+      "driftLossFactor": 0.583,
+      "downwindDepositLPerAcre": 1.458,
+      "driftRisk": 0.583,
+      "warnings": [
+        "spray_stop:wind_above_8_ms_drift_risk"
+      ]
+    }
+  },
+  "kernelWithWind": {
+    "noWindLog": {
+      "zoneId": "Z-01",
+      "fieldId": "F-001",
+      "workOrderId": "WO-W1",
+      "productId": "herbicide-broadleaf",
+      "kind": "spray",
+      "ratePerAcre": 2.5,
+      "rateUnit": "L/ac",
+      "yearIndex": 0,
+      "day": 200,
+      "phiUntilDay": 230,
+      "reiUntilTick": 802,
+      "moa": "herbicide",
+      "depositLPerAcre": 2.5
+    },
+    "windyLog": {
+      "zoneId": "Z-01",
+      "fieldId": "F-001",
+      "workOrderId": "WO-W2",
+      "productId": "herbicide-broadleaf",
+      "kind": "spray",
+      "ratePerAcre": 2.5,
+      "rateUnit": "L/ac",
+      "yearIndex": 0,
+      "day": 200,
+      "windMs": 10,
+      "phiUntilDay": 230,
+      "reiUntilTick": 802,
+      "moa": "herbicide",
+      "depositLPerAcre": 1.043,
+      "driftLossFactor": 0.583,
+      "downwindDepositLPerAcre": 1.458
+    }
+  }
+}

@@ -1,81 +1,67 @@
-# Stage 5 — Domain slices
-
-**Question:** do all active domains have an observation slice, or do some never
-appear?
-
-**Verdict:** every domain that `activeDomains` reports has at least one
-matching slice. The domain list itself is a narrow tool-prerequisite inventory,
-not an enterprise inventory (OBS-14).
+# 05 — Domain slices
 
 ## Contract
 
-- `lat.md/state-model.md#Active domains`: "`farm` is always active. Livestock
-  activates on a non-empty herd, apiary and `bees` on colonies, machinery on
-  the machine list, storage on structures, manure on a filed MMP's
-  `initialFiledAt`, and aquaculture on pond count."
-- `lat.md/state-model.md#Active domains`: `domainCapabilityMap` reports both
-  `enabled` and `present`, because "legacy state legitimately omits a seam, but
-  a domain claiming to be enabled without the state that proves it is an
-  error."
-
-## Live chain
-
-`src/farmbench/engine/active-domains.ts#activeDomains` →
-`hasDomain` (tool prerequisites) and
-`src/farmbench/engine/observe.ts#buildObservation` (`domains: activeDomains(state)`,
-`capabilities: domainCapabilityMap(state)`) → `get_observation` /
-`cachedObservation`.
-
-## Domain → slice map
-
-| Domain | Activation (`activeDomains`) | Observation slice(s) | Verdict |
-| --- | --- | --- | --- |
-| `farm` | always | all base slices (`fields`, `finance`, `workOrders`, `weather`, …) | Covered |
-| `livestock` | `state.livestock.length > 0` | `herds`, `readiness.herdCare`, `parlourCrew`, `speciesChoreView`, `poultryNextActions` | Covered but readiness lossy (OBS-02) |
-| `apiary` | `state.apiary.length > 0` | `apiary` (gated by the same condition) | Covered |
-| `bees` | same as apiary | `apiary` (no capability row) | Covered |
-| `machinery` | `machinery.machines.length > 0` | `infrastructure.machines`, `capacity`, `v6.fuel` | Covered |
-| `storage` | `structures.length > 0` | `storage` (always present, `active` flag), `infrastructure.structures` | Covered |
-| `manure` | MMP `initialFiledAt` defined | `manureReadiness` (only when plan/storage/records exist) | Covered |
-| `aquaculture` | ponds > 0 | `ponds` (whenever the aquaculture seam exists) | Covered |
-
-`capabilities` has rows for `livestock`, `apiary`, `machinery`, `storage`,
-`manure`, `aquaculture` and `extendedSystems`; it has no `farm` or `bees` row.
+`lat.md/state-model.md#Active domains` defines the domain set:
+`farm` always; `livestock` on a non-empty herd; `apiary`/`bees` on colonies;
+`machinery` on the machine list; `storage` on structures; `manure` on a filed
+MMP's `initialFiledAt`; `aquaculture` on pond count.
+`src/farmbench/engine/active-domains.ts#activeDomains` is the authority.
 
 ## What works
 
-- No domain is active without a slice: the activation predicates are state
-  presence, and the slice gates are the same or weaker (for example `ponds`
-  appears even for an empty pond list, and `storage` always appears with
-  `active: false`).
-- `assertDomainCapabilities` enforces enabled ⇒ present, and it is called from
-  run creation, so a misconfigured seam fails before the first observation.
+- Seed 1 starts with `domains: ['farm', 'livestock', 'machinery', 'storage']`
+  and matching slices: `fields`/`herds`/`readiness`, `capacity`/`infrastructure`,
+  `storage`, and `capabilities` rows for livestock/machinery/storage
+  (`probes/probe-01-start-surface.seed1.out`).
+- When a pond is present, `aquaculture` activates and the `ponds` slice appears:
+  `probes/probe-10-aquaculture-domain-slice.seed1.out` shows
+  `domains: [... 'aquaculture']`, `capabilities: [{ domain: 'aquaculture',
+  enabled: true, present: true }]` and a full pond row.
+- `activeDomains` and `domainCapabilityMap` share the same
+  `src/farmbench/engine/active-domains.ts` source, so a domain cannot be
+  "enabled" without its state seam.
+- Every active domain at seed 1 has an observable slice in the same payload.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-### OBS-14 (Low) — `domains`/`capabilities` are not an enterprise inventory
+1. **`bees` appears in `domains` but not in `capabilities`.** `activeDomains`
+   returns both `'apiary'` and `'bees'` when colonies exist, while
+   `domainCapabilityMap` only emits an `apiary` row. An agent matching
+   `domains` against `capabilities` sees a domain with no capability row. Same
+   for `farm`: it is a domain but has no capability row.
+2. **Conditional slice rows lack enabling tools.** The `ponds` row returned by
+   probe 10 has no `enablingTool`, even though `harvestReady`, `oxygenPct`,
+   `waterLToday` and `diseasePressurePct` are actionable. The companion alert
+   path (`salesAlertEnablingTool` → `harvest_fish_pond` / `manage_fish_pond`)
+   names a tool, but the slice itself does not. `apiary` rows are similarly
+   silent on the tool; only `apiary_hold` alerts carry one.
+3. **Domains are inferred only from primitive state counts.** A flower or
+   value-added enterprise with state in `extendedSystems` does not activate a
+   domain name, even though `flowerEnterprise`/`valueAdded` slices exist.
+   `domains` is therefore not a complete index of the enterprise slices
+   actually present. This is a discovery gap rather than a missing slice.
 
-`activeDomains` can return only eight names. Many enterprises with real state
-are absent: information network, co-op, value-added lines/batches, greenhouse,
-perennial blocks, power/energy sites, security controls, water operations,
-automation assets, sprayer hygiene, farm plan, market rhythm, diversified
-enterprises and certification records. An agent that reads `domains` as "what
-is running on this farm" will under-count its own operation.
+## How to fix
 
-**Fix:** either rename the projected fields to make the tool-prerequisite scope
-explicit (`toolDomains`, `toolDomainCapabilities`) or extend the inventory with
-state-presence rows for the missing enterprises, keeping the prerequisite list
-separate so `availableToolsForState` does not change.
+- Derive `domainCapabilityMap` rows from `activeDomains(state)` and add explicit
+  rows for `farm` and `bees`, so the domain list and capability list cannot
+  diverge.
+- Add `enablingTool`/`action` to `PondObservation` (e.g. `harvest_fish_pond`
+  when `harvestReady`, `manage_fish_pond` otherwise) and to the
+  `ApiaryObservation` rows (`manage_bees`/`get_apiary_quality`).
+- Consider publishing an `enterpriseSlices` map (domain → slice key) so an
+  agent can see which active slices exist without scanning the whole payload.
 
-### OBS-02 (High) / OBS-09 (Medium) cross-references
+## Evidence
 
-The livestock domain's readiness slices are the ones carrying the herd-care and
-crew gaps; see stage 3.
+| Claim | Evidence |
+|---|---|
+| Seed-1 domain list and capabilities | `probes/probe-01-start-surface.seed1.out` |
+| Aquaculture activation + `ponds` slice | `probes/probe-10-aquaculture-domain-slice.seed1.out` |
+| `domains` source | `src/farmbench/engine/active-domains.ts#activeDomains` |
+| Capability map omission of `bees`/`farm` | `src/farmbench/engine/active-domains.ts#domainCapabilityMap` |
+| `PondObservation` lacks enablingTool | `src/farmbench/engine/observe.ts:2556` |
 
-## Seeded opening (static)
+Evidence classes: `source-verified` + `runtime-probed`.
 
-At the opening (`src/farmbench/engine/scenario.ts`): livestock H-001 exists,
-apiary is empty, four machines and several structures exist, no MMP is filed
-and no ponds exist. So `domains` = `['farm', 'livestock', 'machinery',
-'storage']`, and the apiary/manure/aquaculture slices are absent for the
-correct reason. No probe was run.

@@ -127,6 +127,53 @@ describe('WF-09 graded drought severity', () => {
     );
     expect(waterSourceDroughtAvailability(surface, 0.7)).toBe(0);
   });
+
+  test('a multi-year drought climate regime raises supply severity without an event', async () => {
+    const run = await createRun({ seed: 'water-fixes-wf09-regime' });
+    expect(droughtSeverityForState(run.state)).toBe(0);
+    const regimeState: FarmState = {
+      ...run.state,
+      climate: {
+        ...(run.state.climate ?? {}),
+        regime: {
+          id: 'climate-drought',
+          regimeId: 'drought',
+          kind: 'drought',
+          startedYearIndex: 0,
+          startedDay: 1,
+          endsYearIndex: 3,
+          endsDay: 365,
+          severity: 1,
+        },
+      },
+    };
+    expect(droughtSeverityForState(regimeState)).toBeCloseTo(1, 9);
+    const half = {
+      ...regimeState,
+      climate: {
+        ...(regimeState.climate ?? {}),
+        regime: { ...regimeState.climate!.regime!, severity: 0.5 },
+      },
+    };
+    expect(droughtSeverityForState(half)).toBeCloseTo(0.7, 9);
+    const neutral: FarmState = {
+      ...run.state,
+      climate: {
+        ...(run.state.climate ?? {}),
+        regime: {
+          id: 'climate-neutral',
+          regimeId: 'neutral',
+          kind: 'neutral',
+          startedYearIndex: 0,
+          startedDay: 1,
+          endsYearIndex: 3,
+          endsDay: 365,
+          severity: 0,
+        },
+      },
+    };
+    expect(droughtSeverityForState(neutral)).toBe(0);
+  });
 });
 
 describe('WF-10 single drought discount', () => {

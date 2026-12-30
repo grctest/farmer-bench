@@ -1,0 +1,300 @@
+{
+  "seed": "1",
+  "baselineObservation": {
+    "alerts": 18,
+    "deadlines": 7,
+    "alertSeverityOrder": [
+      "high",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "medium",
+      "low",
+      "low",
+      "low",
+      "low",
+      "low",
+      "low"
+    ],
+    "deadlineOrder": [
+      0,
+      14,
+      14,
+      29,
+      30,
+      59,
+      284
+    ],
+    "alertOrderIsSeverityFirst": true
+  },
+  "floodedObservation": {
+    "availableTools": 520,
+    "alerts": 112,
+    "alertSeverities": {
+      "high": 43,
+      "medium": 11,
+      "low": 58
+    },
+    "deadlineBearingAlerts": 24,
+    "deadlines": 7,
+    "notices": 100,
+    "noticeCount": 150,
+    "noticesDropped": 50,
+    "highSeverityNoticeKept": false,
+    "noticeHasSeverityField": false
+  },
+  "alertCeiling": {
+    "promptChars": 11999,
+    "maxObservationChars": 12000,
+    "maxPromptChars": 12000,
+    "truncated": true,
+    "overflow": false,
+    "alertsDropped": 79,
+    "criticalAlertsDropped": 10,
+    "droppedCriticalAlertIds": [
+      "event:EVT-025",
+      "event:EVT-026",
+      "event:EVT-027",
+      "event:EVT-028",
+      "event:EVT-029",
+      "pond:POND-08:oxygen",
+      "pond:POND-09:oxygen",
+      "pond:POND-10:oxygen"
+    ],
+    "droppedCriticalAlertIdsTotal": 10,
+    "droppedDeadlineAlertIds": [
+      "pond:POND-08:oxygen",
+      "pond:POND-09:oxygen",
+      "pond:POND-10:oxygen",
+      "pond:POND-11:oxygen",
+      "pond:POND-00:grade:A",
+      "pond:POND-01:grade:A",
+      "pond:POND-02:grade:A",
+      "pond:POND-03:grade:A"
+    ],
+    "droppedDeadlineAlertIdsTotal": 16,
+    "droppedCriticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock"
+    ],
+    "trimmedSections": [
+      "notices",
+      "alerts",
+      "events",
+      "infrastructure",
+      "externalities",
+      "activity",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation"
+    ],
+    "payloadKeys": [
+      "truncated",
+      "criticalAlerts",
+      "droppedCritical",
+      "criticalEnablingTools",
+      "spillover",
+      "deadlines",
+      "droppedWarnings",
+      "nearestDeadlines"
+    ],
+    "payloadCriticalAlerts": 8,
+    "payloadCriticalSeverities": [
+      "high"
+    ],
+    "payloadCriticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock"
+    ],
+    "payloadDroppedCritical": 8,
+    "payloadDeadlines": 7,
+    "payloadNearestDeadlines": 8
+  },
+  "toolNameBudget": {
+    "fullPromptToolNames": 200,
+    "toolLineTail": "keep, manage_storage, get_balance_sheet (+320 more in native schemas).",
+    "hasManageLivestock": true,
+    "hasManageFishPond": true,
+    "hasRepairMachine": true,
+    "moreSuffixPresent": true,
+    "alertEnablingToolsMissingFromSlice": [
+      "manage_poultry action=register"
+    ]
+  },
+  "noticeCap": {
+    "promptNoticeArray": "observation line partially cut"
+  },
+  "noticeCapTrimmed": {
+    "trimmedSections": [
+      "notices",
+      "alerts",
+      "events",
+      "infrastructure",
+      "externalities",
+      "activity",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation"
+    ],
+    "noticesInPrompt": 25,
+    "firstNoticeId": "NOT-125",
+    "lastNoticeId": "NOT-149",
+    "highSeverityNoticeKept": false
+  },
+  "noticeCapHighLast": {
+    "keptHighSeverity": true,
+    "first": "NOT-050",
+    "last": "NOT-149"
+  },
+  "characterFloor": {
+    "requestedMaxObservationChars": 10,
+    "floor": 4000,
+    "promptChars": 95034,
+    "withinBudget": false,
+    "overflow": true,
+    "hasMarker": false
+  },
+  "unviableFloor": {
+    "promptChars": 95034,
+    "truncated": false,
+    "overflow": true,
+    "hasMarker": false
+  },
+  "floorSucceedsWhenPayloadFits": {
+    "promptChars": 3999,
+    "withinBudget": true,
+    "truncated": true,
+    "hasMarker": true
+  },
+  "floorPayloadRetainsDroppedEnablingTools": {
+    "cutIsNull": false,
+    "cutLength": 3999,
+    "criticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock",
+      "repair_machine",
+      "manage_storage"
+    ],
+    "droppedCritical": 8,
+    "nearestDeadlines": 8
+  },
+  "realFloodFloorPayload": {
+    "droppedAlerts": 87,
+    "cutAt4000IsNull": true,
+    "payloadCharsAtLargeBudget": 5709
+  },
+  "reachability": {
+    "toolNamesShown": 200,
+    "enablingToolSubsetVisible": [
+      {
+        "name": "manage_livestock",
+        "visible": true
+      },
+      {
+        "name": "manage_fish_pond",
+        "visible": true
+      },
+      {
+        "name": "repair_machine",
+        "visible": true
+      }
+    ],
+    "payloadCriticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock"
+    ],
+    "droppedCriticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock"
+    ],
+    "enablingToolWithEmbeddedAction": [
+      "manage_poultry action=register"
+    ],
+    "enablingToolInAvailableSet": [
+      "manage_poultry action=register"
+    ],
+    "dispatch": {
+      "manage_livestock": {
+        "code": "OK",
+        "status": "ok"
+      },
+      "manage_fish_pond": {
+        "code": "NOT_FOUND",
+        "status": "rejected"
+      },
+      "repair_machine": {
+        "code": "VALIDATION_ERROR",
+        "status": "rejected"
+      }
+    }
+  },
+  "schemaCharAccounting": {
+    "providerToolCount": 520,
+    "toolSchemaChars": 1816083,
+    "maxPromptChars": 0,
+    "promptChars": 95033,
+    "truncated": false,
+    "overflow": true,
+    "toolNamesShown": 200,
+    "toolLinePresent": true,
+    "toolLineTail": ", defer_upkeep, manage_storage, get_balance_sheet (+320 more in native schemas)."
+  },
+  "schemaTruncatedToolLine": {
+    "promptChars": 3999,
+    "truncated": true,
+    "toolsLineCount": 136,
+    "toolsLineLast": "get_action_capacity",
+    "moreSuffixPresent": false,
+    "headEnd": "nce, get_document, get_action_capacity\n["
+  },
+  "dayLoopDefaultWindow": {
+    "outcome": "completed",
+    "budgetChars": 12000,
+    "maxPromptChars": 12000,
+    "truncated": true,
+    "alertsDropped": 79,
+    "criticalAlertsDropped": 10,
+    "droppedCriticalEnablingTools": [
+      "manage_fish_pond",
+      "manage_livestock"
+    ]
+  },
+  "dayLoopSchemaWindow": {
+    "outcome": "context_overflow",
+    "budgetChars": 16000,
+    "maxPromptChars": 0,
+    "toolSchemaChars": 1816083,
+    "truncated": false,
+    "promptChars": 96096
+  },
+  "observability_noisy": {
+    "visibleAlerts": 112,
+    "visibleNotices": 100,
+    "reportKeyPresent": true,
+    "windowUnobservableCriticalAlerts": 0,
+    "windowObservability": "noisy"
+  },
+  "observability_delayed": {
+    "visibleAlerts": 42,
+    "visibleNotices": 0,
+    "reportKeyPresent": true,
+    "windowUnobservableCriticalAlerts": 8,
+    "windowObservability": "delayed"
+  },
+  "observability_missing": {
+    "visibleAlerts": 97,
+    "visibleNotices": 88,
+    "reportKeyPresent": true,
+    "windowUnobservableCriticalAlerts": 5,
+    "windowObservability": "missing"
+  }
+}

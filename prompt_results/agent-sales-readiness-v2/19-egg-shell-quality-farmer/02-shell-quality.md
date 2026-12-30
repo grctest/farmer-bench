@@ -1,106 +1,46 @@
-# Stage 2 — Shell quality: does `eggShellQualityMultiplier` change payable egg price?
+# 02 — Shell quality: `eggShellQualityMultiplier` and where shell quality can move
 
-## What the docs promise
+Docs: `lat.md/livestock.md#Poultry lifecycle and hatchery` (layer lighting, molt, shell quality), `lat.md/enterprise-economics.md#Chains and sale paths`.
+Source: `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier` (line 265), `#eggLotShellMultiplier` (line 258), `#sellLivestockProduct` (lines 743, 1352, 1685), `src/farmbench/engine/poultry.ts#startForcedMolt` (line 614), `#layerLayMultiplier` (line 672), `#advanceLayerProgramNight` (line 889), `src/farmbench/engine/species-husbandry.ts#eggChoreGrade` and `#eggLotGrade`.
 
-- [[lat.md/livestock.md#Livestock and apiary#Poultry lifecycle and hatchery]]
-  says `advanceLayerProgramNight` "recovers shell quality after a molt" and
-  `layerProductionFactor` applies photoperiod and molt multipliers to egg
-  output (livestock.md:117).
-- [[lat.md/enterprise-economics.md#Enterprise economics]] says a grade
-  downgrade always cuts payable cash (enterprise-economics.md:39-41).
+## What works
 
-## The live-caller chain
+`eggShellQualityMultiplier` is live and changes the payable price.
 
-`eggShellQualityMultiplier` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier`,
-registry-livestock-sales.ts:260-307) is called by
-`sellLivestockProduct` (registry-livestock-sales.ts:651-652) with **only
-`state`**:
+- `sellLivestockProduct` computes `shellQualityMultiplier = eggShellQualityMultiplier(state)` (line 743), folds it into `settlementStageMultiplier` at line 1352 (`productId === 'eggs' ? shellQualityMultiplier * eggHousingPremium : 1`), and reports it in the sale data (line 1685).
+- The helper is a real weighted read of live state:
+  - flock part: bird-weighted mean `batch.shellQualityPct` over laying batches, clamped to `[0.5, 1]`;
+  - lot part: worst stored egg lot `grade` mapped to `B → 0.6`, `C → 0.5`, else 1;
+  - contamination floor: `1 - eggLotContaminationShare(lot)`;
+  - final: `max(0.25, min(1, min(flock, lot)))`, capped again by the contamination floor.
+- Runtime (seed 1, 78-egg lot): shell 100 / lot grade A → multiplier 1, revenue 2,165 c; shell 70 / lot grade B → multiplier 0.6, revenue 1,169 c; shell 60 / lot grade C → multiplier 0.5, revenue 778 c.
+- Shell quality also gates output: `layerLayMultiplier` multiplies by `min(1, shellQualityPct / 100)` (`poultry.ts:683`), so a lower shell value reduces both the number of eggs and their price.
 
-```
-sell_product (src/farmbench/tools/registry/markets.ts:909-918)
-  → sellLivestockProduct (registry-livestock-sales.ts:476)
-    → eggShellQualityMultiplier(state)            // line 651-652
-    → settlementStageMultiplier                   // line 1226-1230
-    → baseRevenueCents = settledUnit × qty × stage // line 1242-1245
-    → livestockSaleBookValueEntries → cash         // line 1487-1518
-```
+## What is broken or missing
 
-`settlementStageMultiplier` multiplies
-`(productId === 'eggs' ? shellQualityMultiplier * eggHousingPremium : 1)`
-(registry-livestock-sales.ts:1226-1230), so yes: the shell multiplier **does**
-feed the paid revenue. It is also echoed in the sale response
-(registry-livestock-sales.ts:1553-1561).
+**1. Shell quality never falls naturally.**
+Search for every writer of `PoultryBatchState.shellQualityPct` across `src/`: it is written only at:
+- `poultry.ts:201` — `registerPoultryCycle` seeds a laying batch at `100`;
+- `poultry.ts:517` — `placeChicks` sets `96`;
+- `poultry.ts:654` — `startForcedMolt` subtracts `6` (floor 60);
+- `poultry.ts:889` — `advanceLayerProgramNight` adds `4` when the 45-day molt recovery elapses.
 
-`sell_direct` reaches the same function through
-`src/farmbench/tools/registry/market-channels.ts` (market-channels.ts:1021-1025).
+There is no ageing, feed, heat, calcium or density path that lowers shell quality. The documented shell alert (`poultryAlerts` fires `< 80`) is therefore only reachable by repeated forced molts.
 
-## What the multiplier is made of
+**2. The B-grade band is effectively unreachable inside one 365-day season.**
+`eggChoreGrade` / `eggLotGrade` stamp `'B'` only when the weighted flock shell is `< 80`. With `startForcedMolt` −6, 45-day recovery +4 (net −2 per cycle), a fresh 100 % flock needs 9 molts:
+- 100 → 94 →(45d)→ 98 → 92 → 96 → 90 → 94 → 88 → 92 → 86 → 90 → 84 → 88 → 82 → 86 → 80 → 84 → 74.
+- The first `< 80` reading (74) lands on day ~361 of a 365-day year. Every molt also costs 2,500 c and sets lay to 0.15× for 45 days (`layerProductionFactor`), so the strategy is strictly value-destroying. B-grade shell payoff therefore exists in code and is unreachable as a strategy.
 
-`eggShellQualityMultiplier` takes:
+**3. Shell quality has no positive lever either.**
+There is no care task, feed additive, photoperiod change or housing action that raises shell quality above the seeded 100 (the 45-day molt recovery only returns +4 up to 100). The `molt` action is the only shell mutation and it lowers the paid price and output for 45 days.
 
-1. **Flock average** over every laying batch of every herd with birds
-   (registry-livestock-sales.ts:264-287), weighted by `birdCount`, defaulting
-   shell to 96 and clamped to `[0.5, 1]`.
-2. **Worst stored lot grade** over *all* egg lots with quantity > 0
-   (registry-livestock-sales.ts:288-296): grade B → 0.6, C → 0.5
-   (`eggLotShellMultiplier`, lines 252-257).
-3. **Contamination floor** over all egg lots (registry-livestock-sales.ts:300-306).
-
-The final value is `min(max(0.25, min(flock, lot)), contaminationFloor)`
-(lines 303-306). Note the 0.25 floor is inside the contamination min, so
-contamination can push the result below 0.25 (even to 0), contrary to the
-"floors the price" comment.
-
-## Where shell quality moves
-
-`shellQualityPct` is written only in `src/farmbench/engine/poultry.ts`:
-
-| Write | Line | Effect |
-|---|---|---|
-| `registerPoultryCycle` seeds a laying batch | poultry.ts:199-200 | `100` |
-| `placeChicks` | poultry.ts:496-503 | `96` |
-| `startForcedMolt` | poultry.ts:620-625 | `max(60, shell − 6)` |
-| `advanceLayerProgramNight` after `MOLT_RECOVERY_DAYS` | poultry.ts:853-865 | `min(100, shell + 4)` |
-| batch compaction merge | poultry.ts:273-275 | `min(...)` of merged batches |
-
-There is **no** age, health, litter, nutrition, disease or heat decline of
-`shellQualityPct`. `layerLayMultiplier` reads it into egg quantity
-(poultry.ts:642-662, shell factor at 653-656) and `layerProductionFactor`
-reads that (poultry.ts:692-720).
-
-## Consequence in a 365-day season
-
-`MOLT_RECOVERY_DAYS` is 45 and `MOLT_COST_CENTS` is 2,500
-(poultry.ts:33, 43). A molt cycle is `−6` then (45 days later) `+4`, a net
-`−2`, and the molt suppresses lay to `0.15` for the recovery window
-(poultry.ts:714). At most eight cycles fit in 365 days:
-
-- from 100: `100 − 8×2 = 84`
-- from 96: `96 − 8×2 = 80`
-
-The B-grade threshold is `< 80` in both `eggLotGrade`
-(`src/farmbench/tools/livestock/registry-livestock.ts`, registry-livestock.ts:1157-1178, specifically 1170)
-and the shell alert (poultry.ts:981-987). So a B shell grade from
-`shellQualityPct` is **unreachable in one season**, even with unlimited cash.
-B/C lots are still reachable through *storage decay* (see Stage 3), not shell
-quality.
-
-Runtime probe (pure helper, fixed inputs): shell 100 → 1.0, 96 → 0.96,
-80 → 0.8, 60 → 0.6. A stored grade-B lot floored a 100%-shell flock to 0.6.
-
-## Findings for this stage
-
-- **F1 (High):** shell quality is effectively static across a 365-day season;
-  the B tier is unreachable and the only writer (molt) is net-negative.
-- **F2 (Medium):** the multiplier prices unrelated stored lots and unrelated
-  flocks, not the lot/herd being sold.
+**4. The tier boundary is a cliff on the lot label only.**
+`eggShellQualityMultiplier` returns `max(0.5, min(1, avg/100))` for the flock and a *second* grade-based factor (`0.6`/`0.5`) for the lot. A flock at 79 % gets both a ~0.79 productivity factor and a B lot (2 discounts), while 80 % stays grade A. This is a real cliff but its threshold can never be crossed organically.
 
 ## Fixes
 
-- F1: give shell quality a live seasonal decline/recovery (age, heat, litter
-  moisture, calcium/nutrition) on the Night tick, or retune the B threshold
-  and molt arithmetic so a one-season molt can cross it; make a molt reset the
-  age/persistency factor it claims to reset (`layerAgeFactor` ignores molt).
-- F2: call `eggShellQualityMultiplier(state, lots)` at
-  registry-livestock-sales.ts:652 (the filtered `lots` are already in scope at
-  line 616), and scope the flock average to the sale's source herd(s).
+1. Add a live, discoverable shell-quality lever and a natural decline: e.g. age-related shell decline in `layerAgeFactor`/`advanceLayerProgramNight` (laying hens lose shell quality with age), and a calcium/litter care effect from `CARE_TASK_SPECS` or `manage_litter` that can recover it.
+2. Make the shell-grade payoff reachable: either lower the grade threshold to a band the flock can actually hit (e.g. 90/85) or start seeded flocks lower and let care lift them.
+3. Keep one shell multiplier source of truth: `eggShellQualityMultiplier` currently multiplies the flock average *and* a duplicated grade haircut (`eggLotShellMultiplier`) on top of `qualityAdjustedPriceCents(grade)` — the B lot pays 0.9 × 0.6 = 0.54. Remove the duplicate so shell Pct and the grade label do not double-count the same signal.
+4. Surface `shellQualityPct` and a projected cents/dozen in `eggLay` (see 01-orientation).

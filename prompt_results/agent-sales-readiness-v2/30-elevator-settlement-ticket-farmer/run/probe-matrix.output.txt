@@ -1,0 +1,85 @@
+{
+ "matrix": {
+  "code": "OK",
+  "dest": "coop_contract",
+  "settlementCents": 463000,
+  "ticketLines": [
+   {
+    "label": "gross",
+    "amountCents": 469000
+   },
+   {
+    "label": "drying_charge",
+    "amountCents": -6000
+   }
+  ],
+  "topDestination": {
+   "buyerId": "coop_contract",
+   "disposition": "dry",
+   "netRevenueCents": 461446,
+   "premiumCentsPerBu": 9,
+   "basisCentsPerBu": 0,
+   "discountCents": 0,
+   "dryingCents": 6000,
+   "transportCostCents": 1554,
+   "queueWaitHours": 0,
+   "queueIdleCostCents": 0,
+   "acceptedTodayBu": 1000,
+   "deferredBu": 0,
+   "remainingCapacityBu": 6000
+  }
+ },
+ "live": {
+  "code": "OK",
+  "settlementCents": 447790,
+  "ticketLines": [
+   {
+    "label": "gross",
+    "amountCents": 463043
+   },
+   {
+    "label": "drying_charge",
+    "amountCents": -6000
+   },
+   {
+    "label": "grade_discount",
+    "amountCents": -9253
+   }
+  ],
+  "grade": "US No. 2"
+ },
+ "matrixMinusLiveCents": 15210,
+ "legacyNumeric": {
+  "value": 447415.5,
+  "live": 447790,
+  "drift": -374.5
+ },
+ "observation": {
+  "budgetedKeys": [
+   "assetSales",
+   "elevator",
+   "gradeDiscountLadder",
+   "saleableLots"
+  ],
+  "budgetedLotIds": [
+   "L-001"
+  ],
+  "unbudgetedLotIds": [
+   "L-001",
+   "L-002",
+   "L-003",
+   "L-004"
+  ],
+  "probeInBudgeted": false,
+  "probeInUnbudgeted": false,
+  "sliceSizes": {
+   "saleableLots": 3760,
+   "gradeDiscountLadder": 1008,
+   "credentials": 2616,
+   "buyerStanding": 1279,
+   "assetSales": 856,
+   "elevator": 2167,
+   "buyerTerms": 275
+  }
+ }
+}

@@ -1,43 +1,37 @@
-# Stage 7 - Action after the wake
+# 07 — Action
 
-**Verdict:** BROKEN
-**Evidence:** source-verified; runtime-probed: none.
-**Contracts:** `lat.md/engine-support.md#Zones and spatial readers`, `lat.md/tool-plumbing.md` (enabling tools), `lat.md/runner-scripts.md#Emergency response playbooks`.
+Question: after an early wake, can the agent resolve the alert through a real tool and settle it?
 
-## What works
+Evidence class: `source-verified` + `runtime-probed` (seed 1, `/tmp/pw_probes/p04-sleep.ts`, `/tmp/pw_probes/p05-action.ts`, `/tmp/pw_probes/p06-observation-after-wake.ts`).
 
-- Every wake-worthy alert carries guidance from `ZONE_ALERT_GUIDANCE` in `src/farmbench/engine/zone-observability.ts` (508-535), and each enabling tool is validated against the live registry by `validateRegisteredToolReference` (538-548). None of `scout_field`, `manage_livestock` or `get_herd_status` is a dangling name.
-- `manage_livestock action:treat` is a real mutating tool (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` 987) that records a treatment and writes withdrawal state.
-- `scout_field` is a real tool (`src/farmbench/tools/registry/field-work.ts` 699) that appends a scouting record.
-- Once a phase is committed, the post-wake state is a normal interactive morning; the agent can call any morning tool, so an early wake does not itself strand the run.
+## What the agent sees after a wake
 
-## What is broken or missing
+`get_observation` after the wake still exposes the alert with severity, cause chain and enabling tool. Probe (`p06-observation-after-wake.out`):
 
-### F02 - A withdrawal wake is a dead end (High)
+```
+wakeReason: { reason: "critical_alert", alertIds: ["WITHDRAWAL_ACTIVE:H-001"] }
+observation: { phase: "morning", day: 1 }
+withdrawalAlerts: [{ id: "WITHDRAWAL_ACTIVE:H-001", severity: "critical",
+                     nativeSeverity: "critical", enablingTool: "manage_livestock" }]
+```
 
-`WITHDRAWAL_ACTIVE`'s enabling tool is `get_herd_status`, a read-only projection (zone-observability.ts 527-530). No tool clears `withdrawalUntilDay`; it is only compared against the clock by the sale gate (`saleGateForHerd`, livestock-cohorts.ts 1730) and otherwise persists. The alert therefore keeps firing after the withdrawal window ends, and the only "action" is to wait or sell (which the gate blocks while the window is open). An agent woken by this alert cannot settle it.
+`get_zone_alerts` exposes the same for zone alerts: `ZONE_STRESS_ALERT:F-001:Z-01` with `enablingTool: "scout_field"` and `requires: "scout_field on the stressed zone, then treat pest/disease pressure"` (`p02-wake-alerts.out`, `p05-action.out`).
 
-### F03 - A real withdrawal may not wake at all (High)
+## Resolution paths
 
-Default/cohort treatment records a herd-level treatment but stamps no per-animal withdrawal fields (registry-livestock-husbandry.ts 1139-1152), and `buildZoneAlerts` does not read herd treatments when individuals exist (zone-observability.ts 696-726). The agent can be sale-blocked by `saleGateForHerd` without ever being woken.
+### Withdrawal (verified end-to-end)
 
-### F07 - Pen-health resolution is weak (Medium)
+- Producer is a real tool: `manage_livestock` action `treat` (seed 1, herd `H-001`, `withdrawalTicks: 4`) returned `OK` and created `WITHDRAWAL_ACTIVE:H-001` (`p04-sleep.out`).
+- The alert's own `requires` says "wait out withdrawal ticks or sell only clean head". With `interrupt: 'none'`, a 2-day sleep (8 ticks) cleared the alert: `alertsAfter: []`, `wakeReason: completed`. So the loop closes through a real tool action + simulation settlement.
+- The agent cannot clear a withdrawal immediately (by design); the correct behaviour is to book no sale of blocked head and wait.
 
-`PEN_HEALTH_ALERT` points at `manage_livestock action:treat` (zone-observability.ts 523-526). But health is computed from cohort membership (`cohortHealth`, livestock-cohorts.ts 434-494), and a cohort-scoped treat does not update individual `healthStatus` (registry-livestock-husbandry.ts 1139-1152). Treating can also lower the cohort's health percentage because `treated` counts as unhealthy, creating or prolonging the very alert it was meant to resolve.
+### Zone stress (partially reachable at seed 1)
 
-### F01 - Zone-stress resolution cannot clear the alert (High)
+- Enabling tools are registered and provider-visible: `scout_field` and `spray_field` (`p05-action.out`).
+- The zone stress value is produced by a real tool: `scout_field` with `zoneId` stamps `pestLevel` / `diseaseLevel` onto the zone (`src/farmbench/tools/registry/field-work.ts:968-990`).
+- At seed 1 day 1 the single field is bare (`cropStand` absent), so `scout_field` returns `NO_CROP` ("nothing to scout on bare ground") and no natural zone stress can be created on the opening day — the stress state in stage 2/3/4 probes had to be injected. Once a crop is established, the guidance path (`scout_field` → `spray_field`) is present; `spray_field` also has real preconditions (`PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED` on the day-1 probe).
 
-- The critical form cannot occur (see F01 in stage 3), so the documented "scout then treat" remediation is never exercised for a critical wake.
-- The warn form is sticky: `scout_field` does not reduce `zone.pestLevel`/`diseaseLevel`; a spray only writes a capped `zone.sprayDamage`; zone damage never decays. There is no tool that lowers zone stress.
-- `scout_field` is the enabling tool but it is a read/record action, not a reducer.
+## Verdict
 
-### F14 - The alert does not carry structured zone ids (Low)
+**PASS WITH LIMITATION.** The withdrawal alert is fully closable through ordinary play (real tool creates it; waiting ticks clears it; wake stops when it is gone). Zone-stress resolution relies on the scouting/spray chain, which is wired and registered but cannot be exercised from the bare seed-1 opening state without first establishing a crop.
 
-`ZONE_STRESS_ALERT` and `PEN_HEALTH_ALERT` set no `zoneId`/`fieldId` on the `ZoneAlert` (zone-observability.ts 606-620, 668-682), so the observation data cannot name the target zone without parsing the message/id.
-
-## Fixes
-
-- Give `WITHDRAWAL_ACTIVE` a real resolution path and a tick-aware lifetime: derive it from `saleGateForHerd`, clear expired per-animal records, and name a mutating tool (treat/sell/isolate) instead of only `get_herd_status`.
-- Include group treatment records in the wake alert.
-- Make cohort treat update the per-head health table and compute pen health without counting `treated` as zero.
-- Wire a real zone-stress reducer (scouting that lowers pressure, or a treatment that clears `zone.sprayDamage`) and include zone ids in alert data.

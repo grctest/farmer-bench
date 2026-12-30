@@ -1,37 +1,77 @@
-# Performance-budget gate audit
+# Prompt: The performance-budget-gate farmer
 
-Audit of FarmBench under one narrow lens: **do performance budgets compare against a committed baseline and gate, or do they only emit advisory profiles?**
+Audit of `prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md`
+against the current tree on 2026-12-30. This pass re-derives the report from
+current source and adds direct runtime probes of the performance suite,
+profile comparison, breach injection, calibration report, release command, and
+a fixed-seed (`seed: "1"`) dispatcher call.
 
-- Repo root: `/workspace/farmer-bench`
-- Prompt executed: `prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md`
-- Method: static trace of every named helper to its live callers plus one cheap in-process probe of the pure comparison functions (no tests, benches, or season simulations were run; compute was limited).
-- Reading scope honoured: every non-test `lat.md/*.md` doc and the root `README.md`.
+## Verdict
 
-## Deliverables
+**Conditional pass — the gates are real in `validity:gates --collect`, but they
+are not publication gates, and the release path is currently red before it
+reaches them.**
 
-| File | Stage (prompt §3) | Contents |
-| --- | --- | --- |
-| [01-orientation.md](01-orientation.md) | 1 Orientation | What budgets/baseline the agent and operator can actually see |
-| [02-measure.md](02-measure.md) | 2 Measure | `runPerformanceSuite`, the six `PERFORMANCE_BUDGETS` labels, fixed seeds |
-| [03-per-sample-check.md](03-per-sample-check.md) | 3 Per-sample check | `measureBudget` warmup/median, `checkBudget` pass logic |
-| [04-baseline-compare.md](04-baseline-compare.md) | 4 Baseline compare | `PERFORMANCE_BASELINE`, `comparePerformanceProfile`, required labels |
-| [05-breach-probe.md](05-breach-probe.md) | 5 Breach probe | Inflated p95 and empty-profile probe results |
-| [06-calibration-gate.md](06-calibration-gate.md) | 6 Calibration gate | `calibrationAcceptanceGate` and V8 wiring |
-| [07-release-wiring.md](07-release-wiring.md) | 7 Release wiring | `RELEASE_COMMANDS`, `--collect`, `--self-check`, `--profile`, `check` |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 Evidence and settlement | What reaches `publish`, `dist/release.json`, and the agent |
-| [findings-and-fixes.md](findings-and-fixes.md) | all | Severity-ranked findings with file/symbol fixes |
+- The suspected "advisory-only" seam is only half true. `runPerformanceSuite`
+  (budgets) and `runPerformanceProfile` / `performanceProfileGate` (committed
+  p95 baseline) are *not* confined to `--self-check`: `scripts/validity-gates.ts#runCollection`
+  runs both and folds `performance.pass` plus `performanceParity.pass` into
+  its `publishable` field (`scripts/validity-gates.ts:691–712`).
+- However, neither check is a named V1–V13 gate. `validityReleaseReport` and
+  `evaluatePublicationGate` (`farmbench publish`) never consume performance, so
+  a standalone publish can still approve a run that the collection step would
+  reject. A budget breach blocks the release workflow only because the
+  `validity-gates` step exits 1 (generic `blockedBy: "validity-gates"`).
+- The shipped `tick` budget is 50 ms while the live 1 m-grid tick measured
+  **3,505 ms** in this environment. `checkBudget` marks it `provisional: true`
+  but still sets `pass: false`, `runPerformanceSuite()` returns `pass: false`,
+  and `runCollection` therefore always reports `publishable: false`. The
+  collection/release path is permanently red on this hardware.
+- The release workflow is also blocked earlier, at its `calibration-report`
+  step: `scripts/release.ts:128–142` passes `--report-only` together with
+  `--evidence-out`, and `runCalibrationReport` throws for that combination
+  (`scripts/calibration-report.ts:1497–1505`). Runtime probe: exit 1, no
+  `dist/calibration-evidence.json`.
+- The committed p95 baseline comparison itself is correct and fail-closed. An
+  injected `scoring_full` p95 of 751 ms produces
+  `scoring_full: p95 751ms > 750ms` and `performanceProfileGate(..., {strict:true})`
+  returns `pass: false`.
 
-## Severity summary
+## Evidence summary
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 3 |
-| Medium | 10 |
-| Low | 9 |
+| Check | Result | Evidence class |
+|---|---|---|
+| Budget labels exercised | 6/6 labels measured; `tick` 3505 ms > 50 ms failed; suite `pass:false` | `runtime-probed` |
+| `checkBudget` per-sample logic | warmup + median-of-4; `pass = elapsedMs <= maxMs`; 51 ms fails, 10 ms passes | `runtime-probed` + `source-verified` |
+| Committed p95 baseline compare | all 7 labels within `expected × 3`; no failures | `runtime-probed` |
+| Inflated p95 breach | 751 ms > 750 ms fails in both default and strict comparison | `runtime-probed` |
+| `--profile` CLI exit path | payload `pass` includes `comparison.pass`; returns exit 1 on failure | `source-verified` |
+| Calibration acceptance gate | live caller `calibration-report`; report is `blocked` with 2 missing observations | `runtime-probed` |
+| Calibration release step | `--report-only --evidence-out` throws; exit 1; V8 artifact never written | `runtime-probed` |
+| Release wiring of performance | live via `validity-gates --collect`; absent from `validityReleaseReport` / `evaluatePublicationGate` | `source-verified` |
+| Agent-facing surface | seed-1 `get_validity_status` exposes V1–V13 but no performance/budget fields | `runtime-probed` |
+| `--self-check` end-to-end | completed (19m27s): exit 1, `pass:false`, `harnessPass:false`, `releasePublishable:false`; budget `tick: 3360ms > 50ms`, profile parity `pass:true` | `runtime-probed` |
 
-The three High findings are: the `PERFORMANCE_BUDGETS` suite has no release, `check` or CI caller (H-1); the only automated perf gate validates a stale committed bench artifact against a self-recorded baseline (H-2); and that baseline ratifies a 6,265 ms tick p95 against a published 50 ms budget (H-3).
+## Report contents
 
-## One-paragraph verdict
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-measure.md](02-measure.md)
+- [03-per-sample-check.md](03-per-sample-check.md)
+- [04-baseline-compare.md](04-baseline-compare.md)
+- [05-breach-probe.md](05-breach-probe.md)
+- [06-calibration-gate.md](06-calibration-gate.md)
+- [07-release-wiring.md](07-release-wiring.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
 
-`comparePerformanceProfile` is **not** a dead seam: `scripts/validity-gates.ts#runCollection` runs it and folds its verdict into `publishable`, and `runCollection` is a `RELEASE_COMMANDS` step. But `PERFORMANCE_BUDGETS`/`checkBudget` run only under `--self-check`, which no release path, `bun run check`, or in-repo CI invokes; performance is still not a V-gate in `validityReleaseReport`, so `farmbench publish` itself is performance-blind; and the release chain on a clean checkout cannot reach the performance step (calibration exits 1 on three open blockers, and `dist/validity-evidence-input.json` is required but absent). The only perf gate inside `bun run check` (`scripts/bench/check-budgets.ts`) passes a 6,265 ms tick against a 6,265 ms baseline while the published budget is 50 ms.
+## Method
+
+- Evidence classes: `source-verified` (symbol/file/caller trace) and
+  `runtime-probed` (direct module probe, seam-1 dispatcher probe, or script
+  run). No live model provider was invoked.
+- Source anchor: every `src/...ts#symbol`, `scripts/...ts#symbol` and
+  `lat.md/...#Heading` cited below was resolved against the current tree.
+- Probes were run with Bun 1.5.0 from the repo root. The seeded dispatcher probe
+  used `createRun({seed: "1"})`.
+

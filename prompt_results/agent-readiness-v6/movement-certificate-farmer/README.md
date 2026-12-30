@@ -1,54 +1,86 @@
-# Audit: The movement-certificate farmer (agent-readiness v6 re-run)
+# Prompt: The movement-certificate farmer
 
-Audit target: `prompts/scenario-prompts/74-movement-certificate-farmer.md`
-Report folder: `prompt_results/agent-readiness-v6/movement-certificate-farmer/`
-Date of audit: 2026-12-18
-Mode: **source-first, source-only** (no tests, no live model, no dispatcher probe)
+Agent-readiness v6 audit of `prompts/scenario-prompts/74-movement-certificate-farmer.md`,
+re-derived from current `src/` and current `lat.md/` on 2026-12-29. No runtime
+public-dispatcher probe was run.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (source-verified).
 
-- **Technical support:** the ordinary movement loop is live end-to-end — a public `manage_livestock action=movement` call mints a state-derived certificate, appends a bounded/paginated movement row, and the authoritative `livestockSaleGate` consumes that same state at every live-animal and product outlet with stable rejection codes and enabling hints. Two material gaps keep it short of fully functional: the movement permit enforces a narrower standstill set than the sale gate, and movement paperwork does not produce chain-audit evidence that any verification action samples.
-- **Economic viability:** **not verifiable** in this audit. No runtime season was executed (fixed-seed dispatcher probe skipped per operator instruction), and generic reference profitability does not establish profitability for this narrow paperwork-only persona.
-
-## Running configuration recorded for evidence (documented, not probed)
-
-- Seed: none executed. No fixed-seed dispatcher probe was run; runtime behavior was **not re-probed**.
-- Ruleset: `realism_v1` (`lat.md/livestock.md#Herds`, `src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- Livestock detail: `individual` (`resolveLivestockDetail`).
-- Opening scenario: canonical working farm; livestock domain must be active (`hasDomain(state, 'livestock')`) for mutation tools.
-- Horizon: 365 days, 4 phases/day, 1,460 ticks (`README.md`, `lat.md/simulation.md`).
-- Design docs read: all non-test `lat.md/*.md` at paths named in the prompt, plus root `README.md` and `CHANGELOG.md`. Prior audit (`prompt_results/testing-readiness/unreported-movement-farmer/`) consulted **only as a historical lead** after current source findings were formed.
-
-## Evidence-class legend
-
-- **source-verified** — derived from current `src/farmbench` symbols in this audit.
-- **committed-artifact** — dated file (manifest, changelog, lat.md doc); corroborating lead, not proof of current runtime.
-- **runtime-probed** — none in this audit.
-- **historical** — prior-audit finding used only as a lead.
-
-## Documents
-
-| File | Scope | Stage verdict |
+| Axis | Result | Evidence class |
 |---|---|---|
-| [01-orientation.md](01-orientation.md) | Stage 1 — Observation / orientation reads | Partially functional |
-| [02-logging-and-certificates.md](02-logging-and-certificates.md) | Stage 2 — `movement` permit + movement record | Fully functional (with schema-discovery friction) |
-| [03-arrival-discipline.md](03-arrival-discipline.md) | Stage 3 — buy, arrival standstill, early sale | Fully functional |
-| [04-standstill-and-quarantine.md](04-standstill-and-quarantine.md) | Stage 4 — reportable disease, Night clock, recovery | Partially functional |
-| [05-verification-stage.md](05-verification-stage.md) | Stage 5 — chain audit and verification | **Not functional** (audit/verification arm) |
-| [06-sale-interplay.md](06-sale-interplay.md) | Stage 6 — all-outlet sale-gate parity | Fully functional |
-| [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Stage 7 — 365-day repeatability and economics | Not verifiable (source-only) |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit | — |
-| [verification.md](verification.md) | Evidence classes, what was/was not probed, claim register | — |
+| Technical support | Partially functional: the everyday mover loop (purchase → 6-day arrival standstill → movement certificate → sale) is exposed, reachable, executed and effective across every sale outlet, but the paperwork evidence chain is dead (chain-audit writes never persist and livestock chain duties can never complete), the movement permit ignores two quarantine sources, and the arrival standstill is invisible to the dedicated standstill read | `source-verified` |
+| Economic result | Not re-probed. Source-derived: a movement certificate costs no cash and no ledger entry, so the persona's edge is purely the sales it unlocks; economic viability over a fixed-seed 365-day season was not measured | `source-derived arithmetic` (not `runtime-probed`) |
 
-## Finding counts
+No fixed-seed public-dispatcher probe was run: the prompt permits one only with
+explicit operator authorization, which was not granted in this pass. Nothing
+below is claimed as `runtime-probed`, and no source-only result is presented as
+proof that a dispatcher path succeeds end-to-end.
 
-| Severity | Count | IDs |
+## Run model recorded for this audit
+
+| Field | Value |
+|---|---|
+| Seed | `1` (recorded for the planned run; no dispatcher probe executed, so no draw was consumed) |
+| Ruleset | `realism_v1` (`resolveRunConfig`, `src/farmbench/engine/run-config.ts:236`) with `livestock.detail: 'individual'` (`resolveLivestockDetail`) |
+| Opening scenario | canonical `standard` opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`): one layer herd `H-001` (60 head) plus cash, operating line and one management-zone field |
+| Active domains | `livestock` is present at opening; movement/certificate routes unlock on `state.livestock.length > 0` |
+| Horizon | 365 days = year 0 day 1 → year 1 day 1; 1,460 phase ticks (morning/afternoon/evening/night) |
+| Persona goal | never trip a standstill, keep movement paperwork current, sell legally and turn a profit |
+
+## Evidence classes used
+
+- `source-verified` — read from current `src/` and `lat.md/` on 2026-12-29, plus
+  deterministic pure-function evaluation of named engine helpers (no dispatcher).
+- `committed-artifact` — not relied on for current status.
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit reports were used only as leads, never as proof.
+
+## Findings summary
+
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 2 | MV-F1, MV-F2 |
-| Medium | 2 | MV-F3, MV-F4 |
-| Low | 2 | MV-F5, MV-F6 |
+| MC-1 | High | `manage_livestock action=movement` calls `recordChainAudit` with an `evidenceTool` the `records` duty does not allow, so the call silently returns state unchanged and never writes a chain-audit row |
+| MC-2 | High | `dutyEvidenceFor` only recognises completed crop work orders, so every `livestock-herd` (and `dairy-day`/`apiary-season`) chain duty is forced to `missing`: `chainAuditReport.traceable` is unreachable, so `auditReady`, the clean-audit credit and the honey neighbour-trade traceability gate are dead |
+| MC-3 | High | `livestockProductGateBlock` drops `gate.state` on the success path, so an unreported-movement evasion fine posted by the gate is discarded on `sell_product` (eggs/dairy) instead of settling |
+| MC-4 | Medium | `standstillStatus` (and `get_herd_status.standstill`, `get_livestock_movements.standstill`) reports only the disease quarantine; the 6-day arrival standstill reads `active:false, movementBlocked:false` |
+| MC-5 | Medium | No public verification/audit action samples `herd.movements` against `chainAuditReport`; the annual compliance audit only audits `application_records` (MV-02 still open) |
+| MC-6 | Medium | `issueMovementCertificate` ignores `herd.quarantineUntilDay` (`quarantine_herd`) and persisted control-zone/standstill-radius geography, so a quarantined or zone-blocked herd can still be issued a movement permit while sales are blocked |
+| MC-7 | Medium | The provider schema for `get_livestock_movements` rejects `herdId`/`herd_id` ("must NOT have additional properties") even though the handler reads it, so one herd's movement page cannot be requested |
+| MC-12 | Medium | The `movement_records` compliance requirement has no due day and no application-day writer, so the 7,500 c/day obligation is effectively dormant |
+| MC-13 | Medium | Only the earliest purchase row is pinned through the 256-row cap; the newest movement certificate can roll off after 256 sale/birth/death rows, so a later legal sale returns `CERTIFICATE_REQUIRED` |
+| MC-8 | Low | Observation alert and `herdDecisionProjection` call `arrivalStandstill(movements, ordinal)` without `herd.purchaseOnFile`, drifting from the gates (legacy purchase-only herds) |
+| MC-9 | Low | `lat.md/nutrient-herd-detail.md` still describes a legacy `MOVEMENT_RECORD_CAP` in `livestock-cohorts.ts` that no longer exists |
+| MC-10 | Low | `file_report` description names only nmp/application_records/mmp/construction_review; the `movement_records` requirement id is not advertised |
+| MC-11 | Low | Movement aliases (`movement_permit`, `movement_paperwork`) dispatch but are absent from `MANAGE_LIVESTOCK_ACTIONS`; the observation `movementCertificate` reads the latest row (often a `sale`), so `hasCertificate` can read `false` after a legal sale |
 
-Top findings: (1) movement permits omit the bought-in-quarantine / control-zone / material-vector gates that the sale gate enforces; (2) movement paperwork writes no chain-audit evidence and no public verification action samples `herd.movements`, so the advertised audit/credit arm is dead for this persona.
+Full detail, exact fixes and regressions are in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md) — re-derivation method, anchors, evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions
+- [01-orientation.md](01-orientation.md) — stage 1: orientation and read consistency
+- [02-logging-and-certificates.md](02-logging-and-certificates.md) — stage 2: movement action, aliases, cap and paging
+- [03-arrival-discipline.md](03-arrival-discipline.md) — stage 3: purchase, standstill, certificate timing and release
+- [04-standstill-and-quarantine.md](04-standstill-and-quarantine.md) — stage 4: reportable orders, Night clock, evasion guard
+- [05-verification-stage.md](05-verification-stage.md) — stage 5: chain audit, audits and verification
+- [06-sale-interplay.md](06-sale-interplay.md) — stage 6: outlet parity across every sale path
+- [07-profit-and-repeatability.md](07-profit-and-repeatability.md) — stage 7: bounded history, repeatability and economics
+
+## Method
+
+- Worked source-first: all stage findings come from the current `src/` tree and
+  the current `lat.md/` design docs, with `lat.md/` treated as the map rather
+  than proof of runtime success.
+- Ran only deterministic pure-function checks of named engine helpers
+  (`appendHerdMovement` cap rollover, `chainAuditReport` after `recordChainAudit`,
+  `validateToolArgs` / `exportToolSchemas` for the movement reads, and
+  `livestockSaleGate` / `issueMovementCertificate` on a starting-state herd).
+  These are source-derived, not fixed-seed dispatcher probes.
+- Did not run `bun test`, the full check chain, or a live model provider.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.
+- Did not touch `prior/` or `probes/` (none exist in this folder).
+

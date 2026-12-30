@@ -1,130 +1,49 @@
-# Stage 2 - Sharded versus inline
+# 02 — Sharded versus inline
 
-**Question:** do the `workers: 0` fallback and the `workers: 1` sorted-merge path produce
-bit-identical state?
+## Contract
 
-**Short answer:** the `workers: 0` fallback is the sequential reference and the `workers: 1`
-path is a **single-shard** run, so that pair agrees trivially and exercises no cross-shard
-merge. Multi-shard equivalence is exercised only by the profile at 1/2/4/8 shards, where exact
-bit identity is not guaranteed by construction because float addition is regrouped. The live
-tick itself acknowledges this and compares a 6-decimal checksum instead.
+- `lat.md/spatial-internals.md#Shards and reference close` says `planGridShards` and `planHerdShards` build deterministic shards, `referenceNightClose` is the single-threaded truth, and scalar partials merge in sorted-key order.
+- `lat.md/validity.md#Performance profile evidence` says the grid case checks `nightCloseSync` (the `workers: 0` fallback) against `nightCloseShardedInline` at counts `1, 2, 4, 8`, requiring `Object.is` identity at every count.
+- `lat.md/spatial-internals.md#Shards and reference close` also says these helpers are called only by the performance profile and `scripts/bench/*`; the live Night close is `applyGridTickToState` driving `closeDayCell`.
 
-Probe substitute (operator constraint): caller chains and source analysis below; no benchmark
-was run.
+## Code path and live callers
 
-## Contract read from the docs
+- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync` (`pool.ts:39-47`) wraps `referenceNightClose` and returns `workers: 0, fallback: true`.
+- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline` (`pool.ts:53-87`) plans grid and herd shards, computes `gridShardSum` / `herdShardSum`, and recombines through `recombineNightClose` (`pool.ts:125-141`).
+- `src/farmbench/engine/spatial/parallel/kernels.ts#gridShardSum` snaps each shard start up to the layer stride so references are counted once; `referenceNightClose` (`kernels.ts:59-76`) is the reference.
+- Live caller chain: `src/farmbench/validity/performance.ts#runPerformanceProfile` (`performance.ts:517-561`), `scripts/bench/parallel-workers.ts`, `scripts/bench/parallel-bench.ts`, `scripts/bench/year-proof.ts`, and unit tests. `verifyNightCloseParity` (`pool.ts:152-173`) has **no live caller** in `engine/` or `scripts/`; the opt-in live notice in `src/farmbench/engine/spatial/grid-tick.ts#shardParityNoticeForEntry` (`grid-tick.ts:1524-1567`) is notice-only and only runs when `shardParityCheckEnabled` is true.
+- The live tick path (`applyGridTickToState`, `grid-tick.ts:1577`) uses `closeDayCell` over dirty chunks; it does not call the `pool.ts` helpers.
 
-- `lat.md/spatial-realism.md:31-37` - "Sharded Night close must be bit-identical to the
-  single-threaded reference." `nightCloseSync` is the `--workers=0` fallback,
-  `nightCloseShardedInline` uses workers=1 semantics with no threads, and
-  `recombineNightClose` is the shared sorted-merge recombination.
-- `lat.md/spatial-internals.md:3-5` - "The design goal is bit-identical results whether work
-  runs in one thread or many."
-- `lat.md/spatial-internals.md:25-33` - shard planners, `referenceNightClose` as truth,
-  `sortByKey` as the single merge choke point, and the claim that "any shard count visits the
-  same cells in the same accumulation order as the reference".
-- `lat.md/runner-internals.md:63-69` - the named "Concurrency and commit helpers" section is
-  about `ProviderSemaphore` and `commitSessionPhase`, not the Night close. The Night-close
-  concurrency contract lives in the spatial documents above; this audit reads both.
+## Seed-1 runtime probe
+
+Command: `bun /tmp/probe-rppg.ts` (synthetic parity input matching `syntheticNightCloseInput`, plus a three-layer variant; shard counts 1, 2, 4, 8).
+
+- Layers 1: `syncValue = shardedValue = 0.8499602575533354` with `Object.is === true` and matching digest `1c06dbaa` at every shard count.
+- Layers 3: `syncValue = shardedValue = 0.8508621417758842` with `Object.is === true` and matching digest `ae028377` at every shard count.
+- `nightCloseSync` reports `workers: 0, fallback: true`; `nightCloseShardedInline` reports `workers: 1/2/4/8, fallback: false`.
+- `verifyNightCloseParity` agrees (`identical: true`, checksum `0.850862` at 6dp).
 
 ## What works
 
-- `src/farmbench/engine/spatial/parallel/shards.ts#planGridShards` (`:41-69`) and
-  `#planHerdShards` (`:72-99`) are deterministic, use zero-padded keys, and spread the
-  remainder so shard sizes differ by at most one.
-- `#shardCount` (`:25-34`) clamps to `min(workers, total)` with a floor of one, and rejects
-  non-integers.
-- `#sortByKey` (`:102-112`) is a single ordering choke point; `#mergeScalarPartials`
-  (`:118-124`) uses it for the herd.
-- `src/farmbench/engine/spatial/parallel/kernels.ts#gridShardSum` (`:27-45`) snaps a shard's
-  start up to the layer stride (`:35`), and `#referenceNightClose` (`:62-78`) uses the same
-  kernel, so the *set* of terms is the same for any shard count.
-- `pool.ts#recombineNightClose` (`:137-155`) is shared by the inline and threaded runners.
-- `runPerformanceProfile` checks `Object.is` at shard counts 1, 2, 4 and 8
-  (`NIGHT_CLOSE_PARITY_SHARD_COUNTS`, `performance.ts:217`), and records a float64-byte digest
-  per count via `hashF32`.
-- The opt-in live notice (`grid-tick.ts#shardParityNoticeForEntry`, `:1517-1560`) reports
-  `bitIdentical`, `checksumIdentical`, both values and worker fields as notice metadata.
+- The sorted-key merge and layer-stride snap make the scalar close result bit-identical across 1/2/4/8 and across one- and three-layer rasters in the probe.
+- The sync fallback and inline path are both pure functions of the input; there is no wall-clock or RNG in either.
+- The parity check is exercised by the performance profile and by `tests/unit/parallel-determinism.test.ts`.
 
 ## What is broken or missing
 
-| Id | Finding | Severity |
-|---|---|---|
-| H-4 | Bit identity is not guaranteed; live path says exact bits are informative only | High |
-| M-4 | `workers` is the requested shard count; `workers: 1` runs one shard | Medium |
-| M-5 | Threaded pool slices rasters before sharding, losing alignment and boundary terms | Medium |
-| M-6 | Bench determinism compares a float32 hash of a 6-dp checksum | Medium |
-| L-3 | Aggregate parity entry invents `shardCount: 0` and reuses first-entry digests | Low |
+1. **Not the live path (High).** No production Night close calls `nightCloseShardedInline`; a regression in the actual 1 m grid tick (which uses `applyGridTickToState` / `closeDayCell`) is invisible to this parity check. The profile's parity proof therefore demonstrates equivalence of a helper, not of the simulation state.
+2. **Scalar, not state, equality (Medium).** The probe confirms `Object.is` on a scalar checksum/digest. There is no `stateHash` before/after assertion comparing `workers: 0` and `workers: 1` runs; the prompt's "bit-identical state" contract is not tested.
+3. **Opt-in notice only (Medium).** `shardParityNoticeForEntry` records `bitIdentical`/`checksumIdentical` in a notice and never fails, and only runs when the run config or option enables it. `verifyNightCloseParity` has no live caller.
+4. **Profile times only the inline default (Low).** `runPerformanceProfile` times `nightCloseShardedInline(nightCloseInput)` without a `shardCount`, so the measured p95 is the single-shard inline path; the multi-shard equivalence runs are not timed.
 
-### H-4 - the bit-identity contract is not met by construction
+## Fixes
 
-`nightCloseShardedInline` sums each shard independently and then adds the partial sums
-(`pool.ts:65-95`). The reference accumulates all terms in one running sum
-(`kernels.ts:62-78`). Floating-point addition is not associative, so
+- Add a state-hash parity test: run the same seed with `workers: 0` and `workers: 1` (and 2/4/8) and assert `stateHash` equality, not only the scalar checksum.
+- Make `verifyNightCloseParity` or `shardParityNoticeForEntry` fail closed when the live grid path is parity-checked; do not downgrade a divergence to an advisory notice.
+- In `runPerformanceProfile`, either record parity timings per shard count or explicitly label the `grid_night_close` sample as single-shard inline only.
+- Wire the real live grid close into the parity gate (or retire the synthetic helper from the release-gate claim) so the parity verdict describes the production simulation.
 
-```
-(s0 + s1) + s2   !=   ((a0 + a1) + ...) + ...
-```
+## Status
 
-in general. The code says this itself in `grid-tick.ts:1535-1537`: "Partial sums merge with a
-different float association than the sequential reference, so exact bits are informative only;
-the canonical 6dp checksum is the comparison that decides parity." The docs and
-`runPerformanceProfile`'s `Object.is` check say the opposite.
-
-Two consequences:
-
-1. The profile can fail spuriously on a workload whose grouped sums round differently.
-2. The parity cannot detect a wrong sharded implementation that shares the kernel: a stub that
-   returns `referenceNightClose(input)` for every shard count passes all four counts, because
-   only the final scalar is compared. Nothing checks the partial keys, counts or that shards
-   ran.
-
-`hashF32([value])` is a 32-bit FNV digest of the scalar, so it adds no independent evidence.
-
-### M-4 - worker-count semantics
-
-`#nightCloseShardedInline` reads `input.shardCount ?? 1` (`:61`) and reports
-`workers: shardCount` (`:93`), but the actual number of shards is
-`shardCount(workers, cells)` from `shards.ts` (`:25-34`). For a small raster, 8 requested
-workers may be 3 shards. `scripts/bench/parallel-workers.ts#nightCloseParallel` calls the inline
-path for `workers === 1` **without** a `shardCount` (`:42`), so the advertised workers=1
-sorted-merge path is one grid shard plus one herd shard - there is no cross-shard merge to test.
-
-### M-5 - threaded slicing changes the arithmetic
-
-The threaded paths send `raster.slice(startCell, endCell)` with `start: 0`
-(`parallel-workers.ts:50-58`, `:249-259`). `gridShardSum` can only snap to a layer boundary
-when it sees the true start; on a slice it starts at 0. If a shard boundary is not layer
-aligned (e.g. a 486,000-element raster split 7 ways gives 69,428-element shards, not divisible
-by 3), the worker visits a different primary-cell set, and its last cell can read past the
-slice as zero. The module comment (`:155-165`) nevertheless claims pool on/off hashes are
-identical.
-
-### M-6 - checksum comparison is not bit comparison
-
-`scripts/bench/parallel-bench.ts:248-261` hashes `Float32Array.from([checksumScalar(value)])`.
-`checksumScalar` rounds to six decimals (`kernels.ts:98-100`), and the float32 cast loses more
-precision. Any difference below 5e-7 is invisible, which is not "bit-identical".
-
-### L-3 - aggregate parity metadata
-
-`runPerformanceProfile:572-580` builds an aggregate entry by spreading the first per-count
-entry, overriding `shardCount: 0` and the aggregate `bitIdentical`. Its `syncDigest` and
-`shardedDigest` still describe shard count 1. The per-count entries are correct, but the
-aggregate row is misleading to a consumer that reads it.
-
-## How to fix
-
-1. Choose the contract: either (a) checksum equality at 6 decimals, matching the live notice
-   comment, and rename `bitIdentical`; or (b) exact replay of the reference accumulation
-   order, which requires ordered partial terms rather than pre-summed scalars. Update
-   `spatial-realism.md` and `spatial-internals.md` to match whichever is chosen.
-2. Expose the partial list (key + value) from `nightCloseShardedInline` and assert it in the
-   parity check: exact shard-key set, effective shard count, and per-shard values. Then a stub
-   that never sharded fails.
-3. Pass `shardCount` explicitly from every caller; return both requested and effective worker
-   counts.
-4. Send absolute ranges (full raster) to worker threads, or snap slices to layer boundaries
-   and include boundary cells.
-5. Compare exact float64 bits in the bench, not a rounded checksum hash.
-6. Drop the aggregate `shardCount: 0` row or give it real digests.
+- Evidence: `docs-verified`, `source-verified`, `runtime-probed` (synthetic layers 1 and 3, shard counts 1/2/4/8).
+- Outcome: **partial pass** — scalar parity is real; the live state path is not covered.

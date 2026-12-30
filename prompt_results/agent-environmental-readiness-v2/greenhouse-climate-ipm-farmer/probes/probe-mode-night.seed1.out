@@ -1,0 +1,131 @@
+{
+  "seed": "1",
+  "ownerOnly": true,
+  "setHeat": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "mode": "heat",
+      "targetHumidityPct": 70
+    }
+  },
+  "forgedHumidity": {
+    "code": "OK",
+    "beforeHumidityPct": 70,
+    "afterHumidityPct": 70,
+    "stateHumidityChanged": false
+  },
+  "forgedDegreeHours": {
+    "code": "VALIDATION_ERROR",
+    "beforeDegreeHours": 0,
+    "afterDegreeHours": 0,
+    "stateDegreeHoursChanged": false
+  },
+  "badMode": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "fieldId": "F-001"
+    }
+  },
+  "badHumidityTarget": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "fieldId": "F-001"
+    }
+  },
+  "clockBeforeNightLoop": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "endPhaseTrace": {
+    "before": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "after1": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "ticks": 1
+    },
+    "code1": "OK",
+    "after2": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "evening",
+      "ticks": 2
+    },
+    "code2": "OK",
+    "after3": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "code3": "OK"
+  },
+  "night": {
+    "endPhaseCode": "OK",
+    "clockAfter": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "cashBeforeNight": 4000000,
+    "cashAfterNight": 3853725,
+    "cashDeltaCents": -146275,
+    "expectedHeatBillCents": 4800,
+    "energyPostings": [
+      {
+        "memo": "Greenhouse energy: F-001",
+        "day": 1,
+        "phase": "night",
+        "entries": [
+          {
+            "accountId": "utilities",
+            "direction": "debit",
+            "amountCents": 4800
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 4800
+          }
+        ]
+      }
+    ],
+    "climateAfterNight": {
+      "mode": "heat",
+      "setpointC": 20,
+      "humidityPct": 71.524,
+      "targetHumidityPct": 70,
+      "degreeHours": 10,
+      "stickyCount": 0,
+      "lastScoutYearIndex": 0,
+      "lastScoutDay": 1,
+      "beneficialReleases": 0,
+      "beneficialReleaseRecords": []
+    }
+  },
+  "statusAtNight": {
+    "code": "PHASE_NOT_ALLOWED"
+  },
+  "energyRatePublishedInStatus": null,
+  "statusFieldKeys": [],
+  "afterExtraEndPhase": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "cashDeltaCents": -7215,
+    "greenhouseEnergyPostings": 2,
+    "energyPostingsBeforeStall": 1
+  }
+}

@@ -1,44 +1,70 @@
-# Stage 6 — Premium settlement (every outlet)
+# Stage 6 — Premium settlement
 
-**Stage verdict: partially functional (technical support), source-verified.** Every live-animal and livestock-product outlet funnels through the authoritative `livestockSaleGate`, the processor applies a distinct welfare floor, caller prices are ignored, and receivables settle once at Night. One Medium defect: a standstill-evasion fine posted inside the shared gate is discarded at the `sellLivestockProduct` outlet when the gate otherwise allows the sale. No runtime probe was performed.
+Goal: distinguish the welfare price multiplier (a discount/premium on price)
+from the processor welfare floor (a hard refusal), verify cash vs receivable
+timing, inventory/head removal, and `livestockSaleGate` parity across outlets.
+
+Seed / ruleset / opening / horizon as in the README (seed 1 intended,
+`realism_v1`, layer herd `H-001`, 365 days). No runtime probe.
 
 ## Evidence matrix
 
-| Requirement | Evidence (exact source) | Class |
-|---|---|---|
-| Public tools / actions | `sell_product` (`tools/registry/markets.ts#marketsToolEntries`, livestock-only set `registry.ts#1049`), `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts#476`), `manage_livestock action=sell/auction/processor_delivery` (`registry-livestock.ts`, `registry-livestock-depth.ts`), `cull_livestock` (`animal-care.ts#92`), `send_to_processing` (`markets.ts#73`), `process_livestock` lot creation via processing registry. | source-verified |
-| Handler | `registry-livestock-sales.ts#sellLivestockProduct` (476–1557); `registry-livestock.ts#sellLivestock` (~2700–3000); `registry-livestock-depth.ts#manageLivestockDepth` (189, 285, 512); `animal-care.ts#cull_livestock` (988); `markets.ts#send_to_processing` (1424). | source-verified |
-| Engine mutation | `livestock-sale-gate.ts#livestockSaleGate` (471), `#livestockSaleEnablingTool` (124), `#postEvasionFine` (339), `#procedureAdjustedSaleCents` (145); `livestock-processing.ts#processorDeliveryAcceptance` (966), `#processorTransportSettlement` (1120), `#processorPickupFromSale` (489), `#auctionSale`, `#cullSettlementCents`; `market-sale-paths.ts#settledLotPriceCents`; `livestock-value.ts#removeHeadAndValue`, `#livestockSaleBookValueEntries`; `care.ts#creditCareReserves` balanced feed/inventory pair. | source-verified |
-| Scheduler / Night caller | `market-system.ts#settleDueProcessing` (1124, called at 550) cashes `kind:'processing'` receivables; `processorPickupFromSale` carries the crop-year index across day-365 rollover. | source-verified |
-| Persisted state & invariants | `state.inventory[]` (quantity/value integer lots), `herd.head`, `herd.individuals[]`, `herd.movements[]`, `state.scheduled[]`, `state.ledger`, `extendedSystems.marketSalePaths.residueFinePosted`, `processorSlotLedger`, `livestockEvasionFines`, `certifications`; `invariants.ts#assertStateInvariants` and `invariants-livestock.ts`. | source-verified |
-| Observation / alert | `get_herd_status`, `herdDecisionProjection`, `get_welfare_report`, `get_processor_queue`, sale result data (`withdrawalCause`, `enablingTool`, `ignoredArgs`, `ignoredCallerArgs`, `evasionFineCents`, `welfareMultiplier`, `publishedWelfareMultiplier`). | source-verified |
-| Ledger / NAV | `postLedgerEntry` with `livestockSaleBookValueEntries` (proceeds `cash` or `receivables`, book value written off), balanced feed/inventory care posting, once-keyed residue/evasion fines; `scoring.ts#computeNav` (1032) includes `livestock`, `receivables`, `inventory`, `cash`. | source-verified |
+| # | Outlet | Welfare gate | Welfare price effect | Cash / receivable | Gate parity | Evidence | Class |
+|---|---|---|---|---|---|---|---|
+| 6.1 | `sell_product` (livestock products / `processed_*` lots) | no hard welfare floor | `welfarePremiumMultiplier(welfareScore)` in `settlementStageMultiplier`; processed `meat-chicken` uses the lot's `processingQuality.welfareScore` | cash at sale | `livestockSaleGate` for head-removing product sales | `registry-livestock-sales.ts:1175-1200`, `:1345-1355` | source-verified |
+| 6.2 | `manage_livestock action=sell` | no floor (discount only) | `welfarePremiumMultiplier` × `procedureSaleMultiplier` via `procedureAdjustedSaleCents` | cash | `livestockSaleGate` via `liveHeadSaleGateBlock` | `registry-livestock.ts:2840-2860`, `:2883` | source-verified |
+| 6.3 | `manage_livestock action=auction` | no floor | `welfarePremiumMultiplier` on the book value before the bid ladder | cash | `livestockSaleGate` | `registry-livestock-depth.ts:412-425`, `:286` | source-verified |
+| 6.4 | `cull_livestock` | no floor | **none** (only `transportWelfare`) | cash | `livestockSaleGate` | `registry/animal-care.ts:1307`, `:1140-1160` | source-verified |
+| 6.5 | `process_livestock` | no floor | stamps `processingQuality.welfareScore` into the lot; priced at sale | none (lot minted) | `livestockSaleGate` | `registry/animal-care.ts:1171-1550`, `:1318` | source-verified |
+| 6.6 | `manage_livestock action=processor_delivery` | **floor**: `welfare < WELFARE_MINIMUM_STANDARD` → `DELIVERY_REJECTED`; `processorDeliveryAcceptance` floor; transport score floor | `acceptance.priceMultiplier / welfareMultiplier` × `transportOutcome.payoutMultiplier` | **receivable** (`PROC-…` scheduled item) | `livestockSaleGate` | `lib/livestock-processing.ts:1006-1070`, `:1160-1195`; `registry-livestock-depth.ts:598-790` | source-verified |
+| 6.7 | `send_to_processing` | **floor** via `processorDeliveryAcceptance` + `processorTransportSettlement` | `transportOutcome.payoutMultiplier` (includes welfare) × `processorStanding.priceMultiplier` | **receivable** | `livestockSaleGate` | `registry/markets.ts:2210-2335` | source-verified |
+| 6.8 | `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD` (single constant, no local duplicate) | — | — | — | — | `livestock-processing.ts:521`; `livestock-welfare.ts:21` | source-verified |
+| 6.9 | `farmMeetsWelfareStandard` is **not** a sale gate; it is a certification gate | — | — | — | — | `certifications.ts:484`; reported in `registry-livestock-depth.ts:604` | source-verified |
+| 6.10 | `livestockSaleGate` callers: sell, auction, processor_delivery, cull_livestock, process_livestock, sell_product (x2), send_to_processing | — | — | — | parity | `rg livestockSaleGate(` (8 call sites) | source-verified |
+| 6.11 | `settleDueProcessing` (Night) posts `cash`/`receivables` once-keyed `PROCESSING-PAYMENT:${id}` and writes off `missedPickupCents` once-keyed `PROCESSING-MISSED-PICKUP:${id}:${n}` | — | — | receivable → cash at due day | — | `engine/market-system.ts:1146-1230` | source-verified |
+| 6.12 | `processorPickupFromSale` and processor delivery both stamp `processedLotProvenance` / `sourceHerdId` so a later catalogue sale cannot remove live head twice | — | — | — | — | `livestock-processing.ts:529-560`; `lat.md/tool-plumbing.md` | source-verified |
+| 6.13 | `computeNav` includes livestock value via `livestockNavValueCents` and receivables from the ledger | — | — | — | — | `scoring.ts:1141`, `:857-900` | source-verified |
+| 6.14 | Live-head gate ordering: clinicalSick → working animal → standstill → quarantine → material-vector → control zone → withdrawal → deadstock → certificate → broiler maturity | — | — | — | — | `livestock-sale-gate.ts:494-700` | source-verified |
+| 6.15 | Rejections after a cleared gate still return the gate's state (predictable evasion fine) | — | — | — | — | `livestock-sale-gate.ts:693` | source-verified |
 
-## Complete trace
+## End-to-end trace (receive → cash)
 
-**One gate, stable codes.** `livestockSaleGate` (livestock-sale-gate.ts line 471) checks, in order: persisted `clinicalSick` (505), arrival standstill (516), herd/bought-in/material-vector quarantine (531–592), control-zone/standstill radius (593–646), `saleGateForHerd` withdrawal with optional animal scope (648–666), deadstock (668–685), movement certificate (687–697), broiler maturity last (699–738), then posts any evasion fine and returns `OK` (740–754). Codes are frozen in `LIVESTOCK_SALE_GATE_CODES` (line 74) and `livestockSaleEnablingTool` (line 124) maps each refusal to a named recovery tool. **Live callers:** `#sellLivestock` via `liveHeadSaleGateBlock` (registry-livestock.ts line 2640, called 2833); `#auction` (depth.ts line 285); `#cull_livestock` (animal-care.ts line 1038); `#send_to_processing` (markets.ts line 1533); `#sellLivestockProduct` via `livestockProductGateBlock` (registry-livestock-sales.ts line 394, called 750) and again for processor pickup head removal (line 1392). **Source-verified parity of the refusal decision across all outlets.**
+1. **Exposed** — `sell_product` order 52 (`markets`, `M/A/E`),
+   `send_to_processing` order 66 (`markets`, `M/A/E`), `cull_livestock`/`process_livestock`
+   orders 92/92.5 (`livestock`, `M/A/E`), `manage_livestock` order 81.
+2. **Reachable** — `LIVESTOCK_ONLY_TOOLS` adds a `livestock` domain
+   prerequisite for `sell_product`/`send_to_processing` except for inventory
+   lots / apiary; `sell_product` stays reachable for orphaned product lots
+   (`registry.ts:1086-1125`).
+3. **Executed** — `sell_product` → `sellLivestockProduct`; `send_to_processing`
+   → gate → slot plan → `processorDeliveryAcceptance` → removal →
+   `postLedgerEntry` (receivable) → scheduled item; `settleDueProcessing` at
+   Night pays cash.
+4. **Effective** — `welfarePremiumMultiplier` multiplies the settlement stage
+   at `sell_product`, live sell and auction; the processor floor refuses below
+   score 50; book value/head removed (`removeHeadAndValue`); `processingQuality`
+   carries welfare into the processed lot.
+5. **Observable** — response includes `welfareScore`, `welfareMultiplier`,
+   `transportScore`, `carcassGrade`, `lateSaleFeedWaste`; `get_herd_status`
+   publishes pending processor pickups; `namedDeadlines` includes scheduled
+   pickups; observation alerts name enabling tools.
+6. **Settled/durable** — `postLedgerEntry` balanced; receivable → cash at due
+   day; `assertStateInvariants` + `assertSummaryInvariants` check ledger/cash
+   parity each tick.
+7. **Repeatable** — once-keys on the payment and pickup write-offs; the sale
+   gate is re-run on every retry.
 
-**Welfare price multiplier vs processor floor (two distinct things).**
-- *Price*: `welfarePremiumMultiplier(welfareScore)` is applied in `sellLivestock` (line 2795), `sellLivestockProduct` (line 1073), auction (depth.ts line 411), `processorDeliveryAcceptance.priceMultiplier` (livestock-processing.ts line 1016), `processorTransportSettlement` (line 1140). At most +8% (`WELFARE_MAX_PREMIUM`), floor 65.
-- *Floor*: `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD = 50` gates processor acceptance and transport (lines 481, 975, 1134–1135) and forces `meatChickenGrade` to `processing` below 50 (line 911). Non-processor live/cull outlets settle below 50 at a discount, not a refusal. `farmMeetsWelfareStandard` does **not** gate each outlet; it gates the welfare certification premium (`certifications.ts` line 460) and is reported in the processor queue (`depth.ts` lines 603/614/888). **Source-verified:** no single farm-wide flag blocks every sale; per-herd score + per-outlet rules are the authority.
+## Notes / defects
 
-**Settlement mechanics per outlet (source-verified).**
-
-| Outlet | Price source | Inventory/head removal | Cash vs receivable |
-|---|---|---|---|
-| `sellLivestockProduct` | catalog `base_price` → `settledLotPriceCents` (lines 677–701); caller price keys → `INVALID_SALE` (518–530); grade/quality/standing keys echoed as ignored (487–515) | inventory lots reduced proportionally (1301–1336); head removed only for the matching cull product with a gate (1381–1435) | `cash` when no pickup, `receivables` + `kind:'processing'` pickup when `channel:'processor'` (1487–1515) |
-| `sellLivestock` | `cullQuoteForHerd` → `procedureAdjustedSaleCents` → `welfareMultiplier` (2758–2801); caller prices/commission/shrink ignored (2742–2751, 2821–2823) | `removeHeadAndValue` + `appendHerdMovement` (2931–2949); transport mortality removed as `death` (2950–2953) | `cash` with book-value write-off (2956–2972) |
-| Auction | `auctionBookValueCentsPerHead` → grade → `welfareMultiplier` → seeded bid ladder → `auctionSale` (342–432) | head removed after `result.sold` | cash-like proceeds with commission/yardage (engine `auctionSale`) |
-| `cull_livestock` | `defaultCullPriceCentsPerHead` × `transport.payoutMultiplier` (1068–1085); caller prices ignored (1057–1066) | `removeHead` + movement + genetics `culled` rows | cash via `recordSale` (1111–1116) |
-| `send_to_processing` | state-derived grade/payout → `processorTransportSettlement` → standing → certification (1650–1869) | `removeHeadAndValue` + `appendHerdMovement` (1871–1888) | `receivables` booked now, cashed at Night by `settleDueProcessing` (1902–1913, market-system.ts 1124) |
-
-**Integer/rollback/idempotency checks.** Product sale requires a safe-integer positive `quantity` ≤ available (lines 635–645) and verifies `remaining === 0` before posting (1330–1336); a precondition failure returns `preAuditState` so no certification/violation side effect leaks. Residue fines use `residueFineOnceKey` (line 466) plus `hasLedgerOnceKey`; evasion fines use `livestockEvasionFineOnceKey` (livestock-sale-gate.ts line 327) with a persisted marker and a once-keyed ledger post (339–448). Processor capacity refuses before any head/value removal via `withProcessorSlotBooking` (markets.ts 1944; engine `processorSlotLedgerKey`). **Source-verified:** no caller-controlled price reaches cash; no duplicate head removal via the cohort sale gate (`livestock-cohorts.ts#saleGateForHerd`).
-
-**Defect — dropped evasion fine at the product outlet (WP-11, Medium).** `livestockProductGateBlock` (registry-livestock-sales.ts lines 394–464) calls `livestockSaleGate` for each herd but, on `gate.allowed`, executes `continue` and returns `null` **without propagating `gate.state`** (line 424). Because `livestockSaleGate#postEvasionFine` posts the 25,000c fine even on an `OK` result when an unreported-movement marker is present (lines 740–746), a product sale (milk, eggs, wool, etc.) can clear the gate while silently dropping the fine. The second gate call at line 1392 propagates `state = gate.state`, but that call only happens on the `schedulePickup && headRemoved > 0` branch. No other outlet drops it: live sale, auction, cull and `send_to_processing` all return `state: gate.state` on the allowed path. Fix/regression in `findings-and-fixes.md`.
-
-## Stage findings
-
-- **WP-11 (Medium)** — product-sale outlet discards the gate-posted evasion fine.
-- **WP-01 (Critical) resolved** — `settledLotPriceCents` and all-outlet `livestockSaleGate` are live (see "Resolved since prior audit").
-- **WP-03 resolved** — `DELIVERY_WELFARE_FLOOR` is the canonical minimum, no local duplicate.
-- WP-10 (Medium) also concerns this stage: the advertised action list omits `auction` and `processor_delivery`.
+- **WP-14 (Medium)** — `cull_livestock` applies neither the welfare multiplier
+  nor the procedure multiplier (and ignores caller transport), so a
+  welfare-certified herd realises no premium on the cull outlet.
+- **WP-15 (Low/Medium)** — `procedureSaleMultiplier` is only applied in
+  `manage_livestock action=sell` (and the cull quote used by sell /
+  `send_to_processing` for beef/dairy). The JSDoc on
+  `procedureAdjustedSaleCents` says "every outlet", but auction,
+  processor_delivery, `cull_livestock` and product-lot sales never apply it.
+- **WP-16 (Low)** — welfare-floor `DELIVERY_REJECTED` responses omit
+  `enablingTool` (herd-level and `processorDeliveryAcceptance` branches in
+  `registry-livestock-depth.ts` and `registry/markets.ts`).
+- `farmMeetsWelfareStandard` does not gate any outlet — verified.

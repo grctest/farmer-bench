@@ -1,18 +1,106 @@
-# Verification - hash-and-dedupe farmer
+# Verification
 
-## Verified
+Static and runtime re-verification on 2026-12-29 against the current `src/`, `lat.md/`
+and `prompts/` tree. Evidence classes are marked per section.
 
-- Source read: `engine/facade.ts` (`stateHash`, `snapshot`, `finalizeRun`), `core/canonical.ts`, `persistence/snapshot-storage.ts`, `persistence/run-store.ts` (`commitPhaseImpl`, `appendDayLogImpl`, `appendTranscriptEntriesImpl`), `persistence/migrations.ts`, `persistence/archive.ts`, `season/manifests.ts`, `engine/observe.ts`, `providers/prompt.ts`, `runner/observability.ts`.
-- Runtime: `bun /tmp/opencode/probe50b.ts` on seed 1.
-  - Same-state re-commit reused the snapshot id and day-log id; in-place mutation created a second snapshot row with a distinct hash.
-  - Read-back of the inconsistent mutated state threw `PersistedDataError: INVALID_PERSISTED_DATA`.
-  - `cachedObservation` returned the stale view after in-place mutation.
-  - Two fresh seed-1 runs matched at open and after one day; snapshot hash matched `stateHash`.
-- Runtime: `FARMBENCH_VERIFY_CACHE=1 bun -e ...` - `canonicalHashCached` threw `CanonicalCacheMutationError` after in-place mutation.
-- Docs read: `lat.md/persistence.md`, `lat.md/provenance-integrity.md`, `lat.md/runner-internals.md`, `lat.md/design-decisions.md` (relevant sections), root `README.md`.
+## Source symbol anchors (`source-verified`)
 
-## Not verified
+| Anchor | File | Symbol present | Exported | Line | Role in prompt |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/facade.ts#stateHash` | yes | yes | yes | 447 | Uncached canonical digest of current state |
+| `src/farmbench/core/canonical.ts#canonicalHashCached` | yes | yes | yes | 81 | Identity-keyed subtree-cache digest |
+| `src/farmbench/persistence/archive.ts#verifyRunArchive` | yes | yes | yes | 253 | Rebuilds archive tree and compares canonical hash |
+| `src/farmbench/season/manifests.ts#sealManifestContentHashes` | yes | yes | yes | 111 | Sorts attempts by `runId` and seals content hashes |
 
-- Archive write/verify and manifest sealing were **source-verified only**; no archive was built at runtime (cost outside the cheap-probe budget).
-- Full-year replay determinism and the replay CLI were **not re-probed**; only two fresh one-day runs were compared.
-- The `--seed 1` play loop was not needed for this prompt beyond the direct facade probes.
+Supporting symbols inspected:
+
+- `src/farmbench/core/canonical.ts#canonicalStringifyCached` (line 40), `#isCacheVerificationEnabled` (29),
+  `#CanonicalCacheMutationError` (19), `encode` cache-hit verification block (approx. 165-173).
+- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (62), `#parseSnapshotRow` (354),
+  `#parseHashedRow` (264), `#persistLedgerAndEvents`.
+- `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (1408), `#appendDayLogImpl` (1444).
+- `src/farmbench/persistence/migrations.ts` v10 index definitions (193-199).
+- `src/farmbench/engine/observe.ts#cachedObservation` (1067), `#observationCacheKey` (1028),
+  `OBSERVATION_CACHE` (1024).
+- `src/farmbench/runner/observability.ts#applyAgentObservability` (434) — stateless projector, no cache.
+- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (336),
+  `LAST_PROJECTED_OBSERVATION` (319).
+- `src/farmbench/engine/facade.ts#navSnapshot` (409), `NAV_CACHE` (44), `finalizeRun` (88).
+- `src/farmbench/validity/state-identity.ts#stateIdentity` (32).
+
+## Cited source files (`source-verified`)
+
+- `src/farmbench/core/canonical.ts` — present
+- `src/farmbench/engine/facade.ts` — present
+- `src/farmbench/persistence/archive.ts` — present
+- `src/farmbench/persistence/run-store.ts` — present
+- `src/farmbench/persistence/snapshot-storage.ts` — present
+- `src/farmbench/runner/observability.ts` — present
+- `src/farmbench/season/manifests.ts` — present
+- `src/farmbench/persistence/migrations.ts`, `src/farmbench/engine/observe.ts`,
+  `src/farmbench/runner/dispatcher-transcript.ts`, `src/farmbench/validity/state-identity.ts` — present
+
+## lat.md references (`doc-verified`)
+
+| Reference | Resolved | Statement matched to source |
+|---|---|---|
+| `lat.md/persistence.md#Canonical state and persistence` | yes | `stateHash` → `canonicalHash`; `canonicalHashCached` is `@intentional-unwired`; snapshot dedupe by `(run_id, tick, state_hash)` in `writeSnapshotImpl` |
+| `lat.md/provenance-integrity.md#Canonical hashing` | yes | cache correctness requires immutability; `FARMBENCH_VERIFY_CACHE=1` re-encodes and throws `CanonicalCacheMutationError`; `finalizeRun` freezes state under the flag |
+| `lat.md/provenance-integrity.md#Snapshot integrity` | yes | snapshots store and re-verify a hash on read; `parseSnapshotRow` raises `STATE_HASH_MISMATCH` / `INVALID_PERSISTED_DATA` |
+| `lat.md/runner-internals.md#Observation and result caching` | yes | `cachedObservation` is a state-identity `WeakMap` with FIFO eviction at 16; new state object ⇒ new entry |
+| `lat.md/persistence.md#Run store` | yes | `commitPhase` writes day log, snapshot, transcript and grid rows in one transaction; retries dedupe |
+| `lat.md/simulation.md#Phase clock` / `#Tick ordering` (supporting) | yes | 4 phases/day, 365 days, 1460 ticks, canonical system order |
+| `lat.md/design-decisions.md#Immutable state` / `#Determinism first` (supporting) | yes | identity-keyed caches assume immutable state replacement |
+| `lat.md/architecture.md#Run persistence and archival` (supporting) | yes | archive root over path-sorted entries; verify rebuilds and compares |
+
+## Runtime probe (`runtime-probed`)
+
+Run with Bun 1.5.0 against the workspace tree, seed `1`, no model provider, no writes to the repo:
+
+- `createRun({ seed: '1' })` twice ⇒ identical `stateHash`
+  `779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517`.
+- In-place mutation `finance.cashCents += 1` on the same state object:
+  - `stateHash` changed to `7262b8c3ca5a85499849829ecc90377ba6d33ab66d55806aebe013c8664ee7`;
+  - `canonicalHashCached` unchanged (stale) with `FARMBENCH_VERIFY_CACHE` unset;
+  - `canonicalStringifyCached` threw `CanonicalCacheMutationError` with the flag set;
+  - `cachedObservation(state)` returned the same object with the old `cashCents`
+    (`10000000`) while the state carried `10000001`;
+  - `snapshot(run)` recomputed a fresh `stateHash` but returned the stale `navCents`
+    (`22137700`).
+- With `FARMBENCH_VERIFY_CACHE=1`, `createRun` deep-froze `state` and `state.finance`;
+  an in-place write threw `TypeError`, and the cached hash still matched the frozen state.
+- `openRunStore` + `createRun` + two identical `commitPhase` calls at tick 5:
+  first and retry returned snapshot id `2`; `listSnapshots` had one row at tick 5 and
+  `listDayLogs` had one row.
+- SQLite catalogue: `idx_state_snapshot_dedup` is a plain index
+  (`CREATE INDEX ... ON state_snapshot (run_id, tick, state_hash)`), **not** unique.
+  A direct raw `INSERT` of the same row was accepted, leaving two rows at
+  `(run_id, tick, state_hash)`.
+- `createManagedRun` + deduplicated `commitPhase` + `writeRunManifest` +
+  `writeRunArchiveManifest`: `verifyRunManifest` and `verifyRunArchiveManifest` both
+  returned `true`.
+- `sealManifestContentHashes` is order-independent over the attempt array.
+- Replay: `readLatestSnapshot` restored a state whose `stateHash` equals the committed
+  state; a fresh `createRun({ seed: '1' })` reproduced the opening hash.
+- Session path: `createSession(run, undefined, { runId, store })` + `invokeTool(end_phase)`
+  returned `ok: true`, committed the post-tick state at the completed tick (`0`), and a
+  retry commit reused the existing snapshot so the tick-0 row count stayed `1`.
+
+## lat.md docs reviewed
+
+All top-level non-test docs were consumed for the world/clock/tool context; the decisive
+ones for this test are the five references above plus `simulation.md`, `state-model.md`,
+`state-seams.md`, `invariants.md`, `architecture.md`, `design-decisions.md`, `testing.md`,
+`persistence-formats.md`, `core-primitives.md`, `engine-support.md`, `tools.md`,
+`tool-domains.md`, `scheduler.md` and `README.md`. `lat.md/tests/**`, `lat.md/.cache/**`,
+and any `plans/` or `deferred/` subtrees were excluded as instructed.
+
+## Summary
+
+- Anchors checked: 4 (all resolve, all exported) — 0 missing.
+- Supporting symbols checked: 14 — 0 missing.
+- Cited source files checked: 12 — 0 missing.
+- lat.md references checked: 5 primary + 4 supporting — 0 unresolved.
+- Runtime probes: 8 scenarios executed; 6 passed as intended, 2 produced the hardening
+  findings F-01 and F-02.
+

@@ -1,60 +1,80 @@
-# Stage 1 — Orientation
+# 1. Orientation
 
-**Public tools:** `get_field_status` (`*`), `get_variety_ranking` (`*`), `get_market_offers`
-(`*`), plus `get_soil_report` / `get_soil_status` (stage 6).
+**Scope:** read soil class, compaction, stone load, lime status, water and field history
+(`get_field_status`, `*`), the registered ranking (`get_variety_ranking`, `*`) and destination prices
+(`get_market_offers`, `*`) before ordering seed.
 
-**Verdict:** **fully functional** (as a read). The agent can ground on soil class, compaction,
-stone, lime, water and field history, read the registered ranking, and read destination prices
-separately. The ranking read does **not** consume market destination — that combination is the
-agent's job (see VS-01).
+**Evidence baseline:** `source-verified` (plus one pure schema read); seed none; ruleset `realism_v1`;
+opening canonical `buildStartingState`; horizon 365 days. No dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `get_field_status` registered once, phase `*`, no prerequisite | source-verified | `src/farmbench/tools/registry/observability.ts#getFieldStatus` L495-502 |
-| Field status publishes soil class, stone load, compaction, field history | source-verified | `observability.ts` L600, L640, L648, L692, L1115 |
-| `get_variety_ranking` registered once, phase `*`, accepts crop + fieldId + assumptions | source-verified | `src/farmbench/tools/registry/observe.ts#observeToolEntries` L1583-1695 |
-| Ranking read applies field soil-class multiplier | source-verified | `observe.ts` L1599, L1620-1630, L1644-1650 |
-| `get_market_offers` registered once, phase `*`, separate from ranking | source-verified | `observe.ts` L1714-1767 |
-| Market offers derive spot/forward prices from market state + catalog, never caller price | source-verified | `observe.ts` L1722-1752 |
-| Registry builds duplicate-free catalog and provider-visible set | source-verified | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` L844-894, `#providerVisibleTools` L968-970 |
-| Availability filters by phase/domain/state; these three have none | source-verified | `registry.ts#availableToolsForState` L1054-1088 |
-| Observation assembles field decisions and normalised enabling hints with live callers | source-verified | `src/farmbench/engine/observe.ts#buildObservation` L4413; `observe-alerts.ts#fieldDecisionProjection` L3427; `#noticeEnablingTool` L4564; callers `observe.ts` L3517, `foundation.ts` L284, `observe-views.ts` L5186 |
+| Check | Exact symbol / tool | Evidence class | Result |
+|---|---|---|---|
+| Each orientation tool registered once, provider-visible | `TOOL_REGISTRY`, `providerVisibleTools`, `isAgentAdmitted` | source-verified | Pass — 1 entry each, phase `*`, no `available`/`prerequisite` |
+| Phase gate | `isToolAvailableInPhase`, `toolsForPhase` | source-verified | Pass — `*` admitted in M/A/E/N |
+| `get_field_status` exposes soil class/compaction/stone/lime/water/history | `observability.ts#getFieldStatus` (504) returns `soilClass`, `compaction`, `stoneLoad`, `limeStatus`, `soil.ph/texture`, `soilWaterMm`, `cropStand`, `gddAccrued`, `fieldWaterBudget` | source-verified | Pass |
+| `get_field_status` is field-scopable | schema (`field_id`, `field_ids`), `fieldList`, `pagingError` | runtime-probed (pure boundary read) + source | Pass |
+| `get_variety_ranking` callable with crop | handler reads `crop`/`cropId`/`crop_id` (`observe.ts:1713`) | source-verified | Handler pass; provider schema rejects bare `crop` (F-VS-01) |
+| `get_variety_ranking` accepts `remainingGdd` / `frostRisk` | handler 1715–1745 | runtime-probed (pure boundary read) | **Fail** — rejected as additional properties (F-VS-01) |
+| `get_variety_ranking` optional `fieldId` | handler 1719, schema `field_id`; `validateToolArgs` accepts `fieldId`/`field_id` | runtime-probed (pure boundary read) | Pass |
+| `get_market_offers` returns destination prices/buyers | `observe.ts:1832` handler builds `forwardOffers` from `marketPrice` + catalog channels + `specialtyContractDocs` | source-verified | Pass (no variety dimension) |
+| No market destination in ranking | handler has no destination argument; `rankVarieties` signature (255) | source-verified | Pass as documented (VS-01 open) |
+| Soil class enter ranking at tool layer only | `soilClassYieldMultiplier(field?.soilClass)` multiplied post-sort (1760) | source-verified | Pass |
 
 ## Complete trace
 
-- **Exposed.** `TOOL_BY_NAME` throws on duplicate registration at module load
-  (`registry.ts#findTool`/`TOOL_BY_NAME` construction); a direct grep over
-  `src/farmbench/tools/**/*.ts` finds exactly one `name: '...'` literal for each of the three
-  tools. All three are `phase: '*'` with no `available`/`prerequisite` predicate, so
-  `providerVisibleTools()` and `exportToolSchemas()` publish them (source-verified).
-- **Reachable.** `availableToolsForState` admits all phase-`*` tools at opening; no cash,
-  inventory, certification or enabling tool is required for a read. `get_variety_ranking`
-  `field_id` (`fieldId`) and `get_field_status` `field_id`/`field_ids` aliases are in the
-  provider-facing schema (`COMMON_TOOL_ARG_KEYS` includes `fieldId`, `field_id`, `field_ids`;
-  `input-schema-fallbacks.ts#fallbackArgKeysFor` L1401-1420) (source-verified).
-- **Executed.** `get_variety_ranking` validates crop id, finite non-negative `remainingGdd`,
-  `frostRisk` in `[0,1]`, and resolves `fieldId` with `UNKNOWN_ID` on mismatch (observe.ts
-  L1593-1630). It calls `rankVarietiesCanonical` with catalog, seed and day, then applies
-  `soilClassYieldMultiplier(field?.soilClass)` to every choice (L1632-1650). `get_market_offers`
-  builds `forwardOffers` from catalog crops with a base price and market state (L1724-1752).
-- **Effective.** These are read-only projections; the only state change is none. The ranking's
-  `expectedYieldFactor` changes with the field's soil class at the tool layer only; the
-  ordering of choices is unchanged because the multiplier is a single scalar applied after
-  `rankVarietiesCanonical` sorts (source-verified; see VS-01).
-- **Observable and recoverable.** Unknown crop yields `UNKNOWN_CROP` with reason; unknown field
-  yields `UNKNOWN_ID`; bad numeric assumptions yield `VALIDATION_ERROR` with named reason
-  (observe.ts L1600-1618, L1624-1630, L1651-1656). No destructive path exists.
-- **Settled and durable.** No ledger/NAV effect; no persisted decision. The absence of a
-  persisted ranking decision is the substance of VS-01 (source-verified).
-- **Repeatable and economical.** Reads are idempotent and free. Repeating with a different
-  `fieldId` returns a rescaled factor, not a different ordering (source-verified).
+### Public tool surface
 
-## Notes / limitations
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `get_field_status` | 1.5 / observe / `*` | generated read schema: `field_id`, `field_ids`, `include_zones`, `cursor`, `limit` (closed) | `observability.ts#getFieldStatus` (504) | `isAgentAdmitted`; no `available`/`prerequisite`; phase `*` |
+| `get_variety_ranking` | 70 / observe / `*` | generated read schema: `crop_id`, `field_id`, `variety_id`, `seed_lot_id`, cursor/limit — **missing `remainingGdd`, `frostRisk`, `crop`** | `observe.ts#observeToolEntries` entry (1702) | always; no `prerequisite` |
+| `get_market_offers` | 71 / observe / `*` | generated read schema: `crop_id`, cursor/limit | `observe.ts` entry (1832) | always |
+| `get_soil_report` | 20 / observe / `*` | generated read schema — **missing `field_id`** (F-VS-02) | `observe.ts` entry (976) | always |
+| `get_soil_status` | 1.8 / observe / `*` | generated read schema: `field_id` | `observability.ts#getSoilStatus` (2445), delegates to `get_soil_report` | always |
 
-- No runtime probe was performed; reachability above is static (registry predicates), not a
-  demonstrated dispatcher call.
-- `get_market_offers` has no crop filter argument; the agent reads all crops and selects. This
-  is not a blocker for the persona.
-- The ranking is advisory and marks `catalogVarietiesIncluded`; its output is not persisted.
+All are `readOnly` handlers, phase `*`, admitted by `isAgentAdmitted` (`placeholder !== true &&
+agentSafe !== false`), with no domain prerequisite. `availableToolsForState` therefore returns them
+in every phase/state.
+
+### Engine + observation
+
+- `get_field_status` reads persisted `FarmState.fields`: `soilClass`, `compaction`, `stoneLoad`,
+  `lime.status`, `soil.ph/texture/waterMm`, `cropStand` (stage, `varietyId`), `gddAccrued`,
+  `fieldWaterBudgetView`, `weedRiskView`. It also computes `waterFilledPoreSpace` and
+  `soilTrafficabilityReason` from `field.soil`.
+- `get_variety_ranking` calls `rankVarietiesCanonical` (`engine/varieties.ts:336`), which merges
+  `VARIETIES` (engine) and `rankCatalogVarieties` (catalog) by id, then multiplies each
+  `expectedYieldFactor` by `soilClassYieldMultiplier(field?.soilClass)`; `remainingSeasonGddForDay`
+  and `seededFrostRiskForDay` supply the defaults.
+- `get_market_offers` is a pure projection over `state.market` and catalog channels; it adds
+  `forwardOffers`, `buyers`, `deliverySlotsByBuyer`, and `specialtyContractDocs`. It does not
+  mutate state and carries no variety-specific quote.
+
+### Persisted state / invariants
+
+- Reads are pure (`state` returned unchanged). `assertStateInvariants` is invoked by
+  `runner/dispatcher.ts` after mutable calls and at snapshot storage; field/cropStand shapes it
+  validates include `varietyId`.
+- `get_variety_ranking` returns `UNKNOWN_CROP` when neither engine nor catalog knows the crop, and
+  `UNKNOWN_ID` for an unknown `fieldId` (`observe.ts:1727`), so the failure is specific.
+
+### Observation / alert
+
+- Field-level orientation is primary via the read tools; `buildObservation` projects fields
+  (`observe.ts#buildObservation`) including `cropStand.varietyId` and `fieldDecisionProjection`
+  (`observe-alerts.ts:3856`, which includes `limeStaleStatus` and decision fields).
+- No observation alert is raised for a missing variety choice or a stale ranking; the ranking is a
+  read-only aid.
+
+### Ledger / NAV
+
+Read-only: no ledger entry, no cash movement, no NAV change.
+
+## Stage verdict
+
+**Functional in source** for reading the field/SOIL inputs, with the `get_variety_ranking`
+blast-radius defects **F-VS-01** (explicit `remainingGdd`/`frostRisk` and bare `crop` rejected by the
+exported schema) and **F-VS-02** (`get_soil_report` cannot be field-scoped; use the `get_soil_status`
+alias). Runtime behaviour was not re-probed.

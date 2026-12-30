@@ -1,36 +1,47 @@
-# Stage 4 — Weather and climate: good and bad (oats)
+# Stage 04 — Weather and climate: good and bad
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_field_status` publishes field weather, frost/hail/drought/heat damage, flowering projection and water-stress Ky diagnostics; `get_observation` carries the forecast band. | `observability.ts#getFieldStatus` ~700–950; `observe-alerts.ts#publishedForecastBand`; `weather.ts#weatherForStateRead` | source-verified |
-| Reachable | Daily weather is seeded per day; forecasts are bounded p10/p50/p90, not free draws; field-local hail/drift derived from field id. | `weather.ts#dailyWeather` (419), `#forecastWeatherWithConfidence`, `#fieldWeather`, `#fieldLocationFromId` | source-verified |
-| Executed | GDD is Celsius; `gddForDay` uses min/max temperatures against base 4.4 and upper 29; Fahrenheit **degree-days** use ×1.8 with no ±32. | `phenology.ts#gddForDay` (508); `core/units.ts#fahrenheitDaysToCelsiusDays`, `#GDD_FAHRENHEIT_PER_CELSIUS_DAY=1.8` | source-verified |
-| Effective | `cropCoefficient`/`CROP_COEFFICIENT_STAGE_BANDS` (new exports) drive ET; `etWaterQualityFactor` and `waterStressKyDiagnostics` are live in observation/views/tools; counterfactual helper consumed by `etWaterQualityFactor`. | `weather.ts#cropCoefficient` (1737), `#CROP_COEFFICIENT_STAGE_BANDS` (1728), `#dailyWeather`, `#weatherYearFor` (1707); `agronomy.ts#etWaterQualityFactor` (1946 call), `#waterStressKyDiagnostics` (205), `#etWaterQualityCounterfactual` | source-verified |
-| Effective | Small-grain Ky applies with drought sensitivity at boot–anthesis (`overall 1.0`, `boot_anthesis 1.3`); oats maps to `small_grain` and is consumed by `etDeficitYieldFactor` in the live agronomy pass. | `yield.ts#WATER_STRESS_KY` (199–202), `#waterStressCropIdFor` (244), `#waterStressStageFor` (253), `#etDeficitYieldFactor` (312); `agronomy.ts` 246/252 | source-verified |
-| Effective | Bad seasons priced: crusting, waterlogging, boot–anthesis drought, flowering heat, hail/frost kills, and a cool-wet mould-risk storage driver. `floweringHeatYieldFactor`, `crustingEmergenceLossFraction`, `replantTriggered`, `frostKillFactor` are live. | `timing-curves.ts#floweringHeatYieldFactor` (678), `#crustingEmergenceLossFraction` (450), `#replantTriggered` (559), `#frostKillFactor`; `crop-kill-gates.ts#evaluateCropKillGates`; `drying.ts#mycotoxinRiskIndex` (32 lb/bu factor) | source-verified |
-| Effective | Early Mar 20 window gated by 4 °C soil temperature (early but not frozen); frost events reach `frostKillFactor` via the shared kill verdict. | `timing-curves.ts#PLANTING_SLOPES.oats.minSoilTempC=4`, `#calibratedPlantingSoilTempGate`; `crop-kill-gates.ts#evaluateCropKillGates`; `water-rights.ts#frostPlantingGate` | source-verified |
-| Effective | `predictedFloweringDayFor` publishes a date (advisory, fixed-rate) that the agent can plan around; stored on the stand and published by field status. | `phenology.ts#predictedFloweringDayFor` (22, called 88/467/755); `observability.ts` 713–722 | source-verified |
-| Settled | Daily weather truth is stream-addressed by seed/day so replay is deterministic; no caller can forge a forecast into settlement. | `core/rng.ts#RNG_STREAMS`; `weather.ts#weatherForStateRead`; `observe.ts#ObservationBasis` advisory labels | source-verified |
+Celsius GDD basis 4.4 / cap 29 / 1,100 with no vernalization; GDD F→C scaling of 1.8
+with no 32 offset; `predictedFloweringDayFor`; small-grain Ky at boot–anthesis; drought,
+crusting/replant, flowering heat, hail, frost and disease; soil-temperature planting gate;
+mould risk in a cool wet harvest.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| GDD Celsius base 4.4/upper 29, no vernalization | source-verified | `oats.json`, `phenology.ts#gddForDay` |
-| °F degree-days ×1.8, never ±32 | source-verified | `units.ts#fahrenheitDaysToCelsiusDays` |
-| small-grain boot–anthesis Ky live | source-verified | `yield.ts#WATER_STRESS_KY`, `agronomy.ts` |
-| crusting/frost/heat/hail/drought reachable | source-verified | `timing-curves.ts`, `crop-kill-gates.ts` |
-| mould-risk storage driver real (32 lb/bu coefficient) | source-verified | `drying.ts#mycotoxinCoefficientForProfile` |
-| flowering date observable | source-verified | `phenology.ts#predictedFloweringDayFor`, `observability.ts` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| GDD accumulation | agronomy tick | every stand | `gddForDay(base 4.4, upper 29)`; `advanceCropStandTick` | `cropStand.gddAccrued`, `qualityHistory` | `get_field_status` | `engine/phenology.ts#gddForDay`, `advanceCropStandTick` | source-verified | Pass |
+| F→C degree-day scaling | units | — | `fahrenheitDaysToCelsiusDays` × 1/1.8; no ±32 | — | — | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY` | source-verified | Pass |
+| Flowering forecast | `get_field_status` | read-only | `predictedFloweringDayFor` on stand creation | `cropStand.predictedFloweringDay` | field status | `engine/phenology.ts#predictedFloweringDayFor` | source-verified | Pass — advisory, grounded in GDD target |
+| Drought Ky | agronomy/yield | — | `WATER_STRESS_KY.small_grain` + `waterStressStageFor` → `boot_anthesis` 1.3; `etDeficitYieldFactor` | daily quality | `waterStressKyDiagnostics` / `etWaterQualityFactor` | `engine/yield.ts#WATER_STRESS_KY`, `agronomy.ts#waterStressKyDiagnostics` | source-verified | Pass |
+| Crusting / replant | agronomy | per-field | `crustingEmergenceLossFraction`, `replantTriggered`, `replantRecommended` | stand `crustLossPct`, `replantRecommended` | `get_field_status` / alerts | `engine/crop-zones.ts:2023`, `agronomy.ts:1644` | source-verified | Pass |
+| Flowering heat | kill gates | agronomy/harvest | `floweringHeatYieldFactor` in `crop-kill-gates.ts` | daily quality / kill | field status | `engine/timing-curves.ts#floweringHeatYieldFactor` | source-verified | Pass |
+| Frost | kill gates | agronomy | `FROST_CROP_HARDINESS_C.oats = -5`; `frostKillFactor` | stand kill/failure | field status / alerts | `engine/weather.ts#FROST_CROP_HARDINESS_C`, `crop-kill-gates.ts` | source-verified | Pass |
+| Hail | field weather | per-field | `hailDamageForField` / `hailSwathIntensity` | daily quality | field status | `engine/weather.ts#hailDamageForField` | source-verified | Pass |
+| Disease | `scout_field` / spray | `PEST_PROFILES` lookup | no oats profile → no disease pressure and no scouting gate | — | — | `engine/pests.ts#PEST_PROFILES`, `field-work-resistance.ts#sprayThresholdBlock` | source-verified | **Defect F-03** |
+| Soil-temp gate | `plant_field` | planting phases | `soilTemperatureGate`/`calibratedPlantingSoilTempGate`; `COLD_SEEDBED_ZERO_YIELD` only at zero germination | stand seed quality | warning + order data | `registry-work-order-planting.ts#plantingSeedbedAssessment` | source-verified | Pass — warns early, blocks frozen |
+| Mould note vs storage risk | `manage_storage` / Night | grain lot | `mycotoxinCoefficientForProfile` raises oats mould risk (32 lb/bu, 12–13%) | lot `mycotoxinRiskIndex` | `siloHeatingRisk`, `mycotoxinRiskIndex` | `engine/drying.ts#mycotoxinCoefficientForProfile`, `mycotoxinRiskIndex` | source-verified | Pass |
 
-## Notes
+## End-to-end trace
 
-`waterStressFactor` and `lodgingLossFactor` remain advisory legacy calculators with no
-production caller (they cite `ADVISORY_LOSS_FACTOR_LABELS`); the live paths are
-`WATER_STRESS_KY`/`etDeficitYieldFactor` and `lodgingStressFactor`. This is documented,
-not an oat defect.
+1. **Exposed** — weather reaches agents through the field status, forecast band and
+   `get_extreme_outlook`; disease/scouting is exposed via `scout_field`.
+2. **Reachable** — the agent reads forecast and GDD-driven stage before planting and
+   before harvest; a frozen seedbed is rejected with a specific code.
+3. **Executed** — the agronomy system advances the stand each tick using `gddForDay`
+   and stage gates; kill gates run in `crop-kill-gates.ts`.
+4. **Effective** — GDD base 4.4 makes oats viable on cool sites; drought at flowering
+   hits boot–anthesis Ky 1.3; flowering heat, frost and hail reduce yield; the oats
+   low-test-weight profile raises the mould coefficient in storage.
+5. **Observable** — `get_field_status` publishes stage, GDD, predicted flowering,
+   water/nitrogen stress and weather outlook; alerts name `scout_field` where applicable.
+6. **Settled/durable** — daily quality and GDD history persist across ticks; harvest
+   settlement reads the accumulated quality product.
+7. **Repeatable** — the per-day stand advance and quality fold re-run each season.
+
+## Assessment
+
+Source-verified, except the small-grain disease path is missing for oats (F-03). The
+cool-season GDD base, frost hardiness, crusting/replant and mould coefficient are all
+live rather than documentation-only.

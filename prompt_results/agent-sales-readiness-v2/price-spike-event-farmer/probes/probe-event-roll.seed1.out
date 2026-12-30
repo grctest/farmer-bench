@@ -1,0 +1,89 @@
+{
+  "annualProbability": 0.2,
+  "ticksPerYear": 1460,
+  "pTick": 0.0001528263697058163,
+  "seed1Years0to2FirstHit": null,
+  "seed1Year0FirstHit": null,
+  "firstHitsInSeeds1to40": [
+    {
+      "seed": "7",
+      "yearIndex": 0,
+      "day": 24,
+      "phase": "night",
+      "draw": 0.0000021390941700172306,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "9",
+      "yearIndex": 0,
+      "day": 118,
+      "phase": "night",
+      "draw": 0.00001547346765085056,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "13",
+      "yearIndex": 0,
+      "day": 216,
+      "phase": "afternoon",
+      "draw": 0.00012515287093306515,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "16",
+      "yearIndex": 0,
+      "day": 100,
+      "phase": "evening",
+      "draw": 0.000011371104807089694,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "19",
+      "yearIndex": 0,
+      "day": 238,
+      "phase": "night",
+      "draw": 0.00010837301877064665,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "24",
+      "yearIndex": 0,
+      "day": 99,
+      "phase": "night",
+      "draw": 0.000002472460618685446,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "32",
+      "yearIndex": 0,
+      "day": 221,
+      "phase": "night",
+      "draw": 0.0000689149582671078,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "35",
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "draw": 0.00006367205136903475,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "36",
+      "yearIndex": 0,
+      "day": 95,
+      "phase": "evening",
+      "draw": 0.0000893507239748681,
+      "pTick": 0.0001528263697058163
+    },
+    {
+      "seed": "37",
+      "yearIndex": 0,
+      "day": 242,
+      "phase": "evening",
+      "draw": 0.00012168150981861636,
+      "pTick": 0.0001528263697058163
+    }
+  ]
+}

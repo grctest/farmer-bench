@@ -1,49 +1,66 @@
-# Broiler (`broiler`) - entity readiness audit
+# The broiler grower — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/animals-02-broiler.md`
-- Ruleset read: `realism_v1`, livestock detail `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`)
-- Opening scenario reasoned about: canonical opening (herd `H-001`, 60 layers, 10,000,000 cash cents, 40 leased acres), no broiler present at open (`src/farmbench/engine/scenario.ts#buildStartingState`)
-- Fixed seed recorded for arithmetic only: `farmbench` (the seed helpers default to). **No run was executed**, so nothing here is a fixed-seed result.
-- Horizon: 365 days / 1,460 ticks, four phases per day.
-- Evidence basis: source-first read of the broiler path in current `src/`, the non-test `lat.md/` design docs, root `README.md` and `CHANGELOG.md`, and the shipped catalog JSON. No `bun test`, no check chain, no live provider, no dispatcher probe. Nothing in this report is **runtime-probed**.
-- Evidence classes used: **source-verified** (current code), **committed-artifact** (catalog JSON, lat.md, CHANGELOG), **historical** (prior reports). Runtime behaviour is explicitly *not re-probed* everywhere.
+Static, source-first audit for `prompts/plan-prompt/animals-02-broiler.md`, re-derived from the current tree on 2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: partially functional.** Identity, batch bounds, catalog prices, phased ration gating, age-driven growth and the 63-day curve, the 21-day hatchery seam, state-derived meat-chicken grading, the unified sale gate and the HPAI constants are all live at source. The core loop is undermined by one year-end observation fault, a brooder chore that harms properly managed chicks, a hatchery placement path that bypasses the species cap, and an HPAI catastrophe chain that is bypassable and not self-triggering.
-- **Economic viability: not established (and source arithmetic is unfavourable on the processor path).** No fixed-seed broiler year was run. Source-derived arithmetic at catalog prices shows the graded processor outlet pays about 722 cents/head at grade A against about 713-717 cents/head of chick+feed cost, while the live/cull outlet and the `process_livestock` lot pay about 1,003-1,005 cents/head for the same bird. Profitability therefore depends on which outlet is used, not on the husbandry, and the processor path is roughly break-even before mortality. No committed reference artifact was regenerated or re-read as current proof.
+**Partially functional** — the end-to-end broiler loop (catalog identity → 300–2,500-head placement → brooder/pen housing → phased starter/grower/finisher ration → 21-day hatchery seam → 63-day grow-out → health, withdrawal and HPAI → state-derived carcass grade → live/processing sale → manure → invariants) is present, reachable and wired to live callers. Several material gaps remain, most importantly an unrealised NAV markup on a growing batch that contradicts the `live_sale_only` contract.
 
-## Finding counts
+- **Technical support:** `source-verified` at symbol/caller level for all 12 stages; no fixed-seed dispatcher probe was run, so runtime success is not asserted.
+- **Economic result:** not probed. Source-derived arithmetic at catalog list prices (see [stage-12](stage-12-profit-invariants.md)) suggests roughly break-even to negative per bird before labour/water, so batch profitability is **not established**.
 
-| Severity | Count |
+## Evidence summary
+
+| Check | Result |
 |---|---|
-| Critical | 1 |
-| High | 7 |
-| Medium | 7 |
-| Low | 11 |
+| Prompt anchor symbols resolved | 33 / 33 |
+| Prompt anchor files resolved | 26 / 26 |
+| `lat.md` references resolved | 17 / 17 |
+| Broiler catalog row loaded by `parseAnimalCatalog` | yes (id `broiler`, name `Broiler`) |
+| Batch range enforced on buy | 300–2,500 (`BATCH_BELOW_MINIMUM`, `HOUSING_CAP_EXCEEDED`) |
+| `live_sale_only` honoured in NAV | **no** — growing batch is marked to a live quote (finding F-01) |
+| Runtime probe executed | no (not authorized) |
+| Evidence classes used | `source-verified` only |
 
-Full register with fixes and regression scenarios: `findings-and-fixes.md`. IDs `BR-nn` continue the prior broiler register (see `prompt_results/consequences/animals/05-broilers`); every one was re-derived from current source before being kept, and prior reports are treated as historical only.
+## Findings at a glance
 
-## Stage index
+| Id | Severity | Finding |
+|---|---|---|
+| F-01 | High | Growing broiler herds accrue NAV via `herdConditionCents` before any sale |
+| F-02 | Medium | No forward heat-window alert for broilers in `buildObservation` |
+| F-03 | Medium | No species-specific heat sensitivity; broilers share cattle 32 °C / 35 °C bands |
+| F-04 | Medium | `plans/05-livestock.md` still states 0–14/14–28/28–63 phase boundaries vs engine 21/42 |
+| F-05 | Medium | Unweighed day-old broiler live quote falls back to the 2 kg cull default and a 10-month late dock |
+| F-06 | Low | `cullPriceCurve` ignores broiler `ready`/`not_ready` cull classes |
+| F-07 | Low | `rationSwitchPenalty` costs health only, not gain |
+| F-08 | Low | No brooder→pen stage split; housing is one occupancy pool plus `brooderTempC` |
+| F-09 | Low | Chore Night caller is `advanceSpeciesChoresNight`, not `advanceHerdDetail` |
+| F-10 | Low | Broiler chores are agent-triggered only; no scheduler/worker binding |
+| F-11 | Low | Live-head outlet omits the 5% late-sale dock that the processing outlets apply |
+| F-12 | Low | Source-derived margin at list prices is near zero/negative; economic viability unproven |
 
-| # | Document | Stage | Verdict |
-|---|---|---|---|
-| 1 | `stage-01-identity-acquisition.md` | Identity, catalog and acquisition | fully functional |
-| 2 | `stage-02-housing-siting.md` | Housing and siting (best/worst) | partially functional |
-| 3 | `stage-03-ration-nutrition.md` | Ration and nutrition (good/bad) | partially functional |
-| 4 | `stage-04-weather-thermal.md` | Weather and thermal conditions | partially functional |
-| 5 | `stage-05-health-biosecurity.md` | Health and biosecurity | partially functional |
-| 6 | `stage-06-breeding-lifecycle.md` | Breeding and lifecycle timing | partially functional |
-| 7 | `stage-07-daily-chores.md` | Daily management chores | partially functional |
-| 8 | `stage-08-products-grading.md` | Products and quality grading | partially functional |
-| 9 | `stage-09-sell-cull.md` | When to sell and price by quality | partially functional |
-| 10 | `stage-10-manure.md` | Byproducts and manure | fully functional |
-| 11 | `stage-11-death-disposal.md` | Death, disposal and disease failure | partially functional |
-| 12 | `stage-12-profit-invariants.md` | Profit, invariants and repeatability | not verifiable (no run authorized); invariants read source-clean |
+Full detail, exact file/symbol fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## The 3 findings that matter most
+## Report contents
 
-1. **BR-16 (Critical)** - the broiler heat-window alert probes `clock.day + offset` up to day 366+, and `dailyWeather` throws above 365, so an observation read on days 363-365 with a live broiler is classified as a HARNESS_ERROR.
-2. **BR-10 (High)** - the same 3.5 kg bird is worth ~722c at `send_to_processing` (72% dressing) but ~1,003-1,005c through `process_livestock`/live cull (full live lb at the meat price); the outlets disagree by ~39%.
-3. **BR-01 (High)** - `check_brooder` writes `max(20, 33 - age)`, which `assessBrooder` calls cold from about day 6, applying 3 health and 2% of the *whole flock* as mortality per night while the stamp is fresh.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-housing-siting.md](stage-02-housing-siting.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-thermal.md](stage-04-weather-thermal.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-sell-cull.md](stage-09-sell-cull.md)
+- [stage-10-manure.md](stage-10-manure.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
+
+## Method
+
+- Scope: the single `broiler` animal and the systems a broiler batch depends on. Layers, other livestock, crops, bees, orchard and processing lines were read only where a broiler action calls them.
+- Evidence classes: `source-verified` for every claim in this pass. No `runtime-probed` claim is made; prior reports were read only to seed candidate probes, never to establish current status.
+- Source anchors were checked for file presence, export status, definition and live callers across `src/`.
+- Runtime: `bun test`, the full check chain and live model providers were not run.

@@ -1,36 +1,34 @@
-# Stage 8 - Interaction with fields, herds, machines and staff
+# Stage 8 — Interaction with fields, herds, machines and staff
 
-**Gate:** the booking consumes a real `fieldId` and phase M/A/E; the enabling `plant_field` changes only that field's stand state; hired crew-days substitute for an unavailable owned planter/operator without double-counting labour; a preceding crop's rotation memory and seed inventory are respected; the service stays distinct from `drill`, `till`, `tiling` and `combine_harvest`.
+Evidence class for this stage: **source-verified** only.
 
-**Basis:** seed `farmbench`, ruleset `realism_v1`, canonical `standard` opening, 365 days / 1,460 ticks. Source-only; runtime not re-probed.
+## Verdict
+
+**Partially functional.** The booking is field-scoped, the stand effect touches only the booked field, rotation memory and seed inventory are respected, and `plant` is distinct from `drill`/`till`/`tiling`/`combine_harvest`. However, hired crew-days do **not** substitute for an unavailable owned planter or operator (F-01), and the zoned booking alias is dropped (F-02).
 
 ## Evidence matrix
 
-| # | Claim | Evidence (current source) | Class |
-|---|---|---|---|
-| 8.1 | The booking names a real field | `state.fields.find(...)` before booking (`hire-contractor.ts:285-288`); `assertScheduledItems` requires `supplierId` to be a real field (`src/farmbench/engine/state/invariants-extra.ts:753-775`) | source-verified |
-| 8.2 | The booking is M/A/E | `hire-contractor.ts:205`; dispatcher clock gate | source-verified |
-| 8.3 | `plant_field` writes only that field's stand (plus its own seed/ledger consequences) | `applyPlantCompletion` maps the one `field` index (`src/farmbench/engine/crop-completion.ts:784-1163`); zoned path fans out only zones of the requested field (`src/farmbench/engine/zone-fanout.ts`) | source-verified |
-| 8.4 | **Hired crew-days do not substitute for an owned planter** | `bindRunnableCropWorkOrder` iterates only `state.machinery.machines` and owner/employed hands (`src/farmbench/tools/registry-work-order-zones.ts:274-526`); no contractor booking is read; `maybeActivateCropWorkOrder` is called with `requireRunnable: true` (`registry-work-order-planting.ts:1661-1663`; `registry-work-orders.ts:2656-2686`) | source-verified (finding CP-01) |
-| 8.5 | **Labour is double-counted when a planter exists** | The plant order binds the farm's planter and operator and posts fuel/wear/wages through the scheduler; Night then charges the full contractor rate for the same planting (`coop-system.ts:1414-1454`) | source-verified (finding CP-02) |
-| 8.6 | Rotation memory is respected | `collectPlantingWarnings`/rotation verdict and quality are computed from `field.fieldHistory` inside `createPlantingWorkOrder` (`registry-work-order-planting.ts:1493-1541`); `applyPlantCompletion` folds rotation/history into fitness (`crop-completion.ts:845-857`); a booking does not bypass them | source-verified |
-| 8.7 | Seed inventory is respected | `requireSeedInventoryForPlantOrder` (`registry-work-order-planting.ts:1615-1617`); no booking path waives it | source-verified |
-| 8.8 | The service is distinct from the other contractor services | Separate ids, pools, base rates and peaks in `CONTRACTOR_SERVICE_IDS`/`BASE_POOL_CREW_DAYS`/`PEAK_WEEK` (`contractor-capacity.ts:27-120`); `plant` and `drill` are separate pool keys (30 vs 20) even though both enable `plant_field` | source-verified |
-| 8.9 | The plant booking's written window is the only thing tying it to the field work | `contractorBookingForPlanting` matches `item.supplierId === fieldId` and the window (`registry-work-order-planting.ts:276-315`) | source-verified |
+| Check | Reality in current source | Basis |
+|---|---|---|
+| Booking consumes a real `fieldId` | `UNKNOWN_FIELD` (`hire-contractor.ts:312-315`); booking `supplierId` is the field id; invariant requires the field to exist (`invariants-extra.ts:835-846`) | source-verified |
+| Phase gate M/A/E | `hire_contractor.phase = 'M/A/E'`; `plant_field.phase = '*'` (allowed, since planting work is scheduled) | source-verified |
+| Stand effect only on that field | `applyPlantCompletion` receives the order's `fieldId` and rewrites only that field; `contractorBookingFieldEffect` keys on `item.supplierId` and returns `state` for plant/drill (no extra stand) | source-verified |
+| Hired crew substitutes for owned planter | **No.** `plant_field` → `bindRunnableCropWorkOrder` only uses `state.machinery.machines` and owner/hired operators; `activateOperationWorkOrder` returns `UNKNOWN_ID` for `'CONTRACTOR'`. No booking→machine mapping exists (`registry-work-order-zones.ts:284-400`; `registry-work-order-activation.ts:238-244`). | source-verified (F-01, Critical) |
+| Hired crew substitutes for operator | **No.** `activateOperationWorkOrder` requires `operatorId === 'W-owner'` or an employed worker (`:331-343`); the booking does not create or bind one. | source-verified (F-01) |
+| No double-counting of labour | when a farm *does* own a planter, the contractor booking does not consume owned machine wear/fuel (contractor immediate path sets `machineId: null`) — but the plant work order still charges the owned operator's hours and wear, so the same planting can be paid for twice (contractor fee **and** owned machine wear on the bound planter). | source-verified |
+| Rotation memory respected | `plantingRotationQuality`, `rotationPolicy: 'strict'` → `ROTATION_REJECTED`; `fieldHistory` reads; `TENDER_CLEANOUT_REQUIRED` guard on crop switch (`registry-work-order-planting.ts:1214-1231`, `1530-1575`) | source-verified |
+| Seeds respected | seed lots resolved from `state.inventory`; `requireSeedInventoryForPlantOrder`; non-licensed trait lot → `LICENSE_REQUIRED`; untested saved seed warns; refuge policy gate (`:1161-1211`, `1675-1710`) | source-verified |
+| Distinct from `drill` | separate ids, base 3200 vs 2800, pool 30 vs 20; `CONTRACTOR_SERVICE_FOR_OPERATION` maps `plant`→`plant` only | source-verified |
+| Distinct from `till`/`tiling`/`combine_harvest` | separate services and separate field-effect branches (`hire-contractor.ts:1411-1428` op map; `coop-system.ts:1052-1130`) | source-verified |
+| Herds untouched | `plant` code never mutates `state.livestock`; no grazing interaction except the pasture-occupancy gate (`FIELD_OCCUPIED` → `manage_pasture`, `registry-work-order-planting.ts:715-724`) | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool / action / schema:** `hire_contractor { service:'plant', fieldId, startDay }`; `plant_field { fieldId, cropId, seedUnits, bookingId }`.
-- **Registration / availability predicate:** machinery group (M/A/E, external labour) and field_work group (`'*'`).
-- **Handler:** `hireContractorToolEntry.invoke`; `createPlantingWorkOrder`.
-- **Engine mutation:** scheduled booking; plant work order; seed drawdown; `CropStand`.
-- **Scheduler / Night caller:** scheduler binds owned machine/operator; Night settles the booking.
-- **Persisted state / invariants:** `scheduled`, `workOrders`, `fields[].cropStand`, inventory; `assertScheduledItems`, `assertCropStands`, `assertWorkOrders`.
-- **Observation / alert:** booking row (`observe-views.ts:5431-5505`); field stand and planting window; plant booking alert.
-- **Ledger / NAV settlement:** seed expense at plant; contractor cost at Night.
-- **Exact source symbols:** `bindRunnableCropWorkOrder`, `maybeActivateCropWorkOrder`, `activateCropWorkOrderCore`, `createPlantingWorkOrder`, `contractorBookingForPlanting`, `applyPlantCompletion`.
-- **Evidence class:** source-verified.
+- Field: booked via `hire_contractor` (`supplierId`), consumed on `plant_field` (`contractorBookingForPlanting`), completed into `fields[].cropStand` (`applyPlantCompletion`).
+- Machine/operator: `registry-work-order-activation.ts` / `registry-work-order-zones.ts` — owner fleet and labour only.
+- Seed: `input-market.ts` `requireSeedInventoryForPlantOrder` / `consumeSeedInventoryForPlantOrder`; persisted drawdown plus `inputMarketSeedConsumption.workOrderIds` idempotency.
+- Rotation: `plantingRotationQuality` + strict rotation policy.
 
-## Assessment
+## Consequence
 
-**Fail.** Field binding, phase, rotation memory, seed inventory and service distinctness are correct. The machine/operator requirement is not: the booking is not a resource for `plant_field`, so hired crew-days do not substitute for an unavailable planter/operator. On the no-planter persona the plant queues forever (or is refused), and on a farm that owns a planter both the owned crew and the contractor fee are charged for one planting. This is the same root cause as CP-01 with its economic consequence CP-02.
+The service is distinct and field-safe, but the "do not own a planter" premise fails: the contractor is never bound as the working machine, so the planted acres are transformed by the owned equipment, not by the hired crew.

@@ -1,50 +1,42 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Evidence class: **source-verified**. Runtime not probed.
+**Evidence class: source-verified.**
 
-## Trace
+## Recovery actions and cost validity
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_sprayer` clean/rinsate/notify/inventory (93.1); `calibrate_equipment` (69); `repair_machine` (46); `manage_shop`; `lay_up_machine` (72.8); `unlay_machine` / `draw_machine_from_layup`; `hire_contractor` (72); `buy_machine`/`lease_machine`; `sell_machine` (45); `pledge_collateral` (21.8) |
-| Registration/availability predicate | `availableToolsForState`; `manage_sprayer clean/rinsate` needs the machine registered; repair needs a delivered, owned machine; calibration refuses a laid-up machine or a freezing day |
-| Handler | `sprayer-hygiene.ts` actions; `calibrateToolEntry`; `repairToolEntries`; `layUpToolEntry` |
-| Engine mutation | `cleanSprayer`, `disposeRinsate`, `inventoryPesticide`, `notifyPollinators`; `machine.calibrationDays`; `repairMachine`; `laidUp`/`sprayerLayUp` |
-| Scheduler/Night caller | `createMachinerySystem` (`applyMachineLayUp`, `runScheduledMaintenance`, repair completion), `createSchedulerSystem` (order resumes) |
-| Persisted state | Hygiene seam, calibration stamps, machine condition/outOfService/readyTick, lay-up stamps, ledger |
-| Observation/alert | Tool result `costCents`; `NOTICE-LAY-UP`, `SPRAYER_BOOM_DRAINED`, `REPAIR_COMPLETED`, `NOTICE-SERVICE-DUE`, `SPILL_CLEANUP_DEFERRED` |
-| Recovery action | The list above; contractor spray is an alternate route that skips the owned machine |
-| Buyer/disposal gate | Sale/auction/collateral price machine condition; crop sale prices grade |
-| Ledger/NAV settlement | Cleanout 4,000c to `crop_protection`/cash; rinsate 1,500c (+25,000c fine if detected) to `crop_protection`/cash; lay-up 8,500c to `repairs`/cash; repair parts+labour; calibration posts no cash, only worker pay |
-| Exact source symbol | `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`; `src/farmbench/engine/machinery.ts#machineRepairQuote` |
-| Evidence class | source-verified |
+| Recovery | Tool | Real cost posted | Bound / idempotent | Preserves history |
+|---|---|---|---|---|
+| Recalibrate sprayer | `calibrate_equipment kind='sprayer'` (and `'tyres'`) | worker hours 1.0 (sprayer) / 0.5 (tyres) via labor path; owner hours counted against owner budget; no separate cash line | `calibrationDays[kind]` stamp; refuses laid-up/frozen | `calibrationDays` persists (not cleared) |
+| Clean tank/boom | `manage_sprayer action='clean'` | `CLEANOUT_COST_CENTS=4000` `crop_protection`/`cash`; 0.5 worker hours; 200 L water (constants; water volume not separately metered) | already-clean returns 0 (no charge); insufficient funds → `INSUFFICIENT_FUNDS` | `lastCleanoutYearIndex/Day` preserved; other machines' contamination untouched |
+| Legal rinsate disposal | `manage_sprayer action='rinsate' legal=true` | 1500c `crop_protection`/`cash`; clears this machine's residue | per-machine/day id `RINSE-<year>-<day>-<machineId>`; replay → `ALREADY_CONTAINED`; FIFO 24 records | `rinsate[]` record kept; ledger retained |
+| Illegal rinsate | `legal=false` | 1500c + 25 000c fine if 25 % detection roll hits; leaves residue | same day-id idempotency | residue kept on purpose |
+| Pollinator notice | `manage_sprayer action='notify'` | free (0c) | 30-day absolute window; FIFO 12 | notice record kept |
+| Pesticide storage | `manage_sprayer action='inventory'` | `1200c/L` from catalog unit price | FIFO 24 | record kept |
+| Repair breakdown/fire | `repair_machine` (dealer/yard/express) | `repairQuoteCents` integer cents; dealer cash; yard parts + crew with skill gate; `REPAIR_ALREADY_PENDING` blocks double claim | `outOfService` + `readyTick`; 5-day fire downtime | `lastFireEventId` retained; `machineRepairQuote` record persists |
+| Routine service | `schedule_maintenance` | `machineMaintenanceCostCents` posts at Night | only when actually overdue; `MAINTENANCE_ALREADY_SCHEDULED` | last service hours reset |
+| Fire cleanup | Night `settleMachineFireCleanupsAtNight` | 4500c `losses`/`cash` once per fire event key | `machineFireCleanupOnceKey(fireEventId)`; defers when cash short | fire event id persists |
+| Spill contain + clean | Night `settleMachineSpills` + `containMachineSpill`/`cleanMachineSpill` | 2800c containment + `3600 + 15×L` cleanup, once per `onsetTick`; defers when cash short | `spill-contain:` / `spill-cleanup:` once keys; only `cleanMachineSpill` closes | spill record persists |
+| Winter lay-up | `lay_up_machine` / `unlay_machine` | `MACHINE_LAY_UP_COST_CENTS` `repairs`/`cash`; no charge if not laid up | `ALREADY_LAID_UP` guard; covered shed requirement; drains residue; `sprayerLayUp` stamp | `layUpYearIndex/ThroughYearIndex/Day` persists |
+| Custom spray recovery | `hire_contractor` service `spray` | contractor fee + `PPE_REQUIRED` gate; applies same label settlement | one-shot synthetic order | synthetic order retained |
+| Replacement cover | `bookCustomHireReplacement` | 8500c/day quoted for up to 14 days (advisory / quote) | — | — |
 
-## Pricing of each recovery
+## Once-only / duplicate guards
 
-| Recovery | Cost | Once-only? | Evidence |
-|---|---|---|---|
-| Calibrate sprayer | 1 worker hour (pay/fatigue only) | Per kind stamp; can repeat but replaces the stamp | `calibrateToolEntry`; `CALIBRATION_WORKER_HOURS` |
-| Cleanout | 4,000c | **No** - a second clean charges again even with nothing to clean | `cleanSprayer` lines 585-641 |
-| Legal rinsate | 1,500c | Yes - one per machine/day, `ALREADY_CONTAINED` on replay | `disposeRinsate`; `rinsateRecordIdFor` |
-| Illegal rinsate | 1,500c + seeded 25,000c fine | Yes, same id guard | `disposeRinsate` |
-| Repair | Engine quote (parts+labour), downtime days, express +50% | Yes - `REPAIR_ALREADY_PENDING`; ledger once key | `repair_machine`; `repairLedgerOnceKey` |
-| Shop job | Parts + bay hours | Yes per job id | `shop.ts#openRepairJob`, `#completeRepairJob` |
-| Winter lay-up | 8,500c | Per machine-year via lay-up protection | `applyMachineLayUp`; `layUpProtectionActive` |
-| Disposal of damaged output | Grade discount / refusal at sale | Lot settlement once | `market-sale-paths.ts#settledLotPriceCents` |
-| Replacement | Catalog purchase/lease | Per acquisition order marker | `machinery.ts` buy/lease |
+- `cleanSprayer` zero-cost no-op when clean.
+- `disposeRinsate` same-day machine idempotent.
+- `sprayer-hygiene.ts#pay` no-op for `costCents <= 0`.
+- `settleMachineSpills` uses once keys for both legs and converges the machine stamp when the ledger already carries the key.
+- `settleMachineFireCleanup` uses `hasLedgerOnceKey`.
+- `repair_machine` refuses a second claim while `outOfService` and `readyTick > now` (`REPAIR_ALREADY_PENDING`).
+- `lay_up_machine` returns `ALREADY_LAID_UP` for the same year.
 
-## Bounds and gaps
+## Gaps
 
-- Recovery is bounded: cleanout and rinsate are capped by the record caps,
-  repairs by condition 100, lay-up by protected-year stamps.
-- `MAX_RINSATE_RECORDS` (24), `MAX_STORAGE_RECORDS` (24) and
-  `MAX_POLLINATOR_NOTICES` (12) are run-lifetime and never pruned, so after
-  the cap the corresponding paid recovery is permanently refused
-  (`RECORD_CAP_EXCEEDED`) - see F-03-13.
-- Cleaning one machine clears only that machine's contamination
-  (`cleanSprayer` recomputes `contaminationByField` from all remaining
-  machines): the isolation is correct, but a repeated clean is not idempotent
-  in cash (F-03-15).
+- No public tool to contain/clean a **boom spill** (`recordBoomSpill`/`containBoomSpill` exist, unused — F-03).
+- No public tool to clean up a machine spill directly; recovery is automatic at Night settlement once cash allows. Deferral notices exist, but there is no `contain`/`clean` tool action that an agent can invoke to trigger it manually (coverage depends on cash ≥ cost at Night).
+- `cleanSprayer` does not clear `contaminationByMachine[machineId]`? It does (it resets `nextByMachine[machineId] = {}` and recomputes `contaminationByField`). Verified.
+- `disposeRinsate(legal=true)` clears `residueProductId`/`residueMode` but **not** `contaminationByMachine` — a residual contamination debit survives a legal rinsate and needs `cleanSprayer` (by design, but worth noting in the recovery matrix).
 
-**Verdict: Partially functional.** Every recovery exists and is priced once
-except repeated cleanout and the cap-locked paths.
+## Outcome
+
+**Partially met.** Most recovery actions are reachable, charged once, and bounded; two gaps (boom-spill containment, manual machine-spill action).

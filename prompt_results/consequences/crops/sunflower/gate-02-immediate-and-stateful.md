@@ -1,36 +1,40 @@
-# Gate 2 — Immediate and stateful (sunflower)
+# Gate 2 — Immediate and stateful
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon.
+Re-verified against the current checkout on the audit date. **Verdict: Fully functional (source-verified).**
 
-Required proof: *the first effect changes persisted stand, pollination, field/pest, work-order or lot state in pounds.*
+The first effect of each trigger is a persisted mutation in pounds-based
+accounting: stand quality/GDD, infection pressure, weed seedbank, compaction,
+lot quantities/grades/moisture, or wet-holding clocks.
 
-**Verdict: PASS (source-verified).** Each trigger writes a persisted field, stand, work-order or lot value before any later settlement reads it.
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `spray_field`, `store_grain`, `manage_storage`, `manage_bees`, `install_wildlife_control` (schemas in `tool-catalog.md` and each registry file). |
-| Registration and availability predicate | `tools/registry.ts#TOOL_REGISTRY`; crop verbs `M/A/E` or `*`; bee and wildlife tools gated by their domains. |
-| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`, `registry/field-work.ts#fieldWorkToolEntries`, `registry/storage.ts#storageToolEntries`. |
-| Engine mutation | Planting: `crop-completion.ts#applyPlantCompletion` → `phenology.ts#createCropStand` with `yieldUnit: 'lb'`, `populationFactor`, `plantingFitness`, `seedQuality`, `yieldPotentialPerAcre`. Harvest: `crop-completion-harvest.ts#applyHarvestCompletion` mints the graded `lb` lot. Night: `agronomy.ts` advances `cropStand` and stamps `infectionPressure`/`leafWetnessHours`; `market-system.ts` advances wet-holding and silo heating. |
-| Scheduler/Night caller | `scheduler/index.ts#runScheduler`; agronomy and market TickSystems. |
-| Persisted state | `cropStand.populationFactor`, `.plantingFitness`, `.stage` (`failed` with `deathCause` on a kill), `.cumulativeQuality` (≤0.02 on failure), `.qualityHistory[].pollinationFactor`, `.infectionPressure`, `.leafWetnessHours`, `.shatterPct`; lot `.unit`, `.quantity`, `.moisturePct`, `.grade`, `.birdDamagePct`, `.valueCents`, `.wetHoldingHours`, `.wetHoldingLimitHours`, `.storageQuality`; order `.effectData` (`frostStandFailed`, `failedStandRisk`, `frostQualityRisk`, `seedSettled`). |
-| Observation/alert | `crop:head_rot:*`, `crop:bird_damage:*`, `crop:standing_shatter:*`, `crop:infection:*`, `crop:flowering_heat:*`, `NOTICE-WET-LIMIT-*`, `NOTICE-SILO-HEATING-*` (`engine/observe-alerts.ts`, `engine/market-system.ts`). |
-| Recovery action | Replant, spray, aerate, net, donate/crush. |
-| Buyer/disposal gate | `sell_spot`, `sell_direct`, specialty settlement, `donate`. |
-| Ledger/NAV settlement | Seed debit at dispatch (`scheduler/index.ts:1479`), harvest lot into inventory, sale cash/crop_sales, Night storage/heating loss postings, `computeNav`. |
-| Exact source symbols | `phenology.ts#createCropStand` (442), `#advanceCropStandTick`, `#advanceStandDayWithClimate` (1212); `crop-kill-gates.ts#evaluateCropKillGates` (140); `agronomy.ts` kill branch (~1915); `crop-zones.ts#withStandTelemetry` (1803); `bees.ts#pollinationFactor` (688); `drying.ts#grainNightShrinkLoss` (726); `storage-logistics.ts#siloHeatingRisk` (1039). |
-| Evidence class | source-verified. |
+| Public tool/action & schema | Same field-work, storage, apiary and market tools as Gate 1. |
+| Registration & availability predicate | `registry.ts#TOOL_REGISTRY`; phase gates applied by `isToolAvailableInPhase`. |
+| Handler | `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry/storage.ts`, `registry/market-channels.ts`. |
+| Engine mutation | `crop-completion.ts#applyPlantCompletion` builds `createCropStand`; `engine/agronomy.ts` mutates `field.cropStand`, `field.soil`, `field.weedSeedbank`, `field.compaction`; `crop-completion-harvest.ts#applyHarvestCompletion` mutates inventory. |
+| Scheduler / Night caller | `engine/tick.ts#runTick`; `engine/systems.ts#createStandardSystems`; `engine/market-system.ts` Night shrink. |
+| Persisted state | `field.cropStand.gddAccrued`, `stage`, `cumulativeQuality`, `qualityHistory[]`, `infectionPressure`, `leafWetnessHours`, `shatterPct`, `birdDamagePct`; `field.soil`, `field.weedSeedbank`, `field.compaction`; lot `quantity`, `grade`, `moisturePct`, `valueCents`, `birdDamagePct`, `storageQuality`, `wetHoldingHours`; `state.notices`. |
+| Observation / alert | `observe.ts#buildObservation`; `observe-alerts.ts` alerts (`crop:head_rot`, `crop:bird_damage`, `crop:frost`, `crop:standing_shatter`, `crop:flowering_heat`, `SILO_HEATING` notice). |
+| Recovery action | `spray_field`, `manage_bees`, `install_wildlife_control`, `harvest_field`, `manage_storage` dry/aerate. |
+| Buyer / disposal gate | `settledLotPriceCents`, direct channels, `buildSettlementTicket`. |
+| Ledger / NAV | `postLedgerEntry`; `computeNav`; `assertStateInvariants`. |
+| Source symbols | `phenology.ts#advanceStandDayWithClimate`; `agronomy.ts` stand-quality fields; `crop-completion-harvest.ts` (bird, sclerotinia, moisture, storage); `drying.ts#grainNightShrinkLoss`. |
+| Evidence class | source-verified |
 
-Concrete before/after state (source-derived):
+## First persisted mutations by trigger
 
-| Trigger | Before | Persisted after |
+| Trigger | First persisted mutation | Pounds/state proof |
 |---|---|---|
-| Plant late (Jun 15) | no stand | stand with `plantingFitness` = timing slope × unharvested carry × herbicide, then × `FINAL_PLANTING_VOID_FACTOR` 0.7 because Jan-DOY 165 is past (`timing-curves.ts:965`, `:1020`, `:1033`) |
-| Cold/frost at planting with override | order proposal | `effectData.frostStandFailed` seeded by `plantingFrostStandFails`; completion multiplies population by `(1 - failedStandRisk)` (`crop-completion.ts:946-954`) |
-| Frost at flowering | live stand | `stage: 'failed'`, `deathCause: 'frost'`, `cumulativeQuality ≤ 0.02` (`agronomy.ts` kill branch) |
-| No hives | stand | each Night record carries `pollinationFactor` = 1 + 0.15·0.5·(2·coverage·forage − 1) = 0.925 at zero coverage; 1.075 at full coverage/forage |
-| Wet canopy at flowering | stand | `infectionPressure` and `leafWetnessHours` stamped through `withStandTelemetry` |
-| Harvest wet/damaged | mature stand | `lb` lot with `moisturePct`, `grade`, `birdDamagePct`, `valueCents`, `storageQuality` |
-| Bin damp seed | lot stored | `wetHoldingHours` accumulates per phase; `wetHoldingLimitHours` from the catalog 24–48 h window; heating loss when >15% moisture, >15 °C, >12 h |
+| Out-of-window planting | `field.cropStand` created with `plantingDay`, `plantingYear`, `gddTarget`, `yieldUnit: 'lb'`; `outside_catalog_window` warning on the order result. | `crop-completion.ts:1118-1170`; `yieldUnit` = `yield_ceiling.unit.split('/')[0]` = `lb`. |
+| Frost at flowering/seed fill | `stand.gradedFrostFactor` folded into `thermalQuality`; `cumulativeQuality` drops; `stage: 'failed'` at kill threshold. | `crop-kill-gates.ts#evaluateCropKillGates`; `agronomy.ts` kill block sets `dailyQuality: 0`, `cumulativeQuality ≤ 0.02`. |
+| No hives at flowering | Daily `pollinationFactor = 0.925` recorded in `qualityHistory`; `biologicalYieldPerAcre` growth scaled. | `agronomy.ts:1434-1446`; `phenology.ts:874`, `843-844`. |
+| Missed head-rot spray | `stand.infectionPressure` / `leafWetnessHours` persisted from `cropWeatherStress`; harvest sets `diseaseFactor` and grade. | `crop-zones.ts#cropWeatherStress:2090`; `crop-completion-harvest.ts#sclerotiniaHarvestSettlement`. |
+| Bird exposure past maturity | `birdDamagePct` on the lot (quantity + grade ceiling) and `wildlifeObservation.birdExposure`. | `crop-completion-harvest.ts:1310-1320`, `1500`; `observe-alerts.ts:4457`. |
+| Damp bin | Lot `wetHoldingHours`, `wetHoldingLimitHours`, `storageQuality.handlingClass: 'oilseed'`; Night shrink and `SILO_HEATING` notice. | `drying.ts#withWetHoldingClockAtHarvest:1795`; `market-system.ts:686-722`. |
+| Nutrient neglect | `field.soil.nitrogenKgHa` debited by `applyCropNutrientUptake`; `nutrientQuality` folds into `cumulativeQuality`. | `crop-nutrients.ts#applyCropNutrientUptake`; `agronomy.ts:1465`. |
+| Weeds / seedbank | `field.weedSeedbank` advanced; `weedStageFromSeedbank` feeds `pestQ`. | `soil.ts#advanceWeedSeedbank`; `agronomy.ts` `pestQ`. |
 
-No trigger is merely prose: each writes a field the next tick, the observation or the sale path reads.
+Note: `harvestToInventory` stores `valueCents` per lot (cents/lb truth) and
+does not post cash; cash/NAV moves when a buyer settles or through the ledger.

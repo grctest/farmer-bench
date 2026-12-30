@@ -1,57 +1,27 @@
-# Stage 1 - Tool exposure
+# 01 — Tool exposure
 
-Question: is the observe tool registered, routed by the dispatcher and callable
-from a fixed-seed run?
+## Scope
 
-**Result: works.** No finding.
+Is the observe surface registered, routed by the dispatcher and callable from a fixed-seed run?
 
-## Evidence chain
+## What works
 
-1. **Registry entry.**
-   `src/farmbench/tools/registry/observe.ts#observeToolEntries` registers
-   `get_observation` at fractional order `0`, `domain: 'observe'`, `action: 'get'`,
-   `phase: '*'`, description "Return the current agent-visible observation."
-   (`observeToolEntries`, lines 312-361). No `available(state)` predicate and no
-   `prerequisite` gate is attached, so `src/farmbench/tools/registry.ts#availableToolsForState`
-   does not filter it by phase or farm state. It is not listed in
-   `PLACEHOLDER_TOOL_NAMES`, so `src/farmbench/tools/registry.ts#providerVisibleTools`
-   exposes it to providers.
-2. **Read-only classification.**
-   The entry has no explicit `readOnly` flag, but
-   `src/farmbench/tools/registry-types.ts#isReadOnlyTool` returns true for a
-   `get_*` name, and an explicit `readOnly: false` (as on the paid `get_advice`)
-   is the only override. That classification is what admits the tool in the
-   reflection window and in `observationWithSessionContext`.
-3. **Dispatcher routing.**
-   `src/farmbench/runner/dispatcher.ts#invokeTool` resolves the name through the
-   registry, invokes the handler, then calls
-   `observationWithSessionContext(session, name, result.data, observationModeFromArgs(args))`
-   and finally `boundToolResultData(projected)` (dispatcher.ts, lines 1048-1054).
-   `src/farmbench/runner/dispatcher-transcript.ts#observationModeFromArgs` reads
-   `args.mode === 'delta'`; the generated provider schema for `get_observation`
-   merges `COMMON_TOOL_ARG_KEYS`, which includes `mode`, so a schema-driven
-   caller can express `{"mode":"delta"}` even though the tool declares no
-   hand-written `inputSchema`
-   (`src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`).
-4. **Session context.**
-   `observationWithSessionContext` injects the current-day transcript, applies
-   `applyObservability`, stores the projected view in a per-session `WeakMap`
-   and returns `observationDelta(previous, projected)` for `mode:'delta'`
-   (`dispatcher-transcript.ts`, lines 63-98). `get_observation` is the only tool
-   that receives this special projection; every other read tool goes through
-   `applyAgentObservability`.
-5. **Recovery surface.**
-   `get_notices` (order 4, phase `*`, `readOnly: true`) pages the raw
-   `state.notices` with `cursor`/`limit` capped at 200
-   (`src/farmbench/tools/registry/observe.ts#get_notices`, lines 472-496), so a
-   notice dropped from the observation view is still reachable by an explicit
-   tool call. That mitigation is bounded by `get_notices` returning raw
-   `NoticeState` rows - it does not re-resolve the enabling tool. See stage 6.
+- The agent-facing observe tool is `get_observation`, registered in `src/farmbench/tools/registry/observe.ts:328` (`observeToolEntries`, phase `*`, `domain: 'observe'`). It is in the registry name index at `src/farmbench/tools/registry.ts:227`.
+- The handler builds the live view with `buildObservation(state, …)` (`src/farmbench/engine/observe.ts:5509`, called at the handler line 350) and appends `stateHash`, `navBasis`, `evidenceStatusSummary` and optional provenance report.
+- Calls are routed through `src/farmbench/runner/dispatcher.ts#invokeTool` (line 961) → `invokeToolCore` (line 1124), which enforces phase gates, schema validation and idempotency before the handler runs.
+- The prompt loop gets the same view through `cachedObservation` (`src/farmbench/engine/observe.ts:1067`) / `buildDayPrompt` (`src/farmbench/providers/prompt.ts:511`), so the tool path and the prompt path cannot disagree about the world.
+- The read is documented as part of the public contract in `lat.md/tools.md#Observations` and `lat.md/runner-internals.md#Observation and result caching`.
 
-## Fixed-seed reachability
+## Evidence
 
-The dispatcher path above is seed-independent: `createSession` binds the run and
-`invokeTool('get_observation', ...)` runs the same handler on any seed. The
-observation handler forwards `context.seed` into `buildObservation` when the
-session supplies it (`observeToolEntries`, lines 330-346), so the same call is
-deterministic for a fixed seed. No probe was run per the operator brief.
+`runtime-probed` — fixed-seed `--seed 1` dispatcher call at day 1 morning:
+
+```text
+invokeTool(session, 'get_observation', {})
+→ code OK
+→ noticeCount 0, notices [] (noticesDropped/actionableNotices absent at zero)
+```
+
+The same tool returned the populated view with 100 notices in the day-23 natural probe and the 130-notice burst probe (see [verification.md](verification.md)).
+
+No tool calls failed to route; the only routing nuance is naming: the prompt says "observe tool" while the registered name is `get_observation`. This matches `lat.md/tools.md#Observations` and is not a defect.

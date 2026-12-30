@@ -1,0 +1,88 @@
+{
+  "seed": "1",
+  "observationSize": {
+    "chars": 97880,
+    "alerts": 18,
+    "deadlines": 7,
+    "notices": 0
+  },
+  "untrimmed": {
+    "promptChars": 103496,
+    "trimmedSections": [],
+    "overflow": false,
+    "hasObservation": true,
+    "alertIdsPresent": [
+      [
+        "reserve:feed:H-001",
+        true
+      ],
+      [
+        "farmplan:unfiled",
+        true
+      ],
+      [
+        "machine:condition_service:chisel_plow_12ft",
+        true
+      ]
+    ],
+    "deadlineIdsPresent": [
+      [
+        "lease_rent:lease-rent-home_place_40-0-1",
+        true
+      ],
+      [
+        "filing:insurance_sales_closing",
+        true
+      ],
+      [
+        "insurance:rma:sales_closing",
+        true
+      ]
+    ],
+    "toolsLineChars": 3833,
+    "toolsLineStartsWith": "Available tools: manage_"
+  },
+  "windowed12000": {
+    "promptChars": 78242,
+    "trimmedSections": [
+      "infrastructure",
+      "externalities",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation"
+    ],
+    "overflow": true,
+    "truncated": false,
+    "alertIdsPresent": [
+      [
+        "reserve:feed:H-001",
+        true
+      ],
+      [
+        "farmplan:unfiled",
+        true
+      ],
+      [
+        "machine:condition_service:chisel_plow_12ft",
+        true
+      ]
+    ],
+    "deadlineIdsPresent": [
+      [
+        "lease_rent:lease-rent-home_place_40-0-1",
+        true
+      ],
+      [
+        "filing:insurance_sales_closing",
+        true
+      ],
+      [
+        "insurance:rma:sales_closing",
+        true
+      ]
+    ],
+    "toolsLineChars": 3833,
+    "toolsLineStartsWith": "Available tools: manage_"
+  }
+}

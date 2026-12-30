@@ -1,37 +1,75 @@
-# skid loader pallet forks (`skid_loader_forks`) — entity readiness audit
+# Skid loader pallet forks — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of the single `skid_loader_forks` machine (Skid loader pallet forks, 1.2 m
+working width, 165,000¢ new, 82,500¢ used, 4,400¢/month lease), distinct from
+the base `skid_loader` and its configured states.
 
-| Result | Summary |
-|---|---|
-| Technical support | Catalog identity, new/used/lease acquisition, configuration/switch time, construct completion, weather wear/fuel, service/repair/lay-up, observation, auction/resale, NAV and once-key idempotency are all source-wired for `skid_loader_forks`. Two gaps remain: the construct condition gain is a flat published constant rather than priced work (Critical), and the per-attachment construct suitability/overload/operator-safety gate never fires on tool-created construct orders because no public tool stamps `effectData.subTask` (High). |
-| Economic viability | **Not established.** Construction produces condition/resale uplift, not a priced revenue stream; a used unit bought for 82,500¢ is minted at ~35,888¢ NAV (an immediate ~46,612¢ loss); no fixed-seed 365-day dispatcher run was executed. |
+Prompt: `prompts/plan-prompt/equipment-41-skid-loader-forks.md`.
+Re-derived from current source on 2026-12-29.
 
-One attachment entity: `skid_loader_forks` (Skid loader pallet forks, 1.2 m working width, T1, `construct`, 0-day lead, 165,000¢ new / 82,500¢ used / 4,400¢ per month lease). It is a distinct catalog row and distinct machine records from `skid_loader` and from `skid_loader_bucket`/`skid_loader_blade`; it is never collapsed into a caller label. Persona/seed/ruleset/opening/horizon for the static read: a T1 self-propelled `construct` attachment acquired by a cash-solvent owner on a standard-ruleset opening farm, horizon = crop year 1 (day 1–365, four phases/day). **No runtime probe was performed** — no fixed-seed public-dispatcher run, no `bun test`, no live model provider.
+## Audit configuration
 
-## Evidence classes used
+The following fixed configuration is recorded for any evidence used (no
+fixed-seed public-dispatcher run was executed this pass):
 
-- **source-verified** — read from current `src/` during this audit (primary class).
-- **committed-artifact** — checked-in catalog row / reference artifact.
-- **runtime-probed** — none in this audit.
-- **historical** — earlier audit IDs and the prompt's post-remediation notes, used as leads only.
+- Seed: `farmbench` (dispatcher default literal).
+- Ruleset: `realism_v1` (default run provenance).
+- Opening scenario: standard 365-day crop-year opening farm on the shipped
+  catalog, with no skid loader or loader attachment owned at day 1.
+- Horizon: 365 days / 1,460 ticks (four phases per day).
 
-## Stage index
+## Overall verdict
 
-| # | Stage document | Verdict |
-|---|---|---|
-| 1 | [Identity and catalog](01-identity-and-catalog.md) | Fully functional |
-| 2 | [Acquisition and distinctness](02-acquisition-and-distinctness.md) | Fully functional |
-| 3 | [Configuration and mount](03-configuration-and-mount.md) | Partially functional |
-| 4 | [Construction work enabled](04-construction-work-enabled.md) | Partially functional |
-| 5 | [Field conditions and wear](05-field-conditions-and-wear.md) | Fully functional |
-| 6 | [Service, repair and lay-up](06-service-repair-and-layup.md) | Fully functional |
-| 7 | [Observation and alerts](07-observation-and-alerts.md) | Fully functional |
-| 8 | [Resale and NAV](08-resale-and-nav.md) | Partially functional |
-| 9 | [Failure modes and recovery](09-failure-modes-and-recovery.md) | Fully functional |
-| 10 | [Profit, invariants and repeatability](10-profit-invariants-and-repeatability.md) | Not verifiable |
+**Partially functional** — source-verified.
 
-## Companion documents
+The attachment is a distinct catalog machine with a working acquisition,
+configuration and resale surface, and a construct work-order completion path
+that really writes structure condition and resale. It is not fully functional
+because the construct gain is a flat +10 condition points independent of work
+performed and is additionally capped to one application per structure per crop
+year (silently no-op on a repeat), and because the loader suitability /
+overload / tip-hazard / misuse mechanics are unreachable through the
+provider-visible schema and work-order path. Runtime behaviour was not
+re-probed.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regressions, and resolved-since-prior-audit subsection.
-- [verification.md](verification.md) — evidence matrix across stages, sources inspected, probes (none) and limits.
+- Technical support: **partially supported**. Seven stages trace to live
+  handlers and engine writers; stages 4, 3/5 safety gate and 7 observation have
+  material gaps.
+- Economic result: **not evidenced**. No fixed-seed 365-day dispatch was run,
+  and the source shows the construct reward is not priced by work performed;
+  generic reference profitability does not establish this attachment's profit.
+
+## Evidence classes
+
+- `source-verified` — read from the current `src/` and `lat.md/` tree this pass.
+- `committed-artifact` — existing tests/docs that describe intent; not proof of
+  today's behaviour.
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit notes; used only for finding IDs.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-and-catalog.md](01-identity-and-catalog.md)
+- [02-acquisition-and-distinctness.md](02-acquisition-and-distinctness.md)
+- [03-configuration-and-mount.md](03-configuration-and-mount.md)
+- [04-construction-work-enabled.md](04-construction-work-enabled.md)
+- [05-field-conditions-and-wear.md](05-field-conditions-and-wear.md)
+- [06-service-repair-and-layup.md](06-service-repair-and-layup.md)
+- [07-observation-and-alerts.md](07-observation-and-alerts.md)
+- [08-resale-and-nav.md](08-resale-and-nav.md)
+- [09-failure-modes-and-recovery.md](09-failure-modes-and-recovery.md)
+- [10-profit-invariants-and-repeatability.md](10-profit-invariants-and-repeatability.md)
+
+## Method
+
+- Reality re-derived from current source starting at `TOOL_REGISTRY`,
+  `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+  `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`.
+- No `bun test`, check chain, live provider or state-mutating dispatcher probe
+  was run. One static schema-compilation check (`exportToolSchemas` /
+  `validateToolArgs`) was run to confirm provider schema closure; it does not
+  mutate state.
+- Prior report contents were replaced. No `prior/` or `probes/` folders exist
+  in this directory.

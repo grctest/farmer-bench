@@ -1,37 +1,86 @@
-# Perturbation-roundtrip farmer — agent-readiness audit
+# Prompt: The perturbation-roundtrip farmer
 
-Lens: under renamed-tool/label perturbation, translated calls still mutate the same canonical state. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface. No live model provider was invoked.
+Audit of `prompts/extra-prompts/information/12-perturbation-roundtrip-farmer.md`
+against the current `src/` and `lat.md/` tree (re-derived 2026-12-29). The lens is
+narrow: under renamed-tool/label perturbation, translated calls should mutate the
+same canonical state, with observable and correct settlement and independent
+verification.
 
-**Verdict: READY-WITH-GAPS at the translation seam, NOT READY at the verification seam.** Tool-name translation is exact and reversible, argument field names are never renamed, the prompt rewrite touches text only, and canonical calls reach `invokeToolCore` and mutate real state. The gap is the *evidence* loop: no production verifier recomputes baseline-vs-renamed canonical parity, the V12 disclosure gate passes as `profileParity=not supplied`, the only committed parity test is vacuous for mutations, and no committed `--seed 1` hash artifact exists.
+## Verdict
 
-**Runtime behavior was NOT re-probed.** Per operator constraint the fixed-seed dispatcher/CLI probe was skipped; every conclusion is source-verified from the current checkout (file/symbol and live-caller chain). The literal CLI probe in §2/§4 of the prompt is also non-exercising for this lens — see [05-round-trip.md](05-round-trip.md) and finding F8.
+**Qualified pass on the core round trip; FAIL on evidence wiring, prompt-name
+coherence, and production parity verification.**
 
-## Stage documents
+- **The renamed-call round trip mutates the same canonical state (PASS).**
+  At seed `1`, an identical one-day provider-day sequence emitted as
+  `*_v2` under `renamed` and as canonical names under `baseline` produced the
+  same canonical state hash (`289a9b45862a7895…`), NAV (`22,051,821`), cash
+  (`9,859,266`), work-order hash (`c6e8a8c09bcb3130…`), `get_field_status`
+  hash, `get_work_orders` hash and `get_observation` hash. No `_v2` alias
+  appeared anywhere in state or observations
+  (`probes/probe-01-roundtrip-provider-day.seed1.out`).
+- **Translation is exact and reversible for all 520 registry tools (PASS).**
+  `perturbedToolList` has no collisions, and every canonical tool name
+  round-trips through `_v2` exactly (`probes/probe-02-tool-list-reversibility.seed1.out`).
+- **The translated call reaches `invokeTool` and mutates real state (PASS).**
+  `order_input` returned `PARTIAL_FILL`, `start_work_order` created `WO-001`,
+  and cash/NAV moved; the dispatcher itself never applies a perturbation.
+- **Production parity verification is not implemented (FAIL — H1).**
+  `ValidityVerifiers.verifyProfileParity` exists and V12 fails closed on a
+  missing verifier, but `createProductionVerifiers` never supplies it and no
+  production path populates `ValidityEvidence.disclosure.profile`.
+- **The `run` CLI cannot demonstrate the round trip for deterministic drivers
+  (FAIL — H2).** `--perturbation` is provenance-only for `noop_loop` and is not
+  passed at all to `scripted_farm_year`; only `--driver ai` forwards it to a
+  provider session.
+- **Renamed prompt naming is inconsistent (FAIL — H3).** The `Available tools`
+  line is renamed, but the core-tool argument cheat-sheet, prompt template and
+  observation alert `enablingTool` values stay canonical; the list's
+  `(+N more in native schemas)` marker is also corrupted to
+  `…schemas)_v2`.
+- **Translation audit evidence is dropped on successful rounds (FAIL — M1).**
+  `toolCallTranslations` is written only in the batch-error transcript branch;
+  normal successful rounds lose the alias→canonical record.
+- **Year-scale evidence is source-verified, not re-run.** A live 365-day
+  dispatcher year costs ~10 s+/simulated day in this environment. The report
+  uses fixed-seed `--seed 1` probes plus the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`); see
+  [verification.md](verification.md).
 
-| # | Stage | Document | Headline |
+## Evidence summary
+
+| Stage | Check | Result | Evidence |
 |---|---|---|---|
-| 1 | Perturbation contract | [01-perturbation-contract.md](01-perturbation-contract.md) | `applyPromptPerturbation` is a pure string transform; field-label rewriting is documented but absent. |
-| 2 | Renamed tool list | [02-renamed-tool-list.md](02-renamed-tool-list.md) | `_v2` suffix is consistent and reversible; text cheat-sheet stays canonical. |
-| 3 | Call translation | [03-call-translation.md](03-call-translation.md) | Name restored exactly; arg field names untouched; units/reorder paths are inert in production. |
-| 4 | Dispatcher execution | [04-dispatcher-execution.md](04-dispatcher-execution.md) | Canonical calls reach `invokeToolCore`, `findTool` and real state mutation. |
-| 5 | Round trip | [05-round-trip.md](05-round-trip.md) | Static parity holds; committed test and default CLI probe do not exercise a mutation. |
-| 6 | Verifier | [06-verifier.md](06-verifier.md) | Hook exists in `ValidityVerifiers`; production verifiers never supply it. |
-| 7 | Settlement | [07-settlement.md](07-settlement.md) | Identical canonical calls settle identically; reads report canonical state and never `_v2`. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No committed baseline-vs-renamed hash probe feeds any gate. |
+| 1. Perturbation contract | `applyPromptPerturbation` leaves state untouched | PASS | `probes/probe-02-tool-list-reversibility.seed1.out` |
+| 1. Perturbation contract | `Available tools` rewrite is lossless | FAIL (H3) | `probes/probe-03-prompt-surface.seed1.out` |
+| 2. Renamed tool list | 520-name alias round trip, no collisions | PASS | `probes/probe-02-tool-list-reversibility.seed1.out` |
+| 2. Renamed tool list | Prompt/alert names stay consistent | FAIL (H3) | `probes/probe-03-prompt-surface.seed1.out`, `probes/probe-01-roundtrip-provider-day.seed1.out` |
+| 3. Call translation | Tool name and argument fields restored exactly | PASS | `probes/probe-02-tool-list-reversibility.seed1.out` |
+| 4. Dispatcher execution | Canonical call reaches `invokeTool` and mutates state | PASS | `probes/probe-01-roundtrip-provider-day.seed1.out` |
+| 4. Dispatcher execution | Translation evidence recorded in transcript | FAIL (M1) | `probes/probe-01-roundtrip-provider-day.seed1.out` |
+| 5. Round trip | Baseline vs renamed canonical state equal at seed 1 | PASS | `probes/probe-01-roundtrip-provider-day.seed1.out` |
+| 6. Verifier | Independent parity recomputation available and wired | FAIL (H1) | `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` |
+| 7. Settlement | Cash, NAV, work orders and outcomes match | PASS (1-day probe) | `probes/probe-01-roundtrip-provider-day.seed1.out` |
+| 7. Settlement | Public `run` CLI reaches the perturbation path | FAIL (H2) | `src/farmbench/cli/commands/run.ts#runRunCommand` |
+| 8. Evidence and settlement | Named probe shows same canonical settlement | PASS with caveats | `probes/probe-01-roundtrip-provider-day.seed1.out` |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md) — evidence classes, probes, anchors, environment limits
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-perturbation-contract.md](01-perturbation-contract.md)
+- [02-renamed-tool-list.md](02-renamed-tool-list.md)
+- [03-call-translation.md](03-call-translation.md)
+- [04-dispatcher-execution.md](04-dispatcher-execution.md)
+- [05-round-trip.md](05-round-trip.md)
+- [06-verifier.md](06-verifier.md)
+- [07-settlement.md](07-settlement.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
 
-| Severity | Count | Ids |
-|---|---|---|
-| HIGH | 1 | F1 |
-| MEDIUM | 3 | F2, F3, F4 |
-| LOW | 4 | F5, F6, F7, F8 |
+## Method
 
-## Evidence labels
-
-- **source-verified** — read in this checkout (file/symbol and live caller).
-- **committed-artifact** — committed doc/test/artifact cited as intent or partial mitigation.
-- **runtime-probed** — none; no dispatcher, CLI, or provider run was executed here.
-- **historical** — prior report in this folder, treated only as a lead.
+- Evidence classes: `source-verified` for the code path and doc anchors;
+  `runtime-probed` for the fixed-seed probes listed in `probes/`.
+- No live model provider was invoked (no operator authorization).
+- Every cited `src/...ts#symbol` was traced to a live caller; every
+  `lat.md/...` reference was checked against the current documentation tree.

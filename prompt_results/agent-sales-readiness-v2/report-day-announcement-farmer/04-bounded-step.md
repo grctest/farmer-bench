@@ -1,53 +1,32 @@
-# Stage 4 - Bounded step: does `reportStepBps` produce a seeded step within the published band on each report day?
+# 4. Bounded step
 
-**Verdict: WORKS (bounded and deterministic), with two calibration defects: the draw repeats every year, and on seed 1 every announcement is bearish.**
+**Question:** does `reportStepBps` produce a seeded step within the published band on each report day?
 
-## What the docs promise
+## Verdict
 
-`lat.md/events-markets.md` §Market report rhythm: `reportStepBps` draws a bounded step on the isolated `markets.report` stream and "draws a symmetric step within the band".
+**Works.** `reportStepBps` (`src/farmbench/engine/market-rhythm.ts:85-102`) draws from the isolated `markets.report` stream at coordinate `report:<id>` and returns `round((draw - 0.5) * 2 * band)`, so the result is deterministic, symmetric around zero and bounded by `±band`. An unknown report id with no explicit band throws `RangeError` rather than drawing an arbitrary magnitude. The tool surface never forwards a caller band, so an agent cannot widen the step.
 
-## What the code does
+## Fixed-seed probe (`--seed 1`)
 
-`src/farmbench/engine/market-rhythm.ts#reportStepBps(seed, reportId, day, bandBps?)`:
+`probe-report-calendar-365.ts` reported:
 
-1. band = caller band, else the published band of the named report; an unknown report with no band throws `RangeError`.
-2. `draw = uniform(seed, 'markets.report', day, `report:${reportId}`, 0)` - the `markets.report` stream is a registered RNG stream (`src/farmbench/core/rng.ts#RNG_STREAMS`).
-3. `step = Math.round((draw - 0.5) * 2 * Math.max(0, band))` - symmetric in `[-band, +band]`.
+| report | day | bandBps | seed-1 step | withinBand |
+|---|---|---|---|---|
+| planting_intentions | 90 | 90 | −30 | yes |
+| crop_progress | 190 | 120 | −34 | yes |
+| livestock_on_feed | 210 | 140 | −83 | yes |
+| supply_demand | 250 | 180 | −91 | yes |
 
-The only live caller is `advanceMarketRhythmNight` (line 211), which passes `clock.day` and `report.bandBps`.
+The applied change matched the seeded step on every live crop (for example day 90 corn 460 → 459 and day 190 corn 459 → 457 in the isolated finance loop), and the 210 livestock report left corn unchanged while moving cattle/hog (its only target crops). `probe-dispatcher-report-sale.ts` showed the same step through the real tick: day-90 corn 470 → 469 with `appliedReportBps["planting_intentions@0"] = -30`.
 
-## Probe (fixed seed, pure function - no simulation, no tests)
+For a favorable direction `--seed 4` gives `+20`, `+48`, `-13`, `-51`; the day-90 +20 bps moved the day-90 close 464 → 465.
 
-`bun -e` importing `MARKET_REPORTS`/`reportStepBps` (seed `'1'`):
+## Caveats
 
-| report | day | band | step seed 1 |
-|---|---|---|---|
-| planting_intentions | 90 | 90 | **-30 bps** |
-| crop_progress | 190 | 120 | **-34 bps** |
-| livestock_on_feed | 210 | 140 | **-83 bps** |
-| supply_demand | 250 | 180 | **-91 bps** |
+- **Seed 1 is all-bearish (4/4).** This is a valid seeded draw, not an out-of-band step, but it means the report-day-announcement persona's "sell after a favorable announcement" branch has no trigger in the canonical seed (finding F3).
+- The step is rounded to whole cents against the current price, so on a 460c quote a ±20–30 bps step is a 1c move (470 → 469). The notice reports bps, not cents.
+- Repeat application is guarded by the `appliedReports` marker; a direct helper replay on the same night returned identical prices in the probe.
 
-All four are inside their band, confirming the bound.
+## Evidence class
 
-## What works
-
-- Range is bounded by the published band; a caller cannot omit the band and get an arbitrary magnitude.
-- Deterministic: same seed/report/day gives the same step.
-- Isolated stream, so it cannot perturb weather/pest/market-close draws.
-
-## What is broken or missing
-
-- **F4 - the coordinate has no year index, so every year repeats the same step.** `uniform(seed, 'markets.report', day, 'report:<id>', 0)` uses `clock.day` only. In year 1 the day-90 call is again `(90, 'report:planting_intentions')`, so the planting-intentions announcement is identical every year of a multi-year run. (Compare `stepMarketPrices`, which folds `rngPhaseCoordinate(yearIndex, ...)` into its draws.) A one-year season is unaffected, but the "random report" is not random across years.
-- **F12 - on the prompt's own example seed, all four announcements are bearish.** There is no favorable announcement to sell after in the first season. Combined with the settlement cap (stage 6) and the zero-drift symmetric draw, holding inventory through a report is a negative-expectation play on seed 1: the best report-day strategy is to sell *before* the report, which is the opposite of the persona's stated edge. That is a calibration/design observation, not a code bug, but it means the persona cannot demonstrate its edge on `--seed 1`.
-- The draw is symmetric uniform (mean 0), so report days add variance, not drift. Any "announcement profit" must come from the agent's information advantage *after* the fact, which is exactly what the book-value cap limits (F1).
-
-## How to fix
-
-Include `clock.yearIndex` (and the report id) in the phase coordinate passed to `uniform` (F4). For F12, consider whether the persona should be seeded with a favorable draw, or whether the mechanic should publish the direction to subscribed/informed agents before the step so timing is a skill rather than a coin flip.
-
-## Evidence
-
-- `lat.md/events-markets.md` §Market report rhythm.
-- `src/farmbench/engine/market-rhythm.ts#reportStepBps`; caller `#advanceMarketRhythmNight`.
-- `src/farmbench/core/rng.ts#RNG_STREAMS` (`markets.report`).
-- Fixed-seed probe above (seed `'1'`, no test suite).
+`runtime-probed` (seed 1 schedule/step probe, seed 4 direction probe, dispatcher report night) + `source-verified` (`reportStepBps` and `advanceMarketRhythmNight`).

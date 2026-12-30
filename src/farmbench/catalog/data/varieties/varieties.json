@@ -52,6 +52,16 @@
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
+      "id": "potato_blight_resistant",
+      "name": "Potato late-blight resistant",
+      "crop_id": "potato",
+      "maturity_offset_days": 2,
+      "yield_potential_pct": 96,
+      "disease_resistance_pct": 85,
+      "seed_cost_premium_pct": 8,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
       "id": "alfalfa_high_quality",
       "name": "Alfalfa high quality",
       "crop_id": "alfalfa",

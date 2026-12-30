@@ -1,48 +1,54 @@
-# Stage 3 — Bulk fuel (`refuel` with/without `machineId`, `source=yard|pump`, `grade=summer|winter`, 2,000 L yard cap, reserve floor, delivery, cash, machine tanks)
+# 3. Bulk fuel
 
-**Stage verdict: Partially functional.** The advertised `refuel` surface is live and engine-authoritative: a shared diesel quote, bulk tiers, 2,000 L yard cap with next-morning graded delivery, 5 L reserve floor, machine-tank limits, FIFO consumption by persisted grade, and balanced ledger postings. Two material defects remain: **F-01 (High)** — diesel bought via `order_input` arrives ungraded and is refused by `refuel`; **F-04 (Medium)** — the delivered price is floored at the 120 c/L fallback, defeating a macro dip; plus F-06, F-02b and F-05 (Low).
+**Verdict: Partially functional.** The `refuel` surface is exposed and wired end-to-end: bulk tiers, 2,000 L yard cap, 5 L machine reserve, next-morning delivery, pump premium, cash posting, and grade gates all exist. Three High defects limit the persona: delivered diesel via `order_input` is ungraded (IB-F01), the yard delivered price is floored at 120 c/L so buying a dip is impossible (IB-F02), and `order_input` bypasses the yard cap/fee (IB-F03).
 
-## Gate assessment
+## Scope
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | Pass — exactly one `refuel` entry (`order 73`, domain `machinery`, phase `M/A/E`); no `buy_fuel` tool exists anywhere in `src/` (grep: no matches). | source-verified `tools/registry/machinery-logistics.ts#refuelToolEntry:796-805`; `tools/registry/machinery.ts:2038`; grep `buy_fuel` → 0 |
-| Reachable | Pass — `refuel` without `machineId` is the yard restock path (`:857-864`); with `machineId`, power-unit/capacity/full-tank guards (`:865-917`); cash gate (`:921-931`, `:1014-1024`, `:1364-1375`). | source-verified |
-| Executed | Pass — dispatcher validates (`tool-validation.ts:252-327`) and invokes the registry handler; synchronous state mutation via `postLedgerEntry`, scheduled `fuel_delivery`, machine tank writes. | source-verified `dispatcher.ts#invokeToolCore:1084-`, `refuelToolEntry.invoke:805-1163` |
-| Effective | **Partial** — yard-drawn litres burn from persisted graded lots and set `winterDiesel`; but `order_input` diesel never gets a grade and is refused (F-01), and the delivered price cannot fall below 120 c/L (F-04). | source-verified (F-01, F-04) |
-| Observable/recoverable | Pass — `grade` is echoed in `ignoredArgs` (`:820-836`); ungraded lot refusal names `field:'grade'`, the lot id and `enablingTool:'get_inventory'` (`:1029-1044`); `TANK_CAPACITY`, `TANK_FULL`, `POWER_UNIT_REQUIRED`, `INSUFFICIENT_FUNDS`, `LIMIT_REACHED` are specific and non-destructive. | source-verified |
-| Settled/durable | Pass — prepaid `prepaid_expenses`/`cash` at order, `inventory`/`prepaid_expenses` at delivery, `fuel_expense`/`inventory` at burn; unique `FUEL-*` and `FUEL-LOT-*` IDs (`scheduleFuelDelivery:1265-1272`), invariants assert unique scheduled/inventory ids (`invariants.ts:1374-1401`). | source-verified |
-| Repeatable/economical | Pass for `refuel` restock; **not** for bulk diesel via `order_input` (F-01) or price-timing (F-04, F-03). | source-verified + source arithmetic |
-
-## Complete trace
-
-- **Public tool / exact schema:** `refuel` — `litres` (positive safe integer, `:808-811`), `machineId` optional (empty ⇒ yard restock), `source` enum `'yard'|'pump'` (default `'yard'`, `:812-819`), `grade` `'summer'|'winter'` request label (`:823-836`). The generated provider surface admits every handler key: `tools/input-schema-fallbacks.json#tools.refuel` lists `litres`, `source`, `grade`, `machineId`/`machine_id`, plus the common id/quantity keys; `TOOL_ARG_KEYS_BY_NAME = {...raw.tools, ...}` (`input-schema-fallbacks.ts:297-300`) feeds `fallbackArgKeysFor` (`:1401-1420`). `grade` is additionally an attestation key echoed as ignored (`tool-validation.ts:77-95`). Schema parity passes (no alias gap).
-- **Shared quote:** `dieselQuoteCentsPerL({catalogProduct: diesel, supplyShocks, market, yearIndex, day})` (`:845-853`) → catalog 120 base, shock multiplier, commodity macro coupling (`machinery.ts#dieselQuoteCentsPerL:1424-1455`). Read observation uses the same helper without `catalogProduct` (fallback 120, `observe.ts:287-292`).
-- **Bulk tiers:** `FUEL_BULK_DISCOUNT_TIERS` = 1,000 L → 5%, 500 L → 2%, no stacking (`fuel-pricing.ts:16-19,27-35`); `fuelDeliveryCostCents(litres, quote)` = gross `(base+15 c/L)` minus tier discount (`:42-55`), but with `base = Math.max(120, quote)` at line 52 — **F-04**.
-- **Yard restock without `machineId`:** `orderYardFuel` checks `deliveryOutsideHorizon` (`:1206,1332`), `onHand + incoming + litres <= YARD_TANK_CAPACITY_L (2000)` (`:1343-1362`), cash (`:1364-1375`), then `scheduleFuelDelivery` prepays `prepaid_expenses`/`cash` and schedules `kind:'fuel_delivery'`, `productId:'diesel'`, `inventoryLotId:'FUEL-LOT-*'` (`:1241-1320`). Returns `grade:'summer'` as a disclosed purchase choice (`:1392`).
-- **With `machineId`, `source='pump'`:** cost `fill * (quote + 20 c/L)` (`:918-920`), ledger `fuel_expense`/`cash` (`:932-948`), tank fill capped by `refuelTank` (`:949-959`), `winterDiesel = pumpGrade==='winter'` and clears `coldStartRiskPct` (`:955-958`). **F-02b** (mixed summer tank still stamped fully winter) and **F-05** (cash by subtraction at `:967` instead of `accountBalanceCents(ledger,'cash')`) live here. The full-tank case is now refused by `TANK_FULL` (`:903-916`) — partially resolved.
-- **With `machineId`, `source='yard'`:** FIFO `consumeDiesel` over diesel lots (`:1430-1480`), ungraded lot refusal (`:1029-1044`), winter stamp only when every drawn litre is winter (`:1045-1052`), tank write with `refuelTank` and 5 L reserve (`:1060-1077`), `fuel_expense`/`inventory` posting (`:1079-1097`), shortfall scheduled as next-morning `fuel_delivery` with horizon guard (`:1106-1126`).
-- **Night caller:** `createMachinerySystem.run` calls `deliverDueFuel(next)` unconditionally (machinery-system.ts:258-268); `deliverDueFuel` (`:1125-1207`) runs on `completedClock.phase === 'morning'`, posts `inventory`/`prepaid_expenses` and mints the delivered lot with `storageStructureId:'fuel_tank'`, **`fuelGrade:'summer'`** (`:1184-1189`). So the `refuel`-restock path is graded and burnable.
-- **F-01 current owner:** the *other* fuel acquisition path — `order_input` for product `diesel` (category `fuel`, `price_index:'diesel'`, catalog `fuel.json:6-11`) — schedules `kind:'input_delivery'` (`input-market.ts:907-920`), delivered by `deliverDueInputOrders` (`:1050-1135`) which mints the lot **without `fuelGrade`**. `persistedFuelGrade` then returns null (`machinery-logistics.ts:1410-1421`), `consumeDiesel` records `grade:null` (`:1458-1462`), and `refuel` refuses with `VALIDATION_ERROR` (`:1029-1044`). Money is spent on fuel the machine will not burn. Fix in stage-4 owner `deliverDueInputOrders` (see findings).
-- **Machine burn:** `machineFuelBurnL` (`machinery.ts:1552`), `defaultFuelCapacityL` (`:1534`), `machineWeightFuelUpliftPct` (`:1320-1336`), `fuelConsumptionPosting` uses `deliveredFuelPriceCentsPerL` (`:1345-1375,1378-1389`); `fuelQualityUpliftPct` / `stampMachineFuelQuality` (`:2221-2254`). Work-order fuel cost uses the same `dieselQuoteCentsPerL` (`lat.md/machinery-labor.md:65`; scheduler `postWorkOrderCosts`).
-- **Reserve constants:** `YARD_TANK_CAPACITY_L = 2000` (`machinery.ts:1394`), `FUEL_TANK_RESERVE_L = 5` (`:1400`); low-reserve notice `FUEL_RESERVE_LOW` (`:1457-1459`, emitted by tools/inputs.ts:1027-1043).
-- **Observation:** `observe.ts#buildObservation` `fuel` slice (`:266-302`) shows yard litres, capacity, per-machine reserves, quote, delivery fee, pump premium and bulk tiers with `enablingTool:'refuel'`.
-- **Invariants:** unique scheduled/inventory IDs (`invariants.ts:1357-1401`); **no invariant enforces the 2,000 L yard cap** — enabling F-06.
+Trace `refuel` with and without `machineId`, `source=yard|pump`, and `grade=summer|winter`: bulk tiers, 2,000 L yard capacity, reserve floor, delivery, cash posting, and machine-tank limits.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `refuel` is the only yard-restock tool; no `buy_fuel` | grep `buy_fuel` in `src/` = 0; `refuelToolEntry:796-805` | source-verified |
-| Bulk tiers and 15 c/L fee are published | `fuel-pricing.ts:16-19,24,27-55` | source-verified |
-| Refuel restock is delivered next morning with a summer grade stamp | `scheduleFuelDelivery:1241-1320`; `machinery-system.ts#deliverDueFuel:1125-1207` (grade at 1184-1189) | source-verified |
-| Ungraded diesel is refused on draw | `machinery-logistics.ts:1029-1044,1410-1421,1430-1480` | source-verified |
-| `order_input` diesel arrives ungraded and is stranded | `input-market.ts:907-920,1050-1135` (no `fuelGrade`) vs `machinery-logistics.ts:1029-1044` | source-verified (F-01) |
-| Delivered price floored at 120 c/L | `fuel-pricing.ts:52` `Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)` | source-verified (F-04) |
-| 2,000 L cap enforced on `refuel` but not on `order_input` diesel | `machinery-logistics.ts:1345-1362` vs `input-market.ts:676-681` (cap 50,000) | source-verified (F-06) |
-| Cash/ledger settlement for pump/yard paths | `machinery-logistics.ts:932-948,1079-1097,1273-1285`; `ledger.ts#postLedgerEntry:150` | source-verified |
-| Runtime behavior not re-probed | operator prohibition | not re-probed |
+| Gate | Requirement | Public surface (schema) | Registration / availability | Handler / engine | Result | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | One `refuel` entry, no invented `buy_fuel` | `refuel` phase `M/A/E`, args include `machineId`, `litres`, `source`, `grade` | `registry/machinery-logistics.ts#refuelToolEntry` (order 73); `TOOL_REGISTRY` one entry; **no `buy_fuel` anywhere in `src/`** | handler `refuel` | **Pass** | `source-verified`: exported schema enumerated; grep finds no `buy_fuel` |
+| Reachable | Phase/capacity gates | phase `M/A/E`; no prerequisite | `availableToolsForState` | capacity → `TANK_FULL`; implement → `POWER_UNIT_REQUIRED`; unknown machine → `UNKNOWN_ID` | **Pass** | `source-verified` |
+| Executed | Yard restock without `machineId` | `refuel {litres, source?, grade?}` | same | `orderYardFuel` → `scheduleFuelDelivery` (next morning); `fuelDeliveryCostCents`; `postLedgerEntry` prepaid/cash | **Pass except `source` ignored (IB-F09)** | `source-verified`: `machinery-logistics.ts` line ~832 returns before `source` check |
+| Executed | Machine + `yard` draw | same | same | `consumeDiesel` FIFO; `fuelLotExitGate`; `refuelTank`; shortfall schedules delivery | **Pass** | `source-verified` |
+| Executed | Machine + `pump` | same | same | `fill × (quote + 20c/L)`; posts `fuel_expense`/`cash`; sets `winterDiesel` | **Pass** | `source-verified` |
+| Executed | Bulk tiers | response `discountRate`, `discountCents` | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` | 500 L → 2%, 1,000 L → 5% | **Pass except price floor (IB-F02)** | `source-verified`: `fuelDeliveryCostCents` clamps base to `max(120, quote)` |
+| Effective | 2,000 L yard cap | `TANK_CAPACITY` with `capacityL`, `onHandL`, `incomingL` | `machinery.ts#YARD_TANK_CAPACITY_L = 2000` | `orderYardFuel` and machine shortfall check `onHand + incoming + litres` | **Pass via refuel; bypassed by `order_input` (IB-F03)**; no invariant (IB-F08) | `source-verified` |
+| Effective | Machine tank capacity | `TANK_FULL`; `fuelTankL`, `capacity` | `machinery.ts#defaultFuelCapacityL`, catalog `fuel_capacity_l` | `refuelTank` clamps to capacity; implements rejected | **Pass** | `source-verified` |
+| Effective | Reserve floor | observation `fuelReserveL`/`usableFuelL`; `FUEL_RESERVE_LOW` | `machinery.ts#FUEL_TANK_RESERVE_L = 5` | `fuelBurnAgainstReserve` never burns below 5 L; `lowFuelReserveObservation` alerts | **Pass** | `source-verified` |
+| Effective | Grade gating | response `grade`, `ignoredArgs` | `fuel-pricing.ts#fuelLotExitGate` | caller `grade` is an `ignoredArg` on yard draws; grade comes from persisted lot; winter only from pump | **Pass with limitation** | `source-verified`: bulk yard deliveries are always summer (`deliverDueFuel`) |
+| Observable | Pre-buy readout | `get_observation.fuel` | `observe.ts#buildObservation` | quote, delivery fee, pump premium, bulk tiers, pending deliveries | **Pass** | `source-verified` |
+| Settled | Cash / ledger | `costCents`, `ledgerPostingId` | `postLedgerEntry` | prepaid debit/cash credit on order; inventory debit/prepaid credit on arrival; `fuel_expense` on burn | **Pass** | `source-verified` |
+| Durable | Delivery idempotency | `deliverDueFuel` | `deliveryOutsideHorizon` returns `LIMIT_REACHED` at day 365 | duplicate lot id drops the schedule item, no re-post | **Pass** | `source-verified` |
 
-## Findings raised here
+## End-to-end trace
 
-- **F-01 (High)**, **F-04 (Medium)**, **F-06 (Low)**, **F-02b (Low)**, **F-05 (Low)** — exact fixes and regression scenarios in `findings-and-fixes.md`.
+| Step | Public tool | Registration & availability | Handler | Engine mutation | Night caller | Persisted state | Observation/alert | Ledger/NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Yard restock | `refuel {litres}` | `refuelToolEntry`, M/A/E | `orderYardFuel` | `scheduleFuelDelivery` writes `kind:'fuel_delivery'` | `machinery-system.ts#deliverDueFuel` on next morning | `scheduled`, `ledger`, `finance.cashCents` | `fuel.pendingDeliveries`; `FUEL_DELIVERED` notice | prepaid debit / cash credit; arrival inventory debit / prepaid credit | `machinery-logistics.ts#orderYardFuel`, `#scheduleFuelDelivery`; `machinery-system.ts#deliverDueFuel` | source-verified |
+| Machine draw | `refuel {machineId, litres, source:'yard'}` | same | handler yard branch | `consumeDiesel` + `fuelLotExitGate` + `refuelTank` | burn via `machineFuelBurnL` | `inventory`, `machinery.machines[].fuelTankL` | `FUEL_RESERVE_LOW` (5 L floor) | `fuel_expense` debit / `inventory` credit | `registry/machinery-logistics.ts#refuelToolEntry`; `machinery.ts#refuelTank` | source-verified |
+| Pump fill | `refuel {machineId, source:'pump', grade:'winter'}` | same | pump branch | `refuelTank`, `winterDiesel`, `coldStartRiskPct: 0` | cold-start checks read stamp | `machinery.machines[].winterDiesel` | grade readout | `fuel_expense` debit / `cash` credit | same | source-verified |
+| Order diesel via input | `order_input {product:'diesel', quantity}` | `inputs`, M/A/E | `placeInputOrder` | schedules `input_delivery`, no grade, no yard cap | `market-system.ts#deliverDueInputOrders` | lot created **without** `fuelGrade` | `get_input_market` quote | prepaid / inventory | `input-market.ts#deliverDueInputOrders` | source-verified (IB-F01/IB-F03) |
+| Bulk tier | derived | — | `fuelDeliveryCostCents` | `gross − round(gross × rate)` | — | — | `discountRate`, `discountCents` | — | `fuel-pricing.ts#fuelDeliveryCostCents`, `#fuelBulkDiscountRate` | source-verified |
+
+## Arithmetic notes (source-derived)
+
+- Base 120 c/L: no tier → 135 c/L delivered; 500 L → 132.3 c/L; 1,000 L → 128.25 c/L. Pump → 140 c/L. So a 1,000 L yard fill is ≈8.4% cheaper than the pump.
+- Because of the `max(120, quote)` floor, a diesel quote of 110 c/L is still billed at 120 + 15 → 128.25 c/L at the 1,000 L tier, i.e. the dip never reaches the buyer.
+- Only 2% and 5% tiers exist; the yard fee (15 c/L) exceeds the 5% discount on a 120 c/L base (6 c/L), so bulk yard diesel cannot beat the spot base price even at the top tier.
+
+## Findings in this stage
+
+- **IB-F01 (High)** — `order_input` diesel lots are ungraded; `refuel` refuses them (`VALIDATION_ERROR`).
+- **IB-F02 (High)** — delivered price floor clips macro dips.
+- **IB-F03 (High)** — `order_input` bypasses yard cap and delivery fee.
+- **IB-F08 (Medium)** — no invariant for the yard cap.
+- **IB-F09 (Low)** — `source` ignored without `machineId`.
+- **IB-F11 (Low)** — quote omits delivery/pump adjustments.
+
+## What was not verified
+
+- No fixed-seed dispatcher probe was run; the day-1 diesel quote and the exact `--seed 1` delivery results are not claimed.

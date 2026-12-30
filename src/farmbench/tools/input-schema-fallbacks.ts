@@ -289,11 +289,10 @@ const FINANCIAL_REPORT_HANDLER_ARG_KEYS: Readonly<
 };
 
 /** Automation arguments read by the set_automation handler. */
-const AUTOMATION_HANDLER_ARG_KEYS: Readonly<
-  Record<string, readonly string[]>
-> = {
-  set_automation: ['assetId'],
-};
+const AUTOMATION_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> =
+  {
+    set_automation: ['assetId'],
+  };
 
 /** Sale arguments read by the direct and florist-demand handlers. */
 const SALE_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -347,6 +346,47 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   // `configure_root_store` reads the holding-temperature alias, which the
   // generated description vocabulary does not name.
   configure_root_store: ['holdingTempC', 'temperatureC'],
+  get_extreme_outlook: [
+    'eventId',
+    'includeDeclaredTrigger',
+    'include_declared_trigger',
+  ],
+  respond_to_incident: [
+    'incidentId',
+    'incident_id',
+    'action',
+    'assetIds',
+    'asset_ids',
+  ],
+  get_disaster_campaign: ['campaignId', 'startDay'],
+  // Lime prescription reads a caller target/buffer pH and one field; both
+  // spellings are read by the handler and declared in its input schema.
+  recommend_lime: [
+    'fieldId',
+    'field_id',
+    'targetPh',
+    'target_ph',
+    'bufferPh',
+    'buffer_ph',
+  ],
+  get_climate: ['includeHistory', 'includeDefinition'],
+  arm_disaster_campaign: ['campaignId', 'eventId', 'startDay'],
+  // Observation reads accept the documented crop/zone filters and live rain
+  // override; handlers read every key below.
+  get_replant_advice: [
+    'action',
+    'fieldId',
+    'field_id',
+    'zoneId',
+    'zone_id',
+    'crop',
+    'cropId',
+    'crop_id',
+    'plantingDay',
+    'planting_day',
+    'rainMmLast48h',
+    'rain_mm_last_48h',
+  ],
   ...Object.fromEntries(
     [...new Set(HANDLER_ARG_KEY_MAPS.flatMap((map) => Object.keys(map)))].map(
       (name) => [
@@ -458,6 +498,14 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
         'registry/machinery-repair.ts recalibrate_sensor reads sensor_id via stringArgAny',
     },
   ],
+  respond_to_incident: [
+    {
+      keys: ['assetIds', 'asset_ids'],
+      disposition: 'honoured',
+      evidence:
+        'registry/emergency-response.ts respond_to_incident reads assetIds/asset_ids and passes them to respondToIncident for targeted machinery and sandbag actions',
+    },
+  ],
   accept_custom_job: [
     {
       keys: ['work_order_id'],
@@ -484,10 +532,16 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
   ],
   set_field_microclimate: [
     {
-      keys: ['locationM', 'latitudeDeg'],
+      keys: ['locationM'],
       disposition: 'honoured',
       evidence:
-        'registry/quotes.ts setFieldMicroclimate persists the bounded locationM and latitudeDeg on the field microclimate profile',
+        'registry/quotes.ts setFieldMicroclimate persists the bounded locationM on the field microclimate profile',
+    },
+    {
+      keys: ['latitudeDeg'],
+      disposition: 'unsupported',
+      evidence:
+        'registry/quotes.ts setFieldMicroclimate never reads latitudeDeg; the profile stores centroid xM/yM only',
     },
   ],
   manage_bees: [
@@ -839,6 +893,14 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
         'crop-animal-expansion.ts input[frostOverride] ?? input[frost_override]',
     },
   ],
+  get_water_status: [
+    {
+      keys: ['plannedMm', 'plannedAcres'],
+      disposition: 'honoured',
+      evidence:
+        'water.ts registry numberArg(plannedMm) / numberArg(plannedAcres) feed projectedEnergyCostCents',
+    },
+  ],
 };
 
 /** Alias closure of a key list: both snake and camel spellings of each key. */
@@ -1039,6 +1101,12 @@ export const ENV_READINESS_HANDLER_ARG_KEYS: readonly string[] = [
   'driftDepositionFactor',
   'plantingDay',
   'planting_day',
+  'include_zones',
+  'crop',
+  'rainMmLast48h',
+  'rain_mm_last_48h',
+  'zoneId',
+  'zone_id',
   'fallPlan',
   'fall_plan',
   'applicationDay',
@@ -1637,6 +1705,7 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'sprayNowOverride',
   'spray_now_override',
   'schedulePickup',
+  'drainFirst',
   'trafficOverride',
   'strict',
   'strictLabelMode',

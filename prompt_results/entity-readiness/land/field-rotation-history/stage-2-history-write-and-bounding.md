@@ -1,41 +1,33 @@
-# Stage 2 — History write and bounding (field history)
+# Stage 2 — History write and bounding
 
-**Verdict: Partially functional** [source-verified]. The *effect* (one bounded row per harvest, per-zone mirror, four-season cap, dedup) is live, but the helpers named by the prompt are not the live writers — see FH-D. Runtime not re-probed.
-
-## Gate classification
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | Writers are engine functions, not tools; reached through harvest/plant work orders. |
-| Reachable | Pass | Harvest work orders bind a field/zone; whole-field completion calls `withFieldHistoryOncePerCropYear`. |
-| Executed | Pass (via other writers) | `crop-completion.ts:1616`, `crop-completion-harvest.ts:391`, `crop-zone-commit.ts:1120` — but `withFieldAndZoneHistory`/`withZonedHistory` have no callers (FH-D). |
-| Effective | Pass | One row per crop-year; merged field view refreshed at write. |
-| Observable/recoverable | Pass (field-level) | `get_field_status` publishes last four entries; per-zone gap is FH-C. |
-| Settled/durable | Pass | Cap/uniqueness live in `assertHistoryAndGradedLots`; cross-consistency gap FH-B. |
-| Repeatable/economical | Pass (technical) | Repeat-cut guard and fifth-season drop verified as code paths. |
+**Verdict: Partially functional (source-verified).** Harvest writes one dated entry per crop-year and the store is bounded to four seasons, but the prompt's named writers (`withFieldAndZoneHistory` / `withZonedHistory`) have no production caller; the live zoned path is `withFieldZoneHistories`.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Notes |
-|---|---|---|---|
-| `withFieldHistory` appends a dated entry, keeps last four | `field-history.ts:24-46` | source-verified | `.slice(-4)`; same-year replaced |
-| `withFieldHistoryOncePerCropYear` prevents repeat rows | `field-history.ts:92-99`; callers `crop-completion.ts:1616`, `crop-operations.ts:1500` | source-verified | Key `(cropId, yearIndex)` |
-| Whole-field harvest writes via `withFieldHistory` | `crop-completion-harvest.ts:390-391` | source-verified | Replaces record when same crop-year exists |
-| Zoned harvest mirrors `zoneHistories` | `crop-zones.ts#appendZoneHistory:1489-1506`, `#zoneHistoryContributionsFromZones:1484`; `crop-zone-commit.ts#mirrorHarvestZoneHistories:242-255,1120`; `field-history.ts#withFieldZoneHistories:593-622` | source-verified | Resolves prior F-04 |
-| `mergeFieldZoneHistoriesToField` rolls up without duplication | `field-history.ts:347-367` | source-verified | Latest record per year wins (Map by year), bounded to four |
-| Fifth season drops the oldest | `field-history.ts:45`, `:314`, `:429`, `:615` | source-verified | Every writer uses `.slice(-4)`/`takeLast(...,4)` |
-| `withZonedHistory` / `withFieldAndZoneHistory` record at harvest | `field-history.ts:290-316`, `:408-436` | source-verified | **No production caller** — FH-D |
-| Zone creation seeds zone histories | `field-zones.ts:502-504` (`createFieldZones`) | source-verified | Uses `withFieldZoneHistories` + contributions |
-| D/E commit folds prior crop hist into field | `crop-zone-commit.ts:228-234#mergePriorCropHistoriesToField` | source-verified | Writes only `fieldHistory` (FH-B cross-consistency gap) |
+| Gate | Evidence | Class |
+|---|---|---|
+| Whole-field harvest writes history once per crop-year | `crop-completion-harvest.ts:458-478` (`withHarvestHistoryOncePerCropYear` → `withFieldHistory`), called for perennial and annual completion | source-verified |
+| Cover termination / perennial completion writes history | `crop-operations.ts:1549`; `crop-completion.ts:1621` | source-verified |
+| Zoned harvest appends to the zone series | `crop-zones.ts#harvestZone:1554-1558` (`appendZoneHistory`, slice(-4)) | source-verified |
+| Zone history mirrors into `field.zoneHistories` | `crop-zone-commit.ts:314-327,1483-1559` → `withFieldZoneHistories` (`field-history.ts:617-646`) | source-verified |
+| Roll-up dedupes by year and bounds to four | `field-history.ts#mergeFieldZoneHistoriesToField:371-391` (latest per year, sort, slice(-4)) | source-verified |
+| A fifth season drops the oldest | slice(-4) in `withFieldHistory`, `mergeFieldZoneHistoriesToField`, `withFieldZoneHistories` | source-verified |
+| Persisted cap/uniqueness/order | `invariants-extra.ts#assertHistoryAndGradedLots:2619-2677` | source-verified |
+| `withFieldAndZoneHistory` / `withZonedHistory` used by production | none in `src/` (only declarations) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action & schema:** harvest/plant work-order tools (`schedule_harvest`/`manage_harvest` and zoned variants); `get_field_status` to read back. `get_zone_detail` has `zoneId` schema but does not disclose history (FH-C).
-- **Registration & availability predicate:** work-order tools registered in `tools/registry/` with phase/domain gates; `TOOL_REGISTRY` single entries.
-- **Handler:** `crop-completion.ts#applyHarvestCompletion` → `withFieldHistoryOncePerCropYear`; zoned: `crop-zone-commit.ts#harvestZone` → `appendZoneHistory` → `mirrorHarvestZoneHistories` → `withFieldZoneHistories`.
-- **Engine mutation:** `FieldState.fieldHistory` and `FieldState.zoneHistories` arrays; both bounded to four.
-- **Scheduler/Night caller:** harvest completion runs at work-order completion (D/E phases); no separate Night history writer.
-- **Persisted state & invariants:** `invariants-extra.ts:2327-2375` enforces cap/order/uniqueness on both series (FH-B: no cross-check).
-- **Observation/alert:** `get_field_status.fieldHistory` (`:1115-1121`).
-- **Ledger/NAV settlement:** history feeds `refinedRotationQualityFactor`/`zonedRotationPenaltyFactor` (stage 6); no direct cash posting.
-- **Exact source symbols:** `field-history.ts#withFieldHistory`, `#withFieldHistoryOncePerCropYear`, `#withZonedHistory`, `#withFieldAndZoneHistory`, `#withFieldZoneHistories`, `#mergeFieldZoneHistoriesToField`; `crop-zone-commit.ts#mirrorHarvestZoneHistories`.
+| Element | Evidence |
+|---|---|
+| Public write | `plant_field` (order) → `harvest_crop` / completion scheduler → history write |
+| Engine | `withFieldHistory`, `withFieldHistoryOncePerCropYear`, `appendZoneHistory`, `withFieldZoneHistories`, `mergeFieldZoneHistoriesToField` |
+| Scheduler/Night | `scheduler/index.ts` completion path; `applyZoneDECommit` for zoned harvest |
+| Persisted state | `field.fieldHistory`, `field.zoneHistories` |
+| Invariants | 4-entry cap, non-decreasing year, unique field year, unique zone `cropId:yearIndex`, non-negative yield |
+| Observation | `get_field_status.fieldHistory`; `observation.fields[].zones[].history` |
+| Ledger/NAV | none directly; history feeds rotation quality |
+| Findings | FH-09 (unused named writers), FH-11 (literal cap) |
+
+## Notes
+
+- `withFieldAndZoneHistory` and `withFieldAndZoneHistoryOncePerCropYear` are exported pure helpers; the live zoned write path is `harvestZone` → `withFieldZoneHistories`, which keeps both stores consistent. The capability is present, the named helper is not the live path.

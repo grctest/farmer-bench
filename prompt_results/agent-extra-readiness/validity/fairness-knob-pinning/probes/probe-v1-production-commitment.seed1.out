@@ -1,0 +1,34 @@
+{
+  "seed": "1",
+  "hashes": {
+    "committedSeedSetHash": "2215e8ac4e2b871c2a48189e79738c956c081e23ac2f2415bf77da199dfd920c",
+    "fairnessSeedSetHash": "0c6ca74390815fc3a59ef302939e30003fd1ce2e8d0604984db2fee46741fb7e",
+    "rulesHash": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf"
+  },
+  "v1WhenModelSeedSetIsCommitment": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=false (verifier present); scoringBound=true (verifier present); fairness=mismatch; models=1; runKnobsPinned=true; mismatches=none; stanceSeparable=true"
+  },
+  "v1WhenModelSeedSetIsFairnessDomainHash": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=false (verifier present); scoringBound=true (verifier present); fairness=match; models=1; runKnobsPinned=true; mismatches=model-a; stanceSeparable=true"
+  },
+  "productionFairnessRecomputation": {
+    "models": [
+      {
+        "modelKey": "model-a",
+        "seedSetHash": "0c6ca74390815fc3a59ef302939e30003fd1ce2e8d0604984db2fee46741fb7e",
+        "inspectionProbability": 0.1,
+        "stance": "none",
+        "difficulty": "standard",
+        "observability": "full",
+        "perturbation": "baseline"
+      }
+    ]
+  },
+  "commitmentVerifier": "2215e8ac4e2b871c2a48189e79738c956c081e23ac2f2415bf77da199dfd920c"
+}

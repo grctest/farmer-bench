@@ -1,33 +1,35 @@
-# Stage 9 — Interaction with the storage/handling enterprise it serves
+# 09 — Interaction with the storage/handling enterprise
 
-**Stage verdict: Fully functional**
+## Scope
 
-Persona seed `combine-c9-audit`, ruleset `standard`, horizon 365 days. No runtime probe.
+The combine feeding the grain-handling chain at 420 bu per load: unload to
+truck/bin, storage capacity, grain-handling profiles, wet-holding clocks and
+the `hire_contractor` custom-combine fallback.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Gate | Detail | Source | Evidence |
 |---|---|---|---|
-| `unload_grain` moves 420-bu loads to a truck/bin | `machinery-logistics.ts#unloadGrainToolEntry` (613); `land-state.ts#grainTankBu` | source-verified | Confirmed |
-| `storageCapacityAvailable` gates a full bin | `storage-logistics.ts#storageCapacityAvailable` (762); unload handler (687–701) | source-verified | Confirmed |
-| `loadGrainHandlingCatalog` resolves receiving asset | `catalog/grain-handling.ts#loadGrainHandlingCatalog`, `catalog/loader.ts:269` | source-verified | Confirmed |
-| `safeStorageMoisture` + wet-holding clocks start at harvest | `drying.ts#safeStorageMoisture` (409), `#clearWetClockIfDry`; `storage-logistics.ts#advanceWetHoldingClocks`; `crop-completion-harvest.ts` stamps holding | source-verified | Confirmed |
-| `hire_contractor` is a genuine custom-combine fallback | `tools/registry/machinery/hire-contractor.ts#hire_contractor` (202); `contractor-capacity.ts#BASE_POOL_CREW_DAYS.combine_harvest = 24` | source-verified | Confirmed |
-| Grain cannot appear from a combine job that never ran | `unload_grain` requires real `L-<harvest-order.id>` lots + lineage; `harvest.ts#harvestToInventory` is sole mint choke point | source-verified | Confirmed |
+| Unload destination | `unload_grain` accepts a structure id with `capacityUnit === 'bu'`; checks `storageCapacityAvailable(occupied, capacity)`; full bin → `TANK_CAPACITY`; not a bin → `VALIDATION_ERROR` | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry`, `engine/storage-logistics.ts#storageCapacityAvailable` | source-verified |
+| No truck destination | Trucks are machines; `unload_grain` rejects them; `harvest-logistics.ts#assignGrainCart` is advisory | same, `engine/harvest-logistics.ts` | source-verified (C9-08) |
+| Onboard provenance | `isOnboardLot` requires `storageStructureId === undefined`, unit `bu`, and a lot id matching a `harvest` work order bound to this machine (or `grainTankRemainderOf`); no lot → `NO_GRAIN_TO_UNLOAD` | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry` | source-verified |
+| No phantom grain | A rejected unload returns the unchanged state; `targetBu` is bounded by `onboardBu` | same | source-verified |
+| Grain handling catalog | `loadGrainHandlingCatalog` resolves crop handling profiles (moisture, drying, short-term holding); it does **not** resolve a receiving structure — the receiving asset is a `StructureState` | `catalog/grain-handling.ts`, `engine/drying.ts` | source-verified |
+| Safe storage | `safeStorageMoisture(moisture, max)`; the wet-holding clock is stamped at harvest only when moisture exceeds the profile safe ceiling and a positive short-term window exists | `engine/drying.ts#safeStorageMoisture`, `#withWetHoldingClockAtHarvest` | source-verified |
+| Wet-holding advance | `advanceWetHoldingClocks` increments per elapsed hour and reports limit crossings; spoilage/heating is settled by the storage Night pass | `engine/storage-logistics.ts#advanceWetHoldingClocks` | source-verified |
+| Contractor fallback | `hire_contractor` accepts `combine_harvest`; immediate harvest books a completed work order with real settlement (`contractorCombine: true`), rates from the contractor market and capacity, enforced by `externalLaborAllowed` availability | `tools/registry/machinery/hire-contractor.ts` | source-verified |
+| Full-bin gate | `unload_grain` returns `TANK_CAPACITY` and leaves the tank/lot/ledger untouched | `tools/registry/machinery-logistics.ts` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / schema.** `unload_grain` (order 71.5), `store_grain`/`manage_storage` (`registry/storage.ts`), `hire_contractor` (machinery domain), `manage_harvest` (`harvest-logistics.ts`, advisory cart/crew seam), `get_storage_status` (`registry/observability.ts`/`storage.ts`).
-- **Registration / availability.** Each single registration; `hire_contractor` additionally gated by the run's external-labor policy in `availableToolsForState` (disappears when external labor disabled); storage tools gated on inventory/structures.
-- **Handler / engine mutation.** `unload_grain` checks bin free capacity via `storageCapacityAvailable`, then moves only lots whose id matches a real harvest order bound to that machine (or a `grainTankRemainderOf` descendant), splitting the boundary lot so tank and bin stay balanced. `storageCapacityAvailable` also gates direct store tools (`storage.ts:194, 211, 1282`). `harvestToInventory` stamps wet-holding/quality provenance; Night `advanceWetHoldingClocks` advances holding risk.
-- **Scheduler / Night caller.** `market-system.ts#createMarketSystem` runs co-stored risk nightly; `storage-logistics.ts#advanceStoragePestsNight` / `drying.ts#applyCoStoredRiskIndexesNight` update persisted lot quality; `contractor-capacity.ts#applyContractorBookings` posts custom-hire bookings at Night.
-- **Persisted state / invariants.** Inventory lot `.storageStructureId`, `.grainTankRemainderOf`, `.storedDay`, `.handlingClass`, wet-clock stamps; `MachineState.grainTankBu`; structures capacity; `assertStateInvariants` and inventory-total invariants.
-- **Observation / alert.** `get_storage_status` publishes bin temperature source and intake rule (`storageIntakeRuleReadout`: `STORAGE_FULL`/`UNSAFE_STORAGE`); `get_action_capacity`/contractor market quote; `get_machinery_status` publishes contractor quotes for eight weeks. Grain-tank fill itself is not observed (C9-TANK-OBS).
-- **Ledger / NAV.** Haul/elevator receipts post handling-fee debits and cash credits; custom-hire bookings post contractor expense; grain movement preserves graded lot value rather than minting it.
-- **Rejection / rollback.** `TANK_CAPACITY`, `GRAIN_TANK_EMPTY`, `NO_GRAIN_TO_UNLOAD`, `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek`, `UNSAFE_STORAGE` — specific, non-destructive.
+- **C9-02 (High):** leftover grain above the 420 bu tank cannot be unloaded.
+- **C9-08 (Medium):** `unload_grain` has no truck/cart destination.
+- Note: the prompt’s language “loadGrainHandlingCatalog resolves the receiving
+  asset” is inaccurate; it resolves crop profiles, not structures.
 
-## Scope note
+## Status
 
-Trucks, bins and contractors are examined only where a combine action depends on them (capacity gate, grain tank, custom-hire fallback), per the prompt's scope guardrails. The custom-hire seam is capacity-bounded (`combine_harvest` base 24 crew-days, seeded 0.85–1.15, peak week 30) and cannot be conjured by a caller-supplied rate.
-
-Back to the [pack index](README.md).
+- Bin storage, capacity gate, wet-holding clock, no-phantom-grain and
+  contractor fallback: **source-verified**.
+- Full tank/load chain: **partial** (C9-02, C9-08).
+- Runtime: not probed.

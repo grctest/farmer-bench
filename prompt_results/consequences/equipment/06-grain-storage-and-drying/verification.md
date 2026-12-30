@@ -1,99 +1,114 @@
-# Verification - grain storage and drying
+# Verification
+
+Static re-verification on 2026-12-28 against the current `src/`, `catalog/` and `lat.md/` tree. **No runtime probe was authorized or executed.** No test, lint, typecheck, `lat check`, full check or live provider was run.
+
+## Evidence-read confirmation
+
+- Read all non-test Markdown files directly under `lat.md/` (59 files; excluded `lat.md/tests/**` and `lat.md/.cache/**`).
+- Read root `README.md` and `CHANGELOG.md`.
+- Used `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the implementation map.
+- Read current source/catalogs first; previous `prompt_results/` files were stubs and were treated as historical only.
+- Did not use `plans/`, `deferred/` or old prompt text as current truth.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeats `2`, `3` specified, not executed) |
-| Ruleset | `standard` |
-| Opening scenario | canonical `standard` (`buildStartingState`) |
-| Observability | `full` |
-| Livestock detail | `herd` |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days (730 for carryover) |
+| Seed | `1`; repeat seed analysis for `2`, `3` (not executed) |
+| Ruleset | `standard` (`configId: 'standard'`; `resolveRunConfig` uses `realism_v1` for zoned runs) |
+| Opening scenario | Standard opening, seed 1, hopper bin + `grain_bin` + `silo` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730-day carryover analysis |
+| Runtime probe | **none** |
 
-Evidence classes: **source-verified** (code read), **committed-artifact**
-(catalog/docs), **runtime-probed** (none), **historical** (prior folder reports).
+## Source-symbol and call-graph checks
 
-## Source-derived checks (performed, no execution)
+| Anchor | File | Symbol | Live caller status | Evidence |
+|---|---|---|---|---|
+| `STRUCTURES`, `OPENING_INFRASTRUCTURE`, `buildStartingState` | `src/farmbench/engine/scenario.ts` | present | module-local consumed by `buildStartingState` | `source-verified` |
+| `EQUIPMENT_OPERATIONS`, `parseEquipmentCatalog` | `src/farmbench/catalog/equipment.ts` | present | catalog loader | `source-verified` |
+| `StructureState`, `InventoryLotState` | `src/farmbench/engine/state/storage-state.ts` | present | state core | `source-verified` |
+| `parseGrainHandlingCatalog` | `src/farmbench/catalog/grain-handling.ts` | present | catalog loader | `source-verified` |
+| `advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts` | present | `market-system.ts` every phase | `source-verified` |
+| `grainQualityDecayBu`, `binPrepSpoilageMultiplier`, `binPrepStampMatchesYear` | `storage-logistics.ts` | present | Night storage block / `prepBin` | `source-verified` |
+| `siloHeatingRisk`, `siloHeatingRiskLots`, `siloHeatingLossBu` | `storage-logistics.ts` | present | `market-system.ts` Night; `infrastructure-assets.ts` | `source-verified` |
+| `binMixingDecision`, `binMixingSpoilageShare`, `binMixingSpoilageLoss` | `storage-logistics.ts` | present | `store_grain`, `move`, Night shrink | `source-verified` |
+| `binMixingDockageCents` | `elevator.ts` | present | **no caller outside file** (F-05) | `source-verified` |
+| `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR`, `MAX_DRYER_BUSHELS_PER_CALL` | `drying.ts` | present | `dry_batch`, automation | `source-verified` |
+| `planDryerBatch`, `estimateDrying`, `dryGrainLot` | `drying.ts` | present | `dry_batch`, automation | `source-verified` |
+| `effectiveGradeForLot`, `settledLotPriceCents` | `drying.ts` / `market-sale-paths.ts` | present | all main sale paths | `source-verified` |
+| `mycotoxinRiskIndex`, `grainStorageRiskReadout`, `preSaleStorageRiskView` | `drying.ts` | present | `get_storage_status`, observation | `source-verified` |
+| `binEntryAllowed` | `drying.ts` | present | `bin-entry.ts`, `infrastructure-assets.ts` | `source-verified` |
+| `coStoredContagionUplift`, `coStoredMycotoxinRisk`, `applyCoStoredRiskIndexesNight` | `drying.ts` | present | Night + effective grade | `source-verified` |
+| `failedStorageSpoilageFactor`, `FAILED_BIN_SPOILAGE_STEP` | `infrastructure-assets.ts` | present | Night + `store_grain` | `source-verified` |
+| `applyStructureWeatherDamage`, `applyFloodAssetExposure` | `infrastructure-assets.ts` | present | `events.ts` Night/event | `source-verified` |
+| `protectAssetsFromFlood` | `infrastructure-assets.ts` | present | `protect_flood_assets` tool | `source-verified` |
+| `inspectInfrastructureAsset`, `repairInfrastructureAsset` | `infrastructure-assets.ts` | present | tools | `source-verified` |
+| `advanceInfrastructureNight` | `infrastructure-assets.ts` | present | `automation.ts#runNightAutomations` | `source-verified` |
+| `dryerServiceAdjustedBatch`, `serviceDryer` | `infrastructure-assets.ts` | present | **no caller** (F-01) | `source-verified` |
+| `applyStorageExplosion`, `applyStorageCombustionNight`, `cleanStorageStructure` | `infrastructure-assets.ts` | present | Night tail / `clean_bin` | `source-verified` |
+| `authorizeStorageEntry` | `infrastructure-assets.ts` | present | `enter_bin`, root store | `source-verified` |
+| `assertLotSaleable`, `binMixingDockageCents`, `settlementGradeAfterStorage` | `elevator.ts` | present | `settle_elevator`, `sell_direct`, `sell_spot`, Night | `source-verified` |
+| `resaleValueAtCondition` | `machinery.ts` | present | `sell_structure`, NAV | `source-verified` |
+| `auctionRealisedGrossCents` | `machinery.ts` | present | machinery auction paths | `source-verified` |
+| `storageToolEntries`, `STORAGE_WORK_ORDER_OPERATIONS` | `tools/registry/storage.ts` | present | registry assembly | `source-verified` |
+| `infrastructureToolEntries` | `tools/registry/infrastructure.ts` | present | registry assembly | `source-verified` |
+| `repairToolEntries` / `repairStructureToolEntries` | `tools/registry/machinery-repair.ts` | present | `repair_structure` registered via `repairToolEntries` | `source-verified` |
+| `buildObservation`, `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | respective engine files | present | central hubs | `source-verified` |
 
-| Check | Expected | Source result |
-|---|---|---|
-| Equipment catalog has no dryer id | 36 machine ids, none a grain dryer | confirmed in `src/farmbench/catalog/data/equipment.json` (36 ids) |
-| Dryer capacity authority | `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500` | `src/farmbench/engine/drying.ts` L372 |
-| Per-call cap | `MAX_DRYER_BUSHELS_PER_CALL = 500 * 10 = 5,000` | L379-380 |
-| Air ceilings | generic 60 C; dry bean 35 C | L1893, L1902, L1908 |
-| Mycotoxin sample threshold | coefficient 0.02, sample at index 50 | L1236-1238 |
-| Co-storage share/cap/isolation | 0.25, 25 points, 500c | L1481, L1484, L1491 |
-| Bin-prep window and multipliers | 180 days, 0.6/0.45/1.0, 2,500c, 2 h | `storage-logistics.ts` L338-350 |
-| Silo heating loss rate | 0.002/day, gate 20%/20 C/24 h | `storage-logistics.ts` L1018-1030, L1130 |
-| Wet-bin spoilage rate | 0.001/hour | `drying.ts` L610 |
-| Mixing limit/share | 2 points, `min(0.25,(spread-2)*0.04)` | `storage-logistics.ts` L1153, L1217-1223 |
-| Failed spoilage step | 0.25, capped 2x | `infrastructure-assets.ts` L1188, L1203-1231 |
-| Pest constants | bait 4,000c, growth 2 (+2 wet), spread 40, fresh 90 d, cap 100 | `storage-logistics.ts` L352-372 |
-| Dust constants | advisory 40, refusal 60, cleanup 7,500c, credit 25, window 7 d | `infrastructure-assets.ts` L1952-1970 |
-| Explosion bounds | condition <= 25 pts, lot share <= 0.1, chance <= 0.05, liability 25,000c | L1972-1986 |
-| Dryer service cost | 15,000c | L2473 |
-| Opening structures | hopper 1,000 bu, cond 70, resale 800,000c, no asset link | `scenario.ts` L113-162 |
-| Opening assets | `grain_bin` due 160, `silo` due 210, no structure links | `scenario.ts` L190-196; `infrastructure-service.ts` L41-60 |
-| Opening dryer | absent; no creation path | `scenario.ts#buildStartingState`; no `dryer:` constructor anywhere |
-| `serviceDryer`/`dryerServiceAdjustedBatch` callers | none in `src/`, `tests/`, `scripts/` | confirmed (definitions only) |
-| `cleanStorageStructure` callers | none | confirmed (definition + notice text only) |
-| `authorizeStorageEntry` callers | none | confirmed (definition + comment only) |
-| `storagePestBuyerGate` callers | haul completion only | `crop-haul.ts` L538 |
+## Public tool / registry reachability checks
 
-## Authorized probes
+| Tool | Registry entry | Phase | State gate | Engine handler |
+|---|---|---|---|---|
+| `manage_storage` | `storage.ts#storageToolEntries` order 25 | M/A/E | storage domain / active structures | `prepBin`, `enterBin`, `dryBatch`, `aerateStorage`, `moveStorageLot`, `cleanBin`, `baitStoragePests`, `setDryingTemp`, `refuelDryer` |
+| `store_grain` | `storage.ts#storageToolEntries` order 26 | M/A/E | structures present | inline handler in `storage.ts` |
+| `get_storage_status` | `observability.ts` order 1.4 | `*` | always | `preSaleStorageRiskView` |
+| `get_bin_safety_status` | `infrastructure.ts` order 59.96 | `*` | always | `binSafetyStatus` / `binEntryAllowed` |
+| `inspect_infrastructure_asset` | `infrastructure.ts` order 59.92 | M/A/E | always | `inspectInfrastructureAsset` |
+| `repair_infrastructure_asset` | `infrastructure.ts` order 59.93 | M/A/E | always | `repairInfrastructureAsset` |
+| `build_structure` / `sell_structure` | `structures.ts` (46.7 / 46.6) | M/A/E | structures/equipment | `buildGrainBinStructure` / inline sale |
+| `repair_structure` | `machinery-repair.ts#repairToolEntries` | M/A/E | construct work order | inline handler |
+| `protect_flood_assets` | `infrastructure.ts` order 59.94+ | M/A/E | active/paid flood | `protectAssetsFromFlood` |
+| `get_infrastructure_status` / `get_structure_status` | `infrastructure.ts` | `*` | always | read-only projections |
 
-None. No runtime probe is authorized for this audit, so none was run. No
-deterministic public-dispatcher call, hash capture, test, lint, typecheck,
-`lat check`, full check or live model provider was executed.
+## Wiring assertions (source-derived)
 
-## Replay / year-boundary assertions (source-derived)
+1. `runTick` canonical systems include `markets`, `scheduler`, `events`, then `observation`; `markets` Night calls `advanceWetHoldingClocks`, lot shrink, heating, `ageStoredGrainGradesNight`, `applyCoStoredRiskIndexesNight` and the `heating`/`storage` realized-loss postings.
+2. `scheduler` Night runs `runNightAutomations` → `advanceInfrastructureNight` → inspection/failure roll → `applyStorageNightTail` (dust, explosion, combustion, pests).
+3. `events` calls `applyStructureWeatherDamage` for `STRUCTURE_DAMAGE_EVENT_IDS` (including `fire`) and `applyFloodAssetExposure` on an overdue flood.
+4. `dry_batch` refuses `DRYER_BROKEN`, `NO_DRYER_FUEL`, `INSUFFICIENT_FUNDS`, `UNSAFE_STORAGE`, `ALREADY_DRY` before any state write, and uses `postOnceKeyedLedgerEntry` for fee and fuel.
+5. `store_grain` refuses `STRUCTURE_FAILED`, `UNSAFE_STORAGE`, `BIN_MOISTURE_SPREAD`, `BIN_HANDLING_CLASS_MISMATCH`, `NON_GRAIN_STORAGE_PROFILE`, and written attempts leave state unchanged.
+6. `enter_bin` calls `authorizeStorageEntry` when the lot is in a structure; `performBinEntry` then records a row and may apply one dust loss.
+7. `sell_direct`, `sell_spot`, `settle_elevator`, and Night fills each pass through `settledLotPriceCents` and `effectiveGradeForLot` (except the pest gap documented in F-02).
+8. `computeNav` uses `structureNavBasisCents` for structures, excludes linked infrastructure assets from the duplicate sub-bucket, adds `infrastructureAssetNavValueCents`, and applies `refusedLotNavHaircutCents`.
 
-- `clock.ts#advancePhase` (L122-130) increments `yearIndex` at day 365 and writes
-  nothing else; no state-reset writer exists at rollover.
-- `drying.ts#dryingBatchId` is derived from lot id, year, day, ticks, start and
-  target moisture, so a replay mints the same batch id; `dryerBatchOnceKey` and
-  `dryerBatchFeeOnceKey` then block a second fuel/fee post; `recordFinishedDryingBatch`
-  returns the finished record instead of progressing it again.
-- `drying.ts#assertDryingBatchState` rejects duplicate batch ids, live batches
-  naming a missing lot, out-of-range moisture and impossible status; the queue is
-  canonical-omitted when absent and capped at `MAX_DRYING_BATCHES = 24`.
-- `binPrepStampMatchesYear` requires the same `yearIndex`, so a prep stamp
-  persists but stops pricing at rollover (documented year-scope, F-06-08).
-- `failed` asset flags, `pestContaminated`, `wetHoldingHours`, `storageQuality`,
-  `aerationEquilibriumTargetPct` and `coStoredMateRiskIndexes` have no rollover
-  reset; they clear only through a paid repair/bait/dry/move.
-- Explosions may repeat on different Nights by design (one bounded draw per
-  structure per Night, unique notice id), but no double post inside one Night
-  or a replay was found.
-- `computeNav` and `forcedLiquidationNav` read the same persisted structures,
-  infrastructure assets and inventory; holding vs forced marks differ only by
-  the published haircut table.
+## Replay / year-boundary assertions
 
-## Positive/negative scenarios (source-derived)
+- `clock.ts#advancePhase` at day 365 returns `{ yearIndex: yearIndex + 1, day: 1, phase: 'morning', ticks }`; no state object is reconstructed.
+- `advanceWetHoldingClocks` adds 9 h in the night phase and 24 h/day total; a 365-day wet lot accumulates a monotonic clock and is never silently cleared.
+- `binPrepStampMatchesYear` compares same year and absolute elapsed ≤180 d; at year rollover the multiplier returns to 1.0 but `lastBinPrepYearIndex/Day` persists.
+- `ageStoredGrainGradesNight` uses `currentOrdinal = yearIndex * 365 + day` and skips a lot already aged on that ordinal; no double-age on replay.
+- `applyStorageExplosion` uses a deterministic seed coordinate; `postLedgerEntry` and `applyStructureConditionWrite` produce the same state on replay from the same snapshot. No per-day explosion once-key exists (F-08).
+- `assertStateInvariants` verifies ledger cash equals `finance.cashCents`, entity references and state bounds on every tick. No runtime failures were observed (not run).
 
-- N1: wet fill without drying -> wet clock advances, mycotoxin reaches 50,
-  Night shrink and heating post; no silent reset.
-- N2: fresh store beyond 2 points -> `BIN_MOISTURE_SPREAD`, state unchanged;
-  transfer path bypasses the refusal but Night prices the mixing share.
-- N3: overfill -> `UNSAFE_STORAGE`; entry oxygen defaults to 21% with no probe.
-- N4: storm on a failed asset -> condition loss, `failed`, 1.25x Night shrink
-  only for lots in a linked structure; repair restores.
-- N5: dry beans at default air -> heat damage; generic >60 C path unreachable.
-- N6: carryover -> no regrade or reset; prep year-scope ends.
-- N7: structure sale -> condition-scaled auction net, NAV moves once.
-- N8: pest-contaminated lot sells at spot (bypass) while haul refuses.
-- N9: dust explosion -> bounded loss and liability; dust cleanup unreachable.
-- N10: co-store -> mate uplift; isolation 500c once clears it.
-- P1-P3: prep/aerate/dry, inspect/repair/transfer, protect before storm each
-  improve state for a real, once-keyed cost.
+## Explicit non-re-probed statements
 
-## Explicit non-re-probed statement
+- **No fixed-seed public-dispatcher probe** was run. The prompt allows a minimal probe only if explicitly authorized; no authorization was supplied in this run.
+- **No tests, lint, typecheck, `lat check`, full checks, or providers** were run.
+- **Seeds 2 and 3** were not executed as repeats; their paths are analytically identical because the relevant draws are seed-keyed coordinates, but this is not runtime-proven.
+- **730-day carryover** and **`realism_v1` zoned source fields** were not executed; all year-boundary claims are source-derived from `advancePhase` and persisted field arithmetic.
+- **Opening NAV** is source-derived (storage carrying components 1,132,500¢), not a runtime `computeNav` readout.
+- **No committed probe logs/hashes** exist under this report's `probes/` (directory absent).
 
-Runtime was **not** re-probed. No tests, lint, typecheck, `lat check`, full checks
-or live providers were run. Every verdict in this folder is source-verified or
-committed-artifact; there are no runtime-probed claims and no historical report
-is treated as current truth.
+## Summary counters
+
+| Check | Result |
+|---|---|
+| Non-test `lat.md` files read | 59 |
+| Source files inspected for this scope | ≥ 25 |
+| Confirmed zero-caller prompt symbols | `serviceDryer`, `dryerServiceAdjustedBatch`, `binMixingDockageCents` |
+| Runtime probes executed | 0 |
+| Findings | 2 High, 2 Medium, 5 Low |
+| Overall technical verdict | Partially functional |
+| Overall economic verdict | Not verifiable (not re-probed) |

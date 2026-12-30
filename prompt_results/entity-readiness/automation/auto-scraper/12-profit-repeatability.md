@@ -1,69 +1,85 @@
-# Stage 12: Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** - evidence class **source-verified arithmetic** for the cost model; no runtime probe was performed.
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+Reconcile a fixed-seed 365-day year for `auto_scraper` (4,000,000¢ capital,
+240,000¢ annual service basis, 2 kW, 1 h/day saved, 0.25 h/day still required)
+against the effect it produces; verify invariants hold and that a second season
+keeps condition, service due and rule binding. Technical support and economic
+viability are reported separately.
+
+## Source-derived arithmetic
+
+The following is source-derived arithmetic, not a runtime result.
+
+| Line | Value | Source |
+|---|---:|---|
+| Capital | 4,000,000¢ | `AUTOMATION_ASSET_PROFILES.auto_scraper.capitalCents` |
+| Annual maintenance (one charge per crop year) | 240,000¢ | `chargeAutomationAnnualMaintenance` |
+| Wear | 1 condition point per working Night | `useAutomationAsset` |
+| 365 working Nights → condition points lost | 365 | arithmetic |
+| Repair price per 100 condition points | 240,000¢ | `automationRepairCostCents(profile, 100)` |
+| Repair cost for 365 nights of wear, serviced at the 10% threshold | ≈ 876,000¢ | 4.06 × ~216,000¢ (`serviceAutomationAsset`) |
+| Still-required labour charged nightly | 0.25 h × 1,800¢ × 365 = 164,250¢/yr | `chargeAutomationLabourNight`, `DIRECT_LABOUR_CENTS_PER_HOUR = 1_800` |
+| Net capacity credit (hours saved − still required) | 0.75 h/day | `automationLabourHoursForState` → `overheadReserveHoursForState` |
+| Nominal value of that credit at direct labour rate | 0.75 × 1,800 × 365 = 492,750¢/yr | arithmetic; a capacity benefit, not cash |
+| Power cost (grid up) | 0¢/yr | no per-kWh automation tariff in the normal path |
+| Power cost (outage nights with backup) | generator fuel only | `advancePowerNight` |
+| Total first-year cash burden (capital + annual + repairs + residual labour) | ≈ 5,280,250¢ | sum of the rows above |
+
+**Economic result: not viable in a single 365-day season** at the 60-head
+minimum under current pricing. The scraper's 1 h/day saving is a schedulable-
+capacity credit (0.75 net), not cash; the 0.25 h/day residual labour is charged
+as 450¢/night cash; and the wear model re-bills the annual maintenance basis
+≈3.65× per working year (AS-M2). The manure effect moves 40% of the existing
+housing pool into storage each worked Night; it does not create new manure
+mass, and the storage Night already credits daily herd-pool growth. The
+scraper's economic value is therefore the earlier/faster transfer and reduced
+housing accumulation (plus storage headroom usage), not a separate yearly
+revenue stream.
+
+Payback under the most generous direct-labour valuation of the capacity credit
+alone exceeds ten years (≈5.28M first-year burden ÷ ≈0.49M/yr), well beyond the
+365-day horizon.
+
+## Invariants and repeatability
+
+- `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:256`)
+  runs the domain hub including `assertLeverageState` (automation asset cap and
+  fields) and `assertManureStorageState` /
+  `assertManureStorageMassConservation` (storage mass balance).
+- `assertLeverageState` admits `installedYearIndex <= clock.yearIndex` and
+  `lastMaintenanceYearIndex <= clock.yearIndex`, so an asset installed in year 0
+  remains valid in year 1. `lastAutomationNight` is validated by
+  `assertAutomationAndAnimalSeams`.
+- `runTick` advances the clock across day 365 → year+1 without clearing
+  `extendedSystems.automationAssets` or `state.automation.rules`. Condition,
+  `installedYearIndex/Day`, the maintenance stamp and rule bindings therefore
+  persist into a second season; the annual maintenance pass charges again at
+  the new year because the stamp is compared against `clock.yearIndex`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | All cost and effect seams are public tools. |
-| Reachable | PASS | Purchase, rule, service, sell and storage are all reachable in `M/A/E`. |
-| Executed | PASS (source) | The Night loop executes a bound, powered, serviced scraper. |
-| Effective | PARTIAL | The capacity saving is granted even when the asset is idle (AS-F05); the manure transfer has no cash value of its own. |
-| Observable and recoverable | PARTIAL | See stages 9 and 11. |
-| Settled and durable | PASS (source) | Postings are balanced and once-per-event; mass ledger conserved; state survives the year boundary. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed season was run; the arithmetic below is not a measured result. |
+| Capital, maintenance, wear, residual labour and capacity credit are profile-driven | source-verified | `automation-profiles.ts`; `automation-assets.ts`; `automation.ts` |
+| 365-night wear implies ≈876,000¢ repairs on a 240,000¢ basis | source-verified arithmetic | `useAutomationAsset`; `automationRepairCostCents` |
+| 1 h/day saving nets 0.75 h/day of capacity, not cash | source-verified | `automationLabourHoursForState`; `overheadReserveHoursForState` |
+| Scraper moves existing mass, not new production | source-verified | `autoScraping`; `advanceManureStorageNight` |
+| Invariants cover automation assets and storage mass | source-verified | `invariants.ts`; `assertLeverageState`; `assertManureStorageMassConservation` |
+| State persists across the year boundary | source-verified | `clock.ts`; no year-boundary reset of automation seams |
+| First-year burden exceeds one-year benefit | source-verified arithmetic | table above |
 
-## Trace
+## Judgement
 
-| Field | Value |
-|---|---|
-| Public tools | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `get_power_status`, `manage_manure` (`operations.ts` 417-1045). |
-| Registration / availability | `M/A/E` for mutations, `*` for the status reads; no predicates. |
-| Handler -> engine | `operations.ts` -> `buyAutomationAsset` / `serviceAutomationAsset` / `sellAutomationAsset` / `runNightAutomations` / `applyAutomationEffect` (stages 2-6). |
-| Scheduler / Night caller | `scheduler/index.ts` 2307-2314 -> `automation.ts#runNightAutomations`; storage fill in `finance-system.ts` 186; power in `automation.ts` 859. |
-| Persisted state / invariants | `AutomationAssetState`, `AutomationState`, `PowerState`, `ManureStorageState`; `assertLeverageState`, `assertAutomation`, `assertManureStorageMassConservation`, `assertPowerAvailabilityParity`. |
-| Observation | `projectAutomationView`, `get_automation_status`, `get_power_status`, condition/reserve alerts. |
-| Ledger / NAV | Purchase/service/sale via `postLedgerEntry`; NAV via `automationCapitalCents` in the `automation` bucket plus the optional power-continuity overlay. |
-| Evidence class | source-verified arithmetic; no runtime probe. |
+**Technical support: yes — end to end in source, with the two High defects
+AS-M1/AS-M2 and the smaller findings.** **Economic viability: no — not within
+one 365-day season at the 60-head minimum under current pricing.** A standing
+rule with no executed effect is not counted as profitability; the executed
+effect is a storage transfer whose maintenance/repair economics dominate.
 
-## Source-derived annual model (published constants only)
+## Validation status
 
-Declared assumptions: one `auto_scraper` in continuous service, worked every Night, service at the 10% alert (or at 0 - the per-point price is the same), direct labour at the published rate.
-
-| Line | Cents/yr | Source |
-|---|---|---|
-| Capital (one-off) | 4,000,000 | `automation-profiles.ts` 84-94 |
-| Annual maintenance | 240,000 | same |
-| Still-required hands: 0.25 h/day x 1,800 c/h | 164,250 | profile + `direct-channels.ts#DIRECT_LABOUR_CENTS_PER_HOUR` (7) |
-| Wear service: 365 nights x 1 point x 2,400 c/point | 876,000 | `automationRepairCostCents` (170-180) |
-| **Recurring total** | **1,280,250** | arithmetic |
-| Capacity value at most: 0.75 net h/day x 1,800 c/h | 492,750 | `capacity.ts` 533-544 |
-| **Net recurring gap at published rates** | **-787,500** | arithmetic |
-
-- The labour saving is not cash: it lowers the overhead reserve by `netHoursSavedPerDay` (0.75) in `overheadReserveHoursForState` (`capacity.ts` 533-544), so it is worth something only if the released hours are actually used for work. Even valuing every released hour at the direct-labour rate, the recurring cash cost is about 1.6x the maximum benefit.
-- Even ignoring service entirely, recurring cost (404,250) is below the maximum labour value (492,750) by only 88,500 c/yr against 4,000,000 c of capital - about a 45-year simple payback before any service. With service the payback never closes.
-- The manure transfer earns no cash: the storage Night pass already captures each night's new generation (`advanceManureStorageNight` 559-701), so the scraper only drains the standing herd pool faster. That is real physical work but not a new revenue stream.
-- The asset does carry NAV: holding 4,000,000 x condition/100, forced 0.6 of that (`scoring.ts` 1066, 1098). Service is NAV-accretive (2,400c cash restores 40,000c of NAV per point), so a score-seeking agent has an incentive to service, but the annual profit remains negative.
-- This is arithmetic on published constants, not one seed's result: it cannot prove entity profitability either way (the shadow value of released capacity is a policy input), and it does not claim that a dispatcher path succeeds.
-
-## Invariants
-
-- `assertStateInvariants` covers the ledger/cash identity, automation asset bounds via `assertLeverageState`, the automation rule list via `assertAutomation`, manure storage mass conservation and the power seam. The asset's state is validated at every Night close.
-- Known invariant gap: automation asset id uniqueness, installed dates and linked references are not checked (AS-F13); rules are capped at 400 but the writer does not enforce it (AS-F09).
-
-## Second season
-
-- Condition, `lastMaintenanceYearIndex`, rule list and asset list are persisted across the year rollover with no reset path, so a second season would open with the same asset, its wear and its binding.
-- This is source-verified but not runtime-verified; no second season was executed.
-
-## Findings
-
-- [AS-F05](findings-and-fixes.md#as-f05-medium-idle-assets-still-earn-the-labour-capacity-saving)
-- [AS-F09](findings-and-fixes.md#as-f09-medium-set_automation-has-no-rule-count-guard)
-- [AS-F13](findings-and-fixes.md#as-f13-low-automation-asset-invariants-omit-id-dates-and-linked-references)
-- [AS-F14](findings-and-fixes.md#as-f14-low-annual-maintenance-charge-depends-on-purchase-day)
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified` (arithmetic); no runtime probe
+- Runtime probe: not performed
+- Stage verdict: technically functional / economically not viable

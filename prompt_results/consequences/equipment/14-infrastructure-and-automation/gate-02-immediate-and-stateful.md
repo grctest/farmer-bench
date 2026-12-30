@@ -1,27 +1,45 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `inspect_infrastructure_asset` (`assetId`), `repair_infrastructure_asset` (`assetId`, optional `work_order_id`/`order_id`), `register_infrastructure_asset` (`kind`, `assetId`, `fieldId`), `manage_water_ops` (`action` block/unblock, `fieldId`), `buy_automation` (`assetKind`, `linkedId`), `service_automation` (`assetId`), `buy_sensor`, `recalibrate_sensor` (`sensorId`), `convert_field_to_energy` (`fieldId`, `technology`, `acres`), `report_grid_outage` (`days`, `cause`, `extend`), `refuel_generator` (`litres`). |
-| Registration/availability predicate | Phase `M/A/E` for mutations; `*` for reads. `register_infrastructure_asset` refuses unknown kind/field, a full inventory and insufficient cash. `manage_water_ops` block requires tile drainage on the field. |
-| Handler | `tools/registry/infrastructure.ts#infrastructureToolEntries`; `operations.ts` automation/power; `info-economy.ts#buy_sensor`; `machinery-repair.ts` `recalibrate_sensor`; `diversification.ts`; `water-operations.ts#waterOpsToolEntries`. |
-| Engine mutation | `inspectInfrastructureAsset` writes `lastInspectedYearIndex/Day` and, on a failed draw, `failed`, `failedYearIndex/Day`, `conditionPct - 15`. `advanceInfrastructureNight` writes the same failure stamp from the seeded Night roll. `repairInfrastructureAsset` writes `conditionPct: 100`, clears `failed`, clears notice stamps, posts the repair ledger. `applyStructureWeatherDamage`/`applyFloodAssetExposure` write condition and `failedAssetStamp`. `useAutomationAsset` writes `conditionPct - 1`. `advanceSensorDriftNight` writes `drift` + day stamps. `reportGridOutage` writes `PowerState.gridUp=false`, `outageDaysRemaining`. `convertFieldToEnergy` writes `field.energyUse`, a structure, an `EnergySite` and an `accounts_payable` decommission entry. |
-| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem` -> `automation.ts#runNightAutomations`; `machinery-system.ts` -> `advanceSensorDriftNight`; `events.ts` -> storm/flood/grid outage; `labor-system.ts` -> predation/water ops. |
-| Persisted state | `InfrastructureAssetState` fields listed above; `FieldDrainage.outletBlocked` through `tile-drainage.ts#setOutletBlocked`; `AutomationAssetState.conditionPct`; `SensorState.drift`; `PowerState`; `DiversifiedEnterprisesState.energySites` + structure + payable. |
-| Observation/alert | The tool result returns the mutated asset (`asset`, `failed`), and `get_infrastructure_status` re-reads `overdueDays`, `serviceFactor`, `serviceAvailable`; drift emits `SENSOR_DRIFT_DUE`; outage emits `OUTAGE_FUEL_EXHAUSTED` when fuel empties and `STORM_GRID_OUTAGE`. |
-| Recovery action | `repair_infrastructure_asset` (cash or completed construct order), `repair_tile`, `manage_water_ops` unblock, `service_automation`, `recalibrate_sensor`, `refuel_generator`. |
-| Buyer/disposal gate | `sell_structure` refuses in-use/liened structures; `sell_automation` prices condition; `retire_enterprise` discharges decommission. |
-| Ledger/NAV settlement | Inspection itself posts nothing; repair debits `repairs` and credits `cash` (`repairInfrastructureAsset`). Night failure posts no cash until repair, but NAV falls through `infrastructureAssetNavValueCents` (condition and failed write-down). |
-| Exact source symbol | `infrastructure-assets.ts#inspectInfrastructureAsset`, `#repairInfrastructureAsset`, `#failedAssetStamp`; `tile-drainage.ts#setOutletBlocked`; `sensor-irrigation.ts#advanceSensorDriftNight`; `power-system.ts#reportGridOutage`. |
-| Evidence class | source-verified |
+**Required proof**: the first material effect changes persisted asset condition/failed stamp, field trafficability/drainage, livestock safety, water/power, automation/sensor or liability.
 
-## First-effect notes
+**Verdict**: Functional (source-verified).
 
-- A failed inspection is not a notice-only event: condition drops by 15 and the `failed` flag is persisted, which immediately derates field drainage/access and blocks work orders on that field.
-- The Night failure roll is skipped for an asset already inspected that crop year and for an already-failed asset, so each asset can fail at most once per episode; the stamp is cleared only by a repair (`withoutNoticeStamps`/`repairInfrastructureAsset`).
-- `manage_water_ops` block reaches state through `tile-drainage.ts#setOutletBlocked` (the tool validates with `setDrainageBlocked` then writes the seam at `water-operations.ts` line 325), lowering the effective drainage coefficient to 25% of design.
-- Power outage is persisted before rule evaluation: `advancePowerNight` runs after rules so every reported outage night is seen as down, then burns generator fuel on the night actually carried.
+## State transitions by asset
 
-## Verdict
+| Asset / system | Trigger | First persisted mutation | Exact symbol | Evidence |
+|---|---|---|---|---|
+| Any infrastructure asset | `inspect_infrastructure_asset` roll or Night roll | `failed=true`, `failedYearIndex`, `failedDay`, `conditionPct -= 15`; `lastInspectedYearIndex` on inspection | `inspectInfrastructureAsset`, `advanceInfrastructureNight` | source-verified |
+| Field drainage assets | inspection/Night failure | `field.drainage.assetServiceFactor` and `field.infrastructureServiceFactor` rewritten by `applyInfrastructureServiceDerates` | `applyInfrastructureServiceDerates`, `infrastructureServiceFactor` | source-verified |
+| Ditch/culvert/lane/entrance | failure | field work blocked (scheduler reads assets) and `infrastructureFieldGate` names ids | `infrastructureBlocksField`, `infrastructureFieldGate`, `scheduler/index.ts` | source-verified |
+| Blocked tile outlet | `manage_water_ops action:block` | `field.drainage.outletBlocked = true`; `effectiveDrainageCoefficientMmPerDay` drops ×0.25 | `setDrainageBlocked`, `effectiveDrainageCoefficientMmPerDay` | source-verified |
+| Well / pump | failure | `infrastructureKindFactor` 0 → stock water `supplyL` 0; irrigation order refused | `waterSystemStatus`, `assertIrrigationOrderGates` | source-verified |
+| Automation asset | `buy_automation`; use per Night | persisted condition 100 → −1 per night of real work; `useAutomationAsset` | `buyAutomationAsset`, `useAutomationAsset` | source-verified |
+| Sensor | `buy_sensor`; `advanceSensorDriftNight` | persisted `drift` and `accuracy`; mirrored `state.sensors`; expiry fields | `advanceSensorDriftNight`, `accrueSensorDrift` | source-verified |
+| Power seam | `report_grid_outage` | `power.gridUp=false`, `outageDaysRemaining`, `cause`, fuel persisted | `reportGridOutage` | source-verified |
+| Generator switch | outage night | `generator_auto_transfer` condition −1 per carried outage | `wearGeneratorSwitch` | source-verified |
+| Energy site | `convert_field_to_energy` | `field.energyUse`, `extendedSystems.diversified.energySites`, structure holder, decommission payable | `convertFieldToEnergy` | source-verified |
+| Flood protection | `protect_flood_assets` | `floodProtected` stamps on machines/structures/assets; sandbag cash | `protectAssetsFromFlood` | source-verified |
 
-**PASS.** Every audited failure/deferral first changes persisted asset, field, power, sensor, automation or liability state (source-verified). Livestock *safety* from a failed enclosure is the exception, carried to Gate 4/8 as F-14-07.
+## Field trafficability / weather coupling
+
+- `infrastructureBlocksField` is checked in scheduler activation/resume paths (`src/farmbench/engine/scheduler/index.ts` around lines 983–987, 1265, 1835, 1913) and in `tools/registry/structures.ts`.
+- Tile drainage coefficient multiplies `assetServiceFactor` (`src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`), which feeds daily waterlogging and its yield factor (`drainedWaterloggingFactor`).
+- `field.trafficable` is driven by soil water; failed drainage raises waterlogging and therefore affects work windows, but no direct write to `trafficable` exists. This is an indirect, state-derived effect.
+
+## Livestock safety
+
+- `waterSystemStatus` sets `supplyL = 0` when a `pump`/`well` asset has failed; `livestock-tick.ts` posts a stock-water outage notice (`failedPumpAssetIds`, enabling `repair_infrastructure_asset`).
+- **No escape safety state**: failed `fence`/`gate` does not change herd/predation state (F1).
+
+## Power / automation
+
+- If any automation asset is installed, Night rules check `powerAvailable(next) && automationLoadWithinBackup(next)` before `applyAutomationEffect`; a `power_unavailable` execution is logged and a `POWER_UNAVAILABLE` notice emitted.
+- `installedAutomationLoadKw` sums `AUTOMATION_POWER_KW` for condition > 0; `powerAvailable` requires grid up or a usable generator at sufficient kW.
+
+## Invariants
+
+`assertInfrastructureState` (`src/farmbench/engine/state/invariants.ts` fan-out) validates bounded asset array, unique ids, known kinds, known field ids, condition ranges, due-day range, repair cost, paired inspection/dust dates, and that `failed` carries a failure date. Runoff stamps are bounded, field-valid and non-negative.
+
+## Evidence
+
+Source-verified. No runtime probe.

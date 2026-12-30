@@ -1,163 +1,350 @@
-# Findings and fixes — dead-stock and disposal farmer (v6 re-audit)
+# Findings and fixes
 
-Verdict: **Partially functional.** The disposal duty, Night compounding and sale refusal are live and settle through the ledger, but the agent cannot select the cheap method on the primary tool, the deadlines it reads disagree with the ones that settle, and inspection is split between two Night authorities. No runtime probe was executed, so no runtime success is claimed.
+Re-derived from current source on 2026-12-29 for
+`prompts/scenario-prompts/69-dead-stock-disposal-farmer.md`.
 
-Severity scale (per prompt): **Critical** core-loop blocker/state corruption/harness crash/money mint; **High** advertised capability dead, materially misleading, economically exploitable, or major compliance gap; **Medium** partial mechanic, hidden state, material agent friction; **Low** localized schema/document/helper drift.
+Evidence class for every finding below: **source-verified** (runtime not
+re-probed). Prior-audit IDs are kept only where still reproducible.
 
-Counts: **0 Critical, 0 High, 5 Medium, 4 Low.**
-
----
-
-## DS-02 [Medium] Disposal deadline surfaces name tools that cannot dispose
-
-**Where:**
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices:1615` — `enablingTool: 'manage_livestock'`.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool:134` — `DEADSTOCK_NOT_SALEABLE → 'manage_livestock action:depopulate'`.
-- `src/farmbench/engine/predation.ts#advancePredationNight:1044-1045` — `DEAD_STOCK_OVERDUE` notice → `manage_predation` (requires an opt-in seam).
-- `src/farmbench/tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE` — no `dispose` verb.
-- `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS:3597-3629` — no `dispose` action; `depopulate` destroys live head.
-
-**Why:** the only herd disposal that both clears the compounding clock and retires dead individual rows is `husbandry_task task=dispose`. An agent following the observation row reaches `manage_livestock`, which has no dispose action; following the sale refusal reaches `depopulate`, a destructive action gated on reportable disease. The refusal and the deadline are visible; the lawful recovery is not.
-
-**Evidence class:** source-verified (all five sites read in this checkout).
-
-**Fix:** introduce one exported constant `DISPOSAL_ENABLING_TOOL = 'husbandry_task task=dispose'` (with `manage_predation action=dispose` as the conditional alternative only when `herd.predation` exists) and use it at all four sites; add a `dispose` row to `LIFECYCLE_VERB_GUIDE` pointing at `husbandry_task`; keep `depopulate` for actual depopulation only.
-
-**Regression — positive:** a herd with an outstanding death publishes `sales.disposal[].enablingTool = 'husbandry_task task=dispose'` and a `DEADSTOCK_NOT_SALEABLE` refusal whose `enablingTool` resolves to a registered tool with a `dispose` action; calling it clears the gate.
-**Regression — negative:** with no outstanding death, no disposal hint is published and `manage_livestock action=dispose` is still rejected as unknown action.
+Resolved items (not re-reported as open): DS-01 (both handlers write the shared
+`dispose` duty via `recordDisposalCareTask` / `recordCareTask`); DS-03 (no
+ruleset branch exists in `advanceDisposalCompounding`, so the old realism-gate
+finding is not reproducible; see F8 for the residual comment drift).
 
 ---
 
-## DS-04 [Medium] No read-only inspection preview; two Night authorities disagree on dead stock and can double-post
+## F1 — Critical — Disposal pairing is destroyed by the care-ledger cap
 
-**Where:**
-- `src/farmbench/engine/automation.ts#advanceWasteInspectionNight:452-542` (called by `runNightAutomations:558`) — builds `missed` from `container_return` and `spill_cleanup` only; never `dead_stock`; `payOrAccrue` at `:506-521` has no once-key and no `pollutionRiderFor`; notice at `:525-540` uses `uniqueNoticeId`.
-- `src/farmbench/engine/waste-system.ts#advanceWasteNightTick:487-798` (called from `src/farmbench/engine/finance/lending-night.ts:168`) — dead-stock block at `:679-755` uses `disposes >= deaths.length`, fixed `deadStockDeadlineHours(0.5)` and the oldest death, and includes `dead_stock`.
-- `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome:1079-1117`, `#sampleWasteDutiesForInspection:884-907` — pure, Night-only callers.
-- `src/farmbench/tools/registry/operations.ts#get_waste_status:74-194` — no inspection preview, no deadstock deadline.
-
-**Why:** a single carcass is a missed 22,000c `dead_stock` duty on the finance path and invisible on the scheduler path. A single uncontained spill posts full `outcome.liabilityCents` every Night on the automation path (no once-key, no rider) plus the capped, once-keyed accrual on the finance path, and emits two `WASTE_INSPECTION` notices for one night. There is no public read that runs the seeded sample before the Night charge, so an agent cannot see what an inspector will see.
-
-**Evidence class:** source-verified for the split, the duplicate posting's absence of an once-key, and the Night-only callers; runtime posting was **not** re-probed.
+**Claim:** `pairedDisposalClear` reads `herd.care.recentTasks`, which
+`recordCareTask` slices to `MAX_CARE_TASK_RECORDS = 20` (
+`src/farmbench/engine/care.ts`). Death movements are kept for
+`HERD_MOVEMENT_CAP = 256` (`src/farmbench/engine/livestock-movements.ts`).
+Once the `dispose` record falls out of the 20-record window, every retained
+`death` movement becomes "outstanding" again: `staleDisposalClock` returns a
+stale herd, `advanceDisposalCompounding` charges `fines`/`cash`, cuts standing
+`-12`, rolls the `enteric` outbreak, and the pedestrian observation flips to
+`disposed: false`.
 
 **Fix:**
-1. Add one authority `deadstockOutstandingForHerd(herd, clock)` returning `{oldestOrdinal, count, deadlineHours, hoursElapsed, overdue}` from `pairedDisposalClear` and `deadStockConditionSeverity`, and call it from `staleDisposalClock`, `advanceWasteNightTick`, `deadStockDisposalGate`, `disposalClock` and `buildSalesObservationSlices`.
-2. Remove the liability posting from `advanceWasteInspectionNight` (keep it as a read) or key it with `wasteChargeOnceKey('waste-inspection-liability', ...)` and pass `pollutionRiderFor(state)`; emit a single `WASTE_INSPECTION` notice per night from one owner.
-3. Add a read-only `preview_waste_inspection` tool (operations domain, phase `*`) that calls `wasteInspectionOutcome` with the same state-derived misses and seed coordinate the Night pass uses and writes no notice, ledger or inventory.
+- Do not derive disposal truth from a capped rolling log. Persist a per-herd
+  disposal-to-death pairing seam (e.g. `herd.care.disposedDeathOrdinals` or
+  `herd.disposalClearances: {deathOrdinal, disposedOrdinal}[]` written by
+  `recordDisposalCareTask`) and have `pairedDisposalClear` read it.
+- Alternatively raise/separate the care-retention for `dispose` (do not use
+  `MAX_CARE_TASK_RECORDS` for pairing), and prune death movements that are
+  paired.
+- Add an invariant in `src/farmbench/engine/state/invariants-livestock.ts` that
+  every retained `death` ordinal with a later clearance is not counted as
+  outstanding after the care log rolls.
 
-**Regression — positive:** with one overdue carcass and no waste seam, both Night passes agree on `dead_stock`; a preview tool reports the same sampled duties and missed count that the Night pass charges; one spill posts its liability once per night with rider applied.
-**Regression — negative:** with no missed duty and no spill, neither authority posts a `WASTE_INSPECTION` notice or liability and the preview returns an empty sample.
-
----
-
-## DS-05 [Medium] `husbandry_task` provider schema omits `method`, so the primary disposal path cannot choose the method
-
-**Where:** `src/farmbench/tools/registry.ts#mutationToolArgKeys:392-413` and `#fallbackInputSchema:435-465`; `src/farmbench/tools/registry/animal-care.ts:677-690` reads `method`/`disposalMethod`; committed artifact `docs/reference/tools/livestock-4.json:9-219` shows the advertised property set without either key.
-
-**Why:** `mutationToolArgKeys` keeps a generated property only when one of its words appears in the tool description/name/action. The `husbandry_task` description says "dispose" but never "method" or "disposal", so both keys are dropped from the provider-facing `inputSchema`. Dispatch validation still accepts `method` through the broad domain schema, so a caller who already knows the hidden key can use it — but a native tool-calling agent sees only `task`, `herd_id`, etc. and defaults to renderer (7,500c), never the cheaper compost (4,000c). `manage_predation` keeps `method` only incidentally, because its conditional-required `install` rule widens the property set.
-
-**Evidence class:** source-verified (static schema derivation); committed-artifact corroboration, not proof of runtime behavior.
-
-**Fix:** add the literal words `method` and `disposalMethod` plus the allowed values `render|compost` and the compost bedding prerequisite to the `husbandry_task` description, or give it a hand-written closed `inputSchema` declaring `task`, `herd_id`, `method`/`disposalMethod` with an `allOf` branch requiring `herd_id` and `task=dispose`; register `COMPOST_COLD` in `tool-codes.ts` if not already present.
-
-**Regression — positive:** the exported `husbandry_task` schema contains `method` (or `disposalMethod`) and a call with `task=dispose, method=compost` on a herd with fresh bedding posts 4,000c and clears the clock.
-**Regression — negative:** `method=bury` on `husbandry_task` is rejected with `VALIDATION_ERROR` and `allowed:['render','compost']`; omitting the key on a cold-pile herd returns `COMPOST_COLD` without charging.
+**Positive regression:** on a fixed seed, record 2 deaths, dispose once, then
+record 25 `feed` tasks; `staleDisposalClock` must return `null` and a Night
+close must not post `DISPOSAL_COMPOUND`.
+**Negative regression:** with one death and no disposal, the same 25 `feed`
+tasks must not clear it — a Night close must still charge.
 
 ---
 
-## DS-06 [Medium] Compounding preview advertises a 2-day deadline while the live gate uses 1–3 days
+## F2 — High — Backlog deadline is priced from the newest, not the oldest, death
 
-**Where:** `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview:1588-1622` (`deadlineDays: DISPOSAL_COMPOUND_DEADLINE_DAYS` at `:1603,1613`) versus `#staleDisposalClock:1548-1580` (`deadlineDays = deadStockDeadlineHours(severity)/24` at `:1572`); published by `src/farmbench/tools/registry/foundation.ts:432,476`.
+**Claim:** `src/farmbench/engine/livestock-husbandry.ts#disposalClock` and
+`#staleDisposalClock` both compute
+`outstandingDeath = Math.max(...pairing.remainingDeaths)`.
+`src/farmbench/engine/predation.ts#deadStockDisposalGate` uses
+`reduce(min)` (the oldest). With a 1-day-old and a 10-day-old carcass, the
+Night clock sees a `daysSinceDeath` of 1 and returns `null`/small `daysLate`
+while the gate reports overdue.
 
-**Why:** `deadStockConditionSeverity` maps healthy stock to a 24 h end and sick stock to a 72 h end, so compounding can start after 1 day. The preview tells the agent "2d deadline" regardless. An agent that trusts the readout can wait a day past the real deadline and be charged.
-
-**Evidence class:** source-verified.
-
-**Fix:** derive the preview's `deadlineDays` from the same helper used by `staleDisposalClock` — `deadStockDeadlineHours(deadStockConditionSeverity({healthPct: herd.healthPct, diseaseSeverity: herd.disease?.severity}))/24` — and keep `DISPOSAL_COMPOUND_DEADLINE_DAYS` only as the severe-end disclosure if desired; make the `note` quote the derived value.
-
-**Regression — positive:** a healthy herd (`healthPct = 100`, no disease) shows `deadlineHours = 24` on `get_observation` and `deadlineDays = 1` on `get_herd_status`, and compounding begins the next Night.
-**Regression — negative:** a sick herd (`disease.severity = 1`) shows 72 h / 3 days and no compounding charge inside that window.
-
----
-
-## DS-07 [Medium] The 22,000c dead-stock inspection duty is unreachable from the canonical opening
-
-**Where:** `src/farmbench/engine/waste-system.ts#advanceWasteNightTick:491-492` and `src/farmbench/engine/automation.ts#advanceWasteInspectionNight:458-459` both early-return when `extendedSystems.waste` is absent; `src/farmbench/engine/scenario.ts#buildStartingState` does not seed that seam; the seam is created only by `collect_waste`/`record_spill`/`contain_spill` in `src/farmbench/tools/registry/operations.ts:251,344,401`.
-
-**Why:** a disposal-only farmer never has reason to call waste-collection or spill tools, so neither Night inspection authority ever runs and the `dead_stock` duty (22,000c, `waste-system.ts:114`) is never charged. Compounding, by contrast, runs unconditionally. The compliance consequence of neglected dead stock is therefore inconsistent: a compounding fine always, an inspection duty only after an unrelated waste action.
-
-**Evidence class:** source-verified.
-
-**Fix:** seed an empty `waste` seam (`spills: []`, no collection stamp) in `buildStartingState`, or move the dead-stock inspection block out of the `waste === undefined` early return in both Night passes so it reads death movements directly.
-
-**Regression — positive:** on day 1 of an untouched opening, an overdue carcass produces a `dead_stock` duty charge and a `WASTE_INSPECTION` notice in the Night pass.
-**Regression — negative:** with no deaths, no `WASTE_INSPECTION` notice or `dead_stock` duty posts even though the waste seam exists.
+**Fix:** in both `disposalClock` and `staleDisposalClock` replace
+`Math.max(...remaining)` with the minimum remaining death ordinal (the oldest),
+matching `deadStockDisposalGate`. Update the `note` strings to report the
+actual `deadStockDeadlineHours`.
+**Positive regression:** deaths on day 1 and day 9, clock day 10 → `staleDisposalClock`
+is non-null with `daysLate` computed from day 1.
+**Negative regression:** a single death on day 9, clock day 10 → still inside
+the window, `null`.
 
 ---
 
-## DS-08 [Low] Stale "realism-gated" claims for unconditional disposal compounding
+## F3 — High — DS-04: two live Night waste-inspection authorities disagree and double-charge
 
-**Where:** `src/farmbench/engine/finance/lifecycle-night.ts:41` doc comment ("Advances T7 disposal compounding for this Night (realism-gated inside)") and `lat.md/livestock-systems.md#Disposal compounding and pen recovery actions:79,85` (flag gating, Night publication of `disposalCompoundingPreview`). `advanceDisposalCompounding` reads no ruleset and `enableDisposalCompounding` has no live reader.
+**Claim (still open, confirmed at current owners):**
+`src/farmbench/engine/waste-system.ts#advanceWasteNightTick` is called by
+`src/farmbench/engine/finance/lending-night.ts` and:
+- includes `dead_stock` in its `missed` list, charging `chargeWasteDuty(kind)`
+  for sampled duties (22 000 c for `dead_stock`, 45 000 c for `spill_cleanup`);
+- posts a `WASTE_INSPECTION` notice with `enablingTool: 'get_waste_status'`.
+`src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (private, called
+from `runNightAutomations` in `src/farmbench/engine/scheduler/index.ts`) never
+includes `dead_stock`, charges `pollutionLiabilityCents(spillSize)` again on
+top of the capped `wasteNightLiabilityAccrualCents` posted by the first path,
+and posts a second `WASTE_INSPECTION` notice for the same day (`uniqueNoticeId`
+suffixes it `-2`).
+`wasteInspectionOutcome` / `sampleWasteDutiesForInspection` have no tool
+caller, so there is no read-only preview.
 
-**Why:** documented mechanics an agent plans around do not exist. Note this is **doc/comment drift only** (DS-03 is not reproducible); do not report the absent gate as an open functional defect.
+**Fix:**
+- Make one authority: delete `advanceWasteInspectionNight` from
+  `automation.ts`, or make it the single inspection and remove the inspection
+  block from `advanceWasteNightTick`; keep only one `WASTE_INSPECTION` notice
+  id and one ledger charge (the existing `wasteChargeOnceKey`).
+- Move dead-stock sampling to the surviving authority using the ordinal-paired
+  `pairedDisposalClear` (not count-only) and the real
+  `deadStockConditionSeverity`.
+- Add a read-only preview path (e.g. `get_waste_status` returns
+  `inspectionPreview` from `wasteInspectionOutcome` with the same seed/day
+  inputs, no mutation).
 
-**Evidence class:** source-verified against current code; `lat.md` prose is a historical lead.
-
-**Fix:** change the comment to "Unconditional under the sole `realism_v1` ruleset; no ruleset flag is read" and correct the `lat.md` section to say the flag is declared/invariant-checked only and the preview is published by `get_herd_status`, not by the Night tick — or implement the flag in `disposalCompoundingNight` if gating is desired.
-
-**Regression — positive:** the comment and `lat.md` agree with the live caller chain; a source check finds no reader of `enableDisposalCompounding` unless it is actually wired.
-**Regression — negative:** if the flag is implemented, `enableDisposalCompounding: false` must produce zero compounding postings while a healthy preview remains visible.
-
----
-
-## DS-09 [Low] `husbandry_task task=dispose` charges with no carcass and again on a later empty day
-
-**Where:** `src/farmbench/tools/registry/animal-care.ts:586-603` (care charge before task record) and `:677-752` (method charge with no `deathOrdinals.length === 0` guard); `src/farmbench/engine/livestock-husbandry.ts#disposalClock:1454-1461` returns `DISPOSAL_ROUTINE` for no deaths.
-
-**Why:** a pre-emptive or repeated disposal on a later day pays 2,500c care + 5,000c render (or 1,500c compost) and records a `dispose` task that cannot pair with any death. Same-tick repeats are already refused at `animal-care.ts:528-545`, so the leak is across days.
-
-**Evidence class:** source-verified.
-
-**Fix:** before `payCost`, compute death ordinals from `herd.movements` and return `PRECONDITION_FAILED` with `reason: 'no outstanding dead stock'` when none exist; charge only after this guard.
-
-**Regression — positive:** a herd with one death is disposed once and the charge posts.
-**Regression — negative:** a herd with no death movements returns `PRECONDITION_FAILED` with no ledger entry, no care task and unchanged cash.
-
----
-
-## DS-10 [Low] `get_herd_status` sale eligibility reports withdrawal only
-
-**Where:** `src/farmbench/tools/registry/foundation.ts:415-419` → `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed`; the write path uses `livestockSaleGate` (`livestock-sale-gate.ts:471-755`).
-
-**Why:** the status row can say "eligible" while the authoritative gate refuses on deadstock, standstill, quarantine, clinical sickness or certificate grounds. An agent planning around the read is misled at the moment it matters.
-
-**Evidence class:** source-verified.
-
-**Fix:** call `livestockSaleGate(herd, ...)` in `get_herd_status`, publish its `code` and `enablingTool`, and retain the existing withdrawal sub-fields (`ticksRemaining`, `blockingTreatmentId`, `treatments`).
-
-**Regression — positive:** a herd with an outstanding death shows `saleEligibility.allowed = false` with `DEADSTOCK_NOT_SALEABLE` and the disposal enabling tool.
-**Regression — negative:** a herd with no treatments and no gate block stays eligible and keeps the withdrawal sub-fields empty.
+**Positive regression:** one uncontained reportable spill → a single Night
+charge equal to `pollutionLiabilityCents`, one `WASTE_INSPECTION` notice, no
+spill-liability double count.
+**Negative regression:** a contained spill and no missed duties → no
+`WASTE_INSPECTION` notice, no charge.
 
 ---
 
-## DS-11 [Low] Predation disposal records the duty but does not clear the deadstock sale gate
+## F4 — High — `manage_predation action=dispose` does not clear dead individual rows
 
-**Where:** `src/farmbench/engine/predation.ts#chooseDisposalMethod:746-779` (no `individuals` filter) versus `src/farmbench/tools/registry/animal-care.ts:775-789` (filters `status/healthStatus === 'dead'`); `src/farmbench/engine/livestock-sale-gate.ts:668-685`.
+**Claim:** `src/farmbench/engine/predation.ts#chooseDisposalMethod` records a
+`dispose` care task but does not filter dead `individuals` out of the herd.
+`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` returns
+`DEADSTOCK_NOT_SALEABLE` while any dead individual exists in scope, so the
+predation-path disposal clears the clock but leaves every live sale blocked.
+The `livestock-systems` care section claims a paid disposal retires the rows.
 
-**Why:** predation kills are stamped as dead individuals (`predation.ts:957-959`). After `manage_predation action=dispose`, the compounding clock clears (DS-01 resolved) but the sale gate still sees the dead rows and refuses every livestock sale, even though the fee was paid. Only `husbandry_task` reopens the outlet.
+**Fix:** in `chooseDisposalMethod`, after `recordDisposalCareTask`, drop dead
+individuals the same way the `husbandry_task` branch does, through one shared
+helper (e.g. `retireDeadIndividuals(herd)` in `livestock-cohorts.ts`) so both
+disposal paths clear the gate once.
 
-**Evidence class:** source-verified.
-
-**Fix:** extract a single `disposeDeadstock(state, herdId, method, clock)` helper that charges the chosen method's published price, calls `recordDisposalCareTask`, filters dead individual rows, and stamps `predation.disposalMethod` when a seam exists; call it from both handlers.
-
-**Regression — positive:** after a predation kill, `manage_predation action=dispose` removes the dead rows and `livestockSaleGate` returns OK.
-**Regression — negative:** with no predation seam, `manage_predation action=dispose` returns `NOT_FOUND` and leaves cash, individuals and notices unchanged.
+**Positive regression:** with `livestockDetail: 'individual'`, a predation kill
+then `manage_predation action=dispose` → a subsequent `sell` is no longer
+refused with `DEADSTOCK_NOT_SALEABLE`.
+**Negative regression:** *without* any disposal, the same sale must still be
+refused with `DEADSTOCK_NOT_SALEABLE`.
 
 ---
 
-## Resolved since prior audit (not open)
+## F5 — Medium — Standing disposal method grants free, permanent risk reduction
 
-- **DS-01 — resolved.** `animal-care.ts#invoke` records the `dispose` duty via `recordCareTask` (`:603`), `predation.ts#chooseDisposalMethod` via `recordDisposalCareTask` (`:770`), and both feed `care.ts#pairedDisposalClear`. Verified at current symbols; not re-reported.
-- **DS-02 — partially resolved.** The `disposal` observation slice exists with `deadlineHours`, `daysSinceDeath`, `enablingTool`; only the wrong `enablingTool` value remains and is reported above as DS-02.
-- **DS-03 — not reproducible.** `advanceDisposalCompounding` reads no ruleset and no separate `standard` mode exists; the stale "realism-gated inside" text is reported only as doc drift (DS-08).
-- **DS-04 — still open**, confirmed at `automation.ts#advanceWasteInspectionNight` and `waste-system.ts#advanceWasteNightTick` as described above.
+**Claim:** `chooseDisposalMethod` with no uncollected carcass returns
+`costCents: 0` and still stores `disposalMethod`.
+`predation.ts#predationRisk` multiplies by `DISPOSAL_METHODS[method].predationFactor`
+(0.85 render) unconditionally, and `predationIntroductionMultiplier` multiplies
+by the disease factor (which `advanceHerdDisease` clamps at 1, but still
+lowers any above-1 hygiene multiplier).
+So `manage_predation action=dispose method=render` on an empty herd is a free
+permanent 15% predation-risk cut.
+
+**Fix:** multiply the method factor only when that method disposed at least one
+carcass in the current obligation (or gate it on `uncollectedCarcassCount` and
+a persisted `lastDisposalMethod` recorded by the disposal call), and only
+expose a standing method as a *pending* choice.
+
+**Positive regression:** a herd with one disposed carcass and `method=render`
+has a lower `predationRisk` than the same herd with no carcass.
+**Negative regression:** a herd with zero deaths and `manage_predation
+action=dispose method=render` must not change `predationRisk`.
+
+---
+
+## F6 — Medium — Disposal observation misreports (`enablingTool` and `disposed`) — DS-02 confirmed open
+
+**Claim:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
+sets `enablingTool: 'manage_livestock'`. `MANAGE_LIVESTOCK_ACTIONS` in
+`src/farmbench/tools/livestock/registry-livestock.ts` has no `dispose` action;
+the real entries are `husbandry_task task=dispose` and
+`manage_predation action=dispose`.
+Separately, `disposed` is `some(disposeOrdinal >= latestDeathDay)` while the
+engine pairs one disposal per death — so `N` deaths with one disposal reads as
+`disposed: true` in the observation while the compounding clock still sees
+`N-1` outstanding.
+
+**Fix:**
+- Set `enablingTool: 'husbandry_task action:dispose'` (the sale gate already
+  names this route in `livestockSaleEnablingTool`).
+- Compute `disposed` via `pairedDisposalClear(deathOrdinals, disposeOrdinals).remainingDeaths.length === 0`
+  (single authority).
+- Expose `outstandingCarcasses` from the same pairing.
+
+**Positive regression:** 2 deaths + 1 disposal → observation shows
+`disposed: false`, `outstandingCarcasses: 1`, `enablingTool: 'husbandry_task action:dispose'`.
+**Negative regression:** 1 death + 1 later disposal → `disposed: true`,
+`outstandingCarcasses: 0`.
+
+---
+
+## F7 — Low — Late-check severity and note text drift from the deadline authority
+
+**Claim:** the `husbandry_task` dispose branch calls `disposalClock` without
+`healthPct`/`diseaseSeverity`, so it always uses the midpoint severity (48 h)
+while `staleDisposalClock` uses herd health/disease. The `DISPOSAL_LATE` note
+says "past the 72 h rule" even when the computed deadline is 24–72 h.
+
+**Fix:** pass `healthPct: herd.healthPct` and `diseaseSeverity: herd.disease?.severity`
+into `disposalClock` from the handler; build the note from
+`deadStockDeadlineHours(severity)`.
+
+**Positive regression:** a sick flock (severity 0.9) disposed at 60 h is
+`DISPOSAL_LATE`; a healthy flock disposed at 30 h is `DISPOSAL_OK`.
+**Negative regression:** a healthy flock disposed at 20 h is `DISPOSAL_OK` with
+a note naming 48 h.
+
+---
+
+## F8 — Low — stale "realism-gated inside" comment and dormant standard test
+
+**Claim:** `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight`
+still documents "(realism-gated inside)", but
+`src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` reads
+no ruleset, and `RulesetId` is only `'realism_v1'`.
+`tests/unit/engine/chunk-t7-disposal.test.ts` still asserts a `standard` Night
+close is a no-op.
+
+**Fix:** correct the doc comment to describe the
+`extendedSystems.enableDisposalCompounding` opt-out; update or remove the stale
+`standard` test case.
+
+**Positive regression:** the test suite asserts `advanceDisposalCompounding`
+is a no-op when `extendedSystems.enableDisposalCompounding === false`.
+**Negative regression:** with the flag absent (default-on), a stale herd must
+post `DISPOSAL_COMPOUND`.
+
+---
+
+## F9 — Low — hour-granular deadline evaluated on a day-granular clock
+
+**Claim:** `disposalClock`/`staleDisposalClock` derive
+`hoursElapsed = (clockOrdinal - deathOrdinal) * 24` where
+`clockOrdinal = yearIndex*365 + day`. The 24–72 h window therefore reduces to
+whole days; 24 h and 47 h are indistinguishable.
+
+**Fix:** use `clockAtTick(clock.ticks)`-derived fractional day
+(`4 phases/day`) in the elapsed-hours calculation, or document the day grain
+in the published `deadStockDeadlineHours` note.
+
+**Positive regression:** a death at the morning phase of day 1 and disposal at
+the evening phase of day 1 is 8 h elapsed, not 24 h.
+**Negative regression:** a death at night of day 1 and disposal at morning of
+day 2 is 8 h elapsed (not 24 h) and remains inside a 48 h window.
+
+---
+
+## F10 — Medium — Two disposal vocabularies, two price ladders, one-per-phase hidden rule
+
+**Claim:** `husbandry_task` accepts `render`/`compost` at 7 500/4 000 and
+charges a 15 000 late fine; `manage_predation` accepts
+`render`/`compost`/`bury` at 1 800/400/600 with no late fine. Both write the
+same `dispose` care record through `recordCareTask`, which returns early when
+`careTaskClaimedThisTick` is true — so a herd with two carcasses can clear only
+one per phase, silently (no `PRECONDITION_FAILED` from the predation path;
+`husbandry_task` pre-checks and returns `PRECONDITION_FAILED`). The two price
+ladders are not surfaced side by side.
+
+**Fix:** consolidate on one disposal cost/method table (or document the
+difference as a `husbandry_task` "renderer" service and a `manage_predation`
+"farm disposal" path); add the late fine to `chooseDisposalMethod` or remove it
+from `husbandry_task`; emit an explicit `PRECONDITION_FAILED`/`already_disposed_this_phase`
+from `chooseDisposalMethod` when `careTaskClaimedThisTick` blocks, and expose
+`outstandingCarcasses` so the agent can see the remaining count.
+
+**Positive regression:** two deaths + one `manage_predation action=dispose` →
+one carcass cleared, `outstandingCarcasses: 1`; a second call in the next phase
+clears the last.
+**Negative regression:** two deaths + two calls in the same phase → the second
+call must be an explicit rejection (not silent `OK`).
+
+---
+
+## F11 — Low — Compounded `enteric` outbreak is not quarantined
+
+**Claim:** `advanceDisposalCompounding` writes
+`disease: {pathogen:'enteric', severity:0.4, daysRemaining:14, quarantined:false}`,
+so a compounded outbreak does not trigger the quarantine sale block, unlike a
+normal introduction hit (`advanceHerdDisease` sets `quarantined: true`). Not
+disclosed to the agent.
+
+**Fix:** set `quarantined: true` (consistent with `advanceHerdDisease`), or
+document the non-quarantine design in the observation/README.
+
+**Positive regression:** an outbreak seeded by stale dead stock blocks a sale
+with `QUARANTINE_BLOCK`.
+**Negative regression:** a clean herd with no stale stock never acquires the
+disease.
+
+---
+
+## F12 — Medium — The `waste` seam is not seeded, so inspection is opt-in by accident; dead-stock test is count-based
+
+**Claim:** `buildStartingState` creates only `extendedSystems.wellbeing`;
+`advanceWasteNightTick` and `advanceWasteInspectionNight` both return early
+unless `state.extendedSystems.waste` exists. The seam is created only by
+`collect_waste`, `record_spill`, or an internal spill. So an untouched farm
+runs **no** waste inspection (including the dead-stock sample) for the whole
+season.
+Additionally `advanceWasteNightTick` decides dead-stock overdue by
+`disposes < deaths.length` (count only) with `deadStockDeadlineHours(0.5)` —
+an earlier disposal masks a new death, and severity is ignored.
+
+**Fix:** seed `extendedSystems.waste` in `buildStartingState` (empty spills,
+no last pickup), or remove the `waste === undefined` early return by treating
+an absent seam as an empty state; replace the count check with
+`pairedDisposalClear` and `deadStockConditionSeverity`.
+
+**Positive regression:** on day 1 with no waste call, a death 3 days old
+triggers the dead-stock inspection / notice.
+**Negative regression:** no deaths → no dead-stock duty is charged.
+
+---
+
+## F13 — Low — `standingHit` is computed but never applied; automation notice lacks `enablingTool`; no preview
+
+**Claim:** `wasteInspectionOutcome.standingHit` is written into the notice
+message but neither inspection path calls `adjustNeighbourStanding` /
+`recordNeighbourComplaint`. `advanceWasteInspectionNight`'s notice has no
+`enablingTool`; `wasteInspectionOutcome` is not reachable from any tool.
+
+**Fix:** apply the standing hit through `recordNeighbourComplaint` (once per
+inspection), add `enablingTool: 'get_waste_status'` (or the surviving
+inspection tool), and expose a read-only preview.
+
+**Positive regression:** a missed sampled duty lowers the target neighbour's
+standing by `wasteStandingHit(missed)`.
+**Negative regression:** a clean sample leaves standing unchanged.
+
+---
+
+## F14 — Low — `advanceWasteInspectionNight` runs unconditionally inside automation
+
+**Claim:** `src/farmbench/engine/automation.ts#runNightAutomations` calls
+`advanceWasteInspectionNight` unconditionally, even with no automation rules
+and no automation seam. It is not an automation; it belongs with the other
+Night waste pass.
+
+**Fix:** move the call into `settlementSweepsNight`/the waste pass (after
+collapsing F3), so one scheduler path owns it.
+
+**Positive regression:** a farm with zero automation rules still gets the one
+inspection pass on the surviving authority.
+**Negative regression:** no duplicate notice from two call sites.
+
+---
+
+## Ranked summary
+
+| ID | Severity | Title | Evidence |
+|---|---|---|---|
+| F1 | Critical | Disposal pairing destroyed by the 20-record care-ledger cap | source-verified |
+| F2 | High | Backlog clock priced from newest, not oldest death | source-verified |
+| F3 | High | DS-04: two disagreeing Night waste-inspection authorities; no preview | source-verified |
+| F4 | High | `manage_predation dispose` leaves dead individuals blocking sale | source-verified |
+| F5 | Medium | Free standing disposal method permanently lowers risk | source-verified |
+| F6 | Medium | Disposal observation `enablingTool` wrong (DS-02) and `disposed` not paired | source-verified |
+| F7 | Low | Late-check severity/text drift from deadline authority | source-verified |
+| F8 | Low | stale realism-gate comment and dormant standard test | source-verified |
+| F9 | Low | hour window evaluated on a whole-day clock | source-verified |
+| F10 | Medium | two disposal vocabularies/price ladders; silent per-phase cap | source-verified |
+| F11 | Low | compounded `enteric` outbreak is not quarantined | source-verified |
+| F12 | Medium | `waste` seam unseeded; count-based dead-stock test & fixed severity | source-verified |
+| F13 | Low | `standingHit` never applied; notice hints; no preview | source-verified |
+| F14 | Low | waste inspection runs inside `runNightAutomations` | source-verified |

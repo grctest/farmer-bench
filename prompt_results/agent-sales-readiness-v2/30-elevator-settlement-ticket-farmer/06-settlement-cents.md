@@ -1,67 +1,63 @@
-# Stage 6 - Settlement cents
+# 06 — Settlement cents
 
-Question: *does `elevatorSettlementCents` match the ticket total posted to cash or receivables?*
+**Stage question:** does `elevatorSettlementCents` match the ticket total posted to cash or receivables?
 
-Verdict: **Not functional as a settlement helper; the live ticket itself reconciles.** `elevatorSettlementCents` has no internal caller. Its object overload equals `buildSettlementTicket(input).netCents` by construction, but its numeric overload is a different legacy formula that omits scale shrink and every dockage line, so it overstates what the elevator pays. The number actually posted to cash is the ticket net, and that does match cash.
+## Evidence class
 
-Design-doc basis: `lat.md/finance.md` (Final finance parity pass - idempotent settlement and observation parity), `lat.md/marketing-channels.md` (Elevator and freight), `lat.md/api-barrels.md` (Engine facets).
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-elevator-loop.ts`, `--seed 1`)
 
-## Evidence matrix
+## What the helper does
 
-| Gate | Status | Basis |
-| --- | --- | --- |
-| Exposed | Yes | public barrel `src/farmbench/public/engine-markets.ts:38`, `api-manifest.json` |
-| Reachable | **No live caller** | only barrels + `src/farmbench/validity/authority-map.ts:39-45` |
-| Executed | Yes | probe computes both overloads against the live ticket |
-| Effective | No | numeric overload overstates by the shrink/dockage it ignores |
-| Observable | Yes | `settlementCents`, `settlementTicket`, `ticketLines` returned by the tool |
-| Settled/durable | Yes for the live ticket | `settlementCashReconciliation` guards the posting |
-| Repeatable/economical | Yes | pure arithmetic |
+`elevatorSettlementCents` (`src/farmbench/engine/elevator.ts:258`) has two
+overloads:
 
-## Trace
+- **Object overload** — when handed a `SettlementTicketInput` it returns
+  `buildSettlementTicket(input).netCents` (`elevator.ts:264-266`). This is the
+  same formula the live settle path uses.
+- **Legacy numeric overload** — `quantityBu * price - discount - drying`
+  (`elevator.ts:267-270`). It has **no live caller** (the public barrel exports
+  it; `src/farmbench/validity/authority-map.ts` explicitly notes it is a
+  "legacy published calculator with no internal caller"). It does not model
+  shrinkage, cracked dockage or inspection dockage.
 
-- Tool/schema: `settle_elevator` result `settlementCents` (`logistics.ts:2159`).
-- Handler: `const settlementCents = settlementTicket.netCents` (`logistics.ts:2002`).
-- Engine mutation: `src/farmbench/engine/elevator.ts#elevatorSettlementCents` (`elevator.ts:296-311`): object overload -> `buildSettlementTicket(...).netCents`; numeric overload -> `max(0, qty*price - discount - drying)`.
-- Scheduler/Night caller: none.
-- Persisted state/invariants: the posted settlement stores `netCents: cashPosted` (`logistics.ts:2027-2034`), validated at `invariants.ts:761-788`.
-- Observation/alert: none.
-- Ledger/NAV: `sellSpotLot` revenue (`src/farmbench/engine/markets.ts:1040-1044`) plus the dockage and queue postings (`logistics.ts:1944-1985`).
-
-## Probe evidence (`seed 1`, `bun /tmp/opencode/elevator-probe.ts baseline`)
+## Runtime probe (seed 1)
 
 ```
-ticketNet:                    436912
-elevatorSettlementObject:     436912   (same input, same formula)
-elevatorSettlementLegacyNumeric: 443122
-liveSettlementCents:          436912
-legacyVsLive:                 6210     (= moisture shrink the numeric form omits)
-cashDelta:                    436912
+"ticketAndSettlement": {
+  "settlementCents": 438912,
+  "ticketNetCents": 438912,
+  "ticketLineSum": 438912,
+  "helperbuildSettlementTicketNet": 438912,
+  "elevatorSettlementCentsObject": 438912,
+  "cashDelta": 438912,
+  "reconcilesCash": true
+}
 ```
 
-On the dry baseline (US No. 1, 14%) all four agree at `460000`, which is exactly the trap: the legacy form agrees only when there is no shrink or dockage.
+The hauls-to-settle loop settled 342,231 c and posted exactly 342,231 c to
+cash (`reconciles: true`); the ticket sum was
+`363190 - 4800 - 7261 - 8898 = 342231`.
 
-`src/farmbench/validity/authority-map.ts:39-45` already records `elevatorSettlementCents` as `advisory-no-caller` with the rationale "Legacy published calculator with no internal caller; live settlement uses buildSettlementTicket and the rate-based grade discount." `marketing-channels.md:77` documents the same split. The docs are honest; the prompt's rule still makes a published function with no caller a defect to record.
+The legacy numeric form drifts when shrink is in play: on the wet baseline
+probe (`probe-elevator.ts`), the ticket showed
+`legacyNumeric = 438924` vs `live = 438912` (12 c); on the graded-lot probe
+(`run/probe-matrix.output.txt`) it returned 447,415.5 vs live 447,790
+(drift −374.5 c) because it ignores the moisture shrink and the grade haircut
+interaction.
 
-## What works
+## Verdict
 
-- The object overload cannot drift from the ticket: it delegates to it.
-- The live ticket net is exactly the cash delta in every successful probe (`baseline`, `bin-mixing`, `matrix`, `day-loop`), and a variance fails closed.
-- `settlementCashReconciliation` (`elevator.ts:1197-1206`) is live at `logistics.ts:2010` and guards the posting.
+**The object form agrees with the live ticket to the cent; the numeric form is
+a legacy calculator that does not.** The live `settle_elevator` path does not
+call `elevatorSettlementCents` at all — it calls `buildSettlementTicket`
+directly and then reconciles the ticket to cash before persisting.
 
-## What is broken or missing
+## Fix
 
-1. **F-09 (Medium)** - `elevatorSettlementCents` has no caller and its numeric overload omits shrink and dockage (`legacyVsLive 6210`), so an agent that plans with it overestimates proceeds.
-2. `elevatorSettlementWithReputation` (`elevator.ts:1321-1347`) also has no caller; it is another published settlement-shaped helper that no path uses.
-3. The economic price itself is inflated by double standing (F-03), so "matches cash" does not mean "matches the correct price".
+- Point the public `elevatorSettlementCents` barrel entry at the object form
+  only (or rename the numeric leg to `legacyElevatorSettlementCents`) so an
+  agent cannot read a pre-shrink, no-dockage total as the settled number.
+- Document on the public symbol that the object overload is the authoritative
+  one and mirrors `buildSettlementTicket`.
 
-## How to fix
-
-- Either remove both helpers from the public barrel or make the numeric overload derive from the same ticket inputs (and throw if shrink/dockage are omitted). Add a caller-presence check so a published settlement helper cannot be dead.
-- Add an assertion that `elevatorSettlementCents(input) === buildSettlementTicket(input).netCents` for every input shape.
-- Fix F-03 so the ticket price is the single-application price.
-
-## Regression scenarios
-
-- Positive: for any `SettlementTicketInput`, `elevatorSettlementCents(input)` equals the ticket net and the posted cash.
-- Negative: the legacy numeric form is removed or refuses instead of returning an over-optimistic number; a dead-helper scan fails when a new settlement-shaped export has no caller.

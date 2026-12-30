@@ -1,28 +1,29 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence across a season
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Question
 
-**Verdict: NOT COSMETIC - BUT NOT EXERCISED BY THE DEFAULT SEASON.** Every delivered cent lands in cash, and missed windows land in cash and buyer standing. In a plain `--seed 1` run, however, `sell_spot` never takes the delivery path, so a full season would show direct-sale economics despite the run-level mandate.
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## What works
+## Answer — **Not cosmetic when enforced; unreachable by default**
 
-- **runtime-probed** Cash lands at the delivered ticket, not at the offer: freight 777c at haul, then 4,690c at elevator settlement; a missed window posts 800c and docks standing 70 -> 63. These are ledger effects, not notices.
-- **source-verified** Settlement is once-only and reconciled: state-derived ticket ids (`src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`), `ALREADY_SETTLED` on retry (`src/farmbench/tools/registry/logistics.ts:1433-1465`), and fail-closed `SETTLEMENT_RECONCILIATION_FAILED` (`:2001-2026`).
-- **source-verified** The 365-day horizon is real: 365 days x 4 phases = 1,460 ticks (`src/farmbench/core/calendar.ts`, `lat.md/simulation.md:47`), and the delivery machinery runs every night of it through `createMarketSystem` (`market-system.ts:549-553`).
-- **runtime-probed** A delivered sale can complete inside one day (booking in the morning, haul in the morning, settlement in the evening), so the loop is feasible within a season; the probe did exactly that.
-- **source-verified** Buyer standing has a downstream price effect: blended standing multiplies the sale price (`buyer-standing.ts:153-214`; `markets-tool-sell-spot.ts:457-476`).
+The delivery-enforced loop posts real, ledger-backed value, not a notice:
 
-## What is missing for an evidence claim
+- **Cash**: `settle_elevator` posted `settlementCents: 23,000` with ticket `SETTLE-WO-001-0-201-L-WO-001-ELEV`; `sell_spot` posted `netRevenueCents: 22,942` for a delivered lot; freight posted −3,330c. All cash deltas reconcile (`run/probe-enforced.out.json`).
+- **Receivables**: spot settlement is cash-settled; no receivable is posted. Deferred-pay receivables live on a different channel (`marketing-contracts.ts:1431`) and are out of this lens.
+- **Buyer standing**: `applyDeliveryWindowMisses` maps `elevator` 70 → 64 on the first missed window and posts the 8c/bu cash penalty; `get_market_standing` reads it (`run/probe-miss.out.json`).
+- **Inventory/NAV**: enforcement changes the lot's storage structure (bin → `elevator` receipt) and forces freight before settlement; the default run leaves the lot in the bin while paying cash. So the seam changes the NAV composition, not only cash timing.
 
-- **source-verified / no probe** A full 365-day season was not executed. The operator forbids test-suite compute, and a full-year provider/agent season is not a lightweight targeted probe. The evidence here is day-1 fixed-seed dispatcher calls plus traced live callers.
-- **source-verified** In the default run the mechanic is bypassed at `sell_spot` (stage 6), so a season's delivery standing would come only from voluntary bookings/hauls or a post-haul flip of `hasDeliveryInfrastructure` - not from the run-level mandate.
-- **source-verified** The committed persona lens for this prompt does not exercise the delivery seam: `marketLens('32-delivery-enforcement-farmer', 'market.corn price', 515, 300, ['delivered','defaulted'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1330-1333`) only varies the corn market price between arms on a stocked lot; it stages no booking, haul, elevator or enforcement state, so both arms run the same default direct sale. No artifact currently measures the seam's season-level delta.
-- **source-verified** Receivables do not participate: spot/elevator sales are cash (`src/farmbench/engine/markets.ts:942`).
+## Full 365-day season — scope of the probe
 
-## Season-level expectation (traced, not run)
+A complete 1,460-tick fixed-seed season was **not** run in this pass: a single `endPhase` takes ~1.6 s, so a season is ~40 minutes (same constraint recorded by the sibling haul-queue audit). Probes use the public dispatcher at fixed day 200 (and day 201/202 for misses) with `seed: '1'`, plus an injected harvested lot to exercise the sale loop. That is sufficient to prove the settlement path is live and real; a full-year NAV delta remains `source-verified`, not independently measured here.
 
-In a 365-day season where the agent harvests and sells grain, the delivered path costs freight + handling + queue + possible miss penalties and can earn buyer premiums/standing, while the direct path pays friction only. The seam is economically real; whether enforcement is on is decided by a private flag, not by the run.
+## Season-level risk the probes expose
 
-## Fix
+1. **Default-run bypass (F-01)**: across 365 days the default run can settle every spot sale direct, so delivery enforcement never contributes to the year's cash, standing or NAV unless a state seam happens to appear. The first `settle_elevator` call creates `state.elevator`, so enforcement can turn itself on mid-run after an unrelated settlement — an unpredictable, hidden transition for an agent.
+2. **Observability (F-02)**: the agent cannot see the policy, so a season plan cannot budget haul freight, booking slots or queue wait up front.
+3. **Standing is only observable after the fact** (`get_market_standing`); the miss notice's `enablingTool` is `manage_markets`, which does not fix a missed booking.
 
-Add a paired `delivery_enforced` vs `direct_settle` lens to the lifecycle drivers so the season-level cash/standing delta is committed evidence, and fix the split authority so the default run actually exercises the enforced path.
+## Verdict
+
+The delivery-required mechanic is real, state-mutating and settles cash/standing when the run-level seam is present. In a plain `--seed 1` run the gate is dead because of a duplicated predicate, so the "delivery enforcement farmer" cannot experience the mechanic without an explicit `enforceDelivery: true` per call or an external state seam.
+

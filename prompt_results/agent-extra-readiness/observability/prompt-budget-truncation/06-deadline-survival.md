@@ -1,88 +1,65 @@
-# Stage 6 - Deadline survival
+# 06 — Deadline survival
 
-## What this stage must prove
+## Scope
 
-After every trim and the floor cut, the final prompt still names the approaching deadline
-and the tool that resolves it. The contract is
-`lat.md/providers.md#Agent observability` and the deadline assembly in
-`src/farmbench/engine/observe.ts#buildObservation`.
+Confirm the only approaching deadline still appears in the final prompt text
+after trimming (`prompts/.../12-prompt-budget-truncation-farmer.md` §3.6;
+`lat.md/tools.md#Observations`, `lat.md/providers.md#Agent observability`).
 
-## Where deadlines come from
+## What the contract says
 
-`src/farmbench/engine/observe-views.ts` assembles `observation.deadlines`
-(observe-views.ts:5120-5150):
-
-- obligations and scheduled items within `NEAR_TERM_DEADLINE_DAYS` = 3 (observe-views.ts:33)
-  via `src/farmbench/engine/observe-alerts.ts#obligationDeadline` and
-  `#scheduledDeadline` (observe-alerts.ts:546-572);
-- named deadlines within `NAMED_DEADLINE_HORIZON_DAYS` = 60
-  (`#namedDeadlines`, observe-views.ts:5109-5119; observe-alerts.ts:295, 590+);
-- the synthesized December 10 RMA cutoff (observe-views.ts:5130-5147).
-
-The list is sorted by `daysUntil` ascending, then id (observe-views.ts:5148-5150). Each row
-carries `id`, `kind`, `dueYearIndex`, `dueDay`, `daysUntil`, `amountCents` and an optional
-validated `enablingTool` (observe-alerts.ts:596-624).
+- `buildObservation` publishes deadlines on a 60-day horizon for named
+  contract, insurance, certification, lease and compliance dates, with
+  obligations/scheduled items in a 3-day horizon; overdue rows stay on the rail
+  (`lat.md/tools.md#Observations`).
+- On overflow `truncatePromptToFloor` keeps "at most 8 critical alerts and 8
+  nearest deadlines" and the window records dropped deadline ids
+  (`lat.md/providers.md#Agent observability`).
 
 ## What works
 
-- Deadlines are not one of the prompt trim steps: they survive the whole `trimSteps` loop.
-- The alert step floors deadline-bearing alerts: after the 25 ranked alerts it appends up
-  to 8 more with `deadlineDay !== undefined` (`MAX_PROMPT_DEADLINE_ALERT_FLOOR`,
-  prompt.ts:225, 709-746), so the alert cap cannot alone drop the only due date carried by
-  an alert.
-- The floor cut preserves the nearest deadlines: `truncatePromptToFloor` includes
-  `deadlines: observation.deadlines.slice(0, 8)` from the full sorted list
-  (prompt.ts:464-471), plus `nearestDeadlines` from dropped alerts with a `deadlineDay`
-  (prompt.ts:429-440).
-- Enabling tools on deadline rows are validated against the installed provider-visible
-  registry (`src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`;
-  observe-alerts.ts:612-624), so a deadline cannot name a phantom remedy.
+`probe-05` compares day 1 and injected day 260 on seed 1:
 
-## What is broken or missing for an AI agent
+- **Day 1** (7 deadlines, 0 overdue): the approaching deadline
+  `lease_rent:lease-rent-home_place_40-0-1` (daysUntil 0, dueDay 1,
+  `enablingTool: get_upcoming_obligations`) is present in the final prompt text
+  and its tool is in the tool line. All 7 deadlines are present (the floor's
+  slice of 8 holds them).
+- The critical JSON emitted by `truncatePromptToFloor` is parseable and carries
+  `{id, daysUntil, dueDay, enablingTool}` for each retained deadline.
 
-1. **Deadline losses past the eighth row are silent** (`PBT-12`). The floor payload keeps
-   only the 8 nearest of the full `deadlines` list. A late-season day can have far more
-   than 8 (obligations + scheduled items + 60-day named deadlines + the RMA cutoff). The
-   window records `droppedDeadlineAlertIds` for alerts only (capped at 8,
-   prompt.ts:229-230, 739-743); a deadline row cut by the floor is recorded nowhere, and a
-   deadline-bearing alert past the 8-alert floor is recorded only up to 8 ids while
-   `criticalAlertsDropped` has no deadline counterpart.
-2. **Notice-carried deadlines are not protected** (`PBT-01`, `PBT-02`). Notices carry a
-   `date` and an enabling tool but no `deadlineDay`; they are cut first by id order and are
-   absent from the floor payload. A scheduled mirror often duplicates a notice deadline into
-   `deadlines` (`lat.md/tools.md#Observations`: `recordNightNotice` mirrors each into a
-   non-payable scheduled row), but that mirror is not universal - notices without a
-   scheduled row exist (for example `MACHINE_DELIVERED`, `CALIBRATION_STATUS`,
-   `SALE_REQUIRES_LIEN_RELEASE` in `NOTICE_TOOL_BY_CODE`, observe-alerts.ts:4406-4446).
-3. **Reduced observability can remove the alert that carries the deadline** (`PBT-04`,
-   `PBT-14`). At `delayed`, alerts with a future `expiresAtTick` are filtered
-   (observability.ts:226-230). At `missing`, notices/fields/herds/work orders are dropped 20%
-   per id (observability.ts:242-274); the alert-accountability field
-   (`PromptWindow.unobservableCriticalAlerts`) is computed (prompt.ts:545-561) but never
-   recorded (session.ts:524-557; `TranscriptEntry`, session.ts:89-150).
-4. **A deadline cannot wake a sleeping agent** (`PBT-18`). Multi-day sleep interrupts only
-   for `src/farmbench/engine/realism/zone-observation.ts#criticalWakeAlerts`
-   (zone-observation.ts:102-117), consumed by
-   `src/farmbench/runner/phase-controller.ts#criticalAlertIds` (phase-controller.ts:61).
-   That set is zone/pen/withdrawal only; a deadline-bearing alert trimmed from the prompt
-   does not wake the sleep. This is documented behavior (`lat.md/simulation.md#Sleep and
-   multi-day advance`) but it is exactly the failure mode a trimmed deadline creates.
+## What is broken or missing for an agent
 
-## How to fix
-
-- Record every lost deadline in one bounded field, e.g.
-  `lostDeadlines: [{id, dueDay, enablingTool, cause: 'alert-cap'|'floor-cut'|'observability'}]`
-  with an explicit count, and include deadline rows in `unobservableCriticalAlerts`
-  (`PBT-12`, `PBT-04`).
-- Add notice deadlines (parsed `date`, enabling tool) to the floor payload or mirror every
-  deadline-bearing notice into `deadlines` (`PBT-01`, `PBT-02`).
-- Decide whether a near-term deadline should interrupt sleep; if not, say so in the prompt
-  line so the agent knows sleep is unsafe near a due date (`PBT-18`).
+- **Once ≥ 8 overdue deadlines exist, every upcoming deadline is dropped from
+  the final prompt.** On seed 1 this starts around day 100:
+  `probe-05` day 260 has 23 deadlines — 19 overdue (each clamped to
+  `daysUntil = -7` by `observe-views.ts`, so they sort before all future rows)
+  and the lone approaching deadline `tax:estimated:0:270` at daysUntil 10. The
+  final prompt contains the first 8 overdue rows and **not** `tax:estimated:0:270`
+  (`inPrompt: false`), nor any of the other future deadlines (`lender:line:0`
+  daysUntil 15, `insurance:rma:dec10_cutoff` daysUntil 25,
+  `lender:covenant:0` daysUntil 46).
+- **The slice is positional, not "nearest upcoming".** `truncatePromptToFloor`
+  uses `observation.deadlines.slice(0, 8)` (`prompt.ts:478-487`) on the list
+  already sorted ascending by `daysUntil` (overdue = -7). Nothing protects the
+  earliest non-overdue deadline from being crowded out by overdue rows, and the
+  dropped future ids are not recorded in `droppedDeadlineAlertIds` (that field
+  only covers dropped *alerts*).
+- **The engine's 60-day named-deadline horizon is partially negated** by the
+  floor cut: at day 260 the RMA Dec 10 cutoff (`dueDay 285`, 25 days out) is
+  inside the horizon but absent from the prompt.
+- **A deadline-bearing alert's `deadlineDay` is only kept in the floor's
+  `nearestDeadlines`** (from `droppedAlertSlice`), max 8; the prompt never
+  shows the alert's own message text unless it is one of the 8 critical alerts.
 
 ## Evidence
 
-Source-verified: observe-views.ts:33, 5109-5150; observe-alerts.ts:295, 546-624,
-4406-4446; prompt.ts:225-230, 429-440, 464-471, 709-746; observability.ts:213-274;
-session.ts:89-150, 524-557; zone-observation.ts:102-117; phase-controller.ts:61.
-Live caller chain: `engine/observe.ts#buildObservation` → `providers/prompt.ts#buildDayPrompt`
-→ `providers/session.ts#runProviderDay`. No runtime probe was run.
+- `source-verified`: `src/farmbench/engine/observe-views.ts` deadline assembly
+  (lines 7678-7715; overdue clamp to -7), `src/farmbench/providers/prompt.ts#truncatePromptToFloor`
+  (lines 392-500, `deadlines: observation.deadlines.slice(0, 8)` at 478).
+- `runtime-probed-seed1`: `probes/probe-03-prompt-assembly.seed1.ts`
+  (untrimmed day 1), `probes/probe-05-deadline-survival.seed1.ts`.
+- `time-injected-seed1-state`: `probes/probe-05-deadline-survival.seed1.ts`
+  day 260 row.
+- Finding reference: F2 (deadline floor drops all upcoming deadlines).
+

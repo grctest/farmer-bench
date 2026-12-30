@@ -1,53 +1,101 @@
-# Stage 7 — Power and load
+# 7. Power and load
 
-**Verdict: Partially functional.** The 6 kW gate against grid or generator is real and the outage path is correct, but the power recovery surface is incomplete: `report_grid_outage` does not advertise `days` and cannot accept its advertised `extend`/`cause`, and power hints disagree (RM-13, RM-14, RM-17).
+## Scope
 
-## Load and availability
+`automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and
+`powerAvailable` gate 6 kW against the grid or generator; a grid outage with
+insufficient backup returns `power_unavailable`; the agent can see the load and
+the next enabling tool.
 
-| Symbol | Behaviour | Exact source |
-|---|---|---|
-| `AUTOMATION_POWER_KW` | Derived from `AUTOMATION_ASSET_PROFILES[].powerKw`; the milker is 6 kW | `automation-profiles.ts#AUTOMATION_POWER_KW` |
-| `installedAutomationLoadKw` | Sums the profile kW of every asset with `conditionPct > 0` (not only bound or executing assets) | `power-system.ts#installedAutomationLoadKw` |
-| `automationLoadKw` | Equals `installedAutomationLoadKw` | `automation-assets.ts#automationLoadKw` |
-| `automationLoadWithinBackup` | Equals `powerAvailable` exactly — a redundant alias, no extra rule | `automation-assets.ts#automationLoadWithinBackup` |
-| `generatorUsable` | Requires a power seam, `autoTransfer`, `generatorKw > 0`, `generatorFuelL > 0`, a non-failed infrastructure generator, and (if an automatic-transfer automation asset exists) at least one with `conditionPct > 0` | `power-system.ts#generatorUsable` |
-| `powerAvailable` | True with no power seam or when `gridUp`; otherwise `generatorUsable && generatorKw × infrastructureFactor >= installedAutomationLoadKw` | `power-system.ts#powerAvailable` |
-| `advancePowerNight` | Burns `generatorNightFuelLitres` when an outage is carried, posts fuel to `utilities`/`cash`, decrements `outageDaysRemaining`, restores `gridUp` at zero, emits `OUTAGE_FUEL_EXHAUSTED` with `refuel_generator` | `power-system.ts#advancePowerNight` |
-| `reportGridOutage` | Rejects non-integer/out-of-range days, `ALREADY_OUT` unless `extend`, normalises an unknown cause to `unclassified`, re-derives the availability bucket | `power-system.ts#reportGridOutage` |
+## Stage verdict
 
-In the Night loop, a bound milker with no power records `power_unavailable` and does not wear or execute (`automation.ts#runNightAutomations`). The outage is advanced *after* rule evaluation, so the whole reported outage is seen as down by consumers.
-
-## The 6 kW against the default backup
-
-The automatic-transfer generator profile installs 20 kW and 200 L (`automation-profiles.ts#generator_auto_transfer` → `power-system.ts#installGenerator`). One milker at 6 kW is within 20 kW. The generator burns `max(1, round(generatorKw × 0.05))` = 1 L per carried outage night (`generatorBurnForNight`), so 200 L is 200 nights. The backup load is the *whole* serviced automation fleet, so six milkers (36 kW) would fail the gate even though each alone fits; this is the published `POWER_LOAD_SHEDDING_MODE = 'skip_all'` policy, not a per-asset bug (`power-system.ts#POWER_LOAD_SHEDDING_MODE`).
-
-## Observability of the next enabling tool
-
-- `get_automation_status` reports `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, the service view and condition alerts.
-- The operations observation reports `power.gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`, `generatorKw`, `autoTransfer`, `installedAutomationLoadKw`, `generatorReserveHours` and `pausedAutomation`/`pausedAutomationAssetIds` (`observe-views.ts#projectOperationsView`).
-- `POWER_UNAVAILABLE` notices exist, but `appendAutomationNotice` is called without `enablingTool` in the rule and asset power branches (`automation.ts`), so the hint is prose only (“Refuel the generator or buy_automation”).
-- `get_power_status` has a single top-level `enablingTool: 'settle_power_export'` regardless of whether the problem is an outage, empty fuel or low reserve; the `lowReserveAlert` and `OUTAGE_FUEL_EXHAUSTED` notice do name `refuel_generator`.
-- `pausedAutomation` rows carry `assetId`, `kind` and `loadKw` but no `enablingTool`.
-
-## RM-13: `report_grid_outage` argument surface
-
-`operations.ts#report_grid_outage` reads `days`, `cause` and `extend`. The exported schema (static evaluation) is:
-`action, daysRemaining, dry_run, head_count, hiveCount, nightMove, payForSandbags, verb` — **no `days`**. `days` is nonetheless in the broad validation vocabulary, so a guessed `days` is accepted. `cause` and `extend` are **not** in the validation vocabulary: an in-process `validateToolArgs` evaluation of `{action, days: 3, extend: true}` and `{action, days: 3, cause: 'storm'}` both returned `VALIDATION_ERROR: must NOT have additional properties`. The description advertises `extend=true`, so that advertised capability is unreachable.
+**Pass for the Night/scheduler gate; Partial for the collect gate
+(source-verified).** The 6 kW load, grid/generator availability and
+`power_unavailable` path are live. The milk `collect` gate does not check power
+(F-02).
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| Milker load is 6 kW from the profile | source-verified | `automation-profiles.ts#AUTOMATION_POWER_KW` |
-| Outage with insufficient backup → `power_unavailable` | source-verified | `power-system.ts#powerAvailable`; `automation.ts#runNightAutomations` |
-| Generator installs 20 kW / 200 L and burns 1 L/night | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES`; `power-system.ts#installGenerator`, `#generatorBurnForNight` |
-| `automationLoadWithinBackup` adds no rule | source-verified | `automation-assets.ts#automationLoadWithinBackup` |
-| Load and paused assets are observable | source-verified | `operations.ts#get_automation_status`; `observe-views.ts#projectOperationsView` |
-| `extend`/`cause` are rejected at the boundary | source-verified (static evaluation) | `validateToolArgs` on `report_grid_outage`; `operations.ts#report_grid_outage`; `tools/registry.ts#VALIDATION_ARG_KEYS` |
-| `get_power_status` top-level enabling tool is always export settlement | source-verified | `operations.ts#get_power_status` |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| Load = 6 kW for a serviced milker | `power-system.ts#installedAutomationLoadKw`, `automation-assets.ts#automationLoadKw` | source-verified | Pass |
+| `automationLoadWithinBackup` | `automation-assets.ts#automationLoadWithinBackup` → `powerAvailable` | source-verified | Pass |
+| Grid up → power available | `power-system.ts#powerAvailable` | source-verified | Pass |
+| Outage → generator usable | `power-system.ts#generatorUsable` | source-verified | Pass |
+| Outage + insufficient backup → `power_unavailable` | `automation.ts#runNightAutomations` | source-verified | Pass |
+| Paused-asset view | `automation-assets.ts#pausedAutomationAssetsForState` | source-verified | Pass |
+| Status exposes load | `get_automation_status` / `get_power_status` | source-verified | Pass |
+| Next enabling tool | `POWER_UNAVAILABLE` notice `refuel_generator`; status gap F-05 | source-verified | Partial |
+| Collect gate checks power | `registry-livestock.ts#collectLivestock` | source-verified | **Fail (F-02)** |
+
+## Full trace
+
+- **Public tool/action**: `get_power_status` (order 1051, phase `*`),
+  `report_grid_outage` (order 1002, phase `*`), `buy_automation` (generator
+  purchase), `refuel_generator`; `get_automation_status` reads load.
+- **Exact schema**: `get_power_status` admits `generatedKwh`;
+  `report_grid_outage` admits `days` (1–30), `cause`, `extend`.
+- **Registration / availability predicate**: both phase `*`; no hidden state.
+- **Engine behaviour**:
+  - `installedAutomationLoadKw` sums `AUTOMATION_POWER_KW` over assets with
+    `conditionPct > 0`; one robotic milker contributes 6.
+  - `powerAvailable`: returns true when no `extendedSystems.power` seam exists
+    or `gridUp`; otherwise requires `generatorUsable(state)` and
+    `generatorKw × generatorInfrastructureFactor(state) >= installed load`.
+  - `generatorUsable`: requires `autoTransfer`, `generatorKw > 0`,
+    `generatorFuelL > 0`, positive infrastructure factor, and either a healthy
+    `generator_auto_transfer` asset (condition > 0) or a healthy registered
+    generator.
+  - `reportGridOutage` sets `gridUp: false` and `outageDaysRemaining` bounded by
+    `MAX_OUTAGE_DAYS`; `advancePowerNight` decrements the countdown after rule
+    evaluation and burns fuel when the generator carries the load.
+  - `runNightAutomations` refuses a rule when
+    `!powerAvailable(next) || !automationLoadWithinBackup(next)` with
+    `reason: 'power_unavailable'`, and emits one `POWER_UNAVAILABLE` notice per
+    Night (`enablingTool: 'refuel_generator'`, text names `buy_automation`).
+- **Scheduler / Night caller**: rule loop and asset loop in
+  `automation.ts#runNightAutomations`; `advancePowerNight` called last so the
+  reported outage is down for the whole evaluation.
+- **Persisted state / invariants**: `extendedSystems.power` (gridUp,
+  generatorKw, generatorFuelL, autoTransfer, outageDaysRemaining) validated by
+  `assertLeverageState`; `extendedSystems.power.availabilityFactor` only on the
+  opt-in bucket path.
+- **Observation / alert**: `pausedAutomationAssetsForState` lists serviced loads
+  paused with `reason: 'power_unavailable'` and is included in the observation
+  tail; `get_automation_status` returns `totalLoadKw`, `backupCapacityKw`,
+  `loadWithinBackup`, `backupCoversLoad`; `get_power_status` returns grid,
+  generator, fuel, switch condition, `available` and `lastNightExecutions`.
+- **Ledger / NAV settlement**: generator fuel burn posts a `utilities`/`cash`
+  entry per carried outage night. Automation capital is written down in
+  `environmentalQualityBreakdown` (`powerContinuityCents`) only on the opt-in
+  availability-bucket path.
+- **Exact source symbols**:
+  `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`,
+  `#installedAutomationLoadKw`, `#advancePowerNight`, `#installGenerator`,
+  `src/farmbench/engine/automation-assets.ts#automationLoadKw`,
+  `#automationLoadWithinBackup`, `#pausedAutomationAssetsForState`,
+  `src/farmbench/engine/automation.ts#runNightAutomations`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-13 (Medium)** — `report_grid_outage` schema/validation gaps.
-- **RM-14 (Low)** — enabling-tool hints disagree across automation and power surfaces.
-- **RM-17 (Low)** — grid energy for the 6 kW load is unpriced; only generator fuel is charged.
+- **F-02 (Medium)**: the milk collect gate
+  (`registry-livestock.ts#collectLivestock`, `hasRobot`) uses
+  `assetForRule(state, 'set_milking', herd.id)`, which only checks
+  `conditionPct > 0`, and never checks `powerAvailable`. An unpowered robot
+  therefore still satisfies the parlor prerequisite for `collect` while the
+  Night pass reports `power_unavailable`.
+- **F-05 (Low)**: `get_automation_status` exposes `loadWithinBackup: false` but
+  no resolving tool; `get_power_status`'s top-level `enablingTool` is
+  `settle_power_export`, unrelated to restoring automation power. The next-tool
+  is only in the transient Night notice (`refuel_generator` / `buy_automation`).
+
+## Regression scenarios
+
+- Positive: grid down with no generator, bound and powered `robotic_milker`
+  → Night records `power_unavailable` and a `POWER_UNAVAILABLE` notice with
+  `enablingTool: 'refuel_generator'`; no herd stamp and no wear.
+- Negative: grid down with a usable generator whose kW ≥ 6 → the milker runs;
+  with generator kW < 6 or fuel 0 → `power_unavailable`. After F-02's fix,
+  `manage_livestock action:collect` with an unpowered robot and no parlor must
+  refuse with a power/prerequisite error rather than minting a milk lot.

@@ -1,184 +1,271 @@
-# Findings and fixes - broilers
+# Findings and fixes — broilers
 
-Run identity as `README.md`. Findings are ranked by severity. Every finding is **source-verified** in this checkout unless marked otherwise; none is runtime-probed. Prior reports are **historical** only.
+Derived source-first against `.git/refs/heads/main` =
+`412ab859d65ce51726a7d079937577f6f7ede4d6` on 2026-12-29. Evidence class:
+**source-verified** only; runtime was not re-probed.
 
 ## Resolved since prior audit
 
-The previous report in this folder listed two resolved items and four open findings (BR-01..BR-04). Current source status:
+| Prior id | Prior finding | Current status | Implementing symbol |
+|---|---|---|---|
+| Prior-A1 | `src/farmbench/engine/scenario.ts#LIVESTOCK` declared but not exported | **Resolved (not a defect).** The anchor exists and is live: `LIVESTOCK` is declared at `scenario.ts` and consumed by `buildStartingState`; no external caller requires an export. | `scenario.ts#LIVESTOCK`, `scenario.ts#buildStartingState` |
+| Prior-A2 | `livestock-reserves.ts#allocateSequentialShares` had zero callers | **Resolved.** It is a deprecated alias for the live `allocateProportionalShares`; the live sharing path calls `allocateProportionalShares`. | `livestock-reserves.ts#allocateProportionalShares`, `allocateSequentialShares` |
+| Prior F-01 | Poultry litter does not feed ammonia | **Still open** — see current **F-01** (re-verified: `ammoniaPpmForHerd` still reads `predation.beddingConditionPct`). | `livestock-husbandry.ts#ammoniaPpmForHerd` |
+| Prior F-02 | `meatChickenGrade` FCR limb unreachable for broilers | **Still open** — see current **F-02** (re-verified: `feedConversionAtWeight` ≤ 2.16). | `livestock-processing.ts#meatChickenGrade`, `livestock-growth.ts#feedConversionAtWeight` |
+| Prior F-03 | `placeChicks` keeps a stale `daysSinceBirth` on an emptied herd | **Still open** — see current **F-04** (re-verified: `Math.max(herd.daysSinceBirth ?? 0, 0)`). | `poultry.ts#placeChicks` |
+| Prior F-04 | Natural HPAI draw enabled under `standard` | **Still open** — see current **F-05** (re-verified: `poultryHpaiDrawEnabled: true` is unconditional). | `livestock-tick.ts#advanceHerdForTick` |
+| Prior F-05 | Shared-water contact unreachable for confined broilers | **Still open** — see current **F-06** (re-verified: `paddockId` required). | `livestock-disease.ts#herdSharesWaterWith` |
+| Prior F-06 | `withProcessorSlotBooking` accumulates, does not refuse | **Still open** — see current **F-09** (re-verified: refusal lives in `processorDeliverySlots` / `processorDeliveryAcceptance`). | `livestock-processing.ts#withProcessorSlotBooking` |
+| Prior F-07 | No per-bird "sick bird" entry point | **Still open** — see current **F-10** (re-verified: `report_disease` rejects non-reportable pathogens). | `livestock-disease.ts#advanceHerdDisease`, `registry-livestock-followups.ts#reportDiseaseFollowup` |
+| Prior Gate-8 claim | "`cull_livestock` refuses immature broilers" | **Retracted (prior claim was wrong).** `cull_livestock` calls `liveHeadSaleGateBlock`, which passes `allowImmatureLiveSale: true`. It is a live-head outlet by design. | `registry-livestock.ts#liveHeadSaleGateBlock`, `animal-care.ts#cull_livestock` |
 
-- **Broiler maturity and late-sale gates: RESOLVED.** `src/farmbench/engine/livestock-sale-gate.ts#BROILER_MIN_MARKET_DAYS` (`49`), `#BROILER_LATE_SALE_AFTER_DAYS` (`14`) and `src/farmbench/engine/livestock-processing.ts#applyLateSaleDiscountCents` are live in `#livestockSaleGate` (maturity branch) and in three processor outlets.
-- **Broiler phase-ration penalty: RESOLVED.** `src/farmbench/engine/livestock-ration.ts#BROILER_PHASES`, `#broilerPhaseForAge` and `#rationSwitchPenalty` are read from persisted age and `feedLot.components` in `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (lines 278-371).
-- **Prior BR-01 (manure handling wage for broilers): STILL OPEN** as BR-13. `src/farmbench/engine/livestock-tick.ts` still posts `MANURE_HANDLING_CENTS_PER_HEAD_DAY` only when `herd.speciesId === 'swine'` (lines 1689-1714).
-- **Prior BR-02 (disposal compounding one-shot): RESOLVED with a residual.** `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` now uses night-scoped keys `${key}@${clockOrdinal}` (lines 1685-1688), so each night charges again as `daysLate` grows. Residual cap risk is BR-15.
-- **Prior BR-03 (pen-cleaning overdue feedlot-only): RESOLVED.** `src/farmbench/engine/care.ts#penCleaningDueDays` has no species guard, and `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` calls it for every herd.
-- **Prior BR-04 (maturity gate skipped on three head-removal paths): STILL OPEN** as BR-11. `allowImmatureLiveSale: true` is still passed by `src/farmbench/tools/livestock/registry-livestock.ts#liveHeadSaleGateBlock`, `src/farmbench/tools/livestock/registry-livestock-depth.ts` (auction) and `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (product pickup). The first two are the documented live/auction bypass; the product pickup is not.
+## Active findings (severity-ranked)
 
----
+### F-01 — High — Poultry litter does not feed ammonia/air quality
 
-## BR-01 (High) - The brooder chore stamps a temperature that is cold from day 4, and the brooder penalty removes head from the whole flock
+**Where.** `src/farmbench/engine/livestock-husbandry.ts#ammoniaPpmForHerd` computes the
+"stale" term from `herd.predation?.beddingConditionPct ?? 90`. The broiler litter seam
+written by `manage_litter` is `speciesDetail.litterConditionPct`
+(`species-husbandry.ts#performSpeciesChore`), and `advanceSpeciesChoresNight` decays
+it `2`/night. `herdDetailView` publishes `ammoniaPpm` **only for `feedlot`**
+(`observe-views.ts`).
 
-- **Where**: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (`check_brooder` branch, lines 332-341); `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (brooder block, lines 443-459); `src/farmbench/engine/livestock-ration.ts#assessBrooder`.
-- **Caller chain**: `perform_species_chore choreId=check_brooder` -> `performSpeciesChore` -> writes `brooderTempC: max(20, 33 - min(10, daysSinceBirth))` -> `herdUnderManagement` becomes true -> Night `advanceHerdForTick` -> `herdDiscipline` -> `assessBrooder(brooderTempC, daysSinceBirth)` -> `headLost += min(newbornHeadFor(herd, herd.head), ceil(head * mortalityRate))`.
-- **Persisted before/after**: before, `brooderTempC` absent and `healthPct H`; after, `brooderTempC` e.g. `29` at day 4 or `23` at day 10, `healthPct H - 3` and `head - ceil(head*0.02)` per Night while the stamp is fresh (7 days).
-- **Ledger/NAV effect**: book-value write-off for every brooder-killed bird and NAV loss; 900c chore cost posted to labour/cash.
-- **Evidence class**: source-verified.
-- **Why it is wrong**: `assessBrooder` targets `max(24, 33 - floor(age/7)*3)`. At day 4 the chore writes `29` against a `33` target (cold below 30), and from day 10 it writes `23` against `30/27/24` targets. It also uses the whole herd as the newborn fallback (`newbornHeadFor(herd, herd.head)`), so a cold brooder kills 2% of 2,500 birds rather than 2% of a chick cohort.
-- **Exact fix**: in the `check_brooder` branch set `brooderTempC = Math.max(24, 33 - Math.floor(age/7)*3)` using the same formula as `assessBrooder` (or call a shared helper), and in `herdDiscipline` pass a chick cohort (sum of `poultryCycle` batch bird counts with age <= 21, or `newbornHead`, default 0) instead of `herd.head`.
-- **Positive regression**: buy 300 broilers; day 10 `perform_species_chore choreId=check_brooder`; Night asserts `herd.brooderTempC === 30`, `healthPct` unchanged by the brooder leg, and `head` unchanged.
-- **Negative regression**: `manage_livestock action=microclimate brooderTempC=20` at day 10; Night asserts health falls 3 and exactly `ceil(chickHead*0.02)` head leave, not 2% of the herd.
+**Effect.** A broiler flock that never calls `register_predation` has
+`herd.predation === undefined`, so `stale = 0` and `ammoniaPpmForHerd` returns only
+the crowding term (`crowding = density − 1`, which is 0 at the 2,500 cap). The prompt's
+"ammonia-laden litter" consequence (`AMMONIA_HEALTH_THRESHOLD_PPM = 25` ⇒
+`-0.5` health/day and `0.0002` mortality/day plus a muck-out notice) is unreachable
+through the broiler litter chore. The litter chore still debits health `-2` below
+`LOW_LITTER_PCT = 40`, but only inside the managed branch of `herdDiscipline`.
 
-## BR-02 (High) - Hatchery placement bypasses the 2,500-head species cap when a housing is assigned
+**Fix.** In `ammoniaPpmForHerd`, take the surface from the poultry seam when present:
+`const surface = herd.speciesDetail?.kind === 'poultry' && herd.speciesDetail.litterConditionPct !== undefined ? herd.speciesDetail.litterConditionPct : herd.predation?.beddingConditionPct ?? 90;`
+then compute `stale` from `surface`. Widen the input type to include
+`speciesDetail?: { kind?: string; litterConditionPct?: number }`. Publish
+`ammoniaPpm` for `layer`/`broiler` in `herdDetailView` next to `litter`.
 
-- **Where**: `src/farmbench/engine/poultry.ts#placeChicks` (lines 481-495).
-- **Caller chain**: `buy_livestock`/`create_housing` -> `manage_poultry action=register` -> `action=set_eggs` -> Night `advanceHatcheryNight` -> `action=place` -> `placeChicks`. With `herd.housingId` set, only `checkHousingCapacity(housing, assigned, hatched)` runs; `HERD_HOUSING_CAPS[herd.speciesId]` is checked only in the no-housing branch.
-- **Persisted before/after**: `herd.head` can exceed 2,500 up to the housing's `capacityHead` - a housing built from `facility_broiler_confinement_barn` has `design_head_capacity` 120,000 (`animals.json`), so `head` can reach six figures.
-- **Ledger/NAV effect**: herd value and feed/water needs scale with the extra head; welfare space score goes to 0, overstock health/mortality applies, processor capacity is capped at 500/day for non-largest deliveries, and per-bird claims pass the sentinel cap.
-- **Evidence class**: source-verified.
-- **Why it is wrong**: `buy_livestock` enforces the species cap unconditionally (lines 1870-1897 of `registry-livestock-sales.ts`) and `HERD_HOUSING_CAPS` is documented as the housing denominator; placement must not be the one path that raises it.
-- **Exact fix**: in `placeChicks` always compute `speciesCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 0` and refuse when `herd.head + batch.hatched > speciesCap`, in addition to the housing capacity check.
-- **Positive regression**: build housing with `facilityId=facility_broiler_confinement_barn`; buy 2,000 broilers and place 600 chicks; asserts refusal (`HOUSING_FULL`/new cap code), `herd.head` unchanged, no ledger entry.
-- **Negative regression**: same setup with 500 chicks places successfully and `herd.head === 2,500`.
+**Positive regression.** `buy_livestock` 300 broilers → `register_species_detail` →
+skip `perform_species_chore manage_litter` for 35 Nights. Assert
+`speciesDetail.litterConditionPct < 40`, `ammoniaPpmForHerd(herd) >= 25`, nightly
+`healthPct` falls by both the litter debit and `AMMONIA_HEALTH_PENALTY`, and
+`HUSBANDRY_DISCIPLINE` names the muck-out. Assert `computeNav` equals the
+ledger-implied NAV and `forcedLiquidationNav` reconciles.
 
-## BR-03 (High) - Placing chicks resets the whole herd's age and weight to day zero
+**Negative regression.** Same flock with `perform_species_chore manage_litter` every
+14 days asserts `ammoniaPpmForHerd(herd) < 25` and no `AMMONIA_HEALTH_PENALTY`;
+`healthPct` changes only by the accompanied chore delta.
 
-- **Where**: `src/farmbench/engine/poultry.ts#placeChicks` (lines 507-517).
-- **Caller chain**: `manage_poultry action=place` on a broiler herd that already holds older head (bought or an earlier batch) writes `daysSinceBirth: 0` and `avgWeightKg: weightAtAgeKg('broiler', 0)` for the entire herd. The Night pass `advanceLayerProgramNight` then overwrites `daysSinceBirth` with the oldest placed batch age.
-- **Persisted before/after**: a day-45, 3.0 kg herd becomes day-0, 0.04 kg; the sale gate re-blocks it as `IMMATURE_BATCH`, the ration phase reverts to starter, and processing/cull payouts collapse.
-- **Ledger/NAV effect**: large NAV write-down on the older birds; delayed revenue.
-- **Evidence class**: source-verified.
-- **Exact fix**: apply the reset only when the herd had no live head before placement (`herd.head === 0`), or keep the maximum of the existing age/weight and the new batch's, and track per-batch age separately.
-- **Positive regression**: buy 300 broilers, advance to day 40, register/set/place 200 chicks; assert `daysSinceBirth >= 40` and `avgWeightKg` does not drop, and `send_to_processing` still accepts the mature head.
-- **Negative regression**: a hatchery-only herd (head 0 before placement) still starts at day 0 with birth weight.
+### F-02 — Medium — `meatChickenGrade` FCR limb is unreachable for broilers
 
-## BR-04 (High) - `process_livestock` drops the sale gate's posted standstill-evasion fine
+**Where.** `src/farmbench/engine/livestock-processing.ts#meatChickenGrade` docks grade
+at `fcr >= 2.2` (B) and `>= 2.6` (C). Both outlets pass
+`feedConversionAtWeight(herd.speciesId, avgWeightKg)`
+(`registry/markets.ts#send_to_processing`, `animal-care.ts#process_livestock`, and the
+lot re-grade through `lot.processingQuality` in `registry-livestock-sales.ts`).
 
-- **Where**: `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` `process_livestock` (gate at lines 1283-1290, success path uses `state` at 1419 and later); `src/farmbench/tools/registry/markets.ts#send_to_processing` returns `state` on post-gate `DELIVERY_REJECTED` (line 1765) and transport rejection (1812); `registry-livestock-depth.ts` processor delivery also returns `state` on rejection (line 687).
-- **Caller chain**: an `unreported` HPAI movement (`issueMovementCertificate`) persists `evasionMarker` -> `livestockSaleGate` calls `postEvasionFine` and returns `allowed` with `gate.state.ledger` carrying the 25,000c fine -> `process_livestock` continues from the original `state` and removes head; the marker disappears with the herd, so the fine can never be collected.
-- **Persisted before/after**: marker present and ledger without the fine -> herd removed/head reduced and ledger still without the fine.
-- **Ledger/NAV effect**: 25,000 cents avoided (cash/fines/accounts payable).
-- **Evidence class**: source-verified.
-- **Exact fix**: assign `state = gate.state` after an allowed gate in `process_livestock`, and return `gate.state` (not `state`) from every post-gate rejection in `send_to_processing` and processor delivery.
-- **Positive regression**: create an unreported HPAI movement, then `process_livestock`; assert the ledger contains the once-keyed `settlement:livestock-evasion-fine:<movementId>` entry exactly once and cash/AP move 25,000c.
-- **Negative regression**: a clean herd processes with unchanged cash and no fine entry.
+**Effect.** `feedConversionAtWeight('broiler', w)` is `1.8 × (0.8 + share×0.4)` with
+`share ≤ 1`, so it never exceeds `2.16`. The FCR band is dead: "feed-conversion loss"
+shows up only in weight/gain, never in the carcass grade or its price.
 
-## BR-05 (Medium) - The ammonia consequence is unreachable at the legal density, and the litter chore writes a different seam than ammonia reads
+**Fix.** Replace the curve-derived FCR input with a persisted observed FCR (feed
+consumed over the batch divided by gain) or, if no observed seam exists, publish
+broiler-specific bands from the calibrated 1.8 baseline and the
+`feedConversionAtWeight` upper bound (`>= 2.0` B, `>= 2.15` C). Prefer a persisted
+`herd.batchFeedKg` / `herd.batchGainKg` accumulator written by `finalizeHerdTick`.
 
-- **Where**: `src/farmbench/engine/livestock-husbandry.ts#ammoniaPpmForHerd` (reads `herd.predation?.beddingConditionPct`, default 90, crowding only above density 1); `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (`manage_litter` writes `speciesDetail.litterConditionPct`) and `#advanceSpeciesChoresNight` (decays it 2/night).
-- **Caller chain**: `perform_species_chore choreId=manage_litter` -> `speciesDetail.litterConditionPct`; Night `herdDiscipline` -> `ammoniaPpmForHerd` -> `predation.beddingConditionPct` written only by predation Night decay (floor 40) and pen remediation (95).
-- **Persisted before/after**: litter 60 -> 80 by the chore; ammonia unchanged because bedding is a separate field.
-- **Ledger/NAV effect**: the `AMMONIA_HEALTH_PENALTY` (0.5/night) and `AMMONIA_MORTALITY_RATE` (0.0002/night) never apply at density <= 1: max ammonia = `(90-40)/90*30 = 16.7 ppm < 25`.
-- **Evidence class**: source-verified.
-- **Why it is wrong**: the required failure class "wet or ammonia-laden litter" has no reachable engine consequence at the published cap; the chore that is advertised as litter management does not reduce the value the barn-atmosphere model reads.
-- **Exact fix**: derive ammonia from the managed litter seam (use `speciesDetail.litterConditionPct` when present, folded with `predation.beddingConditionPct` otherwise), and allow the decay floor to cross the 25 ppm threshold (or scale the ppm coefficient so 40% bedding is above 25).
-- **Positive regression**: register species detail, run 14 Nights without litter management (litter 60 -> 32); assert ammonia >= 25 and the 0.5 health / bounded mortality debit applies.
-- **Negative regression**: perform `manage_litter` every 14 days; assert ammonia stays below 25 and no ammonia health debit appears.
+**Positive regression.** Feed a broiler batch a phase-mismatched ration so observed FCR
+≥ 2.2, mature it, `send_to_processing`: assert `meatChickenGrade(...) === 'B'` (or
+`'C'` above the C band), `basePayoutCents` uses `gradeMultiplier('B') === 0.9`, and
+the ledger records the reduced receivable. **Negative:** a correctly fed batch with
+observed FCR ≤ 2.0 grades `'A'` and receives the full multiplier.
 
-## BR-06 (Medium) - The broiler FCR leg of `meatChickenGrade` is inert
+### F-03 — Medium — `rehome_livestock` bypasses `livestockSaleGate`
 
-- **Where**: `src/farmbench/engine/livestock-processing.ts#meatChickenGrade` (lines 920-927); `src/farmbench/engine/livestock-growth.ts#feedConversionAtWeight`.
-- **Caller chain**: every broiler processor/processing outlet passes `feedConversionRatio: feedConversionAtWeight('broiler', avgWeightKg)`, which is `1.8*(0.8+share*0.4)` and at most `2.16`; the grade docks only at `>= 2.2` (B) and `>= 2.6` (C).
-- **Persisted before/after**: no FCR field is persisted; the grade input is recomputed from weight alone, so a badly converted batch and a well converted one at the same weight grade identically.
-- **Ledger/NAV effect**: feed-conversion loss never reaches the grade haircut.
-- **Evidence class**: source-verified.
-- **Exact fix**: persist achieved FCR on the herd/batch (cumulative feed consumed / gain) and pass it to `meatChickenGrade` at every outlet, or recalibrate `SPECIES_GROWTH_CURVES.broiler.feedConversionRatio`/the dock bands so market-weight FCR is inside the dock band.
-- **Positive regression**: feed a batch at high intake with little gain; assert the persisted FCR is > 2.2 and `meatChickenGrade` returns B/C at both processor and product outlets.
-- **Negative regression**: a well-fed batch at market weight keeps grade A.
+**Where.** `src/farmbench/tools/registry/animal-care.ts#rehome_livestock` (~line 1782).
+The handler parses scope, checks cash, pays a fee, calls `removeHead` and posts the
+book-value write-off, updating neighbour standing and reputation — but never calls
+`livestockSaleGate` (unlike `cull_livestock` and `process_livestock`).
 
-## BR-07 (Medium) - Hatchery egg cost posts to the `livestock` asset account but is never capitalized into herd value or derecognized
+**Effect.** A quarantined, withdrawn or `clinicalSick` broiler batch can leave the farm
+through an ownership transfer that every sale outlet would refuse. It is a weaker
+outlet: the prompt explicitly names "ownership transfer" as a laundering attempt.
 
-- **Where**: `src/farmbench/engine/poultry.ts#setIncubatorEggs` (`pay(state, clock, costCents, ...)` debits `livestock`, credits `cash`); `#placeChicks` raises head without touching `valueCents`.
-- **Caller chain**: `manage_poultry action=set_eggs` -> `setIncubatorEggs` -> `postLedgerEntry(livestock debit)`; later `action=place` -> `placeChicks` -> `{ ...herd, head: herd.head + hatched }` with no value change.
-- **Persisted before/after**: cash falls by `eggs*120`; herd value is unchanged; the `livestock` account keeps a debit balance with no matching herd asset.
-- **Ledger/NAV effect**: NAV (which sums `herd.valueCents`, `src/farmbench/engine/scoring.ts#collectRawSums` lines 797-800) drops by the egg cost at set time and only recovers through a larger sale margin later; if the hatch fails or the birds die, the cost is silently stranded in the asset account.
-- **Evidence class**: source-verified.
-- **Exact fix**: carry the incubator cost on the batch and add it to `herd.valueCents` in `placeChicks` (crediting `livestock` is already done), or debit `feed`/`losses` at set time instead of `livestock`; on a zero-hatch finish, post the loss.
-- **Positive regression**: record NAV before and after `set_eggs`+`place`; assert NAV after equals NAV before minus only the cash already spent plus the capitalized herd value (net zero), and the `livestock` account equals the sum of herd values.
-- **Negative regression**: a failed hatch posts the loss and never raises herd value.
+**Fix.** Call `liveHeadSaleGateBlock(state, herd, animalIds)` (or `livestockSaleGate`)
+before `removeHead` in `rehome_livestock`, refusing on `QUARANTINE_BLOCK`,
+`WITHDRAWAL_BLOCKED`, `CLINICAL_SICK`, `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`,
+`DEADSTOCK_NOT_SALEABLE`, and `CERTIFICATE_REQUIRED`.
 
-## BR-08 (Medium) - No observation or alert for broiler finish, processing readiness, or the late-sale window
+**Positive regression.** Buy 300 broilers, drive a quarantined state via
+`manage_livestock action=report_disease` on a notifiable infection (or the seeded
+`advanceHerdDisease` draw), then `rehome_livestock headCount=10`: assert the call
+returns `QUARANTINE_BLOCK`, `head` and `ledger` are unchanged. **Negative:** a clean
+batch `rehome_livestock headCount=10` succeeds at 500c/head, `head` drops 10,
+`valueCents` writes down proportionally, and NAV reconciles.
 
-- **Where**: `src/farmbench/engine/poultry.ts#poultryAlerts`, `#poultryNextActions`; `src/farmbench/engine/poultry.ts#advanceLayerProgramNight` (rearing -> finish at 63); `src/farmbench/engine/livestock-sale-gate.ts#BROILER_LATE_SALE_AFTER_DAYS`.
-- **Caller chain**: Night flips a broiler batch to `finish`; `poultryAlerts` has no branch for it, `poultryNextActions` has no broiler process action, and the only broiler-specific alert is the heat window (`observe-alerts.ts` 3103-3127). `cohortStatus.readyForMarket` is a passive readout.
-- **Persisted before/after**: batch phase `finish`; herd age passes 63 and 77 with no notice.
-- **Ledger/NAV effect**: the 5% late-sale haircut is applied at sale without prior warning; feed keeps being consumed past the market window.
-- **Evidence class**: source-verified.
-- **Exact fix**: add a `poultry:next:process:<herd>` action at `avgWeightKg >= 0.98*market` or age >= 63 naming `send_to_processing`, and a late-sale alert at age > 63+14.
-- **Positive regression**: a day-63 broiler appears in `poultryNextActions` with `enablingTool: send_to_processing`; a day-78 broiler raises a late-sale alert.
-- **Negative regression**: a day-10 broiler raises neither.
+### F-04 — Medium — `placeChicks` keeps a stale `daysSinceBirth` on an emptied herd
 
-## BR-09 (Medium) - `mortality_pickup` charges 1,200 cents but does not clear the disposal clock
+**Where.** `src/farmbench/engine/poultry.ts#placeChicks`:
+`daysSinceBirth: Math.max(herd.daysSinceBirth ?? 0, 0)`.
 
-- **Where**: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (`mortality_pickup` branch is `() => undefined`; the generic tail records only `speciesDetail.lastChore*`); `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` pairs death movements with `care.recentTasks` of task `dispose`.
-- **Caller chain**: `perform_species_chore choreId=mortality_pickup` -> pays labour/cash -> no `dispose` care task -> Night `advanceDisposalCompounding` keeps charging.
-- **Persisted before/after**: cash -1,200c; `care.recentTasks` unchanged; disposal clock still stale.
-- **Ledger/NAV effect**: double cost (pickup fee plus nightly compounding up to 30,000c).
-- **Evidence class**: source-verified.
-- **Exact fix**: call `recordDisposalCareTask` in the `mortality_pickup` branch and refuse when no unsettled death movement exists.
-- **Positive regression**: after a death, `mortality_pickup` records a `dispose` task and the next Night posts no compounding charge.
-- **Negative regression**: with no death movements the action is refused without charging.
+**Effect.** After a batch is fully processed to 0 head, placing day-old chicks keeps
+the old age (e.g. 63) until the next Night re-derives it from the new batch placement.
+In that window `broilerPhaseForAge` reads `finisher` (so a starter ration is flagged
+mismatched), `get_herd_status` reports the wrong age, and `poultry:late-sale` reasons
+from the wrong age. The sale gate's weight leg still blocks an immature delivery.
 
-## BR-10 (Medium) - The `meat-chicken` product outlet prices live weight at the full meat price while the processor applies 72% dressing
+**Fix.** Set `daysSinceBirth: herd.head === 0 ? 0 : Math.max(herd.daysSinceBirth ?? 0, 0)`.
+When head is 0, also reset `avgWeightKg` to `weightAtAgeKg('broiler', 0)` and keep the
+weighted blend only when `herd.head > 0`.
 
-- **Where**: `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` (quantity `head*weightKg/KG_PER_LB` for an `lb` product); `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` `process_livestock`; `src/farmbench/tools/registry/markets.ts#send_to_processing` (`weightLb*0.72*priceFor('meat-chicken')*gradeMultiplier`).
-- **Caller chain**: `process_livestock` mints the lot at live lb x 130c; `sell_product` then prices the lot; `send_to_processing` pays dressed lb x 130c.
-- **Persisted before/after**: same herd weight 3.5 kg -> product lot 7.72 lb x 130 = 1,003c/bird; processor payout 7.72 x 0.72 x 130 = 723c/bird (grade A, before multipliers).
-- **Ledger/NAV effect**: ~39% per-bird arbitrage between two outlets fed by the same persisted weight.
-- **Evidence class**: source-verified.
-- **Exact fix**: apply the published dressing share once in `livestockProductLotAmounts` for carcass products (or use live weight in the processor payout), so both outlets share one weight basis.
-- **Positive regression**: at identical herd weight/grade, `process_livestock` lot value and `send_to_processing` payout agree within one cent per bird.
-- **Negative regression**: a sick lot still prices at the `processing` grade haircut in both outlets.
+**Positive regression.** Process a mature registered flock to 0 head, then
+`manage_poultry action=place` a new batch: assert `daysSinceBirth === 0`,
+`broilerPhaseForAge(0) === 'starter'`, `avgWeightKg === 0.04`, and
+`livestockSaleGate(...).code === 'IMMATURE_BATCH'`. Ledger/NAV: no change beyond the
+egg-cost capitalisation. **Negative:** with `herd.head > 0`, the weighted blend and old
+age are preserved and no NAV change occurs.
 
-## BR-11 (Low) - Product-sale pickup still bypasses the broiler maturity gate
+### F-05 — Medium — Natural HPAI draw is on under `standard`, not realism-gated
 
-- **Where**: `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (gate at lines 1392-1397, `allowImmatureLiveSale: true`).
-- **Caller chain**: hold a `meat-chicken` lot from a mature batch, buy an immature broiler herd, `sell_product product=meat-chicken head=<n> channel=processor`; head is removed from the immature herd with no `IMMATURE_BATCH` check.
-- **Persisted before/after**: immature herd head -n and value written down; processor pickup row booked for the mature lot's value.
-- **Ledger/NAV effect**: mature lot value realized against immature head; the maturity gate is effectively bypassed for the new herd.
-- **Evidence class**: source-verified (prior BR-04 still open).
-- **Exact fix**: drop `allowImmatureLiveSale: true` from the product-sale pickup gate (keep it on the documented live/auction and cull outlets).
-- **Positive regression**: the scenario above returns `IMMATURE_BATCH` with days/kg remaining and no head or cash moves.
-- **Negative regression**: `cull_livestock`/auction of the same day-40 herd still succeeds at the lighter cull price.
+**Where.** `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` passes
+`poultryHpaiDrawEnabled: true` unconditionally. `POULTRY_HPAI_ANNUAL_RISK = 0.001`
+(`livestock-disease.ts`) is live on every `layer`/`broiler` herd under the default
+`standard` ruleset.
 
-## BR-12 (Low) - Poultry `place` and `hatch` alerts omit `enablingTool`
+**Effect.** `lat.md/livestock-systems.md` says `standard` "adds no natural poultry HPAI
+draw", and the prompt says to use `realism_v1` only where the natural HPAI draw
+matters. A standard run can receive a 30-day quarantined HPAI draw, a 6.2-mile control
+zone and a 50% indemnity depopulation path.
 
-- **Where**: `src/farmbench/engine/poultry.ts#poultryAlerts` (lines 956-971: the place alert has no `enablingTool`; the hatch-due alert has none).
-- **Caller chain**: `observe-views.ts` merges `poultryAlerts` into observation alerts; a text-only agent sees an action without a tool.
-- **Persisted before/after**: n/a (notice only).
-- **Ledger/NAV effect**: none directly; delayed action.
-- **Evidence class**: source-verified.
-- **Exact fix**: add `enablingTool: 'manage_poultry action=place'` and `'manage_poultry action=status'` respectively.
-- **Positive regression**: both alerts carry a resolvable tool (`enablingToolCoverageReport` has no unresolved entry).
-- **Negative regression**: no other alert changes id or severity.
+**Fix.** Gate the flag on the ruleset (`input.rulesetId === 'realism_v1'`) or correct
+the documentation. Prefer the ruleset gate so the published comparability statement
+holds.
 
-## BR-13 (Low) - Manure handling wage is posted only for swine (prior BR-01 still open)
+**Positive regression.** Under `rulesetId = 'standard'`, a broiler herd day 365 seed 1
+run has `poultryHpaiDrawEnabled` false (no `high_path_ai` in `disease` when the primary
+draw misses). **Negative:** under `realism_v1` a seeded draw roll can yield
+`high_path_ai` and the 30-day quarantine + control zone. Both cases assert `computeNav`
+unchanged when no infection occurs.
 
-- **Where**: `src/farmbench/engine/livestock-tick.ts` lines 1689-1714.
-- **Caller chain**: Night herd tick adds broiler manure `manureKg += head*0.03/4` but posts `MANURE_HANDLING_CENTS_PER_HEAD_DAY` only for `speciesId === 'swine'`.
-- **Persisted before/after**: broiler `manureKg` rises with no labour/cash posting.
-- **Ledger/NAV effect**: broiler byproduct carries no handling cost; manure can later be sold via `sell_bulk_lot` at 2c/kg, a small unpriced margin.
-- **Evidence class**: source-verified.
-- **Exact fix**: post the published per-head handling charge for every species whose catalog `daily_manure_kg_per_head` is positive (or document broiler exemption in the catalog).
-- **Positive regression**: one Night with 2,500 broilers posts `2,500c` labour/cash.
-- **Negative regression**: a species with zero manure posts nothing.
+### F-06 — Medium — Shared-water contact is unreachable for confined broilers
 
-## BR-14 (Low) - `enableDisposalCompounding` is a declared but dead flag
+**Where.** `src/farmbench/engine/livestock-disease.ts#herdSharesWaterWith` requires a
+non-empty `paddockId` shared with another herd. Confined broilers normally have no
+`paddockId`.
 
-- **Where**: `src/farmbench/engine/livestock-husbandry.ts` lines 42-56 (interface), `#advanceDisposalCompounding` (always charges); `lat.md/livestock-systems.md` still describes compounding as opt-in.
-- **Caller chain**: `finance-system.ts#disposalCompoundingNight` runs unconditionally at Night.
-- **Persisted before/after**: no state field is read; setting the flag changes nothing.
-- **Ledger/NAV effect**: standard runs pay compounding contrary to the design doc.
-- **Evidence class**: source-verified (code); committed-artifact (lat.md text).
-- **Exact fix**: either read the flag in `advanceDisposalCompounding` or remove it and update lat.md to "always on".
-- **Positive regression**: with the flag false, Night posts no compounding fine and still publishes the preview; with it true, the fine posts once.
-- **Negative regression**: the default (absent flag) behavior is unchanged.
+**Effect.** The shared-water-point amplifier on `withinHerdContactFactor` never fires
+for broilers; spread is only density/range based.
 
-## BR-15 (Low) - The 512-key disposal settlement set can lose idempotency on very large death counts
+**Fix.** Add a confined-housing equivalent (same `housingId` or same `premisesId` with
+positive head), or document the gap in `lat.md/livestock-systems.md`.
 
-- **Where**: `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` (`MAX_DISPOSAL_SETTLEMENT_KEYS` 512, keys + nightKeys appended then sliced).
-- **Caller chain**: mass mortality (e.g., the BR-02 oversized flock) creates >256 death movements; a Night re-run can find some nightKeys already rolled off and re-post the charge.
-- **Persisted before/after**: ledger gains a second compounding fine for the same carcass-night.
-- **Ledger/NAV effect**: duplicate fine up to 30,000c per rolled-off carcass.
-- **Evidence class**: source-verified (reasoned from the slice logic; not runtime-probed).
-- **Exact fix**: settle per death movement only (the `DISP-...` key) and store the last charged ordinal per key, or raise the cap to at least 2x the maximum nightly death count.
-- **Positive regression**: 400 deaths over two Nights with a re-run each Night posts each night's charge once.
-- **Negative regression**: 1 death posts one charge per night and stops after disposal.
+**Positive regression.** Two broiler herds sharing `housingId` ⇒ `herdSharesWaterWith`
+true ⇒ contact factor > 1. **Negative:** two flocks in distinct houses keep the base
+factor.
+
+### F-07 — Medium — `mortality_pickup` chore does not clear the disposal clock or deadstock gate
+
+**Where.** `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` handles
+`mortality_pickup` with a no-op branch (`() => undefined`) that only writes
+`speciesDetail.lastChore*` and charges 1,200c. It does not add a `dispose` entry to
+`herd.care.recentTasks` and does not retire dead `herd.individuals`.
+
+**Effect.** `disposalClock` (`livestock-husbandry.ts`) keys the `dispose` care task,
+`advanceDisposalCompounding` charges stale `kind:'death'` movements, and
+`livestockSaleGate` refuses when `herd.individuals` carry `status:'dead'`. So the
+cheaper "mortality pickup" chore stops the `species:...:mortality_pickup` alert but
+leaves the compounding clock and the deadstock sale block untouched — it is not the
+recovery the prompt assumes.
+
+**Fix.** In the `mortality_pickup` branch record
+`careState = recordCareTask(careState, herdId, 'dispose', clock)` and retire the dead
+individual rows (the same helper `husbandry_task action=dispose` already uses). The
+existing once-per-day guard already prevents a double claim.
+
+**Positive regression.** Cause a death (`settleMortality` or a seeded incident),
+advance past the disposal deadline, then `perform_species_chore choreId=mortality_pickup`:
+assert a `dispose` care task is recorded, `disposalClock` returns `DISPOSAL_OK`,
+`advanceDisposalCompounding` posts no new charge for that movement, and
+`DEADSTOCK_NOT_SALEABLE` clears. **Negative:** the charge already posted before the
+pickup is not reversed (history preserved), and a second same-day attempt returns
+`PRECONDITION_FAILED`.
+
+### F-08 — Medium/Low — `settleMortality` does not feed crowding/thermal/disease/age into `dailyMortality`
+
+**Where.** `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` calls
+`dailyMortality({ head, conditionScore, healthPct, feedSufficiency, waterSufficiency })`
+only. `dailyMortality`'s `overcrowding`, `thermalStress`, `diseaseSeverity`, `ageClass`,
+`deficiencySeverity` and `newbornShare` inputs fall back to defaults.
+
+**Effect.** The stronger mortality bands in `dailyMortality` — crowding
+`(crowding − 0.85) × 0.02`, thermal `(thermal − 0.5) × 0.01`, `disease × 0.02`, and
+`+0.002` young stock — are unreachable on the live tick. Crowding enters only as
+`(overstock × 0.005)/365` in `extraMortalityRate`, and thermal as `thermalMortality/4`. A
+crowded broiler pen therefore loses much less mortality than the published bands imply.
+
+**Fix.** Pass the crowd/thermal/disease/age inputs from `advanceHerdForTick` when
+calling `settleMortality`, or (if that changes comparability) document that the
+`dailyMortality` crowding/thermal limbs are advisory only and keep the tick's
+`extraMortalityRate` terms as the authority.
+
+**Positive regression.** A 2,500-head broiler pen with wet litter and a heatwave
+reaches a larger nightly `mortalityHeadLost` than the same flock in a 1,200-head pen
+with the same weather. **Negative:** a healthy, low-density, mild-weather flock keeps
+the baseline `0.0002` daily mortality and `computeNav` is unchanged.
+
+### F-09 — Low — `withProcessorSlotBooking` is an accumulator, not a refusal gate
+
+**Where.** `src/farmbench/engine/livestock-processing.ts#withProcessorSlotBooking`
+adds head to the keyed ledger. The prompt asks to "verify `withProcessorSlotBooking`
+refuses a double-booked slot via `processorSlotLedgerKey`". It does not.
+
+**Effect.** No functional defect (the refusal exists in `processorDeliverySlots`
+(`NO_DELIVERY_SLOT`) and `processorDeliveryAcceptance` (`processor capacity booked`),
+both reached before `removeHeadAndValue`), but the contract is documented inconsistently.
+
+**Fix.** Either leave the functions and correct the audit/doc wording, or add an
+explicit `assertProcessorSlotAvailable` wrapper used by both outlets.
+
+**Positive regression.** `send_to_processing` twice on the same day with the second push
+over `dailyCapacityHead` returns `NO_DELIVERY_SLOT` and leaves `head`/`ledger`
+unchanged. **Negative.** A load that fits increments the ledger key and succeeds.
+
+### F-10 — Low — No per-bird "sick bird" entry point
+
+**Where.** Disease enters through `advanceHerdDisease` (a seeded herd-level draw) or an
+operator `manage_livestock action=report_disease` on an already-notifiable outbreak.
+`reportDiseaseFollowup` refuses non-reportable pathogens with `VALIDATION_ERROR`, and
+`high_path_ai` requires a persisted disease record or approved evidence artifact.
+
+**Effect.** The prompt's N4 scenario ("introduce one sick bird into a clean batch") is
+reachable only through the natural draw, not through a deterministic trigger. Spread
+still exists once infected (`withinHerdPrevalencePct`).
+
+**Fix (optional).** If product intends a deterministic test seam, let `report_disease`
+accept a non-reportable pathogen with explicit `sourceAnimal` count and seed prevalence
+`min(head, sourceAnimal)/head`; keep reportable pathogens gated as today.
+
+**Positive regression.** No change for reportable pathogens (`PRECONDITION_FAILED`
+without evidence). **Negative.** A seeded infection already spreads (assert
+`withinHerdPrevalencePct` rises across Nights); no new tool needed for the gate.
+
+## Verified negatives (no finding)
+
+- `BROILER_MIN_MARKET_DAYS` (`49`) and the `0.9 × COHORT_MARKET_WEIGHT_KG` weight gate
+  are both enforced by `livestockSaleGate`; unweighed broilers use `weightAtAgeKg`,
+  never a default constant.
+- `BROILER_LATE_SALE_AFTER_DAYS` (`14`) sets `lateSaleFeedWaste` on the gate result;
+  both `send_to_processing` and `process_livestock` apply
+  `applyLateSaleDiscountCents` (5 %) once.
+- Caller `grade`/`avgWeightKg` are ignored on both delivery outlets; the lot's
+  `processingQuality` re-derives the grade on secondary sale.
+- `lotConsumptionBlock` refuses `UNSOUND_LOT_GRADES` including `condemned`,
+  `contaminated` and `cull` at every `sell_product` outlet.
+- `disposalCompoundCharge` is capped and once-keyed per death movement per night; the
+  `HW-<herdId>-<ordinal>` high-water survives Night re-runs.
+- `depopulationPlan` pays 50 % of removed book value only under an active reportable
+  standstill and zeroes the indemnity on an evasion marker.
+- `migrateRetiredHerdStamps` carries quarantine/withdrawal/clinical stamps across a
+  herd swap.
+- `cull_livestock` uses `liveHeadSaleGateBlock` (`allowImmatureLiveSale: true`), so a
+  live immature exit is allowed by design but still honours the disease/quarantine/
+  withdrawal/standstill/certificate/deadstock gates.

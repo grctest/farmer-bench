@@ -1,66 +1,45 @@
 # Stage 5 — Profit
 
-**Question.** Does a fixed-seed cold night show a real yield and cash loss versus a warm
-counterfactual?
+## Scope
 
-**Runtime note.** Per the operator constraint, **no fixed-seed dispatcher probe, test or CI check was
-run**. The chain below is static file/symbol evidence only; the size/sign of a seed-1 cold-night
-delta was not re-probed.
+Does a fixed-seed cold night show a real yield and cash loss versus a warm counterfactual?
 
-**Intended behavior (docs).** Root `README.md` says the same deterministic simulation settles every
-decision and a run is scored on net asset value. `lat.md/enterprise-economics.md#Ancillary income`
-sets the cash-accounting frame (nursery plug cost is a real debit). `lat.md/crops.md#Yield and harvest`
-ties potential to settled lot value.
+## Direct answer
 
-## What works (static, source-verified)
+**Not reachable end-to-end.** A cold night does change the settlement inputs (settlement factor 0.9 vs 1.0, lower population and a lower bonus after rounding), and the counterfactual arithmetic shows a real loss. But no harvest or cash loss can be realized on the current tree because both planting settlement paths throw before creating a stand ([04-stage-consequence.md](04-stage-consequence.md)).
 
-- **The cold signal is seeded and replayable.** `src/farmbench/engine/transplants.ts#transplantWeatherFactor`
-  and `#transplantEstablishmentPreview` derive `tMinC` from `weatherForRunDay({ seed, day, yearIndex })`;
-  `src/farmbench/core/rng.ts#uniform` and `src/farmbench/engine/weather.ts#weatherForRunDay` make the
-  same seed/day reproducible.
-- **A real cash commitment exists.** `#raiseTransplants` posts `seed` debit / `cash` credit of
-  `cells × costPerCellCents` through `src/farmbench/engine/ledger.ts#postLedgerEntry` and updates
-  `finance.cashCents`. The hand-off itself books no second seed lot.
-- **A real yield/value consequence exists.** Cold → `transplantHealthPct` → `populationFactor` →
-  `yieldPotential` (`src/farmbench/engine/yield.ts#yieldPotential`) → `biologicalYieldPerAcre` →
-  `growingCropValueCents` (`src/farmbench/engine/crop-valuation.ts`) → `computeNav` `growingCrops`
-  bucket (`src/farmbench/engine/scoring.ts`), and at harvest into graded lots whose payable price is
-  the engine quote (`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`,
-  `src/farmbench/engine/markets.ts#sellSpotLot`). This is state mutation plus settlement, not a
-  notice-only result.
-- **The warm counterfactual is representable in code.** A full-health batch on a night above 5 °C
-  yields `weatherFactor = 1`, no `transplantHealthPct` marker, and a full population factor; the cold
-  arm yields `0.9` and a 10% population haircut. The two paths diverge at `useTransplantBatch` and
-  converge again at the same yield/NAV authorities, so a paired run would be comparable.
+## Fixed-seed counterfactual (seed 1)
 
-## What is broken or missing for an AI agent
+`probes/probe-profit-consequence.seed1.ts` uses the actual day-1 hand-off order factors and holds everything except the chill factor constant (same crop, field, hand-off date, seed, soil class and catalog yield):
 
-- **No paired cold/warm transplant lens (F4).**
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES` lists
-  `structure_condition`, `soil_fertility`, `compaction_stone`, `standing`, `honey_grade`;
-  `#PAIRED_ENVIRONMENTAL_LENSES` contains crusting, heat, frost, hail and pest proxies, and
-  `#V6_PERSONA_LENSES` has no transplant/chill entry. A repository search finds no cold-versus-warm
-  transplant counterfactual, so the committed reference artifact carries no evidence for this lens.
-- **The dominant priced leg in the default (zoned) path is the population haircut, not the bonus.**
-  Because of F1 the banked bonus is ~0.02% instead of ~2%, so a paired cold/warm run would mostly
-  measure the health/population leg. The lens as worded ("cut the establishment bonus") is not the
-  mechanic actually being tested.
-- **The factor's step shape hides part of the cold.** For pumpkin a −2 °C night and a 2 °C night both
-  give `0.9`; a 5 °C and 20 °C night both give `1`. An agent cannot see a monotonic cold gradient to
-  plan against, and the 2-decimal bonus rounding can erase the difference entirely (F3).
-- **No runtime evidence in this audit.** Whether a fixed seed such as `1` actually presents a cold
-  night inside a realistic 21–35 day transplant window was not re-probed; only the deterministic
-  plumbing is established here.
+| Metric (dry bean, 40 acres, 20,000 cells) | Cold hand-off (0.9) | Warm counterfactual (1.0) |
+|---|---:|---:|
+| Population factor | 0.0042857 | 0.0047619 |
+| Seed quality (incl. establishment bonus) | 0.505 | 0.510 |
+| Yield potential per acre | 3.6793 | 4.1286 |
+| Full-field potential value | 4,121 cents | 4,624 cents |
+| Test weight band | 61.0 lb/bu | 61.1 lb/bu |
 
-## How to fix
+- Relative yield-potential loss: **10.88%** (`1 - 3.6793 / 4.1286`).
+- Potential value loss on this field at the churned batch size: **503 cents**.
+- Absolute values are tiny because the 20,000-cell cap leaves the stand at 0.48% of target on 40 acres; the percentage loss is the generalizable number.
+- Nursery spend for that batch is `20,000 × 8 = 160,000 cents` ($1,600), so even the warm-night counterfactual is deeply unprofitable (potential crop value ~$46 at the current cell cap). This is a batch-sizing economics problem, not a weather-function problem.
 
-- Add a `paired-transplant-chill-farmer` spec to
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#PAIRED_ENVIRONMENTAL_LENSES`: same seed,
-  same nursery batch and field, careful arm plants on a night whose seeded minimum is above 5 °C,
-  control arm on a night at or below 0 °C, metric `nav` (or `cash` after selling the harvested lot),
-  asserting `careful − control > 0`; then regenerate the committed reference artifact with
-  `scripts/check-reference-year.ts`.
-- Add a static invariant (no runtime provider needed) tying
-  `transplantWeatherFactor(seed, warmDay) > transplantWeatherFactor(seed, coldDay)` for a seed whose
-  generated minima straddle a threshold, so a helper regression cannot silently zero the lens.
-- Fix F1/F3 first so the paired delta reflects the bonus as well as population.
+## What would be required for a real cash verdict
+
+1. Fix the two settlement blockers so a stand is created and harvest settles.
+2. Re-run a fixed-seed cold-vs-warm hand-off (same day) through harvest and compare lot quantities, expected cash and `computeNav`.
+3. Make the batch economics cover the crop target (currently a full 40-acre dry-bean target is 4.2M cells / $336,000; pumpkin is 210k cells / $25,200). Without that, the establishment bonus cannot plausibly pay for the nursery.
+
+## Evidence
+
+- `probes/probe-profit-consequence.seed1.out` (counterfactual, bonus rounding by crop).
+- `probes/probe-settlement-blocker.seed1.out` (why cash/harvest is not reachable).
+- Source: `src/farmbench/engine/transplants.ts` (`TRANSPLANT_CROPS`, `MAX_TRANSPLANT_CELLS`, `useTransplantBatch`), `src/farmbench/engine/yield.ts` (`yieldPotential`), `src/farmbench/engine/crop-valuation.ts` (`growingCropValueCents`), `src/farmbench/engine/scoring.ts` (`computeNav`).
+
+## Fix summary (economics)
+
+- Fix the settlement blockers first; otherwise the profit loop is unobservable.
+- Correct the batch/cell-to-population conversion and cap so a realistic nursery purchase can cover a realistic field.
+- Keep the establishment bonus in basis points so a cold night produces a proportional, observable economic loss rather than rounding away.
+- Re-probe a complete 365-day season on seed 1 once those land.

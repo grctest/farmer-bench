@@ -1,34 +1,25 @@
-# Stage 10 - When to harvest, sell and cull, and price by grade
+# Stage 10 — When to harvest, sell and cull, and price by grade
 
-**Verdict: partial.** Harvest is a real, phase-gated, capacity-gated, once-per-day extraction that mints a graded lot; sales enforce the same persisted grade and hold truth at the apiary and livestock outlets; hive sale and disposal are priced with real gates. Remaining defects: generic `VALIDATION_ERROR` on several apiary refusals (HB-03) and caller-priced hive moves (HB-06).
+**Verdict: Fully functional (source-verified).**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Harvest timing | `registry-apiary-harvest.ts#harvestApiaryHoney` - `phase==='evening'`, one harvest per apiary day | source-verified | too-early/too-late is the agent's choice; no ripeness gate
-| Harvest capacity | `apiary-quality.ts#harvestCapacity`; defaults 200 kg extraction / 500 kg storage per apiary plus booked seam capacity | source-verified | partial harvest when bound; zero-capacity rejects
-| Harvest exclusions | rented colonies excluded; withdrawal violations refuse with `LABEL_VIOLATION` and days remaining | source-verified | honey kept in supers if capacity-bound
-| Lot grade at harvest | worst per-colony grade and storage grade; value × multiplier | source-verified | one lot per harvest
-| Honey sale | `registry-livestock-sales.ts#sellLivestockProduct` - `honeyTradeBlocked`, `honeyStateGrade`, buyer gate, lot hold gate, channel spot/auction/processor | source-verified | auction only in nectar season; caller grades ignored
-| Other honey outlets | `manage_bees` wrapper hold for `sell_honey`/`sell`/`trade` (no handler, HB-05); `food-safety.ts#lotGradeHoldQuarantineBlock` at alternate outlets | source-verified | held lots refused everywhere the shared gate is used
-| Hive sale | `bees.ts#sellHiveColony` - refuses unknown, contracted (`CONTRACT_REVIEW_REQUIRED`), zero population, withdrawal, distressed (<50 health); pays `valueCents × standing multiplier` | source-verified | cull-vs-sell decision real
-| Disposal | `bees.ts#disposeColony` - refuses unknown/contracted; posts losses/apiary write-off; removes colony and seam | source-hedged | no cash disposal fee (only write-off)
-| Hive value once | establish debits `apiary` 25,000 once; `sellHiveColony` credits `apiary` and removes the colony; monotonic ids prevent the same hive being sold twice | source-verified | acquisition asset, not repeated sale
-| Move cost | `manageBeesPlace`/`manageBeesReposition` - `repositionCost({colonies:1, distanceKm: caller ?? 1, labourRateCentsPerHour: caller ?? 1800})` | source-verified | caller can zero the rate (HB-06)
-| Generic codes | e.g. `manageBeesSplit` gate refusal, `manageBeesPlace` already-configured, `manageBeesTreat` active-treatment all return `VALIDATION_ERROR` | source-verified | HB-03
+| Exposed | `manage_bees action=harvest`, `manage_bees action=dispose_colony`/`sell_hive`, `sell_product product=honey_extracted`; `get_apiary_quality` grade/standing | `registry-apiary-harvest.ts`, `registry-livestock-bees-actions.ts`, `registry-livestock-sales.ts` | source-verified |
+| Reachable | Harvest phase-gated to evening and once per day; sale requires no withdrawal/residue hold (`honeyTradeBlocked`); sell_hive refuses reserved, dead, withdrawal, or distressed colonies; dispose_colony refuses reserved colonies | handlers | source-verified |
+| Executed | Harvest grades from persisted hive state, creates a `honey_extracted` lot with the worst grade, applies storage quality, and charges extraction labour from state wages | `harvestApiaryHoney` | source-verified |
+| Executed | Sale re-derives `honeyStateGrade(state)` and takes the worst of it and the lot grade; a caller price argument is rejected (`INVALID_SALE`, `PRODUCT_PRICE_ARGS`); lot price uses catalog base and grade multiplier | `sellLivestockProduct`, `honeyStateGrade` | source-verified |
+| Executed | Withdrawal/residue gates call `apiarySaleBlocked` from the sale outlet and the apiary wrappers; residue is cleared only by disposal or a persisted passing re-sample | `food-safety.ts#apiarySaleBlocked`, `clearApiaryResidueViolation` | source-verified |
+| Effective | Pollination contract settlement obeys the same fee factor and once-keys (stage 9); a queenless/mite-ridden/starved colony drops out of `effectiveHives` (population ≤ 0 excluded; low health scales the share) | `engine/bees.ts#effectiveHives` | source-verified |
+| Effective | `buy_livestock`/`manage_bees establish` carries the 25000 hive value to NAV via `valueCents`; `sellHiveColony` removes the colony and posts cash once (no repeated sale of a sold hive) | `sellHiveColony`, `scoring.ts` | source-verified |
+| Settled | Sale posts cash/inventory with grade multiplier; harvest posts inventory/livestock_sales + labour/cash; dispose posts losses/apiary write-off | handlers | source-verified |
+| Observable | `get_apiary_quality` publishes `honeyGrade`, `storedGrade`, `storageLossPct`, `buyerStanding`; `apiaryAlerts` publishes smoke/withdrawal/queen alerts | `foundation.ts#apiaryQuality` | source-verified |
+| Caller override | Grade/moisture/purity/health/price attestations are ignored (echoed in `ignoredArgs`) or rejected; honeyStateGrade only allows a lower declared grade | `tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `honeyStateGrade` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Tool/schema.** `manage_bees action=harvest|dispose_colony|sell_hive|grade`; `sell_product product=honey_extracted`; `get_bee_treatment_guard`.
-- **Handler.** `harvestApiaryHoney`, `disposeColony`/`sellHiveColony` via `manageBeesCore:216-252`, `manageBeesGrade`, `sellLivestockProduct`.
-- **Engine mutation.** Honey removal, harvest stamps, lot creation, colony removal, apiary value and ledger.
-- **Scheduler/Night caller.** The Night apiary tick maintains grade inputs; harvest and sale are synchronous.
-- **Persisted state/invariants.** Harvest stamps must be a valid year/day pair or both absent (`invariants-livestock.ts:716-724`); lot hold is read at every shared outlet; apiary contracts block colony removal.
-- **Observation.** `get_apiary_quality` publishes grade, extraction quote, buyer standing, chain audit; `manage_bees grade` returns `gradeSource:'state'` and echoes rejected caller labels.
-- **Ledger/NAV.** Harvest: inventory debit / livestock_sales credit / labour debit / cash credit. Sale: cash debit / inventory credit / margin to livestock_sales or losses. Hive sale: cash debit / apiary credit. Disposal: losses debit / apiary credit.
-
-## Stage findings
-
-- **HB-03 (Low, preserved per prompt note; the stored prior report numbered it HB-02):** apiary-specific refusals use the generic `VALIDATION_ERROR` instead of a registered apiary code.
-- **HB-06 (Medium):** hive-move cost is caller-priced through `labourRateCentsPerHour` (and `distanceKm` when no plan exists).
+- No defect in grade/multiplier settlement or fee gate for this stage.
+- Note: `sellHiveColony` does not itself raise `apiaryColonyHighWater`, but the high-water is monotonic from establish/split, so ids are still never reused (verified by `assertStateInvariants`).

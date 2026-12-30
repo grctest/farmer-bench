@@ -1,42 +1,59 @@
 # Stage 10 — Resale, auction and NAV value
 
-**Stage verdict: Partially functional** (used-unit mint NAV is ~58.6% below purchase price; tracked as SKL-USED-NAV, Medium).
+**Verdict for this stage: fully functional (source-verified), with the shared
+attachment-detach gap recorded as F-01 and a doc drift on age depreciation
+(F-04).**
+
+## Requirement
+
+Trace `sell_machine`, `list_machine_auction`, `settle_machine_auction`,
+`relist_machine_auction` through `resaleValueAtCondition`,
+`realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement`.
+Auction nets 3% commission + 15000¢ transport, depreciates ~4%/yr to a floor of
+0.4, applies ±10% noise, charges 7500¢ to relist, and honours the lien gate.
+Cash/receivable/NAV post once; no buyer-supplied price.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` exist once each with complete schemas | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (sell order 45); `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` (45.5–45.7) | source-verified | Pass |
-| `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement` are the live authorities | `src/farmbench/engine/machinery.ts` lines 506, 580, 1954, 2106 | source-verified | Pass |
-| Auction nets 3% commission + 15,000¢ transport | `machinery.ts#AUCTION_COMMISSION_RATE = 0.03`, `#AUCTION_TRANSPORT_CENTS = 15_000`; `auctionSettlement` lines 2118–2124 | source-verified | Pass |
-| ~4%/yr depreciation to a 0.4 floor, ±10% noise | `machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04`, `#AUCTION_MIN_AGE_FACTOR = 0.4`, `#AUCTION_MARKET_NOISE_PCT = 0.1`; `auctionRealisedGrossCents` lines 1985–2008 | source-verified | Pass |
-| Relist costs 7,500¢ once (on failed settlement, not relist) | `machinery.ts#AUCTION_RELIST_COST_CENTS = 7500`; `machinery-auction.ts` settle lines 234–270, relist lines 489–505 | source-verified | Pass |
-| Lien-release gate on every sale outlet | `src/farmbench/engine/lender.ts#lienSaleGuard`, called by sell_machine (machinery.ts line 1489), settle & relist (machinery-auction.ts lines 192, 456) | source-verified | Pass |
-| Cash/receivable/NAV post once; no buyer-supplied price | balanced `applyEffects` postings; caller price keys echoed in `ignoredArgs`; reserve is a gate, not a price | source-verified | Pass |
-| Used purchase mints NAV 652,500¢ vs 1,575,000¢ price | arithmetic over `resaleValueAtCondition`, `appraisalResaleCents`, `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` | source-derived arithmetic | **Divergent (Medium)** |
+| Gate | Status | Evidence class | Source symbol | Note |
+|---|---|---|---|---|
+| Resale condition curve | pass | source-verified | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | stable full-condition basis, single condition factor |
+| Realistic resale | pass | source-verified | `#realisticResaleValueCents`; `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` | hours wear `min(.6, h/5000)`, age `min(.4, years*.05)`, 25% haircut; leased = 0 |
+| Auction gross | pass | source-verified | `#auctionRealisedGrossCents` | appraisal basis capped at NAV×(1+noise), ±10% noise on `machinery.auction` stream |
+| Commission / transport | pass | source-verified | `#AUCTION_COMMISSION_RATE` (0.03), `#AUCTION_TRANSPORT_CENTS` (15000), `#auctionSettlement` | net = gross − 3% − 15000 (floored 0) |
+| Noise ±10% | pass | source-verified | `#AUCTION_MARKET_NOISE_PCT` (0.1) | capped above NAV+10% via `machineryAuctionQuoteFor` |
+| Failed-sale / relist fee | pass | source-verified | `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`, `#relist_machine_auction`, `#AUCTION_RELIST_COST_CENTS` (7500) | 7,500 posted once on not_sold (once-key); relist is free and reuses/sets reserve |
+| Lien gate | pass | source-verified | `sell_machine`, `list_machine_auction`, `settle_machine_auction` (`lienSaleGuard`) | `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` |
+| Leased unit cannot sell/auction | pass | source-verified | `sell_machine`, `list_machine_auction`, `relist_machine_auction` | `LEASED_MACHINE` |
+| No caller price | pass | source-verified | `sell_machine` `IGNORED_SELL_MACHINE_PRICE_KEYS`; auction handlers ignore price labels | echoed in `ignoredArgs` |
+| Cash/NAV post once | pass | source-verified | `sell_machine`/`settle_machine_auction` | machine removed, listing marked sold (`AUCTION_CLOSED` on second settle); `machineBookValueCents` caps equipment credit |
+| Age drift | drift | source-verified | `#AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04), `#AUCTION_MIN_AGE_FACTOR` (0.4) | retained constants are historical; live `appraisalResaleCents` uses 5%/yr aging capped at 0.4 total |
 
-### Used-mint arithmetic (source-derived)
+## End-to-end trace
 
-```
-fullConditionValueCents = purchase_price_cents = 3,000,000
-conditionFactor         = 58 / 100                         → 1,740,000
-appraisal wear          = min(0.6, 2000 / 5000)   = 0.40
-appraisal aging         = min(0.4, floor(2000/1000)*0.05)= 0.10
-afterWear               = 1,740,000 * (1 - 0.40 - 0.10) = 870,000
-retained haircut        = 1 - 0.25 = 0.75
-minted resale / NAV     = 870,000 * 0.75 = 652,500
-```
+- `sell_machine` (order 45): rejects leased, lien-pledged, in-use, herd-bound,
+  dirty sprayer; computes `machineSaleQuoteCents` → `auctionSettlement`; posts
+  cash/gain/loss and calls `sellMachine` (which removes the machine and attempts
+  to detach it from other machines). Closes any open auction listing.
+- `list_machine_auction` (45.5): validates machine/lien/in-use/listing cap;
+  stores a listing (`open`) with optional reserve.
+- `settle_machine_auction` (45.6): recomputes the engine quote
+  (`machineryAuctionQuoteFor`, which calls `auctionRealisedGrossCents` and
+  applies the NAV×1.1 authority ceiling); if reserve fails → `not_sold`, posts
+  a single 7,500 failed-sale fee with a once-key; if reserve clears → posts
+  cash/gain/loss and removes the machine, marks listing `sold`.
+- `relist_machine_auction` (45.7): only `not_sold` → `relisted`, no second fee,
+  optional new reserve.
+- **Observation**: `get_machinery_status` publishes `saleQuoteCents`,
+  `resaleValueCents`, `fullConditionValueCents`, `estimatedAgeYears`.
+- **NAV**: `scoreFarmRun` adds `machine.resaleValueCents` to the machinery
+  bucket; the sale proceeds are cash, not a second NAV.
 
-The buy handler deliberately stamps `fullConditionValueCents = equipment.purchase_price_cents` (not the used price) and mints `resaleValueCents = realisticResaleValueCents(...)` at condition 58 / 2000 h (machinery.ts lines 1162–1196). Scoring sums `machine.resaleValueCents` into the `machinery` NAV bucket (scoring.ts lines 780–781). So acquiring a used loader at 1,575,000¢ destroys 922,500¢ of NAV immediately. This is a deliberate anti-flip design (the docs disclose that realistic resale is lower than book for the opening fleet), but it materially affects economic viability of the used path and is not surfaced as a quote at purchase time.
+## Caveat
 
-## Complete loop trace
+`settle_machine_auction` removes the sold machine by filtering
+`state.machinery.machines` and does not run `detachSoldMachine`; combined with
+`attachmentId` being stored as the equipment id, a loader whose attachment is
+sold at auction keeps its construct capability until another configure. See
+F-01.
 
-- **Exposed.** Four entries with closed schemas; `sell_machine` ignores `IGNORED_SELL_MACHINE_PRICE_KEYS`; auction tools accept only a reserve (`reservePriceCents`, a gate) and echo `dealerQuote.ignoredArgs` for any price-like keys.
-- **Reachable.** `sell_machine` requires an unleased, unbound, unliened machine; `list_machine_auction` requires the same and refuses a duplicate open listing or a leased machine; `settle_machine_auction` requires an open/relisted listing, meets the reserve check, and honors the lien gate; `relist_machine_auction` only accepts `not_sold`.
-- **Executed.** `machineSaleQuoteCents` / `auctionRealisedGrossCents` derive gross from persisted condition, hours, seed, day and machine id; `auctionSettlement` nets commission and transport; `machineBookValueCents` bounds the equipment credit; gain/loss entries balance cash, equipment and `other_income`/`equipment_disposal_loss`. `applyEffects` posts once; the machine is removed from the fleet and open listings are withdrawn via `closeMachineAuctionListings`.
-- **Effective.** Cash increases by exactly `netCents`; NAV loses the machine's recorded resale and gains cash; a failed reserve marks the listing `not_sold` and posts the 7,500¢ fee once (stamped as `relistCostCents`), with relist free thereafter. Auction depreciation/hours/noise are all engine-owned.
-- **Observable and recoverable.** Data reports `grossCents`, `commissionCents`, `transportCents`, `proceedsCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `noisePct`, `reserveMet`, `ignoredArgs`. Codes: `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE` (`release_lien`), `MACHINE_IN_USE` (`cancel_work_order`), `AUCTION_CLOSED`, `NEEDS_RELIST`, `ALREADY_LISTED`, `UNKNOWN_LISTING`.
-- **Settled and durable.** All postings are balanced and once-keyed; status transitions (`open`→`relisted`/`not_sold`→`sold`/`withdrawn`) are persisted and block double settlement; scoring includes the machinery bucket and forced-liquidation haircuts (`FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75`, line 1056). Post-invoke invariants run on the committed state.
-- **Repeatable and economical.** A second sale of the same machine returns `UNKNOWN_MACHINE`; a second settle of a sold listing returns `AUCTION_CLOSED`. A new season sees persisted condition/hours/resale and a fresh auction draw from the same seed/day coordinate. Technical support passes; the used-path economics are the open caveat. No runtime probe was performed.
-
-**Bottom line:** Resale/auction/NAV are wired end to end and caller-proof; the remaining issue is that a used purchase instantly marks the asset far below what was paid, with no purchase-time disclosure — a Medium economic finding, not a loop blocker.

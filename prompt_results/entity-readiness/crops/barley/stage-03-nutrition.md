@@ -1,50 +1,60 @@
 # Stage 3 — Nutrition: good and bad
 
-Result: **fully functional** (all gates pass). Evidence class: `source-verified`.
+## Scope
 
-Barley's 80 lb/ac N reference is the single most consequential lever because
-`barleyProteinPctFromNitrogen` converts N supply into grain protein: too little
-N gives thin low-protein grain, too much pushes protein past the 12.5% malting
-ceiling.
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `fertilise_field`, `variable_rate`, `get_malting_n_guidance`, `get_field_status.projectGrainProtein`, `get_soil_report`. |
-| Reachable | pass | Fertilizer work orders bind or queue before seed/N is consumed; inputs must have arrived (`NEEDS_INPUT_DELIVERY`). |
-| Executed | pass | `applyCropNutrientUptake` draws per tick; `settleCropNutrientsAtHarvest` exports; completion postings keyed by order id. |
-| Effective | pass | N/P/K pools and protein move; `nitrogenStressFactor` and the malting gate respond. |
-| Observable | pass | `projectedGrainProteinPct` + malting band hint on `get_field_status`; split-N staging warnings and fall-N gate in work-order planning. |
-| Settled / durable | pass | Protein is stamped on the lot/harvest report; nutrient pools survive ticks and the year boundary. |
-| Repeatable | pass | A second season re-derives demand from the stand's own GDD history and rotation credit. |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Product conversion | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId` | Unknown product id rejected at the tool boundary; rate → N/P/K. | source-verified |
-| N → protein | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` (129–147) | `9.5 + (supply + rate×timingUplift − 60)×0.022`, top-dress ×1.6, side-dress ×1.2, clamp 7–16%. | source-verified |
-| Persistence of N program | `src/farmbench/engine/crop-operations.ts:632–658` | Each completed fertilize pass accumulates weighted N and writes `field.proteinInputs.proteinPct`. | source-verified |
-| Demand curve | `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak`, `#cropUptakeShapes`, `#cropUptakeBaseline` | Beta CDF over elapsed GDD; a single early dose cannot satisfy late demand. | source-verified |
-| Uptake | `crop-nutrients.ts#applyCropNutrientUptake` (189ff) | Liebig `min(N,P,K)`, OM mineralisation above 3%, soil debit capped by pool, burn factors; missing profile throws. | source-verified |
-| Export | `crop-nutrients.ts#settleCropNutrientsAtHarvest` | Net removal above in-season uptake, capped by available pool, residues returned. | source-verified |
-| Stress | `soil.ts#nutrientSufficiency`, `yield.ts` nutrient factor | N sufficiency changes yield limiters. | source-verified |
-| Split / fall / stale timing | `nutrient-timing.ts#splitNitrogenEfficacy` (0.67 / 0.75 / 1.0), `#fallAnhydrousAllowed`, `#wetSpringRetention`, `#nitrateCreditDecay`, `#isTopDressPastCutoff`, `#ureaIncorporationEfficacy`; `tools/work-order-planning.ts#splitNStagingNotes`, `#fallNitrogenOrderCheck` | Split N is genuinely credited; single upfront, warm fall anhydrous, wet spring and late top-dress are penalised or refused. | source-verified |
-| Denitrification | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | Fall N on wet ground leaks; reconciled pools. | source-verified |
-| Malting gate | `crop-quality.ts#maltingBarleyQuality`, `specialty-contracts.ts#maltingContractClaimStatus` | Persisted protein outside 9–12.5% voids the premium; over-N settles as feed. | source-verified |
+Reference N 80 lb/ac; N → protein via `barleyProteinPctFromNitrogen`; split N vs
+a single heavy early dose; `fertilizerNutrientApplication`,
+`cumulativeBetaUptake`/`betaUptakePeak`, `applyCropNutrientUptake`,
+`settleCropNutrientsAtHarvest`, `nitrogenStressFactor`,
+`dailyDenitrificationLossKgHa`, `nutrientMassBalance`; stale lime and fall N on
+wet ground.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| N actually sets protein | `crop-nutrients.ts#barleyProteinPctFromNitrogen` → `crop-operations.ts:652` → `crop-completion-harvest.ts:980–997` | source-verified | pass |
-| Uptake/export move N/P/K | `crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest` | source-verified | pass |
-| Good split-N, bad single heavy dose / fall N / stale assumptions | `nutrient-timing.ts#splitNitrogenEfficacy`, `#fallAnhydrousAllowed`, `#wetSpringRetention`; `work-order-planning.ts#splitNStagingNotes` | source-verified | pass |
-| "Stubble crop needs no fertility" is false | 80 lb/ac N reference in `barley.json`; `proteinInputs` written on every fertilize pass | source-verified | pass |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | `fertilise_field`, `get_malting_n_guidance`, `soil_test`, `get_field_status` (`projectedGrainProteinPct` + `projectedGrainProteinHint`). |
+| Reachable | pass | `fertilise_field` accepts product, rate, `growthStageAtApplication`; `get_malting_n_guidance` is phase `*` and read-only. |
+| Executed | pass | `applyFertilizerWorkOrder` (`crop-operations.ts`) applies `fertilizerNutrientApplication`, acidification, retention; `get_malting_n_guidance` computes the band from `barleyProteinPctFromNitrogen`. |
+| Effective | **partial** | N moves soil pools and protein when a barley stand exists, but **pre-plant N is not captured in `field.proteinInputs`** (F-04): the guard `field.cropStand?.cropId === 'barley'` is false before planting. A pre-plant-only N program therefore settles `feed` (factor 0.7) regardless of protein. |
+| Observable | pass | `get_field_status` publishes `projectedGrainProteinPct` (persisted protein wins; fallback from soil N via the response surface) and the malting band hint with `get_malting_n_guidance` / `fertilise_field` enabling tools. |
+| Settled / durable | pass | Soil N persists; harvest export via `settleCropNutrientsAtHarvest` capped by soil pool; ledger debits fertilizer inventory. |
+| Repeatable / economical | not probed | No fixed-seed run; response surface provisional (`nutrientCalibrationHooks`). |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | `fertilise_field` (field-work.ts), `get_malting_n_guidance` (observability.ts), `get_field_status` |
+| Schema | `fertilise_field`: productId, rateLbPerAcre, growthStageAtApplication (`pre_plant`/`side_dress`/`top_dress`), acres; guidance: `crop`, `targetProteinPct` |
+| Registration | `tools/registry/field-work.ts#fieldWorkToolEntries`; `observability.ts#getMaltingNGuidance` |
+| Availability | field exists, budget/stock; guidance phase `*` |
+| Handler | `crop-operations.ts#applyFertilizerWorkOrder` → `fertilizerNutrientApplication` → `applyNutrients(field.soil, ...)`; `phosphorusStratification` for P |
+| Engine mutation | soil N/P/K, pH acidification (`acidificationPhDelta`, floor 4.5), `field.proteinInputs` |
+| Scheduler / Night | `agronomy.ts` per-tick `applyCropNutrientUptake`; Night `dailyDenitrificationLossKgHa` / `nutrientMassBalance` |
+| Persisted state | `field.soil`, `field.proteinInputs` (`nitrogenRateLbAc`, `nitrogenTiming`, `soilNSupplyLbAc`, `proteinPct`, `passes`) |
+| Observation / alerts | `projectedGrainProteinPct`, `projectedGrainProteinHint`; `get_malting_n_guidance` band/timing readout |
+| Ledger / NAV | fertilizer inventory consumed (`consumed.valueCents` posted via `postLedgerEntry`); soil nutrients on farm value |
+| Evidence | `source-verified` |
+
+## Checks and outcomes
+
+- `barleyProteinPctFromNitrogen`: `9.5 + (effectiveN − 60) × 0.022`, clamped
+  7–16%, with top-dress 1.6× and side-dress 1.2× weighting. At the 80 lb/ac
+  reference with 20 lb/ac default soil supply → ~10.4% (in band 9–12.5%);
+  over-application above ~176 lb/ac (with no timing uplift) pushes above 12.5%.
+- `get_malting_n_guidance` scans rates and publishes the in-band rate window and
+  timing uplifts (read-only; no application).
+- P/K uptake uses a Liebig minimum with provisional P/K response; burn factors
+  from `N_BURN_RATIO_TRIGGER` and P/K thresholds in `spatial-nutrients-spray-health.ts`.
+- Stale lime (`soil-grading.ts#limeStaleStatus`, `limeStalenessYieldFactor`
+  −3%) and wet-ground denitrification (`dailyDenitrificationLossKgHa`) are live.
+- Good practice: pre-plant + side-dress split to stay inside 9–12.5%. Bad
+  practice: one heavy early dose above ~176 lb/ac (protein >12.5% → feed),
+  assuming a stubble crop needs no N (yield penalty via `nitrogenStressFactor`).
 
 ## Findings
 
-None. Prior note that nitrogen-driven protein was unwired is **resolved since
-the prior audit** (current implementation notes; confirmed at
-`crop-completion-harvest.ts:967–1007`).
+- F-04 (High): pre-plant N is never recorded in `field.proteinInputs`.
+- F-01 (High): the protein-derived malting grade is then discarded by the
+  field-moisture gate at harvest (stage 9).

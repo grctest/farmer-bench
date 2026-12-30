@@ -183,6 +183,8 @@ function assertStorageQuality(
     (quality.storability !== undefined && !unitInterval(quality.storability)) ||
     (quality.storageLossPct !== undefined &&
       !unitInterval(quality.storageLossPct)) ||
+    (quality.settledLossPct !== undefined &&
+      !unitInterval(quality.settledLossPct)) ||
     (quality.sugarContentPct !== undefined &&
       !unitInterval(quality.sugarContentPct)) ||
     (quality.tarePct !== undefined && !unitInterval(quality.tarePct)) ||

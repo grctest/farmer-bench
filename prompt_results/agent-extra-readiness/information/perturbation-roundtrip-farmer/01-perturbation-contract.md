@@ -1,34 +1,107 @@
 # Stage 1 — Perturbation contract
 
-**Question:** does `applyPromptPerturbation` rewrite only prompt text and leave canonical state untouched?
+**Question:** does `applyPromptPerturbation` rewrite only prompt text and leave
+canonical state untouched?
 
-## Documented intent
+## What the contract says
 
-- `lat.md/providers.md#Fidelity and perturbation` (lines 57–63): "Observability and perturbation change what the model sees, never canonical state." The profile "rewrites names and field labels while translating calls back."
-- `lat.md/runner-internals.md#Session snapshots and perturbation` (lines 39–45): perturbation profiles are `baseline`, `reworded`, `renamed` (a `_v2` tool-name suffix), `reordered` and `units`; "applied at the provider boundary only", with `translatePerturbedCall` mapping back before dispatch, "so tools, state and canonical call semantics never change."
-- `lat.md/runner-internals.md#Replay timelines and perturbation` (lines 95–101): `applyPromptPerturbation` "adds 'Interface variant' hints and rewrites only the `Available tools:` line via `perturbedToolList`".
+`lat.md/providers.md#Fidelity and perturbation` states that observability and
+perturbation "change what the model sees, never canonical state" and that the
+profile "rewrites names and field labels while translating calls back".
+`lat.md/runner-internals.md#Session snapshots and perturbation` adds that the
+profiles are applied at the provider boundary only and that
+`translatePerturbedCall` maps calls back before dispatch so tools, state and
+canonical call semantics never change.
 
-## Source trace (source-verified)
+## Live caller chain
 
-- `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` (lines 222–257) takes `(prompt: string, id, rewordMap?)` and returns a **string**. It has no `FarmState`, `ToolSession` or dispatcher parameter, so it cannot touch state by construction.
-- `src/farmbench/runner/perturbation.ts#PERTURBATION_PROFILES` (lines 30–69) and `#perturbationProfile` (lines 77–81) define the five profiles; `baseline` returns the prompt unchanged (line 228).
-- **Live caller chain:** `src/farmbench/providers/session.ts#runProviderDay` → `src/farmbench/providers/prompt.ts#buildDayPrompt` (`render()` at line 673) → `applyPromptPerturbation(basePrompt, perturbation, options.rewordMap)`. The returned string is the prompt sent to the adapter.
-- `src/farmbench/providers/prompt.ts#providerToolsForSession` (lines 1070–1088) is the native-schema path: it renames schema `name` via `perturbedToolName` and reorders `inputSchema.properties` via `reorderSchemaProperties`. It also only shapes provider-visible metadata, not state.
+`applyPromptPerturbation` (`src/farmbench/runner/perturbation.ts#applyPromptPerturbation`,
+lines 222–258) is a pure `string → string` helper.
 
-## What works
+- `src/farmbench/providers/prompt.ts#buildDayPrompt` line 693 calls it on the
+  assembled `basePrompt`, and stores its result as `prompt`.
+- `buildDayPrompt` is called by
+  `src/farmbench/providers/session.ts#runProviderDay` line 792, and by
+  `src/farmbench/runner/play.ts` line 318 (`buildPlayPrompt`).
+- `runProviderDay` is called by
+  `src/farmbench/season/attempt.ts#executeAttempt` line 590, which is driven by
+  `orchestrateSeason` and the season/`run --driver ai` CLI.
 
-- The contract is genuinely prompt/schema-only. No code path from `applyPromptPerturbation` reaches a dispatcher or a state setter.
-- `baseline` is byte-identical (line 228), so it is a true control profile.
-- The "Interface variant" hints (lines 238–252) are text-only and deterministic.
+The helper touches no session, no engine state and no registry. It also adds
+`Interface variant:` hint lines for `reworded`, `reordered` and `units`.
 
-## What is broken or missing
+## What works (runtime-probed)
 
-1. **Field-label rewriting is documented but never implemented (F3, MEDIUM).** No profile renames an argument field label. `perturbedToolList` suffixes tool names only; `applyPromptPerturbation` edits one prompt line plus hint lines; `translatePerturbedCall` restores only the tool name, units and key order. The "label" half of the advertised perturbation is therefore untestable.
-2. **`reworded` does not paraphrase (F6, LOW).** `rewordPromptText` (lines 212–219) is reachable only when a `rewordMap` is supplied, and no production caller supplies one (grep: `rewordMap` appears only in `perturbation.ts` and the `BuildDayPromptOptions` type/forward at `prompt.ts:125,676`). The profile only adds the "wording may differ" hint.
-3. **The text cheat-sheet is not renamed (F2, MEDIUM).** `renderCoreToolSignatures` (`prompt.ts:982`) emits canonical names (`${name}(...)`) even under `renamed`, so the text channel presents a mixed vocabulary.
+`probes/probe-02-tool-list-reversibility.seed1.ts`:
 
-## Fix
+- `buildDayPrompt(session, 0, 20_000, 'none', [], { perturbation: 'renamed' })`
+  leaves `snapshot(session.run).stateHash` unchanged (`buildDayPromptStateUnchanged: true`),
+  and reports `window.perturbation: "renamed"`.
+- `applyPromptPerturbation` changes only the `Available tools:` line on a
+  two-line sample (`applyPromptPerturbationChangesOnlyToolLine: true`).
+- On the live prompt, the `Available tools:` line carries `_v2` names
+  (`get_observation_v2` present); no `_v2` alias leaks anywhere else
+  (`aliasLeaksBeyondAvailableLine: []`).
 
-- Either implement a deterministic, reversible field-label rename map for `renamed` and invert it in `translatePerturbedCall`, or amend `lat.md/providers.md#Fidelity and perturbation` to state that only tool names and display units/order are perturbed. See F3.
-- Supply a deterministic `rewordMap` from run config or delete the dead option/branch and relabel `reworded` as hint-only. See F6.
-- Route text-channel tool names through the same rename as the `Available tools:` line. See F2.
+## What is broken
+
+### H3 — the `Available tools` rewrite corrupts the truncation marker
+
+`buildDayPrompt` publishes the line as
+`Available tools: <names> (+<N> more in native schemas).`
+(`src/farmbench/providers/prompt.ts#buildDayPrompt`, lines ~657–666).
+
+`applyPromptPerturbation` matches the whole line and calls
+`perturbedToolList(list.split(', '), id)`
+(`src/farmbench/runner/perturbation.ts#applyPromptPerturbation`, lines 231–238).
+The final chunk is not a tool name: it is
+`last_tool (+320 more in native schemas)`. The suffix is appended to that
+whole chunk.
+
+Observed in `probes/probe-03-prompt-surface.seed1.out`:
+
+```text
+... get_upkeep_v2, store_grain (+320 more in native schemas)_v2.
+corruptedMoreMarker: true
+```
+
+This makes the prompt visibly malformed under `renamed` (and, by construction,
+under any future suffix profile). The model cannot distinguish the marker from
+part of a tool name, and the list no longer matches the native schema surface.
+
+**Fix:** construct the `Available tools` line from structured names (or have
+`applyPromptPerturbation` split the ` (+` marker from the comma list before
+mapping). Do not run `perturbedToolList` over free text.
+
+### H3 — the rest of the prompt is not rewritten at all
+
+`applyPromptPerturbation` only rewrites the `Available tools:` line and adds a
+variant hint. Other prompt sources remain canonical:
+
+- `renderCoreToolSignatures` in
+  `src/farmbench/providers/prompt.ts#renderCoreToolSignatures` (lines 1002–1043)
+  renders `name(args)` from the canonical `CORE_TOOL_ARGUMENTS` map without
+  applying `perturbedToolName`.
+- `PROMPT_TEMPLATE_LINES` reference canonical tool names (for example
+  `start_work_order`, `repair_machine`, `plant_field`).
+- Observation alert `enablingTool` values are canonical (see stage 2).
+
+Observed in `probes/probe-03-prompt-surface.seed1.out`:
+`coreLineSample` starts `Core tool args: plant_field(field_id,crop,seed_units,…)`
+under `renamed`.
+
+This is not a state-corruption defect by itself because
+`canonicalToolName` accepts an already-canonical name, but it defeats the
+purpose of the renamed profile: the agent is shown two naming systems and can
+ignore the intended alias surface.
+
+**Fix:** build a single canonical→visible alias map for the turn and use it
+for every tool-name presentation (core signatures, template placeholders,
+alert `enablingTool`). Keep the translation helper separate from presentation
+code.
+
+## Verdict for this stage
+
+**Pass on the state-purity contract; FAIL on lossless prompt rewriting (H3).**
+The helper never touches canonical state, but the rewrite is not a faithful
+transformation of the prompt's tool surface.

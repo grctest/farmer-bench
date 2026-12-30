@@ -4,6 +4,7 @@ import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import {
   k2oKgHaToElementalKKgHa,
   nutrientSufficiency,
+  PH_OPTIMAL_BAND,
   p2o5KgHaToElementalPKgHa,
   phQualityFactor,
 } from './soil.ts';
@@ -708,10 +709,20 @@ export interface NutrientSufficiencyProfile {
 export function nutrientSufficiencyBand(
   nutrientQuality: number,
   phQuality: number,
+  soilPh?: number,
 ): string {
   const quality = Math.min(nutrientQuality, phQuality);
-  if (quality < 0.6)
-    return phQuality < nutrientQuality ? 'pH limited' : 'deficient';
+  const phOutOfBand =
+    soilPh === undefined
+      ? false
+      : soilPh < PH_OPTIMAL_BAND.min || soilPh > PH_OPTIMAL_BAND.max;
+  // pH is the binding channel whenever it drags quality below the nutrient
+  // channel, even when phQualityFactor's 0.7 floor keeps `quality` above the
+  // 0.6 deficiency cut (F05).
+  if (phQuality < nutrientQuality && (quality < 0.6 || phOutOfBand)) {
+    return 'pH limited';
+  }
+  if (quality < 0.6) return 'deficient';
   if (quality > 1) return 'excessive';
   return 'adequate';
 }
@@ -766,6 +777,61 @@ export function nutrientUptakeProfile(input: {
       0,
       Math.min(1, input.gddAccrued / input.gddTarget),
     ),
+    rows,
+    limitingNutrient,
+    nutrientQuality: lowestFraction,
+    phQuality: phQualityFactor(input.soilPh),
+  };
+}
+
+/**
+ * Pre-plant sufficiency lens (F07): without a standing crop `nutrientUptake`
+ * has no actual uptake, so compare the soil pools against the crop's
+ * full-season potential demand and the pH quality. Returns null when the crop
+ * has no demand profile.
+ */
+export function prePlantNutrientSufficiency(input: {
+  readonly cropId: string;
+  readonly soilNitrogenKgHa: number;
+  readonly soilPhosphorusKgHa: number;
+  readonly soilPotassiumKgHa: number;
+  readonly soilPh: number;
+}): NutrientSufficiencyProfile | null {
+  const shapes = cropUptakeShapes(input.cropId);
+  if (shapes === null) return null;
+  const pools: Readonly<Record<CropNutrient, number>> = {
+    nitrogen: input.soilNitrogenKgHa,
+    phosphorus: input.soilPhosphorusKgHa,
+    potassium: input.soilPotassiumKgHa,
+  };
+  const nutrients: readonly CropNutrient[] = [
+    'nitrogen',
+    'phosphorus',
+    'potassium',
+  ];
+  const rows: NutrientSufficiencyRow[] = [];
+  let limitingNutrient: CropNutrient = 'nitrogen';
+  let lowestFraction = Number.POSITIVE_INFINITY;
+  for (const nutrient of nutrients) {
+    const potential =
+      cropPotentialNutrientUptakeKgHa(input.cropId, nutrient) ?? 0;
+    const actual = Math.max(0, Math.min(potential, pools[nutrient]));
+    const uptakeFraction = nutrientSufficiency(actual, potential);
+    if (uptakeFraction < lowestFraction) {
+      lowestFraction = uptakeFraction;
+      limitingNutrient = nutrient;
+    }
+    rows.push({
+      nutrient,
+      uptakeFraction,
+      potentialUptakeKgHa: potential,
+      actualUptakeKgHa: actual,
+      betaPeakRelativeThermalTime: betaUptakePeak(shapes[nutrient]),
+    });
+  }
+  return {
+    cropId: input.cropId,
+    relativeThermalTime: 0,
     rows,
     limitingNutrient,
     nutrientQuality: lowestFraction,

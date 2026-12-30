@@ -9,10 +9,10 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import {
   CROP_PROTECTION_LABELS,
   crossFieldResistanceUplift,
+  firstTankMixConflict,
   hasRecentScouting,
   isRowCrop,
   mechanicalSeedbankAfter,
-  firstTankMixConflict,
   reiUntilTickFromHours,
   resistanceStampAfterPass,
   scoutingEfficacyFactor,
@@ -24,6 +24,7 @@ import {
   weedToolDecision,
   weedToolForOrder,
 } from './application-constraints.ts';
+import { coloniesForagingField } from './bees.ts';
 import {
   calibrationOverdue,
   sprayerAppliedRateErrorPct,
@@ -81,6 +82,7 @@ import {
   coverCropNitrogenCredit,
   type ResidueFate,
   residueFateCreditForBiomass,
+  TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION,
   updatePhosphorusStratification,
   withOrganicMatter,
 } from './soil.ts';
@@ -449,7 +451,12 @@ export function machinePhysicsForOrder(
  * a stale saturation fraction.
  */
 export function compactionAfterPass(input: {
-  readonly soil: { readonly waterMm: number; readonly saturation: number };
+  readonly soil: {
+    readonly waterMm: number;
+    readonly saturation: number;
+    readonly fieldCapacityMm?: number;
+    readonly wiltingPointMm?: number;
+  };
   readonly compaction: number;
   readonly physics: {
     readonly implementWeightKg?: number;
@@ -458,12 +465,26 @@ export function compactionAfterPass(input: {
   };
 }): { readonly wetBase: number; readonly uplift: number } {
   const wfps = dynamicWaterFilledPoreSpace(input.soil);
+  const capacity = input.soil.fieldCapacityMm;
+  const wilting = input.soil.wiltingPointMm;
+  const span =
+    capacity !== undefined && wilting !== undefined ? capacity - wilting : 0;
+  // Prefer the plant-available fraction the trafficability gate already uses,
+  // so a saturated field is charged compaction on the same basis as the gate;
+  // fall back to live WFPS for callers that pass only water/saturation.
+  const pawFraction =
+    span > 0 && wilting !== undefined
+      ? Math.max(0, Math.min(1, (input.soil.waterMm - wilting) / span))
+      : undefined;
+  const wetness = pawFraction ?? wfps;
+  const wet = wetness >= TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION;
   return {
-    wetBase: wfps > 0.85 ? input.compaction + 0.15 : input.compaction,
+    wetBase: wet ? input.compaction + 0.15 : input.compaction,
     uplift: compactionUplift({
       ...input.physics,
       saturation: input.soil.saturation,
-      waterFilledPoreSpace: wfps,
+      // One reachable wetness basis drives both the wet base and the uplift.
+      waterFilledPoreSpace: wetness,
     }),
   };
 }
@@ -473,7 +494,19 @@ export function compactionAfterPass(input: {
  * factor times split-N and urea-incorporation efficacy. Shared by the
  * whole-field and per-zone commit paths so both credit the same nitrogen.
  */
-export function nitrogenRetentionEfficacyForOrder(input: {
+export interface NitrogenRetentionBreakdown {
+  readonly retentionFactor: number;
+  readonly splitNitrogenEfficacyFactor: number;
+  readonly ureaIncorporationEfficacyFactor: number;
+  readonly persistedRetentionFactor: number;
+}
+
+/**
+ * Full retention breakdown for a fertilize order: booking-persisted factor
+ * times split-N and urea-incorporation efficacy. Shared by the commit paths
+ * and the order response so the effective delivered N is not hidden (F08).
+ */
+export function nitrogenRetentionBreakdownForOrder(input: {
   readonly state: FarmState;
   readonly order: WorkOrderState;
   readonly productId: string;
@@ -481,7 +514,7 @@ export function nitrogenRetentionEfficacyForOrder(input: {
   readonly incorporationPlanned?: boolean | undefined;
   readonly nitrogenForm?: string | undefined;
   readonly persistedRetentionFactor?: number | undefined;
-}): number {
+}): NitrogenRetentionBreakdown {
   const isNitrogen = isNitrogenFertilizerProductId(input.productId);
   // Untagged N passes are treated as pre-plant rather than bypassing the
   // single-pass loss; only completed applications in this crop year count.
@@ -515,13 +548,32 @@ export function nitrogenRetentionEfficacyForOrder(input: {
           rainMmBeforeIncorporation: 0,
         }).efficacyFactor
       : 1;
-  return nitrogenRetentionForApplication({
+  const persistedRetentionFactor = input.persistedRetentionFactor ?? 1;
+  const retentionFactor = nitrogenRetentionForApplication({
     ...(input.persistedRetentionFactor === undefined
       ? {}
       : { persistedRetentionFactor: input.persistedRetentionFactor }),
     splitNitrogenEfficacyFactor: splitEfficacy,
     ureaIncorporationEfficacyFactor: incorporationEfficacy,
   });
+  return {
+    retentionFactor,
+    splitNitrogenEfficacyFactor: splitEfficacy,
+    ureaIncorporationEfficacyFactor: incorporationEfficacy,
+    persistedRetentionFactor,
+  };
+}
+
+export function nitrogenRetentionEfficacyForOrder(input: {
+  readonly state: FarmState;
+  readonly order: WorkOrderState;
+  readonly productId: string;
+  readonly growthStageAtApplication?: SplitNStage | undefined;
+  readonly incorporationPlanned?: boolean | undefined;
+  readonly nitrogenForm?: string | undefined;
+  readonly persistedRetentionFactor?: number | undefined;
+}): number {
+  return nitrogenRetentionBreakdownForOrder(input).retentionFactor;
 }
 
 /** Applies fertilizer, consumes its inventory, and recognizes its expense. */
@@ -1099,9 +1151,10 @@ function applySprayWorkOrderCore(
       state,
       order.fieldId,
       completedClock,
+      order.id,
     );
     const bloomWithoutNotice =
-      state.apiary.length > 0 &&
+      coloniesForagingField(state, order.fieldId) &&
       field.cropStand?.stage === 'flowering' &&
       !pollinatorCovered;
     // Post-application rain inside the rainfast window washes the product off;
@@ -1111,6 +1164,7 @@ function applySprayWorkOrderCore(
       fieldId: field.id,
       day: completedClock.day,
       rainfastHours: label?.rainfastHours ?? 6,
+      profile: fieldWeatherProfileForField(field),
     });
     // An antagonistic tank mix loses efficacy; the published helpers are the
     // one authority for the conflict and its multiplier.
@@ -1277,6 +1331,7 @@ function applySprayWorkOrderCore(
           seed,
           fieldId: order.fieldId,
           day: completedClock.day,
+          profile: fieldWeatherProfileForField(sprayedField),
         });
   const stopPricing = priceSprayStopBreach({
     state: { ...state, inventory, ledger, fields },

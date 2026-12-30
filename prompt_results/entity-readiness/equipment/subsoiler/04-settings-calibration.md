@@ -1,38 +1,45 @@
-# Stage 4: Settings, depth and calibration
+# Stage 4 — Settings, depth and calibration
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; no runtime probe. (The *effect* of the settings on soil is live; whether condition modulates that effect is the separate High finding SUB-CONDITION-RELIEF, stage 9.)
+**Stage verdict: Partially functional** — the engine-side deep-till seam is
+live and bounded, but the deep settings are not admitted by the closed
+`start_work_order` schema (SUB-01); deep relief also ignores implement
+condition (SUB-02) and the cultivator-depth calibration fuel uplift does not
+reach the tractor tank draw (SUB-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `start_work_order` accepts `deepDepthCm`/`deepDepthIn`/`deepDepthMm` and `shankSpacingCm`; `calibrate_equipment` exposes `cultivator_depth` / `tyres` |
-| Reachable | PASS | settings validated against `MACHINE_PHYSICS_BOUNDS`; calibration tool admits tillage kind |
-| Executed | PASS | `planDeepTillEffect` → `deep_till` effectData; `applyFieldOperationCompletion` consumes it |
-| Effective | PASS | depth/spacing change `deepCompaction` / `rootingDepthCm` and draft fuel; overdue depth/tyre calibration changes fuel and notices |
-| Observable and recoverable | PASS | pre-work quote and notices name `calibrate_equipment`; `INVALID_TILL_SETTINGS` gives bounds |
-| Settled and durable | PASS | settings persisted on the order's `effectData`; stamps persist in field state |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Public deep args | `tools/registry/scheduler.ts#start_work_order` (`schemaWithExtraArgs`) + `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | **absent**: no `deepDepthCm`/`deepDepthMm`/`deepDepthIn`/`shankSpacingCm`/`spacingCm` (or snake_case) in the closed schema; `validateToolArgs` returns "must NOT have additional properties" | runtime-probed (validation boundary) |
+| Shallow seam | `tools/registry-work-orders.ts#planTillEffect` | `depthCm` 0.1–20 only; stores `{kind:'till_soil', depthCm, passes}`; API-only | source-verified |
+| Deep seam | `tools/registry-work-orders.ts#planDeepTillEffect` | accepts `deepDepthCm` (or mm/in aliases) + shank spacing; rejects outside `MACHINE_PHYSICS_BOUNDS` (5–60 cm, 15–120 cm) with `INVALID_TILL_SETTINGS`; stores `{kind:'deep_till', workingDepthCm, shankSpacingCm}` | source-verified (unreachable via public tool) |
+| Soil consumer | `engine/crop-operations.ts#applyFieldOperationCompletion` | `deepReach = clamp((workingDepthCm − 25)/20)`; `spacingFactor = clamp(30/spacing, 0.5, 1.5)`; `deepRelief = deepReach × spacingFactor`; `deepCompaction = clamp((field.deepCompaction ?? field.compaction ?? 0) × (1 − 0.55 × deepRelief) + uplift × 0.15)`; `rootingDepthCm = max(existing, 60 + 60 × deepRelief)` | source-verified |
+| Condition sensitivity | `engine/crop-operations.ts#machinePhysicsForOrder` + till branch | `conditionFactor = machineWorkRateFactor(attachment.condition)` multiplies surface `compactionRetention`, but **not** `deepRelief` | source-verified |
+| Shallow/no-label rule | `applyFieldOperationCompletion` | `deepTill === undefined` ⇒ `deepReach = 0` ⇒ no downward change to `deepCompaction`; a shallow `till_soil` cannot claim deep relief | source-verified |
+| Calibration kinds | `engine/calibration.ts#CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` | includes `cultivator_depth` (365 d) and `tyres` (365 d) in addition to planter 365 / sprayer 180 / combine 365 | source-verified |
+| Calibration consequence | `engine/machinery-system.ts#applyCalibrationConsequences` + `CULTIVATOR_DEPTH_SEEDBED_FACTOR` (0.8) | overdue `cultivator_depth` multiplies `seedbedQuality` by 0.8 and posts `CULTIVATOR_DEPTH_UNCALIBRATED`; `calibrationFuelUpliftPct` adds 3 % draft uplift | source-verified |
+| Fuel uplift wiring | `engine/machinery-system.ts` `regimeFuelUplift` at line 396 | called **without** the implement on the tick tank draw, so a stamp stored on the subsoiler is ignored (SUB-03) | source-verified |
+| Calibration tool | `tools/registry/machinery-logistics.ts#calibrate_equipment` | `calibrationKindsForMachine` maps `tillage` → `cultivator_depth`; refuses a laid-up machine or freezing day; charges worker hours | source-verified |
 
-## Trace
+## End-to-end trace
 
-`planDeepTillEffect` (`tools/registry-work-orders.ts:471`) accepts `deepDepthCm`/`deepDepthMm`/`deepDepthIn` and `shankSpacingCm` (aliases), defaults to `TILL_SETTINGS_DEFAULTS` (30 cm / 30 cm), and validates against `MACHINE_PHYSICS_BOUNDS` (`minTillDepthCm: 5`, `maxTillDepthCm: 60`, `minShankSpacingCm: 15`, `maxShankSpacingCm: 120` in `state/foundation-seams.ts:158–161`). Out-of-range settings return `INVALID_TILL_SETTINGS` with the bounds — a caller cannot label a pass "deep ripped" with an impossible geometry. Valid settings produce `effectData.kind === 'deep_till'` with `workingDepthCm`, `shankSpacingCm`, `passes`.
-
-`applyFieldOperationCompletion` (`engine/crop-operations.ts:1914–1951`) consumes the settings: `depthFactor = clamp(depth/30, 0.2, 1.5)`, `deepReach = clamp((depth−25)/20, 0, 1)`, `spacingFactor = clamp(30/spacing, 0.5, 1.5)`, `deepRelief = deepReach × spacingFactor`; `deepCompaction = (field.deepCompaction ?? field.compaction ?? 0) × (1 − 0.55 × deepRelief) + uplift × 0.15` and `rootingDepthCm = min(200, max(existing, 60 + deepRelief × 60))`. A shallow/invalid pass yields `deepReach = 0`, so it does not claim full relief. `deepTillFuelUpliftPct` (`machinery-system.ts:949`) charges up to 15% extra draft burn from the same reach/spacing basis.
-
-**Calibration seam is live, not advertised-only.** `CALIBRATION_KINDS` includes `cultivator_depth` (365 d, 1 worker-hour) and `tyres` (365 d, 0.5 h) (`engine/calibration.ts:39–91`). `calibrate_equipment` (`machinery-logistics.ts#calibrateToolEntry`) admits `cultivator_depth` for `tillage` machines and `tyres` for tractors. In `regimeFuelUplift` (`machinery-system.ts:979`), `cultivatorDepthOverdue: operation === 'till' && overdue('cultivator_depth')` and `tyresOverdue: overdue('tyres')` both feed `calibrationFuelUpliftPct`; `applyCalibrationConsequences` stamps `CULTIVATOR_DEPTH_UNCALIBRATED` and `TYRES_UNCALIBRATED` notices naming `calibrate_equipment`; and `crop-operations.ts` applies `CULTIVATOR_DEPTH_SEEDBED_FACTOR` to `till_soil` seedbed quality when the gauge is overdue. No depth or tyre consequence is unwired — the prompt's "advertised but unwired depth/tyre seam" concern is not present.
-
-## Entity-specific checks
-
-- Newly acquired subsoilers carry no `calibrationDays` stamp; `calibrationOverdue` treats that as never calibrated, so the depth/tyre fuel debit bites from the first pass until the agent calls `calibrate_equipment`.
-- `calibrate_equipment` refuses laid-up machines (`MACHINE_LAID_UP`) and freezing days (`FROZEN_GROUND`), with explicit retry hints.
-
-## Resolved since prior audit
-
-Deep-till settings and fuel seam (invalid depth/spacing bounds + draft burn + deep-compaction reduction) — **Resolved** in current source; re-derived above.
-
-## Findings
-
-- No stage-specific finding. The condition-dependence of the relief is [SUB-CONDITION-RELIEF](../findings-and-fixes.md) (stage 9).
-
-Back to the [pack index](../README.md).
+1. **Exposed (broken)** — the `start_work_order` provider schema exposes
+   `depthCm` (≤20) and `passes`; the deep-till aliases are not exposed.
+2. **Reachable** — an agent *cannot* reach `planDeepTillEffect`; a direct
+   engine call (as the acceptance tests do) can.
+3. **Executed** — when reached directly, the handler validates bounds and
+   stores `deep_till`; the scheduler completes the order and calls
+   `applyFieldOperationCompletion`.
+4. **Effective** — a 45 cm / 30 cm pass at condition 100 reduces
+   `deepCompaction` by 55 % of the current value (plus any wet uplift) and
+   raises `rootingDepthCm` to 120 cm; a 30 cm pass gives only 25 % reach; a
+   shallow `till_soil` gives none. A condition-50 unit reduces the deep value
+   identically (SUB-02).
+5. **Observable** — `field.deepCompaction` and `field.rootingDepthCm` are in
+   the observation and `get_soil_report`; `CULTIVATOR_DEPTH_UNCALIBRATED`
+   names `calibrate_equipment`.
+6. **Settled** — the field write persists; `soilGradingQualityFactor` and
+   `deepCompactionCarryover` consume it; no ledger line is posted by the
+   completion itself.
+7. **Repeatable** — the calibration stamp expires after 365 days and re-triggers
+   the penalty; the deep index carries 90 % per crop year.

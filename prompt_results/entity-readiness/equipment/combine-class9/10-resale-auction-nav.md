@@ -1,39 +1,38 @@
-# Stage 10 — Resale, auction and NAV value
+# 10 — Resale, auction and NAV value
 
-**Stage verdict: Partially functional** — sale/auction mechanics are caller-proof and single-posted; the used-unit NAV basis remains defective (C9-01).
+## Scope
 
-Persona seed `combine-c9-audit`, ruleset `standard`, horizon 365 days. No runtime probe.
+`sell_machine`, `list_machine_auction`, `settle_machine_auction`,
+`relist_machine_auction`, resale/auction valuation, commission/transport,
+noise, relist fee, lien release and single posting of cash/NAV.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Gate | Detail | Source | Evidence |
 |---|---|---|---|
-| `sell_machine`, `list/settle/relist_machine_auction` wired | `equipment-acquisition.ts#sellMachine`; `machinery-auction.ts` (31,132,390) | source-verified | Confirmed |
-| `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement` | `machinery.ts` (506, 580, 1954, 2106) | source-verified | Confirmed |
-| Auction nets 3% commission + 15,000¢ transport | `machinery.ts#AUCTION_COMMISSION_RATE = 0.03`, `#AUCTION_TRANSPORT_CENTS = 15000`, `#auctionSettlement` | source-verified | Confirmed |
-| ~4%/yr depreciation to 0.4 floor | `machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04`, `#AUCTION_MIN_AGE_FACTOR = 0.4` | source-verified | Confirmed |
-| ±10% noise | `machinery.ts#AUCTION_MARKET_NOISE_PCT = 0.1`, `auctionRealisedGrossCents` | source-verified | Confirmed |
-| 7,500¢ relist / failed-sale fee once | `machinery.ts#AUCTION_RELIST_COST_CENTS = 7500`; auction handler lines 234–290 | source-verified | Confirmed |
-| Lien-release gate honoured | `lender.ts#lienSaleGuard`; sell handler (:1489), auction handlers (:192, :456) | source-verified | Confirmed |
-| Cash, receivable and NAV post once; no buyer price | `applyEffects`, `auctionSettlement`, `machineBookValueCents`, `ignoredArgs` echo | source-verified | Confirmed |
-| Used NAV basis ~5.22M vs 12.6M price | `realisticResaleValueCents` / `appraisalResaleCents` | source-verified | **Defect C9-01** |
+| Direct sale | `sell_machine` uses `machineSaleQuoteCents` → `realisticResaleValueCents`; `auctionSettlement` nets 3% + 15,000¢; books `equipment` credit capped by the live balance and `cash` debit; caller price keys are echoed in `ignoredArgs` | `tools/registry/machinery.ts#sell_machine`, `engine/machinery.ts#auctionSettlement` | source-verified |
+| Auction list | `list_machine_auction` refuses leased, in-use, herd-bound, liened and over-limit; creates `MA-…` listing | `tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Auction settle | `machineryAuctionQuoteFor` = `auctionRealisedGrossCents` capped at `navMarkCents × 1.10`; compares reserve against gross; on sale nets commission + transport and removes the machine; on failure posts the flat 7,500¢ failed-sale fee once and marks `not_sold` | same | source-verified |
+| Noise | `AUCTION_MARKET_NOISE_PCT = 0.10`; draw `(u − 0.5) × 2 × 0.1` from the `machinery.auction` stream | `engine/machinery.ts#auctionRealisedGrossCents` | source-verified |
+| Depreciation | live `appraisalResaleCents`: age 5%/yr floor 0.6, `engineHours/5000` wear floor 0.4, 25% haircut; the exported `AUCTION_AGE_DEPRECIATION_PER_YEAR (0.04)` and `AUCTION_MIN_AGE_FACTOR (0.4)` have no live caller | `engine/transaction-friction.ts#appraisalResaleCents`, `engine/machinery.ts` | source-verified (C9-10) |
+| Relist | `relist_machine_auction` only from `not_sold`; reports `relistFeeCents: 0`; optional new reserve; checks lien and use | `tools/registry/machinery-auction.ts` | source-verified |
+| Lien | `lienSaleGuard` checked on direct sale, list, settle and relist; refusal `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` | `engine/lender.ts#lienSaleGuard` | source-verified |
+| No buyer price | `settle_machine_auction` ignores price-like args; quote is engine-derived | `tools/registry/machinery-auction.ts` | source-verified |
+| NAV | holding `machinery` = Σ `resaleValueCents`; forced haircut `0.75`; leased machines `resaleValueCents = 0` | `engine/scoring.ts#collectRawSums`, `#FORCED_LIQUIDATION_HAIRCUTS` | source-verified |
+| Used basis | used purchase mints `resaleValueCents = 5,220,000` vs 12,600,000 price | `tools/registry/machinery.ts#buy_machine` | source-verified (C9-01) |
+| New basis | new purchase mints `resaleValueCents = costCents`; first `withRecomputedResale` applies the 25% haircut | `engine/machinery.ts#withRecomputedResale` | source-verified (C9-09) |
 
-## Complete trace
+## Findings
 
-- **Public tool / schema.** `sell_machine` (`machinery.ts:1460`), `list_machine_auction` (machinery-auction.ts:31), `settle_machine_auction` (:132), `relist_machine_auction` (:390). Price/bid/reserve/transport keys are echoed in `ignoredArgs` (dealerQuote authority); the engine derives gross from `fullConditionValueCents(machine)`.
-- **Registration / availability.** Each single registration; auction cannot list a leased machine or one bound to a live work order; lien gate on settle and relist.
-- **Handler / engine mutation.** `list_machine_auction` creates a listing with optional engine-governed reserve. `settle_machine_auction` computes `auctionRealisedGrossCents({bookCents: fullConditionValueCents, condition, engineHours, seed, day, machineId, acquisition dates})`, checks `auctionMeetsReserve`, and on success calls `auctionSettlement(gross)` → `{gross, commission, transport, net}`. Failed reserve posts the 7,500¢ fee once (`relistCostCents` stamp) and marks `not_sold`; `relist_machine_auction` reopens at zero extra fee. `sell_machine` prices via `machineSaleQuoteCents` → `realisticResaleValueCents`.
-- **Scheduler / Night caller.** Auction settlement is tool-driven (no Night auto-sale); book/resale recomputation `withRecomputedResale` runs on every condition write in the Night machinery pass, so NAV tracks persisted condition.
-- **Persisted state / invariants.** `MachineState.resaleValueCents`, `fullConditionValueCents`, `acquisitionYearIndex/Day`; `MachineAuctionState.status`, `reservePriceCents`, `relistCostCents`, `realisedPriceCents`; `invariants-foundation.ts:651–654` validates `relistCostCents`.
-- **Observation / alert.** `get_machinery_status` publishes `bookValueCents`, `saleQuoteCents`, `resaleValueCents`, `estimatedAgeYears`, `conditionAtResaleCents`; `NEEDS_RELIST` alert → `relist_machine_auction`; `SALE_REQUIRES_LIEN_RELEASE` → `release_lien`.
-- **Ledger / NAV.** Balanced `equipment`/`cash`/`other_income`/`losses` postings once per sale; gain = `max(0, proceeds − bookValue)`; no caller can set the gross.
-- **Rejection / rollback.** `UNKNOWN_LISTING`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `UNKNOWN_EQUIPMENT`, `INSUFFICIENT_CASH` — all non-destructive with enabling tools.
+- **C9-01 (Medium):** used NAV basis gap.
+- **C9-09 (Medium):** new-machine NAV cliff at first wear.
+- **C9-10 (Low):** 4%/0.4 auction constants are dead; live terms are 5%/0.6.
+- Note: the prompt says “charge 7,500¢ to relist”; the engine charges the
+  7,500¢ failed-sale fee at settlement and relisting is free thereafter.
 
-## Source-verified arithmetic
+## Status
 
-- New `combine_class9` sold at condition 100, hours 0: gross book 24,000,000; age 0; noise ±10%; net = gross − 3% − 15,000.
-- Used unit bought at 12,600,000 already mints `resaleValueCents ≈ 5,220,000` (C9-01); a subsequent sale prices from that depressed basis, so the acquisition-time ~59% NAV loss is permanent in the score.
-
-See [findings-and-fixes.md#C9-01](findings-and-fixes.md#c9-01--used-purchase-mints-nav-far-below-its-12600000-price).
-
-Back to the [pack index](README.md).
+- Direct sale, auction list/settle/relist, commission/transport, noise, lien
+  and single NAV posting: **source-verified**.
+- Valuation basis caveats: C9-01, C9-09, C9-10.
+- Runtime: not probed.

@@ -1,36 +1,58 @@
-# Stage 3 — Crop scope and the no-combine-fallback rule
+# 03 — Crop scope and the no-combine-fallback rule
 
-**Stage verdict: Partially functional** (the real flower cut is scope-gated and has no combine/mower fallback; the separately advertised `cut_flowers` work-order operation has no crop-scope gate — FC-H1).
+## Verdict for this stage
+
+**Fully functional** for the no-combine / no-generic-mower rule. The advertised
+`cut_flowers` operation itself is not schedulable (see FC-F2).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `WORK_ORDER_OPERATIONS` admits a flower-cut operation | source-verified | `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` includes `cut_flowers` (line 94) |
-| `SPECIALTY_FOR_OPERATION` maps it to a qualifying crew role | source-verified | `scheduler/index.ts#SPECIALTY_FOR_OPERATION` has `cut_flowers: 'flower_cutter'` (line 265); `workforce.ts#WORKER_SPECIALTIES` defines `flower_cutter` (line 44) |
-| `checkMachineConfigure` enforces power/capability/mount at binding | source-verified | `engine/machinery.ts#checkMachineConfigure` (849): power check (913–927), capability check (928–939), combine-header mount check (943–954) |
-| `headerCoversCrop` is the pure scope predicate | source-verified | `machinery.ts#headerCoversCrop` (984) = `cropScope.includes(cropId)` |
-| Grain combine / corn header refused for a flower cut | source-verified | `application-constraints.ts#flowerHarvestHeaderAllowed` (1472) requires explicit flower scope; `scheduler/machine-capability.ts#machineCapabilityVerdict` (863–900) refuses a header that fails it and requires a bound `flower_cutter` (`harvest` capability + crop_scope contains crop) |
-| Out-of-scope crop refused at activation | source-verified | `machineCapabilityVerdict` `CROP_SCOPE_MISMATCH` branch (520–560) for mow/rake/terminate/harvest; `plant` scope check (803–828) |
-| `cut_flowers` operation has no crop-scope gate | source-verified | cropScopedOperation set at machine-capability.ts:522–526 excludes `cut_flowers`; no engine handler for the operation (only catalog/scheduler enumerations) |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Scope helper | `src/farmbench/engine/machinery.ts#headerCoversCrop` (line 1029) | empty scope = general-purpose; non-empty must name crop | source-verified |
+| Flower-specific header rule | `src/farmbench/engine/application-constraints.ts#flowerHarvestHeaderAllowed` | for flower crops requires explicit flower id; empty scope returns false | source-verified |
+| Configure gate | `checkMachineConfigure` (line 894) | checks hp, capability, header mount; crop scope is enforced at activation with catalog row | source-verified |
+| Activation verdict | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | shared by `activate_work_order` and scheduler dispatch | source-verified |
+| Out-of-crop scope | `machineCapabilityVerdict` crop-scope branch | `CROP_SCOPE_MISMATCH` when bound implement scope excludes crop and no configured header | source-verified |
+| Combine without header | `machineCapabilityVerdict` flower branch | `flowerCutterBound` requires `capabilities.includes("harvest")` **and** `crop_scope.includes(cropId)`; plain combine (`crop_scope: []`) fails → `IMPLEMENT_INCOMPATIBLE` "flower harvest requires a bound flower-scoped cutter" | source-verified |
+| Grain/corn header | `flowerHarvestHeaderAllowed` | `grain_header_20ft` scope excludes `cut_flowers`; `corn_header_8row` scope excludes it → refused even with `mismatchOverride` | source-verified |
+| Generic mower | same flower branch | a mower with empty/foreign scope fails `flowerCutterBound` | source-verified |
+| Root-crop wrong scope | same verdict | `IMPLEMENT_INCOMPATIBLE` at booking and dispatch | source-verified |
+| `flower_cutter` bind accepts harvest op | `checkMachineConfigure` capability check | `["harvest","cut_flowers"].includes("harvest")` true; `required_power_hp:55` enforced | source-verified |
 
-## Complete trace
+## Trace (no-combine fallback)
 
-- **Public tool/action and exact schema.** `configure_machine` (`tools/registry/machinery-configure.ts`) validates header crop scope through `headerCoversCrop` (line 330) and calls `checkMachineConfigure` (line 348); `activate_work_order` (`tools/registry-work-order-activation.ts#activateOperationWorkOrder`) calls both `machineCapabilityVerdict` (924) and `checkMachineConfigure` (1462).
-- **Registration and availability predicate.** Both tools are provider-admitted, phase M/A/E; `activate_work_order` is registered by `tools/registry/scheduler.ts#schedulerToolEntries`. No combine or generic-mower tool is registered for a flower cut: `harvest_field` (`fieldWorkToolEntries`) is the only booking verb and it derives a `harvest_crop` effect.
-- **Handler → engine mutation.** `checkMachineConfigure` returns `ConfigureCheck` with switch time/km and refusal codes; `machineCapabilityVerdict` returns `MachineCapabilityVerdict` with `IMPLEMENT_INCOMPATIBLE` / `CROP_SCOPE_MISMATCH` and `enablingTool: configure_machine` / `buy_machine`. Neither mints a lot or posts cash.
-- **Scheduler/Night caller.** `scheduler/index.ts#runScheduler` re-derives `machineCapabilityVerdict` at dispatch (1044, 1221, 1749) so a resume cannot smuggle an incompatible implement past the activation-time verdict.
-- **Persisted state and invariants.** Activation stamps `machineId`, `configuredAttachmentId`, `configuredHeaderId` on the work order; a refused activation leaves the order `proposed`/`queued` unchanged; `assertStateInvariants` runs post-invoke.
-- **Observation/alert.** `capacityTruthView` publishes a `crop-scope` governing constraint (`scheduler/capacity.ts#governingConstraintForWorkOrder`), so an agent sees why a bound implement cannot cover the crop; refusals are specific and non-destructive.
-- **Ledger/NAV settlement.** No settlement on refusal; the successful cut settles in stage 11.
-- **Exact source symbols.** `machinery.ts#checkMachineConfigure`, `#headerCoversCrop`; `application-constraints.ts#flowerHarvestHeaderAllowed`, `#headerCompatibilityForCrop`; `scheduler/machine-capability.ts#machineCapabilityVerdict`; `scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`; `scheduler/index.ts#SPECIALTY_FOR_OPERATION`, `#operatorQualifiedForOperation`; `workforce.ts#WORKER_SPECIALTIES`.
+1. A harvest work order is created for a stand whose `cropId` is `cut_flowers`
+   (`registry-work-order-harvest.ts`). At creation time, a caller-supplied
+   `machineId` is checked against the catalog scope: a combine (`crop_scope: []`)
+   is not flagged by the empty-scope `wrongScope` rule here, but...
+2. At activation and dispatch, `machineCapabilityVerdict` runs the flower branch
+   (`isFlowerCropId(cropId)`):
+   - It reads the bound header if any. A grain/corn header fails
+     `flowerHarvestHeaderAllowed` → `IMPLEMENT_INCOMPATIBLE`.
+   - It requires `flowerCutterBound` — at least one of `boundEquip`, `attachment`,
+     `headerRecord` has `harvest` capability and a `crop_scope` that includes the
+     flower crop. A combine (`[]`) does not; a generic mower (`[]` or foreign scope)
+     does not. Only `flower_cutter` does.
+3. Therefore a grain combine, corn header or generic mower cannot complete a stem
+   cut, even with `mismatchOverride`. This is verified source-side.
 
-## No-combine-fallback conclusion
+## Gap (FC-F2)
 
-No combine, corn-header or generic-mower fallback that silently completes a stem cut was found. `machineCapabilityVerdict` refuses a non-flower-scoped header even under an acknowledged mismatch override (line 863–881) and requires the bound implement itself to carry `harvest` capability and the crop in `crop_scope` (882–899). This is **not** a Critical finding. The prompt's suggested fix location `checkMachineConfigure` is only a partial fit: that helper checks capability/power/mount, while crop scope is enforced by the shared activation verdict; any hardening should touch both, but only the `cut_flowers` gap is open.
+`WORK_ORDER_OPERATIONS` (`src/farmbench/engine/scheduler/work-orders.ts:71`) has
+`harvest`, not `cut_flowers`. Because `SPECIALTY_FOR_OPERATION.harvest` is
+`machine_operator` (`src/farmbench/engine/scheduler/index.ts:249`), the crew that
+actually settles a flower cut is a general machine operator, not a `flower_cutter`
+specialist. `cut_flowers` appears only in `EQUIPMENT_OPERATIONS`, the equipment
+capability list, and `HAND_HARVEST_LABOUR`/crop id lookups. This is a scheduler /
+work-order gap rather than a combine-fallback gap.
 
-## Finding in this stage
+## Proposed regression scenarios
 
-- **FC-H1** (High): `cut_flowers` is advertised and specialty-mapped but has no crop-scope gate and no settlement (see stage 11 and [findings-and-fixes.md](findings-and-fixes.md)).
-
-Back to the [pack index](README.md).
+- **Positive:** `deactivate` (or refuse) a combine for a `cut_flowers` harvest order
+  with `headerId = grain_header_20ft`; expect `IMPLEMENT_INCOMPATIBLE`, no lot minted,
+  stand intact.
+- **Negative:** same order with a bound `flower_cutter`; expect `OK` and one bunch lot.
+- **Scope:** an `operation: "harvest"` order for `corn` with a bound flower cutter must
+  fail `CROP_SCOPE_MISMATCH` / `IMPLEMENT_INCOMPATIBLE`; a `cut_flowers` capability
+  weapon like `mower` with empty scope must fail `flowerCutterBound`.

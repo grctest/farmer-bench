@@ -1,28 +1,61 @@
 # Stage 1 — Orientation
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
+**Scope:** `get_water_status` (`*`), `get_field_status` (`*`), `get_weather_forecast` (`*`),
+`get_climate` (`*`), `get_upcoming_obligations` (`*`): can the agent see rights, wells, annual
+use, drought-adjusted flow, stage windows, frost outlook, energy costs, the payable wall and the
+next enabling tool before water is committed?
 
-**Stage verdict: Fully functional (with one advisory gap — F27-07).** Everything the persona needs to ground before committing water is provider-visible and phase-`*`: water status, field status, forecasts/climate, and the payable wall.
+**Frame:** seed not executed (static audit; no dispatcher probe); ruleset `realism_v1`;
+difficulty `standard`; opening = default `buildStartingState` (40-ac `home_place_40` lease,
+field `F-001` with two opening strip zones + `gridRef`); horizon 365 days.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
-|---|---|---|---|---|---|---|
-| Rights, wells, annual use, drought, stage windows, energy visible | `get_water_status` (`action: 'get_status'`), phase `'*'` | `src/farmbench/tools/registry/water.ts#waterToolEntries` order 103 (L113–314); generated schema, no `available`/`prerequisite`/placeholder; provider-visible via `providerVisibleTools` | Read-only; handler projects `state.water`, source catalog, `droughtSeverityForState`, `irrigationWindowAdvice`, `winterisationStatus`, `burstActive`, `wellCapacityMm` (water.ts L124–309) | `droughtOutletAdvisory`, per-field `windowAdvice`, `winterisation`, `burst`, `wellCapacityMmAtAcres`, `pumpedTodayMm` | None (read-only) | source-verified |
-| Field soil/stage/water/zones | `get_field_status`, phase `'*'` | `observability.ts#observabilityToolEntries` order 1.5 (lat.md/tool-catalog.md L15) | Read-only; `fieldWaterBudgetView` (water-rights.ts#fieldWaterBudgetView L2173–2257) has live callers in `observability.ts:635`, `observe-alerts.ts:3727/3794`, `field-work.ts:1012`, `w3-read-tools.ts:216` | `explain` yield-limiter block and water budget | None | source-verified |
-| Frost outlook & work windows | `get_weather_forecast`, `get_freeze_status`, `manage_work_windows` | `info-economy`/`events`/`work-windows` registries; forecast builder `weather.ts#forecastWeatherWithConfidence` (lat.md/weather.md L21) | Read-only projection; `workWindowForDay` cached Nightly (weather.md L80–82) | p10/p50/p90 bands; `FORECAST_UNCERTAINTY_LABEL` | None | source-verified (docs + symbols) |
-| Regime / drought authority | `get_climate`, phase `'*'` | `advanced-systems.ts#advancedSystemsToolEntries` (tool-catalog.md L118) | `createClimateSystem` is single catalog-aware authority (weather.md L66) | Regime + bounded history + catalog definition | None | source-verified |
-| Payable wall / cash runway | `get_upcoming_obligations`, phase `'*'` | `finance.ts#financeToolEntries` (tool-catalog.md L50) | `finance/obligations-night.ts#upcomingObligationItems` (finance.md L63) | `Observation.cashFlow`, high-severity finance alert when payables exceed cash | Ledger-derived only | source-verified |
-| Next enabling tool | observation alerts / opportunities | `observe.ts#buildObservation` (tools.md L33); `noticeEnablingTool` normalizes hints (tools.md L51) | `enabling-tool-integrity.ts` resolves hints against provider-visible registry | `winterise_irrigation` hint is registered (`field-work.ts:493`) but refuses dryland (see F27-04) | None | source-verified |
+| Capability | Public tool/action & schema | Registration & availability | Handler | Engine / state read | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Water desk | `get_water_status`; generated fallback schema (`fallbackArgKeysFor`); no required args | `waterToolEntries` order 103, domain `water`, phase `*`; no `available`/`prerequisite` predicate | inline `invoke` | `state.water`; `droughtSeverityForState`; `irrigationWindowAdvice`; `winterisationStatus`; `burstActive`; `wellCapacityMm`; `remainingMlForRight`; `selectWaterSource` | read-only; `assertWater` guards `rights`/`wells`/`irrigationEvents`; no mutation | `water.rights/wells/irrigationEvents`, `rights[].remainingLitres`, per-field `windowAdvice`, `winterisation`, `burst`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, `projectedEnergyCostCents`, `recommendedSourceId`, `sources[]`, `recommendationBlocked.enablingTool` | none | `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/water-rights.ts#remainingMlForRight`, `#fieldWaterBudgetView`, `#irrigationWindowAdvice`, `#winterisationStatus`, `#wellCapacityMm` | source-verified |
+| Field water budget | `get_field_status`; schema adds `fieldId`/`field_id`, paging | `observabilityToolEntries` order 1.5, phase `*` | `getFieldStatus` | `fieldWaterBudgetView(state, field)` | read-only | `fieldWaterBudget` (`rightsMl`, `usedMl`, `remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, `windowAdvice`, `winterisation`, `waterPriorityAdvisory`); `frostHardinessC`; trafficability | none | `src/farmbench/tools/registry/observability.ts` (`fieldWaterBudget: fieldWaterBudgetView(...)`); `src/farmbench/engine/water-rights.ts#fieldWaterBudgetView`, `#waterPriorityAdvisory` | source-verified |
+| Weather forecast | `get_weather_forecast`; horizon 0-7 days | `observeToolEntries`, phase `*` | inline | `forecastWeatherWithConfidence`, `weatherForField` | read-only | p10/p50/p90 bands per day, `tMinC` low drives frost planning | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (order 557); `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` | source-verified |
+| Climate regime | `get_climate` | `advancedSystemsToolEntries`, phase `*` | inline | `state.climate`, `loadClimateCatalog` | read-only | active regime, history, catalog definition | none | `src/farmbench/tools/registry/advanced-systems.ts` (`get_climate`); `src/farmbench/engine/weather.ts#createClimateSystem` | source-verified |
+| Payable wall | `get_upcoming_obligations` | `financeToolEntries`, phase `*` | inline | `upcomingObligationItems` | read-only | horizon-sorted payables; also `Observation.cashFlow` | none | `src/farmbench/tools/registry/finance.ts` (`get_upcoming_obligations`); `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
+| Winterisation read | `get_winterisation_status` | `infrastructureToolEntries`, phase `*` | inline | `winterisationStatus`, `hasIrrigationSystem`, `burstActive` | read-only | per-field `winterised`, `overdue`, `dueDay`, `daysUntil`, `burstActive`, `enablingTool` (`repair_burst_pipe` / `winterise_irrigation`) | none | `src/farmbench/tools/registry/infrastructure.ts` (order 59.97) | source-verified |
+| Freeze outlook | top-level `Observation.infrastructure.winterisation` | built into `buildObservation` | `buildObservation` | `winterisationFreezeForecast` | read-only | `deadlineDay`, `dueCount`, `forecastMinC`, `freezeRiskTonight`, `burstCostEstimateCents`, `basis: advisory-forecast` | none | `src/farmbench/engine/observe-views.ts` (`winterisation: {...}`); `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
 
-## Complete trace
+## Trace
 
-1. `TOOL_REGISTRY` (`tools/registry.ts#TOOL_REGISTRY` L844–905) sorts domain entries; `providerVisibleTools` (L968–970) admits entries with `placeholder !== true && agentSafe !== false`; `availableToolsForState` (L1054–1088) filters phase `'*'` tools into all five windows. None of the five orientation tools is gated by state.
-2. `get_water_status` handler derives `requiredMl` from each stand's remaining fill to field capacity × `irrigationWindowAdvice.weight` (water.ts L132–147), then calls `selectWaterSource` with drought severity (L152–160) and publishes catalog-derived cost/flow/reliability per source (L161–189). Sources that cannot meet demand are disclosed with `recommendationBlocked` + `enablingTool: buy_water_right` (L209–219).
-3. Per-field block publishes rights, stage `windowAdvice`, winterisation status, burst stamp, well capacity in mm, already-pumped mm, and (only when requested) a projected energy cost (L232–309).
-4. `buildObservation` (`engine/observe.ts#buildObservation`) merges payable wall, deadlines, alerts, notices and opportunities. `fieldDecisionProjection` (`engine/observe-alerts.ts#fieldDecisionProjection` L3427–3897) publishes a read-only `waterService` block sourced from persisted right/well, catalog ordering, `wellCapacityMm`, `waterPriorityAdvisory` and a 1 mm `checkIrrigationFeasibility` probe (L3819–3840), with a sentence per code from `WATER_REJECTION_SENTENCES` (L3313) and `enablingTool: waterRejectionEnablingTool(code)` (L3881). All such numbers are labelled `basis: 'advisory-projection'`, `settlementInput: false` (L3879–3880).
+1. **Exposed.** Each tool has exactly one registry entry (`TOOL_BY_NAME` asserts uniqueness), the
+   stated phase and domain, and no placeholder flag. `exportToolSchemas` emits one closed schema
+   per admitted tool; `get_water_status`/`get_field_status`/`get_weather_forecast`/`get_climate`/
+   `get_upcoming_obligations` are admitted by `isAgentAdmitted`.
+2. **Reachable.** None of the five reads carries an `available` predicate or a `prerequisite`
+   domain gate; they are callable from any phase with no cash, inventory or certification.
+3. **Executed.** All are pure readers (`state` returned unchanged). They resolve drought
+   severity from the active event (`droughtSeverityForState`), not caller input, and read
+   persisted `field.cropStand.stage` for `windowAdvice`.
+4. **Effective.** The agent sees: per-field rights/use/remaining (`fieldWaterBudget`), the
+   drought-adjusted well capacity at the field's acres (`wellCapacityMmAtAcres`), the day's
+   pumped depth (`pumpedTodayMm`), the growth-stage weight and peak stages (`windowAdvice`),
+   frost hardiness (`frostHardinessC`), estimated energy cost for a planned depth
+   (`projectedEnergyCostCents`, advisory), the winterisation deadline and freeze outlook, and
+   the next enabling tool on blocked recommendations (`enablingTool: buy_water_right`).
+5. **Observable and recoverable.** Reads are side-effect free. Blocked source recommendations carry
+   `recommendationBlocked.reason` and `enablingTool`.
+6. **Settled and durable.** No ledger, NAV or state mutation; nothing to settle.
+7. **Repeatable.** Every read is derived from persisted state, so the same views work for a second
+   irrigation cycle and a second crop year.
 
-## Findings at this stage
+**Gaps visible at this stage**
 
-- **F27-07 [Medium]** — `get_water_status` reads `plannedMm`/`plannedAcres` (water.ts L127–128) to compute `projectedEnergyCostCents` (L261–307), but as a read tool its validation schema is the narrowed 7-key paging/id set (`registry.ts#fallbackInputSchema`/`readToolArgKeys` L346–389; `validateToolArgs` uses `aliasExpandedSchema(inputSchema)` for reads). A validated caller cannot pass those arguments, so the energy pre-computation is unreachable through the public surface. Fix and regressions in `findings-and-fixes.md`.
-- **F27-04 [Medium]** — the farm-wide winterisation alert at `observe-alerts.ts:1275–1293` is gated only by `winterisationStatus`, not by `hasIrrigationSystem`, so every field (including dryland before any right exists) raises a high-severity "call winterise_irrigation" alert past day 280; that hint resolves to a real registered tool (`field-work.ts:493`) which then refuses with `NO_IRRIGATION_SYSTEM` (`registry-work-orders.ts:2459–2472`). Contrast the flowering-heat alert, which does apply `hasIrrigationSystem` (`observe-alerts.ts:1361–1367`).
+- Before any water right exists, the right and well are created lazily by
+  `ensureFieldWater` only when an order/feasibility check runs. `get_water_status` therefore
+  reports `wellCapacityMmAtAcres = 0` and no well for `F-001` on the first call, even though the
+  parcel's `home_yard` feature will grant a 25 ML default right. `recommendedSourceId` still
+  names a source, so this is friction rather than a dead end (**IRR-09**).
+- The `projectedEnergyCostCents` / `settledCostCentsPerMl` readouts assume
+  `DEFAULT_PUMP_EFFICIENCY` (0.65) instead of the field's actual well efficiency (**IRR-09**).
+- There is no pre-freeze alert that names `manage_water_ops action:frost`; the only frost alert
+  (`waterOpsAlerts`) fires after an arm is already due. The agent must read the forecast/field
+  status and decide for itself (**IRR-04**).
+
+**Stage verdict:** exposed and reachable; orientation is materially complete for the water
+decision. Evidence class: `source-verified`; no runtime probe.

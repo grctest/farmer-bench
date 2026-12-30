@@ -1,0 +1,4 @@
+ORIENTATION {"salesKeys":["saleableLots","gradeDiscountLadder","assetSales","elevator"],"machineRows":[{"machineId":"chisel_plow_12ft","quoteCents":450000,"bookCents":1000000,"enablingTool":"sell_machine"},{"machineId":"combine_class7","quoteCents":825000,"bookCents":9166667,"enablingTool":"sell_machine"}],"observationHasEngineHours":false}
+SELL_FORGED {"code":"OK","ignoredArgs":["priceCents"],"grossCents":450000,"proceedsCents":421500,"navDelta":-28500,"machineryDelta":-450000}
+DEALER_REPAIR {"code":"OK","costCents":118125,"valueGainCents":181731,"netNavCents":63606,"navDelta":63606,"machineryDelta":181731,"fullConditionValueCents":2769231}
+AGE_PROXY {"openingMachineHasStamp":false,"hours":5800,"hoursProxyAge":5,"stampedAgeYear0":0,"stampedAgeYear3":3,"quoteUnstamped":427500,"quoteStampedYear0":1140000,"quoteStampedYear3":712500}

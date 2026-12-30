@@ -1,37 +1,29 @@
-# Stage 5 — Management practices: best and worst
+# Stage 05 — Management practices: best and worst
 
-Verdict: **partially functional** (E/R/X/F/O/S pass; P partial). Evidence:
-source-verified. Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `plant_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `harvest_field`, `start_work_order`/`activate_work_order`, `manage_sprayer`, `hire_contractor`, `build_root_storage`; generated schemas with `zoneId`/`zones[]`, `fieldId`, `cropId`, `machineId`, `implementId`, `varietyId`, `contractId`; hand-written closed schema for `build_structure` etc. |
-| Registration / availability | `registry/field-work.ts#fieldWorkToolEntries` orders 11–24.9; `registry/scheduler.ts#schedulerToolEntries` (activate 12, pause 13, cancel 14, resume 45); `hire_contractor` gated by external-labor policy in `tools/registry.ts#availableToolsForState`. |
-| Handler → engine mutation | `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`, `registry-work-orders.ts#maybeActivateCropWorkOrder`, `crop-completion.ts#applyCropWorkOrderCompletion`, `crop-operations.ts#applySprayWorkOrder`. |
-| Scheduler / Night caller | `scheduler/index.ts#runScheduler` binds machine/operator (or queues with `activate_work_order`), posts fuel/wear, gates crop completion; `machine-capability.ts#machineCapabilityVerdict` shared by activation and dispatch. |
-| Persisted state / invariants | work orders with `effectData.kind = 'plant_crop'/'harvest_crop'`, `headerId`, `configuredHeaderId`, `status`; `field.cropStand`, `field.stoneLoad`, `field.plowRequiredNext`; `state/invariants` bind machine/status fields. |
-| Observation / alert | `get_field_status`, `get_action_capacity`, `get_work_orders`; `withActivationView` keeps a proposal visible with `enablingTool: activate_work_order`; `WORK_WINDOW_CLOSED`, `PLOW_REQUIRED`, `CROP_SCOPE_MISMATCH` are specific rejections. |
-| Ledger / NAV | seed/fuel/wear/sprayer/contractor costs posted once per order id through `ledger.ts#postLedgerEntry`; lot value flows to NAV. |
+**Verdict: Partially functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| Prepared stone-free seedbed + seed rate + depth + hilling change persisted state | `crop-interventions.ts#plantingSeedbedFactor`/`#downForceEstablishmentFactor`, `timing-curves.ts#PLANTING_DEPTH` (`potato: optimalIn 4, lossPerIn 0.12`), `applyCropWorkOrderCompletion` | source-verified | live; seedbed bonus only on a same-year prepared bed |
-| `potato_planter_4row` / `potato_harvester_2row` exist with `crop_scope: ['potato']` | `catalog/data/equipment.json` (lines 837, 864) | committed-artifact | present; both require 150 hp and are T2 specialist rows |
-| Harvest scope rejects a generic harvester | `machine-capability.ts#machineCapabilityVerdict` root-crop branch: for potato/sugar_beet requires an owned bound scoped lifter or explicit header; `harvestImplementCoversCrop` checks `crop_scope` + `harvest` capability | source-verified | live (`IMPLEMENT_INCOMPATIBLE`, `enablingTool: buy_machine`) |
-| Planter scope rejects a generic planter | `machine-capability.ts` lines 801–828: refuses a scoped planter only when its non-empty `crop_scope` excludes the ordered crop; emits `CROP_SCOPE_MISMATCH`. `planter_8row`/`planter_16row` have `crop_scope: []` (unrestricted) | source-verified | **partial** — see POT-M2 |
-| Blocked work stays recoverable, not paid-and-forgotten | `registry-work-orders.ts#maybeActivateCropWorkOrder` leaves proposals with `workOrderId`/`workOrderStatus`/`enablingTool`; `scheduler/carry-over.ts` pause/resume/rebind | source-verified | live |
-| Sprayer calibration / label / PHI / REI / changeover are real gates | `work-order-label-checks.ts#applySprayLabelChecks` (`PHI`,`REI`,`PLANT_BACK`,`BUFFER`,`CROP_UNLABELED`), `sprayer-hygiene.ts#changeoverReason`, `crop-interventions.ts#sprayCoverageEfficacy` | source-verified | live |
-| Stone-heavy digger bruises tubers | `harvestQualityOverlay` (`diggerTypeId` not containing `potato` adds bruise), `harvestToInventory` handling bruise | source-verified | live |
-| Out-of-calibration planter affects population | `machinery.ts#checkMachineConfigure`, `machinery-system#applyMachineOdometer`, `crop-completion.ts#applyCropWorkOrderCompletion` folds overdue planter population error | source-verified | live |
+| Exposed | `plant_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `harvest_field`, `start_work_order`, `create_*_work_order`, `manage_storage`, `store_root_crop`, `sign_marketing_contract`/`sign_specialty_contract` all exist; `potato_planter_4row` (capabilities `plant`, `crop_scope:['potato']`, 150 hp, 3 ac/h) and `potato_harvester_2row` (capabilities `harvest`, `crop_scope:['potato']`, 2 ac/h) are catalog equipment | `src/farmbench/catalog/data/equipment.json:837,864`; `src/farmbench/tools/registry.ts` | source-verified |
+| Reachable | Crop-scoped planter gate: a planter/attachment with a non-empty `crop_scope` that does not cover `potato` returns `CROP_SCOPE_MISMATCH` at activation/dispatch (`machineCapabilityVerdict`); an empty scope is general-purpose | `src/farmbench/engine/scheduler/machine-capability.ts:562-580,855-885`; `src/farmbench/engine/machinery.ts#headerCoversCrop:1029` | source-verified |
+| Reachable | Crop-scoped harvester gate: `rootCrop` (potato/sugar_beet) requires a bound scoped harvest implement; otherwise `IMPLEMENT_INCOMPATIBLE`. A combine without a potato-scoped header cannot harvest potato even if a scoped lifter is owned elsewhere | `src/farmbench/engine/scheduler/machine-capability.ts:1026-1060` | source-verified |
+| Executed | Seedbed preparation / downforce / seed-rate / population / calibration factors enter planting settlement; `plantingSeedbedFactor` includes the 0.08 same-year seedbed bonus; calibration source is stamped on the stand | `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `src/farmbench/engine/crop-completion.ts:900-1000` | source-verified |
+| Executed | Spray coverage efficacy, calibration, drift, REI and label checks settle through `applySprayWorkOrder`; pH/liming; fertiliser; irrigation completion; work orders are id-keyed for idempotency | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion:1645`; `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy`, `#reiEntryOutcome`; `src/farmbench/tools/registry/field-work.ts` | source-verified |
+| Effective | `fungicide-blight` label gate (7-day PHI, 1.2 L/ac, 20 m buffer, vegetative–flowering window); PHI violation persists `phiViolated` and forces lot grade `sample`; calibration out-of-date costs yield through the stand's calibration factor | `src/farmbench/engine/application-constraints.ts:772`; `src/farmbench/engine/crop-completion-harvest.ts:940-990,1530` | source-verified |
+| Effective | Stone pick / trafficability / planting into wet or frozen ground: blocked by `FIELD_NOT_TRAFFICABLE` unless `trafficOverride`; planting into crusted soil is priced through `CRUSTING_EMERGENCE`; `plowRequiredNext` blocks the next planting until a till pass completes | `src/farmbench/tools/registry-work-order-planting.ts:921,1526`; `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction:450` | source-verified |
+| Effective | Bruise: `harvestQualityOverlay` and `harvestToInventory` accept `diggerTypeId` (non-potato machine adds 8% bruise) and `stoneStatePct` (extra 0.1×stone bruise). In the whole-field harvest call neither is passed — only `field.stoneLoad`-derived bruising is live | `src/farmbench/engine/crop-quality.ts:949-970`; `src/farmbench/engine/harvest.ts:883-900`; `src/farmbench/engine/crop-completion-harvest.ts:967-990` | source-verified |
+| Observable | `get_machinery_status`, work-order queue/paused reasons, alerts naming enabling tools; blocked work is reported with `enablingTool`/`enablingArgs` (e.g. `PLOW_REQUIRED`, `CROP_SCOPE_MISMATCH`, `IMPLEMENT_INCOMPATIBLE`) | `src/farmbench/tools/registry/machinery.ts`; `src/farmbench/engine/scheduler/machine-capability.ts` | source-verified |
+| Persisted | Work orders persist status, `effectData`, machine/operator binding and paused reason; settlement is idempotent (order-id keyed) | `src/farmbench/engine/state/types.ts`; `src/farmbench/engine/crop-operations.ts` | source-verified |
 
-## Findings
+## Trace notes
 
-- **POT-M2 (Medium)** — planter scope is only half-enforced; unrestricted generic
-  planters are accepted for potatoes.
+- A generic planter with an empty `crop_scope` still covers potato (by design: "empty is unrestricted"). The crop-scoped gate rejects only an explicitly incompatible implement. A scoped planter (`potato_planter_4row`) is enforced to cover potato.
+- Potato harvest enforces a scoped harvester because `rootCrop` requires a bound scoped implement. That closes the "combine harvests potato" worst-practice path.
+- The **digger-type bruise mechanic is dead**: `HarvestQualityOverlayInput.diggerTypeId` and `HarvestLotInput.diggerTypeId` have no production caller. The prompt's "harvest with a stone-heavy digger that bruises tubers" cannot be exercised. See F-05.
+- `stoneStatePct` is also never supplied by a live caller; the live bruise path uses `field.stoneLoad` (0–3) × 4 as a proxy.
 
-No runtime capacity/activation probe was performed; "queues with an actionable
-activation path" is a source-level conclusion only.
+## Relevant findings
+
+- F-05 (Medium): `diggerTypeId`/`stoneStatePct` bruise inputs are accepted but never supplied by any live harvest caller.

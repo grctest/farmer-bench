@@ -1,30 +1,90 @@
-# Layer photoperiod egg output — agent-readiness audit (re-run)
+# Prompt: The layer-photoperiod egg-output farmer
 
-**Lens:** light hours around the 14-hour stimulatory point multiply egg output, with molt suppressing it further. Poultry prompts cover bird lifecycle, not the light-to-lay production curve.
+Audit report for `prompts/environmental-prompts/75-layer-photoperiod-egg-output-farmer.md`.
+Re-derived from the current `src/` and `lat.md/` tree, with fixed-seed (`--seed 1`)
+dispatcher probes executed on 2026-12-29. No live model provider was called.
 
-**Persona:** an AI agent playing one fixed-seed 365-day season through the public tool surface, restricted to a layer flock with a controllable light programme. No live model provider was invoked, and no fixed-seed dispatcher probe was run; the operator forbade tests and runtime probing, so **runtime behaviour was not re-probed** — every claim below is derived from current source and committed artifacts.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The suspected dead/advisory seam is **not** present: `layerLayMultiplier` reaches the nightly egg accrual through `layerProductionFactor`, the light tool persists a bounded 8–18 h value, molt suppresses output, and graded egg lots reach cash and NAV. Remaining gaps: lighting is free, molt *replaces* rather than multiplies the light factor, the `manage_poultry status` multiplier omits the clock/age factor, and there is no paired lighting/molt counterfactual lens.
+**Remediated and verified — the light-hours → lay-multiplier → daily egg accrual
+→ collect lot → sale → NAV loop is real, exposed, reachable, and produces a
+measured revenue difference in a fixed-seed season. All seven findings are now
+implemented or clarified: winter trough heating no longer deadlocks the water
+gate, status reports the live lay/molt state, lighting changes settle a real
+utilities cost, shell quality follows health and feed, the molt cue is reserved
+for mature flocks, the chore description is accurate, and the night-accrual
+seam is documented.**
 
-## Stage documents
+- Technical support: all prompt-cited `src/..#symbol` anchors resolve and are
+  live. `layerProductionFactor` feeds the live `productUnitsPerHead` in
+  `src/farmbench/engine/livestock-tick-helpers.ts`, which is called by
+  `src/farmbench/engine/livestock-tick.ts`; `manage_poultry action=light`
+  persists `photoperiodHours` and settles its utilities cost;
+  `manage_livestock action=collect` posts a real egg `InventoryLotState`;
+  `sell_product` settles it to cash; `computeNav` includes the unsold
+  inventory value.
+- Runtime support (`runtime-probed`, seed 1):
+  - Light sweep 8→18 h: 8 h = 0, 12 h = 0.425, 14/16/18 h = 0.85 on the seeded
+    flock; one ticked day accrues 38.69 egg units at 14 h vs 0 at 8 h.
+  - 45-day spring window (days 32–76): maintained 14 h earns 55,190 c on 2,001
+    eggs; 8 h earns 0 c; a forced molt at day 10 cuts the crop to 703 eggs and
+    18,959 c (−36,231 c vs maintained).
+  - `collect` posts exactly one egg lot per call (38 eggs, 1,013 c, grade A at
+    shell 100; grade B at shell <80); a same-tick repeat is refused
+    `INSUFFICIENT_INVENTORY`.
+- Remediation (source-verified + targeted tests): the advertised winter trough
+  heater now bypasses the frozen-water outage gate and permits refilling; status
+  matches the live factor and exposes molt state; lighting changes charge
+  `utilities`; night shell quality follows health and feed sufficiency; healthy
+  young flocks no longer get a molt suggestion.
 
-| # | Stage | Document | Headline |
-|---|------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_observation` exposes light hours, the clocked lay multiplier and molt state; `manage_poultry status` disagrees on the multiplier. |
-| 2 | Light programme | [02-light-programme.md](02-light-programme.md) | `manage_poultry action=light` writes a persisted 8–18 h value; cost is zero. |
-| 3 | Lay response | [03-lay-response.md](03-lay-response.md) | Light ramp × shell × age drives accrual; molt is a flat 0.15 *replacement*, not a further multiplier. |
-| 4 | Night write | [04-night-write.md](04-night-write.md) | The Night programme only advances phases; the lot is booked by a separate collect action, and the multiplier is applied to the accrual. |
-| 5 | Profit | [05-profit.md](05-profit.md) | Static economics give a real 14 h-vs-short-day delta; no paired lens or runtime delta is published. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact symbol-level fixes, including the **Resolved since prior audit** subsection.
+| Check | Result | Evidence class |
+|---|---|---|
+| Prompt source anchors (7 symbols + 1 file) | all resolve, 0 missing | `source-verified` |
+| Prompt `lat.md` references (4) | all resolve | `source-verified` |
+| Orientation readout (light, multiplier, molt) | exposed; status tool omits clock/age/molt | `runtime-probed` |
+| Light tool: set, bounds 8–18, persisted, cost | works; cost is 0 | `runtime-probed` |
+| Lay response to persisted light and molt | 14 h 0.85 vs 8 h 0; molt 0.15 | `runtime-probed` |
+| Night accrual + egg lot post | per-tick accrual, collect posts once | `runtime-probed` |
+| Fixed-seed revenue difference | 55,190 c maintained vs 0 c short-day | `runtime-probed` |
+| Winter water recovery after heater | deadlocked (`WATER_EMPTY`) | `runtime-probed` |
 
-## Evidence labels
+## Findings at a glance
 
-- **source-verified** — read in this checkout (`src/`, `catalog/`, `lat.md/`).
-- **committed-artifact** — read from a committed reference file (`docs/reference/`).
-- **runtime-probed** — none in this run (explicitly skipped per operator instruction).
-- **historical** — the prior report in this folder, treated only as a lead; where it conflicts with current source, current source wins and the conflict is called out under "Resolved since prior audit".
+| # | Severity | Finding |
+|---|---|---|
+| 1 | High | Winter trough-heater install deadlocks the water gate (`WATER_EMPTY`) |
+| 2 | Medium | `manage_poultry status` `layMultiplier` omits age and molt; no molt fields |
+| 3 | Medium | Layer lighting is free (no cost or energy settlement) |
+| 4 | Medium | Shell quality is not derived from feed or health |
+| 5 | Low | `poultryFlockObservation.enablingAction` suggests `molt` on a healthy laying flock |
+| 6 | Low | `perform_species_chore` description says `collect_eggs` posts no saleable lot (it does) |
+| 7 | Info | Stage-4 premise: `advanceLayerProgramNight` does not post egg lots |
 
-## Design docs read first
+## Report contents
 
-Per the prompt, the non-test `lat.md` docs were read before source, with special focus on `lat.md/livestock.md#Poultry lifecycle and hatchery`, `lat.md/livestock-systems.md#Nutrition and growth` / `#Species-specific husbandry` / `#Egg grading, cold chain and guardian-dog readiness`, `lat.md/crops.md#Crop development` (seasonal day length for crops, which contrasts with an indoor, fully controllable layer-house photoperiod), and `lat.md/enterprise-economics.md#Chains and sale paths`. Supporting docs: `lat.md/tools.md#Agent tools`, `lat.md/tool-catalog.md#Tool catalog`, `lat.md/simulation.md#Phase clock`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/finance-night.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/environmental-systems.md#Environmental readiness integration`, and the root `README.md`.
+- [verification.md](verification.md) — anchor tables, probe inventory, summary
+- [01-orientation.md](01-orientation.md) — flock readout before production
+- [02-light-programme.md](02-light-programme.md) — set/bounds/persist/cost of lighting
+- [03-lay-response.md](03-lay-response.md) — light and molt drive daily egg count
+- [04-night-write.md](04-night-write.md) — nightly accrual and the egg lot
+- [05-profit.md](05-profit.md) — fixed-seed season revenue and molt suppression
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and file/symbol fixes
+
+## Method
+
+- Read the full non-test `lat.md` tree plus root `README.md`; focused on
+  `livestock#Poultry lifecycle and hatchery`, `livestock-systems#Nutrition and growth`,
+  `crops#Crop development`, and `enterprise-economics#Chains and sale paths`.
+- Verified every cited source symbol against the current tree (presence, export,
+  line, identifier occurrences).
+- Ran six fixed-seed (`seed = 1`) probes through the public dispatcher
+  (`src/farmbench/runner/dispatcher.ts#createSession` / `#invokeTool`) and, for
+  the season window, the real `livestock` / `markets` / `finance` tick systems.
+  Probe scripts and captured JSON outputs are under `probes/`.
+- Loading a season past day 31 avoided seed 1's frozen-trough confounder (which
+  is finding 1); the 45-day window runs days 32–76.
+- A full 365-day dispatcher run was not executed (the 45-day window plus the
+  pure factor sweep already bound every stage; the full-year claim is not made).

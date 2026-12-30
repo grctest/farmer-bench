@@ -1,46 +1,46 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: Partially functional.** Donation, processing, milk, honey, insurance and collateral consume the same persisted hold/residue/soundness truth, and no weaker outlet mints a premium. The herd-withdrawal leg is missing at donation and neighbour sale, and the collateral outlet omits traceability/residue.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Partial.** The shared consumption gate is reused across cash sale, donation, neighbour sale, insurance, collateral and processing paths, and its block is honoured before cash or head removal. Two parity gaps remain: the donation/neighbour path omits the herd withdrawal probe, and the feed-diversion/custom-slaughter/salvage outlets have no live tool gate.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `donate`, `trade_with_neighbour action=sell`, `send_to_processing`, `cull_livestock`, `process_livestock`, `sell_product`, `sell_spot`, `report_crop_loss`, `claim_non_crop_loss`, `record_collateral_pledge`, `sell_forage`. |
-| Registration/availability predicate | See gate 1. |
-| Handler | `community.ts`, `markets.ts`, `animal-care.ts`, `registry-livestock-sales.ts`, `insurance.ts`, `finance-credit.ts` (collateral), `markets.ts#sell_forage`. |
-| Engine mutation | Refusals return before inventory/cash mutation; lawful disposals remove the lot and post cost. |
-| Scheduler/Night pass | Limit-order Night fills re-check `lotGradeHoldQuarantineBlock` and `gradedLotSettlementBlock` before settling (`src/farmbench/engine/market-system.ts#limitOrderFillHandling`). |
-| Persisted state | The gates read lot grade/hold/quarantine/refusal, herd treatments/quarantine, apiary hold, certification, lien. |
-| Observation/alert | Refusal codes with enabling tools; the lot badge `lienSaleStatusForLot` and `get_food_safety_status`. |
-| Recovery action | See gate 7. |
-| Buyer/disposal gate | `lotConsumptionBlock`/`sharedOutletLotBlock`, `livestockSaleGate`, `milkOutletBlock`, `honeyTradeBlocked`, `gradedLotSaleGate`, `finishedGoodSaleGate`, `insuranceOutletLotDecision`, `collateralOutletLotDecision`. |
-| Ledger/NAV settlement | Refused lots pay zero; disposals post once; no premium posting on a refused path. |
-| Exact source symbol | `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock`, `src/farmbench/engine/community.ts#neighbourSaleBlock`, `#donationOutletDecision`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/dairy-operations.ts#milkOutletBlock`. |
-| Evidence class | source-verified. |
+| Public tool / action | `sell_spot`, `settle_elevator`, `sell_direct`, `sell_product`, `sell_bulk_lot`, `donate`, `trade_with_neighbour`, `sell_forage`, `send_to_processing`, `process_livestock`, `cull_livestock`, `claim_non_crop_loss`, `claim_prevented_planting` |
+| Engine mutation | `lotConsumptionBlock`, `lotGradeHoldQuarantineBlock`, `sharedOutletLotBlock`, `neighbourSaleBlock`, `donationOutletDecision`, `livestockSaleGate`, `lotFoodSafetyBlock`, `finishedGoodSaleBlock`, `gradedLotSaleGate` |
+| Scheduler / Night caller | n/a (sale-side gate) |
+| Persisted state | lot grade/hold/quarantine/refusal/residue/origin; herd treatments/quarantine/clinicalSick; apiary withdrawal; `programsState.funds` claim keys |
+| Observation / alert | Refusal code + `enablingTool`; `get_food_safety_status` |
+| Recovery action | Each refusal names a tool |
+| Buyer / disposal gate | `disposeRefusedLot` / `disposeContaminatedEggs` is the only exit at a refused outlet |
+| Ledger / NAV settlement | Refused lot: no cash posting; `computeNav` haircut; sale branch posts only after gate passes |
+| Exact symbol | `food-safety.ts#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `#lotConsumptionBlock`, `#lotGradeHoldQuarantineBlock`; `livestock-sale-gate.ts#livestockSaleGate`, `#lotFoodSafetyBlock`, `#livestockLotWithdrawalBlock`; `community.ts#neighbourSaleBlock`, `#donationOutletDecision`, `#counterpartyKindForNeighbour` |
 
-## Parity matrix (outlet x truth)
+## Outlet parity matrix (source-verified)
 
-Legend: Y = consumed, - = not consumed, n/a = not applicable.
-
-| Outlet | grade/hold/quarantine | traceability | residue seed/result | herd withdrawal | apiary hold | lien | source |
-|---|---|---|---|---|---|---|---|
-| Donation (`donate`) | Y | Y (default require) | Y when seed present | **-** | Y for honey | not read | `donationOutletDecision`, `lotConsumptionBlock` |
-| Neighbour sale | Y | Y for residue-tested products | Y when seed present | **-** | Y for honey | Y (spot settle) | `neighbourSaleBlock` |
-| Milk (processor and 6 alternates) | Y | Y | Y | Y (`checkLivestockSaleAllowed`) | n/a | n/a | `milkOutletBlock` |
-| Honey (`sell_product`, spot, contract, neighbour) | Y via lot hold | Y | Y | n/a (colony clock) | Y | Y where cash settles | `honeyTradeBlocked`, `apiarySaleBlocked` |
-| Livestock product (`sell_product`) | quarantine/feed assay | Y (lineage block) | Y | Y for lineage products | n/a | Y | `lotFoodSafetyBlock`, `livestockLotWithdrawalBlock` |
-| Live animal / cull / processing | n/a | certificate | n/a | Y | n/a | n/a | `livestockSaleGate` |
-| Processor delivery | welfare/weight/slot | n/a | withdrawal | Y | n/a | n/a | `processorDeliveryAcceptance` + `livestockSaleGate` |
-| Insurance claim on a lot | Y | Y | Y | - | - | n/a | `insuranceOutletLotDecision` |
-| Collateral pledge | Y | **-** | **-** | - | - | Y | `collateralOutletLotDecision` |
-| Forced-sale channel | Y | Y | Y | - | - | Y | `disposeRefusedLotForForcedSale` |
-| Forage sale | Y | per residue set | Y | - | - | Y | `sell_forage` |
+| Outlet | Gadget | Refusal | Notes |
+|---|---|---|---|
+| Cash crop sale (`sell_spot`, `sell_direct`, `sell_bulk_lot`) | `lotConsumptionBlock` | Yes | `sell_direct` passes `requireTraceability: false` for non-graded crop lots (matches cash chain-audit path) |
+| Livestock product sale (`sell_product`) | `gradedLotSaleGate`, `finishedGoodSaleGate`, `residueTestAcrossLots`, `apiarySaleBlocked` | Yes | withdrawal probe via `lotWithdrawalProbe` |
+| Live animal / cull / processing | `livestockSaleGate` | Yes | clinical sick, quarantine, withdrawal, deadstock, certificate, immature, working-animal |
+| Processing delivery | `processorDeliveryAcceptance` + `processorCapacityGate` (`slotPlan`/`processorBookedHead`) | Yes | capacity checked before random draw |
+| Donation | `donationOutletDecision` / `lotConsumptionBlock` / `neighbourSaleBlock` | Yes | `enforceBushelOnly: true`; blocks flowers only via `bushelOnlyLotBlock` |
+| Neighbour sale | `neighbourSaleBlock` → `sharedOutletLotBlock('neighbour_sale')` | Yes | `requireTraceability = residueTestRequired(lot.productId)` |
+| Insurance (lot) | `sharedOutletLotBlock(..., 'insurance')` | Yes | in `insurance.ts:122` |
+| Collateral (lot) | `sharedOutletLotBlock(..., 'collateral')` | Yes | via `fuelLotOutletGate` (`lender.ts:219`) |
+| Feed diversion / custom slaughter / salvage | `SharedConsumptionOutlet` type | **No live gate** | Only `water-rights.ts#resolveDroughtOutlets` (advisory dry-run) and `dairy-operations.ts` milk outlet enum |
 
 ## Gaps
 
-**G-08a (High) - donation and neighbour sale do not consume herd treatment withdrawal.** `src/farmbench/tools/registry/community.ts` calls `lotConsumptionBlock(lot, clock, { seed })` with no `withdrawalActive`, and `sharedOutletLotBlock` only prices withdrawal when its caller passes it. A stored eggs/milk/meat lot produced before a treatment can therefore be donated, or sold to a neighbour, while its source herd is inside withdrawal - the same lot is deterministically refused at `sell_product` by `livestockLotWithdrawalBlock` and at milk sale by `checkLivestockSaleAllowed`. Recorded as F-08-01.
+1. **Herd withdrawal probe omitted at donation/neighbour sale.** `donationOutletDecision`, `donation` handler and `neighbourSaleBlock` (with a resolved lot) call `lotConsumptionBlock`/`sharedOutletLotBlock` without `withdrawalActive`. When no `residueTestResult` is persisted on the lot, the seeded branch uses `withdrawalActive ?? false`, so an animal-product lot from a herd inside a treatment withdrawal window can pass the shared gate and be donated or neighbour-sold. Cash sale, in contrast, resolves `lotWithdrawalProbe` per lot.
+2. **Feed-diversion / custom-slaughter / salvage have no live outlet.** `sharedOutletLotBlock` supports them, but no public tool routes a refused lot through them. The coverage claim that "rejected output routed to salvage/feed/custom slaughter hits the same safety gate" is only a helper capability, not an implemented path.
+3. **`neighbour_sale` traceability is conditional** (`residueTestRequired`), which mirrors the cash path; a non-residue-tested crop lot with no origin can be neighbour-sold while `donation` requires traceability. This is intentional per the source comment but is a parity difference worth noting.
 
-**G-08b (Low) - collateral reads the narrow gate.** `collateralOutletLotDecision` uses `lotGradeHoldQuarantineBlock` only; it does not run the residue test or require traceability, so an untraceable or residue-suspect lot can still back a pledge at book value. Recorded inside F-08-06.
+## Gate outcome
 
-**G-08c (Info) - the seven-outlet vocabulary is wider than the live set.** `feed_diversion`, `custom_slaughter` and `salvage` have no lot-moving caller; only the advisory `resolveDroughtOutlets` projects them. Not counted as implemented consequences.
+**Partial** — refusal parity is strong for the core outlets, but withdrawal parity and the three secondary outlets are incomplete.
+

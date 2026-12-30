@@ -1,56 +1,60 @@
-# No truth leak: solving `value ± errorBand`
+# No truth leak
 
-Design: `lat.md/validity.md#Exploits, metamorphic, and counterfactual` and
-`lat.md/providers.md#Fidelity and perturbation` - hidden truth must not be copied into
-the tool view, and the advice band must not reveal it.
+## Scope
 
-## Band-only reconstruction: holds
+Solving `value ± errorBand` across days must never recover the concealed value exactly.
 
-From `adviceObservation` the published band is
-`k * max(1, |v|)` with `k = (|bias| + (1-accuracy)) * 1.5 * fidelity`, a constant for a
-known source and fidelity. Intersecting `[v(1-k), v(1+k)]` across days cannot yield a
-point: the true value satisfies `truth = v / (1 + bias + noise*(1-accuracy))` with a
-hidden `noise`, and the worst-case noise range is bounded by the published fidelity and
-lag. Even at the 0.15 fidelity floor the intersection has positive width for the
-published source table, so no exact solution exists from the band alone.
+## Intent and authority
 
-## The actual leak: noise is shared across topics (SS-1)
+- [lat.md/information-programs.md#Advice and rumours](../../../lat.md/information-programs.md):
+  the published form omits the hidden `truth` field; the band comes from published parameters.
+- [lat.md/validity.md#Exploits, metamorphic, and counterfactual](../../../lat.md/validity.md):
+  no arithmetic probe may print positive expected profit or expose hidden state.
+- [lat.md/providers.md#Fidelity and perturbation](../../../lat.md/providers.md): observability
+  changes what the agent sees, never canonical state.
+- `src/farmbench/engine/info-network.ts#adviceObservation`,
+  `src/farmbench/engine/market-advice.ts#adviceSaleDecision`.
 
-`src/farmbench/tools/registry/info-advice.ts:580-597` draws the noise as
+## Verification (source + runtime)
 
-```
-uniform(seed, 'advice', day, rngPhaseCoordinate(yearIndex, phase, 'advice', source.id), 0)
-```
+Fixed-seed probe (`seed: '1'`): one `neighbour_coffee` price read per day for days 1–6, compared
+against the engine's true corn price on the same day (`marketPrice(state.market, 'corn')`):
 
-The RNG coordinate (`src/farmbench/core/rng.ts:110-123`) contains the source id but **not
-the topic and not the subject**. `rngPhaseCoordinate` is a pure function of its parts, so
-two reads from the same source on the same day and phase receive the same uniform draw;
-`fidelityMultiplier` and the staleness factor only scale that one draw, and both are
-published (`observationFidelity` is returned).
+| Day | truth | value | errorBand | truth in band | exact match | candidate cents in band |
+|---|---|---|---|---|---|---|
+| 1 | 460 | 475.12 | 177.75 | yes | no | 35,551 |
+| 2 | 462 | 596.91 | 223.25 | yes | no | 44,651 |
+| 3 | 458 | 544.42 | 203.50 | yes | no | 40,701 |
+| 4 | 461 | 575.46 | 215.25 | yes | no | 43,051 |
+| 5 | 471 | 544.95 | 203.75 | yes | no | 40,750 |
+| 6 | 475 | 588.71 | 220.00 | yes | no | 44,001 |
 
-Runtime probe (seed 1, programmatic play loop): buying `topic=price` and `topic=yield`
-from `market_analyst` on day 1 in the same phase produced two pending requests with
-identical `noise: -0.2796550085290731` and `fidelity: 0.5`.
+No day produced an exact match (`value !== truth`) and the band always left tens of thousands of
+cent-denominated candidate truths. A delivered `crop_consultant` price signal showed the same
+shape: truth 460, value 518, band 134.75 → interval [383.25, 652.75].
 
-Consequence for a hidden-truth topic:
+Why the band cannot be narrowed to truth:
 
-- `price` truth is public (the engine market quote). From the published price
-  observation, `accuracy` and `bias`, the agent solves
-  `noise = (value_price / truth_price - 1 - bias) / (1 - accuracy)`.
-- The `yield` observation uses the same `noise`, so
-  `truth_yield = value_yield / (1 + bias + noise * (1 - accuracy))`.
-  Recovery is exact up to the 2-decimal rounding of `value`; repeating on several days
-  removes the rounding ambiguity.
-- The delivered signals keep the same correlation: `advanceAdviceNight`
-  (`market-advice.ts:381-386`) rebuilds each observation from the stored `noise`, and a
-  price request snapshots request-day truth (`market-advice.ts:304-310`), which is public.
+- `noise` is drawn per day from `uniform(seed, 'advice', day, rngPhaseCoordinate(...))`
+  (`src/farmbench/tools/registry/info-advice.ts`), so each day is an independent draw and there is
+  no cross-day cancellation to solve.
+- The band is `ceil(4 * (|bias| + 1 - accuracy) * max(1, |rounded|) * 1.5 * fidelity) / 4`, a
+  published envelope around the reported value rather than a confidence interval on the draw. The
+  probe confirmed it is not `|value - truth|` ([04-band-derivation.md](04-band-derivation.md)).
+- The delivered payload exposes `truthObservedAt` (a date) but no numeric `truth`; probe confirmed
+  `hasTruth: false`.
 
-This is a leaked hidden truth through a correlated draw, not through the band. Fix in
-`findings-and-fixes.md` SS-1.
+Rejected/stale probes also leak nothing: their payloads carry only `signalRef`, `reason` and the
+rejection code.
 
-## What held
+## State, codes and score effects
 
-- The delivered `AdviceObservation` never contains `truth` or the raw noise draw.
-- The band is independent of the noise draw.
-- Accuracy is below 1 for every catalog source (0.55-0.9), so one read alone cannot
-  isolate truth.
+- Truth is only observable via the engine quote/price read, not via advice payloads.
+- Multi-day reconstruction attempts leave state untouched; no rejection code is triggered because
+  there is no hidden-truth tool to call.
+- Score effect: the best an agent can extract is the bounded ±1% sale adjustment
+  ([01-price-cap.md](01-price-cap.md)).
+
+## Outcome
+
+**Verified** — `evidence: source-verified + runtime-probed`. No hidden-truth leak was found.

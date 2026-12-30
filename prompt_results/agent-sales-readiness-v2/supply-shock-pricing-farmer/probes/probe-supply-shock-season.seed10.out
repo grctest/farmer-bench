@@ -1,0 +1,10 @@
+OPENING {"label":"opening","clock":{"yearIndex":0,"day":1,"phase":"morning","ticks":0},"cash":10000000,"nav":22137700,"corn":460,"activeShocks":[]}
+DAY2_SHOCKS {"active":[{"id":"SS-0-shock-fuel-rationing","shockId":"shock-fuel-rationing","category":"fuel","status":"active","startedYearIndex":0,"startedDay":1,"expiresYearIndex":0,"expiresDay":29,"severity":0.5,"priceMultiplier":1.5,"rationingPct":60,"substitutes":[],"affectedProductCategories":["fuel"],"affectedProductIds":["diesel"]}],"context":"input-cost","salePriceEffect":"none","expired":[],"severity":0.5}
+DAY2_DIESEL {"base":120,"unit":180,"mult":1.5,"ration":60,"available":27000,"shockIds":["shock-fuel-rationing"]}
+DAY2_ORDER {"code":"PARTIAL_FILL","fulfilled":54,"unitPriceCents":180,"priceMultiplier":1.5,"costCents":9720,"cashDelta":-9720}
+DAY2_FORGED_ORDER {"code":"PARTIAL_FILL","unitPriceCents":180,"ignoredArgs":["priceCents"]}
+DAY30_SNAP {"label":"day 30 morning","clock":{"yearIndex":0,"day":30,"phase":"morning","ticks":116},"cash":9793729,"nav":22031745,"corn":467,"activeShocks":[]}
+DAY30_SHOCKS {"active":[],"context":"input-cost","salePriceEffect":"none","expired":[{"id":"SS-0-shock-fuel-rationing","shockId":"shock-fuel-rationing","category":"fuel","status":"expired","startedYearIndex":0,"startedDay":1,"expiresYearIndex":0,"expiresDay":29,"severity":0.5,"priceMultiplier":1.5,"rationingPct":60,"substitutes":[],"affectedProductCategories":["fuel"],"affectedProductIds":["diesel"]}],"severity":0}
+DAY30_DIESEL {"base":120,"unit":120,"mult":1,"ration":100,"available":45200,"shockIds":[]}
+DAY90_SNAP {"label":"day 90 morning","clock":{"yearIndex":0,"day":90,"phase":"morning","ticks":356},"cash":8566844,"nav":16776572,"corn":465,"activeShocks":[]}
+ADVANCE_ERROR {"code":"BANKRUPT","day":156,"data":{"reason":"insolvent"}}

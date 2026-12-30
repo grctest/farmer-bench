@@ -1,81 +1,81 @@
-# Findings and fixes — goose
+# Findings and fixes — goose pressure
 
-Ranking: **Critical** (core-loop blocker / state corruption / harness crash / money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/wildlife-02-goose.md`. All findings are `source-verified`; no runtime probe was performed. No source, test, catalog, config or `lat.md` file was modified.
 
-| ID | Severity | Title | Stages |
-|---|---|---|---|
-| WLD-G1 | High | Stale sighting reads hidden pressure; status publishes exact damage factor | 4, 5, 6, 7 |
-| WLD-G2 | High | Payback guard prices the 0.18 cap, not the per-day damage path | 3, 5, 8 |
-| WLD-G4 | High | Seasonal band runs 59 days past the vulnerable window | 2, 4, 6 |
-| WLD-G3 | Medium | No paired damage/control or second-season proof (evidence limitation) | 8 |
+## Open findings
 
-No Critical or Low findings. All are **source-verified**; nothing is **runtime-probed**.
+### WLD-GOOSE-01 — High — Economic threshold/payback guard is detached from the per-day damage path
 
----
+- **Where:** `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` (lines 411–428), `#wildlifeTreatmentDecision` (lines 434–493), `#wildlifeExposureDaysForSpecies` (lines 400–407), `#wildlifeFieldFactor` (lines 613–614).
+- **Reality:** the threshold sets `maxYieldLossPct = min(0.18, damagePerAnimalDay × min(120, vulnerableToDay − vulnerableFromDay))`. For goose this is `min(0.18, 0.03 × 120) = 0.18`, i.e. it assumes a single day's pressure produces up to an 18% season-long loss. The live damage path applies `pressure × 0.03` per day (0.03 max season loss at pressure 1.0), so the threshold is overstated by a factor of `exposureDays` (120). `economicThresholdForSpecies('goose') = 0.132`; at any pressure ≥ 0.132 the decision helper reports an 18% preventable loss (`6,840¢/acre` for repellent) and a `treat` result, while the true maximum goose loss is `3,000¢/acre` and the best-case 30-day repellent saving is ~`228¢/acre` against a `900¢/acre` cost.
+- **Impact:** an agent following the enforced payback guard is told a goose control is profitable when it cannot be; the enforced threshold is economically misleading (and the public tool refuses below-threshold purchases anyway). This is a core economic gate.
+- **Fix:** derive `maxYieldLossPct` from the same seasonal integral the settlement path uses, e.g. `damagePerAnimalDay × min(vulnerableWindowDays, growingOverlapDays)` (the per-day factor times exposed days, not the aggregate cap). Implement it once in `wildlifeExposureDaysForSpecies` (rename or add `wildlifeMaxSeasonLossShareForSpecies`) and consume that from both `economicThresholdForSpecies` and `wildlifeTreatmentDecision`. Rebuild the threshold and preventable-loss figures from the same helper; add a unit test that `economicThresholdForSpecies('goose')` is consistent with `wildlifeFieldFactor` at the threshold pressure.
+- **Positive regression:** at a goose pressure just above the published threshold, the decision helper's preventable loss does not exceed the maximum yield loss the damage path can produce at pressure 1.0 (`≤ 3,000¢/acre` for the provisional crop value); at pressure 1.0 with repellent, `netBenefitCentsPerAcre < 0`.
+- **Negative regression:** at the published threshold pressure the decision helper does not report `treat: true` for a control whose cost exceeds the maximum achievable avoided loss; a pressure below the threshold still reports `treat: false`.
 
-## WLD-G1 — Stale sighting reads hidden pressure; status publishes exact damage factor (High)
+### WLD-GOOSE-02 — High — Public status and payback paths publish/consume hidden seeded pressure
 
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/wildlife.ts#invoke` (`get_wildlife_status`, lines 204–208): `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))`. After a sighting ages past `WILDLIFE_OBSERVATION_MAX_AGE_DAYS`, `freshWildlifeObservation` returns `undefined`, so `decisionValues` becomes the *hidden seeded draw*. It drives `recommendations` (231–249) and `controls[].economicPayback` (256–279), so the agent is shown economic advice derived from truth it cannot observe.
-- `src/farmbench/engine/wildlife.ts#installWildlifeControl` (691–695) uses the same fallback; with `requireEconomicPayback` true by default (tool line 160), a `BELOW_ECONOMIC_THRESHOLD` refusal can be driven by hidden pressure rather than the agent's last sighting — a rejection the agent cannot reproduce from public state.
-- `src/farmbench/tools/registry/wildlife.ts:219` publishes `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` — an exact, deterministic function of hidden pressure. This is a free oracle for the hidden damage state, violating the benchmark's "no hidden state and no free oracle" premise and the rule that observation noise must never publish hidden truth. The per-field advisory projection in `observe-alerts.ts:3931–3970` is honest; this tool is not.
+- **Where:** `src/farmbench/tools/registry/wildlife.ts` (lines 204–208, 219, 256–265), `src/farmbench/engine/wildlife.ts#installWildlifeControl` (lines 782–793), `src/farmbench/engine/observe-alerts.ts` (line 4586).
+- **Reality:** when a field has a wildlife seam but no fresh observation, `get_wildlife_status` sets `decisionValues` to `wildlifePressure(seed, state.clock, field)` and publishes recommendations, per-control `economicPayback` and `netBenefitCents` derived from the exact hidden draw. It also publishes the exact `fieldDamageFactor` whenever the seam exists, and `fieldDecisionProjection` repeats that exact factor as `wildlifeObservation.fieldFactor`. `installWildlifeControl` does the same hidden fallback to decide whether the payback guard passes.
+- **Impact:** directly contradicts `lat.md/precision-agronomy.md#Vertebrate pests` ("noisy sightings that never publish hidden truth"). An agent can read the exact hidden pressure and damage factor after one scout and can bypass the 30-day staleness contract; the recommendation economics are based on truth the agent was supposed to learn only through paid scouting.
+- **Fix:**
+  1. In `registry/wildlife.ts#get_wildlife_status`, set `decisionValues = observation?.values` only. When there is no fresh sighting, omit recommendations and return `observedPressure: null`, `staleObservation: true`, and `enablingTool: 'scout_wildlife'`.
+  2. Remove `fieldDamageFactor` from the status payload and `fieldFactor` from `fieldDecisionProjection` (or replace them with a noisy/advisory `damageFactorBand` derived only from the fresh observation).
+  3. In `installWildlifeControl`, remove the `wildlifePressure(...)` fallback: when `requireEconomicPayback` is true and no fresh observation exists, return `{ ok: false, code: 'BELOW_ECONOMIC_THRESHOLD' }` (or a dedicated `NEEDS_FRESH_OBSERVATION` code with `enablingTool: 'scout_wildlife'`). Keep `advisoryOnly` as the explicit research escape hatch.
+  4. Add regressions in `tests/unit/engine/wildlife.test.ts`: a stale-observation status call returns no recommendations and no exact factor; an install without a fresh sighting is refused when the payback guard is on.
+- **Positive regression:** with a fresh noisy sighting, recommendations are based on the noisy values; with a stale sighting, the payload contains no truth-derived numbers.
+- **Negative regression:** a hidden-pressure value different from the noisy observation must not change the `treat` result of `get_wildlife_status` or the `install_wildlife_control` guard.
 
-**Exact fix.**
-- `src/farmbench/tools/registry/wildlife.ts#invoke` (`get_wildlife_status`): remove the `wildlifePressure(...)` fallback at 206–208. Set `decisionValues = observation?.values` (the last persisted sighting), and when no fresh sighting exists omit `recommendations` and set each control's `economicPayback` to `null` with `basis:'hidden-pressure-unavailable'` and `enablingTool:'scout_wildlife'`. At line 219, publish `fieldDamageFactor` exactly only when `freshWildlifeObservation(field, state.clock) !== undefined`; otherwise publish a coarse band (e.g. `damageFactorBand:'low|medium|high'`) with `basis:'advisory-projection'`, `settlementInput:false`, never the exact number.
-- `src/farmbench/engine/wildlife.ts#installWildlifeControl`: replace the hidden-pressure fallback at 693–695 with `observedWildlifePressureStatus(field, clock)`; when its `pressure === null`, skip the `requireEconomicPayback` gate (or return `BELOW_ECONOMIC_THRESHOLD` only on an explicit stale-sighting policy) and report `economicPayback: null, basis:'stale-sighting'`. The gate must be reproducible from public state. Add a short comment tying this to `observedWildlifePressureStatus`'s "null pressure, not stale numbers" contract.
+### WLD-GOOSE-03 — Medium — Threshold floor is a hard discontinuity inside settlement damage
 
-**Regression scenarios.**
-- Positive: scout a planted corn field at day 120, advance past day 150 (sighting >30 d old), call `get_wildlife_status` → `observedPressure:null`, `staleObservation:true`, no exact `fieldDamageFactor`, no hidden-derived recommendations; `install_wildlife_control` without advisory flag either passes on public evidence or returns a stale-sighting-specific code, never a hidden-pressure-derived `BELOW_ECONOMIC_THRESHOLD`.
-- Negative: fresh sighting at day 120 → exact `fieldDamageFactor`, recommendations and `economicPayback` unchanged from today (no regression to the working fresh path).
+- **Where:** `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` (lines 613–614), using `economicThresholdForSpecies`.
+- **Reality:** the damage path skips a species entirely below the threshold pressure. For goose, pressure 0.131 contributes exactly 0 while pressure 0.132 contributes `0.132 × 0.03 = 0.00396/day`. The floor is an economic decision rule being applied to biological damage, so small but real animal pressure is erased.
+- **Impact:** the seeded pressure→yield relationship is a step function; the observed "pressure" teaches an agent that below-threshold geese do no damage at all.
+- **Fix:** keep the economic threshold in `wildlifeTreatmentDecision` (decision gate) and remove the per-day skip from `wildlifeFieldFactor`, or apply a continuous below-threshold scaling consistent with a documented biological floor. If the floor is intentionally biological, publish it as a separate constant rather than reusing the economic threshold.
+- **Positive regression:** a goose pressure just below the economic threshold produces a small positive daily damage factor in `wildlifeFieldFactor`.
+- **Negative regression:** the threshold must still prevent a below-threshold `install_wildlife_control` from posting a ledger entry.
 
----
+### WLD-GOOSE-04 — Low — `enforcePayback` is accepted in the schema but silently ignored
 
-## WLD-G2 — Payback guard prices the 0.18 cap, not the per-day damage path (High)
+- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts` (lines 113–118), `src/farmbench/tools/registry/wildlife.ts` (lines 147–176).
+- **Reality:** the fallback table exposes `enforcePayback`/`enforce_payback` for `install_wildlife_control`, but the handler reads only `advisoryOnly`. Passing `enforcePayback: false` is accepted and neither respected nor echoed in `ignoredArgs`.
+- **Impact:** an agent can believe it disabled the payback gate when it did not; a silent boundary echo violation.
+- **Fix:** either remove `enforcePayback`/`enforce_payback` from the per-tool arg table, or honour it as the inverse of `advisoryOnly` and echo the discarded alias. Add a schema/handler parity test.
+- **Positive regression:** the schema exposes only arguments the handler honours, or the result echoes the ignored argument.
+- **Negative regression:** a provider call supplying both `advisoryOnly` and `enforcePayback` has a documented, deterministic resolver (no silent conflict).
 
-**Evidence (source-verified arithmetic).**
-- `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` (330–336) sets `maxYieldLossPct = min(MAX_WILDLIFE_DAMAGE_SHARE, damagePerAnimalDay × wildlifeExposureDaysForSpecies(id))` = `min(0.18, 0.03×120) = 0.18` for goose. `#wildlifeTreatmentDecision` (364–384) likewise caps `maxLossPct` at 0.18 for any meaningful goose pressure, then `preventableLossCentsPerAcre = cropValue(100000) × 0.18 × efficacy` (12,600¢/ac for netting at 0.70; cost 3,400¢ → apparent net benefit 9,200¢/ac).
-- The settled path is different: `wildlifeFieldFactor:526` adds `pressure × 0.03 × remaining` **per vulnerable day**, which becomes `pestQuality` in `fieldPestQuality`, is raised to the crop pest sensitivity (~0.15 for corn in `phenology.ts#dailyQualityProduct`) and averaged by `#seasonQualityIndex` before `cumulativeQuality` reaches `biologicalYield` (`crop-completion-harvest.ts:676–678`). Real goose loss is on the order of 0.1–0.4% of crop value, not 18%. The guard therefore overstates avoided loss by roughly two orders of magnitude and can approve a control that does not pay back on the lot. This is the "0.18 cap × exposure days priced against the per-day damage path" caveat.
+### WLD-GOOSE-05 — Low — Wildlife tools declare no required arguments
 
-**Exact fix.**
-- In `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies`, replace the `maxYieldLossPct` line (330–333) with an expected-seasonal-lot-loss basis derived from the same per-day math: `damagePerAnimalDay × seasonalMeanPressure(profile) × vulnerableDays × cropPestSensitivity(cropId)`, and reserve `MAX_WILDLIFE_DAMAGE_SHARE` strictly as the instantaneous aggregate cap inside `wildlifeFieldFactor` (528).
-- In `#wildlifeTreatmentDecision`, compute `maxLossPct` from per-species expected loss (`pressure × damagePerAnimalDay × remaining × vulnerableDays × sensitivity`) summed and capped only by 0.18 *after* the sensitivity fold, and apply the same `economicThresholdForSpecies` pressure-floor gate used by `wildlifeFieldFactor:522–523` so the quoted preventable loss matches the loss the lot actually realises. Keep acre scaling (387–400).
+- **Where:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (line 505; no wildlife entries), `src/farmbench/tools/registry/wildlife.ts`.
+- **Reality:** `fieldId` (all three tools) and `controlId` (`install_wildlife_control`) are not required by the provider schema. An empty call reaches the handler and returns `UNKNOWN_FIELD`/`UNKNOWN_PRODUCT` (or an opaque `UNKNOWN_PRODUCT` for a missing `controlId`) instead of a `VALIDATION_ERROR` with a named path.
+- **Impact:** weaker error feedback and wasted rounds; missing-control rejection also lacks the catalogue/allowed values.
+- **Fix:** add `fieldId: [['fieldId', 'field_id']]` for `scout_wildlife`, `install_wildlife_control` and `get_wildlife_status`, and `controlId: [['controlId', 'control_id']]` for `install_wildlife_control` to `REQUIRED_TOOL_ARGS`; include `allowedControlIds` in `UNKNOWN_PRODUCT` responses.
+- **Positive regression:** an empty `install_wildlife_control` call fails as `VALIDATION_ERROR` naming both required paths.
+- **Negative regression:** a call with valid `fieldId`/`controlId` still reaches the handler and preserves existing rejection codes for unknown ids.
 
-**Regression scenarios.**
-- Positive: a mid-season goose field whose seeded/observed pressure gives real lot loss below control cost → `treat:false`, `netBenefitCents` negative/zero, `install_wildlife_control` refuses `BELOW_ECONOMIC_THRESHOLD` with a figure consistent with the harvested-lot delta.
-- Negative: peak-season (day 120) goose host field at high pressure → correctly scaled positive `netBenefitCents` and a successful install; the 0.18 cap remains the ceiling in `wildlifeFieldFactor`, so damage never exceeds 0.18.
+### WLD-GOOSE-06 — Low — Install insufficient-cash rejection omits the recovery tool
 
----
+- **Where:** `src/farmbench/engine/wildlife.ts#installWildlifeControl` (lines 779–781), `src/farmbench/tools/registry/wildlife.ts` (line 176).
+- **Reality:** `scout_wildlife`'s insufficient-cash rejection returns `enablingTool: 'borrow_operating_line'` and cash figures; `installWildlifeControl` returns only `INSUFFICIENT_FUNDS`, and the tool wrapper adds only `{fieldId, controlId}`.
+- **Fix:** return `{ state, code: 'INSUFFICIENT_FUNDS', data: { fieldId, controlId, requiredCents: costCents, cashCents: state.finance.cashCents, enablingTool: 'borrow_operating_line' } }`.
+- **Positive regression:** the insufficient-cash install payload names the recovery tool and the exact shortfall.
+- **Negative regression:** no ledger entry is posted on the rejection (unchanged).
 
-## WLD-G4 — Seasonal band runs 59 days past the vulnerable window (High)
+### WLD-GOOSE-07 — Low — No proactive re-scout signal once a sighting goes stale
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/wildlife.ts#wildlifePressure` (221–226) uses `seasonal = max(0, 1 − |day−120|/90)`, positive for run days 31–209 (e.g. day 160 → 0.56). `#wildlifeVulnerableOnDay` (486–498) closes goose damage at `vulnerableToDay = 150`. Days 151–209 (59 days) therefore publish positive goose pressure through `wildlifeObservation`, `get_wildlife_status` recommendations and `wildlifeAlerts` (829–880) — including a `crop_damage` neighbour complaint at ≥0.55 — while `wildlifeFieldFactor:519` skips the species and inflicts zero damage. An agent can be driven to buy netting that cannot prevent any goose loss.
+- **Where:** `src/farmbench/engine/wildlife.ts#wildlifeAlerts` (lines 938–941), `registry/wildlife.ts#get_wildlife_status` (lines 199–225).
+- **Reality:** alerts are skipped when the sighting is stale, although hidden damage continues; `get_wildlife_status` reports `staleObservation: true` but no `enablingTool`.
+- **Fix:** add an `enablingTool: 'scout_wildlife'` to the status payload whenever stale or absent, and add a low-severity `wildlife:<field>:rescout` alert when a seam exists with a stale observation and the species is in season.
+- **Positive regression:** a scouted field 31 days after its last sighting exposes a re-scout hint; a field with a fresh sighting does not.
+- **Negative regression:** stale alerts must not claim a pressure value or trigger a community complaint.
 
-**Exact fix.**
-- `src/farmbench/engine/wildlife.ts#wildlifePressure`: after computing `seasonal`, return `0` when `clock.day < profile.vulnerableFromDay || clock.day > profile.vulnerableToDay` (call `#wildlifeVulnerableOnDay` or share its day-window check with a single helper) so the published pressure and the damage gate use one window authority. Do not change `WILDLIFE_PROFILES.goose`.
+## Confirmed resolved (do not re-report as open)
 
-**Regression scenarios.**
-- Positive: scout a planted corn field at day 160 → goose pressure 0, no `wildlife:<field>` high alert, no `crop_damage` complaint, no netting recommendation.
-- Negative: day 120 peak on the same field → full seasonal goose pressure, alert and recommendation identical to today inside the vulnerable window.
+- `install_wildlife_control` declares `advisoryOnly` and enforces payback by default (resolved WLD-*-09/05).
+- `economicThresholdForSpecies` is the single threshold authority and `wildlifeTreatmentDecision` returns acre-scaled totals (resolved WLD-*-03/04).
+- An all-zero scout on an unseamed field returns unchanged state and charges no fee (resolved WLD-*-08).
 
----
+## Method notes
 
-## WLD-G3 — No paired damage/control or second-season proof (Medium, evidence limitation)
-
-**Evidence.** No runtime probe was authorized. Source proves the *path* (`wildlifeFieldFactor` → `fieldPestQuality` → `cumulativeQuality` → lot) but not the realised magnitude or terminal-state reachability. Prior report recorded this as an evidence gap (historical).
-
-**Fix / future regression design (not executed here).** Add an authorized fixed-seed paired-stand test: two identical planted corn fields on the same seed; scout both at day 120; install `bird_netting` on one; run to harvest; assert the netted field's lot `cumulativeQuality`/bushels and final NAV exceed the unprotected field's while the unprotected field's control list is unchanged. Second-season subtest: replay to day 365→730 and assert control efficacy decays/expires and seasonal pressure re-draws with the new year phase.
-- Positive: treated lot > untreated lot by a positive, non-trivial margin; no cash/ledger duplication.
-- Negative: a control whose `targetIds` exclude goose (e.g. `rodent_control`) leaves the goose lot unchanged on the same seed.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-| Prior item | Current source evidence | Status |
-|---|---|---|
-| WLD-*-09 / WLD-*-05 — `advisoryOnly` missing / payback not enforced | `registry/wildlife.ts:140–146` declares `advisoryOnly:boolean`; line 160 passes `requireEconomicPayback: input.advisoryOnly !== true`; `wildlife.ts:703–705` enforces before posting | resolved |
-| WLD-*-03 / WLD-*-04 — multiple threshold authorities / no acre totals | `economicThresholdForSpecies` (320–337) is the single authority; `wildlifeTreatmentDecision` (387–400) returns `preventableLossCents`/`netBenefitCents` when acres supplied | resolved |
-| WLD-*-08 — all-zero scout on unseamed field mutated state | `recordWildlifeObservation:796–803` returns `{ok:true, state, recorded:false}`; scout handler returns `NO_WILDLIFE_OBSERVATION`, `costCents:0` | resolved |
-
-All three re-verified from current source in this audit; they are **not** open findings.
+- Prior report contents in this folder were replaced by this re-derivation. No `prior/` or `probes/` directory existed in the folder.
+- Runtime probes were not run; all claims are `source-verified`.

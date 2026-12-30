@@ -1,42 +1,40 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Stage question:** does a fixed-seed 365-day year produce observable evidence that opportunities rotate, or is the mechanic cosmetic?
+**Question:** does a fixed-seed 365-day year produce observable evidence that opportunities rotate, or is the mechanic cosmetic?
 
-## Documented contract
+**Outcome:** **The mechanic is not cosmetic — it is live state-driven — but the benchmark has no 365-day evidence of rotation, and the committed seed-1 reference artifact carries none.** In a short seed-1 probe the slice changed after real actions; the slice does not otherwise drift with the calendar.
 
-The audit prompt requires evidence that the rotation mechanic is live and observable, not cosmetic, and every finding to cite a file/symbol pair or a fixed-seed probe. `lat.md/design-decisions.md#Evidence over claims` sets the repo-wide rule: "Publication requires collected artifacts, not prose assertions."
+## Contract (documented)
 
-## What evidence exists
+- `lat.md/tools.md#Observations` — bounded 8-lever observation slice; `get_profit_levers` is the full view.
+- `lat.md/cli-and-operations.md` / `lat.md/runner-scripts.md` — the scripted fixed-seed 365-day reference year is the committed baseline.
+- `lat.md/simulation.md#Phase clock` — a full year is 365 days × 4 phases = 1,460 ticks.
 
-| Claim | Evidence | Where |
-| --- | --- | --- |
-| A newly active apiary changes the observed opportunity set | Unit test asserts `manage_bees` appears after adding a colony | `tests/unit/agent-readiness-wave-h.test.ts` 63–87 |
-| The slice is bounded at 8 and keeps at most one critical lever | Unit test | `tests/unit/w3-observation.test.ts` 344–366 |
-| Observation and the discovery tool agree on tools | Unit test | `tests/unit/tools/crew-hint.test.ts` 38–55 |
-| Related levers are visible on a multi-enterprise fixture | Unit test over the full list (not the slice) | `tests/unit/agent-readiness-v2-crossfile.test.ts` 555–587 |
-| Land-enterprise pre-commit relevance | Unit test over an **orphan** helper, not the live switch | `tests/unit/w3-land-water.test.ts` 100–114 |
+## Source trace (with live callers)
 
-## What is broken or missing
+- Rotation is state-driven: `opportunityRelevance` (`profit-opportunities.ts:760`) reads state seams, not the clock. No background/time-based rotation exists; the calendar does not itself change the slice except through state changes (harvest, herd purchase, weather-driven crop stands, etc.).
+- `selectObservedOpportunities` (`observe.ts:968`) and `MAX_OBSERVED_OPPORTUNITIES` (`:197`) fix the slice at 8.
+- Committed reference: `docs/reference/scripted-year-baseline.json` (schemaVersion 2, driver `scripted_farm_year`, days 365, seeds 1–3) records `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots`, `finalHash` — **no opportunity list, count or rotation field**.
+- `scripts/check-reference-year.ts` compares the artifact against regenerated attempts by hash/NAV; it does not assert opportunity rotation.
 
-### ORF-13 (Medium) — no fixed-seed artifact, golden, lens or validity gate covers opportunity rotation
+## Observed evidence (`seed 1`)
 
-- The committed 365-day reference artifact `docs/reference/scripted-year-baseline.json` contains no opportunity data (search for `opportunit` yields nothing); `scripts/check-reference-year.ts` therefore recomputes no rotation evidence.
-- No lifecycle driver or V6 persona lens references opportunities: searches over `src/farmbench/runner` and `src/farmbench/validity` for `opportunit` return no matches. The 120 counterfactual lenses and 24 v6 persona lanes in `lat.md/scoring.md#Evidence and counterfactual lanes` price seams, not the opportunity feed.
-- There is no pivot-season driver. `dairy_day_loop` and `apiary_season_loop` (`src/farmbench/runner/lifecycle-drivers.ts` 910–927) only call `inspect`; nothing activates a domain mid-run.
-- The only rotation test is the apiary case (relevance 35, guaranteed to win the slice). Nothing covers a domain whose lever relevance is 25 or lower (aquaculture, storage, market), a phase transition, or the `missing`/`noisy` fidelity interaction.
-- The golden canary (`tests/golden/canary-hashes.ts`) pins 24 ticks of a no-op run, which has almost no opportunity churn; it would not catch a rotation regression.
+- Short live dispatcher probe: day 1 morning → afternoon → evening → day 2 morning (via three `end_phase` calls, ~14.7 s total) produced the identical 8-lever slice on the unchanged farm. The observation is rebuilt every phase and changes only when state changes.
+- Real actions change the slice immediately (see 04/07): apiary → `bees`, ancillary → `custom_work`, land purchase → `sell_structure`.
+- Synthetic pivot: `aquaculture` active but `pond` absent from the slice (see 04) — the mechanic does not guarantee visibility for all newly active domains.
+- 365-day run not executed: at ~14.7 s/simulated day one seed-year would take ~90 minutes; the reference artifact provides no substitute opportunity evidence.
 
-**Fix (file/symbol level):**
-1. Add a scripted pivot driver (e.g. `opportunity_pivot_year`) in `src/farmbench/runner/lifecycle-drivers.ts` that buys a herd, establishes an apiary, builds a pond and a structure on a fixed seed, and records the observed lever ids per phase.
-2. Extend `runScriptedFarmYears`/`ScriptedRunResult` (`src/farmbench/runner/scripted.ts`) with an opportunity trace, and add it to `docs/reference/scripted-year-baseline.json` behind `scripts/check-reference-year.ts`.
-3. Add a validity counterfactual lens for the opportunity feed (careful = full feed, control = empty slice) so the rotation mechanic has paired evidence like the other 120 lenses.
-4. Add unit tests for the four missing cases listed in ORF-01/ORF-04/ORF-02.
-5. Add a dashboard/season report column `opportunityRotation` (unique lever ids seen / catalog) so a season can show whether rotation happened.
+## Findings
 
-## Settlement note
+- **What works:** the opportunity feed is genuinely state-driven and reacts to real settlement, so the mechanic is not cosmetic. The 8-cap matches the documentation.
+- **Missing / broken:**
+  1. No committed 365-day artifact records opportunity rotation (distinct levers seen, active-domain transitions); "evidenced" year-scale rotation cannot be replayed from the repo.
+  2. No test exercises rotation over time; the rotation tests are single-shot synthetic states (see 04).
+  3. Because rotation only happens on state transitions and seed 1 has no affordable aquaculture/diversified pivot (see 03), the default seed cannot demonstrate the broad pivot-season claim.
+- **Evidence class:** `source-verified`, `runtime-probed (seed 1)`; 365-day claim `doc-claim` only.
 
-The opportunity list is intentionally observation-only: it is not a settlement input and moves no cash. That is correct for a discovery aid, and no finding asks it to settle. The problem is that its *rotation behavior* has no evidence path at all, so a regression in `selectObservedOpportunities` or `opportunityRelevance` would ship silently except for the one apiary test.
+## Fix pointers
 
-## Verdict
+- **F-05** in [findings-and-fixes.md](findings-and-fixes.md): add an opportunity-rotation summary to the reference-year runner artifact (distinct observed opportunity ids, active-domain transitions, truncated counts) and a seed-1 test covering a 25-relevance domain activation.
+- **F-07**: provide at least one affordable mid-year domain pivot in a seeded scenario so the benchmark's own reference year can exercise it.
 
-**Cosmetic beyond apiary (ORF-13).** The feed is live and deterministic, but a fixed-seed 365-day year produces no observable evidence that opportunities rotate, and the only proof is an apiary test that passes because its lever has the highest static relevance.

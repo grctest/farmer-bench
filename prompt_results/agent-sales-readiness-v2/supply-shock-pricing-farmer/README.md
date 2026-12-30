@@ -1,91 +1,70 @@
-# Supply-shock pricing — agent-readiness audit (re-run)
+# Supply-shock-pricing farmer — agentic readiness audit
 
-Lens: **input-side supply shocks re-quote fuel and fertilizer while output-commodity
-shocks may be absent.** Persona: an AI agent playing one fixed-seed 365-day season
-through the public tool surface (no live model provider), watching fuel/fertilizer
-shocks, re-quoting input costs and adjusting what it sells and when.
+Audit of `prompts/sales-prompts/05-supply-shock-pricing-farmer.md` against the current
+`src/` and `lat.md/` tree on 2026-12-28. The lens is narrow: whether input-side
+fuel/fertilizer supply shocks are seeded, observable, correctly re-quoted and
+settled through the public tool surface over a full 365-day season.
 
-**Verdict: NOT READY.** The input-side machinery is real when a shock exists: the
-catalog rolls into the live system, records carry a category, magnitude and a
-seeded duration, the multiplier re-quotes fertilizer and diesel in both the
-quote read and the order path, and a shocked order settles a larger cash debit
-and a supplier-standing move. But a 365-day season at the canonical fixed seed
-`--seed 1` (the CLI default) rolls **no supply shock at all**, so the whole loop
-is unexercised; rationing is bypassable through `refuel`; the fertilizer
-rationing is a mathematical no-op once substitutes are listed; and the entire
-sale side of the persona ("adjust which enterprises to sell and when") has no
-shock input because the catalog and every sale authority are input-only.
+## Verdict
 
-## Stage documents
+**Conditional pass — the input-shock loop is live and settles real cash, but one
+documented input-side mechanic is broken.** Fuel rationing and both price
+re-quote paths (catalog supply shock plus seeded supplier price shock) are live
+and land in cash; however, fertilizer rationing is mathematically neutralised by
+`rationedSupplyQuantity`'s substitute-recovery formula, hard/stress difficulty
+does not scale supply-shock probability, and the prompt-suggested seed 1 rolls
+no supply shock in years 0–2.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Shocks and input quotes are readable, but nothing is active at seed 1 and only the fuel quote appears in the observation. |
-| 2 | Shock rolling | [02-shock-rolling.md](02-shock-rolling.md) | `rollSupplyShocks` runs on the live `supplyShocks` tick, yet the --seed 1 lottery is empty for years 0–2. |
-| 3 | Shock record | [03-shock-record.md](03-shock-record.md) | `createSupplyShockRecord` yields a typed, product-specific record with a seeded duration; `severity` is display-only. |
-| 4 | Price multiplier | [04-price-multiplier.md](04-price-multiplier.md) | Inputs are re-quoted (fertilizer 1.8×, diesel 1.5×); no output commodity ever consults the shock table. |
-| 5 | Rationing | [05-rationing.md](05-rationing.md) | Fuel rationing binds the order path, fertilizer rationing cancels itself out, and `refuel` bypasses rationing. |
-| 6 | Input-market wiring | [06-input-market-wiring.md](06-input-market-wiring.md) | `SUPPLIER_PRICE_SHOCK_*` fire, but only the fuel supplier is flagged; the fertilizer supplier never shocks. |
-| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Input orders and crop sales both settle engine-derived prices and echo caller price keys; one generic key leaks. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | A shocked order lands in cash and supplier standing; the committed persona lens is a corn-price proxy, not a shock probe. |
+- Technical support: **9/9** prompt anchors resolve (`rollSupplyShocks`,
+  `createSupplyShockRecord`, `supplyShockPriceMultiplier`,
+  `rationedSupplyQuantity`, `SUPPLIER_PRICE_SHOCK_PROBABILITY`,
+  `SUPPLIER_PRICE_SHOCK_PCT`, `buildObservation`,
+  `input-schema-fallbacks.ts/.json`, `shocks.json`) with live caller chains.
+- Economic result: **runtime-probed** on fixed seed 10 (fuel shock) and seed 13
+  (fertilizer + supplier-price shock); input orders settle the shocked
+  `unitPriceCents` in cash and rationed quantity. Seed 1 is unexercised.
+- 365-day result: **not completed** on seed 10. A passive farm goes `BANKRUPT`
+  at day 156 (`insolvent`); the scripted farm-year driver stops at day 171.
+  Shock settlement itself is verified on days 2–30 (cash, inventory, NAV,
+  expiry).
+- Material defects: F1 (High), F2/F3 (Medium), F4–F7 (Low) — see
+  [findings-and-fixes.md](findings-and-fixes.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+## Report contents
 
-## What works, in one paragraph
+- [verification.md](verification.md) — source anchors, live-caller chains and probe index
+- [01-orientation.md](01-orientation.md) — seeing active shocks and input quotes before a sale
+- [02-shock-rolling.md](02-shock-rolling.md) — seeded catalog roll on the live tick
+- [03-shock-record.md](03-shock-record.md) — record shape, magnitude and duration
+- [04-price-multiplier.md](04-price-multiplier.md) — input-only re-quote and floor
+- [05-rationing.md](05-rationing.md) — availability cap and the substitute defect
+- [06-input-market-wiring.md](06-input-market-wiring.md) — supplier price shock on quote + order paths
+- [07-caller-price-rejection.md](07-caller-price-rejection.md) — caller prices ignored before settlement
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — fixed-seed cash/NAV settlement evidence and the 365-day limit
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
 
-`catalogSystemOptions` adds `createSupplyShockSystem` to every standard run
-(`src/farmbench/engine/systems.ts#catalogSystemOptions`, consumed by
-`src/farmbench/runner/dispatcher.ts#createSession`), and `advanceSupplyShocks`
-expires records, rolls once per crop year, creates records, notices starts and
-expiries, re-validates pending input/fuel deliveries and delays bridge-exposed
-deliveries. `supplyShockPriceMultiplier` is consumed by the input quote
-(`src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`), the
-order path (`src/farmbench/engine/input-market.ts#placeInputOrder`), the shared
-diesel quote (`src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`) and the
-shock read context (`src/farmbench/engine/market-rhythm.ts#supplyShockReadContext`).
+## Evidence classes
 
-## What is broken or missing, in one paragraph
+- `doc-verified` — root `README.md` and the non-test `lat.md/*.md` docs read.
+- `source-verified` — symbol present, exported and traced to a live caller in
+  `src/`.
+- `derived` — exact seeded RNG draw (`rollSupplyShocks`) or pure-helper result.
+- `runtime-probed` — fixed-seed dispatcher runs using the public tool surface;
+  scripts and captured output are in `probes/`.
 
-At `--seed 1` no shock rolls in year 0 (probed through `rollSupplyShocks` and
-`advanceSupplyShocks`), and the same is true for the committed reference seeds
-1–3; only 24 of seeds 1–100 see a year-0 shock. The hard/stress frequency
-multiplier is dropped because `advanceSupplyShocks` reads the raw stored
-`runConfig.shockFrequencyMultiplier` instead of `shockFrequencyMultiplierFor`.
-The fertilizer shock's 75% cap plus a 50% substitute recovery clamps to 100%,
-so it never rations. `refuel`'s yard restock prices the shock but delivers full
-litres. Grid, parts and broadband shocks have no priced consumer at all. The
-sale path never reads shocks, and the persona's committed counterfactual is
-just a corn price transform.
+## Probe index
 
-## Evidence labels
+| Probe | Seed | Result |
+|---|---|---|
+| `probes/probe-supply-shock-roll.ts` | 1–60 scan | Seed 1 rolls no shocks in years 0–2; first fuel seed 10, first fertilizer seed 13 |
+| `probes/probe-supply-shock-seed1.ts` | 1 | Dispatcher day-2 check: `active: []`, diesel 120 c/L, multiplier 1, ration 100 |
+| `probes/probe-supply-shock-difficulty.ts` | n/a | Hard/stress derived multipliers 1.5 / 2.5 are ignored by supply-shock code |
+| `probes/probe-supply-shock-orientation.seed10.ts` | 10 | Day-2 shock notice with `get_input_market`, active record, diesel 120→180, ration 60% |
+| `probes/probe-supply-shock-full-year.seed10.ts` | 10 | Dispatcher probe: roll, rationed 45,000 L order, forged-price rejection, expiry; year loop stopped at day 30 (interrupted harness, no year-end) |
+| `probes/probe-supply-shock-fertilizer.seed13.ts` | 13 | Fertilizer 1.8× quote and the substitute-rationing defect; supplier diesel shock 120→150 |
+| `probes/probe-supply-shock-sale.seed10.ts` | 10 | Real corn sale during fuel shock: output quote unaffected, engine price settles |
+| `probes/probe-supply-shock-full-year-365.seed10.ts` | 10 | 45,000 L shock order (24,300 filled), 100 L forged order; year walk reached day 157 then `BANKRUPT` (`persistent_negative_cash`) |
+| `probes/probe-supply-shock-season.seed10.ts` | 10 | Clean season: day-2 100 L order fills 54 @ 180, day-30 expiry reset, day-90 snapshot, then `BANKRUPT` day 156 (`insolvent`) |
+| `probes/probe-supply-shock-idle-burn.seed10.ts` | 10 | Engine-level idle burn: cash `-2,500`, debt `1,185,485`, NAV `714,280` at day 150 |
+| `probes/probe-supply-shock-scripted-year.seed10.ts` | 10 | Scripted farm-year driver on seed 10: `completedYears: 0`, day 171, NAV `-1,602,536`, expired fuel shock |
 
-- **source-verified** — read in this checkout; cites `file#symbol`.
-- **runtime-probed** — executed here with fixed seeds through the same functions
-  the dispatcher tools call (no tests, no model provider, no full-year replay).
-- **committed-artifact** — read from a committed JSON/MD artifact.
-- **doc-only** — stated by a `lat.md` document but not reached by code.
-
-## Probe reproduction
-
-All probes are short `bun -e` snippets (or a temp script) importing the engine
-directly. Representative commands:
-
-```sh
-# empty lottery at the default seed
-bun -e "import {rollSupplyShocks} from './src/farmbench/engine/supply-shocks.ts'; import {loadSupplyShockCatalog} from './src/farmbench/catalog/supply-shocks.ts'; const c=await loadSupplyShockCatalog(); console.log(rollSupplyShocks({seed:'1',definitions:c.shocks,yearIndex:0,day:1}))"
-
-# difficulty multiplier dropped
-# state = createRun({seed:'6'}) with runConfig.difficulty='hard' and no stored multiplier
-# advanceSupplyShocks(...) -> []   vs   advanceSupplyShocks(..., frequencyMultiplier: 1.5) -> ['shock-fertilizer-spike']
-
-# substitute recovery cancels the fertilizer cap
-bun -e "import {rationedSupplyQuantity} from './src/farmbench/engine/supply-shocks.ts'; console.log(rationedSupplyQuantity({desiredQuantity:100,rationingPct:75,substitutes:['manure']}))"
-
-# refuel bypasses rationing while order_input does not
-# refuel {litres:1000} under a fuel shock -> delivery 1000 L
-# order_input {product:'diesel',quantity:1000} -> PARTIAL_FILL 540 L
-```
-
-No `bun test`, golden test, or full 365-day engine replay was run; the operator
-forbade it. The 365-day claims are derived from the deterministic annual draw
-and the live system wiring, both cited above.

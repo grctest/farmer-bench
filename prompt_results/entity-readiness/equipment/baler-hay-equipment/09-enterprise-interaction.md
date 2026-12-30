@@ -1,40 +1,42 @@
-# Stage 9 — Interaction with the forage enterprise it serves
+# 9. Interaction with the forage enterprise it serves
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Trace
-
-| Aspect | Current source | Evidence class |
-|---|---|---|
-| Public tool / action | `manage_forage` (`schedule` mow/rake/bale, `test`, `set_budget`, `status`) at order 24.85; `sell_forage` (markets, order 51.9); `hire_contractor {service:'baling'}`; `manage_storage`; `get_observation`. | source-verified |
-| Registration / availability | `FORAGE_OPERATIONS = ['mow_forage','rake_forage','bale_forage']`; bale_forage requires the `forage_field` effect from manage_forage; `sell_forage` M/A/E; `hire_contractor` hidden when external labor disabled; `baling` is a published contractor service. | source-verified |
-| Handler | `registry-work-order-forage.ts#forageToolEntries`; `forage.ts#applyForageWorkOrderCompletion`, `#baleForage`, `#advanceForageNight`; `markets.ts#sell_forage`; `hire-contractor.ts#hireContractorToolEntry`. | source-verified |
-| Engine mutation | `baleForage` mints one inventory lot (`productId 'hay'`/`'silage'`, kg) plus a provenance `ForageLotRecord` with moisture, quality, grade, combustionRiskPct; marks the windrow `baled`; pays storage cost. Straw path in `crop-operations.ts` converts residue to straw-bedding inventory. | source-verified |
-| Scheduler / Night caller | `scheduler/index.ts` completion → `applyFieldOperationCompletion` → forage settlement; blocked bale requeues and reverses costs; `forage.ts#advanceForageNight` applies nightly spoilage/combustion/quality/test results. | source-verified |
-| Persisted state / invariants | `state.extendedSystems.forage.fields/lots/tests`, `state.inventory` hay/silage lots with `grade`, `storageQuality`, `testedRfv`; invariants bound lots/quantities/grade. | source-verified |
-| Observation / alert | `projectForageWindrows`, `combustionRiskReadouts`, `forageAlerts`, `buildObservation` `forage` slice; `FORAGE_COMBUSTION` notice names `manage_forage`/`sell_forage`. | source-verified |
-| Ledger / NAV | Intake posts `storage` debit; combustion posts balanced `losses`/`inventory`; `sell_forage` prices from catalog `hay`/`silage` base price × RFV/spoilage, ignores caller prices, enforces hold/lien/contract/wet-bale gates; inventory enters NAV via `collectRawSums`. | source-verified |
-
-## Gate assessment
-
-- **Exposed / Reachable** ✅ — bale lots are visible and sellable; custom baling (`hire_contractor baling`, 1,400¢/acre base, 24 crew-day pool, peak week 30) is reachable and charged, with `manage_forage` as its enabling tool (recorded-only booking + real work via the gated forage tool — not decorative).
-- **Executed** ✅ — a `bale_forage` order produces persisted inventory and a graded provenance lot; `bale_straw` converts residue into straw bedding; the windrow is consumed once.
-- **Effective** ✅ — 15–18% safe band and 20–30% harvest moisture govern quality and value; wet bales create a nightly combustion loss and quality dock; storage capacity (`storageCapacityAvailable`) gates intake with `STORAGE_FULL` and a next-storage hint.
-- **Observable / recoverable** ✅ — combustion risk and blocked-bale notices name the enabling tool; RFV test revalues the lot at sale; `sell_forage` refuses a wet/held/pledged lot with specific codes.
-- **Settled / durable / repeatable** ✅ — one lot per bale, single-writer ids (`canonicalForageInventoryLotId`), balanced combustion posting, persisted across ticks; every sale outlet uses the same settled-price/moisture gates.
+Prove the bale→feed loop: `bale_forage`/`bale_straw` work order → persisted bale lots → storage → feed value or sale, with the 15–18% safe band and 20–30% cut moisture governing quality; wet-bale combustion/quality dock at Night; `storageCapacityAvailable` gates; the custom-hire contractor as a reachable alternative with a cost.
 
 ## Evidence matrix
 
-| Loop step | Source |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| Windrow → hay lot + provenance row | `src/farmbench/engine/forage.ts#baleForage` (1054) mints a `FORAGE-*` lot and a `hay` `inventory` row in one id seam | source-verified | Pass |
+| Bale quality reflects moisture/quality/condition | `baleForage` `settledQuality`, `moistureFactor`, `foragePriceFactor`, `hayGrade`; `forageBaleQualityFactor` from settled condition | source-verified | Pass |
+| Straw baling → `straw-bedding` | `src/farmbench/engine/crop-operations.ts` (2363) `bale_straw` consumes 85% of residue into a `straw-bedding` lot | source-verified | Pass |
+| Hay consumed by feed/ration paths | `availableForageKg`, `forageCoverDays`, `forageBudgetClosure`; ordinary `hay` inventory | source-verified | Pass |
+| Storage capacity gates the bale | `baleForage` → `storageCapacityAvailable` (925) → `STORAGE_FULL` with `nextStorage`/`enablingTool` | source-verified | Pass |
+| Wet bale combustion / spoilage at Night | `advanceForageNight` (799) combustion draw + spoilage + quality dock | source-verified | Pass |
+| Wet bale sale refusal | `forageLotSaleBlockReason` (320) + `haySiloHeatingRisk` (304) in `markets.ts` (1248) | source-verified | Pass |
+| Custom-hire baling is a real alternative | `hire_contractor` service `baling` is recorded-only (no bale lot) | source-verified | **Fail — F-BAL-01** |
+
+## End-to-end trace
+
+| Layer | Detail |
 |---|---|
-| Bale lot + provenance minted | `forage.ts#baleForage:1132–1230` (source-verified) |
-| Moisture/quality/grade on lot | `forage.ts#baleForage:1175–1183`, hayGrade `1145–1168` |
-| Storage capacity gate | `forage.ts:1087–1117`, `storage-logistics.ts#storageCapacityAvailable` |
-| Night combustion loss/quality dock | `forage.ts#advanceForageNight:824–905` |
-| Sale path gates + price | `markets.ts#sell_forage:732–807` (wet-bale block `788–795`) |
-| Custom baling alternative | `contractor-capacity.ts` (`baling`: 1400¢/ac, 24 crew-days); `hire-contractor.ts:208,794` |
-| Feed value | `forage.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG` closure/budget paths (`:732–742,1675`) |
+| Public tool/action & schema | `manage_forage` (`schedule` mow/rake/bale, `test`, `budget`, `status`), `sell_forage`, `hire_contractor` (`service: baling`), `get_observation`. |
+| Registration / availability | `forageToolEntries` (24.85); `hireContractorToolEntry`; `sell_forage` in markets. |
+| Handler | `manage_forage schedule op=bale_forage` → work order; completion → `applyFieldOperationCompletion` → `applyForageWorkOrderCompletion` → `baleForage`. |
+| Engine mutation | `baleForage` sets the windrow `baled`, adds `ForageLotRecord` + `inventory` hay row, deducts storage cost, stamps `combustionRiskPct` from moisture. |
+| Scheduler / Night caller | `createSchedulerSystem` completion; `createLaborSystem` `advanceForageNight` combustion/spoilage; `applyForageBudgetClosure`. |
+| Persisted state & invariants | `extendedSystems.forage.lots`, `state.inventory`, `umbrella` seams; `assertForageState` validates. |
+| Observation / alert | `manage_forage status` lots with `combustionRiskPct`, `availableKg`, `coverDays`, `budgetClosure`, `alerts`; `get_observation` forage lots + windrows. |
+| Ledger / NAV settlement | `losses` debit on combustion/spoilage; storage `cost` debit; `scoreFarmRun` inventory NAV; `sell_forage` cash. |
+| Exact source symbol(s) | `src/farmbench/engine/forage.ts#baleForage`, `#advanceForageNight`, `#applyForageWorkOrderCompletion`, `#availableForageKg`, `#forageCoverDays`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`; `src/farmbench/tools/registry/machinery/hire-contractor.ts`. |
 
-**Core-loop note:** this is a bale-to-feed/sale loop with quality, storage and cash consequences, not a record-only bale counter.
+## Detail
 
-Back to the [pack index](README.md).
+- **Loop is real** — the bale lot is an ordinary `hay` inventory row tied one-to-one with a provenance lot; compaction of the lot gives feed value and store/sale options.
+- **Moisture governs** — 15–18% safe band drives the price factor; >18% & <22% carries a nightly combustion draw; ≥22% is refused at baling and blocked at sale.
+- **Contractor gap** — the `baling` service exists and charges, but is recorded-only (F-BAL-01). An agent cannot use a contractor in place of owning a baler.
+
+## Stage status
+
+**Partially functional (source-verified).** The bale→feed/sale loop is live end to end; the custom-hire baling alternative is decorative (F-BAL-01, High). No runtime probe.

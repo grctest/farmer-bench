@@ -1,285 +1,181 @@
-# Findings and fixes — NPC-competitor benchmark farmer
+# Findings and fixes
 
-All findings are **source-verified** from current `src/farmbench` unless a row is
-labelled otherwise. No runtime probe was run. Severity is ranked against this
-narrow strategy (beat published NPC NAV/standing while sharing arena capacity),
-not against the whole engine.
+Re-derived from current source on 2026-12-28 for
+`prompts/scenario-prompts/109-npc-competitor-benchmark-farmer.md`. Evidence class
+is `source-verified` for every row; no runtime probe was run.
 
-## Ranked findings
-
-| ID | Severity | Finding | Primary symbol owner |
-| --- | --- | --- | --- |
-| F109-01 / NPC-01 | **High** | NPC contractor-capacity contention is published but never applied to booking | `engine/contractor-capacity.ts#bookContractor`; `runner/competitors.ts#shareArenaCapacity`; `tools/registry/foundation.ts#sharedMarketReport` |
-| F109-03 | **Medium** | NPC supply does not move the shared/settlement basis | `runner/competitors.ts#clearSharedMarket`; `tools/registry/logistics.ts#deriveBuyerTerms` |
-| F109-05 | **Medium** | Shared elevator is permanently saturated; "a rival fills a slot" is not observable as a change | `engine/competitor-arena.ts#elevatorSlots` / `#competitorBookedUnits` |
-| NPC-02 | **Low** | Buyer remaining-capacity readout ignores the NPC occupancy the booking gate enforces | `tools/registry/logistics.ts#remainingReceivingBu` / `#receivingDestinationCapacities` / `#getElevatorMatrixTool`; `tools/registry/observe.ts#getMarketOffersTool` |
-| F109-04 | **Low** | `FarmState.contractorCapacityPct` has no writer; the published farm share is derived from a constant | `runner/competitors.ts#shareArenaCapacity` caller at `advanced-systems.ts:2982` |
-| F109-06 | **Low** | Farm slot mirror (`farmBookedUnits`) is never released after a booking completes | `tools/registry/logistics.ts#withFarmSlotReservation`; `engine/competitor-arena.ts#elevatorSlots` |
-| F109-07 | **Low** | Design doc names a no-caller runner helper as the live tick authority | `lat.md/runner-internals.md:59–61`; `runner/competitors.ts#advanceCompetitorArena` |
-
-Counts: **Critical 0 · High 1 · Medium 2 · Low 4**.
+| Id | Severity | Finding | Status | Fix owner |
+|---|---|---|---|---|
+| NPC-01 (F109-01) | High | NPC contractor share is published but `bookContractor` ignores it | Open | `src/farmbench/engine/contractor-capacity.ts#bookContractor` |
+| NPC-02 | Low | Buyer offers ignore NPC elevator occupancy | Resolved (source-verified) | `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` |
+| NPC-03 | Medium | Competitor `standing` is seeded once and never advanced | Open | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorDayEconomics` |
+| NPC-04 | Low | Shared-market basis is a projection with no settlement consumer | Open | `src/farmbench/runner/competitors.ts#clearSharedMarket` |
+| NPC-05 | Low | `relativeNavEvidence` has no production caller | Open | `src/farmbench/validity/competitors.ts#relativeNavEvidence` |
 
 ---
 
-### F109-01 / NPC-01 — High — contractor contention published but not applied
+## NPC-01 (High) — F109-01: NPC contractor-capacity contention is not applied at `bookContractor`
 
-**Evidence (source-verified).** `shareArenaCapacity`
-(`runner/competitors.ts:223–257`) computes
-`farmContractorSharePct = 100/(100+120) = 45.45 %` from the catalog shares
-(35+20+55+10). Its only production caller is
-`advanced-systems.ts#competitorsTool:2979`, where it scales only the displayed
-`remainingCapacityPct` at 3049–3055. The actual booking authority
-`engine/contractor-capacity.ts#bookContractor` (363–436) takes no arena input;
-`availableCrewDays` (397–400) and `remainingCapacityPct` (390–393) come from
-`contractorWeekQuote(seed, service, weekIndex, yearIndex)` plus the farm's own
-`bookedCrewDaysForWeek`. Its callers `hire-contractor.ts:716–725` and
-`custom-job-market.ts:154` pass no NPC share. Meanwhile
-`foundation.ts#sharedMarketReport:928–931, 950–961, 986–989` prints
-`contractorSource:'npc_arena'` but unscaled capacity, so `get_competitors`
-(45.45 %) and `get_shared_market` (100 %) disagree for the same week. The refusal
-notice points to `get_contractor_market` (`hire-contractor.ts:726–732`), not the
-arena. This is the still-open item named in the prompt; confirmed at its current
-symbol owner.
+**Evidence: source-verified.**
 
-**Exact fix.**
-1. In `engine/contractor-capacity.ts#bookContractor` options (363–374) add
-   `arenaContractorSharePct?: number` (clamped to `[0,100]`, default 100), and
-   apply it to `remainingCapacityPct` (390–393) and `availableCrewDays` (397–400)
-   before the `crewDays <= availableCrewDays` check (401).
-2. In `tools/registry/machinery/hire-contractor.ts:714–725` and
-   `engine/custom-job-market.ts:135–160`, pass
-   `shareArenaCapacity(...).farmContractorSharePct` derived from the persisted
-   `state.competitors` arena (reuse the reconstruction at
-   `advanced-systems.ts:2955–2978`).
-3. In `tools/registry/foundation.ts#sharedMarketReport` (950–961, 986–989)
-   multiply `remainingCapacityPct` by the same share so both read tools agree.
+`contractorContext` (`src/farmbench/tools/registry/machinery/hire-contractor.ts`)
+returns `{ bookedCrewDays, contractorScore, npcBookedSharePct }`.
+`hire-contractor.ts` spreads that object into `bookContractor({...})` on both
+the future-window path and the immediate path. However:
 
-**Positive regression scenario.** Arena present with four catalog competitors and
-a request sized between 45.45 % and 100 % of the regional pool: `hire_contractor`
-returns `CONTRACTOR_UNAVAILABLE`, `get_competitors` and `get_shared_market` quote
-the same `remainingCapacityPct`, and the notice names the arena.
+- `bookContractor` (`src/farmbench/engine/contractor-capacity.ts`) has no
+  `npcBookedSharePct` option, and its internal `contextForWeek` builds
+  `{ bookedCrewDays, ...(contractorScore === undefined ? {} : { contractorScore }) }`.
+  The spread key is accepted by the object literal and silently dropped.
+- The future-window (`bookOnly` / `startDay`) path does enforce the share in a
+  pre-check (`contractorAvailableCrewDays(weekQuote, contractorContext(...))`),
+  so the same agent sees stricter windows than the immediate path enforces.
+- `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect` calls
+  `bookContractor` with `contractorScore` only (no share at all).
+- `src/farmbench/engine/observe-views.ts` contractor quote strips
+  (`quoteWeeksFor`, `sprayingWeeks`, `harvestWeeks`, and the scheduled-booking
+  row helper) call `contractorAdjustedRemainingPct` with `bookedCrewDays` and
+  `contractorScore` only, so observation disagrees with
+  `get_contractor_market` / `get_shared_market` / `get_competitors`.
+- `runner/competitors.ts#shareArenaCapacity` has one production caller
+  (`get_competitors`) while the booking surfaces use the engine's
+  `npcContractorSharePct`; two share formulas now coexist.
 
-**Negative regression scenario.** No competitor catalog (`state.competitors`
-undefined, e.g. non-competitor reference runs): share defaults to 100, all
-booking results, NAV values and golden hashes are byte-identical to today.
+**Exact fix**
 
----
+1. Add `readonly npcBookedSharePct?: number;` to the `bookContractor` options in
+   `src/farmbench/engine/contractor-capacity.ts`. In `contextForWeek`, forward
+   it: `{ bookedCrewDays, ...(contractorScore ...), ...(npcBookedSharePct === undefined ? {} : { npcBookedSharePct }) }`.
+2. In `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect` pass
+   `npcBookedSharePct: npcContractorSharePct(state.competitors, state.contractorCapacityPct ?? 100)`.
+3. In `src/farmbench/engine/observe-views.ts` add
+   `npcBookedSharePct: npcContractorSharePct(state.competitors, state.contractorCapacityPct ?? 100)`
+   to the contractor quote-strip contexts.
+4. Delete or delegate `runner/competitors.ts#shareArenaCapacity`'s split
+   arithmetic to `npcContractorSharePct` so there is one authority.
 
-### F109-03 — Medium — NPC supply does not move the shared settlement basis
+**Positive regression (should pass after fix):**
+Fixed seed `"npc-share"` with the shipped 4-NPC catalog: immediately request a
+`hire_contractor` crew-day count greater than the NPC-scaled available crew-days
+but less than the farm-only quote. Expect `CONTRACTOR_UNAVAILABLE` with
+`remainingCapacityPct` equal to `get_contractor_market`'s published row.
 
-**Evidence (source-verified).** `clearSharedMarket`
-(`runner/competitors.ts:162–205`) derives `totalNpcSupplyBu = round(npcAcres ×
-0.12)`, `basisImpactPct = min(5, totalSupplyBu/10000 × 0.5)` and
-`localBasisCents = -round(basePriceCents × basisImpactPct/100)`. Its only caller
-is `advanced-systems.ts:3001`, which publishes it as `sharedMarketClearing` in
-`get_competitors`. No sale/settlement path reads it: `deriveBuyerTerms`
-(`logistics.ts:355–384`) builds basis solely from
-`(standing-70) × BUYER_BASIS_CENTS_PER_STANDING_POINT` (2), and
-`elevatorBuyerAlternatives` (479–519) uses that term or the channel default. The
-per-bushel price is `marketPrice + premium + basis`, and NPC occupancy affects
-`queuedBu`/idle cost (484–517) but not that price. Also note the clearing call
-passes `elevatorCapacityBu = summary.elevatorCapacityUnits = 35000` (7 slots)
-while delivery gates use a single-day capacity of 5000 (logistics.ts:111,
-678) — the units are inconsistent.
-
-**Exact fix.**
-1. Add a `sharedBasisCentsPerBu?: number` input to
-   `tools/registry/logistics.ts#deriveBuyerTerms` (355–384) and add it to the
-   derived `basisCentsPerBu` for each channel, with
-   `engineBuyerTermsOverrides` (324–345) retaining precedence.
-2. Source it from `clearSharedMarket(...).localBasisCents` using a **single-day**
-   `elevatorCapacityBu` (5000) at `advanced-systems.ts:3001–3005`, and thread it
-   into `rankHaulDestinations` (434–528) / `getElevatorMatrixTool.invoke`
-   (799–935) so `destinations[].basisCentsPerBu` and the settlement ticket reflect
-   it. Alternatively, if the regional basis is intentionally uninfluenced,
-   delete the "NPC-shared market clearing price" claim from
-   `advanced-systems.ts:2945–2946` and `lat.md/events-markets.md:41,45`.
-
-**Positive regression scenario.** Arena with 2,000 NPC acres and a farm shipping
-all its bushels so combined supply reaches 100,000 bu: `basisImpactPct` hits the
-5 % cap, so `localBasisCents = -25` on a 500 c/bu quote and
-`get_elevator_matrix` / `settle_elevator` net price is 25 c/bu lower.
-
-**Negative regression scenario.** No arena or zero combined supply: `basisImpactPct
-= 0`, `localBasisCents = 0`, and all quote/settlement numbers match today.
+**Negative regression (must not regress):**
+Same request on a state with `competitors` removed (or an empty roster): the
+booking succeeds and bills the farm-only capacity quote; the future-window
+`bookOnly` quote and the immediate quote report the same
+`remainingCapacityPct`.
 
 ---
 
-### F109-05 — Medium — elevator arena is permanently saturated
+## NPC-02 (Low) — RESOLVED: buyer offers now carry NPC elevator occupancy
 
-**Evidence (source-verified).** `elevatorSlots` (`competitor-arena.ts:110–150`)
-sets `bookedUnits = min(5000, Σ competitorBookedUnits)` with catalog shares
-35/20/55/10 → `competitorBookedUnits` 1750/1000/2750/500 → sum 6000 → booked
-5000 on every one of the 7 regenerated slots, every day of the year. Thus
-`availableUnits` is always 0 and `get_elevator_slots` never shows a changing
-occupancy. `get_competitors.sharedMarketClearing` shows `elevatorQueueBu`
-constant too. The historical sales-readiness audit made the same observation
-(**historical** lead; current symbol/values re-derived here).
+**Evidence: source-verified.**
 
-**Exact fix.** In `engine/competitor-arena.ts#elevatorSlots` (117–124, 129–149):
-bound the aggregate to a fraction of capacity (e.g.
-`Math.min(Math.round(ELEVATOR_DAILY_CAPACITY_UNITS * 0.6), declaredUnits)`) and/or
-assign each slot only its rotating owner's `bookedUnits` rather than the total,
-with a bounded `competitorJitter(arena:owner:year:day)` term. Keep the invariant
-`0 ≤ bookedUnits ≤ capacityUnits` (`invariants-advanced-systems.ts:724–743`).
-
-**Positive regression scenario.** Across consecutive days, at least one slot has
-`0 < availableUnits < capacityUnits` and `elevatorBookedUnits` changes; the alert
-at `observe-alerts.ts:3268–3282` fires only when a slot truly fills.
-
-**Negative regression scenario.** All catalog `contractor_capacity_pct = 0`:
-`bookedUnits = 0` on every slot, all deliveries to `elevator` succeed, invariants
-still pass and no arena NAV adjustment is booked.
+`src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` computes
+`competitorBu = competitorQueueBuForDay(state, state.clock.day)` and adds a
+distance-weighted `occupancyShare` to each buyer's `queuedBu`, which
+`elevatorBuyerAlternatives` converts into `queueWaitHours` and `queueIdleCents`.
+`remainingReceivingBu` and `unifiedReceivingQueue` include the same NPC term, so
+`get_elevator_matrix`, `settle_elevator`, `haul_load` and `schedule_delivery`
+agree. Do not re-report.
 
 ---
 
-### NPC-02 — Low — buyer remaining capacity ignores NPC occupancy that the gate enforces
+## NPC-03 (Medium) — competitor `standing` is static
 
-**Evidence (source-verified).** `schedule_delivery` refuses with `SLOT_FULL`
-when `booked + npcBooked + bushels > capacityBu` (`logistics.ts:677–692`), where
-`npcBooked = competitorQueueBuForDay(state, dueDay) = 5000`. But
-`logistics.ts#remainingReceivingBu` (151–166) subtracts only
-`bookedDeliveryBu` — the farm's own bookings — so `get_elevator_matrix` reports
-`elevator.remainingCapacityBu = 5000` (catalog 5000 − farm 0) while booking the
-same 5000-key returns `SLOT_FULL`. `receivingDestinationCapacities` (174–189) and
-`destinations[].remainingCapacityBu` (927–931) inherit the omission even though
-the same matrix publishes `npcBookedBu:5000` at 901. Separately,
-`observe.ts#getMarketOffersTool` (1716–1766) publishes `deliverySlotsByBuyer`
-from the static catalog `channel.delivery_slots` (1748–1750), with no occupancy.
-The prompt lists this item as still open; current source confirms the gap at
-these current symbols. (The per-bushel quote path *is* fixed:
-`elevatorBuyerAlternatives` adds `occupancyShare` to `queuedBu` at 484–517 — that
-sub-path is resolved and not re-reported as open.)
+**Evidence: source-verified.**
 
-**Exact fix.** In `tools/registry/logistics.ts#remainingReceivingBu` (151–166),
-subtract `Math.max(0, competitorQueueBuForDay(state, state.clock.day))` alongside
-`bookedDeliveryBu`; let `receivingDestinationCapacities` (174–189) and
-`getElevatorMatrixTool.destinations[].remainingCapacityBu` (927–931) inherit it.
-In `tools/registry/observe.ts#getMarketOffersTool` (1748–1750) replace static
-`channel.delivery_slots` with the occupancy-aware value or add
-`npcOccupiedBu`/`availableSlotsByBuyer` derived from the same gate.
+`competitorOpeningEconomics` seeds `standing = round(50 + noise * 5)` and
+`competitorState` copies it into `NpcCompetitorState.standing`. Nothing in
+`advanceCompetitorDayEconomics` or `advanceCompetitorArenaOneDay` writes
+`standing`; the arena tick updates only `navCents`, `cashCents` and action
+dates. `get_competitors` publishes the row, and `validity` never uses it. The
+persona goal says "beat their published NAV and standing", but standing cannot
+move, so it is a constant attribute rather than a live race.
 
-**Positive regression scenario.** With NPC occupancy 5000, `get_elevator_matrix`
-shows `elevator.remainingCapacityBu = 0`, `coop_contract = 1000`,
-`processor = 3000`, and `schedule_delivery` accepts exactly those amounts.
+**Exact fix**
 
-**Negative regression scenario.** Empty arena: `competitorQueueBuForDay = 0`,
-all `remainingBu` values equal today's static capacities, and
-`get_elevator_matrix` stays read-only with unchanged ticket lines.
+In `src/farmbench/engine/competitor-arena.ts#advanceCompetitorDayEconomics`,
+derive a bounded standing delta from the day's return (or from booked custom
+work share) and apply it to the competitor row in
+`advanceCompetitorArenaOneDay`, keeping it inside `0..100` and reproducing the
+same formula in the runner preview (`advanceCompetitorArena`) so differential
+proofs still hold; alternatively, if standing is intended to be opening-only,
+rename it `openingStanding` in the public row and document it.
+
+**Positive regression:** a fixed-seed arena advanced 365 days changes at least
+one competitor's standing and stays within `0..100`.
+
+**Negative regression:** the runner preview `advanceCompetitorArena` and the
+engine tick `advanceCompetitorArenaState` produce the same standing for the
+same seed/day; a no-op tick leaves standing unchanged.
 
 ---
 
-### F109-04 — Low — farm contractor-capacity field has no writer
+## NPC-04 (Low) — shared-market basis is a projection with no settlement caller
 
-**Evidence (source-verified).** `state.contractorCapacityPct` is read at
-`advanced-systems.ts:2982` (`?? 100`), `market-system.ts:808`, `shop.ts:730–732`,
-and bounded at `invariants-advanced-systems.ts:234–237`; grep of `src/farmbench`
-found no assignment anywhere. So the published 45.45 % farm share is derived from
-the fallback constant 100, not an authoritative farm capacity.
+**Evidence: source-verified.**
 
-**Exact fix.** Write the field once in `engine/facade.ts#createRun` after
-`applyRunConfigToState` (196) and before `assertStateInvariants` (218), from
-`capacityResourcesForState` / payroll; or remove the field and derive it at all
-three readers from `capacityResourcesForState`. Add a writer assertion in
-`invariants-advanced-systems.ts` if the field is retained.
+`src/farmbench/runner/competitors.ts#clearSharedMarket` returns
+`projection: true`, `totalNpcSupplyBu`, `localBasisCents` and `priceCents`. Its
+only production caller is `get_competitors`, and `market-system.ts` /
+`markets.ts` contain no competitor supply term. Thus NPC supply never moves the
+realized basis or price; only the read-only clearing report shows a basis
+impact. `competitorMarketReturnBps` reads the farm-visible market (one-way
+coupling).
 
-**Positive regression scenario.** A run with farm capacity 60 yields published
-farm share `60/(60+120) = 33.33 %`, and `get_competitors` / bookings agree.
+**Exact fix**
 
-**Negative regression scenario.** Field absent: current `?? 100` path is kept,
-so existing reference artifacts and golden hashes do not move.
+Either (a) thread the NPC supply effect into the Night market pass in
+`src/farmbench/engine/market-system.ts` from `clearSharedMarket`, or (b) publish
+the limitation explicitly in the `get_competitors` description and `lat.md`
+(`events-markets#Supply shocks and competitors`) that `sharedMarketClearing` is
+a projection only and does not set the settlement basis. Do not silently add a
+second price write in the read tool.
 
----
+**Positive regression:** if (a) is chosen, a fixed-seed state with the arena and
+one without it settles different basis/price for the same day and the difference
+matches `clearSharedMarket(...).localBasisCents`.
 
-### F109-06 — Low — farm slot mirror never released
-
-**Evidence (source-verified).** `withFarmSlotReservation`
-(`logistics.ts:300–321`) increments `slot.farmBookedUnits` on booking;
-`elevatorSlots` (`competitor-arena.ts:143–146`) only clamps the stored value and
-never decrements it. Grep found no other writer. After a load is delivered or a
-work order cancelled, the slot still reports the reservation, so `availableUnits`
-(`observe-views.ts:1960–1963`) and `elevatorSlotReport.availableUnits`
-(`foundation.ts:1032`) under-report free capacity for the rest of the season.
-
-**Exact fix.** Add `releaseFarmSlotReservation(state, day, yearIndex, bushels)`
-beside `withFarmSlotReservation` (`logistics.ts:300–321`), clamping to
-`Math.max(0, farmBookedUnits - bushels)`, and call it from the delivery
-completion/cancellation branch of the work-order settlement path that owns
-`delivery` items (the same state that writes `state.scheduled`), keeping the
-`elevatorSlots` clamp as defence in depth.
-
-**Positive regression scenario.** Book 1,000 bu to `SLOT-<Y>-<D>`, then complete
-the haul: `farmBookedUnits` returns to 0 and `availableUnits` recovers by 1,000.
-
-**Negative regression scenario.** No completion event: stored values and the
-`farmBookedUnits ≤ capacityUnits` invariant are unchanged from today.
+**Negative regression:** a read-only `get_competitors` call leaves the state
+hash and `market.pricesCents` byte-identical.
 
 ---
 
-### F109-07 — Low — doc names a no-caller helper as the live tick authority
+## NPC-05 (Low) — `relativeNavEvidence` has no production caller
 
-**Evidence (source-verified, plus committed-artifact doc).**
-`lat.md/runner-internals.md:59–61` says "`advanceCompetitorArena` moves every NPC
-one deterministic market day" and cites `runner/competitors.ts#advanceCompetitorArena`.
-That helper (94–134) uses a different return formula
-(`base + strength × volatile/10`) and has **no live caller** (grep: only its
-definition, `createNpcArena`/`advanceNpcs` aliases and re-exports). The live tick
-is `engine/competitor-arena.ts#advanceCompetitorArenaState` (266–334) via
-`dispatcher.ts#createSession:450–454` and `facade.ts#endPhase:311–313`, with
-`DAILY_RETURN_BPS` plus custom-work/capacity/jitter terms. Per the prompt, a
-helper without a live caller is not an implemented loop.
+**Evidence: source-verified.**
 
-**Exact fix.** Update `lat.md/runner-internals.md:59–61` to name
-`engine/competitor-arena.ts#advanceCompetitorArenaState` as the live authority and
-mark `runner/competitors.ts#advanceCompetitorArena` / `#createCompetitorArena` as
-published helpers with no production caller (or remove them from the public API
-manifest `src/farmbench/api-manifest.json` after checking importers). No source
-behaviour change.
+`src/farmbench/validity/competitors.ts#relativeNavEvidence` is imported only by
+`tests/unit/runner/drivers-scenarios-competitors.test.ts`. No season report,
+validity gate, or attempt manifest calls it, so the relative-NAV fairness
+evidence is never emitted. That satisfies "kept out of the official board" by
+omission, but leaves the helper as dead evidence.
 
-**Positive regression scenario.** Every symbol cited as the arena tick in the doc
-has a live caller traceable to `dispatcher.ts` or `facade.ts`; a doc-to-source
-check resolves the name.
+**Exact fix**
 
-**Negative regression scenario.** Engine output unchanged: replaying the same
-seed/ruleset/opening/horizon produces identical arena hashes and NAV.
+Either call `relativeNavEvidence(terminalNav, arena)` from the season report
+builder / attempt manifest producer (tagged as neighbour/context, never into
+the official board), or remove the unused export and its test.
+
+**Positive regression:** a completed season manifest carries a
+`relativeNav` evidence block when an arena is present and the official
+leaderboard rows are unchanged.
+
+**Negative regression:** `joinBoardViews` on the official board plus any
+neighbour evidence throws `MIXED_BOARD_SOURCES` (already implemented in
+`season/reports.ts`).
 
 ---
 
-## Resolved since prior audit
+## Verification notes
 
-These were explicitly resolved in the prompt's post-remediation notes and are
-**confirmed current**, so they are **not** reported as open above:
-
-1. **Live tick wired into dispatcher/facade.** `dispatcher.ts#createSession`
-   (450–454), `facade.ts#endPhase` (311–313), `engine/systems.ts#createStandardSystems`
-   (201–202) and `tick.ts#CANONICAL_SYSTEM_ORDER:39`. Source-verified.
-2. **Elevator-slot contention enforced in delivery gates.**
-   `logistics.ts#competitorQueueBuForDay` (283–291) is consumed at 469, 560, 677,
-   1347, 1357 and 1391; `withFarmSlotReservation` mirrors farm bookings. Source-verified.
-3. **Relative rank kept out of official score and board.** `scoring.ts#scoreFarmRun`
-   uses `-bps` of arena occupancy via `#npcCapacityNavAdjustmentCents` (1250–1266,
-   1317–1338), never `relativeNavRanking`; the leaderboard is built from scored
-   attempt manifests (`season/reports.ts:264`, `runner/results.ts#buildLeaderboard`).
-   Source-verified.
-4. **F109-02 canonical `DAILY_RETURN_BPS`.** One definition at
-   `competitor-arena.ts:41–47`, re-exported by `runner/competitors.ts` (13, 18–19)
-   and `validity/competitors.ts:17`. Source-verified.
-5. **Per-bushel quote now reflects NPC occupancy (historical sales audit item).**
-   `elevatorBuyerAlternatives` adds `occupancyShare` to `queuedBu`
-   (`logistics.ts:484–517`), so the old "price untouched by occupancy" claim is
-   resolved for the queue/idle-cost line; the remaining basis gap is F109-03 and
-   the remaining per-buyer-capacity gap is NPC-02. Source-verified.
-
-The still-open item the re-audit guard asked to confirm at its current symbol
-owner is **F109-01 / NPC-01**, confirmed above at
-`engine/contractor-capacity.ts#bookContractor`.
-
-## Evidence-class discipline
-
-- Every "source-verified" row was read from current `src/farmbench` files or
-  current catalog JSON in this audit.
-- `lat.md`, `README.md`, `CHANGELOG.md` and catalog JSON are cited as
-  **committed-artifact** statements of intent, not as proof of current runtime.
-- Prior reports under `prompt_results/` were treated as **historical** leads only.
-- No **runtime-probed** evidence exists in this report: no tests, no check chain,
-  no dispatcher probe, no live provider.
+- F109-02 (`DAILY_RETURN_BPS` single authority) is resolved: defined in
+  `competitor-arena.ts` and re-exported by `runner/competitors.ts` and
+  `validity/competitors.ts`. Not re-reported.
+- The live competitor tick is wired in both `dispatcher.ts` and `facade.ts`
+  (stage 2). Not re-reported.
+- Elevator-slot contention in `competitorQueueBuForDay` is enforced at the
+  delivery, haul, matrix and settlement paths (stage 3). Not re-reported.
+- Relative NAV never enters the official score (stage 5). Not re-reported.

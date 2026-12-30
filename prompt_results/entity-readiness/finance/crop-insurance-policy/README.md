@@ -1,54 +1,57 @@
-# Crop insurance policy — entity readiness audit
+# Crop insurance policy — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-03-crop-insurance-policy.md`.
-Re-derived from **current source only** (`src/farmbench/**`, files dated 2026-12-15 → 2026-12-17). No dispatcher/provider probe was run; runtime behavior was **not re-probed**. Prior report in this folder treated as a historical lead only.
+Source-first audit of the `crop insurance policy` instrument (a per-crop RMA-style policy with sales-closing, acreage-report, premium-due and Dec-10 claim deadlines plus a prevented-planting path). Re-derived on 2026-12-29 from the current `src/` and `lat.md/` tree.
 
 ## Verdict
 
-| Axis | Verdict |
+**Partially functional** — source-verified. No fixed-seed dispatcher probe was executed, so runtime success is not claimed.
+
+- **Technical support:** the open → premium bill → claim notice → year-end settlement → observation loop is implemented and wired through the tool registry, Night finance, ledger, invariants and observation. Several material defects remain: the 60-day denial appeal is unreachable across the year boundary, the payable wall double-subsidises the crop premium and reports lapsed policies, the `enroll_insurance` schema misstates required/mutating arguments, and crop insurance has no reputation consequence.
+- **Economic result:** not evidenced. Source-derived unit arithmetic only; no fixed-seed 365-day run was probed (no operator authorization).
+
+## Audit context (intended scenario; not runtime-probed)
+
+| Item | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — open/enroll, catalog-derived premium & deadlines, premium billing, year-end indemnity, prevented-planting, appeal and balanced ledger postings are all live; settlement acre basis, standing consequences, the insurance-maintained sale gate and schema reachability are incomplete. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day probe (prompt caveat CI-03); source arithmetic alone cannot establish entity profitability. |
+| Seed | `ci-audit-2026` (intended) |
+| Ruleset | `standard` |
+| Opening scenario | default `buildStartingState` |
+| Horizon | 365-day crop year 0, repeated into year 1 |
+| Evidence classes | `source-verified` for every source claim; no `runtime-probed` claims |
 
-Persona record (for a future authorized probe): seed `1`, default/`standard` ruleset, standard opening scenario, 365-day horizon (1,460 ticks). No fixed-seed dispatcher probe was performed.
+## Report contents
 
-## Documents
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)
 
-[Stage 1 — Identity and terms](stage-1-identity-and-terms.md) ·
-[Stage 2 — Opening and eligibility](stage-2-opening-and-eligibility.md) ·
-[Stage 3 — Pricing and settlement math](stage-3-pricing-and-settlement-math.md) ·
-[Stage 4 — Nightly life and deadlines](stage-4-nightly-life-and-deadlines.md) ·
-[Stage 5 — Cross-instrument gates](stage-5-cross-instrument-gates.md) ·
-[Stage 6 — Reputation and standing](stage-6-reputation-and-standing.md) ·
-[Stage 7 — Observation and alerts](stage-7-observation-and-alerts.md) ·
-[Stage 8 — Failure modes and recovery](stage-8-failure-modes-and-recovery.md) ·
-[Stage 9 — Profit, invariants and repeatability](stage-9-profit-invariants-repeatability.md) ·
-[Findings and fixes](findings-and-fixes.md) ·
-[Verification](verification.md)
+## Finding summary
 
-## Key source anchors
-
-- `src/farmbench/engine/insurance-engine.ts` — `InsurancePolicy`, `createInsurancePolicy`, `indemnityCents`, `indemnityCentsFromPolicy`, `preventedPlantingCents`, `preventedPlantingCentsForCrop`, `policyDeadlineDay`, `cropPolicyActiveFor`, `cropClaimReadiness`, `reportCropLossNotice`, `coverageVoidForFilings`, `settleDuePreventedPlanting`, `insuranceAppealDecision`, `INSURANCE_ADJUSTER_SERVICE`, `INSURANCE_APPEAL_POLICY`.
-- `src/farmbench/engine/finance/insurance-night.ts` — `insuranceBillingNight`, `insuranceSettlementNight`, `claimDenialNotice`, `disasterRecoveryRoomCents`.
-- `src/farmbench/engine/calibrated-finance.ts` — `RMA_CROP_PROFILES`, `RMA_DEADLINES`, `rmaPreventedPlantingFactor`, `rmaClaimTimeliness`, `rmaInsurancePremiumCents` (via engine).
-- `src/farmbench/tools/registry/insurance.ts` — `insuranceToolEntries` (`enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, non-crop tools).
-- `src/farmbench/tools/registry/observe.ts` — `get_insurance_status`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`.
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/state/invariants-insurance.ts#assertInsuranceState`.
-
-## Resolved since prior audit
-
-- **CI-01 (deadlines 74/196/227)** — resolved: `createInsurancePolicy` defaults to `RMA_DEADLINES` (`src/farmbench/engine/calibrated-finance.ts#RMA_DEADLINES` = 74/196/227, Dec-10 = 344), and `policyDeadlineDay` reads each persisted policy's own fields; the retired 15/137/200 fallback is not a read path. Re-verified, not re-reported.
-- **CI-02 (fraud fine cash shortfall)** — resolved: `insuranceSettlementNight` fraud branch splits the fine into `cash` and `accounts_payable` and posts a balanced entry; no skipped liability. Re-verified, not re-reported.
-- Prior-report findings **CI-A, CI-B, CI-C** were re-derived from today's source; all three remain present and are carried forward with current citations in `findings-and-fixes.md` (alongside newly derived CI-D…CI-H).
-
-## Findings by severity
-
-| Severity | Count | IDs |
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 2 | CI-C, CI-E |
-| Medium | 1 | CI-D |
-| Low | 5 | CI-A, CI-B, CI-F, CI-G, CI-H |
+| [CI-05](findings-and-fixes.md#ci-05) | High | `appeal_insurance_denial` cannot find a day-365 settlement denial after the year rolls over |
+| [CI-06](findings-and-fixes.md#ci-06) | High | Payable wall double-applies the premium subsidy, understating the crop premium |
+| [CI-07](findings-and-fixes.md#ci-07) | Medium | `enroll_insurance` schema requires `crop` for cancel/renew and contradicts the documented corn default |
+| [CI-08](findings-and-fixes.md#ci-08) | Medium | No insurance counterparty standing, fraud record or default consequence |
+| [CI-09](findings-and-fixes.md#ci-09) | Medium | `enroll_insurance` schema exposes caller `premiumCents` and deadline keys that the handler silently ignores |
+| [CI-10](findings-and-fixes.md#ci-10) | Medium | Payable wall reports a lapsed prior-year policy premium as due |
+| [CI-11](findings-and-fixes.md#ci-11) | Medium | `report_crop_loss` trusts an unevidenced caller `lossDay`, letting an early filing satisfy the 72-hour notice |
+| [CI-12](findings-and-fixes.md#ci-12) | Medium | Policy `fields` are persisted but ignored by year-end yield and settlement aggregation |
+| [CI-13](findings-and-fixes.md#ci-13) | Low | Prevented-planting settlement recompute parser fails for hyphenated policy ids |
+| [CI-14](findings-and-fixes.md#ci-14) | Low | `get_insurance_status` omits documented crop-claim count and per-policy next-action data |
+| [CI-15](findings-and-fixes.md#ci-15) | Low | `MISSING_DOCUMENT` refusal does not name the enabling document tool |
+| [CI-16](findings-and-fixes.md#ci-16) | Low | The sales-closing compliance marker is not year-scoped |
 
-Top findings: **CI-E** — `insurance_maintained` covenant has no sale/payment-outlet gate despite the documented wrong-crop exclusion; **CI-C** — insurance adjuster is standing-neutral so no reputation consequence or remembered default exists for this instrument; **CI-D** — `enroll_insurance` cancel/renew calls are rejected without an irrelevant `crop` argument because `crop` is unconditionally required in the schema/dispatch validator.
+## Prior findings / notes
+
+- `CI-01` (74/196/227 deadlines) and `CI-02` (fraud fine cash shortfall to payables) are present in the current source and are not re-reported as open.
+- `CI-03` (economics not evidenced) and `CI-04` (adjuster standing-neutral) remain open as [CI-03-related evidence in stage 9](stage-9-profit-invariants-repeatability.md) and [CI-08](findings-and-fixes.md#ci-08).
+

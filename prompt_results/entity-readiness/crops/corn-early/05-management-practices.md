@@ -1,45 +1,35 @@
-# Stage 5 - Management practices: best and worst (`corn_early`)
+# 05 — Management practices: best and worst
 
-Fixed scenario: seed `1` (declared, not executed), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon. No runtime probe: runtime-probed = none; runtime behaviour not re-probed.
+**Scope:** seedbed, population, depth/downforce, tillage/no-till, scouting, spray compliance, calibration, header matching, combine settings, bee hazard, residue credit and recoverability.
+
+**Run identity:** seed 1, `standard`, default opening, `full`/`herd`, `baseline`, 365 days. Evidence: `source-verified`; no runtime probe.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Evidence class |
+| Gate | Check | Result | Evidence |
 |---|---|---|---|
-| Prepared seedbed, 33,500 seeds/ac, 0.955 final stand | pass | catalog seed rate and stand fraction; `seedPopulationForCrop` -> 31,992.5 final; `finalStandFraction` multiplies yield potential at planting (`crop-completion.ts:1022-1026`) | source-verified |
-| 53 L/ha planting reference | pass (provenance-only) | `fs25_reference_seed_rate` 53 L/ha; guide states `provenance-only FS25 rate; not used for planted population` (`observability.ts:1785-1790`) | source-verified |
-| Depth / down-force priced | pass | `downForceEstablishmentFactor` (0.95 outside 40-150 psi, extra 0.93/0.95 cases, floor 0.85) re-exported at `crop-completion.ts:488`; `planterDepthIn`/`downForcePsi` persisted on the stand | source-verified |
-| Residue managed by tillage/no-till plan | pass | `TILLAGE_POLICIES`, `tillagePolicyFor`; `TILLAGE_FORBIDDEN_OPERATIONS.no_till = ['till','plow']` (`src/farmbench/engine/tillage-policy.ts:71-90`) so a no-till field refuses a till order | source-verified |
-| Mulch/no-till residue credit reaches plant pricing | pass | `MULCH_BONUS_CROPS` includes corn_early; `mulchBeforeTill` + roll window -> `establishmentBonusPct` (`crop-completion.ts:985-1019`) | source-verified |
-| Scouting before spraying | pass | `sprayThresholdBlock` refuses a spray with no fresh matching scouting read on crops with a pest profile, returning `SCOUT_REQUIRED` with `enablingTool: scout_field` (`src/farmbench/tools/registry/field-work-resistance.ts:118-190`) | source-verified |
-| Label / PHI / REI / buffer compliance | pass | `applySprayLabelChecks`, `BLOCKING_LABEL_REASONS` (PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED) (`src/farmbench/tools/work-order-label-checks.ts`); PHI violation downgrades to sample at harvest (`crop-completion-harvest.ts:861-885`) | source-verified |
-| Refuge / cleanout | pass | 20% refuge gate on seed orders (`input-market.ts#refugeOrderGate`); grain-path cleanout for specialty cuts (`harvest.ts:653-798`) | source-verified |
-| Worst: wet/frozen seedbed | pass | trafficability gate; `trafficOverride` prices mud wear/fuel instead of silently forcing | source-verified |
-| Worst: planter out of calibration | pass | `planterSeedErrorPct` folds population error into stand and `unevenEmergencePenaltyPct` into quality (`crop-completion.ts:931-941`) | source-verified |
-| Worst: sprayer out of calibration | pass | `sprayEfficacyForField` haircut `min(0.5, overapply + overlap)` (`src/farmbench/engine/agronomy-spray-efficacy.ts`) | source-verified |
-| Worst: unmatched header | pass | `headerMismatchAtOrder` refuses at booking; `headerMismatchOutcome` prices 18% loss + 5% dockage if reached (`harvest.ts:435-497`) | source-verified |
-| Worst: combine too fast | pass | `combineLossFromSettings` prices concave/fan/ground speed (`harvest.ts:340-412`); `COMBINE_SETTING_WINDOWS` bounds (`machinery.ts:1703+`) | source-verified |
-| Worst: flowering spray beside hives | pass | `beeHazardYieldFactor` returns 0.88 when sprayed at bloom with foraging colonies (`crop-quality.ts:2078-2082`), consumed at harvest (`crop-completion-harvest.ts:276, 1229-1235`) | source-verified |
-| Blocked work recoverable | pass | work orders queue/pause with `pausedReason`, `enablingTool`; `maybeActivateCropWorkOrder` annotates proposals | source-verified |
+| Exposed | Planting/spray/tillage/harvest verbs exposed | pass (`field-work.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`) | source-verified |
+| Effective | 33,500 seeds/ac and 0.955 final stand | pass | source-verified |
+| Effective | Depth/downforce priced | pass — `planterDepthFactor`, `downForceEstablishmentFactor` | source-verified |
+| Effective | Tillage strategy / no-till refuses till | pass — `TILLAGE_FORBIDDEN_OPERATIONS.no_till = ['till','plow']` (`tillage-policy.ts:77`) | source-verified |
+| Effective | Residue/mulch credit | pass — `MULCH_BONUS_CROPS` includes `corn_early`, consumed at harvest | source-verified |
+| Reachable | Scouting before spray; resistance gate | pass — `sprayResistanceDecision`, `SCOUT_REQUIRED` gate | source-verified |
+| Effective | Sprayer calibration/overlap | pass — `sprayEfficacyForField` (overapply/overlap haircut) | source-verified |
+| Effective | Combine settings | pass — `combineLossFromSettings` (`harvest.ts`), `COMBINE_SETTING_WINDOWS` | source-verified |
+| Effective | Header match for `corn_header_8row` | pass — `crop_scope` includes `corn_early`; `headerCoversCrop` | source-verified |
+| Effective | Bee hazard from flowering spray | pass — `beeHazardYieldFactor` (0.88) wired into harvest (`crop-completion-harvest.ts:283`) | source-verified |
+| Observable | Blocked work recoverable, not paid-and-forgotten | pass — work orders queue/pause with reasons; replant path **blocked** by F-01 | source-verified |
+| Effective | Replant of thinned hybrid stand | **fail** — F-01 | source-verified |
+| Effective | Year-boundary carry-over after unharvested crop | **fail** — F-02 | source-verified |
 
 ## End-to-end trace
 
-| Step | Authoritative symbol | Detail | Evidence class |
-|---|---|---|---|
-| Tool/schema | `plant_field`, `spray_field`, `fertilise_field`, `harvest_field` | arguments validated at boundary | source-verified |
-| Registration/availability | `fieldWorkToolEntries` | one entry each | source-verified |
-| Handler | `createPlantingWorkOrder`, `createSprayWorkOrder`, `createFertilizerWorkOrder`, `createHarvestWorkOrder` | gates + pricing | source-verified |
-| Engine mutation | `applyPlantCompletion`, `applySprayWorkOrder`, `applyFertilizerWorkOrder`, `applyHarvestCompletion` | persisted stand/field/soil changes | source-verified |
-| Scheduler/Night | `runScheduler` binds machine/operator; Night passes settle wear, weather, pests | capacity-bounded | source-verified |
-| Persisted state | stand fields, `field.seedbed*`, `lastMulch*`, `lastRoll*`, `sprayApplications`, `rei`, `tenderCleanoutVerified` | no corn_early-only seam |
-| Observation | field status, work-order readouts, warnings | actionable |
-| Ledger/NAV | fuel/wear/input postings; growing-crop NAV | standard |
-| Repeat path | second pass / second season | idempotent order keys |
+1. **Seedbed:** `plant_field` → `applyPlantCompletion` computes population, seedbed, depth, downforce and setup factors; `plantingSeedbedFactor` and `downForceEstablishmentFactor` price the pass.
+2. **Tillage:** `till` work orders are refused where `tillageSystemForbids(field, 'till')`; a `no_till` field returns `NO_TILL_FORBIDS_TILL` rather than silently accepting.
+3. **Spray:** `spray_field` requires scouting where a pest profile applies (`SCOUT_REQUIRED`), checks label/PHI/REI and resistance, then `sprayEfficacyForField` couples hygiene and over-application/overlap to efficacy.
+4. **Harvest:** `harvest_field` validates header scope (`headerCoversCrop`), combine settings (`combineLossFromSettings`), rock ingestion (`rockIngestionOutcome`) and the harvest window.
+5. **Observation/recovery:** rejected orders keep the field unchanged and publish specific codes; paused orders expose `pausedReason` and enabling tools. The exception is a thinned stand: without a `corn_early` replant trigger the agent cannot replant before `stage: failed`.
 
-## Findings
+## Stage verdict
 
-None new for this stage. The management-practice loop is fully supported on the shared corn path.
-
-## Verdict
-
-**Fully functional** (technical support).
+**Partially functional.** Most best/worst practice channels are live and consequential; the missing hybrid replant trigger (F-01) and unharvested marker (F-02) are the material management gaps. No runtime probe was performed.

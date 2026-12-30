@@ -1,33 +1,44 @@
 # Stage 11 — Observation, status and the next enabling tool
 
-**Gate:** `buildObservation`/`runTick` disclose logistics-driver role, skill, CDL/exemption, wage, fatigue, hours, fuel, load status, queue position and blocked hauls, and the tool surface offers the next enabling action (certify, reduce load, refuel, reassign, wait out queue); alerts name the exact gate that closed and no hidden state is required to recover.
+## Scope
+
+`buildObservation` / `runTick` disclose logistics-driver role, skill,
+CDL/exemption, wage, fatigue, hours, fuel, load status, queue position and
+blocked hauls, and the tool surfaces the next enabling action (certify, reduce
+load, refuel, reassign, wait out queue). Alerts name the exact gate that closed
+and no hidden state is required to recover.
+
+## What is disclosed today
+
+Per worker (`observe-views.ts` crew view): `role`, `skill`, `certifications`,
+`certExamPassProbabilities`, `specialty`, `cdlExemptMiles`, `hourlyWageCents`,
+`fatigue`, `hoursUsedToday`, `shiftHours`, `noShowProb`, `performance`,
+`resignationRisk`, `morale`, `activeLoad` (`orderId`, `bushels`, `weightLb`,
+`dest`, `usableFuelL`), `queuedHauls`, `blockedHauls`, `qualifiedOperations`.
+
+Elevator slice: `queueWaitHours`, `queueDays`, `queueCostCentsPerHour`,
+`handlingCentsPerBu`, `freightCentsPerKm`.
+
+## Gaps
+
+| Item | Status | Evidence |
+|---|---|---|
+| Next enabling tool on compliance rejection | `reduce_bushels`/`reschedule` unregistered | LOG-03 |
+| Next enabling tool on blocked haul | hardcoded `activate_work_order` | LOG-08 |
+| Queue wait on active load | absent from `activeLoad` | LOG-08 |
+| Certification enabling path | `manage_workforce` + `certExamPassProbabilities` | pass |
+| Refuel enabling path | `usableFuelL`, `FUEL_EMPTY` → `refuel` | pass |
+| Reassign path | `delegate_work_order` after no-show | pass |
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Role/skill/fatigue/wage/hours published | crew readiness row: `role`, `skill`, `fatigue`, `morale`, `hourlyWageCents`, `hoursUsedToday`, `shiftHours` (`observe-views.ts:4691-4737`) | source-verified |
-| CDL/exemption published | `certifications`, `certAttempts`, `nextAttemptDay`, `cdlExemptMiles` (`observe-views.ts:4699-4701,4738`) | source-verified |
-| Fuel and load published | `activeLoad` with `bushels`, `weightLb`, `dest`, `usableFuelL`; `queuedHauls`, `blockedHauls` (`observe-views.ts:4630-4681`) | source-verified |
-| Queue position published | `get_elevator_matrix` and `haul_load` data expose `queuedBu`, `queueWaitHours`, `acceptedBu`, `deferredBu`, `queueIdleCostCents` (`logistics.ts:880-924,1279-1288`) | source-verified |
-| Next enabling tool | `enablingTool` on `FUEL_RESERVE_INSUFFICIENT` (`refuel`), gate codes, `SLOT_FULL`/`OUT_OF_HOURS`, `CRITICAL_TASK_REVIEW_FAILED` (`verify_task`), `PPE_REQUIRED` (`buy_ppe`) | source-verified |
-| Alerts name exact gate | `blockedHauls` decode `pausedReason` to `AXLE_FROST_LIMIT`/`GVW_BREACH`/`PAYLOAD_EXCEEDED`/`REGULATORY_BLOCK` (`observe-views.ts:4666-4688`) | source-verified |
-| Weight observation inherits 56 lb/bu | `activeLoad.weightLb` uses `DEFAULT_BUSHEL_WEIGHT_LB` (`observe-views.ts:4636-4638`) → **LOG-01** | source-verified |
-| Specialty rejection enabling tool misleading | engine `SPECIALTY_REQUIRED` has no `enablingTool`; `haul_load` fallback says `activate_work_order` instead of `manage_workforce specialty` → **LOG-06** | source-verified |
+| Check | Source | Evidence | Result |
+|---|---|---|---|
+| Role/skill/wage/fatigue/hours disclosed | crew view | source-verified | Pass |
+| CDL/exemption disclosed | `cdlExemptMiles` | source-verified | Pass |
+| Load weight/status/fuel disclosed | `activeLoad` | source-verified | Pass |
+| Blocked hauls named | `blockedHauls` | source-verified | Pass |
+| Queue position/wait disclosed | elevator slice only | source-verified | Partial |
+| Next enabling tool correct | partly hardcoded/unregistered | source-verified | **Fail — LOG-03/08** |
 
-## Complete trace
-
-- **Public tool/action + schema:** `get_observation`, `get_hire_market`, `get_elevator_matrix`, `get_action_capacity`, `get_worker_performance`, `get_notices`.
-- **Registration/availability:** observe domain entries are phase `'*'`; logistics/markets reads phase `'*'`.
-- **Handler:** `buildObservation` assembles `readiness.crew`, `foremanAllowlist`, `taskKindMinSkill`, `reviewBacklog`; `crewReadiness` from `observe-views.ts`.
-- **Engine mutation:** none (read-only projection).
-- **Scheduler/Night caller:** provider loop rebuilds observation each round; `runTick` commits state then observation is read.
-- **Persisted state & invariants:** observation reads state only; `settlementBasis.persistedIds` separates advisory from persisted numbers.
-- **Observation/alert:** bounded notices/alerts/deadlines with `enablingTool`; `noticeEnablingTool` normalizes hints.
-- **Ledger/NAV settlement:** NAV from `scoreFarmRun`/`computeNav` with basis labels; no settlement in observation.
-- **Exact symbols:** `buildObservation`, `runTick`, `crewReadiness`, `activeLoad`, `blockedHauls`, `noticeEnablingTool`, `DEFAULT_BUSHEL_WEIGHT_LB`.
-- **Evidence class:** source-verified.
-
-## Assessment
-
-**Pass with caveat.** Observation is comprehensive and actionable. LOG-01 propagates the wrong weight into the display; LOG-06 leaves one rejection with a misleading enabling tool.
+**Stage verdict: Partially functional (actionable-hint gaps).**

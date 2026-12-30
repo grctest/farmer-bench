@@ -1,34 +1,64 @@
-# Stage 9 — Interaction with the crop enterprise it serves
+# 9. Interaction with the crop enterprise it serves
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Claim under test
+Prove the cultivate-to-field loop exists rather than being a record-only step:
+trace a `till` work order through `applyFieldOperationCompletion` into
+persisted seedbed, residue, weed and compaction state before planting. Verify
+a timed weed flush actually changes weed pressure and that a later planting on
+that field sees the prepared seedbed; verify a no-till field refuses the `till`
+order rather than silently accepting it, and that a cultivator at condition 60
+prepares ground more slowly than one at 90. A cultivated-acres counter with no
+soil, weed or planting consequence is a core-loop finding.
 
-The cultivate-to-field loop is a real loop, not a record-only step: a `till` work order flows through `applyFieldOperationCompletion` into persisted seedbed, residue, weed and compaction state before planting; a timed weed flush changes weed pressure; later planting sees the prepared seedbed; a no-till field refuses `till`; a condition-60 cultivator prepares ground more slowly than one at 90. A cultivated-acres counter with no soil/weed/planting consequence would be a core-loop finding — none exists.
+## Verdict
+
+**Fully functional** — the till completion writes real soil, residue, weed
+and compaction state, the same-year seedbed changes planting establishment,
+and a no-till field refuses the order before it is created.
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Till completion writes field state | `applyFieldOperationCompletion` `till` branch writes `residueKgHa`, `soil`, `weedSeedbank`, `compaction`, `deepCompaction`, `rootingDepthCm`, `lastTillageYearIndex/Day`, `seedbedPrepared/Quality/YearIndex` | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (~L1833-2039) | source-verified |
-| Seedbed quality from depth/passes | `tillPassQuality` and `tillWeedMultiplier` consumed; gauge overdue factor 0.8 | `crop-operations.ts#tillPassQuality`, `#tillWeedMultiplier`, `#CULTIVATOR_DEPTH_SEEDBED_FACTOR` | source-verified |
-| Weed-seedbank flush | `weedSeedbank: (field.weedSeedbank ?? .15) * weedMultiplier` persisted | same (~L1982, ~L2021) | source-verified |
-| Residue and compaction consequences | `residueRetention`, `compactionRetention`, `compactionAfterPass` wet base, `phosphorusRetention`, lime incorporation | same (~L1837-1905) | source-verified |
-| Planting reads seedbed | Planting settlement reads `field.seedbedPrepared/Quality` for the same crop year via `seedbedYearIndex` | `src/farmbench/engine/crop-completion.ts` (seedbed population factor / stand quality) | source-verified |
-| No-till refusal | `TILLAGE_SYSTEM_CONFLICT` at creation; `assertTillageSystem` invariant; contractor/conoop also gated | `registry-work-orders.ts` (~L967); `invariants-extra.ts` (~L2237); `tillage-policy.ts` | source-verified |
-| Condition-60 slower than 90 | `machineWorkRateFactor(60) ≈ 0.867` vs `machineWorkRateFactor(90)=1`; productive hours × factor → acres → seedbed/weed | `machinery.ts#machineWorkRateFactor`; `scheduler/index.ts` (~L1108-1116); `crop-operations.ts#machinePhysicsForOrder` (~L437) | source-verified |
-| Failed-stand clearing | A failed stand is cleared by the till pass (residue 0.6×, roots/residue incorporated) | `crop-operations.ts#applyFieldOperationCompletion` (~L1972-1998) | source-verified |
-| Scheduler calls completion | Work-order completion invokes `applyFieldOperationCompletion` with the completed clock | `src/farmbench/engine/scheduler/index.ts` / `work-orders.ts` completion path | source-verified |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Till → soil state | scheduler completion | completed `till` order | `applyFieldOperationCompletion` → till branch: `compactionAfterPass`, residue retention, `weedSeedbank *= tillWeedMultiplier`, `deepCompaction`, `rootingDepthCm`, `lastTillageYearIndex/Day`, lime incorporation, `seedbedPrepared`/`Quality`/`YearIndex` | field record rebuilt in the same write; invariants bound weedSeedbank 0..1, compaction 0..1, seedbed quality 0..1 | `get_field_status` shows seedbed fields, weedSeedbank, compaction, residue | lime/soil costs unchanged; `residueKgHa` changes | `src/farmbench/engine/crop-operations.ts:1645-2115` | `source-verified`; committed test FC-02 |
+| Seedbed → planting | `plant_field` completion | plant order on a field | `crop-completion.ts:1028` reads the field's `seedbedPrepared`, `seedbedQuality`, `seedbedYearIndex`; `plantingSeedbedFactor` adds up to `SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08` when `seedbedYearIndex === currentYearIndex`; stale or absent seedbed gives no bonus | `seedbedFactorApplied` recorded on the harvest/stand cohort; establishment factor persisted | `get_field_status` reports `seedbedPrepared`, `seedbedCurrentYear`, `seedbedQuality` | yield/establishment consequence flows into harvest settlement | `src/farmbench/engine/crop-interventions.ts:52-126`; `src/farmbench/engine/crop-completion.ts:1020-1075` | `source-verified`; committed test FC-09 |
+| Weed flush | `applyFieldOperationCompletion` | completed `till` order | `tillWeedMultiplier(depth, passes)` scales `weedSeedbank` down (floor 0.6); worn condition adds up to 0.05 to the multiplier | `weedSeedbank` persisted (0..1); feeds `yield.ts` (`1 − 0.15 × clamp01(seedbank)`) and the weed stage view | `get_field_status` shows seedbank and stage; scouting reads pressure | none | `src/farmbench/engine/crop-operations.ts:1639-1643`, `:2029`; `src/farmbench/engine/yield.ts:387`; `src/farmbench/engine/observe-views.ts:5564-5570` | `source-verified` |
+| No-till field refusal | `start_work_order {operation:'till'}` | field's `tillageSystem` | `tillageSystemForbids(field, 'till')` (no_till/strip_till) → `TILLAGE_SYSTEM_CONFLICT` with `tillageSystem`, reason; no order appended | field and order list untouched | notice map → `enablingTool: 'set_tillage_system'` | none | `src/farmbench/tools/registry-work-orders.ts:991-1001`; `src/farmbench/engine/tillage-policy.ts`; `src/farmbench/engine/observe-alerts.ts:5573` | `source-verified` |
+| Condition 60 vs 90 | scheduler + completion | active order | `machineWorkRateFactor(60) = 0.867` vs `1` at 90 → more productive hours; `conditionFactor` also raises weed multiplier and compaction retention (`compactionRetention = 0.7 − quality×0.15 + (1−factor)×0.15`) | work-rate factor flows via `machinePhysicsForOrder().conditionFactor` into soil outcome; `get_machinery_status` exposes condition | status shows condition; completion writes the degraded values | more hours → more fuel/operator time | `src/farmbench/engine/machinery.ts:362-370`; `src/farmbench/engine/crop-operations.ts:440`, `:1926-1950` | `source-verified` |
+| Field readout | `get_field_status` | any phase | read-only projection | reads persisted field state | publishes `seedbedPrepared`, `seedbedCurrentYear`, `seedbedQuality`, `weedSeedbank`, `compaction`, residue, moisture | none | `src/farmbench/tools/registry/observability.ts:504+`; `src/farmbench/engine/observe-views.ts:3475+`, `:5520-5580` | `source-verified`; committed test FC-02 |
 
-## Full trace
+## Trace
 
-- **Public tool / action.** `start_work_order {operation:'till', fieldId, depthCm, passes}`, `activate_work_order`, then Night/advance drives the order to completion; `plant_field` reads the prepared field; `set_tillage_system` changes the field policy.
-- **Registration/availability.** Work-order creation (`schedulerToolEntries`), planting (`registry-work-order-planting.ts`), `set_tillage_system` (`fieldWorkToolEntries`); single registrations.
-- **Handler → engine mutation.** On completion the `till` branch resolves the bound implement (via `configuredAttachmentId`/`attachmentId`), computes `depthCm`/`passes` from `till_soil` effect, checks gauge calibration, and writes the full field state atomically. No separate "cultivated acres" counter substitutes for soil/weed change.
-- **Scheduler/Night.** `createMachinerySystem` wear/calibration hooks and `applyFieldOperationCompletion` run in the Night/settlement path; residue/compaction policy also settles nightly (`tillagePolicySettlement`).
-- **Persisted state / invariants.** Field seedbed/weed/residue/compaction state persisted; post-invoke invariants validate field/machine references.
-- **Observation.** `get_field_status`/`get_observation` publish field residue, weed pressure, moisture, trafficability, seedbed; `TILLAGE_SYSTEM_CONFLICT → set_tillage_system`.
-- **Ledger/NAV.** Seedbed/weed improvements are physical state consumed by later planting/settlement; no direct NAV credit at till time.
-- **Recovery.** No-till → `set_tillage_system`; wet/frozen → `end_day`; broken implement → `repair_machine`.
+1. **Complete a pass**: a 15 cm / 1 pass `till` order on `F-001` yields
+   `seedbedQuality ≈ 0.525` (× 0.8 while the depth gauge is overdue →
+   0.42), `seedbedPrepared: true`, and lowers `weedSeedbank` by ~6–7 %
+   (multiplier `0.97 − 0.525×0.07 ≈ 0.933`; the worn condition raises it
+   slightly). Residue is retained per the field's tillage policy, compaction
+   is relieved in dry soil and smeared in wet soil, and lime is incorporated.
+2. **Planting sees it**: `plant_field` completion passes the field's
+   `seedbedPrepared`/`seedbedQuality`/`seedbedYearIndex` into
+   `plantingSeedbedFactor`, lifting establishment up to 8 % for a same-year
+   seedbed; a seedbed from a previous year earns no bonus.
+3. **Weed flush**: the lower seedbank persists and reduces the `weedSeedbank`
+   term in the yield model; a shallow pass (< 10 cm) does not set
+   `seedbedPrepared` and barely moves the seedbank.
+4. **No-till**: a field with `tillageSystem: 'no_till'` refuses the `till`
+   work order at creation (`TILLAGE_SYSTEM_CONFLICT`) and the notice names
+   `set_tillage_system` as the enabling tool.
+5. **Wear slows the pass**: at condition 60 the 40 ac field takes ~8.5 h
+   instead of ~7.3 h at 90, and the lower `conditionFactor` also degrades the
+   weed/compaction outcome — the speed and quality penalty is real, not
+   cosmetic.
 
-Back to [index](README.md).
+## Gaps
+
+None for this stage.
+
+## Evidence classes
+
+- `source-verified`: completion branch, planting factor, yield coupling,
+  no-till refusal, work-rate coupling.
+- `committed-artifact`: FC-02, FC-05, FC-09.
+- `runtime-probed`: none.
+

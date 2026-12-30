@@ -1,73 +1,303 @@
-# Findings and fixes — freezing processing line
+# Findings and fixes — freezing line
 
-Evidence class for all current findings: **source-verified**. No runtime probe (`bun test`, dispatcher probe, or live model provider) was run. Each finding carries an exact file/symbol fix and a positive + negative regression scenario. Prior-report identifiers are kept as historical leads only.
+Re-derived from current source on 2026-12-29. All claims `source-verified` unless marked
+`source-derived arithmetic`. No runtime probe was executed.
 
-## Counts by severity
+Severity: **Critical** (core-loop blocker / state corruption / harness crash / money mint),
+**High**, **Medium**, **Low**.
 
-- **Critical**: 0
-- **High**: 2 (F-01, F-02)
-- **Medium**: 2 (F-03, F-04)
-- **Low**: 1 (F-05)
-
----
-
-## F-01 (High) — Finished lot grade ignores source quality; postharvest grade never reaches the batch
-
-- **Where**: `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:1120-1128`). For a `freezing` produce lot, `flowerSource` is false so `grade = profile.grade = 'frozen'` unconditionally; `storageQuality` is copied only when `flowerSource` is true. The source lot's persisted grade (including a postharvest `postharvestProduceGrade` result, `postharvest.ts:107-126,651`) and its `storageQuality` (storage loss, bruise, chilling) are discarded at the freezing bench. The finished good therefore always sells at the flat 1,500¢/kg register (`frozen` discount 0, `grade-discounts.ts:35`) regardless of input quality.
-- **Why High**: an advertised stage-6 capability (raw quality/postharvest line feed the batch) is dead, and the outcome is materially misleading: investment in grading/bruise/chilling control yields no finished-good grade or price effect.
-- **Fix**: in `processValueAddedBatch`, derive the finished `grade` from the consumed lot's persisted truth — e.g. `source.grade` when present, or a shared helper equivalent to `engine/postharvest.ts#postharvestProduceGrade(source, profile.grade)` — capped so a degraded source cannot out-rank the profile; and copy `source.storageQuality` for all lines, not only `flowerSource`. Prefer a single shared grade helper over a local duplicate to avoid drift with `postharvest.ts`. Keep the caller `grade` key in `ignoredArgs`.
-- **Positive regression**: a premium/graded potato lot processed on a `freezing` line yields a finished lot whose grade and sale price reflect that persisted quality.
-- **Negative regression**: a bruised/chilled/expired-adjacent source lot cannot yield a better finished grade than its persisted quality allows; a caller `grade`/`priceCents` argument cannot upgrade it.
-- **Historical lead**: prior audit F-01/F-04 and prompt caveat CL-04 — confirmed still open in current source.
-
-## F-02 (High) — `NO_PROVENANCE` is an unregistered result code, so a domain refusal becomes a harness fault
-
-- **Where**: `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:1037` emits `code: 'NO_PROVENANCE'` when `source.valueCents` is non-positive. `NO_PROVENANCE` is absent from `src/farmbench/tools/tool-codes.ts` `TOOL_RESULT_CODE_LITERALS`/`TOOL_RESULT_CODES` and `DOMAIN_REJECTION_CODES` (grep-verified: the only other occurrence is `src/_astro/src/game/language.ts:817`). `src/farmbench/runner/dispatcher.ts:1575-1587` turns any `!isKnownToolCode(result.code)` into `HARNESS_ERROR` with `harness: true`; that outcome is non-rankable and consumes a same-seed replacement slot (`lat.md/scoring.md#Rankability and validity gates`).
-- **Why High**: materially misleading — a legitimate, non-destructive domain refusal is recorded as a harness crash, contrary to the committed claim that every emitted handler code is registered and domain refusals are classified.
-- **Fix**: add `'NO_PROVENANCE'` to `TOOL_RESULT_CODE_LITERALS` in `src/farmbench/tools/tool-codes.ts` and to `DOMAIN_REJECTION_CODES` so `isKnownToolCode` and `isDomainRejectionCode` both accept it (the ASTRO language map already carries the label).
-- **Positive regression**: processing a zero/negative-value raw lot returns a clean `rejected` envelope with code `NO_PROVENANCE`, state unchanged, no harness fault pushed.
-- **Negative regression**: no `HARNESS_ERROR` / `result-code:process_value_added_batch` harness fault is recorded for an agent-side bad lot.
-- **New in this audit**: not present in the prior freezing-line report.
-
-## F-03 (Medium) — `process_value_added_batch` has no idempotency key
-
-- **Where**: `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch(state, lineId, lotId, clock, packaged)` (`:887-893`) and the tool entry at `src/farmbench/tools/registry/value-added-processing.ts:117-175`. There is no batch key or replay guard; repeating identical arguments consumes more of the raw lot, posts another labour/energy charge and mints a new `VAL-LOT-…`/`VAL-BATCH-…` pair.
-- **Why Medium**: a partial mechanic / agent-friction issue — nothing is minted for free (value and cost are conserved), but the same intended action is not single-shot and a retry after an ambiguous timeout can silently over-process.
-- **Fix**: add an optional `batchKey`/`batchId` argument, derive a deterministic batch id from `(lineId, lotId, day, batchKey)`, and refuse a replay with a registered code such as `DUPLICATE_BATCH` before any consumption or ledger posting; echo the original `batch.id` in the refusal data.
-- **Positive regression**: a first call with a new key processes once and returns its batch id.
-- **Negative regression**: a repeated key consumes no raw quantity, posts no ledger entry and returns the original batch id.
-- **Historical lead**: prior audit F-02 and prompt caveat CL-05 — confirmed still open.
-
-## F-04 (Medium) — `sell_product` has no lot selector for finished goods
-
-- **Where**: `src/farmbench/tools/registry/markets.ts#sell_product:918-961` passes only `product` and `quantity` to `sellFinishedGoodLot`; `sellFinishedGoodLot:180-193` selects `saleableLots.find(qty ≥ requested) ?? saleableLots[0] ?? lots[0]`. With multiple `processed_freezing` lots (e.g. one fresh and one near expiry), the agent cannot name which lot sells.
-- **Why Medium**: hidden selection logic / material agent friction in an otherwise caller-proof sale path; `sell_direct` does accept `lotId`, so the two outlets are asymmetric.
-- **Fix**: add optional `lotId`/`lot_id` to `sell_product`'s finished-good branch, resolve it against `state.inventory` filtered to `processed_*` product, refuse `NO_SUCH_LOT` for an unknown id and `UNIT_MISMATCH`/`VALIDATION_ERROR` for a wrong product/unit, and use it instead of the first-match fallback. Record the alias in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` and `COMMON_TOOL_ARG_KEYS` already carries `lotId`/`lot_id`.
-- **Positive regression**: a named fresh finished lot sells at the 1,500¢/kg register price.
-- **Negative regression**: an unknown or wrong-product lot id is refused with no inventory or cash change.
-- **Historical lead**: prior audit F-03 and prompt caveat CL-06 — confirmed still open.
-
-## F-05 (Low) — `UNKNOWN_ID` is ambiguous between line and lot
-
-- **Where**: `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:896` (unknown line) and `:899` (unknown lot) both return `UNKNOWN_ID`; the tool echoes both `lineId` and `lotId` in `data` (`:143-149`) but not which one failed.
-- **Why Low**: localized diagnostic drift; recovery is still possible by inspecting both ids, but the agent must guess.
-- **Fix**: split into `UNKNOWN_LINE` and `UNKNOWN_LOT` at `:896` and `:899` respectively, register both in `tool-codes.ts` `TOOL_RESULT_CODE_LITERALS`/`DOMAIN_REJECTION_CODES`, and echo the offending id plus `enablingTool: get_value_added_status` / `get_inventory`.
-- **Positive regression**: a bad lot id returns `UNKNOWN_LOT` naming only the lot.
-- **Negative regression**: a bad line id returns `UNKNOWN_LINE` naming only the line.
-- **Historical lead**: prior audit F-05 — confirmed still open.
+Resolved items from prior audits (CF1-CF5, PH-02/PH-04, CL-01/CL-02, expiry-alert wiring) are
+not re-reported as open.
 
 ---
 
-## Resolved since prior audit (do not re-report as open)
+## FRZ-01 — High — `processValueAddedBatch` drops the persisted `lineHighWater`
 
-Source-verified in the current tree:
+**Evidence (source-verified).**
+`buildProcessingLine` persists `lineHighWater: nextLineSequence`
+(`src/farmbench/engine/value-added-processing.ts:864`) so a decommissioned line can be rebuilt
+without reusing a retained structure id. `processValueAddedBatch`
+(`value-added-processing.ts:945`) rebuilds the `valueAdded` object as
+`{ lines, batches, batchSequence, processedDayKey, processedTodayKgByLine }` and never spreads
+`...valueAdded`, so `lineHighWater` is lost after the first batch.
 
-- **CF1** — repeat build returns `ALREADY_INSTALLED` before posting (`value-added-processing.ts:749-751`).
-- **CF2** — lien sale gate keys the resolved lot id (`market-channels.ts:818-825`; `markets.ts:208`).
-- **CF3** — repeat source-lineage consistency checks (`markets.ts:222-238`: `processedFromLotId` vs `originBatch.sourceLotId`).
-- **CF4** — status publishes `profiles: PROCESSING_LINES` (`tools/registry/value-added-processing.ts:241`).
-- **CF5** — spoilage posts one cash-neutral `losses`/`inventory` entry (`value-added-processing.ts:1233-1252`).
-- **PH-02/PH-04** — `postharvest.ts#postharvestProduceGrade` and `crop-quality.ts#harvestGradeForCrop` derive grade from lot/crop state, not a caller price argument.
-- **Pending-spoilage alert** — `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` drives `observe-alerts.ts#valueAddedAlerts` (`:2226,2241-2249`).
-- **CL-01/CL-02** — labour is `consumedKg × labourMinutesPerKg × 25` with no `/60` (`value-added-processing.ts:1019-1023`); finished goods are not capped at book value (`market-sale-paths.ts:556-559,694-695`).
-- **Remaining caveats from the prompt notes** — CL-04 (F-01), CL-05 (F-03), CL-06 (F-04) are confirmed open; economics were not runtime-probed.
+`decommissionProcessingLine` (`value-added-processing.ts:893`) keeps the structure row.
+Sequence: build `freezing` (`VAL-freezing-0-5-1`, `lineHighWater=1`) → process a batch (mark
+lost) → decommission → rebuild `freezing` the same day. `nextLineSequence` is
+`Math.max(0, 0) + 1 = 1`, so the new line id equals the retained structure id; the next
+`runTick` reaches `assertStructures` (`src/farmbench/engine/state/invariants.ts`) and throws
+on the duplicate structure id.
+
+**Fix.**
+Carry the high-water mark through `processValueAddedBatch`:
+`valueAdded: { ...valueAdded, lines: ..., batches: ..., batchSequence: sequence, processedDayKey: dayKey, processedTodayKgByLine: ... }`.
+Also add an assertion in `assertValueAddedState` that `lineHighWater` is at least the highest
+numeric suffix among live line ids.
+
+**Regression scenarios.**
+- Positive: build line on day 5 → process one batch → decommission → rebuild same day; new
+  id is `...-2`, `assertStateInvariants` passes, both structure rows exist.
+- Negative: a hand-built `valueAdded` object with `lineHighWater` below a live line suffix is
+  rejected by `assertValueAddedState`; a decommission-to-sell path still passes.
+
+---
+
+## FRZ-02 — Medium — finished-good grade haircut applies at `sell_direct` but not at `sell_product`
+
+**Evidence (source-verified).**
+`processValueAddedBatch` downgrades `finishedGrade` from the raw grade when
+`sourceGradeFactor < 1` (`value-added-processing.ts:1138-1145`). At `sell_direct`,
+`directSaleEffectiveGrade` → `finishedGoodSaleGrade` returns that grade and
+`qualityAdjustedPriceCents(channelPrice, grade)` applies the `GRADE_DISCOUNTS` haircut. At
+`sell_product`, `sellFinishedGoodLot` (`src/farmbench/tools/registry/markets.ts:170`) computes
+`const grade = flowerGood ? persistedFlowerSaleGrade(lot) : undefined;` and pays the flat
+register price for a non-flower finished good. The same frozen lot therefore pays 1,500¢/kg
+at `sell_product` and 1,125¢/kg (for grade `chilled`) at `sell_direct`.
+
+**Fix.**
+In `sellFinishedGoodLot` apply `qualityAdjustedPriceCents(registerPriceCentsPerKg, finishedGoodSaleGrade(lot))`
+for all finished goods (the `frozen: 0` register row leaves conforming lots at 1,500¢/kg and
+only haircuts downgraded lots), with one shared helper so both outlets use the same grade
+authority.
+
+**Regression scenarios.**
+- Positive: a conforming `frozen` lot sells at 1,500¢/kg through both outlets; a
+  `chilled` finished lot is haircut identically at both outlets.
+- Negative: a caller `grade` label still cannot upgrade the persisted lot grade.
+
+---
+
+## FRZ-03 — Medium — `process_value_added_batch` has no idempotency key
+
+**Evidence (source-verified).**
+The handler reads no `callId`/`batchKey`. The dispatcher builds its cache key as
+`native:<roundsUsed>:<contentHash>` when `callId` is absent
+(`src/farmbench/runner/dispatcher.ts:939-957`), so only an identical call in the same round is
+deduplicated. A retry in the next round on a partly consumed lot (e.g. 300 kg of a 400 kg
+lot) consumes the remaining 100 kg and mints a second `VAL-BATCH`/`VAL-LOT` pair with a second
+labour/energy ledger entry. (Matches the remaining caveat CL-05.)
+
+**Fix.**
+Add an optional idempotency argument (`batchId`/`callId`) to the tool and persist the used key
+on the batch or in a bounded applied-keys map in `ValueAddedState`; refuse or return the
+existing batch when the key repeats. Alternatively accept `lotId` + `packaged` + day as an
+implicit one-batch key for the line and return the existing batch on a repeat.
+
+**Regression scenarios.**
+- Positive: two identical calls with the same `callId` produce one batch and one ledger entry.
+- Negative: a new `callId` on the same partly consumed lot processes the remainder normally.
+
+---
+
+## FRZ-04 — Medium — `sell_product` cannot select or split a finished lot
+
+**Evidence (source-verified).**
+`sellFinishedGoodLot` (`markets.ts:170-210`) takes only `product` and `quantity`, and resolves
+`const lot = saleableLots.find(qty >= requested) ?? saleableLots[0] ?? lots[0]`. There is no
+lot selector; if no single lot covers the quantity it returns `INSUFFICIENT_INVENTORY` even
+when the total across lots is sufficient. An agent cannot target the oldest frozen lot, sell
+across lots, or avoid a lot that will spoil (CL-06).
+
+**Fix.**
+Add an optional `lotId` argument to `sell_product`, honouring it when supplied (exact-lot
+resolution with `NO_SUCH_LOT` on a miss), and fall back to deterministic oldest-first
+selection for unnamed calls. Reuse the same resolution in both outlets.
+
+**Regression scenarios.**
+- Positive: name the oldest of two `processed_freezing` lots and only that lot is consumed;
+  an unnamed call consumes the oldest saleable lot.
+- Negative: a named lot that is expired returns `EXPIRED_PRODUCT` while the other lot stays
+  sellable.
+
+---
+
+## FRZ-05 — Medium — a failed processing structure still processes at full capacity
+
+**Evidence (source-verified).**
+`processValueAddedBatch` resolves the line from `valueAdded.lines` and never reads
+`state.structures[].condition`; `struct-wear-night` lowers structure condition every 30 days
+and `STRUCTURE_FAILED_CONDITION_PCT` is imported but used only inside
+`finishedShelfLifeMultiplier`. By contrast `processHarvestLot` refuses `STRUCTURE_FAILED` when
+`lineStructure.condition <= 0`. A worn or event-damaged freezing structure keeps producing at
+the full 300 kg/day.
+
+**Fix.**
+Check the shared structure row in `processValueAddedBatch` (condition ≤ 0 →
+`STRUCTURE_FAILED` with `enablingTool: 'repair_structure'`), and optionally scale capacity by
+condition as the post-harvest path does.
+
+**Regression scenarios.**
+- Positive: a line whose structure condition is 0 returns `STRUCTURE_FAILED` with no batch
+  minted; repairing the structure restores production.
+- Negative: a healthy structure at condition 100 processes the full 300 kg/day.
+
+---
+
+## FRZ-06 — Medium — value-added deadline mirrors stay on the wall after a sale
+
+**Evidence (source-verified).**
+`recordNightNotice` (`value-added-processing.ts:353-393`) adds a `state.scheduled` row for
+`VALUE_ADDED_EXPIRY_DEADLINE` / `VALUE_ADDED_CURE_DEADLINE` / `VALUE_ADDED_BATCH_EXPIRED`.
+No sale or disposal path, and not `advanceProcessingNight`, removes that row, and
+`scheduledDeadline` (`observe-alerts.ts:736`) projects every scheduled row without checking
+whether the batch still exists. The wall shows an overdue deadline for a lot the agent has
+already sold (VA-05).
+
+**Fix.**
+Prune the mirror keyed by `NOTICE-VALUE-ADDED-` when the batch leaves `valueAdded.batches` (in
+the sale outlets, `disposeExpiredFinishedGood`, and `advanceProcessingNight`), or filter
+`state.scheduled` rows whose batch id no longer resolves inside `buildObservation`.
+
+**Regression scenarios.**
+- Positive: after a batch is sold, the next observation drops its deadline row.
+- Negative: a live batch inside the seven-day warning window still shows its deadline.
+
+---
+
+## FRZ-07 — Low — expiry-day disposal precondition and status flag disagree
+
+**Evidence (source-verified).**
+`finishedGoodSaleGate` returns `EXPIRED_PRODUCT` when `now >= expires`, and
+`get_value_added_status` computes `expired = ageDays >= effectiveDays` and reports
+`expectedRevenueCents: 0` / `spoilageSharePct: 60` on that day, but only sets
+`spoiled: true` / `enablingTool: dispose_expired_finished_good` when `batch.spoiled === true`.
+`disposeExpiredFinishedGood` (`value-added-processing.ts:1413`) returns `PRECONDITION_FAILED`
+until `batch.spoiled === true`, which is only written by the following Night.
+Separately, `valueAddedAlerts` reports `daysToExpiry === 0` with `enablingTool: sell_direct`,
+though the sale is already blocked.
+
+**Fix.**
+In `disposeExpiredFinishedGood` accept `now >= produced + effectiveShelfLifeDays` as the
+precondition (and still stamp `spoiled`), and in `valueAddedAlerts` / `get_value_added_status`
+select `dispose_expired_finished_good` when `daysToExpiry <= 0`.
+
+**Regression scenarios.**
+- Positive: on the expiry day, `get_value_added_status` reports `spoiled` and disposal
+  succeeds.
+- Negative: a batch one day inside its shelf life still returns `PRECONDITION_FAILED` on
+  disposal and remains sellable.
+
+---
+
+## FRZ-08 — Low — blocked finished-good sale points at the wrong recovery tool
+
+**Evidence (source-verified).**
+In `sell_direct` (`market-channels.ts:916-931`) an `EXPIRED_PRODUCT` block sets
+`enablingTool: 'get_food_safety_status'`; for other blocks it sets
+`process_value_added_batch`. In `settle_specialty_contract` it always sets
+`process_value_added_batch`. The recovery for an expired finished good is
+`dispose_expired_finished_good`.
+
+**Fix.**
+Map `EXPIRED_PRODUCT` → `dispose_expired_finished_good` in both outlets;
+`TRACEABILITY_INCOMPLETE` → `record_chain_audit`; `WITHDRAWAL_ACTIVE` → the existing
+withdrawal path.
+
+**Regression scenarios.**
+- Positive: selling an expired frozen lot returns `EXPIRED_PRODUCT` with
+  `enablingTool: dispose_expired_finished_good` at every outlet.
+- Negative: the returned tool is resolvable through the registry (`validateRegisteredToolReference`).
+
+---
+
+## FRZ-09 — Low — `quantity` is admitted but silently ignored by `process_value_added_batch`
+
+**Evidence (source-verified).**
+`COMMON_TOOL_ARG_KEYS` includes `quantity`/`quantityKg` (`input-schema-fallbacks.ts:1470`), so
+the generated provider schema for `process_value_added_batch` accepts them, while the handler
+reads only `lineId`/`lotId`/`packaged` and echoes only `grade`/price keys in `ignoredArgs`. The
+agent gets no indication that its quantity was discarded (the batch is capacity-clipped).
+
+**Fix.**
+Add `quantity`/`quantityKg` to the handler's `ignoredArgs` when supplied, or remove them from
+this tool's schema so the dispatcher rejects them with `unsupportedArgs`.
+
+**Regression scenarios.**
+- Positive: a call with `quantity: 10` returns `ignoredArgs: ['quantity']` and processes up to
+  the capacity cap.
+- Negative: a `quantity` key declared `honoured` in a registry test actually changes the
+  consumed kg.
+
+---
+
+## FRZ-10 — Low — `settle_specialty_contract` gates processed lots, then can never price them
+
+**Evidence (source-verified).**
+`markets-specialty.ts:1007` calls `finishedGoodSaleGate` for a `processed_*` lot, then
+`markets-specialty.ts:1346` computes `marketPrice(market, marketCrop(lot.productId)) ?? 0`
+which is 0 (there is no market price for `processed_*`), returning `INVALID_SALE`
+"no market price available". This path is effectively unreachable for a healthy processed lot
+and silently does nothing useful.
+
+**Fix.**
+Reject `processed_*` at the top of the specialty settlement with a specific
+`UNSUPPORTED_PRODUCT`/redirect to `sell_direct`/`sell_product`, or price it from
+`finishedGoodPriceCentsPerKg` if a specialty programme actually covers processed goods.
+
+**Regression scenarios.**
+- Positive: a processed lot passed to `settle_specialty_contract` returns a redirect or a
+  register-priced settlement.
+- Negative: an expired processed lot still returns `EXPIRED_PRODUCT` before any price work.
+
+---
+
+## FRZ-11 — Low — finished-good cold-storage shelf-life multiplier is unreachable
+
+**Evidence (source-verified).**
+`finishedShelfLifeMultiplier` (`value-added-processing.ts:614`) scales shelf life 1.5/1.2/0.75
+from a holding structure's `holdingTempC` when the lot has `storageStructureId`. No public tool
+assigns `storageStructureId` to a `processed_*` kg lot (grain/root storage reject those units;
+`hold_flowers` is ornamental-bunch only), so the multiplier is always 1 and only `packaged`
+(+7 days for 3¢/kg) changes effective life.
+
+**Fix.**
+Add a finished-good cold-storage placement route (e.g. `manage_storage action=hold_finished_good`) that
+writes `storageStructureId` within a cooler's capacity, and expose the enabling tool from
+`get_value_added_status`.
+
+**Regression scenarios.**
+- Positive: a frozen lot placed in a working cooler reports 1.5× `effectiveShelfLifeDays`.
+- Negative: with no cooler, the multiplier stays 1.0.
+
+---
+
+## FRZ-12 — Low (adjacent) — post-harvest line id reuse on decommission/rebuild
+
+**Evidence (source-verified).**
+`buildPostharvestLine` (`postharvest.ts:368`) derives `POST-<yearIndex>-<n>` from live lines
+only (no persisted high-water mark), while `decommissionPostharvestLine` retains the shared
+structure row. Decommission then rebuild the same kind in the same year reuses the id
+(`POST-0-1`) → duplicate structure id → `assertStructures` throws on the next tick. Because the
+post-harvest line is the feeder surface for the freezing batch (stage 6), this can strand the
+quality-upgrade step.
+
+**Fix.**
+Mirror `ValueAddedState.lineHighWater` in `PostharvestState`, write it in
+`buildPostharvestLine`, use it as the allocator floor, and validate it in
+`assertPostharvestState`.
+
+**Regression scenarios.**
+- Positive: decommission `wash_pack` then rebuild it the same year yields a new id and two
+  distinct structure rows; the next tick passes.
+- Negative: a duplicate post-harvest line kind still returns `ALREADY_INSTALLED`.
+
+---
+
+## FRZ-13 — Low — freezing-line register margin is very large relative to other lines
+
+**Evidence (source-derived arithmetic).**
+At `salePriceCentsPerKg = 1,500`, yield 0.97, labour 150¢/kg and energy 480¢/kg, contribution
+is ≈ 798.5¢ per kg raw input (≈ 56.7 % of revenue) and payback is ≈ 23 days at the 300 kg/day
+cap (see [stage-09-profit.md](stage-09-profit.md)). By contrast canning contributes ≈ 420¢/kg
+raw. This is a calibration question rather than a correctness bug; it is reported because it
+may economically dominate other enterprises.
+
+**Fix.**
+Recalibrate `PROCESSING_LINES.freezing.salePriceCentsPerKg` (or energy/labour) so the
+per-unit contribution is comparable with sibling lines, and add a calibration test that
+asserts a bounded contribution margin per line.
+
+**Regression scenarios.**
+- Positive: a unit test walks every `PROCESSING_LINES` entry against its raw input and
+  asserts the contribution ratio stays within a published band.
+- Negative: a price change that pushes the margin outside the band fails the test.

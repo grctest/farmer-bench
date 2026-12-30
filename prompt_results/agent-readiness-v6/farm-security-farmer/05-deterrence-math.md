@@ -1,34 +1,58 @@
-# Stage 5 — Deterrence math
+# 05 — Deterrence math
 
-**Stage verdict: Partially functional.** `theftDeterrenceFactor` is a single live authority that folds in serviced, powered cameras, live control coverage × condition, power availability, patrol recency and perimeter exposure, then clamps to `[0.05, 1]`. The control-condition term has no writer, the site argument is not used by the only settlement caller, and duplicate controls across sites can pin the factor at the floor.
+Goal: verify `theftDeterrenceFactor` combines serviced/powered cameras, control condition/persistence, power availability and patrol recency exactly once, with a floor and outage behaviour.
+
+**Stage verdict: Functional as written (source-verified); the floor and outage rules are correct. Two inputs are effectively constant/global (FS-6, FS-4).**
+
+## Single authority
+
+`src/farmbench/engine/farm-security.ts#theftDeterrenceBreakdown` (line 505) is the one computation; `theftDeterrenceFactor` (line 561) returns `.factor` from it. Callers: `transfers-night.ts#theftNight` (loss), `securityStatusView` (status), `observe-views.ts` perimeter, `operations.ts` `get_automation_status`.
+
+```
+cameraShare  = installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE (0.25) : 1
+controlShare = Π over controls where live:
+                 (1 - coverage * conditionPct/100)
+patrolShare  = fresh patrol within 0..7 days ? 0.9 : 1
+exposureShare = min(2, Π over {fence,gate} (1 + uplift * (1 - infrastructureKindFactor)))
+rawFactor    = round(cameraShare * controlShare * patrolShare * exposureShare, 3)
+factor       = clamp(rawFactor, 0.05, 1)
+```
+
+- `installedSecurityCameras` (`automation-assets.ts:354`) counts `kind === 'security_camera'` assets with `conditionPct > 0` **and `powerAvailable(state)`**.
+- `powerAvailable` (`power-system.ts:268`): true when no power seam, `gridUp`, or a usable generator whose de-rated kW covers installed automation load.
+- Control liveness (`farm-security.ts:515-529`): skip when `profile === undefined`, `elapsed < 0`, `elapsed > persistenceDays` (365), `conditionPct <= 0`, or `powerRequired && !powerAvailable(state)`.
+- Patrol liveness: `0 <= now - stamp <= 7`, where `now = yearIndex*365 + day`.
+- `theftExposureFactor` (`farm-security.ts:101`) is capped at 2 and applies `1 + 0.35` per failed fence and `1 + 0.2` per failed gate scaled by (1 - condition factor).
+
+## Each term applied exactly once
+
+| Term | Where applied | Duplicated? |
+|---|---|---|
+| camera | `cameraShare` (one term) | no |
+| controls | multiplicative loop (once per control) | no |
+| patrol | `patrolShare` (one term, 0.9) | no |
+| exposure | `exposureShare` (one term) | no |
+| floor/rounding | once after the product | no |
+
+`securityControlView.powered` and `securityStatusView.powered` expose the same `powerAvailable` read, so status and settlement agree.
+
+## Floor and outage behaviour
+
+- **Floor:** `Math.max(0.05, Math.min(1, rawFactor))`; `floorApplied` is reported. Reachable: full controls at one site + camera + fresh patrol gives `0.25 * (0.8*0.72*0.88*0.78) * 0.9 = 0.0889`; stacking controls across multiple sites (allowed because controls from all sites sum, see FS-4) can push `rawFactor` below 0.05 and hit the floor (e.g. 3 sites ≈ 0.0139 → 0.05).
+- **Outage:** a powered control or camera stops contributing while `!powerAvailable`; unpowered `lock`/`gps_tracker` keep contributing. When power returns the term re-enters automatically (recomputed every read/settlement). There is no separate "power needed at install" beyond the install-time check; both gates exist.
+- **Persistence/condition:** persistence (365-day elapsed) is live; **condition is dead** — no code path writes `conditionPct` after install (FS-6).
+- **Exposure on failure:** a failed fence/gate raises the factor up to the 2× cap; `securityAlerts` and the gate card read the same `theftUpliftForKind`, so disclosure matches settlement.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| One authority combines camera, controls, patrol and exposure exactly once | `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor` (lines ~481–523) | source-verified | pass |
-| Camera share applies only to a serviced, powered camera | `#theftDeterrenceFactor` line ~485 `installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE(0.25) : 1`; `src/farmbench/engine/automation-assets.ts#installedSecurityCameras` filters `conditionPct > 0 && powerAvailable(state)` | source-verified | pass |
-| Control coverage × condition, with persistence and power re-check | lines ~488–504; skip when elapsed <0 or > `persistenceDays` or `conditionPct <= 0`; skip powered controls when `!powerAvailable(state)` | source-verified | pass |
-| Power outage behavior | `src/farmbench/engine/power-system.ts#powerAvailable` — no seam ⇒ true; grid up ⇒ true; otherwise generator usable and capacity ≥ installed load | source-verified | pass |
-| Patrol recency applied once, 7-day window | lines ~505–520 (`patrolFresh`, `×0.9`); site form uses `patrols[siteId]`, no-site form uses farm-wide stamp | source-verified | pass, but settlement uses the no-site form (FS-4) |
-| Perimeter exposure capped at 2× | `#theftExposureFactor` (`fence 0.35`, `gate 0.2`, round to 3 decimals, `Math.min(2, factor)`) | source-verified | pass |
-| Floor and clamp | line ~522 `Math.max(0.05, Math.min(1, Math.round(factor*1000)/1000))` | source-verified | pass |
-| Condition term has a live writer | `conditionPct` written only at install (100); no Night decay or service action | source-verified | **fail — SEC-CONDITION-INERT** |
-| Site argument reaches settlement | `theftNight` calls `theftDeterrenceFactor(next)` without `siteId` | source-verified | **fail — FS-4** |
-| Marginal control keeps value near the floor | 12 same-kind controls across sites can drive the product below 0.05 and clamp | source-verified | **fail — SEC-STACK-FLOOR** |
+| Gate | Result | Detail |
+|---|---|---|
+| Exposed | n/a (helper) | exposed via `theftDeterrenceFactors` on `get_security_status` and observation |
+| Reachable | n/a | pure function of persisted state |
+| Executed | pass | consumed by `theftNight` and status |
+| Effective | pass as arithmetic; partial inputs | camera/power/patrol live; condition constant (FS-6); all-site aggregation (FS-4) |
+| Observable | pass | breakdown publishes each share and `floorApplied` |
+| Settled/durable | pass | pure recomputation from persisted state each read |
+| Repeatable | pass | deterministic |
 
-## Complete trace
-
-- **Public tool / action and exact schema.** There is no public "compute deterrence" action; the factor is exposed read-only by `get_security_status` (`securityStatusView.theftDeterrenceFactor`) and by the `get_observation` perimeter view. **source-verified.**
-- **Registration and availability predicate.** `get_security_status` is registered once at order 96.5, phase `*`, readOnly; no state gate. **source-verified.**
-- **Handler.** `securityStatusView(state, siteId?)` calls `theftDeterrenceFactor(state, siteId)`; the site argument is therefore reachable *only* from this read tool (and its exported schema omits the site key — see stage 1). **source-verified.**
-- **Engine mutation.** None — the factor is a pure function of persisted state. Its inputs are mutated by `installSecurityControl`, `runSecurityPatrol`, `buyAutomationAsset`/`useAutomationAsset`/`serviceAutomationAsset`, `reportGridOutage`/`advancePowerNight`/`installGenerator` and infrastructure failure/repair. **source-verified.**
-- **Scheduler / Night caller.** `src/farmbench/engine/finance/transfers-night.ts#theftNight` calls `#theftDeterrenceFactor(next)` once per qualifying theft event; the call is inside `createFinanceSystem`'s fixed Night order (after `patronageNight`, before `grantReceiptsNight`, `finance-system.ts` line ~173). `activeHazardCount`/`compoundLossFactor` (`events.ts#1397/#1428`) have a live caller in `agronomy.ts#1620` but are **not** consumed by theft settlement. **source-verified.**
-- **Persisted state and invariants.** Inputs live on `state.extendedSystems.security`, `.automationAssets`, `.power`, `.infrastructure`; `assertSecurityState`, `assertAdvancedSystemsState` and `assertPowerAvailabilityParity` validate their seams. **source-verified.**
-- **Observation / alert.** `securityStatusView` publishes the exact factor and the exposure factor; the perimeter gate card publishes per-kind uplift percentages. **source-verified.**
-- **Ledger / NAV settlement.** The factor is applied once to the raw severity loss in `theftNight` (stage 6); no other settlement path multiplies by it. **source-verified.**
-- **Exact source symbols.** `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor`, `#CAMERA_LOSS_SHARE`, `#theftExposureFactor`, `#theftUpliftForKind`, `#SECURITY_CONTROLS`; `src/farmbench/engine/automation-assets.ts#installedSecurityCameras`; `src/farmbench/engine/power-system.ts#powerAvailable`; `src/farmbench/engine/finance/transfers-night.ts#theftNight`; `src/farmbench/engine/events.ts#activeHazardCount`, `#compoundLossFactor`.
-
-## Arithmetic note (source-derived, seed-independent)
-
-With one camera and all four controls at condition 100 plus a fresh patrol: `0.25 × 0.8 × 0.72 × 0.88 × 0.78 × 0.9 ≈ 0.089`. The floor 0.05 is not reachable with one of each; it is reachable by repeating a kind across sites (e.g. twelve lighting controls: `0.8^12 × 0.9 ≈ 0.062`, and `× 0.25` with a camera clamps to 0.05). This is **source-derived arithmetic**, not a runtime probe.
+Evidence class: **source-verified**.

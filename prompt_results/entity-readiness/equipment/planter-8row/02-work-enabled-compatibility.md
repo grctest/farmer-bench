@@ -1,32 +1,69 @@
-# Stage 2 — Work enabled and compatibility (`planter_8row`)
+# Stage 2 — Work enabled and compatibility
 
-**Stage verdict: Fully functional.**
+**Stage verdict: Fully functional** (source-verified).
 
-## Complete trace
-
-| Layer | What the source does | Exact symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `configure_machine` registers attachment/option fitting; `plant_field` (order 11) creates a plant order; `activate_work_order` binds resources; `get_machinery_status` publishes attachments/options. Exactly one `plant_field` entry; `TOOL_BY_NAME` rejects duplicates. | `src/farmbench/tools/registry/machinery-configure.ts`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry.ts#TOOL_BY_NAME` | source-verified |
-| Reachable | Machinery tools are phase `M/A/E` or `*`; `plant_field` is phase `*`; binding requires a free capable machine/operator or the order queues with `activate_work_order`. | `src/farmbench/tools/registry.ts#availableToolsForState`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified |
-| Executed | `checkMachineConfigure` refuses an underpowered tractor with `IMPLEMENT_INCOMPATIBLE` and a reason naming required vs offered hp; refuses an implement whose capabilities omit the operation; charges `ATTACH_SWITCH_HOURS = 0.5` on attach change and `SWITCH_TRAVEL_KMH = 8`. `resolveFleetBinding` requires an owned fleet record and refuses out-of-service/grounded/laid-up/undelivered/overdue-service units. | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (lines 913–980), `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`; `src/farmbench/tools/registry/machinery-configure.ts#resolveFleetBinding` (call site) | source-verified |
-| Effective | `machineCapabilityVerdict` — the one verdict shared by activation and dispatch — enforces out-of-service/grounded/laid-up/lease-expired/undelivered/due-service, attachment capability, attachment hp floor (75), and crop scope for scoped planters. A bare tractor cannot execute `plant` (generic `NO_CAPABLE_EQUIPMENT` check). | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (lines 764–828, 1031–1059); `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
-| Observable | Refusals name `enablingTool: 'configure_machine'`, `'buy_machine'`, `'repair_machine'`; `get_action_capacity` reports governing constraint (implement/tractor/crop-scope/fuel-buffer/crew/machine). | `src/farmbench/engine/scheduler/capacity.ts#capacityTruthView`; `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified |
-| Settled | Switch time charged to the bound active order; no cash posted by configure. Factory options priced at buy/lease time through `factoryOptionsAdjustments` and stamped on `configure`. | `src/farmbench/tools/registry/machinery.ts#buy_machine`, `#lease_machine`; `src/farmbench/engine/machinery.ts#factoryOptionsAdjustments` | source-verified |
-| Durable | Pairing and options persisted on `MachineState.configure`; invariants sweep bound machine/operator ids. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/land-state.ts#MachineState` | source-verified |
+A `plant` work order binds a tractor (power unit) plus the planter as the
+tractor-mounted implement, requires an operator and seed, enforces the 75 hp
+floor, charges 0.5 h attachment-switch time, and cannot be worked by a bare
+implement or a bare tractor.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| `checkMachineConfigure` enforces 75 hp floor and rejects underpowered tractor with specific code | `machinery.ts#checkMachineConfigure` | source-verified | Pass (`IMPLEMENT_INCOMPATIBLE` + reason) |
-| Attachment/switch time 0.5 h charged | `machinery.ts#ATTACH_SWITCH_HOURS`, configure handler | source-verified | Pass |
-| No second shadow `plant` registration | `TOOL_BY_NAME` duplicate throw; one `plant_field` entry | source-verified | Pass |
-| Implement cannot work unattached / without seed | `machineCapabilityVerdict`; seed gate in scheduler | source-verified | Pass |
-| Factory options real and `plant`-gated | `MACHINE_FACTORY_OPTIONS` (`requiresCapability: 'plant'`), `#factoryOptionCapabilityMismatch` | source-verified | Pass |
+| `plant` operation capability on the planter | `equipment.json` `capabilities: ["plant"]` | source-verified | Pass |
+| 75 hp floor enforced | `machinery.ts#checkMachineConfigure` (line 894) | source-verified | Pass |
+| specific underpowered rejection code | `IMPLEMENT_INCOMPATIBLE` with hp reason | source-verified | Pass |
+| activation also enforces hp | `scheduler/machine-capability.ts#machineCapabilityVerdict` (line 835) | source-verified | Pass |
+| planter cannot self-power (`mount: tractor`, `required_power_hp`) | `machineCapabilityVerdict` (line 640) | source-verified | Pass |
+| implement must carry `plant` capability | `machineCapabilityVerdict` (line 928) | source-verified | Pass |
+| attach/switch time 0.5 h charged | `machinery.ts#ATTACH_SWITCH_HOURS`; `checkMachineConfigure`; `configure_machine` handler; activation binding `switchHoursPending` | source-verified | Pass |
+| `machineryToolEntries` exposes configure/buy/lease/work-order flow | `registry/machinery.ts` (configure, buy, lease), `registry-work-orders.ts` | source-verified | Pass |
+| no second `plant` registration (tools) | single `plant_field` tool; placeholder excluded | source-verified | Pass |
+| seed required for plant | `requireSeedInventoryForPlantOrder` (`cropId`, `seedUnits`; `INSUFFICIENT_INVENTORY`) | source-verified | Pass |
+| operator required at activation | `scheduler/index.ts` operator selection + `activation` `OPERATOR_BUSY` gates | source-verified | Pass |
+| single-capability attachment may be configured pre-order | `configure_machine` description + handler | source-verified | Pass |
 
-## Stage findings
+## Complete trace
 
-- No Critical/High/Medium/Low defect specific to compatibility. The only related open item — bound planter condition not scaling plant acres — is tracked as **PL8-IMPL-WEIGHT-RATE (Medium)** in stage 6, because the defect is in work-rate settlement, not in binding.
-- `no_till_coulter` is not a gate for planting no-till ground (only `till`/`plow` are forbidden on no-till fields); the prior PL8-OPTION-ONLY claim is not reproduced (see *Resolved since prior audit*).
+- **Public tools / schemas:** `configure_machine` (attach implement / options),
+  `plant_field` (registry-work-order-planting → `createOperationWorkOrder`),
+  `start_work_order` / `activate_work_order` (bind machine + operator),
+  `get_machinery_status`.
+- **Registration / availability:** `configure_machine` is
+  `configureMachineToolEntry` in `machineryToolEntries`; `plant_field` is
+  registered in the field-work registry; both phase-gated `M/A/E`.
+- **Handler:** `plant_field` → `createPlantingWorkOrder` (or zoned variant) →
+  `createOperationWorkOrder` builds the order, sets `plan.areaRateAcH` from the
+  planter catalog row, resolves `configuredAttachmentId` only at activation
+  (`registry-work-order-activation.ts#resolveMachineBinding`: explicit
+  `attachmentId` or the tractor's stamped attachment with `mount: tractor` and
+  matching capability). `maybeActivateCropWorkOrder` activates or queues.
+- **Engine mutation:** order created (`status` active/queued, `acres`, `plan`,
+  `effectData.kind='plant_crop'`, seed settlement fields). Activation stamps
+  `configuredAttachmentId` and `powerUnitId` on the order and the machine's
+  `attachmentId`, and adds `switchHoursPending` + `switchKm` (0.5 h × 8 kph
+  default). `checkMachineConfigure` rejects underpowered/mismatched attachments
+  before any stamp.
+- **Scheduler / Night:** `machineCapabilityVerdict` re-validates each tick
+  (grounded, out-of-service, laid up, not delivered, service overdue, fuel,
+  implement capability, 75 hp). `advanceWorkOrder` consumes
+  `switchHoursPending` first.
+- **Persisted state:** `workOrders[].configuredAttachmentId`,
+  `powerUnitId`, `switchHoursPending`, `totalDistanceKm`,
+  `remainingDistanceKm`; `machinery.machines[].attachmentId`,
+  `configure.attachmentId`, `configure.installedOptions`,
+  `configure.implementWeightKg`.
+- **Observation / alert:** `get_work_order_resume` / `get_machinery_status`
+  expose the binding; `IMPLEMENT_INCOMPATIBLE` (and `MACHINE_*` codes) emitted
+  as effects.
+- **Ledger / NAV:** no cash for attachment; option purchase price folds into the
+  purchase cost/lease payment; 0.5 h operator time is charged through the work
+  order.
+- **Invariants:** `assertStateInvariants` validates configured attachment ids
+  (`invariants-foundation.ts` bounded ids).
 
-Runtime behavior not re-probed.
+## Findings
+
+- F-10 (Low): the activation hp-mismatch `IMPLEMENT_INCOMPATIBLE` payload has
+  no `enablingTool` (the configure-machine path does carry the remedy).

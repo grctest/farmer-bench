@@ -26,7 +26,6 @@ import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
 import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
 import { addInfoDays, compareInfoDates } from './info-state.ts';
 import { landEnterpriseNavBucket } from './land-enterprises.ts';
-import { effectiveDrainageCoefficientMmPerDay } from './tile-drainage.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
@@ -56,6 +55,7 @@ import {
   manureFacilityNavValueCents,
 } from './scoring-nav-helpers.ts';
 import type { FarmState } from './state/types.ts';
+import { tileInstallationCostCents } from './tile-drainage.ts';
 import {
   cleanAuditCreditCents,
   verificationFieldsFor,
@@ -438,7 +438,7 @@ const SOIL_K_REFERENCE_KG_HA = 200;
 /** Neighbour standing at which the conduct adjustment is neutral. */
 const NEUTRAL_STANDING_POINTS = 50;
 /** Book cents per neighbour standing point away from neutral. */
-const STANDING_CENTS_PER_POINT = 400;
+export const STANDING_CENTS_PER_POINT = 400;
 /** Book basis for valuing a colony's stored honey grade relative to grade A. */
 const HONEY_GRADE_BOOK_CENTS = 20_000;
 
@@ -819,7 +819,7 @@ function refusedLotNavHaircutCents(state: FarmState): number {
   return haircut;
 }
 
-/** Condition- and effective-coefficient-priced residue of installed tile drainage. */
+/** Condition- and blowout-priced residue of installed tile drainage. */
 function fieldTileValueCents(state: FarmState): number {
   let total = 0;
   for (const field of state.fields) {
@@ -828,17 +828,9 @@ function fieldTileValueCents(state: FarmState): number {
     const design = drainage.tile.drainageCoefficientMmPerDay;
     if (!Number.isFinite(design) || design <= 0) continue;
     const condition = Math.max(0, Math.min(1, drainage.tileCondition ?? 1));
-    const effective = Math.max(
-      0,
-      Math.min(design, effectiveDrainageCoefficientMmPerDay(drainage)),
-    );
-    const ratio = effective / design;
-    total += Math.round(
-      drainage.tile.installCostCentsPerAcre *
-        drainage.acres *
-        condition *
-        ratio,
-    );
+    const blowout = drainage.tileBlowout === true ? 0.15 : 1;
+    const basis = tileInstallationCostCents(drainage.acres, drainage.tile);
+    total += Math.round(basis * condition * blowout);
   }
   return total;
 }

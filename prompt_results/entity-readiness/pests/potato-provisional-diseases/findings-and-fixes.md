@@ -1,48 +1,171 @@
-# Findings and fixes — `potato_pvy` / `potato_blackleg`
+# Findings and fixes — potato PVY and blackleg (provisional)
 
-Evidence class for every row: **source-verified** from current `src/` unless noted.
-Severity rubric: Critical (core-loop blocker / state corruption / harness crash /
-money mint), High (advertised capability dead, materially misleading, economically
-exploitable or major compliance gap), Medium (partial mechanic, hidden state or
-material agent friction), Low (localized schema/document/helper drift).
+Re-derived from the current tree on 2026-12-29. Evidence class for every finding is
+`source-verified` unless marked otherwise. No runtime probe was executed.
 
-| ID | Severity | Finding (exact source) | Exact fix | Positive / negative regression |
-|----|----------|------------------------|-----------|--------------------------------|
-| PP-01 | High | `potato_blackleg` is **unreachable**. `pests.ts#profileForCropState` (517–564) breaks same-guild ties by insertion order (`pressure > chosenPressure`, strict) over `Object.values(PEST_PROFILES)`. `potato_late_blight` (427) precedes `potato_pvy` (445) precedes `potato_blackleg` (460), and all three share the single scalar `components.disease`. At `vegetative`/`flowering`/`grain_fill` late blight wins; at `emergence` late blight is stage-filtered and PVY wins. No public tool argument selects a profile id (grep of `src/farmbench/tools` finds no pest `profileId`/`settledProfileId` argument), and production never writes `settledPestProfileId = 'potato_blackleg'`. Committed-artifact corroboration: `tests/unit/engine/finaleng-pest-economics.test.ts:49-69` asserts potato→late_blight and emergence→PVY only. | In `src/farmbench/engine/pests.ts#profileForCropState`, replace the insertion-order tie-break with an explicit, documented per-profile pressure (make `components` a `Record<pestId, number>` or add a `profileId` seed to `PestPressure`); alternatively give blackleg a distinct susceptible stage so it can win a tie. Update every caller that passes a scalar guild pressure (`agronomy.ts:1666`, `field-work-advisory.ts:97`, `field-work-resistance.ts:84,155`, `crop-zones.ts:1918`, `crop-completion-harvest.ts:1198,1348`, `observe-alerts.ts:3979`, `info-economy.ts:729`). | Positive: a emergence-stage potato field with blackleg-dominant seeded pressure resolves `profileForCropState(...)?.id === 'potato_blackleg'` and the scouting card names blackleg. Negative: a vegetative-stage potato field with equal disease pressure still resolves `potato_late_blight`, and a soybean/corn field never resolves either potato id. |
-| PP-02 | High | **No live pressure/quality channel for either profile.** `advancePestPressure` (`pests.ts:87-116`) is profile-agnostic seeded drift (`agronomy.ts#pestPressureComponents:889-997`), so PVY's 420 DD and blackleg's 360 DD/14 h never enter it. `crop-zones.ts:1915-1946` calls `profileForCropState(...)` **without** `includeProvisional`: at `vegetative`/`flowering`/`grain_fill` it picks late blight; at `emergence` it returns `undefined` → `infectionPressure = 0`. `agronomy.ts#fieldPestQuality:1064-1107` floors quality with `pestQualityFloor(selectedProfile, ...)` where `selectedProfile` is the late-blight settled profile (`agronomy.ts:1663-1678,1752`), i.e. 0.5 max loss, not 0.30/0.28. Source comment at `pests.ts:442-444` explicitly disclaims the persisted channel. | Thread the chosen provisional profile into the live path: pass `includeProvisional: true` plus a state-derived `persistedProfileId` at `crop-zones.ts:1918`, add per-profile degree-day/leaf-wetness terms to `agronomy.ts#pestPressureComponents` (currently only profile-agnostic growth), and make `fieldPestQuality` take the profile actually settled for the field. Add the new pressure band to `src/farmbench/engine/state/types.ts#FieldCropQuality` and `assertStateInvariants`. | Positive: a seeded emergence potato field with PVY-favouring weather and no spray persists a `potato_pvy` pressure component above zero, and `fieldPestQuality` falls below the no-pest quality. Negative: a non-host crop, or a potato field outside `susceptibleStages`, returns zero for that profile and does not change quality. |
-| PP-03 | High | **No settlement consequence.** Potato harvest uses `potatoBlightPressure` → `potatoBlightProtectantWindow` → `potatoBlightTimingAdjustment` (`crop-completion-harvest.ts:1106-1122,1165-1188`); `blightPressure` is read from `field.cropQuality.blightPressure` stamped by `potatoBlightPressure` in `agronomy.ts:1541-1552,1567-1570`. `settledPestProfileId` is stamped only from `profileForCropState` (no `includeProvisional`), so it is always `potato_late_blight` for potato (`agronomy.ts:2067-2078`). `pestSettlementEconomics`/`pestSettledValueFactor` (`crop-completion-harvest.ts:1348-1398`) therefore price late blight, and even then `pestValueFactor` is forced to `1` for any disease profile (1358–1366); the computed `pestEconomics` is only stamped on the lot (1580). `sclerotiniaHarvestSettlement` is hard-wired to `dry_bean_sclerotinia` (`crop-completion-harvest.ts:328-332`) and reachable only in the dry-bean/sunflower branch (1214–1223). | Add a potato disease settlement branch that reads the persisted per-profile pressure from PP-02, resolves it with `profileForCropState(..., { includeProvisional: true, persistedProfileId })`, and folds `pestSettledValueFactor`/`pestSettlementEconomics` into `settledValueFactor` (and every sale outlet that reads the lot) for these profiles as well as weeds/insects. Remove or qualify the `kind === 'disease'` short-circuit at 1360. | Positive: a lot harvested from a PVY-pressured, unsprayed potato field has a lower `valueCentsPerUnit` and `pestEconomics.profileId === 'potato_pvy'`. Negative: a late-blotched-but-PVY-free field settles only the blight factor; a soybean lot never picks a potato id. |
-| PP-04 | Medium | **Beneficial/wildlife recovery is inert for these diseases.** `beneficials.ts#BENEFICIAL_PROFILES` (21–54) targets only `soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite`; `beneficialTargetsCrop` (315–322) intersects with `cropRelevantPestIds('potato')` = late_blight/PVY/blackleg → false, so `release_beneficials` refuses before any ledger write. `beneficialSuppression` (356–378) returns `1` for either potato disease id. The live `cropRelevantBeneficialSuppression` caller in `agronomy.ts#fieldPestSuppression:844-856` therefore cannot fire. `wildlife.ts#WILDLIFE_PROFILES` (32–84) lists no potato, so `wildlifeFieldFactor` returns 1 for potato. | Add at least one beneficial profile with `targetPestIds` including `potato_pvy` and `potato_blackleg` (published efficacy/cost/persistence), matching `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` rows and a `beneficial:<id>` input product; or stop advertising a beneficial-release enabling tool for potato disease observations. | Positive: a paid beneficial release on a PVY-pressured potato field succeeds, appears in `activeBeneficialReleaseView`, and `cropRelevantBeneficialSuppression(field,'potato',clock,['potato_pvy'])` < 1 lowers persisted loss. Negative: the same release on soybean returns `INCOMPATIBLE_BENEFICIAL` with no cash movement; an expired release returns suppression 1. |
-| PP-05 | Medium | **Stage-window and threshold alerts name late blight only.** `pests.ts#CROP_SPRAY_WINDOWS` (1351–1383) has one potato rule, `profileId: 'potato_late_blight'`, `actionPressure: 0.3`; `cropSprayWindowAlert` (1395–1457) publishes that rule's name and 4,200¢/acre. `pests.ts#pestObservationAlerts` (735–800) calls `profileForCropState` without `includeProvisional` → late blight for potato, so the `spray_field` alert never names PVY or blackleg. Advisory disclosure does surface PVY at emergence (`observe-alerts.ts:3979-4004`) but blackleg never appears. | Add `potato_pvy` and `potato_blackleg` window rules (or a per-profile rule list) to `CROP_SPRAY_WINDOWS` keyed by `profileId`, and make `pestObservationAlerts` resolve with `includeProvisional: true` plus the persisted profile id so the alert names the profile that actually settled. | Positive: an emergence-stage PVY read produces an alert whose `profileId` is `potato_pvy` and whose window/deadline/cost match PVY's profile. Negative: a non-host field produces no such alert, and a late-blight-dominant potato field still emits the existing blight window. |
-| PP-06 | Medium | **Wrong treatment economics reach the ledger.** `agronomy.ts#weedCompletionCharges:776-839` prices a disease-guild spray through `treatmentProfileForGuild` (`pests.ts:586-618`) using `settledProfileId` from `field.cropQuality`, which for potato is always late blight → `pestTreatmentChargeCents` charges 4,200¢/acre, never PVY's 3,800 or blackleg's 3,200. The 3,800/3,200 figures live only in advisory `pestTreatmentDecision`. (`pestTreatmentDecision`/`pestLossBand` also accept caller overrides — see PP-07.) | Once PP-02/PP-03 persist the settled provisional id, `treatmentProfileForGuild` will honour it for the same guild (`pests.ts:596-602`) and charge 3,800/3,200¢/acre. Add a regression asserting the charged ledger line equals the settled profile's `treatmentCostCentsPerAcre`. | Positive: a completed fungicide spray on a PVY-settled field posts exactly `3800 × acres` cents. Negative: a spray on a late-blight-settled field posts `4200 × acres`; a weed spray never uses a disease profile's price. |
-| PP-07 | Low | **Caller-forged advisory economics.** `pests.ts#pestTreatmentDecision:1065-1121` accepts `treatmentCostCentsPerAcre` and `efficacy` overrides (1083–1090); `pestLossBand:1234-1286` likewise accepts both (1251–1258). Callers (`field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts:785`) do not currently supply them, so no live forgery exists, but the surface permits an agent to compute a flattering threshold/`netBenefit` with no settlement backing. | Either drop the override parameters or require them to be derived from a state-resolved profile and mark the result `advisoryOnly: true` with a `costSource: 'profile' | 'caller'` disclosure; keep settlement on `pestSettlementEconomics` only. | Positive: an advisory read with profile id `potato_pvy` reports `treatmentCostCentsPerAcre === 3800` from state. Negative: a supplied override of `1` cent is rejected or visibly labelled `costSource: 'caller'`, and no ledger line changes. |
-| PP-08 | Low | **Provisional provenance only partly visible.** The profiles carry `provisional: true` (`pests.ts:458,474`), and `observe-alerts.ts#pestProfileDisclosure:2040-2049` labels them on one observation seam (3999). But neither id appears in `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` nor `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` (source-wide grep finds the ids only in `pests.ts` and this prompt/report folder), and the persisted scouting `treatment` block (`field-work.ts:932-940`) stores `profileId` without a `provisional`/label field, although `pestEpidemiologyAdvice` returns `advisoryOnly: true` (267). | Add `potato_pvy` and `potato_blackleg` rows to `PROVISIONAL_REGISTER`/`SOURCE_REGISTER` with owner/issue/source, and include `...pestProfileDisclosure(profile)` in the `treatment` object written by `field-work.ts:932-940`. | Positive: every surface that shows `profileId: potato_pvy` also shows `provisional: true` and the provisional label. Negative: a calibrated profile shows `provisional: false` and no label row is required. |
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash or money mint) ·
+**High** (advertised capability dead, materially misleading, economically exploitable or major
+compliance gap) · **Medium** (partial mechanic, hidden state or material agent friction) ·
+**Low** (localized schema/document/helper drift).
 
-## Resolved since prior audit
+## Open findings
 
-The prior report in this folder (historical lead, **Partially functional**, three
-findings PP-01/02/03 about "no calibration", "no persisted pressure channel",
-"degree-day band advisory-only") did not resolve any current defect; its PP-02
-is re-derived here at higher severity and with a precise mechanism (PP-02/PP-03
-above). The following items from the prompt's post-remediation notes are
-**resolved in current source and are not re-reported as open**:
+### F-01 — Critical — No live settlement path: provisional PVY/blackleg pressure never reaches potato state
 
-- **Advisory-only premise is stale.** `pestSettlementEconomics` (`pests.ts:820-847`)
-  is live at `crop-completion-harvest.ts:1389-1398`, `pestObservationAlerts`
-  (`pests.ts:735-800`) is published at `observe-views.ts:5077`, and
-  `agronomy.ts#fieldMoaResistance:623+` compounds through
-  `resistanceFactorAfterSpray` (`application-constraints.ts:1785`). The
-  `projectResistanceTrajectory` projection itself remains advisory
-  (`pests.ts:1294-1329`, no production caller) — this is a documented gap, not a
-  defect, and is **not** a finding.
-- **V-04 resolved.** `pests.ts#pestCropValueCentsPerAcre:701-711` supplies the
-  alert crop value, reused by settlement at
-  `crop-completion-harvest.ts:1396`. The flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE`
-  constant is now only a fallback (784, 1397).
-- **V-05 resolved.** `pests.ts#pestSettledValueFactor:713-726` applies the
-  profile loss factor at settlement, and `beneficials.ts#MIN_SUPPRESSION:63`
-  is the shared beneficial-suppression floor (`beneficials.ts:376-378`).
-  Caveat: disease profiles are short-circuited to `pestValueFactor = 1` at
-  `crop-completion-harvest.ts:1360`, which is consolidated into PP-03 rather
-  than re-reported as V-05.
-- **V-03 (degree-day band advisory-only) remains true** and is covered by the
-  stage-2/stage-3 analysis and PP-08, not re-reported as a new open defect.
+- **Where:** `src/farmbench/engine/pests.ts#profileForCropState` (517) excludes provisional
+  profiles unless `includeProvisional` is set; every settlement caller omits it —
+  `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (2070), `src/farmbench/engine/agronomy.ts`
+  (1701, 2227), `src/farmbench/engine/crop-completion-harvest.ts` (1266, 1433),
+  `src/farmbench/engine/crop-zone-commit.ts` (637, 664).
+- **Reality:** potato disease settlement is bespoke `potatoBlightPressure` → `potatoBlightQuality`
+  / `potatoBlightTimingAdjustment` (`src/farmbench/engine/crop-quality.ts:87-135`, 2226-2270).
+  `potato_pvy` and `potato_blackleg` never write `cropStand.infectionPressure`, `cropQuality`, the
+  harvested lot quantity/value, or a ledger line. The source comment at `pests.ts:442-444` openly
+  says their grade effects are not claimed. Consequence: a severe PVY/blackleg pressure read has
+  no economic or agronomic consequence anywhere.
+- **Fix:** either (a) add a dedicated persisted provisional-pressure channel (e.g.
+  `cropStand.provisionalDiseasePressure` keyed by profile id) populated in
+  `cropWeatherStress`/`agronomy` for `includeProvisional` profiles and consumed by a new
+  provisional penalty in the potato harvest and sale-grade branches (same persisted truth across
+  outlets), or (b) declare the profile keys advisory-only and stop exposing them through
+  `scout_field`/forecast alerts as if treatable. Do not mark this resolved by a report-only label.
+- **Positive regression scenario:** seed `farmbench`, standard ruleset, potato at `emergence`,
+  scouting/tick produces a high `potato_pvy` pressure; harvest lot grade/value (or at least a
+  persisted `cropQuality` factor and `settledPestProfileId = 'potato_pvy'`) measurably decreases
+  versus an identical clean run.
+- **Negative regression scenario:** with no PVY/blackleg pressure (clean weather/fields), the same
+  potato run produces byte-identical lot grade/value to a run with the profile present but
+  `pressure = 0`; no phantom loss is introduced.
+
+### F-02 — High — `potato_blackleg` is never selected by the production selector
+
+- **Where:** `src/farmbench/engine/pests.ts#profileForCropState` (517-562) and
+  `#pestProfileIdsForPressure` (627-665); insertion order at `PEST_PROFILES` (339, `potato_late_blight`
+  427, `potato_pvy` 445, `potato_blackleg` 460).
+- **Reality:** all potato disease profiles receive the same `disease` pressure, and the selector
+  compares `pressure > chosenPressure` (strict), so the first eligible profile wins. `potato_pvy`
+  precedes `potato_blackleg` and both have `susceptibleStages: ['emergence','vegetative']`.
+  Result: `potato_blackleg` can never be selected by any selector. `potato_pvy` is selected only at
+  `emergence` (at `vegetative` `potato_late_blight` wins the tie).
+- **Fix:** make the choice deterministic on a real ranking (e.g. `pestDegreeDayShare` or
+  weather-driven `diseaseInfectionPressure` per profile) rather than insertion order, or allow an
+  explicit `profileId`/host-rotation selector in the scouting path. Add a test that both keys are
+  reachable with distinct conditions.
+- **Positive regression scenario:** at `emergence` with weather that satisfies blackleg's 14 h
+  wetness and 360 DD more than PVY's 420 DD, `profileForCropState(..., includeProvisional: true)`
+  returns `potato_blackleg`.
+- **Negative regression scenario:** when pressures tie and both are eligible, the selector still
+  returns a deterministic key (and never returns `potato_late_blight` while it is
+  stage-ineligible).
+
+### F-03 — High — Treatment price and profile are mis-attributed (4,200¢/acre late blight, never 3,800/3,200)
+
+- **Where:** `src/farmbench/engine/pests.ts#treatmentProfileForGuild` (586-621) filters
+  `profile.provisional !== true`; callers `src/farmbench/tools/registry-work-orders.ts:2372-2384`
+  and `src/farmbench/engine/agronomy.ts:825-862` (`weedCompletionCharges`).
+- **Reality:** for potato + fungicide the resolver returns `potato_late_blight` (4,200¢/acre). A
+  scouted PVY outbreak is booked and charged at late-blight pricing; the declared 3,800/3,200¢
+  figures never reach the ledger. This is economically misleading.
+- **Fix:** when the booking follows a scouting record whose `treatment.profileId` is provisional,
+  pass that id into `treatmentProfileForGuild` (already supports `settledProfileId`) and validate
+  it as crop/guild-matching, or add an explicit provisional-candidate tier; keep the
+  non-provisional fallback only when no provisional profile applies.
+- **Positive regression scenario:** scout a potato field at `emergence` naming `potato_pvy`, book
+  and complete a fungicide spray; Night charge equals `3800 × acres`, and the ledger order tag
+  records the pricing profile.
+- **Negative regression scenario:** on a potato field with no provisional scouting record, a
+  fungicide spray still charges `4200 × acres` (late blight) and never accepts a caller-supplied
+  cost.
+
+### F-04 — High — `pestObservationAlerts` can never fire for PVY/blackleg
+
+- **Where:** `src/farmbench/engine/pests.ts#pestObservationAlerts` (749-838), specifically the
+  `profileForCropState` call at 789-796 which omits `includeProvisional: true`.
+- **Reality:** on potato at `emergence` the selector returns `undefined` (late blight is not
+  stage-susceptible and provisional profiles are filtered), so no alert is emitted even when the
+  scouting record named `potato_pvy` and is above threshold. At `vegetative` the alert names
+  `potato_late_blight`, not the scouted reasonable profile.
+- **Fix:** resolve the alert profile from the scouted `treatment.profileId` when present (the
+  record already persists it), otherwise pass `includeProvisional` + `stage` and
+  `pestProfileDisclosure`. Mirror the forecast/desk alert labels.
+- **Positive regression scenario:** a fresh scouting record at `emergence` with
+  `treatment.profileId = 'potato_pvy'` and pressure above `economicThreshold` produces an alert with
+  id `pest:threshold:<field>:potato_pvy`, `enablingTool: 'spray_field'`, and provisional disclosure.
+- **Negative regression scenario:** an identical record below the threshold emits no alert.
+
+### F-05 — Medium — Scouting epidemiology block omits provisional provenance
+
+- **Where:** `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`
+  (return at 265-294); caller `src/farmbench/tools/registry/field-work.ts` (`scout_field`, 708).
+- **Reality:** the scouting output can name `profileId: 'potato_pvy'` without `provisional` or
+  `label`, although `pestProfileDisclosure` exists for forecast/desk alerts. An agent reading only
+  `scout_field` cannot tell the profile is an estimate/low band.
+- **Fix:** add `...pestProfileDisclosure(input.profile)` to the `pestEpidemiologyAdvice` return,
+  and copy it into the persisted `scoutingHistory` treatment object (optional but useful).
+- **Positive regression scenario:** `scout_field` on a potato at `emergence` returns
+  `epidemiology.provisional === true` and `epidemiology.label === 'provisional-advisory'`.
+- **Negative regression scenario:** scouting a non-provisional profile (e.g. corn rootworm) has no
+  `provisional` key.
+
+### F-06 — Medium — No susceptible-stage window or entity-specific enabling action is disclosed
+
+- **Where:** `src/farmbench/engine/pests.ts#CROP_SPRAY_WINDOWS` (1350-1418) has only `dry_bean`,
+  `sunflower`, `barley`, `potato_late_blight`; `pestEpidemiologyAdvice` does not return
+  `susceptibleStages`.
+- **Reality:** an agent cannot learn from any observation that PVY/blackleg are susceptible only at
+  `emergence`/`vegetative`, even though the treatment window is narrow. The next enabling tool in
+  `scout_field` is only an unstructured `advice` string.
+- **Fix:** add `susceptibleStages` (and a `stageEligible` boolean) to the epidemiology block, plus
+  a `nextAction`/`enablingTool` field (`spray_field` when `treat`, `scout_field` otherwise). If
+  windows are added to `CROP_SPRAY_WINDOWS`, extend the `profileId` union beyond
+  `potato_late_blight`.
+- **Positive regression scenario:** at `emergence`, `scout_field` reports
+  `epidemiology.susceptibleStages = ['emergence','vegetative']` and `stageEligible: true`; at
+  `flowering` it reports `false`.
+- **Negative regression scenario:** a profile without `susceptibleStages` reports no eligibility
+  restriction (or the documented default), not `false`.
+
+### F-07 — Medium — `pestDailyGrowth` has zero callers (dead export)
+
+- **Where:** `src/farmbench/engine/pests.ts#pestDailyGrowth` (1186).
+- **Reality:** `rg` across `src/` and `tests/` finds only the declaration. The prompt's premise
+  that `field-work-advisory.ts#pestEpidemiologyAdvice` calls it is false (that path uses
+  `pestAdvisoryPressure` → `pestDegreeDayPressure`). The export is neither live nor tested.
+- **Fix:** either wire it into the advisory growth path (replacing/alongside
+  `pestWeatherGrowthFactor` with a published daily growth term) or remove it and update
+  `lat.md/precision-agronomy.md` and the API manifest so it is not advertised.
+- **Positive regression scenario:** if kept, a unit test calls `pestDailyGrowth` for a
+  susceptible/non-susceptible stage and asserts 0 for non-susceptible and a bounded value otherwise.
+- **Negative regression scenario:** if removed, the type/barrel check confirms no remaining import
+  and `lat check` has no dangling `#pestDailyGrowth` link.
+
+### F-08 — Low — Provisional profile numbers have no provenance register row
+
+- **Where:** `src/farmbench/catalog/provisional.ts` (`PROVISIONAL_REGISTER`) and
+  `src/farmbench/catalog/source-register.ts` (`SOURCE_REGISTER`); neither mentions `potato_pvy`,
+  `potato_blackleg`, or `PEST_PROFILES`.
+- **Reality:** provisional provenance is only the in-code `provisional: true` boolean. Unlike other
+  provisional bands (beneficials, wildlife), these do not appear in the source register, so a
+  catalog/evidence-status audit cannot surface them.
+- **Fix:** add register rows for the two profile constants (and ideally the rest of `PEST_PROFILES`)
+  with an owner and issue link.
+- **Positive regression scenario:** `evidenceStatusFor('pest:potato_pvy')` (or the chosen constant
+  id) returns `provisional`.
+- **Negative regression scenario:** non-provisional profiles do not appear in `provisionalGaps`.
+
+## Resolved / not re-reported
+
+- `V-03`: the degree-day band remains advisory-only by design — not a defect in this prompt.
+- `V-04`: alert crop value now comes from `pestCropValueCentsPerAcre` and is reused at
+  `crop-completion-harvest.ts:1481` — verified.
+- `V-05`: `pestSettledValueFactor` applies the profile loss factor and `MIN_SUPPRESSION` is the
+  shared beneficial floor — verified. Note it has no effect on potato disease because
+  `pestValueFactor` is bypassed for `kind === 'disease'`.
+- The stale "all helpers are advisory-only" premise is false: `pestSettlementEconomics` is live for
+  corn/soybean/cereals/sclerotinia, `pestObservationAlerts` publishes, and
+  `fieldMoaResistance` compounds resistance. That does not help the two provisional potato keys.
+
+## Evidence-class note
+
+All findings above are `source-verified`. No `runtime-probed` claim is made; no negative or positive
+runtime scenario was executed.

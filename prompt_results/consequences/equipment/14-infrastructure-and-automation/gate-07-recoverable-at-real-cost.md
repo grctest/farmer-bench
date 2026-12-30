@@ -1,29 +1,41 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `repair_infrastructure_asset` (`assetId`, optional `work_order_id`/`order_id`), `repair_tile` (`fieldId`), `manage_water_ops` (unblock), `service_automation` (`assetId`), `recalibrate_sensor` (`sensorId`), `buy_sensor`, `refuel_generator` (`litres`), `repair_structure`, `protect_flood_assets`, `manage_predation` (install/guardian/hygiene), `retire_enterprise`, `winterise_irrigation`, `repair_burst_pipe`. |
-| Registration/availability predicate | Phase `M/A/E`; handler refusals name the enabling tool (`get_infrastructure_status`, `borrow_operating_line`, `buy_sensor`, `install_tile`, ...). |
-| Handler | `infrastructure.ts#infrastructureToolEntries` (repair, repair_tile, repair_burst_pipe, refuel_generator, protect_flood_assets); `machinery-repair.ts` (structure repair, sensor recalibration); `operations.ts` (service_automation); `diversification.ts` (retire_enterprise); `predation.ts`. |
-| Engine mutation | `repairInfrastructureAsset` sets `conditionPct: 100`, `failed: false`, inspection stamps, clears notice stamps and posts `repairs`/`cash`. `applyInfrastructureConstruction` adds `CONSTRUCT_CONDITION_GAIN_PCT` 10 and stamps `lastConstructWorkOrderId`. `repairTileBlowout` clears `tileBlowout`. `serviceAutomationAsset` restores 100. `recalibrateSensor` lowers drift and raises accuracy. `retireDiversifiedEnterprise` discharges the decommission payable behind a once key. |
-| Scheduler/Night caller | Repair is a tool action; the construct path arrives through a completed scheduler work order. The Night burst-repair settlement (`agronomy-charges.ts#settleAgronomyCharges`) is once-keyed by `burstIrrigationRepairOnceKey`. |
-| Persisted state | Condition/failed/inspection stamps; ledger; automation condition; sensor drift; power fuel; diversified state and payable. |
-| Observation/alert | Post-repair status rows re-read `serviceAvailable`; a second repair returns `PRECONDITION_FAILED`/`NO_REPAIR_NEEDED` instead of charging again. |
-| Recovery action | The actions above; each is bounded: cash repair only once per failed episode, construct gain only once per work order id, tile repair only while `tileBlowout`, automation service only below 100, recalibration retains 25% drift (diminishing). |
-| Buyer/disposal gate | A repaired asset is priced by the same condition NAV; sale paths stay lien/occupancy gated. |
-| Ledger/NAV settlement | Repair debits `repairs` and credits `cash` by the recorded `repairCostCents`; the second call returns before posting. Energy retirement posts disposal proceeds and the decommission discharge once each. |
-| Exact source symbol | `infrastructure-assets.ts#repairInfrastructureAsset`, `#applyInfrastructureConstruction`; `automation-assets.ts#serviceAutomationAsset`; `sensor-irrigation.ts#recalibrateSensor`; `diversified-enterprises.ts#retireDiversifiedEnterprise`. |
-| Evidence class | source-verified |
+**Required proof**: inspection, repair, clearing, service, replacement and decommission are reachable, bounded and charged once without erasing history.
 
-## Once-only and bounded recovery
+**Verdict**: Partially functional (source-verified).
 
-- `repairInfrastructureAsset` returns the state unchanged when `failed !== true && conditionPct >= 100`, so a repeat cannot double-charge; the handler pre-checks the same condition.
-- The construct path is keyed by `lastConstructWorkOrderId`: replaying one work order cannot add a second 10-point gain, and a different completed order is a separately paid job.
-- `repair_tile` refuses when there is no blowout (`NO_BLOWOUT`), and the Night burst settlement and `repair_burst_pipe` share the `burstCostPosted` marker so the bill posts once.
-- Recalibration is deliberately repeatable with diminishing returns (25% residual drift retained), not a free reset; an expired sensor is refused and must be replaced.
-- The decommission discharge is once-keyed per asset and refused if cash plus proceeds cannot cover the payable.
-- Outlet unblocking is free (`costCents: 0`) - the only zero-priced recovery in scope; it is a self-inflicted state change, not a windfall.
+## Recovery paths
 
-## Verdict
+| Recovery | Public tool | Cost | State effect | Once-only mechanism | Evidence |
+|---|---|---|---|---|---|
+| Inspect asset | `inspect_infrastructure_asset` | free (inspection) | roll failure; stamps `lastInspectedYearIndex/Day` | `INCREASING` overdue resets on inspection; risk re-rolled per day seed | source-verified |
+| Repair asset | `repair_infrastructure_asset` | `repairCostCents` (15% of registration for registered assets) | condition 100, `failed` false, notice stamps cleared | returns early when not failed and 100 (`NO_REPAIR_NEEDED`) | source-verified |
+| Construct-restore | `repair_infrastructure_asset` with completed construct work order | construct order cost elsewhere; handler charges 0 | +10 condition (cap 100), `constructYearIndex` once/year; clears `failed` if >20 | `lastConstructWorkOrderId` and `constructYearIndex` | source-verified |
+| Unblock outlet | `manage_water_ops action:unblock` | free | `outletBlocked=false` | no charge; idempotent value write | source-verified |
+| Repair tile blowout | `repair_tile` | `tileBlowoutRepairCostCents` (8% of install cost per acre) | clears `tileBlowout`, restores tile condition; pays bill | requires `tileBlowout===true` | source-verified |
+| Protect flood | `protect_flood_assets` | `SANDBAGGING_COST_CENTS = 25,000` | bounded `floodProtected` window (consumed by next exposure) | per-event damage id; protection consumed | source-verified |
+| Service automation | `service_automation` | `annualMaintenance × (100-cond)/100` | condition 100 | refuses at 100 (`NO_REPAIR_NEEDED`) | source-verified |
+| Refuel generator | `refuel_generator` | yard diesel consumption + delivery shortfall | fuel up to tank cap (`200 L` profile/`100 L` registration) | `TANK_FULL` at capacity | source-verified |
+| Recalibrate sensor | `recalibrate_sensor` | 3,500 cents | drift ×0.25, accuracy +50% of residual; refused when expired | `SENSOR_RECALIBRATION_COST_CENTS`; expired → `buy_sensor` | source-verified |
+| Replace sensor | `buy_sensor` | catalog cost + owner hours | new active sensor | duplicate active refused | source-verified |
+| Sell automation | `sell_automation` | pays `capital × condition/100` to cash | removes asset; rebuilds power from remaining sources | no caller price | source-verified |
+| Dispose infrastructure | `dispose_infrastructure_asset` | no cash | removes asset; **does not recompute field derates** (F4) | requires no linked structure | source-verified |
+| Retire energy / digester | `retire_enterprise` | priced decommission/disposal | removes site/structure, frees field | once key | source-verified |
 
-**PASS.** Recovery is reachable, priced by engine state, bounded, and once-only where a replay could double-charge (source-verified).
+## Gaps
+
+- **Runoff stamps have no recovery**: no clear/contain action (F3). Persisting after repair is not a "history preserved" feature because no observable remediation exists.
+- **Blocked outlet has no alert** (F6), though unblocking is free and reachable.
+- **Dispose asset leaves stale field service derate** (F4).
+- **Energy sites have no service/repair path**; only storm/flood damage can reduce condition and no action restores it (F8).
+- **Digester revenue is tool-only** (F7).
+
+## History preservation
+
+- `repairInfrastructureAsset` clears `failed` and notice stamps; it does not keep a failure history log (no event record beyond the notice). `get_infrastructure_status` reports current state only. This matches "no free reset" but the history of prior failures is not queryable.
+- `sensorRecalibrationEffect` keeps 25% of drift, so recalibration never fully erases history.
+- `sellAutomationAsset` keeps condition-derived proceeds and removes only the asset; other generators preserved.
+
+## Evidence
+
+Source-verified. No runtime probe.

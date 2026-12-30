@@ -1,50 +1,58 @@
-# Stage 5 — Machine hold: is `MACHINE_HOLD_DAYS` honored before a held order can resume?
+# 5. Machine hold — is `MACHINE_HOLD_DAYS` enforced?
 
-**Verdict: enforced, but its published countdown is one day early.**
+**Verdict: works, but the prompt's premise is slightly off.** `MACHINE_HOLD_DAYS`
+is not a minimum wait before resume; it is the number of days a paused order may
+keep its machine bound before the Night pass releases it. The bound is enforced.
 
-## Design intent
+## What the design says
 
-`lat.md/scheduler.md#Carry-over and resume`: `MACHINE_HOLD_DAYS` is 5; the Night pass "cancels
-paused orders past the age cap and releases idle operators and stale machines" (line 63); a
-manual resume rebinds the operator. `lat.md/machinery-labor.md#Machinery wear` documents that
-repair completion resumes exactly the paused operator-held orders stamped on the job.
+`lat.md/scheduler.md#Carry-over and resume`: "`MACHINE_HOLD_DAYS` is 5 and
+`AUTO_CANCEL_PAUSED_DAYS` is 21"; `MACHINE_HOLD_DAYS` and
+`AUTO_CANCEL_PAUSED_DAYS` "bound retention". The engine comment on the constant
+says "Days a machine stays committed to a paused order before it goes stale."
 
-## What works (source-verified)
+## What the code does
 
-- `carry-over.ts#MACHINE_HOLD_DAYS = 5` (87); `isStale` (388–397) returns true only for a paused
-  order with `pausedDays(...) > 5`. `releaseStaleMachine` (405–417) removes `machineId` and sets
-  `stale: true` only when `isStale`.
-- Live callers:
-  - Night: `scheduler/index.ts#createSchedulerSystem` line 2374 calls `releaseStaleMachine` on
-    every paused order before the overdue pass and resume plan.
-  - Dispatch: `scheduler/index.ts#resumeWeatherPausedOrders` (1734–1764) finds stale paused
-    weather/zone orders with `machineId === null` and calls `reassignStaleMachine` (1756) after
-    a `machineCapabilityVerdict` check, so a released machine is only re-bound to a compatible
-    free unit; the main resume loop skips orders with `machineId === null` (1781–1783).
-- Machine breakdown/grounded pauses call `pauseWorkOrder(order, 'operator', ...)`
-  (machinery-system.ts:533–593, scheduler/index.ts:1029–1062), which keeps both bindings until
-  the hold/release path or repair completion acts.
-- `tests/unit/engine/paused-order-carryover.test.ts:75–76,90–104` pins the boundary: at
-  `pausedDay + 5` the order is not stale; at `+6` it is and loses its machine (read only).
+- `src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS` = 5.
+- `#isStale(order, day, yearIndex)` returns true only when the order is paused
+  and `pausedDays(...) > MACHINE_HOLD_DAYS` (i.e. on day 6, not day 5).
+- `#releaseStaleMachine` clears `machineId` and stamps `stale: true` on a stale
+  paused order. Called by the Night carry-over pass in
+  `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~line 2391).
+- `#reassignStaleMachine` lets a stale paused order with no machine claim a free
+  compatible machine in the day-path `resumeWeatherPausedOrders`
+  (`src/farmbench/engine/scheduler/index.ts`, ~line 1779) so it does not stall
+  forever after hold expiry.
+- The observation exposes `machineHoldRemainingDays` through
+  `src/farmbench/engine/observe.ts#carryoverObservation`.
 
-## What is broken or missing
+## Probe evidence — `runtime-probed (seeded tick)`
 
-- **F6 (medium):** `observe.ts#carryoverObservation` (3766–3769) reports
-  `machineHoldRemainingDays = max(0, 5 - age)`, which is 0 at age 5. The actual release is at
-  age 6 (Night), so the agent sees "0 remaining" while the machine is still held.
-- **F2 (high):** a repair can free/resume an operator-paused order before the hold has any
-  bearing, bypassing the machine-rebind gate entirely; the repair completion path checks only
-  `machineId !== null`, not `isStale` or `autoResumeDecision`.
-- `reassignStaleMachine` (carry-over.ts:423–442) throws a bare `TypeError` for a non-paused order;
-  its only caller filters to paused statuses, so the throw is unreachable in production (the
-  prior harness-error finding is resolved).
+`probes/probe-night-bounds.seed1.out`:
 
-## How to fix
+```json
+"machineHold": {
+  "age5": { "status": "paused_weather", "machineId": "grain_truck_25t", "stale": null },
+  "age6": { "status": "paused_weather", "machineId": null,                 "stale": true }
+}
+```
 
-- Align `carryoverObservation`'s countdown with `isStale` (release at `MACHINE_HOLD_DAYS + 1`) or
-  add `releaseAfterDays` to the observation type.
-- Route repair-completion resumes through the same decision/rebind path (F2).
+The machine is still bound at paused age 5 and released exactly at age 6 — the
+`> MACHINE_HOLD_DAYS` boundary. The order stays paused (the agent's to resume),
+as the code comment says.
 
-## Evidence labels
+## Gaps found here
 
-source-verified; committed-artifact for the boundary test (not executed); no runtime probe.
+1. **Observation off-by-one.** At age 5, `machineHoldRemainingDays` is
+   `Math.max(0, 5 - 5) = 0` while the machine is still bound. At age 6 it is also
+   0. An agent reading "0 days remaining" cannot distinguish "released now" from
+   "released tomorrow". Fix: report
+   `Math.max(0, MACHINE_HOLD_DAYS + 1 - age)` or a boolean `machineReleased`.
+2. **`MACHINE_HOLD_DAYS` cannot block a resume, only release a binding.**
+   A paused order may be resumed manually at any age via `resume_work_order`
+   before the hold expires (see the probe in [04-auto-resume.md](04-auto-resume.md),
+   where `resume_work_order` succeeds at age 0). The prompt wording "honored
+   before a held order can resume" therefore has no code path: the constant is a
+   release horizon, not a resume gate. This is defensible design, but it should
+   be stated explicitly in the doc line so an auditor does not read it as a
+   minimum-hold.

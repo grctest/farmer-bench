@@ -1,86 +1,64 @@
-# Stage 6 — Livestock sale aliases: can a caller smuggle a price through `PRODUCT_PRICE_ARGS`?
+# 06 — Livestock price aliases
 
-## Stage map
+**Stage question:** inspect `PRODUCT_PRICE_ARGS`; can a caller smuggle a price
+through a livestock sale alias and bypass the quote?
 
-The prompt's suspected seam is that `sellSpotLot`'s quote is bypassed on a livestock sale alias by a
-caller-supplied price. This stage inspects `PRODUCT_PRICE_ARGS` and every livestock sale outlet that
-could carry a price.
+## Evidence class
 
-Relevant `lat.md` design docs:
-
-- `lat.md/livestock.md` → Herd detail and withdrawal chain.
-- `lat.md/tool-plumbing.md` → Livestock sales and processing.
-- `lat.md/tool-domains.md` → Schema fallbacks, Ignored argument policy.
-- `lat.md/marketing-channels.md` → Unit-aware crop sale routing (the same "caller price is ignored"
-  pattern).
-
-## Trace
-
-`src/farmbench/tools/livestock/registry-livestock-sales.ts#PRODUCT_PRICE_ARGS` (:206–217) is a
-10-key denylist: `price`, `priceCents`, `price_cents`, `priceCentsPerUnit`, `pricePerUnit`,
-`unitPriceCents`, `pricePerKg`, `priceCentsPerKg`, `pricePerHead`, `priceCentsPerHead`.
-
-`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (:476) checks it
-before any mutation (:517–530): if any key is present it returns `INVALID_SALE` with
-`{ field, reason: 'product price is catalog-controlled' }`. The settlement base is then
-`livestockProductBaseQuoteCents(product)` from the catalog (:223–227, :677), passed to
-`settledLotPriceCents` (:678–683); post-base stages (certification, welfare, honey standing, egg
-shell/housing, milk components) are all state-derived (:1226–1245), and the posting is the balanced
-`livestockSaleBookValueEntries` (`src/farmbench/engine/livestock-value.ts`:369–444).
-
-Schema side: `PRODUCT_PRICE_ARGS` is folded into
-`src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` (:752–762) and filtered out of
-generated provider schemas by `fallbackArgKeysFor` (:1400–1420).
-
-Other livestock outlets:
-
-- `cull_livestock` (`registry-livestock.ts`:2719+): caller `priceCentsPerHead` / `priceCentsPerKg`
-  are captured only to be echoed in `ignoredArgs` (:2742–2750, :3006–3008); the settled price is the
-  engine cull curve / catalog floor (:2781–2810).
-- Auction (`registry-livestock-depth.ts`): `bidSpreadFraction`, `reserveCentsPerHead`,
-  `commissionBps`, `yardageCentsPerHead`, `shrinkPct` are echoed as ignored (:396–402); bids,
-  reserve, commission, yardage and shrink come from `auctionBidsForState` /
-  `auctionFeeSchedule` / `AUCTION_RESERVE_FRACTION` / `AUCTION_SHRINK_PCT` (:415–431).
-- Buying livestock (`buyLivestock`) prices from the catalog/animal record, not caller fields.
-
-## Probe result (read-only, no engine run)
-
-A Bun read of `src/farmbench/tools/input-schema-fallbacks.json` shows:
-
-- `sell_product`'s provider key list contains **no** price-like key at all.
-- The broad validation vocabulary (`raw.all`) does contain `fairPriceCents`, `bidCents`,
-  `basePriceCentsPerHead`, `reserveCentsPerHead`, `priceCentsPerLb` and `grossCents`.
-- `cull_livestock`'s per-tool list contains `priceCentsPerHead` and `priceCentsPerKg`, which the
-  schema filter removes because `PRICE_ARGS_USED_BY_TOOL` does not allow them.
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-anti-mint-loop.ts`, `--seed 1`)
 
 ## What works
 
-- No livestock sale alias reads a caller price into its settlement base. The quote/catalog price
-  rules, and the caller's value is either rejected (product sale) or echoed (cull/auction).
-- The provider schema for `sell_product` offers no price field, so a schema-driven agent cannot even
-  attempt it.
+`PRODUCT_PRICE_ARGS` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:211`)
+is a 10-name set: `price`, `priceCents`, `price_cents`, `priceCentsPerUnit`,
+`pricePerUnit`, `unitPriceCents`, `pricePerKg`, `priceCentsPerKg`,
+`pricePerHead`, `priceCentsPerHead`. `sellLivestockProduct`
+(`:481`) finds the first matching key (`:529`) and returns `INVALID_SALE` with
+`{field, reason: "product price is catalog-controlled"}` before any catalog
+lookup or state change (`:532-539`).
+
+The quote is not caller-influenced even when the price args are absent:
+`livestockProductBaseQuoteCents` (`:228`) reads `product.base_price.amount_cents`
+only, and the sale settles through `settledLotPriceCents` with that catalog
+value.
+
+Seed-1 `sell_product` probe (no herd held, so the clean call stops at
+`INSUFFICIENT_INVENTORY` — proving the handler is reached):
+
+| caller field | result | data |
+|---|---|---|
+| `priceCents: 999999` | `INVALID_SALE` | `field: "priceCents"`, `reason: "product price is catalog-controlled"` |
+| `unitPriceCents: 999999` | `INVALID_SALE` | same |
+| `priceCentsPerHead: 999999` | `INVALID_SALE` | same |
+| `priceCentsPerKg: 999999` | `INVALID_SALE` | same |
+| `pricePerHead: 999999` | `VALIDATION_ERROR` | `must NOT have additional properties` |
+| no price | `INSUFFICIENT_INVENTORY` | `{productId: "beef-calf", quantity: 1, availableQuantity: 0}` |
 
 ## What is broken
 
-### F11 [Low] Hand-maintained denylist narrower than the validated vocabulary
+### L-1 — the same alias family is NOT rejected on the crop `sell_spot` path (Medium)
 
-`fairPriceCents`, `bidCents`, `basePriceCentsPerHead`, `reserveCentsPerHead`, `priceCentsPerLb` and
-`grossCents` pass dispatch validation for `sell_product` (they are in the broad markets schema), are
-not declared in the provider schema (so `unsupportedToolArgs` skips them), and are neither read nor
-echoed by `sellLivestockProduct`. They cannot raise proceeds, but they vanish silently, which the
-no-silent-ignore contract forbids. The list is also asymmetric: `pricePerKg`/`priceCentsPerKg` are
-denied while the pound forms are not.
+`PRODUCT_PRICE_ARGS` correctly covers `unitPriceCents`, `priceCentsPerKg`,
+`priceCentsPerHead`, `pricePerKg`, etc. for livestock, but the crop spot tool
+rejects only `IGNORED_SALE_PRICE_ARGS`, which excludes `unitPriceCents`,
+`priceCentsPerKg`, `priceCentsPerHead`, `priceCentsPerLb`, `priceCentsPerBu`.
+Those are silently ignored there (see
+[03-parameter-rejection.md](03-parameter-rejection.md)). The livestock path is
+stronger than the grain path — the fix is to share one alias set.
 
-## Fixes
+### L-2 — `sell_product` with a finished-good id discards price args instead of rejecting (Low)
 
-- Replace the three hand lists (`IGNORED_SALE_PRICE_ARGS`, `FINISHED_GOOD_PRICE_ARGS`,
-  `PRODUCT_PRICE_ARGS`) with one exported `PRICE_LIKE_ARG_KEYS` authority consumed by the schema
-  filter and every sale handler.
-- Echo every supplied price-like key in `ignoredArgs` (or reject with `unsupportedArgs`) so no
-  discard is silent.
-- Add `pricePerLb` / `priceCentsPerLb` to the set if pound sales stay expressible.
+For `processed_*` products, `sell_product` (`markets.ts:1372`) routes to
+`sellFinishedGoodLot`, which prices at `finishedGoodPriceCentsPerKg` (the engine
+register) and lists the ignored args in `ignoredArgs`
+(`markets.ts:1400`). The caller's price cannot move the quote because the
+register price is passed as `priceIsStateDerived: true`, but the alias is
+accepted rather than refused.
 
-## Stage verdict
+## Bottom line
 
-**Pass on the anti-mint question.** No caller price reaches the livestock quote; the residual is
-policy hygiene, not a mint.
+No livestock sale alias lets a caller price reach settlement. `PRODUCT_PRICE_ARGS`
+is enforced and the live probe returns `INVALID_SALE` for all covered aliases;
+the residual defect is the narrower rejection set on the crop `sell_spot` path.
+

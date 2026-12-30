@@ -1,0 +1,204 @@
+{
+  "seed": "1",
+  "probe": "orientation",
+  "openingState": {
+    "cashCents": 10000000,
+    "fields": [
+      {
+        "id": "F-001",
+        "acres": 40,
+        "hasCrop": false
+      }
+    ],
+    "inventoryLotCount": 4,
+    "livestock": [
+      {
+        "id": "H-001",
+        "head": 60
+      }
+    ]
+  },
+  "toolsExposedForState": [
+    {
+      "name": "get_inventory",
+      "exposed": true
+    },
+    {
+      "name": "get_value_added_status",
+      "exposed": true
+    },
+    {
+      "name": "get_postharvest_status",
+      "exposed": true
+    },
+    {
+      "name": "get_enterprise_status",
+      "exposed": true
+    },
+    {
+      "name": "build_processing_line",
+      "exposed": true
+    },
+    {
+      "name": "process_value_added_batch",
+      "exposed": true
+    },
+    {
+      "name": "dispose_expired_finished_good",
+      "exposed": true
+    },
+    {
+      "name": "build_postharvest_line",
+      "exposed": true
+    },
+    {
+      "name": "process_harvest_lot",
+      "exposed": true
+    },
+    {
+      "name": "convert_field_to_energy",
+      "exposed": true
+    },
+    {
+      "name": "settle_energy_contracts",
+      "exposed": true
+    },
+    {
+      "name": "build_digester",
+      "exposed": true
+    },
+    {
+      "name": "settle_biogas_revenue",
+      "exposed": true
+    },
+    {
+      "name": "apply_digestate",
+      "exposed": true
+    },
+    {
+      "name": "sell_direct",
+      "exposed": true
+    },
+    {
+      "name": "sell_product",
+      "exposed": true
+    },
+    {
+      "name": "sell_spot",
+      "exposed": false
+    }
+  ],
+  "sourceLotVisibility": {
+    "fixtureLotPresent": true,
+    "getInventoryCode": "OK",
+    "getInventoryPageKeys": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "sampleLot": {
+      "id": "L-RAW-TOMATO",
+      "productId": "tomato",
+      "quantity": 100,
+      "unit": "kg",
+      "valueCents": 20000,
+      "grade": "A"
+    }
+  },
+  "observationVisibility": {
+    "code": "OK",
+    "topLevelKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "tick",
+      "date",
+      "cashCents",
+      "opportunities",
+      "sales",
+      "welfareCertification",
+      "domains",
+      "capabilities",
+      "systems",
+      "capacity",
+      "allowExternalLabor",
+      "crewHired",
+      "crewHint",
+      "fieldCount",
+      "workOrderCount",
+      "noticeCount",
+      "notices",
+      "storage",
+      "workOrderIds",
+      "cashFlow",
+      "pendingInputs",
+      "finance",
+      "fields",
+      "herds",
+      "poultryNextActions",
+      "speciesChoreView",
+      "perennialPayback",
+      "reputation",
+      "regulatorStanding",
+      "marketReport",
+      "diversified",
+      "v6",
+      "catalogues",
+      "wildlife",
+      "weather",
+      "climate",
+      "infrastructure",
+      "externalities",
+      "contractor",
+      "readiness",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "taskKindMinSkill",
+      "owner",
+      "tax",
+      "labourComplianceView",
+      "labourReserveView",
+      "workOrders",
+      "alerts",
+      "deadlines",
+      "settlementBasis",
+      "advisoryProjection",
+      "activity",
+      "stateHash",
+      "navBasis",
+      "evidenceStatusSummary",
+      "rumours",
+      "rounds",
+      "phaseLocks"
+    ],
+    "hasLineage": false,
+    "lineageCount": 0,
+    "opportunityCount": 8
+  },
+  "valueAddedStatus": {
+    "code": "OK",
+    "lineCount": 0,
+    "batchCount": 0,
+    "profiles": [
+      "cheese",
+      "butter",
+      "canning",
+      "freezing",
+      "curing",
+      "bouquet",
+      "wreath",
+      "dried_flowers"
+    ],
+    "finishedLots": 0
+  },
+  "enterpriseStatus": {
+    "code": "OK",
+    "energySiteCount": 0,
+    "digesterStatusInstalled": false,
+    "digestateLotCount": 0
+  },
+  "fieldsCode": "OK",
+  "profitLeversCode": "OK"
+}

@@ -1,37 +1,95 @@
 # Stage 4 — Reopening
 
-**Question:** Does trafficability follow the retained water so field work is genuinely delayed?
+**Question:** does trafficability follow the retained water so field work is
+genuinely delayed?
 
-**Verdict: MOSTLY WORKS.** Retained water reaches the soil-water pool that drives the wet trafficability gate, work orders are refused with a canonical `TRAFFICABILITY` code, and the reopen credit respects the effective coefficient. Two caveats: the delay is bypassable by a caller flag and GDD is not actually trafficability-gated (F6); the reopen gain still cannot distinguish a growing blocked-outlet throttle (F1).
-
-## Intent from the docs
-
-- `lat.md/crops.md#Soil`: `isTrafficable` gates fieldwork; `soilTrafficabilityReason` explains a blocked field.
-- `lat.md/crops.md#Crop development`: "GDD accrues only while the seedbed is trafficable and the thermal gate is open, so a cold or waterlogged field loses growing days".
-- `lat.md/weather.md#Work windows`: `assessWorkWindow` combines smoke, lightning and field trafficability; spray, harvest and outdoor verdicts all respect trafficability; `manage_work_windows` is the tool.
-- `lat.md/land-water.md#Drainage`: `drainageTrafficabilityGain` "reopens drained fields sooner".
-
-## Source-verified chain
-
-**Wet gate:** `src/farmbench/engine/soil.ts#soilTrafficabilityReason` (lines 466–476) returns `frozen` below 2 °C and `saturated` when available-water fraction or WFPS breach the ~95% threshold; `isTrafficable` delegates to it (lines 684–686). Because `settleFieldWeatherAndSoil` leaves more water in the soil under retention (03-physics.md), the WFPS/water Fraction that feeds this gate follows the retained water.
-
-**Reopen credit:** `src/farmbench/engine/tile-drainage.ts#drainageTrafficabilityGain` (lines 369–381) is `min(0.25, 0.25 × effectiveCoefficient / design)`, so a blocked or controlled outlet reduces the gain; `tileReopensField` (lines 388–429) compares saturation excess to `min(effectiveCoefficient, gainCapacity)` and refuses to reopen below 2 °C (line 409). The persisted Night gain from `drainageNightEffects` (`decayed.trafficabilityGain`, lines 750–789) is written by `advanceDrainageNight` (`automation.ts` lines 357–380). The prior finding that the reopen gain ignored retained water is resolved.
-
-**Agronomy tick:** `src/farmbench/engine/agronomy.ts` lines 1457–1472 computes `soilTrafficable = isTrafficable(soil) || (field.drainage && tileReopensField(...))`, then `trafficable = !floodActive && (soilTrafficable || trafficOverride)`. It writes `trafficable` onto the field (line 1562), which `buildObservation` publishes with a source tick stamp (`observe.ts` lines 4439–4440).
-
-**Work-order gate:** `src/farmbench/engine/work-windows.ts#assessWorkWindow` (lines 189–297) emits `TRAFFICABILITY` with `enablingTool: 'install_tile'`; `workWindowGate`/`workWindowGateForOrder` (lines 304–354) return it; `src/farmbench/tools/registry-work-orders.ts` lines 1058–1072 refuses the booking with that code. Harvest tools re-check `field.trafficable` (`registry-work-order-harvest.ts` lines 298, 685).
-
-## Caveats
-
-- **F6:** the work-order gate evaluates `isTrafficable(field.soil) || trafficOverride` (registry-work-orders.ts line 1061), where `trafficOverride` is a caller boolean (line 830). A caller can book on a non-trafficable field; the delay is therefore advisory at the tool boundary rather than a hard physical block. Separately, `cropGdd` at `agronomy.ts` lines 1376–1392 takes weather/temperature/photoperiod but **no trafficability input**, so the `crops.md#Crop development` claim that waterlogged fields lose growing days is not reflected in code.
-- **F1:** the blocked-outlet derate is constant, so the *rate* at which the field reopens does not worsen with days blocked — it jumps once to the 0.25 throttle and stays there.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1,
+  `probes/probe-reopening.seed1.ts` → `probes/probe-reopening.seed1.out`).
+- Status: **partial — the persisted `trafficable` flag follows drainage, but the
+  work-window and planting gates disagree with it, and controlled retention does
+  not delay anything.**
 
 ## What works
 
-- Retained water changes the soil pool; the wet trafficability gate consumes that pool.
-- The trafficability reopen credit is scaled by the live effective coefficient and persisted once per night.
-- Work orders and harvest tools receive canonical, actionable `TRAFFICABILITY` refusals.
+`soilTrafficabilityReason` (`src/farmbench/engine/soil.ts:466`) closes a field
+when `temperatureC < 2`, or plant-available water fraction ≥ 0.85, or WFPS ≥ 0.75.
+On the shipped loam (field capacity 200, wilting point 80, saturation 400 mm)
+the water-fraction gate closes at 182 mm and the WFPS gate at 300 mm (stored
+water is capped at 200 mm, so the WFPS gate cannot fire).
+
+`agronomyFieldSettlement` recomputes the persisted flag each tick
+(`src/farmbench/engine/agronomy.ts:1500-1509`):
+
+```
+trafficable = !floodActive && (isTrafficable(soil) || tileReopensField(...) || trafficOverride)
+```
+
+`tileReopensField` (`src/farmbench/engine/tile-drainage.ts:469`) uses
+`effectiveDrainageCoefficientMmPerDay` and the persisted
+`trafficabilityGain` from `drainageTrafficabilityGain`
+(`src/farmbench/engine/tile-drainage.ts:450`), so tile condition and outlet
+blocking do change whether the readout says the field reopened.
+
+Probe at water 199 (day 100 morning, after one tick):
+
+| outlet | water after | `field.trafficable` | `tileReopensField` | raw `isTrafficable` | work window w/ field flag | work window w/ raw soil | `plant_field` |
+|---|---|---|---|---|---|---|---|
+| free | 197.325 | true | true | false | `OK` | `TRAFFICABILITY` | `FIELD_NOT_TRAFFICABLE` |
+| controlled | 195.375 | true | true | false | `OK` | `TRAFFICABILITY` | `FIELD_NOT_TRAFFICABLE` |
+| blocked | 197.325 | **false** | false | false | `TRAFFICABILITY` | `TRAFFICABILITY` | `FIELD_NOT_TRAFFICABLE` |
+
+## What is broken or missing
+
+1. **The work-window order gate ignores the reopened flag.** The shared work
+   window assessment accepts a `trafficable` argument and `manage_work_windows
+   read` passes `field.trafficable` (`src/farmbench/tools/registry/work-windows.ts`),
+   but `createOperationWorkOrder` calls
+   `workWindowGateForOrder(state, operation, isTrafficable(field.soil) || trafficOverride)`
+   (`src/farmbench/tools/registry-work-orders.ts:1097-1100`). A tiled field that
+   the readout says is trafficable is still refused with
+   `WORK_WINDOW_CLOSED` / `TRAFFICABILITY` at order creation.
+2. **The planting gate re-checks the raw soil.** `createPlantWorkOrder`
+   refuses unless `field.trafficable` **and** `soilTrafficabilityReason(...) ===
+   'trafficable'` (`src/farmbench/tools/registry-work-order-planting.ts:921-929`),
+   so `tileReopensField` can never let an agent plant on a saturated profile; the
+   probe returns `FIELD_NOT_TRAFFICABLE` with `soilTrafficBlock: "saturated"`
+   while `get_field_status` reports `trafficable: true`. The harvest gate uses
+   only `field.trafficable`
+   (`src/farmbench/tools/harvest-gates.ts:282`,
+   `src/farmbench/tools/registry-work-order-harvest.ts:258`), so planting and
+   harvest disagree about the same field on the same day.
+3. **Controlled outlet does not delay reopening — it accelerates it.** Because
+   of the inverted threshold in `tileDrainageForSoilWater` (stage 3), the
+   controlled field is drier (195.375) than the open field (197.325), so its
+   reopening is earlier, not later. The delayed-reopening behaviour the lens
+   wants only arises from `block` (fixed 0.25 coefficient → 3 mm/day, fails the
+   one-day reopen at 199 mm).
+4. **No work-window cost from a wet spell** (see stage 5): on seed 1 and seed 2
+   the stored water never reaches the 182 mm threshold, so no day between the
+   wet-spell comparisons is closed for trafficability.
 
 ## How to fix
 
-Gate `cropGdd` on `field.trafficable` (or remove the doc claim), and restrict `trafficOverride` on field work to an explicit diagnostic/force mode that carries a priced penalty rather than a free boolean bypass. Once F1 lands, let the growing blocked throttle progressively shrink the reopen gain instead of a single step.
+- Make `tileReopensField` the single trafficability authority and use it in
+  every gate: replace `isTrafficable(field.soil)` in
+  `workWindowGateForOrder` call sites with the persisted `field.trafficable`
+  (or a shared `fieldTrafficableForWork(field)` helper that includes
+  `tileReopensField`), and drop the extra
+  `soilTrafficabilityReason(...) !== 'trafficable'` clause from
+  `createPlantWorkOrder` (lines 921-929 and 1901-1909) so planting and harvest
+  apply the same rule.
+- Fix the threshold inversion in `tileDrainageForSoilWater` so a controlled
+  outlet really holds water and therefore delays `tileReopensField` reopening.
+
+## References
+
+- `lat.md/weather.md#Work windows`
+- `lat.md/crops.md#Soil`
+- `src/farmbench/engine/soil.ts#soilTrafficabilityReason`
+- `src/farmbench/engine/soil.ts#isTrafficable`
+- `src/farmbench/engine/tile-drainage.ts#tileReopensField`
+- `src/farmbench/engine/agronomy.ts` trafficable settlement (`1500-1509`)
+- `src/farmbench/engine/work-windows.ts#assessWorkWindow`
+- `src/farmbench/tools/registry-work-orders.ts:1097`
+- `src/farmbench/tools/registry-work-order-planting.ts:921-929`
+- `src/farmbench/tools/harvest-gates.ts:282`

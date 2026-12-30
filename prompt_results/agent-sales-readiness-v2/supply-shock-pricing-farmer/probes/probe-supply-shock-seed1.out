@@ -1,0 +1,21 @@
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 2,
+    "phase": "morning",
+    "ticks": 4
+  },
+  "shocks": {
+    "active": [],
+    "context": "input-cost",
+    "salePriceEffect": "none",
+    "expired": [],
+    "severity": 0
+  },
+  "diesel": {
+    "base": 120,
+    "unit": 120,
+    "mult": 1,
+    "ration": 100
+  }
+}

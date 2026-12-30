@@ -1,42 +1,37 @@
-# Stage 2 - Best and worst assignment and working conditions
+# 02 — Best and worst assignment and working conditions
 
-Verdict: **Partial** (owner work is real and unpriced; the 12 h cap and the 1.5x band are only partly real, and "best vs worst assignment" is not modelled as a priced trade-off).
+**Stage verdict: partially functional.**
 
-Fixed context: seed `farmbench`, ruleset `standard`, opening `standard`, horizon 365 days / 1460 ticks.
+## Trace
+
+| Step | Evidence | Evidence class |
+|---|---|---|
+| Best assignments (supervision, scouting, verification, light work) | `delegate_work_order`/`verify_task`/`get_org_chart` in `tools/registry/delegation.ts:29-355`; chores via `assign_task` (`registry/labor.ts:1132`) are gated on an employed hand | source-verified |
+| Worst (repetitive field hours crowding out span duties / overtime) | Owner has one binding per operator (`OPERATOR_BUSY`, `registry-work-order-activation.ts:1151`); only one active owner order at a time. Hours accumulate 2 h per phase tick (`HOURS_PER_ORDER_PHASE_TICK`, `labor.ts:548`). Overtime band 1.5× above cap at Night (`scheduler/index.ts:2007-2018`). | source-verified |
+| `owner_operator` band | `OWNER_OPERATOR_BANDS = { maxHoursPerDay: 12, overtimeMultiplier: 1.5 }`, loaded from `catalog/data/labour/labour.json` (`labor.ts:541-544`) | source-verified |
+| 12 h cap | activation refuses `projectedHours > 12` with `OWNER_HOURS_EXCEEDED` (`registry-work-order-activation.ts:348-361`); **not** enforced per-tick or in `assign_task`/chores | source-verified |
+| Zero-hire owner work | Work orders (`activate_work_order` with `operatorId: 'W-owner'`), herd work (`herd-work.ts:504-518`), and direct owner-hour tools (structures, bin prep, calibration, manure turn, perennial) are reachable with `labour === undefined` | source-verified |
+| Chores with zero hires | `assign_task` is hidden until an employed hand exists (`registry/labor.ts:1136-1138`) | source-verified (F-11) |
+| `workerSkillFactor` for owner | returns `1` for `W-owner` because the owner is not in `labour.workers` (`workforce.ts:1342-1361`) | source-verified (F-08) |
+| `operatorQualifiedForOperation` owner exemption | owner branch returns `true` for all non-haul operations (cert exemption) but checks `fatigue >= 90` and CDL for haul (`scheduler/index.ts:282-297`) | source-verified |
+| `updateWorkerDay` accrues owner fatigue | **No** — the owner is not a `WorkerState`; owner fatigue advances through `advanceOwnerWellbeing`/`advanceOwnerWellbeingTick` (`wellbeing-system.ts:66`, `labor-system.ts:410`) | source-verified (OWN-01/F-02) |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
-|---|---|---|---|
-| The `owner_operator` band is catalog data: 12 h/day, 1.5x overtime | source-verified | `src/farmbench/catalog/data/labour/labour.json` (`"owner_operator": {"max_hours_per_day": 12, "overtime_multiplier": 1.5}`), loaded as `labor.ts#OWNER_OPERATOR_BANDS` (522-525) | Holds as data. |
-| The band "pays 1.5x above its hourly rate" for the owner | source-verified | The owner has no hourly rate and no wage posting (`labor.ts#OWNER_LABOR_COST_CENTS_PER_HOUR` 513); the 1.5x is consumed by `labor-system.ts#dailyLaborCycle` (164-196) for *hired* workers and by `scheduler/index.ts#availableOperatorIds` as a Night hour gate | Does **not** hold for the owner: the multiplier prices nothing owner-side. |
-| Owner hours are capped at 12 h/day | source-verified | Enforced at `tools/registry-work-order-activation.ts` (302-315 `OWNER_HOURS_EXCEEDED`), `tools/registry/perennial-blocks.ts` (48-58), `tools/registry/manure-storage.ts` (82-92). Not enforced by `scheduler/index.ts#availableOperatorIds` in morning/afternoon/evening (1984-1994: `ownerHasRoom` returns true when `!overtime`). Night allows `ownerHoursCap * ownerOvertimeMultiplier` = 18 h (1989-1993). `wellbeing-system.ts#advanceOwnerWellbeing` accepts up to 24 h | Partial (see OWN-03, OWN-06). |
-| A zero-hired-worker farm exposes meaningful owner work | source-verified | `scheduler/index.ts#availableOperatorIds` always offers `W-owner` when rested; many handlers default to `W-owner` (`registry/machinery-logistics.ts` 217/453, `registry/machinery-repair.ts` 200-208, `tools/livestock/registry-livestock.ts` 1429) | Holds. |
-| The owner gets the certification exemption while still being a qualified operator | source-verified | `scheduler/index.ts#operatorQualifiedForOperation` (282-298): owner returns true for all non-haul operations without certs; the CDL gate still runs for `haul`/`transport_machine` with `certifications: []` and `FARM_CDL_EXEMPT_MILES` | Holds. |
-| `workerSkillFactor` reflects the owner | source-verified | `workforce.ts#workerSkillFactor` (1190-1208): `workerById` misses the owner -> returns `1` | Does not hold: neutral, no fatigue/performance effect (OWN-08). |
-| `updateWorkerDay` still accrues owner fatigue | source-verified | `labor-system.ts` calls `updateWorkerDay` only after the owner early-return branch (695-708); `labor.ts#recordOperatorHoursWorked` skips `W-owner` (602). Owner fatigue comes from `wellbeing-system.ts#advanceOwnerWellbeing` | Does not hold; this is a doc/expectation mismatch (OWN-15). |
+| Gate | Present? | Source |
+|---|---|---|
+| Exposed | yes — work-order, delegation and owner-hour tools | `TOOL_REGISTRY` |
+| Reachable | yes — owner work exists with zero hires; chores do not | `registry/labor.ts:1136` |
+| Executed | yes — activation binds `W-owner`, scheduler dispatches, `slipForOperator` prices fatigue | `scheduler/index.ts:211,1123` |
+| Effective | partial — 12 h cap at activation only; fatigue multiplier on capacity; no skill factor for owner | `capacity.ts:113`, `workforce.ts:1342` |
+| Observable | yes — `owner` block + `get_action_capacity` | `observe.ts:6520`, `registry/scheduler.ts:194` |
+| Settled / durable | yes — unpaid; fatigue in wellbeing | source-verified |
+| Repeatable | not re-probed | — |
 
-## Complete trace
+## Gaps
 
-| Layer | Exact symbol | Detail | Status |
-|---|---|---|---|
-| Tool/schema | `get_owner_status`, `get_action_capacity` (`registry/scheduler.ts` 287), `get_worker_exposure` (`registry/labor.ts` 2121) | Publish owner hours/status | Exposed |
-| Availability predicate | `operatorQualifiedForOperation` owner branch | fatigue >= 90 refuses; no daily-cap check | Partial |
-| Handler | `registry-work-order-activation.ts` activation | 12 h projection gate for explicit activation | Executed |
-| Engine mutation | `scheduler/index.ts#runScheduler` binds owner, dispatches field hours, `slipForOperator` (210-236) applies wellbeing slip | Owner is a real operator | Executed |
-| Scheduler/Night caller | `labor-system.ts#advanceOwnerWellbeingTick` adds `HOURS_PER_ORDER_PHASE_TICK = 2` per held order per interactive phase (`labor.ts` 528) | Proxy, not dispatched hours | Executed (wrong units) |
-| Persisted state/invariants | `wellbeing.fatigue/sleepDebt/stress/consecutiveWorkDays/workedHoursToday` bounded by `invariants-extra.ts` 2868-2888 | Durable | Holds |
-| Observation | `observe.ts` 4650-4663 owner block; `wellbeing-system.ts#ownerStatusPayload` | Publishes workload band, slip rate, hours | Observable |
-| Ledger/NAV | no owner posting; `owner_equity` is capital | Zero cost | Unpriced |
-| Evidence class | source-verified; runtime not re-probed | | |
-
-## Findings
-
-- OWN-03 (High): the 12 h cap does not govern automatic dispatch in interactive phases and the Night band admits 18 h.
-- OWN-04 (High): direct owner chores charge nothing.
-- OWN-08 (Medium): owner skill factor is neutral.
-- OWN-13 (Low): the overtime band is a scheduling gate only; no readout of remaining band, no ledger effect.
-
-## Notes
-
-Source-verified worst case: because the owner's wellbeing hours accrue as at most 2 h per held order per interactive phase (and the owner can hold one order at a time), a full day of order work contributes at most 6 h to the fatigue model, so the fatigue gate (90) is nearly unreachable from field work alone while tools can add hours on top. The engine has no notion of "high-judgment supervision" as an owner assignment distinct from repetitive field work: supervision via `verify_task`/`delegate_work_order` is not charged any hours at all.
+- **F-05 (Medium):** 12 h cap not enforced per tick or on direct owner-hour tools; split caps
+  (10 / 12 / 16 / 18 / 24).
+- **F-08 (Low):** owner harvest settlement uses neutral skill factor.
+- **F-11 (Low):** no one-off chore path for a solo owner.
+- **F-04 (Medium):** shared operator daily-hours seam excludes the owner.

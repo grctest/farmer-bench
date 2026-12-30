@@ -1,65 +1,34 @@
 # Stage 1 — Orientation
 
-**Question.** Does the batch readout expose readiness, night temperature and the planting window
-before hand-off?
+## Scope
 
-**Intended behavior (docs).** `lat.md/crops.md#Tillage strategy and field plans` says a ready batch
-can plant a selected field, that cell count is compared with target population, and that a bound
-order retains a batch snapshot. `lat.md/crops.md#Greenhouse climate and IPM` says batch health and
-actionable alerts are exposed on the greenhouse status and farm observation. `lat.md/weather.md#Daily
-weather` defines the seeded daily minimum that backs the cold preview.
+Does the batch readout expose readiness, night temperature and the planting window before hand-off?
 
-## What works (source-verified)
+## What works
 
-- **Batch record is fully readable.** `src/farmbench/engine/transplants.ts#TransplantBatchState`
-  carries `cropId`, `cells`, `healthPct`, `readyYearIndex`/`readyDay` and
-  `readyThroughYearIndex`/`readyThroughDay`. `raiseTransplants` (`#raiseTransplants`, lines 224–340)
-  persists it with a monotonic `TRANS-<year>-<n>` id, charges `cells × costPerCellCents`, and enforces
-  the protected-structure requirement (`TRANSPLANT_REQUIRES_NURSERY`, enabling tool
-  `manage_greenhouse action=enable`), quantity bounds and record cap.
-- **Nursery card publishes the lens's three inputs.** `src/farmbench/engine/observe-views.ts`
-  (`transplantView`, lines 5899–6029) publishes per batch: `readyNow`, `daysToReady`,
-  `windowDaysRemaining`, `healthPct`, `nightMinC`, `nightWeatherFactor`,
-  `expectedEstablishmentPct`, and `frostGated` / `frostRequiresOverride` / `frostFailedStandRisk`
-  from `#frostPlantingGate`. A top-level `nightMinC`/`weatherFactor` and an `establishmentBasis`
-  string are also published.
-- **The card compares tonight with warmer nights.** `#TRANSPLANT_WINDOW_FORECAST_DAYS = 6` and
-  `#transplantNightForecast` produce seven night rows (offsets 0–6) with `nightMinC`,
-  `weatherFactor` and `expectedEstablishmentPct` from the same formula as the hand-off preview, so
-  an agent can wait for a warmer night.
-- **Alerts name the next action.** `#transplantAlerts` emits ready / near-ready / expired / low-health
-  alerts with `enablingTool` of `plant_transplants`, `raise_transplants` or
-  `manage_greenhouse action=climate`; the view caps them at eight with deadline stamps.
-- **Tools are exposed and survive prompt truncation.** `raise_transplants` (order 153) and
-  `plant_transplants` (order 154) are registered in
-  `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, assembled
-  into `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:196`), phase `'M/A/E'`, and listed in
-  `src/farmbench/providers/prompt.ts#EXPANSION_TOOL_NAMES` so they are not cut from a long-context
-  prompt. `src/farmbench/tools/registry/greenhouse.ts:255–269` also publishes `transplantBatches`
-  and `transplantAlerts` on `manage_greenhouse action=status`.
+- After a nursery/greenhouse batch is raised, `get_observation` publishes a `transplants` card `obs.transplants` from `src/farmbench/engine/observe-views.ts` (`transplantView`). `probe-orientation.seed1.out` records:
+  - `batchCount`, `readyBatches`, card-level `nightMinC` and `weatherFactor`;
+  - per batch: `readyNow`, `daysToReady`, `windowDaysRemaining`, `readyDay`/`readyThroughDay`, `healthPct`, `nightMinC`, `nightWeatherFactor`, `expectedEstablishmentPct`, `frostGated`/`frostRequiresOverride`/`frostFailedStandRisk`, and a 7-entry `windowForecast` (6-day horizon + today).
+- The card is present before readiness (day 1: `daysToReady: 21`, `windowDaysRemaining: 31`) and after the batch becomes inspectable as ready (`readyNow: true`, `windowDaysRemaining: 10`, 7 forecast nights).
+- The forecast uses the same `transplantEstablishmentPreview` helper that `useTransplantBatch` uses (documented in `src/farmbench/engine/transplants.ts`), and `transplantNightForecast` returns the bounded night-by-night list (`lat.md/crops.md#Greenhouse climate and IPM`).
+- `raise_transplants` charges real cash (`20,000` dry-bean cells cost `160,000` cents) and creates the persisted batch; `build_protected_structure` charged `6,000,000` cents on the opening field.
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **Advisory/authoritative disclosure drift.** The card label is
-  `'seeded night minimum times batch health; an estimate, never a settlement input'`
-  (`observe-views.ts:5928–5929`), but `effectiveFactor` is literally what `useTransplantBatch`
-  banks as `transplantHealthPct` and what settlement multiplies into population. An agent told it is
-  "never a settlement input" may reasonably ignore the only cold signal that reaches yield.
-- **Regional night, not field microclimate.** `transplantEstablishmentPreview` reads
-  `weatherForRunDay({ seed, day, yearIndex })` with no `climate`, `climateCatalog`, `events` or field
-  profile, so a frost pocket on the destination field is not reflected in the card's cold number. The
-  separate `frostAdjustedForecastMinC(field, ...)` gate does apply `frostBufferC(field)`, which means
-  the card's `frostGated` flag can disagree with the work-order gate (see Stage 2 / F6).
-- **No yield/grade translation on the card.** `expectedEstablishmentPct` is a percent, not an
-  expected yield or cash delta, so the agent cannot rank a warm night by profit without doing the
-  arithmetic itself.
+- **Misleading basis label.** The card's `establishmentBasis` string says "seeded night minimum times batch health; an estimate, never a settlement input", but `useTransplantBatch` calls the same `transplantEstablishmentPreview` to set the persisted field factor. The preview *is* the settlement input, so the label understates its authority (`observe-views.ts#transplantView`).
+- **Preview and settlement ignore the live climate and field microclimate.** The preview resolves through `weatherForRunDay({seed, day, yearIndex})` with no `state.climate` or `climateCatalog`. On seed 1 the persisted year-0 regime is `neutral` while the seed draw is `drought`; the two resolvers disagree on 18 of 365 days, and the preview disagrees with `weatherForField` (field microclimate) on 19 of 365 days. Details in [02-weather-factor.md](02-weather-factor.md).
+- **No nursery view before the first batch.** `obs.transplants` is `undefined` on a fresh farm; the agent must know it only appears after `raise_transplants`. Minor discoverability gap.
+- **The card exposes no per-night frost buffer for the destination field.** `frostBasis` says the protected destination field adds its own frost buffer at hand-off, but the card's forecast nights are unadjusted regional values.
+- **No cultivation-cost/acreage guidance.** The card shows `cells` and cost only indirectly; it does not show the field target population, so the agent cannot see that a 20,000-cell batch covers <1% of a 40-acre dry-bean field.
 
-## How to fix
+## Evidence
 
-- `src/farmbench/engine/observe-views.ts#buildObservation` (`transplantView`): replace the
-  `establishmentBasis` string with one that states the number is a *settlement preview* for the
-  hand-off day; add `expectedYieldDeltaPct` and `bestWindowYieldDeltaPct` derived from the existing
-  establishment formula.
-- `src/farmbench/engine/transplants.ts#transplantEstablishmentPreview`: accept an optional field
-  profile (or call `weatherForStateRead` with `state.climate`/field) so the night minimum matches the
-  destination field's frost exposure, and route both the card and the hand-off through the same read.
+- `probes/probe-orientation.seed1.out` (seed 1): card present after raise; `nightMinC: -1.3`, `weatherFactor: 0.9`, `expectedEstablishmentPct: 90`, 7-night `windowForecast`, frost gate and failed-stand risk.
+- Source: `src/farmbench/engine/transplants.ts` (`raiseTransplants`, `transplantEstablishmentPreview`, `transplantNightForecast`, `TRANSPLANT_CROPS`), `src/farmbench/engine/observe-views.ts` (`transplantView`), `src/farmbench/tools/registry/crop-animal-expansion.ts` (`raise_transplants`).
+
+## Fixes
+
+1. Thread `state.climate`, `state.climateCatalog` and the field profile into `transplantEstablishmentPreview` and `transplantNightForecast`, and resolve one `weatherForField` value shared by the card, the frost gate and the hand-off.
+2. Change the `establishmentBasis` label to state that the same helper is banked at hand-off, or split an advisory estimate from the settling factor explicitly.
+3. Publish the destination field's satellite population target in the card so the agent can size cells before raising.
+4. Publish an empty-state nursery card when no batches exist.

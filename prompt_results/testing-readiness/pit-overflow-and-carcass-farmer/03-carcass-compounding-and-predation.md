@@ -1,38 +1,88 @@
-# Stage 3 - Carcass compounding and predation
+# Carcass compounding and predation coupling
 
-Test question: do `disposalCompoundCharge` and `DISPOSAL_COMPOUND_PATHOGEN` raise the penalty per missed deadline, and do uncollected carcasses feed `predationIntroductionMultiplier` instead of vanishing?
+## Scope
 
-Verdict: **PASS** (with F-25-04).
+`disposalCompoundCharge` and `DISPOSAL_COMPOUND_PATHOGEN` must raise the penalty per
+missed deadline, and uncollected carcasses must feed `predationIntroductionMultiplier`
+instead of vanishing.
 
-## Evidence matrix
+Prompt anchors: `lat.md/environmental-systems.md#Waste handling`,
+`lat.md/livestock-systems.md#Predation and barn hygiene`.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Geometric nightly charge | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge` (1631-1648): `min(30,000, round(1,500 x 1.5^daysLate))`, outbreak probability `min(0.25, 0.03 x daysLate)` | source-verified |
-| Published constants | `#DISPOSAL_COMPOUND_BASE_CENTS` 1,500 (1515), `#DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY` 1.5 (1517), `#DISPOSAL_COMPOUND_CAP_CENTS` 30,000 (1520), `#DISPOSAL_COMPOUND_OUTBREAK_PER_LATE_DAY` 0.03 (1522), `#DISPOSAL_COMPOUND_OUTBREAK_CAP` 0.25 (1524) | source-verified |
-| Filth-route pathogen | `#DISPOSAL_COMPOUND_PATHOGEN = 'enteric'` (1526), written into `herd.disease` at 1724-1741 | source-verified |
-| Deadline is severity-scaled | `#DISPOSAL_COMPOUND_DEADLINE_DAYS` = 2 (1528); `waste-system.ts#deadStockDeadlineHours` (379) | source-verified |
-| Night settlement is idempotent per night, compounding across nights | `#advanceDisposalCompounding` (1658-1772): night keys `<settlementKey>@<clockOrdinal>` at 1687, skip when every key settled at 1688, add keys at 1743-1752, cap `MAX_DISPOSAL_SETTLEMENT_KEYS` 512 (1651) | source-verified |
-| Charge uses `payOrAccrue` | `advanceDisposalCompounding` 1693-1699 | source-verified |
-| Neighbour standing hit | 1709-1713 via `recordNeighbourComplaint` | source-verified |
-| Carcasses feed disease introduction | `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` (1054-1073): `uncollected x 0.02` inside the hygiene product; consumed at `src/farmbench/engine/livestock-tick.ts` line 1155 | source-verified |
-| Uncollected count is state-derived | `predation.ts#uncollectedCarcassCount` (188-197) pairs death movements with `dispose` care tasks | source-verified |
-| Preview without posting | `#disposalCompoundingPreview` (1588-1622), surfaced by `src/farmbench/tools/registry/foundation.ts` lines 432/476 | source-verified |
+Source anchors:
+- `src/farmbench/engine/livestock-husbandry.ts:1568` `DISPOSAL_COMPOUND_PATHOGEN`
+- `src/farmbench/engine/livestock-husbandry.ts:1673` `disposalCompoundCharge`
+- `src/farmbench/engine/livestock-husbandry.ts:1700` `advanceDisposalCompounding`
+- `src/farmbench/engine/finance/lifecycle-night.ts:46` Night-chain call
+- `src/farmbench/engine/predation.ts:188` `uncollectedCarcassCount`
+- `src/farmbench/engine/predation.ts:1069` `predationIntroductionMultiplier`
+- `src/farmbench/engine/livestock-tick.ts:1160` multiplier wired into `advanceHerdDisease`
 
-## Trace
+## Method
 
-1. A death movement is recorded on the herd. No `dispose` care task follows.
-2. `staleDisposalClock` computes `daysSinceDeath` from the outstanding death ordinal, derives severity from health/disease, and `daysLate = max(1, floor(daysSinceDeath - deadlineDays))`.
-3. Each Night, `advanceDisposalCompounding` computes the charge for that `daysLate`: night 3 late ~ 3,375c, night 4 ~ 5,063c, growing x1.5 until the 30,000c cap. The charge is posted (cash first, remainder to accounts payable) under a per-night settlement key, so re-running the same Night is a no-op but the next Night charges again with a larger `daysLate`.
-4. The enteric outbreak draw uses the `disposal.avian` stream with probability `0.03 x daysLate` (cap 0.25): on success the herd receives an `enteric` disease at severity 0.4 for 14 days.
-5. The nearest sensitive neighbour gets a complaint (standing debit).
-6. `predationIntroductionMultiplier` multiplies the disease-introduction hazard by `1 + ... + 0.02 x uncollectedCarcasses` (times the disposal-method disease factor), so the same carcasses also raise the risk of a new infection.
+Fixed-seed runtime probe (`probes/probe-pit-overflow.seed1.ts`, seed `"1"`): a herd
+with one undisposed `death` movement on day 1 and the clock on day 6 was advanced
+through `advanceDisposalCompounding` for three consecutive Nights, then the same
+Night was replayed. A second probe (`probe-invariants-dispatcher.seed1.ts`) swept
+seeds 1–12 at the compounding cap to sample enteric outbreak seeding.
 
-## Codes and score effects
+## Observed compounding schedule
 
-- Notice `DISPOSAL_COMPOUND` per herd per day; `DEAD_STOCK_OVERDUE` from the predation gate with `enablingTool: manage_predation` (predation.ts 1031-1048).
-- Cash/AP debit: geometric charge, capped at 30,000c per night. Standing: -12 per complaint. Health: disease severity 0.4 with quarantine false.
+`disposalCompoundCharge(daysLate)` = `min(30000, round(1500 × 1.5^daysLate))` with
+outbreak probability `min(0.25, 0.03 × daysLate)`:
 
-## Why this is a pass
+| daysLate | fine cents | outbreak probability |
+|---|---|---|
+| 1 | 2,250 | 0.03 |
+| 2 | 3,375 | 0.06 |
+| 3 | 5,063 | 0.09 |
+| 4 | 7,594 | 0.12 |
+| 5 | 11,391 | 0.15 |
+| 8 | 30,000 (cap) | 0.24 |
 
-The penalty is monotone in missed deadlines (both the fine and the outbreak probability), the pathogen is a real persisted field, and carcass count is not decorative: it enters the live disease-introduction product. Chapter F-25-04 records that the documented realism flag which should gate this is dead code.
+Observed Night charges at day 6/7/8 were 3,375c, 5,063c and 7,594c on the cash
+ledger (`fines` debit / `cash` credit), with one `DISPOSAL_COMPOUND` notice per
+night and the deadline gate reporting `overdueHead: 1`, `deadlineHours: 53`,
+`oldestAgeHours: 120`, `overdue: true`.
+
+Replaying the same Night produced a 0c cash delta: the
+`DISP-<herd>-<movement>@<clockOrdinal>` settlement key makes a Night re-run
+idempotent, while the next Night charges again as `daysLate` grows.
+
+`DISPOSAL_COMPOUND_PATHOGEN` is the literal `'enteric'`. Across seed 1–12 at
+`daysLate = 8` (probability 0.24), 2 of 12 drew an outbreak; both carried
+`pathogen: 'enteric'`, `severity: 0.4`, `daysRemaining: 14`, unquarantined, matching
+the documented filth-route outbreak.
+
+## Observed predation coupling
+
+| Herd | `uncollectedCarcassCount` | `predationIntroductionMultiplier` |
+|---|---|---|
+| predation seam, no carcass | 0 | 1 |
+| predation seam, 1 carcass | 1 | 1.02 |
+| predation seam, 3 carcasses | 3 | 1.06 |
+
+Each uncollected carcass adds `+0.02` to the disease-introduction multiplier; the
+chosen disposal method multiplies the total by its `diseaseFactor` (0.75 render,
+0.85 compost, 1 bury). `predationIntroductionMultiplier` is multiplied into the
+`introductionMultiplier` passed to `advanceHerdDisease` each Night
+(`livestock-tick.ts:1160`), capped at 2 overall. Predation kills themselves are
+recorded as `death` movements, so the disposal clock and the carcass count see them
+(`predation.ts` `advancePredationNight`).
+
+Boundary note: both `predationIntroductionMultiplier` and the dead-stock gate return
+early when the herd has no `predation` seam (`predation.ts:1070-1071`, and the
+`continue` at `predation.ts:1029`), so carcasses on a non-seam herd do not raise the
+multiplier. This is the documented opt-in seam behaviour.
+
+## Score effect
+
+Each missed Night posts a `fines` debit against `cash`, so NAV falls by the
+compounding amount; the neighbour complaint path also moves standing, and an
+outbreak (probabilistic) reduces herd health/value through the normal disease path.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1, plus seed sweep 1–12) + `source-verified`
+- Outcome: **works as designed**; no defects found in this path.
+

@@ -1,32 +1,55 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Infrastructure: `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `get_structure_status`, `get_drainage_status`, `repair_tile`, `protect_flood_assets`, `get_bin_safety_status`, `get_winterisation_status`, `repair_burst_pipe`, `refuel_generator` (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`). Automation/power: `set_automation`, `buy_automation`, `sell_automation`, `service_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status` (`src/farmbench/tools/registry/operations.ts`). Sensors: `buy_sensor`, `get_sensors` (`info-economy.ts`), `recalibrate_sensor` (`machinery-repair.ts`). Energy: `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`, `build_digester`, `settle_biogas_revenue`, `apply_digestate`, `retire_enterprise`, `get_enterprise_status` (`diversification.ts`). Water/predation: `manage_water_ops`, `manage_predation`. |
-| Registration/availability predicate | Entries are phase-gated (`M/A/E` for mutations, `*` for reads); no entry hides on asset presence. `buy_automation` is scale-gated in the handler (`automation-assets.ts#scaleForAsset`), not by registry `available`. `set_automation` validates the rule kind, field/herd and asset binding in the handler. |
-| Handler | `tools/registry/infrastructure.ts#infrastructureToolEntries`; `operations.ts` automation/power entries; `info-economy.ts#infoEconomyToolEntries`; `machinery-repair.ts` `recalibrate_sensor`; `diversification.ts#diversificationToolEntries`; `water-operations.ts#waterOpsToolEntries`; `predation.ts#predationToolEntries`. |
-| Engine mutation | `infrastructure-assets.ts#addInfrastructureAsset`, `#inspectInfrastructureAsset`, `#repairInfrastructureAsset`, `#applyInfrastructureConstruction`, `#applyStructureWeatherDamage`, `#applyFloodAssetExposure`, `#advanceInfrastructureNight`; `automation.ts#runNightAutomations`; `automation-assets.ts#buyAutomationAsset`, `#serviceAutomationAsset`, `#sellAutomationAsset`, `#useAutomationAsset`, `#chargeAutomationAnnualMaintenance`; `automation-effects.ts#applyAutomationEffect`; `power-system.ts#reportGridOutage`, `#advancePowerNight`, `#installGenerator`; `sensor-irrigation.ts#advanceSensorDriftNight`, `#recalibrateSensor`; `diversified-enterprises.ts#convertFieldToEnergy`, `#settleEnergyContracts`, `#buildDigester`, `#settleBiogasRevenue`, `#applyDigestate`, `#retireDiversifiedEnterprise`. |
-| Scheduler/Night caller | Scheduler Night: `scheduler/index.ts#createSchedulerSystem` calls `runNightAutomations` (line 2309), which chains infrastructure, drainage, waste inspection, annual maintenance, labour upkeep, rules, then `advancePowerNight`. Labor Night: `labor-system.ts#runNightDomainPasses` calls `advancePredationNight` (539) and `advanceWaterOpsNight` (546). Machinery Night: `machinery-system.ts` calls `advanceSensorDriftNight` (682). Events Night: storm/flood damage and the seeded grid outage (`events.ts`). Finance Night: `structure-wear-night.ts#structuresWearNight`, `transfers-night.ts#theftNight`. |
-| Persisted state | `InfrastructureAssetState` condition/due/last-inspected/failed/storm/flood/notice stamps; `InfrastructureState.runoffStamps`; field `drainage.assetServiceFactor`, `infrastructureServiceFactor`; `AutomationAssetState` condition and `lastMaintenanceYearIndex`; `AutomationRuleState`; `PowerState` grid/generator/outage/export meter; `SensorState` drift/accuracy/expiry; `DailyWeather`-independent energy site meters and `decommissionLiabilityCents`; herd `predation` state. |
-| Observation/alert | `get_infrastructure_status` overdue/enabling rows; `INFRASTRUCTURE_INSPECTION_DUE` / `INFRASTRUCTURE_FAILED[_KIND]` notices; `automationAssetConditionAlerts`; `lowGeneratorReserveAlert`; `waterOpsAlerts`; `predationAlerts`; `get_power_status`; `get_automation_status`; `get_drainage_status`. |
-| Recovery action | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, construct work order + `repair_infrastructure_asset work_order_id`, `repair_tile`, `manage_water_ops` outlet clear, `service_automation`, `recalibrate_sensor`/`buy_sensor`, `refuel_generator`, `repair_structure`, `retire_enterprise`, `manage_predation`. |
-| Buyer/disposal gate | `sell_structure` (lien and occupancy), `sell_automation` (condition-scaled), `retire_enterprise`, `settle_power_export` (grid gate), storage-pest and lot-consumption gates for dependent output. Static infrastructure assets have no sale tool. |
-| Ledger/NAV settlement | Registration/repair/automation maintenance/energy settlement/decommission postings; `scoring.ts#computeNav` prices structures + `infrastructureAssetNavCents`, automation at 0.6 forced haircut, sensors at residual, energy sites as structures plus the decommission payable. |
-| Exact source symbol | `infrastructure-service.ts#infrastructureOverdueDays`, `#infrastructureFieldGate`; `infrastructure-assets.ts#advanceInfrastructureNight`, `#pumpDependentOrdersGate`, `#stampDrainageRunoff`; `power-system.ts#generatorUsable`, `#installedAutomationLoadKw`; `automation-profiles.ts#AUTOMATION_ASSET_KINDS`; `sensor-irrigation.ts#accrueSensorDrift`; `diversified-enterprises.ts#ENERGY_TECHNOLOGIES`. |
-| Evidence class | source-verified |
+**Required proof**: public infrastructure/automation/sensor/energy/Night paths reach every deferral, blockage, escape, outage, drift and failure case for each listed kind.
 
-## Per-family reachability
+**Verdict**: Partially functional (source-verified).
 
-- **Drainage (ditch, culvert, lane, field entrance):** reachable. Register any kind, defer inspection, Night seeded failure past `dueDay` (`advanceInfrastructureNight`), `failed` stamp -> `infrastructureBlocksField` pauses active/queued orders (scheduler 972/1250/1812/1890) and `drainageAssetServiceFactor` derates tile flow; runoff stamps written for newly failed drainage assets with a field id (source-verified).
-- **Lane / field entrance:** same lifecycle; they are in `DRAINAGE_ASSET_KINDS` (so they also block field work) and carry a service derate of 0.75/0.8.
-- **Fence / gate:** lifecycle and failure reachable, but the only live consequences are theft exposure (`farm-security.ts#theftExposureFactor`) and pasture-assignment refusal (`housing.ts#validatePastureAssignment`). Escape/predation is **not** reached: `predation.ts#predationRisk` reads no infrastructure state and the `perimeter_fence` structure is unlinked (F-14-07).
-- **Well / pump:** reachable. Order-time `assertIrrigationOrderGates` refuses `IRRIGATION_ASSET_FAILED`, `waterSystemStatus` zeroes stock water, and `applyPumpDependentOrderExposure` emits a Night notice for dispatched irrigation.
-- **Barn / silo / grain bin:** reachable. Structure failure at `<= STRUCTURE_FAILED_CONDITION_PCT` removes service; failed linked bin/silo raises spoilage; storage dust/explosion/combustion/pests run in the Night tail.
-- **Generator:** reachable through both the infrastructure asset and the automation asset; a failed generator sets `generatorInfrastructureFactor` to 0 and disables backup.
-- **Automation controls:** reachable. Rules bind assets, Night executes, wear accrues, annual maintenance and residual labour charge, service restores, sale realizes residual.
-- **Sensors:** drift/recalibration reachable (`advanceSensorDriftNight`, `recalibrate_sensor`). Outage state (`SensorState.outageUntilYearIndex/Day`) is read and validated but has **no producer** (F-14-09).
-- **Energy sites / digester:** reachable through the registered tools; settlement is annual (day 365) and once-keyed.
+## Public tools and availability
 
-## Verdict
+| Tool | Domain / phase | Handler → engine mutation |
+|---|---|---|
+| `register_infrastructure_asset` | operations, M/A/E | `infrastructureToolEntries` → `addInfrastructureAsset` + `installGenerator` for `generator` |
+| `inspect_infrastructure_asset` | operations, M/A/E | `inspectInfrastructureAsset` (requires `context.seed`) |
+| `repair_infrastructure_asset` | operations, M/A/E | `repairInfrastructureAsset` or `applyInfrastructureConstruction` |
+| `get_infrastructure_status` | operations, `*` | read-only projection |
+| `get_drainage_status`, `repair_tile` | operations, `*` / M/A/E | `get_drainage_status` handler; `repairTileBlowout` |
+| `manage_water_ops` (actions `outlet`, `block`, `unblock`, `status`) | water, M/A/E | `setDrainageOutlet`, `setDrainageBlocked`, `waterOpsFor` |
+| `protect_flood_assets` | operations, M/A/E | `protectAssetsFromFlood` (sandbagging 25,000 cents) |
+| `refuel_generator` | machinery, M/A/E | fuel ledger + `power.generatorFuelL` |
+| `report_grid_outage` | operations, `*` | `reportGridOutage` |
+| `get_power_status` | operations, `*` | read-only |
+| `buy_automation`, `service_automation`, `sell_automation`, `get_automation_status` | operations, M/A/E / `*` | `buyAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, observation |
+| `buy_sensor`, `get_sensors` | observe, `*` | `createInstalledSensor`, `activeSensors` |
+| `recalibrate_sensor` | observe, M/A/E | `recalibrateSensor` |
+| `convert_field_to_energy`, `settle_energy_contracts`, `settle_power_export`, `build_digester`, `settle_biogas_revenue`, `apply_digestate`, `retire_enterprise` | operations via `diversificationToolEntries` | diversified engine functions |
 
-**PARTIAL.** Every infrastructure, automation, power, sensor-drift and energy mutation named by the prompt has a public path and a live caller, but escape/predation from a failed enclosure, sensor outage, dryer service, and succession transfer are not reachable (source-verified; F-14-01, F-14-07, F-14-09, F-14-10).
+No tool is hidden behind a provider placeholder: all are live entries in `TOOL_REGISTRY` (built from `infrastructureToolEntries`, `operationsToolEntries`, `waterOpsToolEntries`, `infoEconomyToolEntries`, `diversificationToolEntries`).
+
+## Per-kind reachability
+
+| Kind / case | Public trigger | Night / scheduler caller | Reaches |
+|---|---|---|---|
+| `ditch` / `culvert` | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `manage_water_ops`, `advanceInfrastructureNight` | `runNightAutomations` (scheduler Night) | failure, block work, drainage derate, runoff stamps |
+| `lane` / `field_entrance` | inspect/repair; Night failure | same | failure blocks field work via `infrastructureBlocksField` |
+| `fence` / `gate` | inspect/repair; Night failure | same | failure raises theft exposure only; **does not reach escape/predation** (F1) |
+| `well` / `pump` | inspect/repair; Night failure | same; `applyPumpDependentOrderExposure` | irrigation order refusal, stock water, notices |
+| `generator` | `register_infrastructure_asset` (20 kW, 100 L, no auto transfer), `refuel_generator` | `advancePowerNight` | `generatorUsable`, `powerAvailable` |
+| `barn` / `silo` / `grain_bin` | inspect/repair; weather/flood | `advanceInfrastructureNight` | failure write-down; storage spoil; barn capacity loss |
+| `flower_cooler` | `register_infrastructure_asset`; build path | same | `flowerCoolingGate` etc. |
+| Automation controls (9 kinds) | `buy_automation`, `service_automation`, `set_automation` | `runNightAutomations` → `executeAutomationAsset` → `applyAutomationEffect` | feed/milk/irrigation/drying/ventilation/egg/scraper |
+| `generator_auto_transfer` | `buy_automation` | `advancePowerNight` (fuel/switch wear) | `generatorUsable` autoTransfer |
+| Sensors (5 catalog entries) | `buy_sensor`, `recalibrate_sensor` | `advanceSensorDriftNight` (machinery Night) | advice, irrigation, observation noise |
+| Energy sites (`solar`, `wind`) | `convert_field_to_energy` | `settleEnergyAtYearEndNight` (systems) | revenue, structure NAV, export meter |
+| Digester | `build_digester`, `settle_biogas_revenue` | none (tool-only, F7) | revenue, digestate |
+
+## Reachability gaps
+
+- **F1**: failed `fence`/`gate` has no public path to livestock escape or predation; only theft.
+- **F2**: on-farm energy/`energy shortfall` has no public path to `powerAvailable` or automation stop.
+- **F3/F6**: `manage_water_ops action:block` is reachable but has no alert and no direct runoff stamp.
+- **F7**: digester settlement is reachable only by an explicit tool call.
+- **F8**: no energy-site maintenance path.
+
+## Evidence
+
+All rows are **source-verified** by reading the registry entries and engine handlers listed above. No runtime probe.

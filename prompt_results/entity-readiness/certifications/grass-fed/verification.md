@@ -1,77 +1,110 @@
-# Verification methodology and limits
+# Verification
 
-## What this audit is
+Generated 2026-12-28 from the current `src/` and `lat.md/` tree for `prompts/plan-prompt/certification-04-grass-fed.md`.
 
-A source-first, read-only audit of the single `grass_fed` certification in FarmBench. It re-derives current reality from the working tree, forms its own findings first, and only then maps them to preserved open ids from the prior report. It makes no claim of runtime success.
+## Fixed parameters (recorded for every claim)
 
-## Fixed reasoning coordinates
-
-| Knob | Value |
+| Parameter | Value |
 |---|---|
-| Seed | `grass-fed-audit-2026` (declared; no RNG draw was evaluated) |
-| Ruleset | `realism_v1` (single mode; 1 m zones + grid; livestock detail `individual`) |
-| Opening scenario | canonical `standard`: 40-acre starting lease `F-001`, layer herd `H-001` (60 head), 10,000,000 cents cash, year 0 day 1 morning tick 0 |
-| Horizon | 365 days / 1,460 ticks, plus a year-2 boundary pass for durability and repeatability reasoning |
-
-The seed is recorded for completeness only: without an authorized probe there is no seeded evidence to reproduce. Every claim below is a static read or arithmetic.
+| Seed | `grass-fed-audit-2026` (fixed; **not** executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | canonical `buildStartingState` — 40-ac F-001, 60 layer hens, 10,000,000 c cash, 5,000,000 c operating line |
+| Horizon | 365 crop-day horizon, 4 phases/day |
+| Runtime probe | **not performed** (no dispatcher probe, no `bun test`, no check chain) |
 
 ## Evidence classes used
 
-- **source-verified** - read directly in the current working tree: engine modules, tool registries, state types and catalog JSON.
-- **committed-artifact** - read from `lat.md/*`, `README.md`, `CHANGELOG.md`, or committed tests. These are dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - **none**. No dispatcher call, test, check chain or model provider was run, per the operator constraints.
-- **historical** - prior report ids (`CER-02`, `CER-07`, `CER-13`) and changelog statements, used only for continuity and context.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | every code claim, derived from reading current `src/` files/symbols |
+| `committed-artifact` | committed test files and design-doc claims read, not executed |
+| `runtime-probed` | none |
+| `historical` | only the prompt's "post-remediation" note |
 
-## Repository basis
+## Prompt-named symbol verification
 
-- HEAD `4c62961e38f42ee96f835bfa86c49eb29e50672b`, dated 2026-12-16, message "updates to plans and code".
-- The working tree has uncommitted modifications (including `CHANGELOG.md`, `docs/reference/tools.json` and registry files). This audit reads the working tree as it stands; a later commit could change it.
-- No source, test, catalog, configuration or `lat.md/` file was modified. Only files under `prompt_results/entity-readiness/certifications/grass-fed/` were written.
+| Symbol | File | Exported | Live caller / use |
+|---|---|---|---|
+| `certificationStatus` | `src/farmbench/engine/certifications.ts` | yes | apply/enrolment/status/sale paths via `activeCertifications` |
+| `certificationUnreachableThisRun` | `certifications.ts` | yes | `apply_certification`, `get_certifications`, observation |
+| `certificationCoversCrop` | `certifications.ts` | yes | `certificationPremiumPct`, `get_certifications`, grass-fed view |
+| `certificationPremiumPct` | `certifications.ts` | yes | `resolveCertificationSale` |
+| `certificationRecordsComplete` | `certifications.ts` | yes | `resolveCertificationSale`, audit, `get_certifications`, observation views, sale resolver |
+| `resolveCertificationSale` | `certifications.ts` | yes | `sell_product`, `process_livestock`, `sell_spot`, `sell_direct`/`market channel`, `settle_elevator`, specialty settlement |
+| `ORGANIC_TRANSITIONAL_DEFINITION` | `certifications.ts` | yes | `certificationsWithTransitional` fallback (catalog also carries it) |
+| `certificationLowDriftTicketRecorded` | `certifications.ts` | yes | `certificationPracticeReady` (pollinator branch) |
+| `certificationHabitatWorkRecorded` | `certifications.ts` | yes | `certificationPracticeReady` (pollinator branch) |
+| `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | `certifications.ts` | yes | `certificationLowDriftTicketRecorded` |
+| `fsaEligibility` | `src/farmbench/engine/programs.ts` | yes | `fsaEligibilityForState` → `get_programs`, `fsaPaymentReadout`; `registry/programs.ts` |
+| `arcPaymentCents` | `programs.ts` | yes | `fsa.ts#fsaPaymentReadout`; `programs.ts#postFsaArcPlc` |
+| `crpEnrollmentEffects` | `programs.ts` | yes | `registry/leases.ts` (enrolment readout) |
+| `allocateExtendedPrograms` | `programs.ts` | yes | **no production caller** (public barrel only) — out-of-scope program helper |
+| `postFsaArcPlc` | `programs.ts` | yes | `lending-night.ts#settlementSweepsNight` |
+| `buildObservation` | `src/farmbench/engine/observe.ts` | yes | dispatcher observation builder |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | yes | `tick.ts`, facade, scheduler, persistence |
+| `certificationToolEntries` | `src/farmbench/tools/registry/certification.ts` | yes | assembled into `TOOL_REGISTRY` |
+| `programsToolEntries` | `src/farmbench/tools/registry/programs.ts` | yes | assembled into `TOOL_REGISTRY` |
+| `regulatorStandingView` | `src/farmbench/engine/reputation.ts` | yes | observation tail (`buildObservationTail`) |
 
-## Doc coverage
+## Source files cited
 
-All non-test Markdown files directly under `lat.md/` were enumerated (58 files, excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Documents with any bearing on certification, livestock, grazing, sale, settlement, NAV, tools or state were read in full (`compliance-trade`, `information-programs`, `marketing-channels`, `events-markets`, `finance`, `finance-night`, `scoring`, `tool-catalog`, `tool-domains`, `tools`, `tool-plumbing`, `simulation`, `state-model`, `state-seams`, `invariants`, `architecture`, `catalog`, `catalog-loaders`, `catalog-domains`, `livestock`, `livestock-systems`, `land-water`, `scheduler`, `design-decisions`, `error-model`, `engine-support`, `enterprise-economics`, `season-workflows`, `glossary`, `core-primitives`, `api-barrels`, `persistence`, `provenance-integrity`, `validity`, `precision-agronomy`, `crop-operations`, `crops`, `nutrient-herd-detail`). The remaining UI/spatial/provider/testing documents were screened by content search for `certification`/`grass`; the only additional hits were UI desk descriptions (`web-client.md`), test summaries (`lat.md/tests/**`, excluded), and cached parse artifacts (excluded). No additional grass-fed authority was found outside the documents read.
+- `src/farmbench/engine/certifications.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/programs.ts` — present
+- `src/farmbench/engine/labour-management.ts` — present
+- `src/farmbench/engine/finance/lending-night.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/state/invariants.ts` / `invariants-extra.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/certification.ts` — present
+- `src/farmbench/tools/registry/compliance.ts` — present
+- `src/farmbench/tools/registry/programs.ts` — present
+- `src/farmbench/tools/registry/markets.ts` / `markets-tool-sell-spot.ts` / `market-channels.ts` / `markets-specialty.ts` / `logistics.ts` — present
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts` — present
+- `src/farmbench/catalog/data/certifications/certifications.json` — present
+- `src/farmbench/catalog/data/products/livestock.json` — present
 
-## Section-4 verification checklist
+## lat.md references resolved
 
-| Requested check | Result | Evidence |
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/information-programs.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `README.md` / `CHANGELOG.md` | yes |
+
+## Committed-artifact checks (read, not executed)
+
+| Artifact | What it claims | Disposition |
 |---|---|---|
-| `certifications.ts#certificationStatus` | present; clock-derived; suspension and expiry branches; stored label only a fallback | source-verified |
-| `#certificationUnreachableThisRun` | present; `transition_years*365 > 365-day`; honest for the one-year horizon; ignores multi-year horizons | source-verified |
-| `#certificationCoversCrop` | present; product ids first, then feed crops excluded for livestock programs | source-verified |
-| `#certificationPremiumPct` | present; best active rate; record gate; livestock not prorated; processor gate; `local_csa` outlet match | source-verified |
-| `#certificationRecordsComplete` | present; per calendar year; used by sale, audit, views, packet | source-verified |
-| `#resolveCertificationSale` | present; seven call sites; audit, fine, withheld notice, `preAuditState` rollback | source-verified |
-| `certifications.json` grass-fed row | present: 0 transition, 10%, 1,200c/acre, 1 record, 20% audit, 4 products | source-verified |
-| `#ORGANIC_TRANSITIONAL_DEFINITION` | present; reachable/unreachable ids distinguished; not duplicating the catalog row | source-verified |
-| `programs.ts#fsaEligibility` | present; used by `fsaEligibilityForState` readout and `fsaPaymentReadout` | source-verified |
-| `programs.ts#arcPaymentCents` | present; shared by readout and `postFsaArcPlc` | source-verified |
-| `programs.ts#crpEnrollmentEffects` | present; advisory readout in `leases.ts` | source-verified |
-| `programs.ts#allocateExtendedPrograms` | present; public barrel only, no internal caller (matches docs) | source-verified |
-| `programs.ts#postFsaArcPlc` | present; called by Night `settlementSweepsNight` | source-verified |
-| `registry/certification.ts` / `registry/programs.ts` wiring | three certification tools registered once; programs tools separate | source-verified |
-| `observe.ts#buildObservation` | includes grass-fed card, sales slice and welfare card | source-verified |
-| `invariants.ts#assertStateInvariants` | calls `assertCertifications`; structural only | source-verified |
+| `tests/unit/engine/grass-fed-certification-livestock.test.ts` | grass-fed covers four ruminant products, not feed grain; processor product sale pays 10% "despite sale volume"; `prorationBasis` contains `'not acreage-prorated'`; a donation outlet pays no premium | Stale relative to current `#resolveCertificationSale` (it now caps and uses a different string) → CER-02. The donation test calls the handler directly; the dispatcher schema lacks `outlet` → CER-27 |
+| `tests/unit/engine/wave-i-certifications-programs.test.ts` | organic transitional is reachable; sale without records pays no premium and surfaces the gap; `auditCertificationsNight` writes `certification_audited:` markers | Consistent with current source |
+| `tests/unit/engine/markets-certification-contracts.test.ts` | transition gates premium; recordless claim caught by a seeded audit loses premium and suspends | Consistent with current source |
+| `lat.md/compliance-trade.md` (Certifications) | clock-derived status, one `resolveCertificationSale` for every path, transitional profile reachable | Consistent |
+| `lat.md/information-programs.md` (Programs) | certification records are the typed multi-year case (`startedAt`, `certifiedAt`, `expiresAt`) | Consistent; `expiresAt` never written → CER-17 |
 
-## Cross-cutting checks performed
+## What was not verified
 
-- **Success and rejection paths:** every `apply_certification`, `log_certification_record`, `reinstate_certification` and livestock-sale rejection was read; rejection returns the original or `preAuditState`.
-- **Duplicate registrations:** registry-wide name search found one entry each for `apply_certification`, `log_certification_record`, `get_certifications`, `reinstate_certification`, `compile_audit_packet`.
-- **Schema parity:** `apply_certification` schema versus handler reads (mismatch: `answers`, `notes`); `sell_product` schema versus `sellLivestockProduct` reads (missing `outlet`); `log_certification_record` aliases all read.
-- **Caller-controlled economics:** price, premium, grade and outlet override keys are rejected or echoed; the surviving caller control is the `acres` argument (GFA-02).
-- **Units and integer quantities:** milk/wool lb, cull/lamb head or kg, integer quantity gate; fee is integer cents after rounding (GFA-01 for the zero case).
-- **ID uniqueness:** application id `CERT-<year>-<day>-<len+1>`; violation ids from `recordViolation`; no collision path found within a run.
-- **Phase/horizon boundaries:** all mutation tools `M/A/E`; `get_certifications` `*`; reachability arithmetic at day 1 and day 365.
-- **Persistence across a tick:** certification state is in hashed `FarmState`; status is derived from the clock; `assertCertifications` runs at Night close and snapshot reads.
+- No fixed-seed dispatcher run, no `bun test`, no full check chain, and no live model provider. All claims about successful execution are **not** runtime-probed.
+- The absolute economic result of one 365-day grass-fed playthrough is not measured; only source arithmetic bounds are reported.
+- The committed test that expects `'not acreage-prorated'` was not executed and could not be confirmed as passing/failing at runtime (source reading indicates it would fail against the current string).
 
-## What could not be verified (and why)
+## Verification summary
 
-1. **Runtime dispatcher success.** No probe authorized. Source wiring is not execution.
-2. **Seeded audit outcomes.** The RNG was not evaluated for the declared seed.
-3. **A fixed-seed 365-day run reaching terminal state without harness faults.** No run was performed; `GFA-01` is a source-proven harness-fault input, so this cannot be asserted.
-4. **Entity profitability.** No run, and no committed grass-fed reference-year artifact. The economic result is source arithmetic only.
-5. **Whether committed tests pass.** `tests/unit/engine/grass-fed-certification-livestock.test.ts` exists as a committed artifact (9 tests per `lat.md/tests/unit-engine.md`) but was not run. It covers coverage, processor premium, non-processor withholding, grain exclusion, grazing-herd eligibility, the observation card and the milk sale; it does not cover the enrolment tool path, record filing, audit/suspension, reinstatement, NAV, or year boundaries.
-
-## Reading this folder
-
-Each stage document follows the prompt's trace order: public tool/action and schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, evidence class. `findings-and-fixes.md` is the single register with fixes and positive/negative regression scenarios. Nothing in this folder should be read as having been executed.
+- Prompt-named source symbols: 21 checked, 0 missing, 0 unexported.
+- Cited source files: present.
+- lat.md references: 11 checked, 0 unresolved.
+- Committed-artifact discrepancies: 1 (stale grass-fed proration expectation, CER-02).
+- Zero-caller helper: 1 (`allocateExtendedPrograms`), explicitly out of scope for this entity.
+- Evidence classes: `source-verified` + `committed-artifact`; `runtime-probed` none.
+- Overall verdict recorded in [README.md](README.md): **Partially functional** (source-verified; runtime not re-probed).

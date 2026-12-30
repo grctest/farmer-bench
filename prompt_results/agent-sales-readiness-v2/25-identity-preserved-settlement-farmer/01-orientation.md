@@ -1,77 +1,87 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Question: does `buildObservation` show specialty contract terms, identity gates and sample status
-before the sale is made?
+Does `buildObservation` show specialty contract terms, identity gates and sample status before a sale?
 
-**Verdict: PARTIAL (insufficient for orientation).**
+## What works
 
-## Design intent (lat.md)
+- `get_observation` returns a `sales` slice; when a signed specialty contract is within
+  `NAMED_DEADLINE_HORIZON_DAYS` (60 days) of its delivery day, a `specialty_delivery`
+  deadline row is published with `enablingTool: 'settle_specialty_contract'`
+  (`src/farmbench/engine/observe-alerts.ts#namedDeadlines`, lines 858-873).
+  Observed seed-1 (`probe-identity-preserved.ts OBSERVE`): signing
+  `ethanol_processor` with `deliveryDay: 20` surfaced
+  `{"id":"specialty:delivery:SPEC-0-1-ethanol_processor-2","kind":"specialty_delivery","dueDay":20,"daysUntil":19,"amountCents":null,"enablingTool":"settle_specialty_contract","severity":"low"}`.
+- `get_specialty_terms` is a real, phase-independent read (`phase: '*'`) that returns
+  the full terms object — programme id, name, required documents, approved SKUs,
+  premium, delivery day, obligations and traps
+  (`src/farmbench/tools/registry/markets-specialty.ts#get_specialty_terms`, line 772).
+  For `ip_corn` it returned `documents: ["approved_seed_sku","isolation_record","cleanout_log","off_type_sample"]`.
 
-- `lat.md/tools.md` (Observations) says `buildObservation` projects work orders, alerts, deadlines,
-  notices and postings, and that every projected number states its basis.
-- `lat.md/marketing-channels.md` says signed specialty deliveries are included in
-  `observe-alerts.ts#namedDeadlines` from persisted contract dates so the agent can see the due day
-  and settlement tool alongside ordinary market obligations.
-- `lat.md/compliance-trade.md` (Specialty contracts and identity preservation) promises that the
-  identity rules are consulted at sale, and `lat.md/tool-catalog.md` says `get_specialty_terms` is
-  the contract-document read.
+## What is broken or missing for an AI agent
 
-## What the code does (source-verified)
+### 1. Observed identity/sample/gate state never appears in `buildObservation` (HIGH)
 
-- `src/farmbench/engine/observe-alerts.ts#namedDeadlines` pushes one row per signed, unsettled
-  specialty contract: id `specialty:delivery:<contractId>`, kind `specialty_delivery`, due day and
-  `enablingTool: 'settle_specialty_contract'` (lines 655-672).
-- `src/farmbench/engine/observe-views.ts` filters named deadlines to
-  `NAMED_DEADLINE_HORIZON_DAYS` (60) at line 5110, so a contract signed on day 1 with the default
-  delivery day 240 produces **no deadline row** until roughly day 180.
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` builds the only IP slice:
-  `credentials.identityPreserved` from `state.inventory.filter((lot) =>
-  (lot as { programmeId?: string }).programmeId !== undefined || lot.grade === 'malting')`
-  (lines 1660-1676). `InventoryLotState` (`src/farmbench/engine/state/storage-state.ts`) declares
-  `specialtyIdentity`, not a top-level `programmeId`; only `harvestToInventory`
-  (`src/farmbench/engine/harvest.ts`) emits the top-level field, and only when the *field* already
-  carried a programme.
-- The same slice computes `premiumCentsPerBu` from the raw cast field, so a `malting` lot is
-  labelled `malting_barley` but reports **premium 0**.
-- The whole `credentials` block is omitted unless one of certifications, identityPreserved, chain
-  or apiary is non-empty (`observe-views.ts` line 1706), so a farm that only signed a specialty
-  contract gets no credentials block at all.
-- Nothing in `observe.ts`/`observe-views.ts` reads `signedSpecialtyContracts` for gate state,
-  filed documents or sample dates; `specialtyIdentity` appears only in the separate dashboard
-  projection `src/_elysia/app/src/sessions/observation.ts#seedDeskView`, not in
-  `buildObservation`.
+`buildSalesObservationSlices` builds the `identityPreserved` list by filtering
+inventory lots on `(lot as { programmeId?: string }).programmeId !== undefined || lot.grade === 'malting'`
+(`src/farmbench/engine/observe-views.ts`, `buildSalesObservationSlices`, lines 2463-2481).
 
-## Seed-1 probe
+But `sample_lot` persists identity under **`lot.specialtyIdentity.programmeId`**
+(`withLotIdentity` in `src/farmbench/tools/registry/markets-specialty.ts`, line 163):
+the top-level `lot.programmeId` key is never written. The `credentials` slice itself is
+only attached when `certifications.length > 0 || identityPreserved.length > 0 || chain !== null || apiState ...`
+(observe-views.ts lines 2510-2535), so with no certifications the whole credentials block is absent.
 
-`probes/probe-specialty-loop.ts` on seed `1`, morning, no ticks:
+Seed-1 dispatcher probe (`probe-identity-preserved.ts IP_CORN` / `ETHANOL`), after
+`sample_lot` had persisted a full `lot.specialtyIdentity`:
 
 ```
-OBS BEFORE:      {"credentialsKeys":null,"identityPreserved":null,"specialtyDeadlines":[]}
-SIGN:            OK
-OBS AFTER SIGN:  {"credentialsKeys":null,"identityPreserved":null,"specialtyDeadlines":[]}
+"obs": { "credentialsPresent": false, "identityPreserved": null,
+         "specialtyDeadlines": [ { "id": "specialty:delivery:...", "amountCents": null } ] }
 ```
 
-Signing a real contract changed nothing an agent can see. The lot identity written by
-`sample_lot` (`{"programmeId":"ethanol_processor", ...}`) is likewise absent from the observation.
+There is **no field anywhere in the observation** that reports `identityGates`,
+`failed`, `sampleId`, `cleanoutEvidence`, or the premium that a lot would earn. The
+agent has to call `sample_lot` blind and read the response, or call `settle_specialty_contract`
+and receive `IDENTITY_GATES_FAILED`.
 
-## What is missing for an AI agent
+### 1b. Production levers `specialty_sale` and `sell_specialty_ip` read the same dead key (MEDIUM)
 
-- No read of signed contracts (count, programme, delivery day, filed/missing documents).
-- No read of identity-gate state per lot without calling `sample_lot`, which mutates state.
-- No sample status (sample id, sampled day, stale).
-- No statement of the premium that would be paid, or of the programme unit.
-- The one deadline that exists is invisible for the first ~60 days of the delivery window and has
-  `amountCents: null`.
+`get_profit_levers` gates `specialty_sale`
+(`src/farmbench/engine/profit-opportunities.ts` line 521) and `sell_specialty_ip` (line 673)
+on `(lot as { programmeId?: string }).programmeId` / `lot.grade === 'malting'`.
+`sample_lot` writes `lot.specialtyIdentity.programmeId`, never the top-level key, and
+signing a contract writes `extendedSystems.signedSpecialtyContracts` (not the
+`extendedSystems.specialtyContracts` seam line 675 reads). Probe
+`prompt_results/.../probes/probe-specialty-loop.ts` (unchanged, seed 1) shows the
+levers list stays `["direct_sale","contract_sale"]` after both signing and sampling —
+the IP lever never appears.
 
-## Fixes
+Fix: use `lot.specialtyIdentity?.programmeId` and
+`state.extendedSystems?.signedSpecialtyContracts?.contracts` in both conditions.
 
-1. In `observe-views.ts#buildSalesObservationSlices`, project `signedSpecialtyContractsFor(state)`
-   into the sales slice: per contract `{contractId, programmeId, deliveryDay, documentsFiled,
-   documentsMissing, settledLotIds, premiumCentsPerBu, unit}`.
-2. Replace the top-level `programmeId` cast with `lot.specialtyIdentity?.programmeId`, and use the
-   resolved programme id for `premiumCentsPerBu` (fix the malting 0).
-3. Emit `credentials` whenever a specialty contract exists, not only when the IP slice is non-empty.
-4. Add a read-only `get_specialty_status` tool that runs `specialtyIdentityGates` on a lot without
-   writing the sample, and returns each failed gate with its enabling tool.
-5. Add the contract delivery row to the deadline wall regardless of the 60-day horizon (or give it
-   a longer horizon) so a day-240 obligation is not hidden for half the season.
+### 2. The specialty deadline publishes no money (MEDIUM)
+
+`SpecialtyDeadline.amountCents` is hard-coded `null`
+(`src/farmbench/tools/registry/markets-specialty.ts#specialtyContractDeadlines`, line 120).
+The signed contract's `premiumCentsPerBu`, `committedQuantity` and `deliveryDay` are
+never rolled up into the observation, so the agent cannot see the value it is scheduling
+for. `specialtyContractDeadlines` itself is an exported helper with **no caller** —
+`namedDeadlines` re-implements the same loop in `observe-alerts.ts` (a drift risk and a
+zero-caller export).
+
+### 3. Contract terms are only visible when the deadline is close (MEDIUM)
+
+A specialty contract signed on day 1 with the default delivery day 240 disappears from
+`get_observation` for 180 days (probe `OBSERVE`: signing `ip_corn` with `deliveryDay: 300`
+left `specialtyDeadlines: []`). There is no persistent "signed contracts" readout.
+
+## How to fix
+
+- In `buildSalesObservationSlices` (observe-views.ts:2463), filter on
+  `lot.specialtyIdentity?.programmeId ?? lot.programmeId`, and add the derived gate
+  summary (`specialtyIdentityGates(programmeId, deriveIdentityRecord(...))`) plus
+  `sampleId`, `premiumCentsPerBu` and the enabling tool for the failing gate.
+- Echo the contract's `premiumCentsPerBu` / `committedQuantity` into
+  `SpecialtyDeadline.amountCents` and the observation, and surface signed contracts
+  unconditionally (not only inside the 60-day deadline horizon).
+- Wire `specialtyContractDeadlines` into `namedDeadlines` (or delete the duplicate).

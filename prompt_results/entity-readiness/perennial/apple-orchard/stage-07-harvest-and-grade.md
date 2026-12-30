@@ -1,42 +1,86 @@
 # Stage 7 — Harvest and grade
 
-**Result: fully implemented; not reachable for `apple` inside a 365-day run (PA-01).** Evidence class: **source-verified** for implementation; **source-derived arithmetic** for the impossibility; no runtime probe.
+## Scope
 
-Gate summary: Exposed pass · Reachable pass for the rejection (`NOT_BEARING`), not for a successful apple harvest · Executed pass (implementation) · Effective pass when reached · Observable pass · Settled pass (no lot/cash on rejection) · Repeatable pass at code level.
+Verify `harvestBlock` applies the grade thresholds ≥0.85 US No. 1 / ≥0.7
+US No. 2 / else sample with factors 1 / 0.85 / 0.65, mints a
+`FRUIT-<fieldId>-<year>` lot, respects the age gate and does not double-harvest
+a year, and that `recordBlockYield` keeps the score and advisory flag bounded
+to `MAX_BLOCK_YIELD_HISTORY = 4`.
+
+## Design intent (docs)
+
+`lat.md/crops.md` L146–152: blocks harvest into value-bearing fruit lots;
+history is bounded annual; refused grades are a settled category.
+
+## Trace
+
+- **Tool:** `harvest_perennial_block` (`registry/perennial-blocks.ts`
+  L363–450), domain `field_work`, phase `M/A/E`; closed schema requiring
+  `fieldId|field_id`; required alternative in `REQUIRED_TOOL_ARGS`
+  (`registry.ts` L610). Prior to the handler, the frost-at-harvest gate
+  (`frostHarvestGateForField`) is derived from seed/clock, not caller input
+  (L387–407).
+- **Engine:** `harvestBlock`
+  (`src/farmbench/engine/perennial-blocks.ts` L961–1121):
+  - `ALREADY_HARVESTED` when `field.lastPerennialHarvestYearIndex === year`
+    (L975–977).
+  - `NOT_BEARING` when age < 4 (L978–980) or same-day establishment (L981–986).
+  - `ALREADY_HARVESTED` if a non-advisory, non-skipped history row exists for
+    this year (L989–996).
+  - `DUPLICATE_LOT` if `FRUIT-<fieldId>-<year>` already exists in inventory
+    (L997–1000); the tool maps this to `PRECONDITION_FAILED` (registry L438).
+  - `qualityFactor = perennialBlockFactor(field, clock, seed)` (L1008);
+    `yieldFactor = training yield factor` (L1009–1011);
+    `quantityLb = max(1, round(acres × 20_000 × qualityFactor × yieldFactor))`
+    (L1012–1021).
+  - Grade thresholds: `≥0.85 → 'US No. 1'`, `≥0.7 → 'US No. 2'`, else
+    `'sample'`; grade factors `1 / 0.85 / 0.65` (L1022–1034).
+  - Lot value = `round(quantityLb × 45 × gradeFactor)` (L1035–1037; provisional
+    haircut only for strawberry, L1066–1077 — not apple).
+  - Lot shape: `id = FRUIT-<fieldId>-<yearIndex>`, `productId = 'apple'`,
+    `quantity` lb, `valueCents`, `grade`, `fruitSaleBasis` instant-sale
+    (L1078–1095).
+  - `recordBlockYield(state, fieldId, qualityFactor, clock)` writes the real
+    (non-advisory) history row (L1038); `backfillSkippedYears` marks missing
+    bearing years as skipped (L1040–1064); `lastPerennialHarvestYearIndex` is
+    set on the field (L1096–1105).
+- **History bound:** `recordBlockYield` (L647–691) appends, slices to
+  `MAX_BLOCK_YIELD_HISTORY = 4` (L260), and clamps the stored score to
+  `min(1, round(score×100)/100)` (L678). `boundedYieldHistory` (L790–813) and
+  `backfillSkippedYears` (L821–848) also trim to 4.
+- **Invariants:** `assertCropAnimalCareState`
+  (`state/invariants-extra.ts` L582–598) rejects histories longer than 4 or
+  scores outside 0..1.
 
 ## Evidence matrix
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | `harvest_perennial_block` (`tools/registry/perennial-blocks.ts:358-421`), `M/A/E`, closed schema `fieldId`/`field_id` + `dry_run`; seed from `context.seed` | source-verified | Single entry |
-| Registration / availability | Phase `M/A/E`; no prereq | source-verified | — |
-| Handler | Owner-hour gate (3h), calls `harvestBlock(state, fieldId, state.clock, seed)`; `DUPLICATE_LOT → PRECONDITION_FAILED` with `reason` for agent clarity | source-verified | Rejection returns original state |
-| Engine mutation | `engine/perennial-blocks.ts#harvestBlock` (`:962-1118`) | source-verified | Mints lot only after all gates pass |
-| Scheduler / Night caller | Synchronous; no work order | source-verified | — |
-| Persisted state / invariants | `lastPerennialHarvestYearIndex` on field, `yieldHistory` real record, lot `FRUIT-<fieldId>-<year>`, `fruitSaleBasis: FRUIT_INSTANT_SALE_BASIS`; invariant bounds history | source-verified | — |
-| Observation / alert | `perennial:harvest:<fieldId>` alert for a bearing block with no harvest after thinning; `nextTool`/`nextHarvestYearIndex` in block view | source-verified | — |
-| Ledger / NAV settlement | No ledger post at harvest; lot carries book `valueCents`; NAV inventory bucket consumes it once sold via `sell_perennial_fruit` | source-verified | No cash minted at harvest |
-| Exact source symbols | `engine/perennial-blocks.ts#harvestBlock`, `#perennialBlockFactor`, `#recordBlockYield`, `#backfillSkippedYears`, `#FRUIT_INSTANT_SALE_BASIS` | source-verified | — |
+| Claim | Source | Evidence |
+|---|---|---|
+| Grade thresholds/factors | `perennial-blocks.ts` L1022–1034 | source-verified |
+| `FRUIT-<fieldId>-<year>` lot id | L997–1000, L1078–1080 | source-verified |
+| Age gate and once-per-year guard | L975–996 | source-verified |
+| Yield uses factor × acres × 20,000 × 45 | L1012–1021, L1035–1037 | source-verified |
+| `recordBlockYield` bounds to 4 and clamps score | L260, L647–691 | source-verified |
+| Advisory flag stored only for advisory calls | L672–681; `record_block_yield` registry L514–527 | source-verified |
+| Invariant bound | `invariants-extra.ts` L582–598 | source-verified |
+| Lot is instant-sale and grade-labelled | L1078–1095 | source-verified |
 
-## Complete trace
+## Gate checklist
 
-After the gates in stage 5 pass, `harvestBlock`:
+- Exposed: PASS (`harvest_perennial_block` and `record_block_yield` single
+  entries, M/A/E).
+- Reachable: PASS (age/care/cash independent; frost gate derived from seed).
+- Executed: PASS.
+- Effective: PASS — grade and value derive from persisted factor, not labels.
+- Observable: PASS — lot fields, grade, quality factor returned in data.
+- Settled: PASS — lot added to inventory; harvest-year mark set once.
+- Minor: `record_block_yield` schema does not require `yieldScore`
+  (FY-APP-03).
 
-- `lotId = FRUIT-<fieldId>-<clock.yearIndex>`; rejects `DUPLICATE_LOT` if that id already exists.
-- `qualityFactor = perennialBlockFactor(field, clock, seed)`; `yieldFactor = TRAINING_SYSTEM_FACTORS[block.trainingSystem].yieldFactor`.
-- `quantityLb = max(1, round(acres × yieldLbPerAcreAtBearing × qualityFactor × yieldFactor))` — apple: 20,000 lb/ac at bearing.
-- **Grade thresholds** (line 1017–1024): `qualityFactor >= 0.85 → 'US No. 1'`, `>= 0.7 → 'US No. 2'`, else `'sample'`; `gradeFactor` 1 / 0.85 / 0.65 respectively.
-- `unhaircutValueCents = round(quantityLb × priceCentsPerLb × gradeFactor)` (apple 45¢/lb). Provisional haircut applies only to strawberry (`FAST_BEARING_PERENNIAL_PROVISIONAL`), never apple.
-- `recordBlockYield(state, fieldId, qualityFactor, clock)` stores a real, non-advisory, bounded (≤4) annual record; `backfillSkippedYears` marks bearing years with no harvest as `skipped` so the biennial mean is not phantom-filled.
-- Lot is stamped `productId: block.cropId`, `unit: 'lb'`, `grade`, `fruitSaleBasis: FRUIT_INSTANT_SALE_BASIS`; field gets `lastPerennialHarvestYearIndex = clock.yearIndex`.
-- Return data includes `lotId`, `quantityLb`, `grade`, `qualityFactor`, `saleRedirect: ['sell_perennial_fruit']` and the instant-sale basis.
+## Outcome
 
-No double-harvest: field-level `lastPerennialHarvestYearIndex` and the non-advisory/non-skipped `yieldHistory` entry for the year both block a second call, and the lot id is unique per field-year.
+**Functional**. No Critical/High finding.
 
-## Apple reachability
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-Apple's first bearing year index is `establishedYearIndex + 4 − 1 = 3`, outside the 1-crop-year scored horizon. Therefore a successful apple harvest cannot occur in a scored run and the grade/lot path above remains source-verified implementation only. The provisional strawberry path is the in-horizon analogue and is explicitly tagged unverified.
-
-## Failure / recovery
-
-`NOT_BEARING`, `ALREADY_HARVESTED`, `DUPLICATE_LOT` (published as `PRECONDITION_FAILED` with `reason`), `UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT`, `OWNER_HOURS_EXCEEDED`; all non-destructive. Low grade produces a `sample` lot that no sale outlet cashes — disposal is the priced exit (stage 8).

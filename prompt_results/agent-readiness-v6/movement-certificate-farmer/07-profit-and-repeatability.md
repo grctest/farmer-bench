@@ -1,32 +1,72 @@
 # Stage 7 — Profit and repeatability
 
-**Stage verdict: Not verifiable** (source-only). Technical support for repeated documented moves and legal sales is present in source; a 365-day persona profitability result was not produced because no runtime season or dispatcher probe was run.
+Question: can several documented moves and legal sales run inside 365 days,
+does bounded history ever erase the certificate a later sale needs, and is the
+persona technically supported and economically viable?
 
-## Technical repeatability (source-verified)
+## Stage verdict
 
-- **Bounded history does not erase the needed certificate in the ordinary path.** `appendHerdMovement` trims to `HERD_MOVEMENT_CAP = 256` and re-pins the earliest purchase row by `rowOrdinal` (`livestock-movements.ts:165-182`); the invariant bound is 256 (`invariants-livestock.ts:340`). The prompt's previously-open Critical "257 rows" overflow is **resolved** in current source: the re-pin slice is `-(HERD_MOVEMENT_CAP - 1)`, giving at most 256 rows. The rollover-earliest-row concern is refuted: `rowOrdinal = yearIndex*365 + day` orders correctly across the year boundary, so the pinned purchase remains the earliest.
-- **Certificate renewal is always available to a compliant mover.** Even if a later sale finds `certificateForHerd` returning null after heavy movement history, `manage_livestock action=movement` mints a fresh certificate dated the current day (`issueMovementCertificate`, :385-400) and appends it, so the sale gate's final `CERTIFICATE_REQUIRED` gate can be cleared without any state the agent cannot reach. `certificateForHerd` chooses the newest certificate with `candidateOrdinal <= ordinal` (`:467-476`), so a newly issued certificate is immediately usable.
-- **Guard paths fail safely.** Standstill/withdrawal refusals leave state unchanged (stage 2/4/6); duplicate ids are rejected by `assertLivestock`; the once-only evasion fine is keyed by movement id and ledger `POST-` sequence; `purchaseOnFile` rollover does not shorten the 6-day arrival standstill.
-- **Year boundary.** `rowOrdinal`, `movementCertificateId` prefix (`MOV-<yearIndex>-<day>-<herdId>-`) and `movementCertificateId` high-water over retained ids all use absolute year/day; `quarantineUntilDay` and material-vector episode ordinals are absolute (`materialVectorEpisodeOrdinal`, :529-544). `certificateForHerd` compares candidate ordinals numerically, so a certificate from year N remains valid for a sale in year N+1 only if its ordinal is ≤ the sale ordinal (it is).
-- **Next tick/phase.** `get_observation` and the status tools are rebuilt per round; `availableToolsForState` re-applies phase/domain gating each call; the sale gate re-reads persisted state at sale time rather than trusting a prior certificate label.
+**Partially functional (source-verified)** — the repeatable
+move → certificate → sell cycle is supported and the cap preserves the earliest
+purchase proof, but the bounded history can still roll off the only movement
+certificate after 256 non-certificate rows (MC-13), and no 365-day fixed-seed
+run was executed to measure profit. No runtime probe was run.
 
-## Economic result — not verifiable in this audit
+## Gate matrix
 
-- No fixed-seed 365-day run was executed (operator forbids tests; dispatcher probe skipped without authorization). Therefore there is **no runtime-probed** NAV, profit, or terminal-state figure for this persona.
-- The committed reference-year artifact and prose profit figures are **committed-artifact** evidence for the canonical scripted driver, not for a paperwork-only mover. `CHANGELOG.md` records that only some seeds remain profitable under the reference driver and that reference artifacts were regenerated after remediation; none of that establishes persona profitability.
-- Source-derived observation: ordinary movement paperwork posts **no** cash and earns **no** clean-audit/traceability credit (MV-F2), so in the current codebase the documented edge does not directly monetize. Legal sales still settle through the normal livestock sale paths (stage 6), so a mover can profit only to the extent that issuing paperwork unblocks sales it would otherwise lose. Whether that net is positive over 365 days requires the skipped runtime probe; it is not claimed here.
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed / Reachable / Executed | Pass | Covered in stages 1-6 |
-| Effective | Pass for sale legality; Fail for audit credit | MV-F2 |
-| Settled & durable across tick/phase/year | Pass | Absolute ordinals, 256 bound, once-keyed fines, invariants |
-| Repeatable (second cycle) | Pass | Fresh certificates minted on demand; cap does not erase purchase proof |
-| Economical | **Not verifiable** | No runtime run; source shows no direct posting from paperwork |
-| 365-day terminal state without harness faults | Not re-probed | No tests/probes run per operator instruction |
+| Exposed | yes — `manage_livestock` (`movement`, `sell`), `get_livestock_movements`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product` | registry entries |
+| Reachable | yes — after the 6-day arrival standstill, `movement` issues the certificate and every outlet accepts the sale | deterministic check (stage 3) |
+| Executed | yes — `issueMovementCertificate` appends a transfer row with a high-water certificate id; `appendHerdMovement` retains the earliest purchase | `livestock-movements.ts:258,386,128` |
+| Effective | partial — the certificate enables the sale (check: `OK`), but after 256 certificate-less movement rows (`sale`/`birth`/`death`) the certificate rolls off and the gate returns `CERTIFICATE_REQUIRED` again (MC-13) | deterministic check; `livestock-movements.ts:166-199,439-481` |
+| Observable & recoverable | yes — a `CERTIFICATE_REQUIRED` refusal names `manage_livestock action:movement`, which re-issues a certificate (while not in standstill) | `livestock-sale-gate.ts:758-766` |
+| Settled & durable | yes — sales post `livestockSaleBookValueEntries` to the ledger; live head and value are removed proportionally; NAV reads the residual herd value | `registry-livestock.ts:2986-3035`; `scoring.ts` |
+| Repeatable | partial — multiple cycles work; the certificate gap needs another move after heavy sale/birth/death traffic | deterministic check |
 
-## What would verify it
+## Traces
 
-With explicit operator authorization, a fixed-seed public-dispatcher probe should run a documented seed under `realism_v1`/`individual` for 365 days/1,460 ticks, executing: orientation reads → buy → (standstill elapsed) → `manage_livestock action=movement` → legal sale at each outlet, at least twice across a year boundary, recording NAV, ledger postings, `get_livestock_movements` page totals, `get_chain_audit` rows and `get_verification_status`. That probe was **not** run in this audit.
+### Certificate retention across the movement cap
+
+| Field | Value |
+|---|---|
+| Cap | 256 rows (`HERD_MOVEMENT_CAP`) |
+| Pinned row | the **earliest purchase** row is re-prepended after trimming (`appendHerdMovement`) |
+| Certificates | not pinned — only the newest rows survive |
+| Deterministic check | purchase + 1 transfer (cert `MOV-0-10-H9-2`) + 300 `sale` rows → length 256, no transfer row, `certificateForHerd` returns `null` |
+| Consequence | a later sale returns `CERTIFICATE_REQUIRED` and needs a fresh `manage_livestock action=movement` (recoverable, but a surprise) |
+| Evidence class | source-verified (deterministic helper evaluation) |
+
+### Repeated season path (source-derived)
+
+1. Buy → 6-day arrival standstill (blocks movement and sales).
+2. `manage_livestock action=movement` → high-water certificate
+   `MOV-<year>-<day>-<herd>-<n>`; transfer row appended.
+3. Sell via any outlet (`sell`, `cull_livestock`, `process_livestock`,
+   `send_to_processing`, `auction`, `processor_delivery`, `sell_product`) → gate
+   passes on the certificate, settles cash and ledger.
+4. Next purchase/arrival re-arms the standstill; the loop repeats within 365
+   days.
+
+## Economic result
+
+**Not re-probed.**
+
+Source-derived observations only:
+
+- `manage_livestock action=movement` posts no ledger entry and charges no fee —
+  the movement edge is purely the sales it unlocks, not an income line.
+- Sale proceeds are catalog/state derived (`livestockSaleBookValueEntries`),
+  so the mover cannot inflate the price through paperwork arguments.
+- The clean-audit credit (5,000 c) and the traceability NAV bucket are
+  unreachable while MC-2 stands, so the "documented mover" earns no compliance
+  premium from the paperwork itself.
+- No fixed-seed 365-day run was executed, so no profit claim is made.
+
+## Notes
+
+- Economic viability and technical support are reported separately: technical
+  support is partial because MC-1/MC-2 make the paperwork evidence inert.
+- A mover can always re-issue a certificate with `manage_livestock action=movement`
+  as long as no standstill or quarantine is active.
+

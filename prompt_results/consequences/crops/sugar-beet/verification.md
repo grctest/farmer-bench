@@ -1,69 +1,104 @@
 # Verification — sugar beet
 
-## Evidence identity
+Source-derived verification on 2026-12-29 against the current `src/`, `lat.md/` and catalog tree.
 
-Seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation
-`baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for rotation and year-boundary
-claims), `realism_v1` for zone/frost seams. Canonical `standard` opening, `configId: 'standard'`.
+**Runtime probes were not run.** No tests, lint, typecheck, `lat check`, full checks or live providers were executed. All technical results below are `source-verified` or `committed-artifact`; no `runtime-probed` claim is made.
 
-Runtime: **not re-probed.** No tests, lint, typecheck, `lat check`, full checks, live provider or
-dispatcher probe was run. No operator authorization for a probe was present, so no probe is
-recorded.
+## Documentation read
 
-## Evidence base read
+Every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`:
 
-- `lat.md` settlement-relevant documents: `crops.md`, `crop-operations.md`, `tool-catalog.md`,
-  `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `scheduler.md`, `scoring.md`, `land-water.md`
-  (cross-links), plus root `README.md` and `CHANGELOG.md`.
-- Catalog artifacts: `src/farmbench/catalog/data/crops/sugar_beet.json`,
-  `equipment.json`, `grain-handling.json`, `markets/markets.json`, `products/seed.json`.
-- Source: the `sugar_beet`/`sugarBeet`/`SUGAR_BEET` set (116 matches across 32 files) plus the
-  dispatch, settlement, storage, field-history, scheduling and scoring files named in each gate.
+`agent-memory.md`, `api-barrels.md`, `architecture.md`, `catalog-domains.md`, `catalog-loaders.md`, `catalog.md`, `cli-and-operations.md`, `cli-commands.md`, `community-welfare.md`, `compliance-trade.md`, `core-primitives.md`, `crop-operations.md`, `crops.md`, `design-decisions.md`, `engine-support.md`, `enterprise-economics.md`, `environmental-systems.md`, `error-model.md`, `events-markets.md`, `finance-night.md`, `finance.md`, `flowers.md`, `glossary.md`, `information-programs.md`, `invariants.md`, `land-water.md`, `lat.md`, `livestock-systems.md`, `livestock.md`, `machinery-labor.md`, `marketing-channels.md`, `nutrient-herd-detail.md`, `operator-dashboard.md`, `persistence-formats.md`, `persistence.md`, `precision-agronomy.md`, `provenance-integrity.md`, `providers.md`, `public-api.md`, `runner-internals.md`, `runner-scripts.md`, `scheduler.md`, `scoring.md`, `scripts-and-tooling.md`, `season-workflows.md`, `simulation.md`, `spatial-internals.md`, `spatial-realism.md`, `state-model.md`, `state-seams.md`, `testing.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `validity-evidence.md`, `validity.md`, `weather.md`, `web-client.md`, plus root `README.md` and `CHANGELOG.md`.
 
-## Source-derived checks
+## Source anchor resolution
 
-| # | Check | Result | Symbol / evidence |
-|---|---|---|---|
-| 1 | Catalog identity and windows | Plant Mar 25–Apr 30 (opt Apr 1–20), final planting Jan day 130 = May 10 (run day 71), harvest Sep 20–Nov 15, 1,550 GDD at 4.4/30 °C, 35 t/ac, 4,800 ¢/t, 55,000 seeds/ac, 0.65 stand, N ref 150, `root_crop` | `sugar_beet.json`; `timing-curves.ts#FINAL_PLANTING_DAYS`; `calendar.ts#runDayFromJanDayOfYear` — committed-artifact |
-| 2 | Planting gates | Window is a warning; final date applies ×0.7; calibrated late tier 0.008/day from Jan day 111; cold seedbed refuses only at zero predicted quality | `applyPlantCompletion`; `CALIBRATED_PLANTING_WINDOWS.sugar_beet`; `FINAL_PLANTING_VOID_FACTOR` — source-verified |
-| 3 | Crusting and replant | 20–35% emergence loss after 25–75 mm/48 h on loam/clay-loam; beet replant floor 23,000 plants/ac, target 35,750, deadline Jan day 125 | `crustingEmergenceLossFraction`, `REPLANT_TRIGGERS.sugar_beet`, `replantTriggered` — source-verified |
-| 4 | Harvest window | Hard refusal outside Sep 20–Nov 15 for sugar beet; frost before completion requires an explicit override with 0.15/0.4 quality risk at a 2 °C hardiness | `createHarvestWorkOrder`, `frostHarvestGate`, `FROST_CROP_HARDINESS_C.sugar_beet` — source-verified |
-| 5 | Quality bands and factor | Sucrose 11–21 (base 16.5), tare 4–20 (base 6), value factor 0.75–1.2, US No. 1 ≥16%/≤10%, US No. 2 ≥14%/≤14% | `SUGAR_BEET_QUALITY_BANDS`, `sugarBeetQuality`, `sugarBeetValueFactorForMeasuredQuality` — source-verified |
-| 6 | Clamp window | `(240+720)/48 = 20` days for sugar beet; `clampHoldDays` 10–30 stored but not consumed by the window | `rootHoldingDays`, `rootHoldingWindowStatus`, `store_root_crop` — source-verified |
-| 7 | Clamp decay | Quadratic sugar/tare reapplication; condition multipliers 1/1.8/2.4/3; `storageLossPct` ≤0.95 | `advanceStoredCropQuality`; `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` — source-verified |
-| 8 | Frost exposure | 0.5%/sub-zero °C capped 5%/night, only while a `frost` event is active; protected clamps exempt | `rootFrostExposureLossPct`, `applyRootFrostExposure`, `agronomy.ts:1281/2203` — source-verified |
-| 9 | Paid protection | 1,200 ¢, one `storage` debit / `cash` credit; +0.1 storability ≤0.95; `protected`; refuses if already protected; can be overwritten by `store_root_crop` | `protectClampPaid`, `PROTECT_CLAMP_COST_CENTS`, `protectClampLot` — source-verified |
-| 10 | Sale pricing | Spot payable = min(lot value/unit, grade-adjusted base); base rescaled to the catalog unit; `stateDerivedValueFactor` branch unreachable (no writer) | `settledLotPriceCents`, `spotQuoteForLot`, `harvestToInventory` — source-verified |
-| 11 | Co-op path | `deliver_to_coop` is bushel-only; forward contracts settle unit-matched at Night; no sugar-beet specialty programme | `community.ts#deliver_to_coop`, `settleDueForwardContracts`, `SPECIALTY_PROGRAMME_TERMS` — source-verified |
-| 12 | Unit seams | `sugar_beet` market profile has no unit (→ `bu`, base 600) while the catalog is 4,800 ¢/t; haul/elevator paths are bushel-shaped | `DEFAULT_PRICE_PROFILES`, `marketPriceUnit`, `applyHaulWorkOrder`, `settle_elevator` — source-verified |
-| 13 | Rotation | 3-year interval; same-crop repeat factor 0.96 for sugar beet; four-season history | `ROTATION_INTERVAL_YEARS`, `refinedRotationQualityFactor`, `rotationPathogenPressure`, `withFieldHistory` — source-verified |
-| 14 | Plow obligation | Set at harvest, hard-blocks follower planting until a till pass in the current year, alert names `start_work_order`; unharvested season sets nothing | `PLOW_REQUIRED_AFTER_CROPS`, `PLOW_OBLIGATION_HISTORY_MARKERS`, `plowObligationFromHistory`, `plowObligationResumeDecision` — source-verified |
-| 15 | Unharvested memory | No sugar-beet marker; alert projection only knows pumpkin/dry bean | `UNHARVESTED_HISTORY_MARKERS`, `observe-alerts.ts` carry-over loop — source-verified |
-| 16 | Termination and stand lock | Healthy mature stand refused `NOT_A_COVER`; stand survives rollover and blocks `plant_field` with `FIELD_OCCUPIED` | `terminationAllowedForStand`, `createTerminateWorkOrder`, `advancePhase` — source-verified |
-| 17 | Settlement/replay keys | Lot `L-<order.id>`; harvest summary `fieldId:cropId:yearIndex`; haul `L-<order.id>-ELEV`; elevator `ticketId`; contract status transitions | `harvest-summary.ts`, `crop-haul.ts`, `logistics.ts`, `marketing-contracts.ts` — source-verified |
+| Anchor | File | Symbol present | Live caller chain | Evidence |
+|---|---|---|---|---|
+| `catalog/data/crops/sugar_beet.json` | yes | n/a | `loadCatalogBundle` → `findCropDefinition` | committed-artifact |
+| `catalog/crops.ts#findCropDefinition` | yes | yes | plant/harvest/guide | source-verified |
+| `catalog/crops.ts#SPECIALTY_CROP_IDS` | yes | yes (includes `sugar_beet`) | `isSpecialtyCrop` | source-verified |
+| `catalog/schemas.ts#CROP_IDS` | yes | yes (`sugar_beet`) | catalog validation | source-verified |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes (`sugar_beet`) | seed guide / plant guardrail | source-verified |
+| `catalog/data/equipment.json` `beet_defoliator_lifter` | yes | scope `['sugar_beet']`, `capabilities:['harvest']` | `machineCapabilityVerdict` | committed-artifact |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | no sugar-beet programme | sign/settle specialty contract | source-verified |
+| `engine/specialty-contracts.ts#contaminationDowngrade` | yes | yes | specialty settlement (not sugar beet) | source-verified |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes (`sugar_beet` minSoilTempC 4) | warnings / legacy yield timing | source-verified |
+| `engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS` | yes | yes (no early tier for sugar beet) | `calibratedPlantingYieldFactor` | source-verified |
+| `engine/timing-curves.ts#calibratedPlantingYieldFactor` | yes | yes | `crop-completion.ts:853`, `crop-zones.ts` | source-verified |
+| `engine/timing-curves.ts#soilTemperatureGate` | yes | yes | `crop-zones.ts:383`; `plantingSeedbedAssessment` | source-verified |
+| `engine/timing-curves.ts#CRUSTING_EMERGENCE` / `#crustingEmergenceLossFraction` | yes | yes | `crop-zones.ts#cropWeatherStress`, `get_replant_advice` | source-verified |
+| `engine/timing-curves.ts#replantTriggered` / `#replantEconomics` | yes | yes | `get_replant_advice`, `registry-work-order-planting.ts` | source-verified |
+| `engine/timing-curves.ts#FINAL_PLANTING_DAYS` (130) / `#finalPlantingCoverage` / `#FINAL_PLANTING_VOID_FACTOR` | yes | yes | `crop-completion.ts:863`; `registry-work-order-planting.ts:406` | source-verified |
+| `engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` / `CONTRACT_GATED_CROPS` | yes | yes (sugar_beet) | harvest, observation, `contractSaleMode` | source-verified |
+| `engine/timing-curves.ts#contractSettlementMode` / `#CONTRACT_FALLBACK_FACTOR` | yes | yes | harvest settlement, `get_field_status` | source-verified |
+| `engine/phenology.ts#createCropStand` | yes | yes | `applyPlantCompletion` | source-verified |
+| `engine/phenology.ts#stageForStandGdd` | yes | yes | `advanceCropStandTick` | source-verified |
+| `engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | **test-only**; live path `advanceCropStandTick` → `advanceFieldCrop` | source-verified (dead in production) |
+| `engine/crop-quality.ts#sugarBeetQuality` | yes | yes | `harvestQualityOverlay`, `get_field_status` | source-verified |
+| `engine/crop-quality.ts#rootHoldingDays` | yes | yes | `sugarBeetStorability`, `rootHoldingWindowStatus` | source-verified |
+| `engine/crop-quality.ts#rootHoldingWindowStatus` | yes | yes | `rootHoldingAlerts`, `get_field_status`, observe slices | source-verified |
+| `engine/crop-quality.ts#protectClampLot` | yes | yes | `protectClampPaid` | source-verified |
+| `engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | `agronomy.ts` Night | source-verified |
+| `engine/crop-quality.ts#harvestQualityOverlay` | yes | yes | `crop-completion-harvest.ts` | source-verified |
+| `engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | `refinedRotationQualityFactor`, `fieldDiseasePressureFromState` | source-verified |
+| `engine/crop-quality.ts#sugarBeetStorability` | yes | yes | `harvestQualityOverlay`, sale overlay | source-verified |
+| `engine/postharvest.ts#postharvestProduceGrade` | yes | yes | `processHarvestLot` | source-verified |
+| `engine/yield.ts#WATER_STRESS_KY` | yes | yes | `waterStressStageFor` / agronomy | source-verified |
+| `engine/yield.ts#waterStressFactor` | yes | yes | legacy advisory only | source-verified |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | `machineCapabilityVerdict`, harvest order creation | source-verified |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | `configure_machine` | source-verified |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | harvest completion | source-verified |
+| `engine/harvest.ts#drydownMoisture` / `#moistureDiscountCents` | yes | yes | harvest moisture / elevator dock | source-verified |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` / `#siloHeatingRisk` | yes | yes | grain-only storage paths (not sugar-beet root clamps) | source-verified |
+| `engine/grade-discounts.ts#GRADE_DISCOUNTS` | yes | yes (`US No. 1`/`US No. 2`/`sample`, `A`/`B`/`C`) | `settledLotPriceCents`, elevator, quotes | source-verified |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | `sell_spot`, `sell_direct`, `spotQuoteForLot`, `sell_product` | source-verified |
+| `engine/elevator.ts#buildSettlementTicket` | yes | yes | `settle_elevator` (bushel-only; **not reachable for sugar beet**) | source-verified |
+| `tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#exportToolSchemas` / `#availableToolsForState` | yes | yes | provider surface | source-verified |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | dispatcher normalization | source-verified |
+| `runner/tool-validation.ts#validateToolArgs` | yes | yes | dispatcher validation | source-verified |
+| `runner/dispatcher.ts#invokeTool` | yes | yes | tool invocation | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | phase advance | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | observation build | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | every posting | source-verified |
+| `engine/scoring.ts#computeNav` / `#forcedLiquidationNav` / `#scoreFarmRun` | yes | yes | scoring | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | `runTick`, snapshots | source-verified |
+| `tools/registry/storage.ts#protectClampPaid` | yes | yes (module-private) | `manage_storage action:protect_clamp` line 2646 | source-verified |
+| `tools/registry/storage.ts#PROTECT_CLAMP_COST_CENTS` | yes | yes (1,200) | `protectClampPaid` | source-verified |
 
-## Authorized probe evidence
+## Source-derived calculations (no runtime probe)
 
-None. No probe was authorized, so no call transcript, hash or dispatcher result exists in this
-audit. Any statement that a specific dispatcher call "succeeds" is deliberately absent.
+| Claim | Calculation | Result |
+|---|---|---|
+| Sugar-beet holding window | `(short_term_holding_hours.min + max)/48 = (240+720)/48`, clamp 10–30 | 20 days (`rootHoldingDays('sugar_beet')`) |
+| Late-planting factor | `1 − (janDay − 111 + 1) × 0.008` for day ≥111; ×0.7 when day >130 | day 111 → 0.992; Apr 30 (120) → 0.920; May 10 (130) → 0.840; day 131 → 0.588 |
+| Frost kill band | `FROST_CROP_HARDINESS_C.sugar_beet = 2`; hardiness threshold 2 °C | graded below 2 °C; stand killed at the frost-kill floor (~ −0.2 °C) |
+| Sugar/tare example | quality 0.6, N 150, water 0.55, delay 21 | sugar 14.55 %, tare 7.65 % → US No. 2, factor ≈ 0.91 |
+| Tare quantity | `quantityFactor = 1 − tare/100`, rounded in `harvestToInventory` | 20 % tare removes 20 % of yield |
+| Value-factor cap | `payable = min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` because `settledValueFactor` is not persisted | 1.2 factor with base 4,800 c/t pays ≤ 4,800 c/t (US No. 1 discount 0); F-05 |
+| Clamp decay | `idealMonthlyLoss = clamp((1 − storability)×30, .01, .12)`; `monthlyLoss = clamp(ideal × multiplier, .01, .6)`; `targetLoss = 1 − (1 − monthlyLoss)^(elapsed/30)` | storability 0.92 → 2.4 %/30 d; warm ×1.8 = 4.32 %; frozen ×3 = 7.2 %; cap 60 % |
+| Clamp sugar/tare | `sugar − elapsed(min 90)·0.015·mult`; `tare + elapsed(min 90)·0.010·mult` | over 30 d protected: −0.45 pts sugar, +0.30 pts tare; frozen: −1.35 / +0.90 |
+| Storage double-charge | quantity ×0.90 and price cap ×0.90 after 10 % loss | ≈ 19 % revenue loss (0.81×) → F-06 |
+| Contract fallback | unsigned `CONTRACT_FALLBACK_FACTOR = 0.8`; signed coop contract 1.0 | 20 % band loss without an open contract |
+| Clamp protection | 1,200 c once; `storability` +0.1 capped 0.95; second call `PRECONDITION_FAILED` | bounded one-time cost; no restoration |
+| Post-harvest premium | `wash_pack` +18 %, `hydro_cooler` +12 %, `forced_air_cooler` +10 %, `grader_sizer` +22 %, grade `A` (0 % discount) | laundering path (F-01) |
+| Frost exposure of clamp | `−tMinC × 0.005`, cap 0.05, only when a `frost` event is active | −4 °C → 2 %; −8 °C → 4 % (capped 5 %) |
 
-## Replay and year-boundary assertions (to execute when authorized)
+## Frozen replay / year-boundary assertions (source-level)
 
-- Day-365 diff: `cropStand`, `fieldHistory`, `plowRequiredNext`, clamp lots with `storageQuality`,
-  `market.contracts` and receivables are unchanged by rollover (`advancePhase` is clock-only).
-- Replay: harvest completion twice on one order → one lot, one summary row; haul completion twice →
-  one `-ELEV` receipt; forward settlement twice → `ALREADY`/skipped; root Night twice → **currently
-  not idempotent** (F1/F11), so this assertion is expected to fail until the ordinal stamp lands.
-- Clamp: 20 protected nights → linear sugar/tare (F1 fix), no frost loss; −10 °C unprotected night →
-  5% loss (F2 fix).
-- Unharvested: plant, skip, roll over → successor fitness < 1 and plow/termination path present
-  (F3 fix).
-- Unit: a beet contract price near 4,800 ¢/t and elevator settlement at 4,800 ¢/t (F4 fix).
-- Repeat seasons: season 2 with `PLOW_REQUIRED` → till → plant, no harness error; seeds 2 and 3.
+| Assertion | Basis | Note |
+|---|---|---|
+| `advancePhase` rolls `day 365 → 1` and `yearIndex+1`; no state reset | `clock.ts#advancePhase` | state is a pure value passed through systems |
+| Year-boundary build is deterministic | `runTick` → `advancePhase` then fixed system order, seeded streams | `simulation.md` |
+| Clamp continues to age across the boundary | `rootHoldingWindowStatus` and `advanceStoredCropQuality` use `(clock.yearIndex − storedYear)×365 + day − storedDay` | no reset |
+| Plow obligation survives and requires a same-year till | `plant_field` checks `createdTick >= state.clock.yearIndex * TICKS_PER_CROP_YEAR`; till clears flag | year-1 till cannot clear year-2 obligation |
+| Replay does not double-post sale/ledger | `settledLotPriceCents` pure; sale removes inventory and posts once; `protect_clamp` guards `protected`; harvest summary idempotency key | no duplicate cash/NAV |
+| Rotation history keeps 4 seasons | `withFieldHistory` slices to last 4 | 730-day run sees year-1 + year-2 |
+| Unharvested carry does not fire for sugar beet | `UNHARVESTED_HISTORY_MARKERS` lacks `sugar_beet`; plant writes no row; day-365 marker writer no-ops | finding F-04 |
+| Defoliation state absent | `WORK_ORDER_OPERATIONS` has no `defoliate`; no field/stand field | finding F-03 |
 
 ## Explicit non-re-probed statements
 
-- No dispatcher success, test pass, typecheck, lint or `lat check` result is asserted.
-- No market price, yield or NAV in this audit is a realized outcome; all are catalog inputs or
-  source-derived arithmetic.
-- Seeds 2/3, the 730-day horizon, `realism_v1` zone seams and the second season were not executed.
+- No fixed-seed dispatcher probe was authorized or executed; no `runtime-probed` claim is made anywhere in this report.
+- The fixed-seed numbers listed above are derived from current formulas, not observed from a running farm.
+- No test, lint, typecheck, `lat check`, full check, or live provider command was run.
+- No source, test, catalog, config, `lat.md/`, or other prompt folder was modified.

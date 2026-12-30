@@ -1,55 +1,53 @@
-# Stage 1 — Orientation
+# 01 Orientation
 
-**Verdict: Fully functional (observability only).** A correct agent can discover target pest
-guilds, field pressure, active releases, remaining persistence and the next enabling tool from
-public reads. No hidden constant is required to start; nothing here was runtime-probed.
+## Scope
 
-Context (recorded, not run): seed `'1'`, ruleset `realism_v1`, opening `standard`, horizon 365
-days / 1,460 ticks. All rows are **source-verified** unless marked otherwise.
+Can the agent discover target pest guilds, field pressure, active releases, remaining persistence, and the next enabling tool from public reads rather than hidden constants?
+
+## Stage verdict
+
+**Fully functional (source-verified)** — public reads publish the static beneficial catalogue, per-field pest pressure/profile identity, active releases with days remaining and suppression, per-field cap accounting, per-beneficial eligibility with refusal reasons, and expiry alerts. Runtime observation was not re-probed.
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `buildObservation` publishes `catalogues.beneficials`, `beneficialReleases`, `beneficialCap`, `beneficialEligibility`, `strongestBeneficialRelease`; `scout_field` publishes `beneficialReleases`. |
+| Reachable | Pass | `get_observation` and `scout_field` are public M/A/E reads; availability is unconditional at the opening state (verified read-only via `availableToolsForState`). |
+| Executed | Pass (read path) | Observation projection calls the same `isActiveBeneficialRelease` predicate as settlement, so expired releases vanish. |
+| Effective | Pass | `pestPressure` block names the current profile id/name/kind/pressure/thresholds; agent can correlate with `targetPestIds` and `beneficialEligibility`. |
+| Observable and recoverable | Pass with friction | `beneficialExpiryAlerts` fires at ≤3 days; `get_field_status` does not project releases (must use observation/scout). |
+| Settled and durable | N/A (read stage) | No mutation. |
+| Repeatable and economical | N/A (read stage) | — |
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-| --- | --- | --- | --- |
-| Exposed — public reads exist | `get_observation` (`observe.ts#buildObservation`), `scout_field` (`field-work.ts:17.5`), `get_field_status` (`observability.ts`), `manage_greenhouse action=status` (`greenhouse.ts:215-277`) | source-verified | Pass |
-| Target guilds discoverable | `catalogues.beneficials[].targetPestIds` from `BENEFICIAL_PROFILES` (`observe.ts:364-371`) | source-verified | Pass |
-| Field pressure discoverable | `scout_field` publishes observed pest/weed/disease pressure (`field-work.ts:778-799`) and `pestPressureComponents` seeds it (`agronomy.ts:889+`) | source-verified | Pass |
-| Active releases + persistence | `activeBeneficialReleaseView` returns `id`, `beneficialId`, `targetPestIds`, `daysRemaining`, `suppression`, `enablingTool` (`beneficials.ts:246-275`); reached via `field-work.ts:994` and `observe-alerts.ts:3900` | source-verified | Pass |
-| Next enabling tool | `enablingTool: 'release_beneficials'` on each release view and catalogue; expiry alert carries the same (`observe-alerts.ts:1146-1158`); greenhouse status publishes `nextTool` (`greenhouse.ts:243-252`) | source-verified | Pass |
-| Reachable — no hidden prerequisite | `release_beneficials` has no `available`/`prerequisite` predicate; `scout_field` is phase `'*'`, observation tools phase `'*'` | source-verified | Pass |
-| Phase/horizon disclosed | 365-day cap on `untilDay` is in state (`beneficials.ts:183`) and invariants (`invariants-extra.ts:504-513`) | source-verified | Pass |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Static beneficial catalogue | `get_observation` (observe domain, read-only) | `observeToolEntries`; available every phase via base tool | `buildObservation` → `catalogues.beneficials` | none (derived from `BENEFICIAL_PROFILES`) | none (read path) | none | `catalogues.beneficials[]` with `targetPestIds`, `efficacy`, `costCentsPerAcre`, `persistenceDays`, `provenanceId`, `provisional`; `maxActivePerField`; `enablingTool: release_beneficials` | none | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` | source-verified |
+| Per-field active releases | `get_observation`; `scout_field` | `observeToolEntries`, `fieldWorkToolEntries` (`scout_field` M/A/E) | `fieldDecisionProjection`; `scout_field` handler | none | none | `field.beneficials[]` (optional, guarded by `assertCropAnimalCareState`) | `beneficialReleases[]`: `id`, `beneficialId`, `targetPestIds`, `targetKind`, `daysRemaining`, `untilDay`, `windowTruncated`, `suppression`, `provenanceId`, `provisional`, `consumedLotId`, `enablingTool` | none | `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified |
+| Cap / remaining | `get_observation` | observe | `fieldDecisionProjection` | none | none | active count only | `beneficialCap: { active, max: 6, remaining }` | none | `src/farmbench/engine/beneficials.ts#beneficialCapSummary` | source-verified |
+| Per-beneficial eligibility | `get_observation` | observe | `fieldDecisionProjection` | none | none | none | `beneficialEligibility[]` with `eligible` and `reason` (`UNKNOWN_PRODUCT`, `NO_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `RELEASED_TODAY`) | none | `src/farmbench/engine/beneficials.ts#beneficialFieldEligibility` | source-verified |
+| Field pressure profile | `get_observation`; `scout_field` | observe; field_work | `fieldDecisionProjection`; `scout_field` | none | none | `stand.cropStand`, `stand.gddAccrued` | `pestPressure: { profileId, profileName, kind, pressure, actionThreshold, economicThreshold, ... , enablingTool: 'scout_field' }` | none | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified |
+| Expiry alert | `get_observation` tail | observe | `beneficialExpiryAlerts` | none | none | reads `field.beneficials` via the active predicate | alert id `beneficial:<fieldId>:<releaseId>`, severity high at ≤1 day, `enablingTool: 'release_beneficials'` | none | `src/farmbench/engine/observe-alerts.ts#beneficialExpiryAlerts` | source-verified |
+| Greenhouse status | `manage_greenhouse action=status`; `get_observation` | `greenhouseToolEntries` M/A/E; unconditional | `greenhouseToolEntries`; `buildObservation` | none | none | `field.greenhouseClimate` (optional) | `beneficialReleases` count, `diseaseFactor`, `nextTool` (`manage_greenhouse action=beneficials` when sticky ≥20 and a target exists) | none | `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`, `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Next enabling tool | `get_observation` | observe | `fieldDecisionProjection` | — | — | — | `enablingTool: 'release_beneficials'` on releases/catalogue; greenhouse `nextTool` | — | as above | source-verified |
 
-## Complete trace
+## Trace
 
-| Trace element | Reading |
-| --- | --- |
-| Tool / exact schema | `get_observation` (generated, broad validation keys), `scout_field` (`field-work.ts`, order 17.5, phase `'*'`), `manage_greenhouse` with `action=status` (phase `'M/A/E'`). Fallback keys for `release_beneficials` are `['action','beneficialId','beneficial_id','fieldId','field_id','lotId','lot_id']` (`input-schema-fallbacks.json`); `manage_greenhouse` adds `beneficial`, `mode`, `setpointC`, `targetHumidityPct`, `verb`. |
-| Registration / availability predicate | `TOOL_REGISTRY` (`registry.ts:844-905`), `providerVisibleTools` (`:968-970`), `availableToolsForState` (`:1054-1088`); no state predicate excludes these reads. `exportToolSchemas` (`:1157-1217`) emits their closed input schemas. |
-| Handler | `scout_field` invoke (`field-work.ts:705-1030`); `manage_greenhouse` `status` branch (`greenhouse.ts:215-277`); `get_observation` → `buildObservation` (`observe.ts`). |
-| Engine mutation | none in this stage; `scout_field` writes a bounded `scoutingHistory` entry only. |
-| Scheduler / Night caller | none for these reads; `beneficialExpiryAlerts` is fanned in by `observe-views.ts:5051` into the observation tail; `advanceGreenhouseNight` is live in `createLaborSystem` (`labor-system.ts:544`). |
-| Persisted state / invariants | `FieldState.beneficials?: readonly BeneficialRelease[]` (`state/field-state.ts`); capped active count, globally unique ids, `releasedDay ≤ untilDay ≤ 365` (`invariants-extra.ts:485-513`). Greenhouse `beneficialReleases` bounded 0..6 and matched to record length (`invariants-extra.ts:1157-1168`). |
-| Observation / alert | `catalogues.beneficials` + `maxActivePerField` (`observe.ts:363-374`); per-field `beneficialReleases` (`observe-alerts.ts:3900`); expiry alerts at ≤3 days (`observe-alerts.ts:1146-1158`, fanned in `:5051`); greenhouse humidity/fault/pest/scout alerts (`greenhouse-climate.ts#greenhouseAlerts:706-764`). |
-| Ledger / NAV settlement | none (read-only). |
-| Exact source symbols | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView`, `src/farmbench/engine/observe-alerts.ts#beneficialExpiryAlerts`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`. |
+1. `buildObservation` (`src/farmbench/engine/observe.ts`) builds each field's decision projection through `fieldDecisionProjection` (`src/farmbench/engine/observe-alerts.ts`), which projects `field.beneficials` through `activeBeneficialReleaseView` and the cap through `beneficialCapSummary`.
+2. `fieldDecisionProjection` also maps every published `BENEFICIAL_PROFILES` id through `beneficialFieldEligibility`, giving the agent a per-field boolean plus refusal reason without having to infer hidden gates.
+3. `catalogues.beneficials` is assembled directly from `BENEFICIAL_PROFILES`, the same authority `releaseBeneficials` and the greenhouse handler read, so prose and settlement cannot drift on efficacy/cost/persistence.
+4. The same observation also publishes the field's selected `pestPressure.profileId` / `profileName` / `kind`, which the agent joins to `targetPestIds`.
+5. Delivery of "next enabling tool" is present on the catalogue entry (`release_beneficials`), on active release records, on expiry alerts, and on the greenhouse status `nextTool`.
+6. Gap: `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`) does not include `beneficialReleases`; an agent using only that read sees no releases. The primary `get_observation` and `scout_field` reads do disclose them.
 
-## What source proves
+## Findings linked
 
-- The static profile authority and the active-record view are the same module
-  (`beneficials.ts`), so the agent's catalogue and the settlement factor share one source.
-- `daysRemaining = release.untilDay - clock.day + 1` (`beneficials.ts:267`) gives a live
-  persistence read, and the shared active predicate means an expired release is never advertised.
-- The expiry alert's `enablingTool` is `release_beneficials` even when a field is at the six-release
-  cap; at the cap that tool returns `RECORD_CAP_EXCEEDED`. This is a minor recoverability friction
-  (no count/cap/expiry in the refusal data), folded into BI-02/BI-07 scope rather than a separate
-  finding here.
+- BI-09 (Low): the `beneficials` profit opportunity is advertised under default availability whenever any field and positive cash exist, even when no field has a crop with a target guild; `strictAvailability` is false by default.
 
-## Negative / guard checks
+## Status
 
-- Empty or invalid `release_beneficials` call fails at the boundary with `VALIDATION_ERROR`
-  naming `fieldId`/`field_id` or `beneficialId`/`beneficial_id` because
-  `REQUIRED_TOOL_ARGS.release_beneficials` declares those alternatives (`registry.ts:563-566`,
-  `withRequiredArgs:738-786`, `validateToolArgs:252-327`).
-- Unknown field/product, no crop, incompatible beneficial, cap, insufficient inventory/funds and
-  same-day duplicate are all registered codes; none degrades to `HARNESS_ERROR` **except** the
-  post-close path reported as BI-03.
+- Evidence class: `source-verified` (current source); no runtime probe.
+- Outcome: orientation works; runtime status not re-probed.
+

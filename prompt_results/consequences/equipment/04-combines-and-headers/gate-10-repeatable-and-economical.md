@@ -1,35 +1,33 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: Not verifiable (no runtime probe authorized).** Source-derived evidence
-supports a second-season continuation without unbounded growth, and guards fail
-safely, but "a second season terminates without harness faults" is a runtime claim
-that this audit did not execute. Support cost is modeled separately from economic
-viability.
+**Verdict: Partially functional (source-verified); not runtime-probed.** The harness has
+deterministic seeds and year-boundary-safe state, and guards fail closed with explicit
+codes. Repeatability/economics of a second full season cannot be confirmed without a
+fixed-seed dispatcher probe.
 
-## Gate record
+## Required proof
 
-| Field | Entry |
+| Field | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | All gate-1 tools; second-season continuation runs through `end_day`/`wake_in_days` and the same dispatcher. |
-| Registration/availability predicate | `availableToolsForState` re-derived each phase; year-scoped gates (`machineLaidUpForYear`) compare against `state.clock.yearIndex`. |
-| Handler | As gate 1. |
-| Engine mutation | Year rollover in `clock.ts#advancePhase`; leases repossessed; incidents and notices bounded; machines/lots persist. |
-| Scheduler/Night caller | `runTick` canonical system order; `finance-system.ts#createFinanceSystem`; `machinery-system.ts`; `market-system.ts`. |
-| Persisted state | Same aggregate `FarmState` with `schemaVersion` 1; optional seams omitted canonically. |
-| Observation/alert | Year-boundary notices; maintenance and lay-up notices re-keyed per year. |
-| Recovery action | All gate-7 routes remain available in year 2; `unlay_machine` clears prior-year lay-up. |
-| Buyer/disposal result | Same buyer gate; no year-specific price authority. |
-| Ledger/NAV settlement | `scoreFarmRun` at terminal; both NAV bases; `assertStateInvariants` at Night close of each year. |
-| Exact source symbol | `clock.ts#advancePhase`; `facade.ts#endPhase`; `tick.ts#runTick`; `scoring.ts#scoreFarmRun`; `emergency-response.ts#MAX_INCIDENTS`; `harvest-summary.ts#assertHarvestSummaryState`. |
-| Evidence class | source-verified for bounds and fail-safe guards; runtime behaviour **not probed**. |
+| Public tool/action and schema | Same tool set; `advance_one_day`/`end_day` for year rollover; `get_machinery_status`; `get_nav_breakdown`. |
+| Handler | All handlers are pure `(state,args,context) → result` and return full state; the dispatcher validates schema and idempotency (`invokeTool`). |
+| Engine mutation | State is canonicalised and hashed (`core/canonical.ts`); all seeded draws use dedicated RNG coordinates (`seed`, `clock.day`, phase, machine id); no wall-clock or random sources. |
+| Scheduler / Night caller | `createSchedulerSystem` + `createMachinerySystem` are deterministic tick systems with fixed ordering; `autoResumeDecision` applies the 21-day cap across years. |
+| Persisted state | All machine/lot/ledger state is in `FarmState`; year boundary only changes calendar stamps (`dayOrdinal`), never resets machinery condition/settings/debt. |
+| Observation / alert | Stable notice/alert ids per year/day/order; `get_machinery_status` is deterministic; `enablingTool` references are validated. |
+| Recovery action | Every recovery is idempotent or fails safely: `calibrate_equipment` blocks on laid-up/frozen; `repair_machine` returns `REPAIR_ALREADY_PENDING` while down; `unload_grain` refuses `GRAIN_TANK_EMPTY`/`TANK_CAPACITY`; `lay_up_machine` refuses `ALREADY_LAID_UP`; `configure_machine` re-configures idempotently (switch hours only when changed). |
+| Buyer / disposal gate | Refusal codes are explicit (`IMPLEMENT_INCOMPATIBLE`, `COMBINE_SETTINGS_OUT_OF_BOUNDS`, `GRAIN_TANK_FULL`, `MACHINE_OUT_OF_SERVICE`, `DUE_SERVICE`, `NEEDS_INPUT_DELIVERY`); no silent fallback. |
+| Ledger / NAV settlement | Balanced postings; no double-post paths; `bankruptcyReason` fails closed; `isRankable` requires `completed`/`bankrupt`; `scoreFarmRun` reports both bases. |
+| Exact source symbol(s) | `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/core/canonical.ts#canonicalHash`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#bankruptcyReason`; `src/farmbench/runner/rankability.ts#isRankable`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. |
+| Evidence class | `source-verified`; see `verification.md` for the explicit non-re-probed statement. |
 
-## Source-derived repeatability checks
+## Second-season termination
 
-| Check | Result |
-|---|---|
-| Year rollover handled | `advancePhase` rolls day 365 into `yearIndex + 1`; no machine/lot reset writer (gate 5). |
-| Second season terminable | Bounded collections (incidents 12, memory, harvest summaries, notices daily caps) and phase budgets suggest termination; **not executed**. |
-| Guards fail safely | Dispatcher guard chain returns codes before handlers; tool input errors classify as `VALIDATION_ERROR`; a settlement fault on a terminal order is recorded as `settlementFailedReason` + deduplicated `CROP_SETTLEMENT_FAILED` notice rather than an illegal status transition (`lat.md/finance-night.md`, committed-artifact). |
-| Harness faults distinguished | `HARNESS_ERROR` retained in `session.harnessErrors` for attempt scoring; season failure classes preserve `context_overflow` separately. |
-| Support cost separate from viability | Repair/service/calibration/lay-up/fuel/drying are ledger expenses (`repairs`, `fuel`, `labor`, `losses`), while revenue is crop sales; NAV is the viability measure. No subsidy or free upkeep path found. |
-| Economic viability | Not re-probed. The audit records cost authorities, not a profit verdict. |
+- `AUTO_CANCEL_PAUSED_DAYS = 21` and `MACHINE_HOLD_DAYS = 5` bound stale pauses; an
+  unharvested mature stand carries a no-yield history row into the next year rather than
+  crashing the harness (`scheduler/carry-over.ts#carryOverFieldMarkers`).
+- `repossessExpiredLeases` removes expired leases; `completeReadyRepairs` clears downtime;
+  no code resets condition/settings/combine-debt on the year boundary.
+- **Not verified:** a real second season run (horizon 365 then 730 and `realism_v1` for
+  zoned harvest) was not executed; the prompt prohibits runtime probes without explicit
+  authorization.

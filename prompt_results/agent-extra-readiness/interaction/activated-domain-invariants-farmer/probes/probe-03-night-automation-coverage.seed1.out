@@ -1,0 +1,193 @@
+{
+  "seed": "1",
+  "domains": [
+    "farm",
+    "livestock",
+    "apiary",
+    "bees",
+    "machinery",
+    "storage",
+    "manure",
+    "aquaculture"
+  ],
+  "systemSet": [
+    "climate",
+    "scheduler",
+    "agronomy",
+    "aquaculture",
+    "machinery",
+    "labor",
+    "markets",
+    "finance"
+  ],
+  "automationRuleKinds": [
+    "irrigation_timer",
+    "frost_heater",
+    "auto_feeder",
+    "security",
+    "overnight_work_continuation",
+    "set_milking"
+  ],
+  "assetProfilesByRuleKind": {
+    "irrigation_timer": [
+      "irrigation_controller"
+    ],
+    "frost_heater": [
+      "ventilation_controller"
+    ],
+    "auto_feeder": [
+      "auto_feeder"
+    ],
+    "security": [
+      "generator_auto_transfer",
+      "security_camera"
+    ],
+    "overnight_work_continuation": [
+      "auto_scraper",
+      "grain_dryer_controller",
+      "egg_collector"
+    ],
+    "set_milking": [
+      "robotic_milker"
+    ]
+  },
+  "before": {
+    "clock": {
+      "day": 1,
+      "phase": "afternoon"
+    },
+    "herd": [
+      {
+        "id": "H-001",
+        "head": 60,
+        "healthPct": 95.5
+      }
+    ],
+    "apiary": [
+      {
+        "id": "B-001",
+        "population": 19958,
+        "honeyKg": 0,
+        "miteLevel": 0.100065
+      }
+    ],
+    "ponds": [
+      {
+        "id": "POND-0-1"
+      }
+    ],
+    "machinery": [
+      {
+        "id": "utility_tractor_75",
+        "engineHours": 3200,
+        "condition": 65
+      },
+      {
+        "id": "row_crop_tractor_150",
+        "engineHours": 5800,
+        "condition": 55
+      }
+    ],
+    "structures": [
+      {
+        "id": "barn",
+        "condition": 70
+      },
+      {
+        "id": "machine_shed",
+        "condition": 70
+      }
+    ],
+    "manureFacility": [
+      {
+        "id": "MF-001",
+        "levelKg": 0
+      }
+    ]
+  },
+  "setAutomation": {
+    "code": "OK",
+    "data": {
+      "id": "AUTO-irrigation_timer",
+      "kind": "irrigation_timer",
+      "fieldId": "F-001",
+      "enabled": true,
+      "triggerPct": 90,
+      "amount": 6,
+      "createdYearIndex": 0,
+      "createdDay": 1
+    }
+  },
+  "after": {
+    "clock": {
+      "day": 2,
+      "phase": "morning"
+    },
+    "herd": [
+      {
+        "id": "H-001",
+        "head": 57,
+        "healthPct": 82
+      }
+    ],
+    "apiary": [
+      {
+        "id": "B-001",
+        "population": 19832,
+        "honeyKg": 0,
+        "miteLevel": 0.100245375
+      }
+    ],
+    "ponds": [
+      {
+        "id": "POND-0-1"
+      }
+    ],
+    "machinery": [
+      {
+        "id": "utility_tractor_75",
+        "engineHours": 3200,
+        "condition": 65
+      },
+      {
+        "id": "row_crop_tractor_150",
+        "engineHours": 5800,
+        "condition": 55
+      }
+    ],
+    "structures": [
+      {
+        "id": "barn",
+        "condition": 70
+      },
+      {
+        "id": "machine_shed",
+        "condition": 70
+      }
+    ],
+    "manureFacility": [
+      {
+        "id": "MF-001",
+        "levelKg": 1
+      }
+    ]
+  },
+  "lastAutomationNight": {
+    "yearIndex": 0,
+    "day": 1,
+    "executions": [
+      {
+        "ruleId": "AUTO-irrigation_timer",
+        "kind": "irrigation_timer",
+        "applied": true,
+        "reason": "needs_activation: WO-AUTO-AUTO-irrigation_timer-0-1 is proposed; no free irrigation pivot machine is available for F-001; install or configure one, or call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water",
+        "enablingTool": "activate_work_order",
+        "activationTargetId": "WO-AUTO-AUTO-irrigation_timer-0-1",
+        "fieldId": "F-001"
+      }
+    ]
+  },
+  "automationNotices": [
+    "Night rule AUTO-irrigation_timer (irrigation_timer): needs_activation: WO-AUTO-AUTO-irrigation_timer-0-1 is proposed; no free irrigation pivot machine is available for F-001; install or configure one, or call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water"
+  ]
+}

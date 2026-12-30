@@ -1,37 +1,45 @@
-# Stage 4: Evidence authority
+# Stage 4 — Evidence authority
 
-Verdict: **Partially functional** · Evidence class: **source-verified**
+`verifyEcosystemCreditsFromState` must derive verification from persisted
+remote-sensing evidence and reject hand-built `practiceVerified` or
+`loggedActions` flags.
 
 ## Evidence matrix
 
-| Gate | Current reality | Exact source symbol | Evidence class |
+| Item | Source symbol / location | Behaviour | Evidence class |
 |---|---|---|---|
-| Exposed | `verify_ecosystem_credits` (domain `ecosystem_markets`, action `verify`, phase `*`, order 124) with closed schema `recordId`, `fieldId`, `field_id`, `loggedActions`, `practice` | `advanced-systems.ts:2195-2215`, `:3098` | source-verified |
-| Reachable | Unknown record/program → `UNKNOWN_RECORD`/`UNKNOWN_PROGRAM`; CRP conflict → `PROGRAM_CONFLICT`; record status in {enrolled, pending, verified} required | `advanced-systems.ts:2218-2252`; `ecosystem-markets.ts:646-656` | source-verified |
-| Executed | Handler calls `verifyEcosystemCreditsFromState(state, …)`; `practiceVerified` is hard-coded `true` and is **not** a caller argument; `loggedActions` must match retained agent-filed operations-log rows on the field | `advanced-systems.ts:2253-2266`; `ecosystem-markets.ts:237-263`, `:657-671`, `:716-725` | source-verified |
-| Effective | **Partial:** evidence is state-bound and one year of credits is issued, but `remote_sensing` evidence is advisory only — missing current-year fresh imagery sets `measurementAdvisory` and a 5-point uncertainty floor and still verifies | `ecosystem-markets.ts:595-609`, `:733-743`; `verification.ts:599-626` | source-verified — F-03 |
-| Observable and recoverable | `reasons` (`invalid_evidence`, `PROGRAM_CONFLICT`, `FIELD_YEAR_SETTLED`, `measurement_advisory`, `already_verified_this_year`, `missing_soil_test`) and `accepted` are returned; no cash moves on rejection | `advanced-systems.ts:2280-2289`; `ecosystem-markets.ts:651-743` | source-verified |
-| Settled and durable | Verification writes `status`, `creditsIssued`, `creditUnit`, `measurementUncertaintyPct`, `settlementQuoteCents`, `lastVerificationYearIndex/Day`; once per crop year via `lastVerificationYearIndex === yearIndex` | `ecosystem-markets.ts:602-625`, `:599-601` | source-verified |
-| Repeatable and economical | Re-verifying in the same year returns the unchanged record; a settled field-year is refused via `hasLedgerOnceKey` | `ecosystem-markets.ts:599-601`, `:704-715` | source-verified |
+| Live verify handler | `src/farmbench/tools/registry/advanced-systems.ts` `verify_ecosystem_credits` (order 124, line 2299) | looks up the record; calls `verifyEcosystemCreditsFromState`; writes the returned record | source-verified |
+| State-backed verifier | `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState` (line 758) | gates on status, `ecosystemEvidenceValid(..., state)`, `ecosystemFieldPracticeEligible`, stacking, CRP conflict and ledger once-key, then calls `verifyEcosystemCreditsForYear` | source-verified |
+| Evidence shape + field binding | `#ecosystemEvidenceValid` (line 280) | requires non-empty `fieldId`, non-empty `loggedActions`, `evidence.practice === record.practice`, `evidence.fieldId === record.fieldId`, `record.acres <= field.acres`, and each action corroborated by a completed operation on that field (same year via `corroboratedPracticeAction`) | source-verified |
+| Proof of practice | `#ecosystemFieldPracticeEligible` (line 325) → `verification.ts#evaluatePracticeEvidence` (line 599) | corroborated actions are re-filtered by `filedByAgent === true`; `plant` is recordable and auto-filed with `filedByAgent:false`, so this always fails (EB-13) | source-verified |
+| `practiceVerified` flag | `verifyEcosystemCreditsForYear` receives `practiceVerified: true` internally only (`ecosystem-markets.ts:849`) | caller cannot set it: the verify input schema (line 2306) is closed and has no `practiceVerified` property | source-verified |
+| `loggedActions` flag | verify handler (line 2352) | caller value is only used to shape evidence; each action must be corroborated by a completed work order on the field, and then re-fed through the agent-filed gate; a hand-built action never verifies | source-verified |
+| Measurement evidence | `#ecosystemEvidenceKind` (line 476), `#ecosystemImageryEvidence` (line 498) | `remote_sensing` maps to `imagery`; a fresh current-year imagery order on the field removes the advisory penalty — **missing imagery does not reject**, it only raises uncertainty to at least 5% and sets `measurementAdvisory` (EB-02) | source-verified |
+| Third-party verification | `EcosystemProgramSchema` literal `third_party` (`catalog/schemas.ts:1334`) | no engine code reads `program.verification`; third-party attestation is not enforced (EB-02) | source-verified |
+| Uncertainty | `verifyEcosystemCreditsFromState` passes `record.measurementUncertaintyPct ?? 0`; enrollment writes caller `measurementUncertaintyPct` (`advanced-systems.ts:2207`, `programs.ts:1619`) | caller can enroll with 0% and verification accepts it; no state-derived measurement exists (EB-05) | source-verified |
+| One-year rule | `#verifyEcosystemCreditsForYear` (line 651) | returns the same record when `lastVerificationYearIndex === yearIndex`; otherwise verifies and re-issues one year of credits | source-verified |
+| Rejection persistence | `verifyEcosystemCreditsFromState` (lines 785-800, 818-840) | invalid evidence / claim failure writes `status: 'rejected'`, `creditsIssued: 0`, and `lastVerificationYearIndex = clock.yearIndex` | source-verified |
+| Invariants | `assertEcosystemRecord` (`invariants-advanced-systems.ts:1116`) | bounds `creditsIssued`, uncertainty, settled markers, rejection reason | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action:** `verify_ecosystem_credits` → `verifyEcosystemCreditsFromState` → `verifyEcosystemCreditsForYear` → `verifyEcosystemCredits`.
-- **Exact schema:** closed `inputSchema` with `additionalProperties: false` and `required: ['recordId']` (`advanced-systems.ts:2204-2215`). Provider export uses the hand-written schema unchanged (`registry.ts:1178-1186`), so a caller cannot submit `practiceVerified` or `measurementUncertaintyPct` here; the generated key table lists them but is not the authority for this tool.
-- **Registration / availability:** single entry `verifyEcosystemTool` (`advanced-systems.ts:3098`); `TOOL_BY_NAME` duplicate guard (`registry.ts:908-917`); `isAgentAdmitted`/`providerVisibleTools`; phase `*` in all five windows.
-- **Handler → engine mutation:** `ecosystemEvidenceValid` requires non-empty `fieldId`, non-empty `loggedActions` each matching a filed ops-log row with `filedByAgent` and `targetId === fieldId`, and `evidence.practice === record.practice` (`:237-263`); `ecosystemFieldPracticeEligible` requires the catalog actions `['plant','terminate']` filed on that field via `evaluatePracticeEvidence` (`:278-312`; `catalog/ecosystem-markets.ts:25`; `verification.ts:599-626`); stacking/CRP/once-key guards at `:679-715`.
-- **Scheduler / Night caller:** verification is synchronous; no scheduler order is created for remote sensing or soil-test evidence — the imagery/soil-test records are read from `state.extendedSystems` (`:368-393`).
-- **Persisted state / invariants:** record fields listed above; `assertEcosystemRecord` validates optional uncertainty, advisory flag, verification dates, settled-year/day pairing (`invariants-advanced-systems.ts:1038-1094`).
-- **Observation / alert:** `get_ecosystem_markets` shows verified records and `pendingClawbackCents` (`advanced-systems.ts:307-350`); no dedicated imagery-missing alert exists — `measurement_advisory` only appears in the verify result.
-- **Ledger / NAV settlement:** no cash at verification; `settlementQuoteCents = ecosystemCreditPaymentCents(program, creditsIssued)` (`:621-624`) is the quote later consumed by settle and NAV.
-- **Evidence class:** source-verified.
+- **Public tool / action**: `verify_ecosystem_credits` (`domain: ecosystem_markets`, `phase: '*'`, required `recordId`; optional `fieldId`/`field_id`, `loggedActions`, `practice`).
+- **Registration / availability**: provider-visible (one registry entry); no `available`/`prerequisite`; callable in every phase.
+- **Handler**: `advanced-systems.ts:2304-2385` resolves the record and catalog program, refuses a CRP conflict, builds `{fieldId, loggedActions, practice}`, calls `verifyEcosystemCreditsFromState`, and maps the result to `OK` or `REJECTED`.
+- **Engine mutation**: `verifyEcosystemCreditsFromState` → `verifyEcosystemCreditsForYear` → `verifyEcosystemCredits`; on success sets `status: 'verified'`, `creditsIssued` (one year), `creditUnit`, `settlementQuoteCents`, `lastVerificationYearIndex/Day`; on failure writes a `rejected` record with zero credits.
+- **Scheduler / Night caller**: none — verification is tool-only; no Night job performs it.
+- **Persisted state / invariants**: `ecosystemMarkets.records`; `assertEcosystemRecord` validates credits and mark fields but not that `creditsIssued` matches the recalculation or that `measurementUncertaintyPct` is evidence-derived.
+- **Observation / alert**: `buildSalesObservationSlices` reports status, `settlementQuoteCents`, `evidenceLogged` (counts only `filedByAgent` entries) and `measurementAdvisory`; no alert announces a failed verification; the contract-end deadline always names settle (EB-08).
+- **Ledger / NAV settlement**: verification posts no ledger entry; a verified record enters `ecosystemCreditsNavCents` at the price of `creditsIssued`. No cash is paid at verification.
+- **Exact source symbols**: `verifyEcosystemCreditsFromState`, `verifyEcosystemCreditsForYear`, `ecosystemEvidenceValid`, `corroboratedPracticeAction`, `ecosystemEvidenceKind`, `ecosystemImageryEvidence`, `ecosystemFieldPracticeEligible`, `evaluatePracticeEvidence`.
 
-## Findings
+## Stage verdict
 
-- **F-03 (High):** for `eco-biodiversity` the catalog measurement is `remote_sensing`, but `ecosystemEvidenceKind` selecting `remote_sensing` (`:360-366`) only drives an *advisory* branch: `verifyEcosystemCreditsForYear` computes `advisory` when no current-year unexpired imagery order exists (`:595-598`) and still returns a verified record with `measurementAdvisory: true` and uncertainty floored at 5 (`:604-625`); `verifyEcosystemCreditsFromState` accepts it (`:733-743`). A biodiversity claim can therefore be verified with no remote-sensing evidence at all — the program's declared measurement method is not a gate.
-- **F-05 (Medium):** `enroll_ecosystem_market` reads caller `measurementUncertaintyPct` with un-clamped `numberArg` (`advanced-systems.ts:2117-2125`) and passes it into the record; the season tool clamps it to [0,100] but still lets the caller choose it (`programs.ts:1636-1642`, `clampEcosystemPercentage` at `:469-472`). Verification reuses `record.measurementUncertaintyPct` (`:604-609`, `:721`), so a caller-declared 0 removes the uncertainty haircut on an estimate/low-provenance program.
-- **F-10 (Low):** `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS.habitat_strip = ['plant','terminate']` (`catalog/ecosystem-markets.ts:25`) forces a filed `terminate` action on the field to verify a standing five-year habitat strip, which is semantically at odds with permanence.
+**Not functional.** The state-bound verification entry point exists and
+correctly refuses caller-forged `practiceVerified`, but the live practice gate
+is unsatisfiable (EB-13): a real completed `habitat_strip` planting produces an
+auto-filed entry with `filedByAgent:false`, which `evaluatePracticeEvidence`
+discards, so every verification ends `rejected` with `no_filed_practice`.
+Separately, the advertised `remote_sensing`/`third_party` evidence authority is
+not enforced (EB-02) and measurement uncertainty is caller-declared (EB-05).
 
-Resolved here (not open): hand-built `practiceVerified`/`loggedActions` flags and caller prices are rejected (see README "Resolved since prior audit"); cancelled/expired/rejected records are gated out (`ecosystem-markets.ts:646-656`).
-
-Fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,172 +1,126 @@
-# Findings and fixes — produce holding grade decay
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The holding mechanic is live end to end (catalog profile → Night
-decay-to-lot → grade/value settlement → NAV) for the crop that publishes a produce profile. The two
-remaining high-priority caveats called out in the prompt note are confirmed: **no projected produce
-grade in the storage read slice** and **no paired fixed-seed clamp lens**. Holding conditions are
-agent-reported, so live weather and cooler setpoints still never reach the lot automatically.
+Re-derived on 2026-12-29 from the current tree for `prompts/environmental-prompts/74-produce-holding-grade-decay-farmer.md`.
 
-All findings below are **source-verified** in this checkout. No tests, dispatcher probe or live
-model were run; runtime behaviour was **not re-probed**.
+Evidence: `source-verified` (current `src/` + `lat.md`) and `runtime-probed` (fixed seed 1, outputs under `probes/`).
 
-## Severity summary
+## Findings (severity-ranked)
 
-| ID | Severity | Finding |
-|---|---|---|
-| M1 | Medium | Storage read slice has no projected produce grade / next-night loss / clamp basis |
-| M2 | Medium | No paired fixed-seed `produce_clamped` / `produce_unclamped` counterfactual lens |
-| M3 | Medium | Holding temperature/RH is agent-reported; weather and cooler setpoints never reach the lot |
-| L1 | Low | Produce decay reduces value only, never quantity |
-| L2 | Low | `hold_produce` projection ignores bruise/chilling floor and can disagree with Night |
-| L3 | Low | Clamp authorities split: root multiplier vs produce temp/RH bands |
-| L4 | Low | Graded post-harvest lots sever the holding-decay path (two clocks) |
-| L5 | Low | Missing produce profile means silent immunity |
+### F1 — High — Strict-contract produce refusal returns `HARNESS_ERROR`
 
----
+- Outlet path: `src/farmbench/engine/market-sale-paths.ts#NO_CONTRACT_CODE` (`'NO_CONTRACT'`, line 31) → `noContractRefusal` (line 111) → `settledLotPriceCents`.
+- `pumpkin` and `potato` are `CONTRACT_SALE_STRICT_CROPS` (`timing-curves.ts`), so an unsigned lot hits this refusal on `sell_spot` and `sell_direct`.
+- `'NO_CONTRACT'` is not in `src/farmbench/tools/tool-codes.ts`, so the dispatcher converts it to `HARNESS_ERROR`:
+  `"tool sell_spot returned unregistered result code NO_CONTRACT"` (`probes/probe-profit.seed1.out` → `unsignedReachability`).
+- Fix: add `'NO_CONTRACT'` to the `ToolResultCode` union in `src/farmbench/tools/tool-codes.ts` (or replace `NO_CONTRACT_CODE` with an already-registered refusal code), and change `noContractRefusal`'s `enablingTool` from the phantom `'sign_forward_contract'` to `'sign_marketing_contract'`.
 
-## M1 [Medium] Storage read slice has no projected produce grade or next-night loss
+### F2 — High — Whole-cent rounding erases the storage dock below ~12.5% loss
 
-- **Where:** `src/farmbench/tools/registry/observability.ts#getStorageStatus` (`:234-398`) publishes
-  only `lots` (grain risk), `rootLots` and `flowerLots` (`:370-395`); there is no `produceLots`
-  slice. `src/farmbench/engine/observe-views-slices.ts#grainStorageView` (`:99`, produce rows
-  `:167-246`) publishes **current** `grade`, `storageLossPct`, `holdingTempC`, `holdingRhPct`,
-  `elapsedHoldingDays`, `holdingWindowDays` and `holdingWindowExceeded` — but no projection and no
-  clamp/temperature source for produce (clampCondition is gated to root lots at `:210-222`).
-- **Why:** an agent deciding whether to sell or hold cannot see the grade/loss it is about to take.
-  `hold_produce` (`src/farmbench/tools/registry/storage.ts:3216-3217`) returns `projectedLossPct`
-  and `projectedGrade` only inside a **state-mutating** action result computed from freshly supplied
-  readings, not as a read-only pre-sale view. Produce lots also fall through the generic grain
-  readout (`observability.ts:277-302`, `src/farmbench/engine/drying.ts#preSaleStorageRiskView`),
-  giving grain-style wet-holding/mycotoxin fields for a fruit-water lot.
-- **Fix:** add a read-only `produceLots` row in `getStorageStatus` / `grainStorageView` publishing
-  `projectedGrade`, `nextNightLossPct`, the catalog safe temp/RH band and the clamp/temperature
-  source; exclude `handlingClass === 'produce'` from the generic `grainLots` map. Introduce one
-  `src/farmbench/engine/crop-quality.ts#projectProduceHolding(lot, clock, readings)` shared by the
-  read tools and `hold_produce`.
-- **Evidence:** source-verified + committed-artifact (prompt's remaining-caveat note).
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`: `settledValueCentsPerUnit = Math.round(valueCents / quantity)` and `applyStorageCap = Math.round(gradeAdjustedMarketPriceCents × (1 − storageDock))`.
+- At the 4 c/lb pumpkin quote, loss 0.00–0.125 all settle at 4 c/lb; only `>= 0.13` drops to 3 c/lb (`probes/probe-profit.seed1.out` → `roundingTable`). A 7-night in-band hold (11% loss, NAV written down 11%) sells at the fresh price.
+- Fix: apply the dock to the whole payment in cents (quantity × price × (1 − storageDock)) instead of rounding a per-unit price, or price in tenths of a cent for low-priced produce.
 
-## M2 [Medium] No paired fixed-seed `produce_clamped` / `produce_unclamped` lens
+### F3 — Medium — `get_storage_status` has no produce section
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-  (`:1613-1624`) builds the lens list from `COUNTERFACTUAL_SPECS` plus `FLOWER_SALES_LENSES`; a
-  search of that file for `produce`, `clamp`, `holding` and `74-` yields no match.
-- **Why:** Stage 5 asks for a fixed-seed clamp counterfactual, but no published lens compares a
-  clamped versus unclamped produce lot on a shared seed, so the economic claim cannot be evidenced.
-- **Fix:** add two lens specs (`produce_clamped`, `produce_unclamped`) using a harvested pumpkin
-  lot, cool-band vs warm-band recorded conditions, a multi-week horizon and a NAV/sale-value metric;
-  regenerate the committed reference artifact.
-- **Evidence:** source-verified (registry) + committed-artifact (prompt note).
+- `src/farmbench/tools/registry/observability.ts#getStorageStatus` builds `grainLots`, `rootLots`, `flowerLots` only. The pumpkin lot only appears in `grainLots` via `preSaleStorageRiskView` with grain-only fields (`moisturePct: null`, `wetHoldingHours: 0`, `mycotoxinRiskIndex: 0`, `siloHeatingRisk: false`) and no holding window, temp/RH, chilling or projection (`probes/probe-orientation.seed1.out` → `storageStatusReadout`).
+- Fix: add a `produceLots` block built from `produceHoldingWindowStatus` + `produceHoldingLoss` (same helpers the Night writer uses), and filter produce lots out of `grainLots` (`preSellStorageRiskView` is grain-oriented).
 
-## M3 [Medium] Holding temperature/RH is agent-reported; weather and cooler setpoints never reach the lot
+### F4 — Medium — Observation exposes no projected produce grade (and no elapsed holding hours)
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` stamps catalog-midpoint
-  `holdingTempC`/`holdingRhPct` at harvest (`:1152-1156`);
-  `src/farmbench/tools/registry/storage.ts#hold_produce` writes caller-supplied readings (`:3151-3197`),
-  validating only physical ranges (`:3157-3173`). `advanceStoredCropQuality` receives
-  `state.structures` on Night (`src/farmbench/engine/agronomy.ts:2196-2200`) but its produce branch
-  (`:1410-1452`) never reads structures and never calls the weather resolver
-  (`lat.md/weather.md#Daily weather`: `weather.ts#weatherForState` / `#dailyWeather`).
-- **Why:** a warm spell or a serviceable cooler setpoint cannot change a held lot unless the agent
-  re-calls `hold_produce`; an agent can also claim the ideal band with no cooler and avoid decay.
-  Prior audit F2 remains open, though the new tool gives the agent a reporting path.
-- **Fix:** each Night, derive the lot's `holdingTempC`/`holdingRhPct` from the linked structure
-  setpoint when present, else from `weatherForState` mean temperature/RH when unstored, persist the
-  basis, and treat caller readings as a disclosed override (`temperatureSource`/`humiditySource`).
-- **Evidence:** source-verified.
+- `src/farmbench/engine/observe-views-slices.ts#grainStorageView` produce branch exposes `storageLossPct`, `holdingTempC`, `holdingRhPct`, `elapsedHoldingDays`, `holdingWindowDays`, `holdingWindowExceeded` but no `projectedGrade`/`projectedLossPct`/`elapsedHoldingHours` (`probes/probe-orientation.seed1.out` → `observationHasProjectedProduceGrade: false`, `observationHasHoldingHours: false`).
+- The only projection lives in the mutating `hold_produce` response (`src/farmbench/tools/registry/storage.ts` order 26.6).
+- Fix: compute and publish `projectedGrade`, `projectedLossPct`, `elapsedHoldingHours`, `holdingWindowHours` in the produce row via `produceHoldingLoss` and `produceHoldingWindowStatus`, and keep `hold_produce`'s response as the write-side echo.
 
-## L1 [Low] Produce decay reduces value only, never quantity
+### F5 — Medium — Produce holding condition is free and defaults to the optimum
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` produce branch
-  (`:1439-1451`) updates `valueCents`, `grade` and `storageQuality` but not `quantity`, unlike the
-  forage/flower (`:1350-1363`, `:1400-1408`) and root/grain (`:1613-1627`) branches.
-- **Why:** a fully rotted lot keeps its weight and can be sold cheaply rather than shrunk or
-  disposed, weakening the physical-loss signal.
-- **Fix:** apply a bounded quantity shrink at high cumulative loss (e.g. ≥ 0.25) and drop
-  zero-quantity lots in the produce branch.
-- **Evidence:** source-verified.
+- `src/farmbench/tools/registry/storage.ts` `hold_produce` (order 26.6) accepts any finite physical temperature/RH; there is no cooling asset or energy cost, and no weather coupling. `docs/issue-registry.json` already records this as PK-02.
+- `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` (lines 1201–1205) stamps the catalog midpoint (11.5 C / 72.5 %) on every harvested produce lot, so a farmer who never records conditions still holds at the optimum regardless of the day's weather.
+- Fix: gate in-band readings/decay on an owned cooling asset (e.g. `POSTHARVEST_LINES.hydro_cooler`/`forced_air_cooler` line or cold-storage structure) with a nightly energy cost; otherwise resolve the ambient holding temperature from `weatherForRunDay` (and stop stamping the midpoint at harvest).
 
-## L2 [Low] `hold_produce` projection ignores bruise/chilling floor and can disagree with Night
+### F6 — Medium — Rotted produce is a dead end
 
-- **Where:** `src/farmbench/tools/registry/storage.ts#hold_produce` returns raw
-  `produceHoldingLoss` values (`:3181-3217`); Night applies
-  `max(outcome.lossPct, bruiseFloor, priorChilling)` (`crop-quality.ts:1427-1435`) but writes
-  `grade` only from `outcome.grade` (`:1442`), so a bruise-driven loss ≥ 0.2 can be persisted with
-  no `rotted` grade while the projection says one thing and the lot another.
-- **Fix:** export a single projection helper in `crop-quality.ts` used by both callers, and derive
-  the persisted grade from the effective (floor-inclusive) loss.
-- **Evidence:** source-verified.
+- `rotted` is in `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`; every outlet refuses it with `UNSOUND_LOT` and `enablingTool: 'sample_lot'` (`probes/probe-profit.seed1.out`).
+- `sample_lot` (`markets-specialty.ts:632`) only stamps specialty identity evidence; it cannot clear the grade, and no crop-lot disposal tool exists (only finished-good, egg and residue disposals).
+- Fix: add a crop-lot disposal action (mirroring `postharvest.ts#disposeExpiredGradedLot`) or make `UNSOUND_LOT`'s `enablingTool` point at it; or let a `sample_lot` sampling of the affected bin clear a rot label to a salvage grade with a documented haircut.
 
-## L3 [Low] Clamp authorities split
+### F7 — Medium — Direct channels mislabel the produce sale unit (`bu`) and misprice CSA labour
 
-- **Where:** root lots use `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`crop-quality.ts:269-276`, applied
-  `:1482-1485`) plus `protect_clamp`/`store_root_crop`; produce lots use temp/RH bands only
-  (`crop-quality.ts:798-847`, `:1410-1452`) and ignore `clampCondition` and structures entirely.
-- **Why:** a produce lot stamped `clampCondition: 'protected'` gets no benefit unless cool readings
-  were also supplied; two authorities model the same idea.
-- **Fix:** let a produce lot linked to a serviceable cooler derive its conditions from that
-  structure (ties to M3), and document both multipliers in the storage readout.
-- **Evidence:** source-verified.
+- `src/farmbench/engine/direct-channels.ts#channelSaleUnit` defaults to `'bu'`; `catalog/data/markets/markets.json` only declares `sunflower: 'lb'` for the direct channels.
+- `sell_direct` returns `channelUnit: "bu"`, `saleUnit: "bu"`, `counterKey: "direct_local:pumpkin:bu:…"` and skips unit validation of the lot (`probes/probe-profit.seed1.out`).
+- On `direct_csa` (labour 1.5 min/unit) a 500 lb sale posts `labourCents: 22500` against `revenueCents: 2000` → net −20,500 c.
+- Fix: add `"pumpkin": "lb"` to `unit_by_crop` for `direct_local`, `direct_csa`, `food_hub`; make `channelSaleUnit` default from the crop catalog's sale unit and refuse a mismatched lot unit in `sell_direct`.
 
-## L4 [Low] Graded post-harvest lots sever the holding-decay path (two clocks)
+### F8 — Low — `produceHoldingLoss` returns grade `chilled` at zero holding hours
 
-- **Where:** `src/farmbench/engine/postharvest.ts#processHarvestLot` (`:643-661`) copies
-  `storageQuality` only for flower lots (`:652-654`); a graded produce lot therefore skips the
-  Night produce branch (`crop-quality.ts:1365-1372`). It keeps a 7-day dated shelf life
-  (`postharvest.ts:656-659`), a cash-neutral write-down (`postharvest.ts:739-794`) and an
-  `EXPIRED_PRODUCT` sale gate (`src/farmbench/engine/value-added-processing.ts#gradedLotSaleGate:481-494`).
-- **Why:** the same physical produce has a 14-day holding-loss ladder before grading and a 7-day
-  shelf-life ladder after it, with no grade decay on the second; "every outlet" does not share one
-  decay clock.
-- **Fix:** copy `storageQuality` (with `sourceLotId`) onto graded produce lots and recompute
-  `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` from it at sale, or explicitly
-  declare the shelf-life clock as the sole post-grading authority and publish both in
-  `get_value_added_status`.
-- **Evidence:** source-verified.
+- `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (lines 856–886): `chilled` is `tempC < temperature.min` with no `timeFactor > 0` gate, so `hold_produce` on day 0 with a 4 C reading returns `projectedGrade: 'chilled'` and `lossPct: 0` (`probes/probe-profile.seed1.out` → `chilled4C72_5RH` at `hours: 0`).
+- Fix: gate `chilled` (and the `chilled` grade) on `chillingPct > 0` / `timeFactor > 0`.
 
-## L5 [Low] Missing produce profile means silent immunity
+### F9 — Low — No produce holding-window alert
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` returns the lot
-  unchanged when `produceHoldingProfileForCrop` is undefined (`:1414`); `hold_produce` refuses with
-  `NON_PRODUCE_CROP` (`storage.ts:3143-3149`). Only pumpkin publishes a `produce` row today
-  (`src/farmbench/catalog/data/grain-handling.json:247-268`).
-- **Why:** a future perishable without a catalog row never decays and cannot be held; there is no
-  labelled fallback or alert.
-- **Fix:** refuse at harvest to mint a produce-handled lot without a profile, or stamp a labelled
-  fallback band and raise an alert (mirroring `UNPUBLISHED_HOLDING_WINDOW` for roots).
-- **Evidence:** source-verified.
+- `src/farmbench/engine/observe.ts` builds `v6.rootHolding` from `rootHoldingAlerts`; there is no produce counterpart. `grainStorageView` `alerts` only emits `root-storage-window`.
+- In the probe the lot reached `holdingWindowExceeded: true` with zero produce/holding alert codes (`probes/probe-orientation.seed1.out` / `probes/probe-decay.seed1.out`).
+- Fix: add `produceHoldingAlerts` beside `rootHoldingAlerts` (`crop-quality.ts:441`), wire it into `observe.ts` (`v6`) and `grainStorageView` `alerts`.
 
----
+### F10 — Low — Produce Night decay is value-only (quantity never shrinks)
 
-## Resolved since prior audit
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` produce branch (lines 1507–1518) scales `valueCents` by `keep` but leaves `quantity` unchanged, unlike the root/grain paths.
+- Fix: shrink `quantity` by `keep` (and value consistently) or stamp a `quantityLossPct` so haul and harvest-summary reads agree.
 
-The prior report in this folder was treated only as a historical lead. The following items it
-flagged are **resolved in the current source** (source-verified here):
+### F11 — Low — Pre-existing grade ladder (`B`/`C`) is unreachable from the Night path
 
-1. **Decay-to-lot write (was the suspected dead/advisory seam).** The produce branch of
-   `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (`:1410-1452`) writes
-   `valueCents`, `grade`, `storageLossPct` and `chillingPct` back onto the persisted lot; it runs
-   on Night via `src/farmbench/engine/agronomy.ts:2196-2200`. `produceHoldingLoss` is a live
-   settlement contributor, not a notice-only helper.
-2. **Catalog profile rather than caller label.**
-   `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop` (`:717-725`) reads
-   `grain-handling.json` by `crop_id` + `handling_class === 'produce'`; both the Night pass
-   (`:1411-1413`) and `hold_produce` (`storage.ts:3143`) derive the id from persisted lot state.
-3. **Harvest overlay.** `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` produce branch
-   (`:1102-1159`) stamps grade ceilings, `storageLossPct: 0`, `storability: 1` and catalog-midpoint
-   temp/RH; `src/farmbench/engine/crop-completion-harvest.ts:1456` now routes the harvest grade
-   through the new `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` (`:2738-2752`).
-4. **Cool-clamp effect.** `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (`:798-847`)
-   prices chill/heat/dry/wet from recorded conditions, the new `hold_produce` tool records those
-   conditions and returns `projectedGrade`/`projectedLossPct` (`storage.ts:3216-3217`), and
-   `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`:269-276`) is applied to root lots. The mechanism works;
-   the *physical* weather/structure coupling remains open as M3.
-5. **Grade/price follow-through.** `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`
-   (`:107-126`) caps graded lots from persisted loss/bruise/chill, `GRADE_DISCOUNTS` includes
-   `immature`/`chilled`/`rotted` (`grade-discounts.ts:54-59`), and
-   `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` plus
-   `src/farmbench/engine/scoring.ts#computeNav` carry the decayed value to cash and NAV.
+- `produceHoldingLoss` only emits `chilled` or `rotted`; the `0.10 → B` / `0.25 → C` tiers live only in `postharvest.ts#postharvestProduceGrade` (post-harvest line). A held lot cannot show a `B` grade.
+- Fix: unify the grade ladder in one helper used by both `produceHoldingLoss` and `postharvestProduceGrade`.
 
-## Evidence labels
+### F12 — Low — Docs omit the produce holding path in the crops narrative
 
-**source-verified** = read in this checkout; **committed-artifact** = prompt note / committed doc;
-**runtime-probed** = none (no tests or dispatcher probe were run per operator constraint).
+- `lat.md/crops.md#Crop quality and rotation memory` cites grain/root/sugar-beet quality but not `produceHoldingLoss`, `produceHoldingProfileForCrop`, `produceHoldingWindowStatus` (only `lat.md/crop-operations.md` mentions `produceHoldingLoss`).
+- Fix: add a one-paragraph produce holding sentence to `lat.md/crops.md` and a `produce` handling-class note to `lat.md/catalog-domains.md`.
+
+### F13 — Info — Limit orders refuse lb produce lots
+
+- `place_limit_order` returns `NON_BUSHEL_LOT` for a lb pumpkin lot (`probes/probe-profit.seed1.out` → `outletReachability.limitOrder`). This is the intended bushel-only gate, not a bug; it means produce has only `sell_spot` and `sell_direct` reachable.
+
+### F14 — Info — Only `pumpkin` has a produce handling profile
+
+- `grain-handling.json` has exactly one `produce` profile (`pumpkin`), and `catalog/data/crops/` has no other vegetable/fruit crop (`probes/probe-profile.seed1.out`). The lens is effectively single-crop in this build.
+
+## Resolved since the matching audit
+
+- Decay is written to the lot (`advanceStoredCropQuality` produce branch) — verified at Night.
+- `produceHoldingProfileForCrop` selects the catalog `produce` profile, not a caller label.
+- `harvestQualityOverlay` stamps produce handling quality with catalog-anchored defaults and chilled/heat/dry/wet channels in `produceHoldingLoss`.
+- The cool-clamp effect is real: in-band holding preserves the sound grade through the window; warm decays the lot.
+- Settlement does apply the grade discount and storage dock (chilled → 2 c/lb) through `settledLotPriceCents`.
+
+## Notes
+
+- Prior report contents were replaced: this run re-derives findings from the current tree and seed-1 probes only.
+- Implementation pass on 2026-12-30 changed `src/`, tests, catalogs and `lat.md/`; see the Implementation status table below.
+
+## Implementation status
+
+All findings were implemented at the root cause and covered by the targeted regression test file
+`tests/unit/produce-holding-readiness.test.ts` (run on 2026-12-30).
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODE_LITERALS`, `DOMAIN_REJECTION_CODES`), `src/farmbench/engine/market-sale-paths.ts#noContractRefusal` | `produce-holding-readiness.test.ts` → `unsigned strict-contract refusal is a registered domain code` (NO_CONTRACT registered; `enablingTool: sign_marketing_contract`) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/market-sale-paths.ts` (`SettledLotPrice.totalPayableCents`, `settledLotPriceCents`, `settledLotPaymentCents`), `src/farmbench/engine/markets.ts#sellSpotLot` (`totalProceedsOverrideCents`), `markets-tool-sell-spot.ts`, `market-channels.ts` | `produce-holding-readiness.test.ts` → `0.11 loss on 4 c/lb settles a docked whole-payment total` (price 4, total 17800, partial 500 lb = 1780) |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getStorageStatus` (`produceLots`; produce excluded from `grainLots`) | `produce-holding-readiness.test.ts` → `get_storage_status reports produceLots and excludes them from grain lots` |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/observe-views-slices.ts#grainStorageView` (produce `elapsedHoldingHours`, `holdingWindowHours`, `projectedLossPct`, `projectedGrade`, `holdingConditionSource`), `src/farmbench/engine/observe.ts#StorageObservation` | `produce-holding-readiness.test.ts` → `observation row publishes projected grade and holding hours` |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` (no midpoint stamp), `#advanceStoredCropQuality` (ambient fallback), `#ambientProduceHoldingConditions`; `src/farmbench/tools/registry/storage.ts#hold_produce` (`COOLING_REQUIRED`, `enablingTool: build_postharvest_line`) | `produce-holding-readiness.test.ts` → `a below-ambient hold is refused without a cooler and accepted with one` |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` (`dispose_refused_lot`, `get_food_safety_status`), new `src/farmbench/tools/registry/storage.ts#dispose_refused_lot` using `disposeRefusedLot` | `produce-holding-readiness.test.ts` → `rotted lot points at the disposal tool and can be disposed` |
+| F7 | Medium | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` (`pumpkin: lb`), `src/farmbench/engine/direct-channels.ts#channelSaleUnit` (crop-catalog fallback), `src/farmbench/tools/registry/market-channels.ts#sell_direct` (crop unit + unit-aware labour) | `produce-holding-readiness.test.ts` → `sell_direct books pumpkin in lb and does not bill per-pound labour` |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (chilled gated on `timeFactor > 0`) | `produce-holding-readiness.test.ts` → `zero-hour cold read does not project a chilled grade` |
+| F9 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#produceHoldingAlerts`; `src/farmbench/engine/observe.ts` (`v6.produceHolding`); `observe-views-slices.ts#grainStorageView` (`alerts`) | `produce-holding-readiness.test.ts` → `holding-window alert fires once the produce window passes` |
+| F10 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` produce branch (quantity shrinks with value on `keep`) | `produce-holding-readiness.test.ts` → `Night decay shrinks quantity and steps the B grade at 0.11 loss` |
+| F11 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#produceGradeForLoss` shared ladder (`B` ≥ 0.10, `C` ≥ 0.25, `rotted` ≥ 0.35); `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` consumes it | `produce-holding-readiness.test.ts` → `Night decay shrinks quantity and steps the B grade at 0.11 loss`; `crops-pumpkin.test.ts` PF-PUMPKIN-01 (14-day loss now `B`) |
+| F12 | Low | Implemented | `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/catalog-domains.md` | Documentation anchors verified against exports (no runtime test) |
+| F13 | Info | Documented (no change) | `src/farmbench/tools/registry/markets.ts` `place_limit_order` (`NON_BUSHEL_LOT` bushel-only gate) | Intended behaviour; `produce-holding-readiness`/probe output retained |
+| F14 | Info | Documented (no change) | `src/farmbench/catalog/data/grain-handling.json` (`pumpkin` only produce profile) | Single-crop build scope recorded in README/catalog-domains |
+
+### Behaviour changes recorded for the report
+
+- **Quantity shrink (F10):** the Night produce writer now shrinks `quantity` with `valueCents`. A re-run of `probe-profit.seed1.ts` therefore refuses a full-lot sale that names the pre-shrink 5,000 lb quantity (`INVALID_SALE`); an agent must read the lot's current quantity from the observation. The stored probe evidence was not rewritten.
+- **Grade ladder (F11):** an in-band 14-day hold now grades `B` (0.22 loss) rather than `rotted`; `rotted` remains reachable at ≥ 0.35 (warm hold). `crops-pumpkin.test.ts` PF-PUMPKIN-01 expectation was updated to `B`.
+- **Harvest default (F5):** `harvestQualityOverlay` no longer stamps the catalog midpoint; the Night pass falls back to ambient weather until `hold_produce` records a condition.

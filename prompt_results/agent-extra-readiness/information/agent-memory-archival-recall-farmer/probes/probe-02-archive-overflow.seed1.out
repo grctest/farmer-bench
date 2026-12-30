@@ -1,0 +1,46 @@
+{
+  "seed": "1",
+  "limit": 1000,
+  "totalWrites": 1005,
+  "archiveLength": 1000,
+  "overflowCount": 4,
+  "oldestRetained": "plan-4",
+  "newestRetained": "plan-1003",
+  "droppedBeforeFirst": 5,
+  "firstPage": {
+    "itemCount": 25,
+    "nextCursor": 25,
+    "overflowCount": 4,
+    "first": "plan-4",
+    "last": "plan-28"
+  },
+  "lastPage": {
+    "itemCount": 25,
+    "nextCursor": null,
+    "first": "plan-979",
+    "last": "plan-1003"
+  },
+  "dispatcherArchiveRead": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_memory",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "dispatcherDefaultRead": {
+    "code": "OK",
+    "archiveLength": 1000,
+    "includesWholeArchive": true
+  },
+  "handlerArchivePage": {
+    "code": "OK",
+    "itemCount": 25,
+    "overflowCount": 4,
+    "nextCursor": 25
+  }
+}

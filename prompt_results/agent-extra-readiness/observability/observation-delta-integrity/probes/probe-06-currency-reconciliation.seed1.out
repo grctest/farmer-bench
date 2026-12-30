@@ -1,0 +1,49 @@
+{
+  "seed": "1",
+  "beforeFinance": {
+    "cashCents": 10000000,
+    "debtCents": 0,
+    "operatingLineCents": 5000000,
+    "navCents": 22143014
+  },
+  "afterFinance": {
+    "cashCents": 9999676,
+    "debtCents": 0,
+    "operatingLineCents": 5000000,
+    "navCents": 22143014
+  },
+  "engineBeforeFinance": {
+    "cashCents": 10000000,
+    "debtCents": 0,
+    "operatingLineCents": 5000000,
+    "navCents": 22143014
+  },
+  "engineAfterFinance": {
+    "cashCents": 9999676,
+    "debtCents": 0,
+    "operatingLineCents": 5000000,
+    "navCents": 22143014
+  },
+  "dispatcherMatchesEngine": {
+    "before": true,
+    "after": true
+  },
+  "publishedFinanceDelta": {
+    "cashCents": -324
+  },
+  "expectedFinanceDeltaFromFullViews": {
+    "cashCents": -324,
+    "debtCents": 0,
+    "operatingLineCents": 0,
+    "navCents": 0
+  },
+  "matches": {
+    "cashCents": true,
+    "debtCents": true,
+    "operatingLineCents": true,
+    "navCents": true
+  },
+  "allMatch": true,
+  "topLevelCashCentsBefore": 10000000,
+  "topLevelCashCentsAfter": 9999676
+}

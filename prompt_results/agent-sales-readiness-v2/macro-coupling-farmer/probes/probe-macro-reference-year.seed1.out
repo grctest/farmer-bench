@@ -1,0 +1,18 @@
+{
+  "artifact": "docs/reference/scripted-year-baseline.json",
+  "driver": "scripted_farm_year",
+  "days": 365,
+  "allFields": true,
+  "artifactHash": null,
+  "seed1Attempt": {
+    "seed": "1",
+    "outcome": "completed",
+    "openingNavCents": 35110638,
+    "terminalNavCents": 12064668,
+    "profitCents": -23045970,
+    "profitable": false,
+    "harvestedCropLots": 0,
+    "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+  },
+  "note": "harvestedCropLots is structurally 0 at the committed one-year horizon"
+}

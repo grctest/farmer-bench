@@ -1,28 +1,38 @@
-# Stage 4 — Pre-expiry imagery alerts
+# 4. Pre-expiry imagery alerts
 
-**Question:** does `imageryAlerts` fire before expiry rather than only after a record is stale?
+Prompt question: **does `imageryAlerts` fire before expiry rather than only after a record is stale?**
 
-## What works (source-verified)
+## Source trace
 
-`src/farmbench/engine/imagery.ts#imageryAlerts` (lines 364–381):
+`src/farmbench/engine/imagery.ts#imageryAlerts` (line 364):
 
-```
-const now = infoDate(state.clock.yearIndex, state.clock.day);
-orders.map(o => ({o, days: imageryDaysToExpiry(o, now)}))
-      .filter(({days}) => days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS)  // 2
-      .map(... enablingTool: 'order_imagery', daysToExpiry: days,
-            severity: days < 0 ? 'medium' : 'low');
-```
+- Computes `imageryDaysToExpiry(order, now)` for every retained order.
+- Filters `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` (`IMAGERY_EXPIRY_WARNING_DAYS = 2`, line 84).
+- Builds an alert with `enablingTool: 'order_imagery'`; severity `low` while expiring, `medium` once stale.
+- Wired live: `observe-views.ts:7618` appends the alerts to `buildObservation().alerts`; `tools/registry/imagery.ts#get_imagery_status` reports `stale`, `expiringSoon`, and the full `alerts` list.
 
-- Fires at `days <= 2` (pre-expiry: 2, 1, 0) **and** after expiry (`days < 0`). `daysToExpiry` uses `compareInfoDates` on the full dated expiry (`imageryExpiry`, which honors `validUntilYearIndex`), so a year-boundary order is correct.
-- Every alert names `order_imagery`, the tool that buys a replacement reading. `lat.md/crops.md#Precision imagery and decision support` says alerts fire `IMAGERY_EXPIRY_WARNING_DAYS` (2) days before expiry; implementation matches.
-- Wiring: `observe-views.ts` line 5055 fans `imageryAlerts(state)` into `alertFanIn`; `buildObservation` (`observe.ts` line 4679–4687) merges it into `Observation.alerts`; `tools/registry/imagery.ts#get_imagery_status` also publishes `alerts`, `stale` and `expiringSoon` counts (lines 97–104).
+## Runtime probe (seed 1)
 
-## What is broken / missing
+- Day 1: order `satellite_ndvi` on `F-001` (revisit 14 days) → order `IMG-F-001-0-1-1`, `validUntilDay: 15`.
+- Day 13 (2 days pre-expiry):
+  - `get_imagery_status`: `stale: 0`, `expiringSoon: 1`,
+    `alerts: [{id: "imagery:IMG-F-001-0-1-1", message: "... expires in 2 day(s)", severity: "low", enablingTool: "order_imagery", daysToExpiry: 2}]`.
+  - `get_observation().alerts` contains the same imagery alert.
+- Day 15 (expiry day): still fresh; no stale alert.
+- Day 16: alert changes to `"Imagery reading for F-001 is stale"`, `severity: "medium"`, `daysToExpiry: -1`, `enablingTool: "order_imagery"`.
 
-- **F6 (low):** `ImageryAlert` carries `daysToExpiry` but **no `deadlineDay`**, and pre-expiry severity is `low`. `providers/prompt.ts` keeps only 25 alerts; the deadline floor that rescues overflow alerts requires `deadlineDay !== undefined` (lines 718–724). A busy round can therefore drop the imagery warning before the agent sees it. A multi-day `sleep` can cross the 2-day window entirely because no `DeadlineObservation` names imagery expiry.
-- **F3 (low):** the status readout still publishes `imageryAdvice(order)` for an expired order (it does include `fresh: false`), so the alert and the advice row disagree with `applyImageryPrescription`'s refusal.
+## What works / what is broken
 
-## How to fix
+- **Works:** pre-expiry alerting fires two days before expiry rather than only after expiry, and is visible in both `get_imagery_status` and `buildObservation`.
+- **Broken (F1):** after re-ordering on day 16 (`IMG-F-001-0-16-2`, fresh, 7 days to expiry), the day-1 order `IMG-F-001-0-1-1` is still retained and `imageryAlerts` still emits its stale alert. The alert does not clear when the item is refreshed.
+- **Broken (F2):** `imageryAlerts` scans every retained order, so each past refresh leaves a permanent stale alert; retained orders are bounded at `MAX_IMAGERY_ORDERS = 12`, so refreshes accumulate at most 12 stale alerts before `order_imagery` refuses.
 
-Add `deadlineDay` to `ImageryAlert`, raise severity at `daysToExpiry <= 1`, and publish imagery expiry as a `DeadlineObservation` for sleep wake logic; gate the status advice on `imageryFresh`. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F6).
+## Verdict
+
+**Pre-expiry firing works; the alert lifecycle does not resolve on refresh.**
+
+## Evidence
+
+- `source-verified`: `imagery.ts#imageryAlerts`, `IMAGERY_EXPIRY_WARNING_DAYS`, `observe-views.ts:7618`, `tools/registry/imagery.ts#get_imagery_status`.
+- `runtime-probed`: seed-1 day 13 / 15 / 16 outputs above.
+- `test-verified`: `tests/unit/engine/imagery.test.ts > a refresh alert fires before expiry and names order_imagery` passes.

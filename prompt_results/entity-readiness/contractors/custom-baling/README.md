@@ -1,57 +1,60 @@
-# Custom baling contractor (`baling`) - FarmBench individual-entity audit
+# Custom baling contractor — entity readiness audit
 
-Prompt: `prompts/plan-prompt/contractors-05-custom-baling.md` (executed as written).
+Prompt: `prompts/plan-prompt/contractors-05-custom-baling.md`.
+Re-derived from the current source tree on 2026-12-28. Source-only audit: no
+fixed-seed dispatcher probe was executed (no runtime-probed claims).
 
-**Fixed parameters for every claim in this report**
+## Verdict
 
-| Parameter | Value |
-|---|---|
-| Seed | `farmbench-audit-baling-01` |
-| Ruleset | `realism_v1` (the only ruleset; `resolveRunConfig` always resolves it) |
-| Opening scenario | `standard` (canonical opening, `CANONICAL_OPENING_ID`, built by `buildStartingState`; field `F-001` is 40 acres on the starting lease) |
-| Horizon | 365 days / 1,460 ticks (one crop year) |
-| Runtime probe | **None authorized.** No dispatcher probe, no test run, no live model provider. Runtime behaviour is marked *not re-probed*. |
+**Partially functional** (source-verified; economic result not verified).
 
-Evidence classes used: **source-verified** (read from current source), **committed-artifact** (checked-in tests/docs/artifacts), **runtime-probed** (none in this audit), **historical** (earlier reports).
+- **Technical support:** the `baling` service is exposed once, its 1400¢/acre
+  base, 24-week peak, 3-week spread, 30-crew-day pool, 2.5× rate ceiling,
+  25% cancellation penalty and 0.8–1.2 reputation factor are live, and the hire
+  is honestly recorded-only. Four Medium defects and several Low drifts remain
+  in quote/charge parity, NPC-share enforcement, observation parity, settled
+  crew-day drawdown, and the missing swath/curing join. Details in
+  [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result:** not re-probed. No fixed-seed 365-day run was executed;
+  source arithmetic alone does not establish this service's profitability.
 
-## Overall verdict
+## Audit fixture recorded
 
-**Partially functional.**
+- Seed proposed for a future probe: `custom-baling-audit-2026`.
+- Ruleset: default Engine ruleset (`buildStartingState` from
+  `src/farmbench/engine/scenario.ts`).
+- Opening scenario: default opening state via
+  `src/farmbench/engine/scenario.ts#buildStartingState`.
+- Horizon: one 365-day crop year (1,460 ticks).
+- Runtime status: **not probed**. All source claims are `source-verified`;
+  committed tests/docs are `committed-artifact`; no `runtime-probed` claim is
+  made.
 
-## Technical result (separate)
+## Report contents
 
-**Partially functional.** The service identity, constants, registration, phase gate, booking, quote curve, cancellation, standing and ledger settlement are all present and source-verified, and the recorded-only claim is honest: a paid baling hire mints no hay, no feed inventory and no field effect. But the hired crew-days are never consumed by the scheduler, by `manage_forage`, or by any `bale_straw` path, so the hire cannot substitute for an unavailable owned baler/operator; capacity is re-derived by several inconsistent readouts; and two legal state sequences can trip the Night invariant gate.
+- [verification.md](verification.md) — anchor and documentation verification matrix.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression scenarios.
+- [stage-01-identity-and-discovery.md](stage-01-identity-and-discovery.md)
+- [stage-02-recorded-only.md](stage-02-recorded-only.md)
+- [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md)
+- [stage-04-booking-capacity.md](stage-04-booking-capacity.md)
+- [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md)
+- [stage-06-quality-gates.md](stage-06-quality-gates.md)
+- [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md)
+- [stage-08-fields-herds-machines-staff.md](stage-08-fields-herds-machines-staff.md)
+- [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md)
+- [stage-10-standing-reputation.md](stage-10-standing-reputation.md)
+- [stage-11-observation-next-tool.md](stage-11-observation-next-tool.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
 
-## Economic result (separate)
+## Method
 
-**Not viable as a production service.** Every baling hire is a pure cost (1,400-3,500 cents/acre; 56,000 cents for 40 acres at the week-0 quote on the fixed seed) with no feed, field effect or transferable crew capacity; the only side effect is +2 contractor standing, which is bounded to a 0.8-1.2 allocation factor and cannot repay the hire for any plausible future contractor spend. Neither the 1,400-cent reference rate nor one seed establishes profitability - the argument holds for any seed because the hire produces nothing.
-
-## Findings
-
-17 findings: **1 Critical, 3 High, 6 Medium, 7 Low**. See [findings-and-fixes.md](findings-and-fixes.md).
-
-| Severity | Ids |
-|---|---|
-| Critical | BAL-01 |
-| High | BAL-02, BAL-03, BAL-06 |
-| Medium | BAL-04, BAL-05, BAL-07, BAL-08, BAL-09, BAL-10 |
-| Low | BAL-11, BAL-12, BAL-13, BAL-14, BAL-15, BAL-16, BAL-17 |
-
-## Documents
-
-| Stage | Document | Result |
-|---|---|---|
-| 1 Identity, service ID and discovery | [stage-01-identity-and-discovery.md](stage-01-identity-and-discovery.md) | Pass with gaps (BAL-07, BAL-12, BAL-14, BAL-15) |
-| 2 What it does versus what it records | [stage-02-recorded-only.md](stage-02-recorded-only.md) | Pass on recorded-only honesty; gaps BAL-08, BAL-09 |
-| 3 Best/worst time: seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partial (BAL-05, BAL-08, BAL-15) |
-| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partial (BAL-03, BAL-04, BAL-05) |
-| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partial (BAL-10) |
-| 6 Quality of service and enabling gates | [stage-06-quality-gates.md](stage-06-quality-gates.md) | Pass with gap (BAL-08) |
-| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partial (BAL-06, BAL-17) |
-| 8 Interaction with fields, herds, machines, staff | [stage-08-fields-herds-machines-staff.md](stage-08-fields-herds-machines-staff.md) | Fail on crew substitution (BAL-02) |
-| 9 Settlement and ledger/NAV | [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md) | Pass (caveat BAL-06) |
-| 10 Standing and reputation consequences | [stage-10-standing-reputation.md](stage-10-standing-reputation.md) | Pass |
-| 11 Observation and the next enabling tool | [stage-11-observation-next-tool.md](stage-11-observation-next-tool.md) | Partial (BAL-11, BAL-08) |
-| 12 Profit, invariants and repeatability | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Technical partial; economic not viable; runtime not verifiable |
-
-Method and evidence log: [verification.md](verification.md).
+- Read the current `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then traced
+  `TOOL_REGISTRY` → schema/availability → handler → engine → Night → observation
+  → ledger/NAV → invariants from source.
+- Every material claim carries one of: `source-verified`, `committed-artifact`,
+  `runtime-probed`, `historical`.
+- Resolved items named in the prompt were re-verified and are not re-reported as
+  open: `get_machinery_status` publishes `weeks`/`nextAvailableWeek`;
+  `externalLaborAllowed` hides `hire_contractor`; Night cash-affordability
+  deferral/forfeiture is live in `src/farmbench/engine/coop-system.ts`.

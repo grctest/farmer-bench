@@ -1,75 +1,108 @@
-# Verification method - `extension_bulletin`
+# Verification
 
-## Fixed configuration reasoned about
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe (fixed-seed dispatcher run) was executed. All evidence
+in this pass is **source-verified** or **committed-artifact**.
 
-| Field | Value | Authority |
-|---|---|---|
-| Seed | `1` | `src/farmbench/settings.ts#resolveSeed` fixed-mode fallback; `lat.md/public-api.md` |
-| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` (sole ruleset) |
-| Opening scenario | `standard` (canonical) | `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Horizon | 365 days / 1,460 ticks | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`; `lat.md/season-workflows.md` (`SEASON_HORIZON_DAYS` 365) |
-| Livestock detail | `individual` | `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
-| Spatial | 1 m cells, zones and grid on | `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS` |
+## Source symbol anchors
 
-No run was executed. The configuration is recorded so any later probe can be replayed against the same coordinates.
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` | yes | yes | yes | line 51; `extension_bulletin` line 63 |
+| `src/farmbench/engine/info-network.ts#adviceSource` | yes | yes | yes | line 135 |
+| `src/farmbench/engine/info-network.ts#adviceObservation` | yes | yes | yes | line 432 |
+| `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` | yes | yes | yes | line 549 |
+| `src/farmbench/engine/info-network.ts#MIN_ADVICE_ERROR_BAND_MULTIPLIER` | yes | yes | yes | line 405 = 0.15 |
+| `src/farmbench/engine/info-network.ts#adviceBiasScore` | yes | yes | yes | line 530 |
+| `src/farmbench/engine/info-network.ts#adviceConflictDiscount` | yes | yes | yes | line 538 |
+| `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | yes | yes | yes | line 271; `get_advice` only entry |
+| `src/farmbench/engine/market-advice.ts#advanceAdviceNight` | yes | yes | yes | line 394 |
+| `src/farmbench/engine/market-advice.ts#adviceSaleDecision` | yes | yes | yes | line 527 |
+| `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` | yes | yes | yes | line 563 |
+| `src/farmbench/engine/market-advice.ts#chargeAdviceHours` | yes | yes | yes | line 204 |
+| `src/farmbench/engine/market-advice.ts#adviceOwnerHoursToday` | yes | yes | yes | line 197; never reset |
+| `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS` | yes | yes | yes | line 87 = 100 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | line 79; `completedClock` line 96 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | `infoView` line 5632 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | not reached at 0¢ |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | hub |
+| `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` | yes | yes | yes | line 1682 |
+| `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier` | yes | yes | yes | sensor-fidelity authority |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | unrelated to advice path |
 
-## Evidence classes
+## Guide-symbol check (prompt-specific helper names)
 
-- **source-verified** - read directly from current source under `src/farmbench` or the current `lat.md` documents.
-- **committed-artifact** - a checked-in generated artifact (`docs/reference/tools/observe-5.json`, `docs/reference/scripted-year-baseline.json`, `CHANGELOG.md`).
-- **runtime-probed** - **none**. No dispatcher probe was authorized, so every runtime behavior claim is marked "not re-probed".
-- **historical** - prior audit text or changelog entries. Used only to preserve finding ids after the source-first pass, never to establish current status.
+| Name cited by prompt | Result |
+|---|---|
+| `advisorAdvice` | present in `src/farmbench/engine/advisories.ts`; used by `get_advice` for the no-source report |
+| `adviceObservation` | present (`info-network.ts` line 432) |
+| `adviceQualityMultiplier` | present (`info-network.ts` line 549) |
+| `rumourItem` | present (`info-network.ts`); not on the extension_bulletin read path |
 
-## Source-first procedure
+## Source files cited
 
-1. Read the prompt in full, then all non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md` (59 `lat.md` files, including the long `web-client.md` and `livestock-systems.md`, read in full through paging).
-2. Derived the expected loop from `information-programs.md`, `marketing-channels.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md` and `tool-plumbing.md`.
-3. Traced current code from the registry entry to the engine:
-   - `src/farmbench/tools/registry/info-advice.ts` (`get_advice`)
-   - `src/farmbench/engine/info-network.ts` (`PUBLISHED_ADVICE_SOURCES`, `adviceSource`, `adviceObservation`, `adviceBiasScore`, `adviceConflictDiscount`, `adviceQualityMultiplier`, `MIN_ADVICE_ERROR_BAND_MULTIPLIER`)
-   - `src/farmbench/engine/market-advice.ts` (`adviceRequestId`, `adviceRequestKey`, `adviceOwnerHoursToday`, `chargeAdviceHours`, `resetAdviceVisitsForYear`, `makePendingAdviceRequest`, `advanceAdviceNight`, `adviceSaleDecision`, `adviceSalePriceMultiplier`, `adviceBoundedMultiplier`)
-   - `src/farmbench/engine/info-state.ts` (`AdviceRead`, `MAX_ADVICE_READS`, `adviceReadId`, `recordAdviceRead`, `activeAdviceReads`, `adviceAlerts`, `infoNotExpired`)
-   - `src/farmbench/engine/info-sensors.ts` (`SENSOR_CATALOG`, `publishedSensorNoiseMultiplier`, `sensorNoiseMultiplier`, `weatherSensorMultiplier`, `marketSensorMultiplier`)
-   - `src/farmbench/engine/info-subscriptions.ts` (`SUBSCRIPTION_CATALOG`, `advisedVisitCostCents`, `advisedLagDays`, `adviceSubscriptionMultiplier`)
-   - `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY`, `availableToolsForState`, `providerVisibleTools`, `isAgentAdmitted`)
-   - `src/farmbench/runner/dispatcher.ts` (`invokeTool`, `invokeToolCore`, `normalizeToolArgKeys`, `validateToolArgs`)
-   - `src/farmbench/runner/tool-validation.ts` (`validateToolArgs`, `unsupportedToolArgs`, `ECHOED_SOURCE_ARG_KEYS`)
-   - `src/farmbench/engine/state/invariants.ts` and `invariants-extra.ts#assertAdviceState`
-   - `src/farmbench/engine/finance-system.ts` (Night call of `advanceAdviceNight`)
-   - `src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` (Night reset of `wellbeing.workedHoursToday`)
-   - `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (signal consumption)
-   - `src/farmbench/tools/registry-work-orders.ts` (frost gate)
-   - `src/farmbench/engine/consultation.ts#resolveSecondOpinion` (non-conflicted source)
-   - `src/farmbench/engine/observe.ts` and `observe-alerts.ts` (info slice, advice alerts)
-4. Grepped for every named helper's callers (`publishedSensorNoiseMultiplier`, `REPUTATION_TRUSTED_MIN_SCORE`, `advanceAdviceNight`, `chargeAdviceHours`, `adviceOwnerHoursToday`, `assertAdviceState`, `extension_bulletin`) to separate live consumers from exported-only helpers.
-5. Read committed tests as artifacts of intent (`tests/unit/entity-readiness/contractors-market-analyst.test.ts`, `contractors-paid-weather-service.test.ts`, `midfixes-contract-advice.test.ts`, `final-workers-advice.test.ts`, `contractor-transaction-wellbeing-network.test.ts`, `enh-input-market-honesty.test.ts`, `enh-advice-journal-outcomes.test.ts`) without running them.
-6. Only then read the prior report in this folder (`findings-and-fixes.md`, `README.md`) to preserve the historical `EXT-A1` id.
+- `src/farmbench/engine/info-network.ts` — present
+- `src/farmbench/engine/info-state.ts` — present
+- `src/farmbench/engine/info-sensors.ts` — present
+- `src/farmbench/engine/info-subscriptions.ts` — present
+- `src/farmbench/engine/market-advice.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/tools/registry/info-advice.ts` — present
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts` — present
+- `src/farmbench/engine/scenario.ts` — present
 
-## What was checked
+## lat.md references
 
-- Exactly one `get_advice` registration, its phase/domain, admission, and the committed provider schema.
-- The published `extension_bulletin` profile against the prompt (0.78/0.02/3/0.25/0).
-- Zero-fee cash gate, ledger no-op, owner-hour charge, lag resolution and staleness scaling.
-- Seeded draw coordinates, stream registration, noise bounds, band derivation, band floor.
-- Pending request creation, Night delivery, delivered-signal retention, sale-time resolution, price cap.
-- Request/read/signal identity and the Night invariant over pending ids.
-- Owner-hour counter lifecycle against the Night wellbeing reset.
-- Read retention, observation disclosure, alert emission, enabling-tool hints.
-- Rejection codes for every case named in the prompt.
-- Persistence of every advice record inside `FarmState` and canonical snapshots.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | resolved as `tool-plumbing.md` |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/information-programs.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
 
-## What was not checked / not claimed
+## End-to-end route trace (extension_bulletin)
 
-- **No tests were run** (`bun test` forbidden) and **no check chain** was run (`dependency-cruiser`, `knip`, `check-*`, `validity`, etc.).
-- **No live model provider** was called.
-- **No runtime probe** was authorized, so I cannot claim that any dispatcher path *succeeds*; the EXT-01 crash is a source-derived impossibility argument (duplicate ids are constructed by the handler and rejected by the invariant), not an observed failure.
-- Catalog counts, golden hashes and reference-year numbers were not regenerated or compared.
-- Profit for the entity is not established; the published reference-year attempts are unprofitable and a single seed would not establish profitability anyway.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
+| Stage | Public tool / action | Handler | Engine mutation | Persistence / observation | Evidence |
+|---|---|---|---|---|---|
+| Exposed | `get_advice` | `infoAdviceToolEntries` | — | registry line 145, provider-visible line 223 | source-verified |
+| Reachable | `get_advice` (no preconditions) | `availableToolsForState` no predicate | — | phase `*`, domain `observe` | source-verified |
+| Zero-fee | `get_advice source=extension_bulletin` | `visitCostCents=0` skips `INSUFFICIENT_FUNDS` | `chargeAdviceHours` +0.25 h | `adviceOwnerHoursToday` | source-verified |
+| Generation | `get_advice` | `adviceObservation` + `adviceQualityMultiplier` | — | `AdviceRead` recorded | source-verified |
+| Lag staging | `get_advice` (market topic) | `makePendingAdviceRequest` | `pendingAdviceRequests` | `dueAt = D+3`, `signalRef` | source-verified |
+| Lag delivery | `advanceAdviceNight` (Night) | `finance-system.ts` line 183 | `deliveredSignals` | `get_advice signalRef` | source-verified |
+| Decision use | `sell_spot` / contract rails | `adviceSaleDecision` + `adviceSalePriceMultiplier` | price, ±100 bps cap | `adviceSaleMemo` | source-verified |
+| Observation | `buildObservation` | `info` slice | — | `adviceSources`, `adviceReads`, `pendingAdvice`, `enablingTool` | source-verified |
+| Invariants | `assertStateInvariants` | `assertAdviceState` | — | caps, dedupe, non-negative counters | source-verified |
+| Settlement | — | no ledger posting at 0¢ | none | — | source-verified |
 
-## Deliverable map
+## Runtime status
 
-- `README.md` - index and overall verdict.
-- `01-identity-profile.md` ... `08-profit-invariants-repeatability.md` - one document per section-3 stage, each with an evidence matrix and the full trace fields.
-- `findings-and-fixes.md` - ranked findings with exact fixes and positive/negative regressions.
-- `verification.md` - this method record.
+- Fixed-seed dispatcher probe: **not run**. The prompt allowed a minimal probe
+  only with explicit operator authorization; none was given, so no runtime
+  behavior is claimed.
+- Committed artifact cross-checks read (not executed):
+  - `tests/unit/midfixes-contract-advice.test.ts` — zero-cost read on negative
+    cash succeeds and charges owner time; paid read refused.
+  - `tests/unit/engine/enh-advice-journal-outcomes.test.ts` — `extension_bulletin`
+    read rendered in `buildObservation` with confidence and outcome matching.
+  - `tests/unit/engine/contractor-transaction-wellbeing-network.test.ts` —
+    `adviceSource('extension_bulletin').accuracy > 0.5`.
+
+## Summary
+
+- Anchors checked: 21
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Findings: 2 High, 5 Medium, 5 Low open; 2 resolved (EB-R1, EB-R2)

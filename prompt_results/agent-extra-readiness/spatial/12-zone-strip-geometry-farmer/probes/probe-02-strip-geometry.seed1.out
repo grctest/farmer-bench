@@ -1,0 +1,217 @@
+{
+  "proportional": {
+    "label": "70/30 full field (64 rows)",
+    "fieldRows": 64,
+    "fieldCols": 128,
+    "fieldAcres": 40,
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 28
+      },
+      {
+        "id": "Z-02",
+        "acres": 12
+      }
+    ],
+    "strips": {
+      "Z-01": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rows": 45,
+          "cols": 128
+        }
+      ],
+      "Z-02": [
+        {
+          "startRow": 45,
+          "startCol": 0,
+          "rows": 19,
+          "cols": 128
+        }
+      ]
+    },
+    "rowsByZone": {
+      "Z-01": [
+        45
+      ],
+      "Z-02": [
+        19
+      ]
+    },
+    "coveredRows": 64,
+    "coveredDistinctRows": 64,
+    "uncoveredRows": 0,
+    "overlaps": 0
+  },
+  "tenRows": {
+    "label": "70/30 full field (10 rows)",
+    "fieldRows": 10,
+    "fieldCols": 100,
+    "fieldAcres": 40,
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 28
+      },
+      {
+        "id": "Z-02",
+        "acres": 12
+      }
+    ],
+    "strips": {
+      "Z-01": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rows": 7,
+          "cols": 100
+        }
+      ],
+      "Z-02": [
+        {
+          "startRow": 7,
+          "startCol": 0,
+          "rows": 3,
+          "cols": 100
+        }
+      ]
+    },
+    "rowsByZone": {
+      "Z-01": [
+        7
+      ],
+      "Z-02": [
+        3
+      ]
+    },
+    "coveredRows": 10,
+    "coveredDistinctRows": 10,
+    "uncoveredRows": 0,
+    "overlaps": 0
+  },
+  "headland": {
+    "label": "headland 36/40 acres (64 rows)",
+    "fieldRows": 64,
+    "fieldCols": 128,
+    "fieldAcres": 40,
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 28
+      },
+      {
+        "id": "Z-02",
+        "acres": 8
+      }
+    ],
+    "strips": {
+      "Z-01": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rows": 44,
+          "cols": 128
+        }
+      ],
+      "Z-02": [
+        {
+          "startRow": 44,
+          "startCol": 0,
+          "rows": 13,
+          "cols": 128
+        }
+      ]
+    },
+    "rowsByZone": {
+      "Z-01": [
+        44
+      ],
+      "Z-02": [
+        13
+      ]
+    },
+    "coveredRows": 57,
+    "coveredDistinctRows": 57,
+    "uncoveredRows": 7,
+    "overlaps": 0
+  },
+  "squeezed": {
+    "label": "squeezed zone 39.9/0.1 acres (64 rows)",
+    "fieldRows": 64,
+    "fieldCols": 128,
+    "fieldAcres": 40,
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 39.9
+      },
+      {
+        "id": "Z-02",
+        "acres": 0.1
+      }
+    ],
+    "strips": {
+      "Z-01": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rows": 64,
+          "cols": 128
+        }
+      ],
+      "Z-02": []
+    },
+    "rowsByZone": {
+      "Z-01": [
+        64
+      ],
+      "Z-02": []
+    },
+    "coveredRows": 64,
+    "coveredDistinctRows": 64,
+    "uncoveredRows": 0,
+    "overlaps": 0
+  },
+  "overflow": {
+    "throws": true,
+    "message": "zone acres 50 exceed field acres 40"
+  },
+  "addressing": {
+    "strip": {
+      "startRow": 0,
+      "startCol": 0,
+      "rows": 9,
+      "cols": 100
+    },
+    "firstCellIndex": 0,
+    "lastCellIndex": 899,
+    "zoneMean": 449.5,
+    "directMean": 449.5,
+    "matchesDirect": true,
+    "emptyZoneMean": 1
+  },
+  "hashing": {
+    "stripCell": 0,
+    "beforeHash": "9fa62ea8",
+    "afterHash": "a723cb1e",
+    "changesWhenStripCellChanges": true
+  },
+  "neutrality": {
+    "qDayRollup": {
+      "byZone": {
+        "Z-01": 0.2,
+        "Z-02": 1
+      },
+      "field": 0.202
+    },
+    "fieldRollup": 0.202,
+    "allEmpty": {
+      "byZone": {
+        "Z-01": 1
+      },
+      "field": 1
+    }
+  }
+}

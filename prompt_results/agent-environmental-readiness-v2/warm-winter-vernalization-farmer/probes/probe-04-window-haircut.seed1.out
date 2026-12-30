@@ -1,0 +1,160 @@
+{
+  "seed": "1",
+  "plantingWindow": {
+    "optimalStartDay": 244,
+    "optimalEndDay": 263,
+    "minSoilTempC": 4,
+    "lateTiers": [
+      {
+        "startDay": 264,
+        "endDay": 275,
+        "lossPerDay": 0.005
+      },
+      {
+        "startDay": 276,
+        "endDay": null,
+        "lossPerDay": 0.01
+      }
+    ]
+  },
+  "calibratedPlantingYieldFactorTable": [
+    {
+      "janDay": 240,
+      "runDay": 181,
+      "factor": 1
+    },
+    {
+      "janDay": 250,
+      "runDay": 191,
+      "factor": 1
+    },
+    {
+      "janDay": 263,
+      "runDay": 204,
+      "factor": 1
+    },
+    {
+      "janDay": 264,
+      "runDay": 205,
+      "factor": 0.995
+    },
+    {
+      "janDay": 270,
+      "runDay": 211,
+      "factor": 0.965
+    },
+    {
+      "janDay": 275,
+      "runDay": 216,
+      "factor": 0.94
+    },
+    {
+      "janDay": 276,
+      "runDay": 217,
+      "factor": 0.93
+    },
+    {
+      "janDay": 280,
+      "runDay": 221,
+      "factor": 0.89
+    },
+    {
+      "janDay": 290,
+      "runDay": 231,
+      "factor": 0.79
+    },
+    {
+      "janDay": 309,
+      "runDay": 250,
+      "factor": 0.6
+    },
+    {
+      "janDay": 320,
+      "runDay": 261,
+      "factor": 0.49
+    }
+  ],
+  "janDayConversion": {
+    "Jan 244 (Sep 1 optimal start)": 244,
+    "Jan 263 (Sep 20 optimal end)": 263
+  },
+  "optimalPlanting": {
+    "runDay": 191,
+    "janDay": 250,
+    "plantCode": "OK",
+    "zoneStands": [
+      {
+        "zoneId": "Z-01",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "plantingFitness": 0.994,
+        "yieldPotentialPerAcre": 64.922,
+        "gddTarget": 1650,
+        "vernalizationIncluded": true,
+        "vernalizationHours": 0
+      },
+      {
+        "zoneId": "Z-02",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "plantingFitness": 0.994,
+        "yieldPotentialPerAcre": 49.984,
+        "gddTarget": 1650,
+        "vernalizationIncluded": true,
+        "vernalizationHours": 0
+      }
+    ]
+  },
+  "latePlanting": {
+    "runDay": 250,
+    "janDay": 309,
+    "plantCode": "OK",
+    "zoneStands": [
+      {
+        "zoneId": "Z-01",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "plantingFitness": 0.72,
+        "yieldPotentialPerAcre": 47.026,
+        "gddTarget": 1650,
+        "vernalizationIncluded": true,
+        "vernalizationHours": 0
+      },
+      {
+        "zoneId": "Z-02",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "plantingFitness": 0.72,
+        "yieldPotentialPerAcre": 36.206,
+        "gddTarget": 1650,
+        "vernalizationIncluded": true,
+        "vernalizationHours": 0
+      }
+    ]
+  },
+  "harvestGradeInputs": {
+    "signature": "harvestGrade(moisturePct, testWeightLbPerBu, ...)",
+    "dryGood": "US No. 1",
+    "dryLight": "light test weight",
+    "wet": "high moisture",
+    "note": "harvestGrade takes only moisture and test weight; plantingFitness and vernalizationHours never enter the grade computation."
+  },
+  "harvestAttemptYear0": {
+    "code": "OUTSIDE_HARVEST_WINDOW",
+    "requiredHorizonDays": 730,
+    "horizonDays": 730,
+    "yearOffset": 1,
+    "window": {
+      "startDay": 127,
+      "endDay": 507
+    },
+    "reason": "year-offset harvest is unreachable in a 365-day run"
+  },
+  "harvestAttemptYear1": {
+    "code": "OK",
+    "isWindowBlocked": false,
+    "data": {
+      "id": "WO-002"
+    }
+  }
+}

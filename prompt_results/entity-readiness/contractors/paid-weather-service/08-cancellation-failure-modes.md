@@ -1,35 +1,47 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# Cancellation, penalties and failure modes
 
-**Gate (Observable and recoverable):** cancelling or lapsing has a non-destructive outcome; rejection codes are specific and recoverable; no path charges the fee while dropping the forecast; guards leave cash and NAV intact.
+## Scope
+
+Verify cancelling or lapsing a subscription has a defined non-destructive
+outcome and that rejection codes (insufficient cash, wrong phase, stale
+forecast, duplicate subscription) are specific and recoverable. Check no path
+charges the fee while dropping the forecast, and that guards leave cash and NAV
+intact.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Insufficient cash | `INSUFFICIENT_FUNDS` with `requiredCents`, `publishedCostCents`, `enablingTool: borrow_operating_line`; no charge (`src/farmbench/tools/registry/info-advice.ts:488-498`) | source-verified |
-| Wrong phase | `get_advice` is `phase: '*'`, so advice itself has no phase lock; work-order gates return their own codes with enabling tools (`registry.ts` phase check at `src/farmbench/runner/dispatcher.ts:1178-1192`) | source-verified |
-| Stale forecast | `STALE_ADVICE` with `expiresAt` and `enablingTool: get_advice` (`info-advice.ts:291-302`); `adviceSaleDecision` returns `STALE_ADVICE` for delivered signals (`src/farmbench/engine/market-advice.ts:504-506`) | source-verified |
-| Duplicate subscription/read | `ALREADY_ACTIVE` (`src/farmbench/tools/registry/info-economy.ts:522-527`) and `DUPLICATE_ADVICE_REQUEST` (`info-advice.ts:481-487`) | source-verified |
-| Unknown id / invalid topic / unknown crop | `UNKNOWN_ID` with available source list (`:440-445`), `INVALID_TOPIC` with supported list (`:347-360`), `UNKNOWN_CROP` with available crops (`:460-472`) | source-verified |
-| No charge without forecast | The handler computes the ledger and all persisted arrays in one returned replacement state; a rejected branch returns the unchanged `state` (`info-advice.ts:291-510`); dispatcher commits only after validation (`dispatcher.ts:1346-1381`) | source-verified |
-| Rejection codes are registered | `DUPLICATE_ADVICE_REQUEST` and `INVALID_TOPIC` are in the canonical tool-code set (`lat.md/tool-domains.md:37`, committed-artifact) | committed-artifact |
-| Lapse is non-destructive | Expired subscriptions are pruned by `pruneExpiredSubscriptions`, and `get_advice` publishes `expiredSubscriptionIds` + `inactiveOfferId` + `enablingTool: subscribe` (`info-advice.ts:408-431`, `info-subscriptions.ts:142-147`) | source-verified |
-| **No explicit cancel action** | There is no `unsubscribe`/`cancel_subscription` tool; `subscribe` has no `action=cancel` branch (`info-economy.ts:466-582`). Cancellation is lapse-only | source-verified |
-| Guard-path cash/NAV integrity | Every rejection returns the input `state` unchanged; `postLedgerEntry` rejects unbalanced postings (`src/farmbench/engine/ledger.ts:150-191`) | source-verified |
+| Path | Trigger | Code | Cash / NAV effect | Recovery hint | Evidence class |
+|---|---|---|---|---|---|
+| Cancel subscription | `subscribe` `action: 'cancel_subscription'` | `OK` (`cancelled: true`, `refundCents: 0`), expiry set to today | none (no clawback) | re-subscribe after expiry | source-verified |
+| Cancel unknown/expired | `subscribe` | `UNKNOWN_ID` / `PRECONDITION_FAILED` | none | none needed | source-verified |
+| Insufficient cash (paid read) | `visitCostCents > 0 && cash < cost` | `INSUFFICIENT_FUNDS` with `requiredCents`, `publishedCostCents` | none (checked before ledger post) | `borrow_operating_line` | source-verified |
+| Insufficient cash (subscription) | `subscribe` | `INSUFFICIENT_FUNDS` | none | `borrow_operating_line` | source-verified |
+| Duplicate same-day read | `get_advice` `adviceRequestKeys` | `DUPLICATE_ADVICE_REQUEST` | none | use retained read id | source-verified |
+| Duplicate subscription | `subscribe` `hasActiveSubscription` | `ALREADY_ACTIVE` | none | read `get_subscriptions` | source-verified |
+| Stale read | `get_advice` `adviceReadId` | `STALE_ADVICE` with `expiresAt` | none | `get_advice` | source-verified |
+| Stale signal | `createOperationWorkOrder(signalRef)` | `STALE_ADVICE` from `adviceSaleDecision` | none | `get_advice` | source-verified |
+| Unknown source / topic / crop | `get_advice` | `UNKNOWN_ID` (with `available`), `INVALID_TOPIC` (with `supported`), `UNKNOWN_CROP` (with `available`) | none | list in data | source-verified |
+| Owner hours cap | `workedHoursToday + ownerHours > 16` | `NO_OPERATOR` with `workedHoursToday`, `requestedHours`, `limitHours` | none | wait for tomorrow | source-verified (and PW-18 for the zero-hour read) |
+| Charge without forecast | handler return path | ledger post and `recordAdviceRead` are built in one returned state; all guards run before the post | cannot drop the read while keeping the debit | — | source-verified |
+| Wrong phase | not applicable to `get_advice` (`phase: '*'`); `subscribe` also `phase: '*'` | no `WRONG_PHASE` path on this surface | — | — | source-verified |
 
-## Trace
+## Notes
 
-- **Public tool/action and exact schema:** `get_advice` (`adviceReadId`/`read_id`/`signalRef` in closed schema), `subscribe`, `get_subscriptions`.
-- **Registration/availability predicate:** as stage 1/5.
-- **Handler:** `infoAdviceToolEntries[0].invoke` rejection branches and `subscribe`.
-- **Engine mutation:** none on rejection; one atomic replacement state on success.
-- **Scheduler/Night caller:** n/a for rejection.
-- **Persisted state and invariants:** no partially charged state can be committed because the handler only returns a fully assembled state.
-- **Observation/alert:** enabling tools and expired-subscription notices on both `get_advice` and observation.
-- **Ledger/NAV settlement:** cash/NAV untouched on all guard paths.
-- **Exact source symbols:** `INSUFFICIENT_FUNDS`, `STALE_ADVICE`, `DUPLICATE_ADVICE_REQUEST`, `ALREADY_ACTIVE`, `UNKNOWN_ID`, `pruneExpiredSubscriptions`, `postLedgerEntry`.
-- **Evidence class:** source-verified.
+- All emitted codes are members of the registered set in
+  `src/farmbench/tools/tool-codes.ts` (`STALE_ADVICE`,
+  `DUPLICATE_ADVICE_REQUEST`, `INVALID_TOPIC`, `ALREADY_ACTIVE`,
+  `UNKNOWN_CROP`, `INSUFFICIENT_FUNDS`), so the dispatcher maps them to
+  `rejected` rather than `HARNESS_ERROR` (source-verified).
+- Every guard returns the original `state` unchanged, so cash, ledger and NAV
+  are untouched on rejection.
+- Cancellation does not refund the prepaid period and simply expires the
+  record, which is non-destructive and documented in `subscribe`'s description.
+  A lapsed subscription is pruned by `activeSubscriptions` on the next read.
 
-## Assessment
+## Outcome
 
-**Partial.** All advertised rejection codes are specific, non-destructive and carry enabling tools, and no path charges while dropping the forecast. The only gap is that a subscription can only lapse, never be explicitly cancelled; the prompt asks for a defined cancellation outcome, so this is recorded as PW-M3.
+**Pass** — rejection codes are specific, registered and non-destructive, and
+cancellation/lapse has a defined, refund-free outcome.
+
+Evidence class: `source-verified`. Runtime path not re-probed.
+

@@ -1,45 +1,75 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable on economics; technically partially functional** [source-verified for structure; no runtime probe]. The loop is structurally repeatable and guard paths fail safely, but no fixed-seed 365-day run was executed, so no terminal-state, second-season or profitability result is claimed.
+## Scope
+
+Reconcile a fixed-seed 365-day season using irrigation hazards; repeat a second
+season to prove expiry/drought/burst persistence; prove guard paths fail safely.
+Report technical support and economics separately.
+
+## Economic reconciliation (source-derived only)
+
+Fixture recorded: seed `frost-audit-05`, standard ruleset, canonical
+`buildStartingState` opening, 365 days ×2 seasons. **No runtime probe was run**,
+so these are unit arithmetic, not realised profit.
+
+- Right purchase (40-acre `domestic_well`, 1 year):
+  `25×2,500 + 150×100 + 40×1,000 = 117,500¢`. River surface:
+  `80×2,500 + 420×100 + 40,000 = 282,000¢`.
+- Energy for a 100 mm × 40-acre pass: 16.187 ML × 1.8 kWh/ML ÷ 0.65 ≈ 44.8 kWh;
+  at 12¢/kWh ≈ 538¢ (surface tariff 11¢, reclaimed 10¢).
+- Frost-protection arm: 18,000¢ per protected night (max 4 fields/night).
+- Winterisation close-out: 6,000¢ vs burst repair 65,000¢ (asymmetric by design;
+  the 21-day irrigation outage widens the gap).
+- Stage weight (1.5 corn flowering) changes effective water (yield value), not
+  the cash charge.
+- Yield gained vs cost is not computable from source alone without a run; the
+  report does not claim entity profitability.
+
+## Repeatability and guards (source-verified)
+
+- **Right expiry:** `acquireWaterRight` sets `expiresYearIndex = year +
+  max(1, years)`; `ensureFieldWater` returns `undefined` after expiry; NAV drops
+  the expired right (`waterRightCapitalCents`). A re-buy carries `usedMl`
+  clamped to the new limit.
+- **Year boundary:** `normalizeWater` zeroes `usedMl` per year on write; the
+  read-side staleness is FW05-01.
+- **Drought state:** `droughtSeverityForState` reads persisted active events;
+  weather (`weatherForRunDay`) is seed/year deterministic.
+- **Burst history:** `burstUntilDay` persisted; Night's `BURST_PIPE` notice is
+  once per field-year; `burstIrrigationRepairOnceKey` is year-scoped, so a new
+  year can burst again.
+- **Frost/harvest guards:** `frostPlantingGate`, `frostHarvestGateForField`,
+  `frostGuardActiveOn` read persisted state; guard paths fail safely (no
+  right → `NO_WATER_RIGHT`; exceeded → `WATER_RIGHT_EXCEEDED`; well capacity →
+  `WELL_CAPACITY_EXCEEDED`; saturated → `SOIL_SATURATED`; burst →
+  `PIPE_BURST_ACTIVE`; insufficient funds → no mutation).
+- **Invariants:** `runTick` calls `assertStateInvariants` each tick
+  (`engine/tick.ts:122`), which includes `assertWater` and `assertWaterOpsState`
+  plus `optionalDate` for the winterisation fields. The persisted burst stamp is
+  not separately bounded above 365 (derived values stay in range in practice).
+- **Money mint check:** every charge is a balanced ledger pair; `repair_burst_pipe`
+  cannot double-charge after Night; `buy_water_right` rejects a zero/negative
+  price and an unsafe-integer total.
+
+## Result split
+
+- **Technical support:** source-verified end-to-end hazard chain; two Medium and
+  four Low defects (see findings); no Critical/High blocker.
+- **Economic viability:** **not established** — no fixed-seed dispatcher run.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Result |
 |---|---|---|
-| Exposed | Pass | All tools in stages 1–11 are registered once and phase-gated. |
-| Reachable | Pass | Persona can acquire a right, plant a tender crop, arm frost protection, winterise before 280, suffer a burst and book repair. |
-| Executed | Partial (static) | Night callers and dispatcher guards are wired in source; not re-probed. |
-| Effective | Pass (static) | Risk, yield, cash and NAV variables are written by single authorities. |
-| Observable/recoverable | Partial | FW-01/FW-06 distort discovery; rejection codes otherwise specific and non-destructive. |
-| Settled/durable | Pass (static) | Ledger once-keys, stamps and invariants; tick/year boundary handled by `absoluteDay`/`cropDayOrdinal`. |
-| Repeatable/economical | Not verifiable | Structure supports a second cycle; no run executed, no entity profitability established. |
+| 365-day terminal run | not executed | **not verified** |
+| Second-season persistence (source) | expiry, `usedMl` rollover, year-scoped burst keys | pass (read-side caveat FW05-01) |
+| Guard paths fail safely | stage 3 rejection codes | pass |
+| Invariants per tick | `runTick` → `assertStateInvariants` | pass |
+| No money mint | balanced ledger, once-keys, safe-integer guard | pass |
+| Technical vs economic separation | explicitly separated above | pass |
 
-## Structural repeatability (source-derived)
+## Status
 
-- **Right expiry across years**: `expiresYearIndex = yearIndex + max(1, years)` (`water-rights.ts:332`); `ensureFieldWater` returns `undefined` when `expiresYearIndex < yearIndex` (`:279-284`); `normalizeWater` resets `usedMl` once per crop year (`:196-213`); NAV zeroes an expired right (`scoring.ts:390-398`).
-- **Drought state persistence**: `droughtSeverityForState` reads `state.events` + `state.clock.ticks` (`water-rights.ts:393-402`); the catalogue cut is deterministic, not accumulated state.
-- **Burst history persistence**: `field.burstUntilDay` is an absolute day (`absoluteDay = yearIndex*365 + day`, `:1047`); a new season's stamp replaces the old one; `burstCostPosted` and the ledger once-key `settlement:burst-irrigation-repair:<field>:<year>` prevent a second charge in the same year.
-- **Frost guard rollover**: `frostGuardActiveOn(guardOrdinal, yearIndex, day)` (`water-rights.ts:2102`) only treats the previous absolute day as active; `retainedFrostArms` prunes stale arms (`water-operations.ts:390`).
-- **Guard paths fail safely**: no right → `NO_WATER_RIGHT`/`WATER_RIGHT_EXPIRED`; exceeded limit → `WATER_RIGHT_EXCEEDED`; well capacity → `WELL_CAPACITY_EXCEEDED` + `suggestedMm`; saturated soil → `SOIL_SATURATED`; active burst → `PIPE_BURST_ACTIVE`; no irrigation system → `NO_IRRIGATION_SYSTEM`; second repair → `NO_IRRIGATION_NEEDED` / no charge. All return the original or minimally-noted state with no cash movement.
-- **Invariants**: `runTick` runs `assertSummaryInvariants` every phase and `assertStateInvariants` on validate cadence (`tick.ts:105-118`); `assertWaterOpsState` and `assertSensingMarketingWaterState` validate water seams (`state/invariants.ts:202,210`).
-- **Dispatcher**: idempotency key + three-strike lock, validation/normalization, code classification (`dispatcher.ts:921-1070`, `:1361-1362`, `:725`).
+Evidence class: `source-verified` (runtime not probed). Outcome: technically
+functional; repeatability runtime **not verified**.
 
-## Economics — not verifiable
-
-No authorized fixed-seed dispatcher probe was run. The following is a *source-derived price reconciliation*, not an observed season:
-
-| Item | Source-derived amount | Authority |
-|---|---|---|
-| Water right (domestic well, 1 yr, 40 ac) | `25×2,500×1 + 150×100×1 + 40×1,000 = 117,500¢` | `tools/registry/water.ts:368-372` |
-| Frost protection (one arm) | 18,000¢ | `water-rights.ts#frostProtectionOutcome` |
-| Winterisation | 6,000¢ | `water-rights.ts#WINTERISATION_COST_CENTS` |
-| Burst repair (avoided by winterising) | 65,000¢ | `water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS` |
-| Per-event pumping energy | catalog tariff (11/10/12¢ per kWh) × kWh, integer cents | `water-rights.ts:1920-1932` |
-
-Whether 6,000¢ + 18,000¢ + energy is repaid by the yield retained on the dated frost/winterisation/burst hazards cannot be established from source alone. Generic reference profitability and a single seed are explicitly insufficient per the prompt; no economic verdict is issued.
-
-## Verdict reconciliation
-
-- **Technical support**: partially functional — the loop is wired and guard-safe, with three open observability/helper findings (FW-01, FW-05, FW-06) plus two Low schema/no-op drifts (FW-07, WF-01).
-- **Economic viability**: not verifiable.
-- **Overall**: **Partially functional**.

@@ -1,63 +1,44 @@
 # Stage 9 — Observation and alerts
 
-**Result: fully functional (with caveat).** Evidence class: **source-verified**.
+## Scope
+
+Verify scouting observations, `scout_field`, `buildObservation` and threshold alerts disclose current pressure, economic threshold, stage window and next enabling tool.
+
+## Trace
+
+| Surface | Source | Exposes |
+|---|---|---|
+| `scout_field` result | `field-work.ts:936-1070` | observed weeds/insects/disease, `pestQuality`, `expectedLossPct`, `recentlyTreated`, `resistance`, `resistanceLimit`, `epidemiology` (profile, accumulatedDegreeDays, degreeDayShare, leafWetnessHours, actionThreshold, economicThreshold, pressureSource, treatment `treat`), `advice` string |
+| Persisted scouting record | `field-work.ts:938-960` | `focus`, `pressure` (max of noised components), `uncertainty`, `treatment {treat, economicThreshold, currentPressure, profileId}` |
+| Paid visit | `info-economy.ts:709-870` | noisy pest observation; derives a treatment block from `profileForCropState` + `pestTreatmentDecision` |
+| Field decision projection | `observe-alerts.ts:4595-4660` | `pestPressure {profileId, profileName, kind, pressure, actionThreshold, economicThreshold, preventableLossCentsPerAcre, netBenefitCentsPerAcre, treatmentCostCentsPerAcre, cropValueCentsPerAcre, degreeDayShare, scoutingAgeDays, provisional}`, `enablingTool: 'scout_field'` |
+| Threshold alert | `pests.ts:749-833` (`pestObservationAlerts`) → `observe-views.ts:7640` | `pest:threshold:<field>:<profile>` message with pressure %, severity and `enablingTool: 'spray_field'`; `valueBasis: 'provisional_flat_proxy'` + `settlementInput: false` when no catalog crop value |
+| Forecast alert | `observe-alerts.ts:2445-2520` | `pest:forecast:<field>:<profile>`, `enablingTool: 'scout_field'` |
+| Field status | `observability.ts:724-748` | `leafWetnessHours`, `infectionPressure`, `rotationPathogenPressure`, `sclerotiniaPressure` |
+| Harvest-forecast limiter | `observe-views.ts:4520-4540` | `diseaseBlock {pressurePct, yieldFactor, maxYieldLossPct}`, advisory-band list |
+| `buildObservation` | `observe.ts:5509-5520` → `buildObservationTail` → `observe-views.ts:7640-7641` | alerts are part of the per-round observation |
+| Enabling-tool validity | `enabling-tool-integrity.ts` | `spray_field`, `scout_field` are registered names |
+
+## Gaps
+
+- **GLS-04 (Medium)** — `pestObservationAlerts` computes a single scalar `pestScoutingAccumulatedPressure(history)` and passes it as weeds, insects *and* disease simultaneously. `profileForCropState` then tie-breaks by insertion order: on corn during emergence/vegetative the alert names `corn_rootworm`; only at flowering/grain_fill does it name `gray_leaf_spot`. The alert also never reads the persisted live `infectionPressure`.
+- **GLS-05 (Medium)** — `pestForecastAlerts` passes a **single day's** degree-days to `pestDegreeDayPressure` (dividing by the 480 dd threshold). Max possible pressure for gray leaf spot ≈ 20/480 = 0.042, far below the 0.22 action threshold, so the next-day gray leaf spot forecast alert can never fire.
+- **GLS-09 (Low)** — no payload exposes `susceptibleStages` or `stageSusceptible`; the agent cannot see why a stage-gated pressure read dropped.
+- **GLS-10 (Low)** — the advisory degree-day band loop in `observe-views.ts:4588-4620` lists only `corn_rootworm` and `fusarium_head_blight`; gray leaf spot is omitted from the advisory band display on corn.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Pass |
-|---|---|---|---|
-| Exposed | `pests.ts#pestObservationAlerts` (735-800), `#pestIncidentAdvisory` (217-247), `#pestPressureIncidentView` (195-215); `observe-alerts.ts#pestForecastAlerts` (~2140-2209); `scout_field`, `get_field_status`, `get_observation`. | source-verified | yes |
-| Reachable | Persisted `field.scoutingHistory` plus a corn stand and catalog crop are the only inputs; no enabling tool needed to read. | source-verified | yes |
-| Executed | `observe-views.ts:5077` appends `pestObservationAlerts(state)` to the alert list; `pestForecastAlerts(state, options.seed)` at `:5078`; `pestIncidentAdvisory` is published per field via `observe.ts#buildObservation` (docs: `precision-agronomy#Pest pressure`). | source-verified | yes |
-| Effective | Alert names the field, pressure %, economic threshold decision, and registered enabling tool `spray_field` (`pests.ts:791-797`); forecast alert names `scout_field` (`observe-alerts.ts:2208-2209`). | source-verified | yes |
-| Observable/recoverable | `pestProfileDisclosure` labels provisional profiles (`PROVISIONAL_PEST_LABEL`); `pestCropValueCentsPerAcre` is the intended crop-value authority; advisory slices carry `settlementInput:false`. | source-verified | yes (with GLS-01 caveat) |
-| Settled/durable | Observation-only seam: `pestPressureIncidentView` is never a `FarmState` member; alerts derive from persisted history each rebuild. | source-verified | yes |
-| Repeatable/economical | Alert id `pest:threshold:<field>:<profile>` and forecast id are stable; history sorted by absolute day. | source-verified | yes |
+| Gate | Verdict |
+|---|---|
+| Threshold alert exists and names an enabling tool | pass |
+| Alert names gray leaf spot on corn | **partial** — only at flowering/grain_fill (GLS-04) |
+| Alert pressure reflects live infection pressure | **fail** — scouting scalar (GLS-04) |
+| Economic threshold & cost disclosed | pass |
+| Stage window disclosed | **fail** (GLS-09) |
+| Next-day forecast usable | **fail** (GLS-05) |
+| Hidden outbreak is avoidable | partial — `get_field_status` publishes `infectionPressure`, so the agent can read it if it knows to look |
 
-## Complete trace
+## Status
 
-- **Public tool / action / schema:** `get_observation` (alerts), `get_field_status`
-  (leaf wetness, infection pressure, rotation pathogen pressure), `scout_field`
-  (paid, publishes `profileId`, `economicThreshold`, `leafWetnessHours`,
-  `degreeDayShare`, `pressureSource`, `actionThreshold`). Read-only, phase `'*'`.
-- **Registration / availability predicate:** `observeToolEntries` /
-  `observabilityToolEntries` / `fieldWorkToolEntries`; all provider-visible,
-  single registrations.
-- **Handler / engine mutation:** observation handlers mutate nothing. The
-  underlying scouting visit does charge and append history
-  (`info-economy.ts:759-777`).
-- **Scheduler / Night caller:** alerts are rebuilt per round from persisted
-  state by `buildObservation` (`observe.ts`) / `observationAlerts`
-  (`observe-views.ts:5050-5090`).
-- **Persisted state / invariants:** `field.scoutingHistory`,
-  `stand.infectionPressure`, `stand.leafWetnessHours`,
-  `field.cropQuality.settledPestProfileId`; enabling-tool hints validated by
-  `enabling-tool-integrity.ts#validateRegisteredToolReference`.
-- **Observation / alert:** `pestObservationAlerts` computes accumulated
-  scouting pressure within `PEST_SCOUTING_WINDOW_DAYS=7` (`pests.ts:249-275,766`),
-  selects the profile through `profileForCropState`, runs
-  `pestTreatmentDecision` with the state-derived crop value when the catalog is
-  supplied, and only alerts when `decision.treat` is true. The next-day forecast
-  alert uses `pestDegreeDayPressure` with wetness and is advisory.
-- **Ledger / NAV settlement:** none; alerts are advisory and name real tools.
-- **Exact source symbols:** `src/farmbench/engine/pests.ts#pestObservationAlerts`,
-  `#pestCropValueCentsPerAcre`, `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`,
-  `#pestProfileDisclosure`, `src/farmbench/engine/observe-views.ts:5077-5078`.
-- **Evidence class:** source-verified.
-
-## Caveat (GLS-01, Medium)
-
-`observe-views.ts:5077` calls `pestObservationAlerts(state)` **without** the
-catalog argument. Inside the helper (`pests.ts:780-784`) `catalog?.crops.crops.find(...)`
-therefore yields `undefined` and crop value falls back to the flat
-`PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` (`:693`) instead of
-`pestCropValueCentsPerAcre(crop)`. Scouting advice and harvest settlement do
-pass the catalog (`field-work-advisory.ts:141-144`,
-`crop-completion-harvest.ts:1395-1397`), so the authority exists but is bypassed
-in the live alert path. Exact fix and regressions in
-[findings-and-fixes.md](findings-and-fixes.md).
-
-The 480-DD band is advertised as advisory only via `scout_field`
-(`field-work-advisory.ts:267`); `observe-views.ts#harvestExplainView` publishes
-degree-day bands only for `corn_rootworm`/`fusarium_head_blight` (`:3289`), not
-GLS — see GLS-02.
+- Evidence class: `source-verified` only; runtime not probed.
+- Outcome: **Partially functional** — the threshold/field-status surfaces disclose pressure, threshold and cost; the threshold alert's profile choice and both forecast/stage-window surfaces are defective.

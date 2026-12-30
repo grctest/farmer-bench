@@ -1,60 +1,58 @@
-# Agent-readiness audit — The flower-zone specialist farmer
+# The flower-zone specialist farmer (per-zone cuts and lot integrity)
 
-**Prompt executed:** `prompts/scenario-prompts/96-flower-zone-specialist-farmer.md`
-**Audit mode:** source-verified, current `src/farmbench` only. Prior reports in any `agent-readiness*/` folder were treated as historical leads; no prior report was found in this target folder at re-run time, and the prompt's own "current implementation notes" were treated as leads and checked against source.
+Static, source-first audit of `prompts/scenario-prompts/96-flower-zone-specialist-farmer.md`, re-derived from the current tree on 2026-12-29. No source, tests, catalogs, configuration or `lat.md/` were modified. No `bun test`, no full check chain, no live model provider and no fixed-seed public-dispatcher probe were run (no operator authorization for a probe).
 
-## Verdict
+## Audit header (recorded on every stage matrix)
 
-| Dimension | Result |
-| --- | --- |
-| **Overall** | **Partially functional** |
-| **Technical support** | **Partially functional** — zone creation, per-zone planting, per-zone cut lots with distinct `-cutN` ids, `bunch` units, per-zone grade snapshots, cut labour and scheduler/Night wiring all have live callers. Three gaps remain: a dropped cooler prerequisite on the zoned path, no live caller for the planter-parity helper, and incomplete per-zone flower observation/invariants. |
-| **Economic viability** | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized, so no runtime profit claim is made. Source shows the priced seams exist; it does not prove this persona is profitable on seed 1 (or any seed). Committed artifacts record seed 1 as unprofitable overall and establish only relative lens deltas. |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; **not re-probed**) |
+| Ruleset id | `realism_v1` (`src/farmbench/engine/run-config.ts`, line 236) |
+| Opening scenario | canonical 365-day opening (`src/farmbench/engine/scenario.ts#buildStartingState`): 40-acre `F-001` split into two 20-acre zones (`buildOpeningStripZonesForField`), starting cash, laying-hen herd `H-001`, starting fleet, opening structures, 4-phase clock |
+| Active domains at open | `farm`, `livestock` (H-001), `machinery` (fleet), `storage` (structures) — `src/farmbench/engine/active-domains.ts#activeDomains` |
+| Horizon | 365 days × 4 phases = 1,460 ticks, 1 crop year |
+| Evidence classes | `source-verified` throughout; **no `runtime-probed` claim**; no `committed-artifact` claim used for current status |
 
-A source-only audit may establish a defect or an impossibility; it may **not** claim runtime success. No tests, harnesses, CI checks or live model/provider calls were run, and no subagents were spawned.
+## Overall verdict
 
-## Audit header (recorded for every evidence matrix)
+**Not functional** — source-verified only, on the standard opening.
 
-| Field | Recorded value |
-| --- | --- |
-| Seed | `1` (prompt's recorded example). Fixed-seed dispatcher probe **skipped** per operator constraint; runtime behaviour **not re-probed**. |
-| Ruleset id | `realism_v1` — `src/farmbench/engine/run-config.ts:233`; spatial defaults `cellM: 1`, zones and grid enabled (`lat.md/spatial-realism.md`, `SPATIAL_DEFAULTS`). |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`), which materializes two opening zones per field via `scenario.ts#buildOpeningStripZonesForField`. |
-| Active domains | `management_zones`, `observe`, `field_work`, `scheduler`, `markets`, `storage`, `finance`, `labor`, `operations`. |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks; single crop year. |
-| Evidence labels | **source-verified**, **committed-artifact**, **runtime-probed** (none here), **historical**. |
+- **Technical support: partially functional.** Zone setup, per-zone planting, per-zone flower cut gating, per-zone lot minting with a `-cutN` lot id and cut number, the `bunch` unit, the direct florist channels, cooler build/hold, ledger/NAV settlement and zone invariants are all present and wired. Two defects still stop the defining loop: (a) a realistic 20-acre zone flower cut mints tens of thousands of bunches while the only buildable flower cooler holds 2,400 bunches and `hold_flowers` refuses the whole lot, so no public tool can hold or sell the cut (FZ-01, Critical); and (b) the documented flowering-hot-day grade branch is dead (FZ-02, High) and the persisted hot-day counter never resets (FZ-03, High).
+- **Economic result: not established.** No fixed-seed 365-day run was executed. Source arithmetic shows the cooler bottleneck blocks any sale from a normal zone cut, and `flowerEnterpriseBudget.cutCount` undercounts zoned cuts (posting cut numbers ignore the zone scope), so no profitability claim is made.
 
-## Stage index
+## Stage verdict matrix
 
-1. [Orientation — zones, alerts, field status](./01-orientation.md)
-2. [Zone setup — bounds and atomic writer](./02-zone-setup.md)
-3. [Per-zone planting](./03-per-zone-planting.md)
-4. [Per-zone cut counts and lot ids](./04-per-zone-cut-counts.md)
-5. [Units and quality per zone](./05-units-and-quality.md)
-6. [Lot IDs and no bushel fallback](./06-lot-ids-and-no-bushel-fallback.md)
-7. [Repeat-cut parity](./07-repeat-cut-parity.md)
-8. [Observation, durability and profit](./08-observation-durability-profit.md)
+| # | Stage | Source-verified technical result | Key gaps |
+|---|---|---|---|
+| 1 | Orientation | **Partially functional** | Zone ids, acres, yield potential, crop and prescriptions discoverable; per-zone cut counter, flower grade and zone soil chemistry are not in the zone read tools (FZ-08) |
+| 2 | Zone setup | **Partially functional** | `1..6` zones, 0.01 acre tolerance, unique ids, atomic writer all enforced; re-definition can overwrite occupied zones and orphan provenance (FZ-09); plan `cropId` is silently dropped (FZ-11) |
+| 3 | Per-zone planting | **Partially functional** | `parseZoneScope` / `planPlantFanout` / `validateZonePlant` / `bindRunnableCropWorkOrder` wired; cropping-acre guard never called (FZ-12); `zoneStandPlanterParity` unused (FZ-04) |
+| 4 | Per-zone cut counts | **Partially functional** | Per-zone `cutNumber` and unique `-cutN` lot id minted; commit can silently complete an unready zone (FZ-07); no parity/skip record (FZ-06) |
+| 5 | Units and quality | **Partially functional** | `bunch` preserved, no bushel fallback; flower heat grade branch dead (FZ-02), hot days never reset (FZ-03), zone telemetry partial (FZ-10) |
+| 6 | Lot ids and no bushel fallback | **Partially functional** | Unique lot id and same-outlet unit gates hold; bunch lots can enter non-flower post-harvest lines (FZ-14) and a zero-bunch lot can be minted (FZ-15) |
+| 7 | Repeat-cut parity | **Partially functional** | Shared per-zone counter and cycle logic; cross-zone parity not enforced or recorded, and per-zone cut counters are not readable from the zone reads (FZ-06, FZ-08) |
+| 8 | Observation, durability, profit | **Not functional** | `FLOWER_CUT_STATUS` alert, NAV zone valuation and invariants exist, but the cooler-capacity deadlock blocks the hold/sell path (FZ-01); budget cut count undercounts (FZ-05) |
 
-Supporting documents: [findings-and-fixes.md](./findings-and-fixes.md), [verification.md](./verification.md).
+## Report contents
 
-## Findings summary
+- [01-orientation.md](01-orientation.md)
+- [02-zone-setup.md](02-zone-setup.md)
+- [03-per-zone-planting.md](03-per-zone-planting.md)
+- [04-per-zone-cut-counts.md](04-per-zone-cut-counts.md)
+- [05-units-and-quality.md](05-units-and-quality.md)
+- [06-lot-ids-and-no-bushel-fallback.md](06-lot-ids-and-no-bushel-fallback.md)
+- [07-repeat-cut-parity.md](07-repeat-cut-parity.md)
+- [08-observation-durability-profit.md](08-observation-durability-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-| ID | Severity | One-line finding |
-| --- | --- | --- |
-| FZ-01 | **High** | Zoned flower harvest bypasses the `flowerCoolingGate` prerequisite and stamps no cooler holding record; the lot then decays on no-cooler constants even when a cooler exists. |
-| FZ-02 | **Medium** | `crop-zones.ts#zoneStandPlanterParity` has no live caller (ZO-04 remains open at its current owner). |
-| FZ-03 | **Medium** | No invariant validates per-zone `flowerCutting` ledgers or `cutNumber` provenance; only whole-field stands are checked. |
-| FZ-04 | **Medium** | `get_zone_detail` reports the whole-field stand stage and omits per-zone flower stage/cut count/grade. |
-| FZ-05 | **Low** | `flowerHarvestGrade`'s published heat term is unwired at the only harvest-grade caller (`harvestQualityOverlay` never passes `floweringHotDays`). |
-| FZ-06 | **Low** | `get_zone_alerts` description omits the `FLOWER_CUT_STATUS` type that `buildZoneAlerts` emits. |
+## Method and evidence classes
 
-0 Critical, 1 High, 3 Medium, 2 Low.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Current `src/farmbench` symbols, handler wiring, invariants and `lat.md` claims were read and cross-checked. |
+| `committed-artifact` | Not used to establish current status. |
+| `runtime-probed` | None — no dispatcher probe was executed; no run with `--seed 1` was observed. |
+| `historical` | Prior audits were used only as leads; every current claim was re-derived from source. |
 
-## Resolved since prior audit (not re-reported as open)
-
-Verified against current source, not taken from the prompt note:
-
-- **ZO-05 resolved** — `zone-observability.ts#buildZoneAlerts` emits a `FLOWER_CUT_STATUS` line carrying `cutCount`, `flowerGrade` and `vaseLifeDaysRemaining` (`src/farmbench/engine/zone-observability.ts:637-657`). The remaining `get_zone_alerts` description drift is reported separately as **FZ-06**, not as ZO-05 reopened.
-- **ZO-06 (`flower_cull`) and AUD-03 resolved** — the cull channel and persisted-flower-grade authority are present (`flower-quality.ts#persistedFlowerSaleGrade:235`, `market-channels.ts` cull branch and `disposeFlowerLot`); no open finding is raised for them.
-- **ZO-04 "flower heat branch is missing" — branch is now present**: `FLOWERING_HEAT_RULES` includes both flower ids (`timing-curves.ts:657-674`), `crop-zones.ts#floweringHeatGroup:1776` routes them, `advanceZoneTick:725-755` feeds `evaluateCropKillGates`, and `flower-quality.ts#flowerHarvestGrade:56-80` reads the band. This sub-item is therefore **not** re-reported as "missing"; the distinct remaining wiring gap at the harvest-grade caller is **FZ-05**.
-- **ZO-04 `zoneStandPlanterParity` dead helper and missing cooler holding record** — confirmed still open at the current owners; reported as **FZ-02** and **FZ-01** with exact file/symbol fixes.
+**Resolved-item guard:** ZO-05 (`cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` in `zone-observability.ts` and the flower-specific `FLOWER_CUT_STATUS` line) and ZO-06 (`flower_cull`) were re-checked and are **not** re-reported as open. The still-open ZO-04 items were re-confirmed at their current owners (see FZ-04) and the missing flower heat grade branch is re-confirmed at `crop-quality.ts#harvestQualityOverlay` (FZ-02).

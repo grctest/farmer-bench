@@ -1,37 +1,35 @@
-# Stage 3: Best and worst field conditions
+# 03 — Best and worst field conditions
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; no runtime probe.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | field/work-order tools publish soil temp, moisture and trafficability through `get_field_status`/`get_soil_report` |
-| Reachable | PASS | agent can read conditions before booking; `trafficOverride` is an explicit, priced choice |
-| Executed | PASS | `FIELD_NOT_TRAFFICABLE` at booking; nightly trafficability pause; forced work charged extra wear/fuel |
-| Effective | PASS | mud ×2.5, frozen ×1.6, forced ×1.5 wear; frozen/mud fuel uplift; condition loss is persisted |
-| Observable and recoverable | PASS | `soilTrafficabilityReason`, pause reasons, `FIELD_NOT_TRAFFICABLE` code |
-| Settled and durable | PASS | `withRecomputedResale` recomputes value on every condition write; invariants at tick |
-| Repeatable and economical | NOT VERIFIED | no seed executed |
+| Gate | Tool / symbol | Evidence | Class |
+|---|---|---|---|
+| Trafficability gate | `src/farmbench/tools/registry-work-order-planting.ts:923` | legacy and zoned planting refuse an untrafficable field with `FIELD_NOT_TRAFFICABLE` and `soilTrafficabilityReason`; order stays unpaused/refused without mutating state | source-verified |
+| Forced work | `trafficOverride` on the work order | sets forced work on untrafficable ground and prices extra wear/fuel into the order | source-verified |
+| Wet/frozen refusal | `machineGrounded` / `GROUNDED_CONDITION = 40` | machine below condition 40 cannot be activated (`MACHINE_GROUNDED`); frozen soil pauses the order (§06) | source-verified |
+| Wear multipliers | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | `MUD_WEAR_MULTIPLIER = 2.5`, `FROZEN_WEAR_MULTIPLIER = 1.6`, `FORCED_WORK_WEAR_MULTIPLIER = 1.5`; multiplied into `applyMachineWear` | source-verified |
+| Fuel uplift | `terrainFuelUplift` | `MUD_FUEL_UPLIFT = 0.15`, `FROZEN_FUEL_UPLIFT = 0.05`, `FORCED_WORK_FUEL_UPLIFT = 0.1` | source-verified |
+| Field read | `src/farmbench/engine/observe.ts#buildObservation` | per-field `trafficable`, `soilWaterMm`, `soilTemperatureC` published before commitment | source-verified |
+| Compaction gate | `compactionAfterPass` (`src/farmbench/engine/crop-completion.ts`) | heavier implement weight raises post-pass compaction; `weatherWearMultiplier` mud check on `waterFraction` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action.** `get_field_status`, `get_soil_report`, `plant_field` (handler helper `createPlantingWorkOrder`) with optional `trafficOverride`.
-- **Registration / availability.** Observation tools are phase `'*'`, so conditions are visible before each `M/A/E` booking; booking tools are phase-gated normally.
-- **Handler / gate.** `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` computes `soilTrafficabilityReason(field.soil)` and refuses `(!field.trafficable || block !== 'trafficable') && !trafficOverride` with `FIELD_NOT_TRAFFICABLE` (lines 886–896; zoned path at 1842). `scheduler/index.ts#runScheduler` pauses an active order on `!field.trafficable` unless `trafficOverrideFor(order)` (lines 971, 1249, 1811, 1889). `machineGrounded`/`GROUNDED_CONDITION = 40` blocks binding of a grounded planter (`scheduler/machine-capability.ts`, lines 185, 641). Frost/soil-temperature stand failure is derived at booking (`plantingFrostStandFails`, lines 1580).
-- **Engine mutation.** `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (lines 179–202): mud (`waterFraction ≥ 0.85`) → 2.5; frozen (`temperatureC < 2` or `freezing`) → 1.6; `trafficOverride` multiplies by `FORCED_WORK_WEAR_MULTIPLIER = 1.5`. `terrainFuelUplift` → 0.15 mud / 0.05 frozen + 0.10 forced; `applyMachineWear` caps at 5 points per event (lines 265–295). Night wear pass uses `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER = 4 : 0.5)` (`machinery-system.ts`, lines 438–440, 497–528). `withRecomputedResale` keeps NAV consistent with the new condition.
-- **Scheduler / Night.** `machinery-system.ts#createMachinerySystem` nightly pass applies wear/breakdown/cold risk; `scheduler/index.ts#postWorkOrderCosts` prices fuel from `dieselQuoteCentsPerL` with terrain uplift (line 2569).
-- **Persisted state / invariants / observation / ledger.** `machine.condition`, `mudWorkHours`, `weatherWearDeltaPct`, `field.trafficable`; `buildObservation`/`fieldDecisionProjection` publish trafficability and soil temperature/moisture; repair/fuel ledger postings from wear and burn.
-- **Exact symbols / evidence.** `machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#machineGrounded`, `#GROUNDED_CONDITION`, `registry-work-order-planting.ts#createPlantingWorkOrder`, `scheduler/index.ts#trafficOverrideFor`, `soil.ts#soilTrafficabilityReason`. **Source-verified.**
+`get_field_status` / `buildObservation` → exposes `trafficable`, `soilWaterMm`,
+`soilTemperatureC` → `create_planting_work_order` refuses `FIELD_NOT_TRAFFICABLE`
+unless `trafficOverride` → scheduler pauses on frozen soil / ungrounded machine →
+`applyMachineWear` multiplies mud ×2.5, frozen ×1.6 and forced ×1.5 into wear
+(min 5 points per event) and `terrainFuelUplift` into tractor fuel burn.
 
-## Entity-specific checks
+## Finding
 
-- A wide 12.2 m implement cannot work unattached or without seed (stage 2); forcing it onto an untrafficable field is a deliberate, priced override, not a hidden bypass.
-- Best/worst conditions translate into real condition and cash: the 9 ac/h capacity only pays off when the field is firm and dry enough to avoid the ×2.5 mud wear and the nightly ×4 cold wear.
-- No runtime probe; agent visibility of soil temperature/moisture/trafficability is from the read tools' projection, not from an executed observation.
+- **No new finding.** The wet/frozen/forced multipliers and the trafficability
+  gate are live and consumed. One caveat carried to the capacity stage: there is
+  no per-acre condition/moisture cost scaling beyond wear/fuel; the 9 ac/h rate
+  is a flat catalog figure (see stage 05).
 
-## Findings
+## Verdict rationale
 
-None open at this stage.
-
-Back to the [pack index](README.md).
+The prompt's worst-case gates (untrafficable, wet, frozen, forced) all
+short-circuit the planting order or multiply into persistent wear and fuel.

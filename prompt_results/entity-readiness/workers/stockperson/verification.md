@@ -1,59 +1,92 @@
-# Verification — `stockperson` source-only audit
+# Verification
 
-## Method
+Static re-verification on 2026-12-30 against the current `src/` and `lat.md/` tree. No runtime probe was run; no test, build or model provider was executed.
 
-1. Read the prompt `prompts/plan-prompt/workers-08-stockperson.md` in full.
-2. Read the design docs named in §1 (`lat.md/machinery-labor.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/simulation.md`, `lat.md/scheduler.md`, plus focused reads of the tool/capacity/compliance/scoring docs), root `README.md` and `CHANGELOG.md` were not used to establish behavior. `lat.md/tests/**` and `lat.md/.cache/**` were excluded. No `plans/`/`deferred/` files were consulted.
-3. Adopted the persona of a full-season agent hiring a `livestock` hand, assigning `stockperson` at ≥0.5, and relying on specialty-gated stock handling.
-4. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants, for every symbol named in §4 of the prompt.
-5. Searched for live callers of every named helper; a helper/constant with no caller was treated as not implementing a loop.
-6. Recorded every material claim as **source-verified**; historical prior-report claims are labelled **historical**. No **runtime-probed** claims are made.
+Seed, ruleset, opening scenario and horizon: **not applicable** for this source-only pass (no dispatcher run). A fixed-seed 365-day run is listed as the outstanding runtime probe in [stage-12](stage-12-economics-invariants-repeatability.md).
 
-## Operator constraints honoured
+## Evidence classes
 
-- No tests or test commands were run (`bun test`, `npm test`, harnesses, CI checks: none).
-- No subagents were spawned; all work was done in this session.
-- No live model/provider API was invoked.
-- No source, test, catalog, config or `lat.md/` file was modified. Only report markdown under `prompt_results/entity-readiness/workers/stockperson/` was written (existing files overwritten).
-- The optional fixed-seed dispatcher probe was **skipped** (no explicit authorization). Runtime behavior was **not re-probed**; all conclusions derive from static source and committed design docs.
-
-## Evidence classes used
-
-| Class | Use in this report |
-|---|---|
-| source-verified | Every finding, gate assessment, symbol reference and line number |
-| historical | The prior report's STK-A1/STK-A2 and the notional seed/scenario/horizon carried into the README |
-| committed-artifact | Not used to establish current behavior |
-| runtime-probed | Not used — no runtime probe was performed |
-
-## Symbol coverage checklist (from prompt §4)
-
-| Prompt-named symbol | Verified location | Result |
+| Class | Count in this report | Notes |
 |---|---|---|
-| `workforce.ts#WORKER_SPECIALTIES` | L39–45 | `stockperson` label/minSkill present |
-| `workforce.ts#workerSkillFactor` | L1190–1209; callers L (registry labor 1251, crop harvest 1379, livestock 1747) | present; not in herd-health/drench (STK-04) |
-| `workforce.ts#setStandingDuty` | L343–413 | present; gates via `careTaskBlocker` |
-| `workforce.ts#CERT_EXAM_IDS` / `#attemptCertification` | L1180–1187 / L1032–1177 | present; `livestock_safety`, `vet_assistant` |
-| `labor.ts#WorkerState` / `#workerAvailable` / `#updateWorkerDay` / `#settleWorkerPay` | L80–131 / L499–510 / L177–199 / L399–441 | present |
-| `labor-system.ts#createLaborSystem` / `#runNightDomainPasses` / `#rollInjury` | L568–1200 / L520–552 / L245–309 | present; Night duty via delegation |
-| `labour-management.ts#hireWorker` / `#trainWorker` / `#payrollPenaltyCents` / `#workersCompPremiumCents` | L22–27 / L508–534 / L770–783 / L786–791 | present |
-| `labour-ramp.ts#ONBOARDING_RAMP_DAYS` | L6 | present (14) |
-| `task-assignments.ts#TASK_KIND_SPECS` / `#noShowProbFor` | L54–164 / L432–439 | present |
-| `scheduler/capacity.ts#capacityResourcesForState` | present and used by `animal-care.ts` L489 and scheduler | present |
-| `delegation.ts#delegateWorkOrder` / `#verifyTask` | L823–916 / L266–404 | present |
-| `scheduler/index.ts#operatorQualifiedForOperation` / `#SPECIALTY_FOR_OPERATION` | L275–389 / L248–269 | present; no stockperson entry (STK-02) |
-| `crew-morale.ts#moraleBand` / `#resignationRisk` | L6–11 / L13–16 | present |
-| `worker-performance.ts#workerPerformanceTier` / `#coachWorker` / `#warnWorker` / `#setAutonomyPolicy` | L42 / L139 / L170 / L198 | present |
-| `registry/labor.ts#laborToolEntries` / `labor-payroll.ts` / `labor-performance.ts` / `workforce.ts` | present, imported in `registry.ts` L190–193 | single registrations |
-| `tick.ts#runTick` / `observe.ts#buildObservation` / `ledger.ts#postLedgerEntry` / `scoring.ts#scoreFarmRun` / `invariants.ts#assertStateInvariants` | L (tick 26–36 / observe 4013 / ledger 150 / scoring 1291 / invariants 127) | present and wired |
-| Post-remediation symbols `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`, `regulatorStandingView`, `workWindowGateForOrder` | delegation.ts L41, workforce.ts L68, reputation.ts L492, work-windows.ts L340 | present |
+| `source-verified` | all claims | Re-derived from current source and docs on 2026-12-30 |
+| `runtime-probed` | 0 | No fixed-seed dispatcher probe authorised |
+| `committed-artifact` | 0 | No earlier artifact relied on for current status |
+| `historical` | 0 | Prior report contents replaced |
 
-## What could not be established by source alone
+## Source symbol anchors
 
-- Whether a fixed-seed 365-day dispatcher run reaches terminal state without harness faults (not re-probed).
-- Second-season persistence of specialty/skill/diagnostics under a real run (static seam keying verified; runtime not probed).
-- Stockperson economic profitability (no separate wage band; avoided losses are herd-system outputs; no runtime evidence).
+| Anchor | File present | Line | Exported | Role in the stockperson loop |
+|---|---|---|---|---|
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | 42 | yes | `stockperson` label "Stock handling and health", `minSkill 0.5` |
+| `src/farmbench/engine/workforce.ts#SPECIALTY_FOR_CARE_TASK` | yes | 126 | yes | care task → specialty map (vaccinate/deworm/foot_trim/vet/inspect/shear) |
+| `src/farmbench/engine/workforce.ts#SKILL_REQUIRED_FOR_CARE_TASK` | yes | 106 | yes | care task skill floors (0.5 for stock tasks) |
+| `src/farmbench/engine/workforce.ts#setWorkerSpecialty` | yes | 1139 | yes | skill-floor-gated assignment to seam |
+| `src/farmbench/engine/workforce.ts#setStandingDuty` | yes | 412 | yes | roster booking with blocker check |
+| `src/farmbench/engine/workforce.ts#runDutyRound` | yes | 645 | yes | manual duty completion (charges cost) |
+| `src/farmbench/engine/workforce.ts#advanceStandingDuties` | yes | 820 | yes | Night rotation (STK-01/04/08) |
+| `src/farmbench/engine/workforce.ts#standingDutyAlerts` | yes | 1003 | yes | overdue duty alerts with enabling tool |
+| `src/farmbench/engine/workforce.ts#dutyHoursReservedForState` | yes | 1084 | yes | capacity claim |
+| `src/farmbench/engine/workforce.ts#dutyHoursForWorkerOnDay` | yes | 1096 | yes | day-scoped duty hours → pay |
+| `src/farmbench/engine/workforce.ts#CERT_EXAM_IDS` | yes | 1332 | yes | includes `livestock_safety`, `vet_assistant` |
+| `src/farmbench/engine/workforce.ts#attemptCertification` | yes | 1180 | yes | seeded paid exam, retry cooldown |
+| `src/farmbench/engine/workforce.ts#workerSkillFactor` | yes | 1342 | yes | only harvest/milking callers (STK-06) |
+| `src/farmbench/engine/labor.ts#WorkerState` | yes | 80 | yes | `nightWorkExposure`, `injury`, `illness`, `timeOffDays` |
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | 518 | yes | availability gate |
+| `src/farmbench/engine/labor.ts#updateWorkerDay` | yes | 178 | yes | pay + fatigue accrual |
+| `src/farmbench/engine/labor.ts#settleWorkerPay` | yes | 402 | yes | nightly settlement with withholding |
+| `src/farmbench/engine/labor-system.ts#createLaborSystem` | yes | 601 | yes | Night crew pass (injury, illness, quit, pay) |
+| `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | yes | 551 | no (internal) | owner-only path domain passes |
+| `src/farmbench/engine/labor-system.ts#rollInjury` | yes | 246 | no (internal) | Night injury hazard |
+| `src/farmbench/engine/labour-management.ts#hireWorker` | yes | 23 | yes | adds worker |
+| `src/farmbench/engine/labour-management.ts#trainWorker` | yes | 523 | yes | +0.1 skill for 12,500c |
+| `src/farmbench/engine/labour-management.ts#payrollPenaltyCents` | yes | 785 | yes | compounding late penalty |
+| `src/farmbench/engine/labour-management.ts#workersCompPremiumCents` | yes | 801 | yes | 6% premium |
+| `src/farmbench/engine/labour-ramp.ts#ONBOARDING_RAMP_DAYS` | yes | 6 | yes | 14-day ramp |
+| `src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS` | yes | 54 | yes | night_check/lambing_watch specs |
+| `src/farmbench/engine/task-assignments.ts#SPECIALTY_TASK_REQUIREMENTS` | yes | 449 | yes | stock chores → stockperson |
+| `src/farmbench/engine/task-assignments.ts#noShowProbFor` | yes | 434 | yes | no-show probability |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | 350 | yes | crew capacity |
+| `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | yes | 249 | yes | no stockperson entry (by design) |
+| `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | 275 | yes | work-order qualification |
+| `src/farmbench/engine/delegation.ts#delegateWorkOrder` | yes | 845 | yes | hand binding |
+| `src/farmbench/engine/delegation.ts#verifyTask` | yes | 270 | yes | owner/foreman review |
+| `src/farmbench/engine/crew-morale.ts#moraleBand` | yes | 6 | yes | morale bands |
+| `src/farmbench/engine/crew-morale.ts#resignationRisk` | yes | 13 | yes | retention risk |
+| `src/farmbench/engine/worker-performance.ts#workerPerformanceTier` | yes | 42 | yes | performance tiers |
+| `src/farmbench/engine/worker-performance.ts#coachWorker` | yes | 139 | yes | coaching |
+| `src/farmbench/engine/worker-performance.ts#warnWorker` | yes | 170 | yes | warnings |
+| `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` | yes | 198 | yes | foreman review floor/autoVerify |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | — | yes | `assign_task`, `hire_worker`, etc. |
+| `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` | yes | — | yes | `pay_payroll` |
+| `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` | yes | — | yes | coaching/warning/autonomy/verify |
+| `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | yes | — | yes | `manage_workforce` single entry |
+| `src/farmbench/engine/tick.ts#runTick` | yes | 83 | yes | system order + invariants |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | 5509 | yes | observation payload |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | 150 | yes | ledger posting |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | 1408 | yes | NAV / score |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | 256 | yes | invariant hub |
+| `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | 45 | yes | 0.9 override floor |
+| `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` | yes | 78 | yes | spend cap |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | — | yes | standing view |
+| `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | yes | 340 | yes | night_work gate |
 
-## Reproducibility of this audit
+Additional symbols checked: `care.ts#recordCareTask` (459), `recordHerdDiagnostic` (230), `recordStateDiagnostics` (255), `latestHerdDiagnostics` (296), `careTaskBlocker` (workforce.ts:333), `guardedDutyCareTask` (591), `routine-husbandry.ts#stockOperatorQualified` (151), `ROUTINE_HUSBANDRY_SPECIALTY` (128), `herd-health-programme.ts#runHealthDiagnostic` (206), `herd-work.ts#runDrenchDecision` (665), `activateHerdWorkOrder` (477), `herd-work.ts#scheduleHerdWorkDay` (257), `livestock-husbandry.ts#disposalCompoundCharge` (1673), `advanceDisposalCompounding` (1700), `arrivalStandstill` (1416), `livestock-disease.ts#herdQuarantined` (214), `livestock-husbandry.ts#drenchEfficacy` (942), `recordFootbath` (1068).
 
-Every claim can be re-derived by reading the listed files and symbols in the current checkout. Findings are ranked and remediated in `findings-and-fixes.md`; the stage-by-stage evidence matrices are in `01-exposed.md` … `07-repeatable-economical.md`.
+## Runtime and tool paths
+
+- `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:882`) assembles `workforceToolEntries` once (line 194); no duplicate `manage_workforce` registration found; `manage_workforce` has no `placeholder`.
+- `manage_workforce` is phase `M/A/E` (not Night) and has no `available` predicate; its provider schema comes from the fallback arg key table, which admits `action`, `workerId`, `assignee(s)`, `specialty`, `certification`, `intervalDays`, `limitCents`, `task`, `herdId`.
+- `manage_workforce action=hire` delegates to the `hire_worker` entry in `laborToolEntries`; the schema for `hire_worker` admits `specialty`? — verified the combined action reads `specialty` from input directly, and the fallback table includes `specialty` for `manage_workforce`.
+- Handlers traced: `manage_workforce` action switch complete (`hire`, `roster`, `spray_duty`, `run_round`, `gaps`, `spend_limit`, `specialty`, `status`, `certify`); default returns `VALIDATION_ERROR`.
+- No `bun test`, check chain or dispatcher probe performed.
+
+## lat.md references read
+
+Read for design intent (non-test Markdown only): `lat.md/machinery-labor.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not read.
+
+## Summary
+
+- Source anchors checked: 54; missing: 0; unexported-but-internal: 2 (`rollInjury`, `runNightDomainPasses`, expected).
+- Stage verdicts: 1 Fully functional; 9 Partially functional; 1 (stage 12) Not verifiable economically / partially functional technically.
+- Overall verdict: **Partially functional** (source-only).
+- Runtime behavior: **not re-probed**.

@@ -1,405 +1,163 @@
-# Findings and fixes - certification premium
+# Findings and fixes
 
-Severity: **High** = blocks the persona or mints/loses material value; **Medium** =
-reachable but wrong, unobservable or self-defeating; **Low** = provenance, evidence or
-latent-authority debt.
-
-Every finding names its `file#symbol` and either the live-caller chain that reaches it or a
-fixed-seed probe result. No test suite was run in this audit.
+Severity-ranked defects for the certification-premium lens, re-derived on 2026-12-29 from the
+current tree. Every finding cites a live-caller chain (`source-verified`) or a fixed-seed
+`--seed 1` dispatcher probe (`runtime-probed`, see
+[probes/probe-certification-premium-season.ts](probes/probe-certification-premium-season.ts)).
 
 ---
 
-## F-01 (High) - Certification premium is prorated by enrolled acres over sale units
+## F1 — HIGH — Field-scoped certification records cannot be corroborated, so the crop premium is unreachable
 
-**Where:** `src/farmbench/engine/certifications.ts#certificationPremiumPct` (proration at
-lines 324-331), read by `#resolveCertificationSale` (1114-1150).
+- **Where:**
+  - `src/farmbench/engine/certifications.ts:557` `certificationEvidenceCorroborated` requires
+    `order.status === 'complete' && order.dueDay === evidence.day && order.dueYearIndex === evidence.yearIndex`.
+  - `src/farmbench/tools/registry-work-orders.ts:1311` (`createWorkOrder({...})`) never passes
+    `dueDay`/`dueYearIndex`.
+  - `src/farmbench/engine/scheduler/work-orders.ts:662` defaults `dueDay: input.dueDay ?? null`.
+  - No other public work-order creator sets `dueDay` (repo grep: `createWorkOrder` only at
+    `registry-work-orders.ts:1311`, `scheduler.ts:851,987`, `herd-work.ts:342`,
+    `animal-enterprises.ts:873`, `automation.ts:712` — none supply it).
+- **Live chain:** `log_certification_record` → `certificationEvidenceCorroborated` →
+  `state.workOrders.some(order => … dueDay === evidence.day)`.
+- **Probe (seed 1):** `CERT_FIELD_RECORD`:
+  - completed plant work order `WO-001` has `dueDay: null`;
+  - `log_certification_record { fieldId: 'F-001', day: … }` →
+    `VALIDATION_ERROR` "evidence must reference completed field/herd work on or before the
+    declared day";
+  - with no usable field record the claim stays `recordsComplete: false`, so
+    `certificationPremiumPct(..., requireRecords: true)` is 0 and the next sale pays base 385c
+    and `resolveCertificationSale` records the audit → suspension + 50,000c fine
+    (arm `CERT_NO_RECORDS`).
+  - Counter-example: `CERT_PAID_HERD` files two records against `herdId: 'H-001'` after two
+    `manage_livestock action=tag_id` procedures (herd procedures carry
+    `yearIndex`/`day`, `routine-husbandry.ts:295–300`) and then `recordsComplete: true` and the
+    9% premium pays. So the only corroborating evidence path is an unrelated herd procedure.
+- **Impact:** on a crop-only farm the `organic_transitional` / `local_csa` / `pollinator`
+  premium is permanently unreachable and the claim is exposed to an audit suspension. On a mixed
+  farm, crop records are satisfied by filing livestock procedures.
+- **Fix (root cause):** make the evidence authority derive the work day from the same work
+  record. In `certificationEvidenceCorroborated` accept a completed order when either
+  `order.dueDay === evidence.day` or, when `order.dueDay === null`, the completion date derived
+  from `order.lastProgressTick` (`clockAtTick`) matches `evidence.day`/`yearIndex`; alternatively
+  populate `dueDay`/`dueYearIndex` at `createWorkOrder` from the order's planned/created date.
+  Add a regression test: plant completes → `log_certification_record` accepted → two records →
+  `certificationRecordsComplete` true.
 
-**Chain:** `sell_spot` (`tools/registry/markets-tool-sell-spot.ts:390-401`),
-`sell_direct` (`tools/registry/market-channels.ts:1179-1190`), `settle_elevator`
-(`tools/registry/logistics.ts:1866-1876`), `settle_specialty_contract`
-(`tools/registry/markets-specialty.ts:1741-1779`), `sell_forage`
-(`tools/registry/markets.ts:854-868`), `sell_product`/processor delivery
-(`tools/livestock/registry-livestock-sales.ts:921-934`,
-`tools/registry/markets.ts:1855-1869`) -> `resolveCertificationSale` ->
-`certificationPremiumPct` -> settled price -> cash.
+## F2 — HIGH — `buildObservation` drops certification status and never publishes premium channels
 
-**Observed:** `rate = definition.premium_pct * Math.min(1, application.acres / saleUnits)`.
-Every crop caller passes a product quantity (bu, lb, kg, bunch) as `saleUnits`, while
-`acres` is land. The units are not convertible, so the result is arbitrary. With 40 acres
-enrolled and a 1,000 bu corn sale the 9% transitional rate becomes 0.36%; a 7,200 bu harvest
-pays about 0.05%. Selling 40 bu at a time pays the full 9% on every ticket, with no annual
-cap, so the economically best strategy is to enrol the minimum 1 acre and split every sale
-into 1-unit lots. Livestock-product claims deliberately bypass proration
-(`saleUnits = undefined` for `isLivestockProductCertification`, lines 322-326), which shows
-the proration is not intended as a volume cap.
+- **Where:**
+  - `src/farmbench/engine/observe-views-slices.ts:116` `SALES_SLICE_CHAR_BUDGET = 900`.
+  - `:119–137` `SALES_SLICE_PRUNE_ORDER` puts `credentials` **last** (first to be deleted).
+  - `src/farmbench/engine/observe-views.ts:2529` is where `slices.credentials` (certifications +
+    availablePrograms) is assembled, and it is always deleted once `saleableLots`/`elevator`
+    exist.
+  - `src/farmbench/engine/observe.ts:6413` maps `catalogues.channels` to only
+    `{id, name, channelType, cropIds}` — no `requires_certification`.
+- **Probe (seed 1):** every arm, before and after enrolment:
+  `sales` keys `["saleableLots","gradeDiscountLadder","assetSales","elevator"]`,
+  `credentialsPresent: false`, `certificationsInObservation: null`,
+  `availableProgramsInObservation: null`, `channelCataloguePublishesRequiresCertification: false`.
+- **Impact:** the "no-hidden-state" observation cannot answer "am I certified?", "how far into
+  the transition?", or "which channel carries a certification premium?". The agent must know to
+  call `get_certifications` and `get_market_channels`.
+- **Fix:**
+  1. Add `'credentials'` to `SALES_SLICE_FLOOR` (`observe-views-slices.ts:153`) and emit a
+     bounded compact credentials row (application id, certificationId, status,
+     transitionDaysRemaining, premiumPct, recordsComplete/expectedRecords) rather than the whole
+     catalogue.
+  2. In `observe.ts:6413` publish `requiresCertification: channel.requires_certification ?? null`
+     and, when requested, the `gateSatisfied` flag from `quotes.ts:338–356`.
 
-**Impact:** the persona's whole edge is mispriced. A normal certified farm pays a $15/acre
-fee and earns less than the fee; a split-lot seller can mint the full headline rate. The
-published readouts (`get_certifications` line 457, sales observation
-`observe-views.ts:1654`) show the headline 9%, not the effective rate, so an agent cannot
-even see the number it will be paid.
+## F3 — MEDIUM — A clean audit is never recorded; `lastAuditPassed` is unreachable except via reinstatement
 
-**Fix:** make the basis dimensionally coherent inside `certificationPremiumPct`: prorate by
-acre-equivalents (`acres * expectedYieldPerAcre` from state) or cap the premiumable quantity
-at `acres * expected yield`, not by raw sale quantity. Keep the livestock bypass. Add a
-per-application, per-year premium cap so splitting a lot cannot multiply the premium, and
-publish `effectivePremiumPct` in `resolveCertificationSale`'s result and in the
-`get_certifications`/sales-observation rows.
+- **Where:** `src/farmbench/engine/certifications.ts:839` `auditCertificationsNight`:
+  `if (certificationRecordsComplete(...)) continue;`; `:1249` `resolveCertificationSale` same
+  skip; `reinstateCertification` (`:1068`) is the only writer of `lastAuditPassed: true`.
+- **Probe (seed 1):** `CERT_PAID_HERD` ends with `lastAuditYearIndex` / `lastAuditPassed`
+  absent and `recordsComplete: true`; `get_certifications` never reports a passed audit.
+- **Impact:** the prompt assumes the farmer "passes audits"; in the current engine the audit
+  only ever fires as a punishment for incomplete records. There is no observable audit outcome
+  for a compliant claim.
+- **Fix:** when `certificationRecordsComplete` and the seeded draw fires, persist
+  `lastAuditYearIndex` and `lastAuditPassed: true` (and expose `auditOutcome: 'passed'` from
+  `get_certifications`). Keep the suspended/`false` branch as-is.
 
-**Acceptance:** 100 enrolled acres selling 18,000 bu pays the full published rate once; 1 acre
-selling 18,000 bu pays ~1/100 of it; two 40-bu sales pay no more in total than one 80-bu sale;
-a livestock-product sale is unchanged. **Negative:** a suspended application still pays 0.
+## F4 — MEDIUM — `get_certifications` reports `expectedRecords: 0` for a suspended claim
+
+- **Where:** `src/farmbench/engine/certifications.ts:361` `certificationExpectedRecords`
+  returns 0 unless `certificationStatus(...) === 'certified'`.
+- **Probe (seed 1):** every suspended arm returns
+  `recordCount: 0, expectedRecords: 0, recordsComplete: false`, even though the claim still needs
+  the definition's `annual_record_requirement` records to become clean.
+- **Impact:** the agent is told it owes nothing and cannot quantify the remedy.
+- **Fix:** compute expected records from `startedAt` to the current year regardless of status
+  (or at least for `suspended`); leave `recordsComplete` false.
+
+## F5 — MEDIUM — Sale paths bypass `certificationsWithTransitional`
+
+- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:384`,
+  `src/farmbench/tools/registry/market-channels.ts:1264`,
+  `src/farmbench/tools/registry/logistics.ts:1991`,
+  `src/farmbench/tools/registry/markets-specialty.ts:1906` all pass
+  `context?.catalog?.certifications.certifications ?? []` directly.
+- **Live chain:** `resolveCertificationSale` → `activeCertifications` looks up
+  `definition.id` in the passed list. The helper `certificationsWithTransitional` is used by
+  application, reinstatement, livestock and the Night audit, but not these four crop sale paths.
+- **Impact:** today `catalog/data/certifications/certifications.json` contains
+  `organic_transitional`, so the probe passes. A catalog without that row would make
+  `get_certifications` advertise the program while `sell_spot` pays 0.
+- **Fix:** wrap definitions with `certificationsWithTransitional(...)` in all four handlers (as
+  `markets.ts:1316,2338` already does).
+
+## F6 — LOW — A failed audit produces no `notice` and no observation alert
+
+- **Where:** `src/farmbench/engine/certifications.ts:839` calls only `recordViolation` on a
+  suspension (plus `settleCertificationFraudFines`); `observe-alerts.ts` has
+  `certification:<id>:expiry` and `:reinstatement` deadlines but no suspension/fraud alert.
+- **Probe (seed 1):** in `CERT_NO_RECORDS`, `CERT_FIELD_RECORD`, `LOCAL_CSA_FAIL`,
+  `get_observation.alerts` filtered on `/certif|audit|suspens/i` is `[]` after the suspension and
+  50,000c fine.
+- **Impact:** an agent watching the observation has no signal that its certificate was revoked;
+  it must query `get_certifications` or `get_nmp_status`.
+- **Fix:** append a `NOTICE-CERT-SUSPENDED-<app>` notice in `auditCertificationsNight` (with
+  `enablingTool: 'reinstate_certification'`) and add a matching `certification_suspended` alert.
+
+## F7 — LOW — Certification test drift (3 failing unit tests)
+
+- **Where:** `tests/unit/admin-fixes-certification.test.ts` — current tree fails:
+  - `C-04 — a field-history entry on the declared year corroborates the record`
+    (expects a dated `fieldHistory` entry to corroborate; current `certificationEvidenceCorroborated`
+    only accepts work orders with matching `dueDay`);
+  - `C-05 — apply and record schemas expose the exact keys their handlers read`;
+  - `C-08/C-09/C-10/C-11 — the outlet gate compares the declared certification value`
+    (`prorationBasis` no longer contains "enrolled acres").
+- **Fix:** align the tests with the intended evidence rule after F1 is fixed (restore field-history
+  corroboration or update the test), and update the schema/proration assertions.
+
+## F8 — INFO — Certification status has no buyer/neighbour standing effect
+
+- **Where:** repo grep finds no `certification` / `local_csa` reference in
+  `src/farmbench/engine/community.ts`, `buyer-standing.ts`, `reputation.ts`,
+  `direct-channels.ts` or `scoring.ts` standing paths.
+- **Impact:** the community-welfare promise of "standing effects tied to certification status" is
+  not modelled; certification value flows only through sale price, cash and the NAV
+  `certificationNavCents` line. This is a documented gap rather than a bug to patch blind — add
+  only if the design wants it.
+- **Fix (optional):** add a bounded `buyerStanding` delta on `certified` sale settlement or
+  `local_csa` channel delivery, mirroring `recordSaleReputation`.
 
 ---
 
-## F-02 (High) - Audit draws are scheduled before records can exist and re-roll per sale day
+## Severity summary
 
-**Where:** `src/farmbench/engine/certifications.ts#auditCertificationsNight` (marker check
-776-783, draw 785-790), `#certificationAuditFires` (630-649), `#resolveCertificationSale`
-(audit loop 1154-1180); Night hook `src/farmbench/engine/finance/lending-night.ts:132-144`.
-
-**Chain:** Night pass -> `settlementSweepsNight` -> `auditCertificationsNight` for every
-active application. Sale path -> `resolveCertificationSale` for every active application
-covering the sold crop.
-
-**Observed:** the yearly audit marker is written the first Night an active application has
-incomplete records - normally the enrolment Night, because `certificationRecordsComplete`
-needs `annual_record_requirement` corroborated records and no work is complete on day 1. The
-single 35% draw for the year is taken then, regardless of records filed later; a diligent
-agent that files records on day 2 cannot prevent the day-1 suspension. Separately, the sale
-path does not read that marker, so after a skipped Night draw it re-draws the same 35% on
-every sale day until records are complete: the season probability is `1 - 0.65^saleDays`,
-not 35%.
-
-**Fixed-seed probe (seed `1`, transitional application `CERT-0-1-1`):**
-
-| day | `uniform('1','events',day,JSON.stringify([0,'night','certification','CERT-0-1-1']),0)` | draw < 0.35 |
+| ID | Severity | Title |
 |---|---|---|
-| 1 (Night audit) | 0.4694 | skip |
-| 2 | 0.5315 | skip |
-| 3 | 0.0324 | **FIRE** |
-| 5 | 0.0609 | **FIRE** |
-| 10 | 0.2830 | **FIRE** |
-
-So under `--seed 1` a day-3 sale with incomplete records is caught deterministically, even
-though the Night audit skipped on day 1. Reproduce with
-`bun -e "import { uniform, rngPhaseCoordinate } from './src/farmbench/core/rng.ts'; console.log(uniform('1','events',3,rngPhaseCoordinate(0,'night','certification','CERT-0-1-1'),0))"`.
-
-**Impact:** suspension is effectively forced for any agent that sells before records are
-complete, and the day-1 draw makes 35% of seasons fail before any action. The mechanic is
-"seeded audits", but the schedule is not the published annual probability.
-
-**Fix:** give the application a published audit window (for example a grace period of N days
-after enrolment, or the first Night after the record deadline) and take one draw per
-application-year; share the same persisted marker between the Night and sale paths so a
-skipped draw is not re-rolled. Surface the window and the remaining audit risk in
-`get_certifications`.
-
-**Acceptance:** filing the required records before the window closes prevents suspension;
-one application-year produces at most one draw across both surfaces; a day-1 enrolment is not
-audited before it can file anything.
-
----
-
-## F-03 (Medium) - Paid reinstatement drops filed records and stamps a false pass
-
-**Where:** `src/farmbench/engine/certifications.ts#reinstateCertification` (990-1008), called
-by `reinstate_certification` (`tools/registry/compliance.ts:1042-1187`).
-
-**Chain:** `reinstate_certification` -> `certificationReinstatementFeeCents` -> ledger fee ->
-`reinstateCertification` -> persisted application -> next `certificationRecordsComplete`
-(read by both `resolveCertificationSale` and `get_certifications`).
-
-**Observed:** the rebuilt application copies id, definition, dates, acres, fee, `recordCount`
-and the audit year, but **not** `records`; and it hard-codes `lastAuditPassed: true`. The fee
-is charged, the status returns to certified, yet the next sale sees `records.length === 0`
-and withholds the premium again, and the readout claims an audit passed that in fact failed.
-`recordCount` also stays inflated relative to the emptied evidence list.
-
-**Impact:** the only recovery path after a suspension charges the fee without restoring
-compliance, and misreports the audit history; the premium stays withheld until the agent
-re-files.
-
-**Fix:** build `restored` as `{ ...application, lastAuditPassed: false }` and delete
-`suspendedUntilDay`/`suspendedUntilYearIndex` explicitly rather than reconstructing the
-object field by field; set `lastAuditPassed` to
-`certificationRecordsComplete(application, definition, clock)` and return that in the tool
-data.
-
-**Acceptance:** after reinstatement the record list is unchanged, `recordsComplete` is the
-same as before the fee, and `lastAuditPassed` is true only if it was true.
-
----
-
-## F-04 (Medium) - Duplicate records satisfy the annual record requirement
-
-**Where:** `src/farmbench/engine/certifications.ts#recordCertificationPractice` (908-925)
-appends evidence with no uniqueness check; `#certificationRecordsComplete` (606-624) counts
-rows per year.
-
-**Chain:** `log_certification_record` (`tools/registry/certification.ts:258-388`) ->
-`certificationEvidenceCorroborated` (one real work order) -> `recordCertificationPractice`
-(twice with identical evidence) -> `certificationRecordsComplete` true -> premium eligible.
-
-**Observed:** two filings with the same `fieldId`, `kind`, `day` and `yearIndex` count as the
-two required annual records for `organic_transitional`. The "record-heavy" programme is
-therefore satisfied by one completed field operation and two identical calls.
-
-**Fix:** key records by `(fieldId|herdId, kind, yearIndex, day)` and refuse or ignore exact
-duplicates; count distinct evidence keys in `certificationRecordsComplete`.
-
-**Acceptance:** one work order filed twice yields `recordsComplete: false` for
-`annual_record_requirement: 2`; two distinct operations pass.
-
----
-
-## F-05 (Medium) - A skipped Night audit is recorded as a failed audit
-
-**Where:** `src/farmbench/engine/certifications.ts#auditCertificationsNight` (791-812).
-
-**Observed:** for every application with incomplete records the map writes
-`lastAuditYearIndex` and `lastAuditPassed: false` **before** testing `drawFires`; the
-`!drawFires` branch then only pushes the id into `skippedAuditApplicationIds`. A skip is
-therefore indistinguishable from a failed audit in state and in `get_certifications`
-(`lastAuditPassed: false`), while nothing is suspended.
-
-**Fix:** write `lastAuditPassed: false` and `lastAuditYearIndex` only after `drawFires` is
-true; for a skip, persist a distinct `lastAuditSkippedYearIndex` (or leave the audit fields
-untouched) and expose it as `lastAuditOutcome: 'skipped'`.
-
-**Acceptance:** a skipped draw leaves `lastAuditPassed` unchanged and reports a skip; a fired draw reports a failure and a suspension.
-
----
-
-## F-06 (Medium) - Field-history corroboration arm is structurally dead
-
-**Where:** `src/farmbench/engine/certifications.ts#certificationEvidenceCorroborated`
-(563-573) reads `(entry as { day?: number }).day`; `src/farmbench/engine/state/field-state.ts#FieldHistoryEntry`
-(432-437) is `{ cropId, yearIndex, yieldPerAcre? }` - no `day`.
-
-**Chain:** `log_certification_record` -> `certificationEvidenceCorroborated` -> field-history
-branch (always `undefined`). Only the completed-work-order branch (567-573) and herd
-procedures can corroborate.
-
-**Observed:** the documented field-history evidence path cannot match, so a harvest-day record
-is rejected unless the agent finds a work order with the same `dueDay`/`dueYearIndex`. The
-doc comment (526-532) advertises field history as evidence.
-
-**Fix:** persist the completion day on the history row at harvest (or match `yearIndex` plus
-a recorded operation-day list), or delete the branch and correct the doc comment. Do not
-leave a documented evidence path that cannot match.
-
-**Acceptance:** a record dated to a harvest day is accepted; a future or non-work day is still
-rejected.
-
----
-
-## F-07 (Medium) - Certification expiry has no writer, so a certificate never expires or renews
-
-**Where:** `src/farmbench/engine/state/compliance-state.ts#CertificationApplicationState`
-(`expiresAt` at line 25) is read by `certifications.ts#certificationStatus` (94-98) and
-`#certificationStatusFromState` (128-132) and by `observe-alerts.ts` (762-768), but no code
-writes it (`createCertificationApplication`, 852-888, sets only `certifiedAt`).
-
-**Chain:** `apply_certification` -> `createCertificationApplication` (no expiry) ->
-`certificationStatus` expiry branch unreachable -> `expired` status never occurs ->
-`ALREADY_ENROLLED` (`tools/registry/certification.ts:122-136`) blocks re-enrolment forever.
-
-**Fix:** write a published term at enrolment (for example `certifiedAt + 365`), add a renewal
-action that extends it when records are complete, or remove `expiresAt` and the alert branch
-and document perpetual status.
-
-**Acceptance:** a past-term application reports `expired` and can re-enrol; an in-term one stays certified and cannot duplicate-enrol.
-
----
-
-## F-08 (Medium) - Outlet eligibility is enforced only for `local_csa`, and a boolean outlet unlocks everything
-
-**Where:** `src/farmbench/engine/certifications.ts#certificationPremiumPct` (307-315),
-`#resolveCertificationSale` (1074-1083), `#certificationOutletMatches` (583-590).
-
-**Observed:** the outlet's declared `requires_certification` value is compared to the
-definition only when `definition.id === 'local_csa'`. An organic, transitional, welfare or
-grass-fed claim pays at a channel that declares a different certification. And
-`certificationOutletMatches` returns true for every definition when the outlet value is
-boolean `true`. Production callers pass strings today
-(`tools/registry/market-channels.ts:1186-1188`), but the boolean is a latent universal
-unlock.
-
-**Fix:** apply outlet matching for every definition that declares an outlet scope (or
-document channel-neutrality explicitly per category) and delete the boolean branch so only
-the catalog string can open an outlet-gated premium.
-
-**Acceptance:** a channel requiring `local_csa` pays no organic/welfare premium; an
-unrestricted elevator sale still pays; `outletRequiresCertification: true` unlocks nothing.
-
----
-
-## F-09 (Medium) - The certification fee is carried as a NAV asset and subtracted twice on suspension
-
-**Where:** `src/farmbench/engine/scoring.ts` `certificationNavCents` (861-870), haircuts at
-1073-1075 (`0` forced) and 1105 (`1` holding); consumed by `assembleNav` (943-946) and the
-total (969).
-
-**Observed:** enrolment debits `marketing` and credits cash, then holding NAV adds the same
-`feeCents` as an asset; a suspension adds `-feeCents` on top of the already-paid cash, so a
-suspension moves NAV by twice the fee relative to the pre-enrolment state. A certification
-has no sale outlet, which is exactly why the forced basis haircuts it to zero.
-
-**Fix:** value a certification at zero in both bases (or document the intangible
-treatment), and on suspension do not subtract a fee that was already expensed; if a
-suspension penalty is intended, make it an explicit, published penalty rather than a second
-fee.
-
-**Acceptance:** enrolment changes NAV only by the cash outflow; suspension shows one
-published penalty, not a second fee.
-
----
-
-## F-10 (Medium) - Readouts publish the headline premium, not the effective paid rate
-
-**Where:** `src/farmbench/tools/registry/certification.ts#certificationToolEntries`
-`get_certifications` (457 `premiumPct: definition.premium_pct`); sales observation
-`src/farmbench/engine/observe-views.ts:1654` (`premiumPct: definition?.premium_pct`).
-
-**Observed:** the readout always shows the definition's `premium_pct` (9% transitional),
-even when the application is suspended or its records are incomplete - in which case the
-sale path pays 0 - and even though the paid rate is the prorated F-01 value. The
-`certificationActivationNote` and status are honest, but the number beside them is not the
-number settlement uses.
-
-**Fix:** publish `effectivePremiumPct` from the same `certificationPremiumPct` call
-(including `requireRecords`) and label the headline as `publishedPremiumPct`; include the
-withheld reason in the row.
-
-**Acceptance:** a suspended or record-incomplete application shows 0 effective premium; a
-100-acre / 1,000-bu sale shows the same prorated rate the ticket pays.
-
----
-
-## F-11 (Low) - Transitional organic has two definitions and sale paths disagree on appending it
-
-**Where:** `src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION` (25-37,
-`crop_ids: ['*']`) versus `src/farmbench/catalog/data/certifications/certifications.json`
-(33-61, explicit crop list); `#certificationsWithTransitional` (175-184).
-
-**Observed:** the catalog row shadows the constant today. But `apply_certification`,
-`reinstate_certification`, `sell_forage` and `send_to_processing` append the constant
-(`tools/registry/certification.ts:37-39`, `compliance.ts:1068-1070`,
-`markets.ts:856-858`, `1857-1859`), while `sell_spot`, `sell_direct`,
-`settle_elevator`, `settle_specialty_contract` and `sell_product` pass the raw catalog
-(`markets-tool-sell-spot.ts:390-391`, `market-channels.ts:556-557`,
-`logistics.ts:1866-1867`, `markets-specialty.ts:923-927`,
-`registry-livestock-sales.ts:912-913`). If the catalog row were removed or renamed, the
-agent could enrol in a definition five outlets cannot resolve.
-
-**Fix:** one authority - require the catalog row and delete the engine fallback, or have
-every consumer use `certificationsWithTransitional`.
-
-**Acceptance:** the same definition set resolves at application and at every outlet; an
-unsupported crop is rejected identically everywhere.
-
----
-
-## F-12 (Low) - `expectedRecords` and the sale gate count different years
-
-**Where:** `src/farmbench/engine/certifications.ts#certificationExpectedRecords` (337-352)
-returns `max(1, certifiedYears + 1) * annual`; `#certificationRecordsComplete` (594-625)
-requires `annual` records for every year from `startedAt.yearIndex` through the current year,
-including transition years; `observe-views.ts:1630` publishes a third value
-(`annual_record_requirement`).
-
-**Observed:** for a multi-year program the gate can require four years of records while the
-readout promises one. In a single 365-day run with the transitional profile all three agree at
-2, so this is latent for this persona but wrong for the others.
-
-**Fix:** have `certificationExpectedRecords` return the gate's count and use it in the sales
-view; state or remove the transition-year requirement.
-
-**Acceptance:** the published count equals the gate, and `recordsComplete` flips exactly when it is met.
-
----
-
-## F-13 (Low) - `certificationUnreachableThisRun` ignores the year index
-
-**Where:** `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun`
-(187-192): `transition_years * 365 > 365 - clock.day`.
-
-**Observed:** it compares a multi-year transition to the days left in the current year only,
-ignoring `yearIndex` and the run horizon. A three-year organic transition is "unreachable"
-even in a five-year run and `CONFIRM_REQUIRED` is demanded every time
-(`tools/registry/certification.ts:159-179`).
-
-**Fix:** pass the remaining run horizon (or the configured years) and compare against it.
-
-**Acceptance:** a five-year run reports organic reachable; a one-year run still reports unreachable.
-
----
-
-## F-14 (Low) - `recordCount` is not an evidence count
-
-**Where:** `src/farmbench/engine/certifications.ts#recordCertificationPractice` (908-925)
-increments `recordCount` even when no `evidence` is supplied; called without evidence by the
-`records_filing` chore in `src/farmbench/tools/registry/labor.ts:1432-1462`.
-
-**Observed:** `recordCount` can be 2 while `records` is empty; readouts publish both, so an
-agent sees a satisfying count beside `recordsComplete: false`, and F-03 leaves the same
-mismatch after reinstatement.
-
-**Fix:** count only corroborated evidence records (`recordCount = records.length`), or
-publish `evidenceRecordCount` separately and label the chore counter as administrative.
-
-**Acceptance:** a worker filing chore never raises the evidence count; `recordCount` equals the records it summarizes.
-
----
-
-## F-15 (Low) - Enrolled acres are validated against total field acres, not covered-crop acres
-
-**Where:** `src/farmbench/tools/registry/certification.ts#certificationToolEntries`
-`apply_certification` (137-152) compares to `state.fields` acres; the practice gate
-(`certifications.ts#certificationPracticeReady`, 441-524) checks covered crops separately.
-
-**Observed:** a farm with 1,000 total acres but 10 eligible acres can enrol 1,000 acres and pay 100x the fee for coverage the premium cannot use (and the proration numerator, F-01, becomes larger only for a bigger fee).
-
-**Fix:** validate against the covered-crop acreage, or document the whole-farm fee basis and show eligible vs enrolled acres in the result.
-
-**Acceptance:** enrolling more than the eligible acreage is refused (or explicitly documented and priced); a valid enrolment still succeeds.
-
----
-
-## F-16 (Low) - A refused sale discards the audit suspension it just triggered
-
-**Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (returns `preAuditState`
-at 421-426 and 437-..., catch at 978-984); `tools/registry/market-channels.ts` (returns
-`preAuditState` at 1223-1240 and 1247-1256).
-
-**Observed:** `resolveCertificationSale` runs (and may suspend the claim and post nothing yet)
-before the lot/hold/cash gates; if a later gate refuses, the handler returns the pre-audit
-state, erasing the suspension. The fraud consequence exists only if the sale succeeds.
-
-**Fix:** keep the audit outcome (`certificationOutcome.state`) on refusal - return it merged
-with the refusal - so a caught fraud is not undone by a later validation error; or run the
-audit after all lot/hold gates pass.
-
-**Acceptance:** a caught audit on a subsequently refused sale still leaves the suspension (and the fine) in state.
-
----
-
-## F-17 (Low) - Pollinator enrolment evidence is caller-attestable and stops counting after harvest
-
-**Where:** `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`
-(373-397) reads ticket fields (`bufferM`, `stopRule`, `readBack.confirmed`) supplied when the
-spray order was booked; `#certificationHabitatWorkRecorded` (399-433) accepts any
-agent-filed operations-log action whose free text contains "habitat"; both resolve the crop
-only through `field.cropStand?.cropId`, which harvest clears.
-
-**Observed:** a caller-declared 15 m buffer with `readBack.confirmed: true` unlocks the
-pollinator claim without a state-derived low-drift day; after harvest the same completed
-spray or habitat work no longer counts, with no explanatory message.
-
-**Fix:** derive drift conditions from the completed pass (persisted weather plus
-`application-constraints.ts#sprayDriftDecision`), require an ecosystem enrolment or a
-completed habitat work order for the habitat arm, and fall back to `fieldHistory` when the
-stand is cleared.
-
-**Acceptance:** a high-drift day does not unlock enrolment; a genuinely low-drift completed pass still does; last month's spray still counts after harvest.
+| F1 | HIGH | Field record evidence unreachable → crop premium unreachable |
+| F2 | HIGH | Observation prunes certification status and omits premium channels |
+| F3 | MEDIUM | Clean audit never recorded (`lastAuditPassed` unreachable) |
+| F4 | MEDIUM | `expectedRecords: 0` on suspended claims |
+| F5 | MEDIUM | Sale paths bypass `certificationsWithTransitional` |
+| F6 | LOW | Failed audit has no notice / observation alert |
+| F7 | LOW | 3 failing certification unit tests |
+| F8 | INFO | No certification→standing effect |

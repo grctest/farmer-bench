@@ -1,38 +1,64 @@
-# Audit: The advanced-reproduction farmer (agent-readiness-v6)
+# Audit: The advanced-reproduction farmer
 
-## Overall verdict
+Static, source-first re-audit of the assisted-breeding technician persona for
+`prompts/scenario-prompts/70-advanced-reproduction-farmer.md`, against the
+current `src/farmbench` tree (2026-12-29). No `bun test`, no check chain, no
+live model provider, and no dispatcher probe were run.
 
-**Partially functional.**
+## Verdict
 
-- **Technical support:** Partial. The narrow assisted-reproduction chain is real and wired end-to-end: `schedule_sync_protocol` → paid veterinary/cash posting → `advanceReproductionNight` (live Night caller in `labor-system.ts#runNightDomainPasses`) → conception on the `breeding.conception` stream → `breeding.status:'bred'` → `advanceHerdGestation`/`recordHerdBirth` on Night; `transfer_embryo` posts a balanced fee and stamps a seeded recipient pregnancy; pending-AI alerts reach observation. Every gate (exposed, reachable, executed, effective, observable/recoverable, settled/durable, repeatable) has a live source path. It is not *fully* functional because of structural defects: the timed-AI conception path never receives a sire/semen/nitrogen selection, the 8-protocol cap is a lifetime cap because completed records are never pruned, embryo transfer skips breeding-readiness and has no record cap, and the recipient keeps a donor-genetics stamp that is never cleared.
-- **Economic result:** Not verifiable. No fixed-seed dispatcher probe or live model was run (operator forbids tests and did not authorize a probe). Source-derived arithmetic confirms real costs (ovsynch 32,000 / presynch 26,000 / cosynch 38,000 cents; embryo transfer 250,000 cents at `EMBRYO_TRANSFER_SUCCESS = 0.5`) and balanced ledger postings, and confirms that assisted conceptions enter the same gestation/birth path as natural breeding. It also shows a structural gap: assisted births add head but no book value, and a purchased breedable herd (the opening scenario is layer-only) has no opening baseline, so its calf crop does not settle into NAV. That is a source-verified economic defect, not a profitability proof.
+**Partially functional** — source-verified only (runtime behaviour not re-probed).
 
-## Scope and evidence conventions
+- **Technical support: Partially functional.** The timed-AI branch is wired
+  end-to-end (tool → dispatcher → ledger → Night → gestation → birth →
+  observation). The embryo-transfer branch runs and charges cash but does not
+  deliver the documented donor-genetics inheritance on the automatic Night
+  path, is capped at 8 global lifetime transfers with no pruning, and leaves a
+  one-sided donor trail.
+- **Economic result: Not demonstrated.** Source-derived arithmetic (not a run)
+  puts timed AI per dairy cow slightly positive and per ewe negative at the
+  published protocol prices and default cull quote, and embryo transfer
+  structurally loss-making inside a 365-day horizon. Neither generic reference
+  profitability nor one seed would prove persona profitability.
 
-- **Persona:** an assisted-breeding technician running a full 365-day season through the public tool surface; the edge is conception — one paid protocol per breedable herd, timed-AI resolution on the Night conception stream, and donor-to-recipient embryo transfers. Parent selection, natural service, pregnancy-check scheduling, marketing and the farmer's home life are out of scope except where an assisted decision directly changes them.
-- **Seed / ruleset / opening / horizon:** seed is operator-supplied and was **not** exercised (no probe). Static defaults: `rulesetId: 'realism_v1'` and `livestockDetail: 'individual'` from `src/farmbench/engine/run-config.ts#resolveRunConfig` / `#resolveLivestockDetail`; horizon 365 days (`DAYS_PER_CROP_YEAR`), four phases/day, 1,460 ticks. Reference opening `src/farmbench/engine/scenario.ts#LIVESTOCK` contains only `H-001` (`layer`, 60 head, no breeding seam), so a breedable cow/ewe herd must be acquired through `buy_livestock` before any protocol can be booked. For this audit **herd detail** (not cohort/individual) is the operative reproduction path; the finer-detail seam does not fork the reproduction settlement (`lat.md/livestock.md#Detail levels`).
-- **Evidence labels:** **source-verified** (derived from current source; deterministic schema-export introspection included), **committed-artifact** (dated generated files, e.g. `docs/reference/tools/livestock-7.json`), **historical** (prior-remediation notes in the prompt and sibling audits), **runtime-probed** (none — no dispatcher probe, no live provider).
-- No `bun test`, full check chain, live model provider, fixed-seed dispatcher probe, or source/test/catalog/config/`lat.md` modification was performed. Runtime behavior was **not re-probed**; dispatcher success is not claimed. All findings are **source-verified** unless noted.
+## Run / artifact context
 
-## Findings by severity
-
-| Severity | Count | IDs |
+| Field | Value | Evidence |
 |---|---|---|
-| Critical | 0 | — |
-| High | 2 | ARF-H1, ARF-H2 |
-| Medium | 4 | ARF-M1, ARF-M2, ARF-M3, ARF-M4 |
-| Low | 2 | ARF-L1, ARF-L2 |
+| Seed | Would be `--seed 1`; **no run was executed** | source-verified (not run) |
+| Ruleset | `standard` (`configId: 'standard'`, difficulty `standard`) | source-verified: `src/farmbench/engine/scenario.ts` |
+| Opening scenario | `standard` opening: 1 layer herd `H-001`, 10,000,000 cents cash; **no breedable herd at opening** (must `buy_livestock`) | source-verified: `src/farmbench/engine/scenario.ts` |
+| Livestock detail | default resolves to `individual` | source-verified: `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
+| Horizon | 365 days, 4 phases/day, 1,460 ticks | source-verified: `src/farmbench/core/calendar.ts` |
+| Evidence classes | `source-verified`, `committed-artifact` (`docs/reference/tools/livestock-9.json` is dated and not current proof); no `runtime-probed` claims | — |
 
-See `findings-and-fixes.md` for exact file/symbol fixes, positive/negative regression scenarios and "Resolved since prior audit", and `verification.md` for the reality-vs-intent verification and evidence inventory.
+## Stage verdicts
 
-## Documents
+| Stage | Verdict | File |
+|---|---|---|
+| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Protocol booking | Partially functional | [stage-2-protocol-booking.md](stage-2-protocol-booking.md) |
+| 3 Timed AI | Partially functional | [stage-3-timed-ai.md](stage-3-timed-ai.md) |
+| 4 Embryo transfer | Partially functional | [stage-4-embryo-transfer.md](stage-4-embryo-transfer.md) |
+| 5 Alerts | Partially functional | [stage-5-alerts.md](stage-5-alerts.md) |
+| 6 Calving | Partially functional | [stage-6-calving.md](stage-6-calving.md) |
+| 7 Profit | Not demonstrated (source arithmetic only) | [stage-7-profit.md](stage-7-profit.md) |
 
-1. `stage-1-orientation.md` — `get_advanced_reproduction_status`, `get_herd_status`, `get_genetics`; breedable/open/pending visibility.
-2. `stage-2-protocol-booking.md` — `schedule_sync_protocol` (`ovsynch`/`presynch`/`co_synch`), one unfinished protocol per herd, cost and cash posting.
-3. `stage-3-timed-ai.md` — Night resolution on the 7/10/14-day AI date, conception probability, weather, efficacy, seeded outcome, breeding mutation.
-4. `stage-4-embryo-transfer.md` — `transfer_embryo` aliases, compatible owned herds, open recipient, cost, seeded success, two-sided records.
-5. `stage-5-alerts.md` — pending/overdue AI alerts, enabling follow-ups, failure recovery, status persistence.
-6. `stage-6-calving.md` — assisted conception → gestation → Night birth, live births, colostrum reserves, herd value.
-7. `stage-7-profit.md` — assisted/failed/repeated/omitted protocols, fees, cash, NAV and one-year economics.
-8. `findings-and-fixes.md` — ranked findings, exact fixes, regression scenarios, resolved items.
-9. `verification.md` — registry/dispatch chain verification, caller search, evidence inventory.
+## Report contents
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes and regression scenarios
+- [verification.md](verification.md) — anchor map, schema/mutation checks, prior-finding disposition
+- Stage reports above
+
+## Method
+
+- Source-first: read `lat.md/livestock-systems.md`, `lat.md/livestock.md`,
+  `lat.md/finance.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`,
+  `lat.md/tool-plumbing.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`,
+  `lat.md/simulation.md`, `lat.md/scoring.md` and the required naming docs, then
+  re-derived behaviour from current source.
+- Every material claim is labelled with its evidence class.
+- Prior findings were treated as leads only; the prompt's post-remediation notes
+  were re-checked against current source and several are now stale (see
+  `verification.md`).
+

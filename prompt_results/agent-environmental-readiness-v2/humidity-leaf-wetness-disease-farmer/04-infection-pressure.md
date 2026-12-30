@@ -1,41 +1,41 @@
-# Stage 4 - Infection pressure
+# Stage 4 — Infection pressure
 
-## What works (source-verified)
+Question: do wetness hours convert into disease infection pressure on the stand?
 
-- `src/farmbench/engine/pests.ts#diseaseInfectionPressure` requires a
-  `kind: 'disease'` profile (`TypeError` otherwise), validates degree-days and
-  wetness, and returns a bounded product of thermal share, wetness above half
-  the profile's threshold, canopy susceptibility and inoculum
-  (`0.6 + 0.4 * inoculum`), clamped 0..1 (lines 970-1003).
-- The live call site (`crop-zones.ts#cropWeatherStress`, lines 1913-1946)
-  selects the disease profile through `profileForCropState` (the single
-  authority), bootstraps from weather and inoculum even at zero persisted
-  pressure, weights canopy susceptibility by stage
-  (`CANOPY_SUSCEPTIBILITY_BY_STAGE`, lines 1836-1844) and multiplies by `0.3`
-  when a fungicide was applied in the last 21 days
-  (`crop-zones.ts#sprayControlRecently`, lines 1961-1996).
-- `pestDegreeDayShare` scales thermal pressure by the crop's degree-day
-  requirement, and `pestLossBand`/`pestSettlementEconomics` price the same
-  profile's loss at harvest (`pests.ts`, lines 820-847, 1234-1286).
+## Evidence
 
-## Gaps for an agent
+- `runtime-probed` (gray leaf spot profile, corn; `degreeDays 400`, canopy 0.65, inoculum 0):
+  `leafWetnessHours 0 → 0.000`, `8 → 0.054`, `16 → 0.271`, `24 → 0.325`.
+- `runtime-probed` (seed 1 corn season, days 105–295, accumulated GDD from `dailyWeather`):
+  max pressure **0.48**, mean **0.093**; **26** days above the 0.22 action threshold; **0** days above the 0.5 alert threshold; leaf-wetness ≥ 12 h on 28 of 191 days.
+- `source-verified`:
+  - `src/farmbench/engine/pests.ts#diseaseInfectionPressure` (line 1002):
+    `thermal (GDD / degreeDayThreshold) × clamp((LWH − 0.5·wetThreshold)/wetThreshold) × canopy × (0.6 + 0.4·inoculum)`, clamped 0..1.
+  - `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (line 2000): picks the crop's disease profile (`profileForCropState`), computes pressure at lines 2083–2104 using `stand.gddAccrued`, `CANOPY_SUSCEPTIBILITY_BY_STAGE`, rotation inoculum, and applies `×0.3` when `sprayControlRecently(..., 'disease')` (21 calendar days).
+  - `src/farmbench/engine/agronomy.ts`: `pestPressureComponents` (line 915) is now weather-aware (`pestWeatherInputFor(localWeather)` at 1696) and `fieldPestQuality` (line 1047) receives `diseaseFactor = greenhouseDiseaseSettlementFactor × (1 + 0.5·infectionPressure)` (line 1785). The same `infectionPressure` is merged into the profile-selection components (lines 1705, 1762).
+  - `src/farmbench/engine/agronomy.ts` persists `{ infectionPressure, leafWetnessHours }` to the stand at line 2013.
+- `source-verified` docs: `lat.md/precision-agronomy.md#Pest pressure` and `lat.md/weather.md#Daily weather` describe the wetness/GDD/inoculum model.
 
-- **Pressure is priced before it is published.** It enters the day's quality
-  factor before the stand telemetry is written (M1).
-- **Two pressure scales.** Profile selection uses a profile-agnostic call with
-  default thermal/wetness thresholds, while the quality that settles uses the
-  real profile and accumulated GDD (N6).
-- **Inoculum is a history-count proxy.** `min(1, prior same-crop records / 3)`
-  rather than a persisted pathogen load; a field with a prior infected crop
-  but no history rows reads zero inoculum (L3).
-- **Fungicide suppression is a flat `0.3`** independent of product efficacy,
-  dose, spray quality or resistance, while the harvest path uses the profile's
-  `treatmentEfficacy` (0.55-0.7). That is an uncalibrated constant worth
-  aligning when M1's projection is built.
-- **Zone stands never run this model at all** (N1).
+## What works
 
-## Verdict
+- Infection pressure is a real, weather-driven number: it responds strongly to leaf-wetness hours and accumulated degree-days, is stage-gated, and uses prior crop history as inoculum.
+- Pressure flows into settlement twice: through the daily `pestQuality` product (`1/(1+0.5p)`) and through `pestPressureComponents`/profile choice.
+- A recent completed fungicide cuts the computed pressure to 30% for 21 days.
+- The persisted value is published by `get_field_status`, `get_observation` (on the field), and `get_disease_risk`.
 
-**Functional for whole-field stands**: wetness hours really convert into
-bounded disease pressure and quality loss; zone stands and the timing of the
-readout are the gaps.
+## What is broken / missing for an agent
+
+1. **Stale pressure (High).** `agronomy.ts` only publishes `{ infectionPressure, leafWetnessHours }` when `infectionPressure > 0`, and `advanceCropStandTick` never clears those fields. A wet-day pressure therefore sticks indefinitely; a dry spell cannot zero it. This stale value is what `get_field_status`, `get_disease_risk` and (critically) the harvest branch in `crop-completion-harvest.ts` read.
+2. **The 0.5 observation alert is barely reachable.** In the seed 1 corn model the maximum was 0.48, so `crop:infection` (threshold 0.5) never fired. `get_disease_risk`'s hard-coded `treat` band is also 0.5.
+3. **No multi-day accumulation** in pressure beyond the growing-season GDD term; a single 16-hour wet day after enough GDD jumps from 0 to 0.27.
+4. **Inoculum is only history-derived** (crops in `fieldHistory`/3); a first-year field has zero inoculum, capping pressure at 0.6× the thermal/wetness product.
+
+## How to fix
+
+- `src/farmbench/engine/agronomy.ts` (≈2013): always include `infectionPressure` and `leafWetnessHours` in telemetry so the persisted fields track the tick (clearing to 0 on dry days).
+- `src/farmbench/engine/pests.ts#cropWeatherStress` / `observe-alerts.ts`: base the alert threshold on the profile's `actionThreshold` (e.g. 0.22 for gray leaf spot), not a global 0.5.
+- If the intent is continuous pressure, keep a short wetness lookback in `diseaseInfectionPressure` and price it in the settlement; otherwise document the single-day semantics.
+
+## Verdict for the stage
+
+**Works, but the persisted read is sticky.** The pressure model is live and well-connected; the telemetry clearing bug and the hard-coded 0.5 threshold are real agent-facing defects.

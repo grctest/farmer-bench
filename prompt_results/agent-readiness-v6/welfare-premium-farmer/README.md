@@ -1,40 +1,66 @@
-# Welfare-premium farmer — agent-readiness audit (v6 re-run)
+# Prompt: The welfare-premium farmer
+
+Audit report for `prompts/scenario-prompts/50-welfare-premium-farmer.md`.
+Re-derived from the current tree on 2026-12-29. Source-first: design docs under
+`lat.md/` were read first, then the registry and engine were traced from
+`TOOL_REGISTRY` downward.
+
+## Run record
+
+| Field | Value | Evidence |
+|---|---|---|
+| Fixed seed (intended) | `--seed 1` | recorded intent; no probe executed (see below) |
+| Ruleset | `realism_v1` (the only `RulesetId`) | `src/farmbench/engine/state/advanced-systems-state.ts#RulesetId` — source-verified |
+| Opening scenario | canonical `buildStartingState` (one field, one layer herd `H-001` 60 head, $100,000 cash, `layer-ration` L-002 2,000 kg, `straw-bedding` L-003 1,000 kg, diesel L-001, spare-parts L-004) | `src/farmbench/engine/scenario.ts#LIVESTOCK` (60 layers) — source-verified |
+| Active domains at opening | crops, finance, machinery, infrastructure, livestock (layer ×1), inventory, markets | `scenario.ts#buildStartingState` — source-verified |
+| Horizon | 365 days / 4 phases per day (`M/A/E/N`) = 1,460 ticks | `MONTH/PHASE` clock — source-verified |
+| Runtime probe | **not executed** — no operator authorization granted for a fixed-seed dispatcher probe | not re-probed |
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Partially functional** (source-only; runtime behaviour not re-probed).
 
-- **Technical support:** Partially functional. Every stage in the end-to-end loop has a live registry entry, a real handler, an engine mutation and a persisted-state path. The welfare index, premium multiplier, transport model, authoritative sale gate, processor floor and receivable settlement are all wired to persisted state and are not caller-forgeable. One High defect (a second, unguarded writer to the care ledger via standing duties), one Medium defect (an evasion fine dropped at the product-sale outlet), one Medium discoverability gap (two live sale verbs absent from the advertised action list) and one Low defect (mammal bedding staleness not scored in the dedicated bedding component) remain.
-- **Economic viability: Not verifiable.** No dispatcher probe was run (operator forbids tests and live model calls). Source arithmetic bounds the premium at +8% (`WELFARE_MAX_PREMIUM`) and confirms all care/housing/transport/disposal costs are real posted ledger entries, but source alone cannot prove a fixed-seed 365-day season turns a profit for this persona. No seed-1 or reference-year profitability is claimed.
+- **Technical support** — *partially functional*. The welfare tech tree is
+  wired end-to-end for the premium persona: welfare index → band → premium
+  multiplier and processor welfare floor all derive from one persisted score
+  (`herdWelfare`); care ledgers, housing capacity, stocking pressure, calving
+  dystocia, shearing, transport welfare, the authoritative sale gate and
+  receivable settlement all have live callers. Two material gaps remain: the
+  `cull_livestock` outlet ignores the welfare and procedure multipliers, and
+  the premium price band is modest (max ×1.075 at a reachable score of 98).
+- **Economic viability** — *not established*. No fixed-seed 365-day probe was
+  run. Source arithmetic bounds the persona's accessible uplift to
+  ≈ ×1.075 (welfare multiplier ceiling) × ×1.03 (procedure multiplier) = ×1.107
+  on live-head sales; processor listings additionally require score ≥ 50.
+  Seed-1 profitability is unverified.
 
-## Evidence basis (source-verified)
+## Report contents
 
-| Item | Value |
-|---|---|
-| Seed | 1 (example persona seed; **no runtime probe performed**) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig` line 233) |
-| Livestock detail | `individual` (same function, line 235) |
-| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState`: H-001, 60 layers, cash 10,000,000c, 2,000 kg `layer-ration` lot L-002, 1,000 kg `straw-bedding` lot L-003, water_system + barn structures, one 40-acre field |
-| Active domains | `livestock` active at opening (one herd); `markets`, `housing`, `labor`, `finance` available |
-| Horizon | 365 days, 4 phases/day (1,460 ticks), year boundary at day 365 |
-| Evidence classes used | **source-verified** (current source/docs), **committed-artifact** (dated CHANGELOG/lat.md), **historical** (prior-audit IDs in prompt). **runtime-probed: none.** |
+- [verification.md](verification.md) — method, evidence classes, symbol checks
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-orientation.md](01-orientation.md)
+- [02-care-ledgers.md](02-care-ledgers.md)
+- [03-housing-stocking.md](03-housing-stocking.md)
+- [04-husbandry.md](04-husbandry.md)
+- [05-transport.md](05-transport.md)
+- [06-premium-settlement.md](06-premium-settlement.md)
+- [07-profit.md](07-profit.md)
 
-## Report structure
+## Evidence classes used
 
-| Document | Contents |
-|---|---|
-| [01-orientation.md](01-orientation.md) | Stage 1 — `get_welfare_report`, `get_herd_status`, `manage_livestock action=inspect` |
-| [02-care-ledgers.md](02-care-ledgers.md) | Stage 2 — `husbandry_task`, `manage_workforce` roster/run_round/gaps, intervals, neglect, vaccine cold chain |
-| [03-housing-stocking.md](03-housing-stocking.md) | Stage 3 — `get_herd_guide`, housing, pasture, rotation, stocking density |
-| [04-husbandry.md](04-husbandry.md) | Stage 4 — breed, assist_birth, parturition, routine procedures, shearing |
-| [05-transport.md](05-transport.md) | Stage 5 — live sale, auction, cull, processor delivery transport parity |
-| [06-premium-settlement.md](06-premium-settlement.md) | Stage 6 — every sale outlet, welfare multiplier vs processor floor, cash vs receivable, gate parity |
-| [07-profit.md](07-profit.md) | Stage 7 — cost/premium reconciliation, repeatability, year boundary, NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings, exact file/symbol fixes, positive/negative regressions, "Resolved since prior audit" |
-| [verification.md](verification.md) | Claim labels, symbol coverage, what was and was not verified |
+Every material claim is labelled **source-verified**, **committed-artifact**,
+**runtime-probed**, or **historical**. This pass made no `runtime-probed`
+claims and used no committed artifacts for current status; every status claim
+below is `source-verified`.
 
-## Reading rules
+## Stage verdicts at a glance
 
-- A helper/constant/notice with no live caller is not an implemented loop. Where that occurs (for example `MANAGE_LIVESTOCK_ACTIONS`) it is recorded as such.
-- A source-only audit can establish a defect or an impossibility; it cannot establish runtime success. All dispatcher-dependent claims are therefore marked **source-verified (static)** and not **runtime-probed**.
-- Committed artifacts (CHANGELOG entries, `lat.md` docs, golden/reference baselines) are dated evidence, not proof today's source behaves identically.
+| Stage | Verdict | Main gap |
+|---|---|---|
+| 1 Orientation | Partially functional | premium band arithmetic ceiling ×1.075; `farmMeetsWelfareStandard` gates only certification |
+| 2 Care ledgers | Functional (source) | `husbandry_task shear` swallows `ALREADY_SHEARED` (Low) |
+| 3 Housing & stocking | Functional (source) | stale mammalian bedding not scored (WP-08, Low) |
+| 4 Husbandry | Functional (source) | `pen_cleaning` double health credit (Low) |
+| 5 Transport | Partially functional | caller-attested `transport`/`transportHours` on live sale + auction |
+| 6 Premium settlement | Partially functional | `cull_livestock` welfare-blind; procedure multiplier not at every outlet |
+| 7 Profit | Partially functional | no runtime season probe; welfare ceiling modest |

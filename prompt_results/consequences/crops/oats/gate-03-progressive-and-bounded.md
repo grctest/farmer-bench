@@ -1,96 +1,46 @@
-# Gate 3 — Progressive and bounded (oats)
+# Gate 3 — Progressive and bounded
 
-**Gate requirement:** stand, disease, moisture and spoilage losses worsen with
-exposure under clamps and integer settlement.
+Verdict: **Functional.** Stand, moisture, shatter, mould and grade losses worsen
+with exposure inside published clamps and integer settlement; cooling/drying
+reduces them monotonically.
 
-Identity: default audit identity. Runtime not re-probed.
+Run identity: seed `1`, ruleset `standard`, canonical opening (`F-001`, 40 ac,
+two zones), observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon
+(730-day rollover in gate 5). Evidence `source-verified`; catalog
+`committed-artifact`.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Chain |
 |---|---|
-| Public tool/action and schema | `end_phase`/`end_day` (clock), `manage_storage`, `harvest_field`, `spray_field` |
-| Registration and availability predicate | Clock tools in `clockToolEntries`; storage in `M/A/E`; harvest phase `*` `[source-verified]` |
-| Handler | Agronomy per-tick pass; market Night pass; storage actions `[source-verified]` |
-| Engine mutation | `advanceStandDayWithClimate`, `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `ageStoredGrainGradesNight`, `applyCoStoredRiskIndexesNight` `[source-verified: src/farmbench/engine/agronomy.ts;
-  src/farmbench/engine/market-system.ts:526-755]` |
-| Scheduler/Night caller | `createMarketSystem` Night branch; agronomy system every phase `[source-verified]` |
-| Persisted state | `CropStand.cumulativeQuality`, `qualityHistory`, `wetHoldingHours`, lot `quantity/valueCents/grade`, `storageQuality.storageLossPct`, `coStoredMateRiskIndexes` `[source-verified]` |
-| Observation/alert | `WET_HOLDING_LIMIT`, `SILO_HEATING`, standing shatter, storage status mycotoxin readout (Gate 6) |
-| Recovery action | Dry, aerate, isolate, sell (Gate 7) |
-| Buyer/disposal gate | Severe-moisture gate, sample cap (Gate 8) |
-| Ledger/NAV settlement | Night `losses`/`inventory` postings for storage and heating; lot quantity/value updated in place `[source-verified: src/farmbench/engine/market-system.ts:756-775]` |
-| Evidence class | source-verified |
+| Public tool/action and schema | `advance_one_day` / phase ticks (Night), `harvest_field`, `manage_storage` (aerate/dry_batch/prep_bin), `store_grain`, `spray_field`. |
+| Registration and availability predicate | `advance_one_day` `*`; `store_grain`/`manage_storage` `M/A/E`; Night pass always runs in `market-system.ts`. |
+| Handler | `applyHarvestCompletion`; `manageStorage` actions; `createMarketSystem` Night block. |
+| Engine mutation | `standingShatterPct` / `shatterLossFactor` accrue on the stand; `estimateFieldHarvestMoisturePct` rewets/dries; `moistureCoupledHarvestLossPct` adds delay loss; `grainNightShrinkLoss` (with `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER = 1.25` for oats), `siloHeatingRisk`, `binMixingSpoilageShare`, `binSpoilageLossBu`; `mycotoxinRiskIndex` (oats coefficient ≈ 0.0361); `grainGradeAfterStorageDays` (1.5× for `storage_sensitive`); `effectiveGradeForLot` caps at `sample` at index ≥ 50. |
+| Scheduler / Night caller | `runTick` → `markets` Night block (`market-system.ts`): `advanceWetHoldingClocks` → `grainNightShrinkLoss` → heating loss → grade aging. |
+| Persisted state | `cropStand.shatterPct`, `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `grainTemperatureC`, `storageQuality`, lot `grade`, `quantity`, `valueCents`, `mycotoxinRiskIndex`/readout. |
+| Observation / alert | `crop:standing_shatter` (≥5%), `WET_HOLDING_LIMIT` notice, `storageAerationAlerts`, `get_storage_status` risk readout (`mycotoxinRiskIndex`, `siloHeatingRisk`, `nextDaySpoilagePct`). |
+| Recovery action | `manage_storage action=aerate` (`aerationEquilibriumMoisturePct`, fan cost), `action=dry_batch` (drying cost + shrink), `prep_bin` (cuts spoilage), `harvest_field` before shatter. |
+| Buyer / disposal gate | `effectiveGradeForLot` → `settledLotPriceCents` (gate 8). |
+| Ledger / NAV settlement | Night shrink posts the `storage`/`inventory` adjustment (see `grainNightShrinkLoss` + market-system leakage path); drying/aeration post `utilities`/`cash`/`drying`. |
+| Exact source symbol | `timing-curves.ts#shatterLossFactor`, `#standingShatterPct`; `harvest-moisture.ts#moistureCoupledHarvestLossPct`; `drying.ts#grainNightShrinkLoss`, `#mycotoxinRiskIndex`, `#aerationEquilibriumMoisturePct`; `storage-logistics.ts#advanceWetHoldingClocks`, `#siloHeatingRisk`, `#binMixingSpoilageShare`, `#binSpoilageLossBu`; `crop-quality.ts#grainGradeAfterStorageDays`. |
+| Evidence class | `source-verified`. |
 
-## Progressive mechanisms
+## Boundedness proof
 
-- **Stand and yield compound daily.** `cumulativeQuality` is a geometric
-  product of daily quality channels, so one failed channel drags the stand
-  toward zero instead of being averaged away
-  `[source-verified: lat.md/crops.md:48;
-  src/farmbench/engine/phenology.ts#dailyQualityProduct]`.
-- **Water deficit is stage-weighted.** Oats maps to the `small_grain` Ky group
-  (overall 1.0, boot/anthesis 1.3), so a deficit at boot costs 1.3 × the ET
-  shortfall `[source-verified: src/farmbench/engine/yield.ts:200-221, :240-250,
-  :252-295, :311-328]`.
-- **Wet holding is hourly and exponential.** Wet-bin spoilage is
-  `qty × (1 − (1 − 0.001)^hours) × prep`; each Night settles at most 24 h of it,
-  so a lot held 5 days loses roughly 11% of its bushels before the limit
-  notice, and more after it `[source-verified:
-  src/farmbench/engine/drying.ts:530-557, :636-640, :671-681;
-  src/farmbench/engine/market-system.ts:526-547]`.
-- **Oats is storage-sensitive.** Its catalog flag multiplies Night shrink by
-  1.25 and ages its grade 1.5× faster (US No. 1 → No. 2 at 40 effective days,
-  No. 3 at 80, sample at 160)
-  `[source-verified: src/farmbench/engine/drying.ts:618, :726-757;
-  src/farmbench/engine/crop-quality.ts:2838-2878;
-  src/farmbench/catalog/crops.ts:256-272]`.
-- **Mould risk rises with moisture, warmth and hours.** The mycotoxin index is
-  `wetness × warmth × hours × coefficient`; oats' coefficient is
-  `0.02 × (15/13) × (50/32) ≈ 0.0361` versus corn's 0.02
-  `[source-verified: src/farmbench/engine/drying.ts:1236-1321, :1330-1374]`.
-- **Grade and shatter worsen while standing.** Delayed harvest adds shatter
-  loss through the calibrated curve and moisture-coupled loss (0.4 points per
-  point above safe moisture, 0.3 per delayed day)
-  `[source-verified: src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct;
-  src/farmbench/engine/crop-completion-harvest.ts:804-829]`.
+- **Shatter:** `shatterLossFactor` returns `max(0, 1 − daysDelayed × (0.004 + dryness × 0.01))` — monotone in delay and dryness, clamped at 0.
+- **Wet bin:** `wetBinSpoilageBu` compounds hourly but clamps at total quantity; `advanceWetHoldingClocks` raises one `WET_HOLDING_LIMIT` notice per lot at the 120–168 h catalog window; `clearWetClockIfDry` clears the clock once moisture ≤ 13% (oats safe max).
+- **Mycotoxin:** `mycotoxinRiskIndex` is clamped to 0–100; oats coefficient `0.02 × (15/13) × (50/32) ≈ 0.0361` (moisture factor 1.1538, test-weight factor 1.5625); a lot is capped to `sample` at index ≥ `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50`.
+- **Grade aging:** `grainGradeAfterStorageDays` (1.5× days for `storage_sensitive`) steps `US No. 1 → US No. 2 (≥60 d) → US No. 3 (≥120 d) → sample (≥240 d)`; it never upgrades.
+- **Integer settlement:** `harvestToInventory` rounds quantity to a safe integer; `binSpoilageLossBu` returns a rounded integer.
+- **Bounded recovery:** drying shrink is `quantity × (100 − m0)/(100 − m1)` (dry-matter preserving, monotone); aeration moves monotonically toward equilibrium and refuses rewetting.
+- **Clamps:** `SHATTER`/`moisture`/`mycotoxin` all have explicit min/max guards in source.
 
-## Bounds (no unbounded loss)
+## Coverage caveats
 
-- Wet-bin spoilage cannot exceed the lot quantity; mixing share is capped at
-  0.25; prep multiplier is asserted into `[0,3]`
-  `[source-verified: src/farmbench/engine/drying.ts:550-556, :1526-1531;
-  src/farmbench/engine/storage-logistics.ts:1226-1262]`.
-- Persisted storage loss is capped at 0.95 and drops zero-quantity lots
-  `[source-verified: src/farmbench/engine/crop-quality.ts:1510-1517;
-  src/farmbench/engine/market-system.ts:722-736]`.
-- Mycotoxin index is clamped to 0..100; co-storage uplift is capped at 25
-  points `[source-verified: src/farmbench/engine/drying.ts:1357-1366, :1481-1552]`.
-- Combine rotor loss is capped at 25%, cracked grain at 0.5, and the header
-  mismatch at 18% loss + 5% dockage
-  `[source-verified: src/farmbench/engine/harvest.ts:404-411, :436-467]`.
-- Integer settlement is explicit: harvested bushels are `Math.round(...)`,
-  Night shrink is `Math.round(...)`, so a loss below half a bushel settles as
-  zero that night rather than carrying hidden fractions
-  `[source-verified: src/farmbench/engine/crop-completion-harvest.ts:1421-1431;
-  src/farmbench/engine/drying.ts:753-756]`.
-
-## Oats-specific checks
-
-- At 2.5 bu/ac × 32 lb/bu the seed population is 1.24 M seeds/ac and the
-  final-stand target 1.054 M; the replant trigger fires below 1.054 M emerged
-  plants/ac before day 130 `[source-verified:
-  src/farmbench/engine/timing-curves.ts:497-503]`.
-- Oats' 12–13% safe-storage ceiling is the tightest of the audited grains; a
-  16% wet lot held warm crosses the sample-grade mycotoxin threshold in about
-  70 h at 20 °C (`2 × 10 × 70 × 0.0361 ≈ 50`), whereas corn at 16% would need
-  about 125 h `[source-derived arithmetic from
-  src/farmbench/engine/drying.ts:1330-1374; committed-artifact:
-  src/farmbench/catalog/data/grain-handling.json]`. This is an estimate, not a
-  runtime result.
-
-## Verdict
-
-**Pass.** Losses are progressive with exposure and bounded at every step; oats'
-storage-sensitive flag and low test weight make the mould curve steeper than
-the reference corn profile.
+- `storage_sensitive` 1.25× spoilage and 1.5× grade aging were verified in
+  source and wired to `isStorageSensitiveCrop(lot.productId)` in
+  `market-system.ts`; not runtime-probed.
+- `grainGradeAfterDrying`'s safe-band US No. 1 reachability is mis-wired for
+  oats (F4).

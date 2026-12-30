@@ -1,79 +1,84 @@
-# Codes, classification and recoverability
+# Specific codes, no half-applied mutation, and recoverability
 
-## Canonicalisation at the envelope
+## Requirement
 
-`src/farmbench/tools/tool-codes.ts` keeps a legacy → canonical alias table
-(`tool-codes.ts:60-69`):
+- The rejection must **name the guard**, not a generic `NOT_FOUND`.
+- The rejected call must leave **state and ledger unchanged**.
+- After the rejection a **valid call must still succeed in the next round**.
 
-| Legacy code the boundary still constructs | Published code |
-| --- | --- |
-| `UNKNOWN_TOOL` | `NOT_FOUND` |
-| `UNKNOWN_ID` | `NOT_FOUND` |
-| `UNKNOWN_ACTION` | `VALIDATION_ERROR` |
-| `INSUFFICIENT_FUNDS` | `INSUFFICIENT_CASH` |
-| `TOOL_NOT_AVAILABLE` | `PHASE_NOT_ALLOWED` |
+## Specific code: FAIL
 
-`dispatcher.ts#envelope` (`dispatcher.ts:707-753`) runs every code through
-`canonicalToolCode` (`tool-codes.ts:980-985`) and publishes the canonical value
-via `requireToolResultCode`. When the canonical code differs and the payload is
-an object, it adds `rawCode` to the data (`dispatcher.ts:719-722`). That is why
-the probe saw `NOT_FOUND` with `data.rawCode = 'UNKNOWN_TOOL'`.
+`envelope()` (`src/farmbench/runner/dispatcher.ts:723`) runs every code through
+`canonicalToolCode()` before returning it:
 
-Meanwhile `BOUNDARY_RESULT_CODES` still lists both `UNKNOWN_TOOL` and
-`TOOL_NOT_AVAILABLE` (`tool-codes.ts:72-88`) as "codes the dispatcher itself can
-return", even though no envelope can publish them. `isKnownToolCode` accepts
-them, so the taxonomy is internally consistent but the published surface is
-narrower than the declared one.
+```ts
+const canonical = canonicalToolCode(code);
+...
+code: requireToolResultCode(canonical),
+```
 
-## Downstream consumer affected
+and `canonicalToolCode()` (`src/farmbench/tools/tool-codes.ts:1053`) applies
+`LEGACY_TOOL_CODE_ALIASES` (`src/farmbench/tools/tool-codes.ts:63-71`):
 
-`src/farmbench/validity/exploits.ts#runExecutedExploitSuite` skips steps by
-checking `envelope.code === 'UNKNOWN_TOOL' || envelope.code === 'HARNESS_ERROR'`
-(`exploits.ts:786-791`). The first comparison is now unreachable: an
-unregistered tool publishes `NOT_FOUND`. The step is counted in
-`resolvedCalls` (`792`) instead of being skipped, so `executed =
-resolvedCalls === probe.steps.length && mutatingCalls > 0` (`798-799`) can be
-true for a probe that never actually resolved one of its steps. `HARNESS_ERROR`
-is not aliased, so that half still works.
+```ts
+UNKNOWN_TOOL: 'NOT_FOUND',
+TOOL_NOT_AVAILABLE: 'PHASE_NOT_ALLOWED',
+```
 
-## Failure classification
+Observed (seed 1):
 
-`src/farmbench/runner/failure-classification.ts` is independent of tool-result
-codes:
+| Guard the core emitted | Returned `code` | Preserved in `data.rawCode` |
+|---|---|---|
+| `UNKNOWN_TOOL` (Night collision) | `NOT_FOUND` | yes |
+| `TOOL_NOT_AVAILABLE` (morning, no livestock, `manage_livestock`) | `PHASE_NOT_ALLOWED` | yes |
+| `ROUND_BUDGET_EXHAUSTED` | `ROUND_BUDGET_EXHAUSTED` (unaltered) | n/a |
+| `BANKRUPT` | `BANKRUPT` (unaltered) | n/a |
+| `LIMIT_REACHED` (3-strike unknown) | `LIMIT_REACHED` | n/a |
 
-- `classifyFailure` (`failure-classification.ts:48-66`) applies
-  harness → interrupted → provider → agent → prompt mismatch →
-  malformed-and-empty → no-action → closed-with-rounds-remaining →
-  `agent_failure`.
-- `NO_ACTION_POLICY = 'passive_completed'` (`:33`) treats an empty but
-  well-formed reply as passive completion.
-- `classifyProviderFailure` and `failureClassForAttempt` are aliases of
-  `classifyFailure` (`:188-190`), not separate policies.
-- `providerAttribution` (`:72-175`) maps provider codes to attribution;
-  `CONTEXT_OVERFLOW` is attributed to the agent, `NOT_CONFIGURED` to the
-  harness, the rest to the provider.
+The guard name is therefore demoted to a diagnostic field while the primary `code`
+is the generic canonical value — exactly what the prompt says must not happen.
+It also breaks the existing tests:
 
-A tool rejection such as `NOT_FOUND` is a boundary result, not a provider
-failure class; it does not by itself end the day.
+- `tests/unit/zz-todo-v3-contracts.test.ts:903-904` expects `UNKNOWN_TOOL`; receives `NOT_FOUND`.
+- `tests/unit/runner/dispatcher-tool-matrix.test.ts:144,147` expects `UNKNOWN_TOOL`; receives `NOT_FOUND`.
+- `tests/unit/runner/dispatcher-tool-matrix.test.ts:169` expects `TOOL_NOT_AVAILABLE`; receives `PHASE_NOT_ALLOWED`.
 
-## Three-strike lock and idempotency
+## No half-applied mutation
 
-- The failure key is `name:canonicalHash(args)` (`dispatcher.ts:1139-1145`), so
-  object key insertion order cannot evade the lock.
-- Before a call, a count of 2 returns `LIMIT_REACHED` with
-  `lockedUntilPhase: 'next phase'` (`dispatcher.ts:1328-1344`); the unknown-tool
-  branch has the same pre-check (`1149-1166`). After a failed call the count is
-  incremented (`1699-1704`).
-- On the single-call path the final envelope is cached regardless of success
-  (`dispatcher.ts:1069`), and a call-id key excludes the round
-  (`dispatcher.ts:921-940`: `content:<callId>:<digest>`). Replaying the same
-  failing call id in the same phase returns the cached rejection without
-  incrementing the strike count or charging a round. `invokeBatch` caches only
-  successful envelopes (`dispatcher.ts:1855`).
+Collision seam (Night, bankrupt `insolventDays=3`, `roundsUsed=10`, unknown tool):
 
-## Recoverability probe
+- `stateHash` identical before/after on both paths (`stateHashUnchanged: true`).
+- `assertLedgerBalanced` passes and the serialized ledger is identical.
+- `assertStateInvariants` passes before and after (`src/farmbench/engine/state/invariants.ts:256`).
+- `scoreFarmRun` is byte-identical: `outcome: bankrupt`, terminal NAV `17,398,468` cents before and after.
+- The only mutations are session-level bookkeeping: `roundsUsed` +1, `failureCounts` +1, and one transcript entry on the dispatcher path.
 
-A Night bankrupt session rejected `definitely_not_a_tool` with `NOT_FOUND`,
-then `get_observation` succeeded (`OK`) (`runtime-probed`). Bankrupt runs keep
-`reflect` and read-only tools callable (`invoke-guards.ts:17-24`), and a phase
-transition clears the strike/lock/idempotency state.
+Caveat (see F2): for a **solvent** phase at `roundsUsed = maxRounds`, the dispatcher
+path *does* mutate state by auto-advancing the phase after the rejected call. The
+Night-collision fixture is immune only because bankruptcy freezes the clock.
+
+Also note the fixture pitfall: a hand-built `defaultedLoanId` with no matching
+`finance.termLoans` entry passes `createSession` but throws
+`TypeError: defaulted loan must remain in finance state` from `assertStateInvariants`
+inside `endPhase`. Using `insolventDays >= 3` yields a valid `bankrupt` state
+(`bankruptcyReason` → `'insolvent'`) and passes invariants.
+
+## Session recoverability: PASS
+
+| Scenario | Probe | Result |
+|---|---|---|
+| Post-collision valid read (bankrupt, Night) | `get_fields` after unknown-tool rejection | `ok: true`, `code: OK`, state unchanged |
+| 3-strike lock then next phase | unknown tool ×3 → `LIMIT_REACHED` with `lockedUntilPhase: next phase`, `clearingPhase: morning`, `expectedRecoveryTick: 4` | after `end_phase`/morning, a valid call succeeded (`H-valid-next`: `get_fields` `OK`) |
+| Budget-exhausted solvent session recovery | `end_phase` after rejection | `OK`, advance to afternoon, `roundsUsed` reset to 0, then `get_fields` `OK` |
+
+Limitations (by design, not bugs): after bankruptcy, all non-read mutations
+(including `end_phase`) are rejected with `BANKRUPT` and the clock is frozen
+(`isTerminatedCallBlocked`, `src/farmbench/runner/invoke-guards.ts:16`); only
+`reflect` and `get_*` reads stay callable. So a bankrupt Night session can recover
+for reads but can never leave Night.
+
+## Summary
+
+- Specific code: **FAIL** (F1) — guard names canonicalized to `NOT_FOUND` / `PHASE_NOT_ALLOWED`.
+- Half-applied mutation: **PASS for the Night collision**, **FAIL for solvent budget-exhausted rejection** (F2).
+- Recoverability: **PASS** for the allowed call class.

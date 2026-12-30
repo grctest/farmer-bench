@@ -1,72 +1,62 @@
 # Stage 4 — Stage consequence
 
-**Question.** Does a chill-reduced population change stand quality and eventual grade through the
-planting settlement path?
+## Scope
 
-**Intended behavior (docs).** `lat.md/crops.md#Yield and harvest` says yield potential is reduced by
-water, nitrogen, heat, frost, lodging and pests and that harvest settlement derives biological yield
-from `yieldPotentialPerAcre × cumulativeQuality`. `lat.md/crops.md#Planting timing and weather losses`
-says cold seedbeds reduce predicted germination. `lat.md/crops.md#Greenhouse climate and IPM` says
-whole-field settlement applies reduced health to stand population and zoned settlement carries the
-same effects in work-order data.
+Does a chill-reduced population change stand quality and eventual grade through the planting settlement path?
 
-## What works (source-verified)
+## What the code intends (and where it reaches)
 
-- **Whole-field path: cold → population → yield potential.** In
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`:
-  - line 942–945 reads `transplantHealthFactor = (field.transplantHealthPct ?? 100) / 100`;
-  - line 950–954 multiplies it into `planterPopulationFactor`;
-  - line 1015–1019 passes `field.establishmentBonusPct ?? field.transplantBonusPct` as the prior
-    establishment bonus into `src/farmbench/engine/yield.ts#establishmentBonusPct`;
-  - line 1051–1072 feeds `populationFactor` and `(1 + establishmentBonus)` into
-    `src/farmbench/engine/yield.ts#yieldPotential`;
-  - line 1133 persists `populationFactor: planterPopulationFactor` on the stand;
-  - line 1226–1248 consumes the one-shot field markers.
-- **Zoned path carries the same population effect.**
-  `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (lines 837–849) reads
-  `transplantHealthFactor` from `effectData` (stamped by `plant_transplants`) and multiplies it into
-  `populationFactor`, which reaches `plantZone`/`replantZone` (lines 900/952).
-- **Yield potential is multiplicative and direct.**
-  `src/farmbench/engine/yield.ts#yieldPotential` (lines 18–26) is
-  `catalogMaxYield × soilClassMultiplier × plantingFitness × seedQuality × populationFactor`. A 10%
-  cold population haircut is a 10% yield haircut before daily stress.
-- **Stand value and NAV follow.** `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`
-  (lines 42–67) prices `yieldPotentialPerAcre × cumulativeQuality × progress × acres × netPrice`;
-  `src/farmbench/engine/scoring.ts#computeNav` folds that into `growingCrops` via `assembleNav`
-  (lines 886–971) and `#computeDetailedNav` (lines 1464–1501), with the published 0.85 forced
-  haircut. Harvest yield is the same potential folded by daily quality.
-- **`computeNav` itself is not a transplant writer.** The prompt's
-  `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` is the till/residue/chemistry
-  completion handler; transplant population is applied at *planting* completion
-  (`crop-completion.ts#applyPlantCompletion` / `crop-zone-commit.ts#applyZoneDECommit`) and valued by
-  `crop-valuation.ts`, not in `applyFieldOperationCompletion`. No duplicate population path exists.
+The intended chain is real in the source:
 
-## What is broken or missing for an AI agent
+1. `useTransplantBatch` stores `transplantHealthPct` (or writes `transplantHealthFactor` into zoned order effect data) and `transplantBonusPct`.
+2. `applyPlantCompletion` (whole field) multiplies `planterPopulationFactor` by `transplantHealthFactor` and feeds `yieldPotential` via `populationFactor`; `applyZoneDECommit` does the same for zones.
+3. `plantingSeedbedFactor`/`establishmentBonusPct` multiply `yieldPotentialPerAcre` by `(1 + establishmentBonus)`; the whole-field and zoned paths both fold the bonus into seed quality (zoned) or the yield potential (whole field).
+4. `yield.ts#yieldPotential` multiplies `catalogMaxYield × soilClass × plantingFitness × seedQuality × populationFactor`; `harvestedYield` carries it into the lot; `crop-valuation.ts#growingCropValueCents` feeds `scoring.ts#computeNav`.
+5. `grainTestWeightBand(cropId, cumulativeQuality)` and `harvestGrade` derive test weight/grade; the bonus leg enters `cumulativeQuality`, while population enters yield directly.
 
-- **Zoned bonus is 100× short (F1).** `crop-zone-commit.ts:857` applies the fractional marker as a
-  percentage, so the establishment *bonus* leg is effectively absent on default zoned fields; only
-  the population leg survives. Whole-field and zoned settlements therefore price the same hand-off
-  differently.
-- **Grade and stand quality do not move with chill (F8).** Cold changes `populationFactor` and
-  `yieldPotentialPerAcre`, but not the stand's `cumulativeQuality`, `seedQuality` or the harvest
-  grade path (`src/farmbench/engine/harvest.ts#harvestGrade`,
-  `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`, which read moisture/test weight/damage
-  history). A thin, chilled stand still grades the same as a full, warm one; the stage-4 expectation
-  of "quality and eventual grade" is only half met.
-- **Field-status readout can misattribute the credit.**
-  `src/farmbench/engine/observe-views.ts#populationBonusSplitReadout` (lines 778–795) shows
-  `field.establishmentBonusPct ?? field.transplantBonusPct` as "a separate persisted credit" with an
-  enabling tool of `raise_transplants`; after zoned planting the field markers are cleared and the
-  credit lives only in the stand's yield potential, so the agent cannot reconcile the readout with
-  the zoned settlement.
+`crop-operations.ts#applyFieldOperationCompletion` is **not** the planting settlement path: it returns early for non-tillage operations. The live path is `crop-completion.ts#applyPlantCompletion` and `crop-zone-commit.ts#applyZoneDECommit`.
 
-## How to fix
+## What is broken: the settlement never happens
 
-- Fix the zoned unit mismatch first (Stage 3 / F1); then add a whole-field↔zoned parity check that a
-  given batch health and night factor produce the same `yieldPotentialPerAcre` per acre.
-- If grade should respond to a thinned stand, add a bounded thin-stand quality leg in
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` that persists on `CropStand` and is
-  read by `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`; otherwise disclose on the
-  field card that chill is population-only and leaves grade unchanged.
-- Update `#populationBonusSplitReadout` to read the stand's folded establishment contribution when
-  field markers have been consumed.
+Both runtime paths throw before any stand exists (`probes/probe-settlement-blocker.seed1.out`):
+
+- **Default zoned field (F-001, 40 acres / 2 × 20-acre zones):** the active transplant order has `populationFactor: 0.0047619` and `transplantHealthFactor: 0.9`. The first `end_phase` after hand-off throws:
+  `zone commit failed for order WO-001 zone Z-01 (plant): VALIDATION_ERROR: populationFactor must be within 0.2..1.5`.
+  `applyZoneDECommit` calls `plantZone` → `validateZonePlant` (`src/farmbench/engine/crop-zones.ts`) which enforces the 0.2..1.5 range on every zone planting.
+- **Standard whole-field clone (zones removed):** `applyCropWorkOrderCompletion` throws:
+  `planting work order WO-001 has inconsistent seed data`.
+  `applyPlantCompletion` computes `expectedPopulationFactor = seedUnits / (seedRate.quantity * order.acres)`; for a transplant order `seedUnits` is set to the full seed rate (`4,200,000`) while `effectData.populationFactor` is the cell ratio (`0.0047619`), so the equality check fails by construction.
+
+Consequences:
+
+- No `CropStand` is created, so no population, seed quality, yield potential or grade reaches harvest or NAV.
+- Because `useTransplantBatch` already consumed the batch at hand-off and the field was never planted, the order's failure leaves the agent with a charged nursery batch and no stand.
+- The 20,000-cell cap plus the 0.2 zone floor makes the default field unusable even before the whole-field validation bug: the only crop that gets close (pumpkin) yields 0.19 on a 20-acre zone, and every other crop is well below.
+
+## Intended consequence (counterfactual arithmetic, not a settled run)
+
+`probe-profit-consequence.seed1.out` evaluates the same formula with the cold factor 0.9 and the same-day warm factor 1.0:
+
+| Metric (dry bean, 40 acres, 20k cells) | Cold hand-off | Warm night |
+|---|---:|---:|
+| `populationFactor` | 0.0042857 | 0.0047619 |
+| `seedQuality` (incl. bonus) | 0.505 | 0.510 |
+| `yieldPotentialPerAcre` | 3.6793 | 4.1286 |
+| Full-field potential value (cents) | 4,121 | 4,624 |
+| Test weight band (lb/bu) | 61.0 | 61.1 |
+
+- The relative yield-potential loss is **10.88%**. Population reduces yield directly; the bonus leg (1% cold vs 2% warm for dry bean) also feeds seed quality, but the change in test weight (0.1 lb/bu) is too small to change harvest grade at this point in the season.
+- In this codebase, harvest grade is driven by moisture/test weight and mature-crop stress, not by population directly; population's grade effect is indirect through `cumulativeQuality` (the bonus leg), while its main effect is on yield and therefore cash.
+
+## Evidence
+
+- `probes/probe-settlement-blocker.seed1.out`: both throws and their exact messages.
+- `probes/probe-profit-consequence.seed1.out`: intended cold/warm arithmetic; bonus rounding table.
+- Source: `src/farmbench/engine/crop-completion.ts` (`applyPlantCompletion`, `yieldPotentialPerAcre`), `src/farmbench/engine/crop-zone-commit.ts` (`applyZoneDECommit`), `src/farmbench/engine/crop-zones.ts` (`validateZonePlant`, `plantZone`), `src/farmbench/engine/yield.ts` (`yieldPotential`, `harvestedYield`), `src/farmbench/engine/crop-valuation.ts` (`growingCropValueCents`), `src/farmbench/engine/scoring.ts` (`computeNav`).
+
+## Fixes
+
+1. **Whole-field validation:** in `applyPlantCompletion`, when `effectData.transplantBatchSnapshot` is present, derive `expectedPopulationFactor` from `snapshot.cells / (seedRateSeedsPerAcre(crop) * order.acres)` (or compare against the snapshot cells) instead of `seedUnits / target`. Do not fail the seed-data check for a legitimately cell-scaled transplant order.
+2. **Zoned floor:** in `validateZonePlant`, allow the transplant-batch population factor through the 0.2..1.5 check (or apply the zone population response to a base factor and clamp separately) so a cell-scaled transplant can settle. Keep the normal seed-planting floor for non-transplant orders.
+3. **Batch sizing:** scale `MAX_TRANSPLANT_CELLS` by destination field/zone area, or define a transplant plant-population conversion rather than comparing plug cells 1:1 with seed-population units.
+4. Add a regression test that completes a transplant planting order in both the whole-field and zoned paths and asserts the resulting `CropStand.populationFactor` and `yieldPotentialPerAcre` reflect the chill factor.

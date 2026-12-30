@@ -1,29 +1,23 @@
-# Stage 7 — Growth and monitoring
+# Stage 07 — Growth and monitoring
 
-Verdict: **fully functional** (all gates pass). Evidence: source-verified.
-Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `get_field_status` (order 1.5, `observe`, phase `*`), `get_crop_guide` (7.5), `get_observation`, `scout_field`, `get_action_capacity`. |
-| Registration / availability | read entries phase `*`; no hidden prerequisite. |
-| Handler → engine mutation | read-only in this stage; stand advances in `agronomy.ts#createAgronomySystem` via `phenology.ts#createCropStand`, `#gddForDay`, `#stageForStandGdd`, `advanceCropStandTick` (live per-day authority; the prompt-named `advanceStandDayWithClimate` is test-only), `#dailyQualityProduct`, `#effectiveGddForDay`, `#photoperiodFactor`, `#solarGddModifier`. |
-| Scheduler / Night caller | `runTick` order: `agronomy` after `scheduler`; night blight pressure written in `agronomy.ts` lines 1541–1570. |
-| Persisted state / invariants | `stand.stage`, `gddAccrued`, `gddTarget`, `cumulativeQuality`, `qualityHistory`, `predictedFloweringDay`, `plantingFitness`; `dailyQualityProduct` folds stress into the persistent product. |
-| Observation / alert | field status publishes population/stand factors, water & N stress (with `waterStressKyDiagnostics`), blight pressure + `blightProtectantWindow`, flowering day, harvest readiness and enabling tools; stage alias for potato published in `get_crop_guide`. |
-| Ledger / NAV | `crop-valuation.ts#growingCropValueCents` marks the standing crop (`yieldPotential × cumulativeQuality × GDD progress`, 20 % harvest cost) with the 0.85 scoring haircut owned by `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`. |
+**Verdict: Partially functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| Stand advances day by day with climate | `phenology.ts#advanceCropStandTick`, `#gddForDay`, `#stageForStandGdd`, `#solarGddModifier`, `#VERNALIZATION_REQUIRED_CHILLING_HOURS` | source-verified | live; stage authorities are the renamed symbols noted in the prompt |
-| `dailyQualityProduct` is stage-gated and geometric | `phenology.ts#dailyQualityProduct`; `crops.md` (design) | source-verified | live |
-| Potato stages planted → emergence → vegetative → flowering → grain_fill → mature | `catalog/data/crops/potato.json` GDD basis `season`; `get_crop_guide#bulletin.stages`; potato alias note maps tuber initiation/bulking to vegetative/grain_fill and vine kill to mature | source-verified | live; machine-readable alias map is emitted only for canola/dry_bean/soybean/sunflower — potato gets prose only |
-| Blight pressure observable at field status | `observability.ts` lines 870–884 (`blightPressure`, `blightProtectantWindow`, `enablingTool: spray_field`), 1112 (`blightPressure`) | source-verified | live — a missing observation would have been a real finding; none found |
-| Population / water stress / N stress / flowering day published | `observability.ts` lines 713–718, 910–949; `waterStressKyDiagnostics` live per prompt notes | source-verified | live |
-| Next enabling tool disclosed | `get_field_status` emits `enablingTool` on alerts (e.g. `spray_field`, `harvest_field`, `sign_forward_contract`, `start_work_order` for plow) | source-verified | live |
+| Exposed | `get_field_status` / `get_observation` publish population fields (`targetPlantsPerAcre`, emerged population), `stage`, `gddAccrued`, `gddTarget`, `predictedFloweringDay`, `waterStressKy`/`etDeficit*`, frost-escape, hail/frost flags, `cureForecast`, `replantRecommended` and stone risk | `src/farmbench/engine/observe-views.ts:5351,5965-6060`; `src/farmbench/engine/observe.ts:6082-6100` | source-verified |
+| Executed | Stand creation and advance: `createCropStand` → `advanceCropStandTick` (live per-day, GDD gated by trafficable + thermal gate), `stageForStandGdd`, `photoperiodFactor`, `dailyQualityProduct` (geometric stress channel product) | `src/farmbench/engine/phenology.ts:446,654,751,882,1146`; `src/farmbench/engine/agronomy.ts` daily pass | source-verified |
+| Effective | Daily quality product consumes climate stress (blight quality `potatoBlightQuality`, N sufficiency, ET deficit, weed/pest, compaction/pH, rotation); cumulative quality drives harvest yield and the cure/grade curve. Stand advance is blocked on untrafficable/thermal-gated days | `src/farmbench/engine/agronomy.ts:1760-1800`; `src/farmbench/engine/phenology.ts#dailyQualityProduct:882` | source-verified |
+| Effective | `cureForecast` (`potatoFieldCureForecast`) is computed from persisted soil temp, days delayed, blight pressure (or 1−cumulativeQuality), cumulative quality and stone load, and publishes `predictedGrade` + `storability` before harvest | `src/farmbench/engine/crop-quality.ts#potatoFieldCureForecast:243`; `src/farmbench/engine/observe-views.ts:5371` | source-verified |
+| Observable | Spray-window alert fires only when in-window and pressure ≥ 0.3; the persisted per-field `blightPressure` is **not** published as a numeric field-status value; scouting (`scout_field`) can surface disease pressure and a treatment decision from observations | `src/farmbench/engine/pests.ts#cropSprayWindowAlert:1421`; `src/farmbench/tools/registry/info-economy.ts:810`; `src/farmbench/engine/observe-views.ts` | source-verified |
+| Effective | `field.cropQuality.blightPressure` is overwritten with the latest Night's pressure rather than kept as a season peak; cumulative quality nonetheless captures the season's blight via `potatoBlightQuality` | `src/farmbench/engine/agronomy.ts:1578,1596`; `src/farmbench/engine/crop-quality.ts:131` | source-verified |
 
-No open findings. Growth-stage publication is source-verified, not runtime-probed.
+## Trace notes
+
+- Stages for potato are the canonical ladder planted → emergence → vegetative → flowering → grain_fill (tuber bulking) → mature, at GDD fractions 0 / 0.15 / 0.5 / 0.7 / 0.95 (mature). "Predicted tuber bulking" is reachable via `stage` + `gddAccrued/gddTarget` + `predictedFloweringDay`, and `cureForecast` gives the lift-today grade forecast.
+- Missing observation: the numeric blight pressure the prompt explicitly names ("get_field_status publishes ... blight pressure") is not in the field record. An agent must wait for the ≥0.3 in-window alert or scout to see pressure. See F-06.
+
+## Relevant findings
+
+- F-06 (Medium): blight pressure not published in `get_field_status`; stored value is last-night, not peak.

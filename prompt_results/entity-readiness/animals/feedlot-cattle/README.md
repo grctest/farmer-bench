@@ -1,46 +1,75 @@
-# Feedlot (`feedlot`) - entity readiness audit
+# Feedlot cattle — individual-entity agentic readiness audit
 
-- Prompt: `prompts/plan-prompt/animals-04-feedlot-cattle.md`
-- Shared instruction file named by the spawn message (`/tmp/opencode/plan-prompt-instructions.md`) does not exist on this host; the prompt file above is self-contained and was followed directly.
-- Evidence basis: source-first against current code and non-test `lat.md/` docs. No `bun test`, no provider, no dispatcher probe was run. Nothing in this audit is **runtime-probed**.
-- Fixed persona for arithmetic only: seed string `farmbench`, ruleset `realism_v1`, opening state `buildStartingState(catalog)` at `standard` difficulty (10,000,000 cents cash), horizon 365 days / 1,460 ticks.
+Source-derived audit of the single `feedlot` animal ("Feedlot") against
+`prompts/plan-prompt/animals-04-feedlot-cattle.md`, re-derived from the current
+tree on 2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: substantial but incomplete.** Catalog identity, the 0-60 head cap, the pen tick, the grain+hay ration, phase gain factor, THI heat intake, the sale gate, carcass grading, manure storage/application, mortality settlement and NAV are all live at source. The advertised `beef_feedlot` alias is dead, the buy-side facility seam is write-only, the two carcass outlets price different weight bases, and pen condition is opt-in.
-- **Economic viability: not established.** At the catalog 210 cents/lb carcass anchor, source arithmetic puts a finished pen near break-even through `send_to_processing` and strongly profitable through `process_livestock` + `sell_product`; the two outlets disagree, so neither number can be trusted as the pen's economics. No seed was run.
+**Partially functional** — source-verified; runtime behaviour was not re-probed.
 
-## Stage index
+- **Technical support:** the acquisition, ration, disease/withdrawal, grading,
+  carcass-sale, manure, tick and invariant paths exist and are wired end to end.
+  The core finishing loop runs, but five material defects remain: the advertised
+  `beef_feedlot` alias does not resolve, the two carcass outlets settle on
+  disagreeing weight bases, the age-based phase clock never reaches `finisher`
+  (and penalises a caller who follows the documented sequence), pre-purchase
+  facility/pen disclosure is missing, and pen-condition (mud/frozen) only exists
+  once the optional predation seam is registered.
+- **Economic result:** not re-probed. Source arithmetic shows a fully-fed
+  60-head pen reaches 650 kg in ~162 days at 10 kg/head/day and FCR 6 (the 1.5
+  kg/day ceiling does not bind because the ration is feed-limited), but no
+  fixed-seed 365-day cash/NAV run was executed to establish profitability.
 
-| # | Document | Verdict |
+## Fixed parameters recorded for any future evidence
+
+| Parameter | Value |
+|---|---|
+| Seed | not re-probed (suggested probe seed `feedlot-audit-2026`) |
+| Ruleset / detail | `realism_v1` / `individual` (fixed in `resolveRunConfig`) |
+| Opening scenario | `standard` catalog bundle, no herd at day 1 |
+| Entity | `feedlot`, up to 60 head, 120000¢/head, 380 kg placement |
+| Horizon | 365 days (four phases × 365) |
+
+## Evidence classes used
+
+- **source-verified** — read directly from the current `src/`, `lat.md/` and
+  catalog data in this pass.
+- **committed-artifact** — committed test/report asserting behaviour (used only
+  to show what the suite expects, never as proof of today's runtime).
+- **runtime-probed** — none in this pass (no dispatcher probe was authorised).
+- **historical** — prior audit claims, not relied on for current status.
+
+## Report index
+
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-housing-siting.md](stage-02-housing-siting.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-thermal.md](stage-04-weather-thermal.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-sell-cull.md](stage-09-sell-cull.md)
+- [stage-10-manure.md](stage-10-manure.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Finding summary
+
+| Id | Severity | One-line |
 |---|---|---|
-| 1 | `stage-01-identity-acquisition.md` | partial - `beef_feedlot` alias advertised but unresolved |
-| 2 | `stage-02-housing-siting.md` | partial - facility bound at buy is write-only; no pre-commit brief |
-| 3 | `stage-03-ration-nutrition.md` | functional at source - grain+hay, silage substitute and grass-only grade cap are live |
-| 4 | `stage-04-weather-thermal.md` | partial - THI gain cut and heat alerts live; no heat water uplift |
-| 5 | `stage-05-health-biosecurity.md` | functional at source - treatment, withdrawal, disease, welfare and vet are live |
-| 6 | `stage-06-breeding-lifecycle.md` | partial - age-based phase bands mismatch a 180-day finish |
-| 7 | `stage-07-daily-chores.md` | partial - chores live, but pen cleaning does not clear the pen-condition penalty |
-| 8 | `stage-08-products-grading.md` | partial - state-derived grade live; carcass weight basis disagrees between outlets |
-| 9 | `stage-09-sell-cull.md` | partial - gate and grade pricing live; no feedlot late-sale window |
-| 10 | `stage-10-manure.md` | partial - pool, storage, application and MMP live; buy facility dead and handling wage swine-only |
-| 11 | `stage-11-death-disposal.md` | partial - mortality and deadstock gates live; disposal indemnity not re-probed |
-| 12 | `stage-12-profit-invariants.md` | not verifiable - no fixed-seed run; source arithmetic only |
+| FL-01 | High | `beef_feedlot` alias missing from `SPECIES_ID_ALIASES`; buy rejects it |
+| FL-02 | High | Carcass outlets disagree on weight basis (carcass-lb vs live-lb × 0.74) and readiness gate |
+| FL-03 | High | Age-based phase bands never reach `finisher` in a 180-day finish |
+| FL-04 | Medium | No pre-purchase facility/pen-condition/CFO disclosure; `facilityId` described as swine-only |
+| FL-05 | Medium | Pen-condition gain factor dormant until optional predation seam registered |
+| FL-06 | Low | `manage_livestock` description omits reachable `call_vet` and `processor_delivery` |
+| FL-07 | Low | `processorDeliveryAcceptance` defaults `grade` to `'A'` (not a beef grade) |
+| FL-08 | Low | No invariant tying `herd.head` to living individual rows |
+| FL-09 | Low | Prompt anchor drift: `callVetLivestock` lives in `engine/livestock/call-vet.ts` |
 
-## Findings at a glance
-
-See `findings-and-fixes.md` for evidence, exact fix and regression scenarios.
-
-| ID | Rank | One line |
-|---|---|---|
-| FB-F1 | High | `beef_feedlot` is advertised but rejected by both the provider schema and the alias map |
-| FB-F2 | High | `send_to_processing` dresses the carcass at 62%, `process_livestock` + `sell_product` prices live pounds at 210c/lb |
-| FB-F3 | Medium | `buy_livestock` facility choice is not in the provider schema and the stamped `herd.facilityId` has no reader |
-| FB-F4 | Medium | No pre-purchase facility/THI/pen-condition brief is returned before cash moves |
-| FB-F5 | Medium | Cattle phase bands are age-based; a 180-day finish from age 180 never reaches `finisher`, and a correct starter ration is penalized |
-| FB-F6 | Medium | Pen condition (mud/wet/frozen) only exists for herds opted into the predation seam; a default feedlot pen is always "clean" |
-| FB-F7 | Medium | `pen_cleaning` does not restore pen condition; only `manage_predation action:hygiene` does |
-| FB-F8 | Medium | The late-sale feed-waste flag is only produced for broilers, so a feedlot held past market never takes the shared late-sale haircut |
-| FB-F9 | Low | Heat stress cuts intake but never raises water demand; `HEAT_BANDS.heatDangerThi` has no consumer |
-| FB-F10 | Low | The published per-head manure handling wage is posted only for swine |
+No `prior/` or `probes/` directory existed in this folder; none was created or
+modified.

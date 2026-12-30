@@ -1,0 +1,15 @@
+TOOLS [{"name":"get_chain_audit","exposed":true},{"name":"record_chain_audit","exposed":true},{"name":"get_lifecycle_duties","exposed":true},{"name":"get_lot_provenance","exposed":true},{"name":"get_food_safety_status","exposed":true},{"name":"get_residue_status","exposed":true},{"name":"run_residue_test","exposed":true},{"name":"get_apiary_quality","exposed":true},{"name":"sell_product","exposed":true},{"name":"sell_spot","exposed":false},{"name":"deliver_to_coop","exposed":true},{"name":"trade_with_neighbour","exposed":true},{"name":"donate","exposed":true},{"name":"verify_field","exposed":true}]
+DUTIES 31 ["crop-season/soil-test","crop-season/plant","crop-season/fertilize","crop-season/spray","crop-season/harvest","crop-season/dry-store","crop-season/sell","dairy-day/milk","dairy-day/cool","dairy-day/health-withdrawal","dairy-day/sell-or-dump","apiary-season/inspect","apiary-season/treat","apiary-season/split-place","apiary-season/harvest-sell","livestock-herd/acquire","livestock-herd/housing","livestock-herd/feed-water","livestock-herd/health","livestock-herd/breed","livestock-herd/growth","livestock-herd/pasture","livestock-herd/manure","livestock-herd/market","livestock-herd/records","value-added/cleanout","value-added/label","value-added/traceability","value-added/withdrawal","value-added/sell","value-added/expired_disposal"]
+OBS_LOTS [{"lotId":"L-PROBE-TRACED-CORN","traceable":true,"provenanceLotId":"L-PROBE-TRACED-CORN","enablingTool":"sell_spot"}]
+OBS_CHAIN_BEFORE null
+LOT_PROVENANCE [{"id":"L-PROBE-TRACED-CORN","traceable":true,"provenanceLotId":"L-PROBE-TRACED-CORN","sourceLotId":"SL-PROBE-1"},{"id":"L-PROBE-UNTRACED-CORN","traceable":false,"provenanceLotId":"UNTRACEABLE","sourceLotId":null}]
+AUDIT_INITIAL {"summary":{"complete":0,"missing":31,"waived":0,"total":31},"traceable":false,"lastAuditDay":null}
+AUDIT_NO_EVIDENCE {"code":"OK","responseStatus":"complete","storedRecordStatus":"missing","recordsAfter":1}
+AUDIT_WITH_EVIDENCE {"code":"OK","responseStatus":"complete","storedRecordStatus":"complete"}
+AUDIT_AFTER_ONE {"summary":{"complete":1,"missing":30,"waived":0,"total":31},"traceable":false,"lastAuditDay":1}
+OBS_CHAIN_AFTER undefined
+AUDIT_VA_LABEL {"code":"OK","storedRecordStatus":"missing"}
+AUDIT_VALIDATION {"badDutyCode":"VALIDATION_ERROR","badEvidenceCode":"VALIDATION_ERROR"}
+LIFECYCLE_DUTIES {"chains":6,"duties":35,"plantStatus":"complete"}
+ENGINE_NOOP_EVIDENCE_TOOL {"before":2,"after":2,"sameState":true}
+OBS_CHAIN_UNBUDGETED {"complete":1,"missing":1,"waived":0,"outstanding":["label"],"enablingTool":"get_chain_audit"}

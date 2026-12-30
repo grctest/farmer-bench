@@ -1,38 +1,29 @@
-# Gate 7 — Recoverable at real cost (pumpkin)
+# Gate 7 — Recoverable at real cost
 
-Verdict: **Partially functional** (source-verified; not re-probed).
+Verdict: **Partially functional**.
 
-Replant and post-harvest sorting are real paid recoveries with bounded, once-only effects and residual damage. But "re-cool" is a free caller reading, no frost-salvage or re-hand-pick action exists, and the hand-harvest cost that recovery should carry can be skipped.
+Replanting, frost-override harvest, re-cooling, sorting and paid disposal are reachable and charge cash or carry residual damage. Free full-value restoration is not offered by those paths; however, `process_harvest_lot` can improve a rotted lot's price for the cost of wash-pack labour (a laundering recovery, F-01), and `hold_produce` re-cooling is cost-free (F-16).
 
 ## Trace tuple
 
-| Element | Record |
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` (replant), `terminate_crop`, `hold_produce` (re-record conditions), `process_harvest_lot`, `donate`, `sell_direct` (forced-sale disposal), `manage_harvest action=crew`, `settle_specialty_contract`. |
-| Registration/availability predicate | Phase-only; `terminate_crop` M/A/E, `hold_produce` M/A/E, `process_harvest_lot` via value-added/field-work group, `donate` M/A/E. |
-| Handler | Planting handler (replant guard), terminate handler, storage handlers, post-harvest line handler, community donation handler. |
-| Engine mutation | `engine/crop-completion.ts#applyPlantCompletion` replaces a failed stand; `engine/crop-quality.ts#advanceStoredCropQuality` keeps `storageLossPct` monotone; `engine/postharvest.ts#processHarvestLot` caps grade from loss/bruise/chill; `engine/food-safety.ts#disposeRefusedLot` posts the disposal once. |
-| Scheduler/Night caller | Scheduler completion; Night agronomy holding pass; Night post-harvest ageing (`advancePostharvestNight`). |
-| Persisted state | New stand after replant; lot `storageLossPct`, `chillingPct`, `gradedShelfLifeDays`, `gradedSpoiled`; `ledger`; `foodBankIntake`. |
-| Observation/alert | Replant advice (`get_replant_advice`), storage slice, post-harvest graded-life notices, donation standing. |
-| Recovery action | See cost table. |
-| Buyer/disposal gate | `gradedLotSaleGate` blocks expired graded lots; forced-sale disposal at `sell_direct`; donation intake cap. |
-| Ledger/NAV settlement | Seed and replant costs debit cash; post-harvest premium debits `inventory` and credits `other_income`; disposal debits `losses` and credits `cash` under a once key. |
-| Exact source symbols | `engine/timing-curves.ts#replantTriggered` (559-576), `#replantEconomics` (891-951); `tools/registry-work-order-planting.ts:841-885`; `engine/crop-quality.ts#protectClampLot` (2557-2582); `engine/postharvest.ts#processHarvestLot` (500-732), `#postharvestProduceGrade` (107-126); `engine/food-safety.ts#disposeRefusedLot` (739-800). |
-| Evidence class | source-verified |
+| Public tool/action and schema | `plant_field` (replant after `terminate_crop`), `harvest_field` with `frostOverride`, `hold_produce`, `process_harvest_lot`, `dispose_expired_finished_good`, `manage_harvest` custom crew. |
+| Handler | `createPlantingWorkOrder`; `harvestFrostOutcome`; `hold_produce`; `processHarvestLot`; `disposeRefusedLot` / refused-lot disposal. |
+| Engine mutation | Replant consumes seed and posts `seed`/`cash`; frost override prices `frostQualityRisk`; `processHarvestLot` charges labour + energy, trims `trimLossPct`, writes a `-GRADED` lot with a 7-day life; disposal posts `losses`/`cash`. |
+| Scheduler / Night caller | Replant is a plant order; `hold_produce` changes are consumed at the next Night pass. |
+| Persisted state | New `cropStand`; graded lot with `gradedAtYearIndex`/`gradedShelfLifeDays`; `storageQuality` re-stamped. |
+| Observation / alert | `get_postharvest_status` reports remaining capacity and graded-lot age; `get_storage_status` reports holding window. |
+| Recovery action | Replant, frost-override harvest, re-cool, sort, dispose. |
+| Buyer / disposal gate | Refused lot disposal is `LOT_DISPOSAL_COST_CENTS` (2,500c floor), capped 50,000c. |
+| Ledger / NAV settlement | Replant: `seed`/`cash`; process: `labor`+`energy`/`cash`; disposal: `losses`/`cash`. Graded lot value may exceed the raw rotted value until sale (F-01). |
+| Source symbols and evidence class | `engine/postharvest.ts#processHarvestLot`, `#postharvestProduceGrade`; `engine/food-safety.ts#refusedLotDisposal`, `#disposeRefusedLot`; `engine/crop-completion-harvest.ts`; `tools/registry/storage.ts#hold_produce` (source-verified). |
 
-## Recovery comparison
+## Boundedness
 
-| Recovery | Reachable | Cost (source) | Bounded once-only | Residual damage |
-|---|---|---|---|---|
-| Replant | Yes, only a failed/replant-recommended stand, before the day-155 trigger deadline | New seed + planting machine/labour; `replantEconomics` prices recovered yield against cost | The old stand is replaced; the abandoned season is sunk | Field history keeps the failed season; rotation/weed pressure remains |
-| Terminate | Yes, failed stand or cover crop only | Work-order labour/fuel | Stand record removed once | History marker remains |
-| Re-cool / correct holding | Yes (`hold_produce`) | **Zero cash and zero hours** | Next Night uses the new reading | `storageLossPct` and `chillingPct` floors never fall |
-| Sort/grade line | Yes (`process_harvest_lot`) | Capital line + $0.30/min labour + energy | One pass per lot (`ALREADY_GRADED`); 7-day graded life | Grade capped by persisted loss; premium not grade-gated (F-11) |
-| Donate | Yes for sound lots | No cash received; daily intake cap | Transfer id replay guard | Damaged book value written off |
-| Disposal | Only when the lot is blocked unsound; via `sell_direct` forced sale | `lotDisposalCostCents` = max(2,500 ¢, 5 ¢/unit) capped 50,000 ¢ | `refused-lot-disposal:<lotId>` once key | Lot removed |
-| Frost salvage | No dedicated action; only harvest with `frostOverride` | Normal harvest cost | Harvest completion is single-shot | Frost injury is already priced |
-| Re-hand-pick | No action exists | — | — | — |
-| Crew booking | Yes (`manage_harvest action=crew`) | max(45,000 ¢/day, 12,000 ¢/ac) | Per booking row, cap 8 | Bypassed by activation (F-02) |
+- **Replant:** seed and fuel are charged again; `plantingFitness` is priced from the new date; no refund of the failed stand.
+- **Process:** a second pass is refused (`ALREADY_GRADED`), so the shelf-life reset cannot compound; but the first pass can improve a rotted lot's grade (F-01).
+- **Re-cool:** records new settings; `storedYearIndex/storedDay` is not reset if already set, so re-warming cannot restore prior loss.
+- **Disposal:** once per lot (`refused-lot-disposal:<lotId>` key).
 
-No recovery restores full value: the lot's `storageLossPct` is monotone, the stand's `cumulativeQuality` is a product that cannot rise, and the specialty premium is the only positive adjustment.
+**Verdict: Partially functional.**

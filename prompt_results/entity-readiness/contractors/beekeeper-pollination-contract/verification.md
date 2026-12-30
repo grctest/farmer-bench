@@ -1,51 +1,101 @@
-# Verification - beekeeper pollination contract
+# Verification
 
-## Fixed audit parameters
-
-| Parameter | Value |
-|---|---|
-| Seed | `contractors-beekeeper-pollination-contract` (recorded for any future probe; no probe was run) |
-| Ruleset | `realism_v1` - the single shipped ruleset, zones and 1 m grid enabled (`src/farmbench/engine/run-config.ts:233`; `SPATIAL_DEFAULTS`) |
-| Opening scenario | `buildStartingState(catalog)` on the default home-place farm: day 1, year 0, one field, empty apiary, 10,000,000c cash, neighbours from the catalog (`src/farmbench/engine/scenario.ts:752-790`) |
-| Horizon | 365 days / 4 phases / 1,460 ticks |
-| Prompt file | `prompts/plan-prompt/contractors-16-beekeeper-pollination-contract.md` |
-
-No dispatcher probe was authorised, so this is a source-only audit. The one runtime evaluation performed was a pure schema export: `bun -e` importing `src/farmbench/tools/registry.ts#exportToolSchemas` and printing `manage_bees.inputSchema`. It invoked no tool, mutated no state and ran no test.
+Static re-derivation on 2026-12-28 against the current `src/` and `lat.md/` tree.
+No runtime probe, `bun test`, or full check chain was executed (per prompt).
 
 ## Evidence classes
 
-- **source-verified** - read from current source in this tree (authoritative).
-- **committed-artifact** - repo docs, catalog JSON, README/CHANGELOG or tests read as dated evidence; not proof that today's source behaves identically.
-- **runtime-probed** - actually executed. Only the pure schema export above; no dispatcher, test or model provider.
-- **historical** - the previous report folder or CHANGELOG narrative; cannot establish current status.
+- `source-verified` — used for every claim in this report.
+- `committed-artifact` — existing unit tests in `tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts` (BP-01..BP-13, BEE-C1) were read as intent evidence only; they were not run.
+- `runtime-probed` — none.
+- `historical` — none relied upon.
 
-## What was verified against current source
+## Prompt source-symbol anchors
 
-- The named prompt symbols all resolve in the current tree: `manageApiaryContracts` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts`), `exportToolSchemas` (`src/farmbench/tools/registry.ts`), `pollinationOffers` (module-private), `activePollinationContractColonyIds` (`src/farmbench/engine/bees.ts`), `CALIBRATED_APIARY`/`calibratedPollinationFeeCentsPerHive` (`src/farmbench/engine/calibrated-livestock.ts`), `buyerChannelGate` (`src/farmbench/engine/apiary-quality.ts`), `COUNTERPARTY` (`src/farmbench/engine/reputation.ts`), `buildObservation` (`src/farmbench/engine/observe.ts`), `runTick` (`src/farmbench/engine/tick.ts`), `postLedgerEntry` (`src/farmbench/engine/ledger.ts`), `scoreFarmRun` (`src/farmbench/engine/scoring.ts`), `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`).
-- `Willow Creek Apiary` is `neighbour-apiary`, kind `beekeeper`, 0.6 km west, standing 50, sensitive crop true (`src/farmbench/catalog/data/community/neighbours.json:29-38`).
-- `manage_bees` is one registration at order 82, domain `apiary`, phase `M/A/E`, with no availability predicate (`src/farmbench/tools/livestock/apiary.ts:40-52`).
-- Contract actions are dispatched by `invokeApiaryTool` to `manageApiaryContracts` (`src/farmbench/tools/livestock/apiary.ts:13-31`).
-- The apiary tick system runs after agronomy in the canonical order and settles contracts on `endDay` Night (`src/farmbench/engine/tick.ts:26-43`; `src/farmbench/engine/bees.ts:1703-1951`).
-- Invariants cover contracts and seams (`src/farmbench/engine/state/invariants.ts:165`; `src/farmbench/engine/state/invariants-foundation.ts:42`; `src/farmbench/engine/state/invariants-livestock.ts:763-868`).
+| Anchor | File | Symbol | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` | yes | yes | yes | routed from `invokeApiaryTool` |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | builds schema cache |
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` | yes | yes | no | module-private module-local function |
+| `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | yes | yes | yes | used by agronomy/harvest/observation |
+| `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_APIARY` | yes | yes | yes | `pollinationContractCentsPerHive` 6500–9000 |
+| `src/farmbench/engine/calibrated-livestock.ts#calibratedPollinationFeeCentsPerHive` | yes | yes | yes | 7750 midpoint consumer |
+| `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` | yes | yes | yes | honey-sale only (`registry-livestock-sales.ts:1245`) |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | `beekeeper: 'beekeeper'` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | apiary contract slice |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | canonical 16-system order |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | and `postOnceKeyedLedgerEntry` |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | hives counted via `state.apiary` |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | routes to `assertApiaryContracts` |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 85 |
+| `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents` | yes | yes | yes | 5 occurrences |
+| `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY` | yes | yes | yes | 0.6 |
 
-## What was not run
+## Additional symbols traced
 
-- `bun test` - forbidden by the operator.
-- The full check chain (`bun run check`) - forbidden.
-- A live model provider or dispatcher probe - forbidden.
-- A fixed-seed 365-day run - not executed, so terminal state, harness faults and money minting are **not re-probed**.
-- Any modification of source, tests, catalogs, configuration or `lat.md/` - none was made.
+| Symbol | Location | Role in the loop |
+|---|---|---|
+| `pollinationOfferFeeCentsPerHive` | `src/farmbench/engine/bees.ts:469` | quoted price (7750 × 0.9..1.1) |
+| `POLLINATION_SETTLEMENT_RISK_FACTORS` | `src/farmbench/engine/bees.ts:494` | risk label table (1 / 0.9 / 0.8 / 0.6) |
+| `pollinationSettlementRiskFactor` | `src/farmbench/engine/bees.ts:503` | **zero callers in `src/`** |
+| `pollinationDeliveredRiskFactor` | `src/farmbench/engine/bees.ts:523` | actual settlement factor (bloom overlap) |
+| `pollinationContractIsInternal` | `src/farmbench/engine/bees.ts:845` | always true for reachable accepted contracts |
+| `rentedHivesForField` | `src/farmbench/engine/bees.ts:904` | contracted-field hive credit (no population share) |
+| `createApiarySystem` | `src/farmbench/engine/bees.ts:1153` | tick + overlap + settlement + standing |
+| `reconcileApiaryContractsAfterColonyLoss` | `src/farmbench/engine/bees.ts:1085` | loss reconciliation |
+| `pollinationFactor` | `src/farmbench/engine/bees.ts:747` | yield factor from coverage |
+| `CROP_POLLINATION` | `src/farmbench/engine/pollination-crops.ts:25` | per-acre density + sensitivity |
+| `beeHazardYieldFactor` | `src/farmbench/engine/crop-quality.ts:2262` | bloom-spray harvest hazard |
+| `derivedApiaryBuyerStanding` | `src/farmbench/engine/specialty-contracts.ts:137` | buyer standing derivation |
+| `assertApiaryContracts` | `src/farmbench/engine/state/invariants-livestock.ts:761` | contract invariants |
+| `availableToolsForState` | `src/farmbench/tools/registry.ts:1092` | phase/state filter |
+| `providerVisibleTools` | `src/farmbench/tools/registry.ts:1006` | admission |
 
-## Prior report handling
+## Files cited
 
-The previous folder was from an earlier pass and recorded ruleset `standard`, which does not match the current single `realism_v1` configuration. It cannot establish current status and has been overwritten. Its one preserved finding id is `BEE-A1` (offers not exported), which still reproduces in current source. Per the prompt's post-remediation notes, no stale finding is treated as resolved unless current source shows it; the current source was re-derived independently instead.
+- `src/farmbench/tools/livestock/apiary.ts`
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts`
+- `src/farmbench/tools/livestock/registry-apiary-harvest.ts`
+- `src/farmbench/tools/livestock/registry-apiary-upkeep.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.json`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/engine/bees.ts`
+- `src/farmbench/engine/apiary-booking-fee.ts`
+- `src/farmbench/engine/apiary-quality.ts`
+- `src/farmbench/engine/apiary-gates.ts`
+- `src/farmbench/engine/apiary-harvest-capacity.ts`
+- `src/farmbench/engine/calibrated-livestock.ts`
+- `src/farmbench/engine/pollination-crops.ts`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/engine/agronomy-field-weather.ts`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/engine/crop-quality.ts`
+- `src/farmbench/engine/specialty-contracts.ts`
+- `src/farmbench/engine/community.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/profit-opportunities.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-livestock.ts`
+- `src/farmbench/catalog/data/apiary/apiary.json`
+- `src/farmbench/catalog/data/community/neighbours.json`
+- `tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts` (read, not run)
 
-## Verification arithmetic
+## lat.md references resolved
 
-- Accepted field offer risk is always `projected bloom from <stage>`: accept rejects `observationOnly` and same-year `startDay <= today` (`registry-apiary-contracts.ts:399-413`); a flowering stand gives `startDay = today - 7` (`:100-102`); `endDay` is never before today (`:103-108`). `pollinationSettlementRiskFactor` maps the prefix to 0.85 (`src/farmbench/engine/bees.ts:466-474`).
-- Maximum delivered fee factor is `<= 0.85`: `(1 - feeDockShare) x forageScale x coverage x settlementRiskFactor` with each term `<= 1` and risk `0.85` (`src/farmbench/engine/bees.ts:1783-1787`).
-- `settlementCents` can be below the retained deposit because the final leg is floored at zero (`:1815-1818`) while the persisted figure is the unfloored delivery formula (`:1844-1876`).
+`lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/spatial-realism.md`,
+`lat.md/state-seams.md`, `lat.md/crops.md`, `lat.md/information-programs.md`,
+`lat.md/providers.md`, `lat.md/marketing-channels.md`, `lat.md/finance-night.md`,
+`lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
+`lat.md/tools.md`, `lat.md/lat.md`, `README.md`, `CHANGELOG.md`.
 
-## Totals
+## Unverified claims
 
-Critical 1 - High 6 - Medium 13 - Low 8 = 28 findings. Overall verdict: **Partially functional**; technical support: **Partially functional**; economic: **Not established**.
+- A fixed-seed 365-day run with a pollination contract reaching terminal state (no `bun test`, no dispatcher probe authorized).
+- Any economic result for the contract (source arithmetic only).

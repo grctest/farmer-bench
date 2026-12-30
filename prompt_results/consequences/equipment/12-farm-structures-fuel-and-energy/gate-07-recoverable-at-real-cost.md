@@ -1,35 +1,47 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Repair/rebuild, protection, cleanup, refuel and generator service must be
-reachable, bounded and charged once without erasing history.
+Evidence class: **source-verified** (no runtime probe).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `repair_structure` (machinery, M/A/E, optional `structureId`, `conditionGain`), `repair_infrastructure_asset` (`assetId`, optional `work_order_id`), `protect_flood_assets`, `respond_to_incident`, `refuel`, `refuel_generator`, `manage_greenhouse action=service`, `service_automation`, `retire_enterprise`. [source-verified] |
-| Registration/availability predicate | Entries registered as gate 1. `repair_structure` requires `structure.constructReady === true`, a completed `construct` order with `effectData.kind === 'construct_structure'` and matching `structureId`, the same order id as `structure.lastConstructWorkOrderId`, a delivered/grounded-free/not-laid-up construct machine, and catalog `construct` capability. The opening fleet has no construct-capable machine (`catalog/data/equipment.json#starting_fleet`, committed-artifact), so the first repair needs a purchased loader. [source-verified + committed-artifact] |
-| Handler | `machinery-repair.ts#repairStructureToolEntries`; `infrastructure.ts#infrastructureToolEntries`; `emergency-response.ts#respondToIncident`; `machinery-logistics.ts#refuelToolEntry`; `greenhouse.ts#greenhouseToolEntries`. [source-verified] |
-| Engine mutation | Construct completion restores `CONSTRUCT_CONDITION_GAIN_PCT` (10) and clears a linked failed storage at 100 (`applyStructureConstruction`); `repair_structure` restores up to `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT` (25) at cost `max(1, round(fullBasis * gain / 100))`, sets `constructReady: false`, scales `stormDamagePct` and clears it only at 100; `repair_infrastructure_asset` restores condition 100 and clears `failed`, posting the recorded `repairCostCents` (or 0 when routed through a construct order); `protectAssetsFromFlood` stamps protection; `respondToIncident` posts each action once; `serviceGreenhouseClimate` clears the fault for 2,500c; `retireDiversifiedEnterprise` discharges decommission payables once. [source-verified] |
-| Scheduler/Night caller | Completion pass in `crop-operations.ts` (construct effect), `machinery-system.ts#completeReadyRepairs`, `emergency-response.ts#advanceIncidentsNight`, `greenhouse-climate.ts#advanceGreenhouseNight`. [source-verified] |
-| Persisted state | Repair lowers cost basis never below the stable full-condition basis (`assetFullConditionValueCents`); history stamps (`stormDamagePct`, `cause`, `lastStormDamageDay`, `failedYearIndex`, incident action records, ledger once keys) are retained. [source-verified] |
-| Observation/alert | Repair receipts (`condition`, `costCents`), `STRUCTURE_CONSTRUCTED`, `INFRASTRUCTURE_CONSTRUCTED`, `NON_CROP_CLAIM_PAID`, `GREENHOUSE_FAULT...`. [source-verified] |
-| Recovery action | The matrix above; `protect_flood_assets` costs 25,000c outside a flood window and 0c inside one. [source-verified] |
-| Buyer/disposal gate | Post-repair sale prices the restored condition; lien and in-use gates still apply. [source-verified] |
-| Ledger/NAV settlement | `repair_structure` posts `repairs`/`cash` via `applyEffects`; infrastructure repair posts `repairs`/`cash`; incident actions `repairs`/`cash` once per action; generator refuel `fuel_expense`/`cash`; greenhouse service `repairs`/`cash`; decommission discharge `accounts_payable`/`cash`. [source-verified] |
-| Exact source symbol | `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`; `src/farmbench/engine/machinery.ts#assetFullConditionValueCents`; `fuel-pricing.ts#postFuelTankLeakCostOnce`; `emergency-response.ts#incidentResponseOnceKey`. [source-verified] |
-| Evidence class | source-verified |
+## Recovery actions
 
-**Verdict: PARTIAL.**
+| Consequence | Recovery action | Cost rule | Bounded? | Once-only? |
+|---|---|---|---|---|
+| Structure storm/wear damage | `start_work_order operation=construct structureId=...` → completed construct gains 10 pct (free, machine/operator time) → `repair_structure` (needs `constructReady`) gains up to 25 pct at cost = fullResaleBasis × gain / 100 | full-condition basis, not written-down resale | max 25 pct/call, condition ≤100, total cost ≤ cash | construct completion railguards `lastConstructWorkOrderId`/`constructYearIndex`; `repair_` sets `constructReady=false`; repair has no explicit once-key but requires a fresh construct order |
+| Storm/flood protection | `protect_flood_assets` | 25,000c sandbag when no active flood window; 0 with one | one exposure night consumed (`floodProtectedThroughDay`) | per-call flag sets stamp; `applyFloodAssetExposure` clears after one night |
+| Infrastructure asset failure | `repair_infrastructure_asset` | `asset.repairCostCents`, or 0 with a completed construct work order | restore 100 / clear `failed` | `lastConstructWorkOrderId` guard for construct path |
+| Fuel tank leak | repair `fuel_tank` structure → stops leak | containment 850c/L + cleanup 1,200c/L | one posting per tank-year-day | once-key `fuel-tank-leak:<tank>:<year>:<day>` |
+| Refuel / reserve | `refuel` or `refuel_generator` | diesel quote + 15c/L fee − bulk tier; generator refuel from yard stock, shortfall bought | tank capacity; machine reserve floor 5 L | `scheduleFuelDelivery` creates one scheduled order |
+| Grid outage | `refuel_generator` + generator; `report_grid_outage` ends by countdown | generator fuel burned per carried night | outage ≤30 nights | `advancePowerNight` decrements once/tick; fuel cost ledger posted per night (no once-key; tick count is the day boundary) |
+| Greenhouse fault | `manage_greenhouse action=service` | 2,500c | 1 service/day (`lastServiceOrdinal`) | stamped; clears fault; otherwise self-clear books 1,500c residual debit once at expiry |
+| Greenhouse stimulus | `manage_greenhouse action=scout/beneficials` | 1,000c scout | `MAX_STICKY_COUNT`, release cap | yes |
+| Protected structure | `repair_structure` (same construct gate) | same full-basis cost | condition ≤100 | same |
+| Incident | `respond_to_incident` actions | playbook cost, ×1.5 if escalated | `MAX_INCIDENT_ACTIONS`; unmitigated loss capped `MAX_UNMITIGATED_LOSSES` | `incidentResponseOnceKey` per action; `incidentLossOnceKey` per deadline |
+| Fire | `repair_machine` + Night `settleMachineFireCleanup` | repair quote; cleanup `MACHINE_FIRE_CLEANUP_COST_CENTS` | single cleanup per fire | `machineFireCleanupOnceKey` |
+| Energy site | `settle_energy_contracts` (annual) | revenue only; site repair via structure repair | settlement day `ENERGY_SETTLEMENT_DAYS` | `energySettlementOnceKey` per site-year |
 
-Bounded and once-only: construct repair is bounded to 10 points per order and
-25 per paid repair, cash posts once per action/order, and history stamps are
-retained. Gaps:
+## Cost-boundedness check
 
-- `fuelTankLeakSettlement.restoredLitres` is computed but never applied to
-  the lot, so the paid cleanup does not restore the leaked quantity the
-  comment and `lat.md/machinery-labor.md` promise (F-12-01).
-- `fuel_tank`, `water_system` and `perimeter_fence` cannot be rebuilt at all
-  after sale, and a sold hopper/flower cooler leaves its linked infrastructure
-  asset behind, so rebuilding refuses or throws (F-12-08).
-- `power_outage` action `start_generator` posts 1,800c but does not add
-  generator capacity, fuel or transfer state; `check_cold_chain` instead marks
-  every structure as a cold store permanently (F-12-02).
+- Structure repair cost is computed from the stable full-condition basis
+  (`assetFullConditionValueCents`), not the written-down resale, so a repair cannot mint NAV.
+  Returned fields include `valueBasisCents`, `netNavCents`, `partsCostCents`
+  (see machinery repair doc at `machinery-repair.ts:470-500`; structure path at 570-650).
+- Repair requires a completed loader construct work order, so there is no free repair and repeated
+  repairs cost a fresh construct cycle plus machine-hours (`constructReady` is cleared).
+- `protect_flood_assets` with no active flood window refuses unless `payForSandbags: true` and then
+  posts exactly `SANDBAGGING_COST_CENTS` once per call.
+
+## Gaps
+
+- `repair_structure` has no per-day idempotency key; its safety relies on the `constructReady` state
+  flag and `STRUCTURE_AT_FULL_CONDITION` refusal. Two calls in the same tick after a single
+  construct would return `STRUCTURE_AT_FULL_CONDITION` on the second only if the gain already hit 100;
+  otherwise a second `repair_structure` in the same tick would add up to 25 more for a proportional
+  second charge (not double-charging the same gain, but it does mean the 25 pct cap is per call, not
+  per day). This is a Minor efficiency/regression note, not a money-mint.
+- Service/residual on greenhouse and incident costs are correctly single-posted.
+
+## Evidence
+
+`source-verified`: `machinery-repair.ts:502-650`; `infrastructure.ts:319-445,788-1035`;
+`greenhouse-climate.ts:726-784`; `emergency-response.ts:489-690`; `fuel-pricing.ts:192-313`;
+`power-system.ts:427-520`.

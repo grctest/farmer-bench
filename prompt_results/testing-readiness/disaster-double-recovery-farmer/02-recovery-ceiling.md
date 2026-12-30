@@ -1,94 +1,42 @@
-# Path 2 - Recovery ceiling
+# Recovery ceiling
 
-**Claim under test:** the sum of indemnity and aid must not exceed the
-documented loss bound.
+## Scope
 
-## Design docs read
+The sum of indemnity and aid must not exceed the documented loss bound.
 
-- `lat.md/information-programs.md#Insurance` (lines 43-49): crop claims use the
-  72-hour notice, adjuster hold and document completion; year-end settlement
-  enforces the workflow with `cropClaimReadiness`; an accepted appeal "pays the
-  denied amount".
-- `lat.md/information-programs.md#Programs` (lines 29-39): feed/grazing aid uses
-  `evaluateDisasterAid` with a 30-day notice, known-document and acre-cap
-  validation, shared programme pools and a 45-day lag; the per-event ceiling is
-  "shared" from `DISASTER_AID_MAX_RATE_CENTS` (line 39).
-- `lat.md/information-programs.md#Insolvency and support` (lines 51-57): the
-  prompt points here, but this section documents liquidation priority, debt
-  discharge and FSA support - not disaster recovery. The recovery material is
-  under `#Programs` and `#Insurance`.
-- `lat.md/web-client.md:822` (disaster hub): "The response score never mints cash
-  or erases loss."
+## Design expectation
 
-## Source evidence
+- `lat.md/information-programs.md#Programs` — feed/grazing aid uses the shared per-event ceiling from `DISASTER_AID_MAX_RATE_CENTS`, validates current events, 30-day notice, documents and an acre cap.
+- `lat.md/information-programs.md#Insurance` — crop indemnity is capped by the APH guarantee and the shared `disaster_recovery` key.
+- `lat.md/events-markets.md#Event magnitude and breadth` — event loss is bounded.
 
-- `src/farmbench/engine/disaster-aid.ts#disasterRecoveryKey`
-  (`disaster-aid.ts:178-184`) is farm-scoped per event and year:
-  `disaster_recovery:<event>:farm:<year>` (the `fieldId` argument is ignored).
-- `#insuredRecoveryCentsForEvent` (`disaster-aid.ts:186-212`) counts settled
-  policies only when `settledYear === yearIndex`, `claimYearIndex === yearIndex`
-  and `eventCoversLossDay(eventId, policy.claimLossDay)`.
-- `#disasterRecoveryPaidCents` (`disaster-aid.ts:222-234`) = stored aid +
-  settled indemnity; `#disasterRecoveryCapCents` (`disaster-aid.ts:236-238`) =
-  `round(acres * 12_000)`.
-- `#evaluateDisasterAid` (`disaster-aid.ts:379-548`) computes
-  `remainingRecovery = cap - priorRecovery` (`:504`), refuses at zero with
-  `RECOVERY_CAP_EXCEEDED` (`:505-516`) and pays
-  `min(requested, pool, remainingRecovery)` (`:517-524`).
-- `insuranceSettlementNight` now nets aid: `disasterRecoveryRoomCents`
-  (`src/farmbench/engine/finance/insurance-night.ts:141-175`) takes the minimum
-  room across events covering the policy's `claimLossDay`, and the indemnity is
-  `min(indemnity, recoveryRoom)` (`insurance-night.ts:389-395`). A zero room
-  writes `INSURANCE_CLAIM_BLOCKED` (`insurance-night.ts:396-416`).
-- The escape: `eventCoversLossDay` (`disaster-aid.ts:143-166`) only links a
-  policy to an event through `policy.claimLossDay`. `report_crop_loss` lets the
-  agent choose any past loss day inside the coverage window
-  (`insurance-engine.ts:1073-1095`), with no event check.
+## Source path checked
 
-## Runtime probes
+- `src/farmbench/engine/disaster-aid.ts#disasterRecoveryCapCents`, `#disasterRecoveryPaidCents`, `#evaluateDisasterAid`.
+- `src/farmbench/engine/finance/insurance-night.ts#disasterRecoveryRoomCents` and `#insuranceSettlementNight`.
+- `src/farmbench/tools/registry/insurance.ts#claim_prevented_planting`.
+- `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting`.
 
-1. Same event day (`/tmp/opencode/probe-insurance-cap.ts`, aid filing and
-   policy claim both on flood day 100, filing 10 acres -> 120,000c cap):
-   - no aid: `settledCents` 120,000, cash +120,000;
-   - aid 100,000c posted: `settledCents` 20,000, cash +20,000;
-   - aid 120,000c posted: `settledCents` 0, notice `INSURANCE_CLAIM_BLOCKED`.
-   Prior lead F1 (settlement ignored aid) is **resolved**.
-2. Mismatched loss day (`/tmp/opencode/probe-cross-event-stack-40.ts`): flood
-   filing on day 100 for 40 acres (480,000c cap), aid 300,000c already posted,
-   policy loss reported on hail day 50:
-   - aid further payment 180,000c (cap reached);
-   - insurance settled 2,660,000c (no room calculation applies);
-   - combined 3,140,000c against a 480,000c per-event ceiling.
-3. Two blocked policies (`/tmp/opencode/probe-duplicate-notice.ts`): both
-   policies hit the ceiling and each writes the same
-   `NOTICE-INS-RECOVERY-CAP-0`; `assertStateInvariants` throws
-   `state contains duplicate notice IDs`.
+## Runtime probe (seed 1, 10 acres → cap = 120,000c)
 
-## Observed state changes
+| Scenario | Result |
+|---|---|
+| Verified settled indemnity = cap (120,000c) | `evaluateDisasterAid` → `RECOVERY_CAP_EXCEEDED`, payment 0 |
+| Prior insurance 50,000c + aid 20,000c | `evaluateDisasterAid` → `OK`, payment 50,000c (exactly the remaining room) |
+| Insurance settlement with aid filing present | `settledCents = 120,000c` (capped) |
+| Insurance settlement with no aid filing | `settledCents = 684,000c` (cap not applied) |
+| Feed aid then prevented-planting on the same flood event | aid `OK` 120,000c, PP `OK` 364,320c, recovery bucket 484,320c |
 
-- Aid: `programsState.funds[disaster_recovery:<event>:farm:<year>]`, the pool
-  balance, a `receivables`/`gov_payments` ledger pair and a `grant_payment`
-  scheduled receipt.
-- Insurance: `InsurancePolicy.settledYear`/`settledCents`, a cash/other-income
-  ledger pair and insurance notices.
+## Finding: prevented planting stacks past the shared ceiling
 
-## Rejection codes
+`claim_prevented_planting` computes `indemnity = preventedPlantingCentsForCrop(...)` from the policy guarantee, schedules the full amount, and writes `priorRecoveryCents + indemnity` into `disaster_recovery:<event>:farm:<year>`. It never reads `disasterRecoveryCapCents` or `disasterRecoveryPaidCents` to clamp or reject against remaining room. `settleDuePreventedPlanting` similarly pays the scheduled item without re-checking the ceiling.
 
-Aid: `RECOVERY_CAP_EXCEEDED` (tool code `CLAIM_DENIED`). Insurance: no
-rejection code - the blocked indemnity is a notice (`INSURANCE_CLAIM_BLOCKED`)
-with `settledCents: 0`.
+In the probe this produced `484,320c` recovered against a `120,000c` ceiling on the same 10-acre flood event — a 4.04× over-recovery. Ordering also matters: aid first then PP pays both; PP first then aid denies the aid claim because `priorRecoveryCents >= cap`.
 
-## Score effect
+## Secondary ceiling boundary
 
-When both recoveries are linked to the same event day, cash/NAV recovery is
-bounded by the event cap. When the loss days differ, the indemnity is uncapped
-by the disaster ceiling and both cash legs land; the aid pool is the only
-remaining bound on the aid side.
+`disasterRecoveryRoomCents` only returns a non-null room when the event has an aid filing or a posted aid amount. An insurance-only claim on the same event settles at full APH indemnity (`684,000c` in the probe) without the shared ceiling. If the shared ceiling is meant to bind across all sources, this gate needs to drop the filing requirement; if not, the docs should state that the ceiling is a cross-source stacking cap only.
 
 ## Verdict
 
-**PARTIAL.** The same-event ceiling works in both directions (aid then
-insurance, insurance counted at aid time), but the ceiling is escapable by
-choosing a loss day outside the aid event window, and the blocked branch can
-crash the Night invariant gate with a duplicate notice id. See C1 and H1 in
-[findings-and-fixes.md](findings-and-fixes.md).
+**Fail (High).** The shared ceiling works for aid-vs-aid and aid-vs-insurance, but prevented-planting and insurance-only paths can exceed it.

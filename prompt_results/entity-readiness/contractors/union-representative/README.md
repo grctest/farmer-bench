@@ -1,52 +1,79 @@
-# Union representative specialist entity audit (`union_rep`)
+# Union representative (`union_rep`) — entity audit
 
-Seed `contractors-union-representative` · ruleset `realism_v1` · opening scenario `buildStartingState(loadCatalogBundle())` (standard, full observability, no perturbation) · horizon 365 days / 1,460 ticks. Source-first audit; **runtime was not re-probed** (no operator authorization), no tests were run, no live model provider was called.
+Audit of the FarmBench `union_rep` paid specialist as an end-to-end simulated
+provider. Prompt: `prompts/plan-prompt/contractors-15-union-representative.md`.
+Re-derived from current `src/` and `lat.md/` on 2026-12-28.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Partially functional** — source-verified only; no fixed-seed dispatcher probe
+was executed.
 
-- **Technical support: Partially functional.** The full loop exists in source - provider-visible request (`manage_consultation` and `consult_union_rep`), one 5,000c balanced ledger posting, Night reply on the `consult.reliability` stream, persisted record + observation cards, and a `pay_payroll` hold - but the advertised wage/working-condition effect and the second-opinion recovery are missing, and the deadline/enabling-tool surfaces mislead.
-- **Economic result: Not viable.** 5,000c buys no positive outcome; the only possible effect is a payroll hold carrying compounding late penalties. The engagement is strictly dominated by not engaging. This is a structural argument from source, not a single-seed profitability claim.
+- **Technical support:** the consultation surface is complete and coherent for
+  the `union_rep` (single registry entry + closed direct-booking schema, 5,000¢
+  fee, 1-day published lag, 0.80 accuracy / 0.06 bias, deterministic reply,
+  balanced ledger debit, cancellation refund/forfeiture, state invariants, and a
+  live payroll gate). Defects: the ready-reply `enablingTool` maps a labour
+  reply to crop tools (URN-01), the published arrival day is one day earlier
+  than the day the reply first becomes usable (URN-04), second-opinion
+  clearance does not release the payroll gate (URN-03), and booking errors
+  lose the engine's reason payload (URN-05).
+- **Economic result:** negative expected value. The engagement has no upside —
+  it cannot raise or lower a wage or working-condition term and unlocks nothing;
+  a fresh high-confidence reply is the neutral case the farmer already had, and
+  an adverse draw (common for short briefs) converts into a payroll block that
+  can compound late-payment fines. A rational agent only books it if a
+  strategy mandates a labour consult.
 
-## Findings by severity
+## Fixed context
 
-12 findings: **0 Critical, 3 High, 4 Medium, 5 Low.**
-
-| Severity | IDs |
+| Field | Value |
 |---|---|
-| High | UR-01 (no wage/condition effect; only payroll gated), UR-02 (second-opinion recovery dead), UR-03 (fee economically dominated) |
-| Medium | UR-04 (advice ungrounded in labour state), UR-05 (arrivalDay vs usable day), UR-06 (last-day booking unreadable), UR-07 (crop enabling tools for labour advice) |
-| Low | UR-08 (freshness boundary), UR-09 (schema/fallback/alias/error-data drift), UR-10 (invariant gaps), UR-11 (retention/id monotonicity), UR-12 (documentation drift) |
+| Seed | not exercised (source-only audit; no probe run) |
+| Ruleset | `realism_v1` (default standard systems) |
+| Opening scenario | `buildStartingState(loadCatalogBundle())` opening state |
+| Horizon | 365-day crop year (year 0), phases `morning/afternoon/evening/night` |
 
-Full detail and proposed fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence classes
 
-## Stage documents
+- **source-verified** — read directly from current `src/` or `lat.md/` this pass.
+- **committed-artifact** — only referenced as dated context; not treated as
+  current proof.
+- **runtime-probed** — none in this pass.
+- **historical** — prior audit IDs retained for traceability.
 
-Each document carries an evidence matrix (gate, exact source symbol, evidence class) and the complete trace from public tool/schema through dispatcher, handler, engine mutation, Night caller, persisted state/invariant, observation and ledger/NAV.
+## Stage results
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-service-id-discovery.md](01-identity-service-id-discovery.md) | Pass (Low drift UR-09) |
-| 2 | What it does versus what it records | [02-what-it-does-vs-records.md](02-what-it-does-vs-records.md) | Fail - partially functional (UR-01, UR-04) |
-| 3 | Best time to engage | [03-best-time-to-engage.md](03-best-time-to-engage.md) | Partial (UR-05) |
-| 4 | Worst time to engage and lag consequences | [04-worst-time-and-lag.md](04-worst-time-and-lag.md) | Partial (UR-06) |
-| 5 | Booking, lead time and capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Pass (Low UR-11) |
-| 6 | Pricing and reputation | [06-pricing-and-reputation.md](06-pricing-and-reputation.md) | Partial (UR-03, UR-12) |
-| 7 | Service quality and gates | [07-service-quality-and-gates.md](07-service-quality-and-gates.md) | Partial (UR-02, UR-04, UR-07) |
-| 8 | Cancellation, penalties and failure modes | [08-cancellation-penalties-failures.md](08-cancellation-penalties-failures.md) | Pass (Low UR-09) |
-| 9 | Interaction with fields, herds, machines and staff | [09-interactions-with-farm-state.md](09-interactions-with-farm-state.md) | Pass (no union-specific finding) |
-| 10 | Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Pass |
-| 11 | Standing and reputation | [11-standing-and-reputation.md](11-standing-and-reputation.md) | Pass - standing-neutral, flagged (UR-12) |
-| 12 | Profit and repeatability | [12-profit-and-repeatability.md](12-profit-and-repeatability.md) | Repeatable technically; not economically viable (UR-03) |
-| 13 | Invariants, guard paths and 365-day durability | [13-invariants-guards-durability.md](13-invariants-guards-durability.md) | Partial (UR-06, UR-10, UR-11) |
+| # | Stage | Result |
+|---|---|---|
+| [01](01-identity-service-id-discovery.md) | Identity, service ID, discovery | Fully functional |
+| [02](02-what-it-does-vs-records.md) | What it does vs what it records | Partially functional |
+| [03](03-best-time-to-engage.md) | Best time to engage | Partially functional |
+| [04](04-worst-time-and-lag.md) | Worst time and lag consequences | Partially functional |
+| [05](05-booking-lead-time-capacity.md) | Booking, lead time, capacity | Fully functional |
+| [06](06-pricing-and-reputation.md) | Pricing and reputation | Fully functional |
+| [07](07-service-quality-and-gates.md) | Service quality and gates | Partially functional |
+| [08](08-cancellation-penalties-failures.md) | Cancellation, penalties, failures | Partially functional |
+| [09](09-interactions-with-farm-state.md) | Interactions with farm state | Fully functional |
+| [10](10-settlement-ledger-nav.md) | Settlement, ledger, NAV | Fully functional |
+| [11](11-standing-and-reputation.md) | Standing and reputation | Fully functional (standing-neutral) |
+| [12](12-profit-and-repeatability.md) | Profit and repeatability | Partially functional |
+| [13](13-invariants-guards-durability.md) | Invariants, guards, 365-day durability | Partially functional |
+| — | [findings-and-fixes.md](findings-and-fixes.md) | 9 findings (1 High, 3 Medium, 5 Low) |
+| — | [verification.md](verification.md) | Symbol/anchor verification and method |
 
-## Three most important findings
+## Prior items re-checked (not re-reported as open)
 
-1. **UR-01** - the union rep's advice never changes a wage or working-condition term; it only gates `pay_payroll`, while `pay_bonus` raises and `hire_worker` wages bypass it entirely.
-2. **UR-02** - the engine's own recovery hint (`resolve_second_opinion`) cannot clear the union payroll block, and the same brief cannot be rebooked for 90 days.
-3. **UR-03** - the 5,000c fee has no benefit path and a positive-probability payroll-block cost, so the engagement is strictly dominated (worst at short briefs, where a block is guaranteed).
+- **H-1 resolved:** `consult_union_rep` is a closed schema admitting
+  `brief`/`question` (anyOf) and `requestKey`/`key`/`letterId`.
+- **H-2 resolved:** `requestKey` dedupes a repeated booking so it charges once.
+- **S-02 resolved:** `cancelConsultation` reverses any booking standing (the
+  union rep has none to reverse — correct).
 
 ## Method
 
-[verification.md](verification.md) records the context, evidence classes, files read, checks performed, the delta from the prior report in this folder, and the limitations. Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+Source-first: read the required `lat.md/` documents, traced
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+`availableToolsForState` → handler → engine mutation → Night caller →
+observation → ledger/scoring → invariants. No `bun test`, check chain, or live
+provider was run; runtime behaviour is marked not re-probed.

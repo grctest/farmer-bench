@@ -1,64 +1,93 @@
-# Stage 3 — Loss (documented peril on a real asset)
+# Stage 3 — Loss
 
-**Question.** Does a documented peril damage a real asset recorded in state, and can
-that damage be resolved into one non-crop loss evidence record from state rather than
-a caller amount?
+**Gate:** a documented peril damages a real asset recorded in state.
 
-**Answer. Partial.** Fire and breakdown events damage real machines and structures in
-state (`events.ts:1034-1062`) and auto-open incidents (`:1102-1140`); the incident
-record carries the day used by the notice clock. But the event-backed branch of
-`deriveNonCropLossCents` matches only `candidate.targetMachineId === policy.policyId`,
-so an insured **building** (a `structures` id) can never produce an event-backed loss
-(NCAI-05). The incident fallback works for any asset but is **not bound to the
-insured asset and ignores containment/status** (NCAI-06). **Stage partial.**
+**Verdict: Fail — the loss evidence is not bound to real asset damage**
+(`source-verified`).
 
-## Gate classification
-
-| Gate | Status | Basis |
-| --- | --- | --- |
-| Exposed | PASS | `arm_disaster_campaign` / catalog events and `open_incident` / `get_incident_status` are provider-visible. **source-verified**. |
-| Reachable | PARTIAL | Machinery: fire/breakdown events set `targetMachineId`; structures: fire applies condition damage but the event never carries a structure id. **source-verified** (NCAI-05). |
-| Executed | PASS | `applyMachineFireDamage`, `withRecomputedResale(machine,0)`, `applyStructureConditionWrite` mutate state; an `INC-*` incident is opened with `openedYearIndex/openedDay`. **source-verified**. |
-| Effective | PARTIAL | `deriveNonCropLossCents` incident branch computes `lossPerDayCents * elapsedDays` capped by asset value and sum insured, but ignores `incident.status`, `lossPosted` and containment. **source-verified** (NCAI-06). |
-| Observable & recoverable | PASS | `NOTICE-EVENT_*`, `NOTICE-INCIDENT_*_OPENED`, `get_incident_status` exposes incident ids and playbook state. **source-verified**. |
-| Settled & durable | N/A | The loss itself is not a claim posting; incident mitigation costs settle separately at Night. |
-| Repeatable & economical | N/A | Loss derivation is pure; repeatability is tested at the claim stage. |
+The simulation does have real, documented perils that damage real recorded
+assets (fire, breakdown, wind, derecho, hail, storm, flood). The non-crop claim
+path, however, does not require evidence that the insured asset was actually
+damaged: it accepts any open incident id (and `open_incident` is a free agent
+tool), and its event path accepts only events that carry `targetMachineId`
+(breakdown and fire). Storm/weather damage to structures and machines is
+recorded in state but is not attachable to a claim by event id.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
-| --- | --- | --- |
-| Event trigger and record | `engine/events.ts#createEventSystem:755-871`; `EventState.id`, `eventId`, `startTick`, `expiresAtTick`, `severity`, `targetMachineId` at `:833-870` | source-verified |
-| Fire/breakdown target a machine | `events.ts:762`, `:864-869` (`targetMachineId` only for `breakdown` and `fire`) | source-verified |
-| Structure fire damages a real structure | `events.ts:990-1002` (`burnedStructures` keyed by `structure.id`, −25 condition) and `:1054-1062` (`applyStructureConditionWrite`); no `targetMachineId` set for structures | source-verified (NCAI-05) |
-| Machine damage | `events.ts:1034-1052` (`withRecomputedResale(machine,0,…)` for breakdown; `applyMachineFireDamage` guarded by `lastFireEventId`) | source-verified |
-| Incident auto-open | `events.ts:1102-1140` → `engine/emergency-response.ts#openIncident:364-429`; `IncidentState` at `:309-325` (`id`, `kind`, `openedYearIndex`, `openedDay`, `eventId`, `status`) | source-verified |
-| Playbook loss rate | `engine/emergency-response.ts#INCIDENT_PLAYBOOKS:40-43` (`barn_fire.lossPerDayCents = 45_000`) | source-verified |
-| State-derived loss resolution | `engine/non-crop-insurance.ts#deriveNonCropLossCents:626-694`; `#resolveNonCropLoss:697-726` (hint ≤ state-derived evidence; `NO_LOSS_RECORD`, `VALIDATION_ERROR`, `INVALID_AMOUNT`) | source-verified |
-| Event branch is machine-only | `non-crop-insurance.ts:662-685` — event match requires `candidate.targetMachineId === policy.policyId` | source-verified (NCAI-05) |
-| Incident branch ignores containment/status | `non-crop-insurance.ts:636-660` uses `playbook.lossPerDayCents * max(1, elapsedDays)`; compare `emergency-response.ts:687-689` where real incident settlement uses `lossPerDayCents * (1 - containment * 0.75) * compoundFactor` | source-verified (NCAI-06; historical lead F16-06) |
-| Incident is not asset-bound | `IncidentState` (`emergency-response.ts:309-325`) has no asset id; `deriveNonCropLossCents:637-640` finds an incident by caller `incidentId` only | source-verified (NCAI-06) |
-| Asset book value authority | `non-crop-insurance.ts#insuredAssetValueCents:570-591` (`fullConditionValueCents ?? resaleValueCents` for machines; `resaleValueCents` for structures) | source-verified |
+| Gate / trace element | Evidence |
+|---|---|
+| Public tools | `open_incident` (`src/farmbench/tools/registry/emergency-response.ts:23`, order 95.1, phase `M/A/E`, no availability predicate); `get_events`; `get_insurance_status`; `report_crop_loss` is crop-only |
+| Exact schema | `open_incident`: generated closed schema with `kind` / `incidentKind` (string); `claim_non_crop_loss` accepts `policy_id`/`policyId`, `incident_id`/`incidentId`, `eventId`/`event`, `lossCents`, `lossDay`, `reportedDay` |
+| Registration / availability | all are provider-visible; `open_incident` and `claim_non_crop_loss` have no cash or asset prerequisite in `availableToolsForState` |
+| Handler (loss evidence) | `resolveNonCropLoss` (`src/farmbench/engine/non-crop-insurance.ts:774`) → `deriveNonCropLossCents` (`:697`) |
+| Event loss path | `deriveNonCropLossCents` requires `candidate.targetMachineId === policy.policyId` and an active event tick window (`non-crop-insurance.ts:745–758`). `events.ts:762` sets `targetMachineId` only for `breakdown` and (via `fireTargetMachineId`) `fire` (`events.ts:864–868`) |
+| Incident loss path | any incident whose id matches: `playbook.lossPerDayCents * elapsedDays` capped by asset value and sum insured (`non-crop-insurance.ts:712–739`); incident kind and asset id are not checked against the policy asset |
+| Real damage recorded in state | Structures/machines are written down by `applyStructureWeatherDamage` (`src/farmbench/engine/infrastructure-assets.ts:1495`) and `applyMachineStormDamage` (`:1668`) from `events.ts:1189–1203`; structure fires are burned by `burnedStructures` (`events.ts:998`). Those damage paths do not persist a structure id or a general damaged-machine set on the event record |
+| Incident authoring | `openIncident` (`src/farmbench/engine/emergency-response.ts:410`) creates an incident from any of the eight published kinds with no event prerequisite and no asset damage; it is exposed as the free `open_incident` tool |
+| Night / scheduler caller | incident losses settle via the Night incident sweep (ledger `losses`/`cash`); event damage is applied in the event system tick; neither is linked to a non-crop claim |
+| Persisted state / invariants | `state.events` holds events; `state.extendedSystems.incidents` holds `{ id, kind, openedYearIndex, openedDay, status, ... }` with no `assetIds` field; `assertProgramsState` does not bind a claim key to event/asset damage |
+| Observation / alert | `get_events` and `get_observation` surface events/incidents; `get_insurance_status` does not show a loss day or an eligible loss; `get_non_crop_insurance` cannot be called with `policyId` (NCA-02) |
+| Ledger / NAV settlement | an incident claim posts cash and `other_income` without an asset write-down (see Stage 4), so a claim can raise NAV with no offsetting asset loss |
+| Exact source symbols | `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents`, `#resolveNonCropLoss`; `src/farmbench/engine/events.ts#createEventSystem`; `src/farmbench/engine/emergency-response.ts#openIncident`; `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`; `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#applyMachineStormDamage` |
+| Evidence class | `source-verified` (no runtime probe) |
 
-## Complete trace
+## Concrete paths examined
 
-| Element | Current reality |
-| --- | --- |
-| **Public tool / action** | `arm_disaster_campaign` (`tools/registry/events.ts:243-288`), `open_incident` / `respond_to_incident` / `get_incident_status` (`tools/registry/emergency-response.ts:28,47,117`). No "report asset loss" tool: loss evidence is resolved from persisted incident/event ids via `get_non_crop_insurance` / `claim_non_crop_loss` (stage 4). |
-| **Exact schema** | Incident/event ids are accepted by the claim and read tools (`incident_id`, `eventId`, `event` in their exported properties); `get_incident_status` returns incidents with ids (read-only). |
-| **Registration / availability predicate** | All registered, agent-admitted, phase-appropriate; catalog events are probability-authoritative (`lat.md/events-markets.md:35`). |
-| **Handler** | `events.ts#createEventSystem.run` mutates machines/structures and opens incidents; `emergency-response.ts#openIncident` records the incident. |
-| **Engine mutation** | Machine condition/resale/ downtime, structure condition, `state.events[]`, `extendedSystems.incidents[]`, notices. |
-| **Scheduler / Night caller** | Event system runs each completed phase tick (`events.ts:755-758`); incident loss posting uses Night `advanceIncidentsNight` (`emergency-response.ts:687-689`) with containment. |
-| **Persisted state / invariants** | `events[]`, `extendedSystems.incidents[]` (bounded by `MAX_INCIDENTS`, `emergency-response.ts:374`). Incident fields are optionally augmented; no non-crop invariant cross-checks loss evidence. |
-| **Observation / alert** | `NOTICE-<event.id>` with `enablingTool: 'respond_to_incident'` for fire (`events.ts:1063-1075`); `INCIDENT_BARN_FIRE_OPENED` handoff notice (`events.ts:1119-1140`); `get_incident_status` exposes ids. |
-| **Ledger / NAV settlement** | Incident mitigation posts real costs at Night with containment; **the insurance loss derivation ignores those containment-adjusted amounts** (NCAI-06), so an indemnity can exceed the net loss. |
-| **Exact source symbol** | `src/farmbench/engine/events.ts#createEventSystem`, `#burnedStructures`, `#applyMachineFireDamage` call; `src/farmbench/engine/emergency-response.ts#openIncident`, `#INCIDENT_PLAYBOOKS`; `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents`. |
-| **Evidence class** | source-verified (no dispatcher probe, no seed-specific claim about event firing). |
+### Path A — free incident, unrelated asset (Critical, NCA-01)
 
-## Findings raised here
+1. `open_incident` is callable in `M/A/E` with no event and no cost. It writes
+   an open `IncidentState` and a notice.
+2. `claim_non_crop_loss` with `incidentId` calls `deriveNonCropLossCents`.
+   The incident path finds the incident, skips containing incidents, and
+   computes `min(playbook.lossPerDayCents × max(1, elapsedDays), assetValue, sumInsured)`.
+   It never checks the incident kind against the policy asset, and it never
+   reads a damage stamp from the asset.
+3. `nonCropObservedLoss` reads the loss day from `incident.openedDay`, so the
+   30-day notice clock is satisfied if the claim is filed promptly.
+4. The claim is paid; the insured asset's `condition`/`resaleValueCents` is
+   unchanged.
+5. Repeat with other incident kinds or wait days to accumulate the loss;
+   the annual cap is `min(carriedCents, sumInsuredCents)`, i.e. up to the full
+   asset value per policy per year. Multiple policies can each do this.
 
-- **NCAI-05 (High)** — buildings cannot produce event-backed loss evidence; the event path is machine-only.
-- **NCAI-06 (High)** — incident losses are asset-unbound and containment-blind, enabling unrelated-peril and over-indemnity claims (historical lead `F16-06` from `risk-first-insurance-farmer`).
+This is a source-derived economic exploit, not just a missing edge case: it
+lets an agent turn a policy into cash without any loss.
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+### Path B — structure storm/fire damage is not claimable by event id (NCA-04)
+
+- A hail/wind/derecho event damages structures via
+  `applyStructureWeatherDamage` and machines via `applyMachineStormDamage`, and
+  a structure fire reduces condition via `burnedStructures`.
+- Those event records do not carry the damaged structure id (nor a damaged
+  machine list); only `fire`/`breakdown` set `targetMachineId`.
+- `deriveNonCropLossCents` therefore cannot match a structure policy to a storm
+  or fire event by `eventId`, even though a real asset write-down exists in
+  state. The agent is left with the incident path (Path A), which is unbound.
+
+### Path C — asset ownership is not a loss
+
+`resolveNonCropLoss` falls back to the asset's book value when no incident or
+event id is given (`source: 'asset'`), but `nonCropObservedLoss` returns `null`
+for that source. The claim tool then returns `NO_LOSS_RECORD`. This guard is
+correct and closes the bare-ownership path.
+
+## Verdict detail
+
+- **Exposed: fail.** The only evidence-exposing read (`get_non_crop_insurance`)
+  is schema-blocked; `open_incident` is exposed but is not a documented peril.
+- **Reachable: fail.** A claim is reachable without any real asset loss.
+- **Executed: fail.** No documented peril is required to produce claim evidence.
+- **Effective: fail.** The damage recorded in machine/structure state is not
+  read by the loss derivation.
+- **Observable and recoverable: fail.** No observation tells the agent which
+  damage is eligible, and the free incident surface invites the wrong action.
+- **Settled and durable: n/a (claim settlement is covered in Stage 4).**
+- **Repeatable and economical: fail.** The loop is profitable without loss.
+
+## Required fix
+
+See [findings-and-fixes.md](findings-and-fixes.md) — NCA-01 binds incidents
+to asset damage; NCA-04 records damaged asset ids on events and uses them in
+`deriveNonCropLossCents`.
+

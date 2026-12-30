@@ -1,43 +1,37 @@
-# Stage 13: Profit, invariants and repeatability
+# Profit, invariants and repeatability.
 
-**Stage verdict: Not verifiable.** Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime probe; no fixed-seed 365-day run executed.
+## Scope
+
+Reconcile a fixed-seed 365-day year through purchase or lease, diesel, attach/travel, service, parts, lay-up and resale against the early-cut premium, rain haircuts and cover N actually booked. Repeat a second season to prove condition, hours, service, cutting memory and forage quality persist, then prove guard paths fail safely. Do not infer cutter profitability from the scripted reference or one seed; report technical support and economic viability separately.
+
+## Evidence class and reference run
+
+- Evidence class: **source-verified** for structure/persistence; **no economic result** (no runtime probe was run).
+- Declared reference configuration if a probe were run: seed `farmbench`, `standard` ruleset, canonical opening state from `buildStartingState`, 365-day horizon (four phases/day).
+
+## Verdict for this stage
+
+**Not verifiable economically (source-only).** The mechanical cycle and its persisted state are present and reproducible in principle, but a fixed-seed 365-day reconciliation was not executed, so cutter profitability is not established.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS (static) | All acquisition, operation, service, repair, lay-up and resale tools are registered and provider-visible. |
-| Reachable | PASS (static) | Availability predicates and enabling tools are present; default opening has a 75 hp tractor and no cutter. |
-| Executed | NOT VERIFIED | No dispatcher probe was authorized; no runtime success claimed. |
-| Effective | PARTIAL (static) | Cost and quality variables are state-derived and persisted; mower-setting consequence is dead (stage 5). |
-| Observable and recoverable | PASS (static) | Alerts, deadlines, status tools and codes name the next enabling tool. |
-| Settled and durable | PASS (static) | Double-entry ledger, once-keys, post-invoke invariants, scoring asset/proceeds exclusivity. |
-| Repeatable and economical | NOT VERIFIED | No second-season replay; technical support and economic viability reported separately below. |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Cost/revenue lines exist and post once | Purchase/lease (`buy_machine`, `lease_machine`), diesel (`machineFuelBurnL`/`refuel`/`deliveredFuelPriceCentsPerL`), attach/travel (`ATTACH_SWITCH_HOURS`, `switchHoursPending`), service (`runScheduledMaintenance`), parts/repair (`repair_machine`), lay-up (`lay_up_machine` 8,500), resale/auction (`sell_machine`, `auctionSettlement`) | source-verified | All wired |
+| Value lines exist | Early-cut 1.08, delay −1.5%/day floor 0.75, rain ×0.85, cover N credit (`cover_mix.json`), bale quality multiplier | source-verified | All wired |
+| State persists across year | `machinery.machines` (condition, engineHours, lastServiceEngineHours, odometerKm, calibrationDays, laidUp/layUpYearIndex), `extendedSystems.forage` (windrows, lots, tests, budget), `field.lastForageCutYearIndex` | source-verified | Persists in `FarmState` |
+| Second-season semantics | `machineLaidUpForYear` compares `layUpYearIndex`; `forageCutBlockReason` compares `lastForageCutYearIndex` to current year | source-verified | Prior-year lay-up/cut does not block new season |
+| Guard paths fail safely | See stage 12 | source-verified | Non-destructive |
+| Invariants | `assertStateInvariants` post-invoke + `runTick`; `assertForageState` in hub | source-verified | Enforced |
+| Fixed-seed 365-day reconciliation | — | **not verified** | Would require an operator-authorized dispatcher probe |
+| Economic viability | — | **not verified** | Not inferable from source; one seed would still not establish profitability |
 
-## Complete trace / reconciliation skeleton
+## What would close this stage
 
-A source-derived 365-day reconciliation path exists but was **not executed**:
+1. A minimal fixed-seed (`farmbench`) 365-day dispatcher probe through purchase → 7-day lead → mow/rake/bale on an alfalfa field → service/repair → lay-up → resale, recording cash, NAV, forage quality and hours.
+2. A second-season probe to confirm condition, hours, service, cutting memory and forage quality persist.
+3. A guard-path probe (out-of-scope crop, full storage, dry tank, grounded, cold start) confirming non-destructive refusals and invariants.
 
-1. Buy or lease `forage_cutter` (1,200,000¢ / 630,000¢ used / 27,000¢ per month) with the 7-day lead (`registry/machinery.ts#buy_machine`/`lease_machine`).
-2. Diesel at `120 + 15`¢/L with 2%/5% bulk tiers and 5 L reserve (`fuel-pricing.ts`, `machinery.ts#machineFuelBurnL`); attach 0.5 h and travel accrual from catalog capacity.
-3. Service at 100 h / 500 km (`runScheduledMaintenance`), repairs at the condition-gain quote (`machineRepairQuote`), lay-up at 8,500¢ (`lay_up_machine`), cold exposure capped at 8%/night and 6 nights/year.
-4. Early-cut 1.08 decaying to 0.75, rain ×0.85 (`harvest.ts#foragePriceFactor`), cover N via `terminateIntercrop`, quality booked into bale lots (`forage.ts#baleForage`).
-5. Resale/auction with 3% + 15,000¢ transport, 4%/yr depreciation (0.4 floor), ±10% noise, 7,500¢ relist (`machinery.ts#auctionSettlement`/`auctionRealisedGrossCents`).
-6. Scoring counts the machine's `resaleValueCents` while held or cash after sale, never both (`scoring.ts` line 780).
+## Notes
 
-## Technical support (separate result)
-
-**Partially supported.** Every cutter lifecycle seam is source-wired: identity, acquisition, scope-gated work, weather-conditioned wear/fuel, service, repair, lay-up/cold-start, forage quality, storage capacity and resale/auction. Two defects remain open (one High mower-setting dead seam, one Medium storage-gate placement), so "fully functional" is not claimed. Invariants and snapshots are checked post-invoke and at tick/phase/year boundaries in source (`dispatcher.ts#assertStateInvariants`, `state/invariants.ts`), but no run demonstrates they survive a live 365-day sequence.
-
-## Economic viability (separate result)
-
-**Not established.** Source arithmetic shows:
-- early-cut premium 1.08 and rain haircut 0.85 are real and consumed by bale settlement;
-- a new cutter's 1,200,000¢ capital and 27,000¢/month lease are charged through the ledger;
-- a used cutter minted at condition 58 / 2,000 h carries ~261,000¢ NAV from day 0 (`1,200,000 × 0.58 × (1−0.4−0.1) × 0.75`), i.e. a loss-making resale basis **by design** — not a mint and not proof of profitability.
-
-Neither the shipped reference artifacts (committed-artifact / historical) nor any single seed — including seed 1 — establishes this cutter's profitability, and no seed-42 run was executed. Repeatability across a second season (condition, hours, service, cutting memory, forage quality) is therefore unverified.
-
-## Findings
-
-No stage-specific finding beyond the pack-wide items in [findings-and-fixes.md](findings-and-fixes.md) and the verification limits. Back to the [pack index](README.md).
+- Technical support and economic viability are reported separately in [README.md](README.md).

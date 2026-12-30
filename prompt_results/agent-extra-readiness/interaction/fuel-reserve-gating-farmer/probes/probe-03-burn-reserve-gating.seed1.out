@@ -1,0 +1,91 @@
+{
+  "seed": "1",
+  "dryTankActivation": {
+    "startCode": "OK",
+    "activateCode": "FUEL_EMPTY",
+    "activateData": {
+      "operation": "till",
+      "machineId": "row_crop_tractor_150",
+      "fuelTankL": 0,
+      "reserveL": 5,
+      "enablingTool": "refuel"
+    },
+    "refuelCode": "OK",
+    "refuelData": {
+      "machineId": "row_crop_tractor_150",
+      "litres": 100,
+      "costCents": 12000,
+      "source": "yard",
+      "grade": "summer",
+      "yardDrawnL": 100,
+      "delivery": null,
+      "quotedDeliveryCents": 0,
+      "consumedBookCents": 12000,
+      "effectiveCentsPerL": 120,
+      "ledgerPostingId": "POST-000002",
+      "fuelReserveL": 5,
+      "usableL": 95,
+      "fuelTankL": 100,
+      "winterDiesel": false
+    },
+    "activateAfterRefuelCode": "OK"
+  },
+  "preflightReserveGate": {
+    "activateCode": "FUEL_RESERVE_INSUFFICIENT",
+    "activateData": {
+      "id": "WO-001",
+      "machineId": "row_crop_tractor_150",
+      "requiredL": 15.54,
+      "usableL": 1,
+      "enablingTool": "refuel"
+    }
+  },
+  "midOrderDry": {
+    "activateCode": "OK",
+    "endPhaseCode": "OK",
+    "orderStatus": "paused_operator",
+    "pausedReason": "machine refuel — tank dry",
+    "progressPct": 77.05702997337728,
+    "tankAfter": 5,
+    "notices": [
+      {
+        "code": "FUEL_RESERVE_LOW",
+        "message": "row_crop_tractor_150 fuel tank is at the 5 L reserve; refuel before further field work"
+      }
+    ],
+    "resumeView": {
+      "code": "OK",
+      "data": {
+        "workOrderId": "WO-001",
+        "allowed": true,
+        "action": "resume",
+        "sunkCostCents": 0,
+        "autoCancelPausedDays": 21
+      }
+    },
+    "reActivateCode": "FUEL_EMPTY",
+    "reActivateData": {
+      "operation": "till",
+      "machineId": "row_crop_tractor_150",
+      "fuelTankL": 5,
+      "reserveL": 5,
+      "enablingTool": "refuel"
+    },
+    "resumeWorkOrderCode": "OK",
+    "statusAfterResumeWorkOrder": "active",
+    "endPhaseAfterResumeCode": "OK",
+    "statusAfterResumeTick": "paused_operator",
+    "pausedReasonAfterResumeTick": "FUEL_EMPTY"
+  },
+  "burnMeasurement": {
+    "activateCode": "OK",
+    "orderStatus": "active",
+    "progressPct": 77.05702997337728,
+    "lastProgressHours": 4.997415651205992,
+    "tankBefore": 250,
+    "tankAfter": 172.34,
+    "litresBurned": 77.66,
+    "catalogFuelRateLPerHour": 14,
+    "impliedUpliftOverHoursTimesRate": 0.11
+  }
+}

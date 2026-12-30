@@ -1,62 +1,88 @@
-# Stage 7 - Profit and repeatability: settlement, NAV and the second cycle
+# Stage 7 — Profit and repeatability
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` + **source-derived arithmetic** (not a
+runtime probe).
+
+## Scope
+
+Settle feed, housing, health, processing and sale costs once; include herd, inventory, structures,
+receivables and liabilities in NAV; repeat a grow-out cycle and test rejection/rollback paths
+through day 365. Separate technical support from economic viability.
+
+## Classification
+
+**Not demonstrated** (source-only). The technical loop is wired through to closed ledger/NAV
+settlement, but a fixed-seed 365-day run has not been executed and the published anchors make a
+buy-in grow-out arithmetically loss-making. No claim of persona profitability is made.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 7.1 | Every money movement is a balanced double-entry posting; an unbalanced entry is rejected. | source-verified | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `lat.md/finance.md:9-15` |
-| 7.2 | Live sales post proceeds against removed herd book value through `livestockSaleBookValueEntries`; processing transfers removed livestock value and books the conversion gain/loss; product sales recognize the inventory margin. | source-verified | `src/farmbench/engine/livestock-value.ts#livestockSaleBookValueEntries`; `lat.md/livestock.md:19` |
-| 7.3 | `computeNav` counts `cash`, `inventory` (including herd feed reserves), herd `valueCents`, `weanedHeadPremium`, structures, receivables and liabilities; `computeDetailedNav` reconciles the parts and the forced basis applies haircuts (livestock 0.85). | source-verified | `src/farmbench/engine/scoring.ts:765-839, 1040-1100, 1380-1390` |
-| 7.4 | The terminal herd value authority rescales the opening herd value by head (cap 1.5×), health and condition (cap 1.2×) and returns it as a signed bucket on top of `valueCents`. | source-verified | `src/farmbench/engine/zone-observability.ts:319-362`; `src/farmbench/engine/scoring.ts:670-678` |
-| 7.5 | The swine growth cap is 140 kg, so a bought herd reaches the NAV head cap (1.5×) only through births; a 1→11 herd is valued at 1.5× opening book, not at the 10 extra head's market worth. | source-verified | `src/farmbench/engine/livestock.ts:81-84`; `src/farmbench/engine/zone-observability.ts:335-357` |
-| 7.6 | `net_income`/cash settlement is once-keyed: processor payments remove their scheduled item; sales post once per call; a replay of the same Night cannot double pay. | source-verified | `src/farmbench/engine/market-system.ts:1124-1173`; `lat.md/finance.md:87-108` |
-| 7.7 | A second cycle is reachable: the sow herd survives a farrowing (dam stays), and a second breeding is possible after the 160-day farrowing interval; the 114-day gestation fits inside a 365-day run only for one farrow per sow unless a bred purchase seeds `daysBred`. | source-verified (arithmetic) | `src/farmbench/engine/livestock-breeding.ts:43`; `src/farmbench/engine/livestock-growth.ts:434-439`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:1917-1941` |
-| 7.8 | Rejection paths are non-destructive: buy caps, sale gates, processor capacity and withdrawal all return before cash/head removal. | source-verified | stage-2/stage-6 matrices |
-| 7.9 | A farrowing in a housing at capacity throws from the Night invariant and is classified `HARNESS_ERROR`; the state is not committed, so the Night phase cannot be completed (see SW-01). | source-verified | `src/farmbench/engine/housing.ts:787-795`; `src/farmbench/engine/tick.ts:109-118`; `src/farmbench/tools/tool-codes.ts:1017-1031` |
-| 7.10 | Herd average weight is not reset at birth, so processing or selling newborns realizes adult-weight value: 10 head × 140 kg ≈ 3,086 lb of pork at 75 c/lb ≈ 231,450 c, against a 30,000 c sow purchase. | source-verified (arithmetic) | `src/farmbench/engine/livestock-tick.ts:1829-1833`; `src/farmbench/tools/registry/animal-care.ts:1332-1359`; `src/farmbench/engine/animal-enterprises.ts:160-195` |
-| 7.11 | Intended (correct) newborn economics: 10 piglets × 1.5 kg = 15 kg ≈ 33 lb ≈ 2,475 c at 75 c/lb, versus a sow herd's feed bill of roughly 69,000 c/year at 1 head × 2.5 kg/day × 365 × ~76 c/kg. | source-verified (arithmetic) | `src/farmbench/engine/livestock-growth.ts:74-85`; `src/farmbench/engine/livestock-tick.ts:1341-1342`; `src/farmbench/catalog/data/products/feed.json:20-83` |
-| 7.12 | A purchased finisher costs 30,000 c and yields at most ~23,100 c on the live sale, ~23,150 c through process+sale, or ~17,130 c on a grade-A carcass delivery. | source-verified (arithmetic) | `src/farmbench/catalog/data/animals/animals.json:111-112`; `src/farmbench/engine/livestock-breeding.ts:113-137`; `src/farmbench/tools/registry/markets.ts:1696-1700` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified` unless marked arithmetic.
 
-## Per-stage trace
+| Gate | Public surface | Registration / availability | Handler / engine | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Ledger postings | sale/feed/health tools | as previous stages | `postLedgerEntry`, `livestockSaleBookValueEntries`, `livestockWriteOffEntries` | `createFinanceSystem` Night pipeline | balanced entries; `assertLedger` | finance readouts | double-entry books | source-verified |
+| NAV | `get_nav_breakdown` / `scoreFarmRun` | observability | `scoreFarmRun`, `computeNav`, `computeDetailedNav`, `livestockNavValueCents` | Night `covenantsNight` uses `computeNav` | `assertNavBreakdownReconciles`; `SCORING_POLICY_HASH` v4 | NAV buckets + basis labels | holding + forced-liquidation bases; livestock bucket, inventory, structures, receivables, obligations | source-verified |
+| Invariants | every phase boundary | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | 50+ domain checks incl. `assertLivestock` | tick/dispatcher | livestock reserves >=0, head/Housing caps, sowHead <=8, duplicate ids, procedure/ledger caps | invariant failure -> harness error | n/a | source-verified |
+| Repeatability | `buy_livestock` on existing species row | as stage 2 | `buyLivestock` finds existing `swine` herd and adds head/value/starter reserve (no new herd id) | n/a | existing herd reused; same invariants | head/weight readouts | new purchase debit | source-verified (structure); no run |
+| Rollback/reject | every gate above | as above | each outlet validates before `removeHeadAndValue`/ledger write (gate, slots, withdrawal, capacity) | n/a | failing call returns unchanged state (see `invokeToolInternal` pre/post state hash witness) | `VALIDATION_ERROR`/domain codes + `stateHashBefore/After` | no partial postings on refusal | source-verified |
+| Cost settlement once | feeds, processing, routines | as above | `postOnceKeyedLedgerEntry`, `processorSlotLedgerKey`, `disposalCompoundedMovementIds`, `hasLedgerOnceKey` | Night re-runs | once-keyed postings | notices | no double post | source-verified |
+| Economic result | catalog anchors | n/a | `purchase_price_cents_per_head=30000`; `pork` 75c/lb; `DEFAULT_CULL_PRICE_CENTS_PER_KG.swine=165`; `DEFAULT_CULL_WEIGHT_KG.swine=100`; feed prices 30/20/55/200 c/kg | n/a | n/a | `manage_markets action=weight` / `get_herd_status` | see arithmetic below | source-derived arithmetic |
 
-- **Tool / schema:** no new tool; settlement is the Night finance composer plus scoring reads
-  (`get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`).
-- **Registration / availability:** scoring and Night passes are always installed; reports are
-  `*` phase.
-- **Handler / engine mutation:** `createFinanceSystem` Night order, ledger postings from sale
-  and processing handlers, `scoreFarmRun`/`computeDetailedNav`.
-- **Scheduler / Night caller:** `settleDueProcessing`, interest, covenants and the
-  bankruptcy gate run in the Night tail.
-- **Persisted state / invariants:** ledger, `finance.cashCents`, herd head/value, inventory
-  lots, scheduled items; invariant ledger-cash equality and non-negative safe integers.
-- **Observation / alert:** NAV breakdown, financial statements, `get_upcoming_obligations`,
-  bankruptcy reason.
-- **Ledger / NAV:** see rows 7.1-7.5; each swine-related cash leg posts once and the herd,
-  feed reserve and pork inventory each enter NAV once.
-- **Source symbols:** `computeNav` (`src/farmbench/engine/scoring.ts`), `settleDueProcessing`
-  (`src/farmbench/engine/market-system.ts:1124`), `livestockNavValueCents`
-  (`src/farmbench/engine/zone-observability.ts:321`).
-- **Evidence class:** source-verified; arithmetic is source-derived, not a runtime result.
+## Economic arithmetic (source-derived, not a runtime run)
 
-## Stage result
+Constants (all `source-verified`):
 
-**Technical support:** a 365-day swine attempt is structurally supported end to end
-(buy → care → breed → process/sell → settle), with one hard crash path (SW-01) and one dead
-collect route (SW-03).
+- `swine` purchase price: `purchase_price_cents_per_head = 30000` (300 USD/head).
+- `pork` base price: `75` cents/lb with a `0.74` swine dressing share.
+- Live-sale cull value: `DEFAULT_CULL_PRICE_CENTS_PER_KG.swine = 165` cents/kg;
+  `DEFAULT_CULL_WEIGHT_KG.swine = 100` kg.
+- Swine growth: wean 7 kg → cap 140 kg; calibrated FCR 3; catalog feed
+  `daily_feed_kg_per_head = 2.5`.
+- Feed catalog prices: cattle-grain 30c/kg, fodder-roots 20c/kg, soy-meal 55c/kg,
+  mineral-mix 200c/kg (the `feed` action splits `quantityKg` equally across the four components).
 
-**Economic result:** **not viable on correct mechanics, and highly profitable only through a
-valuation defect.** Buying finishers loses money by construction (7.12). Breeding is the only
-positive branch, and its profitability rests on newborn head being priced at the adult herd
-average (7.10, SW-02). With a correct newborn weight the same litter is worth ~2,475 c against
-a ~69,000 c/year sow feed bill (7.11). No runtime evidence was gathered, so neither
-profitability claim is a measured result - both are source-derived arithmetic on the fixed
-setup.
+Per-head arithmetic for a bought-in grow-out (gain 140 − 7 = 133 kg):
 
-**Repeatability:** one farrow per sow per year is the natural cadence; the second cycle is
-reachable but the farrowing-interval guard can be bypassed through the manual parturition
-action (SW-09), and the herd head can grow without a cap until the housing invariant breaks
-(SW-01).
+- Feed required = `133 × 3 = 399 kg`.
+- Feed cost at the equal four-way split = `399 × ((30+20+55+200)/4) = 399 × 76.25 ≈ 30,418c`.
+- Purchase cost = 30,000c.
+- Best-case live sale (weighed at 146 kg on the age curve) = `146 × 165 ≈ 24,090c`;
+  unweighed default = `100 × 165 = 16,500c`.
+- Best-case processing (grade A, 140 kg live, 0.74 dressing) =
+  `140 × 2.20462 × 0.74 × 75 ≈ 17,127c`; grade C (unweighed, 0) = ~0.72× lower.
+
+The buy-in grow-out cycle is therefore negative by roughly 35,000c–40,000c per head before any
+housing/vet/labour cost. The catalog records both `swine` and `pork` provenance as
+`estimate`/`low`, so these are provisional anchors rather than verified market data. The `breed`
+route (10 piglets per 114-day gestation at a $50/piglet (`piglet` = 5000c/head) wean product) is the
+only plausible offsetting path, and this audit does not establish its profitability.
+
+## Technical support vs economic result (separated)
+
+- **Technical support:** the source contains a complete sample of the loop (buy → 6-day standstill →
+  movement certificate → feed/water → Night growth → health → sale/processing/curing → ledger/NAV),
+  with the shared sale gate and invariant checks. Several defects break parity (F-02, F-03, F-04,
+  F-05, F-07, F-08, F-10). No runtime probe was performed, so "executed/effective" gates are not
+  proven.
+- **Economic result:** not probed. Source-derived arithmetic indicates a negative unit margin for
+  buy-in grow-out at the current provisional anchors. Reference-farm profitability would not prove
+  this persona either way.
+
+## Rejection / rollback paths reviewed (source)
+
+- `sellLivestock` / `auction` / `send_to_processing` / `process_livestock` check the gate, capacity,
+  withdrawal and inventory **before** `removeHeadAndValue` and before any ledger posting.
+- `invokeToolInternal` compares pre/post state hashes and returns `stateHashBefore`/`stateHashAfter`
+  on failure; no partial mutation is expected on a refusal.
+- `feedLivestock` validates lot availability, component lots and quantity before any debits; the
+  `for (const [index, amount] of ...)` inventory update runs after all validations.
+- Night disposal compounding and processor slot ledger use once-keys so re-runs do not double-post.
+
+## Not verified
+
+No `--seed 1` (or other) fixed-seed 365-day dispatcher run was executed. The technical "executed /
+effective / settled and durable / repeatable" gates are therefore **source-traced but unprobed**.
+

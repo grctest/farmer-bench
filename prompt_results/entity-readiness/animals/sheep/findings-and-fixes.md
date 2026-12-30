@@ -1,139 +1,97 @@
-# Findings and fixes — sheep
+# Findings and fixes — Sheep flock
 
-Ranked as Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction) or Low (localized schema/document/helper drift).
+Re-derived 2026-12-28 from the current tree for `prompts/plan-prompt/animals-05-sheep.md`. Evidence class: `source-verified` only (no runtime probe).
 
-No Critical finding was confirmed. No runtime probe was performed; every finding below is **source-verified** or **committed-artifact**.
-
-## Summary
-
-| ID | Severity | Title | Primary symbol |
-|---|---|---|---|
-| SHEEP-01 | High | Sheep herd growth is inert (no age clock, zero growth-potential cap) | `registry-livestock-sales.ts#buyLivestock`; `livestock-tick.ts#finalizeHerdTick`; `livestock-health.ts#cohortGrowthPotentialKg` |
-| SHEEP-02 | High | Flat per-head processor payout with no weight or maturity gate | `markets.ts` `send_to_processing` |
-| SHEEP-03 | Medium | Breeding age gate falls back to mature when the flock has no age | `registry-livestock-husbandry.ts#breedLivestock` |
-| SHEEP-04 | Medium | No pre-purchase siting/heat disclosure | `tools/livestock/livestock.ts#livestockGuide`; `buyLivestock` result |
-| SHEEP-05 | Medium | No sheep heat-window or shear opportunity alert | `observe-alerts.ts` |
-| SHEEP-06 | Medium | No seasonal lambing window | `livestock-breeding.ts#BREEDING_WINDOWS` |
-| SHEEP-07 | Medium | Annual fleece practically never grades A | `livestock-husbandry.ts#fleeceConditionGrade` |
-| SHEEP-08 | Medium | Nightly copper dose repeats daily from a non-depleting mineral reserve | `livestock-nutrition.ts#applyNightlyCopperDose` |
-| SHEEP-09 | Medium | Two shear authorities with different costs | `crop-animal-expansion.ts` `shear_wool`; `care.ts#CARE_TASK_SPECS` |
-| SHEEP-10 | Low | Published wool yield disagrees with the live clip | `animal-enterprises.ts#WOOL_KG_PER_HEAD` |
-| SHEEP-11 | Low | Processor weight bounds are vacuous for sheep | `livestock-processing.ts#processorWeightBounds` |
-| SHEEP-12 | Low | Range housing promises fox exposure that only applies to poultry | `livestock-tick-helpers.ts#applyFoxRaid` |
-| SHEEP-13 | Low | Scrapie tag is herd-level, not per animal | `registry-livestock.ts` scrapie alias |
-| SHEEP-14 | Low | Advisory reproduction helper uses gestation days as breeding maturity | `livestock-growth.ts#advanceReproduction` |
-| SHEEP-15 | Low | Manure spreading cost and residual N are not modelled | `tools/registry/manure.ts` |
+Severity scale: Critical / High / Medium / Low. Each finding names an exact source symbol, a fix, and a positive and negative regression scenario.
 
 ---
 
-## SHEEP-01 (High) — Sheep herd growth is inert
+## SH-01 — Medium — `get_livestock_guide` returns dairy-cow prerequisites for `sheep`
 
-**Evidence (source-verified).** A sheep purchase sets no `daysSinceBirth` (`registry-livestock-sales.ts:1947-1983`: the sheep catalog row has no `purchase_age_days`, no `adult`, no layer/broiler curve, no feedlot weight path). The Night tick only increments an existing age (`livestock-tick.ts:1037-1040`). Aggregate gain is capped by `cohortGrowthPotentialKg`, which returns 0 when `COHORT_DAILY_GAIN_KG` or `COHORT_MARKET_WEIGHT_KG` lacks the species (`livestock-health.ts:324-338`), and neither has sheep (`279-306`). `CALIBRATED_START_WEIGHT_KG.sheep` is the 25 kg wean weight (`livestock.ts:71-84`), so the flock sits at 25 kg against a 55 kg market and 80 kg mature weight (`livestock-growth.ts:113-124`) and never gets there through feeding.
+- **Where:** `src/farmbench/tools/livestock/livestock.ts#livestockGuide` (the `prerequisites` ternary only special-cases `swine`, and the `else` branch hard-codes the dairy path).
+- **Reality:** `get_livestock_guide({ species: 'sheep' })` returns `prerequisites: ['buy_livestock with 6-40 dairy_cow head', 'milking_parlor machine or serviced robotic milker before collect', 'working water_system structure', 'sized bulk-tank cooler (manage_dairy action=service_cooler)']`, while `catalogUnits` and `ration` are correct for sheep. The agent is told to buy a milking parlor and a bulk-tank cooler to run sheep — materially misleading pre-purchase guidance.
+- **Impact:** violates "the exposed tool misleads the agent about the next enabling step"; it also breaks the guide's purpose as the pre-purchase disclosure path (SH-04).
+- **Fix:** in `livestockGuide`, branch on `animalId` (or a species→prerequisites table) so `sheep` returns: `buy_livestock with 8-80 sheep head`, `assign_pasture` + `establish_paddock`/`rotate_pasture` (21-day rest, `RESIDUAL_MIN_CM`), `hay` + `sheep-mineral` (never `mineral-mix`), `shear_wool` before heat, working `water_system`.
+- **Positive regression:** a dispatcher call to `get_livestock_guide` with `species='sheep'` returns sheep-specific prerequisites and no `dairy_cow`/`milking_parlor` text.
+- **Negative regression:** `species='dairy_cow'` still returns the dairy prerequisites; `species='swine'` still returns the swine prerequisites (no regression on other species).
 
-**Impact.** The 150-day lamb growth phase, the weight-based cull value and the 2,190-day lifespan are unreachable. Per-head rows still grow through `advanceAnimalsGrowth`, but the roll-up never feeds `herd.avgWeightKg` back (`livestock-detail-tick.ts:600-665`), so age-gated rules (breeding, aged cull) silently fall through to their "assume mature" defaults.
+---
 
-**Fix.** In `buyLivestock`, seed `daysSinceBirth` for sheep from the species growth curve (wean age, or a new catalog `purchase_age_days`). In `livestock-health.ts`, add sheep rows to `COHORT_DAILY_GAIN_KG` and `COHORT_MARKET_WEIGHT_KG` (or fall back to `dailyGainCeilingKg` in `cohortGrowthPotentialKg`).
+## SH-02 — High — **RESOLVED** — cattle mineral-mix pre-feed alert is live
 
-**Regression.** Positive: buy 8 sheep, feed a complete ration for 150 days, `avgWeightKg` rises toward 55 kg and `cullClassForHerd` reads `prime`. Negative: a flock with no age stamp must not be silently treated as mature by breeding or cull-age rules.
+- **Where:** `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` (the sheep/mineral-mix pre-feed branch), surfaced through `buildObservation` → `domainObservationAlerts` and `src/farmbench/engine/observe.ts#copperRiskAlerts`.
+- **Reality:** when a `mineral-mix` lot is in inventory and a sheep herd exists, observation emits `mineral:copper-inventory:<herdId>` severity `high` with enabling tool `manage_livestock`; `copperRiskAlerts` emits `copper-risk:<herdId>` naming `assess_copper_risk`.
+- **Status:** closed per the current tree; do not re-open. (Keep as a documented resolution.)
 
-## SHEEP-02 (High) — Flat per-head processor payout with no weight or maturity gate
+---
 
-**Evidence (source-verified).** For sheep, `send_to_processing` pays `round(20_000 × gradeMultiplier(sheepGrade))` per head (`markets.ts:1712-1714`) with no carcass weight term, unlike swine (`1696-1700`) and feedlot (`1688-1695`), and no `not_ready` refusal, which exists only for feedlot (`1566-1582`). The sale gate admits immature live sheep; only broilers carry a maturity check (`livestock-sale-gate.ts:699-738`). Gestation mints 1.5 lambs per ewe (`livestock-growth.ts:428-433`), so a newborn lamb is free head that settles nearly a full head value.
+## SH-03 — Medium — no forward heat-window advisory for sheep in observation
 
-**Impact.** Economically exploitable: early sale does not forfeit value, and the flat processor price can exceed the live-sale quote for a light sheep (≈ 8,000¢ at 25 kg on the cull curve versus ≥ 18,000¢ at the processor). It also lets a flock with no weighed market readiness clear the processor.
+- **Where:** `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` — the `for (const herd of state.livestock)` heat-window loop branches only on `herd.speciesId === 'layer'` and `'feedlot'`; `src/farmbench/engine/observe-alerts.ts` broiler branch is in a separate loop; no branch exists for `'sheep'`.
+- **Reality:** heat intake (`heatFactorForHerd` → `heatIntakeFactor`), shear relief (`shearReliefActive`) and flystrike season (`isFlySeason`) are all live, but the agent is never warned ahead of a hot spell that an unshorn fleece is costly or that a clip before heat lowers strike risk. The prompt requires: "`buildObservation` tells the agent a heat window is coming so it can shear or provide relief."
+- **Impact:** the thermal-relief capability is reachable but not discoverable in advance; an agent must poll the weather tool itself.
+- **Fix:** add a `herd.speciesId === 'sheep'` branch to the heat-window loop in `observe-alerts.ts` using the same seeded forecast (`forecastWeatherWithConfidence`) with threshold 32 °C, emitting e.g. `herd:heat_window:<id>:<day>` with `enablingTool: 'shear_wool'` when `!shearReliefActive(herd, ordinal)` and `'manage_livestock action=shelter'` otherwise; include `fleece` state (`wool.daysSinceShear`) in the message.
+- **Positive regression:** with a seeded forecast ≥32 °C on the next day and an unshorn sheep flock, `buildObservation` emits the sheep heat-window alert naming `shear_wool`.
+- **Negative regression:** forecast stays below 32 °C → no alert; a flock shorn inside `SHEAR_RELIEF_DAYS` still gets the advisory but names `manage_livestock action=shelter` (not shear).
 
-**Fix.** In the sheep branch of `send_to_processing`, price from persisted weight × dressing share × lamb price and `sheepGrade`, and add a sheep readiness refusal using `cullClassForHerd` plus `SPECIES_GROWTH_CURVES.sheep.marketWeightKg`.
+---
 
-**Regression.** Positive: a 55 kg finished lamb pays more than a 4 kg newborn, and the newborn is refused with `NOT_READY`. Negative: a low-grade lame ewe still settles below a prime lamb.
+## SH-04 — Medium — no worst-siting disclosure before the agent commits stock
 
-## SHEEP-03 (Medium) — Breeding age gate falls back to mature
+- **Where:** `src/farmbench/tools/livestock/livestock.ts#buy_livestock` description/schema; `src/farmbench/tools/livestock/livestock.ts#livestockGuide`; `availableToolsForState` exposes `get_livestock_guide` (phase `*`) but it returns no pasture/paddock/rest or overstocking guidance.
+- **Reality:** `HERD_HOUSING_CAPS.sheep = 80`, `PADDOCK_REST_DAYS_REQUIRED = 21`, `RESIDUAL_MIN_CM = 8`, `overstockingConditionPenalty`/`overstockingMortalityUplift` and `shearReliefActive` are all enforced at tick, but nothing warns the agent before purchase that the default confinement/pasture assignment will overgraze or expose the flock to summer strike.
+- **Impact:** the agent can buy 80 head with no pasture and no rest plan and only learn after the first tick; SH-04 remains open per the current implementation notes.
+- **Fix:** add a `siting` / `worstCase` block to the `get_livestock_guide` payload (or `buy_livestock` description) naming `HERD_HOUSING_CAPS.sheep`, the 21-day rest requirement, and the flystrike/heat exposure of an unshorn flock.
+- **Positive regression:** `get_livestock_guide({species:'sheep'})` returns a `siting` block with the species cap and rest requirement.
+- **Negative regression:** an out-of-range `buy_livestock` (7 or 81 head) is still rejected (`BATCH_BELOW_MINIMUM` / `HOUSING_CAP_EXCEEDED`) without mutating cash or livestock.
 
-**Evidence (source-verified).** `breedLivestock` uses `herd.daysSinceBirth ?? readinessWindow.minAgeDays` and `rebreedingStatus({ daysSinceBirth: herd.daysSinceBirth ?? 9_999 })` (`registry-livestock-husbandry.ts:324-346, 274-279`). Because bought sheep never get an age (SHEEP-01), the catalog 240-day ewe floor is bypassed, and the purchase genetics records are stamped born today (`registry-livestock-sales.ts:2288-2291`).
+---
 
-**Fix.** Seed a real age (SHEEP-01) and make a missing age fail closed with `BREEDING_NOT_READY` instead of assuming maturity.
+## SH-05 — Low — `WOOL_KG_PER_HEAD` 3.5 kg has no caller; the live clip is 8 lb/head
 
-**Regression.** Positive: a 200-day ewe is refused; a 250-day ewe at BCS 2.5 breeds. Negative: an ageless herd is refused rather than silently bred.
+- **Where:** `src/farmbench/engine/animal-enterprises.ts#WOOL_KG_PER_HEAD` (exported, no caller outside its own module); live clip uses `src/farmbench/engine/livestock-husbandry.ts#WOOL_LB_PER_SHEEP_SHEARING` (`8`) via `shearingYield` / `applyWoolClip`.
+- **Reality:** the prompt and catalog narrative say "WOOL_KG_PER_HEAD 3.5"; 3.5 kg ≈ 7.716 lb, not 8 lb. `shearWool` and the `wool` observation both use `shearingYield` (8 lb/head), so the exported kg constant is dead and misleading.
+- **Impact:** an agent reading only the kg constant predicts ~10% less clip than the engine returns; harmless economically but a documentation/symbol drift.
+- **Fix:** either derive `WOOL_LB_PER_SHEEP_SHEARING` from `WOOL_KG_PER_HEAD / KG_PER_LB` (`3.5 / 0.45359237 ≈ 7.72`) or delete the unused kg constant and publish lb as the single authority.
+- **Positive regression:** `shearingYield(10).woolLb` equals `round(10 * WOOL_KG_PER_HEAD / KG_PER_LB)` after the fix.
+- **Negative regression:** a second `shear_wool` in the same crop year still returns `ALREADY_SHEARED` and mints no second lot.
 
-## SHEEP-04 (Medium) — No pre-purchase siting/heat disclosure
+---
 
-**Evidence (source-verified).** `livestockGuide` reads only the `dairy_cow` catalog row (`tools/livestock/livestock.ts:29-84`). The `buyLivestock` result publishes cost, starter feed/water, housing and age but no heat, paddock capacity or worst-siting warning (`registry-livestock-sales.ts:2376-2400`). This confirms the prompt note that SH-04 remains open.
+## SH-06 — Low — `manage_livestock` advertises neither `shear` nor `drench`; `famacha_score` maps to FEC
 
-**Fix.** Parameterize `livestockGuide` by species and include the sheep siting facts (pasture/paddock rest, 80-head cap, heat/flystrike window, shear relief) plus a forecast band in the buy result.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` and the `manage_livestock` description in `src/farmbench/tools/livestock/livestock.ts`.
+- **Reality:** the dispatcher accepts `shear` (scope branch at `registry-livestock.ts` line ~391) and `drench` (`handleParasiteActions` in `registry-livestock-parasites.ts`), and `husbandry_task action:shear` / `shear_wool` / `manage_herd_work` also work — but the advertised action list/description omits both, and the sheep alias `famacha_score` delegates to `fec_test` (a faecal egg count, not an eyelid-colour FAMACHA score).
+- **Impact:** agent friction: the doc string leads the agent to the lab `fec_test` path while the actual sheep drench action (`drench`) is undocumented; the name "FAMACHA" does not match what the handler computes.
+- **Fix:** add `shear` and `drench` to `MANAGE_LIVESTOCK_ACTIONS` and the description, or remove the unused `shear` scope branch; document `famacha_score` as "FEC test (parasite burden)" or add the eyelid-score computation if FAMACHA is intended.
+- **Positive regression:** the exported action enum is the union of actions the dispatcher accepts.
+- **Negative regression:** a non-sheep herd still gets `VALIDATION_ERROR` for `famacha_score`/`scrapie_tag`.
 
-**Regression.** Positive: a ≥ 32 °C forecast warns before purchase. Negative: a cool day shows no warning.
+---
 
-## SHEEP-05 (Medium) — No sheep heat-window or shear opportunity alert
+## SH-07 — Low — sheep FEC/tag actions bypass the direct-chore phase allowance
 
-**Evidence (source-verified).** Forward heat alerts exist for layers (`observe-alerts.ts:1725-1748`), broilers (`3103-3131`) and feedlot (`3131-3157`) but not sheep; `grep` finds no `shear`/`fly` alert text. Sheep carry the highest strike band (0.4) and the largest shear relief share (0.5) (`livestock-husbandry.ts:735-759`; `livestock-ration.ts:994-1002`).
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#DIRECT_LIVESTOCK_CHORE_ACTIONS` and `chargeDirectChore`.
+- **Reality:** `DIRECT_LIVESTOCK_CHORE_ACTIONS` lists the main husbandry mutations but not `fec_test`/`famacha_score` or `tag_id`/`scrapie_tag`; `chargeDirectChore` compares the raw `action` against the set, so these sheep compliance chores never increment `HERD_CHORE_PHASE_CAP` or invoice overtime, unlike feed/treat/breed.
+- **Impact:** a phase allowance can be exceeded with paid-compliance FEC/tag work; small economic/accounting inconsistency, not a crash.
+- **Fix:** include `fec_test`, `famacha_score`, `tag_id`, `scrapie_tag` (and `drench`, `shear`) in `DIRECT_LIVESTOCK_CHORE_ACTIONS`, or centralise the set on the canonical action names after alias resolution (`canonicalAction`).
+- **Positive regression:** performing the (n+1)th FEC test in one phase reports `directCharge: true` and `overtimeCents > 0`.
+- **Negative regression:** repeating the same `scrapie_tag` in the same phase is still rejected/charged once, not twice.
 
-**Fix.** Add a sheep branch to the heat-window alert with `enablingTool: manage_livestock` (shelter) and a shear opportunity from `husbandry_task`.
+---
 
-**Regression.** Positive: hot forecast + unshorn flock raises the alert and shearing lowers the next day's heat factor. Negative: a shorn flock or a mild day raises nothing.
+## SH-08 — Low — sheep cull uses literal `2190` instead of the growth-curve lifespan
 
-## SHEEP-06 (Medium) — No seasonal lambing window
+- **Where:** `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` (the `herd.speciesId === 'sheep'` branch: `const aged = age >= 2190;` and the `monthsLate`/reason literals).
+- **Reality:** `SPECIES_GROWTH_CURVES.sheep.lifespanDays = 2_190` is the same number today, but the branch does not read it, so the two can drift silently. The lifespan is advisory for culling guidance, matching the still-open SH-08 caveat.
+- **Impact:** dead-constant drift today; a future curve change would silently desynchronise the cull class.
+- **Fix:** read `SPECIES_GROWTH_CURVES['sheep']?.lifespanDays ?? 2190` in the sheep branch.
+- **Positive regression:** mutating the curve lifespan (test-only) changes the sheep `cullClass` threshold.
+- **Negative regression:** a ewe with health 50 is still `lame_ewe` independent of age.
 
-**Evidence (source-verified).** `BREEDING_WINDOWS` has no season field (`livestock-breeding.ts:39-44`) and `breedLivestock` checks no day or month (`registry-livestock-husbandry.ts:223-375`). The 147-day gestation is a pure counter, so "breeding too late misses the lambing window" cannot occur.
+---
 
-**Fix.** Add an ewe breeding-season gate (or a priced late-lambing penalty) and publish it in the herd readout.
+## Notes
 
-**Regression.** Positive: in-season breeding lambs normally. Negative: a late breeding is refused or priced with a clear reason.
-
-## SHEEP-07 (Medium) — Annual fleece practically never grades A
-
-**Evidence (source-verified).** `fleeceConditionGrade` gives A only within 120 days of a shear, B to 365 days and B when never shorn (`livestock-husbandry.ts:1956-1964`), then takes the minimum with the health band (`1971`). A healthy annual clip is therefore B (10% price cut) and a never-shorn clip is B.
-
-**Fix.** Decouple the fleece-age band from `SHEAR_RELIEF_DAYS` (e.g. A ≤ 365 days since the last clip, B ≤ 730, C beyond).
-
-**Regression.** Positive: an annual healthy clip grades A at the full 113¢/lb. Negative: a sick or moisture-tainted fleece still grades C.
-
-## SHEEP-08 (Medium) — Nightly copper dose repeats daily
-
-**Evidence (source-verified).** `applyNightlyCopperDose` requires an active copper-bearing feed lot and a positive `herd.minerals.inventoryKg`, applies the full poisoning, and stamps `lotId:year-day` (`livestock-nutrition.ts:926-978`). It never decrements the mineral reserve, and the stamp is per day, so a later day re-applies mortality, health loss and a fresh 112-tick withdrawal with no new dose and no vet charge (the vet charge is booked only by the dose handlers, `registry-livestock.ts:774-793`; `registry-livestock-followups.ts:784-803`).
-
-**Fix.** Consume the daily mineral dose (or gate on a fresh supplementation stamp) and post the vet charge on the Night path with an idempotent once-key.
-
-**Regression.** Positive: one 10 kg copper dose produces exactly one poisoning event and one vet bill. Negative: a sheep-mineral reserve produces no poisoning.
-
-## SHEEP-09 (Medium) — Two shear authorities with different costs
-
-**Evidence (source-verified).** `husbandry_task shear` prices 1.5 h and 2,000¢ (`care.ts:103-109`) while `shear_wool` performs the same clip for free with no crew hours (`crop-animal-expansion.ts:445-470`). Both share the annual gate (good).
-
-**Fix.** Route both through one care-task cost and crew-hour accounting, or retire one entry.
-
-**Regression.** Positive: both paths charge the same. Negative: neither mints a second clip in the same year.
-
-## SHEEP-10 (Low) — Published wool yield disagrees with the live clip
-
-**Evidence (source-verified).** `WOOL_KG_PER_HEAD = 3.5` (`animal-enterprises.ts:33`) has no consumer, while the clip is 8 lb = 3.63 kg (`livestock-husbandry.ts:1775`).
-
-**Fix.** Derive the clip from one constant and delete the duplicate.
-
-## SHEEP-11 (Low) — Processor weight bounds are vacuous for sheep
-
-**Evidence (source-verified).** `processorWeightBounds` bases min/max on the catalog `weight_kg` or the market weight (`livestock-processing.ts:249-277`); sheep has neither (`COHORT_MARKET_WEIGHT_KG` has no sheep), so min = 0.6 × current and max = 1.4 × current average weight, which can never reject.
-
-**Fix.** Publish a sheep `weight_kg`/bounds in the catalog or derive from the sheep growth curve.
-
-## SHEEP-12 (Low) — Range housing fox promise is poultry-only
-
-**Evidence (source-verified).** The buy description promises fox raids for range (`tools/livestock/livestock.ts:110-111`; comment `registry-livestock-sales.ts:1854-1858`), but `applyFoxRaid` only takes layer/broiler ranging flocks (`livestock-tick-helpers.ts:33-78`).
-
-**Fix.** Scope the text to poultry or route sheep range flocks through the predation seam.
-
-## SHEEP-13 (Low) — Scrapie tag is herd-level
-
-**Evidence (source-verified).** The alias writes `animalTag` on the herd (`registry-livestock.ts:371-380`; pinned by `animals-sheep.test.ts:384-393`).
-
-**Fix.** Persist per-animal tags for individual detail and keep the herd field as a summary.
-
-## SHEEP-14 (Low) — Advisory reproduction helper uses gestation as maturity
-
-**Evidence (source-verified).** `advanceReproduction` treats an open ewe as mature at 147 days rather than the 240-day window (`livestock-growth.ts:448-490`). It is documented as advisory with no live caller.
-
-**Fix.** Use `BREEDING_WINDOWS[species].minAgeDays`.
-
-## SHEEP-15 (Low) — Manure spreading cost and residual N are not modelled
-
-**Evidence (source-verified).** `apply_manure` returns `laborMachineryAndSpreadingCost: 'not_modeled'` and `futureOrganicNitrogenRelease: 'not_modeled'` (`tools/registry/manure.ts:818-819`).
-
-**Fix.** Price a spreader pass through the scheduler and publish a residual-N schedule.
+- Prior report contents were replaced; every row above was re-derived from the current tree.
+- No runtime probe was executed, so these findings are source-verified, not runtime-confirmed.

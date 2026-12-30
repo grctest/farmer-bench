@@ -1,49 +1,82 @@
-# Stage 1 - Orientation before bidding
+# Stage 1 — Orientation
 
-Question: does `buildObservation` surface land auctions, reserve guidance and neighbour bids before the agent bids?
+## Scope
 
-Status: **broken** - the auction slice exists but is structurally unreachable.
+Does `buildObservation` surface land auctions, reserve guidance and neighbour
+bids before bidding?
 
-## What the docs say
+## Source chain
 
-- `lat.md/tools.md` (Observations): `buildObservation` projects fields, herds, payables, work orders, alerts, deadlines, notices, postings, the previous-day result, a bounded `opportunities` list and bounded sales slices.
-- `lat.md/tool-plumbing.md` (Land and manure): `get_land_auctions` merges catalog auction definitions with recorded lots and publishes reserve per acre, a neighbour-bid preview, a window code and `daysUntilClose`.
-- `lat.md/land-water.md` (Parcels and ownership / Leases): ownership changes flow through land auctions and acquisition paths; the public `bid_on_land_auction` replaces the internal helper.
+- `buildObservation` (`src/farmbench/engine/observe.ts`) attaches it `sales`
+  block from `observe-views.ts` (`salesView`).
+- `salesView` builds the land-auction slice at `observe-views.ts` lines
+  ~2119–2300 from `state.landAuctions?.lots` only
+  (`const allLandLots = (state.landAuctions?.lots ?? []).filter((lot) => lot.status === 'open')`).
+- When that slice exists it publishes `reserveCents`, `reserveCentsPerAcre`,
+  `engineReserveCentsPerAcre`, `topNeighbourId`,
+  `topNeighbourBidCentsPerAcre`, `neighbourBidCount`, `winAtCentsPerAcre` and
+  `enablingTool: 'bid_on_land_auction'` — i.e. the correct guidance shape.
+- `state.landAuctions` is never initialised in the opening state: it is written
+  only by `bid_on_land_auction`, `request_rent_renegotiation` /
+  `decide_rent_renegotiation`, and the night sweep in
+  `financial-lifecycle.ts` (`closeExpiredLandAuctions`).
+- `observe-alerts.ts` (lines ~1316–1324) also walks only
+  `state.landAuctions?.lots` for `auction_close` deadlines.
+- `opportunities` (`observe.ts` / `profit-opportunities.ts`) contains no
+  land-auction lever; the opening 8-entry slice has no `auction` tool at all.
 
-## What the code does
+## Runtime evidence (seed 1)
 
-The observation's only land-auction surface is `SalesObservation.auctions.land` (`src/farmbench/engine/observe.ts:2297-2318`), projected by `buildSalesObservationSlices`:
+Probe: `probes/probe-land-auction.seed1.ts`.
 
-- `src/farmbench/engine/observe-views.ts:1496-1500` filters `state.landAuctions?.lots` to `lot.status === 'open'` before slicing.
-- The only writer of `landAuctions.lots` is `bid_on_land_auction`, and it writes only `{ ...lotBase, status: 'won' }` (`src/farmbench/tools/registry/land-auctions.ts:541-550` for rent, `636-645` for sale). There is no writer of `status: 'open'` anywhere in `src/` (grep: only the type union at `src/farmbench/engine/state/land-auction-state.ts:22`).
-- The deadline wall has the same gate: `namedDeadlines` pushes `auction_close` only for persisted lots with `status === 'open'` (`src/farmbench/engine/observe-alerts.ts:1085-1096`).
-- `src/farmbench/engine/financial-lifecycle.ts:328-382` closes persisted `open` lots and emits `LAND_AUCTION_CLOSED`; since no `open` lot is ever persisted, that notice is dead too.
-- The catalog auctions (six lots in `src/farmbench/catalog/data/land-auctions/auctions.json`) are never mirrored into state, so they cannot reach either surface.
-- `get_profit_levers` / `PROFIT_OPPORTUNITIES` has no land-auction lever (`src/farmbench/engine/profit-opportunities.ts:25+`).
+| Check | Result |
+|---|---|
+| `state.landAuctions` present at opening | `false` |
+| `get_observation.sales` keys | `saleableLots`, `gradeDiscountLadder`, `assetSales`, `elevator` — **no `auctions`** |
+| `sales.auctions.land` | `null` |
+| opportunity entries naming an auction tool | `[]` |
+| `sales.assetSales.parcels` | `[]` (opening farm owns no parcel) |
+| `auction_close` deadline | absent (same state-only source) |
 
-### Probe (seed 1, day 1)
-
-`get_land_auctions` through the dispatcher returns all six lots with their reserve and neighbour preview, but every lot is `windowCode: AUCTION_NOT_OPEN`, `status: closed`, `daysUntilClose: 0`. The observation at the same state contains no land-auction row because `state.landAuctions.lots` is empty.
-
-Two secondary readout defects are visible in the same probe:
-
-- `daysUntilClose` is `0` for a window that has not opened (`src/farmbench/tools/registry/land-auctions.ts:268-270`); an agent can read that as "closing today".
-- `catalogLotStatus` maps "not yet open" and "already closed" to the same `'closed'` status (`land-auctions.ts:83-91`); only `windowCode` distinguishes them.
+After a win, `sales.auctions.land` is still `null` because the slice filters
+`lot.status === 'open'` and the persisted lot is `won`; `sales.assetSales`
+gains the parcel row (`enablingTool: "sell_land"`).
 
 ## What works
 
-- The read tool itself is rich once called: kind, acres, parcel soil class/features, opening bid, catalog reserve, engine reserve, neighbour top bid and count, window code.
-- Lease notice/renewal deadlines are projected for leases that already exist (`src/farmbench/engine/observe-alerts.ts:783-800`).
+- `get_land_auctions` is reachable and returns the reserve, soil class, window,
+  top neighbour id/bid and bid count, so an agent that knows the tool has all
+  the guidance it needs (`stage-2`).
+- The observation projection that exists is complete and consistent with the
+  tool: it computes `engineReserveCentsPerAcre`, `neighbourAuctionBids` and
+  `winAtCentsPerAcre` the same way.
 
 ## What is broken or missing for an AI agent
 
-- No proactive signal that an auction window exists or is about to open. In a 365-day run with 40 rounds/day the day-120-135 and day-250-265 windows are easy to miss entirely.
-- No reserve guidance or neighbour-bid preview in the observation; the agent must already suspect an auction and call the tool.
-- The dead `auction_close` deadline and `LAND_AUCTION_CLOSED` notice are unreachable code paths that look live in the docs.
+- **High — the opening observation is auction-blind.** An agent that reads only
+  `get_observation` cannot discover that a land auction exists, when it opens,
+  what the reserve is, or what the neighbours will bid. The slice and the
+  deadline both depend on persisted `state.landAuctions.lots`, which do not
+  exist until the agent has already bid.
+- **Medium — `get_land_auctions` publishes no win price.** The tool exposes
+  `topNeighbourBidCentsPerAcre` but not the `winAtCentsPerAcre` that
+  `observe-views.ts` computes, so the "how much do I need to bid" answer must be
+  derived by the caller.
+- **Medium — the observation slice is capped at 4 (`SALES_SLICE_LIMIT`) behind a
+  state-only source**, so even after fixing the source the six catalog lots
+  would be truncated unless the cap is applied after the catalog union.
 
-## Fix
+## How to fix
 
-1. Make the orientation source the catalog, not the persisted lots: in `namedDeadlines` (`observe-alerts.ts:1085`) iterate the merged catalog+recorded lots (or have `financial-lifecycle` persist an `open` lot record when a window opens) so `auction_close` and the `sales.auctions.land` slice can fire.
-2. Publish `bidUnit` (`cents_per_acre` for rent/renewal, `total_cents` for sale) and a `closingDay` on each lot row.
-3. Compute `daysUntilClose` as `closesDay - day` even before the window opens (or rename it `daysOpenEndsIn`), and split status into `upcoming|open|closed`.
-4. Add a land-auction `ProfitOpportunity` with an explicit relevance case so the bounded observation opportunity list can rotate it in.
+- In `salesView` (`src/farmbench/engine/observe-views.ts`), project the catalog
+  `landAuctions.auctions` into the same lot shape when
+  `state.landAuctions?.lots` is missing or lacks an id, mirroring
+  `get_land_auctions` (`src/farmbench/tools/registry/land-auctions.ts`).
+- In `observe-alerts.ts`, generate `auction_close` deadlines from the catalog
+  lots as well as persisted lots.
+- Add a land-auction opportunity lever (or an `enablingTool` on the ready row)
+  pointing at `bid_on_land_auction`, with `requires` naming cash and the open
+  window.
+- Publish `winAtCentsPerAcre` from `get_land_auctions` so the read tool and the
+  observation agree.
+

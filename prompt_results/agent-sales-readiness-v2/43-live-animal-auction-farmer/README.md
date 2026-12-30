@@ -1,44 +1,66 @@
-# Live animal auction — agent-readiness audit (re-run)
+# Prompt: The live animal auction farmer
 
-Lens: **sealed bids, reserve, commission, shrink and yardage; reserve failure must record a real unsold loss.**
-Persona: an AI agent playing a full 365-day season through the public tool surface, running an
-auction-linked livestock farm on a fixed seed (`--seed 1`), no live model provider.
+Audit of FarmBench's sealed-bid live-animal auction surface under `--seed 1`.
+Prompt: `prompts/sales-prompts/43-live-animal-auction-farmer.md`.
+Re-derived from current `src/` and `lat.md/` on 2026-12-29, with runtime dispatcher probes.
 
-**Verdict: NOT READY.**
+## Verdict
 
-The *sold* path is real: `manage_livestock action=auction` is routed, the winning bid is settled through
-`auctionSale` → `cullSettlementCents`, commission + shrink + yardage + transport reduce the net, head and
-book value are removed, and a balanced ledger posting lands in cash and NAV. But the *reserve-failure*
-half of the lens does not exist in the running game: the reserve is 85% of the very price the bid ladder
-is centred on, while the ladder can never fall more than 8% below that centre, so a reserve-met outcome
-is mathematically forced. The `AUCTION_UNSOLD` branch that would handle a pass-in records **no loss**
-(no yardage, no commission, no shrink, no standing, no notice) and returns the pre-gate state. On top of
-that, the auction action is not advertised anywhere on the AI tool surface, the reserve is neither
-agent-settable nor disclosed, and the one read-only auction quote an agent can reach is a schema-stub
-that prices a default dairy cow and points at `cull_livestock`.
+**FAIL (partially functional).** A sealed-bid live-animal auction with an engine-derived
+bid ladder is reachable through `manage_livestock action:"auction"`, and commission,
+shrink and yardage do reduce the cash actually posted to the ledger. The second half of
+the lens fails:
 
-## Stage documents
+- **Reserve failure is unreachable through the public tool.** Caller-supplied
+  `reserveCentsPerHead` is ignored (echoed in `ignoredArgs`), and the engine reserve is
+  `round(base * 0.85)` while the seeded bid ladder sits in `[0.932, 1.068] × base`, so the
+  reserve is met on every call. The `AUCTION_UNSOLD` branch at
+  `src/farmbench/tools/livestock/registry-livestock-depth.ts:437` is dead in play.
+- **An unsold auction records no loss.** The branch returns the input state unchanged
+  (`return { state, code: 'AUCTION_UNSOLD', data: result }`), so no failed-sale fee, no
+  ledger posting, no notice and no state marker survives. This contradicts the lens
+  requirement and the machinery-auction precedent (`MACHINE_AUCTION_UNSOLD` posts a flat
+  failed-sale fee once and marks the listing `not_sold`).
+- **The outlet is not discoverable.** `auction` is absent from the provider-visible
+  `manage_livestock` description, from `MANAGE_LIVESTOCK_ACTIONS`, from the observation,
+  from `get_profit_levers`, and from the weight-class `outlets` list. The provider schema
+  advertises `reserveCentsPerHead` as an input even though it is ignored.
+- **`get_auction_quote` is a second price authority.** For the same seed-1 layer herd it
+  quotes `referenceCentsPerHead: 120` while the live auction clears `538`, and it sets
+  `enablingTool: 'cull_livestock'` instead of the auction action.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | No auction action, bid band or reserve guidance in observation or the livestock guide; `get_auction_quote` is a schema-stub. |
-| 2 | Tool | [02-tool.md](02-tool.md) | `manage_livestock action=auction` is dispatched and settles, but is advertised nowhere; `MANAGE_LIVESTOCK_ACTIONS` omits it and has no caller. |
-| 3 | Bids | [03-bids.md](03-bids.md) | The ring uses `auctionBidsForState`; `auctionBidsFromPrice` only feeds an unreachable quote branch with fixed draws; the ladder is never returned. |
-| 4 | Sale | [04-sale.md](04-sale.md) | Winner + commission + shrink + yardage + transport settle to cash and NAV once; standing, procedure history and welfare-violation records are skipped. |
-| 5 | Constants | [05-constants.md](05-constants.md) | `AUCTION_BASE_COMMISSION_BPS` and friends are consumed; `AUCTION_RESERVE_FRACTION` is a private tool-layer local whose value makes reserve failure impossible. |
-| 6 | Reserve failure | [06-reserve-failure.md](06-reserve-failure.md) | Unreachable by construction; if reached, `AUCTION_UNSOLD` records no unsold loss and discards gate state. |
-| 7 | Probe | [07-probe.md](07-probe.md) | Seed 1: sold at 538c, cash +353, book −800, NAV −447, reputation unchanged; caller reserve 999,999c ignored; 8/8 seeds sold. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash and NAV are real on a sale; buyer standing never moves; no automated path exercises the auction action over a year. |
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and exact fixes.
+- [01-orientation.md](01-orientation.md)
+- [02-tool.md](02-tool.md)
+- [03-bids.md](03-bids.md)
+- [04-sale.md](04-sale.md)
+- [05-constants.md](05-constants.md)
+- [06-reserve-failure.md](06-reserve-failure.md)
+- [07-probe.md](07-probe.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Evidence labels
+## Summary of what works vs what is broken
 
-- **runtime-probed** = executed in this checkout on 2026-12-18 with `bun -e` scripts driving
-  `createRun({seed:'1'})` + `createSession` + `invokeTool` (or the pure engine helper). No test suite,
-  golden test or benchmark run was executed; the operator forbids it for compute reasons.
-- **source-verified** = read directly in this checkout (file/symbol cited).
-- **doc-cited** = stated in the named `lat.md` page.
+| Stage | Outcome | Evidence class |
+|---|---|---|
+| 1 Orientation | **Broken** — auction not surfaced in observation, levers, tool description, action enum, or weight advice; quote misprices and points at `cull_livestock` | runtime-probed |
+| 2 Tool | **Reachable but undisclosed** — `manage_livestock` → `manageLivestockDepth` → `action === 'auction'` works; description/schema omit it | runtime-probed |
+| 3 Bids | **Works, two ladders** — `auctionBidsForState` (standing-scaled spread, 3 seeded draws) is the live ladder; `auctionBidsFromPrice` (fixed 0.16 spread) is only used by the read-only quote tool | runtime-probed |
+| 4 Sale | **Works** — highest sealed bid wins; commission + yardage + shrink applied; cash +353 on a 538-cent lot | runtime-probed |
+| 5 Constants | **Consumed** — `AUCTION_BASE_COMMISSION_BPS` 200, `AUCTION_RESERVE_FRACTION` 0.85, `AUCTION_SHRINK_PCT` 2.5, `AUCTION_YARDAGE_CENTS_PER_HEAD` 150 all reach the settlement; reserve/shrink are module-private | runtime-probed |
+| 6 Reserve failure | **Broken** — unreachable through the tool; when reached in the engine it posts nothing and records no loss | runtime-probed |
+| 7 Probe | **Mixed** — reserve-met sale changes cash and herd; reserve-failed probe is impossible through the public surface | runtime-probed |
+| 8 Settlement | **Partially real** — cash and NAV move; no buyer-standing write, no receivable, no notice | runtime-probed (365-day tick probe blocked, see stage 8) |
 
-Probe environment: default `realism_v1` run, seed `1`, opening farm with layer herd `H-001`
-(60 head, 48,000c book value), morning of day 1, cash 10,000,000c.
+## Method and evidence classes
+
+- `runtime-probed`: executed through `createRun({ seed: '1' })` + `createSession` +
+  `invokeTool('manage_livestock', …)` and read from the live `FarmState`.
+- `source-verified`: read from the current tree at the line numbers cited below.
+- Probe transcript: [07-probe.md](07-probe.md) and [verification.md](verification.md).
+- `lat.md` docs consulted: `README.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
+  `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/tool-plumbing.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tools.md`.

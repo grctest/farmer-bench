@@ -1,33 +1,28 @@
-# Stage 10 — Settlement, ledger and NAV
+# 10 — Settlement, ledger and NAV
 
-**Verdict: Fail.** Posting mechanics are correct and once-only, but the 5,000¢ credit never settles because the gate is unreachable (VER-C1).
+**Stage verdict: Partial (credit unreachable).** The single clean-audit payment path is wired correctly through `postLedgerEntry`, updates cash, sets a settlement-year marker, and the scoring path would count it (`stewardshipSignals`, `traceabilityCreditCents`). But the gate can never open (FVI-01), so the payment never posts. There is no second payment path, and the settlement-year guard persists across `runTick` and the year boundary.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Credit posts as balanced `cash`/`other_income` entry | `verification.ts:805-817`; `ledger.ts#postLedgerEntry` | source-verified |
-| `finance.cashCents` recomputed from ledger after posting | `verification.ts:818-832` (`accountBalanceCents`) | source-verified |
-| Once-only per run via `creditSettlementYearIndex` and prior gate value 0 | `verification.ts:791-804` | source-verified |
-| NAV book bucket neutralized after settlement (no double count) | `scoring.ts#environmentalQualityBreakdown:689-707` | source-verified |
-| Score readouts expose the gate | `scoring.ts#stewardshipSignals:1210-1239` | source-verified |
-| Correction postings balanced and cash-derived | `scheduler.ts:1031-1047, 1082-1098`; `scheduler-verification.ts#priceMissingRecord:19-75` | source-verified |
-| Invariant credit/gate parity | `invariants-extra.ts#assertVerificationState:2217-2223` | source-verified |
-| Credit cannot post because `traceable` is impossible | stage 6 / VER-C1 | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `cleanAuditCreditCents`, `recordVerificationOutcome` (verification.ts); `scoreFarmRun`/`stewardshipSignals` (scoring.ts) | source-verified |
+| Reachable | Fail | `auditReady` requires `chainAuditReport.traceable` which no path can make true (FVI-01) | source-verified |
+| Executed | Partial | Posting branch exists and is balanced; unreachable in normal state | source-verified (no runtime probe) |
+| Effective | Not functional | Cash/other_income would change by 5,000¢ if reachable; today no ledger entry ever posts | source-verified |
+| Observable and recoverable | Pass | `get_verification_status` reports `cleanAuditCreditCents` and `unmetPrerequisites`; `verification.creditSettlementYearIndex` is persisted | source-verified |
+| Settled and durable | Pass (shape) | Ledger entry uses `postLedgerEntry`; `finance.cashCents` recomputed via `accountBalanceCents`; invariants ensure credit equals gate; year marker persists | source-verified |
+| Repeatable and economical | Not functional | No second payment path; but first payment cannot occur | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` (stage 1).
-- **Registration/availability:** as stage 1.
-- **Handler:** `recordVerificationOutcome` is the only credit writer found (`grep recordVerificationOutcome`: `scheduler.ts:1137`, `delegation.ts:319/452/633/646`, all delegation rows excluded from the gate).
-- **Engine mutation:** posting occurs only inside that writer; `postLedgerEntry` rejects unbalanced entries, and the `other_income` contra balances `cash`.
-- **Scheduler/Night:** no Night credit pass; `runTick` carries `extendedSystems.verification` forward unchanged. Year boundary keeps `creditSettlementYearIndex` and the outcome ledger.
-- **Persistence/invariants:** `assertStateInvariants → assertVerificationState` (`invariants.ts:160`) enforces check-kind validity, rework integer, day/year bounds and book-credit parity.
-- **Observation/alert:** `get_verification_status.cleanAuditCreditCents` (`records.ts:110`); `ledger` postings visible through finance reads.
-- **Ledger / NAV / scoring:** `scoreFarmRun` reads cash-based NAV; `environmentalQualityBreakdown` adds the book `traceabilityCreditCents` only before settlement, so no double count; `stewardshipSignals` reports `cleanAuditCreditCents` and `auditReadiness`.
-- **Evidence class:** source-verified; no runtime cash/NAV probe.
-
-## Findings
-
-- VER-C1 (Critical): no settlement ever occurs.
-- VER-H2 (High): an ISSUE prevents the 0→5,000 transition even if C1 were fixed.
+- **Ledger posting.** `recordVerificationOutcome` calls `postLedgerEntry(state.ledger, state.clock, 'Clean audit credit <key>', [cash debit 5000, other_income credit 5000])` only when `creditCents === 5000 && cleanAuditCreditCents(state) === 0 && !settled`. It then sets `finance.cashCents = accountBalanceCents(ledger, 'cash')` and `verification.creditSettlementYearIndex = state.clock.yearIndex`.
+- **NAV.** `environmentalQualityBreakdown` (scoring.ts) reads `extendedSystems.verification.traceabilityCreditCents`, but zeroes the bucket when `creditSettlementYearIndex !== undefined` so the settled cash is not double-counted. The bucket is set during `recordVerificationOutcome` only while the audit is clean; as implemented it is never set because `cleanAuditCreditCents` is always 0.
+- **Scoring.** `scoreFarmRun` → `stewardshipSignals` exposes `cleanAuditCreditCents: cleanAuditCreditCents(audited)` and `auditReadiness`. It is reported on the score, not used to alter the terminal cash/NAV beyond the ledger.
+- **Invariants.** `assertVerificationState` requires `traceabilityCreditCents === cleanAuditCreditCents(state)` when an outcomes array is present. The value is always 0; this invariant passes trivially.
+- **Across tick.** `runTick` does not mutate `extendedSystems.verification`; outcomes and `creditSettlementYearIndex` persist. `assertStateInvariants` runs after each tick.
+- **Year boundary.** `creditSettlementYearIndex` is a single number and is checked with `!== undefined` regardless of year, so the clean-audit credit is once per run, not once per year. `outcomes` are not cleared at year rollover; `currentVerificationOutcomes` spans all years, while `openIssue` is scoped to the current year. See FVI-06/FVI-12.
+- **No duplicate path.** Search shows only `recordVerificationOutcome` writes `Clean audit credit` or sets `creditSettlementYearIndex`; `settle_ecosystem_credits` is a separate program payment.
+- **Do not infer viability from reference runs.** The committed reference/lens artifacts do not test the inspector; no fixed-seed inspector run was executed.
+- **Findings.** FVI-01, FVI-06, FVI-08, FVI-12.
+- **Runtime status.** Not re-probed.

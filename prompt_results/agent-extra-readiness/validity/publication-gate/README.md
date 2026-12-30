@@ -1,62 +1,46 @@
-# V1-V9 publication gates actually gate publication
+# Prompt: The publication-gate farmer
 
-Audit of FarmBench under one narrow systems lens: whether the V1-V9 (plus V13, and
-conditional V10-V12) validity gates are **exposed, reachable, functional and
-correct** on the path that actually publishes a result. The audit is static: no
-tests, benchmarks or season simulations were run. Compute was limited, so the
-fixed-seed `--seed 1` probe requested by the prompt is replaced, as the prompt
-allows, with file/symbol-level live-caller chains plus the committed seed-1
-reference artifact `docs/reference/scripted-year-baseline.json`.
+Audit of `prompts/extra-prompts/validity/01-publication-gate-farmer.md` against the current tree on 2026-12-29. This pass re-derives the whole report and adds fixed-seed runtime probes (seed `1`).
 
-## Index
+## Verdict
 
-| Document | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation: what the agent can see about V1-V13 |
-| [02-evidence-assembly.md](02-evidence-assembly.md) | Evidence assembly from a fixed-seed season |
-| [03-verifier-wiring.md](03-verifier-wiring.md) | Independent verifiers into the release path |
-| [04-gate-evaluation.md](04-gate-evaluation.md) | Evaluation over every gate id |
-| [05-fail-closed-probe.md](05-fail-closed-probe.md) | Null verifier result: fail closed or silently pass |
-| [06-release-report.md](06-release-report.md) | Aggregate release report and publish decision |
-| [07-publication-attempt.md](07-publication-attempt.md) | Publishing through the public surface |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Does a fixed-seed year show publication is gated |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+**Live and fail-closed, but not reachable through the shipped release loop.**
 
-## Verdict in one paragraph
+- The V1–V13 gate set is complete and every gate is evaluated. Missing or null verifier results fail closed in `evaluateValidityGates` (runtime-probed).
+- `farmbench publish` denies publication (exit 1, `allowed: false`) when verifiers are absent (runtime-probed).
+- However, the release loop cannot reach a publishable verdict: the `calibration-report` release step passes `--report-only --evidence-out`, a combination the script rejects; the `validity-gates --collect` step never wires a V10 verifier; and `farmbench season` omits the harness/attempt inputs that V1, V11 and V13 need.
+- V8 is permanently red in the current tree (three open `CALIBRATION_ACCEPTANCE_BLOCKERS`), so no release can become publishable without operator data.
+- `--profile default` is inert: strictness is already folded into `validityReleaseReport().publishable`.
 
-The gate *evaluator* is real and fails closed for the gates that carry verifiers
-(V1, V3, V6, V7, V9, V10, V11, V13): an absent or null verifier result makes the
-gate fail. But the gates do not gate publication. The artifact that is actually
-published - the season report and `leaderboard.json` written by
-`src/farmbench/season/cli.ts#runSeasonCli` - never receives a validity report, and
-the only validity-aware publication path (`farmbench publish`) is an explicitly
-documented dry run that emits no artifact. On top of that, the release
-invocation of that dry run cannot succeed: the collection step can never be
-publishable (V13 executed coverage is never collected, V6 evidence and verifier
-count different probe sets), V8 is red by construction because of three
-registered acceptance blockers, and the publish step is invoked without the
-board, attempts manifest or V11/V12 evidence that its strict default requires.
-V1's seed-set commitment is also not bound to the seeds of the attempt manifest,
-so a tampered seed set can still pass the fairness gate.
+## Evidence summary
 
-## Severity legend
+| Check | Result | Class |
+|---|---|---|
+| Gate id enumeration complete (V1–V13) | yes — `GATE_IDS` has 13 ids | `source-verified` |
+| Every id exercised | yes — 13/13 results emitted with full evidence | `runtime-probed` |
+| Null/missing verifier fails closed | yes — V1/V3/V5/V6/V7/V9/V13 fail | `runtime-probed` |
+| Publication denied on missing verifiers | yes — `publish` exit 1, `allowed:false` | `runtime-probed` |
+| Release loop reaches publication | no — calibration step throws; collect cannot pass V10 | `source-verified` + `runtime-probed` |
+| `--seed 1` season produces gate artifacts | partial — archives/outcomes/exploits/dominance only | `source-verified` |
+| Full 365-day seed-1 season in-session | not completed within wall-clock budget | `runtime-probed` (timeout) |
+| Orientation exposes verifier requirements | no — `get_validity_status` lists ids only | `runtime-probed` |
 
-- **Critical** - a false allow: invalid results can be published, or an
-  integrity check can pass on tampered input.
-- **High** - a mandatory gate or the only release path cannot work, or a real
-  secret/evidence exposure.
-- **Medium** - a documented guarantee is weaker than claimed, or a path is
-  advisory where the docs describe it as gating.
-- **Low** - redundancy, exit-code/naming/doc hygiene, or an operational edge.
+## Report contents
 
-Counts: **2 Critical, 5 High, 12 Medium, 8 Low** (27 findings, see
-[findings-and-fixes.md](findings-and-fixes.md)).
+- [01-orientation.md](01-orientation.md)
+- [02-evidence-assembly.md](02-evidence-assembly.md)
+- [03-verifier-wiring.md](03-verifier-wiring.md)
+- [04-gate-evaluation.md](04-gate-evaluation.md)
+- [05-fail-closed-probe.md](05-fail-closed-probe.md)
+- [06-release-report.md](06-release-report.md)
+- [07-publication-attempt.md](07-publication-attempt.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Evidence conventions
+## Method
 
-Every finding cites a `file#symbol` pair and the live-caller chain that reaches
-it, for example
-`src/farmbench/cli.ts#runCli -> src/farmbench/validity/publish-gate.ts#evaluatePublicationGate -> src/farmbench/validity/gates.ts#validityReleaseReport`.
-Where a committed artifact is cited (`docs/reference/scripted-year-baseline.json`,
-`release-manifest.json`), the values were read from the checked-in file, not
-recomputed.
+- Evidence classes: `source-verified` (file/symbol + live caller traced) and `runtime-probed` (fixed-seed dispatcher probe output recorded in the stage files).
+- `--seed 1` probes ran through `createRun({seed:'1'})` / `createSession` / `invokeTool` (the public dispatcher tool surface) and through the `farmbench publish` / `farmbench validity` CLI.
+- Probe scripts and raw outputs were written under `/tmp/pubgate/` only; no `src/`, tests, catalogs, config or `lat.md/` files were modified.
+

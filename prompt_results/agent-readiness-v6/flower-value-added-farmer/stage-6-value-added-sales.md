@@ -1,28 +1,61 @@
-# Stage 6 — Value-added sales (`sell_direct`, `sell_product`, other outlets)
+# Stage 6 — Value-added sales
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c, 40-acre base field, two zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged.
+## Scope
 
-**Stage verdict: Partially functional (source-verified; runtime not re-probed).** `sell_product` and `sell_direct` (via a generic direct channel such as `food_hub`) settle `processed_*` lots at the engine register with caller prices ignored, and both apply `finishedGoodSaleGate`. The dedicated `florist_direct` channel cannot accept a kg-denominated finished bouquet because its `capacity_unit` is `bunch` (agent friction, VA-12). `sell_spot` has no explicit finished-good gate and is currently fail-closed only because no catalog `processed_*` row gives it a price (VA-07).
+`sell_direct` and `sell_product` for `processed_*` lots, with `finishedGoodSaleGate`,
+`finishedGoodPriceCentsPerKg`, `traceabilityComplete` and `finishedGoodSaleBlock`; verify all
+outlets reject spoiled or untraceable goods and ignore caller prices.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `sell_product` (`product`/`productId`/`crop`, `quantity`/`qty`, price keys echoed ignored); `sell_direct` (`channel`, `crop`, `quantity`, `lotId`, caller prices ignored) | `marketsToolEntries` order 52; `marketChannelsToolEntries` order 78; phase `M/A/E`; `sell_product` also exposed when `hasValueAddedInventory` (processed lots or value-added lines/batches) via `LIVESTOCK_ONLY_TOOLS` exception | `sellFinishedGoodLot` (markets.ts 154–288); `sell_direct` handler (market-channels.ts 472–) | `sellSpotLot` consumes the lot, credits `cash`, debits `crop_sales`; `recordBuyerSale` updates standing | none (synchronous) | Lot removal via `consumeInventoryQuantity`; `marketSalePaths.directSales` counter keyed `channel:crop:unit`; `assertValueAddedState` bounds batches | `get_value_added_status` shows register price and expected revenue; alerts name `sell_direct`; `get_lot_provenance` exposes lineage | Engine register `finishedGoodPriceCentsPerKg` (in-code, VA-06); grade-adjusted via `qualityAdjustedPriceCents` for flower goods; caller prices echoed as `ignoredArgs` | `registry/markets.ts#sellFinishedGoodLot` (154), `#sell_product` (912); `registry/market-channels.ts#sell_direct` (466); `engine/markets.ts#sellSpotLot` (932) | source-verified | Pass |
-| Reachable | `sell_product` requires no channel; `sell_direct` requires a `direct`/`contract` channel whose crop list or `finishedPrice !== undefined` admits processed goods | `availableToolsForState` exposes `sell_product` for value-added inventory (1058–1077); `sell_direct` is phase-gated only | `buyerStandingBlock` before pricing (`markets.ts:176–177`; `market-channels.ts:490–501`); `contractReviewBlock`; channel type and crop acceptance checks | n/a | n/a | n/a | n/a | n/a | `registry.ts#availableToolsForState` (1054); `markets.ts#sellFinishedGoodLot` (176–179); `market-channels.ts` (490–554) | source-verified | Pass (AUD-03 resolved) |
-| Executed | Flower finished goods: `finishedGoodSaleGrade` → `persistedFlowerSaleGrade`; `settledLotPriceCents` is called **without** `valueCents` for finished flowers so the book-value cap does not swallow the grade haircut (1197–1222); engine price passed as authoritative reference to `sellSpotLot` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `market-channels.ts#finishedGoodSaleGrade` (148), `#directSaleEffectiveGrade` (169), lines 1192–1278; `markets.ts#sellFinishedGoodLot` (199–207, 251–267) | source-verified | Pass |
-| Effective | All outlets consulted apply `finishedGoodSaleGate`: `sell_product`/`sellFinishedGoodLot` (239–250), `sell_direct` (876–894), specialty (`markets-specialty.ts:962–979`); caller `grade`, `priceCentsPerKg`, `valueCents` echoed as ignored | n/a | n/a | n/a | `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` for spoiled or past-shelf-life batches, `TRACEABILITY_INCOMPLETE` when `batch.sourceLotId` missing or `traceabilityComplete(lot)` false, `WITHDRAWAL_ACTIVE` for inherited herd withdrawal | n/a | n/a | n/a | `engine/value-added-processing.ts#finishedGoodSaleGate` (625–666); `food-safety.ts#traceabilityComplete` (432) | source-verified | Pass at these outlets |
-| Sale gates at every outlet | **Gap:** `sell_spot` (`markets-tool-sell-spot.ts`) has no `finishedGoodSaleGate` call; today a `processed_*` lot has no catalog/crop base price, so `sell_spot` returns `INVALID_SALE` before reaching `sellSpotLot` (275–285). Adding catalog rows (VA-06 fix) without adding the gate would open a spoilage bypass | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `registry/markets-tool-sell-spot.ts:267–285, 428–447`; `engine/markets.ts#sellSpotLot` (994–999 graded-gate only) | source-verified | **Fail (VA-07, latent)** |
-| Observable / recoverable | Spoiled sale refusals carry `enablingTool`; `sell_direct` returns `EXPIRED_PRODUCT` with `settlementCents: 0` (880–892); `sell_product` refusal returns the gate code with `code` and no state change | n/a | n/a | n/a | n/a | n/a | Value-added expiry alert's `enablingTool: 'sell_direct'` (observe-alerts.ts:2289) works only via a generic channel — VA-12 | n/a | `market-channels.ts:876–894`; `markets.ts:239–250`; `observe-alerts.ts:2289` | source-verified | Pass with caveat |
-| Settled / durable | `sellSpotLot` posts cash/receivables and `crop_sales`, consumes the lot, and applies standing/lien/delivery gates; `recordBuyerSale` moves buyer standing once | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `engine/markets.ts#sellSpotLot` (932–); `registry/markets.ts:268–287` | source-verified | Pass |
-| Repeatable / economical | Register prices are in-code estimates (VA-06); bouquet sells at a positive margin, wreath/dried thin (stage 8) | n/a | n/a | n/a | n/a | n/a | n/a | `get_value_added_status.expectedRevenueCents` uses `finishedGoodPriceCentsPerKg × quantity` (registry/value-added-processing.ts:245–267) | source-verified | Pass with economic caveats |
+| Step | Public tool / action | Schema / registration | Availability | Handler → engine | Persisted state + invariant | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Retail outlet | `sell_product` (order 52, `markets`, `M/A/E`) | generated schema; price keys filtered out and echoed in `ignoredArgs` | in `LIVESTOCK_ONLY_TOOLS` but exposed when processed inventory, lines or batches exist (`registry.ts:1096-1117`) | `sellFinishedGoodLot` | requires a live batch and `processedFromLotId`, `finishedGoodSaleGate`, `gradedLotSaleGate`, lien, `lotSettlementGuard` | `finishedGoodSaleGate` blocks spoiled (`EXPIRED_PRODUCT`) and untraceable (`TRACEABILITY_INCOMPLETE`) | `sellSpotLot` → cash/crop_sales; quantity reduced from lot | `src/farmbench/tools/registry/markets.ts:1372`, `:170` `sellFinishedGoodLot`; `src/farmbench/engine/value-added-processing.ts:211` `finishedGoodPriceCentsPerKg` | `source-verified` |
+| Direct outlet | `sell_direct` (order 78, `markets`, `M/A/E`) | generated schema (`channel`, `crop`, `quantity`/`qty`, `lotId`); caller price/grade args echoed in `ignoredArgs` | no availability predicate; channel must be `direct` or `contract` | `sell_direct` → `settledLotPriceCents` → `sellSpotLot` | unit filter `candidate.unit === expectedUnit`; grade acceptance; `finishedGoodSaleGate`; cooling gate only for flower bunches | refusal objects carry `reason`, `settlementCents: 0`, `enablingTool` | posts cash/crop_sales; channel labour posted; capacity day-keyed | `src/farmbench/tools/registry/market-channels.ts:499`, `:916`, `src/farmbench/engine/market-sale-paths.ts:645` `settledLotPriceCents` | `source-verified` |
+| Price authority | `finishedGoodPriceCentsPerKg` | — | — | register lookup by `processed_<kind>`; seller cannot set price | price is static per kind (not catalog) | `get_value_added_status` / observation publish the register price | paid price = register ± channel premium − flower grade haircut | `value-added-processing.ts:211`, `market-channels.ts:1298-1335` | `source-verified` |
+| Flower grade pricing | `settledLotPriceCents` with `grade: florist_*` and `bookValueIsCostBasisOnly: true` | — | — | finished flower grades are read from the lot/`persistedFlowerSaleGrade`; grade discount applied to the quote; caller grade ignored | booked value stays accounting-only | response `grade` echoes the persisted grade | lower grade pays less | `market-channels.ts:1298-1335`, `src/farmbench/engine/grade-discounts.ts:63-66` | `source-verified` |
+| Traceability gate | `traceabilityComplete` | — | — | true when the lot has `processedFromLotId` (or seed/origin) | lot lineage written at batch time | `get_lot_provenance` reports `traceable` | n/a | `src/farmbench/engine/food-safety.ts:463` | `source-verified` |
+| Shared finished-good block | `finishedGoodSaleBlock` | — | — | returns `WITHDRAWAL_ACTIVE` / `TRACEABILITY_INCOMPLETE` / null from state | used by `get_food_safety_status` read | `w3-read-tools.ts:466` | n/a | `src/farmbench/engine/food-safety.ts:495` | `source-verified` |
+| Alternate outlets | `donate` (food bank) | `community` tool | — | `sharedOutletLotBlock` + `finishedGoodSaleGate` before any transfer | same gates; a held/spoiled lot cannot leak into a gift | refusal code + recovery | no cash | `src/farmbench/engine/community.ts:432` | `source-verified` |
 
-## Complete trace (symbol level)
+## Outlet matrix for a `processed_bouquet` lot (source-verified)
 
-`sell_product` (`registry/markets.ts:912–961`) routes any `product` with `finishedGoodPriceCentsPerKg(product) !== undefined` to `sellFinishedGoodLot`. That helper resolves the engine register (169–172), refuses on `buyerStandingBlock` and `contractReviewBlock` before any pricing (176–179), selects a saleable lot with `finishedGoodSaleGate === null && gradedLotSaleGate === null` (180–187), applies `qualityAdjustedPriceCents(register, persistedFlowerSaleGrade(lot))` for flower goods (199–207), enforces lien and batch/source-lot identity (208–238), re-checks `finishedGoodSaleGate` immediately before `sellSpotLot` (239–250), and settles with `priceIsStateDerived = true` and the register as authoritative reference (251–267). Caller price/grade keys are returned in `ignoredArgs` (942–947) `[source-verified]`.
+| Outlet | Accepts kg finished lot? | Gate | Note |
+|---|---|---|---|
+| `sell_product` (`product=processed_bouquet`) | Yes | full finished-good gate | pays flat register × flower grade haircut |
+| `sell_direct` → `food_hub` / `direct_local` / `direct_csa` | Yes (no `capacity_unit`, finished-good bypass) | full gate + grade/capacity | tested in `tests/unit/engine/enh-bouquet-grade.test.ts` (channel `direct_local`) |
+| `sell_direct` → `florist_direct` | **No** — `channelSaleUnit` returns `capacity_unit: 'bunch'` → `expectedUnit='bunch'`; the kg lot is filtered out → `INSUFFICIENT_INVENTORY` (or `UNIT_MISMATCH` when named) | **VA-11** | the channel the docs/observations point to |
+| `sell_direct` → `flower_cull` | **No** — same bunch unit gate | **VA-11** | |
+| `sell_direct` → `oil_crush` | No — `capacity_unit: 'lb'` | unit gate | n/a |
+| `donate` | gated | finished-good gate | no cash |
 
-`sell_direct` (`registry/market-channels.ts:466–`) checks buyer standing and contract review before pricing (490–513), resolves `finishedPrice = finishedGoodPriceCentsPerKg(crop)` (515), admits a processed good on any `direct` channel even when the crop id is absent from `crop_ids` (539–545), applies unit/grade gates (597–682), applies `finishedGoodSaleGate` for processed lots (876–894), echoes caller price/grade keys as ignored (922–932), and prices through `settledLotPriceCents` with the register-derived `channelPrice` (1150–1244). For finished flowers it deliberately omits `valueCents` from `settledLotPriceCents` (1204–1211) so the payable is the grade-adjusted register quote rather than the booked cost `[source-verified]`.
+## Notes and gaps
 
-The `florist_direct` channel declares `capacity_unit: 'bunch'` and `accepted_grades: ['florist_a','florist_b','florist_c']` (`catalog/data/markets/markets.json:101–115`), while finished lots are `unit:'kg'`; the unit gate at `market-channels.ts:597–611` therefore filters them out and that channel returns `INSUFFICIENT_INVENTORY`. A generic direct channel with no declared unit (for example `food_hub`, `markets.json:151`) has `expectedUnit === undefined`, so it can accept a kg finished good; `sell_product` is the simpler route `[source-verified]`. This is VA-12 (Low).
+- `finishedGoodSaleGate` is enforced on `sell_product`, `sell_direct` and the community donation
+  outlet, and it checks `batch.spoiled`, the effective expiry date, `traceabilityComplete`, and
+  inherited withdrawal ticks; caller price/grade arguments are echoed as ignored.
+- In `sell_direct`, an `EXPIRED_PRODUCT` refusal returns `enablingTool: 'get_food_safety_status'`
+  and `TRACEABILITY_INCOMPLETE`/`WITHDRAWAL_ACTIVE` return `process_value_added_batch` — the wrong
+  recovery tools (VA-13).
+- `get_value_added_status.expectedRevenueCents` does not apply the flower grade haircut (VA-16).
+- `settledLotPriceCents` for a finished flower lot passes `bookValueIsCostBasisOnly: true`, so the
+  register quote (not the booked cost) is the payable basis; a cheap raw lot can therefore sell at
+  the full register price if its grade is high.
 
-**Not re-probed:** no dispatcher probe; actual settlement outcome for seed 1 not claimed.
+## Gate assessment
+
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass — both tools are registered; `sell_product` becomes visible for value-added state |
+| Reachable | Pass for `sell_product` and generic direct channels; **Fail** for the flower channels (VA-11) |
+| Executed | Not runtime-probed |
+| Effective | Pass — price/grade are state-derived, caller prices ignored, spoiled/untraceable blocked |
+| Observable & recoverable | Partial — refusals carry codes and reasons, but the enabling tool is wrong on `sell_direct` (VA-13) |
+| Settled & durable | Pass — cash/inventory post once through `sellSpotLot` |
+| Repeatable & economical | Not assessed — no run |

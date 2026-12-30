@@ -1,53 +1,66 @@
-# Stage 10: Failure modes and recovery
+# 10. Failure modes and recovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe re-run).
+## Scope
 
-Persona: seed `'3'`, ruleset `standard`, opening `standard`, horizon 365 days / 1,460 ticks. Runtime behavior not re-probed.
+Enumerate overdue inspection, failed asset, blocked field, lost housing/storage
+capacity, raised spoilage, storm damage at the cap and a lien-blocked sale.
+Verify each rejection is specific and non-destructive and leaves an actionable
+path; verify a rejected repair does not mint condition or cash.
+
+## Verdict
+
+**Partially functional.** Each field_entrance failure path returns a specific
+code or a structured observation and leaves the state untouched on rejection;
+non-destructive refusals (`NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `UNKNOWN_ID`,
+`PRECONDITION_FAILED`, `VALIDATION_ERROR`) do not mint condition or cash. The
+recovery loop has holes: a construct order for the failed entrance is blocked by
+the entrance itself (FE-02), a queued order on a blocked field is silently
+skipped (FE-07), construct completion does not immediately restore (FE-03), and
+the overdue clock makes a healthy entrance fail spuriously on its next annual
+cycle (FE-01). Housing, storage spoilage and lien-sale paths are unrelated to
+this asset kind and are correctly unaffected.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | Refusal codes are registered (`tool-codes.ts`) and enabling tools provided on each rejection. |
-| Reachable | PASS | Each guard is reachable through a public tool or the Night/scheduler path. |
-| Executed | PASS | Guards return structured codes before mutation; non-destructive early returns. |
-| Effective | PASS | Rejected repairs mint no condition and no cash; a failed entrance blocks work until repaired. |
-| Observable and recoverable | PASS | Every refusal names the next enabling tool; repair/inspect/resume paths exist. |
-| Settled and durable | PASS | Guard-path state unchanged; ledger balanced on accepted paths. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed. |
+| Failure mode | Specific rejection / state | Recovery path | Result | Evidence class | Source |
+|---|---|---|---|---|---|
+| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` notice + status `enablingTool: 'inspect_infrastructure_asset'` | `inspect_infrastructure_asset` | pass (clock bug FE-01) | source-verified | `advanceInfrastructureNight` 3440–3515; `get_infrastructure_status` 446–500 |
+| Failed asset | status `failed: true`, `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE`, asset watch `blocked` | `repair_infrastructure_asset` or construct claim | pass | source-verified | 3460–3515; `infrastructureFieldGate` |
+| Blocked field (active order) | paused `paused_weather`, reason `field blocked by field_entrance asset(s) … (field)`; `FIELD_BLOCKED_BY_FIELD_ENTRANCE` notice with `enablingTool` | repair → resume / auto-resume | pass | source-verified | `scheduler/index.ts` 982–1005, 1835, 1913 |
+| Blocked field (queued order) | silently skipped (`continue`) | repair → dispatch scan | **fail (FE-07)** | source-verified | `scheduler/index.ts` 1240–1270 |
+| Blocked field (pasture) | `PASTURE_ASSET_FAILED` with `repair_infrastructure_asset` | repair | pass | source-verified | `housing.ts#validatePastureAssignment` 589–596 |
+| Lost housing capacity | not applicable to this kind; `failedInfrastructureCount('barn')`/`barnCapacityLossHead` only | — | n/a | source-verified | `infrastructure-assets.ts` 1336–1363; `tools/registry/housing.ts` 470 |
+| Raised spoilage | not applicable to this kind; `failedStorageSpoilageFactor` requires `grain_bin`/`silo`/`flower_cooler` | — | n/a | source-verified | `infrastructure-assets.ts` 1387–1423 |
+| Storm damage at cap | condition loss ≤ 40 per event; storm notice; `failed` when there | repair / construct | pass (notice cents FE-13) | source-verified | `applyStructureWeatherDamage`; `STRUCTURE_STORM_DAMAGE` |
+| Flood damage | condition loss ≤ 15 base (+ ≤ 10 runoff); `FLOOD_ASSET_DAMAGE` | `protect_flood_assets` before, repair after | pass (cap drift FE-16) | source-verified | `applyFloodAssetExposure`; `protect_flood_assets` |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` `pay_off_lien` / `release_lien` | payoff + release | unrelated to this asset | source-verified | `lat.md/land-water.md`; `parcel-transfers.ts` |
+| Direct repair | `NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `UNKNOWN_ID`, `PRECONDITION_FAILED` all return original state | `borrow_operating_line` or a valid repair | pass | source-verified | `registry/infrastructure.ts` 319–444 |
+| Construct claim | `PRECONDITION_FAILED` with `enablingTool: 'start_work_order'`; `NO_CONSTRUCT_REMAINING`; no state change on refusal | start a real construct order, then claim | pass | source-verified | 356–390 |
+| Repair rejection mint check | handler checks cash/needed/order before any mutation; engine verifies `existing.failed`/condition before posting | — | pass | source-verified | `repairInfrastructureAsset` 1175–1238 |
 
 ## Complete trace
 
-- **Public tool / action / schema.** `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `protect_flood_assets`, work-order lifecycle tools.
-- **Registration & availability predicate.** M/A/E for mutations, `'*'` for reads; one registration each; no placeholders.
-- **Handler / engine mutation / guard codes (source-verified):**
-  - Overdue inspection: Night emits `INFRASTRUCTURE_INSPECTION_DUE` with `inspect_infrastructure_asset` (`infrastructure-assets.ts:3213-3218,3291-3302`); inspection requires a run seed, else `VALIDATION_ERROR` (`registry/infrastructure.ts:270-276`).
-  - Failed asset: Night sets `failed` with 15-point loss and emits `INFRASTRUCTURE_FAILED` plus kind code with ids and `repair_infrastructure_asset` (`infrastructure-assets.ts:3197-3205,3281-3317`).
-  - Blocked field: `scheduler/index.ts:969-1001` pauses the order with `FIELD_BLOCKED_BY_FIELD_ENTRANCE`, ids/kinds/scope and `repair_infrastructure_asset ... then resume_work_order`; queued/resume paths skip while blocked (`:1250,1812,1890`).
-  - Lost housing/storage capacity: `barnCapacityLossHead` (`infrastructure-assets.ts:1172-1178`) used by `housing.ts:470`; `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1203-1231`) used by `storage.ts:2435` and `market-system.ts:631` — neither is a field_entrance path; recorded as the separate infrastructure failure modes the prompt enumerates.
-  - Raised spoilage: `FAILED_BIN_SPOILAGE_STEP = 0.25`, capped at 2× (`:1188-1231`).
-  - Storm damage at the cap: `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (`infrastructure-assets.ts:123,1329-1334`), flood cap 15 (`:126,1753-1758`).
-  - Lien-blocked sale: `sell_structure` uses `lienSaleGuard` and returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` (`tool-plumbing.md` structure sale path; `tools/registry/structures.ts#structureInUse`). A field_entrance is not sold through this tool.
-  - Full inventory: `RECORD_CAP_EXCEEDED` with `get_infrastructure_status` enabling tool (`registry/infrastructure.ts:171-181`).
-  - Unknown field/id: `UNKNOWN_FIELD`/`UNKNOWN_ID` with `get_fields` or asset id (`registry/infrastructure.ts:155-167,313-315`).
-  - Insufficient cash: `INSUFFICIENT_CASH` with `borrow_operating_line` (`registry/infrastructure.ts:184-193,384-393`).
-  - No repair needed / stale construct: `NO_REPAIR_NEEDED`, `NO_CONSTRUCT_REMAINING`, `PRECONDITION_FAILED` with `start_work_order` (`registry/infrastructure.ts:330-344,354-364,377-383`).
-- **Non-destructive guarantee.** `repairInfrastructureAsset` early-returns when `failed !== true && conditionPct >= 100` (`infrastructure-assets.ts:1014`), and the tool checks cash before calling it (`registry/infrastructure.ts:384-393`); `applyInfrastructureConstruction` early-returns on duplicate work order or full condition (`infrastructure-assets.ts:1083-1094`). No condition or cash is minted on a rejection.
-- **Persistence/observation/settlement.** Accepted repairs persist condition/flags, post one balanced ledger entry, and restore service/NAV; guard paths leave persisted state untouched. Notices carry `enablingTool` into observation (`observe-views.ts:5186-5195`).
-- **Exact source symbols.** `repairInfrastructureAsset` (`infrastructure-assets.ts:1003`); `applyInfrastructureConstruction` (`infrastructure-assets.ts:1066`); `infrastructureFieldGate` (`infrastructure-service.ts:302`); `infrastructureFailureCode` (`infrastructure-service.ts:274`); `noticeEnablingTool` (`observe-alerts.ts:4567`); `tool-codes.ts` domain rejection codes.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tools | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `register_infrastructure_asset`, `dispose_infrastructure_asset`, `get_infrastructure_status`, `protect_flood_assets`, `start_work_order`, `resume_work_order` | source-verified |
+| Engine | `inspectInfrastructureAsset`, `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `advanceInfrastructureNight`, `infrastructureBlocksField`, `infrastructureFieldGate`, `applyStructureWeatherDamage`, `applyFloodAssetExposure` | source-verified |
+| Scheduler | active pause / queued skip / auto-resume gates at 982–1005, 1265, 1835, 1913 | source-verified |
+| Observation | notices with `enablingTool`; asset watch `enablingTool` and `pausedWorkOrderIds`; `get_infrastructure_status` gate | source-verified |
+| Ledger/NAV | rejections return `state`; accepted repair posts once; failure writes down NAV once | source-verified |
+| Exact source symbols | all of the above | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- Every listed failure mode has a specific code and an actionable enabling tool, with no state change on rejection — PASS.
-- A rejected repair does not mint condition or cash — PASS (early returns and pre-flight cash/id checks).
-- A failed field_entrance block clears on repair and the paused work order can be resumed — PASS (`infrastructure-assets.ts:1018`; `scheduler/index.ts:1812`).
+- Non-destructive refusal means the returned state is the incoming object
+  (unchanged) and no ledger entry is posted; the handler returns `state`, not a
+  cloned mutation, on every refusal branch.
+- The "lost housing/storage capacity, raised spoilage and lien-blocked sale"
+  modes named in the prompt belong to other infrastructure kinds (barn,
+  grain_bin/silo/flower_cooler) or land sales; a `field_entrance` does not enter
+  those paths and the audit does not credit it with them.
+- The only money-relevant failure for a field_entrance is the NAV write-down
+  and the 15,000c repair cost; there is no per-day fine or lien effect.
 
-## Findings
+## Evidence class
 
-No stage-specific finding. Open items are in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Resolved since prior audit
-
-Nothing specific to this stage; the prior pack recorded no open finding here.
-
-Back to the [pack index](README.md).
+`source-verified`. No runtime probe was run.

@@ -273,7 +273,21 @@ describe('canonical helper wiring', () => {
       yieldPotentialPerAcre: 200,
       yieldUnit: 'bu',
     } as unknown as NonNullable<typeof field.cropStand>;
-    const state = { ...base, fields: [{ ...field, cropStand }] };
+    const state = {
+      ...base,
+      fields: [{ ...field, cropStand }],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'seed-replant-0-1-corn',
+          productId: 'seed-corn',
+          quantity: 100,
+          unit: 'kg',
+          valueCents: 2_200,
+          seedLot: { lotKey: 'seed-replant-0-1-corn' },
+        },
+      ],
+    };
     const first = replantFieldWorkOrderAlias(state, field.id, state.clock);
     expect(first.ok).toBe(true);
     expect(first.state.fields[0]?.cropStand?.stage).toBe('planted');

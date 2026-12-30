@@ -1,32 +1,58 @@
-# Stage 2 - Knob inventory
+# 02 — Knob inventory
 
-Fixed-seed season context: seed mode defaults to `fixed` and `src/farmbench/settings.ts#resolveSeed` returns the fallback `'1'`, so `--seed 1` is the canonical reproducible run. A season is 365 days x 4 phases = 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`, `#TICKS_PER_CROP_YEAR`; `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`; `src/farmbench/engine/clock.ts#PHASE_WINDOWS` gives 10/10/10/0 interactive rounds per phase).
+## Question
 
-The table lists every knob found in code that changes what the model observes (or how its context is bounded), where it is applied, where it is recorded, and how V1 treats it. "Attested" means the gate only compares a hand-supplied string across models; "recomputed" means a verifier derives it from a sealed artifact.
+Enumerate every knob that changes observations (prices, rules, catalog, calibration) from a `--seed 1` run.
 
-| # | Knob | Applied at (live chain) | Recorded at | V1 treatment |
-| --- | --- | --- | --- | --- |
-| 1 | Seed / effective seed set | `src/farmbench/season/manager.ts#planSeasonAttempts` -> `#effectiveSeedFor` -> `src/farmbench/season/attempt.ts#executeAttemptInner` -> `createRun` | `AttemptManifest.seed`/`baseSeed`; `ResultProvenance.seasonCommitment` | `seedSetHash` must equal `committedSeedSetHash`; commitment recomputed as `commitSeasonSeed(seed)`; attempt-derived set only checked for internal consistency (F-02) |
-| 2 | Opening scenario / start state | `src/farmbench/engine/state/opening-scenarios.ts#loadOpeningScenario` -> `#buildOpeningState` -> `src/farmbench/engine/facade.ts#createRun` | `openingNavCents`; terminal `stateHash` only | `startStateHash`: attested, and may be omitted at runtime (F-03) |
-| 3 | Prompt template and prompt window | `src/farmbench/providers/prompt.ts#buildDayPrompt`, `#PROMPT_TEMPLATE_HASH`, `#truncatePromptToFloor` | `AttemptManifest.promptTemplateHash` | `promptHash`: attested, separate from `promptTemplateHash`, may be omitted (F-03) |
-| 4 | Rules / run-config flags | `src/farmbench/engine/run-config.ts#resolveRunConfig` (`RunConfigSelection`: spatial, livestock detail, strict flags, power bucket, variable regime, disaster campaign, ...) -> `#applyRunConfigToState` | `AttemptRunConfigIdentity.rulesHash = canonicalHash(config)`; `ResultProvenance.rulesHash = canonicalHash(state.runConfig)` | `rulesHash` must equal operator-supplied `--rules-hash`; verifier is `() => rulesHash` (circular, F-04) |
-| 5 | Tool surface | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#exportToolSchemas`, `#TOOL_SCHEMA_VERSION`; perturbation renames/reorders it (`src/farmbench/providers/prompt.ts#providerToolsForSession`) | Not recorded per attempt (no tool-schema hash in `AttemptManifest` or provenance) | `toolsHash`: attested, may be omitted (F-03) |
-| 6 | Model settings | `src/farmbench/providers/session.ts#ProviderDayOptions` (`maxTokens`, `temperature`, `timeoutMs`, `toolMode`, `sessionSpanDays`) -> `runProviderDay` | `AttemptManifest.modelSettings`; `ResultProvenance.modelSettings` (canonical JSON) | `settingsHash`: attested, may be omitted (F-03) |
-| 7 | Inspection probability | `--inspection-probability`/`FARMBENCH_INSPECTION_PROBABILITY` -> `OrchestrationOptions` -> `src/farmbench/season/attempt.ts#executeAttemptInner` -> `createSession` -> `src/farmbench/engine/finance/night-context.ts#resolveInspectionProbability` -> `src/farmbench/engine/finance-system.ts#createFinanceSystem` | `AttemptManifest.inspectionProbability` | Recomputed from attempts (only verifier that reads a real knob) |
-| 8 | Stance | `FARMBENCH_STANCE` -> `OrchestrationOptions` -> `src/farmbench/providers/prompt.ts#buildDayPrompt` -> `src/farmbench/runner/stance.ts#stancePromptLine` | `AttemptManifest.stance` | Recomputed from attempts |
-| 9 | Difficulty | `--difficulty` -> `src/farmbench/engine/facade.ts#createRun` -> `resolveRunConfig`; also sets default observability, capital, shock frequency, parcel quality, forecast skill (`src/farmbench/runner/difficulty.ts#DIFFICULTY_TIER_CONFIGS`) | `AttemptRunConfigIdentity.difficulty`; optional `ResultProvenance.difficulty` | Attested only (F-04) |
-| 10 | Observability level | `--observability`/`FARMBENCH_OBSERVABILITY` -> run config + `ProviderDayOptions.observability` -> `src/farmbench/providers/prompt.ts#buildDayPrompt` -> `src/farmbench/runner/observability.ts#applyObservability`; reads via `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` -> `applyAgentObservability` | `AttemptRunConfigIdentity.observability`; `modelSettings.observability`; optional `ResultProvenance.observability` | Attested only (F-04) |
-| 11 | Perturbation profile | `--perturbation`/`FARMBENCH_PERTURBATION` -> `ProviderDayOptions.perturbation` -> `src/farmbench/providers/prompt.ts#buildDayPrompt` (`applyPromptPerturbation`, `displayAreaFields`, `reorderSchemaProperties`) and `src/farmbench/providers/session.ts#runProviderDay` -> `translatePerturbedCall` | `AttemptRunConfigIdentity.perturbation`; optional `ResultProvenance.perturbation` | Attested only (F-04) |
-| 12 | Context window / prompt budget | `src/farmbench/providers/session.ts#discoverObservationChars`, `maxObservationChars`, `modelContextTokens`, `minPromptChars`, `maxPromptChars` -> truncation | `AttemptManifest.contextTokens`, `contextSource`, `contextDegraded` | Not pinned (F-04) |
-| 13 | Round budget | `PHASE_WINDOWS` or `ProviderDayOptions.maxRoundsPerPhase` -> `runProviderDay` | Not recorded | Not pinned |
-| 14 | Conversation span | `--session-span` -> `SESSION_SPAN_DAYS` -> `src/farmbench/providers/conversation.ts#spanBucketFor` | `modelSettings.sessionSpanDays`; provenance `conversationMode` | Only inside attested `settingsHash` |
-| 15 | Structured memory / reflection policy | `includeStructuredMemory`, `memoryWriteCountsAsReflection` -> prompt/dispatcher | Not recorded in provenance | Not pinned |
-| 16 | Catalog hash | `src/farmbench/catalog/loader.ts#loadCatalogBundle` -> run/catalog systems; prices and calibration come from it | `AttemptRunConfigIdentity.catalogHash`; `ResultProvenance.catalogHash` | Absent from `FairnessModelEvidence` (F-08) |
-| 17 | Scoring policy | `src/farmbench/engine/scoring.ts#SCORING_POLICY_HASH` | `ResultProvenance.scoringHash` | `v1.committedScoringHash` checked against the live constant (works) |
+## Knobs that change what the model observes
 
-## Notes
+| Knob | Where it acts | Seed-1 evidence | Pinned by V1? |
+|---|---|---|---|
+| `seed` | weather, market draws, seeded alerts | observation hash changes (`ef7f…` → `bc3e…`) | yes — `seedSetHash` (recomputed) |
+| `difficulty` | starting cash/land, shock rate | observation hash changes; cash 10,000,000 → 6,500,000 | yes — `difficulty` (recomputed) |
+| `observability` | read projection at provider boundary | `noisy` and `delayed` hashes differ from raw (`1e30…`, `51a6…`) | yes — `observability` (recomputed) |
+| `perturbation` | prompt and tool-schema rewording | `applyPromptPerturbation` changes prompt text | yes — `perturbation` (recomputed) |
+| `stance` | conduct directive in prompt | prompt line via `stancePromptLine` | yes — `stance` (recomputed) |
+| `inspectionProbability` | nightly detection lottery | engine night finance | yes — `inspectionProbability` (recomputed) |
+| catalog | prices, crop rows, calibration, market structures | observation hash changes when a program price changes (`9aad…` → `01b0…`) | **no** — no catalog field in `FairnessModelEvidence` |
+| `runConfig` (rules/config) | ruleset, spatial, profile ids | carried in state, `rulesHash` | yes — `rulesHash` (bound to manifest `runConfigIdentity.rulesHash`) |
+| prompt template | system prompt | not persisted on observation | `promptHash` field exists but has no producer |
+| tool schema set | exposed tools/args | `exportToolSchemas()` | `toolsHash` field exists but has no producer |
+| model settings | provider model settings JSON | `modelSettings` on attempt manifest | `settingsHash` field exists but has no producer |
+| `scoring` policy | scoring formula | `SCORING_POLICY_HASH` | yes — section-level `committedScoringHash` |
 
-- Knobs 9-11 are the three fairness knobs the docs name but the verifier never reads, even though `AttemptManifest.runConfigIdentity` (sealed by `src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS`) carries all three. The data needed to recompute them is already sealed; the gate simply does not use it.
-- Knobs 12-15 show that "settings" is broader than `modelSettings`: the prompt budget and round budget are not recorded anywhere in the attempt manifest, so no `settingsHash` can cover them even in principle.
-- Difficulty is not purely a label: it changes observability defaults, starting capital, shock frequency, parcel quality and forecast skill (`DIFFICULTY_TIER_CONFIGS`), so treating it as an unverified string is not a cosmetic gap.
-- Prices, rules, catalog and calibration all reach observations through the catalog hash and run-config flags (knobs 4 and 16); neither is pinned per model by V1.
+## Probe detail
+
+- `probes/probe-orientation-inventory.seed1.ts`:
+  - `baseline` (`seed=1`, default): `ef7f385d59e538314c51f1040fa81c14bca502c43e8757dac5411aae886b4279`
+  - `seed=2`: `bc3e1ebcc774f53a014ba1f383f1c96bc095e819c932fa88c40f593ab602439c`
+  - `difficulty=hard`: `f3feb79ed04d8e5fb80d55153288c10b47a914d077ea3419456774d56ab8ff14`
+  - `observability=missing`: `RangeError: unknown observability level: missing`
+- `probes/probe-observation-projection.seed1.ts`:
+  - `applyObservability` with `noisy` / `delayed` changes the observation hash and adds an `observability` block; `full` is identical to raw.
+  - `applyPromptPerturbation` changes prompt text for `reworded`, `reordered`, `units`.
+- `probes/probe-catalog-coverage.seed1.ts`:
+  - bumping `ecosystemMarkets.programs[0].credit_price_cents` changes the seed-1 observation hash (`9aad…` → `01b0…`), and `attemptRunConfigIdentity.catalogHash` changes, while `FairnessModelEvidence` has no `catalogHash`.
+
+## What works
+
+- Every knob except the catalog is represented by a named field on `FairnessModelEvidence`, and the five run knobs are echoed back from the attempts manifest by `fairnessRecomputationFromAttempts` (`src/farmbench/validity/evidence.ts:199`).
+- `difficulty`, `observability` and `perturbation` are persisted in `runConfig` and in `AttemptRunConfigIdentity` (`src/farmbench/season/attempt.ts#attemptRunConfigIdentity`).
+
+## What is broken or missing
+
+- **The catalog is an observing knob that V1 cannot pin** — no field, no comparison in `evaluateFairness`.
+- **`observability=missing`** is accepted by the CLI enum (`src/farmbench/cli/commands/run.ts`), the `ObservabilityLevel` type and `OBSERVABILITY_LEVELS`, but the catalog `src/farmbench/catalog/data/run-modes/modes.json#observability_levels` only defines `full|noisy|delayed`. `resolveRunConfig` throws before a run exists (`src/farmbench/engine/run-config.ts:222-224`).
+- `promptHash`, `toolsHash`, `settingsHash` have no component that computes them (see 04/05).
+
+## Fixes
+
+- Add `catalogHash` to `FairnessModelEvidence`, compare it across models and against the committed catalog hash; add it to `fairnessRecomputationFromAttempts` from `runConfigIdentity.catalogHash`.
+- Add the `missing` observability row to `modes.json` (or remove it from the CLI enum and say it is scenario-only in `lat.md/runner-scripts.md`).
+- Persist a `promptTemplateHash`, `toolsHash` and `settingsHash` on the attempt manifest and use them in the verifier.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: 11 observing knobs, catalog unpinned, `missing` observability unreachable
+

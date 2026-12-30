@@ -1,45 +1,52 @@
-# Stage 8: Interaction with the enterprise it serves
+# Stage 08 — Interaction with the enterprise it serves
 
-**Stage verdict: Not functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | The controller, the manual dryer tool and the wet-holding/mycotoxin reads are all registered. |
-| Reachable | FAIL | The grain dryer fixed asset it serves cannot be acquired, built or registered by any production path. |
-| Executed | PARTIAL | A control Night with no asset, power or input is a strict no-op; the dryer Night never executes its effect. |
-| Effective | FAIL | No persisted moisture/wet-clock/grade delta is produced, so no downstream read can consume one. |
-| Observable and recoverable | PARTIAL | `AUTOMATION_NO_DRYER`, `WET_HOLDING_LIMIT`, bin-heating and mycotoxin reads exist; the dryer itself is absent from `get_observation`. |
-| Settled and durable | FAIL | No drying batch, fuel burn or lot re-grade is persisted from the controller. |
-| Repeatable and economical | FAIL | Repeats as a cost-only loop. |
+| Controller requires a persisted grain dryer to act | `automation-effects.ts#autoGrainDrying` (`state.dryer === undefined` → `AUTOMATION_NO_DRYER`) | source-verified |
+| Dryer out-of-service or condition 0 idles the controller | `automation-effects.ts#autoGrainDrying` (`AUTOMATION_DRYER_UNSERVICED`) | source-verified |
+| Dryer condition/air temp is persisted state (`state.dryer`) | `state/types.ts#DryerAssetState`; `drying.ts#setDryingAirTempC` | source-verified |
+| Night drying clears the wet-holding clock and reduces mycotoxin risk | `drying.ts#clearWetClockIfDry`; `storage-logistics.ts#wetHoldingHours`; `drying.ts#mycotoxinRiskIndex` | source-verified |
+| Shrink/value/grade mutation persists in inventory | `automation-effects.ts#settleNightDriedLot` | source-verified |
+| Named downstream read consumes the persisted delta | `tools/registry/observability.ts#get_storage_status` → `preSaleStorageRiskView` (`moisturePct`, `wetHoldingHours`, mycotoxin risk) | source-verified |
+| Unpowered/failed controller is disclosed, not silent | `automation.ts#runNightAutomations` (`power_unavailable`, `AUTOMATION_RULE_ADVISORY`) + scheduler `AUTOMATION_EXECUTED` notices | source-verified |
+| Control Night with no asset/rule mutates no automation state | `automation.ts#runNightAutomations` (charge helpers no-op; empty loops) | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `buy_automation`, `set_automation`, `get_automation_status`, `manage_storage` (`dry_batch`, `refuel_dryer`), `bin_entry`, sale outlets. |
-| Registration/availability predicate | `grain_dryer_controller` purchase needs 60 field acres; the Night rule needs an enabled rule, a serviced asset and power; `dry_batch` needs a wet `bu` lot. |
-| Handler | `autoGrainDrying`; `dryBatch`; `refuelDryer`. |
-| Engine mutation | Drying would rewrite inventory moisture/quantity/grade, clear `wetHoldingHours`, append `dryingBatches`, burn `dryer.fuelGallonsAvailable` and post fuel. None of it happens. |
-| Scheduler/Night caller | Scheduler slot (`runNightAutomations`) before the markets Night pass, which would consume the cleared wet clock in `grainNightShrinkLoss`. |
-| Persisted state/invariants | `inventory` lots (`wetHoldingHours`, `wetHoldingLimitHours`, `moisturePct`, `grade`), `dryingBatches`, `dryer`; `assertDryingBatchState` and `assertDryerAssetState` run in the hub. |
-| Observation | `AUTOMATION_NO_DRYER`; wet-holding and silo-heating notices; `get_storage_status`; field/lot sale reads. |
-| Ledger/NAV settlement | Fuel would post `fuel_expense`/`cash`; inventory NAV would move by dry-matter shrink. Neither moves. |
-| Exact source symbol | `src/farmbench/engine/automation-effects.ts#autoGrainDrying`; `src/farmbench/engine/drying.ts#clearWetClockIfDry`, `#grainNightShrinkLoss`, `#effectiveGradeForLot`. |
-
-## Entity-specific checks
-
-- **Control Night is unchanged.** With no rules, no assets, no power seam, no drainage/waste/infrastructure seams, `runNightAutomations` returns the same state reference: each advance early-returns, `chargeAutomationAnnualMaintenance` and `chargeAutomationLabourNight` post nothing, no rule runs, and `advancePowerNight` returns `applyPowerAvailabilityBucket(state)` which is identity without the opt-in config. This is source-verified, not probed.
-- **Named downstream read.** `clearWetClockIfDry` clearing `wetHoldingHours`/`wetHoldingLimitHours` is consumed by the market Night shrink (`grainNightShrinkLoss` uses `wetHoldingLimitHours`) and by `effectiveGradeForLot` at every outlet. The ordering supports it (scheduler before markets), but the controller never produces the delta.
-- **Failed/unpowered controller does not silently leave the enterprise unserved - but the no-dryer case is only a notice.** The `AUTOMATION_NO_DRYER` notice has no `enablingTool` mapping (it is not in `NOTICE_TOOL_BY_CODE`) and its message names `manage_storage`; the interface has no dryer acquisition action, so the notice cannot lead to a fix. Wet-holding alarms do name `manage_storage`, which is at least actionable through manual drying.
-- **Competition with the dryer asset.** The controller's effect and the manual `dry_batch` share the same drying authority and once keys, so a future controller cannot double-settle a manual batch. The two outlets differ in fee: manual `dry_batch` charges the commercial fee plus fuel; the Night controller charges fuel only.
-- **Mycotoxin risk.** The controller would lower moisture and thus the risk index at sale; since it cannot run, wet lots keep their clock and risk unless the agent dries manually.
-
-## Findings
-
-- `GDC-01` **Critical** - the enterprise it serves (the dryer fixed asset) is unacquirable, so the controller is inert.
-- `GDC-10` **Medium** - dryer recovery hints name tools that cannot create, repair or dispose a dryer.
-- `GDC-11` **Medium** - the dryer is not projected into the engine observation.
-
-Back to the [pack index](README.md).
+- **Grain dryer asset competition.** `state.dryer` is a persisted fixed asset
+  (optional on the opening farm). The Night effect refuses to run without one and
+  tells the agent to `manage_storage`; `set_drying_temp` persists a provisional
+  dryer (`id: 'dryer-on-farm'`, 500 bu/h, fuel 0.02 gal/bu/pt × 3.785 L/gal) and
+  `dry_batch` uses the same `resolveDryer` fallback. `state.dryer` has
+  `conditionPct`/`outOfService` gates honoured by both the Night path and the
+  manual path; the controller idles on a broken dryer. (Note:
+  `infrastructure-assets.ts#dryerServiceAdjustedBatch` and `#serviceDryer` have no
+  live callers in `src/`; `set_drying_temp`/`dry_batch` are the live dryer
+  seams.)
+- **Wet-holding clock and mycotoxin risk.** `settleNightDriedLot` returns
+  `clearWetClockIfDry(...)`, which clears `wetHoldingHours` /
+  `wetHoldingLimitHours` only when the resulting `moisturePct` is at or below
+  the crop's safe max; an overflow lot that stays above the safe ceiling keeps
+  its clock and continues to accrue spoilage/mycotoxin risk. The lot's
+  `moisturePct` is what `get_storage_status` / `preSaleStorageRiskView` reads,
+  so the readout changes with the persisted delta.
+- **Overflow semantics.** In the overflow branch the accepted fraction is
+  dried to target, the remainder stays at original moisture, and the merged
+  moisture is the acreage-weighted average; grade/value are recomputed on the
+  merged quantity. See `GDC-F1` in stage 05 for the fuel defect (the state
+  effect itself is correct; only the fuel price is mis-scaled).
+- **Control Night (no asset, no power, no input, no rule).** The automation
+  slice mutates nothing and produces no executions. (Surrounding mandatory
+  Night passes — infrastructure failure rolls, drainage, waste, power — are
+  independent of automation and may still mutate state; so a claim of
+  whole-state immutability is not source-claimable without a runtime probe.)
+- **Failure disclosure.** A rule that cannot run always yields an execution
+  entry (`applied: false`, specific reason) and a notice:
+  `no_execution_seam` + `AUTOMATION_RULE_ADVISORY`; `power_unavailable` +
+  `POWER_UNAVAILABLE`; worn-out → advisory instructing `service_automation`. The
+  scheduler stamps `AUTOMATION_EXECUTED` for every entry. So the enterprise is
+  not left silently unserved.

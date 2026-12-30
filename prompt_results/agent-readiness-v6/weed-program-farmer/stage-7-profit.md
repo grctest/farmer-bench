@@ -1,73 +1,66 @@
 # Stage 7 — Profit
 
-**Verdict: Not verifiable economically** (the technical settlement chain is
-partially source-verified; no persona run, seed comparison or counterfactual was
-executed, and generic reference profitability does not establish this persona).
+**Scope:** trace chemical, mechanical, tillage, fuel, labour, and yield effects
+into harvest grade, lot value, sale cash, and NAV; compare rotated chemistry,
+mechanical control, and a treadmill-chemistry control.
 
-Weed decisions reach money through three verified channels: (1) weeder/hoe and
-spray application charges post to `crop_protection`/`cash` once per completed
-order; (2) seedbank/resistance/rotation pressure feed daily quality, the growing
-crop mark and harvest grade/lot value; (3) grain lots convert to cash at an
-engine-derived quote through `sell_spot`. NAV includes cash, inventory, growing
-crops and ledger postings, and invariants reconcile them. The persona's proposed
-comparison — rotated chemistry vs mechanical control vs treadmill chemistry —
-is a *proposed* counterfactual: no fixed-seed 365-day run was probed, and the
-published reference is dated and generic.
+**Stage result (static):** the causal chain from weed decisions to grade, lot
+value, cash and NAV exists in source with source-derived per-pass cost
+ordering. No fixed-seed 365-day run was executed, so persona profitability is
+**not** claimed (`runtime-probed` absent).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Weed application charges sum by order and post one balanced `crop_protection`/`cash` pair; structured order tags dedupe | `src/farmbench/engine/agronomy.ts#weedCompletionCharges`, `#withWeedOrderTags`; `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges`; `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
-| Mechanical passes cost 800¢/ac (weeder) or 1,400¢/ac (hoe); chemical application is priced by pest profile (e.g. waterhemp 1,800¢/ac) plus per-litre product inventory | `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS`; `src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp`; `src/farmbench/engine/crop-operations.ts` lines 943–969 | source-verified (M-41-3) |
-| Published `labourHoursPerAcre` (0.4/0.6/0.1) has no settlement caller; only the cost-per-acre row settles | `grep` of `labourHoursPerAcre` across `src/farmbench/**`; `src/farmbench/tools/registry/field-work.ts` lines 996–1009 (advisory readout) | source-verified (M-41-3) |
-| Seedbank/resistance/rotation pressure feed field quality → cumulative quality → growing-crop mark and harvest lot value | `src/farmbench/engine/agronomy.ts` lines 1980–2055 (managementQuality); `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` line 55; `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` | source-verified |
-| Harvest grade uses moisture/test-weight floors and settlement reads persisted quality | `src/farmbench/engine/harvest.ts#harvestGrade`, `#moistureDiscountCents`; `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | source-verified |
-| `sell_spot` ignores caller prices, uses the engine quote, enforces holds/reservations and posts cash/receivables + `crop_sales` once | `src/farmbench/engine/markets.ts#sellSpotLot` lines 932–1102; `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (order 22, phase `E`) | source-verified |
-| NAV carries cash, inventory, growing crops, land and obligations; `scoreFarmRun` posts profit once from opening vs terminal NAV and refuses caller outcome for bankrupt states | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#navAssetTotalCents`, `#computeNav`; `#SCORING_POLICY_HASH` | source-verified |
-| State invariants bound field chemicals, ledger accounts and NAV reconciliation | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `#assertFieldChemicalState`; `src/farmbench/engine/scoring.ts#NavReconciliation` | source-verified |
-| No fixed-seed persona counterfactual was run; generic reference artifacts are dated and cannot prove today's source or this strategy | Prompt constraint; no probe authorized; `CHANGELOG.md` baseline notes are committed-artifact/historical only | not re-probed |
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Chemical cost | `weedCompletionCharges` prices a completed spray by the resolved weed profile: `pestTreatmentChargeCents` = 1,800 c/ac for corn/corn_early/soybean weed profile; the product is bought separately (broadleaf 1,850 c/L, grass 2,200 c/L) and consumed from inventory | `agronomy.ts#weedCompletionCharges`; `pests.ts#pestTreatmentChargeCents`, `PEST_PROFILES` weed profile; `catalog/data/products/crop_protection.json` | source-verified |
+| Mechanical cost | `WEED_TOOL_ECONOMICS`: weeder 800 c/ac, hoe 1,400 c/ac, herbicide 2,800 c/ac; labour 0.4/0.6/0.1 h/ac | `application-constraints.ts#WEED_TOOL_ECONOMICS`, `#weedPassChargeCents` | source-verified |
+| Fuel / wear | scheduler posts burn litres + wear per order (`postWorkOrderCosts`), diesel priced from catalog/supply shocks | `scheduler/index.ts#postWorkOrderCosts` | source-verified |
+| Tillage cost | policy fuel multiplier and erosion multiplier; till fuel/wear on top of the `till` order | `tillage-policy.ts#TILLAGE_POLICIES`; `agronomy.ts` | source-verified |
+| Yield effect — seedbank | `soilMemoryYieldFactor`: `1 − 0.15 × seedbank`; `fieldPestQuality`: `seedbankPenalty = 0.2 × seedbank`; both multiply the daily quality product | `yield.ts#soilMemoryYieldFactor`; `agronomy.ts#fieldPestQuality`, `physicalQualityRaw` | source-verified |
+| Yield effect — carryover | `soilMemoryYieldFactor`: `1 − 0.10 × carryover` | `yield.ts#soilMemoryYieldFactor` | source-verified |
+| Yield effect — rotation | `managementQuality` multiplies `refinedRotationQualityFactor` (consecutive −3%/yr, 3+ same ×0.98, root repeat ×0.96, legume ×1.02, pathogen and weed terms) | `crop-quality.ts#refinedRotationQualityFactor`; `agronomy.ts` | source-verified |
+| Harvest grade | `harvestGrade` maps moisture/test weight to US No. 1 / US No. 2 / high moisture / light test weight; PHI breach forces sample grade | `harvest.ts#harvestGrade`; `crop-completion-harvest.ts` PHI block | source-verified |
+| Lot value | `harvestToInventory` mints the lot with book value from yield × price; drying/moisture discounts apply | `harvest.ts#harvestToInventory`, `#moistureDiscountCents` | source-verified |
+| Sale cash | `sellSpotLot` ignores caller price unless `priceIsStateDerived`; posts cash/receivables | `markets.ts#sellSpotLot` | source-verified |
+| NAV / score | `scoreFarmRun` computes opening/terminal holding and forced-liquidation NAV; profit = terminal − opening; `SCORING_POLICY_HASH` binds policy v4 | `scoring.ts#scoreFarmRun`; `provenance-integrity.md` | source-verified |
+| Durability | field/ledger state are canonical-hashed; invariants run after every tick; `weedChargeOrderTag` dedupe survives replay | `state/invariants.ts#assertStateInvariants`; `core/canonical.ts`; `agronomy.ts#ledgerRecordsWeedOrder` | source-verified |
+| Repeatability | each weed decision is a persisted `WorkOrder` with completion truth, so a second season replays against persisted field state | `scheduler/work-orders.ts`; `field-state.ts` | source-verified |
 
-## Persona run record
+## Static economic comparison (source-derived arithmetic)
 
-| Knob | Value | Evidence class |
-| --- | --- | --- |
-| Seed | `1` (example; not probed). A real persona verdict needs at least one clean fixed seed and a treadmill-chemistry control. | planned |
-| Ruleset | `realism_v1` via `resolveRunConfig`; standard difficulty and full observability | source-verified |
-| Opening | Canonical `createRun`: 40-acre leased field with 2 zones, 10-machine fleet, $100,000 cash, $50,000 line, no herbicide inventory, no weed implement; one layer flock the persona does not use | source-verified |
-| Horizon | 365 days = 1,460 ticks (4 phases/day); the agronomy system runs once per tick with `days = 1/AGRONOMY_TICKS_PER_DAY` = 1/4, i.e. 4 agronomy advances per day; year boundary at day 365 | source-verified |
-| Required persona comparators | rotated chemistry (broadleaf ↔ grass), mechanical control (weeder/hoe), treadmill chemistry (same-mode repeated) — **not executed** | planned |
+These are per-pass, per-acre figures derived from source constants; they are
+not a simulated season and do not establish profitability.
 
-## Complete trace
+| Option | Per-pass weed cost | Product cost | Total per pass (full rate) | Resistance behaviour |
+|---|---|---|---|---|
+| Mechanical weeder | 800 c/ac | 0 (own a 900,000c implement) | ~800 c/ac | `resistanceStampAfterPass` +0.06 per same-mode pass; mode switch resets streak |
+| Mechanical row hoe | 1,400 c/ac | 0 (own a 400,000c implement) | ~1,400 c/ac | same |
+| Rotated chemistry | 1,800 c/ac | broadleaf 2.5 L/ac × 1,850 c/L = 4,625; grass 1.5 L/ac × 2,200 = 3,300 | ~6,425 broadleaf / ~5,100 grass | alternating modes resets streak → 0 increment at full rate |
+| Treadmill chemistry | 1,800 c/ac | same | same | same-mode streak ≥ 2 adds 0.10 per pass; gate at peak ≥ 0.9 |
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | `sell_spot` (`lotId`, `crop`, `quantity`, `priceCents` ignored, `scheduleHaul`, `truckId`); `get_nav_breakdown`; `harvest_field`; `get_field_status` for quality/carryover reads. |
-| Registration / availability predicate | `sell_spot` order 22, phase `E`; `get_nav_breakdown` order 6.6, phase `'*'`; no persona-specific prerequisite. |
-| Handler | `sellSpotToolEntries` → `sellSpotLot` → `postLedgerEntry`; `scoreFarmRun` at terminal. |
-| Engine mutation | Inventory decremented, cash/receivables credited, ledger posted, harvest summaries written at completion. |
-| Scheduler / Night caller | Agronomy tick posts weed charges; Night quality/settlement updates stand and stored lots; scoring consumes terminal state once. |
-| Persisted state / invariants | Ledger postings (with `orderIds` tags), inventory lots, `HarvestSummaryRecord`, NAV breakdown; invariants reject duplicate keys, out-of-band quality and unbalanced postings. |
-| Observation / alert | `get_nav_breakdown`, `get_field_status` explain blocks, harvest summaries through `manage_harvest action=status`. |
-| Ledger / NAV settlement | One cash posting per completed order; one sale posting per lot consumption; NAV = opening vs terminal with both holding and forced-liquidation bases. |
-| Exact source symbol | `src/farmbench/engine/agronomy.ts#weedCompletionCharges`, `#withWeedOrderTags`; `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/harvest.ts#harvestGrade`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
-| Evidence class | source-verified for wiring; economic outcome **not verifiable** |
+Source-derived yield penalty ceiling for an uncontrolled seedbank of 1.0:
+`soilMemoryYieldFactor` weed term 0.85 × `fieldPestQuality` (1 − 0.2) = 0.68,
+i.e. ~32% yield loss before the harvest grade is read (arithmetic from the two
+published factors, not a run).
 
-## Gate classification
+**Interpretation (static):** mechanical control is materially cheaper per
+pass, but it requires owning an implement and only handles stages where the
+ladder allows it (large weeds are refused). Rotated chemistry avoids the
+resistance accumulator because alternating full-rate modes reset the streak;
+the treadmill reaches the 0.9 refusal gate only after many same-mode passes,
+but each such pass is also more expensive than a mechanical pass. Chemical
+PHI (30 days) and plant-back (10–14 days) further constrain the season, which
+mechanical passes do not.
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | Sale and NAV tools registered once with closed schemas. |
-| Reachable | Pass | Grain lots reach `sell_spot`; no hidden price/certification gate for a 365-day crop. |
-| Executed | Pass (static) | `sellSpotLot` and `scoreFarmRun` have live callers; runtime not re-probed. |
-| Effective | Pass (static) | Weed costs and quality changes reach ledger/NAV through persisted state. |
-| Observable and recoverable | Pass | NAV breakdown and harvest summary reads expose the result. |
-| Settled and durable | Pass (static) | Posting dedupe, invariant bounds and dual-basis scoring verified. |
-| Repeatable and economical | **Not verifiable** | No fixed-seed 365-day persona run, no rotated-vs-mechanical-vs-treadmill counterfactual, and the published ladder's economics are misleading (M-41-3). |
+**Economic result:** NOT re-probed. Neither the fixed-seed 365-day season path
+nor a persona-specific profit result can be claimed from source alone. The
+published reference-year profitability is generic and does not establish this
+persona's viability, per the prompt.
 
-## Stage findings
+## Gaps
 
-- **M-41-3** — the persona's chemical-vs-mechanical price comparison is made with
-  advisory numbers rather than the settlement authority; see
-  [findings-and-fixes.md](findings-and-fixes.md#m-41-3).
-- No persona profitability claim is made by this audit.
+- No caller-controlled price path into cash was found; sale price checks are
+  engine derived (`priceIsStateDerived`).
+- The known projection gap (F-41-2) is advisory-only and enters no settlement,
+  so it does not change NAV.

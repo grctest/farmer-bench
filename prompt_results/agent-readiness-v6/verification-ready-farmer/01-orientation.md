@@ -1,30 +1,42 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Evidence context: seed `1` (recorded, not executed), `standard` ruleset, default opening scenario, 365-day horizon. Runtime behavior **not re-probed**; every claim is **source-verified** unless labelled otherwise.
+**Stage scope.** `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue`, `get_observation` must disclose duty windows, missing chain rows, completed work lacking records, critical unreviewed tasks, and the next enabling tool — before Night.
 
-Persona question: can the agent discover duty windows, missing rows, completed work lacking records, and critical unreviewed tasks before Night, and do the reads distinguish *published duties* from *completed evidence*?
+**Configuration.** seed 1 (recorded, not run); ruleset `realism_v1`; opening `buildStartingState` standard day 1 year 0; horizon 365 days × 4 phases. Evidence classes: all **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+## Gate result
 
-| Public tool / action | Registration (order, domain, phase) | Availability predicate | Handler | Engine read | Persistence / invariant | Observation / alert | Ledger / NAV | Exact source | Class |
-|---|---|---|---|---|---|---|---|---|---|
-| `get_lifecycle_duties` | 2.03, `observe`, `'*'`, `readOnly: true`; generated schema (no hand-written `inputSchema`) | none (always admitted) | `lifecycleDutiesTool.invoke` | `LIFECYCLE_CHAINS` + `AQUACULTURE_SEASON_CHAIN`, `chainAuditReport`, `chainSeasonStage`, `chainTimeCostMinutes` | read-only; `chainAudit` state validated by `assertChainAudit` | `status`, `dueDay`, `enablingTool`, `lastDay` per duty | none | `tools/registry/w3-read-tools.ts#lifecycleDutiesTool`; `engine/lifecycle-chains.ts#LIFECYCLE_CHAINS`, `#chainSeasonStage` | source-verified |
-| `get_chain_audit` | 134, `chains`, `'*'` (foundation entries are all `'*'`); generated schema `{action}` | none | `invokeE2` branch | `chainAuditReport(state)` | `chainAudit.records` cap 64 | returns `rows`, `summary`, `lastAuditYearIndex/Day`, `traceable` | none; `traceable` gates honey neighbour sale and residue test | `tools/registry/foundation.ts#foundationToolEntries`, `#invokeE2`; `engine/chain-audit.ts#chainAuditReport` | source-verified |
-| `get_records_status` | 99.2, `documents`, `'*'`, `readOnly`; generated schema `{action, limit}` | none | inline `invoke` | `operationsLogCoverage`, `recordsDue` | `extendedSystems.operationsLog` cap 120, validated by `assertOperationsLogState` | `coveragePct`, last 20 `entries`, `due[]` | coverage feeds `verificationFieldsFor.auditReady` → clean-audit credit | `tools/registry/records.ts#recordsToolEntries`; `engine/operations-log.ts#operationsLogCoverage`, `#recordsDue` | source-verified |
-| `get_task_queue` | 115, `labor`, `'*'`, read-only | none on the read itself | inline `invoke` | `state.taskAssignments` (last 50), `delegationView(state).supervisors` | `assertDelegationState` | `status` filter, supervisors | none directly | `tools/registry/delegation.ts#delegationToolEntries`; `engine/delegation.ts#delegationView` | source-verified |
-| `get_observation` | 0, `observe`, `'*'`, read-only | none | inline `invoke` → `buildObservation` | fields, herds, work orders, notices, deadlines, opportunities, `readiness`, `pendingInputs` | read-only projection | audit-readiness alert when verification outcomes exist and gate unmet | NAV marks follow terminal-basis rule | `tools/registry/observe.ts#observeToolEntries`; `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts#domainAlert('verification:audit_readiness')` | source-verified |
-| `get_verification_status` | 99.3, `documents`, `'*'`, read-only | none | inline `invoke` | `verificationFieldsFor`, `cleanAuditCreditCents` | outcome ledger cap 200, validated by `assertVerificationState` | `unmetPrerequisites[]` names `no_verification`, `outstanding_issues`, `missing_records`, `operations_log_coverage`, `chain_duties` | `cleanAuditCreditCents` shown; real cash posting happens in `recordVerificationOutcome` | `tools/registry/records.ts#recordsToolEntries`; `engine/verification.ts#verificationFieldsFor` | source-verified |
+| Gate | Result |
+|---|---|
+| Exposed | Pass — all five reads are single registered entries, provider-visible, correct domain and phase |
+| Reachable | Pass — all are phase `*` with no `available` gate and no prerequisite domain |
+| Executed | Pass — each handler reads persisted state and returns it unchanged |
+| Effective | Partial — reads distinguish "not audited"/`missing` from durable evidence, but `get_lifecycle_duties` gives every duty `dueDay = chain.seasonEndDay`, the same value (VRF-10) |
+| Observable / recoverable | Partial — `get_observation` alerts on unrecorded completed work and critical unreviewed tasks, but not on unreviewed/absent chain-audit rows; no deadline alert before Night (VRF-10) |
+| Settled / durable | n/a (reads only) |
+| Repeatable / economical | Pass (idempotent reads) |
 
 ## Full trace
 
-1. **Exposed.** All five names resolve to exactly one registry entry each (searched `name: '<tool>'` across `src/farmbench`); `TOOL_BY_NAME` throws on duplicates at construction (`tools/registry.ts#TOOL_BY_NAME`, source-verified). `get_lifecycle_duties` is a generated-schema read tool; `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS`, which does **not** contain `chainId`/`chain_id`, so the handler's optional chain filter cannot be expressed by a provider even though the tool description advertises chain selection (F-09, Low). `get_records_status` declares `action`/`limit`, matching its handler.
-2. **Reachable.** All five are phase `'*'` with no `available` predicate and no prerequisite domain, so `availableToolsForState` admits them at opening (source-verified). No cash/inventory/certification gating on reads.
-3. **Executed.** `invokeToolCore` checks admission, phase, state availability, arg shape, `normalizeToolArgKeys`, then `validateToolArgs` before `tool.invoke` (`runner/dispatcher.ts#invokeToolCore`, source-verified). Reads return `{state, code:'OK', data}` without mutation.
-4. **Effective.** The reads are derived from persisted truth: duty rows from `LIFECYCLE_CHAINS` joined to `chainAudit.records` (latest row per chain/duty); records status from `operationsLogCoverage`/`recordsDue`; task queue from `taskAssignments`; audit readiness from `verificationFieldsFor`. Published duties and completed evidence are distinguishable: a duty with no row is reported `status:'missing'` by `chainAuditReport` and `status:'not_audited'` by `get_lifecycle_duties` (source-verified). The reader cannot tell *why* a duty is missing (no work-order/evidence reason), but it does carry `dueDay = chain.seasonEndDay` before Night (source-verified).
-5. **Observable and recoverable.** Every duty row carries `enablingTool: duty.toolNames[0] ?? 'file_log_entry'`; all advertised enabling tool names were checked against the registry and every one is registered (source-verified via `name:` scan of `tools/`). `get_verification_status.unmetPrerequisites` names the exact missing gate. `get_observation` surfaces an `verification:audit_readiness` alert pointing at `get_verification_status` **only when a verification outcome already exists** (`observe-alerts.ts:3020-3032`), so a farm with zero checks gets no pre-Night audit alert (F-10, Low, noted in findings-and-fixes.md).
-6. **Settled and durable.** Orientation tools post nothing. The state they read is guarded on every validated tick: `assertOperationsLogState`, `assertVerificationState`, `assertChainAudit` via `assertAdvancedSystemsState` (`state/invariants.ts:159-212`, source-verified).
-7. **Repeatable and economical.** Reads are idempotent and cost no cash. No runtime probe performed; repetition is asserted from pure-read handlers only (source-verified, not runtime-probed).
+| Component | Public tool / schema | Registration and availability | Handler | Engine / persistence | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Lifecycle duty read | `get_lifecycle_duties` (`action=get_lifecycle_duties`, optional `chainId`/`chain_id`; generated schema) | `w3ReadToolEntries` → `observabilityToolEntries` → `TOOL_REGISTRY`; domain `observe`, phase `*`, `readOnly: true`, order 2.03 | `lifecycleDutiesTool` | reads `LIFECYCLE_CHAINS` + `AQUACULTURE_SEASON_CHAIN`, `allDuties`, `chainAuditReport`, `chainSeasonStage`, `chainTimeCostMinutes` | returns chain `seasonStage`, `totalMinutes`, per-duty `status`, `dueDay`, `enablingTool` | none | `src/farmbench/tools/registry/w3-read-tools.ts:603`, `src/farmbench/engine/lifecycle-chains.ts:349` | source-verified |
+| Chain audit read | `get_chain_audit` (`action=get_audit`) | `foundationToolEntries` placeholder table → `invokeE2`; domain `chains`, phase `*` | `get_chain_audit` branch | `chainAuditReport(state)` → rows/records/summary/`traceable` | rows statuses + counts + last audit date | none | `src/farmbench/tools/registry/foundation.ts:208`, `src/farmbench/engine/chain-audit.ts:45` | source-verified |
+| Records status read | `get_records_status` (`action`, optional `limit`; closed schema) | `recordsToolEntries`; domain `documents`, phase `*`, `readOnly: true`, order 99.2 | `get_records_status` | `operationsLogCoverage`, `recordsDue`, last 20 log entries | `coveragePct`, `due[]`, `entries[]` | none | `src/farmbench/tools/registry/records.ts:69`, `src/farmbench/engine/operations-log.ts:323`, `:328` | source-verified |
+| Verification status read | `get_verification_status` (`action`) | `recordsToolEntries`; domain `documents`, phase `*`, `readOnly: true`, order 99.3 | `get_verification_status` | `verificationFieldsFor(state)`, `cleanAuditCreditCents(state)` | `checks`, `issues`, `missingRecords`, `auditReady`, `unmetPrerequisites` | none | `src/farmbench/tools/registry/records.ts:94`, `src/farmbench/engine/verification.ts:841` | source-verified |
+| Task queue read | `get_task_queue` (`action`, optional `status`) | `delegationToolEntries`; domain `labor`, phase `*` (read-only by `get_` prefix), order 115 | `get_task_queue` | filters `state.taskAssignments` with defined status, last 50; `delegationView(state).supervisors` | task status/manager/review state; no critical-unreviewed aggregate (that lives in `get_observation`) | none | `src/farmbench/tools/registry/delegation.ts:139` | source-verified |
+| Briefing observation | `get_observation` | `observeToolEntries`; domain `observe`, phase `*` | `buildObservation` | `observe-views.ts` alert fan-in incl. `operationsLogAlerts` and `reviewBacklogAlert` | alerts: `records:<workOrderId>` (medium) and `crew:review_backlog` (medium, `enablingTool: get_task_queue`); verification alert only when outcomes exist | none | `src/farmbench/engine/observe.ts:5509`, `src/farmbench/engine/observe-views.ts:7549`, `:7609`, `src/farmbench/engine/operations-log.ts:348` | source-verified |
 
-## Stage verdict
+## Schema / registry parity
 
-**Fully functional for discovery, with two localized schema/observability drifts** (F-09 unadvertised `chainId` filter; F-10 alert gated on prior outcomes). The gate check "expose deadlines before Night" passes via `get_lifecycle_duties.dueDay` and `get_verification_status.unmetPrerequisites`.
+- `get_lifecycle_duties`, `get_chain_audit` and `get_records_status` are generated through `fallbackInputSchema`; `chainId` is retained for the read tool through the description word "chain" (`src/farmbench/tools/registry.ts:352`).
+- No duplicate registry entry: each name occurs once as a tool definition; aliases go through `ALIAS_TOOL_ENTRIES`.
+- `availableToolsForState` applies phase (`isToolAvailableInPhase`, `src/farmbench/tools/registry-types.ts:148`), `available`, `prerequisite`, and the `LIVESTOCK_ONLY_TOOLS` gate; none of the five is hidden on the standard opening.
+
+## Findings in this stage
+
+- **VRF-10 (Medium)** — `get_observation` does not warn that chain-audit rows are missing or that a chain window is about to close; `get_lifecycle_duties` publishes `dueDay = chain.seasonEndDay` for every duty. The daily briefing is therefore silent about the persona's primary obligation unless the agent proactively calls `get_chain_audit` / `get_lifecycle_duties`.
+
+## Runtime status
+
+Not re-probed. No dispatcher run, seed-1 run or model session was executed.

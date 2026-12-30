@@ -1,61 +1,52 @@
-# Fairness knobs and V1
+# Null fairness knobs fail closed (V1)
 
-## Intent
+## Scope
 
-`lat.md/validity.md#Publication and validity`: V1 requires an independently
-recomputed seed-set commitment and all five run knobs (inspection probability,
-stance, difficulty, observability, perturbation) non-null; "All-null fairness
-knobs no longer satisfy V1". `lat.md/design-decisions.md#Gameability
-resistance`: a board must be comparable across models.
+A run that sets every fairness knob to `null` (`inspectionProbability`, `stance`, `difficulty`, `observability`, `perturbation`) must not satisfy V1.
 
-## Current implementation
+## Documented contract
 
-`src/farmbench/validity/gates.ts#evaluateFairness` (`gates.ts:713-835`):
+- `lat.md/validity.md#Publication and validity`: "V1 requires the committed seed-set hash to be independently recomputed and all five run knobs (inspection probability, stance, difficulty, observability, perturbation) non-null." "All-null fairness knobs no longer satisfy V1."
+- `lat.md/validity.md#Independent verifiers`: V1 also requires every model's prompt/rules/tools/settings/start-state hashes to match the first model, the seed-set recomputation to equal the committed hash, the rules hash to match the live recomputed committed rules hash, and the scoring hash to match `SCORING_POLICY_HASH`.
+- `lat.md/design-decisions.md#Gameability resistance`: dual-basis scoring and zero-profit exploit margin remove free wins; a one-run win is not publishable.
 
-- Cross-model equality of seed-set, start-state, prompt, rules, tools, settings
-  hashes and of the five knobs (`727-740`).
-- `knobsSet` rejects `null`/`undefined` for every knob, and `knobsPresent`
-  requires a non-empty model list with all knobs set (`748-759`).
-- Seed commitment must be non-empty and equal the independently recomputed
-  hash (`741-747`).
-- Rules and scoring hashes must be bound to recomputed committed values
-  (`760-781`).
-- The optional stance-separability report must be separable when supplied
-  (`782-787`).
-- `verifyFairness` must return a non-empty model set of the same length whose
-  per-model seed set, inspection probability and stance agree, with one seed
-  set, one inspection probability and one stance across the set and no nulls
-  (`788-810`).
-- `pass` requires every one of the above (`819-828`); the evidence string names
-  each failing term.
+## Source verification
 
-`src/farmbench/validity/publish-gate.ts#fairnessAttemptsFromManifest`
-(`publish-gate.ts:267-338`) turns a season manifest or attempts array into the
-verifier input: it checks attempt content hashes and the archive seal for a
-bundle, requires `modelKey` and `seed`, rejects a non-finite
-`inspectionProbability` or an empty `stance`, and passes absent knobs through as
-absent - they later become `null` at recomputation and fail V1.
+- `src/farmbench/validity/gates.ts:813-951` — `evaluateFairness`: computes `mismatches` against `models[0]`, then `knobsSet`/`knobsPresent` requiring all five knobs non-null, plus `commitmentVerified`, `rulesBound`, `scoringBound`, `stanceSeparable` and `fairnessVerified`; `pass` is the conjunction.
+- `src/farmbench/validity/gates.ts:848-858` — `knobsSet` explicitly checks `!== null && !== undefined` for all five knobs.
+- `src/farmbench/validity/gates.ts:930-940` — `pass` requires `knobsPresent` and `fairnessVerified`; `fairnessVerified` requires recomputed `inspectionProbability` and `stance` non-null (`gates.ts:919-925`).
+- `src/farmbench/validity/evidence.ts:145-176` — `fairnessRecomputationFromAttempts` yields `null` for any knob that disagrees and `commonValue` returns `null` for a null first value.
 
 ## Runtime probe
 
-With one model carrying `inspectionProbability: null`, `stance: null`,
-`difficulty: null`, `observability: null`, `perturbation: null` and an empty
-seed-set hash:
+Built `V1_EVIDENCE` with a fully matching model whose five knobs are `null` and supplied matching seed/rules/scoring/fairness verifiers. Result:
 
-- V1 **failed**, evidence:
-  `commitment present=false; commitmentVerified=false (verifier present);
-  rulesBound=false (verifier present); scoringBound=false (verifier present);
-  fairness=unavailable; models=1; runKnobsPinned=false; ...`.
-- `evaluatePublicationGate` returned `allowed: false`.
+```
+{ "id": "V1", "name": "Deterministic fairness", "pass": false,
+  "evidence": "commitment present=true; commitmentVerified=true (verifier present);
+   rulesBound=true (verifier present); scoringBound=true (verifier present);
+   fairness=mismatch; models=1; runKnobsPinned=false; mismatches=none; stanceSeparable=true" }
+```
 
-`runtime-probed`. All-null knobs cannot satisfy V1 even when the rest of the
-evidence is otherwise shaped correctly.
+All-null knobs therefore fail closed exactly as documented.
 
-## Assessment
+## Divergence found in the same gate (F1)
 
-- All-null knobs fail V1: **holds**.
-- A null knob hidden behind a manifest is caught: **holds** by source - absent
-  manifest knobs produce nulls in the recomputation and `fairnessVerified`
-  rejects nulls (`gates.ts:808-810`).
-- A mismatched seed commitment fails V1: **holds** by source and by the probe's
-  `commitmentVerified=false`.
+Production V1 is wired to two incompatible hash regimes for the same field `committedSeedSetHash`:
+
+- `src/farmbench/validity/production-verifiers.ts:167` — `recomputeCommittedSeedSetHash: () => seasonSeedCommitment`, where `seasonSeedCommitment = commitSeasonSeed(seed, salt)` (`src/farmbench/engine/season-seed.ts:18-24`, `sha256(salt\0seed)`).
+- `src/farmbench/validity/evidence.ts:199-212` — the manifest fairness recomputation sets `seedSetHash = canonicalHash({ domain: 'farmbench-fairness-seed-set-v1', seeds: sortedUniqueSeeds })`.
+- `src/farmbench/validity/gates.ts:829` and `847` require `model.seedSetHash === evidence.committedSeedSetHash === recomputedSeedSetHash`.
+
+Runtime probe with `seasonSeed = 'season-seed-1'` and one manifest attempt: the commitment is `322f50b5…` and the recomputed seed-set hash is `23828954…`. Both candidate evidence shapes fail V1:
+
+- Evidence carrying the commitment → `fairness=mismatch`.
+- Evidence carrying the recomputed seed-set hash → `commitmentVerified=false`.
+
+The existing test `tests/unit/validity/mandatory-gates-fail-closed.test.ts:84-87` currently fails for this reason (`Expected: true / Received: false`), and line 181-185 reports `V1` among two unexpected failing gates. See [findings-and-fixes.md](findings-and-fixes.md#f1).
+
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`
+- Outcome: null-knob rule verified; production V1 hash wiring recorded as F1
+

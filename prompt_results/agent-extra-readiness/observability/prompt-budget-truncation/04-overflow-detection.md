@@ -1,75 +1,68 @@
-# Stage 4 - Overflow detection
+# 04 — Overflow detection
 
-## What this stage must prove
+## Scope
 
-When the assembled prompt exceeds the usable window, the run records it and either trims
-to a documented floor or ends the day with an explicit `context_overflow` - never a silent
-over-budget request and never a false "fits" claim. The contract is
-`src/farmbench/providers/prompt.ts#PromptWindow` and
-`src/farmbench/providers/session.ts#runProviderDay`.
+Find the busy late-season day where the prompt exceeds the discovered window;
+confirm `estimatedChars`, `maxPromptChars`, `overflow` and `truncated` say
+what they claim (`prompts/.../12-prompt-budget-truncation-farmer.md` §3.4;
+`lat.md/providers.md#Session loop`).
+
+## What the contract says
+
+- `PromptWindow` publishes `maxObservationChars`, `maxPromptChars`,
+  `estimatedChars`, `overflow`, `trimmedSections`, `truncated`.
+- On overflow `truncatePromptToFloor` keeps a marker plus at most 8 critical
+  alerts and 8 nearest deadlines, returning `null` only for genuine context
+  overflow (`lat.md/providers.md#Agent observability`).
 
 ## What works
 
-- `maxPromptChars` is computed from the discovered window minus counted schema characters
-  and the output reserve (prompt.ts:681-689). The output reserve is real: an eighth of the
-  window in tokens, floored at 512 and capped at 4,096 (session.ts:615-624), i.e. 2,048
-  characters on the 12k default.
-- `overflow` is `estimatedChars > maxPromptChars && !truncated` (prompt.ts:925), and
-  `runProviderDay` consumes it: on overflow it writes a transcript entry with
-  `errorCode: 'CONTEXT_OVERFLOW'`, emits a failed attempt event and returns
-  `result('context_overflow', 'context_overflow')` before any adapter call
-  (session.ts:822-869).
-- `estimatedChars` is the actual prompt length (prompt.ts:906-907, 926), not an estimate,
-  and `promptChars` on the transcript entry is the same number (session.ts:840).
-- A successful floor cut is distinguished from a genuine overflow: `truncated: true`
-  appears on the window and in the transcript (`promptWindowEvidence`, session.ts:540),
-  and `overflow` stays false.
-- `context_overflow` is preserved as its own failure class through the season taxonomy
-  (`src/farmbench/season/attempt.ts#seasonFailureClass`,
-  `lat.md/scoring.md#Failure attribution`), so a context limit is not recorded as a harness
-  bug.
+- **The overflow path is live from day 1 on the 12k fallback window.**
+  `probe-03` measures the seed-1 day-1 observation at 97,880 chars; after trim
+  steps the rendered prompt is 78,242 chars and `overflow: true` when the floor
+  is not applied. With `runProviderDay` (floor = 4,000) the prompt is
+  truncated to 11,999 chars with `truncated: true` (`probe-02`, `probe-07`).
+- **A busy late-season day (injected day 260) exercises the full ladder.**
+  `probe-04` (50 actionable + 50 passive notices, 40 proposed work orders,
+  23 deadlines) records
+  `trimmedSections = [notices, alerts, infrastructure, externalities,
+  tool-transcript, opportunities, weather, reputation, yesterday]`,
+  `alertsDropped = 35`, `truncated = true`, prompt 11,999 chars.
+- **`truncatePromptToFloor` does return null for a genuine overflow** when the
+  critical JSON cannot fit an explicit budget (source-verified,
+  `prompt.ts:392-500`). `window.overflow` is set only when the prompt is still
+  over `maxPromptChars` and the floor did not succeed.
 
-## What is broken or missing for an AI agent
+## What is broken or missing for an agent
 
-1. **The critical payload is unbounded, so the floor can fail for the wrong reason**
-   (`PBT-03`). `src/farmbench/providers/prompt.ts#truncatePromptToFloor` serialises up to
-   8 critical alerts with their full `data`/`requires`, 8 warnings, 8 deadlines, 8 nearest
-   dropped deadlines and up to 25 enabling tools (prompt.ts:388-479), then returns `null`
-   when `budget <= critical.length + marker.length + 3` (prompt.ts:480-481). A single
-   alert with a large `data` object can make a trimmable day fail as `CONTEXT_OVERFLOW`
-   with zero provider calls. The doc comment says `null` is returned "when even the floor
-   cannot hold that payload (a genuine context overflow)" (prompt.ts:373-377), but the
-   payload size is a construction choice, not a property of the day.
-2. **`overflow` can be false while the prompt is over `maxPromptChars`** (`PBT-14`).
-   When the 4,000-character floor exceeds `maxPromptChars`, the cut is made against
-   `Math.max(maxPromptChars, floor)` (prompt.ts:888-892). If it succeeds, the final prompt
-   is up to 3,999 characters while `maxPromptChars` may be 0, and `overflow` is false
-   because `truncated` is true (prompt.ts:925). The window record stores the pre-floor
-   `maxPromptChars` only; the effective floor budget is never recorded.
-3. **Overflow can be under-reported because schema characters were not counted**
-   (`PBT-10`). On the default/fallback discovery path `toolSchemaChars` is 0
-   (session.ts:764-769) although `providerToolsForSession` is sent
-   (session.ts:761-763, 944-960). The window can therefore report no overflow for a
-   request whose real size is far above the model context.
-4. **No window field records the overflow itself.** `promptWindowEvidence`
-   (session.ts:524-557) records `truncated` but not `overflow`; the only evidence is the
-   `CONTEXT_OVERFLOW` error code on the transcript entry (session.ts:853). That is enough
-   to see the outcome but not to distinguish "floor unviable" from "no floor configured".
-
-## How to fix
-
-- Bound the critical payload by characters: per-record message/detail caps, drop `data`
-  unless it fits, cap the whole critical JSON at a share of the budget, and degrade in a
-  fixed order (warnings → nearest deadlines → critical details) before returning `null`
-  (`PBT-03`).
-- Add `effectivePromptBudgetChars`/`floorApplied` to `PromptWindow` and the transcript
-  evidence, and treat `truncated` as a disclosed over-budget state rather than a clean
-  pass (`PBT-14`).
-- Count schema characters on every path (`PBT-10`).
+- **`overflow` is not "the prompt exceeded the window".** It is
+  `estimatedChars > maxPromptChars && !truncated` (`prompt.ts:955`). After a
+  successful floor cut every one of `probe-04`, `probe-05` and `probe-07` shows
+  `overflow: false`, `truncated: true`, prompt 11,999 chars. A reader who
+  filters on `window.overflow` will see no overflow on days that lost >85k
+  chars of observation.
+- **The floor cut is not reported in `trimmedSections`.** The trim loop pushes
+  each applied step name; the final `truncatePromptToFloor` only flips
+  `truncated` (`prompt.ts:904-929`). The prompt-budget review (`promptBudgetView`)
+  therefore lists 9 section names and cannot name the char-level cut.
+- **The 4,000-char floor cannot hold a large critical payload.** At day 260 the
+  critical JSON retained in the floor is ~1.1k; if alerts/deadlines grow the
+  `needed` length can exceed the floor and `truncatePromptToFloor` returns null
+  → genuine `context_overflow`.
+- **The window's `maxPromptChars` ignores the completion reserve unless the
+  operator sets `maxTokens`** (`session.ts:809` only passes `outputTokenReserve`
+  when `options.maxTokens !== undefined`), while `conversationBudget` always
+  reserves it. See F8.
 
 ## Evidence
 
-Source-verified: prompt.ts:373-377, 378-484, 681-689, 888-907, 925;
-session.ts:524-557, 598-624, 764-769, 822-869, 944-960.
-Live caller chain: `season/attempt.ts#executeAttempt` → `providers/session.ts#runProviderDay`
-→ `providers/prompt.ts#buildDayPrompt`. No runtime probe was run.
+- `source-verified`: `src/farmbench/providers/prompt.ts#buildDayPrompt`
+  (lines 700-1000), `truncatePromptToFloor` (line 392),
+  `src/farmbench/providers/session.ts#runProviderDay` (lines 619-632, 773-815).
+- `runtime-probed-seed1`: `probes/probe-03-prompt-assembly.seed1.ts` /
+  `.seed1.out`; `probes/probe-02-window-discovery.seed1.ts` / `.seed1.out`.
+- `time-injected-seed1-state`: `probes/probe-04-busy-day-trims.seed1.ts` /
+  `.seed1.out`; `probes/probe-05-deadline-survival.seed1.ts` / `.seed1.out`;
+  `probes/probe-07-evidence-and-settlement.seed1.ts` / `.seed1.out`.
+- Finding references: F1, F2, F4, F8.
+

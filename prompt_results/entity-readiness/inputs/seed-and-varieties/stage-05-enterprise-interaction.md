@@ -1,48 +1,47 @@
-# Stage 5 — Interaction with the enterprise (`seed-*` / variety ids)
+# Stage 5 — Interaction with the enterprise
 
-Persona: seed `1`, `realism_v1`, canonical opening `standard`, 365-day horizon.
-Evidence class: **source-verified**; runtime not re-probed.
+## Scope
 
-**Stage result: Partially functional.** Planting effects reach yield potential,
-quality/stress sensitivity, NAV and sale-grade identity, and dependent reads consume
-persisted stand/lot truth. One trust-boundary gap (S-5) lets a caller route a
-foreign-crop catalog variety into the persisted `varietyYieldFactor`.
+Verify the input's effect reaches yield, quality or herd state at the right stage and that dependent reads consume persisted truth rather than the caller's claimed application.
 
-## Gate summary
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `plant_field`, `get_variety_ranking`, `get_field_status`, `get_crop_guide`, harvest/sale read tools. |
-| Reachable | Pass | Stand effects are created only through bound plant work orders; harvest sales require saleable lots. |
-| Executed | Pass | Completion and harvest settlement consume persisted effect/stand/lot data. |
-| Effective | **Partial** | Population/variety genuinely change yield and stress; S-5 lets an unvalidated variety id change the yield factor. |
-| Observable/recoverable | Pass | Field status and harvest explain read the persisted stand, not caller labels. |
-| Settled/durable | Pass | Seed cost, growing-crop NAV, harvest lot identity and sale settlement all use persisted state. |
-| Repeatable/economical | Pass (support) | No seed/variety lens proves edge (Stage 8). |
-
-## Complete trace
-
-| Lane | Source-verified detail | Evidence class |
-|---|---|---|
-| Public tool/action + schema | `plant_field`; `get_field_status` (`observe`, `'*'`); `get_crop_guide`; `get_variety_ranking`; `harvest_field` and sale tools downstream. | source-verified |
-| Registration + availability | `field-work.ts#fieldWorkToolEntries`; `observability.ts#observabilityToolEntries`; `observe.ts#observeToolEntries`; `registry.ts#TOOL_REGISTRY` single spread. | source-verified |
-| Handler | `registry-work-order-planting.ts` builds `plantEffect` with `cropId`, `varietyEffect`, `populationFactor`, `seedLotId`, `seedQuality`, `seedUnits` (lines 1392–1415) and gates seed inventory before activation (1615–1617, 1673–1681). | source-verified |
-| Engine mutation | `crop-completion.ts#applyPlantCompletion` (950–1138) turns the effect into `seedQuality`, `yieldPopulationFactor`, `annualYieldPotentialPerAcre × varietyYieldFactor`, variety-scaled stress sensitivities, `createCropStand` with variety/GDD/population; `resolveVarietyTraits` (416–449) **does** check `crop_id` for trait readback, unlike the planting handler. | source-verified |
-| Scheduler/Night caller | `engine/scheduler/index.ts` activates orders and consumes seed once; `engine/crop-completion.ts#applyCropWorkOrderCompletion` persists the stand; `engine/tick.ts#runTick` runs scheduler → agronomy → markets → finance → scoring → observation. | source-verified |
-| Persisted state + invariants | Stand and inventory lot carry `varietyId`/approved SKU identity through harvest: `engine/harvest.ts#harvestToInventory` stamps engine-derived variety identity onto lots; `assertStateInvariants#assertCropStands`, `#assertHistoryAndGradedLots`, `#assertLedger`. | source-verified |
-| Observation/alert | `observability.ts` lines 1800–1811 publishes catalog crop yield/price/varieties; `engine/observe-views.ts#harvestExplainView` reports yield limiters from the same settlement helpers; `get_variety_ranking` ranks persisted day/soil truth. | source-verified |
-| Ledger/NAV settlement | Seed expense via `seed`/`inventory` postings; growing-crop value via `crop-valuation.ts#growingCropValueCents`; lot value via `market-sale-paths.ts#settledLotPriceCents` (engine quote, not caller label). | source-verified |
+**Partially functional.** Variety and population reach the persisted stand and harvest settlement; the crop guide's variety view is incomplete (F-S4); the yield result is honest, but the economics of the purchase price are inconsistent with the published crop indicators (F-S2).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Evidence class | Verdict |
-|---|---|---|---|
-| Seed lot identity binds the crop before planting | `input-market.ts#requireSeedInventoryForPlantOrder`, `registry-work-order-planting.ts` 1194–1207 (crop identity), 1615/1673 | source-verified | Pass |
-| Dependent reads use persisted stand truth | `crop-completion.ts#applyPlantCompletion`, `observe-views.ts#harvestExplainView`, `harvest.ts#harvestToInventory` | source-verified | Pass |
-| Variety affects yield and stress | `crop-completion.ts` 1065, 1077–1099; `engine/varieties.ts#rankVarieties` | source-verified | Pass |
-| Trait readback is crop-checked but planting effect is not | `crop-completion.ts#resolveVarietyTraits` (421–428) vs `registry-work-order-planting.ts` 779–825 | source-verified | **S-5 (High)** |
-| Harvest/sale never trusts caller price or grade | `market-sale-paths.ts#settledLotPriceCents`, `GRADE_DISCOUNTS` canonical table | source-verified | Pass |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Executed | Plant completion writes stand yield potential from variety + population + seedQuality | `crop-completion.ts#applyPlantCompletion` (`:785`); `yield.ts#yieldPotential` (`:19`); `crop-zones.ts#plantZone` (`:503`) | source-verified | Pass |
+| Effective | Harvest settlement consumes `stand.yieldPotentialPerAcre` × `cumulativeQuality` | `crop-completion-harvest.ts:754` (`biologicalYield`) | source-verified | Pass |
+| Effective | Variety reweights water/pest sensitivities in the stand | `crop-completion.ts` `varietySensitivities`; `crop-zones.ts#plantZone` | source-verified | Pass |
+| Effective | Persistent yield ceiling includes variety's `yieldPotentialFactor` | `annualYieldPotentialPerAcre = yieldPotential(...) × (effectData.varietyYieldFactor ?? 1)` | source-verified | Pass |
+| Effective | Dependent reads use persisted stand, not caller claim | `get_field_status` (`establishmentBlockFor`); `crop-valuation.ts#growingCropValueCents`; `get_nav_breakdown` | source-verified | Pass |
+| Settled | Inventory value enters NAV once (holding 1.0, forced 0.85) | `scoring.ts#computeNav` (`:852`, `:1141`); `FORCED_HAIRCUTS.inventory = 0.85` | source-verified | Pass |
+| Settled | Prepaid (in-transit order) enters NAV at par | `scoring.ts:911` (`prepaidExpenses`) | source-verified | Pass |
+| Settled | Seed expense posts once when seed is consumed | `postPlantingSeedExpense` (`registry-work-order-planting.ts:524`); scheduler `:1470-1505` | source-verified | Pass |
+| Observable | `get_field_status` reports population/seedQuality/yieldPotential | `observability.ts:1227` → `w3-read-tools.ts#establishmentBlockFor` | source-verified | Pass |
+| Observable | `get_crop_guide` reports crop variety rows | `observability.ts:1958` (`varietiesForCrop`) | source-verified | Partial (F-S4) |
+| Economical | Live seed purchase cost matches the catalog economics indicator | `input-market.ts#placeInputOrder` vs `catalog/economics.ts#seedCostCentsPerAcre` | source-verified | **Fail** for four 1c/seed crops (F-S2) |
+| Economical | Variety premium/discount reaches cash | `inputs.ts:252-257`; `catalog/varieties.ts#applyPremiumMultiplier` | source-verified | Partial (F-S10 rounding at 1c) |
+
+## Trace
+
+1. **Stand creation.** At completion, `annualYieldPotentialPerAcre` folds catalog max yield × soil class × planting fitness × seed quality × population × management-zone × seedbed × setup × establishment bonus × plow × variety yield factor. For zoned fields, `plantZone` computes the equivalent with zone yield factor.
+2. **Harvest.** `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)` is the pre-stress ceiling used by `settleZonedHarvest` / `applyHarvestCompletion` and by `growingCropValueCents`.
+3. **Persisted truth.** The stand records `populationFactor`, `seedQuality`, `yieldPotentialPerAcre`, `varietyId` (when chosen), `sensitivities`, and the GDD target; reads derive from those fields. A caller-supplied `finalPlantingOverride` is rejected; a caller `forecastMinC` is ignored.
+4. **Cash/ledger.** Purchase: `prepaid_expenses`/`cash`; delivery: `inventory`/`prepaid_expenses`; planting: `seed`/`inventory` (or `seed`/`cash` when no real lot is used). NAV counts inventory lot value and prepaid at par, with the forced-liquidation inventory haircut.
+5. **Economics mismatch (F-S2).** `catalog/economics.ts#seedCostCentsPerAcre` deliberately substitutes `10% of gross revenue` for 1-cent-per-seed SKUs (documented in `lat.md/catalog-loaders.md:31`), but the live purchase (`placeInputOrder`) charges the raw `base_price × seedUnits`. Source arithmetic:
+   - corn: gross $1,012/ac; live seed $335/ac (33%); indicator $101.20.
+   - soybean: gross $805/ac; live seed $1,400/ac (174%); indicator $80.50.
+   - dry bean: gross $700/ac; live seed $1,050/ac (150%); indicator $70.
+   - sorghum: gross $495/ac; live seed $700/ac (141%); indicator $49.50.
+   - winter wheat: gross $480/ac; live seed $13,500/ac (2812%); indicator $48.
+   Opening cash is 10,000,000c ($100,000), so 40 ac of winter wheat seed ($540,000) is also unaffordable from cash even before the negative margin.
 
 ## Findings touching this stage
 
-S-5 (High). Exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- F-S2 (High) — live seed cost exceeds gross revenue for four crops; indicator uses 10%-of-gross.
+- F-S4 (Medium) — crop guide hides catalog-only varieties.
+- F-S10 (Low) — variety premium/discount rounds away on 1-cent SKUs.
+

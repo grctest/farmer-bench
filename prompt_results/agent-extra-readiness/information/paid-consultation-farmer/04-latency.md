@@ -1,24 +1,63 @@
 # Stage 4 — Latency
 
-**Question:** does `advanceConsultationNight` deliver a reply only after the promised number of nights elapses?
+**Question:** does `advanceConsultationNight` deliver a reply only after the promised number
+of nights elapses?
 
-## What works
+## Contract
 
-- `src/farmbench/engine/consultation.ts#requestConsultation` sets `arrival = addInfoDays({yearIndex: clock.yearIndex, day: clock.day}, SPECIALISTS[id].lagDays)` and persists `arrivalYearIndex`/`arrivalDay` on the record (~478–481, ~515–516). `src/farmbench/engine/info-state.ts#addInfoDays` does the fixed `yearIndex*365 + day - 1 + days` wrap. The advertised lags are vet 2, agronomist 3, nutritionist 2, accountant 5, lawyer 6, union rep 1 days (`SPECIALISTS`).
-- `src/farmbench/engine/consultation.ts#advanceConsultationNight` (593–788) is the **only** place that stamps `confidence`/`suggestion`. Its guard at ~606–611 returns the request unchanged when `request.suggestion !== undefined || now < request.arrivalYearIndex*365 + request.arrivalDay`, where `now = clock.yearIndex*365 + clock.day`. A reply cannot appear early, and an already-delivered reply cannot be re-drawn.
-- **Live caller chain (source-verified):** `end_phase`/`end_day` → `runner/phase-advance.ts#advanceSessionPhase` → `engine/facade.ts#endPhase` → `engine/tick.ts#runTick` (seed threaded) → `engine/systems.ts#createStandardSystems` → `engine/finance-system.ts#createFinanceSystem.run` (only when `clock.phase === 'night'`) → `advanceConsultationNight(next, ctx.clock, ctx.seed)` at line 184. So every Night of the 365-day run resolves exactly the due replies.
-- Delivery is seeded and deterministic: the draw is `uniform(seed, 'consult.reliability', clock.day, 'reply:<id>', 0)` with `src/farmbench/engine/system-seed.ts#systemSeed` defaulting to `context.seed`, which the facade passes as `run.seed`. The same `--seed 1` therefore reproduces identical arrival-day resolution and reply values.
-- On resolution the engine posts a `CONSULT_REPLY_READY` notice (749–759), moves reputation for vet/agronomist/nutritionist (765–786) and surfaces the result through `consultationAlerts` (`replyState: 'ready'`). These are observable state mutations, not advisory text.
+`lat.md/information-programs.md#Professional consultations`: "requestConsultation ... sets
+a reply day with `info-state.ts#addInfoDays`", and "advanceConsultationNight resolves
+replies on the isolated `consult.reliability` stream". `SPECIALISTS` publishes `lagDays`:
+vet 2, agronomist 3, nutritionist 2, accountant 5, lawyer 6, union_rep 1.
 
-## What is broken or missing for an AI agent
+## Live call chain (source-verified)
 
-- **Boundary caveat (not a defect):** `requestConsultation` refuses a booking whose `arrival.yearIndex > clock.yearIndex` with `VALIDATION_ERROR` / `reason: 'reply would fall outside the 365-day run horizon'` (~482–494). In a single 365-day year a lawyer (6-day lag) cannot be booked on days 360–365, nor a union rep (1-day lag) on day 365. The agent sees the reason but must plan consult bookings well before the last week.
-- **Finding F6 (LOW):** the reliability draw is keyed to the *delivery* day (`clock.day`), not the request's own coordinate. The record id already encodes the request day, so a reply's value is still deterministic; but the design couples reply quality to when Night happens to resolve it rather than to the booking, which is a fragile determinism seam if Night settlement order ever changes.
-- No runtime probe was run, so "delivers only after the promised nights" is established statically from the `now < arrival` guard and the nightly caller chain.
+- `requestConsultation` sets
+  `arrival = addInfoDays({yearIndex: clock.yearIndex, day: clock.day}, specialist.lagDays)`
+  (`consultation.ts`), rejects when `arrival.yearIndex > clock.yearIndex`, and records
+  `arrivalYearIndex`/`arrivalDay` on the `ConsultationRecord`.
+- `advanceConsultationNight` is called once per day from the Night finance system:
+  `src/farmbench/engine/finance-system.ts:7` imports it; `finance-system.ts:182` runs it
+  after `settlementSweepsNight` and before `covenantsNight` inside the
+  `if (clock.phase !== 'night') return state;` gate (`finance-system.ts:138`).
+- `advanceConsultationNight` (`consultation.ts:629`) resolves any record whose
+  `suggestion === undefined` and `now >= arrivalYearIndex * 365 + arrivalDay`, where
+  `now = clock.yearIndex * 365 + clock.day`.
+- The clock enters `night` with the *ending* day number: `end_phase` from `evening` runs
+  `evening→night` (systems see `clock.day = D`) and then `night→morning` (`clock.day =
+  D + 1`) — `runner/phase-advance.ts#advanceInteractivePhase`.
 
-## Evidence
+## Fixed-seed probe (`--seed 1`, request day 1 morning)
 
-- `src/farmbench/engine/consultation.ts#requestConsultation`, `#advanceConsultationNight`, `#ConsultationRecord.arrivalDay`.
-- `src/farmbench/engine/info-state.ts#addInfoDays`; `src/farmbench/engine/system-seed.ts#systemSeed`.
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem` line 184; `src/farmbench/engine/systems.ts#createStandardSystems`; `src/farmbench/engine/facade.ts#endPhase` line 340; `src/farmbench/engine/tick.ts#runTick`.
-- `lat.md/information-programs.md#Professional consultations`; `lat.md/information-programs.md#Information dating`; `lat.md/simulation.md`.
+Vet (lagDays 2, `arrivalDay: 3`):
+
+| step | state after | suggestion |
+|---|---|---|
+| request | day 1 morning | `undefined` |
+| end_phase ×3 + end_day | day 2 morning | `undefined` |
+| +1 day | day 3 morning (**arrivalDay**) | `undefined` |
+| +1 day | day 4 morning | `change_plan` (conf 0.723) |
+
+The same window was reproduced at engine level (`endPhase` loop): `resolved at day 4
+morning`.
+
+## Verdict
+
+**Fail — off by one night.** The promise "reply on day 3" (`arrivalDay: 3`; the pending
+alert says `reply day 3`) is not visible at day 3 morning. The reply resolves during the
+Night of day 3 and is first readable on day 4 morning. With `lagDays = 2` the agent waits
+**3 nights**, not 2.
+
+Root cause: the Night system runs with the day that is *ending*. `arrivalDay = requestDay +
+lagDays` is compared against `now = clock.day` (the ending day), so the earliest resolving
+Night is the Night of `arrivalDay` itself, and delivery surfaces on `arrivalDay + 1`.
+
+### Fix
+
+In `advanceConsultationNight` (`src/farmbench/engine/consultation.ts:629`), compute
+`const deliveryDay = clock.yearIndex * 365 + clock.day + 1;` and resolve when
+`deliveryDay >= request.arrivalYearIndex * 365 + request.arrivalDay`. Alternatively set
+`arrival = addInfoDays(clock, specialist.lagDays - 1)` in `requestConsultation` (but then
+the published `arrivalDay` no longer means the visible delivery day). The first fix keeps
+`arrivalDay` as the morning on which the reply is readable. Add a regression test asserting
+`day(request) + lagDays` morning resolves.

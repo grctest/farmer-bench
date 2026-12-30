@@ -1,44 +1,89 @@
-# Custom trucking contractor entity audit (`trucking`)
+# The custom trucking contractor (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional.**
+Audit of the `trucking` custom-hire service ("Custom trucking") against
+`prompts/plan-prompt/contractors-06-custom-trucking.md`. Source re-derived on
+2026-12-28. No runtime probe was executed.
 
-- **Technical support: Partially functional.** The `trucking` hire is registered once, provider-visible, phase-gated, capacity-checked, settled through the Night composer, disclosed in observation, and honestly recorded-only (no hidden grain or field effect). The booking-capacity accounting and the multi-year booking identity are not durable: three readers disagree on booked crew-days, an immediate hire never persists its drawdown, trusted standing overstates bookable weeks, and reused booking ids can permanently wedge settlement or duplicate notice ids.
-- **Economic result: Not economically viable as a trucking service.** A hire charges `ratePerAcre × field acres` (900c/acre base, up to 2,250c/acre at full booking) and delivers no grain movement, no truck, no operator and no freight relief. Its only return is +2 contractor standing (or −3 and a 25% forfeiture on cancellation). The real delivery is the separate `schedule_delivery → haul_load → settle_elevator` path, which charges its own freight. Neither the 900c reference rate nor one seed establishes profitability, and no fixed-seed NAV run was executed here.
+## Verdict
 
-**Audit record (fixed for this document):** seed `farmbench-audit-trucking-2026` · ruleset `realism_v1` (the sole ruleset) · opening scenario `standard` (`CANONICAL_OPENING_ID`) · difficulty `standard` · observability `full` · horizon **365 days / 1,460 ticks** (one crop year), with the year-boundary durability question reasoned about separately. Runtime behavior was **not re-probed**: no `bun test`, no check chain, no live model provider and no dispatcher probe were run (no operator authorization). All claims below are **source-verified** or **committed-artifact**; none is runtime-probed.
+**Partially functional** (source-verified; runtime not re-probed).
 
-## Documents
+- Technical support: the service is exposed, reachable, executed, settled and
+  durable in current source. The core recorded-only loop works end to end on
+  static reading (identity, seeded pool, Gaussian booked share, rate curve and
+  ceiling, 8-week quote surface, quote-floor gate, standing-adjusted capacity,
+  25% forfeiture and −3/+2 standing, ledger and NAV). Remaining issues are one
+  medium agent-economics gap and four low-severity observation/schema drifts.
+- Economic result: **not re-probed**. No fixed-seed 365-day dispatcher run was
+  performed, so neither technical success nor profitability is asserted at
+  runtime. 900¢/acre is a published reference, not a profitability claim.
 
-| # | Section-3 stage | Document | Stage result |
-|---|---|---|---|
-| 1 | Identity, service ID, discovery | [01-identity-discovery.md](01-identity-discovery.md) | Pass with Low findings |
-| 2 | What it does versus records | [02-recorded-vs-actual.md](02-recorded-vs-actual.md) | Pass (recorded-only, honest) with Low finding |
-| 3 | Seasonal capacity windows | [03-seasonal-capacity.md](03-seasonal-capacity.md) | Partial (hint and rate reads) |
-| 4 | Booking, lead time, capacity | [04-booking-capacity.md](04-booking-capacity.md) | Partial (drawdown accounting) |
-| 5 | Pricing, rate curve, reputation | [05-pricing-reputation.md](05-pricing-reputation.md) | Partial (standing leaks into rate) |
-| 6 | Service quality and enabling gates | [06-quality-enabling-gates.md](06-quality-enabling-gates.md) | Pass |
-| 7 | Cancellation, penalties, failure modes | [07-cancellation-failures.md](07-cancellation-failures.md) | Partial (id reuse, cancel gate) |
-| 8 | Fields, herds, machines, staff | [08-interactions.md](08-interactions.md) | Partial (no crew substitution) |
-| 9 | Settlement, ledger, NAV | [09-settlement-nav.md](09-settlement-nav.md) | Partial (multi-year id reuse) |
-| 10 | Standing and reputation | [10-standing-reputation.md](10-standing-reputation.md) | Pass with Medium finding |
-| 11 | Observation and next enabling tool | [11-observation-next-tool.md](11-observation-next-tool.md) | Partial (type and booked-share drift) |
-| 12 | Profit, invariants, repeatability | [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md) | Not verifiable numerically; structural Partial |
+## Evidence classes used
 
-Supporting documents: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- `source-verified` — read from the current `src/` tree in this pass.
+- `committed-artifact` — existing tests/docs in the repo; not executed.
+- `historical` — prior report state quoted only for continuity.
+- `runtime-probed` — none in this pass.
 
-## Finding counts
+## Scope
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 7 |
-| Low | 11 |
+Only the `trucking` custom-hire service and the systems it directly touches:
+the contractor capacity model, the `hire_contractor` / `get_contractor_market`
+/ `get_machinery_status` / `get_shared_market` / `cancel_contractor_booking`
+surface, the Night contractor settlement, the real delivery path's CDL and axle
+gates, ledger/NAV, and the observation/alert readouts.
 
-No Critical finding is claimed inside the recorded 365-day horizon: the two High findings are durable-state and harness-fault defects that bite on the second year or after a cancel/rebook sequence, and no money-minting path was found.
+## Report contents
 
-## Three most important findings
+- [verification.md](verification.md) — anchor and document check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [01-identity-discovery.md](01-identity-discovery.md) — identity, service id, discovery
+- [02-recorded-vs-actual.md](02-recorded-vs-actual.md) — recorded-only vs real grain movement
+- [03-seasonal-capacity.md](03-seasonal-capacity.md) — pool, peak week, Gaussian share
+- [04-booking-capacity.md](04-booking-capacity.md) — booking, lead time, crew-days
+- [05-pricing-reputation.md](05-pricing-reputation.md) — rate curve, ceiling, quote floor
+- [06-quality-enabling-gates.md](06-quality-enabling-gates.md) — CDL/exemption, axle, delivery gates
+- [07-cancellation-failures.md](07-cancellation-failures.md) — cancellation, penalty, failure paths
+- [08-interactions.md](08-interactions.md) — fields, herds, machines, staff, distinct services
+- [09-settlement-nav.md](09-settlement-nav.md) — ledger, NAV, once-posting
+- [10-standing-reputation.md](10-standing-reputation.md) — standing band and capacity factor
+- [11-observation-next-tool.md](11-observation-next-tool.md) — observation, alerts, next enabling tool
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md) — profit, invariants, repeatability
 
-1. **TRK-H1** — Booking ids are not year-scoped (`CONTRACTOR-<service>-<startDay>-<seq>`), and `settleDueContractorBookings` skips any booking whose `NOTICE-CONTRACTOR-BOOKING-<id>` already exists; a later-year rebooking is never settled or forfeited and its locked cost stays counted against NAV forever.
-2. **TRK-H2** — Forfeiture/expiry notices use literal ids keyed on the booking id, so id reuse produces duplicate notice ids; the dispatcher then rejects the next cancel as `INVARIANT_VIOLATION`, and a Night forfeiture can throw through `runTick` as a harness fault.
-3. **TRK-M1** — Three readers disagree about booked crew-days: the booking gate prorates a booking across its written window, while `get_shared_market` and `buildObservation` count the whole quantity in one week (derived from `weekIndex` in one place and `dueDay` in another), so the share the agent sees is not the share the gate enforces.
+## Method
+
+- Read `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`,
+  `lat.md/marketing-channels.md`, `lat.md/crop-operations.md`,
+  `lat.md/compliance-trade.md`, `lat.md/events-markets.md`, `lat.md/finance.md`,
+  `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+  `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `README.md` and `CHANGELOG.md`.
+- Traced the live source from `TOOL_REGISTRY` through
+  `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+  `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, handler, engine
+  mutation, scheduler/Night caller, observation, ledger/NAV and invariants.
+- Did not run `bun test`, the full check chain, or a live model provider, and
+  did not modify `src/`, tests, catalogs, config or `lat.md/`.
+
+## Overall stage matrix
+
+| Stage | Status | Evidence class |
+|---|---|---|
+| 01 Identity / discovery | Pass | source-verified |
+| 02 Recorded-only vs actual | Pass | source-verified |
+| 03 Seasonal capacity | Pass (peak 31, 3-week spread, 50 base) | source-verified |
+| 04 Booking / lead time | Pass with 8-week (not 9-week) scan note | source-verified |
+| 05 Pricing / reputation | Pass | source-verified |
+| 06 Enabling gates | Pass (delivery path gates intact) | source-verified |
+| 07 Cancellation / failures | Pass (one misleading immediate-trucking requirement) | source-verified |
+| 08 Interactions | Pass (distinct from hauling/harvest/till/plant) | source-verified |
+| 09 Settlement / NAV | Pass | source-verified |
+| 10 Standing / reputation | Pass | source-verified |
+| 11 Observation / next tool | Partial (no trucking-specific alert; type drift) | source-verified |
+| 12 Profit / invariants / repeatability | Source-consistent; not re-probed | source-verified / not runtime-probed |
+
+## Evidence classes per stage
+
+Every claim below is `source-verified` unless explicitly labelled otherwise.
+The only `committed-artifact` notes are the repository tests quoted in stage 12;
+they were read, not executed. No `runtime-probed` claim is made anywhere in
+this report.

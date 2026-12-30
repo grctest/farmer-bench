@@ -1,0 +1,29 @@
+{
+  "seed": "1",
+  "grid": {
+    "originalCell": 98.53699493408203,
+    "originalChecksum": "6764c273",
+    "mutatedCell": 999,
+    "restoredCell": 98.53699493408203,
+    "restoredChecksum": "6764c273",
+    "gridRestored": true
+  },
+  "runState": {
+    "mutatedWorkOrders": 1,
+    "restoredWorkOrders": 0,
+    "workOrderStateRestored": true
+  },
+  "uncapturedSeam": {
+    "fingerprintsBeforeRestore": [
+      "cid-1"
+    ],
+    "fingerprintsAfterRestore": [
+      "cid-1"
+    ],
+    "conflictAfterRestore": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "reason": "CALL_ID_CONFLICT"
+    }
+  }
+}

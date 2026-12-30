@@ -1,345 +1,239 @@
 # Findings and fixes
 
-Every finding below is `source-verified` unless stated otherwise. No finding is
-`runtime-probed`: no dispatcher probe was authorized. Each entry gives the exact
-symbols, a proposed fix and positive/negative regression scenarios.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/scenario-prompts/11-land-expansion-leasing-farmer.md`. All claims are
+`source-verified`; no runtime probe was executed.
 
-Severity scale used: **Critical** (core-loop blocker, state corruption, harness
-crash, money mint), **High** (advertised capability dead, materially misleading,
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash,
+money mint), **High** (advertised capability dead, materially misleading,
 economically exploitable, major compliance gap), **Medium** (partial mechanic,
-hidden state, material agent friction), **Low** (localized
-schema/document/helper drift).
+hidden state, material friction), **Low** (localized schema/document/helper drift).
 
 ---
 
-## LAND-01 — Lease rent is skippable while the leased land stays usable
+## LAND-02 — High — Self-approved, repeatable rent renegotiation with no per-year cap
 
-**Severity:** High (would be Critical if the CRP cash path is confirmed at
-runtime). **Evidence class:** source-verified; the CRP chain is a source-derived
-chain, not runtime-probed.
+**Files / symbols**
+- `src/farmbench/tools/registry/land-auctions.ts` — `request_rent_renegotiation` (order 108) and `decide_rent_renegotiation` (order 108.5)
+- `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState`
+- `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent`
+- `src/farmbench/engine/lease-engine.ts#withLeaseAnnualRent`
+- `src/farmbench/tools/registry/community.ts#negotiate_lease` (order 89)
 
-**Claim.** A lease obliges rent only on the exact days 1 and 215, only while the
-agreement is un-terminated, and flex/crop-share leases post no base rent at all
-unless the agent chooses to settle them. The leased parcel and field remain
-fully usable in every case.
+**Evidence**
+- `decide_rent_renegotiation` is an ordinary agent-admitted tool. Its handler calls
+  `decideRentRenegotiationForState` with only the `requestId` and `decision`; the
+  same agent that called `request_rent_renegotiation` can immediately accept its
+  own request.
+- `renegotiateLeaseRent` computes
+  `fair = currentRent * cycle * (1 + (50 - score) / 1000)` and accepts any
+  `requested` at or above `0.9 * fair` (or clamps above `1.1 * fair`).
+  `fair` is anchored to the **current** rent, so every accepted renegotiation
+  lowers the anchor.
+- `withLeaseAnnualRent` writes the new rent and stamps `lastRenegotiatedYearIndex`,
+  but no code anywhere reads `lastRenegotiatedYearIndex` (grep shows it only in
+  `lease-engine.ts` declaration and assignment). There is no per-lease/per-year cap.
+- Each accepted renegotiation also adds `+1` landlord standing
+  (`standingDelta = decision === 'accept' ? 1 : -2`).
 
-**Evidence.**
-- `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` (line ~393):
-  `if (agreement.terminated) continue;` then `if (clock.day === 1 || clock.day === 215) { ... }`.
-- `src/farmbench/engine/lease-engine.ts#leaseRentDueToday` (line ~421) returns a
-  non-zero amount only when `currentDay` equals an installment day exactly.
-- `src/farmbench/engine/lease-engine.ts#payableLeaseInstallmentCents` (line ~441)
-  returns `0` for `terminated`, `flex` and `crop_share`.
-- `src/farmbench/tools/registry/leases.ts#create_lease` (line ~386) posts no
-  cash and has no lease-start date; it appends the agreement, parcel and field.
-- `src/farmbench/tools/registry/leases.ts#terminate_lease` (line ~2029) sets
-  `terminated: true` and removes scheduled share items, but no rent.
-- `src/farmbench/engine/lease-engine.ts#settleDueCropShare` (line ~1160) only
-  settles `crop_share_settlement` items the agent created through
-  `settle_crop_share`; no Night pass creates them.
-- `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` (line ~349)
-  pays CRP rental at day 200 or day 275 for a parcel whose active lease carries
-  the CRP cover restriction; nothing ties the payment to rent paid.
+**Impact**
+A fixed-seed season can call request → accept repeatedly to ratchet rent toward 0
+(a ~10% cut per call from a `cycle=1, score=50` anchor) while gaining standing.
+This is an economic exploit in the core land-expansion loop.
 
-**Economic path (source-derived).**
-1. File an acreage report before day 137 (`file_acreage_report` accepts any crop
-   and acreage; late filing is refused at day 137).
-2. Lease `crp_ready_strip_35` before day 200 (`create_lease`), enroll CRP with
-   `enroll_crp` (needs a `program_eligible` parcel, a timely report and a signed
-   lease).
-3. Collect the CRP rental at the day-200 sweep: mid-band
-   `(24,500 + 29,000) / 2 = 26,750` cents/acre × 35 acres = 936,250 cents
-   ($9,362.50), under the 5,000,000-cent annual cap.
-4. `terminate_lease` on day 201; the day-215 rent installment is skipped and the
-   day-275 CRP sweep sees no active lease.
-The same rent bypass works without CRP for any leased parcel: lease after day
-215, or lease any day and terminate before day 215, or use a flex/crop-share
-structure and never settle.
+**Fix**
+- Remove `decide_rent_renegotiation` from the agent-admitted surface, or make the
+  decision engine/Night-owned (landlord resolves the pending request from persisted
+  standing, not from a caller `decision`).
+- In `decideRentRenegotiationForState`, reject when
+  `agreement.lastRenegotiatedYearIndex === state.clock.yearIndex` with a specific
+  code (`RENEGOTIATION_ALREADY_USED`) and return the enabling tool.
+- Anchor `fairAnnualRentCents` to the original/base rent (or the catalog rent plus
+  the current cycle) rather than the mutated `agreement.annualRentCents`, so
+  repeated calls cannot compound.
 
-**Fix.**
-- Add a persisted lease `startYearIndex`/`startDay` and accrue rent from the
-  start date (prorated or full first installment), or post a rent deposit at
-  `create_lease`.
-- In `leaseRentNight`, settle any unpaid installment of the current term, not
-  only the one whose day equals the clock day, and keep terminated leases
-  liable through the term end unless the lease is released.
-- Make flex/crop-share settlement engine-scheduled at creation (or require it
-  before harvest/sale on the leased field).
-- Gate `crpRentalNight` on rent paid in full for the term, or on the lease
-  remaining active through the payment day.
-
-**Regression scenarios.**
-- Positive: lease a parcel on day 30, keep it all year; the full annual rent
-  posts (or prorates correctly) and the field stays plantable.
-- Negative: lease on day 30, terminate on day 60; either the remaining rent
-  still posts or the field is released, and no CRP rental pays on a lease with
-  unpaid rent.
+**Regression scenarios**
+- Positive: a single fair request in year 1 is accepted once; `lastRenegotiatedYearIndex`
+  is set; a second request in the same year returns `RENEGOTIATION_ALREADY_USED`
+  and rent is unchanged.
+- Negative: the agent calls `request_rent_renegotiation` then
+  `decide_rent_renegotiation` itself → refused (`DECISION_REQUIRES_LANDLORD` /
+  tool not agent-admitted); a loop of ten attempts leaves rent equal to the
+  original.
 
 ---
 
-## LAND-02 — Terminating or noticing a lease never releases the land
+## LAND-03 — High — `terminate_lease` stops rent but leaves the leased field plantable
 
-**Severity:** High. **Evidence class:** source-verified.
+**Files / symbols**
+- `src/farmbench/tools/registry/leases.ts` — `terminate_lease` (order 29.8)
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/tools/registry/field-work.ts` — `plant_field` (order 14)
+- contrast: `src/farmbench/tools/registry/leases.ts` — `sell_land` (order 29.2) retires fields/parcels
 
-**Claim.** When a lease ends, its leased parcel, materialized field and pasture
-assignment stay in state and remain usable. No later tool can release them.
+**Evidence**
+- `terminate_lease` maps `agreements` to set `terminated: true`, filters the
+  scheduled rent items, and returns. It does **not** remove the leased
+  `land.parcels` entity or the `fields` row pointing at it.
+- `assertStateInvariants`'s unique-id sweep only checks that live leases do not
+  share a leased parcel id; there is no invariant requiring a `tenure:'leased'`
+  parcel to have an active lease.
+- `plant_field` / `createPlantingWorkOrder` read `state.fields` and never check the
+  parcel's lease status, so the terminated field still accepts a planting order.
+- `leaseRentNight` skips terminated leases, so no rent is ever charged.
 
-**Evidence.**
-- `src/farmbench/tools/registry/leases.ts#terminate_lease` (line ~2029) returns
-  `leases`, `programsState`, `scheduled` and `notices` only; it never touches
-  `land.parcels` or `fields`.
-- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (line ~1583)
-  sets `terminated: true` on a timely notice but keeps the parcel list; it only
-  updates `annualRentCents` on renewal.
-- `src/farmbench/tools/registry/leases.ts#create_lease` (line ~416) refuses a
-  parcel already in `state.land.parcels` with `ALREADY_HELD`;
-  `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` (line
-  ~352) does the same; `buy_land` (line ~817) refuses a non-starting held
-  parcel; `sell_land` (line ~1074) refuses leased tenure.
-- The invariant hub checks a leased parcel cannot carry a mortgage
-  (`src/farmbench/engine/state/invariants.ts` line ~1667) but never that a
-  leased parcel has an active lease.
-- `lease_pasture` sets `pastureAcres`/`forageKgHa` on the field; terminating the
-  lease leaves them, so the pasture capacity survives the lease.
+**Impact**
+Terminating the opening lease on day 2 yields 40 plantable acres at zero rent for
+the season; after a rent-auction win the agent can keep the auctioned acres the
+same way. This is an economic exploit and leaves state inconsistent
+(`tenure:'leased'` with no live lease).
 
-**Why it matters.** The land remains farmable after the lease ends, and the
-parcel is permanently stuck in `leased` state: it cannot be re-leased, bought or
-sold. This is the state half of LAND-01 and a durability failure on its own.
+**Fix**
+- In `terminate_lease`, mirror `sell_land`'s cleanup: remove the lease's leased
+  parcel and its fields (clearing work orders, ponds, protected structures, field
+  infrastructure, enrollments, and scheduled items tied to that parcel).
+- Add an `assertStateInvariants` rule that every `field` whose parcel is
+  `tenure:'leased'` belongs to a non-terminated lease (and, for grazing,
+  `pastureFieldId`). Optionally add an explicit exit gate in `plant_field` as a
+  defense-in-depth.
 
-**Fix.** Add an engine `releaseLeaseHoldings(state, lease)` used by
-`terminate_lease`, the renewal-refusal branch and lease expiry: remove the
-leased parcel entry and any field materialized for it (track the field id on
-the agreement), or clear `pastureAcres` on a bound owned field and drop the
-pasture assignment. Add an invariant: a parcel with `tenure: 'leased'` must have
-an active lease, or be the starting lease.
-
-**Regression scenarios.**
-- Positive: lease a parcel, farm it, terminate; the parcel leaves `land.parcels`
-  and the field is no longer plantable, or a bound owned pasture field keeps its
-  crop and loses only the pasture assignment.
-- Negative: terminating a grazing lease on an owned field must not delete the
-  owned field or its crop.
-
----
-
-## LAND-03 — Property tax accrues only on day 1 for that day's owned acres
-
-**Severity:** Medium. **Evidence class:** source-verified.
-
-**Claim.** `applyPropertyTax` accrues the year's owned-land tax exactly once at
-`clock.day === 1` from the acres owned then. A parcel bought on day 2 or later
-adds no tax within the horizon, and a parcel sold after day 1 keeps the full
-year's liability.
-
-**Evidence.** `src/farmbench/engine/property-tax.ts#applyPropertyTax` lines
-~29–75: `ownedAcres` is read at call time, the accrual branch requires
-`clock.day === 1 && propertyTaxAccrualYearIndex !== clock.yearIndex`, and the
-installment branch pays only from the day-1 accrual. `buy_land`,
-`bid_on_land_auction` and `sell_land` never touch `propertyTaxAccruedCents`.
-
-**Why it matters.** A land-expansion run is incentivized to buy after day 1 (tax
-free for the year) and to sell after the accrual (liability unchanged). The
-obligation wall and NAV both understate the cost of newly acquired land.
-
-**Fix.** Accrue tax on acquisition (prorated for the remaining year) or assess
-it daily; on sale, prorate or refund the seller's share. Keep one accrual
-authority in `src/farmbench/engine/property-tax.ts`.
-
-**Regression scenarios.**
-- Positive: buy a parcel on day 100; the remaining-year tax accrues and appears on `get_upcoming_obligations`.
-- Negative: buy and sell the same parcel in one year; the tax is charged once, not twice, and not zero times.
+**Regression scenarios**
+- Positive: terminate an active lease → parcel/field removed, plant_field returns
+  `PRECONDITION_FAILED`; `assertStateInvariants` passes; `advance_one_day` charges
+  no rent.
+- Negative: terminating a lease and then re-leasing the same catalog parcel works
+  (no `ALREADY_HELD` from the retired parcel); second terminate returns
+  `LEASE_TERMINATED`.
 
 ---
 
-## LAND-04 — Land purchases bypass lender bookkeeping and paid-basis tax
+## LAND-04 — Medium — `no_collateral_sale_without_consent` covenant has no writer
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Files / symbols**
+- `src/farmbench/engine/lender.ts#covenantInputsFromState` (reads `COVENANT_COLLATERAL_SALE_MARKER`)
+- `src/farmbench/engine/lender.ts#covenantResults` (lists `no_collateral_sale_without_consent`)
+- `src/farmbench/engine/covenant-markers.ts#COVENANT_COLLATERAL_SALE_MARKER`
+- sale paths: `src/farmbench/tools/registry/leases.ts#sell_land`, `sell_machine`, `sell_product`
 
-**Claim.** The capex covenant is fed only by `buy_machine`, the new-debt
-covenant marker only by `borrow_operating_line`, and the auction land purchase
-records no purchase basis. `sell_land` prices basis from the catalog list price,
-not from what was paid.
+**Evidence**
+- `COVENANT_COLLATERAL_SALE_MARKER` is imported and read in `covenantInputsFromState`
+  and cleared in `checkLenderCovenants`, but `withCovenantMarker(...)` is only ever
+  called with `COVENANT_NEW_DEBT_MARKER` (in `borrow_operating_line`). No sale
+  handler writes the collateral-sale marker, and there is no lender-consent tool
+  for collateral sales that could clear it.
+- Consequently `covenantResults` always reports
+  `no_collateral_sale_without_consent` as `breached:false`.
 
-**Evidence.**
-- `src/farmbench/tools/registry/machinery.ts` line ~1274 is the only
-  `withCovenantCapex` caller.
-- `src/farmbench/tools/registry/finance.ts` line ~467 is the only
-  `withCovenantMarker(..., COVENANT_NEW_DEBT_MARKER)` caller.
-- `src/farmbench/tools/registry/leases.ts#buy_land` line ~921 calls
-  `recordPurchaseBasis(state, landBasisKey(parcel.id), totalCents)`;
-  `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` does not.
-- `src/farmbench/tools/registry/leases.ts#sell_land` lines ~1131–1157 passes
-  `catalogParcel?.purchase_price_cents_per_acre` into
-  `src/farmbench/engine/parcel-transfers.ts#parcelCostBasisCents`, which prefers
-  that over the recorded basis or market value.
+**Fix**
+Either (a) make the covenant live: have each sale outlet that disposes of pledged
+collateral without a lien release/consent call `withCovenantMarker(state,
+COVENANT_COLLATERAL_SALE_MARKER, yearIndex)`, and add a consent action that clears
+it; or (b) remove `no_collateral_sale_without_consent` from `covenantResults` until
+a writer exists. Option (a) is preferred (documented covenant).
 
-**Why it matters.** Capital spent on land does not count against the capex cap
-and new land debt needs no consent marker, so the lender compliance envelope is
-partial. A parcel bought at auction below catalog price reports a capital gain
-against the catalog basis instead of the paid basis, and the land ledger credit
-can differ from the asset's recorded debit.
-
-**Fix.** Call `withCovenantCapex` on every land/improvement capital posting and
-`withCovenantMarker` for financed land debt; call `recordPurchaseBasis` on the
-auction win; make `parcelCostBasisCents` prefer the persisted basis (or the paid
-price stored on the parcel) over the catalog list price.
-
-**Regression scenarios.**
-- Positive: buy land with a mortgage; `get_lender_status` shows the capex and new-debt entries, and a later sale's gain equals sale minus the paid basis.
-- Negative: a caller-supplied basis or price still cannot change the gain.
+**Regression scenarios**
+- Positive: sell a pledged asset without consent → marker set → `covenantResults`
+  reports the breach and `covenantsNight` applies the remedy.
+- Negative: sell after `release_lien`/consent or sell an unpledged asset → no
+  breach.
 
 ---
 
-## LAND-05 — Owner-only lease binding authority is applied inconsistently
+## LAND-06 — Medium — Credit underwriting screen ignores term debt and misnames DSCR
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Files / symbols**
+- `src/farmbench/tools/registry/finance-credit.ts` — `request_credit` (order 21.6)
+- `src/farmbench/tools/registry/finance.ts` — `get_credit_status` (order 26.x)
+- `src/farmbench/engine/calibrated-finance.ts#commercialDenialReason`
+- reference: `src/farmbench/engine/lender.ts#covenantInputsFromState` (correct total-debt sum)
 
-**Claim.** `hasLeaseBindingAuthority` guards `create_lease`,
-`settle_negotiated_lease`, `request_rent_renegotiation`,
-`decide_rent_renegotiation` and `negotiate_lease`, but not `bid_on_land_auction`
-(which can create leases and spend cash), `buy_land`, `sell_land` or
-`lease_pasture`.
+**Evidence**
+- Both handlers compute:
+  `currentLiabilitiesCents = Math.max(1, state.finance.debtCents)`,
+  `debtToAsset = state.finance.debtCents / navCents`,
+  `workingCapitalRatio = state.finance.cashCents / currentLiabilitiesCents`,
+  `dscr = state.finance.cashCents / navCents`.
+- `state.finance.debtCents` is the operating line only. Term-loan balances
+  (`state.finance.termLoans`, including a land mortgage) are excluded, so a farm
+  that just financed a `$1.9M` parcel still reports `debtToAsset = 0` on this
+  screen. `dscr = cash/nav` is not a debt-service coverage measure.
 
-**Evidence.**
-- `src/farmbench/tools/registry-types.ts#hasLeaseBindingAuthority` (line ~24):
-  owner-only, an omitted manager id is the owner.
-- Guarded: `src/farmbench/tools/registry/leases.ts` lines ~389, ~541;
-  `src/farmbench/tools/registry/land-auctions.ts` lines ~684, ~790;
-  `src/farmbench/tools/registry/community.ts` line ~1696.
-- Unguarded: `land-auctions.ts#bid_on_land_auction`; `leases.ts#buy_land`,
-  `sell_land`, `lease_pasture`.
+**Fix**
+- Reuse `covenantInputsFromState(state, navCents)` (which sums
+  `debtCents + termLoans + accruedInterest`) for `debtToAsset` and
+  `workingCapitalRatio`.
+- Compute DSCR from actual debt service (scheduled term-loan payments/interest) over
+  operating cash flow, using the same authority as `serviceDueTermLoans`.
 
-**Why it matters.** A delegated foreman could bind tenancy or sell land even though the published policy says tenancy economics are owner-only. The opening state has no manager, so default runs are unaffected.
-
-**Fix.** Apply the same authority gate (or an explicit, documented narrower policy) to every land-tenure verb.
-
-**Regression scenarios.**
-- Positive: the owner can buy, sell, bid and lease pasture.
-- Negative: a non-owner `managerId` is refused with `UNAUTHORIZED_BINDING` on every one of them.
-
----
-
-## LAND-06 — Rent renegotiation is self-approved
-
-**Severity:** Medium (known open LAND-02, re-derived). **Evidence class:** source-verified.
-
-**Claim.** The agent both requests and decides a rent change. Accepting applies a rent up to 10 % below the engine fair rent and raises landlord standing.
-
-**Evidence.** `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation`
-(line ~675) stores the caller's proposed rent; `decide_rent_renegotiation`
-(line ~781) is an agent tool; `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState`
-(line ~1902) calls `renegotiateLeaseRent` (line ~999), accepts anything in
-`[0.9 × fair, 1.1 × fair]`, rewrites installments and parcel rent, and applies
-`standingDelta = +1` on acceptance.
-
-**Why it matters.** A free, bounded annual rent cut with a standing reward, decided by the same party that benefits.
-
-**Fix.** Make the landlord's decision engine-driven (seeded response from standing and the proposed number) or require a separate counterparty decision; never reward standing for accepting a tenant's own lower number.
-
-**Regression scenarios.**
-- Positive: a request within the landlord's band is accepted by the engine and the rent changes once.
-- Negative: the agent cannot decide its own request, and an expired request cannot move rent.
+**Regression scenarios**
+- Positive: a farm with an operating line of 0 but a large land mortgage shows a
+  `debt_to_asset_above_0_70` commercial screen and cannot unlock government-direct.
+- Negative: an unlevered farm with a healthy cash position passes the screen and
+  reaches the same decision as today.
 
 ---
 
-## LAND-07 — Rent renegotiation is registered twice
+## LAND-01 — Low — Rent renegotiation registered twice
 
-**Severity:** Low (known F11-01/LAND-01, re-derived). **Evidence class:** source-verified.
+**Files / symbols**
+- `src/farmbench/tools/registry/community.ts#negotiate_lease` (order 89)
+- `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation` (order 108)
 
-**Claim.** Two tools create the same `RentRenegotiationState` records:
-`negotiate_lease` (`src/farmbench/tools/registry/community.ts` order 89) and
-`request_rent_renegotiation` (`src/farmbench/tools/registry/land-auctions.ts`
-order 108). Both are decided by `decide_rent_renegotiation`.
+**Evidence**
+- Both tools create a pending `RentRenegotiationState` in
+  `state.landAuctions.renegotiations` and both are decided by the single
+  `decide_rent_renegotiation` tool. `negotiate_lease` is described as "Ask the
+  landlord to renegotiate rent"; `request_rent_renegotiation` is the second entry.
+- `providerVisibleTools()` therefore exposes two entries for the same mechanic.
 
-**Fix.** Keep one tool and make the other an alias, or route both through one engine entry.
+**Fix**
+Remove one registration (keep `request_rent_renegotiation` as the single canonical
+entry) or turn `negotiate_lease` into an alias resolved by `resolveToolName` with no
+separate order-89 entry.
 
-**Regression scenarios.**
-- Positive: the single surviving tool creates and decides a request.
-- Negative: the removed name is not advertised, and no duplicate request ids can be created.
-
----
-
-## LAND-08 — `get_lease_status` reports `noticeMissed` early
-
-**Severity:** Low. **Evidence class:** source-verified.
-
-**Claim.** `noticeMissed` is true whenever `noticeFiledDay` is absent, including before the day-185 deadline and immediately after a renewal consumed the prior notice.
-
-**Evidence.** `src/farmbench/tools/registry/leases.ts#leaseNoticeStatus` lines ~220–257.
-
-**Fix.** Compare the current absolute day with the term's notice deadline (using `noticeYearIndex`/`renewalYearIndex`) before flagging a miss.
-
-**Regression scenarios.**
-- Positive: on day 10 with no notice, `noticeMissed` is false and `noticeRequiredDay` is 185.
-- Negative: on day 186 of the term with no notice, it is true.
+**Regression scenarios**
+- Positive: `providerVisibleTools().filter(t => t.action === 'negotiate_lease')`
+  returns one entry; one pending request can be created.
+- Negative: calling both names resolves to the same handler and does not create two
+  pending requests.
 
 ---
 
-## LAND-09 — Acquired fields are whole-field shells without zones or grid
+## LAND-05 — Low — `sell_land` parcel lien guard is unreachable
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Files / symbols**
+- `src/farmbench/tools/registry/leases.ts` — `sell_land` (`lienSaleGuard`)
+- `src/farmbench/engine/lender.ts#resolveCollateralValueCents`
+- `src/farmbench/engine/lender.ts#lienSaleGuard`
 
-**Claim.** Every opening field is built with two realism zones, zone soils, a grid ref and microclimate (`src/farmbench/engine/scenario.ts#buildStartingState` lines ~729–750). Fields materialized by `create_lease`, `buy_land`, `lease_pasture` and `bid_on_land_auction` are plain objects with id, parcelId, acres, width/length, soilClass, trafficable, gddAccrued and soil only.
+**Evidence**
+- `sell_land` calls `lienSaleGuard(applications, parcelId)`.
+- `pledge_collateral` resolves collateral only through
+  `resolveCollateralValueCents`, which matches machines, structures, and inventory
+  lots — never `state.land.parcels`. So a parcel can never be pledged and the
+  `SALE_REQUIRES_LIEN_RELEASE` branch for land is dead. Real land debt is instead
+  netted via `landMortgageLoans` in `sell_land`.
 
-**Evidence.** `src/farmbench/tools/registry/leases.ts` lines ~500–513 (create_lease), ~982–995 (buy_land), ~1530–1548 (lease_pasture); `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` lines ~45–69. `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` requires a field to carry both a grid ref and zones, so acquired acres never run the grid tick and never expose zone-scoped tools.
+**Fix**
+Decide one semantics and encode it: either remove the unreachable parcel
+`lienSaleGuard` call in `sell_land` (document `landMortgageLoans` as the land-liability
+authority), or extend `resolveCollateralValueCents` + portfolio/`pledge_collateral`
+to support owned parcels so the guard is reachable.
 
-**Why it matters.** The single mode always has zones and grid enabled; expansion acres are second-class land with different physics and a narrower tool surface (no `get_zone_detail`, no zoned planting/harvest).
-
-**Fix.** Materialize acquired fields through the same opening builder (`buildOpeningStripZonesForField` + `attachRealismZonesToField` + `openingZoneSoilsForField` + `microclimateForIdentity`), or explicitly publish a whole-field-only acquisition mode.
-
-**Regression scenarios.**
-- Positive: lease a parcel; the new field has 1–6 zones, a grid ref and microclimate, and a zone-scoped plant succeeds.
-- Negative: a field without zones still supports whole-field planting.
-
----
-
-## LAND-10 — A catalog rent auction can never settle
-
-**Severity:** Low. **Evidence class:** source-verified.
-
-**Claim.** `auction_home_place_rent` targets `home_place_40`, the starting-lease parcel that is already held, so `bid_on_land_auction` always returns `ALREADY_HELD`.
-
-**Evidence.** `src/farmbench/catalog/data/land-auctions/auctions.json` and
-`src/farmbench/tools/registry/land-auctions.ts` lines ~352–357.
-
-**Fix.** Remove the lot, or model it as a renewal of the existing lease rather than a new acquisition.
-
-**Regression scenarios.**
-- Positive: every catalog auction lot can either settle or is removed from the catalog.
-- Negative: bidding on an already-held parcel still refuses without moving cash.
+**Regression scenarios**
+- Positive: if land pledges are supported, pledging a parcel blocks `sell_land` with
+  `SALE_REQUIRES_LIEN_RELEASE`; after the lien is released the sale succeeds.
+- Negative: an unpledged land sale is not blocked by the lien guard and nets the
+  mortgage from proceeds as today.
 
 ---
 
-## LAND-11 — `inspect_pivot` lets the caller stamp physical uniformity
+## Resolved items (re-verified in source)
 
-**Severity:** Low. **Evidence class:** source-verified.
-
-**Claim.** `inspect_pivot` writes the caller's `uniformityPct` into
-`field.pivotUniformityPct`, which irrigation settlement reads through
-`pivotUniformityFactor`; no meter evidence is required, and `service: true`
-clears clogs for free.
-
-**Evidence.** `src/farmbench/tools/registry/field-work.ts#inspect_pivot` lines
-~502–570.
-
-**Fix.** Derive uniformity from persisted pivot state and a priced inspection, or echo the caller's number as ignored.
-
-**Regression scenarios.**
-- Positive: a persisted metered reading or a paid service changes uniformity.
-- Negative: a caller-passed `uniformityPct: 100` leaves the physical state unchanged.
-
----
-
-## LAND-12 — Machine lease payments start before delivery
-
-**Severity:** Low. **Evidence class:** source-verified.
-
-**Claim.** `lease_machine` charges month 1 at order time and schedules months 2–12 from the order day even when a catalog lead time delays delivery; the lease expiry is the twelfth payment day, so the machine can be returned less than twelve months after delivery.
-
-**Evidence.** `src/farmbench/tools/registry/machinery.ts#lease_machine` (order 68): lead time at lines ~1766–1780, month-1 posting at ~1814–1831, schedule at ~1832–1852, expiry at ~1853–1854.
-
-**Fix.** Start payments at the delivery day (or discount the pre-delivery months) and set expiry from delivery plus the lease term.
-
-**Regression scenarios.**
-- Positive: leasing a machine with a 14-day lead delivers it before the first payment month elapses.
-- Negative: a no-lead machine keeps the current immediate-payment behavior.
+- Lease structure/rent/notice/termination paths and the fixed finance Night order
+  are live (`createFinanceSystem` fixed sequence, `createLeaseAgreement` structures).
+- Land-enterprise NAV double count removed: `landEnterpriseNavBucket` only adds
+  active enrollment `annualPaymentCents`.
+- Automation service/power and credit-default consequences are wired.
+- No caller-supplied sale price, cost basis, rate, rating, or machine id is accepted
+  as authoritative in the traced handlers.

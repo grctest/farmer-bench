@@ -1,37 +1,46 @@
 # Stage 5 — Control installation
 
-**Verdict: partially functional.** Controls charge, cap, decay and genuinely suppress goose in the damage math; the payback gate is mispriced (WLD-G2) and its stale-sighting fallback is hidden (WLD-G1).
+## Scope
 
-Evidence basis: **source-verified**; no runtime probe.
+Verify that `WILDLIFE_CONTROLS` and `installWildlifeControl` charge the published cost, enforce the four-control cap, habituation and duration, and that an installed control genuinely suppresses `goose` in the same damage math.
 
-## Complete trace
+## Stage verdict
 
-| Trace item | Exact source detail | Class |
-|---|---|---|
-| Public action / schema | `install_wildlife_control`, order 91.2, domain `field_work`, phase `M/A/E`; hand-written closed schema with `advisoryOnly:boolean` via `schemaWithExtraArgs` (`registry/wildlife.ts:131–146`); `controlId`/`control_id`, `fieldId`/`field_id` admitted by fallback/alias tables (`input-schema-fallbacks.ts:112–115`, `registry-types.ts`) | source-verified |
-| Registration / availability | `wildlifeToolEntries` spread at `registry.ts:155`; no domain/state prerequisite; single registration | source-verified |
-| Handler | `registry/wildlife.ts:147–177` validates `isWildlifeControlId`, forwards `requireEconomicPayback: input.advisoryOnly !== true` and `seed: context.seed` into `installWildlifeControl` | source-verified |
-| Catalogue | `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` (94–131): `bird_netting` targets `['crow','goose']`, 3,400¢/ac, efficacy 0.70, persistence 120 d, habituation 0.0005/d; `repellent` targets `['deer','rabbit','goose']`, 900¢/ac, efficacy 0.38, persistence 30 d, habituation 0.009/d; `#wildlifeControlCatalogue` (171–189) exposes all with `enablingTool` | source-verified |
-| Cost/ledger | `installWildlifeControl:684–727`: `cost = max(1, round(acres × costCentsPerAcre))`; cash check; `postLedgerEntry` debit `crop_protection` / credit `cash`; `finance.cashCents = accountBalanceCents(ledger,'cash')` | source-verified |
-| Caps | Duplicate active `controlId` → `DUPLICATE_CONTROL` (678–680); active controls ≥ `MAX_WILDLIFE_CONTROLS_PER_FIELD=4` → `RECORD_CAP_EXCEEDED` (681–683) | source-verified |
-| Habituation/duration | `#controlEfficacy` (272–291): `efficacy − elapsed×habituationPerDay`, rounded 3 dp, zero when `elapsed > persistenceDays` | source-verified |
-| Suppresses goose | `#wildlifeDamageRemainingForSpecies` (410–429) uses `1 − controlEfficacy` for targeting controls; applied in `wildlifeFieldFactor:524–526` to the same goose damage term | source-verified |
-| Ids / uniqueness | `uniquePrefixedId('WC', all controls across fields)` (706–710); observations `WS` ids (804–808) | source-verified |
-| Payback gate | `#wildlifeTreatmentDecision` + `economicThresholdForSpecies`; refuses `BELOW_ECONOMIC_THRESHOLD` before posting (703–705); but `observations` fallback to hidden `wildlifePressure` (691–695) | source-verified — WLD-G1, WLD-G2 |
-| Persisted state | `field.wildlife.controls` appended; seam survives tick (no pruning in `tick.ts`); efficacy math uses absolute year/day so persists across year boundary | source-verified |
-| Observation/alert | Install result echoes `economicPayback`, `netBenefitCents`, `controlCatalogue` (748–763); `wildlifeAlerts` switches enabling tool to `scout_wildlife` once a control is active (`wildlife.ts:854–859`) | source-verified |
-| Ledger/NAV | Balanced two-line posting; cash recomputed from ledger; no mint | source-verified |
+**Partially functional.** Cost, cap, duplicate refusal, decay/expiry and suppression are implemented and used by the live damage path. The payback guard (default on) is driven by the miscalibrated threshold from stage 3, so it admits economically losing purchases; and the install payback fallback uses hidden pressure on a stale sighting (WLD-GOOSE-01/02). `enforcePayback` is also accepted by the schema but silently ignored (WLD-GOOSE-04).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | One registered action; `advisoryOnly` declared in provider + dispatch schema | source-verified | pass |
-| Reachable | Cash/cap/duplicate/id gates; no caller-forged cost or efficacy | source-verified | pass |
-| Executed | Real handler posts ledger and mutates field seam | source-verified | pass |
-| Effective | Control reduces the exact goose damage term via `1 − efficacy` | source-verified | pass |
-| Observable/recoverable | Bounded cost/threshold/catalogue disclosed; stale-sighting gate uses hidden values | source-verified | partial — WLD-G1 |
-| Settled/durable | Balanced ledger, unique id, persists across tick/year | source-verified | pass |
-| Repeatable/economical | Decay/expiry make a second cycle possible; benefit sizing wrong | source-verified (WLD-G2) / not re-probed | partial |
+| Gate | Exact source | Observation | Evidence class | Pass |
+|---|---|---|---|---|
+| Goose controls | `WILDLIFE_CONTROLS` (wildlife.ts, line 131) | `bird_netting` (3,400¢/ac, 0.70, 120d, 0.0005/day), `repellent` (900¢/ac, 0.38, 30d, 0.009/day) both target `goose` | source-verified | yes |
+| Published cost | `installWildlifeControl` lines 775–781 | `max(1, round(field.acres × costCentsPerAcre))`; cash pre-check | source-verified | yes |
+| Ledger posting | lines 806–818 | debit `crop_protection`, credit `cash`, `finance.cashCents = accountBalanceCents(ledger,'cash')` | source-verified | yes |
+| 4-control cap | lines 766–774 | counts only controls with `controlEfficacy > 0`; `RECORD_CAP_EXCEEDED` | source-verified | yes |
+| Duplicate refusal | lines 769–771 | active same `controlId` → `DUPLICATE_CONTROL` before ledger | source-verified | yes |
+| Habituation / expiry | `controlEfficacy` lines 363–382 | `max(0, round((efficacy − elapsed × habituationPerDay) × 1000)/1000)`, 0 after `persistenceDays` | source-verified | yes |
+| Suppression in damage | `wildlifeDamageRemainingForSpecies` lines 501–520 | `remaining = min(remaining, 1 − efficacy)` per targeted active control; never stacks below best single efficacy | source-verified | yes |
+| Tool payback default | `registry/wildlife.ts` line 160 | `requireEconomicPayback: advisoryOnly !== true`; below-threshold → `BELOW_ECONOMIC_THRESHOLD` before ledger | source-verified | yes structurally |
+| Schema | `schemaWithExtraArgs('install_wildlife_control', …, {advisoryOnly})` | `advisoryOnly` admitted; `controlId`/`fieldId` from JSON fallback table | source-verified | yes |
+| Extra ignored arg | `input-schema-fallbacks.ts` lines 113–118 | `enforcePayback` / `enforce_payback` accepted but never read; not echoed as ignored | source-verified | **no (Low)** |
+| Stale-sighting fallback | `wildlife.ts` lines 782–793 | when no fresh sighting, payback uses `wildlifePressure(options.seed …)` (hidden truth) | source-verified | **no (High)** |
+| Permanence | `field.wildlife.controls` in `field-state.ts` (lines 350–369) | bounded to ≤ 4 active by invariant | source-verified | yes |
 
-**Resolved since prior audit (see `verification.md`):** WLD-*-09/05 — `advisoryOnly` is declared and `requireEconomicPayback` defaults true; WLD-*-03/04 — single `economicThresholdForSpecies` authority and acre-scaled totals; WLD-*-08 — all-zero scout on unseamed field returns unchanged state.
+## Complete trace
+
+- **Public tool / action.** `install_wildlife_control`, order 91.2, domain `field_work`, phase `M/A/E`. Schema: hand-written closed schema via `schemaWithExtraArgs` containing `advisoryOnly` plus the generated fallback inventory (`fieldId`/`field_id`, `controlId`/`control_id`, `enforcePayback`/`enforce_payback`, etc.). No `required` array (`REQUIRED_TOOL_ARGS` has no entry).
+- **Registration / availability.** Non-placeholder; `availableToolsForState` exposes it in morning/afternoon/evening with no state prerequisite.
+- **Handler.** `registry/wildlife.ts#wildlifeToolEntries` lines 147–177: reads `fieldId`, `controlId`, rejects unknown control via `isWildlifeControlId` → `UNKNOWN_PRODUCT`, then calls `installWildlifeControl(...)` with `requireEconomicPayback` and `seed: context?.seed ?? 'farmbench'`.
+- **Engine mutation.** `installWildlifeControl`: field lookup, active-control dedupe, cap, cost, cash check, `wildlifeTreatmentDecision`, unique id (`uniquePrefixedId('WC', taken)`), `postLedgerEntry`, replacement field with appended `WildlifeControlRecord`. The expired controls are filtered out of the stored array on install.
+- **Scheduler / tick caller.** No scheduler/work-order binding — controls are instant paid installs. The effect is applied every agronomy tick through `wildlifeFieldFactor` → `wildlifeDamageRemainingForSpecies`.
+- **Persisted state / invariants.** `field.wildlife.controls` with `{id, controlId, installedYearIndex, installedDay}`; `assertCropAnimalCareState` enforces ≤ 4, valid control id and day 1..365.
+- **Observation / alert.** `get_wildlife_status` reports installed controls with decayed efficacy, `economicThreshold`, `economicPayback` and totals. `wildlifeAlerts` tells the agent to `scout_wildlife` when a control is active, `install_wildlife_control` otherwise. The top-level observation publishes the control catalogue.
+- **Ledger / NAV.** Balanced ledger entry: expense `crop_protection`, credit `cash`; `finance.cashCents` recomputed from the ledger; no NAV asset is created for a control.
+
+## Suppression math check
+
+For goose, at pressure `p`, `wildlifeFieldFactor` daily damage before control is `min(0.18, p × 0.03)`. With `repellent` active, `remaining = 1 − 0.38 = 0.62`, so damage is `p × 0.03 × 0.62`; with `bird_netting` active, `remaining = 0.30`, so damage is `p × 0.03 × 0.30`. The factor is applied to `fieldPestQuality` (stage 4), so it is genuinely consequential. If both controls are active, `remaining` is the minimum of `1 − efficacy` (i.e. the stronger control), so it does not double-count.
+
+## Notes
+
+- All resolved items from the prompt checklist are confirmed: `advisoryOnly` is declared and enforced by default, `economicThresholdForSpecies` is the sole authority, and acre-scaled totals are returned.
+- The JSON fallback table admits `enforcePayback` for `install_wildlife_control` even though the handler reads only `advisoryOnly`; an agent passing `enforcePayback: false` is ignored without an `ignoredArgs` echo (WLD-GOOSE-04).

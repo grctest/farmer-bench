@@ -1,88 +1,141 @@
-# Verification - grain trucks and hauling
+# Verification
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days; 730-day and zoned rows assessed from
-source. No runtime probe.
+Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree.
 
-## Source-derived checks performed
+**No runtime probe was run and none was authorised.** The prompt's §1.5 states runtime is not re-probed unless a
+minimal fixed-seed public-dispatcher probe is explicitly authorised; this run was not authorised to probe, and the
+prompt's §9 also forbids running tests, lint, typecheck, `lat check`, full checks or live providers. Every claim in
+this report is therefore **source-verified** (static read of the current source), not **runtime-probed**.
 
-- Catalog: `src/farmbench/catalog/data/equipment.json` - `grain_truck_25t` and
-  `grain_truck_second` both carry `haul`/`unload_grain`/`transport_machine`,
-  `payload_tons: 25`, `fuel_l_per_km: 0.35`, `fuel_capacity_l: 300`, 80 kph,
-  7-day lead; only `grain_truck_25t` is in `starting_fleet` (condition 60,
-  6,500 h, resale anchor 2,200,000c).
-- Opening state: `src/farmbench/engine/scenario.ts#buildStartingState` maps
-  `starting_fleet` to machines with catalog ids as both `machineId` and
-  `equipmentId`, capacity from `fuelCapacityFor`, full-condition basis from the
-  condition-adjusted anchor, and recomputed resale.
-- Load gate: `src/farmbench/engine/crop-haul.ts#haulLoadGate` - payload from
-  `payload_tons`, GVW 80,000 lb, 3 axles, spring-frost axle limit from
-  `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb` (15,000 lb in months
-  2-4); all conversions use `DEFAULT_BUSHEL_WEIGHT_LB` (56).
-- Activation gate: `src/farmbench/tools/registry-work-order-activation.ts` -
-  CDL, spring axle, then `haulComplianceVerdict` (GVW, axle, catalog payload).
-- Receipt/settlement: `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`,
-  `#hasHaulReceipt`, `#haulReceiptLotId`; `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`,
-  `#persistElevatorSettlement`, `#settlementCashReconciliation`; settlement in
-  `src/farmbench/tools/registry/logistics.ts#settle_elevator`.
-- Truck capacity: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
-  (serviceable `grain_truck*` only), `#truckDoubleBookingRefusal`,
-  `#TRUCK_DOUBLE_BOOKING_CODE`; enforced in
-  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`.
-- Fuel/wear/fire: `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`,
-  `#chargedRoadKm`, `#applyMachineOdometer`, `#rollMachineFireIgnition`,
-  `#settleMachineFireLoss`, `#settleMachineSpills`;
-  `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`,
-  `#machineGrounded`, `#machineWorkRateFactor`, `#machineHoursUntilService`,
-  `#machineServiceOverdue`, `#fuelBurnAgainstReserve`, `#FUEL_TANK_RESERVE_L`,
-  `#coldStartFailureRisk`, `#machineColdExposureLossPct`.
-- Calibration/repair/sale: `src/farmbench/engine/calibration.ts#calibrationOverdue`,
-  `#tyreFuelUpliftPct`, `#calibrationFuelUpliftPct`;
-  `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`;
-  `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`,
-  `#repairPartsDelayDays`, `#repairDowntimeDays`, `#machineSaleQuoteCents`,
-  `#auctionSettlement`; `src/farmbench/engine/shop.ts#openRepairJob`,
-  `#completeRepairJob`.
-- Lot provenance/quality: `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`,
-  `#storedQuantityInStructure`, `#advanceWetHoldingClocks`;
-  `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`;
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`;
-  `src/farmbench/engine/finance.ts#recordCustomWorkSale`.
-- Settlement/NAV: `src/farmbench/engine/ledger.ts#postLedgerEntry`;
-  `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`,
-  `#scoreFarmRun` (machinery bucket = persisted `resaleValueCents`).
-- Dead-seam checks: no caller in `src/farmbench/**` for `recordMachineSpill`,
-  `containMachineSpill`, `machineSpillObservation`, `recordHaulSpill`,
-  `containHaulSpill`, `haulSpillContained`, `recordTrailerBedCleanout`,
-  `stampMachineFuelQuality` or `tyreFuelUpliftPct`; no registered tool named
-  `clean_trailer_bed`.
+## Run identity used for the source-derived assertions
 
-## Authorized probes
+| Field | Value |
+|---|---|
+| seed | 1 (default); 2 and 3 noted for repeat |
+| ruleset | standard |
+| opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| observability / detail | full; livestock detail `herd` |
+| perturbation | baseline |
+| difficulty | standard |
+| stance | pragmatist |
+| horizon | 365 days (730 days for delayed receivables / carryover) |
+| realism variant | `realism_v1` only where zoned harvest sources are referenced |
 
-None. No probe was authorized, so no public-dispatcher call was made and no
-hashes or probe artifacts are recorded.
+## Opening assets (from `src/farmbench/catalog/data/equipment.json` and `scenario.ts#buildStartingState`)
 
-## Replay / year-boundary assertions (source-derived)
+| Asset | Role | Opening values |
+|---|---|---|
+| `grain_truck_25t` | opening truck | `machineId` = `grain_truck_25t`, `equipmentId` = `grain_truck_25t`, condition 60, engineHours 6500, `fuelTankL` 300, `fuelGrade` summer, `winterDiesel` undefined (false), `calibrationDays` undefined, `odometerKm` undefined |
+| `grain_truck_25t` catalog row | definition | `payload_tons` 25, `fuel_l_per_km` 0.35, `fuel_capacity_l` 300, `capabilities` [haul, unload_grain, transport_machine], `lead_time_days` 7, purchase 4,000,000c |
+| `grain_truck_second` | purchasable | `payload_tons` 25, 0.35 L/km, 300 L, purchase 4,500,000c, lead 7 d, generated `machineId` `M-###` |
 
-- Haul receipt id `L-<order.id>-ELEV` is deterministic and `hasHaulReceipt`
-  short-circuits both completion hooks; no second lot, ticket or handling-fee
-  posting for one order.
-- Elevator settlement id `SETTLE-<workOrderId>-<year>-<day>-<lotId>` plus the
-  persisted `elevator.settlements` replay guard returns `ALREADY_SETTLED` for a
-  retry naming the lot or echoing the ticket id, before lot lookup.
-- Ticket net is reconciled to posted cash; a variance fails closed with
-  `SETTLEMENT_RECONCILIATION_FAILED` and unchanged state.
-- Repair, fire, dryer, spill and fuel-leak postings use once keys checked before
-  writes; a retry across hooks cannot double-post.
-- Year rollover is a pure clock transition (`src/farmbench/engine/clock.ts#advancePhase`);
-  no machinery/inventory/standing reset writer was found, and year-scoped stamps
-  (lay-up, leases, delivery `dueYearIndex`) use absolute-day comparisons.
-- One durability exception: the completion-side delivery-booking removal
-  (`crop-haul.ts#applyHaulWorkOrder`) is not keyed to the order that completed
-  (F-05-07).
+## Source-symbol anchors cited by the prompt
+
+| Anchor | File | Symbol | Live caller (source) |
+|---|---|---|---|
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | present | `const` | yes (catalog schema/operation validation) |
+| `catalog/equipment.ts#MachineSchema` | present | `const` | yes |
+| `catalog/equipment.ts#parseEquipmentCatalog` | present | `function` | yes |
+| `scenario.ts#buildStartingState` | present | `function` | yes |
+| `crop-haul.ts#haulLoadGate` | present | `function` | yes (`haul_load`, `haulComplianceVerdict` sibling) |
+| `crop-haul.ts#applyHaulWorkOrder` | present | `function` | yes (scheduler completion hook) |
+| `crop-haul.ts#recordedHaulDistanceKmBasis` | present | `function` | yes |
+| `crop-haul.ts#HaulLoadGateCode` | present | `type` | n/a |
+| `elevator.ts#truckLoadsForBushels` | re-export from `freight.ts` | `function` | yes |
+| `elevator.ts#ELEVATOR_HANDLING_CENTS_PER_BU` | present (3) | `const` | yes |
+| `elevator.ts#TRUCK_PAYLOAD_SHORT_TONS` | re-export | `const` | yes |
+| `elevator.ts#DEFAULT_BUSHEL_WEIGHT_LB` | re-export | `const` | yes |
+| `calibrated-livestock.ts#CALIBRATED_MACHINERY` | present | `const` | yes |
+| `calibrated-livestock.ts#axleLimitLb` | present | `function` | yes (`haulLoadGate`, `haulComplianceVerdict`) |
+| `calibrated-livestock.ts#springFrostRestrictionsActive` | present | `function` | yes |
+| `logistics.ts#logisticsToolEntries` | present | `const` | yes (`TOOL_REGISTRY`) |
+| `logistics.ts#haulDistanceKm` | present | `function` | yes |
+| `logistics.ts#rankHaulDestinations` | present | `function` | yes |
+| `market-channels.ts#marketChannelsToolEntries` | present | `const` | yes |
+| `scheduler/index.ts#createSchedulerSystem` | present | `function` | yes (tick system) |
+| `scheduler/index.ts#operatorQualifiedForOperation` | present | `function` | yes |
+| `scheduler/capacity.ts#capacityResourcesForState` | present | `function` | yes |
+| `scheduler/capacity.ts#TRUCK_DOUBLE_BOOKING_CODE` | present | `const` | yes |
+| `scheduler/capacity.ts#truckDoubleBookingRefusal` | present | `function` | yes (`machineCapabilityVerdict`) |
+| `machinery-system.ts#createMachinerySystem` | present | `function` | yes (tick system) |
+| `machinery-system.ts#roadHaulBurnL` | present | module-local `function` | yes (`createMachinerySystem`, `workOrderFuelBurnL`) |
+| `machinery-system.ts#chargedRoadKm` | present | module-local `function` | yes |
+| `machinery-system.ts#rollMachineFireIgnition` | present | module-local `function` | yes (`createMachinerySystem`) |
+| `machinery-system.ts#settleMachineFireLoss` | present | module-local `function` | yes |
+| `machinery-system.ts#settleMachineSpills` | present | module-local `function` | yes |
+| `machinery.ts#applyMachineWear` | present | `function` | yes |
+| `machinery.ts#breakdownHazard` | present | `function` | yes |
+| `machinery.ts#machineGrounded` | present | `function` | yes |
+| `machinery.ts#machineWorkRateFactor` | present | `function` | yes |
+| `machinery.ts#machineHoursUntilService` | present | `function` | yes |
+| `machinery.ts#machineServiceOverdue` | present | `function` | yes (`machineCapabilityVerdict`) |
+| `machinery.ts#machineFuelBurnL` | present | `function` | yes |
+| `machinery.ts#fuelBurnAgainstReserve` | present | `function` | yes |
+| `machinery.ts#FUEL_TANK_RESERVE_L` | present (5) | `const` | yes |
+| `machinery.ts#coldStartFailureRisk` | present | `function` | yes |
+| `machinery.ts#machineColdExposureLossPct` | present | `function` | yes |
+| `machinery.ts#repairMachine` | present | `function` | yes |
+| `machinery.ts#repairQuoteCents` | present | `function` | yes |
+| `machinery.ts#repairPartsDelayDays` | present | `function` | yes |
+| `machinery.ts#repairDowntimeDays` | present | `function` | yes |
+| `machinery.ts#machineSaleQuoteCents` | present | `function` | yes (`sell_machine`) |
+| `machinery.ts#auctionSettlement` | present | `function` | yes |
+| `calibration.ts#calibrationOverdue` | present | `function` | yes |
+| `calibration.ts#tyreFuelUpliftPct` | present | `function` | yes (via `calibrationFuelUpliftPct`) |
+| `calibration.ts#calibrationFuelUpliftPct` | present | `function` | yes (`regimeFuelUplift`) |
+| `machinery-logistics.ts#calibrateToolEntry` | present | `const` | yes |
+| `shop.ts#openRepairJob` | present | `function` | yes |
+| `shop.ts#completeRepairJob` | present | `function` | yes |
+| `storage-logistics.ts#consumeInventoryQuantity` | present | `function` | yes |
+| `storage-logistics.ts#storedQuantityInStructure` | present | `function` | yes |
+| `drying.ts#effectiveGradeForLot` | present | `function` | yes |
+| `drying.ts#mycotoxinRiskIndex` | present | `function` | yes |
+| `market-sale-paths.ts#settledLotPriceCents` | present | `function` | yes |
+| `finance.ts#recordCustomWorkSale` | present | `function` | yes (`custom-job-market.ts`) |
+| `ledger.ts#postLedgerEntry` | present | `function` | yes |
+| `scoring.ts#computeNav` | present | `function` | yes |
+| `scoring.ts#forcedLiquidationNav` | present | `function` | yes |
+| `scoring.ts#scoreFarmRun` | present | `function` | yes |
+| `machinery.ts#recordMachineSpill` | present | `function` | yes (`createMachinerySystem`) |
+| `machinery.ts#cleanMachineSpill` | present | `function` | yes (`settleMachineSpills`) |
+| `machinery.ts#fuelQualityUpliftPct` | present | `function` | yes (`regimeFuelUplift`) |
+| `fuel-pricing.ts#fuelLotExitGate` | present | `function` | yes (refuel path) |
+
+## Symbols named by the prompt with **no live caller** (source-checked)
+
+| Symbol | File | Note |
+|---|---|---|
+| `haulSpillRecordId` / `recordHaulSpill` / `containHaulSpill` / `haulSpillContained` | `crop-haul.ts` | defined only; no caller → F-01 |
+| `recordTrailerBedCleanout` / `trailerBedsFor` | `crop-haul.ts` | no public tool writes `trailerBeds`; seam always empty → F-02 |
+| `TRAILER_CARRYOVER_DOCK_RATE` | `crop-haul.ts` | declared, never read |
+| `machineSpillObservation` | `machinery.ts` | defined only; no caller → F-06 |
+| `TRAILER_CLEANOUT_ENABLING_TOOL` (`clean_trailer_bed`) | `crop-haul.ts` | tool name not registered anywhere → F-02 |
+
+## Replay / idempotency assertions (source-derived)
+
+1. `applyHaulWorkOrder` returns early when `L-<order.id>-ELEV` is already in `inventory`, so the second scheduler
+   completion hook for a haul order cannot mint a second lot, ticket or handling fee.
+2. `settle_elevator` resolves `elevatorSettlementTicketId` and returns `ALREADY_SETTLED` for a repeated lot or ticket.
+3. `postLedgerEntry` de-duplicates by `onceKey`; spill containment/cleanup, fire loss/cleanup and repair each carry a
+   per-event key (`spill-contain:<machineId>:<onsetTick>`, `spill-cleanup:<machineId>:<onsetTick>`,
+   `machine-fire-loss:<eventId>`, `repairLedgerOnceKey`).
+4. `applyDeliveryWindowMisses` removes the booking after charging, so a missed window is penalised once.
+5. `truckDoubleBookingRefusal` is re-checked in `machineCapabilityVerdict` on every activation and dispatch, so a
+   second bind of a live truck fails closed with `TRUCK_ALREADY_BOUND` rather than sharing a trailer.
+
+## Year-boundary assertions (source-derived)
+
+1. No engine writer resets `condition`, `engineHours`, `odometerKm`, `calibrationDays`, `spill`,
+   `outOfService`, or `lastServiceEngineHours` on a year change; the only resets are explicit repair/service paths.
+2. `machineLaidUpForYear` is an exact-year comparison, so a prior-year lay-up expires while wear/condition persist.
+3. `elevator.settlements`, `inventory` lots (`L-*-ELEV`), `extendedSystems.marketSalePaths.counterpartyStanding`
+   and `scheduled` delivery items are persisted arrays, not year-scoped buckets, so a retry across the year boundary
+   still reconciles.
+4. `wetHoldingHours` only accumulates; no year change clears it.
 
 ## Explicit non-re-probed statement
 
-Runtime was **not** re-probed. No tests, lint, typecheck, `lat check`, full checks
-or live model providers were run in this pass. Every behavioural statement is
-source-verified (or marked historical/unverified); no runtime claim is made.
+- **Not executed:** no fixed-seed dispatcher run, no `bun test`, no `tsc`, no lint, no `lat check`, no provider
+  call, no live server.
+- **Consequence:** the economic verdict (profitability, NAV deltas, `P1`/`P2`/`P3` profitability, the 730-day
+  receivables carry) is **not numerically verified**; only the formulas, constants and wiring are source-verified.

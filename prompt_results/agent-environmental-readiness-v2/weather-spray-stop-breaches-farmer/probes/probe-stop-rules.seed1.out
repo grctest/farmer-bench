@@ -1,0 +1,83 @@
+{
+  "seed": "1",
+  "cutoffProbe": [
+    {
+      "day": 1,
+      "windKph": 38.2,
+      "precipMm": 2.1,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    },
+    {
+      "day": 111,
+      "windKph": 11.9,
+      "precipMm": 0,
+      "breached": true,
+      "reasons": [
+        "wind"
+      ]
+    },
+    {
+      "day": 118,
+      "windKph": 42.8,
+      "precipMm": 10.5,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    },
+    {
+      "day": 151,
+      "windKph": 39.2,
+      "precipMm": 56.1,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    }
+  ],
+  "strictTicket": {
+    "createCode": "QUEUED",
+    "workOrderId": "WO-002",
+    "strictTicketPolicy": true,
+    "stopRule": {
+      "windKphMax": 10,
+      "rainRisk": 0
+    },
+    "schedulerEffects": [
+      "WO-002 paused at activation: stop cutoff exceeded (wind); reschedule then resume_work_order"
+    ],
+    "pausedOrder": [
+      {
+        "id": "WO-002",
+        "status": "paused_weather",
+        "pausedReason": "STOP_RULE_BREACHED"
+      }
+    ]
+  },
+  "advisoryTicket": {
+    "createCode": "QUEUED",
+    "workOrderId": "WO-002",
+    "strictTicketPolicy": null,
+    "stopRule": {
+      "windKphMax": 10,
+      "rainRisk": 0
+    },
+    "schedulerStopEffects": 0,
+    "orders": [
+      {
+        "id": "WO-002",
+        "status": "active",
+        "pausedReason": null
+      }
+    ]
+  },
+  "noStopRule": {
+    "breached": false
+  }
+}

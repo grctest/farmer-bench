@@ -1,47 +1,44 @@
-# Stage 6 — Observation, status and alerts
+# Stage 6 — Observation and alerts
 
-Verdict: **partially functional** (source-verified). Caps, freshness, noisy sightings
-and enabling tools are correct; the status read leaks exact hidden-derived numbers and
-uses hidden pressure on a stale sighting (WLD-VOL-01, Medium).
+## Stage verdict
+
+**Partially functional (source-verified).** Scouting observations are bounded (max age 30 days, 12 per field), noisy, and published with age/confidence/stale flags; `buildObservation` and `wildlifeAlerts` disclose species, pressure, threshold and the enabling tool. But the status/observation surface publishes an exact hidden-derived `fieldDamageFactor` (VOLE-02), alerts omit the threshold and key the enabling tool off any active control (VOLE-08), and out-of-season scouts can charge for an all-zero record on an existing seam (VOLE-06).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / location | Evidence class | Result |
-| --- | --- | --- | --- |
-| Noisy observation, 30-day freshness, 12-record cap | `wildlife.ts#wildlifeObservation` (232–269), `#freshWildlifeObservation` (533–548), `#recordWildlifeObservation` filter/cap (788–795), `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30`, `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12` | source-verified | Pass |
-| Stale sighting reports null pressure with age and confidence | `wildlife.ts#observedWildlifePressureStatus` (586–622) and `#wildlifeObservationConfidencePct` (571–578): `pressure:null` when no fresh record, `stale:true`, `confidencePct:0` at the stale boundary | source-verified | Pass |
-| Field observation is an explicitly labelled advisory projection | `observe.ts#FieldObservation.wildlifeObservation` (1203–1216): `basis:'advisory-projection'`, `settlementInput:false`, `stale` flag, `confidencePct`; `observe.ts` lines 4610–4618 validate enabling tool | source-verified | Pass |
-| Species, pressure and next enabling tool are disclosed in alerts | `wildlife.ts#wildlifeAlerts` (828–880): species from sorted observation entries (851–853), `enablingTool` = `install_wildlife_control` when no active control else `scout_wildlife` (854–859), message with pressure % (863) | source-verified | Pass |
-| Crop-damage complaint uses a registered kind | `wildlife.ts#wildlifeCropDamageComplaint` (625–638) returns `kind:'crop_damage'` at pressure ≥ 0.55; `COMMUNITY_COMPLAINT_KINDS` includes `crop_damage` per design doc | committed-artifact / source-verified | Pass |
-| Control catalogue and threshold published top-level | `observe.ts` lines 629–655 and 714; per-species `economicThreshold` (650) | source-verified | Pass |
-| Status read exposes only noisy values when fresh | `registry/wildlife.ts#get_wildlife_status` lines 199–218 (`observedPressure` from `observedWildlifePressureStatus`, `lastObservation` from `freshWildlifeObservation`) | source-verified | Pass |
-| Status read falls back to hidden pressure on stale sighting and publishes exact `fieldDamageFactor` | lines 204–208: `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))`; line 219: `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` — unlabelled, full-precision, hidden-derived | source-verified | **Finding WLD-VOL-01 (Medium)** |
+| Gate / field | Evidence | Class |
+|---|---|---|
+| Scouting tool | `scout_wildlife` (`registry/wildlife.ts:31`), domain `field_work`, phase `M/A/E`; charges `scoutingCostCents(acres)` (1500 + 25¢/ac, 40 ac = 2,500¢); `noiseMultiplier` hardcoded 1 and ignored arg echoed. | source-verified |
+| Observation noise | `wildlifeObservation` (`wildlife.ts:278`): independent seeded noise, clamp 0.5–2 multiplier, clamped 0–1, rounded to 2 dp; all-zero truth → all-zero (never invents a species). | source-verified |
+| Bounds | `recordWildlifeObservation` prunes observations older than 30 days and refuses at 12 (`RECORD_CAP_EXCEEDED`); invariants also assert the 12/4 caps, day 1..365 and value range 0..1. | source-verified |
+| Freshness | `freshWildlifeObservation` returns the latest record with `0 <= age <= 30`; `observedWildlifePressureStatus` returns `pressure: null`, `stale: true`, `observationAgeDays`, `confidencePct` when stale/absent. | source-verified |
+| Status tool | `get_wildlife_status` (`registry/wildlife.ts:183`, phase `*`, `readOnly: true`) returns `observedPressure`, `observationAgeDays`, `staleObservation`, `lastObservation`, `seamActive`, `fieldDamageFactor`, `controls` (with efficacy/threshold/payback), and per-control `recommendations` when no active control. | source-verified |
+| Top-level discovery | `buildObservation` (`observe.ts` ~:870) publishes the full control catalogue, species profiles (with `economicThreshold`, `flockPhase`), caps and `enablingTool: 'install_wildlife_control'`. | source-verified |
+| Per-field observation | `observe-alerts.ts` publishes a `wildlifeObservation` block (stale/null pressure, confidence, age, per-species pressure/threshold/control info, controls status, `fieldFactor`, `basis: 'advisory-projection'`, `settlementInput: false`, `enablingTool: 'get_wildlife_status'`). | source-verified |
+| Alerts | `wildlifeAlerts` (`wildlife.ts:920`) fires only when a seam exists and a **fresh** observation has pressure ≥ 0.3; message names the top species and pressure, severity medium/high, `enablingTool` is `scout_wildlife` if any active control else `install_wildlife_control`; a `crop_damage` complaint alert fires at ≥ 0.55 and is wired through `community.ts` as a nightly complaint kind. | source-verified |
+| Seed to observation | `scout_wildlife` derives `values` from `wildlifeObservation(field, clock, seed, 1)` where `seed` is `context?.seed ?? 'farmbench'`; dispatcher always supplies `session.run.seed` (`dispatcher.ts` toolContext). | source-verified |
 
-## Complete trace
+## Source-derived caveats
 
-- **Public tool/action and exact schema:** `get_wildlife_status` (order 91.3,
-  domain `field_work`, phase `'*'`, `readOnly:true`) takes `fieldId`/`field_id`.
-  `scout_wildlife` (91.1, `M/A/E`) is the write side.
-- **Registration and availability predicate:** both single entries in
-  `wildlifeToolEntries`, spread into `TOOL_REGISTRY`; `readOnly` admits the status
-  tool in the reflection window; no `available` gate.
-- **Handler:** `registry/wildlife.ts#get_wildlife_status.invoke` (190–283);
-  `wildlife.ts#observedWildlifePressureStatus`, `#freshWildlifeObservation`,
-  `#wildlifeAlerts`.
-- **Engine mutation:** none (read-only status); scouting writes the bounded record.
-- **Scheduler/Night caller:** alerts are assembled into `buildObservation` per round;
-  no Night job required.
-- **Persisted state and invariants:** `field.wildlife.observations[]` with caps checked
-  by `invariants-extra.ts` 584–595; the status read mutates nothing.
-- **Observation/alert:** described above. The `NO_WILDLIFE_OBSERVATION` result for an
-  all-zero scout on an unseamed field returns `costCents:0`, `damageModelActivated:false`,
-  `enablingTool:'plant_field'` (`registry/wildlife.ts` 78–93).
-- **Ledger/NAV settlement:** scouting posts `crop_protection`/`cash` at cost
-  `scoutingCostCents(field.acres)` (94–106); status posts nothing. No sale outlet keys
-  on wildlife observations, so advisory numbers cannot redirect settlement.
-- **Exact source symbols:** `wildlifeObservation`, `recordWildlifeObservation`,
-  `freshWildlifeObservation`, `observedWildlifePressure`,
-  `observedWildlifePressureStatus`, `wildlifeObservationConfidencePct`,
-  `wildlifeAlerts`, `wildlifeCropDamageComplaint`, `buildObservation`,
-  `FieldObservation.wildlifeObservation`.
-- **Evidence class:** **source-verified**.
+- **Exact damage leak (VOLE-02):** `get_wildlife_status` returns `fieldDamageFactor = wildlifeFieldFactor(field, state.clock, seed)` (the exact hidden-derived factor), and its `recommendations` fall back to `wildlifePressure(seed, ...)` when the seam exists but there is no fresh observation. The per-field observation block also emits `fieldFactor` when the dispatcher passes `seed` (always). This violates "observation noise must never publish hidden truth" even though the scouting value itself is noisy.
+- **Alert threshold/controls (VOLE-08):** `wildlifeAlerts` messages do not include the economic threshold or the installed control list, and `hasActiveControls` tests any active control on the field rather than a control targeting the top species, so an untargeted active control suppresses the install hint.
+- **Out-of-season charge (VOLE-06):** on an already-seamed field (e.g. after an install), `recordWildlifeObservation` stores an all-zero record and `scout_wildlife` posts the scouting fee; only an unseamed field's all-zero scout is fee-free (`NO_WILDLIFE_OBSERVATION`).
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — observation/status/alerts surfaced in `buildObservation`, `get_wildlife_status` and the alert fan-in. |
+| Reachable | Pass — no prerequisite beyond a planted field for a non-zero scout. |
+| Executed | Pass by source trace; no live dispatcher probe. |
+| Effective | Pass — records persist, stale flags recompute from the clock, alerts read fresh records. |
+| Observable | Partial — honest noisy scout, but exact hidden factor leak (VOLE-02), missing threshold in alerts (VOLE-08). |
+| Settled / durable | Pass — observations are bounded persisted records; stale age is computed across year boundaries via `yearIndex*365 + day`. |
+| Repeatable / economical | Scouting fee is bounded; economic guard fails (VOLE-01). |
+
+## Findings tied to this stage
+
+- **VOLE-02** — High, hidden truth publication.
+- **VOLE-06** — Low, out-of-season scout charge + misleading `plant_field` hint.
+- **VOLE-07** — Low, missing required-argument alternatives.
+- **VOLE-08** — Low, alert control targeting and missing threshold.

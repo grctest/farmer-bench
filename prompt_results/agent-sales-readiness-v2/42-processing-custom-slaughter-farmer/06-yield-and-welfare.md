@@ -1,53 +1,62 @@
-# Stage 6 — Yield and welfare
+# 06 Yield and welfare
 
-**Question:** do dressing yield and welfare multipliers change the dressed value posted as a receivable?
+## Scope
 
-**Short answer:** welfare and transport multipliers do flow into the payout; dressing yield flows into the payout only in `send_to_processing`, and it is an inline literal. A second registered processing outlet, `process_livestock`, applies **no** dressing share at all and therefore mints more value from the same animal.
+Do dressing yield and welfare multipliers change the dressed value posted as a receivable?
 
-## Dressing yields in `send_to_processing`
+## Source map
 
-`markets.ts:1686-1725` prices one head from persisted herd state:
+- `src/farmbench/engine/livestock-processing.ts#MEAT_DRESSING_SHARE` (line 50) — broiler 0.72, layer 0.70, feedlot 0.62, swine 0.74, sheep 0.50, dairy_cow 0.55, beef_cow_calf 0.60.
+- `src/farmbench/engine/livestock-processing.ts#carcassWeightLb` (61), `dressingShareFor` (79).
+- `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` (the shared lot helper with `dressingShare`).
+- `src/farmbench/engine/livestock-processing.ts#processorTransportSettlement` (1160) — applies `welfarePremiumMultiplier(...) * transport.payoutMultiplier`.
+- `src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier` — the published welfare-to-price curve.
+- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` (930).
+- Docs: `lat.md/livestock.md` (Dairy and processing), `lat.md/livestock-systems.md#Welfare and husbandry`.
 
-| Species | Formula | Dressing share |
-|---|---|---|
-| feedlot | `weightLb * 0.62 * graded-carcass price * grade` | 0.62 |
-| swine | `weightLb * 0.74 * pork price * swine grade` | 0.74 |
-| broiler | `weightLb * 0.72 * meat-chicken price * broiler grade` | 0.72 |
-| sheep | flat `20000 * grade` | none (weight ignored) |
-| layer | flat `spent-hens` per-head price | none (weight ignored) |
-| beef/dairy cull | `cullQuoteForHerd` per head | none (live cull quote) |
+## Probe evidence
 
-The three shares exist only as literals inside a template string (`payoutBasis`, lines 1695, 1700, 1708). They are not in the species catalog, the provisional register or a calibration band. The sheep and layer branches ignore weight entirely, so a 20 kg lamb and an 80 kg ewe settle identically at the same grade.
+`probes-current/probe-dressing-welfare.seed1.ts` / `.out`. Staged feedlot pen disclosed: bought through `buy_livestock`, arrival marker cleared, weighed pen set to 600 kg gross. The dispatcher, quote and ledger are the real ones.
 
-## Welfare and transport
+### Dressing yield changes the receivable
 
-- Carcass grade comes from state (`beefCarcassGradeForHerd`, `swineCarcassGradeForHerd`, `sheepCarcassGradeForHerd`, `meatChickenGrade`, `calfCullGrade`), and `gradeMultiplier` prices it (`markets.ts:1654-1685`).
-- The transport/welfare settlement is `processorTransportSettlement` (`livestock-processing.ts:1120-1153`): it refuses a load below the welfare floor and returns `payoutMultiplier = welfarePremiumMultiplier(welfare) * transport.payoutMultiplier`.
-- `send_to_processing` applies that multiplier once (`markets.ts:1826-1833`) and then the processor standing multiplier. Certification premium and the 5% late-sale haircut follow (`markets.ts:1855-1869,1836-1841`).
-- The welfare curve is `welfarePremiumMultiplier` (`livestock-welfare.ts:74-90`): exactly 1 below the 65-point premium floor, up to +8% at 100. Below 50 delivery is refused.
-- The acceptance helper's `priceMultiplier` is reported but is *not* the applied welfare term in this outlet (see [03-acceptance-helper.md](03-acceptance-helper.md)).
+A 600 kg feedlot animal converts to:
 
-The probe shows the composition on seed 1: `welfareMultiplier: 1.034`, `transportPayoutMultiplier: 1.003`, payout `301` vs base `300` for two spent hens.
+- `600 kg × 2.20462 = 1,322.77 lb` live weight;
+- `× 0.62 dressing = 820.1 lb` carcass;
+- `× 210 c/lb` (`graded-carcass` catalog price) `= 172,225 c/head`;
+- `× 4 head = 688,900 c`;
+- `× gradeMultiplier(standard) 0.72 = 495,936 c = basePayoutCents` reported by the tool.
 
-## The competing outlet removes dressing entirely
+The response also publishes `payoutBasis: "graded-carcass at 62% dressing per head (standard)"`. This matches the published table exactly, so the dressing share is applied once, from the shared `livestockProductLotAmounts` helper, and is not a caller argument (`dressingShare` is in the ignored argument list in `registry-livestock-depth.ts` for the sibling outlet).
 
-`process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1153-1526`) is a registered, herd-gated processing tool. It mints an inventory lot through `livestockProductLotAmounts` (`animal-enterprises.ts:160-195`), which for a pound-priced product computes:
+### Welfare changes the receivable
 
-```
-quantityLb = round(headCount * liveWeightKg / KG_PER_LB)   // KG_PER_LB = 0.45359237
-valueCents = catalogPricePerLb * quantityLb
-```
+| Pen | `welfareScore` | `welfareMultiplier` (`deliveryAcceptance.priceMultiplier`) | `transportPayoutMultiplier` | `payoutCents` |
+|---|---|---|---|---|
+| Healthy (health 95, condition 4) | 83 | 1.041 | 1.010 | **500,895** |
+| Poor (health 75, condition 2.5) | 79 | 1.032 | 1.001 | **496,432** |
 
-No dressing share is applied. It then debits inventory at that value (`animal-care.ts:1436-1441`), and `sell_product` prices the same lot at the same catalog base (`registry-livestock-sales.ts:646-701`).
+The delta is 4,463 c on a 4-head delivery. `payoutCents = round(basePayoutCents × transportPayoutMultiplier)` where `transportPayoutMultiplier = round(welfarePremiumMultiplier(welfare) × transport.payoutMultiplier, 3)`; the welfare multiplier is the canonical `welfarePremiumMultiplier` shared with the live auction and product sales.
 
-Consequences for the same animal:
+### Grade is state-derived, not caller-supplied
 
-- swine: `process_livestock` is worth `1/0.74 ≈ 1.35×` the processor payout;
-- feedlot: `1/0.62 ≈ 1.61×`;
-- broiler: `1/0.72 ≈ 1.39×`.
+`beefCarcassGradeForHerd` / `meatChickenGrade` / `swineCarcassGradeForHerd` produce the grade and `gradeMultiplier` from persisted weight, health, condition, disease and feed-conversion state. A caller `grade` / `avgWeightKg` argument is rejected or echoed in `ignoredArgs`.
 
-`process_livestock` also has no slot, acceptance or transport gate. An optimizing agent should always choose it over `send_to_processing` for pound-priced species, which makes the receivable outlet a dead end rather than a profit path.
+## What is broken or missing
 
-## Verdict
+1. **No pre-sale quote.** The dressing share and welfare multiplier are only published in the `send_to_processing` response after head is removed. There is no read path for `dressingShareFor`, the carcass weight, or the expected payout.
+2. **The grade ceiling is hard to reach without the ration tool.** `beefCarcassGrade` caps at `standard` whenever `evaluateRation('feedlot', feedLotComponents)` is incomplete (`livestock-processing.ts` around 400). A bought feedlot pen had an incomplete ration in the probe, so both pens priced at `standard` and only the welfare multiplier separated them. That is intended state coupling, but the agent has no readout of the cap before committing.
+3. **`welfareMultiplier` and `publishedWelfareMultiplier` duplicate** the same value (`deliveryAcceptance.priceMultiplier` and `welfarePremiumMultiplier(welfare.score)`); the **actually applied** multiplier is `transportPayoutMultiplier` (welfare × 0.97 transport). The response names both without stating which one moved the payout, so an agent reading `welfareMultiplier` will compute 495,936 × 1.041 ≠ 500,895.
 
-**Welfare works; dressing is inconsistent.** One outlet dresses, one does not, and the dressed shares are uncalibrated literals. The dressed-value model is not shared across processing paths.
+## Fix
+
+- Expose a pure `processorQuoteForHerd` read (see [01-orientation.md](01-orientation.md)) returning `dressingShare`, `carcassWeightLb`, `carcassGrade`, `gradeMultiplier`, `welfareMultiplier`, `transportPayoutMultiplier` and `expectedPayoutCents` before a sale.
+- Rename/annotate the response fields so the applied multiplier is explicit: publish `appliedPayoutMultiplier` = `transportPayoutMultiplier` and keep `welfareMultiplier` as the published curve value only.
+- Include the `feedLot.components`/ration completeness in the herd readout so the grade ceiling is visible.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (`probe-dressing-welfare.seed1`).
+- Outcome: **verified** — dressing yield and welfare both change the posted receivable.
+

@@ -1,32 +1,65 @@
-# Stage 5 — Pathogen risk: method, hygiene, disease introduction and deadstock sale recovery
+# 05 — Pathogen risk
 
-**Stage verdict: Partial.** Method choice and uncollected carcasses genuinely feed disease introduction, deadstock is refused with a registered code at the shared sale gate, and the paid husbandry path retires dead rows. Recovery hints, however, point at non-disposal tools, and the predation disposal path leaves the sale gate blocked.
+Trace disposal method and hygiene factors into disease introduction, plus
+deadstock sale rejection and recovery.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime not re-probed.
 
-| Claim | Label | Source |
+## Factors into disease introduction
+
+| Factor | Symbol | Effect |
 |---|---|---|
-| `DISPOSAL_METHODS` disease factors: render 0.75, compost 0.85, bury 1.0; predation factors 0.85/0.9/1 | source-verified | `src/farmbench/engine/predation.ts#DISPOSAL_METHODS:138-167` |
-| `predationIntroductionMultiplier` combines bedding condition, pests, uncollected carcasses and the chosen method's disease factor | source-verified | `predation.ts#predationIntroductionMultiplier:1054-1073` |
-| `livestock-tick.ts` passes that multiplier into `advanceHerdDisease` | source-verified | `src/farmbench/engine/livestock-tick.ts:1155` |
-| `advanceHerdDisease` uses `annualRisk × ... × max(1, introductionMultiplier)` and stamps severity 0.3 / 14 days / quarantine on a hit | source-verified | `src/farmbench/engine/livestock-disease.ts:294,406`; `lat.md/livestock-systems.md#Disease and health:25` |
-| Compounding can seed `enteric` disease on the `disposal.avian` stream | source-verified | `livestock-husbandry.ts:1716-1742` |
-| `livestockSaleGate` returns `DEADSTOCK_NOT_SALEABLE` when a herd has dead individuals; code is registered | source-verified | `src/farmbench/engine/livestock-sale-gate.ts:668-685`; `src/farmbench/tools/tool-codes.ts:197,745` (code registration) |
-| The refusal's `enablingTool` is `manage_livestock action:depopulate`, which destroys live head rather than disposing | source-verified | `livestock-sale-gate.ts#livestockSaleEnablingTool:134` |
-| Predation deaths are recorded as `kind:'death'` movements so disposal clocks see them | source-verified | `predation.ts#advancePredationNight:957-959` |
-| Only `husbandry_task` dispose filters dead individual rows; `manage_predation` dispose does not | source-verified | `animal-care.ts:775-789` vs `predation.ts:746-779` |
+| Hygiene + carcasses + method | `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` | `(1 + max(0,90-bedding)/300 + pests*0.01 + uncollected*0.02) * methodFactor`, rounded 3 dp; method factor 0.75 render / 0.85 compost / 1 bury; `uncollected` from `pairedDisposalClear` |
+| Neighbour pressure | `src/farmbench/engine/livestock-disease.ts#neighbourIntroductionMultiplier` | bounded floor 1, cap 2; multiplied in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Disease intro | `livestock-disease.ts#advanceHerdDisease` | `annualRisk = 0.02 * housingRisk * (0.5+density) * (1-vaccinationCoverage) * programmeMultiplier * max(1, introductionMultiplier)`; daily = `1-(1-annualRisk)^(1/365)`; hit stamps severity 0.3, 14 days, quarantine |
+| Poultry HPAI | `POULTRY_HPAI_ANNUAL_RISK` | separate Night draw |
+| Compounding outbreak | `DISPOSAL_COMPOUND_PATHOGEN = 'enteric'` | `advanceDisposalCompounding` stamps a 0.4 severity, 14-day, **non-quarantined** disease on the `disposal.avian` draw |
 
-## Complete trace
+## The `max(1, …)` clamp
 
-- **Public tools.** `manage_predation action=status|hygiene|dispose` (`predation.ts` order 95.4), `husbandry_task task=dispose` (`animal-care.ts` order 90), every livestock sale outlet (`sell_product`, `cull_livestock`, `manage_livestock action:sell`, `send_to_processing`, auction/processor paths) funnels through `livestockSaleGate`.
-- **Registration/availability.** As Stage 3. `cull_livestock` and `sell_product` are registered in `animal-care.ts#animalCareEntries` and `registry-livestock-sales.ts` respectively; `sell_product` is additionally exposed for processed/value-added inventory (`registry.ts:1058-1077`).
-- **Handler/engine mutation.** Disposal removes dead rows and stamps the duty; sale handlers call `liveHeadSaleGateBlock` → `livestockSaleGate` before removing cash/head (`registry-livestock.ts:2833-2835,2904-2972`); refused lots pay zero.
-- **Scheduler/Night caller.** `advancePredationNight` (from `runNightDomainPasses`, `labor-system.ts`) records kills as death movements; `advanceHerdDisease` (livestock Night tick) consumes the multiplier; `advanceDisposalCompounding` may seed `enteric`.
-- **Persisted state/invariants.** `herd.individuals[].status/healthStatus`, `herd.predation.disposalMethod`, `herd.care.recentTasks`, `herd.disease`, movement ledger, `disposalCompoundedMovementIds`; `assertPredationState` (`invariants-livestock.ts:396-432`).
-- **Observation/alert.** `get_observation.sales.disposal.disposed`, `get_herd_status.disposalCompoundingPreview`, `DEAD_STOCK_OVERDUE` notice naming `manage_predation` (`predation.ts:1044-1045`), sale-gate refusal naming `manage_livestock action:depopulate`.
-- **Ledger/NAV.** Disposal charges post expense/cash; refused sale posts no cash (`livestockSaleGate` blocks before settlement); disease effects feed later production/health settlement.
-- **Exact symbols.** `predation.ts:138-167,957-959,1044-1045,1054-1073`; `livestock-tick.ts:1155`; `livestock-disease.ts:294,406`; `livestock-sale-gate.ts:124-137,668-685`; `animal-care.ts:775-789`.
+`advanceHerdDisease` clamps the whole multiplier with `Math.max(1, introductionMultiplier)`.
+So a clean farm (multiplier = 1.0) with `method = render` computes 0.75 → clamped
+to 1 → **no disease-risk reduction**. The method factor only lowers an already
+elevated multiplier (e.g. dirty bedding 1.5 → 1.125).
 
-## Residual findings
+`predationRisk`, by contrast, is **not** clamped: `risk * (1-reduction) * carcasses * attractant * hygiene`,
+where `carcasses = DISPOSAL_METHODS[method].predationFactor` and the method can
+be set for free with no carcass pending. So `manage_predation action=dispose
+method=render` on an empty herd purchases a permanent 15% predation-risk
+reduction and a conditional disease-risk reduction for 0 cents (F5).
 
-DS-02 (wrong remedy hints across sale gate, observation and predation notice), DS-11 (predation path leaves sale gate blocked). See `findings-and-fixes.md`.
+## Deadstock sale gate and recovery
+
+| Element | Symbol | Behaviour |
+|---|---|---|
+| Gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | if any `individuals[].status === 'dead'` (or `healthStatus === 'dead'`) and in the requested scope → `{allowed:false, code:'DEADSTOCK_NOT_SALEABLE', blockedIds}` |
+| Refusal | `src/farmbench/tools/livestock/registry-livestock.ts#liveHeadSaleGateBlock` | returns `DEADSTOCK_NOT_SALEABLE` domain code, `enablingTool: 'husbandry_task action:dispose'` (`livestockSaleEnablingTool`) |
+| Recovery (husbandry) | `src/farmbench/tools/registry/animal-care.ts` dispose branch | filters dead individuals out of the herd (`individuals.filter(a => a.status !== 'dead' && a.healthStatus !== 'dead')`) |
+| Recovery (predation) | `src/farmbench/engine/predation.ts#chooseDisposalMethod` | **does not** filter individuals — the sale gate stays blocked (F4) |
+| Death rows | `livestock-tick.ts#advanceHerdForTick` | appends a `death` movement; `advanceHerdDetail` marks individuals dead in `individual`/`cohort` detail |
+
+`resolveLivestockDetail` defaults to `individual` for `realism_v1`, so the
+`DEADSTOCK_NOT_SALEABLE` gate and dead rows are live in the audited scenario.
+
+## Findings at this stage
+
+- **F4 (High):** one of the two disposal paths does not clear the deadstock
+  sale gate; the refusal names `husbandry_task` so an agent on the predation
+  path will pay twice for one recovery.
+- **F5 (Medium):** the standing disposal method modifies predation risk
+  permanently and without a carcass; `chooseDisposalMethod` sets it for free.
+- **F6 (Medium):** the observation's `disposed` flag and the sale gate read
+  different authorities (`any dispose ≥ latest death` vs individual rows), and
+  neither reads the paired truth used by compounding.
+- **F11 (Low):** the `enteric` outbreak is stamped `quarantined: false`, so a
+  compounded outbreak does not block movement/sale like a normal infection;
+  this is a deliberate-looking design choice but undisclosed to the agent.
+
+## Gate assessment
+
+- Effective: **partial** — factors reach `advanceHerdDisease`, but the free
+  setting and the un-coupled sale-gate recovery weaken the intended signal.
+- Observable: **partial** — predation risk card reports `uncollectedCarcasses`
+  and protection, but not the method factor.
+- Recoverable: **partial** — a valid recovery exists (`husbandry_task`) but not
+  on all routes.

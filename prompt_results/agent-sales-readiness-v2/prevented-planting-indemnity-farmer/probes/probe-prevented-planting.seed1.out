@@ -1,0 +1,198 @@
+{
+  "seed": "1",
+  "statusBefore": {
+    "code": "OK",
+    "policyCount": 0,
+    "rmaDeadlines": {
+      "salesClosingDay": 15,
+      "acreageReportDay": 137,
+      "premiumDueDay": 168,
+      "dec10CutoffDay": 285
+    }
+  },
+  "farmAcres": 40,
+  "enroll": {
+    "code": "OK",
+    "policyId": "POL-1",
+    "aph": 205,
+    "premiumCents": 25700,
+    "subsidyPct": 0.48,
+    "finalPlantingDay": 151,
+    "finalPlantingRunDay": 92,
+    "ignoredArgs": []
+  },
+  "statusAfter": {
+    "code": "OK",
+    "totalPremiumCents": 25700,
+    "coverageBasisPolicies": [
+      {
+        "policyId": "POL-1",
+        "cropId": "corn",
+        "coverageLevelPct": 80,
+        "guaranteeBuPerAcre": 164,
+        "aph": 205,
+        "aphSource": "rma_profile",
+        "aphHistoryYears": 0,
+        "aphHistory": [],
+        "subsidyPct": 0.48,
+        "subsidySource": "policy_term",
+        "premiumRateSource": "rma_catalog_premium"
+      }
+    ]
+  },
+  "upcomingPremium": {
+    "code": "OK",
+    "lines": [
+      {
+        "id": "crop-premium-POL-1",
+        "kind": "insurance_premium",
+        "label": "Crop-insurance premium POL-1",
+        "dueYearIndex": 0,
+        "dueDay": 168,
+        "amountCents": 13364,
+        "overdue": false
+      }
+    ],
+    "policyPremiumCents": 25700,
+    "subsidyPct": 0.48,
+    "expectedIfDoubleSubsidised": 13364
+  },
+  "fileAcreage": {
+    "code": "OK"
+  },
+  "arm": {
+    "code": "OK",
+    "data": {
+      "eventId": "drought",
+      "startDay": 40,
+      "severity": "high",
+      "durationTicks": 28,
+      "enablingTool": "get_events"
+    }
+  },
+  "claim": {
+    "code": "OK",
+    "data": {
+      "policyId": "POL-1",
+      "eventId": "drought",
+      "crop": "corn",
+      "acres": 20,
+      "claimKey": "pp_claim:POL-1:drought:0",
+      "acresKey": "pp_acres:POL-1-drought-0",
+      "cumulativeKey": "pp_claimed:corn:0",
+      "policyAcresKey": "pp_policy:POL-1:0",
+      "claimedAcres": 20,
+      "guaranteeCentsPerAcre": 75768,
+      "factor": 0.55,
+      "finalPlantingDay": 151,
+      "finalPlantingRunDay": 92,
+      "settlementDay": 93,
+      "settlementYearIndex": 0,
+      "encumberedAcres": 20,
+      "harvestPriceCentsPerBu": 475,
+      "dec10CutoffDay": 285,
+      "forceMajeurePolicy": "Force majeure in insurance and disaster aid covers flood, drought, frost, hail, cold_snap, winter_storm, heat_wave, forage_failure. It qualifies when a catalog event in eventIds is active on the claimed loss day for the current crop year. Prevented planting also requires the event to start by the policy final planting day and the claim to be filed by the policy's own Dec 10 cutoff; disaster aid requires a state-backed filing within 30 days of the loss. HPAI draws and control zones stay engine events carrying indemnity and blocked-sale state; they are not a force-majeure waiver.",
+      "indemnityCents": 833448,
+      "recoveryKey": "disaster_recovery:drought:farm:0",
+      "scheduledId": "PP-POL-1-drought-0-41",
+      "ignoredArgs": [
+        "guaranteeCentsPerAcre",
+        "factor"
+      ]
+    },
+    "claimedAcresKey": "pp_acres:POL-1-drought-0",
+    "indemnityCents": 833448,
+    "settlementDay": 93,
+    "ignoredArgs": [
+      "guaranteeCentsPerAcre",
+      "factor"
+    ]
+  },
+  "refileSameEvent": {
+    "code": "ALREADY_FILED",
+    "data": {
+      "itemId": "PP-POL-1-drought-0-42",
+      "claimKey": "pp_claim:POL-1:drought:0"
+    }
+  },
+  "claimInactiveEvent": {
+    "code": "UNLINKED_EVENT",
+    "data": {
+      "eventId": "flood",
+      "allowed": [
+        "flood",
+        "drought",
+        "frost",
+        "hail",
+        "cold_snap",
+        "winter_storm",
+        "heat_wave"
+      ],
+      "forceMajeureEventIds": [
+        "flood",
+        "drought",
+        "frost",
+        "hail",
+        "cold_snap",
+        "winter_storm",
+        "heat_wave",
+        "forage_failure"
+      ],
+      "forceMajeurePolicy": "Force majeure in insurance and disaster aid covers flood, drought, frost, hail, cold_snap, winter_storm, heat_wave, forage_failure. It qualifies when a catalog event in eventIds is active on the claimed loss day for the current crop year. Prevented planting also requires the event to start by the policy final planting day and the claim to be filed by the policy's own Dec 10 cutoff; disaster aid requires a state-backed filing within 30 days of the loss. HPAI draws and control zones stay engine events carrying indemnity and blocked-sale state; they are not a force-majeure waiver."
+    }
+  },
+  "settlement": {
+    "day": 93,
+    "cashBefore": 10000000,
+    "cashAfter": 10833448,
+    "deltaCents": 833448,
+    "notices": [
+      {
+        "id": "NOTICE-PREVENTED-PLANTING-PP-POL-1-drought-0-41",
+        "code": "PREVENTED_PLANTING_PAID",
+        "message": "Prevented-planting indemnity paid: 833448c"
+      }
+    ],
+    "remainingScheduled": []
+  },
+  "duplicateSettlement": {
+    "deltaCents": 0,
+    "notices": [
+      {
+        "id": "NOTICE-PREVENTED-PLANTING-PP-POL-1-drought-0-41",
+        "code": "PREVENTED_PLANTING_PAID",
+        "message": "Prevented-planting indemnity paid: 833448c"
+      },
+      {
+        "id": "NOTICE-PREVENTED-PLANTING-DUPLICATE-PP-POL-1-drought-0-94",
+        "code": "PREVENTED_PLANTING_DUPLICATE",
+        "message": "Duplicate prevented-planting settlement skipped: PP-POL-1-drought-0-94"
+      }
+    ]
+  },
+  "premiumBilling": {
+    "premiumDueDay": 168,
+    "cashBefore": 10833448,
+    "cashAfter": 10807748,
+    "deltaCents": -25700,
+    "policyPremiumCents": 25700,
+    "reportedByObligationWall": [
+      {
+        "id": "crop-premium-POL-1",
+        "kind": "insurance_premium",
+        "label": "Crop-insurance premium POL-1",
+        "dueYearIndex": 0,
+        "dueDay": 168,
+        "amountCents": 13364,
+        "overdue": false
+      }
+    ]
+  },
+  "helpers": {
+    "aphAveragesFourYears": 197.5,
+    "aphBackfillsShortHistory": 193.75,
+    "aphEmptyReplacement": 205,
+    "subsidySplit": 52000,
+    "claimKey": "pp_claim:POL-1:drought:0"
+  }
+}

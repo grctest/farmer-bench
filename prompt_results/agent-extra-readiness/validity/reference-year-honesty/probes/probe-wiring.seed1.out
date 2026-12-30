@@ -1,0 +1,85 @@
+{
+  "releaseCommands": [
+    {
+      "name": "release-metadata",
+      "command": "bun scripts/release-check.ts"
+    },
+    {
+      "name": "security",
+      "command": "bun scripts/check-security.ts"
+    },
+    {
+      "name": "types",
+      "command": "bun run types"
+    },
+    {
+      "name": "lint",
+      "command": "bun run lint"
+    },
+    {
+      "name": "helper-callers",
+      "command": "bun scripts/check-helper-callers.ts"
+    },
+    {
+      "name": "architecture",
+      "command": "bun run arch"
+    },
+    {
+      "name": "catalog",
+      "command": "bun run catalog"
+    },
+    {
+      "name": "calibration-report",
+      "command": "bun run calibration:report -- --report-only --evidence-out dist/calibration-evidence.json"
+    },
+    {
+      "name": "validity-gates",
+      "command": "bun run validity:gates -- --collect --base dist/validity-evidence-input.json --calibration-evidence dist/calibration-evidence.json --baseline committed --out dist/validity-evidence-collection.json"
+    },
+    {
+      "name": "validity-publish",
+      "command": "bun run farmbench -- publish --evidence dist/validity-evidence.json --collect-harness"
+    },
+    {
+      "name": "nightly-gate",
+      "command": "bun run validity:gates -- --nightly --require-minimums --out dist/nightly-report.json"
+    },
+    {
+      "name": "reference-check",
+      "command": "bun run reference:check"
+    },
+    {
+      "name": "golden",
+      "command": "bun test tests/golden"
+    },
+    {
+      "name": "cli-help",
+      "command": "bun run farmbench -- --help"
+    },
+    {
+      "name": "smoke",
+      "command": "bun run farmbench smoke --seed 1"
+    }
+  ],
+  "referenceCheckInRelease": true,
+  "productionReferencePolicyNonNull": true,
+  "productionReferencePolicy": {
+    "ticks": 1460,
+    "navCents": 38179761,
+    "viable": true,
+    "openingNavCents": 105331914,
+    "profitCents": -67152153,
+    "profitable": false,
+    "harvestedCropLots": 0,
+    "attemptCount": 3,
+    "attemptsHash": "b2d419cc62920f79686ac9da0058e0051efa69689ba36854e61b455887606853"
+  },
+  "validityToolNames": [
+    "get_validity_status",
+    "release_lien",
+    "record_lien_release",
+    "release_beneficials"
+  ],
+  "publishToolExposed": false,
+  "note": "Publication runs through scripts/release.ts#runReleaseWorkflow; the only validity tool is read-only get_validity_status."
+}

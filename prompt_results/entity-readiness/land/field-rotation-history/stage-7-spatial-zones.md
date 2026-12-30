@@ -1,39 +1,37 @@
-# Stage 7 — Spatial zones and per-zone truth (field history)
+# Stage 7 — Spatial zones and per-zone truth
 
-**Verdict: Partially functional** [source-verified]. Zones, bounds, builders, per-zone history, yield factor and NAV are committed to state; `zoneBriefingAlerts` and `zonedRotationPenaltyFactor` are live symbols. But per-zone crop history is **not disclosed** by any observation surface — FH-C. Runtime not re-probed.
-
-## Gate classification
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_zone_detail` and zone-aware work-order tools exposed; `zoneBriefingAlerts` live. |
-| Reachable | Pass | Zone ids discovered via `get_zone_detail`; `createFieldZones` under `realism_v1`. |
-| Executed | Pass | `assertFieldZones`, `createFieldZones`, `fieldZonesYieldFactor`, `zoneHistories` writes live. |
-| Effective | Pass | Zone penalty reaches stand quality (FH-A is a magnitude defect, not absence); zone NAV via `zoneCropValues`. |
-| Observable/recoverable | **Fail (FH-C)** | `zoneBriefingAlerts` emits only completion/stress/pen-health/withdrawal/flower alerts; `get_zone_detail` omits history; only merged field history is published. |
-| Settled/durable | Pass | Zone series capped/ordered/deduped by invariant; `standard` keys absent → no-op. |
-| Repeatable/economical | Pass (technical) | Deterministic builders; economics not probed. |
+**Verdict: Functional at source level (runtime not re-probed).** Zones, per-zone soils and per-zone histories are single-writer, bounded, validated and reach yield and NAV; zone history is observable via `get_management_zones` and the observation, though `zoneBriefingAlerts` carries no history alert.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Notes |
-|---|---|---|---|
-| 1–6 zones, 0–200 potential, 0.01 acre tolerance | `field-zones.ts#FIELD_ZONES_MIN:31`, `#FIELD_ZONES_MAX:34`, `#ZONE_YIELD_POTENTIAL_MIN:36`, `#ZONE_ACRES_TOLERANCE:41`, `assertFieldZones:73` | source-verified | Consumed by `advanced-systems.ts:2457-2512`, `registry-work-order-harvest.ts:743` |
-| Builders live | `field-zones.ts#buildFieldZonesFromSamples`, `#buildFieldZonesFromPlan`, `#createFieldZones:492` | source-verified | `createFieldZones` is atomic writer for zones/zoneSoils/zoneHistories |
-| Rollup and yield factor live | `field-zones.ts#rollupZoneScalars`, `#fieldZonesYieldFactor:175`, `:554` | source-verified | Zone quality factored into zone planning |
-| Zone histories committed | `field-history.ts#withFieldZoneHistories:593-622`, `field-state.ts:143-145` | source-verified | Atomic with field merge refresh |
-| Zone NAV | `realism/zone-nav.ts#zoneCropValues:17`; `scoring.ts#computeNav` delegates | source-verified | Null on zone-less standard fields → bit-identical |
-| `zoneBriefingAlerts` live but no history disclosure | `realism/zone-observation.ts:45-69` → `zone-observability.ts#buildZoneAlerts:559-617`; caller `observe-views.ts:5034` | source-verified | **FH-C** |
-| Absent zone keys bit-identical under `standard` | `field-history.ts:544` (zoned factor returns 1), `:597` (mirror is no-op); `zone-nav.ts:31` (null) | source-verified | Guards verified as code paths |
+| Gate | Evidence | Class |
+|---|---|---|
+| Zone bounds/constants | `field-zones.ts#FIELD_ZONES_MIN:31`, `#FIELD_ZONES_MAX:34`, `#ZONE_YIELD_POTENTIAL_MIN:36`, `#ZONE_YIELD_POTENTIAL_MAX:38`, `#ZONE_ACRES_TOLERANCE:41` | source-verified |
+| Validator | `field-zones.ts#assertFieldZones:73-172` | source-verified |
+| Builders | `field-zones.ts#buildFieldZonesFromSamples:315`, `#buildFieldZonesFromPlan:382` | source-verified |
+| Roll-up and yield factor | `field-zones.ts#rollupZoneScalars:254`, `#fieldZonesYieldFactor:175` | source-verified |
+| Single writer commits zones + zone soils + zone histories | `field-zones.ts#createFieldZones:463-520` (calls `withFieldZoneHistories`) | source-verified |
+| Opening zones materialized | `scenario.ts:725-741` (`buildOpeningStripZonesForField`), `assertFieldZones` at `:238,290,350,402` | source-verified |
+| Zone NAV | `realism/zone-nav.ts#zoneCropValues:17`; `scoring.ts:1586` (`cropAssetValues`) | source-verified |
+| Zone briefing alerts | `realism/zone-observation.ts#zoneBriefingAlerts:53`; wired at `observe-views.ts:7597`; no history/rotation alert type in `zone-observability.ts` | source-verified |
+| Absent-zone bit-identity | `fieldZonesYieldFactor` returns 1 for empty; `zonedRotationPenaltyFactor` returns 1 with no zones; `zoneCropValues` returns null with no zone stands; zone mirrors guard `zones.length === 0` | source-verified |
+| Zone history observable | `get_management_zones` spreads `zone` incl. `priorCropHistory` (`field-zones.ts:552-558`); observation projects `source.zoneHistories[zone.id]` (`observe.ts:6192-6204`) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action & schema:** `get_zone_detail` (`zoneId` required, `fieldId` optional, paging ≤ 25); `manage_zones`/`build_field_zones` tools; `get_zone_alerts` (same `buildZoneAlerts` source).
-- **Registration & availability predicate:** `advanced-systems.ts` zone tools gated by `realism_v1`; `observability.ts` read tools phase `'*'`.
-- **Handler:** `createFieldZones` writes zones/zoneSoils/zoneHistories atomically (`field-zones.ts:492-521`); zoned harvest commits via `crop-zone-commit.ts`.
-- **Engine mutation:** `FieldState.zones`, `zoneSoils`, `zoneSpray`, `zoneHistories`, `zoneApplicationLogs`.
-- **Scheduler/Night caller:** `spatial/grid-tick.ts` ticks zone soil/stand truth; `scoring.ts#computeNav` values zone stands; `observe-views.ts:5034` builds alerts.
-- **Persisted state & invariants:** `assertFieldZones` at build; `assertHistoryAndGradedLots` zone-series loop (`:2349-2374`); FH-B cross-consistency gap.
-- **Observation/alert:** `zoneBriefingAlerts` (FH-C); `get_zone_detail` zone rows.
-- **Ledger/NAV settlement:** `zoneCropValues` growing/perennial buckets; zone yield potential embedded at planting (no double application, `zone-nav.ts:66-68`).
-- **Exact source symbols:** `field-zones.ts#assertFieldZones`, `#createFieldZones`, `#fieldZonesYieldFactor`; `field-history.ts#withFieldZoneHistories`, `#zonedRotationPenaltyFactor`; `realism/zone-observation.ts#zoneBriefingAlerts`; `realism/zone-nav.ts#zoneCropValues`.
+| Element | Evidence |
+|---|---|
+| Public tools | `define_management_zones` (management_zones, `*`), `get_management_zones`, `get_zone_detail`, `get_field_status` (`include_zones` default true) |
+| Handler | `advanced-systems.ts:2852` (`createFieldZones`) |
+| Engine | `assertFieldZones`, `fieldZonesYieldFactor`, `rollupZoneScalars`, `withFieldZoneHistories`, `zoneCropValues` |
+| Persisted state | `field.zones`, `field.zoneSoils`, `field.zoneHistories`, `field.gridRef` |
+| Scheduler/Night | `scheduler/index.ts` zoned `applyZoneDECommit` |
+| Invariants | `assertFieldZones`; `assertHistoryAndGradedLots` zone-series order/dedup/cap |
+| Observation | observation zone rows include `history`; `get_management_zones` includes `priorCropHistory` |
+| Ledger/NAV | `zoneCropValues` summed per zone in `cropAssetValues`; no double-count with field stand |
+| Findings | FH-10 (`get_field_status.include_zones` schema gap); no history alert in `zoneBriefingAlerts` (observation note) |
+
+## Notes
+
+- `zoneBriefingAlerts` exists and is called, but `buildZoneAlerts` has no crop-history/rotation alert; per-zone history is still visible through `get_management_zones` and the observation field zone slice.
+- The default opening always carries zones, so the "absent zone keys stay bit-identical under standard" claim can only be exercised by legacy/hand-built states. Note a docs drift: `lat.md/tests/unit-engine.md` still says `standard` emits no zones key, while `scenario.ts:463-478` now documents zones as unconditional for every opening.

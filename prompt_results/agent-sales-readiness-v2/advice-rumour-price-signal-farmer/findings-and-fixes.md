@@ -1,339 +1,108 @@
 # Findings and fixes
 
-Severity: **High** = inverts a core documented mechanic, blocks a documented
-rail, or loses paid value; **Medium** = reachable but wrong, unobservable or
-unproven for an agent; **Low** = provenance, labelling or copy debt.
-
-Evidence forms used below: **source chain** = file/symbol with its live caller;
-**probe** = fixed-seed `1` execution in this checkout (pure functions or a
-dispatcher session). No test suite was run.
+Re-derived on 2026-12-28 from the current tree for `prompts/sales-prompts/08-advice-rumour-price-signal-farmer.md`.
+Evidence classes: `source-verified` and `runtime-probed` (fixed-seed dispatcher probes under `probes/`).
 
 ---
 
-## High
+## F1 — Medium — Delivered price signal is pruned from `get_observation`
 
-### F1 (High) — Paid pending advice is silently evicted at the 24-slot cap
+**Observed (seed 1):** after a day-1 `get_advice` purchase and the day-2 Night delivery, `state.extendedSystems.infoNetwork.lastPriceSignal` is populated (`adviceSignalView` returns the signal with `value: 454.54`, `errorBand: 170.5`, `signalRef: signal:advice:market_analyst:price:0:1:corn`), but `get_observation` does not expose it. `sales` keys are `['saleableLots', 'gradeDiscountLadder', 'assetSales', 'elevator']`; `marketing` is absent. The unbounded sales slice contains `marketing` with `adviceSignal` and `enablingTool: 'sell_spot'`, and totals 13,087 JSON chars.
 
-**Where:** `src/farmbench/tools/registry/info-advice.ts:707–714`
-(`adviceRequestKeys: [...].slice(-MAX_PENDING_ADVICE)` and
-`pendingAdviceRequests: [...].slice(-MAX_PENDING_ADVICE)`);
-`src/farmbench/engine/market-advice.ts:53` (`MAX_PENDING_ADVICE = 24`);
-`src/farmbench/engine/state/invariants-extra.ts#assertAdviceState:1486–1495`.
+**Evidence:** `probes/probe-observation-surface.seed1.out`; `probes/probe-signal-to-sale.seed1.out` (`DELIVERY`).
 
-**Live chain:** `get_advice` → charges cash/owner hours → appends a
-`PendingAdviceRequest` and its dedupe key → `.slice(-24)` drops the oldest →
-`#advanceAdviceNight` (`src/farmbench/engine/finance-system.ts:185`) can only
-deliver what remains in the array.
+**Cause (live-caller chain):**
+- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` builds `slices.marketing` from `src/farmbench/engine/market-advice.ts#adviceSignalView`.
+- `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices` prunes it because:
+  - `SALES_SLICE_CHAR_BUDGET = 900` (`observe-views-slices.ts`);
+  - `SALES_SLICE_PRUNE_ORDER` starts with `buyerTerms`, then `marketing` (`observe-views-slices.ts`);
+  - `SALES_SLICE_FLOOR` omits `marketing` (`observe-views-slices.ts`).
+- `src/farmbench/engine/observe.ts#buildObservation` spreads the bounded `sales` slice into the observation.
 
-**Probe (seed 1):** 28 successful reads from four sources over seven market
-topics, one morning, no ticks:
-
-```
-{"requests":28,"ok":28,"pendingCount":24,"requestKeyCount":24,
- "cashSpentCents":350000,"ownerHoursToday":7,
- "firstRequest":{"source":"market_analyst","topic":"price","code":"OK",
-   "signalRef":"signal:advice:market_analyst:price:0:1"},
- "firstStillPending":false,
- "evicted":["market_analyst:price","market_analyst:yield",
-            "market_analyst:basis","market_analyst:hta"]}
-```
-
-Four paid `market_analyst` reads (200,000 cents) returned `OK` and were then
-dropped from `pendingAdviceRequests`; they can never be delivered. Their
-request keys were dropped too, so the same source/topic can be bought and
-charged again the same day. The invariant only checks length ≤ 24 and unique ids,
-so it accepts the loss.
-
-**Fix:** never slice a charged request out. When the cap is reached, return a
-`LIMIT_REACHED` refusal naming the pending ids (or deliver the request
-immediately and refund). Add an invariant that every `adviceRequestKeys` entry
-has a matching pending request or a delivered signal, and that the two arrays
-have the same length.
+**Fix (exact file/symbol):**
+- In `src/farmbench/engine/observe-views-slices.ts`:
+  - Add `'marketing'` to `SALES_SLICE_FLOOR`, and in the floor-trimming loop treat `marketing` specially: reduce it to `{ adviceSignal, enablingTool: 'sell_spot' }` instead of deleting the slice, so the delivered signal fits the 900-char budget.
+  - Alternatively, move `adviceSignal` out of `marketing` and into the separately-budgeted `info` slice (see F4), so it is not subject to the sales budget at all.
+- Add a regression test: seed a `lastPriceSignal`, call `buildObservation`, assert `observation.sales?.marketing?.adviceSignal?.signalRef` equals the delivered `signalRef`.
 
 ---
 
-### F2 (High) — Advice quality is inverted in the noise and error-band chain
+## F2 — Low — `coveredBySubscription` is true for zero-cost sources with no subscription
 
-**Where:** `src/farmbench/engine/info-network.ts#adviceQualityMultiplier:490–498`
-(returns a higher-is-better quality in `[0.15, 1]`);
-`src/farmbench/tools/registry/info-advice.ts:560–569` (multiplies it into the
-noise chain);
-`src/farmbench/engine/info-network.ts#adviceObservation:453–458` (multiplies
-`errorBand` by it);
-`src/farmbench/engine/equipment-advice.ts:47–53` (consumes it as higher-is-better
-quality).
+**Observed (seed 1, day 1, zero active subscriptions):**
+`GET_ADVICE_GUIDE.sources` reports `coveredBySubscription: true` for `neighbour_coffee` (cost 0), `extension_bulletin` (cost 0), `farm_lender` (cost 0) and `equipment_dealer` (cost 0), because the code tests whether the *visit cost* is zero, not whether an active subscription covers the source.
 
-**Live chain:** `get_advice` → `fidelityMultiplier = sensor × subscription ×
-adviceQualityMultiplier(source) × adjustedRiskRate(1, flags)` → `noise` →
-`adviceObservation` → `PendingAdviceRequest` → delivered `PriceSignal` →
-`sell_spot` multiplier.
+**Evidence:** `probes/probe-orientation.seed1.out` (`GET_ADVICE_GUIDE.sources`).
 
-**Probe (seed 1, noise 0):**
+**Cause (live-caller chain):**
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` computes `coveredBySubscription: advisedVisitCostCents(source.id, source.costCents, info.subscriptionRecords, current) === 0`.
+- `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents` returns `covered ? 0 : sourceCostCents`, so a zero list price also yields 0.
 
-```
-source quality bandAtQuality bandAtFidelity1
-neighbour_coffee 0.47 202 429.5
-extension_bulletin 0.76 139.75 183.75
-crop_consultant 0.666 145.5 218.5
-herd_veterinarian 0.86 94 109.25
-farm_lender 0.57 211.5 371
-equipment_dealer 0.405 200.5 495
-market_analyst 0.5 206.25 412.5
-paid_weather_service 0.81 116.75 144
-```
-
-The worst-quality source gets its published error band cut by 59.5%; the best by
-14%. This contradicts the function's own comment ("Biased or conflicted sources
-tighten the published error band less than clean, accurate ones") and the
-equipment-advice consumer, where the same number is a quality term.
-
-**Fix:** keep `adviceQualityMultiplier` as quality for `equipment-advice.ts`, and
-use `1 - quality` (or `1 / quality`) as the noise/band multiplier in
-`get_advice`/`adviceObservation`. Add a guard that a lower-quality source cannot
-publish a smaller band at equal noise.
+**Fix (exact file/symbol):**
+- In `info-advice.ts#infoAdviceToolEntries`, compute coverage directly:
+  `const covered = activeSubscriptions(info.subscriptionRecords, current).some((s) => s.coveredSourceIds.includes(source.id));`
+  (`activeSubscriptions` is already exported by `info-subscriptions.ts`), and publish both `coveredBySubscription: covered` and `visitFeeCents: visitCostCents`.
+- Add a unit check that with no subscriptions all `coveredBySubscription` values are `false` while free sources still report `visitFeeCents: 0`.
 
 ---
 
-### F3 (High) — Source bias is rewarded; accuracy is not directional
+## F3 — Low — No delivery notice or alert when a pending signal becomes usable
 
-**Where:** `src/farmbench/engine/info-network.ts#AdviceSource.accuracy:25–26`
-("probability that the source's read is directionally right") and
-`#adviceObservation:444–445` (`value = truth * (1 + bias) + noise * spread * |truth|`);
-`src/farmbench/engine/market-advice.ts#adviceBoundedMultiplier:533–555`;
-`src/farmbench/validity/calibration.ts:312–324, 1025–1048` (the two analyst bands
-are open `missing-observation` blockers).
+**Observed (seed 1):** `get_observation` at day 1 shows `info.pendingAdvice` with `signalRef` and `dueAt`; after the day-2 Night pass, `pendingAdvice` is `[]` and no alert/notice references the newly delivered signal. `adviceAlerts` only warns about retained reads nearing expiry (`src/farmbench/engine/info-state.ts#adviceAlerts`), never about delivered signals.
 
-**Live chain:** `get_advice` → `adviceObservation` → `PendingAdviceRequest` →
-`#advanceAdviceNight` → `deliveredSignals` → `sell_spot` →
-`#adviceSalePriceMultiplier` → `sellSpotLot`.
+**Evidence:** `probes/probe-rumour-and-delivery.seed1.out` (`AFTER_BUY_OBSERVATION.pendingAdvice`, `AFTER_DELIVERY_OBSERVATION.pendingAdvice`).
 
-**Probe (seed 1, 10,000 draws per source):** every source's mean sale multiplier
-is above 1 (`neighbour_coffee` 1.00329, `market_analyst` 1.00435,
-`herd_veterinarian` 1.00404, `crop_consultant` 1.01, `equipment_dealer` 1.01), and
-the two most biased, conflicted sources hit the +1% cap on 100% of draws. No
-directional hit rate is drawn or checked anywhere against `accuracy`; the value
-is simply a noisy biased snapshot of the *current* price, and the multiplier is
-clamped to ±1% of the difference from that same price.
+**Cause (live-caller chain):**
+- `src/farmbench/engine/market-advice.ts#advanceAdviceNight` moves due requests from `pendingAdviceRequests` / `weatherSignalRequests` into `deliveredSignals` and sets `lastPriceSignal`, but writes no notice or alert.
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` only returns `alerts: adviceAlerts(info.adviceReads, current)`, which covers expiry warnings only.
 
-Consequently the edge exists because the agent does *not* correct the published
-bias. Correcting it (`value / (1 + bias)`) leaves a symmetric zero-mean mark with
-positive costs.
-
-**Fix:** bias-correct the observation before the multiplier, or make bias reduce
-the applied multiplier instead of raising the value. Define `accuracy` as the
-probability that the claimed up/down direction matches the future price and use
-it to choose the sign, or rename it to a noise spread. Add a calibration
-observation for both analyst bands when operator data exists.
+**Fix (exact file/symbol):**
+- In `advanceAdviceNight` (`market-advice.ts`), for each delivered signal append a bounded notice (stable id `NOTICE-ADVICE-DELIVERED-<signalRef>`, code `ADVICE_SIGNAL_DELIVERED`, `enablingTool: signal.topic === 'price' ? 'sell_spot' : 'get_advice'`) to `state.notices`, or add a `deliveredSince`/`readySignals` list to the observation `info` slice built in `observe.ts#buildObservation`.
+- Keep the existing `pendingAdvice` entry until one extra observation after delivery so the transition is observable.
 
 ---
 
-### F4 (High) — Documented signal rails are not exposed to the provider
+## F4 — Low — `get_observation.info.adviceSources` is absent on a fresh run
 
-**Where:** `src/farmbench/tools/registry/markets.ts:687–695` (`price_hta` reads
-`signalRef`); `src/farmbench/engine/marketing-contracts.ts#priceHtaContract:726–781`;
-`src/farmbench/tools/registry-work-orders.ts:991–1057` (weather signal gate) and
-`1075–1099` (frost read gate); `src/farmbench/tools/registry/schema-extras.ts:17–43`
-(closed hand-written schemas); `src/farmbench/tools/input-schema-fallbacks.json`
-(`tools.price_hta` has no `signalRef`).
+**Observed (seed 1, fresh run):** `FRESH_OBSERVATION.infoSlicePresent: false`, because `state.extendedSystems.infoNetwork` is `undefined` until the first advice read or subscription write. The source table only appears in `get_observation` after `infoNetwork` exists (`AFTER_BUY_OBSERVATION.infoSlicePresent: true`, `adviceSourcesCount: 8`).
 
-**Live chain:** `get_advice` stages a `hta`, `storm` or `heat` signal →
-`#advanceAdviceNight` delivers it → the consumer must pass `signalRef`.
+**Evidence:** `probes/probe-rumour-and-delivery.seed1.out` (`FRESH_OBSERVATION`, `AFTER_BUY_OBSERVATION`).
 
-**Probe (seed 1 dispatcher):**
+**Cause (live-caller chain):**
+- `src/farmbench/engine/observe.ts#buildObservation`: `const infoView = infoNetwork === undefined ? undefined : (() => { ... adviceSources: PUBLISHED_ADVICE_SOURCES.map(...) ... })();`
 
-```
-price_hta providerSchemaKeysHasSignalRef: false
-start_work_order providerSchemaKeysHasSignalRef: false
-price_hta with signalRef -> UNKNOWN_CONTRACT {"contractId":"C-NOPE"}
-start_work_order with signalRef -> VALIDATION_ERROR
-  issues: [{"path":"","message":"must NOT have additional properties"}]
-```
-
-`price_hta` accepts the hidden key at dispatch (it reached the contract lookup),
-but no provider-visible schema advertises it. `start_work_order` rejects it
-outright, and the field-work tools checked (`plant_field`, `spray_field`,
-`harvest_field`) do not advertise it either. `get_advice`'s description
-nonetheless advertises that weather signals are "consumed by the work-order
-gate".
-
-**Fix:** add `signalRef` to `price_hta`'s schema and to the work-order schemas
-that can consume it (or add an explicit `attach_advice_signal` tool), and add a
-test that every handler-read signal key is expressible in the provider schema.
+**Fix (exact file/symbol):**
+- In `observe.ts#buildObservation`, build the static `adviceSources` list whenever the information domain is active, independent of `infoNetwork`, or initialise the seam with `infoNetwork: { rumours: 0 }` in `buildStartingState` (`src/farmbench/engine/scenario.ts#buildStartingState`) so the `info` slice exists from day 1.
+- `get_advice {}` already provides the same orientation for free, so this is a defensibility fix rather than a blocker.
 
 ---
 
-## Medium
+## F5 — Info — `lat.md` still describes the dead `rumourTruthRate` alias
 
-### F5 (Medium) — Delivered signals are write-only
+**Observed (source):** `src/farmbench/engine/info-network.ts#rumourTruthRate` is a deprecated alias of `clampRumourDraw` and has no live caller outside its declaration and the public export manifest. The live reliability authority is `RUMOUR_RELIABILITY` / `rumourReliability`.
 
-**Where:** `src/farmbench/engine/market-advice.ts:433–466` (`deliveredSignals`),
-`693–740` (`adviceSignalView` exposes only `lastPriceSignal`);
-`src/farmbench/engine/observe-views.ts:1984–1993`;
-`src/farmbench/engine/observe-alerts.ts:3080–3100` (expiry alerts only);
-`src/farmbench/tools/registry/info-advice.ts:389–434` (`get_advice` no-arg read).
+**Evidence:** `rg -n "rumourTruthRate" src/` → only `info-network.ts` and `api-manifest.json`; `lat.md/information-programs.md` (Advice and rumours) currently states `rumourTruthRate` sets truth frequency.
 
-**Live chain:** delivery → `deliveredSignals` → `sell_spot`/contract rails; the
-agent is never shown the list.
-
-**Observed:** after delivery there is no tool that lists the delivered signals;
-the sales slice shows at most one (`lastPriceSignal`), and an alert names a
-signal only after it has expired. The agent must carry `signalRef` in memory from
-the purchase response, across one to three days, or lose the paid read. Caps are
-16 retained reads and 24 delivered signals.
-
-**Fix:** publish a bounded delivered-signal list (topic, subject, value, band,
-`observedAt`, `signalExpiry`, `signalRef`) in `get_advice` and in the sales
-observation; add a delivery notice with the enabling sale tool.
+**Fix:** update `lat.md/information-programs.md` to point at `RUMOUR_RELIABILITY` and remove the `rumourTruthRate` alias (or mark it clearly in docs as a deprecated compatibility symbol). `lat.md` is out of write scope for this audit.
 
 ---
 
-### F6 (Medium) — Rumour price claims are inert and never enter the AI prompt
+## F6 — Info — Full 365-day season loop not simulated (runtime cost)
 
-**Where:** `src/farmbench/engine/info-network.ts:261–324` (`RumourPriceClaim`),
-`346–393` (`seededBriefingRumours`, `stateChange: false`);
-`src/farmbench/tools/registry/observe.ts:351–357` (only `get_observation`);
-`src/farmbench/engine/observe.ts` (no rumour field);
-`src/farmbench/providers/prompt.ts:523` (round prompt reads `cachedObservation`).
+**Measured:** three consecutive `advance_one_day` calls at reduced realism (`cellM: 10`, `livestockDetail: 'herd'`, seed 1) took 17.81 s, 17.91 s and 18.00 s per day. The committed full-year bench (`realism/bench/bench.json`, seed 1, `cellM: 1`) records `totalMs: 2,407,857.72` for a single blank year. A full advice-driven 365-day iteration would therefore take hours.
 
-**Observed:** no engine or tool consumer reads a rumour claim. The per-round
-prompt never contains rumours; only an explicit `get_observation` call returns
-them (and they can then persist as a past tool result), while the human town
-board (`src/_elysia/app/src/sessions/observation.ts:3790`) is outside the AI
-path. There is no cash, NAV or standing effect.
+**Evidence:** `/tmp` timing run (see 08-settlement-and-evidence.md) and `realism/bench/bench.json`.
 
-**Fix:** either wire the price claim into a bounded decision (for example a
-reliability-discounted sale or basis hint that the agent can choose to use), or
-drop the price claim and label the rest as flavour. If kept, include the rumour
-list in the observation or `get_advice`.
+**Impact:** the settlement effect is proven on seed 1 (guided vs control sale on day 3; expiry refusal on day 9), but a season-wide advice-driven NAV comparison is not. This is an evidence gap rather than a code defect.
+
+**Fix / next step:** add a lightweight headless full-year driver with a reduced system set (or a cached tick-fixture) for advice-loop probes, so audits can repeat the 365-day claim without a `realism_v1` grid tick per day.
 
 ---
 
-### F7 (Medium) — Reliability presentation overstates the evidence
+## No defect found
 
-**Where:** `src/farmbench/engine/info-network.ts:170–178` (hardcoded bands),
-`232–259` (`confidence = band × draw`, redundant with `evidenceStrength`),
-`744–747` (`reliabilityBasis: 'published-tag-band'`,
-`trackRecord: 'not-recorded'`);
-`src/_astro/src/components/game/info-desk.tsx:751` ("based on past rumours");
-`src/_astro/src/game/glossary.ts:936` ("a band with a sample behind it").
-
-**Observed:** there is no sample and no track record, and no register or
-calibration band binds the seven constants. The seed-1 probe shows the price
-band is honoured (hit rate 0.446 against 0.45), but that is a probe, not a
-persisted record. `confidence` is a uniform draw scaled by the band, so an agent
-that ranks on it ranks on randomness.
-
-**Fix:** correct the two UI strings; rename `confidence` to a draw or publish a
-calibrated probability; add a per-tag track record and register the bands.
-
----
-
-### F8 (Medium) — The persona's only year-scale evidence is a market-price proxy
-
-**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1161–1167`
-(`marketLens('advice-rumour-price-signal-farmer', 'market.corn price', 525, 310,
-['verified-signal', 'rumour'])`), definition at `718–744`;
-`docs/reference/scripted-year-baseline.json` (lens entry, seed 3,
-`deltaCents: 16452`, `pass: true`).
-
-**Observed:** the lane stocks one corn lot and changes the corn price; it never
-buys advice, never reads a rumour and never passes a `signalRef`. No scripted
-driver or persona calls `get_advice` (`grep` over `src/farmbench/runner`), so the
-365-day advice loop has no end-to-end evidence. The committed reference seeds are
-all unprofitable (`lat.md/validity-evidence.md`: −23,045,970 / −27,508,202 /
-−16,597,981 cents profit).
-
-**Fix:** add a scripted advice year (buy → wait for delivery → sell the same
-lot/day with and without the signal) to the reference set, and stop naming a
-pure price transform after the advice/rumour persona.
-
----
-
-## Low
-
-### F9 (Low) — `get_value_of_information` omits the advice portfolio
-
-**Where:** `src/farmbench/tools/registry/info-value.ts:134–208`.
-
-**Observed:** it reports sensors, subscriptions, scouting, trials, forecast
-calibration and pricing hints, but no advice sources, reads, pending or delivered
-signals, or their cost. It is the value-of-information tool for a lens whose
-whole subject is advice, yet it cannot see the advice layer.
-
-**Fix:** add advice source cost/lag/accuracy, pending and delivered signal counts,
-and realized-versus-claimed accuracy.
-
----
-
-### F10 (Low) — Basis/HTA signals are labelled `advisoryOnly: true`
-
-**Where:** `src/farmbench/tools/registry/info-advice.ts:745`
-(`advisoryOnly: topic !== 'price'`); `src/farmbench/engine/market-advice.ts:645–663`
-(the contract decision returns a signed `appliedValue`);
-`src/farmbench/engine/observe-views.ts:1986–1993` (names the contract tools for
-basis/HTA).
-
-**Observed:** the same tool says a basis/HTA signal is advisory while the engine
-applies it to a contract lock.
-
-**Fix:** label by rail: `advisoryOnly: false` for `basis`/`hta`, true for
-`yield`/`buyer_reputation`/weather reads that cannot settle.
-
----
-
-### F11 (Low) — A read marked `decisionUsable: false` gates harvest
-
-**Where:** `src/farmbench/tools/registry/info-advice.ts:744` (`decisionUsable:
-false` on the immediate read), `615–627` (the read stores `minTempC`);
-`src/farmbench/tools/registry-work-orders.ts:1075–1099` (harvest frost gate reads
-`adviceReads`).
-
-**Observed:** the immediate `paid_weather_service` read is used to refuse a
-frost-sensitive harvest even though the tool told the agent it is not a decision
-input. Only the delayed signal is advertised as decision-usable.
-
-**Fix:** either mark frost-gating reads decision-usable or gate harvest on the
-delivered signal.
-
----
-
-### F12 (Low) — Advice owner-hours cap (16 h) exceeds the owner band (12 h)
-
-**Where:** `src/farmbench/tools/registry/info-advice.ts:499–510`
-(`workedHoursToday + source.ownerHours > 16`); `src/farmbench/engine/labor.ts:
-522–525` (`OWNER_OPERATOR_BANDS.maxHoursPerDay` from
-`src/farmbench/catalog/data/labour/labour.json` = 12); `src/farmbench/engine/
-scheduler/capacity.ts:549–566`.
-
-**Observed:** advice can consume 16 owner hours, beyond the published 12-hour cap
-the scheduler and wellbeing readouts use.
-
-**Fix:** use `OWNER_OPERATOR_BANDS.maxHoursPerDay` in the advice handler.
-
----
-
-### F13 (Low) — Advice outcome is matched to forecasts by topic only
-
-**Where:** `src/farmbench/engine/observe.ts:4181–4183`
-(`resolvedOutcomes.find(entry => entry.topic === read.topic)`).
-
-**Observed:** an advice read on `price` can display the resolved outcome of an
-unrelated price forecast submission (different subject/day) as `outcomeToDate`.
-It is advisory (`settlementInput: false`) but misleading.
-
-**Fix:** match on source/topic/subject and a compatible day window, or omit the
-field for advice reads.
-
----
-
-### F14 (Low) — Every rumour is attributed to `neighbour_coffee`
-
-**Where:** `src/farmbench/engine/info-network.ts:232–259` (`sourceTag =
-'neighbour_coffee'` default) and `346–393` (no tag-specific speaker passed).
-
-**Observed:** the seven tags all carry one speaker, so the town board's speaker
-grouping collapses and an agent cannot learn which source is reliable for which
-tag.
-
-**Fix:** add a per-tag speaker table (elevator for queue, contractor for
-availability, extension for weather, …).
+- `PUBLISHED_ADVICE_SOURCES` values are live, published and consumed.
+- `adviceObservation` is seeded, biased and lagged; read responses are provisional and delivered signals are decision-usable.
+- `RUMOUR_RELIABILITY` bands are applied on the live `get_observation` path; `seededBriefingRumours` is deterministic.
+- `infoAdviceToolEntries` and `infoValueToolEntries` are registered and reachable; `signalRef` is in the provider-facing `sell_spot` schema.
+- `sell_spot` rejects caller price marks (`CALLER_PRICING_IGNORED`), unknown signals (`UNKNOWN_ID`), wrong-crop signals (`ADVICE_SUBJECT_MISMATCH`) and stale signals (`STALE_ADVICE`), and the engine quote remains authoritative.

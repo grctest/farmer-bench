@@ -1,95 +1,77 @@
-# Stage 3 - Report build
+# 03 — Report build
 
-Lens: when the season report is assembled, does it consume settled, rankable
-results - or can unsettled / unsealed / incomparable attempts reach the board?
+## Question
 
-## What the docs promise
+Trace building the season leaderboard; does it consume settled, rankable
+results?
 
-- `lat.md/season-workflows.md#Reports`: "`buildSeasonLeaderboard` filters
-  through the shared `isRankable` predicate by default and throws when nothing
-  is rankable - a fully failed season gets no leaderboard rather than fabricated
-  ranks. `includeExcluded: true` yields the all-attempts audit board ... `checkSeasonAttemptArchives`
-  re-verifies each archive checksum without re-executing runs and fails closed
-  when required records or the saved-score match are absent."
-- `lat.md/scoring.md#Rankability and validity gates`: "Only clean completed and
-  bankrupt outcomes rank"; `buildLeaderboard` "requires one provenance identity
-  per board (`rulesHash`, `catalogHash`, `scoringHash`, `engineBuildHash`,
-  `seasonCommitment`) and refuses a record that lacks the requested
-  holding/forced basis".
+## What works (source-verified)
 
-## What the code does
+- `buildSeasonLeaderboard`
+  ([src/farmbench/season/reports.ts:243](/workspace/farmer-bench/src/farmbench/season/reports.ts:243))
+  filters attempts through `isRankable`
+  ([src/farmbench/runner/rankability.ts:158](/workspace/farmer-bench/src/farmbench/runner/rankability.ts:158))
+  unless `includeExcluded: true`, throws `RangeError('Cannot build a ranked
+  leaderboard: every attempt was excluded')` when nothing is rankable, and calls
+  `assertNoAdapterDrift` so two adapter identities cannot share a median.
+  Its live callers are `buildSeasonReport` (`reports.ts:352`),
+  `runLeaderboard` (`cli/commands/leaderboard.ts:65`) and
+  `src/_elysia/app/src/routes/seasons.ts#safeLeaderboard`.
+- `buildSeasonReport` ([src/farmbench/season/reports.ts:319](/workspace/farmer-bench/src/farmbench/season/reports.ts:319))
+  builds the official board only when at least one manifest is rankable
+  (`manifests.some(isRankable)`), otherwise sets `leaderboard: null`; the
+  all-attempts audit board is always built with `includeExcluded: true`. The
+  basis defaults to `forced` so completed and bankrupt outcomes share a mark.
+  It is called by `runSeasonCli` ([src/farmbench/season/cli.ts:343](/workspace/farmer-bench/src/farmbench/season/cli.ts:343))
+  and by the dashboard `GET /api/seasons/:seasonId/report`.
 
-`buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:242-269`):
+## Probe result (seed 1)
 
-- filters `manifests` through `isRankable` unless `includeExcluded`
-  (`reports.ts:252-255`);
-- throws when the ranked list is empty (`reports.ts:256-260`);
-- calls `assertNoAdapterDrift(ranked)` (`reports.ts:261-263`), which compares
-  only `provider`, `modelKey`, `promptTemplateHash`, `modelSettings`, `stance`
-  and `inspectionProbability` per model (`reports.ts:277-311`);
-- converts through `manifestsToResultRecords` (`reports.ts:207-232`), which
-  calls `createRunResultRecord(identity, score, conduct, stewardship, usage,
-  excluded, failureClass)` **without a provenance argument**;
-- calls `buildLeaderboard(records, { allowExcluded, basis: 'forced',
-  publication })` (`reports.ts:264-268`).
+`probes/probe-report-seam.seed1.ts` called `buildSeasonLeaderboard` with the
+real attempts from the `--seed 1` 365-day manifest
+(`probe-seed1-365:mock-model:1:1` and its replacement, both
+`harness_error`/`excludedFromRanking: true`):
 
-`buildLeaderboard` (`src/farmbench/runner/results.ts:1160-1223`) does validate
-each card (`validateRunResultRecord`), refuses duplicate run ids and mixed
-seasons, and (with `publication: true`) refuses a model group below
-`MIN_RANKED_ATTEMPTS` (5). But its provenance-identity check
-(`results.ts:1187-1199`, identity from `resultProvenanceIdentityKey` at
-`results.ts:1150-1158`) reads the provenance field that
-`manifestsToResultRecords` just dropped. Every card therefore has the same
-all-null identity, and the check cannot detect a board that mixes rules,
-catalogs, scoring policies or engine builds.
+```
+"real-manifest": {
+  "threw": true,
+  "message": "Cannot build a ranked leaderboard: every attempt was excluded"
+}
+```
 
-`AttemptManifest` does carry the data needed to catch that -
-`runConfigIdentity` with `horizonDays`, `difficulty`, `observability`,
-`perturbation`, `rulesHash`, `catalogHash`, `scoringHash`
-(`season/orchestration.ts:46-65`) - but `buildSeasonLeaderboard` never compares
-it, and `readSeasonManifest` does not reject a mixed bundle either
-(`season/manifests.ts:245-319`).
+So the builder correctly refuses to fabricate a rank from excluded attempts.
 
-## What works
+## What is broken or missing
 
-- Failed attempts are excluded by the shared `isRankable` predicate, and a
-  fully failed season throws rather than inventing ranks.
-- Cards are schema-validated, NAV-reconciled and duplicate-run-checked.
-- The audit view (`includeExcluded: true`) is explicit and separate.
-- Adapter drift on prompt template/settings/stance/inspection is caught.
+1. **The builder is unreachable in a live season because no attempt settles.**
+   The season run fails before any result is written: the result-record schema
+   (`src/farmbench/runner/results.ts:94`) refuses two NAV keys emitted by
+   `src/farmbench/engine/scoring.ts` (`fieldTileNavCents`,
+   `npcCapacityAdjustmentCents`). See
+   [08-evidence-and-settlement.md](08-evidence-and-settlement.md) for the
+   fixed-seed probe. Every attempt becomes `harness_error`, and the report has
+   nothing rankable to build from.
+2. **One caller publishes without the gates.** `runLeaderboard`
+   ([src/farmbench/cli/commands/leaderboard.ts:48](/workspace/farmer-bench/src/farmbench/cli/commands/leaderboard.ts:48))
+   calls `buildSeasonLeaderboard(manifest.attempts)` (no `publication: true`)
+   and then `writeLeaderboard(...)` with only an advisory `warnSmallBoard`
+   message. It never calls `validityReleaseReport`/`evaluatePublicationGate`.
+   A leaderboard written via `farmbench leaderboard <season>` therefore
+   bypasses V1–V10.
 
-## What is broken or missing for an AI agent
+## Fixes
 
-- **M2**: the provenance-identity guard is vacuous on every season board because
-  `manifestsToResultRecords` omits provenance. An attempt from a different
-  ruleset/catalog/scoring identity can share a median with this season's runs as
-  long as the adapter fields match. `runConfigIdentity` is never compared.
-- Attempts are not required to be **settled or sealed** to rank: no check for
-  `contentManifest.archivePath`, `contentHash` or `sealStatus`. Archive
-  verification only happens in `checkSeasonEvidence`, which the report path
-  never calls. A completed attempt without a verified archive can appear on the
-  board.
-- `publication: true` enforces only the five-attempt sample floor; it does not
-  consult V1-V9.
+- Fix the schema drift in `NavBreakdownSchema`
+  ([src/farmbench/runner/results.ts:94](/workspace/farmer-bench/src/farmbench/runner/results.ts:94)):
+  add optional `fieldTileNavCents: MoneySchema` and
+  `npcCapacityAdjustmentCents: MoneySchema`.
+- Gate `runLeaderboard` on the same publication decision as
+  `farmbench publish`, or make its write path require a publishable validity
+  report (or downgrade it to read-only).
 
-## How to fix
+## Status
 
-- In `manifestsToResultRecords` (`reports.ts:207`), thread a provenance object
-  built from the manifest's `runConfigIdentity` and model settings into
-  `createRunResultRecord` so `buildLeaderboard`'s identity guard becomes real.
-- In `buildSeasonLeaderboard`, additionally assert one `runConfigIdentity` per
-  board (reuse `RUN_CONFIG_IDENTITY_FIELDS`, `orchestration.ts:57-65`) and
-  require `archivePath` + a non-empty `contentHash` before a manifest ranks.
-- Consider calling `checkSeasonAttemptArchives`/`seasonArchiveEvidenceInputs`
-  from the report build so archive verification is a precondition of the board,
-  not a separate command.
+- Evidence class: `source-verified` + `runtime-probed` (seed-1 manifest probe)
+- Outcome: rankability filter is correct, but a live season cannot reach it and
+  the CLI leaderboard path bypasses the publication gates
 
-## Live-caller chain (probe substitute)
-
-`runCli('season')` -> `runSeasonCli` -> `buildSeasonReport`
-(`season/cli.ts:283`) -> `buildSeasonLeaderboard` (`reports.ts:347-352`) ->
-`manifestsToResultRecords` (`reports.ts:264`) -> `buildLeaderboard`
-(`results.ts:1160`). `runCli('leaderboard')` -> `runLeaderboard`
-(`cli/commands/leaderboard.ts:65`) -> `buildSeasonLeaderboard` from the sealed
-manifest. `src/_elysia/app/src/routes/seasons.ts:143` reaches it too through
-`safeLeaderboard`. None of these callers compares `runConfigIdentity`.

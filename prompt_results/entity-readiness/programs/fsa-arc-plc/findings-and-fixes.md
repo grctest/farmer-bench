@@ -1,184 +1,97 @@
-# Findings and fixes: ARC/PLC (`arc_plc`)
-
-Evidence: **source-verified** against the current tree. No runtime probe was run. Finding IDs (`FA-xx`) are preserved from `core_plans/_work/findings_index.jsonl` as historical leads; every statement below was re-derived from current source. Severity scale: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
-
-## Summary table
-
-| ID | Severity | Finding |
-|---|---|---|
-| FA-01 | High | ARC benchmark price is caller-supplied — no state price authority |
-| FA-02 | High | Payment limit applied per crop, not as a shared per-person cap |
-| FA-03 | Medium | `get_programs` hides pre-election eligibility, base acres and the published constants |
-| FA-04 | Medium | Program-document closure marker is not year-scoped |
-| FA-06 | Medium | FSA observation/enabling-tool gaps (pre-enrolment deadlines, no `buildObservation` slice, non-payable enabling tool) |
-| FA-05 | Low | Election crop list hard-coded to three crops although four have reference prices |
-| FA-07 | Low | AGI gate falls back to the cash balance as a proxy |
-| FA-08 | Low | Generic `PROGRAM_CONFLICT` hides the real ineligibility reason |
-| FA-09 | Low | Missing or zero spot price silently maximizes the payment |
-| FA-13 | Low | Replay notice can claim a payment the ledger once key suppressed |
-| DOC-01 | Low | Stale advisory-boundary prose for `crpEnrollmentEffects` |
-
-No Critical finding was established. No finding requires a source change to be performed by this audit (audit-only).
-
----
-
-## FA-01 — High — ARC benchmark price is caller-supplied
-
-**Where.** `src/farmbench/tools/registry/finance-filings.ts#record_arc_benchmark:207-295` reads `priceCentsPerBu` or `price` at `:243-245` and passes it to `src/farmbench/engine/programs.ts#recordArcBenchmark:1437-1494`, which validates it only as a positive whole integer (`:1457-1461`) and uses it directly in `arcBenchmarkRevenueCents(averageYield, price)` at `:1472-1475`. The benchmark is stored in `programsState.funds['fsa_arc_benchmark_<crop>']` (`:1486-1489`) and read by `#postFsaArcPlc:1647-1649,1687-1691`; the guarantee is `benchmark × 86%` capped at `benchmark × 10%` per acre (`#arcPaymentCents:432-441`).
-
-**Why it matters.** Unlike `referenceYieldBuPerAcre`, which is state-derived and validated (`finance-filings.ts:246-258`, `programs.ts#validateArcBenchmarkAgainstState:1395-1419`), the price has no authority. A caller can raise the benchmark by supplying a large `price`, raising the guarantee and the payment up to the 10%-of-benchmark per-acre cap and the per-crop payment limit. The published reference price table `FSA_CALIBRATED_REFERENCE_CENTS` (`calibrated-finance.ts:278-283`) is used for PLC and for the readout but not to bound ARC pricing. This is economically exploitable (High) and materially contradicts the docs' "caller assertion … cannot set a program payment" claim (`lat.md/information-programs.md:7`).
-
-**Exact fix.**
-- In `finance-filings.ts#record_arc_benchmark`, derive the effective price from `FSA_CALIBRATED_REFERENCE_CENTS[crop]` (or a bounded, persisted realized-close history), pass it to `recordArcBenchmark`, and add any caller-supplied `price`/`priceCentsPerBu` to `ignoredArgs` (echo contract per `lat.md/tool-domains.md#Ignored argument policy`).
-- In `programs.ts#recordArcBenchmark`, add a `referencePriceCentsPerBu` input and reject a caller price that diverges from it (or remove the caller price input entirely and take the price from the authority). Keep the integer-cent and positive-price guards.
-- Update `FsaPaymentReadout`/`get_programs` to show the state-derived price basis so the agent sees the same authority.
-
-**Positive regression.** With `price` equal to `FSA_CALIBRATED_REFERENCE_CENTS[crop]`, a recorded benchmark equals `olympicAverageYield × reference` and `postFsaArcPlc` pays the same amount as `fsaPaymentReadout` projected at day 215.
-
-**Negative regression.** Pass `priceCentsPerBu = 10 × reference`: the recorded benchmark is unchanged, the argument appears in `ignoredArgs`, and the ARC payment does not increase. A call with no price also succeeds using the authority instead of failing `VALIDATION_ERROR`.
-
----
-
-## FA-02 — High — Per-crop payment limit, not a shared per-person cap
-
-**Where.** `src/farmbench/engine/programs.ts#plcPaymentCents:394-412` (`:399` default limit, `:411` `Math.min(paymentLimit, payment)`) and `#arcPaymentCents:423-443` (`:430`, `:442`). `#postFsaArcPlc:1533-1545` builds one election per crop and calls these helpers once per crop without passing a shared `paymentLimitCents`, so every crop gets its own 12,500,000c ceiling (`FSA_PAYMENT_LIMIT_CENTS:319`).
-
-**Why it matters.** The published term is a per-person limit. A farm elected on four eligible crops can receive up to `4 × 12,500,000c = 50,000,000c` in one year; the same constant is published in `FSA_CALIBRATED_RULES.paymentCapCents` (`calibrated-finance.ts:292`) as a single cap. This is an economically exploitable gap (High): the operator can split acreage across crops to multiply the benefit without any state change to eligibility.
-
-**Exact fix.**
-- In `#postFsaArcPlc`, before the crop loop compute a single `remainingLimitCents = FSA_PAYMENT_LIMIT_CENTS` and thread it into each `arcPaymentCents`/`plcPaymentCents` call as `paymentLimitCents`; subtract the net posted amount after each crop, and stop when the remaining limit reaches zero.
-- Because sequestration reduces the net before posting (`fsaNetPaymentCents`, `calibrated-finance.ts:315-317`), decide and document whether the gross or net amount consumes the cap; make the helper take the same basis as the posting.
-- Mirror the shared remaining limit in `fsa.ts#fsaPaymentReadout` so the advisory estimate cannot exceed the settlement cap.
-
-**Positive regression.** Two crops each computing a 10,000,000c gross payment post at most 12,500,000c total (net of sequestration) and both carry `fsa_paid:` markers.
-
-**Negative regression.** A single crop computing 5,000,000c receives its full computed payment, unchanged by the shared-limit plumbing.
-
----
-
-## FA-03 — Medium — `get_programs` hides pre-election eligibility, base acres and constants
-
-**Where.** `src/farmbench/tools/registry/observe.ts#get_programs:1304-1413`: `electionCrops` at `:1316-1329` is derived only from applications starting with `arc_plc:`, and `fsaPrograms` at `:1330-1373` therefore emits no FSA row before enrolment. No field named `agiCeilingCents`, `paymentLimitCents` or `baseAcreFactorPct` is published anywhere in the response (`:1378-1410`).
-
-**Why it matters.** The agent that must decide whether to enrol cannot see its own base acres, AGI headroom or the published terms; it must learn them by a rejected `apply_grant`. The constants are state-derived (`programs.ts:319-327`, `calibrated-finance.ts:286-295`) but not disclosed — material agent friction and a hidden-state gap (Medium).
-
-**Exact fix.** In `observe.ts#get_programs`, build the FSA row set from the union of `electionCrops` and every crop key in `state.programs.baseAcres` with a positive value; for un-elected crops call `fsaEligibilityForState` and emit `eligible`, `eligibilityReasons`, `baseAcres`, `enrolled:false`, deadlines and enabling tools. Add a top-level `arcPlcTerms` object with `agiCeilingCents: FSA_AGI_CEILING_CENTS`, `paymentLimitCents: FSA_PAYMENT_LIMIT_CENTS`, `baseAcreFactorPct: FSA_BASE_ACRE_FACTOR_PCT`, `arcRevenueGuaranteePct: ARC_REVENUE_GUARANTEE_PCT`, `arcMaxPaymentPct: ARC_MAX_PAYMENT_PCT` and the year-to-date paid total from `fsa_paid:` markers.
-
-**Positive regression.** On a fresh opening with base acres but no election, `get_programs` returns an `arc_plc` row with `eligible` and `baseAcres` and the three constants equal to the engine constants.
-
-**Negative regression.** No caller argument changes the constants; a base-acre crop with zero acres is not advertised as eligible.
-
----
-
-## FA-04 — Medium — Document-closure marker is not year-scoped
-
-**Where.** `src/farmbench/engine/programs.ts#programDocsClosedKey:806-811` returns `program_docs_closed:${programId}` with no year index. `tools/registry/programs.ts#close_program_documents:1978` writes that marker, and `#fsaDocumentClosureReady:826-840` accepts any matching marker regardless of year. `postFsaArcPlc:1615-1631` gates payment on `fsaDocumentClosureReady`.
-
-**Why it matters.** Once an agent closes FSA documents in year 1, the same marker satisfies the year-2 payment gate even though year 2 has no filed acreage report or closure at all — the compliance precondition is only meaningful in its own crop year. A major compliance/partial-mechanic gap (Medium; prior finding FA-04).
-
-**Exact fix.** Change `programDocsClosedKey(programId, yearIndex)` to append `:${yearIndex}` (mirroring `programPreapprovalKey`/`programPaidKey`), update `fsaDocumentClosureReady(applications, crop, yearIndex)` to match the year-qualified marker, pass `state.clock.yearIndex` from `#close_program_documents:1978`, and pass `clock.yearIndex` from `postFsaArcPlc:1615`. Keep the current-year acreage-report check at `tools/registry/programs.ts:1903-1977`.
-
-**Positive regression.** Closing documents in year 1 permits the year-1 payment, then year 2 with no new filing emits `FSA_DOCUMENTS_INCOMPLETE` at day 215.
-
-**Negative regression.** Closing again in year 2 with a fresh acreage report writes a second, year-qualified marker and permits exactly that year's payment; a replay writes no duplicate.
-
----
-
-## FA-06 — Medium — FSA observation and enabling-tool gaps
-
-**Where.** `src/farmbench/engine/observe-alerts.ts:985-1013` computes the three FSA deadlines but wraps every `dayDeadline` call in `if (apps.some(entry => entry.startsWith('arc_plc:')))` at `:998`; before enrolment no FSA deadline is published. Its day-215 row at `:1012` names `get_fsa_payment` as the enabling tool, but that tool is explicitly `payable: false` (`tools/registry/finance.ts:1825-1830,1883`) — settlement is Night-owned. (`observe.ts#get_programs:1357-1361` correctly names `close_program_documents` for its payment deadline, so the defect is in the observation rail, not the program read.) `src/farmbench/engine/observe.ts#buildObservation:4013+` has no FSA eligibility/program slice (only `deadlines: publishedDeadlines` at `:4688`).
-
-**Why it matters.** An agent cannot see the day-30 enrolment, day-137 acreage or day-215 payment windows until it has already enrolled, and the observation rail's payment hint points at a read-only estimate rather than the actual precondition (`close_program_documents`) or the settlement authority. Hidden state and material agent friction (Medium).
-
-**Exact fix.**
-- In `observe-alerts.ts`, emit the FSA deadlines whenever any crop in `state.programs.baseAcres` has positive acres, not only after an election; keep the election-specific basis deadline conditional on an election.
-- Add a bounded `fsa` slice to `buildObservation` (election per crop, `eligible`, `eligibilityReasons`, `baseAcres`, `filedAcres`, `documentsComplete`, next enabling tool) derived from `fsaEligibilityForState`, `filedAcreageFor` and `fsaPaymentReadout`, with a `basis: 'persisted-settlement-input'` marker.
-- Change the observation rail's day-215 row at `observe-alerts.ts:1012` from `get_fsa_payment` to `close_program_documents` (precondition) and add a separate `settlement: 'night'` annotation pointing at `get_fsa_payment` as an estimate only. `get_programs` already names `close_program_documents` correctly; keep it aligned.
-
-**Positive regression.** On a fresh farm with base acres and no election, `buildObservation().deadlines` contains `fsa:election`, `fsa:acreage_report` and `fsa:payment` with `enablingTool` values `apply_grant`, `file_acreage_report`, `close_program_documents`.
-
-**Negative regression.** A farm with zero base acres publishes no FSA deadline rows, and no observation field can be altered by caller arguments.
-
----
-
-## FA-05 — Low — Election crop list hard-coded
-
-**Where.** `src/farmbench/tools/registry/programs.ts#apply_grant:1170-1176` refuses any crop not exactly `corn`, `soybean` or `winter_wheat`. `calibrated-finance.ts#FSA_CALIBRATED_REFERENCE_CENTS:278-283` also prices `oats`, and `programs.ts#fsaCropKey:130-133` canonicalises more commodities.
-
-**Why it matters.** A base-acre crop with a published reference price cannot be elected even though the payment helpers could price it. Localized drift (Low).
-
-**Exact fix.** Replace the hard-coded list with `Object.hasOwn(ARC_PLC_REFERENCE_CENTS, crop) && (state.programs.baseAcres[crop] ?? 0) > 0`, or share one exported `fsaEligibleCrops(state)` helper between `apply_grant`, `file_acreage_report` and `get_programs`.
-
-**Positive regression.** `apply_grant` with `crop:'oats'` on a farm with positive oats base acres succeeds during the signup window.
-
-**Negative regression.** A crop absent from `ARC_PLC_REFERENCE_CENTS` is refused with `VALIDATION_ERROR`.
-
----
-
-## FA-07 — Low — AGI proxy falls back to cash
-
-**Where.** `src/farmbench/engine/programs.ts#fsaEligibilityForState:1078-1081` passes `Math.max(0, state.finance.taxLastFiled?.incomeCents ?? state.finance.cashCents)`; the same proxy is duplicated in `tools/registry/programs.ts#fsaAdjustedGrossIncomeCents:461-466`.
-
-**Why it matters.** The published AGI ceiling (90,000,000c) is enforced against a cash balance before a tax return is filed, so a cash-rich farm can be excluded for the wrong reason and an income-rich, cash-poor farm can pass. The code comment calls it a "conservative gross-income proxy" but no agent-facing readout discloses the basis. Low (localized proxy/observation drift).
-
-**Exact fix.** Compute AGI from the tax authority (`tax.ts#stateDerivedTaxPosition`/taxable income plus published adjustments) in one shared helper used by both call sites; until then, add `agiBasis: 'cash_proxy' | 'tax_last_filed'` to `FsaPaymentReadout` and `get_programs` so the basis is visible and labelled "proxy, not filed AGI".
-
-**Positive regression.** A farm with cash above the ceiling but computed AGI below it is eligible at enrolment and at payment.
-
-**Negative regression.** A farm whose computed AGI exceeds the ceiling is refused with `AGI_CEILING_EXCEEDED` at both enrolment and Night, with `agiBasis:'tax_derived'`.
-
----
-
-## FA-08 — Low — Generic `PROGRAM_CONFLICT` masks ineligibility reasons
-
-**Where.** `src/farmbench/tools/registry/programs.ts#apply_grant:1256-1273`: except for `CONSERVATION_NONCOMPLIANCE`, every failed `fsaEligibility` reason maps to code `PROGRAM_CONFLICT`; the specific reasons survive only in `data.reasons`.
-
-**Why it matters.** `PROGRAM_CONFLICT` is a real stacking-rejection code (`programStackingConflict`, `programs.ts:78-105`), so a missed enrolment deadline or an AGI failure is indistinguishable from a stacking conflict at the code level. Low (localized result-code drift).
-
-**Exact fix.** Map `MISSED_ENROLMENT → DEADLINE_PASSED`, `MISSING_ACREAGE_REPORT → MISSING_DOCUMENT`, `NO_BASE_ACRES → VALIDATION_ERROR`, `AGI_CEILING_EXCEEDED → AGI_CEILING_EXCEEDED`, `CONSERVATION_NONCOMPLIANCE → CONSERVATION_NONCOMPLIANCE`; register any new literal in `tools/tool-codes.ts#TOOL_RESULT_CODES`.
-
-**Positive regression.** A late signup attempt returns `DEADLINE_PASSED` with the authoritative deadline and `signupWindow` in `data`.
-
-**Negative regression.** A genuine ARC-vs-PLC stacking conflict still returns `PROGRAM_CONFLICT` with `conflictsWith`.
-
----
-
-## FA-09 — Low — Missing or zero spot price silently maximizes payment
-
-**Where.** `src/farmbench/engine/programs.ts#postFsaArcPlc:1632-1644`: `const spot = marketPrice(market, marketCrop(crop)) ?? 0;`; PLC then uses `effectivePriceCentsPerBu: spot`, making `priceLoss = reference - 0`, and ARC uses `actualRevenueCentsPerAcre: spot * aph = 0`, making the full guarantee count as a loss (`:1687-1691`). The readout duplicates this at `fsa.ts:106-107,162-177`.
-
-**Why it matters.** A missing market close is treated as a total crop-price collapse and pays the maximum rather than withholding with a named reason. The amount is still bounded by the 10%-of-benchmark cap and per-crop limit, and a caller cannot directly set the spot price, so this is Low rather than High.
-
-**Exact fix.** In `postFsaArcPlc`, if `spot <= 0`, emit one `FSA_SPOT_PRICE_MISSING` notice per crop-year (id `NOTICE-FSA-SPOT-${crop}-${year}`) and `continue` before computing the payment; mirror the code in `fsaPaymentReadout` with an enabling tool `get_market_report`. Register the new code in `tool-codes.ts`.
-
-**Positive regression.** With a positive recorded close, payment is unchanged from today's formula.
-
-**Negative regression.** With no market close (or a zero close), no ledger entry posts and the notice names the missing price.
-
----
-
-## FA-13 — Low — Replay notice can claim an unposted payment
-
-**Where.** `src/farmbench/engine/programs.ts#postFsaArcPlc:1703-1742` calls `postLedgerEntry(..., 'fsa-arc-plc-payment:<year>:<crop>')` and then unconditionally appends an `FSA_PAYMENT` notice and pushes `fsa_paid:` into applications. `ledger.ts#postLedgerEntry:169-174` returns the ledger **unchanged** when the once key already exists.
-
-**Why it matters.** If the ledger once key survives but the `fsa_paid:` marker is lost (partial seam persistence or hand-edited state), the replay emits a success notice and stamps the marker even though no cash moved. Low edge case, but a money-truth/observation mismatch.
-
-**Exact fix.** Before posting, test `hasLedgerOnceKey(next.ledger, key)` (ledger.ts:272-274). If the key is already present and the `fsa_paid:` marker is absent, emit an `FSA_ALREADY_PAID` notice without any new notice or cash change, and still add the marker so the seam converges. Only append `FSA_PAYMENT` when a new posting was actually created (compare posting count or use a `posted` flag from the ledger helper).
-
-**Positive regression.** Normal day-215 posting creates one ledger entry, one `FSA_PAYMENT` notice and the marker.
-
-**Negative regression.** State with the ledger key but no marker produces no cash change and no `FSA_PAYMENT` notice; a second replay is a no-op.
-
----
-
-## DOC-01 — Low — Stale advisory-boundary prose
-
-**Where.** `lat.md/information-programs.md#Programs:37` groups `allocateExtendedPrograms` and `crpEnrollmentEffects` together as "published advisory helpers". In current source, `crpEnrollmentEffects` has a production, state-changing caller (`tools/registry/leases.ts#enroll_crp:2249`), while `allocateExtendedPrograms` is only exported through `public/engine.ts`/`public/engine-finance.ts` and listed in `src/farmbench/api-manifest.json` — it has no production caller.
-
-**Why it matters.** The combined sentence materially misstates the CRP helper's liveness; the prompt's stage-6 check requires this to be flagged. Low (documentation drift only; this audit does not edit docs).
-
-**Exact fix.** Split the sentence: "`crpEnrollmentEffects` is live through `enroll_crp`; `allocateExtendedPrograms` remains an advisory allocator with no production caller." Add a `@lat` annotation or doc check that forbids the combined claim.
-
-**Positive regression.** A doc check passes with the two symbols attributed separately and with `leases.ts:2249` cited.
-
-**Negative regression.** A lint that detects the combined advisory sentence fails on the old text.
+# Findings and fixes — FSA ARC/PLC (`arc_plc`)
+
+Re-derived from current source on 2026-12-29. Evidence class `source-verified` unless noted. No runtime probe was performed, so none of these findings claim a dispatcher path succeeded; they are source-derived or arithmetic impossibilities.
+
+Ranking: Critical = core-loop blocker / state corruption / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift.
+
+## FA-01 (High) — ARC benchmark price and yields are caller-supplied in `record_arc_benchmark`
+
+- **Where:** `src/farmbench/tools/registry/finance-filings.ts` (`record_arc_benchmark` handler), calling `src/farmbench/engine/programs.ts#recordArcBenchmark`.
+- **What:** `priceCentsPerBu` is taken directly from `args` (`numberArg(input, 'priceCentsPerBu', numberArg(input, 'price', 0))`) and passed to `recordArcBenchmark` with no cap or cross-check against `FSA_CALIBRATED_REFERENCE_CENTS` (`corn: 442`, `soybean: 1071`, `winter_wheat: 635`, `oats: 240`). The only state check is on yields (`arcReferenceYieldForState`, 25% tolerance) and only when a reference yield exists (`arcReferenceYieldFor` returns 0 when APH and field history are absent, in which case any positive yield passes).
+- **Effect:** `postFsaArcPlc` computes `arcPaymentCents` from `funds['fsa_arc_benchmark_' + crop]`. Inflating `priceCentsPerBu` inflates the benchmark revenue; the 10% ARC cap then pays `0.10 * benchmark * baseAcres * 0.85`, saturating at `FSA_PAYMENT_LIMIT_CENTS` (12,500,000¢) per crop. The caller never supplies the payment, but supplies the input that determines it, so ARC payment is economically exploitable. This was FA-01 in the matching audit and is still open in current source.
+- **Fix:** In `recordArcBenchmark` / the `record_arc_benchmark` handler, derive the ARC benchmark price from state (the calibrated reference price, or a stored market history series with bounded averaging) instead of accepting an arbitrary `priceCentsPerBu`; if a price argument is retained, reject it outside a published band and echo it in `ignoredArgs`. Also require `referenceYieldBuPerAcre > 0` (reject benchmark recording when no APH/field-history evidence exists) and reject `yields` when `arcReferenceYieldForState` is 0.
+- **Positive regression:** With base corn 20 ac and APH 180, `record_arc_benchmark` with the calibrated price yields `benchmark == 180 * 442 = 79,560¢` and day-215 net ARC payment `135,252 - sequestration` (127,543¢ at spot 300).
+- **Negative regression:** Calling `record_arc_benchmark` with `priceCentsPerBu: 10_000_000` must not change `fsa_arc_benchmark_corn` to an uncalibrated value / must return a validation or ignored-args error, and the day-215 payment must not exceed the state-derived benchmark result.
+
+## FA-02 (High) — Payment limit is per crop, not a shared per-person cap
+
+- **Where:** `src/farmbench/engine/programs.ts#arcPaymentCents`, `#plcPaymentCents`, and `#postFsaArcPlc` (crop loop).
+- **What:** `FSA_PAYMENT_LIMIT_CENTS = 12_500_000` is applied inside each `arcPaymentCents`/`plcPaymentCents` call as that crop's cap. `postFsaArcPlc` loops over every elected crop and never tracks a running total across crops. `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES.paymentCapCents` is also 12,500,000 but is unused. This was FA-02 in the matching audit and is still open.
+- **Effect:** Electing ARC/PLC on corn, soybean and winter_corn (three crops, 3 × 12,500,000¢) can pay up to 37,500,000¢ in one year against a single farm, violating the $125,000 per-person cap.
+- **Fix:** Thread a `remainingLimitCents` through `postFsaArcPlc`: initialise `remaining = FSA_PAYMENT_LIMIT_CENTS`, pass `paymentLimitCents: remaining` into the crop computation, and decrement `remaining` by the gross posted each crop. Use `FSA_CALIBRATED_RULES.paymentCapCents` (single source) instead of the duplicate literal.
+- **Positive regression:** Two elected crops whose uncapped payments total 20,000,000¢ produce a combined gross of 12,500,000¢ (second crop clipped to the remaining cap), with a `paymentLimitReached` notice.
+- **Negative regression:** A single crop under the cap (corn 20 ac) is unaffected (gross 409,752¢ at spot 300) and the cap is not double-subtracted for sequestration.
+
+## FA-03 (Medium) — No ARC/PLC observation before enrolment (FA-03/FA-06 gap)
+
+- **Where:** `src/farmbench/tools/registry/observe.ts#get_programs` (observeToolEntries), `src/farmbench/engine/observe-views.ts` (`programHints` slice), `src/farmbench/engine/observe-alerts.ts` (deadline index).
+- **What:** `get_programs` builds `fsaPrograms` only from `applications` entries starting with `arc_plc:`. Before an election the tool returns no ARC/PLC eligibility, no deadlines, no base-acre/APH readout and no enabling tool. Likewise `buildObservation` emits `programHints` only when `programsState.applications` is non-empty (`observe-views.ts`), and the obligation/deadline feed emits `fsa:election`/`fsa:acreage_report`/`fsa:payment` only when `apps.some(e => e.startsWith('arc_plc:'))` (`observe-alerts.ts`).
+- **Effect:** A fresh 365-day agent has no state-derived signal that ARC/PLC exists, when enrolment closes, or that `apply_grant` is the enabling tool. This is the still-open observation gap from the matching audit.
+- **Fix:** In `get_programs`, always emit an `arc_plc` program draft per crop in `state.programs.baseAcres` with `enrolled:false`, `rfp` eligibility/`enablingTools:['apply_grant']`, and the election/acreage deadlines; and add the FSA election deadline to the observation deadline feed unconditionally (not gated on enrolment).
+- **Positive regression:** On a fresh standard opening state at day 1, `get_programs` returns three `arc_plc` crop entries with `enrolled:false` and `deadlines[0].enablingTool == 'apply_grant'`.
+- **Negative regression:** An enrolled crop shows `enrolled:true` and is not duplicated.
+
+## FA-04 (Medium) — Eligibility rejection codes collapse to `PROGRAM_CONFLICT`
+
+- **Where:** `src/farmbench/tools/registry/programs.ts` (`apply_grant`, arc_plc branch, `if (!eligibility.eligible)`).
+- **What:** Every `fsaEligibility` reason except `CONSERVATION_NONCOMPLIANCE` maps to result code `PROGRAM_CONFLICT`, with `reasons` only in `data`. `AGI_CEILING_EXCEEDED`, `MISSED_ENROLMENT`, `MISSING_ACREAGE_REPORT` and `NO_BASE_ACRES` all surface as `PROGRAM_CONFLICT`.
+- **Effect:** An agent told its enrolment failed sees a stacking-conflict code that names an unrelated failure mode, and must parse an untyped `reasons` array to find the actual gate. The rejected call is non-destructive (state is returned unchanged).
+- **Fix:** Map each `FsaIneligibilityReason` to an explicit result code (`AGI_CEILING_EXCEEDED`, `ENROLMENT_DEADLINE_PASSED`, `ACREAGE_REPORT_MISSING`, `NO_BASE_ACRES`, `CONSERVATION_NONCOMPLIANCE`), keeping `PROGRAM_CONFLICT` for genuine stacking conflicts.
+- **Positive regression:** Setting `finance.taxLastFiled.incomeCents = 90_000_001` and calling `apply_grant(arc_plc)` returns `AGI_CEILING_EXCEEDED` with the state unchanged.
+- **Negative regression:** A legitimate stacking conflict between two programs still returns `PROGRAM_CONFLICT`.
+
+## FA-05 (Medium) — Document closure marker is not year-scoped
+
+- **Where:** `src/farmbench/engine/programs.ts#fsaDocumentClosureReady` and `#programDocsClosedKey`; `src/farmbench/tools/registry/programs.ts` (`close_program_documents`).
+- **What:** `program_docs_closed:arc_plc` has no year index and `fsaDocumentClosureReady` accepts any historical closure for the crop. Once closed in year 0, year 1's `fsaPaymentReadout.documentsComplete` and `postFsaArcPlc` document gate are satisfied without a fresh closure. (The acreage-report gate is year-scoped, so it still blocks without a new report.)
+- **Effect:** "close_program_documents must precede any payment" is only true for the first season; in later seasons a stale closure mask satisfies the document gate. `get_programs` will also report `documentsComplete:true` in year 1 before any documents are closed for that year.
+- **Fix:** Make the closure marker year-scoped: `programDocsClosedKey(programId, yearIndex)` → `program_docs_closed:<programId>:<yearIndex>` and pass `state.clock.yearIndex` in `close_program_documents`; have `fsaDocumentClosureReady` require a closure matching the requested year.
+- **Positive regression:** After closing in year 0, year 1 day 215 with a fresh year-1 acreage report and no year-1 closure withholds with `FSA_DOCUMENTS_INCOMPLETE`.
+- **Negative regression:** The same-year closure before day 215 allows the payment once.
+
+## FA-06 (Low) — `fsaPaymentReadout` hardcodes the spot-check tolerance
+
+- **Where:** `src/farmbench/engine/fsa.ts#fsaPaymentReadout` (`tolerancePct: 5`).
+- **What:** The published constant `FSA_ACREAGE_SPOT_TOLERANCE_PCT` (= 5) is used by `postFsaArcPlc` and `acreageSpotCheck`, but `fsaPaymentReadout` passes a literal `5`. If the constant changes, the readout and settlement diverge.
+- **Fix:** Import and pass `FSA_ACREAGE_SPOT_TOLERANCE_PCT`.
+- **Positive regression:** `get_fsa_payment` verification `tolerancePct` equals `FSA_ACREAGE_SPOT_TOLERANCE_PCT`.
+- **Negative regression:** Changing the constant in a unit fixture changes both readout and settlement outputs together.
+
+## FA-07 (Low) — Duplicate calibrated FSA rule constants can drift
+
+- **Where:** `src/farmbench/engine/programs.ts` (`FSA_AGI_CEILING_CENTS`, `FSA_PAYMENT_LIMIT_CENTS`, `FSA_BASE_ACRE_FACTOR_PCT`, `ARC_REVENUE_GUARANTEE_PCT`, `ARC_MAX_PAYMENT_PCT`) vs `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES`.
+- **What:** `FSA_CALIBRATED_RULES` declares the same five values (`agiLimitCents`, `paymentCapCents`, `baseAcreFactorPct`, `arcRevenueGuaranteePct`, `arcMaxPaymentPct`) but nothing reads them; the calculations read the duplicate module-level constants. Two sources of truth can silently diverge.
+- **Fix:** Re-export the constants from `FSA_CALIBRATED_RULES` (single authority) and delete the literals in `programs.ts`.
+- **Positive regression:** A test asserting `FSA_AGI_CEILING_CENTS === FSA_CALIBRATED_RULES.agiLimitCents` and likewise for the other four.
+- **Negative regression:** Existing `arcPaymentCents`/`plcPaymentCents` results are unchanged.
+
+## FA-08 (Low) — Payment-limit and AGI terms are never exposed by any tool or readout
+
+- **Where:** `get_programs` (`src/farmbench/tools/registry/observe.ts`) and `fsaPaymentReadout` (`src/farmbench/engine/fsa.ts`).
+- **What:** The prompt's stage-1 expectation is that the AGI ceiling (90,000,000¢), payment limit (12,500,000¢) and base-acre factor (85%) are exposed by `get_programs`. No tool imports or returns those constants; `get_programs` returns eligibility booleans, reasons, baseAcres, filedAcreage, payment, deadlines, signupWindow and enablingTools only.
+- **Effect:** The agent cannot learn the numeric thresholds it is being gated by, only pass/fail.
+- **Fix:** Add a `terms` block to each `get_programs` FSA entry (and `get_fsa_payment`) containing `agiCeilingCents`, `paymentLimitCents`, `baseAcreFactorPct`, `arcRevenueGuaranteePct`, `arcMaxPaymentPct`, `acreageSpotTolerancePct`, derived from the single calibrated constant source.
+- **Positive regression:** `get_programs` on the opening scenario returns `terms.paymentLimitCents == 12_500_000` and `terms.baseAcreFactorPct == 85`.
+- **Negative regression:** No caller-supplied `terms`/`paymentLimitCents` arg is accepted as authoritative.
+
+## FA-09 (Low) — Ledger once-key replay can still emit `FSA_PAYMENT` and write `fsa_paid`
+
+- **Where:** `src/farmbench/engine/programs.ts#postFsaArcPlc` (post-`postLedgerEntry` block).
+- **What:** `postLedgerEntry` returns the ledger unchanged when the `fsa-arc-plc-payment:<year>:<crop>` once key already exists. `postFsaArcPlc` nevertheless fetches `accountBalanceCents(ledger,'cash')`, builds an `FSA_PAYMENT` notice and pushes `fsa_paid:<year>:<crop>`, so on a state where the ledger posting exists but the `fsa_paid` marker was lost, the notice claims a posting that did not happen.
+- **Effect:** Only reachable from an inconsistent state (marker missing, ledger kept); the normal replay path is guarded earlier by `fsa_paid`. Low severity but a false settlement narrative.
+- **Fix:** Have `postLedgerEntry` (or a companion helper) report whether the once key skipped, and suppress the `FSA_PAYMENT` notice and `fsa_paid` push when the ledger skipped.
+- **Positive regression:** Replay at the same tick emits neither a second posting nor a second `FSA_PAYMENT` notice.
+- **Negative regression:** A fresh day-215 post still emits `FSA_PAYMENT` and writes `fsa_paid`.
+
+## FA-10 (Medium) — `PROGRAM_APPLICATION_PENDING` fires every night forever after enrolment
+
+- **Where:** `src/farmbench/engine/finance/compliance-night.ts#statusNoticesNight` (called from `src/farmbench/engine/finance-system.ts` every Night).
+- **What:** `pendingApplications` filters `programsState.applications` by `/^(arc_plc|crp|eqip|disaster|cost_share):/` and `!entry.startsWith('program_docs_closed:')`. The persistent election marker `arc_plc:<Election>:<crop>` matches regardless of whether the documents are closed or the payment has posted. The notice id embeds `clock.day`, so a new `PROGRAM_APPLICATION_PENDING` notice is emitted on every Night of every year after enrolment, with no dedupe and no mapped enabling tool.
+- **Effect:** The observation alert stream permanently claims the election is "pending review" even after settlement. It is also non-actionable (no enabling tool) and grows the notice list nightly.
+- **Fix:** Exclude settled/closed elections (treat a crop as pending only while `fsaDocumentClosureReady` is false for it, or ignore `arc_plc:` once a current-year `fsa_paid:` / matching closure marker exists), and only emit one per crop-year.
+- **Positive regression:** After `close_program_documents(arc_plc)` and day-215 posting, subsequent Nights emit no `PROGRAM_APPLICATION_PENDING` for that crop.
+- **Negative regression:** An election with no closure still emits the pending notice once per crop-year.
+
+## Method note
+
+No Critical issues were found. All findings are static/source-derived. The two High findings (FA-01, FA-02) mean the entity is not economically airtight even though the mechanics are wired.

@@ -14,12 +14,17 @@ import {
   oilseedLbPerBushel,
 } from './crop-quality.ts';
 import { gradeDiscountTableCents } from './elevator.ts';
-import { lotBinTemperatureC } from './food-safety.ts';
+import { lotBinTemperatureC, PROVISIONAL_GRAIN_TEMPERATURE_C } from './food-safety.ts';
+import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { bushelOnlyLotBlock } from './market-sale-paths.ts';
-import type { FarmState, InventoryLotState } from './state/types.ts';
+import type {
+  FarmState,
+  InventoryLotState,
+  StagedExposureState,
+} from './state/types.ts';
 import {
   type AerationEquilibriumStamp,
   BIN_PREP_MULTIPLIER_BAITED,
@@ -27,10 +32,8 @@ import {
   BIN_PREP_MULTIPLIER_UNPREPPED,
   binMixingSpoilageLoss,
   binMixingSpoilageShare,
-  binSpoilageLossBu,
   binSpoilageLossByUnit,
   clampDryBeanHeatRecovery,
-  grainQualityDecayBu,
   isRootWeightUnit,
   storageDecayBu as logisticsStorageDecayBu,
   siloHeatingRisk,
@@ -507,11 +510,14 @@ export function clearWetClockIfDry<T extends InventoryLotState>(
   const safeMaxPct = profile?.safe_storage_moisture_pct?.max;
   if (safeMaxPct === undefined || safeMaxPct === null) return lot;
   if (!safeStorageMoisture(moisturePct, safeMaxPct)) return lot;
-  return {
-    ...lot,
-    wetHoldingHours: undefined,
-    wetHoldingLimitHours: undefined,
-  };
+  // Omit the clock keys rather than assigning `undefined`: the dispatcher's
+  // canonical JSON serializer rejects explicit undefined own properties.
+  const {
+    wetHoldingHours: _wetHoldingHours,
+    wetHoldingLimitHours: _wetHoldingLimitHours,
+    ...rest
+  } = lot;
+  return rest as T;
 }
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
@@ -579,6 +585,88 @@ export function estimateDrying(
 export const OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5;
 /** Shared open air vermin multiplier constant used across drying calculations. */
 export const OPEN_AIR_VERMIN_MULTIPLIER = 1.4;
+/** Extra open-air loss per millimetre of overnight precipitation. */
+export const OPEN_AIR_RAIN_LOSS_UPLIFT_PER_MM = 0.05;
+/** Extra open-air loss per humidity point above the dry reference (70%). */
+export const OPEN_AIR_HUMIDITY_LOSS_UPLIFT_PER_PCT = 0.01;
+/** Upper bound on the combined open-air weather multiplier. */
+export const OPEN_AIR_WEATHER_MULTIPLIER_CAP = 1.5;
+
+/**
+ * Shared staged/outdoor predicate used by the Night pass, storage status,
+ * observation slice and cover tools. A lot is outdoors when it has no
+ * compatible bushel structure (oilseed pounds bridge to bushel bins).
+ */
+export function lotIsStagedOutdoor(
+  lot: Pick<InventoryLotState, 'storageStructureId' | 'unit' | 'productId'>,
+  structures: readonly {
+    readonly id: string;
+    readonly capacityUnit: string;
+  }[],
+): boolean {
+  if (lot.storageStructureId === undefined) return true;
+  const structure = structures.find(
+    (candidate) => candidate.id === lot.storageStructureId,
+  );
+  if (structure === undefined) return true;
+  if (structure.capacityUnit === lot.unit) return false;
+  return !(isOilseedWeightLot(lot) && structure.capacityUnit === 'bu');
+}
+
+/** True when the lot is a grain or oilseed pile eligible for outdoor staging. */
+export function isStagedGrainLot(
+  lot: Pick<
+    InventoryLotState,
+    'unit' | 'productId' | 'storageQuality'
+  >,
+): boolean {
+  return (
+    lot.unit === 'bu' ||
+    isOilseedWeightLot(lot) ||
+    lot.storageQuality?.handlingClass === 'grain' ||
+    lot.storageQuality?.handlingClass === 'oilseed'
+  );
+}
+
+/** Stamps a fresh staging record on a harvested grain or oilseed lot. */
+export function withStagedExposureAtHarvest(
+  lot: InventoryLotState,
+  clock: Pick<SimClock, 'yearIndex' | 'day'>,
+): InventoryLotState {
+  if (!isStagedGrainLot(lot) || lot.stagedExposure !== undefined) return lot;
+  return {
+    ...lot,
+    stagedExposure: {
+      sinceYearIndex: clock.yearIndex,
+      sinceDay: clock.day,
+      nightsPriced: 0,
+      covered: false,
+      verminControlled: false,
+    },
+  };
+}
+
+/**
+ * Bounded Night weather factor for open-air grain. Purpose: a dry night is the
+ * neutral 1× baseline, while rain and high humidity make staged grain lose
+ * strictly more; the cap keeps a single storm from dominating the ledger.
+ */
+export function openAirWeatherMultiplier(
+  precipMm: number = 0,
+  relativeHumidityPct: number = 55,
+): number {
+  const rain = Number.isFinite(precipMm) ? Math.max(0, precipMm) : 0;
+  const humidity = Number.isFinite(relativeHumidityPct)
+    ? Math.max(0, relativeHumidityPct)
+    : 55;
+  const uplift =
+    rain * OPEN_AIR_RAIN_LOSS_UPLIFT_PER_MM +
+    Math.max(0, humidity - 70) * OPEN_AIR_HUMIDITY_LOSS_UPLIFT_PER_PCT;
+  return Math.min(
+    OPEN_AIR_WEATHER_MULTIPLIER_CAP,
+    1 + Math.max(0, uplift),
+  );
+}
 
 /** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
 function assertSpoilageMultiplier(value: number, label: string): void {
@@ -701,6 +789,10 @@ export interface GrainNightShrinkInput {
   readonly moistureSpreadPct: number;
   readonly stagedOutdoor: boolean;
   readonly storageSensitive?: boolean;
+  readonly stageState?: StagedExposureState;
+  readonly rainMm?: number;
+  readonly relativeHumidityPct?: number;
+  readonly lossCarryBu?: number;
 }
 
 /**
@@ -710,7 +802,9 @@ export interface GrainNightShrinkInput {
  * day. Owner: drying; Sync: each Night settles at most one day of accumulation,
  * and a lot that only just turned wet is charged the hours it has actually held.
  */
-function wetBinNightHours(lot: InventoryLotState): number {
+function wetBinNightHours(lot: {
+  readonly wetHoldingHours?: number;
+}): number {
   const hours = lot.wetHoldingHours;
   if (typeof hours !== 'number' || !Number.isFinite(hours)) return 1;
   return Math.min(24, Math.max(1, hours));
@@ -725,6 +819,7 @@ function wetBinNightHours(lot: InventoryLotState): number {
 function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
   readonly loss: number;
   readonly mixingShare: number;
+  readonly wetHoursPriced?: number;
 } {
   const mixingShare = binMixingSpoilageShare(input.moistureSpreadPct);
   const mixingLoss = binMixingSpoilageLoss(
@@ -745,51 +840,58 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
       mixingShare,
     };
   }
+  const coverMultiplier = input.stageState?.covered
+    ? 1
+    : OPEN_AIR_UNCOVERED_MULTIPLIER;
+  const verminMultiplier = input.stageState?.verminControlled
+    ? 1
+    : OPEN_AIR_VERMIN_MULTIPLIER;
+  const weatherMultiplier = openAirWeatherMultiplier(
+    input.rainMm,
+    input.relativeHumidityPct,
+  );
   if (input.lot.wetHoldingLimitHours !== undefined) {
+    const wetHours = wetBinNightHours(input.lot);
+    const exactWet =
+      input.lot.quantity *
+      (1 - (1 - WET_BIN_SPOILAGE_RATE_PER_HOUR) ** wetHours) *
+      input.prepMultiplier;
+    const stagedWetUplift = input.stagedOutdoor
+      ? coverMultiplier * verminMultiplier * weatherMultiplier
+      : 1;
     return {
-      loss:
-        wetBinSpoilageBu(
-          input.lot.quantity,
-          wetBinNightHours(input.lot),
-          WET_BIN_SPOILAGE_RATE_PER_HOUR,
-          input.prepMultiplier,
-        ) + mixingLoss,
+      loss: exactWet * stagedWetUplift + mixingLoss,
       mixingShare,
+      wetHoursPriced: wetHours,
     };
   }
   if (input.stagedOutdoor) {
+    const exactOpenAir =
+      input.lot.quantity *
+      (1 - (1 - 0.001)) *
+      input.prepMultiplier *
+      coverMultiplier *
+      verminMultiplier *
+      weatherMultiplier;
     return {
-      loss: openAirExposureLossBu(
-        input.lot.quantity,
-        1,
-        0.001,
-        input.prepMultiplier,
-        OPEN_AIR_UNCOVERED_MULTIPLIER,
-        OPEN_AIR_VERMIN_MULTIPLIER,
-      ),
+      loss: exactOpenAir,
       mixingShare,
     };
   }
   if (input.prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED) {
+    const exactNeglected =
+      input.lot.quantity *
+      (1 - (1 - 0.001)) *
+      input.prepMultiplier;
     return {
-      loss:
-        grainQualityDecayBu(
-          input.lot.quantity,
-          1,
-          0.001,
-          input.prepMultiplier,
-        ) + mixingLoss,
+      loss: exactNeglected + mixingLoss,
       mixingShare,
     };
   }
+  const exactPrepped =
+    input.lot.quantity * (1 - (1 - 0.001)) * input.prepMultiplier;
   return {
-    loss: binSpoilageLossBu(
-      input.lot.quantity,
-      1,
-      0.001,
-      input.prepMultiplier,
-      mixingShare,
-    ),
+    loss: exactPrepped + mixingLoss,
     mixingShare,
   };
 }
@@ -803,6 +905,8 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
 export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
   readonly loss: number;
   readonly mixingShare: number;
+  readonly remainderBu: number;
+  readonly wetHoursPriced?: number;
 } {
   // Pounds-denominated oilseed lots use the same one canonical curve on their
   // bushel-equivalent quantity, then the loss is converted back to pounds.
@@ -812,6 +916,9 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
   if (lbPerBu !== undefined) {
     const normalized = grainNightShrinkLoss({
       ...input,
+      ...(input.lossCarryBu === undefined
+        ? {}
+        : { lossCarryBu: input.lossCarryBu / lbPerBu }),
       lot: {
         ...input.lot,
         unit: 'bu',
@@ -819,17 +926,35 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
       },
     });
     return {
-      loss: Math.round(normalized.loss * lbPerBu),
+      loss: normalized.loss * lbPerBu,
       mixingShare: normalized.mixingShare,
+      remainderBu: normalized.remainderBu * lbPerBu,
+      ...(normalized.wetHoursPriced === undefined
+        ? {}
+        : { wetHoursPriced: normalized.wetHoursPriced }),
     };
   }
   const base = grainNightShrinkLossBase(input);
   const multiplier = input.storageSensitive
     ? STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER
     : 1;
+  const carry =
+    typeof input.lossCarryBu === 'number' && Number.isFinite(input.lossCarryBu)
+      ? input.lossCarryBu
+      : 0;
+  const settled = Math.max(0, base.loss * multiplier + carry);
+  const rounded = Math.min(
+    input.lot.quantity,
+    Math.max(0, Math.round(settled)),
+  );
+  const remainderBu = Math.max(-0.5, Math.min(0.5, settled - rounded));
   return {
-    loss: Math.round(base.loss * multiplier),
+    loss: rounded,
     mixingShare: base.mixingShare,
+    remainderBu,
+    ...(base.wetHoursPriced === undefined
+      ? {}
+      : { wetHoursPriced: base.wetHoursPriced }),
   };
 }
 
@@ -1561,7 +1686,14 @@ export function effectiveGradeForLot(
     ownRisk,
     lot.coStoredMateRiskIndexes ?? [],
   );
-  return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
+  if (risk < SAMPLE_GRADE_MYCOTOXIN_THRESHOLD) return grade;
+  // A sample-grade cap must never upgrade a worse persisted grade (e.g. a
+  // smoke-damaged lot), so the effective grade only downgrades to sample when
+  // the sample haircut is at least the persisted grade's.
+  const persistedDiscount =
+    GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+  const sampleDiscount = GRADE_DISCOUNTS['sample'] ?? DEFAULT_GRADE_DISCOUNT;
+  return sampleDiscount >= persistedDiscount ? 'sample' : grade;
 }
 
 /**
@@ -1800,6 +1932,16 @@ export function withWetHoldingClockAtHarvest(
   return clock === undefined ? lot : { ...lot, ...clock };
 }
 
+/** Optional stored-state context for one grain risk readout. */
+export interface GrainStorageRiskContext {
+  readonly stagedOutdoor?: boolean;
+  readonly stageState?: StagedExposureState;
+  readonly prepMultiplier?: number;
+  readonly rainMm?: number;
+  readonly relativeHumidityPct?: number;
+  readonly lossCarryBu?: number;
+}
+
 /** Publishable pre-sale risk and storage status for one stored lot. */
 export interface GrainStorageRiskReadout {
   readonly lotId: string;
@@ -1809,9 +1951,25 @@ export interface GrainStorageRiskReadout {
   readonly mycotoxinRiskIndex: number;
   readonly siloHeatingRisk: boolean;
   readonly nextDaySpoilagePct: number;
+  readonly stagedOutdoor: boolean;
+  readonly coverState: 'covered' | 'uncovered' | 'in_storage';
+  readonly verminControlState: 'controlled' | 'uncontrolled' | 'in_storage';
+  readonly coverMultiplier: number;
+  readonly verminMultiplier: number;
+  readonly weatherLossMultiplier: number;
+  readonly openAirLossNextNightBu: number;
+  readonly nextNightExposureBu: number;
+  readonly nextNightExposurePct: number;
+  readonly wetHoursPricedLastNight: number;
+  readonly inCart: boolean;
+  readonly nightsStaged?: number;
+  readonly stagedSinceYearIndex?: number;
+  readonly stagedSinceDay?: number;
   readonly storageSensitive?: boolean;
   readonly oilseed?: boolean;
   readonly sampleGradeSuspected: boolean;
+  /** Fusarium/DON risk stamped at harvest; omitted when the lot carries none. */
+  readonly donRiskPct?: number;
   /** Stamped bean heat-damage share; present when the lot carries heat damage. */
   readonly heatDamageShare?: number;
   /** Applicable drying-air ceiling; present on dry-bean lots (35 C). */
@@ -1840,15 +1998,21 @@ export function grainStorageRiskReadout(
     | 'wetHoldingHours'
     | 'wetHoldingLimitHours'
     | 'storageQuality'
+    | 'storageStructureId'
+    | 'stagedExposure'
+    | 'storageLossRemainderBu'
+    | 'lastWetHoursPriced'
   > & {
     readonly productId?: string;
+    readonly unit?: string;
     readonly heatDamageShare?: number;
     readonly donRiskPct?: number | null;
     readonly aerationEquilibriumTargetPct?: number | null;
     readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
   },
-  grainTemperatureC: number = 25,
+  grainTemperatureC: number = PROVISIONAL_GRAIN_TEMPERATURE_C,
   storageSensitive: boolean = false,
+  context: GrainStorageRiskContext = {},
 ): GrainStorageRiskReadout {
   const oilseed = lot.storageQuality?.handlingClass === 'oilseed';
   const moisturePct =
@@ -1878,17 +2042,86 @@ export function grainStorageRiskReadout(
   const heating =
     moisturePct !== null &&
     siloHeatingRisk(moisturePct, grainTemperatureC, hours, oilseed);
-  const nextDayLoss =
-    moisturePct === null
-      ? 0
-      : wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR);
+  // A dry lot carries no wet-holding clock and cannot spoil overnight; every
+  // readout still goes through the same branch selection and multipliers as
+  // the market Night pass, so a staged lot cannot be shown a wet-bin number.
+  const stageState = context.stageState ?? lot.stagedExposure;
+  const inferredGrain =
+    lot.unit === 'bu' ||
+    lot.storageQuality?.handlingClass === 'grain' ||
+    lot.storageQuality?.handlingClass === 'oilseed';
+  const stagedOutdoor =
+    context.stagedOutdoor ??
+    (lot.storageStructureId === undefined && inferredGrain);
+  const coverMultiplier = stageState?.covered
+    ? 1
+    : stagedOutdoor
+      ? OPEN_AIR_UNCOVERED_MULTIPLIER
+      : 1;
+  const verminMultiplier = stageState?.verminControlled
+    ? 1
+    : stagedOutdoor
+      ? OPEN_AIR_VERMIN_MULTIPLIER
+      : 1;
+  const weatherLossMultiplier = stagedOutdoor
+    ? openAirWeatherMultiplier(context.rainMm, context.relativeHumidityPct)
+    : 1;
+  const nextDayShrink =
+    moisturePct === null || lot.quantity <= 0
+      ? undefined
+      : grainNightShrinkLoss({
+          lot: {
+            id: lot.id,
+            productId: lot.productId ?? lot.storageQuality?.cropId ?? '',
+            quantity: lot.quantity,
+            unit: lot.unit ?? 'bu',
+            valueCents: 0,
+            ...(lot.moisturePct === undefined
+              ? {}
+              : { moisturePct: lot.moisturePct }),
+            ...(lot.wetHoldingHours === undefined
+              ? {}
+              : { wetHoldingHours: lot.wetHoldingHours }),
+            ...(lot.wetHoldingLimitHours === undefined
+              ? {}
+              : { wetHoldingLimitHours: lot.wetHoldingLimitHours }),
+            ...(lot.storageStructureId === undefined
+              ? {}
+              : { storageStructureId: lot.storageStructureId }),
+            ...(lot.storageQuality === undefined
+              ? {}
+              : { storageQuality: lot.storageQuality }),
+            ...(lot.stagedExposure === undefined
+              ? {}
+              : { stagedExposure: lot.stagedExposure }),
+            ...(lot.storageLossRemainderBu === undefined
+              ? {}
+              : { storageLossRemainderBu: lot.storageLossRemainderBu }),
+            ...(lot.lastWetHoursPriced === undefined
+              ? {}
+              : { lastWetHoursPriced: lot.lastWetHoursPriced }),
+          },
+          prepMultiplier: context.prepMultiplier ?? 1,
+          moistureSpreadPct: 0,
+          stagedOutdoor,
+          storageSensitive,
+          ...(stageState === undefined ? {} : { stageState }),
+          ...(context.rainMm === undefined ? {} : { rainMm: context.rainMm }),
+          ...(context.relativeHumidityPct === undefined
+            ? {}
+            : { relativeHumidityPct: context.relativeHumidityPct }),
+          lossCarryBu:
+            context.lossCarryBu ?? lot.storageLossRemainderBu ?? 0,
+        });
+  const nextDayLoss = nextDayShrink?.loss ?? 0;
   const nextDaySpoilagePct =
     lot.quantity > 0
-      ? Math.round(
-          (nextDayLoss / lot.quantity) *
-            (storageSensitive ? STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER : 1) *
-            1000,
-        ) / 10
+      ? Math.round((nextDayLoss / lot.quantity) * 1000) / 10
+      : 0;
+  const nextNightExposureBu = stagedOutdoor ? nextDayLoss : 0;
+  const nextNightExposurePct =
+    lot.quantity > 0
+      ? Math.round((nextNightExposureBu / lot.quantity) * 1000) / 10
       : 0;
   const status =
     moisturePct === null
@@ -1915,9 +2148,38 @@ export function grainStorageRiskReadout(
     mycotoxinRiskIndex: riskIndex,
     siloHeatingRisk: heating,
     nextDaySpoilagePct,
+    stagedOutdoor,
+    coverState: !stagedOutdoor
+      ? 'in_storage'
+      : stageState?.covered
+        ? 'covered'
+        : 'uncovered',
+    verminControlState: !stagedOutdoor
+      ? 'in_storage'
+      : stageState?.verminControlled
+        ? 'controlled'
+        : 'uncontrolled',
+    coverMultiplier,
+    verminMultiplier,
+    weatherLossMultiplier,
+    openAirLossNextNightBu: nextNightExposureBu,
+    nextNightExposureBu,
+    nextNightExposurePct,
+    wetHoursPricedLastNight: lot.lastWetHoursPriced ?? 0,
+    inCart: stageState?.inCart === true,
+    ...(stageState === undefined
+      ? {}
+      : {
+          nightsStaged: stageState.nightsPriced,
+          stagedSinceYearIndex: stageState.sinceYearIndex,
+          stagedSinceDay: stageState.sinceDay,
+        }),
     ...(storageSensitive ? { storageSensitive: true as const } : {}),
     ...(oilseed ? { oilseed: true as const } : {}),
     sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+    ...(typeof lot.donRiskPct === 'number'
+      ? { donRiskPct: lot.donRiskPct }
+      : {}),
     ...(stampedHeatShare === undefined
       ? {}
       : { heatDamageShare: stampedHeatShare }),
@@ -1929,7 +2191,7 @@ export function grainStorageRiskReadout(
 /** Pre-sale risk/status for every inventory lot, keyed by lot id order. */
 export function preSaleStorageRiskView(
   inventory: readonly InventoryLotState[],
-  grainTemperatureC: number = 25,
+  grainTemperatureC: number = PROVISIONAL_GRAIN_TEMPERATURE_C,
   isStorageSensitive?: (cropId: string) => boolean,
 ): readonly GrainStorageRiskReadout[] {
   return inventory.map((lot) =>
@@ -1939,6 +2201,60 @@ export function preSaleStorageRiskView(
       isStorageSensitive?.(lot.productId) ?? false,
     ),
   );
+}
+
+/** Persisted aeration stamp projected identically by observation and storage. */
+export interface AerationStampReadout {
+  readonly aerationEquilibriumTargetPct?: number;
+  readonly aerationAirTemperatureC?: number;
+  readonly aerationRelativeHumidityPct?: number;
+  readonly aerationAirEquilibriumPct?: number;
+  readonly aerationFanHoursUsedToday?: number;
+}
+
+/**
+ * Aeration stamp fields for one lot. Purpose: the observation slice and the
+ * focused `get_storage_status` readout must publish the same air the lot was
+ * last aerated with and the day-scoped fan hours used. Owner: drying; Sync:
+ * `grainStorageView` and `get_storage_status` both spread this result.
+ */
+export function aerationStampView(
+  lot: InventoryLotState,
+  clock: { readonly day: number; readonly yearIndex: number },
+): AerationStampReadout {
+  const target = (lot as { readonly aerationEquilibriumTargetPct?: number })
+    .aerationEquilibriumTargetPct;
+  const air = lot.lastAerationAir;
+  let airEquilibriumPct: number | undefined;
+  if (air !== undefined) {
+    try {
+      airEquilibriumPct =
+        Math.round(
+          aerationEquilibriumMoisturePct(
+            air.airTemperatureC,
+            air.relativeHumidityPct,
+          ) * 10,
+        ) / 10;
+    } catch {
+      airEquilibriumPct = undefined;
+    }
+  }
+  return {
+    ...(target === undefined ? {} : { aerationEquilibriumTargetPct: target }),
+    ...(air === undefined
+      ? {}
+      : {
+          aerationAirTemperatureC: air.airTemperatureC,
+          aerationRelativeHumidityPct: air.relativeHumidityPct,
+          ...(airEquilibriumPct === undefined
+            ? {}
+            : { aerationAirEquilibriumPct: airEquilibriumPct }),
+        }),
+    ...(lot.aerationFanHoursDay === clock.day &&
+    lot.aerationFanHoursYearIndex === clock.yearIndex
+      ? { aerationFanHoursUsedToday: lot.aerationFanHoursOnDay ?? 0 }
+      : {}),
+  };
 }
 
 // @lat: [[environmental-systems#Environmental systems#Worker safety]]
@@ -2027,7 +2343,9 @@ export function effectiveDryingAirTempC(
  * validated authority a `manage_storage action=set_drying_temp` writer must call:
  * it refuses a non-finite/out-of-band request, caps the value at the crop ceiling
  * (`maxDryingAirTempCForCrop`), and persists the provisional dryer profile when
- * the opening farm has no dryer asset. Owner: engine/drying.ts. Sync: the written value is consumed by
+ * the opening farm has no dryer asset. An explicit `allowOverCeiling` opt-in lets a
+ * caller persist a hotter setpoint up to 120 C so the engine's heat-damage dockage
+ * is reachable in play; the chosen setpoint sets `overCeiling`. Owner: engine/drying.ts. Sync: the written value is consumed by
  * `effectiveDryingAirTempC` and reported as `dryingTempSource:
  * 'persisted_dryer_state'` by the dry-batch tools.
  */
@@ -2035,12 +2353,15 @@ export function setDryingAirTempC(
   state: FarmState,
   cropId: string,
   requestedTempC: number,
+  options?: { readonly allowOverCeiling?: boolean },
 ): {
   readonly state: FarmState;
   readonly airTemperatureC: number;
   readonly maxDryingAirTempC: number;
   readonly capped: boolean;
   readonly created: boolean;
+  readonly overCeiling: boolean;
+  readonly predictedHeatDamageShare: number;
 } {
   if (
     !Number.isFinite(requestedTempC) ||
@@ -2052,7 +2373,11 @@ export function setDryingAirTempC(
     );
   }
   const maxDryingAirTempC = maxDryingAirTempCForCrop(cropId);
-  const airTemperatureC = Math.min(maxDryingAirTempC, requestedTempC);
+  const allowOverCeiling = options?.allowOverCeiling === true;
+  const airTemperatureC = allowOverCeiling
+    ? requestedTempC
+    : Math.min(maxDryingAirTempC, requestedTempC);
+  const overCeiling = airTemperatureC > maxDryingAirTempC;
   const dryer = state.dryer;
   // An opening farm has no dryer asset; persist the provisional profile rather
   // than leaving the setpoint unwritable (the exact AHA-01 dead end). Additive:
@@ -2066,12 +2391,23 @@ export function setDryingAirTempC(
   return {
     state: {
       ...state,
-      dryer: { ...baseDryer, airTemperatureC },
+      dryer: {
+        ...baseDryer,
+        airTemperatureC,
+        overCeiling,
+      },
     },
     airTemperatureC,
     maxDryingAirTempC,
-    capped: requestedTempC > maxDryingAirTempC,
+    capped: airTemperatureC < requestedTempC,
     created: dryer === undefined,
+    overCeiling,
+    // Predicted dockage for a wet 22% lot over a representative 6 h batch, so
+    // the agent sees the heat cost of the setpoint before running a batch.
+    predictedHeatDamageShare: cropHeatDamageShare(
+      { dryingTempC: airTemperatureC, moisturePct: 22, exposureHours: 6 },
+      cropId,
+    ),
   };
 }
 
@@ -2292,6 +2628,11 @@ export interface AerateGrainInput {
   readonly relativeHumidityPct?: number;
   /** Retained for call compatibility only; a grain reading is never caller-supplied. */
   readonly grainTemperatureC?: number;
+  /**
+   * Explicit opt-in to run a fan even when the day's air equilibrium is wetter
+   * than the lot. Without it, a rewetting run is refused before any fan spend.
+   */
+  readonly force?: boolean;
 }
 
 /**
@@ -2483,6 +2824,14 @@ export function aerateGrainLot(
   // than the lot, running the fan would rewet the grain instead of drying it:
   // the moisture is held and the risk is disclosed rather than applied.
   const rewettingRisk = equilibriumMoisturePct > lot.moisturePct;
+  if (rewettingRisk && input.force !== true) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason:
+        'aeration air is wetter than the lot; wait for drier air or pass force: true',
+    };
+  }
   const moisturePct = rewettingRisk
     ? lot.moisturePct
     : Math.round(

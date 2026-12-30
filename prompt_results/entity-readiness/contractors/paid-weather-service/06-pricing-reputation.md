@@ -1,33 +1,43 @@
-# Stage 6 - Pricing and reputation
+# Pricing and reputation
 
-**Gate (Effective):** the 2,000¢ fee is fixed and not caller-adjustable; accuracy 0.82 / bias 0.01 and free alternatives 0.78 / 0.55 shape quality; the fidelity chain is computed from state; no standing band mints a free subscription or bypasses the fee.
+## Scope
+
+Verify the 2,000¢ fee is fixed and not caller-adjustable, that accuracy 0.82 /
+bias 0.01 and the free alternatives' 0.78 / 0.55 shape quality, and that the
+multiplier chain `sensorMultiplier × subscriptionMultiplier ×
+adviceQualityMultiplier × adjustedRiskRate` is computed from state. Check no
+standing band can mint a free subscription or bypass the fee.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Fee fixed by catalog | `visitCostCents = advisedVisitCostCents(source.id, source.costCents, ...)`; `source.costCents` comes from `PUBLISHED_ADVICE_SOURCES`, and the closed schema has no cost argument (`src/farmbench/tools/registry/info-advice.ts:446-451`, `:247-271`) | source-verified |
-| Coverage-based waiver only | `advisedVisitCostCents` returns 0 only when an active subscription's `coveredSourceIds` includes the source (`src/farmbench/engine/info-subscriptions.ts:175-186`) | source-verified |
-| Multiplier chain from state | `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1, knowledgeFlags)`, clamped to `[0.15,1]` (`info-advice.ts:545-569`); constituent helpers all read `state.extendedSystems.infoNetwork` or published catalog tables | source-verified |
-| Published quality numbers | `adviceBiasScore = clamp(accuracy-bias)`, `adviceConflictDiscount = 0.9` only for sellers, `adviceQualityMultiplier = clamp(biasScore × conflict)` (`src/farmbench/engine/info-network.ts:470-498`); paid source is non-conflicted so 0.81 | source-verified |
-| Knowledge flags reduce fidelity, not field risk | `adjustedRiskRate` applies `KNOWLEDGE_FLAG_REDUCTION` to a rate, documented "its live consumer is advice fidelity only" and `appliesTo: 'advice-fidelity'` (`info-network.ts:635-656`, `:659-687`) | source-verified |
-| Sensor/subscription fidelity is state-derived | `weatherSensorMultiplier(info.sensors, current)` and `adviceSubscriptionMultiplier(info.subscriptionRecords, source.kind, current, source.id)` (`info-advice.ts:545-556`; `info-subscriptions.ts:256-295`) | source-verified |
-| No standing-based waiver | `standingRating`/`advisorAdvice` are computed for display only (`info-advice.ts:379-388`, `:734-735`); no `adjustReputation`/`reputationBand` call in the advice or subscribe handlers | source-verified |
-| Subscription fee not caller-set | `subscribe` rejects caller `noiseMultiplier` and derives `offer.costCents` from `subscriptionDefinition` (`src/farmbench/tools/registry/info-economy.ts:477-508`) | source-verified |
+| Gate | Public surface / source symbol | Verified behaviour | Evidence class |
+|---|---|---|---|
+| Fixed fee | `PUBLISHED_ADVICE_SOURCES` `costCents: 2000` | `visitCostCents = advisedVisitCostCents(source.id, source.costCents, subscriptionRecords, current)`; no caller argument can change it | source-verified |
+| Schema rejects price | `get_advice` `inputSchema` (`additionalProperties: false`) | no fee/cost key is declared; a caller price is a validation error | source-verified |
+| Waiver authority | `info-subscriptions.ts#advisedVisitCostCents` | only an active `weather_premium` subscription covering `paid_weather_service` makes the fee 0 (costs 18,000¢ for 365 days) | source-verified |
+| Subscription cost/waiver fixed | `SUBSCRIPTION_CATALOG` | `weather_premium` 18,000¢, `noiseMultiplier 0.6`, `coveredSourceIds: ['paid_weather_service']`; `subscribe` rejects a caller `noiseMultiplier`/`noise_multiplier` with `VALIDATION_ERROR` | source-verified |
+| Paid quality | `info-network.ts#adviceQualityMultiplier` | `adviceBiasScore(0.82, 0.01) = 0.81`, conflict 1 → `0.81` | source-verified |
+| Free quality | same | `extension_bulletin` → `0.76`; `neighbour_coffee` → `0.47` | source-verified |
+| Multiplier chain | `info-advice.ts` `get_advice` | `Math.max(0.15, Math.min(1, sensorMultiplier * subscriptionMultiplier * adviceQualityMultiplier(source.id) * adjustedRiskRate(1, knowledgeFlags)))` | source-verified |
+| Sensor multiplier | `info-sensors.ts#weatherSensorMultiplier` | `farm_weather_station` (noise 0.5) active → 0.5, floored at 0.15 | source-verified |
+| Subscription multiplier | `info-subscriptions.ts#adviceSubscriptionMultiplier` | covered source only; `weather_premium` 0.6; uncovered source keeps 1 | source-verified |
+| Knowledge-flag term | `info-network.ts#adjustedRiskRate` | multiplies `1 - reduction` for each held flag; no flag → 1 | source-verified |
+| No standing bypass | full `get_advice` / `subscribe` handlers | neither reads or writes standing; there is no standing-based fee waiver | source-verified |
+| Fee posts once | `get_advice` → `postLedgerEntry('Advice visit: ...')` | single balanced debit `professional_fees` / credit `cash`, only after all rejection checks | source-verified |
 
-## Trace
+## Analysis
 
-- **Public tool/action and exact schema:** `get_advice` result publishes `costCents`, `publishedCostCents`, `subscriptionWaiver`, `accuracy`, `bias`, `conflictOfInterest`, `observationFidelity`, `marketSensorMultiplier`, `standingEffect: 'none'` (`info-advice.ts:736-773`).
-- **Registration/availability predicate:** as stage 1.
-- **Handler:** `infoAdviceToolEntries[0].invoke`; `subscribe` in `infoEconomyToolEntries`.
-- **Engine mutation:** ledger 2,000¢; no standing/reputation field written by either handler.
-- **Scheduler/Night caller:** `advanceAdviceNight` for fidelity-derived signal delivery at Night.
-- **Persisted state and invariants:** `assertSubscriptions` bounds catalog ids, unique records, cost and noise multiplier (`lat.md/invariants.md:29`, committed-artifact); `assertSensingMarketingWaterState` bounds `infoNetwork.subscriptions` (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts:583-595`).
-- **Observation/alert:** `adviceSources`, `knowledgeFlags`, `coveredSourceIds` with `enablingTool: subscribe` (`observe.ts:4145-4157`).
-- **Ledger/NAV settlement:** `professional_fees` expense reduces NAV once; standing-neutral.
-- **Exact source symbols:** `advisedVisitCostCents`, `adviceQualityMultiplier`, `adviceBiasScore`, `adviceConflictDiscount`, `adjustedRiskRate`, `weatherSensorMultiplier`, `adviceSubscriptionMultiplier`, `standingRating`.
-- **Evidence class:** source-verified.
+- The 2,000¢ fee is a constant row in the published table and is read from the
+  row; the schema and dispatcher do not admit a price override.
+- The only zero-cost path is an active, prepaid, source-covering subscription,
+  and the subscription is fixed at the catalog price. A standing band does not
+  enter either calculation.
+- The chain is fully state-derived and clamps at 0.15, so a stack of hardware
+  and subscriptions never narrows error to zero.
 
-## Assessment
+## Outcome
 
-**Pass.** Pricing is catalog-owned, the fidelity chain is fully state-derived, the free-source quality numbers are distinct, and no standing band or caller argument can waive the fee. Note the fidelity chain changes the information band and storm observation, not the frost decision variable (PW-H1).
+**Pass** — pricing is fixed and the multiplier chain is computed from state.
+
+Evidence class: `source-verified`. Runtime path not re-probed.
+

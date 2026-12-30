@@ -1,32 +1,46 @@
-# Stage 1 — Identity, role and reachability
+# Identity, role and reachability.
 
-**Question:** Is `machine_operator` a distinct production specialty (minSkill 0.6, "Field and harvest machinery"), loadable/provider-visible, hireable/assignable through `manage_workforce`, backed by a unique `WorkerState` with a specialty on the worker seam, gated by `workerAvailable`, with no alias collapse, and reachable in the opening state without caller-forged qualifications?
+## Scope
+
+Verify `WORKER_SPECIALTIES.machine_operator` is a distinct production specialty with `minSkill = 0.6` and description "Field and harvest machinery", that it is loadable and provider-visible, and that `manage_workforce` can hire or assign it. Check that the worker is a `WorkerState` with a unique ID and a specialty recorded on the worker seam (`WorkerSeamState`), that `workerAvailable` gates it, and that no alias collapses machine_operator into a generic field worker, a spray hand or a contractor. Confirm the role is reachable in the opening state without caller-forged qualifications or hidden prerequisites.
 
 ## Evidence matrix
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Specialty definition | `engine/workforce.ts#WORKER_SPECIALTIES` (39–46) — `machine_operator: { label: 'Field and harvest machinery', minSkill: 0.6 }` | source-verified |
-| Closed vocabulary / no alias | `#isWorkerSpecialtyId` uses `Object.hasOwn`; five keys, no synonym for machine_operator | source-verified |
-| `manage_workforce` can hire/assign | `tools/registry/workforce.ts#workforceToolEntries` cases `hire` and `specialty`; description explicitly names `machine_operator`; `hire` reuses `labor.ts#hire_worker` then `setWorkerSpecialty` | source-verified |
-| Worker identity | `engine/labor.ts#WorkerState` (80–131) has unique `id`, `role`, `skill`, `employed`; `hire_worker` allocates `W-<seq>` and rejects duplicates (`tools/registry/labor.ts:622–641`) | source-verified |
-| Specialty on worker seam, not WorkerState | `engine/state/foundation-seams.ts#WorkerSeamState` (374+); `workforce.ts#setWorkerSpecialty` writes seam via `upsertWorkerSeam`; `WorkerState` has no `specialty` field | source-verified (MO-03) |
-| Role-free specialty | `setWorkerSpecialty` checks employed + skill floor only, never `worker.role` | source-verified (MO-03) |
-| Availability gate | `labor.ts#workerAvailable` (499): employed, no injury/illness/timeOff, fatigue < 90, `hours <= shiftHours*1.5` | source-verified |
-| Opening-state reachability | `manage_workforce` phase M/A/E with no `available`/`prerequisite`; no hidden certification for this role (`operatorQualifiedForOperation` cert gates only for spray/haul) | source-verified |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `tools/registry/workforce.ts#manage_workforce` (domain labor, phase M/A/E) | source-verified | Pass |
+| Exposed | `tools/registry/labor.ts#hire_worker` (`available: externalLaborAllowed`) | source-verified | Pass |
+| Exposed | `engine/workforce.ts#WORKER_SPECIALTIES` (`machine_operator` minSkill 0.6, label "Field and harvest machinery") | source-verified | Pass (label, not `description`) |
+| Reachable | `state.runConfig.allowExternalLabor !== false` opening default; no hidden prerequisite on labor tools | source-verified | Pass |
+| Executed | `workforce.ts#setWorkerSpecialty` (enforces skill ≥ 0.6), `labour-management.ts#hireWorker`, `task-assignments.ts#upsertWorkerSeam` | source-verified | Pass |
+| Effective | `scheduler/index.ts#operatorQualifiedForOperation` reads `workerSeams[].specialty` | source-verified | Pass |
+| Observable | `manage_workforce action=status`, `get_worker_performance` | source-verified | Pass |
+| Settled | `invariants.ts#assertStateInvariants` (unique worker ids), `invariants-foundation.ts#assertWorkerSeams` | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `manage_workforce { action:'hire'|'specialty', specialty:'machine_operator', workerId, role:'operator' }`; `hire_worker { role:'operator', skill }`; keys admitted by `input-schema-fallbacks.json#tools.manage_workforce`.
-- **Registration / availability:** one `workforceToolEntries` entry at order 98.1; `TOOL_BY_NAME` duplicate guard; `providerVisibleTools` admits it.
-- **Handler:** `workforce.ts#workforceToolEntries.invoke` → `setWorkerSpecialty`.
-- **Engine mutation:** `upsertWorkerSeam` writes `workerSeams[].specialty`; hire writes `labour.workers[]` and a `labor`/`cash` ledger pair.
-- **Scheduler/Night caller:** none writes the specialty; `operatorQualifiedForOperation` reads the seam; Night `advanceStandingDuties` reads role/skill through `careTaskBlocker`.
-- **Persisted state/invariants:** `assertWorkerSeamsState` in `state/invariants-foundation.ts` validates seam ids/ranges; `assertStateInvariants` runs each tick.
-- **Observation/alert:** `observe.ts#CrewReadinessObservation.specialty`/`qualifiedOperations`; enabling hint `manage_workforce action=specialty` used by field-work and livestock tools.
-- **Ledger/NAV:** hire cost once; specialty assignment cost 0.
-- **Exact source symbols:** `WORKER_SPECIALTIES`, `setWorkerSpecialty`, `WorkerState`, `WorkerSeamState`, `workerAvailable`, `workforceToolEntries`, `hireWorker`.
+- Public tool: `hire_worker` / `manage_workforce action=hire`; schema admits
+  `role`, `skill`, `hourlyWageCents`, `shiftHours`, and `manage_workforce` adds
+  `specialty`.
+- Handler: `registry/labor.ts` → `hireWorker`; `manage_workforce` re-runs it and
+  then `setWorkerSpecialty` (rolls back on rejection).
+- Mutation: `state.labour.workers` gains a `WorkerState` with a unique `W-<n>`
+  id; `state.workerSeams` gains a `WorkerSeamState` with `specialty`.
+- Gate: `operatorQualifiedForOperation` requires the mapped specialty and
+  `worker.skill >= WORKER_SPECIALTIES.machine_operator.minSkill (0.6)`.
+- Observation: `manage_workforce action=status` publishes specialty and min
+  skill floor.
+- Persistence: specialty lives on `WorkerSeamState`, not `WorkerState` (F-05).
 
-## Assessment
+## Outcome
 
-**Partial.** Identity, floor, label, visibility, hireability and availability are all present and source-verified. The role is not persisted on `WorkerState` and any role with skill ≥ 0.6 can hold it (MO-03); the hire+specialty composition can also partially commit (MO-08). No alias collapses it into a generic field hand or spray hand.
+**Functional (source-verified).** The role is a distinct production specialty
+and is reachable from the opening state, but the specialty is seam-only and the
+definition carries `label` rather than `description` (F-05). It is not collapsed
+into a spray hand or contractor by any alias.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: functional

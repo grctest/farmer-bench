@@ -1,26 +1,176 @@
-# Findings and fixes — dry_bean
+# Findings and fixes — dry bean
 
-Ranking: **Critical** (core-loop blocker / state corruption / harness crash / money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
+Derived from current source on 2026-12-29. Evidence class `source-verified` only; no
+fixed-seed runtime probe was executed (see [verification.md](verification.md)).
 
-No Critical or Medium findings are open. One High and three Low findings are open.
+Ranking: **Critical** (core-loop blocker / state corruption / money mint), **High**
+(advertised capability dead), **Medium** (partial mechanic / hidden state / friction),
+**Low** (local schema/document/helper drift).
 
-## Open findings (severity ranked)
+---
 
-| ID | Severity | Finding (source-verified) | Exact file/symbol fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| DB-05 | **High** | `get_crop_guide` publishes `cropGuide.maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C` = **60 °C for every crop, including `dry_bean`**, while the engine enforces `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` = **35 °C** via `#maxDryingAirTempCForCrop` / `#cropHeatDamageShare`. The machine-readable field an agent plans against is wrong; a 50 °C dry-bean batch silently splits the seed coat and is docked. A contradictory prose note ("Keep drying air below 35 C") is present only in `catalog.handlingProfile.handling_notes`. | `src/farmbench/tools/registry/observability.ts:1839` — import `maxDryingAirTempCForCrop` from `engine/drying.ts` (alongside `MAX_DRYING_AIR_TEMP_C`) and replace `maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C` with `maxDryingAirTempC: maxDryingAirTempCForCrop(catalogCrop.id)`. No engine change needed. | `get_crop_guide('dry_bean').cropGuide.maxDryingAirTempC === 35`; a lot dried at 34 °C has no `heatDamageApplied`, one dried at 36 °C does, and its settled price is lower. Non-bean guide still returns 60. | Guide still returns 60 for dry bean, or the fix reverts to the generic constant while `cropHeatDamageShare` keeps using 35 — the mismatch reopens. |
-| DB-01 | Low | Catalog provenance for calendar/GDD/seeding/economics is `estimate`/`low`, and yield is `usda_nass`/`low`, yet `get_crop_guide` publishes the 2,000 lb/ac × 35¢ band as `advisoryEconomics` without a confidence flag on the numbers themselves. | `src/farmbench/catalog/data/crops/dry_bean.json#provenance` and `src/farmbench/tools/registry/observability.ts:1748` — add `basis: 'estimate; provenance low'` to `specialtyCropEconomicsBand` output (the surrounding `basis` string at line 1755 already says "catalog estimate"). Consumer fix only; do not edit the catalog values. | Guide shows `basis: 'catalog estimate; ... provenance low'` with the band; downstream reads treat it as advisory. | Band is consumed as a calibrated profitability figure or provenance confidence disappears from the response. |
-| DB-06 | Low | The prompt-named `src/farmbench/engine/harvest.ts#moistureDiscountCents` is a **preview-only** per-point estimate (its only call site is `harvest.ts:1028`, a projection); actual cash moisture/splits/FM dockage for dry beans is applied by `crop-quality.ts#dryBeanDockCentsPerLb` through `market-sale-paths.ts#settledLotPriceCents:665–680`. The effect is real, but the named helper is not the settlement authority. | `src/farmbench/engine/harvest.ts#moistureDiscountCents` docstring — state explicitly "preview only; cash dockage is `dryBeanDockCentsPerLb` via `settledLotPriceCents`" (the matching disclosure already exists at `observability.ts:1971` for barley). Optional: have the preview call `dryBeanDockCentsPerLb` for dry_bean so the forecast equals the charged dock. | Preview and charged dock agree for a 19% bean lot; the guide note names the settlement authority. | A reader treats `moistureDiscountCents` as the charged amount, or the preview diverges from `dryBeanDockCentsPerLb`. |
-| DB-07 | Low | Within the same `get_crop_guide` response, `window.finalPlantingDay` is emitted **only when `catalogCrop.id === 'sorghum'`** (`observability.ts:1714–1716`), while the day-170 deadline is correctly emitted generically in `cropGuide.finalPlantingDay` (`:1828`). A caller reading `data.window` for dry bean sees no deadline — an internal schema inconsistency, not a missing capability. | `src/farmbench/tools/registry/observability.ts:1714–1716` — drop the `catalogCrop.id === 'sorghum'` guard and publish `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` for every catalog crop (as `:1828` already does). | Both `data.window.finalPlantingDay` and `data.cropGuide.finalPlantingDay` equal 170 for dry_bean. | Only sorghum carries the field in `window`, reintroducing the two-object drift. |
+## F-01 — Critical — Dry-bean `lb` lots bypass the Night grain-storage consequence pipeline
 
-## Resolved since prior audit
+**Evidence (source-verified):**
 
-These were open/leading in earlier reports or in the prompt's "Remaining caveat"; current source disproves them. **Do not re-report as open.**
+- `src/farmbench/engine/market-system.ts` (Night shrink map):
+  `const grainLot = lot.unit === 'bu'; const oilseedLot = isOilseedWeightLot(lot);`
+  then `if (!grainLot && !oilseedLot) return lot;` — before `grainNightShrinkLoss`,
+  `binMixingSpoilageShare`, `siloHeatingRisk` / `siloHeatingLossBu`, and the wet-bin
+  heating notice.
+- `src/farmbench/engine/crop-quality.ts#isOilseedWeightLot` → `#oilseedLbPerBushel`
+  filters `handling_class === 'oilseed'`. The dry-bean grain profile is
+  `handling_class: "grain"` (`src/farmbench/catalog/data/grain-handling.json`), so
+  `isOilseedWeightLot` is false even though the lot unit is `lb`.
+- `market-system.ts#ageStoredGrainGradesNight` returns early unless `lot.unit === 'bu'`,
+  so dry-bean storage grade aging (`grainGradeAfterStorageDays`, the
+  `isStorageSensitiveCrop` branch) never runs.
+- `crop-quality.ts#advanceStoredCropQuality` only ages lots carrying `storageQuality.storability`;
+  `crop-completion-harvest.ts` sets that only for `barley` (and root crops), so the
+  agronomy Night sweep leaves dry beans unchanged too.
+- Net effect: a wet/hot, `storage_sensitive` dry-bean lot never loses bushels, never
+  heats, never suffers mixing spoilage and never regrades in storage. The 35 °C drying
+  ceiling and the wet-holding clock are wired, but the spoilage consequence is dead.
 
-- **Prior DB-02 (Medium): 0.875 final-stand fraction did not reach dry-bean yield.** RESOLVED — `src/farmbench/engine/crop-completion.ts:1025–1026` now computes `finalStandFraction = crop.planting.typical_final_stand_fraction ?? 1` and includes it in `yieldPopulationFactor` for *every* crop; dry_bean's 0.875 is in `dry_bean.json:39`. The canola-only `canolaTargetPlantsPerAcre` block at `:1047–1050` is a separate crusting/replant-emergence baseline, not the yield haircut. The prompt's closing caveat is stale relative to current source.
-- **Prior DB-04 (Low): Sclerotinia pressure modelled but NAV consequence unmeasured.** RESOLVED — `src/farmbench/engine/crop-completion-harvest.ts:295–351` computes `diseaseFactor`/`diseaseGrade` from `sclerotiniaDiseasePressure` and the `CROP_SPRAY_WINDOWS.dry_bean` fungicide window; both feed the lot's realised yield and grade, hence its `valueCents` and NAV.
-- **Advisory-only water-stress helper (prompt §"Current implementation notes").** RESOLVED — `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` is called from `observe-alerts.ts`, `observe-views.ts` and `tools/registry/observability.ts`; live settlement uses `WATER_STRESS_KY` / `etDeficitYieldFactor`. `waterStressFactor` remains a labelled advisory alias (`validity/authority-map.ts:137–141`), not an open gap.
-- **Caller-controlled sale pricing.** RESOLVED — `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` takes its market quote from the engine (`marketPriceCentsPerUnit: unitPrice` in `markets-tool-sell-spot.ts:669`), and caller grade labels cannot clear `cropQualityRefusal`.
-- **`MULCH_BONUS_CROPS` / grain-handling profile.** RESOLVED — `timing-curves.ts#mulchBonusCrops` is consumed at harvest; `predictedHarvestMoistureFor` resolves the dry-bean profile rather than a missing-profile default.
-- **Cross-year/crop-scoped harvest-window gate; dry-bean rotation pathogen grouping.** RESOLVED — `src/farmbench/tools/registry-work-order-harvest.ts` and `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` respectively.
-- **Prior DB-03 (Low): no fixed-seed dry-bean economics lane.** Not re-reported as an open defect: this is an *absence of runtime evidence*, not a source defect. Recorded as **not verifiable** in stage 13; no run was performed (tests/dispatcher probes forbidden).
+**Fix (exact):**
+
+- Introduce one shared predicate, e.g. `isGrainWeightLot(lot)` in
+  `src/farmbench/engine/crop-quality.ts`, true for `unit === 'lb'` when the crop's
+  grain-handling profile has a `test_weight_lb_per_bu` (any `grain` or `oilseed`
+  handling class), and use it in place of `isOilseedWeightLot` in
+  `market-system.ts` (`grainLot || oilseedLot`), `ageStoredGrainGradesNight`,
+  `drying.ts#grainStorageRiskReadout`, and `harvest.ts#assertLotSaleable`'s weight-lot
+  conversion. Alternatively, normalize dry-bean to `bu` at lot mint time on the 60 lb/bu
+  basis so the existing `bu` pipeline applies (but then update `base_price`/dock units).
+- Keep `isOilseedWeightLot` for genuinely oilseed-specific logic; do not widen its
+  meaning silently.
+
+**Regression scenarios:**
+
+- Positive: harvest a 20 %-moisture dry-bean lot, bin it, run Night twice; assert
+  `quantity` decreases, a storage/heating loss is posted and `grade` ages.
+- Negative: a dry 12 %-moisture dry-bean lot in a prepped, baited bin must lose nothing
+  beyond the residual shrink threshold, and a non-`storage_sensitive` crop's night
+  loss must be unchanged.
+
+---
+
+## F-02 — High — BIN_FULL storage capacity is not checked for dry-bean harvests
+
+**Evidence (source-verified):** `src/farmbench/engine/crop-completion-harvest.ts` computes
+`expectedLotBushels = stand.yieldUnit === 'bu' ? … : oilseedBushelWeight === undefined ? null : …`.
+`oilseedLbPerBushel('dry_bean')` is undefined (grain class), so the BIN_FULL gate is
+skipped and a dry-bean harvest mints into inventory with no storage-capacity check.
+
+**Fix:** derive the pound→bushel weight for dry beans from the catalog test weight
+(60 lb/bu) and reuse it in `expectedLotBushels`; share the predicate with F-01.
+
+**Regression scenarios:**
+
+- Positive: harvest a dry-bean crop when all bushel bins are full → order requeues
+  (`BIN_FULL`) with the stand and ledger untouched.
+- Negative: with a bin of sufficient capacity, the same harvest completes normally and
+  is not spuriously blocked.
+
+---
+
+## F-03 — Medium — Dry-bean split / foreign-material grading has no producer
+
+**Evidence (source-verified):** `crop-quality.ts#dryBeanDockCentsPerLb` and
+`#cropQualityRefusal` read `lot.splitsPct` / `lot.foreignMaterialPct`, and
+`market-sale-paths.ts#lotQualityPricingInputs` forwards them, but no code under
+`src/farmbench` ever assigns `splitsPct` or `foreignMaterialPct` to a lot. The
+`DRY_BEAN_REFUSAL_SPLITS_PCT` (10) and `DRY_BEAN_REFUSAL_FM_PCT` (6) refusals and the
+split/FM docks can never fire.
+
+**Fix:** in `crop-completion-harvest.ts` (dry-bean branch), derive splits/foreign material
+from combine/header settings and harvest conditions (e.g. combine concave/fan penalty,
+mismatched header, rock ingestion) and stamp them on the harvested lot; otherwise remove
+the dead dock/refusal branches from the published surface.
+
+**Regression scenarios:**
+
+- Positive: harvest dry beans with a misconfigured combine/header → `splitsPct > 10`
+  and the sale refuses at `CROP_QUALITY_REFUSED`.
+- Negative: harvest with matched header and in-window settings → `splitsPct`/`fmPct`
+  stay low and the lot sells at full grade.
+
+---
+
+## F-04 — Medium — Direct-channel sale unit resolves to `bu` for dry beans
+
+**Evidence (source-verified):** `market-channels.ts` calls
+`channelSaleUnit(channel, crop)` which defaults to `'bu'` when
+`channel.unit_by_crop?.[crop]` and `channel.capacity_unit` are absent. `markets.json`
+declares `unit_by_crop` only for `sunflower` on `direct_csa` / `food_hub`, so
+`saleUnit === 'bu'`; `unitDeclared === false` therefore `expectedUnit === undefined`.
+The `oilseedLbPerBushel` conversion is gated on `expectedUnit === 'lb'`, so it never
+fires, `channelQuantity` returns the raw lb quantity (because `oilseedLbPerBushel('dry_bean')`
+is undefined), the daily capacity (600 / 2500) is enforced in lb, and the result reports
+`saleUnit: 'bu'` for an lb lot.
+
+**Fix:** add `"dry_bean": "lb"` to `unit_by_crop` for `direct_csa` and `food_hub` (and
+coop if it accepts lb units) in `markets.json`, or make `channelSaleUnit` fall back to the
+crop's catalog `base_price.unit` / grain profile weight; normalize `marketPriceUnit` to
+report the seeded unit consistently.
+
+**Regression scenarios:**
+
+- Positive: sell 1,000 lb of dry beans on `direct_csa` → result reports `saleUnit: 'lb'`,
+  capacity counts 1,000 units, and payable matches `35 ¢/lb × premium`.
+- Negative: a bushel lot (corn) on the same channel still reports `bu` and capacity
+  behaviour is unchanged.
+
+---
+
+## F-05 — Low — `weatherYearFor` is exported with no production caller
+
+**Evidence (source-verified):** `src/farmbench/engine/weather.ts#weatherYearFor` has no
+caller under `src/` (only its declaration). The live year path is `weatherYear` /
+`weatherForRunDay`.
+
+**Fix:** either wire it into the calendar/observation readout or remove it from the
+public export surface.
+
+**Regression scenario:** a type/lint check that enumerates exported helpers with zero
+callers (or a `get_weather_outlook` test that exercises the path) passes for both a
+positive run and a negative removal.
+
+---
+
+## F-06 — Low — Dry beans have no RMA prevented-planting profile
+
+**Evidence (source-verified):** `src/farmbench/engine/timing-curves.ts` sources dry bean's
+170 final planting day from `NON_RMA_FINAL_PLANTING_DAYS`, and
+`src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES` has no `dry_bean` entry.
+`insurance-engine.ts` checks `Object.hasOwn(RMA_CROP_PROFILES, cropId)`, so
+prevented-planting indemnity is unavailable to dry beans.
+
+**Fix:** either add a provisional `dry_bean` RMA profile (projected price, APH, prevented
+planting factor) so the 170 day gates real insurance, or document in the crop guide that
+dry bean has no prevented-planting coverage.
+
+**Regression scenarios:**
+
+- Positive: plant dry beans after day 170 and file a prevented-planting claim → coverage
+  voids with the 0.7 factor (or is reported as excluded).
+- Negative: plant before day 170 under an RMA profile → coverage remains `covered`.
+
+---
+
+## Resolved items (do not re-report)
+
+- The previous report's "0.875 stand fraction not applied to dry-bean yield" caveat is
+  stale: `crop-completion.ts#applyPlantCompletion` now multiplies
+  `yieldPopulationFactor = planterPopulationFactor * finalStandFraction` for every crop.
+- `advanceCropStandTick` is the live per-day stand authority; the prompt-named
+  `advanceStandDayWithClimate` is a test-only wrapper (expected, not a defect).
+- `waterStressKyDiagnostics` reaches observation/view/tool paths; not advisory-only.
+- `settledLotPriceCents` is the single price authority and caller prices cannot override
+  it.
+
+## Method note
+
+Every finding needs a positive and negative regression test in the source suite
+(`tests/unit/...`) and a fixed-seed dispatcher probe before it can be promoted to a
+`runtime-probed` claim. No probe was run in this pass.

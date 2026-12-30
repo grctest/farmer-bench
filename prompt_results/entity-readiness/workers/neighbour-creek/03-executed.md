@@ -1,54 +1,66 @@
-# Stage 3 — Executed
+# Stage 3 — Standing and effect (Executed gate)
 
-**Gate:** dispatcher validation, normalization and idempotency route to the
-real handler; synchronous actions mutate state; work orders bind qualified
-resources or queue with an actionable activation path; scheduler/Night systems
-actually run.
+## Scope
 
-## Evidence matrix
+Verify `DEFAULT_REPUTATION_SCORE = 50`, `reputationBand`, `reputationPriceMultiplier`,
+`reputationTermsMultiplier`, `adjustReputation` and the community standing multipliers read and
+change real price/terms from `neighbour-creek`'s **persisted** standing, not a caller label.
 
-| Check | Evidence | Class |
+## Symbols and behaviour (`source-verified`)
+
+| Symbol | File:line | Behaviour |
 |---|---|---|
-| Dispatcher validation/normalization | `tools/registry.ts#TOOL_BY_NAME` resolves exactly one canonical entry; alias expansion via `#aliasExpandedSchema`/`REQUIRED_TOOL_ARGS` (598, 602–607) and `normalizeToolArgKeys`/fallback tables (`input-schema-fallbacks.ts` 63, 74, 190–191); `invokeTool` routes to the single handler | source-verified |
-| `file_complaint` mutates state synchronously | `community.ts registry` 1622–1681 → `recordNeighbourComplaint` (community.ts 788–852) → `adjustNeighbourStanding` (550–573) + `mirrorNeighbourReputation` (771–786) → `recordCommunityReputation` (reputation.ts 444–458) writing `neighbour:neighbour-creek` | source-verified |
-| Replay/idempotency | `complaintRecordId` (community.ts 621–634) with `source: 'filed'`; `findComplaintRecord` guard returns `replayed: true` and `appliedStandingDelta: 0` on duplicate (registry 1656–1678); `recordNeighbourComplaint` also refuses a duplicate record id (814–824) | source-verified |
-| Clamped, bounded mutation | `clampComplaintMagnitude` (177–183), `complaintStandingDelta` (191–198), `clampStanding`/`clampScore` (reputation.ts 529–535); `adjustNeighbourStanding` throws on non-finite delta (553–555) | source-verified |
-| Night world-complaint caller | `community.ts#applyCommunityComplaintEvents` (1638–1737) applies active events and causal/wildlife/security night signals; called by `finance/lifecycle-night.ts#communityComplaintsNight` (15–27) which is in the Night chain at `engine/finance-system.ts` 159 | source-verified |
-| Spray-drift caller targets the creek | `crop-interventions.ts#applySprayDriftComplaints` (344–438) loops `state.neighbours`, filters `neighbourIsDriftExposed` (community.ts 892–911 — true for `water_body`/`waterBody`), and files with `recordDriftComplaint` at `sprayComplaintMagnitude` (325–328); notice id `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` is replay-safe | source-verified |
-| Sprayed neighbour geometry uses catalog seam | `distanceM = neighbour.distanceKm * 1000` and `BEARING_DEG[neighbour.bearing]` at `crop-interventions.ts` 382–388 — the creek's 0.4 km / south are consumed | source-verified |
-| Work-order binding / scheduler | Spray/manure work orders are bound and dispatched by the scheduler (`scheduler/index.ts`); the drift complaint is filed at spray settlement, not at planning. No creek-specific work order is required for the complaint path | source-verified |
-| Tick/Night cadence | `engine/tick.ts#runTick` (83–120) advances phase, runs systems in canonical order, then `assertStateInvariants` (117) | source-verified |
+| `DEFAULT_REPUTATION_SCORE` | `engine/reputation.ts:64` | 50; neutral baseline for an unseen counterparty |
+| `reputationBand` | `engine/reputation.ts:104-112` | 0..100 → trusted/good/neutral/watch/blacklisted |
+| `reputationPriceMultiplier` | `engine/reputation.ts:121-125` | `0.95 + score/1000` (0.95..1.05, neutral 1.0) |
+| `reputationTermsMultiplier` | `engine/reputation.ts:127-129` | `0.9 + score/500` (0.90..1.10) |
+| `adjustReputation` | `engine/reputation.ts:196-241` | clamps score 0..100, writes `state.reputation.counterparties[key]`, stamps `lastUpdateYearIndex/Day/Reason`; throws on empty id or non-finite delta |
+| `recordCommunityReputation` | `engine/reputation.ts:444-458` | writes the `neighbour:<id>` key through `adjustReputation` |
+| `communityStandingBand` | `engine/community.ts:135-143` | ally ≥85, friendly ≥65, neutral ≥35, strained ≥15, hostile |
+| `communityStandingMultiplier` | `engine/community.ts:146-148` | `0.95 + standing/1000` (0.95..1.05) |
+| `communityTermsMultiplier` | `engine/community.ts:154-158` | `1 - (standing-50)/1000` (50 → 1.0, 100 → 0.95, 0 → 1.05) |
+| `adjustNeighbourStanding` | `engine/community.ts:553-577` | clamps neighbour `standing` 0..100 and stamps `lastInteractionYearIndex/Day`; unknown id returns state unchanged |
+| `recordNeighbourComplaint` | `engine/community.ts:791-848` | applies `complaintStandingDelta`, mirrors the *applied* (post-clamp) delta into the reputation graph |
 
-## Complete trace
+## Where the persisted standing is consumed
 
-- **Public tool/action + exact schema:** `file_complaint(neighbourId,
-  kind, magnitude)`; `respond_to_complaint(complaintId, neighbourId, kind)`;
-  spray settlement (work-order driven) for the automatic drift complaint.
-- **Registration/availability predicate:** as stages 1–2; single handler,
-  alias-expanded validation, phase `'M/A/E'`.
-- **Handler:** `tools/registry/community.ts#file_complaint.invoke` (1622–1681);
-  `#respond_to_complaint.invoke` (1778–1897);
-  `crop-interventions.ts#applySprayDriftComplaints` (344–438).
-- **Engine mutation:** `community.ts#recordNeighbourComplaint` →
-  `#adjustNeighbourStanding` + `#mirrorNeighbourReputation` →
-  `reputation.ts#recordCommunityReputation` → `adjustReputation` keyed
-  `neighbour:neighbour-creek`; complaint records bounded to
-  `MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64` (community.ts 603).
-- **Scheduler/Night caller:** `finance-system.ts` 159 → `communityComplaintsNight`
-  → `applyCommunityComplaintEvents`.
-- **Persisted state/invariants:** neighbour standing + complaint records in
-  `state.neighbours`; graph record in `state.reputation.counterparties`;
-  validated by `assertCommunity`/`assertReputation` on every tick.
-- **Observation/alert:** complaint notices `COMPLAINT_*`,
-  `SPRAY_DRIFT_COMPLAINT`; `communityAlerts` emits `respond_to_complaint`
-  enabling tool (community.ts 1740–1764).
-- **Ledger/NAV settlement:** `respond_to_complaint` posts a cash debit to
-  `repairs` (`applyCashLedger`, registry 1849–1862); NAV effect in stage 6.
-- **Evidence class:** source-verified; dispatcher success not runtime-probed.
+Consumed by state-derived reads (never a caller argument):
 
-## Assessment
+1. **`get_reputation('neighbour:neighbour-creek')`** returns `neighbour.standing` as `score` and the
+   actual `communityTermsMultiplier(neighbour.standing)` (`registry/community.ts:448-465`).
+2. **`pricedSprayStandingMultiplier`** (`tools/work-order-planning.ts:559-563`) takes
+   `nearestSensitiveNeighbour(state)` (→ `neighbour-creek`, 0.4 km, sensitivity 1.0) and returns
+   `communityStandingMultiplier(standing)`. It is stamped on a spray order only when the run config
+   flag `sprayStandingPricingEnabled` is true (`registry-work-orders.ts:843-847`, `run-config.ts:342-345`),
+   and applied to the consumed chemistry value in `crop-operations.ts:947-949`.
+3. **NAV conduct bucket** (`engine/scoring.ts:656-679`): each neighbour contributes
+   `(pricedStanding - 50) * STANDING_CENTS_PER_POINT (400)` cents into
+   `environmentalQualityBreakdown` (donations neutralised first). This runs on every scored run.
+4. **Average community standing** (`community.ts:347-357`) → `communityReport.band`,
+   `communityConduct` (`observe-views.ts:3107`) and the agritourism revenue multiplier
+   (`diversified-enterprises.ts:680-683`).
+5. **Drift complaint risk** uses `neighbour.distanceKm`, `bearing`, `sensitiveCrop`/`waterBody`
+   (`community.ts:1007-1041`), i.e. persisted facts, and weights `water_body` sensitivity at 1.0.
 
-**Pass.** Validation, normalization, idempotency and the real mutation path are
-all present in current source. The agent-filed complaint and the Night/spray
-complaint paths converge on the same two standing stores. Settlement outcome
-for a specific seed is **not** claimed (no probe).
+## Is any of this caller-forged?
+
+- No public tool accepts a standing, band or score argument; `file_complaint.magnitude` is clamped
+  to `[0.5, 1.5]` (`clampComplaintMagnitude`) and converted by the event band (drift 0.25..0.75,
+  midpoint 0.5) into a bounded debit.
+- `get_drift_risk` accepts `windMs`/`windDirectionDeg`/`distanceToSensitiveM`, but the handler
+  discards them into `ignoredArgs` and prices from `dailyWeather(seed, day)` (`registry/community.ts:1959-1990`).
+- `adjustReputation` throws on an empty counterparty id or non-finite delta; `assertCommunity`
+  rejects persisted standing outside 0..100 or non-integer (`invariants-community.ts:47-50`).
+
+## Gate result
+
+**Executed — pass (source).** Validation → handler → bounded state mutation → persisted reads is a
+complete chain. Two caveats are recorded separately:
+
+- **NC-M2**: for a `water_body` the *priced* standing multiplier is opt-in
+  (`sprayStandingPricingEnabled` default false); the only default economic consequence is the NAV
+  conduct bucket (±400c per point) and the community-average channel.
+- **NC-M3**: `get_reputation('neighbour-creek')` (no prefix) reports the default 50 because
+  `getCounterpartyReputation` falls back to `defaultCounterpartyReputation()` for an unseeded key.
+
+No runtime dispatcher probe was performed; the chain is source-verified only.

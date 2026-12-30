@@ -1,40 +1,37 @@
 # Stage 7 — Per-zone quality and unique lot IDs
 
-**Verdict: Fully functional** (source-verified), with one Low hardening note (FFZ-06: zone cut ledger not invariant-checked).
+**Verdict for this stage: Fully functional (source-verified).**
 
-## Gates
+## What is verified
 
-| Gate | Result |
-|---|---|
-| Exposed | Lot id, `cutNumber`, `zoneId`, `grade` and `storageQuality.flowerQuality` published on inventory lots and `get_inventory`. |
-| Reachable | Flower cut requires a state-derived grade via `harvestQualityOverlay`; missing overlay fails closed (`crop-zone-commit.ts:1048–1055`). |
-| Executed | `harvestZone` refuses a flower lot without `flowerGrade` and `flowerQuality` (`crop-zones.ts:1295–1308`), then mints the id and stamps grade/quality. |
-| Effective | Grade discounts and vase-life snapshot come from that zone's persisted stand; a cull in one zone cannot be relabelled as another zone's grade a because id/grade are engine-derived. |
-| Observable/recoverable | `FLOWER_GRADES`, `GRADE_DISCOUNTS`, lot provenance; `flowerHarvestGrade` scores quality minus stress/heat. |
-| Settled/durable | `flowerCutting`, `cutNumber` and grade persisted on lot/zone; grade immutable on later sale. |
-| Repeatable | Cut-suffixed ids are unique per field/zone/crop/year/cut; year rollover pin prevents duplicate reset. |
+| Check | Result | Evidence |
+|---|---|---|
+| Lot id encodes field, zone and cut | pass | `crop-zones.ts#harvestZone` (line 1310): `lotId = L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}-cut${cutNumber}` (cut suffix only for flowers; `cutNumber` also carried on the lot) |
+| Grade derived from the zone's own persisted stem quality | pass | `crop-zone-commit.ts` line 1388: `harvestQualityOverlay({ cropId, stand: zone.cropStand, field, ... })` per zone; `harvestZone` requires `flowerGrade` and `flowerQuality` or throws `FLOWER_QUALITY_MISSING` |
+| Per-zone cut number stored with the lot | pass | `ZoneCommodityLot` (crop-zones.ts line 1205) has `zoneId`, `fieldId`, `cutNumber`; the inventory record copies `zoneId` and `cutNumber` (`crop-zone-commit.ts` ~1645) |
+| Grade snapshot cannot be regraded by caller | pass | `persistedFlowerSaleGrade` is the single flower-grade authority (`src/farmbench/tools/registry/market-channels.ts` ~line 160); `directSaleEffectiveGrade` prefers the persisted snapshot; a lot whose cooler failed is forced to `cull` |
+| A cull in one zone cannot be sold as grade A from another | pass | sale grade reads the lot's persisted snapshot/tags; lot lookup is by id; a zone-2 grade cannot be attached to a zone-1 lot without editing persisted state (invariants reject) |
+| Duplicate lot id rejected | pass | `invariants.ts` id-uniqueness sweep includes `inventory` (line 1462 `{ name: 'inventory lot', ids: (state) => state.inventory.map((l) => l.id) }`) |
+| History row per cut with grade/cut/zone | pass | `harvestZone` calls `appendZoneHistory` per cut, and `mirrorHarvestZoneHistories` records per-zone history |
+| Flower grade ladder is the canonical one | pass | `GRADE_DISCOUNTS` via `flower-contract.ts#FLOWER_GRADES`; `evaluateFlowerQuality` / `flowerHarvestGrade` from `flower-quality.ts` |
 
 ## Evidence matrix
 
-| Claim | Exact symbol | Class |
-|---|---|---|
-| Unique id encodes field/zone/crop/year/cut | `crop-zones.ts:1391–1392`: `L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}${cutSuffix}`, `cutSuffix = '-cut' + cutNumber` | source-verified |
-| Cut number persisted on lot and zone | `crop-zones.ts#ZoneCommodityLot.cutNumber` (1128), `harvestZone:1430`; `crop-zone-commit.ts:1221–1223` copies it to inventory lot | source-verified |
-| Grade from zone state, not caller | `crop-zone-commit.ts:1034–1055` `harvestQualityOverlay` → `flowerQuality`; `harvestZone:1352–1354` uses `input.flowerGrade` only from that engine path | source-verified |
-| Flower grade ladder and discounts | `flower-contract.ts#FLOWER_GRADES` (33–39), `grade-discounts.ts#GRADE_DISCOUNTS`, `worstGrade` | source-verified |
-| Quality snapshot and decay | `flower-quality.ts#evaluateFlowerQuality`, `#flowerHarvestGrade`, `#advanceFlowerQuality`; `FLOWERING_HEAT_RULES` via `#floweringHeatGroup` | source-verified |
-| History keeps grade/cut/zone together | `crop-zones.ts#appendZoneHistory` (1489–1507), `field-zones.ts#appendZonedHistory` (414) | source-verified |
-| Invariant gap for zone ledgers | `state/invariants.ts:1141–1177` field stands only; `invariants-advanced-systems.ts:387–389` zones crop-id only → FFZ-06 (Low) | source-verified |
+| Gate | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| Unique per-zone lot + grade | `get_inventory`, `get_zone_detail` (partial) | yes | commit-time | state-derived grade | lot grade in `get_inventory`, `FLOWER_CUT_STATUS` alert | sale uses persisted grade | yes, 4 cuts per zone |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** no public tool supplies grade, lot id or cut number; `sell_*` tools resolve a persisted lot id.
-- **Registration/availability:** market/specialty sale entries validate accepted grades per channel (`florist_direct` a/b/c, `flower_cull` cull only).
-- **Handler:** `applyZoneDECommit` harvest case derives `flowerHarvest = harvestQualityOverlay(...)`, refuses a missing/mismatched overlay, passes `flowerGrade`/`flowerQuality` to `harvestZone`.
-- **Engine mutation:** `harvestZone` computes `valueCentsPerUnit = referencePrice × (1 − dockRate) × valueFactor`, mints the cut-suffixed lot, appends zone history, increments the zone cut counter, resets GDD/quality.
-- **Scheduler/Night:** cut labour keyed by `field:zone:cut` so two zones cannot dedupe; Night flower-quality decay writes the lot snapshot only.
-- **Persisted state/invariants:** `flowerCutting` validity on field stands is checked; zone ledgers are not (FFZ-06).
-- **Observation/alert:** lot grade/quality in `get_inventory`; expiry notices keyed by lot id (`flower-enterprise.ts#advanceFlowerEnterpriseNight`).
-- **Ledger/NAV:** sale postings use the persisted grade and lot value, never a caller label.
-- **Exact source symbols:** `crop-zones.ts#harvestZone/#ZoneCommodityLot/#appendZoneHistory/#assertFlowerCutRolloverReplay`, `crop-zone-commit.ts#applyZoneDECommit`, `flower-contract.ts#FLOWER_GRADES`, `flower-quality.ts#flowerHarvestGrade`.
-- **Evidence class:** source-verified.
+- Quality: `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` → `evaluateFlowerQuality` / `flowerHarvestGrade` (`flower-quality.ts`), using the zone's `cumulativeQuality`, disease, frost, heat (`floweringHeatGroup`), delay.
+- Lot mint: `harvestZone` builds `ZoneCommodityLot` and commits it in `crop-zone-commit.ts` (inventory append at ~1645).
+- Sale: `market-channels.ts` resolves `persistedFlowerSaleGrade`; `sell_spot`/direct channels ignore caller grade.
+- Invariant: `invariants.ts` unique ids + `assertStorageQuality` (`invariants-sensing-marketing-water.ts` line 170).
+- Evidence class: source-verified.
+
+## Observability note
+
+The zone's cut count and grade are only surfaced through the `FLOWER_CUT_STATUS`
+briefing alert (`src/farmbench/engine/zone-observability.ts` line 754) and
+`get_inventory`; they are not in `get_zone_detail`, `get_field_status` or the
+`buildObservation` zone projection (FFZ-04).

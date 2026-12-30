@@ -1,65 +1,66 @@
-# Stage 6 - Marketing
+# Stage 6 — Marketing
 
-**Verdict: Partially functional.**
+**Scope:** evening `sell_spot`, `settle_elevator`, `sign_marketing_contract`,
+`place_limit_order`, `get_elevator_slots`, `haul_load`, `schedule_delivery`;
+`scheduleHaulBooking` is a helper, not a registered tool; `sell_spot` with
+`scheduleHaul:true`; crop redirect from `sell_product`; freight, shrink, moisture dockage,
+liens and collections.
 
-The grain outlets exist and settle from engine quotes: `sell_spot`,
-`settle_elevator`, `sign_marketing_contract`, `place_limit_order`,
-`get_elevator_slots`, `haul_load` and `schedule_delivery` are all registered.
-`scheduleHaulBooking` is a helper, not a tool, reached through
-`sell_spot {scheduleHaul:true}`, and `sell_product` correctly redirects raw crop
-lots. The defects are in lot resolution for liens, scheduled-id allocation, a
-harness-error path, and the mixed-unit redirect readout.
+**Frame:** `realism_v1`, `standard`, 365 days; no probe.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| `sell_spot` (markets, phase `E`), `settle_elevator` (logistics, `M/A/E`), `sign_marketing_contract` and `place_limit_order` (markets, `M/A/E`), `haul_load`, `schedule_delivery`, and `get_elevator_slots` (foundation) are registered | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | source-verified |
-| `scheduleHaulBooking` is a helper in the logistics registry module, not a registered tool; `sell_spot` with `scheduleHaul:true` schedules the haul and returns `DELIVERY_SCHEDULED` without settling | `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` lines ~342-388 | source-verified |
-| `sell_product` redirects raw crop lots to the crop-sale tools with a unit-aware redirect instead of an opaque `NOT_FOUND` | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` lines ~962-985; `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified |
-| `sell_spot` ignores caller price/override keys and echoes them; the quote is the engine market price plus one buyer-standing application | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` lines ~102-122, ~249-261, ~448-476 | source-verified |
-| `sell_spot` lien guard resolves the first same-crop lot when no `lotId` is given, while settlement resolves the delivery-preferred lot | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` lines ~219-248 vs ~405-417 (see COF-02) | source-verified |
-| `place_limit_order` mints `SCHED-<scheduled.length+1>`; Night removes filled/rejected orders; scheduled ids must be unique | `src/farmbench/tools/registry/markets.ts` line ~410; `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`; `src/farmbench/engine/state/invariants.ts` line ~1398 (see COF-05) | source-verified |
-| `settle_elevator` accepts `quantityBu` down to a negative number and reaches `buildSettlementTicket`, whose non-negative assertions throw a `RangeError` classified as `HARNESS_ERROR` | `src/farmbench/tools/registry/logistics.ts` lines ~1607-1610, ~2001; `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (see COF-08) | source-verified |
-| `settle_elevator` prices the persisted lot, ignores caller price/basis/premium, and keys settlement to a state-derived ticket id so a retry is `ALREADY_SETTLED` | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` lines ~1435-1465, ~1590-1605 | source-verified |
-| `cropSaleRedirectFor` reports `lots[0].unit` when no lot is named even for mixed-unit stock | `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` line 39 (see COF-10) | source-verified |
-| `sign_marketing_contract` is engine-priced (forward, deferred pay, HTA, basis, min price) and rejects caller prices | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` lines ~434-600 | source-verified |
-| Other crop outlets (sell_direct, specialty) guard liens by the actual lot id, unlike the sell_spot precheck | `src/farmbench/tools/registry/market-channels.ts` lines ~715-1010 (`lienSaleStatusForLot`) | source-verified |
+| Capability | Public tool/action & schema | Registration & availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Spot sale | `sell_spot` (`crop`, `quantity`/`qty`, optional `lotId`, `signalRef`, `scheduleHaul`, `truckId`, `enforceDelivery`) | `sellSpotToolEntries` order 22, phase `E`, domain `markets` | `sellSpotToolEntries` inline | `settledLotPriceCents` (engine quote + grade/moisture/mycotoxin), `wetLotSettlementAdjustment`, `sellSpotLot`/`sellSpot`, `recordBuyerSale`, friction + queue ledger | direct (Evening tool); no scheduler | lot quantity/value decremented; `elevator.settlements` on `settle_elevator`; receipt | `INVALID_SALE`/`CALLER_PRICING_IGNORED`, `ELEVATOR_REJECTED`, `DELIVERY_REQUIRED`, `SALE_REQUIRES_LIEN_RELEASE`, `ADVICE_SUBJECT_MISMATCH`; lot hold code; `market-sale-paths` | cash/inventory ledger; `marketing` friction; seed-stage no margin | `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/markets.ts#sellSpotLot` | source-verified |
+| Elevator ticket | `settle_elevator` (`lotId`, optional `ticketId`, legacy quantity/price preview) | `logisticsToolEntries` order 54, phase `M/A/E` | inline | requires hauled lot (`storageStructureId === 'elevator'`), `assertLotSaleable`, `lienSaleStatusForLot`, `gradedLotSettlementBlock`, `lotSettlementGuard`; `elevatorSettlementTicketId` once key; `buildSettlementTicket` | Night? no — direct completion | `state.elevator.settlements` (ticket, lines, net), lot consumed, quality record | `ALREADY_SETTLED`, `UNKNOWN_LOT`, `NOT_AT_ELEVATOR`, `ELEVATOR_REJECTED`, lien code with `enablingTool` | sale proceeds and fees/tickets via ledger; receivable where applicable | `tools/registry/logistics.ts#logisticsToolEntries`; `engine/elevator.ts#buildSettlementTicket`, `#elevatorSettlementTicketId` | source-verified |
+| Haul logistics | `schedule_delivery` (buyer, bushels, deliveryDay), `haul_load` (`lotId`/`crop_id`, bushels) | `logisticsToolEntries` order 53 (schedule_delivery) and order 18 (haul_load), phase `M/A/E` | inline | `scheduleHaulBooking` helper (not registered) books a `delivery` row in `state.scheduled`; `haul_load` requires same-day booking, truck payload/axle gate (`haulLoadGate`), freight; deterministic `L-<order>-ELEV` received lot | scheduler `haul` work order or immediate path; `applyHaulWorkOrder` | `state.scheduled` delivery rows; haul work order; received lot at elevator | `SLOT_REQUIRED`, `SLOT_FULL`, `TRUCK_DOUBLE_BOOKING_CODE`, `INSUFFICIENT_INVENTORY`; `get_elevator_matrix` capacity | freight debit; fuel/wear | `tools/registry/logistics.ts#scheduleHaulBooking`, `#rankHaulDestinations`, `#logisticsToolEntries`; `engine/crop-haul.ts#applyHaulWorkOrder` | source-verified |
+| Elevator slots | `get_elevator_slots` | `foundationToolEntries` order 137, domain `competitors` | inline | reads shared elevator slots | — | read-only | slots + NPC occupancy + farm reservation | none | `tools/registry/foundation.ts` | source-verified |
+| Forward / marketing contracts | `sign_marketing_contract` (crop, type forward/hta/basis/min_price/deferred_pay, quantity, price/basis, `signalRef`) | `marketsToolEntries` order 37, phase `M/A/E` | inline | `signForwardContract`, clamps floors/basis to `FORWARD_TERM_BANDS`; HTA/basis/min-price; lien checks at delivery; `settleDueCollections` Night | Night `settleDueCollections`; delivery via `sell_spot` with forward price | `state.market.contracts`, receivables, `deliveredQuantity`, `shortfallQuantity`; `contract-delivery` marker | `VALIDATION_ERROR` on stale/forged signal; `PRICE_BASIS` bounds; lien `pay_off_lien` | contract delivery cash, premiums, shortfall penalties; collections | `tools/registry/markets.ts#marketsToolEntries`; `engine/marketing-contracts.ts#signForwardContract`, `#settleDueCollections` | source-verified |
+| Limit orders | `place_limit_order`, `amend_limit_order`, `cancel_limit_order` | `marketsToolEntries` order 49, phase `M/A/E` | `placeLimitOrder` | places a dated intent in `state.scheduled` (`kind: 'limit_order'`); no cash/inventory at placement | Night `settleLimitOrdersNight` (market system) is the only executor | `state.scheduled` limit-order rows; bounded notices | `LIMIT_ORDER_REJECTED`/`LIMIT_ORDER_LOT_MISSING`; observation `parkedOrders` crossing badge | fill via `sellSpot` quote at Night | `engine/market-system.ts#settleLimitOrdersNight`; `engine/markets.ts#spotQuoteForLot` | source-verified |
+| Crop redirect | `sell_product` with a crop product | `marketsToolEntries` order 52/`sell_product`, phase `M/A/E`; `cropSaleRedirectFor` | inline | `cropSaleRedirectFor` returns `VALIDATION_ERROR` + redirect payload; no mutation | — | no state change | redirect `['sell_spot','settle_elevator']` or `sell_direct`; unit from `lots[0]` (CRO-07) | none | `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`; `engine/market-sale-paths.ts` | source-verified |
 
 ## Trace
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | `sell_spot` (crop, quantity/qty, lotId, signalRef, scheduleHaul, truckId), `settle_elevator` (lotId/ticketId or quantityBu+priceCentsPerBu calculator), `sign_marketing_contract` (crop, buyer, type, qty, delivery slot), `place_limit_order` (productId/crop, quantity, inventoryLotId, priceCents, expiresDay), `haul_load` (lot, destination, booking), `schedule_delivery` (buyer, bushels, day), `get_elevator_slots` (read) |
-| Registration / availability predicate | One entry each; markets/logistics/foundation groups; no livestock prerequisite; `sell_spot` phase `E` |
-| Handler | The registry handlers named above; settlement helpers in `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Engine mutation | Inventory decrement, cash/receivables post, buyer standing, contract position, scheduled limit orders |
-| Scheduler / Night caller | Haul work orders run through the scheduler; `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` evaluates limit orders at Night close |
-| Persisted state / invariants | Inventory lots, ledger balance, elevator settlement receipts, scheduled items (unique ids), contract state |
-| Observation / alert | Spot quote and rank destinations, `DELIVERY_REQUIRED`, `SALE_REQUIRES_LIEN_RELEASE`, `ALREADY_SETTLED`, limit-order Night notices |
-| Ledger / NAV | Cash or receivables; moisture shrink, drying fee, grade dockage, freight and queue cost are all deducted before the net is posted; the lot leaves inventory |
-| Exact source symbol | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking`, `#rankHaulDestinations`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Evidence class | source-verified |
+1. **Exposed.** Each marketing tool has exactly one registry entry with phase and schema.
+   `scheduleHaulBooking` is a helper (exported from `logistics.ts`, not a registered tool);
+   `sell_spot`'s `scheduleHaul` flag routes to it. `sell_product` redirects crop products to
+   crop-sale tools with a unit-aware payload; it never falls through to the livestock path
+   (catalogs/crop ids and harvest lots are detected).
+2. **Reachable.** Evening-only `sell_spot` matches the phase clock. `settle_elevator` needs
+   grain at the elevator (booked delivery + `haul_load`), and `haul_load` needs a same-day
+   booking. A crops-only farm has the truck/machine inventory from the global opening state;
+   no hidden prerequisite blocks a first sale.
+3. **Executed.** `sell_spot` derives the quote from `marketPrice` (catalog + market state) and
+   `settledLotPriceCents`; caller price keys are rejected as `CALLER_PRICING_IGNORED`; buyer
+   standing is applied once; moisture, grade, shrink, mycotoxin and delivery queue are priced
+   from persisted lot state. `settle_elevator` writes one settlement ticket and consumes the
+   lot, with replay keys returned as `ALREADY_SETTLED`. `place_limit_order` is only evaluated at
+   Night (`settleLimitOrdersNight`).
+4. **Effective.** Settlement consumes the exact lot quality persisted at harvest/storage
+   (`effectiveGradeForLot`, `mycotoxinRiskIndex`); lien, graded-lot shelf life, withdrawal and
+   byproduct gates run before cash; factorized once-keys stop double postings.
+   `sign_marketing_contract` clamps floors/basis and refuses stale/non-crop advice before
+   settlement.
+5. **Observable and recoverable.** `get_observation` exposes sales slices (`parkedOrders`,
+   deadlines, prices, contract state) and `get_elevator_slots` exposes contested capacity.
+   Rejections carry specific codes and enabling tools (`pay_off_lien`/`release_lien`,
+   `haul_load`, `manage_storage`).
+6. **Settled and durable.** Cash, receivables and inventory post once; `elevator.settlements`
+   and cost ledger survive save/load; NAV marks inventory and open positions (see stage 7).
+7. **Repeatable.** A second season can re-open contracts, place limits and deliver; no
+   one-shot lot id collisions.
 
-## Gate classification
+**Defects relevant to this stage:**
+- **CRO-06** — `sell_spot` lien/hold/preflight resolves one lot while settlement picks
+  another when `lotId` is absent; lien checks can miss a pledged delivery-preferred lot.
+- **CRO-07** — `cropSaleRedirectFor` uses `lots[0].unit` for a mixed-unit crop.
+- **CRO-08** — `sign_forward_contract` is emitted as an enabling tool (should be
+  `sign_marketing_contract`).
+- The markets code cannot be contacted by a caller price: `attemptedSpotPriceArgs` rejects
+  `IGNORED_SALE_PRICE_ARGS`, and `settle_elevator` ignores `priceCentsPerBu` etc. when a lot
+  id is supplied.
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | All named outlets are registered; `scheduleHaulBooking` is correctly a helper rather than a tool. |
-| Reachable | Pass | Opening elevator/storage and cash allow a sale; caller price keys are rejected, not silently ignored. |
-| Executed | Pass | Handlers settle through the engine quote and post cash/receivables. |
-| Effective | Partial | Lien guard can check a different lot than the one settled ([COF-02](findings-and-fixes.md#cof-02)). |
-| Observable and recoverable | Partial | Specific rejection codes and enabling tools exist; the mixed-unit redirect readout misleads ([COF-10](findings-and-fixes.md#cof-10)). |
-| Settled and durable | Partial | Receipts are once-keyed, but a non-positive quantity is a harness error ([COF-08](findings-and-fixes.md#cof-08)). |
-| Repeatable and economical | Partial | Limit-order ids can collide across placements ([COF-05](findings-and-fixes.md#cof-05)). |
-
-## Stage findings
-
-- [COF-02](findings-and-fixes.md#cof-02) (High): lien guard and preflight resolve
-  a different lot than settlement.
-- [COF-05](findings-and-fixes.md#cof-05) (High): limit-order scheduled ids can
-  collide.
-- [COF-08](findings-and-fixes.md#cof-08) (Medium): non-positive `quantityBu` is a
-  harness error instead of a validation rejection.
-- [COF-10](findings-and-fixes.md#cof-10) (Low): mixed-unit redirect reports the
-  first lot's unit.
+**Stage verdict:** exposed, reachable, executed, effective, durable, with two material
+sale-gate defects (CRO-06 High, CRO-07 Medium). Evidence: `source-verified`; no runtime
+probe.

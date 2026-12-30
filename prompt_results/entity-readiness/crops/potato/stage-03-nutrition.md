@@ -1,33 +1,28 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 03 — Nutrition: good and bad
 
-Verdict: **fully functional** (all gates pass). Evidence: source-verified.
-Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `fertilise_field`, `apply_manure`, `apply_soil_amendment`, `variable_rate_apply`, `get_soil_report`, `get_nutrient_status`; generated schemas from `tools/registry.ts#fallbackInputSchema` + `REQUIRED_TOOL_ARGS`. |
-| Registration / availability | field-work entries phase `M/A/E`; `apply_manure` phase `*` (`registry/manure.ts`); read tools phase `*`. |
-| Handler → engine mutation | `fertilizer.ts#fertilizerNutrientApplication`, `soil.ts#applyNutrients`/`#applyLime`, `crop-nutrients.ts#applyCropNutrientUptake` + `#settleCropNutrientsAtHarvest`, `nutrient-demand.ts#cumulativeBetaUptake`/`#betaUptakePeak`. |
-| Scheduler / Night caller | `agronomy.ts#createAgronomySystem` draws uptake each tick; `crop-completion-harvest.ts` exports at harvest; `finance-night` accrues input costs. |
-| Persisted state / invariants | `field.soil.nitrogenKgHa/phosphorusKgHa/potassiumKgHa`, `stand.soilNutrientUptakeKgHa`, `field.prescriptions`; finite/bounds invariants in `state/invariants-sensing-marketing-water.ts`. |
-| Observation / alert | `get_soil_report` sufficiency rows; split-N/readout alerts in `scheduler.md#Work-order planning helpers`; `observability.ts#get_field_status` N stress. |
-| Ledger / NAV | fertilizer/manure/lime applied through `ledger.ts#postLedgerEntry`; soil N/P/K signed into `scoring.ts#environmentalQualityBreakdown`. |
+**Verdict: Functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| 200 lb/ac highest N reference | `catalog/data/crops/potato.json#nitrogen_reference_lb_ac`; `registry/observability.ts` publishes `nitrogenReferenceLbAc` | committed-artifact + source-verified | present and published |
-| Uptake curve is stage-shaped and concentrated near a peak | `nutrient-demand.ts#SHAPES.potato` (N 2.8/3.2), `#cumulativeBetaUptake`, `#betaUptakePeak`; `crop-nutrients.ts#applyCropNutrientUptake` | source-verified | live; a single early application cannot satisfy late demand |
-| N/P/K and stress really move | `crop-nutrients.ts#applyCropNutrientUptake` draws Liebig `min` + burn factors + `#nitrogenStressFactor`; `settleCropNutrientsAtHarvest` exports net removal capped by the soil pool | source-verified | live |
-| Excess N delays maturity / hollow-heart grade | `crop-quality.ts#potatoExcessNitrogenGradeFactor` (reference `200 × 1.12085` kg/ha, ≤8 % haircut above 1.5×); `crop-completion-harvest.ts#excessNitrogenHarvestOverlay` | source-verified | live at harvest; "excess N causes hollow heart" is a provisional grade proxy, not a visible defect model |
-| Fall N on wet ground denitrifies/leaches | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention`, `#splitNitrogenEfficacy` | source-verified | live gates and retention factors |
-| Lime corrects pH with a staleness clock | `soil-grading.ts#limeStaleStatus`, `#LIME_STALE_DAYS_WITHIN_HORIZON`, `#soilGradingQualityFactor` | source-verified | live |
-| Manure setbacks / stewardship records | `registry/manure.ts#apply_manure` (setbacks + winter rules, unsafe applications recorded with reduced efficacy); `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`ware_potato` documents) | source-verified | live |
-| Potato fixes its own N? | `nutrient-demand.ts#cropNitrogenFixationFraction` — potato has no fixation fraction | source-verified | correctly not modeled |
+| Exposed | Potato's `nitrogen_reference_lb_ac` is 200 — the highest in the catalog — published by `get_crop_guide` and `get_field_status` (`nitrogenReferenceLbAc`, N target), and used by the nutrient-rate advice | `src/farmbench/catalog/data/crops/potato.json:103`; `src/farmbench/tools/registry/observability.ts:1956,2428,2748`; `src/farmbench/engine/nutrient-recommendations.ts` | source-verified |
+| Executed | `fertilise_field` validates the product/rate, applies the label nutrient math and posts to the soil pool; `fertilizerNutrientApplication` converts lb/ac to kg/ha (N retention factors included) | `src/farmbench/engine/crop-operations.ts:573`; `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication:50` | source-verified |
+| Executed | Crop uptake is drawn per tick through `applyCropNutrientUptake`; per-crop potato uptake shapes (`nitrogen alpha 2.8 beta 3.2`, P 3.5/2.5, K 3.0/2.5) scale `cumulativeBetaUptake` / `betaUptakePeak` | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake:189`; `src/farmbench/engine/nutrient-demand.ts:63`, `#cumulativeBetaUptake:613`, `#betaUptakePeak:679` | source-verified |
+| Effective | N supply ratio drives `nitrogenStressFactor` inside the crop-nutrient cycle (single writer of the N sufficiency channel); P/K use `nutrientSufficiency`; burn factors penalise over-application; harvest export settles through `settleCropNutrientsAtHarvest` | `src/farmbench/engine/crop-nutrients.ts:255-262,328`; `src/farmbench/engine/yield.ts#nitrogenStressFactor:104` | source-verified |
+| Effective | Potato's N response is bounded by `potatoExcessNitrogenGradeFactor`: ≥1.5× the 200 lb/ac reference (converted at 1.12085 kg/ha) takes up to an 8% value haircut; N above 1.4× total demand triggers burn factors | `src/farmbench/engine/crop-quality.ts#potatoExcessNitrogenGradeFactor:143`; `src/farmbench/engine/spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER` | source-verified |
+| Effective | Soil N losses: `dailyDenitrificationLossKgHa` (from saturation/waterlogging) and `nutrientMassBalance` reconcile the pools; available soil pool caps harvest export | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa:911`, `#nutrientMassBalance:1015`; `src/farmbench/engine/crop-nutrients.ts:328` | source-verified |
+| Effective | Fall/split N and retention: `nitrogenRetentionForApplication`, `splitNitrogenEfficacyFactor`, `ureaIncorporationEfficacyFactor`; potato N timing stages `['flowering','grain_fill','mature']` and a 250 lb/ac application ceiling | `src/farmbench/engine/fertilizer.ts:30`; `src/farmbench/engine/nutrient-timing.ts:275,452` | source-verified |
+| Observable | `get_nutrient_status` / `get_nutrient_rate_advice` / `get_fertilizer_plan` publish N/P/K status, denitrification readout, and the 200 lb/ac reference; soil test and `nutrientMassBalance` feed the status | `src/farmbench/tools/registry/observability.ts:2748,2831`; `src/farmbench/engine/observe-views.ts:667` | source-verified |
+| Persisted | Soil N/P/K, `soilNutrientUptakeKgHa`, stand quality and harvest export are persisted; invariants check bounded soil quality | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` | source-verified |
 
-No open findings. The 450 cwt/ac uptake baseline (`nutrient-demand.ts#UPTAKE_BASELINES.potato`)
-is provisional and differs from the 550 cwt/ac harvest ceiling; both are published
-separately and the difference is not a hidden gate.
+## Trace notes
+
+- "Bad practice" N overload has a live consequence: burn factor + `potatoExcessNitrogenGradeFactor` + delayed maturity moisture uplift (`excessNitrogenHarvestOverlay`). A normal split-N plan stays neutral.
+- Denitrification and leaching are live through the soil flux/mass-balance path (not advisory).
+- Soil N is consumed by uptake and export without overdrawing: harvest export is capped by the available pool.
+- The **reference 200 lb/ac** is a reference/pricing guidance, not a hard rate limit; `nitrogenStressFactor` begins to bite only when the supply ratio falls below 1 (i.e. when soil availability cannot meet thermal demand).
+
+## Relevant findings
+
+- None new. (The advisory-only `waterStressFactor` is a documented non-caller; the live water-stress channel is ET-deficit, see stage 04.)

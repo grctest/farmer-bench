@@ -1,46 +1,76 @@
-# Stage 3 — Arrival control (buy_livestock → arrivalStandstill → movement certificate / evasion)
+# Stage 3 — Arrival control
 
-**Stage verdict:** **Fully functional** (technical). Purchase movements are appended under a bounded high-water ledger, the six-day arrival standstill blocks quick resale, certificates are minted from persisted history, caller clear-flags are ignored, and the one legal evasion path (HPAI avian ban) leaves a persisted marker that is priced by the sale gate and movement-permit handler.
+Question: does a purchase create an arrival standstill, can a movement
+certificate be issued without accepting caller paper, and are unreported moves,
+destination contact exposure, evasion fines and quick-resale blocking real?
 
-Evidence basis: source-verified; runtime not re-probed.
+## Stage verdict
 
-## Evidence matrix
+**Partially functional (source-verified)** — the purchase → standstill →
+certificate loop is exposed and reaches persisted state, but the evasion fine is
+not disclosed on a successful sale (BD-5) and there is a head-removal exit that
+skips all of these gates (BD-1). No runtime probe was run.
 
-| Gate | Public tool / action | Exact schema / args | Registration + availability | Evidence class | Result |
-|---|---|---|---|---|---|
-| Exposed | `buy_livestock` | Hand-written closed schema: `species` (union of ANIMAL_IDS except bees), `head` integer ≥1, optional `housing` confined|range, `housingId`, `lactating`, `lactationDay`, `daysBred`; `additionalProperties:false` | `livestock.ts#livestockToolEntries` order 81.1, `M/A/E`, no `available` (catalog-backed) | source-verified | Pass |
-| Exposed | `manage_livestock action=movement` / `movement_permit` / `movement_paperwork` | Generated mutation schema; `action` free string; `certificateId` (ignored+echoed), `toPremisesId`/`destinationPremisesId`, `counterpartyId`, `head`/`headCount`, `unreported`, `animalIds`/`cohortId`/`tag` | `livestock.ts` order 81; aliases `FOLLOWUP_ACTION_HANDLERS` lines 1597-1599 | source-verified | Pass |
-| Reachable | `buy_livestock` | Species within catalog caps (`HERD_CAPACITY_CAPS`), cash sufficient; no livestock-domain gate needed to buy the first herd | `registry-livestock-sales.ts#buyLivestockFromSales` | source-verified | Pass |
-| Executed | Dispatcher → handler | `buyLivestock` → `buyLivestockFromSales` (dairy wrapper at `registry-livestock.ts` 3476-3510); movement → `movementFollowup` (`followups.ts` 144) → `issueMovementCertificate` (`movements.ts` 258) | source-verified | Pass (static) |
-| Effective | Arrival standstill | `appendHerdMovement(kind:'purchase')` on buy; `arrivalStandstill` blocks `elapsed < 6` days (`livestock-husbandry.ts#arrivalStandstill` 1378-1427) | source-verified | Pass |
-| Effective | Certificate identity | `certificateForHerd` returns newest certificate id from movements/`purchaseOnFile`, or `CERT-NATIVE-<id>` for never-arrived herds; caller label ignored | `livestock-movements.ts` 439-478, `followups.ts` 159-160 | source-verified | Pass |
-| Effective | Evasion | `unreported` only for HPAI on layer/broiler; persists `evasionMarker` and fine posted once by movement handler + sale gate | `movements.ts#issueMovementCertificate` 303-363; `followups.ts` 283-287; `sale-gate.ts#postEvasionFine` | source-verified | Pass |
-| Observable | Reads | `get_livestock_movements` pages records + certificate ids; `biosecurity:standstill` alert names that tool | `foundation.ts` 1108-1140; `observe-alerts.ts` 3226-3236 | source-verified | Pass |
-| Settled/durable | Ledger | Purchase posts livestock debit / cash credit plus starter feed inventory debit; evasion fine posts fines debit + cash/AP credit once per movement id | `registry-livestock-sales.ts` 2131-2148; `sale-gate.ts` 385-447 | source-verified | Pass |
-| Repeatable | n/a | High-water ids (`nextMovementId`, `movementCertificateId`), cap eviction preserves earliest purchase row | `movements.ts` 61-75, 108-124, 128-198 | source-verified | Pass |
+## Gate matrix
 
-## Complete trace
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | yes — `buy_livestock` (`M/A/E`, `livestock`), `manage_livestock` movement / movement_permit / movement_paperwork, `get_livestock_movements` | `livestock.ts:143-190`; `registry-livestock-followups.ts:1599-1603` |
+| Reachable | yes — `buy_livestock` has no herd predicate; movement requires a herd | `livestock.ts:143-190`; `livestock.ts:137-138` |
+| Executed | yes — `buyLivestock` appends a `purchase` movement; `movementFollowup` calls `issueMovementCertificate` and persists a transfer row + certificate id | `registry-livestock-sales.ts:2293,2384`; `livestock-movements.ts:258` |
+| Effective | yes — `arrivalStandstill` reads the latest purchase ordinal and blocks 6 days; `certificateForHerd` requires a persisted certificate; the sale gate rejects `STANDSTILL_BLOCK` and `CERTIFICATE_REQUIRED` | `livestock-husbandry.ts:1420`; `livestock-movements.ts:439`; `livestock-sale-gate.ts:553,758` |
+| Observable & recoverable | partial — `get_livestock_movements` and `get_herd_status.standstill` expose the arrival block; a blocked sale names `manage_livestock action:movement`; the evasion fine is not echoed on the success path (BD-5) | `livestock-sale-gate.ts:139-146`; `registry-livestock-sales.ts:462` |
+| Settled & durable | yes — the certificate id is minted from a high-water mark over persisted rows; the earliest purchase row survives `HERD_MOVEMENT_CAP` eviction | `livestock-movements.ts:57,128,226` |
+| Repeatable | yes — 30-day standstill orders and 6-day arrival blocks count down on the Night tick | `livestock-disease.ts:246`; `livestock-husbandry.ts:1455` |
 
-- **Public tool/action and exact schema:** as matrix. `get_livestock_movements` is generated read-only with `herdId`/`cursor`/`limit`; handler caps page at 1..200 via `movementPage`.
-- **Registration and availability predicate:** `buy_livestock` `M/A/E`, no domain gate (so the opening layer herd can be supplemented or a first dairy herd bought); `manage_livestock` `M/A/E`, `available: state.livestock.length>0`, prerequisite livestock.
-- **Handler:**
-  - Purchase: `buyLivestock` (`registry-livestock.ts` 3476) wraps `buyLivestockFromSales` (`registry-livestock-sales.ts` ~2100+). For an existing same-species herd it calls `appendHerdMovement` with `kind:'purchase'` (2162-2194); for a new herd it constructs `premisesId: PREM-<herdId>` and appends the same row (2249-2262). Retired-herd stamps migrate on restock (2268-2285).
-  - Movement: `movementFollowup` (`followups.ts` 144) strips caller `certificateId` into `ignoredCertificateId`, forwards only `IGNORED_MOVEMENT_CLEAR_FLAGS` as echo fields, calls `issueMovementCertificate` (181-199).
-- **Engine mutation:**
-  - `appendHerdMovement` (`movements.ts` 128-198) validates integer head and safe date, assigns `MV-<herd>-N` from a persisted high-water, trims to `HERD_MOVEMENT_CAP = 256` (line 57) but re-inserts the earliest purchase row (167-182), and refreshes `purchaseOnFile` retaining `certificateId` (183-192). **BF-03 of the prior audit is resolved in current source.**
-  - `issueMovementCertificate` (`movements.ts` 258-410) checks arrival + disease standstill, withdrawal, positive integer head ≤ herd head; mints `MOV-<year>-<day>-<herd>-N` (high-water over certificate/movement ids, 108-124); appends `kind:'transfer'` with certificate id. Evasion branch requires `unreported===true && pathogen==='high_path_ai' && isAvianFlockSpecies(herd.speciesId)`, stamps `evasionMarker {pathogen, movementId, day, yearIndex}` (330-335).
-  - `certificateForHerd` (439-478) accepts only certificates with `candidateOrdinal <= ordinal`; caller-supplied `certificateId` never enters the ledger.
-  - `movementEvasionFromHerd` (484-511) reads the persisted marker first, then falls back to parsing the movement note `unreported movement under … standstill` — so the fine survives ring eviction. **BF-03 resolved.**
-  - Fine: `postEvasionFine` (`sale-gate.ts` 339-448) posts `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000` (line 95) once via `livestockEvasionFineOnceKey(movementId)` and mirrors `extendedSystems.livestockEvasionFines[movementId]`. Called by both the movement-permit handler (`followups.ts` 284) and the sale gate (`sale-gate.ts` 741). **BF-02 of the prior audit is resolved in current source.**
-- **Scheduler/Night caller:** none for certificate issuance (synchronous tool action). Night predation writes `kind:'death'` movements through the same `appendHerdMovement`, so the cap/earliest-purchase rule applies to all movement kinds.
-- **Persisted state and invariants:** `herd.movements`, `herd.purchaseOnFile`, `herd.premisesId`, `herd.evasionMarker`, `extendedSystems.livestockEvasionFines`. `assertStateInvariants` → `assertUniqueIds`, `assertLivestock`, `assertExtendedSubSeams` (validates `livestockEvasionFines`).
-- **Observation/alert:** `get_livestock_movements` returns `standstill`, page-local `certificates`, paged `movements`, `nextCursor`, `total` (`foundation.ts` 1117-1136). `herdDecisionProjection.standstill` publishes arrival days (`observe-alerts.ts` 4314-4317); `biosecurity:standstill` alert names `get_livestock_movements` (3226-3236).
-- **Ledger/NAV settlement:** purchase `livestock` debit + `cash` credit + starter-feed `inventory` debit (`registry-livestock-sales.ts` 2131-2148); evasion fine `fines` debit + `cash`/`accounts_payable` credit with cash re-derived from the posted ledger (`sale-gate.ts` 426-432). NAV counts `herd.valueCents` and cash (`scoring.ts` 797-800, 839).
-- **Exact source symbols:** `livestock.ts#livestockToolEntries`; `registry-livestock.ts#buyLivestock`, `#manageLivestock`; `registry-livestock-sales.ts#buyLivestockFromSales`; `registry-livestock-followups.ts#movementFollowup`, `#FOLLOWUP_ACTION_HANDLERS`; `livestock-movements.ts#appendHerdMovement`, `#issueMovementCertificate`, `#certificateForHerd`, `#movementEvasionFromHerd`, `#movementPage`, `#HERD_MOVEMENT_CAP`, `#IGNORED_MOVEMENT_CLEAR_FLAGS`; `livestock-husbandry.ts#arrivalStandstill`, `#ARRIVAL_STANDSTILL_DAYS`; `livestock-sale-gate.ts#postEvasionFine`.
+## Traces
 
-## Outlet / contact-exposure checks
+### `buy_livestock` (`M/A/E`)
 
-- **Unreported evasion:** limited to HPAI avian flocks. A contacted healthy avian flock at `toPremisesId` is stamped with a 30-day quarantine disease and an `EVASION_SPREAD` notice (`followups.ts` 288-332); an `AVIAN_EVASION` violation is recorded (334-354). Non-avian or non-HPAI standstills refuse the move outright (`movements.ts` 364-372).
-- **Certificate identity:** state-derived, high-water, date-valid; caller label echoed in `ignoredArgs` (`followups.ts` 378-382, `movements.ts` 262, 97-105).
-- **Quick-resale blocking:** enforced at the authoritative gate via `arrivalStandstill(herd.movements, ordinal, herd.purchaseOnFile)` (`sale-gate.ts` 516-530), before any mutation.
-- **Notice enabling tool caveat:** the evasion/spread notices carry no `enablingTool` and are not in the notice-map (BF-BIO-05), but the sale-gate refusal codes do name the next step.
+| Field | Value |
+|---|---|
+| Schema | `{species, head, housing?, housingId?, facilityId?, lactating?, lactationDay?, daysBred?}` (`livestock.ts:152-190`) |
+| Handler | `buyLivestock` (`registry-livestock-sales.ts:1943`) — species/cap/housing gates, catalog price, `appendHerdMovement(kind:'purchase')` at `:2293` / `:2384`, `premisesId: PREM-<herdId>` |
+| Engine mutation | adds a `purchase` row with no certificate id; `appendHerdMovement` derives `purchaseOnFile` (`livestock-movements.ts:190-206`) |
+| Arrival block | `arrivalStandstill(movements, ordinal, purchaseOnFile)` blocks for `ARRIVAL_STANDSTILL_DAYS = 6` from the latest purchase (`livestock-husbandry.ts:1405,1420`) |
+| Quick-resale effect | the sale gate returns `STANDSTILL_BLOCK` during the 6 days; afterwards a certificate is still required (below) |
+| Evidence class | source-verified |
+
+### `manage_livestock action=movement|movement_permit|movement_paperwork` (`M/A/E`)
+
+| Field | Value |
+|---|---|
+| Aliases | all three route to `movementFollowup` (`registry-livestock-followups.ts:1599-1603`) |
+| Schema | `head`/`headCount`, `toPremisesId`/`destinationPremisesId`, `counterpartyId`/`buyerId`, `note`, `unreported`, `animalIds`/`cohortId`/`tag`; a caller `certificateId` is echoed in `ignoredArgs` (`followups.ts:156-166`) |
+| Handler | `movementFollowup` (`followups.ts:144`) → `issueMovementCertificate` (`livestock-movements.ts:258`) |
+| Certificate identity | `movementCertificateId` builds `MOV-<year>-<day>-<herd>-<n>` from a persisted high-water mark, never a caller label (`livestock-movements.ts:104-124`) |
+| Refusals | `standstill` when `disease.quarantined` or `arrival.blocked`; `withdrawal` via `checkLivestockSaleAllowed`; head must be a positive safe integer ≤ herd head |
+| Persisted state | appends a `transfer` row carrying the certificate id and destination |
+| Observation | `get_livestock_movements` (paginated); `get_herd_status.standstill` |
+| Evidence class | source-verified |
+
+### Unreported movement / evasion / contact exposure
+
+| Field | Value |
+|---|---|
+| Admissibility | `unreported: true` only allows a move when `pathogen === 'high_path_ai'` and the species is `layer` or `broiler` (`livestock-movements.ts:306-334`); any other standstill still refuses |
+| Evasion marker | `herd.evasionMarker = {pathogen, movementId, day, yearIndex}` persisted on the herd (§7.3 fix) |
+| Evasion fine | `postEvasionFine` posts `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25,000` once per movement id (`livestock-sale-gate.ts:98,350`); the `movementFollowup` posts it immediately (`followups.ts:286`) |
+| Destination contact | if `toPremisesId` matches another farm herd's premises, that herd is stamped with `disease: {pathogen, severity:0.6, daysRemaining:30, quarantined:true}` and an `EVASION_SPREAD` notice (bird-scoped) (`followups.ts:299-345`) |
+| Consequences | `AVIAN_EVASION` notice + violation; the marker is read by `movementEvasionFromHerd` and forfeits depopulation indemnity (`followups.ts:573`) |
+| Defect | the fine is posted on the allowed sale gate path but the success payloads do not echo it (BD-5) |
+| Evidence class | source-verified |
+
+## Notes
+
+- A freshly bought herd cannot sell without issuing a movement certificate:
+  `certificateForHerd` returns `null` when a purchase row has no certificate
+  (`livestock-movements.ts:439-481`), which the sale gate reports as
+  `CERTIFICATE_REQUIRED` (`enablingTool: manage_livestock action:movement`).
+  After the 6-day arrival standstill, a `movement` call issues the first
+  certificate and unblocks the sale. This is the documented workflow
+  (`lat.md/livestock-systems.md` §Movement, processing, and reportables).
+- A never-arrived opening herd self-certifies as `CERT-NATIVE-<herdId>`.
+- `head` is not deducted by a movement certificate; it is a permit record, and
+  a live sale still removes head through the sale path.
+

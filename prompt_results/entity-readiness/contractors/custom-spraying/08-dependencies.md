@@ -1,47 +1,50 @@
-# Stage 8 - Interaction with fields, herds, machines and staff
+# Stage 8 — Interaction with fields, herds, machines and staff
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
-
-**Verdict: Partially functional.** The booking is field-bound and the application touches only that field, the neighbour/apiary gates apply to the application, and spraying is a distinct service from plant/till/combine_harvest. The failure is the crew substitution: hired crew-days never stand in for an unavailable owned sprayer or operator, and the only contractor-operated machine path is the immediate synthetic order.
+Status: **partially functional**. Field/phase scoping, apiary/neighbour gating, service separation and no-herd mutation are in place. The hired crew-days do **not** substitute for an owned sprayer/operator in the booked path, which breaks the prompt's central no-rig persona (F0).
 
 ## Evidence matrix
 
-| Check | Evidence | Class | Result |
-|---|---|---|---|
-| Booking consumes a real `fieldId` and phase M/A/E | Field lookup (`src/farmbench/tools/registry/machinery/hire-contractor.ts:285-288`); phase (`:205`); invariant requires `supplierId` to resolve to a field (`src/farmbench/engine/state/invariants-extra.ts:757-773`) | source-verified | Pass |
-| Application changes only that field's crop/pest state | `applySprayWorkOrderCore` finds one `fieldIndex` and maps only it (`src/farmbench/engine/crop-operations.ts:874-877, 983-1215`) | source-verified | Pass |
-| Hired crew-days substitute for an unavailable owned sprayer/operator | Dispatch binds only `state.machinery.machines` and owner/employed operators (`src/farmbench/tools/registry-work-order-zones.ts:274-307`); `bookingCrewSlots` is farm crew (`src/farmbench/engine/scheduler/index.ts:716`); no contractor machine exists in state | source-verified | Fail (CSP-01) |
-| No double-counting of labour | The contractor fee is a cash expense; the spray order still charges the farm operator's hours (`scheduler/index.ts:1560-1577`), so the same acres carry both costs | source-verified | Fail economically (double cost, CSP-01) |
-| Downwind apiary / sensitive neighbour gates the real application, not just the booking | `spray_field` booking applies `sprayDriftDecision` (`field-work.ts:392-416`); label scan includes POLLINATOR under strict (`work-order-label-checks.ts:265-276`); completion applies drift complaints (`crop-operations.ts:1251-1259`); hive risk is advisory (`work-order-label-checks.ts:191-219`) | source-verified | Pass |
-| The booking itself is not gated by the apiary/neighbour | Booking path does not call the drift/label checks (`hire-contractor.ts:379-713`) | source-verified | Pass (matches "not merely the booking") |
-| Service stays distinct from `plant`, `till`, `combine_harvest` | Separate service ids and per-service enabling tools (`contractor-capacity.ts:27-70`); `contractorBookingWorkOrder` maps each to its own operation (`coop-system.ts:854-894`) | source-verified | Pass |
-| Spraying's own service readout is distinct | `contractor.quotes.spraying.nextAction = 'spray_field'` while plant/drill name `plant_field` (`observe-views.ts:5738-5767`) | source-verified | Pass |
+| Field | Evidence | Class |
+|---|---|---|
+| Real field and phase | `hire_contractor` resolves `fieldId` from `state.fields`; rejects unknown/energy fields; phase gate M/A/E | source-verified |
+| Only that field changes | `applySprayWorkOrderCore` maps `state.fields` and replaces only `fields[fieldIndex]`; no herd or other-field mutation | source-verified |
+| Hired crew substitutes for owned kit (F0) | Booking appends crew-days + a `contractor_booking`; no work-order binding. `spray_field` requires an owned spray-capable machine + operator (`bindRunnableCropWorkOrder`), so a no-rig farm gets `NO_CAPABLE_EQUIPMENT`/stays `QUEUED` rather than binding the booked crew | source-verified |
+| Immediate contractor path | `hire_contractor` immediate spraying creates a synthetic order with `machineId: 'CONTRACTOR'` and `operatorId: 'CONTRACTOR'` (or an existing certified worker) and calls `applySprayWorkOrder` directly; this is the only path a no-rig farm can use and it skips the booking/enabling contract | source-verified |
+| Downwind apiary / sensitive neighbour | `applySprayLabelChecks` resolves nearest sensitive neighbour and bloom/foraging hives (`POLLINATOR`); `sprayDriftDecision` is the blocking drift gate on `spray_field`; `applySprayDriftComplaints` charges downwind neighbours after application | source-verified |
+| Gate timing | Apiary/pollinator and drift gates are on the **enabling application** (`spray_field`), not on the booking; as prompted | source-verified |
+| Service separation | `CONTRACTOR_SERVICE_FOR_OPERATION` maps `harvest→combine_harvest`, `spray→spraying`, `till→till`, `plant→plant`; `spraying` has its own 40-crew-day pool and 900¢ base | source-verified |
+| No double counting of labour | Immediate path persists a `hire_contractor_crew` marker so the pool shrinks and does not charge owner hours; booked path never binds a crew, and the enabling `spray_field` requires its own owned operator | source-verified |
+| Herds | No herd state is read or changed by the spraying service except apiary/bee gates | source-verified |
+| Machines | No owned machine wears or fuels in the immediate contractor path (`machineId: null` on the legacy contractor record and synthetic `CONTRACTOR`); booked `spray_field` would require an owned machine | source-verified |
+| Residue / contamination | `applySprayWorkOrder` calls `recordSprayResidue` with the synthetic `CONTRACTOR` id when the immediate path runs; the booked path records on the owned sprayer | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and schema**: `hire_contractor` (service `spraying`), `spray_field` (field + product + rate + optional booking), `get_machinery_status`, `get_contractor_market`, `get_shared_market`.
-- **Registration and availability**: machinery order 72 `M/A/E`; field_work order 15 `M/A/E`.
-- **Handler**: `hireContractorToolEntry.invoke` (`hire-contractor.ts:209-1317`); `createSprayWorkOrder` (`registry-work-orders.ts:1952-2347`).
-- **Engine mutation**: field spray record/REI/plant-back/damage/seedbank (`crop-operations.ts:1118-1214`); no herd write; no machine wear from the contractor job (the code comment at `hire-contractor.ts:1224-1226` notes the contractor job must not wear owned kit, and the immediate path charges no wear/fuel).
-- **Scheduler/Night caller**: spray order dispatch (`scheduler/index.ts`); booking settlement (`labor-system.ts:550-555`).
-- **Persisted state and invariants**: `scheduled[]` booking, `workOrders[]`, `fields[].*` spray stamps, `reputation.counterparties.contractor`, `apiary`/`neighbours` read-only inputs.
-- **Observation/alert**: `contractor.bookings[]` with `fieldId`, `standStage`, `enablingApplied` (`observe-views.ts:5431-5505`); apiary/neighbour context in field observations and spray label readout.
-- **Ledger/NAV settlement**: contractor fee plus operator wages; product cost at application (`crop-operations.ts:946-982`).
-- **Exact symbols**: `boundSprayApplication`, `contractorBookingFieldEffect`, `applySprayWorkOrder`, `bindRunnableCropWorkOrder`, `sprayDriftDecision`, `bloomSprayHiveRisk`.
-- **Evidence class**: source-verified.
-
-## Gate classification
-
-| Gate | Result |
+| Layer | Detail |
 |---|---|
-| Exposed | Pass |
-| Reachable | Pass for a farm with a rig; Fail for a rigless farm |
-| Executed | Partial - the field mutation runs, but not from the hired crew |
-| Effective | Partial - crop/pest effects are real; crew substitution is not |
-| Observable/recoverable | Partial |
-| Settled/durable | Pass |
-| Repeatable/economical | Partial - double cost for a single pass |
+| Public tool/action & schema | `hire_contractor` (`fieldId`, `service`, `startDay`, ..., `productId`, `rateLPerAcre`), `spray_field` (`fieldId`, `productId`, `rateLPerAcre`, `bookingId`, `operatorId`, `machineId`). |
+| Registration / availability predicate | `hire_contractor` requires external labour; `spray_field` is M/A/E and unrestricted. |
+| Handler | `hireContractorToolEntry` (booking/immediate); `createSprayWorkOrder` → `activateCropWorkOrderCore`/`bindRunnableCropWorkOrder` for the enabling order. |
+| Engine mutation | Field-local spray state; crew-day marker for immediate hires; `state.scheduled` for bookings; no herd mutation. |
+| Scheduler / Night caller | `createSchedulerSystem` runs `spray_field` orders only when bound to owned machine/operator; Night `settleDueContractorBookings` requires the completed bound order. |
+| Persisted state & invariants | `fields[i]`, `workOrders`, `scheduled`, `programsState.funds` marker (`hire_contractor_crew`); `assertScheduledItems`; completion `effectData.bookingId`. |
+| Observation / alert | Field state, work-order queue, `CAPACITY_SHORTFALL` notice (names `hire_contractor` as fallback even when the agent already holds a spraying booking); no spraying booking alert (F3). |
+| Ledger / NAV settlement | Immediate: contractor fee + chemical cost; booked: chemical cost at application + contractor fee at Night. |
+| Exact source symbols | `tools/registry/machinery/hire-contractor.ts#contractorContext`; `tools/registry-work-orders.ts#createSprayWorkOrder`, `#activateCropWorkOrderCore`; `tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`; `tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkStandardSprayBlocks`; `engine/community.ts#nearestSensitiveNeighbour`, `#driftComplaintRisk`; `engine/coop-system.ts#boundSprayApplication`; `engine/scheduler/index.ts#operatorQualifiedForOperation`, `#runScheduler`; `engine/crop-operations.ts#applySprayWorkOrder`. |
+| Evidence class | source-verified |
 
-## Assessment
+## F0 detail (Critical)
 
-Field scoping, neighbour/apiary gating and service separation are done well. The substitution claim in the prompt - hired spray crew-days standing in for an unavailable owned sprayer/operator - has no implementation: the booked crew is not a schedulable resource, and the farm's own operator is still charged. A farm that owns a sprayer pays twice; a farm that does not cannot execute. An adjacent observation: the seller-side custom-work market declares `custom_spraying` in `CUSTOM_JOB_HOURS_PER_UNIT` and `FIELD_SERVICE_CONTRACTOR` (`src/farmbench/engine/custom-job-market.ts:34-40, 98-103`), but `publishedCustomJobOffers` only ever emits `custom_harvest`, `custom_tillage` and `custom_work` (`:218-271`), so that spraying path is unreachable - it is a separate entity (farm as custom-work seller) and is recorded here only for completeness.
+The prompt's defining scenario — a farmer without a qualified rig hires `spraying`, books a window, then runs `spray_field` to actually spray — fails at the enabling step:
+
+1. `hire_contractor` appends a `contractor_booking` and nothing else; no machine, operator or work-order capability is unlocked.
+2. `spray_field` → `createSprayWorkOrder` → `maybeActivateCropWorkOrder(..., { requireRunnable: true })` → `bindRunnableCropWorkOrder`, which searches only `state.machinery.machines` and owned/employed operators. With no spray-capable owned machine it returns `NO_CAPABLE_EQUIPMENT` (or, if a non-spray machine exists, fails the capability gate) and the order cannot complete.
+3. The scheduler never reads `contractor_booking` when dispatching; its shortage notice tells the agent to call `hire_contractor` again. The booking is not recognised as covering the order.
+4. When the booked day arrives, `settleDueContractorBookings` sees no `boundSprayApplication` and forfeits: 25% of the locked cost and −3 standing (see also F10: no awaiting-enablement deferral).
+
+The only path a no-rig farm can actually use today is immediate `hire_contractor` with `productId` + `rateLPerAcre`, which bypasses the enabling contract and the F1 gates. This contradicts the "custom hire is booking plus an enabling path" model.
+
+**Fix:** in `bindRunnableCropWorkOrder` / `activateCropWorkOrderCore` (or early in `createSprayWorkOrder`), resolve `order.effectData.bookingId` against a live `contractor_booking` with `productId === 'spraying'` and `supplierId === order.fieldId`. When it matches, bind synthetic contractor capacity (`machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'`) for the order, consume/verify that booking's crew-days, and make the scheduler treat the order as runnable without owned-machine wear or owned-operator hours. If no booking matches, keep the existing owned-equipment gate.
+
+**Positive regression:** on a farm with no sprayer and no certified worker, book a spraying window, call `spray_field` with the booking id, complete the order, and settle at Night for the locked fee without a forfeiture.
+**Negative regression:** a farm with a booking for a different field (or no booking) cannot use contractor capacity; the order remains refused/queued and the booking is not consumed or silently refunded.

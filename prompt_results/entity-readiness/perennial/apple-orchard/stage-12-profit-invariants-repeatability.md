@@ -1,39 +1,96 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Result: not verifiable (no fixed-seed runtime probe authorized).** Technical support for persistence is source-verified; economic viability is not established. Evidence class: **source-verified** for structure/invariants, **historical** for prior-report claims, **runtime-probed: none**.
+## Scope
 
-Gate summary: Exposed pass · Reachable pass · Executed pass (engine paths) · Effective pass · Observable pass · Settled pass (NAV/ledger) · Repeatable **not verified** (no 365-day run executed; no multi-year attempt path for apple).
+Reconcile a fixed-seed 365-day year for `apple` (establishment, annual
+prune/thin, any bearing harvest and sale, NAV, removal), repeat into a second
+year to prove age/history/structure persist and `assertStateInvariants` holds,
+and report technical support and economic viability separately.
 
-## Evidence matrix
+## Recorded probe configuration (not executed)
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | Full 9-entry perennial surface + `get_nav_breakdown`, `get_field_status`, `get_observation`, `end_day`/`end_phase` | source-verified | All registered once |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY/#availableToolsForState`; `runner/dispatcher.ts#invokeToolCore` | source-verified | — |
-| Handler / engine | `establishBlock → pruneBlock/thinFruit → (NOT_BEARING) → removeBlock`; `computeNav` | source-verified | No in-year apple harvest |
-| Scheduler / Night caller | Four-phase clock; Night passes (`structuresWearNight`, frost stamping, observations) | source-verified | No runtime execution |
-| Persisted state / invariants | `assertStateInvariants` hub → `assertCropAnimalCareState` (`invariants-extra.ts:530-546`); structure id uniqueness, ledger balance, history bounds | source-verified | Structural only; no repair |
-| Observation / alert | `perennialBlockAlerts`, `perennialBlockView`, `paybackBeyondHorizon`, `bearsWithinHorizon` | source-verified | Honest horizon disclosure |
-| Ledger / NAV settlement | Establishment `equipment/cash`; work `labor/cash`; removal `cash/equipment`; sale `cash/crop_sales`; NAV structures + environmental-quality write-down | source-verified | Each one posting |
-| Exact source symbols | `engine/perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS`, `#perennialBlockView`, `#perennialBlockFactor`; `engine/state/invariants.ts#assertStateInvariants`, `engine/state/invariants-extra.ts#assertCropAnimalCareState`; `engine/scoring.ts#computeNav`, `#scoreFarmRun`; `runner/dispatcher.ts#invokeTool` | source-verified | — |
+- seed: `scenario-farm-year`, ruleset `realism_v1`, opening scenario
+  `farm-year-1y`, horizon 365 days (1 crop year).
+- No fixed-seed dispatcher probe was run (operator authorization absent), so
+  the reconciliation below is **source arithmetic**, not a runtime result.
 
 ## Technical support (source-verified)
 
-A fixed-seed 365-day apple path is expressible at the tool level: `establish_perennial_block` (cash ≥ 1,800,000¢/ac × costFactor, empty field) → optional `record_block_yield` advisory → `prune_perennial_block` in days 350–70 → `thin_perennial_fruit` in days 100–160 → `harvest_perennial_block` returns `NOT_BEARING` (age 1 < 4) → track `get_perennial_status`/`get_nav_breakdown` → `remove_perennial_block` credits structure resale once. All engine functions are pure state-to-state with single ledger postings and field-level guards that persist (`establishedYearIndex`, `lastPruneSeasonStartYear`, `lastThinYearIndex`, `lastPerennialHarvestYearIndex`, `lastPerennialRemovalYearIndex`, bounded `yieldHistory`), so age/history/structure survive a tick, phase and year boundary **by construction**. `assertStateInvariants` validates block crop id, training system, day 1..365, crop load 0..100 and ≤4 bounded yield scores on every validated tick and persisted read.
+- Establishment, care, harvest, sale, NAV and removal are synchronous state
+  machines on persisted `state.fields[].perennialBlock` / `state.structures`;
+  all engine reads derive from `state.clock` and the persisted block, so year
+  roll-over is handled by `clock.yearIndex` (`core/clock.ts#advancePhase`).
+- `assertCropAnimalCareState` (`state/invariants-extra.ts` L582–598) validates
+  crop id, training system, day range, load 0–100 and histories ≤4 with
+  scores 0–1. `lastPruneSeasonStartYear`, `lastThinYearIndex`, `frostInjuryPct`,
+  `diseasePressurePct` are persisted on the block.
+- Year-2 repeat is structurally possible: `establishedYearIndex` and
+  `yieldHistory` persist, so age increments and the biennial/history logic sees
+  prior years; the field-level `lastPerennialHarvestYearIndex` /
+  `lastPerennialRemovalYearIndex` guards are year-scoped.
+- Source derivation shows a harvest is impossible in one 365-day run
+  (first bearing year = year index 3). That is the designed honesty, not a
+  technical failure.
 
-## Economic result (not verifiable)
+## Economic result (source arithmetic, not a runtime verdict)
 
-- **No in-year apple monetization.** Bearing begins at year index `establishedYearIndex + 3`; the scored horizon is 1 crop year. Any apple attempt is a capital/NAV play. Source-derived arithmetic proves this impossibility; it does **not** prove a dispatcher path succeeds.
-- **No profitability claim.** One seed cannot establish profitability, and no fixed-seed multi-year orchard lane exists (PA-04). Generic reference profitability is explicitly excluded by the prompt. The provisional strawberry lane (`FAST_BEARING_PERENNIAL_PROVISIONAL`) is an advisory, unverified estimate and is out of the apple entity's scope.
-- Prior report's "Partially functional / economic not established" verdict is retained (historical); the specific PA-02/PA-03 claims in it are resolved in current source (see findings).
+For a 1-acre `apple` block, `open_center`:
 
-## Why repeatability is not verified
+| Item | Amount (¢) | Source |
+|---|---|---|
+| Establishment | 1,800,000 | profile L123 |
+| Structure resale at day 1 | 1,800,000 | L480–488 |
+| Prune per season | 24,000 | profile L124 |
+| Thin per year | 32,000 | profile L125 |
+| First-year care (two dormancy seasons, one thin) | 80,000 | arithmetic from L518–531, L581–589 |
+| Monthly wear on structure | ~108,000/yr (6%) | `structure-wear-night.ts` L15–33; 12 × 0.5 / 100 |
+| Bearing-year gross per acre | ~800,000–825,000 | 20,000 lb × 45¢ × quality ~0.889–0.917, grade US No. 1 |
+| First bearing year | year index 3 | `bearingAgeYears` 4 |
+| Payback (gross only) | 2 bearing years | `perennialBlockView` L1586–1591 |
 
-The operator forbade tests, the full check chain, a live provider and a fixed-seed dispatcher probe. No `invokeTool` session was run, no attempt was scored, and no terminal NAV/manifest was produced. A second-year apple path cannot be executed in the current single-year attempt model: there is no multi-year attempt horizon for blocks (PA-01). Claims about a second cycle are therefore **source-derived structural persistence**, not observed runtime behavior.
+**Within one 365-day run** the block produces no fruit sale; it carries
+establishment cost, care cost and monthly wear. If removed at the end of year
+1 the salvage is the worn resale (~1,692,000¢ at 94%), so the round-trip is a
+capital loss of roughly 108,000¢ of wear plus 80,000¢ of care for one acre
+before any opportunity cost. This is a capital/NAV play, and source arithmetic
+shows it is not profitable inside the scored horizon for apple.
 
-## Regression scenarios (for a future authorized probe)
+A single seed is not used to infer profitability; the numbers above are
+profile constants, not a seed draw. The first bearing-year noise band
+(0.97–1.00) is the only seed-dependent term in the quantity.
 
-- Positive (technical): a fixed-seed single-year attempt establishes an apple block, prunes and thins in-window, sees `NOT_BEARING` at harvest, and ends with NAV including the block structure; `assertStateInvariants` holds on every tick and after rollover.
-- Negative: a year-1 harvest mints no lot/cash; removal credits exactly the structure's resale once; a second removal or same-year re-establish is refused.
-- Positive (economic, with a multi-year lane): a 4-year attempt reaches a bearing harvest and one sale at book value with no caller price.
-- Negative: a low-grade lot yields no cash at any outlet and only clears through paid disposal; a lien-blocked lot/structure cannot be cashed out.
+## Invariants and repeatability
+
+- `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts` L151,
+  L256) includes the block checks; a state produced by the handlers satisfies
+  them (bounds and shapes match).
+- Removing the block removes the `PERENNIAL-<fieldId>` structure by id and
+  records `lastPerennialRemovalYearIndex`; re-establishment is refused within
+  the removal year (L419–424).
+- All seed-dependent behaviour uses the run seed (`harvestBlock` seed argument
+  from the tool context; `perennialBlockFactor` noise).
+
+## Evidence matrix
+
+| Claim | Source | Evidence |
+|---|---|---|
+| Clock rolls year index | `core/clock.ts` L87–110 | source-verified |
+| Block invariant bounds | `invariants-extra.ts` L582–598 | source-verified |
+| State persists block/structure | `field-state.ts` / `perennial-blocks.ts` mutations | source-verified |
+| Establishment/care arithmetic | profile L112–127; L278–289; L518–531 | source-verified |
+| No in-horizon harvest | L978–980; L109 | source-verified |
+| Structure wear | `structure-wear-night.ts` L15–33 | source-verified |
+| Payback figures | L1592–1594, L1660–1667 | source-verified |
+| Fixed-seed repeat | not executed | runtime not re-probed |
+
+## Outcome
+
+**Technical support: yes (source-verified).**
+**Economic result: not viable within one 365-day run for apple (source
+arithmetic); an apple block is a capital/NAV play.**
+**Repeatability: source path present; not runtime-probed.**
+
+Evidence class: `source-verified`; no runtime claim.
+
+Key findings: FY-APP-01 (NAV wear), FY-APP-02 (intercrop), FY-APP-03 (schema).
+

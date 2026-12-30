@@ -1,53 +1,39 @@
-# Stage 5 — Partial coverage
+# 05 Partial coverage
 
-Question: is a zone commit refused until its coverage is fully applied?
+## Scope
 
-## Verdict
+Is a zone commit refused until its coverage is fully applied?
 
-**Works.** A commit is gated on `zoneProgress >= 100`, which `advanceWorkOrder` only reaches after
-the zone's acres are fully worked. The refusal is a defensive `TypeError` that is unreachable from
-any public tool, so it cannot misclassify an agent action as a harness fault on the live path.
+## Implementation
 
-## What works (source-verified)
+`src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion` calls
+`isZoneComplete(order, zoneId)` first and throws
+`TypeError('cannot commit incomplete zone …')` unless
+`zoneProgressOf(order, zoneId) >= 100`.
+`src/farmbench/engine/scheduler/work-orders.ts#commitZone` repeats the same
+check.
 
-- `zone-commit.ts#applyZoneCompletion` opens with
-  `if (!isZoneComplete(order, zoneId)) throw new TypeError(...)` (`:63–65`).
-- `work-orders.ts#isZoneComplete` (`:1352–1354`) is `zoneProgressOf(order, zoneId) >= 100`;
-  `zoneProgressOf` (`:1347–1349`) reads `order.zoneProgress[zoneId] ?? 0`.
-- `advanceWorkOrder` only advances a zone's progress by the acres actually worked:
-  `fill = min(zoneRemaining, remainingAcres)` and
-  `zoneProgress[zone.id] = min(100, prev + (fill / zone.acres) * 100)` (`:1199–1211`). The
-  completion snap to 100 (`:1216–1223`) fires only when `doneAcres` reaches `order.acres` or every
-  zone is at 100. So `zoneProgress === 100` implies full zone coverage; a partially applied zone
-  cannot reach the commit gate.
-- Live caller only offers fully completed zones: `scheduler/index.ts:1140` uses
-  `newlyCompletedZones(order, advanced)` (`:1363–1373`), which filters on the `<100 → >=100`
-  transition. Therefore the `TypeError` guard in `applyZoneCompletion` never fires on a live tick.
-- `isOrderCoverageComplete` (`:1357–1360`) gates terminal order completion on
-  `doneAcres >= order.acres - 1e-9`, and `assertCoverageInvariants` (`:1455–`) keeps `doneRuns`
-  sorted/non-overlapping. Masks are RLE up to `WORK_ORDER_MASK_RUN_CAP = 512` (`:899`) with a
-  permille-band fallback (`:1283–1288, 1305`), so coverage truth is never silently partial.
+On the live path, `newlyCompletedZones(order, advanced)` only returns zones
+whose progress crossed 100 in that advance, so the scheduler never calls
+`applyZoneCompletion` on a partial zone; a partial advance simply advances
+coverage and asks for more hours. The `ZONE_COMPLETE` notice is emitted only
+when the commit lands (observed in `probes/probe-zone-commit-live.seed1.ts` at
+tick 17 for `Z-01`, then tick 18 for `Z-02`).
 
-## Gap (finding F1, re-rated Low)
+## Probe evidence
 
-- Both guards throw `TypeError`: `zone-commit.ts:63–65` and `work-orders.ts#commitZone:1384–1386`.
-  `tools/tool-codes.ts#classifyToolError` (`:1017–1030`) maps an escaping `TypeError` to
-  `HARNESS_ERROR` (`harness: true`) — but that mapping applies to **tool handlers**, and a grep of
-  `src/farmbench/tools/**` shows **no tool calls `commitZone`, `applyZoneCompletion` or
-  `isZoneComplete`**. The only callers are engine-internal (`scheduler/index.ts:1147, 1154`), and
-  the live path never supplies an incomplete zone. So the prior audit's claim that an agent drives
-  a "zone tool" into a harness fault is not supported by this checkout; the guard is defensive
-  hardening only, and the correct severity is Low, not Medium.
+`probes/probe-zone-commit-engine.seed1.ts`:
 
-## Fix
+```
+zoneProgress before attempt: { "Z-01": 100, "Z-02": 0 }
+partialCoverage.refused: "TypeError: cannot commit incomplete zone Z-02"
+```
 
-- Defensive hardening: throw `FarmBenchError('VALIDATION_ERROR', 'cannot commit incomplete zone')`
-  with `{ zoneId, progressPct }` in both guards, so any future direct/tool caller receives a domain
-  refusal instead of a harness fault. No behavior change on the current live path.
-- Add a boundary test asserting the refusal code if a tool caller is ever introduced.
+`probes/probe-zone-commit-live.seed1.ts` shows the mid-order state at tick 17:
+`Z-01` 100% (committed), `Z-02` 57.01% (not committed), no `ZONE_COMPLETE`
+notice for `Z-02` until tick 18.
 
-## Design-doc anchors
+## Result
 
-- `lat.md/scheduler.md#Coverage and zones` lines 29–33 and
-  `#Coverage encoding and zone commits` lines 37–41.
-- `lat.md/invariants.md#Invariant hub` (line 15): work-order effects are invariant-checked.
+**Works.** Partial coverage is refused, and coverage is only committed at the
+100% boundary.

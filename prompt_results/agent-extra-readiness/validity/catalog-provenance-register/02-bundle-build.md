@@ -1,80 +1,44 @@
-# Stage 2 - Bundle build
+# 02 — Bundle build
 
-**Stage question:** from a `--seed 1` season, is a catalog bundle built with a
-canonical hash?
+## Scope
 
-## Stage contract
+From a seed-1 season, is a catalog bundle built with a canonical hash, and does `createRun` bind that hash?
 
-`lat.md/catalog.md` (§Catalog bundle) and `lat.md/catalog-loaders.md` say
-`src/farmbench/catalog/loader.ts#loadCatalogBundle` reads every domain JSON,
-`src/farmbench/catalog/loader.ts#buildCatalogBundle` validates cross-references and
-attaches a deterministic hash, and `src/farmbench/catalog/loader.ts#hashCatalogBundle`
-computes it with `canonicalHash`.
+## Source trace
+
+- `src/farmbench/catalog/loader.ts#loadCatalogBundle` builds and freezes a `LoadedCatalogBundle`.
+- `src/farmbench/catalog/loader.ts#buildCatalogBundle` runs cross-catalog and register validation, then sets `provenance = hashCatalogProvenance()` and `hash: hashCatalogBundle(bundle)`.
+- `src/farmbench/engine/facade.ts#createRun` sets `catalogHash: catalog.hash` on the run.
+- `src/farmbench/runner/dispatcher.ts#assertCatalogHashMatches` refuses a session whose recorded catalog hash differs from the loaded catalog.
+- `src/farmbench/engine/facade.ts#restoreRun` refuses a snapshot whose `catalogHash` differs.
+
+## Seed-1 result
+
+`bun src/farmbench/cli.ts catalog check` and `probe-02-bundle-and-registers.seed1.out` report:
+
+- `catalogHash`: `052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822`
+- `catalogProvenance`: `7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73`
+- `hashCatalogBundle(bundle)` recomputes to the same `052868…`.
+- `createRun({seed:'1'})` records the same `catalogHash`.
+- The bundle is frozen (`Object.isFrozen(bundle) === true`).
+- Counts: 17 crops, 73 products, 36 machines, 9 market channels, 6 parcels, 103 provisional rows, 97 source rows, 3 inventory rows.
 
 ## What works
 
-- One path exists: `createRun` (`src/farmbench/engine/facade.ts:190`) takes the
-  catalog from `loadCatalogBundle()`, which calls `buildCatalogBundle` once
-  (`src/farmbench/catalog/loader.ts:292`); `buildCatalogBundle` is the only
-  producer of a `LoadedCatalogBundle`.
-- The hash is canonical and complete: `hashCatalogBundle`
-  (`src/farmbench/catalog/loader.ts:422-469`) feeds `canonicalHash` every one of the
-  32 `CatalogBundle` tables plus `provenance: hashCatalogProvenance()` (line 468).
-  A key diff against the `CatalogBundle` interface shows no missing table.
-- Registers are part of the hash: `hashCatalogProvenance`
-  (`src/farmbench/catalog/loader.ts:336-342`) hashes `SOURCE_REGISTER`,
-  `PROVISIONAL_REGISTER` and `REQUIRED_SOURCE_CONSTANT_IDS`, so editing any
-  register row changes the bundle hash.
-- The cache cannot serve stale data: `catalogFingerprint`
-  (`src/farmbench/catalog/loader.ts:170-180`) includes path, mtime, size and a
-  SHA-256 of each file, and the cache path re-checks
-  `hashCatalogBundle(cache.bundle) === cache.bundle.hash` (line 220).
-- Returned bundles are deep-frozen (`freezeCatalogBundle`, line 185), so a tool
-  cannot mutate catalog data and poison later loads.
-- The run records the hash: `createRun` returns `catalogHash: catalog.hash`
-  (`src/farmbench/engine/facade.ts:223`), persisted in run metadata and
-  `ResultProvenance.catalogHash` (`src/farmbench/season/attempt.ts:109,381`).
+The bundle is hashed deterministically (key-order independent through `canonicalHash`) and the hash is bound into the run, session and restore checks. A changed catalog changes the bundle hash (`probe-03-hash-binding.seed1.out`: market `price_premium_pct` edit changes `052868…` to `374839…`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **No linkage from the constants in the bundle to the registers.** Bundle
-   assembly checks `assertSourceRegister`, `assertSourceRegisterRequired`,
-   `assertOperatorEvidenceRegistered` and `aggregateCoverage`
-   (`src/farmbench/catalog/loader.ts:358-369`), but all four operate on the
-   register and a hand-written required list - never on the loaded tables. A new
-   price in `catalog/data/**` is hashed and accepted without any register row.
-2. **`PROVISIONAL_REGISTER` is never validated at load.**
-   `buildCatalogBundle` does not call `assertProvisionalRegister` or
-   `assertProvisionalCoverage` (`src/farmbench/catalog/provisional.ts:940,970`).
-   A duplicate id, empty owner/issue, mismatched `sourceId` or missing inventory
-   row loads cleanly.
-3. **`LoadedCatalogBundle.provenance` is dead.** The interface declares it
-   (`src/farmbench/catalog/loader.ts:128-131`) and `buildCatalogBundle` fills it
-   (line 416), but no source file reads `catalog.provenance`, `bundle.provenance`
-   or `LoadedCatalogBundle['provenance']` (grep over `src/farmbench` and
-   `src/_elysia` returns no matches). The only published provenance is inside
-   `hash`.
-4. **The public catalog command hides provenance.** `farmbench catalog check`
-   prints counts plus `catalogHash: bundle.hash`
-   (`src/farmbench/cli/commands/catalog.ts:39`); it never prints the register hash
-   or the register summary, so an operator cannot tell a table edit from a
-   register edit.
+- The bundle's `hash` is `hashCatalogBundle`, which hashes only the catalog tables. It does **not** cover `SOURCE_REGISTER` or `PROVISIONAL_REGISTER` (see [05-hash-binding.md](05-hash-binding.md)).
+- A bundle can be built from a register whose provisional value disagrees with the live engine constant; the build still succeeds (`probe-03-hash-binding.seed1.out`). There is no assertion tying provisional engine values to the exported constants.
 
-## Evidence chain
+## Fix
 
-`farmbench season --seed 1` → `runSeasonCli` → `orchestrateSeason` →
-`executeAttempt` → `createRun` → `loadCatalogBundle` → `buildCatalogBundle`
-(register asserts at 358-369) → `hashCatalogBundle` (line 468 includes
-`hashCatalogProvenance()`) → `FarmRun.catalogHash` → `AttemptManifest.catalogHash`.
+- Include the provenance projection in the run-bound hash (or bind `catalogProvenanceHash` into `ResultProvenance` / `AttemptRunConfigIdentity`; see findings F2).
+- Add a load check comparing provisional numeric values for engine-backed constants to the imported exported constants (e.g. `EXCHANGE_FEE_BPS`, `AUCTION_COMMISSION_RATE`, `MALTING_PREMIUM_CENTS_PER_BU`), or derive the register value from the constant.
 
-## Fixes
+## Evidence
 
-- In `buildCatalogBundle` (`src/farmbench/catalog/loader.ts:357`), after the
-  source asserts, add `assertProvisionalRegister(PROVISIONAL_REGISTER)` and
-  `assertProvisionalCoverage(PROVISIONAL_REGISTER, lowConfidenceSourceIds)`.
-- Add a `catalogConstantIds` inventory (see stage 6) and fail assembly when a
-  catalog constant id has no register row or explicit exclusion.
-- Either consume `bundle.provenance` in run metadata / `catalog check` output or
-  remove the field from `LoadedCatalogBundle`.
-- Print `provenance: bundle.provenance` beside `catalogHash` in
-  `src/farmbench/cli/commands/catalog.ts:39`.
+- `probes/probe-02-bundle-and-registers.seed1.ts` / `.out`.
+- `probes/probe-03-hash-binding.seed1.ts` / `.out`.
+- `src/farmbench/catalog/loader.ts#buildCatalogBundle`, `#hashCatalogBundle`.

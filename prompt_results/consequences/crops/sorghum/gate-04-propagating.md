@@ -1,56 +1,46 @@
 # Gate 4 — Propagating
 
-> Required proof: failure reaches neighbours, rotation crops, shared capacity/header, bins, buyers and
-> liabilities through real callers.
-
-**Verdict: Partial.**
-Run identity: seed 1, `realism_v1`, 365 days, `full`/`individual` resolved, `baseline`/`standard`/`pragmatist`. Runtime not re-probed.
+**Verdict:** Partially functional (source-verified). Soil/compaction/seedbank,
+rotation pathogen pressure, shared bins and the shared corn header all propagate through
+live callers. Sorghum has no pest profile, so disease pressure cannot spread to a
+neighbour or a following crop (F-04); off-farm spread of lots is explicitly out of scope.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `spray_field`, `harvest_field`, `manage_storage`/`store_grain`, `sell_spot`, `settle_elevator`, `sign_marketing_contract`. |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState`. |
-| Handler | Field-work, storage, markets and logistics handlers. |
-| Engine mutation | Drift complaint standing; rotation history; shared machine wear; bin co-storage stamps; buyer standing/receivables. |
-| Scheduler/Night caller | Scheduler wear/fuel pass; `market-system` Night (co-stored risk, shrink, contracts); `finance-system` Night (obligations). |
-| Persisted state | `community` neighbour standing, `fieldHistory`/`zoneHistories`, machine condition/outOfService, `storageQuality`/`coStoredMateRiskIndexes`, `market.contracts`, receivables, notices, ledger. |
-| Observation/alert | Neighbour standing readout, `SPRAY_DRIFT` complaint notice, machine breakdown alerts, bin heating notices, contract/delivery deadlines. |
-| Recovery action | Drift remediation/standing, repair machine, isolate/dry the wet lot, contract appeal, pay lien. |
-| Buyer/disposal gate | Buyer standing multipliers and liens in `settledLotPriceCents` / `#sellSpotLot`; `#buyerStandingBlock`. |
-| Ledger/NAV settlement | Postings for repairs, storage losses, contract settlements; NAV reads inventory/receivables. |
-| Exact source symbols | `src/farmbench/engine/community.ts#recordDriftComplaint`, `#communityTermsMultiplier`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`; `src/farmbench/catalog/data/equipment.json` (`corn_header_8row` `crop_scope` includes `sorghum`); `src/farmbench/engine/drying.ts#applyCoStoredRiskIndexesNight`; `src/farmbench/engine/marketing-contracts.ts`. |
-| Evidence class | source-verified; equipment scope committed-artifact. |
+| Public tool/action | `plant_field` (successor crop), `harvest_field`, `manage_storage`, `fertilise_field`, `spray_field`, `get_soil_report` |
+| Registration / availability | `TOOL_REGISTRY`; soil/rotation tools phase `*` |
+| Handler | `applyCropWorkOrderCompletion`, `applyHarvestCompletion`, `manage_storage`, `registry/field-work.ts` |
+| Engine mutation | `rotationPathogenPressure` (`crop-quality.ts:1820`), `ROTATION_PATHOGEN_HOST_GROUPS` (sorghum shares `sorghum_small_grain` with wheat/barley/oats/rye), `rotationWeedPressure`, `advanceWeedSeedbank` (`soil.ts:1263`), `compactionUplift` (`soil-grading.ts:97`), `dailyDenitrificationLossKgHa` (`soil.ts:911`), `binMixingSpoilageShare` (`storage-logistics.ts:1380`), `binSpoilageLossBu` (`:1408`), `headerMismatchOutcome` (`harvest.ts:460`), `effectHeaderMismatch` (`:489`) |
+| Scheduler / Night caller | `agronomy.ts` — `weedSeedbank`, compaction decay (`compaction * 0.999` on non-saturated Night), denitrification; Night `market-system.ts` mixed-bin spoilage; `crossFieldResistanceUplift` (`application-constraints.ts`) |
+| Persisted state | `field.weedSeedbank`, `field.compaction`, `field.soil`, `field.fieldHistory`, `state.inventory` lots sharing `storageStructureId`/`originStructureId`, machine attachments/condition |
+| Observation / alert | `get_soil_report`, `get_field_status`, `get_replant_advice`, `crop:water_stress`, rotation warnings (`rotation_interval_short:*` in work-order planning), `weed`/compaction alerts |
+| Recovery action | tillage/deep rip, `spray_field`, `manage_storage` separation, header change via `configure_machine` |
+| Buyer/disposal gate | `settledLotPriceCents`; shared bin `binGradeAfterMixing`; `binMixingSpoilageShare` |
+| Ledger/NAV | `postLedgerEntry`; `computeNav`; NAV marks degraded lots once |
+| Symbols | `rotationPathogenPressure` (`crop-quality.ts:1820`), `ROTATION_PATHOGEN_HOST_GROUPS` (`:1742`), `rotationWeedPressure` (`:1850`), `headerMismatchOutcome` (`harvest.ts:460`), `binMixingSpoilageShare` (`storage-logistics.ts:1380`) |
+| Evidence class | source-verified; no runtime probe |
 
-## Real propagation paths
+## Propagation paths that are live
 
-1. **Shared machine/header (real).** The opening fleet's `grain_header_20ft` does *not* scope sorghum;
-   `corn_header_8row` does (`crop_scope: ["corn","corn_early","sorghum","sunflower"]`). A sorghum
-   harvest therefore competes with corn for the same header. A wrong header is refused at booking
-   unless `mismatchOverride`, and then settles `HEADER_MISMATCH_LOSS_PCT` (18% field loss + 5%
-   dockage) through `src/farmbench/engine/harvest.ts#headerMismatchOutcome`.
-2. **Rotation memory (real).** Sorghum shares the `sorghum_small_grain` host group with
-   wheat/barley/oats/rye (`#ROTATION_PATHOGEN_HOST_GROUPS`), and `#rotationPathogenPressure` feeds
-   `#refinedRotationQualityFactor` (clamped 0.72–1.05), which is folded into planting quality.
-   Sorghum after soybean also earns the +2% legume-predecessor credit (`#refinedRotationQualityFactor`).
-3. **Neighbours (real but bounded).** Drift complaints dock neighbour standing through
-   `#recordDriftComplaint`/`#recordDriftComplaintAtMagnitude`; standing feeds
-   `#communityStandingMultiplier` and `#communityTermsMultiplier`. Off-farm spread of pests/lots is
-   explicitly out of scope (`src/farmbench/engine/infrastructure-assets.ts#OFF_FARM_SPREAD_SCOPE`).
-4. **Bins (real).** Co-stored lots share risk indexes (`#applyCoStoredRiskIndexesNight`,
-   `#coStoredContagionUplift`), and a wet sorghum lot raises its mates' heating/sample risk until the
-   wet lot is moved out (paid isolation).
-5. **Buyers and liabilities (real).** Buyer standing, delivery-miss penalties and lien guards apply
-   to sorghum sales through `settledLotPriceCents` / `#sellSpotLot`; contract shortfall posts
-   buyback and lien entries (`src/farmbench/engine/marketing-contracts.ts`).
+1. **Following crop / rotation:** a prior sorghum or small-grain season raises
+   `rotationPathogenPressure` for the next sorghum (`sorghum_small_grain` host group) and
+   feeds `refinedRotationQualityFactor` (clamped 0.72–1.05).
+2. **Seedbank and compaction:** `advanceWeedSeedbank` and `compactionUplift` persist and
+   feed `soilMemoryYieldFactor` / `soilGradingQualityFactor`; deep compaction carries.
+3. **Shared bin:** lots sharing a structure with moisture spread `>0` spoil together
+   (`binMixingSpoilageShare`, `binGradeAfterMixing`).
+4. **Shared combine header:** the catalog corn header has `crop_scope` including
+   `sorghum`; a mismatched header is refused at order creation (`headerMismatchAtOrder`)
+   and would price 18 % loss + 5 % dock if reached.
+5. **Cross-field resistance:** a shared uncleaned sprayer carries resistance to the next
+   field (`crossFieldResistanceUplift`).
+6. **Off-farm:** explicitly out of scope (`OFF_FARM_SPREAD_SCOPE`).
 
-## The gap
+## Propagation gap
 
-**Unharvested carry-over does not propagate.** `src/farmbench/engine/field-history.ts#unharvestedCarryoverFitnessFactor`
-is consumed by `#applyPlantCompletion`, but its evidence source is a field-history row with no
-`yieldPerAcre`. The only planting-row writer, `#withPlantingHistoryQuality`, has **no live caller**
-(grep: definition only; history rows are written by harvest, cover termination and flower final cut,
-all with a yield). `UNHARVESTED_HISTORY_MARKERS` also lists only `pumpkin` and `dry_bean`, not
-`sorghum`. So a never-harvested sorghum stand propagates no successor fitness haircut: the successor
-gets factor exactly 1. See `findings-and-fixes.md` F3/F4.
+Sorghum has no `PEST_PROFILES` row, and `cropWeatherStress` returns
+`infectionPressure = 0` whenever no disease profile matches the crop. There is therefore
+no disease pressure to spread from a sorghum field to neighbours or to a following crop
+(F-04).

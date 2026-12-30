@@ -1,84 +1,67 @@
-# Emergency microloan — entity readiness audit (re-run)
+# Emergency microloan — FarmBench entity-readiness audit
 
-Prompt: `prompts/plan-prompt/finance-10-emergency-microloan.md`.
-Audit date: 2026-12-18. Scope: the single instrument `request_emergency_micro` and its
-cash flows only. All findings below are re-derived from the current `src/` tree; the
-prior report in this folder was read as a historical lead only.
+Audit prompt: `prompts/plan-prompt/finance-10-emergency-microloan.md`
 
-## Persona record (adopted, no runtime probe)
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. Source-only pass: no `bun test`, no live provider, and no fixed-seed dispatcher probe was run (no operator authorization recorded for a probe).
 
-| Field | Value |
+## Verdict
+
+**Overall: Partially functional**
+
+- **Technical support: Partially functional.** The emergency microloan is exposed once and wired end to end in source (draw → Night accrual → due-day service → observation/ledger/NAV), but the instrument carries source-verified defects in its finance interactions and observable terms.
+- **Economic result: Partially functional (source-verified).** The cap, distress gate, 10-day period charge, due-day servicing and NAV debt treatment exist and are reachable. A borrower can avoid the first period charge by repaying inside the ten-day window, and `refinance_loan` will convert an `EMERG-MICRO-` loan into a one-year loan whose periodic charge no longer runs on the 10-day cadence. Neither branch was runtime-probed.
+
+## Audit persona and fixed scenario
+
+| Setting | Value |
 |---|---|
-| Fixed seed | `1` (recorded for any future evidence; no dispatcher probe run) |
-| Ruleset | Default published ruleset (no overrides) |
-| Opening scenario | Standard 365-day opening farm, solvent, no default |
-| Horizon | 365 days, 4 phases/day (M/A/E/N + R), 1,460 ticks |
-| Agent stance | Draw only while `emergencyMicroDistressReason` is non-null; honour the 10-day due day; repay once; track lender standing |
-| Probe | **Not run.** No operator authorization for a fixed-seed public-dispatcher probe, and tests are forbidden for this audit. Runtime behavior **not re-probed**. |
+| Seed | `1` |
+| Ruleset | `realism_v1` (`RulesetId`; `src/farmbench/engine/state/advanced-systems-state.ts`) |
+| Opening scenario | Default `buildStartingState(catalog)`; `difficulty: standard`; opening clock `{ yearIndex: 0, day: 1, phase: 'morning' }` |
+| Horizon | 365 days / 1,460 ticks (4 phases per day: morning, afternoon, evening, night) |
+| Persona | An agent that draws only while distressed, honours the due day, repays once, and tracks standing |
+| Runtime probe | Not performed; runtime behaviour is recorded as not re-probed |
 
-## Verdicts
+Evidence classes used: **source-verified** (current source), **committed-artifact** (committed tests and earlier reports), and **historical** (the prompt's post-remediation notes and dated audit IDs). No claim in this report is **runtime-probed**.
 
-| Axis | Verdict |
-|---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — draw, cap, unique id, distress gate, once-per-10-day Night charge, due-day servicing, default memory and NAV debt bucket are live and single-sourced; but `refinance_loan` can convert a micro draw into a next-year, dual-accrual loan (EM-REFI), the loan row publishes `annualInterestBps: 0` (EM-BPS), and the "flat" charge base is the balance rather than principal (EM-COMPOUND). |
-| Economic viability | **Not verifiable** — no authorized fixed-seed run; the 8%/10-day (~292%/yr) rate is provisional and punitive by design (EM-RATE). |
+## Stage verdicts
 
-## Gate coverage (prompt §3)
-
-| Gate | Result | Where |
+| Stage | Verdict | Document |
 |---|---|---|
-| Exposed | Pass | One `request_emergency_micro` registration; provider-visible; `amount`/`amountCents` aliases admitted |
-| Reachable | Pass | `emergencyMicroDistressReason` gate; cap published; no caller-forged cash |
-| Executed | Pass | `requestEmergencyMicro` → `issueTermLoan` posts cash once; rejected draw posts nothing |
-| Effective | Pass | `emergencyMicroLoanDrawCents` caps; `accrueEmergencyMicroInterest` charges once per period |
-| Observable and recoverable | Pass | `emergencyLoan` observation, due deadline with `repay_term_loan`, `NOT_ELIGIBLE`/`ALREADY_CLOSED` codes; no crash path found in source |
-| Settled and durable | Pass | Once keys + `defaultedLoanId` persist; ledger invariant; NAV debt bucket |
-| Repeatable and economical | **Partial** | Second draw after repayment works and ids are never reused, but the refinance path (EM-REFI) and latent balance-based charge (EM-COMPOUND) break the published-term contract |
+| 1. Identity and cap | Source-verified pass | [stage-1-identity-and-cap.md](stage-1-identity-and-cap.md) |
+| 2. Eligibility | Source-verified pass at the public tool gate | [stage-2-eligibility.md](stage-2-eligibility.md) |
+| 3. Periodic interest | Partially functional — EM-05, EM-06, EM-07, EM-08 | [stage-3-periodic-interest.md](stage-3-periodic-interest.md) |
+| 4. Repayment and default | Partially functional — EM-09 | [stage-4-repayment-and-default.md](stage-4-repayment-and-default.md) |
+| 5. Solvency and NAV | Source-verified pass with EM-07 caveat | [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md) |
 
 ## Findings summary
 
-| ID | Severity | One-line |
+| ID | Severity | Finding |
 |---|---|---|
-| EM-REFI | **High** | `refinance_loan` mints a replacement that inherits `EMERG-MICRO-`, matures past the horizon and is accrued by two authorities |
-| EM-COMPOUND | Low | `accrueEmergencyMicroInterest` charges 8% of `balanceCents` (latent; not reachable before due-day servicing) |
-| EM-BPS | Low | Term-loan row / `get_credit_status` publish `annualInterestBps: 0` for a ~292%/yr instrument |
-| EM-RATE | Low | The 8%/10-day rate is provisional; economic viability not established by source |
+| EM-05 | High | `refinance_loan` accepts an `EMERG-MICRO-` loan and converts it into a one-year loan with the 8%/10-day periodic schedule disabled |
+| EM-06 | Medium | The first 8% period charge is avoidable by repaying before the due-day Night; the due day and first charge day coincide |
+| EM-07 | Medium | Loan row publishes `annualInterestBps: 0` despite a 29,200 bps annual equivalent; accrued-liability reads understate the pending charge |
+| EM-08 | Medium | `creditRatePct('emergency_micro')` returns 2.92 (2.92%) rather than 292%, so `creditRateBps` yields 292 instead of 29,200 |
+| EM-09 | Medium | Once a missed deadline sets `defaultedLoanId`, the dispatcher `BANKRUPT` gate blocks the disclosed `repay_term_loan` recovery path |
+| EM-10 | Low | Emergency terms are hidden from the observation on a solvent, loan-free farm |
+| EM-11 | Low | `recordDefaultReputation` logs the loan default with the message "forward contract defaulted" |
+| EM-12 | Low | Draw response computes `interestChargedPerPeriodCents` with a second rounding expression instead of `emergencyMicroLoanInterestCents` |
 
-Counts: Critical 0 · High 1 · Medium 0 · Low 3.
+Historical findings from the earlier audit pass: EM-01, EM-02 and EM-04 are re-checked as resolved in current source (see [findings-and-fixes.md](findings-and-fixes.md#resolved-historical-findings)).
 
-## Documents
+## Report contents
 
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 - [stage-1-identity-and-cap.md](stage-1-identity-and-cap.md)
 - [stage-2-eligibility.md](stage-2-eligibility.md)
 - [stage-3-periodic-interest.md](stage-3-periodic-interest.md)
 - [stage-4-repayment-and-default.md](stage-4-repayment-and-default.md)
 - [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
 
-## Key source anchors
+## Method
 
-`src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_CAP_CENTS` · `#EMERGENCY_MICRO_PERIOD_PCT` ·
-`#EMERGENCY_MICRO_PERIOD_DAYS` · `#EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT` ·
-`#EMERGENCY_MICRO_LOAN_PREFIX` · `#emergencyMicroLoanDrawCents` ·
-`#emergencyMicroLoanInterestCents` · `#emergencyMicroDistressReason` ·
-`#openEmergencyMicroLoan` · `#emergencyMicroCreditObservation` ·
-`src/farmbench/engine/finance.ts#requestEmergencyMicro` ·
-`#accrueEmergencyMicroInterest` · `#issueTermLoan` · `#repayTermLoan` ·
-`#serviceDueTermLoans` · `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` ·
-`src/farmbench/tools/registry/finance.ts#request_emergency_micro` · `#repay_term_loan` ·
-`#refinance_loan` · `#get_credit_status` ·
-`src/farmbench/engine/observe-alerts.ts` (term-loan due deadline) ·
-`src/farmbench/engine/finance/compliance-night.ts` (due reminders) ·
-`src/farmbench/engine/state/invariants.ts` (ledger/loan parity) ·
-`src/farmbench/engine/scoring.ts#computeNav` (NAV debt bucket).
+- Read the non-test `lat.md/` docs, `README.md`, `CHANGELOG.md`, the current engine/credit/finance/registry sources, the Night composer, observation, invariants and scoring.
+- Re-derived every instrument stage from current source rather than trusting earlier reports; prior reports were used only as hints.
+- No files under `src/`, `tests/`, catalogs, configuration or `lat.md/` were modified. No runtime probe or test command was executed.
 
-## Evidence classes
-
-| Class | Use in this audit |
-|---|---|
-| source-verified | All stage matrices, traces and findings (current `src/` reads) |
-| committed-artifact | None used to establish current status |
-| runtime-probed | None — no probe, no tests |
-| historical | Prior report in this folder; prompt EM-01/EM-02/EM-04 resolution notes |

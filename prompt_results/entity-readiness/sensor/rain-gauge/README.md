@@ -1,33 +1,61 @@
-# Rain gauge (installed sensor) — individual-entity readiness audit
+# The tipping-bucket rain gauge (installed sensor entity)
 
-- Prompt: `prompts/plan-prompt/sensor-03-rain-gauge.md`
-- Entity: the `rain_gauge` row of `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` (tipping-bucket, `field_sensor`, 18,000¢, 1 owner-hour, 80 acres, 1,825 days, 0.72 noise multiplier).
-- Evidence frame (chosen and recorded, **not executed**): fixed seed `rain-gauge-audit-2026`, `standard` ruleset, canonical default opening (`src/farmbench/engine/state/opening-scenarios.ts` `seed: ''`), 365-day / 1,460-tick horizon.
-- Method: source-first static audit. No `bun test`, no full check chain, no live model provider. **No fixed-seed dispatcher probe was performed; runtime behavior was not re-probed.** Every current claim is labelled **source-verified**; prior-report text is labelled **historical**. Committed artifacts are treated as dated leads only.
+Audit of FarmBench agentic readiness for **one** catalog entity: the
+`rain_gauge` row of `SENSOR_CATALOG`
+(`src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG`) and the installed
+gauge it becomes.
+
+Scope prompt: `prompts/plan-prompt/sensor-03-rain-gauge.md`.
 
 ## Overall verdict
 
-**Partially functional** — the gauge is a real, priced, field-bound device whose published 0.72 band lowers scouting and intervention noise and is counted once in NAV, but four Medium and three Low gaps remain (divergent moisture/band authorities, an advertised-but-absent `get_sensors` field, two disagreeing public catalogs, a schema alias gap, an invariant gap, and undemonstrated economics).
+**Partially functional** (source-only re-derivation).
 
-- **Technical support:** core loop present and live from registry through Night/NAV; incomplete on authority coherence and validation surface.
-- **Economic result:** not established. No fixed-seed 365-day run was performed, so viability is not claimed.
+- **Technical support**: partially functional. The core purchase → install →
+  noise-band → decision → NAV path is wired and source-verified, but two
+  advertised agent surfaces disagree with the handler that serves them and
+  moisture scope has three conflicting authorities.
+- **Economic result**: not established. No fixed-seed dispatcher run was
+  executed, so no claim is made about reached profit, NAV or season viability.
 
-## Findings by severity
+## Fixed context recorded for this pass
 
-| Severity | Count | IDs |
+| Item | Value | Basis |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | F-01 (RG-01), F-02 (RG-02), F-03 (RG-06), F-04 (new) |
-| Low | 3 | F-05 (RG-05), F-06 (RG-09), F-07 (RG-10) |
+| Ruleset | `realism_v1` | `src/farmbench/runner/difficulty.ts` (`rulesetId`) |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) | `src/farmbench/engine/state/opening-scenarios.ts` |
+| Horizon | 365 days | README / run config |
+| Seed | not used — no runtime probe executed | (a fixed seed would be recorded here for any future probe) |
 
-## Documents
+## Stage verdicts
 
-- [stages.md](stages.md) — index of the five entity-specific stages with verdicts.
+| # | Stage | Verdict | Strongest evidence class |
+|---|---|---|---|
+| 1 | Catalog identity and acquisition | Partially functional | source-verified |
+| 2 | Install and binding | Fully functional (source-verified) | source-verified |
+| 3 | Honest error band | Partially functional | source-verified |
+| 4 | Decision reach | Partially functional | source-verified |
+| 5 | Settlement and recurrence | Fully functional (source-verified) | source-verified |
+
+See [stages.md](stages.md) for the per-stage trace matrix and
+[findings-and-fixes.md](findings-and-fixes.md) for ranked defects.
+
+## Contents
+
+- [stages.md](stages.md) — cross-stage trace and gate summary
 - [stage-1-catalog-identity-and-acquisition.md](stage-1-catalog-identity-and-acquisition.md)
 - [stage-2-install-and-binding.md](stage-2-install-and-binding.md)
 - [stage-3-honest-error-band.md](stage-3-honest-error-band.md)
 - [stage-4-decision-reach.md](stage-4-decision-reach.md)
 - [stage-5-settlement-and-recurrence.md](stage-5-settlement-and-recurrence.md)
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, regression scenarios, and **Resolved since prior audit**.
-- [verification.md](verification.md) — evidence classes, files inspected, limits.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [verification.md](verification.md) — anchors, evidence classes and gaps
+
+## Method
+
+- Worked source-first against current `src/` and the current `lat.md/` docs.
+  Prior artefacts were used only to preserve finding ids, never for status.
+- Evidence classes used: `source-verified` only. No `runtime-probed` claim is
+  made; no `bun test`, full check chain or live model provider was run.
+- Resolved items from earlier audits (RG-01, RG-02, RG-03) are re-verified as
+  resolved and are not listed as open findings.

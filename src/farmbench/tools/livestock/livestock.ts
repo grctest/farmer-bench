@@ -33,7 +33,12 @@ function livestockGuide(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
-  const requestedSpecies = stringArgAny(input, 'species', 'speciesId', 'animal');
+  const requestedSpecies = stringArgAny(
+    input,
+    'species',
+    'speciesId',
+    'animal',
+  );
   const animalId = (ANIMAL_IDS as readonly string[]).includes(requestedSpecies)
     ? requestedSpecies
     : 'dairy_cow';
@@ -71,7 +76,8 @@ function livestockGuide(
     code: 'OK',
     data: {
       speciesId: animalId,
-      requestedSpecies: requestedSpecies.length > 0 ? requestedSpecies : animalId,
+      requestedSpecies:
+        requestedSpecies.length > 0 ? requestedSpecies : animalId,
       catalogUnits: animal?.units ?? '6-40',
       catalogCycle: animal?.cycle ?? null,
       layerStarterHead: layerAnimal?.starter_head ?? null,
@@ -94,9 +100,7 @@ function livestockGuide(
           CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays,
         peakYieldLbPerDay: CALIBRATED_DAIRY.peakYieldLbPerDay,
       },
-      ...(swineFacilities === undefined
-        ? {}
-        : { swineFacilities }),
+      ...(swineFacilities === undefined ? {} : { swineFacilities }),
       forecast: { tMaxC: forecast.tMaxC, tMinC: forecast.tMinC },
       prerequisites:
         animalId === 'swine'
@@ -118,6 +122,20 @@ function livestockGuide(
       // Guided lifecycle verbs: each supported verb names a registered tool;
       // an unsupported verb carries the enabling path instead of a dead end.
       lifecycleVerbs: LIFECYCLE_VERB_GUIDE,
+      predation: {
+        tool: 'manage_predation',
+        phases: 'M/A/E',
+        actions: [
+          'register',
+          'risk',
+          'status',
+          'install',
+          'assign_guardian',
+          'dispose',
+          'hygiene',
+        ],
+        note: 'Herd predation and barn hygiene are opt-in: call manage_predation action=register on a herdId first. Confined or predator-proofed herds avoid the nightly predation seam; range herds face the seeded seasonal band. Install controls (electric_fence, night_penning, lighting, trap with permit:true), run paid hygiene rounds, and dispose carcasses before the dead-stock deadline.',
+      },
     },
   };
 }

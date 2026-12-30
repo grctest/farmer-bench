@@ -1,31 +1,41 @@
-# Gate 6 — Settled and durable
+# Payroll, morale and retention.
 
-**Gate:** cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+## Scope
 
-## Evidence matrix
+Verify wages are posted once through `postLedgerEntry`, that pay reconciles with hours and duty assignments, and that morale, reliability and retention respond to consistent work, fair pay and breakdown or safety incidents. Check that a morale or pay failure produces a visible consequence rather than a silent state field, and that firing or rehiring through `hireMarketCandidate`/`hireWorker` yields a coherent worker identity whose skill and history are not silently duplicated or reconstructed.
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Balanced, once-only ledger postings | `ledger.ts#postLedgerEntry` rejects unbalanced entries, appends monotonic `POST-` id; `#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry` guards repair/spill/leak | source-verified |
-| Wages accrue once to payable and debit once | `labor.ts#settleWorkerPay` (399) moves `payAccruedCents` to `wagesPayableCents`; `tools/registry/labor-payroll.ts#pay_payroll` (113/131) posts wages + comp premium once and draws down accrual | source-verified |
-| **Night pay/fatigue double-application** | `labor-system.ts#dailyLaborCycle` (164) already adds `overtimePremiumCents` and capped fatigue to `worker`; `createLaborSystem` then calls `labor.ts#updateWorkerDay` with raw `hoursWorked` and `overtimeAllowed: true` (`labor-system.ts:771–782`), re-adding fatigue and full overtime pay | source-verified (MO-06) |
-| Fuel/wear/contractor/harvest loss posted | `scheduler/index.ts#postWorkOrderCosts` (2127) posts fuel (`fuel`) + wear (`repairs`); `finance.ts#publishedCustomWorkOffers`/`resolvePublishedCustomWorkRates`; harvest loss persisted on lots in `crop-completion-harvest.ts` | source-verified |
-| Machine/service/fuel state durable | `machinery.ts#applyMachineWear`, `#withRecomputedResale`, `FUEL_TANK_RESERVE_L`; `MACHINE_SERVICE_INTERVAL_HOURS` 100; persisted on `machine` records | source-verified |
-| Year boundary and invariants | `runTick` (tick.ts:83) calls `assertSummaryInvariants` and `assertStateInvariants`; `state/invariants.ts#assertStateInvariants` (127) includes `assertStandingDutiesState`, `assertLedgerBalanced` | source-verified |
-| Scoring reads ledger truth | `scoring.ts#scoreFarmRun` (1291) → `#computeNav`; contract/service/fuel/wage cash debits reduce NAV; `bankruptcyReason` authoritative | source-verified |
+## Gate assessment — Settled and durable
 
-## Complete trace
+| Stage | Settlement / durability | Evidence class | Result |
+|---|---|---|---|
+| 1 | Worker identity unique; seam survives ticks | source-verified | Pass |
+| 2 | Rejected bindings charge no fuel/wear | source-verified | Pass |
+| 3 | Skill/certificate persisted on `WorkerState` | source-verified | Pass |
+| 4 | Night resets daily hour seam; duty hours applied once | source-verified | Pass |
+| 5 | Failed-task escrow and release share one writer (`verifyTask`) | source-verified | Pass |
+| 6 | `pay_payroll` posts cash once; `scoring.ts` NAV includes `wagesPayableCents` and escrow | source-verified | Pass |
+| 7 | Injury days decrement at Night; state persists | source-verified | Pass |
+| 8 | Performance seam persists; conduct profile reads it | source-verified | Pass |
+| 9 | Maintenance debit posts to `repairs`; `scoreFarmRun` values machine resale | source-verified | Pass |
+| 10 | Dry-draw pauses before wear; reserve floor enforced | source-verified | Pass |
+| 11 | `combineLossApplied` single-writer stops double loss | source-verified | Pass |
+| 12 | `settleDueContractorBookings` posts `contractor_expense`; booked payable in NAV | source-verified | Pass |
+| 13 | `runTick` runs `assertStateInvariants`; no double-post paths found | source-verified | Pass |
 
-- **Public tool/action + schema:** `pay_payroll`, `repair_machine`, `refuel`, work-order completion, `sell_*` lot outlets.
-- **Registration / availability:** `labor-payrollToolEntries` (49.9) in `labor` domain; work-order completion handlers engine-side.
-- **Handler:** `pay_payroll.invoke` posts balanced entries; `settleWorkerPay` called from the Night labour pass.
-- **Engine mutation:** `wagesPayableCents`, `worker.payAccruedCents`/`fatigue`, `machine.engineHours`/`condition`/`fuelTankL`, `ledger.journal`, `inventory`.
-- **Scheduler/Night caller:** `createLaborSystem` Night branch; `createMachinerySystem`; `createFinanceSystem` ordered passes.
-- **Persisted state/invariants:** every tick and dispatcher commit re-runs the invariant hub; once-keys prevent double posting.
-- **Observation/alert:** `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown`, `income` slice of `buildObservation`.
-- **Ledger/NAV:** `scoreFarmRun` reads ledger balances; `assertLedgerBalanced` guards every state check.
-- **Exact source symbols:** `postLedgerEntry`, `settleWorkerPay`, `pay_payroll`, `postWorkOrderCosts`, `scoreFarmRun`, `assertStateInvariants`, `runTick`.
+## Trace
 
-## Assessment
+- `postLedgerEntry` is the single writer for wage, fuel, repair, contractor and
+  harvest-loss settlement; once-key guards (`hasLedgerOnceKey`,
+  `postOnceKeyedLedgerEntry`) prevent replay double-charges.
+- `scoreFarmRun` collects machinery resale NAV and `labour.wagesPayableCents` +
+  `withheldPayCents` in obligations.
+- `assertStateInvariants` (called in `runTick`) validates worker id uniqueness,
+  standing-duty state, order operator/machine existence through the invariant hub.
+- Year-boundary durability of `engineHours`, `condition`, `skill`, `certifications`
+  is source-verified (fields are not reset by the year roll), not runtime-probed.
 
-**Partial.** Settlement and durability infrastructure is sound and once-keyed, and scoring consumes persisted balances. The Night `dailyLaborCycle`→`updateWorkerDay` composition (MO-06) doubles both fatigue gain and overtime pay for a worked day, so the settled wage figure and the operator's next-day availability are wrong in source. This is not a runtime-probed claim.
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: settled and durable

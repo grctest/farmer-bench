@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/catalog.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md` — product catalog IDs, validated price and units, and how SKUs load into the world.
 - `lat.md/crops.md` — crop catalog IDs, planting populations, seed rates and the distinction between annual, oilseed and cut-flower crops.
 - `lat.md/events-markets.md`, `lat.md/finance.md` — input orders, supplier quotes, lead time, deposits, cash and ledger posting.

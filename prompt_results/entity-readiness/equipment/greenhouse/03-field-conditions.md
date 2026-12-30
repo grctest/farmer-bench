@@ -1,40 +1,33 @@
-# Stage 3: Best and worst conditions
+# 3. Best and worst conditions
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+Best: warm, moderate humidity (≤ 78 %), ventilated, low degree-hours, low
+disease factor. Worst: humid, closed, heat mode with a high setpoint, a
+faulted controller, or an untreated pest count.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | climate mode/setpoint/humidity controls via `manage_greenhouse` |
-| Reachable | PASS | protected field + seam prerequisites |
-| Executed | PASS | `advanceGreenhouseNight` has a live Night caller (`labor-system.ts#runNightDomainPasses` line 544) |
-| Effective | PARTIAL | disease pressure does reduce settled crop quality, but the published factor differs from the settled factor |
-| Observable and recoverable | PARTIAL | three different disease-factor values are published/settled; fault appears in alerts/status but not the field `greenhouse` block |
-| Settled and durable | PASS | nightly humidity/fault/energy writes persist on the field seam |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Mechanic | Source symbol | Evidence | Result |
+|---|---|---|---|
+| Humidity drift | `greenhouse-climate.ts:512-528` `advanceGreenhouseNight` | `humidity = clamp(h + (target−h)·0.25 + (outsideRH−h)·exchange + (fault?6:0), 30, 98)`; `exchange` 0.35 vent / 0.12 otherwise | pass |
+| Humidity → disease | `greenhouseDiseaseFactor` (`:228`) | above `MOLD_HUMIDITY_THRESHOLD = 78`: `1 + min(1,(h−78)/20) − min(0.5, releases×0.15)`, floor 1 | pass |
+| Weather blend | `greenhouseDiseaseFactorForDay` (`:247`) | blends stored humidity with `dailyWeather` RH at 0.35 vent / 0.12 otherwise | pass |
+| Settlement factor | `greenhouseSettlementDiseaseFactor` (`:274`) | adds `heatingLoad × degreeHours/600 × 0.25`, max 1 | pass |
+| Reaches crop quality | `agronomy.ts:1778-1791` whole-field `fieldPestQuality` arg 14 | `withDisease` divides daily quality by factor; cumulative quality drives `biologicalYield` | pass (whole-field) |
+| Reaches zoned settlement | `agronomy.ts:2276` passes literal `1` | **gap F-01** | fail |
+| Nightly call live | `labor-system.ts:576` in `runNightDomainPasses`, reached by owner-only path (`:665`) and hired labour (`:1211`) | pass |
+| Observation publishes setpoints/pressure/next tool | `observe.ts:6117-6143` | setpointC, targetHumidityPct, humidityPct, mode, degreeHours, stickyCount, beneficialReleases, diseaseFactor, enablingTool | pass (but F-10 uses the bare helper) |
+| Fault visibility | `greenhouseAlerts` (`:806`), status `nextTool = manage_greenhouse action=service` | pass |
+| Can the worst case kill the crop? | `agronomy.ts:1908,2171` frost gate uses `frostBufferC` only | **gap F-04**: a heater fault cannot add frost exposure | fail |
 
-## Complete trace
+## Source-derived worst-case arithmetic
 
-- **Best conditions.** Stable humidity near the 70% target, moderate setpoint, venting that exchanges outside RH (0.35 exchange vs 0.12 closed), low `greenhouseDiseaseFactor`, active beneficials (each reduces pressure by 0.15, capped at 0.5).
-- **Worst conditions.** `humidityPct > MOLD_HUMIDITY_THRESHOLD (78)` raises pressure up to +1.0; a seeded controller fault (0.4%/night, 7 days) adds +6 humidity and forces `inside = outside + 3`; an unchecked sticky-card count (≥20) raises a beneficial-release alert.
-- **Disease math (three authorities, source-verified):**
-  - `greenhouseDiseaseFactor(climate)` — bare stored humidity vs 78% plus beneficial reduction (`greenhouse-climate.ts`).
-  - `greenhouseDiseaseFactorForDay(seed, day, climate)` — blends stored humidity with live outside RH at 0.35 (vent) / 0.12 (otherwise).
-  - `greenhouseSettlementDiseaseFactor(seed, day, climate)` — adds a heat-mode degree-hour/cold-night term capped by `DEGREE_HOUR_PRESSURE_SCALE = 600` (×0.25).
-- **Live settlement caller.** `src/farmbench/engine/agronomy.ts#createAgronomySystem` line 1745 uses `greenhouseSettlementDiseaseFactor` inside `fieldPestQuality`, multiplied by `(1 + 0.5 * infectionPressure)` — so disease pressure is a real quality haircut, not cosmetic.
-- **Live Night caller.** `advanceGreenhouseNight` drifts humidity toward the target, advances faults, charges mode-scaled energy and writes `degreeHours = paid ? max(0, inside − 10) : previous`. It is called from `runNightDomainPasses` on every farm (owner-only included).
-- **Alerts.** `greenhouseAlerts` (`greenhouse-climate.ts`) emits humidity, fault, pest and overdue-scout alerts with `enablingTool`; `observe-views.ts` merges them into `buildObservation`.
+- Heat mode at setpoint 30 °C, outside mean 0 °C → `energyFactor` capped at 2
+  → `CLIMATE_ENERGY_CENTS.heat × 2 = 4,800 c/night`.
+- `degreeHours` is `max(0, inside − 10)` and is reset each night → a single
+  night ≤ 30, so `degreeHours/600 ≤ 0.05`.
+- `scoutGreenhouse` pressure uses the same ratio, so sticky counts are a near
+  constant random 0–22 draw, not a pressure signal (**F-02**).
 
-## Entity-specific checks
+## Result
 
-- `greenhouseDiseaseFactor` genuinely reduces harvest quality via `agronomy.ts#createAgronomySystem`. **PASS (source).**
-- `buildObservation` publishes setpoints, current climate, sticky count, beneficial count, disease factor and a next tool. **PARTIAL** — the disease factor shown is the bare helper and the block omits `fault`; see `GH2-DISEASE-TERM` and `GH-OBS-FAULT`.
-- `advanceGreenhouseNight` applies overnight humidity/disease; a working heater on a cold night creates degree-hour pressure. **PASS (source).**
-
-## Findings
-
-- **GH2-DISEASE-TERM (Medium, OPEN — re-verified this audit):** three divergent disease-factor values. The field observation (`observe-views.ts` line 3708) uses bare `greenhouseDiseaseFactor`; `manage_greenhouse status` (`greenhouse.ts` line 238) uses `greenhouseDiseaseFactorForDay`; settlement (`agronomy.ts` line 1745) uses `greenhouseSettlementDiseaseFactor` with the degree-hour/cold-night term; transplant health (`transplants.ts` line 534) uses the middle helper. An agent cannot reconcile the displayed pressure with the settled pressure.
-- **GH-OBS-FAULT (Low):** the `greenhouse` block in `PestObservationView.greenhouse` (`observe.ts` line 1355) has no `fault` field, and `greenhouseAlerts` carries no machine-readable `code`. Faults are still visible via `manage_greenhouse status` and the alert message.
-
-Back to the [pack index](README.md).
+**Partially functional** (source-verified).

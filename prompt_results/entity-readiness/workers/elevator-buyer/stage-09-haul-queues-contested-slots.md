@@ -1,32 +1,37 @@
 # Stage 9 — Specific duties: haul booking queues and contested slots
 
-**Gate:** haul booking is a real queue with fair ordering and a capacity ceiling; NPC farms compete for the same slots; slot allocation reaches the ledger through `buildSettlementTicket`; a queued haul has an actionable activation path; queue position and deadlines are observable.
-
-**Assessment: Functional with drift** — queue, capacity, NPC contention and activation are live; per-day NPC booking is coarse and slot reads disagree (ELEV-L2).
+## Scope
+Verify haul booking is a real queue with fair ordering and a capacity ceiling, NPC farms compete for the same slots, slot allocation reaches the ledger, queued hauls have an activation path and queue position/deadlines are observable.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| Real queue + capacity ceiling | `schedule_delivery`/`scheduleHaulBooking` check `booked + npc + bushels <= capacityBu` → `SLOT_FULL` + `nextAvailableDay` (logistics.ts:676–693, `:1346–1377`); `ELEVATOR_DAILY_BU_CAP = 5000` (`:111`) | source-verified |
-| NPC competition | `competitor-arena.ts#elevatorSlots` 7 daily slots with `ownerId`; `competitorQueueBuForDay` (logistics.ts:283); `unifiedElevatorQueueBu` (elevator.ts:1350) sums farm + NPC queue | source-verified |
-| Allocation reaches ticket via `buildSettlementTicket` | `settle_elevator` includes `queueCostCents` from `unifiedReceivingQueue` in the ticket (`:1965–2001`); `DEFERRED` when `deferredOfferedBu > 0` (`:1621–1635`) | source-verified |
-| Actionable activation | `haul_load` creates a work order and calls `activateOperationWorkOrder`, returning `activationCode`, `workOrderId`, `enablingTool: activate_work_order` (`:1182–1290`); activation failure keeps the booking unconsumed | source-verified |
-| Queue position / deadlines observable | `get_elevator_matrix` reports `queueWaitHours`, `queueIdleCostCents`, `farmBookedBu`, `npcBookedBu`, `queuedBu`, `acceptedTodayBu`, `deferredBu`, `remainingCapacityBu`; `NOT_AT_ELEVATOR` result includes `queuePosition` (`:1517–1530`); `observe-alerts.ts:2979` haul alerts | source-verified |
-| Coarse/disagreeing slots | `elevatorSlots` assigns same `bookedUnits` to all 7 days; two reads compute `availableUnits` differently | source-verified → **ELEV-L2** |
+| Booking creates a same-day delivery reservation | `logistics.ts#schedule_delivery` | source-verified |
+| `haul_load` requires a same-day booking covering bushels | `haul_load` (`bookedDeliveryBu`, `SLOT_REQUIRED`) | source-verified |
+| `haul_load` creates a `haul_grain` work order and activates it | `haul_load` → `createOperationWorkOrder`, `activateOperationWorkOrder` | source-verified |
+| Failed activation returns args without charging freight | `haul_load` early return (`activationArgs`) | source-verified |
+| Capacity ceiling 5,000 bu/day per receiver | `receiving.json`, `receivingCapacityBu` | source-verified |
+| NPCs compete for the same slot pool | `competitorQueueBuForDay` / `competitorElevatorQueueUnits` | source-verified |
+| Fair FIFO ordering | `state.scheduled` array order filtered into bookings | source-verified |
+| Queue position observable | `settle_elevator` `NOT_AT_ELEVATOR` (`queuePosition`, `workOrderStatus`), `get_elevator_slots` | source-verified |
+| Queue idle cost charged at settlement | `elevatorQueueCost` → `queueCostCents` ledger posting | source-verified |
+| Slot allocation reaches the ledger | haul completion `haulHandlingFeeCents` (storage/cash) + settlement `sellSpotLot` | source-verified |
+| `get_elevator_matrix` publishes per-buyer remaining capacity | `receivingDestinationCapacities` | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `schedule_delivery`, `haul_load`, `activate_work_order`, `get_elevator_slots`, `get_elevator_matrix`, `settle_elevator`.
-- **Registration / availability predicate:** booking/haul `M/A/E`; reads `*`; capacity enforced in handler, not in `availableToolsForState`.
-- **Handler:** `scheduleHaulBooking` and `schedule_delivery.invoke` create `state.scheduled` delivery rows with `rankedBuyerId`; `haul_load.invoke` finds a covering same-day booking, consumes it only after work-order creation, posts freight, activates resources; `settle_elevator` prices the unified queue into the ticket.
-- **Engine mutation:** `state.scheduled`, `state.competitors.elevatorSlots[].farmBookedUnits`, `state.workOrders`, ledger freight/handling/sale, `state.elevator.settlements`.
-- **Scheduler/Night caller:** `createCompetitorSystem` advances NPC arena daily; `applyHaulWorkOrder` completes the haul at work-order settlement and posts handling once.
-- **Persisted state & invariants:** delivery ids `DELIVERY-<n>` with `nextDeliveryId` avoiding collisions; receipt id `L-<order>-ELEV` guarded by `hasHaulReceipt`; settlement ticket id guarded by `assertStateInvariants`.
-- **Observation/alert:** matrix and observation elevator slice; `observe-alerts` warns on full slots and pending hauls with enabling tools.
-- **Ledger/NAV settlement:** freight (`haul_load`), handling (haul completion), queue idle and sale (`settle_elevator`) all post to `marketing`/`cash`/`storage` and feed `scoreFarmRun`.
-- **Exact source symbols:** `ELEVATOR_DAILY_BU_CAP`, `receivingCapacityBu`, `remainingReceivingBu`, `unifiedReceivingQueue`, `unifiedElevatorQueueBu`, `elevatorQueueThroughput`, `scheduleHaulBooking`, `withFarmSlotReservation`, `applyHaulWorkOrder`.
+- **Exposed:** `schedule_delivery`, `haul_load`, `settle_elevator`, `get_elevator_slots`, `get_elevator_matrix`.
+- **Reachable:** book (phase M/A/E within morning/afternoon slot, capacity available) → haul → settle.
+- **Executed:** the booking is consumed only after the work order is created and activated; the reservation mirrors onto the arena slot.
+- **Effective:** capacity is finite; NPC occupancy reduces available bu; overbooking yields `SLOT_FULL` with `nextAvailableDay`.
+- **Observable:** slot report + observation slice + `queuePosition` on pending hauls + alert when a haul order is proposed/queued.
+- **Settled/durable:** freight, handling and settlement post to the ledger; slot reservation survives a daily refresh (EB-12 test).
+- **Repeatable:** repeat cycle works.
+
+### Caveat (not separately ranked)
+NPC occupancy is a constant per-day roster pool derived from the competitor roster (`competitorQueueBuForAbsoluteDay` takes the absolute day but returns the roster pool), so the "contested queue" is static across days rather than a day-varying NPC schedule. Contention exists (capacity is shared), but it does not vary day to day.
 
 ## Verdict
 
-Haul booking is a genuine capacity-bounded queue contested by NPC farms; slot allocation reaches the ledger through the settlement ticket and activation/deadlines are observable. The only defect is the coarse/disagreeing slot accounting (ELEV-L2). Fix and regressions: [findings-and-fixes.md#elev-l2--low](findings-and-fixes.md#elev-l2--low).
+**Functional.** Haul booking is a real capacity-bounded queue with an activation path, charges, and observable state; NPCs occupy the same capacity. Day-varying NPC scheduling is out of scope for the current model.

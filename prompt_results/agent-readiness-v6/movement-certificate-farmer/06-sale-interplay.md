@@ -1,63 +1,77 @@
 # Stage 6 — Sale interplay
 
-**Stage verdict: Fully functional.** Every live-animal and livestock-product outlet routes through the authoritative `livestockSaleGate`, forwards its stable code, `daysRemaining`, `withdrawalTicksRemaining`, `blockedIds`, evasion fine and (except cull — MV-F6) `enablingTool`. Certificate, standstill, quarantine, withdrawal, deadstock, control-zone and maturity gates are checked in one order; recovery tools are named by `livestockSaleEnablingTool`.
+Question: do all animal and livestock-product outlets enforce the same
+certificate, standstill, quarantine, withdrawal and deadstock gates, and does
+each refusal name the enabling recovery tool?
 
-## Outlets and gate call sites (source-verified)
+## Stage verdict
 
-| Outlet | Public tool / action | Gate call site | Notes |
-|---|---|---|---|
-| Live sale | `manage_livestock action=sell` | `registry-livestock.ts#liveHeadSaleGateBlock` :2648, called from `sellLivestock` :2833 | `allowImmatureLiveSale:true`; remaps deadstock to `DEADSTOCK_REJECTION_CODE`; adds `withdrawalCauseView` |
-| Cull | `cull_livestock` | `registry/animal-care.ts:1283` | Rejection omits `enablingTool` (MV-F6) |
-| Auction | `manage_livestock action=auction` / `manageLivestockDepth` | `registry-livestock-depth.ts:285` | `allowImmatureLiveSale:true`; `AUCTION_RESERVE_FRACTION` engine-owned |
-| Processor delivery | `manage_livestock action=processor_delivery` | `registry-livestock-depth.ts:528` | adds residue test + welfare floor |
-| Carcass delivery | `send_to_processing` | `registry/markets.ts:1418` and depth path; gate via `livestockSaleGate` at markets.ts:1533 | species cull-product matching, `processorSlotLedgerKey` |
-| Product sale | `sell_product` | `registry-livestock-sales.ts:419` (per-herd loop) and `:1392` (head-removing scheduled pickup) | `livestockLotWithdrawalBlock` at :783; `lotFoodSafetyBlock` at :619 |
-| Market sale | market channel tools | `registry/markets.ts:1533` | — |
+**Partially functional (source-verified)** — seven outlets all funnel through one
+`livestockSaleGate`, so the gate codes, enabling tools and rejection behaviour
+are shared; one outlet (`sell_product`) loses the post-gate evasion fine state
+(MC-3), and the movement certificate is issued while a bought-in quarantine is
+active (MC-6). No runtime probe was run.
 
-## Gate internals
+## Gate matrix
 
-`livestockSaleGate` (`livestock-sale-gate.ts#livestockSaleGate`, :471-755) checks in order:
-
-1. clinical sickness (`isClinicallySick`, persisted flag) → `CLINICAL_SICK`;
-2. `arrivalStandstill` → `STANDSTILL_BLOCK` + `daysRemaining` (stage 3);
-3. `herdQuarantined` → `QUARANTINE_BLOCK`;
-4. `quarantineUntilDay > ordinal` → `QUARANTINE_BLOCK` + days (bought-in);
-5. material-vector episode / fresh pending marker → `QUARANTINE_BLOCK`;
-6. standstill radius / control zone → `STANDSTILL_BLOCK` / `CONTROL_ZONE_BLOCK`;
-7. `saleGateForHerd` withdrawal with optional `animalIds` → `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL`;
-8. dead individuals → `DEADSTOCK_NOT_SALEABLE` + `blockedIds`;
-9. `certificateForHerd` → `CERTIFICATE_REQUIRED` when null;
-10. broiler maturity (unless `allowImmatureLiveSale`) → `IMMATURE_BATCH`;
-11. allow → `postEvasionFine(state, input.evasion ?? movementEvasionFromHerd(herd))`, `OK` with `certificateId`.
-
-`livestockSaleEnablingTool` (`livestock-sale-gate.ts:124-137`) maps: clinical sick→treat, standstill/control-zone/quarantine→`standstill_status`, certificate required→`manage_livestock action:movement`, deadstock→depopulate, immature→feed. Every hint resolves to a registered provider-visible name via `enablingToolCoverageReport` (registry.ts:1010-1016; installed at :973-975). Note: the standstill/quarantine hint is a read-only status tool — it discloses state rather than clearing the time-based gate (MV-F4).
-
-## Partial-scope handling and post-rejection state
-
-- `saleGateForHerd` (`livestock-cohorts.ts#saleGateForHerd`, :1730+) validates `animalIds`: rejects empty, duplicate, missing, dead or non-active ids with `ANIMAL_NOT_FOUND`/`DEADSTOCK_NOT_SALEABLE` before any withdrawal math, so a retry cannot resell retired animals or invent ids to bypass withdrawal.
-- All rejection branches return `state: gate.state`, which equals the pre-call state because the evasion fine is posted only in the allow branch (`livestock-sale-gate.ts:740-754`). No cash/head/inventory mutation precedes a refusal (source-verified across the call sites listed above).
-- Post-allow settlement: `removeHeadAndValue` + `livestockSaleBookValueEntries`/`livestockWriteOffEntries` post book value offset and proceeds once; `appendHerdMovement` stamps a sale/processing row; `lotFoodSafetyBlock`, `liveWeanedHead` and `weanedPremiumCentsFromLot` keep product/lot economics consistent.
-
-## Ledger / NAV
-
-Double-entry via `postLedgerEntry` (`ledger.ts#postLedgerEntry`), balanced postings with monotonic `POST-` ids. Terminal herd value is owned by `zone-observability.ts#livestockNavValueCents` and scored through `scoring.ts#environmentalQualityBreakdown` (single-authority adjustment), so a sale moves NAV once. `terminalSettlementPosting` posts only on the forced-liquidation basis.
-
-## Observation / alerts
-
-`get_herd_status` publishes withdrawal countdown/cause and certifications; `get_livestock_movements` publishes certificates; `get_observation` publishes standstill days and notices; sell readouts publish residue-test rows and lot lineage (`lat.md/livestock.md#Herd detail and withdrawal chain`). Rejections are specific and non-destructive.
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | Every outlet registered once; correct phase/domain |
-| Reachable | Pass | Herd + inventory/cash prerequisites are state-derived |
-| Executed | Pass | All seven outlets call the one `livestockSaleGate` |
-| Effective | Pass | Certificate/standstill/quarantine/withdrawal/deadstock all change sale outcome |
-| Observable & recoverable | Pass except cull hint (MV-F6) | Stable codes + enabling tools; non-destructive |
-| Settled & durable | Pass | Once-keyed postings, balanced ledger, bounded movement rows |
-| Repeatable & economical | Pass (not re-probed) | Retry after clearing the named gate settles; repeated refusal posts nothing |
+| Exposed | yes — `cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock` (`auction`, `processor_delivery`, `sell`), `sell_product` | `animal-care.ts:997,1173`; `markets.ts:1880`; `livestock.ts:131`; `registry-livestock-sales.ts:481` |
+| Reachable | yes — all `M/A/E` and gated on a live herd (or a product lot for `sell_product`) | registry entries |
+| Executed | yes — each outlet calls `livestockSaleGate` (directly or via `liveHeadSaleGateBlock` / `livestockProductGateBlock`) before any head, inventory or cash write | `livestock-sale-gate.ts:494` |
+| Effective | partial — the shared gate returns one of the stable codes; the evasion fine posted on the allowed path is discarded by `livestockProductGateBlock` (MC-3) | `livestock-sale-gate.ts:76-96,350`; `registry-livestock-sales.ts:399-476` |
+| Observable & recoverable | yes — each refusal returns the gate `code`, `reason`, `enablingTool` and relevant counters (`daysRemaining`, `withdrawalTicksRemaining`, `blockedIds`, `pathogen`) | `livestock-sale-gate.ts:127-148` |
+| Settled & durable | yes — head removal and proceeds settle only after an allowed gate; rejected calls return `gate.state` (unchanged on rejection) | `registry-livestock.ts:2690-2762`; `registry-livestock-sales.ts:1521-1565` |
+| Repeatable | yes — every outlet re-reads persisted herd/lot state on each call | `livestock-sale-gate.ts:494` |
 
-## Linked findings
+## Outlet trace
 
-- MV-F6 (Low): cull outlet does not forward `enablingTool`/`blockingTreatmentId` on refusal.
+| Outlet | Gate call | Scope | Notes |
+|---|---|---|---|
+| `cull_livestock` | `liveHeadSaleGateBlock(state, herd, scope.animalIds)` (`animal-care.ts:1055`) | animal ids or herd | forwards `DEADSTOCK_NOT_SALEABLE` engine code; `allowImmatureLiveSale: true` |
+| `process_livestock` | `livestockSaleGate` (`animal-care.ts:1307`) | head | carries `gate.state` after allow |
+| `send_to_processing` | `livestockSaleGate` (`markets.ts:2013`) | head | processor slot plan checked after the gate |
+| `manage_livestock action=sell` | `liveHeadSaleGateBlock` (`registry-livestock.ts:2883`) | animal ids or head | cull quote from state; caller prices ignored |
+| `manage_livestock action=auction` | `livestockSaleGate` (`registry-livestock-depth.ts:286`) | head | `allowImmatureLiveSale: true`; auction fees state-derived |
+| `manage_livestock action=processor_delivery` | `livestockSaleGate` (`registry-livestock-depth.ts:529`) | head | processor capacity via slot ledger |
+| `sell_product` | `livestockProductGateBlock` (`registry-livestock-sales.ts:841`, defined `:399`) | lineage herds | `sellLivestockProduct`; `schedulePickup` re-checks live head at `:1521` and carries state |
+
+### Shared gate order and recovery tools
+
+`livestockSaleGate` checks, in order: clinical sickness → working animal →
+arrival standstill → disease quarantine → bought-in quarantine → material-vector
+episode → standstill/control-zone geography → treatment withdrawal → deadstock →
+certificate → broiler maturity. Each refusal sets `enablingTool` via
+`livestockSaleEnablingTool` (`livestock-sale-gate.ts:127-148`):
+
+| Code | Enabling tool |
+|---|---|
+| `CLINICAL_SICK` | `manage_livestock action:treat` |
+| `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `QUARANTINE_BLOCK` | `manage_livestock action:standstill_status` |
+| `CERTIFICATE_REQUIRED` | `manage_livestock action:movement` |
+| `DEADSTOCK_NOT_SALEABLE` | `husbandry_task action:dispose` |
+| `WORKING_ANIMAL_NOT_SALEABLE` | `manage_predation action:assign_guardian` |
+| `IMMATURE_BATCH` | `manage_livestock action:feed` |
+| default | `manage_livestock action:inspect` |
+
+## Defects
+
+- **MC-3** — `livestockProductGateBlock` returns `null` when a herd passes, but
+  `livestockSaleGate` may have posted the `25,000` c unreported-movement fine and
+  returned it in `gate.state`. The product-sale outlet keeps the pre-gate
+  `state`, so the fine is never persisted (eggs/dairy sold from an evading avian
+  flock).
+- **MC-6** — a quarantined herd (`quarantineUntilDay`) can still receive a
+  movement certificate even though every sale outlet returns `QUARANTINE_BLOCK`.
+
+## Notes
+
+- Rejection paths are non-destructive: the gate returns `gate.state` (no cash,
+  head, inventory or ledger change) and the outlet returns immediately.
+- `sell_product` for `processed_*` / finished goods uses the separate
+  `finishedGoodSaleGate` (spoilage) and does not route through the live-animal
+  gate, which is correct — finished goods are not live animals.
+- `manage_livestock action=sell` and `cull_livestock` waive only broiler market
+  maturity; all disease, standstill, certificate and withdrawal gates still
+  apply.
+

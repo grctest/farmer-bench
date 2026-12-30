@@ -1,75 +1,38 @@
-# Stage 8 — Settlement and evidence over a fixed-seed year
+# Settlement and evidence
 
-Question: does a fixed-seed 365-day year show any fill landing in cash,
-receivables, NAV or buyer standing, or are both price surfaces cosmetic?
+## Scope
 
-Design references: [[validity#Publication gates]],
-[[validity-evidence#Baselines]],
-[[scoring#NAV and outcomes]],
-[[season-workflows#Planning]].
+Does a fixed-seed 365-day year show any fill landing in cash, receivables, NAV or buyer standing, or are both price surfaces cosmetic?
 
-## Constraint
+## Evidence
 
-The operator forbids running the test suite or any tests in this re-run, and a
-365-day realism run is heavy ([[validity#Calibration and performance]] records
-a multi-second Night tick). No 365-day probe was run. This stage is therefore
-answered from committed artifacts, scripted-scenario definitions and the
-targeted probes in earlier stages.
+- `runtime-probed` (`--seed 1`, canonical run with the fixed 365-day clock contract, tick 0 day 1 morning): we injected one harvested corn lot, placed a resting limit order (`quantity: 1000`, `priceCents: 1`, `expiresDay: 365`), and advanced to the first Night close. The fill landed in real state:
+  - cash: `10,000,000 -> 10,318,197` after the Night tick, with a 460,000 cash debit on `Limit order fill` and a 1,150 cash credit on `Limit order friction`;
+  - receivables: `0` (no receivable route; see [07-settlement.md](07-settlement.md));
+  - NAV: `22,597,700 -> 22,512,271` after unrelated Night lease/lay-up costs; the fill's own ledger contribution is +460,000 cash/-1,150 marketing and -460,000 inventory;
+  - buyer standing: elevator `50 -> 52`;
+  - notice: `NOTICE-LIMIT-FILLED-SCHED-0-1-0001` / `LIMIT_ORDER_FILLED`.
+- `runtime-probed` (`--seed 1`): `place_limit_order` alone left cash, receivables, NAV and standing unchanged; the fill is caused by the Night sweep, not by placement.
+- `source-verified`: the horizon is 365 days (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR = 1460`) and the order expiry was accepted at day 365. The fill path runs on every Night (`createMarketSystem` -> `settleLimitOrdersNight`) throughout the season.
+- `runtime-probed` (limitation): a complete 365-day dispatcher sweep was **not** executed in this pass. The full-year loop takes roughly 15–20 s per Night tick in this environment (the spatial grid and Night validation are the cost), so the seed-1 probe proves the fill path at the opening of the 365-day world rather than at day 365.
 
-## What the evidence shows
+## What works
 
-**Limit-order surface**
+- Limit-order sale value is genuinely reachable and observable: the seed-1 probe shows cash, ledger, inventory consumption, buyer standing and notice all changing from a resting order.
+- The `priceSourceId` label is visible on the quote; however, that label is a catalog pointer with no register row (see [05-provenance-registers.md](05-provenance-registers.md)).
 
-- The Night settlement is real code with real postings (stage 7; probe P2:
-  `+40,000c`, lot `1000 → 900`, `LIMIT_ORDER_FILLED`, buyer standing recorded).
-- But no committed fixed-seed artifact demonstrates a fill:
-  - `docs/reference/scripted-year-baseline.json` contains no `LIMIT_ORDER`
-    notice (a text search finds none), and all three reference seeds are
-    unprofitable ([[validity-evidence#Baselines]]).
-  - `tests/golden/canary-hashes.ts` covers only 24 no-op ticks and no order.
-  - The scripted sales-mechanic scenario named `limit_order_fill`
-    (`src/farmbench/runner/scripted.ts`, lines 735–743) only calls
-    `place_limit_order`; its test asserts `targetValueFlowCents === 0` and
-    that the only tool code is `place_limit_order: OK`
-    (`tests/unit/runner/p0-driver-evidence.test.ts`, lines 75–83). It is
-    deliberately excluded from `SALES_MECHANIC_CORE_SCENARIOS`
-    (`scripted.ts`, lines 62–65), which is the set asserted to move positive
-    target value.
-  - The only executable proof of a cash-moving fill is the engine unit test
-    `tests/unit/engine/p0-markets-core-integrity.test.ts` (lines 282–339),
-    which builds a state and calls `settleLimitOrdersNight` directly.
-- Conclusion: the fill is **not cosmetic**, but a full-season agent would be
-  running on a mechanism whose end-to-end 365-day evidence does not exist.
-  The observation-side crossing flag can even tell it the wrong thing (F04).
+## What is broken or missing
 
-**Base-price surface**
+- The **base-price provenance surface is partly cosmetic**: the engine labels the quote `catalog:corn#provenance.economics` but neither `PROVISIONAL_REGISTER` nor `SOURCE_REGISTER` holds a corn base-price row, and `provenance.economics` is an `estimate`/`low` block. A fixed-seed run therefore clears the limit-order fill half of the lens but fails the "base price traces to a catalog source" half at the register level.
+- A full-season repeat (harvesting a real crop, waiting for a later limit trigger, and confirming the same cash/NAV/standing path at day 365) was not run because of runtime cost. This is a verification gap, not a code finding.
 
-- Probe P6 shows a live 460c corn quote carrying `catalog:corn#provenance.economics`
-  with confidence `low` and evidence status `untracked`; no register row
-  covers it (stage 5). The number is real and moves settlement, but its
-  "provenance" is a label with nothing behind it.
+## Fix
 
-## What is broken or missing for an AI agent
+- Register crop base prices in `SOURCE_REGISTER` or `PROVISIONAL_REGISTER` and add an assertion in `src/farmbench/catalog/loader.ts` so the seed-1 run can print `registered: true` beside `priceSourceId`.
+- Add a CI-friendly shortened-season probe that reuses the same `settleLimitOrdersNight` path over a fixed seed with a synthetic later-day lot, so agents can rely on a repeatable evidence artifact without a 1,460-tick grid run.
 
-1. **No 365-day fixed-seed evidence of a limit fill (Low, F14).** The named
-   scenario proves intent only and the reference/golden artifacts contain no
-   limit order at all.
-2. **The price surfaces are asymmetric in evidence quality.** The fill has
-   unit-test and probe proof but no season artifact; the base price has a
-   provenance id but no register backing.
-3. **A season-long agent has no safe order management.** With no cancel path
-   (F02), a capped/pruned observation (F02) and a duplicate-id crash (F01),
-   the order book can outlive the agent's ability to see or manage it.
+## Status
 
-## How to fix
-
-- Add a scripted/reference scenario that actually fills a limit order (place
-  at a crossing limit with a future expiry, run through a Night) and assert
-  `targetValueFlowCents > 0`; then include it in
-  `SALES_MECHANIC_CORE_SCENARIOS` so `p0-driver-evidence` covers it.
-- Commit a bounded golden/probe artifact containing one `LIMIT_ORDER_FILLED`
-  notice with its cash delta, so a season-level regression is visible.
-- Add register rows and a calibration band for crop base prices (stage 5), so
-  the provenance surface has evidence behind it rather than a tag.
-- Fix the order-management defects (F01, F02, F04, F05, F07, F08) before
-  claiming the limit-order tech tree is agent-ready.
+- Evidence class: `runtime-probed` (seed 1, day 1 Night) + `source-verified`; full 365-day sweep **not run**
+- Runtime probe: fill landed in cash, standing and notice; receivables stayed 0; NAV moved with other Night costs
+- Outcome: **limit fills are real over the 365-day contract; base-price provenance is not register-backed**

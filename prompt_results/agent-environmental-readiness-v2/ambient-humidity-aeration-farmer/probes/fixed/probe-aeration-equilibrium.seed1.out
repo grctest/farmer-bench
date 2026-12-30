@@ -1,0 +1,201 @@
+{
+  "seed": "1",
+  "dryAirDay143": {
+    "day": 143,
+    "phase": "afternoon",
+    "weather": {
+      "tMinC": 22.4,
+      "tMaxC": 41,
+      "relativeHumidityPct": 36.8
+    },
+    "equilibriumModel": 10.39,
+    "statusBefore": {
+      "equilibriumMoisturePct": 10.389999999999999,
+      "lot": 20
+    },
+    "code": "OK",
+    "data": {
+      "action": "aerate",
+      "airSource": "weather",
+      "lotId": "LOT-WET",
+      "previousMoisturePct": 20,
+      "moisturePct": 11.1,
+      "equilibriumMoisturePct": 10.203999999999999,
+      "aerationMode": "drying",
+      "relativeHumidityPct": 36.8,
+      "airTemperatureC": 41,
+      "airflowHours": 24,
+      "exchangeRatePerHour": 0.1,
+      "fanCostCents": 2880,
+      "quantity": 900,
+      "valueCents": 450000,
+      "spoilageAvoidedBu": 24,
+      "fanHoursUsedToday": 24,
+      "fanHoursRemainingToday": 0,
+      "grainTemperatureSource": "unmeasured"
+    },
+    "moistureAfter": 11.1,
+    "gradeAfter": "grade_2",
+    "aerationMetadata": {
+      "lastAerationAir": {
+        "airTemperatureC": 41,
+        "relativeHumidityPct": 36.8,
+        "day": 143,
+        "yearIndex": 0,
+        "source": "weather"
+      },
+      "aerationEquilibriumTargetPct": 10.203999999999999
+    },
+    "cashDeltaCents": -2880,
+    "statusAfter": {
+      "lotMoisture": 11.1,
+      "aerationEquilibriumTargetPct": 10.203999999999999
+    },
+    "secondCallAtCap": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "lotId": "LOT-WET",
+        "reason": "daily fan-hour cap reached for this lot",
+        "enablingTool": "get_storage_status"
+      }
+    }
+  },
+  "humidAirDay276": {
+    "day": 276,
+    "phase": "afternoon",
+    "weather": {
+      "tMinC": -6.3,
+      "tMaxC": 4.1,
+      "relativeHumidityPct": 84.8
+    },
+    "equilibriumModel": 19.69,
+    "statusBefore": {
+      "equilibriumMoisturePct": 19.686,
+      "lot": 20
+    },
+    "code": "OK",
+    "data": {
+      "action": "aerate",
+      "airSource": "weather",
+      "lotId": "LOT-WET",
+      "previousMoisturePct": 20,
+      "moisturePct": 19.6,
+      "equilibriumMoisturePct": 19.582,
+      "aerationMode": "drying",
+      "relativeHumidityPct": 84.8,
+      "airTemperatureC": 4.1,
+      "airflowHours": 24,
+      "exchangeRatePerHour": 0.1,
+      "fanCostCents": 2880,
+      "quantity": 995,
+      "valueCents": 497500,
+      "spoilageAvoidedBu": 0,
+      "fanHoursUsedToday": 24,
+      "fanHoursRemainingToday": 0,
+      "grainTemperatureSource": "unmeasured"
+    },
+    "moistureAfter": 19.6,
+    "gradeAfter": "grade_2",
+    "aerationMetadata": {
+      "lastAerationAir": {
+        "airTemperatureC": 4.1,
+        "relativeHumidityPct": 84.8,
+        "day": 276,
+        "yearIndex": 0,
+        "source": "weather"
+      },
+      "aerationEquilibriumTargetPct": 19.582
+    },
+    "cashDeltaCents": -2880,
+    "statusAfter": {
+      "lotMoisture": 19.6,
+      "aerationEquilibriumTargetPct": 19.582
+    },
+    "secondCallAtCap": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "lotId": "LOT-WET",
+        "reason": "daily fan-hour cap reached for this lot",
+        "enablingTool": "get_storage_status"
+      }
+    }
+  },
+  "rewettingHtmlDay276": {
+    "day": 276,
+    "phase": "afternoon",
+    "weather": {
+      "tMinC": -6.3,
+      "tMaxC": 4.1,
+      "relativeHumidityPct": 84.8
+    },
+    "equilibriumModel": 19.69,
+    "statusBefore": {
+      "equilibriumMoisturePct": 19.686,
+      "lot": 12
+    },
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "lotId": "LOT-WET",
+      "reason": "aeration air is wetter than the lot; wait for drier air or pass force: true",
+      "enablingTool": "manage_storage"
+    },
+    "moistureAfter": 12,
+    "gradeAfter": "grade_2",
+    "aerationMetadata": {},
+    "cashDeltaCents": 0,
+    "statusAfter": {
+      "lotMoisture": 12
+    },
+    "secondCallAtCap": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "lotId": "LOT-WET",
+        "reason": "aeration air is wetter than the lot; wait for drier air or pass force: true",
+        "enablingTool": "manage_storage"
+      }
+    }
+  },
+  "aerationAlerts": [
+    {
+      "id": "storage:aeration:LOT-WET",
+      "kind": "work_order",
+      "severity": "low",
+      "message": "Lot LOT-WET holds 20% moisture while today's aeration equilibrium is 10.4%; run Manage storage: aerate",
+      "enablingTool": "manage_storage"
+    }
+  ],
+  "daySweep": [
+    {
+      "day": 143,
+      "rh": 36.8,
+      "eq": 10.203999999999999,
+      "moistureAfter": 11.1,
+      "mode": "drying",
+      "fanCost": 2880
+    },
+    {
+      "day": 200,
+      "rh": 56.6,
+      "eq": 14.042,
+      "moistureAfter": 14.6,
+      "mode": "drying",
+      "fanCost": 2880
+    },
+    {
+      "day": 250,
+      "rh": 70.7,
+      "eq": 16.864,
+      "moistureAfter": 17.1,
+      "mode": "drying",
+      "fanCost": 2880
+    },
+    {
+      "day": 276,
+      "rh": 84.8,
+      "eq": 19.582,
+      "moistureAfter": 19.6,
+      "mode": "drying",
+      "fanCost": 2880
+    }
+  ]
+}

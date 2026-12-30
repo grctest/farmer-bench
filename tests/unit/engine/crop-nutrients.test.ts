@@ -297,6 +297,42 @@ describe('crop nutrient lifecycle', () => {
   });
 });
 
+describe('depletion clamp (F01)', () => {
+  test('drawing the N pool to zero never leaves a negative ammonium residue or crashes the next tick', () => {
+    const corn = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_425,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
+    let soil = applyNutrients(createSoil('loam'), {
+      nitrogenKgHa: 95,
+      phosphorusKgHa: 500,
+      potassiumKgHa: 500,
+    });
+    let stand = corn;
+    for (let step = 0; step < 120; step += 1) {
+      const uptake = applyCropNutrientUptake(soil, stand, 1_425 / 120);
+      soil = uptake.soil;
+      stand = { ...stand, gddAccrued: stand.gddAccrued + 1_425 / 120 };
+      expect(soil.ammoniumNitrogenKgHa).toBeGreaterThanOrEqual(0);
+      expect(soil.nitrateNitrogenKgHa).toBeGreaterThanOrEqual(0);
+    }
+    expect(soil.nitrogenKgHa).toBe(0);
+    // The next tick must return, not throw from validateNutrientPools.
+    expect(() =>
+      applyCropNutrientUptake(soil, stand, 1_425 / 120),
+    ).not.toThrow();
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(applyCropNutrientUptake).not.toBeAny();
 expectTypeOf(applyNutrientFlux).not.toBeAny();

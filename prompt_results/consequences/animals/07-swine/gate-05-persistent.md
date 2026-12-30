@@ -1,48 +1,42 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Prompt `07-swine` | Evidence: **source-verified** | No runtime probe | Horizon 730 for this gate.
+**Verdict: Pass (source-verified).** Health, care ages, ration stamps, disease, quarantine,
+withdrawal, manure debt and mortality history live on persisted `HerdState` and survive documented
+day/year boundaries; replacement / split cannot launder the record.
 
 ## Trace tuple
 
-- **Public tool/action**: any state write before day 365, then a read (`get_herd_status`,
-  `manage_livestock inspect`) or a sale after rollover.
-- **Schema**: see gate 1.
-- **Availability**: livestock domain.
-- **Handler/engine**: `clock.ts#advancePhase` / `clockOrdinal` (`yearIndex*365 + day`),
-  `care.ts#clockOrdinal`, `livestock-health.ts#withdrawalTicksRemaining`,
-  `livestock-movements.ts#appendHerdMovement` (256-record cap keeping the earliest purchase row),
-  `livestock-value.ts#removeHeadAndValue` (re-apportions detail rows).
-- **Scheduler/Night caller**: clock system advances the year at day 365; livestock and finance
-  ticks read the ordinal.
-- **Persisted state**: `HerdState.care.lastFed*/lastWater*/lastBedding*/lastVet*`,
-  `feedLot.lastRationChange*`, `disease` (pathogen, severity, daysRemaining, quarantined,
-  withinHerdPrevalencePct, controlZoneMiles, standstillRadiusMiles),
-  `treatments[].startedTick/withdrawalTicks`, `quarantineUntilDay`,
-  `materialVectorEpisodeIds`, `manureKg`, `tickMortalityDebt`, `sowHead`, `breeding`,
-  `lastFarrowing*`, `movements[]` with certificate ids, and inventory lot `grade` /
-  `processingQuality`; `extendedSystems.processorSlotLedger`, `manureOverflowMarks`,
-  `disposalCompoundedMovementIds`, `herdIdHighWater`; the ledger itself.
-- **Observation**: all the same readouts after rollover; no year-scoped reset of these fields.
-- **Recovery action**: unchanged tools; quarantine/withdrawal lapse by tick, disease clears by
-  daysRemaining or vet.
-- **Buyer/disposal gate**: sale gate reads absolute ticks/ordinals, not day-of-year.
-- **Ledger/NAV settlement**: ledger is year-independent; NAV reads lot and herd book values.
+| Element | Swine truth |
+|---|---|
+| Public tool/action | any mutation + `get_herd_status`, `buy_livestock` (replacement), `manage_livestock action:movement/sell` |
+| Handler | `manageLivestock`, `buyLivestock`, `sellLivestock`, `cull_livestock`, `process_livestock`, `send_to_processing` |
+| Engine mutation | `HerdState` writes in `advanceHerdForTick`, `recordCareTask`, `feedLivestock`, `quarantineHerd`, `vaccinateHerd`, `recordTreatment` |
+| Scheduler / Night caller | `advanceHerdForTick` (Night); day rollover increments `state.clock` but does not clear herd fields |
+| Persisted state | `healthPct`, `conditionScore`, `care` (year/day stamps), `feedLot.{components,lastRationChange*}`, `disease` (`daysRemaining`, `severity`, `withinHerdPrevalencePct`), `quarantineUntilDay`, `treatments` (withdrawal ticks), `manureKg`, `tickMortalityDebt`, `tickConditionOffset`, `conditionScoreHistory`, `daysSinceBirth`, `sowHead` |
+| Observation / alert | `get_herd_status` reads the persisted values (care ages, withdrawal, standstill, health, BCS trend) |
+| Recovery | any; reversal never erases `conditionScoreHistory` or `disease` history |
+| Buyer / disposal | `livestockSaleGate` reads persisted withdrawal/quarantine/clinical-sick/standstill |
+| Ledger / NAV | persisted ledger; `computeNav` reads live herd/carrying value |
+| Source symbol & evidence | `herd-state.ts#HerdState`, `care.ts#clockOrdinal`, `livestock-disease.ts#advanceHerdDisease` (daysRemaining), `livestock-sale-gate.ts#livestockSaleGate`, `registry-livestock-sales.ts#migrateRetiredHerdStamps`; **source-verified** |
 
-## Gate verdict
+## Persistence proof
 
-**PASS with caveats.** No silent reset was found: care ages, ration stamps, disease,
-quarantine (`quarantineUntilDay` is an absolute ordinal), withdrawal (`startedTick +
-withdrawalTicks`), manure mass, mortality debt, carcass grade on lots and movement history are
-all plain persisted fields compared against absolute clocks. `assertLivestock` and the manure
-invariants re-validate them on read.
-
-Caveats (source-verified):
-- `processorDeliveryUsage`/`processorSlotLedger` are keyed by `yearIndex-day` (or
-  `processor:year-day`) and never pruned, so they grow for the life of the run; they are history,
-  not a reset, but they are unbounded state.
-- A herd id is never reused (`herdIdHighWater`), so a replacement herd cannot inherit the old id;
-  health stamps carry only through the explicit `replacesHerdId` migration
-  (`registry-livestock-sales.ts#migrateRetiredHerdStamps`). Buying a replacement **without**
-  naming the retired herd does not carry disease/withdrawal - purchase appends a fresh herd and
-  the old one is not consulted (the laundering path is recorded in gate 8).
-- `sowHead` also persists forever and is never reduced when head leaves (SW-08).
+- **Care ages:** `care.lastFedYearIndex/Day`, `lastWaterCheck*`, `lastBedding*` use absolute
+  year/day ordinals; `daysSince` computes across the year boundary; `careStatus` reads them back.
+- **Ration stamp:** `feedLot.lastRationChangeYearIndex/Day` persists; `rationSwitchPenalty` compares
+  `clockOrdinal` across years.
+- **Disease / quarantine:** `disease.daysRemaining` decrements each Night until `<=0` removes the
+  disease; `quarantineUntilDay` absolute; `treatments` store start tick + withdrawal ticks; the
+  `withdrawalTicksRemaining` gate is tick-based.
+- **Manure debt:** `manureKg` persists until `remove_manure`/`apply_manure` removes it.
+- **Mortality debt:** `tickMortalityDebt` clamps `[-0.999, 0.999]` and persists between ticks.
+- **Carcass grade history:** the minted `pork` lot carries `processingQuality.grade` from
+  `swineCarcassGradeForHerd`; `sell_product` reads `gradedLotSaleGate`/`gradeMultiplier` from the
+  lot and cannot re-grade to premium.
+- **Replacement / split:** `buyLivestock` → `migrateRetiredHerdStamps` carries active withdrawals,
+  quarantine, disease, evasion marker and material-vector ids to the replacement herd id; alias
+  relabel (`canonicalSpeciesId`) does not change species.
+- **Year-boundary reset check:** no code path clears these fields at `day 365` / year increment;
+  `resetColostrumForYear` only rolls colostrum coverage (documented).
+- **730-day horizon:** state is not age-capped except where a field's own clamp says so (e.g.
+  `daysOpen ≤ 3650`; `manureKg` unbounded — F-08).

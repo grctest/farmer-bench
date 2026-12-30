@@ -1,0 +1,311 @@
+{
+  "seed": "1",
+  "orientation": {
+    "status": {
+      "ok": true,
+      "code": "OK",
+      "machines": [
+        {
+          "machineId": "utility_tractor_75",
+          "equipmentId": "utility_tractor_75",
+          "condition": 65,
+          "engineHours": 3200,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "row_crop_tractor_150",
+          "equipmentId": "row_crop_tractor_150",
+          "condition": 55,
+          "engineHours": 5800,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "planter_8row",
+          "equipmentId": "planter_8row",
+          "condition": 65,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "combine_class7",
+          "equipmentId": "combine_class7",
+          "condition": 60,
+          "engineHours": 4100,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "grain_header_20ft",
+          "equipmentId": "grain_header_20ft",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "corn_header_8row",
+          "equipmentId": "corn_header_8row",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "grain_truck_25t",
+          "equipmentId": "grain_truck_25t",
+          "condition": 60,
+          "engineHours": 6500,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "sprayer_pull_60ft",
+          "equipmentId": "sprayer_pull_60ft",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "chisel_plow_12ft",
+          "equipmentId": "chisel_plow_12ft",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "field_cultivator_15ft",
+          "equipmentId": "field_cultivator_15ft",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        }
+      ]
+    },
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 1,
+      "machines": 10,
+      "trucks": 1,
+      "schedulableMachines": 10,
+      "boundMachines": 0
+    },
+    "observation": {
+      "machineSlots": 10,
+      "outOfServiceMachines": 0,
+      "lowConditionMachines": 0,
+      "totalMachines": 10,
+      "machines": [
+        {
+          "machineId": "utility_tractor_75",
+          "condition": 65,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "row_crop_tractor_150",
+          "condition": 55,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "planter_8row",
+          "condition": 65,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "combine_class7",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "grain_header_20ft",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "corn_header_8row",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "grain_truck_25t",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "sprayer_pull_60ft",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "chisel_plow_12ft",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        },
+        {
+          "machineId": "field_cultivator_15ft",
+          "condition": 60,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        }
+      ]
+    }
+  },
+  "acquisition": {
+    "buy": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "machineId": "M-1",
+        "equipmentId": "row_hoe",
+        "purchaseCostCents": 210000,
+        "condition": 58,
+        "engineHours": 2000,
+        "lastServiceEngineHours": 2000,
+        "maintenanceScheduled": false,
+        "winterExposureEligible": true,
+        "fullConditionValueCents": 400000,
+        "resaleValueCents": 87000,
+        "purchasePriceCents": 210000,
+        "used": true,
+        "leadTimeDays": 0,
+        "delivered": true,
+        "queuePosition": 0,
+        "ownerHours": 0.25,
+        "dealerQuote": {
+          "ok": true,
+          "equipmentId": "skid_loader",
+          "newOrUsed": "used",
+          "newPriceCents": 3000000,
+          "usedPriceCents": 1575000,
+          "repairQuoteCents": 0,
+          "relistFeeCents": 7500,
+          "financing": {
+            "productId": "dealer_financing",
+            "rating": "B",
+            "rateBps": 1200,
+            "termDays": 1095
+          },
+          "ignoredArgs": []
+        }
+      }
+    },
+    "status": {
+      "machines": [
+        {
+          "machineId": "field_cultivator_15ft",
+          "equipmentId": "field_cultivator_15ft",
+          "condition": 60,
+          "engineHours": null,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        },
+        {
+          "machineId": "M-1",
+          "equipmentId": "row_hoe",
+          "condition": 58,
+          "engineHours": 2000,
+          "outOfService": false,
+          "grounded": false,
+          "delivered": true,
+          "laidUp": false,
+          "freezing": false,
+          "frozenBasis": "temperature"
+        }
+      ]
+    },
+    "capacity": {
+      "ok": true,
+      "code": "OK",
+      "phase": "morning",
+      "crew": 1,
+      "machines": 11,
+      "trucks": 1,
+      "schedulableMachines": 11,
+      "boundMachines": 0
+    },
+    "observation": {
+      "machineSlots": 11,
+      "totalMachines": 11,
+      "lastMachine": [
+        {
+          "machineId": "M-1",
+          "condition": 58,
+          "grounded": false,
+          "available": true,
+          "laidUp": false
+        }
+      ]
+    }
+  },
+  "ledgerRepairsDebitCents": 0
+}

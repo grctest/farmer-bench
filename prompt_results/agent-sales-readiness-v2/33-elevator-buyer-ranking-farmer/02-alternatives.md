@@ -1,61 +1,41 @@
-# Stage 2 - Alternatives
+# 02 — Alternatives: is `elevatorBuyerAlternatives` live and net-revenue ordered?
 
-**Question:** does `elevatorBuyerAlternatives` have a live caller and rank on net revenue,
-not headline price?
-**Verdict: PARTIAL.** It is live and sorts by net revenue, but it does not choose the
-buyer on the haul/settle path, and its net is not the cash the settlement pays.
+## Verdict
 
-## What works
+**Works.** `elevatorBuyerAlternatives` has a live caller (`rankHaulDestinations`) and sorts strictly by `netRevenueCents`, not headline price. Every candidate buyer shares the same `marketQuoteCentsPerBu`, so the differences are premium/basis minus drying, transport and queue-idle cost. One published helper, `selectElevatorBuyer`, has **no live caller**.
 
-- `src/farmbench/engine/elevator.ts#elevatorBuyerAlternatives` is a pure, deterministic
-  function: it prices each buyer's gross, basis, premium, drying, transport and queue
-  idle cost, then sorts by `netRevenueCents` descending, then `queueWaitHours`, then
-  `buyerId` (`compareCodeUnits`).
-- It has a live caller: `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations`
-  calls it (logistics.ts line 520). `rankHaulDestinations` is called by
-  `get_elevator_matrix`, `haul_load`, `settle_elevator`, `sell_spot` (only when
-  delivery is enforced) and the storage overflow advisory
-  (`src/farmbench/tools/registry/storage.ts`, `UNSAFE_STORAGE` branch).
-- Net revenue is genuinely net of headline-price-neutral costs: two buyers with the same
-  price order by premium/basis minus drying/freight/queue, not by headline price.
-  Seed-1 probe, 1,000 bu corn at 18%: `coop_contract` 449,446 (premium 9 c/bu,
-  freight 1,554) ranked above `spot_elevator` 435,340 (freight 6,660).
+- Evidence class: `runtime-probed` (`run/probe-matrix.out.json`, `run/probe-competitor.out.json`); `source-verified` for the caller chain.
 
-## What is broken or missing for an AI agent
+## Caller chain
 
-1. **The ranking is not the buyer chooser.** In `haul_load`, `dest` comes from the
-   same-day delivery booking (`bookedBuyerId`), and the ranking is only a fallback
-   before the mandatory-booking refusal. In `settle_elevator`, `dest` is the lot's
-   stamped `buyerId`; the ranking only supplies its premium/basis. In `sell_spot`
-   with the default opening state, `enforceDelivery` is false so the ranking is not
-   called at all (see stage 7).
-2. **Ranking net != settlement cash.** The ranked net subtracts freight, drying at the
-   catalog midpoint rate and queue idle, but not scale shrink, handling, grade
-   haircut, certification or reputation terms. Settlement charges shrink at 8 c/bu/pt,
-   handling (3 c/bu at haul), the grade ladder and the terms multiplier, and freight is
-   already paid at haul. Seed-1 probe, 1,000 bu corn 18%:
-   ranked `spot_elevator` 435,340 vs settled 417,370 (gap 17,970 =
-   18,630 shrink + 6,000 drying-rate difference - 6,660 freight).
-3. **`selectElevatorBuyer` is published with no caller.** Only the public barrels and
-   `api-manifest.json` reference it; no engine or tool path calls it
-   (`src/farmbench/engine/elevator.ts#selectElevatorBuyer`).
+- `src/farmbench/engine/elevator.ts#elevatorBuyerAlternatives` (line 574) is called by:
+  - `src/farmbench/tools/registry/logistics.ts:570` inside `rankHaulDestinations` (the live ranking used by `get_elevator_matrix`, `haul_load`, `sell_spot` and `settle_elevator`).
+  - `src/farmbench/engine/elevator.ts#selectElevatorBuyer` (line 658), which itself has **no live caller** (`rg selectElevatorBuyer src/` → only `public/engine-market.ts`, `public/engine.ts` and unit tests). The docs in `lat.md/marketing-channels.md` name `selectElevatorBuyer` as the chooser, but the production path bypasses it and calls `elevatorBuyerAlternatives(...)[0]` through `rankHaulDestinations`.
+- `elevatorBuyerAlternatives` computes, per buyer, `grossRevenue + basis + premium − drying − transport − queueIdle`, then:
+  ```ts
+  return offers.sort(
+    (left, right) =>
+      right.netRevenueCents - left.netRevenueCents ||
+      left.queueWaitHours - right.queueWaitHours ||
+      compareCodeUnits(left.buyerId, right.buyerId),
+  );
+  ```
+  (`src/farmbench/engine/elevator.ts#elevatorBuyerAlternatives`)
 
-## How to fix
+## Runtime evidence
 
-- Make one offer-pricing function shared by ranking and settlement, or label the
-  ranked net explicitly as `estimateBeforeShrinkAndGrade` and publish the missing
-  deduction fields beside it.
-- Have `haul_load`/`settle_elevator` either consult the ranking or publish the ranking
-  delta for the booked buyer (`rankedBuyerId` vs `dest`) so an agent knows it bypassed
-  the ranking.
-- Wire `selectElevatorBuyer` into the haul path, or delete it and add it to the
-  authority map as advisory-no-caller.
+`probe-matrix.out.json` (1,000 bu corn, 14% moisture, day 200): only `coop_contract` (2% premium) and `spot_elevator` are eligible; both carry the same `marketQuoteCentsPerBu: 460`, but `coop_contract` wins on 9c/bu premium minus 1,554c transport vs 6,660c (net 467,446 vs 453,340). `sortedByNet: true`.
 
-## Evidence
+`probe-competitor.out.json` (500 bu corn): `direct_csa` (22% premium, 101c/bu) ranks first at 278,280c, then `coop_contract` 233,723c, then `spot_elevator` 226,670c — again ordering on net, not headline price (all share the same market quote).
 
-- Live-caller chain: `logistics.ts#rankHaulDestinations` (line 432) ->
-  `elevator.ts#elevatorBuyerAlternatives` (line 520); callers at logistics.ts
-  lines 833, 1035, 1573, `markets-tool-sell-spot.ts` line 311,
-  `storage.ts` line 1976.
-- Seed-1 probe: `rankHaulDestinations(state, ctx, 'corn', 1000, 18)` ->
-  `[{coop_contract, net 449446}, {spot_elevator, net 435340}]`.
+## Notes / costs
+
+- `elevatorBuyerAlternatives` uses `buyer.moistureDiscountCentsPerPoint` only for the reported `discountCents`; it explicitly does not subtract it from `netRevenueCents` (comment at `elevator.ts:607`). That matches settlement, which does not charge that field, but it does mean the ranked `discountCents` is informational.
+- Drying cost is `elevator.moistureDisposition` + `elevatorDryingFeeCents`, driven by the catalog gate/rate.
+- Freight is `distanceKm × PROVISIONAL_FREIGHT_CENTS_PER_KM (185) × truckLoads`, where loads come from `truckLoadsForBushels`.
+- Queue idle is `queueIdleCostCents(throughput.queueWaitHours)` at 4,500c/hour.
+
+## Fix
+
+- Either call `selectElevatorBuyer` from `rankHaulDestinations` (using its result as the first offer), or delete the doc claim that it is the chooser and mark it a tested-only helper. A doc-named engine helper with no live caller is a maintenance trap.
+- Consider excluding `discountCents` from the public `get_elevator_matrix` row (or labelling it `reportedOnly`) so an agent cannot think it is already deducted.

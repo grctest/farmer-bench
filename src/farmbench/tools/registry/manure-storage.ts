@@ -1,6 +1,16 @@
 /** Agent tool for manure storage volume, hauling and composting. */
 // biome-ignore-all lint/suspicious/noThenProperty: JSON Schema if/then clauses are plain data, not thenables.
+
+import { PROVISIONAL_FREIGHT_CENTS_PER_KM } from '../../engine/freight.ts';
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
+import {
+  MANURE_WINTER_RULES,
+  manureSetbackCheck,
+  manureSnowCoverCm,
+  manureVarianceActive,
+  manureWinterSpreadAssessment,
+} from '../../engine/manure-application.ts';
+import { manureStorageAnimalUnits } from '../../engine/manure-management.ts';
 import {
   applyFinishedCompost,
   buildCompostPile,
@@ -9,16 +19,23 @@ import {
   daysToFull,
   haulManure,
   haulsForYear,
+  MANURE_KG_PER_LOAD,
   MANURE_PROVISIONAL_CENTS_PER_KG,
   MAX_MANURE_HAULS,
   manureAlerts,
+  manureFacilityRegistrationCostCents,
   manureReconciliation,
   manureStorageFor,
   mmpCadenceView,
   registerManureFacility,
+  repairManureFacility,
   turnCompost,
 } from '../../engine/manure-storage.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -127,7 +144,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_manure',
       phase: 'M/A/E',
       description:
-        'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), dispose (facilityId).',
+        'Manure storage: register a facility, read fill levels and winter gates, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, repair a worn facility or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), repair (facilityId), dispose (facilityId).',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -170,6 +187,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             then: manureRequiredClause(['windrowId', 'fieldId']),
           },
           {
+            if: manureActionClause('repair'),
+            then: manureRequiredClause(['facilityId']),
+          },
+          {
             if: manureActionClause('dispose'),
             then: manureRequiredClause(['facilityId']),
           },
@@ -210,6 +231,96 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'status': {
             const alerts = manureAlerts(state);
+            const storage = manureStorageFor(state);
+            const weatherSeed =
+              context?.seed ?? state.runConfig?.weatherSeed ?? 'farmbench';
+            const varianceActive = manureVarianceActive(
+              state,
+              state.clock.yearIndex,
+            );
+            const animalUnitCapacity = manureStorageAnimalUnits(state);
+            const fields = state.fields.map((field) => {
+              const weather = weatherForField({
+                seed: weatherSeed,
+                ...(state.climate === undefined
+                  ? {}
+                  : { climate: state.climate }),
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                fieldId: field.id,
+                profile: fieldWeatherProfileForField(field),
+              });
+              const snowCoverCm = manureSnowCoverCm(weather);
+              const groundFrozen =
+                weather.tMinC <= 0 || field.soil.temperatureC <= 0;
+              const setback = manureSetbackCheck({
+                ...(field.distanceToWaterM === undefined
+                  ? {}
+                  : { distanceToWaterM: field.distanceToWaterM }),
+                ...(field.distanceToWellM === undefined
+                  ? {}
+                  : { distanceToWellM: field.distanceToWellM }),
+                ...(field.distanceToHouseM === undefined
+                  ? {}
+                  : { distanceToHouseM: field.distanceToHouseM }),
+                ...(field.waterClass === undefined
+                  ? {}
+                  : { waterClass: field.waterClass }),
+                ...(field.incorporatedWithin24hSameDate === undefined
+                  ? {}
+                  : {
+                      incorporatedWithin24hSameDate:
+                        field.incorporatedWithin24hSameDate,
+                    }),
+                ...(field.permanentVegetatedBufferFt === undefined
+                  ? {}
+                  : {
+                      permanentVegetatedBufferFt:
+                        field.permanentVegetatedBufferFt,
+                    }),
+              });
+              const winterAssessment = manureWinterSpreadAssessment({
+                cropYearDay: state.clock.day,
+                nutrientBasis:
+                  MANURE_WINTER_RULES.appliesTo.liquidNutrientBasis,
+                animalUnitCapacity,
+                snowCoverCm,
+                groundFrozen,
+                ...(varianceActive ? { emergencyDnrVariance: true } : {}),
+              });
+              const setbackDistancesUnknown =
+                field.distanceToWaterM === undefined ||
+                field.distanceToWellM === undefined ||
+                field.distanceToHouseM === undefined;
+              return {
+                fieldId: field.id,
+                waterClass: field.waterClass ?? 'ordinary',
+                distances: {
+                  waterM: field.distanceToWaterM,
+                  wellM: field.distanceToWellM,
+                  houseM: field.distanceToHouseM,
+                },
+                setbackBreach: setback.breach || setbackDistancesUnknown,
+                setbackWarnings: [
+                  ...(setbackDistancesUnknown
+                    ? ['setback_unknown:state_distances_required']
+                    : []),
+                  ...setback.warnings,
+                ],
+                winterGate: {
+                  day: state.clock.day,
+                  tMinC: weather.tMinC,
+                  precipMm: weather.precipMm,
+                  snowCoverCm,
+                  groundFrozen,
+                  liquidCfoApplicable: winterAssessment.applicable,
+                  prohibited: winterAssessment.prohibited,
+                  reasons: winterAssessment.reasons,
+                  emergencyVariance: winterAssessment.emergencyVariance,
+                  basis: winterAssessment.basis,
+                },
+              };
+            });
             return {
               state,
               code: 'OK' as const,
@@ -221,41 +332,64 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                 generationEstimator: 'calibrated_per_head',
                 nightFillKg: manureReconciliation(state).fillKg,
                 nightFillEstimator: 'herd_pool_delta',
-                facilities: (manureStorageFor(state)?.facilities ?? []).map(
-                  (facility) => ({
-                    id: facility.id,
-                    kind: facility.kind,
-                    capacityKg: facility.capacityKg,
-                    levelKg: facility.levelKg,
-                    fillFraction:
-                      facility.capacityKg > 0
-                        ? facility.levelKg / facility.capacityKg
-                        : 0,
-                    freeboardKg: Math.max(
-                      0,
-                      facility.capacityKg - facility.levelKg,
+                facilities: (storage?.facilities ?? []).map((facility) => ({
+                  id: facility.id,
+                  kind: facility.kind,
+                  capacityKg: facility.capacityKg,
+                  levelKg: facility.levelKg,
+                  fillFraction:
+                    facility.capacityKg > 0
+                      ? facility.levelKg / facility.capacityKg
+                      : 0,
+                  freeboardKg: Math.max(
+                    0,
+                    facility.capacityKg - facility.levelKg,
+                  ),
+                  daysToFull: daysToFull(state, facility.id),
+                  conditionPct: facility.conditionPct,
+                  registrationCostCents:
+                    facility.registrationCostCents ??
+                    manureFacilityRegistrationCostCents(
+                      facility.kind,
+                      facility.capacityKg,
                     ),
-                    daysToFull: daysToFull(state, facility.id),
-                  }),
-                ),
-                windrows: (manureStorageFor(state)?.windrows ?? []).map(
-                  (windrow) => ({
-                    id: windrow.id,
-                    feedstockKg: windrow.feedstockKg,
-                    turnCount: windrow.turnCount,
-                    temperatureC: windrow.temperatureC,
-                    cured: windrow.cured,
-                  }),
-                ),
-                hauls: manureStorageFor(state)?.hauls.length ?? 0,
+                })),
+                windrows: (storage?.windrows ?? []).map((windrow) => ({
+                  id: windrow.id,
+                  feedstockKg: windrow.feedstockKg,
+                  turnCount: windrow.turnCount,
+                  temperatureC: windrow.temperatureC,
+                  cured: windrow.cured,
+                  feedstockSpeciesId: windrow.feedstockSpeciesId,
+                })),
+                hauls: storage?.hauls.length ?? 0,
                 haulsThisYear: haulsForYear(state, state.clock.yearIndex)
                   .length,
                 haulLimitPerYear: MAX_MANURE_HAULS,
+                freight: {
+                  freightCentsPerKm: PROVISIONAL_FREIGHT_CENTS_PER_KM,
+                  kgPerLoad: MANURE_KG_PER_LOAD,
+                  maxHaulsPerYear: MAX_MANURE_HAULS,
+                },
+                winterRules: {
+                  snowCovered: MANURE_WINTER_RULES.snowCovered,
+                  frozenGround: MANURE_WINTER_RULES.frozenGround,
+                  appliesTo: MANURE_WINTER_RULES.appliesTo,
+                  exemption: MANURE_WINTER_RULES.exemption,
+                },
+                fields,
                 mmpCadence: mmpCadenceView(state, state.clock),
                 turnDue: alerts
                   .filter((alert) => alert.id.startsWith('manure:turn_due:'))
                   .map((alert) => alert.id.slice('manure:turn_due:'.length)),
-                alerts: alerts.map((alert) => alert.id),
+                alertIds: alerts.map((alert) => alert.id),
+                alerts: alerts.map((alert) => ({
+                  id: alert.id,
+                  kind: alert.kind,
+                  message: alert.message,
+                  severity: alert.severity,
+                  enablingTool: alert.enablingTool,
+                })),
               },
             };
           }
@@ -292,6 +426,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                     freightCents: result.data.freightCents,
                     revenueCents: result.data.revenueCents,
                     netProceedsCents: result.data.netProceedsCents,
+                    ...(result.data.lotId === undefined
+                      ? {}
+                      : { lotId: result.data.lotId }),
+                    saleSettled: action === 'sell',
                   },
                 }
               : {
@@ -402,12 +540,48 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    costCents: result.data.costCents,
+                    ...(result.data.efficacyFactor === undefined
+                      ? {}
+                      : { efficacyFactor: result.data.efficacyFactor }),
+                    ...(result.data.nutrients === undefined
+                      ? {}
+                      : { nutrients: result.data.nutrients }),
+                    ...(result.data.finishedKg === undefined
+                      ? {}
+                      : { finishedKg: result.data.finishedKg }),
+                    ...(result.data.lostKg === undefined
+                      ? {}
+                      : { lostKg: result.data.lostKg }),
+                    ...(result.data.warnings === undefined
+                      ? {}
+                      : { warnings: result.data.warnings }),
+                    ...(result.data.setbackBreach === undefined
+                      ? {}
+                      : { setbackBreach: result.data.setbackBreach }),
+                  },
                 }
               : {
                   state: result.state,
                   code: result.code,
                   data: { windrowId, fieldId },
+                };
+          }
+          case 'repair': {
+            const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
+            const result = repairManureFacility(state, facilityId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { facilityId, costCents: result.data.costCents },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { facilityId },
                 };
           }
           default:

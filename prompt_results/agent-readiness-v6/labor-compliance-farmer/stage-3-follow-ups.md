@@ -1,41 +1,74 @@
-# Stage 3 — Follow-ups (`advanceLabourComplianceNight`)
+# Stage 3 — Follow-ups
 
-**Stage verdict: Partially functional (core result is defective).** The bounded once-per-year follow-up on *late filed* records works and is persisted via `penalizedYears`. The *never-filed* path is the central defect: it charges once on the first night after the due day and then freezes on a marker, so the charge never grows toward the published cap, while a second authority (`payrollPenaltyNight`) prices the same miss at a different amount and is shadowed by that same marker.
+**Goal:** `advanceLabourComplianceNight` applies a bounded, once-per-year follow-up on late records, persists `penalizedYears`, is called at Night, and never duplicates a daily charge.
 
-**Basis:** standard ruleset, default opening scenario, 365-day horizon; seed `42` historical lead only; runtime not re-probed.
+**Stage status: Partially functional** — the follow-up itself is bounded and once-per-year in-year, but the *unfiled obligation* branch charges once and freezes far below the published cap (F-01, High), a late record can be re-charged in a later year (F-02), and a second authority in `payrollPenaltyNight` is dead in the default order (F-05).
+
+## Public surface (indirect)
+
+`advanceLabourComplianceNight` is not an agent tool. It is called from the Night labour pass.
+
+| Item | Value |
+|---|---|
+| Caller | `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:551`) at line 588 |
+| Reachable from | `createLaborSystem` (601) — hired path line 1211, owner-only path line 665 (`state.labour === undefined`) |
+| Phase gate | the labor system runs every tick, but `runNightDomainPasses` is only reached when `clock.phase === 'night'` |
+| Inputs | `state.clock.day`, `state.clock.yearIndex`, `extendedSystems.labourCompliance` (returns unchanged if absent) |
+| Persisted state | `filings[].penalizedYears`, `obligations[]`, `programsState.applications` markers, `notices`, ledger |
+| Invariant | collection caps checked (`invariants-extra.ts:460-464`); no `penalizedYears` validity check |
+| Other Night charge authority | `payrollPenaltyNight` (`finance/payroll-night.ts:19`), invoked at `finance-system.ts:161` (finance system runs after labor system) |
+
+## End-to-end trace
+
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | no new tool; consumer-only helper | `labour-compliance.ts:376` | source-verified |
+| Reachable | every Night on both owner-only and hired farms | `labor-system.ts:665,1211,588` | source-verified |
+| Executed | maps `filings` for `requirement.dueDay < filedDay` and current-year not already in `penalizedYears`; charges `max(0, followUp - record.penaltyCents)` | `labour-compliance.ts:423-447` | source-verified |
+| `penalizedYears` | appended with `state.clock.yearIndex` after processing; prevents a second in-year charge | `labour-compliance.ts:440-446` | source-verified |
+| Unfiled obligation | loop over `LABOUR_FILING_REQUIREMENTS`; skip if `day <= dueDay`; skip if a same-year record exists; skip on marker `labour_filing_unfiled:<year>:<id>`; skip if obligation row exists; else charge `compliancePenaltyCents(day - dueDay, daily, cap)` once, push marker + obligation + `LABOUR_FILING_OVERDUE` notice naming `file_labour_compliance` | `labour-compliance.ts:425-480` | source-verified |
+| Night persistence | obligations and markers written back; `finance.cashCents = accountBalanceCents(ledger,'cash')` | `labour-compliance.ts:470-481` | source-verified |
+| Observation | `get_labour_compliance_status` returns `unfiledMarkers`, `obligations`, `chargedUnfiledPenaltyCents`; `get_observation.labourComplianceView.unfiledForms[]` derives charged cents per marker; `complianceRequirements` publishes `labour:<filingId>` rows from `obligations` | `compliance.ts:1070-1080`, `observe-alerts.ts:5482-5545`, `compliance.ts:1002` | source-verified |
+| Alert | `LABOUR_FILING_OVERDUE` (high severity) with `enablingTool: 'file_labour_compliance'` | `observe-alerts.ts:5745-5760` | source-verified |
+| Ledger / NAV | charge posts `fines` debit / `cash` credit; NAV falls with the cash | `labour-compliance.ts:389-397` | source-verified |
+
+## Defects confirmed at the current symbol owner
+
+### F-01 (High) — unfiled obligation freezes after one day, and never starts without the seam
+
+1. `advanceLabourComplianceNight` returns immediately when `state.extendedSystems?.labourCompliance === undefined` (lines 377-379). No other code creates this seam at opening (`grep labourCompliance` in `engine/scenario.ts`, `state/*`, `facade.ts` finds none). A farm that never calls `file_labour_compliance` or `buy_ppe` is therefore never charged at all.
+2. Once the seam exists (e.g. after one PPE purchase), the first Night after `dueDay` posts `compliancePenaltyCents(day - dueDay)` — one day of penalty — and pushes the `labour_filing_unfiled` marker. Every later night `continue`s. The published cap is never approached, and filing late can cost up to 30x more than not filing:
+   - `minimum_wage_report`: never file = 1,500c; file on day 100 = 45,000c (cap).
+   - `guest_worker_plan`: never file = 2,000c; file on day 200 = 50,000c (cap).
+   - `pesticide_applicator_filing`: never file = 2,000c; file late = up to 60,000c.
+3. The sibling compliance filing sweeper already implements the correct accrual (`src/farmbench/engine/compliance.ts:341-520`: `targetPenaltyCents - alreadyCharged`, cumulative marker, "Never filing must not be cheaper than filing late"). The labour path diverged.
+4. `tests/unit/v6-workforce-compliance.test.ts` ("never-filed obligation is charged once with an enabling notice") asserts the frozen behaviour, so the fix must update that test.
+
+**Fix:** adopt the cumulative-accrual shape from `sweepComplianceFilings` inside `advanceLabourComplianceNight` and evaluate obligations from `LABOUR_FILING_REQUIREMENTS` regardless of the seam's presence (create/read a local obligations list). Post only the delta each night, rewrite `obligations[].chargedCents = target`, and stop using the marker as a hard stop (keep it as the notice dedupe key or reuse the cumulative marker shape).
+
+### F-02 (Medium) — follow-up is not scoped to the record's own filing year
+
+The guard at 426-430 is `record.penalizedYears.includes(state.clock.yearIndex)` without a `record.yearIndex === state.clock.yearIndex` test. A year-0 filing that is one day late (penalty 1,500c < follow-up 3,000c) is charged the 1,500c remainder on the year-0 Night and again on the year-1 Night (which appends 1 to `penalizedYears`). Two-day-late filings (penalty == follow-up) get no extra charge, so the defect is narrow.
+
+**Fix:** add `record.yearIndex !== state.clock.yearIndex` to the early-return condition.
+
+### F-05 (Low) — duplicate unfiled charge authority, dead in the default order
+
+`payrollPenaltyNight` (finance) repeats the unfiled-obligation loop with `labourFollowUpPenaltyCents(requirement)` and the same `labour_filing_unfiled` marker. In the default system order (`systems.ts` pushes `createLaborSystem` at 272 before `createFinanceSystem` at 286/288) the labor pass has already written the marker, so the finance branch never runs. It is a latent second authority with a different amount.
+
+**Fix:** remove the unfiled-obligation loop from `payrollPenaltyNight`; leave a single owner for labour filing charges.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| Follow-up bound is 2 days: `min(cap, daily × 2)` | `engine/labour-compliance.ts#LABOUR_FOLLOW_UP_DAYS` (39), `#labourFollowUpPenaltyCents` (41–48) | source-verified | pass |
-| Late filed record is charged at most once per year; `penalizedYears` appended and persisted | `#advanceLabourComplianceNight` (387–411) | source-verified | pass |
-| Follow-up is the uncovered remainder `max(0, followUp - record.penaltyCents)`, so filing + follow-up ≤ cap | `#advanceLabourComplianceNight` (398–406) | source-verified | pass |
-| Live Night caller on both hired-crew and owner-only farms | `engine/labor-system.ts#runNightDomainPasses` (520–559, call at 556); called at 628 and 1174 | source-verified | pass |
-| Never-filed obligation charged on first night past due at 1× daily, then marker `labour_filing_unfiled:<year>:<id>` suppresses every later night | `#advanceLabourComplianceNight` (414–449) | source-verified | **LC-1** |
-| Same marker used by `payrollPenaltyNight`, which charges `labourFollowUpPenaltyCents` (2× daily) when the compliance seam is absent; labour runs before finance so payroll is shadowed | `engine/finance/payroll-night.ts#payrollPenaltyNight` (30–93); `engine/systems.ts` (193–218); `engine/finance-system.ts` (163) | source-verified | **LC-1** |
-| Notice `LABOUR_FILING_OVERDUE` carries `enablingTool:'file_labour_compliance'` and uses `uniqueNoticeId` (no duplicate id) | `#advanceLabourComplianceNight` (450–461) | source-verified | pass |
-| Marker/obligation survive a tick and a year boundary (keyed by `yearIndex`) | `#advanceLabourComplianceNight` (422–449); `engine/clock.ts#advancePhase` (99–131) | source-verified | pass (second year beyond horizon) |
-| Night pass is a no-op when the optional compliance seam is absent | `#advanceLabourComplianceNight` (377–378) | source-verified | pass (root of LC-1's dual authority) |
-
-## Complete trace
-
-**Public tool / action + exact schema.** There is no direct agent action for the follow-up; it is a Night-only system. The agent reaches it indirectly via `file_labour_compliance` (stage 2) and observes it via `get_labour_compliance_status` (stage 1). Source-verified.
-
-**Registration and availability predicate.** Not a tool; registered as a call inside `labor-system.ts#runNightDomainPasses`, which runs only at `clock.phase === 'night'` (576, 626–634, 1173–1175). Source-verified.
-
-**Handler.** `engine/labour-compliance.ts#advanceLabourComplianceNight` (376–484): for filed-but-late records it charges the uncovered follow-up remainder and stamps `penalizedYears`; for unfiled requirements past due it charges `compliancePenaltyCents(day - dueDay, daily, cap)` once, pushes the marker into `programsState.applications`, appends a `LabourObligationRecord`, and emits a notice. Source-verified.
-
-**Engine mutation.** `extendedSystems.labourCompliance.filings[].penalizedYears`, `extendedSystems.labourCompliance.obligations`, `programsState.applications`, `notices`, `ledger` (`fines`/`cash`), `finance.cashCents`. Source-verified.
-
-**Scheduler / Night caller.** `labor-system.ts#runNightDomainPasses` line 556, invoked from `createLaborSystem.run` at 628 (no `state.labour`) and 1174 (hired crew). Systems order: labor (193–197) before finance (204–218). Source-verified.
-
-**Persisted state and invariants.** `LabourObligationRecord {filingId, yearIndex, dueDay, chargedCents}` (77–82); `LabourFilingRecord.penalizedYears` (92); `MAX_LABOUR_FILINGS`/`MAX_PPE_LINES` and filing/PPE shape checks in `invariants-extra.ts` (408–437). Obligations are not explicitly shape-validated; no corruption path found. Source-verified.
-
-**Observation / alert.** Night notice `LABOUR_FILING_OVERDUE` with `enablingTool:'file_labour_compliance'`; `get_labour_compliance_status` publishes `unfiledMarkers`, `obligations` and `chargedUnfiledPenaltyCents`. `observe-alerts.ts#labourComplianceObservation` (4359–4387) counts only `LABOUR_FILING_UNFILED` (finance) notices, not `LABOUR_FILING_OVERDUE` (labour) notices — advisory drift, not a settlement defect. Source-verified.
-
-**Ledger / NAV settlement.** Each charge posts `fines` debit / `cash` credit via `#charge` (381–386); `finance.cashCents` recomputed from the journal (475–478); NAV reads the resulting cash through `scoring.ts#scoreFarmRun` (1291). Source-verified.
-
-**Exact source symbols (index).** `engine/labour-compliance.ts#LABOUR_FOLLOW_UP_DAYS#labourFollowUpPenaltyCents#advanceLabourComplianceNight`; `engine/finance/payroll-night.ts#payrollPenaltyNight`; `engine/labor-system.ts#runNightDomainPasses`; `engine/systems.ts`; `engine/finance-system.ts#createFinanceSystem`; `engine/observe-alerts.ts#labourComplianceObservation`.
-
-**Evidence class:** **source-verified**; the marker-frozen undercharge is a source-derived defect, not a runtime observation.
+| Check | Result | Class |
+|---|---|---|
+| Night caller on both owner-only and hired paths | pass | source-verified |
+| Follow-up bounded once-per-year in-year | pass | source-verified |
+| `penalizedYears` persisted | pass (not invariant-checked; see F-02) | source-verified |
+| No duplicate daily charge for a late record | pass in-year; **fail across year boundary** (F-02) | source-verified |
+| Unfiled obligation reaches published cap | **fail** (F-01 High) | source-verified |
+| Unfiled obligation charged on a never-touched farm | **fail** (seam absent → no charge; F-01) | source-verified |
+| Notice names the resolving tool | pass (`file_labour_compliance`) | source-verified |
+| Single charge authority | fail — duplicated in `payrollPenaltyNight` (F-05) | source-verified |
+| Ledger balanced and cash reconciled | pass | source-verified |
+| Runtime probe | not run | — |

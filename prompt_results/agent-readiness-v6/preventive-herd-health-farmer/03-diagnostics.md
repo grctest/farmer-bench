@@ -1,42 +1,77 @@
-# Stage 3 — Diagnostics
+# 03 — Diagnostics
 
-Persona question: does `run_herd_diagnostic kind=... operatorSkill=...` enforce state-derived skill, produce seeded noisy results, charge the veterinary account, persist results, handle repeats, and do pregnancy/lameness/FEC/SCC outputs drive any production, treatment or sale decision?
+**Stage status: Partially functional.** `run_herd_diagnostic` is registered,
+reachable and executes a real, seeded, paid, skill-gated diagnostic. It charges
+the veterinary account, persists the result and can drive FEC-drench and
+mastitis decisions. Two defects limit it: the not-due / missing-certificate
+codes are unregistered and become `HARNESS_ERROR` (PHH-1), and `preg_check` and
+`lameness_score` results have no downstream consumer (PHH-9).
 
-**Stage verdict:** the mechanic executes and settles correctly; only two of five diagnostic kinds have a downstream state effect. All claims **source-verified**.
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Public tool / action | `run_herd_diagnostic`, phase `M/A/E`, order 94.2, `domain: 'livestock'`, `prerequisite: 'livestock'`, `available: state.livestock.length > 0` → `registry/herd-health.ts#herdHealthToolEntries` | `source-verified` |
+| Exact schema (generated) | keys include `herd_id`, `kind`, `task`, `operator_id`, `operatorSkill`, `skill`, `operator` (and generic fallback keys); `herdId` accepted through alias validation; `allowEarly` **not** declared | `source-verified` |
+| Handler | inline `invoke` in `registry/herd-health.ts` (line 54): validates kind, resolves `operatorId`, requires a named non-owner worker to be available and `specialty === 'stockperson'` (`OPERATOR_NOT_QUALIFIED`, `enablingTool: 'manage_workforce'`), derives skill via `routineOperatorSkill`, echoes a supplied `operatorSkill` in `ignoredArgs` | `source-verified` |
+| Skill authority | `routineOperatorSkill(state, operatorId)` in `src/farmbench/engine/routine-husbandry.ts` — owner/empty = `OWNER_ROUTINE_SKILL` (1), hired worker = `worker.skill`; caller `operatorSkill` is never used (PHH-4 resolved) | `source-verified` |
+| Handler-side certification gate | Only when a named worker is used: passes `namedWorker.certifications`; `runHealthDiagnostic` requires `vet_assistant` for `vaccinate`/`preg_check` else `CERT_REQUIRED` | `source-verified` |
+| Engine mutation | `runHealthDiagnostic(state, herdId, kind, operatorSkill, clock, seed, options)` in `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (line 218) | `source-verified` |
+| Refusal order | unknown herd → unknown task → skill < `minSkill` (`SKILL_TOO_LOW`) → certification (`CERT_REQUIRED`) → no scheduled task (`UNKNOWN_TASK`) → `taskIsDue` (`TASK_NOT_DUE` + `nextDueDay`/`nextDueYearIndex`/`nextDueDate`) unless `allowEarly` → cash (`INSUFFICIENT_FUNDS`) | `source-verified` |
+| Seeded noisy result | `uniform(seed, 'health.treatment', clock.day, rngPhaseCoordinate(yearIndex,'night','health',`${herdId}:${kind}`), 0)`; diagnostic result `round(draw*100)/100` (0..1); vaccinate result is `draw < 0.85 ? 1 : 0` and is **not** the effectiveness authority | `source-verified` |
+| Vaccination cold-chain roll | separate `uniform(..., 'vaccine', `${herdId}:${kind}`)` against `vaccineEfficacy(state)`; only a roll below efficacy writes a vaccination record | `source-verified` |
+| Charge | `postLedgerEntry` debit `veterinary`, credit `cash`, amount = `HEALTH_TASKS[kind].costCents`; `finance.cashCents` re-derived via `accountBalanceCents(ledger,'cash')`; `veterinary` is a registered expense account in `ledger.ts` | `source-verified` |
+| Care ledger write | `recordCareTask` mapped via `HEALTH_TASK_CARE_TASK` (vaccinate→vaccinate, preg_check→inspect, lameness_score→foot_trim, fec→deworm, scc→inspect); applies the care task's `healthDelta` once per day | `source-verified` |
+| Persisted state | task record set `status: 'complete'`, `lastDoneYearIndex`, `lastDoneDay`, `result`; SCC also writes `herd.scc`, `herd.mastitis`, `herd.treatments`; vaccination writes `herd.vaccinations` | `source-verified` |
+| Invariants | `invariants-extra.ts` bounds task count (12), `dueDay` 1..365, `result` 0..1; `assertStateInvariants` runs after every mutation in the dispatcher | `source-verified` |
+| Notice / observation | `HEALTH_DIAGNOSTIC` notice (`uniqueNoticeId`); observation raises `herdHealthAlerts` on overdue tasks | `source-verified` |
+| Scheduler / Night caller | none — synchronous action; no Night consumer of the result except via persisted herd state | `source-verified` |
+
+## Downstream consumers of each diagnostic result
+
+| Task | Result consumer | Effect | Evidence |
+|---|---|---|---|
+| `fec` | `manage_herd_work action=drench` → `derivedFec` in `tools/registry/herd-work.ts` | `fecEpg = round(result * 1500)`, `daysSinceFec`; feeds `drenchEfficacy` clean-out / resistance | `source-verified` |
+| `scc` (dairy only) | writes `herd.scc`; consumed by `dairy-operations.ts#deriveMilkComponents`, `milkOutletBlock`, `milkSccDiscountFactor`; > `MILK_SCC_THRESHOLDS.mastitis` records a mastitis treatment with milk-discard withdrawal | milk price/SCC rejection and a sale-blocking withdrawal | `source-verified` |
+| `vaccinate` | writes `herd.vaccinations`; consumed by `vaccinationCoverageFor` in `advanceHerdDisease` | reduces new-infection hazard for `respiratory` by up to 25% per effective dose | `source-verified` |
+| `preg_check` | none beyond the stored `result` and care `inspect` stamp | **no production, treatment or sale decision** (PHH-9) | `source-verified` |
+| `lameness_score` | none beyond the stored `result` and care `foot_trim` (+1 health once/day) | **no production, treatment or sale decision** (PHH-9) | `source-verified` |
+| any (non-dairy) `scc` | nothing — the `if (kind === 'scc' && speciesId === 'dairy_cow')` guard skips the block | inert on layers/beef/sheep/swine (PHH-16) | `source-verified` |
+
+## Repeat-call / refusal behaviour
+
+- Same round, same args: dispatcher idempotency cache (`idempotencyKey` includes
+  `roundsUsed`) returns the stored envelope without charging again.
+- A later round/phase after completion: `taskIsDue` is false ⇒ returns
+  `TASK_NOT_DUE` ⇒ **unregistered code** ⇒ `HARNESS_ERROR` + harness fault
+  (PHH-1). A reschedule re-opens the task and re-charges (PHH-12).
+- Naming a worker without `vet_assistant` for `vaccinate`/`preg_check` returns
+  `CERT_REQUIRED` ⇒ also **unregistered** ⇒ `HARNESS_ERROR` (PHH-1).
+- Owner path passes no certifications ⇒ the `vet_assistant` requirement is
+  never enforced for the owner; likewise `minSkill` cannot fail for the owner
+  because `OWNER_ROUTINE_SKILL = 1`.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Registered once at order 94.2, phase `M/A/E`, domain/action `livestock`/`run_herd_diagnostic` | `herdHealthToolEntries` second entry (`herd-health.ts` 51–133); `TOOL_BY_NAME` guard | source-verified |
-| Availability `state.livestock.length > 0` + livestock domain; dispatcher prerequisite gate with `enablingTool:'buy_livestock'` | `herd-health.ts` 60–61; `registry.ts` 1041–1088; `dispatcher.ts` 1264–1283 | source-verified |
-| Schema accepts `herd_id/herdId`, `kind/task`, `operator_id/operatorId`, `operatorSkill` | fallback keys (`input-schema-fallbacks.ts` 1199+, 1010, 1013, 1088); aliases (`registry-types.ts` 272, 281, 332); `normalizeToolArgKeys` mirrors snake→camel without deleting (`registry-types.ts` 354–378) | source-verified |
-| Caller `operatorSkill` is ignored; skill is state-derived via `routineOperatorSkill` | handler uses `const skill = routineOperatorSkill(state, operatorId)` and echoes `ignoredArgs: ['operatorSkill']` (`herd-health.ts` 91–93); `routineOperatorSkill` returns owner skill 1 or `state.labour.workers[].skill`, never caller input (`routine-husbandry.ts` 125, 132–142) | source-verified (PHH-4 resolved) |
-| Named hired operator must be available `stockperson`; `vet_assistant` cert required for vaccinate/preg_check when certifications are supplied | `herd-health.ts` 69–90 (`OPERATOR_NOT_QUALIFIED`); `runHealthDiagnostic` cert check 232–238 with `VET_ASSISTANT_CERTIFICATION` (`herd-health-programme.ts` 71) | source-verified |
-| Skill floor enforced | `if (!Number.isFinite(operatorSkill) || operatorSkill < profile.minSkill) return SKILL_TOO_LOW` (`herd-health-programme.ts` 229–231); floors 0.4–0.6 in `HEALTH_TASKS` (24–56) | source-verified |
-| Due gate returns `TASK_NOT_DUE` with `nextDueDay` when not due | `runHealthDiagnostic` 243–257; `taskIsDue` 421–444 | source-verified (PHH-6 resolved) |
-| Cash gate, then balanced vet/cash posting and cash re-derived from ledger | 258–260, 362–378, 396–399; `postLedgerEntry` enforces debit==credit (`ledger.ts` 175–191) | source-verified |
-| Seeded noisy result on `health.treatment` stream, persisted in task record | `rngPhaseCoordinate(yearIndex,'night','health',\`herd:kind\`)` + `uniform(seed,'health.treatment',clock.day,phase,0)` (261–267); result rounded to 2 decimals for diagnostics, 1/0 for non-diagnostics (268–272); stamped into `HealthTaskRecord.result` (273–285) | source-verified |
-| Repeats blocked within interval through public surface | after completion `taskIsDue` uses `lastDone + interval` (426–439); `allowEarly` unreachable (see 02-scheduling.md) → `TASK_NOT_DUE` on early repeat | source-verified |
-| SCC path: measured SCC > 250k records mastitis + antibiotic treatment with 4-day (16-tick) withdrawal | `measuredScc = 80 + result*420` (289); `MILK_SCC_THRESHOLDS.mastitis = 250` (`dairy-operations.ts` 1141–1145); `recordTreatment(...,(96/24)*4, ...)` (294–303); `ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours = 96` (`calibrated-livestock.ts` 623–630) | source-verified |
-| Only `scc` and `vaccinate` change state; `preg_check`, `lameness_score`, `fec` results have no consumer | `healthProgramme.tasks[].result` is read only when copied (`herd-health-programme.ts` 139), validated (`invariants-extra.ts` 624–627) and returned; grep for `healthProgramme`/`task.result` across `src/farmbench/engine` shows no decision consumer for those three kinds | source-verified |
-| Each diagnostic stamps a care duty | `recordCareTask(..., HEALTH_TASK_CARE_TASK[kind], clock)` (`herd-health-programme.ts` 356–361); mapping at 61–68 (vaccinate→vaccinate, preg_check→inspect, lameness_score→foot_trim, fec→deworm, scc→inspect); `careStatus` uses these ledger dates (`care.ts` 399–449) | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| Exactly one registry entry | Yes | `source-verified` |
+| Provider-visible & exported | Yes | `source-verified` |
+| Reachable on opening farm | Yes — M/A/E | `source-verified` |
+| Caller `operatorSkill` trusted | No — replaced by `routineOperatorSkill`, echoed as `ignoredArgs` | `source-verified` |
+| Skill floors enforced | Yes for named workers (`SKILL_TOO_LOW`); owner is always 1 | `source-verified` |
+| Noisy seeded results | Yes (deterministic per day/kind/herd) | `source-verified` |
+| Veterinary charge posts once per call | Yes — balanced debit/credit; cash from ledger | `source-verified` |
+| Result persisted to the task record | Yes | `source-verified` |
+| Repeat call rejected safely | Code exists but is unregistered → `HARNESS_ERROR` (PHH-1) | `source-verified` |
+| PregCheck / lameness drive a decision | No (PHH-9) | `source-verified` |
+| FEC / SCC drive a decision | Yes — drench and milk/SCC/mastitis | `source-verified` |
+| Diagnostics may run early | No — `allowEarly` not in schema (PHH-10) | `source-verified` |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + schema:** `run_herd_diagnostic(herd_id, kind, operator_id?, operatorSkill?)`; `operatorSkill` is ignored and echoed back. `kind` ∈ the five `HEALTH_TASKS` keys.
-- **Registration & availability predicate:** order 94.2, `M/A/E`, `prerequisite:'livestock'`, `available: state.livestock.length > 0`; dispatcher validates via `validateToolArgs` (`dispatcher.ts` 1362) after `normalizeToolArgKeys`.
-- **Handler:** `herd-health.ts` 62–131 — resolves named worker, derives skill, calls engine with `seed` from `context.seed` (fallback `'farmbench'`), returns `result.data` + optional `ignoredArgs`/`nextDueDay`.
-- **Engine mutation:** `runHealthDiagnostic` (`herd-health-programme.ts` 209–411): immutable replacement of the herd task record, optional mastitis/treatment (`scc`), optional vaccination (`vaccinate`), care stamp, ledger posting, notice, cash re-derivation.
-- **Scheduler/Night caller:** invoked synchronously by the tool; no scheduler work order is created. The seeded draw uses a `'night'` phase coordinate but runs in `M/A/E`.
-- **Persisted state & invariants:** `HealthTaskRecord` (`state/herd-state.ts`), `herd.treatments`, `herd.vaccinations`, `herd.care`, `state.ledger`, `state.notices`, `finance.cashCents`; invariants `invariants-extra.ts` 612–631, `invariants-livestock.ts` vaccination records, `state/invariants.ts` ledger/cash parity.
-- **Observation/alert:** `HEALTH_DIAGNOSTIC` notice (379–389) appended to `state.notices`; completion raises `coveragePct` via `healthProgrammeCoverage` and clears the corresponding `herdHealthAlerts` row.
-- **Ledger/NAV settlement:** debit `veterinary` / credit `cash` at engine-owned `profile.costCents` (2500/1800/900/1200/800); `finance.cashCents = accountBalanceCents(ledger,'cash')` (398). No caller price key exists in the schema.
-- **Exact source symbols:** `runHealthDiagnostic`, `HEALTH_TASKS`, `routineOperatorSkill`, `taskIsDue`, `recordCareTask`, `postLedgerEntry`, `accountBalanceCents`, `recordTreatment`, `mastitisSccUplift`, `vaccineEfficacy`.
-- **Evidence class:** source-verified, no runtime probe.
+PHH-1 (High), PHH-5 (Medium), PHH-9 (Medium), PHH-10 (Low), PHH-12 (Medium),
+PHH-16 (Low).
 
-## Notes / gaps
-
-- PHH-14 (Medium): FEC/lameness/preg_check results are recorded and observable but never gate treatment, ration, breeding or sale. Only SCC (mastitis/treatment) and vaccinate (immunity) change herd state. An agent expecting a positive FEC to trigger a drench or a poor lameness score to trigger a foot trim will find no such consumer; the only benefit of those three tasks is that completing them raises `programmeCoveragePct`, which halves infection risk generically.
-- PHH-16 (Medium): `measuredScc = 80 + draw*420` with draw uniform in `[0,1]`; mastitis triggers when `draw > (250-80)/420 ≈ 0.405`, i.e. roughly **60%** of dairy SCC runs induce a mastitis treatment and a 16-tick (4-day) milk withdrawal that blocks sale via `checkLivestockSaleAllowed`/`livestockSaleGate`. This is a source-derived probability, not a probed outcome.
-- Positive: skill is genuinely state-derived (PHH-4), caller `operatorSkill` is echoed in `ignoredArgs`, and the due gate returns `TASK_NOT_DUE` (PHH-6) — both prior findings are resolved in current source.

@@ -1,49 +1,44 @@
-# Stage 8 — Failure modes and recovery
+# Stage 08 — Failure modes and recovery
 
-**Verdict: Partial** (PH-A1 High, PH-A2 High, PH-A4 Medium, PH-A7 Low). All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
 
-## Guard / rejection matrix
+**Mostly pass; two gaps.** Rejections are specific, non-destructive and recoverable for insufficient lots, caller prices, stale/expired lots, lien blocks and duplicate batches. The advertised eight-line cap is unreachable through the public surface, and two returned codes are not registered in `tool-codes.ts`.
 
-| Scenario | Code from `processHarvestLot` (or outlet) | Registered in `tool-codes.ts`? | Source | Notes |
-|---|---|---|---|---|
-| Unknown line id or line condition ≤ 0 | `UNKNOWN_ID` | Yes (alias → `NOT_FOUND`, `:64`) | `postharvest.ts:506-511` | condition branch unreachable (PH-A4) |
-| Unknown lot id | `UNKNOWN_ID` | Yes | `postharvest.ts:513-515` | structured `data` not attached here |
-| Non-finite / zero raw quantity | `INVALID_QUANTITY` | Yes (`:510`) | `:516-518` | — |
-| Already graded / processed lot (duplicate batch) | `ALREADY_GRADED` | **No** → `HARNESS_ERROR` | `:522-535` | **PH-A1** |
-| Crop-share reserved lot | `PRECONDITION_FAILED` + `enablingTool: settle_crop_share` | Yes (canonical `:26`) | `:536-547` | `settle_crop_share` is a real tool (`leases.ts:1586`) |
-| Non-ornamental lot at florist bench | `NON_ORNAMENTAL_LOT` | Yes (`:643`) | `:549-552` | — |
-| Unconvertible unit | `INVALID_UNIT` | **No** → `HARNESS_ERROR` | `:553-556,575-577,605-606` | **PH-A1** |
-| Daily capacity exhausted | `CAPACITY_EXCEEDED` | Yes (`:170`) | `:578-593` | — |
-| Insufficient cash for labour/energy | `INSUFFICIENT_FUNDS` | Yes (alias → `INSUFFICIENT_CASH`, `:67`) | `:601-603` | — |
-| Unknown/unpublished line kind | `UNKNOWN_PRODUCT` | Yes (`:443`) | `:372-373,548` | handler guard `crop-animal-expansion.ts:85-87` |
-| Eight-line record cap | `RECORD_CAP_EXCEEDED` | Yes (`:530`) | `:378-379` | structurally unreachable — PH-A7 |
-| Stale / spoiled graded lot at sale or intake | `EXPIRED_PRODUCT` | Yes (`:224`) | `value-added-processing.ts:527-545`, outlet gates (stage 5) | names `dispose_expired_finished_good` |
-| Graded lot in treatment withdrawal | `WITHDRAWAL_ACTIVE` | Yes (`:548`) | `gradedLotSaleGate:495-510` | names `get_food_safety_status` |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` | Yes (`:388`) | `markets.ts:208-211`, `market-channels.ts` | — |
-| Duplicate disposal | `PRECONDITION_FAILED` / `UNKNOWN_ID` | Yes | `disposeExpiredGradedLot:815,851` | once-keyed ledger prevents double post |
-| Decommission a live line's structure | `enablingTool: 'decommission_postharvest_line'` | **No such tool registered** | `structures.ts:85-91` | **PH-A2** |
+## Failure-mode matrix
 
-## Evidence matrix (recovery gates)
+| Failure mode | Trigger path | Code / data / enabling tool | State mutation | Recoverable? | Evidence | Class |
+|---|---|---|---|---|---|---|
+| Insufficient / unknown raw lot | `process_harvest_lot` with missing or zero lot | `UNKNOWN_ID` (no lot), `INVALID_QUANTITY` (non-positive quantity), `UNKNOWN_ID` (bad line) at `postharvest.ts:508-533, 567-570` | None; handler returns original state | Yes: supply a real non-empty lot | source-verified |
+| Capacity exhausted | Partial or full daily capacity | `CAPACITY_EXCEEDED` (`postharvest.ts:611-617`); status/alerts name `process_harvest_lot` for tomorrow | None | Yes: next day or a second line | source-verified |
+| Eight-line post-harvest cap | `lines.length >= MAX_POSTHARVEST_LINES` | `RECORD_CAP_EXCEEDED` at `postharvest.ts:385-387` | None | **Unreachable** via the public tool: per-kind `ALREADY_INSTALLED` and five kinds cap the set at 5 (F-06) | source-verified |
+| Caller-supplied price | Caller passes `priceCents*`, `price`, `grade` to `process_harvest_lot` | Keys are not in the tool schema and the handler never reads them; sale outlets echo caller price keys in `ignoredArgs` (`market-channels.ts:983-992`, `markets.ts:1395-1406`) | None | Yes | source-verified |
+| Caller-supplied grade/quantity | Not admitted | `process_harvest_lot` signature takes only `(state, lotId, lineId, clock)`; schema has no grade/quantity | None | Yes | source-verified |
+| Stale / expired graded lot | Sale or labor-check on a past-expiry `-GRADED` lot | `EXPIRED_PRODUCT` (`gradedLotSaleGate`, `value-added-processing.ts:486-520`); `dispose_expired_finished_good` is the enabling tool | None at the gate; disposal removes the lot and posts a once-keyed write-off | Yes: dispose or (if not yet Night-spoiled) sell before expiry | source-verified |
+| Blocked lien sale | Pledged lot | `SALE_REQUIRES_LIEN_RELEASE` in `processHarvestLot` (`postharvest.ts:539-544`) and at sale outlets; `lienSaleStatusForLot` supplies `enablingTool` | None | Yes: release/cure the lien, then retry | source-verified |
+| Duplicate batch / re-grading | Second `process_harvest_lot` on an already graded/processed lot | `ALREADY_GRADED` (`postharvest.ts:549-561`) | None; graded id collision guard prevents overwriting | Yes: no further action required; sell/dispose | source-verified |
+| Crop-share reservation | Lot reserved for pending crop-share | `PRECONDITION_FAILED` with `reservedCropShareQuantity` and `enablingTool: settle_crop_share` (`postharvest.ts:562-576`) | None | Yes: settle the share first | source-verified |
+| Broken line / condition 0 | Structure condition 0 | `STRUCTURE_FAILED` with `conditionPct` (`postharvest.ts:522-530`) | None | Yes: repair/replace the structure | source-verified |
+| Wrong unit / zero yield | Unconvertible or rounding-to-zero lot | `INVALID_UNIT` or `INVALID_QUANTITY` (`postharvest.ts:581, 603, 629`) | None | Yes | source-verified |
 
-| Gate | Status | Evidence / exact symbol | Class |
-|---|---|---|---|
-| Rejections specific and non-destructive | **Partial** | state unchanged on every failure path (`:506-615` return before writes); but two codes become `HARNESS_ERROR` (PH-A1) | source-verified |
-| Retry/recovery paths work | **Partial** | `settle_crop_share`, `dispose_expired_finished_good`, `get_food_safety_status` are real tools; `decommission_postharvest_line` is not (PH-A2) | source-verified |
-| Guard paths fail safely (no mint) | Pass | all guards precede `inventory`/`ledger`; failed build/process return original `state` | source-verified |
-| Hidden state / caller-forged values | Partial | caller cannot forge grade/price/qty; `conditionPct` is dead hidden state (PH-A4) | source-verified |
-| Design intent | Pass | `lat.md/error-model.md` (`[committed-artifact]`), `lat.md/crop-operations.md:110` | committed-artifact |
+## Gate trace
 
-## Complete trace
+| Trace point | Exact source |
+|---|---|
+| Public tools | `build_postharvest_line`, `process_harvest_lot`, `decommission_postharvest_line`, `dispose_expired_finished_good` |
+| Schema | Mutation schemas do not require `lineKind`/`lotId`/`lineId`; empty calls reach the handler (F-09) |
+| Registration / availability | All four entries are provider-visible in their declared phases; `decommission_postharvest_line` and `dispose_expired_finished_good` are in `operations`/`markets` |
+| Handler | `crop-animal-expansion.ts:79-180`; `registry/value-added-processing.ts:326-373` |
+| Engine mutation | Failure branches return the input state; no ledger posting precedes any rejection |
+| Scheduler / Night | No queueing; retry is a new tool call |
+| Persisted state | Rejections leave inventory, ledger, finance and seam unchanged; success paths are covered in stages 02-04 |
+| Invariants | `assertStateInvariants` still runs on the returned state; duplicate structure ids trigger `INVARIANT_VIOLATION` (F-01) |
+| Observation / alert | Codes are returned in the tool envelope; alerts name the next tool where available |
+| Ledger / NAV | No posting on a rejection; disposal has a once-keyed ledger entry |
+| Exact symbols | `processHarvestLot` (`postharvest.ts:508`), `buildPostharvestLine` (`:368`), `gradedLotSaleGate` (`value-added-processing.ts:486`), `lienSaleStatusForLot` (imported by `postharvest.ts`) |
 
-- **Public tool / action & exact schema:** `process_harvest_lot` `[action,lineId,lotId]`, `build_postharvest_line` `[action,kind,lineKind]`, `get_postharvest_status` `[action]`, `dispose_expired_finished_good` `[action,lotId,lot_id]`; recovery tools named by refusals: `settle_crop_share` (`leases.ts:1586`), `dispose_expired_finished_good` (`value-added-processing.ts:309`), `get_food_safety_status` (registered elsewhere), `sell_direct`/`sell_product`.
-- **Registration & availability predicate:** `dispatcher.ts#invokeTool` invokes the single registered handler; `isKnownToolCode(result.code)` gate at `:1575` is where PH-A1 bites.
-- **Handler:** all failure branches return `{ state, code, data }` with the original state object, so no cash/lot/ledger mutation occurs on rejection (`crop-animal-expansion.ts:89-100,120-131`, `postharvest.ts:506-615`).
-- **Engine mutation:** none on failure; `disposeExpiredGradedLot` is the only destructive recovery and is once-keyed (`:824-850`).
-- **Scheduler/Night caller:** not involved in guard paths; Night re-checks grade expiry before fills (`market-system.ts:1539`).
-- **Persisted state & invariants:** no partial writes; `postLedgerEntry` is called only after every guard; `pruneProcessedDays` keeps the bounded map.
-- **Observation / alert:** enabling tools are in structured `data` for crop share (`:544`), expiry (`value-added-processing.ts:538`), withdrawal (`:543`), and sale outlet refusals; but the decommission enabling tool is phantom (PH-A2).
-- **Ledger / NAV settlement:** nothing posts on a rejected build/process; disposal posts once; no money mint found.
-- **Exact source symbol:** `postharvest.ts#processHarvestLot`, `#buildPostharvestLine`, `#disposeExpiredGradedLot`; `tools/tool-codes.ts#TOOL_RESULT_CODES`, `#isKnownToolCode`; `runner/dispatcher.ts:1575-1588`; `tools/registry/structures.ts#structureInUse`.
-- **Evidence class:** source-verified (design intent committed-artifact).
+## Findings attached to this stage
 
-**Top fixes here:** [PH-A1](findings-and-fixes.md#ph-a1-high--two-process_harvest_lot-guard-codes-are-unregistered-and-become-harness_error), [PH-A2](findings-and-fixes.md#ph-a2-high--the-decommission_postharvest_line-recovery-tool-named-by-the-structure-sale-guard-does-not-exist), [PH-A4](findings-and-fixes.md#ph-a4-medium--postharvestlinestateconditionpct-is-dead-state-the-condition-gate-can-never-fire), [PH-A7](findings-and-fixes.md#ph-a7-low--the-eight-line-record-cap-is-structurally-unreachable).
+- **F-05 (Low):** `ALREADY_GRADED` (`postharvest.ts:560`) and `INVALID_UNIT` (`postharvest.ts:581, 603, 629`) are returned by a live handler but are absent from `src/farmbench/tools/tool-codes.ts` (whose header states every handler-returned code is registered and boundary-tested). Fix: add both literals or replace them with registered codes.
+- **F-06 (Low):** the eight-line cap branch is unreachable (see stage 01/02).
+- **F-09 (Low):** `build_postharvest_line` and `process_harvest_lot` lack `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` entries (`src/farmbench/tools/registry.ts:505-628`), so an empty call yields a domain `UNKNOWN_PRODUCT`/`UNKNOWN_ID` instead of the boundary `VALIDATION_ERROR`. Fix: add `[['lineKind','kind']]` and `[['lotId','lot_id'], ['lineId','line_id']]`.
+

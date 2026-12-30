@@ -1,0 +1,48 @@
+{
+  "seed": "1",
+  "cleanReplay": {
+    "hashesA": [
+      "2fd19c9d9f6c79207433e4acd3e55d9ffc3c2ab34e649bc6db46aedd7524109f",
+      "aeadc386eb9256923f05992f3d28420efca032a6a68e90b2b6edf760c98102be"
+    ],
+    "hashesB": [
+      "2fd19c9d9f6c79207433e4acd3e55d9ffc3c2ab34e649bc6db46aedd7524109f",
+      "aeadc386eb9256923f05992f3d28420efca032a6a68e90b2b6edf760c98102be"
+    ],
+    "hashesMatch": true,
+    "clocks": [
+      {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "afternoon",
+        "ticks": 1
+      },
+      {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "evening",
+        "ticks": 2
+      }
+    ]
+  },
+  "seamLagReplay": {
+    "schedulerSawA": [
+      true,
+      false
+    ],
+    "schedulerSawB": [
+      true,
+      false
+    ],
+    "schedulerSequenceMatches": true,
+    "hashesA": [
+      "3a5e6cb81f65950fc059017687c58d5ea2c9fc013a7ad0675a1d1f0c66df4fe2",
+      "1e61da8971a60ac0864b931963a3ba8204d42a091b1005db4980d63ca176d79b"
+    ],
+    "hashesB": [
+      "3a5e6cb81f65950fc059017687c58d5ea2c9fc013a7ad0675a1d1f0c66df4fe2",
+      "1e61da8971a60ac0864b931963a3ba8204d42a091b1005db4980d63ca176d79b"
+    ],
+    "hashesMatch": true
+  }
+}

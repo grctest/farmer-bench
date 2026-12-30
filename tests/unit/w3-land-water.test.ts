@@ -210,11 +210,12 @@ describe('IW-06 water reads and LE-14 frost ordinal', () => {
     expect(view.windowAdvice.weight).toBeGreaterThan(0);
   });
 
-  test('canonical frost predicate matches the previous crop-year night only', () => {
+  test('canonical frost predicate matches the same crop-year night only', () => {
     expect(cropDayOrdinal(2, 100)).toBe(2 * 365 + 100);
-    const guard = cropDayOrdinal(2, 100) - 1;
+    const guard = cropDayOrdinal(2, 100);
     expect(frostGuardActiveOn(guard, 2, 100)).toBe(true);
     expect(frostGuardActiveOn(guard, 2, 101)).toBe(false);
+    expect(frostGuardActiveOn(guard - 1, 2, 100)).toBe(false);
     expect(frostGuardActiveOn(undefined, 2, 100)).toBe(false);
   });
 });

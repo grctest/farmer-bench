@@ -1,30 +1,54 @@
-# Gate 5 — Persistent (`cover_mix`)
+# Gate 05 — Persistent
 
-Verdict: **Pass with caveats** [source-verified]. The unterminated stand, weed seedbank, residue, soil N and service-credit watermark all persist across the day-365 boundary; nothing silently resets them. The caveat is that no named year-boundary marker records the carry.
+**Verdict: Partially functional.**
+
+An unterminated cover stand, its `weedSeedbank`, residue, soil N and the
+service-credit history row survive the year boundary without a silent reset. The
+gap is that there is no dedicated year-boundary carryover marker or alert for a
+standing `cover_mix`, and `serviceCreditPostedYearIndex` is write-only (the real
+watermark is the history key).
 
 ## Trace tuple
 
-- **Public tool/action and schema**: `terminate_crop`, `terminate_intercrop`, `plant_field` (blocked by the standing cover), `graze_cover_crop`.
-- **Registration/availability predicate**: as Gate 1.
-- **Handler**: agronomy stand advance [`agronomy.ts` 2057-2089]; `applyCoverTermination`.
-- **Engine mutation**: `cropStand`, `forageKgHa`, `weedSeedbank`, `residueKgHa`, soil N, `serviceCreditPostedYearIndex`, `fieldHistory`.
-- **Scheduler/Night caller**: `runTick` → agronomy every phase; clock rollover `advancePhase` increments `yearIndex` at day 365→1 [`src/farmbench/engine/clock.ts` 100-130].
-- **Persisted state**: the same field record survives the rollover; `FarmState` is snapshotted with these fields.
-- **Observation/alert**: `coverMixStageForStand` reports `winter_dormancy` (day ≥320 or ≤45) then `spring_regrowth` (46-109) [`phenology.ts` 613-624]; `coverMix` field view; `intercropAlerts`.
-- **Recovery action**: terminate/re-seed in the new year.
-- **Buyer/disposal gate**: none.
-- **Ledger/NAV settlement**: no posting at rollover; the stand is not revalued as cash.
-- **Exact source symbols**: `advanceStandDayWithClimate`, `coverMixStageForStand`, `UNHARVESTED_HISTORY_MARKERS`, `hasUnharvestedHistoryMarker`, `mergePriorCropHistoriesToField`.
-- **Evidence class**: source-verified for the rollover mechanics; 730-day behaviour not executed.
+| Element | Evidence |
+|---|---|
+| Public tool | `plant_field`, `terminate_crop`, `plant_intercrop` |
+| Handler | `applyCoverTermination`; `applyPlantCompletion`; `advanceFieldCrop`; `carryOverFieldMarkers` |
+| Engine mutation | `field.cropStand`, `field.forageKgHa`, `field.weedSeedbank`, `field.residueKgHa`, `field.soil`, `field.fieldHistory`, `field.serviceCreditPostedYearIndex` |
+| Scheduler / Night caller | `clock.ts#advancePhase` rolls `yearIndex += 1, day = 1`; `crop-completion.ts#advanceFieldCrop` writes `writeCarryOverFieldMarker` only for crops in `UNHARVESTED_HISTORY_MARKERS` |
+| Persisted state | The same field record persists across `yearIndex 0 → 1`; `fieldDeclaration` is not reset by `advancePhase` |
+| Observation | `get_field_status.coverMix` (`stage`, `seededYearIndex`, `seededDay`, `seedSet`, `frostRisk`); `intercropAlerts`; `field:${id}:cover_ready` (intercrop seam only) |
+| Recovery | `terminate_crop` / `terminate_intercrop` in the following spring |
+| Buyer gate | n/a |
+| Ledger / NAV | service credit is posted once per field-year (history key); a second crop year can post a new credit because the key includes `yearIndex` |
+| Evidence class | `source-verified` |
 
-## Proof of persistence
+## Year-boundary checks (730-day horizon; source-derived)
 
-- No code path clears a `cover_mix` `cropStand` at year rollover: the clock only increments `yearIndex`, and the agronomy pass keeps advancing the stand. The stand also blocks the next `plant_field` because the planting handler refuses a field with a non-failed stand [source-verified: `src/farmbench/tools/registry-work-order-planting.ts` 841-855].
-- `weedSeedbank` is a plain persisted field, advanced every phase, with no year-boundary reset [source-verified: `agronomy.ts` 1481-1492].
-- `residueKgHa` (line 82), `weedSeedbank` (109) and `serviceCreditPostedYearIndex` (130) are persisted field fields [source-verified: `src/farmbench/engine/state/field-state.ts`].
-- `fieldHistory` is bounded to the last four seasons, so a cover record persists for up to four years [`field-history.ts` 44-45].
+- **No silent reset of stand**: `advancePhase` changes only the clock; nothing
+  clears `field.cropStand` / `forageKgHa` at day 365. A stand left standing
+  remains and blocks the next `plant_field` with `FIELD_OCCUPIED` (until
+  terminated, or killed to `stage: 'failed'` by a frost at `-8 °C`).
+- **No silent reset of seedbank**: `field.weedSeedbank` is preserved; no
+  rollover reset exists.
+- **No silent reset of residue**: `field.residueKgHa` carries forward.
+- **No silent reset of lost N/quality legacy**: the `cover_mix` history row
+  persists (last 4 seasons bound), so the following crop's rotation factor keeps
+  seeing `cover_mix` as predecessor.
+- **Service-credit watermark**: `serviceCreditPostedYearIndex` persists but is
+  never read; the effective guard is `hasHistoryRecordForCropYear(field.fieldHistory,
+  'cover_mix', yearIndex)` in `applyCoverTermination` plus the memo de-dupe in
+  `soilServiceCreditCents`. At year rollover the year key changes, so a new
+  field-year can post a credit — correct once-per-field-year behaviour.
+- **Gap (F5)**: `UNHARVESTED_HISTORY_MARKERS` only contains `pumpkin` and
+  `dry_bean`; a standing `cover_mix` at day 365 gets no carryover marker in
+  `fieldHistory` and no rollover alert.
+- **Gap (F10 / zoned)**: `terminateZoneCover` records `priorCropHistory` with
+  `yearIndex: zone.plantingYear`, which can be a prior year and can pre-seed a
+  `cover_mix` history row without posting a credit; a later whole-field claim in
+  the same year is then blocked by `coverCreditAlreadyPosted`.
 
-## Caveats / failures
+## Verdict rationale
 
-- **F-08 (Medium): no named unterminated-cover marker.** `UNHARVESTED_HISTORY_MARKERS` publishes only `pumpkin` and `dry_bean` [`field-history.ts` 689-693], and `hasUnharvestedHistoryMarker` feeds only `unharvestedCarryoverFitnessFactor` for those crops. A standing cover is represented only by the stand itself; carry-over, field-history and the year-boundary readouts carry no cover marker or notice.
-- Winterkill is a real failing outcome, not a persistence bug: `cover_mix` hardiness is −8 °C [`src/farmbench/engine/weather.ts` 72], and a failed stand persists as `stage: 'failed'` with zero biomass, which still allows termination and replanting.
+- State persistence across the boundary holds (no silent healing).
+- The explicit carryover marker/alert and the credit watermarks are incomplete.

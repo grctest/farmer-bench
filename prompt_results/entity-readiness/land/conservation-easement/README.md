@@ -1,59 +1,53 @@
-# Conservation easement (land enterprise) — entity readiness audit
+# Conservation easement — individual-entity audit
 
-Prompt: `prompts/plan-prompt/land-10-conservation-easement.md`.
-Re-audited from the **current working-tree `src/`** on 2026-12-18 (the prior snapshot `04d291f4c` is treated as a historical lead only). No runtime probe was authorized or run.
+Audit of the FarmBench **conservation easement land enterprise** (`conservation_easement`) against the prompt `prompts/plan-prompt/land-10-conservation-easement.md`. Re-derived from the current tree on **2026-12-29**. Prior report contents in this folder were overwritten; `prior/` and `probes/` were not present and were not touched.
 
 ## Verdict
 
-| Axis | Verdict |
+**Partially functional** (source audit only; runtime not re-probed).
+
+- **Technical support:** **Functional with named gaps.** The published enterprise row, the enrollment/termination/duty/status tools, the unique-id state mutation, the Night duty sweep, the status observation, the ledger posting and the state invariants are all wired and reachable in current source. Two reachability gaps remain: partial-acre enrollment is not enforced by live planting/harvest paths (CE-06), and duplicate enrollment collapses to a generic `PRECONDITION_FAILED` with a misleading `create_lease` hint (CE-07).
+- **Economic result:** **Not evidenced at runtime; source arithmetic shows a critical leak.** Because the payment is prorated and paid at enrollment while early exit only claws back 20% of the *paid* amount, an enroll→terminate cycle on day 1 nets 80% of the annual payment per field-year while returning the field to cropping and avoiding the stewardship duty (CE-01). No fixed-seed public-dispatcher probe was authorized or executed, so no runtime success or profitability claim is made.
+
+### Audit scenario record
+
+| Field | Value |
 |---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — catalog row, unique-id enrollment, full-field acre removal, duty alerts, termination and the 20% clawback are live and source-verified; but partial-acre enrollment does not remove acres from cropping in the standard ruleset, enrollment does not refuse a standing crop, and the published payment day is never honoured. |
-| Economic viability | **Not verifiable** as honest income from a source-only audit; a source-level double-use remains reachable (partially enrolled acres still plant and harvest). No fixed-seed dispatcher probe was run, so no runtime success is claimed. |
+| Fixed seed | `audit-ce-20261229` (recorded; no dispatcher run executed) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Opening scenario | `buildStartingState(loadCatalogBundle())` default opening: field `F-001`, 40 acres, two 20-acre zones, leased start |
+| Horizon | One 365-day year (4 phases/day), plus a year-boundary roll into `yearIndex + 1` for repeatability |
+| Runtime probe | **Not run** — no operator authorization; all claims are `source-verified` or `committed-artifact` |
 
-Change from prior audit: the two previously reported critical/high defects are **resolved in current source** — the same-field/same-year re-enrollment mint (CE-01) is closed by a persisted `LandEnterpriseCycle` replay guard, and the NAV double count (CE-02) is closed because the `landEnterpriseReceivable` bucket is excluded from NAV `total`. See "Resolved since prior audit" in [findings-and-fixes.md](findings-and-fixes.md).
+## Stage results
 
-## Persona and evidence policy
+| # | Stage | Verdict | Primary finding |
+|---|---|---|---|
+| 1 | Catalog identity | Pass (exposed; schema incomplete) | CE-08 |
+| 2 | Acres removed | Partial — full enrollment only | CE-06, CE-04 |
+| 3 | Enrollment | Partial — executes, duplicate not specific | CE-07, CE-04 |
+| 4 | Payment | Partial — posts once, not on published day | CE-03 |
+| 5 | Exit and clawback | Partial — real but economically leaky | CE-01, CE-09, CE-10 |
 
-- Fixed seed: **3** (chosen for a non-default seed; reference prose notes seed 3 is the profitable published seed).
-- Ruleset: **default / standard** (no realism grid zones) — the persona used for every source claim.
-- Opening scenario: canonical `standard` opening farm (fields, no pre-existing easements).
-- Horizon: **365 days / one crop year**, four phases/day.
-- Runtime: **not re-probed**. A fixed-seed public-dispatcher probe was not authorized; all claims are static file/symbol reads. Committed artifacts (e.g. `docs/reference/tools/operations-9.json`) are dated evidence only and are not used to establish current schema behavior.
+## Report contents
 
-Evidence classes used: **source-verified** (all stage and finding claims), **committed-artifact** (dated reference manifest, cited only as dated), **historical** (prior CE-01..CE-05 caveats, cross-checked), **runtime-probed** (none).
+- [verification.md](verification.md) — scope, method, evidence classes, coverage matrix, re-audit of the prompt's post-remediation notes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (CE-01 … CE-10) with exact fixes and positive/negative regression scenarios
+- [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
+- [stage-2-acres-removed.md](stage-2-acres-removed.md)
+- [stage-3-enrollment.md](stage-3-enrollment.md)
+- [stage-4-payment.md](stage-4-payment.md)
+- [stage-5-exit-and-clawback.md](stage-5-exit-and-clawback.md)
 
-## Documents
+## Evidence classes used
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 — Catalog identity | Fully functional | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
-| 2 — Acres removed | Partially functional | [stage-2-acres-removed.md](stage-2-acres-removed.md) |
-| 3 — Enrollment | Fully functional (schema caveat) | [stage-3-enrollment.md](stage-3-enrollment.md) |
-| 4 — Payment | Partially functional | [stage-4-payment.md](stage-4-payment.md) |
-| 5 — Exit and clawback | Partially functional | [stage-5-exit-and-clawback.md](stage-5-exit-and-clawback.md) |
-| Findings | — | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification | — | [verification.md](verification.md) |
+- **source-verified** — read directly from the current `src/` tree on 2026-12-29.
+- **committed-artifact** — existing tests/docs in the repository; dated evidence, not proof of today's runtime.
+- **runtime-probed** — none.
+- **historical** — prior audit wording only, never used to establish current status.
 
-## Key source anchors
+## Method notes
 
-- `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES` (6,500¢/acre/year, `restrictsCropping: true`, `gov_payments`, duty day 120, payment day 30), `#EARLY_EXIT_CLAWBACK_SHARE` (0.2), `#publishedLandEnterpriseBands` (`paymentAuthority: 'enrollment'`).
-- `#enrollLandEnterprise`, `#croppingAcresForLandEnterprise`, `#terminateLandEnterprise`, `#advanceLandEnterpriseNight`, `#dealLandEnterpriseCycles` (`LandEnterpriseCycle` replay guard), `#landEnterpriseNavBucket`, `#landEnterpriseAlerts`, `#landEnterpriseStatusView`.
-- `src/farmbench/engine/scoring.ts#computeNav` / `#assembleNav` (NAV bucket excluded from `total`).
-- `src/farmbench/engine/events.ts:1234` (`advanceLandEnterpriseNight` Night caller).
-- `src/farmbench/engine/agronomy.ts#cropFullyCommittedForField`, `#croppingFractionForField`.
-- `src/farmbench/engine/zone-fanout.ts#rejectOversizedCroppingOrder` (dead gate — field never supplied by callers).
-- `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`.
-- `src/farmbench/tools/registry-work-order-planting.ts:678,942` (planting gates).
-
-## Finding summary
-
-| ID | Severity | Status |
-|---|---|---|
-| CE-01 | Critical | **Resolved** (cycle replay guard) |
-| CE-02 | High | **Resolved** (NAV bucket excluded from total) |
-| CE-06 | High | **Open** — partial-acre enrollment not removed from cropping |
-| CE-03 | Medium | **Open** — `paymentDueDay` published but never honoured |
-| CE-04 | Medium | **Open** — enrollment does not refuse a standing crop |
-| CE-07 | Low | **Open** — enrollment tool schema has no declared `required` args |
-| CE-05 | Not verifiable | Economics not evidenced (source-only) |
+- No `bun test`, full check chain, or live model provider was run.
+- No `src/`, tests, catalogs, configuration or `lat.md/` files were modified.
+- Armed-read reads: `lat.md/land-water.md`, `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/environmental-systems.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`, then current `src/` symbols starting at `TOOL_REGISTRY`.

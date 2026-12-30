@@ -1,40 +1,56 @@
-# Stage 7: Storm, flood and weather damage
+# 7. Storm, flood and weather damage
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+Verify `applyStructureWeatherDamage` caps storm damage at
+`MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` and flood exposure at
+`MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` for `STRUCTURE_DAMAGE_EVENT_IDS`, and that
+a damaged pump feeds the same condition and service gates rather than a
+parallel book.
+
+## Verdict
+
+**Partially functional.** Storm damage is capped at 40% and, once condition
+crosses the 20% threshold, the asset is stamped `failed` and feeds the same
+service gates (stock-water status, irrigation order gate, NAV). Two defects:
+flood exposure can reach 25% because of the runoff bonus (PUMP-08), and the
+event pass targets every infrastructure asset farm-wide (PUMP-08).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | damage applied by the events Night system; protection tool `protect_flood_assets` registered once |
-| Reachable | PASS | triggered hazard events with non-zero annual probability; `protect_flood_assets` admits infrastructure ids |
-| Executed | PASS | `events.ts` passes all infrastructure asset ids (including pump) to the damage authority |
-| Effective | PASS | pump condition falls by the capped percentage, feeds the same service/NAV gates; no parallel book |
-| Observable and recoverable | PASS | `STRUCTURE_STORM_DAMAGE` / `FLOOD_ASSET_DAMAGE` notices name ids and repair/protection tools; repair restores |
-| Settled and durable | PASS | condition and per-event stamps persisted; one NAV pricer; flood protection consumed once |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Storm cap 40% | pass | source-verified | `damagePct = round(min(MAX_STORM_STRUCTURE_DAMAGE_PCT, severity × 40))` (`infrastructure-assets.ts` 1495–1525) |
+| Storm event ids | pass | source-verified | `STRUCTURE_DAMAGE_EVENT_IDS = ['fire','hail','derecho','blizzard','winter_storm']` (`infrastructure-assets.ts` 121–127); `events.ts` also applies `STORM_DAMAGE_EVENT_IDS` (`storm`/`wind`) |
+| Once per event | pass | source-verified | `asset.lastStormDamageEventId === input.eventId` skips (`infrastructure-assets.ts` 1575); test F-02 pins it |
+| Flood cap 15% | **violated** | source-verified | `exposurePctFor` caps at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT` = 15 + 10 = 25 (`infrastructure-assets.ts` 1946–1961, 2050–2080) (PUMP-08) |
+| Flood once per event | pass | source-verified | `asset.lastFloodDamageEventId === eventId` skips; protection consumed (`2018–2065`) |
+| Failure promotion | pass | source-verified | `failedAssetStamp` stamps `failed` when `conditionPct <= STRUCTURE_FAILED_CONDITION_PCT` (20) (`1478–1493`) |
+| Shared condition gate | pass | source-verified | damage writes `conditionPct` on the same asset; stock water reads it immediately via `infrastructureKindFactor`; NAV prices the same field |
+| Field scoping | **fail** | source-verified | `events.ts` passes `assetIds = all assets` (`1174–1200`), bypassing `applyStructureWeatherDamage`'s field filter (`1527–1545`), so a storm anywhere hits every pump |
+| Pump-anchored weather | pass | source-verified | `applyStructureWeatherDamage` returns `damagedAssetIds`, emits `STRUCTURE_STORM_DAMAGE` notice naming `repair_infrastructure_asset` (1630–1640) |
 
 ## Complete trace
 
-- **Public tool / action + schema:** `protect_flood_assets` (`phase:'M/A/E'`, closed `inputSchema` with `assetId`, `payForSandbags`; alias `asset_id` expanded) in `src/farmbench/tools/registry/infrastructure.ts#...` (lines 842–952).
-- **Availability predicate:** requires a non-empty asset-id list; ids must be known machines/structures/infrastructure assets; a flood window or `payForSandbags: true` is required, else `NO_FLOOD` with `enablingArgs`.
-- **Handler:** validates ids against `state.extendedSystems.infrastructure.assets`, optionally posts `SANDBAGGING_COST_CENTS = 25,000c`, calls `protectAssetsFromFlood`, and echoes `protectedInfrastructureAssetIds`.
-- **Engine mutation:** `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (lines 1307–1447) caps storm damage at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, applies it to targeted/field-exposed assets when `assetIds` names them, records `stormDamagePct`, stamps `lastStormDamageEventId`, and promotes condition ≤20 to `failed` via `failedAssetStamp`; `#applyFloodAssetExposure` (lines 1742–1950) caps unprotected exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (+ bounded runoff bonus), stamps `lastFloodDamageEventId`, and re-derives service derates.
-- **Scheduler/Night caller:** `src/farmbench/engine/events.ts#...` (lines 1177–1202) builds `exposedInfrastructureAssetIds` from the inventory and calls `applyStructureWeatherDamage` for every event in `STORM_DAMAGE_EVENT_IDS ∪ STRUCTURE_DAMAGE_EVENT_IDS = ['fire','hail','derecho','blizzard','winter_storm']`; the Night tail (lines 1216–1222) calls `applyFloodAssetExposure` for an overdue flood incident.
-- **Persisted state and invariants:** `stormDamagePct`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `floodProtected*` on the asset; invariant hub validates the inventory.
-- **Observation/alert:** notices `STRUCTURE_STORM_DAMAGE` (with write-down and repair hint) and `FLOOD_ASSET_DAMAGE` (with `protect_flood_assets` hint); `get_structure_status`/`get_infrastructure_status` show condition and damage.
-- **Ledger/NAV settlement:** storm write-down is owned by the condition change priced once by `infrastructureAssetNavValueCents` (Stage 9); sandbagging posts a single flat ledger entry.
-- **Exact source symbols:** `applyStructureWeatherDamage`, `STRUCTURE_DAMAGE_EVENT_IDS`, `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `applyFloodAssetExposure`, `protectAssetsFromFlood`, `failedAssetStamp`.
-- **Evidence class:** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `protect_flood_assets` (protection), `repair_infrastructure_asset` (recovery) | source-verified |
+| Exact schema | `protect_flood_assets` admits `assetId`/`asset_id` and infrastructure ids; `events` fire automatically | source-verified |
+| Availability predicate | weather events automatic; protection priced (`SANDBAGGING_COST_CENTS` 25,000c) | source-verified |
+| Dispatcher | `events` tick system calls `applyStructureWeatherDamage` / `applyFloodAssetExposure` | source-verified |
+| Handler | event system (`events.ts` 1174–1228); `registry/infrastructure.ts#protect_flood_assets` (925–1030) | source-verified |
+| Engine mutation | `applyStructureWeatherDamage` (1495–1645), `applyFloodAssetExposure` (1946–2098), `protectAssetsFromFlood` (1871–1940) | source-verified |
+| Scheduler/Night caller | `events` tick on each phase; flood exposure only on `clock.phase === 'night'` (`events.ts` 1198–1228) | source-verified |
+| Persisted state & invariants | `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `floodProtected*`, `failed`; `assertInfrastructureState` validates | source-verified |
+| Observation/alert | `observation.infrastructure.assets` (`conditionPct`, `floodProtected`, `stormDamagePct`), asset watch `stormDamagePct`, `STRUCTURE_STORM_DAMAGE` notice | source-verified |
+| Ledger/NAV settlement | condition write-down prices through `infrastructureAssetNavValueCents`; no separate weather ledger | source-verified |
+| Exact source symbols | `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `STRUCTURE_DAMAGE_EVENT_IDS`, `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- A damaged pump reduces the same `conditionPct` read by `infrastructureKindFactor`, `waterSystemStatus`, `failedInfrastructureKinds` and the NAV pricer — there is no parallel damage book.
-- Flood protection is priced, horizon-bounded and echoed; an unknown asset id is rejected before any stamp or charge.
-- Per-event ids prevent double-charging the same storm/flood to one pump.
+- `hail` severity for a field-scoped asset is multiplied by the seeded
+  `hailSwathIntensity` when a `seed` is supplied (`1560–1575`), so hail is
+  partially field-local; other events use the global severity.
+- Because a pump is not needed for baseline service, weather damage to a pump is
+  pure loss with no offsetting benefit (PUMP-03).
 
-## Findings
-
-- No stage-specific finding. See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](../README.md).

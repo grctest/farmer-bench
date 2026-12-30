@@ -1,67 +1,205 @@
-# Findings and fixes — Night asset effects
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** Power- and service-gated Night effects and once-per-night wear are live end to end; no dead seam or double-charge was found. Six gaps remain: one Medium (a powered notice-only camera still wears for an effect that changes no state) and five Low (usability/auditability). All findings are source-verified with a live-caller chain; no fixed-seed dispatcher probe was run in this pass.
+Re-derived on 2026-12-29 from the current tree and fixed-seed `--seed 1`
+dispatcher probes for `prompts/extra-prompts/operations/15-night-asset-effects-farmer.md`.
 
-Severity counts: **Medium 1, Low 5** (High/Critical 0).
+Severity labels: **Medium** = a published guarantee is violated in normal play;
+**Low** = observability or consistency gap; **Info** = doc/code note.
 
-## F1 [Medium] Powered, notice-only security camera still wears for a no-state-change effect
+---
 
-- **Where:** `src/farmbench/engine/automation.ts#executeAutomationAsset` (`:244-260`) — `monitoredCamera = asset.kind === 'security_camera' && powerAvailable(state)`; `didWork` treats `AUTOMATION_SECURITY_MONITORED` as work when `monitoredCamera` is true, then calls `useAutomationAsset`. `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` (`:1024-1034`) returns the input state with only a note; `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_EFFECTS` (`:718-719`) labels it `notice_only`.
-- **Live caller chain:** `facade.ts#endPhase` → `tick.ts#runTick` → `systems.ts#createStandardSystems` → `scheduler/index.ts#createSchedulerSystem.run` (Night) → `automation.ts#runNightAutomations` → `executeAutomationAsset` → `useAutomationAsset` → `extendedSystems.automationAssets.assets[].conditionPct`.
-- **Why it matters:** a serviced, powered camera loses one condition point every night although its Night effect changes no state, so automation capital is punitive for that kind and the agent must service it purely because a note fired. The camera's real value is indirect (`automation-assets.ts#installedSecurityCameras` → `farm-security.ts#theftDeterrenceFactor` → `finance/transfers-night.ts#theftNight`), which does not require the nightly note.
-- **Fix:** in `executeAutomationAsset`, gate the wear call on `AUTOMATION_ASSET_EFFECTS[asset.kind] === 'night_effect'` (keep `didWork` for the execution log), or add `wearPerNight: 0` to the `security_camera`/`generator_auto_transfer` profiles and read it in `useAutomationAsset`. Leave `installedSecurityCameras` as the theft-deterrence authority.
+## F1 — Medium — Automatic-transfer generator wears twice per carried outage Night when bound to a rule
 
-## F2 [Low] `set_automation` silently overwrites a rule of the same kind
+**Finding.** A `generator_auto_transfer` bound to an enabled `security` rule is
+worn by two independent writers in the same Night tick:
 
-- **Where:** `src/farmbench/tools/registry/operations.ts#set_automation` (`:427-433`, `:544-545`) — `id = explicitId || 'AUTO-' + kind`, and an existing id is replaced with no warning.
-- **Live caller chain:** registered tool handler `set_automation` (M/A/E) → `state.automation.rules` → `automation.ts#runNightAutomations` → `boundAssetIdsForRules`/`assetForRule`.
-- **Why it matters:** an agent that sets two egg-collector or two irrigation rules without an explicit `ruleId` loses the first; only one asset/herd is served. `ruleId` is in the provider schema and the Night advisory asks for a "distinct ruleId", but the overwrite is silent at call time.
-- **Fix:** reject a replacement that changes `fieldId`/`herdId`/`assetId` with `RULE_ID_CONFLICT` and an `enablingTool: 'set_automation'` hint naming `ruleId`, or default the id from `kind + (fieldId|herdId|assetId)` so distinct bindings get distinct ids automatically.
+1. `executeAutomationAsset` (`src/farmbench/engine/automation.ts:228`) treats
+   `AUTOMATION_GENERATOR_READY` as `didWork` when `gridUp === false`
+   (`automation.ts:246–256`, the `carriedOutage` clause), so it calls
+   `useAutomationAsset` (`src/farmbench/engine/automation-assets.ts:268`) and
+   deducts one point.
+2. `advancePowerNight` (`src/farmbench/engine/power-system.ts:427`) calls
+   `wearGeneratorSwitch` (`power-system.ts:401`), which deducts a second point
+   for the same carried Night.
 
-## F3 [Low] Wear rate is a code constant, not a profile field
+**Evidence.**
+`probes/probe-05-generator-double-wear.seed1.ts` + `.out`: with `R-gen` bound
+to the generator and a 2-day outage, `conditionPct` goes `100 → 98 → 96` and
+fuel `200 → 199 → 198` over two carried Nights. The grid-up Night leaves
+`conditionPct` at 100. The existing unit test
+`tests/unit/engine/enh-power-continuity.test.ts` ("GAT-05") asserts the single
+`advancePowerNight` wear *without any rule*, so the double path is untested.
 
-- **Where:** `src/farmbench/engine/automation-assets.ts#useAutomationAsset` (`:259`) subtracts `1` unconditionally; `automation-profiles.ts#AutomationAssetProfile` has no `wearPerNight`.
-- **Live caller chain:** `automation.ts#executeAutomationAsset` → `useAutomationAsset` → persisted `conditionPct` → `automationServiceObservation` / `get_automation_status`.
-- **Why it matters:** no asset can declare a different wear rate or zero wear, so the "wear/maintenance cost" contract is only half in the catalogue; F1 cannot be fixed by data alone.
-- **Fix:** add `readonly wearPerNight: number` to `AutomationAssetProfile` (1 on all nine rows, 0 on the two notice-only kinds if adopting that policy) and subtract `AUTOMATION_ASSET_PROFILES[asset.kind].wearPerNight` in `useAutomationAsset` with a `?? 1` fallback for legacy state.
+**Fix.** Keep one writer. Either:
+- In `executeAutomationAsset` (`automation.ts:246–256`) remove the
+  `(note.code === 'AUTOMATION_GENERATOR_READY' && carriedOutage)` term so
+  `didWork` is false for the notice-only generator effect; wear is then owned
+  exclusively by `wearGeneratorSwitch` in `advancePowerNight`. Also drop the
+  now-unused `carriedOutage` local (`automation.ts:245–247`).
+- Or keep the effect-side wear and make `wearGeneratorSwitch` skip an asset
+  already worn in `state.extendedSystems.lastAutomationNight` for the current
+  day.
 
-## F4 [Low] `wornAssets` records attempts, not wear
+Add a regression test in `tests/unit/engine/enh-power-continuity.test.ts` that
+binds a `security` rule to the generator asset, crosses one carried outage
+Night through `runNightAutomations`, and asserts `conditionPct === 99`.
 
-- **Where:** `src/farmbench/engine/automation.ts#runNightAutomations` — `wornAssets.add(asset.id)` at `:577`, `:796`, `:838` happens after `executeAutomationAsset` even when `outcome.didWork` is false.
-- **Live caller chain:** `scheduler/index.ts#createSchedulerSystem.run` → `runNightAutomations` → `wornAssets` guard in both the rule loop and the bound-asset sweep.
-- **Why it matters:** a later rule cannot retry an asset that did no work that night although no wear was charged. Impact is bounded — `set_automation` already rejects a second enabled rule binding the same `assetId` (`:518-530`) and a retry would no-op on the same state — but the log semantics ("already executed tonight") are misleading.
-- **Fix:** add to `wornAssets` only when `didWork` (or wear was charged), and keep a separate `attemptedAssets` Set if no-op retries should still be suppressed.
+---
 
-## F5 [Low] Repeated power refusals per asset per Night
+## F2 — Medium — `set_automation` default rule id overwrites a same-kind rule, and three asset kinds share `overnight_work_continuation`
 
-- **Where:** `src/farmbench/engine/automation.ts#runNightAutomations` — non-irrigation rule branch (`:768-783`, id `POWER-UNAVAILABLE-RULE-<ruleId>`) and bound-asset sweep (`:820-834`, id `POWER-UNAVAILABLE-ASSET-<assetId>`) check power per rule/asset with no dedupe.
-- **Live caller chain:** `createSchedulerSystem.run` → `runNightAutomations` → `appendAutomationNotice` / `lastAutomationNight.executions`.
-- **Why it matters:** one bound asset under an outage is refused twice in the same Night (rule + sweep), producing two refusals in the evidence wall. Ids are unique so nothing crashes, but the agent sees duplicate work.
-- **Fix:** track `refusedAssets: Set<string>` alongside `wornAssets` and emit at most one `power_unavailable` record/notice per asset id per Night; keep `uniqueNoticeId` as the idempotency backstop.
+**Finding.** `set_automation`
+(`src/farmbench/tools/registry/operations.ts:466`) derives the rule id as
+`AUTO-${kind}` when `ruleId` is omitted (line 477). Three automation asset
+kinds share the `overnight_work_continuation` rule kind
+(`AUTOMATION_ASSET_PROFILES`: `auto_scraper`, `grain_dryer_controller`,
+`egg_collector`), so binding a second asset of that kind without an explicit
+`ruleId` replaces the first rule (`operations.ts:590–591`) instead of adding a
+second standing rule. The agent then sees one asset silently stop executing and
+records `no_enabled_rule` (`automation.ts:848–855`).
 
-## F6 [Low] No per-asset usage counter for the once-per-night guarantee
+**Evidence.** Source: `operations.ts:477`, `590–591`;
+`automation-profiles.ts:97–150` (`ruleKind:
+'overnight_work_continuation'` on three rows). This is the asset-facing form of
+the rule-overwrite finding already observed in the night-passes audit.
 
-- **Where:** `src/farmbench/engine/automation-assets.ts#AutomationAssetState` (`:36-50`) has `conditionPct` and `lastMaintenanceYearIndex` only; `automation.ts#AutomationExecution` (`:75-83`) has `applied`/`reason` but no wear charge; `lastAutomationNight` is published by `operations.ts#get_power_status` (`:1028-1029`) and `observe-views.ts#projectAutomationView` (`:2762-2774`).
-- **Live caller chain:** `runNightAutomations` → `lastAutomationNight` → `get_power_status`/observation → agent.
-- **Why it matters:** the agent cannot read "one effect, one wear charge last night" from settled state; it must diff condition across snapshots.
-- **Fix:** add `nightsUsed`, `lastWornDay`/`lastWornYearIndex` to `AutomationAssetState`, increment in `useAutomationAsset` with a per-night guard, add `wearCharged`/`conditionAfter` to `AutomationExecution`, and project all of them in `get_power_status` and `projectAutomationView`.
+**Fix.** Make the default id scope-aware, e.g.
+`AUTO-${kind}-${assetId || herdId || fieldId || 'default'}` in
+`operations.ts:477`, or refuse to overwrite when the existing rule at that id
+binds a different `assetId` (`VALIDATION_ERROR` with the existing rule id).
+Add a test in `tests/unit/automation-fixes-rules.test.ts` that sets two
+`overnight_work_continuation` rules for two assets and asserts both persist.
 
-## Verified working (source-verified)
+---
 
-- `power-system.ts#powerAvailable` (`:233-242`) gates every rule-bound asset before effect and wear, through both `runNightAutomations` branches; caller `scheduler/index.ts#createSchedulerSystem.run`.
-- `automation-assets.ts#assetForRule`/`#boundAssetIdsForRules` (`:345-394`) exclude condition-0 assets; caller `runNightAutomations`. Worn-out assets stop executing without double wear.
-- `automation.ts#runNightAutomations` writes each asset at most once per Night via `wornAssets`; caller is the Night-only scheduler branch.
-- `automation-assets.ts#serviceAutomationAsset` (`:499-549`) restores to 100 with one priced `equipment`/`cash` posting; caller `operations.ts#service_automation`.
-- `automation-assets.ts#AUTOMATION_ASSET_PROFILES` (re-exported from `automation-profiles.ts`) is the single authority for capital, load, labour, repair and effect class, with live consumers in `buyAutomationAsset`, `serviceAutomationAsset`, `chargeAutomationAnnualMaintenance`, `installedAutomationLoadKw` and `get_automation_status`.
-- `applyAutomationEffect` writes real settled state for seven of nine kinds; the two notice-only kinds have real indirect effects (theft deterrence; installed backup power).
-- All helpers the docs name for this lens have live callers (`applyAutomationEffect`, `useAutomationAsset`, `serviceAutomationAsset`, `powerAvailable`, `boundAssetIdsForRules`, `automationRuleAssets`, `automationServiceObservation`, `installedSecurityCameras`, `pausedAutomationAssetsForState`, `generatorReserveHoursForState`, `powerLoadSheddingPolicy`, `lastAutomationNight`). No published-but-uncalled helper was found in this slice.
-- `tools/registry/operations.ts` registers `buy_automation`, `sell_automation`, `service_automation`, `get_automation_status`, `set_automation`, `report_grid_outage`, `get_power_status`; `tools/registry/infrastructure.ts` registers `refuel_generator`. Phases: status/outage `'*'`, mutations M/A/E.
+## F3 — Low — Power is unmodelled by default and reported as available
 
-## Resolved since prior audit
+**Finding.** `powerAvailable`
+(`src/farmbench/engine/power-system.ts:268–271`) returns `true` when
+`state.extendedSystems.power` is `undefined`. A fresh seed-1 farm has no power
+state, so `get_power_status` returns `power: null, available: true`; the
+agent cannot tell a live grid from an unmodelled seam, and the "power gate" is
+inactive until a generator is bought or an outage is reported.
 
-The prior report in this folder is treated as a historical lead only. Comparing it to the current checkout:
+**Evidence.** `probes/probe-03-power-outage.seed1.out` (fresh farm: `power:
+null, available: true`); `power-system.ts:268–277`. The behaviour is documented
+as an optional additive seam (`power-system.ts:1–6`), so this is an
+observability gap rather than a rule violation.
 
-- **Partially resolved — prior F1 (notice-only assets wear for doing nothing).** The current `automation.ts#executeAutomationAsset` has a `NO_OP_EFFECT_CODES` set and a `carriedOutage`/`monitoredCamera` refinement that the prior report did not describe. An off-outage `generator_auto_transfer` no longer wears, and idle `night_effect` assets (no feed, no pivot, warm-night heater, no storage headroom, unaffordable dryer) no longer wear. The powered security camera still wears (F1 above), so the prior finding is narrowed, not closed.
-- **Unchanged — prior F2/F3/F4/F5.** No `wearPerNight` profile field, `useAutomationAsset` still subtracts 1, `wornAssets` still records attempts, power refusals are still per rule, and there is still no `nightsUsed`/`lastWornDay` counter (now F3/F4/F5/F6). No fix for these was present in this checkout.
-- **No regression observed** in the power/service gates, once-per-Night call, or tool registration; the suspected seam "unpowered or under-serviced assets still apply their effect / wear is charged twice per night" was **not** reproduced statically.
-- **Runtime note:** the prior report also lacked a runtime probe, and this pass was explicitly forbidden from running tests or a fixed-seed dispatcher/script probe. Runtime behaviour was not re-probed.
+**Fix.** In `get_power_status`
+(`src/farmbench/tools/registry/operations.ts:1045`) add an explicit
+`powerModelled: power !== undefined` (and `powerSource: 'grid' | 'generator' |
+'unmodelled'`) or a note when `power === null`. Optionally initialise
+`gridUp: true` at run start so the gate is always modelled. No change to
+`powerAvailable` itself.
+
+---
+
+## F4 — Low — `get_automation_status` omits the Night-pass log and has no explicit wear marker
+
+**Finding.** The status tool returns rules, assets, condition, service state,
+labour and load, but not `lastAutomationNight`. The Night log is only in
+`get_power_status.lastNightExecutions`
+(`operations.ts:1097`) and `observation.infrastructure.automation.lastNight`
+(`observe-views.ts:3960`). Each execution records `{ruleId, kind, applied,
+reason}` with no wear count, so "exactly one wear charge" is only inferable by
+diffing `conditionPct` across reads.
+
+**Evidence.** `probes/probe-02-buy-bind-night.seed1.out` (status keys omit
+`lastNight`; condition diff is the only wear proof); `operations.ts:940–990`.
+
+**Fix.** Add `lastNight: state.extendedSystems?.lastAutomationNight ?? null`
+and `woreThisNight` (or the asset id in a `wear` field appended by
+`executeAutomationAsset` and `wearGeneratorSwitch`) to `get_automation_status`.
+`projectAutomationView` already builds the shape (`observe-views.ts:3939`).
+
+---
+
+## F5 — Low — Wear rate is hard-coded, not a profile field
+
+**Finding.** The prompt asks whether live profiles govern "effect and wear
+rates". `AUTOMATION_ASSET_PROFILES` carries capital, annual maintenance, kW,
+labour and rule kind, but no wear rate. Both wear writers hard-code `-1`
+(`automation-assets.ts:280`, `power-system.ts:410`). A profile edit cannot
+change wear, and the rate is only documented in prose
+(`lat.md/scheduler.md#Capital automation`).
+
+**Evidence.** `probes/probe-02-buy-bind-night.seed1.out` (100 → 99 per Night);
+`automation-profiles.ts:22–50` (no wear field).
+
+**Fix.** Add `wearPerNight: number` to `AutomationAssetProfile` (default 1 for
+all nine rows) and read it in `useAutomationAsset` and `wearGeneratorSwitch`.
+
+---
+
+## F6 — Info — Doc/code mismatches around the automation anchors
+
+**Finding.**
+
+- The prompt cites `automation-assets.ts#AUTOMATION_ASSET_PROFILES`; the live
+  definition is `automation-profiles.ts:58` and `automation-assets.ts:31–37`
+  re-exports it. No dead symbol, but readers looking at the prompt anchor see
+  only the re-export.
+- `lat.md/scheduler.md#Standing night automations` says rules apply "after the
+  scheduler pass"; `createSchedulerSystem` (`scheduler/index.ts:2324–2332`)
+  calls `runNightAutomations` at the start of the Night pass, before carry-over
+  cleanup and dispatch.
+
+**Fix.** Update the lat.md wording to "at the start of the Night scheduler
+pass, before carry-over and dispatch", and point the automation-profile
+references at `automation-profiles.ts#AUTOMATION_ASSET_PROFILES`.
+
+---
+
+## F7 — Info — Duplicate refusal rows in the Night log
+
+**Finding.** When power is unavailable, every rule records
+`power_unavailable`, then the post-rule asset loop records the same asset
+again (`asset:<id> power_unavailable`). When an asset is worn out, the rule
+records `no_execution_seam` and the asset loop records `no_enabled_rule`
+(`probes/probe-04-wear-service.seed1.out`,
+`probes/probe-03-power-outage.seed1.out`). The log is correct but noisy and the
+reason strings differ for the same cause.
+
+**Fix.** In `runNightAutomations`'s asset loop
+(`automation.ts:843–877`), skip assets already mentioned by a rule execution
+this Night (track `loggedAssetIds` alongside `wornAssets`), or reuse the same
+reason code (`power_unavailable` / `no_execution_seam`) in both loops.
+
+---
+
+## F8 — Info — Five stale unit tests in the current tree (no source edited this pass)
+
+**Finding.** Running the existing automation unit suite on 2026-12-29 yields
+23 pass / 5 fail:
+
+- `tests/unit/engine/costed-automation.test.ts` (4 tests): the fixture calls
+  `buyAutomationAsset(base, 'auto_feeder', undefined, ...)`, which the current
+  code refuses because `auto_feeder` now requires a non-empty `linkedId`
+  (`automation-assets.ts:160–162`).
+- `tests/unit/engine/enh-power-continuity.test.ts` ("an outage pauses exactly
+  the power-gated automation"): expects paused entries without `reason`,
+  while `pausedAutomationAssetsForState` returns
+  `{assetId, kind, loadKw, reason: 'power_unavailable'}`.
+
+**Fix.** Update the fixtures: pass a herd id for `auto_feeder` and match the
+published `PausedAutomationAsset` shape. Add the F1 regression test at the same
+time.
+
+---
+
+## Verified non-findings (the prompt's suspected seam)
+
+- **Unpowered assets still applying the effect:** **no**. `probe-03` shows both
+  the rule and asset loops return `applied: false, reason: 'power_unavailable'`
+  and condition/feed unchanged while the grid is down.
+- **Under-serviced assets still applying the effect:** **no**. Only
+  `conditionPct > 0` assets are returned by `assetForRule`; `probe-04` shows 0%
+  stops the effect until `service_automation`.
+- **Wear charged twice per Night:** **only** the generator path (F1); every
+  other asset kind is single-charged once per Night (`probe-02`, 30-day walk in
+  `probe-07-multiday`, boundary probe in `probe-08-year-boundary`).
+- **Published helper with no caller:** **none**. Every helper named by the
+  prompt and the three lat.md sections has a live caller (see
+  `verification.md`).
+

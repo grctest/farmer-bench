@@ -1,40 +1,56 @@
-# Stage 9 — Profit, invariants and repeatability
+# Stage 09 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable** (economics not runtime-probed); technical support partially functional (PH-A3 Medium, PH-A4 Medium). All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
 
-## Evidence matrix
+**Technical: partially verified. Economic: negative for the four audited lines.** The accounting and state invariants are internally consistent and survive Night ticks and the processing window. Source unit arithmetic shows that no published field/produce crop can earn the packhouse premium back from the published labour and energy rates. No fixed-seed run was executed, so no runtime profitability or second-season persistence claim is made.
 
-| Gate | Status | Evidence / exact symbol | Class |
-|---|---|---|---|
-| NAV — line structure counted once | Pass | `buildPostharvestLine` appends structure `:419-429`; `scoring.ts#collectRawSums` structures bucket `:790-796`, `#structureNavBasisCents` `:431-437`, `#computeNav` `:1032` | source-verified |
-| NAV — graded lots counted once | Pass | `scoring.ts#collectRawSums` sums `lot.valueCents` `:771-775` | source-verified |
-| Invariants survive the tick | Pass | `tick.ts#runTick` calls `assertStateInvariants(current)` `:117`; `invariants-extra.ts:149-169` bounds lines (≤8), day keys (≤3), condition | source-verified |
-| Shelf life & cash survive the tick | Pass | `advancePostharvestNight` posts cash-neutral write-down; `postLedgerEntry` recomputes cash from ledger `:709-712,858-861` | source-verified |
-| Ledger posts once | Pass | disposal uses `postOnceKeyedLedgerEntry` `:824-850`; process/build use single `postLedgerEntry`; guards precede posts | source-verified |
-| Engineering economics line-specific¢ | Pass (static) | capital `:50-100`, labour `labourMinutesPerKg * consumedKg * 30` `:594-598` (no `/60`), energy `:599`, trim `:604`, premium `:617-626` | source-verified |
-| Income timing / spoilage reversal | **Partial** | premium credited to `other_income` at processing `:684-697`; 0.6 write-down reverses only part (**PH-A3**) | source-verified |
-| Repeat second season | Present (static) / not proven | lines persist in `extendedSystems.postharvest`; `processedKg` pruned to 3 keys; no runtime replay | source-verified |
-| 365-day technical run / economics | **Not verifiable** | no dispatcher probe authorized or executed | — |
-| Design intent / scoring | Pass | `lat.md/scoring.md`, `lat.md/finance-night.md` | committed-artifact |
+## Reconciliation model (source-verified)
 
-## Complete trace
+For one processed kilogram of raw lot value `v` (cents/kg), line profile `(labourMinutesPerKg, energyCentsPerKg, valuePremiumPct, trimLossPct)`:
 
-- **Public tool / action & exact schema:** inputs to the year loop are `build_postharvest_line` `[action,kind,lineKind]`, `process_harvest_lot` `[action,lineId,lotId]`, `sell_direct`/`sell_product`, `dispose_expired_finished_good` `[action,lotId,lot_id]`, `get_postharvest_status` `[action]`; `end_phase`/`end_day` advance the clock.
-- **Registration & availability predicate:** as stages 2–8; all four line kinds admitted in `field_work` M/A/E; sale tools in `markets`.
-- **Handler:** each call mutates state immutably and recomputes `finance.cashCents` from `accountBalanceCents(ledger,'cash')`; `postharvest.ts:408-440,700-731,779-794,853-863`.
-- **Engine mutation:** capital debit `equipment`/credit `cash`; processing labor/utilities debit + cash credit + premium `inventory`/`other_income`; Night `losses`/`inventory` haircut; disposal once-keyed `losses`/`inventory`/`cash`.
-- **Scheduler/Night caller:** `labor-system.ts#runNightDomainPasses:533-535` runs processing, flower and postharvest Night passes in canonical order each Night; `tick.ts#runTick:117` then asserts invariants.
-- **Persisted state & invariants:** `extendedSystems.postharvest.lines`/`processedKg`; graded lot stamps; `structures[]`; `invariants-extra.ts:149-169`; `assertHistoryAndGradedLots` for dated lots (`lat.md/invariants.md` `[committed-artifact]`).
-- **Observation / alert:** status, observation view, postharvestAlerts (stage 7) disclose the state an agent would use to plan a second cycle.
-- **Ledger / NAV settlement:** `computeNav` (`scoring.ts:1032`) = book NAV buckets including `inventory` (sum of lot `valueCents`) and `structures` (resale basis). The line's capital appears once as a structure; its output appears once as graded-lot inventory. Income timing is PH-A3.
-- **Exact source symbol:** `scoring.ts#collectRawSums`, `#structureNavBasisCents`, `#computeNav`; `tick.ts#runTick`; `invariants-extra.ts` postharvest bounds; `postharvest.ts#processHarvestLot`, `#advancePostharvestNight`, `#buildPostharvestLine`.
-- **Evidence class:** source-verified (design intent committed-artifact); no runtime-probed claims.
+- incremental inventory revaluation = `v × (1 − trimLossPct) × (1 + valuePremiumPct/100) − v`
+- cash cost = `labourMinutesPerKg × 30 + energyCentsPerKg` (cents/kg)
+- net economic change before sale = revaluation − cash cost
 
-## Technical support vs economics (reported separately, as required)
+The sale side of `sell_direct` prices the graded lot at `max(channelPrice, lot.valueCents / lot.quantity)` (`market-channels.ts:1322`, `value-added-processing.ts:467-480`), so the processed value is bookable at the direct outlet. The spot/elevator paths cap at `min(book, market quote)` instead (F-02). Capital is a separate structure asset (`resaleValueCents = capitalCents`), NAV-neutral at build and written down by structure wear.
 
-- **Technical support:** the static wiring supports a 365-day loop — build a line, process lots within daily capacity, age/sell/dispose graded stock, observe state, and survive tick invariants. Caveats: PH-A1 (guard codes → harness faults), PH-A2 (no decommission tool), PH-A3 (income timing), PH-A4 (dead condition). No harness crash or money-mint path was found in the postharvest engine itself.
-- **Economics:** **not established.** No seed-1/standard/default/365-day dispatcher run was executed (not authorized). Source arithmetic alone shows the cost/price inputs are engine-controlled and line-specific, but it does not establish that any of the four produce lines is profitable over a season. The prior folder's configuration-specific claim ("wash_pack posts an 18% premium at 0.8 min/kg on 1,200,000c capital") is `[historical]` dated evidence, not a current runtime result; PH-A3 independently shows premium income is recognised before sale.
+### Source-derived net per kg, before capital payback
 
-## Repeatability note
+| Crop (catalog base) | Value c/kg | wash_pack | hydro_cooler | forced_air_cooler | grader_sizer |
+|---|---:|---:|---:|---:|---:|
+| corn 460c/bu (56 lb) | 18.11 | -22.38 | -9.03 | -8.89 | -9.90 |
+| potato 1200c/cwt | 26.46 | -21.17 | -8.12 | -8.15 | -8.47 |
+| pumpkin 4c/lb | 8.82 | -23.72 | -10.04 | -9.72 | -11.49 |
+| sunflower 25c/lb | 55.12 | -17.03 | -5.00 | -5.59 | -3.56 |
+| cut_flowers 650c/bunch (0.8 lb) | 1791.26 | +234.02 | +183.89 | +148.92 | +293.66 |
+| sunflower_flowers 900c/bunch (1.2 lb) | 1653.47 | +214.09 | +168.90 | +136.66 | +270.07 |
 
-Statically, lines and stock persist across year boundaries (`installedYearIndex` stored, `processedKg` pruned rather than cleared, graded lots remain in inventory until sold/disposed), so a second-season path exists in state. Whether a second 365-day cycle actually reaches terminal state without harness faults was **not** re-probed; PH-A1 is a plausible harness-fault source on that path.
+All four audited lines are loss-making on every published non-ornamental crop. The only positive combinations are ornamental flower lots run through the four produce lines. The dedicated `flower_grading` line (`labourMinutesPerKg: 12`, `valuePremiumPct: 15`) loses 93.31 c/kg on `cut_flowers` and 113.98 c/kg on `sunflower_flowers` under the same arithmetic.
+
+This is an economic calibration result, not a seed-specific sample. It does not prove runtime outcomes; it proves that the published price/premium and labour/energy profiles cannot produce a positive margin on any published field/produce crop. Under the prompt's rule, neither generic reference profitability nor one seed establishes entity profitability; this result is a source-derived structural loss.
+
+## Invariants and durability matrix
+
+| Check | Evidence | Class |
+|---|---|---|
+| Line record set bounded | `MAX_POSTHARVEST_LINES = 8` enforced in `buildPostharvestLine` (`postharvest.ts:385`) and `state/invariants-extra.ts:170` | source-verified |
+| Processed-mass keys bounded | `pruneProcessedDays` keeps at most 3 keys inside a 7-day window (`postharvest.ts:306-337`); invariant rejects >3 keys (`state/invariants-extra.ts:173-179`) | source-verified |
+| Graded stamps valid and ids unique | `assertHistoryAndGradedLots` (`state/invariants-extra.ts:2619-2710`) | source-verified |
+| One structure id per line | Invariant rejects duplicate structure ids (`state/invariants.ts:889`); currently violated by the decommission/rebuild path (F-01) | source-verified |
+| NAV counts the line once | `structures` bucket sums `structureNavBasisCents` once (`scoring.ts:884-895`); the `postharvest.lines` list is not separately valued | source-verified |
+| Ledger is cash-neutral for sell-down | `advancePostharvestNight` posts equal `losses` debit and `inventory` credit (`postharvest.ts:773-795`); processing posts `labor`/`utilities`/`cash` plus premium revaluation (`:690-719`) | source-verified |
+| Persistence across ticks/phases | Lines/structure live in persisted `extendedSystems.postharvest` + `structures`; no year-end reset writes those fields; `runTick` validates after every tick (`tick.ts:128-140`) | source-verified |
+| Second-season repeatability | No code clears `postharvest` at a year boundary; a second year's build reuses the same persisted state. However a same-year decommission → rebuild is blocked by F-01. | source-verified |
+
+## Fixed-seed run status
+
+- Seed / ruleset / opening scenario / horizon recorded in [README.md](README.md): `postharvest-audit-06`, `realism_v1`, `farm-year-1y`, 730 days.
+- **Not executed.** No dispatcher probe was authorised and no runtime-probed claim is made.
+- Technical support and economic results are reported separately above.
+
+## Findings attached to this stage
+
+- **F-03 (High):** every published field/produce crop loses money through all four audited lines because the line premium (10-22%) is applied to a low-value crop base while labour is priced at 30 c/min plus energy. Fix: calibrate `POSTHARVEST_LINES` premium/labour/energy against the published crop value bands (or add a high-value produce crop band), and add a positive regression that at least one target crop clears cash cost and a negative that an uncalibrated crop is not advertised as profitable.
+- **F-04 (Medium):** the dedicated `flower_grading` line is loss-making on both flower crops, while the four produce lines are profitable on those crops because no inverse kind guard exists. Fix: restrict produce lines to non-flower lots or recalibrate `flower_grading`; regression must reject a flower lot on a produce line (or prove a positive margin on the dedicated line) and reject a produce lot on `flower_grading`.
+- **F-01 (High):** repeat-cycle recovery (decommission then rebuild) is broken by the retained structure id collision (stage 02).
+

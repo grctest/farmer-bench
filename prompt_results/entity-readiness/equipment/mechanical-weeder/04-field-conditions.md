@@ -1,35 +1,37 @@
-# Stage 4 — Best and worst field conditions (trafficability, mud, frost, wear, rate)
+# 4. Best and worst field conditions
 
-**Stage verdict: Fully functional.** **Evidence class: source-verified.** No runtime probe was performed.
+## Scope anchor
 
-**Run frame:** seed `'MW-AUDIT-7'`, `standard`, default opening, 365-day horizon. Runtime not re-probed.
+Best ground is trafficable, weed-emerging, dry enough to kill rather than
+transplant weeds; worst is mud, frost, crusted/compacted seedbed, and a pass
+forced through a trafficability gate. `weatherWearMultiplier` applies ×2.5 mud,
+×1.6 frozen, ×1.5 forced; cold-season wearFactor 4 vs 0.5 in season;
+`machineGrounded` and `machineWorkRateFactor` use persisted condition;
+`isTrafficable`/`soilTrafficabilityReason` and weed pressure reach
+`buildObservation` before committing.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (file / symbol / literal) | Class |
+| Gate | Source symbol / file | Current source behavior | Class |
 |---|---|---|---|
-| Mud ×2.5 / frozen ×1.6 / forced ×1.5 | Pass | `weatherWearMultiplier` (`engine/machinery.ts#weatherWearMultiplier` lines 179–202): `MUD_WEAR_MULTIPLIER = 2.5`, `FROZEN_WEAR_MULTIPLIER = 1.6`, `FORCED_WORK_WEAR_MULTIPLIER = 1.5`, combined multiplicatively | source-verified |
-| Cold-season wearFactor 4 vs 0.5 in season | Pass | `COLD_WEAR_MULTIPLIER = 4` (line 167) used live as `(freezing ? 4 : 0.5)` in `machinery-system.ts` lines 438–439 | source-verified |
-| `machineWorkRateFactor`: 1 ≥70, 0.8–0.9 at 40–69, 0 <40 | Pass | `engine/machinery.ts#machineWorkRateFactor` lines 375–382; `GROUNDED_CONDITION = 40` (line 651); `machineGrounded` line 722 | source-verified |
-| Persisted condition drives rate/grounding | Pass | `applyMachineWear` writes condition through `withRecomputedResale`; rate/ground helpers read `machine.condition` | source-verified |
-| Trafficability + weed pressure reach observation before commit | Pass | `engine/observe.ts#FieldObservation` carries `trafficabilityReason`, `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl` (lines 1169–1179); `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `observe-alerts.ts#fieldDecisionProjection` | source-verified |
-| Non-trafficable ground refused | Pass | `workWindowGateForOrder(..., isTrafficable(field.soil) || trafficOverride)` returns coded refusal with enabling tool (`tools/registry-work-orders.ts` lines 1058–1074); trafficOverride continues with priced mud wear/fuel (`machinery-system.ts#workWeatherContext`) | source-verified |
-| Best ground is weed-emerging + dry enough to kill | Pass | `weedToolDecision` small/medium stage efficacy (`application-constraints.ts#weedToolDecision` lines 912–960); `mechanicalSeedbankAfter` reduces seedbank on success and raises it on failed passes (lines 1072–1084) — cultivation kills rather than transplants only when allowed | source-verified |
+| Soil trafficability | `engine/soil.ts#soilTrafficabilityReason` (line 466), `#isTrafficable` (line 684) | Maps soil water/WFPS/temperature to `trafficable` / field-capacity / saturated / frozen. Used by activation window gate (`registry-work-orders.ts` 1100), scheduler pauses (`scheduler/index.ts` 986, 1264, 1834, 1912) when `!field.trafficable && !trafficOverride`, and `workWeatherContext` (`machinery-system.ts` 200-207). | source-verified |
+| Forced pass | `trafficOverride` flag on the order / effectData | When supplied, bypasses the trafficability pause/refusal; `weatherWearMultiplier` adds ×1.5 and `terrainFuelUplift` adds 0.10. Refusal/pause without it is non-destructive. | source-verified |
+| Weather wear | `machinery.ts#weatherWearMultiplier` (line 166) | `waterFraction ≥ 0.85` → ×2.5; else `freezing` or temp < 2 °C → ×1.6; `trafficOverride` multiplies ×1.5 on top. Mud precedence over frozen is documented only by code (see F-04). | source-verified |
+| Cold-season wear | `machinery-system.ts` wearFactor (lines 488-492) | `(freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5) × (1 + fuelQuality) × (1 + fouling)`. Applied via `applyMachineWear`. | source-verified |
+| Condition rate/grounding | `machinery.ts#machineWorkRateFactor` (line 362), `#machineGrounded` (line 767, `GROUNDED_CONDITION = 40`) | 1.0 at condition ≥70; 0.8–0.9 in 40–69; 0 below 40; grounded at <40. `createMachinerySystem` pauses an active order when a machine crosses the threshold mid-job (`grounded` set, notice `MACHINE_GROUNDED`). | source-verified |
+| Weather/weeding quality | `engine/application-constraints.ts#weedPassTimingOutcome` (line 1065) | Late canopy (`flowering`/`grain_fill`/`mature`) cuts efficacy (0.75), low skill (<0.5) cuts (0.85/0.6), tight rows (<0.3 m) add injury; injury is bounded 0.15 and persisted as `sprayDamage`. | source-verified |
+| Observation before commit | `engine/observe-views.ts` `trafficabilityReason` (5429), `workWearMultiplier`/`terrainFuelUpliftPct` (5438-5447), `weedRisk` (5470-5519), `weedStage`/`weedPressure`/`weedControl` (5564-5590) | Trafficability and wear/fuel multipliers plus a `weedRisk` block are always published. **Gap F-01**: the stage/pressure/next-tool block is skipped when the opening field has no persisted `weedSeedbank`. | source-verified |
+| Frost pause | `machinery-system.ts` frozen-pause loop (lines 285-315) | A field whose `soilTrafficabilityReason === 'frozen'` pauses the active order unless `trafficOverride`; notice `FROZEN_GROUND`. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + exact schema.** `get_observation` / `get_field_status` (phase `*`, read-only) publish the condition block; `create_work_order` accepts `trafficOverride` echo; `manage_work_windows` (`enable`/`read`) exposes the cached window.
-- **Registration/availability predicate.** Read tools available in all phases (`isToolAvailableInPhase`); `create_work_order` gated by phase `M/A/E`.
-- **Handler.** `workWeatherContext` (`machinery-system.ts` line 159) derives `waterFraction`, `temperatureC`, `trafficabilityReason`, `freezing`, `trafficOverride` from persisted soil + weather; `weatherWearMultiplier` and `terrainFuelUplift` consume it.
-- **Engine mutation.** `applyMachineWear` stamps condition, `mudWorkHours`, `weatherWearDeltaPct` via `withRecomputedResale` (`machinery.ts` lines 265–295); frozen-after-order orders are paused rather than worn harder (`machinery-system.ts` lines 275–304, 335–343).
-- **Scheduler/Night caller.** `createMachinerySystem` wear pass runs every tick; Night freeze/lay-up/cold passes at lines 672–683.
-- **Persisted state & invariants.** Field `soil` (waterMm, temperatureC, compaction), `field.weedSeedbank`; machine `condition`, `mudWorkHours`, `layUp*`. `assertFieldChemicalState` bounds weedSeedbank 0..1 (`state/invariants.ts`); `assertStateInvariants` on every tick.
-- **Observation/alert.** `TRAFFICABILITY` / `WORK_WINDOW_CLOSED` with enabling tool (`work-windows.ts#workWindowGate`); `WEED_PRESSURE_BELOW_THRESHOLD` on clean fields; cold-exposure and low-reserve notices.
-- **Ledger/NAV settlement.** Mud/frozen/forced wear changes condition → `withRecomputedResale` recomputes resale → NAV bucket; no separate cash line for weather itself; extra fuel posts through work-order fuel (`scheduler/index.ts#postWorkOrderCosts`).
-- **Exact source symbols.** `machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#machineWorkRateFactor`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#COLD_WEAR_MULTIPLIER`; `machinery-system.ts#workWeatherContext`, `#createMachinerySystem`; `soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `observe.ts#FieldObservation`; `application-constraints.ts#weedToolDecision`, `#mechanicalSeedbankAfter`.
+`buildObservation` → `fields[].trafficabilityReason`, `workWearMultiplier`,
+`terrainFuelUpliftPct`, `weedRisk`. Agent calls `start_work_order` →
+`workWindowGateForOrder` (needs `isTrafficable(soil) || trafficOverride`) →
+order. During work, `createMachinerySystem` computes `workWeatherContext`,
+`weatherWearMultiplier`, `applyMachineWear`, and pauses when frozen/grounded.
 
-## Findings for this stage
+## Verdict
 
-None. All weather/condition gates are live callers over persisted state.
-
-Back to [index](README.md).
+**Partially functional (source-verified)**: the physics/gates are present; the
+weed decision inputs are only fully published once a seedbank exists (F-01).

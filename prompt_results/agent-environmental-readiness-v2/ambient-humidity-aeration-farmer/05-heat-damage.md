@@ -1,43 +1,71 @@
-# Stage 5 — Heat damage
+# Heat damage
 
-Question: does over-drying dock grade at settlement?
+## Scope
 
-## What works
+`heatDamageShare`; does over-drying dock grade at settlement?
 
-- **source-verified** `heatDamageShare` returns 0 at or below `MAX_DRYING_AIR_TEMP_C` (60) and scales
-  `(temp − 60)/40 × wetness × hours × 0.05`, capped at 1 (`drying.ts:1935-1949`).
-  `maxDryingAirTempCForCrop` returns the 35 C dry-bean ceiling and 60 C otherwise
-  (`drying.ts:1908-1912`), and `cropHeatDamageShare` prices against that per-crop ceiling
-  (`:1956-1977`).
-- **source-verified** `effectiveDryingAirTempC(stateDryer)` reads `state.dryer.airTemperatureC`,
-  clamps 0..120, and falls back to 60 when absent (`drying.ts:1920-1928`). `dry_batch` reports
-  `dryingTempSource: 'persisted_dryer_state'` and computes `heatShare` from the plan
-  (`storage.ts:1256-1271`, `:1465-1469`).
-- **source-verified** a positive heat share docks both value and grade (`heat_damaged`) with an
-  idempotency stamp (`storage.ts:1344-1359`, `:1637-1652`; `drying.ts:1979-1999`;
-  `grade-discounts.ts:52-53`), and the Night controller applies the same bean haircut through
-  `settleNightDriedLot` (`automation-effects.ts:942-947`).
+## Evidence
 
-## Gaps
+- `source-verified`
+- `runtime-probed` (`probes/probe-drying-fuel.seed1.ts`, `probes/probe-settlement.seed1.ts`)
 
-- **source-verified (High, AHA-01)** no code writes `state.dryer.airTemperatureC`. The previous
-  report's stronger claim that heat dockage is "always 0" is only true for the 60 C crops: for dry
-  beans the 60 C fallback is above the 35 C bean ceiling, so `cropHeatDamageShare` returns a
-  positive share on every bean batch. A 5,000 bu bean lot at 18% moisture dried to 13% over the 10 h
-  window prices `0.625 × 0.8 × 10 × 0.05 = 0.25` (a 25% value dock) and is stamped
-  `heat_damaged`, with no `set_drying_temp` action to reduce the temperature. The 35 C ceiling is
-  a priced threshold, never an enforced cap.
-- **source-verified (Low, AHA-01)** the field's valid band differs by reader: persisted invariant
-  -50..150 (`invariants-extra.ts:1248-1251`) versus the effective clamp 0..120
-  (`drying.ts:1920-1928`).
-- **source-verified (Low, AHA-01)** the Night dryer note reports bushels and fuel but not the
-  heat share or the applicable ceiling (`automation-effects.ts:992-997`), so an automated bean
-  batch docks silently.
+## What works (in the engine)
 
-## Fix
+- `heatDamageShare` (`src/farmbench/engine/drying.ts:2083`) returns 0 at or below
+  `MAX_DRYING_AIR_TEMP_C = 60` (`src/farmbench/engine/drying.ts:1976`) and grows above it:
+  75 °C → 0.135, 90 °C → 0.27 for 22 % grain over 6 h.
+- `cropHeatDamageShare` (`src/farmbench/engine/drying.ts:2104`) uses the crop ceiling:
+  dry beans use `DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35` (45 °C at 22 % over 6 h → 0.09).
+- `planDryerBatch` (`src/farmbench/engine/drying.ts:1182`) prices a planned heat share, and
+  `dryBatch` (`src/farmbench/tools/registry/storage.ts:1335-1355`) applies it
+  idempotently via `dryingHeatDamageApplies`; a damaged lot is stamped
+  `heatDamageApplied` and graded `heat_damaged`
+  (`src/farmbench/engine/drying.ts:2089-2101`).
+- Settlement honours a heat-damaged grade: the probe sold a 1,000-bu `heat_damaged` corn
+  lot at 15 % for **321,195 c** against **435,907 c** for the same lot at `grade_2`
+  — a 114,712 c (26.3 %) dock (see [06-settlement.md](06-settlement.md)).
 
-- Add a setpoint writer (`manage_storage action=set_drying_temp`) validated against
-  `maxDryingAirTempCForCrop(lot.productId)`; default the persisted dryer temperature to the crop
-  ceiling rather than the generic 60; refuse or clearly warn above it.
-- Publish `heatDamageShare`/`maxDryingAirTempC` in the Night dryer note, and align the invariant
-  band with the effective clamp.
+## What is broken: heat damage is unreachable through the public tool surface
+
+This is the single dead mechanic in the lens (finding 1, **High**).
+
+1. `effectiveDryingAirTempC` (`src/farmbench/engine/drying.ts:2003`) returns the crop's
+   ceiling whenever the persisted dryer has no numeric `airTemperatureC`. Probe on a fresh
+   state: `effectiveDryingAirTempC(undefined, 'corn') === 60`, `dry_bean === 35`.
+2. The only writer, `setDryingAirTempC` (`src/farmbench/engine/drying.ts:2034`), clamps the
+   request to `maxDryingAirTempCForCrop(cropId)` — `Math.min(maxDryingAirTempC, requested)`.
+   Probe: `manage_storage action=set_drying_temp temperatureC=90` for corn returns
+   `airTemperatureC: 60, capped: true`, and persists 60.
+3. `manage_storage action=dry` ignores any caller `dryingTempC` (echoed in `ignoredArgs`) and reads only
+   the persisted/default value.
+4. Therefore a real play-through never produces `dryingTempC > ceiling`, so
+   `heatDamageShare` is always 0 (probe: corn 90 °C request → `heatDamageShare: 0`;
+   dry bean 90 °C request → applied 35 °C, `heatDamageShare: 0`, grade stays `grade_2`).
+
+Net: the over-drying / heat-dock trade-off cannot occur for an agent, even though the
+number, the grade mutation and the settlement dock are all live in the engine. The
+"current implementation notes" caveat that "nothing writes `dryer.airTemperatureC`" is
+slightly stale in wording: `setDryingAirTempC` does write it, but it clamps at the ceiling,
+so the outcome is the same.
+
+## What is also mis-described
+
+- The `heatDamageShare` ceiling is the *generic* 60 °C ceiling, whereas `dryBatch` uses
+  `cropHeatDamageShare` for the 35 °C dry-bean ceiling. A persisted setpoint can never
+  exceed either, so this discrepancy is not reachable today, but it means a future
+  over-ceiling setpoint would be measured against two different numbers.
+
+## How to fix
+
+- **Make over-ceiling drying reachable.** In `src/farmbench/engine/drying.ts#setDryingAirTempC`,
+  accept an explicit opt-in (e.g. `overCeiling: true` argument on
+  `manage_storage action=set_drying_temp`) that persists a setpoint up to 120 °C and marks
+  the record; leave `capped` false and return the predicted `heatDamageShare` for wet grain.
+  `effectiveDryingAirTempC` already honours a persisted value above the ceiling.
+- Alternatively expose a "high-heat / speed-dry" toggle on `manage_storage action=dry`
+  that raises the persisted setpoint through the same authority, so the agent can choose
+  speed vs dockage.
+- Keep `heatDamageShare` and `cropHeatDamageShare` on one ceiling decision: route
+  `heatDamageShare` callers with a crop id through `cropHeatDamageShare`.
+- The `dry` response already reports `heatDamageShare`; add a `predictedHeatDamageShare`
+  to the pre-dry plan so the agent can see the dock before paying.

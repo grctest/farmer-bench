@@ -1,25 +1,24 @@
-# Stage 5 — Observable and recoverable
+# Gate 05 — Observable and recoverable
 
-**Gate:** observations, status tools, alerts, deadlines and opportunities disclose state, prerequisites and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+Pass criteria: observations, status tools, alerts, deadlines and opportunities disclose state,
+prerequisites and the next enabling tool; rejection codes are specific and non-destructive;
+retry and recovery paths work.
 
-## Evidence matrix
+| Signal | Where | Enabling tool | Evidence |
+|---|---|---|---|
+| Crew role, skill, fatigue | `buildObservation().readiness.crew[]` | — | source-verified |
+| Specialty + qualified chores | `specialty`, `stockChoresQualified`, `parlorQualified` | `manage_workforce` | source-verified |
+| Duty status | `dutyStatus` (`present/late/no_show/none`) | — | source-verified |
+| Standing duties + due days | `standingDuties[]`, `overdueDutyIds` | `manage_workforce` (per duty) | source-verified |
+| Night exposure / fatigue | `nightWorkExposure`, `nightExposureCount` | `rest_worker` | source-verified |
+| Bedding age | `herdCare[].beddingAgeDays` | `husbandry_task` | source-verified |
+| Care due reasons | `herdCare[].due`, `overdueDays`, `daysUntilDue` | `husbandry_task` | source-verified |
+| Overdue roster alert | `standingDutyAlerts` (`rosters:<id>`) | `manage_workforce` | source-verified |
+| Crew hint | empty-crew `crewHint` | `hire_worker` | source-verified |
+| Rejection codes | `WAGE_OUT_OF_BAND`, `SKILL_TOO_LOW`, `SPECIALTY_REQUIRED`, `OPERATOR_EXHAUSTED`, `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` | in `data.enablingTool` | source-verified |
 
-| Disclosure / recovery | Current-source result | Evidence class |
-|---|---|---|
-| Role, specialties, skill, duty status, standing duties | `readiness[]` publishes `role, skill, specialty, specialtyNote, stockChoresQualified, dutyStatus, standingDuties[].task/intervalDays/dueDay/enablingTool, dutyCount, overdueDutyIds` (`observe-views.ts:4690-4759`; `observe.ts:1770-1819,3336-3337,4625`) | source-verified |
-| Bedding age, welfare, night exposure | `herdCare[].beddingAgeDays`, `due`, `neglected`, `withdrawalTicks` (`observe-views.ts:4762-4810`; `observe.ts:1939`); `readiness[].nightExposureCount/nightWorkExposure` and `get_herd_status` care ages (`foundation.ts:488`) | source-verified |
-| Fatigue, wage, no-show odds, blocked chores | `readiness[].fatigue, hourlyWageCents, noShowProb, hoursUsedToday, shiftHours, blockedHauls, alternatives, qualifiedOperations, injury, illness, taskReviewScore` (`observe-views.ts:4725-4758`) | source-verified |
-| Next enabling tool on alerts | `standingDutyAlerts` → `manage_workforce` (`workforce.ts:854-878`); `DUTY_UNAVAILABLE` notice names `${blocker.code} (${blocker.enablingTool})` (`workforce.ts:719-738`); withheld-pay notice names `verify_task` (`labor.ts:430-438`, `labor-system.ts:968-981`); coaching refusal names `assign_task` (`labor-performance.ts:40-43`) | source-verified |
-| **LW-17 — no_show/late duty notice omits the reassignment tool** | `NOTICE-DUTY-NO_SHOW`/`DUTY_LATE` messages are `"${duty.task} duty ${status} for ${workerId}: ${unpaidCents} cents unpaid, morale and reliability reduced"`. The task is named (so the unmet care chore is disclosed), but unlike `DUTY_UNAVAILABLE` there is no `data.enablingTool` / no named action to reassign the missed duty; the readiness view exposes `overdueDutyIds` and `manage_workforce` but no one-off duty reassignment verb exists (only whole-roster rebooking via `setStandingDuty`). | source-verified |
-| Specific, non-destructive rejection codes | Hiring: `WAGE_OUT_OF_BAND`, `CATALOG_REQUIRED`, `DUPLICATE_WORKER`, `INSUFFICIENT_FUNDS`; roster: `VALIDATION_ERROR`, `UNKNOWN_WORKER`, `SKILL_TOO_LOW`, `SPECIALTY_REQUIRED`, `OPERATOR_EXHAUSTED`, `UNKNOWN_ID`, `RECORD_CAP_EXCEEDED`; chores: `INSUFFICIENT_SKILL`, `NEEDS_SUPERVISION`, `OPERATOR_NOT_QUALIFIED`, `OPERATOR_EXHAUSTED`; review: `NOT_TASK_MANAGER`, `AUTONOMY_POLICY_BLOCKED`, `TASK_NOT_REVIEWABLE` — all returned with unchanged state plus an enabling tool where actionable (`workforce.ts`, `task-assignments.ts`, `delegation.ts`, `labor.ts`) | source-verified |
-| Failure modes | `no_show` → no care stamp, day-pay deduction, morale/reliability hit, notice; `late` → half-pay deduction, care stamp, reliability hit; `DUTY_UNAVAILABLE` (injury/illness/exhaustion/sub-skill) → skipped duty + notice; sub-skill specialty assignment → `SKILL_TOO_LOW` at `setWorkerSpecialty` and `SPECIALTY_REQUIRED`/`SKILL_TOO_LOW` in `careTaskBlocker`; failed critical review → pay escrowed by `settleWorkerPay` with `verify_task` release; gate rejection → state unchanged, no cash minted. None crashes the harness. | source-verified |
-| **LW-14 — no review/recovery path for a failed health duty** | Standing-duty completions live in `StandingDutiesState.completions` (`DutyCompletionRecord` with `status` only), not in `taskAssignments`; `TASK_KINDS` has no vaccinate/deworm/vet/inspect/dispose kinds. `verifyTask` operates only on `TaskAssignmentState` (or a `haul` work order), so a failed/no_show health duty cannot be reviewed, reopened or have its withheld pay released through `verify_task`. Recovery is limited to re-stamping care on a later round plus the nightly reliability EWMA (`rollWorkerReliabilityNight`). | source-verified |
-| Injury recovery | `rest_worker` exists (`labor.ts:817-821`) and `workerAvailable` gates injured hands; `delegateWorkOrder` reassigns queued work; `get_org_chart`/`get_task_queue` expose the queue (`lat.md/scheduler.md#Supervisor hierarchy`) | source-verified |
+- Every listed rejection leaves state unchanged (`source-verified`).
+- No hidden state is required to recover: the observation disposes all the fields a
+  text-only agent needs to reassign, refresh bedding, rest or train.
 
-## Complete trace
-
-`buildObservation` → `readiness[]` and `herdCare[]` (role, specialty, skill, duty status, standing duties + enabling tool, bedding age, withdrawal, night exposure, fatigue, wage, no-show odds) → `standingDutyAlerts` + `NOTICE-DUTY-*` + `NOTICE-TASK-*` + `CRITICAL_TASK_REVIEW_FAILED` → enabling tools `manage_workforce`, `train_worker`, `rest_worker`, `assign_task`, `verify_task`, `buy_ppe`, `hire_worker` → non-destructive rejection with unchanged state → retry by satisfying the named prerequisite.
-
-## Assessment
-
-**Partial.** State is well disclosed and most rejections are actionable. LW-17 (no reassignment hint on no_show/late) and LW-14 (no review path for health duties) are the two recovery gaps; neither mints cash nor crashes the harness.
+Verdict: **pass** (source-verified).

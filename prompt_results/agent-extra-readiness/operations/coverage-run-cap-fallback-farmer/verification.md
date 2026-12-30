@@ -1,0 +1,59 @@
+# Verification
+
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+
+## Method
+
+- Read the prompt's required design docs
+  (`lat.md/scheduler.md#Coverage encoding and zone commits`,
+  `lat.md/scheduler.md#Coverage and zones`,
+  `lat.md/spatial-internals.md#Cell addressing and hashing`,
+  `lat.md/spatial-internals.md#Coverage masks`, `lat.md/engine-support.md#Zone
+  commits and spatial health`, `README.md`) plus the relevant tool/code files.
+- Traced each named helper to a live caller chain.
+- Executed fixed-seed (`seed: '1'`) probes against the engine and the public
+  tool dispatcher; outputs are saved under `probes/`.
+
+## Evidence classes
+
+- `source-verified` — file/symbol + caller chain in current source.
+- `runtime-probed` — fixed-seed probe output saved in `probes/`.
+- `runtime-probed (partial)` — full 365-day replay not completed (see README).
+
+## Source symbol anchors and live callers
+
+| Anchor | Export | Live caller chain |
+|---|---|---|
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP` | yes | `advanceWorkOrder` (`:1319`), `assertCoverageInvariants` (`:1508`), UI observation (`observation.ts:8142`) |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP` | yes | `coverageGridForOrder` (`:1012`), `advanceWorkOrder` (`:1337`), `assertCoverageInvariants` (`:1526`), UI observation |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE` | yes | `noteMaskFallback` (`:953-959`) ← `advanceWorkOrder` (`:1314`, `:1320`, `:1342`) ← `runScheduler` (`scheduler/index.ts:1135`) |
+| `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` | yes | `advanceWorkOrder` (`:1363`), state invariants hub (`state/invariants.ts:239`) ← `runScheduler` (`:1598`) and `applyEffects` (`effects.ts:117`) |
+| `coverageGridForOrder` | yes | `advanceWorkOrder` (`:1282`, `:1283`) |
+| `rasterizeOrderCoverage` | yes | `advanceWorkOrder` (`:1296`) |
+| `commitZone` | yes | `applyZoneCompletion` (`zone-commit.ts:83`), `runScheduler` (`scheduler/index.ts:1168`) |
+| `applyZoneCompletion` | yes | `runScheduler` (`scheduler/index.ts:1162`) |
+| `workOrderCoverageNote` | yes | `workOrderCoverageView` (`:1447`), `observe-views.ts:3030` |
+
+No doc-named helper was found with zero callers. Two branches are
+**effectively** unreachable from live callers: the run-cap fallback (see
+`04-run-cap-boundary.md`) and the polygon/geometry rasterizer (see
+`03-rasterization.md`).
+
+## Probes (all fixed seed `1`)
+
+| Probe | Output | Result |
+|---|---|---|
+| `probe-01-caps-boundaries.seed1.ts` | `.out` | cell-cap boundary, cellM 1/5/10 notes, 600-zone run-cap reachability |
+| `probe-02-dispatcher-cap-order.seed1.ts` | `.out` | public tool lifecycle of a cell-capped order; sealed state + notices |
+| `probe-03-invariant-enforcement.seed1.ts` | `.out` | overlap and >512-run rejection directly and via state invariants |
+| `probe-04-mid-order-observation.seed1.ts` | `.out` | observation `coverageNote` while active, absent at completion |
+
+## Limitations
+
+The full 1,460-tick year was not completed. Measured cost on this shared host
+was 120–132 s per 50 `endPhase` ticks (~2.4 s/tick), projecting to roughly an
+hour for one crop year; the scripted-year run was interrupted. Year-level
+economics and season-long notice accumulation are therefore **not**
+runtime-probed in this pass; sealed-state coverage was verified through order
+completion over multiple ticks.
+

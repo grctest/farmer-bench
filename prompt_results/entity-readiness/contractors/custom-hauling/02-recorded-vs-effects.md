@@ -1,46 +1,38 @@
-# Stage 2 — What it actually does versus what it only records
+# 2. What it actually does versus what it only records
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` (F-001 40 acres, one 25t grain truck in the fleet) · horizon 365 days / 1,460 ticks. Runtime not re-probed.
+## Scope
 
-**Stage verdict: Partially functional.** The documented recorded-only behaviour is honoured, but the immediate branch persists no durable record of what it recorded.
+Verify that a `hauling` hire changes only crew-day bookings and the expense ledger, not bin stock, inventory, receivables or field state; that no hidden caller moves grain on a haul booking; and that the agent is told the next enabling tool is the real elevator/haul delivery path.
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | `hire_contractor` description explicitly labels `hauling` as recorded-only and names `schedule_delivery`/`haul_load`; `nextEnablingTool` is returned on success and on productless immediate haul refusal. | `src/farmbench/tools/registry/machinery/hire-contractor.ts:237-240,934-945,1527-1541` | source-verified + runtime-probed |
+| **Reachable** | Callable in M/A/E when external labor is allowed; probe booked hauling through the dispatcher. | `hire-contractor.ts:231-245`; probe `bookedHire` | runtime-probed |
+| **Executed** | Immediate path: `bookContractor` → lot check → ledger post → completed synthetic order with `machineId:null, operatorId:null`; booked path: scheduled item with `effectKind:'recorded_only'`. No call to `applyHaulWorkOrder` or any inventory/receivable mutation. | `hire-contractor.ts:832-1000,1450-1557`; `src/farmbench/engine/coop-system.ts:1047-1078,1525-1558` | source-verified |
+| **Effective** | Probe: immediate haul with a 500-bu lot left inventory byte-identical, minted no `-ELEV` lot, changed no elevator tickets, and posted one expense/credit ledger entry. Booked hauling remained `effectKind:'recorded_only'` in `state.scheduled`; Night settlement returned the state unchanged from `contractorBookingFieldEffect` before posting the cost. | probe `immediateHaul`, `bookedHire`; `coop-system.ts:1052-1078` | runtime-probed + source-verified |
+| **Observable & recoverable** | `recordedOnly:true` and `nextEnablingTool:'haul_load'` appear in tool data; observation booking has `recordedOnly`, `nextEnablingTool`, `standingOnSettle/Cancel`, `cancellationPenaltyCents`; settlement notice says "recorded only — no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot". `workforce.ts#recordedOnlyContractorBookingsForState` exposes the same set. | `probe`; `observe-views.ts:8112-8186`; `coop-system.ts:1577-1579`; `workforce.ts:1478-1500` | runtime-probed + source-verified |
+| **Settled & durable** | `effectKind` persisted on the scheduled item; no inventory lot/receivable; settlement removes the booking after posting. Pending booked cost is an obligation in NAV. | `hire-contractor.ts:733-770`; `scoring.ts:1671-1698`; probe `nightSettlement` | source-verified + runtime-probed |
+| **Repeatable & economical** | Multiple calls reduce capacity through `hire_contractor_crew` / `custom_job_crew` markers; a recorded-only hire cannot mint grain or cash. Immediate path requires a lot and bushels despite moving nothing (F-09 Low). | `hire-contractor.ts:120-161,917-958,1534-1541`; probe `immediateHaul` | source-verified + runtime-probed |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 2.1 | A future `hauling` booking persists `effectKind: 'recorded_only'` | source-verified | `hire-contractor.ts#hireContractorToolEntry` (628, 651, 674–678); `RECORDED_ONLY_CONTRACTOR_SERVICES` (62–72) |
-| 2.2 | Night settlement applies no field effect to a recorded-only booking | source-verified | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` (982–1000) returns `state` before any field branch |
-| 2.3 | Night settlement posts only the locked cost and standing | source-verified | `coop-system.ts#settleDueContractorBookings` (1393–1454): ledger at 1414–1426, `adjustReputation(+2)` at 1427–1454, item removed 1435–1437 |
-| 2.4 | The immediate `hauling` branch moves no bin stock, inventory, receivables or field state | source-verified | `hire-contractor.ts` (801–845 lot/bushel validation; 861–1210 effect branches have no `haul` arm; `next` stays `state`; 1211–1276 posts ledger, appends a completed order, adjusts standing) | Pass |
-| 2.5 | No hidden caller turns a haul booking into grain movement | source-verified | `contractorBookingFieldEffect` (982–1000); `applyHaulWorkOrder` is only called for orders carrying `effectData.kind === 'haul_grain'` (`crop-operations.ts:1615-1617`, `crop-completion.ts:1799-1801`); the scheduler only dispatches non-terminal orders, and the immediate order is inserted already `complete` with no `effectData` | Pass |
-| 2.6 | The agent is told the next enabling tool is the real delivery path | source-verified | `hire-contractor.ts` (694–699, 1288–1294) `nextEnablingTool`; `contractor-capacity.ts#CONTRACTOR_SERVICE_ENABLING_TOOL.hauling = 'haul_load'` (58–70); settlement notice text (1410–1413, 1446) |
-| 2.7 | The immediate hire persists a durable record of the recorded lot, bushels, destination or crew-days | source-verified | `hire-contractor.ts` (1211–1316): only a ledger posting and a completed work order with `machineId: null`, no `effectData`, no lot/bushel/crew-day field; `src/farmbench/engine/workforce.ts#recordedOnlyContractorBookingsForState` (1326–1344) reads only `scheduled` bookings | **Fail** (HL-M6) |
-| 2.8 | The description warns that the service is recorded-only and moves no grain | source-verified | `hire-contractor.ts:208` ("`baling`, `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost ... and move no grain") | Pass (the "book crew-days" claim is only true for future bookings, see HL-H1) |
-| 2.9 | The hire does not charge 700–1,750c/acre while implying grain was delivered | source-verified | Response carries `recordedOnly: true` and `nextEnablingTool`; observation booking carries `recordedOnly` and `nextEnablingTool` (`observe-views.ts:5445-5453`) | Pass on disclosure; the lot/bushel echo is still misleading in isolation (HL-L5) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| Recorded-only set includes hauling | `RECORDED_ONLY_CONTRACTOR_SERVICES` | source-verified | pass |
+| Booking persists recorded-only | `bookingItem.effectKind='recorded_only'` (`hire-contractor.ts:733-770`) | source-verified + runtime-probed | pass |
+| Night effect is a no-op for recorded-only | `coop-system.ts#contractorBookingFieldEffect` lines 1052-1078 | source-verified | pass |
+| No inventory/elevator movement on hire | `hire-contractor.ts` paths; `applyHaulWorkOrder` not called | runtime-probed | pass |
+| Next enabling tool disclosed | `nextEnablingTool` tool data; observation booking; settlement notice | runtime-probed + source-verified | pass |
+| Immediate hire asks for lot/bushels and echoes distance basis | `hire-contractor.ts:917-958,1534-1541` | runtime-probed | F-09 Low |
+| Recorded-only disclosure helper | `workforce.ts#recordedOnlyContractorBookingsForState` | source-verified | pass |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `hire_contractor` with `service: 'hauling'` plus `field_id`. Immediate form: optional `lot_id`, `bushels`, `dest`; future form: `start_day`, `end_day`, `book_only`, `boundary_id`, `grade`, `rateCentsPerAcre`, `cancellation_pct`. |
-| Registration and availability predicate | As stage 1. Phase `M/A/E`; hidden when external labour is disabled. |
-| Handler | `hireContractorToolEntry` immediate branch (714–1316) or booking branch (379–713). |
-| Engine mutation | Immediate: `postLedgerEntry` (`contractor_expense` debit / `cash` credit), `state.workOrders` append, `adjustReputation(contractor, +2)`. Future: `state.scheduled` append only; at Night `postLedgerEntry` plus `adjustReputation(+2)`. No field, bin, inventory or receivable mutation for hauling. |
-| Scheduler/Night caller | `settleDueContractorBookings` is called from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (550–555), which runs in the `labor` system on Night ticks (`createLaborSystem`, `systems.ts:193-195`). |
-| Persisted state and invariants | Future: `ScheduledItemState {kind:'contractor_booking', productId:'hauling', supplierId: fieldId, quantity: crewDays, amountCents: lockedCost, effectKind:'recorded_only', acres, weekIndex, ratePerAcreCents, contractorSpec}` validated by `assertScheduledItems` (`invariants-extra.ts:753-775`). Immediate: ledger posting + `WorkOrderState` only. |
-| Observation/alert | `contractor.bookings[]` publishes future bookings with `recordedOnly`, `nextEnablingTool`, `lockedCostCents`; immediate hires are not listed anywhere. |
-| Ledger/NAV settlement | `contractor_expense` expense, cash credit; pending booking counted as an obligation by `scoring.ts#outstandingObligationsCents` (1554–1585). |
-| Exact source symbols | `hireContractorToolEntry`, `RECORDED_ONLY_CONTRACTOR_SERVICES`, `contractorBookingFieldEffect`, `settleDueContractorBookings`, `recordedOnlyContractorBookingsForState`, `applyHaulWorkOrder`. |
-| Evidence class | source-verified. |
+- **F-09 (Low)** immediate hauling hire requires `lotId`/`bushels` and returns `recordedLotId`/`recordedBushels`/`distanceKmBasis`/`distanceChargeCount`, although no grain moves; `recordedOnly` and `nextEnablingTool` are present and correct.
 
-## Detail
+## Stage verdict
 
-For the future-window booking the recorded-only contract is honest and complete: the marker is persisted on the scheduled item at hire time, the settlement path branches on it before touching any field, and the only consequences are the expense, cash and +2 standing. `applyHaulWorkOrder` (the only engine function that moves grain into elevator storage) is unreachable from a booking because it requires `effectData.kind === 'haul_grain'`, which no booking ever creates.
+**Fully functional.** The documented recorded-only contract is honoured: only crew-day booking, expense and standing change; no grain, inventory, receivable, elevator ticket or field state moves. F-09 is a low-severity interface clarity issue, not a state leak.
 
-The immediate branch is weaker. It validates a real lot and bushel count, posts the full-field cost, appends an inert completed `haul` order and returns `recordedLotId`/`recordedBushels`/`dest`/`distanceKmBasis` in the *response only*. Nothing of that is persisted, so a later reader (or the agent on the next turn) cannot tell which lot or how many bushels were "recorded", and `recordedOnlyContractorBookingsForState` cannot disclose it. It also never appends a capacity drawdown, which is the root of HL-H1.
-
-## Findings raised
-
-- HL-H1 (High) — crew-day drawdown is not durable (immediate branch). See [findings-and-fixes.md](findings-and-fixes.md#hl-h1).
-- HL-M6 (Medium) — immediate recorded-only hire persists no record of the recorded lot, bushels or crew-days. See [findings-and-fixes.md](findings-and-fixes.md#hl-m6).
-- HL-L5 (Low) — the immediate haul requires and echoes a lot/bushels it neither reserves nor consumes. See [findings-and-fixes.md](findings-and-fixes.md#hl-l5).

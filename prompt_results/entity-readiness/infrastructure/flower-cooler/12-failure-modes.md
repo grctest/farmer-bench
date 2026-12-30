@@ -1,46 +1,29 @@
-# Stage 12: Failure modes and recovery
+# 12 — Failure modes and recovery
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Partially functional (source-verified): every guard is specific and non-destructive, but the over-capacity and unheld-decay guards leave the loop stuck.
 
-## Evidence matrix
+## Guard matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | every guard has a registered result code in the handler source |
-| Reachable | PARTIAL | handlers are reachable, but two cooler-specific codes are unregistered at the dispatcher |
-| Executed | PASS | handlers return unchanged state on rejection; no half-application at source |
-| Effective | PARTIAL | cash/asset minting guarded; failure decay and disposal cleanup incomplete |
-| Observable and recoverable | FAIL | `HARNESS_ERROR` substitution and misrouted enabling hints |
-| Settled and durable | PARTIAL | once keys protect postings; stale asset after disposal |
-| Repeatable and economical | NOT VERIFIED | no seeded guard battery executed |
+| Guard | Trigger | Result | Side effects | Next enabling tool | Class |
+|---|---|---|---|---|---|
+| Insufficient cash | cash < 400,000 at `build_structure` | `INSUFFICIENT_CASH` | state unchanged | `borrow_operating_line` | source-verified |
+| Duplicate build | cooler or `flower_cooler_asset` exists | `DUPLICATE_STRUCTURE` | state unchanged | — | source-verified |
+| Blocked placement | failed drainage asset on the chosen field / unknown field | `FIELD_BLOCKED_BY_*` / `UNKNOWN_FIELD` | state unchanged | `repair_infrastructure_asset` | source-verified |
+| Missing cooler | harvest completion / `hold_flowers` / sale | `COOLING_REQUIRED` | harvest order re-queued, stand intact; sale no cash | `build_structure` | source-verified |
+| Failed cooler | `asset.failed` or condition ≤ 20 | `COOLING_REQUIRED` | same as above; decay ×1.25 at Night | `repair_structure` / `repair_infrastructure_asset` | source-verified |
+| Over-capacity entry | whole lot > remaining bunches | `COOLER_FULL` with capacity detail | state unchanged; lot not stored | `sell_product` (wrong, FC-M2) | source-verified |
+| Out-of-band hold / wrong unit | non-ornamental lot, non-positive quantity | `NON_ORNAMENTAL_LOT` / `INVALID_QUANTITY` | state unchanged | `manage_storage action=hold_flowers` | source-verified |
+| Cull sale | `persistedFlowerSaleGrade === 'cull'` at florist outlet | `QUALITY_REFUSED` | no cash | `sell_direct` | source-verified |
+| Weather / flood | storm event, active flood night | condition down (flood cold-store ×0.5 / protection 0.5), failure at ≤20 | resale re-derived | `repair_structure` | source-verified |
+| Repair on healthy asset | condition 100 / not failed | no-op | no ledger entry | — | source-verified |
+| Stale structure after disposal | `sell_structure` while holding inventory | `PRECONDITION_FAILED` (`manage_storage`) | structure kept | `manage_storage` | source-verified |
+| Stale reference | `dispose_infrastructure_asset` with linked structure | `PRECONDITION_FAILED` | asset kept | `sell_structure` | source-verified |
+| Retry / replay | repeat hold or repeat operating cost | once-key / `alreadyHeld` skip | no double charge | — | source-verified |
 
-## Trace / guard battery
+## Findings from this stage
 
-| Guard | Source authority | Source result | Wire result |
-|---|---|---|---|
-| Insufficient cash | `structures.ts#build_structure` lines ~398–407; `infrastructure.ts#repair_infrastructure_asset` lines ~384–393 | `INSUFFICIENT_CASH` + `borrow_operating_line`, state unchanged | registered code, non-destructive |
-| Duplicate build | `structures.ts` ~390–396 and `buildFlowerCoolerStructure` ~584–591 | `DUPLICATE_STRUCTURE` / `RangeError` before ledger write | non-destructive |
-| Over-capacity entry | `infrastructure-assets.ts#flowerCoolerCapacityGate` ~521–539 | `COOLER_FULL` with capacities, state unchanged | **unregistered → HARNESS_ERROR** |
-| Failed cooler entry | `#flowerCoolingGate` ~458–471; `holdFlowers` ~1792–1799 | `COOLING_REQUIRED`, hint overwritten to `hold_flowers` | **unregistered → HARNESS_ERROR** |
-| Warm hold | no correction action; `holdFlowers` ignores caller temp/RH | silently uses 3.5 °C/92.5 % | FC3-FIXED-SETPOINTS |
-| Power/weather damage | `events.ts#applyStructureWeatherDamage` ~1189; `infrastructure-service.ts#infrastructureFieldGate` | storm write-down; cold-store factors dead | FC3-COLD-STORE-FLAG-DEAD |
-| Out-of-window repair | `infrastructure.ts#repair_infrastructure_asset` ~377–383 | `PRECONDITION_FAILED` `NO_REPAIR_NEEDED` | non-destructive |
-| Rejected cull sale | `market-channels.ts#gradeAccepted` ~672–674 | `UNACCEPTED_GRADE`, no cash/inventory move | registered code |
-| Stale structure after disposal | `structures.ts#sell_structure` ~307–338 | structure removed, linked asset retained | FC3-STALE-ASSET-AFTER-SALE |
+- **FC-H1 (High):** over-capacity is only a refusal; a field-sized lot has no recovery path (no split, no partial hold, no second cooler). Bunches are not lost, but they can never reach a florist outlet.
+- **FC-M3 (Medium):** a second cooler cannot be built; the refusal has no enabling path.
+- **FC-L1 (Low):** a failed cooler still bills the daily 1,710 c operating cost, so failure costs an extra charge with no disclosed fix.
 
-- **No minting:** build/debit, repair and sale postings are balanced (`postLedgerEntry` rejects unbalanced entries); capacity gate and sale grade gate return the original state reference on refusal (source-verified).
-- **No half-applied cooling:** `holdFlowers` writes the entire `storageQuality` stamp in one replacement state; repeated holds on the same lot are idempotent via `alreadyHeld`.
-- **No stranding:** an over-capacity lot remains in inventory unchanged; a failed cooler leaves already-held lots in place but they no longer gain the grade-preservation benefit (decay defect), and sale may refuse them with an unregistered code.
-- **Rejected sale of cull lot:** `UNACCEPTED_GRADE` is registered and handled with a `cullOutlet` hint; `flower_cull` accepts only cull bunches.
-
-## Entity-specific checks
-
-- Each rejection specific and non-destructive: **handler yes / wire no for the two cooler codes**.
-- Disclosed next enabling tool: **partial** (alias misroute + override).
-- No path mints cash, duplicates the asset, half-applies cooling or strands bunches: **mostly yes**, except NAV double count and stale asset after disposal.
-
-## Findings
-
-- FC3-COOLER-CODES-UNREGISTERED (Critical), FC3-HOLD-FLOWERS-ALIAS (High), FC3-STALE-ASSET-AFTER-SALE (High), FC3-FAILED-COOLER-NO-DECAY (High), FC3-FIXED-SETPOINTS (Medium), FC3-HINT-OVERRIDE (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+No path found that mints cash, duplicates the asset, half-applies cooling, or strands bunches destructively; the stranded-bunch case above is the one genuine dead end.

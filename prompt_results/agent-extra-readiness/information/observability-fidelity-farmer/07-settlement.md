@@ -1,27 +1,67 @@
-# Stage 7 — Settlement
+# 07 — Settlement
 
-Question: do cash, NAV and outcomes match across fidelity levels for the same seed and actions?
+## Scope
+
+Do cash, NAV and outcomes match across fidelity levels for the same seed and
+actions?
+
+## Runtime evidence (seed 1)
+
+`probes/probe-04-settlement.seed1.ts`
+(`probe-04-settlement.seed1.out`) ran the one-day `noop_loop` lifecycle driver
+through the public dispatcher at all four levels:
+
+| Level | Outcome | Ticks | `finalHash` | `navCents` | `cashCents` | `openingNavCents` |
+|---|---|---|---|---|---|---|
+| `full` | completed | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | 22,178,500 |
+| `noisy` | completed | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | 22,178,500 |
+| `delayed` | completed | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | 22,178,500 |
+| `missing` | completed | 4 | `23f7d9e4…` | 22,053,421 | 9,859,347 | 22,178,500 |
+
+The driver result's provenance label (`observabilityLevel`) correctly
+reports the requested level, and `runConfigObservability` reports the same.
+The settlement values themselves are identical.
+
+The round-trip probe (`probe-03`) independently confirms that a different
+action sequence (seed order plus one simulated day) also converges on one
+state hash and NAV across levels.
 
 ## What works
 
-- **No engine consumer of the fidelity level.** A grep of `src/farmbench/engine/` for `.observability` finds only: `facade.ts` lines 160–162 (config pass-through), `facade.ts` line 239 (destructured-and-discarded override), `run-config.ts` lines 214–237 (validation/metadata), `state/invariants-advanced-systems.ts` lines 516–517 (membership check). None is in a settlement, tick, finance or scoring path.
-- **Settlement authorities are level-blind.** `engine/scoring.ts#scoreFarmRun` computes holding and forced marks from settled state; `engine/state/nav.ts#navFor`/`#terminalNavCents` tag bases without reading fidelity; `engine/tick.ts#runTick` runs the canonical system set. `lat.md/architecture.md#Run scoring` lines 37–41 and `#Rulesets and comparability` lines 43–52 confirm difficulty changes capital/events/observation, never physics or scoring.
-- **Advisory reads cannot settle.** `ADVISORY_PROJECTION_BASIS`/`FORECAST_BASIS` carry `settlementInput: false` (`engine/observe.ts` lines 889–898), and `buildObservation` keeps advisory ids disjoint from `settlementBasis.persistedIds` (line 4693). Fidelity perturbs only the projected copy of these views; the underlying persisted values are unchanged.
-- **The `full` level is identity**, so a baseline settlement is the canonical one (`observability.ts#applyObservability` line 190).
+- Cash, NAV, terminal hash and outcome are fidelity-invariant for the same
+  seed and actions over a one-day window.
+- The settlement pipeline does not consult the fidelity level: the only
+  references in `engine/` to `observability` are config resolution/validation
+  and reporting (`src/farmbench/engine/run-config.ts`,
+  `src/farmbench/engine/state/invariants-advanced-systems.ts`).
 
 ## What is broken or missing
 
-- **No cross-level executed settlement comparison** (probes/tests forbidden). Static evidence is strong, but there is no committed `--seed 1` artifact that records equal cash/NAV/outcome across all four levels for identical calls.
-- **`reportKey` includes level and seed** (`observability.ts` lines 194, 277–289), so results are *grouped* by fidelity; two otherwise identical runs at different levels are expected to have different report keys, which is correct but means the evidence bundle deliberately separates them.
-- **`runScenario` can mislabel the effective level** (F9), so a manifest that reports `observabilityLevel: 'missing'` with `observability: 'full'` could mislead a settlement comparison keyed on the label.
-
-## Evidence
-
-- Grep over `src/farmbench/engine/` for `.observability`: `facade.ts` 160–162, 239; `run-config.ts` 214–237; `state/invariants-advanced-systems.ts` 516–517.
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/nav.ts#navFor`; `src/farmbench/engine/tick.ts#runTick`.
-- `src/farmbench/engine/observe.ts` 889–898, 4693.
-- `lat.md/architecture.md#Run scoring` 37–41, `#Rulesets and comparability` 43–52; `lat.md/scoring.md`.
+- **Full-year settlement parity was not directly executed** because a
+  365-day dispatcher run costs roughly 10 s+/day in this environment. The
+  committed seed-1 reference (`docs/reference/scripted-year-baseline.json`) is
+  full fidelity only.
+- **Provenance/resume loses the fidelity label** after a JSON round trip
+  (M2); if a run is resumed with a different level than it started with, its
+  settlement can remain equal but its reported fidelity provenance can be
+  wrong (`full`).
+- Fidelity is part of the result-board identity (`runner/results.ts` /
+  `runner/rankability.ts`): identical settlements at different levels are
+  put on different boards by design. That is a comparability decision, not a
+  settlement leak.
 
 ## Fix
 
-None for the settlement path. To convert the static conclusion into observable evidence, commit a fixed-seed cross-level manifest (prohibited from being generated in this audit run).
+- No settlement fix is required for the view-only guarantee.
+- Persist the fidelity level across resume (M2) so a resumed run cannot
+  change its declared fidelity.
+- When a longer reference run is affordable, rerun one seed at all four
+  levels and assert identical `finalHash`/NAV/cash; record it in the
+  reference artifact.
+
+## Evidence / status
+
+- Probes: `probes/probe-04-settlement.seed1.out`,
+  `probes/probe-03-round-trip.seed1.out`.
+- **Status: PASS (one-day runtime probe) + source-verified for the rest of the
+  year; full 365-day runtime parity unverified.**

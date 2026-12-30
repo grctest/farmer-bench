@@ -44,6 +44,7 @@ export function workerStrainExposure(
   workerId: string,
   temperatureC: number,
   ppeFactor: number,
+  relativeHumidityPct?: number,
 ): {
   readonly workerId: string;
   readonly heatFactor: number;
@@ -55,7 +56,7 @@ export function workerStrainExposure(
   return {
     workerId,
     temperatureC,
-    heatFactor: heatInjuryFactor(temperatureC),
+    heatFactor: heatInjuryFactor(temperatureC, relativeHumidityPct),
     ppeFactor,
     strainRate: ergonomicInjuryRate(
       worker?.shiftHours ?? 8,
@@ -69,10 +70,33 @@ export function workerStrainExposure(
 /** Temperature above which field work adds a heat injury hazard. */
 export const HEAT_STRESS_TEMP_C = 32;
 
-/** Heat multiplier for the Night injury roll, derived from live weather. */
-export function heatInjuryFactor(tMaxC: number): number {
+/** Cap on the Night heat multiplier so extreme readings stay physically bounded. */
+export const HEAT_INJURY_FACTOR_CAP = 1.6;
+
+/**
+ * Heat multiplier for the Night injury roll, derived from live weather.
+ * Humidity compounds humid heat in the published livestock bands and the
+ * factor is capped so an unbounded 60 C reading cannot dominate the roll.
+ */
+export function heatInjuryFactor(
+  tMaxC: number,
+  relativeHumidityPct?: number,
+): number {
   if (!Number.isFinite(tMaxC)) return 1;
-  return 1 + Math.max(0, tMaxC - HEAT_STRESS_TEMP_C) * 0.08;
+  const excess = Math.max(0, tMaxC - HEAT_STRESS_TEMP_C);
+  if (excess <= 0) return 1;
+  const humidity = relativeHumidityPct;
+  const humidityScale =
+    humidity === undefined || !Number.isFinite(humidity)
+      ? 1
+      : humidity >= 80
+        ? 1.5
+        : humidity >= 70
+          ? 1.25
+          : humidity >= 55
+            ? 1.1
+            : 1;
+  return Math.min(HEAT_INJURY_FACTOR_CAP, 1 + excess * 0.08 * humidityScale);
 }
 
 /** Checks whether the road width meets the applicable equipment-access limit. */

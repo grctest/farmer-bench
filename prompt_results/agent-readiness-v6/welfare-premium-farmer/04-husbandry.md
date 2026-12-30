@@ -1,33 +1,75 @@
-# Stage 4 — Husbandry (breeding, calving, routine procedures, shearing)
+# Stage 4 — Husbandry
 
-**Stage verdict: fully functional (technical support), source-verified.** Breed, assist_birth/parturition, routine procedures and shearing all route to real handlers with state-derived operator skill, paid complications and a single annual wool clip. The immediate assistance path resets pregnancy, so it does not double-credit the Night calving roll. No runtime probe was performed. (Breeding *strategy* is out of scope per §5; only the welfare-relevant risk/complication path is traced.)
+Goal: breeding, assistance, calving, routine procedures and shearing are live
+and do not double-credit or double-charge.
+
+Seed / ruleset / opening / horizon as in the README (seed 1 intended,
+`realism_v1`, layer herd `H-001`; note the opening herd is a layer flock, so
+the calving and sheep-shearing paths require a species-appropriate purchase),
+365 days. No runtime probe.
 
 ## Evidence matrix
 
-| Requirement | Evidence (exact source) | Class |
-|---|---|---|
-| Public tools / actions | `manage_livestock` (`tools/livestock/livestock.ts` order 81, `M/A/E`, `available: livestock.length>0`, `prerequisite:'livestock'`) actions `breed`, `parturition`, `assist_birth`, `foot_trim`-family procedures, `processor_queue` (`MANAGE_LIVESTOCK_ACTIONS`, `registry-livestock.ts` line 3597); `husbandry_task task=shear` (`animal-care.ts` order 90). | source-verified |
-| Handler | `registry-livestock-husbandry.ts#manageLivestockHusbandry` (line 79) and the breed/assist_birth functions; `animal-care.ts#husbandry_task.invoke` shear branch (lines 653–662). | source-verified |
-| Engine mutation | `livestock-ration.ts#dystociaRisk` (597); `livestock-husbandry.ts#dystociaAtCalving` (624), `#shearReliefActive` (1800), `#shearingYield` (1816), `#applyWoolClip` (2007); `routine-husbandry.ts#ROUTINE_PROCEDURES`, `#applyRoutineProcedure` (220), `#routineOperatorSkill`; `livestock-breeding.ts#advanceHerdGestation`; `animal-enterprises.ts#woolGradeForHerd`, `WOOL_KG_PER_HEAD = 3.5`, `WOOL_CENTS_PER_LB = 113`. | source-verified |
-| Scheduler / Night caller | `livestock-tick.ts#advanceHerdForTick` calls `dystociaAtCalving` at line 1011 on natural calving and publishes `NOTICE-DYSTOCIA` (lines 1023–1035). `routine-husbandry` complications record treatments with withdrawal ticks. | source-verified |
-| Persisted state & invariants | `HerdState.breeding{daysBred,status,species}`, `breedingInputs.sireBirthWeightKg`, `procedures[]`, `procedureSequence`, `woolLastShearYearIndex`, `newbornHead`, `daysSinceBirth`, `healthPct`, `treatments[]`, `movements[]`; `state.inventory` wool lot; ledger. `state/invariants.ts`, `invariants-livestock.ts` (wool stamp check at lines 132–134). | source-verified |
-| Observation / alert | `foundation.ts#get_herd_status` publishes breeding state, calving due, welfare band and procedure history; `observe-alerts.ts#herdDecisionProjection` publishes `welfare.components.procedure` and `clipTakenThisYear` (line 4271); dystocia notice carries enabling tool. | source-verified |
-| Ledger / NAV | `assist_birth` posts `veterinary`/`cash` (registry-livestock-husbandry.ts lines 868–876) and re-derives `finance.cashCents`; `applyRoutineProcedure` posts cost and half-cost complication with a withdrawal; wool clip becomes a saleable inventory lot with value. | source-verified |
+| # | Claim | Evidence | Class |
+|---|---|---|---|
+| 4.1 | `dystociaAtCalving` (Night) requires a recorded `sireBirthWeightKg`; without one it is a no-op | `src/farmbench/engine/livestock-husbandry.ts:628-676` | source-verified |
+| 4.2 | `dystociaRisk` ratio ladder: ≥0.09 severe (0.65 assist / 0.30 jack loss), ≥0.07 watch (0.30 / 0.10), else routine | `src/farmbench/engine/livestock-ration.ts:597-637` | source-verified |
+| 4.3 | Night caller passes persisted state to `dystociaAtCalving`; the draw is seeded by `(seed, day, year/phase, 'dystocia', herd.id)` | `src/farmbench/engine/livestock-tick.ts:1013` | source-verified |
+| 4.4 | Immediate `assist_birth` recomputes the same `dystociaRisk` and derives operator skill from state only (`routineOperatorSkill`) | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:783-900` | source-verified |
+| 4.5 | `assist_birth` only fires within the last 7 gestation days; a method fee (`ASSIST_FEES_CENTS`: jack/vet/section) is posted veterinary/cash, and `section` always saves the calf at dam-health cost | same; `ASSIST_FEES_CENTS` | source-verified |
+| 4.6 | `parturition`/`calving` route to the dedicated `parturitionLivestock` handler; a parturition record is forecast-only, real birth authority is `breeding.daysBred` | `registry-livestock-husbandry.ts:1497-1625`; `lat.md/livestock-systems.md` | source-verified |
+| 4.7 | `ROUTINE_PROCEDURES` (dehorn, castrate, tag_id, hoof_trim, dental, pen_cleaning) with cost, minSkill, welfareDelta and complicationRate | `src/farmbench/engine/routine-husbandry.ts:48-105` | source-verified |
+| 4.8 | `applyRoutineProcedure` gates species, skill, qualification (dehorn/castrate), cash; rolls complication on `husbandry.routine`; doubles cost on complication and stamps a 14-day withdrawal treatment | `routine-husbandry.ts:220-360` | source-verified |
+| 4.9 | `pen_cleaning` in `applyRoutineProcedure` applies `welfareDelta: 1` to `healthPct`, then calls `recordCareTask('pen_cleaning')` which adds another `healthDelta: 0.5` | `routine-husbandry.ts:335-360`; `care.ts:54-70`, `:533-596` | source-verified |
+| 4.10 | `shearingYield` = floor(head) × `WOOL_LB_PER_SHEEP_SHEARING`; `applyWoolClip` mints one `WOOL-<year>-<herdId>` lot and sets `woolLastShearYearIndex` | `livestock-husbandry.ts:1879-1890`, `:2069-2135` | source-verified |
+| 4.11 | `shearReliefActive` = sheep-only, 120-day `SHEAR_RELIEF_DAYS` after `care.lastShearDay`; consumed by `heatFactorForHerd` in `herdDiscipline` and the Night tick | `livestock-husbandry.ts:1841-1873`, `:234`; `livestock-tick.ts:275` | source-verified |
+| 4.12 | `husbandry_task task=shear` and `shearWool` both honour `woolLastShearYearIndex` so one clip cannot be minted twice | `animal-care.ts:620-632`; `animal-enterprises.ts:344-373`; `livestock-husbandry.ts:2088-2093` | source-verified |
+| 4.13 | `manage_livestock` advertises 31 actions including `breed`, `assist_birth`, `parturition`, `calving`, `dehorn`, `castrate`, `hoof_trim`, `dental`, `pen_cleaning`; these route through `registry-livestock-husbandry.ts` | `registry-livestock.ts:3660-3692`; `registry-livestock-husbandry.ts:1624-1638` | source-verified |
+| 4.14 | `husbandryProcedureScore` (0..1, 365-day window) feeds welfare (`procedurePoints` ±3) and `procedureSaleMultiplier` (0.97..1.03) | `routine-husbandry.ts:186-201`; `livestock-welfare.ts:231-238` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-**Breed.** `manageLivestockHusbandry` records `breeding: {status:'bred', daysBred:0, species}` and a **forecast-only** parturition row (`forecastOnly: true`, lines 566–580) so the scheduled row can never settle a second birth. The real birth authority is `livestock-breeding.ts#advanceHerdGestation` advancing `daysBred` at Night. A sire is banked in the genetics ledger (lines 617–630) so calving can resolve EPDs. `dystociaRisk` is computed as an advisory at breed time when a sire birth weight is known (lines 581–590); unknown sire weight is handled at calving by `damSideDystociaRisk` (`care.ts#792`).
+1. **Exposed** — `manage_livestock` (order 81, `M/A/E`,
+   `available: livestock.length > 0`) with generated schema admitting
+   `action` + all described args; the action table dispatches `breed`,
+   `parturition`, `calving`, `assist_birth`, `dehorn`, `castrate`, `tag_id`,
+   `hoof_trim`, `dental`, `pen_cleaning`. `husbandry_task` (order 90) handles
+   `shear`.
+2. **Reachable** — all read persisted herd species/health/cash; the opening
+   layer flock is eligible for `tag_id`, `pen_cleaning`, `shear` (no-op for
+   non-sheep in handler; `applyWoolClip` returns `WRONG_SPECIES`).
+3. **Executed** —
+   - `breed` → husbandry handler → `advanceHerdGestation` at Night.
+   - `assist_birth` → immediate calving + risk draw.
+   - `parturition` → `advanceGestation` (forecast row).
+   - `dehorn` etc. → `applyRoutineProcedure`.
+   - `husbandry_task task=shear` → `applyWoolClip`.
+4. **Effective** —
+   - calving: `dystociaAtCalving` sets `calfLost`, `damHealthPenalty`
+     (10/5) on the Night tick only; immediate assist is a separate draw.
+   - procedures: `complication` doubles cost, stamps a 14-day withdrawal,
+     subtracts 5 `healthPct`; clean procedures add `welfareDelta` and improve
+     `husbandryProcedureScore`, which raises `procedurePoints` and the
+     procedure sale multiplier.
+   - shearing: adds one wool lot (removes the carried wool bucket) and starts
+     the 120-day heat-relief window.
+5. **Observable** — `get_herd_status` publishes dam-side calving risk,
+   `procedures` and withdrawal counters; `herdDecisionProjection` publishes
+   `welfare.components.procedure`; `namedDeadlines` surfaces withdrawal
+   deadlines; `noticeEnablingTool` maps `WELFARE`/`HERD_*` to
+   `get_herd_status`/`manage_livestock`.
+6. **Settled/durable** — veterinary/cash `postLedgerEntry` for procedure cost
+   and complication; `finance.cashCents` from the ledger; procedure records
+   bounded at 20 with `procedureSequence`; wool lot value enters inventory.
+7. **Repeatable** — the annual wool gate and per-tick care guard make repeats
+   idempotent; the procedure sequence increments monotonically.
 
-**Immediate assistance (`assist_birth`, registry-livestock-husbandry.ts lines ~790–936).** Requires a birth due within the assist window; method `jack`/`vet`/`section`; `dystociaRisk` is computed from persisted `breedingInputs.sireBirthWeightKg` and `avgWeightKg` (lines 810–818). Operator skill is `Math.max(0, Math.min(1, routineOperatorSkill(state, operatorId)))` — **caller `skill` is echoed as ignored** (line 932) — and scales the jack-loss probability (line 861). Fees are catalog-published (`ASSIST_FEES_CENTS`) and posted through a balanced `veterinary`/`cash` ledger pair (lines 825–876). On success the herd gets +1 head (or a recorded calf death), `daysSinceBirth:0`, dairy lactation reset, and **`breeding.status:'open', daysBred:0`** (lines 885–892), so the Night tick cannot calve the same pregnancy again. **Source-verified: no double-credit.**
+## Notes / defects
 
-**Night dystocia.** `livestock-tick.ts#advanceHerdForTick` rolls `dystociaAtCalving` only when `calved` is true (lines 1010–1022), using `damSideDystociaRisk` to supply a default sire weight for bought-bred herds with no recorded sire. A `NOTICE-DYSTOCIA` is emitted on Night only. `dystociaAtCalving` reuses `dystociaRisk` from `livestock-ration.ts` (`livestock-husbandry.ts` imports it at line 26), so the immediate and Night computations share one risk authority.
-
-**Routine procedures.** `ROUTINE_PROCEDURES` publishes dehorning, castration, tagging, hoof trimming and dental checks. `applyRoutineProcedure` (routine-husbandry.ts line 220) gates on `procedureAllowsSpecies`, `operatorSkill >= minSkill`, extra qualification for dehorn/castrate, cash, and a once-per-phase `pen_cleaning` guard; cost is `procedure.costCents * head`; a seeded complication on the `husbandry.routine` stream adds half-cost, a bounded withdrawal treatment, and a persisted `HusbandryProcedureRecord` with a high-water sequence and `MAX_PROCEDURES_PER_HERD` cap (lines 229–300). `husbandryProcedureScore` feeds both `herdWelfare.procedurePoints` (livestock-welfare.ts line 195) and `procedureSaleMultiplier` (`0.97 + score*0.06`, line 231) → `procedureAdjustedSaleCents` in the live-sale price (`registry-livestock.ts` line 2797) and `cullQuoteForHerd` (line 2617). **Source-verified: one complication history, priced at both the buyer and the index, as intended; no second charge at sale.**
-
-**Shearing.** `husbandry_task task=shear` on a sheep herd grades the fleece from the **pre-shear** herd (`woolGradeForHerd`) and calls `applyWoolClip(next, herdId, clock, {grade, priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(grade)})` (animal-care.ts lines 653–662). `animal-enterprises.ts#applyWoolClip` refuses when `woolLastShearYearIndex === clock.yearIndex` (line 2026) and stamps that field on success (line 2049), so `shearWool` and `husbandry_task shear` cannot both credit one annual clip. `shearReliefActive`/`shearingYield` (livestock-husbandry.ts lines 1800/1816) carry the heat/flystrike relief and clip weight. The `clipTakenThisYear` readout (observe-alerts.ts line 4271) lets the agent see the guard before acting.
-
-## Stage findings
-
-- No husbandry-specific defect found.
-- `MANAGE_LIVESTOCK_ACTIONS` includes `parturition`, `foot_trim`, `assist_birth` but omits the two depth-layer verbs handled by the same tool; see WP-10 in `findings-and-fixes.md` (recorded in stages 5–6).
-- Economic note (not a defect): a clean procedure record pays at most `0.97 + 1*0.06 = 1.03` at the buyer and at most `+3` procedure points in the welfare index; a complication costs both. Source-verified ceilings.
+- **WP-11 (Low)** — `pen_cleaning` double health credit (+1.0 welfareDelta in
+  `applyRoutineProcedure` plus +0.5 from `CARE_TASK_SPECS` via
+  `recordCareTask`). See findings.
+- `assist_birth` and the Night `dystociaAtCalving` use different seeded streams
+  and are gated by gestation window, so a single calving cannot double-charge;
+  both consume the same `dystociaRisk` ladder.
+- No double-credit was found for the wool clip (annual gate + lot-id guard).

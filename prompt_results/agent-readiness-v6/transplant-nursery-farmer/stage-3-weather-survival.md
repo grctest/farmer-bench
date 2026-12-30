@@ -1,40 +1,41 @@
-# Stage 3 — Weather survival (health reaches stand population and quality)
+# Stage 3 — Weather survival
 
-**Stage verdict: partially functional.** The prior blocker (`F102-01`) is resolved: batch health is live, drifts nightly from nursery disease pressure, and multiplies stand population at settlement. Two gaps remain: a zero-health batch is still plantable and the night-cold factor is bounded 0.9–1.0 (`F102-02`, **Low**, still open), plus two exported authorities have no live caller (`F102-05`, `F102-06`, **Low**).
+## Scope
 
-Recorded frame as in [`README.md`](README.md). All claims **source-verified** unless marked **historical**.
+`transplantWeatherFactor` and batch health reach stand population and quality; a weather-killed plug cannot become a full-value crop.
 
-## Complete trace
+## Verdict
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | No standalone public weather tool and **no public-engine barrel re-export** for transplant helpers (checked `src/farmbench/public/*`); the factor is provider-visible through `get_observation` (`transplantView.batches[].expectedEstablishmentPct`, `nightWeatherFactor`, `windowForecast`) and `get_greenhouse_status` (`transplantBatches[].healthPct`). `transplantWeatherFactor`/`transplantEstablishmentPreview` are module-level exports of `src/farmbench/engine/transplants.ts` but are not re-exported by `src/farmbench/public/engine*.ts`. | `src/farmbench/engine/observe-views.ts#buildObservation` (~5899–6029); `src/farmbench/tools/registry/greenhouse.ts`; `src/farmbench/public/engine*.ts` (grep: no match) | source-verified |
-| Reachable | Batch health starts at 100 (`raiseTransplants` `resolvedHealthPct`, default 100; validated 0..100). It is published on the batch card and greenhouse status, and the hand-off card shows night-by-night estimates derived from the **same** preview the settlement banks. | `src/farmbench/engine/transplants.ts#raiseTransplants`, `#transplantEstablishmentPreview`, `#transplantNightForecast` | source-verified |
-| Executed (Night) | `advanceTransplantNight` runs in the real Night pass `runNightDomainPasses` immediately after `advanceGreenhouseNight`. Per batch: `diseasePressure = max(0, greenhouseDiseaseFactorForDay(...) − 1)`; loss `= pressure × 1.5` health/night; otherwise recovery `+0.25`/night; health clamped 0..100. | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (~544–546); `src/farmbench/engine/transplants.ts#advanceTransplantNight`; `#greenhouse-climate.ts#greenhouseDiseaseFactorForDay` | source-verified |
-| Executed (hand-off) | `useTransplantBatch` computes `effectiveFactor = healthFactor × weatherFactor` where `healthFactor = health/100` and `weatherFactor = weatherFactorForNightMin(seeded tMinC)`; it banks `transplantHealthPct = effectiveFactor × 100` and scales `transplantBonusPct` by `effectiveFactor`. | `#useTransplantBatch` (~473–498); `#transplantEstablishmentPreview` | source-verified |
-| Effective | Whole-field: `#applyPlantCompletion` multiplies `planterPopulationFactor` by `(field.transplantHealthPct ?? 100)/100`, so health reaches `yieldPopulationFactor` → `yieldPotential` → graded lot value and `establishmentBonusPct`. Zoned: `crop-zone-commit.ts` reads `effectData.transplantHealthFactor`/`transplantBonusPct` written by `plant_transplants`. A zero-health batch would therefore establish a zero-value crop rather than a full-value one. | `src/farmbench/engine/crop-completion.ts` (~942–954, 1015–1019); `src/farmbench/engine/crop-zone-commit.ts` (~837–857) | source-verified |
-| Observable/recoverable | `transplantAlerts` raises high severity below 60% health, medium below 90%, with `enablingTool: 'manage_greenhouse action=climate'` when not ready or `plant_transplants` when ready. Frost at hand-off is a separate seeded gate (`frostPlantingGate`) requiring `frostOverride` and can set `frostStandFailed` in `effectData`. | `src/farmbench/engine/transplants.ts#transplantAlerts` (~558–613); `registry-work-order-planting.ts#plantingFrostAssessment` | source-verified |
-| Settled/durable | Health is persisted on the batch (`healthPct`) and validated by `assertStateInvariants`; one-shot field markers are cleared at plant settlement; the work-order snapshot preserves health at hand-off. | `invariants-extra.ts` (~189–192); `#applyPlantCompletion` (~1226–1248) | source-verified |
+**Partial (Medium/`source-verified`)** — batch health does reach stand population, and the weather factor is multiplied into the same hand-off factor. But the weather factor is bounded to `0.9..1.0`, so no weather event can kill or fail a batch; the only route to poor survival is greenhouse humidity disease pressure, and a zero-health batch has no pre-hand-off rejection (see F102-02). On the default zoned field, the hand-off currently fails before completion anyway (F102-03).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Verdict |
-|---|---|---|---|
-| Night health drift has a live caller | source-verified | `labor-system.ts#runNightDomainPasses` | Pass |
-| Health reaches stand population | source-verified | `crop-completion.ts#applyPlantCompletion` | Pass — `F102-01` resolved |
-| Zoned path carries the same effect | source-verified | `crop-zone-commit.ts` + `plant_transplants` effectData write | Pass |
-| Zero-health batch is rejected | source-verified | `#useTransplantBatch` has no health guard | **FAIL — `F102-02`** |
-| Cold night can kill a batch via `weatherFactorForNightMin` | source-verified | `weatherFactorForNightMin` returns 0.9 / 0.95 / 1 | **FAIL — `F102-02`** |
-| `transplantWeatherFactor` has a live caller | source-verified | repo-wide grep: definition only | **FAIL — `F102-05`** (logic lives in private `weatherFactorForNightMin`) |
-| `zoneStandPlanterParity` has a live caller | source-verified | repo-wide grep: definition only | **FAIL — `F102-06`** (adjacent, generic) |
-| Frost killing is possible at hand-off | source-verified | `#plantingFrostAssessment` + `frostStandFailed` | Pass (separate channel; does not cure `F102-02`) |
+| Gate | Evidence |
+|---|---|
+| Weather authority | `weatherFactorForNightMin` (`transplants.ts:343-347`): `<= 0 °C → 0.9`, `<= 5 °C → 0.95`, otherwise `1.0`. `transplantWeatherFactor` (`:350-358`) exports it over `weatherForRunDay`. `transplantEstablishmentPreview` (`:369-384`) returns `{healthFactor, weatherFactor, effectiveFactor, nightMinC}` and uses the same private helper. `transplantNightForecast` (`:405-438`) projects up to 7 nights across a year boundary. |
+| Hand-off banking | `useTransplantBatch` (`:474-493`) computes `effectiveHealthFactor = preview.effectiveFactor`; sets `field.transplantBonusPct = establishmentBonusPct * effectiveHealthFactor`; sets `field.transplantHealthPct = effectiveHealthFactor * 100` unless exactly 1. |
+| Nightly health update | `advanceTransplantNight` (`:512-553`): requires `field.greenhouseClimate`; reads `greenhouseDiseaseFactorForDay(seed, day, climate) - 1`; disease pressure subtracts up to `1.0 * 1.5 = 1.5` health points/night; otherwise recovers `+0.25` points/night, clamped 0..100. Caller: `runNightDomainPasses` in `labor-system.ts:577` (after `advanceGreenhouseNight` at `:576`). Health is persisted on the batch and bounded by `invariants-extra.ts:207-211`. |
+| Reach into stand population | Whole-field: `applyPlantCompletion` (`crop-completion.ts:943-956`) multiplies `planterPopulationFactor` by `(field.transplantHealthPct ?? 100) / 100`; the resulting `populationFactor` drives `yieldPopulationFactor` and `yieldPotential`. Zoned: `applyZoneDECommit` (`crop-zone-commit.ts:1201-1212`) multiplies `effectData.populationFactor` by `transplantHealthFactor`, then `plantZone` uses it in `populationResponse`/`yieldPotential`. |
+| Reach into quality / bonus | Zoned bonus: `effectiveSeedQuality = seedQuality * (1 + transplantBonusPct / 100)` (`crop-zone-commit.ts:1218-1222`) — 100x under-scaled because `transplantBonusPct` is a fraction (F102-04). Whole-field bonus applies `(1 + establishmentBonus)` (`crop-completion.ts:1052-1066`), correct. |
+| Kill / failure | No weather kill path exists. `weatherFactorForNightMin` floors at 0.9. Frost/hail kill gates apply to an established stand later, not to the plug batch. A zero-health batch is not rejected by `useTransplantBatch`; at completion `populationFactor` becomes 0 (whole-field invariant `> 0`, zoned floor `>= 0.2`), producing a generic invariant/commit failure instead of a specific transplant code. |
+| Observation | `transplants` slice publishes per-batch `healthPct`, `nightMinC`, `nightWeatherFactor`, `expectedEstablishmentPct`, `windowForecast[*].weatherFactor/expectedEstablishmentPct`, and `frostGated` (`observe-views.ts:8693-8802`). |
+| Ledger / NAV | Health/weather only affect yield potential at completion; no separate posting. | 
 
-## Resolved since prior audit
+## Gate checklist
 
-- `F102-01` (prior High, "weather factor only scales a ≤2.5% bonus and no health field, so a frost-killed plug can establish full value") is **resolved**. The health field exists, is advanced nightly, and is banked into stand population. The stale `frontend_reports/102-transplant-nursery-farmer/report.md` claim is **historical** only.
+| Gate | Result |
+|---|---|
+| Exposed | Pass (health is on batch state, published in the transplant slice and greenhouse status) |
+| Reachable | Pass (disease pressure needs `manage_greenhouse` climate enabled; otherwise health is static/full) |
+| Executed | Pass (`advanceTransplantNight` runs in the shared night pass) |
+| Effective | Partial: health does reduce population; weather only discounts 0–10% and cannot kill; zero health is not rejected pre-hand-off |
+| Observable and recoverable | Pass on observability (health, nightly weather factor and forecast); fail on recovery from a zero-health batch (no specific rejection/enabling tool) |
+| Settled and durable | Pass for the health value in state; irrelevant while F102-03 blocks completion on the default field |
+| Repeatable | Partial — the same batch cannot be re-raised; survival never reaches a failed-stand state from weather |
 
 ## Findings touching this stage
 
-- `F102-02` (**Low**, still open): no zero-health rejection at `useTransplantBatch`; `weatherFactorForNightMin` spans 0.9–1.0. Confirmed at current symbol owner.
-- `F102-05` (**Low**): `transplantWeatherFactor` exported with no live caller; settlement/preview use the private `weatherFactorForNightMin`.
-- `F102-06` (**Low**, adjacent/generic): `zoneStandPlanterParity` exported with no live caller, so zoned stand/planter parity is not enforced. Not introduced by this strategy; reported for completeness because the prompt names it as relevant.
+- F102-02 (Low, still open): no zero-health rejection; weather factor can never kill.
+- F102-04 (Medium): zoned transplant bonus scaling.
+- F102-11 (Low): duplicate `transplantWeatherFactor` helper.
+

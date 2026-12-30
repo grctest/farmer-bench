@@ -1,36 +1,59 @@
-# Stage 5 — Error reconstruction
+# 05 — Error reconstruction
 
-**Question:** can a published absolute error plus a known realized value solve for the hidden truth, making the withholding cosmetic?
+## Scope
 
-## What works
+Can a published absolute error plus a known realized value solve for the hidden truth, making the withholding cosmetic?
 
-- From a *single* read's `value` and `errorBand`, no. `value = truth*(1+bias) + noise*spread*|truth|` (`info-network.ts:442–446`) and `errorBand = ceil((|bias|+spread)*max(1,|value|)*1.5*fidelity*4)/4` (`info-network.ts:453–458`) are both functions of the published `value`, published `accuracy`/`bias` and published fidelity. The band adds no information about `truth`; solving still leaves the unknown noise draw. `lat.md/information-programs.md#Advice and rumours` is correct *for one read*: `value ± errorBand` cannot recover truth.
+## The published error is a coarse scale, not a realized error
 
-## What is broken (F2 — CRITICAL, the central lens violation)
+`adviceObservation` (`src/farmbench/engine/info-network.ts:432-478`):
 
-The noise draw is not independent per topic/subject:
+```
+value   = round2( truth * (1 + bias) + noise * (1 - accuracy) * |truth| )
+bound   = ( |bias| + (1 - accuracy) ) * max(1, |value|) * 1.5 * fidelity
+band    = ceil(bound * 4) / 4
+fidelity = clamp(fidelityMultiplier, 0.15, 1)
+```
 
-- `src/farmbench/tools/registry/info-advice.ts:581–597` draws it as
-  `uniform(seed, 'advice', state.clock.day, rngPhaseCoordinate(yearIndex, phase, 'advice', source.id), 0)`.
-- `src/farmbench/core/rng.ts#rngPhaseCoordinate` (`rng.ts:110–123`) returns `JSON.stringify([yearIndex, phase, entityType, entityId])` — it encodes **year, phase, "advice" and source id only**. Topic and subject are absent and the draw index is the constant `0`. `uniform`/`drawUniform` (`rng.ts:99–107`, `209–260`) is a pure function of those coordinates, so every topic read from source *S* in the same day/phase reuses the identical draw `d` (and therefore identical normalized `u = 2d - 1`). The dedupe key is source/topic/subject/day (`info-advice.ts:473–487`), so distinct topics from the same source in the same phase/day are explicitly allowed.
+- `fidelityMultiplier` comes from the published fidelity chain (`info-advice.ts:590-601`): sensor × subscription × `adviceQualityMultiplier` × `adjustedRiskRate`.
+- The realized noise draw and the realized `|value - truth|` are never published (`info-network.ts:451`), and `band` is not a guaranteed upper bound of the error.
+- The `value ± band` interval for a truthful read is therefore an interval, not a single value: knowing a later realized outcome does not identify the earlier `truth` because the noise draw is unknown and the band is not tied to it.
 
-An exact anchor is published for some of those topics:
+Fixed-seed evidence (`--seed 1`, dispatcher, day 1 `market_analyst/price`):
 
-- `weatherAdviceGround` (`info-advice.ts:104–153`) sets `truth = forecast.point.tMinC` for `weather`/`cold`/`frost`, and `publishedForecast` (`info-advice.ts:187–211`) leaves `point` intact; the response publishes `forecast` (`info-advice.ts:799`) and `minTempC` (`info-advice.ts:623–625`) — the exact truth input. `storm` publishes its exact 0/1 truth (`info-advice.ts:110–121`, `795`). Price/basis/HTA/options truths are likewise derivable from public market state (`market-advice.ts#adviceTopicTruth`, `232–311`).
+| Field | Observed |
+|---|---|
+| `truth` (day-1 corn price) | 460 |
+| `observation.value` | 454.54 |
+| `observation.errorBand` | 170.5 |
+| `|value - truth|` (realized error) | 5.46 |
+| `value - errorBand` … `value + errorBand` | 284.04 … 625.04 |
 
-Reconstruction procedure (all inputs published by the tool):
+The realized error (5.46) is not the published absolute error (170.5), and the band interval contains many possible truths. So the price path is not algebraically reconstructible from the band.
 
-1. Read topic A (`weather`) from source S in phase P. Anchor `truth_A = forecast.point.tMinC`.
-2. Recover the shared draw from the published `value_A`, `accuracy`, `bias`, `observationFidelity = f_A`, `lagDays` (staleness `1 + lagDays*0.15`, `info-advice.ts:580`):
-   `u = (value_A/truth_A - 1 - bias) / (f_A * staleness_A * spread)` with `spread = 1 - accuracy`.
-3. Read topic B (`heat`, `yield`, `basis`, ...) from the **same** S in the same day/phase. Its `f_B`, `lagDays_B`, `accuracy`, `bias` are published.
-4. Solve the concealed truth: `truth_B = value_B / (1 + bias + u * f_B * staleness_B * spread_B)` (handling the `|truth|` sign term for negative values), accurate to the two-decimal rounding of `value_B`.
+The same formula holds for `heat`: truth 9.6, value 7.91, band 2.25 (again a wide interval, no exact solve).
 
-This recovers hidden engine state such as `dailyWeather(...).tMaxC` (`info-advice.ts:122–127`) or the farm-wide yield truth `sum(cumulativeQuality * acres)` (`market-advice.ts:244–252`) — exactly the values the docs say paid advice must not reveal for free. The withholding at `adviceObservation` is cosmetic once a second same-source topic is read.
+## But reconstruction is moot where the truth is published directly
 
-Note: `PendingAdviceRequest` stores the realized `noise` in state (`market-advice.ts:112–113`, `341`), but the observation redacts it (`observe.ts:4205–4218`) and no tool response echoes it — so the leak is algebraic via the shared coordinate, not a direct field dump.
+For `weather`, `cold`, `frost` the exact truth is available in the same response as `coldIndex` and/or `forecast.point.tMinC`, and for `storm` as the boolean `storm`. On those topics an agent need not solve anything; it can read the concealed value from a sibling field. The 365-day seed-1 scan found this on all 365 days for `cold`.
 
-## Evidence / live-caller chain
+## Known realized value
 
-- `info-advice.ts:581–597` (noise draw) → `core/rng.ts#rngPhaseCoordinate` → `core/rng.ts#drawUniform`; `info-advice.ts#weatherAdviceGround` → `#publishedForecast` → response `forecast` field; `info-network.ts#adviceObservation` formula. `market-advice.ts#adviceTopicTruth` supplies concealed truths. All source-verified.
-- No fixed-seed dispatcher probe was run; the algebra is deterministic from the cited expressions.
+The "known realized value" formulation does not rescue the withholding anywhere:
+
+- For price/oracle topics the realized price is public on later days, but the concealed value was the request-day truth already imprinted in `value`; the band still does not solve for it.
+- For weather topics the realized forecast point is already public in the same response (and via the free `get_weather_forecast` point forecast), so the perturbation masks nothing.
+- `outcomeToDate` on the observation surface (`observe.ts:4221-4235, 5811`) is only populated from `resolvedForecastOutcomes(state.forecasts)`; it is an after-the-fact resolved record, not an early disclosure.
+
+## Verdict for this stage
+
+**Guard passes for the band, fails for the response.** The `value ± errorBand` algebra cannot recover truth, but the live `get_advice` response for weather topics includes the truth directly, so the withholding is cosmetic for those topics.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1 dispatcher; 365-day handler scan)
+- Outcome: **finding** F1.
+
+## Fix
+
+- Remove the weather truth side fields (F1); keep `errorBand` as the coarse published scale.

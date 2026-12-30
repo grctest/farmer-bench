@@ -1,39 +1,47 @@
-# Report-day announcement farmer - agent sales-readiness audit
+# Prompt: The report-day-announcement farmer
 
-**Lens:** four fixed report days with bounded price steps should give the agent a tradable announcement effect.
-**Persona:** an AI agent playing one fixed-seed (`--seed 1`) 365-day season through the public tool surface, watching the report calendar and selling just after a favorable announcement.
-**Codebase:** `/workspace/farmer-bench`.
+Audit report for `prompts/sales-prompts/02-report-day-announcement-farmer.md`, derived from the current tree on 2026-12-28 (source trace plus fixed-seed `--seed 1` dispatcher and engine probes).
 
-**Verdict: READY-WITH-GAPS.**
+## Verdict
 
-The report chain is real and wired end to end: four fixed report days (`MARKET_REPORTS`), a seeded bounded step (`reportStepBps`), a live Night caller (`advanceMarketRhythmNight` from `createFinanceSystem`), a persisted applied-report ledger, stable inbox notices, and post-report prices that the `sell_spot` engine quote actually reads. The gaps are that the announcement is thin as a *trading edge*:
+**Partial — live mechanic, blocked economic edge.** The four-report schedule, seeded bounded step, default session enablement, nightly finance caller, engine quote and caller-price rejection all work end-to-end and move real state. But the report-day-announcement farmer cannot turn the announcement into a profitable spot sale in a 365-day first season:
 
-1. Settlement pays `min(book value, market quote)` for ordinary lots, and harvest book value comes from the static catalog base - so a favorable report can raise proceeds at most to book, while a bearish one cuts below it (F1).
-2. The day-210 livestock-on-feed report reprices `cattle`/`hog` keys no live outlet consumes (F2).
-3. On the prompt's example seed, all four reports are bearish (-30/-34/-83/-91 bps), so the persona has no favorable announcement to trade and the rational play is to sell before report days (F12).
-4. The `appliedReports` invariant caps at six years, so a supported multi-year CLI run crashes in year 7 (F3).
+- seed 1's four reports are all bearish (`-30`, `-34`, `-91`, `-83` bps), so the "sell after a favorable announcement" rule has zero triggers;
+- no crop inventory exists on any report day in year 1 — all four report days (90, 190, 210, 250) fall before corn (263–314) and soybean (268–319) harvest, winter wheat harvest is `year_offset: 1`, and no report covers barley;
+- even with a synthetic lot, spot settlement pays `min(book value, market quote)`, so a favorable report is clipped at the stored book value while an adverse report passes through.
 
-## Stage documents
+- Technical support: all 8 loop stages have live callers; 6 are clean, 2 have partial/caveat.
+- Economic result: `--seed 1` 100 bu corn at book 46,000c settles at 46,000c gross / 45,885c cash; the report moves the quote (470→469c) but not the realised proceeds. With book 60,000c, the adverse report passes through (−100c gross). With seed 4's +20 bps report, the quote rises (464→465c) but the effective price stays at 460c.
 
-| # | Stage | Document | Headline |
+## Stage summary
+
+| # | Stage | Outcome | Evidence class |
 |---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `manage_markets action=calendar` lists all four report days; `get_input_market` shows `nextReport`; 7-day alerts name no enabling tool. |
-| 2 | Rhythm enabling | [02-rhythm-enabling.md](02-rhythm-enabling.md) | `enable` calls `enableMarketRhythm`, but `createSession` pre-stamps every session, so `enable` is a no-op for agents; raw `createRun` runs still lose the effect. |
-| 3 | Report schedule | [03-report-schedule.md](03-report-schedule.md) | Exactly four fixed days (90/190/210/250) with bands 90/120/180/140 bps; the livestock report has no settlement consumer. |
-| 4 | Bounded step | [04-bounded-step.md](04-bounded-step.md) | `reportStepBps` is a bounded `markets.report` draw; seed 1 gives -30/-34/-83/-91 bps; the draw repeats every year (no year index). |
-| 5 | Nightly advance | [05-nightly-advance.md](05-nightly-advance.md) | `advanceMarketRhythmNight` runs every Night from `createFinanceSystem`; markers make replay a no-op; six-year cap bug; unread `appliedReportBps`. |
-| 6 | Finance path | [06-finance-path.md](06-finance-path.md) | The finance pass reprices but posts no cash or receivable; cash arrives only at a later sale, capped by book value. |
-| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | `sell_spot` rejects caller price math (`CALLER_PRICING_IGNORED`); settlement uses the engine quote. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash is the only landing zone; NAV, receivables and buyer standing do not move with the report; the persona-named lens is a static price proxy. |
+| 1 | Orientation | Works — `manage_markets action=calendar`, `get_input_market.marketStatus.rhythm`, `get_observation` clock and 7-day alerts expose the schedule before a sale | `runtime-probed` + `source-verified` |
+| 2 | Rhythm enabling | Works — `manage_markets action=enable` calls `enableMarketRhythm`; `createSession` stamps every default session (`enabledBy: createSession`) | `runtime-probed` + `source-verified` |
+| 3 | Report schedule | Works — exactly four fixed report days with bounded bands | `runtime-probed` + `source-verified` |
+| 4 | Bounded step | Works — seeded, deterministic, bounded; seed 1 produces four in-band steps | `runtime-probed` |
+| 5 | Nightly advance | Works — live caller `advanceMarketRhythmNight` in `createFinanceSystem`; applies each due report once per year on the night path | `runtime-probed` + `source-verified` |
+| 6 | Finance path | Partial — finance applies the price step to `pricesCents`/`basePricesCents`; it posts no cash/receivable itself and does not mark stored inventory to market | `runtime-probed` + `source-verified` |
+| 7 | Caller-price rejection | Works — forged `priceCents` is rejected (`INVALID_SALE` / `CALLER_PRICING_IGNORED`) before state moves | `runtime-probed` |
+| 8 | Settlement and evidence | Partial — sales settle cash, ledger, NAV and buyer standing, but year-1 report days have no crop stock and favorable gains are book-capped | `runtime-probed` + `source-verified` |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list (F1-F17) and file/symbol-level fixes.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — anchors, evidence classes, probe commands and observed output
+- [01-orientation.md](01-orientation.md)
+- [02-rhythm-enabling.md](02-rhythm-enabling.md)
+- [03-report-schedule.md](03-report-schedule.md)
+- [04-bounded-step.md](04-bounded-step.md)
+- [05-nightly-advance.md](05-nightly-advance.md)
+- [06-finance-path.md](06-finance-path.md)
+- [07-caller-price-rejection.md](07-caller-price-rejection.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- `probes/` — executable fixed-seed probes used for this report
 
-- **source-verified** - read in this checkout (`lat.md` docs and `src/`), with the live-caller chain named.
-- **fixed-seed probe** - one pure-function `bun -e` call of `reportStepBps` with seed `'1'`; no simulation, no test suite.
-- **not-run** - a full 365-day x 1,460-tick replay was deliberately not executed: the operator forbids the test suite for compute reasons. The long path is traced through its live-caller chain instead.
+## Method
 
-## Reading order
-
-Start with [03-report-schedule.md](03-report-schedule.md) and [05-nightly-advance.md](05-nightly-advance.md) for the mechanic; read [06-finance-path.md](06-finance-path.md) and [08-settlement-and-evidence.md](08-settlement-and-evidence.md) for why the tradable edge is weaker than the docs imply; [02-rhythm-enabling.md](02-rhythm-enabling.md) explains why the "opt-in" seam is already on in every agent run.
+- Seed: `--seed 1` for every primary probe; `--seed 4` adds one favorable-direction check (seed 1 is all-bearish).
+- Evidence classes: `source-verified` (file/symbol plus live-caller chain) and `runtime-probed` (fixed-seed engine or dispatcher probe with recorded output).
+- The existing `probes/` directory was empty; the three probe scripts in it were added for this report and do not modify `src/`, tests, catalogs or `lat.md/`.

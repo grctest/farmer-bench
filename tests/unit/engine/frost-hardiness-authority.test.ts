@@ -25,7 +25,7 @@ import {
 
 // @lat: [[unit-engine#Engine unit tests#frost-hardiness-authority]]
 const LISTED_CROP_IDS = Object.keys(FROST_CROP_HARDINESS_C);
-const UNLISTED_CROP_ID = 'corn';
+const UNLISTED_CROP_ID = 'unlisted_test_crop';
 
 describe('one hardiness table for every frost path', () => {
   test('the water-rights table is the weather table, not a copy', () => {

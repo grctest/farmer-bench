@@ -1,63 +1,65 @@
-# Stage 8 — Sale and outlet gates
+# Stage 08 — Sale and outlet gates
 
-**Result: not reachable in 365 days; sale gates source-verified. Gates:**
-Exposed ✓ · Reachable ✗ (no cherry lot in-horizon, PC-01) · Executed ✓ ·
-Effective ✓ · Observable ✓ · Settled/durable ✓ · Repeatable ✓.
+**Stage verdict:** complete for the primary sale; one Low side-door note (CH-15).
+Source-verified; runtime not probed.
 
-**Evidence class:** source-verified throughout (no runtime probe).
+## Primary outlet
+
+`sell_perennial_fruit` (`perennialBlockToolEntries`, order 150.55, domain
+`field_work`, phase `M/A/E`) → `sellPerennialFruitLot(state, lotId, clock)`.
+
+`sellPerennialFruitLot`:
+
+1. Rejects a flower bunch lot with `FRUIT_FLOWER_LOT_CODE` via
+   `bushelOnlyLotBlock`.
+2. `NO_SUCH_LOT` when the lot is missing, not a perennial crop id, or has
+   quantity ≤ 0.
+3. `INSTANT_SALE_ONLY` when `isFruitInstantSaleBasis` sees a foreign
+   `fruitSaleBasis.saleBasis` (engineering-owned at harvest).
+4. `QUALITY_REFUSED` for a `sample` grade (`FRUIT_REFUSED_GRADES`).
+5. `SALE_REQUIRES_LIEN_RELEASE` when `lienSaleGuard` blocks the lot id.
+6. `priceCentsPerUnit = round(lot.valueCents / lot.quantity)` — **no external
+   quote and no caller price**; rejects non-positive/non-safe integers.
+7. Posts one `cash` debit / `crop_sales` credit of `lot.valueCents` and consumes
+   the lot via `consumeInventoryQuantity`.
+8. Replay: the lot is gone, so a second sale returns `NO_SUCH_LOT` and posts
+   nothing.
+
+## Other outlets cannot reach a cherry lot
+
+| Outlet | Gate | Result for a cherry lot |
+|---|---|---|
+| `sell_spot` | `sellSpotLot` → `spotQuoteForLot` → `marketPrice(market,'cherry')` = 0 → `UNPRICED_CROP` | rejected before settlement |
+| `sell_direct` | channel `crop_ids` contain no `cherry` (markets.json) → `VALIDATION_ERROR` | rejected |
+| `process_value_added_batch` | canning/freezing `inputAliases` exclude `cherry` → `UNKNOWN_PRODUCT` | rejected |
+| `donate` | refused `sample` fruit routed to paid `disposePerennialFruitLot`; otherwise `lotSettlementGuard` (food safety, graded, byproduct, lien) | no free donation of refused fruit; refused-disposal branch runs before the lien guard (CH-15) |
+| `disposePerennialFruitLot` | direct lot lookup + costed `losses` posting | reaches refused lots via donate/forced-sale; no `lienSaleGuard` inside (CH-15) |
+
+Because cherry is not in the annual crop catalog and has no market channel or
+processing alias, the fruit lot has exactly one cash outlet
+(`sell_perennial_fruit`).
 
 ## Evidence matrix
 
-| Material claim | Source symbol / evidence | Class | Result |
+| Aspect | Source symbol | Detail | Evidence |
 |---|---|---|---|
-| Price from lot book value, no external quote | `sellPerennialFruitLot`: `priceCentsPerUnit = round(lot.valueCents / lot.quantity)`; `revenueCents = lot.valueCents`; no market/caller price input | source-verified | pass |
-| Lien gate | `lienSaleGuard(state.programsState?.applications ?? [], lot.id)`; refusal `SALE_REQUIRES_LIEN_RELEASE` | source-verified | pass |
-| Grade refusal | `FRUIT_REFUSED_GRADES = ['sample']` → `QUALITY_REFUSED` at this outlet and at donation/processing/forced-sale routing | source-verified | pass |
-| Instant-sale assertion | `isFruitInstantSaleBasis` rejects a relabelled cooled lot with `INSTANT_SALE_ONLY` | source-verified | pass |
-| Bunch-only separation | `bushelOnlyLotBlock(lot)` → `FLOWER_BUNCH_ONLY`; cherry lb lots are not flower lots | source-verified | pass |
-| Single posting and inventory consumption | one `cash`/`crop_sales` ledger pair; `consumeInventoryQuantity`; cash recomputed from ledger | source-verified | pass |
-| Other outlets cannot bypass | `markets.ts#sellSpotLot` refuses an unquoted crop (`UNPRICED_CROP`) because cherry has no catalog market price; `community.ts`, `market-channels.ts`, `value-added-processing.ts` route refused fruit lots to paid `disposePerennialFruitLot`; forced-sale path checks `lienSaleStatusForLot` | source-verified | pass |
-| No cherry sale in-horizon | stage 5/7 arithmetic; no lot exists to sell | source-verified | pass (impossibility) |
-
-## Complete trace
-
-- **Public tool / exact schema:** `sell_perennial_fruit`, domain `field_work`,
-  phase `M/A/E`, handler reads `lotId`/`lot_id`. Provider schema is the generated
-  fallback (common keys include `lotId`/`lot_id`); no required alternative is
-  declared — see PC-04 in findings.
-- **Registration and availability:** single entry at order 150.55 in
-  `#perennialBlockToolEntries`, no placeholder, no availability predicate.
-- **Handler:** sale invoke calls `sellPerennialFruitLot(state, lotId, state.clock)`
-  and returns `OK` with engine data or the engine code plus the named `lotId`.
-  No caller price, grade or sale-basis argument is read.
-- **Engine mutation:** validates lot existence/perennial identity/positive
-  quantity, bushel-only block, instant-sale assertion, refused grade, lien
-  guard, `priceCentsPerUnit` safe-integer > 0 and `revenueCents` safe-integer > 0;
-  posts one `cash`/`crop_sales` pair and consumes the lot quantity.
-- **Scheduler / Night caller:** none — synchronous tool settlement.
-- **Persisted state and invariants:** `state.ledger`, `state.inventory`,
-  `finance.cashCents`; ledger balance and lot identity are checked by the hub
-  invariants on validated ticks.
-- **Observation / alert:** harvest result carries `saleRedirect:
-  ['sell_perennial_fruit']`; `get_perennial_profiles` publishes
-  `inHorizonSaleOutlet: null` for cherry; `get_perennial_status` labels the
-  payback beyond horizon.
-- **Ledger / NAV settlement:** cash debited and `crop_sales` credited exactly
-  once per lot; no receivable or second posting; sale of a sound lot requires a
-  released lien exactly as other outlets do.
-- **Exact source symbols:** `perennial-blocks.ts#sellPerennialFruitLot`,
-  `#isFruitInstantSaleBasis`, `#FRUIT_REFUSED_GRADES`,
-  `#FRUIT_QUALITY_REFUSAL_CODE`, `#FRUIT_INSTANT_SALE_ONLY_CODE`,
-  `#consumeInventoryQuantity`; `lender.ts#lienSaleGuard`,
-  `#lienSaleStatusForLot`; `markets.ts#sellSpotLot`, `#spotQuoteForLot`;
-  `market-sale-paths.ts#bushelOnlyLotBlock`;
-  `tools/registry/{community,market-channels,value-added-processing}.ts`
-  perennial refused-grade routing.
+| Sale tool | `sell_perennial_fruit` | order 150.55, `M/A/E`; reads `lotId`/`lot_id` | source-verified |
+| Price authority | `sellPerennialFruitLot` | `round(lot.valueCents / lot.quantity)`; no quote | source-verified |
+| Grade gate | `FRUIT_REFUSED_GRADES` | `sample` → `QUALITY_REFUSED` | source-verified |
+| Lien gate | `lienSaleGuard` | lot-id pledge → `SALE_REQUIRES_LIEN_RELEASE` | source-verified |
+| Ledger | `postLedgerEntry` | one `cash`/`crop_sales` posting; consumes lot | source-verified |
+| Instant-sale guard | `isFruitInstantSaleBasis` | relabelled basis → `INSTANT_SALE_ONLY` | source-verified |
+| Spot/elevator parity | `spotQuoteForLot`, `sellSpotLot` | unpriced crop cannot settle | source-verified |
+| Direct channel | `markets.json` channels | no channel lists `cherry` | source-verified (catalog) |
+| Processing | `PROCESSING_LINES` aliases | no `cherry` alias | source-verified |
 
 ## Notes
 
-No money-mint finding: there is no caller-supplied price path to a cherry lot,
-the only external-quote outlet refuses an unpriced crop, and refused grades are
-destroyed at a paid flat cost (`FRUIT_DISPOSAL_COST_CENTS = 2,500`) with no
-revenue. Because no cherry lot exists in a 365-day run, all of this is
-source-verified conditional behavior, not observed execution.
+- No anti-mint finding: the only cash path reads `lot.valueCents` from state and
+  ignores caller price/grade keys; the `sell_perennial_fruit` handler never reads
+  a price argument.
+- CH-08 (Low): the generated schema for `sell_perennial_fruit` does not require
+  `lotId`; an omitted id yields `NO_SUCH_LOT` rather than `VALIDATION_ERROR`.
+- CH-15 (Low): refused-lot disposal (`disposePerennialFruitLot`) posts the paid
+  disposal but does not consult `lienSaleGuard`; the donation caller reaches it
+  before the shared settlement guard.

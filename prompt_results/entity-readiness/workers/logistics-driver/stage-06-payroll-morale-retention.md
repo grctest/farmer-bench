@@ -1,33 +1,42 @@
 # Stage 6 — Payroll, morale and retention
 
-**Gate:** `settleWorkerPay` pays the `logistics` band once with overtime where applicable; `payrollPenaltyCents` and `workersCompPremiumCents` apply; `moraleBand`/`resignationRisk` are live; no-show/quit on a haul day leaves the load recoverable; per-diem is genuinely not simulated; `postLedgerEntry` posts wages once.
+## Scope
+
+`settleWorkerPay` pays the `logistics` band once, with overtime where applicable;
+`payrollPenaltyCents` and `workersCompPremiumCents` apply; `moraleBand` /
+`resignationRisk` are live; no-show/quit on a haul day leaves the load
+recoverable; per-diem is genuinely not simulated; `postLedgerEntry` posts wages
+once.
+
+## Trace
+
+- `labor.ts#settleWorkerPay` — withholds failed-critical pay, zeroes
+  `payAccruedCents`, sets `lastSettledPayCents`.
+- `labor-system.ts` Night — accrues `wagesPayableCents`, quotes
+  `payrollPenaltyCents`, `workersCompPremiumCents`, posts comp claims; quit roll
+  via `resignationRisk` when `morale <= QUIT_MORALE_FLOOR`.
+- `registry/labor-payroll.ts#pay_payroll` — caps `amountCents` at
+  `wagesPayableCents`, posts the `labor` debit + comp premium, draws down
+  `payAccruedCents` so Night cannot double-charge.
+- `moraleBand` (`crew-morale.ts`) surfaces through `workerPerformanceReport`;
+  `resignationRisk` is used in the Night quit roll and observation.
+- No-show: scheduler pauses the order with `operator_no_show`; load stays.
+- Per-diem: no `perDiem` / `per-diem` occurrence in `src/` or `lat.md/`.
+  **Housing modifier exists** (`labor.ts#housing`, `-10` morale when `none`) —
+  LOG-12.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Pay accrual + overtime | `updateWorkerDay` (`src/farmbench/engine/labor.ts:178-199`) uses `worker.hourlyWageCents` and `input.overtimeMultiplier` (1.5 from `OWNER_OPERATOR_BANDS`) | source-verified |
-| Wages settle once | `settleWorkerPay` (`labor.ts:399-441`) zeroes `payAccruedCents`, tracks `lastSettledPayCents`/`withheldPayCents`; Night accrues to `wagesPayableCents`; single `pay_payroll` debit (`labor-payroll.ts:16-222`) | source-verified |
-| Late penalty / comp premium | `payrollPenaltyCents` (`labour-management.ts:770-783`) compounds `(1+rate)^days-1`; `workersCompPremiumCents` (`:786-791`); posted by `payrollPenaltyNight` and the payroll tool | source-verified |
-| Morale/resignation live | `moraleBand` (`crew-morale.ts:6-11`) bands 70/45/20; `resignationRisk` (`:13-15`); Night quit lottery uses both (`labor-system.ts:881-910`) | source-verified |
-| Per-diem absent | no `perDiem`/`per_diem`/`per-diem` symbol anywhere in `src/` (grep, zero matches) | source-verified (absence) |
-| Band bypass after hire | `raise_pay` applies `raisePct` up to 100% with no band re-check (`labor.ts:1961-2037`) → **LOG-09** | source-verified |
-| Late delivery → performance only via review | `applyPendingHaulReviews` folds only manager-stamped `haulReview`; no automatic lateness factor (`worker-performance.ts:333-365`) → **LOG-07** | source-verified |
-| No-show/quit leaves load recoverable | `rollTaskAttendance` pauses work orders with code `operator_no_show`; `operatorQualifiedForOperation` fails for un-employed hand → `operator no longer qualified` pause (`scheduler/index.ts:896-962`); wages survive quit (`labor-system.ts:907-908`) | source-verified |
+| Check | Source | Evidence | Result |
+|---|---|---|---|
+| Wage band paid once | `pay_payroll` + `settleWorkerPay` | source-verified | Pass |
+| Overtime premium | `dailyLaborCycle` | source-verified | Pass |
+| Late penalty | `payrollPenaltyCents` in `finance/payroll-night.ts` | source-verified | Pass |
+| Comp premium | `workersCompPremiumCents` | source-verified | Pass |
+| Morale band live | `moraleBand` → `workerPerformanceReport` | source-verified | Pass |
+| Resignation risk live | Night quit roll | source-verified | Pass |
+| No-show leaves load | `operator_no_show` pause | source-verified | Pass |
+| Per-diem absent | zero occurrences | source-verified | Pass |
+| Housing absent | `WorkerState.housing` exists | source-verified | **Contradiction — LOG-12** |
 
-## Complete trace
-
-- **Public tool/action + schema:** `pay_payroll` (`amountCents`/`amount_cents`), `set_workers_comp`, `raise_pay`, `manage_workforce`.
-- **Registration/availability:** `laborPayrollToolEntries` orders 49.9/49.95, domain `labor`.
-- **Handler:** `pay_payroll` validates bill, union-rep block, posts wages and comp premium, draws down worker accrual so Night cannot double-bill; `raise_pay` posts bonus and sets new wage.
-- **Engine mutation:** `labour.wagesPayableCents`, workers' `payAccruedCents`/`withheldPayCents`, seams' `bonusCents`/`raisePct`, ledger + cash.
-- **Scheduler/Night caller:** `createLaborSystem` Night accrual and `payrollPenaltyNight` (`finance/payroll-night.ts`); `runNightDomainPasses` morale/quit.
-- **Persisted state & invariants:** `assertWithholdingReconciled` (`labor.ts:449-474`) ties escrow to failed critical tasks; ledger balance invariant.
-- **Observation/alert:** `crewPayRampProjection`, `moraleBand`/`resignationRisk` via `workerPerformanceReport`, `CRITICAL_TASK_REVIEW_FAILED` notice enabling `verify_task`.
-- **Ledger/NAV settlement:** `postLedgerEntry` wages `labor`/`cash`, comp `insurance`/`cash`, penalty `fines`/`cash`; NAV reads ledger balances.
-- **Exact symbols:** `settleWorkerPay`, `updateWorkerDay`, `pay_payroll`, `payrollPenaltyCents`, `workersCompPremiumCents`, `moraleBand`, `resignationRisk`, `postLedgerEntry`.
-- **Evidence class:** source-verified.
-
-## Assessment
-
-**Pass** for single settlement, penalty/comp, morale/quit, per-diem absence and load recovery. **LOG-09 (Low)** and **LOG-07 (Low)** remain open.
+**Stage verdict: Fully functional (static), with Low doc drift (LOG-12).**

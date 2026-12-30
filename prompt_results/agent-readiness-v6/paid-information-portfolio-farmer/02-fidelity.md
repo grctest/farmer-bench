@@ -1,64 +1,64 @@
-# Stage 2 — Fidelity
+# 02 — Fidelity
 
-**Header:** seed `farmer-bench-110-audit` (declared, not executed) · ruleset `realism_v1` ·
-opening `standard` · horizon 365 days / 1,460 ticks · source-only audit, runtime not
-re-probed.
+**Stage goal (prompt §3.2):** each asset tightens only the band it covers and
+never discloses hidden truth.
 
-**Stage verdict: Functional for the observation view; the decision consequence is
-partial (F110-01).** Each purchased asset tightens only the band it covers, and no
-published readout reveals hidden truth. The multipliers do reach real consumers
-(`scout_field_visit`, `run_strip_trial`, `get_advice`), but the user-facing VOI readout
-is descriptive-only and no handler converts the purchased portfolio into a state-priced
-sale-timing or input decision.
+**Audit header:** seed `farmer-bench-110-audit` (declared, not executed) ·
+ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks.
+No dispatcher probe was run.
+
+**Stage verdict: PASS for fidelity scoping and truth concealment** (the
+economic payoff is a separate stage-5 defect, F110-01).
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Schema & registration | Handler (source symbol) | Engine mutation / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `get_sensors`, `get_subscriptions` | `infoEconomyToolEntries` orders 79.5 / 80.5, phase `*` | `sensorNoiseMultiplier` (`info-sensors.ts`), `adviceSubscriptionMultiplier` (`info-subscriptions.ts`), `adviceQualityMultiplier` (`info-network.ts`) | — | Multipliers derived from active records only; 0.15 floor in all three | `get_subscriptions` publishes combined and per-source multipliers; `get_sensors` publishes each device's `noiseMultiplier` | — | source-verified | Functional |
-| Executed / Effective | `scout_field_visit` | `infoEconomyToolEntries` order 81, domain `observe`, phase `*`, `focus ∈ {pest,weed,nutrient,moisture,stand}` | `scout_field_visit.invoke` (lines ~634–786): `sensorNoiseMultiplier` × `scoutingSubscriptionMultiplier`, floor 0.15, passed into `createScoutingRecord` | `appendScoutingRecord` + `appendFieldScoutingObservation`; no Night caller for the read itself | `scoutingHistory[]` and per-field `scoutingHistory[]`; record noise is a function of purchased assets | `toScoutingObservationState` publishes `pressure`, `uncertainty = noise × 0.25`, `source: 'sensor' | 'walk'`; advisory `treatment` flag from `pestTreatmentDecision` | Cash/owner hours posted once | source-verified | Functional |
-| Effective | `get_advice` | `infoAdviceToolEntries` order 54, phase `*`, explicit `inputSchema` with `sourceId`, `topic`, `signalRef`, `adviceReadId`, … | `get_advice.invoke` (`info-advice.ts#infoAdviceToolEntries`): `sensorMultiplier` (weather or market), `adviceSubscriptionMultiplier`, `adviceQualityMultiplier`, `adjustedRiskRate` folded into `fidelityMultiplier`, floor 0.15; `adviceObservation(source, truth, noise, fidelity)` | Stages `pendingAdviceRequests` / `weatherSignalRequests`; `advanceAdviceNight` (`market-advice.ts`) resolves them into `deliveredSignals` at `dueAt` | `pendingAdviceRequest.fidelity` captured at request time; `adviceObservation` computes value + coarse band from published parameters only | `observationFidelity`, `errorBandBeforeSensor`/`AfterSensor`, `signalRef`, `decisionUsable: false` on the immediate read; `adviceSignalView` on delivery | `professional_fees` debit / cash credit for paid reads; subscription may waive fee | source-verified | Functional |
-| Effective | `run_strip_trial` | `infoEconomyToolEntries` order 82, phase `*` | `run_strip_trial.invoke`: `sensorNoiseMultiplier(['field_sensor'])` × `subscriptionNoiseMultiplier(['agronomy'])`, floor 0.15, passed to `createStripTrialRecord` | Persists trial record; `trialYearResult` scales plot noise by `0.08 × noiseMultiplier` | `StripTrialRecord.noiseMultiplier` is state-bound | `get_trial_results` publishes the pooled 80% CI | Cash + owner hours posted once | source-verified | Functional |
-| Hidden-truth boundary | `adviceObservation`, `publishedForecast` | — | `info-network.ts#adviceObservation` derives the band from `bias`, `spread` and rounded value, never `|rounded − truth|`; `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15`; `info-advice.ts#publishedForecast` only tightens published intervals | — | Multipliers clamped to 0.15–1; stacking cannot drive error to zero | Published `errorBand` is explicitly "not an error bound"; `truthObservedAt` is a date, not a truth value | — | source-verified | Functional |
-| Observable / recoverable | `get_advice`, `adviceAlerts`, `stripTrialAlerts` | Orders 54 / 82.5, phase `*` | `adviceAlerts` (`info-state.ts`), `stripTrialAlerts` (`strip-trials.ts`) | — | Dated artifacts use `infoDate`/`addInfoDays`/`infoNotExpired` (`info-state.ts`) | Reads inside the 2-day expiry window surface as alerts naming `get_advice`; strip-trial readiness names `get_trial_results`; expired feeds name `subscribe` | — | source-verified | Functional |
-| Decision consequence | `get_value_of_information`, `sell_spot(signalRef)` | `infoValueToolEntries` order 85.5, phase `*`; `sell_spot` order 22, phase `E` | `get_value_of_information` is explicitly "descriptive only" (`info-value.ts`); `sell_spot` consumes a delivered *signal* via `adviceSaleDecision`/`adviceSalePriceMultiplier`, not a portfolio/VOI decision | `sell_spot` applies a bounded ±1% price factor; `sign_marketing_contract`/`price_hta` consume basis/HTA signals | No handler consumes a portfolio-level expected-return field or a strip-trial variety recommendation for planting | VOI readout reports costs and calibration but no action; `buildObservation` info slice is `ADVISORY_PROJECTION_BASIS` with `settlementInput: false` | Generic advice price adjustment posts in the sale; no information-specific settlement line | source-verified | **Partial (F110-01)** |
+| Gate | Claim | Evidence class | Source |
+| --- | --- | --- | --- |
+| Effective | `sensorNoiseMultiplier` applies only active sensors, only the requested sensor `kinds`, only the matching `fieldId` (farm-wide `fieldId === null` matches all); per `sensorId:fieldId` de-duplicated; closed to 0.15–1. | source-verified | `src/farmbench/engine/info-sensors.ts:203-222`; focus routing at `:224-235`; weather/market routing at `:252,260` |
+| Effective | `subscriptionNoiseMultiplier` applies only active subscriptions and (when `kinds` given) only matching kinds; closed to 0.15–1. | source-verified | `src/farmbench/engine/info-subscriptions.ts:162-173` |
+| Effective | Source-scoped subscription fidelity is granted only when the subscription's `coveredSourceIds` matches the advice source, and only for matching source kinds (`coveredNoiseMultiplier`); an uncovered source gets 1. | source-verified | `src/farmbench/engine/info-subscriptions.ts:228-275`; scouting focus routing at `:211-226` |
+| Effective | `adviceQualityMultiplier` is the source's published accuracy/bias/conflict quality, then multiplied into the read. | source-verified | `src/farmbench/engine/info-network.ts:549-566` |
+| Effective | `get_advice` composes sensor × subscription × source quality × owner knowledge into `fidelityMultiplier` (min 0.15, max 1); the multiplier scales the *noise draw* and the *published errorBand* only — `truth` is never returned. | source-verified | `src/farmbench/tools/registry/info-advice.ts:577-607,631-651`; `src/farmbench/engine/info-network.ts:405-475` |
+| Never truth | `AdviceObservation` is `{sourceId, kind, value, errorBand, accuracy, bias, conflictOfInterest}`; header explicitly says "never the hidden truth or the noise draw", and `errorBand` is a rounded scale from published parameters. | source-verified | `src/farmbench/engine/info-network.ts:405-475` |
+| Never truth | `adviceObservation` also keeps the published band discrete/coarse (`Math.ceil(bound * 4) / 4`), never the realized error. | source-verified | `src/farmbench/engine/info-network.ts:461-470` |
+| Effective | `get_weather_forecast` returns a premium, finely-banded forecast only when `weather_premium` is active; otherwise returns coarse bands with `enablingTool: 'subscribe'`. | source-verified | `src/farmbench/tools/registry/observe.ts:660-695` |
+| Effective | Scouting observations use `scoutingSensorMultiplier` × `scoutingSubscriptionMultiplier`; strip-trial precision uses `sensorNoiseMultiplier(['field_sensor'])` × `subscriptionNoiseMultiplier(['agronomy'])`. | source-verified | `src/farmbench/tools/registry/info-economy.ts:1060-1072`; `src/farmbench/engine/info-sensors.ts:237-250`; `src/farmbench/engine/info-subscriptions.ts:211-226` |
+| Never truth | Sensors/subscriptions mutate `info.sensors` / `subscriptionRecords` and multipliers only; no crop, weather or market truth field is written by any of these helpers. | source-verified | `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts` (helpers read `state` acyclic) |
 
-## Trace
+## Complete trace
 
-1. **Exposure.** Fidelity helpers are internal engine functions reached through provider
-   tools (`scout_field_visit`, `run_strip_trial`, `get_advice`) and disclosed through the
-   read tools; none is a free oracle.
-2. **Reachability.** Purchased assets are active immediately: `activeSensors` and
-   `activeSubscriptions` filter only on inclusive info-date expiry. `get_advice` reads the
-   same `infoNetwork.sensors`/`subscriptionRecords` seams written by `buy_sensor`/
-   `subscribe` (both are `InfoEconomyExtension` fields).
-3. **Execution.** `get_advice` composes `sensorMultiplier × subscriptionMultiplier ×
-   adviceQualityMultiplier × adjustedRiskRate` into a single `fidelityMultiplier`
-   clamped to [0.15, 1]. That multiplier scales the seeded noise draw and narrows the
-   published band via `adviceObservation`; weather topics tighten published forecast
-   intervals via `publishedForecast`.
-4. **Effectiveness.** Only the covered band tightens: `sensorNoiseMultiplier` filters by
-   `SensorKind` and field scope; `adviceSubscriptionMultiplier` requires a covering
-   `sourceId` (otherwise returns 1); `advisedVisitCostCents`/`advisedLagDays` waive fee
-   and lag only for covering sources. Hidden truth is never published: the band is from
-   published parameters, and `adviceObservation` omits the truth/noise draw.
-5. **Observation and recovery.** Multipliers, coverage, source fidelity, lag and expiry
-   are published by `get_sensors`, `get_subscriptions`, `get_advice`, and the compact
-   `info` slice of `buildObservation` (`observe.ts#buildObservation`, labelled
-   `ADVISORY_PROJECTION_BASIS`, `settlementInput: false`). Stale reads name `get_advice`;
-   lapsed feeds name `subscribe`.
-6. **Settlement and durability.** Fidelity is a view property, not a settlement input by
-   design. The one bridge to a priced decision is the generic delivered advice signal:
-   `advanceAdviceNight` builds a `PriceSignal` whose `observation.value` was computed
-   with the purchased fidelity, and `sell_spot` applies `adviceSalePriceMultiplier`
-   inside `ADVICE_SALE_PRICE_CAP_BPS = 100`. This is a real but generic ±1% price rail;
-   it does not use the portfolio's expected return and does not choose sale timing.
-7. **Repeatability and economics.** Fidelity persists while the asset is active and
-   disappears on expiry. `get_value_of_information` reports what was bought and its
-   calibration, but no consumer turns it into a priced decision — F110-01.
+| Field | `sensorNoiseMultiplier` path | `subscriptionNoiseMultiplier` path | `adviceQualityMultiplier` path |
+| --- | --- | --- | --- |
+| Public tool / action | `get_advice`, `scout_field_visit`, `get_weather_forecast`, `run_strip_trial`, irrigation checks | `get_advice`, `scout_field_visit`, `run_strip_trial`, `get_weather_forecast` | `get_advice` |
+| Registration / availability | all phase `*`, no state predicate (see stage 1) | same | `get_advice` in `infoAdviceToolEntries` (order 54, `info-advice.ts:267-271`) |
+| Handler | `info-advice.ts:579` → `weatherSensorMultiplier` or `marketSensorMultiplier`; `info-economy.ts:760,1063` → `sensorNoiseMultiplier` | `info-advice.ts:583` → `adviceSubscriptionMultiplier`; `info-economy.ts:760,1069` → `subscriptionNoiseMultiplier` | `info-advice.ts:598` inside the fidelity product |
+| Engine mutation | none — pure calculation from `info.sensors` + clock | none — pure calculation from `info.subscriptionRecords` + clock | none — published-source lookup |
+| Scheduler / Night caller | `advanceAdviceNight` delivers the already-noised read (`market-advice.ts:394`) | same | same |
+| Persisted state & invariants | `info.sensors`; active/expired derived from `installedAt` + `lifetimeDays`; no truth fields | `info.subscriptionRecords`; `infoNotExpired`; no truth fields | `info.adviceReads`; invariant validates `value`/`errorBand`/dates |
+| Observation / alert | observation `info.sensorCoverage`; `get_sensors` lists active/expired sensors and residual cost | observation `info.subscriptionNoise`; `get_subscriptions` lists active records and multipliers; stale-advice alerts have `enablingTool: 'get_advice'` | `errorBand` in `get_advice` / signal |
+| Ledger / NAV settlement | purchase posted once (stage 1), sensor residual in `computeNav` | purchase posted once (stage 1); prepaid expense is not an asset | none |
+| Exact source symbol | `sensorNoiseMultiplier`, `publishedSensorNoiseMultiplier`, `sensorKindsForFocus`, `weatherSensorMultiplier`, `marketSensorMultiplier` | `subscriptionNoiseMultiplier`, `coveredNoiseMultiplier`, `adviceSubscriptionMultiplier`, `scoutingSubscriptionMultiplier` | `adviceQualityMultiplier`, `adviceObservation` |
+| Evidence class | source-verified | source-verified | source-verified |
 
-## Stage findings
+## Truth-concealment check
 
-- **F110-01 / INF-01 (High)** — purchased fidelity has no state-priced sale-timing or
-  input decision; the VOI readout is descriptive-only. See
-  [`findings-and-fixes.md`](findings-and-fixes.md).
+- Advice value is a *published* observation (`truth * (1 + bias) + noise *
+  spread * |noiseScale|`) that leaks neither `truth` nor the `noise` draw.
+- Price forecasts/calibration in `get_forecast_calibration` publish `actual`
+  **only after the target day passes** (`forecastCalibrationReport`,
+  `src/farmbench/engine/marketing-plan.ts:487-508`), which is a realised
+  observation, not a forward truth leak.
+- No `get_advice` response field carries the underlying `truth` object. The
+  "truthObservedAt" timestamp is metadata, not the value
+  (`src/farmbench/tools/registry/info-advice.ts:305`).
+
+## Residual issue (owned by stage 5)
+
+Purchased fidelity *does* change the observation that decision handlers see: the
+price-signal observation is consumed by `sell_spot`/contract rails and the
+weather signal by the storm/frost gates. What it does **not** do is choose
+sale *timing*, sold quantity, variety or input rate, nor is there a trial-CI
+input consumer. That is the still-open High finding, tracked in
+[findings-and-fixes.md](findings-and-fixes.md) and
+[05-settlement.md](05-settlement.md).
+

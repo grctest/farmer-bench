@@ -1,76 +1,42 @@
-# 01 · Orientation: what V9 must prove, and who can see it
+# 01 Orientation
 
-## The docs that define the claim
+## Scope
 
-- `lat.md/validity.md#Independent verifiers` (lines 65-69): "Gates accept
-  verifiers so published evidence is recomputed, not trusted; V1, V3, V9 and V13
-  fail closed without them." Concretely: "V9 recomputes the tool boundary and
-  secret scan and V13 recomputes exploit/metamorphic coverage, all failing closed
-  when a hook is missing."
-- `lat.md/design-decisions.md#Gameability resistance` (lines 67-73): evidence
-  must be executable, not asserted. A stub evidence record must not pass.
-- `lat.md/public-api.md#Tool envelopes` (lines 19-25): the provider-facing tool
-  surface is a discriminated-union envelope over the dispatcher, pinned by
-  `api-manifest.json`; this is the boundary V9 is supposed to measure.
-- `lat.md/validity-evidence.md#Capabilities and disclosure` (lines 25-29):
-  `capabilityEnforcementReport` "is the V9 evidence record: it requires both
-  declared and exposed tool lists, measures the boundary from them, and fails
-  closed without them (no boolean fallback)"; `secretExposureScan` scans "real
-  credential values (scanning variable names is not evidence of leakage)."
+Read the verifier, gameability and tool-envelope docs; does the agent see what V9 must prove?
 
-So the documented promise is: V9 = a measured tool boundary **plus** a scan for
-real credential values, independently recomputed by a production verifier, and
-a missing verifier fails the gate.
+## What the docs promise
 
-## What actually exists
+- `lat.md/validity.md#Independent verifiers` — "Gates accept verifiers so published evidence is recomputed, not trusted; V1, V3, V9 and V13 fail closed without them." V9 "recomputes the tool boundary and secret scan".
+- `lat.md/validity-evidence.md#Capabilities and disclosure` — `capabilityEnforcementReport` "is the V9 evidence record: it requires both declared and exposed tool lists, measures the boundary from them, and fails closed without them (no boolean fallback)"; `measureToolBoundary` "computes sorted `undeclared` and `missing` sets instead of hardcoding `true`"; `secretExposureScan` "scans real credential values (scanning variable names is not evidence of leakage)".
+- `lat.md/design-decisions.md#Gameability resistance` — evidence over claims: "publication requires collected artifacts, not prose assertions".
+- `lat.md/public-api.md#Tool envelopes` — every public tool result is a discriminated envelope with `ok`, `status`, `stateHash`, `roundsUsed`.
 
-- `ValidityGateId` includes `V9` (`src/farmbench/validity/gates.ts:25-38`), the
-  gate is in `MANDATORY_GATE_IDS` (`gates.ts:325-336`) and in the strict profile
-  (`gates.ts:340-354`), and `evaluateSecurity` (`gates.ts:1072-1095`) fails closed
-  when the evidence section or verifier is absent.
-- The production verifier is wired: `createProductionVerifiers` returns
-  `verifySecurity: () => security` (`src/farmbench/validity/production-verifiers.ts:148`),
-  where `security` is a `capabilityEnforcementReport` built from
-  `providerVisibleTools()` and `exportToolSchemas()` (`production-verifiers.ts:112-119`).
-- But both measurements are structurally vacuous; see 03 and 04. In short:
-  `exportToolSchemas()` is a projection of `providerVisibleTools()`
-  (`src/farmbench/tools/registry.ts:1157-1171`), and the secret list defaults to
-  empty (`src/farmbench/validity/capabilities.ts:348-351`).
+## What the coding agent can actually see
 
-## The persona: an AI agent playing a 365-day season
+`get_validity_status` (`src/farmbench/tools/registry/observe.ts#get_validity_status`, invoked at seed 1 in `probes/probe-01-orientation.seed1.ts`) is the only validity-facing read tool. It returns:
 
-The prompt asks the auditor to adopt the agent's perspective and play a full
-season through the public tool surface. That persona exposes a framing fact:
+- `gateIds` and `strictGateIds` (V1–V13), so the agent knows V9 is `Tool-boundary security`;
+- `schemaRollout` (`total: 527`, `byStatus: hand-written 112 / generated 415`);
+- the *advisory* authority liveness and catalog-provenance counts;
+- a `publicationCommand` string.
 
-- There is **no tool** that exposes validity gates, V9, the tool boundary or the
-  secret scan. Searching the whole tool tree for `validity|v9|capability`
-  returns only unrelated domain words (e.g. machine capabilities). The farmer
-  agent interacts with `TOOL_REGISTRY` through `invokeTool`; the validity
-  toolkit is a `scripts/`/CLI surface.
-- Therefore the season agent cannot run `scripts/validity-gates.ts`, cannot see
-  its V9 verdict, and cannot be blocked by it mid-season. V9 is an
-  operator/release property, evaluated outside the 365-day loop.
-- The only UI surface that touches V9 is the run-detail security summary, and it
-  explicitly reports `gateState: 'not-evaluated'` with the reason "The release
-  report that evaluates V9 is not stored with this run, so no gate verdict
-  exists here." (`src/_elysia/app/src/routes/runs.ts:188-194`;
-  `src/_elysia/app/src/validity-summary.ts:409-425`).
+It does **not** return any live gate verdict, V9 evidence, tool-boundary measurement, or secret-scan result. The `get_observation` read returns a `capabilities` array, but that is farm-domain readiness (`livestock`, `machinery`, …) and says nothing about the V9 capability probes.
 
-## What this means
+Runtime probe (`probe-01-orientation.seed1.out`): `get_validity_status` → `code: OK`; 521 tools available in the morning phase of a seed-1 run; 9 tools match `validity|security|boundary|capabilit|disclos|secret|audit`, of which 8 are farm security-patrol tools (`run_security_patrol`, `raise_security_alarm`, …) and only `get_validity_status` is about the benchmark gate.
 
-For the farmer persona, V9 is invisible and non-actionable. For the operator,
-V9 is supposed to be the release gate that proves the farm agent could not have
-reached shell/file/network capabilities or leaked credentials. The rest of this
-audit asks whether that operator-side gate is live. It is not (see H-1…H-4).
+## Works
 
-## Fixes
+- A text agent can discover that V9 exists, its name, and that `farmbench validity --profile strict` is the publication command.
+- The tool envelope contract (`ok`/`status`/`stateHash`) is honoured for the read.
 
-- If V9 is meant to constrain the season agent, expose it: a read-only
-  `get_validity_status` tool would let the agent see the boundary and secret
-  scan verdicts, and a session-level refusal would make a forbidden capability
-  actionable. If it is not meant to constrain the agent, the docs should say
-  V9 is a release-only property and stop describing it as a tool-surface
-  measurement of the season.
-- Store the release report (or its V9 subset) beside the run so the dashboard's
-  `verdictRow` (`validity-summary.ts:409-425`) can show a real verdict instead of
-  `not-evaluated`.
+## Broken or missing for an AI agent
+
+1. **V9 status is not observable through the tool surface.** The gate result only exists inside `scripts/validity-gates.ts` / `evaluatePublicationGate`; the agent playing the year cannot read whether V9 passed, which inputs it measured, or whether its own run leaked anything.
+2. **The gate list is static metadata.** `get_validity_status` prints `GATE_IDS` from `src/farmbench/validity/gate-ids.ts#GATE_IDS` unconditionally, so it looks identical whether the live V9 is clean or vacuous.
+3. The `authority` readout it publishes already reports `unwired: 3` and `advisory-no-caller: 5` entries, yet none of the V9/disclosure helpers are classified there (see finding F6 in [findings-and-fixes.md](findings-and-fixes.md)).
+
+## Fix
+
+- Extend `get_validity_status` (or add a read-only `get_validity_gate_status`) with a per-gate `{ id, pass, evidence }` block sourced from a last-collected `ValidityReleaseReport` when one exists, so an agent (not only an operator) can see a blocked V9.
+- Register `capabilityEnforcementReport`, `measureToolBoundary`, `secretExposureScan`, `assertSeedDisclosure` and `promptParityGate` in `src/farmbench/validity/authority-map.ts#AUTHORITY_ENTRIES` so the published liveness readout names their real caller chains.
+

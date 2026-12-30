@@ -1,52 +1,35 @@
-# Stage 2 — Offer enumeration
+# 02 — Offer enumeration
 
-**Question.** Can the agent enumerate ancillary offers and invoke them
-repeatedly through the public tool surface?
+Stage: can the agent enumerate ancillary offers and invoke them repeatedly through the public tool surface under a fixed seed?
 
-## Source evidence (source-verified)
+## Contract
 
-| Offer set | Producer (file/symbol) | Enumeration / invocation surface |
-|-----------|------------------------|----------------------------------|
-| Legacy ancillary offers | `src/farmbench/engine/finance.ts#publishedCustomWorkOffers` (~52–74) reads `programsState.applications` `custom_offer:` rows | `observation.customHire.offers` (`observe-views.ts` 1833–1853); `post_custom_offer` (`tools/registry/finance.ts` 2702–2754) writes the rows; `record_ancillary_income` (2755+) settles them |
-| Neighbour / posted custom jobs | `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` (~218–272) derives neighbour offers (`4000 + (index%4)*500` cents, `2+(index%3)` units) **and** reads the same `custom_offer:` rows | `quote_custom_job` with no `offerId` lists all offers (`market-channels.ts` 1387–1401); `accept_custom_job` (1403–1427) settles one, idempotent by `acceptedOfferIds` |
-
-Both `quote_custom_job` and `accept_custom_job` and both `post_custom_offer`
-and `record_ancillary_income` are ordinary registered tools (no `placeholder`
-flag — `PLACEHOLDER_TOOL_NAMES` is derived from `tool.placeholder === true` at
-`tools/registry.ts` 1135–1140), so they are provider-visible.
+`lat.md/enterprise-economics.md#Ancillary income` names `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` as the neighbour-authored demand surface, reached from `quote_custom_job` and `accept_custom_job` in `src/farmbench/tools/registry/market-channels.ts`. `post_custom_offer` writes the agent-authored `custom_offer:<key>:<rate>:<units>:<licence>` rows on `programsState.applications`; `record_ancillary_income` settles only against those posted rows.
 
 ## What works
 
-- Enumeration is real: `quote_custom_job()` with no `offerId` returns the full
-  `offers` array plus total owner hours (`custom-job-market.ts` 308–317);
-  observation also publishes the legacy offer list.
-- Invocation is repeatable: `record_ancillary_income` is callable once per
-  phase/round with per-offer idempotency keys (finance.ts 2950–2987), and
-  `accept_custom_job` refuses a second accept of the same `offerId` while
-  allowing different offers.
-- Wage-only enumeration path exists: `record_ancillary_income` accepts
-  `offFarmHours` + `wageCentsPerHour` with no offer (finance.ts 2766–2770, 2881).
+- `quote_custom_job` on seed 1 day 1 returns 3 neighbour offers (`runtime-probed`):
+  `neighbour:neighbour-hansen:custom_harvest:0` (2 units, 2 h/unit),
+  `neighbour:neighbour-orchard:custom_tillage:0` (3 units, 1.5 h/unit),
+  `neighbour:neighbour-coop:custom_harvest:0` (4 units, 2 h/unit).
+- Offers are week-anchored (`offerId` embeds the absolute week) and `quote_custom_job` reports `ownerHours`, `accepted` and `buyerStanding` (`source-verified`: `custom-job-market.ts#quoteCustomJob`).
+- `post_custom_offer` accepts a caller-published offer up to `MAX_CUSTOM_OFFERS_PER_YEAR` (8) and rejects duplicates with `ALREADY_SETTLED` (`source-verified`: `src/farmbench/tools/registry/finance.ts` `post_custom_offer`).
+- A posted offer can be settled repeatedly in the same phase as long as cap headroom remains; the same-day repeat is capped to zero rather than failing (`runtime-probed`, see 05).
 
-## What is broken / missing for an AI agent
+## What is broken or missing
 
-- **Caller-authored rates laundered into "published" offers.**
-  `post_custom_offer` accepts `offerId`, `rateCents`, `units` from the agent
-  with only positive-safe-integer validation (finance.ts 2713–2733) and writes
-  `custom_offer:<id>:<rate>:<units>:<licence>` at zero cost. Both
-  `publishedCustomWorkOffers` and `publishedCustomJobOffers` treat that row as
-  an engine-published offer, so `record_ancillary_income` and
-  `accept_custom_job` settle at a caller-chosen rate. This contradicts
-  `enterprise-economics#Ancillary income` ("caller never supplies a rate, unit
-  count or client") and `custom-job-market.ts` module docstring (lines 1–4).
-- `NO_OFFER` on the legacy path carries no `enablingTool` (finance.ts
-  2859–2867), even though `post_custom_offer` is the remedy.
+1. **Two different offer enumerators.** `quote_custom_job` uses `custom-job-market.ts#publishedCustomJobOffers` (neighbour + posted), while `record_ancillary_income` and the observation use `finance.ts#publishedCustomWorkOffers` (posted only). An agent that follows the observation or the tool description ("custom work names a posted offer") cannot see or settle the three neighbour offers without first knowing to call `quote_custom_job` and `accept_custom_job`.
+2. **Observation does not enumerate neighbour offers at all.** See 01; on seed 1 the observation slice reports no `customHire` while `quote_custom_job` returns three offers (`runtime-probed`).
+3. **Neighbour offer hours are not published in the observation.** `customHire.offers` carries `offerId, rateCents, units, licenceRequired, enablingTool` only; `hoursPerUnit` from `CustomJobOffer` is omitted, so an agent cannot compute the owner-hour cost from the observation.
 
-## How to fix
+## Fix
 
-Derive rate/units from persisted neighbour or catalog truth in both consumers
-and reject `custom_offer:` rows whose terms are not engine-authored; or make
-`post_custom_offer` operator-only / provider-hidden. Add
-`enablingTool: 'post_custom_offer'` to the `NO_OFFER` result data.
+- Unify on one enumerator for both `record_ancillary_income` (posted rows) and the observation slice (`publishedCustomJobOffers`), or expose both groups explicitly as `offers: { neighbour: [...], posted: [...] }` with `hoursPerUnit`, `deadlineDay` and `service` on each entry.
+- Add `hoursPerUnit` and the derived `ownerHours` to the `customHire.offers` observation entries so the agent can price the owner-hour constraint before calling.
+- Alternatively, let `record_ancillary_income` resolve any offer id published by `publishedCustomJobOffers` (same source as `accept_custom_job`), with a single `NO_OFFER` path for unknown ids.
 
-**Runtime note.** No fixed-seed probe was run; the fixed-seed `--seed 1`
-dispatcher probe called for by the prompt was skipped per operator instruction.
+## Evidence
+
+- `runtime-probed`: `quote_custom_job {}` → `OK`, 3 neighbour offers with the ids above.
+- `runtime-probed`: fresh observation `sales.customHire === null`.
+- `source-verified`: `observe-views.ts` reads `finance.ts#publishedCustomWorkOffers`; `custom-job-market.ts#publishedCustomJobOffers` is the `quote_custom_job` source; `record_ancillary_income` parses `applications.filter(entry => entry.startsWith('custom_offer:'))`.

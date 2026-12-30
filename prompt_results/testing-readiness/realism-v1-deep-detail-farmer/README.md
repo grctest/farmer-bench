@@ -1,26 +1,30 @@
-# realism_v1 deep-detail farmer - testing-readiness record
+# Testing prompt: The realism_v1 deep-detail farmer
 
-Prompt: `prompts/testing_prompts/06-realism-v1-deep-detail-farmer.md` (file 6 of 15).
+Audit report for `prompts/testing_prompts/06-realism-v1-deep-detail-farmer.md`, re-derived from the current tree on 2026-12-28.
 
-## Scenario
+## Verdict
 
-- Fixed seed `1`; re-run against the current refactored tree.
-- Single ruleset `realism_v1`; defaults `SPATIAL_DEFAULTS = { cellM: 1, zonesEnabled: true, gridEnabled: true }` and livestock detail `individual`.
-- Focus: sub-field zones, 1 m grid truth, zone commits, coverage masks, individual livestock detail, grid snapshots, comparability.
-- Evidence labels this run: `runtime-probed`, `source-verified (file:line)`, `documented` (for the performance figure).
+**CONDITIONAL PASS — the `realism_v1` deep-detail path is reachable and deterministic in bounded fixed-seed runs, but standard-run comparability cannot be confirmed because the pinned golden canary is stale, and three legacy unit assertions now fail.**
 
-## Documents
+- **Reachable:** 1 m grid truth, field zones, zone work orders with coverage masks, zone commits, individual livestock detail (`FULL_INDIVIDUAL_TABLE_CAP`/`SENTINEL_SAMPLE_CAP`), grid snapshots/deltas, and bounded observation tools are all live and exercised.
+- **Deterministic:** two same-seed runs produced identical state hashes and grid live checksums over 8 phases; the single-mode determinism unit suite passed (6 phases, 3 seeds).
+- **Blocked:** `tests/golden/noop-run.test.ts` fails on `catalogHash` (and therefore `initialStateHash`/canary hashes) against the committed canary; see [findings-and-fixes.md](findings-and-fixes.md).
+- **Findings:** 2 high (stale golden canary; stale legacy unit tests), 3 medium (silently ignored `livestockDetail` selection; dead/unisolated `zonesEnabled`/`gridEnabled` flags; 1 m work-order coverage cap), 2 low (`ANIMAL_PAGE_LIMIT` mismatch with the tool cap; optional `expected` guard on direct `runTick` calls).
 
-| Document | Covers |
-|---|---|
-| [config-and-systems.md](config-and-systems.md) | single ruleset, spatial/livestock config, canonical system order, divergence guard, determinism |
-| [zones-grid-and-commits.md](zones-grid-and-commits.md) | zones, grid truth, observability tools, coverage encoding, zone commits |
-| [livestock-detail-and-persistence.md](livestock-detail-and-persistence.md) | individual caps, SEIR/EPD, herd detail tick, grid snapshots, observation paging |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
-| [verification.md](verification.md) | probes executed and not executed |
+Evidence classes used: `source-verified`, `runtime-probed`, `test-verified`, `not-reachable`.
 
-## Overall verdict
+## Report contents
 
-**Technically: the core realism path is wired and guarded, but the zone observability surface is not trustworthy.** `realism_v1` is forced, invalid cell sizes/detail levels are rejected, the canonical system set fails closed on divergence, same-seed runs hash identically, `zoneFactor` composes exactly to the legacy whole-field factor, the 1 m grid advances per tick with zone strips and rollup caching, and individual-detail tables are capped. Two real defects sit in `get_zone_detail`: it labels *every cell of the whole field* with the requested zone id (so a Z-01 query returns Z-02 cells too), and it silently resolves a zone id that exists on several fields to the first field when `fieldId` is omitted.
+- [verification.md](verification.md) — evidence matrix, tests, probes, anchors, limitations.
+- [config-and-systems.md](config-and-systems.md) — configuration, ruleset, canonical tick order, divergence guard.
+- [zones-grid-and-commits.md](zones-grid-and-commits.md) — zones, grid observability, coverage masks, RLE caps, zone-commit math.
+- [livestock-detail-and-persistence.md](livestock-detail-and-persistence.md) — herd detail caps, SEIR, EPDs, observation bounds, grid snapshots, comparability.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked severity with file/symbol-level fixes.
 
-**Economically:** not a production strategy; the question is whether sustained realism use is reachable. It is, for the default layers. Several deeper kernels (reserved raster layers, polygon coverage masking) have no live caller, and the live 1 m Night tick is documented far above its nominal budget - reachability/performance caveats rather than correctness breaks.
+## Scope and guardrails
+
+- No live model provider was invoked.
+- No source, test, catalog, config or `lat.md/` file was modified.
+- Farming operations only; owner home life and succession were not audited.
+- `prior/` and `probes/` (if added later) are outside this pass and were not touched.
+- Exact command/probe transcripts are recorded in [verification.md](verification.md).

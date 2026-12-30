@@ -1,40 +1,41 @@
-# Stage 4 — Booking, lead time and capacity
+# 04 — Booking, lead time and capacity
 
-**Question:** does `bookContractor` enforce a real scarce pool on a real field, reject bad requests specifically, and persist the booked week/field/acres/service/locked cost for the completion?
-
-**Verdict: Partial. The booking gate and persistence are correct; the pool is not drawn down by immediate hires (TDI-M1) and the published next-week/available hints are not capped at physical free crew-days (TDI-M2).**
+**Stage verdict: Partially functional.** Field validation, integer acres, crew-day derivation, capacity gate, refused-booking non-destructiveness and persisted booking terms are implemented. The nine-week scan is missing (F-02), settled crew-days are not retained (F-03), and a below-quote offer on a tiling booking is ignored instead of refused (F-07).
 
 ## Evidence matrix
 
-| Claim | Authority (exact symbol) | Evidence class | Result |
-|---|---|---|---|
-| Rejects nonexistent `fieldId` | `hire-contractor.ts` line 285–288 `UNKNOWN_FIELD` | source-verified | Pass |
-| Phase restricted to M/A/E | `hire-contractor.ts` `phase: 'M/A/E'`; `registry-types.ts#isToolAvailableInPhase`; dispatcher `PHASE_NOT_ALLOWED` | source-verified | Pass |
-| Integer acres | `hire-contractor.ts` lines 349–362 (`Number.isSafeInteger`, > 0) applied to `requestedAcres`, which defaults to `field.acres` | source-verified | Pass (a smaller requested acreage is then silently expanded to the whole field: `acres = field.acres`) |
-| `crewDays = max(1, ceil(acres/10))` | `hire-contractor.ts` line 501 and 715 | source-verified | Pass |
-| Capacity checked against the physical pool | `contractor-capacity.ts#bookContractor` → `#contractorAvailableCrewDays` (min of reputation-adjusted and physical free) | source-verified | Pass |
-| A higher offer cannot create crew-days | `bookContractor` never reads `offeredRateCents`; handler charges `ratePerAcre` from the quote | source-verified | Pass |
-| 0 % remaining is a specific non-destructive refusal | `#ContractorBookingResult` `{ok:false, code:'CONTRACTOR_UNAVAILABLE', nextAvailableWeek, remainingCapacityPct}`; handler adds a notice only | source-verified | Pass |
-| Booked week/field/acres/service/locked cost persist | `contractor_booking` item with `contractorSpec` and `amountCents`; invariant `src/farmbench/engine/state/invariants-extra.ts#assertScheduledItems` | source-verified | Pass |
-| The week's crew pool is drawn down by every hire | only scheduled `contractor_booking` items count in `hire-contractor.ts#bookedCrewDaysForWeek`; the immediate branch adds no scheduled item | source-verified | **Fail — TDI-M1** |
-| Published available crew-days never exceed physical free days | `machinery.ts#contractorMarketView` computes `floor(adjusted/100 * pool)` without the `contractorAvailableCrewDays` cap; `hire-contractor.ts#nextAvailableWeekForService` and `observe-views.ts` next-week hints likewise use reputation-adjusted remaining only | source-verified | **Fail at trusted standing — TDI-M2** |
-| The scan is 9 weeks ahead | `bookContractor` candidate quotes `Array.from({length: 8})`; horizon guard `startWeek > currentWeek + 7`; `get_contractor_market` `weekCount = 8`; the acceptance test expects 9 for `get_contractor_market` | source-verified + committed-artifact | **Fail/drift — TDI-L1** |
+| Gate | Result | Evidence class |
+|---|---|---|
+| Rejects nonexistent `fieldId` | `UNKNOWN_FIELD` before any capacity/cash work | source-verified |
+| Rejects phases outside M/A/E | `tool.phase = 'M/A/E'`; dispatcher's `isToolAvailableInPhase` returns `PHASE_NOT_ALLOWED` before the handler | source-verified |
+| Enforces integer acres | `acres` must be a safe integer > 0; fractional rejected `VALIDATION_ERROR` | source-verified |
+| Rejects acres above field | `CAPACITY_EXCEEDED`; then `acres := field.acres` (whole-field pricing) | source-verified |
+| `crewDays = max(1, ceil(acres/10))` | Both immediate and booking branches | source-verified |
+| Start/end day window validation | `startDay` 1..365, same-day rejected, `endDay` in `startDay..365`, overlap check on absolute days | source-verified |
+| Horizon | Current + 7 bookable weeks (8-week horizon); later weeks → `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek` and `nextAvailableWeek` hint | source-verified |
+| 9-week scan | Not present (see F-02); `nextWeekWithCapacityFor` over 8-week arrays | source-verified |
+| Higher offer cannot create crew-days | `bookContractor` treats `offeredRateCents` only as disclosure (`offeredRateIgnoredCents`); capacity comes only from the seeded pool and persisted farm bookings | source-verified |
+| 0% remaining refuses specifically and non-destructively | `bookContractor` returns `CONTRACTOR_UNAVAILABLE` (never creates crew-days); handler adds a refusal notice and leaves economics untouched | source-verified |
+| Booked week/field/acres/service/locked cost persist | `scheduled` item `contractor_booking` with `dueDay`, `dueYearIndex`, `amountCents`, `productId: 'tiling'`, `quantity: crewDays`, `supplierId: fieldId`, `acres`, `weekIndex`, `ratePerAcreCents`, `contractorSpec` | source-verified |
+| Booked week can settle to real tile install | Night `settleDueContractorBookings` (stage 02/09) | source-verified |
+| Caller cannot underprice (tiling immediate) | Immediate path rejects `rateCentsPerAcre < ratePerAcre` with `VALIDATION_ERROR` | source-verified |
+| Caller cannot underprice (tiling booking) | **No** — in the booking branch `offeredRate` is forced `undefined` for `service === 'tiling'`, so a below-quote `rateCentsPerAcre` is accepted at the state-derived quote and not echoed as `ignoredArgs` | source-verified |
+| Over-market offer is discarded | Non-tiling/immediate echo `ignoredArgs`; tiling immediate echoes if different | source-verified |
 
-## Full trace
+## End-to-end trace
 
-1. **Argument resolution.** `invoke` reads `service|operation`, `fieldId|field_id` through `stringArg`, rejects an unknown service with `UNKNOWN_SERVICE` and an unknown field with `UNKNOWN_FIELD`, and validates `startDay` 1..365, `endDay` in `startDay..365`, `bookOnly` needs `startDay`, same-day hire rejected, fractional/oversize acres rejected.
-2. **Horizon.** `startWeek = floor((startDay−1)/7)`; a start beyond `currentWeek + 7` is refused with `CONTRACTOR_UNAVAILABLE` and a `nextAvailableWeek` computed from the 8-week horizon quotes. A past day-of-year is treated as next year (`bookingYearIndex = yearIndex + 1`) but the horizon test compares week-of-year only, so a next-year booking can be far beyond 8 calendar weeks while passing the guard (Low, recorded with TDI-L1).
-3. **Pool check.** `bookContractor` builds the quote, applies `applyContractorBookings` for the farm's own bookings, applies `reputationAdjustedContractorCapacityPct`, then asks `contractorAvailableCrewDays` for the bookable headcount (capped at physical free). It accepts if `remaining > 0 && crewDays <= availableCrewDays`.
-4. **Persistence.** The handler appends a `contractor_booking` scheduled item: `id CONTRACTOR-<service>-<startDay>-<seq>`, `dueDay startDay`, `dueYearIndex`, `amountCents lockedCost`, `productId service`, `quantity crewDays`, `unit 'crew-days'`, `supplierId fieldId`, `effectKind 'field_effect'`, `acres`, `weekIndex`, `ratePerAcreCents`, `contractorSpec`.
-5. **Drawdown.** `bookedCrewDaysForWeek` reads `state.scheduled` only. The immediate branch (no `startDay`) installs the tile and returns without adding any item, so the next immediate or booked call in the same week sees the original pool. The completion work order it appends carries no crew-day field.
-6. **Hints.** `contractorMarketView`'s `availableCrewDays` and `nextAvailableWeek`, `bookContractor`'s `nextAvailableWeek`, `#nextAvailableWeekForService` and the observation next-week strip each derive capacity slightly differently; none of the first four uses the physical cap that the booking gate uses. Worked example: pool 12, 6 crew-days already booked (raw remaining 50 %), standing 100 → factor 1.2 → adjusted 60 % → shelf says `floor(0.6×12) = 7` crew-days, but `bookContractor` caps at 6 and refuses a 7-crew-day request.
+1. **Dispatch:** `hire_contractor` (order 72, domain `machinery`, action `hire_contractor`, phase `M/A/E`, `available = externalLaborAllowed`). Args validated by `validateToolArgs` against the generated closed schema (413 properties); required alternatives `service|operation` and `fieldId|field_id`.
+2. **Handler validation order:** service presence (`VALIDATION_ERROR`) → known service (`UNKNOWN_SERVICE`) → `bookOnly` needs `startDay` → immediate plant/drill refusal → `UNKNOWN_FIELD` → `FIELD_IS_ENERGY_SITE` → tillage/plant gates → tiling gates (`already tiled`, `soil.temperatureC <= 0`) → acres integer and ≤ field.acres → whole-field acres.
+3. **Booking branch:** `boundaryId`/`grade` length, `startDay` 1..365 and not today, `endDay`, absolute-day overlap (`WINDOW_OVERLAP`), `cancellationPct` must equal `CONTRACTOR_CANCELLATION_PCT`, booking-count cap (`BOOKING_LIMIT_EXCEEDED`), horizon check, per-week capacity loop (`contractorAvailableCrewDays`), `bookContractor`, quoted rate, offered-rate validation (non-tiling), locked cost, booking id high-water scan, `ContractorBooking` persisted.
+4. **Immediate branch:** get current week, harvest window gate (not tiling), crewDays, `bookContractor`, rate (`tilingRatePerAcre` for tiling), offered-rate validation, cash check (`INSUFFICIENT_FUNDS` with `borrow_operating_line`), field effect, ledger, reputation, work order, crew marker.
+5. **Scheduler/Night caller:** settlement at Night via `settleDueContractorBookings`; no scheduler dispatch for the contractor order.
+6. **Persisted state / invariants:** `scheduled[]`, `contractorSpec`, `amountCents`, `quantity`; `assertScheduledItems` and `assertStateInvariants` validate booking ids, service ids and field existence.
+7. **Observation/alert:** booking row in `observation.contractor.bookings` (week, field, crew days, but no tiling alert — F-06). `hire_contractor` refuses with `CONTRACTOR_UNAVAILABLE` and adds `NOTICE-CONTRACTOR-REFUSAL-...` with `get_contractor_market` as the notice hint mapping (`NOTICE_TOOL_BY_CODE`).
+8. **Ledger/NAV:** a booked tiling hire shows no ledger change until Night settlement; the lock is `amountCents = Math.round(ratePerAcre × acres)`.
+9. **Exact symbols:** `hireContractorToolEntry.invoke`, `bookContractor`, `nextWeekWithCapacityFor`, `nextAvailableWeekForService`, `contractorAvailableCrewDays`, `contractorAdjustedRemainingPct`, `bookedCrewDaysForWeek`, `contractorContext`, `tilingRatePerAcre`, `CONTRACTOR_CANCELLATION_PCT`, `FOUNDATION_BOUNDS.maxContractorTerms`.
 
-## Stage findings
+## Gaps in this stage
 
-- **TDI-M1 (Medium):** immediate hires do not persist crew-day drawdown.
-- **TDI-M2 (Medium):** capacity/next-week hints can exceed the physical pool at trusted standing and ignore the farm's own bookings in the observation strip.
-- **TDI-L1 (Low):** 8-week horizon versus the 9-week surface the acceptance test pins; next-year booking bypasses the horizon.
-
-## Not re-probed
-
-Pool drawdown and hint values are source-derived; no seeded quote was executed.
+- **F-02 (Medium):** period is eight weeks, not nine.
+- **F-03 (Medium):** after a booked hire settles, `settleDueContractorBookings` removes the `contractor_booking` row without writing the `hire_contractor_crew` marker that the immediate path writes. `bookedCrewDaysForWeek` then returns 0 for that week, so a second booking in the same week can draw fresh crew-days from an already-consumed pool.
+- **F-07 (Low):** tiling booking ignores a caller rate below the quote; immediate tiling rejects it. Fix: apply the same offered-rate check and `ignoredArgs` echo in the booking branch.

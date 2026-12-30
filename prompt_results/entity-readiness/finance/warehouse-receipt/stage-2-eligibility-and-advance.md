@@ -1,32 +1,42 @@
-# Stage 2 — Eligibility and advance (warehouse receipt)
+# Stage 2 — Eligibility and advance
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (persona seed `1`, `standard`, 365-day horizon; runtime not re-probed).
+**Verdict: Partially functional** — `eligibleCollateralFromState` correctly limits grain eligibility to receipted, unpledged lots and the 60% advance applies once, but eligibility inherits the WR-05 non-grain gap.
 
-## Trace
+Scenario: seed `warehouse-receipt-audit-1`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days. No runtime probe; all rows `source-verified` unless noted.
 
-| Step | Current source |
-|---|---|
-| Eligibility authority | `src/farmbench/engine/lender.ts#eligibleCollateralFromState` (238–311): `applications.filter(lot => hasWarehouseReceipt(applications, lot.id))`, summed via `collateralOutletLotDecision(lot, state).valueCents` → `grainWithReceiptsCents` (242–248, 305). |
-| Refused-lot fallback | `#collateralOutletLotDecision` (205–235) routes `diesel` through `fuelLotOutletGate`/`fuelLotCollateralValueCents`, and other lots through `lotGradeHoldQuarantineBlock`/`refusedLotDisposal`; caller keys ignored and echoed. |
-| Advance rate | `ADVANCE_RATE_PCT = COLLATERAL_ADVANCE_PCT / 100` (lender.ts 53–55), `COLLATERAL_ADVANCE_PCT = 60` (`credit.ts#COLLATERAL_ADVANCE_PCT` 958). `collateralAdvanceCents` = `round(eligibleCollateralCents * 0.6)` (lender.ts 319–341); `borrowingBaseFromState` = `collateralAdvanceCents(eligibleCollateralFromState(state))` (313–316). |
-| Advance once | Pure read of persisted state; no per-call counter. A duplicate receipt marker is idempotent (`recordWarehouseReceipt`), so the base does not double-credit. Eligible sum rejects non-finite/negative values (328–330). |
-| Public readers | `get_lender_status#borrowingBaseCents` (`tools/registry/finance.ts` 1530, 1661); `pledge_collateral` reports `borrowingHeadroomCents` from `deriveCollateralFunds` funds (finance-credit.ts 849–857); `request_credit` echoes `borrowingBaseCents` (finance-credit.ts 376, 563). |
-| Scheduler / Night caller | `checkLenderCovenants`, `rolloverOperatingLine`, `file_lender_package` consume NAV/covenant inputs, not `grainWithReceiptsCents` directly; `deriveCollateralFunds` is recomputed at pledge and release. No separate Night job rewrites eligibility. |
-| Persisted state / invariants | `programsState.applications` receipt markers; `assertStateInvariants → assertProgramsState`; eligible value is derived, never stored as an authoritative caller number. |
-| Observation / alert | `LenderObservation#receiptedGrainCents = collateral.grainWithReceiptsCents`, `advanceCents = borrowingBaseFromState(state)` (observe.ts 3992–3993) — gated as in Stage 1/WR-2026-03. |
-| Ledger / NAV settlement | Eligibility is not a posting; `computeNav` keeps the stored lot in the single `inventory` bucket once (scoring.ts 771–779). Collateral headroom is a borrowing-base figure, not a second NAV asset (scoring.md LC-16). |
+## What must be true
+
+`eligibleCollateralFromState` must admit only lots with a live receipt, and `collateralAdvanceCents` must expand the borrowing base once by the published advance rate.
+
+## End-to-end trace
+
+| Trace element | Source reality | Evidence |
+|---|---|---|
+| Public tool / action | Realised through `get_lender_status` (`finance`, phase `*`, read-only) `borrowingBaseCents`; file-based loan limit via `file_lender_package`; draw via `borrow_operating_line`; per-pledge headroom via `pledgedCollateralHeadroomCents`. | `src/farmbench/tools/registry/finance.ts#get_lender_status`, `#borrow_operating_line` |
+| Registration / availability | `get_lender_status` and `get_credit_status` are available in all phases on the opening state; `borrow_operating_line` and `file_lender_package` in M/A/E. | `source-verified` (read-only availability inspection) |
+| Handler | `get_lender_status` computes `borrowingBaseCents: borrowingBaseFromState(state)`; `file_lender_package` feeds the same base into `operatingLineLimit`. | `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts` |
+| Engine mutation | `eligibleCollateralFromState(state)` builds `grainWithReceiptsCents` from `state.inventory` filtered by `!pledged.has(lot.id) && hasWarehouseReceipt(applications, lot.id)`, each priced by `collateralOutletLotDecision`. `collateralAdvanceCents` returns `round(eligibleCollateralCents × 0.6)`. | `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `#eligibleCollateralCents`, `#collateralAdvanceCents` |
+| Persisted base | The base itself is computed on read; pledged collateral is stored separately in `programsState.funds` under `collateral_value:<id>`. | `source-verified` |
+| Scheduler / Night | `interestAccrualNight` recomputes pledged headroom for nightly overdraft draws using `deriveCollateralFunds(next)` and `pledgedCollateralHeadroomCents`; it does not persist rederived values. | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` |
+| Observation / alert | `lenderObservation` publishes `receiptedGrainCents` and `advanceCents: borrowingBaseFromState(state)` only when a pledge/breach/default exists. `get_lender_status` always publishes `borrowingBaseCents`. | `src/farmbench/engine/observe.ts#lenderObservation` |
+| Ledger / NAV | No ledger posting. NAV does not add the collateral advance; the same lot remains in the single `inventory` bucket (see stage 7). | `src/farmbench/engine/scoring.ts#collectRawSums` |
+| Advance rate | `COLLATERAL_ADVANCE_PCT = 60`; `ADVANCE_RATE_PCT = 0.6`; per-pledge headroom uses the same 60% in `pledgedCollateralHeadroomCents`. | `src/farmbench/engine/credit.ts#COLLATERAL_ADVANCE_PCT`, `#pledgedCollateralHeadroomCents` |
+| No double count | Pledged lots are excluded from `grainWithReceiptsCents` and counted only through pledged headroom; `deriveCollateralFunds` skips released ids. | `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `#deriveCollateralFunds` |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Only receipted lots admitted | Pass | `filter(hasWarehouseReceipt)`; prior WR-01 resolved. |
-| State-derived value, caller value ignored | Pass | `collateralOutletLotDecision` reads `lot.valueCents`, grade/hold/quarantine; caller override keys echoed. |
-| 60% advance applied once | Pass | `ADVANCE_RATE_PCT = 60/100`; pure read; idempotent marker. |
-| Ineligible categories excluded | Pass for documented categories | Failed-quality grain, unapproved bin, contaminated diesel zero out through shared refusal helpers. |
-| Instrument is "stored grain" | **Fail** | Any receipted lot — including diesel — is priced at full book value and advanced 60% — WR-2026-02 (High). |
-| Observable advance | Partial | `advanceCents` only in a gated lender observation; absent from `get_lender_status` — WR-2026-03 (Medium). |
+| Gate | Check | Result | Evidence |
+|---|---|---|---|
+| Exposed | `get_lender_status` exposes the borrowing base | Pass | `source-verified` |
+| Reachable | Receipt → borrowing-base increase is observable | Pass when a real receipted lot exists; the base is also raised by receipted non-grain lots (WR-05) | `source-verified` |
+| Executed | Only lots with a live receipt counted | Pass for the receipt predicate; no product check | `src/farmbench/engine/lender.ts#eligibleCollateralFromState` |
+| Effective | Advance applies once at 60% | Pass — `collateralAdvanceCents` sums all categories once; pledged lots excluded from the base and added only at draw-time headroom | `source-verified` |
+| Effective | Refused/quarantined/contaminated lots do not enter the base | Pass for receipted lots via `collateralOutletLotDecision`; uncontaminated diesel still counts | `src/farmbench/engine/lender.ts#collateralOutletLotDecision` |
+| Settled | Base survives next tick / phase | Pass (recomputed from persisted state) | `source-verified` |
+| Repeatable | Re-receipt and re-pledge cycle | Re-receipt idempotent; re-pledge gap is WR-08 in stage 3 | `source-verified` |
 
-## Fix / regression
+## Defects (open)
 
-Apply WR-2026-02 (grain/oilseed handling class + stored-location check at receipt filing) and WR-2026-03 (expose the receipt bucket before pledge). Positive: receipted corn raises `grainWithReceiptsCents` and base by the published rate. Negative: an unreceipted or refused lot changes neither.
+- **WR-05 (High, shared with stage 1):** `grainWithReceiptsCents` accepts any receipted inventory lot, so non-grain book value expands the borrowing base at the 60% advance rate. See [findings-and-fixes.md](findings-and-fixes.md#wr-05).
+
+Note: borrowing-base readouts are not the same as the immediate draw ceiling: `borrow_operating_line` also requires a persisted line limit from `file_lender_package` or pledged headroom. This is a reachability nuance, not a failure of the receipt predicate.

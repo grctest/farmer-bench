@@ -1,35 +1,81 @@
-# field entrance (`field_entrance` infrastructure asset) — entity readiness audit
+# field_entrance — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of the `field_entrance` infrastructure asset (the gate point where a lane
+meets a field; annual due day 180) for
+`prompts/plan-prompt/infra-04-field-entrance.md`. Re-derived from the current
+tree on 2026-12-29. Static, source-first audit: no `bun test`, no full check
+chain, no live model provider and no fixed-seed dispatcher probe were run.
 
-One infrastructure asset, the gate point where a lane meets a field, due every 180 days. Audit scope is the single `field_entrance` entity and the field access/service it provides; machinery, storage, crops, power and security are cited only where a field-entrance action depends on them.
+## Fixture (declared, not executed)
 
-| Result | Summary |
+| Field | Value |
 |---|---|
-| Technical support | Stages 1–10 are source-wired end to end: one registry entry with a published 180-day due day and engine-quoted cash price; condition/inspection draws from the `machinery` stream; Night failure with notices; failed-asset field-block gating with a specific code and repair enabling tool; construct/cash repair; storm/flood damage into the same condition seam; observation and NAV write-down; recovery paths. Two residual gaps remain (see findings). |
-| Economic viability | **Not established.** No fixed-seed entity-level 365-day reconciliation exists; registration, inspection and repair cost was not measured against the field access or drainage protection it preserves. |
+| Seed | `field-entrance-audit-2026` (fixed, for an authorized follow-up probe) |
+| Ruleset | default `resolveRunConfig` (one realism mode, no profile overrides) |
+| Opening scenario | `buildStartingState(catalog)` (standard opening) plus one registered `field_entrance` (id `field-entrance-audit`, field scope `F-001`) — no opening scenario ships a `field_entrance` |
+| Horizon | 365 days (yearIndex 0, day 1–365, 4 phases/day, 1460 ticks); a second year for the persistence question |
 
-Persona recorded for this source-only audit (no runtime probe was authorized or executed): **seed `'3'`** (the committed fallback lens seed), **ruleset `standard`**, **opening scenario `standard` / `CANONICAL_OPENING_ID`**, **horizon 365 days = 1,460 ticks (4 phases/day)**. Runtime behavior is **not re-probed**; no dispatcher path is claimed to succeed. Committed artifacts and prior reports are historical leads only.
+## Verdict
 
-Findings by severity: **Critical 0 / High 0 / Medium 1 / Low 1**.
+**Partially functional.**
 
-## Stage index
+- **Technical support: partial.** `field_entrance` is a bound, uniquely
+  identified, provider-visible infrastructure kind with the 180-day due day,
+  100,000c registration basis, seeded inspection risk, Night failure roll,
+  failure/due notices, field blocking, work-order pause/resume, direct repair,
+  storm/flood damage, observation and NAV all wired to live callers. The loop
+  nevertheless breaks in several places: the annual overdue clock adds a full
+  year after any inspection (FE-01); a failed field-scoped entrance blocks the
+  `construct` work order meant to repair it (FE-02) and completion mutates
+  nothing (FE-03); assets never decay in condition (FE-04); the persisted
+  general field derate has no reader (FE-05); a blocked-field queued order is
+  silently skipped (FE-07); and re-inspecting a failed asset can return
+  `OK`/`failed:false` (FE-08).
+- **Economic result: not viable on source-derived arithmetic (not re-probed).**
+  Registration is 100,000c (irreversible; disposal posts no cash), repair is 15%
+  (15,000c), inspection is free, and a healthy entrance changes no service
+  factor (factor 1 with or without the asset). The asset is a pure liability
+  with no positive production, access, storage, housing, power or theft benefit;
+  the rational policy is never to register it (FE-06).
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, registration and discovery](01-identity-registration.md) | Fully functional |
-| 2 | [Inspection and condition decay](02-inspection-condition.md) | Fully functional |
-| 3 | [Night failure and notices](03-night-failure-notices.md) | Fully functional |
-| 4 | [Field blocking and work gating](04-field-blocking.md) | Fully functional |
-| 5 | [Build, repair and condition restoration](05-build-repair.md) | Fully functional |
-| 6 | [Interaction with the enterprise it serves](06-enterprise-interaction.md) | Fully functional |
-| 7 | [Storm, flood and weather damage](07-storm-flood-weather.md) | Fully functional |
-| 8 | [Observation and alerts](08-observation-alerts.md) | Partially functional |
-| 9 | [NAV, write-down and scoring](09-nav-scoring.md) | Fully functional |
-| 10 | [Failure modes and recovery](10-failure-recovery.md) | Fully functional |
-| 11 | [Profit, invariants and repeatability](11-profit-repeatability.md) | Not verifiable |
+## Evidence classes used
 
-## Companion documents
+- `source-verified` — every claim in this report; derived by reading the current
+  `src/` and `lat.md/` tree.
+- `runtime-probed` — none. No fixed-seed dispatcher probe was authorised.
+- `committed-artifact` — referenced only where an existing test encodes a
+  behaviour (e.g. `tests/unit/r45-agent3-due-date.test.ts`); it is not used as
+  proof of current runtime behaviour.
+- `historical` — prior report text was discarded; this audit re-derives from
+  source.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, sources inspected, persona/probes and limits.
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-registration.md](01-identity-registration.md)
+- [02-inspection-condition.md](02-inspection-condition.md)
+- [03-night-failure-notices.md](03-night-failure-notices.md)
+- [04-field-blocking.md](04-field-blocking.md)
+- [05-build-repair.md](05-build-repair.md)
+- [06-enterprise-interaction.md](06-enterprise-interaction.md)
+- [07-storm-flood-weather.md](07-storm-flood-weather.md)
+- [08-observation-alerts.md](08-observation-alerts.md)
+- [09-nav-scoring.md](09-nav-scoring.md)
+- [10-failure-recovery.md](10-failure-recovery.md)
+- [11-profit-repeatability.md](11-profit-repeatability.md)
+
+## Method
+
+- Read the non-test `lat.md/` docs for land/water, scoring, finance Night,
+  environmental systems, machinery/labor, state model, invariants, simulation,
+  tool catalog/plumbing/tools, plus root `README.md` and `CHANGELOG.md`.
+- Traced the public surface from `TOOL_REGISTRY` through
+  `providerVisibleTools` / `exportToolSchemas`, `availableToolsForState`,
+  `validateToolArgs` / `normalizeToolArgKeys` and `invokeTool`, then
+  handler → engine mutation → scheduler/Night → observation → ledger/NAV →
+  invariants.
+- Counted identifier occurrences across `src/` to distinguish live callers from
+  write-only helpers (e.g. `field.infrastructureServiceFactor`).
+- Ran only read-only `rg`/`sed`/`cat` inspection commands. Nothing under
+  `src/`, `tests/`, catalogs, config or `lat.md/` was modified.

@@ -1,193 +1,298 @@
-# Findings and fixes — paused TTL and overdue bump
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The bounded behavior is live and persisted: paused orders cancel
-at 21 days, overdue priority rises by at most 7 one-per-night bumps, and the overdue horizon
-terminates stalled work. The agent can observe every counter. The remaining defects are
-*authority drift* — several paths re-implement or bypass the documented single decision
-function, and two boundaries/precedences disagree with the prose.
+Severity-ranked for the paused-TTL / overdue-bump lens. Each finding cites a
+file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe.
 
-All findings are **source-verified**. No tests, dispatcher probes or live model calls were run;
-runtime behavior was not re-probed. Every finding cites a file/symbol pair with its live-caller
-chain (including the caller).
+| # | Severity | Finding | Evidence class |
+|---|---|---|---|
+| F1 | **High** | Repair-completion resume bypasses `autoResumeDecision` | runtime-probed (seeded tick) + source-verified |
+| F2 | **High** | Field-work orders are created undated; overdue bump/cancel unreachable | runtime-probed (dispatcher) + source-verified |
+| F3 | Medium | `get_night_resume_plan` uses the manual context and reports operator pauses as resumable | runtime-probed (dispatcher) |
+| F4 | Medium | `pause_work_order` hardcodes `'operator'`; `pausedKindForReason`/`isPausedKind` have no live caller | runtime-probed (dispatcher) + source-verified |
+| F5 | Medium | Night stale-cancel reimplements the TTL comparator instead of `isPastAutoCancelThreshold` | source-verified + runtime-probed (seeded tick) |
+| F6 | Medium | Overdue auto-cancel fires at 22 overdue days, not the documented 21 | runtime-probed (seeded tick) + reference-artifact |
+| F7 | Medium | No settlement on TTL/overdue cancel; `sunkCostCents` is always 0 | runtime-probed (seeded tick) + source-verified |
+| F8 | Medium | Night auto-resume omits the cached work-window gate | runtime-probed (seeded tick) + source-verified |
+| F9 | Low | Paused/overdue counters are split across views; no countdown to cancel | runtime-probed (dispatcher) |
+| F10 | Low | `set_resume_conditions` accepts non-paused orders and advertises a partial schema | runtime-probed (dispatcher) + source-verified |
+| F11 | Low | Unmet resume gate is labelled `FIELD_NOT_TRAFFICABLE` | runtime-probed (dispatcher) |
+| F12 | Low | No 365-day reference scenario exercises pause TTL or overdue bump | reference-artifact |
 
-## F2 [Medium] Generic resume helpers bypass `autoResumeDecision`
+---
 
-- **Where:** `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  (`:1064-1067`) resumes `paused_weather`/`paused_operator` with `resumeWorkOrder` directly;
-  `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (`:1049-1097`, caller
-  `createMachinerySystem :269`) resumes recorded ids with `resumeWorkOrder` directly.
-- **Live-caller chains:**
-  - `activateOperationWorkOrder ← registry-work-orders.ts#maybeActivateCropWorkOrder (:2718)`,
-    `registry-work-order-zones.ts (:390,:457,:479)`,
-    `tools/registry/scheduler.ts#verify (:877)`, `registry/logistics.ts (:743,:1186)`.
-    The agent-facing `activate_work_order` tool (`registry/scheduler.ts:388-450`) *does* call
-    `autoResumeDecision` first (`:403-441`), so the public tool is safe; the helper is not.
-  - `completeReadyRepairs ← machinery-system.ts#createMachinerySystem (:269)`; it checks
-    only operator availability and field trafficability (`:1084-1095`), not
-    `resumeWindowOpen`, `resumeConditionsMet`, the work-window gate, or
-    `operatorQualifiedForOperation`.
-- **Why:** `lat.md/scheduler.md#Carry-over and resume` calls `autoResumeDecision` the
-  re-validation state machine and says resume paths re-validate at the scheduler tick. A
-  helper-driven resume can reactivate a paused order without TTL/window/gate re-checks, and the
-  activation helper even omits `paused_zone_blocked` from its resume branch.
-- **Exact fix:** in `activateOperationWorkOrder`, call `autoResumeDecision` for all three
-  paused statuses (including `paused_zone_blocked`) with an engine-derived context before
-  `resumeWorkOrder`, or make the helper refuse paused orders so resume is owned by the guarded
-  tools. In `completeReadyRepairs`, call `autoResumeDecision` (or delegate to
-  `scheduler/index.ts#applyResumeDecisionPlan`) instead of `resumeWorkOrder`.
-- **Evidence:** source-verified, live-caller chains above.
+## F1 (High) — Repair-completion resume bypasses `autoResumeDecision`
 
-## F3 [Medium] Overdue horizon cancels a day later than the documented bound
+**Files/symbols:**
+- `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (~1122–1180)
+  calls `resumeWorkOrder(order, order.operatorId, clock.ticks)` with no decision.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (~277) calls
+  `completeReadyRepairs`.
+- `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine`, ~303,
+  ~386) persists `repairResumeWorkOrderIds`.
+- `src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine` (1253–1265)
+  captures every `paused_operator` order bound to the machine.
 
-- **Where:** `src/farmbench/engine/scheduler/carry-over.ts#overdueCancelDue` (`:550-559`) uses
-  `overdueDays(...) > OVERDUE_AUTO_CANCEL_DAYS` (`:557`), while
-  `#isPastAutoCancelThreshold` (`:99-101`) uses `>= AUTO_CANCEL_PAUSED_DAYS`. Both constants
-  are 21 (`:90`, `:108`).
-- **Live-caller chain:** `overdueCancelDue ← scheduler/index.ts#createSchedulerSystem (:2402)`
-  → `cancelWorkOrder('overdue_window_closed')` (`:2408`). Pause comparator chain:
-  `isPastAutoCancelThreshold ← autoResumeDecision (:655)` and
-  `engine/automation.ts#runNightAutomations (:614)`.
-- **Why:** `lat.md/scheduler.md:69` says overdue orders "cancel at
-  `OVERDUE_AUTO_CANCEL_DAYS` days" and `:71` says the 21-day threshold is shared. In code the
-  overdue order survives through day 21 past due and cancels on day 22, while a paused order
-  cancels on exactly day 21. An agent reading one rule cannot predict both.
-- **Exact fix:** change `carry-over.ts:557` to `>= OVERDUE_AUTO_CANCEL_DAYS` (ideally via a
-  shared comparator) and update `lat.md/scheduler.md:69` to state the exact boundary; or keep
-  `>` and rewrite the prose to "one day past the 21-day horizon".
-- **Evidence:** source-verified; arithmetic from `overdueDays (:529)` and
-  `work-orders.ts#isOverdue (:1624)`.
+**Live-caller chain:** `repair_machine` tool → `pausedWorkOrderIdsForMachine` →
+machine `repairResumeWorkOrderIds` → `createMachinerySystem` tick →
+`completeReadyRepairs` → `resumeWorkOrder` (no `autoResumeDecision`).
 
-## F1 [Medium] Night stale-cancel path does not use the documented shared comparator
+**Observed:** `probes/probe-repair-resume-and-settlement.seed1.out`:
+`autoResumeDecision` for a day-30 order paused on day 1 returns
+`cancel` ("paused 29 days, past the 21-day cap"), yet after the machinery tick
+the order is `active`. An in-TTL order with an unmet gate (`decision: hold
+FIELD_NOT_TRAFFICABLE`) is likewise `active`.
 
-- **Where:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (`:2354-2360`)
-  compares `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline, never calling
-  `carry-over.ts#isPastAutoCancelThreshold`.
-- **Live-caller chain of the helper:** `isPastAutoCancelThreshold ← autoResumeDecision
-  (carry-over.ts:655)` and `engine/automation.ts#runNightAutomations (:614)`; the Night
-  stale-cancel caller is `scheduler/index.ts:2357` (inline).
-- **Why:** `lat.md/scheduler.md:71` states it is "the single comparator shared by the night
-  stale-cancel path and `autoResumeDecision`, so a pause of exactly 21 days always cancels and
-  the read/mutate paths cannot disagree by a day." That guarantee is not enforced: both paths
-  happen to use `>=` today, so no current off-by-one, but editing the helper would silently
-  change only the resume/automation paths.
-- **Exact fix:** replace `scheduler/index.ts:2357-2358` with
-  `isPastAutoCancelThreshold(pausedDays(carried, completedClock.day, completedClock.yearIndex))`;
-  correct `lat.md/scheduler.md:71` to the actual caller set.
-- **Evidence:** source-verified, live-caller chain above.
+**Fix:** in `completeReadyRepairs`, evaluate the shared decision for each id
+before resuming:
 
-## F4 [Low] `isPausableCancelKind` is vacuous and the kind-parity doc is false
+```ts
+const decision = autoResumeDecision(order, {
+  currentDay: clock.day,
+  currentTick: clock.ticks,
+  currentYearIndex: clock.yearIndex,
+  field,
+  windowOpen: resumeWindowOpen(order, clock.day, clock.yearIndex),
+  operatorAvailable: operatorCanResumeRepair(state, order.operatorId!),
+  observed: observedConditionsForOrder(state, order, clock, seed),
+  workWindow: workWindowGate(state, 'outdoor'),
+});
+if (decision.action === 'resume') { /* resumeWorkOrder */ }
+else if (decision.action === 'cancel') { /* applyResumeCancel */ }
+```
 
-- **Where:** `carry-over.ts#isPausableCancelKind` (`:350-357`) returns `true` for all four
-  values of `PausableCancelKind`; caller `autoResumeDecision (:652-656)`. The Night path
-  ignores both `#cancelParityKindForOrder` and this helper.
-- **Why:** `lat.md/scheduler.md:74` says cancelled-order kind "comes only from
-  `cancelParityKindForOrder` with a single 21-day threshold shared by the night path and the
-  resume check". The kind gate constrains nothing and the Night path does not share it.
-- **Exact fix:** either remove the kind gate and the doc sentence, or give `PausableCancelKind`
-  real semantics (e.g., only pausable operations cancel) and route the Night path through
-  `cancelParityKindForOrder`.
-- **Evidence:** source-verified; caller `autoResumeDecision (:655)`.
+Also narrow `pausedWorkOrderIdsForMachine` to `pausedReason === 'machine
+breakdown'` so an unrelated repair cannot lift a deliberate operator pause.
 
-## F5 [Low] `autoResumeDecision` precedence contradicts the documented order
+---
 
-- **Where:** `carry-over.ts#autoResumeDecision`: work-window hold (`:671-691`) is checked
-  before the closed-window cancel (`:692-699`).
-- **Live-caller chain:** `autoResumeDecision ← applyResumeDecisionPlan
-  (scheduler/index.ts:2224 via autoResumePlan :2466)`, `resumeWeatherPausedOrders (:1831,:1933)`,
-  `registry/scheduler.ts#activate_work_order (:407)`, `#resume_work_order (:1388)`,
-  `#get_work_order_resume (:1225)`.
-- **Why:** `lat.md/scheduler.md:72` lists "past-cap or closed window cancels, operator pauses
-  hold, smoke/lightning/trafficability hold". With an active smoke/lightning/trafficability
-  hold and a closed window, the code holds instead of cancelling, so the order persists (still
-  bounded by the 21-day TTL) rather than terminating at window close.
-- **Exact fix:** move the `!context.windowOpen` cancel block above the `workWindow` hold block,
-  or update `lat.md/scheduler.md:72` to the code's actual precedence.
-- **Evidence:** source-verified, live-caller chain above.
+## F2 (High) — Field-work orders are created undated; overdue bump/cancel unreachable
 
-## F6 [Low] Overdue-horizon cancel bypasses the priced/notice cancel path
+**Files/symbols:**
+- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+  (~1311–1337) calls `createWorkOrder` without `dueDay`.
+- `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` (line 662)
+  defaults `dueDay: input.dueDay ?? null`.
+- `src/farmbench/engine/scheduler/carry-over.ts#overdueDays` (lines ~540–568)
+  returns 0 when `dueDay === null`; `#isOverdue` is false.
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (Night bump
+  ~2408–2455) therefore never sees a dated field order.
+- Only dated creators in `src/`: `engine/herd-work.ts` (~342–350) and
+  `engine/custom-job-market.ts` (~271).
 
-- **Where:** `scheduler/index.ts#createSchedulerSystem` (`:2408`) calls `cancelWorkOrder`
-  directly; the shared path is `carry-over.ts#applyResumeCancel` (`:750-796`), used by
-  `applyResumeDecisionPlan (:2224)` and `registry/scheduler.ts (:413,:1394)`.
-- **Why:** the horizon cancel emits `OVERDUE_ORDER` while the shared path emits
-  `WEATHER_WINDOW_CLOSED` and books sunk cost. Today every built-in cancel decision passes
-  `sunkCostCents: 0` (`carry-over.ts:662,:697`), so there is no ledger divergence — only
-  notice-code/parity drift.
-- **Exact fix:** route the horizon cancel through `applyResumeCancel` (or a single
-  `cancelWorkOrderForReason` helper) if one cancel authority is intended; otherwise document
-  the differing notice code.
-- **Evidence:** source-verified; live caller `scheduler/index.ts:2408`.
+**Observed:** `probes/probe-dispatcher-resume-loop.seed1.out` — the public
+`start_work_order` + `activate_work_order` order has `dueDay: null`.
+Consequently the stage-4/5 behaviour is only reachable through herd-work or
+custom-job orders, not the plant/harvest/haul work that dominates a farm year.
 
-## F7 [Low] `pausedKindForReason` / `isPausedKind` are uncalled, unpublished exports
+**Fix:** persist a real due day on field-work orders. In
+`createOperationWorkOrder`, derive it from the operation's agronomic window
+(e.g. `plantingWindowsForCrop(cropId)?.finalPlantingRunDay` for plant orders,
+`plantingWindowDeadlines` / harvest window for harvest) and accept an optional
+`dueDay`/`due_day` input in `start_work_order` / `plant_field` / `harvest_field`.
+`scheduler/index.ts` already anchors `dueYearIndex` the first Night it sees a
+dated order overdue.
 
-- **Where:** `carry-over.ts#pausedKindForReason` (`:306-315`), `#isPausedKind` (`:295-300`).
-- **Why:** grep over `src/farmbench/**` finds no live caller and no export in
-  `public/engine.ts` / `public/engine-operations.ts`; `lat.md` never names them. Every pause
-  writer passes the kind literally. The prompt treats a published helper with no caller as a
-  defect.
-- **Exact fix:** delete both, or call `pausedKindForReason` from
-  `registry/scheduler.ts#pause_work_order (:487)` and the machinery recovery paths so reason
-  classification has one authority.
-- **Evidence:** source-verified (grep over `src/farmbench/**`).
+---
 
-## F8 [Info] Night resume-plan preview is not reachable in a standard agent season
+## F3 (Medium) — `get_night_resume_plan` uses the manual context
 
-- **Where:** `registry/scheduler.ts#get_night_resume_plan` (`:1481-1521`) is `phase: 'N'`
-  (`:1484`).
-- **Why:** `lat.md/simulation.md#Phase clock` gives Night zero interactive rounds, so the
-  persona cannot call it during a 365-day run. The reachable equivalent is
-  `get_work_order_resume` (phase `'*'`, `:1179`); the Night pass still applies the plan.
-- **Exact fix:** widen the tool to M/A/E as an advisory preview, or document the phase-`'*'`
-  equivalent in its description.
-- **Evidence:** source-verified; caller would be the dispatcher tool surface, which has no
-  Night round to dispatch it.
+**Files/symbols:**
+- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` →
+  `get_night_resume_plan` (~1486–1535) calls `autoResumePlan(...,
+  resumeContextFor(...))`.
+- `src/farmbench/tools/registry/scheduler.ts#resumeContextFor` (~1556–1578)
+  sets `allowOperatorResume: true` and `operatorAvailable: true`.
+- The real Night pass in
+  `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2483–2505)
+  builds its own context without `allowOperatorResume`.
 
-## Resolved since prior audit
+**Observed:** `probes/probe-night-plan.seed1.out` — after clearing the gate,
+`get_night_resume_plan` returns `plannedResumes: 1` and `decision: { action:
+"resume" }` for a `paused_operator` order, while the actual Night pass holds
+operator pauses.
 
-These were findings in the prior report in this folder; they were re-checked against current
-source and are resolved or downgraded:
+**Fix:** export one shared `nightResumeContextFor(state, order, clock, seed)`
+that resolves operator availability with `availableOperatorIds`, sets
+`allowOperatorResume: false`, and includes `workWindow`, then use it in both
+`createSchedulerSystem` and `get_night_resume_plan`.
 
-- **Prior F3 (resume guards throw `TypeError` → `HARNESS_ERROR`): resolved at the agent tool
-  boundary.** `registry/scheduler.ts#set_resume_conditions` (`:1284-1295`) wraps
-  `setResumeConditions`/`parseResumeConditions` in `try/catch → VALIDATION_ERROR`;
-  `#resume_work_order` checks `isPaused (:1338)` and `operatorId (:1358)` before
-  `autoResumeDecision`; `#activate_work_order` checks paused state (`:403`) before delegating.
-  The engine helpers still throw `TypeError`/`RangeError`, but no agent-reachable path now
-  passes malformed input to them.
-- **Prior F4 (no auto-cancel countdown in the observation): resolved.**
-  `observe.ts#CarryoverObservation` (`:3623-3644`) and `#carryoverObservation` (`:3749-3784`)
-  publish `pausedDays`, `machineHoldRemainingDays`, `overdueDays`, `overdueBumps`, `bumpCap`,
-  `autoCancelDays` and `windowOpen` into `Observation.carryover` (`:4023`, `:4370`).
-  `get_work_orders` returns raw `pausedReason`/`pausedDay`/`pausedYearIndex`/`overdueBumps`,
-  and the dashboard renders "auto-cancels in Nd".
-- **Prior F6 (`overdueBumps` never resets): resolved as intentional design.**
-  `work-orders.ts#WorkOrderState` (`:514-520`) explicitly documents a lifetime per-order
-  budget; `reorderWorkOrder` leaving it untouched is now correct by design.
-- **Prior F5 (overdue cancel skips sunk-cost booking): still present but downgraded to F6
-  here**, because all built-in cancel decisions pass zero cost, so the observable effect is
-  only the notice code.
-- **Prior F1 (boundary disagreement) and F2 (Night TTL bypasses comparator): still open**
-  and carried forward as F3 and F1 above with current line numbers.
+---
 
-## Verified working (no fix needed)
+## F4 (Medium) — `pause_work_order` ignores the pause-kind mapping
 
-- **source-verified** every pause writer stamps day and year:
-  `work-orders.ts#pauseWorkOrder (:811-834)` ← `machinery-system.ts#createMachinerySystem
-  (:531-602)` and `registry/scheduler.ts#pause_work_order (:487)`; ageing uses absolute run
-  days in `carry-over.ts#pausedDays (:366-385)`.
-- **source-verified** the pause TTL cancels at exactly 21 paused days in the Night pass
-  (`scheduler/index.ts#2354-2369`) and in `autoResumeDecision (carry-over.ts:654-664)`.
-- **source-verified** the overdue bump is +1 per Night, stops at `OVERDUE_BUMP_CAP` = 7 and is
-  persisted as `overdueBumps` (`scheduler/index.ts#2418-2424`, `observe.ts:3770-3772`).
-- **source-verified** the overdue horizon cancels with a notice and anchors `dueYearIndex`
-  across the year boundary (`scheduler/index.ts#2382-2416`).
-- **source-verified** `resume_work_order` and the agent-facing `activate_work_order` both run
-  `autoResumeDecision` before resuming (`registry/scheduler.ts:403-441`, `:1388-1473`), and a
-  stale machine is rebound through `reassignStaleMachine` (`carry-over.ts:423-442` ←
-  `scheduler/index.ts#1731-1764`).
+**Files/symbols:**
+- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` →
+  `pause_work_order` (~462–505) passes the literal `'operator'`.
+- `src/farmbench/engine/scheduler/carry-over.ts#pausedKindForReason` (326–341)
+  and `#isPausedKind` (315–323) have zero `src/` callers (only
+  `tests/unit/w3-power.test.ts`).
 
-## Runtime-probe status
+**Observed:** `probes/probe-dispatcher-resume-loop.seed1.out` —
+`pause_work_order { reason: "storm warning" }` returns status
+`paused_operator`.
 
-No `--seed 1` dispatcher/script probe was executed, per the operator's no-tests constraint.
-Every claim above rests on static file/symbol evidence and explicit live-caller chains;
-runtime behavior was not re-probed.
+**Fix:** in `pause_work_order`, accept an optional `kind` validated with
+`isPausedKind`, defaulting to `pausedKindForReason(reason)`, and pass it to
+`pauseWorkOrder`. Add `kind` to the hand-written input schema.
+
+---
+
+## F5 (Medium) — Night stale-cancel does not use the documented single comparator
+
+**Files/symbols:**
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2371–2377)
+  uses `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline.
+- `src/farmbench/engine/scheduler/carry-over.ts#isPastAutoCancelThreshold`
+  (119–121) is called only by `autoResumeDecision` and
+  `src/farmbench/engine/automation.ts` (~635).
+
+**Observed:** source-verified; `probes/probe-paused-ttl-and-bump.seed1.out`
+confirms the behaviour currently agrees at age 20/21, but the doc claim in
+`lat.md/scheduler.md#Carry-over and resume` ("single comparator shared by the
+night stale-cancel path and `autoResumeDecision`") is false.
+
+**Fix:** replace the inline check with
+`isPastAutoCancelThreshold(pausedDays(carried, completedClock.day, completedClock.yearIndex))`
+(keeping the `pausedDay !== null` guard).
+
+---
+
+## F6 (Medium) — Overdue auto-cancel is one day later than the doc
+
+**Files/symbols:**
+- `src/farmbench/engine/scheduler/carry-over.ts#overdueCancelDue` (570–579)
+  uses `overdueDays(...) > OVERDUE_AUTO_CANCEL_DAYS`.
+- `tests/unit/engine/queue-discipline.test.ts` (~335–336) pins false at
+  `10 + 21` and true at `10 + 22`.
+- `lat.md/scheduler.md#Carry-over and resume` (line 69) says "cancel at
+  `OVERDUE_AUTO_CANCEL_DAYS` days".
+
+**Observed:** `probes/probe-paused-ttl-and-bump.seed1.out` — at overdue day 21
+the order is still `queued`; at overdue day 22 it is `cancelled`.
+
+**Fix:** choose one contract. To match the paused path and the doc, change
+`>` to `>=` in `overdueCancelDue` and update the committed test; alternatively
+reword the doc to "after `OVERDUE_AUTO_CANCEL_DAYS` full overdue days".
+
+---
+
+## F7 (Medium) — Auto-cancel posts no settlement
+
+**Files/symbols:**
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` returns
+  `sunkCostCents: 0` in both cancel branches (~681, ~717).
+- `src/farmbench/engine/scheduler/carry-over.ts#applyResumeCancel` (~768–805)
+  only posts a ledger row when `cost > 0`.
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2377 and
+  ~2425) uses `cancelWorkOrder` directly, never `applyResumeCancel`.
+- `src/farmbench/validity/exploits.ts` `stale_pause` (242–244) expects
+  "auto-cancelled with sunk cost", while line 405 supplies a hardcoded
+  `{ sunkCostCents: 80_000 }` claim.
+
+**Observed:** `probes/probe-repair-resume-and-settlement.seed1.out` —
+ledger postings before/after both TTL and overdue cancels are unchanged
+(1 → 1).
+
+**Fix:** either publish and compute a real cancellation fee (a published
+constant or an order-derived loss) in `autoResumeDecision` and route the Night
+cancels through `applyResumeCancel`, or delete the `sunkCostCents` field, the
+ledger branch and the validity expectation so the contract is "status-only
+cancel". If fixed, make `exploits.ts` read the posted ledger delta instead of
+hardcoding 80,000.
+
+---
+
+## F8 (Medium) — Night auto-resume omits the work-window gate
+
+**Files/symbols:**
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (~2483–2505)
+  builds the `autoResumePlan` context without `workWindow`.
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` (~700–725)
+  only applies the `SMOKE_RESTRICTED` / `LIGHTNING_WINDOW` / `TRAFFICABILITY`
+  hold when `context.workWindow !== undefined`.
+
+**Observed:** `probes/probe-night-workwindow.seed1.out` — `workWindowGate`
+returns `SMOKE_RESTRICTED` with `restartDelayHours: 4`, yet the `paused_weather`
+order is `active` after the Night tick.
+
+**Fix:** add `workWindow: workWindowGateForOrder(working, order.operation,
+field?.trafficable ?? false)` to the Night `autoResumePlan` callback.
+
+---
+
+## F9 (Low) — Paused/overdue counters are split across views
+
+**Files/symbols:**
+- `src/farmbench/engine/observe.ts#carryoverObservation` (5206–5245) omits
+  `resumeConditions` and any `daysUntil*Cancel`.
+- `src/farmbench/engine/observe-views.ts#buildObservationContext` (7338–7420)
+  emits `pausedDay`/`pausedYearIndex`/`resumeConditions` but not `pausedDays`
+  or `overdueDays`.
+- `src/farmbench/tools/registry/scheduler.ts` `get_work_order_resume`
+  (1181–1254) returns only `autoCancelPausedDays`.
+
+**Observed:** `probes/probe-dispatcher-resume-loop.seed1.out` field checks:
+`carryover hasResumeConditions: false`, `hasDaysUntilCancel: false`;
+`observation workOrders hasPausedDays: false, hasOverdueDays: false`.
+
+**Fix:** include `resumeConditions` and
+`daysUntilPausedCancel = Math.max(0, AUTO_CANCEL_PAUSED_DAYS - pausedDays)` in
+`carryoverObservation`; add `pausedDays` and `overdueDays` to the work-order
+observation row; add `daysUntilCancel` / `pausedDays` to the
+`get_work_order_resume` response.
+
+---
+
+## F10 (Low) — `set_resume_conditions` accepts non-paused orders and a partial schema
+
+**Files/symbols:**
+- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` →
+  `set_resume_conditions` (1255–1313) has no `isPaused` guard.
+- Its description lists four gates, while
+  `src/farmbench/engine/scheduler/carry-over.ts#RESUME_CONDITION_KEYS` (169–176)
+  has six; the provider schema comes from the fallback key table.
+
+**Observed:** `probes/probe-dispatcher-resume-loop.seed1.out` —
+`set_resume_conditions` on the active order returns `OK` and stores
+`resumeConditions`.
+
+**Fix:** return `VALIDATION_ERROR` for non-paused orders, hand-write the closed
+six-key schema (`min_soil_temp`, `max_soil_moisture`, `wind_below`,
+`no_rain_next_ticks`, `smoke_index_max`, `lightning_clear` + `action: clear`),
+and align the description.
+
+---
+
+## F11 (Low) — Unmet resume gates are labelled `FIELD_NOT_TRAFFICABLE`
+
+**Files/symbols:**
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`
+  (~745–760) returns `code: 'FIELD_NOT_TRAFFICABLE'` for missing or unmet
+  conditions.
+
+**Observed:** `probes/probe-dispatcher-resume-loop.seed1.out` `gateRead`
+(`decisionCode: FIELD_NOT_TRAFFICABLE`) and
+`probes/probe-night-plan.seed1.out` `plan[0].decision.code`.
+
+**Fix:** add a `RESUME_CONDITIONS_UNMET` result code (register in
+`src/farmbench/tools/tool-codes.ts`) and return it, or reuse
+`WORK_ORDER_PAUSED`, so the enabling hint points to the gate rather than to
+trafficability.
+
+---
+
+## F12 (Low) — No 365-day reference scenario exercises pause TTL or overdue bump
+
+**Files/symbols:**
+- `docs/reference/scripted-year-baseline.json` — 12 `mechanicScenarios`; none
+  pauses, overdues or cancels a work order.
+- `src/farmbench/runner/scripted.ts#SALES_MECHANIC_SCENARIOS` is the list that
+  feeds it.
+
+**Evidence:** `reference-artifact` (JSON scan) plus the Stage 8 note.
+
+**Fix:** add a `paused_ttl_overdue_bump` mechanic scenario that creates a dated
+order, lets it go overdue across the 21-day horizon and pauses another through
+the 21-day TTL, asserting the bounded priority and terminal state in a golden
+replay. This puts the narrow lens on the published year anchor.
+

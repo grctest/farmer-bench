@@ -1,53 +1,82 @@
-# Stage 1 - Orientation: can the agent see the seeded price path, the evening close and the holiday pulse days before selling?
+# Stage 1 — Orientation
 
-**Status: works for the price path and close; the holiday-pulse days are not exposed as holiday days, and a held flower lot crashes the sales observation (F-01).**
+**Question:** does a price-observation tool expose the seeded price path, current
+evening close and the holiday pulse days before any sale is attempted?
 
-## Probe
+**Outcome:** `works` with readout gaps (`runtime-probed` + `source-verified`).
+
+## Probe command and seed
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
 ```
 
-- Fixed seed: `'1'` (primary), `'2'` (direction check), literal in the probe.
-- Observed ledger delta: none - this stage only reads. The observed state values are the market path and the observation result.
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`.
+Fixed seed: `1` (secondary direction check `2`). Probe block: `s1-observation`
+and `close-history`. Ledger delta: **0** (read-only tool; `state` unchanged).
 
-Observed (seed 1):
+## Observed result (seed 1)
 
+`get_market_prices` on the opening state returns:
+
+```json
+{
+  "pricesCents": { "cut_flowers": 650, "...": "..." },
+  "priceProfiles": {
+    "cut_flowers": { "basePriceCents": 650, "preHarvestPeakDay": 45, "harvestPeakDay": 250, "unit": "bunch" }
+  },
+  "priceProvenance": {
+    "cut_flowers": {
+      "sourceId": "catalog:cut_flowers#provenance.economics",
+      "confidence": "low",
+      "citation": "catalog/data/crops/cut_flowers.json#provenance.economics"
+    }
+  }
+}
 ```
-PROBE market-path { day1: 664, day45: 658, day93: 661, day204: 621, day250: 574,
-                    maxDay: 28, maxPrice: 710, minDay: 255, minPrice: 559,
-                    day45RankAmong365: 130, seed2: { day45: 661, day250: 572 } }
-PROBE observation { id: "L-000-FLOWER", ok: false, code: "VALIDATION_ERROR",
-  message: "NON_BUSHEL_LOT: cut_flowers is a bunch lot; bushel-only outlets cannot settle bunches" }
-PROBE observation { id: "L-FLOWER-PROBE", ok: true, salesKeys: null }
-```
 
-## What works
-
-- `get_market_prices` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`, entry at line 890) returns the whole persisted `MarketState`: `pricesCents`, `priceProfiles`, `lastClose`, `closeHistory`, `basePricesCents`, `spikeMultiplier` and `priceProvenance`. An agent can read the current evening close and the realized path before selling.
-- `get_market_channels` (`src/farmbench/tools/registry/quotes.ts#getMarketChannels`) publishes the florist channel with `saleUnit: "bunch"`, the live `soldToday`, `remainingCapacity` and `enablingTool: "sell_direct"` from the same `directSalesCounterKey` bucket the sale increments.
-- `get_flower_enterprise_budget` (`src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`, order 136.5) publishes the demand cap, settled bunches, headroom, cull share and the two enabling tools.
-
-## What is broken or missing
-
-1. **Holiday-pulse days are not observable as holiday days.** `MarketState.priceProfiles` carries only `preHarvestPeakDay` / `harvestPeakDay` (`src/farmbench/engine/markets.ts#MarketPriceProfile`). For `cut_flowers` those are 45 and 250 (`DEFAULT_PRICE_PROFILES`), which are April 14 and November 5 - outside the June-September cut window (days 93-204). Nothing labels a day as a holiday or a demand window. The only holiday text is a source comment at `markets.ts:435`.
-2. **The sales observation cannot represent a held flower lot (F-01).** `buildSalesObservationSlices` (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, line 1248) maps every saleable lot through `spotQuoteForLot(state, lot.id)` (line 1315) with `allowOrnamental` defaulting to false, and `spotQuoteForLot` throws on a flower lot (`src/farmbench/engine/markets.ts#spotQuoteForLot` lines 856-861 via `market-sale-paths.ts#bushelOnlyLotBlock`). The call is reached unconditionally from `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation` line 4013 → `observe-views.ts` line 5338). With the flower lot id `L-FLOWER-PROBE` (outside the 4-lot `SALES_SLICE_LIMIT`) the lot is silently omitted and `sales` is pruned to `undefined`; with `L-000-FLOWER` the whole observation throws.
-3. **Every saleable lot is advertised with `enablingTool: 'sell_spot'`** (`observe-views.ts` line 1363), even flower bunches whose only outlets are `sell_direct` and the florist demand settlement. That is a wrong enabling tool, not just a missing one.
+- Opening `closeHistory` is absent. After stepping and `recordMarketClose`
+  three evening closes, the same tool returns `closeHistory` with 3 rows and
+  the last row carries the full `pricesCents` map, including `cut_flowers: 680`.
+  So the realized evening close is observable; the seeded forward path is not
+  (there is no forecast helper).
+- The profile publishes `preHarvestPeakDay: 45` and `harvestPeakDay: 250`, which
+  are the only cue about "pulse days". They are not labelled as holidays and,
+  as Stage 3 shows, are not aligned to the flower cut windows.
+- `get_market_channels({ cropId: 'cut_flowers' })` returns `florist_direct`
+  with `soldToday: 0 / remainingCapacity: 2400` and `flower_cull` with
+  `soldToday: 0 / remainingCapacity: 900`. After a 100-bunch sale the filtered
+  readout is still `soldToday: 0 / remainingCapacity: 2400` (finding F5); the
+  unfiltered readout is correct (`soldToday: 100 / remainingCapacity: 2300`).
+- `buildObservation(heldState).sales.saleableLots` contains the flower lot with
+  `cropId: "cut_flowers"`, `unit: "bunch"`, `flowerGrade: "florist_a"`,
+  `netQuoteCentsPerUnit: 650`, `priceSourceId:
+  "catalog:cut_flowers#provenance.economics"` — and `enablingTool: "sell_spot"`.
+  `sell_spot` refuses the lot with `NON_BUSHEL_LOT`, so the published enabling
+  tool is wrong for bunches (finding F7). The correct path is `manage_storage
+  action=hold_flowers` then `sell_direct` on `florist_direct`.
+- `buildObservation` also publishes `flowerEnterprise` (demand cap, headroom,
+  grade ladder, per-crop budget, `enablingTools`) whenever a flower lot exists.
 
 ## Source symbols inspected
 
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, `#spotQuoteForLot` call site, `#SALES_SLICE_LIMIT`
-- `src/farmbench/engine/markets.ts#spotQuoteForLot`, `#marketPriceUnit`, `#MarketPriceProfile`
-- `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_market_prices`)
-- `src/farmbench/tools/registry/quotes.ts#getMarketChannels`
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`get_flower_enterprise_budget`)
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` / `#REJECTED_PRICE_ARG_KEYS`
+- `src/farmbench/tools/registry/observe.ts#get_market_prices` (returns
+  `state.market ?? createMarketState()` verbatim).
+- `src/farmbench/engine/markets.ts#MarketState` (`pricesCents`,
+  `priceProfiles`, `lastClose`, `closeHistory`, `priceProvenance`).
+- `src/farmbench/engine/markets.ts#recordMarketClose` and
+  `MARKET_CLOSE_HISTORY_LIMIT = 3650` (history is bounded but large).
+- `src/farmbench/engine/markets.ts#createMarketState`.
+- `src/farmbench/tools/registry/quotes.ts#get_market_channels` (capacity read).
+- `src/farmbench/engine/observe-views.ts#saleableLots` builder (~line 1621) and
+  `enablingTool` line (~1833).
+- `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation`.
 
-## Fix
+## Fixes
 
-- In `buildSalesObservationSlices`, branch on `isFlowerLot(lot)`: resolve the outlet through `flowerCoolingGate` plus the florist channel (or `marketPriceForLot` with the `bunch` unit), set `enablingTool: 'sell_direct'`, and never call the bushel-only `spotQuoteForLot` for an ornamental lot. Add the flower row before the slice cap so it cannot be silently dropped.
-- Publish an explicit holiday-demand calendar row (crop, window start/end day, demand multiplier, price multiplier) and surface it in `get_market_prices` / `get_flower_enterprise_budget`; see F-03.
+1. Add a flower-specific channel to the catalogue: `enablingTool` for bunch lots
+   in `saleableLots` should be `hold_flowers`/`sell_direct`, not `sell_spot`
+   (`observe-views.ts:1833`).
+2. Fix `get_market_channels` to build the same day-scoped key the sale writer
+   stores (`quotes.ts` vs `market-channels.ts:1001`) — see F5.
+3. Optionally add a pure read helper that reports the seeded seasonal profile
+   and cut-window overlap (a labelling aid, not a settlement authority).

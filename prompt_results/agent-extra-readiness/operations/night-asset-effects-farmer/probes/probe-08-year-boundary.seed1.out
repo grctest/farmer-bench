@@ -1,0 +1,4 @@
+start clock {"yearIndex":0,"day":365,"phase":"morning","ticks":1456}
+cross-day365 clock {"yearIndex":1,"day":1,"phase":"morning","ticks":1460} cond 99 applied true lastNightDay 365 lastMaint 0 maintNotice Annual maintenance charged for 1 automation asset(s): 180000c
+cross-year1-day1 clock {"yearIndex":1,"day":2,"phase":"morning","ticks":1464} cond 98 applied true lastNightDay 1 lastMaint 1 maintNotice Annual maintenance charged for 1 automation asset(s): 180000c
+annual maintenance postings before/after replay: 2 2

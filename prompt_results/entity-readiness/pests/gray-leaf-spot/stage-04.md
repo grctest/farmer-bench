@@ -1,61 +1,37 @@
 # Stage 4 — Live settlement path
 
-**Result: fully functional.** Evidence class: **source-verified**.
+## Scope
+
+Verify the pressure actually reaches persisted crop/zone quality or yield for gray leaf spot.
+
+## Trace
+
+1. `cropWeatherStress` (`src/farmbench/engine/crop-zones.ts:2000-2108`) computes `infectionPressure` and returns it with `recentFungicide ? 0.3 : 1` applied.
+2. Whole-field agronomy (`src/farmbench/engine/agronomy.ts:1640-1650, 2013`) writes `infectionPressure` and `leafWetnessHours` onto `field.cropStand` via `withStandTelemetry` (`crop-zones.ts:1933-1950`).
+3. `fieldPestQuality` (`agronomy.ts:1047-1135`) receives `diseaseFactor = ... × (1 + 0.5 × infectionPressure)` and divides quality by it (`withDisease`), persisting the reduced `pestQuality` into `cumulativeQuality`.
+4. Night stamps `field.cropQuality.settledPestProfileId` (`agronomy.ts:2105-2113`).
+5. Harvest completion (`src/farmbench/engine/crop-completion-harvest.ts:1258-1284`) reads `stand.infectionPressure`, selects the disease profile, computes `diseaseFactor = diseaseSeverityYieldFactor(pressure, maxYieldLossPct)`, and sets `grade` (`'US No. 2'` when `diseaseFactor < 0.92`) and `valueCentsPerUnit = base × settledValueFactor` (`:1550`).
+6. The lot is written with `pestEconomics` (`:1560-1564`) and sold through the lot grade/value at every outlet (`markets.ts:844-940`, `market-sale-paths.ts:814`).
+
+## Verified gaps
+
+- **Zoned path (GLS-02):** `settleZonedHarvest` (`crop-zone-commit.ts:395, 632-650`) reads `zone.cropStand.infectionPressure`, but agronomy never writes `infectionPressure`/`leafWetnessHours` to zone stands (`withStandTelemetry` only patches the whole-field `cropStand`; the zone `qualityForZone` passes `diseaseFactor = 1`). A management-zone corn field harvests with zero gray leaf spot pressure.
+- **Wrong persisted profile (GLS-01):** `settledPestProfileId` is the max-pressure guild from `pestPressureComponents` (weeds-dominated) plus `infectionPressure`; on a dry night this stamps `waterhemp`. At harvest the persisted id wins in `profileForCropState` regardless of guild, so the disease branch falls back to the default 0.25 loss cap and the non-disease `pestValueFactor` is applied on top of the disease loss.
+- **Weather wash (GLS-06):** `cropWeatherStress` reduces disease pressure by 0.3 for any completed fungicide in the last 21 days (`sprayControlRecently`), regardless of the `washoffFactor` computed in `crop-operations.ts:1109`.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Pass |
-|---|---|---|---|
-| Exposed | `pests.ts#advancePestPressure` (87-116) exported via `public/engine.ts:267` and `public/engine-production.ts:41`; `diseaseInfectionPressure` via `crop-zones.ts#cropWeatherStress`; `sclerotiniaDiseasePressure` via `crop-completion-harvest.ts:328`. | source-verified | yes |
-| Reachable | A corn/corn_early stand in a susceptible stage with seeded weather is present in the canonical opening on seed 1; no hidden enabling seam. | source-verified | yes |
-| Executed | `advancePestPressure` called at `agronomy.ts:940` inside `pestPressureComponents`; `diseaseInfectionPressure` at `crop-zones.ts:1934`, called each tick from `agronomy.ts:1612`; `sclerotiniaDiseasePressure` at `crop-completion-harvest.ts:328` (dry-bean/sunflower only — **not applicable to corn/GLS**). | source-verified | yes |
-| Effective | The tick writes `stand.infectionPressure`/`leafWetnessHours` (`agronomy.ts:2081`) and folds pest quality into `cumulativeQuality`, which harvest reads. | source-verified | yes |
-| Observable/recoverable | `get_field_status` exposes both persisted numbers (`observability.ts:685-686`); settlement fault is recorded as `settlementFailedReason` + `CROP_SETTLEMENT_FAILED` notice (`scheduler/index.ts:157-171`). | source-verified | yes |
-| Settled/durable | Persisted on `field.cropStand`, validated each tick, consumed at harvest. | source-verified | yes |
-| Repeatable/economical | Seeded hash drift (`agronomy.ts:913-918`) plus bounded accrual (`pests.ts:48-83`, cap 10,000 bp, daily cap 2,500 bp). | source-verified | yes |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| `advancePestPressure` called from agronomy | pass | `agronomy.ts:966` inside `pestPressureComponents`; live via `fieldPestQuality` |
+| `diseaseInfectionPressure` via `crop-zones` | pass | `crop-zones.ts:2086` |
+| Reaches persisted stand/crop state | pass (whole field) | `agronomy.ts:2013, 2111` |
+| Reaches zoned stand | **fail** | zone telemetry never writes it (GLS-02) |
+| Reaches harvested lot value/grade | pass (whole field) | `crop-completion-harvest.ts:1276-1284, 1550` |
+| `sclerotiniaDiseasePressure` in harvest | n/a for corn | profile host crops are dry_bean/sunflower |
+| Settlement is not just advisory | pass | `pestSettlementEconomics` booked on the lot |
 
-## Complete trace
+## Status
 
-- **Public tool / action / schema:** no direct mutation tool advances pressure;
-  it is advanced by the agronomy system during `end_phase` → `runTick`
-  (`facade.ts#endPhase`, `tick.ts#runTick`). The agent's levers are
-  `scout_field`, `spray_field` and `release_beneficials` (covered elsewhere).
-- **Registration / availability predicate:** agronomy is a canonical tick
-  system in `tick.ts#CANONICAL_SYSTEM_ORDER` (slot index 4);
-  `assertSameSystemSet`/`validateSystemOrder` reject missing/extra/out-of-order
-  systems (`tick.ts:90-93, 127-162`).
-- **Handler / engine mutation:** `advancePestPressure` applies bounded daily
-  growth with treatment efficacy; `pestPressureComponents` then filters to the
-  selected GLS guild and zeroes it outside `susceptibleStages`
-  (`agronomy.ts:971-996`). `cropWeatherStress` computes leaf-wetness infection
-  pressure with the GLS profile, canopy susceptibility by stage, inoculum from
-  same-crop field history, and a 0.3 multiplier for a recent fungicide
-  (`crop-zones.ts:1915-1946`).
-- **Scheduler / Night caller:** `agronomy.ts#createAgronomySystem` runs every
-  tick; work orders are settled by the scheduler/Night path
-  (`finance-night.md#Night and work-order wiring`,
-  `scheduler/index.ts#recordCompletedWorkOrder` at :2540).
-- **Persisted state / invariants:** `field.cropStand.infectionPressure`,
-  `leafWetnessHours`, `cumulativeQuality`; `state/invariants.ts#assertFieldChemicalState`
-  (`:701-719`) bounds resistance, `assertSummaryInvariants` runs every tick.
-- **Observation / alert:** `pestObservationAlerts` raises a threshold alert
-  from persisted scouting history (`pests.ts:735-800`); the field status read
-  publishes the persisted pressure.
-- **Ledger / NAV settlement:** treatment charge posted by the agronomy charge
-  pass (`agronomy.ts:809-839`); loss reaches NAV via lot value at harvest
-  (stage 6) and standing-crop value before harvest.
-- **Exact source symbols:** `src/farmbench/engine/pests.ts#advancePestPressure`,
-  `src/farmbench/engine/crop-zones.ts#cropWeatherStress`,
-  `src/farmbench/engine/agronomy.ts#pestPressureComponents`,
-  `src/farmbench/engine/tick.ts#runTick`.
-- **Evidence class:** source-verified (no runtime probe).
-
-## Scope note
-
-The prompt's `sclerotiniaDiseasePressure → crop-completion-harvest.ts` leg is a
-**dry-bean/sunflower** settlement path: `sclerotiniaHarvestSettlement` returns
-`diseaseFactor:1, diseasePressure:0` for any other crop
-(`crop-completion-harvest.ts:305-312`). For GLS on corn the live disease path is
-`cropWeatherStress → diseaseInfectionPressure` plus the corn branch at
-`crop-completion-harvest.ts:1189-1213`. Reporting the Sclerotinia leg as the GLS
-settlement path would be wrong; it is correctly not applicable.
+- Evidence class: `source-verified` only; runtime not probed.
+- Outcome: **Partially functional** — the whole-field path is genuinely live; the zoned path drops the disease and the persisted profile can corrupt the whole-field price.

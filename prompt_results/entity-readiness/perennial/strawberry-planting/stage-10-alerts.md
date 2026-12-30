@@ -1,34 +1,92 @@
 # Stage 10 — Alerts and observation
 
-**Result: partially functional** (PS-01 High, PS-05 Low). Evidence: **source-verified** (no runtime probe). Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon (declared only).
+## Scope
 
-## Complete trace
+Verify `perennialBlockAlerts` emits `perennial:prune:<fieldId>` /
+`perennial:thin:<fieldId>` with severity `late > 30 days` and enabling tools
+`prune_perennial_block` / `thin_perennial_fruit`, and that `buildObservation`
+surfaces the block's age, load, prune/thin due dates and next tool.
 
-- **Alerts.** `perennialBlockAlerts` (`engine/perennial-blocks.ts:1648–1784`) iterates fields with blocks and emits:
-  - `perennial:prune:<fieldId>` — `expectedWindow {340,60}`, severity `late > 30 ? 'high' : 'medium'`, `nextOpenDay`/`nextOpenYearIndex`, `enablingTool: 'prune_perennial_block'` (1678–1701).
-  - `perennial:thin:<fieldId>` — `expectedWindow {90,150}`, severity `late > 30 ? 'medium' : 'low'`, `enablingTool: 'thin_perennial_fruit'` (1702–1717).
-  - plus `perennial:frost:*`, `perennial:disease:*` and `perennial:harvest:*` alerts with paid-prune/removal/harvest enabling tools (1718–1782).
-  - `daysPastWindow` (1621–1627) and `nextWindowOpen` (1634–1645) handle wrap-around windows; `late` counts days past the 340–60 / 90–150 windows.
-- **Wiring.** `observe-views.ts:5049` spreads `perennialBlockAlerts(state)` into the observation alert fan-in; `buildObservation` (`observe.ts`) applies notice/alert caps and enabling-tool normalization (`noticeEnablingTool`/`resolveEnablingTool`), and encloses the result in `Observation`. `installRegisteredToolNames(providerVisibleTools())` (`registry.ts:973`) makes every emitted enabling tool validate against live provider names.
-- **Block view.** `perennialBlockView` (`perennial-blocks.ts:1524–1602`) publishes `cropId`, `ageYears`, `yearsToBearing`, `cropLoadPct`, `targetCropLoadPct`, `standHealthPct`, `diseasePressurePct`, `lastPruneYearIndex`, `lastThinYearIndex`, `nextTool`, `nextHarvestYearIndex`, `horizonYears`, `bearsWithinHorizon`. `nextTool` chooses `prune_perennial_block` → `thin_perennial_fruit` → `harvest_perennial_block` → `end_day` in that priority (1582–1595). `tools/registry/observability.ts:578–581` attaches it to `get_field_status`; `observe.ts:4229–4232` labels the projection-only block fields `advisory-projection`.
-- **Status tools.** `get_perennial_status` (tools/registry/perennial-blocks.ts:610–705) reports age, training factors, `salvageValueCents`, `realizableValueCents`, `establishmentCostCents`, `costVsRealizableValue`, `paybackBeyondHorizon`, warning, and `alerts: perennialBlockAlerts(state).length` (698). `get_perennial_profiles` (553–608) adds provisional disclosure and owner-hour gate (566, 593–595).
-- **Payback alert.** `observe-alerts.ts#perennialPaybackAlerts` (1112–1143) publishes `perennial:<fieldId>:payback` with `basis: 'advisory-projection'`, `settlementInput: false`, and suppresses the alert when `yearsToBearing <= 0 && realizableCents > establishmentCents` (1132). For strawberry this condition is true with the gross value, so **no payback alert is shown** even though settlement applies a 50% provisional haircut.
-- **Invariants / persistence.** Block seam validated by `assertStateInvariants` (`invariants-extra.ts:530–547`); alerts are derived from persisted state each observation, so they survive ticks and the year boundary.
+## Design intent (docs)
+
+`lat.md/crops.md` L146–150: `perennialBlockAlerts` surfaces overdue care;
+`perennialBlockView` puts block age, crop load and the next tool on the compact
+field status. `lat.md/invariants.md` L23: block bounds.
+
+## Trace
+
+- **Alert authority:** `perennialBlockAlerts(state)` in
+  `engine/perennial-blocks.ts` L1872–2009.
+- **Prune alert (L1903–1925):**
+  `id: perennial:prune:${field.id}`, `kind: 'event'`, `severity: late > 30 ?
+  'high' : 'medium'`, `expectedWindow: { startDay: 340, endDay: 60 }` (strawberry),
+  `nextOpenDay`/`nextOpenYearIndex` from `nextWindowOpen`,
+  `enablingTool: 'prune_perennial_block'`. Emitted when
+  `lastPruneSeasonStartYear !== careSeasonStartYear(...)`.
+- **Thin alert (L1926–1943):**
+  `id: perennial:thin:${field.id}`, `severity: late > 30 ? 'medium' : 'low'`,
+  `expectedWindow: { startDay: 90, endDay: 150 }`,
+  `enablingTool: 'thin_perennial_fruit'`; emitted when
+  `lastThinYearIndex !== yearIndex`.
+- **Other alerts:** `perennial:frost:<fieldId>` (winter injury, L1944–1970),
+  `perennial:disease:<fieldId>` (L1974–1992; dead in-season — F-02),
+  `perennial:harvest:<fieldId>` (no real harvest after `thinEndDay`,
+  L1994–2007).
+- **Late-day bug:** `daysPastWindow(day, 90, 150)` on day 1 returns
+  `365 − 150 + 1 = 216` → the thin alert says "216 day(s) late" while
+  `nextOpenDay: 90`; F-05.
+- **Observation path:** `buildObservation` (observe.ts L5509) attaches
+  `fieldDecisionProjection(...)` (observe-alerts.ts L3856, called at
+  observe.ts L6153). Its `perennialBlock` block (L4372–4452) publishes
+  `cropId`, `ageYears`, `yearsToBearing`, `bearingYearIndex`,
+  `nextHarvestYearIndex`, `horizonYears`, `bearsWithinHorizon`, `cropLoadPct`,
+  `targetCropLoadPct`, `trainingSystem`, `trainingSystemYieldFactor`,
+  `chillRequiredHours`, `chillAccumulatedHours`, `bearing`,
+  `netBookValueCents`, `structureValueCents`, provisional fields,
+  `standHealthPct`, `diseasePressurePct`, `frostInjuryPct`,
+  `lastPruneYearIndex`, `lastThinYearIndex`, `biennialStrengthPct`,
+  `pruneStartDay`/`EndDay`/`Open`/`NextOpenDay`/`NextOpenYearIndex`/`Due`,
+  `thinStartDay`/`EndDay`/`Open`/`NextOpenDay`/`NextOpenYearIndex`/`Due`,
+  `establishmentCostCentsPerAcre`, `bearingGrossRevenueCentsPerAcre`,
+  `paybackYears`, `paybackBeyondHorizon`, `removal`, and
+  `enablingTool: block.nextTool` (L4436).
+- **Alert merge:** `observe-views.ts` L7612 spreads `perennialBlockAlerts(state)`
+  into the observation alert fan-in, alongside `perennialPaybackAlerts`
+  (`observe-alerts.ts` L1343).
+- **`nextTool` ordering (block view L1747–1765):** prune due → prune;
+  else thin due → thin; else `bearing && !harvestedThisYear` → harvest;
+  else `end_day`.
+- **Observation type:** `observe.ts` L1672–1730 declares the `perennialBlock`
+  fields and the advisory-projection list (L5848–5851) for
+  `yearsToBearing`, `nextHarvestYearIndex`, `horizonYears`,
+  `bearsWithinHorizon`.
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Claim | Source | Evidence |
 |---|---|---|
-| Exposed | ✓ | `get_perennial_status`/`get_perennial_profiles` are phase `'*'` reads; alerts are observation-only. |
-| Reachable | ✓ | No prerequisite; available from the opening state and on any block field. |
-| Executed | ✓ | `perennialBlockAlerts` and `perennialBlockView` are live callers from `observe-views`/`get_field_status`. |
-| Effective | ✓ | Prune/thin/harvest alerts disclose windows, lateness, next tool; `nextTool` sequences care. |
-| Observable / recoverable | △ | Care alerts correct (✓), but the one economic alert is suppressed and the status realizable value is gross (PS-01). |
-| Settled / durable | ✓ | Observation only; no settlement mutation; state seams persist and validate. |
-| Repeatable / economical | △ | Alerts repeat each tick from state; economic signal overstated (PS-01). |
+| Prune alert id/severity/enabling tool | `perennial-blocks.ts` L1903–1925 | source-verified |
+| Thin alert id/severity/enabling tool | L1926–1943 | source-verified |
+| `late > 30` thresholds | L1915, L1938 | source-verified |
+| Pre-window late bug (day 1 → 216) | `daysPastWindow` L1845–1856 | source-verified → F-05 |
+| `buildObservation` surfaces block fields + next tool | `observe.ts` L6153; `observe-alerts.ts` L4372–4452 | source-verified |
+| Alerts included in observation fan-in | `observe-views.ts` L7612 | source-verified |
+| Payback alert | `observe-alerts.ts` L1343–1373 | source-verified |
+| Observation type fields present | `observe.ts` L1672–1730 | source-verified |
 
-## Finding (PS-01, High)
+## Gate checklist
 
-`get_perennial_status` computes `realizableValueCents = field.acres × profile.yieldLbPerAcreAtBearing × profile.priceCentsPerLb` (tools registry 642–649) and feeds `paybackBeyondHorizon` from it, without the provisional 50% haircut, `perennialBlockFactor`/training yield, or grade factor that `harvestBlock` applies. On 40 ac that is 61,600,000¢ versus ≈27,720,000¢ settled (US No. 1) — ~2.2× overstatement — and the status row carries no `provisional` marker. `perennialPaybackAlerts` uses the same gross product and suppresses the strawberry alert entirely. Fix and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md#ps-01-high).
+- Exposed: PASS.
+- Reachable: PASS — alerts computed from state each observation.
+- Executed: PASS.
+- Effective: PARTIAL — alerts actionable, but the pre-window "late" message is
+  wrong (F-05) and the disease alert has no producer (F-02).
+- Observable: PASS — full block view attached.
+- Recovery: enabling tools named.
 
-PS-05 (Low): `chillHours: 400` is neither enforced nor disclosed here (see stage 1).
+## Outcome
+
+**Partially functional.** Findings F-05 (pre-window late misreport), F-06
+(realizable value optimistic), F-08 (readout drift). Evidence class:
+`source-verified`. Runtime: not re-probed.
+

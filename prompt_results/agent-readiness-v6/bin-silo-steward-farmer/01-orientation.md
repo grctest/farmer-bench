@@ -1,31 +1,97 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Goal:** the agent grounds itself on lot moisture, wet-holding clocks, heating/mycotoxin risk, bin prep state, capacity, failed assets, and the next enabling tool before committing grain.
-**Stage verdict:** **Partially functional.** The three tools are registered, provider-visible and phase `'*'`/`M A E`, and they disclose moisture, wet clocks, risk, prep stamps and failed-asset repair hints. Prep freshness/capacity/failed-storage flags are split across a second tool whose provider schema is defective (see C-42-1, H-42-2), and the two grain-temperature conventions disagree (L-42-5).
+Persona step: before touching a bin, the steward must see lot moisture, the
+wet-holding clock, heating/mycotoxin risk, prep state, capacity, failed assets,
+and the tools that enable each next action.
+
+## Tools in this stage
+
+| Public tool / action | Schema (provider view) | Domain / phase | Registration | Availability predicate | Evidence |
+|---|---|---|---|---|---|
+| `get_storage_status` | read-only; optional `lotId`/`lot_id`, common read keys; `additionalProperties: false`; `dry_run` refused | `observe` / `*` | `src/farmbench/tools/registry/observability.ts#getStorageStatus` (local const, published via `observabilityToolEntries`) | none (`phase: '*'`); state-independent | source-verified |
+| `get_infrastructure_status` | read-only | `observe` / `*` | `src/farmbench/tools/registry/infrastructure.ts` | none | source-verified |
+| `get_bin_safety_status` | read-only; optional `lotId`/`lot_id`, `structureId` | `storage` / `*` | `src/farmbench/tools/registry/infrastructure.ts` (`order 59.96`) | none | source-verified |
+
+All three are admitted through `TOOL_REGISTRY` →
+`providerVisibleTools()` → `isAgentAdmitted()` (no `placeholder`, not
+`agentSafe: false`) and exported by `exportToolSchemas()`.
+
+## End-to-end trace
+
+### `get_storage_status`
+
+1. **Boundary** — `validateToolArgs` (`src/farmbench/runner/tool-validation.ts#validateToolArgs`)
+   normalizes snake/camel aliases (`normalizeToolArgKeys`) and runs the
+   generated closed schema. `dry_run` is rejected for read tools.
+2. **Handler** — `observability.ts#getStorageStatus` invokes
+   `weatherForRead(state, context)` → `engine/weather.ts#weatherForStateRead`,
+   resolving today's air through the **regime-aware** resolver (the same one the
+   aeration engine uses).
+3. **Engine read** — each lot is priced by
+   `drying.ts#preSaleStorageRiskView` → `grainStorageRiskReadout`, which calls
+   `mycotoxinRiskContextForLot`, `mycotoxinRiskIndex`, `siloHeatingRisk` and
+   `wetBinSpoilageBu`. It publishes, per lot: `moisturePct`, `wetHoldingHours`,
+   `wetHoldingLimitHours`, `mycotoxinRiskIndex`, `siloHeatingRisk`,
+   `nextDaySpoilagePct`, `sampleGradeSuspected`, `status` (`unknown` /
+   `dry_safe` / `wet_holding` / `wet_limit_exceeded` / `heating`),
+   `equilibriumMoisturePct`, `grainTemperatureC`/`grainTemperatureSource`.
+   `grainTemperatureC` is the lot's recorded reading, else
+   `PROVISIONAL_WARM_GRAIN_TEMP_C` (25 °C) labelled `provisional_assumption` —
+   never the day's air temperature.
+4. **Capacity/prep/asset reads** — `storageIntakeRuleReadout` publishes per-bin
+   `capacityBu`/`occupiedBu`/`availableBu`/`atCapacity`; `grainStorageView`
+   (`engine/observe-views-slices.ts#grainStorageView`) adds
+   `prepFreshDaysRemaining`, `binBaited`, `riskSummary`, `linkedAsset
+   inspectionDue`, `stormDamagePct`.
+5. **Observation/alerts** — `observe-alerts.ts#storageAerationAlerts` raises
+   `storage:aeration:<lot>` (severity low, `enablingTool: 'manage_storage'`) when
+   a stored lot is >1 pt above today's equilibrium.
+6. **Persistence** — read-only; returns the same state object. No ledger or NAV
+   effect.
+7. **Unit caveat** — the desk's `assigned` filter is
+   `lot.unit === structure.capacityUnit` (`observe-views-slices.ts`), so a
+   pounds oilseed lot in a bushel bin is invisible in the capacity slice (see
+   [03-intake.md](03-intake.md), F-02).
+
+### `get_infrastructure_status` / `get_bin_safety_status`
+
+- `get_bin_safety_status` merges `resolveBinEntrySafety` (oxygen, harness,
+  standby observer), `binSafetyStatus` per lot (dust/fire + mycotoxin) and
+  `binEntryAllowed`, and includes `binEntry` reasons per lot.
+- **Drift (F-06, Low):** it resolves air via raw `weatherForRunDay` with
+  `context.seed ?? 'farmbench'` and falls back with
+  `lot.grainTemperatureC ?? air.airTemperatureC`, which contradicts the
+  "never air temperature as grain temperature" rule the storage read and
+  aeration engine enforce, and bypasses the regime-aware resolver.
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_storage_status` (read-only, phase `*`); keys include `lot_id`/`lotId` via alias, `grainLotId`; equilibrium disclosed | `observabilityToolEntries`, order 1.4; no `available`/`prerequisite`; `readOnly:true` | `getStorageStatus` invoke: per-lot `preSaleStorageRiskView` + `aerationEquilibriumMoisturePct` | none (read-only) | none | reads `lot.moisturePct`, `wetHoldingHours/Limit`, `storageQuality`, `grainTemperatureC` | `sampleGradeSuspected`, `siloHeatingRisk`, `status`, `grainTemperatureSource` | none | `src/farmbench/tools/registry/observability.ts#getStorageStatus`, `#PROVISIONAL_WARM_GRAIN_TEMP_C`; `src/farmbench/engine/drying.ts#grainStorageRiskReadout`, `#preSaleStorageRiskView` | source-verified (static schema inspection confirmed `lot_id`, `grainLotId` properties) |
-| Exposed | `get_infrastructure_status` (phase `*`) | `infrastructureToolEntries`, order 59.94 | maps `extendedSystems.infrastructure.assets` | none | none | asset `failed`, `conditionPct`, `dueDay`, `repairCostCents` | `enablingTool: repair_infrastructure_asset` / `inspect_infrastructure_asset`, `serviceFactor`, `blockingCode` | none | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` | source-verified |
-| Exposed | `get_bin_safety_status` (phase `*`, domain storage) | `infrastructureToolEntries`, order 59.96 | `resolveBinEntrySafety`, `binSafetyStatus`, `binEntryAllowed` | none | none | `extendedSystems.binEntrySafety`, lot wet clock | `entrySafety`, `binEntry.allowed`, per-lot dust/mycotoxin | none | `src/farmbench/tools/registry/infrastructure.ts#get_bin_safety_status`; `src/farmbench/engine/drying.ts#binEntryAllowed` | source-verified |
-| Reachable | All three in every phase; no enabling tool required | `availableToolsForState` filters by phase/domain/livestock only | — | — | — | — | enabling hints name registered tools | — | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | read-only; dispatcher commits unchanged state | `invokeTool` validation (read narrowed key set + aliases) | pure projections | no mutation | none | n/a | n/a | n/a | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified (no dispatcher probe run) |
-| Effective | risk index shares the sale-side context (`mycotoxinRiskContextForLot`), not a second curve | — | `grainStorageRiskReadout` uses catalog DON/profile + aeration target | — | — | — | `sampleGradeSuspected` at `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD=50` | — | `src/farmbench/engine/drying.ts#grainStorageRiskReadout`, `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` | source-verified |
-| Observable / recoverable | wet-limit notice emitted at Night (`WET_HOLDING_LIMIT`) | — | `advanceWetHoldingClocks` | — | `createMarketSystem` every phase | lot `wetHoldingHours` | `NOTICE-WET-LIMIT-*` | no cash | `src/farmbench/engine/market-system.ts:528-547`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | source-verified |
-| Settled / durable | read-only | — | — | — | — | survives tick unchanged | — | — | `src/farmbench/tools/registry/observability.ts#getStorageStatus` | source-verified |
-| Repeatable | idempotent reads | — | — | — | — | — | — | — | same symbols | source-verified |
+| Check | Tool/symbol | Result | Evidence |
+|---|---|---|---|
+| Single registration per tool | `registry.ts#TOOL_REGISTRY` throws on duplicate names | pass | source-verified |
+| Provider visible | `providerVisibleTools` / `exportToolSchemas` | pass | source-verified |
+| Schema admits `lotId` + `lot_id` | common arg keys in generated schema | pass | source-verified |
+| Phase | `phase: '*'` for all three; `phase: 'M/A/E'` for mutations | pass | source-verified |
+| Read-only (no state change) | `readOnly: true`; handler returns `state` unchanged | pass | source-verified |
+| Air source labelled | `airSource: 'weather' \| 'default'` | pass in `get_storage_status` | source-verified |
+| Grain temperature never air temp | `PROVISIONAL_WARM_GRAIN_TEMP_C` + `grainTemperatureSource` | pass in `get_storage_status`; **fails** in `get_bin_safety_status` | source-verified (F-06) |
+| Equilibrium from weather | `aerationEquilibriumMoisturePct(tMin+tMax)/2, RH` | pass | source-verified |
+| Prep freshness observable | `prepFreshDaysRemaining` from `binPrepFreshDaysRemaining` | pass (but factor is year-gated, F-04) | source-verified |
+| Failed-asset observable | `linkedAsset`/`inspectionDue`, `riskSummary`, `condition` | pass | source-verified |
+| Aeration opportunity alert | `storage:aeration:<lot>` names `manage_storage` | pass | source-verified |
+| Nav/ledger effect | none (read) | pass | source-verified |
 
-## Full trace
+## Gate verdict for this stage
 
-- **`get_storage_status`** is a read-only observability entry (`observability.ts:234-399`). It builds per-lot readouts via `preSaleStorageRiskView` and reports `moisturePct`, `wetHoldingHours/LimitHours`, `mycotoxinRiskIndex`, `siloHeatingRisk`, `nextDaySpoilagePct`, `status`, and `sampleGradeSuspected`. Crucially it scores heating on the lot's recorded `grainTemperatureC`, falling back to `PROVISIONAL_WARM_GRAIN_TEMP_C = 25` and labelling the source `provisional_assumption`; a caller `grainTemperatureC` is echoed in `ignoredArgs` and not used. **source-verified.**
-- **Weather/equilibrium divergence.** `get_storage_status` computes `airTemperatureC`/`relativeHumidityPct` from `dailyWeather(seed, day)` directly (`observability.ts:257-262`), i.e. **without** the climate-regime resolver. `manage_storage`'s aeration path instead uses `storageWeather` → `weatherForRunDay` → `weatherForStateRead` (regime-aware), and Night shrink uses the regime-aware resolver. Under a non-neutral persisted climate regime the equilibrium moisture shown by the status tool can differ from the one aeration actually applies. **source-verified (M-42-4).**
-- **`get_infrastructure_status`** projects the persistent infrastructure asset inventory, naming `repair_infrastructure_asset` for failed assets and `inspect_infrastructure_asset` for overdue ones, plus `serviceFactor`/`serviceAvailable`. It does **not** itself disclose bin prep freshness; that lives on `manage_storage action=bin_prep_status`. **source-verified.**
-- **`get_bin_safety_status`** discloses confined-space gates (oxygen, harness, standby observer) and per-lot dust/fire/mycotoxin risk, and calls `binEntryAllowed`. For a lot without a recorded temperature it uses `lot.grainTemperatureC ?? air.airTemperatureC` (day air temperature) as the grain temperature (`infrastructure.ts:574-575`), contradicting `get_storage_status`'s explicit "never air temperature" rule. **source-verified (L-42-5).**
-- **No prep/capacity/failed-storage flag on `get_storage_status`.** Its `data` object contains lots, `intakeRules`, `rootLots`, `flowerLots` and air/equilibrium fields, but no `prepStamp`, no bin capacity and no failed-bin flag. The persona must obtain those from `bin_prep_status`/`get_infrastructure_status`, whose registration is fine but whose provider surface is defective (C-42-1/H-42-2). **source-verified.**
-- **No runtime probe.** No dispatcher call was made; "reported fields are present" is source-derived, not runtime-probed.
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass (unconditional in `*`) |
+| Executed | pass (read handler) |
+| Effective | pass with F-06 caveat for `get_bin_safety_status` |
+| Observable/recoverable | pass (alerts, statuses, enabling tool) |
+| Settled/durable | n/a (read) |
+| Repeatable | pass |
 
-## Findings touched
-
-C-42-1, H-42-2 (indirect — the follow-up prep/capacity read is on the defective tool), M-42-4, L-42-5. See [findings-and-fixes.md](findings-and-fixes.md).
+**Stage verdict: functional** (read path), with the F-06 observability drift on
+`get_bin_safety_status`.

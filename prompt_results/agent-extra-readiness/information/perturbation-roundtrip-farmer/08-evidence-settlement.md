@@ -1,42 +1,59 @@
-# Stage 8 — Evidence and settlement (named probe)
+# Stage 8 — Evidence and settlement
 
-**Question:** does the named probe show the renamed run settling to the same canonical state, or a silently different one?
+**Question:** does the named probe show the renamed run settling to the same
+canonical state, or a silently different one?
 
-## The named probe, traced statically (not executed)
+## Named probe and result
 
-The prompt names: `bun run src/farmbench/cli.ts run --seed 1 --perturbation renamed` versus `--perturbation baseline`, then compare via `get_field_status`, `get_work_orders`, `get_observation`.
+The fixed-seed probe
+`probes/probe-01-roundtrip-provider-day.seed1.ts` runs the same one-day
+provider loop at seed `1` under `baseline` and `renamed`. The renamed adapter
+emits `*_v2` names; the baseline adapter emits canonical names. The resulting
+canonical settlement is identical:
 
-Source trace:
-1. `src/farmbench/cli/commands/run.ts#enumFlag('--perturbation', ...)` (lines 61–66) validates the profile; `driver` defaults to `noop_loop` (lines 197–202).
-2. `src/farmbench/cli/commands/run.ts:217–219,264–271` resolves it and stamps `perturbationProfile` as non-hashed provenance; lines 318–328 pass it to `runDispatcherNoopYears`.
-3. `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears` (lines 40–110) calls only `end_phase`/`end_day` with empty args (lines 88–98). **No model output is translated**, so `translatePerturbedCall` is never invoked and the probe cannot demonstrate a call round trip.
-4. `applyRunProvenanceToState` (`run-provenance.ts:130–153`) marks the profile non-enumerable, so terminal `stateHash` would be equal across the two profiles — but trivially so.
+- final state hash: `289a9b45862a7895…` in both profiles;
+- NAV: `22,051,821` cents in both;
+- cash: `9,859,266` cents in both;
+- work orders: one, hash `c6e8a8c09bcb3130…` in both;
+- read-tool hashes for `get_field_status`, `get_work_orders` and
+  `get_observation`: identical;
+- `_v2` present in serialized state: **false**;
+- renamed alias present in state: **false**.
 
-A genuine probe of this lens needs `--driver ai` (`run.ts:226–244`), which requires a live provider/model and is not authorized here, **or** a scripted dispatcher that injects the same perturbed call sequence under both profiles. See F8.
+This is a **pass for the observed renamed round trip**: it did not silently
+settle to a different canonical state.
 
-## What the read tools would show
+## Supporting probes
 
-For either profile, after the same canonical calls:
-- `get_field_status` (`observability.ts#getFieldStatus`, line 495) derives from canonical field state.
-- `get_work_orders` (`observe.ts:450`) derives from canonical work orders.
-- `get_observation` (`observe.ts:316`) is projected by `observationWithSessionContext` (`dispatcher-transcript.ts:63–98`) with observability only.
-- No `_v2` name is written to state, because the only perturbation surfaces are prompt text (`prompt.ts:673`) and provider schemas (`prompt.ts:1083`).
+- `probes/probe-02-tool-list-reversibility.seed1.out`: 520/520 tool names are
+  reversible and collision-free; `translatePerturbedCall` restores name, nested
+  args and `callId` exactly; `buildDayPrompt` leaves state untouched.
+- `probes/probe-03-prompt-surface.seed1.out`: the prompt exposes `_v2` names on
+  the `Available tools:` line, but leaks canonical names in the core-tool
+  cheat-sheet and corrupts the truncation marker.
+- `probes/probe-04-profile-parity-gate.seed1.out`: V12 fails closed without a
+  verifier, but `memoizeVerifiers` passes `undefined` arguments to the
+  profile-parity verifier, so a naive equality checker passes a mismatch.
 
-So the renamed run cannot settle to a "silently different" canonical state through a translation defect in current source; the risk is that **nothing detects** such a defect if one were introduced, because the evidence path is empty.
+## What is missing from the evidence
 
-## Evidence gap
+1. **Translation evidence is not retained (M1).** Probe 1 shows
+   `toolCallTranslations: []` even though the renamed adapter emitted `_v2`
+   names, because the successful transcript entry
+   (`src/farmbench/providers/session.ts`, lines 1300–1330) omits the field. The
+   probe can vouch for the state only because it also captured `emittedCalls`
+   in its own script; the product transcript would not show the alias.
+2. **No production parity gate (H1).** The settlement equality is demonstrated
+   by a local probe, not by a gate that can fail closed in production.
+3. **No public CLI path (H2).** The requested `run --seed 1 --perturbation
+   baseline|renamed` comparison cannot exercise this path for deterministic
+   drivers.
+4. **Year-scale parity unproven.** The full 365-day season was not re-run. The
+   committed seed-1 reference artifact is baseline-only
+   (`docs/reference/scripted-year-baseline.json`).
 
-| Artifact | Status | Source |
-|---|---|---|
-| Production `verifyProfileParity` | missing | `production-verifiers.ts:137–155` |
-| `requireProfileParity` set anywhere | never | grep across `src/`, `scripts/` |
-| V12 default disposition | `profileParity=not supplied`, passes | `gates.ts:691–708` |
-| Committed parity unit test | present but vacuous for mutations | `tests/unit/providers/provider-observability.test.ts:43–73` |
-| `--seed 1` baseline-vs-renamed hash artifact | none | grep `scripts/`; `lat.md/validity-evidence.md` |
-| CLI probe with default driver exercises translation | no | `run.ts:202`, `dispatcher-scripted.ts:88–98` |
+## Verdict for this stage
 
-## Fix (exact)
-
-1. Add `scripts/` probe: at seed 1, run the same canonical call script (including at least one mutating tool) through `createSession`/`invokeBatch` twice, with `perturbation: 'baseline'` and `'renamed'`, applying the appropriate `perturbedToolName` to the injected calls for the renamed run; write `{ baselineHash, perturbedHash }` from `snapshot(run).stateHash` to a committed JSON artifact.
-2. Feed that artifact into `ValidityEvidence.disclosure.profile` and implement `verifyProfileParity` in `createProductionVerifiers` (F1), with `requireProfileParity: true` on the release path.
-3. Extend the parity test to cover a mutation and correctly-perturbed calls per profile (F4).
+**PASS with caveats.** The named probe shows the renamed run settling to the
+same canonical state and settlement at seed 1; evidence completeness,
+production verification and year-scale confirmation remain open (H1, H2, M1).

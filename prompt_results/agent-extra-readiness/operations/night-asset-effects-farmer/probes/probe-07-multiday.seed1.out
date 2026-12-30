@@ -1,0 +1,24 @@
+setup OK OK AUTO-ASSET-1
+day 1 nightDay 1 applied true cond 99 delta 1 feed 1880
+day 2 nightDay 2 applied true cond 98 delta 1 feed 1764
+day 3 nightDay 3 applied true cond 97 delta 1 feed 1652
+day 4 nightDay 4 applied true cond 96 delta 1 feed 1546
+day 5 nightDay 5 applied true cond 95 delta 1 feed 1446
+{
+  "seed": "1",
+  "days": 30,
+  "finalClock": {
+    "yearIndex": 0,
+    "day": 31,
+    "phase": "morning",
+    "ticks": 120
+  },
+  "finalHash": "9a8b9ef764dcad64ddbdffd866aab697fe9925bb88e5faf6db40a4f69ddf3b3f",
+  "observedNights": 30,
+  "appliedNights": 30,
+  "wearCharged": 30,
+  "noWearOnApplied": 0,
+  "doubleWearNights": 0,
+  "unexplainedWearNights": 0,
+  "finalConditionPct": 70
+}

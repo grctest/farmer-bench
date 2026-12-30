@@ -1,57 +1,43 @@
 # Stage 6 — Observation and alerts
 
-**Result: partially functional.** E/R/X/F/O/S gates pass for disclosure of
-current resistance, decision thresholds and enabling tools; two quality
-defects remain: the resistance magnitudes carry no provisional/provenance tag
-(WR-03) and the resistance-limit rejection/enabling tool does not name the real
-recovery path (WR-05).
+Scope: verify scouting and `buildObservation` disclose current weed-tool ladder and resistance
+state, the decision thresholds, and the next enabling tool so the agent can act before the
+season is lost.
 
 ## Evidence matrix
 
-| Disclosure | Source symbol | Evidence class |
+| Gate | Source symbol (file:line) | What current source does | Evidence class | Result |
+|---|---|---|---|---|
+| Scouting readout | `scout_field` (`field-work.ts:708`), result block `:1020-1050` | Publishes `resistance`, `resistanceLimit`, `resistanceVisiblePressure`, cost-ordered `weedLadder`, `weedLadderSource`, `advice` | source-verified | pass (advice text misleading — WR-02) |
+| Field status readout | `weedRiskView` (`observability.ts:441-504`), `get_field_status` (`:508`) | `weedRisk` with seedbank, stage, carryover, resistance, 3-season projection, alerts, `advisory: true` | source-verified | pass |
+| Tick field observation | `projectFieldBlocks` weed block (`observe-views.ts:5560-5593`) | `weedStage`, bounded `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl { nextEnablingTool: 'start_work_order', activationTool: 'activate_work_order' }` (omitted when stage is `large`) | source-verified | pass |
+| Decision projection | `fieldDecisionProjection` (`observe-alerts.ts:3856`), `sprayResistance` `:4813-4830`, `carryover` band `:4675-4700` | `sameModeResistance`, `distinctModes`, `sameModeStreak`, `lastModeResistance`, `nextSameModeFactor`, `resistanceGate: 0.9`, `blocked`; carryover band + `daysToSafe` | source-verified | pass |
+| Field risk readout | `fieldRiskProjection` (`observe-views.ts:4757-4790`) | `resistanceRisk { sameModeResistance, warn, trip }`, `thresholdStatus` vs action threshold | source-verified | partial (trip at 1.0 — WR-04) |
+| Alert stream | `weedManagementAlerts` (`observe-alerts.ts:2855-2935`) merged at `observe-views.ts:7639` | `weed:<field>:seedbank` (stage ≥ medium), `weed:<field>:resistance` (≥0.5, high ≥0.9), `weed:<field>:carryover` (≥0.4); `weed_projection:` marked `forecast: true`, `settlementInput: false` | source-verified | pass |
+| Alert enabling tools | `weedManagementAlerts` data | seedbank → `scout_field`; resistance → `scout_field`; carryover → `get_crop_guide` | source-verified | partial (WR-02, WR-06) |
+| Thresholds disclosed | `get_crop_guide`/`scout_field` action threshold via `pestProfileForCrop` (waterhemp 0.18) + `weighted` stage bands | Agent sees stage + action threshold + expected loss | source-verified | pass |
+| Mechanical stamp disclosed | none (`field.weedResistance` read only in `crop-operations.ts` and `invariants.ts`) | Only a notice at factor ≥ 0.2 | source-verified | fail (WR-03) |
+
+## End-to-end trace (observation)
+
+| Link | Exact source | Evidence class |
 |---|---|---|
-| Current resistance after a pass | `observe-alerts.ts:4010–4049` `sprayResistance` (`basis: 'persisted-state'`, `settlementInput: true`) | source-verified |
-| Scouting resistance + ladder | `field-work.ts:988–1014` (`resistance`, `resistanceLimit`, `resistanceVisiblePressure`, `weedLadder`, `weedLadderSource`, `weedLadderNote`) | source-verified |
-| Field-status weed risk + alerts | `observability.ts#weedRiskView` (444–492): `WEED_SEEDBANK_HIGH`, `WEED_RESISTANCE_LIMIT`, `WEED_RESISTANCE_BUILDING`, `HERBICIDE_CARRYOVER_HIGH`, each with `enablingTool` | source-verified |
-| Spray gate code/resistance limit | `field-work-resistance.ts#sprayThresholdBlock` → `RESISTANCE_LIMIT` (259) / `ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` (165–192) | source-verified |
-| Result-code registration | `tool-codes.ts:295,636,778,881` (`RESISTANCE_LIMIT`, `WEED_RESISTANCE_LIMIT`) | source-verified |
-| Provisional tag on resistance magnitudes | **absent** — `sprayResistanceDecision` returns `{resistance, blocked}` only; no `provisional`/`basis` on `weedRisk` resistance | source-verified (gap) |
-| Recovery hint on resistance limit | **misleading** — `enablingTool: 'scout_field'` on both `RESISTANCE_LIMIT` (`field-work-resistance.ts:262`) and `WEED_RESISTANCE_LIMIT` (`observability.ts:463`); scouting cannot reduce resistance | source-verified (gap) |
-| Next enabling tool for weed work | `start_work_order` / `activate_work_order` / `spray_field` are registered and discoverable | source-verified |
+| Public tools | `scout_field`, `get_field_status`, `get_spray_stop_status`, observation built by the runner | source-verified |
+| Registration / availability | `TOOL_REGISTRY` (`registry.ts:882`); `scout_field`/`get_field_status` phase `*`; `scout_field` requires a stand (`NO_CROP`) | source-verified |
+| Handler | `scout_field.invoke` (`field-work.ts:725`); `get_field_status` invoke (`observability.ts:517`); `weedRiskView` (`:441`) | source-verified |
+| Mutation | `scout_field` appends one `ScoutingObservation` (cap 12); reads write nothing else | source-verified |
+| Scheduler / Night | observation is built after the tick (`CANONICAL_SYSTEM_ORDER` last slot `observation`) | source-verified |
+| Persisted state | field chemical state + `scoutingHistory` + `workOrders` | source-verified |
+| Invariants | `assertFieldChemicalState` (`state/invariants.ts:750`) | source-verified |
+| Observation / alert | the three `weed:` alerts + `weed_projection:` forecast + field `weedRisk`/`sprayResistance`/`carryover` | source-verified |
+| Ledger/NAV | none on read | source-verified |
 
-## Complete trace
+## Stage verdict
 
-- **Exposed:** `scout_field` (field_work), `get_field_status` (observe, `'*'`),
-  `get_observation` (observe, `'*'`) and `start_work_order`/`activate_work_order`
-  (scheduler) are single-registered, provider-visible tools.
-- **Reachable:** `get_field_status` and `scout_field` are readable in any
-  phase; the spray/weed work tools are gated by phase and binding, with alerts
-  naming them (e.g. `activate_work_order` on proposed orders).
-- **Executed:** `buildObservation` (`observe.ts#buildObservation`) assembles
-  per-field `fieldDecisionProjection` from `observe-alerts.ts`, which calls
-  `fieldMoaResistance` and `fieldMoaResistance`-derived `sprayResistance`.
-- **Effective:** observations are read-only; the disclosure numbers are the
-  same engine helpers settlement uses (`fieldMoaResistance`,
-  `weedStageFromSeedbank`, `weedLadderCostOrdering`), so the agent sees state
-  rather than a parallel number.
-- **Observable / recoverable:** `WEED_SEEDBANK_HIGH`, `WEED_RESISTANCE_BUILDING`,
-  `WEED_RESISTANCE_LIMIT`, `HERBICIDE_CARRYOVER_HIGH` and `SCOUT_REQUIRED` give
-  specific codes and enabling tools. However the resistance-limit hint points
-  at `scout_field`, which does not lower resistance (WR-05).
-- **Settled / durable:** the readouts are derived from persisted orders/state;
-  no posting. `basis`/`settlementInput` labels distinguish persisted truth
-  (`settlementInput: true`) from advisory projections (`false`).
-- **Repeatable:** deterministic from state. No runtime probe.
-
-## Findings
-
-- **WR-03 (Low):** resistance magnitudes are provisional (`estimate/low`
-  constants such as `RESISTANCE_SAME_MODE_TRIP`, `+0.15`, `+0.05`,
-  `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS = 0.06`) but the agent-facing readout
-  does not tag them provisional. Low, localized disclosure drift.
-- **WR-05 (Medium):** `RESISTANCE_LIMIT` / `WEED_RESISTANCE_LIMIT` publish
-  `enablingTool: 'scout_field'`, which cannot reduce a built-up same-mode
-  resistance; the actual recovery is completed mechanical weed passes
-  (`MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` each) via
-  `start_work_order operation=weed` + `activate_work_order`. Material agent
-  friction / misleading recovery path.
+**Partially pass (source-verified).** State, thresholds and next enabling tools are disclosed on
+both the scouting and observation surfaces, and the multi-season alert is correctly labelled a
+forecast. Three gaps: the resistance-limit advice points to `scout_field` and to "rotate mode
+of action" when neither clears the gate (WR-02), the persisted mechanical stamp is unread
+(WR-03), and the observation `trip` threshold (1.0) disagrees with the gate threshold (0.9)
+(WR-04); the carryover alert's `get_crop_guide` enabling tool does not disclose carryover
+(WR-06).

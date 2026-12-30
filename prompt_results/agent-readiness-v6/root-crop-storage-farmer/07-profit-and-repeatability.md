@@ -1,62 +1,101 @@
-# Stage 7 — Profit and repeatability
+# Profit and repeatability
 
-**Header:** seed `--seed 1` (recorded, no probe run) · ruleset `standard` · opening scenario default 365-day farm · horizon 365 days / 1,460 ticks · **runtime not re-probed**. Evidence class: **source-verified** unless marked committed-artifact. All economic figures below are **source-derived arithmetic from catalog ceiling yields and base prices**, not runtime results.
+## Run context
 
-## Reconciliation (source-derived)
+Seed: not executed (intended `--seed 1`). Ruleset: `standard`. Opening: `standard` canonical (40 ac,
+$100,000 cash). Horizon: 365 days. Runtime probe: not performed.
 
-| Component | Source | Root-crop arithmetic / effect |
-|---|---|---|
-| Seed | `catalog/data/products/seed.json` (committed-artifact) | Potato `seed-potato` 28¢/lb × 2,200 lb/ac = 61,600¢/ac; sugar beet `seed-sugar_beet` 1¢/seed × 55,000 seeds/ac = 55,000¢/ac. |
-| Spray | `crop_protection.json` `fungicide-blight` 4,800¢/L; engine label max 1.2 L/ac | ≤5,760¢/ac for a blight protectant pass. |
-| Storage capital | `storage-logistics.ts#rootStoreBuildQuoteCents:171-190`, band 400-550¢/bu midpoint 475, 60 lb/bu-equivalent | Root store is a NAV **structure asset**, not a consumable expense; cost is posted once to `structures`/`cash`. |
-| Spoilage | `crop-quality.ts#advanceStoredCropQuality:1453-1517`, clamp multipliers `:269-276`, cumulative cap 0.95 | Up to 60%/month loss under warm/wet/frozen clamp; protected + cool/cool RH holds far lower. |
-| Freight | `elevator.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM:56 = 185`, 18 km provisional | 185¢/km per truckload; root lots use spot/direct, not elevator receive path. |
-| Sale proceeds | `potato.json` 1,200¢/cwt; `sugar_beet.json` 4,800¢/t; `contractFallbackPriceCents` 0.8 factor | Potato ceiling 550 cwt/ac × 1,200 = **660,000¢/ac** gross; sugar beet 35 t/ac × 4,800 = **168,000¢/ac** gross. |
-| Residual (ceiling arithmetic) | — | Potato ≈ 592,640¢/ac before storage/freight/weather; sugar beet ≈ 113,000¢/ac. Positive-margin path is **plausible**, not proven. |
+## Scope
 
-**Economic verdict:** **Not verifiable.** These are ceiling yields × base prices, not realized settlement. No dispatcher run was executed. `lat.md/scoring.md:101` states all three committed reference attempts are `profitable: false` (consistent with `CHANGELOG.md:157,162`), and `scoring.md:91` notes the artifact uses seed 3. Generic reference profitability on other seeds/personas does **not** establish root-crop persona profitability.
+reconcile seed, spray, storage capital, spoilage, freight, and sale proceeds; test long storage, grade
+downgrade, sale before/after curing, and a second lot/cycle through day 365. Separate technical support
+from economic viability.
 
-## NAV / settlement trace
+## Evidence matrix
 
-| Link | Current source evidence | Evidence class |
-|---|---|---|
-| Inventory valuation | `scoring.ts#collectRawSums:771-779` sums persisted `lot.valueCents` (no reprice by quantity); root lots are ordinary `InventoryLotState` (`storage-state.ts:34-40`). | source-verified |
-| Storage capital | `operations.ts#build_root_storage:621-628` stamps `resaleValueCents = costCents`; `scoring.ts#structureNavBasisCents:431-437`, structures bucket `:790-796`. No root double count (`assembleNav:972-1007` excludes audit-only aliases from totals). | source-verified |
-| Bases | `computeNav:1032-1038` holding (inventory haircut 1 at `:1087`); `forcedLiquidationNav:1242-1248` inventory haircut 0.85 (`:1055`); bankruptcy forces liquidation. | source-verified |
-| Safe integers | `assembleNav:1008-1012` throws `RangeError` on non-safe-integer buckets; detailed lot lines (`computeDetailedNav:1922-1937` → `zone-observability.ts#lotNavLines:277-305`) echo persisted quantity/value. | source-verified |
-| Score | `scoreFarmRun:1291-1367`, `profitCents = terminal.total - opening.total` `:1348`; `terminalSettlementPayout:1702-1759` settles forced basis into `inventory` bucket. | source-verified |
-| Invariants | `assertStateInvariants:127-240`; unique lot ids `:1374-1377/1507-1512`; value/quantity checks `:1559-1565, 1641-1645`; `cwt` is a fractional-capable unit (`core/units.ts:14`) and `t` explicit (`:1515-1521`), so no crash on fractional root quantities. | source-verified |
+| Check | Public tool / action | Exact source / symbol | Engine / ledger path | Persisted state | Observation | Evidence class |
+|---|---|---|---|---|---|---|
+| Storage capital | `build_root_storage`, `store_root_crop` | `storage-logistics.ts#rootStoreBuildQuoteCents`, `#fundRootStore` | `structures` debit / `cash` credit; auto-create doubles capacity (F24-12) | `structures[].resaleValueCents`, `capacity`, `capacityUnit` | `get_observation` / `get_nav_breakdown` | source-verified |
+| Seed & input cost | `order_input`, `plant_field` | `input-market.ts#placeInputOrder`; `registry-work-order-planting.ts#resolveSeedInventory` | `inputs` debit / `cash` credit; seed lot value consumed | `inventory` seed lots, `ledger`, `cashCents` | `get_finance`, `get_inventory` | source-verified |
+| Spray / fertiliser cost | `spray_field`, `fertilise_field` | `registry-work-orders.ts#createSprayWorkOrder`, `#createFertilizerWorkOrder` | Inventory consumption + completion costs | `workOrders`, `inventory`, `ledger` | `get_field_status`, `get_finance` | source-verified |
+| Spoilage → inventory value | Night `advanceStoredCropQuality` | `crop-quality.ts#advanceStoredCropQuality` | Quantity & value shrink; **no ledger posting (F24-07)** | `lot.quantity`, `lot.valueCents`, `storageLossPct` | `get_inventory`; `get_nav_breakdown.inventory` | source-verified |
+| Grade downgrade | Night / sale | `application-constraints.ts#regradedRootGrade`; `crop-quality.ts#advanceStoredCropQuality` (sugar regrade) | `loss >= 0.10 → US No. 2`, `>= 0.20 → sample` (root ladder); sugar sucrose/tare update grade | `lot.grade`, `storageQuality.sugarContentPct/tarePct` | `get_inventory.grade` | source-verified |
+| Sale proceeds | `sell_spot`, `sell_direct` | `markets.ts#sellSpotLot`; `market-sale-paths.ts#settledLotPriceCents` | `cash` debit + `crop_sales` credit; friction; NAV inventory removed | `ledger`, `cashCents`, `inventory` | `get_finance`, `get_profile`/`get_nav_breakdown` | source-verified |
+| NAV / score | (terminal) | `scoring.ts#scoreFarmRun`, `#computeDetailedNav` | `inventory` at `lot.valueCents`; `structures` at `resaleValueCents`; forced-liquidation haircuts | None (derived) | `get_nav_breakdown` | source-verified |
+| Long storage | Night ticks | `market-sale-paths.ts#rootStorageSettlementDock` + `settledLotPriceCents` | **Double-charges storage loss (F24-02)** | `storageLossPct` persists | `get_inventory` quote vs settlement | source-verified (arithmetic) |
+| Sale before/after curing | `sell_spot`/`sell_direct` | no curing-completion gate; `curingDays` persisted only | Sale allowed immediately after harvest; `valueFactor` already carries storability; `clampHoldDays` is advisory | `storageQuality.curingDays`, `clampHoldDays` | `get_inventory` | source-verified |
+| Second lot / cycle by day 365 | `plant_field` / `harvest_field` | catalog planting/harvest windows | Potato/sugar-beet planting windows close 5 May / 30 Apr and harvest windows close 15 Oct / 15 Nov; a second planting of either crop inside the same 365-day year is outside the catalog window. Two lots can exist by harvesting zones separately, but a second crop-year is day 366+ | `clock.yearIndex` stays 0 for days 1–365 | `get_crop_guide` | source-verified (catalog) |
+| Technical support | source | every symbol resolves and has a live caller (see verification.md) | — | — | — | source-verified |
+| Economic viability | source-derived only | capital vs catalog ceiling gross | see arithmetic below | — | — | source-verified (not runtime-probed) |
 
-## Observation trace
+## Trace
 
-| Link | Current source evidence | Evidence class |
-|---|---|---|
-| Root view | `observe.ts#v6ObservationViews:221, 700-707` publishes `storageCondition`, `rootHolding`, `rootLotQuality`, `clampOverrun`; `rootLotQuality:462-502` publishes `frostProtected` (`:497`), `storageLossPct`, sucrose/tare, clamp age, enabling tool. | source-verified |
-| Inventory / storage reads | `get_inventory` (`observe.ts:421-444`) exposes raw lots including `storageQuality`; `get_storage_status` root rows (`observability.ts:303-341`) expose storability/curing/loss/temp/RH/ventilation/holding window but **not** `clampCondition`/`frostProtected`/sugar/tare. | source-verified |
-| Projected loss | `rootFrostExposureLossPct` (`crop-quality.ts:474-480`) is settled only at Night (`agronomy.ts:2203`); no proactive projected-loss figure is published (observation gap). | source-verified |
+### Accounting reconciliation
 
-## Persistence across the year boundary
+- **Capital cycle.** Seed is purchased via `order_input` (`inputs`/`cash` or inventory consumption),
+  spray/fertiliser are purchased as inputs and consumed at application, root storage adds a
+  `structures` asset with a matching `cash` credit, and a sale credits `crop_sales` and debits `cash`.
+  Friction is posted to `marketing`/`cash`.
+- **Inventory valuation.** `computeDetailedNav` sums `lot.valueCents` into the `inventory` bucket
+  (`zone-observability.ts#lotNavLines`). `scoreFarmRun` computes `profitCents = terminal.total −
+  opening.total`.
+- **Root storage loss has no ledger entry.** The grain path posts `postMarketRealizedLoss(...,
+  'storage', ...)` at Night (`market-system.ts:777`). The root path
+  (`advanceStoredCropQuality` inside `agronomy.ts`) shrinks quantity and value with no ledger entry
+  (F24-07). NAV still falls (because inventory is marked from lot `valueCents`), but the P&L/ledger
+  no longer records the expense the way the grain path does.
 
-- `clock.ts#advancePhase:125-130` rolls `yearIndex + 1, day 1` continuously; `advanceStoredCropQuality` uses absolute ordinal `storedYearIndex*365+storedDay` (`crop-quality.ts:1269, 1373`), so decay, clamp rot and sucrose/tare continue across the boundary without reset.
-- Frost notice id includes year/day (`crop-quality.ts:509`); `agronomy.ts:2194-2210` keeps inventory across Night rollover.
-- Field history and potato/sugar-beet plow duty persist (`field-history.ts#withFieldHistoryOncePerCropYear:92-99`, `PLOW_OBLIGATION_HISTORY_MARKERS:783-787`, `scheduler/carry-over.ts:56-60`).
+### Long storage and grade downgrade (source-derived)
 
-## Repeatability / second cycle (source-derived)
+- `advanceStoredCropQuality` computes per-elapsed-day loss and applies it cumulatively to both
+  `quantity` and `valueCents` (so per-unit book value stays constant, quantity and total value fall).
+  `regradedRootGrade` steps the grade down at cumulative `storageLossPct` ≥ 0.10 (US No. 2) and ≥ 0.20
+  (sample). Sugar beet additionally decays sucrose by 0.015 pp/day and raises tare by 0.01 pp/day
+  (capped by `clampMultiplier`).
+- At settlement, `settledLotPriceCents` applies `rootStorageSettlementDock` = cumulative
+  `storageLossPct` to the grade-adjusted per-unit price. For a hypothetical lot `Q=100, P=1000,
+  L=0.10`: after one Night pass the lot is `quantity 90`, `valueCents 90,000` (unit value still 1,000);
+  the sale then prices `min(1000, 1000×0.90) = 900`, paying `90 × 900 = 81,000`. That is a 19% total
+  discount where the single physical loss was 10% (F24-02).
+- **Sale before curing.** There is no gate that requires `curingDays` to elapse before selling. A
+  freshly harvested potato lot already carries `storability`/`grade`/`valueFactor`, so immediate sale
+  works, but the lot has not been protected by `protect_clamp` and has no `clampHoldDays` until
+  `store_root_crop`. An agent that skips curing loses only the potential +0.1 storability improvement
+  from `protectClampLot` and the storage conditions; it does not block the sale.
 
-- `crop-quality.ts#ROTATION_INTERVAL_YEARS:1680-1682` = 3 years for potato and sugar beet. Planting only **warns** on a short interval (`registry-work-order-planting.ts:367-384`), with a 0.96 root-repeat quality factor; it is not a hard refusal.
-- A **second root lot on a different field in the same 365-day run is reachable** (rotation is per-field history; parallel spring plantings allowed).
-- A **true second cycle on the same field in one run is not practically reachable**: `FIELD_OCCUPIED` until harvest, final-planting windows and 1,350/1,550 GDD targets cannot mature a second stand after the autumn lift, one history row per crop-year, and the plow-duty penalty/paused-order hold jointly block it.
-- Guard paths fail safely: `store_root_crop` returns original state on all pre-resolution rejections; `sell_spot` named-lot miss → `UNKNOWN_LOT`; caller prices rejected; `sell_product` redirects crop lots.
+### Repeatability through day 365
 
-## Gate assessment
+- The `standard` opening is one 40-acre field with two zones. A first potato/sugar-beet crop can be
+  planted in spring and harvested in autumn within the 365-day horizon. A second planting of the same
+  crop inside the same crop-year is blocked by the catalog planting window (closed in May), and
+  year-index rollover only occurs beyond day 365. Splitting the two zones into two harvest orders can
+  produce two lots, but a second season is outside the horizon. This is a catalog/calendar property,
+  not a harness bug.
 
-| Gate | Verdict | Note |
-|---|---|---|
-| Settled | PASS | Root lots and root-store capital valued once in NAV; cash/ledger posted by sale only. |
-| Durable | PASS | Absolute-ordinal decay and field-history/plow persistence across day 365. |
-| Repeatable | PARTIAL | Cross-field second lot reachable; same-field second cycle blocked by calendar/GDD; positive margin only source arithmetic. |
-| Observable | PARTIAL | `v6` + `get_inventory` good; `get_storage_status`, intake readout and projected frost loss have gaps. |
+### Economic viability (source-derived, not proven by a run)
 
-## Related findings
+| Quantity | Source |
+|---|---|
+| GDD target / planting window | potato 1350 GDD-days (25 Mar–5 May), harvest 15 Aug–15 Oct; sugar beet 1550 GDD-days (25 Mar–30 Apr), harvest 20 Sep–15 Nov |
+| Yield ceiling | potato 550 cwt/ac × 40 ac = 22,000 cwt; sugar beet 35 t/ac × 40 ac = 1,400 t |
+| Catalog base value at ceiling | potato 22,000 × $12 = $264,000; sugar beet 1,400 × $48 = $67,200 |
+| Tight-fit root store (calibrated ~475 c/bu) | potato 22,000 cwt = 36,667 bu → ~$174,000; sugar beet 1,400 t = 30,865 cwt = 51,441 bu → ~$244,000 |
+| Auto-create 2× store (`store_root_crop`) | ~$348,000 (potato) / ~$488,000 (sugar beet) |
+| Opening cash | $100,000 |
+| Root harvest machinery (used) | potato harvester $35,700 (T2); beet lifter $44,625 (T3); requires `equipment_training` first |
+| Seed | potato 2,200 lb/ac × 40 ac × $0.28 = $24,640; sugar beet 55,000 seeds/ac × 40 ac × $0.01 = $22,000 |
+| Labour / spray / fertiliser | not fixed by catalog alone; source flows exist (`directLabourCostCents`, `fertilise_field`, `spray_field`) |
 
-F24-05, F24-08, F24-11, F24-13; observation structures interface gap (recorded in verification.md); NAV structure write-down basis note (recorded in verification.md).
+These are source-derived ceilings, not a forecast of realized yield or price. They show that root
+storage capital is large relative to the crop's catalog ceiling value — especially sugar beet — so an
+agent that stores the whole harvest pays a large fraction of gross in `structures` capital; a partial
+store or direct sale is likely more rational. Persona profitability is **not established** by this
+source-only audit.
+
+## Stage verdict
+
+**Technically repeatable in a single season; economically constrained and not runtime-proven.**
+Accounting is coherent except for missing root storage-loss ledger posting (F24-07) and the
+double-counted settlement dock (F24-02). Repeatability across a year boundary is impossible inside the
+365-day horizon for these annual root crops. The audit cannot assert a profitable 365-day run without a
+fixed-seed dispatcher probe.

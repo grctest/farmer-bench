@@ -1,46 +1,62 @@
-# Lady beetle (`lady_beetle`) - entity readiness audit
+# Lady beetle release — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/beneficial-01-lady-beetle.md`
-- Audited tree: `/workspace/farmer-bench` (no git repo metadata in this workspace; source read directly).
-- Evidence basis: **source-first audit only**. No test, no check chain and no live provider was run. Nothing in this report is **runtime-probed**.
-
-## Persona record (fixed configuration reasoned about, not executed)
-
-| Setting | Value | Basis |
-|---|---|---|
-| Seed | `'1'` | The scripted golden/reference seed (`src/farmbench/runner/scripted.ts`, `src/farmbench/validity/baselines.ts`). |
-| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` (`rulesetId: 'realism_v1'`). |
-| Opening scenario | canonical `standard` opening: one 40-acre leased field `F-001` (two opening zones + gridRef), 10,000,000¢ cash, no crop stand | `src/farmbench/engine/scenario.ts#buildStartingState`; `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`; `STARTING_CASH_CENTS = 10_000_000`. |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks, yearIndex 0 | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`, `#TICKS_PER_CROP_YEAR`. |
-| Entity | `lady_beetle`: Lady beetles, efficacy 0.35, 1,800¢/acre, 30-day persistence, targets `soybean_aphid` | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES`. |
-
-Because no runtime probe is authorized, the seed/ruleset/opening/horizon are recorded so any later probe is reproducible; they do not make this report a run result.
+Static audit of `prompts/plan-prompt/beneficial-01-lady-beetle.md` for the
+`lady_beetle` beneficial release (Lady beetles, efficacy 0.35, 1,800¢/ac,
+30-day persistence, target `soybean_aphid`). Re-derived from current source on
+2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** the entity is wired end to end - one registry entry (`release_beneficials`), a priced engine handler, a settlement seam (`agronomy.ts#fieldPestSuppression` -> `beneficials.ts#cropRelevantBeneficialSuppression` -> `agronomy.ts#fieldPestQuality`), persisted field records guarded by `assertStateInvariants`, observation and expiry alerts. It is not fully functional: the consumed input lot is left as a zero-quantity, fully-valued record that blocks later releases and overstates NAV (BEN-H1), and the suppression/provisional disclosures an agent sees do not match settlement (BEN-M1, BEN-M2).
-- **Economic viability:** **not established**. Source-derived arithmetic puts the harvested-quality channel of one 30-day release below its 1,800¢/acre fee at the soybean catalog ceiling; only the `growthSufficiency` min-gate could repay it, and that needs a fixed-seed counterfactual (BEN-M4, stage 8).
+**Partially functional** — source-verified end-to-end loop; runtime not re-probed.
 
-## Stage index
+Technical support: **supported with gaps** (all core gates pass on source; one
+Medium observation gap and several Low economic/documentation drifts).
 
-| # | Document | Verdict |
+Economic result: **not verified at runtime**. Source arithmetic puts the
+maximum gross aphid saving at ~$56.35/ac (0.35 × 20% of a 70 bu/ac × $11.50
+soybean ceiling) against $18/ac of cost, so break-even needs roughly a 6.4%
+baseline aphid loss over the active window; the tool charges the full per-acre
+band even when the season-end window is truncated.
+
+### Probe coordinates (recorded, not executed)
+
+- Seed: `lady-beetle-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `standard`
+- Horizon: 365 days / 1,460 ticks (one crop year)
+
+No fixed-seed dispatcher probe was run (operator authorization was not given),
+so every runtime claim below is marked not re-probed. Committed test artifacts
+are dated evidence, not proof of today's runtime.
+
+## Evidence classes used
+
+- `source-verified` — read directly from the current `src/` / `lat.md/` tree.
+- `committed-artifact` — committed reference snapshot or test in the tree.
+- `historical` / `runtime-probed` — not used in this pass.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-release-action-cost.md](stage-02-release-action-cost.md)
+- [stage-03-suppression-seam.md](stage-03-suppression-seam.md)
+- [stage-04-pest-interaction.md](stage-04-pest-interaction.md)
+- [stage-05-expiry-repeatability.md](stage-05-expiry-repeatability.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
+
+## Summary table
+
+| Stage | Verdict | Key evidence |
 |---|---|---|
-| 1 | [stage-01-identity-profile.md](./stage-01-identity-profile.md) | Pass |
-| 2 | [stage-02-release-action-cost.md](./stage-02-release-action-cost.md) | Partial |
-| 3 | [stage-03-suppression-seam.md](./stage-03-suppression-seam.md) | Pass (path live; disclosure drift) |
-| 4 | [stage-04-pest-interaction.md](./stage-04-pest-interaction.md) | Not re-probed (source-verified structure only) |
-| 5 | [stage-05-expiry-repeatability.md](./stage-05-expiry-repeatability.md) | Partial |
-| 6 | [stage-06-observation-alerts.md](./stage-06-observation-alerts.md) | Partial |
-| 7 | [stage-07-failure-modes.md](./stage-07-failure-modes.md) | Partial |
-| 8 | [stage-08-profit-invariants.md](./stage-08-profit-invariants.md) | Not verifiable (economic bound source-derived) |
-
-- Findings: [findings-and-fixes.md](./findings-and-fixes.md) - 1 High, 4 Medium, 6 Low, 0 Critical.
-- Method and limits: [verification.md](./verification.md).
-
-## Evidence classes
-
-- **source-verified** - read directly from current source/docs in this tree.
-- **committed-artifact** - a checked-in artifact (none used here beyond the source tree itself).
-- **runtime-probed** - none.
-- **historical** - prior report ids (BEN-L1/BEN-L3/BEN-L4) retained for continuity.
+| 1. Identity and profile | Fully functional (source) | `BENEFICIAL_PROFILES.lady_beetle`, catalogue projection, provisional register |
+| 2. Release action and cost | Functional, two Low pricing drifts | `release_beneficials` handler, `releaseBeneficials`, ledger posting |
+| 3. Suppression seam | Fully functional (source) | `beneficialSuppression` → `cropRelevantBeneficialSuppression` → `fieldPestSuppression` → `fieldPestQuality` |
+| 4. Pest interaction | Fully functional (source; runtime unprobed) | per-field `fieldPestQuality` in harvest settlement |
+| 5. Expiry and repeatability | Functional, year-boundary truncation is Low | `isActiveBeneficialRelease`, `Math.max(MIN_SUPPRESSION, 1 - efficacy)` |
+| 6. Observation and alerts | Partial — no release enabling tool on pest alerts | scouting + field observation; expiry alerts only |
+| 7. Failure modes | Functional (source) | cap/cash/inventory/crop/duplicate gates before ledger |
+| 8. Profit, invariants, repeatability | Partially verified (economics not probed) | ledger post, `assertStateInvariants`, second-season winter kill |

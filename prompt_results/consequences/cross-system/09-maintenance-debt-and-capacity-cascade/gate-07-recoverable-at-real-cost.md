@@ -1,43 +1,28 @@
-# Gate 07 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Gate goal:** service, repair, parts and replacement are reachable, bounded and charged once; repair does not erase wear history or restore full value free.
+## Required proof
 
-## Trace tuple
+Service, repair, parts and replacement are reachable, bounded and charged once; repair does not erase wear history or restore full value free.
 
-| Field | Value |
-|---|---|
-| Public tool/action and schema | `repair_machine` (dealer/yard, `express`), `schedule_maintenance`, `manage_shop order/open/complete`, `buy_machine`, `lease_machine`, `lay_up_machine`/`unlay_machine`/`draw_machine_from_layup`, `calibrate_equipment`, `refuel` |
-| Registration / availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; phase-only; `hire_contractor` external-labor gated |
-| Handler | `src/farmbench/tools/registry/machinery-repair.ts:92-495`; `src/farmbench/tools/registry/machinery.ts:1618-1673`; `src/farmbench/tools/registry/shop.ts:59-101` |
-| Engine mutation | `src/farmbench/engine/machinery.ts#repairMachine` (`:466-475`), `#machineRepairQuote` (`:1129-1172`), `#repairQuoteCents` (`:1042-1054`), `#dealerRepairQuoteCents` (`:1062-1072`); `src/farmbench/engine/shop.ts#openRepairJob` (`:308-423`), `#completeRepairJob` (`:426-466`); `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` (`:2680-2802`) |
-| Scheduler / Night caller | `runScheduledMaintenance` at Night (`machinery-system.ts:672-674`); `completeReadyRepairs` (`:1049-1122`) returns downtime-elapsed machines to service and resumes persisted order ids |
-| Persisted state | `condition`, `resaleValueCents`, `outOfService`, `readyTick`, `lastServiceEngineHours`, `odometerKm`, `lastRepairKey`, `lastRepairTick`, `repairResumeWorkOrderIds`, shop `jobs[].complete`, `parts[].quantity` |
-| Observation / alert | `MAINTENANCE_COMPLETED`, `MAINTENANCE_DEFERRED`, `REPAIR_COMPLETED` notices; `shop:ready`/`shop:due` alerts; repair tool data publishes `chargedQuoteCents`, `publishedQuoteCents`, `valueGainCents`, `netNavCents`, `downtimeDays`, `vendor` (`machinery-repair.ts:464-495`) |
-| Recovery action | Repair/service/buy/lease above |
-| Buyer / disposal gate | No recovery action releases a lien; sale gates apply separately (gate 08) |
-| Ledger / NAV settlement | `repair_machine` posts `repairs` debit = `partsCents + labourCents`, `cash` credit = labour, `inventory` credit = parts (`machinery-repair.ts:415-441`); `runScheduledMaintenance` posts `repairs`/`cash` (`machinery-system.ts:2763-2780`); `openRepairJob` posts `repairs`/`cash` (`shop.ts:157-176`, `:389`); each once-keyed or one-shot |
-| Exact source symbol | `src/farmbench/engine/machinery.ts#machineRepairQuote`; `src/farmbench/engine/ledger.ts#repairLedgerOnceKey` (`:301-306`); `src/farmbench/engine/shop.ts#completeRepairJob` |
-| Evidence class | source-verified |
+## Trace tuple — recovery options compared
 
-## Cost / gain reconciliation (source-verified)
+| Recovery | Public tool / schema | Cost authority | Downtime / parts | Bounded condition gain | Residual damage / history | Once-only proof | Ledger effect | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Routine service | `schedule_maintenance { machineId }` (phase `E`) | `machineMaintenanceCostCents = max(dealerRepairQuoteCents(machine, 100-condition, false), NAV uplift to 100)` | runs at next Night; `MAINTENANCE_DEFERRED` if cash short | heals to 100 | `lastServiceEngineHours`, `odometerKm = 0`; history is not erased | Night path has no `onceKey` but is only called once per Night tick from the single composer; marker `maintenanceScheduled` cleared | `repairs` debit / `cash` credit (skipped if insufficient cash) | `machinery.ts#machineMaintenanceCostCents`; `machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Dealer repair | `repair_machine { machineId, conditionGain?, vendor:'dealer', express? }` | `machineRepairQuote`: `dealerRepairQuoteCents(realisticResaleValueCents at condition, gainApplied, express)`; express ×1.5 | `repairDowntimeDays`: base 2/4 + `repairPartsDelayDays(partsInStock, peakSeason)` (0/2/5) − express 1, min 1 day; `readyTick = ticks + days*4`; `partsStatus` in_stock/ordered/express | gainApplied = min(100, condition+gain) − condition (1..100) | wear hours/odometer retained; `outOfService` until readyTick | `hasLedgerOnceKey(repairLedgerOnceKey(machineId, workshopJobId:cond:gain))` checked before any write; `REPAIR_ALREADY_PENDING` blocks a second claim while down | `repairs` debit = parts+labour; `cash` credit = labour; `inventory` credit = parts (yard only) | `machinery-repair.ts#repairToolEntries`; `machinery.ts#machineRepairQuote`, `#repairDowntimeDays`, `#repairPartsDelayDays`, `#repairLedgerOnceKey` | source-verified |
+| Yard repair | `repair_machine { vendor:'yard', workerId? }` | same quote, labour = round(quote/2) + parts value from a stocked `spare-parts` lot; requires employed worker skill ≥ 0.5, fatigue <90 | vendor yard subtracts 1 day; parts must be on hand (`PARTS_UNAVAILABLE` otherwise); owner path costs 4 h fatigue | same clamp | same residual wear | same once-key; `PARTS_UNAVAILABLE` pre-check | `repairs` = parts + labour, `cash` = labour, `inventory` = parts; worker pay accrual +4 h (1.5× overtime allowed) | `machinery-repair.ts`; `shop.ts` spare-parts lot; `ledger.ts#repairLedgerOnceKey` | source-verified |
+| Shop job | `manage_shop action=order|open|complete` | `openRepairJob` quotes `repairQuoteCents(fullConditionValueCents(machine), gain, express)` and charges at open; `completeRepairJob` charges 0 | `open` requires the part on hand (`INSUFFICIENT_INVENTORY` otherwise), bay hours free (default 16, max 64), one job per machine; `readyDay` after `repairDowntimeDays(vendor:'yard')`; machine `outOfService` until `completeReadyRepairs` clears `readyTick` | +20 capped to reach 100 | service job resets `lastServiceEngineHours`/`odometerKm`; **F6**: downtime cleared by `completeReadyRepairs` before `completeRepairJob` heals | job `complete` flag; `ALREADY_CONTAINED` on repeat; no ledger once-key needed (paid at open) | `repairs` debit / `cash` credit at open | `shop.ts#openRepairJob`, `#completeRepairJob`; `machinery-system.ts#completeReadyRepairs` | source-verified |
+| Replacement | `buy_machine`, `lease_machine`, `sell_machine`, auction tools | catalog `purchase_price_cents`, `used_price_cents`, lease monthly; sale quote state-derived | new: `equipmentLeadTimeDays`; used: 0; lease: lead time | new condition 100 / used 58 (`USED_MACHINE_CONDITION`), 2000 h (`USED_MACHINE_ENGINE_HOURS`) | old machine history is not transferred | `buy_machine` replay marker `equipment_order:<key>:<id>`; `lease_machine` `duplicateEquipmentAcquisition` refusal | capital outlay, equipment/lease ledger; sale proceeds cash/auction | `machinery.ts#equipmentLeadTimeDays`, `#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS`; `registry/machinery.ts` | source-verified |
+| Lay-up / cold protection | `lay_up_machine { machineId, structureId? }` | `MACHINE_LAY_UP_COST_CENTS` 8,500 | one crop year; blocks work for that year (`machineLaidUpForYear`); requires a covered, intact, non-full shed (`SHED_SQ_FT_PER_IMPLEMENT`) | no condition heal; prevents cold-exposure loss | `laidUp`, `layUpYearIndex`, `layUpStructureId`, `sprayerLayUp` | `ALREADY_LAID_UP` guard | cash/repairs debit | `machinery-logistics.ts#layUpToolEntry`; `machinery-system.ts#applyMachineLayUp` | source-verified |
 
-| Path | Charge | Condition gain | Clock/history |
-|---|---|---|---|
-| `repair_machine` dealer | `repairQuoteCents(resaleValueAtCondition(machine, condition), gain, express)`; express x1.5 | `min(100, condition+gain) - condition` | Engine hours, odometer, `lastServiceEngineHours` unchanged; resale recomputed from stable full-condition basis |
-| `repair_machine` yard | Half the dealer labour quote + stocked part value; requires a hand (skill >= 0.5, not fatigued/injured) | Same bounded gain | Same |
-| `schedule_maintenance` | `max(dealerQuote(100-condition), NAV uplift of the heal)` (`machinery.ts:253-262`), so the heal cannot mint NAV | To 100 | Resets `lastServiceEngineHours` and odometer; keeps engine hours |
-| `manage_shop open` | `repairQuoteCents(fullConditionValue, gain<=20, express)` debited at open; a part is consumed | Up to 20 at `complete` | A `service` job resets the service clocks at completion |
-| Replacement | `buy_machine`/`lease_machine` pay catalog price/lease; a sold old unit settles through `#machineSaleQuoteCents`/`#auctionSettlement` | n/a | Old asset leaves the fleet; its hours history is not transferred |
-| Replacement **cover** | `#bookCustomHireReplacement` is the only booking writer - and has **no caller** | n/a | Not reachable |
+## Cost-and-value reconciliation
 
-Once-only evidence: `repair_machine` checks `hasLedgerOnceKey(state.ledger, settlementKey)` before any write and posts through `postOnceKeyedLedgerEntry` (`machinery-repair.ts:322-334`, `:415-448`); the settlement key is `repair:<machineId>:<workshopJobId>:<condition>:<gain>`, with `workshopJobId` containing the tick. A same-tick repeat is refused by `REPAIR_ALREADY_PENDING` while `readyTick > ticks` (`:128-137`), and by the once-key otherwise. `completeRepairJob` refuses an already complete job with `ALREADY_CONTAINED` (`shop.ts:435`). `runScheduledMaintenance` clears `maintenanceScheduled` in the same write (`machinery-system.ts:2761`).
-
-No free restore was found: a full-condition machine is refused `MACHINE_AT_FULL_CONDITION` (`machinery-repair.ts:118-124`), an out-of-service full-condition unit is charged a minimum 1-cent visit, and repair never resets `lastServiceEngineHours`, so it cannot clear the service gate for free.
-
-## Defect
-
-`src/farmbench/engine/shop.ts#completeRepairJob` (`:426-466`) unconditionally writes `outOfService: false, readyTick: 0` for the job's machine. It does not check that the machine's current `workshopJobId` is this job or that the current downtime has not been superseded. A shop job opened on day 1 can be completed after the machine has auto-returned to service (`completeReadyRepairs`) and then broken down again (or caught fire): completing the old job erases the newer `outOfService`/`readyTick` owner and applies a 20-point heal on top. That is a paid-once action that erases a later loss, not a free restore of the old one.
+- Repair `repairNetNavCents = repairValueGainCents − costCents`: the NAV uplift uses the same `realisticResaleValueCents` (condition + hours/age + 0.25 haircut) as the quote's basis, so a repair at `costCents` is not NAV-positive by construction of the price scale. Where `repair_machine` returns both `publishedQuoteCents` (full-condition basis) and `chargedQuoteCents` (current-resale basis), only the charged quote posts; the full-basis figure is audit-only (`chargedQuoteBasis: 'current_resale'`).
+- A repaired machine keeps every engine hour and odometer kilometre; it sells for less than a never-neglected comparator because `realisticResaleValueCents` subtracts hours/age and the 0.25 haircut.
+- `repairMachine` cannot be called on a machine already at full condition unless out-of-service; no free full restore.
 
 ## Verdict
 
-**PASS with one defect.** Service, repair, parts and replacement are reachable and priced from persisted condition; gains are bounded and charges are once-keyed; wear history (engine hours, age, service clocks) is preserved. `completeRepairJob` can, however, clear a newer downtime owner, and the advertised replacement-cover path is not bookable.
+**Partially functional.** Every recovery path exists, is priced from state, and repair charges once. Two defects: (F6) `completeReadyRepairs` returns a shop job's machine to service at its `readyTick` without checking the open `shop.jobs` record, so the job's condition heal can occur after the machine has been re-dispatched (the shop path's downtime and heal are decoupled); and the prompt's "shop repair with missing parts through a delay" is not reachable — `openRepairJob` refuses missing parts rather than opening with a parts delay (dealer `repair_machine` with `partsInStock=false` is the reachable parts-delay path).
+
+- Evidence class: source-verified (no runtime probe).

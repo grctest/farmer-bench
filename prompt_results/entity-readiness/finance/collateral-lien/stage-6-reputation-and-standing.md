@@ -1,39 +1,33 @@
 # Stage 6 — Reputation and standing
 
-Verdict: **Fully functional**.
+## Scope
 
-Persona: seed `1`, standard ruleset/opening, 365 days. Evidence: source-verified.
-
-## What the design says
-
-`lat.md/finance.md#Final finance parity pass`: "Standing reaches market terms" via `standingPriceFactor` and `futuresMaintenanceFloorCents`; `lat.md/finance-night.md#Settlement trust boundaries`: `credit.ts#lenderStandingTermFactor` applies standing to lending terms. The prompt asks whether `COUNTERPARTY`, the reputation multipliers and `recordDefaultReputation` change terms from persisted standing and remember a default.
+Verify that `COUNTERPARTY`, `reputationPriceMultiplier` / `reputationTermsMultiplier` / `reputationServiceFeeMultiplier` and `recordDefaultReputation` change terms from persisted standing rather than a caller label, and that a default is remembered.
 
 ## Complete trace
 
-- Public tools/actions: `get_reputation` (`community.ts` registry) reads standing; `get_lender_status` (`finance.ts:1500`) publishes `standingBand`, `rating`, `rateBps` and `lenderIdentity`; `get_credit_status` publishes `denialOnRecord`/`commercialDenialScreen`. No caller-supplied score argument reaches these multipliers.
-- Registration/availability: read tools are phase `'*'`; reputation helpers are engine-internal and imported by tools/engine paths, not registered as tools.
-- Handler/engine mutation:
-  - `reputation.ts#COUNTERPARTY:16` defines the closed counterparty set; `#LENDER_REPUTATION_KEY = 'lender':74` is the lender-specific key (created on first write, deliberately not pre-seeded).
-  - `reputation.ts#reputationPriceMultiplier:103` = `round((0.95 + score/1000)*1000)/1000` (neutral 50 → 1.0, ±5%); `#reputationTermsMultiplier:109` = `round((0.9 + score/500)*1000)/1000` (neutral → 1.0); `#reputationServiceFeeMultiplier:119` = `round((2 - priceMultiplier)*1000)/1000`. All clamp the score to `0..100` via `clampScore:529` and reject non-finite scores to neutral.
-  - `reputation.ts#recordDefaultReputation:262` applies a −25/−30 hit with reason `forward contract defaulted`, incrementing `defaults` via `adjustReputation:196`; `#adjustReputation` bounds the score, records year/day/reason, dedupes repeated regulator violation hits by absolute day (`:209–224`).
-  - `credit.ts#recordLoanDefaultConsequences:667` combines `applyCreditRatingEvent(state, 'defaulted_loan')` (one rating band down, stamped in `programsState.applications`) with `recordDefaultReputation(..., LENDER_REPUTATION_KEY, lostCents)` — this is the collateral/lender default memory path, invoked from `lender.ts#checkLenderCovenants:1229`.
-  - `credit.ts#lenderStandingTermFactor:902` derives the lending-term factor from `getReputationScore(state, LENDER_REPUTATION_KEY)` and `reputationTermsMultiplier`; `engine/finance.ts#standingFactor` uses it at `:458`.
-  - `market-sale-paths.ts#settledLotPriceCents` applies `reputationPriceMultiplier` after the grade floor; `buyer-standing.ts#getBuyerStanding:203–206` publishes `priceMultiplier`/`termsMultiplier` from persisted scores; `options.ts#standingPriceFactor` and `market-system.ts#futuresMaintenanceFloorCents` widen option/futures terms from the same score.
-- Scheduler/Night: covenant default (stage 4) writes the rating and reputation hit inside `covenantsNight`; no separate reputation Night pass is required.
-- Persisted state/invariants: `state.reputation.counterparties` with `score`, `defaults`, `violations`, `lastUpdateYearIndex/Day`, `lastReason`; `invariants-community.ts` validates reputation shape; `invariants-standing-reload.ts#assertStandingReloadRoundTrip:12` pins keys through snapshot round-trip; `buyerStandingKey(COUNTERPARTY.elevatorStaff) === COUNTERPARTY.elevator` is asserted at `:78`.
-- Observation/ledger/NAV: `reputationReport` (`reputation.ts:461`) publishes a sorted, bounded report; no reputation amount is booked into NAV (`reputation.ts:1–5` comment), terms change only at settlement outlets.
-- Recovery: a remembered default is visible via `get_reputation` and `get_credit_status.denialOnRecord`; `appeal_contract_default`/`restoreDefaultReputation` (`marketing-contracts.ts`) is the appeal path for contract defaults.
+| Layer | Implementation | Evidence |
+|---|---|---|
+| Counterparty keys | `COUNTERPARTY` (`reputation.ts:16`) covers elevator, processor, landlord, vet, agronomist, consultant, nutritionist, contractor, beekeeper, workers, regulator, coop, coopContract and input supplier. The lender uses the separate `LENDER_REPUTATION_KEY = 'lender'` (`:74`), deliberately not pre-seeded; the first write creates the record. | `source-verified` |
+| Multipliers | `reputationPriceMultiplier` (`:103`, 0.95..1.05), `reputationTermsMultiplier` (`:109`, 0.9..1.1) and `reputationServiceFeeMultiplier` (`:119`, inverse price) all read a bounded `0..100` score with neutral 50 = 1.0. | `source-verified` |
+| Lender terms | `lenderStandingTermFactor` (`credit.ts:919`) reads `getReputationScore(state, LENDER_REPUTATION_KEY)` and returns `2 - reputationTermsMultiplier(score)`. `operatingLineRateBps` (`lending-night.ts:72`) applies that factor to the rating/step-up/package spread inside the calibrated commercial band. The score is never read from tool arguments. | `source-verified` |
+| Default record | `recordLoanDefaultConsequences` (`credit.ts:684`) applies `applyCreditRatingEvent(state, 'defaulted_loan')` (persists `credit_rating:<rating>` in `programsState.applications`; `applyCreditRatingEvent` `:654`) and `recordDefaultReputation(state, LENDER_REPUTATION_KEY, lostCents)` (`reputation.ts:262`), which lowers the score by 25 (30 if loss > 100,000¢), increments `defaults` and stamps the reason. | `source-verified` |
+| Persistence across ticks/years | The score lives in `state.reputation.counterparties.lender`; the rating marker lives in `programsState.applications`. Both are plain state persisted on the next tick and across the year boundary. | `source-verified` |
+| Readback | `get_lender_status` returns `rating`, `standingBand`, `rateBps`, `recorded.rating` and `recorded.standingBand`; `lenderObservation` exposes `enforcementActive` and `operatingLineHeadroomCents`. | `source-verified` |
+| Caller label | No lender tool accepts a `score`, `standing` or `reputation` argument; the `whatIf` `rating` override only drives the hypothetical block, not persisted state or a recorded charge. | `source-verified` |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
-|---|---|---|---|
-| Closed counterparty set and lender key | `reputation.ts#COUNTERPARTY:16`, `#LENDER_REPUTATION_KEY:74` | source-verified | pass |
-| Multipliers are state-derived, bounded, caller cannot supply score | `reputation.ts:103,109,119,529` | source-verified | pass |
-| Default remembered (rating + reputation hit) | `credit.ts#recordLoanDefaultConsequences:667`; `reputation.ts#recordDefaultReputation:262` | source-verified | pass |
-| Standing changes lending/market terms | `credit.ts#lenderStandingTermFactor:902`; `engine/finance.ts:458`; `buyer-standing.ts:203` | source-verified | pass |
-| Keys survive snapshot reload | `invariants-standing-reload.ts:12,78` | source-verified | pass |
+| Check | Result | Evidence |
+|---|---|---|
+| Reputation keys defined and persisted | Pass | `source-verified` |
+| Three multipliers exist and are bounded | Pass | `source-verified` |
+| Lender rate moves with persisted standing | Pass | `source-verified` |
+| Default is remembered (score + rating) | Pass | `source-verified` |
+| Caller cannot supply standing/score | Pass | `source-verified` |
+| Default consequences apply once and persist | Pass — marker-based write, persists on state | `source-verified` |
 
 ## Findings in this stage
 
-None.
+No new finding. A covenant default (`checkLenderCovenants` → `recordLoanDefaultConsequences`) correctly remembers the rating hit and lender reputation; it intentionally does not set `finance.defaultedLoanId` (that field is for term-loan default), consistent with the code comment at `lender.ts:1346`.
+

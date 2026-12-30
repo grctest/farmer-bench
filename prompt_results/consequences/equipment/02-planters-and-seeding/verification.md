@@ -1,73 +1,60 @@
-# Verification - planters and seeding
+# Verification — planters and seeding
 
-## Run identity
+## Method
 
-Seed `1` (repeats `2`/`3` specified, not executed); `realism_v1` resolved; canonical `standard`
-opening; observability `full`; livestock detail `individual` resolved; perturbation
-`baseline`; difficulty `standard`; stance `pragmatist`; 365 days (730-day claims source-only).
+Source-derived verification only. No runtime probe was authorized, and per the prompt no tests, lint, typecheck, `lat check`, full checks or live providers were run.
 
-## Source-derived checks (performed)
+Checks performed (via ripgrep / file reads on `src/farmbench` and `lat.md`):
 
-Each check is a direct source read in this audit; no test, lint, typecheck, `lat check`, full
-check or provider was run.
-
-| # | Check | Result |
-|---|---|---|
-| 1 | `equipment.json` carries the three planter ids with the documented tier/mount/power/width/rate/scope/lead; only `planter_8row` is in `starting_fleet` | PASS |
-| 2 | `EQUIPMENT_OPERATIONS` includes `plant`; `MachineSchema` validates the planter rows; `parseEquipmentCatalog` rejects orphan implements and missing operation chains | PASS |
-| 3 | `buildStartingState` builds opening machines from `starting_fleet` through `withRecomputedResale`; opening resale is the haircut appraisal, not the raw anchor | PASS (source; the `lat.md/scoring.md` prose about an un-haircut opening quote does not match this source path) |
-| 4 | `plant_field` -> `createPlantingWorkOrder` exists and is registered at order 11 | PASS |
-| 5 | Planting requires seed inventory when a catalog is loaded and consumes it once per work-order id | PASS (`requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`) |
-| 6 | Binding refuses underpowered pairings, wrong planter crop scope, grounded/out-of-service, undelivered, overdue service, laid-up and lease-expired units | PASS (`machineCapabilityVerdict`, `resolveMachineBinding`, `resolveFleetBinding`) |
-| 7 | Plant completion prices depth, population, down-force, prepared seedbed, plate/meter setup, tender cleanout, seed-lot quality and frost/planting fitness | PASS (`applyPlantCompletion`, `plantingSeedbedFactor`, `downForceEstablishmentFactor`) |
-| 8 | Overdue planter thins the stand by 12% and lowers seed quality by the squared-error penalty | PASS |
-| 9 | Calibration is applicable to planter kind, interval 365 days, 1 worker hour, and a missing stamp is overdue from day one | PASS (`calibrationKindsForMachine`, `calibrationOverdue`) |
-| 10 | Planter calibration at completion reads the completion-day stamp, not the pass-day stamp | GAP - P-06 |
-| 11 | Planter fuel uplift resolves from the working planter's calibration stamp | GAP - P-02 (resolves from the tractor) |
-| 12 | Implement wear accumulates hours on the planter, capped 5/pass, with mud/frozen/forced multipliers | PASS |
-| 13 | Breakdown on either tractor or planter pauses the order and persists resume ids | PASS |
-| 14 | Night auto-service resets hour/odometer clocks and restores condition at the published quote, or defers on insufficient cash | PASS (`runScheduledMaintenance`) |
-| 15 | Repair is once-keyed and cannot mint NAV | PASS (`repairLedgerOnceKey`, `machineRepairQuote`) |
-| 16 | Fire ignition -> damage -> loss/cleanup is wired with once keys | PASS (`rollMachineFireIgnition`, `settleMachineFireLoss`, `settleMachineFireCleanup`) |
-| 17 | Machine spill can be produced, contained and cleaned | GAP - P-08 (no producer) |
-| 18 | `clean_implement` fouling reaches a refusal or uplift | GAP - P-05 (no consumer) |
-| 19 | `clean_implement` is once-only and keeps history | GAP - P-05 (repeat charge, overwrite) |
-| 20 | Seed-lot contamination can be written and refused at exits | GAP - P-03 (no writer, no exit caller) |
-| 21 | Potato planter enforces potato scope | PASS (`CROP_SCOPE_MISMATCH`) |
-| 22 | Potato planter has potato-specific seed-piece/spacing/bruising consequences | GAP - P-07 (generic planter path only) |
-| 23 | Planter configure seed plate/meter is authoritative at planting | GAP - P-04 |
-| 24 | Auction and direct sale/NAV price the same planter consistently | GAP - P-01 |
-| 25 | Direct sale refuses leased, liened and in-use machines; auction refuses leased/in-use and checks liens at settle/relist | PASS |
-| 26 | Failed auction posts the flat fee once and relisting does not charge it again | PASS |
-| 27 | T2 planter acquisition requires saved operator qualification | PASS (`machineTierAllowedFor`) |
-| 28 | 16-row/potato lead time refuses an order that cannot deliver inside the year | PASS (`LEAD_TIME_EXCEEDS_HORIZON`) |
-| 29 | Custom planting booking cannot mint a stand without a completed bound plant order | PASS (settles only a matching completed order; defers/forfeits otherwise) |
-| 30 | Owner calibration/cleaning hours reach the owner workload seam | GAP - P-12 |
-| 31 | `SERVICE_DUE` notice resolves an enabling tool | GAP - P-10 |
-| 32 | Paid `unlay_machine` is not dominated by a free path | GAP - P-11 |
-| 33 | Spreader uniformity derives from bound machine state, not caller args | GAP - P-13 (adjacent fertilize path) |
+1. Catalog and opening fleet values in `src/farmbench/catalog/data/equipment.json` (three planter rows, caps, power, weight, price, crop scope).
+2. Opening state construction in `src/farmbench/engine/scenario.ts#buildStartingState` (fleet `machineId` = `equipmentId`, fuel capacity, resale basis).
+3. Calibration constants and readers: `src/farmbench/engine/calibration.ts` (`CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `UNCALIBRATED_SEED_ERROR_PCT`, `UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`, `planterSeedErrorPct`, `unevenEmergencePenaltyPct`, `calibrationOverdue`, `calibrationFuelUpliftPct`).
+4. Planting completion: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (seed error, emergence, plate/meter, frost, compaction, seed consumption).
+5. Window/frost: `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`, `#outsideCatalogWindowWarning`, `#plantingWindowDeadlines`, `#plantingFrostStandFails`; `timing-curves.ts#calibratedPlantingYieldFactor`, `#FINAL_PLANTING_VOID_FACTOR`.
+6. Configuration: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `#MACHINE_FACTORY_OPTIONS`, `#machineWeightFuelUpliftPct`.
+7. Wear / failure: `machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineHoursUntilService`, `#machineServiceOverdue`; `machinery-system.ts#createMachinerySystem` Night flow.
+8. Repair / shop / value: `machinery.ts#repairMachine`, `#repairQuoteCents`, `#machineSaleQuoteCents`, `#auctionSettlement`; `shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`; `machinery-repair.ts#repairToolEntries`; `machinery-logistics.ts#layUpToolEntry`, `#unLayUpToolEntry`, `#drawMachineFromLayupToolEntry`.
+9. Fouling: `machinery.ts#implementFoulingPct`, `#foulingWearUpliftPct`; `machinery-logistics.ts#cleanImplementToolEntry`, `#implementCleaningGate`.
+10. Fire/spill: `machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `machinery.ts#applyMachineFireDamage`, `#machineFireObservation`; `emergency-response.ts#settleMachineFireCleanup`, called from `advanceIncidentsNight` → `labor-system.ts`.
+11. Dispatcher / scheduler: `scheduler/index.ts#operatorQualifiedForOperation`, `machine-capability.ts#machineCapabilityVerdict`, `work-orders.ts#customHireWindowAvailable`, `carry-over.ts#autoResumeDecision`.
+12. Ledger/NAV: `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`; `scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 
 ## Authorized probes
 
-None. No probe was authorized in this audit, so no dispatcher calls, per-tick hashes or probe
-digests were recorded. `src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` would
-gate any recording, and none was attempted.
+None. There is no fixed-seed public-dispatcher probe authorization for this prompt, so no `invokeTool`/Night calls were executed. No hashes recorded.
 
-## Replay / year-boundary assertions
+## Source-level findings verified by grep
 
-- No source branch clears machine condition, engine hours, `calibrationDays`, seed
-  consumption markers, field compaction, failed stands, receivables or payables at day 365.
-  A day-1 calibration becomes overdue on the next year's day 1 (`364 < 365`, `365 >= 365`).
-- Deep compaction carries `0.9` per crop year on absolute ordinals and is clamped `[0,1]`.
-- Seed consumption is keyed by work-order id and survives snapshot restore.
-- Repair and auction settlements are once-keyed/one-way, so a replay of the same phase
-  cannot post them twice.
-- 730-day behavior is **not** runtime-verified; it is source-derived only.
+| Check | Result |
+|---|---|
+| `seedLotExitGate` callers in `src/` | 0 (definition only at `crop-completion.ts:307`) |
+| Writers of `SeedLotState.contamination` in `src/` | 0 |
+| `PLANTER_UNCALIBRATED` notice has `enablingTool` | no (compare `COMBINE_UNCALIBRATED`) |
+| Night burn passes implement to `regimeFuelUplift` | no (call at `machinery-system.ts` ~396 has 4 args; `workOrderFuelBurnL` ~981 passes implement) |
+| `configure_machine` weight overwrite | `machinery-configure.ts:541-543` `stampedWeightKg = optionsAdjust.weightKg` when option added without weight |
+| `implementFoulingPct` without `lastCleanoutDay` | returns 0 (`machinery.ts:711-717`) |
+| `clean_implement` baseline set | `machinery-logistics.ts` stamps `lastCleanoutDay/Year`, `foulingPct=0` |
+| Fire cleanup caller | `advanceIncidentsNight` from `labor-system.ts:563`; once-keyed by `fireEventId` |
+| Sale guards | lease, lien (both ids), in-use, sprayer residue/spill; ignores caller price |
+| No reset at year boundary | no code zeroes `condition`, `engineHours`, `calibrationDays`, `compaction`, `cropStand` |
 
-## Explicit non-re-probed statement
+## Replay and year-boundary assertions (source-derived, not executed)
 
-Runtime behavior was not re-probed. No tests, lint, typecheck, `lat check`, full checks,
-benchmarks or live model providers were run. No source, test, catalog, configuration,
-`lat.md/` file or other prompt-result folder was modified. All verdicts are source-verified
-(plus committed-artifact reads of `lat.md/`, `README.md`, `CHANGELOG.md` and the historical
-prior audit files).
+- **Replay repair:** `repair_machine` pre-checks `hasLedgerOnceKey(state.ledger, settlementKey)` and returns `ALREADY_SETTLED`; `applyIdempotentRepair` returns `duplicate:true` without healing condition.
+- **Replay shop job:** `completeRepairJob` returns `ALREADY_CONTAINED` when `job.complete`; other-open-job guard keeps machine down until last job.
+- **Replay fire/spill:** `machineFireCleanupOnceKey(fireEventId)` and `spill-contain/spill-cleanup:${machineId}:${onsetTick}` short-circuit repeat postings.
+- **Replay planting seed:** `seedSettlementRequired` + `markPlantingSeedSettled` prevent duplicate consumption; `seedInventoryConsumed` computed from lots preceding the post.
+- **Year boundary (365/730):** `field.compaction`, `calibrationDays` (absolute day ordinals), `engineHours`, `lastCleanoutDay`, `cropStand`, `fieldHistory` persist; `layUpThroughYearIndex = year + 1` carries lay-up protection to spring.
+- **NAV:** `computeNav`/`forcedLiquidationNav` value planter at `realisticResaleValueCents`; repair charges are floored at NAV gain in `runScheduledMaintenance` (`costCents = machineMaintenanceCostCents`); no unbacked NAV creation found.
+
+## Non-re-probed statements
+
+- Not probed: seeds 2 and 3; 730-day run; `realism_v1` zone/grid paths; N1–N8 and P1–P4 scenarios; ledger/NAV reconciliation under live replay; snapshot round-trip.
+- Not probed: any browser/provider path, any live model, any CLI/tool dispatcher call.
+- The prompt's four scenarios N4 and the fouling refusal (N8/P4) cannot be probed even if authorized until findings F2 and F4 are fixed, because the seam/state producer does not exist.
+- The prompt's baseline "repeat seeds 2 and 3" claim is therefore a design expectation, not an observed result.
+
+## Confidence / caveats
+
+- All verdicts are based on current source read on 2026-12-28; `lat.md` was used as an intent map and any divergence is noted in the gate docs.
+- Where the prompt names `lay_up_machine` and `draw_machine_from_layup`, both exist in `src/farmbench/tools/registry/machinery-logistics.ts` (order 72.8 and 72.86). `unlay_machine` (order 72.85) also exists and charges the storage-prep price; `draw_machine_from_layup` is free.

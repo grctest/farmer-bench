@@ -1,86 +1,88 @@
-# Stage 7 — Profit
+# 7. Profit
 
-**Question:** can the variety-matching edge be reconciled through seed premium, deposit/refund,
-refusal/short fill, establishment, class/stone/compaction, yield, grade, and market settlement,
-and can an order-to-harvest path repeat and cross a year boundary?
+**Scope:** reconcile seed premium, deposit/refund, refusal or short fill, establishment,
+class/stone/compaction effects, yield, grade and market settlement; repeat an order-to-harvest path
+and cross a year boundary; separate technical support from economic viability.
 
-**Verdict:** **partially functional / economic viability not verifiable.** The accounting path
-is single-writer and state-derived, and a repeated cycle is structurally supported. But the
-variety premium (the price of the edge) is silently dropped on per-seed SKUs (VS-03), and no
-fixed-seed 365-day run was executed, so no profitability claim is made.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; horizon 365 days; no
+dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| Seed price set at order from catalog base × variety premium | source-verified | `inputs.ts#order_input` L243-262; `catalog/varieties.ts#applyPremiumMultiplier` L162-170 |
-| Premium rounded to whole cents **per unit** (drops on 1c units) | source-verified | `applyPremiumMultiplier` L169; `catalog/data/products/seed.json` (corn/soybean/sorghum/sunflower/dry_bean/sugar_beet = 1c/unit) |
-| Deposit 10% non-refundable; cancellation refunds amount less restocking fee | source-verified | `input-market.ts#seedOrderDepositCents` L314-321; `#cancelInputOrder` L396-511 |
-| Refusal/short fill: strike, rationing, caps, partial fill, COD | source-verified | `input-market.ts#placeInputOrder` L676-816; `inputs.ts` L419-471 |
-| Seed charged once via inventory at binding; `seed` account debit / `inventory` credit | source-verified | `registry-work-order-planting.ts#postPlantingSeedExpense` L587-606 |
-| Establishment folds germination/vigor/purity/storage/age and soil class into stand | source-verified | `crop-completion.ts` L869-884, L1051-1072 |
-| Yield = potential × soil class × variety factor × cumulative quality; stone/compaction/lime at harvest | source-verified | `crop-completion.ts` L1051-1072; `crop-completion-harvest.ts` L918-952 |
-| Grade/moisture and engine-authoritative payable price | source-verified | `engine/harvest.ts#harvestGrade/#moistureDiscountCents`; `engine/market-sale-paths.ts#settledLotPriceCents`; `lat.md/enterprise-economics.md` L39-41 (committed-artifact) |
-| Ledger/NAV/invariant authorities have live callers | source-verified | `engine/ledger.ts#postLedgerEntry` L150; `engine/scoring.ts#computeNav` L1032; `engine/state/invariants.ts#assertStateInvariants` L127 |
-| Harvest summary persists one row per field/crop-year and survives rollover | source-verified | `engine/harvest-summary.ts#upsertHarvestSummary`; `lat.md/crops.md` L64-70 (committed-artifact) |
+| Check | Exact symbol | Evidence class | Result |
+|---|---|---|---|
+| Seed premium priced from catalog/engine variety | `inputs.ts` 226–250 via `applyPremiumMultiplier`; `varietySeedCostCentsPerAcre` | source-verified | Pass |
+| Variety-encoded SKU survives to inventory | `seedProductIdForVariety` → `scheduled.productId` → delivered lot `.productId` | source-verified | Pass |
+| Deposit / restocking fee | `SEED_ORDER_DEPOSIT_PCT=0.1`; `seedOrderDepositCents`; cancel refunds `amount − 10%` | source-verified | Pass |
+| Refusal / short fill is charged only for the fill | `placeInputOrder` `costCents` on `fulfillable`; `PARTIAL_FILL` | source-verified | Pass |
+| Refusal leaves no ledger/inventory side effect | `placeInputOrder` refuses before ledger; `cancelInputOrder` refunds | source-verified | Pass |
+| Establishment / planting fitness | `crop-completion.ts` planting date factor, carryover, seed quality, population | source-verified | Pass |
+| Variety yield factor applied | `yieldPotential * (effectData.varietyYieldFactor ?? 1)` (1066) | source-verified | Pass |
+| Soil class / compaction / stone / lime affect yield or quality | `soilClassYieldMultiplier` (yield), `soilGradingQualityFactor` (quality), `stoneDamageProbability` (harvest loss) | source-verified | Pass |
+| Grade and payable price from persisted state | `spotQuoteForLot` / `settledLotPriceCents` / `elevator`/specialty settlement | source-verified | Pass |
+| Specialty premium reaches cash only on conforming persisted evidence | `settle_specialty_contract` + `specialtyIdentityGates` | source-verified | Pass |
+| Ledger posts once per event | `postLedgerEntry`; work-order/seed consumption idempotency | source-verified | Pass |
+| NAV reconciliation includes growing crop / inventory / prepaid | `computeNav` (1141), `SCORING_POLICY_HASH` | source-verified | Pass |
+| Second cycle / year boundary | day rollover handled by `deliverDueInputOrders`, `remainingSeasonGddForDay`, new-year variety availability (day-based) | source-verified | Pass (source-only) |
+| Persona profitability in a fixed-seed 365-day run | not executed | — | Not verifiable |
 
 ## Complete trace
 
-- **Exposed.** Profit-relevant reads are `get_market_offers` (stage 1), `get_field_status`,
-  `get_soil_report`, `get_nav_breakdown` (observability.ts L6.6), and the specialty settlement tool
-  (stage 5). All are single registrations with live handlers (source-verified).
-- **Reachable.** The agent can order seed, plant, harvest (`createHarvestWorkOrder`) and sell via
-  `sell_spot` / `settle_specialty_contract` / elevator paths; no hidden enabling tool is needed
-  beyond those named in alerts (source-verified; marketing docs committed-artifact).
-- **Executed.** Order → `placeInputOrder` → morning `deliverDueInputOrders` → `plant_field` →
-  scheduler `applyCropWorkOrderCompletion` → `applyPlantCompletion` (stand with variety) →
-  agronomy GDD/quality → harvest completion (`applyHarvestCompletion` → lot + harvest summary) →
-  sale path (`settledLotPriceCents`) (source-verified chain across stages 3-6).
-- **Effective (accounting).**
-  - Cash: debited once at order (prepaid → inventory → `seed` expense at planting); no cash
-    debit at planting or delivery (source-verified).
-  - Seed premium: intended `premiumPct − earlyDiscountPct` applied to the unit price. For a
-    1c/unit seed SKU, `Math.round(1 × 1.06) = 1`, so the full +6% catalog premium (or +12% engine
-    premium for `corn-115rm`) is **not charged** (source-verified arithmetic; VS-03).
-  - Yield: `corn-115rm` factor 1.06 vs baseline 1.0 is a +6% ceiling, and drought/disease traits
-    reweight stress (crop-completion.ts L1077-1099) — a live structural edge if the premium is
-    correctly priced (source-verified arithmetic; not a runtime result).
-  - Class/stone/compaction/lime: see stage 6; applied once to yield/grade (source-verified).
-  - Settlement: payable price is engine-derived and caller prices are ignored/echoed
-    (`lat.md/enterprise-economics.md` L39-41; `markets-specialty.ts` L1360-1374) (source-verified
-    + committed-artifact).
-- **Observable and recoverable.** `get_nav_breakdown`, harvest summary `status`, notices
-  (`SEED_REFUGE_SHORTFALL`, `INPUT_ETA_REVISED`, `INPUT_DELIVERY_LATE`) and `ignoredArgs`
-  disclose each step; recovery tools are `cancel_input_order`, `relicense_seed`, `order_input`
-  (source-verified).
-- **Settled and durable.** Ledger postings are once-keyed; `assertStateInvariants` and the
-  harvest-summary invariant run on state checks; NAV reads persisted cash/inventory/stands
-  (source-verified). One harvest-summary row per field/crop-year aggregates repeats rather than
-  duplicating (`lat.md/crops.md` L64-70, committed-artifact).
-- **Repeatable and economical.** A second order-to-harvest path is structurally supported by
-  new order ids, `ALREADY_CONSUMED` guards and year-bound stamps (source-verified). Crossing a
-  year boundary: `remainingSeasonGddForDay`/`maturityDay` wrap on 365, deep compaction carries by
-  absolute ordinal, and harvest summaries retain four years (source-verified). **No runtime
-  seeded 365-day path was executed**, so "reaches terminal state without harness faults" and
-  "is profitable under seed 1" are both **not verifiable** in this audit.
+### Public tool surface
 
-## Finding pointers
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `plant_field` | 11 / field_work / `*` | closed; seed SKU/lot/variety | `createPlantingWorkOrder` | phase `*`, Night blocked |
+| `harvest_field` | 18 / field_work / `*` | closed read/write schema | `registry-work-order-harvest.ts` | phase `*` |
+| `sell_spot` / `settle_elevator` / `settle_specialty_contract` | markets / `*` or `M/A/E` | closed schemas | `markets.ts`, `markets-specialty.ts` | phase |
+| `get_nav_breakdown` | 6.6 / observe / `*` | read schema | `observability.ts` | always |
+| `order_input` / `cancel_input_order` | inputs / `M/A/E` | closed | `inputs.ts` | phase |
 
-- **VS-03 (High)** — the price of the variety edge is not charged on per-seed SKUs; the agent can
-  obtain the higher-yield genetics at the base price.
-- **VS-01 (Medium)** — no destination-aware ranking and no persisted decision, so the persona's
-  "right genetics on the right acres for the destination" is a manual join, not a tool-supported
-  decision record.
-- **VS-04 (Medium)** — late-season variety sell-out is unreachable, removing a real ordering
-  constraint.
+### Engine + observation
 
-## Separation of technical support and economic viability
+- Revenue side: `applyCropWorkOrderCompletion` creates a stand and harvest lot; harvest computes
+  `harvestedYield` from persisted `cropStand` (variety + soil-class yield potential, variety stress
+  weights, daily quality product). The sale paths use `spotQuoteForLot` to build the authoritative
+  payable price; `settledLotPriceCents` is the floor of booked value and quote. Specialty
+  settlement applies the programme premium only after the identity gates pass.
+- Cost side: seed unit price × fulfilled quantity (premium/discount, standing multiplier, bulk
+  discount, saved-seed share), establishment operations, and any stewardship fine (F-VS-04) post to
+  `seed`, `cash`, `inventory`, `prepaid_expenses`, `marketing`, `losses`/`fines`.
+- Cash/NAV: `postLedgerEntry` maintains double-entry balances; `computeNav` values inventory, growing
+  crops (holding vs forced liquidation haircuts), prepaid, machinery, and structures.
+- Year boundary: `deliverDueInputOrders` catches up missed morning deliveries with a revised-ETA
+  notice; `remainingSeasonGddForDay` resets on the new year via `clock.day`; `varietyOrderAvailability`
+  is day-based (no explicit year guard).
 
-- **Technical support:** the loop is wired end-to-end; four open findings are localized
-  (one economic, two mechanic/decision, one helper drift). No Critical defect, state corruption,
-  harness crash or money mint was found by static analysis.
-- **Economic viability:** **not established**. Source arithmetic shows a positive structural
-  edge (+6% yield at retained price once VS-03 is fixed), but this is not a profit figure. No
-  seed-1 run, no generic reference-year result, and no dispatcher probe were used. A future
-  runtime audit must run the fixed-seed public dispatcher over 365 days with a clean outcome
-  before any profitability verdict is claimed.
+### Persisted state / invariants
+
+- `WorkOrderState.effectData`, `field.cropStand`, harvested `InventoryLotState`, `ledger`,
+  `finance.cashCents`, `scheduled`, `extendedSystems.inputMarketSeedConsumption`.
+- `assertStateInvariants` normalises and validates on every dispatcher commit; `parsePersistedScore`
+  reconciles `profitCents` to opening/terminal NAV.
+
+### Observation / alert
+
+- `buildObservation` reports field crop stand, work orders, alerts, deadlines, notable notices and
+  postings, including `pendingInputs` and `varietyId`.
+- `get_input_market` reports pending in-transit cash and seed shortages (enabling `order_input`).
+- `get_nav_breakdown` exposes the NAV buckets for reconciliation.
+
+## Technical support vs economic viability
+
+- **Technical support (source-verified):** the variety path is wired end-to-end — seed order →
+  variety-encoded inventory → variety-aware planting → persisted `cropStand.varietyId`/yield factor →
+  harvest grade/yield → sale settlement. But two provider-surface inputs are rejected
+  (F-VS-01, F-VS-02) and a caller-attested refuge path exists (F-VS-03), so a fully compliant
+  variant of the persona is not proven at the public boundary.
+- **Economic viability (not verified):** no fixed-seed run was executed. Source arithmetic shows
+  `yieldPotential` scales by `soilClassYieldMultiplier × varietyYieldFactor × seedQuality ×
+  populationFactor × plantingFitness`, and `soilGradingQualityFactor` (compaction/stone/lime) scales
+  the quality basis. Whether a variety-fit farm is profitable under seed 1 is **not claimed**.
+  Generic reference profitability (if any) does not establish this persona.
+
+## Stage verdict
+
+**Mechanics source-verified; persona economics not re-probed.** The order-to-harvest money chain is
+real and state-authoritative, but the public-boundary defects above prevent a claim that the full
+365-day persona loop is proven. No runtime probe was performed.

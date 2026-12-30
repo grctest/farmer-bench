@@ -1,44 +1,79 @@
-# Paid weather service information-provider audit (`paid_weather_service`)
+# Prompt: The paid weather service (FarmBench individual-entity audit)
 
-Fixed audit parameters (recorded, **not executed**): seed `farmbench-audit-paid-weather-service-01` (carried forward from the prior pass as a recorded parameter), ruleset `standard`, opening `buildStartingState(catalog)` on the default home-place farm (day 1, year 0), horizon 365 days / 4 phases / 1,460 ticks.
+Entity audit for `prompts/plan-prompt/contractors-24-paid-weather-service.md`.
+Re-derived from current source on 2026-12-28. Source-only pass: no fixed-seed
+dispatcher probe was run (no explicit operator authorization).
 
-No runtime probe was performed. `bun test`, the full check chain, a live model provider and a fixed-seed dispatcher probe were forbidden by the operator. Every claim in this report is **source-verified** from the current tree unless explicitly labelled **committed-artifact** (the `lat.md/` design docs and `README.md`/`CHANGELOG.md`, treated as intent, not proof), **historical** (the earlier report in this folder or the prompt's own implementation notes), or **not re-probed**. Source arithmetic can establish a defect or an impossibility; it cannot establish that a dispatcher path succeeds.
+## Verdict
 
-## Overall verdict
+**Partially functional** (source-verified).
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The identity, six weather topics, fidelity chain, fee posting, freshness clock, Night signal delivery, storm/frost work-order gates and standing neutrality are all live. Heat and cold never gate work, the frost gate decides on a different persisted number than the observation it shows the agent, and the delivered-weather-signal seam is outside the advice invariant and observation surfaces.
-- **Economic: Not established.** The base point forecast is free (`get_weather_forecast`), and the engine already gates frost from seeded truth and storm from the cached work window at no cost. The 2,000¢ per-visit fee and the 18,000¢/year `weather_premium` subscription therefore buy a tighter band and an extra (sometimes false) block, not a unique weather-loss avoidance. No fixed-seed 365-day run was executed, and one seed cannot establish entity profitability.
+- **Technical support: partially functional.** The `paid_weather_service` source
+  is exposed once, priced, settled, persisted and observable, and its delivered
+  `frost` signal now refuses a harvest with `FROST_RISK`. The remaining parts of
+  the advertised capability are not live: `heat` and `cold` never gate work,
+  `storm` only replays the same-day cached lightning window and only when the
+  caller passes the signal ref, and the two free alternatives never stage a
+  decision-usable signal at all.
+- **Economic result: not verifiable.** No fixed-seed 365-day dispatcher run was
+  performed, so the 2,000¢ subscription's value against an avoided weather loss
+  is not established. Source arithmetic alone cannot show a realisable saving.
 
-## Finding counts
+## Evidence summary
 
-**Critical 0 · High 4 · Medium 4 · Low 3 (11 total).** See [findings-and-fixes.md](findings-and-fixes.md).
+| Check | Result |
+|---|---|
+| Prompt anchors resolved | 11/11 (`verification.md`) |
+| `paid_weather_service` source row | `0.82` accuracy, `0.01` bias, `2000¢`, `0` lag, `0` owner-hours (`source-verified`) |
+| Paid weather read is charged once at 2,000¢ | `get_advice` → `postLedgerEntry(professional_fees/cash)` (`source-verified`) |
+| Paid frost signal refuses harvest | `createOperationWorkOrder` → `FROST_RISK` (`source-verified`) |
+| Free alternatives feed a gate | no (`source-verified`, finding PW-02) |
+| Heat / cold work gate | no (`source-verified`, finding PW-01 residual) |
+| Runtime probe | not performed (`runtime-probed` = 0 claims) |
 
-## Documents
+## Findings (summary)
 
-| Stage (prompt section 3) | Document | Result |
+| ID | Severity | Title |
 |---|---|---|
-| 1 Identity, service ID and discovery | [01-identity-service-discovery.md](01-identity-service-discovery.md) | Pass |
-| 2 What it actually does versus what it only records | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) | Partial |
-| 3 Best time to engage | [03-best-time-to-engage.md](03-best-time-to-engage.md) | Pass |
-| 4 Worst time to engage and freshness consequences | [04-worst-time-freshness.md](04-worst-time-freshness.md) | Partial |
-| 5 Booking, lead time and capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Pass |
-| 6 Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Pass |
-| 7 Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partial |
-| 8 Cancellation, penalties and failure modes | [08-cancellation-failure-modes.md](08-cancellation-failure-modes.md) | Partial |
-| 9 Interaction with fields, herds, machines and staff | [09-interactions.md](09-interactions.md) | Pass (with caveat) |
-| 10 Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Pass |
-| 11 Standing and reputation | [11-standing-reputation.md](11-standing-reputation.md) | Pass |
-| 12 Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable at runtime; economic not established |
-| 13 Invariants, guard paths and 365-day durability | [13-invariants-durability.md](13-invariants-durability.md) | Partial (365-day run not re-probed) |
+| PW-01 | High | Heat/cold topics are advisory-only; storm gate replays the cached window |
+| PW-02 | High | Free `extension_bulletin` / `neighbour_coffee` weather reads stage no decision signal |
+| PW-17 | Medium | 0-day paid lag is not decision-usable until the Night pass |
+| PW-18 | Medium | 0-owner-hour paid read still refused by the 16-hour owner-hours cap |
+| PW-19 | Medium | Published `frostGate` disagrees with the harvest gate that runs |
+| PW-20 | Medium | A `storm: true` signal keeps blocking for its full 3-day freshness |
+| PW-21 | Low | 24-entry dedupe ring lets a same-day duplicate be billed again |
+| PW-22 | Low | `get_advice` schema declares keys the handler ignores with no echo |
+| PW-23 | Low | Committed PWS-03 acceptance test targets the superseded gate path |
 
-## Headline findings
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-- **PW-H1 (High):** the harvest frost gate reads the raw `AdviceRead.minTempC` forecast point; the accuracy/bias/fidelity chain only changes the displayed `observation.value` and band, so fidelity never changes the plant/spray/harvest decision.
-- **PW-H2 (High):** `heat` and `cold` are advertised as decision-usable work-window signals but `heatRisk` is an `advisoryOnly` view and `cold` has no gate at all.
-- **PW-H3 (High):** the storm work-order gate thresholds a noise-perturbed scalar at `>= 1`; a true storm paid read rounds below the threshold for roughly half the noise range, so the paid signal can fail to warn.
-- **PW-H4 (High):** the paid service is dominated by free substitutes (free 7-day forecast, engine-derived frost gate, cached lightning gate, free bulletin/coffee reads), so the 2,000¢ fee has no demonstrated unique decision value.
+## Report contents
 
-Preserved prior finding ids from the earlier report in this folder are historical leads only: **PW-01** (frost gate — partly resolved, see [verification.md](verification.md#resolved-since-prior-audit)) and **PW-02** (delivered signal — see the same section). The prior report's `WX-A1` is superseded.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-service-discovery.md](01-identity-service-discovery.md)
+- [02-real-effect-vs-record.md](02-real-effect-vs-record.md)
+- [03-best-time-to-engage.md](03-best-time-to-engage.md)
+- [04-worst-time-freshness.md](04-worst-time-freshness.md)
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-failure-modes.md](08-cancellation-failure-modes.md)
+- [09-interactions.md](09-interactions.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-durability.md](13-invariants-durability.md)
 
-Method, evidence classes and resolved-since-prior-audit: [verification.md](verification.md).
+## Method
+
+- Evidence classes used: `source-verified` for every material claim; no
+  `runtime-probed` claim; no committed-artifact claim is used as proof of
+  present behaviour (one stale test is cited as drift evidence only).
+- Traced from `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → Night → observation → ledger/scoring
+  → invariants.
+- `prior/` and `probes/`, when present, were left untouched. No `src/`, tests,
+  catalogs, config or `lat.md/` files were modified.
+

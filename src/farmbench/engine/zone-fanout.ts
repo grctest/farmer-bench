@@ -186,6 +186,8 @@ export interface PlantFanoutInput {
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;
   readonly croppingAcresField?: CroppingAcresField;
+  /** Replace an active zone stand whose `replantRecommended` trigger fired. */
+  readonly replant?: boolean;
 }
 
 /** Splits zones into plantable vs skipped (per-zone `validateZonePlant`). */
@@ -256,6 +258,7 @@ export function planPlantFanout(
       ...(input.plantBackUntilYear === undefined
         ? {}
         : { plantBackUntilYear: input.plantBackUntilYear }),
+      ...(input.replant === true ? { replant: true } : {}),
     });
     if ((result as { error?: string }).error !== undefined) {
       const err = result as { error: string; detail: string };

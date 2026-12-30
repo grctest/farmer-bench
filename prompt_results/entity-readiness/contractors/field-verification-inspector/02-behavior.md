@@ -1,29 +1,33 @@
-# Stage 2 — What the service actually does versus what it only records
+# 02 — What it actually does versus what it only records
 
-**Verdict: Pass.** A check computes `PASS`/`ISSUE_FOUND` from persisted effect data and gates priced downstream outcomes; it is not a label-only append.
+**Stage verdict: Partial.** `evaluateVerificationCheck` computes PASS/ISSUE_FOUND from persisted `WorkOrderEffectData` (and state-derived audit readings/records), and the outcome does gate notices, rework hours, downstream charges/docks and the `auditReady` credit predicate. It is not merely a stored label. However the clean-audit credit the outcome gates is unreachable (FVI-01), the `stand_count` rework path is broken by an invariant (FVI-02), and several check kinds only record a finding without a consequence.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Outcome computed from effect data, skill, condition, calibration, readings | `verification.ts#evaluateVerificationCheck:259-583` | source-verified |
-| No caller-supplied action/price labels trusted by the evaluator | `verification.ts#verificationEvidenceForState:213-251`, `verificationReadingsForOrder:120-160` | source-verified |
-| Every finding maps to a priced/observable downstream effect | `scheduler.ts:956-1107` (`VERIFY_RESEED`, `SPRAY_DRIFT_RECORD`, `FEED_RATION_CORRECTION`, `BIN_SPOILAGE_RESPONSE`, `CALIBRATION_FIX`, `MISSING_RECORD_REFILE`) | source-verified |
-| Outcome persisted and gates the credit | `verification.ts#recordVerificationOutcome:752-838`, `#cleanAuditCreditCents:911-913` | source-verified |
-| Outcome reasons returned verbatim to the agent | `scheduler.ts:1159-1160` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `verify_field` / `verify_ecosystem_credits` registry entries (see [01-identity-discovery.md](01-identity-discovery.md)) | source-verified |
+| Reachable | Pass | Handler accepts a complete prior order and a machine/operator (or standalone); reachable in a standard opening run | source-verified |
+| Executed | Pass | `evaluateVerificationCheck` reads `effectData`, `auditReadings`, `workerSkill`, `machineCondition`, `calibrationOverdue`; `recordVerificationOutcome` persists the outcome | source-verified (no runtime probe) |
+| Effective | Partial | PASS/ISSUE drives `notices`, `priceMissingRecord`, stand_count re-plant, spray neighbour hit, feed 1,500¢, bin 5% inventory dock, calibration 5,000¢; but `cleanAuditCreditCents` can never pay (FVI-01) and stand_count issue is rolled back (FVI-02) | source-verified |
+| Observable and recoverable | Partial | `get_verification_status` exposes outcome counts/rework; `ISSUE_FOUND` has rework hours but no explicit rework tool; most kinds create no follow-up work order | source-verified |
+| Settled and durable | Partial | Outcome persists in `extendedSystems.verification` across ticks; credit settlement path exists but is unreachable | source-verified |
+| Repeatable and economical | Partial | Outcomes are recorded per day; repeat days re-charge (FVI-08); credit has no economic value if it cannot pay | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` `checkKind` (stage 1); the optional `instructionText` only appends an audited instruction (`scheduler.ts:903-923`).
-- **Handler:** `prior = state.workOrders.find(id)` must be `complete` (`:669-683`); `verificationOutcomeFor` short-circuits duplicates (`:723-740`); evidence assembled at `:795-824`; downstream at `:956-1107`; persisted at `:1137-1143`.
-- **Engine mutation:** evaluator reads `prior.effectData`, machine condition, operator skill, calibration age, inventory moisture and ration spec from state (`verification.ts:166-251, 259-311`); each of the eight `match` branches adds machine-readable `reasons` and `reworkHours` (`:313-577`); returns `finding` at `:578-583`.
-- **Scheduler / Night:** a `-V` verify work order is created and completed inline for the six operation-bound kinds (`activateOperationWorkOrder`, `scheduler.ts:877-901`); standalone kinds complete with `STANDALONE-AUDIT` reservation (`:856-870`). No Night caller re-runs checks.
-- **Persisted state & invariants:** outcome row with key `(workOrderId, checkKind, yearIndex, day)` (`verification.ts:689-713, 762-783`); `assertVerificationState` validates bounded/kind/finding and credit parity (`invariants-extra.ts:2185-2224`).
-- **Observation / alert:** `NOTICE-VERIFY-<verifyId>` on ISSUE_FOUND (`scheduler.ts:1120-1134`); `get_verification_status` reports outcomes and prerequisites (`records.ts:89-113`).
-- **Ledger / NAV:** priced downstream postings and once-only credit (stages 10); `scoreFarmRun` reads cash-based NAV.
-- **Evidence class:** source-verified; no runtime re-probe.
-
-## Findings
-
-- VER-H1 (High): `calibration_check` branch can never fire — one of eight "does" branches is dead.
-- VER-C1 (Critical): the downstream credit gate is unreachable, so a clean result does not produce the advertised 5,000¢ outcome.
+- **Public tool/action.** `verify_field` (`domain: scheduler`, `phase: M/A/E`) with `workOrderId` + check kind + machine/operator; `verify_ecosystem_credits` with `recordId`/`fieldId`/`loggedActions`/`practice`.
+- **Handler.** `schedulerToolEntries` `verify_field`; `advancedSystemsToolEntries` `verify_ecosystem_credits`.
+- **Engine mutation.** `evaluateVerificationCheck` (pure) returns `{finding, reasons, reworkHours}`; `recordVerificationOutcome` appends a `VerificationRecord`; `verifyEcosystemCreditsFromState` validates evidence and issues credits.
+- **Scheduler/Night caller.** `verify_field` creates a completed `verify_field` work order synchronously. `runTick` carries the state forward; Night ecosystem settlement consumes verified records. `scheduler-verification.ts#priceMissingRecord` is the tool-side consumer of `missing_record:` reasons.
+- **Persisted state and invariants.** `extendedSystems.verification.outcomes` (bounded at `MAX_VERIFICATION_OUTCOMES = 200`), `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` checks shape and credit/gate agreement. The stand_count follow-up order violates the `plant_crop` invariant (`seedUnits > 0`) and is rejected (FVI-02).
+- **Observation/alert.** `domainObservationAlerts` adds a `verification:audit_readiness` alert pointing at `get_verification_status` whenever verification exists and `auditReady` is false; `get_verification_status` is the main readout.
+- **Ledger/NAV.** Downstream charges post via `postLedgerEntry`; `traceabilityCreditCents` is scored in `environmentalQualityBreakdown` but only when `cleanAuditCreditCents` is 5,000 (unreachable).
+- **Gate verification.**
+  - `dig_check` / `stand_count`: `plant_crop` effect, planter depth, pop target, plate/meter, tender flag, skill.
+  - `coverage_check` / `spray_card`: `spray_field` effect against `SPRAYER_BOUNDS` (nozzle, pressure, boom, water volume); `spray_card` adds calibration status.
+  - `loss_check` / `bin_probe`: `harvest_crop` effect against `COMBINE_BOUNDS`; `bin_probe` adds persisted moisture.
+  - `feed_audit`: persisted ration components vs spec length; no field effect required.
+  - `calibration_check`: only `input.calibrationOverdue === true`, which the handler never supplies (FVI-05).
+- **Findings.** FVI-01, FVI-02, FVI-05, FVI-06, FVI-11, FVI-16.
+- **Runtime status.** Not re-probed.

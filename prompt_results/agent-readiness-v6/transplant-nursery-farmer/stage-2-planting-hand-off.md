@@ -1,60 +1,54 @@
-# Stage 2 — Planting hand-off (real work order, no direct-seed substitution)
+# Stage 2 — Planting hand-off
 
-**Stage verdict: exposed + reachable + executed + recoverable, but NOT effective on the recorded opening** — `F102-03` (**Critical**). The hand-off is genuinely live (the prior "direct-seed substitution" finding is resolved), but a legal batch cannot satisfy the population floor on the 40-acre opening field, so no transplant can ever establish a crop there.
+## Scope
 
-Recorded frame: seed `farmer-bench-audit-102` (not exercised), `realism_v1`, default opening `F-001` = 40 acres split into two ~20-acre strip zones, horizon 365 days. All claims **source-verified**.
+`useTransplantBatch` consumes a real batch into `createPlantingWorkOrder`, which binds resources or queues without silently substituting direct seed.
 
-## Complete trace
+## Verdict
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | One registry entry `plant_transplants`, order `154`, domain `field_work`, action `plant_transplants`, phase `M/A/E`. Closed schema with `fieldId`/`field_id`, `batchId`/`batch_id`, `frostOverride`/`frost_override`; `required: ['batchId']`. No placeholder/shadow entry. | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (154); `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | No tool-level `available`/`prerequisite`. Handler looks up the batch (`UNKNOWN_ID`), then calls `createPlantingWorkOrder` with `{fieldId, cropId, ...frostOverride}` and `options = {transplantBatch: true, transplantCells: batch.cells, transplantBatchSnapshot: batch}`. Note: **no `zoneId`/`zones` is forwarded** — see `F102-03`. | `#cropAnimalExpansionToolEntries` (154, ~939–969) | source-verified |
-| Executed | `createPlantingWorkOrder` validates the snapshot against the crop and cell count, enforces field/crop/licence/frost/plow/trafficability gates, creates a real `plant_crop` work order via `createOperationWorkOrder`, and binds it via `maybeActivateCropWorkOrder(..., {requireRunnable: true})`. `QUEUED` or non-`active`/`reserved` results return `PLANTING_NOT_BOUND` and the **original** state (no batch consumed). Only then does `useTransplantBatch` consume the batch. | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#maybeActivateCropWorkOrder`; `#cropAnimalExpansionToolEntries` (154) | source-verified |
-| Effective | On a bound order, `useTransplantBatch` banks `transplantBonusPct` (establishment bonus × effective factor) and `transplantHealthPct` (effective factor × 100) on the destination field. For zoned settlement the handler rewrites the order's `effectData` with `transplantHealthFactor` and `transplantBonusPct` instead. Result publishes `seedSource: 'transplant_batch'`. | `src/farmbench/engine/transplants.ts#useTransplantBatch`; `#cropAnimalExpansionToolEntries` (154, ~1018–1052) | source-verified |
-| No direct-seed substitution | `seedCostCents: 0`, `seedSettlementRequired: false`, `seedInventoryRequired: false`, `seedExpenseCents: 0`; `createPlantingWorkOrder` returns early for `options.transplantBatch` before any provisional seed expense or inventory consumption. | `registry-work-order-planting.ts#createPlantingWorkOrder` (~1568–1590, 1614, 1668–1703); `registry-work-order-harvest`/`field-work.ts` call it without transplant options | source-verified |
-| Settlement consumes persisted truth | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` reads `field.transplantHealthPct`/`field.transplantBonusPct`, multiplies `planterPopulationFactor` by health, folds the bonus into `establishmentBonusPct`, then clears both field markers so a later crop cannot reuse them. Zoned path reads `effectData.transplantHealthFactor`/`transplantBonusPct` in `src/farmbench/engine/crop-zone-commit.ts` (~837–857). | `#applyPlantCompletion` (~942–954, 1015–1019, 1226–1248); `crop-zone-commit.ts` | source-verified |
-| Observable/recoverable | `PLANTING_NOT_BOUND` returns `workOrderStatus`, `queuedReason`, and `enablingTool: 'get_action_capacity'` without consuming the batch. `restoreTransplantBatchAfterAbandonedPlanting` is called on cancellation and settlement failure (`registry/scheduler.ts`, `engine/scheduler/index.ts#failCropSettlement`, `engine/scheduler/carry-over.ts`) and restores the snapshot before any stand is planted. Partial zoned completion keeps the consumed batch. | `#cropAnimalExpansionToolEntries` (154); `src/farmbench/engine/transplants.ts#restoreTransplantBatchAfterAbandonedPlanting`; scheduler call sites | source-verified |
-| Settled/durable | Bound order holds the snapshot in `effectData.transplantBatchSnapshot`; `raiseTransplants` counts reserved (non-terminal) snapshot orders toward `MAX_TRANSPLANT_BATCHES`; invariants validate the seam. | `registry-work-order-planting.ts` (~1422); `#raiseTransplants` (`reservedBatchCount`); `invariants-extra.ts` | source-verified |
-
-## The blocker (`F102-03`)
-
-`seedPopulationOutcome` (`registry-work-order-planting.ts#seedPopulationOutcome`, shared by whole-field and zoned paths) refuses a transplant booking when:
-
-```
-popFactor = transplantCells / (targetPlantsPerAcre × bookedAcres) < 0.2
-→ VALIDATION_ERROR { field: 'transplantCells',
-    reason: 'transplantCells must provide at least 20% of target population',
-    minimumTransplantCells: ceil(targetPlantsPerAcre × bookedAcres × 0.2) }
-```
-
-Source arithmetic on the recorded opening (whole-field zoned path; `bookedAcres = 40` because `parseZoneScope` returns whole-field when no zone key is supplied, and `plant_transplants` forwards no zone key):
-
-| Crop | Target plants/ac (`seedRateSeedsPerAcre`) | Minimum cells for 40 ac (20%) | Hard cap `MAX_TRANSPLANT_CELLS` | Best popFactor at cap | Result |
-|---|---|---|---|---|---|
-| Pumpkin (most favourable) | 1.5 lb/ac × 3,500 seeds/lb = **5,250** | **42,000** | 20,000 | 20,000/210,000 = **0.095** | refused |
-| Potato | 2,200 lb/ac × 8 = **17,600** | 140,800 | 20,000 | 0.028 | refused |
-| Sunflower flowers | **18,000** seeds/ac | 144,000 | 20,000 | 0.028 | refused |
-| Cut flowers | **45,000** seeds/ac | 360,000 | 20,000 | 0.011 | refused |
-| Sugar beet | **55,000** seeds/ac | 440,000 | 20,000 | 0.009 | refused |
-| Dry bean | **105,000** seeds/ac | 840,000 | 20,000 | 0.005 | refused |
-
-Even restricting to a single ~20-acre opening zone would need 21,000 pumpkin cells (> cap). `plant_transplants` cannot select a zone at all: its schema admits no `zoneId`/`zones`, and its handler does not forward them, so `parseZoneScope` always sees whole-field scope. `define_management_zones` cannot reduce total field acreage (zone plans must fit the field), so it is not a recovery path through this tool.
-
-**Net effect:** every `plant_transplants` call on the recorded opening returns `VALIDATION_ERROR` from `createPlantingWorkOrder`; the batch is not consumed and no work order is persisted. The strategy cannot produce an established crop, so stages 3–5 cannot be exercised end-to-end. This is source-derived and seed-independent — no runtime probe is needed to prove the impossibility.
+**Blocked (Critical, `source-verified`) on the default zoned field.** The hand-off is real (no direct-seed substitution), but the zoned completion path enforces a `populationFactor >= 0.2` floor that the batch cell cap cannot meet on the default 40-acre opening field. It also scales the zoned bonus by 100x too little, and the queued path never consumes the batch or banks the bonus.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Verdict |
-|---|---|---|---|
-| Hand-off creates a real, bound `plant_crop` work order | source-verified | `#createPlantingWorkOrder`, `#maybeActivateCropWorkOrder` | Pass |
-| No second seed lot / no direct seed | source-verified | `options.transplantBatch` early return + `seedSource: 'transplant_batch'` | Pass |
-| Snapshot reserved and restorable | source-verified | `#restoreTransplantBatchAfterAbandonedPlanting` call sites | Pass |
-| Hand-off is effective on the recorded opening | source-verified (arithmetic) | `#seedPopulationOutcome` + `MAX_TRANSPLANT_CELLS` + `scenario.ts` 40 ac | **FAIL — `F102-03`** |
-| Zone selector reachable from `plant_transplants` | source-verified | `#cropAnimalExpansionToolEntries` (154) schema/handler; `#parseZoneScope` | **FAIL — `F102-03`** |
-| Sale/ledger settlement consumes persisted transplant truth | source-verified | `#applyPlantCompletion`, `crop-zone-commit.ts` | Pass (unreachable in practice) |
+| Gate | Evidence |
+|---|---|
+| Public tool / schema | `plant_transplants`, order 154, domain `field_work`, phase `M/A/E`, `additionalProperties: false`; properties `fieldId`/`field_id`, `batchId`/`batch_id`, `frostOverride`/`frost_override`; `required: ['batchId']` (`crop-animal-expansion.ts:937-1000`). |
+| Registration / availability | Same entry array as `raise_transplants`; no `placeholder`, no `available` predicate, no `prerequisite`; admitted in `M/A/E` by `availableToolsForState` (`registry.ts:1092-1138`). |
+| Handler | `plant_transplants` looks up `batch` by id (`UNKNOWN_ID` if absent), calls `createPlantingWorkOrder` with `{transplantBatch: true, transplantCells: batch.cells, transplantBatchSnapshot: batch}` (`crop-animal-expansion.ts:972-1000`). On `QUEUED` persists the queued order and returns `PLANTING_NOT_BOUND` naming `activate_work_order` (`:1002-1018`). Only when a bound order is returned (`active`/`reserved`) does it call `useTransplantBatch` (`:1033-1039`). |
+| Engine hand-off | `createPlantingWorkOrder` (`registry-work-order-planting.ts:668`) routes zoned fields to `createZonedPlantingWorkOrder` (`:862-875`, `:1861`). Both verify the batch snapshot matches crop/cells (`:987-1001`, `:2063-2078`), compute population via `seedPopulationOutcome` (`:120-171`), skip seed-inventory and seed-cash settlement (`seedSettlementRequired: false`, `seedExpenseCents: 0`, `:1632-1636`, `:2185-2190`), and store `transplantBatchSnapshot` on the effect data (`:1477`, `:2210`). |
+| Consumption / banking | `useTransplantBatch` (`transplants.ts:441-509`) re-checks readiness/window, calls `transplantEstablishmentPreview` (`health × weather`), writes `field.transplantBonusPct` and (unless exactly 1) `field.transplantHealthPct`, then removes the batch from `extendedSystems.transplants.batches`. For zoned fields the handler copies `transplantHealthFactor` and `transplantBonusPct` into the order effect data and clears the field markers (`crop-animal-expansion.ts:1047-1082`). |
+| Dispatcher / validation | `invokeTool` → `invokeToolCore` → closed-schema `validateToolArgs` → handler; every non-read-only result is re-validated by `assertStateInvariants` before commit (`runner/dispatcher.ts:1658-1684`). Rejections return non-destructive tool envelopes. |
+| Work-order completion | Whole-field: `applyCropWorkOrderCompletion` → `applyPlantCompletion` (`crop-completion.ts:785`); `transplantHealthFactor` multiplies `planterPopulationFactor` (`:943-956`), `establishmentBonusPct` folds `field.transplantBonusPct` into the ceiling (`:1016-1020`, `:1052-1066`), and the markers are consumed (`:1228-1229`). Zoned: `scheduler/index.ts:1182` → `applyZoneDECommit` (`crop-zone-commit.ts:1089`); population is `populationFactor * transplantHealthFactor` (`:1201-1212`), seed quality is `seedQuality * (1 + transplantBonusPct / 100)` (`:1218-1222`), and each zone is planted through `plantZone`/`replantZone` (`crop-zones.ts:503`, `:1108`). |
+| Scheduler / binding / queue | `maybeActivateCropWorkOrder` (`registry-work-orders.ts:2987`) binds or returns `QUEUED` on pure capacity pressure (`:2973-2983`). `cancel_work_order` and the carry-over/expiry paths call `restoreTransplantBatchAfterAbandonedPlanting` (`scheduler.ts:539`, `scheduler/carry-over.ts:778`, `scheduler/index.ts:150`, `:2467`). |
+| Persisted state / invariants | Order effect data carries `transplantBatchSnapshot` (`scheduler/work-orders.ts:194-197`). `invariants.ts:1105-1107` requires order `populationFactor > 0`; `:1202-1204` requires stand `populationFactor > 0`; `invariants-advanced-systems.ts:443-447` requires zone `populationFactor` in `0.2..1.5`; `crop-zones.ts:413-422` (`validateZonePlant`) throws `VALIDATION_ERROR: populationFactor must be within 0.2..1.5`. |
+| Observation / alerts | `transplantAlerts` (`stage-4`) and the `transplants` observation slice expose batch readiness; the work order and field stand are visible via `get_work_orders`/`get_observation`. |
+| Ledger / NAV settlement | No seed cost for transplant (`seedCostCents = 0`); plug cash was already posted at raise. Machine/operator capacity is still bound and worn at completion as for any plant order. No plug inventory lot is created, so no NAV duplicate. |
+
+## Full trace
+
+`plant_transplants` → batch lookup → `createPlantingWorkOrder(transplantBatch)` → (zoned) `createZonedPlantingWorkOrder` → `seedPopulationOutcome` pop factor → `createOperationWorkOrder` → `maybeActivateCropWorkOrder` → active/reserved → `useTransplantBatch` (field markers, batch removed) → zoned: patch effect data + clear markers → later phase tick: `applyZoneDECommit` → `plantZone` → `validateZonePlant` → zone stand written → `assertStateInvariants`.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass (a batch is consumed only through this handler; no caller-forged cells) |
+| Executed | Fail on default zoned fields: the work order is created and bound, then its completion throws inside the tick (`applyZoneDECommit` rethrows `zone commit failed ... populationFactor must be within 0.2..1.5`). |
+| Effective | Fail on zoned fields: the bonus is divided by 100 for zones (`crop-zone-commit.ts:1218-1222`); queued orders never receive health/bonus at all. |
+| Observable and recoverable | Partial: `PLANTING_NOT_BOUND` names `activate_work_order`, but the completion failure is an invariant/harness error rather than a named transplant rejection. |
+| Settled and durable | Fail on the default opening: the throw aborts the tick after a real order was booked. |
+| Repeatable | Fail on the default 40-acre field for every published crop (arithmetic below). |
+
+## Source-derived impossibility (default opening)
+
+- Default `F-001` is 40 acres, split by `buildOpeningStripZonesForField` into two 20-acre zones (`scenario.ts:304-345`, `:704-731`). `plant_transplants` books both zones (`bookedAcres = 40`), and the batch cap is 20,000 cells.
+- `seedPopulationOutcome` (`registry-work-order-planting.ts:134-139`) yields `popFactor = min(1, cells / (targetPlantsPerAcre * 40))`.
+- At the cap: pumpkin 20,000 / 210,000 = 0.095; dry bean 0.0048; potato 0.028; sugar beet 0.0091; cut flowers 0.011; sunflower flowers 0.028. Every value is below the 0.2 floor enforced by `validateZonePlant` and the zone invariant.
+- The whole-field path explicitly allows a `popFactor > 0` transplant stand (`registry-work-order-planting.ts:141-146`); the zoned path does not, so the two settlement paths disagree.
+- On any field where `0.2 * targetPlantsPerAcre * bookedAcres > 20,000` (including the 40-acre default for all six crops), the first completion throws and the tick is lost.
 
 ## Findings touching this stage
 
-- `F102-03` (**Critical**): source-derived in the table above. Fix and regression scenarios in [`findings-and-fixes.md`](findings-and-fixes.md).
-- Prior claim "planting hand-off is not live / substitutes direct seed" is **resolved** and must not be re-reported.
+- F102-03 (Critical), F102-04 (Medium), F102-05 (Medium), F102-10 (Low).
+

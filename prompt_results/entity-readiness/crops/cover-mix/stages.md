@@ -1,24 +1,24 @@
-# Stage documents index — `cover_mix`
+# Cover-mix stage readiness matrix
 
-This file is an index only. Each section-3 stage has its own document with an
-evidence matrix and the full trace (exposed / reachable / executed / effective /
-observable / settled / repeatable).
+Overall verdict: **Partially functional** (technical support partial; economic viability not established).
+All rows are **source-verified** unless marked otherwise. No runtime probe was run.
 
-| # | Stage | File | Result |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | fully functional |
-| 2 | Site and soil | [stage-02-site-soil.md](stage-02-site-soil.md) | partially functional |
-| 3 | Nutrition | [stage-03-nutrition.md](stage-03-nutrition.md) | partially functional |
-| 4 | Weather and climate | [stage-04-weather-climate.md](stage-04-weather-climate.md) | fully functional |
-| 5 | Management practices | [stage-05-management-practices.md](stage-05-management-practices.md) | partially functional |
-| 6 | Planting calendar | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | partially functional |
-| 7 | Growth and monitoring | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | partially functional |
-| 8 | Termination timing | [stage-08-termination-timing.md](stage-08-termination-timing.md) | partially functional |
-| 9 | Termination execution / "grading" | [stage-09-termination-execution-grading.md](stage-09-termination-execution-grading.md) | partially functional |
-| 10 | Service economics | [stage-10-service-economics.md](stage-10-service-economics.md) | partially functional |
-| 11 | Storage / residue | [stage-11-storage-residue.md](stage-11-storage-residue.md) | partially functional |
-| 12 | Unsellable by design | [stage-12-unsellable-by-design.md](stage-12-unsellable-by-design.md) | not functional |
-| 13 | Profit and repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | not verifiable |
+| # | Stage | Verdict | Primary blockers | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Identity, catalog and discovery | Fully functional | None; species population rows only published via seed-count metadata, not `get_field_status` | source-verified |
+| 2 | Site and soil: best/worst ground | Partially functional | `plant_intercrop` ignores soil/trafficability/pH/compaction; rotation interval 0 and +2 %/−0.05 live on the `plant_field` path only (zoned zones carry history separately) | source-verified |
+| 3 | Nutrition: good and bad | Partially functional | N credit books to soil on termination, but flat (not biomass-scaled) on the zoned path; `residueFate` "removed" seam has no live caller; cover_mix N fixation 0.3 fraction live | source-verified |
+| 4 | Weather and climate | Partially functional | No `WATER_STRESS_KY` entry (ET-deficit overlay is neutral, ky = 0); frost hardiness −8 °C, GDD 0/25/750 live | source-verified |
+| 5 | Management practices | Partially functional | `plant_field` `interseed` is a no-op permission check; `plant_intercrop` companion has no growth curve and no service credit | source-verified |
+| 6 | Planting calendar | Partially functional | Window Sep 1–Oct 5 is advisory (non-blocking warning only); `FINAL_PLANTING_DAYS` 278 live; replant path exists | source-verified |
+| 7 | Growth and monitoring | Partially functional | Whole-field biomass/stage live; zoned stands get no biomass accumulator and no `coverMix` observation block | source-verified |
+| 8 | Termination timing | Partially functional | Whole-field `coverMix.terminationWindow` (days 60–151) published; no termination alert/deadline for a standing cover_mix; zoned `coverMix` block absent | source-verified |
+| 9 | Termination execution and "grading" | Partially functional | Whole-field credit posts; zoned terminate skips credit; zoned harvest can book then throw `UNSELLABLE_CROP` in tick | source-verified |
+| 10 | Service economics by quality grade | Partially functional | No sale path (correct); service credit exists but is skipped on zoned path, not biomass-gated, and route-dependent | source-verified |
+| 11 | Storage: no grain storage, residue by condition | Partially functional | No grain lot minted (correct); residue returned as `residueKgHa` but `residueFate` removal not wired | source-verified |
+| 12 | Unsellable and failed output — explicit | Partially functional | `harvestToInventory`/zoned `harvestZone` refuse saleable lots; service credit still pays on a failed stand (biomass 0) | source-verified |
+| 13 | Profit, invariants and repeatability | Not verifiable (technical partial) | No 365-day probe; loop is route-dependent; seed cost is 0 without seed inventory; no invariant check on `serviceCreditPostedYearIndex` | source-derived |
 
-[README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) ·
-[verification.md](verification.md)
+Legend: **Fully functional** = all gates (exposed, reachable, executed, effective, observable, settled/durable, repeatable/economical) pass. **Partially functional** = core mechanic exists with at least one broken gate. **Not functional** = loop absent. **Not verifiable** = no runtime evidence and cannot be proven statically.
+
+Stages 10, 12 and 13 are the decisive blockers for the "unsellable-by-design ecological-service loop" this prompt asked us to verify.

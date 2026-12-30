@@ -51,8 +51,9 @@ export function growingCropValueCents(stand: CropStand, acres: number): number {
     terms.referencePriceCentsPerUnit - terms.harvestCostCentsPerUnit,
   );
   const biologicalYieldPerAcre =
-    stand.biologicalYieldPerAcre ??
-    stand.yieldPotentialPerAcre * stand.cumulativeQuality * progress;
+    (stand.biologicalYieldPerAcre ??
+      stand.yieldPotentialPerAcre * stand.cumulativeQuality * progress) *
+    Math.max(0, Math.min(1, stand.hailYieldFactor ?? 1));
   const currentCutValue = Math.round(biologicalYieldPerAcre * acres * netPrice);
   // Purpose: a repeat-cut flower stand still owns every uncut cycle of its
   // annual plan, so its liquidation mark is the current cut scaled by cuts

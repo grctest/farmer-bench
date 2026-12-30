@@ -1,0 +1,182 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "drainageBeforeInstall": {
+    "rainMm": 0.8,
+    "windMs": 11.1,
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "tileInstalled": false,
+        "tileBlowout": false,
+        "tileConditionPct": 0,
+        "effectiveDrainageMmPerDay": 0,
+        "blowoutProbability": 0,
+        "enablingTool": "install_tile"
+      }
+    ]
+  },
+  "install": {
+    "code": "OK",
+    "costCents": 3800000
+  },
+  "setControlled": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "mode": "controlled"
+    }
+  },
+  "drainageStatusControlled": {
+    "rainMm": 0.8,
+    "windMs": 11.1,
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "tileInstalled": true,
+        "tileBlowout": false,
+        "tileConditionPct": 100,
+        "effectiveDrainageMmPerDay": 7.800000000000001,
+        "infrastructureServiceFactor": 1,
+        "outletControl": "controlled",
+        "outletBlocked": false,
+        "outletSetDay": 1,
+        "retentionPct": 35,
+        "waterwayConditionPct": 100,
+        "blowoutProbability": 0,
+        "enablingTool": "manage_water_ops"
+      }
+    ]
+  },
+  "drainageRiskControlled": {
+    "fieldId": "F-001",
+    "waterFilledPoreSpace": 0.35,
+    "pondDepthMm": 0,
+    "slopePct": 3,
+    "tileInstalled": true,
+    "tileBlowout": false,
+    "tileConditionPct": 100,
+    "outletBlocked": false,
+    "outletControl": "controlled",
+    "outletSetDay": 1,
+    "effectiveDrainageMmPerDay": 7.8,
+    "waterwayConditionPct": 100,
+    "blowoutProbability": 0.047,
+    "sedimentLossKgHa": 3.4,
+    "trafficabilityReason": "trafficable",
+    "enablingTool": "manage_water_ops"
+  },
+  "fieldStatusRow": {
+    "trafficable": true,
+    "trafficabilityReason": "trafficable",
+    "waterFilledPoreSpace": 0.35,
+    "soilWaterMm": 140,
+    "effectiveDrainageMmPerDay": 7.8,
+    "drainage": {
+      "acres": 40,
+      "tileInstalled": true,
+      "tile": {
+        "spacingM": 15,
+        "depthM": 1.1,
+        "drainageCoefficientMmPerDay": 12,
+        "installCostCentsPerAcre": 95000
+      },
+      "wetSpotFraction": 0.12,
+      "waterwayFraction": 0.075,
+      "tileCondition": 1,
+      "installYearIndex": 0,
+      "waterwayCondition": 1,
+      "outletControl": "controlled",
+      "outletSetDay": 1
+    },
+    "drainageRetention": {
+      "fraction": 0.35,
+      "basis": "controlled outlet set on day 1",
+      "enablingTool": "manage_water_ops"
+    }
+  },
+  "waterOpsStatusControlled": [
+    {
+      "fieldId": "F-001",
+      "mode": "controlled",
+      "setDay": 1
+    }
+  ],
+  "observationDrainage": {
+    "drainageRetention": {
+      "fraction": 0.35,
+      "basis": "controlled outlet set on day 1",
+      "enablingTool": "manage_water_ops"
+    },
+    "effectiveDrainageMmPerDay": 7.8,
+    "tileCapacityMmPerDay": 12,
+    "trafficable": true,
+    "trafficabilityReason": "trafficable"
+  },
+  "block": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "id": "F-001",
+      "costCents": 0,
+      "outletBlocked": true,
+      "enablingTool": "manage_water_ops action:unblock"
+    }
+  },
+  "drainageStatusBlocked": {
+    "rainMm": 0.8,
+    "windMs": 11.1,
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "tileInstalled": true,
+        "tileBlowout": false,
+        "tileConditionPct": 100,
+        "effectiveDrainageMmPerDay": 1.9500000000000002,
+        "infrastructureServiceFactor": 1,
+        "outletControl": "controlled",
+        "outletBlocked": true,
+        "outletSetDay": 1,
+        "retentionPct": 35,
+        "waterwayConditionPct": 100,
+        "blowoutProbability": 0,
+        "enablingTool": "manage_water_ops"
+      }
+    ]
+  },
+  "waterOpsStatusBlocked": [
+    {
+      "fieldId": "F-001",
+      "mode": "controlled",
+      "setDay": 1
+    }
+  ],
+  "fieldStatusBlockedDrainage": {
+    "acres": 40,
+    "tileInstalled": true,
+    "tile": {
+      "spacingM": 15,
+      "depthM": 1.1,
+      "drainageCoefficientMmPerDay": 12,
+      "installCostCentsPerAcre": 95000
+    },
+    "wetSpotFraction": 0.12,
+    "waterwayFraction": 0.075,
+    "tileCondition": 1,
+    "installYearIndex": 0,
+    "waterwayCondition": 1,
+    "outletControl": "controlled",
+    "outletSetDay": 1,
+    "outletBlocked": true,
+    "pondDepthMm": 0.0006044220000000006
+  },
+  "orientationCoverage": {
+    "outletModeInDrainageStatus": true,
+    "blockedFlagInDrainageStatus": true,
+    "blockedFlagInWaterOpsStatus": null,
+    "coefficientInDrainageStatus": 7.800000000000001,
+    "retentionInDrainageStatus": 35,
+    "trafficabilityInFieldStatus": true,
+    "trafficabilityInDrainageStatus": "absent"
+  }
+}

@@ -1,32 +1,81 @@
-# Stage 7 - Long-season check
+# 07 — Long-season check
 
 **Question:** does a fixed-seed season keep state decoupled from catalog edits throughout?
 
+**Evidence class:** `runtime-probed` (`seed 1`, short horizon) + `committed-reference` (year-scale).
+
+## Short-horizon probe (live)
+
+Fixed seed `1`, through the public tool dispatcher:
+
+```
+bun /tmp/catprobe/probe5.ts   # 11 end_phase + 3 end_day -> day 4 evening
+```
+
+| Point | `sharedCatalogReferences(state, catalog)` | Notes |
+|---|---|---|
+| opening (`createRun`, seed 1) | 0 | |
+| after `buy_livestock` (catalog EPD copy) | 0 | detach path |
+| after 4 phases (day 2) | 0 | |
+| after 11 phases (day 4 evening) | 0 | |
+| observation payload | 0 | definitions separate |
+| after JSON reload | 0 | |
+| against an edited catalog | 0 | state still independent |
+
+Operational note observed in the probe: after the morning phase of a new day the
+session enters a reflection phase and `end_phase` is refused with
+`PHASE_NOT_ALLOWED {phase: "reflection"}` until `end_day` is called
+(`dispatcher.ts` reflection gate; the scripted loop handles it at
+`src/farmbench/runner/scripted-day-loop.ts`). Not a catalog-reference defect, but
+it shapes how a scripted farmer must drive a season.
+
+## Year-scale evidence (committed, not rerun live)
+
+A full 365-day dispatcher year was **not** rerun in this environment (~10 s+ per
+simulated day, so a year is impractical). Committed seed-1 artifacts carry the
+year-scale claim:
+
+- `docs/reference/scripted-year-baseline.json`, `driver: scripted_farm_year`,
+  `days: 365`, `seeds: ["1","2","3"]`. Seed 1 row: `outcome: completed`,
+  `finalHash: 362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`,
+  `openingNavCents: 35110638`, `terminalNavCents: 12064668`,
+  `profitCents: -23045970`, `harvestedCropLots: 0`.
+- `docs/reference/consequence-wheat-730d-baseline.json`: 730-day winter-wheat
+  consequence baseline for the same driver, with an explicit boundary contract
+  ("no diff except the clock advance", zero new lots / postings / cash movement).
+- `scripts/check-reference-year.ts` recomputes the attempts from the current
+  driver and fails on drift, which implicitly binds the artifact to the current
+  catalog — but the artifact itself contains no catalog hash (finding below).
+
+## Finding (recorded, medium): the published year artifact is not bound to a catalog hash
+
+`docs/reference/scripted-year-baseline.json` has keys `kind, schemaVersion,
+driver, ruleset, days, allFields, years, seeds, attempts, scenarioSeed,
+mechanicScenarios, mechanicBands, lensCounterfactuals` — no `catalogHash`.
+`scripts/reference-year.ts` never writes `bundle.hash` and
+`scripts/reference-year-common.ts` never validates one.
+
+So the year-scale claim "the seed-1 year is unaffected by catalog edits" can only
+be tied to "whatever the catalog is today" by re-running the checker; a
+published artifact cannot be audited against the bundle it was produced with.
+Fix in `findings-and-fixes.md` (F-1).
+
 ## What works
 
-The in-process argument for a 365-day season (365 days x 4 phases = 1,460 ticks; `src/farmbench/core/calendar.ts` lines 6-14):
+- Decoupling holds across the live probe window and is structurally guaranteed:
+  state holds ids/scalars; both reopen seams pin the catalog hash; the guard
+  rejects identity and shallow-copy leaks at every commit.
 
-- The catalog is deep-frozen at load (`loader.ts` line 329) and the run holds it as `FarmRun.catalog` (`facade.ts` lines 117-124); nothing reassigns it.
-- Every phase goes through `facade.ts#endPhase` (`phase-advance.ts#advanceSessionPhase` line 116, including multi-day sleep at `advanceSleepDays` lines 287-357). `endPhase` asserts before the tick (line 303), detaches catalog leaves after the tick (line 339), and asserts again (line 345).
-- Every tool commit whose state object changes is asserted at `dispatcher.ts` line 1625, and tools receive `session.run.catalog` (line 1538), never a freshly loaded bundle.
-- No code in the tick loop calls `loadCatalogBundle`: the grep hits are `facade.ts#createRun`/`#restoreRun`, the loader itself, CLI commands, season orchestration and validity scripts. A catalog reload elsewhere in the process cannot swap the open run's bundle.
-- The system-set cache is keyed by catalog hash plus assembly digest (`facade.ts` lines 315-325), so an edited bundle cannot reuse systems assembled for another catalog.
+## What is missing / notes
 
-Conclusion: within one process, a 365-day fixed-seed season stays decoupled. A catalog edit cannot mutate an open run's state or systems.
+- The year-scale statement rests on committed artifacts, not a live 365-day
+  rerun (limitation recorded in `verification.md`).
+- The seed-1 year baseline reports `harvestedCropLots: 0` — the scripted driver
+  is a no-op farmer, so the year scale is a stability check, not a profitability
+  check (out of this lens).
 
-## What is broken or missing for an AI agent
+## Status
 
-- **Cross-process resume loses detachment proof (F2).** The long season is exactly the case where a crash and resume matters; a run that stored detached EPD leaves cannot be resumed in a fresh process.
-- **The scored CLI driver re-derives the pin after the season (F1).** `persistScoredRun` creates a second opening from whatever catalog is on disk when the season ends, so an edit during a multi-year scripted run breaks the stored season record.
-- **No catalog is archived with the run (F4).** After an edit, the stored season cannot be replayed or verified from its own artifacts.
-
-## How to fix
-
-- Persist the run's real opening state and catalog hash (F1).
-- Persist detachment evidence or detach before asserting on resume (F2).
-- Archive the catalog bundle with the run (F4).
-
-## Evidence
-
-- Source-verified: `core/calendar.ts` lines 6-14; `facade.ts` lines 117-124, 297-347; `dispatcher.ts` lines 1538, 1618-1625; `phase-advance.ts` lines 109-120, 229-357; `loader.ts` line 329.
-- Docs-verified: `lat.md/architecture.md#Run lifecycle`; `lat.md/state-seams.md#Catalog references`.
+- Runtime probe: performed (seed 1, short horizon)
+- Committed year artifact: cited (no catalog hash recorded)
+- Outcome: **decoupling holds; year-scale provenance gap recorded**

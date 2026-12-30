@@ -1,28 +1,44 @@
-# Stage 1: Pledge authority
+# Stage 1 — Pledge authority
 
-Verdict: **Pass** · Evidence class: **source-verified** (no runtime probe)
+**Scope:** `pledgedCollateralValueCents` values only real pledged assets from
+state, never a caller value.
 
-Claim under test: `pledgedCollateralValueCents` values only real pledged assets from state, never a caller value.
+**Outcome: fully functional (source-verified).**
+
+## Gates
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `pledge_collateral` (`finance-credit.ts:957`, order 21.8) and the alias `record_collateral_pledge` (`finance-credit.ts:1723`) are provider-visible via `financeCreditToolEntries` merged into `orderedTools`; both read `collateralId`/`collateral_id`. |
+| Reachable | pass | A real asset resolves through `resolveCollateralValueCents` (`lender.ts:774`): machine/equipment `resaleValueCents`, structure `resaleValueCents`, or an inventory lot with a live warehouse receipt (`hasWarehouseReceipt`, `lender.ts:172`). `loanId` binds only to a `termLoans` id that exists. |
+| Executed | pass | `pledge_collateral` derives value from state, persists `collateral_pledge:<id>` via `recordCollateralPledge` (`lender.ts:680`) and the derived `collateral_value:<id>` in `programsState.funds`; the alias forwards to the same handler (`creditAliasInvoke`, `finance-credit.ts:104`). Idempotent: an already-pledged id is not duplicated (`alreadyPledged`). |
+| Effective | pass | `resolveCollateralValueCents` ignores any caller-supplied value (`collateralValueCents` / `collateral_value_cents` are echoed in `ignoredArgs`), rejects a lot without a warehouse receipt (`INELIGIBLE_COLLATERAL`), and returns `null` for an unknown id (`UNKNOWN_COLLATERAL`). `deriveCollateralFunds` (`lender.ts:841`) deletes every `collateral_value:` key and rebuilds from the live pledge markers, so a release or vanished asset cannot leave stale value behind. |
+| Observable and recoverable | pass | The handler returns `collateralId`, `advancePct` (`COLLATERAL_ADVANCE_PCT = 60`), `collateralValueCents`, `collateralValueSource: 'asset'`, `borrowingHeadroomCents`, `ignoredArgs`, and the `COLLATERAL_PLEDGED` notice. `get_credit_status` / `get_lender_status` publish the borrowing base. |
+| Settled and durable | pass | Pledge is a persisted marker + funds key (no ledger entry, no cash). It survives ticks and the crop-year boundary; `lender_line_limit` is year-keyed separately. |
+| Repeatable and economical | pass | Re-pledging the same id is idempotent; the value is re-derived from current state, so it cannot compound. |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (exact symbol / line) |
-|---|---|---|
-| Exposed | Pass | `pledge_collateral` (`tools/registry/finance-credit.ts:781`), `release_lien` (`:898`), `pay_off_lien` (`:998`), `record_warehouse_receipt` (`:1362`); all spread via `financeCreditToolEntries` → `financeToolEntries` → `TOOL_REGISTRY`. |
-| Reachable | Pass | A real machine/structure id or a stored lot with a live warehouse receipt is required; `resolveCollateralValueCents` (`engine/lender.ts#resolveCollateralValueCents:706`). |
-| Executed | Pass | `recordCollateralPledge` (`lender.ts:637`) appends one `collateral_pledge:<id>` marker, idempotent; `deriveCollateralFunds` (`:773`) rebuilds `collateral_value:<id>` from live assets. |
-| Effective | Pass | `resolveCollateralValueCents` returns `null` unless the id is a real machine, structure or lot; a stored lot additionally needs `hasWarehouseReceipt` (`:730`) and a passing outlet decision (`:735`). Ineligible/contaminated/caller-supplied values cannot enter. |
-| Observable / recoverable | Pass | `pledge_collateral` reports `collateralId`, `collateralValueSource: 'asset'`, `borrowingHeadroomCents`, and echoes caller value keys in `ignoredArgs` (`finance-credit.ts:800-807`, `:881-889`). |
-| Settled / durable | Pass | Pledge and value live on persisted `programsState.applications` / `funds`; `deriveCollateralFunds` strips stale `collateral_value:` keys on every read path (`:779-789`), so a removed asset cannot keep a value. |
-| Repeatable / economical | Pass | Released ids are skipped by `deriveCollateralFunds` (`:786`) and by `pledgedCollateralValueCents` via `CREDIT_LIEN_RELEASE_PREFIX` (`credit.ts#pledgedCollateralValueCents:962-989`); the two prefixes are the same `lien_release:` string (`lender.ts:576`, `credit.ts:577`). |
+| Element | Trace |
+|---|---|
+| Public tool | `pledge_collateral` (`finance-credit.ts:957`); alias `record_collateral_pledge` (`finance-credit.ts:1723`) |
+| Handler | `finance-credit.ts:963` `invoke` |
+| Mutation | `programsState.applications += collateral_pledge:<id>`; `programsState.funds[collateral_value:<id>] = state-derived cents` |
+| Night caller | none — pledge is a tool-time state write |
+| Observation | handler data block (`collateralValueSource: 'asset'`, `borrowingHeadroomCents`), `COLLATERAL_PLEDGED` notice; `get_lender_status` borrowing base |
+| Ledger effect | none (no cash, no posting) |
+| Exact symbols | `pledgedCollateralValueCents` (`credit.ts:979`), `pledgedCollateralHeadroomCents` (`credit.ts:1009`), `resolveCollateralValueCents` (`lender.ts:774`), `deriveCollateralFunds` (`lender.ts:841`), `hasWarehouseReceipt` (`lender.ts:172`) |
+| Evidence class | `source-verified` |
 
-## Complete trace
+## Notes
 
-- **Public tool / handler:** `pledge_collateral` (`finance-credit.ts:781-892`). It reads `collateralId`, collects `collateralValueCents`/`collateral_value_cents` into `ignoredArgs` (`:800-807`), requires `hasWarehouseReceipt` for a stored lot (`:811-828`), and derives the value with `resolveCollateralValueCents` (`:830-845`).
-- **Mutation:** `funds = { ...deriveCollateralFunds(state), [collateralValueKey(id)]: collateralValueCents, credit_request_seq }` (`:849-853`) and `recordCollateralPledge(applications, id)` (`:862`). The caller never writes the value — it is the engine-resolved `collateralValueCents`.
-- **Night caller / durability:** no posting at pledge time; the value is re-derived at each draw (`finance.ts#borrowOperatingLine:282-284`) and on release (`finance-credit.ts:970`). `deriveCollateralFunds` deletes every pre-existing `collateral_value:` key before rebuilding (`:779-788`), which is what makes a caller value or a stale season value inert.
-- **Observation:** `COLLATERAL_PLEDGED` notice (`:865-878`); `creditPledgeView` (`credit.ts:861`) reports pending disbursement pledges read-only; `lienSaleStatusForLot` publishes the pledged badge (`lender.ts:893`).
-- **Ledger effect:** none at pledge time — NAV is unchanged (pledging a stored lot leaves inventory NAV at delta 0, `scoring.ts` lien-agnostic basis). Value only raises operating-line headroom at `COLLATERAL_ADVANCE_PCT = 60` (`credit.ts:958`, `#pledgedCollateralHeadroomCents:992`).
-- **Invariant:** `pledgedCollateralValueCents` sums only `collateral_value:` keys whose id is pledged (when applications are supplied) and not released (`:978-987`); non-finite values contribute 0.
+- `pledgedCollateralValueCents(funds, applications)` excludes any id with a
+  recorded `lien_release:` marker and, when `applications` is supplied, any id
+  without a `collateral_pledge:` marker. `borrow_operating_line` passes
+  `applications` (`finance.ts:402`), so the ceiling is the approved-pledge set,
+  not arbitrary funds keys.
+- Stored-grain collateral cannot be tallied by a caller dictating a value; the
+  warehouse receipt is required in the handler and again in
+  `resolveCollateralValueCents`.
+- No open finding for this stage.
 
-No findings. This stage is source-verified pass; runtime success is not claimed.

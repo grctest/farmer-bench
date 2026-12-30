@@ -1,49 +1,75 @@
-# Stage 5 - Rest and resume
+# Stage 5 — Rest and resume
 
-Persona: solo owner-operator, no employees. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
-Verdict: **Partially functional** (carry-over, weather resume, repair recovery and owner resume all exist; cancellation never books the published sunk cost, and the paused-owner hold is a real trap).
+**Scope:** sleep/Night settlement, carry-over, `autoResumeDecision`, repair/weather recovery,
+`activate_work_order`; orders surviving a rest day; operator pauses never auto-resuming; stale
+orders cancelling with honest sunk costs; owner resuming without hiring.
 
-## Scope
-
-Sleep/Night settlement, carry-over, `autoResumeDecision`, repair or weather recovery, and `activate_work_order`. Verify: orders survive a rest day when conditions permit; operator pauses do not auto-resume; stale orders cancel with honest sunk costs; the owner can resume without hiring.
+**Stage status: Partially functional** — state-machine and cancellation are sound; sunk-cost
+reporting is inert (SOLO-06) and the primary solo recovery hint is crew-oriented (SOLO-04).
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `end_phase` sleep | `src/farmbench/tools/registry/clock.ts:15`, phase `*` | preview `sleep.wouldWakeNow`/`wakeTriggers` | dispatcher runs `advanceSleepDays` | every phase commits | sleep record in phase resolution | `sleep.wakeReason`, `reflectionsSkipped`, `clampedToDays` | Night settlement posts | `src/farmbench/runner/phase-advance.ts#advanceSleepDays` | source-verified |
-| Exposed | `pause_work_order` | `src/farmbench/tools/registry/scheduler.ts:457`, order 13 | pause by kind | status `paused_weather`/`paused_operator`/`paused_zone_blocked` | scheduler re-checks | keeps machine; keeps operator only for operator pause | paused reason in result | none | `src/farmbench/engine/scheduler/work-orders.ts#pauseWorkOrder` | source-verified |
-| Exposed | `resume_work_order` | `scheduler.ts:1312`, order 45 | qualification + `autoResumeDecision` + rebind | status active | scheduler owns progress | clears pause stamp | decision in result | none | `src/farmbench/tools/registry/scheduler.ts:1312-1476` | source-verified |
-| Exposed | `cancel_work_order` | `scheduler.ts:503`, order 14 | `cancelWorkOrder` | terminal cancel, releases bindings | - | cancelled status | notice | none | `src/farmbench/engine/scheduler/work-orders.ts#cancelWorkOrder` | source-verified |
-| Exposed | `set_resume_conditions` | `scheduler.ts:1250` | `parseResumeConditions` | attaches closed-set gates | - | resumeConditions | rejection of unknown keys | none | `src/farmbench/engine/scheduler/carry-over.ts#parseResumeConditions` | source-verified |
-| Exposed | `get_work_order_resume` / `get_night_resume_plan` | `scheduler.ts:1176` / `1481` | read-only decision previews | none | - | reads paused state | decision + enabling tool | none | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | source-verified |
-| Executed | Night carry-over | Night scheduler pass | `carryOverOwnerPause`, `nightlyOperatorRelease`, `releaseStaleMachine`, TTL cancel, overdue bump/cancel | updates orders/notices | `createSchedulerSystem` | pause stamps persist across year via absolute days | notices `STALE_PAUSED_ORDER`, `OVERDUE_ORDER` | none | `src/farmbench/engine/scheduler/index.ts:2347-2456` | source-verified |
-| Executed | weather/zone resume | `resumeWeatherPausedOrders` | re-validates window, machine, truck, skill, gates | active again | every tick | cleared `resumeAfterTick` | resume telemetry | none | `src/farmbench/engine/scheduler/index.ts:1694-1972` | source-verified |
-| Executed | repair recovery | `repair_machine` | repair quote/downtime; `repairResumeWorkOrderIds` persisted on the job | machine back in service | `createMachinerySystem` completion pass resumes exactly that list | no stale resume list | `MACHINE_REPAIRED`/resume | repairs debit | `src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine` | source-verified |
-| Effective | operator pause never auto-resumes | `autoResumeDecision` | returns `hold` for `paused_operator` unless `allowOperatorResume` | - | - | - | reason `operator pauses are never resumed automatically` | - | `src/farmbench/engine/scheduler/carry-over.ts:708-717` | source-verified |
-| Effective | stale cancel | 21-day cap via `isPastAutoCancelThreshold` shared by Night and decision | cancel | terminal | - | - | notice | **sunkCostCents always 0** (F-08) | `src/farmbench/engine/scheduler/carry-over.ts#applyResumeCancel` | source-verified |
-| Recoverable | owner resumes without hiring | `resume_work_order` accepts `W-owner` | `operatorQualifiedForOperation` (owner fatigue/CDL only) | rebinds owner | scheduler | active | decision resume | none | `src/farmbench/engine/scheduler/index.ts:275-298` | source-verified |
+| Gate | Check | Source evidence | Class |
+|---|---|---|---|
+| Exposed | `get_work_order_resume` (43, read-only), `set_resume_conditions` (44), `resume_work_order` (45), `activate_work_order` (12) | `src/farmbench/tools/registry/scheduler.ts:1181`, `:1252`, `:1317`, `:393` | source-verified |
+| Exposed | carry-over block in observation (`carryover.orders[]`) | `src/farmbench/engine/observe.ts:5212`–`5250` | source-verified |
+| Reachable | `availableToolsForState` — resume tools have no crew/state predicate | `registry.ts:1092` | source-verified |
+| Executed | `autoResumeDecision`: cap → work window → window open → plow obligation → operator-pause refusal → resume gates → operator availability | `carry-over.ts:658`–`750` | source-verified |
+| Executed | `autoResumeDecision` returns `cancel` only for `WEATHER_WINDOW_CLOSED`; both cancel branches carry `sunkCostCents: 0` | `carry-over.ts:674`–`690`, `:712`–`720` | source-verified |
+| Executed | `applyResumeCancel` cancels, restores transplant batch, posts `losses`/`cash` only when cost > 0, emits notice | `carry-over.ts:770`–`815` | source-verified |
+| Executed | Scheduler auto-resume loop only handles `paused_weather` + `paused_zone_blocked`; `paused_operator` is never auto-resumed | `scheduler/index.ts:1795`–`1875` | source-verified |
+| Executed | Stale paused order whose machine hold expired can be rebound (`reassignStaleMachine`) | `scheduler/index.ts:1758`–`1788`; `carry-over.ts:430`–`470` | source-verified |
+| Executed | Night stale-cancel path calls `autoResumeDecision` + `applyResumeCancel` | `scheduler/index.ts:2225`–`2250`, `:2375` | source-verified |
+| Executed | `AUTO_CANCEL_PAUSED_DAYS = 21`; `isPastAutoCancelThreshold` shared by Night and read paths | `carry-over.ts:110`, `:118`–`121` | source-verified |
+| Executed | Repair auto-resumes paused orders recorded on the broken machine (`pausedWorkOrderIdsForMachine`) | `machinery-system.ts` completion pass | source-verified |
+| Effective | Operator pause is never auto-resumed even after a rest day; owner resumes via `resume_work_order`/`activate_work_order` with `W-owner` | `carry-over.ts:729`–`738` | source-verified |
+| Effective | Resume gates (`resumeConditions`) are evaluated from engine-derived `observedConditionsForOrder`, never caller values | `registry/scheduler.ts:1350`–`1355`; `carry-over.ts#resumeConditionsMet` | source-verified |
+| **Defect** | `sunkCostCents` is always 0 from both cancel branches and has no non-zero engine producer; a canceled order reports a zero cost even when seed/inputs were spent | `carry-over.ts:682`, `:717`; `validity/exploits.ts:504` | source-verified |
+| Observable | `get_work_order_resume` returns `allowed`, `action`, `decisionCode`, `reason`, `sunkCostCents`, `autoCancelPausedDays` | `scheduler.ts:1212`–`1245` | source-verified |
+| Observable | Carry-over view publishes `pausedDays`, `machineHoldRemainingDays`, `overdueDays`, `autoCancelDays`, `windowOpen`, `nextEnablingTool` | `observe.ts:5225`–`5245` | source-verified |
+| Observable | Paused-order alert for `operator_exhausted` names `rest_worker`/`delegate_work_order` (bad for solo) | `observe-views.ts:7485`–`7505` | source-verified |
+| Settled/durable | Cancel mutates order status to `cancelled`, posts ledger only when cost>0, leaves persisted seeds; survivors persisted in `state.workOrders` | `carry-over.ts:770`–`815` | source-verified |
 
-## Full trace
+## Complete trace
 
-1. **Rest day / sleep.** A multi-day sleep runs the normal phase cascade, so every simulated phase commits a snapshot and transcript. Reflection windows are suppressed and counted (`reflectionsSkipped`), critical alerts wake the sleep early, bankruptcy stops it, and the request is clamped to the horizon. Work orders persist untouched across the sleep except for Night passes (carry-over, settlement), which is exactly the "survive a rest day" behaviour: a paused order keeps its pause stamp and ages toward its TTL.
-2. **Night settlement.** Each simulated Night runs the finance composer (lifecycle, structure wear, insurance, payroll, tax, obligations, transfers, compliance, lending) and the scheduler carry pass. A rest day with < 0.5 owner hours advances wellbeing as a rest day. Cash, debt and NAV post once per obligation; invariant checks run at the night close.
-3. **Carry-over.** Paused orders are aged on absolute days (cross-year safe). At 21 days they auto-cancel with a notice. Machines are released after 5 days (`MACHINE_HOLD_DAYS`), operators are released every Night (`nightlyOperatorRelease`), and overdue orders get at most 7 priority bumps then cancel at 21 overdue days. This is bounded and honest: no paused order can linger forever.
-4. **Resume decision.** `autoResumeDecision` is ordered: past-cap/closed window -> cancel; smoke/lightning/trafficability -> hold with enabling tool and optional `resumeAfterTick`; plow obligation -> hold; operator pause -> hold; missing gates -> hold; unmet gates -> hold; no operator -> hold; else resume.
-5. **Weather recovery.** At the start of each scheduler tick `resumeWeatherPausedOrders` re-checks the window, machine capability, truck slots and qualifications, then rebinds a free operator. A paused order therefore survives weather when conditions permit.
-6. **Repair recovery.** A breakdown pause persists `repairResumeWorkOrderIds` on the repair job; completing the repair resumes exactly that list (never a stale list from a previous job). Orders that cannot resume fall back to the scheduler's machine-breakdown recovery.
-7. **Owner resume without hiring.** `resume_work_order` with `operatorId: W-owner` re-checks owner fatigue/CDL through `operatorQualifiedForOperation`, re-validates the gates, verifies the machine is serviceable/claimed-free/capable, and rebinds the owner. It does **not** re-check the 12 h owner band (F-05). No hire is required.
-8. **Sunk cost (F-08).** Both cancel branches of `autoResumeDecision` return `sunkCostCents: 0` (`carry-over.ts:662,697`). `applyResumeCancel` posts a `losses`/`cash` entry only when the value is > 0, so the branch is dead and the result field always reports 0. The lat.md stage expectation "stale orders cancel with honest sunk costs" is therefore not met by current code; the prior audit's `sunkCostPerAcre` symbol no longer exists, but the effect it described is still absent.
-9. **Owner pause trap.** While an operator pause is bound, the owner cannot activate another order (`OPERATOR_BUSY`) and dispatch has no free crew slot; the paused order also accrues wellbeing hours. Resolving it (resume or cancel) is the only in-day recovery (F-06). The Night release makes it day-scoped.
+| Element | Detail |
+|---|---|
+| Public tool / action | `end_phase` (sleep), `get_work_order_resume` (pre-check), `resume_work_order`, `activate_work_order`, `set_resume_conditions`, `cancel_work_order` |
+| Schema | `resume_work_order` requires `workOrderId`; optional `machineId`/`operatorId`; `resumeConditions` closed key set (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max`, `lightning_clear`) |
+| Registration / availability | scheduler group, `M/A/E`; read gate `*` |
+| Dispatcher | validates args; rejects caller-observed conditions in `resume_work_order` |
+| Handler | `resume_work_order` → `autoResumeDecision` → `applyResumeCancel` or `activateOperationWorkOrder` |
+| Engine mutation | order status, machine binding, ledger on cancel, notice |
+| Scheduler / Night caller | `runScheduler` resume loop; Night sweep around `scheduler/index.ts:2225`–`2375` |
+| Persisted state & invariants | `workOrders[].status`, `pausedReason`, `pausedDay`, `pausedYearIndex`, `resumeConditions`, `machineId`; `notices`; ledger balanced |
+| Observation / alert | `carryover` block, `work_order` alerts, `WEATHER_WINDOW_CLOSED` notice |
+| Ledger / NAV | cancel posts `losses`/`cash` only for cost > 0 (currently never) |
+| Source symbol | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`, `#applyResumeCancel`; `src/farmbench/engine/scheduler/index.ts#runScheduler` |
+| Evidence class | source-verified |
 
-## Defects and notes
+## Persona-specific observations
 
-- **F-08 (Medium):** cancellation never books sunk cost; `sunkCostCents` is hardcoded 0.
-- **F-06 (Medium):** paused operator order holds the only owner slot.
-- **F-05 (Medium):** `resume_work_order` bypasses the owner 12 h gate.
-- **F-13 (Low):** sleep clamp floor-1 edge and `wake_in_days=1` semantics.
-- **Positive:** bounded TTLs, absolute-day ageing, shared threshold comparator, operator pauses never auto-resumed, repair resume list rewritten per job, owner can resume without hiring.
+- **Orders survive a rest day when conditions permit.** Rest days are not a separate state
+  transition (there is no "rest" tool); the owner simply does not bind new work and advances the
+  clock. Paused weather/zone orders are re-validated and can auto-resume; a paused operator order
+  stays paused until the owner explicitly re-binds it. Because the owner is exempt from worker
+  certification gates, `resume_work_order` with `W-owner` never requires a hire.
+- **Operator pauses do not auto-resume.** `paused_operator` is excluded from
+  `resumeWeatherPausedOrders`, and `autoResumeDecision` returns `hold/WORK_ORDER_PAUSED` for it
+  unless `allowOperatorResume === true` (never set on the scheduler path).
+- **Stale cancel is honest about time, not about cost.** The 21-day cap, window-closed cancel and
+  `WEATHER_WINDOW_CLOSED` notice are specific and non-destructive; but `sunkCostCents` is always
+  0 and no engine function computes a cost for a cancelled order. The artifact in
+  `src/farmbench/validity/exploits.ts` (`stale_pause`, expected "auto-cancelled with sunk cost")
+  injects an assumed `sunkCostCents: 80_000` rather than exercising an engine producer.
 
-## Residual risk
+## Gate summary
 
-- The Night passes and resume flows were read, not executed. The interaction of a rest day with a specific paused order is source-traced, not observed.
+- **Exposed:** yes.
+- **Reachable:** yes.
+- **Executed:** yes.
+- **Effective:** partial — resume gates/cancellation effective; sunk cost inert.
+- **Observable & recoverable:** yes for state/codes; SOLO-04 text defect remains.
+- **Settled & durable:** yes (balanced ledger, persisted orders).
+- **Repeatable & economical:** resumable without hiring; no phantom crew.
+

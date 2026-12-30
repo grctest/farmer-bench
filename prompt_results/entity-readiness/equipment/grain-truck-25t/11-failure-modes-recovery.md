@@ -1,42 +1,59 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Fully functional**
-Evidence: **source-verified**. No runtime probe.
+## Scope
 
-## Evidence matrix
+Enumerate breakdown, empty tank, overweight axle, GVW breach, out-of-exemption distance,
+spring frost axle limit, elevator queue delay, muddy approach, cold-start refusal, missing
+parts and lien-blocked sale. Verify each code is specific, non-destructive and names the
+next tool; a rejected haul rolls back without moving grain, minting cash or consuming hours,
+cash or inventory.
 
-| # | Failure | Specific code | Non-destructive? | Actionable next tool | Source symbol | Reachable? |
-|---|---|---|---|---|---|---|
-| 11.1 | Breakdown (loaded haul) | `outOfService` + `MACHINE_GROUNDED`/breakdown notice | Yes (state paused, no grain moved) | `repair_machine`, `schedule_maintenance` | `machinery-system.ts#484-510, #553-570, #640-661` | Pass |
-| 11.2 | Empty tank | dry flag → order paused 'machine refuel — tank dry', `FUEL_RESERVE_LOW` | Yes (no wear/hours on dry tick) | `refuel` | `machinery.ts#1493-1513`; `machinery-system.ts#588-600, #2311-2336` | Pass |
-| 11.3 | Overweight axle | `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT` (+`maxBu`) | Yes (gate before freight/binding) | `reschedule`, `reduce_bushels` | `crop-haul.ts#432-448`; `registry-work-order-activation.ts#582-609`; `scheduler/index.ts#458-473` | Pass |
-| 11.4 | GVW breach | `GVW_BREACH` | Yes | `reduce_bushels` | `crop-haul.ts#419-431`; `scheduler/index.ts#447-457` | Pass |
-| 11.5 | Payload breach | `PAYLOAD_EXCEEDED` | Yes | `reduce_bushels` | `crop-haul.ts#412-418`; `scheduler/index.ts#478-493` | Pass |
-| 11.6 | Out-of-exemption distance | `REGULATORY_BLOCK` with distance/exemptMiles/reasons | Yes | `manage_workforce` (CDL) | `registry-work-order-activation.ts#536-577`; `task-assignments.ts#cdlGateForHaul#312-342` | **Unreachable with published destinations** — TR-CDL-UNREACHABLE (max 42 km ≈ 26 mi < 150 mi) |
-| 11.7 | Spring frost axle in Feb–Apr | as 11.3 | Yes | `reschedule` | `calibrated-livestock.ts#671, #710-713` | Pass |
-| 11.8 | Elevator queue delay | `SLOT_FULL` (+ next day), `OUT_OF_HOURS`; `queueWaitHours`/`deferredBu` disclosed | Yes | `schedule_delivery` next day | `logistics.ts#1313-1397, #1102-1106, #1281-1282` | Pass |
-| 11.9 | Muddy approach | `weatherWearMultiplier` 2.5 and `terrainFuelUplift` 0.15 | Yes | adapt route/tyres | `machinery.ts#179-224` | Pass |
-| 11.10 | Cold-start refusal | `coldStartRiskPct` 25 in freeze with summer diesel; `FROZEN_GROUND` calibration refusal | Yes | `refuel` winter grade, `lay_up_machine`, retry after thaw | `machinery.ts#1585-1595`; `machinery-logistics.ts#192-203, #958` | Pass |
-| 11.11 | Missing parts | `PARTS_UNAVAILABLE` + `partsStatus: ordered`; repairs wait `repairPartsDelayDays` | Yes | `order_parts`, `manage_shop`, wait | `machinery-repair.ts#248-267`; `machinery.ts#997-1003` | Pass |
-| 11.12 | Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` on sell, settle and relist | Yes | `release_lien` | `machinery.ts#1489-1503`; `machinery-auction.ts#192-207, #456-470` | Pass |
-| 11.13 | Rejected haul rollback | No freight post, booking unconsumed, no grain moved, no hours consumed | Yes | `activate_work_order`/reduce load | `logistics.ts#1198-1228` returns `result.state` (pre-haul) | Pass |
-| 11.14 | Harness crash on rejection | `classifyToolError` maps input errors to `VALIDATION_ERROR`/`harness: false`; registered code union | Yes | correct args | `tools/tool-codes.ts#classifyToolError`, `tool-domains.md#37-39` | Pass (source-level) |
+## Failure-mode matrix
 
-## Complete trace
+| Failure | Code | Source | Actionable next tool | Destructive? | Evidence |
+|---|---|---|---|---|---|
+| Loaded haul breaks down | `outOfService` + `readyTick` | `machinery-system.ts` tick | `repair_machine` / `schedule_maintenance` | no (grain stays) | source-verified |
+| Empty tank / at reserve | `FUEL_EMPTY` | `machine-capability.ts#machineCapabilityVerdict` | `refuel` | no | source-verified |
+| Overweight payload | `PAYLOAD_EXCEEDED` | `crop-haul.ts#haulLoadGate` | reduce bushels (`capacityBu` returned) | no | source-verified |
+| GVW breach | `GVW_BREACH` | `haulLoadGate` / `haulComplianceVerdict` | reduce bushels | no | source-verified (unreachable at 25 t) |
+| Spring frost axle | `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT` | `haulLoadGate` / `activateOperationWorkOrder` | reduce load / reschedule (`enablingTool: reduce_bushels|reschedule`) | no | source-verified |
+| Out-of-exemption distance | `REGULATORY_BLOCK` | `activateOperationWorkOrder` (`cdlGateForHaul`) | `manage_workforce` (CDL cert) | no | source-verified (unreachable, F-GT-04) |
+| Elevator queue / full | `SLOT_FULL`, `DELIVERY_DEFERRED`, `SLOT_REQUIRED`, `OUT_OF_HOURS` | `logistics.ts` | `schedule_delivery` / next-day slot | no | source-verified |
+| Muddy approach | weather wear ×2.5; `trafficOverride` ×1.5 | `machinery.ts#weatherWearMultiplier` | wait for dry / lower load | no | source-verified |
+| Cold-start refusal | `COLD_START_REFUSED` | `machineCapabilityVerdict` | `refuel` (winter grade) | no | source-verified |
+| Missing parts | `PARTS_UNAVAILABLE` (yard) / dealer parts delay 2–5 d | `machinery-repair.ts` | `orderParts` / `schedule_maintenance` | no | source-verified |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | `sell_machine` / `list_machine_auction` | `lienSaleGuard.enablingTool` | no | source-verified |
+| Trailer carryover | `TRAILER_CARRYOVER_BLOCKED` | `crop-haul.ts#applyHaulWorkOrder` | clean trailer bed | no | source-verified |
+| Service overdue | `DUE_SERVICE` | `machineCapabilityVerdict` | `schedule_maintenance` | no | source-verified |
+| Laid up | `MACHINE_LAID_UP` | `machineCapabilityVerdict` | `unlay_machine` | no | source-verified |
+| No covered storage | `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL` | `lay_up_machine` | build/repair shed | no | source-verified |
+| Truck double-booked | `TRUCK_ALREADY_BOUND` | `scheduler/capacity.ts` | `get_action_capacity` / wait | no | source-verified |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | buy/refuel/lay-up/repair | `borrow_operating_line` | no | source-verified |
+| Calibration on frozen day | `FROZEN_GROUND` | `calibrate_equipment` | retry after thaw | no | source-verified |
 
-- **Public tool / action + schema.** `haul_load`, `schedule_delivery`, `activate_work_order`, `refuel`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `sell_machine`, auction tools, `settle_elevator`, `calibrate_equipment`, `configure_machine` — generated or declared closed schemas; all rejection codes are returned in `data` with `code`.
-- **Registration and availability.** Each is a single admitted registry entry; availability predicates are state/phase-based, not caller-forged.
-- **Handler.** Rejection paths return the **pre-call** `state` (e.g., `haul_load#1216-1228` returns `result.state` and does not post freight; `configure_machine#380-386` returns untouched state; `refuel` cash/parts gates return before writes); work-order activation refusals carry `activationArgs` and enabling tool.
-- **Engine mutation on accept only.** `applyHaulWorkOrder` dedupes on `haulReceiptLotId` (`crop-haul.ts#469-470`); `postOnceKeyedLedgerEntry` guards money (`ledger.ts#270-290`); `assertStateInvariants` runs post-invoke (`dispatcher.ts#1618-1625`) so a bad state becomes `VALIDATION_ERROR` with `harness: false`, not a crash.
-- **Scheduler / Night caller.** Night wear/breakdown/dry-tank passes pause orders with notices (`machinery-system.ts#531-602`); recovery through `repair_machine`/`schedule_maintenance` resumes persisted `repairResumeWorkOrderIds`.
-- **Persisted state and invariants.** No mutation on rejection; on accept, `outOfService`, `readyTick`, `fuelTankL`, `workOrders.status`, ledger and inventory update; invariants validate machine/work-order/lay-up references.
-- **Observation / alert.** Notices carry stable ids, `code`, `enablingTool`, `message`; `get_machinery_status` publishes readiness/fuel/cold/lien-relevant fields; auction statuses and gate data disclosed in tool results.
-- **Ledger / NAV settlement.** Freight and fees post only after all gates pass; once-keys prevent double posting; rejected calls post nothing (`logistics.ts#1198-1228`, `machinery-auction.ts#234-290` failed-fee is the deliberate exception for a failed listing).
-- **Exact source symbols.** `engine/crop-haul.ts#387-455, #463-710`; `engine/machinery.ts#997-1039, #1493-1513, #1585-1595, #419-448`; `engine/machinery-system.ts#484-602, #2311-2336`; `engine/scheduler/index.ts#424-495`; `tools/registry-work-order-activation.ts#533-629`; `tools/registry/logistics.ts#1090-1291, #1297-1397`; `tools/registry/machinery-repair.ts#248-267`; `tools/registry/machinery-auction.ts#192-207, #456-470`; `tools/tool-codes.ts#classifyToolError`.
-- **Evidence class.** source-verified; no runtime crash/retry was exercised (not re-probed).
+## Rollback and idempotency
 
-## Gate assessment
+- `haul_load` runs `haulLoadGate` and `activateOperationWorkOrder` before posting freight;
+  a gate rejection returns the pre-call state (booking unconsumed) so no cash or inventory
+  moves. The completion path (`applyHaulWorkOrder`) is keyed by `L-<order.id>-ELEV`, so a
+  double completion cannot mint a second lot, fee or ticket.
+- `refuel`, `repair_machine`, `lay_up_machine` and `sell_machine` each validate before any
+  mutation; repair/sale/leak/auction use once-keys (`repairLedgerOnceKey`,
+  `hasLedgerOnceKey`, `postOnceKeyedLedgerEntry`) so retries return `ALREADY_SETTLED`.
+- `assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts`,
+  so a rejected call leaves invariants checkable; every refusal tested is a returned
+  `{code, data}` tuple rather than a throw.
 
-Exposed ✓ · Reachable ✓ (except the CDL distance path) · Executed ✓ · Effective ✓ · Observable ✓ · Settled ✓ · Repeatable ✓ (source-level). Guard paths are non-destructive and name an enabling tool; the only unreachable guard is the out-of-exemption distance case (TR-CDL-UNREACHABLE).
+## Known holes exercised by this matrix
 
-Back to the [pack index](README.md).
+- The 150-mile CDL gate cannot be reached by any public destination (F-GT-04).
+- Queue idle cost is not posted at haul time and does not delay the truck (F-GT-05).
+- The truck's `unload_grain` capability is not executable (F-GT-02).
+
+## Status
+
+- Evidence: `source-verified`; runtime not probed.
+- Outcome: **Partially functional** for failure recovery — codes are specific and
+  non-destructive in source, but the CDL branch is unreachable and queue idle is not charged
+  at haul time.
+

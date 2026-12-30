@@ -1,46 +1,138 @@
-# Consequence audit — sunflower (`sunflower`)
+# Consequence audit — sunflower
 
-Scope: the oilseed `sunflower` field crop (2,200 lb/ac at 25¢/lb, `fs25_boosted` pollination, shares Sclerotinia with `dry_bean`, damp oilseed self-heats) with `dry_bean` as the pathogen partner and `corn` as the header/unit comparison. Focus chains: late planting then frost at flowering/seed fill, no hives, missed head-rot protectant, bird damage/shatter, never harvesting, and a damp bin. Ornamental `sunflower_flowers`, hives, bins, machines and buyers are coupling paths only.
+Re-verified against the current checkout on the audit date. Static, source-first audit of the `sunflower` crop chain for
+`prompts/consequences/crops/07-sunflower.md`. Re-derived from the current
+checkout on `prompts/consequences/crops/07-sunflower.md` + current source.
+No runtime probe was executed (see verification.md).
 
 ## Run identity
 
-| Item | Value |
+Default audit identity for every evidence item:
+
+| Field | Value |
 |---|---|
-| Seed / ruleset | `1` / `standard` |
-| Opening scenario | `baseline` |
-| Observability / livestock detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for year-boundary and two-year-rotation items |
-| Pollination / head-rot weather seam | `realism_v1` |
-| Runtime probing | **Not re-probed.** No tests, lint, typecheck, `lat check`, dispatcher probe or live provider was run (no operator authorization). |
-| Seeds 2 and 3 | Not probed; source is seed-deterministic through named RNG streams, so the same code paths apply, but this audit makes no runtime claim for them. |
+| Seed | `1` |
+| Ruleset | `standard` |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days (730 days for year-boundary claims; `realism_v1` for pollination/head-rot weather seams) |
+
+Repetition at seeds `2` and `3` and the 730-day / `realism_v1` runs are
+**source-derived only** in this pass; no fixed-seed dispatcher was run, so no
+seed-specific outcome is claimed.
 
 ## Evidence classes
 
-- **source-verified** — read directly in current `src/farmbench/**` and quoted by symbol.
-- **committed-artifact** — catalog JSON / grain-handling data committed in the repository.
-- **runtime-probed** — none in this audit.
-- **historical** — prior `prompt_results/` reports; they are leads only and are never used as current status.
+| Class | Meaning in this report |
+|---|---|
+| **source-verified** | Read directly in current `src/` (and catalog JSON) with a live caller chain. |
+| **committed-artifact** | Published in a committed catalog/doc artifact (e.g. `sunflower.json`, `grain-handling.json`, `lat.md`) and consumed by source. |
+| **runtime-probed** | A fixed-seed public-dispatcher probe was executed. **None in this pass** — the prompt requires explicit operator authorization, which was not supplied. |
+| **historical** | Prior audit/prompt text only; not treated as current proof. |
 
-Prior sunflower reports in this folder were consulted only after the source pass. Their findings are reconciled in `findings-and-fixes.md` under "Resolved since prior audit".
+All material claims below are **source-verified** unless marked otherwise.
+Source-derived arithmetic can prove a unit or window gap; it cannot prove a
+dispatcher path succeeds at runtime.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (technical support), with the economic result
+**unverified at runtime** (source-derived only).
 
-## Technical-support result
+- **Technical support: Partially functional.** The headline mechanisms are
+  implemented and have live callers: pound-denominated harvest, oilseed
+  storage/spoilage, self-heating gate, `fs25_boosted` pollination sensitivity,
+  Sclerotinia settlement and timing grade, bird-exposure and shatter loss,
+  scheduling/observation alerts, storage/drying, oil-crush and IP-oil buyer
+  paths. Gaps are concentrated in the **state-honesty and coverage seams**:
+  harvest pollination is recomputed from harvest-day apiary/weather rather than
+  the persisted flowering-period record; pollination is applied twice (yield
+  growth + harvest price); sunflower has no unharvested carry-over marker, no
+  population replant trigger, no hard harvest-window gate, and the shared
+  Sclerotinia host group does not feed the in-season `infectionPressure`
+  inoculum; `assertLotSaleable`'s severe-moisture gate is bushel-only.
+- **Economic result: source-derived only.** The 2,200 lb/ac × 25¢/lb ceiling
+  (`$550/ac`) is settled in pounds with a 30 lb/bu equivalent only used for
+  capacity/drying/dockage conversions, so no bushel mispricing was found in
+  the source paths. No realised NAV, loss or settlement value was re-probed.
 
-Partially functional. The pound identity is live end to end: the catalog declares `yield_ceiling: 2,200 lb/ac` and `base_price: 25¢/lb`; planting mints a stand with `yieldUnit: 'lb'`; harvest settles an `lb` lot priced in cents per pound; spot, direct and specialty outlets consume the same lot in pounds and convert only genuine bushel math on the published 30 lb/bu basis. Pollination (`fs25_boosted` → sensitivity 0.5 → ±7.5%) has live flowering-tick and harvest callers, Sclerotinia is a shared dry-bean/sunflower pest profile with a timed protectant grade, bird/shatter/moisture exposure reaches the lot, and oilseed self-heating has a dedicated Night loss.
+## Gate summary
 
-The gaps are real but bounded: a pounds-denominated oilseed lot cannot be mechanically dried (Gate 7), bushel-bin capacity readers count a pound lot's pounds as bushels (SF-1b), harvest pollination is read on the harvest day rather than the flowering window the stand persisted, the catalog's "seed fill" water peak is not wired into the Ky table, sunflower has no deadline-bearing Sclerotinia spray-window alert even though harvest prices the dry-bean window, unharvested sunflower writes no carry-over marker, and futures priced for sunflower use the per-pound quote as a per-bushel price.
+| Gate | Verdict | Headline evidence |
+|---|---|---|
+| 1 Triggerable and reachable | Partially functional | Plant/harvest/spray/store/hive/Night paths reach every omission; sunflower is missing a replant trigger. |
+| 2 Immediate and stateful | Fully functional | Stand/GDD, quality, infection pressure, lot grade/moisture, bin state all persisted. |
+| 3 Progressive and bounded | Fully functional | Frost, heat, bird (≤30%), shatter, moisture shrink, storage ageing, silo heating are clamped and monotone. |
+| 4 Propagating | Partially functional | Sclerotinia host group reaches rotation/management quality but not in-season inoculum; hives farm-wide; bins/shared. |
+| 5 Persistent | Partially functional | Stand, seedbank, pressure, lot condition survive year end; sunflower lacks an unharvested carry-over marker. |
+| 6 Observable and actionable | Partially functional | Frost, head-rot, bird, pollination, silo-heating alerts exist with enabling tools; no sunflower harvest-deadline alert; late planting only warns at call time / finance deadline list. |
+| 7 Recoverable at real cost | Partially functional | Replant (failed stand), spray, dry/aerate, dispose exist and are charged once; no population replant recommendation for sunflower. |
+| 8 Valued and refused correctly | Partially functional | Pound truth consistent through spot/direct/crush/IP; direct/other `assertLotSaleable` callers skip the lb severe-moisture gate; harvest pollination can be retrofitted. |
+| 9 Settled and durable | Fully functional | Lot value, ledger post, NAV, invariants, harvest-summary idempotency, stand-clear replay guard. |
+| 10 Repeatable and economical | Partially functional | Second season rotation uses shared host group; missing unharvested marker; no harness fault found in source. |
 
-## Economic result
+## Cross-cutting unit and pollination verification
 
-Not demonstrated. The mechanism-level economics are source-verified: at the catalog ceiling a full stand is 2,200 lb/ac × 25¢ = 55,000¢/acre gross before stress; pollination moves that ±7.5% (±4,125¢/acre); the specialty-oil programme adds 120¢/bu ÷ 30 lb/bu = 4¢/lb (16% of the base price) when identity gates pass; a harvest without an open buyer contract takes the published 0.8 fallback (44,000¢/acre at ceiling); US No. 2 grade costs 2%, US No. 3 5%, sample 15%, heat damage 30%; bird exposure costs up to 30% of quantity. A Jun 15 planting is 26 days past the slope optimum (0.5%/day) and past the Jan-DOY 165 final planting date (0.7 void factor). No 365-day budget was executed, so no profitability claim is made; the no-drying trap and the 0.8 fallback are the main loss paths.
+- **Pounds (not bushels).** `src/farmbench/catalog/data/crops/sunflower.json`
+  declares `yield_ceiling: 2200 lb/ac` and `base_price: 25 cents/lb`.
+  `stand.yieldUnit` is derived from `yield_ceiling.unit.split('/')[0]`
+  (`src/farmbench/engine/crop-completion.ts:1153`), so harvest minting
+  `harvestToInventory` writes a `unit: 'lb'` lot. `marketPriceUnit` publishes
+  `sunflower: 'lb'` (`src/farmbench/engine/markets.ts:319`), and
+  `settledLotPriceCents` prices `quantity` × cents/lb. Bushels appear only as a
+  derived capacity/drying/dockage equivalent through
+  `oilseedLbPerBushel('sunflower') = 30` (midpoint of the 28–32 lb/bu catalog
+  band, `src/farmbench/engine/crop-quality.ts:2793`).
+- **`fs25_boosted` pollination.** `POLLINATION_EFFECT_SENSITIVITY.fs25_boosted = 0.5`
+  and `CROP_POLLINATION.sunflower = [0.5, 0.5]`
+  (`src/farmbench/engine/pollination-crops.ts`). `pollinationFactor` is a real
+  formula `1 + 0.15·0.5·(2·coverage·forage − 1)` clamped to `[0.925, 1.075]`
+  (`src/farmbench/engine/bees.ts:747`), called by `canonicalPollinationFactor`
+  from both the flowering tick (`agronomy.ts:1434`) and harvest completion
+  (`crop-completion-harvest.ts:1408`). Both callers are live.
+- **Shared Sclerotinia.** `ROTATION_PATHOGEN_HOST_GROUPS` maps `sunflower`,
+  `dry_bean`, `canola`, `sunflower_flowers`, `cut_flowers` to `sclerotinia`
+  (`crop-quality.ts:1761`), `ROTATION_INTERVAL_YEARS.sunflower = 2`
+  (`crop-quality.ts:1783`), and `PEST_PROFILES.dry_bean_sclerotinia.cropIds`
+  includes `sunflower` (`pests.ts:493`). See Gate 4 for the in-season gap.
+- **Damp oilseed self-heats.** `grain-handling.json` sunflower profile is
+  `handling_class: 'oilseed'`, safe storage 8–10%, severe 15%, test weight
+  28–32 lb/bu; `siloHeatingRisk` has a lower oilseed gate (15% / 15 °C / 12 h)
+  and the Night pass prices `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002`.
 
 ## Coverage caveats
 
-- No runtime probe: every dynamic claim is source-derived or committed-artifact. A source-derived calculation can prove a unit/window gap, not that a dispatcher call succeeds.
-- `lat.md` evidence base: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `crops.md`, `crop-operations.md`, `scheduler.md`, `weather.md`, `precision-agronomy.md`, `marketing-channels.md`, `invariants.md` and `state-seams.md` were read in full; every other top-level `lat.md` document was indexed by heading and searched for `sunflower`/`oilseed`/`pollinat`/`Sclerotinia`; peripheral documents (e.g. `web-client.md`, `providers.md`) were not read line-by-line because they cannot change a crop consequence verdict.
-- Hived-vs-unhived, dry-bean-predecessor and pounds-vs-bushel comparisons are source-derived, not executed.
-- The opening baseline is a source-derived configuration (a field planted in the optimal window with hive/seed inventory), not an executed run: no probe was authorized.
+- No fixed-seed dispatcher, test, lint, typecheck, `lat check` or provider was
+  run; this is a static audit.
+- Prior `prompt_results/` were treated as historical only. `findings-and-fixes.md`
+  carries a "Resolved since prior audit" subsection.
+- Thresholds in the catalog and `grain-handling.json` are provenance-marked
+  `estimate`/`low` confidence (or `fs25_reference`); magnitudes are provisional
+  and labelled as estimates where quoted.
+- `prior/` and `probes/` were not present in this folder and were not touched.
+
+## Per-crop coverage matrix
+
+Catalog ids are crop ids. Field id, `field.cropStand.cropId` and lot
+`productId`/`cropId` are recorded separately: the field is `field.id`; the
+stand is `field.cropStand.cropId`; an inventory lot is
+`lot.productId` (the sale path's `lot.cropId` is not a persisted field). For
+sunflower all three carry `sunflower` end to end.
+
+| Crop / current id | Identity and catalog flags (source-verified) | Neglect / failure focus | Coupling and comparison | Verdict columns covered |
+|---|---|---|---|---|
+| Sunflower `sunflower` | GDD 6.7/38/1200, no vernalization; plant May 1–Jun 15 (opt May 10–30), harvest Oct 1–Nov 10; 2,200 lb/ac ceiling, 25¢/lb; 22,000 seeds/ac, 0.9 stand; N reference 50 lb/ac; flags `row_crop`, `stubble_crop`, `pollination_dependent` (`fs25_boosted`), `storage_sensitive`; water peak seed fill; rotation interval 2 | out-of-window planting then frost; no harvest; head rot/bird damage/shatter; no hives; damp self-heating bin | shared Sclerotinia with `dry_bean`; hired hive; crude oil buyer (`oil_crush`); IP `sunflower_oil`; header scope | immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement — each traced in Gates 1–10 |
+| Dry bean `dry_bean` | `grain` handling, 60 lb/bu, no Sclerotinia host flag of its own but in `sclerotinia` group; `nitrogen_credit_lb_ac`; shares `dry_bean_sclerotinia` | preceding dry bean raises Sclerotinia pressure on sunflower (rotation group only in-season — F6) | `#sclerotiniaDiseasePressure`, `#rotationPathogenPressure` | same host group at rotation; in-season gap reported |
+| Field corn `corn` | `grain`, 56 lb/bu test weight; `corn_early` aliases to `corn` | header/unit comparison: sunflower settled in lb, never 56 lb/bu | `#headerMismatchOutcome`, `#grainHandlingCropIdFor`, `#oilseedLbPerBushel` | sunflower lot unit `lb`; corn lot unit `bu`; no shared conversion |
+
+No matrix row is marked complete without an explicit verdict in all eight
+categories. The verdicts below are source-verified; `✓` = fully functional,
+`~` = partially functional, and the referenced finding names the gap.
+
+| Crop row | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation / refusal | Settlement |
+|---|---|---|---|---|---|---|---|---|
+| `sunflower` | ✓ (stand GDD/quality, lot grade/moisture in lb) | ✓ (frost, heat, bird, shatter, self-heating clamped) | ~ (shared host group rotation; in-season inoculum gap F6) | ~ (stand/seedbank/lots persist; unharvested marker gap F3) | ~ (alerts resolve; no harvest-deadline alert F5, spray-window pressure F10) | ~ (failed-stand replant/spray/dry/dispose; no population replant trigger F4) | ~ (pound truth everywhere; direct/specialty severe-moisture gate gap F7; harvest pollination retrofit F1) | ✓ (once-only ledger, NAV, invariants) |
+| `dry_bean` | ✓ (rotation/fitness + shared pathogen) | ✓ (rotation interval 3, host group) | ~ (management quality only in-season — F6) | ✓ (fieldHistory persists) | ~ (shared pathogen note, head-rot alert) | ✓ (spray/dry/rotate) | ✓ (bushel truth, separate crop) | ✓ |
+| `corn` | n/a (comparison row) | n/a | n/a | n/a | n/a | n/a | ✓ (sunflower settled in lb, never corn's 56 lb/bu profile) | ✓ |

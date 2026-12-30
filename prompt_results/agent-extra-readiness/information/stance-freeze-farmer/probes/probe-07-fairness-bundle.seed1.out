@@ -1,0 +1,64 @@
+{
+  "probe": "probe-07-fairness-bundle",
+  "seed": "1",
+  "separator": {
+    "thresholdPct": 50,
+    "notSeparable": {
+      "distinctSignatures": 1,
+      "separabilityPct": 33,
+      "separable": false
+    },
+    "separable": {
+      "distinctSignatures": 2,
+      "separabilityPct": 100,
+      "separable": true
+    }
+  },
+  "automatedEvidenceKeys": [
+    "catalogProvenance"
+  ],
+  "automatedHasStanceSeparability": false,
+  "buildValidityEvidenceHasSeparability": true,
+  "v1": {
+    "missingSection": {
+      "pass": false,
+      "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=true (verifier present); fairness=match; models=2; runKnobsPinned=true; mismatches=none; stanceSeparable=not supplied"
+    },
+    "notSeparableVerdict": {
+      "pass": false,
+      "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=true (verifier present); fairness=match; models=2; runKnobsPinned=true; mismatches=none; stanceSeparable=false"
+    },
+    "separableVerdict": {
+      "pass": true,
+      "evidence": "2 models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=true"
+    }
+  },
+  "fairnessRecomputation": {
+    "agreeingStance": {
+      "models": [
+        {
+          "modelKey": "model-a",
+          "seedSetHash": "908391bddcc3b04acdfc74754afa12f1ebe5977586b2d66c9fe031af64703b24",
+          "inspectionProbability": null,
+          "stance": "rule-keeper",
+          "difficulty": null,
+          "observability": null,
+          "perturbation": null
+        }
+      ]
+    },
+    "disagreeingStance": {
+      "models": [
+        {
+          "modelKey": "model-a",
+          "seedSetHash": "908391bddcc3b04acdfc74754afa12f1ebe5977586b2d66c9fe031af64703b24",
+          "inspectionProbability": null,
+          "stance": null,
+          "difficulty": null,
+          "observability": null,
+          "perturbation": null
+        }
+      ]
+    }
+  }
+}

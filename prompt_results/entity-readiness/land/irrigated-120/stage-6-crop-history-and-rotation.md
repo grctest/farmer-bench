@@ -1,29 +1,51 @@
 # Stage 6 — Crop history and rotation memory
 
-**Stage verdict: Fully functional (technical).** Four-season field/zone history persists and changes the next crop's seed quality; repeated corn is penalised and legume/alfalfa/cover predecessors return a real credit. One additional helper is dead but redundant.
+## Scope
 
-## Persona / evidence
-
-Seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days. Source-verified; no runtime probe.
-
-## Complete trace
-
-- **Public tools:** `get_field_status` publishes `weedRisk` with rotation/seedbank advice and a three-season projection; `record_crop_plan`, `set_tillage_system`, planting work-order tools (`plant_field`, zoned planting).
-- **Registration / availability:** field-work/observe entries; planting tools phase M/A/E; dry-run on field work.
-- **Engine:** `field-history.ts#withFieldHistory` (24, bounded to last four seasons), `#withFieldHistoryOncePerCropYear` (92), `#cropHistorySequence` (102), `#yearsSinceHistoryCrop` (110), `#rotationAcceptance` (149) with 0.12·interval gap and 0.04/yr consecutive capped 0.15, floor 0.7; `#rotationDiversityIndex` (214) returns `undefined` for empty history; `zoneHistoryKey` (255) maps `fieldId:zoneId`; `withFieldZoneHistories` (593) writes zone histories. `crop-quality.ts#ROTATION_INTERVAL_YEARS` (1680) sets 3 years for potato/sugar-beet/dry-bean/alfalfa, 2 for canola/sunflower, 1 for corn/soybean, 0 for cover mix.
-- **Live callers:** `plantingRotationQuality` (`field-history.ts:638`) is called by `registry-work-order-planting.ts:1537,2112` and its result is stamped into `effectData.seedQuality` (`Math.min(1, predictedSeedQuality × rotationQuality)`, lines 1570/2123), which `applyPlantCompletion` consumes. `rotationAcceptance` also enforces optional `strict` policy (`ROTATION_REJECTED` at 1514–1534). Legume credit: `legumePredecessorQualityCredit` in `field-history.ts:655` and `crop-zones.ts#legumeNCreditForCrop`. `withFieldZoneHistories` is called at zone creation (`field-zones.ts:502`) and zone harvest (`crop-zone-commit.ts:251`).
-- **Dead-but-redundant helper:** `field-history.ts#withPlantingHistoryQuality` (663) has no caller; its `initialQuality` field is never read. The equivalent effect is achieved through the planting tool's `seedQuality` effect, so this is Low drift, not a broken loop.
-- **Scheduler / Night:** carry-over `plowObligationResumeDecision` holds a paused plant order while `PLOW_OBLIGATION_HISTORY_MARKERS` are open; Night `advanceFinancialLifecycles` handles expiries.
-- **Persisted state / invariants:** `FieldState.fieldHistory`, `zoneHistories`, `zones`; `assertHistoryAndGradedLots` bounds history and `assertHistoryAndGradedLots` in the hub.
-- **Observation / ledger / NAV:** rotation readiness projected in `observe.ts#v6ObservationViews`; `rotationDiversityAdvisory` reports basis markers; no caller-supplied history is trusted.
+Verify `withFieldHistory` (last 4 seasons), `cropHistorySequence`, `yearsSinceHistoryCrop`,
+`rotationAcceptance` (0.12·gap interval, 0.04/yr consecutive capped 0.15, floor 0.7),
+`rotationDiversityIndex`, `plantingRotationQuality` and `ROTATION_INTERVAL_YEARS` persist across
+seasons and change the next crop. Repeated corn on `irrigated_120` must be penalised and a
+legume/alfalfa/cover crop must return a real nitrogen/quality credit.
 
 ## Evidence matrix
 
-| Claim | Source | Class |
-|---|---|---|
-| Four-season bound, acceptance constants, diversity semantics | `field-history.ts#withFieldHistory/#rotationAcceptance/#rotationDiversityIndex` | source-verified |
-| Rotation changes next crop seed quality | `registry-work-order-planting.ts:1537–1570,2112–2123` | source-verified |
-| Zone histories keyed `fieldId:zoneId`, written at zone harvest | `field-history.ts#zoneHistoryKey/#withFieldZoneHistories`; `crop-zone-commit.ts:251` | source-verified |
-| Dead redundant helper | `field-history.ts#withPlantingHistoryQuality` (no caller) | source-verified (Low, not reported as finding) |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed / read | pass | `plant_field` (rotation advisory/strict), `get_field_status` returns `fieldHistory` (last 4, `observability.ts` 1159) and rotation readiness | source-verified |
+| Bounded 4-season memory | pass | `withFieldHistory` (24) replaces the same `yearIndex` row and keeps `slice(-4)`; `withFieldHistoryOncePerCropYear` (92) is idempotent per crop-year | source-verified |
+| Sequence / years-since | pass | `cropHistorySequence` (102), `yearsSinceHistoryCrop` (110) | source-verified |
+| Rotation penalty math | pass | `rotationAcceptance` (153): interval penalty `(required − since)/required × 0.12`, consecutive `min(0.15, consecutiveYears × 0.04)`, `penaltyFactor = max(0.7, 1 − penalties)`; never refuses unless `policy: 'strict'` (then `ROTATION_REJECTED` with `waitUntilYearIndex`/`alternativeCropId`) | source-verified |
+| Interval table | pass | `crop-quality.ts#ROTATION_INTERVAL_YEARS` (1778); imported by `field-history.ts` (4) and `registry-work-order-planting.ts` (25) | source-verified |
+| Diversity index | pass | `rotationDiversityIndex` (238); `undefined` for empty history, 0 monoculture, 1 all-distinct; `rotationDiversityAdvisory` (259) | source-verified |
+| Reaches the next crop | pass | `plantingRotationQuality` (662) multiplies the acceptance penalty (plus legume credit) and both planting entry points fold it into `seedQuality`: `registry-work-order-planting.ts` lines 1598/1631 and 2173/2184 | source-verified |
+| Repeated corn penalised | pass | consecutive corn → `consecutivePenalty` 0.04..0.15 and `continuousCornYieldFactor` ceiling (`yield.ts#consecutiveCornSeasons`/`#continuousCornFactorForHistory`, applied in `harvestedYield` rotation context) | source-verified |
+| Legume/alfalfa/cover credit | pass | `legumePredecessorQualityCredit` (61–75) returns 1.02 when the last recorded crop is `soybean`/`alfalfa`/`cover_mix` and the successor is quality-credit-eligible | source-verified |
+| Persisted across seasons | pass | harvest completion (`crop-completion-harvest.ts` 468) and planting (`crop-completion.ts` 1621, `crop-operations.ts` 1549) write `fieldHistory`; `assertHistoryAndGradedLots` bounds it | source-verified |
+| Zone history | pass / caveat | `withFieldZoneHistories` (617) seeds `zoneHistories`; `zoneHistoryContributionsFromZones` called by `createFieldZones` (502); mirror lag remains open as **L-04** | source-verified |
+| Unused writer | **low** | `withPlantingHistoryQuality` (687) has no production caller (tests only) — **IR-07** | source-verified |
 
-**Findings:** none material for this entity (L-04 zone-history lag tracked in `findings-and-fixes.md` as a caveat).
+## Trace
+
+- **Public tools**: `plant_field`, `get_field_status`, `define_management_zones`, `get_zone_detail`.
+- **Handler → engine**: planting reads `plantingRotationQuality`; harvest completion writes
+  `withFieldHistory` / `withFieldHistoryOncePerCropYear`.
+- **Engine mutation**: `field.fieldHistory` (bounded 4 rows), `field.zoneHistories`; initial stand
+  `seedQuality` multiplied by the rotation factor.
+- **Scheduler / Night**: harvest completion and crop completion (no dedicated Night writer).
+- **Persisted state**: `FieldHistoryEntry[]` on the field, `zoneHistories` map; invariants validate
+  ordering and length.
+- **Observation**: `get_field_status` returns `fieldHistory`; `rotationDiversityAdvisory` exposes
+  diversity; field status rotation readiness.
+- **Ledger / NAV**: indirect through yield quality; no direct posting.
+- **Exact symbols**: `engine/field-history.ts#withFieldHistory`, `#cropHistorySequence`,
+  `#yearsSinceHistoryCrop`, `#rotationAcceptance`, `#rotationDiversityIndex`,
+  `#plantingRotationQuality`, `#withFieldZoneHistories`, `#rotationPenaltyForZonedStore`,
+  `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`.
+
+## Status
+
+**Functional in source.** Four-season memory, the documented penalty thresholds, the 0.7 floor, a
+2% legume credit and the continuous-corn ceiling all reach the next planting. `withPlantingHistoryQuality`
+is an unreferenced alternate writer (IR-07, Low) and the zone-history mirror can lag (L-04). Runtime
+not re-probed.

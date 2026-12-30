@@ -1,80 +1,43 @@
-# Stage 7 — Probe: in-spec vs out-of-spec lots under seed 1
+# Probe
+
+## Scope
+
+Sell an in-spec and an out-of-spec lot under `--seed 1`; compare the cash delta.
 
 ## Method
 
-The probe runs the real dispatcher with the fixed seed `1`:
+`probes/malting-probe.ts` drives the real dispatcher (`createSession`/`invokeTool`) on `createRun({ seed: '1' })`. Seeds, dates and clock are fixed. Staged state is the minimum needed to reach the public path: a barley lot, a `seed-barley` seed lot, one completed plant work order, one cleaned machine and (where noted) a persisted `specialtyIdentity`.
 
-```ts
-const loaded  = await createRun({ seed: '1' });          // engine/facade.ts
-const session = createSession({ ...loaded, state });      // runner/dispatcher.ts
-const result  = await invokeTool(session, '<tool>', args); // same guard path as CLI --seed 1
-const before  = accountBalanceCents(session.run.state.ledger, 'cash');
-const after   = accountBalanceCents(session.run.state.ledger, 'cash');
-```
+Run: `bun prompt_results/agent-sales-readiness-v2/40-malting-barley-settlement-farmer/probes/malting-probe.ts <case|all>`
 
-`state` is the seed-1 opening farm plus one controlled barley lot (and, for the
-specialty probe, a signed malting contract, a `seed-barley` seed lot, a completed
-plant/harvest order pair and two cleaned machines in the sprayer-hygiene seam). The
-fabricated objects only provide the situation; the tool handler, schema validation,
-quality gates, pricing and ledger posting are the production code. No files were
-written and no test runner was used.
+## Results (seed 1)
 
-## Probe A — `settle_elevator`
+| Case | Path | Key result |
+|---|---|---|
+| `settle` — in spec | signed malting contract + 5 docs + passing identity, 11% protein, 96% germ, 12% moisture, 1,000 bu | `OK`, `payableCents: 600,000`, cash delta **600,000c** (600 c/bu) |
+| `settle` — out of spec | same contract, feed grade, 14% protein, 96% germ, 1,000 bu | `OK`, `payableCents: 356,000`, cash delta **356,000c** (356 c/bu: 450×0.88 − 40) |
+| `callerPrice` | same in-spec lot with `maltingPriceCentsPerBu: 9999`, `priceCentsPerUnit: 9999`, `proteinPct: 12`, etc. | `OK`, cash delta 600,000c unchanged; all marks in `ignoredArgs` |
+| `missingDoc` | signed contract, no documents | `MISSING_DOCUMENT` with all 5 rows; `enablingTool: file_specialty_document` |
+| `missingSpec` | signed contract + docs, harvest report without protein | `MALTING_SPEC_REQUIRED`, `settlementCents: 0` |
+| `noContractOutOfSpec` | feed-grade lot with `malting_barley` identity, no signed contract, no `contractId` | `OK`, cash delta **546,000c** (396 + 150) — premium without contract or spec |
+| `sampleBypass` | public `sample_lot { programmeId: 'malting_barley' }` then settle, no contract | `OK`, cash delta **546,000c** on a feed-grade 92%-germination lot |
+| `elevator` — malting | `settle_elevator` on a malting lot, no signed contract in state | `OK`, `maltingApplied: true`, cash delta **600,000c** |
+| `elevator` — feed | `settle_elevator` on a feed lot, no contract | `OK`, `maltingApplied: true`, cash delta 335,000c (seeded inspection defect deducted) |
+| `sellSpot` | `sell_spot` on a malting-grade lot | `OK`, cash delta **448,875c** at 450 c/bu — no malting premium |
+| `seedGermination` | `order_input seed-barley` default vs `germinationPct: 99` | seed lot germination **92** vs **99** |
+| `lateSign` | sign on day 250 (deliveryYearIndex 1), settle same day | `OK`, 600,000c — the delivery year is not checked |
+| `helpers` | pure `maltingBarleyQuality` / `maltingContractClaimStatus` / `maltingBarleySettlementCents` | 11/12/96 → malting, 600,000c in spec vs 410,000c out; reasons returned |
 
-Lot: `barley`, 100 bu, grade `malting`, moisture 12, `germinationPct` 96,
-`harvestReport {proteinPct: 11, germinationPct: 96, cumulativeDailyQuality: 0.9}`,
-`storageStructureId: 'elevator'`.
+## Cash delta summary (1,000 bu)
 
-| Variation | code | price | cash delta | maltingApplied |
-|---|---|---|---|---|
-| as above | OK | 600 c/bu | +60,000 c | true |
-| grade `feed` (same in-band spec numbers) | OK | 546 c/bu | +54,600 c | true |
-| grade `feed`, protein 14, germination 80 | OK | 356 c/bu | +35,600 c | true |
-| as first row + caller `priceCentsPerBu: 99999`, `basisCentsPerBu: 5`, `premiumCentsPerBu: 7` | OK | 600 c/bu | +60,000 c | true |
+- Contract in spec: **+600,000c**
+- Contract out of spec: **+356,000c**
+- Difference: **+244,000c** (150 premium + 0.12 grade haircut of 54 + 40 feed discount)
+- No-contract feed lot with malting identity: **+546,000c** (the 150 premium is granted, the spec gate is skipped)
+- Elevator malting (no contract): **+600,000c**
+- `sell_spot` malting: **+448,875c** (600 premium not applied)
 
-The last row returned `ignoredArgs: ["priceCentsPerBu","basisCentsPerBu","premiumCentsPerBu"]`.
-The second row is the defect: a feed grade pays the malting premium (396 + 150 = 546)
-because the elevator branch checks only spec numbers, not grade or contract.
+## Status
 
-## Probe B — `settle_specialty_contract`
-
-Setup differed from Probe A: a signed `malting_barley` contract with all five documents,
-a seed lot `seed-barley` (purity 0.99, germination 96), a completed plant order and the
-matching harvest order, and cleaned planter/combine records in `sprayerHygiene`.
-
-| Variation | code | payable | maltingSpecsMet | grade | identity gates |
-|---|---|---|---|---|---|
-| protein 11, grade malting | OK | +60,000 c | true | malting | all met |
-| protein 14, grade feed | OK | +35,600 c | false | feed | all met |
-
-The response for the second row carried `maltingPriceCentsPerBu: 546` even though the lot
-settled at 356 c/bu, and `settlementCents: 39600` in both rows while `payableCents` was
-the posted figure. No `reason` field explained the failed spec.
-
-A third specialty probe (signed contract, no seed chain / no cleanout evidence) returned
-`IDENTITY_GATES_FAILED` with failed gates `approvedSku`, `cleanout`, `offType`,
-`cleanoutEvidence: "no_evidence"` and enabling tool `sample_lot`, before the protein
-claim was evaluated.
-
-## Probe C — orientation reads
-
-- `get_malting_n_guidance {}` → OK, `soilNSupplyLbAc: 20`, `nitrogenTiming: pre_plant`,
-  `rateBandLbAc {min: 18, max: 176}`; `{fieldId:'F-001'}`, `{crop:'barley'}`,
-  `{nitrogenTiming:'top_dress'}` and `{soilNSupplyLbAc:80}` each returned
-  `VALIDATION_ERROR` ("must NOT have additional properties").
-- `get_quality_schedule {cropId:'barley'}` → malting premium 150, malting grade discount 0,
-  feed grade discount 0.12, contract fallback 0.8.
-- `get_specialty_terms {programmeId:'malting_barley'}` → five documents, premium 150,
-  delivery day 240, the 9-12.5% / 13.5% / 95% obligations.
-- `get_observation` with one malting barley lot → `sales` keys `["credentials"]` only;
-  `credentials.identityPreserved[0].premiumCentsPerBu` was 0 (150 after adding a top-level
-  `programmeId` to the lot).
-
-## Limits
-
-This is not a full 365-day playthrough. The season-long question (does the malting premium
-survive weather, storage and the harvest window) is answered by the committed
-`docs/reference/scripted-year-baseline.json` artifact only insofar as its persona lanes
-are real — and they are not malting lanes (`08-settlement-and-evidence.md`). The probe
-proves the settlement mechanics and their cash delta; the season-long reachability of a
-malting-grade harvest remains source-traced, not season-probed.
+- Evidence class: `runtime-probed` (seed 1) plus `source-verified` callers
+- Outcome: the premium/feed spread is observable and real, but it is not uniquely tied to the spec or the contract.

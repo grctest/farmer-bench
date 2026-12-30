@@ -1,0 +1,84 @@
+{
+  "seed": "1",
+  "bundle": {
+    "hash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "recomputedHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "hashMatchesRecompute": true,
+    "catalogProvenanceHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "hashCatalogProvenance": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "runCatalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "runCatalogHashMatchesBundle": true,
+    "frozen": true,
+    "sourceRows": 97,
+    "requiredRows": 88,
+    "provisionalRows": 103,
+    "inventoryRows": 3
+  },
+  "validChecks": [
+    {
+      "name": "assertSourceRegister(SOURCE_REGISTER)",
+      "threw": false
+    },
+    {
+      "name": "assertSourceRegisterRequired(SOURCE_REGISTER)",
+      "threw": false
+    },
+    {
+      "name": "assertCatalogConstantBindings(registered ids)",
+      "threw": false
+    },
+    {
+      "name": "assertProvisionalRegister(PROVISIONAL_REGISTER)",
+      "threw": false
+    },
+    {
+      "name": "assertProvisionalCoverage(low-confidence ids)",
+      "threw": false
+    },
+    {
+      "name": "assertSourceProvenanceEvidence(operator rows)",
+      "threw": false
+    },
+    {
+      "name": "buildCatalogBundle(loaded bundle)",
+      "threw": false,
+      "result": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822"
+    }
+  ],
+  "failClosedChecks": [
+    {
+      "name": "assertSourceRegister([unsourced row])",
+      "threw": true,
+      "error": "source probe-untagged-price needs a source and citation"
+    },
+    {
+      "name": "assertSourceRegister([unaccounted row])",
+      "threw": false
+    },
+    {
+      "name": "assertSourceRegisterRequired([unaccounted row])",
+      "threw": true,
+      "error": "source register required coverage is inconsistent: unaccounted register rows: probe-unaccounted-price"
+    },
+    {
+      "name": "assertCatalogConstantBindings(missing inventory id)",
+      "threw": true,
+      "error": "constant inventory entries have no source or provisional register row: EXCHANGE_FEE_BPS"
+    },
+    {
+      "name": "assertProvisionalCoverage(missing low-confidence id)",
+      "threw": true,
+      "error": "provisional register is missing low-confidence constants: weather-annual-precipitation-mm"
+    },
+    {
+      "name": "assertProvisionalEstimate(empty owner/issue)",
+      "threw": true,
+      "error": "provisional probe-bad-provisional needs an owner and issue"
+    },
+    {
+      "name": "assertSourceProvenanceEvidence(operator row without hash)",
+      "threw": true,
+      "error": "source forecast-central-80-coverage has no matching operator evidence content hash"
+    }
+  ]
+}

@@ -1,55 +1,42 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: Partially functional.** Cross-year keys are year-scoped, so a second season can post its own lawful obligations without colliding with the first. No source-visible harness fault was found in the audited paths. The economics are real costs, not income, but several published costs are unreachable or repeatable.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Partial.** The second-season / multi-year contract is source-supported (year-aware keys, snapshots, invariants, no year-boundary clearing), and the guard paths fail safe. Economic viability could not be confirmed because no fixed-seed dispatcher run was executed.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | All tools in gate 1; the repeatability question is whether the same call in year 2 behaves lawfully. |
-| Registration/availability predicate | Phase/state gates reset with the new year (e.g. claim windows, `FOOD_BANK_INTAKE_PHASES`). |
-| Handler | Same handlers; year comes from `state.clock`. |
-| Engine mutation | Year-scoped keys embed `clock.yearIndex`, so a year-2 obligation gets a fresh key while the year-1 posting stays history. |
-| Scheduler/Night caller | Same Night passes; `insuranceSettlementNight` only on day 365 of each year; `settlementSweepsNight` every Night. |
-| Persisted state | Year-scoped applications/funds plus permanent stamps (holds, standing, spills). |
-| Observation/alert | `namedDeadlines` and notices re-derive from the current year. |
-| Recovery action | Same. |
-| Buyer/disposal gate | Same. |
-| Ledger/NAV settlement | Each year posts once; `computeNav` carries the cumulative consequences (lower cash/inventory, higher payables). |
-| Exact source symbol | `src/farmbench/engine/clock.ts#advancePhase`, `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey`, `src/farmbench/engine/finance/obligations-night.ts#uncoveredObligationOnceKey`, `src/farmbench/engine/waste-system.ts#wasteLiabilityPostedKey`. |
-| Evidence class | source-verified; no second-season runtime evidence. |
+| Public tool / action | All disposal / donation / insurance tools can be called repeatedly across a 730-day horizon; `resolveDonationLot`, `deriveDonationTransferId` include the clock year/day |
+| Engine mutation | Year-aware markers (`waste_collection_missed:<dueOrdinal>`, `waste_notice_fine:<year>:<day>`, `waste_inspection_duty:<year>:<day>:<kind>`); `resetFoodBankIntake` restores capacity only |
+| Scheduler / Night caller | Night callers do not throw on absent seams (`advanceWasteNightTick` early-returns; `advanceWasteInspectionNight` early-returns; `runNightAutomations` is always safe) |
+| Persisted state | `wasteLiabilityPostedKey` (non-year-scoped), `donations` retained across reset, `programsState.funds` keys, `extendedSystems` optional |
+| Observation / alert | Notices are re-emitted with `uniqueNoticeId` stable ids |
+| Recovery action | Idempotent where once-keyed |
+| Buyer / disposal gate | Year-boundary state is not cleared (see gate 5) |
+| Ledger / NAV settlement | `assertLedgerBalanced` and `assertStateInvariants` guard each tick; `computeNav` is pure |
+| Exact symbol | `waste-system.ts#advanceWasteNightTick`; `community.ts#resetFoodBankIntake`; `state/invariants.ts#assertStateInvariants`; `persistence/snapshot-storage.ts#writeSnapshotImpl`; `scoring.ts#computeNav`; `docs/reference/consequence-wheat-730d-baseline.json` (committed-artifact boundary contract) |
 
-## Cross-year repeatability evidence
+## Harness-fault and fail-safe checks
 
-- Spill liability is deliberately **not** year-scoped: `wasteLiabilityPostedKey(spillId)` is a cumulative counter, so a remainder carried past rollover is never re-charged or lost (the fix for the prior audit's F-08-01). Per-tick once keys include the year, so a new year can accrue the remainder.
-- Prevented-planting, non-crop settled, uncovered obligation, notice-fine and inspection keys all include the crop year. A year-2 event can pay; a year-1 replay cannot.
-- Donation transfer ids include year and day; food-bank capacity resets each Night while receipts persist.
-- Holds and treatments are tick-based, so they persist into year 2 until their clocks expire.
-- `processorSlotLedgerKey` includes the year, so capacity does not leak across years.
+- Optional seams (`extendedSystems.waste`, `.foodBank`, `.pollutionRider`) are guarded with early returns; the standard opening (no waste seam) is a strict no-op, not a crash.
+- `advanceWasteInspectionNight` returns early when `extendedSystems.waste` is absent and when `missed.length === 0 && spillSize === 0`.
+- `wasteNightLiabilityAccrualCents` throws on invalid inputs (negative `alreadyPostedCents`, non-safe-integer cap), which are engine-side programming guards rather than caller inputs.
+- `resetFoodBankIntake` prevents capacity laundering: it resets only `remainingUnits` and `dailyCapUnits`; `donations`/`donationStandingPoints` survive.
 
-## Support-cost evidence (separate from economic viability)
+## Economic result
 
-| Cost | Cents | Reachable caller |
-|---|---|---|
-| Waste inspection duty | 1_500..350_000 per kind | Night inspection |
-| Spill penalty | 500/unit, 50_000/Night | Night spill loop |
-| Spill cleanup | 45_000 | `contain_spill` |
-| Container return | 4_000 | `collect_waste` / `contain_spill` |
-| Dead-stock duty | 22_000 | Night inspection |
-| Disposal compounding | 1_500 growing to 30_000/Night | `advanceDisposalCompounding` |
-| Late disposal fine | 15_000 | `husbandry_task dispose` |
-| Hard disposal | 2_500 + book value | `dispose_expired_finished_good` |
-| Egg disposal | 2_500 | `dispose_contaminated_eggs` |
-| Pollution rider premium | 10% of cap | `activate_pollution_rider` |
+**Not verifiable.** No runtime probe was run. The 730-day artifact is a boundary contract (year-offset wheat), not an unsellable-output economic trace. From source, the cost structure is coherent and non-minting:
 
-These are all expense-side; none credits an income account. Whether the farm can afford them is an economic-viability question outside this gate - the evidence here is only that the costs are real, integer-cent and bounded.
+- disposal costs debit `losses`/`utilities`/`veterinary` and credit `cash` (or `accounts_payable` through `payOrAccrue`);
+- donation and neighbour gifts never credit cash (`DONATION_RECEIPT_LINE`; `refund` excluded);
+- a refused lot has `payableCents: 0` by construction;
+- `computeNav` includes the refused-lot haircut and donates-neutralised standing.
 
-## Gaps
+## Gate outcome
 
-**G-10a (Low) - repeatable charge without a once key.** `collect_waste` calls `chargeWasteDuty(..., 'container_return')` with no once key and no same-day guard; each call costs 4_000 and restamps the pickup. Recorded as F-08-07.
+**Partial** — repeatability and fail-safe guards hold; economic viability is unverified because runtime was not probed.
 
-**G-10b (Low) - unreachable duties.** Nine of the eleven `WASTE_DUTY_KINDS` can never be in the inspection's `missed` list (only `spill_cleanup` and `dead_stock` can). A collection miss costs nothing by itself. Recorded with F-08-04.
-
-**G-10c (Low) - undocumented always-on compounding.** `enableDisposalCompounding` is validated but never read, so the documented opt-in does not exist. Recorded as F-08-08.
-
-**G-10d (Info) - no harness fault found by source reading.** Every audited range guard throws a typed error (`ToolInputError`/`FarmBenchError`/`RangeError`) inside handlers that pre-check or that `classifyToolError` maps; no unhandled throw was found in the disposal/donation/insurance paths. This is not a runtime-probed claim, and a second-season run was not authorized.

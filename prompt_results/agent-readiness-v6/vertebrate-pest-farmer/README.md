@@ -1,63 +1,61 @@
-# Audit index — The vertebrate-pest farmer (agent-readiness v6 re-run)
+# The vertebrate-pest farmer — agentic readiness audit
 
-## Scope and persona
-
-One narrow strategy is audited: a wildlife-damage manager whose edge is exclusion — scout deer, geese, crows, voles and rabbits, install matched netting/exclusion/repellent/rodent controls, watch efficacy decay, and re-scout/re-install before stage-weighted damage compounds. Insect/disease control, fertility, irrigation, marketing, livestock and the farmer's home/succession life are out of scope except where a wildlife decision changes them.
-
-This is a **source-first, current-code audit**. All material claims below are derived from the current `src/farmbench` and the `lat.md/` design docs read in prompt section 1. No test command, full check chain, or live model provider was invoked. No fixed-seed public-dispatcher probe was run (the operator forbade tests and did not authorize a probe), so **runtime behavior was not re-probed**; no claim of runtime success is made.
-
-## Evidence run parameters
-
-| Parameter | Value used in this audit |
-|---|---|
-| Seed | None executed. `--seed 1` is the prompt's example only; no run/artifact was produced or consumed. |
-| Ruleset | `standard` (default system set; `createStandardSystems`, `CANONICAL_SYSTEM_ORDER`) as current source defines it. |
-| Opening scenario | Default `buildStartingState` opening (no wildlife seam at opening — `field.wildlife` is created only by the two public tool handlers). Source-derived. |
-| Horizon | 365 days / 4 phases / 1,460 ticks (`DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR`). Source-derived arithmetic only. |
-| Runtime probe | Skipped. No `bun test`, no dispatcher probe, no LLM. |
-
-## Evidence-class legend
-
-- **source-verified** — derived by reading current source or design docs in this session.
-- **committed-artifact** — a checked-in dated artifact (none was used as proof of current behavior).
-- **runtime-probed** — would require an executed fixed-seed dispatcher run (none performed).
-- **historical** — a prior report used only as a lead (frontend report and prompt "current implementation notes").
+Audit of `prompts/scenario-prompts/62-vertebrate-pest-farmer.md`, re-derived from current `src/` and `lat.md/` on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — the vertebrate exclusion loop is exposed, reachable, executed and effective in current source (`scout_wildlife` / `install_wildlife_control` / `get_wildlife_status` → ledger → field wildlife seam → `fieldPestQuality` → harvest quality → alerts → Night crop-damage complaints), but source-verified defects remain on the public contract and the status read. Runtime behaviour was **not re-probed**.
 
-- **Technical support:** the wildlife seam is exposed once (three `field_work` tools), provider-visible, phase-gated, dispatched through the standard validation/normalization/idempotency path, and backed by live engine mutation, observation, Night complaint settlement, ledger posting and invariant checks. Two defects prevent "fully functional": a paid scouting call activates hidden damage the agent cannot see (M-62-1), and the payback gate/recommendations fall back to hidden seeded pressure when the sighting is stale (W-62-2).
-- **Economic viability:** **Not verifiable** from a source-only audit, and source arithmetic does not establish persona profitability. The only default installation path requires a prior scouting call, and that call is what activates the damage the control is meant to suppress; no wildlife persona/counterfactual lane exists to show a protected field beating a never-scouted field. Generic reference profitability on seed 1/3 is not evidence for this persona.
+- **Technical support**: Partially functional — loop present and live; findings M-62-1, VP-62-1 … VP-62-7 open.
+- **Economic result**: not established. No fixed-seed 365-day dispatcher run was authorised or executed; the arithmetic in [07-profit.md](07-profit.md) is a source-derived sensitivity check only and makes no profitability claim.
+- **Resolved since the prior audit**: M-62-2 (treatment-decision fields and the control catalogue are published; stale status pressure is nulled through `freshWildlifeObservation`). Confirmed against current source, not re-reported.
 
-## Stage index
+## Run record
 
-| Stage | Document |
+| Item | Value |
 |---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) |
-| 2. Scouting | [02-scouting.md](02-scouting.md) |
-| 3. Controls | [03-controls.md](03-controls.md) |
-| 4. Installation | [04-installation.md](04-installation.md) |
-| 5. Efficacy | [05-efficacy.md](05-efficacy.md) |
-| 6. Alerts and standing | [06-alerts-and-standing.md](06-alerts-and-standing.md) |
-| 7. Profit | [07-profit.md](07-profit.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification | [verification.md](verification.md) |
+| Seed | not run — no fixed-seed dispatcher probe was executed |
+| Ruleset | `standard` (365-day horizon, 1,460 ticks; zones/grid disabled) |
+| Opening scenario | `buildStartingState` default: one 40-acre field `F-001` (two strip zones), fallow at day 1 / year 0 / morning; cash 10,000,000¢; lease + standard fleet |
+| Horizon | 365 days (`DAYS_PER_CROP_YEAR`), 4 phases/day (`PHASES_PER_DAY`) |
+| Persona assumption | an AI agent that scouts vertebrate pressure, installs matched exclusion / netting / repellent / rodent controls, watches decay and re-installs; no insect spraying, trading, or livestock |
+| Runtime probe | none — all findings marked not re-probed |
 
-## Findings by severity
+## Evidence classes
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 2 | M-62-1, W-62-2 |
-| Low | 2 | W-62-3, W-62-4 |
+- **source-verified** — read from current source during this pass; every finding and trace below.
+- **committed-artifact** — used only as historical leads (a prior report is dated evidence, never proof of current behaviour).
+- **runtime-probed** — none.
+- **historical** — prior audit IDs (M-62-*) used only to label the still-open item and confirm resolved items.
 
-Top findings:
-1. **M-62-1 (Medium)** — paid scouting activates seeded `wildlifePressure` damage with no control installed, and the hidden per-species pressure driving the loss is still not exposed (aggregate `fieldDamageFactor` is published, which only partly mitigates it).
-2. **W-62-2 (Medium)** — with a seam active but a stale sighting, `get_wildlife_status` recommendations and `install_wildlife_control`'s default payback gate silently use hidden seeded pressure, so the agent sees null pressure yet can be refused `BELOW_ECONOMIC_THRESHOLD`.
-3. **W-62-3 / W-62-4 (Low)** — `scout_wildlife` omits the standard owner-hour charge, and declared payback aliases are accepted by validation but silently ignored by the install handler.
+## Findings summary
 
-## Prior audit lineage
+| Id | Severity | Summary | Status |
+|---|---|---|---|
+| M-62-1 | Medium | A paid scouting observation activates seeded hidden `wildlifePressure` damage with no control installed; the per-species hidden pressure driving the loss is not exposed. | open (re-confirmed at current symbols) |
+| VP-62-1 | Medium | `install_wildlife_control` advertises `advisory_only` as the research override but boolean snake_case is not mirrored by `normalizeToolArgKeys`, so the provider-schema spelling is a no-op; `enforce_payback` is ignored and not echoed. | new |
+| VP-62-2 | Medium | `get_wildlife_status` computes control recommendations from hidden `wildlifePressure` whenever the field has a wildlife seam and no fresh sighting, contradicting its own stale-null contract and leaking hidden seeded truth. | new |
+| VP-62-3 | Medium | The enforced payback gate and published net-benefit numbers use a flat provisional `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` (100,000¢) rather than the crop's value, so the gate is independent of what the field produces. | new |
+| VP-62-4 | Low | `scout_wildlife` charges the standard scouting fee but no owner hours and ignores the advertised `noise_multiplier` (hard-coded 1). | new |
+| VP-62-5 | Low | `install_wildlife_control` returns `controlId` as the record id (`WC-###`), overriding the requested profile id; the status tool uses the opposite vocabulary. | new |
+| VP-62-6 | Low | Wildlife record ids use `uniquePrefixedId` over live, prunable records (no high-water mark), so ids can be reissued; `assertCropAnimalCareState` does not check uniqueness. | new |
+| VP-62-7 | Low | `MAX_WILDLIFE_CONTROLS_PER_FIELD` (4) is unreachable as a guard: only four profiles exist and duplicate types are refused before the cap check. | new |
 
-No earlier report exists in this target folder. The prompt's "Current implementation notes (post-remediation)" are treated as **historical leads** only and were re-derived from current source; see the "Resolved since prior audit" section in [findings-and-fixes.md](findings-and-fixes.md). The frontend review at `frontend_reports/62-vertebrate-pest-farmer/report.md` is likewise a **historical** lead.
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — status, observation and discovery reads
+- [02-scouting.md](02-scouting.md) — `scout_wildlife`
+- [03-controls.md](03-controls.md) — catalogue, targets, cost, efficacy, thresholds
+- [04-installation.md](04-installation.md) — `install_wildlife_control`
+- [05-efficacy.md](05-efficacy.md) — decay, suppression, damage through quality and harvest
+- [06-alerts-and-standing.md](06-alerts-and-standing.md) — alerts, complaints, standing
+- [07-profit.md](07-profit.md) — protected vs unprotected economics (source arithmetic only)
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [verification.md](verification.md) — anchor resolution and method notes
+
+## Method
+
+- All claims below are `source-verified` unless explicitly labelled otherwise.
+- Static checks run: symbol presence/export/occurrence across `src/farmbench`, provider schema inspection through `providerVisibleTools`/`exportToolSchemas`, `normalizeToolArgKeys` alias behaviour, caller search for every wildlife helper, and registry availability/phase inspection.
+- No `bun test`, no full check chain, no live model provider, and no dispatcher probe were run.
+- Source-derived arithmetic is labelled as such and proves only arithmetic bounds, never dispatcher success.

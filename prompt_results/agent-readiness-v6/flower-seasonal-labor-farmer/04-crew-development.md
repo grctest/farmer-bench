@@ -1,38 +1,50 @@
-# Stage 4 — Crew development (`train_worker`, certification, `coach_worker`, `promote_worker`, `get_worker_performance`)
+# Stage 4 — Crew development
 
-**Configuration for every row below:** seed `1` (recorded, not executed) · ruleset `realism_v1` · opening `standard`/`CANONICAL_OPENING_ID` (no employed hands; hire first) · active domains `farm, machinery, storage` · horizon 365 days / 1,460 ticks · runtime **not re-probed**.
+Audit record: seed `1` (not executed) · ruleset `realism_v1` · opening `standard` · active
+domains `farm`, `machinery`, `storage` · horizon 365 d × 4 phases · evidence class
+**source-verified** only · runtime: not re-probed.
 
-## Stage verdict: Partially functional
-
-Training, certification, coaching, promotion and performance reads are all live, bounded, priced and persisted. Morale/resignation risk and performance are genuine Night seams. The persona-critical failure is FSL-01: none of the gained skill, rolling quality or fatigue reaches **flower-cut** grade or value at settlement, because `applyFlowerHarvestCompletion` does not apply `workerSkillFactor` (grain harvest does) and `postFlowerCutLabour` does not apply the onboarding hours factor. Certification does change *eligibility* via the `flower_cutter` specialty gate, so the crew is not purely a roster — but the advertised quality/speed edge is dead at the cut.
+Stage verdict: **partially functional**. Training, coaching, warning, promotion, performance
+scoring and morale all persist and have real effects — but on a flower cut, none of them
+changes speed, quality or cost (SL-07); the only live effect is on qualification (skill floor)
+and resignation (morale).
 
 ## Evidence matrix
 
-| Check | Public tool / schema | Registration & availability | Handler → engine mutation | Night caller | Observation / alert | Exact source symbol | Evidence class | Gate |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Skill training | `train_worker(workerId, certification?)` — generated schema via common keys | `laborTrainingToolEntries` order 95, M/A/E | `trainWorker` +0.1 skill (cap 2.0); 12,500c `professional_fees`/`cash` posting; unknown certification rejected | Night performance pass scores finished tasks | result `skill`, `costCents` | `tools/registry/labor-training.ts#laborTrainingToolEntries:22-164`; `engine/labour-management.ts#TRAINING_COST_CENTS:114`, `#TRAINING_SKILL_GAIN:117`, `#MAX_WORKER_SKILL:120` | source-verified | Pass |
-| Paid certification exam | `manage_workforce(action='certify', certification)`; `train_worker(certification)` | `workforceToolEntries` 98.1; training entry | `attemptCertification` charges a seeded 6,000c exam, pass grants cert + skill, fail commits fee + retry cooldown and must be invoked alone | — | result `examPassed`, `costCents`, `certifications` | `engine/workforce.ts#attemptCertification`, `#CERT_EXAM_IDS:1180-1187`; `tools/registry/labor-training.ts:64-113` | source-verified | Pass |
-| Coaching / warning | `coach_worker(workerId)`, `warn_worker(workerId)` | `laborPerformanceToolEntries` 49.51/49.52, M/A/E | `coachWorker`/`warnWorker` move bounded rolling score; requires finished task for coaching | `advanceWorkerPerformanceNight` scores verified/done/failed/refused once | `get_worker_performance` score band | `tools/registry/labor-performance.ts:19-65`; `engine/worker-performance.ts#performanceScore:53`, `#advanceWorkerPerformanceNight:270` | source-verified | Pass |
-| Promotion / foreman | `promote_worker(workerId)`, `set_autonomy_policy` | labor.ts order ~47.x; performance 49.53 | role→foreman, review threshold 0..1 and `autoVerify` | `advanceDelegationNight` consults review threshold for critical unreviewed work | `canSupervise`, enabling `assign_report` | `tools/registry/labor.ts#promote_worker:760-812`; `tools/registry/labor-performance.ts:67-107`; `engine/worker-performance.ts#setAutonomyPolicy` | source-verified | Pass |
-| Performance / morale live effect | `get_worker_performance` | 49.54, `'*'` | `workerPerformanceReport`, `delegationQuality`, `failedReviewWithholdingCents` | `moraleBand` steps at 70/45/20; `resignationRisk = fatigue/100 + 0.25 if pay late` | performance band, `delegationQualityPct`, withheld pay | `engine/worker-performance.ts#performanceScore:53`; `engine/crew-morale.ts#moraleBand:6`, `#resignationRisk:13` | source-verified | Pass |
-| Skill reaches flower cut value | no tool; engine hook | `workerSkillFactor` exported and re-exported by workforce registry | **not consumed** by `applyFlowerHarvestCompletion`; only by grain `applyHarvestCompletion` | — | no flower-cut quality delta disclosed | `engine/workforce.ts#workerSkillFactor:1190-1209`; `engine/crop-completion-harvest.ts:1379`; `engine/crop-completion.ts#applyFlowerHarvestCompletion:1447-1457,1581-1590` | source-verified | **Fail (FSL-01)** |
+| Tool / symbol | Registration & predicate | Mutation | Effect on the flower cut | Evidence |
+|---|---|---|---|---|
+| `train_worker` | `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries` (order 95, `M/A/E`) | `labour-management.ts#trainWorker`: `skill = min(2, skill + 0.1)`, `training.daysCompleted+1`; posts `TRAINING_COST_CENTS = 12_500` | skill is only used for `skill >= 0.5` floor / `machine_operator` minSkill; **not** cut hours, quality or pay | source-verified |
+| `coach_worker` / `warn_worker` | `labor-performance.ts#laborPerformanceToolEntries` (49.51/49.52) | `worker-performance.ts#coachWorker`/`#warnWorker` move `performanceScore` ±0.05/0.1 (bounded, employed worker only) | `performanceScore` consumed by `workerSkillFactor`; not called by the flower cut | source-verified |
+| `promote_worker` | `labor.ts#laborToolEntries` (47.1) | `role = 'foreman'`; foremen are **barred** from `foremanCanAssignOrder` harvest operations | reduces cut eligibility | source-verified |
+| `get_worker_performance` | `labor-performance.ts` (49.54) | read-only report (`performanceScore`, tier, delegation quality, incident/rework counts) | none | source-verified |
+| `performanceScore` | `worker-performance.ts:53` | neutral `0.85`; EWMA 0.2 over verified/done/failed/refused tasks | only via `workerSkillFactor` | source-verified |
+| `advanceWorkerPerformanceNight` | `worker-performance.ts:270`, called `labor-system.ts:562` | folds each terminal task once (`lastScoredTaskId`) and pending haul reviews into the seam | none for cut settlement | source-verified |
+| `moraleBand` / `resignationRisk` | `crew-morale.ts` | bands at 70/45/20; `resignationRisk = fatigue/100 (+0.25 late pay)`; morale drives `QUIT_MORALE_FLOOR` quit roll at Night (`labor-system.ts:917+`) | live: a quit removes the cutter | source-verified |
+| `workerSkillFactor` | `workforce.ts:1342` | `(0.9 + performance×0.1 + skillBonus) × (1 − fatigueDebit)` | applied at `crop-completion-harvest.ts:1464` (non-flower harvest) and milking; **never** in `applyFlowerHarvestCompletion` | source-verified |
 
-## Full trace
+## SL-07 — skill, training and performance do not reach the flower cut
 
-**Exposed.** Four tool entries cover train, certify (via `manage_workforce`), coach/warn/autonomy and the performance read; each is a single registry entry with handler keys in the generated fallback surface. `workerSkillFactor` is an engine helper re-exported by `tools/registry/workforce.ts:30`, not a separate advertised capability.
+`applyFlowerHarvestCompletion` (`src/farmbench/engine/crop-completion.ts:1385`) computes
 
-**Reachable.** Training needs an employed, non-skill-capped worker and cash; certification needs a worker and a bounded seed; coaching needs a finished task; promotion needs an employed hand. All are reachable after `hire_worker`, which the opening `crewHint` names.
+- value per bunch: `crop.base_price × quality.valueFactor × flowerCutHoursValueFactor(bookedHours)`
+  where `bookedHours` is `postFlowerCutLabour.posting.hours` (= `flowerCutHoursForAcres`, fixed
+  by acreage, independent of skill);
+- grade: `harvestQualityOverlay` over the *stand*, never the operator;
+- pay: `hours × hourlyWageCents` via `updateWorkerDay`.
 
-**Executed.** `trainWorker` mutates the worker record and posts a balanced ledger entry (`labor-training.ts:115-160`). `attemptCertification` uses the run seed and a dedicated `labour.cert` stream, committing the fee on failure (`engine/workforce.ts`). `coachWorker`/`warnWorker` write worker-seam scores (`engine/worker-performance.ts`). `promote_worker` rewrites the worker role (`:789-803`). `advanceWorkerPerformanceNight` folds verified/done/failed/refused tasks into the persisted seam; `advanceDelegationNight` preserves that result when standing duties also advance (`engine/labor-system.ts#createLaborSystem:530`, `engine/delegation.ts`).
+Consequences (source-derived): a 0.95-skill, 20-day-trained, coached cutter and a fresh 0.5
+cutter with the same wage and acres produce the same cut hours, same lot quantity, same grade
+and same pay. `onboardingHoursFactorForWorker` does not enter `postFlowerCutLabour` either —
+it only scales the scheduler's phase crew hours (1/1.25), not the cut's settlement hours.
 
-**Effective.** Skill and performance are real state and change grain harvest value through `workerSkillFactor(state, order.operatorId)` (`engine/crop-completion-harvest.ts:1379`) and milking skill readouts (`tools/livestock/registry-livestock.ts:1747`). For flowers, `applyFlowerHarvestCompletion` calls `harvestQualityOverlay` with stand health only (`:1447-1457`) and computes `valueCentsPerUnit = crop.base_price × quality.valueFactor × flowerCutHoursValueFactor` (`:1585-1590`) — no operator skill, performance or fatigue term. `postFlowerCutLabour` likewise uses `flowerCutHoursForAcres(cropId, acres)` with no `onboardingHoursFactorForWorker` (`engine/labor.ts#flowerCutHoursForAcres:201-205`, `#postFlowerCutLabour:296`). A ramped, coached, tired cutter thus cuts at the same hours and the same grade as a veteran — the exact opposite of the persona's edge (FSL-01).
+Morale *is* live: `resignationRisk` and `QUIT_MORALE_FLOOR` at Night can remove a hand, and
+`set_worker_schedule` (`timeOffDays`) makes the hand unavailable. Those are availability
+effects, not cutting-quality effects.
 
-**Observable and recoverable.** `get_worker_performance` publishes score, delegation quality, review threshold, withheld pay and `verify_task` hint; `get_hire_market`/`hire_worker` disclose ramp days. Rejections are specific (`SKILL_CAPPED`, `INSUFFICIENT_FUNDS`, `UNKNOWN_PRODUCT`, `FOREMAN_NOT_AUTHORISED`) with enabling tools.
+## Verdict
 
-**Settled and durable.** Training/certification fees post once through `postLedgerEntry` and the cash balance is recomputed from the ledger (`labor-training.ts:120-151`). Worker seams are invariant-checked. No money is minted by coaching/promotion.
-
-**Repeatable and economical.** Training is capped at 2.0 skill and bounded per worker; coaching/warnings are bounded. A second training cycle works. Economic payoff for the persona is **not** demonstrated because the flower cut does not consume the gained skill (FSL-01) and no season was run.
-
-## Findings at this stage
-
-- **FSL-01 [High]** — flower-cut hours and grade ignore ramp/skill/performance; exact fix and positive/negative regressions in `findings-and-fixes.md#FSL-01`.
+- Exposed/Reachable/Executed: pass — tools mutate real seams; the EWMA scoring runs at Night.
+- Effective: **fail for the persona's edge** — "crew development changes cutting quality or
+  speed" is not true for flowers (SL-07). Morale has a live (quit) effect.
+- Repeatability: the performance loop works per worker across weeks.
+- Runtime: **not re-probed**.

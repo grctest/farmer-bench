@@ -1,48 +1,42 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-Prompt `07-swine` | Evidence: **source-verified** | No runtime probe.
+**Verdict: Pass (source-verified).** Every triggerable swine omission mutates persisted `HerdState`
+(health, condition, care ages, ration stamp, manure, disease, mortality debt, or liability) rather
+than only returning a notice.
 
 ## Trace tuple
 
-- **Public tool/action**: `manage_livestock action=feed|water|breed|treat|microclimate|...`;
-  `husbandry_task`; `buy_livestock`; `send_to_processing`; `cull_livestock`.
-- **Schema**: `buy_livestock`'s explicit TypeBox schema; the other entries are open records
-  validated by the dispatcher's closed-domain schema (`runner/tool-validation.ts#validateToolArgs`).
-- **Availability**: livestock domain present (`hasDomain(state,'livestock')`).
-- **Handler**: `registry-livestock.ts#manageLivestock` and the layered handlers listed in gate 1.
-- **Engine mutation**: the first persisted mutation of each trigger:
-  - feed -> inventory lot debit, `HerdState.feedReserveKg`/`feedReserveValueCents`,
-    `feedLot.components`, `feedQuality`, optional `bunkCmPerHead`, `lastRationChange*` on an
-    abrupt switch, and a `care.lastFed*` stamp (`registry-livestock.ts#feedLivestock`,
-    `care.ts#recordCareTask`).
-  - water -> `waterReserveL` up to one current-day need, `waterQuality`, `care.lastWaterCheck*`
-    (`registry-livestock.ts#waterLivestock`).
-  - breed -> `breeding {status:'bred', daysBred:0, species:'sow'}` plus a forecast-only
-    `parturition` row (`registry-livestock-husbandry.ts#breedLivestock`).
-  - treat -> `treatments[]`, `treatmentPrecision[]`, optional per-animal withdrawal stamps
-    (`#treatLivestock`).
-  - microclimate -> `creepZoneWarmed`/`brooderTempC`/`predatorProofed`/`ventilationAirflowHours`
-    with a 2,000-5,000 c fee (`#microclimateLivestock`).
-  - Night -> `disease`, `breeding.daysBred`, `head`, `healthPct`, `conditionScore`,
-    `tickMortalityDebt`, `manureKg`, movements, ledger (`livestock-tick.ts#advanceHerdForTick`,
-    `livestock-tick-helpers.ts#settleMortality`).
-- **Scheduler/Night caller**: livestock tick (all phases; Night branch), then finance Night for
-  manure storage and disposal.
-- **Persisted state**: all of the above on `HerdState`; cash and inventory through the ledger.
-- **Observation**: `get_herd_status`, observation alerts, sale-gate codes.
-- **Recovery action**: the mirror action (feed/water, creep warmth, treat/vet, clean, cull).
-- **Buyer/disposal gate**: `livestockSaleGate`, `processorDeliveryAcceptance`.
-- **Ledger/NAV settlement**: `postLedgerEntry`; `computeNav` values the herd at `valueCents`.
+| Element | Swine truth |
+|---|---|
+| Public tool/action | `manage_livestock` (feed/water/microclimate/shelter/remove_manure/clean_incident/pen_cleaning), `husbandry_task`, `buy_livestock`, `quarantine_herd`, `apply_manure`, `cull_livestock`, `process_livestock`, `send_to_processing` |
+| Handler | `feedLivestock`, `waterLivestock`, `microclimateLivestock`, `removeManureLivestock`, `cleanIncidentLivestock`, `husbandryTask`, `buyLivestock`, `quarantineHerd` |
+| Engine mutation | `recordCareTask` writes `HerdState.care.{lastFed,lastWaterCheck,lastBedding}` + `recentTasks`; `feedLivestock` writes `feedLot.{components,bunkCmPerHead,lastRationChange*}`, `feedReserveKg`, `healthPct` (hazard), `feedQuality`; `waterLivestock` writes `waterReserveL`/`waterQuality`; `microclimateLivestock` writes `creepZoneWarmed`; `quarantineHerd` writes `quarantineUntilDay`; `apply_manure` debits `herd.manureKg` and records a violation |
+| Scheduler / Night caller | `advanceHerdForTick` (health, condition, mortality, disease, gestation, manure); `advanceHerdIncidentsNight` |
+| Persisted state | `HerdState.healthPct`, `conditionScore`, `tickMortalityDebt`, `tickConditionOffset`, `care.*`, `feedLot.*`, `manureKg`, `disease`, `quarantineUntilDay`, `treatments`, `breeding` |
+| Observation / alert | `careStatus` reasons (`feed`, `water`, `bedding`, `pen_cleaning_due`, `vet`, `feed_reserve_empty`), `HERD_INFECTION`, `WATER_AVAILABILITY_LOW`, `FEED_HAZARD_LOT`, `HUSBANDRY_DISCIPLINE` notice |
+| Recovery | `manage_livestock action:feed/water/treat`, `husbandry_task`, `microclimate` |
+| Buyer / disposal | `livestockSaleGate` reads persisted `disease`/`quarantineUntilDay`/`treatments` immediately |
+| Ledger / NAV | feed purchase debit, care chore hours (labour), mortality write-off via `settleMortality` → `livestockWriteOffEntries` |
+| Source symbol & evidence | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `.../livestock-tick-helpers.ts#settleMortality`, `src/farmbench/engine/care.ts#recordCareTask`; **source-verified** |
 
-## Gate verdict
+## Required proof
 
-**PASS.** Every trigger tested in this audit lands on persisted state before any readout:
-a feed writes reserve + ration stamp, a water fill writes reserve + quality, a breed writes the
-breeding clock, a farrow writes head + `lastFarrowing` + colostrum, a disease hit writes
-`disease/quarantine`, and a mortality settlement writes head, debt and a death movement.
-
-Caveats (source-verified):
-- `manage_livestock action=water waterAction=treat` posts its ledger cost but writes no water
-  quality change, so its immediate effect is cash only (SW-04).
-- The swine manure handling wage is posted only when pre-tick cash covers it; otherwise nothing
-  is persisted - no payable, no notice (SW-09).
+- **First material effect is persisted:**
+  - Not feeding on schedule → `lastFedDays > 1` → `careStatus.healthPenaltyPerDay` rises and
+    `healthPct` drops in the Night tick; `feedReserveKg` drains to 0 → `feedSufficiency`/
+    `waterSufficiency` 0 → `dailyMortality` rises.
+  - Wrong/incomplete ration → `feedLot.components` persisted; `evaluateRation` returns
+    `complete:false`; `herdDiscipline` multiplies `gainMultiplier` (0.45 missing, 0.7 substitute)
+    and `yieldMultiplier` (0.6/0.85); abrupt switch stamps
+    `feedLot.lastRationChange{YearIndex,Day}` for a 7-day `rationSwitchPenalty`.
+  - Overcrowding (`head > 0.85 × 100`) → `overstock` in `adjustedHealthPct`, `diseaseDensityMortality`
+    and `overstock` mortality term.
+  - Overstock at buy → `HOUSING_CAP_EXCEEDED` before any state or ledger mutation.
+  - Bad feed lot (mould/assay) → `assessFeedHazard` health penalty and `valueFactor` applied to
+    `feedReserveValueCents`.
+  - Farrowing creep not warmed → `assessCreepZone` → `headLost` (`ceil(piglets × 0.25)`) and +1
+    health penalty persisted in the same tick.
+  - Treatment → `treatments` record with `withdrawalTicks`; sale blocked immediately.
+  - Fire/spill risk → `registerHerdIncident` persists `incident` and `advanceHerdIncidentsNight`
+    applies health/condition/feed debits.
+- **No phantom state:** helper-only `advanceReproduction` is not used as a mutation (advisory).

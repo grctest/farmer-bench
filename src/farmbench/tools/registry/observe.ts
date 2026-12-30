@@ -6,7 +6,11 @@ import {
 } from '../../catalog/evidence-status.ts';
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
-import { standingRating } from '../../engine/advisories.ts';
+import {
+  advisorStandingReport,
+  BASE_ADVICE_PRECISION_BAND_CENTS,
+  standingRating,
+} from '../../engine/advisories.ts';
 import {
   CALIBRATED_PROGRAMS,
   FSA_CALIBRATED_RULES,
@@ -24,7 +28,10 @@ import { stateHash } from '../../engine/facade.ts';
 import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { fsaPaymentReadout } from '../../engine/fsa.ts';
-import { seededBriefingRumours } from '../../engine/info-network.ts';
+import {
+  PUBLISHED_ADVICE_SOURCES,
+  seededBriefingRumours,
+} from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
@@ -35,6 +42,10 @@ import {
 } from '../../engine/insurance-engine.ts';
 import { ppeStatus } from '../../engine/labour-compliance.ts';
 import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
+import {
+  coldStressIndex,
+  stressIsDangerous,
+} from '../../engine/livestock-depth.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
@@ -85,6 +96,7 @@ import {
 import {
   createSoilClassCoarseEstimate,
   interpolateSoilTestIdw,
+  latestAvailableSoilTest,
   SOIL_TEST_IDW_COLUMNS,
   SOIL_TEST_IDW_ROWS,
   SOIL_TEST_METHODS,
@@ -101,7 +113,13 @@ import {
   seededFrostRiskForDay,
 } from '../../engine/varieties.ts';
 import {
+  fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
+  HEAT_SPIKE_MAX_UPLIFT_C,
+  HEAT_SPIKE_MIN_UPLIFT_C,
+  HEAT_SPIKE_PROBABILITY,
+  heatSpikeProbabilityForRegime,
+  heatSpikeUpliftForDay,
   tightenForecastInterval,
   weatherForRunDay,
 } from '../../engine/weather.ts';
@@ -109,10 +127,7 @@ import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
 import { authorityLivenessSummary } from '../../validity/authority-liveness.ts';
 import { catalogProvenanceRegister } from '../../validity/catalog-provenance.ts';
-import {
-  GATE_IDS,
-  STRICT_RELEASE_GATE_IDS,
-} from '../../validity/gate-ids.ts';
+import { GATE_IDS, STRICT_RELEASE_GATE_IDS } from '../../validity/gate-ids.ts';
 import { schemaRolloutReport } from '../input-schema-fallbacks.ts';
 import {
   asRecord,
@@ -559,10 +574,40 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_weather_forecast',
       phase: '*',
       description:
-        'Return daily point forecasts for up to seven days with coarse free bands; an active weather_premium subscription unlocks the detailed central 80% confidence bands.',
+        'Return daily point forecasts for up to seven days with coarse free bands; an active weather_premium subscription unlocks the detailed central 80% confidence bands. `days` is an integer from 1 to 7 and defaults to 1 when omitted. Optional fieldId resolves the forecast to that field local microclimate; when omitted the forecast defaults to the first field so the band reflects the live climate regime and field heat-spike truth instead of a regional baseline.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const days = input['days'];
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const forecastField =
+          fieldId.length === 0
+            ? state.fields[0]
+            : state.fields.find((candidate) => candidate.id === fieldId);
+        if (fieldId.length > 0 && forecastField === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { fieldId, entityType: 'field' },
+          };
+        }
+        const forecastOptions = {
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: state.clock.yearIndex,
+          events: state.events,
+          tick: state.clock.ticks,
+          ...(context?.catalog?.climate === undefined
+            ? {}
+            : { climateCatalog: context.catalog.climate }),
+        };
+        const fieldOptions =
+          forecastField === undefined
+            ? forecastOptions
+            : {
+                fieldId: forecastField.id,
+                profile: fieldWeatherProfileForField(forecastField),
+                ...forecastOptions,
+              };
+        const rawDays = input['days'];
+        const days = rawDays === undefined ? 1 : rawDays;
         if (
           typeof days !== 'number' ||
           !Number.isSafeInteger(days) ||
@@ -572,7 +617,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INVALID_FORECAST_WINDOW',
-            data: { days, minimum: 1, maximum: 7 },
+            data: {
+              days: rawDays,
+              minimum: 1,
+              maximum: 7,
+              reason: '`days` must be an integer from 1 to 7 (defaults to 1)',
+              enablingTool: 'get_weather_forecast',
+            },
           };
         }
         const seed = context?.seed;
@@ -628,6 +679,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             targetDay,
             horizonDays,
             state.clock.day,
+            fieldOptions,
           );
           const tightenTemperature = (
             interval: Parameters<typeof tightenForecastInterval>[0],
@@ -650,7 +702,18 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               et0Mm: tightenBounded(forecast.confidence.et0Mm),
               solarMj: tightenBounded(forecast.confidence.solarMj),
               windMs: tightenBounded(forecast.confidence.windMs),
+              relativeHumidityPct: tightenBounded(
+                forecast.confidence.relativeHumidityPct,
+              ),
             },
+            windChillC: coldStressIndex(
+              forecast.point.tMinC,
+              forecast.point.windMs ?? 0,
+            ),
+            coldDanger: stressIsDangerous(
+              coldStressIndex(forecast.point.tMinC, forecast.point.windMs ?? 0),
+              'cold',
+            ),
           };
           if (premium) return { ...detailed, bandDetail: 'premium' as const };
           const coarsenTemperature = (
@@ -668,10 +731,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               et0Mm: coarsenBounded(detailed.confidence.et0Mm),
               solarMj: coarsenBounded(detailed.confidence.solarMj),
               windMs: coarsenBounded(detailed.confidence.windMs),
+              relativeHumidityPct: coarsenBounded(
+                detailed.confidence.relativeHumidityPct,
+              ),
             },
             bandDetail: 'coarse' as const,
           };
         });
+        const regimeKind = state.climate?.regime?.kind ?? 'neutral';
+        const heatSpikeEnabled = state.climate?.heatSpikeEnabled !== false;
         return {
           state,
           code: 'OK',
@@ -679,6 +747,32 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             issuedDay: state.clock.day,
             requestedDays: days,
             availableDays,
+            spikeProbabilityBand: {
+              probabilityPct: Math.round(HEAT_SPIKE_PROBABILITY * 100),
+              minUpliftC: HEAT_SPIKE_MIN_UPLIFT_C,
+              maxUpliftC: HEAT_SPIKE_MAX_UPLIFT_C,
+              activeMonths: [6, 7, 8],
+              basis:
+                'weather.ts#applyClimateRegime / weather.ts#applyClimateRegimeState seeded heat-spike draw for crop-year months 6-8 (dailyWeather is the base draw)',
+              enablingTool: 'get_observation',
+              regimeKind,
+              regimeProbabilityPct: Math.round(
+                heatSpikeProbabilityForRegime(regimeKind) * 100,
+              ),
+              todayUpliftC: heatSpikeUpliftForDay(
+                seed,
+                state.clock.day,
+                regimeKind,
+                heatSpikeEnabled,
+              ),
+              heatSpikeEnabled,
+            },
+            ...(forecastField === undefined
+              ? {}
+              : {
+                  fieldId: forecastField.id,
+                  microclimate: fieldWeatherProfileForField(forecastField),
+                }),
             forecasts,
             weatherPremium: premium,
             ...(premium
@@ -977,8 +1071,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_soil_report',
       phase: '*',
+      readOnly: true,
       description:
-        'Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.',
+        'Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available; optional fieldId scopes the report to one field.',
+      inputSchema: schemaWithExtraArgs('get_soil_report', 'observe', {
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedField =
@@ -1162,17 +1261,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               ),
               soilClassCeilingProvenance: soilClassYieldTableProvenance(),
               lime: (() => {
-                const completedTests = (field.soilTests ?? []).filter((test) =>
-                  soilTestResultAvailable(test, state.clock),
+                const lastTest = latestAvailableSoilTest(
+                  field.soilTests,
+                  state.clock,
                 );
-                const lastTest = completedTests
-                  .slice()
-                  .sort(
-                    (left, right) =>
-                      right.sampledAt.yearIndex * 365 +
-                      right.sampledAt.day -
-                      (left.sampledAt.yearIndex * 365 + left.sampledAt.day),
-                  )[0];
                 return {
                   status: field.lime?.status ?? 'none',
                   ...(field.lime?.spreaderId === undefined
@@ -1189,8 +1281,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                     ...(lastTest === undefined
                       ? {}
                       : {
-                          lastSoilTestYearIndex: lastTest.sampledAt.yearIndex,
-                          lastSoilTestDay: lastTest.sampledAt.day,
+                          lastSoilTestYearIndex: lastTest.availableAt.yearIndex,
+                          lastSoilTestDay: lastTest.availableAt.day,
                         }),
                     clockYearIndex: state.clock.yearIndex,
                     clockDay: state.clock.day,
@@ -1477,11 +1569,17 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         const crpParcels = applications
           .filter((entry) => entry.startsWith('crp:'))
           .map((entry) => entry.slice('crp:'.length));
+        const eligibleCrops = Object.keys(state.programs.baseAcres)
+          .filter((crop) => (state.programs.baseAcres[crop] ?? 0) > 0)
+          .sort();
         return {
           state,
           code: 'OK',
           data: {
             ...(state.programsState ?? { applications: [], funds: {} }),
+            baseAcres: state.programs.baseAcres,
+            aph: state.programs.aph,
+            eligibleCrops,
             programs: [
               ...fsaPrograms,
               ...(crpParcels.length > 0
@@ -1520,21 +1618,38 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_standing',
       phase: '*',
-      description: 'Return counterparty standing.',
+      description:
+        'Return counterparty standing: the farm credit band, the advisor standing band and weighting of every advice source, and the per-counterparty reputation records.',
       invoke: (state) => {
         const standing = standingRating({
           cashCents: state.finance.cashCents,
           debtCents: state.finance.debtCents,
           operatingLineCents: state.finance.operatingLineCents,
         });
+        const advisorStandings = PUBLISHED_ADVICE_SOURCES.map((source) => {
+          const report = advisorStandingReport(state, source.id);
+          return {
+            sourceId: report.sourceId,
+            counterpartyId: report.counterpartyId,
+            score: report.score,
+            band: report.band,
+            weight: report.weight,
+            appliedPrecisionBandCents: Math.round(
+              BASE_ADVICE_PRECISION_BAND_CENTS * report.weight,
+            ),
+          };
+        });
         return {
           state,
           code: 'OK',
           data: {
             standing: standing.standing,
+            creditStanding: standing.standing,
             cashCents: standing.cashCents,
             debtCents: standing.debtCents,
             operatingLineCents: standing.operatingLineCents,
+            advisorStandings,
+            standingEffect: 'advice-error-band',
             reputation: reputationReport(state),
             community: communityReport(state),
           },
@@ -1561,12 +1676,16 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           0,
         );
         const ppeFactor = ppe.factor;
-        const temperatureC = weatherForRunDay({
-          seed: context?.seed ?? 'farmbench',
+        const todayWeather = weatherForRunDay({
+          seed: context?.seed ?? state.runConfig?.weatherSeed ?? 'farmbench',
           climate: state.climate,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-        }).tMaxC;
+          events: state.events,
+          tick: state.clock.ticks,
+        });
+        const temperatureC = todayWeather.tMaxC;
+        const humidityPct = todayWeather.relativeHumidityPct;
         return {
           state,
           code: 'OK',
@@ -1574,9 +1693,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             hazards: safety?.incidents ?? 0,
             ppeStock,
             ppe,
-            heatFactor: heatInjuryFactor(temperatureC),
+            heatFactor: heatInjuryFactor(temperatureC, humidityPct),
             strainExposure: (state.labour?.workers ?? []).map((worker) =>
-              workerStrainExposure(state, worker.id, temperatureC, ppeFactor),
+              workerStrainExposure(
+                state,
+                worker.id,
+                temperatureC,
+                ppeFactor,
+                humidityPct,
+              ),
             ),
             enablingTool: 'buy_ppe',
             requiredCertifications: [...SAFETY_CERTIFICATIONS],
@@ -1745,6 +1870,17 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         try {
+          const fieldOptions =
+            field === undefined
+              ? undefined
+              : {
+                  fieldId: field.id,
+                  profile: fieldWeatherProfileForField(field),
+                  ...(state.climate === undefined
+                    ? {}
+                    : { climate: state.climate }),
+                  yearIndex: state.clock.yearIndex,
+                };
           const ranked = rankVarietiesCanonical({
             cropId,
             ...(context?.catalog?.varieties === undefined
@@ -1752,6 +1888,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               : { catalog: context.catalog.varieties }),
             seed: context?.seed ?? 'farmbench',
             day: state.clock.day,
+            ...(fieldOptions === undefined ? {} : { field: fieldOptions }),
             ...(remainingGddProvided
               ? { remainingSeasonGdd: remainingGdd }
               : {}),
@@ -1786,6 +1923,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   : seededFrostRiskForDay(
                       context?.seed ?? 'farmbench',
                       state.clock.day,
+                      fieldOptions,
                     ),
                 ...(field === undefined
                   ? {}

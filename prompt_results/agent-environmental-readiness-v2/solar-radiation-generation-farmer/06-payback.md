@@ -1,34 +1,91 @@
-# Stage 6 — Payback
+# Payback
 
-Question: does energy capital genuinely pay back over a season?
+## Does `energyPaybackYears` reflect real economics?
+
+Partly. Before any settlement, `energyPaybackYears` returns the published
+catalog advisory:
+
+```text
+solar: 900,000c capital / 120,000c annual revenue = 7.5 years
+wind:  1,400,000c / 160,000c = 8.75 years
+```
+
+After a site has settled, the function switches to the metered path: it reads
+`site.lastSettledKwhGenerated`, scales by the current condition factor,
+applies the 50% export split, the 8c tariffs and the contracted floor, and
+divides `site.capitalCents` by the resulting annual revenue. This is real
+metered payback, not a flat constant.
+
+The seed-1 probe showed the change:
+
+| Moment | `energyEconomics.solar.paybackYears` |
+|---|---:|
+| Before settlement (and `get_observation.energyQuotes`) | 7.5 |
+| After day-365 settlement | 6.43 |
+
+## One-season reality
+
+The capital basis is $9,000 per acre. The best probe (seed 1, drought regime)
+generated $1,399.76 of cash in the 365-day season, or 15.6% of capital. The
+worst seed tested (seed 5, cool) generated $994.64, or 11.1%. Even at the
+published $1,200/acre contract, one season recovers only 13.3% of capital.
+
+`energyNavDeltaCentsPerAcre('solar')` prices resale at 60% of capital and a
+10% decommission liability against the published annual revenue:
+`540,000 + 120,000 − 900,000 − 90,000 = −330,000c` per acre. The runtime NAV
+probe on 1 acre measured:
+
+- opening NAV $221,377.00;
+- immediately after conversion −$4,500;
+- after settlement and export +$1,399.76;
+- net terminal NAV effect ≈ −$3,100 for the season (before unrelated lease
+  proration).
+
+So the capital does **not** genuinely pay back over a 365-day season. It is a
+multi-year asset (`horizon: 'multi-year'`), which the benchmark does not
+have.
 
 ## What works
 
-- **source-verified** `energyPaybackYears(technology, site?, conditionPct?)`
-  (`src/farmbench/engine/diversified-enterprises.ts:384-425`) now prices a settled site's metered
-  `lastSettledKwhGenerated` through the same floor/buy/export formula as settlement, scaling by the
-  current vs. settled condition; an unmetered site falls back to the published per-acre advisory.
-  Pinned by `tests/unit/engine/diversified-enterprises.test.ts:117-156`. [source-verified + committed-artifact]
-- **source-verified** `energyNavDeltaCentsPerAcre` (lines 427–443) and the conversion result
-  (`navDeltaCents`, line 835) publish the one-season NAV delta; `energyEconomics` on
-  `get_enterprise_status` publishes both figures per technology.
+- The post-settlement payback is genuinely resource- and condition-priced
+  (`source-verified`, `runtime-probed`).
+- `get_enterprise_status` calls `energyPaybackYears(technology, site, condition)`
+  so the live site read reflects condition (`source-verified`).
+- The conversion result and `energyEconomics` both expose the advisory payback
+  and a negative `navDeltaCents`, so a careful agent can see the economics
+  before committing.
 
-## Gaps
+## What is weak or missing
 
-- **No caller passes a site** (F2): `get_enterprise_status` (`diversification.ts:458`) and the
-  conversion result (`diversified-enterprises.ts:834`) both call `energyPaybackYears(technology)`, so
-  the agent still sees the flat 7.5-year solar / 8.75-year wind advisory.
-- **Payback cannot complete in the scored horizon** (N1): 7.5 years against a 365-day run, and the
-  structure's 60% resale basis plus the 10% decommission payable make the one-season NAV delta
-  −330,000c/acre even after a perfect settlement. `energyNavDeltaCentsPerAcre` books one year of revenue
-  against full capital with no terminal-value treatment beyond the 60% resale.
-- Payback does not account for the decommission liability or the resale mark, so it overstates the
-  investor's actual recovery.
+1. **The per-call payback is not labelled as advisory.** `convert_field_to_energy`
+   returns `paybackYears: 7.5` and `get_observation.energyQuotes` publishes
+   `paybackYears: 7.5`; neither says `basis: 'catalog'` while the post-settlement
+   value uses metered output. An agent cannot tell which kind of number it has.
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#energyPaybackYears`,
+     `#energyConversionQuote`; `src/farmbench/engine/observe.ts`.
+2. **The payback and the benchmark horizon disagree by design.** The published
+   7.5-year payback is far longer than the 365-day season; a NAV-maximising
+   agent is told to spend $9,000 to reduce NAV by ~$3,100. This is a
+   product/lens mismatch, not a math bug. The `lat.md` docs state the
+   multi-year horizon, but the prompt asks for a profitable season.
+   - Source: `ENERGY_ECONOMICS` at
+     `src/farmbench/engine/diversified-enterprises.ts`.
+3. **The floor path can mask a zero-output site.** If a site is completely
+   failed (`kwhGenerated = 0`), the contracted floor is still paid on the
+   non-export allocation (`annualRevenue * 0.4 * 0.5`); this is intentional
+   ("a failed site out-earned a barely-working one" was fixed), but the
+   payback helper then reports a lower payback than generation would imply.
+   This is documented contract behavior rather than a wiring defect.
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`
+     (`floorCents`).
 
-## Fix
+## Evidence
 
-- `diversification.ts:476-504`: pass each site and its condition to `energyPaybackYears` and label the
-  basis (`metered` vs `advisory`).
-- `energyPaybackYears`: include resale and decommission in the recovery (or publish a separate
-  `netPaybackYears`), and document the multi-year horizon in the tool output.
-- Recalibrate the one-season economics so the persona is not guaranteed to lose NAV (see N1).
+- `runtime-probed`: seed-1 payback before (7.5) and after (6.43 adjustment);
+  1-acre NAV before/after conversion and settlement.
+- `source-verified`: `src/farmbench/engine/diversified-enterprises.ts#energyPaybackYears`,
+  `#energyConversionQuote`, `#energyNavDeltaCentsPerAcre`,
+  `#ENERGY_CONTRACTED_FLOOR_SHARE`, `#DIVERSIFIED_RESALE_SHARE`,
+  `#DIVERSIFIED_DECOMMISSION_SHARE`.
+- `doc-derived`: `lat.md/enterprise-economics.md` ("Diversified enterprises",
+  "Energy lifecycle"), `lat.md/weather.md`.

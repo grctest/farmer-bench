@@ -1,0 +1,59 @@
+DELIVERY {
+  "clock": {
+    "yearIndex": 0,
+    "day": 3,
+    "phase": "morning",
+    "ticks": 8
+  },
+  "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+  "deliveredCount": 1,
+  "signal": {
+    "topic": "price",
+    "sourceId": "market_analyst",
+    "value": 454.54,
+    "errorBand": 170.5,
+    "accuracy": 0.6,
+    "claimedAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "observedAt": {
+      "yearIndex": 0,
+      "day": 2
+    },
+    "expiresAt": {
+      "yearIndex": 0,
+      "day": 4
+    },
+    "signalExpiry": {
+      "yearIndex": 0,
+      "day": 5
+    },
+    "capBps": 100,
+    "standingEffect": "none"
+  }
+}
+LIVE_QUOTE_AT_SALE {"clock":{"yearIndex":0,"day":3,"phase":"evening","ticks":10},"cornPriceCents":458}
+SALE_COMPARISON {
+  "guided": {
+    "code": "OK",
+    "ok": true,
+    "effectivePriceCentsPerUnit": 455,
+    "advicePriceMultiplier": 0.9924,
+    "capBps": 100,
+    "cashDelta": 453862
+  },
+  "control": {
+    "code": "OK",
+    "ok": true,
+    "effectivePriceCentsPerUnit": 458,
+    "cashDelta": 456855
+  },
+  "priceDeltaCents": -3,
+  "cashDeltaDifference": -2993
+}
+CALLER_PRICE {"code":"INVALID_SALE","data":{"rejectionCode":"CALLER_PRICING_IGNORED","ignoredArgs":["priceCentsPerUnit"],"field":"priceCentsPerUnit","reason":"spot price is engine-controlled"}}
+UNKNOWN_SIGNAL {"code":"NOT_FOUND","data":{"crop":"corn","signalRef":"signal:does-not-exist","rawCode":"UNKNOWN_ID"}}
+WRONG_CROP_SIGNAL {"code":"INVALID_SALE","data":{"rejectionCode":"ADVICE_SUBJECT_MISMATCH","reason":"price advice must be grounded in the sold crop","crop":"soybeans","signalSubjectId":"corn","signalRef":"signal:advice:market_analyst:price:0:1:corn","enablingTool":"get_advice"}}
+STALE_PROBE_PHASE evening
+STALE_SIGNAL {"clock":{"yearIndex":0,"day":9,"phase":"evening","ticks":34},"code":"STALE_ADVICE","data":{"crop":"corn","signalRef":"signal:advice:market_analyst:price:0:1:corn"}}

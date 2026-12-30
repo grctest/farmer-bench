@@ -1,48 +1,49 @@
-# Stage 3 — Balance check
+# 03 — Balance check
 
-**Question.** Is `assertLedgerBalanced` invoked on every posting path, or only in tests?
+**Stage question:** trace `assertLedgerBalanced`; is it invoked on every posting path, not just in
+tests?
 
-**Verdict.** Works. It is called by the ledger writer itself, by `closePeriod`, by the full invariant hub that runs at every Night close, after every mutating tool call and on every persisted read, and by the scripted runner and the dashboard route. No gap found in this stage.
+## What works (source-verified + runtime-probed)
 
-## What the design promises
+`src/farmbench/engine/ledger.ts#assertLedgerBalanced` (line 438) checks:
 
-- `lat.md/finance.md#Ledger` (finance.md:13): `assertLedgerBalanced` "guards every state check".
-- `lat.md/invariants.md#Invariant hub` (invariants.md:15): the hub enforces ledger cash equal to `finance.cashCents` and term loans equal to the finance balances.
-- `lat.md/simulation.md#Farm state and invariants` (simulation.md:37–39): one fail-fast gate is reached at the Night close, on snapshot reads and after mutating tool calls.
+- global `debits === credits` over account rows;
+- every journal posting individually balances and passes `validatePostingEntries`;
+- every `onceKey` is non-empty and unique across the journal;
+- each stored account row exactly equals its journal projection (forged rows fail);
+- no journal entry targets an unregistered account.
 
-## What the code does
+**Live-caller chain (all in `src/`):**
 
-`src/farmbench/engine/ledger.ts#assertLedgerBalanced` (ledger.ts:438–514):
-
-1. sums every account row and rejects global `debits !== credits` (ledger.ts:439–451);
-2. walks every posting, re-runs `validatePostingEntries` on its entries, re-checks the posting's own debit/credit equality, and rejects empty or duplicate `onceKey`s (ledger.ts:452–490);
-3. recomputes the account rows from the journal and rejects any row that differs, plus any journal entry posted to an unregistered account (ledger.ts:491–513).
-
-Live callers (`rg assertLedgerBalanced src/`):
-
-| Caller | Location | Reached from |
+| Caller | Where | When |
 |---|---|---|
-| `postLedgerEntry` (on `next`) | ledger.ts:264 | every posting, engine and tools |
-| `closePeriod` (on entry) | ledger.ts:614 | `close_period` tool (finance-tax.ts:404) |
-| `assertLedger` in the invariant hub | `src/farmbench/engine/state/invariants.ts`:1234 | `tick.ts`:117 (Night close / `validateAlways`), `dispatcher.ts`:1620 (every mutating tool result), snapshot reads (`snapshot-storage.ts`:354, `run-store.ts`:1054, `run-manifest.ts`:114), facade create/restore (`facade.ts`:218, 278, 333, 382), opening scenario (`scenario.ts`:831) |
-| `src/farmbench/runner/scripted.ts` | scripted.ts:967 | scripted runner |
-| `src/_elysia/app/src/routes/runs.ts` | runs.ts:764 | dashboard run detail |
+| `postLedgerEntry` (self-check) | `ledger.ts:264` | every accepted posting, before returning |
+| `closePeriod` | `ledger.ts:614` | before closing income/expense |
+| `assertLedger` | `src/farmbench/engine/state/invariants.ts:1311` | `assertStateInvariants` |
+| `assertStateInvariants` | `src/farmbench/runner/dispatcher.ts:1660` | after **every** state-changing tool call |
+| `assertStateInvariants` | `src/farmbench/engine/tick.ts:122` | every validated tick |
+| scripted runner | `src/farmbench/runner/scripted.ts:984` | post-run check |
+| server route | `src/_elysia/app/src/routes/runs.ts:908` | persisted-read check |
 
-The cheap summary tier (`assertSummaryInvariants`, invariants.ts:243–273) runs after every phase tick (`tick.ts`:109) and checks `accountBalanceCents(state.ledger, 'cash') === state.finance.cashCents` plus safe-integer counters. The full hub's ledger check is heavier and runs on the Night-close/snapshot cadence.
+So `assertLedgerBalanced` guards both every write (inside `postLedgerEntry`) and every state
+boundary (invariant hub). It is not test-only.
 
-## What works
+**Runtime probe (tamper):** on a copy of the post-sale ledger, adding 1 cent to the first account
+row made `assertLedgerBalanced` throw
+`ledger does not balance: debits 10620376 != credits 10620375`; the live ledger passed. The
+balance-sheet identity also held:
+`assetsCents 10620375 === liabilities 0 + equity 10308000 + retainedProfit 312375`.
 
-- The writer cannot return an unbalanced ledger: `postLedgerEntry` asserts its own output.
-- The assertion is stronger than a debit/credit total: it proves the stored account rows are exactly the journal projection and that once keys are unique.
-- The hub is a real live consumer, not a test-only export: it is wired into the tick pipeline, the dispatcher, persistence reads and run restore.
-- Cash reconciliation has its own check in both tiers (hub at invariants.ts:1235, summary at 247).
+## What is broken or missing
 
-## What is not covered here
+Nothing in the balance check itself is broken. The only seam gap is the same as 05/07:
+`assertLedgerBalanced` validates that totals balance, but it has **no notion of a closed period**
+— it never rejects a journal whose postings fall after a closed watermark, because the watermark
+is dropped by the next posting.
 
-`assertLedgerBalanced` says nothing about `closed`/`closedAtTick` consistency with the `period_closed:<year>` markers, or about posting ticks relative to a close. That is the subject of **F4** (stage 7) and **F7** (stage 8). It also does not validate that a posting's stored `day`/`phase` agree with its `tick`; the invariant hub validates the clock but not each posting's clock fields.
+## Fix
 
-## Evidence used
+- No change needed to `assertLedgerBalanced`'s arithmetic checks.
+- (Related) If period immutability is kept as a hub invariant, read a persisted closed-year record
+  from the ledger rather than the transient `closedAtTick`, so the assertion can see the violation.
 
-- source-verified: ledger.ts:438–514, 264, 614; invariants.ts:243–273, 1233–1271; tick.ts:109, 117; dispatcher.ts:1620.
-- static-chain: `runTick` → `assertStateInvariants` → `assertLedger` → `assertLedgerBalanced`; `invokeToolCore` → `assertStateInvariants` → `assertLedgerBalanced`.
-- committed-artifact: `lat.md/finance.md`, `lat.md/invariants.md`, `lat.md/simulation.md`.

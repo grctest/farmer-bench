@@ -1,38 +1,37 @@
 # Stage 6 — Yield effect and uniformity
 
-Verdict: **Fully functional** for the live water→yield path; advisory helpers correctly labelled. **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, pivot farm with a weather-driven crop stand, 365-day horizon. Runtime not re-probed.
+**Functional for the live path; the legacy `yield.ts#waterStressFactor` is confirmed advisory with
+no production caller.** The uniformity path is wired and visibly costs yield on a clogged pivot.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| `yield.ts#waterStressFactor` advisory, no production caller | `yield.ts:96`, grep across `src/farmbench` | source-verified | pass (WATER-F resolved) |
-| live `soil.ts#waterStress` reaches yield/automation | `soil.ts:673`; `agronomy.ts:1949`; `automation.ts:599` | source-verified | pass |
-| live ET-deficit water stress in yield | `yield.ts#WATER_STRESS_KY/#etDeficitYieldFactor:312`; `agronomy.ts:246-252` | source-verified | pass |
-| `pivotUniformityFactor` ≥85→1 else `max(0.5,0.55+pct/200)` | `water-rights.ts#pivotUniformityFactor:987-1005` | source-verified | pass |
-| `walkPivotInspection` + `inspect_pivot` | `water-rights.ts:1008-1028`; `tools/registry/field-work.ts` | source-verified | pass |
-| `setVariableIrrigation`/`variableIrrigationFactor` settle in irrigation | `variable-irrigation.ts:79,136`; `water-rights.ts:1890-1904` | source-verified | pass |
-| `sensorIrrigationAdvice` → `schedule_irrigation`, noisy hidden moisture | `sensor-irrigation.ts:239`; `crop-animal-expansion.ts:294-343` | source-verified | pass |
-| clogged/out-of-uniformity pivot costs yield | `water-rights.ts:1870-1875,1994-2012` + `deliveryFactor:1888-1889` | source-verified | pass |
+| Advisory legacy factor | `engine/yield.ts#waterStressFactor` | confirmed advisory | `yield.ts:184` exports `waterStress = waterStressFactor`; no production caller applies it as a multiplier (only the diagnostics/legacy readouts in `observe-alerts.ts` and `agronomy.ts` reference `advisoryLossFactorLabel`) |
+| Live stress | `engine/soil.ts#waterStress` + `engine/agronomy.ts#etWaterQualityFactor` | pass | `waterChannel` feeds `advanceFieldCrop({ waterQuality })`, floored by `1 − waterStress(soil)` and the stage-Ky `etDeficitYieldFactor` |
+| Yield QA | `engine/yield.ts#etDeficitYieldFactor` | pass | `1 − Ky·(1 − ETa/ETm)` stage-weighted; drives `rainfedFactor`/`irrigatedFactor` |
+| Irrigation → soil → yield | `applyIrrigateCompletion` → `field.soil.waterMm` → `settleFieldWeatherAndSoil` → `updateSoilWithFlux` → `etWaterQualityFactor` | pass | irrigation raises soil water which raises ETa and therefore the yield channel |
+| Uniformity factor | `engine/water-rights.ts#pivotUniformityFactor` | pass | `>= 85 → 1`; else `max(0.5, 0.55 + pct/200)`; `clogged = pct < 70` |
+| Walk inspection | `#walkPivotInspection` | pass | `underWateredShare = round((85 − pct)/100 ×100)/100`; live via `inspect_pivot` (`tools/registry/field-work.ts`) |
+| VRI | `engine/variable-irrigation.ts#setVariableIrrigation` / `#variableIrrigationFactor` / `#settleVariableIrrigation` | pass | per-zone factors 0.5..1.5, duplicate/unknown zone rejected; settlement written to `vriSettlement` and zone `soilWaterMm` |
+| Sensor advice | `engine/sensor-irrigation.ts#sensorIrrigationAdvice` | pass | noisy reading `soil.waterMm + error`; never publishes hidden moisture; registered as `schedule_irrigation` (order 146.5) |
+| Uniformity cost reaches yield | `applyIrrigateCompletion` | pass | `uniformityFactor` multiplies `effectiveMm`, so a clogged pivot delivers less soil water → lower ETa → lower `waterChannel` → lower `cumulativeQuality` at harvest |
+| Notice | `applyIrrigateCompletion` → `PIVOT_UNIFORMITY` | pass | emitted when `underWateredShare > 0` |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `inspect_pivot`, `schedule_irrigation`, `set_variable_irrigation`, `apply_imagery_prescription` and `manage_water_ops action:pivot` are registered (`tool-catalog.md`, `crop-animal-expansion.ts`, `water-operations.ts`).
-- **Reachable.** All are phase-gated `M/A/E` with no hidden prerequisite; `schedule_irrigation` refuses an energy site and calls the shared order gate (`crop-animal-expansion.ts:309-332`).
-- **Executed.** `applyIrrigateCompletion` resolves stage/uniformity from persisted field state first, caller values only fill gaps (`resolveIrrigationAuthority`, `water-rights.ts:1686-1696`), then applies `stageWeight × uniformityFactor × setback.efficacyFactor × variableIrrigationFactor` to the delivered soil water (`:1857-1904`).
-- **Effective.** A clogged pivot (uniformity <85%, factor down to 0.5) reduces `effectiveMm` and therefore the soil water that drives `soil.ts#waterStress` → `yield.ts#etDeficitYieldFactor` → biological yield. A `PIVOT_UNIFORMITY` notice discloses the missed share (`:1994-2012`). `servicePivot` raises uniformity by `PIVOT_SERVICE_GAIN = 8` at 6,000¢ (`water-operations.ts:61-72,662`).
-- **Observable and recoverable.** `fieldDecisionProjection` publishes `pivotUniformityPct`, `pivotUniformityFactor`, `pivotClogged` (`observe-alerts.ts:3873-3875`); `get_field_status` publishes the advisory explain block. The enabling action for a clogged pivot is `manage_water_ops action:pivot` / `inspect_pivot`.
-- **Settled and durable.** Yield effects persist through the stand's cumulative quality product (`lat.md/crops.md#Yield and harvest`); the irrigation event records pumped volume separately from effective depth.
-- **Repeatable and economical.** Same field/stage/uniformity reproduces the same factor; idempotent event ids.
+```
+inspect_pivot(uniformity_pct=60)  → walkPivotInspection(60) = { clogged: true, underWateredShare: 0.25 }
+irrigate_field(mm=20)
+  → applyIrrigateCompletion: pivotUniformityFactor(60) = 0.85, deliveryFactor = stageWeight*0.85*setback
+  → effectiveMm = 20 * deliveryFactor  → soil.waterMm += effectiveMm
+  → PIVOT_UNIFORMITY notice
+  → next agronomy tick: ETa lower → etWaterQualityFactor lower → cumulativeQuality lower
+  → harvest yield reduced (biologicalYield = yieldPotentialPerAcre × cumulativeQuality)
+```
 
-## Exact source symbols
+## Findings referenced
 
-`engine/water-rights.ts#pivotUniformityFactor/#walkPivotInspection/#resolveIrrigationAuthority/#applyIrrigateCompletion` · `engine/variable-irrigation.ts#setVariableIrrigation/#variableIrrigationFactor` · `engine/sensor-irrigation.ts#sensorIrrigationAdvice` · `engine/soil.ts#waterStress` · `engine/yield.ts#etDeficitYieldFactor/#waterStressFactor` · `tools/registry/crop-animal-expansion.ts#schedule_irrigation`.
-
-## Gaps
-
-None stage-specific. `frostHarvestGateForField`'s lack of a caller is RS-06 (documentation drift, peripheral).
+None open (RS-02 is a Stage 2 issue; RS-08 is Stage 10).

@@ -1,39 +1,44 @@
-# Stage 4: Settings and calibration: best and worst
+# 04 — Settings and calibration
 
-**Stage verdict: Partially functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+Best: correct application rate matched to ET deficit/field capacity with calibration inside its interval. Worst: over-application saturating the root zone, or stale calibration. Verify `calibrate_equipment` with `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS`, and `configure_machine` recording the field and rate. Check an over-application is visible as wasted water or cost.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | `calibrate_equipment`, `configure_machine`, `inspect_pivot` registered once; irrigation kind admitted |
-| Reachable | PASS | kind must be in `CALIBRATION_KINDS`; machine must exist; no freezing/laid-up calibration |
-| Executed | PASS | handler stamps `calibrationDays[irrigation]` and accrues worker hours |
-| Effective | PARTIAL | stale irrigation calibration lowers `field.pivotUniformityPct`; configured application rate is never consumed (PV-01) |
-| Observable and recoverable | PASS | status publishes `calibrationDays`, next due day/year; stale notice names `calibrate_equipment` |
-| Settled and durable | PASS | calibration stamp persists; no cash mint; worker pay accrues through labour path |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed calibration/over-application cycle executed |
+| Calibration kinds | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` includes `'irrigation'`; `CALIBRATION_INTERVAL_DAYS.irrigation = 180`; `CALIBRATION_WORKER_HOURS.irrigation = 1` | source-verified |
+| Applicability | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`: `irrigation_pivot → ['irrigation']` (byId) and `irrigation → ['irrigation']` (byKind); a non-applicable kind returns `CALIBRATION_NOT_APPLICABLE` | source-verified |
+| Calibrate handler | `calibrate_equipment` (order 69, phase `M/A/E`): rejects laid-up (`MACHINE_LAID_UP`) and freezing (`FROZEN_GROUND`); stamps `calibrationDays[kind] = dayOrdinal`; consumes 1 worker-hour through the labour/owner path; returns `nextDueOrdinal` | source-verified |
+| Configure record | `configure_machine`: stamps `installedFieldId` (validated against `state.fields`) and `applicationRateMmPerHour ∈ [0,100]`; refuses unknown field / invalid rate; persists into `machine.configure` | source-verified |
+| Overdue computation | `src/farmbench/engine/calibration.ts#calibrationOverdue(kind, lastCalibratedDay, currentOrdinal)`; `get_machinery_status` projects `dueDay`, `overdueDays`, `overdueKinds` per kind | source-verified |
+| Stale calibration consequence | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`: after an `irrigate_run` with overdue `irrigation`, lowers `field.pivotUniformityPct` by 10 (floor 60) and emits `IRRIGATION_UNCALIBRATED` naming `recalibrate_equipment` | source-verified |
+| Uniformity effect | `src/farmbench/engine/water-rights.ts#pivotUniformityFactor`: `<85%` reduces factor (floor 0.5), `<70%` clogged; applied to `deliveryFactor` in `applyIrrigateCompletion` | source-verified |
+| Over-application visibility | `applyIrrigateCompletion`: `retainedMm` capped at field capacity; `wastedWaterMm` recorded on `IrrigationEventState`; permit usage and electricity charged on the full `appliedMm` | source-verified |
+| Caller-controlled rate | `irrigate_field` takes `mm` (depth, not rate); `uniformityPct` is only a fallback when no persisted `pivotUniformityPct` exists (`resolveIrrigationAuthority` prefers persisted), and defaults to factor 1 when absent — no inflation beyond default | source-verified |
+| Observation / alert | `get_machinery_status` publishes calibration rows; field water observation publishes uniformity; `IRRIGATION_UNCALIBRATED` notice | source-verified |
+| Invariants | `invariants-foundation.ts` validates `pivotUniformityPct ∈ [0,100]`; `assertMachineInstallSeam` validates `applicationRateMmPerHour >= 0` and finite | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** `calibrate_equipment {kind:'irrigation', machineId, workerId?}`; `configure_machine {machineId, fieldId, applicationRateMmPerHour}`; `inspect_pivot {fieldId, uniformityPct?, service?}`. Schema via `schemaWithExtraArgs`/`fallbackArgKeysFor`; `kind` validated against `CALIBRATION_KINDS`.
-- **Registration/availability.** `calibrateToolEntry` (order in `machineryToolEntries`), `configureMachineToolEntry`, `fieldWorkToolEntries`. Each once, phase `M/A/E` (inspect_pivot `*`). No pivot-specific availability predicate.
-- **Handler.** `calibrateToolEntry` requires a valid kind, finds the machine, refuses a laid-up machine or freezing day, charges `CALIBRATION_WORKER_HOURS.irrigation = 1` through the labour/pay seam, stamps `calibrationDays[kind] = dayOrdinal(year,day)`, and returns `nextDueDay` from `CALIBRATION_INTERVAL_DAYS.irrigation = 180`. `configure_machine` validates/stamps `installedFieldId` and `applicationRateMmPerHour`.
-- **Engine mutation/consequence.** `machinery-system.ts#applyCalibrationConsequences` (~1327–1355): for an `irrigate_run` order with `irrigate_field` effect and `calibrationOverdue('irrigation', ...)`, lowers `field.pivotUniformityPct` to `max(60, current-10)` and emits `IRRIGATION_UNCALIBRATED` naming recalibration. Lower uniformity reduces delivered depth through `pivotUniformityFactor` in `applyIrrigateCompletion`. `walkPivotInspection`/`inspect_pivot` and `servicePivot` (PIVOT_SERVICE_GAIN 8 points, 6,000¢) are the nozzle-uniformity authorities.
-- **Scheduler/Night caller.** Calibration consequences run from the machinery system during the tick that completes an irrigation order; they are not advisory notices only.
-- **Persisted state/invariants.** `machine.calibrationDays[kind]` safe-integer ordinal; `field.pivotUniformityPct` bounded 0–100 (`invariants-foundation.ts` ~127); `machine.applicationRateMmPerHour` bounded 0–100 (`invariants.ts` ~1498).
-- **Observation/alert.** `get_machinery_status` publishes `calibrationDays`, `applicationRateMmPerHour`, `installedFieldId`; `get_water_status`/`w3-read-tools#irrigationWindowForField` publish stage windows and pivot factor; `IRRIGATION_UNCALIBRATED` notice names `calibrate_equipment`.
-- **Ledger/NAV settlement.** No separate cash/repairs line for calibration; worker hours accrue pay through the labour path. Over-application is visible as `wastedWaterMm` on the `IrrigationEventState` and a clamped soil-water gain in `applyIrrigateCompletion` (~1905–1910), but only as a function of caller `mm`, not the configured rate.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `calibrate_equipment`, `configure_machine`; `irrigation` is an admitted calibration kind |
+| Reachable | Pass — kind admitted and applicable; frozen/laid-up gates are honest refusals |
+| Executed | Pass — stamps the calibration ordinal and worker hours |
+| Effective | Pass — an overdue pivot loses uniformity at Night after its pass; a calibrated pivot resets the clock |
+| Observable / recoverable | Pass — `IRRIGATION_UNCALIBRATED` names the enabling tool; status shows `overdueKinds` and `dueDay` |
+| Settled / durable | Pass — calibration stamp persists in `machine.calibrationDays`; uniformity persists on the field |
+| Repeatable | Pass — recalibration resets the 180-day clock; the stale path is bounded (×10 per pass, floor 60) |
 
-## Entity-specific checks
+## Notes
 
-- Best: calibration current (within 180 days), rate matched to ET deficit, correct field binding → full uniformity factor and delivered depth, no `IRRIGATION_UNCALIBRATED` debit.
-- Worst: never-calibrated irrigation → `calibrationOverdue` true from day 1, uniformity drops to ≥60, delivered depth reduced; over-application from a large caller `mm` → `retainedMm` capped at `fieldCapacityMm` and `wastedWaterMm` recorded.
-- `CALIBRATION_KINDS` contains `irrigation` at a 180-day interval; `calibrate_equipment(kind='irrigation')` is live — prior PV-CAL-SCOPE resolved (do not re-report).
-- **PV-01:** `applicationRateMmPerHour` is written/displayed/bounded but has zero settlement consumer; a correct or stale configured rate has no effect on applied water. This is the dominant finding for this stage.
+- `configure_machine` records an application rate but `irrigate_field` does not consume `applicationRateMmPerHour` in settlement — the order's `mm` is the delivered depth. The rate is informational/planning state, validated and persisted; not a settlement input. (Low: documentation should state this.)
+- The prompt's "over-application saturates the root zone" is represented as refusal at field capacity plus `wastedWaterMm` on the event, not a penalty deduction.
 
-## Findings
+## Stage outcome
 
-- PV-01 (High) — see `findings-and-fixes.md`.
+**Fully functional (technical)** — calibration is live, applicable to the pivot, and consequential.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

@@ -1,46 +1,36 @@
-# Stage 6 — Planting calendar: right / too early / too late
+# 6. Planting calendar: right, too early, too late
 
-**Verdict: fully functional.** Gates E/R/X/F/O/S/P pass. Evidence class:
-**source-verified**.
+## Scope
 
-## Public tool / action and schema
+Mar 15–Apr 15 window, Apr 1–15 optimum, final planting day 140, early/late yield factors, soil-temperature gate, coverage voiding, replant, and prevented-planting insurance.
 
-- `plant_field` / zoned planting (`field-work.ts`, order 11),
-  `get_planting_thermal_advice`/`get_replant_advice` readouts,
-  `get_crop_guide`, `manage_insurance` (prevented planting). Planting schema
-  admits `replant`, `varietyId`, target population, depth/downforce; aliases
-  normalised; unknown variety refused.
+## Run identity
+
+Seed `1`, ruleset `standard`, 40-acre `F-001`, 365 days. Source-verified only.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| Window Mar 15–Apr 15, optimum Apr 1–15 | `canola.json#planting.window`/`#optimal_window`; `work-order-planning.ts#plantingWindowsForCrop` publishes catalog window; `timing-curves.ts#PLANTING_SLOPES.canola.optimalDay = 98` (Apr 8, inside optimum) | source-verified |
-| Final planting day 140 | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.canola = 140` and `FINAL_PLANTING_DAYS`; `calibrated-finance.ts#canola.finalPlantingDay = 140` for insurance | source-verified |
-| Early-spring optimum slopes and soil gate | `timing-curves.ts#PLANTING_SLOPES.canola` (0.003 early / 0.006 late per day, min soil temp 5 °C); `#plantingDateYieldFactor`, `#soilTemperatureGate` live in `crop-zones.ts` and `crop-completion.ts` | source-verified |
-| Calibrated variants live | `timing-curves.ts#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate` consumed by `crop-zones.ts` / `crop-completion.ts` | source-verified |
-| Late planting voids coverage / 0.7 factor | `timing-curves.ts#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR = 0.7`; `crop-completion.ts` applies late insurance factor (lines 862–867) | source-verified |
-| Too-early crusting/stand kill/replant cost | `timing-curves.ts#crustingEmergenceLossFraction`, `#replantTriggered`, `#crustingStandFactor` (advisory alias); `observe-alerts.ts#canolaCrustAlertDeadlineRunDay` clamps to the final-planting deadline; `registry-work-order-planting.ts` REPLANT_REQUIRED path (lines 855–884) | source-verified |
-| Replant rebinds seed/labour/machine, new stand | `registry-work-order-planting.ts#createPlantingWorkOrder` with `replant:true` → plant work order → scheduler bind; `crop-completion.ts#applyPlantCompletion` produces a new stand | source-verified |
-| Insurance prevented-planting uses day 140 | `calibrated-finance.ts#canola.finalPlantingDay = 140`; `insurance-engine.ts` consumes published final planting date; `finance/insurance-night.ts#insuranceSettlementNight` refuses indemnity on unplanted acre | source-verified |
-| Early window reachable under opening phase locks | `tools.md#Dispatcher sessions`: phase M/A/E plant tools, capacity-gated; no hidden prerequisite — canola plantable from opening standard state | source-verified |
+| Gate | Public tool / action | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Catalog window | `get_crop_guide`, `plant_field` | `*` | `plantingWindowsForCrop('canola', catalogCrop)` → run days 15–46, optimum 32–46 | guide `plantingWindow`; booking warning outside | n/a | source-verified |
+| Planting slope | `plant_field` | `*` | `timing-curves.ts#PLANTING_SLOPES.canola` (optimal day 98 Jan / Apr 8, 0.003 early, 0.006 late, 5 °C gate); `plantingDateYieldFactor` | `stand.yieldPotentialPerAcre` | yield factor | source-verified |
+| Calibrated family | n/a | not mapped | `calibratedPlantingCropForCrop('canola') === null`; canola absent from `CALIBRATED_PLANTING_WINDOWS` | fallback to slope path | n/a | source-verified (CAN-A06) |
+| Soil-temperature gate | `plant_field` (cold-seedbed warning/quality) | `*` | `plantingSeedbedAssessment` uses 5 °C gate; blocks at zero predicted germination; crust alert uses `soilTemperatureGate` | `stand.seedQuality`, `crustLossPct` | early frost/crust/replant | source-verified |
+| Final planting coverage | `plant_field` | `*` | `timing-curves.ts#FINAL_PLANTING_DAYS.canola=140`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR=0.7` | `stand` fitness; `finalPlantingOverride` | 30% fitness haircut or override | source-verified |
+| Replant | `plant_field` `replant:true`, `get_replant_advice` | `*` | `REPLANT_TRIGGERS.canola` (threshold 270,000, target 393,250, deadline 115); `replantTriggered`; `applyPlantCompletion` accepts replant | new stand replaces failed/thin stand; seed consumed | replant seed/machine/labour cost | source-verified |
+| Prevented planting | `enroll_insurance` | `M/A/E` | `calibrated-finance.ts#RMA_CROP_PROFILES.canola` finalPlantingDay 140, price 1,050, APH 60; `rmaPreventedPlantingFactor` | policy state | indemnity | source-verified |
+| Opening phase reachable | `plant_field` phase `*` | all phases | planting is not phase-locked inside the calendar; freshness via soil/weather | clock day | n/a | source-verified |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** plant order phase M/A/E, binds resources before
-  seed consumption; work-order planning publishes deadlines and frost warnings.
-- **Handler → engine mutation:** `createPlantingWorkOrder` → scheduler →
-  `crop-completion.ts#applyPlantCompletion` writes stand with planting fitness
-  from date/soil/herbicide/unharvested history and 0.65 stand.
-- **Scheduler/Night:** seed consumed once at bind; carry-over/resume enforce
-  resume conditions (`scheduler/carry-over.ts#resumeConditionsMet`).
-- **Persisted state/invariants:** stand, field history, planting stamps; id
-  high-water marks prevent replayed ids.
-- **Observation/alert:** `plantingWindowDeadlines`, canola crust alert with
-  deadline day + enabling tool, frost override, thermal advice.
-- **Ledger/NAV:** seed expense at bind; replant cost quoted from seed cost and
-  remaining-season GDD; growing crop valued in NAV.
-- **Repeatability:** deterministic slope/void math; guard paths (frozen ground,
-  untrafficable, post-deadline void) fail safely.
+The catalog window is exposed to `get_crop_guide` and to booking warnings. The live planting fitness uses `PLANTING_SLOPES.canola` with the 5 °C cold gate and the 140-day final planting date; `finalPlantingCoverage` voids insurance coverage with a 0.7 fitness haircut past day 140. Too-early cold soil lowers predicted germination, can trigger crusting and the `canolaCrustAlertDeadlineRunDay` replant alert, and a replant via `plant_field replant:true` consumes fresh seed, rebinds resources and produces a new stand. `enroll_insurance` accepts canola with the day-140 prevented-planting profile.
 
-No open finding unique to this stage.
+## Findings
+
+- CAN-A06 (Low): canola is missing from the calibrated planting windows; catalog-less `plantingWindowsForCrop('canola')` collapses to a single optimum day (Apr 8) rather than Apr 1–15.
+- CAN-A10 (Low): the stand-count verification follow-up replant order is unseeded.
+- CAN-A02 (Medium): an unharvested canola stand leaves no carry-over history marker.
+
+## Verdict
+
+**Partially functional.** Window, slopes, cold gate, final date, coverage and replant are source-wired; the calibrated-window family and two edge paths are incomplete. No runtime probe.

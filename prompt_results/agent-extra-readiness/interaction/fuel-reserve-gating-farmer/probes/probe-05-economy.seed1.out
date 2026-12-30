@@ -1,0 +1,70 @@
+{
+  "seed": "1",
+  "quotes": {
+    "100": {
+      "code": "OK",
+      "costCents": 13500,
+      "discountRate": 0,
+      "discountCents": 0,
+      "effectiveCentsPerL": 135
+    },
+    "500": {
+      "code": "OK",
+      "costCents": 66150,
+      "discountRate": 0.02,
+      "discountCents": 1350,
+      "effectiveCentsPerL": 132.3
+    },
+    "1000": {
+      "code": "OK",
+      "costCents": 128250,
+      "discountRate": 0.05,
+      "discountCents": 6750,
+      "effectiveCentsPerL": 128.25
+    },
+    "1001": {
+      "code": "TANK_CAPACITY",
+      "discountRate": null,
+      "discountCents": null,
+      "effectiveCentsPerL": null
+    }
+  },
+  "yardCapacity": {
+    "fillToCapacityCode": "OK",
+    "overCapacityCode": "TANK_CAPACITY",
+    "overCapacityData": {
+      "capacityL": 2000,
+      "onHandL": 1000,
+      "incomingL": 1000,
+      "requestedL": 1,
+      "structureId": "fuel_tank",
+      "structureCondition": 80,
+      "structureCapacityL": 2000
+    }
+  },
+  "tankFillClamp": {
+    "code": "OK",
+    "data": {
+      "machineId": "row_crop_tractor_150",
+      "litres": 250,
+      "costCents": 30000,
+      "source": "yard",
+      "grade": "summer",
+      "yardDrawnL": 250,
+      "delivery": null,
+      "quotedDeliveryCents": 0,
+      "consumedBookCents": 30000,
+      "effectiveCentsPerL": 120,
+      "ledgerPostingId": "POST-000002",
+      "fuelReserveL": 5,
+      "usableL": 245,
+      "fuelTankL": 250,
+      "winterDiesel": false
+    }
+  },
+  "pumpCompare": {
+    "code": "OK",
+    "effectiveCentsPerL": 140,
+    "costCents": 14000
+  }
+}

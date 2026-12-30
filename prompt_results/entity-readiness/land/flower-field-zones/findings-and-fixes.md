@@ -1,65 +1,212 @@
 # Findings and fixes — flower field zones
 
-Re-derived from current source at commit `4c62961e3`. Prior report (`04d291f4c`) was used only as a lead. Every claim below is **source-verified**; none is runtime-probed.
+Re-derived from current source on 2026-12-29. Evidence class: `source-verified`
+for every open finding. Runtime was not re-probed (no operator authorisation).
 
-Overall verdict: **Partially functional** (technical support partial; economics not verifiable). Severity counts: Critical 0, High 3, Medium 1, Low 2.
+## Resolved in current source (not open)
 
-## Ranked findings
+| Id | Prior concern | Current status | Evidence |
+|---|---|---|---|
+| FFZ-01 | Zoned flower cut did not call `flowerCoolingGate` | **Resolved** | `src/farmbench/engine/crop-zone-commit.ts` line 1425 calls `flowerCoolingGate` in the harvest branch and queues the order with `COOLING_REQUIRED` + notice |
+| FFZ-02 / F-11 | `ZONE_GDD_TARGETS` / `ZONE_GDD_BASE_C` had no flower entries | **Resolved** | `src/farmbench/engine/crop-zones.ts` lines 152–153 (`cut_flowers: 650`, `sunflower_flowers: 720`) and 172–173 (`5`, `6.7`), matching the crop catalog |
+| F-07 | Lot ids lacked a cut ordinal | **Resolved** | `harvestZone` mints `-cut${cutNumber}` and stores `cutNumber` on the lot |
+| F-08 | `cut_flowers` did not bind a flower cutter machine | **Resolved** | `src/farmbench/engine/scheduler/machine-capability.ts` line 942 requires a flower-scoped cutter |
 
-### FFZ-01 — High [source-verified] — zoned flower cut bypasses the serviceable-cooler gate (prompt FFZ-01)
+## Open findings
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#harvestZone` (lines 1229–1486) has no `flowerCoolingGate` call; the D/E harvest branch `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (harvest case, lines 1020–1273) calls `harvestZone` directly. Contrast `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (line 1459), which calls `infrastructure-assets.ts#flowerCoolingGate` and refuses/queues with `COOLING_REQUIRED` (`COOLING_REQUIRED_CODE`, lines 383–384, 435–470) when no serviceable cooler exists. Sale outlets also gate: `src/farmbench/tools/registry/market-channels.ts` line 800 and `tools/registry/storage.ts#holdFlowers` line 1792.
-- **Why:** a whole-field flower cut needs a built, serviceable bunch cooler before any bunch lot is minted; a zoned cut can mint four graded bunch lots with no cooler at all. The requirement is therefore outlet/path-dependent, not a property of the flower enterprise. Sale-time gating prevents a direct cash mint, so this is a compliance/consistency break rather than money creation.
-- **Exact fix:** in `crop-zones.ts#harvestZone`, before lot mint, accept a `FlowerCoolingGate` verdict from the caller (or call `flowerCoolingGate(state, structureId)` in `crop-zone-commit.ts#applyZoneDECommit` harvest case) and refuse with `COOLING_REQUIRED` + `enablingTool: 'build_structure'|'repair_structure'` when `!ok`; do not advance the zone cut counter or post cut labour on refusal. Mirror the whole-field queue-and-notice behavior (`crop-completion.ts:1460–1491`) so the order stays queued with the stand intact. Apply `flowerCoolerCapacityGate` for over-capacity lots as the whole-field path does.
-- **Positive regression:** a zoned `cut_flowers` work order on a field with no cooler is refused with `COOLING_REQUIRED`, the zone's `flowerCutting.cutsThisYear` is unchanged, and no inventory lot or cut-labour posting is created; building a serviceable `flower_cooler` makes the same order succeed.
-- **Negative regression:** a zoned cut with a serviceable, in-capacity cooler still mints the same `-cutN` bunch lot with the same grade and quantity as today.
+### FFZ-03 — High — No per-zone weather and no per-zone trafficability
 
-### FFZ-02 — High [source-verified] — zoned flower stands use wrong GDD target/base temperature whenever the table fallback is reached; agent guide publishes null (prompt F-11 / prior F-11a)
+**Problem.** `src/farmbench/engine/agronomy.ts` (zone tick, ~line 2137) computes one
+`localWeather = fieldWeather(...)` per field and passes the same `tMinC`, `tMaxC`,
+`frostMinC`, `wfps`, `pondDepthMm`, `hailIntensity` and heat-dome loss to every
+zone in `advanceAllZones`. `field.trafficable` is a single field-level boolean
+(`agronomy.ts` line 1500) that gates the whole zoned harvest in
+`createZonedHarvestWorkOrder` (`src/farmbench/tools/registry-work-order-harvest.ts`).
+`crop-zones.ts#microclimateForField` exists but has no caller. Consequence: two
+zones on one field cannot diverge in frost/hail/heat/soil outcome, and a wet or
+frozen zone cannot block one cut while another proceeds.
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#ZONE_GDD_TARGETS` (lines 136–152) and `#ZONE_GDD_BASE_C` (lines 155–171) have no `cut_flowers` or `sunflower_flowers` entries. Fallbacks at lines 531–532 (`plantZone`), 1062 (`validateZonePlant`/replant math) and `tools/registry/observability.ts#getCropGuide` line 1687 (`ZONE_GDD_TARGETS[crop] ?? null`). Catalog truth: `catalog/data/crops/cut_flowers.json` `base_c: 5`, `to_maturity_c_days: 650`; `sunflower_flowers.json` `base_c: 6.7`, `to_maturity_c_days: 720`. The live D/E work-order path does pass catalog values (`crop-zone-commit.ts:803–813, 886–894, 938–950`), so the primary planting route is correct; the defect is the fallback/guide and any caller that omits explicit GDD. `advanceZoneTick` also omits the solar modifier (`crop-zones.ts:776–792`) that the whole-field GDD path applies (`agronomy.ts:1184–1196`, `phenology.ts#solarGddModifier`), so zone and field bloom timing can diverge slightly even with the same target.
-- **Why:** a zone planted through any path that relies on the published table (strip builder, replant helpers, direct engine callers, fixtures) accrues toward 1200 °C-days at base 10 °C instead of 650/5 or 720/6.7 — roughly twice the required thermal time and the wrong base. `get_crop_guide` tells an agent the flower zone GDD target is `null`, hiding the real cutting contract. This materially misleads bloom planning and can push bloom past catalog cut windows.
-- **Exact fix:** add `cut_flowers: 650` and `sunflower_flowers: 720` to `ZONE_GDD_TARGETS` and `cut_flowers: 5`, `sunflower_flowers: 6.7` to `ZONE_GDD_BASE_C` (keeping them in sync with `catalog/data/crops/*.json`), or resolve both from `CropDefinition.gdd` in `plantZone`/`getCropGuide` and delete the second table. Thread the same `CropSolarInput` used by `quarterlyCropGdd` into `advanceZoneTick`'s `effectiveGddForDay` call so zone and field share `solarGddModifier`.
-- **Positive regression:** a flower zone planted without an explicit `gddTarget` reaches `flowering` on the same day as a whole-field flower stand under identical weather and catalog; `get_crop_guide(crop='cut_flowers')` reports `gddTarget: 650`.
-- **Negative regression:** an unknown crop id still receives the documented 1200/10 fallback and `get_crop_guide` still returns `null` for an unrecognised id.
+**Fix.**
+- Add a bounded per-zone weather seam in `src/farmbench/engine/weather.ts`
+  (e.g. `zoneWeatherForZone(field, zone, day)`) that offsets `tMinC`/`tMaxC`,
+  frost floor and hail by a small deterministic function of `zone.id`, and call it
+  from the zone loop in `src/farmbench/engine/agronomy.ts` (~line 2137) instead of
+  sharing `localWeather` across zones.
+- Compute `zoneTrafficable` per zone from `field.zoneSoils[zone.id]` in
+  `agronomy.ts` (same `isTrafficable`/tile-reopen logic) and persist it on the
+  zone; thread it through `src/farmbench/engine/zone-fanout.ts#planHarvestFanout`
+  and `createZonedHarvestWorkOrder` so `FIELD_NOT_TRAFFICABLE` becomes per-zone.
+- Delete or wire `crop-zones.ts#microclimateForField` to the same seam.
 
-### FFZ-03 — High [source-verified] — per-zone weather does not exist; all zones share one field reading (prompt FFZ-03)
+**Positive regression scenario.** Two zones, frost pocket only on Z-01, both at
+`flowering` in a cut window. Cutting Z-02 succeeds the same day while Z-01 is
+blocked with a per-zone code; Z-01's stand retains its quality penalty.
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#microclimateForField` (lines 1731–1740) returns a single `FieldWeatherProfile` keyed by field id (or one explicit field profile) and takes no zone id. The live caller `src/farmbench/engine/agronomy.ts#createAgronomySystem` (lines 2114–2164) passes field-level `localWeather.tMinC/tMaxC` and field-keyed maps `wfpsByField`, `pondDepthByField`, `hailIntensityByField` into `advanceAllZones`. `dynamicWaterFilledPoreSpace` (crop-zones.ts:1718) reads field soil water; `fieldZonesYieldFactor` (`field-zones.ts:175`) is the only per-zone yield modifier.
-- **Why:** frost pockets, hail swaths, wet/frozen trafficability and flowering heat cannot differ by zone. The advertised "heterogeneous field" behavior is limited to soil class, yield potential, population and crop stage — weather-driven kill/gating is uniform across all zones of a field, contradicting `lat.md/weather.md` field/zone microclimate intent and the prompt's stage-4 requirement that a wet/frozen zone block a cut while another may proceed.
-- **Exact fix:** add an optional `zoneId`/`ZoneWeatherProfile` seam to `microclimateForField` (or a `microclimateForZone(field, zoneId)`) derived from a zone centroid or explicit per-zone location; resolve tMin/tMax, frost floor, `HAIL_EVENT_INTENSITY` swath, `dynamicWaterFilledPoreSpace` and `floweringHeatGroup` from that seam inside `advanceZoneTick`; change the agronomy caller to key hazard maps by `field.id:zone.id` and pass a per-zone weather vector to `advanceAllZones`. Keep absent seams neutral so existing hashes are unchanged.
-- **Positive regression:** a frost-pocket zone (lower tMin) is stamped `stage: 'failed'`/`standStatus: 'failed'` while a neighbouring zone at the same tick continues accruing GDD; a wet/frozen zone refuses a cut with a specific zone-scoped code while another zone cuts.
-- **Negative regression:** a field with uniform zone weather produces byte-identical zone outcomes to today.
+**Negative regression scenario.** With both zones inside the same frost pocket,
+both cuts are blocked; no lot is minted and no zone progresses a cut.
 
-### FFZ-04 — Medium [source-verified] — observation does not publish per-zone cut counter, bunch yield or grade; zone detail reports the field stage
+---
 
-- **Where:** `src/farmbench/engine/observe.ts#buildObservation` (lines 4418–4438) projects only `id`, `acres`, `soilWaterMm`, `standStage`, `gddAccrued`, `gddTarget`, `status` per zone. `src/farmbench/tools/registry/observability.ts#getZoneDetail` line 1344 publishes `stage: field.cropStand?.stage ?? null` (field stand, not `zone.cropStand.stage`) and no `flowerCutting`; `src/farmbench/tools/registry/advanced-systems.ts#managementZonesTool` (lines 2832–2850) drops stand state entirely. `describeFieldZones` (`field-zones.ts:528`) does carry raw zone objects including `cropStand.flowerCutting`, and inventory lots carry `zoneId`/`cutNumber`/`grade` (`crop-zone-commit.ts:1219–1223`), so the data exists but the primary reads hide it.
-- **Why:** an agent using `get_observation`/`get_zone_detail` cannot see which cut a zone is on, its bunch yield or its persisted grade, and may mistake a null/field stage for a lagging flower zone. This is material agent friction and a partial failure of the stage-8 requirement.
-- **Exact fix:** extend the `zones[]` projection in `observe.ts#buildObservation` with `cropId`, `cutsThisYear`/`expectedCutsPerYear` from `zone.cropStand.flowerCutting`, per-zone `grade`/bunch quantity from lots keyed by `fieldId:zoneId`, and the next enabling tool; change `getZoneDetail` line 1344 to `zone.cropStand?.stage ?? field.cropStand?.stage ?? null` and add a `cutting` block. Keep `describeFieldZones` as the raw authority and have `get_management_zones` reuse its cut/stage fields.
-- **Positive regression:** after cut 2 in zone Z-02, `get_observation` shows `cutsThisYear: 2`, its grade and its bunch quantity, while zone Z-01 still shows `1`; `get_zone_detail` shows Z-02's own `flowering` stage.
-- **Negative regression:** a zone-less field still returns no `zones` block and a non-flower zone returns no `cutting` fields.
+### FFZ-04 — High — Per-zone cut counter, grade and bunch yield are not observable
 
-### FFZ-05 — Low [source-verified] — `cut_flowers` work-order operation and its `flower_cutter` specialty mapping have no producer
+**Problem.** `src/farmbench/engine/observe.ts#buildObservation` (zone projection at
+line 6166) reports `id`, `acres`, `weightSharePct`, `cropId`, `soilWaterMm`,
+`standStage`, `gddAccrued`, `gddTarget`, `status`, `history` — but not
+`cutsThisYear`, `expectedCutsPerYear`, bunch yield or grade. `get_field_status`
+zone rows (`src/farmbench/tools/registry/observability.ts` ~line 570) and
+`get_zone_detail` (line ~1480) omit them too. Only the `FLOWER_CUT_STATUS`
+briefing alert (`src/farmbench/engine/zone-observability.ts` line 754) and
+`get_inventory` expose cut count/grade to an agent. A rollup can hide a lagging or
+cull-only zone.
 
-- **Where:** `WORK_ORDER_OPERATIONS` includes `cut_flowers` (`scheduler/work-orders.ts:94`) and `SPECIALTY_FOR_OPERATION.cut_flowers = 'flower_cutter'` (`scheduler/index.ts:265`), but no caller creates an order with that operation: both whole-field and zoned flower cuts book `'harvest'` (`tools/registry-work-order-harvest.ts:931–936` and its whole-field path). The real cutter binding is equipment-level in `scheduler/machine-capability.ts:861–899` (`flowerCutterBound`, `IMPLEMENT_INCOMPATIBLE`, `configure_machine`), and crew labour is posted by `labor.ts#postFlowerCutLabour`.
-- **Why:** a published operation/specialty pair is dead; an agent reasoning from the operation list expects a flower-cutter specialty to gate the cut but it never runs. Not a loop blocker because the equipment gate does bind a flower-scoped cutter.
-- **Exact fix:** either route flower-cut bookings through `createOperationWorkOrder(state, 'cut_flowers', …)` for both whole-field and zoned cuts (and add `cut_flowers` to `ZONE_DE_OPS`), or remove the dead enum entry and mapping and document `harvest` + equipment scope as the single flower-cut authority.
-- **Positive regression:** a flower cut order reports operation `cut_flowers` and refuses an unqualified hand with a specialty-specific code.
-- **Negative regression:** grain harvest still books `harvest` and is unaffected.
+**Fix.**
+- Add `cutCount`, `expectedCuts`, `bunchYield`, `latestGrade` and `enablingTool`
+  to the zone row in `observe.ts#buildObservation` (~line 6166), sourced from
+  `zone.cropStand.flowerCutting` and zone-filtered flower lots.
+- Mirror the same fields in `observability.ts#getFieldStatus` (~line 570) and
+  `getZoneDetail` (~line 1480).
 
-### FFZ-06 — Low [source-verified] — zone flower cut ledgers are not validated by the invariant hub
+**Positive regression scenario.** One zone at cut 4 grade `cull`, a second at cut
+1 grade `florist_a`; `get_field_status` and the observation both show the per-zone
+counters and grades, not a single averaged field grade.
 
-- **Where:** `src/farmbench/engine/state/invariants.ts:1141–1177` validates `flowerCutting` on **field** stands only; `src/farmbench/engine/state/invariants-advanced-systems.ts:387–389` checks zone crop-id consistency but not `zone.cropStand.flowerCutting`. `harvestZone` (`crop-zones.ts:1284–1293`) and `createFlowerCuttingState` (`flower-contract.ts:162–185`) do enforce the bounds at write time.
-- **Why:** a corrupt or caller-authored zone cut counter (negative, non-integer, or > expectedCutsPerYear) would not fail at the phase boundary the way a field counter does. No public tool writes that field, so this is defense-in-depth rather than an exploitable path.
-- **Exact fix:** factor the field-stand cut-ledger check in `invariants.ts` into a shared `assertFlowerCutLedger(cutting)` and call it from the zone loop in `invariants-advanced-systems.ts` for every `zone.cropStand` whose `cropId` is a flower id.
-- **Positive regression:** a saved state with a zone `cutsThisYear: 5` fails `assertStateInvariants` with a zone-identifying error.
-- **Negative regression:** a valid four-cut zone ledger loads unchanged.
+**Negative regression scenario.** A zone with zero flower lots reports
+`cutCount: 0` and `bunchYield: 0` rather than inheriting the sibling zone's lot.
 
-## Resolved since prior audit (re-verified, not re-reported as open)
+---
 
-- Flower crop ids resolve: `catalog/schemas.ts#CROP_IDS` (lines 60–61), `FLOWER_CROP_IDS` (line 69); catalog rows for both ids.
-- Per-zone cut counter persists and increments on cut: `crop-zones.ts#harvestZone` (cutNumber, `cutsThisYear + 1`, `-cutN` lot id), rollover pin `#assertFlowerCutRolloverReplay`.
-- Bunch/stem units with no bushel fallback: `harvestZone` flower branch, `ZoneCommodityLot`, `harvestToInventory` integer rounding, `harvestLog.bushels === 0` for flower lots.
-- Grade/handling overlay is state-derived: `crop-zone-commit.ts#applyZoneDECommit` calls `harvestQualityOverlay` and refuses a missing flower overlay; grade rides on the persisted lot.
-- Zoned stands reach NAV/observation: `zone-observability.ts#zoneGrowingLines`, `scoring.ts#computeNav`; `buildObservation` per-zone block.
-- `cut_flowers` equipment/cutter binding is live at the capability layer (machine-capability.ts), so the prior F-08 concern is resolved at the equipment level (FFZ-05 records only the dead worker-specialty op).
-- Zone bounds/atomic creation, seed-lot crop identity guard (wrong crop/missing lot rejection), fan-out, queued activation, rotation memory and year rollover were all found live.
+### FFZ-05 — Medium — No cross-zone repeat-cut parity rule
+
+**Problem.** Each zone keeps an independent counter and GDD; nothing enforces or
+documents that "all zones advance together, or the skip is explicitly recorded".
+A zone can be cut 4 times while a neighbour is cut 0 times, and
+`planHarvestFanout` only returns a transient skip line at booking time. The
+shared per-zone logic parity does hold (same `advanceZoneTick` / `harvestZone`),
+but the prompt's parity contract is unimplemented.
+
+**Fix.**
+- Document the contract in `lat.md/flowers.md` ("Repeat-cut lifecycle") and
+  `lat.md/spatial-realism.md`.
+- Add `assertZoneCutParity(zones)` to
+  `src/farmbench/engine/state/invariants-advanced-systems.ts` (or a helper in
+  `crop-zones.ts`) that flags a zone whose `cutsThisYear` differs from its
+  neighbours unless a persisted skip record explains it.
+- When `planHarvestFanout` skips an unready zone, attach a per-zone skip line to
+  the notice (already partly present) and persist it as a skip record.
+
+**Positive regression scenario.** Zones at cuts (1,1,1) pass the parity check; a
+harvest of all three advances them to (2,2,2).
+
+**Negative regression scenario.** Zones at cuts (2,1,1) with no recorded skip fail
+the invariant; booking a harvest of only the ready zone is refused until a skip is
+recorded.
+
+---
+
+### FFZ-06 — Medium — A zone that becomes unready at commit silently completes
+
+**Problem.** In `src/farmbench/engine/crop-zone-commit.ts` the harvest branch
+returns `state` unchanged when `isZoneHarvestReady` is false (line ~1352) or the
+stand failed (line ~1361) — no notice, no error. The scheduler
+(`src/farmbench/engine/scheduler/index.ts` line 1182) still calls
+`commitZone(committed, zoneId)`, so the zone is marked done and the order can
+complete with no lot.
+
+**Fix.**
+- Either leave the zone uncommitted and keep the order open (so the agent can
+  retry), or emit a `ZONE_NOT_MATURE`/`ZONE_FAILED` notice with an enabling tool
+  (`get_zone_detail` / `terminate_crop`) and record the skip reason on the zone.
+- Add a guard in `applyZoneDECommit` harvest branch before returning `state`.
+
+**Positive regression scenario.** A harvest order whose zone fails before commit
+emits a skip notice naming the zone and enabling tool; no lot is minted.
+
+**Negative regression scenario.** A zone that remains at `flowering` in its window
+still commits and mints exactly one lot.
+
+---
+
+### FFZ-07 — Medium — `flower_cutter` specialty is not bound to flower harvest orders
+
+**Problem.** `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`
+(line 249) maps `harvest: 'machine_operator'`. The `flower_cutter` worker
+specialty (`src/farmbench/engine/workforce.ts` line 47) is only used by the chore
+roster (`src/farmbench/engine/task-assignments.ts` `flower_cut`). So a zone flower
+cut requires a machine operator, not a flower cutter.
+
+**Fix.**
+- Add a crop-aware required specialty (e.g. `requiredSpecialtyForOperation(state, order)`)
+  in `src/farmbench/engine/scheduler/index.ts` returning `flower_cutter` when the
+  order's crop is a flower crop; call it from `operatorQualifiedForOperation`.
+
+**Positive regression scenario.** A flower harvest order binds only a worker with
+`flower_cutter` (or the owner) and refuses a plain `machine_operator` crew.
+
+**Negative regression scenario.** A grain harvest order still binds a
+`machine_operator` and is unaffected.
+
+---
+
+### FFZ-08 — Low — Dead / duplicated zone helpers
+
+**Problem.** No live caller in `src/`:
+- `src/farmbench/engine/crop-zones.ts#microclimateForField` (line 1877)
+- `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (line 625)
+- `src/farmbench/engine/crop-zones.ts#rotationPenaltyForZone` (line 1651) — live path uses `field-history.ts#rotationPenaltyForFieldZone`
+- `src/farmbench/engine/field-zones.ts#appendZonedHistory` (line 414) and
+  `#mergeZonedHistoryToField` (line 433) — live path uses `appendZoneHistory` and
+  `mirrorHarvestZoneHistories`
+
+**Fix.** Wire each into the intended caller or delete it and update the `lat.md`
+citation; add a unit test asserting the live path uses one authority.
+
+**Positive regression scenario.** A unit test imports the live helper and proves
+the dead duplicate is absent from `src/`.
+
+**Negative regression scenario.** Re-introducing an alternative helper without a
+caller fails the lint/dead-code gate.
+
+---
+
+### FFZ-09 — Low — `flowerEnterpriseBudget.cutCount` undercounts zoned fields
+
+**Problem.** `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`
+computes `fieldCuts` only from `field.cropStand` (absent on zoned fields) and
+`postedCuts` as distinct cut numbers, so a 3-zone × 4-cut field reports
+`cutCount = 4` rather than 12.
+
+**Fix.** Count distinct `flowerCutLabour` posting keys (which include the
+`field:zone` scope) or sum zoned cut postings per zone/cut.
+
+**Positive regression scenario.** A 2-zone field with 4 cuts each yields
+`cutCount = 8` and the matching `costPerCutCents`.
+
+**Negative regression scenario.** A whole-field flower stand still reports 4 cuts.
+
+---
+
+### FFZ-10 — Low — `zoneSoils` is not advanced by the daily water/nutrient flux
+
+**Problem.** `field.zoneSoils` is written at `createFieldZones` and zone harvest
+nutrient settlement (`crop-zone-commit.ts` lines 1616, 1972) only; the daily
+`updateSoilWithFlux` writes `field.soil`. Per-zone soil water/nitrogen therefore
+does not track the season.
+
+**Fix.** In `src/farmbench/engine/agronomy.ts`, advance `zoneSoils[zone.id]`
+through the same water/ET/nutrient flux (scaled by zone acres) alongside the field
+soil, or derive zone soil from the field mean plus the zone's own settling.
+
+**Positive regression scenario.** Two zones with different `yieldPotentialPct`
+show distinct `zoneSoils` water/N after a dry week.
+
+**Negative regression scenario.** A single-zone field's `zoneSoils` equals
+`field.soil` exactly.
+
+## Suggested code-level placement of the three defining constraints
+
+1. Repeat-cut parity — implemented per zone (`advanceZoneTick`, `harvestZone`,
+   `flowerStandHarvestReady`); still needs FFZ-05 explicit parity/skip record.
+2. No bushel fallback — satisfied (`harvestZone` bunch unit, no bushel cap,
+   null moisture/test weight).
+3. Unique lot id per zone per cut — satisfied (`L-<field>-<zone>-<crop>-Y<year>-cutN`)
+   plus inventory id uniqueness invariant.

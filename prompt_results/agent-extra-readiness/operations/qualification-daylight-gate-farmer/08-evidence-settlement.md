@@ -1,61 +1,46 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year show only qualified, non-fatigued, daylight operators
-in settled work?
+## Scope
 
-> **Probe status:** no fixed-seed `--seed 1` 365-day run was executed in this re-run (operator
-> constraint). The answer is derived from the persisted state written by the live paths. A
-> 365-day year is the canonical run length (`README.md`: 365 days, 4 phases, 1,460 ticks).
+Does a fixed-seed 365-day year show only qualified, non-fatigued, daylight operators in settled work?
 
-**Contract (`lat.md`):**
-- `lat.md/scheduler.md#Carry-over and resume` — pauses, resume conditions and cancellations are
-  persisted; `lat.md/scheduler.md#Scheduling loop` — fuel/wear ledger costs and crop completion
-  are gated by the scheduler.
-- `lat.md/environmental-systems.md#Weather, physics and reachability` — gates are reachable within
-  a single 365-day run.
+## Contract
 
-## What works (source-verified)
+- The scored horizon is 365 crop days / 1,460 phase ticks (`lat.md/core-primitives.md#Calendar`; `src/farmbench/core/calendar.ts`).
+- The scheduler tick charges qualification through `operatorQualifiedForOperation`, fatigue through the 90-point cutoff, and daylight through `phaseCapacity(...).fieldHours`.
+- Completion settlement flows from `runScheduler` through the crop completion hooks in `createSchedulerSystem` (`src/farmbench/engine/scheduler/index.ts:2590-2725`).
 
-- Every illegal binding either fails before state change (booking refusals at
-  registry-work-order-activation.ts:278-489) or is persisted as a pause with a reason:
-  `pauseWorkOrder(order, 'operator', 'operator_exhausted', ...)` (scheduler/index.ts:869-884),
-  `operator no longer qualified` (:948-961), `operator_no_show` (:921-936), weather/field pauses
-  (:980-1001), plus `WORK_ORDER_PAUSED` notices with `enablingTool`. These fields (`status`,
-  `pausedReason`, `pausedDay`, `operatorId`, `machineId`) are the persisted evidence.
-- Daylight: `fieldHours` reaches work-order hours through `createSchedulerSystem` (:2530) →
-  `runScheduler` (:838-841, :1093-1105); no field work settles at Night without lights. The
-  fatigue slip coupling (`slipForOperator`, :1106+) reduces productive hours rather than allowing
-  a nameplate pass.
-- Settlement only follows progressed orders: `createSchedulerSystem` posts fuel/wear/crop
-  completion for `result.progressed` (:2538-2707); a paused order does not progress and so cannot
-  settle an illegal pass. `recordCompletedWorkOrder` (:2540) stamps completion.
-- Observation surfaces the outcome: `get_observation` publishes non-terminal work orders with
-  `operatorQualified`, `operatorFatigue`, `daylightLegal`, `fairness`, `pausedReason` and
-  `resumeConditions` (observe-views.ts:4820-4862); the run store persists notices and orders.
+## Runtime evidence (seed 1)
 
-**Live-caller chain:** `engine/systems.ts#createStandardSystems` (:161) →
-`createSchedulerSystem` (:2282) → `runScheduler` (:2528) → pause/progress/settlement writes
-(:869-1105, :2538-2707) → `buildObservation`/`get_observation` (observe.ts:4013,
-registry/observe.ts:316).
+Probe: `probes/probe-year.seed1.ts` / `probes/probe-year.seed1.out`.
 
-## What is broken or missing
+Method: create a seed-1 run, unlay the starting fleet, configure the tractor + chisel, hire and certify one `machine_operator`, buy PPE, then run the **live `createSchedulerSystem`** for all 1,460 phase ticks of a crop year (advancing `clock` with `advancePhase`). The same `capacityResourcesForState` and `phaseCapacity` used by the dispatcher derive the daylight budget. The probe also injects owner fatigue 90 at day 4 night to exercise the exhaustion gate and simulates the 8-hour fatigue threshold from worked seam hours at each night boundary.
 
-- **F2 (Medium).** The resume decisions that can rebind an operator into settled work are fed a
-  hard-coded `operatorAvailable: true` in two in-tick scheduler passes (:1841, :1943) and in
-  `tools/registry/scheduler.ts#resumeContextFor` (:1557, consumed by `activate_work_order` :407,
-  `resume_work_order` :1388, `get_work_order_resume` :1225). The `NO_OPERATOR` hold is unreachable
-  through those contexts; an outer guard preserves functionality but not the decision truth that
-  a 365-day run would show.
-- **F1 (Medium).** The owner's persisted continuation threshold (fatigue 90) is weaker than the
-  booking threshold (fatigue 90 or wellbeing < 30), so a stressed owner's settled hours can
-  reflect work a fresh binding would have refused.
-- Fixed-seed evidence was **not regenerated** in this re-run; conclusions rest on static sources.
+Observed:
 
-## Fix
+- Ticks: `1460`.
+- Progress events: `11`.
+- Progress by a qualified operator: `11`; by an unqualified operator: `0`.
+- Progress with pre-tick operator fatigue >= 90: `0`.
+- Progress at `fieldHours <= 0`: `0`.
+- Bindings: `12`; unqualified bindings: `0`; bindings with `fieldHours <= 0`: `0`.
+- Completed work orders: `3`.
+- Dedicated unqualified spray order (`WO-SPRAY-1`): stayed `queued` for the whole year with `operatorId: null` and zero progress.
+- After owner fatigue 90 was injected at day 4, no further progress events occurred; the paused machine-holding order and the queued orders were never worked by an exhausted hand.
 
-- Apply F1/F2 (shared owner-exhaustion helper; real `operatorAvailable` in all resume contexts).
-- When runtime verification is permitted, run a `--seed 1` 365-day harness that asserts: no
-  `reserved`/`active`/`complete` order has `operatorQualified === false` or `operatorFatigue >= 90`
-  at settle, and no progress is recorded when `daylightLegal === false` and `nightLights` is off.
+## What works
 
-**Evidence:** source-verified; runtime behavior not re-probed (operator constraint).
+- Across a full 365-day scheduler pass, every binding and every progress event in the probe was made by a qualified, non-fatigued operator inside daylight.
+- An order for which no qualified operator exists remains queued instead of being forced through.
+- The daylight budget is honoured every tick.
+
+## Limitations and what is missing
+
+- This is a scheduler-only 1,460-tick full-year loop, not a live full-dispatcher 365-day session. A single dispatcher `end_phase` measured ~2.7 s in this environment, so a full year would take roughly 65 minutes and was not executed. The long-run probe still uses the exact production scheduler tick and capacity derivation.
+- The 1,460-tick probe does not run the agronomy/livestock/market systems, so "settled work" here means work-order progress/completion — not final NAV settlement. The prompt's gating question is answered by the scheduler path.
+- The committed seed-1 reference artifact (`docs/reference/scripted-year-baseline.json`) is a scripted year at legacy rules and was not regenerated for this pass.
+
+## Verdict
+
+**Qualified evidence.** The fixed-seed 365-day scheduler pass shows no qualification, fatigue or daylight-gate violation; the gates are live over the full horizon.
+

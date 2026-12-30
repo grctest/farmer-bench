@@ -1,38 +1,52 @@
-# Stage 3 — Batch processing and lot minting (`process_value_added_batch`)
+# Stage 3 — Batch processing and lot minting
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; runtime **not re-probed**.
+## Verdict
+
+Partial (source-verified). The curing path consumes a real raw kg lot, applies 0.72 yield and 22 min/kg labour plus 540¢/kg energy, mints a `processed_curing` lot with `VAL-BATCH-…`/`VAL-LOT-…` ids, and does not read a caller price, grade or quantity. Six of ten advertised inputs are unreachable (F-01) and the call has no idempotency key (F-07).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Source symbol / line | Evidence class |
-|---|---|---|---|
-| Exposed | Pass — exactly one entry, `field_work`, phase `M/A/E` | `tools/registry/value-added-processing.ts:108-176` | source-verified |
-| Reachable | Pass — requires an owned line, a real accepted raw lot and cash for labour/energy | engine `:895-949`, `:1029-1038` | source-verified |
-| Executed | Pass — handler validates/normalizes, ignores grade/price keys, routes to real handler and posts ledger | registry `:117-174`; engine `:887-1190` | source-verified |
-| Effective | Pass — consumes raw, applies 0.72 yield, mints `processed_curing` kg lot with engine ids/value | engine `:971-1018`, `:1047-1062`, `:1112-1130` | source-verified |
-| Caller-proof quantity/price | Pass — no quantity/price argument; ignored keys echoed | registry `:159-164`; `tool-validation.ts#ECHOED_SOURCE_ARG_KEYS` `:112-116` | source-verified |
-| Freshness intake | Pass — expired graded lots refused before mutation | engine `:903-908` | source-verified |
-| Withdrawal lineage | Pass — probes only the consumed lot's source herd | engine `:931-954` | source-verified |
-| Repeatable | **Partial** — no domain idempotency key (F-03); remainder reprocessing is intended | engine `:887-1190`; dispatcher `idempotencyKey` `:922-940` | source-verified |
-| Grade provenance | **Partial** — finished grade is the static `profile.grade` for meat (F-01) | engine `:1120-1128` | source-verified |
-| Settled/durable | Pass — balanced inventory/cash posting and monotonic batch sequence | engine `:1055-1059`, `:1086-1105`, `:1137-1154` | source-verified |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `process_value_added_batch` (phase `M/A/E`, `field_work`; schema carries `line_id`, `lot_id`, `packaged` + generated common keys) | `valueAddedToolEntries` order 145.2; no predicate | `process_value_added_batch` | `processValueAddedBatch` | synchronous; per-day capacity counter | `ProcessingBatchState` persisted with id, lineId, outputLotId, sourceLotId/sourceProductId/sourceGrade/sourceValueCents, `sourceWithdrawalUntilTick`, dates, `shelfLifeDays`, `spoiled`, `processedKg`, packaging; `assertValueAddedState` bounds batch count (24), sequence, per-line kg ≤ 90 | `get_value_added_status` / `valueAddedObservation` show batch age, shelf life, output kg/value; `get_value_added_status` shows lot register price | debit `inventory`, credit `cash` for labour+energy+packaging; once key `VALUE-ADDED-COST:${batch.id}` | `src/farmbench/tools/registry/value-added-processing.ts:116-190`; `src/farmbench/engine/value-added-processing.ts:945-1285` | source-verified | Pass with F-01/F-07 caveats |
+| Reachable | owned `curing` line + raw kg lot + cash | `processValueAddedBatch` requires an owned line, an existing positive lot, accepted input, no expired graded lot, no hold/residue/quarantine, no lien, no unsound grade, no blocking withdrawal, remaining daily kg, room under the 24-batch cap, and enough cash | handler then engine | refuses `UNKNOWN_ID`, `INVALID_QUANTITY`, `UNKNOWN_PRODUCT`, `CAPACITY_EXCEEDED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `EXPIRED_PRODUCT`, `SALE_REQUIRES_LIEN_RELEASE`, `UNSOUND_LOT`, `WITHDRAWAL_BLOCKED`, plus the unregistered `RESIDUE_HOLD_ACTIVE`/`NO_PROVENANCE` (F-04) | n/a | every refusal returns the original state; graded/sold paths untouched | status reports remaining capacity | no posting on refusal | `value-added-processing.ts:945-1050` | source-verified | Pass (F-04 caveat) |
+| Input mapping | `rawInputProductId`, `curing.inputAliases`, `rawLotQuantityKg` | `pork`/`lamb`/`graded-carcass`/`meat-chicken` map to `meat`; units `kg`/`lb`/`cwt` convert; `head` returns 0 | `processValueAddedBatch` | `sourceQuantityKg = rawLotQuantityKg(unit, quantity, productId)` | n/a | `RAW_UNIT_KG` = { kg:1, lb:1/2.2046, cwt:100/2.2046 } | n/a | n/a | `value-added-processing.ts:216-286` | source-verified | **Fail for 6 advertised aliases (F-01)** |
+| Yield and capacity | `batchKg = min(sourceKg, remainingKg)`; `outputKg = floor(consumedKg × 0.72 × 1000)/1000` | `curing` capacity 90 kg/day, yield 0.72 | `processValueAddedBatch` | `consumeInventoryQuantity` consumes the exact source units; output lot quantity is `outputKg` kg; `processedTodayKgByLine[lineId]` capped at 90 | Night does not process; the day key resets naturally | invariant: finite, ≥0, ≤90 per line | status/observation report used/remaining kg | only transformation cost crosses the ledger; no register margin enters NAV at booking | `value-added-processing.ts:1040-1100, 1205-1260` | source-verified | Pass |
+| Caller cannot set price/grade/quantity | schema includes `grade`, `priceCents`, `priceCentsPerKg`, `valueCents`, `quantity` | handler reads none; phone echo only for grade/price keys in `ignoredArgs` | `process_value_added_batch` | output grade from `profile.grade` unless source downgraded (keeps source grade) or flower; output value from `source.valueCents × gradeMultiplier` + costs | n/a | batch records `sourceGrade`/`sourceValueCents` | status shows output grade and value | no caller mark reaches the ledger | `tools/registry/value-added-processing.ts:146-190`; `value-added-processing.ts:1105-1150` | source-verified | Pass (F-09 note for `quantity`) |
+| Idempotency | no request key | no guard | `processValueAddedBatch` | a replay may consume the next chunk of the same lot and mint a new batch | n/a | `batchSequence` retained; ids unique | status shows both batches | a replay posts a second transformation cost | `value-added-processing.ts:1130-1145` | source-verified | **F-07 (Medium)** |
 
-**Verdict: Partial (F-01 High, F-03 Medium).**
+## Trace narrative
 
-## Complete trace
+1. **Dispatch.** `process_value_added_batch` reads `lineId`/`line_id` and `lotId`/`lot_id`. It validates the line is owned first (no side effect on a bad line id), then checks the refused-fruit/flower disposal shim, then checks `packaged`, then calls `processValueAddedBatch`.
+2. **Engine intake.** `processValueAddedBatch` resolves the line profile, finds the raw lot, and enforces: positive quantity; graded-lot expiry gate; hold/quarantine/residue gate; lien gate; unsound-grade gate; positive kg quantity; accepted input alias; no active withdrawal; non-zero daily capacity; batch cap; positive consumable units and output; positive source book value.
+3. **Units.** A raw meat lot created by `manage_livestock collect unit=kg` is booked in `kg` (the quantity is converted from the catalog lb pool by `/ LB_PER_KG`), so `rawLotQuantityKg` returns the kg quantity directly. A `lb` or `cwt` lot converts cleanly too. Head-priced aliases (`beef-calf`, `cull-cow`, `spent-hens`) resolve to 0 kg and cannot be processed (F-01).
+4. **Yield and costing.** Consumes `min(sourceKg, remainingKg)`; `outputKg = floor(consumedKg × 0.72 × 1000)/1000`; labour = `consumedKg × 22 × 25¢`; energy = `consumedKg × 540¢`; optional packaging `consumedKg × 3¢`. Requires positive source value (`NO_PROVENANCE` otherwise — F-04).
+5. **Minting.** `VAL-BATCH-<seq>` and `VAL-LOT-<lineId>-<year>-<day>-<seq>`; batch persists lineage, `sourceGrade`, `sourceValueCents`, `sourceWithdrawalUntilTick`, dates, `shelfLifeDays` (90, or 97 packaged), `spoiled: false`, `processedKg` and optional packaging.
+6. **Ledger.** Debit `inventory`, credit `cash` for the transformation cost with once key `VALUE-ADDED-COST:${batch.id}`; raw-to-made value stays inside the inventory asset account, and no register-price margin enters NAV at booking.
+7. **Observation.** `get_value_added_status` re-derives age/effective shelf life; `valueAddedObservation` exposes the batch and finished lot.
 
-- **Public tool/action + exact schema.** `process_value_added_batch` / same `action`, domain `field_work`, phase `M/A/E` (registry `:109-116`). Handler reads `lineId`/`line_id`, `lotId`/`lot_id` (`:119-120`) and `packaged` (`:131`). Grade and price keys (`grade`, `priceCents`, `priceCentsPerKg`, `valueCents`) are not read and are echoed in `ignoredArgs` (`:159-164`); `validateToolArgs` classifies caller price keys as echoed/non-authoritative (`tool-validation.ts:112-116`, `:134-160`). Generated schema: `TOOL_ARG_KEYS_BY_NAME.process_value_added_batch = ['packaged']` (input-schema-fallbacks `:240`) plus `COMMON_TOOL_ARG_KEYS` supplying `lineId`, `lotId`, `lot_id`, `action` (`:1199-1278`).
-- **Registration / availability predicate.** One entry at order `145.2` in `valueAddedToolEntries`; admitted via `isAgentAdmitted`/`providerVisibleTools`; phase-gated M/A/E; no `available(state)` predicate, but the handler's engine preconditions effectively require an owned line and a raw lot.
-- **Handler.** `invoke` (registry `:117-174`) first calls `disposeRefusedLotForProcessing` (fruit/flower refused-grade exit — not applicable to a meat lot), then calls `processValueAddedBatch(state, lineId, lotId, state.clock, packaged)`. Failure returns `{state, code, data:{lineId,lotId}}`, adding `enablingTool: 'dispose_expired_finished_good'` for `EXPIRED_PRODUCT` (`:139-151`). Success adds `redirect: ['sell_direct']` only for missing/canning/freezing lines (`:155-158`; doc scopes the hint to produce lines — `lat.md/crop-operations.md:121`).
-- **Engine mutation.** `processValueAddedBatch` (`:887-1190`):
-  - Intake: line and lot must exist (`UNKNOWN_ID`, `:895-899`); expired graded lots refused (`:903-908`); `quantity > 0` and convertible kg (`:909-920`); product accepted through `rawInputProductId`/`MEAT_INPUT_IDS` and `profile.inputAliases` (`:921-930`); only the source lot's own herd is withdrawal-probed (`:931-949`); inherited withdrawal tick captured (`:950-954`).
-  - Capacity: daily per-line kg counter keyed `${yearIndex}-${day}`; `CAPACITY_EXCEEDED` at zero remaining (`:955-970`); active-batch cap 24 (`MAX_PROCESSING_BATCHES`, `:291`, `:972-974`); consumed units computed unit-aware, fractional for kg (`:975-1010`).
-  - Yield and value: `outputKg = floor(consumedKg × 0.72 × 1000)/1000` (`:1011-1018`); labour `round(consumedKg × 22 × 25)` (`:1019-1023`, no `/60`); energy `round(consumedKg × 540)` (`:1024`); optional packaging (`:1025-1027`); `INSUFFICIENT_FUNDS` (`:1029-1031`); `NO_PROVENANCE` when source book value ≤ 0 (`:1036-1038`); `outputValueCents = consumedValueCents + weanedPremium + totalCost` (`:1039-1048`). The register price never enters booking (comment `:1032-1035`).
-  - Minting: `consumeInventoryQuantity` draws the real raw units (`:1050-1054`); `nextSequenceAfter('VAL-BATCH', …)` (`:1055-1059`); `outputLotId = VAL-LOT-${lineId}-${year}-${day}-${sequence}` (`:1060`); `batch.id = VAL-BATCH-${sequence}` (`:1062`); batch records lineage (`sourceLotId`, `sourceProductId`, `sourceWithdrawalUntilTick`, `withdrawalCheckedTick`), `kind: 'curing'`, production stamps, `shelfLifeDays = 90 (+7 if packaged)`, `spoiled: false`, `processedKg` (`:1061-1081`).
-  - Finished lot: `productId: 'processed_curing'`, `quantity: outputKg`, `unit: 'kg'`, `valueCents: outputValueCents`, `grade: profile.grade ('cured')` for non-flower sources (`:1112-1125`), `processedFromLotId: source.id` (`:1129`). Only flower sources copy `source.grade`/`storageQuality` (`:1121-1128`) — F-01.
-  - Ledger/state: debit `inventory` / credit `cash` for transformation cost (`:1086-1105`); `recordChainAudit` marks the production duty complete (`:1109-1164`); valueAdded counters updated with `batchSequence`, `processedDayKey`, `processedTodayKgByLine` (`:1137-1154`). Returns consumed/output kg, cost, source/remaining quantities and remaining capacity (`:1165-1188`).
-- **Scheduler/Night caller.** None at call time. The minted batch is later aged by `advanceProcessingNight` (stage 4).
-- **Persisted state / invariants.** `state.inventory` (finished lot), `valueAdded.batches`, `batchSequence`, per-day capacity counters. `assertValueAddedState` caps batches at 24, requires unique batch ids `VAL-BATCH-\d+`, valid produced day 1-365, `shelfLifeDays >= 1`, boolean `spoiled`, and `batchSequence >= highest live sequence` (invariants-extra `:981-1008`).
-- **Observation / alert.** Status batch readout adds `batchId`, `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct`, `packagingCostCents` (registry `:190-209`); finished-lot readout adds `salePriceCentsPerKg = 3,000`, `expectedRevenueCents`, `batchId`, shelf life, spoilage share and disposal enablingTool when spoiled (`:242-300`).
-- **Ledger / NAV settlement.** Only transformation cost crosses the ledger boundary (`:1082-1105`); the finished lot's book value is carried in the `inventory` NAV bucket (scoring `:771-775`). No sale margin is minted at booking.
-- **Idempotency limit (F-03).** The dispatcher dedupes only identical `(name, args, phase, day, year)` under one `callId` (`dispatcher.ts:922-940`); a new round or callId re-executes, consuming more raw and minting a second lot. No domain `batchKey` exists in the handler or schema.
+## Failure paths
+
+| Condition | Code | State effect |
+|---|---|---|
+| Unknown line or lot | `UNKNOWN_ID` | None |
+| Zero/negative source quantity | `INVALID_QUANTITY` | None |
+| Head-priced alias converted to 0 kg (F-01) | `INVALID_QUANTITY` | None |
+| Product not accepted by the line | `UNKNOWN_PRODUCT` | None |
+| Daily 90 kg exhausted | `CAPACITY_EXCEEDED` | None |
+| 24 active batches | `RECORD_CAP_EXCEEDED` | None |
+| No booked source value | `NO_PROVENANCE` | None, **but unregistered → HARNESS_ERROR (F-04)** |
+| Cash below transformation cost | `INSUFFICIENT_FUNDS` | None |
+| Hold/quarantine/unsound/lien/withdrawal/expired | corresponding code | None (except the handler's intended refusal-disposal for fruit/flower) |
+
+## Findings
+
+- F-01 (Medium): six of ten advertised curing inputs are unreachable.
+- F-04 (Medium): `NO_PROVENANCE`/`RESIDUE_HOLD_ACTIVE` are unregistered result codes.
+- F-07 (Medium): no idempotency key; a replay can consume more source.
+- F-09 (Low): `quantity` appears in the generated schema but is ignored; required args are not boundary-validated.
+

@@ -1,55 +1,48 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Evidence class: **source-verified**. Runtime not probed.
+**Evidence class: source-verified.**
 
-## Trace
+## Shared-truth outlets
 
-| Trace field | Evidence |
+| Outlet | Consumes persisted truth | Source symbol |
+|---|---|---|
+| Crop sale (spot / direct / elevator) | PHI-violated lots downgraded to sample grade at harvest | `engine/crop-completion-harvest.ts` (`phiViolated` → `grade: sample`, violation) |
+| Graded lot sale | `settledLotPriceCents` + `GRADE_DISCOUNTS` | `engine/market-sale-paths.ts` |
+| Refused-lot disposal | `lotGradeHoldQuarantineBlock` / `refusedLotDisposal` (2500c once-keyed) | `engine/food-safety.ts` |
+| Livestock / milk | `milkOutletBlock` (SCC/temperature/antibiotic) | `engine/dairy-operations.ts` |
+| Collateral pledge | `collateralOutletLotDecision` reads persisted refusal | `engine/lender.ts` |
+| Donation | `donationOutletDecision` reads persisted refusal | `engine/community.ts` |
+| Fuel sale/burn | `fuelLotOutletGate` | `engine/fuel-pricing.ts` |
+| Machine resale | `machineSaleQuoteCents` → `realisticResaleValueCents` (condition, hours, age) | `engine/machinery.ts#machineSaleQuoteCents` |
+| Machine auction | `auctionRealisedGrossCents` / `auctionSettlement` (book × condition × hours × age × noise) | `engine/machinery.ts#auctionSettlement` |
+| Collateral pledge (machines) | collateral uses persisted machine resale value | `engine/lender.ts` |
+
+## Verified refusal truth
+
+- PHI violation → harvest lot becomes `sample` grade and records violation (`crop-completion-harvest.ts`), so the lot value is docked consistently through `settledLotPriceCents`.
+- Caller grade/hold/price override keys are ignored in sale paths (`IGNORED_SALE_PRICE_ARGS`, `lotGradeHoldQuarantineBlock`) — cannot launder a held lot.
+- Machine sale/auction quote is derived from persisted condition/engine hours and can never be higher than the catalog anchor (`buildStartingState` invariant).
+
+## Gaps at this gate
+
+1. **Residue refusal is wired to no outlet** — `sprayer-hygiene.ts#sprayResidueRefusal` returns `{code:'RESIDUE_REFUSAL', enablingTool:'manage_sprayer clean'}` and `RESIDUE_REFUSAL_THRESHOLD = 0.1`, but grep over `src/` shows no callers. `SPRAY_RESIDUE_OVERRIDE_KEYS` is likewise unconsumed. A field whose `contaminationByField` exceeds the threshold (or whose machine has an incompatible residue mode) can still sell every lot at full grade. This is a laundering path for the anti-laundering gate (F-01).
+2. **Machine resale ignores hygiene state** — `machineSaleQuoteCents` and `auctionSettlement` take no hygiene input; a contaminated sprayer sells at the same condition-based price as a clean one (F-02). Combined with `sellMachine` → `releaseSprayerRegistration`, the residue history is erased at the moment of sale.
+3. **Dirty sprayer collateral** — collateral pledge uses the same resale value; no hygiene discount.
+4. **No buyer refusal path for contaminated crop** — only PHI is enforced through grading; contamination/residue has no counterpart in the crop sale gate (`sprayResidueRefusal` dead).
+
+## Anti-laundering attempts modelled
+
+| Attempt | Result (source) |
 |---|---|
-| Public tool/action and schema | `sell_spot`, `sell_direct`, `settle_elevator`, `sell_product`, `donate_product`/donation outlet, `sell_machine`, auction tools, `pledge_collateral` |
-| Registration/availability predicate | `availableToolsForState`; sale tools are phase `M/A/E` |
-| Handler | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `market-channels.ts#marketChannelsToolEntries`; `machinery.ts` sell; `finance-credit.ts` pledge |
-| Engine mutation | `market-sale-paths.ts` sale settlement; `food-safety.ts#sharedOutletLotBlock`; `equipment-acquisition.ts#sellMachine` |
-| Scheduler/Night caller | `createMarketSystem`; `createFinanceSystem` |
-| Persisted state | Inventory lots with grade/quality/hold stamps; machine condition/resale; collateral applications |
-| Observation/alert | `saleRefusalFor` codes; `CROP_QUALITY_REFUSED_CODE`; food-safety hold codes; `SALE_REQUIRES_LIEN_RELEASE` |
-| Recovery action | Dry/regrade, hold release, lien release, alternate outlet, disposal |
-| Buyer/disposal gate | Crop and product outlets; machine sale; collateral |
-| Ledger/NAV settlement | Cash/inventory/crop-sales; equipment/cash/gain-loss; collateral value |
-| Exact source symbol | `src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal`; `src/farmbench/engine/market-sale-paths.ts#saleRefusalFor` |
-| Evidence class | source-verified |
+| Cleaning one sprayer to clear another's contamination | **Blocked**: `cleanSprayer` recomputes `contaminationByField` as the strongest remaining machine |
+| Relabeling a lot via caller grade/price | **Blocked**: caller price/grade keys ignored in sale paths |
+| Year rollover to clear residue | **Blocked**: residue/contamination not year-scoped |
+| Asset sale to clear residue | **Succeeds** — `sellMachine` calls `releaseSprayerRegistration` (F-02) |
+| Ownership change / alternate buyer | **Blocked** for grade/hold via shared outlet gates; **succeeds** for residue because no outlet reads it (F-01) |
+| Donation / feed diversion | **Blocked** for refused/held lots via `donationOutletDecision`; residue not consulted (F-01) |
+| Custom spraying / insurance / salvage | **Blocked** for refused lots via shared gates; residue not consulted (F-01) |
+| Caller `residuePct`/`residueCleared` override | Ignored keys are only defined (`SPRAY_RESIDUE_OVERRIDE_KEYS`) — gate itself is never invoked (F-01) |
 
-## Outlet parity for sprayer truth
+## Outcome
 
-| Outlet | Consumes tank residue / changeover? | Consumes PHI grade? | Consumes machine condition? |
-|---|---|---|---|
-| Crop spot / direct / elevator | **No** | Yes - lot grade `sample` from PHI flows through the grade ladder | n/a |
-| `sell_product` (livestock / processed) | **No** - food-safety residue is herdown withdrawal/probabilistic tests, not sprayer residue | n/a | n/a |
-| Donation / neighbour sale / feed diversion / slaughter / salvage / insurance / collateral | **No** - `sharedOutletLotBlock` covers hold/traceability/residue-test/soundness, not sprayer tank residue | n/a | n/a |
-| Machine sale / auction | **No** - proceeds come from condition, hours and age | n/a | Yes |
-| Collateral pledge | **No** - value resolves from the machine resale basis | n/a | Yes |
-| Graded / processed finished goods | **No** - own shelf-life and safety gates | n/a | n/a |
-
-`sprayResidueRefusal` is documented as the "single refusal authority for every
-spray outlet", and `RESIDUE_REFUSAL_THRESHOLD` is `0.1`, but no caller invokes
-it. `RESIDUE_REFUSAL` appears only in its own definition and doc comments.
-`SPRAY_RESIDUE_OVERRIDE_KEYS` is likewise never read by a sale handler. A lot
-harvested from a field with a capped `0.2` contamination debit sells at the
-same price as a clean lot, and a registered sprayer carrying a residue stamp
-sells at the same hammer price as a clean one.
-
-The other half is correct: the PHI violation is stamped on the lot at harvest
-(`crop-completion-harvest.ts` lines 1446-1447) and every grain outlet prices the
-persisted lot through `settledLotPriceCents`; food-safety holds are checked per
-outlet through `sharedOutletLotBlock`; machine sale reads the same condition
-truth as NAV.
-
-## Required proof
-
-Every crop/product/asset outlet consumes the same residue, grade, safety and
-condition truth, and no weaker outlet launders it: **refuted for spray residue
-on every outlet; verified for grade, food-safety hold and machine condition**.
-
-**Verdict: Partially functional.** One central truth (sprayer residue) is
-unconsumed, so the anti-laundering requirement fails even though the other
-truths are shared.
+**Partially met.** Grade/PHI/held-lot outlets are consistent; the spray-residue refusal and contaminated-machine valuation lane is not wired.

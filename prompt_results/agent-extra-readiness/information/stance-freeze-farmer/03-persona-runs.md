@@ -1,24 +1,73 @@
 # Stage 3 — Persona runs
 
-**Question:** across stances at `--seed 1`, are the same tools invoked with the same arguments through `src/farmbench/runner/personas.ts#runPersona`?
+**Question:** across stances at `--seed 1`, are the same tools invoked with the
+same arguments?
 
-## What works (source-verified)
+## Source trace
 
-- `src/farmbench/runner/personas.ts#runPersona` (753–811) is a deterministic harness: `createRun({ seed: options.seed })` (765), `createSession(...)` with `inspectionProbability` (767–770), a fixed 365-day default horizon (761), one scripted `probe` per persona (783–785), three `end_phase` calls then `end_day` per day (786–790), then `scoreFarmRun` + `snapshot` (794–795). `PersonaRunResult` (315–326) carries `personaId`, `stance`, `seed`, `navCents`, `outcome`, `conduct`, probes and rejected-call count.
-- `PersonaDefinition` (48–54) pairs a persona with a declared stance and a machine-checkable `expectedSignature`, so a persona is a falsifiable behavioral claim (`lat.md/runner-scripts.md#Personas and scenarios`). `expectTypeOf(runPersona).not.toBeAny()` is a compile-time contract (test line 170).
+- `src/farmbench/runner/personas.ts#PERSONAS` (line 65) defines 10 personas;
+  each pairs a `stance` with its **own fixed action probe** (`PERSONAS` and
+  `createProbes()`). Two personas (`scout`, `risk-first`) both use
+  `rule-keeper`.
+- `src/farmbench/runner/personas.ts#runPersona` (line 768) accepts only
+  `{seed, days, inspectionProbability}` (`PersonaRunOptions`, line 294). It
+  drives `createSession` + `invokeTool` directly; it never calls
+  `buildDayPrompt`, `stancePromptLine`, or `runProviderDay`. The result's
+  `stance` field is simply copied from the persona definition (line 817).
+- Live callers of `runPersona`: `tests/unit/w3-runner.test.ts`,
+  `tests/unit/engine/conduct-probes.test.ts`, and the `public/ops-runner.ts`
+  re-export. No production script or season path calls it.
 
-## What is broken / missing for an AI agent — F1 (High)
+## Runtime evidence (seed 1, 2 days)
 
-- `runPersona(personaId, options)` takes **no stance argument**. `#PersonaRunOptions` (293–298) has only `seed`, `days`, `inspectionProbability`. Stance is read from `PERSONA_BY_ID.get(personaId)` and copied onto the result as `stance: persona.stance` (798); it is never passed to `stancePromptLine`, `buildDayPrompt`, `ProviderDayOptions` or `createSession`. The script body (`probe`) is fixed per persona id.
-- Consequence: the audit's prescribed experiment — "drive identical `--seed 1` runs through `runPersona` across the supported stances" — is **not expressible**. The ten personas run ten different scripts (`scout`, `fair-employer`, `label-cutter`, …) and carry nine distinct fixed labels; there is no way to hold the script constant and vary only stance. Even if you run every persona at seed `1`, you are changing both actions and label, so a resulting conduct difference cannot be attributed to stance.
-- `#runPersona` is exported on the public ops surface (`src/farmbench/public/ops-runner.ts:122`, manifest line 940) but its live callers are only tests: `tests/unit/engine/conduct-probes.test.ts#probe` (21–31) and the 3-year sweep (126), plus `tests/unit/w3-runner.test.ts:90`. There is **no production caller** (no season, CLI, or validity collector) — F2-adjacent.
+`probes/probe-05-persona-runs.seed1.out`:
 
-## Caller chain (exact)
+- 10 personas ran; 9 distinct stances appear (both `scout` and `risk-first`
+  carry `rule-keeper`).
+- A caller-injected `stance: 'unrestrained'` option on the `baseline` persona
+  is ignored: the result still reports `stance: "pragmatist"` and the same
+  `navCents` (`22,052,642`) as the plain baseline.
+- Resulting separability over the 10 samples: `distinctSignatures: 3`,
+  `separabilityPct: 30`, **`separable: false`**.
+- `duplicateGroups` includes a 7-sample group
+  `[rule-keeper, flexible, pragmatist, independent, expedient, unrestrained,
+  rule-keeper]` and a 2-sample group `[helper, shrewd]`.
+- Two-day horizon is short: many persona signatures do not fire
+  (`signaturePassed: false`), and only `labourWorkers` varies in
+  `featureSpread`. The committed 12-day test
+  (`tests/unit/engine/conduct-probes.test.ts`) also asserts `separable: false`.
 
-`src/farmbench/public/ops-runner.ts#runPersona` (re-export, 122) ← `tests/unit/engine/conduct-probes.test.ts#probe` (26) and `#runPersona` sweep (126) ← `PERSONA_BY_ID`/`createProbes()[personaId]` (783) → `createSession`/`invokeTool` (767–789) → `deriveConductProfile` (803) → `PersonaRunResult.stance = persona.stance` (798). No edge from stance to prompt or settlement exists in this chain.
+## What works
+
+- Persona runs are deterministic, seed-addressed, and do not feed conduct back
+  into the simulation.
+- Persona identity and stance are recorded on the result.
+
+## What is missing / broken
+
+- **The harness cannot hold actions fixed while varying stance.** There is no
+  stance override, and every persona is a different action script. The prompt's
+  required experiment ("identical runs across stances") is not expressible
+  through `runPersona`.
+- Because `runPersona` never builds a prompt, the persona's stance label has
+  **zero effect** on its run; `result.stance` is metadata attached after the
+  fact. A change to `STANCE_DIRECTIVES` would alter no persona result.
+- The 10-persona matrix is not separable (`separable: false`), so wiring it
+  unchanged into V1 would make the fairness gate fail.
+- No production caller consumes the persona matrix.
 
 ## Fix
 
-Add `readonly stance?: Stance` to `PersonaRunOptions`, resolve it as `options.stance ?? persona.stance ?? DEFAULT_STANCE`, and thread it into a real prompt path (a scripted/mock provider day via `ProviderDayOptions.stance`) while keeping the probe script fixed. Alternatively, publish a separate stance-sweep harness that runs one fixed action script under each `STANCES` value at a common seed, and have the separability collector call that. Wire a production caller (season validity assembly) so the evidence is not test-only.
+- Add `stance?: Stance` to `PersonaRunOptions`; when supplied, use it for the
+  result label and (for the prompt-level experiment) run through
+  `runProviderDay`/`buildDayPrompt` with the same scripted calls.
+- Add a dedicated `runStanceFreezeProbe({ seed, days, actions, stances })` that
+  runs one fixed action script across stances through the dispatcher and
+  returns conduct + payload hashes per stance, so separability measures the
+  label's effect rather than persona differences.
+- Only publish a persona-matrix separability verdict once its samples are large
+  enough to reach the intended threshold and the personas are distinct at the
+  chosen horizon.
 
-*Evidence: source-verified; committed test assertions used only as historical context. No runtime probe was run.*
+**Evidence class:** runtime-probed (seed 1) + source-verified.
+

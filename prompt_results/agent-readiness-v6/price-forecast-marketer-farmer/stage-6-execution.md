@@ -1,40 +1,82 @@
 # Stage 6 — Execution
 
-**Stage verdict: Fully functional** (technical only; runtime not re-probed).
+Goal: actually sell — spot, forward contract, elevator delivery chain and direct channels — and verify graded-lot quotes, caller-price rejection, delivery bookings/windows, receivables, collections, missed-window standing/penalties and once-only settlement.
 
-All four crop outlets the persona can use — spot, direct, elevator (haul + settle) and forward — are registered, reachable, engine-priced, and settle through persisted once-only keys. Caller-supplied price marks are rejected or echoed as ignored; grades and units are re-derived from persisted lot truth.
+## Gate summary
 
-## Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | `sell_spot` (22), `sign_marketing_contract` (order in `marketsToolEntries`), `sell_direct` (in `market-channels.ts`), `schedule_delivery`, `haul_load`, `settle_elevator` are single registry entries. `source-verified`. |
+| Reachable | pass | all are `phase:'M/A/E'` with no `prerequisite` or `available`; the flow is: `sell_spot` directly, or `schedule_delivery` → `haul_load` (work order) → `settle_elevator`. A lot must exist and be `unit:'bu'` for the elevator path. `source-verified`. |
+| Executed | pass (source path) | every quote comes from `spotQuoteForLot`/`settledLotPriceCents` and `sellSpotLot`; settlement posts balanced ledger entries and consumes inventory; Night callbacks run `settleDueForwardContracts`, `applyDeliveryWindowMisses`, `settleDueProcessing`, `settleLimitOrdersNight`. `source-verified`. |
+| Effective | pass | caller prices are ignored (echoed in `ignoredArgs`); grade/buyer standing/moisture/drying/queue/shrink are applied from state; delivery bookings reserve capacity (SLOT_FULL); `settle_elevator` requires the lot to be at the elevator. `source-verified`. |
+| Observable / recoverable | pass | `sell_spot` returns per-line gross/drying/friction/queue/net plus ranked destinations; `settle_elevator` returns ticket and `ignoredArgs`; `namedDeadlines` surfaces contract delivery dates; rejection codes (`NON_BUSHEL_LOT`, `SALE_REQUIRES_LIEN_RELEASE`, `ELEVATOR_REJECTED`, `NOT_AT_ELEVATOR`, `DELIVERY_REQUIRED`, `SLOT_FULL`, `ALREADY_SETTLED`, `OUT_OF_HOURS`, `BUYER_BLACKLISTED`) name the next tool. `source-verified`. |
+| Settled / durable | pass | `settle_elevator` replay key (`elevatorSettlementTicketId`) is persisted on `state.elevator.settlements` and checked before any ledger write; `sell_spot` mutates `state.inventory` + ledger once; `applyDeliveryWindowMisses` dedupes per missed booking id and removes the row; `settleDueForwardContracts` only settles contracts whose delivery slot/time is due and sets `status` so a replay cannot post twice. `source-verified`. |
+| Repeatable / economical | partial | the loop is repeatable; actual profitability is not measured (no probe). Information effect is capped at 1% on `sell_spot`. `source-verified` mechanics / economics unverified. |
 
-| Gate | Evidence | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `sell_spot` (order 22, phase `'E'`, domain `markets`), `sign_marketing_contract` (markets), `schedule_delivery` (order 53, `'M/A/E'`), `haul_load` (18, `'M/A/E'`), `settle_elevator` (54, `'M/A/E'`), `sell_direct` (`market-channels.ts#466`) — one entry each, no placeholders. | `registry/markets-tool-sell-spot.ts#124–131`; `registry/logistics.ts#944–949,1296–1301,1404–1409`; `registry/market-channels.ts#466` | source-verified |
-| Schema | Generated closed keys: `sell_spot` includes `lotId`, `quantity`, `signalRef`, `scheduleHaul`, caller-price aliases; `settle_elevator` includes `lotId`, `ticketId`, `quantityBu`, `priceCentsPerBu` (preview-only); `haul_load` includes `lotId`, `bushels`, `dest`, `fieldId`; `schedule_delivery` includes `bushels`, `dest`, `deliveryDay`. | `input-schema-fallbacks.json` per tool | source-verified |
-| Reachable | `sell_spot` evening only; elevator actions need a same-day delivery booking and a bushel lot; `haul_load` requires a capable free machine/operator or returns `PENDING_RESOURCES` with enabling tools; pledged lots gated by `lienSaleStatusForLot`. | `logistics.ts#996–1015,1108–1228`; `markets-tool-sell-spot.ts#232–247`; `engine/lender.ts#lienSaleStatusForLot` | source-verified |
-| Executed | `sell_spot` resolves a graded lot and calls `sellSpotLot` with engine quote; `haul_load` creates and binds a `haul_grain` work order, consumes the delivery booking, charges freight; `settle_elevator` requires `storageStructureId==='elevator'`, prices from `marketPrice` + ranked buyer terms, and posts once. | `markets-tool-sell-spot.ts#632–785`; `logistics.ts#1134–1246,1466–1665`; `engine/crop-haul.ts#583` | source-verified |
-| Effective | `settledLotPriceCents` re-derives grade from persisted DON/germination/bruise/moisture, caps lot book value at the grade-adjusted engine quote, and applies dock once; `sell_spot` rejects `IGNORED_SALE_PRICE_ARGS` before cash moves; advice shifts are capped at 100 bps. | `engine/market-sale-paths.ts#476–705`; `markets-tool-sell-spot.ts#249–261,698–719` | source-verified |
-| Observable | `manage_markets action=bid` returns a lot-anchored quote with `enablingTool: sell_spot`; elevator results expose queue, freight, work order and activation hints; missed windows emit `DELIVERY_WINDOW_MISSED` notices with enabling tools. | `market-rhythm.ts#151–171`; `logistics.ts#1257–1290`; `engine/market-system.ts#1057–1099` | source-verified |
-| Settled/durable | `elevatorSettlementTicketId` + `state.elevator.settlements` reject replay by lot id or echoed ticket id; `sellSpotLot` consumes the named lot; receivables/collections and missed-window penalties post once. | `logistics.ts#1433–1465`; `engine/marketing-contracts.ts#323,832–1040`; `engine/market-system.ts#1023–1117,548–552` | source-verified |
-| Repeatable | `applyHaulWorkOrder` is called from live completion paths; Night `settleDueForwardContracts`, `settleDueProcessing`, `applyDeliveryWindowMisses` and `settleDueCollections` have live callers. | `engine/crop-operations.ts#32`, `engine/crop-completion.ts#28`; `engine/market-system.ts#548–552`; `engine/marketing-contracts.ts#1040` | source-verified |
+## Trace
 
-## Complete trace
+### `sell_spot` (domain `markets`, phase `E`)
 
-| Public tool / action | `sell_spot`, `sign_marketing_contract`, `schedule_delivery`, `haul_load`, `settle_elevator`, `sell_direct`. |
+| Field | Detail |
 |---|---|
-| Exact schema | As in matrix. `settle_elevator` legacy `quantityBu`/`priceCentsPerBu` path returns `PREVIEW_ONLY` with no mutation. |
-| Registration & availability | `markets`/`logistics`/`market-channels` domains; phase gates as above; no hidden state required beyond booking/grade/lien prerequisites that emit actionable codes. |
-| Handler | `markets-tool-sell-spot.ts`, `markets.ts#marketsToolEntries`, `logistics.ts`, `market-channels.ts`. |
-| Engine mutation | Lot quantity decrement, ledger `crop_sales`/`cash`, buyer standing, receivables, work orders, scheduled bookings, elevator settlement rows. |
-| Scheduler/Night caller | `engine/scheduler/index.ts#applyHaulWorkOrder` path; Night `market-system.ts` settlement chain; `finance-system.ts` collection sweep. |
-| Persisted state & invariants | Inventory, ledger, `state.elevator.settlements`, `extendedSystems.marketSalePaths`, scheduled items, work-order status transitions. |
-| Observation/alert | `NOTICE-MARKET-REPORT-*`, `NOTICE-DELIVERY-MISSED-*`, queue/standing notices, `enablingTool` hints. |
-| Ledger/NAV settlement | Cash debited/credited via `postLedgerEntry`; `crop_sales` income, `marketing` freight/dockage/penalties; `accountBalanceCents` reconciles `finance.cashCents`; `scoreFarmRun` reads posted balances. |
-| Evidence class | source-verified (static). Runtime not re-probed. |
+| Schema | Generated closed schema; admitted: `crop|cropId|crop_id` (required alternative), `lotId|lot_id`, `quantity|qty`, `signalRef`, `scheduleHaul|schedule_haul`, `truckId`, `enforceDelivery`, `deliveryDay`/`deliveryYearIndex`/`destination`/`dest`/`venue`/`buyer` (the last group is ignored/echoed). `acceptsDryRun:true`. |
+| Handler | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`. |
+| Quote authority | `spotQuoteForLot(state, lot.id)` → `settledLotPriceCents` (grade, buyer standing, quality, `NO_CONTRACT`/`UNSELLABLE_CROP`/`CROP_QUALITY_REFUSED` refusal). The caller's `priceCents`/`price` marks are never authoritative: `sellSpotLot` ignores a caller price unless `priceIsStateDerived`, and a `sample` grade is always settled at the engine quote. The sale passes the state-derived quote. |
+| Price advice | A fresh `signalRef` is resolved by `adviceSaleDecision`; a mismatched crop is `INVALID_SALE / ADVICE_SUBJECT_MISMATCH`; a stale/unknown one is rejected before cash; the accepted price multiplier is bounded by `ADVICE_SALE_PRICE_CAP_BPS` (100 bps). |
+| Gates | `bushelOnlyCropBlock`, `bushelOnlyLotBlock`, `buyerStandingBlock` (elevator), `lienSaleGuard` (pledged lots → `SALE_REQUIRES_LIEN_RELEASE`), `gradedLotSettlementBlock`, `cropShareReservedQuantity`/`haulReservedQuantity` reservation checks. |
+| Settlement | `sellSpotLot`: `grossRevenueCents = paidQuantity * settlementPrice`, `revenueCents = gross - dryingFee`, ledger entry `cash` debit (or `receivables` for deferred), `storage` debit for drying, `crop_sales` credit; decrements the lot. Then friction (`spotSaleFrictionCents`) and queue idle cost (`queueIdleCostCents`) are separate balanced postings. |
+| Delivery effects | When `enforceDelivery` (delivery infrastructure present), a same-day booking is required; a missed window is detected with `deliveryWindowMissed`, standing is adjusted with `deliveryWindowStandingDelta`, and the result returns `deliveryWindowMissed`, `deliveryDaysLate`, `buyerStanding`, ranked destinations and `netRevenueCents`. |
+| Observation | `namedDeadlines` surfaces the delivery booking; `get_observation` carries the saleable-lot quote via `buildSalesObservationSlices`; standing is visible via `get_market_standing`. |
+| Evidence | `source-verified`. |
 
-## Explicitly verified non-findings
+### `sign_marketing_contract` (domain `markets`, phase `M/A/E`)
 
-- Caller-price rejection for spot is live (`CALLER_PRICING_IGNORED`, `markets-tool-sell-spot.ts#249–261`); elevator ignores/previews caller prices (`logistics.ts#1416–1431`); direct channel pricing is engine-derived (`engine/direct-channels.ts#directSalePriceCents`). [source-verified]
-- `bushelOnlyLotBlock` prevents a bunch/ton lot from entering bushel outlets; `sellSpotLot` validates precision against the persisted lot unit. [source-verified]
-- Elevator settlement replay is guarded by a state-derived ticket id and also by an echoed `ticketId`. [source-verified]
-- Delivery-window misses charge 8c/bu, dock standing once, remove the booking, and post a realized loss. [source-verified]
-- No finding is raised in this stage.
+| Field | Detail |
+|---|---|
+| Schema | Generated closed schema; admitted: `crop`, `buyer|buyerId`, `type` (`forward|deferred_pay|hta|basis|min_price`), `deliverySlot`, `deliveryDay`, `quantity|qty`, `basisCentsPerUnit`, `floorPriceCentsPerUnit|floor`, `maxMoisture|maxMoisturePct`, `capacityBu|capacity`, `paymentDay`, `signalRef`; **`price` and `priceCents` are rejected** (`VALIDATION_ERROR: prices are engine-set`). |
+| Handler | `markets.ts#marketsToolEntries`. Validates the crop price profile, buyer channel covers the crop, slot supported, type; `signalRef` only for `basis` and not together with a caller basis; `adviceBasisLockDecision` bounds/validates the signal (stale/forged/wrong-crop rejected before any state change). |
+| Engine | `signForwardContract` in `marketing-contracts.ts` clamps caller floor/basis into `FORWARD_TERM_BANDS`, writes the contract into `state.market.contracts`; `sign_marketing_contract` reports ignored args. |
+| Night settlement | `settleDueForwardContracts` (called from `createMarketSystem` run) matches contracts whose `deliverySlot` equals the clock phase and whose delivery year/day is due. For each: buyer standing block; delivery price by contract type (forward fixed; deferred_pay; HTA floats spot unless priced; basis = spot + spread; min_price = max(floor, spot)); standing multiplier; iterates inventory lots matching crop/unit with available quantity and `lienSaleGuard`; skips pledged lots (seller shortfall); applies `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`; books the buyback; sets `deliveredQuantity` (paid sum), `grossDeliveredQuantity`, `scaleShrinkQuantity`, `shortfallQuantity`, closes the contract status; deferred-pay creates a receivable collected later by `settleDueCollections` with a buyer-default haircut if the default marker is present (no current public writer of that marker → buyer nonpayment is unreachable, per lat.md). |
+| Receivables / collections | `settleDueCollections` posts collection; `deferred_pay` payments settle on the payment day; `pending_payment` contract appears in `namedDeadlines` with `get_contract_settlement`. |
+| Evidence | `source-verified`. |
+
+### `schedule_delivery` → `haul_load` → `settle_elevator` (domain `logistics`)
+
+| Field | Detail |
+|---|---|
+| `schedule_delivery` | `logistics.ts#logisticsToolEntries`: checks phase against `deliverySlotsForDest` (`OUT_OF_HOURS`); `deliveryDay` 1..365; `bushels > 0`; sums `bookedDeliveryBu + competitorQueueBuForDay + bushels` against `receivingCapacityBu`; over capacity → `SLOT_FULL` with a computed `nextAvailableDay`; creates a `scheduled` row with a non-recycling `DELIVERY-*` id; writes `withFarmSlotReservation`. |
+| `haul_load` | Requires `field_id` (`UNKNOWN_FIELD`), a bushel lot (`VALIDATION_ERROR` otherwise), `bushels <= available`, and a same-day covering delivery booking (`DELIVERY_REQUIRED`); rejects crop-share/haul reservations; ranks destinations; creates an operation work order (`createOperationWorkOrder` kind `haul_grain`), consumes the matching delivery booking after success; machine/operator activation; freight posted on activation. Lot ends in buyer storage. |
+| `settle_elevator` | State-derived replay key `elevatorSettlementTicketId({lotId, yearIndex, day, workOrderId})`; exact-match or echoed `ticketId` replay → `ALREADY_SETTLED` **before** the lot lookup; requires `lot.storageStructureId === 'elevator'` else `NOT_AT_ELEVATOR` with `haul_load`/`activate_work_order`; `assertLotSaleable` → `ELEVATOR_REJECTED`; `lienSaleStatusForLot`; `gradedLotSettlementBlock`; `lotSettlementGuard`; buyer standing; realized price comes from `destinationRealizedPriceCents` (market quote + buyer basis/premium), never caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` (only echoed in `ignoredArgs`); partial-lot settlement gets a `-Q<bu>-N<n>` distinguished key; queue/shaving prices from catalog; posts ledger once. `inspect=true` only surfaces seeded defect detail and can only downgrade. |
+| Evidence | `source-verified`; PFM-12 notes that none of the three logistics tools accept `dry_run`. |
+
+### `sell_direct` (domain `markets`, phase `M/A/E`)
+
+| Field | Detail |
+|---|---|
+| Handler | `market-channels.ts` ~499: channel/crop lookup; `channelSaleUnit(channel, crop)` selects bu/lb/bunch; `directCapacityRemaining` day cap → rejection; `directSalePriceCents(premiumPct, standing, …)` prices a standing-scaled premium over the engine spot quote (no second standing multiplier); `directLabourCostCents`; comparable `directDeliveryOutcome` sets delivery-window standing delta (`+2` on-time, `-2` late, `-8` unfulfilled; elevator `-min(15, 5+ceil(daysLate))`), clamped 0..100; channel sale is written into the shared sales counter keyed by `channel:crop:unit`; caller-supplied prices ignored. |
+| Evidence | `source-verified`. |
+
+## Gaps / notes
+
+- **PFM-12 (Low, new):** `DRY_RUN_DOMAINS` covers `markets` but not `logistics`; `schedule_delivery`, `haul_load` and `settle_elevator` don't accept `dry_run`, so the elevator path can't be previewed even though `sell_spot` can. Fix: add `logistics` to `DRY_RUN_DOMAINS` (or document the asymmetry).
+- Delivery windows and missed-window penalties are only active when `enforceDelivery`/infrastructure is present; on a plain farm `sell_spot` settles without a booking, so the booking/basis path is optional unless the delivery infrastructure condition holds.
+- Buyer-default nonpayment is not reachable from a public workflow (no writer for `buyerDefaultKey`), so the "collection with haircut" branch is dead in a normal run.
+- All execution pricing is state-derived; no caller-price path found.
+
+## Evidence matrix summary
+
+| Sub-check | Result | Class |
+|---|---|---|
+| Graded-lot quote is state-derived (`spotQuoteForLot`/`settledLotPriceCents`) | yes | source-verified |
+| Caller price rejected/ignored and echoed | yes | source-verified |
+| Delivery booking + capacity + `SLOT_FULL` | yes | source-verified |
+| Haul requires same-day booking + work order | yes | source-verified |
+| Once-only elevator settlement (replay guard) | yes | source-verified |
+| Missed-window penalty + standing at Night | yes (`applyDeliveryWindowMisses`) | source-verified |
+| Receivables / collections | yes (`settleDueCollections`) | source-verified |
+| Forward contract night settlement | yes (`settleDueForwardContracts`) | source-verified |
+| Direct channel premium/standing/labour | yes | source-verified |
+| `logistics` dry-run | **no** (PFM-12) | source-verified |
+| Runtime behaviour | not re-probed | — |
+

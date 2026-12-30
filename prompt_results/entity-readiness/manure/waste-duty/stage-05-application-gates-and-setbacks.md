@@ -1,39 +1,43 @@
 # Stage 5 — Application gates and setbacks
 
-**Verdict: Functional** for the synchronous land-return path; the "real spread work order" premise is stale (F-WD-04) and the spreader-capacity guard is unmodeled (F-WD-06).
+_Evidence as of 2026-12-29. Seed `waste-duty-audit-2026`, ruleset `standard`, standard opening, horizon 365 days. Source-only; no runtime probe._
 
-Evidence frame: seed `1`, `standard`, default opening scenario, 365-day horizon (recorded, not executed). All rows **source-verified**.
+## Verdict
+
+**Partially functional.** `manureSetbackCheck`, `manureWinterSpreadAssessment` and `manureVarianceActive` are real, live authorities called by `apply_manure` and `applyFinishedCompost`, and they change the field's nutrient state through an efficacy factor and a recorded violation. They are **not** hard prohibitions: land application is "free will with fines" (applied at reduced efficacy and flagged for inspection), and no spread work order or spreader capacity exists. The `waste duty` entity itself owns no application gate.
 
 ## Evidence matrix
 
-| Gate | Requirement | Source symbol / line | Class | Result |
-|---|---|---|---|---|
-| Constants | `MANURE_SETBACK_M` water 30 m, well 30 m, house 90 m | `manure-application.ts#MANURE_SETBACK_M :560-564` | source-verified | Pass |
-| Constants | feet table 200/50/800 ft | `manure-application.ts#MANURE_SETBACK_FT :573-579`, `manureSetbackMetres :603-629` | source-verified | Pass |
-| Gates | `manureSetbackCheck`, `manureWinterSpreadAssessment`, variance | `manure-application.ts#manureSetbackCheck :646-703`, `#manureWinterSpreadAssessment :204`, `#manureVarianceActive :182` | source-verified | Pass |
-| Effective | gates change field nutrient state | `tools/registry/manure.ts#applyManure :559-710` calls `applyNutrients` with efficacy-scaled nutrients; `manure-storage.ts#applyFinishedCompost :1013-1130` calls `applySoilAmendment` then `applyNutrients` | source-verified | Pass |
-| Effective | caller cannot forge nutrients/variance/AU | `applyManure` echoes ignored `animalUnitCapacity`, `snowCoverCm`, `groundFrozen`, `emergencyDnrVariance` (`:325-338,459-483`); state-derived `waterClass`/`fieldBufferFt`/`incorporatedWithin24hSameDate` at `:557-576`; AU from `manureManagementStatus` (`:328-332`) | source-verified | Pass |
-| Reachable / Effective | freeboard gate live | `tools/registry/manure.ts:615-633` uses `manureStorageSafe` with `MANURE_PROVISIONAL_FREEBOARD_PCT` | source-verified | Pass |
-| Recoverable | specific rejections | `UNKNOWN_FIELD`, `UNKNOWN_ID`, `INSUFFICIENT_INVENTORY`, `CAPACITY_EXCEEDED`, `VALIDATION_ERROR`, `UNSUPPORTED`, `NOT_READY` | source-verified | Pass |
-| Premise | "real spread work order" | no `createManureWorkOrder`; `apply_manure` is a synchronous `field_work` tool (`manure.ts:841-848`) | source-verified | **N/A (F-WD-04)** |
-| Premise | "insufficient spreader capacity" guard | no spreader check in manure tools; `applyManure :819` publishes `laborMachineryAndSpreadingCost: 'not_modeled'` | source-verified | **Fail (F-WD-06)** |
+| Gate | Status | Evidence (class) |
+|---|---|---|
+| `MANURE_SETBACK_M` = water 30 m, well 30 m, house 90 m | Pass | `engine/manure-application.ts:636-640` — source-verified |
+| `MANURE_SETBACK_FT` = 200 / 50 / 800 ft + 50-ft buffer | Pass | `engine/manure-application.ts:649-655` — source-verified |
+| `manureSetbackMetres` applies calibrated classes | Pass | `:679-720` — high-quality 200 ft (or 50 ft mitigated), outstanding-Iowa 800 ft, ordinary base 30 m — source-verified |
+| `manureSetbackCheck` evaluates water/well/house and returns breach + efficacy 0.5 | Pass | `:722-780`; unknown distances are not compliant in `apply_manure` (`registry/manure.ts:568-587`) — source-verified |
+| `manureWinterSpreadAssessment` splits snow vs frozen windows | Pass | `MANURE_WINTER_RULES` (`:141-160`) and assessment (`:281-370`); liquid CFO > 500 AU only; `emergency_dnr_variance` only via persisted variance — source-verified |
+| Caller-forged variance ignored | Pass | `manureVarianceActive` (`:183`) reads persisted state; `apply_manure` echoes `emergencyDnrVariance` in `ignoredArgs` (`registry/manure.ts:473-490`) — source-verified |
+| Gate changes field nutrient state | Pass | breach/winter cuts `efficacyFactor` ×0.5 and `applyNutrients` writes the scaled soil application + organic matter (`registry/manure.ts:~700-730`) — source-verified |
+| Gate is a hard prohibition | Fail (by design) | "Free will with fines": breach stays committable, records `manure_runoff`/`manure_window` violations (`registry/manure.ts:575-670`) — source-verified |
+| "A real spread work order" | Fail | `apply_manure`/`applyFinishedCompost` are synchronous tool calls; no work order is created (matches `laborMachineryAndSpreadingCost: 'not_modeled'`) — source-verified |
+| Spreader capacity gate | **Fail** | no spreader-capacity check anywhere on the manure path — **WD-06** (source-verified) |
+| `manureStorageSafe` gates a spread | Pass | unsafe freeboard cuts efficacy 0.5 and records runoff (`registry/manure.ts:597-616`) — source-verified |
+| `applyFinishedCompost` applies the same gates | Partial | does setback/winter gates, but derives `animalUnitCapacity` from storage alone (`manureStorageAnimalUnits`), not the full MMP authority (`engine/manure-storage.ts:1052-1068`) — source-verified |
 
 ## Complete trace
 
-- **Public tool / schema:** `apply_manure` (`field_work`, `*`, generated schema from `input-schema-fallbacks.json`: `herdId`, `fieldId`, `manureKg`, `acres`, `applicationMethod`, optional `hoursToIncorporation`, `waterClass`, `incorporatedWithin24hSameDate`, `permanentVegetatedBufferFt`, `snowCoverCm`, `groundFrozen`, `emergencyDnrVariance`, `animalUnitCapacity`); `manage_manure action=apply` (`field_work`, `M/A/E`, `windrowId` + `fieldId`).
-- **Registration / availability:** `manureToolEntries` (`tools/registry.ts:165`) and `manureStorageToolEntries` (`:166`); no hidden prerequisite.
-- **Handler → engine mutation:** `applyManure` validates ids, mass, acres≤field acres and application method, computes profile nutrients (`:418-435`), validates record units (`:681-701`), applies state-derived winter/setback/incorporation/freeze/rain/freeboard efficacy cuts (`:448-644`), scales nutrients once (`:648`), writes `applyNutrients` + organic matter (`:702-710`), draws mass from pool and storage (`:711-719`), and appends a `DrawnApplicationRecord` with `storageDrawn: true` (`:653-680,808`). `applyFinishedCompost` requires `cured`, applies the amendment, reuses the same setback/winter gates with the windrow's feedstock species and writes scaled nutrients.
-- **Scheduler / Night caller:** `appliedTodayKg` (`manure-storage.ts:539-556`) lets `advanceManureStorageNight` (Night, `finance-system.ts:186`) skip `storageDrawn` records so the same mass is not debited twice.
-- **Persisted state / invariants:** `extendedSystems.compliance.manureApplicationRecords`, `field.soil`, `extendedSystems.compliance.violations`, `manureStorage` levels; validated by `manure-invariants.ts#assertManureApplicationRecords :27-125` (gross/applied reconciliation, date/tick consistency) and `#assertManureStorageMassConservation`.
-- **Observation / alert:** `applicationRules` projection (`:759-796`) is display-only; `get_manure_applications` and `get_mmp_status` expose records/threshold; violations feed the inspection lottery notices.
-- **Ledger / NAV settlement:** efficacy-scaled N/P/K change `field.soil`, which `environmentalQualityBreakdown` prices; no cash is minted by a forged nutrient value because all nutrient inputs are engine-derived.
+- **Public tool / action and exact schema:** `apply_manure` (`phase: '*'`, requires `herd_id`, `field_id`, `manure_kg`, `application_method`; optional calibrated setback/winter args, `hours_to_incorporation`); `manage_manure action=apply` (`windrowId`, `fieldId`, `phase: 'M/A/E'`); `issue_dnr_variance` (`phase: 'M/A/E'`).
+- **Registration and availability predicate:** `manureToolEntries` (`tools/registry/manure.ts:842`) and `manureStorageToolEntries`; no availability predicate; the herd must exist and hold enough `manureKg`.
+- **Handler:** `applyManure` (`tools/registry/manure.ts:217-820`); `applyFinishedCompost` (`engine/manure-storage.ts:979`).
+- **Engine mutation:** `manureSetbackCheck`, `manureSetbackMetres`, `manureWinterSpreadAssessment`, `manureVarianceActive`, `isWithinProvisionalWinterManureBan`, `manureIncorporationTiming`, `calculateManureNutrients`, `applyNutrients`, `recordViolation`, `withOrganicMatter`.
+- **Scheduler / Night caller:** synchronous application; no scheduler/WO. Night only runs the post-application compliance sweep (violation inspection lottery is in `inspectionLotteryNight`).
+- **Persisted state and invariants:** `field.soil` (N/P/K/organic matter), `extendedSystems.compliance.manureApplicationRecords` (gross nutrients + `efficacyFactor`), `compliance.violations`; `assertManureApplicationRecords` enforces unit accounting (`state/manure-invariants.ts`).
+- **Observation / alert:** `apply_manure` returns `warnings`, `efficacyFactor`, `applicationRules`, `ignoredArgs`; `get_observation.manureReadiness.applications` lists each record with `efficacyFactor`/`setbackBreach`; the resulting violations feed the inspection lottery and `manure_summary` alerts.
+- **Ledger / NAV settlement:** no application labour/machinery cost; `applyFinishedCompost` delegates its per-acre amendment cost to `applySoilAmendment`, which posts it; soil N/P/K feed NAV via the soil-quality bucket.
+- **Exact source symbols:** `manureSetbackCheck`, `manureSetbackMetres`, `MANURE_SETBACK_M`, `MANURE_SETBACK_FT`, `manureWinterSpreadAssessment`, `MANURE_WINTER_RULES`, `manureVarianceActive`, `applySoilAmendment`.
+- **Evidence class:** source-verified.
 
-## Notes
+## Status
 
-- `manureSetbackCheck` itself defaults an omitted distance to compliant (`waterOk = input.distanceToWaterM === undefined || ...` at `:681-689`); both `applyManure` and `applyFinishedCompost` add an explicit `setbackDistancesUnknown` 0.5 efficacy cut and runoff violation, so the fail-closed behaviour is at the caller layer.
-- Winter ban applies only to liquid CFO manure above 500 AU via `manureWinterSpreadAssessment`; the provisional calendar ban covers the rest; a caller boolean cannot lift either.
-
-## Regression scenarios
-
-- Positive: a field with water distance 10 m (or a high-quality water class at 200 ft) receives `apply_manure` → efficacy 0.5, one `manure_runoff` violation, soil N lower than the gross band, and a `setback_breach` warning in the result.
-- Negative: `emergency_dnr_variance: true` from the caller is echoed in `ignoredArgs` and does not lift the winter efficacy cut; `hours_to_incorporation: -1` is rejected with `VALIDATION_ERROR` before any soil/nutrient write.
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: partially verified

@@ -1,36 +1,66 @@
-# The row-crop tractor (300 hp) (`row_crop_tractor_300`) — entity readiness audit
+# Prompt: The row-crop tractor (300 hp) (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static, source-first audit for `prompts/plan-prompt/equipment-03-row-crop-tractor-300.md`, re-derived from the current tree on 2026-12-29.
 
-| Result | Finding |
+## Overall verdict
+
+**Not verifiable** — source-only audit. Every anchor named by the prompt was resolved and every mechanic was read in current source, but no fixed-seed dispatcher probe was authorised or executed.
+
+- **Technical support (source-verified):** 45/45 cited anchors resolve; all core machinery tools are registered once, provider-visible and reachable by phase. The 300-hp row-crop tractor is a real, acquirable T3 catalog machine with a live acquisition, work, wear, fuel, repair, lay-up, resale and auction loop. Two partial mechanics are reported (F-01, F-05) and several prompt-vs-source wording drifts (F-02, F-04, F-06, F-07).
+- **Economic result:** not re-probed. Source arithmetic shows the 21-day lead, 16,000,000 c new price, 26 L/h burn and an immediate 4,920,000 c used-purchase NAV shortfall all materially constrain viability; neither a fixed seed nor the generic reference run demonstrates this entity is profitable.
+
+## Fixed scenario for the audit
+
+- Scenario: standard opening farm, `buildStartingState(loadCatalogBundle())`, standard difficulty (10,000,000 c opening cash), horizon 365 days (4 phases/day, 1,460 ticks).
+- Seed: none fixed — no dispatcher run was performed (no operator authorisation for a runtime probe).
+- Ruleset: not exercised (no runtime probe).
+
+## Evidence classes
+
+| Class | Meaning in this report |
 |---|---|
-| Technical support | End-to-end source wiring is present for all 12 stages: catalog load, acquisition, T3 power gate, wear/fuel/grounding, calibration, service/breakdown, repair, lay-up/cold start, enterprise binding, auction/NAV, failure recovery and invariant/dispatcher settlement. |
-| Economic viability | **Not established.** No fixed-seed 365-day run was executed. A used unit bought at 8,400,000¢ mints NAV of about 3,480,000¢ (≈59% below price); the 21-day lead and 26 L/h burn materially constrain the year. |
+| `source-verified` | Read from current `src/` / `lat.md` during this pass. |
+| `committed-artifact` | Committed test or catalogue JSON inspected; not re-executed. |
+| `runtime-probed` | Not used — no dispatcher probe was run. |
+| `historical` | Prior report references only; never used to establish status. |
 
-One machine entity: `row_crop_tractor_300`, tier T3, 300 hp, 30 kph `working_speed_kph`, 26 L/h, 500 L tank, `transport_machine`, absent from `starting_fleet` so the agent must acquire it. New 16,000,000¢ / used 8,400,000¢ / lease 360,000¢/month, 21-day lead. It powers T3/tractor-mounted implements (including the 200 hp beet lifter and 150 hp 16-row planter).
+## Stage summary
 
-**Evidence discipline.** This is a source-first audit. Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No `bun test`, no check chain, no live model provider, and **no fixed-seed dispatcher probe** was run (not authorized), so runtime behavior was not re-probed and no path is claimed to succeed at runtime.
+| # | Stage | Status | Key evidence |
+|---|---|---|---|
+| 01 | Identity, catalog and acquisition | Fully functional (source-verified) | F-05 used NAV gap |
+| 02 | Work enabled and compatibility | Fully functional (source-verified) | F-06 switch speed drift |
+| 03 | Best and worst field conditions | Fully functional (source-verified) | — |
+| 04 | Settings and calibration | Fully functional (source-verified) | — |
+| 05 | Operation, capacity, buffers, refuel | Fully functional (source-verified) | — |
+| 06 | Wear, service and breakdown | Partially functional (source-verified) | F-01 breakdown downtime |
+| 07 | Repair and parts | Fully functional (source-verified) | — |
+| 08 | Winter lay-up and cold start | Fully functional (source-verified) | F-08 prior caveat stale |
+| 09 | Interaction with the enterprise | Fully functional (source-verified) | — |
+| 10 | Resale, auction and NAV | Partially functional (source-verified) | F-05, F-02 |
+| 11 | Failure modes and recovery | Fully functional (source-verified) | — |
+| 12 | Profit, invariants and repeatability | Not verifiable (source-only) | runtime not probed |
 
-Findings: **Medium 1, Low 2** (0 Critical, 0 High). Three prior-era findings are **resolved since prior audit** (cold-exposure cap, calibration coverage, and the shared COMMON/F-EQ remediations); see `findings-and-fixes.md#Resolved-since-prior-audit`.
+## Report contents
 
-## Stage index
+- [verification.md](verification.md) — anchor and documentation verification ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+## Method
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and resolved-since-prior-audit items.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+- Read the required non-test `lat.md/` documents, root `README.md` and `CHANGELOG.md` first.
+- Re-derived every claim from current `src/farmbench/**` before consulting prior reports.
+- Did not run `bun test`, the full check chain, or a live model provider.
+- Prior report files were overwritten; no `prior/` or `probes/` directory exists in this folder.

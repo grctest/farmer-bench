@@ -1,53 +1,74 @@
-# Cold-start machinery — agent-readiness audit (re-audit)
+# The cold-start machinery farmer — audit report
 
-Prompt 45. Lens: cold-weather machinery failure; keeping summer-fuelled diesel equipment usable
-through freezing months. Persona: an AI agent running one fixed-seed 365-day season through the
-public tool surface, with no live model provider.
+Static + fixed-seed runtime audit for `prompts/environmental-prompts/45-cold-start-machinery-farmer.md`.
+Re-derived from the current tree on 2026-12-28. All runtime evidence uses `--seed 1` and the
+public dispatcher (`createRun` → `createSession` → `invokeTool`); no live model provider was used.
 
-**Verdict: READY-WITH-GAPS.** The cold mechanics are genuinely live, not cosmetic: freezing weather
-raises the rolled breakdown probability, multiplies wear, charges overnight cold-soak condition
-loss, and a binding-time gate can refuse summer diesel outright. But three High-severity seams make
-the "cold-start edge" much cheaper and noisier than the design implies: the cold uplift is rolled on
-every worked phase rather than per start, a 1 L winter top-up flips a tank-wide boolean to full
-protection, and a full tank in freezing weather now deadlocks (`COLD_START_REFUSED` → `refuel` →
-`TANK_FULL`) because the uncommitted remediation removed the winter-grade swap that HEAD had. The
-wear multiplier is still 8× the warm factor (not the advertised 4×), the risk is temperature-blind,
-and the 365-day cold-start evidence row is a one-day condition swap labelled as a full-season run.
+## Verdict
 
-## Re-audit basis
+**Implemented — the cold-weather edge now runs end-to-end as a live gate, a real seasonal
+wear/soak consequence and a working mitigation loop across the March-start crop year.**
 
-- This run is static only. **No runtime probe was executed**: no `bun test`, no `bun run check`, no
-  season simulation (operator compute limit). Every conclusion below is read from `src/`, `lat.md`
-  and the tool registry in this checkout.
-- The previous report in this folder was used as the baseline for finding-by-finding disposition.
-- The repo carries uncommitted remediation changes. They were read with `git diff` against HEAD
-  (`4c62961e3`, 2026-12-16). The diff touches `machinery.ts`, `machinery-system.ts`,
-  `machinery-logistics.ts` and `registry/machinery.ts`; `machine-capability.ts` and
-  `lifecycle-drivers-environmental.ts` are unchanged from HEAD.
-- The prompt's "Current implementation notes" were checked against the tree and are partly
-  inaccurate: `COLD_START_UPSET_PCT` and `COLD_WEAR_MULTIPLIER` already existed in HEAD
-  (`git show HEAD:src/farmbench/engine/machinery.ts`, lines 1569 and 164), and the actual new cold
-  symbol in the working tree is `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`.
+All eight findings (F-01–F-11) were implemented at the root cause in the current tree:
 
-## Stage documents
+- Freezing detection now follows the crop-year winter band (`day 276–365`) and the shared
+  `freezingForState` verdict, so the fleet is no longer laid up in spring and the real
+  December–February freeze is covered.
+- `TRAFFICABILITY` is a registered domain result code, so frozen/saturated ground refusals are
+  actionable domain rejections rather than `HARNESS_ERROR` harness faults.
+- Cold start is a documented gate (`COLD_START_REFUSED`, even under `trafficOverride`), the
+  dead fuel-breakdown uplift is removed, and tankless water-freeze risk remains the live roll.
+- Winter grade is reachable on a full tank via `refuel { drainFirst: true }`, the pump top-up
+  loophole that re-stamped a summer tank is closed (`tankWinterDieselAfterFill`), and
+  `TANK_FULL`/`COLD_START_REFUSED` payloads name the enabling action.
+- `get_observation` and the cold alerts compute the live risk (25 % at freeze onset) and raise
+  a pre-freeze `cold_start_prep` advisory when summer diesel is still aboard; the status tool
+  publishes `daysUntilFreeze` and a `coldStartPrep` block.
+- `COLD_WEAR_MULTIPLIER = 4` is the single authoritative cold-season wear factor (8× the warm
+  `0.5`, no frozen-ground double count), with a `wearPreview` on new work orders.
+- The `cold_start` profit lens is honestly labelled `proxy: true` and the 365-day driver branch
+  runs a real season chore policy (spring till work, winter fuel/lay-up, repairs).
+- The red cold-start tests are repaired and a bounded 3-day winter cold-soak NAV regression was
+  added.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status now publishes freezing basis, live cold-start risk and winter-diesel state; alerts lag state. |
-| 2 | Freezing detection | [02-freezing-detection.md](02-freezing-detection.md) | `isFreezingSeason` is shared but four different freeze authorities disagree; the calendar band skips Dec 1–Jan 23. |
-| 3 | Cold-start risk | [03-cold-start-risk.md](03-cold-start-risk.md) | Flat 0.25 uplift plus a hard binding refusal; tank/eligibility semantics, no temperature scaling. |
-| 4 | Breakdown hazard | [04-breakdown-hazard.md](04-breakdown-hazard.md) | Cold risk does feed the real breakdown roll (headers included), but per phase and with no cause record. |
-| 5 | Wear | [05-wear.md](05-wear.md) | `COLD_WEAR_MULTIPLIER` 4 against an unnamed 0.5 warm factor is 8×, and stacks with frozen-ground 1.6×. |
-| 6 | Mitigation | [06-mitigation.md](06-mitigation.md) | Winter grade is reachable only at the elevator pump; no warm-up; full-tank grade switch deadlocks. |
-| 7 | Profit | [07-profit.md](07-profit.md) | A cold-start lens exists, but its synchronous row is a 1-day proxy labelled 365 days and the real runner is test-only. |
+See `findings-and-fixes.md` ("Implementation status") and `verification.md` for exact files and
+targeted test evidence.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the disposition of every previous finding and
-the severity-ranked open list.
+## Evidence classes
 
-## Evidence labels
+| Class | Meaning |
+|---|---|
+| `runtime-probed` | Executed against the current tree on seed 1 via the public dispatcher or the engine functions named in the text. |
+| `source-verified` | Read directly in the current `src/` file named in the text. |
+| `doc-verified` | Read directly in the current `lat.md/` file named in the text. |
+| `not-probed` | Asserted from source only; no runtime run in this pass. |
 
-- **source-verified** = read in this checkout (`src/`, registry, tool schemas, or `git diff` of the
-  working tree).
-- **committed-artifact** = committed doc/artifact (the `lat.md` graph or HEAD source).
-- **runtime-probed** = executed here. **None** was run for this audit.
-- **historical** = CHANGELOG / lat.md past-change statement.
+Probe script and raw output:
+`probes/probe-cold-start.seed1.ts` → `probes/probe-cold-start.seed1.out`.
+Additional unit-test observation: `tests/unit/engine/w8-environmental-readiness.test.ts`
+currently fails 3/9 tests, including both cold-start machinery tests.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — what `get_machinery_status` / `get_observation` expose
+- [02-freezing-detection.md](02-freezing-detection.md) — `isFreezingSeason` and the calendar/temperature split
+- [03-cold-start-risk.md](03-cold-start-risk.md) — `coldStartFailureRisk`, `COLD_START_UPSET_PCT`, the gate
+- [04-breakdown-hazard.md](04-breakdown-hazard.md) — `breakdownHazard`, `createMachinerySystem`, reachability
+- [05-wear.md](05-wear.md) — `applyMachineWear`, `COLD_WEAR_MULTIPLIER`
+- [06-mitigation.md](06-mitigation.md) — refuel, winter grade, lay-up, unlay, what changes outcomes
+- [07-profit.md](07-profit.md) — the `cold_start` lens and the 365-day reward/punish question
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- [verification.md](verification.md) — anchors, evidence classes and limitations
+
+## Headline findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| F-01 | Critical | `isFreezingSeason(day)` calendar band (`day<=45 \|\| day>=330`) is wrong for the March-start crop year; `applyMachineLayUp` uses it calendar-only → all 10 machines laid up on day 1 for 85,000c, and the real freeze (day 276–329) is uncovered. |
+| F-02 | Critical | `TRAFFICABILITY` is not a registered tool result code → `start_work_order` on frozen/saturated ground returns `HARNESS_ERROR` (`harness: true`). |
+| F-03 | High | Cold-start risk never converts into a breakdown: `COLD_START_REFUSED` pauses the order before `machineBreakdownProbability(coldRisk)` can run. |
+| F-04 | High | The 365-day `cold_start` profit lens runs 365 days of *no tool calls* on a fiat condition transform (95 vs 35); `proxy: false` mislabels it. |
+| F-05 | High | A full summer-diesel tank cannot be switched to winter grade (`TANK_FULL`, no drain tool), while a 1 L pump top-up stamps the whole tank `winterDiesel: true`. |
+| F-06 | Medium | Cold wear is unreachable in play without `trafficOverride` (frozen ground pauses first), and the effective multiplier is 12.8×/19.2×, not the "doubled wear" the docs describe. |
+| F-07 | Medium | `get_observation` reads only the persisted `coldStartRiskPct` stamp (0 at freeze onset) while `get_machinery_status` computes 25 live; cold alerts only fire after the first freeze night. |
+| F-08 | Medium | Cold-start regression tests are red (`w8-environmental-readiness.test.ts` 3/9 fail, including both cold tests). |

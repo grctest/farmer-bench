@@ -1,83 +1,37 @@
-# Stage 5 - Tamper probe
+# 05 — Tamper probe: does verification reject a modified sealed record?
 
-Alter a sealed-result field and verify: does
-`verifySealedRunResultRecord` detect the tampering?
+## Contract
 
-## Probe execution
+`src/farmbench/runner/results.ts#verifySealedRunResultRecord` recomputes the sealed payload fingerprint, validates the schema, then re-validates the v1 view (including provider/model ownership). [[lat.md/provenance-integrity.md#Manifest and result sealing]] says a tampered record must fail closed.
 
-The prompt asks for a harness that seals a fixed-seed result and feeds a
-deliberately tampered record to `src/farmbench/runner/results.ts#verifySealedRunResultRecord`.
-No such harness is shipped, and this run is under a no-tests/no-simulations
-operator constraint, so the probe is executed as a **static mutation matrix**
-over the verification code (`results.ts` 741-779) and the fingerprint input
-(`#sealedResultFingerprint`, 620-643). That is the file/symbol-level evidence
-the prompt accepts.
+## Runtime evidence (`probe-03-seal-and-tamper.seed1.ts`, seed 1)
 
-## Mutation matrix
+Starting from a schema-valid sealed record (after stripping the unschema'd buckets described in 04-seal.md), `verifySealedRunResultRecord(valid)` passes. Each deliberate mutation throws:
 
-`bound` = the field is inside `sealedResultFingerprint`; `checked` = verified by
-another assertion in `verifySealedRunResultRecord`; `detected` = the record is
-rejected.
+| Tampered field | Observed result |
+|---|---|
+| `score.profitCents += 1` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
+| `score.terminal.total += 1` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
+| `provenance.scoringHash = v5 hash` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
+| `provenance.provider = 'impostor'` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
+| `runId = 'another-run'` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
+| `sealVersion = 1` | `threw: Invalid sealed run result: /sealVersion must be equal to constant` |
+| `provenanceFingerprint = 'deadbeef'` | `threw: Invalid sealed run result: provenance fingerprint does not match` |
 
-| Tampered field | Bound | Checked | Detected |
-|---|---|---|---|
-| `score.terminal.*` (NAV bucket, total) | yes | arithmetic 508-520 | yes: fingerprint mismatch |
-| `score.opening.*` | yes | arithmetic | yes |
-| `score.profitCents` / `profitable` | yes | arithmetic | yes |
-| `score.outcome` | yes | outcome/failure rules | yes |
-| `usage.*` | yes | token sum 521-529 | yes |
-| `failureClass` | yes | excluded rule (projection omits it) | yes via fingerprint; consistency not rechecked |
-| `excludedFromRanking` | yes | excluded rule (projection omits it) | yes via fingerprint; consistency not rechecked |
-| `provenance.*` (incl. `scoringHash`) | yes | provider/model 770-777 | yes: fingerprint mismatch |
-| `runId` / `seasonId` | yes | - | yes |
-| top-level `provider` / `modelKey` | no | yes, against provenance 770-777 | yes |
-| `runNumber` | **no** | no | **no** |
-| `baseSeed` | **no** | no | **no** |
-| `conduct` | **no** | no | **no** |
-| `stewardship` | **no** | no | **no** |
-| unknown extra key | n/a | schema `additionalProperties: false` | yes |
-| key reorder / whitespace | n/a | canonical JSON | no change (correct) |
-
-## Two stronger attacks
-
-1. **Recompute the fingerprint.** The seal is an unkeyed content hash, not a
-   MAC or signature (`canonicalHash`, `src/farmbench/core/canonical.ts` 68-70).
-   An attacker who edits `score` and recomputes `sealedResultFingerprint`
-   produces a record that verifies. There is no key material anywhere in
-   `results.ts`, so verification can only prove self-consistency. The same is
-   true of `provenance.scoringHash`: change it to any string and recompute the
-   fingerprint, and `verifySealedRunResultRecord` accepts it because it never
-   compares the value to `SCORING_POLICY_HASH` (**SP-01**).
-2. **v1 card score edit.** For a v1 `RunResultRecord` with provenance,
-   `validateRunResultRecord` (481-490) checks only
-   `provenanceFingerprint === resultProvenanceFingerprint(provenance)`. Edit the
-   score consistently (opening and terminal shifted together, profit updated)
-   and the card passes; `buildLeaderboard` accepts v1 cards (**SP-08**).
+`validateRunResultRecord` on the tampered record also throws (same message), so the load path (`readRunResultFile`, `loadRunResultRecords`) blocks a tampered card before it can enter a leaderboard.
 
 ## What works
 
-- Naive tampering with the score, usage, provenance, run or season identity is
-  detected by the v2 seal.
-- Canonical serialization makes key order irrelevant, so the seal is stable.
+- Tamper detection on the sealed record is real and covers score, provenance (including scoring identity), run identity, seal version and fingerprint.
+- The seal binds more than provenance (v2 payload fingerprint), so a provenance-only `resultProvenanceFingerprint` replay is not accepted.
 
-## What is broken or missing
+## What is missing
 
-- **SP-07 (Medium)**: `runNumber`, `baseSeed`, `conduct`, `stewardship` are
-  outside the seal.
-- **SP-08 (Medium)**: v1 cards carry no score binding and are still ranked.
-- **SP-01 (High)**: a forged `scoringHash` with a recomputed fingerprint
-  verifies.
-- **SP-18 (Low)**: the verification error is one generic message with no field
-  name, and no exported helper produces an original/tampered pair or a
-  field-level diff, so an operator cannot tell which sealed field drifted.
+- The production path cannot produce the valid record in the first place because `createRunResultRecord` rejects `scoreFarmRun`'s two extra NAV buckets (see 04-seal.md). This makes the working tamper check unreachable end-to-end.
+- A record tampered inside a run archive is caught by the V3 archive root (`verifyRunArchiveManifest`), but no gate currently recomputes `provenance.scoringHash` of an individual loaded card against the live `SCORING_POLICY_HASH`; that comparison lives only in V1 fairness evidence, `verifyPortableSeal`, and leaderboard identity separation.
 
 ## Fixes
 
-1. Extend the fingerprint to the unbound fields and bump the seal domain
-   (`farmbench-sealed-result-v3`, `sealVersion: 3`).
-2. Anchor `provenance.scoringHash` to `SCORING_POLICY_HASH` inside
-   `verifySealedRunResultRecord`; anchoring makes a forged identity a hard
-   failure even after a fingerprint recompute.
-3. Stop ranking v1 cards with provenance, or bind their score.
-4. Export a `diffSealedRunResult(record)` helper and name the differing
-   field(s) in the thrown error.
+- Fix the schema (04-seal.md) so real records can be sealed.
+- Optionally assert `verifySealedRunResultRecord(...).provenance.scoringHash === SCORING_POLICY_HASH` in the publication reader path, so a card sealed by an old policy cannot enter a v4 board even if internally consistent.
+

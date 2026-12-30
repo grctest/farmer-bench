@@ -1,114 +1,55 @@
-# Stage 4 - Regression detection
+# 04 — Regression detection
 
-**Question:** does a budget or profile comparison actually flag a regression when realism
-domains activate?
+## Contract
 
-**Short answer:** mechanically, a p95 above the committed baseline does fail the profile
-comparison, and the release `--collect` step folds that verdict into `publishable`. But the
-comparison has no notion of realism activation, the realism-heavy case is a synthetic kernel
-detached from the live close, and the parity proof can be absent or self-attested. A
-realism-caused regression is therefore indistinguishable from noise, and several regression
-shapes pass silently.
+- `lat.md/validity.md#Performance profile evidence` says `comparePerformanceProfile` judges p95 against the committed baseline; a label with no committed expected p95 is skipped for optional cases, while every `REQUIRED_PROFILE_LABELS` entry must appear exactly once and carry a baseline entry.
+- It also says the profile's grid parity fails on any shard-count mismatch, and that `performanceProfileGate` adds a strict mode where an unlabelled sample fails.
+- `lat.md/validity.md#Calibration and performance` says the committed baseline uses `toleranceMultiplier: 3`.
 
-Probe substitute (operator constraint): caller chains below instead of a `--seed 1` run.
+## Code path and live callers
 
-## Contract read from the docs
+- `src/farmbench/validity/performance.ts#requiredProfileFailures` (`performance.ts:708-731`) enforces exactly-once coverage for `REQUIRED_PROFILE_LABELS`.
+- `parityFailuresForSample` (`performance.ts:735-776`) recomputes bit identity and digest identity from observed values/digests rather than trusting the supplied `pass`/`bitIdentical` flags; it also rechecks the expected shard-count set (`1,2,4,8`).
+- `comparePerformanceProfile` (`778-796`) computes `limit = ceil(expectedP95Ms * toleranceMultiplier)` and fails when `p95Ms > limit`. `comparePerformanceProfileStrict` (`798-822`) also fails any sample absent from the baseline.
+- `performanceProfileGate` (`874-883`) selects default or strict. `scripts/validity-gates.ts#runCollection` (`604`) calls it strict and folds `performanceParity.pass` into `publishable` (`validity-gates.ts:708-713`). `scripts/validity-gates.ts#runSelfCheck` calls it default (`384-386`).
 
-- `lat.md/validity.md:19-25` - budgeted hot paths; `comparePerformanceProfile` compares against
-  the committed baseline.
-- `lat.md/validity.md:57-63` - the profile must pin metadata, judge p95 against the committed
-  baseline, and fail on a shard-count parity mismatch; the parity verdict is a release-gate
-  input.
-- `lat.md/spatial-realism.md:31-37` - sharded Night close must be bit-identical to the
-  reference.
-- `lat.md/engine-support.md:69-75` - the zone/spatial readers that realism activates.
+## Regression probes
+
+All comparisons below were executed against in-memory profiles derived from `REQUIRED_PROFILE_LABELS` and `NIGHT_CLOSE_PARITY_SHARD_COUNTS`; no repo fixture was edited.
+
+| Injection | Result |
+|---|---|
+| All 7 required labels at p95 10 ms, with matching parity values/digests | `pass: true`, no failures |
+| `grid_night_close` p95 301 ms (limit 300 ms) | `pass: false` — `grid_night_close: p95 301ms > 300ms` |
+| Sharded value changed to 1.26 in one shard entry (digest left equal) | `pass: false` — `parity mismatch at 2 shard(s) (sync 1.25 vs sharded 1.26, ...)` |
+| `provider_day` label removed | `pass: false` — `provider_day: required sample missing` |
+| Extra unlabelled `live_1m_grid_tick` p95 999 ms | default `pass: true` (skipped as optional); strict `pass: false` — `missing from baseline expectedP95Ms` |
+| `scoring_full` p95 751 ms through `performanceProfileGate(..., {strict:true})` | `pass: false`, `strict: true` — `scoring_full: p95 751ms > 750ms` |
+
+The real `runPerformanceProfile({samples: 1, warmupSamples: 0})` output also passed the default comparator with all seven labels present.
 
 ## What works
 
-- `performance.ts#comparePerformanceProfile` (`:760-786`) fails when a required label is
-  missing, appears twice, has no baseline entry, or exceeds `expectedP95Ms * 3`.
-- It also fails when a parity entry it is given has `pass !== true`, and includes both values
-  and digests in the message.
-- `#comparePerformanceProfileStrict` (`:788-814`) additionally fails any sample label that is
-  not in the baseline.
-- `scripts/validity-gates.ts#runProfile` (`:280-333`) reports the profile, the baseline rows,
-  the parity view and `labelCoverage`, and exits nonzero unless all three pass.
-- `scripts/validity-gates.ts#runCollection` (`:679-687`) sets
-  `publishable = report.publishable && verifiersSatisfied && performanceParity.pass`, and the
-  release workflow runs it.
+- The comparison is fail-closed on missing required labels, duplicate required labels, p95 over the tolerant limit, and parity value/digest disagreement.
+- `parityFailuresForSample` does not trust caller-supplied pass flags; it recomputes them from `syncValue`/`shardedValue` and the digests.
+- The strict option does what it claims: unlabelled samples pass the default comparator and fail strict.
+- No expected p95 is invented for an unknown label; the baseline is a literal table.
 
 ## What is broken or missing
 
-| Id | Finding | Severity |
-|---|---|---|
-| H-2 | The release-path parity comparison trusts optional, self-attested records | High |
-| H-3 | The labelled grid case does not exercise the live Night close | High |
-| M-8 | Ruleset parity cannot detect an inert realism implementation | Medium |
-| M-9 | The grid baseline is uncalibrated and times one shard | Medium |
-| L-7 | Default and strict comparison loops are duplicated | Low |
+1. **Regression input does not measure realism work (High).** `comparePerformanceProfile` only sees the labels the profile supplies. Because the only grid label is the 1,024-cell synthetic close and the live `tick` measurement lives in `runPerformanceSuite` (not the baseline table), a regression in `applyGridTickToState` or the real 1 m grid Night close does not move any compared baseline. The comparator works; the coverage does not.
+2. **Ruleset parity is not a regression input (High).** `runCollection` does not call `checkRulesetParity`, so a regression that changes the projected standard hash would not be flagged by the release gate; only `--self-check` sees it.
+3. **No configuration binding (Medium).** The profile has no seed/catalog/ruleset/spatial fields, so the comparison cannot distinguish a genuine speedup from a cheaper configuration (for example realism disabled or a lower cell resolution).
+4. **`advisory` flag vs hard failure (Low).** `NightCloseParity.advisory` is `true` in the profile ("bench-only verdict: not a nightly gate"), yet `comparePerformanceProfile` treats a parity mismatch as a hard gate failure. The type comment understates the actual policy.
 
-### H-2 - optional, self-attested parity
+## Fixes
 
-`comparePerformanceProfile` only inspects parity records that exist:
+- Add a live-grid tick / live-night-close label to `PERFORMANCE_BASELINE` and `REQUIRED_PROFILE_LABELS`, and populate it with the existing full-year baseline measurement.
+- Include `rulesetParity.pass` and the projected standard hash in the profile/collection pass decision; fail closed when parity is absent.
+- Bind the profile to seed, catalog hash, ruleset and spatial config, and have the comparator reject mismatched identity before comparing p95.
+- Tighten the `NightCloseParity.advisory` comment (or make the comparator honor it) so policy and documentation agree.
 
-```ts
-const parityEntries =
-  sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
-for (const parity of parityEntries) {
-  if (parity.pass !== true) failures.push(...);
-}
-```
+## Status
 
-`#requiredProfileFailures` checks labels and baselines only. Consequences:
-
-- A profile where `grid_night_close` exists but has no `parity` field passes the release
-  comparison.
-- One parity entry (say, shard count 1) passes even though 2/4/8 were never checked.
-- A record with `pass: true` but `syncValue !== shardedValue` or `bitIdentical: false` passes,
-  because `pass` is trusted rather than recomputed.
-
-The release path uses the non-strict comparison, so these are the checks that decide
-`publishable`.
-
-### H-3 - realism activation is not a dimension of the comparison
-
-Nothing in `PerformanceProfile` records whether realism domains were active, and no comparison
-conditions on it. `runPerformanceProfile` always constructs a realism run, and its grid case is
-`syntheticNightCloseInput` through `nightCloseShardedInline`; the live close
-(`grid-tick.ts#closeNightChunks` -> `closeDayCell`) is never measured. The opt-in live notice
-compares a mismatched kernel configuration and does not gate anything. Therefore:
-
-- a regression in the live grid close does not move any labelled p95;
-- a regression in the multi-shard path does not move `grid_night_close` (timed at one shard);
-- a regression that only appears when zones activate has no before/after pair to compare.
-
-### M-8 - inert realism passes ruleset parity
-
-As in stage 1: `pass` does not require the realism and control hashes to differ, so a no-op
-realism implementation is reported as parity.
-
-### M-9 - baseline slack
-
-The 100 ms grid baseline over a 1,024-cell synthetic sum, with x3 tolerance, is far looser
-than the measured full-year realism close per cell, so a large regression can stay under the
-limit. Multi-shard timing is absent.
-
-### L-7 - duplicated comparison loops
-
-`:760-786` and `:788-814` are the same loop with one branch changed; a fix to one can miss the
-other.
-
-## How to fix
-
-1. In the comparison, require the grid sample's `parities` to cover exactly
-   `NIGHT_CLOSE_PARITY_SHARD_COUNTS`; recompute `bitIdentical` and `pass` from
-   `syncValue`/`shardedValue`; reject inconsistent `workerCounts` and digests (H-2).
-2. Measure the live Night close and record `realismDomainsActive` in the profile; compare a
-   realism-on and realism-off pair under the same seed so a realism-specific regression is
-   attributable (H-3).
-3. Require `realismHash !== controlHash` when domains are active, and add a positive control
-   (M-8).
-4. Recalibrate the grid baseline from the live workload and time every shard count (M-9).
-5. Collapse the two comparison functions into one `strict` flag implementation (L-7).
-6. Use strict comparison on the release path, or make the default comparison reject unknown
-   labels (currently only `--profile` is strict).
+- Evidence: `docs-verified`, `source-verified`, `runtime-probed` (six comparison probes plus one real minimal profile).
+- Outcome: **conditional pass** — the comparator flags injected regressions correctly, but realism-domain regressions and ruleset-parity regressions are not wired into the compared inputs.

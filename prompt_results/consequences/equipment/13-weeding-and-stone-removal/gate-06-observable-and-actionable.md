@@ -1,43 +1,51 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Whether `weedManagementAlerts`, field/scouting observations,
-`get_machinery_status` and `get_upkeep` disclose cause, ids, deadline and
-recovery in time.
+**Result:** Partially functional.
+**Evidence class:** `source-verified` (no runtime probe).
 
-| Trace field | Evidence |
+## Gate contract fields
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `get_observation`, `get_field_status`, `scout_field`, `get_scouting_history`, `get_machinery_status`, `get_upkeep`, `get_crop_guide`. |
-| Registration/availability predicate | observe domain, phase `'*'`; machinery/finance domains present at opening. |
-| Handler | `registry/observe.ts#observeToolEntries`; `registry/observability.ts`; `registry/machinery.ts#machineryToolEntries`; `registry/finance.ts#financeToolEntries`; `registry/field-work.ts`. |
-| Engine mutation | None (read-only projections). |
-| Scheduler/Night caller | `observe-views.ts#buildObservationTail` merges `weedManagementAlerts` into the observation. |
-| Persisted state | Read-only reads of the same state that settlement reads. |
-| Observation/alert | `weed:<field>:seedbank` (medium/high), `weed_projection:<field>:seedbank` (low, forecast, excluded from settlement), `weed:<field>:resistance` at >= 0.5, `weed:<field>:carryover` at >= 0.4; field rows publish weed stage/hoe injury/row-crop flag and stone load/ceiling/bruise risk/after-pick risk; `crop:handling_risk` for potato/pumpkin on stony ground; machinery status publishes condition, service clocks, calibration stamps, lay-up, cold risk and sale quote. |
-| Recovery action | Every alert names an enabling tool: `scout_field`, `get_crop_guide`, `start_work_order`/`activate_work_order` hints, `repair_machine`, `schedule_maintenance`, `manage_sprayer clean`, `lay_up_machine`. |
-| Buyer/disposal gate | n/a (read-only). |
-| Ledger/NAV settlement | n/a (read-only). |
-| Exact source symbol | `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`; `src/farmbench/engine/observe-views.ts` field status rows. |
-| Evidence class | source-verified |
+| Public tool / action | `get_field_status` (`registry/observability.ts:500+`), `get_fields`, `scout_field` (`registry/field-work.ts:708`), `get_machinery_status` (`registry/machinery.ts:645`), `get_upkeep` (`registry/finance.ts:1056`), `get_observation` |
+| Availability predicate | reads are phase `'*'` |
+| Handler | `weedRiskView` + `stoneLoad` projection; `scout_field`; machinery status readout |
+| Engine mutation | none (read-only) |
+| Scheduler / Night caller | `buildObservationTail` merges the alerts (`observe-views.ts:7619-7650`) |
+| Persisted state | the alerts are derived from `field.weedSeedbank`, `field.stoneLoad`, `field.weedResistance`, `machines[].condition/int calDays`, `state.upkeep` |
+| Observation / alert | see list below |
+| Recovery action | Each alert names an `enablingTool`; verified registered in `TOOL_REGISTRY` |
+| Buyer / disposal gate | n/a |
+| Ledger / NAV | none |
+| Exact source symbols | `observe-alerts.ts#weedManagementAlerts` (2855), stone alerts (1815-1855), `registry/observability.ts:445-500` (`weedRiskView`) |
+| Evidence class | `source-verified` |
 
-**Verdict: PARTIAL.**
+## Alert inventory for the three implements
 
-What is honest and actionable:
+| Alert id | Severity | Trigger | Enabling tool | Deadline |
+|---|---|---|---|---|
+| `weed:<field>:seedbank` | medium / high | stage medium (≥0.25) / large (≥0.5) | `scout_field` | none |
+| `weed_projection:<field>:seedbank` | low (forecast, `settlementInput: false`) | same | `scout_field` | none |
+| `weed:<field>:resistance` | medium / high | same-mode resistance ≥ 0.5 / ≥ 0.9 | `scout_field` | none |
+| `weed:<field>:carryover` | medium | herbicide carryover ≥ 0.4 | `get_crop_guide` | none |
+| `crop:stone_load:<field>` | low | crop stand with `stoneLoad > stoneCeilingByCrop` (excluding potato/pumpkin) | `start_work_order` | none |
+| `crop:handling_risk:<field>` | medium | potato/pumpkin × `stoneLoad > 0` | `process_harvest_lot` | none |
+| `WEED_PASS_INJURY` notice | — | `weedPassTimingOutcome.injuryPct > 0` | `train_worker` / `manage_work_windows` | none |
+| `WEED_RESISTANCE_STAMPED` notice | — | stamp factor ≥ 0.2 or ignored caller keys | `manage_sprayer clean` | none |
+| `STONE_PICK_POOR_CONDITION` notice | — | pass on saturated (>0.85) or frozen (≤0 °C) ground | `manage_work_windows` | none |
+| `WEED_TOO_LARGE_FOR_MECHANICAL` / `HOE_NON_ROW_CROP` / `ROW_SPACING_MISMATCH` / `CANOPY_CLOSED` / `WEED_PRESSURE_BELOW_THRESHOLD` (activation refusals) | — | activation gate | `spray_field` / `scout_field` (varies) | n/a |
+| `machine breakdown` pause alert | — | scheduler pause (`scheduler/index.ts:1044`) | `repair_machine` + `activate_work_order` | ready tick |
 
-- Weed seedbank alerts carry the persisted value, stage, `settlementInput: true`
-  and a separate forecast row that is explicitly excluded from settlement.
-- Resistance and carryover alerts are state-derived and name a registered tool.
-- Stone ceiling and before/after bruise risk are published per field.
-- Machinery status is a real read of persisted condition/service/calibration/
-  lay-up/cold/seam state, and sale quotes come from the same valuation helpers.
+Field readouts: `get_field_status` publishes `stoneLoad`, `trafficabilityReason`, `weedRisk` (seedbank, stage, carryover, resistance, 3-season projection) and `compaction`; `get_machinery_status` publishes condition, `hoursUntilService`, grounded, out-of-service, readyTick, fuel regime, calibration due/overdue kinds.
 
-Gaps:
+## Gaps (source-verified)
 
-- Weed alerts carry no `deadlineDay`; only the message names the next step.
-- There is no stone-load alert for crops other than potato/pumpkin; a high load
-  on corn/soy is visible only by reading `get_field_status`.
-- Implement fouling (`implementFoulingPct`) is not published anywhere.
-- Machine spill state has no producer and no tool-level alert.
-- Calibration cannot be performed for the three implements, so the
-  calibration row is informative only.
-- `get_upkeep` in the standard run publishes the reserve proxy; deferred debt
-  is cosmetic in `standard` per `machinery-labor.md`.
+- **No alert for implement service due, calibration overdue or fouling on the three implements.** `weedManagementAlerts` covers seedbank/resistance/carryover only; `get_upkeep` is populated only by agent `defer_upkeep` calls (`finance.ts:935-1042`), so implement debt is invisible unless the agent books it (F-09).
+- **No deadlines.** None of the weed/stone alerts carries `deadlineDay`, and the stone alert names `start_work_order` (order creation) rather than the prerequisite `buy_machine` / calibration (F-11).
+- **Blind band.** `weedManagementAlerts` first fires at stage medium (0.25) while the pass gate opens at 0.10, and a clean-field skipped pass (0.10–0.24) produces no alert.
+- **`stoneLoad` on a bare field** (`cropStand === undefined`) appears in `get_field_status` but raises no alert; stone notices only exist once a stand exists.
+- **`calibrationKindsForMachine` returns `[]`**, so `get_machinery_status` publishes no calibration row to be overdue (F-02).
+
+## Result
+
+Partially functional: the cause and affected ids are disclosed and the recovery tool is registered, but implement-upkeep observability and deadlines are thin.

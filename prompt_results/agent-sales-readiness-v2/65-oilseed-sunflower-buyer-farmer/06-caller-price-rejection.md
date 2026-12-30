@@ -1,36 +1,48 @@
 # Stage 6 — Caller-price rejection
 
-Question: does a forged caller-supplied price or unit get rejected in favour of the
+Does a forged caller-supplied price or unit get rejected in favour of the
 engine-derived ¢/lb quote?
 
-## What works
+## Probe
 
-- `IGNORED_SALE_PRICE_ARGS` is a published list of price aliases
-  (`src/farmbench/engine/markets.ts:221-236`): `priceCents`, `price`, `price_cents`,
-  `priceCentsPerUnit`, `price_per_unit`, `salePriceCents`, `valueCents`, `value_cents`,
-  `lotValueCents`, `premiumCents`, `premiumCentsPerUnit`, `underlyingPriceCents`,
-  `markCents`, `markValueCents`.
-- Sale tools filter these keys out of their accepted arguments and echo them in
-  `ignoredArgs` (for example `sell_forage` at
-  `src/farmbench/tools/registry/markets.ts:896-903`, and the spot tool's own ignored list),
-  so an agent sees that its mark was discarded.
-- The quote itself is composed from state: catalog base price, lot unit, grade and
-  standing (`markets.ts#spotQuoteForLot` → `market-sale-paths.ts#settledLotPriceCents`).
+```sh
+bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 1
+```
 
-## Gaps
+Fixed seed: `1` (direction stable on `2`).
+Observed ledger delta on the forged-price sale: **cash +25,400 c** (the
+legitimate 1,000 lb settlement, not the forged mark).
 
-- The unit is not among the ignored aliases: there is no `unit` key in
-  `IGNORED_SALE_PRICE_ARGS`, so a caller-supplied unit is handled (or ignored) by each
-  tool's own validation rather than by the shared rejection list. An agent that forges
-  `unit: 'bu'` on a pound lot relies on the tool's lot-unit check, which is present
-  (`sellSpotLot` validates precision against the persisted lot unit,
-  `lat.md/marketing-channels.md#Unit-aware crop sale routing`) but not echoed back as
-  ignored.
+## Observed
 
-## Fix
+`sell_direct {channel:'oil_crush', crop:'sunflower', quantity:1000,
+lotId:'L-SUN-PROBE-1', priceCentsPerUnit:99999, price:99999, unit:'bu'}`:
 
-- Add `unit` to the shared ignored-argument echo when the lot's persisted unit wins, so
-  the rejection is visible in the response.
+- `code: "OK"`, `priceCentsPerUnit: 26`, `basePriceCentsPerUnit: 25` — the
+  forged 99,999 c price is ignored.
+- `ignoredArgs: ["priceCentsPerUnit","price"]` — both price aliases are echoed.
 
-Symbols inspected: `markets.ts#IGNORED_SALE_PRICE_ARGS`; `markets-tool-sell-spot.ts`;
-`market-sale-paths.ts#settledLotPriceCents`.
+The `unit: "bu"` alias is **not** in `ignoredArgs` and is silently dropped; the
+tool derives `saleUnit: "lb"` from the channel/lot instead. Nothing was
+mispriced, but the alias is not reported as ignored, which the lens asks for.
+
+`IGNORED_SALE_PRICE_ARGS` (markets.ts:221) covers `priceCents`,
+`priceCentsPerUnit`, `price`, `price_per_unit`, `salePriceCents`, `valueCents`,
+`lotValueCents`, `premiumCents`, `markCents`, and others — but not `unit`.
+
+## Verdict
+
+**Works for price; gap for the `unit` alias** (silently accepted/ignored, not
+echoed in `ignoredArgs`).
+
+## Source symbols inspected
+
+- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`
+- `src/farmbench/tools/registry/market-channels.ts` (`ignoredInputArgs` at 991)
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+
+## Findings
+
+- **MEDIUM (F5):** add `unit`, `saleUnit` (and any other unit aliases) to the
+  echoed ignored-args set or reject a mismatched unit explicitly.

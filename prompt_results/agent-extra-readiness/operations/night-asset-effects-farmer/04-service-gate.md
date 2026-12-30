@@ -1,23 +1,70 @@
-# Stage 4 — Service gate
+# 04 — Service gate
 
-**Question:** does `serviceAutomationAsset` keep an asset serviced and eligible for its effect?
+**Question:** does `serviceAutomationAsset` keep an asset serviced and eligible
+for its effect?
 
-**Evidence:** source-verified (contract in `lat.md/scheduler.md#Capital automation`, `lat.md/machinery-labor.md#Automation and energy entities`).
+**Result:** **Works.** Condition is the eligibility gate (`conditionPct > 0`);
+`serviceAutomationAsset` restores it to 100 for one pro-rated charge, refuses
+when already full, and an asset at 0% stops executing until serviced.
 
-## What works
+## Contract
 
-- **Live tool → engine chain.** `tools/registry/operations.ts#service_automation` (M/A/E) → `engine/automation-assets.ts#serviceAutomationAsset`. The tool refuses `NO_REPAIR_NEEDED` as `PRECONDITION_FAILED`, publishes `conditionBefore`, `conditionAfter: 100`, `serviceDueThresholdPct`, and returns `UNKNOWN_ID`/`INSUFFICIENT_FUNDS` unchanged.
-- **Priced restoration.** `serviceAutomationAsset` (`:499-549`) clamps condition, refuses full assets, charges `automationRepairCostCents(profile, condition)`, posts one balanced `equipment`/`cash` ledger entry, recomputes `finance.cashCents`, and sets `conditionPct: 100`. It never touches `lastMaintenanceYearIndex`, so it is a repair, not a billing event.
-- **Eligibility gate.** `automation-assets.ts#assetsForRuleKind` and `#assetForRule` filter `conditionPct > 0`; `#boundAssetIdsForRules` (caller: `runNightAutomations`) derives the bound set through `assetForRule`. A condition-0 asset is therefore excluded from both the rule loop and the asset sweep and is reported as `no_execution_seam` with an enabling advisory. `installedSecurityCameras` also requires `conditionPct > 0`, so a worn camera stops feeding `theftDeterrenceFactor` (`farm-security.ts:485`; `finance/transfers-night.ts:211`).
-- **Observation.** `automationServiceObservation`, `automationAssetConditionAlerts`, `AUTOMATION_SERVICE_DUE_CONDITION_PCT` (10) project due/worn state with `enablingTool: 'service_automation'`.
+- `serviceAutomationAsset` (`src/farmbench/engine/automation-assets.ts:549`)
+  finds the asset, refuses `UNKNOWN_ID` when absent, refuses `NO_REPAIR_NEEDED`
+  when `conditionPct >= 100`, prices the repair with
+  `automationRepairCostCents` (annual fee × missing condition share), refuses
+  `INSUFFICIENT_FUNDS` when cash is short, posts one `equipment` debit /
+  `cash` credit ledger entry, and sets `conditionPct: 100`.
+- The tool `service_automation`
+  (`src/farmbench/tools/registry/operations.ts:882`) maps `NO_REPAIR_NEEDED` to
+  `PRECONDITION_FAILED` with `reason: 'NO_REPAIR_NEEDED'` and returns
+  `conditionBefore`, `conditionAfter: 100`,
+  `serviceDueThresholdPct` (10) and the annual fee.
+- Eligibility for the effect: `assetsForRuleKind` (`automation-assets.ts:368`)
+  filters `conditionPct > 0`; `assetForRule` (`automation-assets.ts:381`) is
+  built on it, so a worn-out asset is not returned and the rule records
+  `no_execution_seam` plus an `AUTOMATION_RULE_ADVISORY` notice naming
+  `service_automation` (`automation.ts:775–793`).
+- Service dues are published through
+  `automationServiceObservation` (`automation-assets.ts:725`) with
+  `serviceDue` (≤ 10), `wornOut`, `serviceCostCents`, `enablingTool` and an
+  optimistic `serviceDueDay`, and through `automationAssetConditionAlerts`
+  (`automation-assets.ts:844`) as `AUTOMATION_SERVICE_DUE` /
+  `AUTOMATION_ASSET_WORN_OUT`.
+- `serviceAutomationAsset` does not touch `lastMaintenanceYearIndex`: the
+  annual fee is billing, service is a repair, so servicing does not double-charge
+  the annual fee.
+- There is no automatic standing-service rule: upkeep is the agent's call, as
+  the design intends ("a worn-out asset stops executing until
+  `serviceAutomationAsset` restores it").
 
-## What is broken / missing for an agent
+## Observed (seed 1, condition fixture set to 2% so wear-out is reachable)
 
-- **Timing.** Service is a mutating tool in M/A/E only; the Night tick is non-interactive (`lat.md/simulation.md#Phase clock`), so the agent must service in the Evening before the Night it wants the asset to run. A worn-out asset found at Night cannot be revived until the next interactive phase. This is by design, but the agent must plan ahead of the condition reaching 0.
-- **Wear continues for a powered notice-only camera** even though its Night effect changes no state (see `06-night-effect.md` / finding F1): the agent must keep servicing the camera purely because the notice counts as work. A serviced camera does have a real indirect value (theft deterrence), so this is a cost-allocation gap rather than a dead seam.
-- **Full restoration only.** There is no partial service; the cost is exactly proportional to missing condition, so no overcharge occurs.
+`probes/probe-04-wear-service.seed1.ts` + `.out`:
 
-## Fix
+- Night 1 `conditionPct` 2 → 1, `applied: true` (one point, one charge).
+- Night 2 1 → 0, `applied: true` (the effect runs on the Night the asset drops
+  to 0).
+- Night 3: `applied: false`, `reason: 'no_execution_seam'`, and the night's
+  notices contain `AUTOMATION_RULE_ADVISORY`; condition stays 0.
+- `get_automation_status` reports `serviceDueCount: 1`, `wornOutCount: 1`,
+  `nextServiceCostCents: 180000`, and a
+  `AUTOMATION_ASSET_WORN_OUT` condition alert whose message names
+  `service_automation`.
+- `service_automation` at 0% → `OK`, `costCents: 180000`,
+  `conditionBefore: 0`, `conditionAfter: 100` — one charge; a second call at
+  100% → `PRECONDITION_FAILED / NO_REPAIR_NEEDED` with no charge.
+- Night 4 after service: `applied: true`, condition 100 → 99.
+- `probes/probe-07-multiday.seed1.out`: a 30-day seed-1 walk with one feeder
+  stays at exactly one wear point per working Night (condition 70 after 30
+  Nights); the worn-out case is verified with the condition fixture in
+  `probe-04`.
 
-- No correctness fix required for the service gate itself. If the camera wear is removed (F1), service stops being mandatory for a notice-only asset; otherwise document the camera's condition as a maintenance obligation tied to its theft-deterrence contribution, not to its Night note.
-- Optionally surface `serviceDueDay` as a deadline in `observation.deadlines` (already available in `AutomationAssetServiceInfo.serviceDueDay`) so the agent sees the due date without opening the desk.
+## Caveats
+
+- "Serviced" is binary: any condition above 0 executes at full effect. The 10%
+  `serviceDue` threshold is advisory only. That matches the published contract.
+- The repair fee is `annualMaintenanceCents × (100 − condition)/100`, so
+  servicing at 0% costs a full annual fee; repeated service is priced per
+  missing point and cannot double-charge one call.
+

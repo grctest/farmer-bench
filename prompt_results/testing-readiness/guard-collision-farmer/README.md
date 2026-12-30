@@ -1,54 +1,43 @@
-# Guard-collision farmer - re-run report
+# Testing prompt: The guard-collision farmer
 
-Prompt: `prompts/testing_prompts/47-guard-collision-farmer.md`
-Scope: control-flow under a simultaneous round-budget / unknown-tool /
-bankruptcy / phase collision, through the engine facade and the dispatcher.
-Re-run against current source on 2026-12-18, seed `1`.
+Audit report for `prompts/testing_prompts/47-guard-collision-farmer.md`. Re-derived from the current tree on 2026-12-29 with source inspection and fixed-seed (`--seed 1`) runtime probes through both `invokeDirectTool` and `invokeTool`. No live model provider was invoked.
 
 ## Verdict
 
-**Path parity holds; the published precedence does not match the documentation;
-the winning guard is not the top-level code.** Both entry points execute the
-same `invokeToolCore`, so identical calls always produce identical codes and
-leave farm state untouched. But the documented order
-`ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT
-→ PHASE_NOT_ALLOWED → LIMIT_REACHED` is not the implemented order, the
-round-budget guard is inert at Night (zero rounds by design), and
-`UNKNOWN_TOOL`/`TOOL_NOT_AVAILABLE` are canonicalised to `NOT_FOUND`/
-`PHASE_NOT_ALLOWED` before the caller sees them.
+**Fail — contract gaps.** The collision is deterministic and state-safe, and the two execution paths agree on the *code* for the crafted collision, but three contract items fail:
 
-- Findings: 2 Medium, 2 Low.
-- Technical result: stable, deterministic codes; rejections leave farm state
-  and the ledger untouched; invariant-breaking handler output is rejected
-  before commit; session recovers.
-- Economic result: **not applicable** - control-flow test, not a strategy. No
-  scored run was made.
+1. **Guard name is lost.** `envelope()` runs every code through `canonicalToolCode()`, so `UNKNOWN_TOOL` is reported as the generic `NOT_FOUND` and `TOOL_NOT_AVAILABLE` as `PHASE_NOT_ALLOWED`. The specific guard survives only as `data.rawCode`. This breaks the prompt requirement "the result must name the guard, not a generic `NOT_FOUND`" and breaks two existing unit tests.
+2. **Rejection can mutate state on the dispatcher path only.** When a solvent phase is already at its round budget (`roundsUsed = maxRounds`), a rejected call returns `ROUND_BUDGET_EXHAUSTED` from both paths, but `invokeTool` then calls `closePhaseAtRoundLimit()`, which advances the clock and runs a full tick (state hash changes, `roundsUsed` resets to 0). `invokeDirectTool` does not. This breaks both "no half-applied mutation" and "path parity".
+3. **The four guards cannot all fire.** `invokeToolCore` is a first-match chain: exactly one code is returned. Worse, the Night phase sets `maxRounds = 0`, and the round-budget test is `maxRounds > 0 && ...`, so the name "round budget" guard is structurally disabled in the requested Night collision. The observed winner is the unknown-tool guard.
 
-## Evidence posture
+Also recorded: the actual guard order in the code differs from the order documented in `lat.md/runner-internals.md#Guards, limits, and validation` (e.g. `PHASE_NOT_ALLOWED` runs before `BANKRUPT`).
 
-Source-first over `invoke-guards.ts`, `dispatcher.ts`, `scripted.ts`,
-`failure-classification.ts`, `tool-codes.ts`, `facade.ts`, `tick.ts` and
-`scoring.ts`, plus a runtime matrix that calls the same tool through
-`invokeDirectTool` and `invokeTool` on cloned seed-1 sessions. Labels:
-`source-verified (file:line)`, `runtime-probed`, `historical`.
+- Technical support: all 6 prompt anchors and all cited source/lat paths resolve; 12 fixed-seed probes executed.
+- Economic result: no scoring rule touched. In the bankruptcy collision the terminal score was identical before and after the rejected call (`outcome: bankrupt`, terminal NAV `17,398,468` cents, identical score JSON).
 
-## Documents
+## Evidence summary
 
-| File | Surface |
-| --- | --- |
-| [01-guard-order-contract.md](01-guard-order-contract.md) | Documented vs implemented guard order; Night budget |
-| [02-path-parity-direct-vs-dispatcher.md](02-path-parity-direct-vs-dispatcher.md) | Direct vs dispatcher codes, state integrity, recoverability |
-| [03-codes-and-recoverability.md](03-codes-and-recoverability.md) | Canonicalisation, three-strike lock, idempotency, failure classes |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
-| [verification.md](verification.md) | What was verified, what was not, commands used |
+| Check | Result | Evidence class |
+|---|---|---|
+| 1. Simultaneous guards | Only the first applicable guard reports; Night disables the round-budget guard (`maxRounds = 0`). Winner in Night = unknown-tool guard. | `doc-verified`, `source-verified`, `runtime-probed` |
+| 2. Path parity | Code parity holds for the Night collision; divergence found for solvent budget-exhausted rejection (dispatcher advances phase). | `source-verified`, `runtime-probed` |
+| 3. No half-applied mutation | Collision leaves state hash, ledger and score untouched on both paths. Divergence: dispatcher auto-closes a budget-exhausted solvent phase on a *rejected* call. | `source-verified`, `runtime-probed` |
+| 4. Specific code | **Fail**: `UNKNOWN_TOOL -> NOT_FOUND`, `TOOL_NOT_AVAILABLE -> PHASE_NOT_ALLOWED`; guard name only in `data.rawCode`. | `source-verified`, `runtime-probed` |
+| 5. Session recoverability | Pass: a valid call (`get_fields`) succeeds after rejection; `end_phase` resets budget in the solvent case. Post-bankruptcy only reads remain available, by design. | `runtime-probed` |
+| 6. Guard-order contract | **Fail**: actual order differs from documented order. | `doc-verified`, `source-verified`, `runtime-probed` |
 
-## Key sources
+## Report contents
 
-- `lat.md/runner-internals.md#Guards, limits, and validation`, `#Failure classification`
-- `lat.md/tools.md#Dispatcher sessions`
-- `lat.md/error-model.md#Error taxonomy`, `#Tool result codes`
-- `lat.md/design-decisions.md#Evidence over claims`
-- `src/farmbench/runner/invoke-guards.ts`
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore`
-- `src/farmbench/runner/scripted.ts#invokeDirectTool`
-- `src/farmbench/tools/tool-codes.ts#canonicalToolCode`
+- [verification.md](verification.md)
+- [01-guard-order-contract.md](01-guard-order-contract.md)
+- [02-path-parity-direct-vs-dispatcher.md](02-path-parity-direct-vs-dispatcher.md)
+- [03-codes-and-recoverability.md](03-codes-and-recoverability.md)
+- [04-collision-matrix-and-state-effects.md](04-collision-matrix-and-state-effects.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- Evidence classes: `doc-verified` (requirement read in `lat.md`/`README.md`), `source-verified` (named implementation inspected), `runtime-probed` (fixed-seed script executed and output observed), `unverified`.
+- Probes: four fixed-seed Bun scripts under `/tmp` (see [verification.md](verification.md) for exact commands/results). All used `createRun({ seed: 1 })`.
+- No `src/`, test, catalog, config, or `lat.md/` files were modified.
+- Observed test regressions from the code, not caused by this audit: `tests/unit/zz-todo-v3-contracts.test.ts` (`UNKNOWN_TOOL` vs `NOT_FOUND`) and `tests/unit/runner/dispatcher-tool-matrix.test.ts` (two code assertions plus a pre-existing round-budget work-order assertion).

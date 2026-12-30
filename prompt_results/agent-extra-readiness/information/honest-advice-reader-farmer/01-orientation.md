@@ -1,20 +1,45 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface the published advice sources and the enabling `get_advice` tool before any request?
+## Scope
 
-## What works
+Do `buildObservation` and the info reads surface the published advice sources and the enabling `get_advice` tool **before any request**?
 
-- `src/farmbench/engine/observe.ts#buildObservation` builds an `info` view (interface at `observe.ts:2881–2980`, assembled at `observe.ts:4114–4221`) whose `adviceSources` is projected from `PUBLISHED_ADVICE_SOURCES` with `id`, `kind`, `accuracy`, `bias`, `costCents`, `lagDays`, `ownerHours` and `sellsRecommendation` (`observe.ts:4157–4166`). An agent can orient on all eight sources before paying anything.
-- The same view sets `enablingTool: 'get_advice'` (`observe.ts:4219`) and lists retained reads (`observe.ts:4167–4204`) using only published accuracy/bias, a confidence *label*, and expiry/age — `publishedAdviceTerms` (`observe.ts:185–204`) publishes no truth. `pendingAdvice` (`observe.ts:4205–4218`) publishes only id/source/signalRef/dueAt/cost/hours; the `noise` (PendingAdviceRequest.noise, `market-advice.ts:112–113`) and `groundedValue` (`market-advice.ts:118–119`) fields are not projected.
-- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` free-read branch (`info-advice.ts:389–434`) returns the same eight-source table plus `adviceReads`, `alerts`, `expiresAt` and `enablingTool: 'get_advice'`, so a source-less call is a safe discovery step.
-- Freshness alerts (`src/farmbench/engine/info-state.ts#adviceAlerts`, `info-state.ts:276–305`; also `observe-alerts.ts:3057`) name `get_advice` as the enabling tool within `ADVICE_FRESHNESS_WARNING_DAYS = 2`.
+## What the docs promise
 
-## What is broken or missing
+- `lat.md/tools.md` says advice reads inside the two-day expiry window surface as observation alerts naming `get_advice`, and that `buildObservation` projects one agent-visible observation.
+- `lat.md/information-programs.md#Advice and rumours` says `get_advice` publishes those alerts beside the read.
+- The published source catalog is `PUBLISHED_ADVICE_SOURCES` (`src/farmbench/engine/info-network.ts:51`).
 
-- Nothing at the orientation surface itself. The prior F1 leak (raw run seed embedded in `adviceReads[].id`) is **resolved**: `info-state.ts#adviceReadId` now formats `advice:${adviceSeedToken(seed)}:...` (`info-state.ts:228–235`), where `adviceSeedToken` is `canonicalHash({domain:'farmbench-advice-seed-token-v1', seed})` (`info-state.ts:220–225`) and `canonicalHash` is SHA-256 (`core/canonical.ts:68–85`). The id is a one-way digest, not the seed.
-- Residual (not ranked as a finding): a run-stable hash of a low-entropy integer seed is brute-forceable *if* an agent already knows both the domain string and that seeds are small integers. The agent learns neither from the tool surface, so this is not an observable leak here.
+## What the code does
 
-## Evidence / live-caller chain
+- `buildObservation` (`src/farmbench/engine/observe.ts:5509`) builds the `info` slice only when `state.extendedSystems.infoNetwork` already exists:
+  - gate: `src/farmbench/engine/observe.ts:5630-5634` (`infoNetwork === undefined ? undefined : ...`, with `adviceSources` at `:5730` and `enablingTool: 'get_advice'` at `:5838`);
+  - slice is attached at `src/farmbench/engine/observe.ts:6017`.
+- A fresh seed-1 run has `state.extendedSystems` = `{ wellbeing, infrastructure }` only; `infoNetwork` is created lazily by the first `get_advice` call.
+- Tool availability is separate from observation: `availableTools(session)` already includes `get_advice` at day 1 (`520` tools total).
 
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` → `buildObservation` (`observe.ts:4114`) → `activeAdviceReads`/`adviceAlerts` → `info` slice. All source-verified.
-- No fixed-seed dispatcher probe was run; runtime behavior was not re-probed.
+## Fixed-seed evidence (`--seed 1`, dispatcher)
+
+Probe: `bun /tmp/probe-advice-seed1b.ts` (fresh `createRun({seed:'1'})` + `createSession`).
+
+| Observation | Observed |
+|---|---|
+| `get_observation` before any `get_advice` | `data.info === undefined`; no `adviceSources`, no `enablingTool` |
+| `get_observation` before any `get_advice` | `data.rumours` present (7 items) |
+| `availableTools(session)` before any call | includes `get_advice` |
+| `get_observation` after one `get_advice` | `info.enablingTool = "get_advice"`, 8 sources, 5 reads |
+
+The same day-`get_advice` tool is also announced in the generated schema (`src/farmbench/tools/registry.ts:58,145,223`) and schema fallbacks (`src/farmbench/tools/input-schema-fallbacks.ts:190,1559`).
+
+## Verdict for this stage
+
+**Partially working.** The enabling tool is reachable and the source catalog appears as soon as the agent calls `get_advice` (or `get_observation` after that), but the initial `buildObservation` does **not** surface the advice source catalog or the `enablingTool: 'get_advice'` hint. An agent that only reads `get_observation` before acting sees rumours but not the advice surface.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1 dispatcher probe)
+- Outcome: **partial finding** — initial observation omits the advice surface (see `findings-and-fixes.md` F3).
+
+## Fix
+
+- In `buildObservation` (`src/farmbench/engine/observe.ts:5630-5634`), always emit the published `adviceSources` catalog and `enablingTool: 'get_advice'` even when `infoNetwork` is undefined (initialize the seam or project the static catalog without state), so an agent can discover the eight sources before its first paid read.

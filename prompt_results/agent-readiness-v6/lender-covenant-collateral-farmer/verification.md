@@ -1,65 +1,83 @@
-# Verification — method, evidence classes, gate matrix, limits
+# Verification record
 
-## Scope and constraints honored
+## Scope and configuration
 
-- Read the required design docs first (`lat.md/*.md` excluding `tests/**` and `.cache/**`, root `README.md`, `CHANGELOG.md`); implementation map taken from `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` plus the finance/lending/scoring/land docs. Did **not** read `plans/` or `deferred/`.
-- Worked source-first: all findings were derived from current source before consulting any prior audit. The prior target folder was empty; the prompt's "Current implementation notes (post-remediation)" were treated as historical leads only.
-- **No tests, no test harness, no CI gate, no live model/LLM API, no fixed-seed dispatcher probe** were run. No source, test, catalog, config or `lat.md/` file was modified. Only report markdown was written, and only to `prompt_results/agent-readiness-v6/lender-covenant-collateral-farmer/`.
+- **Repository revision:** `412ab859d`.
+- **Audit date:** 2026-12-29.
+- **Persona:** lender-covenant and collateral farmer; a full-season, bankability-focused operator.
+- **Planned reference setup:** seed `1` (fallback fixed seed), ruleset `realism_v1`, canonical opening `standard`, horizon `365` days / `1,460` ticks.
+- **Runtime status:** no fixed-seed public-dispatcher probe was run; no operator authorization was supplied. No `bun test`, full check chain, or live model provider was run.
+- **Source-only evidence scope:** design docs in `lat.md/` (all non-test Markdown directly under the directory), root `README.md` and `CHANGELOG.md`, plus current source under `src/farmbench/**`.
 
-## Seed / ruleset / opening scenario / horizon disclosure
+## Evidence classes used
 
-| Item | Value used in this audit | Evidence class |
-|---|---|---|
-| Seed | **None executed.** No runtime evidence is used. Committed counterfactual artifacts use seeds `['2','3','1']` with fallback `'3'`; reference-year attempts use seeds 1–3. | committed-artifact (scoring.md §NAV and counterfactual evidence) |
-| Ruleset | Standard ruleset assumed for all static reasoning; no alternate ruleset probed. | source-verified intent |
-| Opening scenario | Canonical committed opening state; no alternate opening probed. | historical/committed-artifact |
-| Horizon | 365 days, 4 phases/day (1,460 ticks), as published. All covenant dates (1, 30, 275, 306, 313) are inside the horizon. | source-verified (README, finance.md, lender.ts constants) |
-| Persona frame | Covenant keeper: lender tests, pledges/releases, review windows, guarantees; no market trading or acreage expansion. | source-verified (prompt adoption) |
+| Evidence class | Use in this audit |
+| --- | --- |
+| **source-verified** | Primary evidence. Current handlers, engine functions, Night callers, schemas, registry entries, invariants, and scoring are the basis of the findings. |
+| **committed-artifact** | Not used to establish current runtime status. |
+| **runtime-probed** | None; no dispatcher probe was executed. |
+| **historical** | Prior audit notes and finding IDs were noted only after forming current source findings; they do not establish current status. |
 
-**Runtime behavior was not re-probed.** Where a claim depends on a dispatcher path succeeding, it is labelled source-verified (structural wiring) or explicitly not verified. No `runtime-probed` claims exist in this report.
+## What was verified
 
-## Evidence class inventory
+### Exposure and reachability
 
-| Class | Used for |
-|---|---|
-| **source-verified** | Every stage trace, registry schema derivation, handler → engine → Night → observation → ledger/NAV chain, invariant guards, and all six findings. |
-| **committed-artifact** | Published reference artifacts (seed 3 counterfactuals, seed 1–3 attempts) — cited only as dated context, never as proof of this persona or today's behavior. |
-| **runtime-probed** | **None.** |
-| **historical** | Prior-audit IDs M-43-1, M-43-3, L-43-4, LEND-01 — used as leads, re-derived from source. |
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` builds one sorted registry and rejects duplicate names via `TOOL_BY_NAME`.
+- `providerVisibleTools` and `exportToolSchemas` expose the admitted registry entries. Finance read tools are phase `*`; finance mutations are `M/A/E`.
+- `availableToolsForState` applies phase and state predicates; the lender/credit tools have no prerequisite domain.
+- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` and `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs` supply the finance schemas. Static registry inspection confirmed that `get_lender_status` accepts guarantee what-if fields, and `get_credit_status` accepts the `whatIf`, `rating`, `product`, and amount fields.
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs` validates against the declared schema, `normalizeToolArgKeys` mirrors aliases, and `src/farmbench/runner/dispatcher.ts#invokeTool` applies guards, validation, idempotency, handler invocation, state-invariant checks, and state commit.
 
-## Gate matrix (overall)
+### Lender state and Night wiring
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Stage verdict |
-|---|---|---|---|---|---|---|---|---|
-| 1 Orientation | partial (SCHEMA-01) | ✔ | ✔ | ✔ | partial (OBS-01) | ✔ | ✔ | Partially functional |
-| 2 Covenant tests | ✔ (preview partial) | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | Fully functional (Night path) |
-| 3 Collateral | ✔ | ✔ | ✔ | partial (PLEDGE-01) | ✔ | ✔ | ✔ (IDEM-01 notices) | Partially functional |
-| 4 Review windows | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | Fully functional |
-| 5 Guarantees | partial (live ✔, quote ✖) | partial | ✔ (live) | ✔ (live) | partial (SCHEMA-01) | ✔ | ✔ | Partially functional |
-| 6 Distress | ✔ | ✔ | ✔ | partial (RATING-01) | ✔ | ✔ | ✔ | Partially functional |
-| 7 Credit access | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (no runtime run) | Fully functional technically; economic viability not verifiable |
+- `src/farmbench/engine/lender.ts#covenantInputsFromState`, `covenantResults`, and `checkLenderCovenants` are the covenant path. The seven covenant results, thresholds, day-275 pre-check, day-306 remedy, 25,000c waiver fee, rate step-up, cure day 313, and default markers are present.
+- `src/farmbench/engine/finance/lending-night.ts#covenantsNight` is called at the end of the Night finance chain (`src/farmbench/engine/finance-system.ts#createFinanceSystem`), after interest, settlement sweeps, and other Night effects.
+- `eligibleCollateralFromState` and `borrowingBaseFromState` derive grain-with-receipts, prepaid inputs, owned land equity, tagged livestock, and insured growing crops from state. The current `M-43-1` claim is not reproduced.
+- `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard`, `lienSaleStatusForLot`, `lenderPackageStatus`, `operatingLineRollover`, `rolloverOperatingLine`, and `guaranteePricingCents` are live source functions.
+- Credit application, scheduled disbursement, term-loan issuance, interest, guarantee fee, returned-payment, supplier-hold, denial, overdraft-distress, and NAV functions exist and are wired.
 
-**Overall: Partially functional.** Technical support is mostly complete; the two High findings (LEND-01 authority leak, SCHEMA-01 unreachable quote) prevent a "fully functional" verdict. Economic viability is **not verifiable** from source alone and no runtime evidence was collected.
+### Dispatcher and schema parity
 
-## Verification of specific prompt requests
+- Schema keys for the lender/credit tools are generated from `TOOL_ARG_KEYS_BY_NAME` and per-tool alias lists; no duplicate provider-facing name was found.
+- Handler-side reads for finance tools are covered by the same fallback schema with explicit extras. The read path is read-only; the mutation path returns replacement state and is checked by the dispatcher.
 
-| Prompt request | Result | Class |
-|---|---|---|
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` — one entry, correct phase/domain, no placeholder/shadow | ✔ single assembly (`registry.ts:844`, `:908-917`, `:968`, `:1054`, `:1157`); finance credit entries spread once via `guardedFinanceCreditToolEntries` (`finance.ts:733`) | source-verified |
-| `validateToolArgs`/`normalizeToolArgKeys`/`invokeTool` — parity, dry-run, idempotency, rollback | ✔ `tool-validation.ts:252`, `registry-types.ts#normalizeToolArgKeys`, `dispatcher.ts:1361-1362,1556`; dry-run cloned (`dry-run.ts:27`); idempotency key `dispatcher.ts:922-951`; no batch rollback (documented, `tools.md:23`) | source-verified |
-| Live vs what-if inputs; caller rating/amount/doc isolation | ✔ `finance.ts:1508-1612`, `:1272-1375`; caller `rating`/`amount` ignored without `whatIf`, echoed; `request_credit` echoes caller rating/rate/tenor (`finance-credit.ts:232-251`) | source-verified |
-| State-derived covenant economics | ✔ `lender.ts:475-531`, `:1018-1068` | source-verified |
-| Threshold authority, fee/rate/default mutations, duplicate-night guards, phase/horizon bounds | ✔ `lender.ts:546-564,1076-1256`; day-275/306/313 inside 365 | source-verified |
-| Eligible asset truth, advance rate, caller-value overrides, unique markers, idempotent release | ✔ `lender.ts:238-341,637-816`; `finance-credit.ts:800-807` ignores caller value | source-verified |
-| All-outlet lien parity and rejection recovery | ✔ 18+ consumers of `lienSaleGuard`/`lienSaleStatusForLot`/`fishLienSaleGuard`; shared `lienSaleDecision` (`lender.ts:856-871`) | source-verified |
-| Package completeness, review timing, line freeze/rollover, rate step-up, disbursement settlement | ✔ `lender.ts:117-136,971-1001,1264-1299`; `lending-night.ts:63-103,149-195`; `finance.ts:960-1045` | source-verified |
-| Guarantee/underwriting/rate owners; do quoted fees ever post? | ✔ `lender.ts:1344-1371`, `credit.ts:385-484,893-899`, `calibrated-finance.ts:509-590`; fee posts (`finance-credit.ts:449-489`) | source-verified |
-| Distress/rating authority, caller-created denial, loan IDs, lag arithmetic, once-only cash/debt | ✔ with finding RATING-01; `credit.ts:268-286,604-658,706-776`; `finance.ts:741-819,960-1045` | source-verified |
-| Balanced money, pledged-asset treatment, liabilities, unique IDs, next-tick durability | ✔ `lender.ts:1157-1180` balanced posting; scoring is lien-agnostic; `invariants-extra.ts:1970` validates markers; `dispatcher.ts:1618-1640` asserts invariants before commit | source-verified |
+### Observation and recovery
 
-## Limitations / what would change the verdict
+- `get_lender_status`, `get_credit_status`, `get_upcoming_obligations`, `get_credits`, and the finance observation tail provide status. Refusals generally return a specific code and an enabling tool; the `SALE_REQUIRES_LIEN_RELEASE` path returns `pay_off_lien` or `release_lien` based on payoff state.
+- `enablingTool` strings are validated against the registry by a fail-closed install check (`src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled`).
 
-1. **No runtime probe.** A fixed-seed 365-day dispatcher run (the optional probe) was not authorized and not performed. Source wiring cannot prove that a real agent reaches terminal state, that Night phases actually run in a live session, or that the persona is profitable.
-2. **Schema derivation is static.** SCHEMA-01 was derived from `readToolArgKeys` + `argWords` + `READ_ARG_ALLOWLIST` on the current description; no Ajv compile/export was executed. It is still a direct consequence of the source, but flagged as not runtime-confirmed.
-3. **Committed artifacts are dated.** The seed-3 counterfactuals and the `profitable:false` reference flags are evidence for other lenses; neither seed-1 nor generic reference profitability establishes this persona's viability.
-4. Fixing LEND-01 and SCHEMA-01 would likely move technical support to **Fully functional**; economic viability would still require an actual fixed-seed season run.
+### Ledger, NAV, invariants, and persistence
+
+- `src/farmbench/engine/ledger.ts#postLedgerEntry` rejects unbalanced or closed-period postings and uses a monotonic posting sequence.
+- `src/farmbench/engine/scoring.ts#collectRawSums`, `computeNav`, `reconcileNavBreakdown`, and `assertNavBreakdownReconciles` include term loans, operating debt, and obligations and enforce the assets-minus-liabilities identity.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` checks ledger cash, term-loan ledger equality, and operating-line debt plus accrued interest equality.
+- `src/farmbench/engine/finance.ts#settleDueCreditDisbursements` issues term loans once per due scheduled item and removes the item; `assertFinance` and the ledger checks see the resulting state.
+- No runtime evidence was collected for persistence across a full 365-day replay; the persistence claim is limited to source-verified code paths and existing invariant/test references.
+
+## Prior finding cross-check
+
+| Finding | Current status | Evidence |
+| --- | --- | --- |
+| **LEND-01** — unconsented operating-line draw leaves a permanent `new_debt_without_consent` marker | **Not reproduced** | `borrow_operating_line` writes the marker only for an explicit denied `consent: true` request (`src/farmbench/tools/registry/finance.ts#borrow_operating_line`). The marker is year-scoped through `withCovenantMarker`, and `checkLenderCovenants` clears it on a clean year. This contradicts the historical note, not the current source. |
+| **M-43-1** — livestock and insured-crop collateral missing | **Not reproduced** | `src/farmbench/engine/lender.ts#eligibleCollateralFromState` computes both. |
+| **M-43-3** — guarantee fee preview | **Source-present** | `get_lender_status` with `whatIf: true` returns the `guarantee` pricing quote; `request_credit` posts the live fee. |
+| **L-43-4** — duplicate package-status path | **Not reproduced** | `file_lender_package` has one package-status computation and no duplicate status branch. |
+
+## Results by stage
+
+| Stage | Technical result | Economic result |
+| --- | --- | --- |
+| 01 Orientation | Partially functional | Not established without a runtime run; the read surface is present but D-rating and pending-item disclosures are incomplete. |
+| 02 Covenant tests | Partially functional | Enforcement is source-present, but term-loan-only borrowers are skipped and one covenant is inert. |
+| 03 Collateral | Partially functional | Valuations and lien guards are live; livestock pledge is unresolved and effective headroom is under-reported. |
+| 04 Review windows | Partially functional | The package/filing/rollover logic is live, but year-zero rollover is structurally unreachable and re-filing can degrade terms. |
+| 05 Guarantees | Fully functional | The live fee/rate/scheduling path is source-present; the what-if path is a quote only. Economic value depends on user credit needs and catalog rates. |
+| 06 Distress interaction | Partially functional | Micro-credit and holds are bounded; returned-payment gaming and on/off-by-one distress weaken the economic guarantees. |
+| 07 Credit access | Partially functional | The product application and settlement path is wired; the foundation has a D-status disagreement, a servicing limit bypass, and incomplete pending visibility. |
+
+## Overall verdict and limits
+
+- **Overall verdict:** **Partially functional**.
+- **Technical support:** sufficient surface and engine wiring exists for a substantial lender-relationship loop, but the three High defects above (LCF-01, LCF-02, LCF-03) and the D-rating read mismatch (LCF-04) prevent classifying it fully functional.
+- **Economic result:** **not verified and not claimed**. The audit did not run a fixed-seed 365-day season. The year-zero prior-return impossibility is a source-derived structural constraint; it is not an observed profitability result. A positive fixed-seed runtime probe remains the next evidence step, with explicit operator authorization.
+- **No source, test, catalog, configuration, or `lat.md/` files were modified.**

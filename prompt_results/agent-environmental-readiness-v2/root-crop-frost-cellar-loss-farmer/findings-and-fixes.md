@@ -1,161 +1,156 @@
-# Findings and fixes — root-crop frost cellar loss
+# Findings and fixes
 
-Verdict **NOT-READY**: 17 open findings (1 High, 8 Medium, 8 Low) across 5 previous findings and
-12 new ones. The Night mutation is real, but the exposure is gated on a one-day random event, the
-alert points at a tool that cannot protect the clamp, and no paired lens prices protection.
+Re-derived and runtime-probed on 2026-12-29 (seed `1`, bun 1.5.0) for
+`prompts/environmental-prompts/62-root-crop-frost-cellar-loss-farmer.md`.
+Evidence: `source-verified` for every anchor; `runtime-probed` for stages 1–5 via
+[probes/root-frost-cellar-probe.ts](probes/root-frost-cellar-probe.ts) and
+[probes/root-frost-cellar-probe-output.json](probes/root-frost-cellar-probe-output.json).
 
-**Evidence:** this re-audit is static only. Every item below is **source-verified** (read in this
-checkout) unless marked **committed-artifact** or **source-derived** (arithmetic from published
-constants). **No runtime probe was run** — no tests, check chain or 365-day season simulation.
+## F1 — [High] Storage frost loss is gated on the seeded `frost` event, never on the night minimum
 
-## Disposition of the previous findings
+- **Where:** `src/farmbench/engine/agronomy.ts:1313-1317` (`const frost = isEventActive(state.events, 'frost', …)`)
+  and `src/farmbench/engine/agronomy.ts:2409-2414`
+  (`applyRootFrostExposure(inventory, { tMinC: weather.tMinC, active: frost, clock })`).
+  The event is `src/farmbench/catalog/data/events/events.json:14` (`annual_probability: 0.18`,
+  `duration_ticks: 4`) rolled in `src/farmbench/engine/events.ts:774-812`.
+- **Evidence:** `night-without-frost-event` on seed 1, day 276, `tMinC = −6.8 °C`:
+  quantity stays 1000, `storageLossPct` stays 0, 0 notices. `frost-event-coverage`: of 131 sub-zero nights
+  on seed 1, **0** carry an active `frost` event; the same replay for seeds 1/2/3 gives 0/0/0 triggers and
+  only 3 of seeds 1..30 ever trigger in year 0.
+- **Impact:** the lens's documented behaviour ("0.5% per sub-zero degree … to unprotected root lots" in
+  `lat.md/crop-operations.md`) never reaches a lot in a normal published-seed season.
+- **Fix:** in `agronomy.ts:2409` pass a temperature-based gate, e.g.
+  `active: weather.tMinC < 0 || frost` (keep `frost` for the standing-crop kill gate at `agronomy.ts:1313`
+  and `crop-kill-gates.ts:205`). Add a Night-tick regression test that calls the dispatcher on a sub-zero day
+  **without** a `frost` event and asserts the shrink/notice.
 
-| Id | Previous title | Disposition | Current severity |
-|---|---|---|---|
-| F1 | Frost alert names a tool that cannot protect the clamp | **Still present** | Medium |
-| F2 | Frost exposure skips lots without a storageQuality record | **Still present** | Medium |
-| F3 | Frost gate is separate from the temperature | **Still present** (re-rated) | **High** |
-| F4 | No paired clamp counterfactual | **Still present** | Medium |
-| F5 | 5% nightly cap under-prices severe cold | **Still present** | Low |
+## F2 — [High] Uncontracted potato `sell_spot` returns an unregistered code and becomes `HARNESS_ERROR`
 
-Resolved: 0 · Partially resolved: 0 · Still present: 5 · New: 12.
+- **Where:** `src/farmbench/engine/market-sale-paths.ts:31` (`NO_CONTRACT_CODE`), `:110-120`
+  (`noContractRefusal`), `src/farmbench/engine/timing-curves.ts:1069` (`CONTRACT_SALE_STRICT_CROPS` includes
+  `potato`, `pumpkin`), `src/farmbench/tools/registry/markets-tool-sell-spot.ts:675-687`
+  (returns `code: settledPricing.refusal.code`).
+- **Evidence:** probe `sell-counterfactual.exposedNoContractSell`:
+  `{ ok: false, code: 'HARNESS_ERROR', data: { message: 'tool sell_spot returned unregistered result code NO_CONTRACT', harness: true } }`.
+  The dispatcher (`src/farmbench/runner/dispatcher.ts:1615`) converts any unknown code into a harness fault,
+  dropping the `enablingTool: 'sign_forward_contract'` hint.
+- **Impact:** the profit stage's only root outlet emits a harness error (scored as a programming fault)
+  whenever the agent has not pre-signed a buyer contract, instead of a clean refusal with the sign-contract
+  hint.
+- **Fix:** add `NO_CONTRACT` to the registered tool-result codes
+  (`src/farmbench/tools/registry-types.ts` `ACCEPTED_TOOL_RESULT_CODES` / `src/farmbench/tools/tool-codes.ts`
+  taxonomy) or map it in `markets-tool-sell-spot.ts:678` to a registered refusal code. Always include
+  `enablingTool: settledPricing.refusal.enablingTool` in the refusal data. Add a dispatcher-level regression
+  test asserting `harnessErrors` stays empty.
 
-## Resolved since previous audit
+## F3 — [Medium] The frost notice points at `configure_root_store`, which cannot set clamp protection
 
-- No numbered finding from the previous audit is resolved. Line references moved
-  (`observe-alerts.ts:4445` → `4444`, `storage.ts:2381` → `2394`) but the code paths are the same.
-- The prompt's notice-only claim (never a numbered finding) stays resolved and was re-verified:
-  `src/farmbench/engine/agronomy.ts:2202-2210` is the sole caller of
-  `src/farmbench/engine/crop-quality.ts:483-537`, which shrinks quantity/value, regrades and
-  accumulates loss alongside the `ROOT_FROST_EXPOSURE` notice.
-- The post-remediation inventory exists as claimed: `postharvestProduceGrade`
-  (`postharvest.ts:107`), `harvestGradeForCrop` (`crop-quality.ts:2738`),
-  `INVENTORY_CARRY_RATE_PER_DAY` (`finance-system.ts:59`); the changed files were re-read.
+- **Where:** `src/farmbench/engine/crop-quality.ts:538` (notice `enablingTool: 'configure_root_store'`),
+  `src/farmbench/engine/observe-alerts.ts:5607` (`ROOT_FROST_EXPOSURE: 'configure_root_store'`),
+  `src/farmbench/tools/registry/storage.ts:3487` (`configure_root_store` ignores `clampCondition` /
+  `frostProtection`).
+- **Evidence:** `configure_root_store-cannot-protect`: call returns `OK` and `clampCondition` remains `null`;
+  `store_root_crop-ignores-protection`: returns `clampProtectionBasis: 'caller-request-ignored'` and
+  `ignoredArgs: ['frostProtection','clampCondition']`. The working protection path is
+  `manage_storage action=protect_clamp` (`storage.ts:289`).
+- **Impact:** an agent following the alert spends its rounds on a no-op while the lot keeps losing bushels.
+- **Fix:** change both `enablingTool` values to `'manage_storage'` (optionally
+  `'manage_storage action: protect_clamp'`). Also make `configure_root_store` echo unhandled
+  `clampCondition`/`frostProtection` in `ignoredArgs`, or route them through `protectClampPaid`.
 
----
+## F4 — [Medium] Frost loss is charged twice on settlement
 
-## High
+- **Where:** `src/farmbench/engine/crop-quality.ts:543-571` shrinks `quantity` and `valueCents` by
+  `(1 - lossPct)` (per-unit value unchanged); `src/farmbench/engine/market-sale-paths.ts:201-223`
+  (`rootStorageSettlementDock`) then subtracts `storageLossPct` again from the unit price in
+  `settledLotPriceCents` (`market-sale-paths.ts:646-780`).
+- **Evidence:** exposed 966 cwt × `effectivePriceCentsPerUnit` 1,156 (= 1,197 × 0.966) = 1,116,696 c;
+  protected 1,000 cwt × 1,197 = 1,197,000 c. A 3.4% loss becomes a 6.7% revenue loss.
+- **Impact:** the frozen settlement dock double-counts an already-shrunk lot, overstating the cost of frost
+  and making the economics of the lens uncalibrated.
+- **Fix:** track a settled-loss share on the lot (e.g. `storageQuality.settledLossPct`) and have
+  `rootStorageSettlementDock` dock only `max(0, storageLossPct - settledLossPct)`; or compute the dock from
+  the persisted value/quantity ratio so an already value-reduced lot is not docked again. Add a
+  counterfactual test pinning total revenue loss ≈ stored loss share.
 
-### F3 [High] Root frost exposure is gated on a random one-day `frost` event, not the sub-zero minimum
-- **Where:** `src/farmbench/engine/agronomy.ts:1281-1285` (`frost = isEventActive(state.events, 'frost', ticks)`) and `:2203-2207` (`active: frost`, `tMinC: weather.tMinC`); `src/farmbench/catalog/data/events/events.json` (`frost`: `annual_probability 0.18`, `duration_ticks 4`).
-- **Why:** a freezing night without an active `frost` event charges stored roots nothing, and the event is a random draw independent of temperature. Four ticks is one day, so the expected number of charged Nights is ~0.18 per season; the `cold_snap` event (0.16/year, 8 ticks) is ignored by storage entirely. The lens is nearly unobservable and the protection decision becomes a lottery. `rootFrostExposureLossPct` already returns 0 for `tMinC >= 0`, so the event gate adds no physical meaning.
-- **Fix:** in `agronomy.ts` pass `active: weather.tMinC < 0` (optionally `|| frost`), or gate on `cold_snap`/`frost` together and publish the threshold; add a unit test that a freezing night with no event still shrinks an unprotected root lot.
-- **Evidence:** source-verified.
+## F5 — [Medium] Storage orientation omits the temperature/condition/threshold the agent needs
 
-## Medium
+- **Where:** `src/farmbench/engine/observe.ts:651-686` (`v6.rootLotQuality`).
+- **Evidence:** probe `observation-keys.rootLotQuality` emits
+  `{ id, cropId, grade, clampDays, clampHoldDays, frostProtected, storageLossPct, enablingTool: 'deliver_to_coop' }`.
+  `holdingTempC`, `holdingRhPct`, `ventilationOn` and the clamp-condition string are persisted
+  (`storage.ts:3453`) but not published; no `tMinC` / threshold / cold-night risk is attached. The
+  `enablingTool` is `deliver_to_coop`, which is bushel-grain-only
+  (`src/farmbench/tools/registry/community.ts:516-524`).
+- **Impact:** a text agent cannot see the cellar temperature it set, the clamp condition, or the 0 °C
+  threshold before a cold night — the orientation stage of the lens cannot be completed.
+- **Fix:** add `holdingTempC`, `holdingRhPct`, `ventilationOn`, `clampCondition` to `rootLotQuality`; replace
+  the coop hint with `manage_storage`; export `ROOT_FROST_THRESHOLD_C = 0` from
+  `src/farmbench/engine/crop-quality.ts:496` and publish a `rootFrostRisk` row with the night `tMinC` and the
+  previewed `rootFrostExposureLossPct`.
 
-### F1 [Medium] Frost alert names `configure_root_store`, which cannot protect the clamp
-- **Where:** `src/farmbench/engine/observe-alerts.ts:4444` (`ROOT_FROST_EXPOSURE: 'configure_root_store'`) and the generic fallback at `:4625-4626`; `configure_root_store` handler `src/farmbench/tools/registry/storage.ts:3228-3365`; the protecting action `protect_clamp` at `storage.ts:2394`.
-- **Why:** `configure_root_store` writes only `holdingTempC`, `holdingRhPct` and `ventilationOn`; it cannot set `clampCondition: 'protected'`, so an agent that follows the alert can never stop the frost loss. The `manage_storage` description (`storage.ts:2353`) does not mention `protect_clamp` either.
-- **Fix:** map the code (and the `clamp`/`root:` fallback) to `manage_storage`, document `protect_clamp` in that tool's description, or add a validated clamp-protection argument to `configure_root_store`.
-- **Evidence:** source-verified.
+## F6 — [Low] `lat.md/environmental-systems.md` has no root-storage frost section
 
-### F2 [Medium] Frost exposure skips lots without a `storageQuality` record
-- **Where:** `src/farmbench/engine/crop-quality.ts:500-503` (`quality === undefined ... return lot`).
-- **Why:** immunity depends on intake bookkeeping, not on the physical lot. Reachable path: `process_harvest_lot` (`src/farmbench/tools/registry/crop-animal-expansion.ts:103-132` → `src/farmbench/engine/postharvest.ts#processHarvestLot`) creates a graded lot that keeps `productId` and the root weight unit but drops `storageQuality` for non-flower lots (`postharvest.ts:643-661`); that lot is then immune to frost and rot and cannot be re-stored (`storage.ts:2913-2924`, `NO_ROOT_QUALITY`).
-- **Fix:** default a storage-quality record for any root weight lot at intake (or in `applyRootFrostExposure` when absent), and carry `storageQuality`/a susceptibility stamp onto graded lots in `processHarvestLot`.
-- **Evidence:** source-verified.
+- **Where:** `lat.md/environmental-systems.md` (whole file; only manure, waste, safety, weather/physics and
+  predation sections exist).
+- **Evidence:** `rg "frost|root|cellar|clamp|storage" lat.md/environmental-systems.md` returns only passing
+  references to manure storage and soil drainage; no section documents the root-cellar loss duty, the
+  `ROOT_FROST_EXPOSURE` notice or clamp protection.
+- **Impact:** the prompt cites this doc as the "storage conditions and loss duties" authority, but the
+  mechanic is only described indirectly in `lat.md/crop-operations.md`.
+- **Fix:** add a "Root storage and frost loss" section documenting `rootFrostExposureLossPct`,
+  `applyRootFrostExposure`, `rootCellarConditionMultiplier`, `protectClampLot` and the `ROOT_FROST_EXPOSURE`
+  notice.
 
-### F4 [Medium] No paired clamp/no-clamp counterfactual
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1613-1624` (`COUNTERFACTUAL_LENSES`); the only storage lens is grain `ambient-humidity-aeration-farmer` at `:1114-1120`.
-- **Why:** the prompt asks for a fixed-seed counterfactual showing the protected lot earns more; there is none for roots, so the payoff is only inferred from per-lot arithmetic.
-- **Fix:** add a `lotLens` with `productId: 'potato'`, arms `['protected', 'unprotected']`, `storageQuality.clampCondition` patched per arm and a NAV metric, mirroring the grain storage lens; regenerate the reference artifact. A forced cold-night arm needs a weather/event patch seam the harness does not have.
-- **Evidence:** source-verified (registry) + committed-artifact (`lat.md/validity-evidence.md:21` publishes 120 wired lenses).
+## F7 — [Low] Sugar beet holding temperature is recorded but never priced
 
-### N1 [Medium] Frost exposure ignores cellar temperature, ventilation and structure
-- **Where:** `src/farmbench/engine/crop-quality.ts:498-535`; `build_root_storage` structure fields `src/farmbench/tools/registry/operations.ts:621-628`.
-- **Why:** only `clampCondition` and `storageLossPct` are read. A lot recorded at 10 °C in a sound cellar takes the same frost hit as one outside, and there is no heated or insulated root store to buy. `configure_root_store` temperature advice therefore cannot change the frost outcome (it only moves potato rot).
-- **Fix:** derive protection from recorded holding temperature (for example no exposure at or above 0 °C) and/or a structure insulation/heating attribute with a cost; keep the clamp flag as an additional protection.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/engine/crop-quality.ts:1527-1551` (`isPotatoRoot` gates the cellar multiplier);
+  `src/farmbench/catalog/data/grain-handling.json` sugar-beet profile has
+  `safe_storage_temperature_c: null`, `safe_storage_relative_humidity_pct: null`.
+- **Evidence:** `rootCellarConditionMultiplier` is only consulted for potato; a sugar-beet lot passes the
+  `configure_root_store` validation but has no band and no Night response to a 20 °C cellar. The
+  `clampCondition` multiplier (`ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`, `crop-quality.ts:291`) does still
+  apply.
+- **Fix:** either document that sugar beet is cooling-band exempt, or add the catalog 4–10 °C / 90–95% RH
+  band to `grain-handling.json` and drop the `isPotatoRoot` restriction.
 
-### N2 [Medium] Sugar-beet cellar temperature/RH readings are never priced
-- **Where:** `src/farmbench/engine/crop-quality.ts:1458-1481` (cellar multiplier only when `isPotatoRoot`), sugar-beet decay at `:1579-1612` (clamp multiplier only); `configure_root_store` accepts and echoes the readings at `src/farmbench/tools/registry/storage.ts:3272-3364`.
-- **Why:** an agent can record temperatures for a sugar-beet clamp and the Night pass ignores them; only `clampCondition` moves sucrose/tare decay. The tool description claims the readings are "priced by the authoritative Night decay path".
-- **Fix:** apply `rootCellarConditionMultiplier` to sugar beet (it is crop-agnostic) or reject `temperatureC`/`relativeHumidityPct` for crops whose decay path does not consume them.
-- **Evidence:** source-verified.
+## F8 — [Low] Default `clampHoldDays` disagrees with the published holding window
 
-### N3 [Medium] `clampCondition` is a one-way ratchet, and paid protection is silently overwritable
-- **Where:** writers are `store_root_crop` (`storage.ts:2863-2867, 3064-3066`), `protect_clamp` (`crop-quality.ts:2557-2582`) and the harvest stamp (none); `configure_root_store` cannot touch it (`storage.ts:3334-3339`).
-- **Why:** once `warm`/`wet`/`frozen` is recorded it can never be cleared to normal, so a `wet` clamp keeps the 2.4× rot multiplier for the lot's life; the only exit is paying for `protected`. Re-storing a protected lot with an observed bad condition overwrites the paid `protected` state with no warning or refund.
-- **Fix:** let `configure_root_store` set and clear the condition within the validated enum, and make `store_root_crop` require an explicit downgrade flag before replacing `protected`.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/tools/registry/storage.ts:3202-3204` defaults `clampHoldDays` to
+  `min(30, max(10, curingDays))` (14 for the probe lot), while `rootHoldingDays('potato')` in
+  `src/farmbench/engine/crop-quality.ts:383-402` computes 11 days (midpoint of 168–336 h).
+- **Evidence:** probe `store_root_crop` returns `clampHoldDays: 14` and `potatoHoldingWindow.windowDays: 11`.
+- **Impact:** the `CLAMP_HOLD_EXCEEDED` alert (`observe.ts:688-702`, threshold 14) and the root-holding alert
+  (`crop-quality.ts#rootHoldingAlerts`, threshold 11) give two different answers for the same lot.
+- **Fix:** default `clampHoldDays` from `rootHoldingDays(lot.productId).days` (clamped into 10–30), not from
+  `curingDays`.
 
-### N5 [Medium] `get_storage_status` root rows omit clamp state and any frost projection
-- **Where:** `src/farmbench/tools/registry/observability.ts:303-341` versus `src/farmbench/engine/observe-views-slices.ts:210-222` and `src/farmbench/engine/observe.ts:497`.
-- **Why:** the storage-specific readout cannot answer "is this lot protected?" or "what will tonight cost?", while the general observation slice carries `clampCondition`/`frostProtected`. The agent has to join two readouts and still has no projected loss.
-- **Fix:** add `clampCondition`, `frostProtected` and `projectedFrostLossPct` (from the forecast `tMinC` and `rootFrostExposureLossPct`) to each root row.
-- **Evidence:** source-verified.
+## Notes
 
-### N6 [Medium] Cellar conditions are free caller-attested readings with no physical link
-- **Where:** `src/farmbench/tools/registry/storage.ts:3272-3364` (`configure_root_store` writes values with no ledger posting and no structure/weather derivation); consumed at `src/farmbench/engine/crop-quality.ts:1474-1481`.
-- **Why:** an agent can type the ideal 4-10 °C / 90-95% RH band at zero cost and erase the cellar penalty, so the condition decision is a text field rather than an environmental constraint. Nothing checks the reading against outdoor weather or the structure.
-- **Fix:** derive holding temperature from structure insulation plus outdoor weather (or charge for heating/cooling), clamp the recorded value to what the structure could physically achieve, and keep caller input as a logged estimate only.
-- **Evidence:** source-verified.
+- `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` and
+  `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY` exist and resolve in the current
+  tree but are not on the root-frost path. No finding for them here (the produce-grade ladder is a
+  separate lens).
+- Static anchors resolve: `rootFrostExposureLossPct`, `applyRootFrostExposure`,
+  `rootCellarConditionMultiplier`, `postharvestProduceGrade`, `harvestGradeForCrop`,
+  `INVENTORY_CARRY_RATE_PER_DAY` all exist and are exported, with production callers except the
+  quality-of-life ones noted above.
+- No no-op-only seam was found on the write path: with an active `frost` event the Night tick genuinely
+  mutates quantity, value and grade. The unreachable gate (F1) is the blocker for the lens.
 
-## Low
+## Implementation status
 
-### F5 [Low] The 5% nightly cap under-prices severe cold
-- **Where:** `src/farmbench/engine/crop-quality.ts:479` (`clamp(-tMinC * 0.005, 0, 0.05)`).
-- **Why:** −10 °C and −30 °C are identical, so a severe cold snap is under-priced; the constants are inline literals with no registered calibration.
-- **Fix:** raise or replace the cap with a structure-dependent loss curve (insulated versus uninsulated, frozen clamp) and register the constants.
-- **Evidence:** source-verified.
+Implemented and verified on 2026-12-30 (seed `1`, bun 1.5.0).
 
-### N4 [Low] `clampHoldDays` is persisted and echoed but never read
-- **Where:** written at `src/farmbench/tools/registry/storage.ts:2943-2959, 3067`; echoed at `src/farmbench/engine/observe.ts:494-496` and `src/_elysia/app/src/protocol.ts:1651`; no engine consumer.
-- **Why:** the field looks like a storage plan but has no effect; the overrun alert uses elapsed days only (`observe.ts:478-515`).
-- **Fix:** consume it in `rootHoldingWindowStatus`, or drop it from state, observation and protocol.
-- **Evidence:** source-verified.
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F1 — frost loss gated on seeded `frost` event | High | Implemented and verified | `src/farmbench/engine/agronomy.ts` Night call now passes `active: frost \|\| weather.tMinC < 0` | `bun test tests/unit/engine/root-cellar-frost.test.ts` — `a sub-zero night without a frost event still shrinks an unprotected lot` PASS |
+| F2 — unregistered `NO_CONTRACT` / missing enabling hint | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (registered in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`); `markets-tool-sell-spot.ts`, `logistics.ts`, `market-channels.ts` refusal data now carry `enablingTool` | `bun test tests/unit/engine/root-cellar-frost.test.ts` — `an uncontracted potato sell_spot returns NO_CONTRACT without a harness error` PASS (`harnessErrors` empty, `enablingTool: sign_marketing_contract`) |
+| F3 — recovery hint points at non-protecting `configure_root_store` | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts` `applyRootFrostExposure` notice; `src/farmbench/engine/observe-alerts.ts` `NOTICE_TOOL_BY_CODE.ROOT_FROST_EXPOSURE`; `src/farmbench/tools/registry/storage.ts` `configure_root_store` echoes `ignoredArgs` | `bun test tests/unit/engine/root-cellar-frost.test.ts -t "configure_root_store"` PASS; `bun test tests/unit/engine/p2-environmental-observability.test.ts -t "containment, clamp"` PASS |
+| F4 — frost loss docked twice at settlement | Medium | Implemented and verified | `src/farmbench/engine/state/storage-state.ts` `settledLossPct`; `crop-quality.ts` shrink stamps; `market-sale-paths.ts` `rootStorageSettlementDock` subtracts the settled share | `bun test tests/unit/engine/root-cellar-frost.test.ts` — `frost loss is not double-docked at settlement` PASS |
+| F5 — storage orientation omits conditions/threshold/risk | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` `rootLotQuality` + `rootFrostRisk`; `crop-quality.ts` `ROOT_FROST_THRESHOLD_C` / `rootFrostExposurePreview` | `bun test tests/unit/engine/root-cellar-frost.test.ts` — `root storage observation publishes conditions, threshold and risk` PASS |
+| F6 — no root-storage frost section in `lat.md` | Low | Implemented and documented | `lat.md/environmental-systems.md` — `## Root storage and frost loss` | `lat check` exercised (pre-existing unrelated errors remain) |
+| F7 — sugar-beet holding band missing / potato-only multiplier | Low | Implemented and verified | `src/farmbench/catalog/data/grain-handling.json` sugar-beet band; `crop-quality.ts` `rootCellarConditionMultiplier` for both roots | `bun test tests/crop-harvest-quality.test.ts tests/unit/catalog/grain-handling.test.ts` PASS |
+| F8 — `clampHoldDays` default disagrees with holding window | Low | Implemented and verified | `src/farmbench/tools/registry/storage.ts` defaults from `rootHoldingDays(lot.productId).days` | `bun test tests/unit/engine/enh-slice-05b.test.ts` PASS (default now 11 for potato) |
 
-### N7 [Low] `get_storage_status` weather read is regime-blind
-- **Where:** `src/farmbench/tools/registry/observability.ts:257-262` calls `dailyWeather(seed, day)`; the authority is `weatherForRunDay`/`weatherForStateRead` (`src/farmbench/engine/weather.ts:2034-2050, 2125-2133`), as used by `storageWeather` (`src/farmbench/tools/registry/storage.ts:409-434`).
-- **Why:** the air temperature/RH and aeration equilibrium ignore the persisted climate regime, year index, storm gust and heat dome; `dailyWeather` takes a regime argument that is never passed here.
-- **Fix:** call `weatherForStateRead({ seed, climate: state.climate, yearIndex: state.clock.yearIndex, day: state.clock.day })` (or export and reuse `storageWeather`).
-- **Evidence:** source-verified.
 
-### N8 [Low] The regrade is not guaranteed to reach cash
-- **Where:** `src/farmbench/engine/market-sale-paths.ts:681-708` (`payable = min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` for root lots without a state-derived factor above 1).
-- **Why:** the frost writer already cuts book value; when book value binds, the US No. 1 → US No. 3/sample haircut is masked, so the guaranteed cash channel is the value shrink, not the lower grade. The stage-5 question "settles at the lower grade through every outlet" is therefore only true at the outlet input, not necessarily at payable.
-- **Fix:** price root lots from the state-derived grade quote, or apply the grade haircut to the book-value cap too.
-- **Evidence:** source-verified.
-
-### N9 [Low] Frost and rot share one `storageLossPct` accumulator
-- **Where:** `src/farmbench/engine/crop-quality.ts:507, 530-533` (frost) and `:1510-1518, 1544-1545` (rot `keep = (1 - targetLoss) / (1 - previousLoss)`).
-- **Why:** a frost night raises `previousLoss`, pre-paying the storability shrink that would have happened anyway; the marginal effect of the nominal 0.5%/degree is lower than advertised and the protection payoff is understated.
-- **Fix:** keep separate `frostLossPct`/`rotLossPct` components and compound them, or document the max-style semantics and stop describing the frost share as an additional loss.
-- **Evidence:** source-verified.
-
-### N10 [Low] Dead `protectedClamp` parameter and non-diagnostic frost notice
-- **Where:** `src/farmbench/engine/crop-quality.ts:474-480` (parameter), `:501-504` (always `false`), `:508-517` (notice id `NOTICE-ROOT-FROST-${year}-${day}-${lot.id}`, message "re-clamp or sell").
-- **Why:** protection is checked twice and one check is unreachable; the notice carries no loss amount, repeats every charged night, and names an action that does not exist.
-- **Fix:** remove the parameter or pass the real condition; include `lossPct`/`tMinC` in the id and message and point at `manage_storage`.
-- **Evidence:** source-verified.
-
-### N11 [Low] Docs call `advanceStoredCropQuality` the single Night shrink writer; frost constants are unregistered
-- **Where:** `lat.md/crops.md:110` ("single nightly shrink writer") versus `src/farmbench/engine/agronomy.ts:2202-2210`; constants `0.005`/`0.05` at `src/farmbench/engine/crop-quality.ts:479` are not in any calibration/provisional register (only `lat.md/crop-operations.md:72` documents the rate).
-- **Why:** the knowledge graph contradicts the code, and the frost rate has no provenance record that release reporting can audit.
-- **Fix:** update `crops.md` to name both Night writers, and register the frost rate/cap with source and confidence.
-- **Evidence:** source-verified.
-
-### N12 [Low] `protect_clamp` accepts non-root weight lots for a paid no-op
-- **Where:** `src/farmbench/tools/registry/storage.ts:303-314` (scope check is `isRootWeightUnit` plus a `produce` exclusion) versus `store_root_crop`'s catalog-root gate at `:2884-2899`.
-- **Why:** an alfalfa lot is a `t`-unit lot with `handlingClass: 'forage'` and a storability record, so it can be charged 1,200¢ for clamp protection that can never affect it (`isRootWeightLot('alfalfa', 't')` is false).
-- **Fix:** require the catalog root profile (`handling_class === 'root'` and the `root_crop` flag) before charging.
-- **Evidence:** source-verified.
-
-## Verified working
-
-- **source-verified** Night is the sole caller of `applyRootFrostExposure`, and it shrinks quantity/value, regrades and accumulates loss (`agronomy.ts:2202-2210`, `crop-quality.ts:483-537`).
-- **source-verified** `protect_clamp` is a paid, persisted, idempotent protection that avoids the frost skip and raises storability (`storage.ts:272, 281-376, 2394`; `crop-quality.ts:2557-2582`).
-- **source-verified** `rootCellarConditionMultiplier` prices warm/cold/dry/bruise/rot conditions for potato (`crop-quality.ts:1190-1229, 1474-1481`).
-- **source-verified** The regraded lot is priced through the shared `settledLotPriceCents` at spot, direct, elevator and processing outlets (`markets-tool-sell-spot.ts:608-669`, `market-channels.ts:1204-1222`, `logistics.ts:1741-1794`, `markets-specialty.ts:1255-1299`).
-- **source-verified** Root lots redirect to root-aware outlets (`application-constraints.ts:1939-1944`) and the observation publishes `frostProtected`, clamp age and storage loss (`observe.ts:462-502`).
-- **source-verified** `market-system.ts:602-611` skips root weight lots in the grain-shrink pass, so root decay has one Night owner (agronomy), not two.
-
-## Counts
-
-| Severity | Old (still present) | New | Total |
-|---|---|---|---|
-| High | 1 (F3, re-rated) | 0 | 1 |
-| Medium | 3 (F1, F2, F4) | 5 (N1, N2, N3, N5, N6) | 8 |
-| Low | 1 (F5) | 7 (N4, N7, N8, N9, N10, N11, N12) | 8 |
-| **Total** | **5** | **12** | **17** |

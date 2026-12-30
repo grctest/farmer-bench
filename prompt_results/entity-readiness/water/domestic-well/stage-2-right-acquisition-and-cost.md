@@ -1,58 +1,43 @@
-# Stage 2 - Right acquisition and cost (domestic well)
+# Stage 2 — Right acquisition and cost
 
-**Verdict: Partially functional** [source-verified]. `buy_water_right` prices the right from the catalog row, cannot be talked into a larger limit or longer term, and posts one balanced purchase entry. The purchased term is one crop year longer than the years paid for, the capacity-regression guard is opt-out by default and hidden from the provider schema, and no parcel/source compatibility gate exists.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. Runtime **not re-probed**.
+Trace `buy_water_right` → `acquireWaterRight`: ids `WR-<fieldId>` / `WELL-<fieldId>`, expiry `yearIndex + max(1, years)`, the handler-derived price `annual_limit_ml×2,500×years + max_flow_lpm×100×years + acres×1,000`, single posting of cash and the right, and that a caller cannot forge a larger limit or a longer term.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
+| Gate item | Evidence | Class |
 |---|---|---|
-| Exposed | pass | One `buy_water_right` entry (`registry/water.ts#waterToolEntries`, order 104, domain `water`, phase `M/A/E`); required alternatives `[fieldId|field_id]` and `[sourceId|source_id|source]` are emitted by `withRequiredArgs`. |
-| Reachable | pass | No prerequisite domain or `available` predicate; 1-year price is 117,500 cents against the 10,000,000-cent opening cash. `years` is accepted 1..10. |
-| Executed | pass | Handler calls `acquireWaterRight`, patches the catalog tariff onto the right, posts `land` debit / `cash` credit with `postLedgerEntry`, and decrements `finance.cashCents`. |
-| Effective | partial | The right (25 ML, `WR-F-001`), the well (138 LPM, `WELL-F-001`, 0.65 efficiency, 1.8 kWh/ML, condition 100) and the 12c/kWh tariff persist. But `expiresYearIndex = year + max(1, years)` is read as the last valid year by every consumer (DW-06), and a lower-capacity purchase is allowed by default (DW-02). |
-| Observable | partial | Raw `water.rights[]` and `waterService.expiresYearIndex` publish the term; `fieldWaterBudgetView` does not (DW-15). The purchase response publishes `costCents`, `annualLimitMl`, `capacityLpm`, `parityBasisLpm`, `reliableFlowLpm`, `droughtSeverity`, `availabilityFactor`, `droughtAdjustedCapacityLpm`, `energyCostCentsPerKwh` and `ignoredArgs`. |
-| Settled | pass | Exactly one balanced posting per successful call: `land` debit / `cash` credit `costCents`; `finance.cashCents` mirrors the ledger. A failed gate returns the original state with no posting. |
-| Repeatable | partial | A re-purchase replaces the same right id and carries the year's used ML clamped to the new limit (`acquireWaterRight`), so it cannot reset the annual cap. The expiry off-by-one (DW-06) gives one extra season per purchase. |
+| Tool definition | `src/farmbench/tools/registry/water.ts#waterToolEntries` order 104, `name: buy_water_right`, domain `water`, action `buy_water_right`, phase `M/A/E` | source-verified |
+| Provider schema | generated `inputSchema` via `src/farmbench/tools/registry.ts#fallbackInputSchema` + `#withRequiredArgs`; `REQUIRED_TOOL_ARGS.buy_water_right = [['fieldId','field_id'],['sourceId','source_id','source']]` (`registry.ts:573`) so an empty call is `VALIDATION_ERROR` with a named path | source-verified |
+| Arg normalization | `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` mirrors snake_case aliases before the handler; handler reads `fieldId|field_id`, `sourceId|source_id|source` via `stringArgAny` | source-verified |
+| Availability | no `available` predicate and no `prerequisite`; admitted by `availableToolsForState` in M/A/E | source-verified |
+| Source validation | `waterSourceById(context.catalog.water, sourceId)`; unknown → `UNKNOWN_SOURCE`. Field unknown → `UNKNOWN_FIELD` | source-verified |
+| Term bound | `yearsRaw = Math.max(1, Math.floor(numberArg(input,'years',1)))`; `!Number.isFinite(yearsRaw) || yearsRaw > MAX_WATER_RIGHT_YEARS (10)` → `VALIDATION_ERROR`. Fractional/oversized terms refused | source-verified |
+| Price derivation | `costCents = round(source.annual_limit_ml*2_500*years + source.max_flow_lpm*100*years + field.acres*1_000)` — handler-derived from the catalog row and persisted `field.acres`; caller `acres` is **not** used and is echoed in `ignoredArgs` / `requestedAcres` | source-verified |
+| Price for domestic_well (40 ac) | 25×2,500 + 150×100 + 40×1,000 = **117,500¢ for 1 year**; 10-year term = **815,000¢** | source-verified |
+| Funds gate | `state.finance.cashCents < costCents` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`; state unchanged (no ledger entry posted) | source-verified |
+| Drought gate | `waterSourceDailyCapacityLpm(source, severity) <= 0` → `VALIDATION_ERROR` + `rejectionCode: SOURCE_UNAVAILABLE_DROUGHT`; refusal carries severity/availability and suggests waiting or another source | source-verified |
+| Capacity choice | `capacityLpm = Math.round(waterSourceReliableFlowLpm(source, reliability_pct/100))` = 138 for `domestic_well`; passed to `acquireWaterRight` | source-verified |
+| Right/well write | `src/farmbench/engine/water-rights.ts#acquireWaterRight`: right id `permitId(field.id)` = `WR-<fieldId>`; `sourceType` from the catalog row; `annualLimitMl` from the catalog row (25); `priorityYear = yearIndex`; `expiresYearIndex = yearIndex + Math.max(1, years)`; `usedMl` carried from the prior right clamped to the new limit; well id `WELL-<fieldId>`, `waterRightId` = the right id, `capacityLpm`, `pumpEfficiency 0.65`, `energyKwhPerMl 1.8`, `condition 100` | source-verified |
+| Tariff persistence | the tool attaches `energyCostCentsPerKwh: 12` from the catalog row onto the persisted right; settlement reads it first | source-verified |
+| Posting | one `postLedgerEntry` (debit `land`, credit `cash`) for `costCents`; `finance.cashCents` decremented exactly once. There is no inventory leg — a water right is not inventory | source-verified |
+| Forging resistance | annual limit, tariff and max flow all come from the catalog row; `years` is clamped to 10 and floored to 1; `acres` is ignored for pricing; `energyCostCentsPerKwh` override key is echoed in `ignoredArgs` and never applied | source-verified |
+| Capacity regression guard | `capacityRegression = capacityLpm < parityWellCapacityLpm(...)`; refused **only** when the caller passes `allowCapacityRegression: false`; otherwise allowed with a `warnings` entry | source-verified |
+| Invariants | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertWater` enforces unique right/well ids, `usedMl ≤ annualLimitMl`, `capacityLpm > 0`, valid year fields | source-verified |
+| Observation | `get_water_status` returns the persisted right with `expiresYearIndex`, `remainingLitres`; `fieldDecisionProjection.waterService` publishes `annualLimitMl`, `usedMl`, `remainingMl`, `expiresYearIndex`, `tariffCentsPerUnit` | source-verified |
 
-## Trace
+## Gate verdicts
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `buy_water_right` (`water.buy_water_right`). Generated mutation schema; provider keys include `field_id`/`fieldId`, `source_id`/`sourceId`/`source`, `years`, plus required-alternative `allOf` clauses. `allowCapacityRegression` and `acres` are absent from the provider schema but accepted by dispatch validation (DW-02, DW-17). |
-| Registration/availability predicate | `waterToolEntries` order 104; `phase: 'M/A/E'`; admitted; no `available()`/`prerequisite`. |
-| Handler | `src/farmbench/tools/registry/water.ts#waterToolEntries` -> `buy_water_right` branch. |
-| Engine mutation | `src/farmbench/engine/water-rights.ts#acquireWaterRight` writes right `WR-<field>` and well `WELL-<field>` into `state.water`; `src/farmbench/engine/ledger.ts#postLedgerEntry` writes the ledger; the handler writes `finance.cashCents`. |
-| Scheduler/Night caller | None for the purchase. The right is later consumed by `checkIrrigationFeasibility` (order time) and `applyIrrigateCompletion` (settlement). |
-| Persisted state/invariants | `WaterAllocationState` (id, sourceType, acres, annualLimitMl, usedMl, priorityYear, expiresYearIndex, energyCostCentsPerKwh) and `WellCapacityState`. `assertWater` enforces `usedMl <= annualLimitMl + 1e-9`, positive capacity, condition 0..100, unique ids, and date pairing. |
-| Observation | `get_water_status` (`water`, `rights`, `fields`), `fieldWaterBudgetView`, `waterService.expiresYearIndex`. |
-| Ledger/NAV settlement | `land` debit / `cash` credit once. NAV: `engine/scoring.ts#waterRightCapitalCents` adds `round(acres x 1,000)` for a non-expired right (40,000c on 40 ac), forced basis applies a 0.7 haircut. |
-| Exact source symbols | `src/farmbench/tools/registry/water.ts#waterToolEntries`, `#sourceToEngine`, `#parityWellCapacityLpm`, `#MAX_WATER_RIGHT_YEARS`; `src/farmbench/engine/water-rights.ts#acquireWaterRight`, `#permitId`, `#wellId`, `#normalizeWater`, `#DEFAULT_ANNUAL_LIMIT_ML`, `#DEFAULT_WELL_FLOW_LPM`, `#DEFAULT_PUMP_EFFICIENCY`, `#DEFAULT_ENERGY_KWH_PER_ML`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#waterRightCapitalCents`. |
-| Evidence class | source-verified. |
-
-## Price derivation (source-verified)
-
-For `domestic_well` on the 40-acre opening field, one year:
-
-`25 x 2,500 x 1 + 150 x 100 x 1 + 40 x 1,000 = 62,500 + 15,000 + 40,000 = 117,500 cents` ($1,175).
-
-Every term is handler-derived from the catalog row and persisted field acres: `annual_limit_ml`, `max_flow_lpm`, `field.acres`. The caller's `acres` is validated against the field but never used in the price; when supplied it is echoed in `ignoredArgs`. `years` is floored to an integer and bounded by `MAX_WATER_RIGHT_YEARS = 10`; anything non-finite or above 10 is refused before the ledger call. `energyCostCentsPerKwh`/`energy_cost_cents_per_kwh` is echoed as ignored and the catalog tariff is written instead.
-
-The persisted design capacity is `round(waterSourceReliableFlowLpm(source, reliability_pct/100)) = round(150 x 0.92) = 138 LPM`, not the catalog 150. The response publishes both `capacityLpm: 138` and `reliableFlowLpm: 138`, so the reliability derate is disclosed rather than silent. Drought is applied only transiently at settlement (`wellCapacityMm`), never baked into the well.
+- **Exposed** — pass. Exactly one registration, complete generated schema with required alternatives.
+- **Reachable** — pass. `waterSourceById(context.catalog.water, 'domestic_well')` resolves with the catalog attached to the invocation context.
+- **Executed** — pass — the handler mutates `water.rights[]`, `water.wells[]`, `ledger` and `finance.cashCents` synchronously; the right replaces the same `WR-<fieldId>` id so re-buying cannot create a shadow duplicate.
+- **Effective** — pass for unit volume and energy tariff. **Caveat DW-01/DW-02** below: the same 25 ML/yr allocation can be obtained for free on a `home_yard` field, and a lower-flow replacement is allowed by default.
+- **Observable and recoverable** — pass. The purchase returns right id, well id, cost, limit, capacity, reliable flow, drought factors and any regression warning; `insufficient_funds` names the next tool.
+- **Settled and durable** — pass. One balanced ledger entry and one cash decrement; the right persists with its expiry into the next tick/year (`assertWater` re-validates it each tick).
 
 ## Findings
 
-- **DW-02 (Medium)** - capacity downgrade allowed by default; the accepting argument is hidden. See [findings-and-fixes.md](findings-and-fixes.md#dw-02).
-- **DW-06 (Medium)** - purchased term spans one more crop year than paid for. See [findings-and-fixes.md](findings-and-fixes.md#dw-06).
-- **DW-17 (Low)** - source/parcel compatibility is not gated and the ignored `acres` argument can still reject a call. See [findings-and-fixes.md](findings-and-fixes.md#dw-17).
-
-## Guard paths (source-verified)
-
-- Unknown field -> `UNKNOWN_FIELD`, no write.
-- Unknown source -> `UNKNOWN_SOURCE`, no write.
-- `acres <= 0` or `acres > field.acres` -> `VALIDATION_ERROR` (even though the value is later ignored).
-- `years` non-finite or > 10 -> `VALIDATION_ERROR`.
-- Price not a positive safe integer -> `VALIDATION_ERROR`.
-- `cashCents < costCents` -> `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`, no write.
-- Surface source at full drought -> `VALIDATION_ERROR` with `rejectionCode: 'SOURCE_UNAVAILABLE_DROUGHT'`; domestic well stays purchasable (availability 0.75).
+- **DW-01 (High)** — a free implicit well from `ensureFieldWater` grants the same 25 ML/yr on `home_yard` without paying 117,500¢ (see Stage 3/12).
+- **DW-02 (Medium)** — capacity downgrade is allowed by default: the regression guard only blocks when `allowCapacityRegression === false` is explicitly supplied, and even a `capacityRegression` warning is suppressed when the caller passes `true` (which is the only way the branch fires). A player can replace a 315 LPM surface right with a 138 LPM domestic well without opting in.
+- **DW-03 (High)** — another writer of `water.lastIrrigationYearIndex` (labour `water_round` chore) defeats the annual reset (see Stage 12).

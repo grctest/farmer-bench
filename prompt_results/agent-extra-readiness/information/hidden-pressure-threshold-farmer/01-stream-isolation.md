@@ -1,36 +1,52 @@
 # Stage 1 — Stream isolation
 
-**Question:** does `RNG_STREAMS` isolate the `wildlife` draw by seed, day and field?
+## Contract from the docs
 
-**Stage verdict: WORKS** (static source evidence; runtime not re-probed).
+- `lat.md/design-decisions.md#Determinism first`: "Every stochastic path is
+  seed-addressed… `RNG_STREAMS` isolates domains, and `uniform` draws by seed,
+  stream, day, phase, and index."
+- `lat.md/precision-agronomy.md#Vertebrate pests`: `wildlifePressure` draws
+  per-species pressure "from the dedicated `wildlife` stream in
+  `RNG_STREAMS`, addressed by seed, day and field, with no out-of-season
+  baseline."
 
-## Design intent
+## Code path verified (live-caller chain)
 
-`lat.md/design-decisions.md#Determinism first` (lines 13–19): every stochastic path is seed-addressed, wall-clock time is excluded, and `uniform` draws by `(seed, stream, day, phase, index)`. `lat.md/precision-agronomy.md#Vertebrate pests#Seeded pressure` (lines 79–85) requires pressure draws to be stream-addressed and seasonal.
+`wildlifePressure` (`src/farmbench/engine/wildlife.ts:239`)
+→ `rngPhaseCoordinate(clock.yearIndex, 'wildlife', 'field', field.id)`
+(`src/farmbench/engine/wildlife.ts:244`)
+→ `uniform(seed, 'wildlife', clock.day, phase, index)`
+(`src/farmbench/engine/wildlife.ts:258`),
+where `index` is the position in `WILDLIFE_IDS`
+(`deer, goose, crow, vole, rabbit`).
 
-## Source evidence
+`wildlifeObservation` uses the same `wildlife` stream with a **different**
+phase coordinate (`'scout'`) and `20 + index`, so sighting noise cannot collide
+with the hidden pressure draw (`src/farmbench/engine/wildlife.ts:289-307`).
 
-| Claim | Status | Citation |
-|---|---|---|
-| `wildlife` is a registered stream name | source-verified | `src/farmbench/core/rng.ts#RNG_STREAMS` line 73 (`'wildlife'`), among ~80 fixed names ending line 87 |
-| `uniform` is stateless and keyed by seed/stream/day/phase/index | source-verified | `src/farmbench/core/rng.ts#uniform` lines 98–107, delegating to `drawUniform`; no mutable generator state |
-| Pressure uses `wildlife` stream with day + field phase coordinate | source-verified | `src/farmbench/engine/wildlife.ts#wildlifePressure` lines 208–213: `rngPhaseCoordinate(clock.yearIndex, 'wildlife', 'field', field.id)`; draw at line 221 `uniform(seed, 'wildlife', clock.day, phase, index)` |
-| Observation noise uses a distinct `scout` phase on the same stream | source-verified | `src/farmbench/engine/wildlife.ts#wildlifeObservation` lines 245–250 (`'scout'`) and 261 (`uniform(seed, 'wildlife', clock.day, phase, 20 + index)`) |
-| Phase coordinate encodes year, phase label, entity type and id | source-verified | `src/farmbench/core/rng.ts#rngPhaseCoordinate` lines 109–123 (`JSON.stringify([yearIndex, phase, entityType, entityId])`) |
-| Species index order is stable | source-verified | `src/farmbench/engine/wildlife.ts#WILDLIFE_IDS` lines 88–91 (`Object.keys(WILDLIFE_PROFILES)`), iterated with `.entries()` at 215 and 255 |
+`'wildlife'` is registered once in `RNG_STREAMS`
+(`src/farmbench/core/rng.ts:74`). No other engine module draws from that stream
+(`rg "'wildlife'" src/` finds `rng.ts` + `engine/wildlife.ts` only).
 
-## Live caller chain
+## What works (seed 1 evidence, `probes/probe-01-stream-isolation.seed1.out`)
 
-`scout_wildlife` / `install_wildlife_control` / `get_wildlife_status` (all in `src/farmbench/tools/registry/wildlife.ts`) → pass `context.seed ?? 'farmbench'` → `wildlifeObservation` / `wildlifePressure` / `wildlifeFieldFactor` → `rngPhaseCoordinate` + `uniform` → `RNG_STREAMS['wildlife']`. The drawer is one-directional: no other stream is consumed by these paths, and the `wildlife` stream is not consumed by weather or livestock paths.
+- `RNG_STREAMS` has 79 names, all distinct, with exactly one `'wildlife'`
+  entry (`wildlifeIndex: 65`), separated from `advice` (13) and
+  `agronomy.pest` (3).
+- Seed 1, corn stand, F-001:
+  - day 110 = `{deer:0.22, goose:0.22, crow:0.06, vole:0.22, rabbit:0}`,
+  - day 120 = `{deer:0.37, goose:0.93, crow:0.05, vole:0.05, rabbit:0}`.
+- Replay is identical (`replayEqualsFirst: true`); a different seed, the next
+  `yearIndex`, and a different field id all diverge (`false`, `false`,
+  `false`) because seed, year and field are part of the draw coordinate.
+- Conversely, draws at the same coordinate on other streams
+  (`advice`, `weather`) and on the `'scout'` phase are unrelated
+  (`streamSeparation` all `true`).
 
-## What works
+## What is broken or missing
 
-Adding a draw on the `wildlife` stream cannot shift another domain's sequence; a fixed seed addresses its own vertebrate field before noise or control math. `--seed 1` is the default fixed fallback seed (`src/farmbench/settings.ts#resolveSeed`), so an unpinned run is reproducible.
+Nothing in this stage. The draw is correctly isolated and seed-addressed.
 
-## What is not verified
+## Fixes
 
-Per the operator's no-test/no-probe constraint, the seed-1 replay was **not re-executed**. Determinism here is a static guarantee from the stateless hashing draw and canonical serialization (`src/farmbench/core/canonical.ts#canonicalHash`, `lat.md/design-decisions.md#Hash order`), not a measured runtime result. See [07-determinism.md](07-determinism.md).
-
-## Fix
-
-None needed at stage 1. Keep `'wildlife'` in `RNG_STREAMS` and keep all pressure/noise draws routed through `uniform` with the field-or-scout phase coordinate.
+None required.

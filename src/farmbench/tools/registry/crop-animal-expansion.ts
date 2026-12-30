@@ -25,6 +25,7 @@ import {
   stockFishPond,
   treatFishPond,
 } from '../../engine/animal-enterprises.ts';
+import { greenhouseEnergyRateForDay } from '../../engine/greenhouse-climate.ts';
 import { fishLienSaleGuard } from '../../engine/lender.ts';
 import {
   POND_SEASON_END_DAY,
@@ -38,8 +39,10 @@ import {
 } from '../../engine/postharvest.ts';
 import {
   buildProtectedStructure,
+  FROST_BUFFER_C,
   frostBufferC,
   isProtectedStructure,
+  MAX_PROTECTED_STRUCTURES,
   PROTECTED_STRUCTURES,
   protectedSeasonExtensionDays,
   protectedYieldFactor,
@@ -53,6 +56,7 @@ import {
   useTransplantBatch,
 } from '../../engine/transplants.ts';
 import { setVariableIrrigation } from '../../engine/variable-irrigation.ts';
+import { dailyWeather, weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -240,18 +244,32 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         phase: '*',
         description:
           'Report installed protected structures and their published yield and energy effects.',
-        invoke: (state) => ({
-          state,
-          code: 'OK',
-          data: {
-            structures: (state.extendedSystems?.protectedStructures ?? []).map(
-              (structure) => {
+        invoke: (state) => {
+          const weatherSeed = state.runConfig?.weatherSeed ?? 'farmbench';
+          const weather =
+            weatherForStateRead({
+              seed: weatherSeed,
+              climate: state.climate,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+            }) ?? dailyWeather(weatherSeed, state.clock.day);
+          return {
+            state,
+            code: 'OK',
+            data: {
+              structures: (
+                state.extendedSystems?.protectedStructures ?? []
+              ).map((structure) => {
                 const asset = state.structures.find(
                   (candidate) => candidate.id === structure.id,
                 );
                 const field = state.fields.find(
                   (candidate) => candidate.id === structure.fieldId,
                 );
+                const climate = field?.greenhouseClimate;
+                const flatEnergyCentsPerNight =
+                  PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ??
+                  0;
                 return {
                   ...structure,
                   conditionPct: asset?.condition,
@@ -259,16 +277,46 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   protectedYieldFactor:
                     field === undefined ? 1 : protectedYieldFactor(field),
                   frostBufferC: field === undefined ? 0 : frostBufferC(field),
+                  // Largest buffer this field could ever carry with the
+                  // one-structure-per-field rule, so the agent can see that a
+                  // 1-acre greenhouse on 40 acres caps at 0.1 C (FR-08).
+                  maxFrostBufferC:
+                    field === undefined
+                      ? 0
+                      : Math.min(
+                          1,
+                          (PROTECTED_STRUCTURES.greenhouse.coveredAcres ?? 0) /
+                            Math.max(1, field.acres),
+                        ) * FROST_BUFFER_C.greenhouse,
                   seasonExtensionDays:
                     field === undefined
                       ? 0
                       : protectedSeasonExtensionDays(field),
+                  climateSeamEnabled: climate !== undefined,
+                  energyRateSource:
+                    climate === undefined ? 'flat_profile' : 'climate_mode',
+                  nightlyEnergyCents:
+                    climate === undefined
+                      ? flatEnergyCentsPerNight
+                      : greenhouseEnergyRateForDay(
+                          weatherSeed,
+                          state.clock.day,
+                          climate,
+                          weather,
+                        ),
                 };
+              }),
+              profiles: PROTECTED_STRUCTURES,
+              energyRateNote:
+                'profiles.*.energyCentsPerNight is the flat nightly rate charged only while the field has no greenhouse climate seam; once manage_greenhouse enable is active, nightlyEnergyCents and manage_greenhouse action=status energyRateCentsPerNight price the selected mode instead.',
+              structureCapacity: {
+                max: MAX_PROTECTED_STRUCTURES,
+                used: (state.extendedSystems?.protectedStructures ?? []).length,
+                oneStructurePerField: true,
               },
-            ),
-            profiles: PROTECTED_STRUCTURES,
-          },
-        }),
+            },
+          };
+        },
       },
     },
     {
@@ -808,10 +856,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   state: result.state,
                   code: 'OK',
                   data: {
-                  pondId: result.pondId,
-                  restored: result.quantity,
-                  costCents: result.costCents,
-                },
+                    pondId: result.pondId,
+                    restored: result.quantity,
+                    costCents: result.costCents,
+                  },
                 }
               : { state, code: result.code, data: {} };
           }

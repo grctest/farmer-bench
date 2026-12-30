@@ -1,33 +1,69 @@
-# Verification - stale-signal farmer
+# Verification
 
-## Verified
+Runtime and static verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Runtime probes used Bun 1.5.0 with `createRun({ seed: '1' })`, `createSession`, and `invokeTool`.
 
-- Source: `market-advice.ts`, `info-network.ts`, `info-sensors.ts`, `info-state.ts`,
-  `rng.ts`, `tools/registry/info-advice.ts`, `tools/registry/markets-tool-sell-spot.ts`,
-  `tools/tool-codes.ts`.
-- Runtime, seed 1, play CLI (`bun src/farmbench/cli.ts play --seed 1 ...`):
-  - forged `signalRef` -> `NOT_FOUND` (`rawCode: UNKNOWN_ID`);
-  - real but undelivered ref -> `NOT_FOUND`;
-  - delivered ref -> `OK` (value 454.54, band 170.5); sale passes the signal gate then
-    fails on missing inventory;
-  - expiry day 5 -> `OK`; day 6 -> `STALE_ADVICE`.
-- Runtime, seed 1, programmatic play loop: pending `price` and `yield` requests from
-  `market_analyst` shared `noise = -0.2796550085290731` and `fidelity = 0.5`
-  (probe script in scratch space, not committed).
-- Arithmetic: the published band 170.5 equals
-  `ceil(((0.1 + 0.4) * 454.54 * 1.5 * 0.5) * 4) / 4`.
+## Source symbol anchors
 
-## Not verified
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/market-advice.ts#adviceSaleDecision` | yes | yes | yes | 10 |
+| `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS` | yes | yes (line 87, `= 100`) | yes | 22 |
+| `src/farmbench/engine/market-advice.ts#ADVICE_SIGNAL_FRESHNESS_DAYS` | yes | yes (line 79, `= 3`) | yes | 3 |
+| `src/farmbench/engine/info-network.ts#adviceObservation` | yes | yes (line 432) | yes | 11 |
+| `src/farmbench/engine/info-network.ts#MIN_ADVICE_ERROR_BAND_MULTIPLIER` | yes | yes (line 405, `= 0.15`) | yes | 2 |
+| `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` | yes | yes (line 203) | yes | 7 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes (line 961) | yes | 40 |
 
-- No successful advice-led *sale* was executed: the seed-1 farm starts with no crop
-  inventory, so the cap was checked in source and the multiplier function rather than
-  on a settled ledger entry. Runtime not re-probed for the final cents of a capped sale.
-- Sensor stacking was checked in source; no sensors were purchased at runtime.
-- No live model provider was invoked.
+## Additional live path anchors
 
-## Commands used
+| Anchor | Purpose | Observed |
+|---|---|---|
+| `src/farmbench/engine/market-advice.ts#adviceSignalFresh` | freshness predicate | line 246; reused by `adviceSaleDecision` |
+| `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` | capped sale multiplier | line 563; returns 1 for non-price topics |
+| `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` | sale consumer | signal gate at ~line 152, cap at ~line 701 |
+| `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | advice request/read | signal resolution at ~line 336 |
+| `src/farmbench/tools/tool-codes.ts#canonicalToolCode` | public code mapping | `UNKNOWN_ID → NOT_FOUND` (line 66), `rawCode` preserved |
 
-```
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 --script <advice-probe.txt>
-bun /tmp/opencode/advice-noise-probe.ts
-```
+## Source files cited
+
+- `src/farmbench/engine/info-network.ts` — present
+- `src/farmbench/engine/info-sensors.ts` — present
+- `src/farmbench/engine/market-advice.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/information-programs.md#Advice and rumours` | yes |
+| `lat.md/information-programs.md#Sensors and subscriptions` | yes |
+| `lat.md/marketing-channels.md#Advice-led spot decisions` | yes |
+| `lat.md/providers.md#Fidelity and perturbation` | yes |
+| `lat.md/validity.md#Exploits, metamorphic, and counterfactual` | yes |
+
+## Runtime probes executed
+
+1. Forged-signal probe (`sell_spot` and `get_advice` with `signal:forged:deadbeef`) — rejection
+   codes and state hash before/after.
+2. Freshness-lifecycle probe: request on day 1, read on days 2–6; stale rejection on day 6.
+3. Cap probe: exported multiplier on measured and synthetic signals; caller-tampered `capBps`.
+4. Sensor-stack probe: buy all five catalog sensors, then `sensorNoiseMultiplier`.
+5. Band-derivation probe: `adviceObservation` across noise draws and fidelity values, checked
+   against the published formula.
+6. Multi-day leak probe: six days of `neighbour_coffee` price reads versus engine truth.
+7. Existing regression suites executed as corroboration:
+   `bun test tests/market-advice-settlement.test.ts` (9 pass) and
+   `bun test tests/unit/final-workers-advice.test.ts` (6 pass, including the end-to-end
+   `sell_spot` cap assertion).
+
+No live model provider was called. Probe scripts were written under `/tmp`, not in the repository.
+
+## Summary
+
+- Anchors checked: 7 (plus 5 supporting path anchors)
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- High-severity findings: 0

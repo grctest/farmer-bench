@@ -129,7 +129,13 @@ describe('equipfixes: implement wear follows the working machine', () => {
   });
 
   test('cold exposure stamps condition and resale through one canonical write', () => {
-    const state = baseState();
+    const base = baseState();
+    const state = {
+      ...base,
+      structures: base.structures.filter(
+        (structure) => structure.capacityUnit !== 'sq_ft',
+      ),
+    };
     const clock = { ...state.clock, day: 300, phase: 'night' as const };
     const before = machineOf(state, 'sprayer_pull_60ft');
     const result = createMachinerySystem().run(state, {
@@ -152,7 +158,7 @@ describe('equipfixes: cold exposure is bounded and spares unavailable machines',
     return {
       ...state,
       structures: state.structures.filter(
-        (structure) => structure.id !== 'machine_shed',
+        (structure) => structure.capacityUnit !== 'sq_ft',
       ),
       clock: { ...state.clock, day: 300, phase: 'night' as const },
       machinery: {
@@ -193,6 +199,7 @@ describe('equipfixes: cold exposure is bounded and spares unavailable machines',
       (_, count) => lossFor(count),
     );
     expect(losses[0]).toBeGreaterThan(0);
+    expect(losses[6]).toBeGreaterThan(0);
     for (
       let index = 1;
       index < MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP;

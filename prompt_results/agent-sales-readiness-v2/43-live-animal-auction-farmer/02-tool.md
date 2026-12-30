@@ -1,64 +1,77 @@
-# Stage 2 — Tool exposure and dispatch
+# Tool
 
-Question: is `manageLivestockDepth action=auction` exposed and routed by the dispatcher?
+## Scope
 
-## Registry chain (source-verified)
-
-1. `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` registers `manage_livestock`
-   (order 81, domain `livestock`, phase `M/A/E`, `available` only when `state.livestock.length > 0`,
-   `prerequisite: 'livestock'`).
-2. `src/farmbench/tools/registry.ts#availableToolsForState` filters the registry by phase, domain and
-   farm state; the livestock-only gate in `LIVESTOCK_ONLY_TOOLS` keeps the animal mutation tools
-   hidden until a herd exists.
-3. `src/farmbench/runner/dispatcher.ts#invokeTool` → `#invokeToolCore` validates the call and hands it
-   to `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`.
-4. `manageLivestock` checks its handler table, then the follow-up and husbandry layers, then calls
-   `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`
-   (`registry-livestock.ts:416-423`).
-5. `manageLivestockDepth` matches `action === 'auction'` at `registry-livestock-depth.ts:269` and runs
-   the full settlement branch.
-
-There is no `action` enum gate anywhere: `MANAGE_LIVESTOCK_ACTIONS` is a plain exported array with no
-internal caller (grep over `src/` returns only its definition at `registry-livestock.ts:3597`), so the
-handler dispatch table, not the enum, decides reachability.
-
-## Runtime probe (seed 1)
-
-`invokeTool(session, 'manage_livestock', { action:'auction', herdId:'H-001', headCount:1 })`:
-
-```
-{"ok":true,"code":"OK","status":"ok"}
-winningBidCentsPerHead 538, netCents 353, cash 10,000,000 -> 10,000,353,
-herd H-001 60 -> 59 head, value 48,000 -> 47,200 cents
-```
-
-The action is genuinely reachable, phase-legal in the morning, gated by the shared livestock sale gate
-(`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` with `allowImmatureLiveSale: true`),
-and settles real state.
-
-## What is broken for an AI agent
-
-- **Not advertised.** The `manage_livestock` description (`livestock.ts:97`) lists 31+ actions and never
-  mentions `auction` (or `processor_delivery`). An agent reading its tools cannot discover the verb.
-- **Dead advertised enum.** `MANAGE_LIVESTOCK_ACTIONS` is described as the "agent-advertised
-  `manage_livestock` action enum" but nothing consumes it, and it omits `auction`; even if something
-  did consume it, the action would be hidden.
-- **No observation or guide entry** (see [01-orientation.md](01-orientation.md)).
-- The only advertisement is the browser-side `src/_astro/src/game/action-catalog.ts#auction-livestock`,
-  which does not exist in a model's tool surface.
+Is `manageLivestockDepth` action=auction exposed and routed by the dispatcher?
 
 ## Verdict
 
-Reachable and functional for a caller who already knows the literal string; not exposed to an agent
-that has to discover it. This is the "advisory-only helper or notice-only tool is a finding" case in
-reverse: a live mutation tool with no published path to it.
+**Reachable and routed, but not exposed.** `manage_livestock` is registered and the
+dispatcher reaches `manageLivestockDepth` with `action === 'auction'`. The call works and
+settles. The action string is never advertised to the agent (tool description, action enum,
+observation, levers, weight advice), and the fallback input schema advertises ignored
+price/reserve arguments as if they were live inputs.
 
-## Fix
+## Routing chain (source-verified)
 
-- Add `'auction'` and `'processor_delivery'` to `MANAGE_LIVESTOCK_ACTIONS` and to the `manage_livestock`
-  description, with the required arguments (`herdId`, `headCount`, optional `transport`,
-  `transportHours`).
-- Add an `auction` verb to `src/farmbench/tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE`
-  mapping to `manage_livestock` with `action: 'auction'`.
-- Add a `get_livestock_auction_quote` read (or extend `get_auction_quote`) that surfaces reserve and bid
-  band for a named herd, so discovery does not depend on the description alone.
+1. `src/farmbench/tools/livestock/livestock.ts:131-139` — `manage_livestock` entry
+   (`phase: 'M/A/E'`, `available: state => state.livestock.length > 0`,
+   `invoke: manageLivestock`).
+2. `src/farmbench/tools/livestock/registry-livestock.ts:405-431` — `manageLivestock`
+   dispatches to the handler table, then follow-ups, then husbandry, then
+   `manageLivestockDepth`.
+3. `src/farmbench/tools/livestock/registry-livestock-depth.ts:270` —
+   `if (action === 'auction')`, reaching `auctionBidsForState` (line 416),
+   `auctionSale` (line 425) and the `AUCTION_UNSOLD` early return (line 437).
+4. `src/farmbench/tools/livestock/registry-livestock-depth.ts:189` — exported
+   `manageLivestockDepth` (the symbol named in the prompt).
+
+## What is exposed to the agent (runtime-probed, seed 1)
+
+```
+providerVisibleTools() -> manage_livestock
+  description contains "auction": false
+  inputSchema.properties.action  : {"type":"string"}   (no enum)
+  inputSchema.properties.reserveCentsPerHead : present
+```
+
+- `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3660`) omits `auction` and has no
+  consumer in `src/` (only imported by one unit test).
+- The observed failure/latency behaviour is correct: over-asking head returns
+  `INSUFFICIENT_INVENTORY` with `available`.
+
+## Runtime probe (seed 1)
+
+```
+SALE {"ok":true,"code":"OK","sold":true,"winning":538,"gross":538,
+      "commission":11,"shrink":13,"fee":161,"net":353,"valueRemoved":800,
+      "spread":0.136,"ignored":[]}
+CASH {"before":10000000,"after":10000353,"delta":353}
+HERD_AFTER [{"id":"H-001","head":59,"value":47200}]
+TOO_MANY {"ok":false,"code":"INSUFFICIENT_INVENTORY",
+          "data":{"herdId":"H-001","headCount":99999,"available":59}}
+```
+
+So the tool is routed, mutates state, and settles cash. The defect is discoverability and
+schema honesty, not routing.
+
+## Missing for an AI agent
+
+- No `auction` in the description or the action enum.
+- No phase-aware hint that the auction is `M/A/E` (same as the parent tool).
+- Schema advertises `reserveCentsPerHead`, `commissionBps`, `shrinkPct`, `yardageCentsPerHead`
+  (derived from the handler's ignored-argument list) — the agent is invited to send values
+  that are silently discarded.
+- `manage_livestock` disappears entirely once the last head is sold
+  (`available: state => state.livestock.length > 0`), so an agent cannot inspect an empty
+  auction outcome afterwards.
+
+## Fixes
+
+- Add `auction` to the description and to `MANAGE_LIVESTOCK_ACTIONS`, and reference that
+  list from the tool definition (`liveActions` / `actionEnum`).
+- Filter ignored price/reserve arguments out of `fallbackArgKeysFor` /
+  `fallbackInputSchema` for the auction path, or document them in the description as
+  echoed-only.
+- Return the applied reserve (`reserveCentsPerHead`) and `buyerId` on the success payload
+  (the latter is already present).

@@ -1,0 +1,33 @@
+
+== synthetic performance input (1024 cells, 1 layer, 128 herd) ==
+sync.value=0.8499602575533354 workers=0 fallback=true
+referenceNightClose==sync.value: true
+sync checksumScalar=0.84996 hashF32=1c06dbaa
+shards=1 value=0.8499602575533354 workers=1 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=1c06dbaa
+shards=2 value=0.8499602575533354 workers=2 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=1c06dbaa
+shards=4 value=0.8499602575533354 workers=4 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=1c06dbaa
+shards=8 value=0.8499602575533354 workers=8 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=1c06dbaa
+verifyNightCloseParity(shardCount=4)={"syncChecksum":0.84996,"shardedChecksum":0.84996,"identical":true,"workers":4}
+
+== grid-tick-shaped input (4000 cells, 18 layers, 0 herd) ==
+sync.value=0.02832790662171318 workers=0 fallback=true
+referenceNightClose==sync.value: true
+sync checksumScalar=0.028328 hashF32=00f6a662
+shards=1 value=0.02832790662171318 workers=1 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=00f6a662
+shards=2 value=0.028327906621713174 workers=2 fallback=false delta=-6.938893903907228e-18 bitIdentical=false checksumIdentical=true digest=58f56738
+shards=4 value=0.02832790662171319 workers=4 fallback=false delta=1.0408340855860843e-17 bitIdentical=false checksumIdentical=true digest=8cb67489
+shards=8 value=0.028327906621713174 workers=8 fallback=false delta=-6.938893903907228e-18 bitIdentical=false checksumIdentical=true digest=58f56738
+verifyNightCloseParity(shardCount=4)={"syncChecksum":0.028328,"shardedChecksum":0.028328,"identical":true,"workers":4}
+
+== wide dynamic range input ==
+sync.value=499855.8748755178 workers=0 fallback=true
+referenceNightClose==sync.value: true
+sync checksumScalar=499855.874876 hashF32=6b7bd13d
+shards=1 value=499855.8748755178 workers=1 fallback=false delta=0 bitIdentical=true checksumIdentical=true digest=6b7bd13d
+shards=2 value=499855.87487550074 workers=2 fallback=false delta=-1.705484464764595e-8 bitIdentical=false checksumIdentical=true digest=8482d7c4
+shards=4 value=499855.8748754957 workers=4 fallback=false delta=-2.2118911147117615e-8 bitIdentical=false checksumIdentical=false digest=b62ff57b
+shards=8 value=499855.87487549946 workers=8 fallback=false delta=-1.8335413187742233e-8 bitIdentical=false checksumIdentical=false digest=188e1512
+verifyNightCloseParity(shardCount=4)={"syncChecksum":499855.874876,"shardedChecksum":499855.874875,"identical":false,"workers":4}
+
+== hashF32 byte-width check ==
+hashF32([1.5]) = 0c564740 (float64 bytes over 8 bytes)

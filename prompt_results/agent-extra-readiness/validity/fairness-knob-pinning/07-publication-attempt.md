@@ -1,44 +1,74 @@
-# Stage 7 - Publication attempt
+# 07 — Publication attempt
 
-Docs read: `README.md` (Scoring), `lat.md/validity.md#Publication and validity`, `lat.md/cli-and-operations.md#Command surface`, `lat.md/scoring.md#Rankability and validity gates`.
+## Question
 
-## Contract
+Try to publish the incomplete evidence through the public tool surface; is it withheld?
 
-The benchmark claims that "only attempts with clean outcomes and passing evidence can rank" (`README.md`). `farmbench validity`/`farmbench publish` are the public surface for that decision, defaulting to the strict profile (`src/farmbench/cli.ts` lines 47-48, 275-280).
+## Public surface used
 
-## Trace: what happens when the fairness evidence is incomplete
+- CLI: `bun src/farmbench/cli.ts publish <evidence.json> [--season-seed] [--attempts] [--profile]`
+  routed by `src/farmbench/cli.ts#runCli` (line 276) to
+  `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (line 86).
+- CLI: `bun src/farmbench/cli.ts validity <evidence.json>` — same gate, reports the report.
+- Season path: `src/farmbench/season/cli.ts` writes `validity.json` and withholds the leaderboard when `!release.publishable` (lines 368-388).
 
-1. `src/farmbench/cli.ts#runCli` -> `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`.
-2. `evaluatePublicationGate` builds the report with `validityReleaseReport`, checks `productionVerifiersSatisfied`, `validityEvidenceComplete` and the strict profile, and returns `allowed: false` whenever V1 (or any other gate) fails.
-3. `runCli` writes `publish refused: gates failed: V1,...` and exits 2. The JSON decision is printed with per-gate evidence strings.
-4. If everything passed, `publish` still writes no artifact: it prints `{ emitted: false, note: 'publication approved; no artifact emitted by this dry-run CLI' }` (`src/farmbench/cli.ts` lines 294-305).
+## Attempt A — missing V1 fairness section
 
-So at the `publish` surface, incomplete fairness evidence is withheld - but the command is only a dry run.
+```
+$ bun src/farmbench/cli.ts publish \
+    probes/evidence-missing-v1.json \
+    --season-seed 1 --attempts probes/attempts-seed1.json --profile default
+publish refused: gates failed: V1,V2,V3,V4,V5,V6,V7,V8,V9,V13,V10,V11
+$ echo $?
+1
+```
 
-## Trace: what actually writes a leaderboard
+JSON decision: `allowed: false`, `evidenceComplete: false`, V1 `pass: false`, evidence
+`required evidence was not supplied`.
 
-- `src/farmbench/season/cli.ts#runSeasonCli` builds the report, calls `src/farmbench/season/reports.ts#writeSeasonReport`, then calls `writeLeaderboard(dataDir, report.leaderboard, options.seasonId)` (line 319). No validity report is built or consulted.
-- `src/farmbench/cli/commands/leaderboard.ts#runLeaderboard` reads the sealed season manifest, builds the leaderboard and calls `writeLeaderboard` (line 67); on a missing artifact it calls `src/farmbench/runner/results.ts#exportLeaderboard`, which also calls `writeLeaderboard`.
-- `src/farmbench/runner/results.ts#writeLeaderboard` validates the leaderboard schema and seed hygiene (`assertPublicArtifactDisclosesNoSeed`) only. It has no validity input and no gate.
-- `src/farmbench/season/reports.ts#writeSeasonReport` can assert a validity report (`assertPublishableValidity`), but only when the caller supplies one; the season CLI supplies none.
+**Withheld: yes.** A missing fairness section is a refusal, not a warning.
 
-`evaluatePublicationGate` has exactly one caller in the tree: the CLI branch above. Nothing in the season/report/leaderboard write path calls it.
+## Attempt B — complete V1 with a production-consistent commitment
 
-## Assessment
+```
+$ bun src/farmbench/cli.ts validity \
+    probes/evidence-committed-seedset.json \
+    --season-seed 1 --attempts probes/attempts-seed1.json --profile default
+validity blocked: gates failed: V1,V2,V3,V4,V5,V6,V7,V8,V9,V13,V10,V11
+$ echo $?
+1
+```
 
-What works:
-- The `publish` command refuses incomplete evidence, and the strict profile enforces the presence of all 13 gates among passing results.
-- V10 blocks one-run boards when a board is supplied.
-- Leaderboard writes still enforce schema validity and seed hygiene.
+V1 evidence:
 
-What is broken:
-- **The fairness gate cannot withhold a real publication** (F-01). A season can finish with mixed or missing fairness evidence and its leaderboard is still written by `farmbench season` and `farmbench leaderboard`.
-- **Even complete evidence is refused** (F-05): V8 can never pass because three official bands are held open by `src/farmbench/validity/calibration.ts#CALIBRATION_ACCEPTANCE_BLOCKERS`, and `evaluateCalibration` requires every band exactly once. `tests/unit/validity/release-verifiers.test.ts` lines 144-151 asserts `publishable: false` for full evidence.
-- **V12 cannot be produced** (F-06) while strict requires it, so the strict publication path is unreachable without hand-written disclosure evidence.
+```
+commitment present=true; commitmentVerified=true (verifier present);
+rulesBound=true (verifier present); scoringBound=true (verifier present);
+fairness=mismatch; models=1; runKnobsPinned=true; mismatches=none;
+stanceSeparable=true
+```
 
-## Fix direction
+`allowed` is still `false` even though the V1 evidence is internally consistent, because the two seed-set comparisons disagree (finding F1). **No CLI evidence file can make V1 pass.**
 
-1. `src/farmbench/season/cli.ts#runSeasonCli`: call `evaluatePublicationGate` with the manifest, board and operator seed before writing the report/leaderboard; attach the `ValidityReleaseReport` to the report.
-2. `src/farmbench/runner/results.ts#writeLeaderboard`: require an explicit `allowed` publication decision (new parameter or branded token) instead of writing unconditionally.
-3. `src/farmbench/cli/commands/leaderboard.ts#runLeaderboard`: refuse to write when the gate is red; keep a read-only print path.
-4. Resolve F-05 by making blocked calibration bands a distinct disposition (or an explicit accept-review waiver) so a fully pinned fairness run can actually be published.
+## Is an artifact actually withheld?
+
+- Yes at the decision level: `allowed:false`, exit 1.
+- `farmbench publish` is always a dry run even on success (`emitted:false`, `src/farmbench/cli.ts:319-324`); the real leaderboard write is `writeLeaderboardStrict` in `src/farmbench/season/cli.ts`, which is skipped when `release.publishable` is false.
+- `scripts/release.ts` also refuses a release when collection is not publishable.
+
+## Blockers beyond fairness
+
+- V8 stays red on three open `CALIBRATION_ACCEPTANCE_BLOCKERS` (`CALIBRATION_ACCEPTANCE_BLOCKERS`), so publication is blocked for every run regardless of fairness.
+- `farmbench season --provider mock --days 3` on a fresh data dir fails before the gate with `ENOENT ... /results` from `loadRunResultRecords` (`src/farmbench/runner/results.ts:997`), and the season path builds `createProductionVerifiers` without `attempts` (`src/farmbench/season/cli.ts:317-322`), so its `verifyFairness` is always null.
+
+## Fixes
+
+- Fix F1 first; until then a complete fairness record cannot be published.
+- Pass `attempts: fairnessAttemptsFromManifest(...)` into the season path's `createProductionVerifiers`.
+- Make `loadRunResultRecords` tolerate a missing `results` directory (empty list) instead of throwing on a fresh data dir.
+
+## Status
+
+- Evidence class: `runtime-probed` (CLI exit codes and report JSON) + `source-verified`
+- Outcome: incomplete evidence withheld; complete evidence also withheld because V1 is unsatisfiable
+

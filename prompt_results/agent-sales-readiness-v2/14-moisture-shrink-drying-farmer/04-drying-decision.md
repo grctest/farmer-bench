@@ -1,36 +1,46 @@
-# Stage 4 — Drying decision
+# Stage 4: Drying decision
 
-**Question:** call `estimateDrying` and `grainGradeAfterDrying`; do they change the lot's state, grade and eventual price?
+## Scope
 
-## What the source shows
+Call `estimateDrying` and `grainGradeAfterDrying`; do they change the lot's state, grade and eventual price?
 
-- **`estimateDrying`** (`src/farmbench/engine/drying.ts` L460–509) is pure: it returns dry-matter-preserving output bushels, shrink, points removed, drying cents, hours and fuel gallons. It is reachable before a sale through `manage_storage action=estimate` (`tools/registry/storage.ts#estimateStorage`, call at L2209), and is also the preflight inside `dry_batch` (L1310) and the Night dryer controller (`engine/automation-effects.ts`).
-- **`grainGradeAfterDrying`** (`src/farmbench/engine/crop-quality.ts` L2812–2830) only moves a lot whose grade is exactly `high moisture` (US No. 1 inside the published safe band when supplied, else US No. 2 ≤15%, US No. 3 ≤18%). It is imported by `drying.ts` and called from `dryGrainLot` (L858) and the aeration path (L2210); the storage `dry_batch` handler (L1320, L1594) and the Night dryer (`automation-effects.ts` L697, L753) apply it to the persisted lot.
-- **`dryGrainLot`** (`drying.ts` L788–970) is the mutation authority: it conserves dry matter, re-prices the lot at its pre-dry unit price, updates moisture, regrades, clears the wet clock and records `dryingFeePaidCents`. The `dry_batch` handler persists the result (`storage.ts` L1440–1442) and posts the commercial fee (`storage` debit) and fuel (`fuel_expense` debit) against cash behind once keys.
-- Grade reaches price through `src/farmbench/engine/drying.ts#effectiveGradeForLot` → `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`gradeAdjustedMarketPriceCents = qualityAdjustedPriceCents(marketPrice, grade)`), and the book value caps the payable price.
+## Docs consulted
 
-## Fixed-seed probe
+- `lat.md/crop-operations.md#Hauling and storage` — `estimateDrying`, `planDryerBatch`, `dryGrainLot` and the drying queue.
+- `lat.md/crop-operations.md#Valuation and moisture` — storage quality and aeration.
+- `lat.md/enterprise-economics.md#Chains and sale paths` — the settlement authority.
 
-Seed `1`, 1,000 bu corn at 20%, value 500 c/bu, `high moisture`:
+## What works (`source-verified` + `runtime-probed`)
 
-- `manage_storage action=dry_batch, targetMoisturePct: 15` → `OK`, `costCents: 6,000`, `fuelCostCents: 51,165`, lot became `941 bu @ 15%`, grade **US No. 2**, `valueCents: 470,500`, `dryingFeePaidCents: 6,000`.
-- Later `settle_elevator` paid at `451 c/bu` (US No. 2) instead of the wet-sale `405 c/bu` (12% high-moisture haircut).
-- `manage_storage action=estimate` for the same lot returned `dryingCostCents: 6,000`, `fuelGallons: 100`, `driedBushels: 941.176`, `shrinkBushels: 58.824` **and no fuel-cent field** (checked with `'fuelCostCents' in data` → `false`).
+- `estimateDrying` is reachable from the public surface through `manage_storage` with `action: "estimate"` ([storage.ts:2408](/workspace/farmer-bench/src/farmbench/tools/registry/storage.ts:2408)) and through the `storage.drying` observation slice ([observe-views-slices.ts:621](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:621)). It computes dry-matter-preserving shrink, cost, hours and fuel; it does not mutate state.
+- `manage_storage` `action: "dry_batch"` uses the same helper and mutates the lot through `dryGrainLot` ([storage.ts:1196-1560](/workspace/farmer-bench/src/farmbench/tools/registry/storage.ts:1196), [drying.ts:865](/workspace/farmer-bench/src/farmbench/engine/drying.ts:865)). It charges cash for the drying fee plus fuel and records a `dryingBatches` row.
+- Seed-1 probe, 1,000 bu corn at 20% dried to 13%:
+  - `dry_batch` → `OK`, `costCents: 6,000`, `fuelCostCents: 70,119`, `outputQuantityBu: 919.54`, `shrinkBushels: 80.46`, `moisturePointsRemoved: 7`, cash delta **−76,119c**.
+  - Lot after: `quantity: 920`, `moisturePct: 13`, `grade: "US No. 2"`, `dryingFeePaidCents: 6,000`.
+  - Subsequent `sell_spot`: `priceCentsPerUnit: 460` (effective 451), paid 920 bu, `dryingFeeCents: 0`, `dryingFeeStatus: "not_required"`, cash +413,883c. Total route cash: **337,764c**.
+- The grade upgrade from `"high moisture"` to `"US No. 2"` does reach eventual price: wet effective price 405c vs dried effective price 451c (`runtime-probed`).
 
-## Verdict
+## What is broken or missing
 
-**Works, with two decision-quality gaps.**
+1. **`grainGradeAfterDrying` never reaches US No. 1 for corn.** The helper is documented as “A lot dried inside the crop's published safe band reaches US No. 1” ([crop-quality.ts:2996-3018](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2996)), but every caller passes `safeMoistureMaxPct` only for sorghum:
+   - `drying.ts:945` — `lot.productId === 'sorghum' ? safeMaxPct : undefined`
+   - `storage.ts:1408` and `1684` — same sorghum-only condition
+   Probe: `grainGradeAfterDrying('high moisture', 13, undefined)` → **"US No. 2"**; `grainGradeAfterDrying('high moisture', 13, 15)` → **"US No. 1"**. Dried corn sits inside the catalog safe band (13–15%) but is docked 2% for life.
+2. **The observation and `dry_batch` default to the safe-minimum 13% target, which is the losing route at seed 1.** The `storage.drying` row recommends `targetMoisturePct: 13` ([observe-views-slices.ts:621-647](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:621)) and `dry_batch` defaults to `safe_storage_moisture_pct.min` ([storage.ts:1300-1304](/workspace/farmer-bench/src/farmbench/tools/registry/storage.ts:1300)). Probe comparison:
+   - Dry to 13% then sell: total **337,764c** → worse than selling wet (346,779c on `sell_spot`).
+   - Dry to 15% then sell: total **366,165c** → +19,386c over wet.
+   - Dry to 15% then `settle_elevator`: total **367,226c** → +19,563c over wet settle.
+   The agent has to override `targetMoisturePct` to get the profitable drying decision; the orientation pushes it toward the loss.
+3. **The drying preview reports `costCents` without fuel in the headline**; `costCents: 6,000` is the dryer fee while the actual cash outlay is 76,119c because `fuelCostCents: 70,119` is a separate field. An agent that reads only `costCents` underestimates the drying decision by 12×.
+4. **`grainGradeAfterDrying` is applied to the dried lot only via `dry_batch`/`aerate`, not automatically at elevator settlement.** A lot sold wet using `settle_elevator` keeps `"high moisture"` and pays both the grade haircut and the drying fee; only explicit pre-sale drying regrades it. This is correct if the elevator fee is meant to be the alternative, but the docs do not state that drying-at-settlement does not regrade.
 
-1. The estimate omits the fuel cost, which was 51,165 of the 57,165 cents actually charged (89%). An agent comparing "dry then sell" against "sell wet" from the estimate sees 6,000 c against the 57,165 c the dryer will actually charge, and will over-dry.
-2. `dry_batch` defaults its target to `safe_storage_moisture_pct.min` (13% for corn), which is below the 15% elevator gate. On the probe, drying to 15% beat the wet sale by 29,563 c (net +367,226 vs +337,663); drying to 13% beat it by only 1,138 c (net +338,801). The extra fuel and lost bushels bought **no grade step at all**: `grainGradeAfterDrying` returned US No. 2 even at 13%, because the US No. 1 safe-band branch only runs when a safe maximum is supplied and the call sites supply one only for sorghum (`tools/registry/storage.ts` L1320–1326, `engine/drying.ts` L858–864). The default is not the economically relevant target for a sale.
+## Fixes
 
-## Fix
-
-- In `estimateStorage`, add `fuelCostCents: dryerFuelCostCents(estimate.fuelGallons)` and `totalCostCents`, and label the estimate as `settlementInput: false` for everything except the dry-matter math.
-- Default `dry_batch`'s target to the lot's elevator drying gate when the intent is a sale (or require an explicit target) instead of the storage-safe minimum.
-- Publish a `dry_vs_wet` decision row (net after shrink + fee + fuel on both routes) from the same authorities.
+- Resolve the crop's safe moisture band inside `grainGradeAfterDrying` (or pass `safe_storage_moisture_pct.max` for every grain/oilseed in `drying.ts:945` and both `storage.ts` calls). Add a regression test for corn at 13%, 14% and 15%.
+- Change the observation/dryer recommendation to the target that maximizes net settlement, or publish both safe-min and safe-max route previews with total cash outlay (`dryingCostCents + fuelCostCents`).
+- Rename `costCents` in the `storage.drying` row to `dryerFeeCents` and add `totalCostCents: costCents + fuelCostCents`.
 
 ## Evidence
 
-Source-verified: `engine/drying.ts#estimateDrying`, `#dryGrainLot`, `engine/crop-quality.ts#grainGradeAfterDrying`, `tools/registry/storage.ts` L1151–1450, L2209–2337, `engine/automation-effects.ts#settleNightDriedLot`.
-Runtime-probed: seed-1 `dry_batch` and `estimate` on the 1,000 bu / 20% corn lot.
+- `source-verified`: `crop-quality.ts#grainGradeAfterDrying`, `drying.ts#estimateDrying`/`#dryGrainLot`, `storage.ts#dryBatch`, `observe-views-slices.ts#grainStorageView`.
+- `runtime-probed`: seed-1 dry-to-13 and dry-to-15 runs; grade results and cash/NAV deltas recorded in [verification.md](verification.md).

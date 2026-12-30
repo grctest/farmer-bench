@@ -1,69 +1,44 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence: does the value actually land in cash, NAV or standing?
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash,
-receivables, NAV or buyer standing, or is the mechanic cosmetic?
-**Verdict: PARTIAL.** Settlement is a real engine write (cash, ticket, reputation), not
-cosmetic, but the 365-day value path is gated by the stage 4/7 defects and no full-year
-replay was executed under the operator's compute constraint.
+## Verdict
 
-## What works
+**Settlement is real, but the buyer-ranking premium is economically cosmetic on the upside.** `settle_elevator` posts a reconciled ledger entry, consumes the delivered lot, writes a persisted settlement row keyed by a state-derived ticket id, and moves buyer reputation. Holding NAV is unchanged (cash replaces inventory at the same book value), and first-sale reputation moves 50→52. Because the payout is capped at book value, a ranked premium never creates a cash or NAV gain over the harvest value.
 
-- **Cash lands.** `src/farmbench/engine/markets.ts#sellSpotLot` posts a balanced
-  `cash`/`crop_sales` ledger entry (plus `storage` for the drying fee) and rewrites
-  `finance.cashCents` from the ledger. Seed-1 probe: a settled 1,000-bu elevator lot
-  moved cash by exactly the settlement ticket net (`+417,370` cents, ticket net
-  `417,370`).
-- **NAV sees it.** Inventory is consumed (`consumeInventoryQuantity`) and cash rises;
-  `src/farmbench/engine/scoring.ts#computeNav` and `#scoreFarmRun` fold the same cash
-  and inventory buckets into both the holding and forced bases.
-- **Buyer standing moves.** `settle_elevator` calls
-  `src/farmbench/engine/buyer-standing.ts#recordBuyerSale` ->
-  `reputation.ts#recordSaleReputation` -> `#adjustReputation`, so the buyer's 0..100
-  score persists on `state.reputation` and prices later sales.
-- **Evidence persists.** `elevator.ts#persistElevatorSettlement` stores one
-  `ElevatorSettlementRecord` per `SETTLE-<workOrder>-<year>-<day>-<lot>` ticket id and
-  refuses a replay; the observability slice publishes `settlementReceiptsCents` from
-  those records.
+- Evidence class: `runtime-probed` for the single settlement, cash, NAV and reputation deltas (`run/probe-settle.out.json`); `source-verified` for the replay guard and the season-scale claim.
 
-## What is broken or missing for an AI agent
+## What lands where
 
-1. **A whole year of elevator deliveries is capacity-starved.** `competitor-arena.ts#elevatorSlots`
-   is rebuilt with `bookedUnits = 5000` on every day; nothing in the clock changes it.
-   This is code-proven for all 365 days, not a sample: the only clock-dependent part of
-   a slot is its day id. So the year's elevator intake is bounded by `coop_contract`
-   (1,000 bu/day) rather than by the farm's production or the 5,000-bu elevator.
-2. **Settlement can refuse payment after the grain has moved.** The one-cent
-   reconciliation failure (stage 7) happens after `sellSpotLot` computed the sale and
-   then returns the original state. In a year of sales this is a stochastic tax on
-   successful settlements; 2 of 10 probed moisture levels failed at the top-ranked
-   buyer. The lot stays on the elevator, so it is retryable, but the year's cash is
-   delayed and the failure is undisclosed (no enabling tool).
-3. **The quoted value is not the settled value.** The matrix's ranked net and ticket
-   include different deduction sets from settlement (stages 2/7), so a season plan that
-   budgets from the matrix overstates elevator proceeds by roughly 5% on the probed
-   lot (449,446 quoted vs ~426,006 realizable at the top buyer).
-4. **No receivables path in this lens.** `settle_elevator` settles to cash
-   (`settlementAccount` in the ticket is not exposed); the forwards/deferred-pay
-   receivable path is out of this persona's scope by design.
-5. **Full-year runtime evidence is absent.** No `--seed 1` 365-day replay or test suite
-   was run (operator compute constraint), so the year-level claim rests on the
-   code-proven daily saturation plus per-call probes rather than a season artifact.
+| Account / measure | Observed effect (`probe-settle.out.json`) |
+|---|---|
+| Cash | `+249,500c` (499 bu × 500c) |
+| Inventory | receipt lot `L-WO-001-ELEV` consumed (`receiptStillPresent: false`) |
+| Settlement row | 1 persisted row: `SETTLE-WO-001-0-202-L-WO-001-ELEV`, `netCents: 249500`, balance reconciled (`SETTLEMENT_RECONCILIATION_FAILED` not raised) |
+| NAV (holding) | `navDeltaCents: 0` (cash up = inventory down at book) |
+| Buyer reputation | `50 → 52` after the first sale (`recordBuyerSale` → `recordSaleReputation`) |
+| Delivery standing map | `{}` before and after (no delivery miss) |
 
-## How to fix
+Ticket lines for the settled lot: `gross 262,748c`, `grade_discount −13,248c`, net 249,500c. `settlementCashReconciliation` compares the ticket net to the cash actually posted and fails closed with `SETTLEMENT_RECONCILIATION_FAILED` on variance, so the receipt is authoritative.
 
-- Fix stage 4 (single shared NPC queue, sane capacity share) and stage 7 (exact ticket
-  reconciliation, ranking == settlement pricing). Then a full-year replay can be run
-  once and compared against the matrix estimates.
-- Add a regression probe that runs one delivery day end-to-end (book -> haul ->
-  settle) and asserts `ticket.netCents == cash delta` across many moisture/price
-  combinations; the current probe failed 2/10.
+## Why NAV does not grow
 
-## Evidence
+- The ranking quote includes the buyer premium/basis (531c/bu here), but `settledLotPriceCents` clamps the payable to the lot's book value (500c/bu). Cash replaces the inventory at the same value, so NAV is flat (`navDeltaCents: 0`).
+- If the book clamp were removed (or `bookValueIsCostBasisOnly: true`), the premium would land in both cash and NAV — that is the missing economic effect.
 
-- Live-caller chains: `logistics.ts#settle_elevator` -> `markets.ts#sellSpotLot` ->
-  `ledger.ts#postLedgerEntry`; `settle_elevator` -> `buyer-standing.ts#recordBuyerSale`
-  -> `reputation.ts#adjustReputation`; `elevator.ts#persistElevatorSettlement` ->
-  `ElevatorSettlementRecord`.
-- Seed-1 probe: settlement cash delta = ticket net = 417,370 on success;
-  `SETTLEMENT_RECONCILIATION_FAILED` (variance 1 cent) at 16% and 20% moisture for
-  `coop_contract`; NPC slots 5,000/5,000 every day (constant by construction).
+## Is the mechanic cosmetic?
+
+- **Not entirely:** the queue, freight and remaining-capacity signals are real and can change the chosen buyer; cash and reputation do move on settlement.
+- **Cosmetic on the upside:** the top-ranked buyer's premium/basis is reported on the ticket but clipped out of the payment, so an agent that chases the highest `netRevenueCents` will not see the difference in its bank balance unless its harvest book value happens to be below the ranked quote.
+- Competitor occupancy (`04-competitor-occupancy.md`) cannot change that because it is static catalog data and never changes the quoted basis/price.
+
+## Season-scale evidence (not runtime-probed)
+
+A full 365-day, 1,460-tick year was **not** ticked in this pass — one tick exercises the full system set at roughly 1.6 s/tick (~40 min for a year), matching the sibling report's experience. Seasonal claims are therefore `source-verified`:
+
+- The ranking and settlement loop is reachable on any day the agent hauls (the probe anchored day 200/201 and completed the loop in 4 ticks).
+- Buyer reputation is persisted in `extendedSystems` via `recordSaleReputation`, so it survives the 365-day replay.
+- Holding NAV/forced-liquidation NAV read the same `navFor`/`computeNav` fold, so the flat-NAV finding is structural, not a probe artifact.
+
+## Fix
+
+- Resolve the book-value clamp (see `07-realized-buyer.md`) before claiming a ranked sale can lift NAV.
+- Add a scripted-season probe that harvests a corn lot, calls `get_elevator_matrix`, hauls to the top buyer, settles, and asserts `settlementCents == rankedNetRevenueCents` (within grade/rounding) and that terminal NAV reflects the premium. Wire it into the sales-mechanic scenario suite so a regression cannot reintroduce the clamp.

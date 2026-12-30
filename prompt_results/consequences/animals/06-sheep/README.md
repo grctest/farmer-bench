@@ -1,118 +1,109 @@
-# Consequence audit - sheep (`sheep`)
+# Consequence audit — sheep
 
-Source-first consequence audit for the catalog sheep enterprise: grazing and mineral
-neglect -> parasites, foot lameness, copper toxicity -> flock-wide disease, predation
-and mortality debt -> wool, lamb and cull grade loss -> buyer refusal and multi-year
-flock memory.
+Re-derived 2026-12-29 from the current tree (source-first). No file in `src/`,
+`tests/`, catalogs, config, `lat.md/`, or any other prompt folder was modified.
+`prior/` and `probes/` were left untouched.
 
 ## Scope
 
-- Enterprise: catalog species `sheep` (`src/farmbench/catalog/data/animals/animals.json`,
-  committed-artifact): units `8-80`, housing `pasture`, feeds `layer-ration`/`hay`/
-  `silage`/`sheep-mineral`, products `lamb`/`wool`/`manure`, 2 kg feed and 5 L water per
-  head-day, purchase 25,000 cents/head.
-- Coupled systems audited only where they carry sheep consequences: paddock grazing,
-  mineral/copper channel, hoof/parasite chores, wool clip and sale, lamb/cull processing,
-  predation/guardian dogs, sale gate, ledger and NAV.
-- Herd ids are persisted `HerdState.id` values allocated from the persisted high-water
-  mark (`src/farmbench/tools/livestock/registry-livestock-sales.ts#allocateHerdId`).
-  Wool lots are `WOOL-<yearIndex>-<herdId>`
-  (`src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`).
+The catalog entity `sheep` (`src/farmbench/catalog/data/animals/animals.json`):
+housing `pasture`, feed list includes `sheep-mineral` (copper-free) alongside
+`layer-ration`/`hay`/`silage`, products `lamb`, `wool`, `manure`, unit band
+`8-80` head. Herd ids are persisted `HerdState.id` values; wool lots use
+`WOOL-<yearIndex>-<herdId>`. Strictly coupled, in-scope assets:
+
+- Paddocks (`PaddockState`, `grazePaddock`, `restPaddockGrowth`,
+  `advancePaddocksNight`, `checkRotation`).
+- Mineral channel (`sheep-mineral` vs cattle `mineral-mix`, `applyMineralTick`,
+  `assessCopperPoisoning`, `assess_copper_risk`).
+- Guardian dogs (`guardian_dog`, `assign_guardian`, `MAX_GUARDIAN_HERDS = 4`).
+- Buyers/processors (`sell_product`, `send_to_processing`, `cull_livestock`,
+  `manage_livestock action=sell`, `manage_livestock action=auction`,
+  `processorDeliveryAcceptance`), disposal (`husbandry_task action=dispose`),
+  and the shared consumption outlets (`donate`, neighbour trade, feed diversion,
+  custom slaughter, salvage, insurance, collateral).
+
+Out of scope: general crops, finance, machinery, weather beyond the grazing and
+fire/seeding couplings named below.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1`; repeats `2`/`3` specified, **not executed** |
-| Ruleset | `standard` per the prompt default. Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` always resolves `rulesetId: 'realism_v1'` |
-| Opening scenario | canonical `buildStartingState`: one opening herd `H-001` (layer), so a sheep flock must be bought |
-| Observability / livestock detail | `full` / prompt default `herd`. Source note: `src/farmbench/engine/run-config.ts#resolveLivestockDetail` defaults to `individual` under `realism_v1`; both detail paths are traced where they differ |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for multi-year flock memory |
-
-**runtime-probed: none.** No probe was authorized and none was run. No tests, lint,
-typecheck, `lat check`, full check chain or live provider was executed.
+| seed | `1` (repeat seeds `2`, `3`) |
+| ruleset | `standard` |
+| opening scenario | default sheep pasture flock, 8–80 head, no paddock preset |
+| observability / detail | `full` / livestock detail `herd` |
+| perturbation | `baseline` |
+| difficulty | `standard` |
+| stance | `pragmatist` |
+| horizon | 365 days; 730 days for multi-year flock/copper/wool memory |
+| realism seam | current `resolveRunConfig` fixes `rulesetId: 'realism_v1'` (`run-config.ts:236`); the prompt identity records the `standard`/`herd` default. No sheep or wool consequence differs between rulesets (the extra `poultryHpaiDrawEnabled` HPAI draw is poultry-only). |
 
 ## Evidence classes
 
-- **source-verified** - read directly in current `src/farmbench/**`.
-- **committed-artifact** - read in `lat.md/**`, `README.md` or `CHANGELOG.md` (and the
-  committed catalog JSON).
-- **runtime-probed** - none in this audit.
-- **historical** - prior `prompt_results/**` audits, used only as leads.
+| Class | Meaning in this report |
+|---|---|
+| **source-verified** | Read directly in the cited current `src/` symbol. |
+| **committed-artifact** | Published constant / catalog row / schema in the tree. |
+| **runtime-probed** | **None.** No fixed-seed dispatcher probe was authorized or executed. |
+| **historical** | Prior `prompt_results/` audit text (lead only, re-checked against source). |
 
-A helper, constant, notice or schema with no live caller is not credited as an
-implemented consequence. Where the design docs and source disagree, source wins and the
-disagreement is recorded.
+Runtime behaviour was **not** re-probed. No tests, lint, typecheck, `lat check`,
+full check chain, or live providers were run. Every consequence below is a
+source-derived expectation, not observed engine output (`verification.md`).
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **partial**. Economic support: **partial**.
+**Partially functional.**
 
-Live and source-verified strengths:
+| Dimension | Verdict | Short reason |
+|---|---|---|
+| Technical support | **Partially functional** | Every neglected, delayed, misconfigured, contaminated, overstocked and unsafely-managed sheep failure seam has a live public trigger, persisted state, an alerting readout and a paid recovery path. Three couplings are incomplete: graded lameness is not fed into the cull/carcass/auction class, no overdue-shear alert exists, and the `moistureTaint` leg of `fleeceConditionGrade` has no live caller. One structural failure (`paddock.fenceOk = false`) has no live writer. |
+| Economic result | **Partially functional** | Feed, mineral, vet, chore, cull, wool, disposal and liability postings flow once through `ledger.ts` into `computeNav`; buyer/grade truth is preserved through every sale gate. Under-pricing and gaps remain: `shear_wool` takes a clip at zero cost while `husbandry_task shear` charges 2,000 c; lameness does not price into the cull class until health falls below 75; an unshorn year produces no degraded carry-over clip (only a lower grade when eventually shorn); and a restocked flock ID can launder copper-dose, shear-year, parasite and mortality history. |
 
-- Grazing rest is clock-based: `PADDOCK_REST_DAYS_REQUIRED` 21, `RESIDUAL_MIN_CM` 8,
-  `PARASITE_GAIN_PER_GRAZE_DAY` 0.05, `PARASITE_DECAY_PER_REST_DAY` 0.95
-  (`src/farmbench/engine/grazing.ts`). `#advancePaddocksNight` runs from
-  `src/farmbench/engine/livestock.ts#updateLivestock` at Night; a herd standing in a
-  paddock keeps its rest clock at zero.
-- Paddock parasite load reaches the herd: `src/farmbench/engine/livestock-husbandry.ts#parasiteLoadForHerd`
-  is consumed by `src/farmbench/engine/livestock-tick.ts` for intake, health penalty,
-  realized-loss notice, a `PADDOCK_PARASITE_LOAD` notice at load >= 0.3 and a
-  consequence mortality share.
-- Copper poisoning from cattle `mineral-mix` is a real disease: dose stamps (capped at
-  `MAX_COPPER_DOSE_STAMPS` 16), per-head attribution capped at `COPPER_DOSING_PER_HEAD_CAP`
-  100 with disclosure, 28-day `COPPER_TOXICITY_WITHDRAWAL_DAYS` withdrawal, vet cost and
-  sale block through the treatment/individual-withdrawal gate
-  (`src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`).
-- The annual wool clip is single-authority per herd-year (`applyWoolClip`) and graded
-  from persisted fleece state (`woolGradeForHerd` -> `fleeceConditionGrade`); sale prices
-  the settled lot grade (`sellLivestockProduct` -> `settledLotPriceCents`).
-- Sheep carcass grade (`sheepCarcassGradeForHerd`) consumes condition, health,
-  quarantine and cull class at both `process_livestock` and `send_to_processing`; the
-  processor gate refuses clinically sick, quarantined, withdrawal-blocked and
-  sub-welfare-floor loads.
-- Predation, barn hygiene, guardian assignment and dead-stock disposal are real
-  persisted consequences once a herd is registered with `manage_predation`.
+## Validated consequences (summary)
 
-Gaps established in this audit (see `findings-and-fixes.md`):
-
-- A second full wool clip can be minted across the day-365 boundary because the clip
-  guard is year-index equality, not elapsed growth (F1, High).
-- The wool clip mints a valued inventory lot with no ledger posting, unlike the
-  `collect` path's inventory/livestock_sales pair (F2, High).
-- The lot-level residue probe reads only group treatment records; cash product
-  outlets are currently saved by the live herd gate that runs first, but an outlet that
-  skips it (donation/neighbour sale, F12) or a lot whose source herd was retired does
-  not see per-individual copper withdrawal (F3, Medium).
-- Wool contamination, storage quality and elapsed fleece growth are not modelled;
-  `fleeceConditionGrade`'s `moistureTaint` leg has no caller passing `true`, and a
-  never-shorn flock grades B (F4, Medium).
-
-## Technical-support result
-
-**Partial.** Trigger, immediate state, bounded progression, persistence, observation and
-recovery are all reachable for grazing/parasite pressure, copper poisoning, disease,
-predation (opt-in), carcass grading and the wool clip. Propagation reaches the lamb
-product path, neighbouring herds through the disease introduction multiplier, and
-guardian capacity. The missing technical legs are the lameness score to cull class (F6),
-the per-chore claim guard (F9), and the product-side contamination/storage truth (F4);
-the lot-level withdrawal probe is a defense-in-depth gap (F3) behind the live gate.
-
-## Economic result
-
-**Partial.** Wool has real grade pricing and a real buyer multiplier, but the year-boundary
-double clip (F1), the unposted clip asset (F2), the free `shear_wool` versus the paid
-`husbandry_task shear` (F5), and the swine-only manure handling wage (F7) mean the sheep
-enterprise's costs and NAV are not consistently settled. No seed was executed, so no
-profitability claim is made.
+- Grazing rotation, residual-height overgrazing (`OVERGRAZE_CEILING_FACTOR = 0.9`),
+  parasite gain/decay (`PARASITE_GAIN_PER_GRAZE_DAY = 0.05`,
+  `PARASITE_DECAY_PER_REST_DAY = 0.95`), drought forage factor (`0.1`), winter
+  ration (`RUMINANT_COLD_UPLIFT = 0.12`), overstocking condition/mortality
+  uplift (`HERD_HOUSING_CAPS.sheep = 80`) and pasture regrowth all exist as
+  live, reachable, persisted paths.
+- The live mortality authority is `livestock-tick-helpers.ts#settleMortality`
+  (integer head loss + clamped `mortalityDebt`); `survivorsAfterDays` is
+  advisory only.
+- Copper dose stamps (cap `MAX_COPPER_DOSE_STAMPS = 16`), `COPPER_TOXICITY`
+  outcome, `COPPER_POISONING_MORTALITY_SHARE = 0.2` head kill and the
+  `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` (112-tick) withdrawal are live on the
+  feed route and block every sale outlet.
+- Disease spread (`advanceHerdDisease`, `neighbourIntroductionMultiplier`,
+  quarantine), vaccination/passive immunity, predation (`predationRisk`,
+  `advancePredationNight`, `PREDATOR_CONTROLS`, guardian dogs) and disposal
+  compounding are live and persisted.
+- Wool clipping (`shearWool` → `applyWoolClip` → `WOOL-<year>-<herd>`),
+  fleece grading (`fleeceConditionGrade`), sale-gate refusal
+  (`livestockSaleGate` on every outlet) and processor acceptance
+  (`processorDeliveryAcceptance`) exist and preserve grade truth against caller
+  relabeling.
+- Year rollover does **not** reset sheep flock state (only `colostrum` is
+  year-reset); restock migration carries disease/quarantine/withdrawal but not
+  copper/shear/parasite/care/mortality history (F-04).
 
 ## Coverage caveats
 
-- No runtime evidence. Seeded outcomes (parasite build-up, copper deaths, predation
-  kills, wool grade paths, processor refusals) are derived from source, not observed.
-- Gate 10 is **not verified** without an executed second season.
-- Prior sheep audits are historical leads only; each is re-checked in
-  `findings-and-fixes.md#resolved-since-prior-audit`.
-- The prompt default detail `herd` and the live default `individual` disagree; findings
-  that depend on that distinction (individual copper withdrawal stamps) say so.
+- Static audit only: no JSON state snapshots, dispatcher output, seeds or
+  mechanical runs were produced.
+- `WOOL_KG_PER_HEAD` is published (`3.5`) but has **zero** live callers; the
+  live clip yield is `WOOL_LB_PER_SHEEP_SHEARING = 8` lb via `shearingYield`.
+  Do not cite `WOOL_KG_PER_HEAD` as the yield authority.
+- `paddock.fenceOk = false` is reachable only from seeded/persisted state — no
+  tool or Night pass writes it; `fence_check repair` can only restore it. A
+  "fence broke" event is a state-preset scenario, not a live action.
+- `herd.incident` (fire/spill) is seeded only by a live catalog `fire` event or
+  an opened `barn_fire`/`chemical_spill` incident; there is no separate
+  sheep- or wool-store fire model beyond that shared herd incident.
+- Not covered here (out of scope): crop fires, machinery, general finance and
+  weather systems, except where they feed the grazing/fire couplings above.
+- See `findings-and-fixes.md` for severity-ranked gaps and
+  `causal-chain-matrix.md` for the scenario table.

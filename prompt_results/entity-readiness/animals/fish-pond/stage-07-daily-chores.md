@@ -1,46 +1,50 @@
-# Stage 7 - Daily chores: best and worst practice
+# Stage 07 — Daily chores (best and worst)
 
 ## Verdict
 
-**Partial.** `manage_fish_pond action=care` is exposed, charges 500c once, raises health and sets the ration, and the Night tick credits the visit for three days - so care really changes survival and growth. But it reserves no crew capacity and excludes the owner entirely (FP-02), the published `CARE_TASK_SPECS.pond` row has no caller (FP-34), and a repeated same-day care is returned as an unregistered code (FP-21).
+**Partially functional.** `manage_fish_pond` care is a real public action that
+charges 500¢, restores 10 health, sets the ration and changes the Night
+trajectory; the published `CARE_TASK_SPECS.pond` entry exists and the blocked
+path is recoverable. However, care does not reserve worker capacity or write a
+care ledger (F-09), and the `CARE_TASK_SPECS.pond` spec is not the authority
+used by the handler (F-17).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `manage_fish_pond` order 152.6, `phase: 'M/A/E'`; `action` defaults to `care`; `ration` optional | source-verified | pass |
-| Reachable | Needs a stocked pond, an available **hired** worker (`state.labour.workers`), and not already cared today | source-verified | partial |
-| Executed | `careForFishPond` (`animal-enterprises.ts:1452-1531`) posts 500c and writes health/stamps/ration | source-verified | pass |
-| Effective | `+10 health` immediately; Night adds `+3` when cared within 3 days instead of `-2`; ration set | source-verified | pass |
-| Observable | `POND_CARE` notice, `lastCareYearIndex/Day`, health in status | source-verified | pass |
-| Settled / durable | `feed` debit / `cash` credit 500c; stamps persist | source-verified | pass |
-| Best practice | Care every 3 days keeps the Night bonus and health near 100; 40 visits x 500c per 120-day cycle | source-verified | pass |
-| Worst practice | No care: health `-2/night` (plus stress), growth stops below health 50, mortality stress rises | source-verified | pass |
-| Recoverable | `WORKER_UNAVAILABLE` names `hire_worker`; `ALREADY_CARED` is unregistered -> `HARNESS_ERROR` | source-verified | partial |
+| Stage requirement | Public tool / action & schema | Registration & availability | Handler | Mutation | Scheduler / Night | Observation | Ledger / NAV | Exact symbol |
+|---|---|---|---|---|---|---|---|---|
+| Care action exposed | `manage_fish_pond` action `care` (default), `pondId`, `ration` | order 152.6, livestock, M/A/E, provider-visible | `careForFishPond(state, pondId, clock, ration)` | Health +10 capped 100; sets `ration`, `lastCareYearIndex/Day`; `ALREADY_CARED` if same pond-day | `advanceAquacultureNight` reads care recency (`<=3` days) and ration | `POND_CARE` notice; `POND_CARE_DUE` / `POND_HEALTH_ALERT` | `feed` debit / `cash` credit 500¢ (plan), 375 under, 750 over | `src/farmbench/engine/animal-enterprises.ts#careForFishPond`, `POND_CARE_COST_CENTS` |
+| Care task published | `CARE_TASK_SPECS.pond` | `care.ts` record | — | label "Feed, water and inspect a fish pond", 1 h, 500¢, +10 health, duty `care` | — | — | — | `src/farmbench/engine/care.ts#CARE_TASK_SPECS` |
+| Worker capacity bound | `careForFishPond` | — | Finds any `workerAvailable(worker,1)`; owner fallback if fatigue <90; **no reservation** | — | — | `WORKER_UNAVAILABLE` with `hire_worker` if neither | — | `careForFishPond` |
+| Charge once | — | — | same-day `ALREADY_CARED` returns without posting | — | — | — | one posting | `careForFishPond` |
+| Blocked/skipped recoverable | `manage_fish_pond` | — | if no worker/owner unavailable, `WORKER_UNAVAILABLE`; next visit does not pay a stale charge | Night continues mortality/health decay | `POND_CARE_DUE` / health alert | — | — | `careForFishPond`, `advanceAquacultureNight` |
+| Care changes survival/growth | — | — | `caredRecently` adds +3 health/night; skipping drops −2/night; health<50 stops growth; health drives grade and stress | Night | survival/health/growthDays | status + alerts | — | `advanceAquacultureNight` |
+| Care has option slack | `manage_fish_pond` | — | daily 500¢ vs every-3-days 500¢; best practice per published cost is every 3 days; brief says daily — cost is handled by the agent | — | — | — | — | `careForFishPond`, `advanceAquacultureNight` |
 
 ## Trace
 
-| Trace element | Value |
-|---|---|
-| Public tool / schema | `manage_fish_pond` - generated schema admits `action`, `pondId`, `ration` (plus common keys); `points` is read by the repair branch but rejected by the schema (FP-33). |
-| Registration / availability | `cropAnimalExpansionToolEntries`, order 152.6, domain `livestock`, `phase: 'M/A/E'`; no state predicate. |
-| Handler | `manage_fish_pond` invoke (`crop-animal-expansion.ts:737-808`) -> `careForFishPond` / `aerateFishPond` / `treatFishPond` / `repairFishPond`. |
-| Engine mutation | `careForFishPond` writes `healthPct = min(100, health+10)`, `lastCareYearIndex/Day`, `ration`; appends a `POND_CARE` notice. |
-| Scheduler / Night caller | `advanceAquacultureNight` reads the care stamp (`caredRecently = same year && day - lastCareDay <= 3`, `animal-enterprises.ts:873-875`). |
-| Persisted state / invariants | `lastCareYearIndex`, `lastCareDay`, `healthPct`, `ration`. `ration` is not validated by `assertExpansionState`. |
-| Observation / alert | `POND_CARE` notice mapped to `manage_fish_pond` (`observe-alerts.ts:4490`); `POND_CARE_DUE` (`animal-enterprises.ts:1076-1078`). |
-| Ledger / NAV | `feed` debit / `cash` credit 500c (`animal-enterprises.ts:1489-1493`). Nothing is charged to `labor` or `wages`, and no worker hours are recorded. |
-| Exact source symbols | `POND_CARE_COST_CENTS`, `careForFishPond`, `CARE_TASK_SPECS.pond`, `workerAvailable`. |
-| Evidence class | source-verified |
+1. `manage_fish_pond` dispatches `action=care` by default (anything not
+   `aerate|treat|repair`). It reads `pondId` and `ration`, then calls
+   `careForFishPond`.
+2. `careForFishPond` refuses unknown, unstocked and same-day repeat ponds; it
+   requires an available worker or a non-exhausted owner; then adds health +10,
+   stamps the care day and charges the ration-scaled visit fee to `feed`/`cash`.
+3. The Night tick's `caredRecently` check keeps health at +3/night for up to
+   three days after the visit; without care, health falls −2/night (and further
+   under water/disease stress), so growth stops once health <50.
+4. `POND_CARE_DUE` and `POND_HEALTH_ALERT` surface the need for care; the
+   `POND_CARE` notice is an informational record and does not grant another
+   effect.
 
-## Findings
+## Gaps
 
-- **FP-02 (Medium, preserved)** - care/aerate/treat require an available hired hand (`workerAvailable` over `state.labour?.workers`) but reserve no hours: `workerSeams.hoursWorkedToday` is not updated, no work order or chore slot is booked, and the 500c is charged to `feed`, not wages. The owner (`W-owner`) is not in `workers[]`, so an owner-only farm cannot care for a pond at all - unlike apiary chores, which let a fit owner cover when no hand is available (`beeChoreWorkerAvailable`). Fix: reserve crew hours through the scheduler capacity seam (or record a care task with worker hours), allow a fit owner as operator, and post the wage. Regression: positive - one worker cannot care for all 20 ponds in one phase for free; negative - an owner-only farm can still care once per pond per day.
-- **FP-34 (Low)** - `CARE_TASK_SPECS.pond` (`care.ts:155-161`, 1 hour, 500c, healthDelta 10, duty `care`) has no live caller: `careForFishPond` neither calls `recordCareTask` nor reads the spec. The published task and the actual handler can drift. Fix: route pond care through `recordCareTask(state, pondId, 'pond', clock)` or delete the spec. Regression: positive - the care ledger records the pond visit; negative - a second visit the same day is refused with a registered code.
-- **FP-37 (Low)** - care/aerate/treat do not check cash before posting (repair does), so they can drive `cashCents` negative with no enabling tool.
-- **FP-21 (Critical)** - `ALREADY_CARED`, `ALREADY_AERATED`, `ALREADY_TREATED` and `NOTHING_TO_REPAIR` are unregistered result codes.
-
-## Proposed regressions
-
-- Positive: a cared pond for 120 Nights with care every 3 days keeps `healthPct` high and reaches `harvestReady`.
-- Negative: skipping care drops health and stalls growth below 50; a second care on the same day returns a registered refusal and charges nothing.
+- **F-09 (Medium)** — no worker-hours capacity reservation and no per-pond care
+  ledger. One worker's mere availability can cover every pond in the phase.
+- **F-17 (Low)** — `CARE_TASK_SPECS.pond` is duplicated by hardcoded values in
+  `careForFishPond`; the care path does not call `recordCareTask`.
+- The published economical cadence is every 3 days because the `caredRecently`
+  window lasts 3 days; a strict "daily care" brief is costlier but still
+  economically positive in the ideal arithmetic.
+- A blocked care action is recoverable (no charge on failure); skipped care
+  causes durable, observable health/survival decline rather than a silent
+  reset.

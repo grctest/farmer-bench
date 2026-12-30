@@ -1,32 +1,29 @@
-# Stage 4 — Scheduling, capacity and fatigue
+# 04 — Scheduling, capacity and fatigue
 
-**Gates assessed:** Reachable, Executed, Effective, Settled. **Result: Pass.** Evidence class: **source-verified**.
+**Stage verdict: Fully functional (source-verified).**
+
+## Trace
+
+| Step | Symbol / behaviour |
+|---|---|
+| Capacity | `capacityResourcesForState` (`scheduler/capacity.ts:350`) counts `1 + employed` crew (foremen included) and gates `bindableCrew` on `workerAvailable`. |
+| Work-order binding | `operatorQualifiedForOperation` (`scheduler/index.ts:275`) enforces skill, specialty and the foreman blocklist before binding. |
+| Chore binding | `planChore` binds shift-hour capacity, `TASK_KIND_SPECS`, specialty, skill and the daily 1.5× cap. |
+| Fatigue accrual | `assign_task` adds `plan.fatigueGain`; `updateWorkerDay` (`labor.ts:178`) applies work-order hours; `settleWorkerPay` never touches fatigue. |
+| Night recovery | In `createLaborSystem` (`labor-system.ts:601`) the Night worker loop applies `nightFatigueAfterRecovery` (`:105`) and clears `nightWorkExposure`; `runNightDomainPasses` (`:551`) is the pass list invoked from the same system. |
+| Span under fatigue | `assignReport` (`delegation.ts:233`) checks `supervisorAvailable` → `MANAGER_EXHAUSTED` at fatigue ≥ 90 or injury/illness/time-off; `assertOrgHierarchy` enforces the 5-report cap. |
+| TASK_KIND mismatch note | Work orders use `WORK_ORDER_OPERATIONS`, not `TASK_KIND_SPECS`; the foreman equivalent gate is `foremanCanAssignOrder`. |
 
 ## Evidence matrix
 
-| Check | Evidence (file:symbol) | Class |
-|---|---|---|
-| Foreman included in capacity | `engine/scheduler/capacity.ts#capacityResourcesForState` :343-408 — crew `1 + employed` (:348-351, :389), onboarding factor :353-371 | source-verified |
-| Skill scales assigned work | `engine/workforce.ts#workerSkillFactor` :1190-1209; `operatorQualifiedForOperation` skill floor :323, :350-355 | source-verified |
-| Fatigue accrues and recovers nightly | `engine/labor.ts#updateWorkerDay` :178-199 + `fatigueGainForHours` :170-175; `NIGHT_FATIGUE_RECOVERY_POINTS = 12` :371; Night recovery in `labor-system.ts` :933-948 | source-verified |
-| High-fatigue foreman cannot silently take reports | `engine/delegation.ts#supervisorAvailable` :68-74 uses `workerAvailable` (fatigue < 90); `assignReport` :242-244 returns `MANAGER_EXHAUSTED`; `assertOrgHierarchy` validates span | source-verified |
-| Span cap enforced in orgChart | `spanFor` :88-91 (5 for foreman), `assertOrgHierarchy` :191-213 rejection on over-span, `assignReport` :246-251 `SPAN_EXCEEDED` | source-verified |
-| Work orders bind only where task kind allowed | `operatorQualifiedForOperation` :303-305 foreman block; `delegateWorkOrder` :859-861; `TASK_KIND_SPECS` critical flags drive review (`task-assignments.ts:54-164`) | source-verified |
-| Caller cannot forge capacity | `CALLER_ATTESTATION_ARG_KEYS` drop in `runner/tool-validation.ts`; `fatigueCapacityMultiplier` floors at 0.5 (`capacity.ts:106`); `crew` derived from payroll | source-verified |
+| Claim | Evidence class |
+|---|---|
+| Foreman contributes a crew slot and is bindable when rested | source-verified |
+| Fatigue accrues and recovers at Night | source-verified |
+| High fatigue/injury blocks taking reports and reviewing | source-verified |
+| Span 5 enforced in write path and invariant | source-verified |
+| Runtime fatigue/recovery | not re-probed |
 
-## Complete trace
+## Gaps
 
-- **Public tool/action + schema:** `get_action_capacity`, `delegate_work_order`, `assign_report`, `assign_task`, `end_phase`/`end_day` for the phase clock.
-- **Registration/availability:** scheduler tool entries and delegation/labor entries; phase M/A/E on mutations, `*` on reads.
-- **Handler:** `createSchedulerSystem` dispatch (`scheduler/index.ts:275-389`); `delegateWorkOrder` binds the preferred hand; `assignReport` binds standing reports.
-- **Engine mutation:** work order `operatorId`/status; `workerSeams.managerId`; `WorkerState.fatigue` per worked hours.
-- **Scheduler/Night caller:** `scheduler/index.ts#createSchedulerSystem` at each tick; `labor-system.ts#createLaborSystem` Night pass :568-1185; `runNightDomainPasses` :520-559.
-- **Persisted state/invariants:** `state.labour.workers`, `state.workOrders`, `state.workerSeams`; `assertStateInvariants` after each tick.
-- **Observation/alert:** `get_action_capacity` publishes the same derived slots; `crewReadiness` publishes fatigue/availability/span; alerts for `paused_operator`, `CAPACITY_SHORTFALL` (`scheduler/index.ts:1395-1400`).
-- **Ledger/NAV:** work-order fuel/wear costs posted by `createSchedulerSystem`; fatigue does not post cash directly.
-- **Exact source symbols:** `capacityResourcesForState`, `fatigueCapacityMultiplier`, `updateWorkerDay`, `NIGHT_FATIGUE_RECOVERY_POINTS`, `workerAvailable`, `supervisorAvailable`, `spanFor`, `assertOrgHierarchy`, `operatorQualifiedForOperation`, `workerSkillFactor`.
-- **Evidence class:** source-verified.
-
-## Assessment
-
-All gates pass. The foreman is real crew capacity, skill and fatigue are state-derived, the span-5 cap and the 90-point availability cutoff are enforced at assignment and in the invariant, and work orders bind only through the qualified-operation gate. No runtime success claimed.
+- **FOR-03/FOR-04 (Low):** `rollInjury` and `runNightDomainPasses` are module-private, and recovery actually lives in `nightFatigueAfterRecovery` inside `createLaborSystem`.

@@ -1,54 +1,47 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Prompt `06-sheep` | Seed `1` | Ruleset `standard` (prompt default; source `realism_v1`) |
-Observability `full` | Detail `herd` (prompt default; source `individual`) |
-Perturbation `baseline` | Difficulty `standard` | Stance `pragmatist` | Horizon 365/730 (year-boundary).
-
-Evidence: **source-verified**; **runtime-probed: none**; prior reports **historical**.
+**Verdict: Partially functional.**
 
 ## Trace tuple
 
-- **Public tool/action and schema**: end the year with an unshorn, parasitized,
-  copper-dosed or diseased flock, then read status and sell in the next year.
-- **Registration and availability predicate**: as Gate 1.
-- **Handler**: as Gate 1.
-- **Engine mutation / survival across the boundary**:
-  - `HerdState` is one persisted object; `healthPct`, `conditionScore`, `treatments`,
-    `copperDoseStamps`, `copperAttributionCapped`, `woolLastShearYearIndex`,
-    `speciesDetail.last*Check*`, `mortalityDebt`, `disease`, `quarantineUntilDay`,
-    `predation.events/controls/guardianHerdIds`, `paddockId` and individual
-    `withdrawalUntilYearIndex/Day` are not cleared by the day-365 rollover. The rollover
-    only advances `clock.yearIndex`/`day` (`src/farmbench/engine/clock.ts#advancePhase`).
-  - `PaddockState.parasiteLoad`, `restDays`, `forageCeilingKgHa` persist.
-  - Wool lots are year-scoped ids, so a new year's clip cannot overwrite an old one
-    (`WOOL-<year>-<herdId>`, `applyWoolClip`).
-  - Withdrawal treatment records are absolute ticks (`startedTick + withdrawalTicks`),
-    so they survive the boundary; quarantineUntilDay is an absolute ordinal.
-  - `migrateHerdHealthStamps` carries disease, `quarantineUntilDay`, outstanding
-    treatments, evasion marker and material-vector ids to a replacement herd
-    (`src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps`).
-- **Scheduler/Night caller**: clock rollover in `runTick`; no livestock reset pass exists.
-- **Persisted state**: as above.
-- **Observation/alert**: next-year `get_herd_status` shows the same care ages, withdrawal,
-  wool grade inputs and quarantine; the sale gate re-publishes the same codes.
-- **Recovery action**: paid treatment, sheep-mineral, rest, shear, cull.
-- **Buyer/disposal gate**: `livestockSaleGate` reads absolute-day quarantine and
-  tick-based withdrawal after rollover.
-- **Ledger/NAV settlement**: NAV sums the same herd and lot values; no year-close write-up.
-- **Exact source symbol and evidence class**: symbols above are **source-verified**;
-  the "no silent reset" design claim is **committed-artifact** (`lat.md/livestock-systems.md`)
-  and **source-verified** by the absence of any clearing path.
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool / schema | Any live mutator followed by `end_day` / year rollover; observation reads. |
+| Registration / availability | Live. |
+| Handler | `advancePhase`/`advanceHerdForTick`; `advancePaddocksNight`; `advanceSpeciesChoresNight`; `advanceHerdDisease`. |
+| Engine mutation | Persisted fields are not cleared by the day/year boundary. The only year-scoped clear found on the livestock tick is `resetColostrumForYear` (`colostrum`). |
+| Scheduler / Night caller | `advancePhase` rolls `yearIndex + 1, day 1`; no sheep state reset runs at rollover. |
+| Persisted state | Survive day 365 / year rollover: `healthPct`, `conditionScore`, `care.*`, `minerals`, `copperDoseStamps`, `copperAttributionCapped`, `treatments` (absolute ticks), `quarantineUntilDay` (absolute ordinal), `disease`, `parasiteProgramme`, `woolLastShearYearIndex`, `predation`, `incident`, `mortalityDebt`, `speciesDetail`, paddock `parasiteLoad`/`restDays`/`residualCm`, inventory `WOOL-*` lots, buyer standing. |
+| Observation / alert | `get_herd_status` re-reads persisted state; `wool.daysSinceShear` keeps growing across years; withdrawal countdown recomputes from absolute ticks. |
+| Recovery action | Paid recovery remains reachable after rollover (same handlers). |
+| Buyer / disposal gate | `livestockSaleGate` reads persisted `treatments`/`quarantineUntilDay`/`disease` after rollover. |
+| Ledger / NAV | `mortalityDebt` and outstanding payables carry; NAV and ledger settle through `computeNav`. |
+| Exact symbols | `state/herd-state.ts#HerdState`; `livestock-tick.ts#advanceHerdForTick`; `livestock-movements.ts#migrateHerdHealthStamps`. |
+| Evidence class | **source-verified**. |
 
-## Caveat
+## Year-boundary assertions (source-derived)
 
-`migrateHerdHealthStamps` does not carry `copperDoseStamps`, `copperAttributionCapped`, or
-individual copper `diseaseId`/`withdrawalUntil*` stamps. A `buy_livestock` replacement
-(`replacesHerdId`) therefore starts clean of copper history while the retired row keeps it
-(F11). The retired row is not removed, so the record is not destroyed, but the active
-enterprise is laundered.
+- `advancePhase` increments `yearIndex` and resets `day = 1`; no livestock pass
+  clears the flock-state fields listed above.
+- `woolLastShearYearIndex` persists, so a year-0-sheared flock has
+  `woolLastShearYearIndex = 0`, and in year 1 `shearWool` is **not** blocked by
+  `ALREADY_SHEARED` (it only blocks same-year), but the fleece age is > 365 d →
+  `fleeceConditionGrade` yields **C** (`daysSinceShear > 365`) — a degraded
+  carry-over clip is implied by shear age, not by a stored lot.
+- An unshorn year creates **no** inventory lot (so there is no persisted
+  "degraded old clip" object); the next shear simply grades low. This is the
+  documented behaviour, not a reset (see N4).
+- `copperDoseStamps` are persisted (capped 16) and survive; the 28-day
+  withdrawal is absolute ticks and simply elapses (correct), while the stamps
+  remain for attribution.
+- Restocking the **same herd id** migrates disease/quarantine/withdrawal but
+  **not** copperDoseStamps, woolLastShearYearIndex, parasiteProgramme, care,
+  mortalityDebt or predation → a replaced flock can launder history (F-04).
+- Paddock `parasiteLoad` persists and decays only by rest days
+  (`PARASITE_DECAY_PER_REST_DAY = 0.95`), never by rollover.
 
-## Verdict
+## Gate verdict
 
-**PASS with caveat.** No silent year-boundary reset of health, care ages, copper stamps,
-withdrawal, quarantine, parasite load, shear year, wool lot grade, mortality debt or
-predation history was found. The replacement-herd copper gap is recorded as F11.
+**Partially functional** — direct year rollover correctly preserves sheep state,
+but the **restock/ownership-swap** path can launder copper, shear-year, parasite,
+care, mortality-debt and predation history (F-04).

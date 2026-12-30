@@ -1,65 +1,39 @@
-# Stage 1 — Orientation
+# 1 — Orientation
 
-**Question:** does the lot readout expose holding hours, clamp condition and projected grade before a
-sale decision?
+## Question
 
-**Answer:** current grade, elapsed/window holding days and recorded temperature/RH are observable;
-a *projected* produce grade / next-night loss is not available in any read-only storage slice.
+**Does the lot readout expose holding hours, clamp condition and projected grade before a sale decision?**
 
-## What works (source-verified)
+## Sources
 
-- `get_storage_status` (`src/farmbench/tools/registry/observability.ts:234-398`) publishes per-lot
-  grain risk, `rootLots` (with `holdingTempC`, `holdingRhPct`, `elapsedHoldingDays`,
-  `holdingWindowDays`, `storageLossPct`) and `flowerLots`. `grainStorageView`
-  (`src/farmbench/engine/observe-views-slices.ts:99`, wired at `observe-views.ts:5341`) includes
-  held produce lots in `lotRows` (`observe-views-slices.ts:167-246`).
-- For a produce lot that row carries `grade`, `storageLossPct`, `holdingTempC`, `holdingRhPct`,
-  `ventilationOn`, `elapsedHoldingDays`, `holdingWindowDays`, `holdingWindowExceeded` and
-  `enablingTool: 'hold_produce'` (`observe-views-slices.ts:223-246`). The window comes from
-  `produceHoldingWindowStatus` / `produceHoldingDays` (`crop-quality.ts:733-767`), i.e. the same
-  catalog profile the Night loss prices — the readout and the decay cannot drift apart.
-- `harvestQualityOverlay` (`crop-quality.ts:1102-1159`) stamps the initial produce grade,
-  `storability: 1`, `storageLossPct: 0`, and catalog-midpoint `holdingTempC`/`holdingRhPct`, so a
-  freshly harvested lot starts with real, observable holding state.
-- `hold_produce` (`src/farmbench/tools/registry/storage.ts:3123-3224`, registered via
-  `storageToolEntries` at `storage.ts:2344` and `tools/registry.ts:176`) accepts validated
-  temperature/RH readings and returns `projectedLossPct` and `projectedGrade` **as an action
-  result**. The legacy `hold_flowers` hint resolves to this live id
-  (`engine/enabling-tool-aliases.ts:5`; `lat.md/tools.md:51`).
+- `lat.md/crops.md#Crop quality and rotation memory` — produce holding, `produceHoldingLoss`.
+- `lat.md/weather.md#Daily weather` — holding temperature reference.
+- `src/farmbench/engine/observe-views-slices.ts#grainStorageView` (produce lot branch).
+- `src/farmbench/tools/registry/observability.ts#getStorageStatus` (`get_storage_status`).
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries` (`hold_produce`).
+- `src/farmbench/engine/observe.ts#buildObservation` (`v6.rootHolding`).
 
-## Gaps
+## What works
 
-- **No projected grade in a read.** `get_storage_status` has no `produceLots` slice
-  (`observability.ts:370-395` returns only `lots`, `rootLots`, `flowerLots`); the observation
-  storage slice shows *current* grade/loss, not what the next Night will do
-  (`observe-views-slices.ts:223-246`). An agent must invoke a state-mutating tool to see a
-  projection, and that projection is computed from freshly supplied readings.
-- `clampCondition` is published only for root lots (`observe-views-slices.ts:210-222`); a produce
-  lot's row has no clamp/structure basis, so the agent cannot see why a hold is cool or warm.
-- Produce lots also fall through the generic `grainLots` map in `get_storage_status`
-  (`observability.ts:277-302`, `preSaleStorageRiskView` at `drying.ts:1847-1859`), which reports
-  grain-style wet-holding/mycotoxin fields for a fruit-water lot — misleading next to the produce
-  row.
-- The `hold_produce` projection uses raw `produceHoldingLoss` only (`storage.ts:3181-3217`), while
-  Night adds a bruise/chilling floor (`crop-quality.ts:1427-1435`), so the two "projected" numbers
-  can disagree (see finding L2).
+- The `get_observation` `storage.lots` row for a held pumpkin lot exposes, before any sale decision (`runtime-probed`, `probes/probe-orientation.seed1.out`):
+  `lotId, productId, quantity, unit, grade, storageLossPct, holdingTempC, holdingRhPct, enablingTool, elapsedHoldingDays, holdingWindowDays, holdingWindowExceeded, storedYearIndex, storedDay`.
+  - `elapsedHoldingDays` = 6 and `holdingWindowDays` = 14 after five Nights; `holdingWindowExceeded` flips at 16 days (`probes/probe-decay.seed1.out`).
+  - `storageLossPct` is the persisted cumulative loss and matches the Night trace (0.0786 at 5 nights, 0.22 at 14).
+  - `holdingTempC` / `holdingRhPct` are the recorded/derived holding condition (the produce analogue of a clamp condition).
+- `grade` is present once the lot has stepped (e.g. `rotted` after 13 nights); a sound lot carries `grade: null` (the grain crawler later resolves it as `US No. 1`, see [05-profit.md](05-profit.md)).
+- `hold_produce` returns `holdingWindowHours` (catalog 168–336), `safeTemperatureC` (10–13), `safeRelativeHumidityPct` (70–75), `projectedLossPct` and `projectedGrade` (`probes/probe-orientation.seed1.out`).
 
-## Fix
+## What is broken or missing for an AI agent
 
-- `src/farmbench/tools/registry/observability.ts#getStorageStatus` and
-  `src/farmbench/engine/observe-views-slices.ts#grainStorageView`: add a read-only `produceLots`
-  row that publishes `projectedGrade`, `nextNightLossPct`, the safe temp/RH band and the
-  clamp/temperature source.
-- `src/farmbench/engine/crop-quality.ts`: export one `projectProduceHolding(lot, clock, readings)`
-  helper used by both the read tools and `hold_produce`, so the read and write paths cannot diverge.
-- Exclude `handlingClass === 'produce'` lots from the generic `grainLots` map.
+1. **No projected grade in the readout.** The observation storage row has no `projectedGrade`/`projectedLossPct`. The only projection is returned by the *mutating* `hold_produce` call (`projectedLossPct: 0.0943`, `projectedGrade: null`). An agent that just wants to decide whether to sell must issue a write to see the projection, and the projection only exists for the current clock instant.
+   - `probes/probe-orientation.seed1.out` → `observationHasProjectedProduceGrade: false`.
+2. **No holding hours.** The readout and the physical state are day-granular: `elapsedHoldingDays` only; `hold_produce` returns the window in hours (`holdingWindowHours`) but never the elapsed hours. The Night writer multiplies elapsed days by 24 (`advanceStoredCropQuality`), so sub-day holding is not modelled. The prompt's "holding hours" is therefore only partly exposed (window hours yes, elapsed hours no).
+3. **No produce section on `get_storage_status`.** `get_storage_status` returns `lots` (grain readout), `rootLots`, `flowerLots` — no `produceLots`. The pumpkin lot only appears in the grain `lots` array with grain-only fields (`moisturePct: null`, `wetHoldingHours: 0`, `mycotoxinRiskIndex: 0`, `siloHeatingRisk: false`) and no holding window/condition/chilling/projection. This is the pre-existing caveat recorded in the prompt notes.
+4. **No clamp condition for produce.** `clampCondition` is a root-storage field (`store_root_crop`, `configure_root_store`, `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`). Produce has no clamp state; the cool chain is represented by `holdingTempC` / `holdingRhPct`, which the observation does expose.
+5. **No produce holding alert.** `observe.ts` builds `v6.rootHolding` from `rootHoldingAlerts`; the probe shows `v6Keys: ["storageCondition", "rootHolding"]` and 0 produce/holding alert codes in the 30 observed alerts. A produce lot can exceed its window silently (`probes/probe-decay.seed1.out` shows `holdingWindowExceeded: true` with no alert code).
 
-## Intent cited
+## Exact fixes
 
-`lat.md/crops.md#Yield and harvest` (harvest grade/moisture), `lat.md/crops.md#Crop quality and
-rotation memory` (nightly stored-quality writer), `lat.md/tool-catalog.md:82` (storage tool
-surface), `lat.md/tools.md#Agent tools#Observations`.
-
-## Evidence
-
-**source-verified**; no runtime probe.
+- `src/farmbench/engine/observe-views-slices.ts#grainStorageView` (produce branch, ~lines 473–492): add `elapsedHoldingHours` (from `produceHoldingWindowStatus` × 24), `holdingWindowHours`, `projectedLossPct` and `projectedGrade`, computed with `produceHoldingLoss({ profile: produceHoldingProfileForCrop(...), holdingHours: elapsedDays * 24, temperatureC: quality.holdingTempC, relativeHumidityPct: quality.holdingRhPct })`. Reuse the same helper the Night writer calls so the readout cannot drift.
+- `src/farmbench/tools/registry/observability.ts#getStorageStatus` (~lines 308–355): add a `produceLots` block built from `produceHoldingWindowStatus` + the same projection helper, and exclude produce lots from `grainLots` (`preSaleStorageRiskView`) so grain-only fields stop being attached to produce.
+- `src/farmbench/engine/crop-quality.ts#produceHoldingAlerts` (new, mirroring `rootHoldingAlerts` at line 441) and wire it in `src/farmbench/engine/observe.ts` beside `rootHoldingAlerts` (line 641) and in `grainStorageView` `alerts` beside `rootAlerts` (~line 658).

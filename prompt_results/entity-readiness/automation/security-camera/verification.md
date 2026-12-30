@@ -1,119 +1,85 @@
-# Verification - `security_camera`
+# Verification
 
-## Method
+Source verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No fixed-seed dispatcher probe was run, so no `runtime-probed` claim is
+made.
 
-This audit is source-first: current code and the current `lat.md/` design docs
-were read before any prior report; no prior audit report was consulted to
-establish status. Every material claim is labelled **source-verified**,
-**committed-artifact**, **runtime-probed** or **historical**. There is no
-runtime-probed claim in this audit.
+## Evidence classes
 
-Nothing was run: no `bun test`, no golden tests, no check chain, no live model
-provider, no public-dispatcher probe (the prompt allows a dispatcher probe only
-with explicit operator authorization, which was not present). No source, test,
-catalog, configuration or `lat.md/` file was modified. The only writes are in
-this output directory.
+- `source-verified` — every claim in this report.
+- `committed-artifact` — not used for current status.
+- `runtime-probed` — none.
+- `historical` — used only to note stale findings were re-checked.
 
-## Fixed record
+## Resolved anchors (prompt section 4)
 
-| Item | Value |
-|---|---|
-| Seed | `farmbench` (`runNightAutomations` default; documented fallback seed) |
-| Ruleset | `realism_v1` (`resolveRunConfig`) |
-| Difficulty / observability | standard / full |
-| Opening scenario | standard opening (10,000,000¢ starting cash from the run-modes catalog), no perturbation |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day |
-| Runtime | not re-probed |
+| Anchor | File | Line | Exported | Live caller confirmed |
+|---|---|---|---|---|
+| `AUTOMATION_ASSET_KINDS` | `src/farmbench/engine/automation-profiles.ts` | 6 | yes | re-exported by `automation-assets.ts`; drives `automationRuleAssets` |
+| `AUTOMATION_ASSET_PROFILES` | `src/farmbench/engine/automation-profiles.ts` | 58 | yes | `buyAutomationAsset`, `useAutomationAsset`, status tool |
+| `AUTOMATION_POWER_KW` | `src/farmbench/engine/automation-profiles.ts` | 187 | yes | `installedAutomationLoadKw`, `projectAutomationView` |
+| `MAX_AUTOMATION_ASSETS` | `src/farmbench/engine/automation-assets.ts` | 63 | yes | `buyAutomationAsset`, `assertLeverageState` |
+| `scaleFor` | `src/farmbench/engine/automation-assets.ts` | 83 | yes | via `scaleForAsset` → `buyAutomationAsset` |
+| `scaleForAsset` | `src/farmbench/engine/automation-assets.ts` | 121 | yes | `buyAutomationAsset`, `buy_automation` result data |
+| `buyAutomationAsset` | `src/farmbench/engine/automation-assets.ts` | 152 | yes | `buy_automation` (`operations.ts:767`) |
+| `useAutomationAsset` | `src/farmbench/engine/automation-assets.ts` | 268 | yes | `automation.ts:260` (`executeAutomationAsset`) |
+| `automationLoadKw` | `src/farmbench/engine/automation-assets.ts` | 297 | yes | status tool, observation views, power notices |
+| `automationLoadWithinBackup` | `src/farmbench/engine/automation-assets.ts` | 305 | yes | `runNightAutomations`, status tool, observation views |
+| `assetForRule` | `src/farmbench/engine/automation-assets.ts` | 381 | yes | `runNightAutomations`, `boundAssetIdsForRules`, capacity |
+| `installedSecurityCameras` | `src/farmbench/engine/automation-assets.ts` | 354 | yes | `theftDeterrenceBreakdown`, status tool, observation views |
+| `serviceAutomationAsset` | `src/farmbench/engine/automation-assets.ts` | 549 | yes | `service_automation` (`operations.ts:882`) |
+| `sellAutomationAsset` | `src/farmbench/engine/automation-assets.ts` | 602 | yes | `sell_automation` (`operations.ts:831`) |
+| `automationServiceObservation` | `src/farmbench/engine/automation-assets.ts` | 725 | yes | `get_automation_status`, `projectAutomationView`, `automationAssetConditionAlerts` |
+| `automationAssetConditionAlerts` | `src/farmbench/engine/automation-assets.ts` | 844 | yes | `get_automation_status`, `buildObservationTail` alert fan-in |
+| `AUTOMATION_ASSET_EFFECTS` | `src/farmbench/engine/automation-assets.ts` | 786 | yes | `get_automation_status`, `automationRuleAssets` |
+| `runNightAutomations` | `src/farmbench/engine/automation.ts` | 565 | yes | `createSchedulerSystem` (`scheduler/index.ts:2324`) |
+| `applyAutomationEffect` | `src/farmbench/engine/automation-effects.ts` | 999 | yes | `executeAutomationAsset` (`automation.ts:242`) |
+| `powerAvailable` | `src/farmbench/engine/power-system.ts` | 268 | yes | `automationLoadWithinBackup`, `installedSecurityCameras`, `automation.ts` |
+| `generatorUsable` | `src/farmbench/engine/power-system.ts` | 165 | yes | `powerAvailable`, `derivePowerAvailabilityFactor`, `advancePowerNight` |
+| `advancePowerNight` | `src/farmbench/engine/power-system.ts` | 427 | yes | `runNightAutomations` tail |
+| `theftDeterrenceFactor` | `src/farmbench/engine/farm-security.ts` | 563 | yes | `theftNight` (`transfers-night.ts:227`), status views |
+| `theftDeterrenceBreakdown` | `src/farmbench/engine/farm-security.ts` | 503 | yes | `theftDeterrenceFactor`, `securityStatusView` |
+| `theftNight` | `src/farmbench/engine/finance/transfers-night.ts` | 198 | yes | `createFinanceSystem` (`finance-system.ts:171`) |
+| `lowGeneratorReserveAlert` | `src/farmbench/engine/power-system.ts` | 914 | yes | `get_power_status`, `buildObservationTail` |
+| `buildObservation` | `src/farmbench/engine/observe.ts` | 5509 | yes | runner / observation providers |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts` | 150 | yes | purchase, service, maintenance, theft |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | 256 | yes | `runTick` |
+| `assertLeverageState` | `src/farmbench/engine/state/invariants-extra.ts` | 393 | yes | `assertStateInvariants` domain entry |
 
-## Design documents
+## Caller check on the "test-only" suspicion
 
-Read in full: `lat.md/scheduler.md`, `lat.md/land-water.md`,
-`lat.md/finance-night.md`, `lat.md/enterprise-economics.md`,
-`lat.md/scoring.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`,
-`lat.md/community-welfare.md`, `lat.md/tool-plumbing.md`,
-`lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `README.md`.
+Refuted from source:
 
-Searched for the entity's symbols (`security_camera`, automation asset, theft,
-power, NAV, service): the other non-test files directly under `lat.md/`, plus
-`CHANGELOG.md` (historical only). `machinery-labor.md`'s "Automation and energy
-entities" section was read directly. No camera-specific requirement was found
-outside `scheduler.md`, `land-water.md`, `finance-night.md` and `scoring.md`.
+- `automationServiceObservation` is called by `get_automation_status`
+  (`operations.ts:980`) and by `projectAutomationView`
+  (`observe-views.ts:3867`), which `projectInfrastructureView` embeds in
+  `buildObservationTail` (`observe-views.ts:3997`).
+- `automationAssetConditionAlerts` is called by `get_automation_status`
+  (`operations.ts:981`) and by the observation alert fan-in
+  (`observe-views.ts:7643`).
+- `lowGeneratorReserveAlert` is called by `get_power_status`
+  (`operations.ts:1086`) and by `buildObservationTail` (`observe-views.ts:7598`).
 
-## Source files read
+All three have live, provider-visible callers.
 
-Engine: `automation-profiles.ts`, `automation-assets.ts`, `automation.ts`,
-`automation-effects.ts`, `farm-security.ts`, `power-system.ts`,
-`finance/transfers-night.ts`, `finance-system.ts`, `tick.ts`, `events.ts`,
-`scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`,
-`scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`,
-`state/invariants.ts`, `state/invariants-advanced-systems.ts`,
-`state/invariants-extra.ts`, `run-config.ts`, `ids.ts`, `upkeep.ts`.
+## Prompt file aliases
 
-Tools/runner: `tools/registry/operations.ts`, `tools/registry/farm-security.ts`,
-`tools/registry/infrastructure.ts`, `tools/registry.ts`,
-`tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ its JSON),
-`tools/registry/schema-extras.ts`, `runner/tool-validation.ts`,
-`runner/dispatcher.ts`.
+- `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` is the
+  import alias of `automation-assets.ts#buyAutomationAsset`; the symbol is
+  defined in `automation-assets.ts:152` and imported in `operations.ts:20`.
 
-Catalog: `catalog/data/events/events.json`, `catalog/data/run-modes/modes.json`.
+## lat.md documents read
 
-## Verified facts (spot list)
+`scheduler.md`, `land-water.md`, `weather.md`, `community-welfare.md`,
+`enterprise-economics.md`, `scoring.md`, `finance-night.md`,
+`environmental-systems.md`, `tool-catalog.md`, `tool-domains.md`,
+`tool-plumbing.md`, plus root `README.md` and `CHANGELOG.md`.
 
-- `AUTOMATION_ASSET_PROFILES.security_camera` is exactly 400,000¢ / 30,000¢ /
-  0.5 kW / 0.1 h saved / 0 h required / min scale 0 / `security`.
-- `MAX_AUTOMATION_ASSETS = 20`; `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10`.
-- `CAMERA_LOSS_SHARE = 0.25`; factor order camera → controls → patrol →
-  exposure → clamp `[0.05, 1]`.
-- `installedSecurityCameras` requires `conditionPct > 0 && powerAvailable`.
-- Wear is 1 point per executed asset per Night, single caller
-  `automation.ts:258`.
-- The camera effect returns the input state plus one note.
-- Theft triggers every standard year on a seeded day (no probability draw).
-- Theft severity from the catalog is `low` → 2,500¢ base.
-- `automationAssets` is one NAV bucket, condition-scaled, separate from the
-  equipment ledger account.
-- `sell_automation` exists and is condition-priced; no automation collateral
-  path exists.
-- `automationServiceObservation`, `automationAssetConditionAlerts` and
-  `lowGeneratorReserveAlert` have live tool and observation callers.
+## Summary
 
-## Prompt-claim corrections
+- Prompt anchors checked: 30; missing: 0; zero-caller: 0.
+- Test-only suspicion: refuted for all three named helpers.
+- Cited `lat.md` documents present: 13/13.
+- Runtime probe: not run (no operator authorization).
+- Findings recorded: 2 Medium, 7 Low, 0 Critical, 0 High.
 
-| Prompt claim | Correction |
-|---|---|
-| "`useAutomationAsset` is called at `automation.ts:256`" | The symbol exists; the call is at line 258. Line drift only. |
-| "`automationServiceObservation`/`automationAssetConditionAlerts` and `lowGeneratorReserveAlert` appear to have test-only callers" | **Refuted** from source: `operations.ts:917-918, 1017`, `observe-views.ts:2707, 5035, 5080`. |
-| "C-F1 (camera condition never decays) is resolved" | Confirmed for rule-bound, powered cameras; an unbound or unpowered camera still never wears (SC-01). |
-| "a second camera adds nothing to the share" | True (boolean share); additionally a second camera *can* be bought when the two carry different `linkedId`s (SC-05). |
-| "A-F1 (`generatedKwh` schema) resolved" | Confirmed: `get_power_status` declares `generatedKwh` and validates it. |
-| "A-F3 (no resale path) resolved" | Confirmed: `sell_automation` is registered. |
-| "theft night applies deterrence from serviced, powered cameras" | True, but not from *executed* or *bound* cameras (SC-01), and condition does not scale the share (SC-04). |
-
-## Evidence limits
-
-- No runtime behaviour was observed. In particular: the 365-day run, the
-  second season, the theft event on a real seed, the Night execution order,
-  and `assertStateInvariants` on a camera state are reasoned from source, not
-  executed.
-- The theft event's annual firing is derived from the source under the
-  standard difficulty multiplier; a different `shockFrequencyMultiplier` of 0
-  would suppress it.
-- Economic figures are arithmetic over published constants, not a scored run.
-- Prior reports may contain related finding ids; none were used here.
-
-## Reconciliation summary
-
-One camera, day-1 purchase, 365-day horizon, published constants only:
-
-| | Bound rule | Unbound |
-|---|---|---|
-| Capital | 400,000¢ | 400,000¢ |
-| Maintenance + repairs in year 1 | 30,000 + 90,000¢ | 30,000¢ |
-| Condition at day 365 | 35% | 100% |
-| Theft deterrence | ≤ 1,875¢ | ≤ 1,875¢ |
-| Labour capacity (not cash) | 65,700¢ equivalent | 65,700¢ equivalent |
-| Net on cash + deterrence | −118,125¢ | −28,125¢ |
-| Net with capacity valued | −52,425¢ | +37,575¢ (from a mispaid credit, SC-03) |
-
-The capital is recoverable by resale at condition; the recurring economics are
-negative.

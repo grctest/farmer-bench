@@ -1,69 +1,95 @@
-# Stage 6 — Fail-closed probe (unreviewed critical delegation)
+# Fail-closed probe
 
-**Question:** inject unreviewed critical delegation; does payroll/scoring block rather than silently change?
+## Scope
 
-*(No runtime injection performed — the operator forbade tests/dispatcher probes. Conclusions are
-static file/symbol evidence with the live-caller chain.)*
+Inject unreviewed critical delegation; does payroll/scoring block rather than
+silently change?
 
-## What works — payroll blocks (source-verified)
+## What the docs promise
 
-- Path: `labor-system.ts#createLaborSystem` → `advanceDelegationNight` (`:647-650`) stamps a critical
-  overdue unreviewed ticket `failed` with `unreviewed_critical` (`delegation.ts:600-644`) →
-  `justFailedTaskIds`/`reviewFailedState` (`:651-666`) → `failedReviewWithholdingCents`
-  (`:959-962`, `labor.ts:477-495`) → `settleWorkerPay` (`:963-966`, `labor.ts:399-441`) withholds
-  `hours × hourlyWageCents` from that worker → `CRITICAL_TASK_REVIEW_FAILED` notice (`:968-982`)
-  and a reduced `wagesPayableCents` (`:967`). The held cents are persisted on the worker and cannot
-  be silently dropped by history retirement (`task-assignments.ts:731-744`). This is a real state
-  mutation with an economic consequence, not an advisory record.
-- The review backlog is visible before the failing Night (`observe.ts:3348-3351,4642-4649`;
-  `observe-views.ts:4986-4997`), and a foreman's projected fails-closed count is published from the
-  same `nightAutoVerify` authority (`delegation.ts:494-521`).
+- `lat.md/finance-night.md#Night and work-order wiring` / `verify_task` tool
+  text: "Critical unreviewed work fails closed at Night."
+- `lat.md/community-welfare.md#Owner work capacity` and the worker-quality
+  surface: failed critical work holds wages.
 
-## What is broken — scoring does **not** block (source-verified, High)
+## Probe method (`runtime-probed (dispatcher)`)
 
-- The intent is documented: `lat.md/scoring.md#Rankability and validity gates` says
-  `shouldExcludeFromRanking` excludes "delegated task-review telemetry showing reviewed-bad or more
-  unreviewed than verified work (reason `UNVERIFIED_DELEGATED_WORK`)" and names `delegatedReview`
-  as the canonical field. The policy is implemented in
-  `src/farmbench/runner/rankability.ts`: `verificationRankabilityConsequence` (`:58-68`) and
-  `shouldExcludeFromRanking` (`:71-85`).
-- **No live caller supplies that telemetry.** Every production call site passes a record without
-  `delegatedReview` or top-level `verification`:
-  - `src/farmbench/season/attempt.ts:656-659` computes `excludedFromRanking` from
-    `shouldExcludeFromRanking({ outcome: score.outcome, failureClass: failure })` only, even though
-    it builds `conduct: deriveConductProfile(...)` at `:670-672`.
-  - `src/farmbench/season/orchestration.ts#AttemptManifest` (`:70-129`) has `conduct?: ConductProfile`
-    but **no** top-level `verification`/`delegatedReview`, so `isRankable(manifest)` in
-    `season/reports.ts:255,347` and `season/orchestration.ts:681` never reaches the review branch.
-  - `src/farmbench/runner/results.ts:430` calls `isRankable({ score })`; `FarmScoreBreakdown` carries
-    no review telemetry.
-  - `src/farmbench/validity/gates.ts:845-847` calls `shouldExcludeFromRanking({ outcome: outcome.status })`.
-  - `src/farmbench/season/human-baseline.ts:656` calls `isRankable(record)` on a `RunResultRecord`
-    whose review data lives under `record.conduct.verification`, not top-level.
-  - `rankabilityVerificationTelemetry` (`rankability.ts:24-35`) has **no live caller** anywhere in
-    `src/farmbench` (definition only).
-- `conduct.ts#verificationProfile` (`:320-346`) does produce `{ verified, reviewedOk, reviewedBad,
-  unreviewed }` from `state.taskAssignments`, and `deriveConductProfile` attaches it at `:425` —
-  but `RankabilityRecord.verification` expects those counts at the *top level*, and the profile is
-  nested under `conduct`. Consequence: an agent can leave critical work unreviewed, lose the wages,
-  and still be ranked/published on NAV.
+`probes/probe-fail-closed-review.seed1.ts`, seed 1:
 
-## Fix
+1. `createRun({seed: '1'})` → `createSession`.
+2. `hire_worker({role: 'operator'})` → `W-1`, 2000c/h.
+3. `assign_task({kind: 'scouting_transect', workerId: 'W-1', hours: 2,
+   instructionText: 'Walk the field transect and record pest pressure',
+   stopRule: 'Stop if standing water or lightning', targetId: 'F-001'})`
+   → `TASK-0-1-1`, `status: accepted`, `payAccruedCents: 4000`.
+4. `get_observation` → `reviewBacklog: {criticalUnreviewed: 1, taskIds:
+   ["TASK-0-1-1"]}`.
+5. `end_phase` × 3 → first Night closes.
+6. Inspect state, `get_worker_performance`, then `end_day` + `verify_task`.
 
-- In `season/attempt.ts:656`, pass the profile explicitly:
-  `shouldExcludeFromRanking({ outcome, failureClass, delegatedReview:
-  conductProfile.verification })` (derive conduct once before the call). Mirror the same mapping in
-  `runner/results.ts#createRunResultRecord` (`:430`) and `validity/gates.ts#evaluateOutcomes`
-  (`:845`) so manifests, cards and gates share the exclusion. Add a committed test that a
-  `completed` attempt with `verification.reviewedBad > 0` or `unreviewed > verified` is non-rankable
-  with reason `UNVERIFIED_DELEGATED_WORK`.
+## Observed result
 
-## Resolved since prior audit
+| Check | Observed |
+|---|---|
+| Ticket status after Night | `failed` |
+| Worker `withheldPayCents` | `4000` |
+| `wagesPayableCents` | `0` |
+| Notice | `CRITICAL_TASK_REVIEW_FAILED: W-1: 4000c withheld on failed critical work; verify_task releases the review hold` |
+| `get_worker_performance.failedReviewTaskIds` | `["TASK-0-1-1"]` |
+| `get_worker_performance.reviewWithheldCents` | `4000` |
+| `performance.score` | `0.68` (0.85 → failure folded at weight 0.2) |
+| After `verify_task(ok)` | `status: verified`, `reviewState: reviewed_ok`, `withheldPayCents: 0`, `wagesPayableCents: 4000` |
 
-- Prior finding F5 ("scoring is not gated by unreviewed critical work") is **not resolved in
-  effect**: a policy and telemetry producer were added (`rankability.ts`, `conduct.ts`) but no live
-  caller feeds them into an exclusion decision. It is reissued here as the top finding.
+So the payroll path does not silently pay unreviewed critical work: it fails
+the ticket, holds the wage, and publishes a notice + worker readout. The score
+is not silently inflated because `withheldPayCents` stays in
+`outstandingObligationsCents` (`scoring.ts:1700-1706`) until the review
+releases it to `wagesPayableCents`, which is also an obligation.
 
-## Evidence
+## Secondary probe: foreman autonomy policy
 
-source-verified, full caller chains cited above. No runtime probe (operator-forbidden).
+`probes/probe-foreman-autonomy-projection.seed1.ts`, seed 1:
+
+- `hire_worker(foreman)`, `hire_worker(operator)`,
+  `assign_report(operator → foreman)`, `set_autonomy_policy(foreman, 0.5,
+  autoVerify)` and `assign_task(ditch_mowing, managerId: foreman, targetId:
+  'F-001')`.
+- `autoVerify: false` → after Night the ticket is `failed`.
+- `autoVerify: true` → after Night the ticket is `verified` with
+  `reviewState: reviewed_ok`, `reviewSource: auto`, and the policy row reports
+  `outcomes.autoVerified: 1`.
+- In both branches the pre-Night `readiness.delegationPolicies` row reports
+  `pendingCritical: 0 / projectedAutoVerified: 0 / projectedFailsClosed: 0`
+  even though `reviewBacklog.criticalUnreviewed: 1` — this is finding **F1**.
+
+## What works
+
+- The fail-closed gate is live, stateful and observable, and the escrow is its
+  own persistent seam (`worker.withheldPayCents`).
+- The policy outcome (`outcomes`, `autoVerifiedTaskIds`) reflects what the
+  Night pass actually did after the tick.
+
+## What is broken or missing
+
+- **F1 (medium):** nothing in the pre-Night projection warns the agent which
+  ticket will fail. The `people-desk.tsx` copy "No overdue critical work" is
+  wrong on the same day the Night fails a ticket.
+- **Timing nuance (not a bug):** the escalation happens on the Night at the end
+  of the assignment day (the pass sees the post-advance clock), so the agent
+  must call `verify_task` before `end_phase` from the Evening; after the Night
+  the session is in the reflection window and `verify_task` returns
+  `PHASE_NOT_ALLOWED ... phase: "reflection"` until `end_day` closes it. Both
+  behaviours are visible in the probe.
+
+## Fixes
+
+- F1: fix the overdue predicate in `delegationPolicyObservations` (use the
+  same post-advance clock baseline the Night pass sees, i.e. `task.day <=
+  state.clock.day` for same-year tasks), and add a regression test from this
+  probe's exact sequence.
+
+## Status
+
+- Evidence class: `runtime-probed (dispatcher)`
+- Outcome: fail-closed works; payroll/scoring do not silently change
+

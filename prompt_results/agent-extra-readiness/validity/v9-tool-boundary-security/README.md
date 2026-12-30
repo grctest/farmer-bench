@@ -1,60 +1,51 @@
 # V9 tool-boundary security audit
 
-Prompt: `prompts/extra-prompts/validity/13-v9-tool-boundary-security-farmer.md`
-Repo: `/workspace/farmer-bench` · Audited: 2026-12-17 · Mode: read-only static audit
+Audit of `prompts/extra-prompts/validity/13-v9-tool-boundary-security-farmer.md` against the current tree on 2026-12-30, with the fixed seed `1` and the public tool surface plus `scripts/validity-gates.ts`.
 
-## Verdict in one paragraph
+## Verdict
 
-V9 is wired into the gate set and fails closed when its evidence or verifier is
-*mising*, but on every live release path its two supposed measurements are
-vacuous: the declared-vs-exposed tool comparison feeds the same list through two
-projections of the same registry, and the secret-exposure scan is called with an
-empty secret list and an empty payload list. A stub `SecurityGateEvidence`
-record `{ declaredToolsOnly: true, forbiddenCapabilities: [], exposedSecrets: [] }`
-therefore passes V9 even when a real credential sits in a public payload, as
-long as that credential was not separately passed on the command line. Seed
-disclosure is worse: it lives only in the conditional V12, which no release step
-produces, and the helpers that could prove it have no production caller. The
-V9 gate is real in shape and cosmetic in practice.
+**Not ready — V9 exists and fails closed on its inputs, but the evidence it is fed is vacuous on every live release path.**
 
-## Deliverables
+- The V9 gate (`src/farmbench/validity/gates.ts#evaluateSecurity`) itself is correct: it fails closed on a forbidden capability, an exposed secret, a false `declaredToolsOnly`, a missing verifier or a disagreeing verifier (`probe-07`).
+- The **secret scan never runs on real secret values**. `secretExposureScan` only scans what the caller passes; every release path leaves `secrets: []`, and `scripts/release.ts` never passes `--secret`. A stub V9 record plus a public payload containing a real credential **still passes V9** (`probe-04`, `probe-05`, `probe-08`, `cli-stub-v9-*`).
+- The **tool-boundary measurement is tautological**. Declared tools (`providerVisibleTools()`) and exposed tools (`exportToolSchemas()`) are two projections of the same registry call, so `declaredToolsOnly` is always `true` and an undeclared tool cannot be detected except in synthetic unit tests (`probe-02`, `probe-03`).
+- **Seed disclosure is dead on the release path**. `assertSeedDisclosure`, `promptParityGate` and `buildSeedDisclosure` have no caller outside `evaluateDisclosureGate` (V12); no path emits V12 evidence, and even a hand-written V12 section fails because no production verifier sets `verifyProfileParity` while `evaluateDisclosure` defaults `requireProfileParity = true` (`probe-06`).
+- The **end-to-end release never publishes**: `publishable` requires V12 (strict profile) and V13, and V13's executed coverage is false because the engine exploit probe `engine_financed_purchase` errors (`DUPLICATE_EQUIPMENT`); the performance suite also fails its provisional tick budget on this host. `--self-check` and `--collect` both exit 1 with `releasePublishable: false` while V9 reads `pass: true`.
 
-| Doc | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation: docs, persona, what V9 must prove |
-| [02-declared-surface.md](02-declared-surface.md) | Declared surface: `providerVisibleTools()` and `exportToolSchemas()` |
-| [03-boundary-measurement.md](03-boundary-measurement.md) | Boundary measurement: `measureToolBoundary` and its live callers |
-| [04-secret-scan.md](04-secret-scan.md) | Secret scan: `secretExposureScan` and release wiring |
-| [05-v9-record.md](05-v9-record.md) | V9 record: `capabilityEnforcementReport` |
-| [06-seed-disclosure.md](06-seed-disclosure.md) | Seed disclosure: `assertSeedDisclosure`, `promptParityGate`, V12 |
-| [07-gate-evaluation.md](07-gate-evaluation.md) | Gate evaluation: `ValidityGateId` and `evaluateSecurity` |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Evidence and settlement: self-check, collect, publish, release |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+## Evidence summary
 
-## Findings at a glance
+| Check | Result | Evidence class |
+|---|---|---|
+| `providerVisibleTools()` vs `exportToolSchemas()` | 534 vs 534, identical by construction | `runtime-probed` |
+| `measureToolBoundary` on synthetic undeclared tool | detects `shell_exec`, fails | `runtime-probed` |
+| `measureToolBoundary` on live lists | tautologically `true` | `runtime-probed` |
+| `secretExposureScan` with a real value | finds `secret[0]:sha256:b26214f3fd98` | `runtime-probed` |
+| `capabilityEnforcementReport({declaredToolsOnly:true})` with a leaked payload, default secrets | `pass: true` | `runtime-probed` |
+| `validityReleaseReport` V9 stub + production verifiers | `pass: true` | `runtime-probed` |
+| `farmbench validity --evidence stub.json --public-payload <leak>` | V9 `pass: true` | `runtime-probed` |
+| same + `--secret <value>` | V9 `pass: false` | `runtime-probed` |
+| `validity:gates --self-check` | exit 1, V9 `pass: true`, `releasePublishable: false` | `runtime-probed` |
+| `validity:gates --collect` | exit 1, V9 `pass: true`, `publishable: false`, missing V1–V5, V8, V13 | `runtime-probed` |
+| V12 with a disclosure section | `pass: false` (`profileParity=verifier missing`) | `runtime-probed` |
+| `assertSeedDisclosure` / `promptParityGate` callers | only `evaluateDisclosureGate` (V12); no producer | `source-verified` |
+| `assertFairnessSettings` / `assertCapabilitiesDenied` | zero callers anywhere | `source-verified` |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 5 |
-| Medium | 7 |
-| Low | 5 |
+## Report contents
 
-Ids: H-1…H-5, M-1…M-7, L-1…L-5 (see findings-and-fixes.md).
+- [01-orientation.md](01-orientation.md) — what the docs promise and what the agent can observe about V9
+- [02-declared-surface.md](02-declared-surface.md) — the declared and exposed tool lists
+- [03-boundary-measurement.md](03-boundary-measurement.md) — `measureToolBoundary` and its live callers
+- [04-secret-scan.md](04-secret-scan.md) — `secretExposureScan` and the empty-secret default
+- [05-v9-record.md](05-v9-record.md) — `capabilityEnforcementReport` measured inputs vs bare boolean
+- [06-seed-disclosure.md](06-seed-disclosure.md) — `assertSeedDisclosure` / `promptParityGate` / V12
+- [07-gate-evaluation.md](07-gate-evaluation.md) — V9 fail-closed behaviour
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — stub V9, real leak, release decision
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchor table and probe inventory
+- `probes/` — fixed-seed probe scripts and captured outputs
 
-## Method and limits
+## Method
 
-- Per operator constraints, no tests, benchmark suites or season simulations
-  were run. Every finding is a file/symbol-level claim with a traced live-caller
-  chain, as the prompt permits in place of a fixed-seed probe.
-- The reading scope followed the prompt: every non-test `lat.md` doc plus the
-  root `README.md`. No `plans/`, `deferred/`, `lat.md/tests/**` or
-  `lat.md/.cache/**` content was used.
-- The commands the prompt would have run were not executed:
-  `bun run validity:gates -- --self-check`,
-  `bun run validity:gates -- --collect`,
-  and the stub-secret probe. Their static equivalents are traced in
-  [08-evidence-and-settlement.md](08-evidence-and-settlement.md).
-- The 365-day season lens is covered where it matters: V9 is a static release
-  property with no season-length execution, and the farmer agent has no tool
-  that exposes it (see 01-orientation.md and 07-gate-evaluation.md).
+- Read the non-test `lat.md` docs and `README.md` first, then traced every named helper to its live callers in `src/` and `scripts/`.
+- Ran the fixed-seed (`--seed 1`) dispatcher and validity scripts: `probes/probe-01…08` plus `validity-gates-selfcheck` and `validity-gates-collect` (each ~18–20 minutes, dominated by the 20,000-example nightly sweep).
+- Every finding cites either a file/symbol plus its caller chain, or a probe file under `probes/` with the observed result.

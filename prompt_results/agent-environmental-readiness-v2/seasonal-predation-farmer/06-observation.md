@@ -1,81 +1,42 @@
-# Stage 6 - Observation
+# 06 — Observation
 
-Do risk bands, introductions and hygiene alerts surface before losses land?
+Stage 6: do risk bands, introductions and hygiene alerts surface before losses land?
 
-## What works (source-verified)
+## What exists and works
 
-- Each herd record in the observation carries the engine predation band, the
-  measured avoided-risk percentage, recovery step codes, days to the selected
-  predator's peak and the lifetime event count
-  (`src/farmbench/engine/observe-views.ts` at ~4288-4298;
-  `src/farmbench/engine/observe.ts#HerdObservation` at ~1442-1446).
-- `manage_predation action=risk` publishes the full engine view per registered
-  herd, and `action=status` publishes the seam record and the predation alerts
-  (`src/farmbench/tools/registry/predation.ts` at ~122-164).
-- Predation alerts cover low bedding, high pest count, overdue hygiene,
-  uncollected carcasses with a remaining deadline, and the last three kill or
-  injury events (`src/farmbench/engine/predation.ts` at ~1075-1177). They reach
-  the observation tail (`src/farmbench/engine/observe-views.ts` at ~5066).
-- The dead-stock alert carries the hours remaining and an enabling tool, and the
-  Night overdue gate emits one idempotent `DEAD_STOCK_OVERDUE` notice per herd
-  per day with `manage_predation`
-  (`src/farmbench/engine/predation.ts` at ~1009-1049, ~1138-1154).
-- The `predation:risk` alert fires on range housing after recorded events with
-  `move_herd` as the enabling tool
-  (`src/farmbench/engine/observe-alerts.ts` at ~1824-1835).
-- Pasture condition on the risk card is copied verbatim from the environment
-  read rather than recomputed (`src/farmbench/engine/predation.ts` at ~665-690;
-  `lat.md/environmental-systems.md`).
+- **Herd block fields (registered herds).** `get_observation` publishes `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and `historicalEvents` on each herd (`src/farmbench/engine/observe-views.ts`, lines ~6546–6555). `get_herd_status` publishes only `predationRiskBand`.
+- **Risk tool.** `manage_predation action=risk` returns the full `PredationRiskView`: predator, nightly percent, band, peak day, days to peak, controls with efficacy, guardian walk efficacy, uncollected carcasses, before/after protection effect, pasture reserve and the recovery step list.
+- **Recovery path.** `predationRecoveryPath` lists disposal, protection, guardian, clean-barn, treat-injuries, restock (paid, `freeRestock: false`) and review-risk steps.
+- **Alerts before loss.** `predationAlerts` (`src/farmbench/engine/predation.ts`) emits bedding-low (<60), pest-high (>=5), hygiene-overdue (>14 days after a round), dead-stock countdown, and kill/injury alerts with `requires` hints; the alerts merge into `buildObservation` (`observe-views.ts`, line ~7629).
+- **Event warnings.** `stagedEventNotices` gives `EVENT_WATCH`/`EVENT_WARNING` 7 days (or 25% of duration) of lead time for catalog events including `fox_raid` and `wildlife` (`src/farmbench/engine/events.ts`).
+- **Unexpected but real:** hygiene also surfaces indirectly through the mastitis pressure path (see 04-housing-hygiene).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **Two different bands under the same name (Medium, `PF-4`, prior M1).**
-  `get_herd_status` derives `predationRiskBand` from lifetime event count
-  (`src/farmbench/tools/registry/foundation.ts` at ~688-693), while the
-  observation derives it from `predationRisk`. A guarded herd with three old
-  events reads `high` forever in one tool and `low` in the prompt; a clean herd
-  at peak reads `low` in one and `high` in the other. The `predation:risk`
-  alert uses the event count too.
-- **No realized-loss field (Medium, `PF-3`, prior H1).** The observation has no
-  predation-loss cents, kill/injury head or cause. An agent cannot sum losses by
-  cause or test whether a guard paid from structured reads
-  (`src/farmbench/engine/observe.ts` at ~1402-1446).
-- **Kill alerts repeat forever (part of `PF-2`).** `predationAlerts` takes the
-  last three events with no age filter (`src/farmbench/engine/predation.ts` at
-  ~1155-1174). After the event cap is reached, a year-old kill keeps raising a
-  high-severity alert every round.
-- **No seasonal-band alert.** Nothing names an approaching peak or a band
-  crossing; the only risk alert is history-based
-  (`src/farmbench/engine/observe-alerts.ts` at ~1824-1835). The agent must read
-  `daysToPeak` itself, and it is negative after the peak.
-- **`daysToPeak` does not wrap (Low, `PF-13`, prior L1).** It is
-  `peakDay - clock.day` (`src/farmbench/engine/predation.ts` at ~677-678) and
-  is published directly (`src/farmbench/engine/observe-views.ts` at ~4295).
-  Only the current worst predator is shown, and `nightlyRiskPct` is absent from
-  herd detail.
-- **Notice hints are missing (Low, `PF-15`).** The `PREDATION_EVENT` notice
-  (`src/farmbench/engine/predation.ts` at ~996-1007) and the `FOX_RAID` notice
-  (`src/farmbench/engine/livestock-tick-helpers.ts` at ~52-62) are not in
-  `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts` at ~4406+), so
-  they reach the agent without an enabling tool. Kill/injury alerts carry
-  `requires` but not `enablingTool` (`src/farmbench/engine/predation.ts` at
-  ~1155-1174).
-- **Hygiene age breaks at the year boundary (Low, `PF-12`).** `lastHygieneDay`
-  has no year, so the 14-day overdue alert can be silent for most of the next
-  year (`src/farmbench/engine/predation.ts` at ~813, ~1126-1137).
+1. **Two contradictory predation risk bands.** (Medium)
+   - `get_observation` and `manage_predation action=risk` use the probability band (`predationRiskView` → `predationRiskBand`).
+   - `get_herd_status` uses a *history-count* band (`events.length >= 3` → high, `>=1` → medium, else low) on the same field name (`src/farmbench/tools/registry/foundation.ts` ~723–729).
+   - Probe P10 (day 177, seed 1): observation `'high'`, risk tool `'high'` (2.5%), `get_herd_status` `'low'`. Any planning agent that reads `get_herd_status` will under-react at peak season and over-react after stale events.
+   - **Fix:** one band authority. Have `get_herd_status` call the same `predationRiskBand(predationRisk(...))` helper; keep `historicalEvents` separately.
 
-## Fix
+2. **The read-time risk band is not the Night draw's band.** Probe P6: 76/365 days disagree because `predationRisk` folds `clock.phase` and the caller's `clock.day` into the draw coordinate while the Night pass runs on the next morning's clock (see 02-seasonal-risk and 05-nightly-losses). The agent can be told `'medium'` while the night settles at `'low'` (e.g. day 60 read `fox 1.17% medium` vs night `feral_dog 0.9% low`).
+   - **Fix:** freeze the seasonal draw coordinate to a single night/day and expose the same value the settlement uses.
 
-Delete the event-count band and have `get_herd_status` and the range alert read
-`predationRiskView`. Publish a structured `predationLoss` block (cause, kill and
-injury head, cents, year/day) sourced from settlement. Prune or age-gate event
-alerts. Add a band-crossing alert that names `manage_predation`. Wrap
-`daysToPeak` and publish `nightlyRiskPct`/`peakDay`. Map `PREDATION_EVENT` and
-`FOX_RAID` to an enabling tool and set `enablingTool` on the remaining alerts.
-Stamp hygiene on an absolute day.
+3. **Realized predation loss is not attributed in observation.** `predationLossCents` and `realizedLossCents` are persisted on `HerdState` (`livestock-tick.ts` ~1804) but never published by `buildObservation` or `get_herd_status`. The only attribution is the `HERD_ATTRITION` notice string; there is no per-herd field or event-aggregated money figure. `observe-alerts.ts` maps `HERD_ATTRITION` to `manage_livestock` (line ~5698) instead of `manage_predation`.
+   - **Fix:** add `predationLossCents`, `realizedLossCents`, `lastKillDay` and a rolling loss window to the herd observation and status payload; map the notice to the correct enabling tool.
 
-## Verdict
+4. **The seasonal risk band is not an alert.** `predationAlerts` never looks at `riskBand`. An agent that only reads alerts (the normal pattern) sees no medium/high risk warning until a kill lands or bedding falls below 60 (~20 nights). The observation field is only present after `manage_predation action=register`.
+   - **Fix:** emit a low/medium alert from `predationAlerts` when `predationRiskBand(...) !== 'low'`, including `predatorId`, `nightlyRiskPct`, `daysToPeak` and `enablingTool: 'manage_predation action=risk'`.
 
-**Better than the previous audit (band, protection and recovery are exposed),
-but still under-observable at the exact point that matters: realized loss and
-one consistent risk number.**
+5. **Event warnings point at a read-only tool and the historic event alert never expires.**
+   - `EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM.livestock = 'get_herd_status'` (`events.ts` ~line 108), so a `fox_raid` warning tells the agent to call a status reader. Actionable hints should be `move_herd` / `manage_predation` / `manage_livestock action=microclimate predatorProofed:true`.
+   - `predationAlerts` scans `current.events.slice(-3)`; a kill from day 10 keeps emitting `predation:kill:<id>` forever.
+   - **Fix:** per-event enabling hints, and window alerts by event age.
+
+6. **The introduction multiplier is invisible.** The agent cannot see what its hygiene is doing to disease introduction; only the raw bedding/pest counters are published.
+   - **Fix:** add `introductionMultiplier` and `diseaseAnnualRiskPct` to the observation herd block as advisory fields.
+
+## Evidence
+
+- `source-verified`: `observe.ts` herd fields, `observe-views.ts` `projectHerdBlocks` and `predationAlerts` merge, `foundation.ts` `predationRiskBand`, `predation.ts#predationAlerts`, `events.ts#stagedEventNotices`.
+- `runtime-probed`: P1 (fields absent before registration), P4 (pre-loss bedding/pest alerts, clearing after hygiene), P6 (band mismatch), P10 (contradictory bands).

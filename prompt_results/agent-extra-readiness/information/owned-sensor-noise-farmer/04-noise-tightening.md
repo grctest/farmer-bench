@@ -1,26 +1,43 @@
-# Stage 4 — Noise tightening
+# 04 — Noise tightening
 
-**Question:** does `sensorNoiseMultiplier` actually drop once the sensor is owned, on live reads?
+Question: does `sensorNoiseMultiplier` actually drop once the sensor is owned?
 
-## What works (source-verified)
+## Contract
 
-- `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (lines 202–220) multiplies active, kind-matched, field-matched catalog multipliers, de-duplicates by `sensorId:fieldId`, and clamps to `[0.15, 1]`. With no active device it returns 1; with a single owned farm weather station (0.5) it returns 0.5. `activeSensors` uses inclusive `infoNotExpired`, so an expired device stops tightening.
-- It has live callers, not just a published helper:
-  - `scout_field_visit` in `src/farmbench/tools/registry/info-economy.ts` lines 679–697 passes focus-derived kinds and reports `sensorMultiplier` in the result.
-  - `run_strip_trial` in the same file lines 980–991 folds it into trial noise.
-  - `weatherSensorMultiplier` and `marketSensorMultiplier` (info-sensors.ts lines 252–265) are thin wrappers with live callers in `src/farmbench/tools/registry/observe.ts#get_weather_forecast` (line 540), `src/farmbench/tools/registry/info-advice.ts` (lines 545–550, 774), and `src/farmbench/engine/imagery.ts` line 171.
-  - `scoutingSensorMultiplier` (info-sensors.ts lines 237–249) is used by `src/farmbench/tools/registry/field-work.ts` line 848 for pest scouting noise.
-- **Irrigation uses a parallel but coherent multiplier.** `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (lines 189–236) reads `state.sensors`, takes `publishedSensorNoiseMultiplier(sensor.sensorId)` from the same `SENSOR_CATALOG`, factors in drift/accuracy, and clamps to `[0.15, 1]`. Because `buy_sensor` writes the mirror (`toSensorState` maps `sensorId` unchanged), a fresh probe yields the catalog multiplier exactly (`accuracy = 1 - baselineNoise` makes `accuracyFactor = 1`). Its live caller is `sensorIrrigationAdvice` (line 245), itself called by `src/farmbench/tools/registry/crop-animal-expansion.ts#schedule_irrigation` line 312.
-- Drift widens the multiplier over time (`SENSOR_DRIFT_ACCRUAL_PER_DAY = 0.02`, `advanceSensorDriftNight`, live on Night via `machinery-system.ts:682`), and the priced `recalibrate_sensor` tool restores it. So the multiplier is dynamic, not a one-time flag.
+`lat.md/information-programs.md#Sensors and subscriptions` (`lat.md/information-programs.md:25-27`): `sensorNoiseMultiplier` multiplies active hardware multipliers and clamps the product to a `0.15` floor. `lat.md/land-water.md:106` says the sensor irrigation reading error shrinks when an active soil probe is installed.
 
-## What is broken or missing
+## Live caller chain (`source-verified`)
 
-- **F5 (Low, second part): inconsistent focus→kind mapping.** `scout_field_visit` inlines its own kind list (`info-economy.ts` lines 680–685): moisture uses `['weather_station', 'soil_probe']`, omitting `field_sensor`. The published helper `src/farmbench/engine/info-sensors.ts#sensorKindsForFocus('moisture')` (lines 222–234) returns `['weather_station', 'soil_probe', 'field_sensor']`, and that helper is live through `scoutingSensorMultiplier` in `field-work.ts:848`. A rain gauge therefore tightens the agronomy pest/moisture scouting helper but not an explicit moisture scouting visit, despite its catalog description ("Field rainfall and canopy-wetness observations with a modest noise reduction").
+- `sensorNoiseMultiplier` (`src/farmbench/engine/info-sensors.ts:203`) filters `activeSensors` (`:174`) by kind and field scope, multiplies per-sensor `noiseMultiplier`, clamps to `[0.15, 1]`.
+- Convenience wrappers: `scoutingSensorMultiplier` (`:237`), `weatherSensorMultiplier` (`:252`), `marketSensorMultiplier` (`:260`).
+- Live callers:
+  - `get_advice` — `src/farmbench/tools/registry/info-advice.ts:579` (weather) and `:581` (price), folded into `fidelityMultiplier` at `:590-602`.
+  - `get_weather_forecast` — `src/farmbench/tools/registry/observe.ts:611-616`.
+  - `scout_field_visit` — `src/farmbench/tools/registry/info-economy.ts:760-771`.
+  - `run_strip_trial` — `src/farmbench/tools/registry/info-economy.ts:1063-1072`.
+  - `scout_field` — `src/farmbench/tools/registry/field-work.ts:857-864`.
+  - `get_observation` `info.sensorCoverage` — `src/farmbench/engine/observe.ts:5682-5686`.
+  - imagery — `src/farmbench/engine/imagery.ts:171`.
+- Irrigation uses a parallel authority: `moistureNoiseMultiplier` (`src/farmbench/engine/sensor-irrigation.ts:232`) reads `publishedSensorNoiseMultiplier` (`src/farmbench/engine/info-sensors.ts:101`) against `state.sensors`, including drift and accuracy (`:246-262`); `sensorIrrigationAdvice` (`:265`) calls it at `:271`.
+- Drift path: `advanceSensorDriftNight` (`src/farmbench/engine/sensor-irrigation.ts:106`) is called by `src/farmbench/engine/machinery-system.ts:734` each night; `recalibrate_sensor` is routed in `src/farmbench/tools/registry/machinery-repair.ts:681`.
 
-## How to fix
+## Fixed-seed runtime evidence (`--seed 1`)
 
-Replace the inline focus switch in `info-economy.ts#scout_field_visit` (lines 680–685) with `sensorKindsForFocus(focus)` from `info-sensors.ts`, so all readers share one focus→kind authority. If the omission was deliberate (rain gauge does not measure root-zone moisture), document that distinction on `SensorDefinition.description` and on `sensorKindsForFocus` and remove the contradiction.
+`probes/probe-sensor-ab.seed1.out` → `noise`:
 
-## Doc cross-reference
+| Check | Before | After probe purchase |
+|---|---|---|
+| `sensorNoiseMultiplier(info.sensors, ['soil_probe'], 'F-001')` | `1` | `0.62` |
+| `moistureNoiseMultiplier(state.sensors, 'F-001')` | `1` | `0.62` |
+| `sensorIrrigationAdvice(...).noiseMultiplier` | `1` | `0.62` |
+| `sensorIrrigationAdvice(...).confidencePct` | `0` | `38` |
 
-`lat.md/information-programs.md#Sensors and subscriptions` promises "Noise on scouting, weather and market signals shrinks with sensors and subscriptions" and a 0.15 stacking floor; both hold in `sensorNoiseMultiplier`. `lat.md/land-water.md#Farm utilities` promises advice error shrinks with an installed probe; `moistureNoiseMultiplier` implements it with the same catalog authority.
+The weather-station path is separately evidenced in [06-forecast-confidence.md](06-forecast-confidence.md) (`0.5` multiplier; `get_weather_forecast` band halved). The market terminal path is evidenced in [05-advice-fidelity.md](05-advice-fidelity.md) (`0.7` multiplier; price error band `170.5 → 123.5`).
+
+## Gaps
+
+- Observation listings (`get_observation`, `get_sensors`, `get_info_network`) publish the catalog `noiseMultiplier` but not the live `drift`/`accuracy` of `state.sensors`. A `SENSOR_DRIFT_DUE` notice does name the drifted sensor id and `recalibrate_sensor`, but the list itself cannot show how far a sensor has degraded (F-07). Evidence: `source-verified` (`src/farmbench/engine/observe.ts:5690-5698`, `src/farmbench/tools/registry/info-economy.ts:443-448`) and `runtime-probed` (`persistence.firstStillOwned` has no drift field).
+
+## Verdict
+
+**Works.** Both the general observation multiplier and the irrigation-specific moisture multiplier drop on live reads after purchase, and every documented wrapper has a live caller.

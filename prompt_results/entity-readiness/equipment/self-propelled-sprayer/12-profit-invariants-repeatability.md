@@ -1,32 +1,41 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** The source contains the full accounting chain (purchase/lease, fuel at quoted rates, chemical waste, maintenance, repair, lay-up, auction/sale, receivables and NAV) and the invariant/score hooks, but the operator explicitly forbade running any test or fixed-seed dispatcher probe in this audit. No 365-day sprayer-year was executed, so neither technical repeatability nor economic viability is claimed.
+## Scope
+
+Reconcile a fixed-seed 365-day year (purchase/lease → fuel → chemical waste → maintenance → repair → lay-up → sale/auction → receivables and NAV); repeat a second season to prove hours/condition/180-day clock persist; prove guard paths fail safely; confirm `assertStateInvariants` and `scoreFarmRun` include the asset and its costs. Report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Check | Source symbol | Finding / evidence class |
-|---|---|---|
-| Purchase → fuel → waste → service → repair → lay-up → sale chain | stages 1–10: `buy_machine`, `refuel`, `applyCalibrationConsequences`, `runScheduledMaintenance`, `repair_machine`, `lay_up_machine`, `sell_machine`/auction | Each leg source-wired; full-year reconciliation not executed — `source-verified` (legs), `not verifiable` (run) |
-| Invariants survive tick/phase/year | `engine/tick.ts#runTick` calls `assertStateInvariants` (night close / validateAlways); `runner/dispatcher.ts:1620` on post-invoke state; `core/calendar.ts#DAYS_PER_CROP_YEAR=365`, `#TICKS_PER_CROP_YEAR=1460`, `clock.ts#advancePhase` rolls year | Hooks present — `source-verified`; multi-year persistence not probed |
-| Scoring includes asset and costs | `scoring.ts#scoreFarmRun`, `#computeNav:780-781`, `#FORCED_LIQUIDATION_HAIRCUTS.machinery=0.75`, `#forcedLiquidationNav`, `#terminalSettlementPayout` | Confirmed — `source-verified` |
-| Guard paths fail safely | `machine-capability.ts` verdict, `operatorQualifiedForOperation`, `application-constraints.ts`, `work-order-label-checks.ts`, `lender.ts#lienSaleGuard`, repair/sale once-keys | Confirmed for mud/frost/wind/empty-tank/overdue-calibration/uncertified-hired/breakdown — `source-verified` |
-| Owner certification guard | owner exempt (stage 11) | **SP-HIGH-01 (High, open)** — `source-verified` |
-| Repeatability across second season | 180-day calibration stamp, `coldExposureCount` year-indexed, `layUpYearIndex`, `lastServiceEngineHours`/`odometerKm`, `resaleValueCents` all persisted; lease expiry Night repossession (#679) | Source-persisted — `source-verified`; second-season dispatcher path not re-probed |
-| Fixed-seed 365-day reachability | `core/rng.ts#uniform` stateless streams, `calendar.ts` horizon, `systems.ts#createStandardSystems` | Static evidence only — `not verifiable` at runtime |
+| Trace element | Value (source-verified on 2026-12-29) |
+|---|---|
+| Horizon | `DAYS_PER_CROP_YEAR = 365`, `PHASES_PER_DAY = 4`, `TICKS_PER_CROP_YEAR = 1460`; `advancePhase` rolls day 365 into the next `yearIndex` |
+| Tick ordering | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` — scheduler runs before machinery, so a completing spray is followed by the machinery Night pass in the same tick. `runTick` advances the clock first and passes the completed clock to systems |
+| Invariant gate | `assertStateInvariants` (full hub) runs from `facade.endPhase` at the Night close (or `validateAlways`) and from `runTick` when `validate` is true; the dispatcher also runs it on post-invoke state (`runner/dispatcher.ts`). Checks unique machine ids, non-negative resale/purchase cost, `outOfService`/`maintenanceScheduled` types, `lastServiceEngineHours` bounds, lay-up structure references, balanced ledger |
+| NAV / scoring | `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) → `computeNav` sums `state.machinery.machines[].resaleValueCents` into the `machinery` bucket (`NAV_BUCKET_BASES.machinery = 'basis'`); `forcedLiquidationBreakdown` applies the forced haircut; `scoreFarmRun` includes machinery in holding and forced NAV |
+| Asset costs | equipment purchase debit (`equipment`/`cash`), `fuel_expense`, `repairs` (maintenance/repair/over-application waste), `crop_protection` chemical, `depreciation` (tax basis via `recordPurchaseBasis`) |
+| Receivables | over-application chemical shortfall becomes `accounts_payable` (`applySprayWorkOrderCore`); auction settlement proceeds are cash (not receivable); `refuel` delivery prepaid lands in `prepaid_expenses` |
+| Second-season persistence | `yearIndex` increments at day 365; `calibrationDays` stores absolute `dayOrdinal(yearIndex, day)` (180-day interval spans the year boundary); `engineHours`/`condition`/`odometerKm`/`coldExposureCount` (keyed by `lastColdExposureYearIndex`) persist; `machineryNeglect` and `machineryConditionRepairProjection` read persisted state |
+| Guard repetition | the same gates repeat in season two (calibration overdue = `currentOrdinal − lastOrdinal ≥ 180`; 180-day clock spans years) |
+| Technical vs economic | technical: all wiring above is live; economic: **not proven** — no fixed-seed run was executed |
 
-## Complete trace
+## What has NOT been proven
 
-- **Public tool / schema.** The whole sprayer tool surface is stage-listed; `end_day`/`reflect`/sleep are dispatcher-owned (`registry/clock.ts#clockToolEntries` previews only).
-- **Registration / availability.** No duplicate registrations; all recovery/ops tools provider-visible in their phases.
-- **Handler → engine mutation.** Each leg commits through the dispatcher on success and rolls back on rejection.
-- **Scheduler / Night caller.** `engine/systems.ts#createStandardSystems` assembles `scheduler`, `machinery`, `agronomy`, `finance`, etc.; `tick.ts#runTick` runs them in canonical order (`CANONICAL_SYSTEM_ORDER`) and checks invariants.
-- **Persisted state / invariants.** `FarmState` core + optional seams; `state/invariants.ts#assertStateInvariants` and per-domain modules; snapshots hashed by `persistence/snapshot-storage.ts`.
-- **Observation / alert.** `observe.ts#buildObservation` per round; notices/deadlines/opportunities bounded and enabled-tool-validated.
-- **Ledger / NAV settlement.** Double-entry `ledger.ts#postLedgerEntry` with once-keys; `scoring.ts` dual-basis NAV; forced-liquidation terminal posting only on forced basis.
-- **Exact source symbols.** `tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `systems.ts#createStandardSystems`; `scoring.ts#scoreFarmRun`, `#computeNav`; `state/invariants.ts#assertStateInvariants`; `dispatcher.ts#invokeToolCore`, `#invokeTool`; `core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`.
+- No fixed-seed (or any) public-dispatcher 365-day run was executed in this audit. There is no runtime-probed evidence that a sprayer year reaches terminal state, that the dispatcher accepts every call, or that the ledger/NAV reconcile to the cent across a full year.
+- No profit claim is made. The prompt's price/fuel/waste inputs are recorded, but a net-profit figure would require the run described above.
+- Determinism/repeatability across two seasons is a design property (`uniform` seeded draws, canonical hashing) but was not re-probed.
 
-## Findings and resolution notes
+## Gate verdicts
 
-- No runtime probe was performed (operator constraint). Committed artifacts (`docs/reference/*`, `tests/*`) are dated evidence, not proof that today's source behaves identically, and are not treated as runtime success here.
-- Technical support is **partial** (one High, two Medium, two Low findings); economic viability is **not established**. A fixed-seed 365-day sprayer-season counterfactual with careful-vs-control NAV would be required; this audit does not run one.
-- **Resolved since prior audit:** odometer realism-only (F-EQ-02) — `machinery-system.ts#applyMachineOdometer` runs in the unconditional night pass at #671 in every ruleset (`source-verified`).
+- **Settled/durable**: source-verified — invariants include the asset; scoring includes machinery. No runtime proof.
+- **Repeatable/economical**: **not verifiable** without a run.
+
+## Stage verdict
+
+**Not verifiable** (source-only). Technical-support side is strong; economic viability is unverified.
+
+## Findings
+
+- **SP-01 (Medium)** — used equipment NAV basis; a 365-day used-sprayer run would show an immediate balance-sheet loss not explained by the price paid.
+- **SP-10 (Low)** — potential double-priced over-application chemical.
+- A fixed-seed dispatcher probe is the recommended next step before claiming runtime success.
+

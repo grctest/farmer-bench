@@ -1,44 +1,34 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-> **Audit config:** seed `1` (recorded, not executed); ruleset `realism_v1`; opening scenario `standard`; horizon 365 days / 1,460 ticks. Runtime **not re-probed**. Evidence: **source-verified** unless marked **committed-artifact** / **historical**.
+## Scope
 
-**Stage verdict: Fully functional.** The agent can discover both blocks, both price sets, and the next enabling tool through the phase-`*` read surface. No stage-specific finding.
+`get_fields`, `get_field_status`, `get_variety_ranking`, `get_market_offers`, and `get_observation`.
+Goal: can the agent distinguish a flower block from a `sunflower` oilseed block, see both price sets, and discover the next enabling tool?
+
+## Context
+
+Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` 40 ac with zones `Z-01`/`Z-02`; horizon 365 days. Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location | Result |
-| --- | --- | --- | --- |
-| `get_observation` registered once, phase `*` | source-verified | `tools/registry/observe.ts:316` (`name: 'get_observation'`) | Pass |
-| `get_fields` registered once, paged | source-verified | `tools/registry/observe.ts:366` | Pass |
-| `get_field_status` registered once, phase `*` | source-verified | `tools/registry/observability.ts:498`; `tool-catalog.md` order 1.5 | Pass |
-| `get_variety_ranking` registered once, phase `*` | source-verified | `tools/registry/observe.ts:1586-1592` | Pass |
-| `get_market_offers` registered once | source-verified | `tools/registry/observe.ts:1716-1718` | Pass |
-| Flower and oilseed ids are both catalog-valid and distinguishable in reads | source-verified | `catalog/schemas.ts:60-62,69`; `marketPriceUnit` at `engine/markets.ts:307-320` (`cut_flowers`/`sunflower_flowers` → `bunch`, `sunflower` → `lb`) | Pass |
-| Both price sets visible (per-bunch vs per-pound) | source-verified | `engine/markets.ts#MARKET_PRICE_UNITS:307`; `DEFAULT_PRICE_PROFILES` flower rows at `:437-447` (650c/bunch, 900c/bunch); oilseed `sunflower` quoted `lb` at `:310` | Pass |
-| Flowering hot days exposed for the flower block | source-verified | `tools/registry/observability.ts:712` (`floweringHotDays: field.cropStand?.floweringHotDays ?? null`) | Pass (observed, but not consumed by grade — see MX-AUD-02) |
-| Next enabling tool disclosed | source-verified | `engine/observe.ts#buildObservation:4013`; `engine/observe-alerts.ts#domainObservationAlerts:3003`; `engine/enabling-tool-integrity.ts#noticeEnablingTool` | Pass |
+| Check | Tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alerts | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Field list distinguishes crop identity | `get_fields` (observe, order 1, readOnly, phase `*`, `cursor`/`limit`) | `TOOL_REGISTRY`; `availableToolsForState` — no state gate, always admitted | `observeToolEntries` entry `get_fields` | none (read) | none | reads `state.fields`; projects `cropId`, `stage`, `gddAccrued`, no `flowerCutting` | returns public field rows | none | `src/farmbench/tools/registry/observe.ts#get_fields` | source-verified |
+| Flower block detail and cut plan | `get_field_status` (observability, order 1.5, phase `*`) | `observabilityToolEntries`; always admitted | `observabilityToolEntries` entry `get_field_status` | none (read) | runs against persisted `flowerCutting.cutsThisYear`/`expectedCutsPerYear`, `floweringHotDays`, `fieldHistory` | reads stand + flower cutting cycle | exposes cut counter and heat-day count | none | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` | source-verified |
+| Variety choice for flowers | `get_variety_ranking` (observe, order 70, phase `*`; `crop`, optional `fieldId`, `remainingGdd`, `frostRisk`) | `observeToolEntries`; `rankVarietiesCanonical` | `observeToolEntries` | none (read) | n/a | uses engine `VARIETIES` plus catalog `varieties.json` (4 flower rows) | returns ranked flower choices | none | `src/farmbench/engine/varieties.ts#varietiesForCrop`, `#rankVarieties`; `src/farmbench/catalog/data/varieties/varieties.json` | source-verified |
+| Both price sets visible | `get_market_offers` (observe, order 71, phase `*`) | `observeToolEntries` | reads `state.market` and catalog crops | none (read) | market prices step at Evening close | `spotPriceCents` resolves flower profile (`cut_flowers` 650, `sunflower_flowers` 900) and sunflower 25c/lb | **direct buyers are filtered out**: `buyers: []` for both flower crops | none | `src/farmbench/tools/registry/observe.ts#get_market_offers` | source-verified — **MXF-04** |
+| Direct flower channels discoverable | `get_market_channels` (quotes, phase `*`) | `quotesToolEntries` | reads catalog channels + daily counters | none (read) | n/a | lists `florist_direct` (18%, 2,400 bunch/day) and `flower_cull` (-60%, 900/day), `enablingTool: sell_direct` | returns all channels including direct | none | `src/farmbench/tools/registry/quotes.ts#get_market_channels` | source-verified |
+| Mixed-enterprise observation | `get_observation` (observe, order 0, phase `*`) | `observeToolEntries`; always admitted | `buildObservation` | none (read) | Night passes feed notices | includes `flowerEnterpriseView` (`flowerEnterpriseObservation`), alerts, opportunities | flower budget/margin, cull share, enabling tools `manage_storage action=hold_flowers`, `sell_direct`; cooler alerts; **flower_unit alert names `sell_product`** | none | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation`; `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` | source-verified — **MXF-06** |
 
-## Complete trace
+## Findings
 
-- **Public tool / action and schema.** `get_observation` (`observe.ts:316`), `get_fields` (`:366`), `get_field_status` (`observability.ts:498`), `get_variety_ranking` (`observe.ts:1586`), `get_market_offers` (`:1716`). All are `observe`-domain, phase `'*'` reads; provider surfaces are the narrowed read schemas built by `registry.ts#fallbackInputSchema:435` → `readToolArgKeys:346` with `READ_ARG_ALLOWLIST:304`. `get_variety_ranking` keeps `cropId`/`fieldId` through the described-id rule (`registry.ts:371-377`) and its handler resolves catalog flower varieties via `rankVarietiesCanonical` (`observe.ts:1632-1643`).
-- **Registration and availability predicate.** `TOOL_REGISTRY` (`tools/registry.ts:844`) is built once, throws on duplicate names via the frozen name index, and is filtered by `availableToolsForState:1054` (phase + `available` + `prerequisite` + livestock-only gates). Reads are phase `'*'`, so they are admitted in every window. `providerVisibleTools:968` hides only placeholder entries (`PLACEHOLDER_TOOL_NAMES:1136`); none of these five reads is a placeholder.
-- **Handler.** `get_variety_ranking` handler at `observe.ts:1592-1654`; `get_market_offers` at `:1716+`; `get_field_status` at `observability.ts:498+`; `get_observation` projects `buildObservation` (`engine/observe.ts:4013`).
-- **Engine mutation.** None — all five are read-only (`readOnly: true` / `get_` prefix). No ledger, inventory, or cash writes.
-- **Scheduler / Night caller.** None at dispatch time; `buildObservation` is rebuilt each provider round from persisted state (`tools.md#Observations`, **committed-artifact**).
-- **Persisted state and invariants.** Reads project `FarmState` fields, market price profiles, and standing; `assertStateInvariants` (`engine/state/invariants.ts:127`) guards the state before reads. No mutation means no invariant risk from this stage.
-- **Observation / alert.** `buildObservation` carries fields, alerts, deadlines and opportunities; `domainObservationAlerts` (`engine/observe-alerts.ts:3003`) and opportunity hints name registered enabling tools (`enabling-tool-integrity.ts`).
-- **Ledger / NAV settlement.** N/A for this stage; NAV is projected by `navFor` (`engine/state/nav.ts:33`) without posting.
-- **Exact source symbols.** `tools/registry/observe.ts#observeToolEntries`, `#get_variety_ranking`, `#get_market_offers`; `tools/registry/observability.ts#observabilityToolEntries`, `#get_field_status`; `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`.
-- **Evidence class.** All rows **source-verified**; the four-phase/365-day framing is **committed-artifact** (`lat.md/simulation.md`, README.md).
+- **MXF-04 (Medium):** `get_market_offers` omits direct channels, so a flower block shows no buyers; use `get_market_channels`.
+- **MXF-06 (Low):** cooler/unit alerts name `sell_product` (a redirect) instead of `sell_direct`.
+- `get_variety_ranking` works for the flower crop ids (MX-04 resolved).
+- Next enabling tools are discoverable from `flowerEnterpriseObservation.enablingTools` and `flowerCoolerAlerts`: `build_structure` (`flower_cooler`, 400,000c), `manage_storage action=hold_flowers`, `sell_direct`.
 
-## Guard checks
+## Status
 
-- **Exposed:** exactly one registry entry per tool (grep found single `name:` matches); correct phase/domain; provider-visible; exported schemas admit the read arguments (identity/filter/paging). Placeholder/shadow registration: none found.
-- **Reachable:** phase `'*'` reads require no enabling tool, cash, inventory or certification.
-- **Executed:** reads are dispatched through `invokeToolCore` (`runner/dispatcher.ts:1084`) → `normalizeToolArgKeys` (`:1361`) → `validateToolArgs` (`:1362`); no state commit.
-- **Effective:** both price sets derive from the canonical `MARKET_PRICE_UNITS` map, so a bunch quote cannot be read as a bushel quote and oilseed pounds stay pounds.
-- **Observable:** this stage is the observation layer itself.
-- **Settled/durable:** N/A.
-- **Repeatable:** read-only, idempotent by construction.
+- **Fully functional** for orientation at source level (distinct crop ids and price profiles; both direct and elevator sets exist). The `get_market_offers` direct-channel omission is an orientation gap (MXF-04), mitigated by `get_market_channels`.
+- Evidence class: `source-verified` only. Runtime probe: not performed.
 
-No findings filed against this stage.

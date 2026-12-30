@@ -1,60 +1,46 @@
-# Stage 6 — Default fallback
+# 06 Default fallback — `DEFAULT_CAPACITY_RESOURCES` is not frozen
 
-**Verdict:** WORKS — prior truck defect resolved
-**Evidence:** source-verified; runtime-probed: none.
+**Verdict:** works. The constant is a fallback/base only; live state overrides it on every call. The docs' "floor" wording overstates it (crew and truck counts are never floored by the constant).
 
-Question: is `DEFAULT_CAPACITY_RESOURCES` only a fallback, or a value frozen into
-the session that overrides live state?
+**Evidence:** `source-verified`, `runtime-probed` (`probe-01`).
 
-## What works
+## Source trace
 
-`src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES`
-(`capacity.ts:81-85`) is `{ crew: 2, machines: 1, trucks: 1 }` with no reserve
-field. In `capacityResourcesForState` (`capacity.ts:343-408`):
+`src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` (line 88):
 
-- **Crew is never inherited** — `crew: 1 + employed` always overwrites `base.crew`
-  (`capacity.ts:389`). The default's `crew: 2` cannot mint a phantom hand.
-- **Trucks are never inherited** — `trucks: serviceableTrucks` unconditionally
-  (`capacity.ts:381-383, 398`). `base.trucks` is not used, so an owned but broken
-  truck yields zero truck slots. The doc comment at `capacity.ts:395-397` now
-  agrees with the code.
-- **Machines fall back only for an empty fleet** — 
-  `state.machinery.machines.length > 0 ? serviceable.length − grounded : base.machines`
-  (`capacity.ts:391-394`). `lat.md/scheduler.md:174` describes this as a
-  "machine floor ... never a phantom crew or truck slot".
-- **The default carries no `overheadReserveHours`**, so the live path derives the
-  reserve from state (`capacity.ts:514-545, 813-832`).
+```ts
+{ crew: 2, machines: 1, trucks: 1 }
+```
 
-`src/farmbench/engine/systems.ts:162` and
-`src/farmbench/runner/dispatcher.ts:411, 436` pass the default only as a base;
-`src/farmbench/engine/scheduler/index.ts:2292-2296` re-derives the binding fields
-every tick.
+`capacityResourcesForState(state, base = DEFAULT_CAPACITY_RESOURCES, catalog?)` (line 350) returns `{ ...base, ...derived }`:
 
-## Resolved since prior audit
+- `crew: 1 + employed` — always overrides `base.crew`.
+- `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : base.machines` — `base.machines` is used only when the state has no machine records at all.
+- `trucks: serviceableTrucks` — always overrides `base.trucks` (a farm with no delivered `grain_truck` gets 0, not 1).
+- `bindableCrew`, `effectiveCrewHoursFactor`, `nightLights`, `fatigueMultiplier`, `slipRisk`, `sleepDebt` — all derived.
 
-- **Prior F1 (out-of-service truck still yielded one truck slot) is FIXED.**
-  The prior report cited `capacity.ts:395-398` returning `base.trucks` when
-  `serviceableTrucks === 0`. Current source returns `trucks: serviceableTrucks`
-  with no fallback (`capacity.ts:398`), and the truck gate reads
-  `truckSlots = effectiveResources.trucks ?? 1`
-  (`src/farmbench/engine/scheduler/index.ts:798, 1729`) — the `?? 1` arm is now
-  unreachable on the live path. A farm whose only truck is broken dispatches zero
-  truck operations, as `lat.md/scheduler.md#Capacity` promises.
+Where the default enters the system:
 
-## What is broken or missing
+- `createSession(run, capacityResources = DEFAULT_CAPACITY_RESOURCES, ...)` (`runner/dispatcher.ts:418`) stores it and passes it as `systemOptions.resources` (line 448).
+- `createStandardSystems` (`engine/systems.ts:241`) passes it to `createSchedulerSystem`.
+- `get_action_capacity`, `activateOperationWorkOrder`, `createOperationWorkOrder`, `bindRunnableCropWorkOrder`, `herdWorkPhaseHours`, and `capacityTruthView` all pass `DEFAULT_CAPACITY_RESOURCES` as the `base` argument.
 
-- **Empty-fleet machine floor can read as a phantom slot (finding L2).** A farm
-  with zero machines still reports `machines: 1`
-  (`capacity.ts:391-394`), even though dispatch binds no machine
-  (`scheduler/index.ts:1272-1274`). It is a disclosed legacy floor, not a live
-  slot, but the agent cannot tell that from the readout.
-- **Reserved hours remain caller-pinnable (finding L1).** `capacity.ts:386` keeps
-  `base.overheadReserveHours` for any caller that supplies one; not a default
-  value, but the only field the derivation does not overwrite.
+No caller freezes the resulting counts into a session field. `session.capacityResources` is the *base*, and every read recomputes.
+
+## Probe evidence
+
+`probe-01-capacity-orientation.seed1.out` (`baseOverride` block): a session created with an explicit base of `{ crew: 9, machines: 9, trucks: 9 }` reports:
+
+- `crew: 1`
+- `machines: 10`
+- `trucks: 1`
+
+The session base never becomes a phantom slot or overrides live state. The same probe shows a hire driving `crew` 1 → 2 and two purchases driving `machines` 10 → 11 → 12, confirming live state is the authority.
+
+## Doc vs code mismatch (F-08, doc-level)
+
+`lat.md/scheduler.md#Capacity` (line 49) says: "`DEFAULT_CAPACITY_RESOURCES` (crew 2, machines 1, trucks 1) is a floor/fallback, never a phantom slot." In the code it is a fallback, not a floor: a farm with no hired hands reports `crew: 1` (below the constant's 2), a farm with no serviceable trucks reports `trucks: 0` (below 1), and a farm whose machines are all grounded/out of service reports `machines: 0` (below 1). This is the safer behaviour (no phantom slots), but the word "floor" is inaccurate and could mislead an agent reading docs to expect at least 2 crew.
 
 ## Fix
 
-- Label the empty-fleet floor as a separate `legacyMachineFloor` field rather than
-  counting it in `machines` (`capacity.ts:391-394`).
-- Strip `overheadReserveHours` from the live base path
-  (`src/farmbench/runner/dispatcher.ts:411, 468`).
+Reword the docs to "`DEFAULT_CAPACITY_RESOURCES` is a fallback used only when state supplies no value (machines with no fleet records) — never a floor and never a phantom slot." Optionally export it as `FALLBACK_CAPACITY_RESOURCES` with a compatibility alias to prevent the misread.

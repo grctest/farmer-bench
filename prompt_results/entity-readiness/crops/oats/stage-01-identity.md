@@ -1,34 +1,45 @@
-# Stage 1 — Identity, catalog and discovery (oats)
+# Stage 01 — Identity, catalog and discovery
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. All claims source-verified; dispatcher behaviour not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_crop_guide` and `get_field_status` each registered exactly once, phase `'*'`, domain `observe`, provider-visible. | `tools/registry/observability.ts#getCropGuide` (order 7.5), `#getFieldStatus` (order 1.5); `tools/registry.ts#TOOL_BY_NAME` duplicate throw | source-verified |
-| Reachable | `oats` is in the closed 17-id union; catalog bundle validation accepts the row. | `catalog/schemas.ts#CROP_IDS` (line 49), `#CropIdSchema`; `catalog/loader.ts#buildCatalogBundle` | source-verified |
-| Executed | `loadCropCatalog` loads `crops/oats.json`; `findCropDefinition` resolves id `oats`; guide derives stages/windows from the catalog row. | `catalog/crops.ts#loadCropCatalog/#findCropDefinition`; `observability.ts#getCropGuide` `catalogDetail` | source-verified |
-| Effective | 2.5 bu/ac seed converts at the **oats** 32 lb/bu, not 56/60: 2.5 × 32 × 15,500 = 1,240,000 planted seeds/ac, 0.85 final stand = 1,054,000/ac (band 0.5–1.8 M accepted). | `core/units.ts#BUSHEL_WEIGHT_POUNDS.oats=32`; `catalog/seed-populations.ts#SEED_BUSHEL_CROP.oats`, `#seedCountMetadataFor('oats')=15_500`, `#seedRateSeedsPerAcre`, `#seedPopulationForCrop` | source-verified |
-| Effective | GDD 4.4/29/1100, `vernalization_included:false`, 90 bu/ac ceiling, 400¢/bu reference, 60 lb/ac N, 340 L/ha. | `catalog/data/crops/oats.json`; `catalog/data/grain-handling.json` (32 lb/bu) | source-verified |
-| Effective | Flags `stubble_crop`, `storage_sensitive`, `straw_yielding` live: straw lot minted, mulch bonus, storage-spoilage multiplier. | `crop-completion-harvest.ts#applyHarvestCompletion` (1619–1634, 574–584); `timing-curves.ts#MULCH_BONUS_CROPS` (1144); `drying.ts#isStorageSensitiveCrop` | source-verified |
-| Effective | Nurse-crop companion discoverable and persisted: `INTERCROP_PROFILES.oats_nurse` (2,200¢/ac, 0.9 competition, 20 kg/ha N, 1,800 kg/ha forage), exposed by `plant_intercrop`. | `engine/intercropping.ts#INTERCROP_PROFILES.oats_nurse`, `#plantIntercrop`; `tools/registry/intercropping.ts` entry | source-verified |
-| Observable | Guide publishes window, optimum, final day, stages (from 1,100 GDD), varieties, specialty programmes, handling profile and flags. | `observability.ts#getCropGuide` ~1758–1830; `varieties.ts#varietiesForCrop('oats')` → `oats-1100gdd`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` `food_grade_oats` | source-verified |
-| Settled | Catalog base price feeds live market state at 400¢/bu (code 350¢ fallback only for no-catalog paths). | `scenario.ts` 643–650 `marketBasePrices`; `markets.ts#createMarketState` | source-verified |
+`oats` is the catalog id and `Oats` the display name; seed rate is 2.5 bu/ac
+(converted through the 32 lb/bu berth weight, not a row-crop or 60 lb/bu default);
+flags are `stubble_crop`, `storage_sensitive` and `straw_yielding`; GDD basis is
+4.4 / 29 / 1,100 with no vernalization; yield ceiling 90 bu/ac; base price 400¢/bu;
+reference N 60 lb/ac; nurse crop option is discoverable.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| id/name `oats`/`Oats` | source-verified | `crops/oats.json` |
-| 2.5 bu/ac, 32 lb/bu seed weight | source-verified | `oats.json`, `units.ts`, `seed-populations.ts` |
-| 1,100 GDD @ 4.4 °C base, no vernalization | source-verified | `oats.json`, `phenology.ts#stageForStandGdd` |
-| 90 bu/ac ceiling, 400¢/bu, 60 lb/ac N | source-verified | `oats.json`, `scenario.ts` |
-| straw/stubble/storage flags effective | source-verified | `crop-completion-harvest.ts`, `drying.ts`, `timing-curves.ts` |
-| nurse-crop role real | source-verified | `intercropping.ts#INTERCROP_PROFILES.oats_nurse` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Catalog identity | `get_crop_guide` | read-only, phase `*` | reads loaded catalog | `catalog.crops.crops[]` | returns window, stages, GDD, harvest window | `catalog/crops.ts#loadCropCatalog`, `catalog/schemas.ts#CROP_IDS`, `observability.ts#get_crop_guide` | source-verified | Pass |
+| Seed conversion | planting work order | `plant_field` / `plant_field` work order | `seedRateSeedsPerAcre`, `seedPopulationForCrop` | `workOrders[].effectData.seedUnits`; seed lot consumption | `populationWarning`, order data | `catalog/seed-populations.ts#seedPopulationForCrop`, `core/units.ts#BUSHEL_WEIGHT_POUNDS` | source-verified | Pass — 2.5 bu × 32 lb × 15,500 = 1,240,000 seeds/ac; 0.85 final stand accepted |
+| Flags | planting/harvest/storage | catalog flag read | `stubble_crop`, `storage_sensitive`, `straw_yielding` consumed in harvest/Night | straw lot; spoilage multiplier | `get_crop_guide` flags | `catalog/data/crops/oats.json`, `catalog/crops.ts#isStorageSensitiveCrop` | source-verified | Pass |
+| GDD identity | stand creation | `plant_field` completion | `createCropStand` takes `base_c` 4.4, `upper_c` 29, `to_maturity_c_days` 1100 | `cropStand.gddTarget`, base/upper | `get_field_status` stand GDD | `engine/phenology.ts#createCropStand`, `crop-completion.ts:1118` | source-verified | Pass |
+| Variety | planting | `varietiesForCrop('oats')` | resolves `oats-1100gdd` | stand `varietyId` | variety readouts | `engine/varieties.ts#VARIETIES` | source-verified | Pass |
+| Nurse-crop discovery | `plant_intercrop` | `oats_nurse` in `INTERCROP_PROFILES` | `plantIntercrop` charges seed cost, persists `field.intercrop`, adds forage | `field.intercrop`, `field.forageKgHa` | `intercropFactor` / alerts | `engine/intercropping.ts#INTERCROP_PROFILES` (`oats_nurse`), `plant_intercrop` | source-verified | Pass — optional, not assumed |
 
-## Notes
+## End-to-end trace
 
-- `get_crop_guide` does **not** publish per-field catalog confidence (see finding OA-07).
-- No duplicate tool registration; no placeholder/shadow entry for oats discovery.
+1. **Exposed** — one entry per tool; `TOOL_REGISTRY` refuses duplicate names
+   (`tools/registry.ts:950`). `get_crop_guide` reads the loaded catalog through
+   `findCropDefinition`, which is gated by `CROP_IDS` (`catalog/crops.ts:236`).
+2. **Reachable** — `get_crop_guide` is read-only and phase-free; `plant_field` is a
+   field-work tool available in the planting phases.
+3. **Executed** — `plant_field` validates seed units against the population band and
+   creates the stand on completion, using catalog GDD base/upper/target.
+4. **Effective** — the seed rate conversion uses `BUSHEL_WEIGHT_POUNDS.oats = 32`
+   (`core/units.ts:34`); `SEED_BUSHEL_CROP.oats = 'oats'` prevents a default bushel
+   weight; the stand carries the real GDD target and flags.
+5. **Observable** — `get_crop_guide` publishes the planting/harvest windows, stages and
+   GDD targets; `get_field_status` publishes the stand; `plant_intercrop` describes the
+   `oats_nurse` companion.
+6. **Settled/durable** — `cropStand` and `field.intercrop` are part of FarmState and
+   survive ticks and the year boundary.
+7. **Repeatable** — the catalog row and intertemporal flags re-resolve every season.
+
+## Assessment
+
+Source-verified pass. One documentation artifact: `advanceStandDayWithClimate` is
+test-only (F-08) and `weatherYearFor` has no production caller (F-07); neither blocks
+the oats identity loop.

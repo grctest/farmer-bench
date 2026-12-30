@@ -1,56 +1,103 @@
-# Stage 7 — Profit
+# 07 — Profit
 
-Persona question: reconcile scheduling/diagnostic/veterinary costs, disease and quarantine outcomes, treatment withdrawal, blocked sales, herd value, cash and NAV across a complete-programme season and a deliberate-gap season.
+**Stage status: Not viable (source-derived).** The preventive programme is
+live, deterministic and settles cleanly through the ledger and NAV, but its
+published prices are one to two orders of magnitude above the expected loss it
+avoids on the opening herd. A profit-maximising agent runs no programme.
 
-**Stage verdict:** economic viability is **not established**. The accounting is source-verified as balanced and durable, but no fixed-seed dispatcher probe was authorized, and source arithmetic shows the persona's prevention levers are weak relative to their cost. All claims **source-verified** (arithmetic) or **committed-artifact** (scoring docs), none runtime-probed.
+Evidence snapshot: 2026-12-29, source-only. No runtime probe. Every figure
+below is `source-verified` arithmetic from the published constants, not a
+measured season.
+
+## Cost side (published constants, `HEALTH_TASKS`)
+
+| Task | Cost (c) | Interval (d) | Runs/yr | Annual cost (c) |
+|---|---|---|---|---|
+| `vaccinate` | 2,500 | 365 | 1 | 2,500 |
+| `preg_check` | 1,800 | 60 | 6–7 | 10,800–12,600 |
+| `lameness_score` | 900 | 30 | 12–13 | 10,800–11,700 |
+| `fec` | 1,200 | 90 | 4–5 | 4,800–6,000 |
+| `scc` | 800 | 30 | 12–13 | 9,600–10,400 |
+| **Full programme** | | | | **≈38,500–43,200 c/yr/herd** |
+
+- Every diagnostic is a balanced `veterinary` debit / `cash` credit in
+  `postLedgerEntry`; `finance.cashCents` is re-derived from the ledger. For the
+  opening layer flock (`valueCents` 48,000, `head` 60), one year of full
+  programme exceeds **80% of the herd's entire book value**.
+- The cheapest route to a fully "covered" herd is to schedule only
+  `lameness_score` and complete it every 30 days: **10,800–11,700 c/yr** for
+  `programmeCoveragePct = 100` (PHH-2).
+- Because tasks are not species-gated, `preg_check` and `scc` charge 11,400 c/yr
+  on the layer flock with **zero** effect (PHH-16).
+
+## Benefit side
+
+Opening herd: `layer` × 60, confined (`ranging` false ⇒ `housingRisk` 1),
+`density = 60 / 1500 = 0.04`, so
+`annualRisk = 0.02 * 1 * (0.5 + 0.04) = 0.0108` (1.08% per year) before any
+programme or vaccination.
+
+- Programme coverage multiplies the hazard by
+  `1 - (coverage/100)*0.5` — at best a **50%** reduction (`0.0054`/yr).
+- Even if an infection destroyed the **entire** herd, the upper-bound avoided
+  expected loss is `0.0054 × 48,000 = 259 c/yr`. In practice an infection is a
+  14-day quarantine plus bounded health/mortality penalties — far below that
+  ceiling.
+- Vaccination can only ever write the `respiratory` pathogen (PHH-5), and the
+  pathogen is chosen deterministically as `(day + herd.id.length) % 4`, so only
+  ~25% of days are respiratory days. Full respiratory coverage (4 doses) avoids
+  at most `0.0108 × 0.25 × 48,000 = 130 c/yr`, for 10,000 c of doses (and 3
+  reschedules to beat the 30-day gap).
+- Net: any programme costs **at least an order of magnitude more** than the
+  best-case avoided loss.
+
+## Deliberate-gap season vs complete-programme season
+
+| Path | Cost (c/yr) | Expected avoided loss (c/yr, ceiling) | Net (c/yr) |
+|---|---|---|---|
+| Deliberate gap (no schedule) | 0 | 0 | 0 (baseline risk ≈ 1.08% of herd value) |
+| Cheapest full coverage (lameness only) | 10,800–11,700 | ≤259 | −10,541 to −11,441 |
+| Full five-task programme | ≈38,500–43,200 | ≤259 | −38,241 to −42,941 |
+
+The gap season also keeps the programme-coverage multiply at 1 rather than 0.5,
+i.e. it accepts the higher ~1.08% annual hazard — which still costs at most
+~518 c/yr in expected herd value by the same ceiling argument. Deliberate gap is
+dominant.
+
+## Ledger / NAV reconciliation
+
+- **Cash**: each `run_herd_diagnostic` posts debit `veterinary` / credit `cash`
+  for `HEALTH_TASKS[kind].costCents`; `finance.cashCents` is re-derived from the
+  ledger (`accountBalanceCents`) so the next tick's cash/ledger invariant holds.
+- **NAV**: `scoreFarmRun` counts `livestockNavValueCents` and cash; the
+  veterinary debit reduces cash and therefore NAV. No diagnostic creates a
+  compensating asset or revenue. Net effect on NAV is exactly the fee.
+- **Disease outcome**: a new infection stamps `disease` (severity 0.3, 14 days,
+  `quarantined: true`) and `HERD_INFECTION`; `settleMortality` writes off lost
+  head value through `livestockWriteOffEntries`. Quarantine blocks
+  `livestockSaleGate` (`QUARANTINE_BLOCK`) for 14 days; herd health penalties
+  apply via `diseasePenalties`.
+- **Treatment withdrawal**: the SCC mastitis branch calls `recordTreatment` with
+  `milkDiscardMaxHours / 24 * 4` = 16 ticks (4 days) of withdrawal, which blocks
+  milk sale — an *extra* cost of running `scc`, with no revenue upside.
+- **Coverage vs sale**: coverage never confers sale permission; sale gates read
+  only persisted quarantine/withdrawal/sick state (`livestockSaleGate`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Scheduling is free; each diagnostic charges an engine-owned fixed fee | `schedule_health_programme` has no ledger call (`herd-health-programme.ts` 108–156); `HEALTH_TASKS` costs 2500/1800/900/1200/800c (24–56); `runHealthDiagnostic` posts vet debit / cash credit at `profile.costCents` (362–378) | source-verified |
-| Vet/cash postings are balanced and cash re-derived from ledger | `postLedgerEntry` enforces debit==credit (`ledger.ts` 175–191); `finance.cashCents = accountBalanceCents(ledger,'cash')` (`herd-health-programme.ts` 398) | source-verified |
-| Duplicate charges within an interval are blocked by the due gate | `taskIsDue` + `TASK_NOT_DUE` (243–257, 421–444); `allowEarly` schema-unreachable (02-scheduling.md) | source-verified |
-| `call_vet` alternate route costs 8000c×reputation, with vet-script prerequisite | `call-vet.ts` 21, 31–37, 45–69 | source-verified |
-| SCC can induce a treatment with 4-day milk withdrawal → blocked sale | `herd-health-programme.ts` 288–313; `checkLivestockSaleAllowed` (`livestock-health.ts` 205–245); `livestockSaleGate` withdrawal codes (`livestock-sale-gate.ts` 80–82, 541–592); ~60% probability derived in 03-diagnostics.md | source-verified |
-| Infection quarantines the herd and blocks sale | `advanceHerdDisease` stamps `quarantined: true` (341–349); `livestockSaleGate` `QUARANTINE_BLOCK` (531–540) | source-verified |
-| Quarantine clears after 14 days unless re-infected | `daysRemaining: 14` (344) decremented each night; cleared when ≤0 (`advanceHerdDisease` 211–259) | source-verified |
-| Programme coverage halves infection hazard at 100%, but empty programme reports 100% with no protection | `healthCoverageRiskFactor` (`livestock-health.ts` 252–256); `healthProgrammeCoverage` 100-on-empty (`herd-health-programme.ts` 496); per-herd `programmeCoveragePct` null-on-empty (`livestock-disease.ts` 172) | source-verified |
-| Programme vaccination caps at 25% coverage for one of four/five pathogens per year | `VACCINATION_COVERAGE_PER_DOSE=0.25` (`livestock-disease.ts` 82); `HEALTH_TASKS.vaccinate` interval 365 + pathogen respiratory (`herd-health-programme.ts` 25–31); `pathogensForHerd` (72–76) | source-verified |
-| Scoring counts livestock NAV and herd-condition delta, not programme spend directly | `scoreFarmRun` sums `herd.valueCents` (`scoring.ts` 797–802) and `herdConditionCents = livestockNavValueCents(herd, openingHerd) - herd.valueCents` (670–677, 532–533) | committed-artifact / source-verified |
-| Ledger and NAV survive the next tick/phase/year boundary | `postLedgerEntry` watermark semantics (`ledger.ts` 157–168); `assertStateInvariants` runs per tick; `absoluteDay` continuous across year boundary | source-verified |
-| Neither seed-1 nor generic reference profitability establishes persona viability | prompt scope guardrails; no probe performed | source-verified (scope) |
+| Check | Result | Evidence |
+|---|---|---|
+| Diagnostics post a balanced veterinary/cash entry | Yes | `source-verified` |
+| Cash stays ledger-derived | Yes | `source-verified` |
+| Diagnostic results move a real production/sale variable | Only FEC (drench) and SCC (milk price, mastitis withdrawal, milk block) | `source-verified` |
+| Programme lowers infection hazard | Yes, up to 50% via coverage | `source-verified` |
+| Programme is economically positive | **No** — cost ≥ 10,800 c/yr vs ≤259 c/yr ceiling avoided loss (PHH-13) | `source-verified` |
+| Deliberate-gap dominates | Yes by the same arithmetic | `source-verified` |
+| NAV settled once, no mint | Yes — fee is an expense; no asset created | `source-verified` |
 
-## Reconciliation (source-derived, not probed)
+## Verdict for this stage
 
-**Complete-programme season (per herd):**
-- Costs: one vaccination (2500c) + 6 preg checks (60-day interval → ~6×1800c=10,800c) + ~12 lameness scores (30-day → 12×900c=10,800c) + ~4 FEC (90-day → 4×1200c=4,800c) + ~12 SCC (30-day → 12×800c=9,600c) ≈ **38,500c/year in veterinary fees per herd** if all tasks are kept in date. These are arithmetic upper bounds from `HEALTH_TASKS` intervals over 365 days, not probed totals.
-- Benefit: up to 50% reduction in infection hazard from full programme coverage; respiratory vaccination adds ~25% coverage for one rotating pathogen (so ~6% of overall infection hazard if pathogens are roughly uniform). SCC carries a ~60% chance per run of a mastitis treatment + 4-day milk withdrawal (a sale-block cost).
-- Verdict: the fee stream is large and the risk reduction partial; whether it pays depends on the seed's disease draws, which were **not re-probed**.
+Economic viability **not established and source-indicated negative**. No
+fixed-seed 365-day run was performed, so no seed-specific profitability claim
+is made; the cost/benefit gap is structural under the current constants.
 
-**Deliberate-gap season (no tasks):**
-- `healthProgrammeCoverage` still displays 100 (PHH-12), so the agent's own readout gives no warning; disease engine multiplier is 1 (no protection); no fees are paid. If no infection occurs, the gap season is strictly cheaper — a perverse incentive created by the misleading coverage readout.
-
-**Durability:** ledger postings are balanced and cash is re-derived from the posting, so no mint/double-count was found in source. Invariants cap task/vaccination records and validate dates/efficacy. No harness-crash path found in the health code paths.
-
-- **Evidence class:** source-verified for code/arithmetic; committed-artifact for scoring design; no runtime probes.
-
-## Complete trace
-
-- **Public tool/action + schema:** `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status`, `get_herd_status`, `get_observation`; sale via `sell_product`/cull/processor handlers.
-- **Registration & availability predicate:** see 01–06 docs.
-- **Handler:** `herd-health.ts` handlers; `registry-livestock-sales.ts` `sellLivestockProduct`; `animal-care.ts` cull path.
-- **Engine mutation:** vet/cash ledger postings; herd task/treatment/vaccination/care state; disease/quarantine at Night; sale head/inventory/cash settlement via shared gate.
-- **Scheduler/Night caller:** diagnostics synchronous; disease/cold-chain at Night via labor/livestock systems.
-- **Persisted state & invariants:** ledger, `finance.cashCents`, `herd.valueCents`, `herd.treatments`, `herd.vaccinations`, `healthProgramme.tasks`, `extendedSystems.herdWork`; invariants across `invariants.ts`/`-extra`/`-livestock`.
-- **Observation/alert:** notices/alerts as documented; NAV via `scoreFarmRun`.
-- **Ledger/NAV settlement:** balanced postings; scoring sums livestock NAV + condition delta.
-- **Exact source symbols:** `HEALTH_TASKS`, `runHealthDiagnostic`, `postLedgerEntry`, `accountBalanceCents`, `advanceHerdDisease`, `healthCoverageRiskFactor`, `livestockSaleGate`, `checkLivestockSaleAllowed`, `scoreFarmRun`, `assertStateInvariants`.
-- **Evidence class:** source-verified / committed-artifact; no runtime probe.
-
-## Notes / gaps
-
-- PHH-12 (High) and PHH-13 (High) dominate the economic story: the readout misreports protection and the primary vaccine covers only one pathogen at 25%/year.
-- PHH-16 (Medium) makes SCC a likely net cost on dairy herds (~60% treatment/withdrawal probability).
-- PHH-17 (Low): `manage_livestock action=pregnancy_check` charges 1500c and records a `preg_check` outcome without skill/cert/due gates, undercutting the 1800c gated `run_herd_diagnostic kind=preg_check` — a price/gate inconsistency an agent can exploit to skip the programme's skill requirement.
-- No money-mint, harness-crash, or state-corruption path was found in the health code paths by source inspection. This is a source-only conclusion, not a runtime guarantee.

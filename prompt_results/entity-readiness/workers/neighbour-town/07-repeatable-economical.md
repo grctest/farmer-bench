@@ -1,44 +1,41 @@
-# Stage 7 — Profit, invariants and repeatability (gate: Repeatable and economical)
+# Failure modes and recovery
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely,
-and a fixed-seed 365-day run can reach terminal state without harness faults.
-Technical support and economic viability are reported separately; neither generic
-reference profitability nor one seed establishes entity profitability.
-**Stakeholder stages covered:** §3.8 Profit, invariants and repeatability.
+## Scope
+
+Enumerate a missing counterparty key, an out-of-range standing, a blocked sale on low standing, a missed lease notice and a caller-forged band. Verify each rejection is specific, non-destructive and recoverable.
 
 ## Evidence matrix
 
-| Check | Exact source evidence | Class |
-|---|---|---|
-| Second-day/second-season capacity path exists | `community.ts#resetFoodBankIntake:325-341` restores the daily cap and preserves history; `donationStandingPoints[neighbourId]` is capped at 100 (`registry/community.ts#commitDonation:359-372`), so a repeat season cannot grant unbounded donated points | source-verified |
-| Standing persists across a year boundary | `state.neighbours[].standing` / `reputation['neighbour:neighbour-town']` survive snapshots (`invariants-standing-reload.ts`); `deriveDonationTransferId` re-keys by `yearIndex` so no cross-year replay collision blocks a second season | source-verified |
-| Guard paths fail safely (canonical donation) | `registry/community.ts#donationPreconditions:274-338` returns coded, non-destructive refusals before any mutation; codes registered in `tools/tool-codes.ts` and classified `rejected` | source-verified |
-| Guard paths fail safely (equity mint) | **No guard**: `share_equipment` has no per-machine/year cycle cap and `return_equipment` grants +5 standing on any non-overdue return (`registry/community.ts:1245-1254,1347-1368`); `onLoanTo` is not a scheduler capacity gate | source-verified (TWN-C1) |
-| Guard paths fail safely (receipts) | **No guard**: `commitDonation:373-383` never trims receipts; `assertFoodBankIntake:92` hard-fails above 10,000, so a high-frequency season can crash every subsequent tick/dispatch | source-verified (TWN-M4) |
-| Technical support (second cycle) | Partial: canonical donation and complaint-response cycles repeat with bounded points, but the alias (TWN-M3), shared capacity (TWN-L1) and unbounded receipts (TWN-M4) remain | source-verified |
-| Economic viability | No priced consumer of town standing in price/terms/service fees (TWN-M1); donated standing neutralized in NAV; a lend/return loop mints cash and NAV (TWN-C1); therefore a fixed-seed season cannot separate real town-driven profit from an exploit | source-verified / not verifiable from source alone |
-| Runtime 365-day terminal state | Not re-probed. No dispatcher probe, no `bun test`, no live provider. No terminal hash, NAV or profit figure is claimed | not re-probed |
-| Generic reference profitability does not transfer | `lat.md/scoring.md:101-103` records the committed reference-year attempts as `profitable:false` on seed 3; that is a whole-farm artifact, not town-entity profitability | committed-artifact |
+| Failure | Rejection | Non-destructive | Specific + recoverable | Source | Evidence |
+|---|---|---|---|---|---|
+| Missing neighbour id | `UNKNOWN_NEIGHBOUR {neighbourId}` | returns same `state` | no `enablingTool` (recover via `get_community`) | `tools/registry/community.ts:920-923,1439-1441` | `source-verified` |
+| Unknown `neighbour:<id>` reputation read | fabricated neutral record (no existence check) | read-only | **misleading** | `tools/registry/community.ts:471-482` | `source-verified` |
+| Bare id `neighbour-town` on `get_reputation` | fabricated neutral record | read-only | **misleading** | `tools/registry/community.ts:443-482` | `source-verified` |
+| Out-of-range standing | no tool accepts a score; `adjustNeighbourStanding` clamps 0..100; invariant rejects non-int/out-of-range | yes | yes | `community.ts:553-580`; `state/invariants-community.ts:47-49` | `source-verified` |
+| Blocked sale on low standing | **no band gate exists** — only a ±5% multiplier; town sales are refused by kind anyway | n/a | **not implemented** | `registry/community.ts:920-937` | `source-verified` |
+| Missed lease notice | town is not a lessor; n/a | n/a | n/a | `reputation.ts:161-178` | `source-verified` |
+| Caller-forged band | schema is closed (`additionalProperties:false`); unknown key ⇒ `VALIDATION_ERROR` | returns same `state` | yes | `tools/registry.ts:455-480`; `runner/tool-validation.ts:252-335` | `source-verified` |
+| Donation outside 5 km | `INVALID_COUNTERPARTY {distanceKm, maxDistanceKm, reason, enablingTool:'get_community'}` | returns same `state` | yes | `registry/community.ts:296-310` | `source-verified` |
+| Duplicate donation | `DUPLICATE_DONATION {transferId, neighbourId}` | returns same `state` | yes | `registry/community.ts:332-341` | `source-verified` |
+| Wrong kind for donation | `INVALID_COUNTERPARTY {kind, validKinds, enablingTool}` | returns same `state` | yes | `registry/community.ts:285-295` | `source-verified` |
+| Out-of-phase donation | `INTAKE_CAPACITY_EXCEEDED {phase, enablingTool:'end_phase'}` | returns same `state` | code is semantically misleading (capacity, not phase) | `registry/community.ts:326-331` | `source-verified` |
+| Intake cap | `INTAKE_CAPACITY_EXCEEDED {quantity, remainingUnits, nextWindow, enablingTool:'end_day'}` | returns same `state` | yes | `registry/community.ts:1531-1545` | `source-verified` |
+| Missing `actingAs` | `NO_AUTHORITY {actingAs, required, enablingTool:'delegate_work_order'}` | returns same `state` | yes | `registry/community.ts:311-325` | `source-verified` |
+| Missing loan | `UNKNOWN_LOAN` | returns same `state` | yes | `registry/community.ts:1345-1347` | `source-verified` |
+| `productId` alias on `donate` | falls through to cash branch → `VALIDATION_ERROR {amountCents:0}` | returns same `state` | **misleading** (TWN-M3) | `registry/community.ts:1445-1460` | `source-verified` |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** repeatable community actions `donate`, `share_equipment`, `return_equipment`, `file_complaint`, `respond_to_complaint`; read actions `get_community`, `get_reputation`, `get_drift_risk`.
-- **Registration/availability:** `registry.ts#TOOL_REGISTRY` unique, `providerVisibleTools`, `availableToolsForState`; phase `M/A/E` for mutations, `*` for reads.
-- **Handler:** `registry/community.ts#communityToolEntries`; `commitDonation`, `mirrorNeighbourStanding`, `share_equipment`, `return_equipment`.
-- **Engine mutation:** per-day intake reset, bounded donated points, unbounded receipts, cash fee on lend, +5 standing on return.
-- **Scheduler/Night caller:** `finance-system.ts#createFinanceSystem:159 → communityComplaintsNight → resetFoodBankIntake`; `tick.ts#runTick` invariants.
-- **Persisted state/invariants:** `state.extendedSystems.foodBank` (cap/points/receipts), `state.neighbours`/`state.reputation`, `state.extendedSystems.communityEquipmentLoans`; `assertFoodBankIntake`, `assertCommunityEquipmentLoans`, `assertStandingReloadRoundTrip`, `assertStateInvariants`.
-- **Observation/alert:** `get_community` intake/history, `buildObservation.externalities.neighbours`, `communityAlerts`.
-- **Ledger/NAV settlement:** `scoreFarmRun` dual basis; `environmentalQualityBreakdown` standing bucket; duplicate cash posting prevented by transfer id / loan id, but cash mint is a legitimate-looking post, not a duplicate.
-- **Exact symbols:** `community.ts#resetFoodBankIntake`, `#deriveDonationTransferId`; `registry/community.ts#commitDonation`, `#share_equipment`, `#return_equipment`; `invariants-community.ts#assertFoodBankIntake`, `#assertCommunityEquipmentLoans`; `scoring.ts#scoreFarmRun`; `tick.ts#runTick`.
-- **Evidence class:** source-verified; runtime not re-probed.
+- **Every rejection returns the original `state` object** for the tested branches (no partial mutation), matching the dispatcher's per-call atomicity.
+- **Recovery hints:** `enablingTool` is present on donation refusals and `NO_AUTHORITY`; the trade/equipment/unknown-id refusals return only the id.
+- **Band gate:** no `communityStandingBand` comparison exists in any town-facing handler. A hostile town still completes `donate`, `share_equipment`, `file_complaint`, and `return_equipment` unchanged (only the multiplier values move). The prompt item "blocked sale on low standing" has no implementation for this entity.
+- **Caller-forged state:** `donate` and `share_equipment` read no caller standing/band/fee; `share_equipment` echoes a supplied `feeCents` in `ignoredArgs` and uses the engine fee.
+- **Retry/recovery:** `DUPLICATE_DONATION` prevents replay on the same day/lot; a new day derives a new `transferId`; `end_day` reopens the intake; `respond_to_complaint` restores standing and consumes the complaint record.
+- **Out-of-phase donation** is reported as `INTAKE_CAPACITY_EXCEEDED` even though the phase, not the capacity, caused it — a recovery-friction mismatch (TWN-L3).
+- **Exact symbols:** `donationPreconditions`, `deriveDonationTransferId`, `findNeighbour`, `validateToolArgs`, `assertNeighbours`, `adjustNeighbourStanding`.
 
-## Assessment
+## Status
 
-**Not functional economically; partially supported technically; not verifiable at
-runtime.** The second-cycle capacity/points mechanics exist and canonical guard
-paths fail safely, but the town-facing lend/return path mints cash and NAV without
-a guard, receipts grow until a hard invariant fails, and town standing never
-changes a settlement price, term or service fee. No fixed-seed 365-day run was
-performed, so terminal-state reachability and entity profitability are not
-claimed.
+- Failure modes/recovery: **partial** — most rejections are specific and non-destructive; band-gate refusal is absent and three refusal paths are semantically misleading (`UNKNOWN_NEIGHBOUR` without enabling tool, fabricated neutral reputation record, phase reported as intake capacity).
+- Evidence class: `source-verified`
+- Runtime probe: not performed

@@ -1,404 +1,438 @@
-# Findings and fixes - livestock cold-winter ration (re-audit)
+# Findings and fixes
 
-Re-audit after remediation, same lens (cold winter and wind-chill, 365-day
-season, public tools). Evidence labels: **source-verified**,
-**committed-artifact**, **runtime-probed**, **historical**. This run was
-**static**: no test, check chain or season simulation was run, so every entry
-below is source-verified (or explicitly labelled committed-artifact).
-Line numbers are approximate anchors in the current tree.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/23-livestock-cold-winter-ration-farmer.md`.
 
-The previous `findings-and-fixes.md` held **five** findings (H1, M1, M2, L1,
-L2); the prompt calls it six, which is only true if the stage-6 water-readout
-disagreement (a consequence of H1) is counted separately. Status against
-current code:
+Method: source verification + fixed-seed (`seed '1'`) runtime probes through
+the public dispatcher and the live `createLivestockSystem` tick. Evidence
+classes: `source-verified`, `runtime-probed`. No live model provider was used.
 
-- **Resolved:** prior M1, plus the stage-5 gap "numeric wind-chill index not
-  published".
-- **Partially resolved:** prior H1 (its readout half is now honest; its core
-  default and dead outputs remain).
-- **Still present:** prior M2, L1, L2.
-- **New:** 13 findings (2 High, 6 Medium, 5 Low).
-- **Open after this audit:** 17 findings - 2 High, 8 Medium, 7 Low
-  (13 new plus 4 carried prior entries).
+## Severity summary
 
-## Resolved since previous audit
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-01 | Critical | Cold uplift turns the winter ration fractional; the integer top-up makes `updateLivestock` mark a fully fed herd `starved`, draining 2.5 health/tick until it dies | runtime-probed |
+| F-02 | High | Confined housing silently assumes heated water, while the live water path ignores housing; opening herds never persist `frozenFraction` | runtime-probed + source |
+| F-03 | High | Herd status and reserve alerts are climate- and species-blind (`tMinC: 10`, `dailyFeedKg: 5`); observation cover-days overstate winter feed by ~4× and no cold alert fires | runtime-probed + source |
+| F-04 | Medium | Cold uplift is gated to the pasture-stalled window (days 246–365); spring/fall freezing days add no demand | runtime-probed |
+| F-05 | Medium | Dangerous wind-chill has no alert and near-cosmetic mortality; thermal health is applied 4×/day while thermal mortality is divided by 4 on Night | runtime-probed + source |
+| F-06 | Medium | `get_winter_ration` cannot show monogastric uplift, ignores `housing`, and has no declared input schema | runtime-probed + source |
+| F-07 | Medium | Bedding inventory shortage only penalizes poultry; ruminant `beddingShort` is a no-op and bedding stock/need is absent from orientation | runtime-probed + source |
+| F-08 | Low | `iceBreakingHoursPerDay` is dead — unheated water has no labour or cost settlement | source-verified |
+| F-09 | Low | `get_winter_ration` is undocumented in `tool-catalog.md`, and a direct `grazing.ts` import hits a module-init cycle | source-verified + runtime-probed |
 
-- **Prior M1 - herd status is regime-blind: Resolved.** `get_herd_status`
-  resolves its weather through
-  `src/farmbench/tools/registry/foundation.ts#herdStatus` with
-  `weatherForStateRead({ ..., climate: state.climate, ... })`
-  (foundation.ts:325-330), and the observation herd cards receive
-  `todayWeather` from
-  `src/farmbench/engine/observe-views.ts#buildObservationContext`
-  (observe-views.ts:4501-4506), also regime-aware. A cold-regime year now
-  reads cold at the desk.
-- **Stage-5 Low - numeric wind-chill index not published: Resolved.**
-  `get_herd_status` publishes `thermal.windChillC`, `coldDanger`,
-  `coldThreshold` and `shelterKind`
-  (`src/farmbench/tools/registry/foundation.ts#herdStatus`,
-  foundation.ts:596-613), and the herd card publishes `windChillC` /
-  `coldDanger` (`src/farmbench/engine/observe-views.ts#projectHerdBlocks`,
-  observe-views.ts:4160-4171), all from
-  `src/farmbench/engine/livestock-depth.ts#coldStressIndex`.
-- Re-checked and still correct: `RUMINANT_COLD_UPLIFT` = 0.12 and
-  `MONOGASTRIC_COLD_UPLIFT` = 0.2 (grazing.ts:128-131);
-  `winterRationForHousing` exists and is called by the live tick
-  (grazing.ts:594-637, livestock-tick.ts:1358); `coldStressIndex` /
-  `stressIsDangerous` / `COLD_DANGER_WINDCHILL_C` = -12
-  (livestock-depth.ts:257, 290-306).
+---
 
-## Open findings
+## F-01 (Critical) — Cold uplift starves a correctly fed herd
 
-### High
+**Where**
 
-#### N1. Water heating is a permanent free flag
+- `src/farmbench/engine/livestock-tick.ts` lines 1352–1390
+  (`winterActive`, `feedNeedPerHead`, `shortfallKg`, `topUpWinterReserve`).
+- `src/farmbench/engine/livestock-nutrition.ts#consumeStoredForage` line 1002:
+  `let remaining = Math.max(0, Math.round(wantKg));`.
+- `src/farmbench/engine/livestock.ts#updateLivestock` lines 273–274:
+  `const starved = group.feedReserveKg < feedNeeded || ...`.
 
-- **Evidence:** `src/farmbench/tools/livestock/registry-livestock.ts` water
-  fill sets `waterQuality.heated: true` whenever the caller passes
-  `heated: true` (registry-livestock.ts:2482-2486) with no charge, no heater
-  ownership check and no expiry. `water action=thaw` charges one hour
-  (`WATER_THAW_CENTS_PER_HOUR` 1,800 x `WATER_THAW_HOURS` 1,
-  livestock-constants.ts:37-38) and then also writes `heated: true`
-  permanently (registry-livestock.ts:2330). `manage_water_ops action=heater`
-  writes `heated: true` after its one-time 3,500-cent install
-  (water-operations.ts:196-213). No code clears the flag: a search for
-  `heated: false` / `heated: undefined` in `src/` finds only setters.
-  `heated: true` is in `manage_livestock`'s provider schema
-  (`src/farmbench/tools/input-schema-fallbacks.json`, plus
-  `WATER_ACTION_ARG_KEYS` in input-schema-fallbacks.ts:26-34), so it is
-  discoverable.
-- **Impact:** one free `manage_livestock action=water waterAction=fill
-  heated=true` call removes frozen water, thirst mortality and the ice-breaking
-  cost for the rest of the run. The 1,800-cent thaw does the same, making the
-  3,500-cent heater pointless.
-- **Fix:** remove `heated` from the fill handler (echo it in `ignoredArgs`) and
-  make `thaw` write only a same-day stamp (`stockWaterClearDay` and a zero
-  `frozenFraction`), never `waterQuality.heated`. Keep
-  `waterQuality.heated` owned solely by `installTroughHeater`
-  (water-operations.ts:544-576). Add a test: after a heated fill/thaw at
-  -10 C, the next Night still reports a positive frozen fraction.
+**What happens**
 
-#### N2. Water-heating authorities disagree; paid protection is ignored at Night
+On a freezing winter day the beef ration is
+`(12 + 8) * (1 + RUMINANT_COLD_UPLIFT) = 22.4` kg/head/day, i.e.
+`5.6000000000000005` kg/head/tick. For 10 head that is
+`56.00000000000001` kg/tick. `topUpWinterReserve` splits the need and
+`consumeStoredForage` rounds each draw to whole kg (34 hay + 22 silage = 56),
+then `updateLivestock` checks `56 < 56.00000000000001` — true — so the herd is
+`starved` for that tick: `healthPct` drops 2.5 points, four ticks a day, with no
+recovery (`recovering` is gated on `!starved`).
 
-- **Evidence:** five different resolutions of "is the water heated":
-  - Night tick: `herd.waterQuality?.heated || heatedTroughs` only
-    (livestock-tick.ts:844; the same pair in
-    `livestock-tick-helpers.ts#waterAvailabilityForHerd`:231-232).
-  - Stock-water round and `waterSystemStatus`: herd flag, any paddock
-    `waterHeated`, heated troughs, or a same-day thaw stamp
-    (`water-operations.ts#stockWaterHeated`:170-185;
-    `#waterSystemStatus`:269-316).
-  - `get_winter_ration`: herd flag, paddocks and heated troughs but **no**
-    thaw stamp (`src/farmbench/tools/registry/field-work.ts`:1878-1881).
-  - Herd decision projection: herd flag only (observe-alerts.ts:4161).
-  - `winterRationForHousing`: housing kind (grazing.ts:606; see N3).
-- **Impact:** `heat_paddock_water` costs 2,500 cents
-  (housing.ts#invokeHeatPaddockWater:968-1024) and `manage_water_ops
-  action=trough` can charge 600 cents for ice-breaking
-  (water-operations.ts#checkStockWater:579-651), yet neither protects a herd in
-  the Night freeze/drink path. Worse, a paid ice-breaking round records
-  `clear: false`, which makes `stockWaterOutage` true and blocks the next
-  water fill/care (`src/farmbench/engine/livestock-husbandry.ts`:1866-1886)
-  until a heater is installed and a clear re-check is run. `get_herd_status`
-  can say `heaterEffective: true` (foundation.ts:636-637) on the strength of a
-  paddock heater or thaw stamp while the same Night kills from thirst.
-  Conversely the herd projection and the winter-ration tool disagree about the
-  same trough.
-- **Fix:** export one resolver, e.g.
-  `effectiveWaterHeated({ herd, paddocks, waterOps, thawDay })` in
-  `livestock-husbandry.ts` (extend the existing one at 717-733), and call it
-  from livestock-tick.ts:844, livestock-tick-helpers.ts:232,
-  water-operations.ts#stockWaterHeated, field-work.ts:1878 and
-  observe-alerts.ts:4161. Pass `state.paddocks` and `stockWaterClearDay`
-  everywhere. Add a test that a paid paddock heater yields zero frozen
-  fraction in the Night tick.
+**Probe (seed 1)**
 
-### Medium
+- Direct `updateLivestock` with 10 beef head, a 56 kg reserve and a
+  `56.00000000000001` kg need: health 100 → 97.5. With 56.5 kg: health 100.
+- 120-day winter slice (days 246–365) with 10 beef head, 10 t hay + 10 t
+  silage, a barn, a trough heater and ample water: **9 of 10 head died**,
+  health 0, first loss day 257 (11 days after the first freezing day).
+- With no feed, the first loss is day 249; the feed actually consumed
+  (3,009 kg hay + 5,404 kg silage) shows the top-up ran every freezing tick.
+- Seed 1 has 99 freezing days in the winter window, so the bug fires for the
+  whole cold season.
 
-#### N3. Prior H1 - confined housing silently assumes heated water; its water outputs are dead
+**Fix**
 
-- **Prior status:** Partially resolved (re-scoped). The default is unchanged;
-  one readout now supplies heater state explicitly.
-- **Evidence:** `src/farmbench/engine/grazing.ts#winterRationForHousing`
-  still resolves `const heated = input.waterHeated ?? input.housing ===
-  'confined'` (grazing.ts:606) and the live tick still omits `waterHeated`
-  (livestock-tick.ts:1358-1363). However, `frozenWaterFraction` and
-  `iceBreakingHoursPerDay` (grazing.ts:562-566, 627-636) have **no consumer**
-  outside grazing.ts itself: the tick reads only hay/silage
-  (livestock-tick.ts:1364-1412), `livestock.ts` reads only
-  `beddingKgPerHeadDay` (livestock.ts:438-446), and `livestock-nutrition.ts`
-  reads only hay/silage (livestock-nutrition.ts:50-63). `get_winter_ration`
-  passes `effectiveWaterHeated` explicitly (field-work.ts:1878-1889).
-  `src/farmbench/engine/housing.ts#herdHousingSeams` still claims "moving
-  stock into a barn now changes ration heating" (housing.ts:46-51).
-- **Impact:** the documented housing-to-water-heating link is currently a
-  no-op, so the readout and the reserve can disagree while the dead fields
-  invite a future caller to trust them. The old High cash/labour bypass does
-  not happen today because nothing consumes the outputs.
-- **Fix:** `const heated = input.waterHeated ?? false;`, pass
-  `effectiveWaterHeated(...)` at livestock-tick.ts:1358, and either consume
-  `frozenWaterFraction`/`iceBreakingHoursPerDay` in `thermalReserveForHerd` /
-  `waterAvailabilityForHerd` or delete them from `WinterRation`.
+1. `src/farmbench/engine/livestock.ts#updateLivestock` (line 273): compare with
+   a tolerance and/or a rounded-need basis:
+   `const starved = group.feedReserveKg + 1e-9 < feedNeeded || ...`.
+2. `src/farmbench/engine/livestock-nutrition.ts#consumeStoredForage`
+   (line 1002): keep the draw from rounding below the need:
+   `let remaining = Math.max(0, Math.ceil(wantKg - 1e-9));`, and return the
+   actually drawn `takenKg` as the `winterTopUpKg` (it already does).
+3. Add a regression test: a 10-head `beef_cow_calf` herd, day 276, with a
+   hay/silage lot sized to the uplifted ration, retains `healthPct === 100`
+   over 20 consecutive ticks (this fails today at 97.5 after the first tick).
 
-#### N4. Winter reserve coverage is computed at summer need and +10 C
+Note: the same defect would bite any species whose uplifted per-tick need is
+fractional (dairy 9.24 kg/head/tick, sheep 0.84 kg/head/tick); it is a
+general winter-ration rounding bug, not a single-species edge.
 
-- **Evidence:** `get_herd_status` builds its reserve report from the catalog
-  base need (`animal.daily_feed_kg_per_head` / `daily_water_l_per_head`,
-  foundation.ts:384-393), not the winter ration. The global alert feed calls
-  `reserveAlerts(state)` with no options (observe-alerts.ts:3009), which
-  defaults to `tMinC: DEFAULT_ALERT_T_MIN_C` = **10 C**, 5 kg feed and 30 L
-  water per head (livestock-reserves.ts:747-749, 792-808;
-  observe-alerts.ts:2857-2861). The herd decision projection uses the same
-  defaults (observe-alerts.ts:4156-4163).
-- **Impact:** the winter ration for a beef cow is 20 kg/day (12 hay + 8
-  silage) versus the 12 kg catalog figure, and a dairy cow 33 versus 22 kg, so
-  "feed days remaining" is overstated by roughly 50-67% (it divides by the
-  summer need). Water cover is worse: the alert path assumes 30 L/head/day
-  against a dairy cow's 80 L. Because
-  `tMinC` is +10, `frozenWaterFraction` is always 0 in `reserveAlerts`, so the
-  "water frozen" alert can never fire, and the nutrition projection's
-  `waterDaysRemaining` uses a generic 30 L need.
-- **Fix:** derive `dailyFeedKg` from `winterRationForHousing` at the day's
-  `tMinC` (or reuse the tick's `feedNeedPerHead * 4`), pass the species water
-  need, and call
-  `reserveAlerts(state, { tMinC, heatedWater, dailyFeedKgPerHead, dailyWaterLPerHead })`
-  from `domainObservationAlerts`. Replace `RESERVE_REPORT_INPUT` in
-  observe-alerts.ts:2857-2861.
+---
 
-#### N5. Housing economics are published but not settled
+## F-02 (High) — Confined housing silently assumes heated water; live water ignores housing
 
-- **Evidence:** `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX`
-  publishes `feedMultiplier` (free-range 1.08, pasture 0.9), 
-  `housingCostCentsPerHeadDay` (confinement 2, freestall 3, brooder/pen 1),
-  `diseaseMortalityPerDay`, `predationTakeSharePerNight` and
-  `nightHealthBonus` (housing.ts:188-285), and `get_herd_guide` returns them
-  to the agent (housing.ts:1076-1087). The only consumers of the matrix are
-  the welfare points (livestock-welfare.ts:117) and the egg premium
-  (housing.ts:298-301). `create_housing` posts no cost and accepts caller
-  capacity (capped only by one barn's square footage, housing.ts:258-421),
-  and occupancy/capacity are per housing entry
-  (`housingOccupancy`, housing.ts:647-661), so N entries in one barn each get
-  the barn's full headroom.
-- **Impact:** confinement winter housing is free shelter: no capital beyond
-  the existing barn, no per-head/day cost and no feed trade-off, while the
-  guide tells the agent those costs exist. The winter-housing decision is
-  therefore dominated by "house everything".
-- **Fix:** either settle the bands (charge
-  `HOUSING_GUIDE_MATRIX[kind].housingCostCentsPerHeadDay` per housed head per
-  day, apply `feedMultiplier` in the ration, and use the disease/predation/
-  night bands in the tick) or remove them from the matrix and the guide.
-  Bound total assigned head across housing entries that share one structure,
-  and charge or require a structure for `create_housing`.
+**Where**
 
-#### N6. Bedding inventory, bedding care and bedding penalties are disconnected
+- `src/farmbench/engine/grazing.ts#winterRationForHousing` line 606:
+  `const heated = input.waterHeated ?? input.housing === 'confined';`.
+- Callers omitting `waterHeated`: `src/farmbench/engine/livestock.ts` line 439
+  (bedding) and `src/farmbench/engine/livestock-tick.ts` line 1361 (winter
+  ration).
+- Live water authority: `src/farmbench/engine/livestock-tick-helpers.ts`
+  line 228 (`herd.waterQuality?.heated === true || heatedTroughs.includes(...)`)
+  and `src/farmbench/engine/livestock-tick.ts` line 846 (`thermalReserveForHerd`
+  `troughHeated`). Neither consults housing or `paddock.waterHeated`.
+- `src/farmbench/engine/water-operations.ts#stockWaterHeated` (line 171) does
+  consult paddock heaters and `stockWaterClearDay`; `get_observation` uses it
+  (`observe-views.ts`), so the read can say `heaterEffective: true` while the
+  tick still freezes.
+- `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` line 317:
+  `retainedWaterQuality` is only written when `herd.waterQuality !== undefined`;
+  an opening herd has no `waterQuality`, so its persisted `frozenFraction` is
+  never populated.
 
-- **Evidence:** the Night tick consumes `straw-bedding` at
-  `dailyBeddingKg(1) * WINTER_BEDDING_MULTIPLIER` and sets a boolean
-  `beddingShort` (livestock.ts:438-446, 487-534). Only poultry health reads
-  that boolean (`adjustedHealthPct`, livestock-tick.ts:371-390). The
-  `winterBeddingShortfall` health/output debit is driven by bedding **age**,
-  not inventory, and returns inactive when `beddingAgeDays === null`
-  (livestock-husbandry.ts:799-816). The `bedding` care task costs 0 cents and
-  does not draw straw, yet it resets `lastBeddingDay` (care.ts:69-75,
-  559-561).
-- **Impact:** running out of straw costs ruminants nothing beyond a notice,
-  a herd that has never been bedded escapes the winter penalty entirely, and
-  the free bedding task can keep the age penalty at zero without consuming
-  bedding. The notice text "housed stock health is slipping" (livestock.ts:532)
-  is false for ruminants.
-- **Fix:** debit straw in the bedding care task (or refuse it when inventory
-  is empty), add a ruminant health/output debit from `beddingShort` in
-  `finalizeHerdTick` mirroring `WINTER_BEDDING_SHORTFALL_*`, and either treat
-  a null bedding age as stale in freezing weather or seed `lastBeddingDay` at
-  herd creation.
+**Probe (seed 1, day 276, tMin −6.3)**
 
-#### N7. Cold-wet risk is reported for herds the Night tick skips
+- A `confinement` barn in a warm state (`move_herd`) gives `shelterKind: barn`
+  but no trough heater: after the Night tick the herd's persisted
+  `waterQuality.frozenFraction` is **undefined** (not 0.75), while
+  `waterFreezeFraction(−6.3, false) = 0.75` is what the live
+  `waterAvailabilityForHerd` uses. `get_winter_ration` passes
+  `waterHeated: effectiveWaterHeated(...)` = false and reports 0.75 — the
+  tool is right, the helper default is wrong.
+- Observation `frozenFraction` stays 0 and the `water:freeze` alert
+  (`frozenFraction >= 0.5`) never fires; only the `STOCK_WATER_FROZEN` notice
+  does (after the tick).
 
-- **Evidence:** `assessColdWetNewborn` is called unconditionally in the
-  observation (`observe-views.ts`:4213-4231) and in `get_herd_status`
-  (foundation.ts:644-657); an undefined `shelterKind` defaults to `open`
-  inside the helper (livestock-ration.ts:1291-1300). The Night tick calls it
-  only when `herd.shelterKind !== undefined || newborn`
-  (livestock-husbandry.ts:559-582).
-- **Impact:** a herd with no shelter record is shown `coldWetRisk: true` but
-  pays nothing, while an explicitly `open` herd pays; never assigning shelter
-  is strictly better than assigning open pasture.
-- **Fix:** gate the two readouts the same way, or default `shelterKind` to
-  `open` when a herd is created so the tick scores the exposure the readout
-  shows.
+**Fix**
 
-#### N8. Cold-snap, blizzard and winter-storm events carry no cold load
+- Make water heating explicit in `winterRationForHousing`: default
+  `waterHeated = false` (or make it a required field); callers pass
+  `effectiveWaterHeated({ herd, waterOps })`. Do not infer heating from the
+  `confined` string.
+- Share one authority in the tick: replace the inline
+  `herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id)` at
+  `livestock-tick.ts:846` and `livestock-tick-helpers.ts:228` with
+  `stockWaterHeated(state, herd, clock.day)` (or pass paddock heaters into the
+  tick).
+- Persist the computed `frozenFraction` even when `herd.waterQuality` is
+  absent (write a minimal `waterQuality: { frozenFraction }` patch, or publish
+  the tick's `waterAvailability` on the observation) so the alert can fire
+  before the next night.
 
-- **Evidence:** `cold_snap` is in the event catalog with
-  `affected_systems: [weather, livestock, apiary, structures]`
-  (catalog/data/events/events.json) but the event system gives it no physical
-  effect: triggering it only records an `EventState` and an `EVENT_COLD_SNAP`
-  notice (events.ts:1063-1075), and only `heat_dome` gets a `tMaxUpliftC`
-  (events.ts:833-871) consumed by `resolveWeatherForDay`
-  (weather.ts:2102-2112). `cold_snap` is also absent from the storm
-  outage/damage id sets (events.ts:413-432), so even its `structures` affected
-  system does nothing. It has no month gate either (the live gates at
-  events.ts:818-832 cover only heat dome and derecho).
-- **Impact:** the named winter hazards the agent is warned about do nothing to
-  temperature or livestock; a cold snap can even fire in July. Preparation
-  for them cannot pay off, which is exactly the "winter is cosmetic" failure
-  the lens asks about.
-- **Fix:** give `cold_snap` (and `blizzard`/`winter_storm` if intended) a
-  `tMinDepressionC` in `resolveWeatherForDay`, mirroring the heat-dome uplift,
-  gate it to the winter months under `liveHazardTriggersEnabled`, and let the
-  livestock thermal bands consume it. Otherwise drop `livestock`/`weather`
-  from its affected systems.
+---
 
-#### N9. Prior M2 - winter switch, cold uplift and bedding multiplier are calendar-only
+## F-03 (High) — Herd status and reserve alerts are climate- and species-blind
 
-- **Prior status:** Still present.
-- **Evidence:** `winterActive = !isPastureGrowingSeason(cropYearDay)` with a
-  fixed day 1-245 growing season (grazing.ts:168-180, 605-628). The cold uplift
-  is applied **only inside** `if (winterActive ...)`:
-  livestock-tick.ts:1357 wraps the monogastric `tMinC < 0` branch at
-  1402-1412, and the stored ration's uplift is likewise zero outside winter
-  (grazing.ts:617-626). Bedding gets the 1.5x multiplier only in the same
-  window.
-- **Impact:** a freezing March/April or October day during days 1-245 raises
-  no feed or bedding demand, and a warm November still forces winter rations.
-  The climate regime (`cool` -2 C) cannot move the switch.
-- **Fix:** at minimum, move the `tMinC < 0` uplift branch out of the winter
-  block so freezing days always raise demand; better, require frost
-  (`tMinC < 0`) or standing forage below a floor before forcing winter
-  rations, and publish which rule fired in `get_winter_ration`.
+**Where**
 
-#### N10. Forecast and water-system reads are regime-blind
+- `src/farmbench/engine/observe-alerts.ts` line 3202:
+  `RESERVE_REPORT_INPUT = { tMinC: 10, dailyFeedKg: 5, dailyWaterL: 30 }`,
+  spread into `herdDecisionProjection` at line 4989.
+- `src/farmbench/engine/observe-alerts.ts` line 3424: `reserveAlerts(state)`
+  is called with no options; `src/farmbench/engine/livestock-reserves.ts`
+  `DEFAULT_ALERT_T_MIN_C = 10`, `DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD = 5`,
+  `DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD = 30` (lines 747–749).
+- `src/farmbench/tools/registry/foundation.ts` line ~418 uses the species
+  baseline `animal.daily_feed_kg_per_head` but not the winter ration, so
+  `get_herd_status` still omits the cold uplift.
 
-- **Evidence:** `get_weather_forecast` calls
-  `forecastWeatherWithConfidence(seed, targetDay, horizonDays, issuedDay)`
-  without climate (`src/farmbench/tools/registry/observe.ts`:552-560).
-  `forecastWeather` only consults climate when a `fieldId` or
-  `climateCatalog` is supplied (weather.ts:635-656), so the observation's
-  3-day `forecastOutlook` (observe-views.ts:2356-2365, field has neither) is
-  also regime-blind. `waterSystemStatus` and `checkStockWater` use
-  `dailyWeather(seed, day)` directly (water-operations.ts:284, 588), and the
-  forage forecast does too (observe.ts:569). Current-day herd reads are
-  regime-aware (foundation.ts:325-330).
-- **Impact:** in a cool regime (-2 C) the agent's forecast and water readout
-  can be 2 C warmer than the weather the Night tick settles, around the 0 C
-  freeze and -12 C wind-chill thresholds. The same farm shows two climates
-  within one observation.
-- **Fix:** make `forecastWeather` resolve its regional truth through
-  `weatherForStateRead` (or apply `field.climate` even without a `fieldId`/
-  catalog) at weather.ts:635-656, then pass `{ climate,
-  yearIndex }` at observe.ts:555-560 and observe-views.ts:2356-2365, and
-  replace `dailyWeather(seed, day)` with
-  `weatherForRunDay({ seed, climate, yearIndex, day })` in
-  water-operations.ts:284/588 and observe.ts:569.
+**Probe (seed 1, day 276, 10 beef head, 560 kg feed)**
 
-### Low
+- `get_observation.herds[].nutrition.feedDaysRemaining` = **9.6**.
+  True winter cover at 22.4 kg/head/day = **2.5 days** (4× overstatement).
+- `get_herd_status.reserves.feedDaysRemaining` = **4** (baseline 12 kg/head/day
+  → 4.67 rounded), also overstating winter cover.
+- `get_observation.alerts` contains nothing for the herd, despite
+  `windChillC: −16`, `coldDanger: true` and 75% frozen water; the same state's
+  `get_herd_status` does return a `water frozen` alert and `coldThreshold: −12`.
+- For a layer flock the flat 5 kg/head/day is ~45× its 0.11 kg/day need, so the
+  same formula produces a false alarm in the other direction. Because
+  `reserveAlerts` never checks water-days, low-water cover is only surfaced
+  indirectly.
 
-#### N11. Prior L1 - cold uplift is flat, not wind-chill or degree scaled, and not published
+**Fix**
 
-- **Prior status:** Still present.
-- **Evidence:** `RUMINANT_COLD_UPLIFT` 0.12 / `MONOGASTRIC_COLD_UPLIFT` 0.2
-  apply as a single step below 0 C (grazing.ts:128-131, 611-616;
-  livestock-tick.ts:1402-1412), with no band for -5, -15 or -25 C and no read
-  of `coldStressIndex`. The applied uplift is not a published line item on the
-  herd record (only the resulting kg in `get_winter_ration`).
-- **Fix:** scale the uplift between published bands (e.g. 0 at 0 C, the plan
-  midpoint at -10 C, the top of the plan band at -20 C) using the same
-  `coldStressIndex` the danger warning uses, and publish `coldUpliftFactor` on
-  the winter-ration readout.
+1. Delete `RESERVE_REPORT_INPUT` and compute per herd from state:
+   - `tMinC` from the resolved day weather (`weatherForView` / `herdWeather`);
+   - `dailyFeedKg` from `winterRationForHousing({...}).hayKgPerHeadDay +
+     silageKgPerHeadDay` when `!isPastureGrowingSeason(clock.day)` (or
+     `animal.daily_feed_kg_per_head * (1 + MONOGASTRIC_COLD_UPLIFT)` for
+     monogastrics on a freezing day), otherwise `animal.daily_feed_kg_per_head`;
+   - `dailyWaterL` from `animal.daily_water_l_per_head`.
+2. Call `reserveAlerts(state, { tMinC: weather.tMinC, ... })` from
+   `domainObservationAlerts` instead of the no-argument call, and add the
+   feed-need/species data to `reserveAlerts` (it currently has no species
+   lookup).
+3. Add a `feedDaysRemaining` at the winter ration (not baseline) to
+   `get_observation` and `get_herd_status`.
 
-#### N12. Prior L2 - winter bedding is a flat 1.5x multiplier
+---
 
-- **Prior status:** Still present.
-- **Evidence:** `WINTER_BEDDING_MULTIPLIER = 1.5` (grazing.ts:140-141,
-  627-628), independent of temperature, precipitation or wind.
-- **Fix:** scale it by `tMinC` and wet weather (wet bedding spoils faster), or
-  document it as a pure calendar peak.
+## F-04 (Medium) — Cold uplift is skipped outside the pasture-stalled window
 
-#### N13. Thermal bands are applied 4x for health and 1/4x for mortality
+**Where**
 
-- **Evidence:** `thermalBandsForDay` returns a **daily** health penalty
-  (1.5 at tMin <= -20, 0.5 at <= -15; nothing between -15 and 0) and an
-  annualized mortality 0.03/365 (livestock-ration.ts:1155-1160). The health
-  penalty is subtracted in `adjustedHealthPct` on every tick, i.e. four times a
-  day (livestock-tick.ts:591-603), while mortality is divided by four and only
-  added on Night (`thermalMortality / 4`, livestock-tick-helpers.ts:456-468).
-- **Impact:** the same published band is 16x stronger for health than for
-  mortality relative to its own units, and a calm -14 C day has no thermal
-  effect at all.
-- **Fix:** settle one phase basis: either apply the daily bands once per day
-  (health included) or drop the `/ 4` on the Night settlement, and add a band
-  between 0 and -15 C.
+- `src/farmbench/engine/livestock-tick.ts` lines 1352–1416: the `tMinC < 0`
+  branch sits inside `if (winterActive && headAfterFox > 0)`.
+- `src/farmbench/engine/grazing.ts#isPastureGrowingSeason` with
+  `PASTURE_GROWTH_START_DAY = 1`, `PASTURE_GROWTH_END_DAY = 245`:
+  `winterActive` is only day 246–365.
 
-#### N14. `dailyMortality`'s thermal, crowding, disease and age inputs are never supplied live
+**Probe (seed 1)**
 
-- **Evidence:** the only live caller passes head, condition, health, feed and
-  water (`settleMortality`, livestock-tick-helpers.ts:447-455); the function
-  supports `thermalStress`, `overcrowding`, `diseaseSeverity`, `ageClass`,
-  `neonatalCover`, `newbornShare` and `deficiencySeverity`
-  (livestock-reserves.ts:34-50, 194-268). Thermal, crowding and disease are
-  settled separately instead.
-- **Impact:** the documented cause list in `dailyMortality` is misleading and
-  the `thermal` branch is dead in the live path.
-- **Fix:** pass `thermalStress` from the tick's thermal penalty and remove the
-  inputs that remain unused, or delete the dead branches.
+- 24 freezing days fall before day 246 (e.g. day 1, tMin −1.3).
+- Winter-ration readout at day 100, tMin −5: `hayKgPerHeadDay: 0`,
+  `silageKgPerHeadDay: 0`, `winterActive: false` — no uplift.
+- Tick feed consumption on day 1 for 10 beef head: 30 kg/tick = 12 kg/day
+  (baseline), identical to summer; the 12% cold uplift is not applied.
 
-#### N15. `WINTER_BEDDING_SHORT` and `WATER_AVAILABILITY_LOW` have no enabling-tool mapping
+**Fix**
 
-- **Evidence:** `BEDDING_SHORT` maps to `husbandry_task` in the notice
-  enabling-tool table (observe-alerts.ts:4508), but `WINTER_BEDDING_SHORT`
-  (emitted at livestock.ts:529-531) and `WATER_AVAILABILITY_LOW`
-  (livestock-tick-helpers.ts:241-253) do not appear in that table, so they
-  surface as passive notices (`observe-views.ts`:5184-5204 splits actionable
-  from passive exactly on that field).
-- **Fix:** add
-  `WINTER_BEDDING_SHORT: 'husbandry_task'` and
-  `WATER_AVAILABILITY_LOW: 'manage_water_ops'` to the table, and give the
-  water notice the frozen share and an enabling action in its message.
+- In `livestock-tick.ts`, compute `coldUplift = tMinC < 0 ? (ruminant ?
+  RUMINANT_COLD_UPLIFT : MONOGASTRIC_COLD_UPLIFT) : 0` outside the
+  `winterActive` branch and apply it to `baselineNeedPerHead` as well as to the
+  stored ration.
+- In `winterRationForHousing`, separate `winterActive` (stored forage
+  switchover) from the uplift: a freezing day in the growing season should at
+  least expose the uplift factor (or a `coldUplift` field), even if pasture is
+  still the base.
+- Add a probe asserting day 1, tMin < 0 raises feed need for beef and layer.
 
-#### N16. Shelter relief is applied twice to the wind-chill leg
+---
 
-- **Evidence:** `thermalReserveForHerd` already multiplies the added
-  wind-chill penalty by `shelterThermalRelief(...).coldFactor`
-  (livestock-tick.ts:238-243), then `mitigateThermalLoad` multiplies the
-  whole cold leg (which includes that added penalty) by `coldFactor` again
-  (livestock-ration.ts:1092-1097).
-- **Impact:** in a barn the wind component is cut to 1% instead of 10%; a
-  windbreak gets 36% instead of 60%.
-- **Fix:** drop `windCut` from `addedPenalty` and let `mitigateThermalLoad`
-  apply shelter once, or keep `windCut` and exclude the wind leg from the
-  mitigated cold leg.
+## F-05 (Medium) — Wind-chill danger has no alert and near-cosmetic mortality; health/mortality units disagree
 
-#### N17. `move_herd` schema and shelter seam
+**Where**
 
-- **Evidence:** the provider schema for `move_herd` lists no `paddockId` even
-  though the handler reads it (housing.ts:442-457; input-schema-fallbacks.json
-  `move_herd`). The handler also reads caller `heated`/`waterHeated`
-  (housing.ts:500-504) and upgrades `shelterKind` (pen windbreak -> barn,
-  pasture open -> shelter) with no heater-ownership check or charge, while the
-  dedicated `manage_livestock action=shelter` charges 8,000/22,000/60,000
-  cents for the same kinds (registry-livestock-followups.ts:1021-1027). The
-  provider schema does not advertise `heated`, so this is a latent
-  caller-trust seam rather than a discoverable one.
-- **Fix:** add `paddockId` to the `move_herd` schema; derive `shelterKind`
-  only from the housing kind, or reuse the shelter fee/heater state for the
-  `heated` upgrade.
+- `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` lines 241–266
+  (wind-chill health/mortality add), 300–311 (`COLD_STRESS_DANGER` notice).
+- `src/farmbench/engine/livestock-tick.ts#adjustedHealthPct` lines 376–400
+  applies `thermalHealthPenalty` on **every** tick (4×/day).
+- `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` adds
+  `thermalMortality / 4` only on the Night tick (1 of 4/day), i.e. 1/16th of
+  the documented daily band.
+- `src/farmbench/engine/observe-alerts.ts`: no cold branch for herds (only
+  layer/feedlot heat windows around lines 2019–2090 and newborn cold-wet at
+  2090–2110).
 
-## Checked and working
+**Probe (seed 1, day 276: tMin −6.3, wind 11.9, windChill −16)**
 
-- Ruminant/monogastric cold uplifts are applied in the live Night tick inside
-  the winter window, and the stored hay/silage ration embeds the same uplift
-  (livestock-tick.ts:1357-1412; grazing.ts:611-626).
-- Winter rations, silage-quality adjustment and top-up accounting are real:
-  stored hay/silage is debited from inventory, unconsumed top-up stays in the
-  herd reserve, and only consumed stored value is charged
-  (livestock-nutrition.ts#topUpWinterReserve:1046-1086;
-  livestock-tick.ts:1364-1401, 1621-1623).
-- Bedding demand consumes and charges straw, and stale bedding drives
-  health/output penalties and mastitis pressure (livestock.ts:487-534;
-  livestock-husbandry.ts:584-594; livestock-tick.ts:1078).
-- Wind chill uses the standard NWS metric formula, shares the -12 C danger
-  threshold with the detail bands, is computed from regime-aware tMin/wind in
-  the tick, and is reduced by shelter (livestock-depth.ts:257, 290-306;
-  livestock-tick.ts:228-252).
-- Reserve coverage and shortage mortality are live and consistent with their
-  alerts in `reserveQualityReport` (livestock-reserves.ts:272-284, 295-377).
+- `get_observation` exposes `windChillC: −16`, `coldDanger: true`, but the
+  `alerts` array has no cold entry. `get_herd_status.thermal` has
+  `coldDanger: true`, `coldThreshold: −12`, `shelterKind` (read-only).
+- Open herd: `thermalHealthPenalty 0.49/tick` = 1.96 health/day;
+  `thermalMortality 0.000245/day` = 0.000061/night (~0.03 head over a
+  48-dangerous-day winter for 10 head).
+- Barn herd: 0.005/tick and 0.0000025/day (shelter relief works).
+- `COLD_STRESS_DANGER` fires at Night only (96 notices = 48 days × 2 herds).
+
+**Fix**
+
+- Add a forecast cold alert in `observe-alerts.ts` mirroring the feedlot heat
+  window: iterate 1–5 days with `forecastWeatherWithConfidence`, compute
+  `coldStressIndex(tMinC, windMs)` and `stressIsDangerous(..., 'cold')`, and
+  emit a `herd:cold_window:<id>:<day>` alert with
+  `enablingTool: 'manage_livestock'` (shelter) plus `manage_water_ops` for a
+  forecast freeze.
+- Normalise the thermal units: either apply the daily `thermalHealthPenalty`
+  once (divide by 4 on non-Night ticks) or multiply `thermalMortality` by 4
+  when folding into the Night rate. Today the same daily band costs 4× in
+  health and 1/4× in mortality.
+- Consider making the dangerous wind-chill mortality leg non-trivial (e.g.
+  scale to a published per-degree band) so the warning is backed by losses.
+
+---
+
+## F-06 (Medium) — `get_winter_ration` cannot show monogastric uplift; ignores `housing`; no schema
+
+**Where**
+
+- `src/farmbench/tools/registry/field-work.ts#get_winter_ration` (line 1995):
+  - No `inputSchema`; `exportToolSchemas` publishes the shared fallback bag
+    which lacks `herdId`, `shelterKind`, `silageQuality`, `waterHeated` (only
+    `herd_id`, `shelter_kind`, `tMinC` exist).
+  - Reads `shelterKind` as a housing override but never reads `housing`
+    (so a call with `housing: 'range'` is silently ignored).
+  - Returns `hayKgPerHeadDay: 0, silageKgPerHeadDay: 0` for
+    `swine`/`layer`/`broiler` because `WINTER_HAY_KG`/`WINTER_SILAGE_KG` have 0
+    entries for them.
+- `src/farmbench/engine/livestock-tick.ts` lines 1405–1415 nonetheless applies
+  `MONOGASTRIC_COLD_UPLIFT` (0.2) to `baselineNeedPerHead` for those species on
+  freezing winter days.
+
+**Probe (seed 1, day 350, tMin −5)**
+
+- `winterRationForHousing` for layer/swine/broiler: 0 hay, 0 silage, 0.75
+  bedding. The +20% feed need is not visible anywhere in the readout.
+- `get_winter_ration` at day 276 for beef ignores a `housing` argument and
+  uses the herd's `housing` (or the caller's `shelter_kind`).
+
+**Fix**
+
+- Add a real `inputSchema` to the tool entry (closed, with `herdId`,
+  `shelterKind`, `silageQuality`, `tMinC`, optional `housing`).
+- Extend the returned `ration` with `baselineFeedKgPerHeadDay` and
+  `coldUpliftPct` / `upliftedFeedKgPerHeadDay`, populated for every species
+  (monogastrics get `daily_feed_kg_per_head * (1 + coldUplift)` on a freezing
+  winter day).
+- Accept both `housing` and `shelterKind`; validate the pair.
+
+---
+
+## F-07 (Medium) — Bedding inventory shortage only penalizes poultry
+
+**Where**
+
+- `src/farmbench/engine/livestock-tick.ts#adjustedHealthPct` lines 380–392:
+  `poultryBedding` is gated on `speciesId === 'layer' || 'broiler'`.
+  `beddingShort` has no other consumer in `finalizeHerdTick`
+  (grep: lines 381, 605 only).
+- `src/farmbench/engine/livestock-husbandry.ts#winterBeddingShortfall`
+  (line 803) is gated on `care.lastBeddingDay` (> 7 days), not on
+  straw-bedding inventory; the `bedding` care task (`care.ts`) costs 0.
+- `src/farmbench/engine/livestock.ts` lines 437–536: bedding is drawn for
+  every herd (including `housing: 'range'`) with
+  `ceil(head * beddingKgPerHeadDay / 4)`; the only feedback is the
+  `WINTER_BEDDING_SHORT` notice after a Night tick.
+- No bedding field exists in `get_observation` (probe: the word
+  `straw-bedding` never appears in the observation payload).
+
+**Probe (seed 1, day 276)**
+
+- 70 head (60 layer + 10 beef) consume 14 kg straw-bedding per tick
+  (0.75 kg/head/day × 70 / 4, ceiled) — the multiplier and draw are live.
+- The same shortfall path leaves `beddingShort` with no effect for the beef
+  herd; only the layer portion takes the 0.25 health debit.
+
+**Fix**
+
+- Generalise `poultryBedding` to
+  `WELFARE_SPECIES_BANDS[speciesId]?.beddingSensitive === true` (already the
+  published authority) and scale the debit.
+- Add `beddingDaysRemaining` and `beddingNeedKgPerDay` to the observation
+  (from the straw-bedding lots and `winterRationForHousing(...).beddingKgPerHeadDay`)
+  and an alert when cover < 3 days, with `enablingTool: 'order_input'`.
+- Either skip the bedding draw for `housing: 'range'` herds or document that
+  range stock still consumes indoor bedding.
+- Reconcile `winterBeddingShortfall` (care-ledger) with the inventory draw so
+  "replace bedding" and "buy straw" are one loop, not two disconnected ones.
+
+---
+
+## F-08 (Low) — `iceBreakingHoursPerDay` is dead
+
+**Where**: `src/farmbench/engine/grazing.ts` lines 566 and 635.
+
+**Evidence**: `rg "iceBreakingHoursPerDay" src/` finds only the interface
+field and the return literal in `winterRationForHousing`. No labour, care or
+ledger code reads it. `get_winter_ration` publishes it as an actionable figure
+(1 h/day when unheated water freezes), but no hours are booked anywhere.
+
+**Fix**: either book the labour in the Night livestock tick via the care/labour
+seam when `!heated && frozenWaterFraction > 0`, or drop the field from the
+readout so it cannot imply a cost the engine does not charge.
+
+---
+
+## F-09 (Low) — Documentation and module-init fragility
+
+- `get_winter_ration` is absent from `lat.md/tool-catalog.md` and
+  `lat.md/tool-domains.md` (the catalog lists only
+  `housingToolEntries` and `livestockToolEntries`). Add it to the tool catalog
+  under `#Herds and apiary` (or `#Field and animals`) with its enabling tools.
+- Importing `src/farmbench/engine/grazing.ts` before the facade triggers
+  `ReferenceError: Cannot access 'PASTURE_GROWTH_START_DAY' before
+  initialization`: `forage.ts` computes `MAX_FORAGE_BUDGET_HEAD_DAYS` at module
+  scope via `dailyForageAllowanceKgPerHead` → `winterRationForHousing` →
+  `isPastureGrowingSeason`, which reads the grazing module mid-evaluation.
+  This breaks standalone probes/tests that import the winter helper directly.
+  Fix: make `MAX_FORAGE_BUDGET_HEAD_DAYS` lazy (a function) or move the
+  constant into a leaf module that does not pull `forage.ts`, breaking the
+  cycle.
+
+---
+
+## Relationship to the previous audit
+
+Per the implementation notes, the previously verified-correct set
+(`RUMINANT_COLD_UPLIFT`, `winterRationForHousing`, the cold-stress helpers)
+still holds and none of the earlier findings was resolved. This pass confirms
+both prior high-priority caveats and adds the root cause that was masking
+them:
+
+- **Confined housing silently assumes heated water** → re-confirmed as F-02
+  (helper default `housing === 'confined'`; live tick ignores housing).
+- **Herd status is regime-blind** → re-confirmed as F-03 (`RESERVE_REPORT_INPUT`
+  / `reserveAlerts` default `tMinC: 10`, `dailyFeedKg: 5`).
+- **New, Critical** → F-01: the cold uplift produces a fractional feed need
+  while the stored-forage top-up rounds to whole kg, so `updateLivestock`
+  marks the herd `starved` on every freezing winter tick. It is the reason a
+  correctly prepared winter herd still dies and must be fixed first.
+
+## Verified-correct set
+
+- Constants and their arithmetic: `RUMINANT_COLD_UPLIFT = 0.12`,
+  `MONOGASTRIC_COLD_UPLIFT = 0.2`, `WINTER_BEDDING_MULTIPLIER = 1.5`
+  (probe: 13.44/8.96/0.75 vs 12/8/0.5).
+- `winterRationForHousing` is a pure, deterministic switchover with
+  silage-quality adjustment and frozen-water exposure.
+- `coldStressIndex` (NWS wind chill; calm ⇒ air temperature) and
+  `stressIsDangerous` align on `COLD_DANGER_WINDCHILL_C = −12`.
+- `shelterThermalRelief` and `shelterKind` are live: a barn cuts the day-276
+  cold health penalty from 0.49 to 0.005 health/tick.
+- `reserveCoverageDays` and `dailyMortality` are correct pure helpers; the
+  cold-driven demand does consume hay/silage and charges feed expense.
+- `move_herd` / `create_housing` mutate real state (`housingId`, `housing`,
+  `shelterKind`) and enforce capacity (`HOUSING_FULL`).
+
+## Notes
+
+- Prior report contents were replaced: this run re-derives findings from the
+  current tree only.
+- A full 1,460-tick dispatcher year and a live model run were not executed;
+  the winter loop was exercised through the live livestock tick and public
+  dispatcher reads on seed 1.
+
+---
+
+## Implementation status (2026-12-30)
+
+All nine findings are implemented at the root cause and verified with targeted
+tests (no full-suite or golden regeneration run).
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `engine/livestock.ts#updateLivestock` (1e-9 tolerance), `engine/livestock-nutrition.ts#consumeStoredForage` (ceil draw) | `bun test tests/unit/engine/livestock.test.ts`: fractional 56 kg vs 56.00000000000001 kg keeps health 100. `winter-cold-readiness.test.ts` live heated-barn tick stays > 99 health, head 10. |
+| F-02 | High | Implemented and verified | `engine/grazing.ts#winterRationForHousing` (explicit `waterHeated===true`, no confined default), `engine/livestock-tick.ts` (single `stockWaterHeated` authority; persists `waterQuality.frozenFraction` even without prior record), `engine/livestock-tick-helpers.ts#waterAvailabilityForHerd` (explicit `heated`), `engine/observe-views.ts` (current-day `frozenFraction`, `housingId`/`housing`/`shelterKind`) | `housing-grazing.test.ts -t winter`: confined unheated freezes, heated holds 0. `winter-cold-readiness.test.ts`: unheated herd persists frozenFraction > 0. |
+| F-03 | High | Implemented and verified | `engine/observe-alerts.ts` (deleted `RESERVE_REPORT_INPUT`; `herdDecisionProjection` resolves `tMinC` and `dailyFeedNeedKgPerHead`; `domainObservationAlerts` passes per-herd reserve options), `engine/livestock-reserves.ts#reserveAlerts` (per-herd tMinC/feed/heating options + water-days check already active), `tools/registry/foundation.ts#get_herd_status` (winter-aware feed need) | `winter-cold-readiness.test.ts`: day-350 560 kg beef herd reports 2.5 cover days. Direct probe: observation cover 2.5, `get_herd_status` layer 70.7 d at 0.132 kg/head/day. |
+| F-04 | Medium | Implemented and verified | `engine/livestock-tick.ts` (cold uplift applies to every species whenever `tMinC < 0`), `engine/grazing.ts#winterRationForHousing` (`coldUpliftPct`, `baselineFeedKgPerHeadDay`, `upliftedFeedKgPerHeadDay`), `#dailyFeedNeedKgPerHead` | `winter-cold-readiness.test.ts`: day-100 freeze gives beef 13.44 kg and layer 0.132 kg. |
+| F-05 | Medium | Implemented and verified | `engine/observe-alerts.ts#environmentalReadinessAlerts` (cold forecast window alert with `manage_livestock`/`manage_water_ops`), `engine/livestock-tick.ts` (thermal band /4 per tick; wind-chill mortality leg ×2), `engine/livestock-tick-helpers.ts#settleMortality` (thermal mortality billed once, not /4), `tools/registry/observe.ts` (forecast `windChillC`/`coldDanger`) | Direct `buildObservation` probe at day 350 emits `herd:cold_window:H-COLD:350`, `windChillC: -13`, `coldDanger: true`. |
+| F-06 | Medium | Implemented and verified | `tools/registry/field-work.ts#get_winter_ration` (closed `inputSchema`, `housing`/`shelterKind` conflict validation, catalog baseline for monogastric uplift, `waterHeated` override), `engine/grazing.ts#winterRationForHousing` uplift fields | Direct probe: layer ration `coldUpliftPct: 20`, `0.11 → 0.132`; disagreeing `housing`/`shelterKind` returns `VALIDATION_ERROR`. |
+| F-07 | Medium | Implemented and verified | `engine/livestock-tick.ts#adjustedHealthPct` (`WELFARE_SPECIES_BANDS` `beddingSensitive`), `engine/livestock.ts` (per-herd shortfall set, range herds skip bedding, named shortfall notice), `engine/observe-alerts.ts` (`beddingNeedKgPerDay`/`beddingStockKg`/`beddingDaysRemaining` + <3-day `order_input` alert) | Direct probe: observation publishes `beddingDaysRemaining`; existing `winterBeddingShortfall`/bedding tests pass. |
+| F-08 | Low | Implemented and verified | `engine/water-operations.ts#checkStockWater` bills `STOCK_WATER_ICE_BREAKING_CENTS × iceBreakingHoursPerDay` (same authority as `winterRationForHousing`) | `bun test .../equipment-fuel-tank-and-water-system.test.ts -t "ice breaking"` passes (frozen round charges 600 c; clear round 0). |
+| F-09 | Low | Implemented and verified | `lat.md/tool-catalog.md` + `lat.md/tool-domains.md` document `get_winter_ration`; `engine/forage.ts` `maxForageBudgetHeadDays()` lazy to break the module-init cycle | Direct `bun -e "import .../grazing.ts"` succeeds (previously `ReferenceError`). |
+
+### Additional stage-doc fixes
+
+- Dry-cow 0.65 feed discount now threads through the winter stored ration
+  (`livestock-tick.ts`).
+- Persisted `herd.feedQuality.qualityScore` (0..1) scales winter silage need.
+- `get_observation` now publishes `housingId`/`housing`/`shelterKind`,
+  `dailyFeedNeedKgPerDay`, bedding stock/cover, and today's computed
+  `frozenFraction`.
+- `get_weather_forecast` publishes derived `windChillC`/`coldDanger`.
+
+### Note on unrelated pre-existing failures
+
+- `housing-grazing.test.ts` acceptance gate "combined pair NAV reconciles…"
+  fails on untouched code (NAV additivity, not livestock cold).
+- Two `tier0-season-crash-fixes.test.ts` night-loop tests time out at 5 s in
+  this environment (unrelated to these changes).

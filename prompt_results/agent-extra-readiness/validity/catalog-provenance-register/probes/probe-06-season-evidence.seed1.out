@@ -1,0 +1,57 @@
+{
+  "seed": "1",
+  "dispatch": {
+    "phasesRun": 4,
+    "phaseResults": [
+      {
+        "tick": 1,
+        "code": "OK"
+      },
+      {
+        "tick": 2,
+        "code": "OK"
+      },
+      {
+        "tick": 4,
+        "code": "OK"
+      },
+      {
+        "tick": 4,
+        "code": "OK"
+      }
+    ],
+    "elapsedMs": 23294,
+    "msPerPhase": 5824,
+    "estimatedFullYearMs": 8502310,
+    "finalTick": 4,
+    "finalDay": 2
+  },
+  "provenance": {
+    "beforeHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "afterHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "hashStableAcrossTicks": true,
+    "beforeCounts": {
+      "total": 103,
+      "sourced": 17,
+      "decision": 2,
+      "provisional": 84,
+      "untagged": 0
+    },
+    "afterCounts": {
+      "total": 103,
+      "sourced": 17,
+      "decision": 2,
+      "provisional": 84,
+      "untagged": 0
+    },
+    "countsStableAcrossTicks": true,
+    "hashCatalogProvenance": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "validityStatusCounts": {
+      "total": 103,
+      "sourced": 17,
+      "decision": 2,
+      "provisional": 84,
+      "untagged": 0
+    }
+  }
+}

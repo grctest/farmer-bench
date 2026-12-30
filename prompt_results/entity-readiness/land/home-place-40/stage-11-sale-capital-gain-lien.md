@@ -1,23 +1,38 @@
-# Stage 11 — Sale, capital gain and lien (`home_place_40`)
+# Stage 11 — Sale, capital gain and lien
 
-Verdict: **Partially functional**. The sale path is one-shot, lien-guarded, engine-priced and removes the parcel from every NAV input; but a parcel mortgage balance can outlive its repaid loan (HP40-04) and a loss sale leaves residual basis in the ledger land account (HP40-14). Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
+**Verdict: Functional at source level (runtime not re-probed).**
+`home_place_40` must be owned (via buyout) before sale. The sale is engine-quoted, rejects liened collateral, removes the parcel/field from NAV and refuses a second sale. The capital gain is a bounded revaluation over persisted book value.
 
 ## Evidence matrix
 
-| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `sell_land` (29.2, `M/A/E`) | always visible; `dry_run` supported | inline | posts ledger, filters `land.parcels` and `fields`, pays off `landMortgageLoans`, clears CRP key/cover duty | deferred gain pass at Night (`tax.ts#applyPendingLandSaleGains`) | leased parcels refused; growing stand refused with `CROP_STAND_BLOCKS_SALE` and enabling tools; second sale `UNKNOWN_PARCEL` | result reports quote, basis, gain, closing, net cash, payoff, ignored args | see below | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`sell_land`) | source-verified |
-| Reachable | lien guard first | `lienSaleGuard(applications, parcelId)` | `lienSaleDecision` | none | none | pledge markers in `programsState.applications` | refusal `SALE_REQUIRES_LIEN_RELEASE` names `pay_off_lien` until a payoff is posted, then `release_lien` | blocks before any cash moves | `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified |
-| Effective | pricing | engine quote only | `parcelSaleQuoteCents`, `revaluedLandQuoteCents`, `parcelCostBasisCents`, `parcelCapitalGainCents`, `parcelClosingCostsCents`, `parcelSaleNetCashCents` | bounded 3%/yr revaluation; gain floored at 0 | Night reclassification of the gain to the capital-gains account when held long enough | caller `salePriceCents`/`costBasisCents` ignored and echoed | `get_nav_breakdown` and `assetSales` show owned quotes only | cash = net − mortgage payoff; `professional_fees` closing; `term_loan` payoff; `land` credit `min(basis, quote)`; `other_income` gain | `src/farmbench/engine/parcel-transfers.ts#parcelSaleQuoteCents`, `#parcelCostBasisCents`, `#parcelCapitalGainCents`, `#parcelClosingCostsCents`, `#parcelSaleNetCashCents` | source-verified |
-| Settled | NAV removal | `computeNav`, `computeDetailedNav`, `forcedLiquidationBreakdown` | `landMarketValueCents` folds only `state.land.parcels`; parcel gone → asset gone | obligations read the same parcel list | covenant pass scores the post-sale NAV | no parcel with that id remains | `assetSales.parcels` no longer lists it | gain posts once; parcel cannot be sold twice | `src/farmbench/engine/scoring.ts#computeNav`, `#computeDetailedNav`, `#forcedLiquidationBreakdown` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Owned-only sale | `src/farmbench/tools/registry/leases.ts:1243-1250` (`held.tenure !== 'owned'` → VALIDATION_ERROR) | source-verified |
+| Lien guard refuses pledged collateral with `SALE_REQUIRES_LIEN_RELEASE` and enabling tool | `leases.ts:1229-1241`; `lender.ts:912-939` (`lienSaleGuard` → `lienSaleDecision` → `pay_off_lien`/`release_lien`) | source-verified |
+| Sale price from persisted book value + annual mark | `leases.ts:1301-1319`; `parcel-transfers.ts:146-162`; `revaluedLandQuoteCents` `parcel-transfers.ts:34-59` | source-verified |
+| Cost basis, gain/loss | `leases.ts:1321-1346`; `parcel-transfers.ts:91-144` | source-verified |
+| Closing costs 2% and net cash | `leases.ts:1346-1347`; `parcel-transfers.ts:11,83-89,157-162` | source-verified |
+| Growing stand / zoned stand blocks sale | `leases.ts:1255-1300` (`standBlocksLandSale`) | source-verified |
+| Work orders / installed machines block sale | `leases.ts:1368-1393` (`parcelEncumbrances`) | source-verified |
+| Outstanding rent netted in sale posting once | `leases.ts:1395-1478` (single balanced ledger entry) | source-verified |
+| Mortgage payoff and term-loan removal | `leases.ts:1349-1353,1395-1560` | source-verified |
+| Parcel/fields and encumbrances removed; cannot sell twice | `leases.ts:1573-1605`; second call hits `UNKNOWN_PARCEL` | source-verified |
+| NAV removal and forced-liquidation mark | `scoring.ts:1623-1638` (owned land only), `scoring.ts:1163-1196` (land 0.9 forced), `computeDetailedNav` `scoring.ts:2045-2058` | source-verified |
+| Caller pricing ignored | `leases.ts:1252-1263,1612-1624`; `ignoredArgs` echo | source-verified |
 
-## Balancing check (source arithmetic)
+## Trace
 
-`cashProceeds = netCash − mortgagePayoff`, with `netCash = quote − closing`. Ledger debits: `cashProceeds + closing + mortgagePayoff = quote`; credits: `bookBasis (= min(basis, quote)) + capitalGain (max(0, quote − basis)) = quote`. Balanced in both the gain and the loss case.
+| Element | Evidence |
+|---|---|
+| Public tool | `sell_land` (leases, M/A/E, order 29.2; generated schema accepts `parcelId`/`parcel_id`; ignores `salePriceCents`/`saleprice_cents`/`costBasisCents`) |
+| Handler | `leases.ts:1207-1646` |
+| Engine | `parcelSaleQuoteCents`, `revaluedLandQuoteCents`, `parcelCostBasisCents`, `parcelCapitalGainCents`, `parcelSaleNetCashCents`, `lienSaleGuard`, `landMortgageLoans` |
+| Persisted state | ledger posting, `state.land.parcels` (parcel removed), `state.fields` (fields removed), `state.leases` (bound lease terminated), `state.scheduled` (bound items removed), encumbrance slices |
+| Invariants | no parcel/field dangling; loan balances zero after payoff; ledger balance holds |
+| Observation | `observation.assetSales.parcels` (`observe-views.ts:3565-3595`) quotes owned parcels; `get_nav_breakdown` verifies land bucket |
+| Ledger/NAV | one posting: cash net proceeds, `professional_fees` closing, `rent` settlement, `term_loan` payoff, `land` credit basis, `other_income` gain or `losses` loss |
 
 ## Findings
 
-- **HP40-04 (High, cross-ref stage 2)** After a mortgage term loan is repaid (`src/farmbench/engine/finance.ts#repayTermLoan`), `LandParcelState.mortgageBalanceCents` is unchanged, so `outstandingObligationsCents` keeps subtracting a debt that no longer exists. The sale path itself uses the live `landMortgageLoans`, so the payoff is correct; the *pre-sale* NAV is not.
-- **HP40-14 (Low)** When the sale quote is below the recorded cost basis, `bookBasisCents = min(costBasis, quote)` credits less than the land account holds (purchase price + closing), and no `losses` leg is posted. NAV is right (it reads parcels), but the ledger land account keeps a residual asset forever. Fix: debit `losses` for `basis − quote` (or credit the full recorded land basis and balance with a loss leg).
-
-No lien bypass: pledged parcels are refused before pricing, and an unpledged parcel is never blocked.
+- No new defect found for sale, capital gain or lien. Sale posts once and removes the parcel from NAV.
+- **HP-09 (Low): `sell_land` has no declared hand-written schema or required-arg alternative.** It accepts `parcelId` through the generated fallback and returns `UNKNOWN_PARCEL` for an empty call; a missing required path is therefore a domain rejection rather than the boundary `VALIDATION_ERROR` used elsewhere. Fix: add `sell_land` to `REQUIRED_TOOL_ARGS` with `[['parcelId','parcel_id']]`. Regression: an empty `sell_land` call must fail at the boundary with a named path.

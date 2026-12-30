@@ -1,57 +1,46 @@
-# Stage 2 - Build
+# Stage 2 — Build
 
-**Run identity:** seed `1` · realism_v1 · standard opening · 365 days · source-only.
-**Stage verdict:** Partially functional.
+**Header:** seed not executed (intended `--seed 1`); ruleset `realism_v1`; opening scenario default `buildStartingState` (leased `home_place_40` = field `F-001` 40 ac, cash 10,000,000c, 10-machine fleet, one layer herd, no labour); horizon 365 days / 1,460 ticks. **No runtime probe.**
 
-`build_fish_pond` is registered once and its handler is real, but the canonical opening field is leased, so the first pond requires a land purchase; the whole-field rule then makes even the smallest pond 14,000,000 cents of capital, more than opening cash plus the operating line after that purchase. The pond structure it creates is also not tied to the pond at the sale seam (finding AQ6-03).
+## Public tool and exact schema
 
-## Persona path
+`build_fish_pond` — order 149, domain `livestock`, phase `M/A/E`, provider-visible, exported, no prerequisite.
+Provider input schema (generated fallback, `additionalProperties: false`) properties include `acres` (`number`), `field_id` (`string`, canonical spelling; `fieldId` is alias-normalized at the dispatcher), plus generic `action`, `verb`, and several unrelated generic keys; **no `required` clause** for `fieldId`. Validation uses the permissive closed `validationSchemaFor('livestock', true)` so `fieldId`, `field_id`, `acres` all validate.
 
-1. `get_field_status({fieldId:'F-001'})` shows `pondBuildable: true` (but see AQ6-16).
-2. `build_fish_pond({fieldId:'F-001', acres:40})` → `FIELD_NOT_OWNED` with `enablingTool: buy_land`.
-3. `buy_land({parcelId:'home_place_40'})` buys out the starting lease: lowest catalog price 180,000 cents/acre × 40 = 7,200,000 cents, plus the published 2% closing costs. The parcel tenure flips to `owned`, the lease is retired, and the same `F-001` field stays on the parcel.
-4. `build_fish_pond({fieldId:'F-001', acres:40})` → capital 40 × 400,000 = 16,000,000 cents. With 10,000,000 - ~7,344,000 = ~2,656,000 cents cash left, the handler returns `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`; the line is 5,000,000 cents.
-5. Once funded, the pond is created as `POND-<year>-<n>` with a matching `structures[]` row at condition 100 and resale equal to capital, and the result names `stock_fish_pond`.
+Handler: `buildFishPond(state, fieldId, acres, clock)`.
 
-## Evidence matrix
+## End-to-end trace (evidence matrix)
 
-| Gate | Public tool / action (exact schema keys) | Registration and availability | Handler → engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `build_fish_pond` - provider schema has `acres`, `action`, `field_id`, `dry_run` (plus generic migration keys); no `required` array | one entry, order 149, domain `livestock`, phase `M/A/E`, no `available`/`prerequisite` | `buildFishPond(state, fieldId, acres, clock)` | none | appends `FishPondState` to `extendedSystems.aquaculture.ponds` and a `structures[]` row; invariants cap 20 ponds, unique ids, positive acres (`invariants-extra.ts:222-257`) | success data `{acres, pondId, enablingTool:'stock_fish_pond'}`; structure usable by `get_field_status`; pond domain activates on count | `equipment` debit / `cash` credit of capital; structure priced in the structures NAV bucket at full basis | `crop-animal-expansion.ts:471-510`; `animal-enterprises.ts:1098-1199` | source-verified |
-| Reachable | ownership gate | handler only | reads `field.parcelId` then the parcel row; refuses `tenure !== 'owned'` with `buy_land` | none | opening parcel is `leased` (`scenario.ts:576-584`, field `F-001` at 707-728) | refusal is clean and names the enabling tool | no mutation | `animal-enterprises.ts:1113-1122` | source-verified |
-| Reachable | whole-field gate | handler only | refuses `acres !== field.acres` with `VALIDATION_ERROR` and `enablingTool: get_field_status`; refuses `acres > field.acres` as `CAPACITY_EXCEEDED` | none | pond reserves the whole field; agronomy skips pond fields | details carry `fieldAcres`, `requestedAcres`, reason | no mutation | `animal-enterprises.ts:1134-1147`; `livestock-systems.md:133` | source-verified |
-| Reachable | field-occupancy gate | handler only | `fishPondFieldBuildBlock`: energy/enterprise use, standing crop, perennial block, protected structure/pasture/live intercrop, pending work order | none | opening field has no crop stand; it has zones | each blocker names its enabling tool | no mutation | `animal-enterprises.ts:317-363,1123-1130` | source-verified |
-| Reachable | capital gate | handler only | `cashCents < capitalCents` → `INSUFFICIENT_FUNDS` + `borrow_operating_line` | none | opening cash 10,000,000; line 5,000,000 (`scenario.ts:82-83`) | enabling tool registered | no mutation | `animal-enterprises.ts:1148-1155` | source-verified |
-| Executed | pond + structure creation | handler only | `uniqueNoticeId('POND-<year>-<n>', structures+ponds)`; ledger posting; structure row | none | id unique against structures and ponds; condition 100; resale = capital | status tool lists it | `equipment` debit / `cash` credit; NAV structure bucket | `animal-enterprises.ts:1156-1197` | source-verified |
-| Effective | NAV | scoring | `structureNavBasisCents` uses the stamped full basis; `environmentalQualityBreakdown` adds the condition write-down | none | pond-free farms neutral | n/a | holding and forced both price the structure; forced applies the structures haircut | `scoring.ts:431-478,790-796` | source-verified |
-| Repeatable | second pond | handler | cap 20; each pond must be on a different field | none | `MAX_FISH_PONDS = 20` | `POND_LIMIT_REACHED` (unregistered; AQ6-05) | each is capitalised separately | `animal-enterprises.ts:135,1107-1110` | source-verified |
+| Step | Source symbol | Behaviour / persisted result | Evidence |
+|---|---|---|---|
+| Registration | `crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | name `build_fish_pond`, action `build_fish_pond`, `livestock`, `M/A/E` | source-verified |
+| Admission | `registry.ts#availableToolsForState` | admitted in M/A/E; no `prerequisite`; visible before any pond | source-verified (introspection) |
+| Schema | `registry.ts#fallbackInputSchema`, `#exportToolSchemas` | closed generated schema; `field_id` + `acres` present | source-verified |
+| Dispatch | `runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `validateToolArgs` | phase check, arg shape, normalized aliases, handler call | source-verified |
+| Handler | `crop-animal-expansion.ts` entry 149 | passes `fieldId` (`fieldId`/`field_id`) and `acres` (default 1) to `buildFishPond`; on success returns `pondId` and `enablingTool: 'stock_fish_pond'`; on refusal returns the engine code plus optional `enablingTool`/`details` | source-verified |
+| Engine validation | `animal-enterprises.ts#buildFishPond` (L1186) | `acres > 0` else `VALIDATION_ERROR`; `MAX_FISH_PONDS=20` else `POND_LIMIT_REACHED`; field lookup else `UNKNOWN_FIELD`; **parcel tenure must equal `owned`** else `FIELD_NOT_OWNED` with `enablingTool: 'buy_land'`; if no parcel record exists the check is skipped | source-verified |
+| Field occupancy | `animal-enterprises.ts#fishPondFieldBuildBlock` (L393) | refuses energy/enterprise use, standing crop (`harvest_field`), perennial block (`remove_perennial_block`), protected structure/pasture/intercrop, any non-terminal work order (`cancel_work_order`); returns `FIELD_UNAVAILABLE` | source-verified |
+| Field/acreage | `buildFishPond` | duplicate pond on field → `FIELD_ALREADY_PONDED`; `acres > field.acres` → `CAPACITY_EXCEEDED`; must equal field acreage (`abs > 1e-6`) → `VALIDATION_ERROR` with reason; pond reserves the whole field (`agronomy.ts` excludes pond fields) | source-verified |
+| Capital | `buildFishPond` | `capital = round(acres * 400_000)`; cash check → `INSUFFICIENT_FUNDS` (`enablingTool: 'borrow_operating_line'`); ledger `equipment` debit / `cash` credit; `finance.cashCents` re-derived from the ledger | source-verified |
+| State | `buildFishPond` | pond id `POND-<yearIndex>-<n>` (uniqueness via `uniqueNoticeId` against structures+ponds); `structures[]` gets `{ id, name:'Fish pond', capacity: acres, capacityUnit:'acres', condition:100, resaleValueCents: capital }`; `extendedSystems.aquaculture.ponds` gains the pond; no `fingerlings` yet | source-verified |
+| Invariants | `invariants-extra.ts#assertExpansionState` (L253) | ≤20 ponds, unique ids, acres>0, finite bounds; runs after every tick via `invariants.ts#assertStateInvariants` | source-verified |
+| Observation | `observe-views.ts#buildObservationTail` (L8038) | observation carries the pond only after the seam exists; `get_fish_pond_status` lists ponds and economics; `get_field_status` shows the pond row | source-verified |
+| NAV | `scoring.ts#collectRawSums`, `#environmentalQualityBreakdown` | structures bucket adds `structureNavBasisCents` (capital at condition 100); cash falls by the same capital; at build net NAV change is 0 | source-verified |
 
-## Capital arithmetic (source-verified)
+## Cold-start reachability (source-derived arithmetic)
 
-| Step | Cents |
-|---|---|
-| Opening cash | 10,000,000 |
-| Opening operating line | 5,000,000 |
-| Buyout of 40 leased acres at the minimum catalog price (180,000/acre) | -7,200,000 |
-| Closing costs at the published 2% (`PARCEL_CLOSING_COST_PCT`) | ~-144,000 |
-| Remaining cash | ~2,656,000 |
-| Remaining cash + operating line | ~7,656,000 |
-| 40-acre pond capital (400,000/acre) | -16,000,000 |
-| Shortfall before collateral headroom | ~8,344,000 |
+- The opening farm has **one leased parcel** (`home_place_40`, tenure `leased`). `build_fish_pond` therefore refuses `FIELD_NOT_OWNED` until land is bought.
+- The cheaper sale parcel is `crp_ready_strip_35` (35 ac × 180,000c/acre = 6,300,000c; auction opens day 120, closes 135). The starting-lease buyout price is the minimum catalog purchase price = 180,000c/acre, i.e. 7,200,000c for 40 ac.
+- Pond capital is `400,000 × acres`: 14,000,000c (35 ac) or 16,000,000c (40 ac). Both exceed the 10,000,000c opening cash before land, before fingerlings (up to 6,000,000c) and before the 5,000,000c operating line.
+- The starting fleet's resale is 17,800,000c, so a fish-only operator can technically raise the capital by liquidating most of the fleet/mortgaging, but not from operating cash alone.
 
-Buying the cheapest catalog parcel instead (`crp_ready_strip_35`, 35 acres, 180,000/acre = 6,300,000 + 126,000 closing = 6,426,000) leaves 3,574,000 cents cash, or 8,574,000 with the line, against a 14,000,000-cent pond (short 5,426,000). At the 80% maximum LTV (`PARCEL_MAX_LTV_PCT`) the minimum down payment is 20% = 1,285,200, leaving 8,714,800 cash + 5,000,000 line = 13,714,800, still short 285,200 before collateral headroom. Pledged-collateral headroom or prior crop profit could change this, so the audit does not claim the build is impossible - only that it is not reachable from the opening on cash and the line alone.
+**Discoverability defect (F14-10):** `aquacultureForField` sets `pondBuildable: buildBlock === null && field.acres > 0` and `fishPondFieldBuildBlock` never checks parcel tenure, so `get_field_status` reports the opening leased field as buildable; `get_profit_levers`' pond availability is `fields.length > 0 && cash > 0`, also true on a leased field. Only the handler refuses.
 
-## Committed-artifact contradiction
+**Ownership evasion (F14-16):** if a field exists with no matching parcel record, `parcel === undefined` and the owned check is skipped, so an unowned field can be ponded.
 
-The committed fish tests do not match current source: `tests/unit/engine/crop-animal-expansion.test.ts:424` builds a **2-acre** pond and `:675-679` builds a **1-acre** pond on the 40-acre opening `F-001` and expects `OK`, and `tests/unit/entity-readiness/animals-fish-pond.test.ts:98` does the same with 1 acre. The current handler refuses any acreage that differs from the field with `VALIDATION_ERROR` (`animal-enterprises.ts:1134-1147`). These tests are therefore dated artifacts, not evidence that the current build path works.
+## Gate verdicts
 
-## Findings in this stage
-
-- **AQ6-03 (High)** - the pond structure can be sold while the pond stays operational, and the build/sale ledger accounts disagree.
-- **AQ6-04 (High)** - repair restores a capital-scaled NAV basis at a flat 400 cents/point.
-- **AQ6-05 (High)** - `POND_LIMIT_REACHED`, `FIELD_NOT_OWNED` and `FIELD_ALREADY_PONDED` are unregistered result codes.
-- **AQ6-16 (Medium)** - the siting preview ignores tenure.
-
-## What is not proved
-
-No seed was dispatched. Whether `buy_land` plus collateral can actually fund the pond in one year depends on a lender package and collateral headroom that this source-only audit did not run.
+- **Exposed:** yes.
+- **Reachable:** no from a cold start — requires `buy_land` (not advertised by the siting preview or profit lever).
+- **Executed / Effective / Settled:** yes in source (capital, structure, id, NAV balanced).
+- **Observable / recoverable:** partial — refusals are specific (`FIELD_NOT_OWNED` names `buy_land`), but the pre-flight readouts contradict it.

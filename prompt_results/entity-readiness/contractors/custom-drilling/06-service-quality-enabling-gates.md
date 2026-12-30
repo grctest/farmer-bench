@@ -1,55 +1,52 @@
 # Stage 6 — Quality of service and enabling-tool gates
 
-Run basis: see [README.md](README.md). **Not runtime-probed.**
+## Verdict
 
-## Verdict: Partial
+**Partially functional** (source-verified). Seed inventory, soil temperature,
+frost and rotation gates stay live in `plant_field`, and a blocked drilling
+keeps the booking recoverable. The enabling path still needs an owned
+plant-capable machine (F-01), observation lacks seed availability (F-06), and
+seed terms are partially enforced (F-12).
 
-The enabling rejection correctly names `plant_field`, and seed availability plus soil temperature stay
-live inside the planting action rather than being waived by the hire. The stand's population and
-quality are persisted. The booking is only partly recoverable when drilling is blocked, and the
-booking's written seed terms can be partly bypassed.
+## Scope
+
+Verify the rejection points to `plant_field`, that the hire does not waive
+seed inventory or the soil-temperature gate, that stand population/quality is
+persisted, that a blocked drilling keeps the booking recoverable, and that no
+caller-supplied stand/seed label bypasses the gate.
+
+## End-to-end trace
+
+| Layer | Source | Detail | Evidence |
+|---|---|---|---|
+| Rejection naming tool | `hire-contractor.ts` lines 294–310 | Immediate drill → `ENABLING_TOOL_REQUIRED`, `enablingTool: 'plant_field'` | source-verified |
+| Seed inventory gate | `input-market.ts#requireSeedInventoryForPlantOrder` (line 1420) | Called by `createPlantingWorkOrder` when `context.catalog !== undefined` (dispatcher always supplies the catalog); shortage → `INSUFFICIENT_INVENTORY`, `enablingTool: 'order_input'` | source-verified |
+| Seed consumption | `input-market.ts#consumeSeedInventoryForPlantOrder` | Decrements the seed lot once per work-order id; the planting expense posts separately (`postPlantingSeedExpense`) | source-verified |
+| Soil-temperature gate | `registry-work-order-planting.ts#plantingSeedbedAssessment` (line 215) | `predictedSeedQuality = germinationFactor(soilTempC, coldGerminationMinC, 1)`; cold soil warns `cold_seedbed`; `<= 0` → `COLD_SEEDBED_ZERO_YIELD` with `enablingTool: 'plant_field'` and advice | source-verified |
+| Frost gate | `registry-work-order-planting.ts#plantingFrostAssessment` (line 174) | Sets `seedFrostGated`, `failedStandRisk`, `frostStandFailed` on the plant order; seeded failure reduces the stand | source-verified |
+| Rotation memory | `registry-work-order-planting.ts#createPlantingWorkOrder` + `collectPlantingWarnings` (line 347) | `plantingRotationQuality(field, cropId, yearIndex)` multiplies `seedQuality`; rotation warnings from `field.fieldHistory` | source-verified |
+| Population/quality persisted | `crop-completion.ts#applyCropWorkOrderCompletion` | `populationFactor`, `seedQuality`, `standFraction` persisted on the resulting `cropStand`; planter setup/calibration errors apply | source-verified |
+| Blocked drilling recoverable | `coop-system.ts#deferAwaitingEnablement` (line 1164), `settleDueContractorBookings` (line 1505) | When no bound `plant_crop` exists, defer the booking one day (up to 3) with `CONTRACTOR_BOOKING_AWAITING_ENABLEMENT`; only then forfeit 25% | source-verified |
+| No caller-forged stand/seed | `createPlantingWorkOrder` builds `effectData` from the catalog and `requireSeedInventoryForPlantOrder`; `contractorSpec` cross-checks optional written terms | Caller cannot pass a `cropStand` or seed label into `plant_field` | source-verified |
 
 ## Evidence matrix
 
-| Check | Source evidence | Class | Result |
-| --- | --- | --- | --- |
-| Rejection points to `plant_field` | `hire-contractor.ts` immediate branch; `CONTRACTOR_SERVICE_ENABLING_TOOL.drill = 'plant_field'` | source-verified | Pass |
-| Seed availability is live in the enabling action | `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` called from `createPlantingWorkOrder` before activation; `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'` | source-verified | Pass |
-| Soil-temperature gate is live in the enabling action | `plantingSeedbedAssessment` in `registry-work-order-planting.ts`: `cold_seedbed` warning, `predictedSeedQuality` multiplier, hard `COLD_SEEDBED_ZERO_YIELD` only at zero; zoned path `validateZonePlant` warns, refuses only a non-finite temperature | source-verified | Pass with caveat (soft by design per `lat.md/crops.md`) |
-| Frost gate is not waivable by the hire | `plantingFrostAssessment` / `frostPlantingGate` returns `FROST_RISK` requiring an override | source-verired | Pass |
-| Drilled stand population/quality persisted | `effectData.populationFactor`, `seedQuality`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` folds seed quality, emergence, variety, frost risk into the stand; zone stand carries `yieldPotentialPct`, population | source-verified | Pass |
-| Blocked drilling leaves the booking recoverable | `src/farmbench/engine/coop-system.ts#deferAwaitingEnablement` defers three times, then `settleBookingForfeiture` charges 25% and −3 standing | source-verified | **Partial** — CD-12 |
-| No caller-supplied stand or seed label bypasses the gate | effect data is built by the handler; `applyPlantCompletion` refuses when `effectData.seedUnit` or `populationFactor` is inconsistent with `seedUnits/(rate × acres)`; seed lots are consumed from real inventory | source-verified | Pass with caveat: a booking's `seedLotId` term is only checked when the caller also supplies `seedLotId` (`contractorBookingForPlanting`) |
-
-## Full trace
-
-1. Agent books drill for a future week (Stage 4).
-2. Inside the window, `plant_field` is called with the booking id, crop, seed units and optionally a
-   seed lot.
-3. `contractorBookingForPlanting` validates booking id, field, service, window and one-time use, and
-   optionally crop/seed-unit/seed-lot terms.
-4. `createPlantingWorkOrder` resolves the crop, seed rate, occupancy, trafficability, seed units,
-   planter depth/target population, cold-seedbed assessment, frost gate, rotation warnings, and the
-   plant effect data.
-5. `requireSeedInventoryForPlantOrder` refuses a shortage before any order is bound; the work order
-   is then activated against an owned plant-capable machine/operator (`maybeActivateCropWorkOrder`).
-6. On binding, `consumeSeedInventoryForPlantOrder` removes the seed once, keyed by the work order id.
-7. Completion applies the stand (whole field or per-zone commits), including the cold-soil quality
-   factor and frost-risk stamp.
-8. Night settlement looks for the completed order with the booking id. Present → charge and +2.
-   Absent → defer, then forfeit.
-9. The stand is observed through `field.cropStand`/zone stands and `harvestExplainView`; the booking
-   is observed through `contractor.bookings[].enablingApplied`.
+| Claim | Evidence class | Source |
+|---|---|---|
+| Rejection points to `plant_field` | source-verified | handler lines 294–310 + observation |
+| Seed inventory stays live in enabling action | source-verified | `requireSeedInventoryForPlantOrder` |
+| Soil-temperature gate stays live | source-verified | `plantingSeedbedAssessment` + `COLD_SEEDBED_ZERO_YIELD` |
+| Frost/seed quality persisted to stand | source-verified | `plantingFrostAssessment` + `applyCropWorkOrderCompletion` |
+| Blocked drilling leaves booking recoverable | source-verified | `deferAwaitingEnablement` |
+| Caller cannot forge a stand/seed label | source-verified | `plant_field` handler |
+| Booking substitutes for owned plant-capable machine | **no** | F-01 |
+| Observation publishes seed availability | **no** | F-06 |
+| Written seed terms fully enforced | **partial** | F-12 |
 
 ## Findings
 
-- CD-12 (Medium): a cancelled/failed plant order permanently blocks the booking; deferral cap then forfeits.
-- CD-13 (Medium): zoned path does not stamp the alias validated by the gate.
-- CD-11 (Medium): no plantability pre-check at booking.
+- **F-01 (High):** enables only with an owned plant-capable machine.
+- **F-06 (Medium):** seed availability not in observation.
+- **F-12 (Low):** `seedUnit` and omitted `seedUnits` not checked.
+- **F-13 (Low):** drill has no agronomy distinct from plant.
 
-## Note
-
-The soil-temperature gate is deliberately a quality factor rather than a refusal
-(`lat.md/crops.md`: "Cold seedbeds are reported and reduce predicted germination; whole-field and
-zoned planting are rejected only when predicted seed quality is zero"). This audit records it as
-implemented but weak; the drill hire does not weaken or strengthen it.

@@ -1,55 +1,59 @@
-# Stage 5 — Guard invocation: is `assertSafeInteger` the live guard used before values are stored?
+# Guard invocation
 
-**Question.** Find the live callers of `src/farmbench/core/money.ts#assertSafeInteger` and decide whether it is invoked on every quantity and money write or only some.
+**Scope:** confirm `assertSafeInteger` is the live guard used before values are stored.
 
-## The guard
+## Source trace (live callers)
 
-`src/farmbench/core/money.ts#assertSafeInteger` (15-20) rejects anything that is not `Number.isSafeInteger` and normalizes `-0`. `#assertNonNegativeInteger` (27-35) additionally rejects negatives, with the documented purpose "Validates a non-negative integer physical quantity before it is written into farm state."
+`assertSafeInteger` (`src/farmbench/core/money.ts:15`) is invoked directly from:
 
-## Live callers (source-verified)
+| Caller | File / line | On store path? |
+|---|---|---|
+| `moneyFromCents` | `core/money.ts:11` | money helper |
+| `addSafeIntegers` | `core/money.ts:43–45` | NAV/ledger deltas (`runner/replay-cursor.ts:180,185,347`) |
+| `applyRatioHalfEven` | `core/money.ts:80–83` | money helper (no engine caller) |
+| `allocateMoney` | `core/money.ts:99,105` | money helper (no engine caller) |
+| `formatCents` | `core/money.ts:158` | formatting |
+| `toScaledInteger` / `fromScaledInteger` | `core/units.ts:191,195,204,205` | `compliance.ts:72`, `marketing-contracts.ts:1399` (not inventory) |
+| `financial-report.ts` sums | `engine/financial-report.ts:186,199,201,215` | reporting |
+| NAV sums | `engine/state/nav.ts:48,72,73,75` | scoring |
+| ledger sums | `engine/ledger.ts:210,211` | posting accumulation |
 
-`assertSafeInteger`:
+**It is not called from `src/farmbench/engine/state/invariants.ts` (0 textual occurrences) and not from any inventory-quantity write path.**
 
-| Call site | What it guards |
-|---|---|
-| `money.ts` 11, 43-45, 80-83, 99-105, 158 | money helpers themselves (`moneyFromCents`, `addSafeIntegers`, `applyRatioHalfEven`, `allocateMoney`, `formatCents`) |
-| `core/units.ts` 191, 195, 204-205 | `toScaledInteger` / `fromScaledInteger` |
-| `engine/ledger.ts` 210-211 | running account totals in `postLedgerEntry` |
-| `engine/state/nav.ts` 37, 61-64 | NAV totals before scoring |
-| `engine/financial-report.ts` 186-215 | report aggregations |
+`assertNonNegativeInteger` (`core/money.ts:27`) — the guard the docs say physical quantities must pass — has exactly **one** live production caller: `assertSaleAmounts` (`src/farmbench/engine/markets.ts:1162`, call at `1171`), reached from `sellSpotLot` (`markets.ts:951`). Even that path exempts `kg`/`lb`/`L` from the integer requirement.
 
-`assertNonNegativeInteger`:
+Published helpers named in `lat.md/core-primitives.md#Money and rounding` with no engine caller: `applyRatioHalfEven` (`core/money.ts:74`), `allocateMoney` (`core/money.ts:95`); `moneyFromCents` is only called by `allocateMoney`; `roundHalfEvenRatio` only by `applyRatioHalfEven`. `fromScaledInteger` (`core/units.ts:199`) has no production caller outside `units.ts`/`public/core.ts`.
 
-| Call site | What it guards |
-|---|---|
-| `engine/markets.ts` 1155 (inside `assertSaleAmounts`, 1141-1159) | sale quantity only when the lot unit is **not** `kg`, `lb` or `L` |
+## Runtime evidence (seed 1)
 
-There is no other production caller. `src/farmbench/public/core.ts` re-exports both (73-80), which makes them reachable but not authoritative (`lat.md/public-api.md` line 17 makes the same reachability-versus-authority distinction).
+**P5 (runtime-probed):**
+
+- `assertSafeInteger(1.5)` → throws `qty must be a safe integer`
+- `assertSafeInteger(-1)` → **accepts** (signed; expected for money)
+- `assertSafeInteger(2^53)` → throws
+- `assertNonNegativeInteger(1.5)`, `(-1)`, `(2^53)` → all throw
+- `addSafeIntegers(2^53, 2)` → throws `sum must be a safe integer`
 
 ## What works
 
-- Every ledger write and read is covered by safe-integer checks (see [04-money-postings.md](04-money-postings.md)).
-- NAV cannot publish an unsafe total.
-- The `kg`/`lb`/`L` exemption in `assertSaleAmounts` is deliberate: those are the continuous mass/volume sale units acknowledged in `lat.md/marketing-channels.md` line 133.
+- The money helpers (`moneyFromCents`, `addSafeIntegers`, `applyRatioHalfEven`, `allocateMoney`, `formatCents`) are correctly guarded and fail loudly on unsafe/fractional cents.
+- Ledger sums and NAV/reporting are guarded.
+- `toScaledInteger`/`fromScaledInteger` enforce safe integers where used.
 
 ## What is broken or missing
 
-### M2 (Medium) — the guards are absent from every inventory write
-
-The documented guarantee that physical quantities pass `assertNonNegativeInteger` (`lat.md/core-primitives.md` line 23, `lat.md/persistence.md` line 31) is not implemented at the write seams:
-
-- `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` (873-917) — the single inventory-deduction helper, called by `markets.ts` (1053), `value-added-processing.ts` (1050), `forage.ts` (821, 853), `perennial-blocks.ts` (1216, 1300), `flower-enterprise.ts` (731), `diversified-enterprises.ts` (1603) and `markets-specialty.ts` (1186, 1552, 1601) — validates only finite/positive and over-draw.
-- `src/farmbench/engine/postharvest.ts#processHarvestLot` writes `keptUnits` and the raw remainder without a guard.
-- `src/farmbench/engine/value-added-processing.ts` writes `outputKg` at 1117.
-- `src/farmbench/engine/care.ts` 675 and `src/farmbench/engine/consultation.ts` 1010 write two-decimal kg remainders.
-- `src/farmbench/tools/registry-work-order-planting.ts` 566-581 writes seed remainders.
-
-The hub does not fill the gap for mass/volume because it exempts those units ([06-hub-assertion.md](06-hub-assertion.md), M1).
+1. **The guard is opt-in, not universal.** There is no single write barrier: adding an inventory writer that skips the helper bypasses the guard silently. The invariant hub is the only universal post-write check, and it exempts mass/volume.
+2. **`assertNonNegativeInteger` is effectively advisory for physical quantities**: one live caller in the sale path; zero calls in fertilizer application, post-harvest, storage, or the invariant hub. This contradicts `lat.md/core-primitives.md#Money and rounding`.
+3. **Published helpers with no caller** (`applyRatioHalfEven`, `allocateMoney`, `fromScaledInteger`) are dead weight under this lens; they do not protect any live quantity write.
 
 ## Fix
 
-Call the guard at the choke points, not at every arithmetic step:
+- Call `assertNonNegativeInteger` at every inventory write boundary (`consumeInventoryQuantity` in `storage-logistics.ts:1036`, `consumeFertilizerInventory` in `crop-operations.ts:798`, `processHarvestLot` in `postharvest.ts:508`, `sellSpotLot` in `markets.ts:951`) for quantity fields that must be integers, or define an explicit `assertQuantity(unit, value)` helper that exempts mass/volume by contract and assert it is called on all writes.
+- Remove the mass/volume exemption in `assertNonNegative` (see [06-hub-assertion.md](06-hub-assertion.md)) if the safe-integer quantity contract is the target.
+- Either wire `applyRatioHalfEven`/`allocateMoney` into the proration paths that currently duplicate rounding, or document them as public-API-only helpers (finding F6).
 
-1. In `consumeInventoryQuantity`, before constructing the remainder: unit-aware `assertNonNegativeInteger` for discrete units and a continuous guard (`Number.isFinite`, `>= 0`, bounded decimal places) for mass/volume.
-2. In `processHarvestLot`, `processValueAddedBatch`, `creditCareReserves`/feed consumption, consultation rations and seed draw-down: same guard on every written `quantity` and `valueCents`.
-3. At the dispatcher, validate `quantity`/`qty` arguments with the same unit-aware rule so a caller mistake returns `VALIDATION_ERROR` before a handler runs.
+## Status
+
+- Evidence class: `lat.md` + `source-verified` + `runtime-probed` (P5)
+- Outcome: **guard exists and works where called, but is not the universal pre-store guard the docs describe**.
+

@@ -1,40 +1,34 @@
-# Stage 10: Resale, auction and NAV
+# 10 — Resale, auction and NAV
 
-**Stage verdict: Not functional** — **source-verified**; no runtime probe.
+## Scope
+
+Condition-scaled dryer resale, disposal that removes the asset and the
+controller, no caller price, cash/NAV posting once, and the dryer's inclusion
+in `scoreFarmRun`.
+
+## Trace
+
+| Gate | Tool / action & schema | Registration / availability | Handler | Engine mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Resale value | none | — | — | `dryerResaleValueCents` exists, zero production callers | — | not published | — | `src/farmbench/engine/machinery.ts#dryerResaleValueCents` | `source-verified` |
+| Auction settlement | none | — | — | `dryerAuctionSettlement` exists, test-only | — | — | — | `src/farmbench/engine/machinery.ts#dryerAuctionSettlement` | `source-verified` |
+| Disposal | none | — | — | `withDryerDisposed` exists, test-only | would drop `state.dryer` | — | — | `src/farmbench/engine/machinery.ts#withDryerDisposed` | `source-verified` |
+| Public sale paths | `sell_structure`, `sell_machine` | structures/machinery | — | iterate `state.structures` / `state.machinery.machines` only | — | — | — | `src/farmbench/tools/registry/structures.ts#sell_structure` | `source-verified` |
+| NAV | `scoreFarmRun` | scoring | — | no `dryer` reference; fuel/asset value not counted | — | — | NAV excludes dryer | `src/farmbench/engine/scoring.ts#scoreFarmRun` | `source-verified` |
+| Controller disposal | `sell_automation` | operations | `sellAutomationAsset` | only sells automation asset rows, not the dryer | — | — | — | `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` | `source-verified` |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Result | Detail |
 |---|---|---|
-| Exposed | FAIL | No sell/dispose tool targets the dryer; `sell_machine`/`auction` tools target machines, `sell_automation` targets automation assets. |
-| Reachable | FAIL | No dryer id can be supplied to a disposal action. |
-| Executed | FAIL | `dryerAuctionSettlement`/`withDryerDisposed` are dead helpers. |
-| Effective | FAIL | Resale never follows dryer condition; a worn/failed dryer has no lower realized price. |
-| Observable and recoverable | N/A | No disposal path exists to reject or recover. |
-| Settled and durable | FAIL | `scoreFarmRun` has no dryer bucket; fuel liability is only cash burn, never a scored receivable/liability. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; resale value unobservable. |
+| Exposed | no | no dryer sale/disposal action |
+| Reachable | no | no path to sell `state.dryer` |
+| Executed | no | engine helpers test-only |
+| Effective | no | no cash realization |
+| Observable | no | no resale readout |
+| Settled / durable | no | no ledger posting |
+| Repeatable | no | — |
 
-## Complete trace
+## Status
 
-- **Public tool/action + schema.** `sell_machine`/`machine_auction` (`machinery-auction.ts`, `machinery.ts` registry) accept machine ids; `sell_structure` accepts structure ids; `sell_automation` (`operations.ts#769-810`) accepts automation asset ids. None accepts a `dryer` id or `DryerAssetState` key. `buy_automation`'s schema has no dryer-specific key (`input-schema-fallbacks.json#buy_automation`).
-- **Registration / availability predicate.** `src/farmbench/tools/registry/storage.ts#storageToolEntries` has no disposal action for the dryer; `manage_storage` action list ends at `refuel_dryer`/`move` (#2385-2404).
-- **Handler / engine mutation.** `src/farmbench/engine/machinery.ts#dryerResaleValueCents` (2067-2070) delegates to `resaleValueAtCondition` (506+); `#dryerAuctionSettlement` (2085-2088) computes gross via `auctionRealisedGrossCents` (1954+); `#withDryerDisposed` (2096+) removes `state.dryer`. **All three have zero callers in `src/`** (source-verified grep). `resaleValueAtCondition`/`auctionRealisedGrossCents` have live callers for `state.machinery.machines` and structures only (`registry/machinery.ts#818/#1594`, `machinery-auction.ts#214`).
-- **Condition dependence.** If wired, `dryerResaleValueCents` would scale from `fullResaleValueCents` by condition (mirroring machines' stable full-condition basis, `machinery.ts#258/#561-587`), so a worn/failed dryer would be worth less. No live path realizes it.
-- **Ledger/NAV.** `postLedgerEntry` would post one sale line; none is reachable for the dryer. `src/farmbench/engine/scoring.ts#scoreFarmRun` (1291+) contains **no** `dryer` token (grep), so neither dryer capital nor any outstanding fuel receivable is scored. `lat.md/machinery-labor.md#75` documents machine auction/resale authorities; the dryer is not among them.
-- **Evidence class:** source-verified.
-
-## Entity-specific checks
-
-- `resaleValueAtCondition`/`auctionRealisedGrossCents` live callers of a dryer sale? **No** — only machines/structures.
-- Price from source truth, not caller label? **Would be** if wired (helpers are pure over condition/fullResaleValueCents), but there is no path.
-- Cash and NAV post once? **No dryer posting exists.**
-- Worn/failed dryer worth less? **Not realized.**
-- Disposal removes dryer + controller together? **No** — no disposal action; `sell_automation` can remove the controller independently but leaves any dryer behind.
-- `scoreFarmRun` counts dryer and fuel liability? **No.**
-
-## Findings
-
-- **GD-06 / GD-ASSET-DEAD — High** — dryer cannot be acquired, sold or valued; NAV blind.
-- **GD-CTRL — High** — controller removal/durability is a separate automation seam; no coupled disposal.
-
-Back to the [pack index](../README.md).
+- Outcome: **Not functional**. Finding GD-02.

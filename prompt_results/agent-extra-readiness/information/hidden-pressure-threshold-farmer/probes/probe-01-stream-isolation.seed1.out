@@ -1,0 +1,50 @@
+{
+  "seed": "1",
+  "rngStreams": {
+    "total": 79,
+    "wildlifeOccurrences": 1,
+    "wildlifeIndex": 65,
+    "adviceIndex": 13,
+    "pestIndex": 3,
+    "distinctStreamNames": 79
+  },
+  "pressure": {
+    "day110": {
+      "deer": 0.22,
+      "goose": 0.22,
+      "crow": 0.06,
+      "vole": 0.22,
+      "rabbit": 0
+    },
+    "replayEqualsFirst": true,
+    "otherSeedEqualsFirst": false,
+    "nextYearEqualsFirst": false,
+    "otherFieldEqualsFirst": false,
+    "day120": {
+      "deer": 0.37,
+      "goose": 0.93,
+      "crow": 0.05,
+      "vole": 0.05,
+      "rabbit": 0
+    },
+    "day120Goose": 0.93
+  },
+  "isolatedDraws": {
+    "wildlifeFieldDraw": 0.2529417478266286,
+    "wildlifeScoutPhaseDraw": 0.6588484870015421,
+    "adviceAtSameCoord": 0.2908186293752282,
+    "weatherAtSameCoord": 0.19010976059259677
+  },
+  "streamSeparation": {
+    "wildlifeVsAdvice": true,
+    "wildlifeVsWeather": true,
+    "fieldVsScoutPhase": true
+  },
+  "speciesDrawOrder": [
+    "deer",
+    "goose",
+    "crow",
+    "vole",
+    "rabbit"
+  ]
+}

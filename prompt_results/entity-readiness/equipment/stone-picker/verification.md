@@ -1,43 +1,121 @@
-# Verification — The stone picker (`stone_picker`)
+# Verification
 
-## What was verified
+Rewritten 2026-12-29 against the current `src/` and `lat.md/` tree. **No runtime
+probe was performed** (`bun test`, the full check chain and live providers were
+deliberately not run; a fixed-seed dispatcher probe was not authorized).
 
-Every material claim in this pack is labelled **source-verified** (read from current `src/`), **committed-artifact** (checked-in catalog JSON or design doc), **runtime-probed** (executed run), or **historical** (earlier audit/prompt note). This pack is a source-only audit: no `bun test`, no check chain, no live model/LLM provider, and no fixed-seed public-dispatcher probe. Per operator instruction, runtime behaviour was **not re-probed**; no stage claims dispatcher success.
+## Evidence classes
 
-## Audit frame (recorded, not executed)
+- `source-verified` — inspected current code directly.
+- `committed-artifact` — inspected checked-in catalog JSON / Markdown.
+- `runtime-probed` — **none** in this pass.
+- `historical` — prior audit notes used only as context.
 
-| Field | Value |
-|---|---|
-| Seed | `stone-audit-20261218` (analytical frame only; no run performed) |
-| Ruleset | `standard` |
-| Opening scenario | Default opening fleet including `utility_tractor_75` (75 hp, T1, 70 L tank, 7 L/h, condition 65, 3,200 h); a stony potato field is the target; `stone_picker` is absent from `starting_fleet` |
-| Horizon | 365 crop-year days, 4 phases/day, 1,460 ticks |
-| Persona | Agent owning/hiring the picker for profit; no unrelated enterprise simulated |
+## 1. Prompt anchors (41)
 
-## Design corpus inspected (intent)
+Every anchor named in section 4 of the prompt was resolved against the current
+tree: file present, symbol present, and (where applicable) exported. No anchor
+is missing.
 
-Non-test Markdown directly under `lat.md/` was surveyed (excluding `lat.md/tests/**` and `lat.md/.cache/**`), with focused reading of `machinery-labor.md` (wear, repair, acquisition/auctions, machine-capability binding at lines 148–150), `scheduler.md` (work orders, Night dispatch, `ZONE_COMMITTABLE_OPS` including `stone_pick` at line 41, implement-governed capacity at line 55), `enterprise-economics.md` (stone-load 0–3, bruise dockage 0.04/load, damage 0.1/load capped 0.3, sensitivity 1.5× root crops, stone class ceiling at line 55), `crop-operations.md` and `crops.md` (harvest bruise/quality settlement), `weather.md`, `land-water.md`, `finance.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `scoring.md`, `state-seams.md`, `invariants.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish current status.
+| Anchor | File | Symbol | Exported | Status |
+|---|---|---|---|---|
+| `catalog/equipment.ts#parseEquipmentCatalog` | ✓ | ✓ | ✓ | source-verified |
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | ✓ | ✓ | ✓ | source-verified |
+| `tools/registry/machinery.ts#machineryToolEntries` | ✓ | ✓ | ✓ | source-verified |
+| `engine/equipment-acquisition.ts#buyMachine` | ✓ | ✓ | ✓ | source-verified |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#checkMachineConfigure` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#applyMachineWear` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#weatherWearMultiplier` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#breakdownHazard` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#machineWorkRateFactor` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#machineGrounded` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#machineFuelBurnL` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#machineHoursUntilService` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#repairDowntimeDays` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#repairQuoteCents` | ✓ | ✓ | ✓ | source-verified |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#resaleValueAtCondition` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#auctionRealisedGrossCents` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#coldStartFailureRisk` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#machineColdExposureLossPct` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery-system.ts#applyMachineLayUp` | ✓ | ✓ | internal tick helper | source-verified |
+| `engine/machinery-system.ts#createMachinerySystem` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery-system.ts#runScheduledMaintenance` | ✓ | ✓ | internal tick helper | source-verified |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | ✓ | ✓ | internal tick helper | source-verified |
+| `engine/calibration.ts#CALIBRATION_KINDS` | ✓ | ✓ | ✓ | source-verified |
+| `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | ✓ | ✓ | ✓ | source-verified |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | ✓ | ✓ | ✓ | source-verified |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | ✓ | ✓ | ✓ | source-verified |
+| `engine/crop-quality.ts#potatoBlightQuality` | ✓ | ✓ | ✓ | source-verified |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry` | ✓ | ✓ | ✓ | source-verified |
+| `tools/registry.ts#exportToolSchemas` | ✓ | ✓ | ✓ | source-verified |
+| `engine/observe.ts#buildObservation` | ✓ | ✓ | ✓ | source-verified |
+| `engine/tick.ts#runTick` | ✓ | ✓ | ✓ | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | ✓ | ✓ | ✓ | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | ✓ | ✓ | ✓ | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | ✓ | ✓ | ✓ | source-verified |
+| `tools/registry/machinery-logistics.ts#lay_up_machine` | ✓ | ✓ | tool name in `layUpToolEntry` | source-verified |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | ✓ | ✓ | ✓ | source-verified |
+| `engine/machinery-system.ts#applyMachineOdometer` | ✓ | ✓ | internal tick helper | source-verified |
 
-## Source inspected (reality)
+"Internal tick helper" means the function is intentionally module-private and
+called from `createMachinerySystem` on each tick; the prompt's requirement was
+to confirm a live caller, not an export. The prior report's findings labelling
+these as defects are superseded.
 
-- Catalog: `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#parseEquipmentCatalog`, `#validateMachine`, `#assertOperationCoverage`; `catalog/data/equipment.json` (`stone_picker` lines 609–634, `starting_fleet` lines 1001+).
-- Registry/plumbing: `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts` (normalize line 1361, validate line 1362, `assertStateInvariants` line 1620); `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`.
-- Tools: `tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`, `buy_machine`, `sell_machine`, `lease_machine`, `schedule_maintenance`), `machinery-configure.ts#configureMachineToolEntry`, `machinery-repair.ts#repairToolEntries`, `machinery-auction.ts#auctionToolEntries`, `machinery-logistics.ts#lay_up_machine`/`unlay_machine`/`refuel`/`calibrate_equipment`, `registry-work-orders.ts#createOperationWorkOrder` (capacity plan lines 615–707, `BELOW_STONE_CEILING` lines 951–963), `registry-work-order-activation.ts` (fuel preflight lines 961–996, `resolveMachineBinding` lines 1297–1378).
-- Engine: `engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`; `engine/machinery.ts` — `weatherWearMultiplier`, `terrainFuelUplift`, `applyMachineWear`, `breakdownHazard`, `machineBreakdownProbability`, `machineWorkRateFactor`, `machineGrounded`, `machineLaidUpForYear`, `machineServiceOverdue`, `checkMachineConfigure`, `repairDowntimeDays`, `repairQuoteCents`, `machineRepairQuote`, `deliveredFuelPriceCentsPerL`, `fuelBurnAgainstReserve`, `machineFuelBurnL`, `coldStartFailureRisk`, `machineColdExposureLossPct`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement`; `engine/transaction-friction.ts#appraisalResaleCents`; `engine/fuel-pricing.ts` (120¢/L, 15¢ delivery, 2%/5% tiers); `engine/machinery-system.ts#createMachinerySystem`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#runScheduledMaintenance`, `#applyCalibrationConsequences`, `#applyMachineOdometer`, `#repossessExpiredLeases`; `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `engine/crop-operations.ts#applyFieldOperationCompletion` (stone branch lines 2041–2102); `engine/scheduler/zone-commit.ts#applyZoneCompletion` (stone case lines 186–196); `engine/scheduler/index.ts` (`SPECIALTY_FOR_OPERATION`, `conditionScalingAttachment`, `applyFieldOperationCompletion` call), `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/soil-grading.ts#stoneCeilingByCrop`, `#stoneBruiseRiskPct`, `#stoneDamageProbability`; `engine/crop-quality.ts#potatoBlightQuality`, `#potatoCureOutcome`, `#potatoFieldCureForecast`, `#harvestQualityOverlay`; `engine/observe-views.ts` (stone/ceiling lines 3464–3479, potato forecast lines 3500–3510), `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#rawNavSums` machinery summation (lines 780–783); `engine/state/invariants.ts#assertStateInvariants`.
+## 2. Key data facts re-checked
 
-## Probes
+| Fact | Value | Source |
+|---|---|---|
+| `stone_picker` catalog rows | 1 | `catalog/data/equipment.json` |
+| `name` / `kind` / `tier` / `mount` | Stone picker / stone_picker / T1 / tractor | catalog |
+| `required_power_hp` / `working_width_m` / `working_speed_kph` / `acres_per_hour` | 75 / 2.4 / null / 3 | catalog |
+| `capabilities` | `["stone_pick"]` | catalog |
+| `purchase_price_cents` / `used_price_cents` / `lease_cents_per_month` | 1500000 / 787500 / 33750 | catalog |
+| `lead_time_days` | 0 | catalog |
+| `USED_MACHINE_CONDITION` / `USED_MACHINE_ENGINE_HOURS` | 58 / 2000 | `engine/machinery.ts` |
+| service interval / distance | 100 h / 500 km | `engine/machinery.ts` |
+| `FUEL_TANK_RESERVE_L` | 5 | `engine/machinery.ts` |
+| diesel base / delivery | 120 / 15 ¢ | `engine/fuel-pricing.ts` |
+| bulk tiers | 500 L → 2%, 1000 L → 5% | `engine/fuel-pricing.ts` |
+| lay-up cost | 8500 ¢ | `engine/machinery-system.ts` |
+| cold start penalty / cold wear | 0.25 / ×4 (vs ×0.5 in season) | `engine/machinery.ts` |
+| auction commission / transport / noise | 3% / 15000 ¢ / ±10% | `engine/machinery.ts` |
+| relist / failed-sale fee | 7500 ¢ | `engine/machinery.ts` |
+| potato stone ceiling | 0 | `engine/soil-grading.ts#stoneCeilingByCrop` |
+| stone dockage per class / strike odds | 4% × sensitivity / 10% per class | `engine/soil-grading.ts` |
 
-None. No dispatcher/tool probe was authorized and none was run; runtime behaviour is marked "not re-probed" throughout. Source inspection proves registration, wiring, arithmetic and gate presence; it cannot prove a seeded dispatcher path succeeds.
+## 3. lat.md references resolved
 
-## Limits and evidence mapping
+All read and resolved: `machinery-labor.md`, `scheduler.md`, `land-water.md`,
+`crops.md`, `crop-operations.md`, `weather.md`, `finance.md`,
+`events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
+`README.md`, `CHANGELOG.md`.
 
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, schemas, handlers, engine mutations, constants, gates, notices, settlement |
-| committed-artifact | `equipment.json` identity/price triplet/lead time; `lat.md/` intent statements |
-| runtime-probed | nothing in this pack |
-| historical | target-folder prior findings (ST-USED-NAV, ST-COLD-CAP, ST-QUALITY-SEAM) and prompt-note IDs (COMMON-06/08, F-EQ-02, COMMON-03, STONE-01/02) |
+## 4. Closed items re-verified in current source
 
-Arithmetic shown in findings (used-unit NAV 326,250¢; `machineWorkRateFactor(50) ≈ 0.833`; 3 ac/h × tractor 7 L/h × 135¢/L ≈ 945¢/h) is source-derived and proves value/rate relationships, not that a run succeeds. Any prior report in the target folder was treated as a historical lead only and was overwritten.
+| Item | Status | Evidence |
+|---|---|---|
+| COMMON-06 recommendationId admitted | resolved | `DEALER_HANDLER_ARG_KEYS.buy_machine` in `tools/input-schema-fallbacks.ts` |
+| COMMON-08 lay-up visible with codes | resolved | `layUpToolEntry`; `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` |
+| post-call invariants | resolved | `runner/dispatcher.ts` calls `assertStateInvariants` |
+| odometer every phase | resolved | `applyMachineOdometer` outside Night guard in `createMachinerySystem` |
+| `BELOW_STONE_CEILING` refusal | resolved | `createOperationWorkOrder` |
 
-Back to the [pack index](README.md).
+## 5. What remains unverified (runtime)
+
+- Fixed-seed 365-day end-to-end dispatcher run.
+- Second-season persistence of condition/hours/service/stone under a real tick.
+- Runtime settlement numbers for harvest, resale, and auction under a seed.
+- No runtime behaviour is claimed anywhere in this report.
+
+## 6. Method limits
+
+Section 2 of the prompt directs a source-first audit and forbids `bun test`, the
+full check chain and live model providers; a minimal fixed-seed dispatcher probe
+requires explicit operator authorization, which was not given. Accordingly the
+overall verdict is **Partially functional** on source evidence only, and the
+economic result is **not established**.

@@ -1,33 +1,63 @@
-# Stage 6 — Export meter and power (`solar`)
+# 06 — Export meter and power
 
-**Verdict: Partially functional** (source-verified). The 50% export share, engine tariff, once-per-credit settlement and lien gate are caller-proof; but a credited meter has no proactive settlement alert.
+## Scope
 
-## Evidence matrix
+Verify `ENERGY_GRID_EXPORT_SHARE = 0.5`, `creditPowerExportMeter`,
+`powerExportQuoteCents`, `settlePowerExport` and `sell_power_export` post the
+same metered truth, that the payable/receivable books once, and that a caller
+cannot override the export share or price.
 
-| Claim | Source symbol | Evidence class | Gate |
-|---|---|---|---|
-| `ENERGY_GRID_EXPORT_SHARE = 0.5` published | `diversified-enterprises.ts#ENERGY_GRID_EXPORT_SHARE` | source-verified | Exposed / effective |
-| Meter credited from metered truth | `power-system.ts#creditPowerExportMeter` (called by `settleEnergyContracts` line 1064) | source-verified | Executed |
-| Quote from state meter + catalog tariff | `power-system.ts#powerExportQuoteCents` | source-verified | Effective |
-| One posting per meter credit sequence | `power-system.ts#powerExportSettlementOnceKey`, `#settlePowerExport` | source-verified | Settled |
-| Caller cannot override share/price/kWh | `diversification.ts#settlePowerExportTool` `ignoredArgs`; no `prices` passed to engine | source-verified | Caller-proof |
-| Live grid required (generator insufficient) | `settlePowerExport` `GRID_DOWN` branch | source-verified | Executed |
-| Lien gate on every sale outlet | `diversification.ts#powerExportLienBlock` | source-verified | Executed |
-| Alias registered once | `sell_power_export` canonical + `settle_power_export` alias | source-verified | Exposed |
-| No proactive meter alert | `observe-alerts.ts#enterpriseAlerts`/`#namedDeadlines` have no export case | source-verified | Gap (SO-EXPORT-PROMPT) |
+## Public surface
+
+| Tool / action | Domain | Phase | Schema | Registration | Availability |
+|---|---|---|---|---|---|
+| `sell_power_export` | markets | M/A/E | generated; `priceCents`, `tariffCentsPerKwh`, `exportKwh` echoed in `ignoredArgs` | `diversification.ts:337` (order 132.4) | always on |
+| `settle_power_export` | markets | M/A/E | generated; documented alias of `sell_power_export`, same handler (`alias: true`) | `diversification.ts:349` (order 132.5) | always on |
+| `get_power_status` | operations | `*` | hand-written with `generatedKwh` | `operations.ts:1045` | always on |
 
 ## Complete trace
 
-- **Public tool/action and schema.** `sell_power_export` (order 132.4) canonical and `settle_power_export` (order 132.5) registered alias, both domain `markets`, phase `M/A/E`, generated fallback schemas; `priceCents`/`tariffCentsPerKwh`/`exportKwh` are not provider-advertised and, if supplied, are echoed in `ignoredArgs`. `get_power_status` (order 80, domain `operations`, phase `'*'`) publishes `exportQuote` (`exportableKwh`, `tariffCentsPerKwh`, `creditCents`), `gridExportShare`, `settlementDueDay`, `lastExportDay` and `enablingTool: 'settle_power_export'`.
-- **Registration / availability predicate.** One canonical entry plus one deliberate alias entry (`aliasOf: 'sell_power_export'`); no duplicate canonical name and no availability predicate.
-- **Handler.** `settlePowerExportTool(state, args, alias)`: builds the state-derived quote, runs `powerExportLienBlock` over `['power_export', ...siteIds]` via `lienSaleGuard` (`SALE_REQUIRES_LIEN_RELEASE` names `release_lien`), then calls `settlePowerExport(state, state.clock)` with **no** `prices` argument. `GRID_DOWN` is surfaced as `PRECONDITION_FAILED` with `get_power_status` as enabling tool.
-- **Engine mutation.** `powerExportQuoteCents` computes `exportableKwh = max(0, round(exportMeterKwh))` and `creditCents = round(exportableKwh × exportCentsPerKwh)` from `catalogPowerPrices()` (8¢). `settlePowerExport` refuses when `!power.gridUp` (`GRID_DOWN`, meter intact), refuses a replay when `hasLedgerOnceKey(power-export-settlement:<year>:<creditSequence>)` or `lastExportSequence >= creditSequence` in the same year (`ALREADY_SETTLED`), refuses an empty/zero meter (`NO_POWER_EXPORT` names `settle_energy_contracts`), otherwise posts `cash` debit / `other_income` credit once and zeroes `exportMeterKwh`, accumulates `exportedKwh`, sets `lastExportYearIndex`/`lastExportDay`/`lastExportSequence = creditSequence` and keeps `exportCreditSequence` at the consumed value.
-- **Scheduler/Night caller.** None — export settlement is agent-invoked. Night outage logic (`advancePowerNight`, `reportGridOutage`) can set `gridUp = false`, which the tool respects.
-- **Persisted state and invariants.** `exportMeterKwh`, `exportCreditSequence`, `exportedKwh`, `exportCreditCents`, `exportCreditTotalCents`, `lastExport*` persist on `extendedSystems.power`; `applyPowerAvailabilityBucket` touches `availabilityFactor` only on the opt-in path; invariants validate the power seam when that bucket is enabled.
-- **Observation/alert.** `get_power_status` discloses the quote and enabling tool; `get_enterprise_status.standalonePowerSurplus` declares `creditStandalonePowerSurplus` advisory-only with `creditTool: 'sell_power_export'`. No alert fires when `exportMeterKwh > 0`, so cash can remain uncollected indefinitely (the standing-claim gap this prompt targets).
-- **Ledger/NAV settlement.** Exactly one `cash`/`other_income` posting per credit sequence; the only cash path from metered kWh is this tool — the docs' advisory helper has no production caller (`creditStandalonePowerSurplus` has one definition and no callers).
-- **Exact source symbols.** `src/farmbench/engine/diversified-enterprises.ts#ENERGY_GRID_EXPORT_SHARE`, `#settleEnergyContracts` lines 1015–1065; `src/farmbench/engine/power-system.ts#creditPowerExportMeter`, `#powerExportQuoteCents`, `#powerExportSettlementOnceKey`, `#settlePowerExport`, `#POWER_EXPORT_CENTS_PER_KWH`, `#catalogPowerPrices`, `#applyPowerAvailabilityBucket`; `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock`, `#settlePowerExportTool`, orders 132.4/132.5; `src/farmbench/tools/registry/operations.ts#get_power_status`; `src/farmbench/engine/events.ts#lienSaleGuard` caller via `lender.ts`.
+| Link | Symbol / location | Evidence |
+|---|---|---|
+| Export share | `ENERGY_GRID_EXPORT_SHARE = 0.5` (`diversified-enterprises.ts:312`) | source-verified |
+| Share applied | `exportKwh = round(kwhGenerated × 0.5)`; `contractedKwh = max(0, kwhGenerated − exportKwh)` (`:1164-1166`) | source-verified |
+| Meter credit | `settleEnergyContracts` returns `creditPowerExportMeter(settledState, exportKwh)` (`:1267-1269`) | source-verified |
+| Meter writer | `creditPowerExportMeter` adds `exportMeterKwh` and bumps `exportCreditSequence`, refuses when grid is down (`power-system.ts:623-668`) | source-verified |
+| Quote | `powerExportQuoteCents` reads `exportMeterKwh`, applies catalog export tariff (`POWER_EXPORT_CENTS_PER_KWH = 8`), returns 0 credit when grid down (`power-system.ts:700-728`) | source-verified |
+| Settlement | `settlePowerExport` posts `cash` debit / `other_income` credit under `powerExportSettlementOnceKey(yearIndex, creditSequence)`; refuses `GRID_DOWN`, `ALREADY_SETTLED`, `NO_POWER_EXPORT` (`power-system.ts:741-860`) | source-verified |
+| Handler | `settlePowerExportTool` quotes → lien block → `settlePowerExport` → echoes quote + `ignoredArgs` (`diversification.ts:126-171`) | source-verified |
+| Caller-proof | input keys `priceCents`, `tariffCentsPerKwh`, `exportKwh` are never read for pricing/quantity; only echoed | source-verified |
+| Lien gate | `powerExportLienBlock` checks `lienSaleGuard` for each energy site id (the meter itself is not pledgable) (`diversification.ts:84-105`) | source-verified |
+| Persisted | `power.exportMeterKwh`, `exportedKwh`, `exportCreditCents`, `exportCreditTotalCents`, `lastExportYearIndex`, `lastExportDay`, `exportCreditSequence`, `lastExportSequence` (`power-system.ts:34-56`) | source-verified |
+| Night caller | `settleEnergyAtYearEndNight` calls `settlePowerExport` after the contract credit, so a manual settlement's meter is cleared the same night (`systems.ts:177-190`) | source-verified |
+| NAV receivable | `computeNav` adds `powerExportQuoteCents(state).creditCents` to receivables — an unsettled meter is not lost (`scoring.ts:906-910`) | source-verified |
+| Observation | `buildObservation.energyExport` exposes meter kWh, tariff, credit, `exportSharePct` and `enablingTool: 'settle_power_export'` (`observe-views.ts:2634-2678`); `get_power_status.exportQuote` | source-verified |
+| Invariants | `assertStateInvariants` bounds power seam; `lastExportYearIndex` / sequence counters are integers | source-verified |
 
-## Findings
+## Book-once reasoning
 
-- **SO-EXPORT-PROMPT (Medium)** — see `findings-and-fixes.md`: a positive meter balance raises no alert/deadline naming `sell_power_export`; recovery depends on the agent reading `get_power_status` proactively.
+The export meter settles at most once per meter credit: the once key includes
+the monotonic `exportCreditSequence`, and `settlePowerExport` also compares
+`lastExportSequence >= creditSequence` in the same year, returning
+`ALREADY_SETTLED` for a repeat. The `settle_power_export` registry row shares the
+same handler and the same once key, so calling both names cannot post twice.
+
+## Evidence matrix
+
+| Claim | Evidence class | Source |
+|---|---|---|
+| 50% of metered generation becomes export; the other 50% is contracted | source-verified | `diversified-enterprises.ts:312`, `:1164-1166` |
+| Meter credit, quote and settlement all read persisted meter state | source-verified | `power-system.ts:623-760` |
+| Export cash posts once under a sequence-scoped once key | source-verified | `power-system.ts:741-820` |
+| Caller cannot override share, kWh or price | source-verified | `diversification.ts:126-171` |
+| Unsettled meter is carried as a NAV receivable | source-verified | `scoring.ts:906-910` |
+| Year-end Night settles the export meter | source-verified | `systems.ts:177-190` |
+| Observation names the enabling tool and share | source-verified | `observe-views.ts:2634-2678` |
+
+## Outcome
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: **export meter, quote, settlement, once-key and accrual present**; no
+  finding against this stage (the `settle_power_export` second registry entry is
+  a documented alias sharing one handler, not a double posting)

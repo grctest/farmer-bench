@@ -1,22 +1,36 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: Partial.** A second soybean season is reachable once the first stand is harvested (the stand clears at completion), and guard paths fail safely rather than throwing. An unharvested stand blocks the field, which is correct as "no free reset" but makes the second season depend on a year-late near-total-loss harvest or a failed-stand termination. Economically the crop is positive at catalog bands; support cost is reported separately from viability.
+**Verdict: Partially functional.** A second season runs through year rollover with persisted state and clean termination; guard paths fail safely. Repeatability is reduced by F2 (unharvested soybean leaves no rollover memory) and F1 (frost gates unreachable).
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | Second-season `plant_field`, `harvest_field`, `sell_spot`. |
-| Registration and availability predicate | Same tools; a field with an existing stand refuses planting until replant/termination (`applyPlantCompletion` throws unless `replant` on a failed stand). |
-| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`, `crop-completion.ts#applyPlantCompletion`. |
-| Engine mutation | Harvest clears the stand and writes history; the next plant reads it for rotation fitness. |
-| Scheduler/Night caller | Same tick; day 365 rollover keeps history and soil. |
-| Persisted state | Four-season `fieldHistory`, soil N pool, seedbank, ledger. |
-| Observation/alert | Rotation readiness and planting-window deadlines for the next crop. |
-| Recovery action | `get_replant_advice`; late-season replant economics (`replantEconomics`). |
-| Buyer/disposal gate | Same as gate 8. |
-| Ledger/NAV settlement | Second harvest mints a new lot; ledger keeps balanced; NAV recomputed. |
-| Exact source symbol | `catalog/crops.ts#findCropDefinition`; `crop-completion-harvest.ts` stand clearing + `withHarvestHistoryOncePerCropYear`; `timing-curves.ts#replantEconomics`, `#replantTriggered` (soybean threshold 65,000 plants/ac, target 135,000, deadline day 161). |
-| Evidence class | source-verified; committed-artifact for the catalog bands. |
+Evidence class: `source-verified`. Economics are source-derived only.
 
-**Economy (estimate, catalog arithmetic, not a run).** At the 70 bu/ac ceiling × 1,150¢ = 80,500¢/ac gross; seed is the 10% floor (8,050¢/ac); the 40 lb N credit is ~2,200¢/ac at 55¢/lb; a following corn crop gets the +2% legume quality credit. At the RMA projected price/APH (1,109¢ × 62 bu) gross is 68,758¢/ac. These are catalog sums with no labour, fuel, drying, interest or taxes; they show a positive margin sketch, not profitability under an agent's actual management.
+## Required trace tuple
 
-**Support versus viability.** The defects in this audit (F1–F5) are support defects: they change whether consequences are correctly modelled, not whether the crop can be grown. None of the traced guard paths throws a harness error on a normal input; the catalog/window guards return named tool codes (`NOT_A_COVER`, `ELEVATOR_REJECTED`, `BIN_FULL`, `OUTSIDE_HARVEST_WINDOW` for the crops that enforce it). No runtime evidence exists for a second season terminating without harness faults.
+| Element | Evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action | all 365-day tools plus `end_day`; next season repeats the same tools | `TOOL_REGISTRY` | source-verified |
+| Handler | same handlers across year index; `yearIndex` scoping on history, contracts, work orders | `registry.ts:882` | source-verified |
+| Engine mutation | year rollover increments `clock.yearIndex`; history capped at 4 years; lots/ledger persist | `invariants-extra.ts:2629` | source-verified |
+| Scheduler / Night | `runTick` advances through day 365 then day 1 year+1 | `tick.ts:83` | source-verified |
+| Persisted state | all field/soil/lot/ledger state persists; only crop-year scoped clocks reset via documented seams | `pausedDays`, `absoluteRunDay` | source-verified |
+| Observation / alert | observation rebuilds each round from persisted state | `buildObservation` | source-verified |
+| Recovery | bounded per Gate 7 | — | source-verified |
+| Buyer / disposal gate | unchanged across years | — | source-verified |
+| Ledger / NAV | `computeNav`, `scoreFarmRun` at horizon end | `scoring.ts:1141`, `scoring.ts:1408` | source-verified |
+
+## Repeatability checks
+
+- **Year-boundary integrity:** `yearIndex` is authoritative on `fieldHistory` (`withFieldHistory` replaces same-year rows, slices to 4), `field.zoneHistories`, contracts, loans and lease dates; `absoluteRunDay` lets paused/dated orders cross boundaries.
+- **Guard paths fail safely:** `FIELD_OCCUPIED` / `REPLANT_REQUIRED` return structured codes with `enablingTool`, not throws; `TOOL_BY_NAME` throws only at module load on duplicate registration; unknown crop ids return `VALIDATION_ERROR`.
+- **Termination:** the 365/730-day horizon ends on `scoreFarmRun`; `clampSleepToHorizon` prevents sleeping past the attempt horizon.
+- **Support cost vs viability:** no hidden subsidy; seed/fuel/drying/replant all post to `ledger`; NAV is the single score. Source-derived illustrative unit economics: 70 bu/ac ceiling × 1,150¢/bu = $805/ac gross at ceiling; minus seed at ~140,000 seeds/ac ⇄ 0.875 final stand, plus drying (3% shrink/pt, propane 0.015–0.018 gal/bu/pct) and fuel; a 40 lb/ac N credit (≈44.8 kg/ha) is a real but bounded next-season input saving.
+
+## Gaps affecting repeatability
+
+- **F2:** an unharvested soybean stand leaves no `fieldHistory` marker, so next season's planting-fitness, rotation/pathogen memory and carry-over notice are missing for the skipped year.
+- **F1:** the planting/harvest frost gates never fire for soybean, so a frost-driven N1 chain cannot repeat from the public planting tool.
+
+## Positive / negative checks
+
+- **Positive:** a harvested soybean season leaves a 4-year history; next season's corn receives the N credit and rotation bonus; year 2 starts with the same ledger and inventory.
+- **Negative:** an unharvested soybean stand at day 365 (F2) produces no carry-over marker, so next-year rotation fitness is unchanged; `plant_field` past the attempt horizon is refused.

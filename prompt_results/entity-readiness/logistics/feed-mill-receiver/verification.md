@@ -1,66 +1,83 @@
-# Verification — feed-mill receiving destination (`feed_mill`)
+# Verification
 
-## What was verified
+Source re-verification on 2026-12-29 against the current `src/`, `lat.md/` and catalog tree.
+No runtime probe (`bun test`, dispatcher run or model provider) was executed.
 
-Every material claim in this pack carries one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (a checked-in catalog/JSON value), **runtime-probed** (from an executed run) or **historical** (an earlier audit or prompt note).
+## Method
 
-This is a source-only audit. No `bun test`, no full check chain, no fixed-seed dispatcher probe and no live model provider were run. **Runtime behaviour was not re-probed**; no claim of dispatcher success, profitability or a completed hauling season is made. A fixed-seed public-dispatcher probe would have required explicit operator authorization, which was not given.
+1. Read the focal design docs: `lat.md/marketing-channels.md#Elevator and freight`,
+   `lat.md/catalog-domains.md#Operations catalogs`,
+   `lat.md/events-markets.md#Supply shocks and competitors`,
+   `lat.md/finance.md#Ledger`, plus `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+   `lat.md/tools.md`, root `README.md` and `CHANGELOG.md`.
+2. Re-derived the live path from `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:168` imports
+   `logisticsToolEntries`) through the handlers, engine mutations, Night callers, observations,
+   ledger and scoring.
+3. Checked concrete source facts, not prior report claims:
+   - `receiving.json` row and `BUYER_RECEIVING_CAPACITY_BU` mapping;
+   - `markets.json` channel list (no `feed_mill` row);
+   - `rankHaulDestinations` channel filter and capacity filter;
+   - `schedule_delivery`/`haul_load`/`settle_elevator` destination handling;
+   - `buildSettlementTicket`, `destinationRealizedPriceCents`, `computeNav`, `settledLotPriceCents`;
+   - `applyDeliveryWindowMisses` and the competitor arena queue helpers.
 
-## Persona, seed and scope
+## Source symbol anchors
 
-| Item | Value |
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu` | yes | yes | yes | 6 |
+| `src/farmbench/tools/registry/logistics.ts#remainingReceivingBu` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/logistics.ts#canonicalDeliveryDest` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` | yes | yes | yes | 8 |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | 13 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 48 |
+| `src/farmbench/engine/market-system.ts#futuresSettlementEntries` | yes | yes | yes | 9 |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | 32 |
+| `src/farmbench/tools/registry/logistics.ts#receivingDestinationCapacities` | yes | yes | yes | 2 |
+
+## Source files cited
+
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/tools/registry/machinery-logistics.ts`
+- `src/farmbench/engine/elevator.ts`
+- `src/farmbench/engine/market-sale-paths.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/engine/markets.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/crop-haul.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/catalog/data/grain-handling/receiving.json`
+- `src/farmbench/catalog/data/markets/markets.json`
+
+## Catalog references
+
+- `src/farmbench/catalog/data/grain-handling/receiving.json` — 7 receiving rows; `feed_mill` at
+  line 26 (`capacity_bu_per_day: 6000`), provenance `estimate/low`.
+- `src/farmbench/catalog/data/markets/markets.json` — 9 channels, none `feed_mill`.
+- `src/farmbench/catalog/data/products/manifest.json:102` — `feed_mill` is an input supplier
+  product, not a grain market channel.
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| Fixed seed | 3 (published profitable reference seed, recorded for comparability only) |
-| Ruleset | `realism_v1` (standard) |
-| Opening scenario | default opening farm from run creation; no preconfigured feed-mill enterprise |
-| Horizon | 365 crop days / 4 phases per day / 1,460 ticks |
-| Probe | None — runtime behaviour not re-probed |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/marketing-channels.md#Elevator and freight` | yes |
+| `lat.md/catalog-domains.md#Operations catalogs` | yes |
+| `lat.md/events-markets.md#Supply shocks and competitors` | yes |
+| `lat.md/finance.md#Ledger` | yes |
 
-Seed 1 profitability and generic reference profitability are explicitly **not** used as evidence that this entity works.
+## Re-verification results
 
-## Source and corpus inspected
-
-Shared design corpus read first: all non-test Markdown directly under `lat.md/` relevant to this entity — `marketing-channels.md` (Elevator and freight), `catalog-domains.md` (Operations catalogs), `events-markets.md` (Supply shocks and competitors), `finance.md` (Ledger, Night settlement), plus the implementation map `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, and the clock/work-order context in `simulation.md` and `scheduler.md` — together with root `README.md` and `CHANGELOG.md`. Directories `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
-
-Pack-specific current source inspected (all **source-verified** unless noted):
-
-- `src/farmbench/tools/registry/logistics.ts` — `receivingCapacityBu`, `remainingReceivingBu`, `receivingDestinationCapacities`, `canonicalDeliveryDest`, `CANONICAL_DELIVERY_DEST`, `bookedDeliveryBu`, `competitorQueueBuForDay`, `haulDistanceKm`/`HAUL_DISTANCE_KM`, `deriveBuyerTerms`, `BUYER_BASIS_CENTS_PER_STANDING_POINT`, `ELEVATOR_DAILY_BU_CAP`, `rankHaulDestinations`, `scheduleHaulBooking` (advisory), `getElevatorMatrix.invoke`, `haul_load.invoke`, `schedule_delivery.invoke`, `settle_elevator.invoke`.
-- `src/farmbench/catalog/data/grain-handling/receiving.json` — per-buyer receiving bands (**committed-artifact**).
-- `src/farmbench/catalog/data/markets/markets.json` — channel rows (**committed-artifact**); no `feed_mill` channel.
-- `src/farmbench/catalog/data/products/manifest.json` — `feed_mill` is an input supplier, not a receiving channel (**committed-artifact**).
-- `src/farmbench/engine/elevator.ts` — `buildSettlementTicket`, `elevatorSettlementTicketId`, `persistElevatorSettlement`, `settlementCashReconciliation`, `applyReputationTermsToSettlement`, `destinationRealizedPriceCents`, `elevatorSettlementCents` (advisory).
-- `src/farmbench/engine/market-sale-paths.ts` — `settledLotPriceCents`, `gradeDiscountFromPriceCents`, `bushelOnlyLotBlock`.
-- `src/farmbench/engine/market-system.ts` — `futuresSettlementEntries` (live at close/expiry; not on the feed-mill grain path).
-- `src/farmbench/engine/markets.ts` — `sellSpotLot`, `marketPrice`.
-- `src/farmbench/engine/crop-haul.ts` — `applyHaulWorkOrder` (Night haul completion, received-lot idempotency, booking consumption).
-- `src/farmbench/engine/crop-completion.ts` — `haul_grain` branch delegating to `applyHaulWorkOrder`.
-- `src/farmbench/engine/scoring.ts` — `computeNav`, `collectRawSums` (inventory valued once), forced-liquidation haircuts.
-- `src/farmbench/runner/dispatcher.ts` and `lat.md/tools.md` — dispatcher idempotency and round-budget context.
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY` assembly including `logisticsToolEntries`.
-- `src/farmbench/tools/registry/machinery-logistics.ts` — inspected; concerns fuel delivery, not the grain receiving seam.
-
-## Probes
-
-None. No dispatcher probe was authorized, so every dynamic path is marked **not re-probed**. Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds.
-
-## Prior-report treatment
-
-The prior report in this folder was read as a historical lead only. Its three findings (`FM-RIVAL-OCCUPANCY`, `FM-NO-MATRIX-ROW`, `FM-PROVISIONAL-BAND`) were independently re-derived from today's source and all three reproduce; see the "Resolved since prior audit" section of [findings-and-fixes.md](findings-and-fixes.md). No prior claim was treated as current-status evidence.
-
-## Evidence classes used
-
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, handlers, gates, capacity/ranking arithmetic, settlement and NAV wiring |
-| committed-artifact | `receiving.json` bands and provenance, `markets.json` channel list, `products/manifest.json` supplier row |
-| runtime-probed | nothing in this pack (probe not authorized) |
-| historical | prior finding IDs and the prompt's post-remediation notes |
-
-## Limits
-
-- Source-derived arithmetic proves the `remainingReceivingBu` / booking-gate mismatch and the absent channel row, but cannot prove a dispatcher run succeeds or that a second truck actually reaches an open receiver.
-- Economic conclusions are arithmetic over published catalog/engine constants (6,000 bu/day band, 24 km provisional distance, 2c/standing-point basis), not a profitable seed.
-- The 6,000 bu/day band's low-confidence provenance is a documented estimate; no calibrated throughput source was supplied.
-- Findings are reported without modifying source, tests, catalogs, configuration or `lat.md/`.
-
-Back to the [pack index](README.md).
+- Anchors checked: 9; missing: 0; zero-caller: 0; unexported: 0.
+- `feed_mill` receiving row: present; distinct key; 6,000 bu/day; not caller-overridable.
+- Canonical mapping: `feed_mill → feed_mill`; bookings/hail/settlement use the key once.
+- Free capacity: matches the booking gate for the current day; rival occupancy is included for
+  shared-elevator keys (prior L-02 not reproduced); delivered volume is not deducted (FM-02).
+- Ranking: `feed_mill` absent from `rankHaulDestinations`; explicit `dest=feed_mill` preview is
+  rejected (FM-01); explicit booking/haul by name still works.
+- Settlement: once-only freight/handling/proceeds and one NAV count; no feed-mill premium/basis
+  because the channel is missing (FM-01).
+- Runtime: not re-probed (declared audit parameters only, see README).

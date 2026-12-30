@@ -1,16 +1,73 @@
-# Stage 9 — Profit, invariants and repeatability (option)
+# Stage 9 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable** for economics; **source-verified** for structure. Evidence class: **source-verified** (structure) / none for runtime. No runtime probe was run.
+**Scope.** Reconcile a fixed-seed 365-day year for `option position` through all cash flows, fees and
+the final settlement, repeat a second year to prove the position and standing persist, and report
+technical support and economics separately.
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Cash-flow reconciliation (source arithmetic) | At open: long pays `premium × qty + fee`; short receives `premium − margin − fee`. At settle: long ITM receives intrinsic; short ITM pays intrinsic and recovers margin; expired returns no second premium (`optionSettlementCashFlowCents` lines 514–539). Fee 1 bp per side via `postExchangeFee` once keys. Example: corn strike 500c → 20c/bu floor × 5,000 bu = 100,000c premium; 2,500,000c notional → 250c fee/side. | Pass (arithmetic only) |
-| Invariants survive tick/year boundary | `tick.ts#runTick` runs systems in canonical order, then `assertSummaryInvariants` and `assertStateInvariants` (configurable full hub, summary always). `assertOptionsPosition` checks unique ids, enums, positive quantity, bounded strike/premium, date ordering, non-negative margin and finite realized; `assertLedgerBalanced` and ledger-cash = `finance.cashCents` are hub rules. Marks are persisted on the position and survive a tick. | Pass (structural) |
-| NAV includes relevant cash/margin | `scoring.ts#computeNav` reads the `margin` bucket from `futuresMarginAssetCents` = whole `margin` ledger account (so short option margin is counted at par); premium is expensed to `marketing` at open and reversed at settlement. There is no separate option asset bucket for an open position's unrealized mark; `get_options` discloses it. | Pass (with noted limitation) |
-| Scoring includes liabilities | Default/covenant/obligation flows are in `scoring.ts`; option settlement posts balanced entries, so no unbalanced or unscored residual is introduced. | Pass (structural) |
-| Second-year / repeatability | Position ids are unique per year/day/sequence; `recordDefaultReputation`/`adjustReputation` persist across ticks and snapshots; a second season path would reuse the same helpers. Not exercised — no probe, and the horizon trap (OPT-B) prevents a late-year short from settling within one 365-day run. | Not verifiable |
-| Economic viability | No authorized fixed-seed dispatcher probe; seeded market closes, standing scores and realized P&L were not measured. Source arithmetic cannot establish profitability of the instrument. | Not verifiable |
+**Outcome:** source-level reconciliation closes to the cent and the state survives ticks/years. The
+reported NAV does not close to the entry cash flow because of F-01. Entity profitability is **not
+evidenced** (OP-05); no runtime probe was run.
 
-**Trace (complete).** Public tools/actions: `open_option`, `settle_option`, `get_options`, `get_upcoming_obligations`, `computeNav` (internal), `advance_one_day`/`end_day` (clock tools, not probed). Registration/availability: option tools registered once, phase `*`; tick systems assembled by `tick.ts#CANONICAL_SYSTEM_ORDER`. Handler: as stages 2–4. Engine mutation: option/ledger/reputation state. Scheduler/Night caller: `createMarketSystem`, `createFinanceSystem`, `covenantsNight`. Persisted state/invariants: `assertStateInvariants`, `assertLedgerBalanced`, `assertOptionsPosition`, `assertStandingReloadRoundTrip`. Observation: `get_options`, `get_option_contracts`, `buildObservation`. Ledger/NAV settlement: `postLedgerEntry`, `postExchangeFee`, `accountBalanceCents`, `futuresMarginAssetCents`, `computeNav`. Exact symbols above. Evidence class: **source-verified** for the structural claims; **no runtime-probed** or **committed-artifact** evidence was used, so no success is claimed.
+## Cash-flow reconciliation (source-derived, fixed scenario)
 
-Findings: OPT-B makes a reachable late-year opening economically unrecoverable inside the horizon (Medium); OPT-A/OPT-F mean the standing-dependent premium can be misread. See `findings-and-fixes.md`. A source-only audit cannot establish entity profitability; this stage remains **Not verifiable**.
+Declared scenario: `realism_v1`, year 0 day 1, 365-day horizon, seed `option-position-audit-1`
+(not executed). Symbolic ledger legs for one position:
+
+- **Long open:** `marketing` Dr `P`, `cash` Cr `P` where `P = premiumCentsPerUnit × qty`; plus
+  `cash` Cr `fee_open` (1 bp of `underlying × qty`, min 1¢).
+- **Long at expiry (in the money):** `cash` Dr `intrinsic`; `marketing` Cr `intrinsic`; plus
+  `cash` Cr `fee_settle`. If out of the money: no settlement posting (premium already expensed).
+- **Short open:** `cash` Dr `P`, `marketing` Cr `P`; `margin` Dr `M`, `cash` Cr `M`
+  (`M = round(strike × qty × margin_pct/100)`); plus open fee.
+- **Short at expiry:** `margin` released back to `cash`; if assigned, `marketing` Dr `intrinsic` /
+  `cash` Cr `intrinsic` (negative intrinsic moves cash the other way); plus settle fee.
+- **Net for a long held to expiry:** `−P − fee_open + intrinsic − fee_settle`; for a short held to
+  expiry: `+P − fee_open − intrinsic − fee_settle` (margin returns to cash).
+
+Every leg is a balanced `postLedgerEntry` (`ledger.ts#postLedgerEntry` rejects an unbalanced
+posting), so cash + accounts reconcile exactly: no leg double-books the premium
+(`options.ts#optionSettlementCashFlowCents` returns `0` settlement cash for expiry).
+
+## Technical support (source)
+
+| Check | Source evidence | Result | Evidence class |
+|---|---|---|---|
+| Tick durability | `tick.ts#runTick` → `assertStateInvariants` (full hub when validation enabled) → `assertAdvancedSystemsState` → `assertOptions` → `assertOptionsPosition` | option rows, dates, status validated on every validated tick | source-verified |
+| Ledger balance | `ledger.ts#assertLedgerBalanced`; `finance.cashCents = accountBalanceCents(ledger,'cash')` on every posting | source of truth is the journal | source-verified |
+| NAV includes the position | `scoring.ts#collectRawSums` (margin bucket) → `market-system.ts#openPositionMarkToMarketCents` → `optionMarkValueCents` | included (but value wrong, F-01) | source-verified |
+| Year boundary | `optionExpired` uses absolute `(year, day)`; `optionContractExpirySeries` rolls a passed series into `yearIndex + 1`; `advanceFinancialLifecycles` receives the current clock | expiry in a later year is tracked, not lost | source-verified |
+| Second-cycle id uniqueness | `nextOptionPositionSequence` via `nextMonotonicSequence` scans retained ids | new ids never reuse a settled id | source-verified |
+| Status persistence | settled rows are retained (`status` exercised/expired) and skipped by later passes; `assertOptionsPosition` accepts them | no double settlement | source-verified |
+| Standing persistence | `reputation.counterparties` stored on `FarmState`; `assertStandingReloadRoundTrip` | standing survives snapshot/reload | source-verified |
+| Observation after settlement | `get_options` lists settled positions; `buildObservation` only lists open ones (`optionsTotal` counts open) | disclosed | source-verified |
+
+## Economic result
+
+- **Not evidenced.** A source-only audit cannot establish that an autonomous 365-day agent earns a
+  positive return on an option position, and no fixed-seed probe was authorized in this pass (OP-05
+  remains open). Fees alone are 1 bp of the underlying notional each side (min 1¢); a long must
+  overcome both fees and the premium to break even.
+- **Defect impact:** the reported mark-to-market (F-01) does not reconcile to the price paid, so any
+  measured "profit" taken from `get_options.pnlCents`/NAV would be distorted by the entry mark
+  (a long ITM call books an unearned NAV gain; a long OTM loses ~80% of its premium on entry).
+
+## Repeatability checks (source)
+
+1. Open on day 1 → mark/persist on night 1 → auto-settle on day of expiry → status settled; a second
+   settle returns `ALREADY_SETTLED`.
+2. After year rollover, an option whose series rolled to next year is still listed (get_options)
+   and still settles on its new expiry day.
+3. A second opening gets `OPT-<year>-<day>-<sequence>` above every retained id.
+4. Standing changes after year 0 persist and change the premium of a year-1 opening.
+
+## Findings relevant to this stage
+
+- **F-01 (High)** — NAV and `pnlCents` do not reconcile to entry cash.
+- **F-08 (Low)** — mark fields not covered by invariants.
+- **F-09 (Low)** — `settle_option.data.cashCents` is lifetime cash, not the delta.
+
+## Status
+
+- Evidence class: `source-verified` only (no runtime probe); economics **unevidenced**.
+- Outcome: **partially functional** — technical loop wires through and reconciles in the ledger;
+  reported NAV is wrong (F-01) and profitability is not established.

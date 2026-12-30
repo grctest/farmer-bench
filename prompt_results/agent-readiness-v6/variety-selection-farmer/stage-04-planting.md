@@ -1,73 +1,96 @@
-# Stage 4 — Planting
+# 4. Planting
 
-**Public tool/action:** `plant_field` (field_work, declared `phase: '*'`, but the dispatcher
-blocks non-interactive Night mutations). Handler delegates to
-`registry-work-order-planting.ts#createPlantingWorkOrder`.
+**Scope:** `plant_field` (`*`, mutation blocked in non-interactive Night) through
+`createPlantingWorkOrder` → `maybeActivateCropWorkOrder` → `bindRunnableCropWorkOrder` →
+`applyCropWorkOrderCompletion`; verify machine/operator binding or queueing, seed charged only on a
+bound order, variety identity, class-scaled yield potential and inventory-unit normalization.
 
-**Verdict:** **fully functional** for the variety-matching persona. Required arguments,
-aliases, auto-binding with queue fallback, seed charged only on a bound order, variety identity
-persisted into the stand, and inventory-unit normalization are all live. VS-02 (prior finding)
-is resolved.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; horizon 365 days; no
+dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `plant_field` registered once; handler resolves field + crop aliases + `seedUnits` | source-verified | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` L288-366; `registry-work-order-planting.ts#createPlantingWorkOrder` L661-727, L968-991 |
-| Night mutation blocked despite `phase:'*'` | source-verified | `src/farmbench/runner/dispatcher.ts#invokeToolCore` L1242-1262 |
-| Variety validated against engine + catalog union; effect persisted | source-verified | `registry-work-order-planting.ts` L777-825; `engine/crop-completion.ts#resolveVarietyTraits` L416-457, `#applyPlantCompletion` L869, L1117-1127 |
-| Auto-bind free capable machine/operator, queue fallback (VS-02 fix) | source-verified | `registry-work-orders.ts#activateCropWorkOrderCore` L2677-2686; `registry-work-order-zones.ts#bindRunnableCropWorkOrder` L477-513 |
-| Seed gated on real inventory; charged only when bound | source-verified | `engine/input-market.ts#requireSeedInventoryForPlantOrder` L1421-1483, `#consumeSeedInventoryForPlantOrder` L1489-1548; `registry-work-order-planting.ts` L1613-1682 |
-| Inventory-unit normalization (strip `/ac`) | source-verified | `registry-work-order-planting.ts#resolveSeedInventory` L471-486; `input-market.ts#seedLotsForPlantOrder` L1383-1392 |
-| Class-scaled yield potential at planting | source-verified | `crop-completion.ts` L834, L1051-1072; `engine/yield.ts#yieldPotential` L18 |
-| Seed identity and saved-trait block at planting | source-verified | `registry-work-order-planting.ts` L1159-1225; `engine/varieties.ts#seedLotPlantingEligibility` L334-358 |
-| `applyCropWorkOrderCompletion` live from scheduler | source-verified | `engine/scheduler/index.ts` L2689; `crop-completion.ts#applyCropWorkOrderCompletion` L1738, `#applyPlantCompletion` L1817 |
+| Check | Exact symbol | Evidence class | Result |
+|---|---|---|---|
+| Registry entry once, phase `*`, provider-visible | `registry/field-work.ts#fieldWorkToolEntries` (255), `providerVisibleTools` | source-verified | Pass |
+| Night mutation block | `runner/dispatcher.ts` phase gate (`PHASE_NOT_ALLOWED` for non-interactive phase) | source-verified | Pass |
+| Required args (field, crop, seed_units) | `REQUIRED_TOOL_ARGS.plant_field`; `withRequiredArgs` | source-verified | Pass |
+| Aliases accepted: `fieldId`, `crop`, `cropId`, `seedUnits`, `variety`/`varietyId`/`variety_id`, `seedLotId`/`seed_lot_id` | `validateToolArgs` + `normalizeToolArgKeys` | runtime-probed (pure boundary read) | Pass |
+| Catalog crop must exist | `createPlantingWorkOrder` (`UNKNOWN_CROP`) | source-verified | Pass |
+| Variety crop compatibility | `varietiesForCrop(crop.id)` + `catalogVariety` crop check (`UNKNOWN_VARIETY`) | source-verified | Pass |
+| Variety effect recorded on the work order | `plantEffect` includes `varietyId`, `varietyYieldFactor`, `varietyGddTarget` | source-verified | Pass |
+| Machine/operator auto-bind or queue | `maybeActivateCropWorkOrder(...,{requireRunnable:true})` → `bindRunnableCropWorkOrder`; returns `QUEUED` + `activate_work_order` on capacity | source-verified | Pass (VS-02 resolved) |
+| Seed consumed only on a bound order | `isBoundWorkOrder(result)` gate before `consumeSeedInventoryForPlantOrder` (1730) | source-verified | Pass |
+| Queued order charged later by scheduler | `engine/scheduler/index.ts:1462–1525` consumes seed when it activates | source-verified | Pass |
+| Seed inventory unit normalization | `seedLotsForPlantOrder` filters `seedUnit` minus `/ac`; `productId = seed-<crop>` + `::variety` | source-verified | Pass |
+| Seed shortage returns `INSUFFICIENT_INVENTORY` + `order_input` | `requireSeedInventoryForPlantOrder` | source-verified | Pass |
+| Seed cost charged to ledger | `postPlantingSeedExpense` (inventory→seed expense; provisional→cash) | source-verified | Pass |
+| Variety identity persisted on the stand | `createCropStand` (`crop-completion.ts:1120`) | source-verified | Pass |
+| Class-scaled yield potential | `soilClassMultiplier` in `crop-completion.ts:835` → `yieldPotential` × `varietyYieldFactor` (1066) | source-verified | Pass |
+| Variety stress traits whole-field | `resolveVarietyTraits` (870); water/pest weights (1075–1100) | source-verified | Pass |
+| Variety stress traits on zoned fields | `crop-zones.ts` only uses `varietyYieldFactor` | source-verified | **Fail** — F-VS-09 |
+| Harvest/settlement consumes persisted variety | `applyCropWorkOrderCompletion` writes stand; harvest reads it | source-verified | Pass |
+| Saved-trait seed gate | `seedLot.traitLicensed === false` → `LICENSE_REQUIRED` + fine | source-verified | Pass (fine double-charge note F-VS-04) |
+| Invariant after mutation | `runner/dispatcher.ts:1660` calls `assertStateInvariants` | source-verified | Pass |
 
 ## Complete trace
 
-- **Exposed.** One `plant_field` entry at order 11 (field-work.ts L291). Declared schema via
-  `schemaWithExtraArgs` includes `fieldId`/`field_id`, `crop`/`cropId`/`crop_id`,
-  `seedUnits`/`seed_units`, `variety`/`varietyId`/`variety_id`, `seedLotId`/`seed_lot_id`,
-  machine/operator ids and zone scopes (source-verified).
-- **Reachable.** `plant_field` needs an unoccupied, trafficable, non-enterprise field; a
-  perennial block, pond, pasture, energy site or herbicide carryover blocks it with named
-  enabling tools (field-work.ts L309-362; registry-work-order-planting.ts L674-716). Seed must
-  be in inventory (`INSUFFICIENT_INVENTORY` with `enablingTool: order_input`) (L1615-1617).
-- **Executed.** `createPlantingWorkOrder` resolves crop, validates the variety against
-  `varietiesForCrop(crop.id)` and the catalog union, builds `varietyEffect` (varietyId,
-  varietyYieldFactor, varietyGddTarget), checks seed inventory and saved-trait eligibility,
-  creates the order, then calls `maybeActivateCropWorkOrder(..., { requireRunnable: true })`
-  (L1591-1663). With no explicit machine/operator it calls `bindRunnableCropWorkOrder`, which
-  loops free machines × operators and queues on `phase_capacity` if the fleet is busy
-  (registry-work-orders.ts L2677-2686; registry-work-order-zones.ts L477-513) — the VS-02 fix.
-  Supplying only one of machine/operator is refused (`VALIDATION_ERROR`), as documented.
-- **Effective.** On scheduler completion (`engine/scheduler/index.ts` L2689), `applyPlantCompletion`
-  folds `varietyYieldFactor` into `yieldPotential` (crop-completion.ts L1053-1072), persists
-  `varietyId` and clamped `varietyGddTarget` on the `CropStand` (L1117-1127), and uses variety
-  cold/drought/disease traits to adjust germination and stress sensitivities (L869-884,
-  L1077-1099). The stand is the persisted truth for later harvest (source-verified).
-- **Observable and recoverable.** `workOrderId`, `workOrderStatus`, `enablingTool`,
-  `rankedVarieties` (top 5 advisory), `seedSource`, `predictedSeedQuality`, planting-window and
-  horizon warnings are returned (registry-work-order-planting.ts L1734-1792). Codes
-  `UNKNOWN_VARIETY`, `FIELD_OCCUPIED`, `COLD_SEEDBED_ZERO_YIELD`, `LICENSE_REQUIRED`,
-  `REFUGE_REQUIRED/SHORTFALL`, `INSUFFICIENT_INVENTORY` are specific and non-destructive.
-- **Settled and durable.** Seed leaves inventory only when the order is bound
-  (`isBoundWorkOrder` at L1668-1682); a queued order keeps its seed. The ledger posts
-  `seed` debit / `inventory` credit for the consumed value (L587-606). The stand and variety
-  identity survive ticks and the year boundary through state snapshots (source-verified).
-- **Repeatable and economical.** A duplicate activation is blocked by
-  `consumeSeedInventoryForPlantOrder`'s `ALREADY_CONSUMED` guard (input-market.ts L1495-1505).
-  A second cycle requires a new order and new seed; structurally supported, not runtime-probed.
+### Public tool surface
 
-## Finding pointers
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `plant_field` | 11 / field_work / `*` | `schemaWithExtraArgs('plant_field', ...)` + `REQUIRED_TOOL_ARGS.plant_field` (closed, with zone scope) | `field-work.ts:255` → `createPlantingWorkOrder` | `isAgentAdmitted`; no `available`/`prerequisite`; phase `*` but Night blocked by dispatcher |
 
-- None open at this stage. VS-02 is resolved (see findings-and-fixes.md).
+`REQUIRED_TOOL_ARGS` requires field (`field_id`/`fieldId`), crop (`crop`/`cropId`/`crop_id`), and seed
+(`seed_units`/`seedUnits`). The handler also reads `variety`/`varietyId`/`variety_id`,
+`seedLotId`/`seed_lot_id`, `acres`, planter setup, traffic and refuge args.
 
-## Notes / limitations
+### Engine + observation
 
-- `seedCostCents` falls back to a provisional estimate only when no catalog is present; in a
-  catalog run `requireSeedInventoryForPlantOrder` makes that fallback unreachable (L1614-1617).
-  This is consistent with the docs but worth noting for non-catalog drivers (source-verified).
-- `resolveVarietyTraits().yieldPotentialFactor` is computed but unused here; yield comes only
-  from `effectData.varietyYieldFactor` — latent dual-authority drift (VS-06, Low).
-- No runtime probe; binding and completion are static traces.
+- `plant_field` first refuses a perennial-block field (`BLOCK_FIELD_OCCUPIED`), enforces
+  `carryoverPlantBackDays` (`PRECONDITION_FAILED: PLANT_BACK_RESIDUE`), then calls
+  `createPlantingWorkOrder`.
+- `createPlantingWorkOrder` validates the field (occupied/pasture/enterprise/pond), crop, prevented
+  planting, interseed support, lifecycle support, price, soil trafficability, pending crop work,
+  acre and seed rate (population band), cash, seed-lot licence/chain, seed plate/meter, tender
+  cleanout, seed SKU gate, frost and rotation gates, then builds `plantEffect` with
+  `varietyId`/`varietyYieldFactor`/`varietyGddTarget` and other metadata.
+- `maybeActivateCropWorkOrder` with `requireRunnable` → `bindRunnableCropWorkOrder`: enumerates free
+  delivered serviceable machines and unbound operators, tries viable pairs, and falls back to
+  `queueWorkOrder(order,'phase_capacity')` + `enablingTool:'activate_work_order'`.
+- On a bound order, `consumeSeedInventoryForPlantOrder` deducts the matching seed lots (unit- and
+  variety-aware) and records the work-order id once on `inputMarketSeedConsumption`; then
+  `postPlantingSeedExpense` posts the seed cost to the ledger and the order is stamped
+  `seedSettled: true`.
+- Night completion `applyCropWorkOrderCompletion` creates the `cropStand` with `varietyId`,
+  computes `yieldPotential` (includes `soilClassYieldMultiplier`), multiplies by
+  `varietyYieldFactor`, and applies `soilGradingQualityFactor` at harvest.
+
+### Persisted state / invariants
+
+- `WorkOrderState.effectData` (`plant_crop`, variety/seed fields), `field.cropStand`, `inventory`
+  (seed quantities/value), `extendedSystems.inputMarketSeedConsumption`, `ledger`, `finance.cashCents`.
+- `assertStateInvariants` runs after every dispatcher call; `invariants-extra.ts` validates seed
+  consumption ids.
+
+### Observation / alert
+
+- `plant_field` response echoes `rankedVarieties` (top 5 from `rankVarietiesCanonical`), seedbed
+  factors, `rotationInterval`, warnings and `crpWarnings`.
+- `Observation` projects `cropStand.varietyId` via `get_field_status`.
+- A seed shortfall on an active plant order raises `SEED_INVENTORY_SHORTAGE` in
+  `get_input_market` (enabling `order_input`), and the scheduler emits `SEED_INVENTORY_SHORTFALL`.
+
+### Ledger / NAV
+
+- Seed cost posts to `seed` expense (credit inventory when drawn from stock, cash when provisional).
+- Standing crop value enters NAV via `computeNav`'s growing-crop bucket; the variety effect changes
+  the yield potential the valuation grows from.
+
+## Stage verdict
+
+**Functional in source** for the whole-field path: planting validation, auto-binding/queueing
+(VS-02 resolved), bound-only seed charging, unit/variety-aware inventory consumption, variety
+persistence and class-scaled yield potential all exist. Open: zoned settlement omits variety stress
+trait reweighting (**F-VS-09**, Low) and the repeated stewardship fine (**F-VS-04**, Medium) on the
+licence-breach path. No runtime probe was performed.

@@ -1,112 +1,77 @@
-# Findings and fixes - debt-spiral / bankruptcy farmer
+# Findings and fixes
 
-Ranked by severity. Evidence classes: `source-verified (file:symbol)`,
-`runtime-probed`, `historical`. No scoring, threshold, source, test or doc was changed.
+Ranked by severity for `prompts/testing_prompts/03-debt-spiral-bankruptcy-farmer.md`, based on fixed-seed probes on 2026-12-28 (see [verification.md](verification.md)).
 
-Summary: **1 Medium, 2 Low, 3 Info** (no Critical/High).
+## F1 — High — The commercial denial screen is advisory only
 
----
+**Evidence (runtime-probed):** with `debtToAsset: 0.85`, `commercialDenialReason(...) → debt_to_asset_above_0_70`, a `request_credit({ product: 'equipment_term', amountCents: 500000 })` still returned `code: OK` with `commercialScreen: 'debt_to_asset_above_0_70'`. `get_credit_status` likewise reported `approved: true` beside the non-null screen.
 
-## DEB-01 - MEDIUM - The terminal readout publishes no cure path or enabling remedy
+**Cause:** `src/farmbench/engine/credit.ts#creditDecision` only reads `prerequisites.commercialDenialScreen` inside the `product === 'government_direct'` branch. `src/farmbench/tools/registry/finance-credit.ts` (`request_credit`) computes `screen` but only uses it to populate `fallbackProduct`; it never treats a non-null screen as a denial for commercial products. Intent in `lat.md/finance.md` (Credit and debt) says the lender screen applies `commercialDenialReason` before offering the FSA fallback.
 
-- **Evidence:** `source-verified` - `src/farmbench/tools/registry/finance.ts`
-  `get_insolvency_status` (lines 1778-1819) returns `insolvent`, `reason`, `navCents`,
-  `liquidationOrder`, `recoveredCents`, `dischargedCents`, `remainingDebtCents`,
-  `payoutCents` and `advisoryOnly`, with no field naming what clears the reason.
-  `bankruptcyReason` (`src/farmbench/engine/scoring.ts:1788-1806`) is the authority, and
-  the counters reset in `src/farmbench/engine/finance/lending-night.ts:176-181`.
-  `runtime-probed`: clearing `insolventDays` made a mutating call succeed again, so the
-  cure is real but undisclosed.
-- **Why it matters:** an agent one Night from termination sees the failure but not the
-  remedy (repay the line, refinance/pay off the defaulted loan, restore positive NAV,
-  sell unpledged assets).
-- **Fix:** add `curePath`/`enablingTool` to the `get_insolvency_status` payload derived
-  from the active reason (e.g. `repay_operating_line` for the line and negative cash,
-  `refinance_loan`/`pay_off_lien` for loan default, `sell_spot`/`repay_term_loan` for
-  insolvency), and surface it in the observation alert when a reason is active.
-- **Positive regression:** with `reason: 'insolvent'`, the tool names a reachable
-  enabling tool; following it clears the reason.
-- **Negative regression:** while solvent the field is absent/null.
+**Fix:**
+- In `src/farmbench/engine/credit.ts#creditDecision`, before the generic approval return, add:
+  - if `prerequisites.commercialDenialScreen != null` for commercial products (`equipment_term`, `dealer_financing`, `supplier_credit`, `storage_facility`, `government_guaranteed`), return `{ approved: false, reason: 'COMMERCIAL_DENIAL: ' + screen, lagDays }`.
+- Keep the existing denial-marker write in `request_credit` (`COMMERCIAL_DENIAL_PREFIX`) so the refusal unlocks `government_direct` on the next call, and ensure `enablingTool` points at `request_credit` / `file_lender_package` as appropriate.
+- Mirror the same decision in `src/farmbench/tools/registry/finance.ts` (`get_credit_status`) so the readout cannot show `approved: true` with a denial screen.
 
-## DEB-02 - LOW - The phase guard can mask the terminal `BANKRUPT` reason
+## F2 — Medium — Underwriting debt-to-asset ignores term-loan debt
 
-- **Evidence:** `runtime-probed` - with `insolventDays: 3` in the reflection window, a
-  mutation returned `PHASE_NOT_ALLOWED` (with `enablingTool: advance_one_day`), while the
-  same call in an interactive phase returned `BANKRUPT` with `reason: "insolvent"`.
-  `source-verified`: `src/farmbench/runner/dispatcher.ts` checks the declared-phase gate
-  (`:1178`), night gate (`:1242`) and prerequisite (`:1264`) before
-  `bankruptcyReason` (`:1285`), although
-  `src/farmbench/runner/invoke-guards.ts:1-7` documents `BANKRUPT` before
-  `PHASE_NOT_ALLOWED`.
-- **Why it matters:** on a bankrupt run the clock is frozen, so telling the agent to
-  `advance_one_day` sends it after an impossible action.
-- **Fix:** check the terminal reason before phase gates (or report `BANKRUPT` for any
-  terminated run regardless of phase) and align the documented guard order.
-- **Positive regression:** in reflection on a bankrupt run, a mutation returns
-  `BANKRUPT`; reads and `reflect` remain callable.
-- **Negative regression:** a non-bankrupt run in reflection still returns
-  `PHASE_NOT_ALLOWED`.
+**Evidence (source-verified + runtime-probed):** `request_credit` (`src/farmbench/tools/registry/finance-credit.ts`) and `get_credit_status` (`src/farmbench/tools/registry/finance.ts`) compute:
 
-## DEB-03 - LOW - Overdraft-distress fee fires one Night after the documented 3-day counter
+- `debtToAsset = state.finance.debtCents / navCents`
+- `workingCapitalRatio = cashCents / max(1, debtCents)`
+- `dscr = cashCents / navCents`
 
-- **Evidence:** `source-verified` - `src/farmbench/engine/finance/lending-night.ts`
-  calls `applyOverdraftDistress` at `:167` and only then computes
-  `negativeCashDays = cash < -200_000 ? previous + 1 : 0` at `:176-179`.
-  `applyOverdraftDistress` (`src/farmbench/engine/credit.ts:706-720`) refuses while
-  `negativeCashDays < OVERDRAFT_DISTRESS_DAYS` (3). With the counter starting at 0 the
-  fee can post on the fourth consecutive negative night.
-- **Why it matters:** a 10,000c fee and a rating downgrade land a day later than the
-  published rule; the once-per-year marker means the farm cannot be charged twice, so
-  the impact is bounded.
-- **Fix:** increment the counter before the distress check (or move
-  `applyOverdraftDistress` after the counter block).
-- **Positive regression:** three consecutive nights with cash < 0 at the line posts
-  exactly one fee on the third Night.
-- **Negative regression:** a fourth Night posts no second fee (year marker holds).
+`state.finance.debtCents` is the operating line only; `state.finance.termLoans` (equipment, government, emergency micro, machinery) and `accrued_interest` are excluded, and the DSCR proxy is not debt-service coverage. A farm with large term debt can report near-zero debt-to-asset.
 
-## DEB-04 - INFO - Two different "insolvent" definitions without qualification
+**Fix:**
+- Extract one helper (e.g. `underwritingInputsFromState` in `src/farmbench/engine/calibrated-finance.ts` or reuse `covenantInputsFromState` from `src/farmbench/engine/lender.ts`) that totals `state.finance.debtCents + sum(termLoans.balanceCents) + accountBalanceCents(ledger, 'accrued_interest')`.
+- Use that total for `debtToAsset`, `currentLiabilitiesCents`, and a DSCR based on scheduled debt service rather than `cash / nav`.
+- Call it from both `request_credit` and `get_credit_status` so the screen and readout stay on one authority.
 
-- **Evidence:** `source-verified` - `src/farmbench/engine/fsa.ts#isInsolvent`
-  (lines 189-208) uses a 20% debt-to-asset threshold, while
-  `src/farmbench/engine/scoring.ts#bankruptcyReason` (line 1795) means three
-  negative-NAV days. `isInsolvent` is only consumed by
-  `src/farmbench/engine/fsa.ts#insolvencyRecovery` inside the terminal settlement.
-- **Why it matters:** a report that says "insolvent" without naming the test is
-  ambiguous; the two can disagree.
-- **Fix:** qualify the readout fields (`fsaInsolvent` vs `terminalInsolventDays`) and
-  document both in `lat.md/finance.md#Obligations, tax, and bankruptcy`.
-- **Positive regression:** a state with debt 30% of assets and positive NAV reports
-  `fsaInsolvent: true`, `reason: null`.
-- **Negative regression:** a three-negative-NAV-day state reports `reason: 'insolvent'`
-  regardless of the FSA ratio.
+## F3 — Medium — Term-loan servicing auto-draw bypasses the persisted lender limit
 
-## DEB-05 - INFO - Solvent `get_insolvency_status` publishes a non-zero hypothetical payout
+**Evidence (runtime-probed):** with `lender_line_limit:0:cents = 800,000`, `operatingLineCents = 1,000,000`, a 900,000c term loan due and cash 0, `serviceDueTermLoans` drew 900,000c from the operating line, leaving `debtCents = 900,000` — above the persisted 800,000c package ceiling.
 
-- **Evidence:** `runtime-probed` - while solvent the tool returned
-  `insolvent: false, reason: null` but `payoutCents: 17,592,600`. The handler calls
-  `terminalSettlementPayout` unconditionally (`tools/registry/finance.ts:1787-1796`)
-  and only gates the payout on `settlement.settled`
-  (`scoring.ts:1714-1715`, `:1746-1748`). The tool description says "neutral while
-  solvent".
-- **Why it matters:** a large number beside `insolvent: false` can be misread as money
-  the agent would receive.
-- **Fix:** return `payoutCents: 0` (or a `hypotheticalPayoutCents` field) while
-  `reason === null`, and keep the real figure for the terminal state.
-- **Positive regression:** solvent -> payout 0 or explicitly hypothetical; bankrupt ->
-  the real payout.
-- **Negative regression:** the bankrupt readout keeps liquidation order, recovery and
-  discharge.
+**Cause:** `src/farmbench/engine/finance.ts#serviceDueTermLoans` uses `availableCreditCents = max(0, operatingLineCents - debtCents)` and calls `borrowOperatingLine`, which only checks `operatingLineCents + collateral headroom`. It never reads `lenderLineLimitCents(funds, yearIndex)` or pledged-collateral headroom. `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` and the `borrow_operating_line` handler both honour those caps.
 
-## DEB-06 - INFO - Two-step payoff-then-release lien order is only discoverable from a refusal
+**Fix:**
+- In `serviceDueTermLoans`, clamp the auto-draw the same way `interestAccrualNight` does:
+  - `persistedCap = lenderLineLimitCents(funds, yearIndex) ?? operatingLineCents`
+  - `headroom = pledgedCollateralHeadroomCents(deriveCollateralFunds(state), applications)`
+  - `availableCreditCents = max(0, min(operatingLineCents, persistedCap + headroom) - debtCents)`.
+- If the cap is short, leave the shortfall to the default path rather than over-drawing.
+- Add a regression test with a persisted `lender_line_limit:*:cents` below the tier cap.
 
-- **Evidence:** `source-verified` - `src/farmbench/engine/lender.ts#lienSaleStatusForLot`
-  reports `enablingTool` as `pay_off_lien` until a payoff posts, then `release_lien`;
-  `src/farmbench/tools/registry/finance-credit.ts` registers `pay_off_lien` and
-  `release_lien` separately. `historical`: the prior report recorded a release-first
-  refusal.
-- **Why it matters:** an agent that tries `release_lien` first is refused and must
-  retry.
-- **Fix:** mention both steps in the refusal (or in `get_credit_status`), not one
-  enabling tool at a time.
-- **Positive regression:** the refusal names `pay_off_lien` then `release_lien`.
-- **Negative regression:** the successful two-step path is unchanged.
+## F4 — Medium — Uncured covenant default has no enforcement
+
+**Evidence (runtime-probed):** after `checkLenderCovenants` records `covenant_default:0` at day 314 (with `COVENANT_DEFAULT` notice, rating `C`, reputation hit), `bankruptcyReason` remained `null` and `borrow_operating_line` still returned `OK`; the operating line stayed at 3,000,000c. `lat.md/finance.md` (Lender covenants and collateral) describes the line as defaulting once the cure window passes.
+
+**Fix:**
+- In `src/farmbench/engine/lender.ts#checkLenderCovenants` (the `COVENANT_DEFAULT_PREFIX` branch), freeze the line to current debt as `rolloverOperatingLine` does (`operatingLineCents = min(operatingLineCents, debtCents)`) and record a marker the draw gate reads.
+- In `src/farmbench/tools/registry/finance.ts` (`borrow_operating_line` handler) and `src/farmbench/engine/finance.ts#borrowOperatingLine`, refuse draws while a current-year `covenant_default` marker exists, with a clear code (e.g. `COVENANT_DEFAULT`) and `enablingTool: 'get_lender_status'`.
+- Decide explicitly whether an uncured covenant default should feed `bankruptcyReason`; if yes, add a documented reason after `payment_failure_cascade`/before `insolvent` and update `lat.md/finance.md` and `lat.md/scoring.md`. If no, document the freeze-only consequence.
+
+## F5 — Low — `project_cash_flow` overstates available credit
+
+**Evidence (source-verified):** `src/farmbench/tools/registry/finance.ts` (`project_cash_flow`) computes `availableCreditCents = max(0, operatingLineCents - debtCents)`, ignoring `lenderLineLimitCents` (incomplete-package 80% haircut) and pledged-collateral headroom. A shortfall can therefore be reported as `coveredByLineCredit: true` when the filed line cap would not cover it.
+
+**Fix:** derive the same draw ceiling as the `borrow_operating_line` handler in `src/farmbench/tools/registry/finance.ts`: `min(operatingLineCents, persistedLimit ?? operatingLineCents) + pledgedCollateralHeadroomCents(...) - debtCents`.
+
+## F6 — Low — Overdraft distress threshold is coupled to the -200,000c counter
+
+**Evidence (runtime-probed + source-verified):** `src/farmbench/engine/credit.ts#applyOverdraftDistress` fires when `cashCents < 0 && debtCents >= operatingLineCents && negativeCashDays >= OVERDRAFT_DISTRESS_DAYS (3)`. In `src/farmbench/engine/finance/lending-night.ts#covenantsNight`, `negativeCashDays` is incremented only when `cashCents < -200_000`. A farm persistently overdrawn at the line between -1c and -199,999c never accumulates the counter and never receives the distress fee.
+
+**Fix:** either increment a dedicated `overdraftDays` counter whenever `cashCents < 0` (keep `negativeCashDays` for the `persistent_negative_cash` threshold), or change `applyOverdraftDistress` to accept and read that new counter. Update `emergencyMicroCreditObservation` to publish both if useful.
+
+## Verified as correct (no finding)
+
+- Credit underwriting reasons: FSA fallback product selection, `COMMERCIAL_DENIAL_REQUIRED` / `NO_COMMERCIAL_DENIAL` / `FILING_REQUIRED`, rating-B gate, storage/new-storage gate, supplier credit hold, D-rated no-new-credit.
+- Emergency micro cap `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000c`, 8% per 10-day period (292% annual equivalent), once-per-period accrual, second-draw refusal, distress gating.
+- `applyOverdraftDistress` posts the 10,000c fee and rating downgrade once per crop year.
+- Covenant thresholds, day-306 check, 25,000c per-breach waiver fee, +1 spread step-up, cure deadline day 313, default day 314, idempotent same-night waiver.
+- Lien sale guard chain: `pay_off_lien` → `release_lien` signals and block code `SALE_REQUIRES_LIEN_RELEASE`; release clears the guard.
+- Night composer order and last-pass covenant finalization; no double-posting of penalties inside one Night tick.
+- `bankruptcyReason` thresholds and precedence; forced-liquidation basis in `scoreFarmRun` and `snapshot`; dispatcher `BANKRUPT` gate keeps read-only tools available.
+- `liquidationPriority` (cash 1 → equipment 2 → land 3 → livestock 4 → inventory 5, unknown 99), non-negative `debtDischarge`, and `terminalSettlementPayout` discharge/remaining-debt fields.
+- Recovery: clearing `insolventDays` clears the gate; `repayTermLoan` clears `defaultedLoanId` at the engine level. Once the dispatcher reports `loan_default`, mutations (including repayment) are intentionally blocked (`BANKRUPT`).

@@ -1,70 +1,66 @@
-# NPC competitor `npc-orchard` - entity readiness audit
+# NPC orchard (competitor entity) — individual-entity audit
 
-- Prompt: `prompts/plan-prompt/competitor-02-npc-orchard.md`
-- Entity: catalog competitor `npc-orchard` ("Orchard Ridge", 180 ac, starting NAV 165,000,000c, crew 2, 3 machines, 20% contractor capacity, balanced, crops pumpkin/corn_early, estimate/low provenance) in `src/farmbench/catalog/data/competitors/competitors.json`.
-- Evidence basis: source-first. No test, check chain, dispatcher probe or live model provider was run. Nothing in this report is **runtime-probed**; runtime behaviour is **not re-probed**.
+Static audit report for `prompts/plan-prompt/competitor-02-npc-orchard.md`. Re-derived from current source on 2026-12-28.
 
-## Fixed audit configuration
+## Overall verdict
+
+**Partially functional** — source-only verification; no fixed-seed dispatcher replay was authorised or run.
+
+- **Technical support:** Partially functional. The `npc-orchard` catalog row, seeded opening, tick system, shared contractor/elevator gates, and non-official relative-NAV report are all source-wired. Several consequences are incomplete or inconsistent: shared market pressure is advisory only, one public contractor-capacity surface omits NPC occupancy, and the relative-NAV occupancy adjustment is unreachable through the live `get_competitors` path.
+- **Economic result:** Partially realised and not runtime-probed. `npc-orchard`'s 180 acres and 20% contractor share do reduce the farm's contractor and shared-elevator allowances through deterministic source paths, but the orchard does not move realised grain basis or settlement prices. No seed-specific profitability or NAV claim is made.
+
+## Evidence configuration
+
+Any future fixed-seed replay should use the following recorded configuration:
 
 | Knob | Value |
 |---|---|
-| Seed reasoned about | `audit-npc-orchard-2026` (chosen for this audit; not executed) |
-| Ruleset | `realism_v1` (the only ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1 crop year, 4 phases per day = 1,460 ticks |
-| Competitor catalog | bundled 4-row `competitors.json` (`npc-hansen`, `npc-orchard`, `npc-prairie`, `npc-willow`) |
-| Farm opening NAV reference | 35,110,638c (committed artifact `docs/reference/scripted-year-baseline.json`, seed 1) - dated evidence |
+| Seed | `orchard-audit-2026` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `createRun({ seed: 'orchard-audit-2026' })` using the loaded catalog and default real opening state |
+| Horizon | 365 crop days / 1,460 ticks |
+| Runtime probe | Not run (no explicit operator authorisation) |
 
-The chosen seed only fixes *which* deterministic path is reasoned about; the bounds quoted below hold for every seed because they are derived from the source formulas.
+All material claims below are **source-verified** unless explicitly labelled otherwise. No committed artifact, runtime probe, or historical result is used as proof of today's behaviour. A scripted competitor must not read private farm state; `competitorOpeningEconomics` reads only the competitor definition and the shared seed. The later arena tick reads the shared public market close and mirrors farm delivery reservations into the shared slot projection, not private farm input or output decisions.
 
-## Verdict
+## Stage results
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The row is loaded once, the arena is installed at run open, the tick system runs and is idempotent on a repeated clock, the tool path is registered once, and the arena persists and revalidates. But the competitor's demand is pooled into a permanently saturated elevator, its contractor and market-clearing pressure never reach the booking or pricing paths, and its published slot owner is a rotation label, not an owner.
-- **Economic result: Not established.** The engine NAV path for every catalog competitor is monotone increasing (the minimum daily return is positive), the market basis is never moved by NPC supply, and the relative-NAV row therefore always shows the farm last at open and widening. `npc-orchard` in particular has **zero marginal effect** on the shared elevator and the NAV adjustment because the pool is capped at capacity even without it.
-
-## Stage index
-
-| # | Document | Stage verdict |
-|---|---|---|
-| 1 | `stage-01-catalog-identity.md` | Fully functional |
-| 2 | `stage-02-seeded-opening.md` | Fully functional |
-| 3 | `stage-03-tick-advancement.md` | Partially functional |
-| 4 | `stage-04-shared-arena.md` | Partially functional |
-| 5 | `stage-05-reporting.md` | Partially functional |
+| Stage | Result | Technical support | Economic relevance |
+|---|---|---|---|
+| [1. Catalog identity](stage-01-catalog-identity.md) | Partially functional | Row/schema/reference validation and one registration are live | Starting parcel acres are not reconciled to the 180 acres; the annual return band is not provider-visible |
+| [2. Seeded opening](stage-02-seeded-opening.md) | Partially functional | Seed-derived NAV, cash and standing are deterministic and isolated | No opening debt field exists despite the staged contract naming cash, debt and NAV |
+| [3. Tick advancement](stage-03-tick-advancement.md) | Partially functional | System runs every tick and advances once per completed day without duplicate bookings | Booked units remain a static roster projection; market pressure is not persisted or applied |
+| [4. Shared arena](stage-04-shared-arena.md) | Partially functional | Contractor and elevator booking gates consume the NPC arena | Market basis is report-only; one public contractor readout and the per-owner slot split are inconsistent |
+| [5. Reporting](stage-05-reporting.md) | Partially functional | Relative rows are separate from the official leaderboard | The relative-NAV occupancy adjustment is not applied on the live path |
 
 ## Findings at a glance
 
-Open findings (details and fixes in `findings-and-fixes.md`): **5 High, 6 Medium, 3 Low**.
-
-| ID | Severity | One line |
+| Id | Severity | Finding |
 |---|---|---|
-| NO-05 | High | Engine arena and runner arena still coexist; no fixed-seed replay proof. |
-| NO-06 | Medium | Capacity magnitudes are provisional (estimate/low provenance). |
-| NO-07 | High | Pooled NPC elevator demand saturates every shared slot; orchard is marginal-zero; every buyer band is charged the same queue. |
-| NO-08 | High | Contractor/labour arena shares are display-only; `contractorSource: npc_arena` contradicts the seeded-market numbers actually quoted. |
-| NO-09 | High | Shared-market clearing/basis is display-only; NPC acres never move market prices. |
-| NO-10 | Medium | NAV adjustment is a constant -20 bps rescale of both endpoints, booked into `environmentalQuality` with no producer entry. |
-| NO-11 | Medium | `farmBookedUnits` mirror is lost for >7-day-ahead bookings, never released, and can exceed capacity. |
-| NO-12 | Medium | `CreateRunOptions.competitors` is declared but ignored; the arena and its side effects are unconditional. |
-| NO-13 | Medium | `SharedElevatorSlotState.ownerId` attributes pooled bookings to one rotating owner. |
-| NO-14 | Medium | Free-capacity readouts disagree with the booking gate (NPC/farm bookings omitted in different places). |
-| NO-15 | Low | `starting_parcel_ids` is validated but never consumed; all four competitors claim the same parcel. |
-| NO-16 | Low | Competitor tool domain missing from the tool map; `get_competitors` is not in the text-prompt priority slice. |
-| NO-17 | High | NPC NAV has no downside path in the engine tick, so relative NAV is not a meaningful economic comparison. |
-| NO-18 | Low | `advanceCompetitorArenaState` advances one day per call regardless of elapsed days. |
+| NO-09 | High | NPC shared-market pressure is a read-only projection and never changes realised basis or settlement |
+| NO-10 | High | `get_shared_market` emits conflicting contractor capacity rows that disagree on NPC occupancy |
+| NO-11 | Medium | Relative NAV ranking receives an arena without `elevatorSlots`, so its NPC occupancy NAV adjustment is dead |
+| NO-12 | Medium | Per-owner elevator bookings exceed the pooled slot booking because declared shares are not rescaled |
+| NO-13 | Medium | Daily slot refresh and one haul path mirror non-elevator deliveries into the shared elevator reservations |
+| NO-14 | Low | `npc-orchard` publishes 180 acres while its only starting parcel is the 160-acre `hill_quarter_160` |
+| NO-15 | Low | The annual NPC NAV return band is registered but not exposed through the competitor tool |
+| NO-16 | Low | Competitor opening economics has no debt field |
+| NO-17 | Low | `scoreFarmRun` applies one basis's NPC capacity adjustment to both holding and forced terminal marks |
 
-Resolved prior findings (verified in current source, deliberately not re-reported): NO-01/NO-02/NO-03 (dead NAV lever, unwired runner helpers) and NO-04 (single-owner/zero-occupancy arena) - see `findings-and-fixes.md`.
+## Report contents
 
-## Files
+- [verification.md](verification.md) — symbol matrix, source inventory, arithmetic checks and verification limits
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regression scenarios
+- [stage-01-catalog-identity.md](stage-01-catalog-identity.md)
+- [stage-02-seeded-opening.md](stage-02-seeded-opening.md)
+- [stage-03-tick-advancement.md](stage-03-tick-advancement.md)
+- [stage-04-shared-arena.md](stage-04-shared-arena.md)
+- [stage-05-reporting.md](stage-05-reporting.md)
 
-- `README.md` - this index.
-- `stage-01-catalog-identity.md` .. `stage-05-reporting.md` - one document per section-3 stage, each with an evidence matrix and the full trace.
-- `findings-and-fixes.md` - ranked findings, exact file/symbol fix, positive and negative regression scenario.
-- `verification.md` - what was checked, what was not, evidence classes and limits.
+## Method
 
-## Method notes
+- Read the required design docs under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`.
+- Followed `TOOL_REGISTRY` and run-open wiring through `createRun`, `createSession`, `createCompetitorSystem`, `advanceCompetitorArenaState`, shared-capacity helpers, observation and reporting.
+- Checked source callers with static search; no `bun test`, full check chain, live model provider, or fixed-seed dispatcher probe was run.
+- Did not modify source, tests, catalogs, configuration or `lat.md/`.
 
-- Source first: `lat.md/` (non-test Markdown), `README.md` and `CHANGELOG.md` were read before any prior audit. Prior reports and the committed e2e spec were consulted only afterwards, and they are treated as **historical** - they cannot establish current status.
-- A competitor is a scripted actor: it must never read live farm state. `advanceCompetitorArenaState` reads only the arena, the competitor catalog and the completed clock (source-verified).
-- Arithmetic is source-derived. It can prove an impossibility (e.g. pooled bookings >= capacity), but it cannot prove a dispatcher path succeeds. No runtime claim in this report is labelled otherwise.

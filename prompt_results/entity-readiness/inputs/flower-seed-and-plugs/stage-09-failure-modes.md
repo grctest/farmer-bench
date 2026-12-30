@@ -1,37 +1,89 @@
 # Stage 9 — Failure modes and recovery
 
-**Result: fully functional** for the seed path. Gates: **E/R/X/F/O/S/P pass.**
-Each guard was forced by source inspection (no dispatcher probe).
+## Scope
 
-## Guard matrix
+Force each guard: unknown SKU, insufficient cash, stock cap / supplier constraint, deposit
+without delivery, cancelled order, wrong-crop lot, no seed at plant order, rejected
+refuge/identity check, and a stale lot after planting. Confirm each rejection is specific
+and non-destructive, discloses the next enabling tool, and that no path mints inventory,
+double-posts expense, or lets a crop be planted without its seed.
 
-| Forced guard | Specific code | Non-destructive / recovery | Exact source symbol | Class |
+## Evidence matrix (all source-verified via handler branches)
+
+| Guard | Rejection code | Destructive? | Enabling tool? | Evidence |
 |---|---|---|---|---|
-| Unknown SKU | `UNKNOWN_ID` | State unchanged; published catalog list is the correction path | `tools/registry/inputs.ts#inputsToolEntries` (173–177) | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` with `requiredCents`/`availableCents`; COD variant names `borrow_operating_line`/`raise_cash` | No ledger/inventory write before the check | `input-market.ts#placeInputOrder` (840–849); `inputs.ts` (419+) | source-verified |
-| Stock cap / supplier constraint | `STOCK_OUT` or `PARTIAL_FILL` with `rationingPct`; caller stock echoed in `ignoredArgs` | No posting; quote tool shows same cap | `input-market.ts#supplierOrderFill` (144–172), `#placeInputOrder` (676–751) | source-verified |
-| Deposit without delivery | Deposit is inside the single prepaid debit; `inputOrdersInTransitCents` reports it; morning delivery or `INPUT_DELIVERY_LATE` notice | Cash parked as prepaid asset, no expense until planting | `input-market.ts#placeInputOrder` (921–933), `#deliverDueInputOrders` (1117–1131), `#inputOrdersInTransitCents` | source-verified |
-| Cancelled order | `OK` with `refundCents`, `feeCents`, `depositForfeitedCents`; notice `INPUT_ORDER_CANCELLED`; standing docked once via marker | Refund only, no inventory minted, balance restored | `input-market.ts#cancelInputOrder` (396–511) | source-verified |
-| Wrong-crop lot at plant | `VALIDATION_ERROR` reason `seed lot is not seed-<cropId> seed` | State unchanged; correct `seedLotId` is the retry | `tools/registry-work-order-planting.ts` (1194–1207) | source-verified |
-| No seed at plant | `INSUFFICIENT_INVENTORY` / `SEED_INVENTORY_SHORTFALL` with `enablingTool: order_input` | Order stays queued; seed not consumed until bound | `input-market.ts#requireSeedInventoryForPlantOrder` (1458–1470); `scheduler/index.ts` (1465–1475) | source-verified |
-| Rejected refuge/identity check | `REFUGE_REQUIRED`, `REFUGE_SHORTFALL` with `requiredRefugePct` and `enablingTool: order_input`; trait lot refusal with enabling tool | Gate before state change; caller acres echoed as ignored when persisted identity exists | `input-market.ts#refugeOrderGate` (1253–1333); `registry-work-order-planting.ts` (1180–1193) | source-verified |
-| Stale lot after planting | `ALREADY_CONSUMED` on a second consume; `seedSettled` prevents second expense | No double mint/expense; seam `inputMarketSeedConsumption.workOrderIds` | `input-market.ts#consumeSeedInventoryForPlantOrder` (1495–1505); `registry-work-order-planting.ts#markPlantingSeedSettled` | source-verified |
+| Unknown SKU | `UNKNOWN_ID` | no | no | `inputs.ts` order_input product lookup |
+| Unknown supplier | `UNKNOWN_ID` | no | — | `inputs.ts` supplier lookup |
+| Non-positive / fractional quantity | `VALIDATION_ERROR` | no | — | `placeInputOrder` line 620 |
+| Seed-lot args on non-seed | `VALIDATION_ERROR` | no | — | `inputs.ts` line 368 |
+| Insufficient cash | `INSUFFICIENT_FUNDS` (or `COD_REQUIRED`) | no | — | `placeInputOrder` line 843 |
+| Stock-out / cap / strike | `STOCK_OUT` or `PARTIAL_FILL` + ETA revise | no | — | lines 690-760 / 969 |
+| Deposit without delivery | prepaid asset only; no inventory lot until morning tick | no | — | `deliverDueInputOrders` |
+| Cancel order | `INPUT_ORDER_CANCELLED`, refund minus fee (seed only) | no | — | `cancelInputOrder` |
+| Missing seed at plant order | `INSUFFICIENT_INVENTORY` | no | `order_input` | `requireSeedInventoryForPlantOrder` line 1469 |
+| Wrong-crop lot (whole-field) | `VALIDATION_ERROR: seed lot is not <sku> seed` | no | — | planting lines 1237-1251 |
+| Wrong-crop lot (zoned) | **none — accepted** (FLW-05) | **yes** | — | zoned path lacks the check |
+| Plug lot at plant order | `INSUFFICIENT_INVENTORY` (plug never matches) | no | `order_input` | FLW-01 |
+| Rejected refuge | `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` | no | `order_input` | `refugeOrderGate` |
+| Licence breach on saved trait seed | `LICENSE_REQUIRED` | posts stewardship fine (expected) | `relicense_seed` | planting line 1218 |
+| Stale lot after planting | `ALREADY_CONSUMED` on re-use | no | — | `consumeSeedInventoryForPlantOrder` |
+| Duplicate `receive` lot id | throws `TypeError` | no (harness) | — | `deliverDueInputOrders` |
 
-## Complete trace
+## Detailed failure traces
 
-- **Public tool/action and schema.** `order_input`, `cancel_input_order`, `create_planting_work_order`, `relicense_seed`, `get_input_market`; all declared in their domain entries with alias-expanded schemas.
-- **Registration and availability.** Single registrations; dispatcher rejects undefined values, oversized args and unknown keys before handlers (`tools.md#Dispatcher sessions`).
-- **Handler → engine mutation.** Every financial/mutation gate is checked before `postLedgerEntry` or inventory writes; refusals return the original state object.
-- **Scheduler/Night caller.** Dispatch re-checks seed availability and posts once; cancellation marker and standing are Night-visible.
-- **Persisted state and invariants.** Ledger balanced after every posting; `state.scheduled` removed on delivery/cancel; consumption seam prevents replay.
-- **Observation/alert.** Each refusal code is registered (`tool-codes.ts`) and maps to `rejected`/`error` status with an enabling tool; notices disclose cancellations and late deliveries.
-- **Ledger/NAV settlement.** No double posting on retry; cancelled orders restore cash minus the published seed fee.
-- **Exact source symbols.** As in the guard matrix.
+1. **Unknown SKU**: `order_input` resolves the product first → `UNKNOWN_ID`; no state read.
+2. **Insufficient cash**: `placeInputOrder` checks `state.finance.cashCents < costCents`
+   before posting anything → `INSUFFICIENT_FUNDS`. `inputs.ts` converts to `COD_REQUIRED`
+   only when the supplier rating rule applies.
+3. **Stock cap / supplier constraint**: `INPUT_STOCK_CAPS.seed` = 20,000,000; above the cap
+   `fulfillable` is clamped and the agent sees `PARTIAL_FILL` plus the ETA notice. A strike
+   or shock can give `STOCK_OUT`.
+4. **Deposit without delivery**: cash moves to `prepaid_expenses`; `inputOrdersInTransitCents`
+   tracks the exposure; there is no inventory. An agent can cancel for a refund minus the
+   fee (seed) and nothing has been minted.
+5. **Cancel**: `cancelInputOrder` finds a scheduled `input_delivery`, posts the refund,
+   removes the row, and records `INPUT_ORDER_CANCELLED`; no inventory is created.
+6. **Wrong-crop lot**: whole-field planting rejects a named lot whose product id is not
+   the crop's seed SKU; the zoned path does not (FLW-05).
+7. **No seed at plant order**: gate returns `INSUFFICIENT_INVENTORY` with
+   `enablingTool: 'order_input'`; the work order is not created (whole-field/zoned paths
+   both check before `createOperationWorkOrder`).
+8. **Refuge**: `refugeOrderGate` is `OK` for flower SKUs (no requirement); a refuge-requiring
+   programme seed still blocks with `REFUGE_REQUIRED` before any ledger post.
+9. **Stale lot**: a second consumption for the same `workOrderId` returns
+   `ALREADY_CONSUMED`; a work order's `seedSettled` flag prevents a second scheduler posting.
+10. **No seed path**: the work-order completion also throws
+    `planting work order … has inconsistent seed data` if the population factor derived
+    from `seedUnits` does not match `seedRate × acres` (`crop-completion.ts:815`).
 
-## Gaps surfaced by forcing guards
+## Findings
 
-- A **plug** lot at plant is refused as "not seed-<crop> seed" — correct for
-  identity, but it means the plug SKU has no valid plant path at all (FLW-01).
-- Cancelling a **plug** order forfeits no deposit because `isSeedProductId`
-  excludes plug ids, even though the plug order paid a seed-category deposit
-  (FLW-04).
+- **FLW-05 (Critical)** — the zoned wrong-crop guard is missing (no specific code; it
+  silently consumes another crop's seed).
+- **FLW-10 (Low)** — no idempotency key on `order_input`; a network retry can create a
+  second prepaid debit and a second scheduled delivery (recoverable through
+  `cancel_input_order`, but it is a new order with a new `PO` id).
+- **FLW-16 (Low)** — a `DELIVERY_LATE` re-ETA occurs only on the Morning tick; if the tick
+  is skipped, the order waits until the next Morning (documented as catch-up, not a fault).
+
+## Fixes
+
+- Mirror the whole-field `seedLotId` product check inside `createZonedPlantingWorkOrder`
+  and inside `seedLotsForPlantOrder` itself.
+- Add an optional idempotency key to `order_input`, returning the existing order on replay.
+- Give the zoned path the same explicit `seed lot is not <sku> seed` `VALIDATION_ERROR`
+  payload so the agent can correct the lot.
+
+## Regression scenarios
+
+- Positive: every failure leaves `state.inventory` unchanged (except on successful
+  delivery) and returns a specific code; retrying after a `STOCK_OUT` with a lower quantity
+  succeeds.
+- Negative: a dispatch with `cropId: 'sunflower_flowers'` and a `seed-sunflower` lot id must
+  be rejected on the zoned path as well as the whole-field path.
+
+## Status
+
+- Evidence class: **source-verified**
+- Runtime probe: not performed
+- Outcome: **Partially functional** (most guards correct; the zoned wrong-crop guard is absent)

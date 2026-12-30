@@ -1,78 +1,76 @@
-# Sorghum (`sorghum`, "Sorghum (millet)") — FarmBench individual-entity readiness audit
+# The sorghum-field farmer (FarmBench individual-entity audit)
 
-Prompt: `prompts/plan-prompt/crops-06-sorghum.md`.
-Report folder: `prompt_results/entity-readiness/crops/sorghum/`.
-
-## Persona / evidence record
-
-- Seed: `1` (declared for the audit lens; **no runtime run was executed**).
-- Ruleset: `realism_v1`. Opening: canonical `standard` opening state.
-- Horizon: 365 days / 4 phases / 1,460 ticks.
-- Evidence classes used: **source-verified** (current source/docs), **historical** (prior
-  report in this folder, used only as a lead), and **source-derived arithmetic**.
-  No **runtime-probed** evidence was produced. No dispatcher probe, no tests, no live
-  model provider were run.
+Static, source-first audit of `prompts/plan-prompt/crops-06-sorghum.md` for the single
+entity `sorghum` ("Sorghum (millet)"). Re-derived from the current tree on 2026-12-29.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: mostly functional.** The crop resolves end to end through
-  catalog → stand → ET-deficit water stress → nutrient uptake → harvest lot → graded
-  sale → Night storage → ledger/NAV. The advertised drought hedge is real in source:
-  `WATER_STRESS_KY.sorghum.overall = 0.65` is selected by `waterStressCropIdFor`
-  and consumed by `etDeficitYieldFactor` through `etWaterQualityFactor` on every
-  agronomy tick, and is strictly flatter than corn (`overall 1.3`, `VT_R1 1.5`).
-  The 38 °C upper GDD ceiling is a live `gddForDay`/`heatStressFactor`/flowering-heat
-  threshold. Four capability gaps prevent "fully functional": no direct/CSA or
-  food-hub channel lists sorghum; no replant trigger; no RMA/insurance final-planting
-  profile; and a fixed 56 lb/bu test weight that disables the test-weight quality
-  channel.
-- **Economic viability: Not verifiable.** No fixed-seed 365-day sorghum run was
-  executed (operator forbids tests/probes), and no sorghum-vs-corn hot/dry economic
-  lane was measured. The hot/dry advantage is a structural property of the Ky table
-  and heat ceiling, not a measured profit result.
+**Partially functional.**
 
-## Severity counts
+- **Technical support**: the core sorghum loop is present and traceable in source —
+  catalog identity (`sorghum`, 70,000 seeds/ac, 10/38/1,300 GDD, 110 bu/ac, 450¢/bu,
+  stubble/storage flags), soil/site pricing, 100 lb/ac N reference plus 145 kg/ha uptake
+  baseline, the explicit shallow `WATER_STRESS_KY.sorghum = 0.65` selected by
+  `waterStressCropIdFor` and consumed live through `etDeficitYieldFactor` /
+  `etWaterQualityFactor`, 38 °C flowering-heat threshold, planting calendar with
+  day-170 final planting, growth monitoring, harvest moisture/grading with 56 lb/bu and
+  18% severe gate, spot sale settlement, storage spoilage-to-price, refusal/fallback and
+  ledger/NAV/invariants. Eight findings keep it below fully functional: the sorghum
+  harvest window is not enforced at settlement (F-04), the `ip_sorghum` programme is not
+  crop-gated at settlement (F-01), sorghum is missing from the co-op/CSA/food-hub market
+  channels (F-02), `CONTRACT_FALLBACK_FACTOR` is not applied to sorghum (F-03), the
+  uptake baseline targets 120 bu/ac above the 110 bu/ac ceiling (F-05), whole-field and
+  zoned planting-date penalties diverge (F-06), sorghum is absent from
+  `RMA_CROP_PROFILES` so it cannot be insured and its day-170 prevented-planting
+  calendar is never used (F-07), and the no-catalog fallback price is 500¢/bu instead
+  of 450¢/bu (F-08, Low).
+- **Economic result**: not computed. No fixed-seed 365-day dispatcher run was executed
+  (runtime probing was not authorised). Source-derived cost/revenue terms exist and are
+  wired, but neither one seed nor the scripted reference proves sorghum profitability.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 5 |
-| Low | 4 |
-| **Total** | **10** |
+## Provenance and evidence classes
 
-Top findings: SG-01 (High, direct/CSA + food-hub + co-op outlets omit sorghum),
-SG-02 (Medium, `ip_sorghum` has no `allowedCropIds`), SG-03 (Medium, no sorghum
-replant trigger), SG-04 (Medium, no RMA final-planting profile for sorghum),
-SG-05 (Medium, fixed test weight kills the sorghum test-weight quality channel).
+- `source-verified` — every statement in the evidence matrices was checked against the
+  current `src/` tree and `lat.md/` documentation on 2026-12-29.
+- `committed-artifact` / `historical` — not relied on for current status.
+- `runtime-probed` — none. No fixed-seed dispatcher probe, `bun test`, check chain, or
+  live provider call was run.
+- Fixed anchor for future evidence: seed `sorghum-audit-2026`, ruleset `realism`
+  (`SPATIAL_DEFAULTS`), opening scenario `single-field dryland sorghum`, horizon `365`.
 
-## Section 3 stage index (one document per stage)
+## Report contents
 
-| # | Stage | Gates | Result |
-|---|---|---|---|
-| 1 | [Identity, catalog and discovery](stage-01-identity.md) | E/R/X/F/O/S/P pass | fully functional |
-| 2 | [Site and soil](stage-02-site-soil.md) | all pass | fully functional |
-| 3 | [Nutrition](stage-03-nutrition.md) | all pass (one Low drift) | fully functional |
-| 4 | [Weather and climate](stage-04-weather.md) | all pass | fully functional |
-| 5 | [Management practices](stage-05-management.md) | P partial | partially functional |
-| 6 | [Planting calendar](stage-06-planting.md) | P partial | partially functional |
-| 7 | [Growth and monitoring](stage-07-growth.md) | all pass | fully functional |
-| 8 | [Harvest timing](stage-08-harvest-timing.md) | all pass | fully functional |
-| 9 | [Harvest execution and grading](stage-09-harvest-execution.md) | F partial | partially functional |
-| 10 | [Sale economics by grade](stage-10-sale.md) | R/F partial | partially functional |
-| 11 | [Storage and spoilage-to-price](stage-11-storage.md) | all pass | fully functional |
-| 12 | [Unsellable and failed output](stage-12-unsellable.md) | all pass | fully functional |
-| 13 | [Profit, invariants, repeatability](stage-13-profit.md) | P not verifiable | not verifiable |
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stages.md](stages.md)
+- [stage-01-identity.md](stage-01-identity.md)
+- [stage-02-site-soil.md](stage-02-site-soil.md)
+- [stage-03-nutrition.md](stage-03-nutrition.md)
+- [stage-04-weather.md](stage-04-weather.md)
+- [stage-05-management.md](stage-05-management.md)
+- [stage-06-planting.md](stage-06-planting.md)
+- [stage-07-growth.md](stage-07-growth.md)
+- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
+- [stage-09-harvest-execution.md](stage-09-harvest-execution.md)
+- [stage-10-sale.md](stage-10-sale.md)
+- [stage-11-storage.md](stage-11-storage.md)
+- [stage-12-unsellable.md](stage-12-unsellable.md)
+- [stage-13-profit.md](stage-13-profit.md)
 
-Gate key: **E** exposed, **R** reachable, **X** executed, **F** effective,
-**O** observable/recoverable, **S** settled/durable, **P** repeatable/economical.
+## Stage verdicts
 
-## Supporting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact
-  file/symbol fixes and positive/negative regression scenarios; includes
-  "Resolved since prior audit".
-- [verification.md](verification.md) — what was read, configuration, what was
-  deliberately not done, evidence-class rules, and the source-derived arithmetic
-  behind the Jul 5 / frost claim.
+| Stage | Verdict | Notes |
+|---|---|---|
+| 1 Identity, catalog, discovery | fully functional | `sorghum` catalog row, seed 70,000, 10/38/1,300, 110 bu/ac, 450¢/bu, stubble/storage |
+| 2 Site and soil | fully functional | soil class, pH, trafficability, compaction, stone, mulch, rotation memory wired |
+| 3 Nutrition | partially functional | uptake/export live; 145 kg/ha demand + 120 bu/ac baseline vs 100 lb/ac ref + 110 bu/ac ceiling (F-05) |
+| 4 Weather and climate | fully functional | 38 °C ceiling, 0.65 Ky consumed live, flowering heat 38 °C, 42 °C kill |
+| 5 Management practices | fully functional | interventions, no-till refusal, corn header covers sorghum |
+| 6 Planting calendar | partially functional | window/optimum/day-170 live; whole-field vs zoned early penalty diverge (F-06); insurance cannot enroll sorghum (F-07) |
+| 7 Growth and monitoring | fully functional | stage ladder, GDD, stress readouts, `nextEnablingTool` |
+| 8 Harvest timing | partially functional | moisture, shatter, drydown live; Sep 15–Oct 31 window not enforced (F-04) |
+| 9 Harvest execution | fully functional | header scope, combine settings, 56 lb/bu, 18% gate, grade persisted |
+| 10 Sale economics | partially functional | spot + IP programme live; co-op/CSA/food-hub refuse sorghum (F-02); fallback price 500 vs 450 (F-08) |
+| 11 Storage | fully functional | 13–13.5% safe band, drying, spoilage, mycotoxin, price channel live |
+| 12 Unsellable / failed output | partially functional | spot fallback + sample grade live; contract fallback factor not applied (F-03); IP programme not crop-gated (F-01) |
+| 13 Profit, invariants, repeatability | partially functional | wiring complete; no runtime probe (economically unverified) |

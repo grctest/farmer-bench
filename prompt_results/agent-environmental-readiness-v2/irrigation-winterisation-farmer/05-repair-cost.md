@@ -1,36 +1,97 @@
-# Stage 5 - Repair cost
+# 05 — Repair cost: `BURST_PIPE_REPAIR_COST_CENTS` settlement
 
-Question: is the repair really charged and settled?
+**Verdict: works — the bill is real, settled, and cannot be charged twice.** The Night burst
+posts a 65,000 c balanced entry (`repairs` debit / `cash` credit) keyed once per field per crop
+year; `repair_burst_pipe` then clears the stamp for 0 c because Night already billed it.
+
+## Anchors
+
+- `src/farmbench/engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS = 65_000` (line 1041).
+- `src/farmbench/engine/water-rights.ts#BURST_REPAIR_WINDOW_DAYS = 21` (line 1044).
+- `src/farmbench/engine/water-rights.ts#burstPipeOutcome` (line 1093) — the single price
+  authority (`repairCostCents`).
+- `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges` (line 26) — posts
+  `repairs` debit / `cash` credit through `postOnceKeyedLedgerEntry` with
+  `burstIrrigationRepairOnceKey(fieldId, yearIndex)` = `settlement:burst-irrigation-repair:<field>:<year>`
+  (line 13).
+- `src/farmbench/tools/registry/infrastructure.ts#repair_burst_pipe` (line 684) — public repair
+  action.
+
+## Billing flow
+
+1. Night: `settleAgronomyCharges` posts the 65,000 c entry once per field-year and the agronomy
+   tick stamps `burstUntilDay` and `burstCostPosted: true` (`agronomy.ts:2385–2398`).
+2. `repair_burst_pipe`: looks up the field; returns `UNKNOWN_FIELD` if missing and
+   `NO_IRRIGATION_NEEDED` if neither active nor stamped.
+   - If `burstCostPosted` is already `true` (Night billed), it clears the stamp with **no**
+     ledger posting (`settledFrom: 'night:burstRepairs'`, `chargePosted: false`).
+   - If a stamp exists without the posted marker, it posts the 65,000 c entry itself
+     (`settledFrom: 'burstPipeOutcome.repairCostCents'`, `chargePosted: true`), guarding with
+     `INSUFFICIENT_FUNDS` when cash is short.
+   - `clearBurstFromField` removes both `burstUntilDay` and `burstCostPosted` so a second call
+     cannot re-charge.
+
+## Runtime evidence (seed 1)
+
+`coldSnap` and `repairRecovery` in `probes/probe-winterisation.seed1.out`:
+
+```json
+"burstPostings": [{
+  "day": 285, "phase": "night", "tick": 1139,
+  "memo": "Burst irrigation pipe repair (F-001)",
+  "entries": [
+    { "accountId": "repairs", "direction": "debit", "amountCents": 65000 },
+    { "accountId": "cash", "direction": "credit", "amountCents": 65000 }
+  ],
+  "onceKey": "settlement:burst-irrigation-repair:F-001:0"
+}]
+```
+
+After `repair_burst_pipe` on the already-billed field:
+
+```json
+"repair": {
+  "code": "OK",
+  "data": {
+    "fieldId": "F-001", "repairCostCents": 65000,
+    "settledFrom": "night:burstRepairs",
+    "chargePosted": false,
+    "enablingTool": "winterise_irrigation"
+  }
+},
+"cashDeltaOnRepair": 0,
+"postingsDeltaOnRepair": 0,
+"fieldAfterRepair": { "burstUntilDay": null, "burstCostPosted": null },
+"repairAgain": { "code": "NO_IRRIGATION_NEEDED" }
+```
+
+The once key is also visible in the ledger; a second Night in the same crop year does not add a
+second burst posting (`repeatFreeze.burstPostings: 1`).
 
 ## What works
 
-- **source-verified** a burst record carries `repairCostCents` (65,000) and `burstUntilDay`
-  (`agronomy-field-weather.ts:283-289`). `settleAgronomyCharges`
-  (`src/farmbench/engine/agronomy-charges.ts:26-108`) posts a balanced `repairs`/`cash` ledger entry
-  for each record through `postOnceKeyedLedgerEntry` keyed by
-  `burstIrrigationRepairOnceKey(fieldId, yearIndex)` (`agronomy-charges.ts:13-24`, `62-82`), and
-  `agronomy.ts:2211-2237` writes the ledger and decrements `finance.cashCents` by the settled total.
-- **source-verified** the Night stamp sets `burstCostPosted: true` at the same time
-  (`agronomy.ts:2177-2193`), so the later repair tool only clears the stamp and cannot post a
-  second charge (`src/farmbench/tools/registry/infrastructure.ts:685-750`).
-- **source-verified** `repair_burst_pipe` (`infrastructure.ts:653-752`) posts the outcome-derived
-  cost when the Night authority has not already posted it, and reports
-  `settledFrom: 'night:burstRepairs' | 'burstPipeOutcome.repairCostCents'` plus `chargePosted`.
-- **source-verified** the 65,000c is an order of magnitude above the 6,000c close-out
-  (`water-rights.ts:1034-1041`), so the asymmetry is intentional and priced.
+- The bill equals the published constant and is derived from `burstPipeOutcome`, not a
+  caller-supplied number.
+- Double-charge is blocked at two levels (once-keyed ledger entry + `burstCostPosted` marker +
+  `clearBurstFromField`).
+- The repair action is discoverable through `get_winterisation_status.enablingTool` and the
+  `BURST_PIPE` notice.
+- Ledger accounts are sensible: `repairs` (not `utilities`) for the burst, vs `utilities` for
+  the 6,000 c winterisation.
 
 ## Gaps
 
-- **F5 (Low, still present):** the repair is the flat `BURST_PIPE_REPAIR_COST_CENTS = 65_000`
-  (`water-rights.ts:1041`) regardless of field acres, pivot value or system condition. The
-  origin marker exists only in the repair tool's immediate result (`settledFrom`), not on the
-  persisted field, the notice or the ledger memo, so the agent cannot later distinguish a
-  recorded burst from the synthesised fallback (`agronomy-charges.ts:46-59`).
-- The repair bill is posted at Night regardless of whether the agent later repairs; the 21-day
-  window does not change what was charged (see 06-recovery.md).
+- None functional in this stage. One observability nit: the repair result reports
+  `repairCostCents: 65000` even when `chargePosted: false`, which is correct as the *job*
+  value but could read as a fresh charge; adding `settledCostCents: 0` alongside
+  `repairCostCents` would remove the ambiguity.
+- `settleAgronomyCharges` falls back to `burstPipeOutcome({ winterised: false, overdue: true,
+  coldSnap: true })` when a `BurstRepairRecord` has no `repairCostCents` (`agronomy-charges.ts:49`),
+  which keeps the price authority single. (`source-verified`.)
 
-## Fix
+## How to fix
 
-- Scale the repair by system acres within a published band (for example a base fee plus a
-  per-acre term) and stamp an origin (`recorded` vs `synthesised`) on the field/notice/ledger memo
-  so a settled bill can be reconciled later.
+No fix required. Suggested polish: add `settledCostCents` to the repair response and a
+regression test that a `burstCostPosted` field returns `chargePosted: false` and leaves the
+ledger length unchanged.
+

@@ -1,53 +1,32 @@
-# Stage 8 — Harvest timing: "too early" / "too late" (termination)
+# Stage 8 — Termination timing: right, "too early", "too late"
 
-**Result: partially functional** (the window is published and the work order binds
-resources; the interseed path lacks the window observation and grants full credit
-after only the 30-day age gate).
+**Verdict: Partially functional** (source-verified). No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Class |
-|---|---|---|
-| Termination window published (spring, days 60–151) | `src/farmbench/tools/registry/observability.ts#getFieldStatus` (`terminationWindow` in coverMix bulletin, lines 1142–1149) and `#getCropGuide` (lines 1874–1881) | source-verified |
-| `terminate_crop` work order with machine/operator binding | `src/farmbench/tools/registry/field-work.ts#terminate_crop` (order 15.2); `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder` | source-verified |
-| Eligibility: failed stand or bankable cover | `src/farmbench/tools/registry-work-orders.ts#coverTerminationEligible`, `#terminationAllowedForStand` | source-verified |
-| Min age 30 days for companion termination | `src/farmbench/engine/intercropping.ts#INTERCROP_MIN_TERMINATION_AGE_DAYS`, `#coverTerminationReady` | source-verified |
-| Grazing alternative returns manure/feed and needs ≥800 kg/ha | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`, `#MIN_COVER_FORAGE_KG_HA` | source-verified |
-| Biomass-scaled N at full stand | `src/farmbench/engine/crop-operations.ts#applyCoverTermination`; `src/farmbench/engine/phenology.ts#coverMixGddFraction` | source-verified |
+| Claim | Source symbol | Evidence class |
+| --- | --- | --- |
+| Termination window published | `get_field_status` `coverMix.terminationWindow` (`season: spring`, startDay 60, endDay 151); `get_crop_guide` `coverMixBulletin.terminationWindow` | source-verified |
+| "Harvest" for cover_mix = termination, not grain | `harvestMeans: 'termination_or_grazing'`, `unsellable: true`, `nextTool: 'terminate_crop'` | source-verified |
+| `terminate_crop` produces a real `terminate_cover` work order | `registry/field-work.ts` → `registry-work-orders.ts#createTerminateWorkOrder` / `#createZonedTerminateWorkOrder` | source-verified |
+| Order binds machine/operator or queues with activation hint | `registry-work-orders.ts#maybeActivateCropWorkOrder` → `enablingTool: activate_work_order` when unbound | source-verified |
+| Termination changes soil/residue, not just a notice | `crop-operations.ts#applyCoverTermination` writes soil N, residue, weed seedbank, service credit | source-verified |
+| Early termination lowers N credit | whole-field `nitrogenKgHa = 38 × 1.12085 × biomassFraction`; biomass derives from GDD fraction | source-verified |
+| Grazing alternative | `graze_cover_crop` handler (`intercropping.ts#grazeCoverCrop`), requires ruminant herd, rest interval, 800 kg/ha floor, returns manure N | source-verified |
+| Companion termination age gate | `intercropping.ts#INTERCROP_MIN_TERMINATION_AGE_DAYS = 30` | source-verified |
+| Companion termination N credit is flat 43 kg/ha (age-gated only) | `intercropping.ts#terminateIntercrop` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed/Reachable:** `terminate_crop` is registered and phase-open; its handler
-  creates a `terminate_cover` work order and calls `maybeActivateCropWorkOrder`,
-  which binds or queues machine + operator before seed/mutation. `terminate_intercrop`
-  accepts an active companion field directly, so it can bypass work-order
-  activation — but then it also bypasses the service posting (CM-02).
-- **Executed:** scheduler completes `terminate_cover` via
-  `applyFieldOperationCompletion` → `applyCoverTermination` (service credit +
-  biomass N + residue + weed suppression for a whole-field stand), then
-  `terminateIntercrop` for a companion (N + residue only).
-- **Effective:** "too early" is not well priced on the companion path: age ≥30 days
-  is the only gate and biomass is full at planting (CM-05); a whole-field stand
-  does scale N by GDD fraction, so early termination there yields a smaller N
-  credit. "Too late" is handled by `intercropAlerts` (standing cover needs
-  termination) and by the rotational carryover/keyboard — there is no explicit
-  seed-set penalty for a rye cover left past spring, but the following crop's
-  planting is free to proceed.
-- **Observable/recoverable:** whole-field path publishes the termination window;
-  companion path does not (CM-03). `intercropAlerts` supplies an enabling tool.
-- **Settled/durable:** termination stamps (`terminatedYearIndex`, `terminatedDay`,
-  `serviceCreditPostedYearIndex`) persist.
+- **Tools:** `terminate_crop` (domain `field_work`, phase `M/A/E`), `graze_cover_crop` (available only when `state.livestock.length > 0`), `terminate_intercrop` (domain `field_work`, phase `M/A/E`), `get_intercrop_status`.
+- **Handler:** `createTerminateWorkOrder`; `applyFieldOperationCompletion` `order.operation === 'terminate_cover'`; zone commit `case 'terminate_cover'`.
+- **Observation:** whole-field `coverMix.terminationWindow`; `intercropAlerts` for companion seams; **no alert** for a standing cover_mix later than the window (F5).
+- **Ledger:** service credit via `postLedgerEntry` (see Stage 10).
 
-## Findings
+## Gaps
 
-- **CM-03 (Medium, shared with stage 7):** interseeded cover_mix has no
-  termination-window observation in `get_field_status`.
-- **CM-05 (Medium, shared with stage 5):** full biomass at planting means an
-  early termination earns full credit on the interseed path.
-- **CM-09 (Medium):** zone-scoped `terminate_cover` on a field whose cover_mix
-  stands live only in zones (`field.cropStand` undefined, `zonedCredit > 0`)
-  banks zoned N and residue but **does not post the 5,000¢/ac service credit**,
-  because `applyCoverTermination` gates the posting on `isCoverMix`
-  (`stand.cropId === 'cover_mix'`, i.e. a whole-field stand). Zoned and
-  whole-field termination parity is therefore broken at source. Fix in
-  `findings-and-fixes.md`.
+- No termination-deadline alert for a `cover_mix` crop stand in `observe-alerts.ts`.
+- Zoned stands do not publish the termination window in `get_field_status` (F5).
+- "Too late" (seed set / weed problem) is represented only by calendar stage mapping (`winter_dormancy`/`spring_regrowth`); no seed-set or delayed-following-crop penalty is applied on termination after endDay 151.
+
+**Verdict: Partially functional.** Termination work orders are real and effective on the whole-field path; timing is summary-only and zoned stands lack the window.

@@ -1,45 +1,50 @@
-# Stage 2 - Seeded daily path: does `stepMarketPrices` produce a deterministic, mean-reverting path under a fixed seed?
+# Stage 2 — Seeded daily path
 
-**Status: works.**
+**Question:** does `stepMarketPrices` produce a deterministic, mean-reverting
+price path under a fixed seed across repeated runs?
 
-## Probe
+**Outcome:** `works` (`runtime-probed`).
+
+## Probe command and seed
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
 ```
 
-- Fixed seed: `'1'` primary; `'2'` direction check.
-- Observed ledger delta: none - pure price path. Observed state delta: the 365-day `cut_flowers` quote vector; two runs under the same seed are byte-identical.
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`.
+Fixed seed: `1`, repeated twice; direction check seed `2`. Probe blocks:
+`s2-path` and `path-peaks`. Ledger delta: **0** (pure market state; no ledger
+entry).
+
+## Observed result
 
 ```
-PROBE market-path {
-  seed: "1",
-  sameSeedIdentical: true,
-  day1: 664, day45: 658, day93: 661, day204: 621, day250: 574,
-  maxDay: 28, maxPrice: 710, minDay: 255, minPrice: 559,
-  day45RankAmong365: 130,
-  seed2: { day45: 661, day250: 572 },
-}
+sameSeedIdentical: true        // seed 1 run twice, all 365 closes identical
+seed2Differs: true
+seed-1 cut_flowers close path:
+  day1 664 | day28 710 | day45 658 | day93 661 | day203 627 | day250 574
+  inside cut window (run days 93–203): mean 653.5, min 624, max 692
+  outside cut window:               mean 637.1, min 559, max 710
+seed-2: day45 661, day93 662, day203 654, day250 572
 ```
 
-## What works
-
-- `stepMarketPrices` (`src/farmbench/engine/markets.ts#stepMarketPrices`, lines 568-642) is a pure function of `(state, seed, day, phase, yearIndex)`. It returns state unchanged outside the evening phase (line 581) and is idempotent within a day via `lastClose` (lines 582-584).
-- Every draw is seed-addressed through `normal(seed, 'markets', day, rngPhaseCoordinate(...), ...)` (`src/farmbench/core/rng.ts#normal` → `#uniform`), so there is no mutable generator state. Re-running seed `'1'` reproduced the identical 365-day vector (`sameSeedIdentical: true`).
-- Mean reversion is explicit: `DAILY_MEAN_REVERSION = 0.12` pulls the log deviation toward the seasonal target each evening (`markets.ts` line 627), and the stationary-variance correction keeps the level unbiased (line 633).
-- The live caller exists: `createMarketSystem` (`src/farmbench/engine/market-system.ts#createMarketSystem`, line 433) calls `stepMarketPrices` at line 469 on every tick, and the markets system is always assembled by `createStandardSystems` (`src/farmbench/engine/systems.ts#createStandardSystems`, line 196; `standardSystemNames` includes `'markets'`).
-- The second seed differs only in the realized quote (`day45` 661 vs 658, `day250` 572 vs 574) while the shape is stable - the direction of the result is seed-stable.
-
-## What is broken or missing
-
-Nothing at this stage. One caveat carried forward: the path is deterministic but the seeded noise band (±~8%) is much wider than the 4% seasonal pulse, so "mean-reverting" does not imply the pulse is visible (stage 3).
+- `stepMarketPrices` only advances on `phase === 'evening'` and is idempotent
+  within a day via `lastClose` (`markets.ts#stepMarketPrices`).
+- The deviation from the seasonal target is driven by a common shock plus a
+  per-crop shock with `DAILY_MEAN_REVERSION = 0.12`, so the path is bounded and
+  mean-reverting (stationary std ≈ 2.8% of base).
+- Same seed → byte-identical 365-day path; seed 2 → different path.
 
 ## Source symbols inspected
 
-- `src/farmbench/engine/markets.ts#stepMarketPrices`, `#seasonalMarketFactor`, `#createMarketState`
-- `src/farmbench/core/rng.ts#normal`, `#uniform`, `#rngPhaseCoordinate`
-- `src/farmbench/engine/market-system.ts#createMarketSystem`
-- `src/farmbench/engine/systems.ts#createStandardSystems`, `#standardSystemNames`
-- `src/farmbench/engine/markets.ts#recordMarketClose`
+- `src/farmbench/engine/markets.ts#stepMarketPrices`
+- `src/farmbench/engine/markets.ts#seasonalMarketFactor`
+- `src/farmbench/engine/markets.ts#normal` / `rngPhaseCoordinate`
+  (stream-addressed consumption)
+- `src/farmbench/engine/markets.ts#DAILY_MEAN_REVERSION`,
+  `COMMON_DAILY_VOLATILITY`, `CROP_DAILY_VOLATILITY`
+
+## Notes / fixes
+
+- The seeded path is deterministic, but the amplitude of the seasonal target is
+  small compared with the noise: a 4% seasonal pulse sits inside a ±2.8%
+  stationary band. See Stage 3 and finding F3.

@@ -1,48 +1,51 @@
-# Stage 1 — Risk (spray drift likelihood)
+# Risk
 
-**Stage verdict:** **functionally present with a provider-exposure defect.** The continuous risk is genuinely derived from persisted neighbour geometry and wind, is consumed by both a hard booking gate and an advisory read, and is buffer-aware in the engine. The planned-buffer input, however, is dropped from the provider-facing schema of the read tool that advertises it (finding **NSC-14**, Medium). No runtime probe was run; runtime behaviour is **not re-probed**.
+**Scope:** `driftComplaintRisk` derives complaint likelihood from wind, buffer and neighbour state, not a caller flag.
 
-## Full trace
+Audit context: seed `scenario-farm-year`, ruleset `realism_v1`, opening `farm-year-1y`, horizon 365 days / `yearIndex` 0, no runtime probe.
 
-| Layer | Current reality | Evidence class |
-|---|---|---|
-| Public tool / action | `get_drift_risk` (read, phase `*`). Description advertises `cropId`, `bufferM`, and states caller wind values are advisory-only. `spray_field` (field_work, M/A/E) is the mutation-side consumer. Provider schema for `get_drift_risk` is generated (no hand-written `inputSchema`). | source-verified |
-| Exact schema | Generated via `src/farmbench/tools/registry.ts#fallbackInputSchema` → `readToolArgKeys` (`registry.ts:346-389`) with `READ_ARG_ALLOWLIST` (`registry.ts:304-328`). Derived provider properties: `complaint_id`, `crop_id`, `field_id`, `fromDay`, `limit`, `toDay`, `yearIndex`, `zone_id` — **`bufferM` is absent**. Committed manifest `docs/reference/tools/community-9.json` shows the same key set (committed-artifact, dated). `spray_field` has a hand-written schema via `schemaWithExtraArgs(..., ZONE_SCOPE_PROPERTIES)` and declares `bufferM` in its description. | source-verified + committed-artifact |
-| Registration / availability | `communityToolEntries` order 91 (`src/farmbench/tools/registry/community.ts:1902-1971`), `phase: '*'`, no `placeholder`/`agentSafe` flag → admitted by `src/farmbench/tools/registry.ts#isAgentAdmitted` and `providerVisibleTools`; `availableToolsForState` keeps it in every phase. `fieldWorkToolEntries` order 15 registers `spray_field`. | source-verified |
-| Handler | `get_drift_risk.invoke` (`registry/community.ts:1910-1968`) builds wind from `dailyWeather(seed, day)` (line 1913), reads `bufferM` (1922-1925), calls `driftComplaintRisk` (1935-1940), echoes caller wind as `ignoredArgs` (1926-1932), and publishes `sprayDriftDecision(risk)` (1953). | source-verified |
-| Engine mutation | None on the read path. `spray_field.invoke` (`tools/registry/field-work.ts:382-409`) calls `sprayDriftDecision({ risk: driftComplaintRisk(state, {windMs, windDirectionDeg}, cropId) })` and returns `PRECONDITION_FAILED` with `DRIFT_RISK_EXCEEDED` when the risk exceeds tolerance. Note: the hard gate passes **no** `bufferM`; the setback buffer is enforced separately by the label gate (`bufferMet`). | source-verified |
-| Scheduler / Night caller | None required for the risk read; the drift Complaint leg is settled on spray-work-order completion (`§02`). | source-verified |
-| Persisted state / invariants | Derives only from `state.neighbours` (`NeighbourState.distanceKm`, `bearing`, `kind`, `sensitiveCrop`, `waterBody`, `cropId`) plus weather; no write. `waterSetbackGate` (community.ts:916-952) reads `field.distanceToWaterM` or the water-body neighbour. | source-verified |
-| Observation / alert | `buildObservation` projects drift views via `src/farmbench/engine/observe-views.ts:3721-3722` using the same `driftComplaintRisk`/`sprayDriftDecision`. | source-verified |
-| Ledger / NAV settlement | None at the risk stage; consequence is realised at the complaint and NAV stages. | source-verified |
-| Exact symbols | `src/farmbench/engine/community.ts#driftComplaintRisk` (981-1029), `#neighbourIsDriftExposed` (892-911), `#neighbourWithinDriftDistance` (875-883), `#driftBufferMitigationFactor` (966-973), `#UNKNOWN_WIND_ALIGNMENT` (960), `#DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM` (860), `#waterSetbackGate` (916-952), `#SPRAY_DRIFT_RISK_TOLERANCE` (1033), `#sprayDriftDecision` (1037-1052); `src/farmbench/engine/application-constraints.ts#sprayDriftDecision` (40-65). | source-verified |
+## Verdict
 
-## How risk is actually derived (source-verified arithmetic)
+**Partial — the named risk function is state-derived and live, but two advertised mitigations are not enforced at the booking gate.**
 
-`driftComplaintRisk` returns `0` with no neighbours; otherwise, for each neighbour passing `neighbourIsDriftExposed`, it adds
-`0.6 × sensitivity × proximity × (0.4 + 0.6 × windFactor) × alignment × bufferFactor`, where sensitivity is `1` (water), `0.9` (sensitive crop/beekeeper), `0.5` (town) or `0.7` (farm), proximity is `1/(1 + distanceKm²)`, `windFactor = clamp(windMs/5, 0, 1.5)`, `alignment = cos(bearing − (windDir+180))` floored at `0` (or `0.5` when direction is unknown), and `bufferFactor = 1 − 0.5·min(1, bufferM/distanceM)`. The total is capped at `0.9` and rounded to three decimals. This is state-derived, not a caller flag. **Source-derived arithmetic**, not a runtime observation.
+`driftComplaintRisk` (`src/farmbench/engine/community.ts:984`) derives continuous risk from neighbour geometry, kind/sensitivity, wind speed/direction and an optional planned `bufferM`. `spray_field` calls it with weather derived from `dailyWeather(seed, day)` and the field's stand crop (caller wind is never read), and holds the booking when `sprayDriftDecision` exceeds `SPRAY_DRIFT_RISK_TOLERANCE` (0.25). On completion, `applySprayDriftComplaints` re-derives risk from the seeded spray-pass geometry and rolls a seeded complaint. The two gaps are that the booking gate passes no planned buffer, even though `get_drift_risk` accepts and prices one, and that `waterSetbackGate` (30 m) is only a readout, never an enforcement gate.
 
-At the default opening (catalogue neighbours: water body 0.4 km south, beekeeper 0.6 km west, sensitive farm 1.2 km east, farm 0.8 km north, town 2.5 km south), risk can exceed the `0.25` tolerance under moderate wind from the north, so the `spray_field` hold is reachable; under calm/favourable wind it proceeds. Reachability is **source-derived**, not probed.
+## Gate evidence matrix
 
-## Gates
+| Gate | Result | Evidence | Source | Class |
+|---|---|---|---|---|
+| Exposed | pass | `get_drift_risk` (community order 91) and `spray_field` (field_work order 15) are in `communityToolEntries`/`fieldWorkToolEntries`; both reach `TOOL_REGISTRY`, are non-placeholder and provider-visible. | `src/farmbench/tools/registry/community.ts:1950`; `src/farmbench/tools/registry/field-work.ts:355`; `src/farmbench/tools/registry.ts:203`, `:882`, `:1006` | source-verified |
+| Reachable | pass | Default opening has seven neighbours at 0.4–4.2 km including a water body, beekeeper, sensitive orchard and adjacent corn farm; `F-001` carries `distanceToWaterM: 60` from the `home_place_40` catalog features. Weather is seeded from `dailyWeather(seed, day)`. | `src/farmbench/catalog/data/community/neighbours.json`; `src/farmbench/engine/scenario.ts:431-437`, `:693`; `src/farmbench/tools/registry/community.ts:1974` | source-verified |
+| Executed | pass | `spray_field` computes `sprayDriftDecision(driftComplaintRisk(state, weather, field crop))` and returns `PRECONDITION_FAILED` + `enablingTool: get_drift_risk` when it does not proceed. On completion, `applySprayDriftComplaints` derives risk again and calls `recordDriftComplaint` on the seeded exposure roll. | `src/farmbench/tools/registry/field-work.ts:370-393`; `src/farmbench/engine/crop-operations.ts:1296`; `src/farmbench/engine/spray-ticket-terms.ts:322`; `src/farmbench/engine/crop-interventions.ts:344-426` | source-verified |
+| Effective | **partial** | `driftComplaintRisk` reads neighbour state/wind/geometry, not a caller flag; `get_drift_risk` ignores caller `windMs`/`windDirectionDeg` and only prices caller `bufferM` as advisory. However: (a) `spray_field` calls `driftComplaintRisk` with default `bufferM = 0`, so a planned buffer shown by `get_drift_risk` cannot unlock the HOLD; (b) `waterSetbackGate` is consulted only by the read-only `get_drift_risk` and never blocks a spray. | `src/farmbench/engine/community.ts:984-1034`, `919-953`; `src/farmbench/tools/registry/community.ts:1974-2007`; `src/farmbench/tools/registry/field-work.ts:370-377`; `src/farmbench/engine/application-constraints.ts:351-362` | source-verified |
+| Observable | pass | `get_drift_risk` returns risk, decision, tolerance, crop neighbours, `waterSetback`, and the community report. Field observation publishes `driftBand` and `driftDecision`; complaint alerts surface via `communityAlerts`. | `src/farmbench/tools/registry/community.ts:1981-2014`; `src/farmbench/engine/observe-views.ts:5788-5870`, `:7651`; `src/farmbench/engine/community.ts:1831-1856` | source-verified |
+| Settled & durable | pass (state-bound) | Drift complaint effects post once per order/neighbour via `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` and a persisted `ComplaintRecord` (bounded 64 per neighbour); standing is clamped 0..100 and validated by `assertCommunity`. | `src/farmbench/engine/crop-interventions.ts:412-426`; `src/farmbench/engine/community.ts:606`, `:791-856`, `:1107-1147`; `src/farmbench/engine/state/invariants-community.ts:17-73` | source-verified |
+| Repeatable & economical | **partial** | Risk is deterministic per seed/day/geometry, but the advertised buffer mitigation is one-way (readout only), and the complaint recovery defect in NSC6-01 leaks standing economy. | `src/farmbench/engine/community.ts:969-1034`; `src/farmbench/tools/registry/field-work.ts:370-393`; see NSC6-01 | source-verified |
 
-| Gate | Result | Notes |
-|---|---|---|
-| Exposed | **FAIL (partial)** | Risk tool and spray tool are provider-visible, but `bufferM` is not in the generated `get_drift_risk` provider schema (NSC-14). |
-| Reachable | PASS | Adjacent neighbours exist at opening; wind/direction derive from seeded weather. |
-| Executed | PASS (leg 1) | Risk computed at booking and at spray completion; see §02 for the complaint settlement. |
-| Effective | PASS | Risk > 0.25 returns `PRECONDITION_FAILED` with `DRIFT_RISK_EXCEEDED` from `spray_field`. |
-| Observable and recoverable | PASS | `get_drift_risk` publishes risk, decision, tolerance, water setback, neighbours and `enablingTool: 'spray_field'`; hold detail says "hold and re-check wind". |
-| Settled and durable | N/A (advisory/read) | No state write at this stage. |
-| Repeatable and economical | PASS | Pure function of state + seed-derived weather; replay-stable. |
+## End-to-end trace
 
-## Evidence matrix
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `get_drift_risk` (`cropId`/`crop`, `fieldId`/`field_id`, `windMs`, `windDirectionDeg`, `bufferM`); `spray_field` (required `field_id`/`fieldId`, `product_id`/`productId`, `rate_l_ac`/`rateLPerAc`; optional ticket `bufferM`, `stopRule`, etc.) |
+| Registration & availability | Both are in `communityToolEntries`/`fieldWorkToolEntries`, admitted through `providerVisibleTools`, phase `*` (`get_drift_risk`) and `M/A/E` (`spray_field`); no state `available` predicate or `prerequisite` |
+| Dispatcher path | `TOOL_REGISTRY` → `availableToolsForState(state, phase)` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` |
+| Handler | `get_drift_risk` (`tools/registry/community.ts:1950`) → `driftComplaintRisk`, `sprayDriftDecision`, `waterSetbackGate`; `spray_field` (`tools/registry/field-work.ts:355`) → `driftComplaintRisk` + `createSprayWorkOrder` |
+| Engine mutation | `applySprayDriftComplaints` (`engine/crop-interventions.ts:344`) computes seeded geometry and calls `recordDriftComplaint` (`engine/community.ts:1073`) → `recordDriftComplaintAtMagnitude` (`:1107`) → `recordNeighbourComplaint` (`:791`) |
+| Scheduler / Night caller | Spray completion path in `engine/crop-operations.ts:1296` (and `spray-ticket-terms.ts:322` for a worked-through stop breach); Night complaint events in `lifecycle-night.ts:15` |
+| Persisted state / invariants | `NeighbourState.standing`, `.complaints`, `.complaintRecords` (bounded 64 per neighbour); `Notice` `NOTICE-SPRAY-DRIFT-*`; `ComplaintRecord` id `COMPLAINT-SPRAY-*`; `assertCommunity` validates standing and complaint count |
+| Observation / alerts | `get_drift_risk`, field observation `driftBand`/`driftDecision`, `communityObservationBlock`, `communityAlerts` |
+| Ledger / NAV | No ledger posting for risk or complaint; standing re-prices neighbour trades (`communityStandingMultiplier`), co-op premium band, and `environmentalQualityBreakdown.standingCents` |
+| Exact source symbols | `driftComplaintRisk`, `driftBufferMitigationFactor`, `SPRAY_DRIFT_RISK_TOLERANCE`, `sprayDriftDecision`, `waterSetbackGate`, `applySprayDriftComplaints`, `recordDriftComplaint` |
+| Evidence class | source-verified; no runtime probe |
 
-| Claim | Source symbol / location | Class | Verdict |
-|---|---|---|---|
-| Risk is state-derived from neighbours, wind, distance and buffer | `community.ts#driftComplaintRisk` 981-1029 | source-verified | confirmed |
-| A hard spray hold consumes the risk | `field-work.ts:392-409`, `application-constraints.ts#sprayDriftDecision` 40-65 | source-verified | confirmed |
-| Buffer mitigation is live in the engine | `community.ts#driftBufferMitigationFactor`, `driftComplaintRisk` 1016-1019 | source-verified | confirmed |
-| Buffer mitigation is reachable from the provider tool schema | `registry.ts#readToolArgKeys` 346-389 + `READ_ARG_ALLOWLIST` 304-328; `docs/reference/tools/community-9.json` | source-verified + committed-artifact | **not confirmed — NSC-14** |
-| Caller wind cannot spoof the risk | `registry/community.ts:1926-1934` | source-verified | confirmed |
-| Runtime risk value on seed 3 | — | runtime-probed | **not re-probed** |
+## Traced gaps
+
+- **NSC6-02 (Medium, new): the booking gate ignores the planned buffer.** `get_drift_risk` advertises `bufferApplied` and a lower risk for a caller `bufferM` (`tools/registry/community.ts:1981-1999`), and `driftComplaintRisk` accepts `bufferM` (`engine/community.ts:984`). But `spray_field` calls `driftComplaintRisk(state, weather, cropId)` with no `bufferM` (`tools/registry/field-work.ts:371-377`). A field whose raw risk exceeds 0.25 still returns `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED` even when the planned buffer shown in `get_drift_risk` is within tolerance.
+- **NSC6-03 (Medium, new): the 30 m water setback is not enforced.** `waterSetbackGate` returns `WATER_SETBACK_VIOLATION`, and `WATER_SETBACK_VIOLATION` is mapped in the game language table, but `waterSetbackGate` is called only from `get_drift_risk` (`tools/registry/community.ts:2007`). The `spray_field` HOLD gate uses only `driftComplaintRisk`; the hard label buffer uses `label.bufferM` (10–20 m in `CROP_PROTECTION_LABELS`, `application-constraints.ts:714-785`). A field between 20 m and 30 m from a water body can therefore pass the label gate and spray; only an advisory readout reports the violation.
+- **F112-03 (buffer-aware `driftComplaintRisk`) and the notice-derived/persisted record changes remain addressed** and are not re-reported: the library accepts `bufferM`, the record carries `kind`/`magnitude`, and `respond_to_complaint` prefers the persisted kind (`community.ts:704-749`, `:791-856`).
+
+## Findings referenced
+
+- NSC6-02 (Medium): `spray_field` HOLD gate ignores planned `bufferM`.
+- NSC6-03 (Medium): `waterSetbackGate` is advisory only; 30 m setback not enforced.
+

@@ -1,52 +1,37 @@
-# Tool-name budget (200 names)
+# 02 — Tool-name budget
 
-## Intent
+## Scope
 
-`lat.md/providers.md#Agent observability`: `visibleToolNames` enforces
-`MAX_PROMPT_TOOL_NAMES = 200`, "front-loading enabling tools named by
-severity-ranked alerts, deadlines, notices and due herd care before expansion
-levers and the generic tail". Native tool schemas carry the complete surface,
-but a text-only caller can only act on names that appear in the prompt.
+`buildDayPrompt` must keep the enabling tool inside the 200-name cap, and the enabled surface must agree with `availableToolsForState`.
 
-## Current implementation
+## Design intent
 
-- `MAX_PROMPT_TOOL_NAMES = 200` (`src/farmbench/providers/prompt.ts:217`).
-- `visibleToolNames` (`prompt.ts:321-371`) builds the slice in this order:
-  1. `availableTools(session)` is the admission authority
-     (`prompt.ts:326-329`; `src/farmbench/runner/dispatcher.ts:1719-1726`),
-     which itself filters the registry by phase and farm state
-     (`src/farmbench/tools/registry.ts:1054-1088`).
-  2. Enabling tools from severity-ranked alerts, then deadlines, then notices,
-     then `manage_livestock` for due herd care (`prompt.ts:338-352`).
-  3. Expansion tools plus information-domain tools, then profit-lever tools
-     (`prompt.ts:356-366`).
-  4. The generic tail, then `.slice(0, maxNames)` (`prompt.ts:367-370`).
-- The slice is computed from `observationForPrompt` (the de-duplicated but
-  un-trimmed alert list), even when `render` is re-rendering a trimmed view:
-  `prompt.ts:644-648`. That means an alert dropped from the prompt body by the
-  25-alert cap can still keep its enabling tool in the text slice. This is a
-  deliberate-looking reachability property, and it is what the probe observed.
+- `lat.md/providers.md#Agent observability` — `visibleToolNames` enforces `MAX_PROMPT_TOOL_NAMES = 200`, front-loading enabling tools named by severity-ranked alerts, deadlines, notices and due herd care before expansion levers and the generic tail.
+- Code: `src/farmbench/providers/prompt.ts#visibleToolNames`; `src/farmbench/tools/registry.ts#availableToolsForState`.
 
-## Runtime probe (seed 1)
+## Observed behaviour (`runtime-probed`, seed 1)
 
-- `availableTools(createSession(run))` = 511 names in the morning phase (the
-  registry has 517 tools, 524 provider-visible with aliases; phase/state
-  admission narrows the day surface).
-- `buildDayPrompt` emitted exactly 200 names; the names line is 3,796 chars.
-- With 60 synthetic high-severity alerts each naming a distinct tail tool, all
-  61 unique high-alert enabling tools were present in the 200-name slice, even
-  after 36 high alerts were dropped from the observation body. The alert-first
-  ordering is what keeps them in.
-- With the 4,000-char floor, the names line itself can be cut (see
-  `03-notice-cap-and-character-floor.md`).
+- `availableTools(session)` = 520 tools for the noisy seed-1 state.
+- The flooded prompt's `Available tools:` line has 200 names and ends with `(+320 more in native schemas)`.
+- Ordering leads with enabling tools: the first names are `manage_fish_pond`, `manage_livestock`, `record_farm_plan`, `repair_machine`, `get_nutrient_status`, …
+- `manage_livestock`, `manage_fish_pond` and `repair_machine` are all inside the 200-name slice.
+- Every alert's enabling tool for plain tool ids is inside the slice.
 
-## Assessment
+## Finding
 
-- 200-name cap enforced: **holds** (runtime: exactly 200).
-- Enabling tools lead the slice: **holds** (source + runtime).
-- Enabling tool of a critical alert stays inside the cap under a flood of
-  alerts: **holds** while the number of distinct alert-named tools is below
-  200. Above 200 distinct enabling tools the slice necessarily cuts the
-  lowest-priority ones; alerts are ordered first, so the cut falls on notices
-  and the generic tail, not on critical alerts.
-- Only admitted tools are listed: **holds** (`availableSet.has(name)`).
+One alert emits the composite hint `manage_poultry action=register` (`src/farmbench/engine/poultry.ts`). `visibleToolNames` tests `availableSet.has(name)` against the full string, which never matches a registered tool name, so `manage_poultry` is never promoted as an actionable tool. In the flooded prompt this reference is the only alert enabling tool **not** in the 200-name slice:
+
+```json
+"alertEnablingToolsMissingFromSlice": ["manage_poultry action=register"]
+```
+
+`manage_poultry` is still present in the baseline 200-name slice purely by position in the tail, and it remains in native tool schemas, but under a saturated slice it can fall off the text prompt. The embedded-action normaliser (`src/farmbench/engine/enabling-tool-integrity.ts#parseToolReference`) exists but is not applied by `visibleToolNames`.
+
+## State changes, rejection codes, score effects
+
+None. `availableTools(session)` is filtered by `availableToolsForState` (phase, admission, state gates); no state was mutated and no scoring path was touched.
+
+## Verdict
+
+**Pass with caveat.** The 200-name cap is enforced and the remedy for every plain-id critical alert leads the slice; the embedded-action hint form is not elevated to the real tool name.
+

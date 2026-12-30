@@ -13,7 +13,11 @@ import {
 } from './info-state.ts';
 import { waterFilledPoreSpace } from './soil.ts';
 import type { FarmState, FieldState } from './state/types.ts';
-import { fieldWeather, weatherForRunDay } from './weather.ts';
+import {
+  fieldWeather,
+  fieldWeatherProfileForField,
+  weatherForRunDay,
+} from './weather.ts';
 
 // @lat: [[precision-agronomy#Precision agronomy#Scouting]]
 /** Fixed call-out fee for a scouting visit, in cents. */
@@ -121,6 +125,7 @@ export function scoutingTruth(
         seed,
         field.id,
         day,
+        fieldWeatherProfileForField(field),
       );
       precipitationMm += weather.precipMm;
       et0Mm += weather.et0Mm;

@@ -1,29 +1,103 @@
 # Stage 2 — Establishment and block creation
 
-**Result: fully functional.** Evidence: **source-verified** (no runtime probe). Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon (declared only).
+## Scope
 
-## Complete trace
+Trace `establishBlock`: empty field, valid training system, cash ≥
+`acres × establishmentCostCentsPerAcre`, a `perennialBlock` with
+`establishedYearIndex`, `establishedDay`, `cropLoadPct = targetCropLoadPct`
+and empty yield history, plus a structure `PERENNIAL-<fieldId>` at condition
+100 with resale `perennialBlockValueCents`. Verify the `equipment`/`cash`
+ledger posts once and a failed establishment rolls back.
 
-- **Public tool / action / schema.** `establish_perennial_block`, order 146.6, domain `field_work`, phase `M/A/E` (`tools/registry/perennial-blocks.ts:139–238`). Hand-written closed `inputSchema` (`additionalProperties: false`) with `fieldId`/`field_id`, `cropId`/`crop`/`crop_id`, `trainingSystem`/`training_system`, `dry_run`, and `allOf[anyOf]` required alternatives. `registry.ts#REQUIRED_TOOL_ARGS.establish_perennial_block` (588–592) mirrors the three alternatives for generated-schema validation.
-- **Registration / availability.** Single entry in `perennialBlockToolEntries`; no `available`/`prerequisite` predicate. Handler validates `isPerennialCropId(cropId) && isTrainingSystem(trainingSystem)` before any gate (210–220) and returns `UNKNOWN_PRODUCT` with `validKinds`/`trainingSystems` otherwise.
-- **Capacity gate.** `perennialCapacityGate(state, 'establish')` (42–64) charges 4 owner hours (`PERENNIAL_OWNER_HOURS.establish`, 31–33) against `OWNER_OPERATOR_BANDS.maxHoursPerDay` using the persisted `workedHoursToday` seam; refusal is `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day`. Success calls `chargePerennialHours` (66–87). Absent wellbeing seam → advisory (no cap), disclosed by `ownerHourGateDisclosure`.
-- **Handler → engine mutation.** `establishBlock` (`engine/perennial-blocks.ts:398–509`): unknown field → `UNKNOWN_FIELD` (407); unknown profile/system → `UNKNOWN_PRODUCT` (409–411); existing block or same-year harvest/removal → `PRECONDITION_FAILED` (412–423); fish pond / annual stand / `enterpriseUse` / `energyUse` → `FIELD_OCCUPIED` (424–434); cash < `perennialBlockValueCents` → `INSUFFICIENT_FUNDS` (435–438). On success it writes `perennialBlock = {cropId, trainingSystem, establishedYearIndex, establishedDay, cropLoadPct: targetCropLoadPct, yieldHistory: []}` (447–466), applies successor disease pressure from `orchardReplantSuccessorPressure` (442–464), posts one balanced `equipment` debit / `cash` credit (467–479), appends structure `PERENNIAL-<fieldId>` at `condition: 100`, `capacity: acres`, `resaleValueCents: perennialBlockValueCents(...)` (480–487), and recomputes `finance.cashCents` from `accountBalanceCents(ledger,'cash')` (495–498).
-- **Cost formula.** `perennialBlockValueCents` (279–292) = `max(1, round(acres × establishmentCostCentsPerAcre × costFactor))`, with `costFactor` from `TRAINING_SYSTEM_FACTORS` (242–252). For `open_center` on 40 ac: 24,000,000¢.
-- **Scheduler / Night caller.** None for establishment: it is a synchronous, owner-hour-capped action (not a work order). Night `structuresWearNight` (`engine/finance/structure-wear-night.ts:15–33`) subsequently decrements the structure's condition monthly through `machinery.ts#applyStructureConditionWrite` (540–552).
-- **Persisted state / invariants.** Block seam validated by `invariants-extra.ts:530–547`; structure participates in `assertLedgerBalanced` and `assertStateInvariants`; field id `F-001` canonical 40 ac (`engine/scenario.ts:707–710`).
-- **Observation.** Result data carries `fieldId`, `costCents`, `navAssetId`; `get_perennial_status` (tools/registry/perennial-blocks.ts:610–705) reports age, training factors, salvage and payback; `buildObservation` surfaces block view via `observability.ts:578–581` and `observe-views.ts`.
-- **Settlement.** Double-entry cash reduction once; NAV picks up the new structure in `scoring.ts#collectRawSums` (790–796).
+## Design intent (docs)
+
+`lat.md/crops.md` L146–150: `establishBlock` establishes a priced block with a
+training system; established blocks contribute to NAV and can be removed to
+release capital. `lat.md/scoring.md` L19–23: structures are priced through
+`fullResaleValueCents` / recorded resale. `lat.md/invariants.md` L23: the
+crop/animal-care pass validates the inline block.
+
+## Trace
+
+- **Tool surface:** `establish_perennial_block` (order 146.6, domain
+  `field_work`, phase `M/A/E`), handler `invoke` at
+  `src/farmbench/tools/registry/perennial-blocks.ts` L205–240.
+- **Availability predicate:** no `available`/`prerequisite`;
+  `availableToolsForState` (`tools/registry.ts` L1092) admits it in
+  morning/afternoon/evening; `isAgentAdmitted` true.
+- **Exact schema:** closed object (`additionalProperties: false`) with
+  `fieldId`/`field_id`, `cropId`/`crop`/`crop_id`,
+  `trainingSystem`/`training_system`, `dry_run`; `allOf` requires one of each
+  alias group. The handler first rejects unknown crop/training with
+  `UNKNOWN_PRODUCT` (L212–226).
+- **Handler → engine:** handler calls `establishBlock(state, fieldId, cropId,
+  trainingSystem, state.clock)` (`engine/perennial-blocks.ts` L397–509).
+- **Engine checks / mutation:**
+  - `UNKNOWN_FIELD` if missing; `UNKNOWN_PRODUCT` if profile/system invalid.
+  - `PRECONDITION_FAILED` if a block exists, or if
+    `lastPerennialHarvestYearIndex` / `lastPerennialRemovalYearIndex` equals the
+    current year (L407–415).
+  - `FIELD_OCCUPIED` if fish pond, `cropStand`, `enterpriseUse` or `energyUse`
+    is present (L416–430).
+  - `INSUFFICIENT_FUNDS` if `state.finance.cashCents <
+    perennialBlockValueCents(field, cropId, trainingSystem)` (L431–434).
+  - Sets `perennialBlock` with `cropId`, `trainingSystem`,
+    `establishedYearIndex: clock.yearIndex`, `establishedDay: clock.day`,
+    `cropLoadPct: profile.targetCropLoadPct` (75 for strawberry),
+    `yieldHistory: []` (L444–463); optional `diseasePressurePct` from a
+    replant successor.
+  - Posts one ledger entry: `equipment` debit / `cash` credit of `costCents`
+    (L467–479), then sets `finance.cashCents` from the ledger.
+  - Appends a structure `{ id: PERENNIAL-<fieldId>, condition: 100,
+    resaleValueCents: perennialBlockValueCents(...) }` (`blockStructureId` L273;
+    cost helper L278–292).
+- **Rollback on failure:** every failure branch returns `{ ok: false, code }`
+  without touching state; the handler returns `{ state, code }` (the original
+  state) for `result.ok === false` (registry L231–239).
+- **Owner hours:** `perennialCapacityGate` / `chargePerennialHours` charge 4
+  owner hours on success when `extendedSystems.wellbeing` exists (registry
+  L33–113); the handler discloses the gate state.
+- **Persisted state and invariants:** `PerennialBlockState` in
+  `state/field-state.ts` L302–313; module augmentation adds
+  `lastPruneSeasonStartYear`, `diseasePressurePct`, `frostInjuryPct`; checked in
+  `invariants-extra.ts#assertCropAnimalCareState` L582–598.
+- **Observation / alert:** `perennialBlockView` (L1523) exposes `ageYears`,
+  `netBookValueCents`, `structureValueCents`, `yearsToBearing`,
+  `bearsWithinHorizon`; `buildObservation` attaches it via
+  `fieldDecisionProjection` (`observe.ts` L6153); `perennialPaybackAlerts`
+  (`observe-alerts.ts` L1343) reports horizon/payback.
+- **Ledger / NAV settlement:** `equipment` −cost, `cash` +cost (balanced, no
+  P&L); the new structure adds `resaleValueCents` to `computeNav`'s
+  `structures` bucket (`scoring.ts` L884–889) undepreciated.
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Claim | Source | Evidence |
 |---|---|---|
-| Exposed | ✓ | One registration, correct phase/domain, provider-visible, closed schema admits all aliases. |
-| Reachable | ✓ | No hidden predicate; only cash, free field and owner-hour capacity are required, all state-derived. |
-| Executed | ✓ | `establishBlock` invoked with `state.clock`; dispatcher validates and commits only success states. |
-| Effective | ✓ | Block + structure + ledger + cash all mutate together; cost factor changes cash and resale basis. |
-| Observable / recoverable | ✓ | Specific codes (`FIELD_OCCUPIED`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`, `OWNER_HOURS_EXCEEDED`); no mutation on rejection. |
-| Settled / durable | ✓ | Ledger balanced once; cash recomputed from ledger; block/structure survive tick and year boundary (invariants). |
-| Repeatable / economical | ✓ | Second establishment returns `PRECONDITION_FAILED`; same-year re-establish after harvest/removal blocked by field-level markers (415–423). Economics provisional (stage 12). |
+| Tool registered once, phase M/A/E | registry L144, registry.ts L160 | source-verified |
+| Closed schema with crop/training aliases | registry L160–226 | source-verified |
+| Unknown crop/training refused `UNKNOWN_PRODUCT` | registry L212–226 | source-verified |
+| Occupied field refused `FIELD_OCCUPIED` | `establishBlock` L416–430 | source-verified |
+| Insufficient cash refused before mutation | L431–434 | source-verified |
+| Block fields set to published values | L444–463 | source-verified |
+| `equipment`/`cash` ledger posts once | L467–479 | source-verified |
+| Structure `PERENNIAL-<fieldId>` at 100, resale = cost | L480–492; L273; L278–292 | source-verified |
+| Failure returns original state (rollback) | handler L231–239 | source-verified |
+| Structure enters NAV | `scoring.ts` L884–889, L1141 | source-verified |
 
-**Failure/rollback note.** Rejection paths return the original `state` (or no state) from the handler; the dispatcher commits only successful envelopes (`dispatcher.ts#invokeToolCore`), so a failed establishment mints no structure, ledger entry or lot.
+## Gate checklist
+
+- Exposed: PASS.
+- Reachable: PASS in code; **economically gated** on the canonical opening
+  (40 acres × 600,000 = 24,000,000¢; 15,000,000¢ liquidity) — see
+  [findings-and-fixes.md](findings-and-fixes.md) F-09.
+- Executed: PASS — synchronous state mutation, single ledger posting.
+- Effective: PASS — persisted block + structure; no caller-forged values.
+- Observable: PASS — status/view reporting.
+- Settled/durable: PASS — NAV structure survives; ledger balanced.
+
+## Outcome
+
+**Functional** (economically gated). Finding F-09 (economic reachability on the
+canonical opening). Evidence class: `source-verified`. Runtime: not re-probed.
+

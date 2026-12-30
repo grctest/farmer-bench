@@ -1,42 +1,85 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable** for economics/repeatability from source alone; technical support is **source-verified**. No runtime probe was performed.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed year for `rabbit` through control cost against damage avoided
+on the host crop, repeat a second season to prove seasonal pressure and controls
+persist, and report technical support and economics separately.
 
-| Gate | Claim | Exact symbol / source | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | Ledger authority + NAV consumers | `ledger.ts#postLedgerEntry`, `accountBalanceCents`; `scoring.ts#computeNav` (1032), `#defaultPricers` (303–310) | source-verified | pass |
-| Reachable | Control cost reaches cash via balanced posting | `installWildlifeControl:715–746`; scout 94–115 | source-verified | pass |
-| Executed | Damage reaches lot value through `fieldPestQuality` → quality → harvest | `agronomy.ts:1742,2033` → `phenology.ts:781–827` → `crop-valuation.ts:55` | source-verified (path) | pass |
-| Settled | Invariants run every tick, including year boundary | `tick.ts#runTick:109–118` → `assertStateInvariants`; wildlife bounds `invariants-extra.ts:566–595` | source-verified | pass |
-| Settled | Dual-basis NAV (holding + forced liquidation) | `scoring.ts:1305–1313`, `computeNav`/`forcedLiquidationNav` | source-verified | pass |
-| Repeatable | Control/observation records persist with absolute year-day; pressure stream keyed by yearIndex | `WildlifeControlRecord.installedYearIndex/YearIndex+day` (field-state.ts 341–354); `controlEfficacy:278–283`; `rngPhaseCoordinate(yearIndex,...)` (rng.ts 110–123) | source-verified (state shape) | partial |
-| Effective | **Cost-vs-avoided-damage reconciliation for a fixed seed** | no paired treated/untreated lot-quality evidence in current source | not measured | **unproven — RAB-08** |
-| Repeatable | **Second-season 365-day run reaching terminal state** | no runtime probe; no committed rabbit-seed artifact in this folder | not re-probed | **unproven — RAB-08** |
+## Recorded run context
 
-## Source-derived reconciliation (arithmetic only; not a runtime result)
+| Item | Value |
+|---|---|
+| Seed | `rabbit-audit-2026` (recorded, not executed) |
+| Ruleset | standard (`strictDamageGate` false) |
+| Opening scenario | default `buildStartingState` (1 lease, day 1 = March 1) |
+| Horizon | 365 days (1,460 ticks) |
+| Runtime probe | not performed |
 
-- One 40-acre alfalfa field, `repellent`, day 1: cost `40 × 900 = 36,000¢`. Avoided damage per day at rabbit pressure `p` during an active control ≈ `100,000 × 40 × p × 0.035 × efficacy` cents (per-acre basis in `wildlifeTreatmentDecision`, then scaled by acres). At `p = 1`, efficacy 0.38: ≈ `53,200¢/day` avoided in the *per-day* path; the guard instead reports `preventableLossCents = 40 × 6,840 = 273,600¢` using the 0.18 cap (RAB-01). These are **formula evaluations**, not observed outcomes; the seeded `p` for seed `'farmbench'` is **not re-probed**.
-- A single `repellent` install covers ~42 decaying days, not the 90-day window; spanning the season needs ~3 installs (`3 × 36,000 = 108,000¢` on 40 ac), which the 4-control cap permits because expired records stop counting. Whether that spend is repaid by avoided lot loss is **not established**.
-- Across a year boundary: `controlEfficacy` uses `(clock.yearIndex − installedYearIndex)×365 + day − installedDay`, so an earlier control's efficacy is correctly 0 in season 2; `wildlifePressure`'s phase coordinate includes `yearIndex`, so the draw is season-specific. Observations older than 30 days are stale. Nothing in source automatically migrates a season-1 control/observation into season-2 effectiveness — the agent must re-scout and re-install. This is a state-shape guarantee, not a probed repeatability result.
+## Source-level reconciliation
 
-## Complete trace
+For a host crop inside the rabbit window, per day:
 
-- **Public tool/action + schema:** no new tool; settlement is reached through the scout/install tools and the normal sale path.
-- **Registration/availability:** unchanged; no sales tool is wildlife-specific, so every sale outlet uses the common engine quote gates (`crops.md#Engine-authoritative settlement`, `markets.ts#spotQuoteForLot`), satisfying "every sale outlet enforces the same gates".
-- **Handler:** scout/install commit replacement state only; dispatcher commits after validation/idempotency (`tools.md#Dispatcher sessions`).
-- **Engine mutation:** ledger/NAV as above; quality effects are persisted at Night by `phenology.ts#advanceStand`.
-- **Scheduler/Night caller:** `runTick` runs the agronomy system every tick; finance Night composer (`finance-night.md#Night finance internals`) is the ledger-order authority, but wildlife has no dedicated Night system — cost is posted synchronously by the install/scout handler.
-- **Persisted state + invariants:** `field.wildlife` controls/observations, `cropStand.cumulativeQuality`, `qualityHistory`, `biologicalYieldPerAcre`; `assertStateInvariants` each tick; `scoring.ts#computeNav` for terminal basis.
-- **Observation/alert:** advisory observation slice (`observe-alerts.ts:3931–3969`) and alerts (`observe-views.ts:5041–5045`), both `settlementInput:false`.
-- **Ledger/NAV settlement:** `crop_protection`/`cash` balanced posting; `computeNav` reads cash; damage reduces lot value through the single harvest/quote chain.
-- **Exact source symbols:** `postLedgerEntry`, `accountBalanceCents`, `computeNav`, `forcedLiquidationNav`, `runTick`, `assertStateInvariants`, `wildlifeFieldFactor`, `fieldPestQuality`, `dailyQualityProduct`, `crop-completion-harvest.ts` harvest settlement.
+```
+rabbitDamage(day) = pressure(day) * 0.035 * remaining(day)
+qualityFactor(day) = 1 - min(0.18, sum_species damage(day))
+```
 
-## Findings
+- The quality factor feeds `cumulativeQuality` through
+  `phenology.ts#advanceCropDay` → `dailyQualityProduct` → `seasonQualityIndex`, and
+  harvest settles `biologicalYield(stand.yieldPotentialPerAcre,
+  stand.cumulativeQuality)` (`crop-zones.ts` line 1290, `yield.ts` line 33).
+- Control cost is booked once at install: `crop_protection` debit / `cash` credit
+  (`installWildlifeControl` lines 825–840). There is no separate damage loss ledger
+  entry; the economic effect is only via yield.
+- At the published threshold of 0.132, the actual avoided damage per acre from one
+  `repellent` over its 30-day life is
+  `0.132 * 0.035 * (sum_{d=0}^{29} (0.38 - 0.009d)) = 0.132 * 0.035 * 7.485 ≈ 0.0346`
+  of crop value, i.e. ≈ 3,460¢/ac against the 900¢/ac cost (real break-even pressure
+  ≈ 0.034). The published `preventableLossCentsPerAcre`/`netBenefitCentsPerAcre` at
+  the same pressure are 6,840¢/ac and 5,940¢/ac, roughly 2× the avoided loss because
+  they price the 0.18 cap across the full 90-day window rather than the control's
+  30-day life against the per-day path. This is RAB-03.
+- The only rabbit control lasts 30 of the 90 vulnerable days and decays to 11% (~RAB-04),
+  so seasonal cover is partial and re-purchase is required.
 
-- **RAB-08 (High, evidence gap)** — no source proof of rabbit-specific cost-vs-avoided-damage profitability, and no deterministic second-season terminal-state proof. This is not a claim that the loop fails; it is a refusal to claim success without a probe.
+## Invariants
 
-## Resolved since prior audit
+| Invariant | Source | Check |
+|---|---|---|
+| At most 4 active controls per field | `invariants-extra.ts` lines 618–634 | enforced at write and checked each Night |
+| At most 12 observations per field | `invariants-extra.ts` lines 618–625 | enforced at write; stale records pruned |
+| Valid species/control ids and days 1..365 | `invariants-extra.ts` lines 627–646 | enforced |
+| Single-writer ledger, balanced entry | `installWildlifeControl` lines 825–840 | debit == credit; cash recomputed via `accountBalanceCents` |
+| Unique ids | `uniquePrefixedId('WC', …)` / `('WS', …)` | global across fields |
+| Observation values finite 0..1 | `invariants-extra.ts` lines 637–646 | enforced |
 
-The historical stage-8 verdict was already "Not verifiable" for economics, and the prompt forbids a runtime probe; this stage keeps that verdict but now cites the exact settlement/invariant symbols and the source-derived (formula-level, not runtime) reconciliation, so the boundary between "source-proven path" and "unproven outcome" is explicit.
+## Durability and repeatability
+
+- `FieldState.wildlife` is plain persisted state; it survives the tick, phase and year
+  boundary. Harvest keeps the seam because inline field objects spread the previous
+  field and clear only `cropStand`.
+- Once a seam exists, hidden pressure continues to apply to future host plantings
+  (documented contract, `max age 30` only governs alerts/reads). Controls expire by
+  elapsed run days; a second season requires reinstallation.
+- `wildlifePressure` is seeded by `seed`, `yearIndex`, `day`, `field.id` and a stable
+  species index — replaying the same seed reproduces the same year, and a second year
+  uses `yearIndex + 1` (same profile, new phase coordinate).
+- No fixed-seed 365-day run was executed, so terminal-state reachability and the
+  realised P&L are not claimed.
+
+## Technical support vs economics
+
+- **Technical support**: source-supported and internally consistent through
+  exposure/reachability/execution/effectiveness; blocked from "fully functional" by
+  the two High observability leaks (RAB-01/RAB-02) and the Medium threshold mismatch
+  (RAB-03).
+- **Economics**: unproven and currently mispriced. The published threshold and
+  `netBenefitCentsPerAcre` do not match the per-day compounding settlement path, and
+  rabbit has no long-lived control. No claim of profitability is made.
+
+## Gate result
+
+- **Settled and durable** — Pass in source (single ledger entry; state persists).
+- **Repeatable and economical** — Not established. Source repeatability holds; economics
+  not verified and currently inconsistent.

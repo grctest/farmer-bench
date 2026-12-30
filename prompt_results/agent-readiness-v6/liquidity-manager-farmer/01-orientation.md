@@ -1,69 +1,42 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Read the payable wall, holding NAV, debt, cash, rating, borrowing base, covenants and enabling tools, and
-check whether both NAV bases are visible every round.
+## Scope
 
-## Metadata
+`get_upcoming_obligations` (`*`), `get_nav_breakdown` (`*`), `get_financial_report` (`*`), `get_credit_status` (`*`), `get_lender_status` (`*`), and `get_profit_levers` (`*`) — payable wall, dual-basis NAV, debt, cash, rating, borrowing base, covenants, enabling tools, and whether both NAV bases are reachable every round.
 
-| Item | Value |
-| --- | --- |
-| `rulesetId` | `realism_v1` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Seed | None - source-only audit, no run executed |
+> Evidence provenance — audit date 2026-12-29; runtime **not re-probed**. Committed artifact: seed `1`/`2`/`3`, rulesetId `realism_v1` (artifact `ruleset: standard`), opening scenario `farm-year-1y`, horizon 365 days. All claims below are `source-verified` unless marked `committed-artifact`.
 
-## Tools in this stage
+## Stage verdict
 
-| Tool / action | Exported schema (key args) | Registration and availability | Handler | Engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `get_upcoming_obligations` (`get_obligations`) | `horizon_days` (1-365), `dry_run` | `finance.ts` order 26.5, domain `finance`, phase `*`, `readOnly: true`; no `available`/`prerequisite` | `finance.ts` 1131-1192 | `upcomingObligationItems` (`obligations-night.ts` 66-315) is read-only | None written | Feeds `Observation.cashFlow` through the same item list (`observe-views.ts` 5285) | No postings; payables are informational | `src/farmbench/tools/registry/finance.ts#get_upcoming_obligations` | source-verified |
-| `get_nav_breakdown` | `section` (handler only), `cursor`/`offset`/`limit` (25 max) | `observability.ts` order 6.6, domain `observe`, phase `*`, read-only by `get_` prefix | `observability.ts` 1447-1521 | `computeDetailedNav` + `forcedLiquidationBreakdown` (`scoring.ts`) | None | Both basis sections are always present: `holding`, `forced` | Pure NAV fold; no postings | `src/farmbench/tools/registry/observability.ts#getNavBreakdown` | source-verified |
-| `get_financial_report` | handler: `days`, `from_day`/`fromDay`, `to_day`/`toDay`, `category`, `monthly`; exported: `from_day`, `to_day` only | `observe.ts` order 6.5, domain `observe`, phase `*` | `observe.ts` 194-306 (`financialReportTool`) | `buildFinancialReport` (`financial-report.ts` 76-148) | None | Adds `environmentalQuality` readout | Reads postings only | `src/farmbench/tools/registry/observe.ts#financialReportTool` | source-verified |
-| `get_credit_status` (`get_credit`) | `whatIf`, `rating`, `product`, `amountCents`/`amount`, `downPaymentPct`, `newStorage`, `promotionalRateOffered`, filed-document flags (what-if only) | `finance.ts` order 27, domain `finance`, phase `*` | `finance.ts` 1262-1495 | `creditDecision`, `creditProductAvailable`, `creditRateBps`, `borrowingBaseFromState` | None written | Reports decision, availability reason, lag, next due, standing, line position | No postings | `src/farmbench/tools/registry/finance.ts#get_credit_status` | source-verified |
-| `get_lender_status` (`get_lender`) | exported: `cursor`, `limit`, `from_day`, `to_day`, `year_index`, `zone_id`, `dry_run`; handler also has a what-if vocabulary | `finance.ts` order 31, domain `finance`, phase `*` | `finance.ts` 1500-1773 | `covenantInputsFromState`, `covenantResults`, `borrowingBaseFromState`, `operatingLineLimit`, `operatingLineRollover`, `lenderReadoutExtras` | None written | Reports borrowing base, covenants, package, rollover, standing band, pledged collateral, payoff/release ids, enforcement | No postings | `src/farmbench/tools/registry/finance.ts#get_lender_status` | source-verified |
-| `get_profit_levers` | exported: `fromDay`, `toDay`, `yearIndex`, `zone_id`, `limit`, `dry_run`; handler reads `focus` | `profit-levers.ts` order 151.5, domain `finance`, phase `*`, `readOnly: true` | `profit-levers.ts` 28-79 | `visibleValidatedProfitOpportunities`, `fullOpportunityReport` | None | Lists treasury-relevant levers (e.g. `risk_crop_policy` -> `enroll_insurance`) | No postings | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` | source-verified |
+**Fully functional (source-verified).** All six orientation tools are registered exactly once, phase `*`, and read-only (`get_*` ⇒ `isReadOnlyTool`). Every one is admitted by `providerVisibleTools()` and `availableToolsForState()` (no `available`/`prerequisite` predicate on any of them). Both NAV bases are exposed via `get_nav_breakdown`; the per-round `Observation` carries only one mark (LM-08).
 
-Registration is unique for all six names: `TOOL_BY_NAME` in `tools/registry.ts` throws on a duplicate, and a
-name-by-name search finds one entry each. None is a placeholder, and none carries an `available(state)` or
-`prerequisite` gate, so all six are provider-visible in every interactive phase. (Night remains non-interactive:
-`invokeToolCore` refuses mutations there while read-only calls remain callable.)
+## Evidence matrix
 
-## Trace
+| Gate | Tool / symbol | Registration + availability | Handler | Engine read | Observation | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `get_upcoming_obligations` | `finance.ts` order 26.5, phase `*`, `readOnly:true`; one entry | `invoke` in same entry | `upcomingObligationItems` (`obligations-night.ts`), `upcomingNamedDeadlines`, `deadlineObservation`, `coopDefaultExposure` | `Observation.cashFlow` reuses the same `upcomingObligationItems(state, 14)` | source-verified |
+| Exposed | `get_nav_breakdown` | `observability.ts` order 6.6, domain `observe`, phase `*` | `getNavBreakdown.invoke` | `computeDetailedNav`, `forcedLiquidationBreakdown`, `reconcileNavBreakdown`, `withNpcCapacityAdjustmentForState` | Both `holding` and `forced` sections returned each call | source-verified |
+| Exposed | `get_financial_report` | `observe.ts` order 6.5, phase `*`, `financialReportTool` | `financialReportTool` | `buildFinancialReport` (`financial-report.ts`) over `state.ledger` | n/a (explicit read) | source-verified |
+| Exposed | `get_credit_status` | `finance.ts` order 27, phase `*`, `schemaWithExtraArgs` | `invoke` | `creditDecision`, `creditProductAvailable`, `creditRateBps`, `borrowingBaseFromState`, `lenderLineLimitCents`, `operatingLineRateBps`, `lenderStandingTermFactor` | `Observation.finance` / `emergencyLoan` | source-verified |
+| Exposed | `get_lender_status` | `finance.ts` order 31, phase `*`, `schemaWithExtraArgs` (`whatIf`, `filedDocuments`) | `invoke` | `covenantInputsFromState`, `covenantResults`, `lenderPackageStatus`, `borrowingBaseFromState`, `operatingLineLimit`, `operatingLineRollover`, `lenderReadoutExtras`, `resolveCollateralValueCents` | `Observation.alerts` (covenant/line notices) | source-verified |
+| Exposed | `get_profit_levers` | `profit-levers.ts` order 151.5, domain `finance`, phase `*`, `readOnly:true` | `profitLeversToolEntries[].tool.invoke` | `visibleValidatedProfitOpportunities`, `fullOpportunityReport`, `specialtyCropEconomicsBand` | `Observation.opportunities` (bounded slice of same catalog) | source-verified |
+| Reachable | All six | `availableToolsForState` → `toolsForPhase` (`*` matches every phase) → admission; no `available()` gate; read-only so callable even in non-interactive night (`isReadOnlyTool`) | — | — | — | source-verified |
+| Executed | All six | Boundary: `invokeToolCore` → `normalizeToolArgKeys` → `validateToolArgs` (Ajv over `validationInputSchema`); `unsupportedToolArgs` policy | real handlers (no placeholder flag); handler-result codes are registered | — | — | source-verified |
+| Observable | `Observation.cashFlow` | `buildObservation` projects `upcomingObligationItems(_,14)` into `{payableCents, overdueCents, lineHeadroomCents, runwayDays, critical}` | — | `lenderLineLimitCents` + `pledgedCollateralHeadroomCents` | `Observation.finance.navCents` single basis (LM-08) | source-verified |
 
-1. **Exposed.** All six names appear exactly once in `TOOL_REGISTRY`, are admitted by `providerVisibleTools`
-   (`placeholder !== true`, `agentSafe !== false`) and are exported by `exportToolSchemas`. The one
-   schema-vs-handler mismatch in this stage is `get_profit_levers`: its handler reads `focus`
-   (`profit-levers.ts` 30) but `readToolArgKeys` drops it from the exported schema because it is neither an
-   id-like key nor on `READ_ARG_ALLOWLIST` (`registry.ts` 345-389). The committed schema
-   (`docs/reference/tools/finance-15.json`) confirms the exported property set.
-2. **Reachable.** No phase lock, capacity, inventory, certification or enabling tool is needed to read. A fresh
-   opening can call every one in morning 1.
-3. **Executed.** Each handler is a pure projection over state; `get_credit_status` and `get_lender_status`
-   evaluate the same engine helpers the mutation paths use (with what-if branches described in Stage 3 and
-   Stage 5).
-4. **Effective.** `get_nav_breakdown` publishes both bases and a per-bucket reconciliation
-   (`reconcileNavBreakdown`). `get_lender_status` publishes a live covenant evaluation even before any breach
-   marker exists. `get_credit_status` publishes the state-derived rating and line position.
-5. **Observable and recoverable.** The observation carries `finance.cashCents`, `finance.debtCents`,
-   `finance.operatingLineCents`, `finance.navCents`, the 14-day `cashFlow` wall and a high-severity
-   `cash_flow:payable_wall` alert naming `project_cash_flow` (`observe-views.ts` 5304-5321).
-6. **Settled and durable.** Reads never mutate, so there is nothing to settle; `dry_run` on finance-domain reads
-   previews against a clone (`dry-run.ts` 27-57).
-7. **Repeatable and economical.** Reads cost one round per phase, so a full orientation consumes six of ten
-   morning rounds unless batched; `invokeBatch` lets them share one round.
+## Complete trace
 
-## Findings
+1. **Registry exposure.** `financeToolEntries` (finance.ts) contains `get_upcoming_obligations` (26.5), `get_credit_status` (27), `get_lender_status` (31). `observeToolEntries` (observe.ts) contains `get_financial_report` (6.5). `observabilityToolEntries` (observability.ts) contains `get_nav_breakdown` (6.6). `profitLeversToolEntries` (profit-levers.ts) contains `get_profit_levers` (151.5). `TOOL_REGISTRY` asserts name uniqueness at construction; `providerVisibleTools` applies `isAgentAdmitted` (no placeholders here).
+2. **Provider schema.** `exportToolSchemas` emits each tool with a closed schema. `get_upcoming_obligations` has a hand-written closed schema (`horizonDays`/`horizon_days`/`dry_run`); `canonicalizeProviderSchema` keeps the snake_case alias while `normalizeToolArgKeys` maps `horizon_days`→`horizonDays` before dispatch. `get_credit_status` and `get_lender_status` use `schemaWithExtraArgs('…','finance',…)`; `whatIf` comes in through `COMMON_TOOL_ARG_KEYS`. `get_nav_breakdown`, `get_financial_report` and `get_profit_levers` are hand/generated reads with the published paging/filter keys (`cursor`,`limit`,`offset`,`section`; `days`,`from_day`,`to_day`,`category`,`monthly`; `focus`).
+3. **Availability.** `availableToolsForState` returns every `*` tool for the phase; `isToolAvailableInPhase` normalises `M/A/E/N/R` codes. None of the six carries an `available(state)` predicate or `prerequisite`, so orientation is never hidden by farm state.
+4. **Execution + state.** All six are reads: handlers return `{state, code:'OK', data}` with the original `state`; `invokeToolCore` skips `assertStateInvariants` only when the state is reference-identical. Rejection paths are validation errors with `ignoredArgs`/`unsupportedArgs`, never state-mutating.
+5. **Observed truth.** `get_upcoming_obligations` merges `upcomingObligationItems(state, horizon)` (wages, scheduled payables of kinds `contractor_booking|lease_payment|coop_capital_call|crop_share`, recorded obligations, all term loan balances, crop premiums, non-crop renewal premiums, fixed-lease installments, property-tax installments, `mandatoryPaymentFailure`, unpaid co-op call receivables) with `upcomingNamedDeadlines` (fsa, line_due/covenant_check, term loan due, option/futures expiry, contract delivery, contract appeal, certification expiry), plus `planningDeadlines` and `coopDefaultExposure`. Receivables are excluded by construction.
+6. **NAV exposure.** `get_nav_breakdown` always returns `holding` and `forced` `navBasisSection`s, each with `totalCents`, `components`, `memoOnly`, `reconciliation`; plus `basisLabels` via `reconcileNavBreakdown`. `scoreFarmRun` always returns `openingBases` and `terminalBases` with both `holding` and `forced`. The per-round `Observation.finance.navCents` is a single terminal-basis mark (`terminalNavCents(state, isBankrupt(state)?'bankrupt':'completed')`) — see LM-08.
+7. **Covenants/borrowing base.** `get_lender_status` reports `covenantInputs` (state-derived: current assets/liabilities from ledger accounts, total debt = `debtCents` + term loans + `accrued_interest`, `capexCents` = max(funds marker, ledger debits to equipment/structures/land this crop year), `insuranceMaintained` via `cropPolicyActiveFor` with no cropId, `no_new_debt`/`no_collateral_sale_without_consent` via covenant markers), the seven `covenantResults`, `package`/`filedDocuments`, `lineLimit`, `rollover`, `standingBand`, `pledgedCollateral`, `enforcementActive`, `nextCovenantCheckDay` = 306, `nextDue` from `upcomingObligationItems(state,30)`.
 
-**LM-15 (Low) - read surfaces drop handler arguments.** `get_profit_levers` drops `focus`; `get_nav_breakdown`
-drops `section`; `get_financial_report` drops `days`/`category`/`monthly` (see Stage 2). Each is a
-declared-but-unexpressible capability. Fix: add each key to `READ_ARG_ALLOWLIST` in `tools/registry.ts` (or mark
-the tool with an explicit per-tool read allowlist) and pin it in `tests/unit/tool-schema-parity.test.ts`.
+## Findings surfaced
 
-**LM-05 lead (see Stage 5)** - `get_lender_status`'s what-if vocabulary is in the handler but not in the exported
-schema.
+- **LM-08** — observation exposes only one NAV basis per round (both require `get_nav_breakdown`; tool is `*` so still reachable).
+- **LM-04 (V34-02)** — `get_lender_status` what-if readout is nested (`recorded`/`hypothetical`) while `get_credit_status` is flat + `hypothetical`; see `findings-and-fixes.md`.
+- **V34-01 closed (re-verified)** — `get_credit_status` only applies caller `rating`/`product`/`amountCents`/document flags when `whatIf === true`; otherwise it echoes them in `ignoredArgs` and reports the state-derived values (finance.ts `get_credit_status` `invoke`).
 
-**LM-17 lead (see Stage 6)** - `get_upcoming_obligations` does not include insurance deadlines, and its
-line/covenant deadlines are gated on having a term loan.
-
-No orientation-stage blocker: the persona can see cash, debt, line, both NAV bases, the wall, rating, borrowing
-base and covenants within one round.

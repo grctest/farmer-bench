@@ -1,97 +1,37 @@
-# Stage 3 — Fill engine (`settleLimitOrdersNight`)
+# Fill engine
 
-Question: does `settleLimitOrdersNight` fill a resting limit order against the
-daily close with real cash?
+## Scope
 
-Design references: [[events-markets#Markets and prices]],
-[[events-markets#Market report rhythm]] (resting orders key notices by order
-id), [[finance#Ledger]].
+Does `settleLimitOrdersNight` fill a resting limit order against the daily close with real cash?
 
-## Live-caller chain
+## Evidence
 
-`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` → `markets` system
-(`src/farmbench/engine/systems.ts#createStandardSystems`) →
-`src/farmbench/engine/market-system.ts#createMarketSystem` → Night branch
-(lines 549–556) → `settleLimitOrdersNight` (line 556, defined at 1681). This
-is the only production caller; the tool `place_limit_order` only writes the
-scheduled item.
+- `source-verified`: `src/farmbench/engine/market-system.ts#createMarketSystem` calls `settleLimitOrdersNight(next, clock, grainHandling)` only inside its `clock.phase === 'night'` block. `settleLimitOrdersNight` is the only live caller chain for the `limit_order` scheduled rows; there is no intraday fill path.
+- `source-verified`: the fill derives `quoteCents` from `spotQuoteForLot(next, lot.id, COUNTERPARTY.elevator)`, caps quantity at the unreserved quantity and the order's own quantity, and delegates to `sellSpotLot(..., 'cash', false, true)`. The last flag marks the price as state-derived; the caller's `amountCents` is only a crossing threshold (`quoteCents >= limitCents`).
+- `source-verified`: `limitOrderFillHandling` applies the same bushel-only, grade-hold/quarantine, shelf-life, byproduct, lien, specialty identity and finished-good gates as daytime outlets; a named lot cannot be substituted and an unnamed order must name a product; replayed Night settlement keys notices by order ID so a second tick cannot double-fill.
+- `runtime-probed` (`--seed 1`, corn lot at 460c): a resting 1c limit order for 1,000 bu filled at the Night close at 460c, producing notice `NOTICE-LIMIT-FILLED-SCHED-0-1-0001` with "filled 1000 corn paid at the authoritative spot quote 460c (limit 1c)" and removing the lot.
+- `source-verified` against `lat.md/events-markets.md#Markets and risks` ("limit fills ... are night-only work") and `lat.md/marketing-channels.md#Resting limit orders` ("evaluated once at the Night close, never an intraday fill").
 
 ## What works
 
-- The fill is evaluated at the Night close, after the evening market step
-  (`stepMarketPrices` is evening-only and idempotent via `lastClose`,
-  `src/farmbench/engine/markets.ts`, lines 568–642), so there is no intraday
-  path and no price drift between quote and settlement within the pass.
-- The executed price is the engine quote, not the caller's limit:
-  `quoteCents = spotQuoteForLot(next, lot.id, COUNTERPARTY.elevator).priceCentsPerUnit`
-  (`market-system.ts`, lines 1734–1738), and `sellSpotLot` is called with
-  `priceIsStateDerived = true` (lines 1785–1800). The limit is only the
-  crossing threshold. This matches
-  [[events-markets#Markets and prices]]: "All paths are derived from persisted
-  market state and catalog profiles rather than caller input".
-- Settlement is real: `sellSpotLot` (`src/farmbench/engine/markets.ts`,
-  lines 932–1138) consumes inventory, posts `cash` debit / `crop_sales`
-  credit (and a `storage` debit for drying fees) through
-  `postLedgerEntry`, and the fill then calls
-  `recordBuyerSale(next, 'elevator', sold.revenueCents)` (line 1811), so
-  buyer standing moves too.
-- Gated lots are refused with a specific code and enabling tool before any
-  cash moves: ornamental, grade hold/quarantine/unsound, graded-lot expiry or
-  withdrawal, byproduct, lien, blacklisted buyer, specialty identity,
-  finished-good and severe moisture (`limitOrderFillHandling`,
-  `market-system.ts`, lines 1495–1673). Notices are keyed by order id
-  (`NOTICE-LIMIT-REJECTED/FILLED/EXPIRED-<id>`) and bounded by
-  `src/farmbench/engine/market-rhythm.ts#appendBoundedMarketNotices`.
+- The fill engine is live, wired at Night, and settles against the engine quote rather than the caller threshold.
+- Quantity caps, partial-fill remainder handling, expiry, lien/quality gates and per-order notices are implemented.
+- The fill produces real inventory consumption and real ledger cash (see [07-settlement.md](07-settlement.md)).
 
-## Probe evidence (fixed seed 1, direct Night pass)
+## What is broken or missing
 
-P2:
+- `lat.md` and the prompt mention limit and stop orders, but only limit orders exist. There is no stop-order tool, trigger field, or fill branch.
+- The scripted `limit_order_fill` scenario does not currently exercise this path (see [02-order-placement.md](02-order-placement.md)); a future regression could silently remove the only fill test while the engine suite stays green.
+- The engine only provides a close-time fill; an agent expecting intraday execution from the name "limit order" will see nothing until Night. The documentation says this clearly, but the observation badge (`crossing: true`) can make it look executable immediately.
 
-```
-placed: OK id= SCHED-1 | cash unchanged: true | resting: 1
-fill notice: Limit order SCHED-1 filled 100 corn at the authoritative spot quote 400c (limit 1c)
-cash delta: 40000
-lot remaining: 900
-resting after: 0
-```
+## Fix
 
-The fill posted exactly `100 bu × 400c` and removed the order. Note the quote
-is 400c, not the 460c market base: `settledLotPriceCents` takes the lower of
-the lot's booked value (400,000c/1,000 bu) and the market-grade quote
-(`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, cited in
-[[enterprise-economics#Chains and sale paths]]).
+- Keep the Night-only contract; add an explicit `fillsAt: 'night_close'` field beside `crossing` in `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`'s `parkedOrders` rows so the badge cannot be misread as an immediate fill.
+- Repair the scripted scenario and add a regression test that asserts one fill produces a cash ledger posting and a `NOTICE-LIMIT-FILLED-*` notice.
+- If stop orders remain in scope, add `place_stop_order` with the same scheduled row and a stop-trigger branch in `settleLimitOrdersNight`; otherwise remove "stop" from the sales prompt.
 
-## What is broken or missing for an AI agent
+## Status
 
-1. **Partial fills discard the remainder (Medium, F08).** `fillQuantity` is
-   `min(unreserved lot quantity, item.quantity ?? lot.quantity)`
-   (`market-system.ts`, lines 1743–1753), but a successful fill always deletes
-   the whole order (lines 1824–1829). A 500 bu order against 200 bu available
-   sells 200 bu and silently drops the other 300 bu of intent.
-2. **First-lot fallback (Medium, F07).** When the order names no product and no
-   lot, `lot = saleable[0]` (line 1730) — the first bushel lot in inventory
-   order, not necessarily the one the agent meant.
-3. **Order ids can collide (High, F01).** Two live orders sharing an id make
-   the Night invariants throw; they also make the `NOTICE-…-<id>` keys
-   collide, so `appendBoundedMarketNotices` keeps only the first notice
-   (dedupe by id, `market-rhythm.ts`, lines 108–130).
-4. **The observation can mislead the crossing decision (Medium, F04).** See
-   stage 1; the engine quote an agent sees before the close is not the quote
-   the fill uses.
-5. **Notice cap can drop lifecycle evidence (Low, F16).**
-   `MARKET_NOTICE_DAILY_LIMIT` is 24 (`market-rhythm.ts`, line 89); past that,
-   fill/reject/expiry notices for the day are silently dropped.
-6. **No stop orders** (Medium, F09): the only order kind is `limit_order`
-   (`market-system.ts`, line 1686; `observe-views.ts`, line 1469).
-
-## How to fix
-
-- In `settleLimitOrdersNight`, on a fill compute
-  `remaining = (item.quantity ?? fillQuantity) - fillQuantity`; when
-  `remaining > 0`, rewrite the order with the reduced quantity instead of
-  deleting it.
-- Require `productId` or `inventoryLotId` at placement (stage 2), removing the
-  `saleable[0]` branch.
-- Harden id allocation (stage 2, F01).
-- If stops are intended, add a `stop_order` kind settled from the same close
-  with an explicit trigger direction.
+- Evidence class: `runtime-probed` + `source-verified`
+- Runtime probe: seed 1 limit order filled at 460c at Night close
+- Outcome: **live and functional for limit orders; stop surface absent**

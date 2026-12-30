@@ -1,103 +1,27 @@
-# Findings and fixes - contractor-only capacity-guard farmer
+# Findings and fixes
 
-Ranked by severity. Prior-report leads are treated as leads only; resolved ones
-are noted once and not re-reported.
+Ranked by severity. Re-derived on 2026-12-28 from the current tree and a
+seed-1 zero-machine dispatcher probe. Evidence class per finding.
 
-## 1. HIGH - Contractor-only planting is a dead end: booked contractor crew-days cannot dispatch a plant order
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | **Blocker** | A zero-owned-machine farmer cannot plant or drill even with a booked contractor window. `plant_field` accepts the booking id (`contractorBookingForPlanting`, `src/farmbench/tools/registry-work-order-planting.ts:256`) and then `bindRunnableCropWorkOrder` (`src/farmbench/tools/registry-work-order-zones.ts:274`) returns `NO_CAPABLE_EQUIPMENT` because `freeMachines` is empty. There is no execution seam for a booked plant/drill window. | In `bindRunnableCropWorkOrder` accept an owned-machine alternative when `order.effectData?.bookingId` names a live `contractor_booking` of service `plant`/`drill` for this field/date: return `OK` (complete/settle through the existing `contractorBookingFieldEffect`) instead of `NO_CAPABLE_EQUIPMENT`. Add the same branch in `activateOperationWorkOrder` / `machineCapabilityVerdict` so no machine is required. Regression tests: (a) zero-machine farm + booking + `plant_field` → usable order; (b) booking missing/expired → refusal. |
+| F-02 | **High** | Published quote ≠ charged rate for every non-tiling contractor service. `get_contractor_market` / `get_contractor_rate` price from `contractorAdjustedRemainingPct(...)` (reputation + NPC arena + farm bookings), but `bookContractor` (`src/farmbench/engine/contractor-capacity.ts:382`) prices from `quote.remainingCapacityPct` (seeded pool only). Seed-1 week 0: till 3930 vs 2590 ¢/ac, plant 4920 vs 3270, baling 2030 vs 1400, combine 5070 vs 3500. | In `bookContractor`, price from the adjusted remaining capacity instead of `quote.remainingCapacityPct`: `contractorQuotedRateCents(quote.baseRateCents, remainingCapacityPct)` (already computed). Mirror the same in the `hire_contractor` future-booking branch (`hire-contractor.ts` `quotedRatePerAcre`). Add a test that `get_contractor_rate`'s `quotedRatePerAcre` equals `hire_contractor`'s `ratePerAcre` for the same state/week. |
+| F-03 | **High** | `get_contractor_rate` is unreachable through the dispatcher: the generated read-tool schema drops `service`, `operation` and `weekIndex` (`src/farmbench/tools/registry.ts#readToolArgKeys` + `src/farmbench/tools/input-schema-fallbacks.json` entry for `get_contractor_rate` only carries legacy `baseCents`/`remainingCapacityPct`). Calling it with its documented args returns `VALIDATION_ERROR`; no args returns `UNKNOWN_SERVICE`. | Add `service`, `operation` and `weekIndex` to the recorded handler surface for `get_contractor_rate` and add them to the read-tool allowlist path (or give the tool an explicit input schema). Regenerate `input-schema-fallbacks.json`. Regression test: dispatcher call returns `OK` with `quotedRatePerAcre`. |
+| F-04 | **High** | `get_action_capacity` reports a phantom machine slot when the fleet is empty: `capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:350`) falls back to `base.machines = 1` whenever `state.machinery.machines.length === 0`. Observed: `machines: 1`, `schedulableMachines: 1` for a zero-machine farm. | Change the machine fallback to `0` when a real `state` is supplied (only use `base.machines` for callers with no state, e.g. separate `capacityResourcesForState` from the no-state default) — e.g. `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : 0`. Add a zero-fleet test asserting `machines === 0`. |
+| F-05 | **Medium** | The capacity seam never models contractor capacity: `schedulableCrewSlots` (`capacity.ts:779`) has zero callers, `get_action_capacity` has no contractor fields, and `runScheduler` only mentions contractors in the `CAPACITY_SHORTFALL` notice. The prompt's expectation that capacity "reflect contractor slots" is not implemented. | Either (a) remove the claim from the design docs and contract the prompt expectation, or (b) expose `contractorAvailableCrewDays` for the current week in `get_action_capacity` (`contractor: { availableCrewDays, remainingCapacityPct }`) and use it in the `CAPACITY_SHORTFALL` notice. Document the chosen semantics. |
+| F-06 | **Medium** | Contractor bookings can't carry written crop/seed terms through the dispatcher: `hire_contractor`'s published schema rejects `cropId`, `seedUnits`, `seedUnit` (`VALIDATION_ERROR: must NOT have additional properties`), even though the handler reads them (`CONTRACTOR_BOOKING_HANDLER_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts:1570`). Booking terms therefore can't be checked against `plant_field` (`BOOKING_TERM_MISMATCH` path unreachable). | Add `cropId`, `crop_id`, `seedUnits`, `seedUnit`, `seed_unit` to the recorded handler surface for `hire_contractor` (and regenerate the fallback JSON); or add an explicit `hire_contractor` schema. Regression test: booking with written terms, then `plant_field` with a different crop → `BOOKING_TERM_MISMATCH`. |
+| F-07 | **Medium** | Dead-end operations with no contractor service even when capacity exists: fertilise (no contractor service), irrigate (pivot), lime (spreader), hauling/trucking (recorded-only; `haul_load` needs a truck), baling (recorded-only; `manage_forage` needs a baler). All crop orders funnel into `bindRunnableCropWorkOrder` → `NO_CAPABLE_EQUIPMENT`. | Either add contractor services (`fertilise`, `lime`, `irrigate`, `bale`) to `CONTRACTOR_SERVICE_FOR_OPERATION`/`BASE_POOL_CREW_DAYS` with `contractorBookingFieldEffect` handlers, or document that these are owned-equipment-only and refuse the prompt lens. |
+| F-08 | **Low** | A failed `plant_field` binding leaves a `proposed` work order stamped with the contractor `bookingId`; retrying the booking returns `BOOKING_ALREADY_USED` until the stale proposal is cancelled. | In the failed-binding path (`bindRunnableCropWorkOrder` returns `NO_CAPABLE_EQUIPMENT`), do not persist the `proposed` order (roll back) or clear `effectData.bookingId`. Regression test: failed bind then retry with fleet → succeeds. |
+| F-09 | **Low** | `plant_field`'s schema rejects `seedUnit` (`must NOT have additional properties`) while the handler accepts it; also `seed_unit` is accepted by the handler but not the fallback record. | Add `seedUnit`/`seed_unit` to the plant_field handler-arg surface (`CONTRACTOR_BOOKING_HANDLER_ARG_KEYS.plant_field`) and regenerate. |
+| F-10 | **Low** | `contractorHireCents` (`src/farmbench/engine/equipment-acquisition.ts:167`) is an exported-but-unused legacy helper; `hire_contractor` computes `Math.round(ratePerAcre * acres)` directly. | Delete the helper or wire `hire_contractor` to it so there is one cost authority. |
 
-- Evidence class: source-verified; runtime partially probed.
-- `src/farmbench/tools/registry-work-order-planting.ts:2157` creates a normal
-  operation work order; `contractorBookingId` is only stored as
-  `effectData.bookingId` (`:2110-2143`). The scheduler never reads
-  `bookingId` (only type declarations at
-  `src/farmbench/engine/scheduler/work-orders.ts:202,246`), and
-  `src/farmbench/tools/registry/field-work.ts:296` states "Hiring crew does not
-  remove the operator requirement."
-- Runtime: a plant hire booked fine (4 crew days, 3,270c/acre, 130,800c
-  locked), but `plant_field` with the booking id was refused by the booking
-  window and then a cold seedbed; on a zero-machine farm the order would still
-  queue for a machine/operator.
-- Why it matters: the prompt's contractor-only premise fails for the most
-  important operation - an agent with no machinery cannot plant a crop even
-  when contractor capacity is available.
-- Fix: either give the scheduler a contractor capacity source (see finding 2)
-  and honour `effectData.bookingId` by binding a virtual contractor machine/
-  operator for that window, or have the booked plant path settle the field
-  effect directly in `plant_field` once the booking window is open (like the
-  immediate till/harvest handlers), refusing if the booking id is unknown or
-  not for `plant`/`drill`.
-- Positive regression: zero-machine session, book plant for day N, advance to
-  N, `plant_field` with the booking id creates a stand and consumes the
-  booking.
-- Negative regression: an unknown or already-used booking id still refuses.
+## Verification notes
 
-## 2. MEDIUM - Contractor crew-days are not scheduler capacity, so `get_action_capacity` never shows them
+- F-01, F-02, F-03, F-04, F-05, F-06 are confirmed with the seed-1 runtime
+  probe; the exact outputs are in [verification.md](verification.md).
+- F-07's plant dead end is runtime-probed; the fertilise/irrigate/lime/bale/haul
+  legs are `source-verified` through the shared binding path and the service map.
+- Each fix needs a positive and a negative regression scenario in the existing
+  test suite (e.g. `tests/unit/entity-readiness/contractors-custom-*.test.ts`).
 
-- Evidence class: source-verified + runtime-probed.
-- `src/farmbench/engine/scheduler/capacity.ts:343` `capacityResourcesForState`
-  derives crew/machines/trucks from hands and the owned fleet; the file has no
-  contractor reference. `get_action_capacity` was byte-identical before and
-  after a 4-crew-day booking.
-- Why it matters: `lat.md/machinery-labor.md:87` points at
-  `scheduler#Capacity` for how contractor crew-days are consumed, but they are
-  not; the alternate path exists only as in-handler effects.
-- Fix: extend `CapacityResources` (or a sibling readout) with
-  `contractorCrewDays` from `contractorAvailableCrewDays` for the current week
-  and publish it in `get_action_capacity`; either wire it into
-  `schedulableCrewSlots` for contractor-bound orders or amend the doc to say
-  contractor work is an immediate handler path.
-- Positive regression: a booked contractor window raises the published
-  contractor slot readout without raising owned machine slots.
-- Negative regression: owned-fleet capacity is unchanged by a booking.
-
-## 3. MEDIUM - `get_contractor_rate` is unusable through the validated dispatcher
-
-- Evidence class: runtime-probed.
-- `src/farmbench/tools/registry/markets.ts:297` registers it and the handler
-  reads `service`/`operation` (`:305-306`), but its generated schema
-  (`src/farmbench/tools/input-schema-fallbacks.ts`) has no `service` key, so a
-  play call with `service` returned `VALIDATION_ERROR: must NOT have additional
-  properties`. Only `get_shared_market` declares `service` (`:279`).
-- Why it matters: an advertised read tool cannot be invoked with the argument
-  it documents; agents fall back to `get_contractor_market` or hire responses.
-- Fix: add `service` (and `operation`) to the fallback key set for
-  `get_contractor_rate` (e.g. a `CONTRACTOR_BOOKING_HANDLER_ARG_KEYS` entry), or
-  fold the tool into `get_contractor_market`.
-- Positive regression: `get_contractor_rate {service:'combine_harvest'}` returns
-  `OK` with a rate equal to `get_contractor_market`'s week-0 combine quote.
-- Negative regression: an unknown service returns `UNKNOWN_SERVICE`.
-
-## 4. INFO - Booked hire moves no cash until the due day
-
-- Evidence class: source-verified + runtime-probed.
-- `hire_contractor`'s booked branch appends a scheduled item (`amountCents =
-  lockedCostCents`) and moves no cash; `coop-system.ts#settleDueContractorBookings`
-  posts it on the due day, and `settleBookingForfeiture` charges 25% on cancel.
-  The booking is already listed by `get_upcoming_obligations`
-  (`finance/obligations-night.ts:53,126`), so the liability is visible there.
-- Why it matters: the hire response shows `lockedCostCents` and a penalty but
-  not that cash has not moved yet; a reader could mistake it for a paid cost.
-- Fix: add `cashPosted: false` and `settlesOnDay` to the booked response.
-- Positive regression: after the due day, cash moves once by the locked cost.
-- Negative regression: cancelling before the due day charges only the penalty.
-
-## Checks that held
-
-- Quotes are state-derived; below-quote offers are refused and above-quote
-  offers are echoed as ignored.
-- The crew-day pool is per service, seeded and finite; `CONTRACTOR_UNAVAILABLE`
-  names a week verified to absorb the requested crew-days.
-- Standing adjusts the allocated share but is capped by physically free
-  crew-days.
-- Cancellation charges the published 25% once, removes the booking and docks
-  standing 3; a replay is `UNKNOWN_BOOKING`.
-- Immediate till applied the real tillage handler, persisted a completed order
-  with null machine/operator ids, and charged no fuel or wear.
-- Truck slots still come only from the serviceable owned fleet, and one truck
-  cannot bind two live haul orders.
-
-## Resolved prior lead
-
-- Synthetic contractor orders with `machineId/operatorId: 'CONTRACTOR'` are no
-  longer persisted; the completed order uses null ids and the invariant accepts
-  it (runtime-probed).

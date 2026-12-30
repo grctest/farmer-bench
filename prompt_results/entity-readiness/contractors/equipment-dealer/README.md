@@ -1,66 +1,104 @@
-# Equipment dealer advice-and-sales counterparty - entity readiness audit (`equipment_dealer`)
+# The equipment dealer (`equipment_dealer`) — FarmBench individual-entity audit
 
-Seed `farmbench-audit-equipment-dealer-01` · ruleset `realism_v1` (difficulty `standard`, observability `full`) · opening `buildStartingState` (default home-place farm) · horizon 365 days / 1,460 ticks. Source-only audit: no test, check chain, live provider or dispatcher probe was run, so runtime behavior is **not re-probed**.
+Audit of the `equipment_dealer` advice-and-sales counterparty described by
+`prompts/plan-prompt/contractors-22-equipment-dealer.md`: the `equipment_dealer`
+information source, dealer equipment recommendations, purchase quotes, repair
+quotes, lead-time queue, factory options and calibration kit, auction/relist
+fees, and the dealer-financing equipment loan.
 
-## Overall verdict
+- Re-derived from current source on **2026-12-28** (`src/`, `lat.md/`).
+- Fixed probe frame (recorded for reproducibility, **not executed**): seed
+  `contractors-equipment-dealer`, ruleset `standard`, opening scenario
+  `buildStartingState(loadCatalogBundle())` (`home_place_40`, 40-acre starting
+  lease), horizon 365 days / 1,460 ticks.
+- Evidence classes used: **source-verified** (all claims here),
+  **committed-artifact** (the existing entity-readiness test file, not used to
+  establish runtime status), **runtime-probed** (none this pass), **historical**
+  (none used for status).
+- No `bun test`, full check chain or live provider was run. Runtime behaviour is
+  **not re-probed**.
 
-**Partially functional.**
+## Verdict
 
-- **Technical support: Partially functional** - the dealer is one correctly-shaped advice source with a persisted recommendation that `buy_machine` consumes; purchasing, repair, auction, financing and delivery are wired with real postings and guards. The dealer quote is not the settlement authority, the used-machine NAV basis is path-dependent, and several dealer mechanics are partial or inconsistent.
-- **Economic result: Not verifiable** - no run was authorized, and one seed could not establish profitability anyway. Source arithmetic is adverse: a used machine books at ~22% of new immediately after being bought at 52.5%, and dealer financing costs ~0.8-1.0M cents of first-year interest per 7M borrowed over a 1,095-day term. The dealer spread plus interest must be earned back by field use, which this audit cannot price.
+**Partially functional** — the dealer identity, 0.65/0.20 advice terms, 0¢/0-day
+read, persisted recommendation, purchase/repair pricing, 7–42 day lead-time
+queue, used-market immediacy, factory options, calibration stamp, auction/relist
+fees, 800 bps prime + rating-spread 1,095-day financing, ledger/NAV settlement
+and standing neutrality all resolve in source and are wired end to end. Two
+medium defects remain: the dealer quote is advice-driven and is not the actual
+purchase/repair charge authority (EQD-01), and the advice fidelity multiplier is
+passed into the recommendation inverted, while the recommendation ignores farm
+needs (EQD-02). Six low defects cover dead idempotent replay, a phantom tax
+basis after cancellation, D-rated financing advertising, recommendation
+read-back friction, lead-time tier documentation drift and a punitive used-market
+NAV write-down.
 
-No Critical finding: no money mint, state corruption or harness crash was identified in the inspected dealer operations. No money-minting path was found; the dealer's spreads are wide in the farm's disfavour rather than in its favour.
+- **Technical support:** Partially functional. Every dealer-facing tool, schema,
+  availability predicate, handler, engine mutation, Night delivery notice,
+  ledger path, scoring bucket and invariant seam resolves in source. No core-loop
+  blocker, state corruption, harness crash or money mint was found.
+- **Economic result:** Not probed (source-only). Source-derived reconciliation
+  is in [12-profit-and-repeatability.md](12-profit-and-repeatability.md). The
+  1,095-day loan matures outside the 365-day season; a B-rated loan prices at
+  1,200 bps (8.0% prime + 4.0% spread); a used planter at catalog values loses
+  roughly 59% of its price to the day-one NAV appraisal. No single-seed or
+  reference profitability claim is made.
 
-## Findings
+## Findings summary
 
-**Critical 0 · High 1 · Medium 6 · Low 9** - full detail, exact fix and positive/negative regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| EQD-01 | Medium | `equipmentDealerQuote` is a parallel readout, not the purchase/repair/auction charge authority |
-| EQD-02 | High | Machinery NAV basis is path-dependent: new units carry cost, used units carry the appraisal mark (a used purchase loses ~58% immediately) |
-| EQD-03 | Medium | Dealer financing has two caps ($200k via `buy_machine`, $1M via `request_credit`) and all term loans consume the equipment cap |
-| EQD-04 | Medium | Quoted dealer-financing rate differs from the persisted loan rate when lender standing is not neutral |
-| EQD-05 | Medium | Calibration kit is redundant at purchase (capability alone stamps calibration) and charged without stamping through `configure_machine` |
-| EQD-06 | Medium | `cancel_machine_order` reverses the original principal, not the remaining loan balance; after a partial repayment it fails with an invariant rejection |
-| EQD-07 | Medium | Dealer recommendation has no farm-context input and no economic effect on the purchase |
-| EQD-08 | Low | Equipment-topic observation value is grounded on an unrelated catalog machine and labelled non-decision-usable while consumed |
-| EQD-09 | Low | Recommendation quality double-counts the source's accuracy/bias |
-| EQD-10 | Low | Free sources report `coveredBySubscription`/`subscriptionWaiver` with no subscription |
-| EQD-11 | Low | The `buy_machine` idempotency replay branch is unreachable in normal play |
-| EQD-12 | Low | One-unit-per-catalog-model fleet cap is undisclosed |
-| EQD-13 | Low | Failed-sale auction fee posts to `contractor_expense` instead of a marketing/equipment expense |
-| EQD-14 | Low | Undelivered machines are accepted by repair, calibration, sale and auction |
-| EQD-15 | Low | The dealer has no counterparty identity; standing neutrality holds by omission |
-| EQD-16 | Low | `lat.md/tool-catalog.md` describes the opposite auction/relist fee authority from the code |
+| EQD-01 | Medium | `equipmentDealerQuote` is advice-driven, can name a different machine than the purchase it accompanies, and is not the actual purchase/repair charge authority |
+| EQD-02 | Medium | `get_advice` passes a lower-is-better noise multiplier as `fidelity`; better sensors/subscriptions lower the recommendation confidence, and the recommendation ignores farm needs |
+| EQD-03 | Low | Same-day idempotent replay is unreachable because the order key embeds the newly issued machine id; duplicate requests are safely refused as `DUPLICATE_EQUIPMENT` |
+| EQD-04 | Low | `equipmentDealerQuote` advertises dealer financing at a C-rated rate for D-rated farms that `dealerFinancingTerms` refuses with `NO_NEW_CREDIT` |
+| EQD-05 | Low | `cancel_machine_order` (and `sell_machine`) leaves the `tax_basis:<machineId>` marker in `programsState.funds`, inflating recorded purchase basis |
+| EQD-06 | Low | The observation advice projection omits the dealer recommendation and an active `adviceReadId` does not read the stored read back, so the `recommendationId` is only recoverable from the original `get_advice` response |
+| EQD-07 | Low | The "by tier" lead-time summary is not encoded as a tier table; catalog rows carry 0–42 days individually and the fallback table only has 28/28/14/0 |
+| EQD-08 | Low (economic) | A used listing at ~52.5% of new is immediately carried at ~21.75% of new (58% condition × 50% wear × 75% haircut), a ~59% day-one NAV loss; deliberate anti-flip physics but economically punitive |
 
-## Stage documents (section 3 of the prompt)
+## Evidence summary
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-service-discovery.md](01-identity-service-discovery.md) | Pass (source-verified) |
-| 2 | What it actually does versus what it only records | [02-actual-effects-vs-records.md](02-actual-effects-vs-records.md) | Partially functional |
-| 3 | Best time to engage | [03-best-time-to-engage.md](03-best-time-to-engage.md) | Pass (source-verified) |
-| 4 | Worst time to engage and lead-time consequences | [04-worst-time-and-lead-time-consequences.md](04-worst-time-and-lead-time-consequences.md) | Pass (source-verified) |
-| 5 | Booking, lead time and capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Partial |
-| 6 | Pricing and reputation | [06-pricing-and-reputation.md](06-pricing-and-reputation.md) | Partial |
-| 7 | Service quality and gates | [07-service-quality-and-gates.md](07-service-quality-and-gates.md) | Partial |
-| 8 | Cancellation, penalties and failure modes | [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) | Partial |
-| 9 | Interaction with fields, herds, machines and staff | [09-interactions-fields-herds-machines-staff.md](09-interactions-fields-herds-machines-staff.md) | Pass with caveats |
-| 10 | Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Partial |
-| 11 | Standing and reputation | [11-standing-and-reputation.md](11-standing-and-reputation.md) | Standing-neutral, flagged |
-| 12 | Profit and repeatability | [12-profit-and-repeatability.md](12-profit-and-repeatability.md) | Repeatable: source-verified; economical: not verifiable |
-| 13 | Invariants, guard paths and 365-day durability | [13-invariants-guards-durability.md](13-invariants-guards-durability.md) | Source-verified durable; 365-day run not verified |
+| Check | Result |
+|---|---|
+| Source symbol anchors | 15 checked, 0 missing |
+| Additional wired symbols | 64 checked, 0 missing |
+| Cited source files | 38 checked, 0 missing |
+| `lat.md` references | 14 checked, 0 unresolved |
+| Zero-caller symbol anchors | 0 |
+| Runtime probes | 0 |
+| Findings | 2 Medium, 6 Low (one economic) |
 
-Method, fixed parameters, premise corrections and the symbol-resolution table: [verification.md](verification.md).
+## Report contents
 
-## Evidence legend
+- [verification.md](verification.md) — anchor resolution, source/test drift, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions
+- [01-identity-service-discovery.md](01-identity-service-discovery.md) — source entry, conflict and tool discovery
+- [02-actual-effects-vs-records.md](02-actual-effects-vs-records.md) — advice record vs. real recommendation and purchase effect
+- [03-best-time-to-engage.md](03-best-time-to-engage.md) — 0-day/0¢ read, 3-day freshness, lead-time planning
+- [04-worst-time-and-lead-time-consequences.md](04-worst-time-and-lead-time-consequences.md) — late orders, horizon guard, used immediacy
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) — lead-time integer queue, capacity, duplicates and idempotency
+- [06-pricing-and-reputation.md](06-pricing-and-reputation.md) — quote authority, fees, financing, standing
+- [07-service-quality-and-gates.md](07-service-quality-and-gates.md) — accuracy/bias draw, options, calibration and bounds
+- [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) — cancellation, failed auction, rejection codes
+- [09-interactions-fields-herds-machines-staff.md](09-interactions-fields-herds-machines-staff.md) — delivered machines, work-order capacity, conflict visibility
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) — postings, interest accrual, NAV, scoring, durability
+- [11-standing-and-reputation.md](11-standing-and-reputation.md) — standing neutrality and absence of a dealer counterparty key
+- [12-profit-and-repeatability.md](12-profit-and-repeatability.md) — source-derived reconciliation and repeat-cycle logic
+- [13-invariants-guards-durability.md](13-invariants-guards-durability.md) — invariants, guard paths and 365-day durability
 
-- **source-verified** - read from the current source tree.
-- **committed-artifact** - a committed test or reference artifact pins it; read, never run.
-- **runtime-probed** - none in this audit.
-- **historical** - an earlier report; not proof of current status.
+## Method
 
-## What was not done
+- Evidence classes: `source-verified` for every material claim; `committed-artifact`
+  only to note the existing test file; no `runtime-probed` claims were made and
+  no `historical` report was treated as current status.
+- Every cited `src/...ts#symbol` was checked for file presence, exported symbol
+  presence and live callers, and traced from `TOOL_REGISTRY` through
+  `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+  `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, handler, engine
+  mutation, scheduler/Night caller, observation, ledger/scoring and invariants.
+- Every cited `lat.md/...` path and `#Heading` anchor was checked against the
+  current documentation tree.
+- Prior report files in this directory were overwritten by this pass; no
+  `prior/` or `probes/` subdirectory existed.
 
-`bun test`, the check chain, a live model provider and a fixed-seed dispatcher probe were not run. Runtime delivery, auction settlement, interest accrual and the 365-day terminal state are reasoned from source only.

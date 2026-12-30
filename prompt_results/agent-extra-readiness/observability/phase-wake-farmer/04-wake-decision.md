@@ -1,41 +1,37 @@
-# Stage 4 - Wake decision
+# 04 — Wake decision
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
-**Contracts:** `lat.md/runner-internals.md#Phase advancement module`, `lat.md/simulation.md#Sleep and multi-day advance`, `lat.md/tools.md` (sleep clamps), `lat.md/core-primitives.md` (`absoluteRunDay` is the sleep-clamp coordinate).
+Question: is `shouldWakeEarlyForAlerts` consulted by the live sleep path rather than only published?
 
-## What works
+Evidence class: `source-verified` + `runtime-probed` (seed 1, `/tmp/pw_probes/p04-sleep.ts`).
 
-- `src/farmbench/runner/phase-advance.ts#advanceSleepDays` is the live decision point, not a published helper:
-  - immediate wake: if `interrupt === 'critical'` and `shouldWakeEarlyForAlerts(criticalWakeAlerts(run.state), 'critical')`, it returns `simulatedDays: 0` with `wakeReason: critical_alert` (phase-advance.ts 292-305);
-  - morning wake: after each morning tick, while more days remain, it repeats the same check (331-347);
-  - `interrupt: 'none'` is checked in both places, so it never wakes;
-  - bankruptcy is checked before each step (310-319);
-  - reflection windows are suppressed and counted rather than waking the agent (349-356);
-  - a guard of `wakeInDays * MAX_END_DAY_TRANSITIONS` bounds a stuck clock (328-330).
-- The caller is `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1651-1680), which also resets the phase round counters after a sleep, so the sleep is a real clock advance rather than a notice.
-- The clock tool preview (`src/farmbench/tools/registry/clock.ts` 71-98) calls the same two helpers, so `wouldWakeNow`/`wakeTriggers` agree with the decision at the start of the sleep.
-- Each simulated phase goes through `advanceInteractivePhase` -> `advanceSessionPhase` -> `endPhase` and `commitSessionPhase`, so skipped days are genuine simulation ticks, not a counter.
+## Live-caller chain
 
-## What is broken or missing
+`src/farmbench/engine/realism/zone-observation.ts#shouldWakeEarlyForAlerts` is called from two live places:
 
-### F04 - The sleep envelope's quiet fields describe the pre-sleep state (High)
+1. `src/farmbench/tools/registry/clock.ts#clockToolEntries` line 78 — computes the advisory `wouldWakeNow` in the `end_phase` result.
+2. `src/farmbench/runner/phase-advance.ts#advanceSleepDays` lines 294 (before stepping) and 336 (after each morning) — actually decides whether to stop.
+   - `advanceSleepDays` is called from `src/farmbench/runner/dispatcher.ts:1695` inside the `end_phase` OK branch, which is reached from `invokeTool`.
+   - `parseSleepRequest` (`phase-controller.ts:41`) gates entry; it returns `null` for single-phase sleeps so those never consult wake alerts.
 
-- `nextState` is `result.state` (dispatcher.ts 1608). The `end_phase` handler is a pure preview that returns the input state unchanged (clock.ts 79-81), so `nextState` is the state before the sleep.
-- The sleep branch then merges the tool's pre-sleep `quiet_day_hint` and computes `quietDay: quietDayHint(nextState) !== null` (dispatcher.ts 1665-1679) into the post-sleep outcome.
-- Consequence: a sleep that starts quiet and wakes on a new critical alert returns both `wakeReason: critical_alert` and `quietDay: true` (and possibly a `quiet_day_hint` string) in the same envelope. After a 30-day sleep, the field describes the departure morning, not the wake morning. This is exactly the "advisory seam" the audit lens suspects.
+The decision itself is re-derived from state in the dispatcher path; the tool's preview is advisory and not trusted.
 
-### F10 - The horizon clamp cannot express "no days remain" (Low)
+## Probe result (seed 1)
 
-`clampSleepToHorizon` returns `{ ...request, wakeInDays: Math.max(1, remaining) }` (dispatcher.ts 859-871), while the plain-phase horizon guard deliberately exempts calls carrying `wake_in_days` (1400-1425). When `remaining <= 0` the clamp turns it into a one-day sleep, so a session already at its horizon can still advance one day past it. In a normal season attempt the loop stops at the horizon (attempt.ts 566-571), which makes this an edge/defensive bug rather than a routine one.
+| Scenario | `wake_in_days` | outcome |
+|---|---|---|
+| Quiet state | 2 | `simulatedDays: 2`, `wakeReason: { reason: 'completed' }`, clock day 3 morning, 8 ticks |
+| Real `manage_livestock treat` (withdrawal active) | 7 critical | `wouldWakeNow: true`, `simulatedDays: 0`, `wakeReason: { reason: 'critical_alert', alertIds: ['WITHDRAWAL_ACTIVE:H-001'] }`, clock unchanged at day 1 morning |
+| Injected critical zone stress (0.85) | 7 critical | `simulatedDays: 0`, `wakeReason: { reason: 'critical_alert', alertIds: ['ZONE_STRESS_ALERT:F-001:Z-01'] }`, `wakeTriggers` lists the critical alert |
+| Warn-only zone stress (0.5) | 2 critical | `simulatedDays: 2`, `wakeReason: { reason: 'completed' }` (no wake for warn noise) |
+| Single-phase call (no wake args) on a critical state | — | no `sleep` block, clock advanced one phase only |
 
-### F12 - `reflect: true` plus `wake_in_days` silently prefers sleep (Low)
+The real-tool withdrawal path is the most important: the agent's own `manage_livestock` call created a genuine critical alert and the live sleep path woke immediately from it.
 
-`invokeToolCore` records the reflection request (1589-1597), but the sleep branch (1651-1680) runs `advanceSleepDays`, whose `advanceInteractivePhase` clears `reflectionRequested`/`reflectionEligible` (phase-advance.ts 256-266). The agent asked for a reflection window and got a sleep with no validation error.
+## Ordering note (source-verified)
 
-## Fixes
+`advanceSleepDays` evaluates the wake predicate before the first step and at each morning boundary (`phase-advance.ts:291-341`); an alert that appears mid-day is picked up at the next morning check. This matches the documented "counts each morning as a simulated day" contract and is not a defect, but it does mean an alert that rises and clears within a single day is never surfaced.
 
-- Compute `quietDay`/`quiet_day_hint` from `outcome.run.state` after the sleep, or drop them from the sleep envelope and label the preview explicitly.
-- Make `clampSleepToHorizon` return `null` (no sleep) when `remaining <= 0`, and have the dispatcher reject with `LIMIT_REACHED`.
-- Reject `reflect: true` together with `wake_in_days` in the `end_phase` handler.
-- Add a deterministic dispatcher probe: quiet start, inject a critical pen/withdrawal condition on day 2, request a 5-day sleep, assert `simulatedDays < 5` and `wakeReason.reason === 'critical_alert'`; repeat with `interrupt: 'none'` and assert `simulatedDays === 5`.
+## Verdict
+
+**PASS.** The published helper is the live decision path, and the seeded probe shows it shortens a requested 7-day sleep to 0 days for a real critical alert while leaving warn-level noise asleep.
+

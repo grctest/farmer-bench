@@ -1,0 +1,49 @@
+{
+  "seed": "1",
+  "code": "OK",
+  "keys": [
+    "rumours",
+    "knowledgeFlags",
+    "adviceVisits",
+    "sensors",
+    "installedSensorCount",
+    "subscriptions",
+    "scouting",
+    "stripTrials",
+    "marketingPlan",
+    "marketingPlanEvaluation",
+    "forecastSubmissions",
+    "catalogue"
+  ],
+  "sensorsCatalogueCount": 5,
+  "sensorFirst": {
+    "id": "rain_gauge",
+    "name": "Tipping-bucket rain gauge",
+    "kind": "field_sensor",
+    "costCents": 18000,
+    "installOwnerHours": 1,
+    "coverageAcres": 80,
+    "lifetimeDays": 1825,
+    "noiseMultiplier": 0.72,
+    "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+  },
+  "subscriptionsCatalogueCount": 4,
+  "subscriptionFirst": {
+    "id": "market_news",
+    "name": "Market news service",
+    "kind": "market",
+    "costCents": 24000,
+    "setupOwnerHours": 0.25,
+    "durationDays": 365,
+    "noiseMultiplier": 0.65,
+    "coveredSourceIds": [
+      "market_analyst"
+    ],
+    "lagReductionDays": 1,
+    "description": "Daily market letter and basis commentary; waives the analyst visit fee."
+  },
+  "adviceSourcesCount": 8,
+  "sensorsActive": 0,
+  "subscriptionsActive": 0,
+  "cash": 10000000
+}

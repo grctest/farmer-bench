@@ -1,64 +1,36 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: NOT VERIFIED for economics; PASS (source-derived) for technical support.**
-
-Evidence class: **source-verified** for the determinism and bound claims;
-**no runtime-probed** evidence exists. A multi-season run was not executed.
+- **Verdict: Not verifiable (source-verified structurally).**
+- **Evidence class:** source-verified for structure; **runtime-probed would be required** for the actual repeatability/economy claim.
+- **Question:** does a multi-season run reach a terminal state without harness faults, with support cost separate from economic viability?
 
 ## Trace tuple
 
-| Tuple field | Value | Evidence |
-|---|---|---|
-| Public tool/action and schema | full weather/tool surface in Gates 1-9; `advance_one_day`/sleep is the only multi-day path | `runner/phase-controller.ts#parseSleepRequest` |
-| Registration/availability predicate | `availableToolsForState` | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | dispatcher sessions commit validated replacement state | `runner/dispatcher.ts#invokeTool` |
-| Engine mutation | canonical ordered systems only | `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet` |
-| Scheduler/Night caller | 4 phases/day x 365 = 1,460 ticks/year; 730-day horizon supported | `core/calendar.ts#TICKS_PER_CROP_YEAR`; `runner/results.ts` horizon `1..3650` |
-| Persisted state | full `FarmState` per snapshot | `persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Observation/alert | per-round rebuild, trimmed to context | `engine/observe.ts#buildObservation` |
-| Recovery action | Gate 7 |
-| Buyer/disposal gate | Gate 8 |
-| Ledger/NAV settlement | Gate 9 |
-| Exact source symbol and evidence class | `src/farmbench/core/rng.ts#uniform`; `core/canonical.ts#canonicalHash`; `engine/tick.ts#runTick` - **source-verified** | this session |
+| Element | Detail |
+|---|---|
+| Public tool/action and schema | `end_phase`, `advance_one_day`, `end_day`, `sleep` (bounded), `get_farm_status`, `get_nav_breakdown`. |
+| Registration / availability predicate | Published per phase; sleep/advance clamped to horizon (`runner/dispatcher.ts#clampSleepToHorizon`). |
+| Handler | `runner/dispatcher.ts#createSession`, `#invokeTool`, `#invokeBatch`; `facade.ts#endPhase`; `runner/results.ts`. |
+| Engine mutation | `clock.ts#advancePhase` rolls year; all systems handle `yearIndex`/`day`. |
+| Scheduler / Night caller | Fixed canonical system order per tick; 365×4 ticks per year. |
+| Persisted state | Full `FarmState` survives; invariants validated by `assertStateInvariants` (source). |
+| Observation / alert | Observation rebuilt per round; prompt budget bounds context. |
+| Recovery action | As gate 7. |
+| Buyer / disposal gate | As gate 8. |
+| Ledger / NAV settlement | `scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`. |
+| Exact source symbols | `clock.ts#advancePhase`, `#clockAtTick`; `runner/dispatcher.ts#clampSleepToHorizon`, `#invokeTool`; `runner/results.ts` horizon bound (3650); `engine/state/invariants.ts#assertStateInvariants`. |
+| Evidence class | **source-verified** for structure; **not verifiable** for a real terminal-state/repeatability outcome without a probe. |
 
-## Technical-support evidence (source-derived)
+## Structural support
 
-- Determinism: draws are stateless, addressed by seed/stream/day/phase/index
-  (`core/rng.ts#uniform`), and phase coordinates can fold entity identity
-  (`#rngPhaseCoordinate`). There is no mutable generator state to leak.
-- Fixed order: `CANONICAL_SYSTEM_ORDER` plus `assertSameSystemSet` rejects a
-  divergent system set; `runTick` advances the clock once and passes the
-  completed clock to every system (`engine/tick.ts#runTick`).
-- Weather is a pure function of seed, day and persisted regime, so a replay
-  reproduces it.
-- Bounds: every reviewed loop is bounded by the day, the field list, a catalog
-  size or a published cap. The invariants hub runs at Night close and on snapshot
-  reads, so a corrupt legacy fails at the phase boundary.
-- Multi-season terminal state: the clock rolls indefinitely and the horizon is
-  configurable; bankruptcy short-circuits `endPhase`
-  (`src/farmbench/engine/facade.ts` 336-338).
+- **Clock**: `clockAtTick` / `advancePhase` support arbitrary `yearIndex`; horizon validated in the dispatcher and results schema (3650 max), so a 730-day run is structurally admitted.
+- **Determinism**: every weather/draw stream is seeded by `(seed, phase, yearIndex/day, stream)`; `stateHash` canonicalises state; no wall-clock or host randomness feeds the weather chain.
+- **Terminal-state settlement**: `scoreFarmRun` produces both holding and forced-liquidation NAV; bankruptcy forces the liquidation basis.
+- **Support-cost separation**: engagement retainer for campaigns (`DISASTER_CAMPAIGN_ARMING_COST_CENTS = 250,000`), emergency repair (`65,000`), frost protection (`18,000`), winterisation (`6,000`), tile repairs and incident response are all distinct ledger accounts (e.g. `professional_fees`, `repairs`) and separate from the economic valuation of yield/quality loss. There is no hidden oracle or free relief path.
 
-## Support-cost notes (no runtime claim)
+## What cannot be concluded here
 
-- `state.events` is append-only and never pruned (F-10-12). `activeHazardCount`
-  scans it per tick (`events.ts` 917, 1397) and `compoundLossFactor` scans it per
-  agronomy tick (1428), so cost grows with elapsed days: roughly O(events) per
-  tick and O(days^2) over a long run. Event records also enter every snapshot and
-  canonical hash. This is a scaling cost, not a proven harness fault.
-- `hotDayStreak` walks back at most the current day (`events.ts` 626-645), bounded.
-- The compound campaign replays every crop year once armed (F-10-09), so a
-  730-day run repeats the same step days twice.
+- No 365-day or 730-day run was executed. Whether a real run reaches a terminal state without harness faults (e.g. an invariant failure introduced by the F-02 duplicate campaign or any latent boundary issue) is **not verifiable**.
+- Economic viability (whether the support spend is recoverable from yield) requires a fixed-seed probe; static code cannot establish the NAV outcome.
+- This gate therefore records a **structural pass + Not verifiable outcome**, per the evidence contract.
 
-## Economic evidence
-
-None can be claimed without execution. The economic questions (does a second
-hazard produce a larger loss than either alone; is the repair cheaper than the
-damage; does next-season value reflect the legacy) are answered structurally in
-Gates 3/4/7/9 but not measured. A runtime probe on the public dispatcher with a
-fixed seed would be required, and was not authorized.
-
-## Why not "Not functional"
-
-The source shows a complete, deterministic, bounded chain with live callers for
-damage, persistence, refusal and settlement. The gaps are specific (F-10-01 to
-F-10-12), not an absent system.

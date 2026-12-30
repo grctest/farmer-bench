@@ -1,22 +1,47 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement (365-day season)
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that no path reveals hidden truth, or is the guard leaky?
+## Scope
 
-## What works
+Does a fixed-seed 365-day year produce observable evidence that no path reveals hidden truth, or is the guard leaky?
 
-- Every advice path is deterministic from `(seed, stream, day, phase, index)` and state (`core/rng.ts#drawUniform`, `rng.ts:209–260`), so a replay reproduces identical tool results. Night delivery (`advanceAdviceNight`, `finance-system.ts:185`) runs on every Night tick and settlement reads only persisted, fresh signals (`adviceSaleDecision`, `market-advice.ts:485–508`).
-- Collections are bounded: `MAX_ADVICE_READS = 16` (`info-state.ts:206`), `MAX_PENDING_ADVICE = 24` and `MAX_DELIVERED_ADVICE_SIGNALS = 24` (`market-advice.ts:53–55`), with freshness alerts within `ADVICE_FRESHNESS_WARNING_DAYS = 2` naming `get_advice` (`info-state.ts:263–305`).
-- The prior seed leak is gone (F1 resolved): every advice-read id carries a one-way SHA-256 token (`info-state.ts:220–235`), so a 365-day observation history does not disclose the run seed.
-- `outcomeToDate` in the observation (`observe.ts:2950–2964`) publishes *resolved, past* forecast `realizedValue`/`error` from persisted records (`observe-alerts.ts#resolvedForecastOutcomes:3393–3424`); these are already-realized public outcomes, not concealed advice truth, and are marked `settlementInput: false`.
+## Method and evidence classes
 
-## What is broken / leaky
+- Full live 365-day dispatcher loop (`advance_one_day` × 365) was attempted but is not viable in this environment: one literal day took ~25 s (measured: `createRun` 1.2 s, `advance_one_day` 25.0 s; a 40-tick direct `endPhase` loop took ~110 s). A full 1,460-tick year would take > 1.5 hours, so the season scan was run at the **advice-handler** level over all 365 days with the same seed-1 state.
+- Dispatcher probes on day 1 confirm the same outputs the season scan measures (`/tmp/probe-advice-seed1.ts`, `/tmp/probe-advice-seed1b.ts`, `/tmp/probe-advice-settlement.ts`).
+- All claims are `runtime-probed` (seed 1); no claim rests on docs alone.
 
-- The guard is leaky by construction (F2): the shared noise coordinate plus an exact published weather truth lets an agent recover other concealed truths from the second read of any same-source topic. A 365-day, advice-heavy season gives ample same-phase multi-topic opportunities; the leak is reachable from the first paid read, not a rare edge case.
-- F3/F4 mean two documented weather "decision" signals are mis-wired (provisional frost read consumed; heat never enforced), so the observable evidence contradicts the docs.
-- F5 means cash-paid evidence can disappear without a notice, undermining a clean end-of-year audit trail.
-- Per operator constraint, **no fixed-seed `--seed 1` dispatcher probe and no tests were run**; this stage's verdict rests on the static chains above, not a replayed season.
+## 365-day scan result (`--seed 1`)
 
-## Evidence / live-caller chain
+Probe: `bun /tmp/probe-advice-season-direct.ts` — for each day 1..365, build the day's `clockAtTick((day-1)*4)` state, resolve the engine's own target-day `tMinC` from `forecastWeatherWithConfidence(seed, targetDay, ...)`, invoke `get_advice` for `extension_bulletin/cold`, and compare.
 
-- `core/rng.ts#rngPhaseCoordinate`/`#drawUniform`, `info-advice.ts:581–597`, `market-advice.ts#advanceAdviceNight`, `finance-system.ts:185`, `info-state.ts:206/220–235`. All source-verified.
-- Runtime behavior was not re-probed.
+| Check | Days (of 365) |
+|---|---|
+| `coldIndex === truth` | **365 / 365** |
+| `forecast.point.tMinC === truth` | **365 / 365** |
+| `observation.value === truth` | 3 / 365 |
+| `|value - truth| <= errorBand` | 365 / 365 |
+| missing response | 0 |
+
+Every day the hidden truth is published verbatim in two sibling fields while the noisy `observation.value` is delivered as if it were the only value. The leak is systematic, not a day-1 artifact.
+
+`price` had no truth-bearing field in any successful response (the handler never attaches `point`/`coldIndex` for market topics). The `weather`/`frost` topics share the same `forecast.point` exposure (`weatherAdviceGround` branches at `info-advice.ts:109-165`); `storm` exposes the boolean `storm` directly. `heat` returns no side field (no `forecast`, empty `topicData`) and is the only weather topic whose observation is genuinely the only value.
+
+## Settlement in the year
+
+- The advice alert surface (`adviceAlerts`, `info-state.ts:281`; `observe-alerts.ts:3466-3515`) is expiry/stale-only and never publishes a value.
+- `get_observation`'s `info.adviceReads[]` publishes `value` and `errorBand` (plus `minTempC` = the noisy `observation.value`, `observe.ts:5790-5795`) and `outcomeToDate` only from resolved forecast records; no truth field.
+- `advanceAdviceNight` (`market-advice.ts:394`) materializes the delivered signal from the captured observation; the public read-back returns the noisy value/band and a `truthObservedAt` date.
+- The `paid_weather_service` settlement seam is blocked for all 5 weather topics by F2 (seed-1 dispatcher probe: `VALIDATION_ERROR`, "weather advice request is invalid").
+
+## Verdict for this stage
+
+**Leaky guard.** Over a fixed-seed 365-day sweep, the weather advice guard fails on every day for `cold` (and on day 1 for `weather`, `frost`, `storm`), because it publishes the exact truth beside the perturbed observation. Market-topic observations and the settlement/alert surfaces are clean, but the weather path is not.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1 handler sweep + day-1 dispatcher probes)
+- Outcome: **finding** F1 and F2.
+
+## Fix
+
+- Fix F1 (strip truth-bearing side fields) and F2 (invariant must accept weather topics), then add a fixed-seed regression that asserts no `coldIndex`/`forecast.point`/`storm` equals the advice truth for any message day.

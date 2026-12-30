@@ -1,58 +1,122 @@
-# Verification — `sunflower_flowers`
+# Verification
 
-## What was read (docs first)
-
-- `lat.md/flowers.md` in full (the flower enterprise authority), plus targeted reads of `lat.md/crops.md`, `crop-operations.md`, `catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `enterprise-economics.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `precision-agronomy.md`, `scoring.md`, `glossary.md` (non-test Markdown directly under `lat.md/`; `lat.md/tests/**` excluded).
-- Root `README.md` and `CHANGELOG.md` (skimmed for flower/cut-stem entries).
-- Prompt `prompts/plan-prompt/crops-17-ornamental-sunflower.md` in full.
-- Historical lead only: the prior report in this folder (README/stages/findings/verification), treated as a lead, not evidence of current status.
-
-## Source files inspected (current source)
-
-Catalog: `catalog/data/crops/sunflower_flowers.json`, `catalog/data/crops/sunflower.json`, `catalog/schemas.ts`, `catalog/crops.ts`, `catalog/seed-populations.ts`, `catalog/data/products/seed.json`, `catalog/data/grain-handling.json`, `catalog/data/markets/markets.json`, `catalog/data/equipment.json`, `catalog/data/varieties/varieties.json`, `catalog/equipment.ts`.
-
-Engine: `flower-contract.ts`, `flower-quality.ts`, `flower-enterprise.ts`, `bees.ts`, `crop-quality.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `phenology.ts`, `timing-curves.ts`, `yield.ts`, `nutrient-demand.ts`, `crop-nutrients.ts`, `weather.ts`, `harvest.ts`, `infrastructure-assets.ts`, `storage-logistics.ts`, `market-sale-paths.ts`, `markets.ts`, `grade-discounts.ts`, `elevator.ts` (via shared helpers), `labor.ts`, `agronomy.ts`, `observe-views.ts`, `observe-alerts.ts`, `observability.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `scheduler/{work-orders,index,capacity,machine-capability}.ts`, `run-config.ts`, `specialty-contracts.ts`, `value-added-processing.ts`.
-
-Tools: `tools/registry/{diversification,market-channels,markets-tool-sell-spot,storage,observability,scheduler,structures,markets-specialty}.ts`, `tools/registry-work-orders.ts`.
-
-## Configuration / persona
-
-| Field | Value |
-|---|---|
-| Seed | `1` (declared only; not replayed) |
-| Ruleset | `realism_v1` (`run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` difficulty opening |
-| Horizon | 365 days, 4 phases/day (1,460 ticks) |
-
-## Not done (explicit)
-
-- No `bun test`, `npm test`, check chain, CI or test harness of any kind (operator forbids tests).
-- No fixed-seed dispatcher probe (no explicit operator authorization). **Runtime behavior was not re-probed.** Dispatcher success, exact idempotency under a live tick, and seed-specific profitability are not claimed.
-- No live model provider / LLM API.
-- No source, test, catalog, config or `lat.md/` modification.
+Source verification on 2026-12-29 against the current `src/`, `lat.md/` and
+catalog tree. **No runtime probe** (no fixed-seed dispatcher run, no `bun test`,
+no live model provider). All claims are `source-verified` unless labelled
+otherwise.
 
 ## Evidence-class summary
 
-- **source-verified**: identity, units, seed/SKU, catalog cut windows and GDD, soil/pH/trafficability reads, nutrient uptake/removal, pollination factor and bloom gate, cutter/crew binding, bunch lot and grade persistence, cooler build/capacity/decay, all sale outlets and price authority, cull disposal, invariants, night notices, ledger/NAV paths.
-- **committed-artifact**: prior report and regenerated golden/reference artifacts — historical leads only; not used to establish current status.
-- **runtime-probed**: none in this audit.
-- **historical**: prior finding IDs/claims, all re-derived from current source before being re-reported or moved to "Resolved since prior audit".
-
-## Source-derived conclusions (no runtime claim)
-
-- `sunflower_flowers` is a genuine separate catalog id with a `bunch` sale unit, `bunch/ac` yield, `flowering` maturity and a 900¢/bunch quote; `sell_spot` and all bushel/test-weight/self-heating paths fail closed on it. A silent oilseed alias does **not** exist.
-- The cut window (July 5–25, Aug 5–25, Sep 5–25 run days) lies inside a 365-day horizon, and `stageForStandGdd` holds flower stands at `flowering`, so the bloom gate is reachable in-source.
-- Four Medium, four Low and one Informational gaps remain (see `findings-and-fixes.md`); they are partial mechanics/observability/economics, not missing core loops.
-- Overall **Partially functional**; technical support present with gaps; economic viability **not established** without a replay and with provisional, capacity-limited florist demand.
-
-## Cross-check: alias guardrails
-
-| Guard | Symbol | Result |
+| Evidence class | Used? | Note |
 |---|---|---|
-| No bushel seed-rate bridge | `catalog/seed-populations.ts#SEED_BUSHEL_CROP` | flower ids absent |
-| No oilseed water-stress alias | `engine/yield.ts#waterStressCropIdFor` | returns the flower id itself |
-| Bunch quote unit | `engine/markets.ts#MARKET_PRICE_UNITS` / `#DEFAULT_PRICE_PROFILES` | `sunflower_flowers: 'bunch'`, 900¢; oilseed `sunflower: 'lb'`, 25¢ |
-| Bushel outlets fail closed | `engine/market-sale-paths.ts#bushelOnlyLotBlock` / `#bushelOnlyCropBlock` | rejects flower lots/crops |
-| Ornamental handling profile | `catalog/data/grain-handling.json` | `handling_class: 'ornamental'`, null test weight/moisture gates |
-| No self-heating on stems | `engine/storage-logistics.ts#siloHeatingRisk` callers | grain/feed lots only; flower lots decay via `advanceFlowerQuality` |
-| No combine/header cut | `engine/scheduler/machine-capability.ts` + `catalog/data/equipment.json` | `flower_cutter` crop scope authoritative; combine header rejected |
+| `source-verified` | yes | all stage traces and findings |
+| `committed-artifact` | no | not used as proof |
+| `runtime-probed` | no | not executed |
+| `historical` | yes (one) | the prior "storageStructureId unstamped" caveat was re-checked and found resolved |
+
+## Source symbol anchors
+
+All 40 prompt-cited anchors resolve in current `src/farmbench/`.
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/farmbench/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | yes | 23 |
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | yes | yes | yes | 4 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/engine/harvest.ts#harvestToInventory` | yes | yes | yes | 10 |
+| `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes | 5 |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | 18 |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | 9 |
+| `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | yes | yes | 9 |
+| `src/farmbench/engine/varieties.ts#varietiesForCrop` | yes | yes | yes | 13 |
+| `src/farmbench/engine/phenology.ts#stageForGdd` | yes | yes | yes | 15 |
+| `src/farmbench/engine/phenology.ts#predictedFloweringDayFor` | yes | yes | yes | 4 |
+| `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | yes | 17 |
+| `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` | yes | yes | yes | 3 |
+| `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor` | yes | yes | yes | 10 |
+| `src/farmbench/engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes | 8 |
+| `src/farmbench/engine/yield.ts#nitrogenStressFactor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes | 4 |
+| `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | yes | 9 |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | yes | yes | yes | 10 |
+| `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | yes | yes | yes | 5 |
+| `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | yes | yes | yes | 8 |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | 32 |
+| `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` | yes | yes | yes | 34 |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 16 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 28 |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes | 11 |
+| `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes | 2 |
+| `src/farmbench/engine/weather.ts#cropCoefficient` | yes | yes | yes | 3 |
+| `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/weather.ts#dailyWeather` | yes | yes | yes | 94 |
+| `src/farmbench/engine/weather.ts#weatherYearFor` | yes | yes | yes | **1** (declaration only) |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | yes | 2 |
+| `src/farmbench/engine/phenology.ts#solarGddModifier` | yes | yes | yes | 2 |
+| `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | yes | 7 |
+| `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | 5 |
+
+Notes:
+
+- `weatherYearFor` is exported but has no in-tree caller (declaration only).
+  It is not on the `sunflower_flowers` path; recorded as informational, not a
+  crop finding.
+- `stageForStandGdd`, `solarGddModifier` and
+  `VERNALIZATION_REQUIRED_CHILLING_HOURS` are current stage authorities.
+
+## Source files cited by the prompt
+
+All present under `src/farmbench/`: `catalog/crops.ts`, `catalog/schemas.ts`,
+`catalog/seed-populations.ts`, `engine/agronomy.ts`, `engine/bees.ts`,
+`engine/crop-completion.ts`, `engine/crop-nutrients.ts`, `engine/crop-quality.ts`,
+`engine/elevator.ts`, `engine/harvest.ts`, `engine/infrastructure-assets.ts`,
+`engine/ledger.ts`, `engine/market-sale-paths.ts`, `engine/observe-alerts.ts`,
+`engine/observe-views.ts`, `engine/observe.ts`, `engine/phenology.ts`,
+`engine/scheduler/index.ts`, `engine/scheduler/work-orders.ts`,
+`engine/scoring.ts`, `engine/state/invariants.ts`,
+`engine/storage-logistics.ts`, `engine/tick.ts`, `engine/timing-curves.ts`,
+`engine/varieties.ts`, `engine/weather.ts`, `engine/yield.ts`,
+`tools/registry/market-channels.ts`, `tools/registry/markets-tool-sell-spot.ts`,
+`tools/registry/observability.ts`.
+
+## Design docs read first
+
+Read before tracing source (non-test files directly under `lat.md/`, plus root
+`README.md` and `CHANGELOG.md`):
+
+- `lat.md/flowers.md`, `crops.md`, `crop-operations.md`, `catalog.md`,
+  `catalog-domains.md`, `land-water.md`, `weather.md`,
+  `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
+  `marketing-channels.md`, `events-markets.md`, `finance.md`,
+  `enterprise-economics.md`, `tool-catalog.md`, `tool-domains.md`,
+  `tool-plumbing.md`.
+
+## Re-checked "resolved" items (per prompt notes)
+
+| Item | Current source result |
+|---|---|
+| `waterStressKyDiagnostics` reaches observation/view/tool | yes — `agronomy.ts`, `observe-alerts.ts`, `observe-views.ts`, `tools/registry/observability.ts` |
+| Caller-controlled sale pricing fixed | yes — `settledLotPriceCents` + ignored price/grade args on `sell_direct`/`settle_florist_demand` |
+| `MULCH_BONUS_CROPS` in `timing-curves.ts`, consumed at harvest | yes |
+| `FLOWER_COOLER_CAPITAL_CENTS` exported | yes — 400,000 |
+| `stageForStandGdd` is the flowering-stage authority | yes |
+| `sunflower_flowers` distinct id + Sclerotinia group + boosted pollination | yes |
+| `storageStructureId` unstamped | **stale** — `holdFlowers` stamps the cooler structure id, setpoints and stored date |
+| `ROTATION_INTERVAL_YEARS` has no `sunflower_flowers` row | still true (F-09) |
+| rain/wind bloom damage unpriced | still true (F-01) |
+| pollination moves bunch count only | still true (F-02) |
+| `predictedFloweringDay` not recomputed after cut | still true (F-03) |
+| florist demand 120–480 bunches far below production | still true (F-07) |
+
+## Command / runtime notes
+
+- `bun test`, the full check chain and a live model provider were not run.
+- No fixed-seed dispatcher probe was executed; runtime behaviour is marked
+  "not re-probed".
+- `git status` could not be read (dubious ownership), but no source, test,
+  catalog, config or `lat.md/` file was modified.

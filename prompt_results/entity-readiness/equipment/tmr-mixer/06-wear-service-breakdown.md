@@ -1,32 +1,45 @@
-# Stage 6 — Wear, service and breakdown
+# 06 — Wear, service and breakdown
 
-**Stage verdict: Fully functional**
+## Scope
 
-Wear, cold-season multiplier, work-rate grounding, service intervals and breakdown hazard are all live engine authorities consumed by real work and by `mix_tmr`.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Wear formula | `applyMachineWear` adds `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1+overloadUplift))` and recomputes resale via `withRecomputedResale`. | source-verified — `engine/machinery.ts#applyMachineWear` lines 265–295. |
-| Cold vs mild | `COLD_WEAR_MULTIPLIER = 4`, mild `wearFactor = 0.5` in `mix_tmr`. | source-verified — `machinery.ts#COLD_WEAR_MULTIPLIER`; `tools/registry/inputs.ts` line 997. |
-| Work rate / grounding | `machineWorkRateFactor` = 1 at ≥70, 0.8–0.9 at 40–69, 0 below `GROUNDED_CONDITION = 40`; `machineGrounded` gates binding and `mix_tmr`. | source-verified — `machinery.ts#machineWorkRateFactor`, `#machineGrounded`, `#GROUNDED_CONDITION`; `engine/scheduler/machine-capability.ts`; `inputs.ts` lines 841–855. |
-| Service due | `machineHoursUntilService` uses `MACHINE_SERVICE_INTERVAL_HOURS = 100`; `machineServiceOverdue` also checks `MACHINE_SERVICE_DISTANCE_KM = 500` odometer. `mix_tmr` refuses an overdue wagon naming `schedule_maintenance`. | source-verified — `machinery.ts#machineHoursUntilService`, `#machineServiceOverdue`; `inputs.ts` lines 867–877. |
-| Service execution | Night `runScheduledMaintenance` charges `machineMaintenanceCostCents` (condition-gain quote floored at NAV uplift), posts one balanced entry, restores condition via `repairMachine`, resets hour/odometer clocks; insufficient cash defers with a notice and no partial posting. `SERVICE_DUE` notice names `schedule_maintenance`. | source-verified — `engine/machinery-system.ts#runScheduledMaintenance` lines 2680–2779; `machinery.ts#machineMaintenanceCostCents`. |
-| Breakdown hazard | `breakdownHazard = min(0.25, 0.01 + 0.15 × ((100-condition)/100) × min(1,hours/10))`; `machineBreakdownProbability` caps uplifted total at 0.6. | source-verified — `machinery.ts#breakdownHazard`, `#machineBreakdownProbability`. |
-| Wear value conservation | Every condition write goes through `withRecomputedResale` from the stable `fullConditionValueCents` basis. | source-verified — `machinery.ts#withRecomputedResale`. |
+Verify `applyMachineWear` (min(5, h × factor × 0.1 × condition multiplier), cold 4 vs mild 0.5), the 100 h / 500 km service interval, `runScheduledMaintenance`, `breakdownHazard`, `machineWorkRateFactor`, `machineGrounded` / `GROUNDED_CONDITION`, and that these are live for the wagon.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| Wear adds min(5, hours×wearFactor×0.1×weather) with cold 4 vs 0.5 | source-verified | Pass |
-| Service due at 100 h / 500 km and charged at condition-gain quote floored at NAV | source-verified | Pass |
-| Breakdown hazard formula and 0.6 cap | source-verified | Pass |
-| Grounding stops real mixing/binding rather than only status | source-verified | Pass |
+| Gate | Public surface / symbol | Handler / engine | Persisted | Evidence |
+|---|---|---|---|---|
+| Wear | `applyMachineWear` (`machinery.ts:252`) | `min(5, hours × wearFactor × 0.1 × weatherMultiplier)`; `mix_tmr` passes `wearFactor = freezing ? 4 : 0.5` | `condition`, `engineHours`, `resaleValueCents` recomputed | source-verified |
+| Cold vs mild | `COLD_WEAR_MULTIPLIER` 4 (`machinery.ts:154`), `isFreezingSeason` | freezing by temperature when supplied, else calendar days ≤45 / ≥330 | `appliedWearMultiplier` (work-order path), `weatherWearDeltaPct` | source-verified |
+| Service interval | `machineHoursUntilService` (`machinery.ts:227`), `MACHINE_SERVICE_INTERVAL_HOURS` 100 | 100 h engine hours or `MACHINE_SERVICE_DISTANCE_KM` 500 | `engineHours`, `lastServiceEngineHours`, `odometerKm` | source-verified |
+| Service overdue gate | `machineServiceOverdue` (`machinery.ts:792`) | `mix_tmr` selection excludes overdue wagons; refusal names `schedule_maintenance` | — | source-verified |
+| Schedule service | `schedule_maintenance` (order 47, phase `E`, `machinery.ts:1731`) | `SERVICE_NOT_DUE` unless overdue; sets `maintenanceScheduled` | `maintenanceScheduled` | source-verified |
+| Night service | `runScheduledMaintenance` (`machinery-system.ts:2829`) | Charges `machineMaintenanceCostCents` (condition-gain quote floored at NAV gain), restores to 100, resets hours & odometer; insufficient cash defers with `MAINTENANCE_DEFERRED` | ledger `repairs`/`cash`; machine condition | source-verified |
+| Breakdown hazard | `breakdownHazard` (`machinery.ts:288`), `machineBreakdownProbability` cap 0.6 | Rolled only inside the Night fleet pass for machines with an operating work order (`machinery-system.ts:431-505`) | `outOfService`, `readyTick`, `repairTimeDays` | source-verified |
+| Breakdown on mixing | — | `mix_tmr` never calls `breakdownHazard`/`rollBreakdown`; a mix cannot break the wagon | — | source-verified |
+| Work rate | `machineWorkRateFactor` 1 at ≥70, 0.8–0.9 at 40–69, 0 below 40 (`machinery.ts:362`) | Used by scheduler dispatch, parlor collect and bulk tank; **not** by `mix_tmr` | — | source-verified |
+| Grounding | `GROUNDED_CONDITION` 40, `machineGrounded` | `mix_tmr` excludes and refuses a grounded wagon (`NO_CAPABLE_EQUIPMENT`, `repair_machine`) | `condition` | source-verified |
 
-## Stage findings
+## Trace
 
-- None.
+`mix_tmr` calls `applyMachineWear` directly (no work order), so wear and engine hours are real and persisted. At 100 engine hours the wagon becomes `machineServiceOverdue`; the next `mix_tmr` refuses until `schedule_maintenance` → the Night `runScheduledMaintenance` service runs. The service cost is derived by `machineMaintenanceCostCents` and skips when cash is short.
 
-Back to [README index](README.md).
+Breakdown and work-rate are **not** on the mix path. They only fire for a `construct` work order (infrastructure construction) bound to the wagon. A condition-60 wagon therefore mixes at full effect.
+
+## Gate verdicts
+
+- **Exposed:** pass — wear, service, repair, status all have tools.
+- **Reachable:** pass for wear/service; breakdown/work-rate are unreachable from `mix_tmr`.
+- **Executed:** pass for `applyMachineWear`, service scheduling and Night service.
+- **Effective:** **partial** — breakdown hazard does not roll and work-rate does not slow mixing.
+- **Observable:** pass — condition, hours to service, `grounded`, `outOfService`.
+- **Settled:** pass — maintenance ledger entry with NAV certificate.
+- **Repeatable:** pass for wear/service over a year.
+
+## Findings
+
+- TMR-F05 (Medium): `breakdownHazard` and `machineWorkRateFactor` are not applied in the TMR mix path.
+- TMR-F01 (High): service is reachable in principle, but the fuel dead-end stops the wagon long before 100 h in practice.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **partially functional**.

@@ -1,34 +1,48 @@
-# Stage 10 – Standing and reputation consequences
+# Stage 10 — Standing and reputation consequences
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-`COUNTERPARTY.vet` is real persisted state that the consultation and procedures read and update; reliability 0.90/0.04 bias is applied consistently to the suggestion; a damaged or trusted relationship is observable; reputation cannot be caller-supplied; the `consult.reliability` stream reflects the specialist's recorded accuracy.
+`COUNTERPARTY.vet` is real persisted state seeded by default, read by the
+consult fee, reply confidence and procedure fees, and updated by booking,
+reply, cancellation, scripts and procedures. A damaged/trusted relationship is
+observable in the observation's reputation block and in `manage_consultation
+status`. The undisclosed fee scaling is `VETR-07`.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 10.1 | `COUNTERPARTY.vet` is a real key, pre-seeded at 50 | source-verified | `reputation.ts` l.28; `createReputationState` l.518-526; `scenario.ts` l.811-815 | Pass |
-| 10.2 | The consult fee reads persisted vet standing | source-verified | `consultation.ts` l.463-474 | Pass |
-| 10.3 | The consult reply confidence reads persisted vet standing | source-verified | `consultation.ts` l.601-603, l.622-628 | Pass |
-| 10.4 | Procedures read persisted vet standing | source-verified | `call-vet.ts` l.45-53; `animal-care.ts` l.1660-1666 | Pass |
-| 10.5 | Booking, reply, cancel, script, call and euthanasia update standing | source-verified | `consultation.ts` l.548-556 (+1), l.761-786 (±1), l.1606-1614 (−1); `animal-care.ts` l.1579-1585 (+1), l.1704-1710 (+1); `call-vet.ts` l.76-90 (+1) | Pass |
-| 10.6 | Scores are bounded 0..100 and persist with a reason/day stamp | source-verified | `reputation.ts#adjustReputation` l.196-249 (`clampScore` l.529-535) | Pass |
-| 10.7 | The relationship is observable | source-verified | `manage_consultation action=status` → `vetStanding` (`registry/consultation.ts` l.250); `get_reputation` (`registry/community.ts` entries; `reputation.ts#counterpartyReputationMultipliers` l.180-190) | Pass |
-| 10.8 | Caller-supplied standing is ignored | source-verified | no standing arg in `requestConsultation` l.367-374; committed test `contractors-veterinarian.test.ts` l.130-151 | Pass |
-| 10.9 | 0.90/0.04 is applied consistently to the reply | source-verified | `skill = accuracy × briefQuality` (l.621), `− bias` (l.628); the vet's bias does not shift the action draw because `conflict: false` (l.635-637) | Pass as a formula; it is not a measured reliability (VET-101) |
-| 10.10 | The `consult.reliability` stream reflects recorded accuracy | source-verified | the draw is `uniform(seed,'consult.reliability',clock.day,\`reply:<id>\`,0)` (l.614-620); accuracy enters only through the confidence formula | Partial – the stream is a seed draw; accuracy is a parameter, not a realized property |
-| 10.11 | Higher standing is presented as a cheaper consult | source-verified | `vetConsultStanding` l.1648-1654 returns `price = reputationPriceMultiplier` (rises with standing) while the fee uses `2 − price` (falls) | **Fail** – the readout is inverted for a service fee (VET-114) |
-| 10.12 | A damaged/trusted relationship is banded | source-verified | `reputationBand` (`reputation.ts` l.93-100; trusted ≥ 85 = `REPUTATION_TRUSTED_MIN_SCORE` l.90) | Pass – status publishes score/price/terms but not the band for vet; `get_reputation` bands it |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Standing entity | n/a | `Object.values(COUNTERPARTY)` seeds `createReputationState` | `getCounterpartyReputation` falls back to neutral if absent | `state.reputation.counterparties['vet']` = `{score, defaults, violations, lastUpdate…, lastReason}` | `buildObservation` reputation array publishes `counterpartyId`, `score`, `band`, `lastReason`, dates | Reputation is not valued into NAV | `reputation.ts#COUNTERPARTY`, `#createReputationState`, `#getCounterpartyReputation` | source-verified |
+| Booking write | `manage_consultation action=request` | phase `M/A/E` | `requestConsultation` calls `adjustReputation(booked, COUNTERPARTY.vet, +1, 'consultation booked', clock)` after a successful booking | Score clamped 0..100 with lastUpdate date | status reports `vetStanding.score`; observation reputation block | Fee itself uses score before the write | `consultation.ts#requestConsultation`; `reputation.ts#adjustReputation` | source-verified |
+| Reply write | `advanceConsultationNight` | Night | For each due vet reply: `+1` normally; `-1` when `suggestion === 'seek_second_opinion'` | Persisted score; reason `consultation settled` | Observation reputation block | none | `consultation.ts#advanceConsultationNight` | source-verified |
+| Cancel write | `manage_consultation action=cancel` | phase `M/A/E` | `adjustReputation(..., COUNTERPARTY.vet, -1, 'consultation cancelled', clock)` | Persisted score | `CONSULTATION_CANCELLED` notice | Refund/forfeiture per stage 7 | `consultation.ts#cancelConsultation` | source-verified |
+| Procedure writes | `issue_vet_script`, `manage_livestock action=call_vet`, `euthanize_livestock` | approved tools | Each calls `adjustReputation(..., COUNTERPARTY.vet, +1, ...)` after a successful charge | Persisted score | Observation reputation block | Prices scaled by pre-action score | `tools/registry/animal-care.ts#issue_vet_script`, `#euthanize_livestock`; `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
+| Reliability model | reply resolution | Night | `SPECIALISTS.vet.accuracy = 0.90`, `bias = 0.04`; confidence = `(0.90 × briefQuality − 0.04 + noise) × terms`; no conflict (`conflict: false`) | `confidence` 0..1 and `suggestion` invariants | `status`/alerts show confidence | n/a | `consultation.ts#SPECIALISTS`, `#advanceConsultationNight`; `reputation.ts#reputationTermsMultiplier` | source-verified |
+| Standing readout | `buildObservation`, `manage_consultation status` | read paths | `vetConsultStanding` returns `{score, price, terms}`; observation reputation block lists every counterparty | Reads only persisted score | Both surfaces expose score/band | n/a | `consultation.ts#vetConsultStanding`; `observe-views.ts` reputation block; `tools/registry/consultation.ts#consultationToolEntries` | source-verified |
+| No caller-supplied reputation | all vet tools | `additionalProperties: false` on `manage_consultation`; other tools have no reputation arg | No handler reads a reputation argument | Regression test asserts forged args leave standing/ledger identical | n/a | n/a | `tools/registry/consultation.ts`; `tests/unit/entity-readiness/contractors-veterinarian.test.ts` | source-verified |
 
-**Loop dimensions** – Tool/schema: `manage_consultation action=status|request|cancel|resolve_second_opinion`; `get_reputation` (`counterpartyId|id`); procedure tools read standing internally. Registration/availability: `registry.ts` l.149; `M/A/E`; `get_reputation` registered by `communityToolEntries`. Handler: `requestConsultation`, `advanceConsultationNight`, `cancelConsultation`, `callVetLivestock`, `euthanize_livestock`, `issue_vet_script`. Engine mutation: `adjustReputation` on `COUNTERPARTY.vet`. Scheduler/Night: reply standing delta inside `advanceConsultationNight`. Persisted state/invariants: `state.reputation.counterparties.vet` clamped 0..100 (`reputation.ts` l.196-249, l.529-535). Observation/alert: `manage_consultation status` `vetStanding` (`registry/consultation.ts` l.250); `get_reputation` view (`reputation.ts` l.180-190). Ledger/NAV: standing changes prices, not NAV directly. Source symbol: `COUNTERPARTY`, `reputationServiceFeeMultiplier`, `adjustReputation`. Evidence class: source-verified; committed negative test for caller standing (`contractors-veterinarian.test.ts` l.130-151); no runtime probe.
+## Trace
 
-## Full trace
+1. **Seed and fallback.** `createReputationState()` seeds every counterparty in
+   `COUNTERPARTY`, including `vet`, at `DEFAULT_REPUTATION_SCORE = 50`.
+   `getCounterpartyReputation` defaults unseen keys to neutral.
+2. **Writes and reversals.** Request `+1`, reply `±1`, cancel `-1` (reversing
+   the request grant), script `+1`, call_vet `+1`, euthanasia `+1`. Each
+   write records the clock day/year and reason.
+3. **Consumption.** The persisted score feeds
+   `reputationServiceFeeMultiplier` (request fee, call_vet, euthanasia) and
+   `reputationTermsMultiplier` (vet reply confidence). It does not create a
+   separate stored multiplier.
+4. **Observability.** The observation's `reputation` array contains the `vet`
+   row with score and `reputationBand`. `manage_consultation status` gives
+   `vetStanding: { score, price, terms }`. Nothing in the UI path recomputes a
+   second score.
+5. **Consistency caveat.** `reputationTermsMultiplier` can raise or lower
+   confidence even though the specialist's published accuracy is 90%; this is
+   documented in the code comment ("Vet standing scales confidence") but not
+   in `lat.md`. The pricing side is captured by VETR-07.
 
-`getReputationScore(state, COUNTERPARTY.vet)` (`reputation.ts` l.150-155) → `getCounterpartyReputation` (l.136-147) → persisted `state.reputation.counterparties.vet` or the neutral default. Writers: `adjustReputation` (l.196-249), called by the consult booking/reply/cancel and by the script/call/euthanasia handlers. Readers: the fee (consult, call, euthanasia), the reply confidence (`terms`), and the status/`get_reputation` readouts. No caller can supply a score: the tool schemas do not declare one (and the committed negative test asserts it).
+## Findings touching this stage
 
-## Verdict
-
-**Partial.** Standing is genuine persisted state with real read and write sites, and it is observable. The published `price` multiplier is inverted relative to the fee actually charged, and the advertised 0.90 reliability is never realized or checked against an outcome – it only scales the confidence number.
+- **VETR-07 (Low)** — standing fee multiplier is not documented in the tool
+  description or `lat.md`.

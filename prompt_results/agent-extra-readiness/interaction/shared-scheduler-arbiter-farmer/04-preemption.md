@@ -1,74 +1,47 @@
-# Stage 4 — Preemption
+# 04 — Preemption
 
-**Question:** does a higher-priority order actually displace an in-progress or
-queued lower-priority one through a live path, or is `preemptForHigherPriority`
-an advisory helper?
+## Scope
 
-## Live caller chain
+Trace `preemptForHigherPriority`; does a higher-priority order actually displace an in-progress or queued lower-priority one through a live path?
 
-- `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority`
-  (lines 1646–1688) preempts **active** orders that hold the incoming order's
-  machine or operator and whose `priority < incoming.priority`, except the
-  incoming order itself. The displaced order goes through `queueWorkOrder`
-  with a reason, is marked `stale: true`, and keeps every worked hour;
-  bindings are released.
-- It is called from
-  `src/farmbench/engine/scheduler/index.ts#preemptQueuedOrder` (lines 1624–1692,
-  call at 1676–1686).
-- `preemptQueuedOrder` is called from the **live queued-dispatch loop** in
-  `index.ts#runScheduler` at lines 1309–1335, when a selected queued order
-  cannot get a slot/operator/machine. `canUse` prevents preempting for a
-  resource the incoming order cannot use.
-- `preemptQueuedOrder` also handles **squad rotation**: a same-priority holder
-  can be demoted via `queuePreemptedHolder` (index.ts:1604–1618, 1661–1675)
-  when its squad ran more recently than the incoming order's squad. The squad
-  context is built from `squadIdForOperator` (`index.ts:743–762, 1325–1334`).
-- Preempted orders re-enter the queue and are visible to
-  `selectNextQueuedOrder`; `resumeWeatherPausedOrders` rebinds a stale machine
-  to a free compatible one (`index.ts:1731–1764`, via
-  `carry-over.ts#reassignStaleMachine`).
+## Contract
 
-`lat.md/scheduler.md#Scheduling loop` says "preemptForHigherPriority lets
-urgent work take resources" (line 61) and `lat.md/scheduler.md#Economy,
-information and capacity` says "preemption leaves resumable orders" (line 172).
-Both match the code.
+`lat.md/scheduler.md#Scheduling loop`: "`preemptForHigherPriority` lets urgent work take resources." `lat.md/scheduler.md#Economy, information and capacity`: "preemption leaves resumable orders".
+
+## Source trace
+
+- `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority` (line 1682) takes the full order list, an incoming `{id, priority, machineId, operatorId}`, and the clock day/year. For every order that is `active`, holds the same machine or operator, has strictly lower priority, and is not the incoming order, it calls `queueWorkOrder(order, "preempted by higher-priority order <id> ...")` — which releases machine and operator bindings — and stamps `stale: true`.
+- Live caller chain: `runScheduler` queued dispatch loop (`src/farmbench/engine/scheduler/index.ts:1324`) → `preemptQueuedOrder` (index.ts:1647) → `preemptForHigherPriority` (index.ts:1716). `preemptQueuedOrder` filters `active`/`paused_operator` holders with `order.priority < incoming.priority` (or squad starvation at equal priority), sorts candidates by priority then id, and calls `preemptForHigherPriority` for an active candidate. It is therefore reachable from a live tick, not advisory.
+- Tool-level preemption happens implicitly: the agent does not call a preempt tool; it just queues/activates a higher-priority order (e.g. sets priority via `reorder_work_order`) and the next tick preempts.
+
+## Evidence (`probe-verified`, seed 1)
+
+State: one active priority-0 `till` order (40 acres) on `chisel_plow_12ft` and one queued priority-10 `till` order; two machines, one crew. After one `runScheduler` tick:
+
+```
+WO-LOWA status=queued reason="preempted by higher-priority order WO-HIGH (day 0:1)" progress=35%
+WO-HIGH status=active machine=chisel_plow_12ft
+```
+
+The lower-priority holder really was displaced, kept its 35% progress, and the high-priority order took the machine.
 
 ## What works
 
-- **Preemption is not advisory.** The helper has a live caller in a real tick
-  (`createSchedulerSystem` → `runScheduler` → queued loop →
-  `preemptQueuedOrder` → `preemptForHigherPriority`). This disproves the
-  prompt's suspected "advisory-only" seam.
-- Displacement is resumable, not destructive: progress and coverage survive,
-  bindings are released, and the stale flag drives machine handover.
-- The `canUse` predicate stops an order from stealing a machine or operator it
-  cannot actually operate, and qualification is rechecked for the would-be
-  operator (`index.ts:1314–1323`).
+- Preemption is reachable from the live scheduler tick and mutates real state (`queueWorkOrder` + release bindings + `stale: true`).
+- The displaced order is resumable: `queueWorkOrder` keeps progress and sets the reason; the `sortPausedOrdersForResume`/resume paths can later re-activate it.
 
-## What is broken / missing
+## What is broken or missing
 
-1. Preemption ranks purely by numeric priority and (for squad rotation) by
-   squad last-run tick. **Enterprise identity and queue age are not inputs.**
-   A low-priority enterprise's active order can be displaced repeatedly by
-   higher-priority arrivals; it only regains dispatch priority through the
-   40-tick starvation escape in `selectNextQueuedOrder` (stage 5).
-2. A preempted order keeps its original `createdTick`, so its `queueWaitTicks`
-   is measured from creation, not from the moment it was demoted. In practice
-   this favours an older preempted order (it reaches the escape sooner), but
-   the docs do not state this and the observation `fairness.waitTicks` uses
-   the same definition — an agent may misread it as "time in queue."
-3. `preemptForHigherPriority` is exported and reachable from the root API
-   barrels (see `lat.md/api-barrels.md`); direct callers bypass the
-   `canUse`/squad guards that only `preemptQueuedOrder` applies. This is a
-   documentation/clarity seam, not a live-engine defect.
+- **Preemption ignores queue-wait fairness.** `preemptForHigherPriority` compares only `order.priority >= incoming.priority`; a holder that was just promoted by the `STARVATION_WAIT_TICKS` escape is preempted like any other active order. This is the root cause of the starvation defect (F1, [07-starvation-check.md](07-starvation-check.md)).
+- A preemption on a `paused_operator` holder is handled by `preemptQueuedOrder` directly (not by `preemptForHigherPriority`), and it also ignores queue age.
+- There is no observation field telling an agent that a work order was preempted other than `pausedReason` on the order (visible in `get_observation`).
 
 ## Fix
 
-- Add an age (and optionally enterprise) term to `preemptQueuedOrder`'s
-  candidate sort so a repeatedly-preempted low-priority order is not always
-  the first victim: e.g. sort by `priority` then by `queueWaitTicks` desc.
-- Document in `lat.md/scheduler.md#Carry-over and resume` that `waitTicks` is
-  measured from `createdTick`, and consider adding a `queuedAtTick` stamp for
-  an honest "time in queue."
-- Keep the live path as the only documented entry point; mark direct uses of
-  `preemptForHigherPriority` as engine-internal.
+In `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority`:
+
+- Pass the current tick (or a `protect` predicate) and skip candidates whose queue age at activation is at least `STARVATION_WAIT_TICKS`, or that were starvation-promoted in the current phase.
+- Mirror the same guard in `src/farmbench/engine/scheduler/index.ts#preemptQueuedOrder` for the `paused_operator` branch.
+- Add a regression test under `tests/unit/engine/` that queues a low-priority order, holds the slot for ≥ `STARVATION_WAIT_TICKS`, then feeds higher-priority work and asserts the low order gets at least one progress tick.
+
+Evidence class: `source-verified` + `probe-verified (seed 1)`.

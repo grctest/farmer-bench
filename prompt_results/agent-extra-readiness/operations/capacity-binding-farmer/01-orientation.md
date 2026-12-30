@@ -1,55 +1,53 @@
-# Stage 1 — Orientation: does the agent see capacity before ordering?
+# 01 Orientation
 
-**Verdict: PARTIAL.** A dedicated, phase-`*` read tool exists and is reachable; the per-round
-observation also carries a capacity block, but that block is gross/catalog-blind and can disagree
-with dispatch.
+**Question:** does the agent see available machine/labor capacity before placing an order?
 
-## Works
+## What works
 
-- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` registers
-  `get_action_capacity` at order 9, `phase: '*'` (`:194-200`). Its handler (`:200-335`) derives
-  resources via `capacityResourcesForState(state, context?.capacityResources, context?.catalog?.equipment)`
-  (`:201-205`), applies chore reserve (`:210-212`), computes `phaseCapacity` (`:213`), and publishes
-  `windowHours`, `crewHours`, `availableCrewHours`, `crew`, `machines`, `trucks`, `boundMachines`,
-  `schedulableMachines`, `schedulableCrew`, queue/active/paused counts and reserve/hour fields
-  (`:265-334`). **Live caller chain:** `TOOL_REGISTRY` → `schedulerToolEntries` →
-  `availableToolsForState` (phase `*` + state) → dispatcher `invokeToolCore` → handler.
-- `src/farmbench/engine/observe.ts#buildObservation` emits `Observation.capacity`
-  (`active/queued/paused/machineSlots/crewSlots`, `:2715-2722`, assembled `:4375`) so a text-only
-  agent sees queue depth and nominal slots each round. `lat.md/tools.md#Observations` promises
-  work orders and readiness views; those are present.
-- Queued orders are advertised as recoverable: `observe-views.ts:4940` names `get_action_capacity`
-  in the queued-order alert; `observe-alerts.ts`/`enabling-tool-integrity` normalize hints so an
-  agent does not follow a phantom tool (`lat.md/tools.md#Tool contracts and perception`).
+- `get_observation` returns a `capacity` slice whose fields are derived from the
+  same model as dispatch: `machineSlots`, `crewSlots`, `truckSlots`,
+  `windowHours`, `daylightHours`, `fieldHours`, `crewHours`, `machineHours`,
+  `truckHours`, `overheadReserveHours`, `phases` (one board per phase),
+  `serviceableTrucks`, `totalMachines`, `outOfServiceMachines` and queue depth
+  (`active`, `queued`, `paused`).
+  Source: `src/farmbench/engine/observe-views.ts` (~7920) and the `capacity` type
+  in `src/farmbench/engine/observe.ts` (~3914); `buildObservation` attaches the
+  slice (`src/farmbench/engine/observe.ts` ~5603, 6037).
+- `get_action_capacity` is registered in the scheduler domain and is callable in
+  every phase (`*`): `src/farmbench/tools/registry/scheduler.ts:194`. It reports
+  the reserve-adjusted budget (`availableCrewHours`, `schedulableMachines`,
+  `schedulableCrew`, `boundMachines`, `bindableCrew`) that dispatch actually
+  books.
+- The persona's opening prompt instructs the agent to call `get_action_capacity`
+  before hiring or committing (`src/farmbench/providers/prompt.ts:158`).
 
-## Broken / missing for an AI agent
+## Evidence from the seed-1 probe
 
-- **Observation capacity is not the dispatch capacity.** `observe-views.ts:5325` calls
-  `capacityResourcesForState(state)` with **no equipment catalog** and publishes raw
-  `capacityResources.machines`/`.crew` (`:5331-5332`), while `get_action_capacity` passes the
-  catalog and subtracts bound machines/reserves. Yard-only `construct` implements are excluded
-  only when a catalog is supplied (`capacity.ts#isYardOnlyMachine`, `:313-325`, used at `:374`),
-  so `Observation.capacity.machineSlots` can overstate what dispatch will bind. This is the
-  "gross slots" seam named in `lat.md/scheduler.md#Capacity`.
-- **No free-slot arithmetic in the public view.** `capacityTruthView` computes `dispatchSlots`
-  (`capacity.ts:1025-1031`, `:1057-1062`) but no tool or observation publishes it (see F3 in
-  `findings-and-fixes.md`). The agent sees `schedulableMachines`/`schedulableCrew` but not the
-  combined `min(machines-free, crew-free)` that dispatch actually uses
-  (`capacity.ts#availableSlotsFor`, `:652-662`; `scheduler/index.ts:782-788`).
-- `src/farmbench/runner/dispatcher.ts#createSession` calls `phaseCapacity(...capacityResourcesForState(...))`
-  at `:427-430` and **discards** the result; it is a validation, not an agent-visible preview.
-- **Tool surface check (`input-schema-fallbacks.*`):** `src/farmbench/tools/input-schema-fallbacks.json`
-  (`tools` table) carries argument keys for `get_action_capacity` (read keys only), `plant_field`,
-  `activate_work_order`, `start_work_order`, `cancel_work_order` and `order_input` (including
-  `machineId`/`operatorId`, `seedLotId`/`seed_units`, `work_order_id`, `refugeAcres`), so a native
-  tool-caller can express the enabling actions the observation names. `resume_work_order` is absent
-  from the fallback table but has a hand-written schema in `registry/scheduler.ts:1312`, so it is
-  still reachable. This is a **working** part of the surface; `lat.md/tool-domains.md#Schema fallbacks`
-  and `lat.md/tool-catalog.md#Provider schema surface` describe the policy.
+`probes/probe-orientation-capacity.seed1.ts` (seed 1, day 1, morning):
 
-## Fix
+- `get_observation` → `capacity` slice present with 23 keys, including
+  `machineSlots: 10`, `crewSlots: 1`, `truckSlots: 1`, 4 `phases` entries.
+- `get_action_capacity` → `crew: 1, machines: 10, trucks: 1,
+  crewHours: 6, availableCrewHours: 5.66, overheadReserveHours: 1.36,
+  schedulableMachines: 10, schedulableCrew: 1, bindableCrew: 1`.
+- Observation and the direct `capacityResourcesForState` /
+  `phaseCapacity` computation agree (`parity.observationMatchesDerived: true`).
 
-Mirror `get_action_capacity`'s net numbers into `Observation.capacity`: pass the catalog to
-`capacityResourcesForState` in `observe-views.ts:5325`, add `dispatchSlots` from
-`capacityTruthView`/`availableSlotsFor`, and label `machineSlots`/`crewSlots` as gross totals so
-an agent cannot mistake them for free slots.
+## What is broken or missing
+
+- The observation's `capacity.machineSlots` (10) counts every serviceable
+  machine, including tractor-mounted implements and the truck, while
+  `crewSlots` is 1. An agent can misread "10 slots" as 10 parallel passes. This
+  is documented (`lat.md/scheduler.md#Capacity`) but not explained in the
+  observation slice itself.
+- A **portion** of the orientation gap is structural: the only readout of *why*
+  a specific order did not bind is `get_action_capacity.workOrders` /
+  observation work-order `pausedReason`; there is no per-order
+  `governingConstraint` in the observation even though
+  `capacityTruthView` publishes one (see F5).
+
+## Verdict
+
+**Works with an observability caveat.** `source-verified`, `runtime-probed`,
+`docs-verified`.
+

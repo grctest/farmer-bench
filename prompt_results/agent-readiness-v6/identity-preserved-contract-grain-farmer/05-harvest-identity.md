@@ -1,35 +1,93 @@
 # Stage 5 — Harvest and identity
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Not functional (source-verified).** Harvest, malting grading and harvest provenance are implemented. Identity evidence is persisted on lot and field, and caller pass labels/hours are ignored. However the cleanout gate can never be satisfied through the public tools (F25-02), and the programme label itself can be supplied by the caller via `sample_lot` without a contract (F25-03).
 
-**Stage verdict: Partially functional.** Harvest mints a real, provenance-stamped lot with persisted protein/moisture/germination and grade; `record_isolation` and `sample_lot` persist identity evidence; `settle_specialty_contract` computes gates from state-derived seed-chain/hygiene/isolation evidence (not caller booleans), and saved-trait seed is blocked with a fine. Two defects: cleanout evidence hinges on the sprayer-hygiene seam and ignores trailer-bed cleanout (F25-05), and `sample_lot`'s persisted sample is re-derived rather than consumed at settlement (F25-06, Low).
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default, 365-day horizon. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
+| Requirement | Anchor | Evidence | Result |
 |---|---|---|---|
-| `harvest_field` registered, phase `*`, work-order builder | source-verified | `fieldWorkToolEntries` (`lat.md/tool-catalog.md:23`); `registry-work-order-harvest.ts#createHarvestWorkOrder`, `harvestHorizonDaysForCrop` (`:37` in crop-operations) | Exposed |
-| Mature/trafficable and header/frost gates | source-verified | `crop-kill-gates.ts#evaluateCropKillGates`, `weather.ts#frostHarvestGate`, `harvest.ts#headerMismatchOutcome`, `soil.ts#isTrafficable` (lat.md/crops.md:48,92; crop-operations.md:92) | Executed |
-| Harvest stamps provenance, quality, protein | source-verified | `crop-completion-harvest.ts:1440-1509`: lot `grade`, `testWeight`, `harvestReport` with `proteinPct`/`germinationPct`/`cumulativeDailyQuality`, variety and `field.specialtyIdentity?.programmeId`; `harvestToInventory` is the single lot-mint choke point (`crops.md:82`) | Effective |
-| `record_isolation` persists measured distance | source-verified | `markets-specialty.ts:691-757` writes `isolationDistanceM`/`isolationRequiredM` to field and/or lot, `isolationMet` result; `IP_ISOLATION_REQUIRED_M = 50` (`specialty-contracts.ts:301`) | Executed / Durable |
-| `sample_lot` persists a state-derived identity record | source-verified | `markets-specialty.ts:618-690`: `deriveIdentityRecord` + `specialtyIdentityGates`, writes to lot and field identity; caller `variety`/booleans not read (`:304-308`, `:1360-1374`) | Executed |
-| Identity gates are state-derived at settlement | source-verified | `specialtyIdentityGates` (`specialty-contracts.ts:1190-1263`): approved SKU, isolation, cleanout, off-type, refuge, audit; `deriveIdentityRecord` (`markets-specialty.ts:254-360`) reads seed chain, hygiene, bin prep, isolation, purity, refuge | Effective |
-| Saved-trait seed blocks and fines | source-verified | `markets-specialty.ts:831-867` (`PLANTING_BLOCKED`, `postLicenceFine`); `stewardshipAudit` fine 50,000c (`specialty-contracts.ts:378,396-405`) | Executed / Settled |
-| Cleanout evidence relies on sprayer hygiene, not trailer-bed cleanout | source-verified | `markets-specialty.ts:278-285` counts `hygiene.machines[].lastCleanoutDay`; `crop-haul.ts#recordTrailerBedCleanout`/`hasHaulReceipt` exists but has no caller in identity derivation | **Gap — F25-05** |
-| `sample_lot` sample id is regenerated at settlement | source-verified | `deriveIdentityRecord` sets `sampleId: SAMPLE-<year>-<day>-<lot.id>` (`markets-specialty.ts:356`) on every settlement, overwriting the persisted sample; the gate values themselves are re-derived from chain state | **Low — F25-06** |
-| Lot/field provenance survives next tick/year | source-verified | identity records live on `inventory`/`fields` seams; `invariants-extra.ts` validates contract seam; `store-root-crop`/lot provenance helpers in `crops.md` | Durable |
+| Harvest mature trafficable field | `src/farmbench/tools/registry/field-work.ts#harvest_field` (order 17, `*`) → `applyHarvestCompletion` (666) | harvest gates, work order, settlement | Pass |
+| Malting grade from N/moisture/germination | `crop-completion-harvest.ts#maltingBarleyHarvestSettlement` (373), `crop-quality.ts#maltingBarleyQuality` (2114) | persisted proteinInputs and seed germination | Pass |
+| Lot provenance (variety/programme) | `harvest.ts#harvestToInventory` (828), `crop-completion-harvest.ts` (1492) | stamps `varietyId`, `programmeId`, `specialtyIdentity` | Partial — programme only if field identity already set |
+| Isolation evidence | `markets-specialty.ts#record_isolation` (order 31.8) | writes `isolationDistanceM` + `isolationRequiredM: 50` to field/lot | Pass |
+| Sample evidence | `markets-specialty.ts#sample_lot` (order 31.7) | derives identity from state; writes lot + field | Pass (with F25-03) |
+| Caller labels ignored | `deriveIdentityRecord` | ignores caller `passedSpec`, `offTypePct`, `cleanoutHours*`, `isolationDistanceM` at settlement | Pass |
+| Saved-trait seed blocks/fines | `settle_specialty_contract` | `PLANTING_BLOCKED` + 50,000-cent fine | Pass |
+| Cleanout gate | `specialtyIdentityGates` (1208) / `deriveIdentityRecord` (289) | hygiene seam only; planter/combine cannot enter it | **Fail (F25-02)** |
+| Off-type gate | `offTypePctFromSeedPurity` | derived from seed-lot purity | Pass |
+| Refuse gates | `specialtyIdentityGates` | `refuge` waived without attestation | Partial (F25-04) |
+| Documents filed | `file_specialty_document` | published ids only | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tools/actions + schemas.** `harvest_field` (field_work, `'*'`, `fieldId`/`field_id`, `zoneId`/`zones[]`, `headerId`, combine settings, `trafficOverride`); `record_isolation` (markets, `M/A/E`, `fieldId`/`field_id`/`lotId`/`lot_id`, `distanceM`/`distance`, `neighbouringCrop`/`neighborCrop`, aliases admitted via `REQUIRED_TOOL_ARGS` `registry.ts:543-546`); `sample_lot` (markets, `M/A/E`, `lotId`/`lot_id`, `contractId`/`contract_id`, `programmeId`/`contractKind`, hand-written `schemaWithExtraArgs('sample_lot','markets',{contractKind})`); `file_specialty_document` for cleanout/off-type/malting rows (Stage 2).
-- **Registration/availability.** All in `specialtyMarketToolEntries` (`registry.ts:171`) or `fieldWorkToolEntries`; no `available`/`prerequisite` gate; admitted in M/A/E for a crop farm.
-- **Handler → engine mutation.** `record_isolation` patches field/lot identity. `sample_lot` calls `deriveIdentityRecord`, `specialtyIdentityGates`, `specialtyIdentityFailures`, then patches lot and (via chain field) field identity; returns `gates`/`failed` for the agent. `harvest_field` creates a work order; completion applies `applyHarvestCompletion` → `harvestToInventory`, which mints one lot stamped with variety, programme identity and protein/germination/moisture/grade evidence.
-- **Scheduler/Night caller.** Harvest completion is gated by `applyCropWorkOrderCompletion`/`applyHarvestCompletion`; Night grade aging and co-storage risk update persisted lot quality (`crop-quality.ts#advanceStoredCropQuality`, `drying.ts#applyCoStoredRiskIndexesNight`), and `market-system.ts` Night fills re-check `specialtyIdentityGates` for limit-order fills (`:1583-1610`).
-- **Persisted state/invariants.** `field.specialtyIdentity`, `lot.specialtyIdentity`, `lot.harvestReport`, `lot.grade`, `lot.seedLotId`, hygiene `lastCleanoutDay`, structure `lastBinPrepYearIndex`; `assertStateInvariants` validates lot/field seams; `assertSprayerHygieneState` validates hygiene bounds.
-- **Observation/alert.** `sample_lot` returns fine-grained `identityGates` and `failed` reasons with `enablingTool: sample_lot`/`record_isolation`; `record_isolation` returns `isolationMet`; `get_field_status` exposes field identity; food-safety refusals name `sample_lot` as enabling tool (`food-safety.ts:606-622`).
-- **Ledger/NAV.** No cash at harvest; growing crop becomes inventory at book value; lot quality is priced later at settlement. Cleanout via `manage_sprayer clean` and bin prep post their own labour/water costs.
-- **Exact source symbols.** `createHarvestWorkOrder`, `applyHarvestCompletion`, `harvestToInventory`, `deriveIdentityRecord`, `specialtyIdentityGates`, `specialtyIdentityFailures`, `record_isolation`, `sample_lot`, `stewardshipAudit`, `cleanoutEvidenceStatus`, `cleanoutComplete`, `offTypeToleranceMet`, `refugeComplianceMet`, `postLicenceFine`.
+### `harvest_field` (`*`, order 17)
 
-**Guard paths.** Missing lot → `UNKNOWN_LOT`; unknown programme → `UNKNOWN_PROGRAMME`; invalid distance → `VALIDATION_ERROR`; failed identity at settlement → `IDENTITY_GATES_FAILED` with `enablingTool: sample_lot` and the specific failed gates; saved trait seed → `PLANTING_BLOCKED` with fine. All non-destructive (lot retained on gate failure).
+- **Provider schema:** includes `field_id`, `header_id`, `mismatchOverride`, `frostOverride`, `forecastMinC`, combine settings, `machine_id`, `operator_id`, zone scope.
+- **Handler:** `field-work.ts` `harvest_field` → `createHarvestWorkOrder` (harvest gates: maturity, trafficability, window, frost, header coverage) → work order bound to a combine.
+- **Completion:** `crop-completion-harvest.ts#applyHarvestCompletion` (666):
+  - computes yield/quality, malting protein from `field.proteinInputs`, DON/fusarium, germination;
+  - calls `harvestToInventory` with `varietyId` from the latest completed plant order and `programmeId` from `field.specialtyIdentity?.programmeId`;
+  - `harvestToInventory` (`harvest.ts` 828) mints lot `L-<order.id>` (consumed quantity, grade, moisture, test weight, `valueCentsPerUnit`, `harvestReport`) and stamps `specialtyIdentity` when a programme/variety exists.
+- **Engine mutation:** inventory lot, field history, harvest report, crop-sale revenue is *not* posted at harvest.
+- **Ledger/NAV:** no cash; inventory value on NAV.
+- **Observation:** field stand cleared; lot visible via `get_inventory`; malting fields carry `harvestReport.proteinPct/germinationPct`.
+- **Exact symbols:** `applyHarvestCompletion`, `maltingBarleyHarvestSettlement`, `maltingBarleyQuality`, `harvestToInventory`, `combineLossFromSettings`, `harvestGradeForCrop`.
+- **Evidence class:** `source-verified`.
 
-**Out-of-scope note.** Livestock, processing lines and greenhouse trees are not audited here except where they share lot/quality plumbing (`finishedGoodSaleGate`, `gradedLotSettlementBlock` are referenced by settlement outlets).
+### `record_isolation` (`M/A/E`, order 31.8)
+
+- **Schema:** generated keys include `field_id`, `lot_id`, `distanceM`, `distance`, `neighbouringCrop`, `neighborCrop`.
+- **Handler:** requires finite non-negative `distanceM` and at least one of field/lot; writes `{isolationDistanceM, isolationRequiredM: 50, neighbouringCrop?}` into `specialtyIdentity` on the field and/or lot. Returns `isolationMet` and `enablingTool: sample_lot` when met, else `get_specialty_terms`.
+- **Mutation:** field/lot `specialtyIdentity`. **Ledger/NAV:** none.
+- **Evidence class:** `source-verified`.
+
+### `sample_lot` (`M/A/E`, order 31.7)
+
+- **Schema:** generated keys include `lot_id`, `contract_id`, `programmeId`, `contractKind`, `action` (the handler's explicit extra is `contractKind`).
+- **Handler:**
+  - requires `lotId`, finds the lot;
+  - resolves `programmeId` as `contract?.programmeId ?? knownProgramme(input.programmeId ?? input.contractKind ?? null)` — **a caller can supply the programme with no contract**;
+  - calls `deriveIdentityRecord(state, lot, programmeId)` (below);
+  - persists the derived record on the lot and, when the seed chain has a field, on the field;
+  - returns `{identity, gates, failed}`.
+- **Derived record (`deriveIdentityRecord`, line 260):**
+  - `seedChainForLot` finds the harvest order (`L-<id>`) and the field's `plant_crop` order; reads `seedLot` from inventory;
+  - `approvedSkuId` from the seed lot's persisted identity/productId;
+  - `isolationDistanceM` from field or lot identity (recorded only via `record_isolation`);
+  - cleanout from hygiene-seam machines whose id matches plant/harvest machine ids (never true for grain — F25-02);
+  - `offTypePct = 1 - seedLot.purity`;
+  - `refugeAcres/TotalAcres` from the seed lot's identity (caller attestation);
+  - `stewardshipAuditPassed: !stewardshipAudit(savedTraitSeed).blocked`;
+  - `variety` from persisted field/lot variety or seed productId;
+  - fabricates `sampleId: SAMPLE-<year>-<day>-<lotId>` and sample date. There is no separate sample record type; it is a derived stamp.
+- **Mutation:** `lot.specialtyIdentity`, `field.specialtyIdentity`.
+- **Ledger/NAV:** none (free).
+- **Observation recovery:** settlement failure names `enablingTool: sample_lot`; but for grain the failing `cleanout` gate cannot be changed by re-sampling.
+- **Critical implication (F25-03):** because `sample_lot` accepts a caller `programmeId` without a contract, and `settle_specialty_contract` accepts a lot identity without a contract, any programme whose document list omits `cleanout_log`, `off_type_sample`, `isolation_record`, `approved_seed_sku` and audit requirements is trivially satisfiable. `ethanol_processor` (documents `delivery_slot`, `moisture_record`, `test_weight_record`; empty approved SKU list; no stewardship audit) yields `gates.allMet === true` on any lot and a 25 cent/bu premium at settlement — with no contract, no documents, and no measurement. `fresh_pumpkin` (1 c/lb) and `florist_recurring` (18/bunch, with the persisting grade gate) are similarly reachable once the programme is stamped via `sample_lot`.
+- **Evidence class:** `source-verified`.
+
+### `file_specialty_document` for cleanout/off-type/malting rows
+
+- Filing a `cleanout_log`, `off_type_sample` or `malting_spec` row only appends an id to `contract.documents` and satisfies the `MISSING_DOCUMENT` gate. It does **not** set `cleanoutHoursLogged`, `offTypePct` or `proteinPct`; those are derived from state. This separation is correct, but combined with F25-02 it means a fully filed `cleanout_log` cannot satisfy the identity gate.
+
+### Identity gates (`specialtyIdentityGates`, line 1208)
+
+- **AND gate shape:** `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge`, `audit`, `varietyMet` (folded into `approvedSku`), `allMet`.
+- **Per-gate rule:**
+  - approved SKU: waived when `approvedSkuIds` empty; otherwise `seedSkuGateMet`; `corn_early` on `ip_corn` blocked unless off-type sample passes;
+  - isolation: waived unless `isolation_record` listed;
+  - cleanout: waived unless `cleanout_log` listed; otherwise `cleanoutEvidenceStatus(logged, required) === 'met'`;
+  - off-type: waived unless `off_type_sample` listed;
+  - refuge: required if `refuge_record` listed or refuge acres present on the record (so an attestation voluntarily activates it);
+  - audit: required when `requiresStewardshipAudit`;
+  - variety: required when `variety_record` listed.
+- **Callers:** `sample_lot`, `settle_specialty_contract`, and the Night limit-fill gate (`market-system.ts` line 1764, blocking limit fills for a lot whose programme identity fails).
+- **Evidence class:** `source-verified`.
+
+## Findings identified in this stage
+
+- F25-02 (Critical): cleanout gate unsatisfiable.
+- F25-03 (Critical): programme identity + premium without a signed contract.
+

@@ -1,24 +1,35 @@
-# Stage 5 — Enabling tool
+# 5. Enabling tool
 
-**Question:** does each alert name a callable tool that refreshes or replaces the stale item?
+Prompt question: **does each alert name a callable tool that refreshes or replaces the stale item under `--seed 1`?**
 
-## What works (source-verified)
+## What the alerts name
 
-All enabling tools named by the staleness alerts are registered, provider-visible and callable:
+- Imagery alerts (`imagery.ts#imageryAlerts`) always set `enablingTool: 'order_imagery'`.
+- Advice alerts (`info-state.ts#adviceAlerts` and `observe-alerts.ts` stale block) name `enablingTool: 'get_advice'`.
+- The field imagery observation (`observe-views.ts#imageryObservation`) names `apply_imagery_prescription` while fresh and `order_imagery` once stale.
+- `get_imagery_status` publishes `enablingTool: 'order_imagery'`.
 
-- `order_imagery` — `src/farmbench/tools/registry/imagery.ts#imageryToolEntries` order 155, domain `field_work`, phase `M/A/E`. Calls `orderImagery` (new reading with a new id, fresh expiry from `addInfoDays`), charges 90k/120k/180k¢, posts a ledger entry. This is the refresh/replace tool named by every `imageryAlerts` row and by `get_imagery_status`.
-- `apply_imagery_prescription` — same file, order 156; writes per-zone VRI factors after passing `imageryFresh`.
-- `get_imagery_status` — order 157, phase `*`, `readOnly: true`.
-- `get_advice` — `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` order 54, domain `observe`, phase `*`, `readOnly: false` (paid). This is the refresh tool named by `adviceAlerts`.
+Both tools are registered in the public catalog:
+- `order_imagery` — `src/farmbench/tools/registry/imagery.ts:26`, phase `M/A/E`.
+- `get_advice` — `src/farmbench/tools/registry/info-advice.ts:270`, phase `*`.
 
-`src/farmbench/engine/enabling-tool-aliases.ts#resolveEnablingTool` maps only historical ids (`get_apiary_status`, `hold_flowers`); `order_imagery`/`get_advice` pass through unchanged. `src/farmbench/engine/observe-alerts.ts#finalizeAlert` validates each alert's `enablingTool` with `validateRegisteredToolReference` against the name set installed by `installRegisteredToolNames` at session boot (`enabling-tool-integrity.ts`), so a phantom id would be stripped. A dedicated coverage check exists at `tools/registry.ts#enablingToolCoverageReport`.
+## Runtime probe (seed 1)
 
-**Conclusion:** the prompt's suspected "alerts name no enabling tool" seam is **not present**. Both alert families name a live refresh tool, and the registry/validation path confirms resolvability.
+- Day 13 alert named `order_imagery`. Calling `order_imagery` on day 16 returned `OK`, `orderId: IMG-F-001-0-16-2`, cost 180,000 cents; the new order was stored fresh with `daysToExpiry: 7`.
+- Stale advice alert named `get_advice`. A `get_advice` call on that source returned a new read with a new `expiresAt`.
+- Advice refusal `STALE_ADVICE` included `enablingTool: "get_advice"`. Equipment stale gate includes `enablingTool: 'get_advice'`.
 
-## What is broken / missing
+## Defects
 
-- No missing tool. Residual adjacent defect: **F3 (low)** — the imagery status row still shows advice from the expired order it is telling the agent to replace; see [findings-and-fixes.md](findings-and-fixes.md#F3).
+1. **F1 — refresh does not clear the stale alert.** After ordering `IMG-F-001-0-16-2` the alert list still contained `imagery:IMG-F-001-0-1-1` (`stale`, `daysToExpiry: -1`). The agent follows the named tool but the old condition remains, so the alert cannot be actioned to completion. Only the latest order per field should drive alerts, or superseded orders should be discarded.
+2. **F2 — the 12-order retention cap blocks a season's refreshes.** With cash raised to 100,000,000 cents, ordering 13 times returned `RECORD_CAP_EXCEEDED` on the 13th call while 12 orders were retained. Satellite NDVI has a 14-day revisit, so a 365-day year needs ~26 refreshes; the agent is locked out mid-season with no discard tool.
+3. **F3 — stale prescription refusal drops the enabling tool.** The engine returns `{ reason, enablingTool: 'order_imagery' }` but `src/farmbench/tools/registry/imagery.ts:57` returns only `{ orderId }` on failure, so the caller sees `PRECONDITION_FAILED` without the next step.
 
-## How to fix
+## Verdict
 
-No wiring change needed for enabling tools. Optionally add `order_imagery`/`get_advice` to a pinned coverage assertion so a future rename is caught at boot (the generic `finalizeAlert` already strips unknown ids).
+**Alerts name callable tools and those tools work, but the refresh loop is not resolvable over a full season.** The enabling tool is callable and mutates state (new dated reading, ledger debit); it just does not clear the stale alert and hits a hard 12-order cap.
+
+## Evidence
+
+- `source-verified`: `tools/registry/imagery.ts`, `tools/registry/info-advice.ts`, `imagery.ts#imageryAlerts`, `info-state.ts#adviceAlerts`.
+- `runtime-probed`: seed-1 order/reorder, cap, and stale-refusal probes.

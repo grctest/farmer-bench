@@ -1,63 +1,40 @@
 # Stage 7 — Failure modes and recovery
 
-Verdict: **partially functional** (5 of 6 required rejection modes verified;
-insufficient cash is not a specific rejection — WS-01). Evidence class:
-**source-verified**. No runtime probe.
+**Question.** Enumerate an out-of-stage tool, an over-large weed for mechanical control, a non-row-crop hoe, insufficient cash, a blocked label and a duplicate application. Verify each rejection is specific, non-destructive and recoverable.
 
-## Gate summary
+**Gate verdict: Partial** (source-verified). All six requested gates exist (plus two related ones: below-threshold seedbank and missing implement), return specific canonical codes, and leave state unchanged. Recovery is generally possible via the named next tool. Two mechanical gates omit an `enablingTool` payload field (WD-05), and the mechanical path has no upfront cash guard (the charge posts at Night and may push cash negative), which is recoverable but not advertised.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed (E) | pass | All codes in `tools/tool-codes.ts` / `DOMAIN_REJECTION_CODES`; enabling tools registered. |
-| Reachable (R) | pass | Rejection paths return unchanged state at creation/activation boundaries. |
-| Executed (X) | partial | Cash shortfall is not gated before dispatch; cost posts unconditionally at completion. |
-| Effective (F) | pass | Stage/crop/timing gates change control efficacy or refuse before state change. |
-| Observable/recoverable (O) | partial | No `INSUFFICIENT_FUNDS` code or enabling tool on the weed work-order path. |
-| Settled/durable (S) | pass | Charge dedupe and notice dedupe prevent double posting. |
-| Repeatable/economical (P) | n/a | stage 8. |
+## Evidence matrix
 
-## Evidence matrix — required probes
+| Failure mode | Gate symbol / code | Specific? | Non-destructive? | Recoverable? | Source | Evidence class |
+| --- | --- | --- | --- | --- | --- | --- |
+| Out-of-stage tool (mechanical on large, or herbicide on non-weed guild) | `weedToolDecision` → `WEED_TOO_LARGE_FOR_MECHANICAL`; spray threshold/consultation gate → `BELOW_ACTION_THRESHOLD` / `SCOUT_REQUIRED` | Yes — distinct codes per condition | Yes — activation rejects before mutation | Yes — choose herbicide or scout again | `src/farmbench/engine/application-constraints.ts:931–1012`; `src/farmbench/tools/registry/field-work-resistance.ts` | source-verified |
+| Over-large weed for mechanical control | `WEED_TOO_LARGE_FOR_MECHANICAL` (activation gate checks stage > medium) | Yes | Yes — no state mutation | Yes — switch to `spray_field`; **`enablingTool` missing** (WD-05) | `src/farmbench/tools/registry-work-order-activation.ts:907–1020` | source-verified |
+| Non-row-crop hoe | `HOE_NON_ROW_CROP`; plus `ROW_SPACING_MISMATCH` (< 0.3 m) and `CANOPY_CLOSED` (late canopy) | Yes | Yes | Yes — use `mechanical_weeder`; **`enablingTool` missing** (WD-05) | `src/farmbench/tools/registry-work-order-activation.ts:907–1020` | source-verified |
+| Insufficient cash | `spray_field` → `createSprayWorkOrder` checks cash + operating line → `INSUFFICIENT_FUNDS`; mechanical `weed` pass has **no upfront guard**, charge posts at Night via `weedCompletionCharges` | Yes for spray; **no gate** for mechanical | Yes — no order created on spray | Yes — sell/harvest or wait; mechanical charge is recoverable but may overdraft | `src/farmbench/tools/registry-work-orders.ts:2330–2390`; `src/farmbench/engine/agronomy.ts:804, 2419` | source-verified |
+| Blocked label | `applySprayLabelChecks` → `LABEL_VIOLATION` (strict mode blocks pollinator/max-rate/uncertified-RUP/high-wind/rainfast/inversion) and `LABEL_RATE_EXCEEDED` for rate | Yes — separate codes | Yes — no chemical consumed on strict block | Yes — change product/timing | `src/farmbench/tools/registry/field-work.ts:356–435`; `src/farmbench/tools/registry-work-orders.ts:2330–2390` | source-verified |
+| Duplicate application | `DUPLICATE_SPRAY` (same-field duplicate within 7 d via `duplicateSprayForField`) | Yes | Yes | Yes — wait out the window or use a different mode (which also trains resistance if repeated) | `src/farmbench/tools/registry/field-work.ts:356–435` | source-verified |
+| Below-threshold seedbank | `WEED_PRESSURE_BELOW_THRESHOLD` with `enablingTool: 'scout_field'` | Yes | Yes | Yes — re-scout | `src/farmbench/tools/registry-work-order-activation.ts:907–1020` | source-verified |
+| Missing weed implement | `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'` | Yes | Yes | Yes — `configure_machine` or buy a weeder/hoe | `src/farmbench/engine/scheduler/machine-capability.ts`; `src/farmbench/tools/registry/machinery-configure.ts` | source-verified |
 
-| Probe | Result | Exact symbol / path | Evidence class |
-|---|---|---|---|
-| Out-of-stage tool | specific, non-destructive | `application-constraints.ts#weedToolDecision` L912–967 (`HOE_NON_ROW_CROP`, `WEED_TOO_LARGE_FOR_MECHANICAL`, off-label efficacy 0.7); `engine/crop-operations.ts#applyFieldOperationCompletion` L1751–1762 notice with `enablingTool: 'spray_field'` | source-verified |
-| Over-large weed for mechanical | specific, non-destructive | `tools/registry-work-order-activation.ts` L906–919 `WEED_TOO_LARGE_FOR_MECHANICAL`; completion L1795–1813 (`mechanicalSeedbankAfter(..., failed=true)` + sprayDamage) | source-verified |
-| Non-row-crop hoe | specific, non-destructive | `application-constraints.ts#isRowCrop` L894; activation L844–855 `HOE_NON_ROW_CROP`; completion L1805–1808 | source-verified |
-| Insufficient cash | **not a specific rejection** | No `cashCents` gate in `registry-work-orders.ts#createOperationWorkOrder` / `#activateCropWorkOrderCore` or `registry/scheduler.ts#start_work_order`; `engine/agronomy-charges.ts#settleAgronomyCharges` L87–106 posts unconditionally → **WS-01** | source-verified |
-| Blocked label (chemical weed control) | specific, non-destructive | `tools/work-order-label-checks.ts#applySprayLabelChecks` L64, `#BLOCKING_LABEL_REASONS` L250; `registry-work-orders.ts#createSprayWorkOrder` L2222/L2245 `LABEL_VIOLATION`; strict mode blocks | source-verified |
-| Duplicate application | deduped at settlement | `engine/agronomy.ts#weedChargeOrderTag` L740, `#ledgerRecordsWeedOrder` L744, `#withWeedOrderTags` L754; chemical `DUPLICATE_SPRAY` (`application-constraints.ts` L1138, `field-work.ts` L451) | source-verified |
+## Trace
 
-## Complete trace
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | `start_work_order` → `activate_work_order` (weed); `spray_field` (herbicide) | `src/farmbench/tools/registry-work-orders.ts`; `src/farmbench/tools/registry/field-work.ts` | source-verified |
+| Registration / availability | All gates run inside handlers/activation, after dispatcher validation; codes are canonical domain rejections (stay `rejected`, not `HARNESS_ERROR`). | `src/farmbench/tools/tool-codes.ts` | source-verified |
+| Handler | Activation gate order: implement capability → operation gates (non-row/small/row-spacing/canopy/large) → funds; spray gate order: work window → drift → threshold/consultation → rate → duplicate → label checks → funds. | `src/farmbench/tools/registry-work-order-activation.ts:907–1020`; `src/farmbench/tools/registry/field-work.ts:356–435` | source-verified |
+| Engine mutation | Rejected calls create no order/effect and consume no inputs or cash. | `src/farmbench/tools/registry-work-orders.ts:2330–2390` | source-verified |
+| Scheduler / Night caller | Rejection short-circuits before scheduler; no work order exists to progress. | `src/farmbench/engine/scheduler/index.ts` | source-verified |
+| Persisted state / invariants | State is unchanged on rejection; a retry sees the same persisted values. | `src/farmbench/engine/state/invariants.ts:750–790` | source-verified |
+| Observation / alert | Rejection code + message is the agent's signal; `enablingTool` present for most gates. | `src/farmbench/tools/registry-work-order-activation.ts` | source-verified |
+| Ledger / NAV settlement | No ledger post on rejection. | `src/farmbench/engine/agronomy.ts:804` | source-verified |
 
-- **Public tool/action + schema:** `start_work_order` (`operation: 'weed'`,
-  `tool`/`implement_id`) → `activate_work_order` (`machine_id`, `operator_id`)
-  → `spray_field` for chemical control → `scout_field` for the enabling read.
-  Provider/validation schemas for `start_work_order` were confirmed to admit
-  `operation` and `tool` (read-only exported-schema inspection).
-- **Registration/availability predicate:** single registrations; `start_work_order`
-  phase `M/A/E`; rejections occur before any state mutation at creation or
-  activation (`registry-work-orders.ts` / `registry-work-order-activation.ts`).
-- **Handler / engine mutation on rejection:** all verified rejection branches
-  return `{ state, code, data }` with the **original** state; no ledger, work
-  order or seedbank mutation. Completion-time rejections (`crop-operations.ts`
-  L1795–1813) still book the documented seed-spread/damage consequence — this
-  is the intended "scenic drive" penalty, not a rollback of a legal pass.
-- **Scheduler/Night caller:** accepted orders settle charges once at Night via
-  `weedCompletionCharges` → `settleAgronomyCharges`; `withWeedOrderTags` marks
-  only the newly appended postings.
-- **Persisted state/invariants:** rejection codes in `tools/tool-codes.ts`
-  (`WEED_PRESSURE_BELOW_THRESHOLD`, `HOE_NON_ROW_CROP`,
-  `WEED_TOO_LARGE_FOR_MECHANICAL`, `ROW_SPACING_MISMATCH`, `CANOPY_CLOSED`,
-  `LABEL_VIOLATION`, `DUPLICATE_SPRAY`, `WEED_SEEDBANK_HIGH`, etc.); notice ids
-  deduped by `uniqueNoticeId`.
-- **Observation/alert:** rejection results carry `reason`/`enablingTool`
-  (`scout_field`, `get_machinery_status`, `spray_field`, `manage_sprayer clean`).
-- **Ledger/NAV settlement:** no money moves on a rejected creation/activation;
-  `INSUFFICIENT_FUNDS` is used elsewhere (e.g. `createWinteriseIrrigationWorkOrder`
-  L2511–2519) but not on the weed path — see WS-01.
-- **Recovery:** each specific refusal names a lawful next tool; `activate_work_order`
-  queues (`QUEUED`) when resources are unavailable rather than silently paying.
-- **Exact source symbol:** `tools/registry-work-order-activation.ts` weed gate,
-  `application-constraints.ts#weedToolDecision`,
-  `engine/crop-operations.ts#applyFieldOperationCompletion`,
-  `engine/agronomy.ts#weedChargeOrderTag`, `tools/tool-codes.ts`.
+## Defects
+
+- **WD-05 (Low)** — `WEED_TOO_LARGE_FOR_MECHANICAL` and `HOE_NON_ROW_CROP` rejections omit `enablingTool`, so the agent gets a specific code but no machine-readable next step.
+
+## Notes
+
+- The defensive disallowed branch in `crop-operations.ts` (which would book spray damage if a disallowed pass reached completion) is unreachable through the activation gate, which is the correct design; no finding is raised for it.
+- The `weed` order's lack of an upfront cash check matches the repo-wide "settle at Night" model and negative cash is permitted; it is recorded as a friction note, not a defect.

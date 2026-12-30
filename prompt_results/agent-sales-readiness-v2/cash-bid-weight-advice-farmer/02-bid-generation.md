@@ -1,124 +1,80 @@
-# Stage 2 — Bid generation
+# 02 — Bid generation
 
-> Does `cashBidCents` emit a seeded noisy bid tied to a real market close?
+## Question
 
-**Answer: yes, and it is never honoured.** The bid is a deterministic ±2% draw
-around the current market close or the canonical lot quote. It is addressed by
-day only (not year or phase), and no settlement path consumes it.
+Does `cashBidCents` emit a seeded noisy bid tied to a real market close?
 
-## What the design docs claim
+## Source trace
 
-- `lat.md/events-markets.md#Market report rhythm`: "`cashBidCents` gives a noisy
-  daily bid" and "Cash bids and `supplyShockReadContext` remain advisory, not
-  settlement authorities."
-- `lat.md/events-markets.md#Market report rhythm`: a lot-bound bid "anchors the
-  bid to `spotQuoteForLot`, returns the settleable quote, unit, spread and
-  `sell_spot` action".
+`src/farmbench/engine/market-rhythm.ts#cashBidCents` (line ~309):
 
-## What the code actually does
+- Resolves the base from `basePriceCentsPerUnit` (lot-bound path, supplied by
+  `spotQuoteForLot`) or `state.market.pricesCents[marketCrop]` (unbound path).
+- Draws `uniform(seed, 'markets.report', day, bid:<crop>:<yearIndex>:<phase>, 0)`.
+- Returns `round(current * (0.98 + cadence * 0.04))`, clamped to ≥ 1.
+- Returns `null` when there is no price.
+- Deterministic for a fixed seed/year/day/phase; changes every phase.
 
-`src/farmbench/engine/market-rhythm.ts#cashBidCents` (lines 268–291):
+Live caller chain:
 
-```ts
-const marketCropId = marketCrop(crop);
-const current = basePriceCentsPerUnit ?? state.market?.pricesCents[marketCropId];
-...
-const cadence = uniform(seed, 'markets.report', state.clock.day, `bid:${marketCropId}`, 0);
-return Math.max(1, Math.round(current * (0.98 + cadence * 0.04)));
+`manage_markets action=bid` (`src/farmbench/tools/registry/market-rhythm.ts`)
+→ `cashBidCents` → `marketRhythmToolEntries` → `TOOL_REGISTRY` (registry.ts:141)
+→ `availableToolsForState` / dispatcher. No other caller (`rg cashBidCents`:
+4 hits: definition, import, unbound route, lot-bound route).
+
+## What the unbound path returns
+
+`manage_markets action=bid` with `crop: 'corn'` at seed 1, day 1 morning:
+
+```json
+{"crop":"corn","bidCents":468,"unit":"bu","spotQuoteCentsPerUnit":460,
+ "spreadCentsPerUnit":8,"bidBasis":"market-close"}
 ```
 
-- The base is the live market close, or the canonical lot quote when the tool
-  passes `quote.priceCentsPerUnit`.
-- The draw uses the `markets.report` stream at `(seed, day, "bid:<crop>", 0)`.
-  `yearIndex` and `phase` are absent, so the same calendar day in every year
-  yields the same bid.
-- The range is exactly ±2% of the base, rounded to whole cents, floored at 1.
+- The reference quote is the live `market.pricesCents['corn']` (460 c/bu), the
+  same value `get_observation` publishes for the lot quote base.
+- The bid is seeded and bounded to ±2% of the close.
+- The bid **can be above** the close: at seed 1, day 1 it is `+8 c/bu` (468 vs
+  460). The symmetric formula means a "cash bid" can advertise a price higher
+  than what settlement will pay.
+- The lot-bound form (`lotId`) returns the settleable `spotQuoteForLot` quote
+  or a `sell_spot`-compatible `enablingTool`:
 
-`src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`:
-
-- unbound (`action: 'bid'`, no `lotId`, lines 87–120) returns
-  `{ crop, bidCents, unit, bidBasis: 'market-close' }`;
-- lot-bound (lines 121–171) returns the `spotQuoteForLot` fields plus
-  `bidCents`, `spotQuoteCentsPerUnit`, `spreadCentsPerUnit: bidCents - quote`,
-  `bidBasis: 'lot-quote'` and `enablingTool: 'sell_spot'`.
-
-Neither branch mutates state, and no other module imports `cashBidCents`
-(`grep` over `src/farmbench`: only `tools/registry/market-rhythm.ts`).
-
-## Live-caller chain
-
-```
-manage_markets action=bid (tools/registry/market-rhythm.ts:79-171)
-  -> cashBidCents (engine/market-rhythm.ts:268)
-       -> state.market.pricesCents (engine/markets.ts#stepMarketPrices)
-       -> spotQuoteForLot (engine/markets.ts:843)           // lot-bound only
-  -> returns data; state is the input state               // no settlement
-sell_spot (tools/registry/markets-tool-sell-spot.ts:128)
-  -> sellSpotLot (engine/markets.ts:932)
-       -> effectivePrice from spotQuoteForLot, NOT from bidCents
+```json
+{"lotId":"L-PROBE-CORN-1","crop":"corn","priceCentsPerUnit":460,
+ "unit":"bu","bidCents":466,"spotQuoteCentsPerUnit":460,
+ "spreadCentsPerUnit":6,"bidBasis":"lot-quote","enablingTool":"sell_spot"}
 ```
 
-## Fixed-seed probe (`--seed 1`, pure helpers)
+Error handling observed at seed 1:
 
-```
-$ bun -e "... cashBidCents(state, 'corn', '1') ..."
-day 1  corn close 500 -> bid 494   soy 1220
-day 2  corn close 500 -> bid 510   soy 1216
-day 3  corn close 500 -> bid 502   soy 1220
-same day next year (yearIndex 1) -> 494        # identical to year 0
-lot quote base 512 -> bid 506
-```
+- missing `crop` and `lotId` → `VALIDATION_ERROR`;
+- unknown crop → `UNKNOWN_CROP`;
+- unknown lot → `UNKNOWN_LOT`;
+- `lotId` + mismatched `crop` → `VALIDATION_ERROR`;
+- flower/ornamental lot → shared `NON_BUSHEL_LOT` gate (only flower lots are
+  blocked by `bushelOnlyLotBlock`; hay/ton lots return a bid because spot
+  supports weight units).
 
-The probe shows the noise is real and bounded, and that year is not part of the
-coordinate.
+## Assessment
 
-## What works
+**Works mechanically.** The bid is a genuine seeded, bounded signal tied to a
+real state-derived close, with a live caller and a clear lot-bound quote.
+**Findings:** (a) the signal is not persisted and cannot be referenced by
+settlement; (b) the bid can exceed the settleable quote, so "sell when bid >
+spot" is not a realizable edge; (c) the bid value changes per phase even though
+`sell_spot` is evening-only.
 
-- Deterministic and bounded: same seed/day/crop gives the same bid, and the
-  value can never leave ±2% of the base.
-- Tied to real state: the close comes from `stepMarketPrices`; the lot base is
-  the same `spotQuoteForLot` the sale uses.
-- Unit-aware and fail-closed: ornamentals are rejected through
-  `bushelOnlyCropBlock`/`bushelOnlyLotBlock`, unknown crops/lots return stable
-  codes, and a wrong `crop` for a named lot is a `VALIDATION_ERROR`.
-
-## What is broken or missing for an AI agent
-
-1. **The bid is not executable and can exceed the settleable quote**
-   (`F-BID-1`, medium). The bid is symmetric noise: on day 2 seed 1 it is 510
-   when the close is 500, but `sell_spot` settles from the quote (and then
-   charges friction). `spreadCentsPerUnit` is presented beside
-   `enablingTool: 'sell_spot'` with no label saying the bid cannot be obtained.
-2. **The bid ignores year and phase** (`F-BID-2`, low). `uniform` is addressed
-   by day only, so day 1 of year 2 repeats day 1 of year 1 exactly.
-3. **The unbound read has no comparison quote** (`F-BID-3`, low). Only the
-   lot-bound form returns `spotQuoteCentsPerUnit`; a crop-only bid cannot be
-   compared with what a sale would actually pay, and `get_spot_quote` requires
-   a lot id.
-4. **The bid is dominated by existing reads** (`F-BID-4`, low). `get_spot_quote`
-   (`tools/registry/quotes.ts:105-144`, phase `'*'`, read-only) already publishes
-   the exact settlement quote, grade and standing. The bid adds noise, not
-   information, and no persisted signal is written that `sell_spot` could use.
+Evidence classes: `source-verified`, `runtime-probed`, `test-verified`
+(`market-rhythm.test.ts`: "cash bids are noisy but bounded around the spot
+price", "a cash bid changes with the year and the phase",
+"lot-bound bids report the sale quote, unit, spread and enabling tool").
 
 ## Fix
 
-- Draw on `(seed, 'markets.report', absoluteDay, 'bid:<crop>')` or fold
-  `yearIndex` into the coordinate so bids vary by year.
-- Always return `settleableQuoteCentsPerUnit`, `expectedNetCentsPerUnit` (quote
-  minus the same friction `sell_spot` charges), and an explicit
-  `advisory: true, settlementAuthority: false` label.
-- If the bid is meant to be actionable, return a ready `place_limit_order`
-  argument set (crop, lotId, quantity, limit) instead of a bare number, or
-  persist it as an advice signal the sale path can consume.
-- Do not advertise `sell_spot` as the enabling tool for a value that
-  `sell_spot` will not pay.
-
-## Evidence
-
-| Claim | Evidence | Kind |
-|---|---|---|
-| ±2% seeded around close/quote | `engine/market-rhythm.ts#cashBidCents` 268–291 | source-verified |
-| Day-only coordinate | same function, `uniform(..., state.clock.day, ...)` | source-verified |
-| One live caller, no settlement caller | `grep cashBidCents` over `src/farmbench` | source-verified |
-| `sell_spot` does not read the bid | `tools/registry/markets-tool-sell-spot.ts` (no `bidCents` read); settles via `sellSpotLot` | source-verified |
-| Probe numbers above | seed `1` helper calls | runtime-probed |
+- Clamp the bid to the settleable quote (`Math.min(spot, noisy)`) or rename it
+  `indicativePriceCents` and publish `settlementBasis: 'spotQuote'`.
+- Key the bid to `yearIndex/day` only, or explicitly document the phase
+  cadence in the description.
+- Persist the last bid or accept it as a sale `signalRef` so the sale memo can
+  trace the decision (see F-01).

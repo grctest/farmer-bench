@@ -1,40 +1,163 @@
-# Verification — resilient-power and automation farmer (v6, source-only re-audit)
+# Verification
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **all claims source-verified**; no `runtime-probed` claim; no fixed-seed public-dispatcher probe was run.
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No `bun test`, no full check chain, no live model provider, and no fixed-seed
+dispatcher probe were run. All claims are **source-verified** (or marked
+otherwise). Provider schemas were inspected by importing `exportToolSchemas`
+from the current tree; no farm state was constructed and no tool was invoked.
 
-## Method and constraints honoured
+## Provenance recorded for the intended 365-day plan
 
-1. Read the focused design docs first: `lat.md/land-water.md` (Farm utilities, Water rights, irrigation hazards, Water operations), `lat.md/scheduler.md` (Work orders, Carry-over and resume, Standing night automations, Capital automation), `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`, plus root `README.md` and `CHANGELOG.md`. Every non-test `lat.md/*.md` was searched for power/automation statements. `plans/` and `deferred/` were not read.
-2. Re-derived current findings from `src/farmbench` before consulting prior material. The only prior report consulted was the sibling `prompt_results/agent-readiness-v6/metered-export-outage-lien-farmer/` — after current findings were formed, and only as a historical lead (its MEX-01 matches RPA-02).
-3. No `bun test`, check chain, CI, live model/provider, or fixed-seed dispatcher probe was run, per explicit operator constraint. Runtime behavior was not re-probed. No source, test, catalog, config or `lat.md/` file was modified.
-4. Traced the public surface end to end: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Each named helper in the prompt was searched for a live production caller.
-
-## Symbol coverage (source-verified)
-
-| Prompt symbol | Current location | Live caller / status |
+| Field | Value | Source |
 |---|---|---|
-| `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas` | `tools/registry.ts:844–905, 968–970, 1054–1088, 1157–1217` | uniqueness asserted at L908–917; exported schemas use `tool.inputSchema` |
-| `input-schema-fallbacks#TOOL_ARG_KEYS_BY_NAME`, `#fallbackArgKeysFor`; `tool-validation#validateToolArgs`; `registry-types#normalizeToolArgKeys`; `dispatcher#invokeTool` | `input-schema-fallbacks.ts:297, 1401–1420`; `tool-validation.ts:252–327`; `registry-types.ts:349–382`; `dispatcher.ts:944–966, 1361–1381` | dispatch validation + content-addressed idempotency live; source of RPA-01 |
-| `operations#operationsToolEntries`, `power-system#reportGridOutage/#powerAvailable/#advancePowerNight` | `operations.ts:933–1043`; `power-system.ts:246–325, 233–242, 361–434` | Night caller `automation.ts:859`; storm/background callers `events.ts:1148–1149, 1255` |
-| `infrastructure#infrastructureToolEntries`, `automation-assets#buyAutomationAsset/#serviceAutomationAsset` | `infrastructure.ts:131–840`; `automation-assets.ts:147–240, 499–549` | generator install via `installGenerator` on two paths (RPA-03) |
-| `automation#runNightAutomations`, `automation-effects#applyAutomationEffect`, `scheduler/index#runScheduler`, `scheduler#schedulerToolEntries` | `automation.ts:547–876`; `automation-effects.ts:1002–1049`; `scheduler/index.ts:2307–2340`; `scheduler.ts:388–449` | single Night caller; proposed vs active orders; notices carry `needs_activation` |
-| `carry-over#autoResumeDecision/#resumeConditionsMet/#applyResumeCancel` | `carry-over.ts:638–743, 222–266, 750–796` | all live; `sunkCostCents` always 0 at call sites (RPA-04) |
-| `field-work#fieldWorkToolEntries`, `housing#invokeMoveHerd`, `infrastructure-assets#failedInfrastructureKinds/#failedStorageSpoilageFactor` | `field-work-irrigation-gates.ts:26–90`; `housing.ts:450–494`; `infrastructure-assets.ts:1203–1245` | failed-asset gates live across irrigation/housing/storage |
-| `market-system#createMarketSystem`, `drying#grainNightShrinkLoss`, `observe#buildObservation` | `market-system.ts:433–482, 619–671`; `drying.ts`; `observe.ts#buildObservation` | Night shrink and notices live |
-| `scoring#automationCapitalCents/#sensorCapitalCents/#assembleNav/#scoreFarmRun` | `scoring.ts:349–359, 362–380, 880–905, 1291+` | residuals and haircuts once; opt-in power bucket neutral by default |
-| `ledger#postLedgerEntry`, `state/invariants#assertStateInvariants`, `infrastructure-assets#assertInfrastructureState` | `ledger.ts`; `state/invariants.ts:127–236`; `infrastructure-assets.ts:3021+` | integer cents, unique ids, next-tick parity asserted |
+| Seed | none executed (no fixed-seed probe authorised) | — |
+| Ruleset | `realism_v1` | `state/advanced-systems-state.ts` line 18 (only `RulesetId`) |
+| Opening scenario | canonical `createRun` opening (Story County catalog opening) | `engine/scenario.ts` |
+| Horizon | 365 crop-year days, 4 phases/day | `DAYS_PER_CROP_YEAR`, `PHASE_WINDOWS` |
 
-## Resolved since prior audit (verified, not re-reported)
+## Source symbol anchors (from the prompt)
 
-- `get_power_status` now publishes `installedSwitchConditionPct` from persisted `generator_auto_transfer` assets (`operations.ts:1001–1005, 1015`).
-- The purchase-install note now matches the install-at-purchase / notice-only Night effect split (`operations.ts:1039`, `automation-assets.ts:232–239`, `automation-effects.ts:1035–1045`).
-- Selling a generator clears capacity, fuel and transfer switch (`automation-assets.ts:582–605`; CHANGELOG L143).
-- `GENERATOR_REGISTRATION_KW/FUEL_L` constants are present and consumed by infrastructure registration (`power-system.ts:103–104`, `infrastructure.ts:233–234`).
+| Anchor | File | Symbol | Exported | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | source-verified |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | source-verified |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/operations.ts#operationsToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/power-system.ts#reportGridOutage` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/power-system.ts#powerAvailable` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/power-system.ts#advancePowerNight` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation.ts#runNightAutomations` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scheduler/carry-over.ts#applyResumeCancel` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/housing.ts#invokeMoveHerd` | yes | yes | **no** (F-08) | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/market-system.ts#createMarketSystem` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/drying.ts#grainNightShrinkLoss` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/scoring.ts#automationCapitalCents` | yes | yes | **no** (F-08) | source-verified |
+| `src/farmbench/engine/scoring.ts#sensorCapitalCents` | yes | yes | **no** (F-08) | source-verified |
+| `src/farmbench/engine/scoring.ts#assembleNav` | yes | yes | **no** (F-08) | source-verified |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` | yes | yes | yes | source-verified |
 
-## Evidence-class legend and limits
+Additional stage symbols verified in this pass:
+`automation-profiles.ts#AUTOMATION_ASSET_PROFILES` (generator/irrigation profiles),
+`automation.ts#MAX_AUTOMATION_RULES`, `automation-assets.ts#boundAssetIdsForRules`,
+`automation-assets.ts#chargeAutomationAnnualMaintenance`,
+`automation-assets.ts#useAutomationAsset`,
+`power-system.ts#generatorUsable`, `#generatorInfrastructureFactor`,
+`#installedAutomationLoadKw`, `#lowGeneratorReserveAlert`,
+`#generatorBurnForNight`, `#generatorNightFuelLitres`,
+`infrastructure-assets.ts#inspectInfrastructureAsset`, `#repairInfrastructureAsset`,
+`#advanceInfrastructureNight`, `#pumpDependentOrdersGate`,
+`#applyPumpDependentOrderExposure`,
+`tools/registry-work-order-activation.ts#activateOperationWorkOrder`,
+`tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`,
+`engine/housing.ts` housing capacity gate (lines ~469–495),
+`engine/observe-alerts.ts` power/generator deadlines,
+`engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`,
+`engine/state/invariants-extra.ts#assertLeverageState`.
 
-- **source-verified** — derived from a current static file/symbol read; used for every finding and stage claim here.
-- **committed-artifact / historical** — dated docs/manifests and prior reports; used only as leads, never to establish current status.
-- **runtime-probed** — none. No dispatcher run, no seed-1 probe, no golden-artifact regeneration.
-- A source-only audit can establish a defect (RPA-01, RPA-04) or an impossibility/price gap (RPA-03), but must not claim runtime success. Persona profitability was not established.
-- Line numbers are current-source leads; the named symbol is authoritative.
+## Exported provider-schema observations (registry import, not a tool invocation)
+
+| Tool | Exported properties (summary) | Notes |
+|---|---|---|
+| `get_power_status` | ~230 properties including `generatedKwh` | Global fallback union leak — F-03 |
+| `get_automation_status` | `assetId`, `days`, `fromDay`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | Narrowed read surface |
+| `get_infrastructure_status` | `days`, `fromDay`, `inventoryLotId`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | Narrowed |
+| `get_machinery_status` | `cursor`, `days`, `fromDay`, `implement_id`, `limit`, `machine_id`, `mode`, `to_day`, `year_index`, `zone_id`, `dry_run` | Narrowed |
+| `buy_automation` | `action`, `assetClass`, `assetId`, `assetKind`, `kind`, `linkedId`, … | Accepts handler keys |
+| `report_grid_outage` | ~300 properties including `days`, `cause`, `extend` | Global fallback union leak — F-03 |
+| `refuel_generator` | `litres`, `dry_run` | Narrowed |
+| `set_automation` | `amount`, `cancel`, `enabled`, `kind`, `rule_id`, `rule_type`, `triggerPct`, `field_id`, `herd_id`, `assetId`, … | Accepts handler keys; canonical snake/camel pair collapsed |
+| `sell_automation` | ~300 properties including `assetId` | Global fallback union leak — F-03 |
+| `service_automation` | `action`, `assetClass`, `assetId`, `cancelFeeCents`, `conditions`, … | Accepts `assetId` |
+| `activate_work_order` | large mutation surface including `machine_id`, `operator_id`, `operator`, `order_id`, `work_order_id`, `id` | Accepts handler keys |
+| `get_work_order_resume` | `order_id`, `work_order_id`, `cursor`, `limit`, … | Legacy `pausedKind`/`windowOpen` dropped — F-04 |
+| `set_resume_conditions` | `action`, `conditions`, `order_id`, `work_order_id`, … | Accepts handler keys |
+| `resume_work_order` | `action`, `machine_id`, `operator`, `operator_id`, `order_id`, `work_order_id` | Accepts handler keys |
+| `buy_sensor` | `action`, `field_id`, `quantity`, `sensorId`, `year_index`, … | Accepts handler keys |
+| `get_nav_breakdown` | `cursor`, `days`, `from_day`, `limit`, `section`, `to_day`, `zone_id`, … | Read surface |
+| `inspect_infrastructure_asset` | `asset_id`, `dry_run` | `assetId` alias accepted by validation |
+| `repair_infrastructure_asset` | `asset_id`, `order_id`, `work_order_id`, `dry_run` | Same |
+| `get_bin_safety_status` | `bin_id`, `lot_id`, `structure_id`, `grainLotId`, … | Read surface |
+| `get_drainage_status` | `field_id`, `days`, `fromDay`, `limit`, … | Read surface |
+
+## Source files cited (all present)
+
+- `src/farmbench/engine/power-system.ts`
+- `src/farmbench/engine/automation-assets.ts`
+- `src/farmbench/engine/automation-profiles.ts`
+- `src/farmbench/engine/automation.ts`
+- `src/farmbench/engine/automation-effects.ts`
+- `src/farmbench/engine/scheduler/carry-over.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/infrastructure-service.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/engine/drying.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants-advanced-systems.ts`
+- `src/farmbench/engine/housing.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/registry-types.ts`
+- `src/farmbench/tools/registry/operations.ts`
+- `src/farmbench/tools/registry/infrastructure.ts`
+- `src/farmbench/tools/registry/scheduler.ts`
+- `src/farmbench/tools/registry/field-work.ts`
+- `src/farmbench/tools/registry/field-work-irrigation-gates.ts`
+- `src/farmbench/tools/registry/housing.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/info-economy.ts`
+- `src/farmbench/tools/registry/observability.ts`
+- `src/farmbench/tools/registry/schema-extras.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/engine/crop-completion.ts`
+
+## lat.md references (all resolved)
+
+`lat.md/land-water.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`,
+`lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`,
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+`lat.md/lat.md`, `lat.md/provenance-integrity.md`, plus root `README.md` and
+`CHANGELOG.md`.
+
+## Runtime status
+
+- **Not re-probed**: no fixed-seed public-dispatcher probe, no `bun test`, no
+  full check chain, no live model provider.
+- The one prior report in this directory claimed no runtime evidence either; that
+  report has been replaced by this source-first audit.
+- Therefore no stage claims runtime success; only source support (and source-proven
+  defects) are asserted.

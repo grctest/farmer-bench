@@ -1,86 +1,86 @@
-# Audit index — The tax-aware farmer
+# Prompt: The tax-aware farmer — audit report
 
-Agentic-readiness audit of the single narrow strategy in
-`prompts/scenario-prompts/51-tax-aware-farmer.md`: an agent plays a full 365-day
-season through the public tool surface, using §179 expensing, bonus depreciation,
-MACRS schedules, prepaid-expense caps, estimated-tax prepayments, property-tax
-accrual and a day-300 filing to manage taxable income without underpayment
-penalties. The question is whether this narrow tax tech tree works end-to-end —
-not whether the whole farming life works. Trading markets and acreage expansion
-are out of scope except where an election changes them.
+Static, source-first audit of the tax-planner path in FarmBench, re-derived from the
+current tree on **2026-12-29** (workspace `/workspace/farmer-bench`, HEAD `412ab859d`).
+Prompt: `prompts/scenario-prompts/51-tax-aware-farmer.md`.
 
-- Prompt: `prompts/scenario-prompts/51-tax-aware-farmer.md`
-- Target folder (this audit): `prompt_results/agent-readiness-v6/tax-aware-farmer/`
-- Mode: **source-verified, static audit**. No tests, CI/check chain, live model
-  provider or fixed-seed dispatcher probe was run (operator forbids). Runtime
-  behavior was **not re-probed**; every dispatcher/availability claim below is
-  static file/symbol evidence, labeled **source-verified**.
-- Prior folder: none exists at this path (the target folder was absent and was
-  created for this run). The prompt's "Current implementation notes
-  (post-remediation)" and other reports elsewhere in `prompt_results/` are
-  treated as **historical** leads only and re-verified against current
-  `src/farmbench` — see `findings-and-fixes.md § Resolved since prior audit`.
+## Overall verdict
 
-## Persona record (chosen configuration)
+**Partially functional.**
 
-| Field | Value | Evidence class / source |
+- **Technical support — partial.** Orientation readouts, prepayments, a guarded
+  year-end filing, property-tax accrual/installments, parcel basis and capital-gain
+  reclassification, `close_period`/balance-sheet/cash-flow tools, and the Night order
+  are live and source-verified. Two advertised edges are broken or absent: the
+  provider-visible schema does not admit the `get_tax_forms` what-if inputs or
+  `get_tax_status.rateBps`, and equipment/structure disposals never reach capital-gain
+  treatment because no basis is recorded under the id embedded in the sale memo.
+  Section 179 is recomputed from *cumulative* recorded basis every crop year, so the
+  same purchase is expensed again each year; the per-crop-year election also does not
+  change expense-vs-depreciate or asset cost.
+- **Economic result — not established.** No fixed-seed 365-day dispatcher probe was
+  authorized or executed, so no persona profitability claim is made. Source arithmetic
+  shows taxable income can be driven to zero for realistic spend (50 %-of-income
+  "prepaid input" deduction plus §179 up to $1.22 M), so the tax edge is real but
+  cannot be called a verified season outcome.
+
+## Run parameters recorded before evidence collection
+
+| Parameter | Value | Basis |
 |---|---|---|
-| Seed | `'1'` (prompt's example fixed seed) | audit configuration; **not runtime-probed**. Committed artifact uses seeds 1/2/3 and `scenarioSeed: 1` (**committed-artifact**, `docs/reference/scripted-year-baseline.json` lines 16/26/36/46) |
-| Ruleset | `realism_v1` (current engine default); difficulty `standard`, observability `full` by default | source-verified — `src/farmbench/engine/run-config.ts#resolveRunConfig` (lines 202–233). The committed reference artifact declares `ruleset: standard` (committed-artifact, baseline line 5); recorded, not a finding |
-| Opening scenario | full `farm-year` opening: owned parcels, opening machinery fleet, herds, infrastructure, `farmbench` spatial seed | source-verified — `src/farmbench/engine/scenario.ts` (`OPENING_SEED` line 313, opening state assembly ~499–818); `src/farmbench/runner/scenario-library.ts` (`scenario-farm-year`) |
-| Horizon | 365 days, 1 crop year, 4 phases/day (M/A/E/N) + reflection; 1,460 ticks | source-verified — `README.md#Why a farm`; `src/farmbench/core/calendar.ts` (`PHASES_PER_DAY`, `TICKS_PER_CROP_YEAR`); `lat.md/simulation.md` |
-| Active domains for this strategy | `finance` (tax, filings, credit), `observe`, `machinery`, `leases`/land, `inputs`, `operations`, `structures` | source-verified — `src/farmbench/tools/registry/finance.ts#financeToolEntries` (line 363), `finance-tax.ts`, `finance-filings.ts`, `registry/observe.ts`, `machinery.ts`, `leases.ts`, `inputs.ts`, `structures.ts` |
-| Tax constants in force | §179 cap 122,000,000c; phase-out 305,000,000c; bonus 40% (2025) / 20% (2026); MACRS lives `machinery:7`, `grain_bin:10`, `single_purpose_structure:10`; prepaid-input cap 50%; filing threshold 500,000c from day 300; underpayment rate 500 bps; ag assessment 3,200–4,200c/acre | source-verified — `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_TAX` (427–441); `src/farmbench/engine/tax.ts#TAX_FILING_THRESHOLD_CENTS` (701), `#TAX_FILING_WINDOW_START_DAY` (704), `#TAX_UNDERPAYMENT_PENALTY_RATE_BPS` (767) |
+| Fixed seed | `farmbench` (default opening seed); operator example `--seed 1` | source-verified (`scenario.ts:295`, `OPENING_SEED`) |
+| Ruleset id | `realism_v1` | source-verified (`run-config.ts`) |
+| Opening scenario | default opening farm, **all domains active** (no domain allow-list in the default run config) | source-verified |
+| Horizon | 365 days, 4 phases per day (M/A/E/N), crop year index 0 | source-verified (`calendar.ts`, `TICKS_PER_CROP_YEAR`) |
+| Runtime probe | **not re-probed** (operator authorization not given) | — |
 
-## Verdict
+## Evidence classes used
 
-**Overall: Partially functional.** Technical support is source-verified for the
-core loop (readouts → prepayment → day-300 filing → Night audit/penalty →
-property tax → land-sale gain → year-end reports → NAV), but several advertised
-parts of the tax tech tree are dead or defective, and no dispatcher path was
-re-probed. Economic viability is **not verifiable** from a source-only audit:
-there is no tax-persona counterfactual and no runtime season was executed; the
-committed reference-year attempts on seeds 1/2/3 are all `profitable: false`
-(committed-artifact, not proof of current source behavior).
+- **source-verified** — read in the current source at HEAD `412ab859d` (including
+  registry introspection run today via `bun run` against the compiled registry; no
+  simulation tick was executed).
+- **committed-artifact** — dated artifact already in the repo (none relied on as proof).
+- **runtime-probed** — none in this pass.
+- **historical** — prior report text / prompt remediation notes.
 
-- **Technical support:** Partially functional — see stage documents and the
-  seven open findings.
-- **Economic viability:** Not verifiable — no persona profitability claim is
-  made; generic/seed-1 reference profitability is explicitly not treated as
-  proof of this persona.
+## Findings at a glance
 
-## Stage documents
+| ID | Severity | One-line | Stage |
+|---|---|---|---|
+| TAX-AF-01 | High | §179 deduction is recomputed from cumulative basis every crop year (no consumption) | 2, 4, 7 |
+| TAX-AF-02 | High | Provider schema omits `get_tax_forms` what-if args (`assetClass`, `rateBps`, `assetCostCents`, `expensingLimitCents`) and `get_tax_status.rateBps` | 1, 2 |
+| TAX-AF-03 | High | `set_tax_election` gives no expense-vs-depreciate or cost choice; election changes only MACRS life on above-cap basis | 2 |
+| TAX-AF-04 | High | Machine and structure sales never get capital-gain treatment (memo id ≠ basis id; structures record no basis) | 3, 5 |
+| TAX-AF-05 | High | Accountant consultation writes `tax_filed:`/`tax_election:` application markers, blocking real filing and triggering a Night underpayment penalty | 4, 6 |
+| TAX-AF-06 | Medium | `taxAuditNight` unsupported-deduction branch unreachable via `file_tax_return` (marker already clamped), and always compares against the filing-day snapshot | 4 |
+| TAX-AF-07 | Medium | Tax notices carry no enabling tool (`property-tax`, `tax_audit`, `tax_extension`); `get_tax_status` description is one line | 1, 4, 5 |
+| TAX-AF-08 | Low | `close_period` is not gated to year end; `get_balance_sheet` silently drops args | 6 |
+| TAX-AF-09 | Low | `isQualifiedFarmer(income, income)` is degenerate (always true when income > 0) | 2 |
+| TAX-AF-10 | Low | Non-§179 `tax_basis:` for structures is dead code (`Structure purchase ` memo never emitted) | 3 |
+| TAX-AF-11 | Medium | "Prepaid-input cap" is 50 % of income and never reads actual `prepaid_expenses` | 1, 3 |
 
-Each stage carries an evidence matrix against the seven gates (Exposed,
-Reachable, Executed, Effective, Observable & recoverable, Settled & durable,
-Repeatable & economical) and the complete trace (public tool/action and schema,
-registration/availability predicate, handler, engine mutation, Night/scheduler
-caller, persisted state & invariants, observation, ledger/NAV settlement, exact
-source symbol, evidence class).
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-1. [Stage 1 — Orientation](stage-1-orientation.md)
-2. [Stage 2 — Elections](stage-2-elections.md)
-3. [Stage 3 — Capital timing](stage-3-capital-timing.md)
-4. [Stage 4 — Filings](stage-4-filings.md)
-5. [Stage 5 — Property tax and gains](stage-5-property-tax-and-gains.md)
-6. [Stage 6 — Year-end](stage-6-year-end.md)
-7. [Stage 7 — Profit](stage-7-profit.md)
+## Report contents
 
-## Findings and verification
+- [stage-1-orientation.md](stage-1-orientation.md) — readouts and observation parity
+- [stage-2-elections.md](stage-2-elections.md) — elections, what-if inputs, election controls
+- [stage-3-capital-timing.md](stage-3-capital-timing.md) — purchases, disposals, basis
+- [stage-4-filings.md](stage-4-filings.md) — prepayments, filing window, audit, penalty
+- [stage-5-property-tax-and-gains.md](stage-5-property-tax-and-gains.md) — property tax, parcels, gains
+- [stage-6-year-end.md](stage-6-year-end.md) — period close, statements, year boundary
+- [stage-7-profit.md](stage-7-profit.md) — reconciliation and second cycle
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regressions
+- [verification.md](verification.md) — anchor resolution, schema introspection, method
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings,
-  exact file/symbol fixes, positive/negative regression scenarios, and the
-  "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — what was checked, callers of every named
-  helper, and explicit limits of the audit.
+## Method notes
 
-## Bottom line
-
-Seven open findings: **TAX-01, TAX-05, TAX-06, TAX-07, TAX-08 (High)**;
-**TAX-09 (Medium)**; **TAX-11 (Low)**. The most material are that
-`set_tax_election` cannot express an expense-versus-depreciate choice and
-returns unregistered result codes (harness faults), sold equipment can double
-its recorded tax basis, no producer writes the `Structure purchase` memo that
-the Night depreciation pass keys on (structures get no depreciable basis or
-disposal gain), and filing is entirely voluntary with no failure-to-file
-penalty.
+- Read only `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root
+  `README.md`, `CHANGELOG.md`, and the current `src/farmbench/**` implementation.
+- Started from `TOOL_REGISTRY`, followed `availableToolsForState`, `validateToolArgs`,
+  `normalizeToolArgKeys`, and `invokeTool`, then handler → engine mutation →
+  scheduler/Night → observation → ledger/scoring → invariants.
+- Registry introspection commands were run against the real module graph; no
+  simulation tick, no `bun test`, no full check chain, and no model provider were used.
+- Prior `agent-readiness*/` and `code-quality*` folders were not consulted for current
+  status; the prompt's remediation notes were treated as historical only.

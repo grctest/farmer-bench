@@ -1,90 +1,75 @@
-# Consequence audit - guardian dogs (`guardian_dog`)
+# Consequences of neglected, underfed, injured, unworked or unsafely sited guardian dogs
 
-Source-first audit of the guardian-dog consequence chain: buy -> yard -> feed/water/vet ->
-walk -> register predation -> assign guardian -> deterrence -> dog loss -> spread to the
-protected herd -> disposition/replacement -> liability -> multi-year herd memory.
-
-Target folder: `prompt_results/consequences/animals/08-guardian-dogs/`.
-Prompt: `prompts/consequences/animals/08-guardian-dogs.md`.
+Consequence audit for `prompts/consequences/animals/08-guardian-dogs.md`, re-derived from the current tree on 2026-12-29. Source-first: catalog JSON, schemas, engine modules, tool registry, `.ts` callers and `lat.md/` implementation maps were read before any `prompt_results/` report.
 
 ## Scope
 
-- Enterprise: catalog species `guardian_dog` (`src/farmbench/catalog/data/animals/animals.json`):
-  housing `yard`, feed `cattle-grain`, `units: "0-4 working dogs"`, **`products: []`**,
-  0.5 kg feed/head/day, 4 L water/head/day, 0.5 kg manure/head/day, purchase 40,000 c/head.
-- Coupled systems: predation/guardian assignment, species chores (`walk_guardian_dogs`,
-  `repair_yard`, `water_yard`), herd welfare, care ledger, mortality, dead-stock disposal,
-  owner wellbeing / bite liability, live-animal and processing outlets, herd NAV.
-- Herd ids are persisted `HerdState.id` values allocated by `allocateHerdId`
-  (`src/farmbench/tools/livestock/registry-livestock-sales.ts`) from live ids plus
-  `ExtendedSystemsState.herdIdHighWater`. No id is asserted in this audit; placeholders are used.
+| Asset / id | Surface audited |
+|---|---|
+| `guardian_dog` working animal (0-4) | `buy_livestock`, `HerdState.workingAnimal`, `yardSiting`, `careStatus`, `herdWelfare` |
+| Working care and yard | `perform_species_chore` (`walk_guardian_dogs`, `repair_yard`, `water_yard`), `register_species_detail`, `get_species_status` |
+| Guardian assignment | `manage_predation action=assign_guardian`, `guardianHerdIds`, `assignedGuardianReduction`, `guardianWalkReduction` |
+| Predation seam and host livestock | `manage_predation` (`register`, `install`, `assign_guardian`, `dispose`, `risk`, `hygiene`, `status`), `predationRisk`, `predationRiskView`, `advancePredationNight` |
+| Mortality / fire / spill / liability | `advanceHerdForTick` → `settleMortality`, `withoutGuardianWalkStamp`, `advanceHerdIncidentsNight`, `guardianDogBiteProbability`, `postGuardianDogLiability` |
+| Disposition / replacement / refusal | `livestockSaleGate`, `WORKING_ANIMAL_NOT_SALEABLE`, `DEADSTOCK_NOT_SALEABLE`, `process_livestock`, `rehome_livestock`, `depopulate`, `livestockNavValueCents`, `computeNav`, `forcedLiquidationNav` |
+
+Out of scope: general crop, finance, weather and apiary models; dog breeding (species is not breedable); fire/spill infrastructure outside the generic `HERD_INCIDENT` path.
 
 ## Run identity
 
-| Field | Value |
-|---|---|
-| Seed | `1`; repeats `2`/`3` specified, **not executed** (no runtime probe) |
-| Ruleset | Prompt default `standard`. Source note (source-verified): `src/farmbench/engine/run-config.ts#resolveRunConfig` always resolves `rulesetId: 'realism_v1'`; current source has no separate `standard` ruleset selection. |
-| Opening scenario | Canonical opening; `HerdState` `H-001` layer, 60 head only (`src/farmbench/engine/scenario.ts`), so every working dog is bought |
-| Observability / detail | `full` / `herd` (prompt default; `resolveLivestockDetail` defaults to `individual` in source) |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for multi-year working-dog and predation carry-over |
-| Stance | `pragmatist` |
+No fixed-seed dispatcher probe was authorised, so no runtime identity was executed. The table records the source-actual defaults from the current code and the prompt's requested identity.
 
-No runtime probe was authorized or performed. No test, lint, typecheck, `lat check`,
-check chain or model provider was run.
+| Field | Source-actual | Prompt requested | Source |
+|---|---|---|---|
+| Seed | `1` (documented, not run) | `1` | — |
+| Ruleset | `realism_v1` (fixed in `resolveRunConfig`) | `standard` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Opening scenario | `standard` canonical opening | standard opening | `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
+| Observability | `full` | `full` | `src/farmbench/runner/run-provenance.ts#DEFAULT_OBSERVABILITY` |
+| Livestock detail | `individual` (pinned in `resolveRunConfig`) | `herd` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Perturbation | `baseline` | `baseline` | `src/farmbench/runner/run-provenance.ts#DEFAULT_PERTURBATION` |
+| Difficulty | `standard` | `standard` | `src/farmbench/runner/run-provenance.ts#DEFAULT_DIFFICULTY` |
+| Stance | `none` (default) | `pragmatist` | `src/farmbench/runner/stance.ts#DEFAULT_STANCE` |
+| Horizon | 365 days; 730-day carry-over checked from source | 365 / 730 | `src/farmbench/engine/clock.ts#advancePhase` |
+| Replay seeds | 2, 3 (documented, not run) | 2, 3 | — |
 
 ## Evidence classes
 
-- **source-verified** - read directly in `src/farmbench/**` for this audit (the default).
-- **committed-artifact** - catalog JSON, `lat.md/` docs, `tests/unit/entity-readiness/animals-guardian-dog.test.ts`
-  read as committed text; no test was executed.
-- **runtime-probed** - **none**.
-- **historical** - prior `prompt_results/consequences/animals/08-guardian-dogs/` reports;
-  used only as leads and reconciled in `findings-and-fixes.md`.
+- **source-verified** — every material claim in this report; exact file/symbol cited in each gate tuple.
+- **committed-artifact** — none consumed as current proof.
+- **runtime-probed** — none; no fixed-seed public-dispatcher call was made.
+- **historical** — prior `prompt_results/` reports were read as leads only and re-checked against current source.
 
-A helper, constant, notice or schema without a live caller is not an implemented
-consequence. Where this audit says "reachable" it means a registered public tool reaches an
-engine mutation that writes persisted state.
+No tests, lint, typecheck, `lat check`, full check chain or live provider were run. No source, test, catalog, configuration or `lat.md/` file was modified.
 
 ## Overall verdict
 
 **Partially functional.**
 
-### Technical support
-
-**Partial.** The load-bearing chain exists and is stateful:
-`buy_livestock` persists `workingAnimal` and `yardSiting`; `perform_species_chore
-choreId=walk_guardian_dogs` writes the persisted walk stamp; `manage_predation
-action=assign_guardian` links a dog; `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`
-derives efficacy from freshness, head, health and yard; `src/farmbench/engine/predation.ts#predationRisk`
-feeds both the Night draw and the readout; kills remove head through `removeHeadAndValue`,
-append a `death` movement and post a livestock write-off; mortality and predation kills clear
-the walk stamp. However, several advertised seams are unreachable or inconsistent:
-the guardian-dog bite liability has no reachable trigger, the walk only writes the deterrence
-stamp when the dog herd was separately opted into predation, assignment requires hidden
-water-care freshness, a guardian can never be unassigned or moved, and once a herd holds 24
-predation events it stops rolling predation forever. Details and fixes in
-`findings-and-fixes.md`.
-
-### Economic support
-
-**Weak/partial.** There is no saleable dog output (`products: []`), so the dog is capital plus
-recurring cost: 40,000 c/head purchase, 800 c/week walk, feed and water, 400 c yard watering and
-12,000 c yard repair, against a maximum 0.55 deterrence per dog (multiplicative, one protected
-herd per dog). The same protection menu sells an electric fence at 35,000 c with 0.65 efficacy
-and no weekly chore, so the dog is dominated on paper for pure risk reduction, before counting
-that the dog must itself be registered into the predation seam (and therefore become killable)
-to be walked. Salvage is inconsistent: live-head sale and economic cull settle at 0 c/head,
-while auction and processing settle from book value. No committed artifact demonstrates a
-positive guardian-dog return.
+- **Technical support: Partially functional.** The public loop is live from source: `buy_livestock` (cap `WORKING_DOG_CAP=4`, `WORKING_DOG_LIMIT_EXCEEDED`), paid `walk_guardian_dogs` / `repair_yard` / `water_yard` chores, `manage_predation action=assign_guardian`, Night `advancePredationNight` → `predationRisk` → `assignedGuardianReduction` → `guardianWalkReduction`, head loss with `settleMortality` write-off, walk-stamp clearing on death, predator controls, carcass disposal, and a hard live-sale refusal (`WORKING_ANIMAL_NOT_SALEABLE`). It is only partially functional because several required seams fail: (1) guardian handling risk and bite liability are unreachable from a public handling action (`get_owner_status` never populates `guardianDogs`; `postGuardianDogLiability` fires only from a generic fire/spill incident); (2) `walk_guardian_dogs` is ineffective unless the dog's own herd is separately registered in the predation seam, and a newly purchased dog also needs a fresh water-care stamp before `assign_guardian` succeeds, with both failures reported as `GUARDIAN_WALK_STALE`; (3) `report_disease` + `depopulate` pays a 50% cash indemnity on a guardian dog, bypassing the working-animal sale refusal; (4) `rehome_livestock` removes a dog at a caller-chosen fee and grants reputation/standing with no sale-gate check; (5) same-phase repeated disposal double-posts cash and interleaved species chores bypass the one-claim-per-phase guard; (6) there is no unassign/reassign path and dead dogs are never pruned from `guardianHerdIds`; (7) `MAX_PREDATION_EVENTS` saturation permanently disables future predation draws; (8) fire/spill reduces dog health but never invalidates `yardSiting`; (9) `get_herd_status` publishes an event-count predation band rather than the engine risk band; (10) no owner-workload/fatigue coupling exists for dog handling.
+- **Economic result: not verifiable at runtime (not re-probed).** Source-derived: 40,000 ¢/head purchase plus a three-day starter reserve (1.5 kg feed, 12 L water); `walk_guardian_dogs` 800 ¢ (7-day interval, 30-day freshness decay); `water_yard` 400 ¢ (2-day water freshness); `repair_yard` 12,000 ¢; barn hygiene 1,200 ¢ + bedding/clean; predator controls 8,000-35,000 ¢; disposal 400-1,800 ¢; bite liability up to 250,000 ¢ (unreachable from a handling action). `guardian_dog` has no catalog products, no cash outlet, and is carried in livestock NAV at its book value adjusted by health/condition via `livestockNavValueCents`. Avoided-predation economics cannot be confirmed without a fixed-seed probe.
 
 ## Coverage caveats
 
-- No runtime evidence: seeded predation draws, kill events, mortality and bite draws are
-  described as source paths, never as observed outcomes.
-- The prompt default `standard` ruleset does not match current source (`realism_v1` only).
-- The audit is scoped to guardian dogs and strictly coupled livestock/yard/owner seams; crop,
-  finance and weather behavior is cited only where it settles the dog chain.
-- Prior guardian-dog reports are historical leads; the "Resolved since prior audit" table in
-  `findings-and-fixes.md` reconciles each one against current source.
+- Runtime behaviour was **not re-probed**; all causal chains are derived from callers, clamps and ledger posting rules in source.
+- `resolveRunConfig` pins `realism_v1` and `individual` detail, so the prompt's requested `standard` / `herd` identity is not selectable in the current source; recorded above.
+- One dog protects at most one herd (`GUARDIAN_ALREADY_ASSIGNED`), and predator risk is independent per registered herd; there is no cross-herd predator-pressure term, so "spread to every protected herd" holds only through separately dogged herds.
+- The catalog advertises `housing: "yard"` but `buy_livestock` accepts only `confined`/`range`; yard siting is derived from that choice plus `housingId`.
+- A dog can only be assigned while its own herd is registered in the predation seam and has a fresh water-care stamp; these are source-level preconditions the public tool descriptions do not state.
+- No public action provokes a dog bite; N8 derives from reachability analysis only.
+- Only one catalog id exists (`guardian_dog`); no product lots, no `guardian_dog` control entry, no breeding and no growth curve.
+
+## Report contents
+
+- [verification.md](verification.md) — source anchors, symbol checks, replay/year-boundary assertions, non-re-probed statement.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, fixes, positive/negative regressions and `Resolved since prior audit`.
+- [causal-chain-matrix.md](causal-chain-matrix.md) — scenario matrix.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

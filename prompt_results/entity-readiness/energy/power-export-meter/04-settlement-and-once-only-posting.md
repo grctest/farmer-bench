@@ -1,40 +1,34 @@
-# Stage 4 — Settlement and once-only posting
+# 04 — Settlement and once-only posting
 
-**Verdict: Fully functional.**
+**Stage verdict: functional for once-only posting and lien gating; one Low code-specificity drift on duplicate settlement.**
 
-`settlePowerExport` posts cash **once** per meter-credit sequence behind a ledger once-key, returns specific non-destructive refusals for duplicate/no-balance/grid-down, and both public sale tools apply the lender lien gate before any posting. A second call cannot pay again.
+## Evidence matrix — settlement and once-only posting
 
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Status |
+| Gate | Symbol / file | Evidence | Class |
 |---|---|---|---|
-| Once-key per meter credit | `powerExportSettlementOnceKey(yearIndex, creditSequence)` → `power-export-settlement:<year>:<sequence>` (`power-system.ts` L621–626) | source-verified | Confirmed |
-| Duplicate refused | `ALREADY_SETTLED` when `hasLedgerOnceKey(...)` or `lastExportYearIndex === year && lastSequence >= sequence` (L673–692) | source-verified | Confirmed |
-| Cash posted once | `postLedgerEntry(... [cash debit, other_income credit], onceKey)` (L703–716); cash recomputed via `accountBalanceCents(ledger,'cash')` (L724) | source-verified | Confirmed |
-| Meter cleared after settlement | `exportMeterKwh: 0`, `exportedKwh` accumulated, `exportCreditTotalCents` accumulated (L736–744) | source-verified | Confirmed |
-| Lien gate on both tools | `powerExportLienBlock` checks `lienSaleGuard` for `power_export` + every energy-site id → `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: 'release_lien'` (diversification.ts L82–95, L117–123) | source-verified | Confirmed |
-| Registered result code | `SALE_REQUIRES_LIEN_RELEASE` in `tools/tool-codes.ts` L388 and `core/errors.ts` L45 | source-verified | Confirmed |
-| Grid-down refusal | `GRID_DOWN` with meter intact (power-system.ts L659–669) | source-verified | Confirmed |
-| No-balance refusal | `NO_POWER_EXPORT` with `enablingTool: 'settle_energy_contracts'` (L693–702) | source-verified | Confirmed |
+| Cash posts once per meter credit | `settlePowerExport`, `power-system.ts:741-838`; `postLedgerEntry`, `ledger.ts:150-174` | Posts `cash` debit / `other_income` credit at `quote.creditCents` with once key `power-export-settlement:<yearIndex>:<creditSequence>` (`powerExportSettlementOnceKey`, `power-system.ts:731-737`) | source-verified |
+| A replayed posting is a no-op | `postLedgerEntry` returns the ledger unchanged when `onceKey` exists (`ledger.ts:169-174`) | Cannot pay twice | source-verified |
+| Second settlement call is refused | `settlePowerExport:784-801` | Returns `ALREADY_SETTLED` when `exportableKwh > 0` and the once key exists **or** `lastExportYearIndex === yearIndex && lastExportSequence >= creditSequence` | source-verified |
+| Duplicate after a cleared meter | After a successful settlement `exportMeterKwh = 0`, so the `ALREADY_SETTLED` guard (which requires `exportableKwh > 0`) is skipped and the call falls to `NO_POWER_EXPORT` (`:803-812`) | Specific and non-destructive, but not `ALREADY_SETTLED` — **F-PE-06** | source-verified |
+| No-meter rejection | `settlePowerExport:803-812` | `NO_POWER_EXPORT` with `enablingTool: 'settle_energy_contracts'` | source-verified |
+| Lien gate on the export | `powerExportLienBlock`, `diversification.ts:83-97`; `lienSaleGuard`, `lender.ts:912-939` | Guards each converted energy-site id; returns `SALE_REQUIRES_LIEN_RELEASE` with `reason` and `enablingTool` (`pay_off_lien`/`release_lien`) before settlement | source-verified |
+| Lien gate on the upstream contract | `energySettlementLienBlock`, `diversification.ts:100-121`; engine mirror at `diversified-enterprises.ts:1098-1118` | The engine itself fails closed; a registry cannot bypass it | source-verified |
+| Year-end auto settlement | `settleEnergyAtYearEndNight`, `systems.ts:146-198` | Contracts settle, then `settlePowerExport` settles the meter; an outage leaves the meter intact (`exported.ok ? exported.state : result.state`) | source-verified |
+| Settlement survives tick and year boundary | `assertLeverageState`, `invariants-extra.ts:420-460` | `lastExportYearIndex` paired with `lastExportDay`, sequence monotonic, meter bounded | source-verified |
+| NAV / ledger reconciliation | `computeNav`, `scoring.ts:908-910`; `FORCED_LIQUIDATION_HAIRCUTS.receivables = 1` | Meter credit is a receivable at par until cashed | source-verified |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool / action / schema.** `sell_power_export` canonical and `settle_power_export` alias, both `domain: markets`, `phase: 'M/A/E'`, generated closed schemas. `settlePowerExportTool` is the single shared handler; the `alias` flag only changes the reported marker (`aliasOf` vs `canonicalTool`/`aliasTool`) and the `NO_POWER_EXPORT → NOTHING_TO_SETTLE` code remap (diversification.ts L109–112, L132–137).
-- **Registration / availability predicate.** `TOOL_REGISTRY` entries at orders 132.4 / 132.5; admitted by phase and `isAgentAdmitted`; visible to the provider with their own schemas (`registry.ts` L968–970, L1157+). `findTool`/`resolveToolName` keep exact names distinct.
-- **Handler.** `settlePowerExportTool` computes quote and `ignoredArgs`, applies `powerExportLienBlock`, then calls `settlePowerExport(state, state.clock)`. On success returns `OK` + `result.data` + quote + ignored/marker; on failure returns the state unchanged with a specific code.
-- **Engine mutation.** `settlePowerExport` (power-system.ts L632–757): validates grid; checks once-key/sequence for duplicate; checks positive quote; posts balanced ledger entries; updates `finance.cashCents`, `exportedKwh`, `exportCreditCents`, `exportCreditTotalCents`, `lastExportYearIndex`, `lastExportDay`, `lastExportSequence`, clears `exportMeterKwh`. `applyPowerAvailabilityBucket` is reapplied (opt-in NAV bucket only).
-- **Scheduler / Night caller.** Manual M/A/E tool; no automatic Night settlement. `runTick` (`tick.ts#runTick` L83–120) runs registered systems and asserts summary + full invariants after each tick, so a posted meter/cash mutation is validated immediately.
-- **Persisted state / invariants.** Meter fields validated in `invariants-extra.ts` L367–407. Ledger once-keys are durable in `state.ledger`; `hasLedgerOnceKey` makes replay a no-op even after a tick.
-- **Observation / alert.** Success data includes `exportKwh`, `tariffCentsPerKwh`, `creditCents`, `accumulatedExportKwh`, `lastExportYearIndex`, `lastExportDay`; `get_power_status.lastExportDay` reflects the posting (operations.ts L1021).
-- **Ledger / NAV settlement.** Cash debit + `other_income` credit once. Unsettled meter is not in NAV (stage 9 finding); settled cash is in NAV via the cash account.
-- **Evidence class:** source-verified.
+- **Exposed**: `sell_power_export` (canonical) and `settle_power_export` (alias marker `aliasOf: 'sell_power_export'`), plus the shared `data.canonicalTool`/`aliasTool` marker.
+- **Reachable**: phase `M/A/E`; no prerequisite; handler gate is the meter balance.
+- **Executed**: dispatcher (`invokeTool`) → `validateToolArgs` → handler → `settlePowerExport` → `postLedgerEntry` with once key; state `finance.cashCents` recomputed from the ledger.
+- **Effective**: cash and `other_income` move by `round(exportableKwh × 8)`; `exportMeterKwh` resets to 0; `exportedKwh` and `exportCreditTotalCents` accumulate; `lastExportSequence` records the paid credit sequence.
+- **Observable**: success data returns `exportKwh`, `tariffCentsPerKwh`, `creditCents`, `accumulatedExportKwh`, `lastExportYearIndex`, `lastExportDay`; `get_power_status.exportQuote` shows the recurring balance and quote.
+- **Settled/durable**: the ledger posting and the power state are in the same returned state; invariants validate them; the year-end Night pass does the same thing automatically.
+- **Repeatable**: a new meter credit increments `exportCreditSequence`, so a fresh `(year, sequence)` once key is used and the next settlement succeeds.
 
-## Reality walk / failure paths
+## Findings
 
-- **First call with a live meter and live grid:** posts once, returns `OK`; the meter resets to 0 and `exportCreditSequence` is preserved as `lastExportSequence`.
-- **Second identical call:** `ALREADY_SETTLED` (ledger once-key and/or sequence guard) — no second posting; also `exportMeterKwh = 0` makes `NO_POWER_EXPORT` a backstop.
-- **Pledged collateral:** `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` — no posting until the lien is released; the same guard covers `power_export` and each converted site id.
-- **No meter:** `NO_POWER_EXPORT` (canonical) / `NOTHING_TO_SETTLE` (alias), `enablingTool: settle_energy_contracts`.
-- Every refusal uses the unchanged `state` and a registered code, so rejections are non-destructive and recoverable.
+- **F-PE-06 (Low)** — duplicate settlement of an already-cleared meter reports `NO_POWER_EXPORT` (or the alias's `NOTHING_TO_SETTLE`) instead of `ALREADY_SETTLED`; money is still safe because the once-key is the true gate.
+- **F-PE-08 (Low)** — the public tool maps the engine's `GRID_DOWN` to `PRECONDITION_FAILED` (`diversification.ts:158-164`), while `lat.md/machinery-labor.md` documents `GRID_DOWN`; the engine code is the accurate one.
 
-Back to the [pack index](README.md).

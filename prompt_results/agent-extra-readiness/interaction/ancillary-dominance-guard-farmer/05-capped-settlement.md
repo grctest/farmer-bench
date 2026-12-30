@@ -1,64 +1,35 @@
-# Stage 5 — Capped settlement
+# 05 — Capped settlement
 
-**Question.** Does a capped-but-accepted call still post real cash/receivables
-rather than zero or a notice?
+Stage: trace `cappedAncillaryIncomeCents`; does a capped-but-accepted call still post real cash/receivables rather than zero or a notice?
 
-## Source evidence (source-verified)
+## Contract
 
-**Path A — `record_ancillary_income`** (`src/farmbench/tools/registry/finance.ts`):
-
-- `marginCents = customWorkMarginCents({ rateCents: 1, units: recordedCents,
-  fuelCents, laborCents, wearCents, travelCents })` (3047–3054) →
-  `netCents = marginCents - liabilityCents` (3055).
-- Ledger entries (3078–3150): debit `cash` by `netCents` when positive (credit
-  when negative), debit cost accounts `fuel`/`labor`/`repairs`/
-  `contractor_expense`, credit `custom_work` by `recordedCents`, debit `losses`
-  by liability.
-- `postLedgerEntry` (3151–3157) with `finance.cashCents` recomputed from
-  `accountBalanceCents(ledger, 'cash')` (3158–3163).
-- A partial cap therefore posts `recordedCents` to `custom_work` and
-  `netCents` to cash; `cappedCents = grossCents - recordedCents` (3221).
-
-**Path B — `acceptCustomJob`** (`src/farmbench/engine/custom-job-market.ts`):
-
-- `revenueCents = min(capped.incomeCents, seasonAncillaryRemainingCents(...))`
-  (~407–411); `netCents = max(0, revenueCents - liabilityCents)` (420).
-- Ledger (428–457): debit `cash` and credit `custom_work` by `netCents`;
-  `postLedgerEntry` at 494–499 and `cashCents` from ledger at 513–516.
-- Returns `OK` with `grossCents: capped.incomeCents`, `cappedCents`, `netCents`
-  (524–541).
+`lat.md/enterprise-economics.md#Ancillary income`: "a capped or loss-making job still posts the real cash movement and returns `OK`, with the capped amount reported in `data` rather than as a failure that would roll the posting back." The settlement authority is `src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents`, and the ledger posting is `src/farmbench/engine/ledger.ts#postLedgerEntry`.
 
 ## What works
 
-- **Capped-but-accepted posts real cash on both live paths.** The partial cap
-  is a real mutation: balanced double-entry posting, `custom_work` income
-  credit, `cash` debit, ledger-derived cash. This is the central guarantee of
-  the lens and it holds.
-- Work evidence and owner hours gate the legacy path
-  (`completedHarvestWorkEvidence`, finance.ts 196–224; `ownerHourConflict` at
-  2900–2911); the custom-job path derives owner hours unconditionally
-  (custom-job-market.ts ~360–387).
-- Once-keys prevent double settlement (`postingOnceKey`, finance.ts
-  2950–2987; `acceptedOfferIds`, custom-job-market.ts 459–520).
+- `cappedAncillaryIncomeCents` is live in `record_ancillary_income` (`registry/finance.ts:3189`) and `hostAgritourism` (`diversified-enterprises.ts:704`) (`source-verified`).
+- On a capped wage call (seed 1, morning, 8 h × 2000 = 16,000 gross): response `OK`, `recordedCents: 6000`, `cappedCents: 10000`, `netCents: 6000`, and `finance.cashCents` moved `10,000,000 → 10,006,000` (`runtime-probed`). One balanced ledger posting was written (`Record ancillary custom work`: cash debit 6000 / custom_work credit 6000).
+- On a capped custom-work call (posted offer `job-1`, 2 units × 4000 = 8000 gross, completed harvest work order bound to a machine): `OK`, `recordedCents: 6000`, `cappedCents: 2000`, cash `10,000,000 → 10,006,000` (`runtime-probed`).
+- On a capped `accept_custom_job` (seed-1 mature-corn field, `neighbour:neighbour-hansen:custom_harvest:0`, 8000 gross): `OK`, `revenueCents: 6000`, `grossCents: 8000`, `cappedCents: 2000`, `netCents: 6000`; the ancillary seam recorded `incomeCents: 6000`, `recordedThisPhaseCents: 6000` (`runtime-probed`). The crew-cost cash leg is separate and posts too.
+- Second and later calls in the same phase return `OK` with `recordedCents: 0`, `netCents: 0`, and no ledger posting; the income stays at the cap (`runtime-probed`).
+- The committed seed-1 mechanic scenario `custom_hire` records a 10,000-cent morning wage, caps it at 6,000, reports `targetValueFlowCents: 6000` and `ledgerBalanced: true` (`artifact` + `runtime-probed` reproduction).
 
-## What is broken / missing for an AI agent
+## What is broken or missing
 
-- At **zero** phase/season headroom, `recordedCents === 0` and with no costs the
-  handler returns `OK` with no ledger entry (finance.ts 3056–3077). The current
-  code now discloses `cappedCents`, `dominanceTripped`, `dominanceBlocked`,
-  `remainingPhaseCapCents` and `remainingSeasonCapCents` in `data`, so it is
-  **not silent** — the prior report's "silent no-op" severity is reduced, but
-  there is still no distinct result code for "accepted, nothing payable".
-- A cost-only variant (recordedCents 0, costs > 0) still posts debits with no
-  income credit; that is economically honest (work done costs money) but an
-  agent farming the cap can lose cash after the ceiling is reached.
-- `acceptCustomJob` records net (post-liability) cents as the settled `revenueCents`,
-  so season headroom consumption differs from the legacy path (see stage 4).
+1. **No separate receivable leg.** Capped ancillary income settles straight to cash, never `accounts_receivable`; that matches the doc's "real cash movement", but a capped-but-unpaid job has no receivable path even for late liabilities (late liability uses `accounts_payable` through `postCustomWorkLateLiability` in `src/farmbench/engine/finance.ts`). This is a design choice, not a failure.
+2. **The pre-call `remainingPhaseCapCents` readout** (see 04/ F2) can mislead the agent into believing the capped call left headroom. The cash posting itself is correct.
+3. **Zero-income capped calls do not update `extendedSystems.ancillary`.** The early return when `recordedCents === 0 && costCents === 0 && liabilityCents === 0` leaves `capDay`/`capPhase` stale; because `seasonIncomeCents` is still `>= cap`, later calls stay blocked, so this is benign, but the persisted `capDay` no longer reflects the last attempt (minor).
 
-## How to fix
+## Fix
 
-Add a success-classified informational code (e.g. `CAP_REACHED`, status `ok` so
-it cannot accrue a strike) with `enablingTool` pointing to the next interactive
-phase; keep the rich cap data. Unify season accounting on capped gross.
+- Fix the remaining-phase readout (04).
+- Optional: stamp `capDay/capPhase` on blocked calls so the persisted seam reflects the last blocked attempt.
+- No change needed to the cash posting; it is balanced and visible.
 
-**Runtime note.** Not re-probed; static symbol/caller chain only.
+## Evidence
+
+- `runtime-probed`: wage call — `OK`, `recordedCents: 6000`, `cappedCents: 10000`, cash +6000, ledger posting `[cash debit 6000, custom_work credit 6000]`.
+- `runtime-probed`: posted custom-work — `OK`, `grossCents: 8000`, `recordedCents: 6000`, cash +6000.
+- `runtime-probed`: `accept_custom_job` — `OK`, `revenueCents: 6000` of `grossCents: 8000`, ancillary `incomeCents: 6000`.
+- `artifact`: `docs/reference/scripted-year-baseline.json` → `mechanicScenarios[custom_hire]` → `targetValueFlowCents: 6000`, `ledgerBalanced: true`.

@@ -1,59 +1,77 @@
-# Stage 4 — Run-cap boundary
+# 04 — Run-cap boundary
 
-**Question:** at `WORK_ORDER_MASK_RUN_CAP` merged runs, is the permille fallback note logged?
+**Question:** at `WORK_ORDER_MASK_RUN_CAP` merged runs, is the permille
+fallback note logged?
 
-**Verdict: the code would log it, but the boundary is structurally unreachable through the live
-public tool/dispatcher path.** The prior audit recorded "no real execution test"; this re-run
-escalates that to a live-reachability defect.
+## What the code says
 
-## What works (source-verified)
+- `WORK_ORDER_MASK_RUN_CAP = 512`
+  (`src/farmbench/engine/scheduler/work-orders.ts:935`).
+- `advanceWorkOrder` encodes the mask and checks
+  `if (encoded.length > WORK_ORDER_MASK_RUN_CAP)`; on overflow it calls
+  `noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote)`, sets
+  `doneRuns = permilleBandsForProgress(...)` and `maskDetail = 'run-cap'`
+  (`work-orders.ts:1319-1324`).
+- The live note sink exists: `runScheduler` passes an `onNote` that pushes an
+  `emit` effect `WORK_ORDER_MASK_FALLBACK` into the scheduler effect stream
+  (`src/farmbench/engine/scheduler/index.ts:1133-1148`), and `applyEffects`
+  turns emits into persisted `state.notices`
+  (`src/farmbench/engine/effects.ts:169-183`), readable via `get_notices`.
+- `assertCoverageInvariants` independently rejects `doneRuns.length > 512`
+  (`work-orders.ts:1508-1511`).
 
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP` is `512` (:899). In
-  `advanceWorkOrder`, after encoding (:1282): `if (encoded.length > WORK_ORDER_MASK_RUN_CAP)`
-  (:1283) → `noteMaskFallback(order.id, '<n> runs over cap', onNote)` (:1284),
-  `doneRuns = permilleBandsForProgress(...)` (:1285), `maskDetail = 'run-cap'` (:1286). Exactly
-  512 runs stay `maskDetail: 'full'`.
-- `assertCoverageInvariants` rejects any persisted `doneRuns` longer than the cap (:1472–1474),
-  so fallback is the only legal outcome past it.
-- Live note chain: scheduler `onNote` (`scheduler/index.ts:1124–1130`) pushes an `emit` effect
-  `{ code:'WORK_ORDER_MASK_FALLBACK', message }` → `effects` → `applyEffects` (:1557–1559) →
-  `effects.ts#applyEffect` `case 'emit'` (`src/farmbench/engine/effects.ts:165–182`) appends a
-  `state.notices` row → `get_notices` / `get_observation`. So *if* the branch fires, an agent sees
-  it and the state seals it.
+## What the fixed-seed probe shows
 
-## Gaps — F1 [High]
+The branch is **not reachable from the live tool surface**:
 
-The branch's precondition cannot be satisfied by a live order:
+- `probe-01` builds a 40-acre zoned order with **600 zones** and advances it to
+  completion at `cellM: 5`; `maxRunsObserved: 2`, far below 512.
+- The strip rasterizer only produces a staircase of prefix rectangles: because
+  `advanceWorkOrder` fills zones in order, at most one zone is partial, so
+  `encodeMaskRuns` merges the mask into at most 2 runs.
+- A checkerboard mask would exceed the cap (40,328 runs on a 284×284 grid),
+  but no live producer draws one; `order.coverage.polygon` has no tool setter,
+  and no `advanceWorkOrder` caller passes `polygonCoverageMaskingEnabled`
+  (`rg polygon src/farmbench/tools` finds no producer; see
+  `lat.md/spatial-internals.md#Coverage masks`).
+- No test drives `advanceWorkOrder` past the run cap. `tests/unit/engine/
+  enh-slice-19.test.ts` and `tests/unit/engine/work-orders-zones.test.ts` only
+  call `assertCoverageInvariants` with hand-built runs; `probe-03` reproduces
+  that direct check (`"coverage runs exceed the run cap"`).
 
-1. The live caller passes no geometry/polygon options (`scheduler/index.ts:1120–1123`), so the grid
-   is the square synthesis from `coverageGridForOrder(order)` (`work-orders.ts:956–960,1244–1247`).
-2. `gridGeometryFor` uses `cols = rows = ceil(side/cellM)` (`grid.ts:64–65`) and
-   `coverageGridForOrder` returns `null` once `grid.cells > WORK_ORDER_MASK_CELL_CAP = 100_000`
-   (:976). A square grid that survives the cell cap therefore has `cols ≤ 316 < 512`.
-3. Even below the cell cap, `advanceWorkOrder` fills zones sequentially in array order
-   (:1199–1211), so at any advance the completed zones are a contiguous column prefix at 100%
-   and at most one trailing zone is partial. `rasterizeOrderCoverage` builds rectangles anchored
-   at row 0 (:1024–1050), and `encodeMaskRuns` merges rows with identical spans (:1108–1123), so
-   the mask has at most two horizontal bands, each a single contiguous run.
-4. `zoneProgress` has no live tool writer other than `advanceWorkOrder` and `createWorkOrder`
-   (single-sourced in `work-orders.ts`; `registry-work-order-zones.ts`, `registry/grid.ts` and
-   observe views only read it). A many-height staircase therefore cannot be produced through the
-   public tool surface.
+## Verdict
 
-Committed artifacts confirm the boundary was never driven: `tests/unit/engine/work-orders-zones.test.ts:412–423`
-stamps `maskDetail: 'run-cap'` on a hand-built view, and
-`tests/unit/engine/p2-capacity-night-controls.test.ts` uses an unsupported `cellM` to force a
-note. (These files were inspected as source artifacts; no test was run.)
+**Not reachable — the advertised run-cap fallback is dead in the live path.**
+The branch, the note string, and the caller-supplied sink all exist, but no
+public tool call or engine advancement can produce more than 2 merged runs.
+The documented guarantee in `lat.md/scheduler.md#Coverage encoding and zone
+commits` ("Masks are run-length encoded up to `WORK_ORDER_MASK_RUN_CAP`,
+beyond which legacy permille bands are used with a logged fallback") is
+therefore unverifiable in play.
 
 ## Fix
 
-- Make the run cap reachable *and* testable at the tool surface: add a live path that supplies
-  `coverageOptions.geometry` (real field rectangle, e.g. 200×809 m at `cellM: 5`) and an opt-in
-  polygon, or add a policy that advances zones proportionally rather than sequentially so a
-  multi-band mask (and >512 runs) can be produced by a public order.
-- Alternatively, if 512 is only a defensive ceiling, publish it as such and replace the agent's
-  "run cap" expectation with the reachable cell-cap contract; do not claim two live cap
-  boundaries in `lat.md/scheduler.md#Coverage encoding and zone commits`.
+1. Wire a real producer for complex masks (pass field geometry / a field
+   polygon to `advanceWorkOrder` from `runScheduler`, or expose polygon
+   masking when `polygonCoverageMaskingEnabledFor(state.runConfig)` is true)
+   so the run cap is reachable.
+2. Add a regression test that drives `advanceWorkOrder` with a mask that
+   encodes to >512 runs and asserts:
+   - one note containing `WORK_ORDER_MASK_FALLBACK_NOTE`,
+   - `coverage.maskDetail === 'run-cap'`,
+   - `doneRuns` equals `permilleBandsForProgress(...)`,
+   - `assertCoverageInvariants` passes.
+3. If the run cap is intended only as a defensive guard, remove it from the
+   public promise (and from the docs) so agents are not told it triggers a
+   fallback that cannot occur.
 
-**Evidence:** source-verified (`work-orders.ts:899,1282–1289,956–976,1199–1211,1024–1050,1108–1123`;
-`scheduler/index.ts:1120–1123`; `grid.ts:64–65`; committed test inventory).
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/scheduler/work-orders.ts:935`,
+  `:1319-1324`, `:1508-1511`;
+  `src/farmbench/engine/scheduler/index.ts:1133-1148`;
+  `src/farmbench/engine/effects.ts:169-183`;
+  `tests/unit/engine/enh-slice-19.test.ts:163-175`.
+- `runtime-probed`: `probes/probe-01-caps-boundaries.seed1.out` (`runCap`),
+  `probes/probe-03-invariant-enforcement.seed1.out` (`tooMany`).
+

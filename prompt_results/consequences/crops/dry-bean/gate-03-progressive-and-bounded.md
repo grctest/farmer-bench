@@ -1,39 +1,47 @@
 # Gate 3 — Progressive and bounded
 
-**Verdict: Partially functional.**
+**Verdict: Partially functional (source-verified).**
 
-Exposure-driven losses do worsen with exposure and are explicitly clamped with integer settlement, but the dry-bean-specific pod-shatter curve is effectively flat (a per-field cap that ignores acres), is not applied on the zoned path, and its standing accrual is never settled. Bin-mixing progression is unreachable for dry bean because a dry-bean lot cannot be co-stored.
+The curves that exist are bounded and monotone (pod shatter, heat-damage share,
+wet-holding hours, silo-heating nightly %, mixing share), but two of them cannot
+be reached for a `dry_bean` lot because of **F1** (`dry_batch`/`store_grain`
+refuse a `lb` lot), and `dryBeanPodShatterLb` is flat per field, not per acre
+(**F8**).
 
-| Field | Evidence |
+## Trace tuple
+
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `harvest_field`, `manage_storage` (`dry_batch`, `aerate`, `prep_bin`), `sell_spot`/`sell_direct`/`deliver_to_coop`; Night advance via `end_phase`/`end_day`. |
-| Registration/availability predicate | `availableToolsForState`; `store_grain` refuses `lb` grain lots (`NON_GRAIN_STORAGE_PROFILE`). |
-| Handler | `createHarvestWorkOrder`; `dryBatch`; `aerateStorage`; sale handlers. |
-| Engine mutation | `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, `#advanceStoredCropQuality`, `#cropHeatDamageShare`, `src/farmbench/engine/storage-logistics.ts#clampDryBeanHeatRecovery`, `#binSpoilageLossBu`, `#binMixingSpoilageShare`, `src/farmbench/engine/crop-quality.ts#dryBeanPodShatterLb`, `#grainGradeAfterStorageDays`, `#donAdjustedMycotoxinRisk`. |
-| Scheduler/Night caller | `src/farmbench/engine/market-system.ts#createMarketSystem` (grain shrink, wet clocks, silo heat, co-storage); `src/farmbench/engine/agronomy.ts#createAgronomySystem` (root/perennial stored quality). |
-| Persisted state | `lot.quantity`, `valueCents`, `grade`, `moisturePct`, `wetHoldingHours`, `heatDamageShare`, `coStoredMateRiskIndexes`, `storageQuality.storageLossPct`. |
-| Observation/alert | `get_storage_status` (`src/farmbench/engine/drying.ts#grainStorageRiskReadout`), `crop:bean_shatter` alert, `WET_HOLDING_LIMIT` and `SILO_HEATING` notices. |
-| Recovery action | `aerate` (paid fan hours), `dry_batch` (bushel lots), `bait`/`prep_bin` (stored lots), disposal. |
-| Buyer/disposal gate | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`. |
-| Ledger/NAV settlement | `postMarketRealizedLoss` for storage/heating; dryer once keys; NAV through `computeNav`. |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `harvest_field`, `manage_storage dry_batch`, `manage_storage store_grain` (blocked for dry bean, F1), `sell_spot`. |
+| Registration & availability predicate | `registry.ts#TOOL_REGISTRY`; `availableToolsForState`. |
+| Handler | `registry-work-order-harvest.ts#createHarvestWorkOrder`; `registry/storage.ts#dryBatch` (returns `NON_GRAIN_LOT` for a `lb` lot). |
+| Engine mutation | `crop-completion-harvest.ts#applyHarvestCompletion`; `drying.ts#grainNightShrinkLoss`; `storage-logistics.ts#siloHeatingLossBu`; `market-system.ts` Night loop. |
+| Scheduler / Night caller | `tick.ts#runTick` → `market-system.ts` Night shrink loop (reads `wetHoldingLimitHours`, `moisturePct`, `prepMultiplier`, `moistureSpreadPct`). |
+| Persisted state | `lot.quantity` (lb), `lot.storageQuality.storageLossPct`, `lot.wetHoldingHours`, `lot.heatDamageShare`, `lot.grade`. |
+| Observation / alert | `crop:bean_shatter`; `SILO_HEATING`; `get_storage_status` `mycotoxinRiskIndex`. |
+| Recovery action | `manage_storage dry_batch` (blocked, F1), `aerate` (conditional). |
+| Buyer / disposal gate | `settledLotPriceCents`; `dispose_refused_lot`. |
+| Ledger / NAV | `market-system.ts` `postMarketRealizedLoss`; `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav`. |
+| Source symbols | `crop-quality.ts#DRY_BEAN_SHATTER_DEADLINE_DAY`, `#dryBeanPodShatterLb`, `#DRY_BEAN_SHATTER_MAX_LB`; `drying.ts#cropHeatDamageShare`, `#STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER`; `storage-logistics.ts#clampDryBeanHeatRecovery`, `#siloHeatingRisk`, `#binMixingSpoilageShare`, `#DRY_BEAN_RESIDUAL_HEAT_DOCK_SHARE`. |
+| Evidence class | source-verified |
 
-## Per-mechanism bounds
+## Curves and their bounds
 
-| Mechanism | Progressive? | Bound / clamp | Integer? | Verdict |
-|---|---|---|---|---|
-| Dry-bean pod shatter (whole-field) | 12 lb per day past Oct 20 | `DRY_BEAN_SHATTER_MAX_LB = 400` per field; `acres` only checked `> 0` | yes (`Math.round`) | Bounded but not acre-scaled; 400 lb on an 80,000-lb field is 0.5 %. |
-| Dry-bean pod shatter (zoned) | No specific curve | generic `#shatterLossFactor` bounded at 0 | yes (quantity round) | Not the dry-bean curve. |
-| Standing shatter | `standingShatterPct(daysStanding)` | 0–100 % recorded on `stand.shatterPct` | yes | Recorded, never settled (only `observe-alerts` reads it). |
-| Wet-bin shrink | `wetBinNightHours` = min(24, max(1, hours)) | `binSpoilageLossBu` ≤ lot quantity | yes | Progressive and bounded. |
-| Bin prep / mixing | prep multiplier and `binMixingSpoilageShare` capped at 0.25 | spoilage ≤ quantity | yes | Mixing unreachable for dry bean (no co-storage). |
-| Silo heat | hours above threshold | one-night loss rate 0.002 | yes | `bu` lots only. |
-| Mycotoxin | wetness × warmth × hours × coefficient | index capped at 100; sample at 50 | integer readout | Progressive and capped. |
-| Heat damage | `(T − ceiling)/40 × wetness × hours × 0.05` | share capped at 1 | rounded share | Progressive; residual floor 0.1 via `clampDryBeanHeatRecovery`. |
-| Grade aging | day ladder | floors at `sample` | n/a | Bounded ladder. |
-| `storage_sensitive` | 1.25× Night shrink; 1.5× grade days | multiplier only | yes | Live only for lots that enter the grain path. |
+| Curve | Shape | Bound | Reachable |
+|---|---|---|---|
+| `dryBeanPodShatterLb` | 12 lb per day past day 234 | `[0, 400]` integer lb (per field, F8) | only via late completion of a pre-deadline order |
+| `cropHeatDamageShare` | `(temp − 35)/40 × wetness × hours × 0.05` | `[0, 1]` | **not reachable** for a lb lot (F1) |
+| `clampDryBeanHeatRecovery` | one bounded step, residual floor 0.1 | `[0, 1]` | not reachable (F1) |
+| `wetHoldingHours` | `+elapsedHours` per phase window | limit = `short_term_holding_hours.min` (profile) | yes via zoned harvest clock |
+| `binMixingSpoilageShare` | `min(0.25, (spread − limit) × 0.04)` | `[0, 0.25]` | only in a shared stored bin — blocked (F1) |
+| `siloHeatingRisk` | `moisture > thr && temp > thr && hours > thr` | nightly loss 0.2%/day via `SILO_HEATING_LOSS_RATE_PER_DAY` | yes (wet clock from zoned harvest; grain temp defaults 25 °C) |
+| `grainNightShrinkLoss` | baseline `0.001`/day × 1.25 storage_sensitive | bounded by quantity | yes (open-air path on an unstored lot) |
 
-## Notes
+## Observations
 
-- Dry-bean shatter is charged against harvested quantity at completion (`harvestedQuantity ... − dryBeanShatterLbTotal`, `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`); a harvest booked inside the window but completed after day 234 is the only way the whole-field curve can fire.
-- No runtime probe was authorized; bounds above are read from source.
+- The Night shrink uses `storageSensitive: isStorageSensitiveCrop(lot.productId)`
+  → `dry_bean` is in `STORAGE_SENSITIVE_CROP_IDS` (committed-artifact) so the
+  1.25 multiplier applies.
+- `binMixingSpoilageShare` is reached in the Night loop only for lots with a
+  `storageStructureId`; because `store_grain` refuses a lb lot, co-location
+  never happens for dry bean (F1).

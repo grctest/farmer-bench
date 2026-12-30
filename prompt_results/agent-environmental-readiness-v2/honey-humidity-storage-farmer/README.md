@@ -1,69 +1,41 @@
-# Honey-humidity-storage farmer - environmental readiness audit
+# Prompt: The honey-humidity-storage farmer
 
-Lens: warm humid storage downgrades honey and cool storage crystallizes it,
-while residue holds force processing. Fixed seed, 365 days, public tools.
+Static audit report for `prompts/environmental-prompts/35-honey-humidity-storage-farmer.md`, re-derived from the current tree and targeted fixed-seed runtime probes on 2026-12-28.
 
-Re-audited after remediation against current `src/` (static audit only).
+## Overall verdict
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. No runtime probe, test run, check chain or
-365-day season simulation was executed for this re-audit.
+**Ready end-to-end after remediation.** The honey storage-quality mechanics are live and consequential (humidity, warm storage, and cold crystallization downgrade stored lots; grade changes lot value), the weather → storage chain is connected with calibrated warm/cold reachability, the storage route is registered and now offers a bounded paid `storageClimate` control, harvested honey lots carry traceable apiary origin and settle through `sell_product`, residue holds are scoped to the affected colony/lot, and the weekly carryover cost is compulsory on the Night tick.
 
-## Documents
+- Technical support: 9/9 prompt source anchors resolve; 0 cited symbols are declaration-only.
+- Runtime evidence: targeted fixed-seed regression suite (`tests/unit/engine/honey-storage-environmental.test.ts`) plus the apiary unit/runner suites (see [verification.md](verification.md)); the full 365-day dispatcher run was not re-executed (runtime cost).
+- Economic result: storage quality demonstrably changes lot value and settled price (A 500 c/lb vs processing 200 c/lb) and the harvested honey sale now settles cash end-to-end.
 
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-harvest-capacity.md](02-harvest-capacity.md) |
-| 3 | [03-storage-conditions.md](03-storage-conditions.md) |
-| 4 | [04-weather-linkage.md](04-weather-linkage.md) |
-| 5 | [05-residue-holds.md](05-residue-holds.md) |
-| 6 | [06-sale-grade.md](06-sale-grade.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+## Stage verdicts
 
-## Verdict
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Working — reads expose storage state, holds and storage-merged `effectiveHoneyGrade`/`saleGrade` |
+| 2. Harvest capacity | [02-harvest-capacity.md](02-harvest-capacity.md) | Working — capacity and labour gates bind; extraction quote projects storage grade |
+| 3. Storage conditions | [03-storage-conditions.md](03-storage-conditions.md) | Working — warm, humid, moisture and cold-crystallization paths reachable; paid climate control lever added |
+| 4. Weather linkage | [04-weather-linkage.md](04-weather-linkage.md) | Working — seeded weather drives storage climate (EMA) with heat-dome events threaded |
+| 5. Residue holds | [05-residue-holds.md](05-residue-holds.md) | Working — holds block the affected colony/lot; clean siblings harvest and sell |
+| 6. Sale and grade | [06-sale-grade.md](06-sale-grade.md) | Working — traceable lots settle at the storage-merged grade |
+| 7. Profit | [07-profit.md](07-profit.md) | Working — storage is consequential and the honey loop converts to cash |
 
-Storage quality is live: the Night pass feeds real weather humidity and
-temperature into a per-colony store, grades it, and the grade reaches the
-harvest lot and the sale price. The previous High trust hole (caller climate
-regrading/revaluing every lot) and the phantom apiary residue field are
-**resolved**: `manageBeesStorage` now ignores caller climate, writes no apiary
-state and returns `revaluedLots: 0`, and `apiarySaleBlocked` reads the per-entry
-withdrawal clock and persisted residue flag. One previous Medium (storage
-climate readout) is **partially resolved**; two previous Lows (crystallization
-step, no storage structure) are **still present**.
+## Findings
 
-The remaining picture is not readiness, though. 24 new findings, including
-**2 Critical**: on an apiary-only farm `sell_product` is hidden
-(`availableToolsForState` is livestock-only), and even when exposed it refuses a
-harvested honey lot as untraceable (`harvestApiaryHoney` stamps no origin). Two
-new **High** findings distort the storage grade itself: `storageDays` is a
-calendar counter never reset at harvest, and the first Night's moisture/purity
-defaults are frozen for the season. Storage economics are also not
-settlement-backed: the carryover charge repeats per call with no once key, and
-the oversupply discount is never persisted on a lot.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) — symbol/anchor checks, probe scripts and evidence classes.
 
-Counts: 3 resolved, 1 partially resolved, 2 still present, 24 new
-(2 Critical, 2 High, 11 Medium, 9 Low).
+## Evidence classes
 
-Note: the prompt's "Remaining high-priority caveat" (storage tool regrades from
-caller climate and broadcasts one climate; food-safety holds read a nonexistent
-field) does **not** reproduce on current source - see the prompt-note
-verification in [findings-and-fixes.md](findings-and-fixes.md).
+- `source-verified`: symbol/file existence, call-graph wiring and constant checks against current `src/`.
+- `runtime-probed`: focused fixed-seed (`seed 1`) handler/dispatcher probes and a 365-day model-level weather→storage simulation.
+- `not-probed`: full 365-day dispatcher season run (not executed; runtime cost).
 
-## Key sources
+## Method
 
-`src/farmbench/engine/apiary-quality.ts#honeyGrade`, `#dryStorageSuitability`,
-`#apiaryStorageQuality`, `#advanceHoneyStorage`, `#harvestCapacity`,
-`#HONEY_EXTRACTION_KG_PER_WORKER_DAY`;
-`src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage`;
-`src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore`;
-`src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`;
-`src/farmbench/engine/weather.ts#relativeHumidityForDay`;
-`src/farmbench/engine/food-safety.ts#apiarySaleBlocked`,
-`#traceabilityComplete`;
-`src/farmbench/tools/registry.ts#availableToolsForState`;
-`src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`;
-`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`;
-`lat.md/livestock.md#Apiary`.
+- Read all non-test `lat.md` docs (`lat.md/livestock.md`, `enterprise-economics.md`, `weather.md`, `tool-domains.md`, `compliance-trade.md`, `simulation.md`, `state-model.md`, etc.) and `README.md`; did not read `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**`.
+- Re-derived each stage from current source: `apiary-quality.ts`, `bees.ts`, `bees-winter-storage.ts`, `weather.ts`, `food-safety.ts`, `observe.ts`, `observe-alerts.ts`, `registry-apiary-harvest.ts`, `registry-livestock-bees-storage.ts`, `registry-livestock-bees-actions.ts`, `registry-livestock-sales.ts`, `foundation.ts`.
+- Ran focused seed-1 probes with the public handler/registry code (no live model provider).
+

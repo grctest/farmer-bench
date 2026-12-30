@@ -291,7 +291,7 @@ describe('disaster campaign arming', () => {
     };
     const allowed = invoke(expiredState, {
       campaignId: 'missing-campaign',
-      startDay: 150,
+      startDay: 250,
     });
     expect(allowed.code).toBe('UNKNOWN_ID');
   });

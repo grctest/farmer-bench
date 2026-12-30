@@ -1,45 +1,53 @@
-# Wear, breakdown and capacity — agent-readiness audit (re-run)
+# The wear-breakdown capacity farmer
 
-**Lens.** Fleet wear, breakdown grounding, lay-up and repair delay rebind dispatch
-capacity and charge finance — not just purchase count. This audit asks whether that
-narrow slice works end-to-end through the public tool surface and a 365-day season.
+Audit of FarmBench's wear → condition → capacity → repair/lay-up finance loop
+through the public tool surface and the fixed-seed (`--seed 1`) dispatcher.
+Lens: does fleet wear, breakdown grounding, lay-up and repair delay rebind
+dispatch capacity and charge finance, rather than only changing purchase counts?
 
-**Persona.** An AI agent on a fixed-seed (`--seed 1`) season that buys kit, watches
-`get_action_capacity` and `get_machinery_status`, works the fleet through
-`end_phase`/work orders, then repairs with `repair_machine`/`manage_shop`.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The fleet is not cosmetic. Wear decays condition in a
-live Night pass (`machinery-system.ts#createMachinerySystem`), grounding and
-breakdown remove real slots (`capacity.ts#capacityResourcesForState`), paid repairs
-and lay-up post real double-entry cost, and paused orders resume on repair. The
-material gaps are: a breakdown itself posts **no** finance cost until the agent pays
-for a repair; the capacity readout reports totals with no cause attribution; and the
-lay-up seam has drifted from its documentation (an automatic Night charge the agent
-cannot pre-price). All named helpers have live callers.
+**Not ready — one critical capacity-trap defect, one uncharged repair seam, and
+collapsed year-scale lens evidence.** The core wear→condition→capacity chain is
+live and observable (probe-02), repair quotes charge the ledger and withhold the
+slot for modelled downtime (probe-04), and lay-up posts a real 8,500c debit and
+notice (probe-03). But the automatic day-1 lay-up lays up the whole fleet for the
+rest of the crop year and drops dispatch to **0 machine slots** (probe-03), a
+breakdown is auto-repaired for free with no notice or ledger post (probe-02), and
+the committed machinery lens counterfactuals are collapsed into one static
+resale patch (probe-05).
 
-**Evidence labels used below**
+- Technical support: 8/8 prompt anchors resolve; live callers confirmed for every
+  load-bearing helper except `recordMachineDistanceKm` (test-only).
+- Economic result: capacity does follow condition (grounding drops a slot) and
+  repair does charge; the year-scale evidence does **not** isolate wear/lay-up.
 
-- **source-verified** — read directly in this checkout, with the live-caller chain
-  named.
-- **doc** — cited `lat.md` design document guarantee.
-- **runtime-probed** — none. Per operator instruction the fixed-seed dispatcher
-  probe was **skipped**; runtime behavior was **not re-probed**, so every finding
-  rests on static file/symbol evidence (file/symbol pair + live caller), not on a
-  fresh `--seed 1` invocation. Committed probe *artifacts* are cited only as
-  historical leads.
+## Report contents
 
-## Stage documents
+- [verification.md](verification.md) — method, evidence classes, probe index, limits
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes
+- [01-orientation.md](01-orientation.md) — what the agent can see
+- [02-acquisition.md](02-acquisition.md) — buying kit buys a real slot
+- [03-wear.md](03-wear.md) — wear from real `end_phase` work
+- [04-breakdown-and-grounding.md](04-breakdown-and-grounding.md) — breakdown, grounding, slot removal
+- [05-lay-up.md](05-lay-up.md) — winter lay-up notice, cost and capacity
+- [06-repair-and-delay.md](06-repair-and-delay.md) — repair quote, downtime, withheld slot
+- [07-finance.md](07-finance.md) — ledger postings for wear/repair/lay-up
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — year-scale evidence check
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Condition, hours, `outOfService`, `grounded`, `readyTick` and fleet slots are all readable; slot loss has no cause label. |
-| 2 | Acquisition | [02-acquisition.md](02-acquisition.md) | `buy_machine` posts cost; a slot appears only when the machine is delivered and serviceable and stays bound to it. |
-| 3 | Wear | [03-wear.md](03-wear.md) | `applyMachineWear` runs live and degrades NAV + work pace; slot count is binary until grounding. |
-| 4 | Breakdown and grounding | [04-breakdown-and-grounding.md](04-breakdown-and-grounding.md) | `rollBreakdown`/`machineGrounded` remove the slot and pause orders; no cost posts at failure. |
-| 5 | Lay-up | [05-lay-up.md](05-lay-up.md) | Notice and 8,500¢ cost are live in standard runs; the documented `layUpRequested` seam is dead. |
-| 6 | Repair and delay | [06-repair-and-delay.md](06-repair-and-delay.md) | One quote authority charges the ledger and withholds the slot for the quoted days; four disclosed lead-time clocks can disagree. |
-| 7 | Finance | [07-finance.md](07-finance.md) | Wear is a NAV write; lay-up, scheduled service and repairs are real ledger postings; breakdown is not. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Static evidence shows slots and cost move; no committed forced-low-condition wear→capacity probe exists. |
+## Probes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings,
-exact file/symbol fixes, and the "Resolved since prior audit" subsection.
+| Probe | What it shows |
+|---|---|
+| `probes/probe-01-orientation-acquisition.seed1.ts` | status/capacity readouts; buy_machine 10→11 slots |
+| `probes/probe-02-wear-breakdown.seed1.ts` | `end_phase` wear; natural breakdown; grounding; repair-complete slot return |
+| `probes/probe-03-layup.seed1.ts` | day-1 night lay-up: 10 notices, 85,000c, capacity 10→0 |
+| `probes/probe-04-repair-delay.seed1.ts` | repair_machine quote=ledger debit; downtime; REPAIR_ALREADY_PENDING |
+| `probes/probe-05-reference-artifacts.seed1.ts` | seed-1 baseline + collapsed machine lens hashes |
+
+## Method
+
+- Evidence classes: `source-verified`, `runtime-probed`.
+- Every finding cites a file/symbol live-caller chain and/or a `--seed 1` probe output.
+- Full 365-day live simulation was not run (≈10–15 s per simulated day); see
+  [verification.md](verification.md) for the year-scale substitute and its limits.

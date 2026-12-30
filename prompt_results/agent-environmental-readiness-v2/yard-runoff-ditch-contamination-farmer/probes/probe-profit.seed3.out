@@ -1,0 +1,58 @@
+{
+  "seed": "3",
+  "weather": {
+    "totalRainMm": 1132.3999999999999,
+    "wetDays": 117,
+    "peakRainMm": 117,
+    "peakDay": 111
+  },
+  "containedArm": {
+    "navCents": 22089600,
+    "routedNotices": 0,
+    "firstRoutedDay": null,
+    "stand": [
+      50,
+      50,
+      50,
+      50,
+      50,
+      50,
+      50
+    ],
+    "ledgerEntries": 0,
+    "violations": 0,
+    "spills": 0,
+    "notices": 7
+  },
+  "uncontainedArm": {
+    "navCents": 22089600,
+    "routedNotices": 365,
+    "firstRoutedDay": 1,
+    "stand": [
+      50,
+      50,
+      50,
+      50,
+      50,
+      50,
+      50
+    ],
+    "ledgerEntries": 0,
+    "violations": 0,
+    "spills": 0,
+    "notices": 372
+  },
+  "navDeltaCents": 0,
+  "standingDelta": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "complianceDelta": 0,
+  "installNavCents": 22137700,
+  "publicDispatcherCanSelectUncontained": false
+}

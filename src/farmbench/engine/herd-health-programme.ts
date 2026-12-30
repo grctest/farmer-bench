@@ -16,7 +16,7 @@ import { herdWorkFor } from './herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
 import { recordTreatment } from './livestock-health.ts';
-import { FEC_VALID_DAYS } from './livestock-husbandry.ts';
+import { FEC_VALID_DAYS } from './livestock-constants.ts';
 import { powerAvailable } from './power-system.ts';
 import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';

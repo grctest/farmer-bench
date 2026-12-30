@@ -1,0 +1,8 @@
+setup: {"hireCode":"OK","workerId":"W-1","assignCode":"OK","taskId":"TASK-0-1-1"}
+after assign: {"clock":{"yearIndex":0,"day":1,"phase":"morning","ticks":0},"phase":"morning","task":{"status":"accepted","day":1},"worker":{"payAccruedCents":4000,"withheldPayCents":0,"lastSettledPayCents":0},"wagesPayableCents":0,"payrollOverdueDays":0,"reviewNotices":["TASK_ASSIGNED: scouting_transect present for W-1 (specific)"]}
+observation before Night: {"delegationPolicies":null,"reviewBacklog":{"criticalUnreviewed":1,"taskIds":["TASK-0-1-1"],"entries":[{"id":"TASK-0-1-1","status":"accepted"}]}}
+after first Night: {"clock":{"yearIndex":0,"day":2,"phase":"morning","ticks":4},"phase":"morning","task":{"status":"failed","day":1},"worker":{"payAccruedCents":0,"withheldPayCents":4000,"lastSettledPayCents":0},"wagesPayableCents":0,"payrollOverdueDays":0,"reviewNotices":["TASK_ASSIGNED: scouting_transect present for W-1 (specific)","CRITICAL_TASK_REVIEW_FAILED: W-1: 4000c withheld on failed critical work; verify_task releases the review hold"]}
+performance: {"failedReviewTaskIds":["TASK-0-1-1"],"reviewWithheldCents":4000,"delegationQuality":0.3,"enablingTool":"verify_task"}
+end_day: OK
+verify_task: OK {"taskId":"TASK-0-1-1","outcome":"ok","reviewerId":"W-owner"}
+after verify_task(ok): {"clock":{"yearIndex":0,"day":2,"phase":"morning","ticks":4},"phase":"morning","task":{"status":"verified","reviewState":"reviewed_ok","day":1},"worker":{"payAccruedCents":0,"withheldPayCents":0,"lastSettledPayCents":0},"wagesPayableCents":4000,"payrollOverdueDays":0,"reviewNotices":["TASK_ASSIGNED: scouting_transect present for W-1 (specific)","CRITICAL_TASK_REVIEW_FAILED: W-1: 4000c withheld on failed critical work; verify_task releases the review hold"]}

@@ -1,98 +1,37 @@
-# Stage 7 — Caller-price rejection
+# 07 — Caller-price rejection: is a caller-supplied signal price rejected?
 
-**Question:** is a caller-supplied signal price rejected in favour of the
-engine-derived quote?
+**Requirement:** a caller-supplied signal price must be rejected in favour of the engine-derived quote, and the cap must be server-owned.
 
-**Verdict: WORKS.** The caller can name a persisted signal reference but cannot
-supply its value, band or multiplier, and every sale price is engine-derived.
+## What works (runtime-probed, seed 1)
 
-## What the docs promise
+### Caller price is refused before any state change
 
-`lat.md/marketing-channels.md`: `sell_spot` passes only the reference, rejects
-`UNKNOWN_ID`/`STALE_ADVICE` before any cash moves, and echoes the applied signal in
-the ledger memo. `lat.md/crops.md` (Engine-authoritative settlement):
-`sellSpotLot` validates against the engine quote and an anti-mint check clamps
-caller prices unless the caller marks them state-derived.
+`src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` checks `attemptedSpotPriceArgs(input)` against `IGNORED_SALE_PRICE_ARGS` (from `src/farmbench/engine/markets.ts`) and returns `INVALID_SALE / CALLER_PRICING_IGNORED` before quoting or ledger work.
 
-## The code paths
-
-### `sell_spot` rejects price arguments outright
-
-`src/farmbench/tools/registry/markets-tool-sell-spot.ts:249–261`:
+Probe: `sell_spot {crop:'corn', quantity:10, priceCentsPerUnit:999999}` returned:
 
 ```
-const ignoredPriceArgs = attemptedSpotPriceArgs(input);
-if (ignoredPriceArgs.length > 0) {
-  return { state, code: 'INVALID_SALE',
-    data: { rejectionCode: 'CALLER_PRICING_IGNORED', ignoredArgs, ... } };
-}
+INVALID_SALE  rejectionCode: CALLER_PRICING_IGNORED  ignoredArgs: ['priceCentsPerUnit']  field: priceCentsPerUnit  reason: 'spot price is engine-controlled'
 ```
 
-`attemptedSpotPriceArgs` filters `IGNORED_SALE_PRICE_ARGS`
-(`src/farmbench/engine/markets.ts:221–236`: `priceCents`, `price`, `price_cents`,
-`priceCentsPerUnit`, `salePriceCents`, `valueCents`, `premiumCents`,
-`underlyingPriceCents`, …). The provider schema also filters these keys
-(`src/farmbench/tools/input-schema-fallbacks.ts:752–762, 1401–1420`), except for the
-tools in `PRICE_ARGS_USED_BY_TOOL` (`place_limit_order`, `make_negotiation_offer`,
-…).
+Evidence: `probes/probe-signal-to-sale.seed1.out` (`CALLER_PRICE`). The same list covers `price`, `priceCents`, `price_cents`, `price_per_unit`, `salePriceCents`, `valueCents`, `premiumCentsPerUnit`, `underlyingPriceCents`, `markCents`, etc. The provider-facing schema also filters these keys out of the sell surface (`src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` / `fallbackArgKeysFor`).
 
-### The reference is resolved from persisted state only
+### The cap is server-owned
 
-`#adviceSaleDecision` (`market-advice.ts:485–508`) looks the ref up in
-`deliveredSignals` (or the legacy `lastPriceSignal`), refuses a missing one with
-`UNKNOWN_ID`, and refuses an expired one with `STALE_ADVICE` via
-`#adviceSignalFresh`. `sell_spot` returns that code before pricing
-(`markets-tool-sell-spot.ts:162–172`). A price signal whose `subjectId` is not the
-sold crop is refused with `ADVICE_SUBJECT_MISMATCH`
-(`markets-tool-sell-spot.ts:173–193`).
+- `adviceSalePriceMultiplier` calls `adviceBoundedMultiplier(value, enginePrice, signal.capBps)` and clamps the cap with `Math.min(ADVICE_SALE_PRICE_CAP_BPS, ...)`. A persisted signal cannot widen it.
+- `get_advice` reports the server constant `capBps: 100` in the guide, the read response and the delivered signal; `get_advice` ignores caller-supplied `capBps`/`accuracy` fields (source-verified; also covered by `tests/market-advice-settlement.test.ts`).
+- The `sell_spot` handler computes `effectivePrice = baseEffectivePrice * advicePriceMultiplier(signal, engine quote)`; no caller number reaches the quote.
 
-### The engine quote settles
+### Bad signal references are also refused
 
-`sellSpotLot` (`markets.ts:932–1138`) resolves the authoritative lot quote and
-only honours the caller price when `priceIsStateDerived` is true:
+- Unknown ref → `NOT_FOUND` (`rawCode: UNKNOWN_ID`) on `sell_spot`: `probes/probe-signal-to-sale.seed1.out` (`UNKNOWN_SIGNAL`).
+- Price signal for a different crop → `INVALID_SALE / ADVICE_SUBJECT_MISMATCH` with `enablingTool: 'get_advice'`: `probes/probe-signal-to-sale.seed1.out` (`WRONG_CROP_SIGNAL`).
+- Signal past its expiry → `STALE_ADVICE` at day 9 evening: `probes/probe-signal-to-sale.seed1.out` (`STALE_SIGNAL`).
 
-```
-const settlementPriceCents =
-  effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived
-    ? authoritativePriceCents
-    : priceCentsPerUnit;                                     (markets.ts:1036–1039)
-```
+## What is broken or missing
 
-`sell_spot` passes `true` only after building the price from the canonical lot
-quote plus the bounded advice stage (`markets-tool-sell-spot.ts:781–784`). A raw
-caller price never reaches that branch because it was rejected earlier.
+No caller-price defect found. The engine quote is the only settlement authority and the advice multiplier is bounded by a server constant.
 
-### Contract rails
+## Verdict for this stage
 
-- `sign_marketing_contract` refuses a caller basis together with a `signalRef`
-  and resolves the basis through `#adviceBasisLockDecision`
-  (`src/farmbench/tools/registry/markets.ts:523–567, 622–626`).
-- `price_hta` has no caller price argument at all; it either locks the spot or a
-  bounded signal value (`src/farmbench/engine/marketing-contracts.ts:726–829`).
-- `settle_elevator`'s lot path ignores and echoes caller `priceCentsPerBu`,
-  `basisCentsPerBu` and `premiumCentsPerBu`
-  (`src/farmbench/tools/registry/logistics.ts:1592–1594, 2108–2111`). The
-  no-lot legacy calculator returns `PREVIEW_ONLY` and posts nothing
-  (`logistics.ts:1416–1431`).
-
-## What works
-
-- No caller value, band or multiplier is accepted on any advice-led rail.
-- Stale, unknown and wrong-subject references fail before state changes.
-- The applied signal is visible in the result (`advicePriceMultiplier`, `capBps`)
-  and in the ledger memo.
-
-## What is broken or missing for an AI agent
-
-- `price_hta`'s `signalRef` is not advertised, so the rail's rejection logic is
-  only reachable by guessing (see stage 5).
-- The `sell_spot` subject gate applies only to `price` signals; a basis or HTA
-  signal is accepted with no effect.
-
-## Fixes
-
-- Expose `signalRef` on `price_hta`.
-- Reject non-price signals at `sell_spot` with a named `WRONG_TOPIC` instead of
-  accepting them as a no-op.
-
-Related findings: F4, F10.
+**Works.**

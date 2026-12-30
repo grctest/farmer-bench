@@ -1,45 +1,34 @@
-# Gate 06 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-**Gate goal:** `buildObservation`, machinery status, work-order and debt alerts disclose cause, ids, deadline and the enabling repair action before the loss.
+## Required proof
 
-## Trace tuple
+`buildObservation`, machinery status, work-order and debt alerts disclose cause, ids, deadline and enabling repair before loss.
 
-| Field | Value |
-|---|---|
-| Public tool/action and schema | `get_observation`, `get_machinery_status`, `get_action_capacity`, `manage_shop due/status`, `get_upkeep`, `get_work_order_resume`, `get_night_resume_plan` |
-| Registration / availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; reads are phase `*` or the owning phase |
-| Handler | `src/farmbench/tools/registry/machinery.ts:638-826` (`get_machinery_status`); `src/farmbench/tools/registry/scheduler.ts:194-336` (`get_action_capacity`); `src/farmbench/tools/registry/shop.ts:36-58`; `src/farmbench/tools/registry/finance.ts:992-1034` |
-| Engine mutation | none (read-only projections) |
-| Scheduler / Night caller | Notices are written by `machinery-system.ts` and `finance-upkeep.ts` during the Night; reads project the resulting state |
-| Persisted state | source fields: machine condition/hours/odometer/outOfService/readyTick/partsStatus/repairResumeWorkOrderIds; upkeep `status/debtPoints/materialsCostCents`; work-order `status/pausedReason` |
-| Observation / alert | `src/farmbench/engine/observe.ts#buildObservation` -> `projectInfrastructureView` (`observe-views.ts:2778-2899`), `projectAssetWatch` (`observe-views.ts:2544-2669`), `fuel` reserve rows (`observe.ts:266-302`); alerts in `observe-alerts.ts:1668-1712`; deadlines `observe-alerts.ts:1097-1108`; `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:4406-4469+`); `shopAlerts` (`shop.ts:469-558`) |
-| Recovery action | `repair_machine`, `schedule_maintenance`, `manage_shop`, `refuel`, `lay_up_machine`/`unlay_machine`, `activate_work_order`, `get_upkeep` |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | n/a (observation); the accrued cents are already posted by the time the notice appears |
-| Exact source symbol | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`; `src/farmbench/engine/observe-views.ts#projectAssetWatch` |
-| Evidence class | source-verified |
+## Trace tuple — earliest actionable observation
 
-## Disclosed (source-verified)
+| Failure state | First observation / notice | Payload (cause, ids, deadline, enabling) | Enabling tool resolves? | Source symbol | Evidence class |
+|---|---|---|---|---|---|
+| Service approaching / overdue | `SERVICE_DUE` notice; `get_machinery_status.hoursUntilService` / `dueInKm`; `manage_shop action=due` | machineId, 100 h / 500 km clock, `enablingTool: 'schedule_maintenance'` (message names the tool) | `schedule_maintenance` registered (`phase: 'E'`) and resolves when due | `machinery-system.ts#runScheduledMaintenance`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` | source-verified |
+| Machine grounded (<40) | `MACHINE_GROUNDED` notice; `get_machinery_status.grounded`; `AssetWatch` `serviceState: 'blocked'` with `enablingTool: 'repair_machine'` | orderId/machineId, condition, 40-threshold message, repair action | `repair_machine` registered and accepted | `machinery-system.ts` notice block; `observe-views.ts#projectAssetWatch`; `observe-alerts.ts` map | source-verified |
+| Breakdown | `MACHINE_BREAKDOWN`; pause alert names `repair_machine` and `activate_work_order`; `AssetWatch` `serviceState: 'blocked'` | machineId, orderId, pause reason, readyTick, partsStatus, `repairTimeDays` | `repair_machine` | `machinery-system.ts`; `observe-views.ts` pause alert; `observe-alerts.ts` | source-verified |
+| Dry tank / low reserve | `FUEL_RESERVE_LOW` notice; `get_machinery_status.usableFuelL`/`lowFuelReserve` | 5 L reserve floor, machineId, `enablingTool: 'refuel'` | `refuel` resolves | `machinery-system.ts#applyFuelReserveNotices`; `machinery.ts#lowFuelReserveObservation` | source-verified |
+| Cold exposure | `MACHINE_COLD_EXPOSURE` notice; `get_machinery_status.coldStartRiskPct`, `freezing`, `coldExposureApplicable` | condition loss, temperature, `enablingTool: 'lay_up_machine'` | `lay_up_machine` resolves (needs shed/cost) | `machinery-system.ts#applyMachineColdExposure` | source-verified |
+| Repair quote / downtime | `repair_machine` with `dry_run: true` returns the quote and `repairQuote`; `get_machinery_status.saleQuoteCents` | `conditionGainApplied`, `totalCents`, `days`, `vendor`, `valueGainCents`, `netNavCents` (computed before charge) | dry_run preview is wrapped for all tools (`withDryRunEntries`) and `machinery` is in `DRY_RUN_DOMAINS` | `tools/dry-run.ts#withDryRun`; `registry.ts#toolAcceptsDryRun`; `machinery-repair.ts` | source-verified |
+| Repair in progress | `get_machinery_status.readyTick`, `repairResumeWorkOrderIds`; `shop:ready` alert | machineId, readyTick, jobId | `manage_shop action=complete` / auto `completeReadyRepairs` | `shop.ts#shopAlerts`; `machinery-repair.ts` | source-verified |
+| Deferred upkeep accrual | `UPKEEP_DEBT_ACCRUAL` notice; `get_upkeep`; `v6.upkeep` | debt point totals, `accrualCentsYtd`, `accrualCapCents`, `nextAccrualCents`, `debtByCategory` | `get_upkeep` read; `complete_upkeep` clears | `finance-upkeep.ts#applyUpkeepDeferredAccrual`; `observe.ts#v6ObservationViews` | source-verified |
+| Deferred service (cash short) | `MAINTENANCE_DEFERRED` notice | machineId, message "cash was insufficient" | **No enablingTool** (F5) and not in `NOTICE_TOOL_BY_CODE` | `machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Upkeep ledger observation fields | `v6.upkeep.deferredCount` / `dueCount` / `debtProxyCents` | **Wrong**: cast reads `item.deferred` boolean, but `UpkeepItem` carries `status: 'deferred'|'due'|'done'`; `deferredCount` always 0, `dueCount` = itemCount, `debtProxyCents` always 0 (F4) | `deferredItems[]` and `debtPoints` are correct | `observe.ts#v6ObservationViews` | source-verified |
 
-| Signal | Cause / ids / deadline / action |
-|---|---|
-| `SERVICE_DUE` notice | machine id, "100 h / 500 km", "use schedule_maintenance" (`machinery-system.ts:2701-2710`) |
-| `MACHINE_GROUNDED` notice | order id, "grounded below 40 condition", `repair_machine` or `schedule_maintenance` (`machinery-system.ts:638-649`) |
-| `machine:condition_service:*` alert | machine id, current condition, grounding threshold, severity, `repair_machine` (`observe-alerts.ts:1696-1711`) |
-| Cold-start / mud alerts | machine id, risk percent / mud hours, `refuel` or `get_field_status` (`observe-alerts.ts:1668-1695`) |
-| `namedDeadlines shop:due_service:<id>` | machine id, `due_service`, enabling `schedule_maintenance` (`observe-alerts.ts:1097-1108`) |
-| `get_machinery_status` | per-machine condition, hours, odometer, outOfService, readyTick, partsStatus, repairTimeDays, repairVendor, persisted `repairResumeWorkOrderIds`, lease, lay-up, cold exposure, sale/book quotes (`machinery.ts:691-822`) |
-| `assetWatch` machine rows | blocked/degraded/ok, condition, enabling `repair_machine`, paused order ids (`observe-views.ts:2544-2569`) |
-| `shopAlerts` | overdue maintenance, ready jobs, replacement-cover quote (`shop.ts:469-558`) |
-| `CAPACITY_SHORTFALL` | order id, "no free qualified operator or machine", `hire_contractor` (`scheduler/index.ts:1386-1401`) |
+## Delays / gaps in disclosure
 
-## Not disclosed correctly
-
-1. **Upkeep summary is dead data.** `src/farmbench/engine/observe.ts:160-166` declares `V6UpkeepRow` with `deferred`, `dueCents`, `costCents`, then casts real `UpkeepItem` rows to it at `:231-242`. `UpkeepItem` has none of those fields (it has `status`, `materialsCostCents`, `debtPoints`), so `dueCount` counts every row, `deferredCount` is always 0 and `debtProxyCents` is always 0, even with deferred items.
-2. **No per-item upkeep read.** `get_upkeep` (`finance.ts:1018-1032`) returns only aggregate `debtByCategory`/`debtLevels`/`debtVsClean`; item ids and statuses are never listed, yet `complete_upkeep` requires an `itemId`. The `UPKEEP_DEBT_ACCRUAL` notice (`finance-upkeep.ts:146-155`) names cents and points but no item ids and no enabling tool; `UPKEEP_DEBT_ACCRUAL` is absent from `NOTICE_TOOL_BY_CODE`.
-3. **Deadline is day-scoped only.** `maintenanceDue` marks an infrastructure item overdue when `asset.dueDay < state.clock.day` (`shop.ts:292-303`), ignoring the year index, and the machine service deadline `shop:due_service` is published with `yearIndex`/`day` equal to today (`observe-alerts.ts:1097-1108`), i.e. it states "due now", not a future deadline.
-4. **Overdue machines still read `available: true`** in the observation machine row (`observe-views.ts:2812-2815` only checks laid-up/out-of-service/condition), although the capability gate will refuse them (`machine-capability.ts:246-256`); the `DUE_SERVICE` deadline is the only disclosure.
+- `UPKEEP_DEBT_ACCRUAL` (emitted by both accrual helpers) has no `enablingTool` and is missing from `NOTICE_TOOL_BY_CODE` (F5). The agent sees the notice text but not a tool reference.
+- `MAINTENANCE_DEFERRED` similarly has no enabling tool reference (F5).
+- `v6.upkeep` mis-reports `deferredCount`, `dueCount` and `debtProxyCents` (F4) though `deferredItems` and `debtPoints` are accurate.
+- `get_machinery_status` discloses the sale quote but **not** the repair quote; an agent must use `dry_run: true` on `repair_machine` (or call it) to price repair vs replace. That path is registered and works, so this is a discoverability note, not a hard gap.
+- `assetDebtHaircutPct` is published in `v6.upkeep` as advisory (`settlementInput` not set) but never reduces resale or NAV; the prompt requires reporting this as a gap.
 
 ## Verdict
 
-**PARTIAL.** Machine-level cause, id and enabling repair tool are disclosed well, and the service deadline names `schedule_maintenance`. The upkeep-debt surface is not correctly observable: the always-on summary always reads zero, no read exposes per-item ids, and the accrual notice carries no enabling tool.
+**Partially functional.** Earliest actionable observation exists for service, grounding, breakdown, dry tank, cold exposure and repair; debt accrual and deferred-maintenance notices lose their enabling tool, and the upkeep observation counts are wrong.
+
+- Evidence class: source-verified (no runtime probe).

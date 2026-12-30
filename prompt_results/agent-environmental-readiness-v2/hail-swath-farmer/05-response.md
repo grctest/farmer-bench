@@ -1,50 +1,77 @@
-# Stage 5 - Response
+# 05 — Response
 
-Evidence: **source-verified** from current `src/`. No runtime probe was run.
+Stage 5: can the agent scout, replant, or file insurance on the damaged fields, with severity driving the decision?
 
-## What works (source-verified)
+## Available response tools (source-verified)
 
-- **Scouting:** `scout_field` (`field-work.ts` ~699) is a paid, phase-free read
-  that publishes pest pressure, economic threshold and resistance advice. The
-  field read publishes `hailDamagePct` (`observability.ts` ~706) and
-  `get_replant_advice` (`observability.ts` ~2731-2813) publishes
-  `hailReplantRecommended`.
-- **Replant:** `plant_field` accepts a replant of a failed stand; a hail-killed
-  stand is identifiable by `deathCause: 'hail'` (`phenology.ts` ~230,
-  `crop-kill-gates.ts` ~31), and zone stands remain replantable.
-- **Insurance:** `enroll_insurance`, `report_crop_loss`,
-  `claim_prevented_planting` and `appeal_insurance_denial` are registered
-  (`insurance.ts` ~177, 415, 689, 944). Hail is an eligible force-majeure /
-  prevented-planting event id (`insurance-engine.ts` ~96-105), and a loss
-  report requires documents, a 72-hour notice and an adjuster hold
-  (`insurance.ts` ~419-682, `cropClaimReadiness`). Note the indemnity itself is
-  APH x coverage against harvested bushels, not a per-peril hail payout - hail
-  loss is settled as a harvest shortfall.
-- **Incident response:** a hail event auto-opens an incident whose playbook
-  offers `scout_stand`, `file_claim` and `prepare_replant` at a price
-  (`emergency-response.ts` ~105-122), with a 1-day deadline and
-  `lossPerDayCents` 16,000.
+| Action | Tool | Hail-relevant behaviour |
+|---|---|---|
+| Read damage | `get_field_status` (`observability.ts:745`), `get_observation` fields, `get_replant_advice` (`observability.ts:2931`) | `hailDamagePct`, `hailDamageBand`, `hailReplantRecommended` |
+| Alert | `observe-alerts.ts:1589` | `crop:hail:<field>` at `>= 0.2` damage; enablingTool `get_field_microclimate` |
+| Scout | `scout_field` (`field-work.ts:708`) | pest pressure only — does not read hail |
+| Replant | `plant_field` (`registry-work-order-planting.ts:876`) | `replant:true` allowed only when stand is `failed` |
+| Terminate | `terminate_crop` (`registry-work-orders.ts#terminationAllowedForStand`) | only `failed` stage or a cover crop |
+| Insurance | `report_crop_loss` (`insurance.ts:555`), `claim_prevented_planting` (`insurance.ts`) | hail is in `PREVENTED_PLANTING_EVENT_IDS` and force majeure |
+| Exposure control | `set_field_microclimate` (`quotes.ts:1042`) | free `locationM` / `hailRiskMultiplier` edit |
+| Arm a storm | `arm_disaster_campaign {eventId:'hail'}` (`events.ts` tool 5.07) | works, shows `watch`/`warning` via `get_events` |
 
-## Gaps for an agent
+## What works (runtime-probed)
 
-- **The triage signals are broken or ambiguous** (H2, H3, H4): the hail alert
-  and `hailReplantRecommended` fire for essentially every field after any hail
-  (unit mismatch), the background floor gives every field damage, and zone
-  stands never show partial damage. "Which fields do I scout or replant first"
-  is not answerable from severity.
-- **No swath geometry or expected remaining loss is published** (M3), so the
-  agent cannot rank fields by expected loss before scouting.
-- **The hail incident actions are not tied to the swath**: they are priced
-  generic mitigations (`scout_stand`, `file_claim`, `prepare_replant`), and the
-  incident opens for the event regardless of which fields were hit.
-- **The replant advice seam is dead** (L3): `CropWeatherStress.hailReplantRecommended`
-  is never fed or read (`crop-zones.ts` ~1899-1902, `agronomy.ts` ~1603-1618).
-- **The 72-hour notice is a deadline on the run horizon** (historical, still
-  true): a hail event late in the year can push the notice past year end, and
-  nothing warns the agent (Low, carried from the previous report).
+- **Public arming (H-01 resolved).** `arm_disaster_campaign {eventId:'hail', startDay:3}`
+  returned `OK`, `get_events` showed `stage: 'watch'` and then `'onset'`, and
+  `get_observation.alerts` carried the hail event (`runtime-probed` P2).
+- **Damage alert (H-04 resolved).** `observe-alerts.ts:1589` emits
+  `crop:hail:<field>` when `hailDamagePct >= 0.2`, with `enablingTool:
+  'get_field_microclimate'`. Source-verified; fires once a stand is hit.
+- `get_replant_advice` surfaces `hailReplantRecommended` when
+  `deathCause === 'hail'` or `hailDamagePct >= 0.35`.
+- Consolidated storm-armed events also open a hail incident
+  (`events.ts` incident mapping around 1108), giving a `respond_to_incident`
+  path.
 
-## Verdict
+## What is broken or missing
 
-**Exposed and reachable**: scouting, replant, insurance and incident response
-are all real actions with real costs. The severity signal that should drive
-them is not reliable yet.
+1. **A hail-damaged but surviving stand cannot be cleared for replant (F-06).**
+   `terminationAllowedForStand` (`registry-work-orders.ts:232`) returns true only
+   for `stage === 'failed'` or a cover crop. A grain_fill stand with
+   `hailDamagePct 29%` (or even ≥35% and `hailReplantRecommended` true) still
+   cannot be terminated, so the prompt's "replant damaged fields" response is
+   unavailable unless the stand actually died. (source-verified)
+2. **`scout_field` has no hail branch.** It reads pest pressure only
+   (`field-work.ts:708`); scouting a hail-hit field returns no hail signal. The
+   agent must know to call `get_field_status` / `get_replant_advice` instead.
+3. **The hail alert's enablingTool is a dead end (F-07).** The alert message says
+   "check get_field_microclimate exposure", but that tool (`observability.ts:2531`)
+   publishes only the static profile and local weather (no wind direction, no
+   swath, no current `hailDamagePct`). An agent following the hint learns nothing
+   new.
+4. **Insurance does not read severity (F).** `report_crop_loss` validates the
+   policy, timeliness, documents and `lossDay`; it does not consume
+   `hailDamagePct`, so the claim is not tied to the per-field severity the prompt
+   expects to drive the decision. `claim_prevented_planting` needs an active
+   eligible event but also does not read the damage.
+5. **Exposure can be gamed for free (F-05).** `set_field_microclimate` lets the
+   agent move a field within ±5,000 m and set `hailRiskMultiplier` 0..3 without a
+   ledger charge, so "focus scouting and replant effort" can be replaced by
+   repositioning the field out of the band.
+6. **No in-season replant cost quote from the hail path.** `replantEconomics`
+   exists in the planting handler, but the hail branch offers no "should I
+   replant after hail" tool; `get_replant_advice` reports `hailReplantRecommended`
+   without the yield/cost math the prompt expects.
+
+## Score for the stage
+
+**Partial.** The agent can discover the damage, read a hail-specific replant
+flag, arm/see the storm, and file a crop loss claim; it cannot clear a surviving
+hail-damaged stand, the scouting tool ignores hail, and the alert hint is useless.
+
+## Fixes
+
+- Allow `terminate_crop` / `plant_field replant` when `hailDamagePct` exceeds a
+  threshold (mirror `hailReplantRecommended`). (F-06)
+- Add a hail section to `scout_field`'s output or point the alert at `get_field_status`.
+- Change the hail alert's `enablingTool` to `get_field_status` (or add swath data
+  to `get_field_microclimate`). (F-07)
+- Have `report_crop_loss` record the per-field `hailDamagePct` and use it in the
+  claim; or add a hail-specific loss report.
+- Tighten `set_field_microclimate` (F-05).

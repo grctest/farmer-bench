@@ -1,74 +1,40 @@
-# Stage 4 - Return flow (manure → soil nutrients)
+# 04 — Return flow
 
-**Audit header:** seed `1` (designated) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · persona: beef cow-calf + alfalfa/cover forage · source-only, runtime **not re-probed**.
+Audit date: 2026-12-28 · Seed: `1` · Ruleset: `realism_v1` · Horizon: 365-day attempt.
 
-## The seam being traced
+Primary return flow: honey harvest/grading → saleable `honey_extracted` lot. Alternate return flow: herd manure → storage/compost → `apply_manure` → field nutrients.
 
-Herd manure accrues into one herd pool. Field application, storage haul and compost draw from that
-pool (and from the physical storage mirror when one exists). Applied nutrients enter the ordinary
-soil pools through `applyNutrients`. The criteria are: real state mutation, inventory identity, and
-**no duplicate nutrient or product credit**.
+## Honey return trace (source-verified)
 
-## Evidence matrix
+1. **Harvest:** `manage_bees action=harvest` routes to `harvestApiaryHoney` (`tools/livestock/registry-apiary-harvest.ts`). It requires phase `evening`, one processing-line use per day, excludes colonies rented for pollination, and checks treatment withdrawal (`honeyWithdrawalUntilTick`) plus residue holds. It consumes the harvestable honey, debits extraction labour cost, and creates a `honey_extracted` inventory lot. The quantity is floored to whole pounds (`quantityLb = floor(harvestableKg × 2.2046)`) before pricing.
+2. **Grade:** the lot carries the engine-derived `honeyGrade` from persisted colony moisture/purity/residue/smoke state via `honeyGrade` (`engine/apiary-quality.ts`). Caller-supplied grade/quality fields are ignored/echoed.
+3. **Sale:** `sell_product` (`markets`, order 52) → `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts`); every honey outlet also calls `honeyTradeBlocked` before moving cash/inventory. `sell_product` rejects caller price arguments with `INVALID_SALE` because the price is catalog/state controlled.
+4. **Tracks / audit:** `recordChainAudit` and `withHoneyOversupplyOnLot` persist chain and oversupply state; `apiarySaleBlocked` covers withdrawal/residue holds.
 
-| Step | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Apply manure | `apply_manure` (`field_id`, `herd_id`, `manure_kg`, optional `acres`, `application_method`, `hours_to_incorporation`) | one entry, phase `M/A/E`, no domain gate | `applyManure` | `calculateManureNutrients` → `scaleNutrientsByEfficacy` → `applyNutrients(field.soil, ...)`; `withOrganicMatter`; pool and storage drawn synchronously | no scheduler order; Night `advanceManureStorageNight` skips `storageDrawn` records | `DrawnApplicationRecord` in `compliance.manureApplicationRecords`; `assertManureApplicationRecords` requires `applied = yearOne − volatilized`, per-acre × acres = total within 1e-8; `assertManureStorageMassConservation` reconciles facility mass | warnings for winter/frozen/rain/setback/incorporation; violations for inspection lottery; `applicationRules` projection | no cash (on-farm manure); soil nutrient gain is NAV-relevant | `src/farmbench/tools/registry/manure.ts#applyManure` | source-verified |
-| Nutrient conversion | engine helper | - | - | kg → profile quantity (short ton or 1,000 gal) → N/P/K lb → kg/ha × (acres/fieldAcres) | - | - | - | - | `src/farmbench/engine/manure-application.ts#calculateManureNutrients` | source-verified |
-| Soil write | engine helper | - | - | `applyNutrients` delegates to `applyNutrientFlux`, the single nutrient writer | - | non-negative soil pools checked by the invariant hub | - | - | `src/farmbench/engine/soil.ts#applyNutrients` | source-verified |
-| Storage Night | automatic | - | `advanceManureStorageNight` | fill from herd-pool delta; drawdown of non-synchronous applications; compost cure labour | `systems.ts` → finance/lifecycle Night pass | facilities, windrows, mass ledger, overflow marks, `manureStorageLastHerdKg` | `MANURE_OVERFLOW`; `manureAlerts` | overflow fine (`fines`/cash); compost cure labour | `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` | source-verified |
-| Haul / sell | `manage_manure action=haul|sell` (`facilityId`, `kg`, `distanceKm`) | one entry, hand-written closed schema | `manureStorageToolEntries` → `haulManure` | draws pool + facility; `sell` mints a zero-book `saleSettled` lot and pays revenue | none | `ManureHaulRecord`; max hauls/year; `assertManureStorageMassConservation` | `MANURE_OVERFLOW` alerts | freight debit, revenue credit | `src/farmbench/engine/manure-storage.ts#haulManure` | source-verified |
-| Bulk-lot retire | `sell_bulk_lot` (`inventoryLotId`, `qty`) | one entry, `markets` | `sellBulkLot` | a `saleSettled` lot is zeroed with **zero** revenue; a normal lot pays catalog price | none | inventory | - | cash/other_income for normal lots only | `src/farmbench/tools/registry/manure.ts#sellBulkLot` | source-verified |
-| Compost pile / turn | `manage_manure action=pile|turn` | same entry | `buildCompostPile`, `turnCompost` | windrow feedstock from pool+storage; owner hours; cure at Night | `advanceManureStorageNight` | windrows capped, cured after turns + cure days; `assertManureStorageMassConservation` | turn-due alerts | labour/cash | `src/farmbench/engine/manure-storage.ts#buildCompostPile`, `#turnCompost` | source-verified |
-| Apply compost | `manage_manure action=apply` (`windrowId`, `fieldId`) | same entry | `applyFinishedCompost` | (a) `applySoilAmendment(...'compost')` writes an `AmendmentRecord` with `nitrogenCreditKgHa: 18` and charges 4,200 c/ac; (b) `calculateManureNutrients(finishedKg)` adds first-year manure N/P/K to soil | Night compost cure in `advanceManureStorageNight`; amendment N credited per tick in agronomy | amendment record + manure application record? (only the amendment record is written here) | amendment expiry alerts | fertilizer/cash charge; slow N credit over 365 days | `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` | source-verified |
-| Amendment N | engine helper | - | - | `amendmentNitrogenCreditPerTick` adds `18 / (365×4)` kg/ha N every tick for a compost record | agronomy system (`agronomy.ts` 1419-1430) | amendment persistence window | `get_amendment_status` | soil N gain | `src/farmbench/engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick` | source-verified |
-| Cover graze return | `graze_cover_crop` | see stage 3 | `grazeCoverCrop` | soil N `+= manureKgHa × 0.02`; herd manure `+= manureKgHa × areaHa` | direct | `CoverGrazingRecord`; grazing history invariant | `get_intercrop_status` | labour cash only | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified |
+The probe did not reach the honey return step (the harvested honey total was ~0.015 kg by day 64, too small to floor to a positive pound). This is a **source-verified** path, not a runtime claim.
 
-## Findings
+## Manure return trace (alternate cattle + crop loop, source-verified)
 
-### F-01 (High) - cover-graze manure is scaled by field area twice
+- `manage_manure` (order 19.1) `haul`/`sell`/`pile`/`turn`/`apply` routes to `manureStorageToolEntries`; `applyFinishedCompost` calls `applySoilAmendment` and then the same state-derived setback/winter gates used by direct manure application. Compost application checks the windrow is cured, maps the feedstock species to a nutrient profile (never a hardcoded beef label), and records the application.
+- `apply_manure` (order 19) → `manureToolEntries` → `calculateManureNutrients`, `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureIncorporationTiming`, then `applyNutrients` from `soil.ts`. The handler records an application row, draws the mass from the herd pool and from storage once (`storageDrawn: true`), and applies efficacy-adjusted nutrients into `field.soil`. Night `advanceManureStorageNight` advances storage and skips records already drawn, so the same kilograms are not removed twice.
+- `applyNutrients` mutates soil N/P/K through the same nutrient ledger used by crop nutrient uptake; no parallel nutrient field was found.
 
-`grazeCoverCrop` computes `manureKgHa = MANURE_KG_PER_HEAD_DAY * head * days * fraction`
-(a **total** kg value, despite the name) and then both:
+## Evidence matrix — return-flow stage
 
-- writes `herd.manureKg += manureKgHa * areaHa`, and
-- applies `nitrogenKgHa: manureKgHa * 0.02` to a **per-hectare** soil field.
+| Requirement | Finding | Evidence class | Exact source |
+|---|---|---|---|
+| Honey lot identity | `harvestApiaryHoney` creates a `honey_extracted` inventory lot from persisted colony honey; lot id is deterministic from year/day/phase/postings | source-verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` |
+| Quality / withdrawal gates | Phase `evening` enforced; one harvest per day; withdrawal violations return `LABEL_VIOLATION`; `honeyTradeBlocked` gates every sale outlet | source-verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked`; `src/farmbench/tools/livestock/apiary.ts`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
+| Honey grading | `honeyGrade` derives grade and price multiplier from moisture, purity, smoke taint and residue; `honeyGradeFromHiveState` reads persisted hive fields | source-verified | `src/farmbench/engine/apiary-quality.ts#honeyGrade`; `#honeyGradeFromHiveState` |
+| Cash settlement | `sellLivestockProduct` posts the sale to cash/ledger and consumes inventory; no duplicate credit path was found | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
+| Manure mass / nutrient credit | `apply_manure` uses `calculateManureNutrients` and `applyNutrients`; records carry gross nutrient values with explicit `efficacyFactor`; the single draw is stamped `storageDrawn` | source-verified | `src/farmbench/engine/manure-application.ts#calculateManureNutrients`; `src/farmbench/tools/registry/manure.ts#manureToolEntries`; `src/farmbench/engine/soil.ts#applyNutrients` |
+| Manure storage / compost | `advanceManureStorageNight` runs the storage nightly; `applyFinishedCompost` reuses the same nutrient/profile, setback and window authorities | source-verified | `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight`; `#applyFinishedCompost`; `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` |
+| No duplicate product or nutrient credit | Probe path did not reach either return flow; source shows one inventory row per bale, one lot per honey harvest, one record draw per manure application | source-verified | `src/farmbench/engine/forage.ts#baleForage`; `#applyForageWorkOrderCompletion`; `src/farmbench/engine/manure-storage.ts` |
+| APIary chores / water costs | `colonyWaterHaulCostCents` is read by `manageBeesWater` and `observe-views`; `driftExposureForPlacement` is read by `foundation` and `observe-views` | source-verified | `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`; `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` |
 
-For one beef cow-day on the canonical 40-acre field (16.19 ha) the herd receives
-`12 × 16.19 ≈ 194 kg` of manure instead of 12 kg, and the soil receives 0.24 kg N/ha instead of
-`12 × 0.02 / 16.19 ≈ 0.0148 kg N/ha`. The excess manure is later spread through `apply_manure` for
-free N/P/K. A one-hectare field is correct, which is the tell: the credit depends on field size.
+## Gate verdict
 
-### F-02 (Medium) - compost N is credited twice and independently of mass
-
-A cured windrow applied through `manage_manure action=apply`:
-
-1. books an `AmendmentRecord` for `compost`, whose published `nitrogenCreditKgHa` is 18 kg/ha,
-   amortised every tick for 365 days by `amendmentNitrogenCreditPerTick`; and
-2. adds first-year available manure N for the same `finishedKg` through `calculateManureNutrients`.
-
-The same physical N is therefore counted on two schedules. The amendment credit also ignores the
-applied mass and the field size - a 5 kg windrow on 100 acres books the same 18 kg/ha as a 50-tonne
-application - because the amendment record carries no quantity. Additionally the application
-charges the **commercial** compost price (4,200 c/ac) for farm-made compost.
-
-## Cleared checks
-
-- Herd pool and storage are two views of one mass: `apply_manure` debits both by the same kg and
-  reduces `manureStorageLastHerdKg`, so the Night fill (`herdKg − lastHerdKg`) does not re-credit
-  what was applied. No double draw found.
-- A settled haul lot (`saleSettled: true`) is retired by `sell_bulk_lot` with zero revenue; a retry
-  returns `ALREADY_SETTLED`. No double cash.
-- Application record units are invariant-checked (`applied = yearOne − volatilized`).
-
-## Gate assessment
-
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass (source) | `apply_manure`, `manage_manure`, `sell_bulk_lot` each registered once. |
-| Reachable | Pass (source) | Manure tools carry no domain gate; cattle manure accrues daily. |
-| Executed | Not verified | No run. |
-| Effective | **Fail (source)** for F-01/F-02; pass for direct manure application | Nutrient mass reaches soil, but compost and cover-graze credits are duplicated/over-scaled. |
-| Observable / recoverable | Pass (source) | Alerts name enabling tools; violations are recorded rather than silently dropped. |
-| Settled / durable | Partial | Soil writes persist and mass invariants hold, but the compost path writes no manure application record for the manure-path nutrients, so the two credits cannot be reconciled from one ledger. |
-| Repeatable / economical | Not verified | No run. |
+- Exposed: **yes** (harvest/honey, manure actions present in provider-visible registry).
+- Reachable: **source-verified**; not runtime-reached in the short probe.
+- Executed/Effective: **source-verified** engine mutation paths; not runtime-probed.
+- Settled/durable: **source-verified** (ledger and inventory settle once; storage draw is one-shot).

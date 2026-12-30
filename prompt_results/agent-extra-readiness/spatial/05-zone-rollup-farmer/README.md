@@ -1,49 +1,67 @@
-# Zone-rollup farmer — agent-readiness audit
+# Prompt: The zone-rollup farmer
 
-**Lens:** cell quality rolls into zone means, field quality and NAV. **Persona:** an AI agent
-managing uneven zones through a 365-day season on a fixed seed (`--seed 1` reference framing,
-no live model provider, no test execution).
+Audit of `prompts/extra-prompts/spatial/05-zone-rollup-farmer.md` for the narrow
+lens: **cell quality → zone means → field quality → NAV**, run against the tree
+as of 2026-12-29 (fixed seed `1`, ruleset `realism_v1`).
 
-**Verdict: READY-WITH-GAPS.** The core engine chain is live and acreage-weighted at the
-field level: `qDayRollup` is called at the Night close, `state.gridQuality.qDayByZone` is
-written to canonical state, and `zoneCropValues` scales each valued zone stand's growing
-mark by that zone's closed quality through `scoreFarmRun`. But the narrower operational
-guarantee the lens tests is only partly delivered to an agent: the named acreage-weighted
-zone-scalar rollup is computed and discarded, zoned harvest settlement never reads the
-rollup, zone means average the whole footprint (neutral untouched cells included) rather
-than worked area, and the NAV zone lines the agent can read omit the quality factor that
-actually moves NAV.
+## Verdict
 
-## Stage documents
+**Pass with caveats — the rollup is live and correctly acreage-weighted, but the
+agent cannot reliably see field/zone quality, and the NAV zone lines disagree
+with the scored growing-crop total whenever grid quality is below 1.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zones/acres/NAV tools exist; quality is only in `get_grid_status`, undescribed. |
-| 2 | Cell quality | [02-cell-quality.md](02-cell-quality.md) | Live close is bounded GDD-weighted `closeDayCell`; `qDayForCell` is a dead divergent duplicate. |
-| 3 | Zone means | [03-zone-means.md](03-zone-means.md) | Zone means are full-footprint arithmetic means; only the field mean is acreage-weighted. |
-| 4 | Uneven zones | [04-uneven-zones.md](04-uneven-zones.md) | `rollupZoneScalars` weights by acres, then its result is discarded. Geometry rows vs columns disagree. |
-| 5 | Zone value | [05-zone-value.md](05-zone-value.md) | `zoneCropValues` is the live settlement authority; unvalued stands silently contribute zero. |
-| 6 | Field quality and NAV | [06-field-quality-and-nav.md](06-field-quality-and-nav.md) | Zone quality scales the growing mark, but not the harvest lot; no preview/receipt reconciles the delta. |
-| 7 | Live callers | [07-live-callers.md](07-live-callers.md) | `qDayRollup`/`zoneCropValues` live; `qDayForCell`/`cachedFieldRollup` test-only; scalar rollup dead. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Static evidence supports the field chain; no tool-driven rollup-change probe exists. |
+- The live chain works: `applyGridTickToState` → `closeNightChunks` →
+  `qDayRollup` writes `state.gridQuality`; `scoring.cropAssetValues` →
+  `zoneCropValues` consumes it, and harvest applies `gridQualityFactorFor`.
+- Uneven-zone weighting is correct: field quality weights zone means by acres,
+  and the NAV penalty tracks zone acreage (probe 3: −521c big-zone-low vs −47c
+  small-zone-low).
+- Two medium defects: field/zone grid quality is missing from the observation
+  and zone readers (only a process-local `get_grid_status` stat exposes it), and
+  `get_nav_breakdown`'s per-zone lines ignore the grid quality factor.
+- Two low defects: `qDayForCell` is a published helper with no live caller
+  (duplicated by `kernels.ts#closeDayCell`), and `rollupZoneScalars` is computed
+  but never surfaced to the agent.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes, including the "Resolved since prior audit" subsection.
+## Evidence summary
 
-## Evidence labels
+| Check | Result | Evidence class |
+|---|---|---|
+| Opening orientation under seed 1 | `realism_v1`, grid on, Z-01 20ac / Z-02 20ac, zones + acreage visible | `runtime-probed` (probe 1) |
+| Field/zone `qDay` before acting | **not exposed** in observation / zone detail / management zones | `runtime-probed` (probe 1) |
+| `qDayForCell` bounded, geometric | bounded [0,1]; throws unless sensitivities sum to 1 | `runtime-probed` (probe 2) |
+| GDD weighting | thermal channel weighted by tick GDD; 0.406 vs plain 0.700 | `runtime-probed` (probe 2) |
+| `qDayRollup` acreage weighting | 90ac@0.2 + 10ac@1.0 → field 0.28 (not 0.60) | `runtime-probed` (probe 2) |
+| `rollupZoneScalars` acreage weighting | 90ac@0.2 + 10ac@1.0 → 0.28 | `runtime-probed` (probe 2) |
+| `zoneCropValues` consumed by scoring | NAV growingCrops moves with `qDayByZone` | `runtime-probed` (probe 3) |
+| Live tick writes `qDayByZone` | Night close writes both zones; cell counts track acreage | `runtime-probed` (probe 3) |
+| Rollup cache is memo-only | hit/miss/bump preserve exact value | `runtime-probed` (probe 2) |
+| `qDayForCell` live caller | **none in `src/`** (tests only) | `source-verified` |
+| `get_nav_breakdown` zone lines vs total | **diverges** by the grid factor | `runtime-probed` (probe 3) |
+| Year-scale guarantee | committed seed-1 1,460-tick realism bench; no live full year run | `committed-artifact` (probe 4) |
 
-- **source-verified** — read in this checkout; every finding cites a file/symbol pair with its
-  live-caller chain (no dispatcher probe was permitted for this run).
-- **committed-artifact** — a committed doc or e2e spec used only as a historical lead.
-- **historical** — prior report in this folder, treated as a lead and re-verified, not trusted.
-- **runtime-probed** — none. Per operator instruction no tests/harnesses were run and the
-  fixed-seed dispatcher probe was skipped; runtime behavior was **not** re-probed.
+## Report contents
 
-## Scope
+- [verification.md](verification.md) — method, evidence classes, live-caller chains, probes, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-cell-quality.md](02-cell-quality.md)
+- [03-zone-means.md](03-zone-means.md)
+- [04-uneven-zones.md](04-uneven-zones.md)
+- [05-zone-value.md](05-zone-value.md)
+- [06-field-quality-and-nav.md](06-field-quality-and-nav.md)
+- [07-live-callers.md](07-live-callers.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
+- `probes/` — fixed-seed `--seed 1` probe sources and outputs
 
-Design docs read: all non-test `lat.md/*.md` (focus: `spatial-internals#Cell nutrient and
-spray health`, `engine-support#Zones and spatial readers` / `#Zone commits and spatial
-health`, `spatial-realism#Field zones` / `#Parallel determinism and caching`, `scoring#NAV
-and outcomes`, `simulation#Tick ordering` / `#Phase clock`) plus root `README.md`. Excluded
-per prompt: `lat.md/plans/**`, `lat.md/deferred/**`, `lat.md/tests/**`, `lat.md/.cache/**`.
-Out of scope per guardrails: tillage physics, herd valuation, marketing, home life, succession.
+## Method
+
+- Read `README.md` and the non-test `lat.md` docs named by the prompt:
+  `spatial-internals.md#Cell nutrient and spray health`,
+  `engine-support.md#Zones and spatial readers`, `spatial-realism.md#Field zones`,
+  `scoring.md`, `simulation.md` (plus related sections for the tick clock).
+- Traced every named helper to a live caller and observable effect in `src/`.
+- Ran four fixed-seed `--seed 1` probes (`probes/*.ts` → `probes/*.out`).
+- No live model provider was invoked and no full 365-day live dispatcher year
+  was executed (see [verification.md](verification.md) limitations).
+

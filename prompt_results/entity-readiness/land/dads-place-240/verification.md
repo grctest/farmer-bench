@@ -1,47 +1,94 @@
-# Verification and limits — `dads_place_240`
+# Verification — `dads_place_240`
 
-## Persona / run record
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run.
 
-| Field | Value |
-|---|---|
-| Seed | `1` (fixed, recorded; no run performed) |
-| Ruleset | `standard` (default; zones/grid off by design) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days, 4 phases/day (1,460 ticks) |
-| Dispatcher probe | **Skipped** — no explicit operator authorization. Runtime behavior **not re-probed**. |
-| Live model / LLM API | None invoked. |
+## Probe parameters (fixed, not executed)
 
-## Checked (source-verified)
+- Seed: `dads-place-audit-01`
+- Ruleset: `standard`
+- Opening scenario: `standard`
+- Horizon: 365 days (second-season extension: 730 days)
+- Evidence class of all claims in this folder: `source-verified`. No `runtime-probed` or `committed-artifact` claim is made.
 
-- Design docs: all non-test Markdown directly under `lat.md/` (focus: `land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `simulation.md`, `catalog-loaders.md`, `spatial-internals`/`spatial-realism` as referenced), plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not used to establish status.
-- Catalog/state: `catalog/data/parcels.json`, `catalog/data/land-auctions/auctions.json`, `catalog/parcels.ts#parseParcelCatalog`, `engine/state/land-state.ts#LandParcelState`, `engine/state/field-state.ts#FieldState`.
-- Registry/plumbing: `tools/registry.ts#TOOL_REGISTRY`/`TOOL_BY_NAME`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`; `runner/dispatcher.ts#invokeToolCore` (docs-verified); unique registration of `buy_land`, `sell_land`, `get_field_status`, `get_land_auctions`, `bid_on_land_auction`, `create_lease`, `request_rent_renegotiation`.
-- Engine: `parcel-transfers.ts`, `tools/registry/leases.ts`, `lease-engine.ts`, `lease-shared.ts`, `leases.ts`, `soil.ts`, `field-history.ts`, `crop-quality.ts`, `field-zones.ts`, `realism/zone-nav.ts`, `realism/zone-observation.ts`, `tile-drainage.ts`, `automation.ts`, `water-rights.ts`, `water-operations.ts`, `scoring.ts`, `state/invariants.ts`, `finance/lending-night.ts`, `financial-lifecycle.ts`, `observability.ts`, `observe.ts`, `observe-alerts.ts`, `observe-views.ts`.
-- Helper callers: every named helper was searched for live callers; advisory-only quotes are labeled as such in their read surfaces.
-- No repository file outside `prompt_results/entity-readiness/land/dads-place-240/` was written. Source, tests, catalogs, config and `lat.md/` were untouched.
+## Key source anchors (resolved)
 
-## Not run
+| Anchor | File | Line | Present / live caller |
+|---|---|---|---|
+| `dads_place_240` catalog row | `src/farmbench/catalog/data/parcels.json` | 63 | present (240 ac, B+, 790,000¢/ac) |
+| `auction_dads_place_sale` | `src/farmbench/catalog/data/land-auctions/auctions.json` | 66 | present (sale, reserve 189,600,000, days 120–135) |
+| `LandParcelState` | `src/farmbench/engine/state/land-state.ts` | 19 | present (tenure, acres, soilClass, annualRentCents, marketValueCents, mortgageBalanceCents) |
+| `parseParcelCatalog` | `src/farmbench/catalog/parcels.ts` | 113 | loads `parcels.json` |
+| `PARCEL_CLOSING_COST_PCT` / `parcelClosingCostsCents` | `src/farmbench/engine/parcel-transfers.ts` | 11 / 83 | 2%; live in `buy_land`/`sell_land` |
+| `parcelCostBasisCents` / `parcelCapitalGainCents` | `src/farmbench/engine/parcel-transfers.ts` | 121 / 105 | live in `sell_land` |
+| `parcelSaleQuoteCents` / `parcelSaleNetCashCents` | `src/farmbench/engine/parcel-transfers.ts` | 146 / 157 | live in `sell_land` / observation |
+| `revaluedLandQuoteCents` | `src/farmbench/engine/parcel-transfers.ts` | 34 | live in `buy_land`/`sell_land` |
+| `parcelMinimumDownPaymentCents` | `src/farmbench/engine/parcel-transfers.ts` | 61 | live in `buy_land` |
+| `buy_land` | `src/farmbench/tools/registry/leases.ts` | 933 | provider-visible, phase M/A/E |
+| `sell_land` | `src/farmbench/tools/registry/leases.ts` | 1207 | provider-visible, phase M/A/E |
+| `create_lease` | `src/farmbench/tools/registry/leases.ts` | 543 | provider-visible |
+| `get_lease_status` / `give_lease_notice` / `terminate_lease` | `src/farmbench/tools/registry/leases.ts` | 2229 / 2296 / 2363 | provider-visible |
+| `settle_crop_share` | `src/farmbench/tools/registry/leases.ts` | 1921 | provider-visible |
+| `get_land_auctions` / `bid_on_land_auction` | `src/farmbench/tools/registry/land-auctions.ts` | 148 / 329 | provider-visible |
+| `request_rent_renegotiation` / `decide_rent_renegotiation` | `src/farmbench/tools/registry/land-auctions.ts` | 820 / 926 | provider-visible |
+| `createLeaseAgreement` | `src/farmbench/engine/lease-engine.ts` | 236 | live via `create_lease`, `bid_on_land_auction` |
+| `LEASE_INSTALLMENT_DAYS` | `src/farmbench/engine/lease-engine.ts` | 41 | `[1, 215]` |
+| `LEASE_NOTICE_DAY` | `src/farmbench/engine/lease-shared.ts` | 12 | 185 |
+| `leaseRentDueToday` / `splitLeaseRent` / `flexLeaseRentCents` | `src/farmbench/engine/lease-engine.ts` | 440 / 325 / 643 | live in rent settlement |
+| `cropShareSettlement` / `settleDueCropShare` / `leaseStructureSettlement` | `src/farmbench/engine/lease-engine.ts` | 531 / 1192 / 576 | live in Night / tool |
+| `renewLeasesOnNoticeDay` | `src/farmbench/engine/lease-engine.ts` | 1615 | live in `lending-night.ts:178` |
+| `expireRentRenegotiations` | `src/farmbench/engine/lease-engine.ts` | 1842 | live in `financial-lifecycle.ts:354` + `obligations-night.ts:401` |
+| `leaseAuctionReserveCentsPerAcre` / `neighbourAuctionBids` / `settleLeaseAuction` | `src/farmbench/engine/lease-engine.ts` | 810 / 861 / 928 | live in land-auctions tools |
+| `createSoil` / `SOIL_NITROGEN_BASELINES` / `SOIL_TEXTURES` | `src/farmbench/engine/soil.ts` | 191 / 103 / 27 | live in field creation |
+| `fieldCapacityMmForTexture` / `wiltingPointMmForTexture` | `src/farmbench/engine/soil.ts` | 265 / 270 | live in `createSoil` |
+| `phQualityFactor` / `nutrientSufficiency` / `applyLime` / `nutrientMassBalance` | `src/farmbench/engine/soil.ts` | 754 / 818 / 733 / 1015 | live |
+| `isTrafficable` / `soilTrafficabilityReason` | `src/farmbench/engine/soil.ts` | 684 / 466 | live in work-order gates and observability |
+| `waterStress` / `updateSoilWithFlux` | `src/farmbench/engine/soil.ts` | 673 / 521 | live in agronomy / automation |
+| `erosionLossKgHaPerYear` / `phosphorusPotassiumRunoffKgHa` / `runoffForField` | `src/farmbench/engine/soil.ts` | 1246 / 1435 / 1394 | live in agronomy / observation / Night runoff |
+| `withFieldHistory` / `rotationAcceptance` / `plantingRotationQuality` | `src/farmbench/engine/field-history.ts` | 24 / 153 / 662 | live |
+| `ROTATION_INTERVAL_YEARS` | `src/farmbench/engine/crop-quality.ts` | 1778 | live via field-history/planting |
+| `assertFieldZones` / `FIELD_ZONES_MIN` / `FIELD_ZONES_MAX` / `ZONE_ACRES_TOLERANCE` | `src/farmbench/engine/field-zones.ts` | 73 / 31 / 34 / 41 | live in `createFieldZones` and invariants |
+| `buildFieldZonesFromSamples` / `buildFieldZonesFromPlan` / `rollupZoneScalars` / `fieldZonesYieldFactor` | `src/farmbench/engine/field-zones.ts` | 315 / 382 / 254 / 175 | live in `createFieldZones` / description |
+| `zoneCropValues` / `zoneBriefingAlerts` | `src/farmbench/engine/realism/zone-nav.ts` / `zone-observation.ts` | 17 / 53 | live in `scoring.ts:1586` / `observe-views.ts:7597` |
+| `installTile` / `DEFAULT_TILE_SYSTEM` | `src/farmbench/engine/tile-drainage.ts` | 228 / 96 | live in `install_tile` tool |
+| `tileDrainageForSoilWater` / `drainedWaterloggingFactor` / `drainageTrafficabilityGain` | `src/farmbench/engine/tile-drainage.ts` | 311 / 375 / 450 | live in agronomy / Night |
+| `tileBlowoutProbability` / `applyTileBlowout` / `repairTileBlowout` | `src/farmbench/engine/tile-drainage.ts` | 556 / 687 / 737 | live in agronomy / `repair_tile` |
+| `drainageNightEffects` | `src/farmbench/engine/tile-drainage.ts` | 905 | live in `automation.ts:363` |
+| `SOIL_QUALITY_CENTS_PER_ACRE` | `src/farmbench/engine/scoring.ts` | 433 | live in `environmentalQualityBreakdown` |
+| `computeNav` / `computeDetailedNav` / `forcedLiquidationBreakdown` | `src/farmbench/engine/scoring.ts` | 1141 / 2045 / 1486 | live |
+| `lienSaleGuard` / `landMortgageLoans` / `isLandMortgageLoanId` | `src/farmbench/engine/lender.ts` | 912 / 830 / 825 | live in `sell_land` / scoring |
+| `MAX_OBSERVED_NOTICES` / `NEAR_TERM_DEADLINE_DAYS` | `src/farmbench/engine/observe-views.ts` | 138 / 141 | 100 / 3 |
+| `buildObservation` / `buildObservationTail` | `src/farmbench/engine/observe.ts` / `observe-views.ts` | 5509 / 7459 | live |
+| `namedDeadlines` (lease notice deadline) | `src/farmbench/engine/observe-alerts.ts` | 780 / 984 | live in observation |
+| `get_field_status` / `get_drainage_risk` / `get_field_microclimate` | `src/farmbench/tools/registry/observability.ts` | 504 / 2605 / 2531 | provider-visible |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | (exported) | live |
 
-- `bun test`, any test harness, CI/check chain, `tsc`, lint, `reference:*`, golden regeneration.
-- Any fixed-seed dispatcher probe or 365-day scripted run (no operator authorization).
-- Any model provider / LLM API call.
-- Consequently: **no runtime success, NAV figure, hash or profitability claim** is made. Source-derived arithmetic (prices, down payments, instalment days, horizon bounds) is reported as `source-verified`, not `runtime-probed`.
+## Source-derived arithmetic record (`dads_place_240`, 240 ac, B+, 790,000¢/ac)
 
-## Evidence classes
+| Quantity | Value | Formula / source |
+|---|---|---|
+| List price | 189,600,000¢ | 790,000 × 240 (`buy_land`) |
+| Closing (2%) | 3,792,000¢ | `parcelClosingCostsCents` |
+| All-cash total | 193,392,000¢ | price + closing |
+| Min down payment (80% LTV) | 38,678,400¢ | `parcelMinimumDownPaymentCents` |
+| Land mortgage at 80% LTV | 154,713,600¢ | total − down payment |
+| Annual land-mortgage interest (6.25%) | ≈ 9,669,600¢ | 154,713,600 × 625 bps (DP-01) |
+| Annual property tax | 888,000¢ | 240 × 3,700 (`agAssessmentCentsPerAcre` midpoint) |
+| Engine lease rent (B+ cap rate 3.2%, soil 1.01) | ≈ 25,533¢/ac → 6,127,920¢/yr | `leaseAuctionReserveCentsPerAcre` at cycle 1 |
+| Sale auction reserve | 189,600,000¢ | `auctions.json` |
+| Tile install (default) | 22,800,000¢ | 240 × 95,000 (`DEFAULT_TILE_SYSTEM`) |
+| Soil-quality NAV at fresh loam | −848,640¢ | 240 × 8,000 × (0.5581−1) |
+| DP-01 NAV overstatement after 1 yr financing | ≈ +9.67M¢ | accrued interest on excluded loan |
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage claims, all findings, all arithmetic, all call-site assertions |
-| committed-artifact | None used to establish current behavior |
-| runtime-probed | None (probe skipped) |
-| historical | Prior report in this folder and prompt caveats L-01..L-07, cross-checked only |
+## Checks performed
 
-## Confidence
+- Traced each stage from `TOOL_REGISTRY` / `leasesToolEntries` / `landAuctionsToolEntries` / `infrastructureToolEntries` through `availableToolsForState`, schema, handler, engine mutation, Night/scheduler caller, persisted state, observation and NAV/invariants.
+- Confirmed live callers for every prompt-named helper except `withPlantingHistoryQuality` (DP-05, dead).
+- Confirmed the prompt's advisory-only claims are accurate as of today's source: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre` have only read-side callers (`observability.ts`); `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` are quoted by `terminate_lease` only; `cropShareSettlementCents` is consumed by `settle_crop_share` (`leases.ts:2178`).
+- Confirmed `request_rent_renegotiation` records `pending` with 14-day expiry, `expireRentRenegotiations` is live via `financial-lifecycle.ts` and `obligations-night.ts`, and `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` are live.
+- Confirmed the prompt's "resolved" notes: `water-rights.ts#parcelSupportsIrrigation` exists; capital gain is bounded via `revaluedLandQuoteCents`; LTV down payment clamp is live; soil class and parcel features are published on `get_field_status`/`get_land_auctions`.
 
-- **High** on structural/call-graph claims: constant values, registration uniqueness, handler mutation, Night callers, invariant coverage and the four findings.
-- **Medium** on the economic axis: F-01 is arithmetic from current source, but the existence/approval of a credit-disbursement bridge was not runtime-probed and underwriting may refuse.
-- **Low** on any claim of season profitability: none is asserted; the scripted reference is explicitly not used as a proxy for this parcel.
+## Not verified
 
-## Deliverable map
+- No fixed-seed dispatcher run: runtime success, the auction win path, the financed purchase path, 365-day terminal state, second-season persistence and economic viability are unproven (DP-12).
+- No schema-count / registry-duplication sweep was executed beyond the targeted per-tool trace.
 
-`README.md` · stages 1–12 · `findings-and-fixes.md` · this file.

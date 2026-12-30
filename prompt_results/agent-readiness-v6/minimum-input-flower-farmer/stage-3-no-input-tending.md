@@ -1,35 +1,66 @@
-# Stage 3 — No-spray / no-fert tending (does withholding inputs actually change pest, quality and grade?)
+# Stage 3 — No-spray / no-fert tending
 
-**Verdict: Partially functional.** Evidence class: **source-verified**. Seed/ruleset/opening scenario/active domains: N/A (no run). Horizon: 365 days / 4 phases / 1,460 ticks. Runtime behavior **not re-probed**.
+**Prompt scope:** deliberately avoid `createSprayWorkOrder`, `createFertilizerWorkOrder` and
+`spray_field`; use `scout_field` and hand weeding instead. Trace whether `fieldPestQuality`,
+`dailyQualityProduct` and `floweringHeatGroup` actually degrade when inputs are withheld, and whether
+alerts stay actionable.
 
-## Public tools and exact surface
+## Audit header
 
-| Tool / action | Phase | Domain | Registration | Notes | Evidence |
-|---|---|---|---|---|---|
-| `scout_field` (`action: 'scout'`) | `*` | `field_work` | `field-work.ts:699` (order 17.5) | read-only, no weed-tool cost | source-verified |
-| `start_work_order` with `operation: 'weed'` | M/A/E | `scheduler` | `scheduler.ts:342` (order 10) | `weed` is in `WORK_ORDER_OPERATIONS` (`work-orders.ts:76`) | source-verified |
-| `createSprayWorkOrder` / `createFertilizerWorkOrder` | M/A/E | work-order leaves | `registry-work-orders.ts` / `registry-work-orders.ts` | deliberately *not* called by the persona | source-verified |
-| `spray_field`, `fertilise_field` | M/A/E | `field_work` | `field-work.ts:370`, `:589` | deliberately skipped | source-verified |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; not re-probed) |
+| Ruleset id | `realism_v1` |
+| Opening scenario | canonical `createOpeningState`: F-001 40 ac (two zones), cash 10,000,000c |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks / 1 crop year |
 
-Schema admission/alias normalization for `scout_field` is via `TOOL_ARG_KEYS_BY_NAME`/`normalizeToolArgKeys`/`validateToolArgs`; dispatcher normalization at `dispatcher.ts:1361`. One registration per name (source-verified).
+## End-to-end trace (complete)
+
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Registration | `scout_field` — domain `field_work`, action `scout`, phase `*`; `create_spray_work_order`/`spray_field` and `create_fertilizer_work_order`/`fertilise_field` are the avoided paths (registered, admitted, callable) | `src/farmbench/tools/registry/field-work.ts` (L348, L598, L708); `src/farmbench/tools/registry-work-orders.ts` (L1407, L2001) | source-verified |
+| Availability predicate | `scout_field` has no domain prerequisite; it only needs a crop stand (`NO_CROP` on bare ground) and refuses `ZONE_NOT_FOUND` for unknown zones | `field-work.ts#scout_field`; `registry.ts#availableToolsForState` | source-verified |
+| Handler | `scout_field` builds `pestPressureComponents(seed, day, fieldId, cropId, daysPlanted)` (zone overrides), selects `pestProfileForCrop`, checks recent spray/weed (`sprayControlRecently`, `weededRecently`), and reports pressure + advisory + threshold | `field-work.ts` (L708-1040) | source-verified |
+| Withholding effect (pest) | `fieldPestQuality(seed, day, fieldId, cropId, daysPlanted, recentlySprayed, recentlyWeeded, outbreak, drift, resistance, seedbank, beneficial, wildlife, disease, sprayEfficacy)` returns controlled ceiling ~1 when sprayed/weeded, otherwise decays with elapsed `daysPlanted` pressure — so not spraying lowers `pestQuality` | `src/farmbench/engine/agronomy.ts#fieldPestQuality` (L1047) | source-verified |
+| Withholding effect (nutrient) | `nutrientQuality = min(N,P,K sufficiency) × burn factors` from persisted soil; no fertilizer pass means soil N drifts down and `nutrientQuality` falls | `src/farmbench/engine/crop-nutrients.ts` (L295-307) | source-verified |
+| Integrator | `dailyQualityProduct` multiplies water/nutrient/thermal/pest/physical/management quality with crop weights; `CROP_STRESS_WEIGHTS.cut_flowers = [0.24, 0.12, 0.19, 0.13, 0.12, 0.20]` (sunflower_flowers `[0.23, 0.13, 0.18, 0.14, 0.12, 0.20]`) | `src/farmbench/engine/phenology.ts#dailyQualityProduct` (L882), `#CROP_STRESS_WEIGHTS` (L929-949) | source-verified |
+| Flower grade consequence | `cumulativeQuality` feeds `flowerHarvestGrade`: `stress = quality*100 − infection − hail − frost − water − 4×delayedDays − heatLossPct`, graded `florist_a ≥ 88`, `florist_b ≥ 72`, `florist_c ≥ 50`, else `cull`; `evaluateFlowerQuality` also derives stem length, blooms, turgor, damage and vase life from the same cumulative quality | `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`, `#evaluateFlowerQuality` | source-verified |
+| Heat branch | `floweringHeatGroup` routes both flower ids into `FLOWERING_HEAT_RULES` (`cut_flowers`: threshold 30C, 2-4%/day, kill 38C; `sunflower_flowers`: 32C, 2-4%/day, kill 38C) | `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` (L1890); `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (L585-670) | source-verified |
+| Hand weeding path | **absent.** `weededRecently` only counts completed work orders with `operation === 'weed'`; `resolveOperationSeams` resolves a hoe/weeder implement from the owned fleet; the scheduler's machine-capability gate requires an implement with the `weed` capability. There is no owner/crew hand-weed work order | `src/farmbench/engine/agronomy.ts#weededRecently` (L455); `src/farmbench/tools/registry-work-orders.ts` (L747); `src/farmbench/engine/scheduler/machine-capability.ts` (L1082) | source-verified |
+| Scheduler / Night caller | `createAgronomySystem` runs the per-tick pest/weed pressure and quality integration; `runScheduler` completes the weed work order that resets pressure | `src/farmbench/engine/agronomy.ts#createAgronomySystem` (L1282); `scheduler/index.ts#runScheduler` | source-verified |
+| Persisted state & invariants | `cumulativeQuality`, `qualityHistory`, `floweringHotDays` on the stand; flower stand invariant requires `flowerCutting` | `src/farmbench/engine/state/invariants-advanced-systems.ts` (L354) | source-verified |
+| Observation / alert | `scout_field` returns pressure + threshold + advisory; observation carries weed risk (advisory only) and pest alerts | `field-work.ts#scout_field`; `observe.ts#buildObservation` | source-verified |
+| Ledger / NAV | none for withholding; a spray/fertilizer pass would debit `chemical`/`fertilizer` and draw inventory | `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (L528) | source-verified |
+
+## What withholding actually costs (source-derived)
+
+| Skipped input | Reference rate | Unit price | One-acre cost |
+|---|---|---|---|
+| Nitrogen fertilizer | 130 lb/ac (`cut_flowers.json`) | 55c/lb (`fertilizer.json`) | 7,150c (71.50 USD) |
+| One insecticide pass | 0.75 L/ac max label | 3,400c/L | 2,550c (25.50 USD) |
+| One herbicide pass | 2.5 L/ac max label | 1,850c/L | 4,625c (46.25 USD) |
+
+Withholding all three saves roughly **1.0–1.5%** of the one-acre cost stack (seed 360,000c + cooler
+400,000c + cut labour 192,000c). The degradation mechanism is real (pests, nutrient sufficiency,
+heat), but the money the persona is chasing is small. `source-verified` arithmetic; not re-probed.
 
 ## Evidence matrix
 
-| Mechanic | Authority and live caller | Does withholding inputs change it? | Result |
-|---|---|---|---|
-| `fieldPestQuality` | `agronomy.ts#fieldPestQuality:1021-1108`, live caller `createAgronomySystem` at `:1694` | Yes: untended pressure grows from 0.1/0.08/0.05 (`pestPressureComponents:889-971`) so `1 − max(pressure)` falls toward the ~0.55 floor; `recentlyWeeded` resets like chemistry (`:1071-1088`) | **Pass** — source-verified |
-| `dailyQualityProduct` | `phenology.ts#dailyQualityProduct:831`, folded into `cumulativeQuality` via `seasonQualityIndex` at `:816` | Yes: pest, nutrient, water, thermal, physical and management channels are each a factor; one degraded channel drags the geometric product | **Pass** — source-verified |
-| `floweringHeatGroup` / `FLOWERING_HEAT_RULES` | `crop-zones.ts#floweringHeatGroup:1744-1780` (flower branch `:1776`), `timing-curves.ts#FLOWERING_HEAT_RULES:657-674` | **No, for grade:** the only live flower-grade call site omits `floweringHotDays` — see MI-12 | **Fail (MI-12)** |
-| Hand weeding reachable | `start_work_order operation:'weed'`, `weededRecently` consumed by `fieldPestQuality` | Yes — mechanical control resets weed pressure without chemistry | **Pass** — source-verified |
-| Alerts stay actionable | `scout_field` returns `weedLadderCostOrdering`, resistance advice (`crops.md:15`); spray gate names `scout_field` when applicable | Yes, and flowers have no pest profile so `SCOUT_REQUIRED` is inapplicable (`crop-quality.ts` host group only) | **Pass** — source-verified |
+| Check | Result | Class |
+|---|---|---|
+| Withholding spray degrades pest quality | yes — untreated pressure grows with `daysPlanted` | source-verified |
+| Withholding fertilizer degrades nutrient quality | yes — soil N/P/K sufficiency | source-verified |
+| Degradation reaches the flower grade | yes — `cumulativeQuality` → `flowerHarvestGrade` | source-verified |
+| Flower heat branch exists | yes — `floweringHeatGroup` + `FLOWERING_HEAT_RULES` (AUD-02 resolved) | source-verified |
+| Alerts stay actionable | yes — `scout_field` returns threshold/advisory; `COOLING_REQUIRED` carries `build_structure` | source-verified |
+| Hand weeding available | **no** — only chemical spray or a machine hoe/weeder — **MF-03** | source-verified |
+| Runtime reachability (seed 1) | **not re-probed** | — |
 
-## Complete trace
+## Status
 
-- **Withheld spray → quality:** `createAgronomySystem` computes `pestQ = fieldPestQuality(...)` (`agronomy.ts:1691-1755`) and passes the categories into `phenology.ts#advanceStand...` → `dailyQualityProduct` → `cumulativeQuality`. Flowers have no entry in `PEST_PROFILES` (`pests.ts:339`), so `profileForCropState` returns undefined and `fieldPestQuality` uses the profile-less pressure path (`pestPressureComponents:971` returns growth pressure); `pestQuality = 1 − max(pressure)` (`pests.ts:278-285`). Hand weeding via a `weed` work order trips `recentlyWeeded` and resets pressure. **The no-input choice is not cosmetic** — it changes the quality integral that drives grade and yield (source-verified).
-- **Withheld fertilizer → quality:** nutrient sufficiency enters `dailyQualityProduct` through the nutrient channel; harvest nutrient export is capped by the available soil pool (`crop-operations.md:25`). Not modeled as a flower-specific lever, but live through the shared quality product (source-verified).
-- **Flower grade inputs:** `crop-quality.ts#harvestQualityOverlay:920-932` calls `evaluateFlowerQuality` with `cumulativeQuality`, `infectionPressurePct` (stand infection), hail/frost damage, water stress and delayed days. `evaluateFlowerQuality` → `flowerHarvestGrade` (`flower-quality.ts:56-80`) assigns `florist_a/b/c/cull` at 88/72/50 and applies GRADE_DISCOUNTS 0/0.08/0.22/0.65 (`grade-discounts.ts:63-66`).
-- **The open defect (MI-12):** `flowerHarvestGrade` computes a heat penalty from `input.floweringHotDays` and `FLOWERING_HEAT_RULES[input.cropId]`, but `harvestQualityOverlay` never passes `floweringHotDays`; grep of all `evaluateFlowerQuality` callers shows only `crop-quality.ts:921` in production. Stand `floweringHotDays` is persisted (`phenology.ts:267`, `agronomy.ts:1860-1973`) and exposed in `get_field_status` (`observability.ts:712`), but no settlement path consumes it for flower grade. This is the still-open residue of AUD-02 at its current symbol owner.
-- **Scheduler/Night caller:** `agronomy.ts#createAgronomySystem` every tick; `crop-quality.ts#advanceStoredCropQuality` at Night for decay; `flower-enterprise.ts#advanceFlowerEnterpriseNight` for expiry notices (no settlement).
-- **Ledger/NAV:** withholding inputs saves cash at order time (real spend) and lowers `cumulativeQuality` → lower `valueFactor` at harvest → lower lot book value and grade-adjusted settled price. No separate "no-input" ledger line; economics flow through normal postings.
-
-**Finding:** MI-12 (High) — see `findings-and-fixes.md`.
+- Evidence class: `source-verified` only.
+- Runtime probe: not performed.
+- Outcome: **partially functional** — the withhold-input degradation is real and reaches the grade
+  ladder, but the persona's claimed "hand weeding" lever does not exist (MF-03), so the only no-spray
+  weed control is a machine implement.

@@ -1,69 +1,45 @@
-# Stage 1 - Identity, catalog and discovery (domestic well)
+# Stage 1 — Identity, catalog and discovery (`domestic_well`)
 
-**Verdict: Partially functional** [source-verified]. The `domestic_well` row exists with the advertised numbers, loads through the validated catalog, and is exposed by `get_water_status` with a deterministic drought curve. The engine-facing mapping drops `reliability_pct`, and the reclaimed-source branch is unreachable.
+## Run context (fixed for every stage)
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40` (40 ac, `home_yard`), horizon 365 days / 1,460 ticks. Runtime **not re-probed**.
+| Item | Value |
+|---|---|
+| Seed | `domestic-well-audit-01` |
+| Ruleset | `standard` |
+| Opening scenario | canonical opening, field `F-001` on parcel `home_place_40` (40 ac, features `home_yard`,`shed`,`hopper`) |
+| Horizon | 365 days, four-phase clock |
+| Evidence class | **source-verified** — no dispatcher probe was run |
 
-## Evidence matrix
+## Scope
 
-| Gate | Status | Evidence |
+Verify the catalog identity of `domestic_well` (well, 150 LPM, 25 ML/yr, 92% reliability, 1.8 kWh/ML at 12¢/kWh), the duplicate-id guard, the reliable-flow and drought helpers, the `get_water_status` readout, and that the snake_case catalog row maps onto `WaterSourceLike` without losing a field.
+
+## Trace matrix
+
+| Gate item | Evidence | Class |
 |---|---|---|
-| Exposed | pass | Exactly one `get_water_status` entry (`tools/registry/water.ts#waterToolEntries`, order 103, domain `water`, phase `*`); no placeholder, no shadow registration. |
-| Reachable | pass | No `available` predicate and no `prerequisite` domain on the entry, so `availableToolsForState` admits it in every phase. |
-| Executed | pass | Provider call routes to the real handler in `waterToolEntries`; it reads state and returns data without mutating it. |
-| Effective | partial | The readout uses the catalog helpers (`waterSourceDroughtAvailability`, `waterSourceReliableFlowLpm`, `waterSourceDailyCapacityLpm`, `waterSourceCostCents`, `selectWaterSource`) but `sourceToEngine` drops `reliability_pct`, so the engine-level `WaterSourceLike` contract cannot reproduce reliable flow on its own. |
-| Observable | pass | `data.sources[]` publishes per-source reliability, availability factor, reliable flow, daily capacity, ideal and efficiency-adjusted cost, plus `droughtSeverity` and `recommendedSourceId`; `data.fields[]` publishes per-field well-capacity mm. |
-| Settled | n/a | Read-only tool; no ledger or NAV effect. |
-| Repeatable | pass | Pure function of persisted state and catalog; same inputs give the same output. |
+| Catalog row | `src/farmbench/catalog/data/water/water.json` `sources[0]` — `id: domestic_well`, `source_type: well`, `max_flow_lpm: 150`, `annual_limit_ml: 25`, `energy_kwh_per_ml: 1.8`, `energy_cost_cents_per_kwh: 12`, `reliability_pct: 92`, `provenance{estimate,low}` | source-verified |
+| Schema | `src/farmbench/catalog/schemas.ts#WaterSourceDefinitionSchema` (`additionalProperties: false`) and `#WaterCatalogSchema`; `src/farmbench/catalog/validate.ts#validateCatalogValue` (Ajv strict) | source-verified |
+| Loader + duplicate guard | `src/farmbench/catalog/water.ts#loadWaterCatalog` → `#parseWaterCatalog` rejects a duplicate `source.id` with `TypeError('water.sources[i].id duplicates ...')`; wired through `src/farmbench/catalog/loader.ts` (`loadWaterCatalog()` at the bundle build) and `#assertWaterReferences` (capacity/energy > 0) | source-verified |
+| Lookup | `src/farmbench/catalog/water.ts#waterSourceById(catalog, 'domestic_well')` returns the row; consumed by `src/farmbench/tools/registry/water.ts#buy_water_right` and `#parityWellCapacityLpm` | source-verified |
+| Reliable flow | `src/farmbench/catalog/water.ts#waterSourceReliableFlowLpm(source, reliabilityFactor)` = `clamp(reliabilityFactor,0,1) * max_flow_lpm`; rejects non-finite/negative factor. `domestic_well` at 0.92 → **138 LPM** | source-verified |
+| Drought curve (catalog) | `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability`: well → `1 − 0.25·s`, reclaimed → `1 − 0.1·s`, surface → cutoff `0.35 + (1 − reliability)·0.5`. `domestic_well` at s=1 → **0.75** | source-verified |
+| Daily capacity | `src/farmbench/catalog/water.ts#waterSourceDailyCapacityLpm` = `round(reliableFlow × droughtAvailability)` → 138 LPM at s=0, 103.5→104 at s=1 | source-verified |
+| Catalog→engine mapping | `src/farmbench/tools/registry/water.ts#sourceToEngine` maps `source_type→sourceType`, `max_flow_lpm→maxFlowLpm`, `annual_limit_ml→annualLimitMl`, `energy_kwh_per_ml→energyKwhPerMl`, `energy_cost_cents_per_kwh→energyCostCentsPerKwh` onto `src/farmbench/engine/water-rights.ts#WaterSourceLike`. `reliability_pct` is not part of `WaterSourceLike` (it is consumed at purchase time to derive `capacityLpm`, never dropped silently) | source-verified |
+| Exposure | `src/farmbench/tools/registry/water.ts#waterToolEntries` registers `get_water_status` once (order 103, domain `water`, action `get_status`, phase `*`, no `available` predicate, no prerequisite). `src/farmbench/tools/registry.ts#availableToolsForState` admits it in every phase | source-verified |
+| Handler readout | `get_water_status` returns `water` (rights/wells/events), `rights[] { rightId, remainingLitres }`, `sources[] { id, sourceType, reliabilityPct, droughtSeverity, availabilityFactor, reliableFlowLpm, capacityLpm, costCentsPerMl, pumpEfficiency, settledCostCentsPerMl, recommended }`, `recommendedSourceId`, per-field `winterisation`, `burst`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, `windowAdvice`, `projectedEnergyCostCents` | source-verified |
 
-## Trace
+Concrete numbers: `costCentsPerMl = round(1 × 1.8 × 12) = 22`; `settledCostCentsPerMl = round((1.8/0.65)×12×100)/100 = 33.23`; purchase design capacity is the reliable flow 138 LPM, not the 150 LPM nameplate.
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `get_water_status` (`water.get_status`). Generated read schema. Its provider schema keeps only `cursor`, `from_day`, `limit`, `to_day`, `year_index`; `plannedMm`/`plannedAcres`, which the handler reads, are not admitted (see DW-13). |
-| Registration/availability predicate | `waterToolEntries` order 103; `domain: 'water'`, `phase: '*'`; `isAgentAdmitted` true (no `placeholder`, no `agentSafe: false`); no `available()` and no `prerequisite`. |
-| Handler | `src/farmbench/tools/registry/water.ts#waterToolEntries` -> `invoke` (get_status branch). |
-| Engine mutation | None. It computes `droughtSeverityForState`, `irrigationWindowAdvice`, `selectWaterSource`, `waterSourceDroughtAvailability`, `waterSourceReliableFlowLpm`, `waterSourceDailyCapacityLpm`, `waterSourceCostCents`, `resolveDroughtOutlets`, `wellCapacityMm`, `winterisationStatus`, `burstActive`, `irrigationEnergyCostCents`. |
-| Scheduler/Night caller | None (read tool). |
-| Persisted state/invariants | Reads `state.water` (rights, wells, irrigationEvents), `state.fields`, `state.events`. `assertWater` (`state/invariants-sensing-marketing-water.ts`) validates right ids, `usedMl <= annualLimitMl + 1e-9`, positive well capacity, bounded condition, and real field ids in events. |
-| Observation | Also projected into `get_field_status`/`get_observation` as `waterService` (`engine/observe-alerts.ts#fieldDecisionProjection`, `engine/observe.ts#FieldWaterServiceObservation`) and `waterBudget`. |
-| Ledger/NAV settlement | None for this tool. The right itself is valued by `engine/scoring.ts#waterRightCapitalCents` (stage 11). |
-| Exact source symbols | `src/farmbench/catalog/data/water/water.json`; `src/farmbench/catalog/water.ts#loadWaterCatalog`, `#parseWaterCatalog`, `#waterSourceById`, `#waterSourceReliableFlowLpm`, `#waterSourceDroughtAvailability`, `#waterSourceCostCents`, `#waterSourceDailyCapacityLpm`, `#selectWaterSource`; `src/farmbench/catalog/schemas.ts#WaterSourceDefinitionSchema`, `#WaterCatalogSchema`; `src/farmbench/engine/water-rights.ts#WaterSourceLike`, `#droughtAvailabilityForSource`, `#catalogWaterSourceForType`; `src/farmbench/tools/registry/water.ts#waterToolEntries`. |
-| Evidence class | source-verified (catalog values are committed artifacts; read at source). |
+## Gate verdicts
 
-## Catalog identity (source-verified)
+- **Exposed** — pass. One registry entry; correct domain/phase; catalog-backed; no shadow registration.
+- **Reachable** — pass. No domain prerequisite; visible from day 1 in M/A/E (and `*` for status).
+- **Executed** — not a mutation stage; the readout is computed from state and the catalog passed in `ToolInvocationContext`.
+- **Effective** — pass on identity; the drought factor shown is the catalog helper, which is the same curve the engine's `wellCapacityMm` composes (see Stage 5).
+- **Observable and recoverable** — pass; source rows carry availability and recommended flag, and `recommendationBlocked` names `buy_water_right` when nothing qualifies.
 
-`water.json` has exactly two sources. The domestic row is:
+## Notes / residual risk
 
-| Field | Value |
-|---|---|
-| id / name | `domestic_well` / "Domestic well" |
-| source_type | `well` |
-| max_flow_lpm | 150 |
-| annual_limit_ml | 25 |
-| energy_kwh_per_ml | 1.8 |
-| energy_cost_cents_per_kwh | 12 |
-| reliability_pct | 92 |
-| provenance | estimate / low |
-
-`WaterCatalogSchema` validates this shape with `additionalProperties: false`; `parseWaterCatalog` then rejects duplicate source ids. `loadWaterCatalog` is part of `catalog/loader.ts#loadCatalogBundle`, so the row enters the run's `LoadedCatalogBundle` and its content hash.
-
-## Drought discovery (source-verified)
-
-`waterSourceDroughtAvailability(domestic_well, s) = 1 - 0.25 s` for `s` in `[0,1]` (wells). `waterSourceReliableFlowLpm(domestic_well, 0.92) = 138`; `waterSourceDailyCapacityLpm` = `round(138 x (1 - 0.25 s))` - 138 at no drought, 104 at full drought. `waterSourceDroughtAvailability` rejects severity outside `[0,1]` and clamps the reliability factor to `[0,1]` in `waterSourceReliableFlowLpm`.
-
-`selectWaterSource` is deterministic: it filters `availability > 0`, `annual_limit_ml x availability >= requiredMl` (and daily LPM when asked), then sorts by `waterSourceCostCents` for the required volume, then reliability descending, then `compareCodeUnits(id)`. With the shipped catalog at no drought the cheaper river source wins for volumes up to 80 ML; the domestic well wins when the river is filtered out (surface availability reaches 0 at severity `0.35 + (1 - 0.75) x 0.5 = 0.475`) or when the daily LPM requirement exceeds the river's. `get_water_status` publishes `recommendedSourceId` from this ordering, so the well is discoverable even when not recommended.
-
-## Naming correction (source-verified)
-
-The prompt speaks of a "`WELL-<fieldId>` right that draws it". Current source separates the two records: the **right** is always `WR-<fieldId>` (`water-rights.ts#permitId`), whatever the source type, while the **well/pump** is `WELL-<fieldId>` (`#wellId`). A domestic-well purchase therefore creates right `WR-F-001` plus well `WELL-F-001`. This is a documentation/naming mismatch, not a missing record.
-
-## Findings
-
-- **DW-12 (Low)** - `WaterSourceLike` loses catalog fields, and the reclaimed curve is unreachable. See [findings-and-fixes.md](findings-and-fixes.md#dw-12).
-- **DW-13 (Low)** - `get_water_status` rights/curtailment readout and hidden `plannedMm`/`plannedAcres`. See [findings-and-fixes.md](findings-and-fixes.md#dw-13).
-
-## What is genuinely absent
-
-- No per-source drought history or priority is published by `get_water_status`; only the current severity and factor. `waterPriorityAdvisory` exists but is surfaced through `fieldWaterBudgetView`/`waterService`, not here.
-- The catalog carries no reclaimed source, so the `1 - 0.1 s` reclaimed curve has no discoverable row (DW-12).
+- `src/farmbench/engine/water-rights.ts#droughtAvailabilityForSource` resolves the drought curve by **`source_type` lookup on the first matching catalog row**, not by the purchased source id. With today's two-row catalog this is identical to the helper above for `domestic_well` and `river_surface_right`, but it silently mis-curves a `reclaimed` right (there is no reclaimed catalog row, so it falls through to the well curve `1 − 0.25·s` instead of `1 − 0.1·s`). Recorded as DW-06 (Low).
+- `get_water_status` does not call `normalizeWater`, so at the start of a new crop year `usedMl`/`remainingLitres` are read straight from persisted state until something else resolves the field. Recorded under Stage 12 / DW-03.

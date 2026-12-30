@@ -1,42 +1,57 @@
 # Stage 7 — Growth and monitoring
 
-Result: **fully functional** (all gates pass). Evidence class: `source-verified`.
+## Scope
 
-Stages run planted → emergence → tillering → heading → grain fill → mature;
-daily quality is stage-gated and stress compounds.
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `get_field_status` publishes population, stage, GDD, predicted heading, stress, projected protein and next tool. |
-| Reachable | pass | Read tools are phase `'*'`; no hidden prerequisite. |
-| Executed | pass | `advanceCropStandTick` is the live per-day authority, called by agronomy, crop-completion and zoned stands. |
-| Effective | pass | GDD and stress change stage, cumulative quality and biological yield. |
-| Observable | pass | Protein projection is present on the primary field read for barley (a missing one would be material). |
-| Settled / durable | pass | Stand state persists across ticks and into harvest settlement. |
-| Repeatable | pass | A replay advances the same stand with the same seed/day draws. |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` (442), `#predictedFloweringDayFor` (22) | Opens a stand with GDD target, population and a predicted flowering day. | source-verified |
-| Daily advance (live authority) | `phenology.ts#advanceCropStandTick` (700), `#stageForStandGdd` (650), `#solarGddModifier`, `#VERNALIZATION_REQUIRED_CHILLING_HOURS`; callers `agronomy.ts`, `crop-completion.ts:1896`, `crop-zones.ts:821` | Advances thermal time with photoperiod/solar modifiers; the prompt-named `advanceStandDayWithClimate` is test-only — `advanceCropStandTick` is the live path (post-remediation note). | source-verified |
-| GDD for a day | `phenology.ts#gddForDay`, `effectiveGddForDay`, `#photoperiodFactor`, `#dailyQualityProduct` | GDD accrues only in a trafficable seedbed; each day's stresses multiply into a persistent quality product. | source-verified |
-| Daily quality gate | `phenology.ts#dailyQualityProduct`, `agronomy.ts#createAgronomySystem` | Stress channels compound; one failed channel drags the stand toward zero. | source-verified |
-| Field read | `tools/registry/observability.ts:700–764` | `stage`, `population`, `predictedFloweringDay`, `floweringHotDays`, leaf wetness, `infectionPressure`, `projectedGrainProteinPct` + malting-band hint with `enablingTools: ['get_malting_n_guidance','fertilise_field']`. | source-verified |
-| Observation basis | `observe.ts#ObservationBasis`, `ADVISORY_PROJECTION_BASIS`, `FORECAST_BASIS` | Flowering projection labelled `advisory: true`, distinct from persisted settlement inputs. | source-verified |
+Stages, stand creation, GDD and stage advance, `dailyQualityProduct` gating,
+`get_field_status` population, stage, predicted heading, water/N stress,
+projected grain protein and next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| Stand advances through stages | `phenology.ts#advanceCropStandTick`, `#stageForStandGdd` | source-verified | pass |
-| GDD, effective GDD, photoperiod, daily quality live | `phenology.ts#gddForDay`, `#photoperiodFactor`, `#dailyQualityProduct` | source-verified | pass |
-| `get_field_status` publishes population/stage/heading/stress/protein/next tool | `observability.ts:700–764` | source-verified | pass |
-| Protein projection present for barley | `observability.ts#projectedGrainProteinPct` gated on `cropId === 'barley'` | source-verified | pass |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | `get_field_status` (crop stand block + `explain`), `get_crop_guide`, `get_zone_detail`, `scout_field`. |
+| Reachable | pass | Stand exists after `plant_field`; observation always available. |
+| Executed | pass | `createCropStand` called from `crop-completion.ts`; per-tick `agronomy.ts` advances stand via `advanceCropStandTick`; `gddForDay`, `stageForGdd`, `stageForStandGdd`, `effectiveGddForDay`, `photoperiodFactor` live. `dailyQualityProduct` is called on the agronomy tick (stage-gated sensitivities from `CROP_STRESS_WEIGHTS.barley`). |
+| Effective | pass | GDD accrual gated by trafficability, thermal gate, vernalization (not for spring barley) and photoperiod (day-neutral small grain); cumulative quality feeds biological yield and malting `cumulativeQuality ≥ 0.75`. |
+| Observable | pass | `get_field_status` publishes `stage`, `gddAccrued`, `population`, `predictedFloweringDay`, stress, `projectedGrainProteinPct` with malting band and `projectedGrainProteinHint.enablingTools` (`get_malting_n_guidance`, `fertilise_field`). |
+| Settled / durable | pass | Stand persists across ticks/phases; quality history is bounded and persisted; harvest reads the same stand. |
+| Repeatable / economical | not probed | No fixed-seed run. |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | `get_field_status`, `get_crop_guide`, `scout_field` |
+| Schema | fieldId; output stand/explain |
+| Registration | `tools/registry/observability.ts` (`get_field_status` order 7), `field-work.ts` (`scout_field`) |
+| Availability | `*` phase for reads; scouting requires a pest profile for resistance checks |
+| Handler | pure read + `soil.ts`/`phenology.ts` |
+| Engine mutation | `createAgronomySystem` → `advanceCropStandTick`, `applyCropNutrientUptake`, `advanceStoredCropQuality` Night |
+| Scheduler / Night | `tick.ts#runTick` each quarter-day; `runNightAutomations` |
+| Persisted state | `field.cropStand` (stage, GDD, quality, population, infection pressure, leaf wetness, predicted flowering) |
+| Observation / alerts | `buildObservation`; `explain.yieldLimiters`, `qualitySplit`, `drydown`, `donRiskPct` |
+| Ledger / NAV | stand value marked on NAV via valuation terms |
+| Evidence | `source-verified` |
+
+## Checks and outcomes
+
+- Stage names in the canonical ladder are `planted → emergence → vegetative →
+  flowering → grain_fill → mature` (`phenology.ts#CropStage`,
+  `STAGE_GDD_FRACTIONS`), not the prompt's `tillering` / `heading` (F-08 doc
+  drift). Barley's heading maps to the `flowering` stage and its anthesis GDD
+  fraction (`FLOWERING_GDD_FRACTION`) drives `predictedFloweringDayFor`.
+- `dailyQualityProduct` uses per-crop weights (`barley: [0.17, 0.15, 0.2, 0.21,
+  0.14, 0.13]`), stage-gated quality accumulation (product, not average).
+- Protein projection is published on the primary field read: persisted
+  `field.proteinInputs.proteinPct` wins, else a fallback computed from soil N
+  via the response surface. This is a material gate, and it is present.
+- `advanceStandDayWithClimate` is test-only; the live daily authority is
+  `advanceCropStandTick` (confirmed by occurrence count 1 vs 10).
 
 ## Findings
 
-None.
+- F-07 (Low): field status omits barley's final planting day.
+- F-08 (Low): stage label drift (tillering/heading vs vegetative/flowering).
+- F-04 (High) makes the published protein projection and the harvest protein
+  disagree when N is applied pre-plant.

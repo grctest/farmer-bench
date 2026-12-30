@@ -1,26 +1,69 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: before a commit, can the agent see where it is, what it has already committed, and what it is about to append?
+## Stage question
 
-## What the agent can see
+Before a commit, do observation tools surface the current watermark / append
+cursor so an agent can reason about commit progress?
 
-The agent's per-round window is built by `src/farmbench/engine/observe.ts#buildObservation` and delivered through `get_observation` / the provider prompt. The fields that orient a committing agent are real:
+## What the docs say
 
-- `Observation.yearIndex`, `Observation.day`, `Observation.phase`, `Observation.tick` (`observe.ts` `Observation` interface) come from the clock, so the agent always knows the phase it is in.
-- `Observation.rounds` (`used`/`left`/`max`/`phase`) is filled from the dispatcher round budget, and every tool envelope repeats `roundsUsed`/`roundsLeft` plus a `ROUND_BUDGET_LOW` advisory (`runner/dispatcher.ts#withCurrentRoundMetadata`).
-- `Observation` also carries `capacity`, `notices`, `cashFlow`, `pendingInputs`, `workOrderIds`, `domains`/`capabilities`, and a bounded transcript; the dispatcher adds `phaseClosed` when a phase closes at the round limit.
-- `get_grid_status` (`tools/registry/grid.ts#gridToolEntries`) is the only tool that publishes a persistence id at all: `snapshotId` plus `snapshotLayers` bound to the newest `state_snapshot` row (`persistence/grid-snapshots.ts#gridSnapshotStatus`).
+`lat.md/persistence-formats.md#Snapshot storage module` describes
+`readWatermarks`/`writeWatermarks` as the per-run append cursors and says the
+legacy full scan is gated on migration v5. `lat.md/persistence.md#Run store`
+states that v5 adds append watermarks. `lat.md/provenance-integrity.md#Snapshot
+integrity` describes replay integrity as hash-verified snapshot parsing. None of
+these docs claim the cursor is published on the observation surface.
 
-## What the agent cannot see
+## Source trace
 
-No tool exposes the append watermarks, the session checkpoint, day-log ids, snapshot ids as a cursor, or transcript ids:
+| Symbol | Location | Live-caller chain |
+|---|---|---|
+| `buildObservation` | `src/farmbench/engine/observe.ts:5509` | `get_observation` handler `src/farmbench/tools/registry/observe.ts:328` → `buildObservation(state, {...})` (line 350) |
+| `Observation` shape | `src/farmbench/engine/observe.ts:3859` | returned by the handler; carries `clock`, `stateHash`, `activity.postings`, `activity.events`, no durable cursor |
+| `SessionPersistence` | `src/farmbench/runner/dispatcher.ts:231` | `store: Pick<RunStore, 'commitPhase' \| 'checkpointRun' \| 'truncateRunAfter'>` — does **not** include `readAppendWatermarks` |
+| `get_observation` | `src/farmbench/tools/registry/observe.ts:328` | `buildObservation`; the observation has `activity.postings` for the *current day only* (`DayPostingObservation`), not a durable append cursor |
 
-- `run_meta.posting_watermark` / `event_watermark` never leave `persistence/snapshot-storage.ts` (grep: the only writers/readers are `readWatermarks`/`writeWatermarks` called from `persistLedgerAndEvents`; no tool, observation or dashboard route reads the columns).
-- `RunCheckpoint` (`dayLogId`/`snapshotId`/`transcriptId`) is computed by `run-store.ts#checkpointRun` and exposed only on the operator dashboard integrity page as `saveCursor` (`src/_elysia/app/src/routes/runs.ts` `/api/runs/:runRef/integrity`). It is not persisted and not part of the agent tool surface.
-- The provider prompt's "today's transcript" is bounded to the last five entries and omits prompt fingerprints (`providers/prompt.ts#buildDayPrompt`), so an agent cannot reconstruct exactly which of its calls are already durable.
+`readWatermarks`/`readWatermarksOrNull` (`src/farmbench/persistence/snapshot-storage.ts:114,126`)
+are not referenced by `buildObservation` or by any tool handler.
 
-## Assessment
+## Runtime probe (`--seed 1`)
 
-Orientation is **adequate for acting** but does not satisfy a literal "surface current watermark/cursor values before a commit" reading. The omission does not change any agent decision: phase advancement, idempotency and dedupe are dispatcher-owned, and an agent that re-issues a call gets the cached envelope rather than a duplicate row. The gap is therefore recorded as [F-10](../findings-and-fixes.md#f-10-low) (unobservable cursor), not as a blocker. The enabling tool `get_grid_status` is registered and available in every phase, so the one cursor-like readout that exists is reachable rather than a phantom.
+From `probes/probe-watermark.seed1.out`:
 
-Evidence: source-verified (`engine/observe.ts`, `runner/dispatcher.ts`, `persistence/snapshot-storage.ts`, `_elysia/app/src/routes/runs.ts`, `tools/registry/grid.ts`).
+- `orientation.getObservationCode = OK`
+- `orientation.toolNamesMatchingCursorSurface = []` — no registered tool name
+  matches `watermark|cursor|snapshot|replay|checkpoint|append`.
+- `orientation.watermarkFieldsInObservation = false` — the serialized
+  observation contains no `watermark` key.
+- `orientation.watermarksAtCreate = { postingCount: 1, eventCount: 0 }` — the
+  cursor exists in SQLite at run creation, but the agent cannot see it.
+- The only `cursor` token in tool schemas is a memory-search pagination argument
+  (`src/farmbench/tools/registry/memory.ts:234`), unrelated to the append cursor.
+
+## What works
+
+- The agent does see a per-day posting/event view (`observation.activity`) and
+  `stateHash`, so it can read the current state projection.
+- `get_observation` is reachable and returns `OK` in the probe.
+
+## What is broken or missing for an AI agent
+
+- **F1 (High):** the append cursor is invisible to the agent. There is no
+  read-only cursor tool, no cursor field on `Observation`, and the dispatcher
+  session cannot even read it because `SessionPersistence.store` omits
+  `readAppendWatermarks`.
+- This blocks the prompt's stage 1 and makes the prompt's stage 2 unreachable
+  from the public tool surface: the agent cannot distinguish "no new rows" from
+  "commit did not persist".
+
+## Fix
+
+1. Widen `SessionPersistence.store` (`src/farmbench/runner/dispatcher.ts:231`) to
+   include `readAppendWatermarks`.
+2. Add a read-only tool (e.g. `get_commit_cursor`) in
+   `src/farmbench/tools/registry/observe.ts` that reads
+   `session.persistence?.store.readAppendWatermarks(runId)` and returns
+   `null` when there is no persistence (never fabricate a zero cursor).
+3. Optionally surface the same values on `sessionOperatorTelemetry` for audit
+   traces. Keep it out of the hashed `FarmState` so state hashes do not change.
+

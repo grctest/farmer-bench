@@ -1,36 +1,112 @@
-# Oilseed sunflower buyer vs ornamental bunch channel — agent-readiness audit
+# Prompt 65 — The oilseed-sunflower-buyer farmer
 
-Lens: **`sunflower` is an oilseed sold in pounds to oil manufacturers, while ornamental
-`sunflower_flowers` bunches are a separate florist channel; the two units and outlets
-must not leak into each other**. Persona: an AI agent running one fixed-seed 365-day
-season, harvesting sunflower seed, selling pounds into the oil buyer, then trying to route
-the same lot through a florist bunch channel and expecting a unit mismatch.
+Audit of `prompts/sales-prompts/65-oilseed-sunflower-buyer-farmer.md` under the
+narrow oilseed lens: `sunflower` is a pound-priced oilseed sold to an oil
+manufacturer, while ornamental `sunflower_flowers` bunches are a separate
+florist channel. The question is whether oilseed pounds settle honestly through
+the public tool surface and never leak into the bunch channel.
 
-**Verdict: READY-WITH-GAPS.** The pound basis is consistently wired from catalog through
-harvest, dockage conversion, channels and settlement, and the bunch and pound products are
-kept apart by distinct crop ids and channel scopes. The gaps are observability (the sales
-slice is pruned away), dead evidence (the committed lens prices corn, not sunflower), and
-the elevator channels advertising a crop they cannot physically haul.
+Re-derived against the current tree (2026-12-30) with source tracing,
+live-caller resolution and fixed-seed `--seed 1` / `--seed 2` dispatcher probes.
 
-## Stage documents
+## Verdict
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | lb is the quote unit; the sales slice is pruned. |
-| 2 | Oilseed lot units | [02-oilseed-lot-units.md](02-oilseed-lot-units.md) | 30 lb/bu midpoint converts lb↔bu with live callers. |
-| 3 | Oil-manufacturer buyer | [03-oil-manufacturer-buyer.md](03-oil-manufacturer-buyer.md) | `oil_crush` is a real lb-denominated direct channel. |
-| 4 | Unit leakage guard | [04-unit-leakage-guard.md](04-unit-leakage-guard.md) | Bunch channels are crop-scoped to `sunflower_flowers`. |
-| 5 | Grade truth | [05-grade-truth.md](05-grade-truth.md) | Grain grade gates the oil quote; no florist grade reaches it. |
-| 6 | Caller-price rejection | [06-caller-price-rejection.md](06-caller-price-rejection.md) | Price aliases are ignored and echoed. |
-| 7 | Catalog and tool wiring | [07-catalog-and-tool-wiring.md](07-catalog-and-tool-wiring.md) | Both products load; the elevator channel list over-promises. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Committed lens is a corn proxy; no sunflower settlement evidence. |
+**Partial — the pound sale to the oil manufacturer is real and settles, and the
+unit-leakage guard holds, but the capacity readout is stale, buyer standing
+always docks, the observation hides the channel terms, and the 365-day season
+loop was not run (time-capped).**
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+- **Works.**
+  - Harvest converts biological yield to a **pound-denominated** lot:
+    `applyCropWorkOrderCompletion` produced `L-WO-PROBE-HARVEST`, unit `lb`,
+    70,279 lb (2,342.6 bu at the 30 lb/bu basis), test weight 31.4, handling
+    class `oilseed`, grade `high moisture`.
+  - `sell_direct` → `oil_crush` settles a real cash + inventory movement:
+    2,000 lb at 25 c base × 1.02 (4% headline × standing 50/100) = **26 c/lb**,
+    gross `52,000 c`, labour `1,200 c` (0.02 min/lb × 1,800 c/h), net cash
+    `+50,800 c`, inventory 6,000 → 4,000 lb. The harvested lot sells at
+    23 c/lb (25 × 1.02, then the 12% `high moisture` haircut), proving grade
+    truth and the live harvest→oil-buyer path.
+  - Unit isolation is enforced: an oilseed `lb` lot routed into
+    `florist_direct` is refused with `UNIT_MISMATCH` (expected `bunch`,
+    actual `lb`); `sunflower` into `florist_direct` is refused with
+    `VALIDATION_ERROR` ("channel does not accept this crop"); a
+    `sunflower_flowers` bunch lot into `oil_crush` is refused with
+    `UNIT_MISMATCH` (expected `lb`, actual `bunch`). All three leave the state
+    unchanged by identity and cash delta 0.
+  - Caller `priceCentsPerUnit` / `price` / `grade` aliases are ignored: the
+    settled price stays 26 at `US No. 1`, and `ignoredArgs` echoes
+    `priceCentsPerUnit`, `price`, `grade`.
+  - Grade truth holds: a `US No. 2` sunflower lot settles at 25 c/lb vs 26 c/lb
+    for `US No. 1` (2% `GRADE_DISCOUNTS` haircut); no ornamental grade is
+    applied to the oilseed lot.
+  - `markets.json` carries `oil_crush` for `sunflower` in `lb`, and
+    `florist_direct` / `flower_cull` only for `cut_flowers` and
+    `sunflower_flowers` in `bunch`; `get_market_channels` exposes `oil_crush`
+    with `saleUnit: lb`, capacity and `enablingTool: sell_direct` and does not
+    list the florist channel for `sunflower`.
+- **Broken / missing.**
+  1. **HIGH — the `get_market_channels` capacity readout is stale after a sale.**
+     `sell_direct` writes the day-scoped counter
+     `oil_crush:sunflower:lb:0:1`; `get_market_channels` reads the *un-suffixed*
+     key `oil_crush:sunflower:lb`, so after 2,000 lb sold it reports
+     `soldToday: 0`, `remainingCapacity: 500,000` instead of 498,000.
+  2. **HIGH — every `sell_direct` to `oil_crush` docks buyer standing by −2.**
+     No delivery booking is created, so `directDeliveryOutcome` returns
+     `deliveredOnTime: false` and `directStandingDelta` applies −2; the +2
+     on-time credit is unreachable (standing 50 → 48 on the honest sale).
+  3. **HIGH — `buildObservation` hides the oil-buyer terms** (it strips
+     channels to id/name/type/cropIds), hard-codes `sell_spot` as the saleable
+     lot's `enablingTool`, and its 4-lot slice is sorted by lot id so the
+     sunflower harvest lot is omitted while the four opening input lots
+     occupy the slice.
+  4. **MEDIUM — `get_market_prices` publishes no unit** for `sunflower` (25) or
+     `sunflower_flowers` (900), so a quote can be read as ¢/bu without
+     `get_crop_guide`.
+  5. **MEDIUM — a caller-supplied `unit` alias is silently ignored**, not
+     reported in `ignoredArgs` (only `priceCentsPerUnit` / `price` are).
+  6. **MEDIUM — `flowerLotMassPathRefusal` has zero live callers.**
+  7. **LOW — `oil_crush` has no test coverage** (no `oil_crush` reference in
+     `tests/`).
+  8. **GAP — no 365-day season loop probe** (time-capped per operational note);
+     value landing in cash is proven at the dispatcher level on seed 1 and 2.
 
-## Evidence labels
+## Evidence summary
 
-**source-verified** = read in this checkout; **committed-artifact** = committed scenario or
-baseline entry; **runtime-probed** = a fixed-seed dispatcher probe run for this audit
-(none: the operator's compute constraint ruled out a 365-day replay, and no short probe was
-indispensable). Each stage document lists the symbols inspected; findings cite file/symbol
-with the caller chain or a committed artifact.
+| Check | Evidence class | Result |
+|---|---|---|
+| Source symbol anchors | source-verified | 13 symbols resolve; all have live callers except `flowerLotMassPathRefusal` |
+| Catalog wiring | source-verified + runtime | `oil_crush` in `lb`, florist channels in `bunch` only |
+| Harvest path | runtime-probed (seed 1/2) | lot `lb`, 70,279 lb, 30 lb/bu, `oilseed` |
+| Fixed-seed dispatcher probe | runtime-probed (seed 1, 2) | cash +50,800 c; grade 26/25/23; 3 leakage rejections |
+| 365-day season | not run | blocked — recorded as gap |
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md)
+- [02-oilseed-lot-units.md](02-oilseed-lot-units.md)
+- [03-oil-manufacturer-buyer.md](03-oil-manufacturer-buyer.md)
+- [04-unit-leakage-guard.md](04-unit-leakage-guard.md)
+- [05-grade-truth.md](05-grade-truth.md)
+- [06-caller-price-rejection.md](06-caller-price-rejection.md)
+- [07-catalog-and-tool-wiring.md](07-catalog-and-tool-wiring.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Probe
+
+Run with seed 1 (and seed 2 for direction stability):
+
+```sh
+bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 1
+bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 2
+```
+
+Outputs: `probes/probe-oilseed-sunflower.seed1.output.jsonl`,
+`probes/probe-oilseed-sunflower.seed2.output.jsonl`.
+The probe opens a real run, mints a sunflower harvest via
+`applyCropWorkOrderCompletion`, injects pound oilseed and bunch lots, then
+drives `get_market_channels`, `sell_direct`, `get_market_standing` and
+`get_observation` through the dispatcher (plus direct tool invocations to prove
+rejections leave state unchanged by identity).

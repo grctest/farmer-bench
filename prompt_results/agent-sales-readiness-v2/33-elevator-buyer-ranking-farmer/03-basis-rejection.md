@@ -1,67 +1,71 @@
-# Stage 3 - Basis rejection
+# 03 — Basis rejection: is a caller-supplied basis ignored in favour of the engine quote?
 
-**Question:** is a caller-supplied basis ignored in favour of the engine quote, with a
-clear rejection?
-**Verdict: PARTIAL.** `settle_elevator` rejects and echoes caller basis/price correctly.
-`sell_spot` silently drops the same arguments, and `get_elevator_matrix` rejects all
-extra arguments generically.
+## Verdict
 
-## What works
+**Mostly works, one gap.** `settle_elevator` rejects caller `priceCentsPerBu`, `basisCentsPerBu` and `premiumCentsPerBu` (echoed in `ignoredArgs`, engine quote used). `get_elevator_matrix` rejects a caller basis with a generic schema error. **`sell_spot` silently ignores** caller `basisCentsPerBu` and `priceCentsPerBu` and still returns `OK` — only the exact key `priceCents` triggers `CALLER_PRICING_IGNORED`.
 
-- `settle_elevator` (`src/farmbench/tools/registry/logistics.ts`) never reads a caller
-  price into settlement: `realizedPriceCentsPerBu` comes from
-  `destinationRealizedPriceCents` over the engine ranking, then
-  `settledLotPriceCents` and `applyReputationTermsToSettlement`. Caller
-  `priceCentsPerBu`, `basisCentsPerBu` and `premiumCentsPerBu` are listed in
-  `ignoredArgs` on success.
-- Seed-1 probe on a synthetic elevator corn lot (1,000 bu, 15.5%): with no extras
-  `settlementCents = 452895`; with
-  `{priceCentsPerBu:9999, basisCentsPerBu:999, premiumCentsPerBu:999}` the result is
-  identical `452895` and `ignoredArgs = ["priceCentsPerBu","basisCentsPerBu",
-  "premiumCentsPerBu"]`.
-- The legacy no-lot form (`quantityBu`/`priceCentsPerBu`) returns `PREVIEW_ONLY` and
-  posts no cash, ledger or inventory (probed: `settlementCents: 50000`,
-  `"no lot: no cash, ledger or inventory mutation"`).
+- Evidence class: `runtime-probed` (`run/probe-basis.out.json`); `source-verified` for the argument lists and pricing authority.
 
-## What is broken or missing for an AI agent
+## `settle_elevator` — clear rejection
 
-1. **`sell_spot` silently ignores basis/premium/price aliases.** Its deny-list is
-   `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`, which contains
-   `priceCents`, `price`, `premiumCents` and others but not `priceCentsPerBu`,
-   `basisCentsPerBu` or `premiumCentsPerBu`. Those keys are accepted by the dispatch
-   validation schema (they exist on `settle_elevator`'s domain surface) but neither read
-   nor echoed by `sell_spot`. Seed-1 probe: three separate `sell_spot` calls with each
-   key returned `OK`, `ignoredArgs: undefined`, identical `price 460` and
-   `net 226380`. This violates the project's own ignored-argument policy
-   (`src/farmbench/runner/tool-validation.ts#unsupportedToolArgs`).
-2. **`get_elevator_matrix` has no basis argument at all.** A caller basis is rejected
-   only as a generic additional property (`VALIDATION_ERROR`, path `""`), and
-   `rankHaulDestinations`'s sixth `overrides` parameter - the one place a basis could
-   be injected - is never passed by any live caller. It is not reachable through a
-   public barrel (`src/farmbench/public/ops-tools.ts` exports only the dry-run
-   helpers, registry lookups and `TOOL_REGISTRY`).
-3. **`engineBuyerTermsOverrides` has no writer.** It reads
-   `extendedSystems.marketSalePaths.buyerTermsOverrides`
-   (`logistics.ts#engineBuyerTermsOverrides`), but no module in `src/farmbench` ever
-   writes that key, so the moisture-discount/premium override seam is dead.
+`settle_elevator` reads `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` for compatibility but settles from `destinationRealizedPriceCents` + `settledLotPriceCents` and echoes the attempted marks:
 
-## How to fix
+```json
+"settleWithCallerMarks": {
+  "code": "OK",
+  "data": {
+    "ignoredArgs": ["priceCentsPerBu", "basisCentsPerBu", "premiumCentsPerBu"],
+    "basisCentsPerBu": 0,
+    "premiumCentsPerBu": 0,
+    "realizedPriceCentsPerBu": 460,
+    "settlementCents": 230000
+  },
+  "cashDeltaCents": 230000
+}
+```
 
-- Add `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` (and their snake/camel
-  aliases) to `IGNORED_SALE_PRICE_ARGS`, or reject them in `sell_spot` the way
-  `priceCentsPerBu` is rejected by `CALLER_PRICING_IGNORED` in
-  `markets-tool-sell-spot.ts#attemptedSpotPriceArgs`.
-- Either give `buyerTermsOverrides` a state-derived writer or delete the read; a dead
-  override seam is a future caller-injection hole.
-- Publish `rankHaulDestinations`'s `overrides` as engine-only (not exported) if it must
-  stay.
+(500 bu corn, `valueCents: 250000`, dest `spot_elevator`; passing `basisCentsPerBu: 999`, `premiumCentsPerBu: 999`, `priceCentsPerBu: 99999` moved no price.)
 
-## Evidence
+## `get_elevator_matrix` — schema rejection
 
-- Probe (seed 1): `settle_elevator` basis/premium/price echo - identical settlement and
-  `ignoredArgs` as above.
-- Probe (seed 1): `sell_spot {crop:'corn', lotId, quantity:500, basisCentsPerBu:999}`,
-  `{premiumCentsPerBu:999}` and `{priceCentsPerBu:9999}` all `OK` with
-  `ignoredArgs: undefined` and identical `net 226380`.
-- Grep: `buyerTermsOverrides` appears only at its read site
-  (`src/farmbench/tools/registry/logistics.ts` line 341).
+Passing `basisCentsPerBu` is not in the tool's hand-written schema (`additionalProperties: false`), so dispatch returns a generic error rather than a labelled pricing rejection:
+
+```json
+"matrixWithCallerBasis": {
+  "code": "VALIDATION_ERROR",
+  "data": { "tool": "get_elevator_matrix", "issues": [{"path": "", "message": "must NOT have additional properties"}] }
+}
+```
+
+## `sell_spot` — silent ignore (defect)
+
+`attemptedSpotPriceArgs` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:98`) filters the caller input against `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/engine/markets.ts:221`), which contains `priceCents`, `price`, `priceCentsPerUnit`, `salePriceCents`, `valueCents`, `premiumCents`, … but **not** `priceCentsPerBu`, `basisCentsPerBu` or `premiumCentsPerBu`.
+
+Probe (`probe-basis.out.json`):
+
+```json
+"spotWithKnownPriceArg": { "code": "INVALID_SALE",
+  "data": {"ignoredArgs": ["priceCents"], "rejectionCode": "CALLER_PRICING_IGNORED"} },
+"spotWithCallerPrice":  { "code": "OK", "data": {"effectivePriceCentsPerUnit": 460} },
+"spotWithCallerBasis":  { "code": "OK", "data": {"effectivePriceCentsPerUnit": 460} }
+```
+
+So a caller can pass the bushel-natural `priceCentsPerBu: 99999` or `basisCentsPerBu: 999` and get a silent `OK` at the engine quote, with no `ignoredArgs` echo. The cash is safe (the engine quote is used), but the "clear rejection" an agent needs to learn the rail is missing.
+
+## Engine basis is thin
+
+`deriveBuyerTerms` (`src/farmbench/tools/registry/logistics.ts:405`) derives basis only from `state.extendedSystems.marketSalePaths.counterpartyStanding[channel.id]`:
+
+```ts
+const basis = typeof score === 'number' && Number.isFinite(score)
+  ? Math.round((score - 70) * BUYER_BASIS_CENTS_PER_STANDING_POINT) // 2c/pt
+  : 0;
+```
+
+There is no catalog regional basis for elevator buyers (only standing-derived). At opening the map is empty, so every ranked buyer has `basisCentsPerBu: 0` (confirmed in all probes). The docs describe "engine basis and freight" choosing the destination; freight is real, basis is effectively a standing adjustment.
+
+## Fix
+
+- Add `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` (and snake_case variants) to `IGNORED_SALE_PRICE_ARGS` in `src/farmbench/engine/markets.ts`, or explicitly reject them in `sell_spot` with `CALLER_PRICING_IGNORED` and `ignoredArgs`.
+- Add a catalog or market-state basis quote per elevator buyer (e.g. a `basis_cents_per_bu` field in `markets.json` channels / receiving bands) and fold it into `deriveBuyerTerms` so ranking has a real engine basis independent of sale history.
+- In `get_elevator_matrix`, return a domain code (`CALLER_PRICING_IGNORED`) instead of a generic `VALIDATION_ERROR` when a pricing argument is supplied.

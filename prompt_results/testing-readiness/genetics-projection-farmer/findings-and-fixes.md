@@ -1,103 +1,105 @@
-# Findings and fixes — genetics-projection farmer
+# Findings and fixes
 
-Ranked by severity. No finding gives a projection authority over state; all are read-surface or
-input-validation gaps. Evidence classes: `source-verified`, `runtime-probed`.
+Re-derived 2026-12-29 from the current tree for
+`prompts/testing_prompts/23-genetics-projection-farmer.md`.
 
-## G-1 (Medium) — `get_genetics` closed schema rejects arguments its handler implements
+## Overall verdict
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `src/farmbench/tools/registry.ts:435-465` (`fallbackInputSchema`),
-  `registry.ts:346-389` (`readToolArgKeys`), `registry.ts:882-886`
-  (`validationInputSchema`); handler `src/farmbench/tools/livestock/registry-livestock-depth.ts:911-993`
-  (`getGeneticsStatus`).
-- **What:** `getGeneticsStatus` reads `cullRate`, `mortalityRate`, `growthRate`, `maxPairs`,
-  `sires`, `dams`, `epds`, `ancestors`, `ageDays` and `daysBred`, and `lat.md/livestock-systems.md#Genetics
-  and breeding` documents the replacement-rate assumptions as accepted (with
-  `VALIDATION_ERROR` outside 0..1). The generated closed schema keeps only allow-listed keys
-  plus id keys named in the tool description, so the handler arguments are pruned. Runtime:
-  `get_genetics` with `maxPairs`, `cullRate`, `cull_rate` or `sires` returns
-  `VALIDATION_ERROR` with `must NOT have additional properties`; `cursor`/`limit` are accepted.
-- **Why it matters:** the documented projection knobs and the candidate-override surface cannot
-  be exercised at all. An agent that reads the docs and passes them gets an opaque schema
-  rejection, and a future maintainer may "fix" the schema by widening it without checking the
-  handler.
-- **Fix:** give `get_genetics` an explicit `inputSchema` (or name the arguments in its
-  description so `readToolArgKeys` keeps them), and add a boundary validation test for
-  `cullRate: 1.5 -> VALIDATION_ERROR`. Alternatively delete the unexposed handler branches so
-  code and schema agree.
-- **Regression scenario:** positive — `get_genetics {herdId, cullRate: 0.5, maxPairs: 5}`
-  returns a projection capped at 5; negative — `cullRate: 1.5` returns `VALIDATION_ERROR`
-  naming the field, not a harness error.
+**No projection-driven mutation or economic exploit observed.** Extreme
+`get_genetics` / `manage_livestock action=mating_plan` calls and direct
+`projectHerdStructure` / `selectMatings` calls did not change state, head count,
+ledger or NAV on seed `1`. Live mortality settled through `settleMortality` and
+the ledger, not through `survivorsAfterDays`. Two medium/low tool-surface and
+invariant gaps were found; neither is reachable as an exploit today.
 
-## G-2 (Low) — caller sire/dam candidates are silently discarded by `mating_plan`
+## Findings (ranked by severity)
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `src/farmbench/engine/livestock-genetics.ts:551-607` (`ledgerBreedingCandidates`),
-  `src/farmbench/tools/livestock/registry-livestock-depth.ts:244-267` (`mating_plan`) and
-  `:995-1021` (`matingRecommendations`).
-- **What:** caller candidates are stored only as `hypotheticalSires`/`hypotheticalDams`, while
-  `selectMatings` receives only ledger-derived candidates. With an empty ledger,
-  `manage_livestock {action:"mating_plan", sires:[...], dams:[...], maxPairs:200}` returns
-  `VALIDATION_ERROR {reason:"genetics requires sire and dam candidates"}` (runtime-probed).
-  The arguments are neither used nor echoed in `ignoredArgs`.
-- **Why it matters:** the tool advertises a mating-selection input that cannot affect anything;
-  an agent cannot distinguish "no candidates" from "your candidates were thrown away".
-- **Fix:** either pass hypothetical candidates through `selectMatings` under an explicit
-  `source: 'hypothetical'` label (their EPDs already cannot come from the caller), or echo
-  `sires`/`dams` in `ignoredArgs` and document them as ignored.
-- **Regression scenario:** positive — supplied candidates produce ranked recommendations
-  labelled hypothetical; negative — no mutation of herd head or genetics ledger in either case.
+### F1 — Medium — `get_genetics` input schema hides the documented projection inputs
 
-## G-3 (Low) — unvalidated `maxPairs` turns a domain range error into `HARNESS_ERROR`
+- **Files/symbols:**
+  `src/farmbench/tools/registry/advanced-systems.ts` `geneticsTool` (line 2976),
+  `inputSchema` (lines 2989-3000); `src/farmbench/tools/livestock/registry-livestock-depth.ts#getGeneticsStatus` (927).
+- **Observed:** `getGeneticsStatus` implements optional `cullRate` /
+  `mortalityRate` / `growthRate` assumptions and returns `VALIDATION_ERROR`
+  outside `0..1`, exactly as `lat.md/livestock-systems.md#Genetics and breeding`
+  says. The registered tool schema omits those properties (so any call carrying
+  them fails `additionalProperties: false`) and declares `sires`/`dams` as
+  `number` instead of candidate arrays. Runtime probe: `get_genetics` with
+  `cullRate:1` → `VALIDATION_ERROR` additional property; with `sires:[…]` →
+  `VALIDATION_ERROR` `/sires must be number`.
+- **Impact:** the published replacement-rate projection and caller-supplied
+  candidates are unreachable from the tool surface; an agent following the
+  prompt cannot exercise the documented extreme assumptions through `get_genetics`.
+- **Fix:** in `geneticsTool.inputSchema` add:
+  `cullRate`, `mortalityRate`, `growthRate` (`number`, `minimum: 0`, `maximum: 1`),
+  and change `sires`/`dams` from `{type:'number'}` to candidate-array schemas
+  matching `parseBreedingCandidates` (`id`, `speciesId`, `ageDays`,
+  `conditionScore`, `ancestors`), with `epds`/`ancestors` retaining their current
+  meaning. Add a regression test asserting both the 0..1 rejection and the
+  array acceptance.
 
-- **Evidence:** source-verified.
-- **Where:** `registry-livestock-depth.ts:1017` (`maxPairs: numberArg(input, 'maxPairs', 5)`),
-  `livestock-genetics.ts:304-307` (`selectMatings` throws `RangeError` for a negative or
-  non-integer `maxPairs`), `src/farmbench/tools/tool-codes.ts:1017-1031`
-  (`classifyToolError` maps a raw `RangeError` to `HARNESS_ERROR`).
-- **What:** once a herd has ledger candidates, `maxPairs: -1` or `2.5` reaches `selectMatings`
-  and throws. The dispatcher records it as a harness error and pushes it into the session's
-  harness-error list, attributing an agent input mistake to the harness.
-- **Why it matters:** a malformed agent argument is charged as an engine fault; on a scored run
-  that pollutes failure attribution.
-- **Fix:** validate `maxPairs` in the handler (`Number.isSafeInteger && >= 0`, else
-  `VALIDATION_ERROR`), or clamp it before the call.
-- **Regression scenario:** negative — `maxPairs: -1` returns `VALIDATION_ERROR`; positive —
-  `maxPairs: 2` returns at most two recommendations.
+### F2 — Medium/Low — whole-number projected head is not bounded by state invariants
 
-## G-4 (Info) — survivor projection has no consumer (prior advisory-label concern resolved)
+- **Files/symbols:** `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+  (256), positive-quantity list (1761); `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` (514);
+  `src/farmbench/engine/housing.ts#assertHousingInvariants` (727).
+- **Observed:** `assertStateInvariants` rejects the raw projection value
+  `head = 59.988` via the positive-quantity check, but accepts
+  `head = 1_000_000_000` on the un-housed opening layer herd. `assertLivestock`
+  has no per-species head ceiling; `assertHousingInvariants` only checks
+  occupancy for herds bound to a `housingId`.
+- **Impact:** defence-in-depth gap only — no live writer currently copies a
+  projected head into state. A future or external state edit could inflate a
+  herd past `HERD_HOUSING_CAPS` without an invariant rejection, and `head` is
+  only checked as a non-negative safe integer.
+- **Fix:** add a per-species ceiling in `assertLivestock` using
+  `HERD_HOUSING_CAPS[herd.speciesId]` (already imported as a constants module
+  pattern) and reject `herd.head > cap`, plus require `Number.isSafeInteger(herd.head) && herd.head >= 0`.
+  Keep the housing-occupancy check for bound herds as the tighter bound.
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/calibrated-livestock.ts:292-320` (`survivorsAfterDays`,
-  `cohortSurvivorProjection`), re-exported at `src/farmbench/engine/livestock.ts:5`.
-- **What:** `cohortSurvivorProjection` now returns `advisoryOnly: true`, which resolves the
-  earlier "no machine-readable label" lead. Neither function has any caller, and the wrapper is
-  not in the public `engine-livestock.ts` facet.
-- **Fix (optional):** remove the unused wrapper or use it in a planning readout; no authority
-  change is needed.
-- **Why it matters:** dead advisory exports invite a future caller to mistake them for
-  settlement helpers.
+### F3 — Low — documentation/prompt cites a non-existent barrel export
 
-## G-5 (Info) — `projectHerdStructure` is reachable only through the observation payload
+- **Files/symbols:** `src/farmbench/engine/livestock.ts` (line 5);
+  `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` (292),
+  `#cohortSurvivorProjection` (303).
+- **Observed:** the audit prompt states `survivorsAfterDays` is
+  "barrel-exported with `cohortSurvivorProjection` through `livestock.ts`". The
+  barrel currently re-exports `cohortSurvivorProjection` only; `survivorsAfterDays`
+  is reachable only from `calibrated-livestock.ts`.
+- **Impact:** documentation/audit-reference drift only; no runtime effect.
+- **Fix:** either add `survivorsAfterDays` to the `livestock.ts` re-export list or
+  correct the prompt/lat wording to cite `calibrated-livestock.ts` directly.
 
-- **Evidence:** source-verified.
-- **Where:** `livestock-genetics.ts:386` -> `:645-720` (`replacementPressureView`) ->
-  `src/farmbench/engine/observe-views.ts:1088`.
-- **What:** the earlier "no consumer at all" lead is now only partly true: the projection feeds
-  `replacementPressure` in the observation, but no agent tool exposes it. It remains advisory.
-- **Fix (optional):** expose it through a read-only status tool if the projection is meant to be
-  usable, or keep it observation-only.
+### F4 — Info — mating advice is available for non-breeding layer herds
 
-## Confirmed-strong behaviours
+- **Files/symbols:** `src/farmbench/tools/livestock/registry-livestock-depth.ts`
+  `manage_livestock` handler (`action === 'genetics' || action === 'mating_plan'`, 245)
+  and `matingRecommendations` (1011).
+- **Observed:** on the opening `layer` herd, `manage_livestock action=mating_plan`
+  with extreme candidates returned `OK` and one advisory recommendation
+  (`accepted:false`, `dam not breeding ready`). State was unchanged.
+- **Impact:** none today (read-only advice), but the action does not check
+  breedability the way `breed`/sync/embryo-transfer do.
+- **Fix (optional):** gate `mating_plan`/`genetics` on
+  `herdBreedingSpecies(herd)` (or `breedable`) and return a `VALIDATION_ERROR`
+  when not breedable, consistent with `FEEDLOT_NOT_BREEDABLE` handling.
 
-- No projection is called from `runTick`, the livestock system or any Night system
-  (`tick.ts:83-120`, `livestock.ts:579`).
-- `projectHerdStructure` and `selectMatings` are pure functions over caller data; neither
-  receives `FarmState`.
-- `survivorsAfterDays` cannot overwrite the calibrated growth curve or `settleMortality`; the
-  live mortality authority is `livestock-tick-helpers.ts:387` called at `livestock-tick.ts:1560`.
-- Births enter only through `advanceHerdGestation` and `recordHerdBirth` inside
-  `advanceHerdForTick` (`livestock-tick.ts:783`, `:1829`, `:1867`).
-- The one persisted growth projection is labelled `advisory-projection` with
-  `growthSettlementInput: false` (`observe-alerts.ts:4320-4338`).
-- Runtime: a successful `get_genetics` call left head (60) and NAV (22,511,000c) unchanged.
+## Verified passes (no fix needed)
+
+- No mutation from `projectHerdStructure`, `selectMatings` or `get_genetics`;
+  state hash stayed constant across all projection/recommendation calls.
+- Curves remain separate: live tick settled 3 head through `settleMortality`
+  (ledger `POST-000007`) while `survivorsAfterDays('layer', 60, 1) = 59.988`.
+- Only recorded reproduction paths change composition:
+  `advanceHerdGestation` (from `advanceHerdForTick`) and
+  `advanceReproductionNight` (from `labor-system.ts`).
+- Inventory/NAV truth: `get_nav_breakdown` reconciled to the whole
+  (`differenceCents: 0`), livestock bucket matched persisted `valueCents`
+  (45,600), receivables stayed 0.
+
+## Method
+
+- Evidence classes: `source-verified` for anchors and call wiring;
+  `runtime-probed` for tool codes, state hashes, head/ledger/NAV values and the
+  invariant injections (seed `1`, local dispatcher, no model provider).
+- No `src/`, test, catalog, config, or `lat.md/` file was modified.

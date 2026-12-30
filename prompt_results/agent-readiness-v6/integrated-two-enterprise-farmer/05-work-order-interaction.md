@@ -1,64 +1,34 @@
-# Stage 5 - Work-order interaction
+# 05 — Work-order interaction
 
-**Audit header:** seed `1` (designated) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · persona: beef cow-calf + alfalfa/cover forage · source-only, runtime **not re-probed**.
+Audit date: 2026-12-28 · Seed: `1` · Ruleset: `realism_v1` · Horizon: 365-day attempt.
 
-## The seam being traced
+## Shared scheduler path
 
-Planting, harvest, mowing, raking, baling and livestock chores all compete for one crew, one
-machine fleet and one owner-hour budget. The questions are: does a queued order activate when
-resources free up, is the priority deterministic, can higher-priority work preempt lower, what
-carries over when paused, and does an overdue order auto-cancel without losing an enterprise's
-work?
+- Canonical tick order is `clock → climate → events → scheduler → agronomy → livestock → apiary → aquaculture → machinery → labor → markets → supplyShocks → competitors → finance → scoring → observation` (`CANONICAL_SYSTEM_ORDER`, `runTick`). `createStandardSystems` assembles the scheduler before agronomy and includes livestock/apiary systems when the run supplies animals/apiary catalogs.
+- `runScheduler` derives effective state capacity (crew from employed hands, serviceable machines minus grounded, truck fleet, night lights, fatigue/slip/overhead reserves), resumes weather-paused orders when conditions clear, sorts active orders, dispatches queued orders, and preempts where a higher-priority order or squad rotation requires it.
+- `sortWorkOrders` orders by descending priority, then round-robins across enterprises (`enterpriseId ?? fieldId`) within a priority bucket, so a crop work order and livestock/forage work order in the same bucket cannot permanently starve one another.
+- `capacityResourcesForState` is the single capacity authority; `preemptForHigherPriority` queues a lower-priority holder and records the reason; `autoResumeDecision` can hold, resume, or auto-cancel a paused order after the auto-cancel threshold. Pause status, operator pauses and weather pauses are separate paths.
+- `get_action_capacity` exposes queued/active/paused counts and `pausedOrders`, with a `predictedClearTick` per paused order.
 
-## Evidence matrix
+## Evidence matrix — work-order interaction
 
-| Step | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Create | `plant_field`, `harvest_field`, `manage_forage`, `till_field`, ... | per operation group | `createOperationWorkOrder` / per-operation builders | appends a `WorkOrderState` (`proposed`/`queued`) with a persisted id from `allocateWorkOrderId` | none until activation | `workOrderIdSequence` high-water; work-order ids and operation/effect coupling checked by the invariant hub | result carries `workOrderId`, `workOrderStatus`, optional `enablingTool` | reservation only when activated | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` | source-verified |
-| Activate | `activate_work_order` (`work_order_id`, `machine_id`, `operator`) | one entry, `scheduler`, phase `M/A/E` | `activateOperationWorkOrder` | binds machine/operator, sets reserved/active | next scheduler tick dispatches | activation re-derives capacity and machine-capability verdict; a failing verdict refuses | refusal carries `reason`, fields, enabling tool | seed expense posts once when a plant order first binds | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
-| Pause | `pause_work_order` | same group | handler | status → paused_* with reason | - | paused day stamped | paused rail with auto-cancel TTL | none | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified |
-| Resume | `resume_work_order` | same group | handler | rebinds operator; re-checks availability/qualification | scheduler re-checks every tick | refuses ill/injured/exhausted/unqualified hand with `OPERATOR_EXHAUSTED` | result names the refusal | none | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | source-verified |
-| Cancel | `cancel_work_order` | same group | handler | terminal cancel | - | cancel kind via `cancelParityKindForOrder` | - | blocked bale path reverses costs through `reverseWorkOrderCosts`; a plain cancel is not shown to reverse charges | `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder` | source-verified |
-| Dispatch | automatic | - | `createSchedulerSystem` → `runScheduler` | advances progress, posts fuel/wear, completes orders | canonical slot 4 (after events, before agronomy) | coverage masks, progress acres, machine binding | `WORK_ORDER_REASSIGNED`; paused rail | fuel/wear ledger | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified |
-| Capacity | automatic + `get_action_capacity` | read tool | `capacityResourcesForState`, `phaseCapacity`, `resolveOverheadReserveHours` | none | same budget dispatch uses | - | capacity board | - | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified |
-| Carry-over | automatic at Night | - | Night scheduler pass | cancels paused orders past cap, releases idle operators/machines, bumps overdue priority | `scheduler/index.ts` Night branch | `MACHINE_HOLD_DAYS=5`, `AUTO_CANCEL_PAUSED_DAYS=21`, `OVERDUE_BUMP_CAP=7`, `OVERDUE_AUTO_CANCEL_DAYS` | paused rail TTL | - | `src/farmbench/engine/scheduler/carry-over.ts#isPastAutoCancelThreshold` | source-verified |
+| Requirement | Finding | Evidence class | Exact source |
+|---|---|---|---|
+| Competing orders | `plant_field` (order 11), `harvest_field`, and `manage_forage schedule` all create work orders through `createOperationWorkOrder`; `manage_forage` operations are `mow_forage`/`rake_forage`/`bale_forage` and reject a harvest/mow conflict with `PRECONDITION_FAILED` | source-verified | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
+| Capacity authority | `runScheduler` starts from `capacityResourcesForState`; `get_action_capacity` uses the same authority | source-verified + runtime-probed | `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Priority / preemption | `sortWorkOrders` priority + enterprise round-robin; `selectNextQueuedOrder`; `preemptForHigherPriority` + `queuePreemptedHolder`; the scheduler rechecks capability/qualification before binding | source-verified | `src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders`; `#selectNextQueuedOrder`; `#preemptForHigherPriority`; `src/farmbench/engine/scheduler/index.ts` |
+| Pause / resume / auto-cancel | `autoResumeDecision` holds on closed weather windows, returns cancellation after the auto-cancel threshold, and never auto-resumes an operator pause; `activate_work_order` resumes a paused order through the same decision | source-verified | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` |
+| Runtime activation path | Probe: `plant_field` created `WO-001` (`queued`, `queuedReason: "phase_capacity"`); `activate_work_order` returned `OK alreadyScheduled: true` and did not bind. After one `advance_one_day`, the order was still queued and no crop stand existed. This is F19-03. | runtime-probed | `probes/probe-19-beecrop-loop.seed1.log`; `probes/probe-19-activation-diagnostic.seed1.log` |
+| Recovery path found in diagnostic | With an explicit `machine_id` (power unit), `attachmentId` (planter), and `operator`, `activate_work_order` binds and activates an order that is in `proposed` status. The probe diagnostic bound `row_crop_tractor_150` + `planter_8row` + `W-owner` and got `OK` with `status: "active"`. | runtime-probed | `probes/probe-19-activation-diagnostic.seed1.log` |
+| Enterprise starvation guard | Apiary direct-charge chores do not bind crew slots (they use `APIARY_CHORE_PHASE_CAP` and one-shot overtime); crop orders use the shared crew/machine/truck capacity, so apiary chores cannot consume the crop slot in the capacity readout | runtime-probed + source-verified | `src/farmbench/tools/livestock/registry-livestock-bees.ts#withApiaryChoreCount`; `src/farmbench/engine/apiary-gates.ts#APIARY_CHORE_PHASE_CAP`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Carry-over / year boundary | `absoluteDueDay` and `overdue` anchor due dates across year rollover; the scheduler's paused-order cap is stable over the 365-day horizon | source-verified | `src/farmbench/engine/scheduler/work-orders.ts#absoluteDueDay`; `#isOverdue`; `src/farmbench/engine/scheduler/carry-over.ts` |
 
-## Interaction analysis
+## Interaction outcome
 
-- **Activation.** A proposal becomes chargeable work only on activation, which re-derives capacity
-  and runs the shared `machineCapabilityVerdict`; a direct activation and a dispatched activation
-  enforce the same gate. Forage orders are deliberately left as proposals
-  (`forageToolEntries` does not call `maybeActivateCropWorkOrder`), so the agent must activate them -
-  visible through `workOrderStatus` and the `activate_work_order` hint.
-- **Priority and preemption.** `sortWorkOrders` gives a deterministic order and
-  `preemptForHigherPriority` lets urgent work take resources; the overdue bump is capped at seven
-  one-per-night boosts, not a runaway priority.
-- **Carry-over.** `autoResumeDecision` is a fixed-order state machine: past the 21-day cap or a
-  closed window cancels; operator pauses are never auto-resumed; smoke/lightning/trafficability
-  hold with an enabling tool; unobserved resume conditions hold; a missing operator holds; only
-  then resume. `ResumeConditions` is a closed set and unknown keys are rejected.
-- **Cross-enterprise safety.** A paused harvest or planting order is not silently dropped by a
-  forage order: harvest booking refuses while a mow is pending, and mowing refuses while a harvest
-  is pending (both directions checked in stage 2). A paused order's bound operator is re-checked
-  every tick, and the plow-obligation hold keeps a following plant paused until the prior root
-  crop's inversion is done.
-- **Round budget.** Night has zero agent rounds; standing Night rules (`set_automation`, water ops,
-  drying/manure rules) must be committed in the Evening. This is a genuine planning constraint for
-  a two-enterprise farmer but not a defect.
+The scheduler and capacity model are source-verified and the capacity readout is runtime-probed. The primary blocking interaction is F19-03: the scheduler's own auto-binding for a plant order cannot pair a power unit with a planter implement, so it queues; the queue then cannot be rescued through `activate_work_order` because the queued status hits the `alreadyScheduled` guard. This leaves the crop enterprise's plant work stranded until the auto-cancel cap unless the agent finds the proposed-order workaround.
 
-## Gate assessment
+## Gate verdict
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass (source) | Lifecycle verbs each registered once in `schedulerToolEntries`. |
-| Reachable | Pass (source) | Capacity, cash and machine gates are state-derived; refusals name enabling tools. |
-| Executed | Not verified | No run. |
-| Effective | Pass (source) | Progress, fuel, wear, coverage and completion all settle from the same order state. |
-| Observable / recoverable | Pass (source) | Pause reasons, predicted clear ticks, resume conditions and auto-cancel TTL are published. |
-| Settled / durable | Pass (source) | Completion is once-keyed by order id; blocked bale requeues and reverses. |
-| Repeatable / economical | Not verified | No run. |
-
-## Findings raised here
-
-None. No defect was established in this stage from source; the runtime claim that competing
-orders carry over correctly is **not verified** without an authorized fixed-seed probe.
+- Priority/preemption/queue mechanics: **source-verified**.
+- Runtime activation of a queued order: **failed** (F19-03).
+- Starvation of one enterprise by the other: no capacity-starvation path found for apiary chores; machine/crew contention is handled by the shared scheduler.

@@ -4,7 +4,7 @@ import type { VarietyCatalog } from '../catalog/schemas.ts';
 import { rankCatalogVarieties } from '../catalog/varieties.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
-import { forecastWeather } from './weather.ts';
+import { type ForecastFieldOptions, forecastWeather } from './weather.ts';
 
 export interface Variety {
   readonly id: string;
@@ -230,6 +230,28 @@ export const VARIETIES: readonly Variety[] = [
     yieldPotentialFactor: 1.0,
   },
   {
+    id: 'potato_russet_standard',
+    cropId: 'potato',
+    relativeMaturityDays: 100,
+    gddToMaturity: 1350,
+    coldTolerance: 0.5,
+    droughtTolerance: 0.5,
+    diseaseResistance: 0.5,
+    seedCostCentsPerAcre: 9000,
+    yieldPotentialFactor: 1.0,
+  },
+  {
+    id: 'potato_blight_resistant',
+    cropId: 'potato',
+    relativeMaturityDays: 102,
+    gddToMaturity: 1350,
+    coldTolerance: 0.5,
+    droughtTolerance: 0.5,
+    diseaseResistance: 0.85,
+    seedCostCentsPerAcre: 9720,
+    yieldPotentialFactor: 0.96,
+  },
+  {
     id: 'cover-mix-750gdd',
     cropId: 'cover_mix',
     relativeMaturityDays: 70,
@@ -312,8 +334,12 @@ export function remainingSeasonGddForDay(
 }
 
 /** Frost risk derived from the seeded same-day forecast when not supplied. */
-export function seededFrostRiskForDay(seed: string, day: number): number {
-  const forecast = forecastWeather(seed, day, 0);
+export function seededFrostRiskForDay(
+  seed: string,
+  day: number,
+  field?: ForecastFieldOptions,
+): number {
+  const forecast = forecastWeather(seed, day, 0, day, field);
   return Math.max(0, Math.min(1, Math.max(0, 2 - forecast.tMinC) / 10));
 }
 
@@ -341,12 +367,14 @@ export function rankVarietiesCanonical(input: {
   readonly remainingSeasonGdd?: number;
   readonly frostRisk?: number;
   readonly latePlantingDays?: number;
+  readonly field?: ForecastFieldOptions;
 }): readonly RankedVarietyChoice[] {
   const day = input.day ?? DAYS_PER_CROP_YEAR;
   const remainingSeasonGdd =
     input.remainingSeasonGdd ?? remainingSeasonGddForDay(day);
   const frostRisk =
-    input.frostRisk ?? seededFrostRiskForDay(input.seed ?? 'farmbench', day);
+    input.frostRisk ??
+    seededFrostRiskForDay(input.seed ?? 'farmbench', day, input.field);
   const engine = rankVarieties(input.cropId, remainingSeasonGdd, frostRisk).map(
     (choice) => ({
       id: choice.variety.id,

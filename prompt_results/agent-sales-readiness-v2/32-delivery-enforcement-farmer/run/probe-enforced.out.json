@@ -1,0 +1,110 @@
+{
+  "run": {
+    "configId": "standard",
+    "hasElevatorSeam": true,
+    "deliveryEnforcementEnabled": true,
+    "clock": {
+      "yearIndex": 0,
+      "day": 200,
+      "phase": "evening",
+      "ticks": 798
+    }
+  },
+  "sellBeforeBooking": {
+    "code": "DELIVERY_REQUIRED",
+    "data": {
+      "crop": "corn",
+      "lotId": "L-ENF-PROBE",
+      "quantity": 100,
+      "destination": "direct_csa",
+      "enablingTool": "haul_load",
+      "reason": "spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true"
+    },
+    "cashDelta": 0,
+    "lotQty": 1000
+  },
+  "booking": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 201,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "elevator",
+      "quantity": 100,
+      "unit": "bu"
+    }
+  },
+  "sellAfterBookingNoHaul": {
+    "code": "DELIVERY_REQUIRED",
+    "data": {
+      "crop": "corn",
+      "lotId": "L-ENF-PROBE",
+      "quantity": 100,
+      "destination": "direct_csa",
+      "enablingTool": "haul_load",
+      "reason": "spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true"
+    }
+  },
+  "haul": {
+    "code": "OK",
+    "workOrderId": "WO-001",
+    "activationCode": "OK",
+    "freightCents": 3330,
+    "deliveryEnforcementEnabled": true,
+    "acceptedBu": 100,
+    "deferredBu": 0
+  },
+  "ticksToReceipt": 2,
+  "receipt": {
+    "id": "L-WO-001-ELEV",
+    "productId": "corn",
+    "quantity": 100,
+    "storageStructureId": "elevator"
+  },
+  "lotAfterHaul": [
+    {
+      "id": "L-ENF-PROBE",
+      "quantity": 900,
+      "storage": "grain_bin_hopper"
+    }
+  ],
+  "sellAfterDelivery": {
+    "code": "OK",
+    "deliveryEnforcementEnabled": true,
+    "buyer": "direct_csa",
+    "buyerStanding": null,
+    "deliveredLotId": "L-WO-001-ELEV",
+    "netRevenueCents": 22942,
+    "cashDelta": 22942
+  },
+  "settleElevator": {
+    "code": "OK",
+    "settlementCents": 23000,
+    "ticketId": "SETTLE-WO-001-0-201-L-WO-001-ELEV",
+    "cashDelta": 23000
+  },
+  "sellWithScheduleHaul": {
+    "code": "SMOKE_RESTRICTED",
+    "workOrderId": null,
+    "bookingId": null,
+    "cashDelta": 0
+  },
+  "callerPriceInList": {
+    "code": "INVALID_SALE",
+    "data": {
+      "rejectionCode": "CALLER_PRICING_IGNORED",
+      "ignoredArgs": [
+        "priceCents"
+      ],
+      "field": "priceCents",
+      "reason": "spot price is engine-controlled"
+    }
+  },
+  "callerPricePerBu": {
+    "code": "DELIVERY_REQUIRED",
+    "effectivePriceCentsPerUnit": null,
+    "ignoredArgs": null
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "seed": "1",
+  "machinePause": {
+    "status": "paused_operator",
+    "pausedReason": "machine breakdown",
+    "pausedDay": 10,
+    "pausedYearIndex": 0,
+    "notices": []
+  },
+  "operatorGapPause": {
+    "status": "paused_operator",
+    "pausedReason": "operator_exhausted",
+    "pausedDay": 10,
+    "pausedYearIndex": 0
+  }
+}

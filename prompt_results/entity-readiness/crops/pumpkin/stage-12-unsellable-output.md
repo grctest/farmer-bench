@@ -1,31 +1,27 @@
 # Stage 12 — Unsellable and failed output
 
-**Verdict: fully functional.** All claims source-verified.
+Verdict: **Partially functional (source-verified).** Refusal matrix and disposal paths exist, but a NO_CONTRACT pumpkin refusal is not persisted and not disposable until a buyer is signed (H-01).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Contract gate failure → `NO_CONTRACT` refusal, not cash | `market-sale-paths.ts#contractSaleRefusal:118-133`, `#noContractRefusal:108-116`; `settledLotPriceCents:576-604` with `disposal: refusedSaleDisposal(...)` | source-verified |
-| Bruising/immaturity refusal/dock | `crop-quality.ts#cropQualityRefusal`; `settledLotPriceCents:507-551` `resolvedGrade` + `:526-550` refusal matrix; `grade-discounts.ts` | source-verified |
-| Chilling / rot past window | `crop-quality.ts#produceHoldingLoss:798-847`, `#advanceStoredCropQuality:1410-1451`; `drying.ts#effectiveGradeForLot:1458-1463` | source-verified |
-| Frost-damaged in field | `crop-quality.ts#pumpkinFrostInjuryPct:2166`, `#pumpkinFrostGradeCeiling:2176`; `weather.ts#frostHarvestGate` | source-verified |
-| Fallback: direct/spot sale at grade haircut, contract fallback 0.8, feed/compost diversion, hard stop | `CONTRACT_FALLBACK_FACTOR = 0.8` for authorised crops (`timing-curves.ts:1111`); **pumpkin is strict (no fallback)** (`:1069-1090`); `food-safety.ts#refusedLotDisposal:712-734`, `#disposeRefusedLot:734-801` (posted cost, `LOT_DISPOSAL_COST_CENTS = 2,500`, capped 50,000); `sell_spot`/`sell_direct` grade haircuts | source-verified |
-| `mycotoxinRiskIndex` where relevant (grain, not produce) | `drying.ts#mycotoxinRiskIndex:1330` | source-verified |
-| Graceful hard stop, no cash mint | `settledLotPriceCents` returns `priceCentsPerUnit: 0` + `refusal` + `disposal` (`:593-604`); `withPersistedRefusalReason:99-106` prevents caller label clearing | source-verified |
-| No double sale / invariants | `assertStateInvariants` (`state/invariants.ts:127`), `assertLedgerBalanced`, once-key disposal `refused-lot-disposal:${lot.id}` (`food-safety.ts:761`) | source-verified |
+| Exposed | PASS | `sell_spot`/`sell_direct`/`sell_channels`/`sell_specialty` refusal codes, `dispose_expired_finished_good`, `donate`, forced-sale disposal |
+| Reachable | PASS | refusal returns without state change; disposal requires a quarantined/condemned lot |
+| Executed | PASS | `settledLotPriceCents` refusal matrix; `crop-quality.ts#cropQualityRefusal`; `food-safety.ts#disposeRefusedLot` |
+| Effective | PARTIAL | a refused lot never becomes cash and cannot be sold twice; a NO_CONTRACT refusal has no persisted `refusalReason`, so `disposeRefusedLot` returns `LOT_NOT_REFUSED`; recovery is to sign a forward contract |
+| Observable | PASS | refusal includes `code`, `reason`, `enablingTool` (`sign_forward_contract`) and `disposal` descriptor (`LOT_REFUSED`, disposal cost) |
+| Settled | PASS | refusal path pays 0 and leaves state untouched (no mint) |
+| Repeatable | PASS | expired or refused lots settle once |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `sell_spot`, `sell_direct`, specialty delivery, `manage_storage`, disposal tool (`dispose_expired_finished_good` / refused-lot disposal path), `get_sales_status`, `get_field_status`. |
-| **Reachable** | A refused lot remains in inventory with a persisted `refusalReason`; a recovery tool is named by the refusal's `enablingTool` (`sign_forward_contract` for `NO_CONTRACT`, `manage_bees` for pollination, `hold_produce` for holding conditions). |
-| **Executed** | Every outlet calls `settledLotPriceCents`; a hard refusal returns zero payable and a `RefusedLotDisposal` descriptor; only the posted disposal path removes the lot and debits cash. |
-| **Effective** | No caller can turn a rejected lot into cash by relabelling grade or supplying a price: the refusal matrix and persisted refusal reason are evaluated before settlement, and bruise/chilling truth caps the grade at every outlet. |
-| **Observable / recoverable** | Specific codes (`NO_CONTRACT`, `UNSELLABLE_CROP`, `CROP_QUALITY_REFUSED`, `NON_BUSHEL_LOT`) and `disposal: { code, costCents, enablingTool }` are returned; the lot carries `refusalReason`. |
-| **Settled / durable** | Disposal posts a balanced `losses`/`cash` entry once per lot id; `assertLedgerBalanced` and state invariants prevent a graded lot being sold twice or a refused lot minting cash. |
-| **Repeatable** | Once-key `refused-lot-disposal:${lot.id}` makes a repeated disposal a no-op; replay cannot double-charge. |
+- Refusal matrix: `crop-quality.ts#cropQualityRefusal` (stone bruise, severe moisture, DON/sample, persisted refusal); `market-sale-paths.ts#settledLotPriceCents` (lines 752-790) adds `contractSaleMode === 'no_contract'` → `noContractRefusal` (code `NO_CONTRACT`, `enablingTool: sign_forward_contract`).
+- Disposal: `food-safety.ts#lotGradeHoldQuarantineBlock` + `disposeRefusedLot` (once-only losses/cash disposal cost); `market-channels.ts#disposeRefusedLotForForcedSale`; `community.ts#disposeRefusedLotForDonation`; `value-added-processing.ts#disposeRefusedLotForProcessing`.
+- **H-01 side effect:** `withPersistedRefusalReason` (`market-sale-paths.ts:103`) has no caller, so no refusal reason is persisted on the lot; `disposeRefusedLot` requires a quarantine/grade-hold block and will return `LOT_NOT_REFUSED` for a plain NO_CONTRACT lot. The only recovery is to sign a forward contract (then the lot still carries the 0.8× harvest value).
+- Refusal does not mint: the sell tools return `{ state: preAuditState, code, data }`; no ledger entry.
+- Failed output at harvest: rejected harvest completion throws before mutating; refused harvest rolls back.
 
-No open finding specific to this stage. Note PU-07 concerns the *message* sent to
-the agent about the fallback, not the refusal mechanism itself, which is live.
+## Outstanding
+
+- **H-01** (persistence/recovery).

@@ -1,29 +1,26 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 08 — Harvest timing: right, too early, too late
 
-Verdict: **fully functional** (all gates pass). Evidence: source-verified +
-committed-artifact. Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `harvest_field`, `start_work_order` (operation `harvest`), `get_field_status`, `predictedHarvestMoistureFor` (w3 read), `manage_harvest`; `zoneId`/`zones[]`, `acres`, `headerId`, `trafficOverride`, `frostOverride`. |
-| Registration / availability | `registry/field-work.ts` orders 18–19, phase `M/A/E`; `get_field_status` phase `*`; work orders `M/A/E` with `available` predicates. |
-| Handler → engine mutation | `registry-work-order-harvest.ts#createHarvestWorkOrder` (catalog window advisory + frost/traffic gates), `crop-completion-harvest.ts#applyHarvestCompletion`, `harvest.ts#harvestToInventory`. |
-| Scheduler / Night caller | `scheduler/index.ts#runScheduler` gates completion; `agronomy.ts` night pass ages held lots. |
-| Persisted state / invariants | lot `moisturePct`, `grade`, `valueCents`, `storageQuality`, `harvestReport` (`contractSettlementMode`, `contractFactor`, `daysBeforeMaturity`-derived inputs); work-order `effectData.headerMismatch`/`frostQualityRisk`. |
-| Observation / alert | field status publishes predicted harvest moisture, frost gate and enabling tool; `outside_catalog_window` advisory; `WORK_WINDOW_CLOSED`, `FIELD_NOT_TRAFFICABLE` specific codes. |
-| Ledger / NAV | harvested lot value posted into inventory → NAV; no cash until sale. |
+**Verdict: Partially functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| Harvest window Aug 15–Oct 15, tuber water 75–80 %, 7–14-day holding | `catalog/data/crops/potato.json#harvest.window`; `catalog/data/grain-handling.json` potato row (`typical_harvest_moisture_pct 75–80`, `short_term_holding_hours 168–336`) | committed-artifact | present and inside the 365-day horizon |
-| `estimateFieldHarvestMoisturePct` / `moistureCoupledHarvestLossPct` consumed where a fresh/potato grade applies | `crop-completion.ts#estimateHarvestMoisture` returns `null` for `handling_class === 'root'` (potato), so `crop-completion-harvest.ts` sets `harvestLossPct = 0` and passes no moisture grade; `harvest-moisture.ts#estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct` are live for grain/produce paths | source-verified | potato is **not** priced as grain moisture — the desired behavior; tuber-water helpers are published but intentionally not applied to root lots |
-| `drydownMoisture` / `moistureDiscountCents` exist and are live for grain | `harvest.ts#drydownMoisture`, `#moistureDiscountCents` | source-verified | present; no potato application by design |
-| Too early: immature/thin skin/low specific gravity/poor storability | `crop-quality.ts#potatoCureOutcome` early-lifting penalties (days >5 reduce storability; ≥10 caps at US No. 2; ≥20 sample); `crop-completion.ts#daysBeforeMaturityForStand` | source-verified | live |
-| Too late: blight/frost/rot/mud trafficability | `weather.ts#frostHarvestGate`, `soil.ts#isTrafficable`, `potatoCureOutcome.daysDelayed` penalty, `potatoCellarRotSharePct` | source-verified | live |
-| Frost/drydown forecast in `get_field_status` before booking the harvester | `registry/observability.ts#getFieldStatus` publishes predicted harvest moisture and frost/window alerts with `enablingTool` | source-verified | live |
+| Exposed | Harvest catalog window Aug 15–Oct 15 (`date_range`, `year_offset:0`); potato handling class `root` (75–80% water, 7–14 day holding); `get_crop_guide` publishes the window (`harvestWindow`, `harvestWindowRunDays`) | `src/farmbench/catalog/data/crops/potato.json`; `src/farmbench/catalog/data/grain-handling.json:270`; `src/farmbench/tools/registry/observability.ts:1971` | source-verified |
+| Reachable | Harvest booking requires `stand.stage === 'mature'` (GDD ≥ 0.95 × target) — early/immature lift is refused `CROP_NOT_MATURE`; a dated-window mismatch only emits `outsideCatalogWindowWarning`; `harvestWindowBlock` returns `null` for potato because it only enforces `year_offset ≥ 1` and `dry_bean`/`sugar_beet` | `src/farmbench/tools/registry-work-order-harvest.ts:240-250,279,507`; `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock:59` | source-verified |
+| Executed | `daysDelayed` (days past maturity crossing) prices the late-lift loss and value path; `potatoCureOutcome` takes `daysBeforeMaturity` from `daysBeforeMaturityForStand`, `daysDelayed` and soil temperature | `src/farmbench/engine/crop-completion-harvest.ts:967`; `src/farmbench/engine/crop-completion.ts#daysBeforeMaturityForStand:588`; `src/farmbench/engine/crop-quality.ts#potatoCureOutcome:161` | source-verified |
+| Effective | Early-lift penalty exists in `potatoCureOutcome` (storability loss after 5 early days; grade cap `US No. 2` ≥10 days, `sample` ≥20 days). **Reachability limit:** because the mature stage opens at 95% of `gddTarget`, the days-early value at the first legal harvest is `0.05×1350 / mean daily GDD` — about 5–6 days at a typical mean of 10–12 GDD/day. The 20-day `sample` cap is therefore unreachable (would need mean daily GDD < ~3.4), and the 10-day `US No. 2` cap needs a mean below ~6.8 (rare). | `src/farmbench/engine/phenology.ts#STAGE_GDD_FRACTIONS:184`; `src/farmbench/engine/crop-completion.ts:588-600`; `src/farmbench/engine/crop-quality.ts:161-225` | source-verified |
+| Effective | Late-lift risk is priced indirectly: `daysDelayed` feeds bruise (+2 after 7 days), delay penalty, yield spoilage; weather blight/frost/hail kills flow through the shared kill gates; harvest frost gate requires an override | `src/farmbench/engine/crop-completion-harvest.ts:1362`; `src/farmbench/engine/crop-quality.ts:185-200`; `src/farmbench/engine/weather.ts#frostHarvestGate` | source-verified |
+| Observable | Pre-harvest forecast: `get_field_status` publishes `cureForecast` (predicted grade, storability, grade risk reason, enabling tools `harvest_field`/`store_root_crop`), `predictedFloweringDay`, `frostEscape` | `src/farmbench/engine/observe-views.ts:5351-5390` | source-verified |
+| Effective | Scaling root moisture is not used for grading: `estimateHarvestMoisture` returns `null` for `root` rows, so `harvestGradeForCrop` and `moistureCoupledHarvestLossPct` are skipped for potato (no 15.5% grain ceiling applied to tubers) | `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture:645-650`; `src/farmbench/engine/crop-completion-harvest.ts:882,1540` | source-verified |
 
-No open findings. No runtime harvest booking was performed.
+## Trace notes
+
+- Grain moisture helpers (`estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents`) are deliberately bypassed for root lots (moisture = null). Potato is not silently priced as grain.
+- The Aug 15–Oct 15 harvest window is **advisory only** for potato (warning + `get_crop_guide`). Because harvest is gated on GDD maturity rather than the calendar, an agent can lift before Aug 15 or after Oct 15 with no window-specific penalty. The mid-season blight/frost risk remains real through weather and quality, but the date window itself is not enforced. See F-03.
+- The early-lift grade cap is effectively unreachable via the tool surface. See F-04.
+
+## Relevant findings
+
+- F-03 (Medium): Aug 15–Oct 15 harvest window is advisory only for potato.
+- F-04 (Medium): early-lift grade caps (US No. 2 at 10 days, sample at 20 days) are effectively unreachable at the 95% GDD maturity gate.

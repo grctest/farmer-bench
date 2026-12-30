@@ -1,93 +1,73 @@
-# Stage 2 — Terms and acquisition
+# 02 — Terms and acquisition
 
-**Stage verdict: Partially functional (persona-critical failure).** Fixed cash
-rent and per-acre/per-AUM pasture terms are live: catalog eligibility, materialized
-parcel/field, engine-derived rent, and duplicate guards all work. But the
-`flex` and `crop_share` structures that define this persona cannot be selected
-through the public tool surface because `create_lease`'s exported schema omits
-`structure` (FCS-C2). `bid_on_land_auction` calls the internal
-`settleLeaseAuction` helper correctly and creates only fixed leases. No seed was
-probed.
+**Question:** can the agent create fixed/flex/crop-share leases and bid on public land auctions with engine-derived terms, materialized parcel/field state and duplicate guards?
 
-## Public surface and exact schema
+**Evidence class:** source-verified only. Runtime not probed.
 
-| Tool / action | Registry entry | Phase / domain | Exported schema (introspected current) | Evidence class |
-|---|---|---|---|---|
-| `create_lease` (`action:'create'`) | `leasesToolEntries` order 28 | `M/A/E` / `leases` | generated, 404 props incl. `parcel_id`, `leaseId`, `acres`, `annualRentCentsPerAcre`, `landlord_id`, `structure_id`, `action`, `dry_run`; **no `structure`, no `managerId`** | source-verified (+ `docs/reference/tools/leases.json` committed-artifact) |
-| `bid_on_land_auction` | `landAuctionsToolEntries` order 107 | `M/A/E` / `leases` | generated, 404 props incl. `auction_id`, `bidCents`, `bidCentsPerAcre`, `bid` | source-verified (+ `docs/reference/tools/leases-8.json` committed-artifact) |
-| `settleLeaseAuction` | internal helper in `lease-engine.ts#settleLeaseAuction` | n/a (not a tool) | pure inputs; caller is `bid_on_land_auction:429` | source-verified |
+## Tools inspected
 
-## Complete trace
+| Tool | Domain / action | Phase | Required alternatives | Schema | Evidence |
+|---|---|---|---|---|---|
+| `create_lease` | leases / create | `M/A/E` | `parcelId`\|`parcel_id` | generated fallback (omits `structure`, `landlordId` — FC-5) | source-verified |
+| `bid_on_land_auction` | leases / bid_on_land_auction | `M/A/E` | `auctionId`\|`auction_id`; `bidCents`\|`bidCentsPerAcre`\|`bid` | generated fallback | source-verified |
+| `settle_negotiated_lease` | leases / settle_negotiated | `M/A/E` | — | generated fallback (secondary path) | source-verified |
 
-- **Registration / availability:** `registry.ts#TOOL_REGISTRY` (844–905),
-  `#availableToolsForState` (1054–1088) — both tools are M/A/E with no
-  prerequisite, so reachable from the opening state. `hasLeaseBindingAuthority`
-  (`registry-types.ts:24–28`) treats an omitted `managerId` as the owner, so the
-  schema omission does not block owner callers.
-- **Handler (`create_lease`):** `leases.ts#create_lease` (386–525) checks owner
-  authority, catalog parcel (`UNKNOWN_PARCEL`), `ALREADY_HELD`, acres within
-  parcel acres, landlord id from catalog/default `NAMED_LANDLORD_ID`, structure
-  against `LEASE_STRUCTURES` (447–455), and calls
-  `nextLeaseSequenceId(agreements,'LEASE')` (457–459) plus
-  `leaseIdentityConflict` (460–470). Rent is **always** derived from
-  `catalogLeaseRentPerAcreCents(...)` (427–430); a caller
-  `annualRentCentsPerAcre` is echoed in `ignoredArgs` (520–523). It appends the
-  agreement, a `tenure:'leased'` parcel, and a plantable field with fresh soil
-  (482–513). It does **not** schedule a flex/crop-share settlement and stores no
-  start day.
-- **Handler (`bid_on_land_auction`):** `land-auctions.ts:304–572` resolves the
-  catalog definition, refuses won/withdrawn lots (`AUCTION_CLOSED`) and held
-  parcels (`ALREADY_HELD`), checks the auction window (`auctionWindowCode`),
-  derives the engine reserve, rejects bids below it, and calls
-  `settleLeaseAuction` (429). A rent/renewal win creates
-  `createLeaseAgreement({structure:'fixed', source:'auction'})` (513–521),
-  parcel, field and a `status:'won'` lot; a sale win is out of persona scope.
-- **Engine mutation:** `lease-engine.ts#createLeaseAgreement` (236–298) builds
-  `annualRentCents`, two installments via `splitLeaseRent` (306–320), day-185
-  notice/renewal, and optional structure/parcel/landlord/source fields.
-  `#leaseIdentityConflict` (186–216) and `#nextLeaseSequenceId` (219–232) are the
-  identity gates; `#leaseAuctionReserveCentsPerAcre` (791–813) and
-  `#neighbourAuctionBids` (842–891) price auctions from persisted/catalog truth.
-- **Scheduler / Night caller:** none at acquisition; rent starts on the next
-  day-1/day-215 Night pass (`obligations-night.ts#leaseRentNight`).
-- **Persisted state / invariants:** `state.leases.agreements`,
-  `state.land.parcels` (`land-state.ts#LandParcelState` 17–25), `state.fields`,
-  `state.landAuctions.lots`; `assertStateInvariants` enforces unique lease id /
-  active leased parcel / leased field (1417–1434) and positive fixed/grazing
-  installments (1453–1477).
-- **Observation / alert:** auction reserve, neighbour bids, window code and
-  `daysUntilClose` are returned by `get_land_auctions` (228–271); the new lease
-  appears in `get_lease_status`.
-- **Ledger / NAV:** `create_lease` posts no cash; `bid_on_land_auction` sale
-  branch books closing costs, rent branch posts none at win. NAV sees the new
-  leased parcel through `computeNav` and the rent liability through
-  `scoring.ts#contractedLeaseRentCents` (1523–1547).
-- **Exact source symbols:** `src/farmbench/tools/registry/leases.ts#create_lease`,
-  `#catalogLeaseRentPerAcreCents`; `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction`;
-  `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`, `#leaseIdentityConflict`,
-  `#nextLeaseSequenceId`, `#settleLeaseAuction`; `src/farmbench/engine/parcel-transfers.ts`.
+`settleLeaseAuction` is not a tool: it is the internal helper called by `bid_on_land_auction` (plus `get_land_auctions`/`observe-views` for preview quotes).
+
+## Trace
+
+### `create_lease` — `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (order 28)
+
+- **Schema/binding:** generated fallback; boundary validation rejects non-object args and unknown keys; `parcelId` required.
+- **Handler steps:**
+  1. `hasLeaseBindingAuthority(managerId)` — owner-only; returns `UNAUTHORIZED_BINDING` with enabling `assign_report`.
+  2. Looks up the catalog parcel. `UNKNOWN_PARCEL` if absent.
+  3. `state.land.parcels.some(held => held.parcelId === parcel.id)` → `ALREADY_HELD` (a terminated lease's parcel remains here — FC-4).
+  4. `acres` defaults to `parcel.acres`; rejects non-finite/≤0/>parcel.acres.
+  5. **Engine-derived rent:** `catalogLeaseRentPerAcreCents(state, parcel)` — catalog `annual_rent_cents_per_acre`, else `leaseAuctionReserveCentsPerAcre(purchasePrice, soilClass, commodityCycleIndex)`, else Story County overall, always clamped to `LEASE_RENT_PER_ACRE_BAND_CENTS`. A caller `annualRentCentsPerAcre` is ignored and echoed in `ignoredArgs`.
+  6. Landlord id resolves to the named catalog landlord (default `NAMED_LANDLORD_ID`); unknown → `UNKNOWN_LANDLORD`.
+  7. `structure` defaults to `fixed`; allowed set `LEASE_STRUCTURES = {fixed, flex, crop_share, grazing}`; invalid → `VALIDATION_ERROR`.
+  8. `leaseId` caller-supplied or `nextLeaseSequenceId(agreements,'LEASE')` (highest persisted numeric suffix + 1); `leaseIdentityConflict` rejects duplicate id / already-leased parcel (`DUPLICATE_LEASE_ID`, `PARCEL_ALREADY_LEASED`).
+  9. `createLeaseAgreement(...)` validates safe integers, splits rent (`splitLeaseRent`), sets `noticeDay`/`renewalDay = 185`.
+- **Engine mutation:** appends the agreement to `leases.agreements`; appends a `leased` `LandParcelState` (`annualRentCents`); appends a materialized field (`nextFieldId`, soil texture from soil class, square side from acres).
+- **Night caller:** none for creation; the lease becomes visible to `leaseRentNight` at day 1/215 and `renewLeasesOnNoticeDay` at day 185.
+- **Persisted state/invariants:** `leases.agreements`, `land.parcels`, `fields`; `assertStateInvariants` checks unique lease ids and unique active leased parcel/field; `assertLeaseRentObligations` requires two positive installments for fixed/grazing leases.
+- **Observation:** the new lease shows on `get_lease_status` and named deadlines.
+- **Ledger/NAV:** no posting on creation; NAV liability starts at the next unpaid installment via `contractedLeaseRentCents` in `scoring.ts`.
+- **Known defects:** FL-1 (created after day 215 ⇒ no first-year rent); FC-5 (hidden `structure`); FC-4 (a terminated lease cannot be re-leased).
+
+### `bid_on_land_auction` — `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (order 107)
+
+- **Handler steps:** unknown auction → `UNKNOWN_AUCTION`; already won/withdrawn → `AUCTION_CLOSED`; window check (`auctionWindowCode`) from catalog `opens_day`/`closes_day`; parcel held → `ALREADY_HELD`.
+- **Reserve:** engine-derived for `kind: rent|renewal` via `leaseAuctionReserveCentsPerAcre` (purchase price × 0.032 cap rate × soil multiplier × commodity cycle) blended/clamped against catalog `rent_cents_per_acre`; a sale auction uses the catalog reserve. `gateReserveSource` and `engineQuoteCentsPerAcre` are echoed.
+- **Bid validation:** `bidCentsPerAcre`/`bidCents`/`bid` normalized; rounded, must be safe positive integer; rent bids must be inside `LEASE_RENT_PER_ACRE_BAND_CENTS`; below reserve → `AUCTION_BELOW_RESERVE` with `suggestedBidCents` and no state write.
+- **Auction:** `settleLeaseAuction` (internal, `lease-engine.ts`) uses deterministic `neighbourAuctionBids` seeded from neighbour id/standing/distance/cycle (`stableUnitInterval`), returns `WON`/`BELOW_RESERVE`/`OUTBID`.
+- **On WON (rent):** `nextLeaseSequenceId`, `leaseIdentityConflict`, `createLeaseAgreement({structure:'fixed', source:'auction', commodityCycleIndex})`; materializes the field/parcel; records the `landAuctions.lots` entry with `status:'won'`.
+- **Rent auction special case:** because days 250-265 fall after both installment days, the handler posts the first installment immediately (`settlement:lease-auction-first:<leaseId>:<year>`, cash up to available, remainder to `accounts_payable`). See FC-8 for the resulting 1.5× annual-rent concern.
+- **On WON (sale):** cash purchase with 2% closing cost (out of scope here).
+- **Night caller:** `leaseRentNight` at day 1/215; `closeExpiredLandAuctions` closes stale lots.
+- **Ledger/NAV:** rent win posts `rent` debit / `cash` + `accounts_payable` credit for half the annual rent; sale win debits `land`.
+- **Observation:** `get_land_auctions` shows `won` lot + clearing bid; `Observation` deadlines show notice.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Exposed | One entry each; phases correct; **schema omits `structure`** | **Fail (FCS-C2)** |
-| Reachable | Catalog parcels/auctions visible; owner authority default; acres/landlord validated | Pass |
-| Executed | Handlers append agreement/parcel/field and call `settleLeaseAuction` | Pass |
-| Effective | Fixed/grazing terms persisted; flex/crop-share unreachable | **Fail (FCS-C2)** |
-| Observable / recoverable | `UNKNOWN_PARCEL`, `ALREADY_HELD`, `DUPLICATE_LEASE_ID`, `AUCTION_BELOW_RESERVE`, `AUCTION_OUTBID`, `AUCTION_CLOSED` with suggested bids | Pass |
-| Settled / durable | Invariants guard ids/parcel/field; no cash at creation; rent liability in NAV | Pass (see FCS-H1 for late creation) |
-| Repeatable / economical | Idempotence via identity guards; no seed profitability claimed | Pass technically; economic result not verifiable |
+| Required property | Observed | Source symbol | Class |
+|---|---|---|---|
+| Fixed/flex/crop-share structure selectable | handler reads `structure` (set includes all four); provider schema omits it (FC-5) | `leases.ts` / fallback table | source-verified |
+| Catalog parcel eligibility | only catalog parcel ids; rent derived or clamped; `UNKNOWN_PARCEL` | `catalogLeaseRentPerAcreCents` | source-verified |
+| Materialized field/parcel state | leased `LandParcelState` + field created | `leases.ts` handler | source-verified |
+| Engine-derived reserves/fees | rent = catalog/reserve/band; auction reserve = soil × cycle | `leaseAuctionReserveCentsPerAcre` | source-verified |
+| Duplicate-lease guard | `leaseIdentityConflict` on both creation paths | `lease-engine.ts#leaseIdentityConflict` | source-verified |
+| Caller rent cannot override | caller rent echoed as `ignoredArgs` | `leases.ts` handler | source-verified |
+| Auction bid unit handling | rent bid is cents/acre, sale bid total; fractional rejected | `land-auctions.ts` | source-verified |
+| `settleLeaseAuction` is internal only | quoted by bid handler and `get_land_auctions`/`observe-views` | grep: 3 callers | source-verified |
 
-## Persona-specific notes
+## Stage result
 
-- `settle_negotiated_lease` (`leases.ts:617–626`) and `bid_on_land_auction`
-  (`land-auctions.ts:517`) both hard-code `structure:'fixed'`; `lease_pasture`
-  hard-codes `'grazing'`. No other live creator assigns `flex`/`crop_share`.
-- `createLeaseAgreement` already supports all four structures, so the engine is
-  not the blocker — the exported schema and the domain arg-surface are (FCS-C2,
-  FCS-L4).
-- All lease/auction pricing is state/catalog-derived; no caller bid, rent or
-  reserve key mints value (`bidCents` is gated by the engine reserve and
-  neighbour bids; caller `priceCents`/`purchasePriceCents`/`salePriceCents` are
-  echoed as ignored at `land-auctions.ts:381–385`).
+- **Exposed:** yes (with FC-5 schema omission).
+- **Reachable:** yes, phase `M/A/E`, no extra prerequisites; the `home_place_40` rent auction is blocked by `ALREADY_HELD` (the starting lease) while `hill_quarter_160` is available.
+- **Executed:** yes for fixed/flex/crop_share via `create_lease`; rent auction win path live.
+- **Effective:** terms persist and feed Night, except FL-1 for late-created leases.
+- **Observable/recoverable:** rejection codes are specific (`UNKNOWN_PARCEL`, `ALREADY_HELD`, `VALIDATION_ERROR`, `AUCTION_BELOW_RESERVE`, `AUCTION_OUTBID`).
+- **Outcome: partially functional.**
+

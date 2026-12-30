@@ -1,0 +1,63 @@
+{
+  "seed": "1",
+  "limits": {
+    "MAX_TOOL_RESULT_BYTES": 524288,
+    "MAX_TOOL_RESULT_PREVIEW_CHARS": 2000,
+    "MAX_CRITICAL_RESULT_PREVIEW_CHARS": 1200
+  },
+  "prompt": {
+    "chars": 78242,
+    "window": {
+      "maxObservationChars": 12000,
+      "maxPromptChars": 12000,
+      "truncated": false
+    },
+    "hasTruncated": false,
+    "hasByteLimit": true,
+    "hasExplicitCap": false,
+    "hasDigest": true,
+    "hasPreview": true
+  },
+  "toolSchema": {
+    "registered": true,
+    "providerVisible": true,
+    "description": "Return the current agent-visible observation.",
+    "declaredInputKeys": [
+      "cursor",
+      "days",
+      "from_day",
+      "limit",
+      "mode",
+      "to_day",
+      "year_index",
+      "zone_id"
+    ],
+    "hasTruncated": false,
+    "hasByteLimit": true,
+    "hasExplicitCap": false,
+    "hasDigest": false,
+    "hasPreview": false
+  },
+  "naturalRead": {
+    "dataBytes": 100625,
+    "estimate": 524289,
+    "bounded": false
+  },
+  "forcedBoundEnvelope": {
+    "error": null,
+    "keys": [
+      "bytes",
+      "critical",
+      "digest",
+      "limit",
+      "preview",
+      "truncated"
+    ],
+    "truncated": true,
+    "bytes": 629019,
+    "limit": 524288,
+    "hasDigest": true,
+    "hasCritical": true,
+    "previewChars": 2000
+  }
+}

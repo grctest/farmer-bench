@@ -1,87 +1,51 @@
 # Stage 2 — Placement
 
-**Strategy question:** do `rentedHivesForField` and the placement factor attribute real
-colonies to the orchard block, with a caller hive count unable to inflate the effect?
+**Scope:** `rentedHivesForField` and placement factor attribute real colonies to the orchard block, with a caller hive count unable to inflate the effect.
 
-**Stage verdict: PARTIAL.** The engine primitives are live, state-derived and inflation-safe,
-but they attribute hives to a field only through an `apiarySeam` plus an annual flowering
-`cropStand`. A dedicated orchard block has no `cropStand`, so placed/rented colonies earn no
-orchard pollination service. Finding F106-03 (Critical) and F106-04 (High) own the gap;
-the placement mechanic itself is **source-verified** and correct.
+Audit context: seed `apiary-orchard-audit-106`, ruleset `realism_v1`, default opening, horizon 365 days / `yearIndex` 0, no runtime probe.
 
-## Evidence matrix
+## Verdict
 
-| Claim | Source symbol (current) | Class | Result |
-| --- | --- | --- | --- |
-| Rented colonies are credited to one field, not the farm-wide honey pool | `src/farmbench/engine/bees.ts#rentedHivesForField` (`:803-829`) | source-verified | Pass — intersects accepted-contract colony ids, live population, seam fieldId, then weights by health × placementFactor |
-| Farm-wide effective hives exclude reserved colonies | `bees.ts#effectiveHives` (`:781-795`), `#activePollinationContractColonyIds` (`:749-765`) | source-verified | Pass — excluded set from accepted contracts inside the year/day window |
-| Placement factor is state-derived, not caller-declared | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` (`:197-205`, `:260-291`) | source-verified | Pass — `apiaryPlacementFactor(site, catalog factor) × geographyForageFactor`, rounded; geography caller keys echoed in `ignoredArgs` (`:191-196`, `:281-283`) |
-| Caller hive count cannot inflate the effect | `registry-apiary-contracts.ts#manageApiaryContracts` `accept_contract` (`:414-451`) + `bees.ts#rentedHivesForField` (`:818-828`) | source-verified | Pass — `hiveCount` capped by `offer.maxHives` (living, unreserved colonies); credited total comes only from `state.apiary`, never from the argument |
-| Seams reach the orchard block | `registry-apiary-contracts.ts:507-519`; `registry-livestock-bees-actions.ts:218-225`; `apiary-upkeep#upsertApiarySeam` | source-verified | **Fail** — contract seams are written only for field-timed offers; the block never gets one; a placement briefing can write a seam but the block still has no consumer |
-| Drift exposure is priced, not merely displayed | `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` (`:866-873`); `src/farmbench/engine/observe-views.ts:4356-4371`; `src/farmbench/tools/registry/foundation.ts:888` | source-verified | Partial — live only in observation readouts (`ApiaryDriftGeometryReadout`); no settlement caller consumes it |
-| Water haul cost is a live priced action | `bees.ts#WATER_HAUL_CENTS_PER_L` (`:97`), `#colonyWaterHaulCostCents` (`:159-163`); `registry-livestock-bees-actions.ts:473`, `:557` | source-verified | Pass — wired into the `water` bee action and returned as `waterHaulCostCents` |
+**Partial — placement attribution is live for annual `cropStand` fields, but never reaches a perennial orchard block.**
 
-## Complete trace
+`rentedHivesForField` is real, seam-aware, and bounded by the offer's `maxHives`; a caller cannot forge the hive count because `accept_contract` allocates real live colonies and `pollinationFactor` is an engine function. However, the block has no `cropStand`, an established block cannot be planted, and neither `harvestBlock` nor `perennialBlockFactor` calls `rentedHivesForField`; the total block quality multiplier has no pollination term. (F106-04; F106-06 for the population-share asymmetry.)
 
-- **Public tool / action and schema:** `manage_bees` (`apiary.ts:42-54`) with `action` values
-  `place`, `brief`, `water`, `establish`, `feed`, etc.; `site` ∈ `yard | near_bloom |
-  spray_adjacent`, `colonyId`, `fieldId`, `standPlanId`, `distanceKm`, `nightMove`,
-  `waterCheckPassed` admitted by `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199-1274`).
-  No separate placement tool; a single registry entry (no shadow).
-- **Registration and availability predicate:** same as Stage 1 — `TOOL_REGISTRY`
-  (`registry.ts:844-905`), `providerVisibleTools` (`:968-970`), `availableToolsForState`
-  (`:1053-1088`), phase `M/A/E`. `manage_bees` is not prerequisite-gated, so an agent can
-  establish and place colonies from the opening (`scenario.ts:790`, `apiary: []`).
-- **Handler:** `manageBeesPlace` (`registry-livestock-bees-actions.ts:91-293`) validates the
-  worker/labour block (`:97-98`), one-time placement (`:107-113`), site enum (`:114-123`),
-  hive briefing and `requireStandPlan` (`:126-134`), move-plan stress and cost (`:138-169`),
-  then writes placement/seam and optional ledger cost (`:206-271`). `manageBees` is wrapped by
-  `withApiaryChoreCount` against `APIARY_CHORE_PHASE_CAP = 8` (doc: `tool-plumbing.md:33`).
-- **Engine mutation:** the apiary entry gains `placement`, `placementFactor`,
-  `placementConfigured`, `geographyBasis` and a health debit from move stress (`:207-217`);
-  a seam is upserted when a briefing or move-plan forage target exists (`:218-225`);
-  `moveCost` posts `debit professional_fees / credit cash` (`:235-254`). Water action charges
-  `colonyWaterHaulCostCents` (`:473`, `:557`) using `WATER_HAUL_CENTS_PER_L = 2`.
-- **Scheduler / Night caller:** placement is synchronous (no work order); the colony's daily
-  health/mite/winter tick runs in `bees.ts#createApiarySystem` (Night). Pollination service is
-  consumed at the agronomy flowering tick (`agronomy.ts:1393-1412`) and at harvest completion
-  (`crop-completion-harvest.ts#harvestPollinationValueFactor`, `:225-249`).
-- **Persisted state and invariants:** `state.apiary[].placementFactor`,
-  `state.apiarySeams`, `state.hiveMovePlans`; `allocateColonyId`/`withColonyHighWater`
-  (`apiary-gates.ts:55-80`) keep ids unique after losses. `assertApiaryContracts`
-  (`invariants-livestock.ts:763-842`) checks contract/seam consistency.
-- **Observation / alert / recovery:** `get_apiary_quality` (foundation group) projects siting,
-  forage, bloom, mite, water and drift geometry; `ApiaryDriftGeometryReadout` names
-  `manage_bees` as its enabling tool (`observe-views.ts:4362-4371`). `STAND_PLAN_REQUIRED`
-  (`registry-apiary-upkeep.ts#requireStandPlan`) blocks reserved colonies lacking a plan;
-  `withHiveMoveStressNotice` reports unplanned-move health loss.
-- **Ledger / NAV settlement:** placement itself posts no NAV change beyond the move cost and
-  the colony's health-discounted `valueCents`; `computeNav` sums `state.apiary` once
-  (`scoring.ts:805-808`). Pollination has no direct cash posting — its effect is through the
-  harvest lot value.
-- **Why the orchard gets nothing:** `manageBeesPlace` derives `bloomCropId` from
-  `field.cropStand?.cropId` (`:181-182`), so a block field is not a "bloom field" for
-  `geographyForageFactor`. `rentedHivesForField` (`:815-826`) can only credit a colony whose
-  seam fieldId equals the requested field; the contract path never writes such a seam for a
-  block (Stage 1). Even if an agent writes a seam manually via a briefing, the flowering tick
-  (`agronomy.ts:1402`) and harvest helper (`crop-completion-harvest.ts:217-249`) call
-  `canonicalPollinationFactor` only for a `cropStand` in stage `flowering`; a pure block has
-  none, so the computed hive count is unused. `apple`'s `CROP_POLLINATION` entry
-  (`bees.ts:623`) has no live settlement caller.
-- **Repeatability / economy:** placement idempotence is enforced (`placementConfigured`), so
-  a second placement is refused with `VALIDATION_ERROR`; the water-haul and move-cost charges
-  are once per action. Runtime repeatability was not probed.
+## Gate evidence matrix
 
-## Gate classification
+| Gate | Result | Evidence | Source (line) | Class |
+|---|---|---|---|---|
+| Exposed | pass | `rentedHivesForField` exported; consumed by annual flowering tick, harvest, field observation and spray label checks; placement factor set by `manage_bees` `place`/`reposition` | `src/farmbench/engine/bees.ts:904`; `src/farmbench/engine/agronomy.ts:1427`, `2307`; `src/farmbench/engine/crop-completion-harvest.ts:241`; `src/farmbench/tools/registry/observability.ts:820`; `src/farmbench/tools/work-order-label-checks.ts:240` | source-verified |
+| Reachable | partial | Requires an accepted contract until `endDay`, a live colony, and an `apiarySeams` row whose `fieldId` matches. `accept_contract` writes those seams. Only field offers derive from `cropStand`, so a block cannot start this path. | `registry-apiary-contracts.ts:606-635`; `bees.ts:826`, `904` | source-verified |
+| Executed | pass (annual) | Sums `healthPct/100 * placementFactor` for active contract colonies with a matching seam; farm-wide `effectiveHives` excludes the same colony IDs, so a colony is not double-counted. Caller `hiveCount` is capped at `offer.maxHives` and allocated from live unreserved colonies. | `bees.ts:876-931`; `registry-apiary-contracts.ts:520-560` | source-verified |
+| Effective | **fail for block** | The sum feeds `canonicalPollinationFactor` only for fields with a `cropStand` at flowering and harvest. `perennialBlockFactor` has no pollination/hive term; `harvestBlock` reads only that factor. | `agronomy.ts:1420-1435`; `perennial-blocks.ts:1465-1518`; `perennial-blocks.ts:961-1050` | source-verified |
+| Observable | partial | Annual `get_field_status` publishes pollination factor, `hivesEffective`, `hivesRequired` and `pollination_deficit` only while `stand.stage === 'flowering'`; a block field has no stand, so no pollination readout exists | `registry/observability.ts:805-875`; `perennial-blocks.ts:1523` | source-verified |
+| Settled & durable | n/a for block | The rented-hive sum is a read; the contract/colony placements are persisted in `apiarySeams` and `placementFactor`. The `apiarySeams` matrix is checked nowhere as a block-placement invariant. | `bees.ts:904`; `registry-apiary-upkeep.ts:97` | source-verified |
+| Repeatable & economical | **fail** | Max 30 colonies (`max_colonies`), 1 hive/acre for apple, and the 4-year apple bearing age blocks any repeatable in-horizon cycle (F106-01) | `src/farmbench/catalog/data/apiary/apiary.json`; `perennial-blocks.ts:112` | source-verified |
 
-| Gate | Status | Note |
-| --- | --- | --- |
-| Exposed | Pass | Single `manage_bees` entry; args/aliases admitted |
-| Reachable | Pass for apiary, **Fail for orchard service** | Colonies can be established and placed, but the block cannot receive the service |
-| Executed | Pass | Handler, chore cap, ledger and seam writes are live |
-| Effective | **Fail for orchard** | No `cropStand` on a block → no pollination consumer |
-| Observable / recoverable | Pass | Drift/forage/plan readouts and specific refusal codes |
-| Settled / durable | Pass | Colony basis and once-per-action charges |
-| Repeatable / economical | **Fail** | No fruit output on the block; runtime not probed |
+## End-to-end trace
 
-**Finding owners:** F106-03, F106-04.
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `manage_bees` `action:'place'` / `'reposition'` (sets `placementFactor`); contract accepted via `manage_bees action:'accept_contract'` |
+| Registration & availability | `apiaryToolEntries` order 82 domain `apiary` phase `M/A/E`; `availableToolsForState` has no extra predicate |
+| Dispatcher path | `validateToolArgs` → `normalizeToolArgKeys` → `invokeTool` → `invokeApiaryTool` / `manageBees` → `manageApiaryContracts` for acceptance |
+| Handler | `manageBeesPlace`/`manageBeesReposition` (`registry-livestock-bees-actions.ts:180`, `1340`); `accept_contract` (`registry-apiary-contracts.ts:412`) |
+| Engine mutation | Acceptance writes `apiarySeams` (colony → field); placement writes `placement` and `placementFactor = apiaryPlacementFactor(site) * geographyFactor` |
+| Scheduler / Night caller | APIary Night tick (`bees.ts#createApiarySystem`) reads seams for contract overlap; agronomy evening/night flowering tick calls `rentedHivesForField`; harvest completion calls `harvestPollinationValueFactor` |
+| Persisted state / invariants | `ApiaryState.placementFactor`, `apiarySeams`; `assertApiaryContracts` requires accepted colonies to be live; no block-pollination invariant exists |
+| Observation / alerts | `get_field_status` pollination block; `POLLINATOR_ADJACENCY` label; `get_apiary_quality` contract readout; no block-level pollination readout |
+| Ledger / NAV | No direct ledger entry from placement; placement feeds the pollination factor only. NAV values colony `valueCents` (population/health/siting) in the `apiary` bucket |
+| Exact source symbols | `rentedHivesForField`, `effectiveHives`, `activePollinationContractColonyIds`, `canonicalPollinationFactor`, `harvestPollinationValueFactor`, `perennialBlockFactor`, `harvestBlock` |
+| Evidence class | source-verified; no runtime re-probe |
+
+## Notes and defects
+
+- **No caller in the block path.** `perennialQualityFactorForField` is a wrapper over `perennialBlockFactor`, which does not accept or apply a hive factor. `harvestBlock` never computes `harvestPollinationValueFactor` or `harvestBeeHazardFactor`.
+- **Caller hive count cannot inflate.** `accept_contract` refuses `hiveCount > offer.maxHives` (`OVER_CAPACITY`), refuses non-positive/non-integer `hiveCount`, and allocates living unreserved colonies from state. Pollen math uses state, not a tool-supplied hive label.
+- **Population-share asymmetry (F106-06).** `effectiveHives` multiplies by `Math.min(1, population / HIVE_POPULATION_REFERENCE)`; `rentedHivesForField` multiplies only `healthPct/100 * placementFactor`. A depleted colony therefore credits as a full hive on a contracted field while a farm-wide hive credits proportionally less. It does not affect the orchard block because of F106-04.
+
+## Findings referenced
+
+- F106-04 (Critical): no block caller in `harvestBlock` / `perennialBlockFactor`.
+- F106-06 (Low): population share missing from `rentedHivesForField`.
+

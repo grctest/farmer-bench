@@ -5,6 +5,8 @@
  * a field the farm's own tools would refuse.
  */
 
+import { isEventActive } from '../engine/events.ts';
+import { fieldWorkable } from '../engine/tile-drainage.ts';
 import {
   assessWorkWindow,
   WORK_WINDOW_CLOSED,
@@ -25,13 +27,21 @@ export function workWindowBlock(
 ): { readonly code: string; readonly data: Record<string, unknown> } | null {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return null;
-  const trafficable = trafficOverride || field.trafficable;
+  const trafficable =
+    trafficOverride ||
+    fieldWorkable(
+      field,
+      state.clock.day,
+      isEventActive(state.events, 'flood', state.clock.ticks),
+    );
   const windowOptions = {
     sprayTrafficable: trafficable,
     activeEvents: state.events,
     completedTick: state.clock.ticks,
   };
-  const verdict = assessWorkWindow(state, trafficable, windowOptions)[operation];
+  const verdict = assessWorkWindow(state, trafficable, windowOptions)[
+    operation
+  ];
   if (verdict.status !== 'closed') return null;
   const gate = workWindowGate(state, operation, trafficable, windowOptions);
   return {
@@ -42,6 +52,9 @@ export function workWindowBlock(
       code: WORK_WINDOW_CLOSED,
       reason: verdict.code,
       reasons: verdict.reasons,
+      ...(verdict.blockingCause === undefined
+        ? {}
+        : { blockingCause: verdict.blockingCause }),
       enablingTool: verdict.enablingTool,
       day: gate.day,
       restartDelayHours: gate.restartDelayHours,

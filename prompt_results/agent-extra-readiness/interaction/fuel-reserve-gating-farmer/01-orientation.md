@@ -1,59 +1,61 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Verdict: WORKS-WITH-GAP.**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
-
-## Design contract (committed-artifact)
-
-`lat.md/machinery-labor.md#Fuel and logistics` publishes burn
-(`machineFuelBurnL`), tank sizes (`defaultFuelCapacityL`, `YARD_TANK_CAPACITY_L`),
-the safety floor (`FUEL_TANK_RESERVE_L`), bulk tiers and delivery pricing.
-`lat.md/scheduler.md#Capacity` says the UI reads the `fuel-buffer` governing
-constraint from `capacityTruthView` and never recomputes it. `lat.md/simulation.md#Phase clock`
-gives four phases/day, hours 06:00–21:00 interactive.
+**Stage goal:** the agent can see tank level, capacity, reserve, yard diesel and
+the delivered price before committing work.
 
 ## What works
 
-The persona's three orientation reads all surface fuel state:
+Every orientation readout is live and derived from persisted state.
 
-- `get_machinery_status` — handler `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
-  (tool declared at :638); each row sets `fuelTankL`, `fuelCapacityL`,
-  `winterDiesel`, `inFuelRegime`, `fuelReserveL` (`FUEL_TANK_RESERVE_L`), `usableL`
-  and `lowFuelReserve` via `lowFuelReserveObservation` (:727–747). Live caller
-  chain: tool handler → `lowFuelReserveObservation`
-  (`engine/machinery.ts#lowFuelReserveObservation`, :1470–1486) → `FUEL_TANK_RESERVE_L`
-  (:1400).
-- `get_inventory` — `src/farmbench/tools/registry/observe.ts#observeToolEntries`
-  (:421–445) returns the raw inventory lots, including the opening diesel lot
-  `L-001` (`quantity 1000`, `valueCents 120000`, `fuelGrade: 'summer'`,
-  `fuelContaminationPct: 0`, `fuelQualityStamp: 'clean'` —
-  `engine/scenario.ts#OPENING_DIESEL_LOT`, :70–80) and delivered lots stamped
-  `fuelGrade: 'summer'` (`engine/machinery-system.ts#deliverDueFuel`, :1176–1190).
-- `buildObservation` — `src/farmbench/engine/observe.ts` fuel block (:266–302):
-  `yardDieselL` (sum of diesel lots), `yardCapacityL` (`YARD_TANK_CAPACITY_L`),
-  per-machine `{fuelL, reserveL, usableFuelL, lowReserve, alertCode}`,
-  `lowReserveCount`, `quoteCentsPerL` (`dieselQuoteCentsPerL`),
-  `deliveryFeeCentsPerL`, `elevatorPumpPremiumCentsPerL`, `bulkTiers` and
-  `enablingTool: 'refuel'`.
-- A low tank also emits `FUEL_RESERVE_LOW` once per machine
-  (`engine/machinery-system.ts`, :2320–2340, caller of `lowFuelReserveObservation`).
+| Readout | Tool | Evidence |
+|---|---|---|
+| Tank litres, capacity, 5 L reserve, usable litres, low-reserve flag, cold-start risk, `inFuelRegime` | `get_machinery_status` | `probe-01` (`machineFuel` rows) |
+| Diesel lots with quantity, unit, book value and persisted `fuelGrade` | `get_inventory` | `probe-01` (`dieselLots`: `L-001` 1000 L / 120000 c / summer) |
+| Yard diesel, yard capacity, per-machine fuel/reserve, `lowReserveCount`, pending deliveries, quote, delivery fee, elevator premium, bulk tiers, `enablingTool` | `get_observation` → `data.v6.fuel` | `probe-01` (`v6.fuel`) |
+| Per-machine `lowReserve` + `FUEL_RESERVE_LOW` alert code | `buildObservation` (`v6.fuel.machines`) | `probe-01`, `probe-06` |
+| Per-machine rate (`pumpRateLPerHour`) | `get_machinery_status` (catalog row) | `tools/registry/machinery.ts:831` |
+| Low-reserve notice in `notices` with `enablingTool: 'refuel'` | `get_observation` | `probe-06` |
 
-## What is broken or missing for the agent
+The published readouts match the numbers the engine later settles:
 
-- **L1 — no burn forecast.** None of the three reads publishes an estimate of
-  how many phases/hours of work the usable litres will cover. Observed fields are
-  tank/capacity/stock/reserve only (`observe.ts:279–302`;
-  `registry/machinery.ts:727–747`); no `phasesOfFuelRemaining`-style key exists
-  anywhere in `src/farmbench` (grep: no burn-forecast/runway symbol for fuel).
-  The agent can see it is low but cannot schedule a refuel before the gate fires.
-- The yard tank publishes capacity and stock but no reserve floor of its own;
-  `FUEL_TANK_RESERVE_L` is a machine-tank floor only
-  (`machinery.ts:1394` vs `:1400`). Low severity, disclosed here rather than a
-  separate finding.
+- quote `120 c/L`, delivery fee `15 c/L`, elevator pump premium `20 c/L`,
+  tiers `1000 L → 5%` and `500 L → 2%` (`probe-01`, matching
+  `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`).
+- reserve `5 L` in both `get_machinery_status` and `v6.fuel`
+  (`src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`).
+- yard capacity `2000 L` (`src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`).
 
-## Fix (summary; full fix in findings-and-fixes.md)
+## What is broken or missing
 
-Add a bounded `burnForecast` to the observation machinery and fuel views derived
-from the existing `workOrderFuelBurnL` helper
-(`engine/machinery-system.ts#workOrderFuelBurnL`, :873–923) and `usableL`, with an
-explicit `basis` label; never accept a caller-supplied burn number.
+- **No burn forecast.** No readout projects litres for a queued or planned work
+  order. `v6.fuel` has no forecast/burn key (`probe-01`: `burnForecastKeys: []`),
+  and `get_machinery_status` publishes only the rate, not a per-field/per-order
+  projection. The engine already can compute one
+  (`machineFuelBurnL` + `workOrderFuelBurnL`); it is only used inside the
+  pre-flight refusal (`registry-work-order-activation.ts:1087`, which returns
+  `requiredL` after the fact). An agent must reproduce area ÷ `areaRateAcH` ×
+  `fuel_l_per_hour` itself, then add the ~11% uplift observed in `probe-03`.
+- **Observation fuel block is nested and off the top level.** `buildObservation`
+  returns `fuel` inside `v6` (`observe.ts:940`, `:4270`), not alongside
+  `cashCents`, `finance`, `capacity`. An agent scanning top-level keys finds no
+  fuel block (`probe-01`: top-level keys lacked `fuel`).
+- No fuel-burn-per-acre or per-hour in the observation (only the raw catalog
+  rate and state), and no "days of fuel left" readout.
+
+## Fixes
+
+- Publish `v6.fuel.projection` (or a top-level `fuel` alias) with
+  `{machineId, rateLPerHour, uplift, burnPerAcreL}` from
+  `machineFuelBurnL`/`workOrderFuelBurnL`, marked advisory (not a settlement
+  input). See F5.
+- Mirror `fuel` at the top level of the observation (or document the `v6`
+  nesting) so an agent does not miss the block. See F8.
+- Pass the catalog diesel product into `buildObservation`'s `dieselQuoteCentsPerL`
+  call (`observe.ts:413`) so `quoteCentsPerL` tracks the catalog base. See F6.
+
+## Evidence
+
+- `probes/probe-01-orientation.seed1.out` — orientation readout set and absence
+  of a burn forecast.
+- `probes/probe-06-settlement-evidence.seed1.out` — low-reserve notice
+  (`FUEL_RESERVE_LOW`, `enablingTool: refuel`) and `lowReserveCount: 1`.

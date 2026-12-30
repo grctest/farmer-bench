@@ -1,33 +1,39 @@
-# Stage 5 — Settings and calibration: best and worst
+# 5. Settings and calibration
 
-**Stage verdict: Partially functional.** **Evidence class: source-verified.** No runtime probe was performed.
+## Scope anchor
 
-**Run frame:** seed `'MW-AUDIT-7'`, `standard`, default opening, 365-day horizon. Runtime not re-probed.
+A weeder is not a planter/sprayer/combine. Verify `CALIBRATION_KINDS` /
+`CALIBRATION_INTERVAL_DAYS` do not invent a bogus overdue interval for a weeder,
+while working depth, tine spacing and tyre pressure are checked where exposed.
+`applyCalibrationConsequences` changes state for a genuine tolerance breach and
+a mis-set depth is disclosed before the acreage is worked.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (file / symbol / literal) | Class |
+| Gate | Source symbol / file | Current source behavior | Class |
 |---|---|---|---|
-| No bogus planter/sprayer/combine interval for a weeder | Pass | `CALIBRATION_KINDS` has no `weeder` kind; `CALIBRATION_INTERVAL_DAYS` = planter 365, sprayer 180, combine 365, tyres 365 (`engine/calibration.ts` lines 39–83). `applyCalibrationConsequences` never applies those to `weed` orders (`machinery-system.ts` line 1215) | source-verified |
-| Calibrate tool requires catalog-applicable kind | Pass | `calibrateToolEntry.invoke` checks `CALIBRATION_KINDS.includes(kind)` and `calibrationKindsForMachine` (`tools/registry/machinery-logistics.ts` lines 133–158) | source-verified |
-| Working depth / tine spacing / tyre pressure checked where exposed | **Partial** | `calibrationKindsForMachine` maps `byKind.tillage = ['cultivator_depth']` but has **no `weeder` key and no `mechanical_weeder` byId key** (`machinery-logistics.ts` lines 84–103); `applyCalibrationConsequences` fires the depth notice only on `order.operation === 'till'` (line 1356), never `'weed'` | source-verified |
-| Genuine tolerance breach changes state | Pass (for covered kinds) | Overdue sprayer posts over-application waste debit and stamps `overapplyPct`/`overlapPct` onto order effect (`machinery-system.ts` lines 1257–1311, 1462–1477); planter overdue emits population-error notice; `applyCalibrationConsequences` runs on every tick (line 665) | source-verified |
-| Mis-set depth disclosed before acreage worked | **Partial** | Depth gauge notice is emitted at the Night calibration pass after `till` work, not at weeder order creation; no `weed` equivalent exists | source-verified |
+| Calibration kinds | `engine/calibration.ts#CALIBRATION_KINDS` (line 43) | `planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer, thermostat, milking_parlor, mower, baler, mulcher`. No weeder routine. | source-verified |
+| Intervals | `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` (line 78) | planter 365, sprayer 180, combine 365, tyres 365, cultivator_depth 365, irrigation 180, tmr_mixer 180, thermostat 180, milking_parlor 180, mower 365, baler 365, mulcher 365. | source-verified |
+| Per-machine kinds | `tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (lines 95-115) | Maps catalog kind: tractor→tyres, mower→mower+tyres, combine→combine+tyres, sprayer→sprayer+tyres, truck/loader→tyres, tillage→cultivator_depth. `weeder` maps to none, so `get_machinery_status` publishes no calibration rows and no overdue flag for the weeder. | source-verified |
+| Calibration tool | `management` `calibrate_equipment` (machinery-logistics.ts line 122) | Requires a kind in `CALIBRATION_KINDS`; a machine with no such routine is refused and does not stamp a phantom interval. | source-verified |
+| Consequence engine | `engine/machinery-system.ts#applyCalibrationConsequences` (line 1288) | Runs on live progress; only acts for sprayer/planter/irrigation/tyre/cultivator overdue kinds (or machines with a `calibrationDays` stamp). A `weed` order is not touched: no bogus weed calibration penalty. | source-verified |
+| Tyre pressure | `tools/registry/machinery-configure.ts` (lines 572-585, 725) | `configure_machine` accepts `tyrePressureKpa` and bounds it to `MACHINE_PHYSICS_BOUNDS.minTyrePressureKpa..maxTyrePressureKpa`; persisted on the machine's configure block. | source-verified |
+| Working depth | `start_work_order` `depthCm` / `workingDepthCm` (`registry-work-orders.ts` ~1008) | Accepted for tillage and bounded 0.1–20 cm; not applicable to a weeder (no depth setting). Out-of-range values are refused before any state write. | source-verified |
+| Tine spacing | — | Not exposed for a weeder (no engine setting or catalog field). The prompt says "where exposed"; this is not exposed, and no bogus default is invented. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + exact schema.** `calibrate_equipment` (`tools/registry/machinery-logistics.ts#calibrateToolEntry`, order 69, domain `machinery`, phase `M/A/E`) hand-written closed schema requires `kind` (enum `CALIBRATION_KINDS`), optional `machineId`, `workerId`; consumer hours from `CALIBRATION_WORKER_HOURS`.
-- **Registration/availability predicate.** Spread into `machineryToolEntries` (`tools/registry/machinery.ts` line 1944), one registry entry; `availableToolsForState` phase `M/A/E`.
-- **Handler.** `calibrateToolEntry.invoke`: validates kind, resolves catalog applicability, refuses a laid-up machine or freezing day, stamps `machine.calibrationDays[kind]`, accrues worker pay through the labor seam — no separate cash line (`machinery-labor.md` cross-cutting note).
-- **Engine mutation.** `calibrationDays` stamp; `applyCalibrationConsequences` reads it each tick via `calibrationOverdue(kind, stamp, now)`.
-- **Scheduler/Night caller.** `createMachinerySystem` calls `applyCalibrationConsequences(next, clock, seed)` on **every phase** (`machinery-system.ts` line 665), before the Night-only lay-up/cold passes.
-- **Persisted state & invariants.** `machine.calibrationDays`, `machine.mowerSettings`, `field.pivotUniformityPct`, `workOrders[].effectData` (spray efficacy stamps). Invariants bound calibration stamps through the machine-state helpers.
-- **Observation/alert.** `SPRAYER_UNCALIBRATED`, `PLANTER_UNCALIBRATED`, `CULTIVATOR_DEPTH_UNCALIBRATED`, `TYRES_UNCALIBRATED` notices name `calibrate_equipment` with the applicable kind. No weeder-specific notice exists.
-- **Ledger/NAV settlement.** Sprayer waste posts `crop_protection`/`cash`; calibration itself charges worker pay only; no NAV write from calibration stamp.
-- **Exact source symbols.** `calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS`, `#calibrationOverdue`, `#cultivatorDepthFuelUpliftPct`; `machinery-system.ts#applyCalibrationConsequences`; `machinery-logistics.ts#calibrateToolEntry`, `#calibrationKindsForMachine`.
+`get_machinery_status` → `calibration` rows = `[]` for the weeder (no
+`calibrationDays` stamp). `configure_machine` → persists bounded tyre pressure
+on the tractor. `applyCalibrationConsequences` → skips implements with no
+calibration kind. No calibration state exists for a weeder, so no overdue clock
+can be invented.
 
-## Findings for this stage
+## Verdict
 
-**MW-NO-WEEDER-CALIBRATION (Medium, open)** — see [findings-and-fixes.md](findings-and-fixes.md).
+**Fully functional (source-verified)** for "no bogus weeder calibration"; the
+settings exposed (tyre pressure, tillage depth) are engine-validated.
 
-Back to [index](README.md).
+## Related findings
+
+- None specific to calibration. The observation gap F-01 is unrelated.

@@ -1,46 +1,40 @@
-# Stage 4 — Best and worst field conditions
+# 4. Best and worst field conditions
 
-**Stage verdict: Fully functional.** Evidence classes: `source-verified` (weather/soil math and live Night callers), `committed-artifact` (soil constants). No runtime probe was performed.
+## Scope anchor
+
+Best ground is trafficable row crop with aligned rows, dry soil and small weeds;
+worst is mud, frost, crusted soil, misaligned rows, a closed canopy, or a forced
+pass through a trafficability gate. `weatherWearMultiplier` applies ×2.5 mud,
+×1.6 frozen and ×1.5 forced, with cold-season `wearFactor` 4 against 0.5 in
+season; `machineGrounded`/`machineWorkRateFactor` use persisted condition;
+`isTrafficable`/`soilTrafficabilityReason`, row spacing and weed stage reach
+`buildObservation` before commit.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_field_status`, `get_forecast`, `get_machinery_status` publish trafficability and regime. |
-| Reachable | PASS | `isTrafficable`/`soilTrafficabilityReason` gate work windows and dispatch; `trafficOverride` is an explicit caller opt-in. |
-| Executed | PASS | `createMachinerySystem.run` resolves weather context and wear on every worked tick. |
-| Effective | PASS | Condition, engine hours, resale, mud-work hours and alerts all change from persisted soil/weather truth. |
-| Observable and recoverable | PASS | `FROZEN_GROUND`, `MACHINE_GROUNDED`, `soilTrafficabilityReason`, `lowReserve` notices; enabling tools. |
-| Settled and durable | PASS | Wear ledger posts on completion; invariants after tick. |
-| Repeatable and economical | NOT RE-PROBED | Static only. |
+| Gate | Source symbol / file | Current source behavior | Class |
+|---|---|---|---|
+| Weather wear multipliers | `engine/machinery.ts#weatherWearMultiplier` (line 166) | Mud (`waterFraction ≥ 0.85`) → 2.5; frozen (`freezing` flag or `temperatureC < 2`) → 1.6; `trafficOverride` multiplies the base ×1.5. `weatherWearMultiplier(undefined)` = 1. | source-verified |
+| Cold-season wear | `engine/machinery-system.ts#createMachinerySystem` (line 470); `machinery.ts#COLD_WEAR_MULTIPLIER` = 4 | `wearFactor = (freezing ? 4 : 0.5) × (1 + fuelQualityUplift) × (1 + foulingUplift)`; freezing from `isFreezingSeason(day, temperatureC)`. Row hoe has no tank, so freezing uses the calendar/temperature verdict. | source-verified |
+| Forced trafficability | `weatherWearMultiplier` + `terrainFuelUplift`; `field.trafficOverride` | Forced work adds ×1.5 wear and +0.10 fuel uplift; a non-overridden frozen field is paused (not worn) in the Night pass (`frozenPaused` set, `NOTICE-FROZEN-GROUND`). | source-verified |
+| Grounded / rate band | `machinery.ts#machineGrounded` (767), `#machineWorkRateFactor` (362), `GROUNDED_CONDITION` = 40 | `<40` → grounded and rate 0; `40-69` → `0.8 + ((c−40)/30)×0.1` (0.8–0.9); `≥70` → 1.0. Driven by persisted `condition`. | source-verified |
+| Trafficability | `engine/soil.ts#isTrafficable` / `#soilTrafficabilityReason`; `createMachinerySystem` frozen pause | Wet/frozen fields are refused or paused before wear; `field.status` read in observation (`get_field_status`) exposes the reason. | source-verified |
+| Row spacing / stage observation | `engine/observe-views.ts` lines 5564-5595 | `weedStage`, bounded `weedPressure` (0.25/0.6/0.9), `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, and `weedControl.nextEnablingTool: 'start_work_order'`/`activationTool: 'activate_work_order'` (absent when stage large). | source-verified |
+| Activation gates | `tools/registry-work-order-activation.ts` lines 898-990 | Closed canopy → `CANOPY_CLOSED`; row spacing < 0.3 → `ROW_SPACING_MISMATCH`; seedbank < 0.1 → `WEED_PRESSURE_BELOW_THRESHOLD` (`scout_field`); large weeds → `WEED_TOO_LARGE_FOR_MECHANICAL`; non-row crop → `HOE_NON_ROW_CROP`. | source-verified |
+| Crusted soil | `engine/soil.ts` crusting + `machinePhysicsForOrder` | Crusting raises draft/pass resistance; not a hoe-specific refusal. | source-verified |
+| Weather context per worked field | `machinery-system.ts#workWeatherContext` (line 370) | Derives water fraction/temperature for the specific field; the same context feeds `applyMachineWear` and `terrainFuelUplift`. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Value / source |
-|---|---|
-| Public tool / action | `get_field_status` / `get_forecast` / `get_machinery_status`; work-order `trafficOverride` argument. |
-| Registration / availability | Read tools phase `*`; dispatch work orders phase `M/A/E`. |
-| Handler / engine mutation | `applyMachineWear` (machinery.ts:265) → `withRecomputedResale` + engine-hour increment; `terrainFuelUplift` feeds `machineFuelBurnL`. |
-| Scheduler / Night caller | `createMachinerySystem.run` (machinery-system.ts:258) computes `workWeatherContext`, `freezing`, `coldRisk`, `weather`, applies wear at lines 476–530, pauses frozen-order work (`soilTrafficabilityReason(field.soil) === 'frozen'`). |
-| Persisted state / invariants | machine `condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `resaleValueCents`; `assertStateInvariants` each tick. |
-| Observation / alert | `observe-views.ts` publishes `trafficabilityReason`, `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl.nextEnablingTool` before commit. |
-| Ledger / NAV settlement | Fuel + wear posted in scheduler `post` entry; no caller-controlled multiplier reaches settlement. |
+`get_field_status` (observation) discloses trafficability, weed stage, row crop
+flag, row spacing and injury risk → `start_work_order('weed')` → activation gates
+(closed canopy, row spacing, seedbank, large weed, non-row) → scheduler advance →
+Night `createMachinerySystem` computes `weatherWearMultiplier` + cold-season
+`wearFactor` and calls `applyMachineWear` with the field weather context.
 
-## Entity-specific checks (all source-verified)
+## Verdict
 
-- **Wear formula:** `applyMachineWear` computes `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1+overloadUplift))` and persists hours + condition through `withRecomputedResale`.
-- **Weather multiplier:** `weatherWearMultiplier` (machinery.ts:179) = 2.5 for mud (`waterFraction >= 0.85`), 1.6 for frozen (`temperatureC < 2` or `freezing`), and ×1.5 further when `trafficOverride` is set (forced). `COLD_WEAR_MULTIPLIER = 4` cold-season vs warm `0.5` (per machinery-labor.md and the cold regime seam).
-- **Grounding/rate:** `machineGrounded` stops work below `GROUNDED_CONDITION = 40`; `machineWorkRateFactor` = 1 at condition ≥70, 0.8–0.9 at 40–69, 0 below 40 — both read persisted `machine.condition`.
-- **Trafficability:** `soilTrafficabilityReason` returns `frozen` / `saturated` / `trafficable` from persisted soil temperature and water; `isTrafficable` is its boolean form; both feed work windows and the Night frozen-pause path. `get_field_status` publishes the reason before an order commits.
-- **Row spacing and weed stage reach observation:** `observe-views.ts:3538–3563` publishes `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk` and `weedControl.nextEnablingTool`, so the agent sees small/medium/large weeds, aligned rows and canopy before dispatch.
-- **Worst ground is consequential:** mud/frozen/forced multipliers raise wear and fuel; a frozen field pauses the order rather than silently wearing it; forced work is an explicit, disclosed override.
+**Fully functional (source-verified)** for condition gates and weather-scaled
+wear. Row-width matching beyond the 0.3 m floor is only a partial mechanic
+(F-03).
 
-## Resolved since prior audit
-
-- No open stage-specific finding. The prior "invariants only at effect/tick boundaries" claim is resolved (`dispatcher.ts` post-call invariants; `tick.ts#runTick` summary + full hub).
-
-## Findings
-
-None stage-specific.
-
-Back to the [pack index](README.md).

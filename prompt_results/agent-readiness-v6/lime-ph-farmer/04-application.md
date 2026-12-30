@@ -1,40 +1,110 @@
-# Stage 4 — Application
+# 04 — Application
 
-Persona action: order lime through `order_input` (`M/A/E`), then `apply_lime` (`M/A/E`) with `field_id`/`fieldId`, `tonsPerAcre`/`rateTonsPerAcre`/`rate_t_ac`/`tons_per_acre`, optional `zoneId`/`zones`, `spreaderId`, and machine/operator inputs. Verify inventory reservation, queueing, `applyLimeWorkOrder` → `applyLime`, stale-season aging, and the fixed class ceiling (`soilClassYieldMultiplier` separate from `phQualityFactor`).
+Order lime with `order_input`, then create a lime work order with `apply_lime`,
+which must bind an owned lime-capable spreader and complete through the
+scheduler.
 
-Evidence basis: source-only; seed not probed; `realism_v1`; canonical opening; 365-day horizon. All claims **source-verified** unless stated.
+## Public surface traced
+
+| Item | Exact value |
+|---|---|
+| Purchase | `order_input` (`inputs`, order 51, `M/A/E`): catalog `lime` is `soil_amendment`, 3,500 c/t, next-morning delivery; `placeInputOrder` creates a `t` inventory lot |
+| Work-order tool | `apply_lime`, `field_work`, order 16.5, phase `M/A/E` |
+| Schema | `schemaWithExtraArgs('apply_lime','field_work', {...ZONE_SCOPE_PROPERTIES, fieldId, field_id, productId, product_id, product, tonsPerAcre, rateTonsPerAcre, rate_t_ac, tons_per_acre, spreaderId, spreader_id, incorporationPlanned, incorporation_planned, acres})`; required alternatives in `REQUIRED_TOOL_ARGS.apply_lime` (`field_id`/`fieldId`, and one of the four rate aliases) |
+| Registration | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `createLimeWorkOrder` in `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` |
+| Availability | phase `M/A/E`; no domain prerequisite; dispatcher blocks at Night via the non-read-only gate |
+| Handler | `createLimeWorkOrder` → `createOperationWorkOrder(state,'fertilize',{...input,acres},{kind:'lime_soil',tonsPerAcre,hopperLoads,spreaderId,incorporationPlanned})` → `maybeActivateCropWorkOrder(..., {requireRunnable:true})` |
+| Engine mutation | none at booking; state gets a work order. At completion: `applyLimeWorkOrder` (whole-field path) or `applyZoneDECommit` (zoned path) |
+| Scheduler / Night | `runScheduler` → `applyCropWorkOrderCompletion` → `applyLimeWorkOrder`; per-zone `ZONE_COMPLETE` → `applyZoneDECommit('fertilize')` → `applyLimeToZones` |
+| Persisted state | `workOrders[]` (effect `{kind:'lime_soil', tonsPerAcre, hopperLoads, spreaderId, incorporationPlanned}`), `field.soil.ph`, `field.zoneSoils`, `field.lime`, `inventory` (t lots), `ledger`, `field.zoneApplicationLogs` |
+| Invariants | `assertStateInvariants` (no lime-specific check); completion `applyLimeWorkOrder` throws if inventory is short (never reached — see below) |
+| Observation | `get_field_status` `limeStatus`, `get_soil_report` lime staleness, `get_soil_report` test; observation `limeAdvice`; work-order status/queue |
+| Ledger | whole-field completion: debit `fertilizer`, credit `inventory` (`valueTaken`); scheduler posts fuel/wear per tick |
+| Evidence | `source-verified` |
+
+## Gates enforced at booking
+
+1. field exists (`UNKNOWN_FIELD`), product is soil amendment priced per `t`
+   (`VALIDATION_ERROR`), rate in `(0, 10]` t/ac (`VALIDATION_ERROR`).
+2. zone request resolves from persisted geometry (`UNKNOWN_ZONE`, `CAPACITY_EXCEEDED`).
+3. inventory check: `requestedTons + reservedTons <= availableTons`, where
+   `reservedTons = reservedInventoryQuantity(...)` sums `order.acres ×
+   effectData.tonsPerAcre` over every non-terminal (`complete`/`cancelled`/`failed`
+   excluded) work order. Failure → `INSUFFICIENT_INVENTORY`.
+4. spreader gate: an owned machine matching `spreaderId`
+   (`machineId`/`equipmentId`) exists, its catalog row is `kind === 'spreader'`
+   with capability `fertilize`, and `configure.installedOptions` includes
+   `lime_spreader_kit`; otherwise `LIME_SPREADER_REQUIRED`
+   (`enablingTool: buy_machine | configure_machine`).
+5. pH ceiling: `field.soil.ph >= LIME_PH_CEILING` (7) →
+   `LIME_AGRONOMIC_WINDOW_CLOSED`.
+6. `incorporationPlanned` defaults to `false` (surface pass = 30% credit);
+   `expectedPhDelta` and warnings are returned before inventory is spent.
+7. `maybeActivateCropWorkOrder(..., {requireRunnable:true})`: with no
+   machine/operator it calls `bindRunnableCropWorkOrder`, which tries free
+   machines (any machine for lime; the capability verdict requires the kitted
+   spreader) and queues the order (`QUEUED`) if the fleet is busy.
+
+## The live defect: zoned completion never settles
+
+The scheduler treats `fertilize` as a zone D/E operation
+(`isZoneDEOp('fertilize') === true`). On any field with zones (every opening
+field has two strip zones from `attachRealismZonesToField`):
+
+- A whole-field lime order (`zones` undefined) is fanned out by
+  `applyZoneDECommit` across all zones, and the whole-field
+  `applyCropWorkOrderCompletion` branch is skipped by `!(deGated && deZoned)`.
+- A zone-scoped lime order (`zoneId`/`zones[]`) completes per zone through
+  `applyZoneDECommit`; the whole-field branch is likewise skipped.
+- In `crop-zone-commit.ts` the `lime_soil` arm calls `applyLimeToZones` and
+  `writeZonePlots`, then returns. It **never** calls `applyLimeWorkOrder`.
+- `applyLimeWorkOrder` is the only place that consumes `lime` inventory
+  (`lot.productId === 'lime'`), posts the `fertilizer`/`inventory` ledger entry,
+  and writes `field.lime` (`status: incorporated | applied_pending_incorporation`,
+  `appliedYearIndex`, `appliedDay`, `spreaderId`).
+
+Consequences (all `source-verified`):
+
+1. Lime tons are never debited on any zoned field. A single purchase supports
+   repeated lime orders once the earlier work orders reach `complete`
+   (reservation drops while inventory does not).
+2. No fertilizer expense is posted for lime (only fuel/wear via `postWorkOrderCosts`).
+3. `field.lime` is never stamped, so `limeStatus` stays `none`, `lime` staleness
+   never starts, and the `lime` lifecycle (pending incorporation → incorporated)
+   is dead on the default path.
+4. The pH *does* change on the zone soil (`zoneSoils[zone.id].ph`), so the
+   agronomic effect and the cash effect diverge.
+
+## Other application findings
+
+- `F-LP-03` (Medium): `apply_lime` has no completed-soil-test precondition.
+- `F-LP-10` (Low): for a zone-scoped order `expectedPhDelta` is computed with
+  `rateValue`, not `rateValue × order.acres / field.acres`; the preview
+  overstates the field pH change (zone commit scales by the zone's share).
+- Waste: `LIME_HOPPER_CAPACITY_KG = 400` reports `hopperLoads`; it does not
+  block an over-capacity single load (per docs, intentional).
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | one entry; schema admits all four rate aliases, zone and spreader inputs |
+| Reachable | Pass | purchasable lime + spreader (+ kit) yields a binding or queued order |
+| Executed | Partial | booking, activation, queueing and pH mutation run; settlement (`applyLimeWorkOrder`) is skipped on zoned fields |
+| Effective | Partial | zone pH changes and feeds quality, but cash/inventory/`field.lime` do not |
+| Observable / recoverable | Partial | hopper loads, `expectedPhDelta`, `LIME_SPREADER_REQUIRED`, `SOIL_TEST_PENDING`; no reflection of actual consumption |
+| Settled / durable | **Fail** | `F-LP-01` — inventory/expense/`field.lime` never posted on the default zoned path |
+| Repeatable / economical | Partial | repeatable but exploitable: free repeated lime |
 
 ## Evidence matrix
 
-| Item | Source symbol | Schema / registration | Predicate | Class | Gate |
-| --- | --- | --- | --- | --- | --- |
-| `order_input` (lime) | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` order 51, domain `inputs`, phase `M/A/E`; `inputActionSchema` + catalog product lookup | product `lime` exists in `catalog/data/products/soil_amendment.json` at 3,500¢/t, supplier `coop_standard`; `placeInputOrder` posts cash, returns `dueDay`/`etaTick` | unknown product → `UNKNOWN_ID`; COD gate; next-morning delivery | source-verified | pass |
-| `apply_lime` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` order 16.5, domain `field_work`, action `lime`, phase `M/A/E` | `schemaWithExtraArgs('apply_lime','field_work',{...ZONE_SCOPE_PROPERTIES, fieldId/field_id, productId/product_id/product, four rate aliases, spreaderId/spreader_id, incorporationPlanned/incorporation_planned, acres})`; required alternatives in `registry.ts#REQUIRED_TOOL_ARGS.apply_lime` | product must be `soil_amendment` priced per `t`; rate ∈ (0,10]; acres ≤ field acres | source-verified | pass |
-| Lime work order | `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` | spreader must be owned, catalog `kind: 'spreader'`, capability `fertilize`, `lime_spreader_kit` installed; `field.soil.ph < LIME_PH_CEILING (7)`; inventory `requestedTons + reservedTons ≤ availableTons` | `LIME_SPREADER_REQUIRED` / `LIME_AGRONOMIC_WINDOW_CLOSED` / `INSUFFICIENT_INVENTORY` | source-verified | pass |
-| Inventory reservation | `src/farmbench/tools/registry-work-orders.ts#reservedInventoryQuantity` | sums `order.acres * effect.tonsPerAcre` over open `lime_soil` orders (excludes complete/cancelled/failed) | prevents two open orders from committing the same tons (prior LP-04 resolved) | source-verified | pass |
-| Binding / queue | `registry-work-orders.ts#maybeActivateCropWorkOrder` (`requireRunnable: true`) → `registry-work-order-zones.ts#bindRunnableCropWorkOrder` | auto-binds free capable machine + operator or queues `phase_capacity`; `machine-capability.ts#machineCapabilityVerdict` re-checks the *bound* machine is the kitted spreader | `QUEUED` + `activate_work_order`, not a charged proposal | source-verified | pass |
-| Scheduler / completion | `engine/scheduler/index.ts#runScheduler` → `engine/crop-completion.ts#applyCropWorkOrderCompletion` (1763) → `engine/crop-operations.ts#applyLimeWorkOrder` (684) | consumes `tonsPerAcre * order.acres` from `lime` lots; posts `fertilizer`/`inventory` ledger pair; mutates `field.soil.ph` via `applyLime` | throws if inventory short at completion (reservation should prevent this) | source-verified | pass |
-| pH response | `engine/soil.ts#applyLime` | `shift = min(1, tonsPerAcre/2)`; `ph = min(8.5, ph + (6.8 - ph)*shift)`; surface pass books 30% of rate | full credit at ≥2 t/ac incorporated; surface ~30% | source-verified | pass |
-| Spreader capability gate | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (lime branch 719–753) | bound machine must be the `effectData.spreaderId` spreader with the kit; else `IMPLEMENT_INCOMPATIBLE` | protects against a bare tractor executing lime | source-verified | pass |
-| Class ceiling | `engine/soil-grading.ts#soilClassYieldMultiplier`, `SOIL_CLASS_YIELD_MULT` | applied at yield potential (`crop-completion.ts#applyPlantCompletion` / `crop-zones.ts`), **not** in `phQualityFactor`; `soilGradingQualityFactor` is called with `soilClass: undefined` at harvest (`crop-completion-harvest.ts#918`) because the class is already folded upstream | lime lifts pH sufficiency but cannot lift a class B/C ceiling | source-verified | pass |
-| Staleness | `soil-grading.ts#limeStaleStatus`, `#limeStalenessYieldFactor` | default `LIME_STALE_DAYS_WITHIN_HORIZON = 274` (within 365); three-season `LIME_STALE_SEASONS = 3` only when `staleAfterDays` passed (never) | stale field keeps 3% drag in `soilGradingQualityFactor` | source-verified | LP-05 |
-| Invariants | `engine/state/invariants.ts#assertStateInvariants` (962–1033) | `fertilize` op ↔ `lime_soil`/`fertilize_soil` effect; `tonsPerAcre` finite > 0; `hopperLoads` safe integer ≥ 1; field id/area coupling in `applyLimeWorkOrder` | pass | source-verified | pass |
-
-## Complete trace (stage 4)
-
-- **Exposed.** `apply_lime` is one `field_work` entry at order 16.5 in `field-work.ts`; its declared schema admits `field_id`/`fieldId`, all four rate aliases, `spreaderId`/`spreader_id`, `product*`, `incorporationPlanned`/`incorporation_planned`, zone-scope keys and `acres`; `registry.ts#REQUIRED_TOOL_ARGS.apply_lime` declares `field` and `rate` alternatives. `order_input` is one `inputs` entry at 51.
-- **Reachable.** The agent must first buy a `lime_capable_spreader` (2,400,000¢, 7-day lead, catalog `equipment.json`), configure `lime_spreader_kit` (60,000¢ via `configure_machine`/`buy_machine`), `order_input` lime (3,500¢/t, next-morning delivery) and own enough cash. There is no completed-soil-test prerequisite (LP-03) and no hidden state. The pH ceiling `7` is above the opening 6.5, so the order is not blocked by the ceiling — but the handler emits "already in sufficiency band; extra lime is unlikely to pay".
-- **Executed.** `createLimeWorkOrder` validates product/rate/acres, checks reserved inventory, verifies the kitted spreader, rejects pH ≥ 7, builds `fertilize` work order with `effectData.kind = 'lime_soil'`, then `maybeActivateCropWorkOrder(requireRunnable: true)` → `bindRunnableCropWorkOrder` activates or queues with `activate_work_order` recovery. The dispatcher commits the replacement state after validation/idempotency. Scheduler tick calls `applyCropWorkOrderCompletion` → `applyLimeWorkOrder`.
-- **Effective.** `applyLimeWorkOrder` debits the lime inventory lots, posts balanced `fertilizer`/`inventory` ledger lines, sets `field.soil.ph = applyLime(soil, appliedRate * (surface ? 0.3 : 1))` where `appliedRate = effect.tonsPerAcre * (order.acres/field.acres)`, and stamps `field.lime = { status: 'incorporated' | 'applied_pending_incorporation', appliedYearIndex, appliedDay, spreaderId }`. pH change is persisted on the field and consumed by production (stage 5). A later till pass upgrades `applied_pending_incorporation` to `incorporated` but adds only `(6.8 - ph) * 0.2` — see LP-07.
-- **Observable / recoverable.** `apply_lime` returns `tonsPerAcre`, `fieldAcres`, `hopperLoads`, `workingWidthM`, `limeHopperCapacityKg = 400`, `incorporationPlanned`, `expectedPhDelta` and warnings. Failures are specific and non-destructive: `INSUFFICIENT_INVENTORY` (enabling `order_input`), `LIME_SPREADER_REQUIRED` (`buy_machine`/`configure_machine`), `LIME_AGRONOMIC_WINDOW_CLOSED`, `IMPLEMENT_INCOMPATIBLE`/`QUEUED` (`activate_work_order`). Hopper loads are reported as a refill count, not a whole-order limit.
-- **Settled / durable.** Lime tons are paid at order time (cash → inventory on delivery) and the book value moves `inventory → fertilizer` once at completion keyed by the order id; a replayed completion settles the same effect data rather than minting a second debit. `finance.cashCents` is reconciled to the ledger by `postLedgerEntry` consumers; `assertStateInvariants` checks effect/operation coupling and lime data bounds. `field.lime` persists across ticks and the year boundary using absolute year/day ordinals.
-- **Repeatable / economical.** A second order is possible: pH after full correction is ~6.8 < 7, so the ceiling does not block it; only the "already in band" warning fires. Two open orders cannot double-commit tons (`reservedInventoryQuantity`). No money is minted. Economically the second pass is pure waste at the opening (LP-06).
-
-## Findings touching this stage
-
-- LP-03 (Medium): no completed-soil-test precondition — the tester persona's discipline cannot be enforced by the engine.
-- LP-05 (Low): `staleAfterDays` is never passed by any caller, so the three-season staleness branch and `PAYBACK_BEYOND_HORIZON` disclosure are unreachable; only the 274-day window is live.
-- LP-07 (Medium): surface lime + tillage lands ~0.3 + 0.2 of the gap (not full 1.0) yet the field stamp flips to `incorporated`, overstating the correction in `get_soil_report`/`get_nutrient_status`.
-- **Resolved since prior audit (LP-04):** lime inventory *is* reserved in current source via `reservedInventoryQuantity` (sum of `order.acres × tonsPerAcre` over open orders) checked in `createLimeWorkOrder`; the prior "never reserved, two orders commit the same tons" claim is stale.
-
-**Stage verdict: Partially functional.**
+| Claim | Class | Source |
+|---|---|---|
+| Rate, zone, inventory and spreader gates | source-verified | `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` |
+| Spreader filter (kind `spreader`, capability `fertilize`, `lime_spreader_kit`) | source-verified | `catalog/data/equipment.json` (`lime_capable_spreader`), `src/farmbench/engine/scheduler/machine-capability.ts` (`lime_soil` verdict) |
+| Reservation sums non-terminal work orders | source-verified | `src/farmbench/tools/registry-work-orders.ts#reservedInventoryQuantity` |
+| `apply_lime` creates `operation: 'fertilize'` with `lime_soil` effect | source-verified | `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
+| Zoned completion skips `applyLimeWorkOrder` | source-verified | `src/farmbench/engine/scheduler/index.ts` (`deGated && deZoned`, `applyZoneDECommit` call sites), `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (`lime_soil` arm) |
+| `applyLimeWorkOrder` is the only lime inventory/ledger/lifecycle writer | source-verified | `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder` (line 687) |
+| Opening fields always carry zones | source-verified | `src/farmbench/engine/scenario.ts#buildStartingState` → `attachRealismZonesToField` |
+| `field.lime` is never written on the zoned path | source-verified | `rg` for `lime: {` writers: `crop-operations.ts` and `scheduler/zone-commit.ts` (till) only |

@@ -1,45 +1,50 @@
-# Storm-outage automation — agent-readiness audit (re-audit)
+# Prompt: The storm-outage automation farmer
 
-Lens: storm-driven grid outages; keeping critical systems running while standing automation
-rules stop safely. Persona: an AI agent running one fixed-seed 365-day season through the
-public tool surface (no live model provider).
+Audit report for `prompts/environmental-prompts/44-storm-outage-automation-farmer.md`.
+Re-derived on 2026-12-28 from the current `src/` and non-test `lat.md/` tree, plus fixed-seed (`seed 1`)
+dispatcher probes over the public tool surface.
 
-This is a static re-audit after remediation: it reads the design docs, `README.md`, `src/`
-and the previous report, and runs no tests, check chain or season. **No runtime probe was
-run.**
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The outage → fuel → automation-skip → restore loop is real
-state with real ledger and side-effects, but the continuity economics are exploitable
-(repeatable generator registration), the power-outage incident playbook cannot mitigate
-power loss, and the profit lens still prices a stamped proxy instead of the mechanic.
-Evidence-grade: not yet.
+**Ready — the storm-outage loop is live end-to-end and every finding in this audit is implemented and verified.**
 
-## Stage documents
+- The core loop is real and verified: `report_grid_outage` cuts grid power, `get_power_status` publishes the outage, `powerAvailable` returns false, `runNightAutomations` skips standing rules with a `power_unavailable` execution and a notice, a `generator_auto_transfer` restores backup power and burns fuel nightly through `advancePowerNight`, and recovery clears `gridUp` and resumes automation.
+- Findings closed since the audit:
+  1. (F-01) The power-continuity NAV bucket is forwarded by `createRun`, tracks crop-year served share via `powerContinuitySummary`, leaves a terminal mark after an unhandled outage, and is published by `get_power_status` and `get_observation`.
+  2. (F-02) `report_grid_outage extend` requires an active storm event or open `power_outage` incident, annual reported days are capped (`MAX_OUTAGE_DAYS_PER_YEAR`), and event-driven causes are derived while caller simulation is flagged `simulated`.
+  3. (F-03) The `power_outage` playbook mutates the power seam (`start_generator` enables auto-transfer; `check_cold_chain` protects the vaccine fridge) and refuses to charge when no generator/fuel source exists.
+  4. (F-04) `createRun({ disasterCampaign })` arms without `CAMPAIGN_ALREADY_ARMED`.
+  5. (F-05) Mid-outage generator installs and meter credits preserve the outage receipt counters.
+- Lower-severity items (F-06 stale test expectation, F-07 pivot prerequisite documented, F-08 notice enabling tool, F-09 tool catalog, F-10 published burn policy) are also implemented.
 
-| # | Stage | Document | Headline |
+## Stage scorecard
+
+| # | Stage | Status | Evidence |
 |---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status exposes grid/fuel/switch/alerts; pause and reserve readouts live only in the observation, and the reserve formula contradicts the burn. |
-| 2 | Outage report | [02-outage-report.md](02-outage-report.md) | Outages are modelled and shared with storms, but `extend`/`cause` are advertised yet rejected by the schema; no per-year cap. |
-| 3 | Fuel burn | [03-fuel-burn.md](03-fuel-burn.md) | Fuel burns nightly and posts cash, but load is ignored, the litre is charged twice, and registration stacks cheap capacity. |
-| 4 | Automation skip | [04-automation-skip.md](04-automation-skip.md) | Rules record `power_unavailable` and skip; notice flooding evicts the prompt window and shedding is all-or-nothing. |
-| 5 | Compound disaster | [05-compound-disaster.md](05-compound-disaster.md) | Campaign outage steps now cut the grid, but declared severity/duration are ignored and the playbook actions are not power actions. |
-| 6 | Recovery | [06-recovery.md](06-recovery.md) | The grid restores at zero remaining nights; there is no restore notice, cost attribution, or correct cross-year deadline. |
-| 7 | Profit | [07-profit.md](07-profit.md) | No storm-continuity counterfactual; the sole storm lens stamps `availabilityFactor` and the NAV bucket switch has no public surface. |
+| 1 | Orientation | Working — seam fields, `assumedUp`, continuity summary | `runtime-probed` |
+| 2 | Outage report | Working — bounded per call and per year, event-backed extend | `runtime-probed` |
+| 3 | Fuel burn | Working — receipt counters preserved, burn policy published | `runtime-probed` |
+| 4 | Automation skip | Working — notice names enabling tool | `runtime-probed` |
+| 5 | Compound disaster | Working — campaign arming, real playbook effect, outage join | `runtime-probed` |
+| 6 | Recovery | Working — receipt and counters complete | `runtime-probed` |
+| 7 | Profit | Working — opt-in bucket forwarded, year-cumulative, published | `runtime-probed` |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and exact
-fixes.
+## Report contents
 
-## Finding counts
+- [verification.md](verification.md) — anchors, lat.md references, probe transcripts, test status
+- [01-orientation.md](01-orientation.md)
+- [02-outage-report.md](02-outage-report.md)
+- [03-fuel-burn.md](03-fuel-burn.md)
+- [04-automation-skip.md](04-automation-skip.md)
+- [05-compound-disaster.md](05-compound-disaster.md)
+- [06-recovery.md](06-recovery.md)
+- [07-profit.md](07-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-- Previous report: 5 findings — 0 fully resolved, 1 partially resolved (F1), 4 still present
-  (F2–F5).
-- Prompt remediation claim F-01 (campaign power-outage step cuts the grid): confirmed
-  resolved.
-- New findings: 16 (2 High, 9 Medium, 5 Low).
-- Open now: 21 (3 High, 13 Medium, 5 Low). No Critical.
+## Method
 
-## Evidence labels
-
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (**none** in this re-audit); **historical** =
-CHANGELOG/lat.md past change.
+- Evidence classes used: `source-verified` (read the current file/symbol and its wiring) and
+  `runtime-probed` (fixed-seed dispatcher execution: `createRun({ seed: '1' })` → `createSession` →
+  `invokeTool`, then `advance_one_day`); one `test-observed` failure in the existing power test suite.
+- Probes were run through the public tool surface only; no live model provider was invoked.
+- `prior/` and `probes/` were not created or modified (they do not exist in this folder).

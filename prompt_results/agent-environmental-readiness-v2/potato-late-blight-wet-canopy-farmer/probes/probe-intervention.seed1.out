@@ -1,0 +1,95 @@
+{
+  "seed": "1",
+  "helperSurface": {
+    "pressureInputKeys": [
+      "tMinC",
+      "tMaxC",
+      "precipMm",
+      "stage",
+      "priorPotatoSeasons"
+    ],
+    "pressureAtPeak": 0.75,
+    "qualityAtPeakPressure": 0.55,
+    "pressureHasNoSprayInput": true,
+    "pressureHasNoVarietyInput": true
+  },
+  "timedWindow": {
+    "inWindow": {
+      "valueFactor": 0.9199999999999999,
+      "grade": "US No. 2"
+    },
+    "missedWindow": {
+      "valueFactor": 0.6,
+      "grade": "sample"
+    },
+    "protectantWindow": {
+      "sprayedProtectant": true,
+      "sprayDayOrdinal": 200,
+      "pressureWindowStartDay": 190,
+      "pressureWindowEndDay": 214
+    },
+    "lateWindow": {
+      "sprayedProtectant": false,
+      "sprayDayOrdinal": null,
+      "pressureWindowStartDay": 190,
+      "pressureWindowEndDay": 214
+    }
+  },
+  "sprayHeadToHead": [
+    {
+      "spray": "none",
+      "persistedBlightPressure": 0.8875000000000003,
+      "standLeafWetnessHours": 24,
+      "standInfectionPressure": 0.8666666666666667
+    },
+    {
+      "spray": "in-window",
+      "persistedBlightPressure": 0.8875000000000003,
+      "standLeafWetnessHours": 24,
+      "standInfectionPressure": 0.26
+    },
+    {
+      "spray": "late",
+      "persistedBlightPressure": 0.8875000000000003,
+      "standLeafWetnessHours": 24,
+      "standInfectionPressure": 0.8666666666666667
+    }
+  ],
+  "zonedHarvestSettlement": {
+    "zoneId": "Z-01",
+    "acres": 20,
+    "withSpray": {
+      "sprayedProtectant": false,
+      "diseasePressure": 0,
+      "valueFactor": 0.7785972000000001,
+      "gradeCeiling": "US No. 1"
+    },
+    "withoutSpray": {
+      "sprayedProtectant": false,
+      "diseasePressure": 0,
+      "valueFactor": 0.7785972000000001,
+      "gradeCeiling": "US No. 1"
+    },
+    "sprayChangesZonedValueFactor": false,
+    "wholeFieldTimingAdjustmentAtSamePressure": {
+      "valueFactor": 0.9199999999999999,
+      "grade": "US No. 2"
+    }
+  },
+  "cureChain": {
+    "cure": {
+      "grade": "sample",
+      "curingDays": 14,
+      "storability": 0.63,
+      "storageLossPctPer30Days": 11.1
+    },
+    "overlayWithoutBlight": {
+      "valueFactor": 0.9582465,
+      "grade": "US No. 1"
+    },
+    "overlayWithBlight": {
+      "valueFactor": 0.9057465,
+      "grade": "sample"
+    }
+  }
+}

@@ -154,20 +154,20 @@ describe('final assets: catalog-derived well parity', () => {
 });
 
 describe('final assets: live water helper consumers', () => {
-  test('frostGuardActiveOn is the canonical previous-night predicate', () => {
+  test('frostGuardActiveOn is the canonical same-night predicate', () => {
     const state = base();
     const now = cropDayOrdinal(state.clock.yearIndex, state.clock.day);
     expect(
-      frostGuardActiveOn(now - 1, state.clock.yearIndex, state.clock.day),
+      frostGuardActiveOn(now, state.clock.yearIndex, state.clock.day),
     ).toBe(true);
     expect(
-      frostGuardActiveOn(now - 2, state.clock.yearIndex, state.clock.day),
+      frostGuardActiveOn(now - 1, state.clock.yearIndex, state.clock.day),
     ).toBe(false);
   });
 
-  test('night resolution does not overwrite a live previous-night guard', () => {
+  test('night resolution does not overwrite a live same-night guard', () => {
     const state = base();
-    const ordinal = cropDayOrdinal(state.clock.yearIndex, state.clock.day) - 1;
+    const ordinal = cropDayOrdinal(state.clock.yearIndex, state.clock.day);
     const clock = state.clock;
     const guarded: FarmState = {
       ...state,

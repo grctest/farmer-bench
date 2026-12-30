@@ -1,70 +1,36 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** under `--seed 1`, does the agent see the declared layer and quality-channel
-inventory before it acts, with enough fidelity to notice a missing or frozen layer?
+## Question
 
-## Contract (docs)
+Under `--seed 1`, does the agent see the declared layer and quality-channel inventory before it acts?
 
-- `lat.md/spatial-realism.md#Grid truth` (line 21): `LAYER_NAMES` plus `QUALITY_CHANNELS`
-  "name the tracked fields"; line 23 enumerates 18 SoA layers and six running-day
-  accumulators closed to `q_day` at Night only.
-- `lat.md/tool-plumbing.md#Grid observability tool` (lines 95–107): `get_grid_status` is the
-  single grid entry (order 1.7), read-only, phase `'*'`, geometry-only rows with a 25-row
-  cap "so an agent cannot reconstruct the full raster through paging".
-- `lat.md/tools.md#Agent tools` (line 7): tools are the sole mutation path; `TOOL_REGISTRY`
-  is the immutable superset and `providerVisibleTools()` hides only placeholders.
+## What the docs promise
 
-## What works (source-verified)
+- `lat.md/spatial-realism.md#Grid truth` declares 18 SoA float layers plus six quality channels and says `LAYER_NAMES` / `QUALITY_CHANNELS` name the tracked fields.
+- `lat.md/spatial-internals.md#Grid IO` says `GridSnapshot` holds every raster from `LAYER_NAMES` plus the six `runningDayQ` accumulators.
 
-- The inventory constants are published in source: `src/farmbench/engine/spatial/layers.ts`
-  `LAYER_NAMES` (18 names, lines 35–54), `QUALITY_CHANNELS` (6, 22–29), `QUALITY_LAYER`
-  (60–67), `LAYER_UNITS` (70–89) and `DEFAULT_ADVANCED_LAYERS` (10, 98–109). These give a
-  complete, unit-tagged name list and mark which layers the default tick advances.
-- `get_grid_status` is really reachable by an agent: `src/farmbench/tools/registry/grid.ts`
-  `gridToolEntries` (134–257) is spread into `TOOL_REGISTRY` at
-  `src/farmbench/tools/registry.ts:135`; it has no `placeholder: true`, so
-  `providerVisibleTools()` (registry.ts:963, 968) exposes it. Dispatcher builds a tool
-  context carrying `gridWorld`, `seed`, `rollupCache`, `db` and `runId` at
-  `src/farmbench/runner/dispatcher.ts#invokeToolCore:1537–1554`, so `liveGridSummary` is
-  non-null in a normal session.
+## What actually happens (runtime-probed)
 
-## What is broken or missing for an AI agent
+Command: `bun run farmbench smoke --seed 1` and a `--seed 1` dispatcher probe (`/tmp/layer-inventory-probe.ts`, `/tmp/layer-persist-probe.ts`).
 
-- **H1.** The reachable tool does not return the inventory's values. `liveGridSummary`
-  (`grid.ts:49–132`) returns geometry, `checksum`, `liveChecksum`, one whole-field moisture
-  mean, per-zone moisture means, `lastNightClosed`, LOD stats, `fieldQDay`/`qDayByZone`
-  and cache/strip metadata. It returns **no per-layer mean for the other 17 layers** and
-  **no per-channel value for the six quality channels**, even though
-  `closeNightChunks` already computes `lastDayClose.channels` means
-  (`grid-tick.ts:1493–1496`) and stores them on the entry. `snapshotLayers`
-  (`grid.ts:231–240`, backed by `persistence/grid-snapshots.ts#gridSnapshotStatus:133–158`)
-  reports only a layer name, a delta checksum and dirty chunk ids — not values.
-  **Live-caller chain:** `TOOL_REGISTRY` → `gridToolEntries[0].invoke` (`grid.ts:145`) →
-  `liveGridSummary` (`grid.ts:217`) → `gridEntryFor` / `cachedZoneMean`; destination
-  `paginate` (`grid.ts:243`).
-- **M1.** The tool description (`grid.ts:143–144`) promises "cells page at 25", but the
-  handler pages **fields**: `rows = fields.map(...)` (`grid.ts:187–242`) then
-  `paginate(rows, cursor, limit)` (`grid.ts:243`). An agent paging for cells never sees a
-  cell record, and there is no layer/channel paged block at all.
-- Orientation therefore satisfies "see the names" only indirectly (the agent can see
-  names in `snapshotLayers` when a store is attached); it fails "see the values" and
-  fails the prompt's requirement that a missing layer be observable in a seeded run.
+- `bun run farmbench smoke --seed 1` does **not** seed a field or run farm mechanics. It returns `kind: "m0_noop_clock_smoke"`, `phasesAdvanced: 4`, `finalClock.ticks: 4`, and states in its own output: `"This smoke test does not run farm mechanics and is not a scored benchmark run."` Source: `src/farmbench/cli/commands/smoke.ts`.
+- `createRun({ seed: "1" })` creates 1 field (`F-001`) that carries both `gridRef` and zones (`Z-01`, `Z-02`). `get_grid_status` is callable immediately, but `liveGrid` is `null` before the first grid tick (allocation happens lazily in `ensureFieldGrid` during `applyGridTickToState`).
+- After 4 `end_phase` calls (one full day), `get_grid_status` returns a `liveGrid` object whose keys are only: `cellM`, `checksum`, `liveChecksum`, `moistureMm`, `zoneMoistureMm`, `lastNightClosed`, `lod`, `cache`, `strips`. There are no per-layer means and no per-channel means in the agent-facing payload.
+- The full inventory exists only in the dashboard-side `spatialView` (`src/_elysia/app/src/sessions/observation.ts:7938`, using `LAYER_NAMES`, `QUALITY_CHANNELS`, `LAYER_UNITS`, `DEFAULT_ADVANCED_LAYERS`, `layerExtent`), which is not exposed through any agent tool.
+
+## What works
+
+- Geometry is visible before acting (`cellM: 1`, `widthCells: 200`, `heightCells: 809`, `chunkCells: 64`).
+- Once allocated, the checksum and live checksum are visible, so an agent can detect that grid state exists.
+
+## What is broken or missing for an agent
+
+1. **No declared layer inventory in the agent tool surface.** An agent cannot see the 18 layer names, units, or which are advanced vs seed-only from `get_grid_status`. The inventory exists in `src/farmbench/engine/spatial/layers.ts#LAYER_NAMES` and in the dashboard `spatialView`, but not in `src/farmbench/tools/registry/grid.ts`.
+2. **`liveGrid` is null before the first tick.** The agent's first orientation call shows geometry only, with no signal that the inventory will appear after an agronomy tick.
+3. **The prompt's suggested smoke command is a no-op.** `bun run farmbench smoke --seed 1` never seeds a field, so it cannot be used as evidence of layer inventory.
 
 ## How to fix
 
-1. Extend `liveGridSummary` with a bounded, paged `layers` block: for each `LAYER_NAMES`
-   entry emit `{ name, unit: LAYER_UNITS[name], fieldMean: fieldMean(entry.field, name),
-   zoneMeans: cachedZoneMean(...), advancing: DEFAULT_ADVANCED_LAYERS.includes(name) }`.
-   Reuse `zoneStripsForField` already computed at `grid.ts:68`. Cap at 25 names per page
-   and expose a `layerCursor`/`layerLimit` pair; never emit raw rasters.
-2. Add a `channels` block from `entry.lastDayClose.channels` (six means) plus a label that
-   running-day accumulators are the settlement path while the `q*` rasters are the
-   opt-in mirror.
-3. Correct the description to "fields and layer rows page at 25" (M1), or implement an
-   explicit `detail:'cells'` mode with a bounded `cellIndex` cursor returning the 18
-   scalar values for one cell.
-
-## Evidence
-
-All items source-verified; no runtime probe (operator constraint). Full chains and fixes
-in [findings-and-fixes.md](findings-and-fixes.md#h1-high-layer-and-channel-values-are-not-agent-observable).
+- In `src/farmbench/tools/registry/grid.ts#liveGridSummary`, add a bounded `layers` object (one row per `LAYER_NAMES` with mean, extent, unit, and `advanced` flag from `DEFAULT_ADVANCED_LAYERS`) and a `qualityChannels` object (one row per `QUALITY_CHANNELS` with layer name and weight from `DEFAULT_SENSITIVITIES`). Reuse `fieldMean`/`layerExtent` from `src/farmbench/engine/spatial/layers.ts`; paginate or cap the payload.
+- Add an explicit `inventoryPending: true` / `allocated: false` flag when `gridEntryFor(...)` returns `undefined`.
+- Add a `farmbench smoke --grid --seed 1` path (or make `smoke` allocate and assert all 18 layers) so the documented smoke probe actually exercises the grid inventory.

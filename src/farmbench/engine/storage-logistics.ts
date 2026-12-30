@@ -2,6 +2,7 @@
 import { absoluteRunDay } from '../core/calendar.ts';
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import { PROVISIONAL_GRAIN_TEMPERATURE_C } from './food-safety.ts';
 import { resolveAerationHumidity } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
@@ -112,9 +113,7 @@ type LotWithAeration = InventoryLotState & {
 };
 
 /** Drops every aeration-equilibrium stamp from a lot. */
-function withoutAerationEquilibrium(
-  lot: InventoryLotState,
-): InventoryLotState {
+function withoutAerationEquilibrium(lot: InventoryLotState): InventoryLotState {
   const {
     aerationEquilibriumTargetPct: _target,
     aerationEquilibriumStamp: _stamp,
@@ -507,8 +506,36 @@ export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
 export const BIN_PREP_MULTIPLIER_UNPREPPED = 1.0;
 /** Provisional ritual price: sweep + bait + aeration check. */
 export const BIN_PREP_COST_CENTS = 2_500;
-/** Shared bin prep owner hours constant used across storage logistics calculations. */
+/** Owner hours consumed by one paid bin-prep ritual. */
 export const BIN_PREP_OWNER_HOURS = 2;
+
+/** Published cost to cover one outdoor grain pile with a tarp. */
+export const STAGE_COVER_COST_CENTS = 1_500;
+/** Owner hours consumed to cover or uncover one outdoor grain pile. */
+export const STAGE_COVER_OWNER_HOURS = 1;
+/** Published cost to bait/control vermin around one outdoor grain pile. */
+export const STAGE_VERMIN_CONTROL_COST_CENTS = 900;
+/** Owner hours consumed by one pile vermin-control pass. */
+export const STAGE_VERMIN_CONTROL_OWNER_HOURS = 0.5;
+/** Per-bushel handling cost when moving harvested grain into a bin. */
+export const GRAIN_STORE_HANDLING_CENTS_PER_BU = 1;
+/** Minimum handling charge for one grain binning operation. */
+export const GRAIN_STORE_MIN_COST_CENTS = 500;
+/** Owner hours consumed to move one grain lot into a bin. */
+export const GRAIN_STORE_OWNER_HOURS = 0.5;
+/** Wet-holding hours credited per dry phase for grain staged in the open air. */
+export const OPEN_AIR_WET_HOLDING_DRYDOWN_HOURS_PER_PHASE = 1;
+
+/** Prices one grain binning operation from the lot's bushel quantity. */
+export function grainStorageHandlingCostCents(bushels: number): number {
+  if (!Number.isFinite(bushels) || bushels <= 0) {
+    return GRAIN_STORE_MIN_COST_CENTS;
+  }
+  return Math.max(
+    GRAIN_STORE_MIN_COST_CENTS,
+    Math.round(bushels * GRAIN_STORE_HANDLING_CENTS_PER_BU),
+  );
+}
 /** A bin holding more than ~2% of capacity (min 1 bu) is not empty-ish. */
 export const BIN_PREP_EMPTY_FRACTION = 0.02;
 
@@ -959,6 +986,10 @@ export function storedQuantityByUnit(
 export function advanceWetHoldingClocks(
   inventory: readonly InventoryLotState[],
   elapsedHours: number,
+  options: {
+    readonly stagedOutdoor?: (lot: InventoryLotState) => boolean;
+    readonly precipMm?: number;
+  } = {},
 ): {
   readonly inventory: readonly InventoryLotState[];
   readonly limitsReached: readonly {
@@ -974,6 +1005,9 @@ export function advanceWetHoldingClocks(
 
   const limitsReached: { lotId: string; limitHours: number }[] = [];
   let changed = false;
+  const dryOpenAir = !(
+    Number.isFinite(options.precipMm) && (options.precipMm ?? 0) > 0
+  );
   const nextInventory = inventory.map((lot) => {
     if (
       lot.quantity <= 0 ||
@@ -983,7 +1017,15 @@ export function advanceWetHoldingClocks(
       return lot;
     }
 
-    const wetHoldingHours = lot.wetHoldingHours + elapsedHours;
+    const stagedOutdoor = options.stagedOutdoor?.(lot) ?? false;
+    const drydownCredit =
+      stagedOutdoor && dryOpenAir
+        ? Math.min(elapsedHours, OPEN_AIR_WET_HOLDING_DRYDOWN_HOURS_PER_PHASE)
+        : 0;
+    const wetHoldingHours = Math.max(
+      0,
+      lot.wetHoldingHours + elapsedHours - drydownCredit,
+    );
     if (!Number.isFinite(wetHoldingHours)) {
       throw new RangeError(
         `wet holding time exceeds finite range for ${lot.id}`,
@@ -1225,18 +1267,21 @@ export function siloHeatingRisk(
 }
 
 /**
- * Lot ids currently at silo-heating risk. Lots carry no temperature probe,
- * so callers pass the provisional warm-grain assumption explicitly (the
- * Night tick uses 25 C for warm wet holding).
+ * Lot ids currently at silo-heating risk. A lot's own recorded
+ * `grainTemperatureC` is authoritative; lots without a reading fall back to
+ * the caller's aggregate temperature (defaulting to the published provisional
+ * 20 C warm-grain assumption). Purpose: one risk facade for the contagion pass,
+ * the proposed event and tests so every caller sees the same lot set.
  */
 export function siloHeatingRiskLots(
   lots: readonly {
     readonly id: string;
     readonly moisturePct?: number | null;
     readonly wetHoldingHours?: number;
+    readonly grainTemperatureC?: number;
     readonly storageQuality?: { readonly handlingClass?: string };
   }[],
-  grainTemperatureC: number,
+  grainTemperatureC: number = PROVISIONAL_GRAIN_TEMPERATURE_C,
 ): readonly string[] {
   if (!Number.isFinite(grainTemperatureC)) {
     throw new RangeError('grain temperature must be finite');
@@ -1248,7 +1293,7 @@ export function siloHeatingRiskLots(
         typeof lot.wetHoldingHours === 'number' &&
         siloHeatingRisk(
           lot.moisturePct,
-          grainTemperatureC,
+          lot.grainTemperatureC ?? grainTemperatureC,
           lot.wetHoldingHours,
           lot.storageQuality?.handlingClass === 'oilseed',
         ),
@@ -1257,31 +1302,32 @@ export function siloHeatingRiskLots(
 }
 
 /**
- * Proposed `silo_heating` EVENT catalog row and roll rule, not yet wired into
- * events.ts. The predicate thresholds must stay identical to `siloHeatingRisk`
- * or the notice and the event would disagree; no new RNG stream is planned.
+ * `silo_heating` EVENT catalog row and roll rule, wired deterministically in
+ * `events.ts` at Night (per-lot coordinate `silo_heating:<lotId>`) with no new
+ * RNG stream. The predicate thresholds must stay identical to
+ * `siloHeatingRisk` or the notice, the loss and the event would disagree.
  */
 export const SILO_HEATING_EVENT_PROPOSAL = {
   catalogRow: {
     id: 'silo_heating',
     name: 'Silo heating detected',
     trigger: 'storage',
-    annual_probability: 0.5,
+    annual_probability: 0,
     duration_ticks: 4,
     severity: 'medium',
     affected_systems: ['storage'],
   },
   rollRule: {
-    gate: 'fires only when siloHeatingRiskLots(inventory, 25) is non-empty',
+    gate: 'fires deterministically at Night for each lot in siloHeatingRiskLots(inventory); no RNG roll',
     moisturePctAbove: SILO_HEATING_GRAIN_THRESHOLDS.moisturePctAbove,
     temperatureCAbove: SILO_HEATING_GRAIN_THRESHOLDS.temperatureCAbove,
     holdingHoursAbove: SILO_HEATING_GRAIN_THRESHOLDS.holdingHoursAbove,
     oilseedGate: SILO_HEATING_OILSEED_THRESHOLDS,
     stream:
-      'events (existing; per-lot coordinate silo_heating:<lotId>) or fully deterministic gate — 26 decides',
+      'no new stream: events.ts emits one per-lot coordinate silo_heating:<lotId> per year from persisted lot state',
   },
   determinismNote:
-    'predicate is a pure function of lot moisture/hours plus the provisional 25 C warm-grain assumption; no new stream required. Grain and oilseed gates are shared constants with siloHeatingRisk so the notice cannot disagree with a future event.',
+    'predicate is a pure function of each lot moisture/hours and its own grainTemperatureC (falling back to the published provisional 20 C); grain and oilseed gates are shared constants with siloHeatingRisk so the notice and event cannot disagree.',
 } as const;
 
 /**

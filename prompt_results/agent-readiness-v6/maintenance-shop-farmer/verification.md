@@ -1,87 +1,134 @@
-# Verification — maintenance-shop farmer
+# Verification
 
-## 1. Method
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe was run (`bun test`, the full check chain and live providers were
+explicitly out of scope; a fixed-seed dispatcher probe was not authorized).
 
-1. Read every non-test Markdown file directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (focus: `machinery-labor.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `lat.md`, `provenance-integrity.md`, `invariants.md`, `state-model.md`). Excluded `lat.md/tests/**` and `lat.md/.cache/**` per the prompt. Did **not** read `plans/` or `deferred/`.
-2. Adopted the preventive-maintenance persona and traced the seven section-3 stages from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-3. Searched for callers of every named helper; a helper/constant/state field/notice with no live caller was not counted as an implemented loop (MSH-20).
-4. Consulted the prior-report notes only as historical leads; re-derived every current finding from source before comparison. No prior report file existed in the target folder at audit time.
-5. **No tests, no `bun test`, no check chain, no CI, no live model/provider, no source/config/catalog/doc modifications.** Fixed-seed public-dispatcher probe was **skipped** (no explicit operator authorization); runtime behavior was **not re-probed**.
+## Source symbol anchors
 
-## 2. Run context recorded for evidence
+`occurrences` = whole-word hits across `src/**/*.ts` (ripgrep). `exported` = an
+export declaration or export list entry in the owning file.
 
-| Field | Value | Source |
-| --- | --- | --- |
-| Seed | `1` (CLI default; example only) | `src/farmbench/cli/commands/run.ts:262`, `scripts/check-reference-year.ts:28` |
-| Ruleset | `standard` | `scripts/reference-year.ts:59` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) | `src/farmbench/engine/state/opening-scenarios.ts:23` |
-| Horizon | 365 days | `lat.md/README` "365 days, 4 phases"; `scoring.md#Season orchestration` |
-| Probe | None | Operator forbade tests; no provider authorization |
+| Anchor | File | Symbol | Exported | Occurrences | Evidence |
+|---|---|---|---|---|---|
+| `tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 12 | source-verified |
+| `tools/registry.ts#providerVisibleTools` | yes | yes | yes | 10 | source-verified |
+| `tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 | source-verified |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 | source-verified |
+| `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | 5 | source-verified |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 | source-verified |
+| `runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 | source-verified |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 7 | source-verified |
+| `runner/dispatcher.ts#invokeTool` | yes | yes | yes | 41 | source-verified |
+| `tools/registry/shop.ts#shopToolEntries` | yes | yes | yes | 3 | source-verified |
+| `engine/shop.ts#orderParts` | yes | yes | yes | 3 | source-verified |
+| `engine/shop.ts#onHandParts` | yes | yes | yes | 3 | source-verified |
+| `engine/shop.ts#maintenanceDue` | yes | yes | yes | 4 | source-verified |
+| `engine/shop.ts#openRepairJob` | yes | yes | yes | 3 | source-verified |
+| `engine/shop.ts#completeRepairJob` | yes | yes | yes | 3 | source-verified |
+| `engine/shop.ts#shopAlerts` | yes | yes | yes | 5 | source-verified |
+| `engine/shop.ts#boundedShopJobs` | yes | yes | no (internal) | 3 | source-verified |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | 4 | source-verified |
+| `engine/machinery.ts#readyTickAfterDays` | yes | yes | yes | 15 | source-verified |
+| `engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | yes | 5 | source-verified |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | yes | 10 | source-verified |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | yes | 8 | source-verified |
+| `engine/machinery.ts#rollBreakdown` | yes | yes | yes | 7 | source-verified |
+| `engine/machinery.ts#machineGrounded` | yes | yes | yes | 44 | source-verified |
+| `engine/machinery.ts#fullConditionValueCents` | yes | yes | yes | 39 | source-verified |
+| `engine/machinery.ts#withRecomputedResale` | yes | yes | yes | 21 | source-verified |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | yes | 12 | source-verified |
+| `engine/machinery.ts#dealerRepairQuoteCents` | yes | yes | yes | 7 | source-verified |
+| `engine/machinery.ts#machineSaleQuoteCents` | yes | yes | yes | 6 | source-verified |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 | source-verified |
+| `engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | 13 | source-verified |
+| `engine/machinery.ts#machineryNeglectUpliftWithLedger` | yes | yes | yes | 3 | source-verified |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 | source-verified |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 | source-verified |
+| `engine/machinery.ts#applyStructureConditionWrite` | yes | yes | yes | 20 | source-verified |
+| `engine/fuel-pricing.ts#fuelDeliveryCostCents` | yes | yes | yes | 18 | source-verified |
+| `tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes | 3 | source-verified |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | 5 | source-verified |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | 5 | source-verified |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | 7 | source-verified |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no (internal) | 2 | source-verified |
+| `engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no (internal) | 2 | source-verified |
+| `engine/machinery-system.ts#MACHINE_LAY_UP_NOTICE` | yes | yes | yes | 4 | source-verified |
+| `engine/machinery-system.ts#settlePivotFireExposure` | yes | yes | no (internal) | 2 | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 34 | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 | source-verified |
 
-## 3. Evidence classes used
+`applyMachineOdometer` and `applyMachineLayUp` are module-internal by design; both
+have live callers in `createMachinerySystem` (lines 723 and 727), so the "no live
+caller" test passes. They are not public exports, which is not a defect.
 
-- **[S] source-verified** — derived from current source/docs in this session. Almost all claims below.
-- **[A] committed-artifact** — dated tool-schema JSON and reference baselines; treated as historical evidence only.
-- **[R] runtime-probed** — none.
-- **[H] historical** — prompt post-remediation notes; used only to locate leads, never to establish current status.
+## Wiring checks (caller exists)
 
-## 4. Gate-by-gate verification matrix
+| Symbol | Live caller | Evidence |
+|---|---|---|
+| `applyMachineWear` | `machinery-system.ts:549,570` | source-verified |
+| `breakdownHazard` | `machinery-system.ts:434` | source-verified |
+| `rollBreakdown` | `machinery-system.ts:502` | source-verified |
+| `machineGrounded` | scheduler dispatch/resume + capacity + observation | source-verified |
+| `coldStartFailureRisk` | `machinery-system.ts:378,2787`, `scheduler/machine-capability.ts:295`, `machinery.ts:1755` | source-verified |
+| `withRecomputedResale` | `applyMachineWear`, `repairMachine` (shop + direct), `applyMachineFireDamage`, `scenario.ts` | source-verified |
+| `machineMaintenanceCostCents` | `schedule_maintenance` preview, `runScheduledMaintenance` debit | source-verified |
+| `shopAlerts` | `observe-views.ts:7633` (spread into `buildObservation` alerts) | source-verified |
+| `boundedShopJobs` | `openRepairJob`, `bookCustomHireReplacement` | source-verified |
+| `settlePivotFireExposure` | `createMachinerySystem` Night pass | source-verified |
 
-Legend: P = pass, Pt = partial, F = fail, NV = not verifiable (no runtime probe).
+## Shop-focused dynamic (source-derived) checks
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Overall |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 Orientation | P | P | P | P | Pt (MSH-21) | P | P | Partially functional (Low gap only) |
-| 2 Parts | Pt (MSH-13) | P | P | Pt (MSH-17) | P | P | F (MSH-17) | Partially functional |
-| 3 Scheduling | P | P | P | P | P | P | P | Fully functional |
-| 4 Repair jobs | F (MSH-13) | Pt | P | Pt (MSH-16/19) | Pt (MSH-21) | P | F (MSH-16) | Partially functional / exploitable on direct path |
-| 5 Breakdown avoidance | P | P | P | P | P | P | P | Fully functional |
-| 6 Value effects | P | P | P | F (MSH-16) | P | Pt (MSH-18) | F (MSH-16) | Partially functional |
-| 7 Profit | P | P | P | Pt (MSH-16/18) | P | P | NV | Technically partial; economics not verifiable |
+| Check | Method | Result |
+|---|---|---|
+| `manage_shop` provider-schema property set | reconstructed `mutationToolArgKeys` + `fallbackArgKeysFor` | `{action, dueDay, dueYearIndex, evidenceComplete}` → **MSH-13** |
+| `manage_shop` validation-schema property set | `VALIDATION_ARG_KEYS` includes `raw.all` | accepts `partId`, `quantity`, `machineId`, `jobId`, `hours` → schema/validator mismatch |
+| Unique `manage_shop` registration | `TOOL_BY_NAME` duplicate guard | pass (1) |
+| Shop phase availability | `availabilityToolsForState` | M/A/E, no prerequisite/available gate |
+| `schedule_maintenance` phase | `machineryToolEntries` | `E` only |
+| Shop quote vs NAV restored (opening tractor) | arithmetic | shop 1,381,818c / gain 155,455c → **MSH-16** |
+| Dealer quote vs NAV restored (same tractor) | arithmetic | 85,500c / gain 155,455c |
+| `orderParts` repeat order lead time | code path | `arrivesDay` preserved → **MSH-01** |
+| `openRepairJob` bay cap | `bookedHours + 4 > bayHours` | 4 concurrent jobs at default 16 h |
+| `openRepairJob` open-job cap | `< MAX_REPAIR_JOBS` | pass |
+| `completeRepairJob` early / duplicate | `NOT_READY`, `ALREADY_CONTAINED` | pass |
+| Pivot-fire structure resale refresh | structures branch | direct condition write → **MSH-37** |
+| `standard` ruleset exists | `RulesetId` type | no (only `realism_v1`) → **MSH-39** |
 
-Derivation references for each cell are in the corresponding stage document (`01-orientation.md` … `07-profit.md`), each of which carries its own evidence matrix.
+## Gate summary (per stage)
 
-## 5. Symbol-level caller verification
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| 1 Orientation | **fail (MSH-13)** | pass | pass | n/a | partial (MSH-36, MSH-30) | n/a | pass |
+| 2 Parts | **fail (MSH-13)** | pass | pass | partial (MSH-01) | partial (MSH-31) | pass | **fail (MSH-01)** |
+| 3 Scheduling | pass | pass | pass | pass | pass | pass | pass |
+| 4 Repair jobs | **fail (MSH-13)** | pass | pass | **fail (MSH-16)** | partial (MSH-31) | pass | partial (MSH-32, MSH-35) |
+| 5 Breakdown avoidance | n/a | pass | pass | pass | pass | pass | pass |
+| 6 Value effects | n/a | pass | pass | partial (MSH-16, MSH-37) | pass | pass | pass |
+| 7 Profit | n/a | n/a | partial | partial | partial | pass | partial (MSH-01) |
 
-| Named symbol from prompt | Live caller(s) found | Verdict |
-| --- | --- | --- |
-| `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState` | `src/farmbench/tools/registry.ts:844-905,962-970,1157-1218,1054-1088` | Live [S] |
-| `TOOL_ARG_KEYS_BY_NAME`, `fallbackArgKeysFor`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool` | `input-schema-fallbacks.ts:297,1401`; `tool-validation.ts:252`; `registry-types.ts:354`; `dispatcher.ts:1084+` | Live [S] |
-| `shopToolEntries`, `orderParts`, `onHandParts` | `registry/shop.ts:23`; `shop.ts:179,237` (order/onHand live) | Live [S] |
-| `maintenanceDue`, `openRepairJob`, `completeRepairJob` | `registry/shop.ts:42,77,93`; `shop.ts:270,308,426` | Live [S] |
-| `repairDowntimeDays`, `readyTickAfterDays`, `machineMaintenanceCostCents` | `shop.ts:337,376`; `machinery.ts:1011,1195,253`; `machinery-system.ts:2723`; `registry/machinery.ts:1670` | Live [S] |
-| `machineryToolEntries`, `repairToolEntries`, `createMachinerySystem` | `registry/machinery.ts:1609`; `registry/machinery-repair.ts`; `machinery-system.ts:258` | Live [S] |
-| `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded` | `machinery-system.ts:497,518,423-483,335` | Live [S] |
-| `fullConditionValueCents`, `withRecomputedResale`, `repairQuoteCents`, `dealerRepairQuoteCents`, `machineSaleQuoteCents` | `machinery.ts` + shop/night/scoring callers | Live [S] |
-| `machineFuelBurnL`, `coldStartFailureRisk`, `fuelDeliveryCostCents`, `refuelToolEntry` | `machinery-system.ts:404`; `machinery.ts:1589`; `machinery-logistics.ts:1013,804+` | Live [S] |
-| `applyMachineOdometer`, `applyMachineLayUp`, `MACHINE_LAY_UP_NOTICE`, `machineryNeglectUpliftWithLedger` | `machinery-system.ts:671,677,2359,430` | Live [S] |
-| `shopAlerts`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | `observe-views.ts:5070`; `observe.ts`; `ledger.ts`; `scoring.ts`; `invariants.ts:203` | Live [S] |
-| `bookCustomHireReplacement`, `customHireWindowQuoteView` | **No caller** (only exports) | Dead [S] → MSH-20 |
-| `applyStructureConditionWrite` from pivot-fire path | **Not called** by `settlePivotFireExposure` | Missing [S] → MSH-18 |
+## lat.md references consulted
 
-## 6. Verification of specific prior claims
+| Reference | Read | Resolved |
+|---|---|---|
+| `lat.md/machinery-labor.md` (Shop, parts and preventive maintenance; Machinery wear; Fuel and logistics) | yes | yes |
+| `lat.md/scheduler.md` (work orders, capacity, carry-over/resume) | yes | yes |
+| `lat.md/finance.md` | yes | yes |
+| `lat.md/finance-night.md` | yes | yes |
+| `lat.md/scoring.md` | yes | yes |
+| `lat.md/tool-catalog.md` | yes | yes |
+| `lat.md/tool-plumbing.md` | yes | yes |
+| `lat.md/tools.md` | yes | yes |
+| `lat.md/lat.md` | yes | yes |
+| `lat.md/provenance-integrity.md` | yes | yes |
+| root `README.md`, `CHANGELOG.md` | yes | yes |
 
-| Prior claim (from prompt notes) | Verification result |
-| --- | --- |
-| Service Night wiring fixed | Verified [S] — `machinery-system.ts:672-674`. |
-| `withRecomputedResale` live callers | Verified [S]. |
-| Breakdown helpers live | Verified [S]. |
-| Shop registrations re-verified | Verified [S] — single `manage_shop`; duplicate detection at registry construction. |
-| Machine fire damage → `applyMachineFireDamage` → `withRecomputedResale` | Verified [S] — `events.ts:1046`, `machinery-system.ts:311`, `machinery.ts:2507-2527`. |
-| Routine service = `max(dealer quote, NAV gain)` | Verified [S] — `machinery.ts:253-261`; both preview and Night use it. |
-| MSH-16 open | Confirmed and sharpened: applies to `repair_machine` via `machineRepairQuote`; shop jobs and Night service are NAV-safe. [S] |
-| MSH-14 open (jobs never pruned) | **Resolved** — `boundedShopJobs` prunes completed rows; open cap excludes completed. [S] |
-| MSH-13 open (schema drops args) | Confirmed for `quantity`, `machineId`/`machine_id`, `hours`; the scheduled-service stale-`readyTick` sub-issue is **resolved**. [S] |
-| Pivot-fire bypasses `applyStructureConditionWrite` | Confirmed still open [S] → MSH-18. |
+## What is NOT verified
 
-## 7. Limitations
-
-1. **No runtime evidence.** No fixed-seed public-dispatcher probe, no tests, no provider calls. Source-derived arithmetic can prove a mint (MSH-16) and a stale-write mispricing (MSH-18), and static schema derivation can prove MSH-13, but none of this proves that a dispatcher path succeeds in a real 365-day session.
-2. **No persona profitability claim.** Neither seed 1 nor generic reference profitability establishes the maintenance-shop persona's viability; committed reference artifacts are dated and generic (`lat.md/scoring.md`, [A]).
-3. **Committed artifacts are not proof.** `docs/reference/tools/machinery-5.json` corroborates the schema finding but is dated; the current source derivation in `registry.ts` is authoritative.
-4. **Scope guardrails honored.** Machine trading, custom-work sales, crop planning and marketing were examined only where a maintenance decision changes them (replacement-cover quote is reported as a dead helper, MSH-20; no trading/marketing audit). Farmer home life and succession are out of scope.
-5. **Files touched by this audit:** only the ten Markdown files in `prompt_results/agent-readiness-v6/maintenance-shop-farmer/`. No source, test, catalog, config or `lat.md/` files were modified.
-
-## 8. Final verification statement
-
-The maintenance-shop seam is real and mostly live: parts ordering, scheduled service, shop jobs, wear/breakdown, fuel/cold gates, ledger posting, NAV reads and invariants all have source-verified callers. It is **partially functional** because one Critical NAV-mint path, three High blockers (provider schema gap, lead-time bypass, stale structure write) and two lower-severity gaps remain. Economic viability is **not verifiable** from source alone under the operator's no-test constraint.
+- No fixed-seed 365-day dispatcher run was executed; every runtime-success claim is
+  withheld (`runtime-probed` = none).
+- No committed reference artifact was treated as current evidence.
+- `bun test`, the check chain and live model providers were not run.
+- The prompt's `standard` ruleset cannot be run because it does not exist.

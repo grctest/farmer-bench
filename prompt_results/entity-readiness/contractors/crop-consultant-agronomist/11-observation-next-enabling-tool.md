@@ -1,77 +1,54 @@
-# Stage 11 - Observation and the next enabling tool
+# Stage 11 — Observation and the next enabling tool
 
-**Stage verdict: Partially functional.** `buildObservation` discloses pending
-and ready consults with reply day, budget, brief quality, conflict and the
-`CONSULT_REPLY_READY` notice, and the suggestion vocabulary is bounded and
-invariant-checked. But a cleared or applied reply still advertises
-`resolve_second_opinion`, `no_action` points at the unregistered tool name
-`none`, and the alert type omits several fields the runtime object carries.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+`buildObservation` (through `buildObservationTail`) fans in
+`consultationAlerts(state)`, and `runTick`'s Night chain adds the
+`CONSULT_REPLY_READY` notice. Pending alerts expose reply day, budget counters,
+brief quality and the conflict flag; advice alerts expose the suggestion,
+confidence and a concrete enabling tool. Two gaps: the post-clear hint is a dead
+end (AGRO-01), and a conflict hold is farm-wide (AGRO-05).
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| `buildObservation`/`runTick` disclose the pending consult | `observe-views.ts` 5061 fans `consultationAlerts(state)` into the alert list; `runTick` runs the observation slot after finance (`tick.ts` 26-43) | SV | Pass |
-| Reply day disclosed | `ConsultationAlert.arrivalDay/arrivalYearIndex` (1392-1394), spread into the alert (1432-1449) | SV | Pass |
-| Budget used disclosed | `used/max`, `perSpecialist/maxPerSpecialist`, `lifetimeUsed` (1398-1405, 1441-1445) | SV | Pass |
-| Brief quality disclosed | `briefQuality` (1395, 1438) | SV | Pass |
-| Conflict flag disclosed | `conflictOfInterest` (1396, 1439) | SV | Pass |
-| `CONSULT_REPLY_READY` notice | appended at resolution (749-759); projected into notices (`observe-views.ts` 5184-5199); enabling tool `manage_consultation` (`observe-alerts.ts` 4501) | SV | Pass |
-| Suggestion bounded to the five | `CONSULT_SUGGESTIONS` 172-180; `assertConsultationState` 1612-1615 | SV | Pass |
-| Low confidence or conflict drives `seek_second_opinion` | low confidence 638-641; conflict only for `treat`/`change_plan` 694-700 | SV | Partial (AGR-AUD-02) |
-| Observation names a concrete next tool | `consultEnablingTool` 1186-1199 | SV | Partial (AGR-AUD-09) |
-| Ready alert reflects the cleared/applied state | advice filter 1481-1500 does not read `secondOpinion` or `adviceApplied`; message 1492 always names the original suggestion | SV | Fail (AGR-AUD-04) |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Pending consult disclosure | `get_observation`; `manage_consultation action=status` | observe tools; phase `M/A/E` for status | `consultationAlerts` builds one pending alert per unresolved request: `arrivalDay`, `arrivalYearIndex`, `briefQuality`, `conflictOfInterest`, `costCents`, `used`, `max`, `perSpecialist`, `maxPerSpecialist`, `lifetimeUsed`, `deadlineDay = arrivalDay`, `replyState: 'pending'`, `enablingTool: 'manage_consultation action=status'` | record fields persisted | alert message: `Consult requested from agronomist; reply day <d>, brief quality <q>`; due-but-unresolved: `Consult reply pending from agronomist (reply day <d>); use <enablingTool>` | n/a | `engine/consultation.ts#consultationAlerts`; `engine/observe-views.ts#buildObservationTail` (alert fan-in line 7624); `engine/observe.ts#buildObservation` | source-verified |
+| `CONSULT_REPLY_READY` notice | `get_observation` notices slice | n/a | `advanceConsultationNight` appends `{ id: 'NOTICE-CONSULT-'+id, code: 'CONSULT_REPLY_READY', message: '<specialist> replied to <id>' }` for each newly resolved record | `state.notices` | observation `notices` maps it via `noticeEnablingTool` → `manage_consultation` | n/a | `engine/consultation.ts#advanceConsultationNight`; `engine/observe-alerts.ts` line 5665; `engine/observe-views.ts` (allNotices) | source-verified |
+| Advice disclosure | `get_observation` alert | n/a | `consultationAlerts` builds one advice alert per fresh resolved record: `replyState: 'ready'`, `suggestion`, `confidence`, `conflictOfInterest`, `expiresDay`, `secondOpinion` | `consultationIsFresh` gates the alert (90-day expiry) | message: `<specialist> consult <id> advises <suggestion>; enabling tool <tool> (conflict disclosed)` | n/a | `engine/consultation.ts#consultationAlerts`, `#consultEnablingTool` | source-verified |
+| Expired advice | `get_observation` alert | n/a | expired resolved records produce a `CONSULT_REPLY_EXPIRED` alert with `enablingTool: 'manage_consultation action=request'` | `expiresYearIndex`/`expiresDay` | message names rebooking | n/a | `engine/consultation.ts#consultationAlerts` | source-verified |
+| Suggestion set bounded | same | n/a | `CONSULT_SUGGESTIONS = ['investigate','treat','change_plan','seek_second_opinion','no_action']`; `CONFIDENT_CONSULT_SUGGESTIONS` for confident replies; invariant checks membership | `suggestion` invariant | alert reports `suggestion` | n/a | `engine/consultation.ts#CONSULT_SUGGESTIONS`, `#CONFIDENT_CONSULT_SUGGESTIONS`; `assertConsultationState` | source-verified |
+| Low confidence / conflict → verification | same | n/a | `confidence < 0.6 → seek_second_opinion`; conflicted `treat`/`change_plan` → `seek_second_opinion` | `conflictNoted: true` | alert names `manage_consultation action=resolve_second_opinion` | n/a | `engine/consultation.ts#advanceConsultationNight` | source-verified |
+| Concrete next tool | `get_observation` alert fields | n/a | `consultEnablingTool`: `treat → spray_field`, `change_plan → record_crop_plan`, `investigate → scout_field`, `seek_second_opinion → manage_consultation action=resolve_second_opinion`, `no_action → none` | n/a | `enablingTool` on every alert | n/a | `engine/consultation.ts#consultEnablingTool` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | observation round-trip; `manage_consultation action=status` | SV |
-| Exact schema | `AlertObservation` (`observe.ts` 2005-2041); `NoticeObservation` 2044-2056 | SV |
-| Registration/availability | alerts are rebuilt every observation, no phase gate | SV |
-| Handler | `consultationAlerts` 1422-1521 | SV |
-| Engine mutation | none (pure projection) | SV |
-| Scheduler/Night caller | notices written by the Night pass; observation slot runs after finance | SV |
-| Persisted state | `state.notices`; consult records | SV |
-| Observation/alert | alert fan-in 5036-5107; notices slice 5200-5234 (100-notice cap, actionable-first) | SV |
-| Ledger/NAV | none | SV |
+1. **Pending before reply.** Right after booking, `buildObservation(state).alerts`
+   contains `consult:<id>` with `replyState: 'pending'` and the reply day; the
+   agent does not have to call `status` to know its own commitment.
+2. **Reply discovery.** On arrival Night, `advanceConsultationNight` adds
+   `NOTICE-CONSULT-<id>` with `CONSULT_REPLY_READY`; the next observation's
+   `notices` includes it with `enablingTool: 'manage_consultation'`.
+3. **Advice alert.** The next observation also includes `consult:<id>:advice`
+   with `suggestion`, `confidence`, `conflictOfInterest` and the concrete
+   `enablingTool`.
+4. **Structured, not parsed.** `AlertObservation` declares the consult fields
+   (`arrivalDay`, `briefQuality`, `conflictOfInterest`, `costCents`, `used`,
+   `max`, `perSpecialist`, `maxPerSpecialist`, `suggestion`, `confidence`), and
+   `consultationAlerts` spreads them, so a UI/agent can read them without
+   regexing the message.
+5. **Expiry.** After `arrival + 90 days`, the advice alert becomes an expired
+   alert and the spray gate ignores the stale advice (`consultationIsFresh`),
+   avoiding a permanent lock.
+6. **Status parity.** `manage_consultation action=status` returns the same
+   fields for every retained record plus `enablingTool`.
 
-## Detail
+## Defects touching this stage
 
-The pending alert's enabling tool is `manage_consultation action=status` - a
-read that cannot advance the lag. The resolved alert names the real next tool
-from the map: `treat` -> `spray_field`, `change_plan` -> `record_crop_plan`,
-`investigate` -> `scout_field`, `seek_second_opinion` ->
-`manage_consultation action=resolve_second_opinion`, `no_action` -> `none`.
-
-`none` is not a registered tool. Nothing validates an alert's `enablingTool`
-(the integrity check covers notices, `noticeEnablingTool`), so the value reaches
-the provider verbatim. A text-only agent that follows it gets `UNKNOWN_TOOL`.
-
-After `resolve_second_opinion` succeeds, the record still has
-`suggestion: 'seek_second_opinion'` and a fresh expiry, so the advice alert
-keeps saying "advises seek_second_opinion; enabling tool
-manage_consultation action=resolve_second_opinion" even though a second call
-would fail `PRECONDITION_FAILED` (1096-1102). The same is true for a
-nutritionist record after `apply_advice`.
-
-Finally, `ConsultationAlert` declares `specialistId`, `specialistLabel`,
-`topic`, `replyState`, `lifetimeUsed`, `expiresDay` and `secondOpinion`, but
-`AlertObservation` declares none of those. They survive at runtime through the
-object spread, but any consumer typed to `AlertObservation` cannot see them.
-
-## Findings touching this stage
-
-- **AGR-AUD-04 (Medium)** - stale ready alert after clearance/application.
-- **AGR-AUD-09 (Low)** - `no_action` -> `none`; `treat` hint omits scouting.
-- **AGR-AUD-11 (Low)** - alert type/schema drift.
-- **AGR-AUD-05 (Medium)** - reply-day label off by one.
-
-## Not re-probed
-
-The observation JSON was not generated; the field set is read from the
-interfaces and the alert constructor.
+- **AGRO-01 (Medium):** after `resolve_second_opinion` clears, the advice alert
+  and `consultEnablingTool` still report `seek_second_opinion` and
+  `manage_consultation action=resolve_second_opinion`, which is refused with
+  `PRECONDITION_FAILED` because a cleared opinion is final. The agent is handed
+  a next tool that cannot be called.
+- **AGRO-05 (Low):** a conflict hold is presented onto any field's `spray_field`
+  call, not just the field the brief described.

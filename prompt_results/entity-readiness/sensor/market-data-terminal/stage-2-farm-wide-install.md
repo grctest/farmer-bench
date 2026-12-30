@@ -1,33 +1,47 @@
 # Stage 2 — Farm-wide install
 
-**Stage verdict: Fully functional.** `createInstalledSensor` installs exactly one terminal with a unique id and no field binding; a caller-supplied field id cannot bind a farm-wide device, and a duplicate is refused non-destructively.
+## Scope
+
+`createInstalledSensor` installs one terminal with a unique id and no field binding; duplicate installs fail non-destructively.
+
+## Install contract
+
+| Item | Detail | Source |
+|---|---|---|
+| Constructor | `createInstalledSensor({id, sensorId, fieldId, installedAt, farm?})` computes `expiresYearIndex/Day` from `lifetimeDays` and copies `noiseMultiplier`, `coverageAcres`, `costCents` from the catalog | `src/farmbench/engine/info-sensors.ts:147-171` |
+| Field applicability | `sensorAppliesToField` returns `true` for `coverageAcres === null` (farm-wide) and ignores `farm`; field devices require a valid field id | `info-sensors.ts:134-144` |
+| Farm-wide scope in the tool | `fieldScope = coverageAcres === null || fieldId.length === 0 ? null : fieldId`; the installed record receives `fieldScope` (so a farm-wide device is stored with `fieldId: null` even when the caller passed a field) | `src/farmbench/tools/registry/info-economy.ts:332-335,389` |
+| Unique id | `SEN-${sensor.id}-${yearIndex}-${day}-${(info.sensors?.length ?? 0) + index + 1}` | `info-economy.ts:387` |
+| Duplicate guard | `duplicateActiveSensor(activeInstalled, sensor.id, fieldScope, current)` — matches `sensorId` and (farm-wide: any, field: same field); `undefined` required to proceed | `info-sensors.ts:189-200`; `info-economy.ts:338-358` |
+| Failure is non-destructive | duplicate branch returns `{ state, code: 'DUPLICATE_SENSOR', data }` without calling `payCash`, `addOwnerHours`, or `withInfo` | `info-economy.ts:344-358` |
+| Expired installs do not block | `activeSensors` filters on `infoNotExpired`; `duplicateActiveSensor` is called over `activeInstalled` | `info-sensors.ts:174-187`; `info-economy.ts:336` |
+| Cap | `activeInstalled.length + quantity > MAX_SENSORS` (40) → `LIMIT_REACHED` (expired records do not count) | `info-economy.ts:360-366` |
+| Persistence | info record in `extendedSystems.infoNetwork.sensors`; public mirror in `state.sensors` via `toSensorState` (`market_terminal` → mirror kind `imagery`, `accuracy = 1 - 0.7 = 0.3`, `drift: 0`, `active: true`, `coverageAcres: 0`, no `fieldId`) | `src/farmbench/tools/registry/info-records.ts:28-55` |
+| Invariants | mirror validated by `assertSensors` (bounded ≤ 400, non-empty unique ids, `SENSOR_KINDS`) | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:86-114` |
+
+## Duplicate and recovery path
+
+- A second `buy_sensor` for `market_terminal` (same farm-wide scope) returns `DUPLICATE_SENSOR` and leaves cash, owner hours, ledger, and both sensor arrays unchanged (the handler returns the original `state` reference).
+- `quantity > 1` is refused by the same guard (so the 1..10 quantity range never produces multi-unit installs).
+- There is no `sell_sensor`/`remove_sensor` tool in `src/`; a purchased terminal can only be left to expire (1,825 days) or be replaced after expiry. Expired records remain in `infoNetwork.sensors` and in `get_sensors.expired` forever (see F7).
+- Re-purchase after expiry is permitted because the duplicate guard runs over active sensors; the new id suffix uses `info.sensors.length`, so ids stay unique.
 
 ## Evidence matrix
 
-| Gate | Result | Exact source symbol / lines | Class |
-|---|---|---|---|
-| Exposed | Pass | `buy_sensor` registered once at `info-economy.ts:275`; no placeholder/shadow entry (`registry.ts#TOOL_BY_NAME:908-917`) | source-verified |
-| Reachable — field-scope prerequisite | Pass (farm-wide) | `sensor.coverageAcres === null` for `market_terminal` (`info-sensors.ts:89`); `sensorAppliesToField` returns `true` regardless of field id (`info-sensors.ts:135-144`); `buy_sensor` field validation at `info-economy.ts:305-327` only requires a field for field-scoped devices (`:306`) | source-verified |
-| Executed — normalized scope and unique id | Pass | `fieldScope = sensor.coverageAcres === null || fieldId.length === 0 ? null : fieldId` (`info-economy.ts:332-335`); unique id at `:387`; `createInstalledSensor` at `:385-392` | source-verified |
-| Effective — no field binding persisted | Pass | `createInstalledSensor` writes `fieldId: input.fieldId` (`info-sensors.ts:163`) = `null`; `toSensorState` omits `fieldId` when null (`info-records.ts:47`) | source-verified |
-| Observable and recoverable — duplicate guard is specific, non-destructive | Pass | `duplicateActiveSensor` (`info-sensors.ts:189-200`) + guard (`info-economy.ts:339-358`) return `DUPLICATE_SENSOR` with `sensorId`, `fieldId`, `quantity`, `reason` and the **original** `state` | source-verified |
-| Settled and durable — lifetime and cap | Pass | expiry `addInfoDays(installedAt, 1825)` (`info-sensors.ts:158`, `info-economy.ts:384`); cap counts active only (`info-economy.ts:336,360`) | source-verified |
-| Repeatable / guard safety | Pass | expired hardware excluded from cap (`:359-360`); duplicate refusal consumes no cash/hours (`:348-357` before `payCash` at `:393`) | source-verified |
+| Claim | Evidence class | Source symbol |
+|---|---|---|
+| Farm-wide device is stored with `fieldId: null` even when `field_id` is passed | source-verified | `info-economy.ts:332-335,389` |
+| Exactly one active unit per sensor/scope is enforced; multi-unit orders are refused | source-verified | `info-economy.ts:338-358` |
+| Duplicate failure posts no cash/hours and no sensor record | source-verified | `info-economy.ts:344-358` |
+| Expired sensors do not block a new install | source-verified | `info-sensors.ts:174-200`; `info-economy.ts:336` |
+| Seed `'dup-sensor-farm-wide-field'` installed a weather station with field id `'f1'` and the persisted record had `fieldId: null` | committed-artifact | `tests/duplicate-installs.test.ts:115-128` |
+| Seed `'dup-sensor-quantity'` refused `quantity: 2` with `DUPLICATE_SENSOR` and no debit | committed-artifact | `tests/duplicate-installs.test.ts:96-113` |
 
-## Complete operational trace
+## Latent edge (not reachable through the public tool today)
 
-- **Public tool / action and exact schema:** `buy_sensor` with `sensorId`/`sensor`/`sensor_id`, optional `fieldId`/`field`/`field_id`, `quantity` (generated closed schema; see stage 1). A farm-wide install needs no field argument.
-- **Registration and availability predicate:** `infoEconomyToolEntries:271-426` at order 79, domain `observe`, phase `'*'`; no `available`/`prerequisite`.
-- **Handler:** `info-economy.ts:281-424`. Lines 332-335 force `fieldScope = null` for a farm-wide device even when the caller passes a field id — the post-remediation fix for the former MT-01 silent-dead-terminal caveat. Lines 339-347 refuse a second active unit of the same sensor/scope and refuse any `quantity > 1` (the former MT-03 bypass) before money moves.
-- **Engine mutation:** `createInstalledSensor` (`info-sensors.ts:147-171`) validates with `sensorDefinition` and `sensorAppliesToField`, derives expiry from the catalog lifetime and stores `noiseMultiplier=0.7`, `coverageAcres=null`, `fieldId=null`; mirrored to `state.sensors` via `toSensorState` (`info-records.ts:28-55`).
-- **Scheduler / Night caller:** none at install; a later Night sweep (`advanceSensorDriftNight`) scopes drift to moisture sensors only and does not touch this kind (`sensor-irrigation.ts#RECALIBRABLE_SENSOR_KINDS:271-275`).
-- **Persisted state and invariants:** `info.sensors` (rich record) and `state.sensors` (public seam); id `SEN-market_terminal-<year>-<day>-<n>`; `MAX_SENSORS=40` over active units; uniqueness asserted at registry level for tools and by `duplicateActiveSensor` for installs.
-- **Observation or alert:** `get_sensors` lists active/expired units and `residualBySensorId` (`info-economy.ts:436-463`); `get_info_network` publishes `sensors` and `installedSensorCount` (`info-economy.ts:151-152`).
-- **Ledger and NAV settlement:** purchase posts once (stage 1/5); install itself posts nothing beyond the purchase.
-- **Exact source symbols:** `src/farmbench/engine/info-sensors.ts#createInstalledSensor:147`, `#sensorAppliesToField:135`, `#activeSensors:174`, `#duplicateActiveSensor:189`; `src/farmbench/tools/registry/info-economy.ts:buy_sensor:281-424` (scope `:332-335`, guards `:339-366`, create `:385-392`); `src/farmbench/tools/registry/info-records.ts#toSensorState:28-55`.
-- **Evidence class:** source-verified; no runtime probe.
+`createInstalledSensor` itself does not coerce `fieldId` to `null` for a farm-wide definition. A persisted rich record carrying `fieldId: 'f1'` for `market_terminal` would be inert in `sensorNoiseMultiplier` (the farm-wide query passes `fieldId = null`, and the loop skips records with a non-null `fieldId`) while `duplicateActiveSensor` would still treat it as an active farm-wide unit (`coverageAcres === null`) and block replacement. The tool now normalizes `fieldScope` to `null`, so this only affects legacy/hand-crafted state (F2).
 
-## Notes
+## Outcome
 
-- **Low echo drift (F-MT-05):** `buy_sensor` forces the stored scope to `null` but echoes the caller's raw field id in `data.fieldId` at `info-economy.ts:416` (`fieldId.length === 0 ? null : fieldId`). The `data.installed` records still show the truthful `fieldId: null`. Non-blocking; see findings.
-- The former MT-01/MT-02/MT-03 caveats are **resolved in current source** (scope forcing, active-only cap, explicit `quantity > 1` refusal); see the "Resolved since prior audit" subsection of `findings-and-fixes.md`.
+Farm-wide install is functional in source: one terminal, unique id, no field binding, non-destructive duplicate refusal, expiry handled.
+

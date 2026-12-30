@@ -1,61 +1,78 @@
-# Stage 4 - Deferred quote
+# 04 — Deferred quote
 
-**Stage question:** does `futuresQuoteCents` give a deferred contract a
-different quote from the near contract?
+**Question:** does `futuresQuoteCents` give a deferred contract a different quote
+from the near contract?
 
-## Evidence (source-verified)
+**Verdict:** **Working.** The quote is `spot × (expirySeason / currentSeason) ×
+(1 + carry)`, so near and deferred days differ, the same-instant round trip is
+flat, and a deferred quote equals spot on its expiry day.
+
+## Design intent
+
+`lat.md/events-markets.md#Contracts and futures` — deferred quotes accrue
+`FUTURES_CARRY_BPS_PER_DAY` of 0.6 bps per day; the nightly mark uses the same
+term-structure quote as entry, so a same-instant round trip is flat and the quote
+equals spot on the expiry day. `FUTURES_CONVERGENCE_DAYS` remains only as a
+published compatibility constant.
+
+## Source trace
 
 `src/farmbench/engine/markets.ts#futuresQuoteCents`:
 
-```
-daysToExpiry = max(0, (deliveryYear - asOfYear) * 365 + deliveryDay - asOfDay)
-quote        = round(spot * expirySeason/currentSeason * (1 + 0.00006 * daysToExpiry))
-```
+1. validates `deliveryDay` 1..365 and the bushel-only crop gate,
+2. reads `spot = marketPrice(market, crop)`,
+3. computes `daysToExpiry = max(0, (deliveryYear - asOfYearIndex) * 365 +
+   deliveryDay - asOfDay)`,
+4. `carry = (FUTURES_CARRY_BPS_PER_DAY / 10_000) * daysToExpiry`,
+5. returns `max(1, round(spot * (expirySeason / max(0.01, currentSeason)) *
+   (1 + carry)))`.
 
-- `deliveryYear` promotes to `asOfYear + 1` when the delivery day is behind the
-  as-of day and no explicit later year is supplied (lines 711-714).
-- `seasonalMarketFactor` gives a pre-harvest pulse (+4%) and a harvest discount
-  (-10%) per crop profile, so the seasonal ratio is not flat.
-- Carry is `FUTURES_CARRY_BPS_PER_DAY` = 0.6 bps/day (`lat.md/events-markets.md`
-  documents the same number).
-- The quote is bushel-only: `bushelOnlyCropBlock` returns 0 for flower crops.
+`futuresMarkPriceCents` calls the same helper with the stored expiry and returns
+`spot` when `remaining <= 0`, which is what makes expiry-day marks equal the
+engine close.
 
-Near vs deferred: for `deliveryDay === asOfDay` the quote is exactly `spot`
-(seasonal ratio 1, carry 0). For any later day the quote differs by the
-seasonal ratio times the carry. Worked example from the published constants
-(corn, `spot = 500`, as-of day 1): the seasonal factor rises from ~1.000 at day
-1 to ~1.021 at day 100, and carry over 99 days is ~0.59%, so a day-100 contract
-quotes ~514c versus 500c spot - a strictly different deferred price. At expiry
-the mark returns the spot close, so the deferred premium decays to zero.
+## Runtime evidence (seed 1, day 1)
 
-`src/farmbench/engine/markets.ts#futuresMarkPriceCents` uses the same formula
-for a stored position (and returns spot once `remaining <= 0`), which is why a
-same-instant round trip is flat and why the carry is delivered over the hold.
+From `probes/probe-futures-curve.seed1.ts`:
+
+- `CURVE_DEFAULT` (spot 460):
+  - d30 = 461, d60 = 464, d90 = 470, d120 = 477, d180 = 458, d270 = 447.
+  - Near vs deferred differs at every row. The curve is not monotonic because
+    the seasonal factor (pre-harvest premium at day 150, harvest discount at day
+    225) dominates the 0.6 bps/day carry past ~d120 — a genuine term structure,
+    not a flat carry add-on.
+- `BUY_DEFERRED` — buying `deliveryDay: 180` settled at the curve's 458, not the
+  460 spot.
+- `SAME_INSTANT_ROUND_TRIP` — opening at 458 and closing immediately returned
+  `exitPriceCents: 458`, `pnlCents: 0`, with only the 229c exchange fee moving
+  cash (182,971c cash return = 183,200 margin − 229 fee).
+- `CURVE_AT_DAY_300` (`probes/probe-futures-curve-yearwrap.seed1.ts`) — a d30
+  quote read on day 300 is 468 and buying it stores `expiryYearIndex: 1`, so a
+  day behind today is priced as next year's contract as documented.
 
 ## What works
 
-- The curve is genuinely expiry-specific and deterministic; no RNG, no caller
-  price. A deferred quote differs from near whenever carry or seasonality is
-  non-zero.
-- `get_futures_curve` exposes arbitrary `deliveryDays`, and `buy_futures`
-  stores the day it priced.
+- Near and deferred quotes differ; the engine quote is the same authority used
+  for entry, nightly mark and close.
+- Round trips at the same instant are flat; no blend gap can mint value.
+- The expiry year wraps correctly at the crop-year boundary.
 
 ## What is broken or missing
 
-- **FC-06:** curve rows do not say which contract year they priced, so the
-  internal next-year promotion is invisible.
-- **FC-10:** the carry slope (0.6 bps/day) is an unregistered code literal with
-  no calibration band or source row, unlike the HTA fee band.
-- **FC-12:** no committed artifact holds a position across days to show the
-  convergence actually realized.
-- Invalid `deliveryDays` entries are silently filtered rather than rejected,
-  so a typo narrows the board without an error.
+- Each `get_futures_curve` row is only `{crop, deliveryDay, quoteCents}`. When a
+  day behind the current day resolves to next year's contract, the row gives the
+  agent no year and no `daysToExpiry`, so a quote of 468 on day 300 looks like a
+  same-year contract unless the agent reasons from the calendar.
+- The curve exposes neither the seasonal factor nor the carry component, so the
+  agent can see the price but not how much is carry vs seasonality. That is a
+  transparency gap, not a mis-pricing.
 
 ## Fixes
 
-1. Publish the delivery year and days-to-expiry per row (FC-06).
-2. Register the carry constant or document it as an explicit model assumption
-   (FC-10).
-3. Add a held-carry seed-1 artifact (FC-12).
-4. Reject invalid `deliveryDays` with `VALIDATION_ERROR` instead of dropping
-   them.
+- Add `deliveryYearIndex`, `daysToExpiry`, `carryCentsPerBu` and (optionally)
+  `seasonalRatio` to each `get_futures_curve` row in
+  `src/farmbench/tools/registry/quotes.ts#getFuturesCurve`.
+- Regression test: on day 300, `get_futures_curve` row for d30 reports
+  `deliveryYearIndex: 1` and its `quoteCents` equals
+  `buy_futures {deliveryDay: 30}.entryPriceCents`.
+

@@ -1,40 +1,57 @@
 # Stage 3 — Pricing and settlement math
 
-**Stage verdict: Partially functional.** Delivery and default are priced from persisted state with bounded helpers and balanced ledger postings; the 0.8 fallback factor is live. The prompt's cited `contractSettlementCents` is specialty-only, and the seller-shortfall path writes the buyer-default marker (FWD-2026-03).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Scope from section 3.3: pricing and settlement from persisted state with integer cents, bounded inputs and the published constants, never a caller label.
+Prompt-named symbols: `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents`, `#CONTRACT_FALLBACK_FACTOR`.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| `CONTRACT_FALLBACK_FACTOR = 0.8` published and live | `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR:1111`; callers in `crop-completion-harvest.ts:961`, `crop-zone-commit.ts:544`, `ipBackedContractFactor`, `observability.ts:847` | source-verified | present |
-| `contractSettlementCents` uses integer cents and clamps discount | `engine/specialty-contracts.ts#contractSettlementCents:202-216`, `#clampSpecialtyDiscountCents` (40c/bu cap) | source-verified | present but specialty-only |
-| `market-sale-paths.ts#contractSettlementCents` resolves | `market-sale-paths.ts:342` re-export | source-verified | present (alias) |
-| Forward delivery price is state-derived, not caller-labelled | `marketing-contracts.ts#settleDueForwardContracts:1139-1160,1275-1304` | source-verified | present |
-| Default/shortfall is priced and posted once with bounded cash | `marketing-contracts.ts:1330-1366` (`payOrAccrue`), `transaction-friction.ts#forwardDefaultOutcome` | source-verified | present |
-| Deferred payment settles from receivable with haircut constants | `marketing-contracts.ts:876-1038`, `#BUYER_DEFAULT_HAIRCUT_PCT = 0.5` | source-verified | present but misattributed → FWD-2026-03 |
-| Basis / min-price / HTA pricing is bounded and one-shot | `signForwardContract:580-602`, `priceHtaContract:726-829` | source-verified | present |
+| Trace leg | Evidence (exact symbol) | Evidence class |
+|---|---|---|
+| Delivery/default caller | `src/farmbench/engine/market-system.ts#createMarketSystem` → `settleDueForwardContracts(next, clock, grainHandling)` (line inside the `markets` system run, all phases) | source-verified |
+| Forward delivery engine | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
+| Price bases | `contractPricingType`: `forward` → stored `priceCentsPerUnit`; `hta` (unpriced) → delivery-day `marketPrice`; `hta` (priced) → locked `priceCentsPerUnit`; `basis` → delivery spot + clamped `basisCentsPerUnit`; `min_price` → `max(floor, delivery spot)` | source-verified |
+| Standing + grade | `getBuyerStanding(next, buyer).priceMultiplier`; `qualityAdjustedPriceCents(reputationBasePrice, lot.grade)` from `src/farmbench/engine/market-sale-paths.ts` | source-verified |
+| Lot settlement | `src/farmbench/engine/markets.ts#sellSpotLot` with `priceIsStateDerived = true`; drying/shrink via `elevatorScaleShrink` / `elevatorDryingFeeCents`; proceeds go to `cash` (or `receivables` for deferred pay) | source-verified |
+| Shortfall math | `buybackPrice = spotPrice + max(0, round(FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT × (2 − standing.termsMultiplier)))` with `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15`; `penaltyCents = round(shortfallQuantity × buybackPrice)`; posted via `src/farmbench/engine/ledger.ts#payOrAccrue` (debit `marketing`, credit `cash` / `accounts_payable`) | source-verified |
+| Settlement record | `settlementCents = revenueCents − penaltyCents`; `receipt = forwardSettlementReceipt(...)`; status `open → settled / pending_payment / defaulted` | source-verified |
+| Published symbols named by the prompt | `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents` re-exports `src/farmbench/engine/specialty-contracts.ts#contractSettlementCents` (specialty-contract payout, only internal caller `markets-specialty.ts` `settle_specialty_contract`). `#CONTRACT_FALLBACK_FACTOR` re-exports `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR = 0.8`, used by harvest `contractSettlementMode` / `contractSaleMode` when a discounted crop has no open buyer contract — **not** by forward delivery/default settlement | source-verified |
+| Cancel / roll | `src/farmbench/engine/marketing-contracts.ts#contractCancelOutcome` (buyback floor `max(contract, spot + 15)`, fee clamped to `CONTRACT_FEE_BANDS.htaShortfallCancellation`), `#contractRollOutcome` (fee clamped to `CONTRACT_FEE_BANDS.htaRoll`); tools `cancel_forward_contract` / `roll_forward_contract` in `advanced-systems.ts` | source-verified |
+| Persisted state / invariant | `assertMarket`: `settled` requires `reconciledQuantity == quantity`, shortfall 0, `settlementCents` non-null, receivable 0; `defaulted` requires `shortfallQuantity > 0` and `reconciled + shortfall == quantity` | source-verified |
+| Ledger / NAV | `sellSpotLot` posts balanced `cash`/`receivables` + `storage` vs `crop_sales`; penalties use `payOrAccrue`; `src/farmbench/engine/scoring.ts#computeNav` counts `receivables` at par and `accounts_payable` as liability | source-verified |
 
-## Complete trace
+## Full trace: delivery
 
-- **Public tool / action / schema.** Pricing reads: `quotes.ts#getContractTerms`, `#getContractSettlement`, `get_quality_schedule` (publishes `contractFallbackFactor`/`contractFallbackPriceCents` at lines 395-396), `get_futures_curve`; mutations: `markets.ts#sign_marketing_contract`, `#price_hta`; recovery: `advanced-systems.ts#roll_forward_contract`, `#cancel_forward_contract`, `#claim_force_majeure`.
-- **Registration / availability.** All are single registered entries (`registry.ts#TOOL_BY_NAME` uniqueness assertion). `get_contract_terms`/`get_contract_settlement` and the quote reads are phase `*`; signing/pricing are phase M/A/E; recovery tools are phase `*` (or M/A/E for appeal).
-- **Dispatcher boundary.** Generated schemas come from `input-schema-fallbacks.json`; `validateToolArgs` enforces them and `normalizeToolArgKeys` mirrors aliases; `invokeToolCore` invokes. `marketChannelsToolEntries` registers `appeal_contract_default` at order 79 with domain `markets`.
-- **Handler.** `settleDueForwardContracts` has no direct tool handler; it is an engine pass invoked by `createMarketSystem`. For each due contract it reads `deliverySpot = marketPrice(next.market, marketCrop(contract.cropId)) || contract.priceCentsPerUnit`, selects `effectiveBasePrice` by pricing variant (unpriced HTA = spot; basis = spot + bounded `basisCentsPerUnit`; min_price = max(floor, spot); priced HTA or plain forward = persisted price), applies `standing.priceMultiplier` from `getBuyerStanding`, then `qualityAdjustedPriceCents` per lot and calls `sellSpotLot(..., engineDerived = true)`.
-- **Engine mutation.** `sellSpotLot` posts the graded sale to `cash` or `receivables` (deferred_pay), decrements inventory, records shrink/drying. Shortfall: `shortfallAdder = max(0, round(15c × (2 − standing.termsMultiplier)))`, `buybackPrice = spot + shortfallAdder`, `penaltyCents = round(shortfall × buybackPrice)`, posted once through `engine/ledger.ts#payOrAccrue` (cash + `accounts_payable` remainder). HTA/basis/min-price and roll/cancel fee overrides are either bounded or echoed in `ignoredArgs`.
-- **Scheduler / Night caller.** `market-system.ts#createMarketSystem` calls `settleDueForwardContracts(next, clock, grainHandling)` on every phase (line 548); due deliveries are filtered by `deliverySlot === clock.phase`, and deferred payments only on `evening`. `settleDueCollections` (evening) books recovery collections.
-- **Persisted state / invariants.** `contract.settlementCents`, `receivableCents`, `shortfallQuantity`, `deliveredQuantity`, `grossDeliveredQuantity`, `scaleShrinkQuantity`, `dryingFeeCents` and a `receipt` from `forwardSettlementReceipt`; `state/invariants.ts:1808-1851` checks integer settlement, shrink/delivery reconciliation and status arithmetic.
-- **Observation / alert.** `get_contract_settlement` returns the full line set with `enablingTool: 'get_contract_terms'`; `CONTRACT_DEFAULT`/`BUYER_DEFAULT`/`FORCE_MAJEURE_RECONCILIATION` notices carry amounts; `namedDeadlines` exposes the payment day.
-- **Ledger / NAV settlement.** Balanced double-entry (`cash`/`receivables`/`marketing`/`accounts_payable`); `computeNav` counts `receivables` and `cash` at par; `deferredSaleClawbackCents` discounts deferred receivables at terminal settlement.
-- **Economics.** All prices derive from the persisted market quote, persisted contract terms and persisted standing; no caller label is consumed by `sellSpotLot` (engine-derived flag true).
+1. `settleDueForwardContracts` runs in the `markets` slot of `runTick` on **every phase**, after the market close step. A contract is due when `status === 'open'`, `(deliverySlot ?? 'evening') === clock.phase`, and `deliveryYearIndex/day <= clock`.
+2. A `buyerStandingBlock` gate runs first; a blacklisted buyer yields one persisted `CONTRACT_BUYER_BLOCKED` notice and no penalty (contract stays open, see Stage 8).
+3. Effective price is derived from persisted state:
+   - `deliverySpot = marketPrice(next.market, marketCrop(cropId)) || contract.priceCentsPerUnit`
+   - HTA unpriced floats with `deliverySpot`; basis adds stored `basisCentsPerUnit`; min-price takes `max(stored floor, deliverySpot)`; otherwise stored `priceCentsPerUnit`.
+   - `reputationBasePrice = max(1, round(effectiveBasePrice × standing.priceMultiplier))`
+   - per-lot `priceCentsPerUnit = qualityAdjustedPriceCents(reputationBasePrice, lot.grade ?? 'US No. 1')`
+4. For each matching inventory lot (`productId === cropId`, `unit === contract.unit`): reserved quantities are excluded (`cropShareReservedQuantity`, `haulReservedQuantity`); a pledged lot without release is skipped via `lienSaleGuard` and counted as `lienBlockedQuantity`; severe-elevator-moisture lots are skipped; contract `maxMoisturePct` rejections are excused; otherwise the engine calls `sellSpotLot` with the derived price and `priceIsStateDerived = true`, so the caller's price is never used and the engine quote is the authority.
+5. `shortfallQuantity = max(0, contract.quantity − excused − grossDelivered)`; `penaltyCents` is booked through `payOrAccrue` to `marketing`/`cash`/`accounts_payable`; a shortfall stamps `seller_shortfall:<id>` and a `CONTRACT_DEFAULT` notice, sets `status: 'defaulted'`; a fully delivered deferred-pay contract becomes `pending_payment` with `receivableCents`; otherwise `settled`. A full delivery calls `recordBuyerSale`.
+6. `settlementCents` is an integer (unsafe values throw `RangeError`) and the receipt is stored.
 
-## Findings
+## Full trace: the prompt-named constants
 
-- FWD-2026-03 (High): seller shortfall writes `buyerDefaultKey`, so deferred-pay collection applies the 50% buyer-default haircut and blacklist to the wrong party.
-- FWD-2026-08 (Low): prompt citation `market-sale-paths.ts#contractSettlementCents` is specialty-only; forward delivery uses `qualityAdjustedPriceCents`/`sellSpotLot`.
-- FWD-2026-05 (Medium, see stage 6): two standing hits for one shortfall.
+- `contractSettlementCents(quantity, priceCentsPerUnit, discountCents)` is **not** called by the forward contract path. It is the specialty-contract settlement helper (`quantity × price` minus a clamped discount) used only at `settle_specialty_contract`. The forward path uses `sellSpotLot` and `qualityAdjustedPriceCents` instead.
+- `CONTRACT_FALLBACK_FACTOR = 0.8` is the harvest settlement factor for `CONTRACT_DISCOUNTED_CROPS` with **no** open buyer contract (`timing-curves.ts#contractSettlementMode`, consumed by `crop-completion-harvest.ts` and `crop-zone-commit.ts` via `hasOpenContractForCrop`). It is a no-contract harvest fallback, not a forward delivery/default price.
+- The real forward constants are `FORWARD_PREMIUM_BPS = 450`, `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15`, `MIN_PRICE_FEE_BPS = 150`, `BUYER_DEFAULT_HAIRCUT_PCT = 0.5` (see Stage 6/8), `FORWARD_TERM_BANDS`, `CONTRACT_FEE_BANDS`.
 
-## Resolved since prior audit
+## Correctness checks (source-derived)
 
-- **FWD-D (buyback cash gate):** resolved — `payOrAccrue` at `marketing-contracts.ts:1351` charges the penalty to the extent of cash and books the remainder to `accounts_payable`; no silent negative-cash truncation remains.
+- All produced cents are rounded with `Math.round` and guarded by `Number.isSafeInteger`; unsafe values throw.
+- A caller-supplied price never settles: `sign_marketing_contract` rejects `price`/`priceCents`; `sellSpotLot` ignores a caller price unless `priceIsStateDerived`; the forward path passes its engine-derived price with that flag.
+- Cancel cannot monetise the premium: buyback is floored at `max(contractPrice, spot + 15)`, so `net ≤ −fee`.
+- Roll pays only the carry fee (`contractRollOutcome`); the price spread is unrealised until settlement.
+- `basis` and `min_price` stored terms are already clamped at signing; delivery adds them to the state quote.
+
+## Gate result
+
+**Partially functional (source-verified).** Delivery and shortfall pricing are state-derived, integer-cents and bounded; two source-verified state-invariant failures exist in the same function (FWD-05, FWD-06), so the settlement loop cannot be called fully functional.
+
+## Findings touching this stage
+
+- **FWD-05 (Critical):** `settleDueForwardContracts` relieves a `relieved` contract by rewrapping it as `status: 'settled'` with `deliveredQuantity = shortfallQuantity = settlementCents = 0`; `assertMarket`'s `settled` rule requires `reconciledQuantity == quantity`, so the next invariant pass throws `forward contract … is invalid`.
+- **FWD-06 (Critical):** a `maxMoisturePct` rejection adds the full lot quantity to `moistureRejectedQuantity` and continues without reducing `remaining`; a contract with a wet lot plus enough dry lots overshoots `quantity` (and `moistureRejectedQuantity > quantity` if the wet lot is larger), breaking the `settled`/`defaulted` invariant.
+- **FWD-16 (Low, informational):** prompt cites `contractSettlementCents` / `CONTRACT_FALLBACK_FACTOR` as forward delivery/default math; current source uses different authorities (above).

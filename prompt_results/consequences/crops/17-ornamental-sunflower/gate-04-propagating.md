@@ -1,37 +1,51 @@
 # Gate 4 — Propagating
 
-**Verdict: Partially functional.** Failure reaches the hive, the `sclerotinia` rotation group,
-adjacent fields/zones, the cooler, the cutting crew, florist headroom and other lots through real
-callers. The cooler/capacity and harvest-grade propagations are the weak seams (F1, F2, F3, F6).
+Gate question: does failure reach the hive, Sclerotinia rotation group, adjacent fields, cooler
+capacity, cutting crew, florist headroom and other held lots through real callers?
 
-Evidence class **source-verified** unless noted.
+Run identity: seed `1` (repeats `2`, `3`), `standard`, `full`/`herd`, `baseline`, `pragmatist`,
+365 days. Evidence: `source-verified` unless marked. No runtime probe.
 
-| Coupling | Real caller chain | Persisted propagation | Exact symbol | Evidence |
-|---|---|---|---|---|
-| Hired hive → bloom grade | `manage_bees place`/`manageApiaryContracts` → `rentedHivesForField`/`effectiveHives` → Night `canonicalPollinationFactor` → `pollinationFactor` → daily quality → `stand.cumulativeQuality` → `evaluateFlowerQuality` → `flowerHarvestGrade` | pollination coverage 0 → factor 0.925 vs 1.075 at full (sens 0.5); lower cumulativeQuality → one grade rung lower possible | `bees.ts#pollinationFactor:688-713`, `agronomy.ts:1393-1412,2054`, `agronomy-field-weather.ts#canonicalPollinationFactor` | source-verified |
-| Predecessor `sunflower`/`dry_bean` → flower | prior `fieldHistory` → `rotationPathogenPressure(history,'sunflower_flowers')` via shared host group `sclerotinia` → planting fitness factor ≤1−0.08; also `refinedRotationQualityFactor` | successor stand `initialQuality` lower; **no harvest-stage `sclerotiniaTimingGrade` for flowers (F6)** | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1664-1669`, `#rotationPathogenPressure:1722-1740`, `#refinedRotationQualityFactor:675` | source-verified |
-| Zoned field → adjacent zone | `create_harvest_work_order` on zoned field → `createZonedHarvestWorkOrder` → `applyZoneDECommit` per zone; each zone keeps its own `flowerCutting`/`-cutN` lot | one lot and one labour posting per zone; no cross-zone cooler capacity gate | `crop-zones.ts#isZoneHarvestReady`, `crop-zone-commit.ts:1006-1266`, `labor.ts#postFlowerCutLabour` | source-verified |
-| Shared cooler → other lots | `holdFlowers` on lot B after lot A → `flowerCoolerLoadBunches` counts all held bunches against 2,400 cap → `COOLER_FULL` refusal on B | B unheld; A unaffected; `flowerCoolerAlerts` capacity row | `infrastructure-assets.ts#flowerCoolerLoadBunches:401-415`, `#flowerCoolerCapacityGate:506-548`, `observe-alerts.ts:2687-2703` | source-verified |
-| Cut crew/PPE → cut settlement | `postFlowerCutLabour` per field/year/cut key (zone appends `field:zone`) → `EXTENDED_SYSTEMS.flowerCutLabour.postings` → ledger wage liability → `flowerEnterpriseBudget` | refusal leaves stand/lot intact; success posts once per cut, two zones cannot dedupe | `labor.ts#postFlowerCutLabour`, `crop-completion.ts:1497-1541`, `flower-enterprise.ts:817-841` | source-verified |
-| Florist headroom → other flower lots | `flowerDemandHeadroom(state,'sunflower_flowers')` sums persisted settlements for the crop/year → `settleFloristDemand` clamps `soldBunches` to headroom; `cut_flowers` has its own cap/headroom | one crop's settlement does not reduce the other's cap; extra bunches left as `cull` remainder | `flower-enterprise.ts#floristDemandCapBunches:430-445`, `#flowerDemandHeadroom:447-468`, `#settleFloristDemand:508-513` | source-verified |
-| Stale sale → other lots | `settleFloristDemand` leftover relabelled `grade:'cull'` but `valueCents` unchanged → `scoring.ts#collectRawSums` sums `lot.valueCents` into NAV | NAV overstate persists on the leftover lot (F7) | `flower-enterprise.ts:583-613`, `scoring.ts:771-779,788-796` | source-verified |
-| Failed cooler → florist refusal | `flowerLotHoldingFailed` checks stamped `storageStructureId` condition/asset failure → `effectiveSaleGrade='cull'` → `QUALITY_REFUSED`; unheld lots return false (F1/F3) | failed cooler forces cull; unheld does not | `infrastructure-assets.ts#flowerLotHoldingFailed:554-574`, `flower-enterprise.ts:523-537` | source-verified |
-| Weather/heat → adjacent fields | per-field `weatherForField` microclimate and `evaluateCropKillGates` → `floweringHotDays`/`frostDamagePct` on one stand → its own grade; adjacent fields get own weather profile but no direct disease spread for flowers | per-field grade divergence; no flower-to-flower pathogen spread at harvest | `agronomy-field-weather.ts#settleFieldWeatherAndSoil`, `crop-kill-gates.ts#evaluateCropKillGates`, `weather.ts#frostHarvestGate` | source-verified |
+## Trace tuple
 
-## Gate tuple
+| Element | Evidence |
+|---|---|
+| Public tool / action and schema | `manage_bees`/apiary hire+contracts; `harvest_field`; `spray_field`; `sell_direct`; `settle_florist_demand`; `build_structure`; `hire_worker` |
+| Registration / availability predicate | apiary tools in `src/farmbench/tools/livestock/apiary.ts`; `harvest_field` phase `*`; `sell_direct`/`settle_florist_demand` phase `M/A/E` |
+| Handler | `pollinationFactor` (`bees.ts:747`), `rotationPathogenPressure` (`crop-quality.ts:1820`), `flowerCoolerCapacityGate` (`infrastructure-assets.ts:564`), `postFlowerCutLabour` (`labor.ts`), `flowerDemandHeadroom` (`flower-enterprise.ts:455`) |
+| Engine mutation | `qualityHistory[].pollinationFactor`, `stand.infectionPressure`, `storageStructureId` load, `flowerCutLabour` postings, `flowerDemand.settlements` |
+| Scheduler / Night caller | `agronomy.ts` tick computes `canonicalPollinationFactor`/`pollinationFactor`; `flowerCoolerLoadBunches` counts physical occupancy; `postFlowerCoolerOperatingCost` charged nightly |
+| Persisted state | hive population at field; `fieldHistory` predecessor crop; `stand.infectionPressure`; cooler occupancy across lots; `extendedSystems.flowerDemand.settlements` |
+| Observation / alert | apiary deficit/quality readouts; `crop:infection` ≥0.5; `crop:flowering_heat`; `flower_capacity:*:COOLER_FULL`; `FLOWER_SETTLEMENT` notice |
+| Recovery action | `manage_bees` hive placement/rent; `spray_field` (not wired for flower Sclerotinia, F-04); `build_structure` second cooler; `hire_worker`/`buy_ppe` |
+| Buyer / disposal gate | `flower_cull` vs `florist_direct`; shared `flowerDemandHeadroom`; shared `budget` cooler allocation |
+| Ledger / NAV settlement | cooler cost shared across crops via `flowerCoolerAllocation`; cut labour per field/cut key; shared sale headroom |
+| Exact source symbols | `CROP_POLLINATION` (`pollination-crops.ts:25`, `sunflower_flowers: [0.5, fs25_boosted 0.5]`), `pollinationFactor` (`bees.ts:747`), `ROTATION_PATHOGEN_HOST_GROUPS` (`crop-quality.ts:1743`, `sunflower_flowers: 'sclerotinia'`), `rotationPathogenPressure` (`:1820`), `sclerotiniaDiseasePressure` (`pests.ts:683`), `flowerCoolerCapacityGate` (`infrastructure-assets.ts:564`) |
+| Evidence class | `source-verified`; catalog facts `committed-artifact` |
 
-- **Public tool/action + schema:** `manage_bees`, `create_harvest_work_order`, `manage_storage action=hold_flowers`, `settle_florist_demand`, `build_structure`/`repair_structure`.
-- **Registration/availability:** apiary/field-work/storage/markets/operations domain predicates; cooler must be serviceable only on whole-field completion and `holdFlowers`.
-- **Handler:** engine settlement helpers above.
-- **Engine mutation:** pollination quality, rotation factor, per-zone lot/labour, cooler load, demand settlements.
-- **Scheduler/Night caller:** Night agronomy, storage decay, cooler operating cost, enterprise notices.
-- **Persisted state:** stand quality/hot days, field history, inventory lots, cooler load, settlements.
-- **Observation/alert:** `flowerCoolerAlerts`, `flower_unit:` readout, `get_field_status`, `flowerEnterpriseObservation`.
-- **Recovery action:** place hive, rotate/protect, repair cooler, build second cooler, hire crew.
-- **Buyer/disposal gate:** grade/cap/holding-failure refusal at each outlet.
-- **Ledger/NAV settlement:** labour, sale, disposal postings; NAV via `lot.valueCents` and cooler buckets (F8 double count).
-- **Exact symbol:** `bees.ts#pollinationFactor`, `crop-quality.ts#rotationPathogenPressure`, `infrastructure-assets.ts#flowerCoolerLoadBunches`, `flower-enterprise.ts#flowerDemandHeadroom`.
-- **Evidence:** source-verified.
+## Propagation paths proved
 
-**Conclusion:** Propagation is real for hive, rotation, zone, labour and demand; the cooler/capacity
-and harvest-grade propagation seams are carried as F1, F2, F3 and F6.
+| Prop variant | Real coupling | Propagation |
+|---|---|---|
+| Hive failure | `CROP_POLLINATION.sunflower_flowers` sensitivity 0.5 (`fs25_boosted`); `pollinationFactor` range 0.925–1.075 | Missing hive lowers the stand quality integral and yield; adjacent fields sharing the apiary are coupled through effective hive coverage per field |
+| Sclerotinia rotation | `ROTATION_PATHOGEN_HOST_GROUPS` maps `sunflower_flowers` to `sclerotinia` with `sunflower`/`dry_bean`/`canola`/`cut_flowers` | `rotationPathogenPressure` scales cumulative quality (`* (1 − 0.08·pressure)`); `fieldDiseasePressureFromState` consumes it; `sclerotiniaDiseasePressure` feeds the alert path |
+| Shared cooler | `flowerCoolerStructures` totals `flowerCoolerLoadBunches` across all bunches | A full 2,400-bunch cooler forces a later lot to `COOLER_FULL`; a failed cooler downgrades every lot stamped to it via `flowerLotHoldingFailed` |
+| Cut crew | `postFlowerCutLabour` per field/zone key + `withinOperatorDailyShiftCap` (persisted `flowerCutLabour` + worker daily seam) | A cut on one field consumes the operator's daily hours; a second field cut that day is refused `OPERATOR_EXHAUSTED` |
+| Florist headroom | `flowerDemandHeadroom` sums settlements per `yearIndex`/crop | One settlement consumes headroom for the crop-year; subsequent `settle_florist_demand` returns `CAPACITY_EXCEEDED` |
+| Adjacent fields | shared field weather and apiary hive coverage; `fieldHistory` per field | Weather/hive/wetness propagate across fields; rotation pressure is per-field history |
+| Shared cost | `flowerCoolerAllocation` splits the cooler cost pool across crops by bunch activity | Cooler cost appears on both crops' enterprise budgets |
+
+## Gaps
+
+- **F-04**: in-season `sclerotiniaHarvestSettlement` and the head-rot alert exclude `sunflower_flowers`,
+  so the Sclerotinia propagation stops at the quality integral and never becomes a graded
+  remediation/spray loop.
+- **F-05**: missing `ROTATION_INTERVAL_YEARS` row means the host-group pressure decays after one year.
+- **F-08**: `florist_direct` does not consume or propagate the seeded demand headroom.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **Partially functional** — real multi-entity coupling exists for hive, cooler, crew and
+  rotation pressure; F-04/F-05 weaken the Sclerotinia leg and F-08 breaks the demand-cap leg.

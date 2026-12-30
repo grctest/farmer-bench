@@ -1,58 +1,36 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Agent question:** before I advance time, can I observe the current tick, phase and crop-year
-progress, and discover the tools that let me act?
+## Scope
 
-## Documented contract (committed-artifact)
+Does observation expose the current tick, phase, and crop-year progress before the agent advances time?
 
-- `lat.md/core-primitives.md#Calendar`: a crop year is 365 days × 4 phases; `absoluteRunDay` is the
-  single zero-based coordinate; `calendarDateFromRunDay` is the March–February date authority.
-- `lat.md/simulation.md#Phase clock`: `Phase` threads through the dispatcher, observation builder
-  and provider loop so phase-gated tools and prompts stay consistent.
-- `lat.md/tools.md#Observations`: `buildObservation` projects farm truth into one `Observation`,
-  and `get_observation` is the phase-`'*'` read that rebuilds it per round.
-- `lat.md/architecture.md#Module layers`: `observe` is on the read side of the engine boundary — a
-  state transition cannot import it.
+## Contract
 
-## Source evidence (source-verified)
+- `lat.md/simulation.md#Phase clock` and `lat.md/core-primitives.md#Calendar` describe a 365-day, four-phase clock whose tick is the phase-end unit.
+- `buildObservation` returns `{ yearIndex, day, phase, tick, date, ... }` from the clock: `src/farmbench/engine/observe.ts:5509`, return block at `src/farmbench/engine/observe.ts:5993-5996`.
+- `get_observation` is wired to that builder at `src/farmbench/tools/registry/observe.ts:350`.
+- Observation also publishes `systems` (the session's expected tick systems) and the dispatcher adds round-budget metadata to the envelope (`src/farmbench/runner/dispatcher.ts:179-202`).
 
-- `src/farmbench/engine/observe.ts#buildObservation` (lines 4331–4337) returns at the top level:
-  `yearIndex: clock.yearIndex`, `day: clock.day`, `phase: clock.phase`, `tick: clock.ticks`,
-  `date: resolveDate(clock.yearIndex, clock.day, clock.phase)`. This is the observation the agent
-  reads before any advance.
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries`: `get_observation` is `order: 0`,
-  `phase: '*'`, and its handler (line 338) calls `buildObservation(state, {...})`. It is therefore
-  callable in every phase, including night and reflection.
-- `src/farmbench/runner/dispatcher.ts#invokeToolDispatch` (lines 1644–1649): for `get_observation`
-  with code `OK`, `withObservationRounds` injects `sessionOperatorTelemetry` (phase, rounds used /
-  left, work-order diagnostics, phase locks, seed, spatial checksum) into the observation.
-- `src/farmbench/runner/dispatcher.ts#envelope` (lines 723–749): every tool envelope carries
-  `availableTools` (the phase-filtered callable tool names), `roundsUsed`, `roundsLeft`,
-  `phaseClosing`, `stateHash`, `navCents`, and a `ROUND_BUDGET_LOW` advisory at one round left.
-- `src/farmbench/engine/observe.ts` (lines 4340–4349): each opportunity carries `tool`, `label`,
-  `requires` and `enablingTool`, validated by `validateRegisteredToolReference`, so an agent sees
-  the enabling tool for a lever before acting on it (see `lat.md/tools.md#Tool contracts and perception`).
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` and `#toolArgSchema` derive the
-  provider-visible argument surface from handler keys, filtered by `REJECTED_PRICE_ARG_KEYS`; the
-  dispatcher re-checks it with `tool-validation.ts#validateToolArgs`. `get_observation` therefore
-  advertises the arguments its handler actually reads.
+## Runtime evidence (seed 1)
 
-## What works
+Probe: `probes/probe-clock-core.seed1.ts` (output `probes/probe-clock-core.seed1.out`).
 
-- The agent can ground itself on the exact clock coordinate (`yearIndex`, `day`, `phase`, `tick`)
-  and a resolved calendar `date` through one read-only tool available in all phases.
-- Round budget, callable tools and enabling-tool hints travel with the observation/envelope, so the
-  agent can plan a phase before spending rounds. Two `--seed 1` runs would see the same opening
-  coordinate (static contract; runtime not re-probed).
+- First `get_observation` returned `code: "OK"`, `tick: 0`, `yearIndex: 0`, `day: 1`, `phase: "morning"`, `date.iso: "2026-03-01"`, `date.season: "spring"`.
+- The same observation listed the 13 live systems in canonical order.
+- After one `end_phase`, the state clock was `{ ticks: 1, day: 1, phase: "afternoon" }`.
 
-## What is broken or missing for an AI agent
+What works:
 
-- **No explicit crop-year progress field (F5).** The observation publishes the raw `tick` but not a
-  derived `ticksIntoYear = tick - yearIndex * TICKS_PER_CROP_YEAR` or `ticksRemainingInYear`. An
-  agent must derive 1460-boundary progress itself. This is an observability gap, not a clock defect.
-  Fix: add both derived fields to `buildObservation`, sourced from `calendar.ts#TICKS_PER_CROP_YEAR`.
+- Tick, day, year index, phase and calendar date are visible before time advances.
+- Round budget is visible through the dispatcher envelope (`roundsUsed`, `roundsLeft`, `phaseClosing`).
+- A rejected `end_day` response names `enablingTool: "advance_one_day"`.
+
+What is missing:
+
+- The observation has no `ticksRemaining`, `horizonEndAbsoluteDay`, `ticksPerCropYear`, or crop-year progress field (probe booleans all `false`). The agent can see `tick`, so progress is derivable only if it already knows `TICKS_PER_CROP_YEAR = 1460` and the attempt horizon.
+- The `end_day` tool description says "Advance the simulation until the next morning.", but the dispatcher rejects it outside reflection with `NOT_IN_REFLECTION` (probe: `endDayCode: "NOT_IN_REFLECTION"`). The correct non-reflection tool is `advance_one_day` (`src/farmbench/tools/registry/labor.ts:867-879`), or `end_phase` with `wake_in_days`.
 
 ## Verdict
 
-**WORKING**, with one optional observability improvement (F5). No clock-related blocker at
-orientation. No runtime probe was run.
+**Works with an observability gap.** The clock state itself is fully exposed before action; crop-year progress and the attempt horizon are not explicitly published. The `end_day` description mismatch is an agent-facing contract defect (see [findings-and-fixes.md](findings-and-fixes.md#F1)).
+

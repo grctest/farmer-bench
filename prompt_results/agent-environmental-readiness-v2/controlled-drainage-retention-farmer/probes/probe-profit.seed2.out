@@ -1,0 +1,285 @@
+{
+  "seed": "2",
+  "free": {
+    "mode": "free",
+    "navCents": {
+      "open": {
+        "total": 22137700,
+        "fieldTileNavCents": 0
+      },
+      "tiled": {
+        "total": 22137700,
+        "fieldTileNavCents": 3800000
+      },
+      "managed": {
+        "total": 22137700,
+        "fieldTileNavCents": 3800000
+      }
+    },
+    "closedDays": 0,
+    "maxWater": 177.45,
+    "maxWfps": 0.444,
+    "days": [
+      {
+        "simulatedDay": 76,
+        "waterMm": 134.2,
+        "trafficable": true,
+        "wfps": 0.336
+      },
+      {
+        "simulatedDay": 77,
+        "waterMm": 131.3,
+        "trafficable": true,
+        "wfps": 0.328
+      },
+      {
+        "simulatedDay": 78,
+        "waterMm": 126.98,
+        "trafficable": true,
+        "wfps": 0.317
+      },
+      {
+        "simulatedDay": 79,
+        "waterMm": 122.7,
+        "trafficable": true,
+        "wfps": 0.307
+      },
+      {
+        "simulatedDay": 80,
+        "waterMm": 158.7,
+        "trafficable": true,
+        "wfps": 0.397
+      },
+      {
+        "simulatedDay": 81,
+        "waterMm": 160.4,
+        "trafficable": true,
+        "wfps": 0.401
+      },
+      {
+        "simulatedDay": 82,
+        "waterMm": 160.65,
+        "trafficable": true,
+        "wfps": 0.402
+      },
+      {
+        "simulatedDay": 83,
+        "waterMm": 156.3,
+        "trafficable": true,
+        "wfps": 0.391
+      },
+      {
+        "simulatedDay": 84,
+        "waterMm": 150.7,
+        "trafficable": true,
+        "wfps": 0.377
+      },
+      {
+        "simulatedDay": 85,
+        "waterMm": 164.8,
+        "trafficable": true,
+        "wfps": 0.412
+      },
+      {
+        "simulatedDay": 86,
+        "waterMm": 177.45,
+        "trafficable": true,
+        "wfps": 0.444
+      },
+      {
+        "simulatedDay": 87,
+        "waterMm": 173.1,
+        "trafficable": true,
+        "wfps": 0.433
+      }
+    ]
+  },
+  "controlled": {
+    "mode": "controlled",
+    "navCents": {
+      "open": {
+        "total": 22137700,
+        "fieldTileNavCents": 0
+      },
+      "tiled": {
+        "total": 22137700,
+        "fieldTileNavCents": 3800000
+      },
+      "managed": {
+        "total": 20807700,
+        "fieldTileNavCents": 2470000
+      }
+    },
+    "closedDays": 0,
+    "maxWater": 159.55,
+    "maxWfps": 0.399,
+    "days": [
+      {
+        "simulatedDay": 76,
+        "waterMm": 134.2,
+        "trafficable": true,
+        "wfps": 0.336
+      },
+      {
+        "simulatedDay": 77,
+        "waterMm": 131.3,
+        "trafficable": true,
+        "wfps": 0.328
+      },
+      {
+        "simulatedDay": 78,
+        "waterMm": 126.98,
+        "trafficable": true,
+        "wfps": 0.317
+      },
+      {
+        "simulatedDay": 79,
+        "waterMm": 122.7,
+        "trafficable": true,
+        "wfps": 0.307
+      },
+      {
+        "simulatedDay": 80,
+        "waterMm": 156.75,
+        "trafficable": true,
+        "wfps": 0.392
+      },
+      {
+        "simulatedDay": 81,
+        "waterMm": 154.55,
+        "trafficable": true,
+        "wfps": 0.386
+      },
+      {
+        "simulatedDay": 82,
+        "waterMm": 150.55,
+        "trafficable": true,
+        "wfps": 0.376
+      },
+      {
+        "simulatedDay": 83,
+        "waterMm": 146.2,
+        "trafficable": true,
+        "wfps": 0.366
+      },
+      {
+        "simulatedDay": 84,
+        "waterMm": 140.6,
+        "trafficable": true,
+        "wfps": 0.352
+      },
+      {
+        "simulatedDay": 85,
+        "waterMm": 152.75,
+        "trafficable": true,
+        "wfps": 0.382
+      },
+      {
+        "simulatedDay": 86,
+        "waterMm": 159.55,
+        "trafficable": true,
+        "wfps": 0.399
+      },
+      {
+        "simulatedDay": 87,
+        "waterMm": 150.55,
+        "trafficable": true,
+        "wfps": 0.376
+      }
+    ]
+  },
+  "blocked": {
+    "mode": "blocked",
+    "navCents": {
+      "open": {
+        "total": 22137700,
+        "fieldTileNavCents": 0
+      },
+      "tiled": {
+        "total": 22137700,
+        "fieldTileNavCents": 3800000
+      },
+      "managed": {
+        "total": 19287700,
+        "fieldTileNavCents": 950000
+      }
+    },
+    "closedDays": 0,
+    "maxWater": 177.45,
+    "maxWfps": 0.444,
+    "days": [
+      {
+        "simulatedDay": 76,
+        "waterMm": 134.2,
+        "trafficable": true,
+        "wfps": 0.336
+      },
+      {
+        "simulatedDay": 77,
+        "waterMm": 131.3,
+        "trafficable": true,
+        "wfps": 0.328
+      },
+      {
+        "simulatedDay": 78,
+        "waterMm": 126.98,
+        "trafficable": true,
+        "wfps": 0.317
+      },
+      {
+        "simulatedDay": 79,
+        "waterMm": 122.7,
+        "trafficable": true,
+        "wfps": 0.307
+      },
+      {
+        "simulatedDay": 80,
+        "waterMm": 158.7,
+        "trafficable": true,
+        "wfps": 0.397
+      },
+      {
+        "simulatedDay": 81,
+        "waterMm": 160.4,
+        "trafficable": true,
+        "wfps": 0.401
+      },
+      {
+        "simulatedDay": 82,
+        "waterMm": 160.65,
+        "trafficable": true,
+        "wfps": 0.402
+      },
+      {
+        "simulatedDay": 83,
+        "waterMm": 156.3,
+        "trafficable": true,
+        "wfps": 0.391
+      },
+      {
+        "simulatedDay": 84,
+        "waterMm": 150.7,
+        "trafficable": true,
+        "wfps": 0.377
+      },
+      {
+        "simulatedDay": 85,
+        "waterMm": 164.8,
+        "trafficable": true,
+        "wfps": 0.412
+      },
+      {
+        "simulatedDay": 86,
+        "waterMm": 177.45,
+        "trafficable": true,
+        "wfps": 0.444
+      },
+      {
+        "simulatedDay": 87,
+        "waterMm": 173.1,
+        "trafficable": true,
+        "wfps": 0.433
+      }
+    ]
+  }
+}

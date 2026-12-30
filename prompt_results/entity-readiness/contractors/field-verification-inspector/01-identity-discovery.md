@@ -1,31 +1,30 @@
-# Stage 1 — Identity, service ID and discovery
+# 01 — Identity, service ID and discovery
 
-**Verdict: Pass.** Both tools are exposed exactly once, provider-visible, and the schema admits all eight check kinds before filing.
+**Stage verdict: Partial.** `verify_field` and `verify_ecosystem_credits` are exposed once each through the registry and `exportToolSchemas`, all eight check kinds are admitted, and both tools are reachable. Discovery of the check-kind list is through the `verify_field` description and enum only; there is no dedicated check-kind read tool, and the exported schema carries one dead `anyOf` branch (FVI-14).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| `verify_field` registered once, phase `M/A/E`, domain `scheduler` | `src/farmbench/tools/registry/scheduler.ts:617-620` (`order: 16`, `name: 'verify_field'`) | source-verified |
-| `verify_ecosystem_credits` registered once, phase `*`, domain `ecosystem_markets` | `src/farmbench/tools/registry/advanced-systems.ts:2195-2215`, included at `:3098` | source-verified |
-| Duplicate registration fails at module load | `src/farmbench/tools/registry.ts#TOOL_BY_NAME:908-917` | source-verified |
-| Provider visibility + schema export share one admission authority | `registry.ts#providerVisibleTools:968-970`, `#exportToolSchemas:1157-1171` | source-verified |
-| Eight check kinds admitted through three aliases | `foundation-seams.ts#VERIFY_CHECK_KINDS:60-69`; `scheduler.ts:631-641` | source-verified |
-| Standalone kinds named in schema/description | `scheduler.ts:624-625`, `verification.ts#VERIFY_CHECK_OPERATIONS:34-43` | source-verified |
-| Discovery of valid kinds on error | `scheduler.ts:713-722` (`VALIDATION_ERROR` with `validCheckKinds`) | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `verify_field` once in `schedulerToolEntries` (`tools/registry/scheduler.ts`); `verify_ecosystem_credits` once in `advancedSystemsToolEntries` (`tools/registry/advanced-systems.ts`); duplicate names throw in `TOOL_REGISTRY`; both exported by `exportToolSchemas` (`tools/registry.ts`) | source-verified |
+| Exposed (schema) | Partial | `VERIFY_CHECK_KINDS` (8) in `foundation-seams.ts`; static `exportToolSchemas()` output shows `check_kind` and `check` enums with all eight; `checkKind` dropped by `canonicalArgKeys`; dead `anyOf` requires undeclared `workOrderId` | source-verified |
+| Reachable | Pass | `verify_field` domain `scheduler`, phase `M/A/E`, no `prerequisite`/`available` (`availableToolsForState`); `verify_ecosystem_credits` phase `*`, no prerequisite; `verify_field` requires a complete prior work order (normal season path); `verify_ecosystem_credits` requires an enrolled record, reachable via `enroll_ecosystem_market` + bound `file_log_entry` | source-verified |
+| Executed | Pass | Dispatcher routes by registry name → `schedulerToolEntries`/`advancedSystemsToolEntries` handlers; schema validation admits the eight enum values | source-verified (no runtime probe) |
+| Effective | Pass | Handler writes `extendedSystems.verification.outcomes` and `ecosystemMarkets.records` via `recordVerificationOutcome`/`verifyEcosystemCreditsFromState` | source-verified |
+| Observable | Partial | `get_verification_status` and `get_ecosystem_markets` are read-only; check-kind list appears only in the `verify_field` description/schema | source-verified |
+| Recoverable | Pass | Specific codes for unknown/incomplete work order, unknown zone, unknown machine, bad check kind; schema validation rejects unknown properties | source-verified |
+| Settled and durable | N/A | Settlement is covered in [10-settlement-nav.md](10-settlement-nav.md) | source-verified |
+| Repeatable and economical | Partial | Discovery is sufficient, but the clean-audit credit cannot be reached (FVI-01) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action & schema:** `verify_field` (`action: 'verify'`), hand-written closed `inputSchema`, `additionalProperties: false`, required work-order alternative via `WORK_ORDER_ID_ANY_OF` (`scheduler.ts:626-659`). `checkKind`/`check_kind`/`check` each `enum: [...VERIFY_CHECK_KINDS]` = `dig_check, coverage_check, loss_check, stand_count, spray_card, feed_audit, bin_probe, calibration_check`. `verify_ecosystem_credits` (`action: 'verify'`), required `recordId`, optional `fieldId`/`field_id`/`loggedActions`/`practice` (`advanced-systems.ts:2204-2215`).
-- **Registration & availability predicate:** central `TOOL_REGISTRY` sorts ordered domain entries (`registry.ts:844-905`); `TOOL_BY_NAME` throws on duplicates (`:908-917`); `providerVisibleTools` filters `placeholder`/`agentSafe` (`:962-970`); neither tool declares `available` or `prerequisite`, so `availableToolsForState` returns them in their declared phases (`:1054-1088`).
-- **Handler:** `scheduler.ts:660-1170`; `advanced-systems.ts:2216-2290`.
-- **Engine mutation / scheduler / Night:** see stages 5, 10; no Night caller for the tools themselves.
-- **Persisted state & invariants:** `extendedSystems.verification` (`verification.ts:669-681`), validated by `invariants-extra.ts#assertVerificationState:2185-2224` via hub `invariants.ts:160`.
-- **Observation / alert:** `get_verification_status` (`records.ts:79-116`) and chain/get tools; **no `buildObservation` slice (VER-M2)**.
-- **Ledger / NAV:** credit and downstream postings at `verification.ts:805-817`, `scheduler.ts:1031-1047, 1082-1098`; count in scoring at `scoring.ts:689-707`.
-- **Evidence class:** all source-verified; runtime provider schema emission not re-probed.
-
-## Findings
-
-- VER-M2 (Medium): outcomes absent from `buildObservation` — see findings-and-fixes.md.
-- VER-L2 (Low): docs describe only six check kinds — see findings-and-fixes.md.
+- **Public tool/action and schema.** `verify_field` (`domain: scheduler`, `action: verify`, `phase: M/A/E`, `additionalProperties: false`). Properties expose `id`, `work_order_id`, `orderId`, `check_kind`, `check`, `zone_id`, `machine_id`, `operator`, `operator_id`, `instructionText`, `ration_components_fed`, `ration_components_expected`, `grain_moisture_pct`, `dry_run`; `anyOf` requires one work-order id spelling. `check_kind`/`check` enums equal all eight `VERIFY_CHECK_KINDS`. `verify_ecosystem_credits` (`domain: ecosystem_markets`, `action: verify`, `phase: *`, `required: [recordId]`) exposes `recordId`, `field_id`, `loggedActions`, `practice`.
+- **Registration and availability.** Registered once each. `TOOL_REGISTRY` is constructed in `tools/registry.ts` and throws on duplicate names; `providerVisibleTools()` admits both because neither is placeholder or `agentSafe: false`. `availableToolsForState` filters only on phase, `tool.available`, `tool.prerequisite`, the `hire_contractor` labour policy and the livestock-only set — none applies to these tools, so a crop-only opening still sees both in the correct phase.
+- **Handler.** `verify_field` → `schedulerToolEntries` handler; `verify_ecosystem_credits` → `advancedSystemsToolEntries` handler.
+- **Engine mutation.** `recordVerificationOutcome` appends a bounded `VerificationRecord` to `extendedSystems.verification.outcomes`; `verifyEcosystemCreditsFromState` updates one `ecosystemMarkets.records` row and, on success, issues credits/quote.
+- **Scheduler/Night caller.** `verify_field` is synchronous; it creates a completed verify work order in `state.workOrders` and is not a tick system. `verify_ecosystem_credits` is synchronous; Night settlement consumes verified records.
+- **Persisted state and invariants.** `assertVerificationState` validates `extendedSystems.verification` (check kind in set, integer rework, bounded dates, unique keys) and the credit-vs-gate agreement; invariants run after every mutation in `dispatcher.ts`.
+- **Observation/alert.** `get_verification_status` (`recordsToolEntries`) returns `checks`, `issues`, `missingRecords`, `reworkHours`, `last`, coverage, chain duties, `auditReady`, `cleanAuditCreditCents`, `unmetPrerequisites`. `get_ecosystem_markets` returns records and NAV.
+- **Ledger/NAV settlement.** Only the clean-audit credit path posts a ledger entry (`recordVerificationOutcome`); ecosystem credits settle through `settle_ecosystem_credits`.
+- **Findings.** FVI-01 (unreachable credit), FVI-05 (dead calibration check), FVI-13 (docs undercount), FVI-14 (schema dead branch/ignored readings), FVI-15 (standalone requires prior order).
+- **Runtime status.** Not re-probed.

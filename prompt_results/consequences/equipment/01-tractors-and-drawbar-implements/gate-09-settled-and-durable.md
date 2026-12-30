@@ -1,53 +1,36 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days. No probe authorized.
+**Verdict: Fully functional.**
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | `repair_machine`, `manage_shop`, `schedule_maintenance`, `calibrate_equipment`, `refuel`, `lay_up_machine`, `sell_machine`, auction tools, `contain_spill`/`record_spill`. |
-| Registration/availability predicate | Registered `M/A/E`; settlement is engine-owned inside handlers. |
-| Handler | `machinery-repair.ts`; `machinery.ts`; `machinery-logistics.ts`; `machinery-auction.ts`; `shop.ts`. |
-| Engine mutation | Ledger postings via `postLedgerEntry`/`postOnceKeyedLedgerEntry`/`postCappedLiabilityOnce`; state removals (machine) and writes. |
-| Scheduler/Night caller | `machinery-system.ts` fire/spill/leak/service settlements; `labor-system.ts` -> `advanceIncidentsNight` for fire cleanup. |
-| Persisted state | Posting journal with `onceKey`, account balances, machine marks, listing status. |
-| Observation/alert | Settlement notices (`MACHINE_FIRE`, `FUEL_TANK_LEAK`, `REPAIR_COMPLETED`, `MAINTENANCE_COMPLETED`, `SPILL_CLEANUP_DEFERRED`). |
-| Recovery action | Deferred cleanup retries next Night; repair retries refuse as already settled. |
-| Buyer/disposal gate | Sale removes the machine and posts its book value once. |
-| Ledger/NAV settlement | `ledger.ts#assertLedgerBalanced` enforces balanced postings and duplicate once keys; `scoring.ts#computeNav` prices cash + remaining machines. |
-| Exact source symbol | `ledger.ts#postLedgerEntry` (lines 150-268), `#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`, `#repairLedgerOnceKey`; `machinery-system.ts#settleMachineFireLoss`, `#settleMachineSpills`, `#applyYardTankLeak`; `emergency-response.ts#machineFireCleanupOnceKey`, `#settleMachineFireCleanup`. |
-| Evidence class | source-verified |
+| Public tool / action | Every mutating tool in the machinery/shop/scheduler/auction surface; Night completion hooks. |
+| Registration / availability predicate | Codes returned on completion (`ALREADY_SETTLED`, `ALREADY_CONTAINED`, `DUPLICATE_MACHINE`, `MAINTENANCE_ALREADY_SCHEDULED`, `MACHINE_IN_USE`) gate replays. |
+| Handler | All money moves through `postLedgerEntry` (one entry per action with a descriptive reason); state machines carry id/job keys. |
+| Engine mutation | `repairMachine`, `completeRepairJob`, `settleMachineSpills`, `settleMachineFireCleanup`, `auctionSettlement`, `applyFieldOperationCompletion`. |
+| Scheduler / Night caller | `advanceWorkOrder`/`completeWorkOrder` fire once per order tick; `completeReadyRepairs`; `advanceIncidentsNight` cleanup once-key. |
+| Persisted state | `ledger.entries`, `finance.cashCents`, `repairJobRecord.complete`, `spill.contained/paid`, cleanup `onceKey`, work-order status, `machine.resaleValueCents`. |
+| Observation / alert | `get_financial_report` / `get_upkeep` show ledger; `get_work_orders` shows completion; `get_machinery_status` shows `readyTick`. |
+| Recovery action | Duplicate calls return an idempotent code without re-charging. |
+| Buyer / disposal gate | `sell_machine` uses the same persisted condition after settlement. |
+| Ledger / NAV settlement | See below. |
+| Exact symbols | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/shop.ts#completeRepairJob`; `src/farmbench/engine/machinery-system.ts#settleMachineSpills`; `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup`; `src/farmbench/engine/scoring.ts#computeNav`. |
+| Evidence class | source-verified. |
 
-## Once-key inventory for this asset group
+## Durability proof (source-derived)
 
-| Path | Once key |
-|---|---|
-| Repair | `repairLedgerOnceKey(machineId, jobId:condition:gain)` |
-| Night fire loss | `machine-fire-loss:<fireEventId>` |
-| Fire cleanup | `machine-fire-cleanup:<fireEventId>` |
-| Pivot fire exposure | `pivot-fire-exposure:<eventId>` |
-| Machine spill cleanup | `spill-cleanup:<machineId>:<onsetTick>` |
-| Yard tank leak | keyed by tank and day (`postFuelTankLeakCostOnce`) |
+| Quantity | Posting | Replay protection |
+|---|---|---|
+| Fuel (work draw + yard refuel) | `fuel` debit / `inventory` credit; supplier refuel posts cash and a due-dated payable | tank clamp and lot FIFO; each draw is a state transition on `fuelTankL` |
+| Repair / parts | `repairs` + `parts` debit (yard half-labour + stocked part) | job record `complete` + `NOT_READY` |
+| Service | single Night `postLedgerEntry` inside `runScheduledMaintenance` | `maintenanceScheduled` cleared on completion; `MAINTENANCE_ALREADY_SCHEDULED` |
+| Cleaning | debits `clean` account 2500 c + labour pay | stamp `lastCleanoutDay` per machine-day |
+| Spill cleanup | `3600 + 15 L` + containment quote 2800 c | `onceKey` on the spill record |
+| Fire cleanup | 4500 c | `settleMachineFireCleanup` onceKey |
+| Auction / sale | one ledger entry, `equipment` credit capped by ledger balance, gain/loss to disposal accounts | machine removed from `state.machinery.machines` in the same reducer |
+| Soil / compaction | persisted in `FieldState` (not ledger), survives snapshots | recomputed from `applyFieldOperationCompletion`, not re-posted |
 
-Duplicate completion hooks: a completed order keeps `lastMachineId`, so the
-machinery pass prices its final tick once; `hasCombineLossApplied` guards the
-combine lot; `isRepairDuplicate`/`hasLedgerOnceKey` guard repair; `completeRepairJob`
-refuses an already-complete shop job. Replay of a whole day re-reads the ledger
-and refuses the same once keys.
-
-## Gap: double fuel expense
-
-For a machine with an onboard tank, `refuel` already posts
-`fuel_expense` debit / `inventory` credit for the litres put in the tank
-(`machinery-logistics.ts` lines 1079-1098). When those litres are burned,
-`scheduler/index.ts#postWorkOrderCosts` posts a second `fuel` debit and a
-second `inventory` credit for the same litres (regime branch, lines 2145-2197),
-while `machinery-system.ts` only reduces `fuelTankL`. The result is two expense
-debits and two inventory credits for one litre, with no cash effect (F-01-06).
-This is a settlement defect, not a NAV mint: cash is unchanged, but P&L and the
-inventory account are wrong.
-
-## Verdict: PARTIAL (source-verified)
-
-Once-key discipline is strong and balanced postings are asserted. The
-fuel-expense double post is a real settlement defect in the same chain.
+No path in this audit posts machinery fuel, repair, wear or soil effects on a
+second completion hook or on reflection replay.

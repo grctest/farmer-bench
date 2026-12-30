@@ -1,34 +1,54 @@
 # Stage 5 — Volume, energy and stage weights
 
-Verdict: **Fully functional** [source-verified]. Volume, energy and stage/pivot weights change persisted field water and posted cents, not just notices.
+## Scope
+
+`irrigationVolumeLitres`, `wellCapacityMm`, `irrigationEnergyKwh`,
+`irrigationEnergyCostCents`, `irrigationStageWeight` — must change persisted
+field water and the energy cash cost, not just a notice.
+
+## Trace
+
+| Symbol | Location | Formula | Consumer |
+|---|---|---|---|
+| `LITRES_PER_ACRE_MM` | `water-rights.ts:88` | 4,046.8564224 | volume, capacity |
+| `irrigationVolumeLitres` | `water-rights.ts:862` | `mm × acres × LITRES_PER_ACRE_MM` (rejects negative) | energy, `applyIrrigateCompletion` `volumeMl` |
+| `wellCapacityMm` | `water-rights.ts:366` | `capacityLpm × 1440 × condition/100 × droughtAvailability / (acres × LITRES_PER_ACRE_MM)` | `checkIrrigationFeasibility`, `applyIrrigateCompletion` clamp, `get_water_status` |
+| `irrigationEnergyKwh` | `water-rights.ts:873` | `(litres / 1e6) × (energyKwhPerMl / pumpEfficiency)` (efficiency clamped 0.05..1) | cost |
+| `irrigationEnergyCostCents` | `water-rights.ts:892` | `round(kWh × price)`, safe-integer check | settlement |
+| `IRRIGATION_STAGE_WEIGHTS` | `water-rights.ts:911` | corn flowering 1.5, grain fill 1.25; soybean grain fill 1.4; etc. | `irrigationStageWeight` |
+| `irrigationStageWeight` | `water-rights.ts:931` | table lookup, else planted/emergence 0.7, mature/failed 0.5, else 1 | `applyIrrigateCompletion` `deliveryFactor` |
+| `irrigationWindowAdvice` | `water-rights.ts:957` | weight + peak stages | observation / status |
+
+### Settlement (`applyIrrigateCompletion`, `water-rights.ts:1726`)
+
+- `appliedMm = min(effectData.mm, remainingRightMm, remainingCapacityMm)`.
+- `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor`.
+- `effectiveMm = appliedMm × deliveryFactor` (or zone-weighted with VRI);
+  `field.soil.waterMm` is increased by `min(fieldCapacity, soil+effectiveMm)`.
+- `volumeMl = irrigationVolumeLitres(appliedMm, order.acres) / 1e6`; the right's
+  `usedMl` increases by `volumeMl`; an `IrrigationEventState` records
+  `volumeMl`, `energyKwh`, `costCents` (bounded to last 400).
+- Tariff: `right.energyCostCentsPerKwh` when present (stamped by
+  `buy_water_right` from the source; surface 11¢, reclaimed 10¢), else 12¢.
+- A capacity clamp or over-allocation is disclosed (notice
+  `IRRIGATION_CAPACITY_CLAMPED` / `IRRIGATION_OVERAPPLICATION`); an over-request
+  also records an `irrigation_allocation` violation.
+- Ledger: `utilities` debit / `cash` credit for `costCents`; `finance.cashCents`
+  is set from `accountBalanceCents(ledger, 'cash')`.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Result |
 |---|---|---|
-| Exposed | Pass | `irrigate_field` depth `mm`/`depthMm`/`depth_mm`; `get_water_status` `plannedMm`/`plannedAcres` energy preview; `inspect_pivot` uniformity. |
-| Reachable | Pass | Order-time gates (stage 3); negative depth rejected as `RangeError` / validation. |
-| Executed | Pass | `applyIrrigateCompletion` computes volume, energy, stage weight, uniformity, setback efficacy and writes soil water + ledger. |
-| Effective | Pass | `targetWater` clamps soil to field capacity; `costCents` debits `utilities` and credits `cash`; stage weight multiplies effective mm. |
-| Observable/recoverable | Pass | `IRRIGATION_CAPACITY_CLAMPED`, `IRRIGATION_OVERAPPLICATION`, `PIVOT_UNIFORMITY`, `WATER_CALLER_INPUT_IGNORED` notices; `projectedEnergyCostCents` advisory. |
-| Settled/durable | Pass | One ledger posting per completion; `irrigationEvents` bounded to 400; cash via `accountBalanceCents`. |
-| Repeatable/economical | Pass (static) | `usedMl` accumulates once per volume; `pumpedTodayLitres` prevents same-day double delivery. |
+| Exposed | `irrigate_field` (phase `M/A/E`) + `get_water_status` | pass |
+| Reachable | exercises the real gate (see stage 3) | pass |
+| Executed | `createIrrigateWorkOrder` → completion dispatch (`crop-completion.ts:1775`) | pass |
+| Effective | `soil.waterMm`, right `usedMl`, energy `cash` all change | pass |
+| Observable | `get_water_status.fields[].projectedEnergyCostCents`, `wellCapacityMmAtAcres`, `pumpedTodayMm` | pass |
+| Settled | single integer-cent ledger post; `assertWater` invariants | pass |
+| Units | integer cents (`Math.round`), volume in ML on the right, kWh recorded on the event | pass |
 
-## Complete trace
+## Status
 
-- **Public tools/actions & schema**: `irrigate_field` required `[fieldId|field_id]`, `[mm|depthMm|depth_mm]`; optional `growthStage`, `uniformityPct` (caller fill only); `get_water_status` `plannedMm`, `plannedAcres`; `inspect_pivot` `uniformityPct`/`uniformity_pct`, `service`.
-- **Registration/availability**: `field-work.ts:467-489`, `water.ts:117-314`.
-- **Handler**: `applyIrrigateCompletion` (`water-rights.ts:1726-2090`). Key sequence: burst gate → right/well resolution → `appliedMm = min(mm, remainingRightMm, remainingCapacityMm)` → stage authority (`resolveIrrigationAuthority`) → `irrigationStageWeight` → `pivotUniformityFactor`/`walkPivotInspection` → `fieldWaterSetbackCheck` → `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor` → VRI settlement → `targetWater` → energy cost → ledger.
-- **Engine mutation**: `fields[fieldIndex].soil.waterMm = targetWater`; `water.rights[].usedMl += volumeMl`; `water.irrigationEvents += { volumeMl, energyKwh, costCents, wastedWaterMm? }`; `finance.cashCents -= costCents`; ledger `utilities` debit / `cash` credit.
-- **Scheduler/Night caller**: work-order completion via `crop-completion.ts:1769-1771`.
-- **Persisted state/invariants**: `state.water.irrigationEvents` bounded (`MAX_IRRIGATION_EVENTS = 400`), `usedMl <= annualLimitMl` checked at every boundary.
-- **Observation/alert**: notices above; `get_water_status` publishes per-field `wellCapacityMmAtAcres`, `pumpedTodayMm`, `windowAdvice`, `projectedEnergyCostCents` labelled `projectedEnergyAdvisory`.
-- **Ledger/NAV settlement**: `postLedgerEntry(state.ledger, clock, 'Irrigate <id>', [utilities debit, cash credit])` (`:2073-2081`).
-- **Exact symbols**: `water-rights.ts#irrigationVolumeLitres` (`LITRES_PER_ACRE_MM = 4,046.8564224`, `:88`), `#irrigationEnergyKwh` (`:873`), `#irrigationEnergyCostCents` (`:892`), `#IRRIGATION_STAGE_WEIGHTS` (`:911`, corn flowering 1.5 / grain fill 1.25; soybean grain fill 1.4; planted/emergence 0.7; mature/failed 0.5), `#irrigationStageWeight` (`:931`), `#irrigationWindowAdvice` (`:957`), `#pivotUniformityFactor` (`:987`, ≥85% → 1, else `max(0.5, 0.55+pct/200)`), `#walkPivotInspection` (`:1008`).
-- **Evidence class**: source-verified.
+Evidence class: `source-verified`. Outcome: functional.
 
-## Notes
-
-- Tariff resolution at settlement (`:1920-1926`): `right.energyCostCentsPerKwh ?? (surface ? 11 : reclaimed ? 10 : 12)`, so the 11/10/12¢-per-kWh schedule is live; the catalog supplies the tariff on purchase.
-- Energy divides megalitres by pump efficiency clamped to [0.05, 1] at 1.8 kWh/ML (`:879-889`).
-- `variableIrrigationFactor(field)` (`variable-irrigation.ts:79`) multiplies effective mm when no zoned settlement; zoned settlement uses the acre-weighted effective mm (`:1890-1904`).

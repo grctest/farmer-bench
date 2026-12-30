@@ -1,57 +1,70 @@
-# Zone-commit farmer — agent-readiness audit (re-run)
+# The zone-commit farmer
 
-**Lens:** per-zone effects compose exactly once into the whole-field multiplier.
-**Persona:** an AI agent that books/activates a multi-zone field work order, lets the four-phase
-clock advance it, watches whole-field state after each zone commit, and retries a completion to
-test idempotency — driven only by the public tool surface and source evidence (no live model
-provider, no test runs, no fixed-seed dispatcher probe re-executed).
+Audit of FarmBench's per-zone composition contract through the public tool
+surface: does each completed zone fold exactly once into the whole-field
+multiplier, is the behaviour observable to an agent, and does it compose
+order-independently to the legacy whole-field result?
 
-**Verdict: READY-WITH-GAPS.** Exactly-once zone composition is live, observable and correct at
-the field-effect level:
+Prompt: `prompts/extra-prompts/operations/06-zone-commit-farmer.md`.
+Audit date: 2026-12-29. Re-derived from the current tree and two fixed-seed
+(`--seed 1`) probes (one live dispatcher loop, one engine-level composition
+probe).
 
-- `applyZoneCompletion` is called from a live scheduler tick (`scheduler/index.ts:1147`), not
-  merely published (`lat.md/scheduler.md#Coverage encoding and zone commits`, lines 35–41).
-- The commit bit + `newlyCompletedZones` gate make a re-commit a strict no-op, and the legacy
-  whole-field completion is explicitly skipped on zoned C-owned orders so a zone factor cannot be
-  applied twice (`scheduler/index.ts:2588–2594`).
-- The composition math `legacy ** (zoneAcres/coveredAcres)` folds to the legacy whole-field
-  multiplier at 100%, including headland normalization (`zone-commit.ts:104–111`).
-- Field scalars written by the composition (`residueKgHa`, `weedSeedbank`,
-  `phosphorusStratification`, `soil.ph`, `stoneLoad`) are consumed by live agronomy/yield/soil
-  code (`agronomy.ts:1513`, `yield.ts:382`, `soil.ts:1255`) and are projected into
-  `get_observation` field blocks (`observe-views.ts:3431` via `projectFieldBlocks`), so the effect
-  is non-cosmetic and observable.
+## Overall verdict
 
-Four low-severity hardening/observability gaps remain (see `findings-and-fixes.md`). None blocks
-the loop. **The suspected seam from the prompt — a completion stamping idempotency twice or
-leaving coverage partially applied — was checked and is NOT present in this checkout.**
+**Pass with minor observability defects — zone composition is live, exact and
+idempotent, but the agent cannot see two of the multiplier inputs nor an
+explicit committed-zone/multiplier readout, and the second commit is stamped
+twice in code (harmlessly).**
 
-## Stage documents
+- `zoneFactor` is live: it is reached from `runScheduler` via
+  `applyZoneCompletion`→`applyProportionalFieldEffect` and changes the real
+  field state that feeds `soilMemoryYieldFactor` (yield), not cosmetic output.
+- A completed zone commits once; replaying the commit returns the identical
+  state/order reference with `committed: false` and no `ZONE_COMPLETE` event.
+- A partially covered zone is refused (`TypeError`).
+- Two 50/50 zone commits compose exactly to the legacy whole-field factors:
+  `weedSeedbank` `0.15 → 0.135` (`0.9`), `phosphorusStratification`
+  `0.2 → 0.14` (`0.7`), and a lime-incorporated `till` composes the pH step
+  `0.8` while only the final zone flips `lime.status`.
+- **F1 (medium):** `get_observation` does not expose `residueKgHa`,
+  `phosphorusStratification`, or a composed multiplier, so the agent cannot
+  watch half of the zone-commit effect.
+- **F2 (low):** `committedZones` is declared on the work-order observation but
+  never populated, and no public tool can commit or retry a zone commit
+  directly (it is scheduler-internal).
+- **F3 (low):** `runScheduler` stamps the zone commit twice (second
+  `commitZone` is idempotent, so no state corruption).
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zone progress/done-acres are observable; committed-zone bit is visible via the verify tool; no per-zone composition preview. |
-| 2 | Zone factor | [02-zone-factor.md](02-zone-factor.md) | `zoneFactor = legacy^fraction`, headland-normalized; live internally, no external/preview caller. |
-| 3 | Completion | [03-completion.md](03-completion.md) | `applyZoneCompletion` folds one zone; C/D-E split; live caller double-calls the (idempotent) stamp. |
-| 4 | Idempotency | [04-idempotency.md](04-idempotency.md) | Re-commit returns the identical state reference and a `null` event. |
-| 5 | Partial coverage | [05-partial-coverage.md](05-partial-coverage.md) | Coverage must be fully applied before commit; refusal is a defensive `TypeError` unreachable from tools. |
-| 6 | Composition | [06-composition.md](06-composition.md) | Product of per-zone factors equals the legacy whole-field factor; C-ops are not re-applied by the legacy path. |
-| 7 | Spatial health | [07-spatial-health.md](07-spatial-health.md) | Per-zone field scalars + memo-only rollup bump; cache invalidation is correct but coarse. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | `ZONE_COMPLETE` effects and persisted commit bits give observable, non-cosmetic evidence. |
+## Stage results
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.
+| Stage | Result | Evidence |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Partly — zones and 2 inputs visible; residue, P stratification and multiplier hidden | `source-verified`, `runtime-probed` |
+| [02 Zone factor](02-zone-factor.md) | Works — live caller chain, real field effect | `source-verified`, `runtime-probed` |
+| [03 Completion](03-completion.md) | Works — one zone folded per commit; redundant re-stamp (F3) | `source-verified`, `runtime-probed` |
+| [04 Idempotency](04-idempotency.md) | Works — retry returns identical refs, no double factor | `source-verified`, `runtime-probed`, `test-verified` |
+| [05 Partial coverage](05-partial-coverage.md) | Works — partial zone commit refused | `source-verified`, `runtime-probed` |
+| [06 Composition](06-composition.md) | Works — exact multiplicative composition | `source-verified`, `runtime-probed`, `test-verified` |
+| [07 Spatial health](07-spatial-health.md) | C-owned commits are field-level scalars + memo-bump only; D/E commits feed grid | `source-verified` |
+| [08 Evidence and settlement](08-evidence-settlement.md) | Live probe evidence; no zone-commit year artifact | `source-verified`, `runtime-probed`, `reference-artifact` |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** = read in this checkout with a cited file/symbol and (where relevant) a live
-  caller chain.
-- **committed-artifact** = committed doc or test source read here (not executed).
-- **runtime-probed** = not used; per operator constraint no tests, dispatcher probes or live model
-  provider were run. Runtime behavior was inferred from static source/symbol evidence only.
-- **historical** = the prior report in this folder, treated strictly as a lead. A
-  "Resolved since prior audit" subsection in `findings-and-fixes.md` records re-verification.
+- [verification.md](verification.md) — evidence classes, probe commands, anchors, live-caller chains, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- Stages: [01-orientation.md](01-orientation.md), [02-zone-factor.md](02-zone-factor.md), [03-completion.md](03-completion.md), [04-idempotency.md](04-idempotency.md), [05-partial-coverage.md](05-partial-coverage.md), [06-composition.md](06-composition.md), [07-spatial-health.md](07-spatial-health.md), [08-evidence-settlement.md](08-evidence-settlement.md)
+- Probes: `probes/probe-zone-commit-engine.seed1.ts|out`, `probes/probe-zone-commit-live.seed1.ts|out`
 
-## Scope
+## Method and limitation
 
-Agentic farming operations only. Farmer home life, succession, nutrient/market tech trees and
-tests execution are out of scope, per the prompt's guardrails and the operator's hard constraints.
+- Evidence classes: `source-verified`, `runtime-probed` (fixed-seed
+  dispatcher and engine probes), `test-verified`, `docs-verified`,
+  `reference-artifact`.
+- A full live 365-day dispatcher run is not practical here (roughly 1.5 s per
+  simulated phase, so a 365-day year is tens of minutes per run). Year-scale
+  evidence therefore combines short fixed-seed `--seed 1` probes, source and
+  test verification, and the committed reference artifact
+  `docs/reference/scripted-year-baseline.json` (which is `ruleset: "standard"`,
+  no zone fields — context only). This limitation is recorded in
+  [verification.md](verification.md).

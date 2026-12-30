@@ -1,53 +1,43 @@
 # Gate 5 — Persistent
 
-> Required proof: failed stand, seedbank, pathogen pressure, lot condition and debts survive documented
-> boundaries (tick, phase, year rollover).
-
-**Verdict: Partial (persistence itself is sound; the unharvested marker is not written).**
-Run identity: seed 1 (repeat 2, 3), 730 days for year-boundary claims, `realism_v1`, `full`/`individual` resolved, `baseline`/`standard`/`pragmatist`. Runtime not re-probed.
+**Verdict:** Fully functional (source-verified). No code path found that silently clears
+a failed sorghum stand, weed seedbank, compaction, pathogen pressure, lot moisture/grade
+or debt at tick, phase or year rollover. The consequence is that resolution requires an
+explicit recovery action.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | Passive tick plus `plant_field`, `harvest_field`, `terminate_crop`, `store_grain`, `sell_spot`, `borrow_operating_line`. |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState`. |
-| Handler | Work-order and finance handlers. |
-| Engine mutation | Year rollover advances `clock.yearIndex`; no annual-stand clearing write exists except the perennial expiry branch. |
-| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/clock.ts` day-365 rollover; `src/farmbench/engine/market-system.ts` Night storage/contract passes; `src/farmbench/engine/finance-system.ts` Night settlement. |
-| Persisted state | `cropStand` (including `stage`, `deathCause`, `shatterPct`, `qualityHistory`), `field.weedSeedbank`, `fieldHistory`/`zoneHistories`, `field.compaction`, inventory lots and `storageQuality`, `market.contracts`, `finance.termLoans`, obligations, notices, ledger. |
-| Observation/alert | Field status, standing-shatter and frost alerts, storage risk, payable wall. |
-| Recovery action | Late harvest, terminate failed stand, replant, dry/aerate, pay debt. |
-| Buyer/disposal gate | Sale/refusal and lien gates. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`. |
-| Exact source symbols | `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` (perennial expiry only), `src/farmbench/engine/state/invariants.ts#assertCropStands`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight`. |
-| Evidence class | source-verified. |
+| Public tool/action | `get_field_status`, `get_soil_report`, `get_inventory`, `get_nav_breakdown`, `harvest_field`, `terminate_crop` |
+| Registration / availability | `TOOL_REGISTRY`; all read tools phase `*` |
+| Handler | `buildObservation` (`observe.ts:5509`); read-only projections |
+| Engine mutation | `advanceStandDay` (`phenology.ts:1263`); `advanceFieldCrop` (`crop-completion.ts:1853`); `advanceAllZones` (`crop-zones.ts:911`); `advanceWeedSeedbank` (`soil.ts:1263`); `writeCarryOverFieldMarker` (`crop-completion.ts`) |
+| Scheduler / Night caller | `agronomy.ts`; `scheduler/index.ts`; `tick.ts#runTick` (`:83`); year-boundary Night writes field-history marker |
+| Persisted state | `field.cropStand` / `field.zones[].cropStand` (including `stage:'failed'`), `fieldHistory` no-yield row, `weedSeedbank`, `compaction`, `soil` nutrient pools, `state.inventory` lots (`moisturePct`, `grade`, `storageQuality`, `wetHoldingHours`, `valueCents`), `ledger`, `finance` (debts/receivables) |
+| Observation / alert | `get_field_status` shows failed stage / `deathCause`; `get_inventory` shows lot grade/moisture; `get_upcoming_obligations` shows deadline carry |
+| Recovery action | `terminate_crop`, `plant_field replant:true` (not reachable for sorghum — F-03), `spray_field`, `manage_storage dry_batch`/`aerate`, loan repayment |
+| Buyer/disposal gate | `settledLotPriceCents` reads persisted grade/moisture; expired/refused lots stay refused |
+| Ledger/NAV | `postLedgerEntry`; `computeNav`; `assertStateInvariants` (`state/invariants.ts:256`) |
+| Symbols | `advanceFieldCrop` (`crop-completion.ts:1853`), `writeCarryOverFieldMarker` (`crop-completion.ts`), `advanceStandDay` (`phenology.ts:1263`), `advanceZoneTick` (`crop-zones.ts:708`) |
+| Evidence class | source-verified; no runtime probe |
 
-## Boundary behaviour
+## Year-boundary checks (source-derived)
 
-- **Tick/phase:** `advanceCropStandTick` persists GDD, quality history and stage every tick; a
-  `stage: 'failed'` stand is frozen (`if (stand.stage === 'failed') return stand`), so a failed stand
-  is not silently healed by later ticks. `assertStateInvariants` validates the stand on every Night
-  close.
-- **Day 365 → year 1:** no annual `cropStand` is cleared. Only perennial stands whose `standLifeYears`
-  is exhausted are removed at day-365 Night (`#advanceFieldCrop`). An unharvested sorghum stand keeps
-  its stage/GDD/quality and keeps the field `FIELD_OCCUPIED` for planting
-  (`src/farmbench/tools/registry-work-order-planting.ts`). A healthy mature stand cannot be
-  terminated (`src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand` returns true
-  only for a failed stand or a bankable cover), so the only exit is a late harvest (or waiting for a
-  frost failure, which mature stands are exempt from).
-- **Day 730:** the same rules apply; `absoluteRunDay`/`clockAtTick` keep one monotonic coordinate
-  (`src/farmbench/core/calendar.ts`), and storage aging uses `yearIndex*365+day`
-  (`#ageStoredGrainGradesNight`), so lot condition does not reset at the boundary.
-- **Seedbank and pathogen pressure:** `#advanceWeedSeedbank` runs every tick from persisted
-  `field.weedSeedbank`; `fieldHistory` is bounded to four seasons (`withFieldHistory` slices to 4)
-  but never zeroed at year rollover. Rotation pressure for sorghum is recomputed from those rows.
-- **Debts and receivables:** `finance.termLoans`, `accounts_payable` and receivables are ledger
-  projections (`#accountBalanceCents`) and are not reset anywhere on the year boundary.
-
-## The gap
-
-`src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` is the only persisted carry-over
-marker for an unharvested stand, and its evidence row (a planting row without a yield) is never
-written by the live planting path (`#withPlantingHistoryQuality` has no caller). Sorghum is also not
-in the marker table. The stand itself persists, but the documented successor haircut does not.
+- **Failed/unharvested sorghum stand:** `advanceFieldCrop` does not clear `field.cropStand`
+  at day 365; the stand persists and blocks planting via `FIELD_OCCUPIED`
+  (`registry-work-order-planting.ts:714`, `field-work.ts:279`). `advanceAllZones` mirrors
+  this for zone stands (`crop-zones.ts:911`). No phantom lot or cash is created.
+- **Field history marker:** `writeCarryOverFieldMarker` writes a no-yield row at the
+  day-365 Night for marked crops; sorghum is not in a dedicated marker set, so its
+  carry-over is the persisted stand, not a phantom harvest.
+- **Soil and weed legacy:** `weedSeedbank` and `compaction` persist; compaction relieves at
+  ×0.999 on dry Nights and via tillage only.
+- **Lot condition:** `storageQuality.storedDay`/`storedYearIndex` and `grade` persist across
+  the year boundary; `grainGradeAfterStorageDays` continues aging on the 1.5× clock for
+  `storage_sensitive`.
+- **Debts and receivables:** `ledger`/`finance` persist under `postLedgerEntry`; no reset
+  branch found.
+- **No silent reset:** the only `cropStand` removal paths are explicit
+  `terminate_crop` (`crop-completion.ts` terminate branch) and perennial stand-life
+  retirement (not applicable to annual sorghum).

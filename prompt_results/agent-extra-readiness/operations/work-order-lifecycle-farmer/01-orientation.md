@@ -1,24 +1,34 @@
-# Stage 1 — Orientation
+# 1. Orientation
 
 **Question:** does the agent see each order's current status and available operations before acting?
 
-## What works (source-verified)
+## What the docs promise
 
-- `src/farmbench/engine/observe.ts#buildObservation` (observe.ts:4013) assembles one `Observation` per round; its `WorkOrderObservation` type (observe.ts:1949–2002) publishes `id`, `operation`, `fieldId`, `status`, `progressPct`, `pausedReason`, `priority`, `dueDay`, `machineId`, `operatorId`, `acres`, `domain`, `enterpriseId`, `resumeConditions`, `stale`, `createdTick`, `startedTick`, `committedZones`, plus fairness, coverage and gate views. The gate view (`observe-views.ts#workOrderGateView`, :2084) adds `operatorQualified`, `operatorFatigue`, `daylightLegal`, automation and machine-service readouts.
-- The read tool `get_work_orders` (`src/farmbench/tools/registry/observe.ts:450`) returns **all** `state.workOrders`, including terminal ones, with cursor/limit paging. So an agent can confirm a transition to `complete`/`cancelled`/`failed` after acting.
-- `get_work_order_resume` (`src/farmbench/tools/registry/scheduler.ts:1176`) answers "can this paused order resume?" from real state via `autoResumeDecision`, with `allowed`, `action`, `decisionCode`, `reason`, `sunkCostCents` and `autoCancelPausedDays`.
-- `lat.md/tools.md:33` documents this split: terminal orders are filtered from the headline observation, and proposed orders surface as `work_order` alerts naming `activate_work_order`.
+- `lat.md/scheduler.md#Work orders` — "A work order tracks operation, field or zone, progress, status, and resume conditions", with `WorkOrderState` (`src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState`).
+- `lat.md/tool-domains.md#Work-order tools` — work-order tools create, activate, pause, resume, cancel and terminate.
+- `lat.md/tool-catalog.md` — `get_observation`, `get_validity_status`, `get_fields`, `get_inventory`, `get_work_orders` and `get_notices` are the always-available read surface.
 
-## What is broken / missing for an agent
+## What the code does
 
-1. **No legal-transition readout.** There is no `availableOperations`, `allowedTransitions`, `nextStatuses` or equivalent field anywhere under `src/farmbench` (grep: no matches). The agent sees `status` and `operation` but must infer which verb is legal next from tool descriptions or the `ALLOWED` table in source — which is not published in `lat.md/scheduler.md#Work orders`.
-2. **Terminal orders are invisible in the main observation.** `observe-views.ts:4820–4821` filters with `!TERMINAL_WORK_ORDER_STATUSES.has(order.status)`. An agent that never calls `get_work_orders` cannot tell a completed order from a deleted one; completion evidence is only in the tool result or a separate read.
-3. **Argument vocabulary mismatch at activation (see F1).** `activate_work_order` has no hand-written `inputSchema`; its generated provider schema (`input-schema-fallbacks.json`, tool `activate_work_order`) omits `workOrderId`, while `get_work_order_resume`'s own description tells the agent to "Pass workOrderId". An agent following that guidance can trigger `UNKNOWN_ID` at the activation core.
+- `buildObservation` (`src/farmbench/engine/observe.ts`) exposes `workOrders: WorkOrderObservation[]` (`observe.ts:4865`) and delta changes (`observe.ts:4936`). `WorkOrderObservation` (`observe.ts:2858`) picks `id, operation, fieldId, status, progressPct, pausedReason, priority, dueDay, machineId, operatorId, acres, domain, enterpriseId, pausedDay, pausedYearIndex, resumeConditions, stale, dueYearIndex, createdTick, startedTick, committedZones` plus derived fairness/gate fields.
+- `observe-views.ts:7331-7332` filters `state.workOrders` by `!TERMINAL_WORK_ORDER_STATUSES.has(order.status)` before projecting them, so completed/cancelled/failed orders are intentionally hidden from the main observation.
+- Alerts for work orders (`observe-views.ts:7472-7545`) exist only for `proposed`, `queued` and the three `paused_*` statuses, naming the enabling tool (`activate_work_order`, `get_action_capacity`, `resume_work_order`, `get_zone_status`, `repair_machine`, `delegate_work_order`). `active` and terminal orders get no alert.
+- `get_work_orders` (`src/farmbench/tools/registry/observe.ts:507`) returns the raw `state.workOrders` array (optional `cursor`/`limit` paging), so terminal orders remain reachable by an explicit read.
+- `get_action_capacity` and `get_work_order_resume` (`src/farmbench/tools/registry/scheduler.ts:194, 1181`) give capacity and resume-visibility views.
 
-## How to fix
+## Runtime evidence (`probes/probe-lifecycle.seed1.ts`, `probe-settlement.seed1.ts`)
 
-- Add a `legalTransitions` (or `availableOperations`) field to `WorkOrderObservation`, derived from `src/farmbench/engine/scheduler/work-orders.ts#ALLOWED` (export a read-only accessor) so the agent sees the permitted next statuses per order.
-- Either stop filtering terminal orders from the headline observation or add a bounded `recentlyCompleted` slice with ids and settling tick; keep `get_work_orders` as the full history.
-- Register `workOrderId` in `COMMON_TOOL_ARG_KEYS` / `TOOL_ARG_KEYS_BY_NAME` and read it in `activateOperationWorkOrder` (fixed in F1).
+- After `start_work_order` the observation exposed the order with `status: "proposed"`, `operation: "till"`, `progressPct: 0`, `pausedReason: null` and `machineId/operatorId: null`.
+- `exposesStatus: true`, `exposesOperation: true`, `exposesAvailableOperations: false` — there is no `availableOperations` / `availableTransitions` field.
+- The alert for the proposed order listed `enablingTool: "activate_work_order"`.
+- After completion, `terminalVisibleInObservation: false` while `get_work_orders` still returned the `complete` order (`stateWorkOrderCount: 1`).
 
-**Evidence:** source-verified (observe.ts:1949/4013, observe-views.ts:2084/4820, registry/observe.ts:450, registry/scheduler.ts:1176); committed-artifact (`input-schema-fallbacks.json`); no runtime probe.
+## Verdict
+
+**Partial.** The agent can always see an order's current status and operation, and for the common non-active cases sees a suggested enabling tool. It cannot see the legal next transitions for an arbitrary status, and a completed order silently disappears from the primary observation.
+
+## Fixes
+
+- Add a derived `allowedTransitions` field to `WorkOrderObservation` from the single `ALLOWED` table (`work-orders.ts:578`) so the agent never has to infer legal edges from tool descriptions.
+- Either keep a bounded `recentlyCompleted` slice in the observation or document the filter; a completing agent currently has to call `get_work_orders` to confirm its own settlement.
+

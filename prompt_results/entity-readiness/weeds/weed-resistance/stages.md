@@ -1,17 +1,17 @@
-# Stage traces — superseded
+# Stage index
 
-The prior single-file stage trace has been superseded by this re-run's
-one-document-per-stage structure required by
-`prompts/plan-prompt/weed-03-weed-resistance.md`:
+Overall verdict: **Partially functional** (source-verified; runtime not re-probed).
 
-- [Stage 1 — Identity and state](stage-01-identity-and-state.md)
-- [Stage 2 — Dynamics and live callers](stage-02-dynamics-and-live-callers.md)
-- [Stage 3 — Advisory separation](stage-03-advisory-separation.md)
-- [Stage 4 — Control decision and economics](stage-04-control-decision-and-economics.md)
-- [Stage 5 — Cross-season persistence](stage-05-cross-season-persistence.md)
-- [Stage 6 — Observation and alerts](stage-06-observation-and-alerts.md)
-- [Stage 7 — Failure modes and recovery](stage-07-failure-modes-and-recovery.md)
-- [Stage 8 — Profit, invariants and repeatability](stage-08-profit-invariants-and-repeatability.md)
+| # | Stage | Verdict | Stage document |
+|---|---|---|---|
+| 1 | Identity and state | Pass (1 disclosure gap) | [stage-01-identity-and-state.md](stage-01-identity-and-state.md) |
+| 2 | Dynamics and live callers | Pass | [stage-02-dynamics-and-live-callers.md](stage-02-dynamics-and-live-callers.md) |
+| 3 | Advisory separation | Pass | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) |
+| 4 | Control decision and economics | Partial | [stage-04-control-decision-and-economics.md](stage-04-control-decision-and-economics.md) |
+| 5 | Cross-season persistence | Pass | [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) |
+| 6 | Observation and alerts | Partial | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | Partial | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | Technical pass / economics unverified | [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) |
 
-See the [README index](README.md) for the verdict and
-[findings-and-fixes.md](findings-and-fixes.md) for open/resolved findings.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) (1 High, 3 Medium, 7 Low).
+Verification and anchors: [verification.md](verification.md).

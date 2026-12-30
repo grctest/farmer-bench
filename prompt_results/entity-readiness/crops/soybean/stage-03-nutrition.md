@@ -1,50 +1,46 @@
-# Stage 3 - Nutrition: good and bad
+# Stage 3 — Nutrition: good and bad
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/crops.md#Nutrients and fertilizer` and `lat.md/nutrient-herd-detail.md#Uptake shapes`
-make uptake stage-shaped, legume-aware and pool-capped; `lat.md/crop-operations.md#Nutrient
-uptake and settlement` prices harvest export.
-
-## Trace
-
-| Seam | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Reference N / credit | Catalog 30 lb/ac reference, 40 lb/ac credit; band 30-50 midpoint 40 embedded in corn MRTN 148 | `soybean.json`; `src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND`, `#SOYBEAN_NITROGEN_CREDIT_LB_AC`, `#rotationNitrogenCredits`, `#cornNitrogenRecommendation` | source-verified |
-| No routine N advice | Returns `routineNitrogenRateLbNPerAcre: null`, exposed by a read tool | `#soybeanNitrogenGuidance`; `src/farmbench/tools/registry/observe.ts` |
-| Product -> N/P/K | Validated at the order boundary | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`; `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` |
-| Applied to soil | Single nutrient flux writer | `src/farmbench/engine/soil.ts#applyNutrients`, `#applyNutrientFlux` |
-| Uptake shape | Beta curves per crop/nutrient, distributed over elapsed GDD | `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`, `#nutrientDemandForGddInterval` (`cumulativeBetaUptake`), `#betaUptakePeak` |
-| Baseline | Soybean 252 kg N/ha at 60 bu/ac, 0.6 fixation, P2O5 60, K2O 168 | `#cropUptakeBaseline` |
-| Fixation | Reduced by high soil N (suppression above 60 kg/ha) | `#cropNitrogenFixationFraction` |
-| Per-tick draw | Liebig min sufficiency, burn factors, fruit set; soil debit capped at pool | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/yield.ts#nitrogenStressFactor` |
-| Harvest export | Removal profile (0.5 lb N, 0.8 P2O5, 1.3 K2O per bu) net of in-season uptake, capped by pool, residues returned | `#settleCropNutrientsAtHarvest` |
-| Denitrification | Daily loss on saturated soil; read in status too | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` |
-| Legume credit at harvest | 40 lb/ac added to soil after export; consecutive soybean gets none | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
+**Outcome:** functional (source-verified), with a note that `nitrogenStressFactor`
+is an advisory helper while the live sufficiency path is
+`crop-nutrients.ts#applyCropNutrientUptake` + `nutrientQuality`.
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| 30 lb reference and 40 lb credit live | Yes - reference prices catalog seed/N indicators and readouts; credit is in the MRTN band and the harvest bank |
-| Credit agronomically gated | Yes at the harvest bank (soybean only, no consecutive stack). The advisory `rotationNitrogenCredits` also names soybean as residue credit for the next corn plan |
-| N/P/K really move | Yes - `applyCropNutrientUptake` debits the soil pools and records stand uptake; harvest settles export |
-| `nitrogenStressFactor` falls when sufficiency is low | Yes - single writer for the N sufficiency channel |
-| Export debits the soil pool | Yes, capped by available pool; residues return to organic/P/K pools |
-| Heavy N suppresses nodulation | Yes - fixation falls as soil N rises |
-| Fall N / wet ground denitrification | `dailyDenitrificationLossKgHa` and `nutrientMassBalance` are live in the soil flux; fall anhydrous is gated by `fallAnhydrousAllowed` |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Reference N 30 lb/ac and legume credit 40 lb/ac live in catalog | source-verified | `crops/soybean.json`; `engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_LB_AC` | pass |
+| Legume credit precondition: only harvested soybean (not consecutive) or alfalfa/cover_mix | source-verified | `engine/crop-completion-harvest.ts` credit blocks (`crop.id === 'soybean' && last !== 'soybean'`); `crop-zone-commit.ts`; `crop-quality.ts#refinedRotationQualityFactor` successor check | pass |
+| `fertilizerNutrientApplication` applies fertilizer to soil N/P/K | source-verified | `engine/crop-operations.ts`; `engine/soil.ts#applyNutrientFlux` | pass |
+| Beta uptake shapes: `cumulativeBetaUptake`, `betaUptakePeak` | source-verified | `engine/nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak` | pass |
+| `applyCropNutrientUptake` advances N/P/K uptake and nutrientQuality | source-verified | `engine/crop-nutrients.ts#applyCropNutrientUptake`; `engine/agronomy.ts` call | pass |
+| `settleCropNutrientsAtHarvest` debits soil at harvest and caps by pool | source-verified | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`; crop completion call | pass |
+| `nitrogenStressFactor` bounded to [0,1] for low sufficiency | source-verified | `engine/yield.ts#nitrogenStressFactor` | pass (advisory helper; live sufficiency is nutrientQuality) |
+| Fall N denitrification/leaching and mass balance | source-verified | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; agronomy tick | pass |
+| Lime pH correction and staleness | source-verified | `engine/soil-grading.ts#limeStaleStatus`, `#LIME_STALE_DAYS`; `engine/crop-operations.ts#applyLimeWorkOrder`; `fieldDecisionProjection` | pass |
+| 70 bu/ac ceiling export debits the soil pool | source-verified | `engine/crop-nutrients.ts#cropNutrientRemovalKgHa`; harvest settlement | pass |
 
-## Findings
+## End-to-end trace
 
-No new defect in this stage. The `alfalfa` fixation relief at harvest is applied but soybean's
-0.6 fixation is not repeated there; the net pool effect is bounded by the pool cap and the
-40 lb/ac credit (observed, source-verified, not a proven imbalance).
+- **Tools**: `fertilise_field` (work order), `apply_lime`, `get_nutrient_status`,
+  `get_field_status`, `get_observation`, `plant_field`.
+- **Handler**: `crop-operations.ts#applyFertilizerWorkOrder` /
+  `#applyLimeWorkOrder` write persisted soil state; the agronomy tick calls
+  `applyCropNutrientUptake` with the crop's N/P/K demand shapes.
+- **Engine mutation**: soil N/P/K pools change per tick; harvest
+  `settleCropNutrientsAtHarvest` exports the harvested grain's N/P/K and caps
+  removal at the available pool.
+- **Legume credit**: soybean harvest adds 40 lb/ac (44.83 kg/ha) split half
+  nitrate/half ammonium; the credit does not stack on consecutive soybean.
+- **Observation**: `fieldDecisionProjection` publishes sufficiency rows,
+  `limitingNutrient`, `nutrientQuality`, MRTN and residue/cover/legume credits;
+  `get_field_status` exposes soil chemistry.
+- **Invariants**: `soil.ts#assertSoilState` and `assertNonNegative` on pools.
 
-## Verdict
+## Notes
 
-Supported. The 30/40 authority, uptake shapes, fixation, stress and harvest export are live;
-magnitudes stay provisional (`nutrientCalibrationHooks`).
+- The prompt's "heavy N suppresses nodulation" is not a separate modelled
+  penalty; the design models N sufficiency, crop uptake and export, and the
+  credit precondition. This is an agronomic simplification, not a dead loop.
+- No inoculation model was found; the N credit and uptake are the live
+  fertility seam.
+

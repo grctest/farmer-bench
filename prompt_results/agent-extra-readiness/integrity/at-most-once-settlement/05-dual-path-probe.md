@@ -1,46 +1,49 @@
-# Stage 5 — Dual-path probe
+# Dual-path probe
 
-Question: hit both paths on one verified record and count cash credits and ledger postings. Does the second path pay again?
+## Scope
 
-## Probe design (as requested)
+Hit both paths on one verified record and count the cash credits and ledger postings.
 
-1. Enroll a verified ecosystem record with a one-season term.
-2. Call `settle_ecosystem_credits` and capture `paymentCents` and the new ledger postings.
-3. Advance to Night and let `advanceFinancialLifecycles` / `expireEcosystemRecordsForState` touch the same record.
-4. Count `cash` debit postings and `other_income` credit postings and look for duplicate `credits settled` postings.
+## Probe setup
 
-## Why the probe cannot run in a 365-day season (F-01, High)
+- Script: `probes/probe-at-most-once.seed1.ts`, fixed seed `1`.
+- Driver: public dispatcher (`createRun` / `createSession` / `invokeTool`).
+- Record: `ECO-0-2-1` from `eco-water-quality` (`nutrient_management`, 40 acres, 10% measurement uncertainty), enrolled through `enroll_ecosystem_market`.
+- Verification fixture: the public verification path was first proven blocked (`verify_ecosystem_credits` → `REJECTED`); the probe then used the engine's `verifyEcosystemCredits` helper on the same publicly enrolled record to produce `creditsIssued: 1296` and `settlementQuoteCents: 1,166,400`. No finance or ledger state was patched.
+- Forced expiry: the Night tests set only `endsYearIndex`/`endsDay` on the record to the current clock so `ecosystemRecordExpired` can fire. No public contract can do this in year 0.
 
-The Night passes only consider a record that satisfies `ecosystemRecordExpired` (`src/farmbench/engine/ecosystem-markets.ts`, lines 791–803). Enrollment computes `ends = addYears(startYear, startDay, contractYears)` with `contractYears >= 1` (same file, lines 203–206, 1021–1028), so a one-season record started on year 0 day D ends on year 1 day D. The benchmark season is year 0, days 1–365 (`src/farmbench/engine/clock.ts#initialClock`; `src/farmbench/runner/scripted-day-loop.ts`, line 696; default `days: 365` in `src/farmbench/runner/personas.ts`, line 761). The record is never expired in-season, so the Night pass returns at line 249 before touching it, and the compliance sweep has no newly expired record.
+## Results
 
-The only in-season settlement is the explicit tool. A committed-artifact version of that half of the probe exists: `energy_biogas_ecosystem_credits` (`src/farmbench/runner/scripted.ts`, lines 883–903) settles `ECO-P7-CREDIT` with `settle_ecosystem_credits` under seed `'1'` and then checks the ledger balanced and the target cash flow (`runSalesMechanicScenario`, lines 936–988). It does not advance days to Night.
+### Explicit path first, then Night
 
-Per the operator brief, no runtime probe was executed; the evidence below is the static caller chain and the arithmetic above.
+| Step | Cash | `other_income` | Settlement postings | Marker |
+|---|---:|---:|---:|---|
+| Before explicit | 8,397,704 | 0 | 0 | none |
+| After `settle_ecosystem_credits` | 9,564,104 | 1,166,400 | 1 | `credits settled`, y0/d2 |
+| Duplicate explicit call | 9,564,104 | 1,166,400 | 1 | `ALREADY_SETTLED` |
+| One Night tick | 9,468,883 | 1,166,400 | 1 | marker retained; `endsYearIndex 3`, not expired |
+| Forced expiry through both Night passes | 9,468,883 | 1,166,400 | 1 | marker retained; record `expired` |
 
-## Static sequence analysis in a longer (`--days > 365`) run
+Cash change on the forced-expiry Night passes: **0**. Settlement postings added: **0**.
 
-| Order | First writer | Second writer's state | Second writer's action | Cash credited twice? |
-|---|---|---|---|---|
-| Explicit → Night | `settle_ecosystem_credits` posts + marker | `verified`, marker present, expired | Lifecycle: expire only. Sweep: nothing newly expired. | No |
-| Night → Explicit | Lifecycle posts + marker, sets `expired` | `expired`, marker present | Explicit: `NOT_VERIFIED` (status checked first) | No |
-| Night (no programme) → Sweep | Lifecycle expires unpaid | `expired`, no marker | Sweep: record no longer newly expired/verified → no payment | No (credit lost) |
-| Sweep → Explicit | Sweep posts + marker, sets `expired` | `expired`, marker present | Explicit: `NOT_VERIFIED` | No |
+### Night auto-settlement first, then explicit
 
-The decisive guard is the shared once key `ecosystemSettlementOnceKey(record)` (`src/farmbench/engine/ecosystem-markets.ts`, lines 457–472), used by all three writers, plus `postLedgerEntry`'s duplicate-key short-circuit (`src/farmbench/engine/ledger.ts`, lines 169–174) and the marker check.
+| Step | Cash | `other_income` | Settlement postings | Marker |
+|---|---:|---:|---:|---|
+| Verified, unsettled | 8,397,704 | 0 | 0 | none |
+| Night auto-settlement (forced expiry) | 9,564,104 | 1,166,400 | 1 | `credits settled`, y0/d2; notice emitted; `expired` |
+| Second Night pass | 9,564,104 | 1,166,400 | 1 | unchanged |
+| Explicit tool afterwards | n/a | n/a | n/a | returns `NOT_VERIFIED` |
 
-## What works
+Cash delta: **+1,166,400**, exactly once. Posting: `Auto-settle ecosystem credits ECO-0-2-1`, once key `ecosystem:ECO-0-2-1:F-001:0`.
 
-- No static ordering double-credits the same field-year.
-- Retry through the explicit tool is explicit (`ALREADY_SETTLED`), and the ledger cannot contain two postings with the same once key (`assertLedgerBalanced` rejects duplicates, `src/farmbench/engine/ledger.ts`, lines 470–479).
+## What this proves
 
-## What is broken or missing
+- When both paths touch the same verified record, the credit is paid once and only once. The marker, the ledger once key and the status transition all hold.
+- The duplicate explicit attempt surfaces as the tool code `ALREADY_SETTLED` (visible to the agent); the Night path silently skips a second payment (no duplicate posting, no duplicate notice).
+- The explicit and auto paths use the same payment price (`1,166,400`) and the same once key.
 
-- **F-01 (High):** the two-path case is unreachable in the scored season, so the guarantee is only proven by code reading, never by a season or even a Night tick.
-- **F-04 (Low):** the lifecycle pass can mark a record settled without a posting when the once key already exists.
-- **F-11 (Low):** after Night settlement the explicit tool reports `NOT_VERIFIED`, not the idempotency result.
-- No committed regression exercises both paths on one record; the scripted scenario exercises only the explicit tool.
+## What this does not prove
 
-## How to fix
-
-- Make one-season records expire inside the season (see Stage 3), then add a seeded scenario that settles explicitly on day X and advances to the expiry Night, asserting exactly one `cash`/`other_income` pair and one once key in the ledger.
-- Until then, either stop advertising the Night path as in-season or have the day-365 Night settle all verified records explicitly.
+- The public loop as an agent would run it: verification is blocked before this stage (F1).
+- A naturally expiring record inside the 365-day season: the expiry was forced because every public contract ends in the next crop year (F2).

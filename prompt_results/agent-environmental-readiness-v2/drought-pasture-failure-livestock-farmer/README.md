@@ -1,69 +1,43 @@
-# Drought-pasture-failure livestock farmer - environmental readiness audit
+# Prompt: The drought-pasture-failure livestock farmer
 
-Lens: declared drought raises per-head water demand while withering pasture, and
-grazing growth, feed reserves and forage disaster aid decide survival. Fixed
-seed, 365 days, public tool surface.
-
-This is a **re-audit after remediation**, run statically: `lat.md` docs,
-`README.md` and `src/` were read; no tests, check chain or season run were
-executed. Evidence labels: **source-verified** (read from `src/`),
-**committed-artifact** (read from a committed JSON/report artifact),
-**runtime-probed** (none in this report), **historical** (prior report claim).
-**No runtime probe was run.**
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-drought-declaration.md](02-drought-declaration.md) |
-| 3 | [03-water-demand.md](03-water-demand.md) |
-| 4 | [04-pasture-failure.md](04-pasture-failure.md) |
-| 5 | [05-feed-reserves.md](05-feed-reserves.md) |
-| 6 | [06-forage-disaster-aid.md](06-forage-disaster-aid.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Audit report for `prompts/environmental-prompts/28-drought-pasture-failure-livestock-farmer.md`. Re-derived from the current `src/` and `lat.md/` tree on 2026-12-28, with fixed-seed engine probes.
 
 ## Verdict
 
-**Live settlement, unreliable reads, and one documented drought that does
-nothing.** The `drought` event and the drought climate regime really drive 1.5x
-water consumption, 10% pasture regrowth, reserve depletion and mortality, and
-forage aid is a real settlement path. But `get_herd_status` still reports
-drought from the regime alone, reserve readouts and the stock-water notice omit
-the 1.5x need, the catalog's `severe_drought` reaches no drought gate or aid
-program, and the dedicated aid tools cannot be driven from their advertised
-schemas.
+**Works end-to-end — drought survival mechanics are wired and consequential; all six findings remediated (implementation verified 2026-12-30).**
 
-Counts: **17 open findings - 4 High, 8 Medium, 5 Low**. Against the previous
-report's five findings: **0 resolved, 2 partially resolved** (M2, L2),
-**3 still present** (H1, M1, L1), plus **12 new**.
+- Works end-to-end in probes and targeted tests: declared-drought water demand (1.5x per head, drawn from the water reserve), pasture withering (0.1x regrowth), drought-adjusted reserve cover readouts and the stock-water notice, drought-driven health/mortality settlement, and forage disaster-aid eligibility → receivable payout with dedupe and 45-day lag.
+- `severe_drought` is now a first-class drought authority: it raises water demand, withers pasture, produces nonzero severity and is claimable for forage aid, sharing one `DROUGHT_EVENT_IDS`/`isDroughtEventId` authority with `drought` and the climate drought regime.
+- `get_herd_status` and the observation herd nutrition now publish a drought-aware `droughtForageFactor` and `droughtWaterNeedMultiplier`; field pasture stops growing outside the Mar–Oct season like paddocks.
+- The dedicated `drought-pasture-failure-livestock-farmer` counterfactual is now a 365-day drought-season lane (armed drought, prepared vs neglected herd reserves/health and pasture) rather than a static soil patch.
+- See [findings-and-fixes.md](findings-and-fixes.md) for the per-finding implementation status.
 
-High findings: H1 herd-status drought readout (carried); H2 `severe_drought`
-inert; H3 `claim_disaster_aid` `kind` missing from the schema; H4 herd-targeted
-water/feed actions missing from the schemas.
+## Evidence summary
 
-## Key sources
+| Check | Result |
+|---|---|
+| Source symbol anchors | 20 checked, 0 missing |
+| Cited source files | 10 checked, 0 missing |
+| lat.md references | 6 files + anchors, 0 unresolved |
+| Runtime probes executed | 4 fixed-seed probes (`drought-probe*.ts`) |
+| Highest-severity finding | High — `severe_drought` event was not wired into drought mechanics (fixed) |
+| Remediation status | 6 findings + 1 stage-5 gap implemented and verified; targeted test `tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts` 5/5 pass |
 
-`src/farmbench/engine/events.ts#droughtActiveForState` (line 471);
-`src/farmbench/engine/livestock.ts#createLivestockSystem` (line 403);
-`src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (lines
-354-356); `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` (line
-400); `src/farmbench/engine/livestock-reserves.ts#LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER`
-(line 63), `#reserveQualityReport` (line 295);
-`src/farmbench/engine/grazing.ts#isPastureGrowingSeason`, `#DROUGHT_FORAGE_FACTOR`,
-`#paddockGrowthKgHa`; `src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa`;
-`src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS`,
-`#evaluateDisasterAid`, `#farmAcreageForAid`;
-`src/farmbench/tools/registry/foundation.ts#herdStatus` (line 694);
-`src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries` (line 91);
-`src/farmbench/tools/livestock/livestock.ts` (lines 92, 184);
-`src/farmbench/engine/water-rights.ts#droughtSeverityForState` (line 393);
-`lat.md/events-markets.md#Events`, `lat.md/nutrient-herd-detail.md#Reserves and mortality`,
-`lat.md/tool-domains.md#Schema fallbacks`.
+## Report contents
 
-## Grounded artifacts
+- [01-orientation.md](01-orientation.md) — can the agent see the drought coming and its resource state?
+- [02-drought-declaration.md](02-drought-declaration.md) — `createLivestockSystem`, `isEventActive`, event wiring
+- [03-water-demand.md](03-water-demand.md) — the 1.5x per-head multiplier and reserve consumption
+- [04-pasture-failure.md](04-pasture-failure.md) — `isPastureGrowingSeason`, `paddockGrowthKgHa`, withering forage
+- [05-feed-reserves.md](05-feed-reserves.md) — cover days and drought mortality settlement
+- [06-forage-disaster-aid.md](06-forage-disaster-aid.md) — `FORAGE_DISASTER_EVENTS`, `evaluateDisasterAid`, payout
+- [07-profit.md](07-profit.md) — preparation vs neglect, counterfactual lane
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with symbol-level fixes
+- [verification.md](verification.md) — evidence classes, anchor table and probe transcript
 
-- `docs/reference/tools/*.json` (provider schemas; used for the schema findings).
-- `docs/reference/scripted-year-baseline.json` (reference year and lens
-  counterfactuals; seed 3).
+## Method
+
+- Evidence classes used: `source-verified` (anchor resolution and code path reads) and `runtime-probed` (fixed-seed engine/tool probes below).
+- Probes were run with Bun against `buildStartingState` + `createRun` seed material; no live model provider was invoked.
+- Probes: water 1.5x ratio, pasture 0.1x ratio, health response to drought water shortfall, disaster-aid end-to-end payout, and `severe_drought` inertness.
+- `prior/` and `probes/` (if present) were left untouched; only the report markdown files were overwritten.

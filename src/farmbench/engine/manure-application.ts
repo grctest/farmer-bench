@@ -159,6 +159,28 @@ export const MANURE_WINTER_RULES = {
 } as const;
 
 /**
+ * Snow-cover proxy shared by both manure application paths. Purpose: cold
+ * precipitation is snow-covered ground at the calibrated band minimum rather
+ * than an uncalibrated 5 cm guess that no rule could ever reach. Owner: manure
+ * application; Sync: `apply_manure` and `applyFinishedCompost` both call this
+ * so the snow-covered winter branch is reachable and identical.
+ */
+export function manureSnowCoverCm(weather: {
+  readonly precipMm: number;
+  readonly tMinC: number;
+}): number {
+  if (
+    !Number.isFinite(weather.precipMm) ||
+    weather.precipMm <= 0 ||
+    !Number.isFinite(weather.tMinC) ||
+    weather.tMinC > 0
+  ) {
+    return 0;
+  }
+  return MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm;
+}
+
+/**
  * Minimal state shape carrying regulator-issued spread variances. Purpose: the
  * winter exemption must come from persisted state, never a caller boolean;
  * Owner: manure application; Sync: records use the `emergency_dnr_variance`

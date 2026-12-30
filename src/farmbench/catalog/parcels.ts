@@ -10,6 +10,15 @@ const SoilClassSchema = Type.Union([
   Type.Literal('C'),
 ]);
 
+const SoilTextureSchema = Type.Union([
+  Type.Literal('sand'),
+  Type.Literal('sandy_loam'),
+  Type.Literal('loam'),
+  Type.Literal('silt_loam'),
+  Type.Literal('clay_loam'),
+  Type.Literal('clay'),
+]);
+
 const ParcelFeatureSchema = Type.Union([
   Type.Literal('home_yard'),
   Type.Literal('shed'),
@@ -43,6 +52,8 @@ export const ParcelSchema = Type.Object(
     name: Type.String({ minLength: 1 }),
     acres: Type.Number({ exclusiveMinimum: 0 }),
     soil_class: SoilClassSchema,
+    /** Optional explicit texture so soil class and texture vary independently. */
+    soil_texture: Type.Optional(SoilTextureSchema),
     features: Type.Array(ParcelFeatureSchema, { uniqueItems: true }),
     starting_lease: Type.Boolean(),
     annual_rent_cents_per_acre: Type.Union([

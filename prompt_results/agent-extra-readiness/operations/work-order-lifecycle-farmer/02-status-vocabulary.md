@@ -1,36 +1,32 @@
-# Stage 2 — Status vocabulary
+# 2. Status vocabulary
 
 **Question:** is `WORK_ORDER_STATUSES` the complete set the runtime actually uses?
 
-## What works (source-verified)
+## What the docs promise
 
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_STATUSES` (work-orders.ts:125–136) is a closed 10-value tuple: `proposed`, `reserved`, `queued`, `active`, `paused_weather`, `paused_operator`, `paused_zone_blocked`, `complete`, `cancelled`, `failed`. `WorkOrderStatus` is derived from it (:139).
-- `src/farmbench/engine/state/invariants.ts#assertWorkOrders` (invariants.ts:904–910) validates every persisted order's `status` against `WORK_ORDER_STATUSES` and its `operation` against `WORK_ORDER_OPERATIONS`; `assertStateInvariants` runs at night close and on snapshot reads (`lat.md/simulation.md`, `lat.md/invariants.md`). So an off-list status cannot survive a committed phase.
-- The constants are re-exported through public barrels (`public/engine.ts:894`, `public/engine-operations.ts:203`), giving external callers one authoritative vocabulary.
-- No extra work-order status literal outside the set was found: other status literals (`done`, `verified`, `refused`, etc. in `lat.md/scheduler.md:88`) belong to delegation tasks, not work orders.
+`lat.md/scheduler.md#Work orders` names `WorkOrderState` and the lifecycle helpers; the schedule headers (`scheduler.md#Carry-over and resume`) enumerate weather/operator/zone-blocked pauses and the terminal statuses.
 
-## What is broken / missing
+## What the code does
 
-**Terminal membership is re-declared instead of derived from the owner.** The authoritative edge table `ALLOWED` (work-orders.ts:562–581) makes `complete`, `cancelled`, `failed` terminal (empty outgoing arrays), but the runtime copies that classification in at least 11 places across 9 files:
+- `WORK_ORDER_STATUSES` (`src/farmbench/engine/scheduler/work-orders.ts:127-141`) is:
+  `proposed, reserved, queued, active, paused_weather, paused_operator, paused_zone_blocked, complete, cancelled, failed` (10 states).
+- `ALLOWED` (`work-orders.ts:578-596`) is typed `Record<WorkOrderStatus, readonly WorkOrderStatus[]>`, so the compiler prevents a missing/extra status key at the transition table.
+- `assertWorkOrders` (`src/farmbench/engine/state/invariants.ts:1015`) rejects any order whose `status` is not in `WORK_ORDER_STATUSES`, and also rejects any `operation` not in `WORK_ORDER_OPERATIONS` (`invariants.ts:1018`). This runs on every validated tick and persisted read (`lat.md/invariants.md`).
+- The public surface re-exports the constant (`public/engine.ts:956`, `public/engine-operations.ts:203`, `api-manifest.json:241`).
+- Known duplication: `TERMINAL_WORK_ORDER_STATUSES` is re-declared as a literal set in `src/farmbench/runner/phase-advance.ts:32` and `src/farmbench/engine/observe-views.ts:143` rather than derived from `WORK_ORDER_STATUSES`.
 
-| File | Symbol / line | Form |
-|---|---|---|
-| `work-orders.ts:1605` | `TERMINAL_ORDER_STATUSES` | module-private Set |
-| `observe-views.ts:35` | `TERMINAL_WORK_ORDER_STATUSES` | exported Set, used at :4821 |
-| `runner/phase-advance.ts:32` | `TERMINAL_WORK_ORDER_STATUSES` | module-private Set, used at :102 |
-| `agronomy-field-weather.ts:171` | inline `['complete','cancelled','failed']` | literal |
-| `animal-enterprises.ts:354` | inline array | literal |
-| `tools/registry/infrastructure.ts:1094` | inline array | literal |
-| `tools/registry-work-order-harvest.ts:372,765` | inline arrays (2) | literal |
-| `tools/registry-work-order-planting.ts:937,1990` | inline arrays (2) | literal |
-| `tools/work-order-planning.ts:315` | inline array | literal |
+## Runtime evidence (`probes/probe-vocabulary.seed1.ts`)
 
-`carry-over.ts#isPaused` (:318–323) similarly re-enumerates the three paused statuses instead of deriving them. Adding a terminal status to the owner would silently leave these consumers stale — e.g. a new `verified` terminal would keep appearing in the main observation and keep being counted as "unfinished" in nightly advancement.
+- The full matrix over all 10 statuses × 11 transitions (Table in [04-legal-transitions.md](04-legal-transitions.md)) is consistent with `ALLOWED`: no transition accepted outside it, except the idempotent `complete → complete` which returns the same reference by design.
+- Observed distinct statuses in the seeded run: `proposed`, `active`, `paused_operator`, `complete` (and `cancelled` when a second order is cancelled). All are in `WORK_ORDER_STATUSES`.
+- Source-wide grep shows **no producer** for `paused_zone_blocked`: every `pauseWorkOrder` call site passes `'weather'` or `'operator'`; the only `'zone_blocked'` reference is the pause-kind union (`work-orders.ts:849`). The observation alert branch for that status (`observe-views.ts:7480`) is therefore unreachable without a loaded/persisted state carrying it.
 
-## How to fix
+## Verdict
 
-- Export `isTerminalWorkOrderStatus(status): boolean` from `work-orders.ts`, derived from `ALLOWED[status].length === 0`, and `isPausedWorkOrderStatus(status)` derived from the `paused_` family in `WORK_ORDER_STATUSES`.
-- Replace every Set and inline array above with those helpers; delete the local declarations (keep `observe-views.ts` re-export only as a deprecated alias if downstream imports need a transition window).
-- Add a source check that fails if any `src/farmbench/**` file outside `work-orders.ts` declares a literal containing all three of `complete`, `cancelled`, `failed`.
+**Yes — complete for every runtime writer, with one unreachable status and duplicated terminal sets.** No runtime code writes a status outside `WORK_ORDER_STATUSES` (the invariant gate would throw a `TypeError` first). `paused_zone_blocked` is accepted but never produced; the two literal `TERMINAL_WORK_ORDER_STATUSES` copies are a drift hazard.
 
-**Evidence:** source-verified (work-orders.ts:125/562/1605, invariants.ts:906, and the file/line table above). No runtime probe.
+## Fixes
+
+- Export one `TERMINAL_WORK_ORDER_STATUSES` (or `isTerminalStatus`) from `work-orders.ts` and import it in `phase-advance.ts` and `observe-views.ts`.
+- Decide `paused_zone_blocked`: wire the zone-block gate to `pauseWorkOrder(order, 'zone_blocked', …)` or remove the status, its `ALLOWED` row and its alert branch.
+

@@ -19,7 +19,7 @@ import {
 import {
   commercialDenialReason,
   FSA_CALIBRATED_RULES,
-  FSA_DEADLINE_BASIS_DAY,
+  FSA_ELECTION_WINDOWS,
   fsaElectionDeadlineFor,
 } from '../../engine/calibrated-finance.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
@@ -141,6 +141,7 @@ import {
   FSA_PAYMENT_DAY,
   FSA_SPOT_CHECK_CODE,
   fsaCropKey,
+  fsaProgramYearIndexFor,
   fsaReceivableValuation,
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
@@ -1238,7 +1239,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ...upcomingObligationItems(state, requested),
             deadlines: upcomingNamedDeadlines(state, requested),
             planningDeadlines,
-            deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+            electionWindows: FSA_ELECTION_WINDOWS,
             programSignupWindow: {
               startDay: FSA_CALIBRATED_RULES.signupStartDay,
               endDay: FSA_CALIBRATED_RULES.signupEndDay,
@@ -1919,17 +1920,32 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'Return a non-payable FSA estimate. Calculator mode (baseAcres/rate/enrolled) is arithmetic only; ARC/PLC mode (programId arc_plc + crop) reports state-backed eligibility, acreage evidence, and estimated payment. Settlement occurs during Night.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const requestedYear = Math.round(
-          numberArg(
-            input,
-            'yearIndex',
-            numberArg(input, 'year', state.clock.yearIndex),
-          ),
-        );
+        const rawYear = input['yearIndex'] ?? input['year'];
+        let explicitYearIndex: number | undefined;
+        if (rawYear !== undefined) {
+          const parsedYear =
+            typeof rawYear === 'number' ? rawYear : Number(rawYear);
+          if (
+            !Number.isSafeInteger(parsedYear) ||
+            parsedYear < 0 ||
+            parsedYear > state.clock.yearIndex + 1
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                yearIndex: rawYear,
+                currentYearIndex: state.clock.yearIndex,
+                reason:
+                  'yearIndex must be the current or next crop year',
+              },
+            };
+          }
+          explicitYearIndex = parsedYear;
+        }
         const targetYearIndex =
-          Number.isSafeInteger(requestedYear) && requestedYear >= 0
-            ? requestedYear
-            : state.clock.yearIndex;
+          explicitYearIndex ??
+          fsaProgramYearIndexFor(state.clock.yearIndex, state.clock.day);
         const valueReceivable = (
           paymentCents: number,
           paymentYearIndex = targetYearIndex,
@@ -1950,6 +1966,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           const readout = fsaPaymentReadout(state, {
             crop,
             spotCheck: input['spotCheck'] === true,
+            ...(explicitYearIndex === undefined
+              ? {}
+              : { yearIndex: explicitYearIndex }),
           });
           const code =
             readout.code === 'OK'
@@ -1980,7 +1999,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               grossPaymentCents: readout.grossPaymentCents,
               sequestrationCents: readout.sequestrationCents,
               paymentCents: readout.paymentCents,
-              receivableValuation: valueReceivable(
+              advisoryOnly: true,
+              prepaymentEstimate: valueReceivable(
                 readout.paymentCents,
                 readout.yearIndex,
               ),
@@ -2008,7 +2028,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             calculatorOnly: true,
             payable: false,
             paymentCents: payment,
-            receivableValuation: valueReceivable(payment),
+            advisoryOnly: true,
+            prepaymentEstimate: valueReceivable(payment),
           },
         };
       },
@@ -2091,7 +2112,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               crop,
               filedDay: state.clock.day,
               deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
-              deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+              electionWindows: FSA_ELECTION_WINDOWS,
               electionDeadlineDay: fsaElectionDeadlineFor(state.clock.day),
               signupWindow: {
                 startDay: FSA_CALIBRATED_RULES.signupStartDay,
@@ -2172,7 +2193,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             yearIndex,
             key,
             deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
-            deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+            electionWindows: FSA_ELECTION_WINDOWS,
             electionDeadlineDay: fsaElectionDeadlineFor(state.clock.day),
             signupWindow: {
               startDay: FSA_CALIBRATED_RULES.signupStartDay,

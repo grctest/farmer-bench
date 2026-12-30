@@ -1,5 +1,98 @@
 /** Per-field weather, tile-hazard, and soil-water settlement for the agronomy tick. */
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Yield formation and stress]]
+export const POLLINATION_FORAGE_OVERRIDE_KEYS = [
+  'tMinC',
+  'tMaxC',
+  'windMs',
+  'precipMm',
+  'airTemperatureC',
+  'relativeHumidityPct',
+] as const;
+
+export interface PollinationForageWeatherInput {
+  readonly seed?: string;
+  readonly day?: number;
+  readonly regime?: Parameters<typeof dailyWeather>[2];
+  readonly drought?: boolean;
+  readonly tMinC?: number;
+  readonly tMaxC?: number;
+  readonly windMs?: number;
+  readonly precipMm?: number;
+  readonly airTemperatureC?: number;
+  readonly relativeHumidityPct?: number;
+}
+
+export interface PollinationForageWeatherResolution {
+  readonly factor: number;
+  readonly ignoredArgs: readonly string[];
+  readonly source: 'weather' | 'caller';
+  readonly relativeHumidityPct: number;
+}
+
+function pollinationForageGrade(input: {
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly windMs: number;
+  readonly precipMm: number;
+}): number {
+  // One forage curve: the canonical weather factor in bees.ts owns the
+  // temperature/rain/wind shape, so pollination and honey agree on flight
+  // weather (honey additionally prices bloom/dearth, smoke and drought).
+  return forageWeatherFactor(input);
+}
+
+/** Resolves the single pollination flight-weather factor from seed or caller. */
+export function resolvePollinationForageWeather(
+  input: PollinationForageWeatherInput = {},
+): PollinationForageWeatherResolution {
+  const ignoredArgs = POLLINATION_FORAGE_OVERRIDE_KEYS.filter(
+    (key) => input[key] !== undefined,
+  );
+  const finite = (value: number | undefined): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  const seeded =
+    typeof input.seed === 'string' &&
+    input.seed.length > 0 &&
+    Number.isSafeInteger(input.day) &&
+    (input.day ?? 0) >= 1 &&
+    (input.day ?? 0) <= 365;
+  if (seeded) {
+    const seed = input.seed as string;
+    const day = input.day as number;
+    const daily = dailyWeather(seed, day, input.regime);
+    return {
+      factor: pollinationForageGrade({
+        tMinC: daily.tMinC,
+        tMaxC: daily.tMaxC,
+        windMs: daily.windMs,
+        precipMm: input.drought === true ? 0 : daily.precipMm,
+      }),
+      ignoredArgs,
+      source: 'weather',
+      relativeHumidityPct: relativeHumidityForDay(seed, day, daily),
+    };
+  }
+  return {
+    factor: pollinationForageGrade({
+      tMinC: finite(input.tMinC),
+      tMaxC: finite(input.tMaxC),
+      windMs: finite(input.windMs),
+      precipMm: finite(input.precipMm),
+    }),
+    ignoredArgs: [],
+    source: 'caller',
+    relativeHumidityPct: finite(input.relativeHumidityPct),
+  };
+}
+
+/** Returns the pollination flight-weather factor for one day. */
+export function pollinationForageWeather(
+  input: PollinationForageWeatherInput,
+): number {
+  return resolvePollinationForageWeather(input).factor;
+}
+
 /**
  * One pollination timing path. Both the flowering-stage tick and harvest
  * completion call this with the same effective hive count and field-foraging
@@ -13,27 +106,57 @@ export function canonicalPollinationFactor(input: {
   readonly tMaxC: number;
   readonly windMs: number;
   readonly precipMm: number;
+  /** Cumulative anthesis-heat loss for the stand (1 = no loss). */
+  readonly floweringHeatFactor?: number;
+  /** Operational smoke index from the work-window seam; absent means clean air. */
+  readonly smokeIndex?: number;
+  /** 0..1 drought desiccation severity; absent means no drought. */
+  readonly droughtSeverity?: number;
 }): number {
-  return pollinationFactor({
-    cropId: input.cropId,
-    effectiveHives: input.effectiveHives,
-    acres: input.acres,
-    forageWeather: forageWeatherFactor({
-      precipMm: Number.isFinite(input.precipMm) ? input.precipMm : 0,
-      tMinC: Number.isFinite(input.tMinC) ? input.tMinC : 0,
-      tMaxC: Number.isFinite(input.tMaxC) ? input.tMaxC : 0,
-      windMs: Number.isFinite(input.windMs) ? input.windMs : 0,
-    }),
-  });
+  const heatFactor =
+    Number.isFinite(input.floweringHeatFactor) &&
+    (input.floweringHeatFactor ?? 1) >= 0
+      ? Math.min(1, input.floweringHeatFactor ?? 1)
+      : 1;
+  // Same flight gates the honey apiary uses: smoke curtails bee flight and
+  // drought desiccates the bloom, so a smoke-restricted day cannot credit the
+  // flowering crop full pollination service.
+  const forageWeather =
+    pollinationForageWeather({
+      precipMm: input.precipMm,
+      tMinC: input.tMinC,
+      tMaxC: input.tMaxC,
+      windMs: input.windMs,
+    }) *
+    smokeForageFactor(input.smokeIndex ?? 0) *
+    droughtDesiccationFactor(input.droughtSeverity ?? 0);
+  return Math.max(
+    0,
+    pollinationFactor({
+      cropId: input.cropId,
+      effectiveHives: input.effectiveHives,
+      acres: input.acres,
+      forageWeather,
+    }) * heatFactor,
+  );
 }
 
 import { uniform } from '../core/rng.ts';
+import {
+  droughtDesiccationFactor,
+  smokeForageFactor,
+} from './apiary-quality.ts';
 import { forageWeatherFactor, pollinationFactor } from './bees.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { planOperation } from './physics.ts';
+import {
+  createWorkOrder,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
   coverFractionForField,
   infiltrationCapacityMm,
+  runoffDepthForEvent,
   runoffForField,
   slopePctForField,
   updateSoilWithFlux,
@@ -59,10 +182,13 @@ import {
   winterisationStatus,
 } from './water-rights.ts';
 import {
+  cropCoefficient,
+  dailyWeather,
   fieldWeatherProfileForField,
   frostPocketOffsetForProfile,
+  relativeHumidityForDay,
   weatherForField,
-  type weatherForRunDay,
+  weatherForRunDay,
 } from './weather.ts';
 
 // @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Field weather, frost, and pipe hazards]]
@@ -76,6 +202,7 @@ export function blowoutProbabilityForField(input: {
 }): number {
   const drainage = input.field.drainage;
   if (drainage?.tileInstalled !== true) return 0;
+  if (drainage.tileBlowout === true) return 0;
   const yearsSinceInstall =
     input.yearIndex !== undefined && drainage.installYearIndex !== undefined
       ? Math.max(0, input.yearIndex - drainage.installYearIndex)
@@ -103,7 +230,85 @@ export function blowoutProbabilityForField(input: {
     : tileBlowoutProbability(common);
 }
 
+/**
+ * Single nightly blowout-risk authority shared by the Night roll and the
+ * public read tools (`get_drainage_status`, `get_drainage_risk`). Resolves the
+ * field-local storm weather (wind suppressed under drought), applies tile age
+ * and the once-per-season cooldown, and returns 0 when the run is already
+ * blown out so every readout agrees with the roll that actually fires.
+ */
+export function nightlyBlowoutRisk(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly drought?: boolean;
+  readonly regionalWeather?: ReturnType<typeof weatherForRunDay>;
+}): number {
+  const drainage = input.field.drainage;
+  if (drainage?.tileInstalled !== true) return 0;
+  if (drainage.tileBlowout === true) return 0;
+  if (tileBlowoutCooldownActive(drainage, input.yearIndex)) return 0;
+  const regional =
+    input.regionalWeather ??
+    weatherForRunDay({
+      seed: input.seed,
+      ...(input.state.climate === undefined
+        ? {}
+        : { climate: input.state.climate }),
+      yearIndex: input.yearIndex,
+      day: input.day,
+    });
+  const localWeather = weatherForField({
+    seed: input.seed,
+    ...(input.state.climate === undefined
+      ? {}
+      : { climate: input.state.climate }),
+    yearIndex: input.yearIndex,
+    day: input.day,
+    fieldId: input.field.id,
+    profile: fieldWeatherProfileForField(input.field),
+    regional,
+  });
+  const drought = input.drought === true;
+  return blowoutProbabilityForField({
+    field: input.field,
+    rainMm: drought ? 0 : localWeather.precipMm,
+    windMs: drought ? 0 : localWeather.windMs,
+    storm: true,
+    yearIndex: input.yearIndex,
+  });
+}
+
 /** Prefix of the agronomy per-field settlement that derives weather and soil state. */
+/**
+ * Crop coefficient that turns reference ET into crop ET demand for the field
+ * soil water balance. Whole-field stands use their own Kc; zoned fields use the
+ * area-weighted Kc of the live zone stands so the settled actual ET scales with
+ * the crop that is actually transpiring.
+ */
+export function fieldCropCoefficientForEt(
+  field: FarmState['fields'][number],
+): number {
+  if (field.cropStand !== undefined) {
+    return cropCoefficient(field.cropStand.cropId, field.cropStand.stage);
+  }
+  const zones = field.zones;
+  if (zones === undefined || zones.length === 0) return 1;
+  let weighted = 0;
+  let acres = 0;
+  for (const zone of zones) {
+    const stand = zone.cropStand;
+    if (stand === undefined || stand.stage === 'failed') continue;
+    const weight =
+      Number.isFinite(zone.acres) && zone.acres > 0 ? zone.acres : 1;
+    weighted += cropCoefficient(stand.cropId, stand.stage) * weight;
+    acres += weight;
+  }
+  return acres > 0 ? weighted / acres : 1;
+}
+
 /**
  * Emergent-compounding invariant: heat-then-flood exceeds each single hazard
  * with no explicit multiplier because settlement runs in order against already
@@ -116,6 +321,8 @@ export function settleFieldWeatherAndSoil(input: {
   readonly seed: string;
   readonly context: TickSystemContext;
   readonly drought: boolean;
+  /** Drought demand multiplier basis (climate regime + event); defaults to `drought`. */
+  readonly droughtForEt?: boolean;
   readonly frost: boolean;
   readonly notices: NoticeState[];
   readonly repairOrders: WorkOrderState[];
@@ -129,6 +336,7 @@ export function settleFieldWeatherAndSoil(input: {
     seed,
     context,
     drought,
+    droughtForEt = drought,
     frost,
     notices,
     repairOrders,
@@ -155,10 +363,6 @@ export function settleFieldWeatherAndSoil(input: {
         (localWeather.tMinC + localWeather.tMaxC) / 2 + frostExposureC * 0.5,
       )
     : (localWeather.tMinC + localWeather.tMaxC) / 2;
-  const managedField =
-    field.cropStand !== undefined ||
-    field.residueKgHa !== undefined ||
-    field.erosionLossKgHa !== undefined;
   const settledTillage = tillagePolicySettlement(field);
   const slopePct = slopePctForField(field);
   let drainage = field.drainage;
@@ -180,12 +384,14 @@ export function settleFieldWeatherAndSoil(input: {
           !['complete', 'cancelled', 'failed'].includes(order.status),
       ) || repairOrders.some((order) => order.fieldId === field.id);
     if (!repairPending) {
-      const probability = blowoutProbabilityForField({
+      const probability = nightlyBlowoutRisk({
+        state,
         field,
-        rainMm: drought ? 0 : localWeather.precipMm,
-        windMs: localWeather.windMs,
-        storm: true,
+        seed,
         yearIndex: context.completedClock.yearIndex,
+        day: context.completedClock.day,
+        drought,
+        regionalWeather: weather,
       });
       const roll = uniform(
         seed,
@@ -195,10 +401,14 @@ export function settleFieldWeatherAndSoil(input: {
         0,
       );
       if (probability > 0 && roll < probability) {
-        const capacityBefore = effectiveDrainageCoefficientMmPerDay(drainage);
+        const capacityBefore = effectiveDrainageCoefficientMmPerDay(
+          drainage,
+          context.completedClock.day,
+        );
         const blown = applyTileBlowout(drainage);
         const capacityAfter = effectiveDrainageCoefficientMmPerDay(
           blown.field,
+          context.completedClock.day,
         );
         // Persist the once-per-season key with the blowout; `repairTileBlowout`
         // deliberately leaves it in place so a repair cannot re-arm the roll.
@@ -219,6 +429,38 @@ export function settleFieldWeatherAndSoil(input: {
             day: context.completedClock.day,
           },
         };
+        // Queue the documented repair_tile work order so the agent has a
+        // scheduled order to accept, and the bound-order branch in
+        // `repair_tile` is live. The completion path prices the same engine
+        // repair cost; a direct `repair_tile` call zeroes the order cost.
+        const repairOrderId = `WO-TILE-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
+        if (
+          !state.workOrders.some((order) => order.id === repairOrderId) &&
+          !repairOrders.some((order) => order.id === repairOrderId)
+        ) {
+          repairOrders.push(
+            createWorkOrder({
+              id: repairOrderId,
+              operation: 'repair_tile',
+              fieldId: field.id,
+              acres: field.acres,
+              plan: planOperation(
+                {
+                  acres: field.acres,
+                  widthM: field.widthM,
+                  lengthM: field.lengthM,
+                },
+                { implementWidthM: 3, speedKmh: 5, baseEfficiency: 0.75 },
+              ),
+              createdTick: context.completedClock.ticks,
+              dueDay: null,
+              effectData: {
+                kind: 'repair_tile',
+                repairCostCents: blown.repairCostCents,
+              },
+            }),
+          );
+        }
         const noticeId = `NOTICE-TILE-BLOWOUT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
         if (
           !state.notices.some((notice) => notice.id === noticeId) &&
@@ -231,6 +473,7 @@ export function settleFieldWeatherAndSoil(input: {
             phase: context.completedClock.phase,
             code: 'TILE_BLOWOUT',
             message: `Storm blew out tile on ${field.id}; call repair_tile to restore drainage`,
+            enablingTool: 'repair_tile',
           });
         }
       }
@@ -309,10 +552,15 @@ export function settleFieldWeatherAndSoil(input: {
           fieldCapacityMm: field.soil.fieldCapacityMm,
           drainageRetentionFactor,
           hours: 6,
+          currentDay: context.completedClock.day,
         });
   const soilWeatherFlux = updateSoilWithFlux(field.soil, {
     precipMm: precipitationMm,
-    et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
+    et0Mm:
+      (localWeather.et0Mm *
+        (droughtForEt ? 1.5 : 1) *
+        fieldCropCoefficientForEt(field)) /
+      4,
     airTempC: fieldAirTemp,
     hours: 6,
     drainageRetentionFactor,
@@ -342,21 +590,20 @@ export function settleFieldWeatherAndSoil(input: {
     }
   }
   const soilAfterWeather = soilWeatherFlux.soil;
-  const runoffDepthMm = Math.max(
-    drought ? 0 : localWeather.precipMm / 4,
-    soilWeatherFlux.waterFlux.runoffMm,
-  );
-  const runoff = managedField
-    ? runoffForField({
-        field,
-        precipMm: runoffDepthMm,
-        phosphorusKgHa: soilAfterWeather.phosphorusKgHa,
-        potassiumKgHa: soilAfterWeather.potassiumKgHa,
-        ...(settledTillage.residueKgHa === undefined
-          ? {}
-          : { residueKgHa: settledTillage.residueKgHa }),
-      })
-    : { phosphorusKgHa: 0, potassiumKgHa: 0 };
+  const runoffDepthMm = runoffDepthForEvent({
+    precipMm: localWeather.precipMm,
+    runoffMm: soilWeatherFlux.waterFlux.runoffMm,
+    drought,
+  });
+  const runoff = runoffForField({
+    field,
+    precipMm: runoffDepthMm,
+    phosphorusKgHa: soilAfterWeather.phosphorusKgHa,
+    potassiumKgHa: soilAfterWeather.potassiumKgHa,
+    ...(settledTillage.residueKgHa === undefined
+      ? {}
+      : { residueKgHa: settledTillage.residueKgHa }),
+  });
   const soilAfterRunoff =
     runoff.phosphorusKgHa > 0 || runoff.potassiumKgHa > 0
       ? applyNutrientFlux(soilAfterWeather, {
@@ -387,7 +634,6 @@ export function settleFieldWeatherAndSoil(input: {
     localWeather,
     frostKillMinC,
     fieldAirTemp,
-    managedField,
     settledTillage,
     slopePct,
     drainage,

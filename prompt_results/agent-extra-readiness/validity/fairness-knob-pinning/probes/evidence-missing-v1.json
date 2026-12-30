@@ -1,0 +1,11 @@
+{
+  "stanceSeparability": {
+    "schemaVersion": 1,
+    "samples": 2,
+    "distinctSignatures": 2,
+    "separabilityPct": 100,
+    "separable": true,
+    "featureSpread": {},
+    "duplicateGroups": []
+  }
+}

@@ -1,43 +1,31 @@
 # Stage 10 — Failure modes and recovery
 
-**Verdict: Fully functional (static/source evidence only; runtime behaviour not re-probed).** All enumerated rejections are specific, non-destructive and carry actionable enabling tools. No lot or cash is minted on a rejected path.
+## Scope
 
-## Enumerated failure modes (source-verified)
-
-| Failure | Rejection code / data | Exact source | Recovery |
-|---|---|---|---|
-| Out-of-stage pest / caller stage | spray booking refuses a `growthStageAtApplication` that does not equal `field.cropStand.stage`: `VALIDATION_ERROR` with `actualStage` | `registry-work-orders.ts#createSprayWorkOrder:1999–2019`; `field-work.ts#sprayField` | Re-book with the state-derived stage; no state change |
-| Insufficient cash for treatment | Work-order charge posts once at completion; generic ledger/covenants handle cash shortfall (`postUncoveredObligation`, `covenantsNight`). The spray tool itself checks `windowBlock`, `sprayThresholdBlock`, label/duplicate before reserving inventory | `field-work.ts:385–449`; `agronomy.ts#weedCompletionCharges:776–841`; `finance-night.md` | Borrow via `borrow_operating_line`; queued activation path via `activate_work_order` |
-| Blocked label / PHI / REI / buffer | `LABEL_VIOLATION` with per-zone/whole-field `blocks` from `sprayLegalContextWithBuffer`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`; rate over label → `LABEL_RATE_EXCEEDED` | `registry-work-orders.ts:2204–2252`; `field-work.ts:423–439` | Wait for the state stamp to clear or reduce rate; re-book |
-| Weather-washed / drift spray | `PRECONDITION_FAILED` with `code: drift.code`, `risk`, `tolerance`, `enablingTool: 'get_drift_risk'`; work-window closed → `WORK_WINDOW_CLOSED` | `field-work.ts:385–415`; `work-windows.ts#workWindowGate` | Re-scout and re-book inside the window |
-| Untreated outbreak / no scouting | `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED`, `enablingTool: 'scout_field'`; stale scouting same code with `scoutAgeDays`; below-threshold `BELOW_ACTION_THRESHOLD` | `field-work-resistance.ts#sprayThresholdBlock:165–218` | Run `scout_field`, then retry; history kept (non-destructive) |
-| Caller-forged efficacy / cost | No settlement path reads caller `efficacy`/`cost`; `pestSettlementEconomics` and `weedCompletionCharges` use profile cost/efficacy | `pests.ts#pestSettlementEconomics:820`; `agronomy.ts:832–835` | N/A — caller keys cannot reach settlement |
-| Duplicate treatment | `duplicateSprayForField` → `DUPLICATE_SPRAY` before any chemical is consumed | `field-work.ts:440–449`; `application-constraints.ts#duplicateSprayForField:1162` | Wait for the label window; no double charge |
-| Unknown field / product / zone | `UNKNOWN_FIELD`, `UNKNOWN_ID`, `ZONE_NOT_FOUND`, `NO_CROP` | `field-work.ts:712, 727, 731`; `registry-work-orders.ts:1960–1968` | Supply a valid id; no state change |
-
-## Complete trace
-
-- **Public tool/action + schema.** `spray_field`, `scout_field`, `manage_work_order`/`activate_work_order`, `borrow_operating_line`, `manage_sprayer`. `[S]`
-- **Registration / availability.** One entry per name; rejection codes are registered and classified (`lat.md` "result codes" wave, CHANGELOG). `[S]`
-- **Handler.** `invokeTool` routes to the handler; `validateToolArgs`/`normalizeToolArgKeys` accept snake/camel aliases without forging economics (`registry.ts`, `registry-types.ts#normalizeToolArgKeys`). `[S]`
-- **Engine mutation.** Rejections return the caller's `state` unchanged (`code !== 'OK'` paths above); only successful orders reserve inventory and post charges at completion. `[S]`
-- **Scheduler / Night.** Queued orders activate via `activate_work_order` once machine/operator/cash are available; settlement failures on terminal orders are recorded as `settlementFailedReason` + deduped `CROP_SETTLEMENT_FAILED` notice (`finance-night.md:55`). `[S]`
-- **Persisted state / invariants.** `assertStateInvariants` runs every day-phase (`tick.ts:109–118`), plus `assertSummaryInvariants`; work-order id/acres/ticks validated at `state/invariants.ts:1403–1443, 1625–1630`. `[S]`
-- **Observation / alert.** Each rejection returns `code`, `reason`/`code` detail and `enablingTool` in `data`; batch calls apply independently in order (CHANGELOG). `[S]`
-- **Ledger / NAV.** No posting on a rejected path; charges once per order id via `weedCompletionCharges` tags. `[S]`
+Enumerate out-of-stage pest, insufficient cash, blocked label/PHI window, weather-washed spray, untreated outbreak, caller-forged efficacy and duplicate treatment; verify each rejection is specific, non-destructive and recoverable.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
+| Case | Behaviour | Code / recovery | Evidence |
 |---|---|---|---|
-| Specific rejection codes | `registry-work-orders.ts`, `field-work.ts`, `field-work-resistance.ts` (table above) | S | Pass |
-| Non-destructive | handlers return original `state` on `code !== 'OK'` | S | Pass |
-| Actionable enabling tool | `enablingTool` in each rejection `data` | S | Pass |
-| No minted lot/cash | charge keyed by order id; `harvestToInventory` is the single lot-mint choke point | S | Pass |
-| Recovery paths | `activate_work_order`, `scout_field`, `borrow_operating_line`, `manage_sprayer` all registered | S | Pass |
-| Runtime confirmation | none | — | Not re-probed |
+| Out-of-stage pest | `pestPressureComponents` zeroes a guild outside `susceptibleStages`; scout reads 0; spray refused by `sprayThresholdBlock` (`BELOW_ACTION_THRESHOLD`, `enablingTool: scout_field`) | non-destructive; wait for stage window | `agronomy.ts:1008-1015`; `field-work-resistance.ts:104-130, 191-213` | `source-verified` |
+| Insufficient cash | `spray_field` pre-checks `cash + availableCredit >= requiredCents`; returns `INSUFFICIENT_FUNDS` with `requiredCents`, `cashCents`, `availableCreditCents`, `enablingTool: borrow_operating_line`; ledger untouched | recover via borrow/sell | `registry-work-orders.ts:2370-2385` | `source-verified` |
+| Label / PHI / REI / buffer | `applySprayLabelChecks` blocks invalid application (`LABEL_VIOLATION` in strict; standard logs violation plus efficacy cut); harvest refuses/degrades a PHI-violated lot (`phiViolated` -> grade `sample`) | specific, non-destructive | `registry-work-orders.ts:2300-2345`; `crop-completion-harvest.ts:960-970, 1530-1540` | `source-verified` |
+| Weather-washed spray | `sprayRainWashoffFactor` reduces post-application efficacy inside the label `rainfastHours`; booking also checks `rainfastMet` | reduced efficacy, no state corruption | `crop-operations.ts:1107-1116`; `crop-interventions.ts:308-319`; `application-constraints.ts:292-300, 557-560` | `source-verified` |
+| Untreated outbreak | pressure/quality accumulate; `fieldPestQuality` floors at `1 - maxYieldLossPct`; yields and test weight drop | recover by treatment next window | `agronomy.ts:1047-1135`; `pests.ts:287-293` | `source-verified` |
+| Caller-forged efficacy/cost | no efficacy/cost argument; profile `treatmentCostCentsPerAcre`/`treatmentEfficacy` read from `PEST_PROFILES`; `growthStageAtApplication` must match state stage | state-derived | `input-schema-fallbacks.json`; `registry-work-orders.ts:2048-2066`; `pests.ts:852-880` | `source-verified` |
+| Duplicate treatment | `duplicateSprayForField` inside 7 days returns `DUPLICATE_SPRAY` with `enablingTool: spray_field` | specific, retry after window | `field-work.ts:420-434`; `application-constraints.ts:1157-1210` | `source-verified` |
+| Resistance limit | `sprayThresholdBlock` returns `RESISTANCE_LIMIT` when same-mode resistance ≥ 0.9 | rotate mode | `field-work-resistance.ts:227-235` | `source-verified` |
+| No fresh scout | `ENABLING_TOOL_REQUIRED` with `code: SCOUT_REQUIRED`, `enablingTool: scout_field`, `freshnessDays: 45` | re-scout | `field-work-resistance.ts:150-187` | `source-verified` |
 
-## Regression scenarios
+## Trace
 
-- **Positive:** a blocked label window rejects with `LABEL_VIOLATION`, cash and work orders unchanged; after the stamp clears the same call succeeds and charges once.
-- **Negative:** a duplicate spray returns `DUPLICATE_SPRAY` with no second charge; a forged `treatmentCostCentsPerAcre` argument is ignored by settlement.
+All refusals return `{ state, code, data }` from the handler before any ledger posting or inventory change (the spray handler's pre-checks precede `createSprayWorkOrder`; `createSprayWorkOrder` mutates only after validation). `ledgerRecordsWeedOrder` dedupes completion charges so a retry cannot double-pay.
+
+## Verdict
+
+**Functional (source-verified).** Every enumerated rejection is specific and non-destructive with a named recovery path.
+
+## Findings
+
+- None open in this stage.

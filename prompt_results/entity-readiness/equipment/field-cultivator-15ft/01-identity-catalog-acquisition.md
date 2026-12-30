@@ -1,46 +1,80 @@
-# Stage 1 — Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition
 
-**Stage verdict: Fully functional** (economic caveat FC-USED-NAV, tracked in findings-and-fixes.md)
+## Scope
 
-## Claim under test
+The catalog ID is `field_cultivator_15ft`, display name "Field cultivator
+(15 ft)", a tillage T1 implement with `till` in `EQUIPMENT_OPERATIONS`. Verify
+`parseEquipmentCatalog` loads exactly one entry with 1,200,000¢ new, 630,000¢
+used, 27,000¢ lease and a 0-day lead, that a used purchase arrives at
+condition 58 with 2,000 hours while the starting fleet unit is condition 60
+with a 600,000¢ resale anchor, and that `buyMachine`/lease debit cash once and
+make the cultivator available immediately.
 
-The catalog resolves `field_cultivator_15ft` exactly once as a tillage T1 `till` implement (1,200,000¢ new / 630,000¢ used / 27,000¢ lease, 0-day lead, 150 hp floor, 4.6 m); a used purchase arrives at condition 58 / 2,000 h and the opening fleet unit is condition 60 with a 600,000¢ resale anchor; `buy_machine`/lease debit cash once and make the cultivator immediately available.
+## Verdict
+
+**Partially functional** — identity, catalog validation, pricing/lead and both
+acquisition paths are live and reachable. FC-02 (used-acquisition NAV basis)
+and FC-06 (stale FC-03 acceptance expectation) reduce the stage.
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Catalog ID/name/kind/tier/capability | `field_cultivator_15ft`, "Field cultivator (15 ft)", `tillage`, `T1`, `capabilities: ["till"]`, `mount: tractor`, `crop_scope: []` | `src/farmbench/catalog/data/equipment.json` (machine row ~L331) | committed-artifact + source-verified |
-| Prices / lead / power / width | `purchase_price_cents:1200000`, `used_price_cents:630000`, `lease_cents_per_month:27000`, `lead_time_days:0`, `required_power_hp:150`, `working_width_m:4.6`, `fuel_capacity_l:null` | same catalog row | committed-artifact |
-| `till` is a published operation | `EQUIPMENT_OPERATIONS` includes `'till'` | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
-| Loader validates exactly one row, no duplicate IDs | `parseEquipmentCatalog` throws on duplicate machine ID; `validateMachine` requires a tractor-mounted implement to have `required_power_hp`; `assertNoOrphanImplements` needs a ≥150 hp tractor | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`, `#assertNoOrphanImplements`, `#assertOperationCoverage` | source-verified |
-| Schema admits the row | `MachineSchema` requires positive `required_power_hp` for tractor mount, integer prices, `lead_time_days` 0..365 | `src/farmbench/catalog/equipment.ts#MachineSchema` | source-verified |
-| Starting unit | condition 60, `engine_hours:null`, `resale_value_cents:600000` | `src/farmbench/catalog/data/equipment.json` (starting_fleet ~L1057) | committed-artifact |
-| Starting unit mint | full-condition basis = 600000×100/60 = 1,000,000; persisted resale via `withRecomputedResale`; invariant `resaleValueCents ≤ anchor` | `src/farmbench/engine/scenario.ts#createInitialFarm` (fleet map ~L587-640) | source-verified |
-| Idempotent cash-accurate buy | `buy_machine` posts one `equipment` debit / `cash` credit via `applyEffects`, then `buyMachine(... cashAlreadyPosted:true)`; replay marker returns `idempotentReplay` | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`buy_machine` ~L831-1311) | source-verified |
-| Immediate availability | 0-day lead → `leadTimeDays === 0`, `availableDay` stamp omitted, `machineDelivered` returns true | same `buy_machine`; `src/farmbench/engine/machinery.ts#machineDelivered`, `#equipmentLeadTimeDays` | source-verified |
-| Used unit arrives worn | `condition:58`, `engineHours:2000`, `lastServiceEngineHours:2000`; minted resale via `realisticResaleValueCents` (sale-quote basis) | `src/farmbench/tools/registry/machinery.ts` (~L1162-1196); `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION`, `#realisticResaleValueCents` | source-verified |
-| Lease price | `leaseMachineCostCents(monthly, 12) = monthly×12`; `lease_machine` tool debits and stamps expiry | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`; `src/farmbench/tools/registry/machinery.ts` (`lease_machine` ~L1742-1923) | source-verified |
-| Second buy refused | `duplicateEquipmentAcquisition` refuses any existing `equipmentId` with `DUPLICATE_EQUIPMENT` + `sell_machine` | `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition` (~L593), used at ~L963 | source-verified |
-| `recommendationId` admitted | fallback schema admits `buy_machine` keys incl. `recommendationId` (snake alias normalized) | `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (~L1366) | source-verified |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Catalog row identity | `get_machinery_status` equipmentCatalog (`get_machinery_status` has no input schema) | `machineryToolEntries`, domain `machinery`, phase `*`; visible in every phase | reads `catalog.equipment.machines` | row `id: field_cultivator_15ft`, `name: "Field cultivator (15 ft)"`, `kind: tillage`, `tier: T1`, `mount: tractor`, `required_power_hp: 150`, `working_width_m: 4.6`, `capabilities: ["till"]`, `lead_time_days: 0`, `fuel_capacity_l: null` | `equipmentCatalog[]` publishes equipmentId, name, kind, tier, leadTimeDays, prices, powerRequirementHp, workingWidthM, workingSpeedKph (null), acresPerHour (null), capabilities | n/a | `src/farmbench/catalog/data/equipment.json:330-354`; `src/farmbench/tools/registry/machinery.ts:645-705` | `source-verified` |
+| Catalog load/validation | n/a (bootstrap via `loadCatalogBundle`) | `parseEquipmentCatalog` called by catalog loader | dedupes IDs, validates mount/power/kind, `assertNoOrphanImplements` (150 hp ≤ 150 hp tractor), `assertOperationCoverage` (`till` implement present) | throws on duplicate id, missing tractor ≥ 150 hp, or uncovered operation | n/a | n/a | `src/farmbench/catalog/equipment.ts:191-244`; `EQUIPMENT_OPERATIONS` at `:10-32` includes `till` | `source-verified` |
+| New purchase | `buy_machine` `{equipmentId, used?, machineId?, …}` — closed TypeBox schema plus `fallbackArgKeysFor` aliases (`recommendationId`) | domain `machinery`, phase `M/A/E`; `machineTierAllowedFor` passes (T1 always true); no availability predicate | `buy_machine` handler: unknown equipment → `UNKNOWN_EQUIPMENT`; duplicate → `DUPLICATE_EQUIPMENT`; debit `purchase_price_cents` (1,200,000) via `applyEffects` cash credit; `buyMachine` appends the machine (cash already posted) | machine `condition: 100`, `engineHours: 0`, `purchaseCostCents: 1,200,000`, `fullConditionValueCents: 1,200,000`, `resaleValueCents: 1,200,000` (new units keep purchase value until a recompute); `availableYearIndex/day` absent because lead 0 → delivered immediately | response returns `machineId`, `code: 'OK'`, price breakdown; status lists the new machine | one `cash` credit of 1,200,000 debited to `equipment`; `recordPurchaseBasis` stamps the tax basis; no second cash leg (`cashAlreadyPosted: true`) | `src/farmbench/tools/registry/machinery.ts:872-1300`; `src/farmbench/engine/equipment-acquisition.ts:50-77` (`buyMachine`) | `source-verified` |
+| Used purchase | same `buy_machine` with `used: true` | same | `usedPrice = used_price_cents` (630,000); `condition: USED_MACHINE_CONDITION` (58), `engineHours: USED_MACHINE_ENGINE_HOURS` (2000); lead still 0; `fullConditionBasisCents = equipment.purchase_price_cents` (1,200,000); `resaleValueCents = realisticResaleValueCents(...)` | `resaleValueCents` = 1,200,000 × 0.58 × (1 − 0.4 − 0.1) × 0.75 = **261,000** (FC-02); machine is delivered immediately | status shows condition 58, 2,000 h, resale 261,000 | one 630,000 cash credit; NAV −369,000 on the same call | `src/farmbench/tools/registry/machinery.ts:1125-1240`; `src/farmbench/engine/machinery.ts:560-586`, `:493-541` | `source-verified` (arithmetic) |
+| Lease | `lease_machine` `{equipmentId, …}` | phase `M/A/E`; `machineTierAllowedFor` T1 passes; `lease_cents_per_month` 27,000 | `leaseMachineCostCents(27000, 1)` = 27,000 due now; 11 monthly payments scheduled; `leased: true`, `leaseExpiryYearIndex/day` stamped; lease id issued by `nextMachineId` (never caller-controlled) | leased unit `leased: true`, `resaleValueCents: 0`, `leaseExpiryDay`; Night `machineryLeaseNight` repossesses at expiry and emits `LEASE_RETURN` | response echoes ignored `machineId`; status reports `leased`, expiry and remaining days | day-0 `cash` credit 27,000; 11 future obligations; lease return removes the asset with no sale proceeds | `src/farmbench/tools/registry/machinery.ts:1802-2000`; `src/farmbench/engine/equipment-acquisition.ts:157-162`; `src/farmbench/engine/finance/obligations-night.ts:504+` | `source-verified` |
+| Starting fleet unit | `get_machinery_status` machines[] | `buildStartingState` | `catalog.equipment.starting_fleet` row (`condition: 60`, `engine_hours: null`, `resale_value_cents: 600,000`) → `fullConditionValueCents = 1,000,000` → `withRecomputedResale` → `resaleValueCents = 450,000` (25 % haircut, zero hours) | `fullConditionValueCents` 1,000,000; `resaleValueCents` 450,000; invariant asserts persisted resale never exceeds the condition-adjusted anchor (600,000) | status publishes `catalogResaleAnchorCents: 600,000` and the appraisal quote; `get_machinery_status` lives at `:645` | NAV counts 450,000; the anchor is not cash | `src/farmbench/engine/scenario.ts:567-640`; `src/farmbench/engine/machinery.ts:550-586` | `source-verified`; committed test FC-03 expects 600,000 (FC-06) |
+| Duplicate acquisition | `buy_machine` / `lease_machine` | same | `duplicateEquipmentAcquisition(state, 'field_cultivator_15ft')` → `DUPLICATE_EQUIPMENT` with `enablingTool: 'sell_machine'` | refusal returns the input state unchanged (no cash, no machine) | response names the duplicate and the enabling tool | no ledger movement | `src/farmbench/tools/registry/machinery.ts:600-607`, `:1006-1012`; `:1870-1877` | `source-verified`; resolved per prompt note COMMON-01 |
 
-## Full trace
+## Trace
 
-- **Public tool / schema.** `buy_machine` (domain `machinery`, action `buy`, phase `M/A/E`); hand-written input schema plus generated fallback keys `options`, `optionIds`, `used`, `recommendationId`. `lease_machine` (action `lease`). Provider schema exposes `purchasePriceCents/usedPriceCents/leaseCentsPerMonth/workingWidthM/powerRequirementHp/leadTimeDays` through `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, ~L638-720).
-- **Registration/availability.** One `machineryToolEntries` array is spread once into `orderedTools` (`src/farmbench/tools/registry.ts` ~L189); `TOOL_REGISTRY` asserts unique tool names at construction (~L908-917); `providerVisibleTools()` filters placeholders/agentSafe; `availableToolsForState` applies phase + prerequisite + `available` predicates.
-- **Handler → engine mutation.** Buy resolves the catalog row, tier gate (`machineTierAllowedFor`), used/new price, factory options, lead time, owner hours, financing; mints a `MachineState`; posts one balanced ledger line; `buyMachine` adds the asset and records purchase basis. Lease mints a leased machine with expiry stamps and debits `monthly × 12`.
-- **Scheduler/Night.** Delivery notices are emitted by `applyDeliveryNotices` on the machine's available ordinal, but 0-day lead makes the cultivator immediately bound (`machineAvailableOrdinal` null → `machineDelivered` true). `applyMachineOdometer` runs the unconditional Night pass (F-EQ-02 resolved).
-- **Persisted state / invariants.** Machine stored in `state.machinery.machines`; `assertStateInvariants` checks unique machine ids, referenced structures, and finite resale (`src/farmbench/engine/state/invariants.ts` ~L1363, ~L1568-1575). Dispatcher runs it on post-invoke state (`src/farmbench/runner/dispatcher.ts#invokeToolCore` ~L1620).
-- **Observation.** `get_machinery_status` publishes identity, prices, width, power, capability; `NOTICE-MACHINE-DELIVERED` enables `get_machinery_status`.
-- **Ledger/NAV.** Purchase posts `equipment`/`cash` once; NAV machinery bucket = Σ `machine.resaleValueCents` (`src/farmbench/engine/scoring.ts` ~L780-781).
-- **Recovery.** `INSUFFICIENT_CASH` names `borrow_operating_line`; `DUPLICATE_EQUIPMENT` names `sell_machine`; `LEAD_TIME_EXCEEDS_HORIZON` is not reachable for a 0-day item.
+1. **Load.** `parseEquipmentCatalog` validates the row through
+   `MachineSchema` (kind `tillage`, mount `tractor`,
+   `required_power_hp: 150` required for tractor-mount, `capabilities`
+   non-empty and unique). The 150 hp `row_crop_tractor_150` satisfies
+   `assertNoOrphanImplements`; `till` is covered by the cultivator so
+   `assertOperationCoverage` passes.
+2. **Exposure.** `TOOL_REGISTRY` exports one `buy_machine`, one
+   `lease_machine`, one `get_machinery_status`; no shadow registration and
+   no placeholder flag. `availableToolsForState` admits them in M/A/E (and
+   `*` for status).
+3. **Acquire.** `buy_machine` resolves `equipmentId` from the catalog, maps
+   `used` to the pre-worn profile, debits cash once through `applyEffects`
+   and appends the machine through `buyMachine` with
+   `cashAlreadyPosted: true`. The 0-day lead means
+   `machineDelivered(machine, clock)` is true in the same tick, so
+   `activate_work_order` and dispatch can bind it immediately.
+4. **Lease.** `lease_machine` charges the first month, stamps the 12-month
+   term and the expiry date, and sets `leased: true`. Leased kit is worth
+   zero in NAV and refused by `sell_machine` / `list_machine_auction`; the
+   Night sweep returns it.
+5. **Idempotency / double-charge.** A second acquisition of the same
+   equipment id is refused before cash is touched. The purchase call's
+   cash leg is posted once (the engine helper sees `cashAlreadyPosted`).
+6. **NAV.** The opening fleet unit carries a 600,000¢ anchor, a 1,000,000¢
+   full-condition basis and the same-day appraisal quote of 450,000¢;
+   `scoreFarmRun` sums `machine.resaleValueCents` into machinery NAV.
 
-## Rejection codes verified
+## Gaps
 
-`UNKNOWN_EQUIPMENT`, `CATALOG_UNAVAILABLE`, `TIER_NOT_QUALIFIED` (`manage_workforce`/certify), `USED_UNAVAILABLE`, `VALIDATION_ERROR` (factory option / recommendationId mismatch), `DUPLICATE_MACHINE`, `DUPLICATE_EQUIPMENT` (`sell_machine`), `NO_OPERATOR`, `LOAN_LIMIT_EXCEEDED`, `INSUFFICIENT_CASH` (`borrow_operating_line`), `STALE_ADVICE`, `LEAD_TIME_EXCEEDS_HORIZON`. Each returns `state` unchanged on refusal.
+- **FC-02 (Medium).** The used purchase basis uses the *new* list price and
+  then applies condition, hours/age and the 25 % haircut on top, so a
+  630,000¢ condition-58/2,000 h unit is booked at 261,000¢ — a 369,000¢
+  same-tick NAV loss.
+- **FC-06 (Low).** The committed acceptance test
+  `tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`
+  (`FC-03`) still asserts `resaleValueCents === 600_000` for the opening unit;
+  current source arithmetic gives 450,000 (post-F49-02 unified appraisal).
+- **FC-04 (Low).** The duplicate guard lives only in the tool handler; the
+  engine `buyMachine` will append a second cultivator if called directly.
 
-## Caveat (not a loop blocker)
+## Evidence classes
 
-FC-USED-NAV (Medium): the used mint is now sale-quote-consistent, but 630,000¢ paid yields ~261,000¢ NAV. Quantified in findings-and-fixes.md; stage 10 carries the disposal side.
+- `source-verified`: catalog row, schema, pricing, handler flow, ledger
+  posts, scenario fleet mapping.
+- `committed-artifact`: 33 tests in
+  `tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`.
+- `runtime-probed`: none.
 
-Back to [index](README.md).

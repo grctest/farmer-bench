@@ -1,37 +1,58 @@
 # Stage 7 — Profit and repeatability
 
-**Stage verdict:** **Partially functional for technical support; economic viability not verified.** One clean enroll → honour → terminate/expire path is fully wired in source and settles cash once. Repeatability within a year is correctly blocked (cycle guard), and annual re-enrollment across years is allowed. No runtime probe was run, so no claim of 365-day terminal success is made.
+## Verdict
+
+**Technical support: partially functional.** **Economic viability: not
+established** (source-verified, no runtime probe).
+
+The full-cycle path is wired: enroll → duty notice → honour or breach →
+expiry/termination → ledger and NAV settlement → next-year re-enrollment. The
+cash is booked once and the NAV memo bucket is excluded from `total`, so there
+is no double count. The gaps that keep the loop from being clean are CF-01
+(partial acres stay croppable), CF-02 (early-exit payout), CF-04 (day-365 duty
+escape), CF-05 (enroll over a standing crop) and CF-07 (breach notice enabling
+tool).
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| Payment recognized once in cash, not as receivable | `enrollLandEnterprise` posts one balanced entry with once-key `land-payment:<id>` and recomputes cash from ledger | source-verified |
-| `landEnterpriseNavBucket` has a live caller | `src/farmbench/engine/scoring.ts#collectRawSums` line 824 `landEnterpriseNavBucket(state).valueCents` | source-verified |
-| NAV memo bucket excluded from totals | `assembleNav` lines 947-1002: `landEnterpriseReceivable = apply(sums.landEnterprise, 'landEnterprise')` appears in `breakdown` but not in `total`; comment lines 1004-1007 says it and audit buckets stay outside `total`, `navAssetTotalCents`, `navLiabilityTotalCents` | source-verified |
-| Docs agree with exclusion | `lat.md/scoring.md` lines 13 and 41; `lat.md/validity-evidence.md` line 23 ("memo bucket ... excluded from the NAV total") | source-verified doc |
-| Prior F1 "claims folded into NAV at par" | current scoring.md says the opposite; historical lead resolved | historical → resolved |
-| Cross-tick / cross-year durability | `advanceLandEnterpriseNight` in events system (`events.ts:1234`); `sweepExpiredLandEnterprises` on Night and on next enroll; invariants re-run via `assertStateInvariants` → `assertLandEnterpriseState` | source-verified |
-| Full 365-day terminal state reachable without harness fault | not re-probed; no runtime evidence | not verified |
-| Committed reference seeds unprofitable | seed 1/2/3 profit −23,045,970 / −27,508,202 / −16,597,981 c | committed-artifact |
+| Gate | Tool / action | Registration / availability | Handler → engine | Night caller | Persisted / invariant | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Complete cycle | `enroll_land_enterprise` → `honour_land_enterprise_duty` → `terminate_land_enterprise` or expiry | M/A/E for mutations; status `*` | engine functions above | `events` night → `advanceLandEnterpriseNight` | enrollments + cycles + duties; invariant `assertLandEnterpriseState` in `assertStateInvariants` | `gov_payments`/`other_income` credit; `cash` debit | `enrollLandEnterprise`, `honourLandEnterpriseDuty`, `terminateLandEnterprise`, `advanceLandEnterpriseNight` | source-verified |
+| Payment once | — | — | posting once-key `land-payment:<id>` | no rebooking on Night | one posting | `cash` increases; `finance.cashCents` derived from ledger | `postLedgerEntry` onceKey | source-verified |
+| NAV recognition | `get_nav_breakdown` / `computeDetailedNav` | prev-read | raw sums `landEnterprise = landEnterpriseNavBucket(state).valueCents` | — | — | `breakdown.landEnterpriseReceivable` at par **excluded** from `total` (`scoring.ts:1071-1092`), since the payment is already in `cash` | `landEnterpriseNavBucket`, `assembleNav` (`scoring.ts:992`) | source-verified |
+| Basis label | — | — | `NAV_BUCKET_BASES.landEnterpriseReceivable = 'par'` | — | — | `reconcileNavBreakdown` excludes it from expected total (consistent) | `NAV_BUCKET_BASES`, `reconcileNavBreakdown` | source-verified |
+| Invariant survival | — | — | — | — | `assertLandEnterpriseState` runs in `assertStateInvariants` (`invariants.ts:162`) and after each mutation (`dispatcher.ts:1660`) | — | `assertLandEnterpriseState` (`invariants-extra.ts:2189`) | source-verified |
+| Repeatability | re-enroll next year | allowed after expiry | `sweepExpiredLandEnterprises` frees the field; new `cycle` year not blocking | year boundary | new id from sequence high-water | new payment posts | `sweepExpiredLandEnterprises`, `nextLandEnrollmentSequence` | source-verified |
+| Harvest contradicts stop | `harvest_field` | no `enterpriseUse` gate | partial enrollments and pre-enrollment stands can be harvested | — | — | — | `registry-work-order-harvest.ts:585` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action and exact schema:** `enroll_land_enterprise`/`terminate_land_enterprise`/`honour_land_enterprise_duty`/`get_land_enterprise_status` (stages 02-05). `get_nav_breakdown` exposes the memo bucket via `src/farmbench/tools/registry/observability.ts` lines 1420 and 1430 (`landEnterpriseReceivable`, `landEnterpriseReceivableCents`).
-- **Registration and availability predicate:** all land-enterprise tools admitted without prerequisites; NAV read tools phase `'*'`.
-- **Handler / engine mutation:** synchronous cash posting at enrollment, zero-cash duty honour, clawback at termination or Night breach.
-- **Scheduler / Night caller:** events system Night pass (breach/expiry) and standard agronomy/work-order systems for the rest of the farm.
-- **Persisted state and invariants:** ledger, `finance.cashCents`, `extendedSystems.landEnterprises`, `programsState.funds.land_enrollment_seq`, field seams, notices; `assertLedgerBalanced`, `assertStateInvariants`, `assertLandEnterpriseState`.
-- **Observation / alert:** status view, observation `landEnterprise` block, alerts, clawback previews.
-- **Ledger / NAV settlement:** one posting per enrollment; payment is cash; `landEnterpriseReceivable` memo bucket is haircut `par` in both bases (`scoring.ts` lines 1077/1106) but excluded from total and asset/liability totals; `computeDetailedNav`/`reconcileNavBreakdown` therefore do not double count.
-- **Exact source symbols:** `land-enterprises.ts#landEnterpriseNavBucket`, `#LAND_ENTERPRISE_NAV_HAIRCUT_KEY`, `scoring.ts#collectRawSums`, `#assembleNav`, `#computeDetailedNav`, `#navAssetTotalCents`, `#navLiabilityTotalCents`, `runner/results.ts` NavBreakdownSchema optional `landEnterpriseReceivable`.
+1. On day 1 an agent calls `enroll_land_enterprise` with `field_id:F-001`,
+   `kind:conservation_easement`, `acres:40`. The engine computes
+   `round(40 * 6500 * 365/365) = 260,000 c`, posts `gov_payments` credit /
+   `cash` debit with once-key `land-payment:<id>`, writes
+   `field.enterpriseUse='conservation_easement'`, and adds a day-120 duty.
+2. `get_land_enterprise_status` returns the enrollment, duty, band and a clawback
+   preview of `52,000 c`.
+3. The agent honours the duty before day 120; the acknowledgement persists and a
+   notice is appended.
+4. At day 365 night (completedClock year 1, day 1) `advanceLandEnterpriseNight`
+   sweeps the expired year-0 enrollment and frees the field.
+5. NAV: `cash` reflects the 260,000 c (plus any fees/costs). The engine also
+   computes `landEnterpriseReceivable = 260,000 c` as a memo line, but
+   `assembleNav.total` excludes it; `reconcileNavBreakdown` still balances.
+6. A second year can enroll the field again (new id, new payment).
 
-## Checks
+## Technical vs economic result
 
-- **Cash/NAV recognize payment once:** pass — source-verified single posting and memo-only NAV bucket.
-- **Repeatability within a year:** correctly refused (cycle guard); this is the resolution of the historical Critical, not an open defect.
-- **Annual re-enrollment:** pass across year boundary via sweep + cycle keyed to `enrolledYearIndex`.
-- **Guard paths fail safely:** pass — unknown/expired/duplicate/over-cap/over-acre all return specific non-destructive codes with the original state.
-- **Persistence across a tick:** structurally pass — seams are persisted and revalidated; events Night pass and invariant hub have live callers.
-- **Technical support vs economic viability:** technical support is partial (F-02); economic viability is not demonstrated by source and committed reference seeds are unprofitable. Neither generic reference profitability nor any single seed establishes this persona's profitability.
-- **Runtime probe:** skipped by operator instruction; **no runtime success is claimed anywhere in this report.**
+- **Technical support**: registration, dispatch, schema, phase gating,
+  observation, Night settlement, invariants and NAV all exist and are
+  consistent. The honest full-year cycle executes end-to-end in source.
+- **Economic viability**: not demonstrated. A single canonical field (40 ac)
+  yields at most 260,000 c/yr for an easement (2.6% of opening cash) and the
+  published band is far below calibrated crop returns (cash rent 24,500–33,000
+  c/ac/yr; top-20% net farm income 12,000–18,000 c/ac/yr). A pure
+  conservation-lease season is unlikely to clear fixed costs/depreciation; the
+  economically dominant path is the CF-02 early-exit double-dip.
+- **Runtime**: no fixed-seed 365-day run was executed, so no terminal NAV,
+  profit or harvest outcome is claimed.

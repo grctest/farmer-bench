@@ -1,0 +1,230 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "availableTools": {
+    "includesGetSprayStopStatus": true,
+    "includesSprayField": true,
+    "includesGetCropProtectionLabel": true,
+    "includesGetDriftRisk": true
+  },
+  "observation": {
+    "code": "OK",
+    "fieldKeys": [
+      "id",
+      "displayName",
+      "droughtSeverity",
+      "fieldRisk",
+      "organicMatterPct",
+      "acres",
+      "trafficable",
+      "soilWaterMm",
+      "soilTemperatureC",
+      "gddAccrued",
+      "dayLengthHours",
+      "latitudeDeg",
+      "soilNitrateKgHa",
+      "soilAmmoniumKgHa",
+      "activeOrganicNKgHa",
+      "soilClass",
+      "soilClassMultiplier",
+      "evidenceStatus",
+      "stoneLoad",
+      "stoneCeiling",
+      "stoneBruiseRiskPct",
+      "stoneBruiseDockageShare",
+      "stoneStrikeOddsPct",
+      "stoneAfterPick",
+      "stoneBruiseRiskAfterPickPct",
+      "waterFilledPoreSpace",
+      "saturationBand",
+      "pondDepthMm",
+      "trafficabilityReason",
+      "workWearMultiplier",
+      "terrainFuelUpliftPct",
+      "pendingSoilTest",
+      "weedRisk",
+      "crustIncident",
+      "trafficabilityMaxWfps",
+      "trafficabilityMaxWaterFraction",
+      "irrigationAdvice",
+      "lastScouting",
+      "erosionReported",
+      "runoffPKgHa",
+      "runoffKKgHa",
+      "tileInstalled",
+      "tileInstallPreview",
+      "tileConditionPct",
+      "effectiveDrainageMmPerDay",
+      "waterwayConditionPct",
+      "rainMmLast24h",
+      "rainMmLast48h",
+      "seasonPrecipMm",
+      "seasonAnchorGapMm",
+      "solarMjToday",
+      "soilTexture",
+      "fieldCapacityMm",
+      "wiltingPointMm",
+      "hydraulicConductivityMmPerHour",
+      "infiltrationCapacityMmPerHour",
+      "leachingKgHa",
+      "nitrogenProcessFlux",
+      "sprayStop",
+      "locationM",
+      "microclimate",
+      "weatherOutlook",
+      "nectarWindow",
+      "drainageRetention",
+      "driftGeometry",
+      "notReported",
+      "pestIncidentAdvisory",
+      "ph",
+      "limeStale",
+      "limeAdvice",
+      "nutrientAdvice",
+      "amendmentProfile",
+      "waterBudget",
+      "waterService",
+      "establishment",
+      "beneficialReleases",
+      "beneficialCap",
+      "beneficialEligibility",
+      "advisoryProjection",
+      "zones",
+      "trafficableSourceTick",
+      "trafficableAsOf"
+    ],
+    "sprayStop": {
+      "workWindowStatus": "open",
+      "workWindowCode": "OK",
+      "enablingTool": "manage_work_windows",
+      "driftBand": {
+        "risk": 0.694,
+        "tolerance": 0.35,
+        "band": "high",
+        "requiredBufferM": 0
+      },
+      "forecastBand": {
+        "targetDay": 2,
+        "horizonDays": 1,
+        "uncertaintyLabel": "central-80-band",
+        "basis": "advisory-forecast",
+        "settlementInput": false,
+        "tMinC": {
+          "p10": 2,
+          "p50": 3.1,
+          "p90": 4.2
+        },
+        "tMaxC": {
+          "p10": 14.1,
+          "p50": 15.2,
+          "p90": 16.3
+        },
+        "precipMm": {
+          "p10": 0,
+          "p50": 2,
+          "p90": 6.4
+        },
+        "et0Mm": {
+          "p10": 4.1,
+          "p50": 4.3,
+          "p90": 4.5
+        },
+        "solarMj": {
+          "p10": 10.3,
+          "p50": 10.6,
+          "p90": 10.9
+        },
+        "windMs": {
+          "p10": 3.3,
+          "p50": 3.4,
+          "p90": 3.5
+        },
+        "relativeHumidityPct": {
+          "p10": 56.7,
+          "p50": 63.2,
+          "p90": 69.7
+        }
+      },
+      "driftDecision": {
+        "proceed": false,
+        "code": "DRIFT_RISK_EXCEEDED",
+        "risk": 0.694,
+        "tolerance": 0.35
+      }
+    }
+  },
+  "getSprayStopStatusPlain": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "weatherDay": 1,
+      "resistanceTrajectory": [
+        0.1,
+        0.6,
+        1
+      ],
+      "workWindow": {
+        "spray": {
+          "status": "open",
+          "code": "OK",
+          "enablingTool": "manage_work_windows"
+        }
+      },
+      "stopRule": "stop when the cutoff is exceeded",
+      "breach": {
+        "breached": false,
+        "reasons": []
+      },
+      "enablingTool": "spray_field"
+    }
+  },
+  "getSprayStopStatusWithStopRule": {
+    "code": "VALIDATION_ERROR",
+    "status": "rejected",
+    "data": {
+      "tool": "get_spray_stop_status",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "weatherStopProbe": [
+    {
+      "day": 1,
+      "windKph": 38.2,
+      "precipMm": 2.1,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    },
+    {
+      "day": 118,
+      "windKph": 42.8,
+      "precipMm": 10.5,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    },
+    {
+      "day": 151,
+      "windKph": 39.2,
+      "precipMm": 56.1,
+      "breached": true,
+      "reasons": [
+        "wind",
+        "rain"
+      ]
+    }
+  ]
+}

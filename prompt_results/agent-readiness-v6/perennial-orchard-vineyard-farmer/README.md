@@ -1,79 +1,51 @@
-# Perennial orchard / vineyard farmer (long-horizon boundary test) — agent-readiness v6 audit
+# Perennial orchard / vineyard farmer — agentic readiness audit
 
-Scenario prompt: `prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md`
-Audit root: `prompt_results/agent-readiness-v6/perennial-orchard-vineyard-farmer/`
-Mode: **source-only** (operator constraints: no tests, no full check chain, no live model
-provider, no fixed-seed dispatcher probe). Every material claim is labelled
-`source-verified`, `committed-artifact`, `historical`, or explicitly `not re-probed`.
+Audit of `prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md`, re-derived from the current source tree on **2026-12-28**.
+
+## Audit header
+
+| Field | Value |
+|---|---|
+| Seed | fixed seed `1` (declared; no runtime probe executed) |
+| Ruleset | standard (`configId: 'standard'`, standard scoring policy v4) |
+| Opening scenario | `buildStartingState(catalog)` standard opening: one leased 40-acre field `F-001`, cash 10,000,000c, operating line 5,000,000c, 10-machine opening fleet, opening inventory/livestock |
+| Horizon | 365 days; `yearIndex 0`, day 1 morning → day 365 evening (4 phases/day, `DAYS_PER_CROP_YEAR = 365`) |
+| Evidence classes used | `source-verified` (all claims); `historical` only where a prior report is named |
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — source-verified, runtime not re-probed.
 
-- **Technical support: Partially functional.** All nine block tools are registered once,
-  provider-visible, phase-gated and reachable, and establishment, paid care, harvest
-  recording, fruit settlement and capital exit each have a live handler and persisted
-  state. But the persona's core loop (harvest → sell) is structurally unreachable within
-  the 365-day horizon for apple, grape, peach and cherry: bearing ages are 4/3/3/5 years
-  and a block can be at most one year old inside the run. The only profile that can bear
-  in-horizon is the provisional strawberry, and one reachable sale refusal returns an
-  unregistered code that the dispatcher converts into a `HARNESS_ERROR` attempt failure.
-  No 365-day block-only run was executed, so no stage is claimed fully functional.
-- **Economic result: Not viable for the named persona within the horizon.** A newly
-  established apple/grape/peach/cherry block cannot produce a saleable crop before day
-  365; its only in-run economics are care costs plus structure wear (holding basis) or a
-  resale-basis exit. The committed reference year is a mixed scripted farm, not this
-  persona, and is unprofitable on all three published seeds (`committed-artifact`:
-  `docs/reference/scripted-year-baseline.json`: −23,045,970 / −27,508,202 / −16,597,981
-  cents). Generic reference profitability does not establish persona profitability.
+- **Technical support:** every stage of the perennial lifecycle is wired end to end in source: 9 public tools registered once in `TOOL_REGISTRY`, dispatched through `invokeTool`, mutating persisted block state with ledger postings, structure NAV, alerting and invariants. Nothing in the block loop is a placeholder or shadow registration. No fixed-seed dispatcher run was executed (not authorised), so runtime success is **not claimed**.
+- **Economic result:** the non-strawberry profiles cannot bear within the scored horizon at all (bearing ages 3–5 against a 1-year horizon) — arithmetically proved below. The only in-horizon monetisable profile (`strawberry`, bearing age 1) has a positive source-arithmetic gross margin (~+2.9M to +4.2M c per 40 acres, before owner hours) **but** its cheapest establishment (22,080,000c with `spur_pruned`) exceeds the standard opening's entire cash + operating line (15,000,000c), so the persona is unreachable on a normal opening without fire-selling the fleet.
 
-## Persona configuration (declared, not executed)
+## Report contents
 
-| Knob | Value | Basis |
-| --- | --- | --- |
-| Seed | `1` (declared) | Prompt example; **no run performed** |
-| Ruleset | `realism_v1` | Source-fixed: `src/farmbench/engine/run-config.ts#resolveRunConfig` |
-| Opening scenario | `standard` (canonical) | `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Opening clock | year 0, day 1, morning, tick 0 | `src/farmbench/engine/clock.ts#createOpeningClock` |
-| Horizon | 365 days / 1,460 ticks | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; `lat.md/season-workflows.md#Planning` |
-| Strategy | perennial blocks only (apple/grape/peach/cherry; strawberry as the boundary comparison) | Prompt §2 |
+- [verification.md](verification.md) — symbol anchors, commands, source arithmetic, limits
+- [01-orientation.md](01-orientation.md) — profiles, status, field status, observation
+- [02-establishment.md](02-establishment.md) — `establish_perennial_block`
+- [03-annual-care.md](03-annual-care.md) — `prune_perennial_block`, `thin_perennial_fruit`
+- [04-yield-path.md](04-yield-path.md) — `record_block_yield` vs `harvest_perennial_block`
+- [05-monetization.md](05-monetization.md) — `harvest_perennial_block` → `sell_perennial_fruit`
+- [06-exit.md](06-exit.md) — `remove_perennial_block`
+- [07-profit-and-boundary.md](07-profit-and-boundary.md) — 365-day reconciliation and boundary proof
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
 
-## Stage verdicts
+## Evidence summary
 
-| # | Stage | Verdict | Headline |
-| --- | --- | --- | --- |
-| 1 | Orientation | Source-complete; runtime not re-probed | Profiles/status/field-status/observation are registered reads that disclose bearing age, windows, costs, training factors and payback; no runtime probe was authorized |
-| 2 | Establishment | Partially functional | Establishment is priced, ledger-posted and NAV-neutral; the cheapest block on the only opening field costs 24,000,000c against 10,000,000c cash + 5,000,000c line, and occupancy is only one-directional |
-| 3 | Annual care | Partially functional | Prune is real and clears injury; thin can never improve the quality factor and locks the year |
-| 4 | Yield path | Not functional for the named crops | `NOT_BEARING` all run for apple/grape/peach/cherry; only strawberry can harvest |
-| 5 | Monetization | Partially functional | The sale path is engine-priced and lien-gated, but refusal codes are unregistered and become harness faults |
-| 6 | Exit | Partially functional | Removal returns carried resale and is NAV-neutral; a same-year history row can make the exit be rejected as an invariant violation |
-| 7 | Profit and boundary | Not viable | Bearing-age arithmetic proves the in-horizon harvest impossibility; holding-basis outcome is care + wear loss |
+| Check | Result |
+|---|---|
+| Registered block tools | 9 (prompt text says "eight"; see F-11) |
+| Duplicate registrations | 0 |
+| Prompt-cited source anchors resolved | 33/33 (+3 supplementary anchors in verification.md) |
+| Prompt-cited `lat.md` documents resolved | 20/20 |
+| Source-verified stage traces | 7/7 |
+| Runtime probes | 0 (none authorised) |
+| `bun test` / check chain / model provider | not run (per instructions) |
 
-## Finding index
+## Method
 
-- **F17-01** (High, open) — bearing ages push first harvest past the scored horizon. See
-  `04-yield-path.md` and `findings-and-fixes.md`.
-- **F17-02** (resolved) — advisory yield history / `yieldScore` validation. Re-verified in
-  `04-yield-path.md`.
-- **PO-01 … PO-15** (new) — this audit's findings, ranked in `findings-and-fixes.md`.
-
-## Deliverables
-
-- `01-orientation.md` … `07-profit-and-boundary.md` — one document per section-3 stage, each
-  with an evidence matrix and the full trace (schema, registration/availability, handler,
-  engine mutation, scheduler/Night caller, persisted state/invariants, observation/alert,
-  ledger/NAV settlement, exact symbols).
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive and
-  negative regression scenarios.
-- `verification.md` — claim ledger, what was re-derived from current source, what was not
-  re-probed, and the limits of this audit.
-
-## Evidence classes
-
-| Class | Meaning in this audit |
-| --- | --- |
-| `source-verified` | Read directly from current `src/farmbench` source in this checkout |
-| `committed-artifact` | Dated repository artifact (reference baseline, tests, prior audit reports) read but not re-run |
-| `runtime-probed` | **None.** No dispatcher probe was authorized |
-| `historical` | Prior audit finding IDs preserved as leads, never as current status |
+1. Read the instructed `lat.md/` documents, root `README.md` and `CHANGELOG.md`; did not read `plans/`, `deferred/`, or prior audit folders for status.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → ledger/NAV/scoring → invariants/observation.
+3. Checked callers of every named helper; recorded zero-caller helpers as findings.
+4. Did not modify `src/`, tests, catalogs, config or `lat.md/`.

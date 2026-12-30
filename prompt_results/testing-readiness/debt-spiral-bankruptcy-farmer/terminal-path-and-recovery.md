@@ -1,77 +1,57 @@
-# Terminal path and recovery
+# Stage 6–7: Terminal path, liquidation priority and recovery
 
-Docs: `lat.md/finance.md#Obligations, tax, and bankruptcy`,
-`lat.md/information-programs.md#Insolvency and support`,
-`lat.md/scoring.md#NAV and outcomes`.
-Source: `src/farmbench/engine/scoring.ts`, `fsa.ts`, `runner/dispatcher.ts`,
-`tools/registry/finance.ts`.
+Intent sources: `lat.md/scoring.md` (NAV and outcomes), `lat.md/finance.md` (Obligations, tax, and bankruptcy), `lat.md/information-programs.md` (Insolvency and support), `lat.md/finance-night.md` (Lending and covenants).
 
-## One terminal authority
+Source paths: `src/farmbench/engine/scoring.ts#bankruptcyReason`, `#isBankrupt`, `#scoreFarmRun`, `#terminalSettlementPayout`; `src/farmbench/engine/state/nav.ts#navFor`, `#terminalNavCents`; `src/farmbench/engine/facade.ts#snapshot`, `#computeNavSnapshot`; `src/farmbench/runner/dispatcher.ts#invokeTool` (BANKRUPT gate); `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked`; `src/farmbench/engine/fsa.ts#liquidationPriority`, `#debtDischarge`, `#insolvencyRecovery`, `#isInsolvent`; `src/farmbench/tools/registry/finance.ts#get_insolvency_status`; `src/farmbench/engine/finance.ts#repayTermLoan`.
 
-`bankruptcyReason` (`scoring.ts:1788-1806`) returns the first applicable reason in a
-fixed order:
+## 6. Terminal path (runtime-probed)
 
-1. `loan_default` (`finance.defaultedLoanId`),
-2. `payment_failure_cascade` (`finance.mandatoryPaymentFailure`),
-3. `insolvent` (`insolventDays >= 3`),
-4. `persistent_negative_cash` (cash < -200,000c, debt at the operating line, 5 days).
+### Threshold and precedence
 
-`isBankrupt` (`scoring.ts:1041-1043`) is its boolean view, and the dispatcher gate
-(`dispatcher.ts:1285-1295`) returns `BANKRUPT` with that reason. `covenantsNight`
-(`lending-night.ts:148-195`) is the only writer of the day counters:
-`negativeCashDays` increments while cash < -200,000c and resets otherwise;
-`insolventDays` increments while NAV < 0 and resets to 0 on recovery
-(`lending-night.ts:176-181`). Because the counter resets, repayment really can clear
-the terminal state.
+`bankruptcyReason` returns the first applicable reason in fixed order:
 
-**Runtime-probed (seed 1):**
+| Input state | Result |
+|---|---|
+| `insolventDays: 2` | `null` |
+| `insolventDays: 3` | `insolvent` (`isBankrupt` true) |
+| `defaultedLoanId` set | `loan_default` |
+| `mandatoryPaymentFailure` set | `payment_failure_cascade` |
+| `cashCents < -200000`, `debtCents >= operatingLineCents`, `negativeCashDays: 4` | `null` |
+| same at `negativeCashDays: 5` | `persistent_negative_cash` |
+| all four conditions present | `loan_default` > `payment_failure_cascade` > `insolvent` > `persistent_negative_cash` |
 
-```
-bankruptcyReason (injected insolventDays 3) -> "insolvent"
-dispatcher hire_worker                     -> BANKRUPT, reason "insolvent"
-get_finance                                -> OK (reads stay callable)
-bankruptcyReason after clearing            -> null
-hire_worker after clearing                 -> OK
-```
+### Single authority across snapshots, scoring and dispatcher
 
-The dispatcher, the scoring helper and the settlement readout all read the same reason.
+| Surface | Probe | Result |
+|---|---|---|
+| Scoring | `scoreFarmRun(base, insolventState, 'completed')` | `outcome: 'bankrupt'` (caller outcome overridden); chosen terminal `17,426,350c` equals `terminalBases.forced`, not holding `22,178,500c` |
+| Snapshot | `snapshot` on a `defaultedLoanId` state | `navBasis: 'forced'`, `navCents` equals `forcedLiquidationNav` (`26,385,550c` vs holding `31,137,700c`) |
+| Dispatcher mutation | `invokeTool(blockedSession, 'borrow_operating_line', …)` | `BANKRUPT`, `data.reason: 'loan_default'` |
+| Dispatcher read-only | `invokeTool(blockedSession, 'get_insolvency_status', {})` | `OK`, returns `reason`, `liquidationOrder: [cash, equipment, land, livestock, inventory]`, `remainingDebtCents`, `payoutCents` |
+| `get_insolvency_status` while solvent | — | `insolvent:false`, `reason:null`, empty order, zero recovery/payout (`advisoryOnly:true`) |
 
-## Liquidation priority and debt discharge
+### Liquidation priority and debt discharge
 
-`liquidationPriority` (`fsa.ts:212-224`) orders cash 1, equipment 2, land 3,
-livestock 4, inventory 5, unknown 99. `debtDischarge` (`fsa.ts:227-242`) clamps the
-discharge to the smaller of owed and recovered and never returns negative remaining
-debt. `insolvencyRecovery` (`fsa.ts:257-286`) walks the recoveries in priority order,
-discharging debt asset by asset, and `terminalSettlementPayout`
-(`scoring.ts:1702-1759`) feeds it the forced-liquidation NAV buckets and applies the
-deferred-sale clawback and accrued liabilities before computing the payout.
+| Probe | Result |
+|---|---|
+| `liquidationPriority` | cash 1, equipment 2, land 3, livestock 4, inventory 5, unknown 99 |
+| `debtDischarge(1000, 400)` / `(1000, 2000)` | remaining 600 / 0 (never negative) |
+| `insolvencyRecovery({debt:500, assets:100, recoveries:{inventory:200, cash:100, equipment:200}})` | order `[cash, equipment, inventory]`, recovered 500, remaining debt 0 |
+| `isInsolvent(300, 1000)` / `(50, 1000)` | `false` / `true` (20% default threshold) |
+| `terminalSettlementPayout(insolventState, undefined, 0)` | `settled:true`, payout 17,385,550c, liquidation order cash → equipment → land → livestock → inventory, remaining debt 0, discharged 108,000c |
 
-**Runtime-probed:**
+## 7. Recovery (runtime-probed)
 
-```
-liquidationPriority sample -> cash 1, equipment 2, land 3, livestock 4, inventory 5, unknown 99
-debtDischarge(1,000,000, 400,000) -> {remainingCents: 600000, dischargedCents: 400000}
-get_insolvency_status (bankrupt)  -> reason "insolvent",
-  liquidationOrder [cash, equipment, land, livestock, inventory],
-  recoveredCents 608000, dischargedCents 608000, remainingDebtCents 0,
-  payoutCents 17,593,569, advisoryOnly true
-```
+| Probe | Result |
+|---|---|
+| Clear `insolventDays` (0) before day 3 | `bankruptcyReason` → `null` |
+| `repayTermLoan` on a defaulted emergency micro-loan (engine) | `clearedDefault: true`, `defaultedLoanId: null`, `bankruptcyReason` → `null` |
+| `invokeTool(session, 'repay_term_loan', {loanId})` on a run that already reports `loan_default` | `BANKRUPT` (mutation blocked) |
 
-No asset was counted twice: `recovered + remaining == debt` by construction in
-`debtDischarge`, and the payout is bounded by residual assets
-(`scoring.ts:1741-1748`).
+Conclusion: the engine clears the default and restores solvency when a defaulted term loan is repaid, and clearing `insolventDays` (or the underlying negative condition) clears the gate. Once `bankruptcyReason` is non-null, the dispatcher's terminal gate intentionally blocks all mutating repayment tools, so `loan_default` cannot be cured through the public tool surface. That is fail-closed and consistent with the terminal contract, but it means the documented "repay and continue" recovery only exists before the third insolvency day; it is not reachable through the dispatcher once `loan_default` fires.
 
-## Solvent readout
+## Stage status
 
-**Runtime-probed:** while solvent, `get_insolvency_status` returns
-`insolvent: false, reason: null, liquidationOrder: [], recovered 0, discharged 0,
-remainingDebt 0` but a **non-zero `payoutCents` (17,592,600)** - the hypothetical
-forced-basis payout. The tool description says it is "neutral while solvent". See
-finding DEB-05.
-
-## Recovery / cure
-
-The engine cures by clearing the underlying condition (repay the line, close the
-defaulted loan, restore positive NAV). The runtime probe shows the gate clears as soon
-as `insolventDays` resets. However, `get_insolvency_status` publishes no cure path or
-enabling tool for the active reason (finding DEB-01).
+- Evidence class: `runtime-probed` (fixed-seed engine, snapshot, dispatcher and FSA checks).
+- Terminal gate behaves as documented; no silent continuation path was found.
+- Findings affecting this stage: F4 (covenant default does not feed the terminal gate).

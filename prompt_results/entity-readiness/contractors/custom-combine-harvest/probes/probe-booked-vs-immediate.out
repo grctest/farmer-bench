@@ -1,0 +1,35 @@
+{
+  "matureParity": {
+    "immediateCode": "OK",
+    "immediateEffect": "harvested",
+    "immediateCornBu": 7401,
+    "immediateHarvestLogs": 1,
+    "bookedCornBu": 7552,
+    "bookedHarvestLogs": 1,
+    "bookedStand": null,
+    "bookedCashDelta": -140000
+  },
+  "saturatedGate": {
+    "immediateCode": "PRECONDITION_FAILED",
+    "immediateStandAfter": "mature",
+    "bookedStandAfter": null,
+    "bookedCashDelta": -140000,
+    "bookedNotices": [
+      "CONTRACTOR_BOOKING_SETTLED"
+    ]
+  },
+  "idempotency": {
+    "scoreAfterFirst": 52,
+    "scoreAfterSecond": 52,
+    "cashAfterFirst": 9860000,
+    "cashAfterSecond": 9860000
+  },
+  "binFullGate": {
+    "immediateCode": "OK",
+    "immediateStandAfter": null,
+    "immediateCashDelta": -140000,
+    "bookedStandAfter": null,
+    "bookedCashDelta": -140000,
+    "binFullNotices": 0
+  }
+}

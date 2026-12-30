@@ -1,56 +1,60 @@
-# Verification — feedlot finishing farmer audit
+# Verification
 
-## What was verified
+Re-derived from current source on 2026-12-28. All claims in this report are `source-verified` (including source-derived arithmetic). No `runtime-probed` claim was made.
 
-**Method.** Source-first. Read the permitted design docs (`lat.md/*.md` excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`), then re-derived current truth from `src/farmbench` starting at `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Searched for live callers of every named helper. No prior `agent-readiness*/` report was consulted to establish status (none existed for this persona).
+## 1. Evidence classes used
 
-**Runtime status.** No fixed-seed dispatcher probe, no `bun test`/check chain, no live model/provider API. Per operator constraint, **runtime behavior was not re-probed**. Every current claim is labelled **source-verified** or **source-derived arithmetic**; doc/changelog/reference claims are **committed-artifact**, prior findings are **historical**.
-
-## Required trace coverage
-
-| Required read/caller | Verified | Evidence |
+| Class | Count | Meaning in this report |
 |---|---|---|
-| `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState` | Yes | `tools/registry.ts:962-1088`; one entry per name; `buy_livestock` unguarded, `manage_livestock` gated on `state.livestock.length>0` + `prerequisite:'livestock'`, `sell_product` gated on domain or value-added inventory |
-| `validateToolArgs` / `normalizeToolArgKeys` / dispatcher | Structural | `lat.md/tools.md#Dispatcher sessions`, `lat.md/tool-catalog.md#Provider schema surface`; read but not executed |
-| `buyLivestock` purchase weight + age | Yes | `registry-livestock-sales.ts:1812+`, `:1963-1983,2179-2182,2231-2236`; `livestock-growth.ts#FEEDLOT_PURCHASE_WEIGHT_KG:44` |
-| `feedConversionAtWeight`, `dailyGainCeilingKg` live callers | Yes | `livestock-growth.ts:206-231`; `livestock-health.ts#cohortGrowthPotentialKg:325-338`; `livestock-tick.ts#finalizeHerdTick:549-563` |
-| Night FCR authority | Yes | `livestock-tick.ts:1525-1529` → `calibrated-livestock.ts#calibratedFeedConversionRatio:270-273` + `beef_feedlot=6` (`:85-90`) |
-| `evaluateRation`, `rationSwitchPenalty` bite | Yes (partial) | `livestock-ration.ts:195-279,444-456`; `livestock-husbandry.ts:280-370`; caller stamp gate at `registry-livestock.ts:689-696,983-988` |
-| `livestockSaleGate` at every outlet | Yes | `livestock-sale-gate.ts:471-755`; callers `registry-livestock-sales.ts:419,1392`, `registry-livestock.ts:2648` |
-| `sellLivestockProduct` single state-derived cash | Yes | `registry-livestock-sales.ts:517-530,646-683,1487-1507`; caller price keys rejected |
-| `procedureAdjustedSaleCents` shared seam | Yes | `livestock-sale-gate.ts:145-154`; consumers `registry-livestock.ts:2617,2797` |
-| `removeHeadAndValue` book-value cap | Yes | `livestock-value.ts:203-208,231-241` |
-| `normalizeCalibratedSpeciesId` | Yes | `calibrated-livestock.ts:167-177`; engine-species→calibrated map `:151-164` (`feedlot → beef_feedlot`) |
-| No calving branch | Yes | `advanced-reproduction.ts#breedable:128-134`, `registry-livestock-sales.ts#breedingSpeciesForHerd:1664-1678`, `livestock-breeding.ts#herdBreedingSpecies:387-401, advanceHerdGestation:258-269` |
-| Observation / alerts / enabling tools | Yes | `observe-alerts.ts:4080-4124`; `livestock-sale-gate.ts#livestockSaleEnablingTool:124-137`; `lat.md/tools.md#Observations` |
-| Ledger / NAV / invariants | Yes | `postLedgerEntry` call sites; `livestock-value.ts#totalWeanedHeadPremiumCents:316-322`; `scoring.ts:801`; `lat.md/simulation.md#Farm state and invariants` |
-| Second batch / restock | Yes | `registry-livestock-sales.ts:2153-2196` (FL-05) |
+| `source-verified` | all | Read directly from `src/farmbench` at the cited symbol/line range, with published constants evaluated arithmetically where noted. |
+| `committed-artifact` | leads only | Prior reports (`prompt_results/entity-readiness/animals/feedlot-cattle/`, earlier `agent-readiness-v6/feedlot-finishing-farmer/`) were used only to suggest finding IDs; none is the basis of a current claim. |
+| `runtime-probed` | 0 | No fixed-seed dispatcher probe was authorized or executed. |
+| `historical` | 0 | Not used for current status. |
 
-## Findings verification snapshot
+## 2. Evidence gates
 
-| ID | Severity | Confirmed at current symbol owner | Evidence class |
-|---|---|---|---|
-| FL-05 | Critical | `registry-livestock-sales.ts#buyLivestock:2179-2182` + `registry-livestock.ts#liveSaleListedPriceCentsPerHead:2531-2545` | source-verified + source-derived arithmetic |
-| FL-01 | Medium | `livestock-husbandry.ts:337-354`; `livestock-ration.ts#cattlePhaseForAgeDays:135-152`; `registry-livestock.ts:829-841` | source-verified |
-| FL-02 | Medium | `registry-livestock.ts:689-696,983-988`; `livestock-ration.ts#rationSwitchPenalty:444-456` | source-verified |
-| FL-03 | Low | `livestock-growth.ts#speciesStageReport:369-400`; `livestock-health.ts#cohortStatus:396-398`; `livestock-tick.ts:1525-1529` | source-verified |
-| FL-04 | Low | `livestock-growth.ts#WEAN_MIN_AGE_DAYS:256-262, weanedHeadPremiumCents:356-366`; `registry-livestock-followups.ts#weanFollowup:1507-1518` | source-verified |
+| Gate | Status | Notes |
+|---|---|---|
+| Files read | `lat.md/*.md` (non-test), root `README.md`, `CHANGELOG.md` | Treated `tool-catalog.md`, `tool-plumbing.md`, `tools.md` as the implementation map. |
+| Source walk | `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool`/`invokeToolCore` → handler → engine → Night tick → observation → ledger/NAV → invariants | Completed for all five stages. |
+| Named anchors | 8 prompt anchors resolved | `buyLivestock`, `FEEDLOT_PURCHASE_WEIGHT_KG`, `feedConversionAtWeight`, `evaluateRation`, `rationSwitchPenalty`, `livestockSaleGate`, `sellLivestockProduct`, `breedable` all exist at the cited modules; no unresolved symbol. |
+| `lat.md` anchors | `livestock-systems.md#Nutrition and growth`, `#Genetics and breeding`, `#Movement, processing, and reportables`; `community-welfare.md#Animal care`; `validity-evidence.md#Coverage and methodology` | All headings exist. |
+| Line numbers | Leads only | Where the prompt or a prior report cited a line, the current symbol was re-located; line ranges in this report are from today's tree. |
 
-### Source-derived arithmetic (not runtime)
+## 3. What passes (source-verified)
 
-- Feeder age at 380 kg on the feedlot Gompertz curve (`weightAtAgeKg`, 40→650 kg, 180 d) ≈ 43 days; `max(180, 43) = 180` → `cattlePhaseForAgeDays(180) = 'grower'` (FL-01). Penalty lasts until day-age > 365, i.e. ~185 days into a season that starts at age 180.
-- Feedlot FCR readouts: `feedConversionAtWeight` = 6·(0.8+0.4·380/650)=6.23 at placement, 6·1.2=7.2 at 650 kg, vs Night/cohort 6.0 (FL-03).
-- Restock blend check (FL-05): 30 head at 650 kg + 30 at 380 kg → correct average 515 kg; current code leaves 650 kg, a 135 kg/head overstatement on 30 new head.
-- Static viability plausibility (not a profitability claim): 270 kg gain at FCR 6 ≈ 1,620 kg feed/head; feedlot cull 463 c/kg × 650 kg ≈ 300,950 c/head vs 120,000 c purchase (catalog `animals.json` feedlot, `products.json` feedlot cull constants). This **does not** prove a 365-day dispatcher path reaches terminal state profitably.
+- **Feeder identity:** `buy_livestock` exposes only catalog species (including `feedlot`), ignores caller age/weight flags, and persists `daysSinceBirth = 180`, `avgWeightKg = 380` from `FEEDLOT_PURCHASE_WEIGHT_KG`. Capacity cap 60 is enforced before mutation; the ledger is balanced.
+- **Gain math (feed-limited leg):** a persisted incomplete ration multiplies `gainMultiplier` and therefore lowers realised `avgWeightKg`; `beefCarcassGrade` also caps at `standard` on an incomplete ration.
+- **Ration completeness:** `evaluateRation` runs against persisted `feedLot.components` on the Night tick (not the caller's claim); the readout in `get_herd_status` uses the same helper.
+- **Sale gates:** every documented outlet (`sell`, `process_livestock`, `send_to_processing`, `sell_product` pickup, `auction`) calls `livestockSaleGate` before any head or cash moves; refusals are specific and carry `enablingTool`; `sellLivestockProduct` rejects caller price keys and posts one state-derived ledger entry.
+- **No calving branch:** `breedable`, `breedingSpeciesForHerd` and `herdBreedingSpecies` return `null` for `feedlot`; `breed`, `schedule_sync_protocol`, `transfer_embryo` and `parturition` refuse (feedlot gets `FEEDLOT_NOT_BREEDABLE`); `advanceHerdGestation` normalises any legacy `bred` feedlot state to open without adding head.
+- **Resolved items confirmed, not re-reported:** Wave-1 feeder defaults, one authoritative `livestockSaleGate`, `removeHeadAndValue` book-value cap, and the `breedable` guard.
 
-## Not verified / limitations
+## 4. What fails (open findings)
 
-- No dispatcher probe, no test run, no live provider: dispatcher validation/normalization/idempotency and actual 365-day terminal state are **not re-probed**; claims about them are structural from source/docs only.
-- Profitability for seed 3 / standard ruleset is **not established**; the committed reference year is a dated artifact (**committed-artifact**) and its published profit flags were not recomputed.
-- `docs/reference/scripted-year-baseline.json` and other reference artifacts were not regenerated or executed.
-- Source line numbers are current-as-read leads; future edits move them but not the symbol owners named in the findings.
-- Out-of-scope per prompt: farmer home life, succession planning, unrelated tech trees; hired labour/contractors treated as capacity inputs only.
+| ID | Severity | Claim |
+|---|---|---|
+| FF-02 | Critical | `buyLivestock` restock branch keeps the previous batch `avgWeightKg = 650` and `daysSinceBirth`; a second batch is sold at full finishing weight after only the 6-day standstill, with no feed. |
+| FF-07 | High | Undocumented `processor_delivery` skips the feedlot `NOT_READY` gate and pays on a live 0.74 basis (≈222,689 c/head at 650 kg vs ≈186,577 on the carcass basis). |
+| FF-08 | High | Live cull sale at 650 kg nets ≈228,867 c/head vs ≈186,577 c/head for graded carcass — the finishing outlet is dominated by the live outlet. |
+| FF-01 | Medium | `cattlePhaseForAgeDays` uses the cow-calf age curve (finisher only after age 365); a 180-day finish at age 180-360 is `grower` throughout, so `phase: 'finisher'` pays 0.8 gain multiplier; omitting `phase` bypasses the check. |
+| FF-03 | Medium | `abrupt = rationChanged && transitionDays < 7` lets the caller suppress the 7-day acidosis penalty by sending `transitionDays: 7`. |
+| FF-04 | Medium | `finalizeHerdTick` compares a per-tick feed gain with a per-day `cohortGrowthPotentialKg`, so full-ration gain reaches 1.6667 kg/day (above the 1.5 peak and 1.4585 ceiling). |
+| FF-10 | Medium | `RATION_INCOMPLETE` advertises `optInArg: 'allowIncompleteRation'`, but `allowIncompleteRation`/`rationPolicy`/`allowHazard` are absent from the closed validation schema and exported `manage_livestock` schema. |
+| FF-05 | Low | `growth_curve` reports `feedConversionAtWeight` (6.20 at 380 kg, 7.2 at 650 kg) while the Night tick and `get_herd_status` use flat 6. |
+| FF-06 | Low | `WEAN_MIN_AGE_DAYS.feedlot` and `weanedHeadPremiumCents('feedlot')` remain latent (5,000 c/head if `weanedHead` is ever set), though `wean` refuses feedlot. |
+| FF-09 | Low | `certificateForHerd` accepts an old movement certificate after a full sale + restock. |
+| FF-11 | Low | `buy_livestock` prose advertises `beef_feedlot`, which is not in `SPECIES_ID_ALIASES` nor in the schema union. |
 
-## Deliverable integrity
+## 5. What was NOT verified
 
-All files written only to `prompt_results/agent-readiness-v6/feedlot-finishing-farmer/`; no source, test, catalog, config or `lat.md/` file was modified.
+- **No fixed-seed dispatcher run.** The full 365-day loop (buy → 6-day standstill → certificate → feed → finish → process → sell → second batch) was reconstructed from source and arithmetic, not executed. The seed `feedlot-finishing-audit-2026` is recorded in the README for a future probe.
+- **No `bun test` / check chain / provider call.** Per the prompt's guardrail.
+- **Economic result:** the margin figures in stages 2, 4 and 5 are `source-verified` arithmetic from published catalog prices and engine constants, not a settled run score. Actual realised result can differ (welfare/grade/procedure multipliers, disease events, weather, mortality).
+- **Disease/health, weather thermal load, and soundtrack outcomes** were checked only where they gate this strategy (feedlot readiness, sale gates, phase/FCR). They were not independently audited.
+
+## 6. Scope guardrails honoured
+
+- Focused on the finishing enterprise: feeder identity, gain, ration, sale gates, and the absence of a calving branch.
+- No audit of unrelated tech trees, owner home life, succession planning, or contractor management as a simulation.
+- No source, test, catalog, configuration or `lat.md/` files were modified; only the eight report files in this directory were written (overwriting the previous stubs).

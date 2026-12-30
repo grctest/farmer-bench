@@ -1,31 +1,43 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: Partially functional.**
-
-Next-year buyers consume the same carried grade, hold, withdrawal and standing truth in the sale gates; but one disclosed carried value (deep compaction) is not the value NAV prices, and one hold loses its binding identity across herd replacement.
+- **Verdict: Partially functional (source-verified).**
+- **Evidence class:** source-verified.
+- **Question:** do next-year buyers consume the same carried grade, hold, withdrawal and standing truth?
 
 ## Trace tuple
 
-| Item | Evidence |
+| Element | Detail |
 |---|---|
-| Public tool/action and schema | Livestock sale/product sale (`registry-livestock-sales.ts`), processor delivery (`registry-livestock-depth.ts#manageProcessorQueue`), crop sales (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries`, logistics `settle_elevator`), donation (`src/farmbench/tools/registry/community.ts#communityToolEntries`), collateral (`record_collateral_pledge`). |
-| Registration and availability predicate | `availableToolsForState`; raw crop lots are redirected from `sell_product` to crop-sale channels by `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` (`lat.md/tool-catalog.md`, committed-artifact). |
-| Handler | Sale handlers call `livestockSaleGate` before any head/cash move (`registry-livestock-sales.ts` lines 419, 1392; `registry-livestock-depth.ts` lines 285, 528). |
-| Engine mutation | Sale settlement removes inventory/head and posts cash; refusals return the gate code without mutation. |
-| Scheduler/Night caller | `src/farmbench/engine/market-system.ts` (downstream losses and standing); finance Night. |
-| Persisted state | `HerdState.disease`, `quarantineUntilDay`, `treatments`, `materialVectorEpisodeIds`; `HealthEpisodeState`; `marketSalePaths.blacklistedBuyers`/`counterpartyStanding`; `InventoryLotState` holds/grade. |
-| Observation/alert | Herd withdrawal clocks in `src/farmbench/engine/observe-views.ts#herdWithdrawalClocks` are detail only; "the sale gate remains the authority that blocks the sale" (`lat.md/tools.md`, committed-artifact). |
-| Recovery action | Treatment until withdrawal ends, quarantine expiry, vet clearance, lien payoff. |
-| Buyer/disposal gate | `livestockSaleGate` refuses clinical sickness first, then arrival standstill, quarantine (`herdQuarantined` or absolute `quarantineUntilDay > ordinal`), material-vector episode/marker, and withdrawal-holding treatments (`src/farmbench/engine/livestock-sale-gate.ts`, lines 471-611). `buyerStandingBlock` returns `BUYER_SUSPENDED` for blacklisted buyers. |
-| Ledger/NAV settlement | `environmentalQualityBreakdown` prices neighbour standing, landlord standing, hive grade, soil compaction and deep compaction; `scoreFarmRun` chooses the terminal basis. |
-| Exact source symbols | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/buyer-standing.ts#getBuyerStanding`, `#buyerStandingBlock`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`; `src/farmbench/engine/state/nav.ts#navFor`, `#terminalNavCents`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `sell_spot`, `settle_elevator`, `sell_direct`, `sell_perennial_fruit`, `sell_product`, `manage_livestock action=sell`, `cull_livestock`, `process_livestock`, `euthanize_livestock`, `rehome_livestock`, donation/disposal tools, `get_market_standing`, `get_herd_status`. |
+| Registration / availability | `tools/registry/markets*.ts`, `tools/livestock/livestock.ts`, `tools/registry/animal-care.ts`, `tools/registry/market-channels.ts`; domain/prerequisite gated. |
+| Handler | Sale handlers call the authoritative gate + valuation helpers; no caller-supplied price/standing is trusted (ignored args echoed where relevant). |
+| Engine mutation | Read + settle: grade and price derived from `soilGradingQualityFactor`, `perennialBlockFactor`, `soybean` quality, `lotGradeHoldQuarantineBlock`; sale gate from `livestockSaleGate`; standing from `getBuyerStanding`/`communityStandingMultiplier`; ledger posted once. |
+| Scheduler / Night caller | `markets` tick settles due contracts/collections; `finance` accrues; `observation` alerts after. |
+| Persisted state | Carried truth read: `field.compaction`/`deepCompaction`/`lime`, `perennialBlock`, `herd.disease`/`quarantineUntilDay`/`treatments`, lot `storageQuality`, `blacklistedBuyers`, reputations/standing, `scheduled` receivables. |
+| Observation / alert | `buildObservation` sale/standing/withdrawal alerts; `get_food_safety_status` for holds/withdrawals. |
+| Recovery action | Pre-sale remediation in gate 7; waiting out withdrawals/quarantine; `appeal_contract_default`. |
+| Buyer / disposal gate | **Authoritative:** `livestockSaleGate` refuses `CLINICAL_SICK`, `QUARANTINE_BLOCK`, withdrawal, certification, and blacklisted buyers; `lotGradeHoldQuarantineBlock`/`sharedOutletLotBlock` refuse held lots; donation cannot bypass. |
+| Ledger / NAV settlement | Sale proceeds posted via `postLedgerEntry`; valuation reflects carried grade; forced-liquidation hair cuts apply at terminal. |
+| Exact source symbols | `engine/livestock-sale-gate.ts#livestockSaleGate`; `engine/buyer-standing.ts#getBuyerStanding`, `#buyerStandingBlock`, `#buyerStandingKey`; `engine/community.ts#communityStandingMultiplier`, `#communityTermsMultiplier`; `engine/soil-grading.ts#soilGradingQualityFactor`; `engine/perennial-blocks.ts#perennialBlockFactor`; `engine/crop-quality.ts#refinedRotationQualityFactor`; `engine/food-safety.ts` shared outlet blocks; `engine/market-system.ts` sale paths. |
 
-## Proof
-- The gate is engine-authoritative: clinical sickness is read only from the persisted flag (`isClinicallySick(herd)`), and no caller health/grade label clears it (`livestock-sale-gate.ts`, lines 502-514). Quarantine is compared on the absolute ordinal (`quarantineUntilDay > ordinal`, lines 541-553).
-- Buyer standing is one authority for every priced outlet: `buyerStandingKey` folds the elevator staff contact, `spot_elevator` channel and `elevator` into one key; `getBuyerStanding` blends reputation, delivery standing, regulator compliance and blacklist from persisted state only (`buyer-standing.ts`, lines 27-31, 153-214).
-- Terminal valuation has one basis rule: `scoreFarmRun` makes bankruptcy authoritative over a caller `completed`, uses the holding basis only for a completed solvent outcome, and returns both bases (`scoring.ts`, lines 1291-1367, 1788-1806); `navFor` labels each value with its basis (`nav.ts`, lines 33-41); `terminalSettlementPayout` is explicitly the forced-liquidation settlement (`scoring.ts`, lines 1694-1759), so the holding mark and liquidation mark are never mixed.
+## Same-truth checks
+
+| Truth | Consumed by next-year grading | Consumed by buyer/refusal gate | Consistent? |
+|---|---|---|---|
+| Soil compaction / deep compaction / lime | Yes via `soilGradingQualityFactor` (`crop-completion-harvest.ts`, `observe-views.ts`) | Yes (sale price derives from harvested lot grade) | Yes |
+| Weed seedbank / herbicide carryover | Yes via `soilMemoryYieldFactor` | Harvested lot grade carries it | Yes |
+| Perennial age / care / disease / frost | Yes via `perennialBlockFactor` in `harvestBlock` | Fruit lot grade and price | Yes |
+| Rotation history | Yes via `plantingRotationQuality` / `refinedRotationQualityFactor` | Harvest grade | Yes |
+| Disease / withdrawal / quarantine | Yes (`herd.disease`, `withdrawal`, `quarantineUntilDay`) | **Refuses at every live outlet** | Yes |
+| Stored lot holds/grade | Yes (`storageQuality`) | `lotGradeHoldQuarantineBlock`, `sharedOutletLotBlock` | Yes |
+| Buyer standing / blacklist | Yes (`reputation`, blacklist) | `buyerStandingBlock` → `BUYER_SUSPENDED` | Yes |
+| Neighbour standing | Yes (`neighbours[].standing`) | `communityStandingMultiplier` prices direct/local terms | Yes |
 
 ## Gaps
-- **F-06-01 (High):** `deepCompactionCarryoverAlerts` tells the agent the persisted deep compaction is "carried ... at 0.9" but `environmentalQualityBreakdown` prices the undecayed `field.deepCompaction` (`scoring.ts`, line 609). The alert is tagged `settlementInput: true`, so the disclosed number and the valued number disagree.
-- **F-06-03 (High):** a butcher or processor refuses a herd under an open episode only while the herd keeps its id; after replacement the 14-day marker expires. The gate does not read the episode across the id change.
+
+- **F-02:** Honey is a saleable product whose grade/price is derived from `apiaryStorageQuality`. Because `advanceHoneyStorage` resets the storage age on day 1, a carried honey lot is valued as if freshly stored — the buyer reads a *better* grade than the carried truth. This is the only identified case where next-year valuation is not continuous.
+- No other case was found where a sale/disposal gate accepts a carried refusal state.
+
+## Economic result
+
+Not verifiable in this pass: the magnitude of next-year price/grade improvement or refusal has not been measured by a probe.

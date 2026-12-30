@@ -1,46 +1,74 @@
-# Stage 3: Enrollment — `eco-water-quality`
+# Stage 3 — Enrollment
 
-Verdict: **Partially functional** · Evidence class: **source-verified** (runtime not re-probed).
-
-The question: does enrollment persist one enrollment per field and season with the published 250c/acre fee and a three-year term, with duplicates and expired attempts failing safely?
+Status: **Partially functional (source-verified)**. The annual enrollment
+persists one record per program/field/year with the 250¢/acre registry fee and
+the catalog three-year term; duplicates and conflicting program-year attempts
+fail safely. The in-season tool silently rewrites the three-year contract to
+one year (EWQ-02), and the overlap guard only compares the start year so
+multi-year records do not block later-year enrollments (EWQ-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current source) | Exact symbol | Class |
-|---|---|---|---|---|
-| Exposed — two entry points | Pass (asymmetry) | `enroll_ecosystem_market` (advanced, order 123, phase `*`) and `enroll_ecosystem_market_season` (programs, order 24.4, phase `M/A/E`) | `advanced-systems.ts:2043-2193`; `programs.ts:1512-1711` | source-verified |
-| Reachable | Pass | Program from catalog by `programId`; field, practice, acres, fee vs cash checked; no `prerequisite` domain; season path additionally requires full filed-practice eligibility | `advanced-systems.ts:2054-2144`; `programs.ts:1531-1662` | source-verified |
-| Executed — record + fee | Pass | Both build a record and post a balanced `professional_fees`/`cash` entry for `250 × acres` | `ecosystem-markets.ts:188-226`; `advanced-systems.ts:2145-2164`; `programs.ts:1663-1682` | source-verified |
-| Effective — term | **Fail (F-01)** | `ecosystemEnrollmentRecord` stores `permanenceYears = min(program.permanence_years, contractYears)`; season path forces `contractYears = 1`, so the program's 3-year permanence becomes 1 | `ecosystem-markets.ts:199-225, :521-529`; `programs.ts:1539, :1627-1643` | source-verified |
-| Effective — one per field-season | **Fail (F-02)** | Season path calls `ecosystemEnrollmentDuplicate` + `ecosystemStackingConflict`; advanced path calls neither and will append a second active record on the same field-year | `programs.ts:1588-1622`; `advanced-systems.ts:2087, :2173-2179` | source-verified |
-| Reproducible guard — duplicate id | Pass | Both paths use `allocateEcosystemRecordId` (engine high-water mark); caller `recordId` is ignored/echoed; invariant rejects duplicate ids | `ecosystem-markets.ts:45-69`; `advanced-systems.ts:2105-2109, :2186-2188`; `programs.ts:1574-1587, :1623-1624`; `invariants-advanced-systems.ts:1045` | source-verified |
-| Observable | Pass | `OK` returns the record, `feeCents`, `contractYears` (season) and `ignoredArgs: ['recordId']` when a caller id was supplied | `advanced-systems.ts:2181-2189`; `programs.ts:1699-1707` | source-verified |
-| Settled | Pass | One fee posting per successful enrollment; `cash` re-derived from the ledger | `advanced-systems.ts:2145-2171`; `programs.ts:1663-1690` | source-verified |
-| Expired attempts | Pass (N/A) | Enrollment always stamps the current clock day, so a caller cannot pass an expired start; records whose end has passed are expired only by the Night sweep | `advanced-systems.ts:2115-2116`; `programs.ts:1634-1635`; `ecosystem-markets.ts:791-826` | source-verified |
-| Repeatable / economical | Partial | Advanced path can charge a fee for a claim that cannot verify (over-acreage / missing filed evidence); technical repeat is fine, economics are a projection | `advanced-systems.ts:2077-2086, :2117-2125` | source-verified |
+| Check | Source symbol / path | Evidence class |
+|---|---|---|
+| One record per program/field/start-year | `ecosystemEnrollmentDuplicate` + `ecosystemEnrollmentGuards` | source-verified |
+| One active record per field/start-year across programs | `ecosystemStackingConflict` + `ecosystemEnrollmentGuards` | source-verified |
+| Duplicate attempt returns `ALREADY_ENROLLED` and leaves state | `ecosystemEnrollmentGuards`, `enroll_ecosystem_market`, `enroll_ecosystem_market_season` | source-verified |
+| Program conflict returns `PROGRAM_CONFLICT` | `ecosystemEnrollmentGuards`; both handlers | source-verified |
+| Registry fee 250¢/acre | `ecosystemRegistryFeeCents` → `record.registryFeeCents`; debited to `professional_fees`, credited to `cash` via `postLedgerEntry` | source-verified |
+| Three-year catalog term on `enroll_ecosystem_market` | `ecosystemEnrollmentRecord` with `contractYears = program.contract_years` (3); `endsYearIndex = year + 3` | source-verified |
+| In-season term rewrite | `ecosystemShortTermProgram` sets `contract_years: 1`; `ecosystemEnrollmentRecordForSeason` forces `contractYears = ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` (1); `permanenceYears = min(3, 1) = 1` | source-verified — **EWQ-02** |
+| Expired records do not block a new enrollment | `ecosystemRecordActive` excludes `expired`/`cancelled`/`rejected` | source-verified |
+| Caller record id cannot overwrite/duplicate | `allocateEcosystemRecordId` (monotonic sequence); caller `recordId` is ignored and echoed in `ignoredArgs` | source-verified |
+| Fee affordability | handlers return `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` | source-verified |
+| Move-out-of-active-book on cancel without evidence | `cancelEcosystemEnrollmentRecord` (`enrolled`/`pending` → `cancelled`, credits 0) | source-verified |
+| Multi-year overlap not blocked | `ecosystemStackingConflict` matches `record.startedYearIndex === yearIndex` only | source-verified — **EWQ-03** |
+| Invariant shape | `assertEcosystemRecord` (`engine/state/invariants-advanced-systems.ts`) | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and exact schema:**
-  - `enroll_ecosystem_market`: order 123, domain/action `ecosystem_markets`/`enroll`, phase `*`, description-based schema; handler reads `programId`, `fieldId`, `cropId`, `practice`, `acres`, `loggedActions`, `measurementUncertaintyPct`, `recordId`. `recordId` is echoed in `ignoredArgs` when non-empty (`advanced-systems.ts:2052-2190`).
-  - `enroll_ecosystem_market_season`: order 24.4, domain `programs`, action `enroll_ecosystem_market_season`, phase `M/A/E`, `inputSchema` via `schemaWithExtraArgs` adding `recordId: string` and `measurementUncertaintyPct: number` on top of the domain schema (`programs.ts:1515-1528`; `input-schema-fallbacks.ts:526-533`).
-- **Registration and availability predicate:** single registry entry per name, no placeholder/agentSafe gate, no domain prerequisite; `providerVisibleTools()` and `availableToolsForState()` admit them (phase `*` and `M/A/E` respectively) (`tools/registry.ts:962-970, :1054-1088`). Dispatcher validation normalizes aliases via `normalizeToolArgKeys` before Ajv (`runner/tool-validation.ts:252-299`).
-- **Handler:** catalog `program` lookup → CRP conflict check → field/practice eligibility → duplicate/stack guards (season only) → engine-allocated id → `ecosystemEnrollmentRecord[ForSeason]` → cash check → fee posting → state replace.
-- **Engine mutation:** record appended to `state.ecosystemMarkets.records`, `nextRecordSequence` advanced, `lastUpdate*Day/YearIndex` stamped; `finance.cashCents` re-derived from ledger.
-- **Scheduler / Night caller:** none at enrollment. Term-end is consumed by the Night pass `expireEcosystemRecordsForState` via `sweepComplianceFilings` (`compliance.ts:316-324`).
-- **Persisted state and invariants:** `contractYears`, `termYears`, `permanenceYears`, `registryFeeCents`, `endsYearIndex/Day`, `measurementUncertaintyPct` all validated at every tick (`invariants-advanced-systems.ts:1037-1094`); ids unique with a high-water mark (`:1009-1035`).
-- **Observation / alert:** `get_ecosystem_markets` publishes the record; `INSUFFICIENT_FUNDS` names `borrow_operating_line` as enabling tool; duplicate/stack codes are specific (`ALREADY_ENROLLED`, `PROGRAM_CONFLICT`, `VALIDATION_ERROR`).
-- **Ledger and NAV settlement:** `professional_fees` debit / `cash` credit at enrollment; NAV sees no credit asset until verification (`ecosystemCreditsNavCents`, `scoring.ts:279-300`).
-- **Repeatability / economics:** the 250c/acre fee is catalog-derived (`ecosystemRegistryFeeCents`, `ecosystem-markets.ts:157-162`). Season tool's advertised 1-year contract is documented for in-season settlement, but it also collapses permanence (F-01).
+1. **Tool → handler.** `enroll_ecosystem_market` (phase `*`) resolves the
+   catalog program, requires a field and positive acres, checks field/acres
+   eligibility and CRP conflict, runs `ecosystemEnrollmentGuards`, allocates an
+   id, calls `ecosystemEnrollmentRecord`, checks cash, posts the fee and
+   appends the record.
+   `enroll_ecosystem_market_season` (phase `M/A/E`) repeats the same path with
+   `ecosystemShortTermProgram` and `ecosystemEnrollmentRecordForSeason`.
+2. **Validation/normalization.** `validateToolArgs` (runner/tool-validation.ts)
+   uses the closed schemas; `normalizeToolArgKeys` mirrors `field_id`, `crop_id`
+   and `program_id` onto the camelCase keys the handlers read.
+3. **Guard logic.** `ecosystemEnrollmentGuards` first calls
+   `ecosystemEnrollmentDuplicate` (program/field/year), then
+   `ecosystemStackingConflict` (any active program/field/year). Both compare
+   `record.startedYearIndex === yearIndex`. The guards are satisfied by the
+   same `records` read for both tools. The annual and season tools both call
+   them before building a record.
+4. **State mutation.** The record persists in `ecosystemMarkets.records` with
+   `id`, `programId`, `fieldId`, `practice`, `creditUnit: 'lb-N-reduced'`,
+   `status: 'enrolled'`, `acres`, `startedYearIndex/Day`,
+   `endsYearIndex/Day`, `contractYears`, `termYears`, `permanenceYears`,
+   `measurementUncertaintyPct?`, `registryFeeCents`, and the persisted
+   `nextRecordSequence`.
+5. **Ledger.** `postLedgerEntry` writes `professional_fees` debit / `cash`
+   credit for `registryFeeCents`, then `finance.cashCents` is re-derived from
+   `accountBalanceCents(ledger, 'cash')`.
+6. **Availability predicate.** Both tools have no `available` predicate and no
+   prerequisite domain, so enrollment is reachable in a crops-only opening
+   state.
+7. **Observation / alerts.** `get_ecosystem_markets` lists the record. The
+   sales observation slice publishes `terms.years = ecosystemEnrollmentTermYears(record)`.
+   A contract-end alert (`ecosystem_contract_end`, `enablingTool:
+   settle_ecosystem_credits`) fires at `endsYearIndex/endsDay` (`observe-alerts.ts`).
+8. **Invariants.** `assertEcosystemRecord` accepts the persisted shape
+   (including `contractYears`/`termYears` bounded 1..1000).
 
-## Findings
+## Findings for this stage
 
-- **F-01 (High)** — in-season enrollment collapses the catalog 3-year contract **and** 3-year permanence to 1 year (`ecosystemEnrollmentRecord:225`, `ecosystemEnrollmentRecordForSeason:521-529`, `programs.ts:1539, :1627`). EW-02; still open.
-- **F-02 (Medium)** — advanced enrollment omits the duplicate/stacking guards and admits over-acreage or unevidenced enrollments that still charge the fee (`advanced-systems.ts:2077-2086, :2087, :2173-2179`). EW-06 residual; still open.
-- **F-03 (Medium)** — caller-declared `measurementUncertaintyPct` is persisted at enrollment and reused at verification with no soil-test floor (`advanced-systems.ts:2117-2125`; `programs.ts:1636-1642`; `ecosystem-markets.ts:492-495, :604-615`). EW-04; still open.
-
-## Resolved since prior audit
-
-- **Prior F-02, duplicate-id crash (resolved):** both tools now allocate ids through `allocateEcosystemRecordId`; the caller `recordId` is used only for a duplicate-id pre-check in the season tool and is otherwise echoed in `ignoredArgs`. A caller-supplied id can no longer collide and trip `assertEcosystemRecord`'s `ids.has` check.
-- **Prior "expired attempts" concern (resolved by construction):** enrollment stamps the current clock, so an expired attempt cannot be constructed; expiry remains a Night-only transition with a notice.
-- The published `termYears`/`ecosystemEnrollmentTermYears` pair (`ecosystem-markets.ts:27-28, :229-234`) is new since the prior audit and makes the effective term explicit, but does not itself restore the catalog permanence term (F-01).
+- **EWQ-02 (High)** — the in-season tool rewrites the catalog three-year
+  contract to a one-year term and truncates `permanenceYears` to 1.
+- **EWQ-03 (High)** — the overlap guard only checks the start year, so a
+  multi-year record from year N does not block a new enrollment on the same
+  field in year N+1 (and the settlement once key is per record, so both can
+  be paid for the same acre-year).
+- **EWQ-05 (High, from stage 2)** — the enrolled crop is a caller label, not
+  the field's stand.

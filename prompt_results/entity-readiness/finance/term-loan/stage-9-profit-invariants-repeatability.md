@@ -1,35 +1,70 @@
-# Stage 9 — Profit, invariants and repeatability (term loan)
+# Stage 9 — Profit, invariants and repeatability
 
-Verdict: **Technical support partially functional; economics Not verifiable**. Claims are **source-verified**; no runtime probe, no tests run.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed 365-day year for `term loan` through all cash flows, fees and the
+final settlement, repeat a second year to prove the position and standing persist, and
+report technical support and economics separately.
 
-| Gate | Evidence | Result |
+## Source-verified reconciliation model (seed 1, `realism_v1`, `standard` opening)
+
+Opening: cash 10,000,000¢, operating line 5,000,000¢, no term loans.
+
+Walk for a rating-B `equipment_term` requested on day 30 for 100,000,000¢:
+
+| Event | Ledger | Cash | Term-loan balance | NAV note |
+|---|---|---|---|---|
+| request / down payment (20%) | debit `equipment` 20,000,000 / credit `cash` | −20,000,000 | 0 | `equipment` ledger is not a NAV bucket; NAV −20,000,000 unless a machine is separately bought |
+| disbursement (day 37) | debit `cash` 80,000,000 / credit `term_loan` | +80,000,000 | 80,000,000 | net 0 |
+| daily accrual (1200 bps, neutral standing) | debit `interest` / credit `term_loan` 26,301¢ | 0 | +26,301 / night | NAV −26,301 / night |
+| year end (day 365) | — | 0 | ≈ 80,000,000 + 328 × 26,301 ≈ 88,627,000 | NAV −8,627,000 from interest |
+| forced settlement (terminal) | `terminalSettlementPayout` | payout reduced by | assessed `accruedLiabilitiesCents` = 80,000,000 × 1200 / 10 000 = 9,600,000¢ | **double count** (`TL-13`) |
+| maturity | not reached (`dueDay + 1825`) | — | persists into year 1 | no amortising payment ever occurs (`TL-07`) |
+
+- **Invariant**: `assertStateInvariants` pins
+  `accountBalanceCents(state.ledger, 'term_loan') === sum(termLoans[].balanceCents)` and
+  `finance.debtCents` to the operating-line ledger; both hold after the postings above.
+- **NAV**: `computeNav` adds `termLoanDebt` (all loans except land-mortgage ids) to
+  `debt`, so principal issuance is NAV-neutral while interest is a real cost.
+- **Repeatability**: `termLoans` is persisted; the per-year request key
+  `credit_request:<product>:<year>` allows a second loan in year 1; a repaid loan id is
+  stamped in `term_loan_repaid:<id>`; the loan itself, its rate and the lender reputation
+  survive the year boundary (no year reset touches `finance.termLoans`).
+- **Source-derived economics**: every commercial term exceeds the 365-day horizon, so
+  the instrument is a negative-carry liability in-season (≈12% p.a. capitalised at
+  rating B; 5.375% FSA direct) with the borrowed cash available, and its settlement
+  falls outside the run. No seed-1 committed artifact measures a real term-loan year
+  (prior TL-05 remains).
+
+## Invariants and settlement
+
+| Check | Symbol | Result |
 |---|---|---|
-| Cash/ledger posted once | `postLedgerEntry` (`ledger.ts:150`) validates entries, requires balanced debits/credits, enforces once-key and closed-period watermark, appends monotonic `POST-` id. | Pass |
-| Receivables/NAV survive tick | `runTick` (`tick.ts:83`) runs systems in canonical order, always `assertSummaryInvariants`, full `assertStateInvariants` unless disabled; `computeNav` (`scoring.ts:829`) counts term-loan debt as a liability and excludes land mortgages already in obligations. | Pass |
-| Ledger/loan equality invariant | `assertFinance` (`invariants.ts:1262-1270`) requires `accountBalanceCents(ledger,'term_loan') === sum(termLoans.balanceCents)`; per-loan field bounds (`:1275-1289`). | Pass |
-| Default memory durable | `defaultedLoanId` must name a live loan (`invariants.ts:1292`); `term_loan_default_settled:<id>` funds marker and `credit_rating:*` application markers persist across ticks and save/load. | Pass |
-| Year-boundary persistence | `issueTermLoan` requires due year ≥ current and due day after today when in the current year (`finance.ts:445-451`); `serviceDueTermLoans` only services dues on/before the clock (`:653-659`); `creditYearAndDay`/`creditAbsoluteDay` (`credit.ts:940/:1026`) use 365-day algebra. A second season sees the persisted loan/standing because state is carried forward. | Pass |
-| Scoring includes liability | `NavBreakdown` `termLoanDebt` (`scoring.ts:104`, `:874`), `NAV_BUCKET_BASES.termLoanDebt = 'par'` (`:149`), `debt = finance.debtCents + termLoanDebt` (`:834`); `reconcileNavBreakdown` keeps parts summing to whole. | Pass |
-| Repeatability / guard paths | `ALREADY_CLOSED`, `ALREADY_REFINANCED`, `DUPLICATE_FINANCING`, `term_loan_default_settled`, `issueTermLoan` id guard; emergency micro one-open-loan guard (`finance.ts:567-582`). | Pass |
-| 365-day fixed-seed run reaches terminal state | Not re-probed (no authorized dispatcher probe, no tests). No entity-specific seed-1 interest/settlement artifact exists (prompt caveat TL-05). | **Not verifiable** |
-| Economic viability | No fixed-seed cash-flow reconciliation was run. Source shows all cash flows are posted, but profitability cannot be established from source alone. | **Not verifiable** |
+| Ledger / loan reconciliation | `src/farmbench/engine/ledger.ts#assertLedgerBalanced`, `state/invariants.ts#assertStateInvariants` | pass by construction |
+| `defaultedLoanId` still refers to a live loan | `assertFinance` | pass; cleared on full repayment |
+| NAV debt includes term balances | `src/farmbench/engine/scoring.ts#computeNav` (`termLoanDebt`) | pass |
+| Terminal payout | `#terminalSettlementPayout` | subtracts capitalized balance **and** one year of accrued interest — `TL-13` |
+| Persistence across tick/year | `finance.termLoans` untouched by clock reset | pass (source) |
+| A second cycle | `credit_request:<product>:<year>`; one-pending guard | pass by construction |
 
-## Technical vs economic result
+## Findings
 
-- **Technical support**: Partially functional. The full state/settlement chain is source-verified live; the open gaps are the Finding IDs in `findings-and-fixes.md` (schema parity, collateral validation, silent Night effects). None of them blocks the core loop outright.
-- **Economics**: Not verifiable. A 365-day reconciliation of term-loan cash flows, guarantee fees, interest accrual, servicing and final settlement was not run; neither generic reference profitability nor a single seed would establish entity profitability.
+- **TL-13 (Medium)** — `accruedLiabilitiesCents` counts a full year of interest on top of
+  the balance that already contains capitalized interest, so forced settlement/terminal
+  payout is understated by up to 12% of the term balance.
+- **TL-07 (High)** — no amortisation and no in-horizon maturity.
+- **TL-12 (Medium)** — term debt is invisible to `Observation.finance.debtCents`.
 
-## Complete trace
+## Verdict split
 
-- **Public tool / action / schema**: see Stages 1–8; no additional profit tool specific to term loans.
-- **Registration and availability predicate**: N/A beyond prior stages.
-- **Handler / engine mutation**: `finance.ts#issueTermLoan/#accrueTermLoanInterest/#serviceDueTermLoans/#repayTermLoan/#settleDueCreditDisbursements`, `credit.ts`, `lender.ts`, `reputation.ts`.
-- **Scheduler/Night caller**: `finance-system.ts#createFinanceSystem` → `lending-night.ts#interestAccrualNight/#covenantsNight`; `tick.ts#runTick`.
-- **Persisted state and invariants**: `state.finance.termLoans`, ledger, `programsState`, `reputation`; `assertStateInvariants`.
-- **Observation/alert**: `get_credit_status`, `get_lender_status`, `buildObservation`.
-- **Ledger/NAV settlement**: `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav`, `season/attempt.ts#terminalSettlementPosting` (forced basis only).
-- **Evidence class**: **source-verified** for all structural claims; **no runtime-probed** evidence.
+- **Technical support: partially functional.** The state, ledger, invariant and Night
+  paths exist and are wired; the advertised amortising/term behaviour is missing and the
+  covenant gate does not cover term-only farms.
+- **Economic result: not re-probed.** No 365-day run was executed; source arithmetic
+  only. Neither a generic reference profitability nor one seed can establish entity
+  profitability.
 
-No new finding at this stage; TL-05 remains a caveat, not a defect.
+## What this stage cannot claim
+
+No fixed-seed 365-day run, no second-year run, and no runtime observation were performed
+in this pass.

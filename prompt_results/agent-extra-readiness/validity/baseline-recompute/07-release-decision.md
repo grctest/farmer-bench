@@ -1,80 +1,36 @@
-# Stage 7 - Release decision
+# 07 — Release decision
 
-## Contract (docs)
+**Stage question:** trace the recomputed-baseline release gate; does it fail closed on an unverified claim?
 
-`lat.md/validity.md#Publication and validity` (lines 73-77) says release decisions require
-independently verified evidence rather than self-attested values, and that `scripts/release.ts`
-runs validity gates before golden and stops on failure. `lat.md/validity-evidence#Baselines`
-(line 11) says the baseline gate blocks release on regression.
+## Caller chain
 
-## Traced call chain
+1. **Release workflow** — `scripts/release.ts#RELEASE_COMMANDS` runs `validity:gates -- --collect --base … --baseline committed --out …` (lines 144-157), and stops on the first non-zero exit (`scripts/release.ts:295-303`).
+2. **Collect CLI** — `scripts/validity-gates.ts:648-666` parses the file or `'committed'`, calls `evaluateRecomputedBaselineReleaseGate(parsed)`, puts the verdict in the JSON output (`:716-731`), and returns exit 1 when `!baselineGate.pass` (`:734`).
+3. **Publication gate** — `src/farmbench/validity/publish-gate.ts:103-111` evaluates the recomputed gate when `--baseline` is passed; `baselineFailed` is ORed into the denial at line 197 and `allowed` includes `!baselineFailed` (line 206); the reason string names the failures (line 225); the verdict is carried on `PublicationGateResult.baseline` (line 265).
+4. **Nightly/V11** — when a baseline gate is supplied, `src/farmbench/validity/production-verifiers.ts:155-166` ANDs `baselinePass` into the nightly evidence, so V11 (`src/farmbench/validity/gates.ts:750-765`) cannot pass on the harness's own baseline flag alone.
+5. **Self-check** — `scripts/validity-gates.ts:421-445` runs the strict gate when `--baseline` is given and includes `baselineGate?.pass ?? true` in `pass`.
 
-### 1. `validity:gates --collect` (release step)
+## Does it fail closed?
 
-`scripts/release.ts#RELEASE_COMMANDS` (lines 140-157) runs
-`validity:gates -- --collect ... --baseline committed`. `scripts/release-check.ts` (lines 84-99)
-even asserts that the validity step precedes golden and includes `--baseline`.
+Yes, at every wired point, and it is **currently red**:
 
-`scripts/validity-gates.ts#runCollection` (lines 632-653) resolves `committed` to
-`COMMITTED_BASELINE_GATE_INPUT` and calls `evaluateRecomputedBaselineReleaseGate(parsed)` (line
-646; default 365 days). A parse/rerun error returns 1 (lines 647-652).
+| Condition | Verdict |
+|---|---|
+| supplied NAV/hash/outcome disagree with a fresh recompute | `pass: false` with mismatch text (probed) |
+| heuristic recompute unavailable (`recomputeSurvivalistNav: null`) | `pass: false` (probed) |
+| no baseline rows at all | `evaluateBaselineReleaseGate` requires `baselineIds.length > 0` (line 233) → `pass: false` |
+| committed seed-1 `null` row no longer reproduces | `pass: false` — release blocked (`scripts/validity-gates.ts:734`) |
 
-The verdict fields disagree with the exit code:
+## Gaps
 
-- `publishable` is computed **without** `baselineGate`:
-  `report.publishable && verifiersSatisfied && performanceParity.pass` (lines 686-687);
-- `baselineGate` is only added to the output object (line 700);
-- the exit code is 1 when `baselineGate.pass` is false (line 707), independent of `publishable`.
+1. **Baseline enforcement is opt-in at publication.** `--baseline` is optional in `evaluatePublicationGate`; the release's publication step (`scripts/release.ts:162-173`, `farmbench publish --evidence …`) does **not** pass `--baseline`. A standalone `farmbench publish` therefore returns `allowed: true` with no baseline evaluation. The blocker only exists because the earlier collect step happened to pass `--baseline committed`.
+2. **`--self-check` does not evaluate a baseline by default** (`scripts/validity-gates.ts:421`: `options.baseline ? … : undefined`), so the fastest harness run cannot catch a stale fixture.
+3. **Horizon ignored** on the CLI path (see 05).
+4. V11 only sees the baseline gate when a nightly collection is on; with `collectHarnessEvidence: false` the nightly verifier is null and V11 never fires (by design, V11 is conditional).
 
-`scripts/release.ts#runReleaseWorkflow` stops on the first nonzero step (lines 291-303), so in the
-release wrapper the baseline does fail closed via the exit code. **H2** is that this is a side
-condition, not part of the decision: `scripts/release.ts#writeReleaseJson` (lines 460-527)
-considers only `collection['publishable'] === true` before writing `dist/release.json`, while it
-copies `collection['baselineGate']` into the payload later (lines 507-509). A collection artifact
-with `publishable: true` and `baselineGate.pass: false` is therefore writable whenever the rest of
-the evidence passes - **M5**.
+## Verdict for this stage
 
-### 2. `farmbench publish` (next release step)
+- **Works:** the live release path fails closed on an unverified or stale baseline claim, and the failure string names the driver, seed, supplied and recomputed values.
+- **Broken / missing:** the publication gate never requires the baseline evidence; the only enforcement is a single optional flag on the collect step and the self-check. A direct `farmbench publish` can still be `allowed`.
+- **Fix:** make `evaluatePublicationGate` default to `--baseline committed` (or require `--baseline` and fail without it, as it already does for `--evidence`), and add `--baseline committed` to the release's `validity-publish` step (`scripts/release.ts:162-173`). Re-pin the stale committed fixture (F1) so the gate can ever pass again.
 
-`scripts/release.ts#flattenValidityEvidence` (lines 334-351) writes only
-`collection['evidence']` to `dist/validity-evidence.json`; `baselineGate` is dropped.
-`src/farmbench/cli.ts#runCli` (lines 275-314) routes `publish` to
-`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (lines 63-149). That function has
-no baseline input, `PublicationGateResult` (lines 37-52) has no baseline field, and the CLI help
-(lines 47-48) documents no `--baseline` flag. Passing `--baseline committed` to `publish` is
-silently ignored. A baseline regression therefore cannot block `farmbench publish`, only the
-wrapper script's earlier step.
-
-### 3. `--self-check`
-
-`scripts/validity-gates.ts#runSelfCheck` (lines 335-431) includes `(baselineGate?.pass ?? true)`
-in `pass` (line 429), and `main` returns `selfCheck.pass ? 0 : 1` (line 115). This path is only
-active when `argumentValue(args, '--baseline') === 'committed'` (line 111): **M3**, any other
-value - including a valid baselines JSON path that the `--collect` path accepts - is silently
-ignored and the self-check can report pass without the baseline gate.
-
-### 4. The committed input
-
-Even with perfect wiring, `COMMITTED_BASELINE_GATE_INPUT` cannot pass (see
-[03-committed-seed-rerun.md](03-committed-seed-rerun.md)): 15,075,711c survivalist <= 17,243,161c
-cash_out. The release workflow's validity step is therefore blocked by construction.
-
-## Verdict
-
-**Fails closed in the release wrapper, but the decision surface is disconnected.** The gate is not
-a publication gate, its verdict is not part of `publishable`, and the committed values guarantee
-failure. An operator who reads `dist/validity-evidence-collection.json#publishable` gets a
-different answer from the process exit code.
-
-## Findings
-
-- **H2** (High): baseline gate is outside the publication gate and outside `publishable`.
-- **M3** (Medium): `--self-check --baseline <file>` silently ignores the file.
-- **M5** (Medium): collection artifact can say `publishable: true` beside a failed `baselineGate`.
-
-## Fix
-
-Add an optional `baselineGate` section to `ValidityEvidence` (or a `verifyBaseline` verifier) and
-make it a mandatory gate on the publication path; include `baselineGate.pass` in
-`runCollection`'s `publishable` (and in `writeReleaseJson`'s condition). In `runSelfCheck`, reject
-an unrecognised `--baseline` value with exit 2 instead of ignoring it.

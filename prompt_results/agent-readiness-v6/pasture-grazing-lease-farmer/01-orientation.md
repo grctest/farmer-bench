@@ -1,71 +1,38 @@
-# Stage 1 — Orientation
-
-**Persona:** grass renter (leased forage only; buys no pasture, formulates no TMR,
-runs no health programmes).
-**Evidence parameters:** seed `3` (declared, not executed), ruleset `realism_v1`,
-opening `standard`, horizon 365 days / 1,460 ticks.
-**Evidence classes used:** source-verified; no runtime probe.
+# Orientation
 
 ## Scope
 
-Before grazing, the agent must be able to see herd forage demand, leased acres or
-AUM, standing forage, paddock rest/residual/fence/water and stocking density
-through the public surface. This stage checks `get_herd_status`,
-`get_field_status`, `manage_pasture action=status`, `check_rotation` and
-`get_lease_status`.
+Use `get_herd_status`, `get_field_status`, `manage_pasture action=status`, `check_rotation` and `get_lease_status` to establish herd forage demand, leased acres/AUM, standing forage, paddock rest, residual, water, fence and stocking density before grazing.
 
-## Tool surface and schema
-
-| Tool / action | Registration | Phase / domain | Schema and reads | Availability predicate |
-| --- | --- | --- | --- | --- |
-| `get_herd_status` | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (order 130) | `*`, livestock | Hand-written schema: `herd_id`, `detail` (`herd|cohort|individual`), `cursor`, `limit` ≤25; mapped through `invokeE2` to live engine readers | none |
-| `get_field_status` | `src/farmbench/tools/registry/observability.ts#getFieldStatus` (order 1.5) | `*`, observe | Generated closed schema: `field_id`/`field_ids`, `include_zones`, `cursor`/`offset`, `limit` ≤25 | none |
-| `manage_pasture action=status` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (order 24) | `M/A/E`, field_work | Generated schema carries `action`, `field_id`, `acres`, `forage`; handler reads `fieldId`/`field_id` and `action` | none |
-| `check_rotation` | `src/farmbench/tools/registry/housing.ts#housingToolEntries` (order 81.7) | `M/A/E`, livestock | Generated schema carries `action`, `paddock_id`, `herd_id`, `days`, `tMinC`; handler reads `paddockId`/`paddock_id` | none |
-| `get_lease_status` | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (order 29.6) | `*`, leases | Generated schema carries `lease_id`/`leaseId`; handler reads both plus agreement seams | none |
-
-All five are assembled in `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-(line 844), with duplicate names rejected at construction (line 912),
-`providerVisibleTools` (968) admitting all non-placeholder/non-`agentSafe:false`
-entries, and `availableToolsForState` (1054) applying phase and domain gates.
-None of these five is in `LIVESTOCK_ONLY_TOOLS` (registry.ts:1041), so all are
-advertised even before a herd exists. **Source-verified.**
-
-## Trace
-
-| Gate | Evidence | Class | Result |
-| --- | --- | --- | --- |
-| Exposed | Exactly one entry per name in `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicates | source-verified | Pass |
-| Reachable | Phase `*` for reads, `M/A/E` for the two field/paddock reads; no `available`/`prerequisite` gate on any of them | source-verified | Pass |
-| Executed | `get_herd_status` → `invokeE2` live reader; `get_field_status` → `fieldList`/`waterBudgetFor`; `manage_pasture status` reads persisted `field.pastureAcres`/`forageKgHa`; `check_rotation` → `grazing.ts#rotationGate`; `get_lease_status` → `pendingLeaseSettlements` | source-verified | Pass |
-| Effective | Discloses exactly the persisted seams that settlement reads — no caller label is trusted | source-verified | Pass |
-| Observable / recoverable | `check_rotation` returns `FENCE_DOWN`, `WATER_FROZEN` or `PASTURE_REST_REQUIRED` with `restDaysShort`; `manage_pasture status` returns `UNKNOWN_FIELD`; `get_lease_status` returns `UNKNOWN_LEASE` | source-verified | Pass |
-| Settled / durable | Read-only; no state or ledger mutation | source-verified | Pass |
-| Repeatable / economical | Idempotent reads; phase `*`/`M/A/E` availability repeats daily | source-verified | Pass |
+**Stage status: Partial — readable data exists, but the prompt's field-status surface omits every pasture/paddock/stocking field, and `check_rotation` is unusable until a paddock exists.**
 
 ## Evidence matrix
 
-| Material claim | Exact source symbol | Class |
-| --- | --- | --- |
-| Herd condition, reserves, care and withdrawal visible | `foundation.ts#foundationToolEntries` `get_herd_status`; `engine/observe-views.ts#herdDetailView`/`#herdWithdrawalClocks` | source-verified |
-| Field acres, forage, zones, water visible | `observability.ts#getFieldStatus`; `engine/observe.ts#buildObservation` | source-verified |
-| Pasture acres and standing forage visible before grazing | `field-work.ts#fieldWorkToolEntries` `manage_pasture` `action === 'status'` (lines 1525–1537) | source-verified |
-| Rotation readiness, fence, water freeze and residual visible | `observe-views.ts#paddockCleanReadout` (866–943) → `rotationGate` (`grazing.ts#rotationGate` 474) | source-verified |
-| Lease structure, rent, installments and due days visible | `leases.ts#get_lease_status` (1894–1955), `lease-engine.ts#pendingLeaseSettlements` | source-verified |
-| Stocking density / overstock readouts visible | `observe-views.ts#pastureStockingReadouts` (945–991) and `buildObservationTail` `graze`/`stocking`/`pastureAcres` (1039–1068) | source-verified |
-| Registration/visibility authority | `tools/registry.ts#TOOL_REGISTRY` 844, `#providerVisibleTools` 968, `#availableToolsForState` 1054 | source-verified |
+Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP` claim is made. Baseline for all evidence: seed `scenario-farm-year` (canonical `farm-year-1y`; no persona seed exists), ruleset `realism_v1`, opening `buildStartingState` (`home_place_40`, 40 leased acres, 60 layers, no paddocks), horizon 365 days.
 
-## Note on committed artifacts
+| Gate | Tool / action and relevant provider schema | Registration / availability | Handler → engine read | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol / class |
+|---|---|---|---|---|---|---|---|---|
+| Herd condition, feed/water reserves and paddock location | `get_herd_status`; schema exposes `herd_id`, `detail`, `cursor`, `limit`; accepts aliases via normalizer | `foundationToolEntries`; phase `*`; no prerequisite | `foundation.ts` `get_herd_status` → `herdStatus`; reads `state.livestock`, `reserveQualityReport`, `waterSystemStatus`, `conditionScore`, `housing.paddockId` | Read-only, no Night caller | `HerdState`; no mutation | Returns feed/water reserves, `feedDaysRemaining`/`waterDaysRemaining`, `housing.paddockId`, condition, care; alerts for withdrawal/care concerns | No posting | `src/farmbench/tools/registry/foundation.ts#herdStatus`; `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` — SV |
+| Field/soil and pasture status | `get_field_status`; schema exposes `field_id`, `field_ids`, `cursor`, `limit` (`include_zones` is a handler-only option); `manage_pasture action=status` exposes `field_id`, `action` | `observabilityToolEntries` phase `*`; `fieldWorkToolEntries` phase `M/A/E`; no prerequisite | `get_field_status` → field rows; `manage_pasture` → status branch reads `field.pastureAcres/forageKgHa` | Read-only | `FieldState`; no mutation | **`get_field_status` omits `pastureAcres`, `forageKgHa`, `graze`, `stocking`, `grazingReserve`** because `derivedForField` projects only five other readouts; `manage_pasture action=status` returns field pasture acres and `forageKg` | No posting | `src/farmbench/tools/registry/observability.ts#derivedForField`; `src/farmbench/engine/observe-views.ts#projectEnvironmentalDerived`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` — SV |
+| Lease terms, rent schedule and AUM/acre basis | `get_lease_status`; schema exposes `lease_id` (and normalizer alias `leaseId`) | `leasesToolEntries` order 29.6; phase `*`; no prerequisite | `get_lease_status` filters `state.leases.agreements`, computes `upcomingRent` on days 1/215 and `pendingLeaseSettlements` | Night rent settlement reads the same agreements (`leaseRentNight`) | `LeaseAgreement` with `structure: 'grazing'`, `basis`, `animalUnitMonths`, `rateCentsPerAum`, `pastureFieldId`; `assertLeaseRentObligations` | Returns full agreement, `noticeFiledDay`, `upcomingRent` and pending settlements | No direct posting on read; rent posts at Night | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`get_lease_status`); `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` — SV |
+| Paddock rotation/readiness | `check_rotation`; schema exposes `paddock_id`, `herd_id`, `days`, `tMinC` | `housingToolEntries` order 81.7; phase `M/A/E`; no prerequisite | `invokeCheckRotation` → `checkRotation(grazingPaddockFor(paddock), { tMinC })`; calls `rotationGate` (fence → water freeze → 21-day rest) | Night does not call `check_rotation`; rest clock advances in `advancePaddocksNight` | `PaddockState`; missing paddock returns `UNKNOWN_ID` | OK returns `canRotate`, `restDays`, `waterHeated`, `drinkableWaterShare`, `tMinC`; refusals return `FENCE_DOWN`, `WATER_FROZEN` or `PASTURE_REST_REQUIRED` | No posting | `src/farmbench/tools/registry/housing.ts#invokeCheckRotation`; `src/farmbench/engine/grazing.ts#rotationGate`, `#checkRotation` — SV |
+| Stocking density visibility | No dedicated public tool; `get_observation` returns `infrastructure.derived.stocking` and `pastureAcres` | `get_observation` in `observeToolEntries`, phase `*` | `projectEnvironmentalDerived` → `pastureStockingReadouts`; uses `grazeablePastureAcres` and `stockingDensityAuHa` | Tick computes the same density in `advanceHerdForTick` | No persisted density field; recomputed each read | `get_observation` shows per-herd density, sustainable AU/ha, condition penalty, mortality uplift, overstocked; **not visible from `get_field_status`** | No posting | `src/farmbench/engine/observe-views.ts#pastureStockingReadouts`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` — SV |
 
-`src/farmbench/tools/input-schema-fallbacks.json` lists rotation/paddock keys for
-some tools but not others; it is a **committed-artifact** only. The live provider
-schema is built at module load by `registry.ts#fallbackInputSchema` from
-`input-schema-fallbacks.ts#fallbackArgKeysFor`, which adds `COMMON_TOOL_ARG_KEYS`
-(including `paddockId`, `paddock_id`, `toPaddockId`, `to_paddock_id`, `days` via
-`V4_HANDLER_ARG_KEYS`) to every generated tool, then narrows by description words
-(`registry.ts#mutationToolArgKeys`). All five tools above remain expressible in
-the live schema. No schema finding is raised here.
+## Complete trace
 
-No findings unique to this stage. The persona can ground itself before grazing.
-(Helper-level disclosure gaps found while tracing the later stages are recorded
-as PG-02, PG-06 and PG-07.)
+1. `providerVisibleTools` admits all five required tools (none is a placeholder); phase gates expose the reads in Morning/Afternoon/Evening, `get_lease_status` in all phases.
+2. `lease_pasture` materializes a field with `pastureAcres` and a `grazing` agreement; before that, the opening `buildStartingState` has no `pastureAcres` or `paddocks`, so `check_rotation` can only return `UNKNOWN_ID`.
+3. `get_lease_status` returns the agreement's basis, annual rent, two installments, notice/renewal fields and `pastureFieldId`.
+4. `get_herd_status` exposes feed demand indirectly through `dailyFeedKg` in `reserves`/`herdRationStatus`, not a dedicated pasture-demand field; `housing.paddockId` is present but null in the opening.
+5. `manage_pasture action=status` is the only named prompt tool showing field `pastureAcres`/`forageKgHa`; paddock rest, residual, fence, water and density are only in `get_observation.infrastructure.derived` (F13).
+6. `check_rotation` is the single gate shared with `rotate_pasture`; it returns actionable codes but does not expose `residualCm` or forage availability.
+7. No observation alert exists for overstocking or fence failure; `PADDOCK_PARASITE_LOAD` is emitted from the tick when an occupied herd's parasite load is ≥ 0.3.
+
+## Findings touched
+
+- **F13 (Medium):** `get_field_status` drops the pasture/paddock/stocking block; orientation must fall back to `get_observation`.
+- **F6 (High):** `check_rotation` can report `FENCE_DOWN`, but no public repair argument and no natural failure writer exist.
+- **F7 (High):** an occupied paddock is reset to `restDays: 0`, and `check_rotation` refuses re-entry without distinguishing occupancy.
+
+Runtime behaviour was not re-probed; all statements are source-verified.
+

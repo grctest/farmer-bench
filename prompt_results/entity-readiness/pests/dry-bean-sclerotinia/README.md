@@ -1,75 +1,61 @@
-# dry_bean_sclerotinia — FarmBench individual-entity readiness audit
+# Dry bean sclerotinia — FarmBench individual-entity audit
 
-Entity under audit: the `dry_bean_sclerotinia` disease (disease, hosts `dry_bean` and
-`sunflower`, 10/28 °C band, 380 degree-days, 12 h leaf wetness, 3,200¢/acre control,
-0.6 efficacy, 0.25 max loss).
+Static, source-first audit of the single `dry_bean_sclerotinia` disease entity for `prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md`. Re-derived from the current tree on 2026-12-29. No source, test, catalog, config or `lat.md` file was modified.
 
-Task specification: `prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md` (read in full).
-
-Report folder: `prompt_results/entity-readiness/pests/dry-bean-sclerotinia/`.
-This is a deliberate re-run; the previous files in this folder were treated as a
-**historical lead only** and all findings below were re-derived from current source.
-
-## Persona / evidence configuration
-
-| Field | Record |
-|---|---|
-| Seed | `1` (fixed; declared, not dispatched) |
-| Ruleset | `realism_v1` (the only ruleset — `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` opening state; persona grows `dry_bean` with `sunflower` in the rotation (shared Sclerotinia host group) |
-| Horizon | 365 days, 4 phases/day (`src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`) |
-| Runtime probe | **not re-probed** (no explicit operator authorization for a fixed-seed dispatcher probe) |
-| Tests / check chain / live provider | not run (explicitly forbidden) |
-
-Every material claim is labelled **source-verified**, **committed-artifact**,
-**runtime-probed**, or **historical** in the stage documents. No claim in this
-report is `runtime-probed`; no runtime success is asserted.
-
-## Overall verdict
+## Verdict
 
 **Partially functional.**
 
-- **Technical support:** largely present. The profile is registered once with the
-  exact entity magnitudes; `advancePestPressure` / `diseaseInfectionPressure` /
-  `cropWeatherStress` produce seeded, bounded pressure; `sclerotiniaHarvestSettlement`
-  resolves the same profile for dry bean **and** sunflower and books grade/value loss;
-  treatment charges 3,200¢/acre from state; resistance carries across years; label,
-  PHI/REI/buffer, duplicate and weather gates are specific and non-destructive.
-  Four gaps remain: sunflower sclerotinia pressure is not published by the two
-  field-level status tools (Stage 9), sunflower has no crop-bound fungicide-window
-  alert although settlement uses the dry-bean window for it (Stage 9), the
-  singleton `sclerotiniaTimingGrade.valueFactor` is computed but discarded at
-  harvest (Stage 6), and spray booking has no specific insufficient-cash rejection
-  (Stage 10). The degree-day band stays advisory-only (documented gap).
-- **Economic viability:** **not established** — no dedicated fixed-seed sclerotinia
-  economics lane exists and runtime behavior was not re-probed. Source-derived
-  threshold arithmetic is provided in Stage 5 and is labelled `source-verified`,
-  not a profitability result.
+- **Technical support: partially functional.** The whole-field loop exists end to end (`PEST_PROFILES` -> seeded infection pressure stored on the stand, post-spray suppression with per-mode resistance, `scout_field` economics and alerts, harvest settlement of the disease grade/value, sale price, invariants). Three high-severity gaps break the promised loop in common agent paths: a zoned field never receives the infection telemetry and so bypasses sclerotinia settlement; completed-spray quality (rate, washoff, tank-mix conflict) is not carried into harvest, so a cut-rate or rained-off pass earns the full 0.6 protectant efficacy; and dry bean reaches `mature` only when planted on May 15–16 under shipped seeds 1 and 3 (never on seed 2), which strands the harvest leg of almost every permitted planting date.
+- **Economic result: not runtime-probed; source-derived arithmetic only.** At the catalog price and yield a dry-bean acre is worth 70,000¢; treating at `0.6` efficacy against a 0.25 loss cap costs 3,200¢ and breaks even at pressure 0.3048 on seed 1. That threshold is internally consistent with `pestTreatmentDecision`, but the unsprayed harvest grading haircut (`sclerotiniaTimingGrade`, 0.6 at pressure >= 0.55) takes 40% of eligible value, contradicting the published 25% maximum loss. Per the prompt the technical-support and economic results are reported separately; neither a reference-year NAV nor any dispatcher run was executed.
 
-## Stage index (section 3)
+## Fixed experiment record (for any evidence)
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and profile | fully functional | [stage-01](stage-01-identity-and-profile.md) |
-| 2 | Pressure and infection model | fully functional | [stage-02](stage-02-pressure-and-infection-model.md) |
-| 3 | Advisory-only separation | fully functional | [stage-03-advisory-only-separation.md](stage-03-advisory-only-separation.md) |
-| 4 | Live settlement path | fully functional | [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md) |
-| 5 | Economic threshold and treatment | fully functional | [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md) |
-| 6 | Crop loss and quality | partially functional | [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) |
-| 7 | Resistance across seasons | fully functional | [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) |
-| 8 | Beneficial and wildlife interaction | fully functional (beneficial path vacuous for this disease) | [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md) |
-| 9 | Observation and alerts | partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
-| 10 | Failure modes and recovery | partially functional | [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md) |
-| 11 | Profit, invariants and repeatability | not verifiable | [stage-11-profit-invariants-and-repeatability.md](stage-11-profit-invariants-and-repeatability.md) |
+| Field | Value |
+|---|---|
+| Seed | `1` (plus `2` and `3` for the phenology arithmetic) |
+| Ruleset | default `standard` |
+| Opening scenario | default FarmBench sandbox scenario (same default used by the runner) |
+| Horizon | 365 days / 1 year, four phases per day |
+| Runtime probe | none executed (no operator authorization) |
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Evidence classes used
 
-## Entity anchors (source-verified)
+- **source-verified** — read directly from current source on 2026-12-29.
+- **source-derived arithmetic** — computed from exported pure source helpers with a fixed seed (for example `dailyWeather` + `gddForDay`); proves a bound or impossibility, never dispatcher success.
+- **historical** — only the superseded 2026-12-28 report (its symbol-anchor checks were shallow and its `advancePestPressure` export remark is inaccurate; not used as current status).
+- **committed-artifact** / **runtime-probed** — not used for any current-state claim.
 
-- `src/farmbench/engine/pests.ts#PEST_PROFILES.dry_bean_sclerotinia` — hosts
-  `['dry_bean','sunflower']`, 10/28 °C, 380 DD, 12 h wetness, 3,200¢/ac, 0.6, 0.25,
-  stages `['flowering','grain_fill']`, non-provisional (single registry entry).
-- `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` —
-  resolves the profile for both hosts (lines 290–352; call site 1214–1224).
-- `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` — shared
-  `sclerotinia` host group for dry bean / sunflower (lines 1652–1666).
+## Report contents
+
+- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md)
+- [stage-02-pressure-and-infection-model.md](stage-02-pressure-and-infection-model.md)
+- [stage-03-advisory-only-separation.md](stage-03-advisory-only-separation.md)
+- [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md)
+- [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md)
+- [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md)
+- [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md)
+- [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md)
+- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md)
+- [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md)
+- [stage-11-profit-invariants-and-repeatability.md](stage-11-profit-invariants-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+- [stages.md](stages.md)
+
+## Headline findings
+
+| ID | Severity | Summary |
+|---|---|---|
+| SCL-01 | High | Dry bean only matures if planted May 15–16 (seeds 1, 3); seed 2 never matures in-year |
+| SCL-02 | High | Harvest settlement ignores spray rate, washoff and tank-mix conflict: full 0.6 efficacy for any in-window fungicide |
+| SCL-03 | High | Zoned dry bean/sunflower never receives `infectionPressure`, so sclerotinia settlement is neutral on zoned fields |
+| SCL-04 | Medium | Scouting record pressure is the generic noised component, so the threshold alert and the persisted infection can disagree |
+| SCL-05 | Medium | Unsprayed `sclerotiniaTimingGrade` haircut reaches 40% vs the profile's 25% maximum loss |
+| SCL-06 | Medium | Forecast pressure divides one day's GDD by the 380 GDD seasonal threshold, so the forecast alert never crosses 0.2 |
+| SCL-07 | Medium | `harvestExplainView` hardcodes corn/soybean for the disease limiter, so dry bean sclerotinia loss is not explained |
+| SCL-08 | Low | `pestDailyGrowth` has zero callers in `src/` or tests |
+| SCL-09 | Low | `lat.md` attributes `beneficialFieldFactor` to `fieldPestQuality`; live code uses `cropRelevantBeneficialSuppression` |
+| SCL-10 | Low | `sclerotiniaHarvestSettlement` reads `CROP_SPRAY_WINDOWS.dry_bean` for sunflower too |
+| SCL-11 | Low | Zoned resistance accrual uses total `sprayApplications` instead of per-mode history |
+| SCL-12 | Low | `scout_field` description says "~15%" while the dry-bean threshold is 0.3048 |

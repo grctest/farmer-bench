@@ -1,24 +1,55 @@
-# Stage 3 - Payment
+# Stage 3 — Payment
 
-- Status: **works** for the manual sale; the amount is engine-derived and posts to cash once.
-- Evidence: source-verified; one pure-function probe of the NAV effect.
+## Scope
+
+Does `ecosystemCreditPaymentCents` actually post the verified credit value to
+cash (and/or receivables)?
 
 ## What works
 
-- `settle_ecosystem_credits` (`src/farmbench/tools/registry/advanced-systems.ts#settleEcosystemTool`, lines 2294-2396) requires a `verified` record (line 2311), rejects an already-marked record (line 2314), rejects a CRP conflict (lines 2317-2335), resolves the program from the catalog (lines 2336-2345), checks the field-year once key (lines 2347-2350), and posts `cash` debit / `other_income` credit for the engine quote (lines 2355-2372). It then writes the shared settlement marker (line 2373) and returns the payment.
-- `ecosystemCreditPaymentCents` prices `credits x program.credit_price_cents` from catalog data (`ecosystem-markets.ts`, lines 931-939); no tool reads a caller price. Caller price aliases are stripped from generated schemas (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, lines 1401-1420, filtering `REJECTED_PRICE_ARG_KEYS` lines 752-762) and, when supplied, are echoed as `ignoredArgs` by `validateToolArgs`/`ECHOED_SOURCE_ARG_KEYS` (`src/farmbench/runner/tool-validation.ts`, lines 112-116 and 252-327). The settle handler reads only `recordId`.
-- The once key is a real ledger guard: `postLedgerEntry` returns the ledger unchanged when the key already exists (`src/farmbench/engine/ledger.ts`, lines 169-174), and `hasLedgerOnceKey` reads the same journal (lines 270-275).
-- Before settlement the value is a NAV asset: `ecosystemCreditsNavCents` counts verified, unsettled records that have no once key (`ecosystem-markets.ts`, lines 747-766), and `ecosystemNavCents` returns 0 once settled (lines 942-951).
+- `settle_ecosystem_credits` (`advanced-systems.ts:2398`) requires
+  `status === 'verified'`, rejects already-settled records (`ALREADY_SETTLED`)
+  and computes `paymentCents = ecosystemSettlementCents(record, program)`.
+- `ecosystemSettlementCents` (`ecosystem-markets.ts:532`) recomputes
+  `creditsIssued × program.credit_price_cents` through
+  `ecosystemCreditPaymentCents` (`:1070`).
+- The tool posts a balanced ledger entry: `cash` debit / `other_income` credit,
+  with `onceKey = ecosystem:<recordId>:<fieldId>:<yearIndex>`
+  (`ecosystemSettlementOnceKey`) and stamps the typed
+  `settledYearIndex`/`settledDay` marker plus the note mirror.
+- `finance.cashCents` is rewritten from `accountBalanceCents(ledger, 'cash')`.
 
-## What is broken or missing for an AI agent
+## Probe evidence (seed 1)
 
-1. **No receivable is booked.** The verified credit exists only as a NAV bucket; there is no ledger asset or receivable account until cash is posted. That is an acceptable design, but it means a settled-versus-accrued reconciliation is impossible from the ledger alone.
-2. **The registry fee is subtracted twice.** The fee is paid in cash at enrollment (debit `professional_fees` / credit `cash`, `advanced-systems.ts` lines 2145-2164; `programs.ts` lines 1663-1682) and then subtracted again from the credit asset in `ecosystemNavCents` (lines 942-951). Pure-function probe (`bun -e`, no simulation): a 40-acre carbon record with 14 credits at 1,800c and a 14,000c fee reports `navUnsettled = 11,200` while the gross credit is 25,200 and the fee is already an expense. Settling jumps NAV up by the fee because cash rises by the gross payment while the net bucket disappears.
-3. **The read tool can disagree with the score.** `get_ecosystem_markets` prices `navCents` from the current program price and ignores the once key (`advanced-systems.ts` lines 326-330), while the scored bucket uses the verification quote fallback and excludes once-keyed records. A field-year settled by another record would show NAV in the read but zero in the score.
-4. **Settlement ignores contract state.** `settle_ecosystem_credits` pays at any day after verification, before the contract ends; the contract-end deadline is not a prerequisite. That is convenient in-season but means the "sale at contract end" model in the docs is only one of the ways value moves.
+- Before settle: `get_ecosystem_markets.totalNavCents = 3150`,
+  `totalPendingClawbackCents = 6300`.
+- `settle_ecosystem_credits({recordId: 'ECO-0-1-2'})` →
+  `code: OK`, `paymentCents: 3150`, observed `cashDelta: +3150`.
+- Ledger entry: `cash` debit 3,150 / `other_income` credit 3,150, once-key
+  `ecosystem:ECO-0-1-2:F-001:0`.
+- A second `settle_ecosystem_credits` on the same record →
+  `code: ALREADY_SETTLED` (no cash movement).
+- After settlement the NAV bucket for the record is 0
+  (probe `NAV_BREAKDOWN_AFTER_SETTLE`: holding 0, forced 0); the cash is now
+  the value carrier.
 
-## Fix
+## Gaps
 
-- Decide one valuation: either carry the credit at gross (the fee is already expensed) or book the fee as a prepaid asset at enrollment. Probe says the current net-of-fee value understates NAV by exactly the registry fee.
-- Make `get_ecosystem_markets.navCents` call the same `ecosystemCreditsNavCents` filter (including `hasLedgerOnceKey`) so the read and the score cannot diverge.
-- If a receivable is wanted, post `accounts_receivable` at verification and reverse it at settlement; otherwise document the NAV-bucket-only model in the tool description.
+- No receivable is created; payment is direct cash-at-settlement. That is fine
+  for this mechanic, but the agent sees no intermediate "receivable" line
+  between verification and settlement — the value sits in the `ecosystemCredits`
+  NAV bucket until settled (see [stage-7-nav-visibility.md](stage-7-nav-visibility.md)).
+- `ecosystemSettlementCents` with an explicit program recomputes from the
+  **current** catalog price, whereas the auto path uses the
+  `settlementQuoteCents` fixed at verification (`ecosystem-markets.ts:973`).
+  With a static catalog they agree (3,150c in the probe); a catalog price edit
+  between verification and manual settlement would make the two settlement
+  paths pay different amounts. Make both read the persisted quote.
+
+## Evidence
+
+- `lat.md/marketing-channels.md#Ecosystem markets` — "`ecosystemCreditPaymentCents` … settle cash".
+- `lat.md/finance.md` (ledger posting conventions)
+- `src/farmbench/engine/ecosystem-markets.ts:532` (`ecosystemSettlementCents`), `:1070` (`ecosystemCreditPaymentCents`), `:557` (`ecosystemSettlementOnceKey`), `:587` (`ecosystemSettlementMarker`)
+- `src/farmbench/tools/registry/advanced-systems.ts:2398-2495` (`settle_ecosystem_credits`)
+- `runtime-probed`: `SETTLE`, `SETTLE_AGAIN`, `NAV_BREAKDOWN_AFTER_SETTLE`, ledger dump.

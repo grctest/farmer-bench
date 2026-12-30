@@ -1,33 +1,84 @@
-# Stage 3 - Outage handling
+# Stage 3 — Outage handling
 
-Persona move: "a storm just took the grid down; report it, ride it out, and see what it costs me."
+## Question
 
-Docs consulted: `lat.md/land-water.md#Farm utilities`, `lat.md/environmental-systems.md#Environmental readiness integration`, `lat.md/events-markets.md#Events`, `lat.md/finance-night.md#Lending and covenants`.
+Do `reportGridOutage` and `advancePowerNight` mutate state with economic
+consequences?
+
+## Source trace
+
+- `report_grid_outage` tool at `src/farmbench/tools/registry/operations.ts:996`
+  calls `reportGridOutage` (`src/farmbench/engine/power-system.ts:281`).
+  It validates 1..`MAX_OUTAGE_DAYS` (30), refuses a duplicate with
+  `ALREADY_OUT` unless `extend: true`, and writes `gridUp: false` +
+  `outageDaysRemaining` into `extendedSystems.power`.
+- Storm path: `reportStormGridOutage` (`power-system.ts:553`) is called from
+  `src/farmbench/engine/events.ts:1149,1255`; `stormOutageDays` bounds the
+  outage from severity.
+- `advancePowerNight` (`power-system.ts:427`) is called from
+  `src/farmbench/engine/automation.ts:897` during the Night pass. It:
+  - decrements `outageDaysRemaining`;
+  - when a usable generator is carrying load, burns
+    `generatorNightFuelLitres(...)` litres;
+  - posts a balanced ledger entry (`utilities` debit / `cash` credit) for the
+    delivered fuel cost (`fuelDeliveryCostCents`);
+  - records `outageNights`, `outageFuelUsedL`, `outageFuelCostCents`;
+  - emits `OUTAGE_FUEL_EXHAUSTED` with `enablingTool: 'refuel_generator'` when
+    the tank empties while the grid stays down;
+  - restores `gridUp: true` and writes a `lastOutage` receipt when it expires.
+- `refuel_generator` (`src/farmbench/tools/registry/infrastructure.ts:793`)
+  draws yard diesel first, buys the shortfall and posts the cost.
+
+## Probe (`--seed 1`)
+
+- Day 1 morning: `buy_automation {kind: 'generator_auto_transfer'}` →
+  `code: OK`, `costCents: 2_800_000`, state now has
+  `generatorKw: 20, generatorFuelL: 200, autoTransfer: true`.
+- `report_grid_outage {days: 2}` → `code: OK`, `days: 2`,
+  `outageDaysRemaining: 2`, `powerAvailable: true`.
+- Observation during the outage:
+  `gridUp: false, outageDaysRemaining: 2, exportGridDown: true,
+  exportCreditCents: 0`.
+- One real Night tick (day 1 night → day 2 morning):
+  - `generatorFuelL: 200 → 199`, `outageNights: 1`,
+    `outageFuelUsedL: 1`, `outageFuelCostCents: 135`,
+    `outageDaysRemaining: 1`, `gridUp: false`;
+  - `utilities` ledger balance rose by `160_135` c
+    (`135` c fuel + `160_000` c automation annual maintenance).
 
 ## What works
 
-- `reportGridOutage` (`src/farmbench/engine/power-system.ts`, `:246-325`) is a real mutation: it validates `days` as a safe integer in 1..`MAX_OUTAGE_DAYS` (30), refuses a second report with `ALREADY_OUT` unless `extend` (`:275-286`), normalizes `cause` against a known set (`:287-302`), creates the power seam when absent (`:306-325`) and re-applies the optional availability bucket. The `report_grid_outage` tool (`src/farmbench/tools/registry/operations.ts`, `:930-971`) exposes it in every phase.
-- Outages are also engine-driven: storm/derecho/hail/blizzard events call `reportStormGridOutage`/`reportGridOutage` (`src/farmbench/engine/events.ts`, `:1144-1176`), and an independent seeded background roll uses `GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25` and `GRID_OUTAGE_DAYS = 3` (`:93-97`, `:1246-1256`).
-- `advancePowerNight` (`src/farmbench/engine/power-system.ts`, `:361-434`) is called on every Night by `runNightAutomations` (`src/farmbench/engine/automation.ts`, `:859`; wired from `src/farmbench/engine/scheduler/index.ts`, `:2309`). It decrements the outage, clears the cause when finished, and when a usable generator carries the outage it burns fuel and posts a balanced `utilities`/`cash` entry (`:370-391`), then emits `OUTAGE_FUEL_EXHAUSTED` naming `refuel_generator` (`:401-423`).
-- Economic consequences are real through the gates in stage 2: paused automation, fewer powered security controls (higher realized theft loss), warm vaccine fridge. The opt-in NAV bucket prices availability when enabled.
+- Both the report and the Night advance are real state mutations with a cash
+  cost; the outage also disables grid export (`exportGridDown: true`,
+  `creditCents: 0`) and is reflected in NAV via the opt-in
+  `availabilityFactor` bucket (`derivePowerAvailabilityFactor`,
+  `power-system.ts:228`; `applyPowerAvailabilityBucket`, `:252`).
+- The `lastOutage` receipt gives the agent a close-out read after restoration.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **`report_grid_outage` itself posts nothing.** It is pure state (plus the optional NAV bucket). That is acceptable for a report, but an agent can report an outage for free and extend it up to 30 days with no cost except generator fuel - there is no reliability charge, no incident, and no penalty.
-2. **The outage is NAV-neutral in default runs.** See F54-M4: bucket opt-in off, factor absent -> 0 cents. Only lost automation/theft/fridge effects move value, and those need automation assets to exist.
-3. **No irrigation consequence** (stage 2): pumping continues and posts electricity cost during an outage.
-4. **Generator fuel burn ignores the load.** `generatorBurnForNight` is `max(1, generatorKw * 0.05)` (`:332-338`) - capacity-based - while `generatorReserveHoursForState` divides fuel by the installed load (`:173-179`). The two readouts use different denominators (F54-L1).
-5. **The storm notice points at the wrong recovery tool.** `NOTICE_TOOL_BY_CODE.STORM_GRID_OUTAGE` is `'report_grid_outage'` (`src/farmbench/engine/observe-alerts.ts`, `:4467`), but the event already reported the outage; a repeat returns `PRECONDITION_FAILED` (mapped from `ALREADY_OUT`, `operations.ts`, `:962-968`). The useful tools are `get_power_status` and `refuel_generator`.
-6. **Two independent outage draws are disclosed as one hazard in the design docs.** `lat.md/events-markets.md` and `lat.md/weather.md` publish the catalog grid-outage event at 0.20, while `events.ts` adds a separate 0.25 background roll; only `get_power_status`'s `outageHazard` note mentions the second draw (`operations.ts`, `:1022-1027`).
+- `report_grid_outage` is phase-allowed at `*` except Night (the dispatcher
+  refused it at Night with `PHASE_NOT_ALLOWED`, matching the shared rule that
+  Night is non-interactive). Not a defect.
+- The outage's effect on `availabilityFactor` is only published when the
+  opt-in `powerAvailabilityBucketEnabled` run-config flag is on; without it the
+  outage has no NAV mark. Documented opt-in, not a defect, but agents on
+  default config see no NAV effect.
+- Fuel burn is only charged when `generatorUsable` (autoTransfer + fuel + a
+  healthy switch/asset). A generator registered through
+  `register_infrastructure_asset` alone has `autoTransfer: false`
+  (`report_grid_outage` / `installGenerator` `grantAutoTransfer: false`), so it
+  never burns fuel and never restores automation — the agent must buy the
+  `generator_auto_transfer` automation instead. This is disclosed by
+  `get_power_status.autoTransfer` but not as an `enablingTool`. Low severity.
 
 ## Fix
 
-- If an agent-reported outage should cost something, post a reliability/standby charge or open a power incident; otherwise document that reporting is free and only fuel/lost work price it.
-- Fix the enabling-tool map: `STORM_GRID_OUTAGE -> 'get_power_status'` (or `refuel_generator` when a generator exists).
-- Use one denominator for burn and reserve (`generatorNightFuelLitres` in both) so reserve hours reconcile to nights of autonomy.
-- Fold the background roll and the catalog event into one published annual probability, or label the combined hazard in the design docs.
+- Add `enablingTool: 'buy_automation'` to the `autoTransfer: false`
+  generator status row when `generatorKw > 0` and no transfer switch exists.
 
-## Evidence summary
+## Evidence class
 
-- Works: `power-system.ts#reportGridOutage` -> `operations.ts#report_grid_outage`; `power-system.ts#advancePowerNight` -> `automation.ts#runNightAutomations` -> `scheduler/index.ts#createSchedulerSystem`; `events.ts` outage callers.
-- Gap: no cash in `reportGridOutage`; NAV bucket opt-in; no irrigation effect; wrong recovery hint; split probability authority.
+`runtime-probed` (`generatorPurchase`, `outageReport`,
+`observationDuringOutage`, `outageNight`) plus `source-verified`
+(`power-system.ts`, `automation.ts`, `operations.ts`, `events.ts`).

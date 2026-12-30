@@ -1,52 +1,37 @@
 # Stage 2 — Registration and loads
 
-Machine and pesticide records: mode-of-action mapping, duplicate/cap handling,
-quantity/shelf-life units, and the link between stored pesticide and real spray inventory.
+**Goal:** `manage_sprayer action=register` / `inventory` (`M/A/E`) for machine and pesticide records — mode-of-action mapping, duplicate/cap handling, quantity/shelf-life units, and the link between stored pesticide and actual spray inventory.
 
-Evidence basis: seed: none drawn (source-only audit; no dispatcher probe authorized) · rulesetId: realism_v1 · opening scenario: standard · horizon: 365 days (1,460 ticks)
+**Evidence parameters:** seed — none exercised; ruleset — `realism_v1`; opening — canonical catalog opening; horizon — 365 days; no dispatcher probe. Evidence class: `source-verified`.
 
-## Surface traced
+## Public surface trace
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Machine registration | `manage_sprayer action=register`, args `machineId`/`machine_id` | same single entry (`order 93.1`, `field_work`, `M/A/E`); provider schema keeps `machine_id` because the description says "register a machine" | case `register` | `registerSprayer(state, machineId, clock)` appends `{machineId}` when the machine exists, is delivered, is not already registered and the list is under `MAX_SPRAYER_MACHINES` (12) | none | `SprayerHygieneState.machines`; `assertSprayerHygieneState` requires ≤12 unique non-empty machine ids | status reports `registered` and `machines[]` | none | `src/farmbench/engine/sprayer-hygiene.ts#registerSprayer`; `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState` | source-verified |
-| Mode-of-action map | static table read by `recordSprayResidue` and changeover | all five catalog crop-protection SKUs | n/a | `PRODUCT_MODE` maps `herbicide-broadleaf→broadleaf`, `herbicide-grass→grass`, `insecticide-generic→insecticide`, `fungicide-generic→fungicide`, `fungicide-blight→fungicide` | completion of a spray (`applySprayWorkOrder`) | `residueMode` stored on the machine record; invariant rejects an unknown residue product | code-changeover `UNCLEANED_CHANGEOVER` | none | `src/farmbench/engine/sprayer-hygiene.ts#PRODUCT_MODE`, `#productMode` | source-verified |
-| Pesticide storage | `manage_sprayer action=inventory`, args `productId`, `quantityL`, `shelfLifeDays` (default 365) | same entry | case `inventory` resolves `unitCostCentsPerL` from the catalog product `base_price.amount_cents` and calls `inventoryPesticide` | appends `PesticideStorageRecord {productId, quantityL, expiryYearIndex, expiryDay, storedYearIndex, storedDay}` and posts `quantityL × price` to `crop_protection`/`cash` | none | `SprayerHygieneState.storage`; invariant checks non-empty product, positive quantity, expiry day 1..365 | status shows `productId`, `expiryDay`, `efficacy`; expired records alert | debit `crop_protection`, credit `cash` (no inventory lot, no NAV asset) | `src/farmbench/engine/sprayer-hygiene.ts#inventoryPesticide`, `#storageEfficacyFactor`, `#PESTICIDE_STORAGE_CENTS_PER_L`, `#STORAGE_EFFICACY_HALF_LIFE_DAYS` | source-verified |
-| Spray inventory consumption | `spray_field` → `createSprayWorkOrder` → `applySprayWorkOrderCore` | field work domain | `createSprayWorkOrder`; completion `applySprayWorkOrder` | consumes whole litres from `state.inventory` lots with the same product and unit `L`; `valueTaken` posts `crop_protection` debit and `inventory` credit | scheduler completion | `InventoryLotState` reduction; not linked to `PesticideStorageRecord` | inventory lots | balanced ledger posting | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` | source-verified |
-| Unregistered machine | any `spray_field` booking with a machine not in `hygiene.machines` | n/a | `changeoverReason` | returns `undefined` (no gate) when the machine is absent; `recordSprayResidue` is a no-op for unregistered machines | booking and completion | nothing written | none | none | `src/farmbench/engine/sprayer-hygiene.ts#changeoverReason` (lines 282–285), `#recordSprayResidue` (236–240) | source-verified |
+| Gate | Tool / schema | Registration & availability | Handler | Engine mutation | Persisted / invariants | Observation | Ledger / NAV |
+|---|---|---|---|---|---|---|---|
+| Register sprayer | `manage_sprayer action=register`; schema `{action, machineId/machine_id, legal, fieldId/field_id, apiaryId/apiary_id, productId/product_id, quantityL, shelfLifeDays}` | `sprayerHygieneToolEntries` order 93.1, `field_work`, `M/A/E`; always admitted | `registerSprayer(state, machineId, clock)` | appends `{machineId}` to `hygiene.machines` (creates seam when absent) | `assertSprayerHygieneState`: ≤12 machines, unique ids, non-empty id, known `PRODUCT_MODE` when residue present | `sprayerHygieneAlerts` for residue only; status lists machines | none |
+| Mode-of-action map | `PRODUCT_MODE` | constant | `productMode(productId)` | static | — | — | — |
+| Inventory pesticide | `manage_sprayer action=inventory` | same entry | `inventoryPesticide(state, productId, quantityL, shelfLifeDays, clock, unitCost)` | appends `{productId, quantityL, expiryYearIndex, expiryDay, storedYearIndex, storedDay}` | ≤24 storage records (FIFO slice); `quantityL > 0`, `expiryDay` 1..365; no cap on `quantityL`/`shelfLifeDays` | expired record → `sprayerhygiene:expired:<product>`, enabling `manage_sprayer inventory` | `crop_protection` debit / `cash` credit, `quantityL × unitCost` |
 
-## Behaviour verified against the brief
+## Behaviours verified
 
-- **Registration is opt-in.** The seam is absent at opening; `hygieneFor` returns `undefined`
-  until the first `register`, and `registerSprayer` is the only creator.
-- **Unregistered machines skip, not block.** `changeoverReason` returns `undefined` when the
-  machine record is absent, and `recordSprayResidue` returns the input state. The code comment
-  in `createSprayWorkOrder` states this explicitly ("unregistered machines skip the check").
-- **Duplicates and caps.** A duplicate registration returns `ALREADY_CONTAINED`; the 13th
-  machine returns `RECORD_CAP_EXCEEDED`. There is no unregister action.
-- **Units.** `quantityL` is litres, matching the litre-priced products and litre inventory
-  lots; `shelfLifeDays` is days. The catalog price is per litre.
-- **Machine validation.** `registerSprayer` checks the machine exists and is delivered, but not
-  that it is a sprayer or has the catalog `spray` capability (SHF-25).
+| Check | Result | Evidence |
+|---|---|---|
+| Machine must exist and be delivered | yes — `MACHINE_NOT_FOUND` / `MACHINE_NOT_DELIVERED` | `source-verified` |
+| Machine must be spray-capable | yes — `equipmentId?.includes('sprayer')`, else `VALIDATION_ERROR` | `source-verified` |
+| Duplicate registration | refused with `ALREADY_CONTAINED` (semantically wrong code, SH-13) | `source-verified` |
+| 12-machine cap | `RECORD_CAP_EXCEEDED` | `source-verified` |
+| Registration opt-in / effect on gate | **gate is opt-in**: with no machine record `changeoverReason` returns `undefined`, so an unregistered sprayer skips the changeover gate entirely (SH-03) | `source-verified` |
+| Pesticide mode/units | `productMode(productId)` required; `quantityL` finite and > 0; `shelfLifeDays` `Math.max(1, Math.floor(...))` | `source-verified` |
+| Shelf-life absolute-day arithmetic across year rollover | yes — `expiryOrdinal = year*365 + day + shelfDays`, then decomposed; invariant requires `expiryDay` 1..365 | `source-verified` |
+| Pricing source | tool resolves `catalog.products[productId].base_price.amount_cents`; falls back to `PESTICIDE_STORAGE_CENTS_PER_L = 1200` when absent | `source-verified` |
+| Storage ↔ real inventory link | **absent**: `inventoryPesticide` never creates/consumes an `inventory` lot; `applySprayWorkOrder` consumes `state.inventory` only; `storageEfficacyFactor` is global per product id | `source-verified` |
+| Caller controls quantity / shelf life | yes — `quantityL` and `shelfLifeDays` are caller numbers; no upper bound, no verification against purchases (SH-02) | `source-verified` |
+| Deeper `provenance-integrity` check | hygiene state sits in `extendedSystems`, included in canonical state hash/snapshot, no external file | `source-verified` |
 
-## Gate assessment
+## Stage verdict
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | One registration, but the provider schema narrows away `product_id`, `quantityL` and `shelfLifeDays` (SHF-21). |
-| Reachable | Partial | Registration is reachable from the opening fleet's `sprayer_pull_60ft`; storage is reachable but unlinked to inventory truth. |
-| Executed | Partial | Register and storage mutate state through real handlers; a second registration corrupts state (SHF-01). |
-| Effective | Fail | Stored pesticide changes efficacy by product id without being consumed, and expiry is truncated (SHF-08, SHF-09). |
-| Observable and recoverable | Partial | Status shows counts and per-product efficacy; no record ids, quantity, or removal path. |
-| Settled and durable | Partial | Cash posts once and balanced; storage never expires out of state and survives year boundaries with the wrong expiry. |
-| Repeatable and economical | Fail | Storage is a pure cost with a possible penalty and no benefit; registering has no reward (SHF-02). |
+**Partially functional.** Registration and the mode/cap handling are correct and bounded, and the shelf-life arithmetic is year-rollover safe. The pesticide-storage half is a decorative record: it is not linked to the inventory lots that sprays actually consume, and the caller supplies quantity and shelf life freely (SH-02). A sprayer that is never registered skips all hygiene gates (SH-03).
 
-## Findings touching this stage
+## Relevant source symbols
 
-- **SHF-01 (Critical)** second `register` drops persisted `contaminationByMachine` and `boomSpills`.
-- **SHF-08 (High)** storage is unlinked to spray inventory and never consumed.
-- **SHF-09 (High)** expiry is truncated to the current crop year.
-- **SHF-21 (High)** provider schema admits only a fraction of the handler arguments.
-- **SHF-02 (High)** unregistered machines bypass the whole hygiene domain.
-- **SHF-25 (Low)** registration accepts any delivered machine; `PRODUCT_MODE`'s comment says
-  "four" products while the table has five entries.
+`src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` · `src/farmbench/engine/sprayer-hygiene.ts#PRODUCT_MODE` · `#productMode` · `#registerSprayer` · `#inventoryPesticide` · `#PESTICIDE_STORAGE_CENTS_PER_L` · `#MAX_SPRAYER_MACHINES` · `#MAX_STORAGE_RECORDS` · `#STORAGE_EFFICACY_HALF_LIFE_DAYS` · `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState`

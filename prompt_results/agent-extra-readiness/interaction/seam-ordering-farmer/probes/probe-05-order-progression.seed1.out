@@ -1,0 +1,21 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "freshSoilTruth": {
+    "isTrafficable": false,
+    "reason": "saturated",
+    "persistedFlag": true
+  },
+  "staleTrueTick": {
+    "orderStatus": "active",
+    "progressPct": 39.289755653730005,
+    "progressedCount": 1,
+    "agronomyWroteTrafficableAfterScheduler": false
+  },
+  "freshFalseTick": {
+    "orderStatus": "paused_weather",
+    "progressPct": 0,
+    "progressedCount": 0,
+    "pausedReason": "field not trafficable"
+  }
+}

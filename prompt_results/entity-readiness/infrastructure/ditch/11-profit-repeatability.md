@@ -1,47 +1,88 @@
-# Stage 11: Profit, invariants and repeatability
+# 11. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable (source-only).** Static invariants and wiring are source-verified; a fixed-seed 365-day reconciliation and a second-year replay were **not** executed. No runtime probe was performed.
+## Scope
 
-## Persona / frame
+Reconcile a fixed-seed 365-day year for a ditch: registration, inspection and
+repair costs against the field access, storage protection, housing, power or
+theft loss it prevents. Repeat a second year to prove condition, due day and
+failure history persist and `assertStateInvariants` holds. Report technical
+support and economic viability separately.
 
-Seed `ditch-audit-1` (not executed), ruleset `standard`, opening `standard`, horizon 365 days per crop year; two crop years considered for persistence of condition, due day and failure history.
+## Fixture (declared, not executed)
 
-## Evidence matrix
+- Seed `ditch-audit-2026`; default ruleset; standard opening
+  (`buildStartingState(catalog)`); horizon 365 days (yearIndex 0, day 1–365).
+- Audit asset: `ditch` id `ditch-audit`, field scope `F-001`, registered on
+  day 1 at `conditionPct: 100` by `register_infrastructure_asset`.
+- **No runtime probe was authorized or executed.** The economics below are
+  source-derived arithmetic and explicitly not a measured outcome.
 
-| Gate | Status | Evidence (source-verified) |
+## Verdict
+
+- **Technical support: partial.** Persistence, year-boundary overdue arithmetic
+  and invariants are designed and wired; the recovery path is broken for the
+  construct route (DITCH-01/02) and condition never decays (DITCH-03).
+- **Economic viability: negative (source-derived, not measured).** A healthy
+  ditch changes no service factor; costs are 100,000c to register and 15,000c to
+  repair; inspection is free; disposal is free.
+
+## Source-derived 365-day cash/NAV ledger for one ditch
+
+| Line | Cents | Notes |
 |---|---|---|
-| Exposed | PASS | Scoring and status tools expose the relevant buckets. |
-| Reachable | PASS | Cost and benefit seams are reachable from public tools/Night. |
-| Executed | PASS (static) | `assertStateInvariants` runs on the Night close and snapshot reads; `runTick` checks per tick. |
-| Effective | PASS (static) | Asset state, notices and NAV are written to persisted seams. |
-| Observable and recoverable | PASS | Status/observation disclose state; repair/inspect recover. |
-| Settled and durable | PASS (static) | `assertInfrastructureState` bounds assets; scoring buckets serialize in both bases. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run or second-year replay executed; profitability not established. |
+| Registration capital | −100,000 cash / +100,000 structures | cash→asset, total NAV unchanged |
+| Inspection (×2–4 per year if due) | 0 | no cost, no gain to a 100% asset (risk 0 at due day) |
+| Failure penalty (if missed/stormed) | −15 condition; NAV −20,000 (condition) −15,000 (repair step) | see stage 09 |
+| Direct repair | −15,000 cash / +30,000 NAV | restores condition to 100 |
+| Construct repair | 0 cash repair; work-order fuel/operator cost; +10 condition per completed order (claim needed) | DITCH-02 |
+| Healthy service value | 0 | `infrastructureKindFactor` is 1 with or without the asset |
+| Blocked-field cost if failed | all work orders on `F-001` pause | not quantifiable without a run |
+| Disposal | 0 cash; NAV − current basis; stale field derate retained (DITCH-09) | |
+
+**Economic conclusion:** the ditch has no positive service channel
+([DITCH-05](findings-and-fixes.md)). Its only deltas are self-inflicted
+risk and repair cost. On a fixed seed the economically rational policy is: do
+not register a ditch; if one is present and failed, repair at 15,000c only if a
+work-in-progress order is blocked, otherwise dispose (free) — subject to the
+stale-derate defect. No generic reference profitability or single seed can
+overcome the absence of a positive service; the entity is not economically
+viable as currently specified.
+
+## Repeatability (source-derived, second year)
+
+| Requirement | Current behaviour | Evidence class |
+|---|---|---|
+| Condition persists | condition is a stored field; survives tick/year; not decayed — which also means it persists unchanged | source-verified |
+| Due day persists | `dueDay` fixed at 90 in state; `infrastructureOverdueDays` computes `(year − lastInspectedYear)*365 + day − 90` | source-verified |
+| Failure history persists | `failed`, `failedYearIndex`, `failedDay`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `lastFailureNoticeYearIndex` are persisted; stamp cleared on repair | source-verified |
+| Notice suppression resets per year | `lastDueNoticeYearIndex` / `lastFailureNoticeYearIndex` are compared to the current `yearIndex` | source-verified |
+| Year-2 re-notification | a still-uninspected year-1 asset gets a new due notice in year 2; failure notices repeat once per year | source-verified |
+| Invariants across boundary | `assertInfrastructureState` is in `STATE_INVARIANT_DOMAINS` and `runTick` validates (Night close by default) | source-verified |
+| `daysUntilDue` after boundary | `get_infrastructure_status` is not year-aware — DITCH-07 | source-verified |
+| Second-year same-day inspection RNG | repeats the year-1 draw because the key has no year — DITCH-13 | source-verified |
+| Construct repair after year boundary | `constructYearIndex` allows one gain per year; a new year permits another | source-verified |
 
 ## Complete trace
 
-- **Public tool / action + schema.** `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status` (tools/registry/infrastructure.ts); `get_nav_breakdown` (observability.ts).
-- **Registration / availability predicate.** All reachable in `standard` opening; registration requires cash and inventory headroom.
-- **Handler / engine mutation.** Costs: registration 100,000c (`infrastructureRegistrationCostCents`, infrastructure-service.ts:69/77), repair 15,000c (15% of basis, registry/infrastructure.ts:227), inspection free, construct work orders post fuel/wear via `postWorkOrderCosts` (scheduler/index.ts:2127). Benefits: field access restored on repair (Stage 4), drainage derate removed (Stage 6), NAV write-down removed (Stage 9).
-- **Scheduler / Night caller.** `runTick` (`engine/tick.ts`) advances the clock, runs the canonical systems (including `events` and `automation`) in order, then checks invariants; `facade.endPhase` resolves Night-only validation by default (`lat.md/simulation.md#Tick ordering`).
-- **Persisted state and invariants.** `assertInfrastructureState` (infrastructure-assets.ts:3021) is called by `assertStateInvariants` (state/invariants.ts:233); canonical hashing and snapshot reads re-check invariants (`lat.md/state-model.md#Canonical envelopes`). Cross-year due-day arithmetic via `infrastructureOverdueDays` (infrastructure-service.ts:87); `registeredYearIndex`/`lastInspectedYearIndex`/`failedYearIndex` persist failure history.
-- **Observation / alert.** Status and observation disclose state; notices carry enabling tools.
-- **Ledger / NAV settlement.** `postLedgerEntry` balances cash with `structures`/`repairs`; `scoreFarmRun`/`computeDetailedNav` fold infrastructure into NAV once (`scoring.ts:788–796`); `terminalSettlementPosting` only on the forced basis (`lat.md/scoring.md`).
-- **Evidence class.** source-verified for wiring and arithmetic; economics and 2-year replay not re-probed.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Persistence | `FarmState.extendedSystems.infrastructure`, canonical JSON; `assertInfrastructureState` bounds; no snapshot writer strips it | source-verified |
+| Tick/year boundary | `runTick` (`engine/tick.ts`) advances the clock and runs `assertStateInvariants`; `advanceInfrastructureNight` uses the completed Night clock | source-verified |
+| Overdue arithmetic | `infrastructureOverdueDays`/`infrastructureDaysUntilDue` (year-aware) | source-verified |
+| Invariants | `assertInfrastructureState` in `invariants.ts` (226) | source-verified |
+| Economics | register cash/NAV, repair cash/NAV, drainage derate, tile NAV, storm/flood | source-verified |
 
-## Entity-specific checks (ditch)
+## Technical support vs economic viability
 
-- A source-derived cost/benefit reconciliation exists in principle (registration 100,000c + repair 15,000c vs avoided field-work loss, drainage derate 0.45 floor, and one NAV write-down) but **no fixed-seed run proves it profitable**. Generic reference profitability and the published lens seed `3` are not entity-level evidence and were not used.
-- Repeatability: condition, due day and failure history are persisted fields; the invariant gate validates them on the Night close and snapshot reads. A second-year replay would confirm they survive a year boundary, but none was executed; the due-day clock arithmetic is cross-year by construction.
-- `assertStateInvariants` holds structurally for the ditch seam (bounds, uniqueness, paired dates); no runtime invariant sweep was run in this audit.
-- Technical support and economic viability are reported separately: technical support is source-wired; economic viability is **not verifiable** from source alone.
+- **Technical support:** the entity exists, is observable, fails, blocks,
+  damages, and settles NAV. Repeatability of the tax state and the failure
+  history is present. The loop is not complete because the construct repair
+  path is dead and condition has no decay.
+- **Economic viability:** **no positive case exists** in the current rules.
+  Report separately from the technical verdict.
 
-## Resolved since prior audit
+## Evidence class
 
-- No new remediation item. The prior caveat "no fixed-seed entity-level economics evidence exists" is re-confirmed; runtime success is not claimed.
+`source-verified` for all design facts; **no** `runtime-probed` claim; the
+fixed-seed fixture is declared for a future authorized probe.
 
-## Findings
-
-- No code defect specific to this stage. Economics verdict: **Not verifiable**. See `findings-and-fixes.md` "Not findings (evidence limits)".
-
-Back to the [pack index](README.md).

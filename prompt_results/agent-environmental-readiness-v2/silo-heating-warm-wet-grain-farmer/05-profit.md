@@ -1,92 +1,83 @@
-# Stage 5 — Profit: does a warm wet year show a real bushel loss versus an aerated counterfactual, with the event gate matching the risk predicate?
+# Stage 5 — Profit (warm wet year vs aerated counterfactual, event gate)
 
-**Question (prompt §3.5):** does a fixed-seed warm wet year show a real bushel loss versus
-an aerated counterfactual, with the event gate matching the risk predicate?
+## Scope
 
-**Answer: the loss and mitigation mechanics are live and a paired counterfactual is
-published, but the counterfactual prices a *proxy* rather than the real Night shrink, and
-the `silo_heating` event gate never rolls.** No runtime probe was run (tests and live-provider
-calls were forbidden by the operator), so profit is argued from static source and the
-committed artifact only.
+Does a fixed-seed warm wet year show a real bushel loss versus an aerated counterfactual,
+and does the (proposed) `silo_heating` event gate match the risk predicate?
 
-## What works
+## What the docs promise
 
-- **Real bushel loss vs. aerated state** (stages 3–4): the Night path debits
-  `siloHeatingLossBu` bushels and posts `heatingLossCents` to the ledger; aeration/drying
-  move moisture, the wet clock and the stamped grain temperature so the predicate can clear.
-  Those are state mutations on the same lot, so a warm-wet held lot and an aerated lot
-  diverge in quantity, value, grade and NAV.
-- **Paired counterfactual is published:**
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_SPECS` (starts
-  775) contains
-  `lotLens('ambient-humidity-aeration-farmer', 'grain lot storage value',
-  { valueCents: 110_000, grade: 'US No. 1' }, { valueCents: 35_000, grade: 'sample' },
-  ['aerated', 'humid'])` (1114–1120); `COUNTERFACTUAL_LENSES` (1613–1624) spreads that
-  registry. The committed artifact
-  `docs/reference/scripted-year-baseline.json:881–887` records
-  `{ lens: 'ambient-humidity-aeration-farmer', seed: '3', metric: 'nav', deltaCents: 75000,
-  pass: true }` with differing careful/control hashes. This resolves the prior finding that
-  no paired aeration lens existed.
-- **Adjacent nightly economics that also bite a held bin:**
-  - `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_MAX_CENTS_PER_NIGHT = 100_000`
-    (60) with `#INVENTORY_CARRY_RATE_PER_DAY = 0.0001` (59); `inventoryCarryChargeNight`
-    (62–94) debits `storage` / credits `cash` while any supply shock is active. Holding wet
-    grain through a shocked year therefore costs real cash on top of heating shrink.
-  - `src/farmbench/engine/lender.ts#hasWarehouseReceipt` (169–174) gates collateral
-    eligibility (`eligibleCollateralFromState`, 237–248; `recordWarehouseReceipt`, 178–198)
-    and is surfaced on lots in observation (`observe.ts:3988`). Since heating shrink reduces
-    `lot.valueCents`, it also reduces the realisable value of a receipted/pledged lot.
-- **Notice/loss agreement:** the `SILO_HEATING` notice and the bushel debit are driven by
-  the same `heating` boolean (`market-system.ts`:654–662, 688), so they cannot disagree —
-  the prompt's core concern.
+- `lat.md/crops.md#Yield and harvest` prices stored moisture and shrink.
+- `lat.md/machinery-labor.md#Machinery, labor, and stores` defines the storage assets and
+  the Night effects that constrain them.
+- `lat.md/weather.md#Daily weather` supplies the seeded ambient temperatures and humidity
+  that set the aeration equilibrium.
+- `lat.md/environmental-systems.md#Environmental readiness integration` requires the
+  effects to settle in a standard 365-day run and appear in the alert/observation surface.
 
-## What is broken or missing for the agent
+## What the code does
 
-- **The published counterfactual does not exercise the heating loss path.** `lotLens`
-  (lifecycle-drivers-environmental.ts:593–608) builds the arms from fixed `valueCents`
-  patches (`110_000` vs `35_000`) via `lotTransform`; it demonstrates that "aerated beats
-  humid" on a priced proxy, not that `siloHeatingLossBu` produced the delta. The +75,000c
-  is a declared careful-minus-control price, not a re-run of the Night predicate. An agent
-  (or reviewer) cannot use this artifact to confirm the actual bushel loss in a fixed-seed
-  warm wet season.
-- **The `silo_heating` event is a proposal that never rolls.**
-  `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_EVENT_PROPOSAL` (1097–1122) is a
-  constant whose own doc says "not yet wired into events.ts". Confirmed by source: no
-  `silo_heating` row in `src/farmbench/catalog/data/events/events.json`, and no
-  `siloHeating`/`SILO_HEATING` reference in `src/farmbench/engine/events.ts`. So the
-  "event gate matching the risk predicate" exists only as derived constants
-  (`.rollRule.moisturePctAbove`, `.oilseedGate`, etc.) — structurally consistent, but with
-  no runtime gate to match. The loss is deterministic instead.
-- **No fixed-seed dispatcher probe.** Per operator instruction, no replay was executed, so
-  the exact bushel delta for a warm wet seed-1 year versus an aerated counterfactual is not
-  measured here. Static evidence shows the mechanism is live; the magnitude is from the
-  0.002 flat rate, not re-probed.
+- The Night heating path is the only real heating consequence: `market-system.ts` debits
+  `siloHeatingLossBu` (2 bu per 1,000 bu per affected Night at the current 0.002 rate), posts
+  a `Market realized loss:heating` balanced entry and appends an `SILO_HEATING` notice.
+- `silo_heating` is not in the events catalog
+  (`src/farmbench/catalog/data/events/events.json` has no `silo_heating` row) and
+  `src/farmbench/engine/events.ts#createEventSystem` only rolls catalog rows:
+  `SILO_HEATING_EVENT_PROPOSAL` (`storage-logistics.ts:1264`) is an unwired proposal.
+- Its `rollRule` fields are references to `SILO_HEATING_GRAIN_THRESHOLDS` and
+  `SILO_HEATING_OILSEED_THRESHOLDS`, so the would-be event and `siloHeatingRisk` cannot
+  disagree. The live notice and the live bushel loss also share one boolean, so they cannot
+  disagree.
 
-## Fix (file/symbol level)
+## Runtime probe (fixed seed 1)
 
-1. Add a paired lens that drives the real Night path: in
-   `src/farmbench/runner/lifecycle-drivers-environmental.ts`, define a lens whose arm
-   transforms set `moisturePct`, `wetHoldingHours`/`wetHoldingLimitHours` and
-   `grainTemperatureC` on a real bin lot, and whose metric reads the ledger
-   `heatingLossCents` / lot `quantity` after `createMarketSystem` Night settlement (rather
-   than `lotLens`'s fixed `valueCents` proxy). Regenerate
-   `docs/reference/scripted-year-baseline.json`.
-2. Either register the event: add a `silo_heating` row to
-   `src/farmbench/catalog/data/events/events.json` and a roll gate in
-   `src/farmbench/engine/events.ts#rollEvents` that calls
-   `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots(inventory, PROVISIONAL_GRAIN_TEMPERATURE_C)`;
-   or delete `SILO_HEATING_EVENT_PROPOSAL` and document the deterministic predicate as the
-   sole authority. Do not leave a published proposal that implies an event the engine never
-   rolls.
-3. Collapse the two 25 °C constants (stage 1 fix) so any future event gate, notice, and loss
-   read one temperature authority.
+### Full 365-day day-1 hold — `probes/probe-profit.seed1.ts` / `.out`
 
-## Design-doc anchors
+A 1,000 bu corn lot at 22%, 25 C, wet clock 30/72 in a probe bin from day 1 to day 365:
 
-- `lat.md/environmental-systems.md#Environmental readiness integration` — event proposals
-  and paired careful-vs-neglect counterfactuals are the intended evidence surface; the
-  event proposal here is not rolled.
-- `lat.md/scoring.md#NAV and counterfactual evidence` — committed lenses must record paired
-  deltas on a fixed seed; verified, with the proxy caveat above.
-- `lat.md/finance.md#Night settlement` — the heating posting joins the ordered night chain
-  and reaches NAV/cash.
+| Policy | Actions | End moisture | End qty | `SILO_HEATING` notices | Notice bu | Heating ledger | Sale proceeds | Net of spend |
+|---|---|---|---|---|---|---|---|---|
+| `hold-wet` | 0 | 22% | 21 bu | 365 | 51 bu | 25,500c (42 postings) | 2,079c | 2,079c |
+| `aerate-when-heating` | 1 OK (2,880c) | 19.2% | 21 bu | 0 | 0 | 0 | 2,554c | −326c |
+| `dry-at-day-1` | 1 `VALIDATION_ERROR` | 22% | 21 bu | 365 | 51 bu | 25,500c | 2,079c | 2,079c |
+
+### Harvest-day hold (full 365-day season, harvest day 250 → settle day 365) — `probes/probe-profit-storage-window.seed1.ts` / `.out`
+
+| Policy | Actions | End moisture | End qty | Notices | Notice bu | Heating ledger | Sale | Net of spend |
+|---|---|---|---|---|---|---|---|---|
+| `hold-wet` | 0 | 22% | 31 bu | 114 | 49 bu | 24,500c | 3,069c | 3,069c |
+| `aerate-when-heating` | 1 OK | 19.5% | 34 bu | 1 | 2 bu | 1,000c | 4,054c | 1,174c |
+| `weather-aeration` | 3 OK + 10 `VALIDATION_ERROR` | 15.4% | 31 bu | 0 | 0 | 0 | 4,725c | −3,915c |
+| `dry-at-harvest` | 1 `VALIDATION_ERROR` | 22% | 31 bu | 114 | 49 bu | 24,500c | 3,069c | 3,069c |
+| `dry-no-wet-clock` (synthetic) | 1 OK (76,119c) | 15% | 802 bu | 0 | 0 | 0 | 302,398c | 226,279c |
+
+- `aerateMinusHoldQuantityBu` on day 1–365 = 0 bu; on day 250–365 the heating-only aeration
+  kept +3 bu but was net −1,895c because the fan cost exceeded the heating saving and the
+  wet-bin spoilage still consumed the pile.
+- The real dry call is the only policy that would preserve the grain (+771 bu / +223,210c
+  over the hold, and 802 bu at settlement) and it fails with the `INVARIANT_VIOLATION`
+  described in stage 4.
+- Event wiring: `siloHeatingInEventsCatalog: false`,
+  `proposalGrainGateMatchesRisk: true`, `proposalOilseedGateMatchesRisk: true`.
+
+## Interpretation
+
+- The heating loss is real and measurable at the ledger level: a warm wet year loses 49–51
+  bu to the heating path (24,500–25,500c at the probe's 500c/bu book value).
+- The heating loss is not what destroys the lot — wet-bin spoilage is (the hold leaves only
+  21–31 bu of 1,000). The mitigation that actually turns the year profitable (dry to 15%)
+  is blocked by F-01; aeration at the heating threshold cannot reach it.
+- The event gate matches the risk predicate at the constant level, but the event never
+  rolls (F-04).
+
+## Outcome
+
+**Partially works** — the loss and its price are real; the profit lens is blocked because
+the remedy that would earn it is unreachable, and the `silo_heating` event never rolls.
+
+## Evidence
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Probes: `probes/probe-profit.seed1.ts` / `.out`,
+  `probes/probe-profit-storage-window.seed1.ts` / `.out`
+- Outcome: **blocked (F-01) / partial**

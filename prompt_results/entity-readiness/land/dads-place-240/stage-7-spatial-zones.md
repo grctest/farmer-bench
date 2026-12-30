@@ -1,33 +1,38 @@
-# Stage 7 — Spatial zones and per-zone truth (`dads_place_240`)
+# Stage 7 — Spatial zones and per-zone truth
 
-**Claim audited**: `assertFieldZones`, `FIELD_ZONES_MIN = 1`/`MAX = 6`, zone yield bounds 0–200, `ZONE_ACRES_TOLERANCE = 0.01`, builders, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneHistories` and `zoneCropValues` are committed and observable under `realism_v1`; absent zone keys stay bit-identical under `standard`.
-
-**Stage verdict**: **Fully functional** for the supported rulesets (standard: inert by design; realism_v1: live).
+**Verdict: Functional (source-derived; runtime not re-probed).**
+Zones can be committed for `dads_place_240` through `define_management_zones` (1..6 zones, acres within 0.01 of the field, yield potential 0..200), per-zone stands feed `zoneCropValues` in `computeNav`, per-zone histories persist and merge into field history, and `zoneBriefingAlerts` surfaces zone alerts in `buildObservation`. Standard states without zone keys stay additive/bit-identical (absent keys are omitted from canonical JSON and `zoneCropValues` returns null).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Bounds | `field-zones.ts#FIELD_ZONES_MIN = 1`, `#FIELD_ZONES_MAX = 6`, `#ZONE_YIELD_POTENTIAL_MIN = 0`, `#ZONE_YIELD_POTENTIAL_MAX = 200`, `#ZONE_ACRES_TOLERANCE = 0.01`, `#assertFieldZones` | source-verified | Pass |
-| Builders / commit | `#buildFieldZonesFromSamples`, `#buildFieldZonesFromPlan`, `#createFieldZones` (called by `facade.ts#endPhase` and `advanced-systems.ts` tool) | source-verified | Pass |
-| Yield / rollup | `#fieldZonesYieldFactor`, `#rollupZoneScalars` | source-verified | Pass |
-| Zone history | `#withFieldZoneHistories` called from `createFieldZones` (line 502); `crop-zone-commit.ts#applyZoneCompletion` also writes zone histories | source-verified | Pass |
-| Zoned NAV | `realism/zone-nav.ts#zoneCropValues` called by `scoring.ts#computeDetailedNav` (line 1469); returns null → field stand fallback, no double count | source-verified | Pass |
-| Zone alerts | `realism/zone-observation.ts#zoneBriefingAlerts` called in `observe-views.ts` (line 5034) | source-verified | Pass |
-| Standard bit-identity | `zone-observation.ts` header: a state without zones/grid gets empty slices; `zoneCropValues` null falls back; `invariants-advanced-systems.ts` forbids standard from enabling zones/grid | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `FIELD_ZONES_MIN = 1`, `FIELD_ZONES_MAX = 6`, `ZONE_YIELD_POTENTIAL_MIN = 0`, `ZONE_ACRES_TOLERANCE = 0.01` | `engine/field-zones.ts:31-41` | source-verified |
+| `assertFieldZones` enforces count, ids, acres and yield bounds | `field-zones.ts:73-173` | source-verified |
+| `buildFieldZonesFromSamples` / `buildFieldZonesFromPlan` | `field-zones.ts:315,382` | source-verified |
+| `createFieldZones` commits `zones`, `zoneSoils`, `zoneHistories` atomically, with `fieldZonesYieldFactor`/`rollupZoneScalars` | `field-zones.ts:463-560` | source-verified |
+| `rollupZoneScalars` / `fieldZonesYieldFactor` live | `field-zones.ts:254,175` | source-verified |
+| Per-zone yield potential applied at planting | `engine/crop-zones.ts:526` | source-verified |
+| `zoneCropValues` in NAV (per-zone stands, no field double count) | `realism/zone-nav.ts:17`; `scoring.ts:1586` | source-verified |
+| `zoneBriefingAlerts` surfaced in observation | `realism/zone-observation.ts:53`; `observe-views.ts:7597` | source-verified |
+| `zoneHistories` written at zoned harvest and mirrored on zone creation | `crop-zone-commit.ts:323`; `field-zones.ts:502` | source-verified |
+| `define_management_zones` provider-visible at order 115.5, `get_management_zones` at 115 | `tools/registry/advanced-systems.ts:2768-2900` | source-verified |
+| No zone key emitted for absent state | `scoring.ts` `zoneCropValues` returns null when no zone stands | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tools / actions**: `commit_field_zones` (advanced-systems/facade), zoned plant/harvest/terminate work orders, `get_field_status(includeZones)`, `set_variable_irrigation`.
-- **Registration / availability**: zoned tools registered once; under the persona's `standard` ruleset `runConfig` forbids zones/grid, so these tools are gated off — by design, not a defect.
-- **Handler → engine**: `createFieldZones` builds from samples or plan, asserts bounds, seeds zone history from `withFieldZoneHistories`, and commits per-zone yield factor/population.
-- **Scheduler / Night**: `scheduler/zone-commit.ts#applyZoneCompletion` commits zone progress; `spatial/grid-tick.ts` advances grid truth for zoned+grid fields.
-- **Persisted state / invariants**: zone state lives in `FieldState.zones` (realism seam); `assertAdvancedSystemsState` bounds 1..6 zones, yield 0..200, population 0.2..1.5, row spacing 0.15..1.0; absent seams pass trivially in standard.
-- **Observation / alerts**: `get_field_status` includes zones when `includeZones` and no pending precision prescriptions; `zoneBriefingAlerts` flattens cause chains into the observation alert list under realism.
-- **Ledger / NAV**: `zoneCropValues` contributes zone stand values to `computeDetailedNav`; null fallback keeps standard NAV unchanged.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tools | `define_management_zones` (management_zones, `*`, 115.5), `get_management_zones` (`*`, 115), `get_field_status` (`include_zones`) |
+| Handler | `advanced-systems.ts#defineManagementZonesTool`, `#managementZonesTool` |
+| Engine mutation | `createFieldZones` writes `field.zones[]`, `field.zoneSoils`, `field.zoneHistories` |
+| Night/scheduler caller | zoned work orders and `crop-zone-commit` on completion |
+| Persisted state | `field.zones[]` (`id Z-01..Z-06`, acres, soilClass, yieldPotentialPct, cropStand), `zoneHistories`, `zoneSoils` |
+| Observation | `zoneBriefingAlerts` → alerts; `get_field_status` zone rows (`zoneId`, acres, cropId, stage, yieldPotentialPct) |
+| Ledger/NAV | zone stands valued via `zoneCropValues`; per-zone yield potential reaches growing-crop NAV |
+| Invariants | `assertFieldZones` + `invariants-advanced-systems.ts:415,1004` bounds |
 
-## Notes
+## Findings
 
-- A purchased/leased `dads_place_240` field is created without zones; an agent in realism mode must explicitly commit a zone plan through `commit_field_zones`. This is an opt-in seam, not a missing loop.
-- Zone history is bounded to four seasons by `zoneHistoryKey`, matching field history.
+- No open defect for `dads_place_240` in this stage. The default opening has no zones on a freshly bought field, so "absent zone keys stay bit-identical under standard" holds via `zoneCropValues` returning null and zone fields being omitted.
+

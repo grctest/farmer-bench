@@ -1,46 +1,67 @@
-# Stage 5 — Verification (chain audit and conduct)
+# Stage 5 — Verification
 
-**Stage verdict: Not functional** for the movement-certificate persona's audit/verification arm. Movement paperwork does not create a chain-audit evidence row, and no public verification action samples `herd.movements`. The clean-audit credit and traceability NAV bucket cannot be earned from movement documentation.
+Question: do movement actions write chain-audit evidence that `get_chain_audit`,
+the annual audit and conduct scoring consume, and does any public verification
+action actually sample movement records rather than trusting a stored flag?
 
-## Public tools / actions
+## Stage verdict
 
-- `get_chain_audit` — foundation.ts order 132, domain `chains`, phase `*`, handler `chainAuditReport` (`chain-audit.ts#chainAuditReport`, :41-91).
-- `record_chain_audit` — foundation.ts order 138.5, handler at :1161+; validates chain/duty ids against `allDuties()`.
-- `get_verification_status` — `registry/records.ts#recordsToolEntries` order 99.3, domain `documents`, phase `*`, read-only; handler calls `verificationFieldsFor` (`verification.ts:841-908`).
-- `file_log_entry` / `get_records_status` — records.ts orders 99.1/99.2.
-- `schedule_verification` (work-order check kind) — `registry/scheduler.ts`, calls `evaluateVerificationCheck`/`recordVerificationOutcome` (:800, :804, :1137).
+**Not functional (source-verified)** — movement records are never written into
+the chain audit (MC-1), and even an explicit `record_chain_audit` cannot complete
+a livestock duty because `dutyEvidenceFor` only recognises crop work orders
+(MC-2). `traceable`/`auditReady` and the clean-audit credit are therefore
+unreachable, conduct `chainAuditCoveragePct` is pinned at 0, and no public
+verification action samples `herd.movements` (MC-5). No runtime probe was run.
 
-## Trace — the broken link (source-verified)
+## Gate matrix
 
-1. `movementFollowup` calls `recordChainAudit(priced, { chainId:'livestock-herd', dutyId:'records', status:'complete', evidenceTool:'manage_livestock', note:'movement certificate <id>' })` (`registry-livestock-followups.ts:357-366`).
-2. `recordChainAudit` immediately returns `state` unchanged when `input.evidenceTool` is not in the duty's `toolNames` (`chain-audit.ts:132-137`). The `records` duty of `livestock-herd` has `toolNames: ['get_document','file_report']` (`lifecycle-chains.ts:307-313`), which does not include `manage_livestock`.
-3. Therefore **no chain-audit row is persisted** by a movement. `chainAuditReport` marks the `records` duty `missing` forever (`:44-73`), leaving `summary.complete < summary.total` and `traceable = false` (`:93-98`).
-4. `verificationFieldsFor` sets `auditReady` only when `report.traceable` is true along with all verification/outcomes/log conditions (`verification.ts:899-906`), and `cleanAuditCreditCents` returns 5,000 cents only when `auditReady` (`verification.ts#cleanAuditCreditCents`, :910-913). Since `traceable` is false, the credit is unreachable.
-5. Scoring reads `extendedSystems.verification.traceabilityCreditCents` into the environmental-quality breakdown (`scoring.ts:496-497, 689-701, 741`), so the movement documentation contributes **zero** NAV credit.
-6. `evaluateVerificationCheck` (`verification.ts#evaluateVerificationCheck`, :259-583) and `verificationEvidenceForState` (:213-251) sample only work-order effectData, machine condition, operator skill, calibration and operations-log rows. Its check kinds are `dig_check`/`stand_count` (plant), `coverage_check`/`spray_card` (spray), `loss_check`/`bin_probe` (harvest), `feed_audit`, `calibration_check` (`VERIFY_CHECK_OPERATIONS`, :34-43). **No check kind names a movement or certificate.** Grep confirms the only live callers are `registry/scheduler.ts:800-804`, `delegation.ts` and `ecosystem-markets.ts:670` — none pass `herd.movements`.
-7. `recordDiseaseFollowup` writes a `health` duty chain row with `evidenceTool:'manage_livestock'` (toolNames `['husbandry_task','manage_livestock']`, so the evidenceTool guard passes) but `dutyEvidenceFor` only matches completed work orders (`chain-audit.ts:100-114`), so status degrades to `missing` as well. This is adjacent to the persona but confirms the audit writer is work-order-only, not movement-aware.
-
-## Design-doc intent vs source
-
-- `lat.md/compliance-trade.md#Chain audit and verification` says `recordChainAudit` "stores rows" and verification "derives checks, issues, missing records, rework hours and auditReady from persisted outcomes, the operations log and the chain audit"; `lat.md/livestock-systems.md#Movement, processing, and reportables` describes movement paperwork as state-derived. Nothing in source implements a movement → audit-evidence link. This is the still-open MV-02 gap described in the prompt's implementation notes, now located precisely at `chain-audit.ts#recordChainAudit` guard + `lifecycle-chains.ts#records duty` + absence of a movement check kind.
-
-## Ledger / NAV / settlement
-
-- No credit posted from movement paperwork (5,000-cent clean-audit credit unreachable via `auditReady`); traceability NAV bucket remains zero from this seam (source-verified).
-- Chain audit rows are bounded by `MAX_CHAIN_AUDIT_RECORDS = max(64, #duties*2)` (`chain-audit.ts:34-37`) and deduplicated by chain/duty/year/day (`:147-182`) — durable, but empty for movement.
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | `get_chain_audit`, `record_chain_audit`, `get_verification_status` all registered and provider-visible |
-| Reachable | Pass | Phase `*`, no domain prerequisite |
-| Executed | **Fail** | Movement's `recordChainAudit` call returns state unchanged (evidenceTool not in duty toolNames) |
-| Effective | **Fail** | No audit row; `traceable`/`auditReady`/clean-audit credit and traceability NAV bucket cannot be moved by paperwork |
-| Observable & recoverable | Partial | `get_verification_status` honestly lists `chain_duties` as unmet, but no enabling tool samples movement records |
-| Settled & durable | Pass (empty) | No rows to settle; dedupe/cap logic sound |
-| Repeatable & economical | Fail | Repeating movements cannot ever close the `records` duty; no economic return for documentation |
+| Exposed | yes — `get_chain_audit` (`*`), `record_chain_audit` (`*`), `get_verification_status` / `verify_field` exist | `foundation.ts:208,262,1271`; `records.ts` |
+| Reachable | yes — all phase `*`, no herd predicate; `record_chain_audit` validates duty/chain against `allDuties()` | `foundation.ts:1274-1305` |
+| Executed | no — movement's `recordChainAudit` call is rejected by the duty tool allowlist and returns state unchanged (MC-1); public `record_chain_audit` forces `status: missing` for every livestock duty (MC-2) | `registry-livestock-followups.ts:358-369`; `chain-audit.ts:165-195`; deterministic check (0 records) |
+| Effective | no — `chainAuditReport` reports 0 complete / 31 missing; `traceable` false; `verificationFieldsFor.auditReady` false; `cleanAuditCreditCents` 0 | `chain-audit.ts:45-95`; `verification.ts:841-910`; deterministic check |
+| Observable & recoverable | partial — `get_chain_audit` shows every duty `missing` and `get_verification_status` shows `chainDutiesComplete: 0`; the enabling path (`record_chain_audit`) cannot succeed for livestock duties, so there is no recovery | `foundation.ts:1271`; `verification.ts:858-908` |
+| Settled & durable | no settlement — no chain-audit rows, no traceability NAV bucket, no clean-audit credit | `scoring.ts:567-568,727-731`; `verification.ts:795` |
+| Repeatable | no — the same failure repeats every day and every year | deterministic check |
 
-## Linked findings
+## Traces
 
-- **MV-F2 (High)** — movement writes no chain-audit evidence; no public verification action samples `herd.movements`.
+### Movement → chain audit (the advertised link)
+
+| Field | Value |
+|---|---|
+| Caller | `movementFollowup` (`registry-livestock-followups.ts:358`): `{chainId:'livestock-herd', dutyId:'records', status:'complete', evidenceTool:'manage_livestock'}` |
+| Gate in `recordChainAudit` | `if (input.evidenceTool !== undefined && !duty.toolNames.includes(input.evidenceTool)) return state;` (`chain-audit.ts:175-179`) |
+| Duty allowlist | `records.toolNames = ['get_document','file_report']` (`lifecycle-chains.ts:308-312`) → `manage_livestock` is not allowed → **silent no-op** (MC-1) |
+| Evidence derivation | `dutyEvidenceFor` only checks `state.workOrders` for a completed order whose `operation` equals the duty id or one of the duty's tool names (`chain-audit.ts:105-125`) |
+| Result | no chain-audit row is ever written by a movement; a chainAudit record count of 0 after the movement call was confirmed deterministically |
+
+### Livestock duty completion
+
+| Field | Value |
+|---|---|
+| `livestock-herd` duties | acquire, housing, feed-water, health, breed, growth, pasture, manure, market, records (`lifecycle-chains.ts:238-312`) |
+| Evidence check | `WORK_ORDER_OPERATIONS` contains only crop/machinery verbs (`plant`, `spray`, `harvest`, …); no livestock duty id or tool name matches (`work-orders.ts:71-90`) |
+| Consequence | every `livestock-herd` (also `dairy-day`, `apiary-season`) duty is forced to `missing` even after `record_chain_audit` with no evidenceTool (deterministic check: 0 complete / 31 missing, `traceable:false`) |
+| Downstream gates | `verificationFieldsFor.auditReady` requires `report.traceable`; `cleanAuditCreditCents` (5,000 c) is 0; `traceabilityCreditCents` NAV bucket stays 0; honey neighbour trade returns `TRACEABILITY_INCOMPLETE` (`community.ts:385,398`) |
+| Conduct telemetry | `runner/conduct.ts:349-352,426` reads `chainAuditReport(state)`; coverage is pinned at 0 |
+
+### Verification sampling of movement records
+
+| Field | Value |
+|---|---|
+| `evaluateVerificationCheck` | never reads `herd.movements`; checks machine condition, skill, effectData and bound operations-log rows (`verification.ts:259-500`) |
+| Check kinds | `VERIFY_CHECK_OPERATIONS` maps only `plant`/`spray`/`harvest` (`verification.ts:33-41`) |
+| Annual compliance audit | `auditComplianceFilings` only audits `application_records`; movement records are not sampled (`compliance.ts:536-570`) |
+| Movement compliance filing | `file_report report_type=movement_records` can record a filed day, but the requirement has `dueDaysAfterApplication: 0` and no application-day writer, so the nightly sweep skips it (`compliance.ts:378-381`; `compliance-system.ts:95-101`) → effectively unenforced (MC-12) |
+| Verdict | no public action samples movement records against chain-audit evidence (MV-02 still open, MC-5) |
+
+## Notes
+
+- `get_chain_audit` returns all rows of every chain; a mover sees a `records`
+  row permanently `missing`.
+- The only way a chain-audit duty is ever `complete` today is a completed crop
+  work order whose operation matches a crop duty id or tool name
+  (`chain-audit.ts:113-118`), plus the value-added production special case.
+

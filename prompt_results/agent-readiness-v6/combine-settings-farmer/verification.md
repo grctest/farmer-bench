@@ -1,53 +1,63 @@
-# Verification — combine-settings farmer
+# Verification
 
-**Run record.** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks, 4 phases/day). No file under `src/`, `tests/`, catalogs, config or `lat.md/` was modified. No test, check chain, or live model provider was run.
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. No runtime probe was run; no live provider was invoked; no `bun test` or full check chain was run.
 
-## What was done
+**Evidence class:** source-verified for every table row and claim in this report.
 
-- Read the permitted design docs: all non-test `lat.md/*.md` files of relevance (focus: `crop-operations.md`, `machinery-labor.md`, `crops.md`, `weather.md`, `scheduler.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md/lat.md`, `provenance-integrity.md`), plus root `README.md` and `CHANGELOG.md`. Did not read `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**`.
-- Traced the dispatcher path: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState` (`tools/registry.ts`) → `validateToolArgs` (`runner/tool-validation.ts#252`) → `normalizeToolArgKeys` (`registry-types.ts#354`) → `invokeTool` (`runner/dispatcher.ts`) → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-- Located every named symbol from the prompt section 4 and its live callers, and checked success and rejection paths, duplicate registrations, schema parity, caller-controlled economics, units/safe integers, and persistence seams.
+**Probe parameters (not executed):** seed = run seed (engine fallback `'farmbench'`), `rulesetId` = `realism_v1`, opening scenario = default starting farm, horizon = 365 days / 1,460 ticks.
 
-## Gate-by-gate result
+## Source symbol anchors checked (50/50 resolve)
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 Orientation | Pass | Pass | Pass | Pass | Pass | N/A | Pass |
-| 2 Machine readiness | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
-| 3 Settings | Pass | Pass | Pass | **Partial** (CSF-02) | Pass | Pass | Pass |
-| 4 Header and rocks | **Partial** (CSF-01: trap arg absent) | **Partial** (trap unreachable) | Pass | Pass | Pass | Pass | Pass |
-| 5 Timing | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
-| 6 Settlement | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
-| 7 Profit | Pass | Pass | Pass | **Partial** (CSF-02) | Pass | Pass | **Partial** (economics not verifiable) |
+All symbol anchors cited by `prompts/scenario-prompts/32-combine-settings-farmer.md` were checked for file presence and symbol presence in the current tree, including the post-remediation symbols `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER` and `workWindowGateForOrder` (all present). Every anchor resolves; 0 missing.
 
-A stage is "fully functional" only when all applicable gates pass. Hence Stages 1, 2, 5 and 6 are fully functional; 3 and 4 are partial; 7 is technical-partial / economic Not verifiable.
+Key anchors and what was verified beyond existence:
 
-## Checks with concrete outcomes
+| Symbol | File | What was verified | Class |
+|---|---|---|---|
+| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | `src/farmbench/tools/registry.ts` | single registry assembly, closed provider schemas, phase/domain filter, no duplicate names | source-verified |
+| `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` | `tool-validation.ts`, `registry-types.ts`, `dispatcher.ts` | alias mirroring, schema validation before handler, ignored-arg policy | source-verified |
+| `fieldWorkToolEntries` | `tools/registry/field-work.ts` | `harvest_field` order 17, `*`, settings schema + aliases, booking work-window gate | source-verified |
+| `machineryToolEntries` | `tools/registry/machinery.ts` | `get_machinery_status` (43, `*`), `schedule_maintenance` (47, `E`) | source-verified |
+| `configureMachineToolEntry` | `tools/registry/machinery-configure.ts` | header scope/capability, switch time, combine-settings persistence, missing schema keys | source-verified |
+| `repairToolEntries` / `shopToolEntries` / `calibrateToolEntry` / `refuelToolEntry` | repair, shop, logistics | quote/downtime/parts, bay hours, calibration stamp, fuel reserve/cold start | source-verified |
+| `createHarvestWorkOrder` / `maybeActivateCropWorkOrder` / `activateOperationWorkOrder` | work-order split files | header refusal vs priced override, settings persisted, no work-window revalidation on activate | source-verified |
+| `applyCropWorkOrderCompletion` / `applyHarvestCompletion` | crop-completion*.ts | live settings consumption, calibration base loss, grade/dockage, stamp | source-verified |
+| `combineLossFromSettings` / `combineRotorLossPct` / `crackedGrainDockPct` | harvest.ts, machinery.ts | live vs shadowed consumer; penalty-only; unit conventions | source-verified |
+| `headerMismatchOutcome` / `rockIngestionOutcome` / `harvestToInventory` / `hasCombineLossApplied` | harvest.ts | mismatch pricing, rock damage, lot value/quantity, single-writer stamp | source-verified |
+| `estimateFieldHarvestMoisturePct` / `moistureCoupledHarvestLossPct` / `isTrafficable` / `workerSkillFactor` | harvest-moisture.ts, soil.ts, workforce.ts | completion-time drydown/loss/skill and trafficability | source-verified |
+| `assessWorkWindow` / `workWindowAlerts` / `workWindowGateForOrder` | work-windows.ts | booking + resume gates; missing from queued dispatch | source-verified |
+| `buildObservation` / `assertStateInvariants` / `computeNav` / `scoreFarmRun` | observe, invariants, scoring | observation assembly, invariants, NAV and run scoring | source-verified |
 
-- **Registry/schema ownership.** Exactly one registration for `harvest_field` (`field-work.ts#646`), `configure_machine` (`machinery-configure.ts#148`), `repair_machine` (`machinery-repair.ts#57`), `manage_shop` (`shop.ts#27`), `calibrate_equipment`/`refuel` (`machinery-logistics.ts#112,799`), `schedule_maintenance` (`machinery.ts#1612`) and the four reads (Stage 1). No duplicate `name:` in the registry. Exported `harvest_field` schema admits all five settings and aliases (`field-work.ts#654-679`), and `fallbackArgKeysFor`/`handlerArgSurfaceFor` classify them as honoured, so `validateToolArgs` does not reject them — V32-01 refuted.
-- **Caller-trusted economics.** `settledLotPriceCents` treats lot value as a cost basis that can reduce but never exceed the engine quote (`market-sale-paths.ts#694-708`); caller grade/moisture/price keys are echoed/rejected (`tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `ECHOED_SOURCE_ARG_KEYS`); `cropQualityRefusal`/`saleRefusalFor` pay zero on refusal. No caller price mint.
-- **Units/quantities.** `harvestToInventory` checks finite, non-negative, safe-integer quantity and cents (`harvest.ts#817-826,847-849,909-911`); oilseed price/test-weight conversion at `crop-completion-harvest.ts#1056-1071`. Combine-setting bounds enforced at creation (`registry-work-order-harvest.ts#82-149`), activation (`registry-work-order-activation.ts#946`), configure (`machinery-configure.ts#573-624`) and invariants (`invariants-foundation.ts#345-362,873-880`).
-- **Double count.** `hasCombineLossApplied` stamp written by both whole-field (`crop-completion-harvest.ts#1433`) and zoned (`crop-zones.ts#1408`) lot creators, read at `machinery-system.ts#1570` — V32-02 verified.
-- **Header mismatch reachability.** Refusal by default at `registry-work-order-harvest.ts#424-438`; stamp only on override (#503); priced at `harvest.ts#841` and #905-908; activation capability check (`machine-capability.ts#175-294`) does not re-reject crop scope, so the priced branch is live — V32-03 fixed.
-- **Rocks.** Damage/downtime/ledger live (`harvest.ts#500-563`, `crop-completion-harvest.ts#553-569,1072-1088`); trap state unreachable (CSF-01) — exhaustive grep of `src/` found no setter.
-- **Timing.** `workWindowGateForDispatch` revalidates at scheduler call sites #1821/#1923 with current events/tick; moisture loss and worker skill live at `crop-completion-harvest.ts#807,1379`.
-- **Sale-outlet parity.** `settledLotPriceCents` is the shared pricing function for spot (`registry/markets.ts#807`, `markets-tool-sell-spot.ts#632`), coop/direct (`market-channels.ts#1204`), specialty (`markets-specialty.ts#1266`), logistics (`logistics.ts#1757`) and engine markets (`engine/markets.ts#874`). No applicable crop-sale outlet was found that settles from a caller-supplied price.
-- **Durability.** NAV buckets include inventory lots and machine resale (`scoring.ts#771-781`); `assertStateInvariants`/`parsePersistedScore` and `SCORING_POLICY_HASH` bind state/score (`lat.md/provenance-integrity.md`).
-- **Second cycle.** Structurally supported (settings reconfigurable, orders re-bookable, `autoResumeDecision` after repair), but no fixed-seed second-harvest run was authorized.
+## Evidence classes
 
-## What could not be verified (runtime-probed: none)
+| Class | Used in this report |
+|---|---|
+| `source-verified` | all findings, traces and status judgments |
+| `runtime-probed` | **none** — no fixed-seed dispatcher run was authorized/performed |
+| `committed-artifact` | **none** — no prior artifact was taken as current proof |
+| `historical` | **none** |
 
-- No fixed-seed public-dispatcher probe was authorized, per the operator constraint. The prompt's optional fixed-seed dispatcher probe was **skipped**; runtime behavior was **not re-probed**. Availability/execution/effect findings rest on static file/symbol evidence and are labelled source-verified, not runtime-probed.
-- No confirmation that a specific seed's machinery setup, field stoniness or weather actually triggers each branch in a real 365-day run. Committed artifacts (the reference year `docs/reference/scripted-year-baseline.json`, seeds `1`/`2`/`3`, ruleset `standard`, 365 days, `harvestedCropLots: 0`, all unprofitable) are dated evidence, not proof of today's source behavior and not persona evidence.
-- Persona profitability and terminal NAV are therefore **Not verifiable**; generic reference profitability is explicitly not assumed. No live model provider was invoked.
+## Verified non-findings (re-checked, does not fail)
 
-## Evidence-class summary
+- Harvest combine settings are admitted by the exported `harvest_field` schema and by dispatch validation; they persist in `WorkOrderEffectData` and are consumed at completion.
+- Every harvest lot (whole-field and zoned) is stamped `combineLossApplied: true`, so the machinery `applyCombineLoss` pass cannot double count.
+- Header mismatch is refused by default and priced (18% loss + 5% dockage) only under an explicit `mismatchOverride`.
+- Cracked grain above 0.08 downgrades the lot to `sample`, and lot dockage is deducted from `valueCentsPerUnit`; all sale outlets price through `settledLotPriceCents`/`effectiveGradeForLot`.
+- Rock damage, ledger debit, downtime (`outOfService` + `readyTick`) and automatic resume are live.
+- Combine calibration has a 365-day interval and a missing stamp counts as overdue (2-point base loss), so `calibrate_equipment` is a real, observable readiness step.
+- Work-order IDs use a persisted high-water sequence and lots use deterministic order/zone ids; harvest summaries have their own invariant validator.
 
-- **source-verified** — all findings, gate checks and traces in this folder.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json`; unit-test fixture `tests/unit/w2-harvest.test.ts#203` (historical lead only).
-- **runtime-probed** — none.
-- **historical** — prompt implementation notes V32-01/02/03 and C32-R1/R2 (re-derived from source, not trusted as current status); UX spec gap note (corroboration only).
+## Not verified (explicitly left open)
 
-## Reproducibility of this audit
+- 365-day fixed-seed end-to-end dispatch, terminal ledger/inventory/NAV and invariant state — requires a runtime probe.
+- Profitability for this persona, including whether a second season cycle and any seed-1 result behave as expected.
+- Observable cooldown/restart timing after a lightning `restartDelayHours`.
 
-All claims can be re-derived by reading the listed files/symbols at the current commit. To re-run, start at `TOOL_REGISTRY` (`tools/registry.ts`), follow `schemaWithExtraArgs` (`registry/schema-extras.ts`) and `validateToolArgs` (`runner/tool-validation.ts`), then the harvest creation/activation/completion chain (`registry-work-order-harvest.ts` → `registry-work-order-activation.ts` → `engine/crop-completion-harvest.ts`), the combine/header/rock helpers (`engine/harvest.ts`, `engine/machinery.ts`), the Night pass (`engine/machinery-system.ts`), and settlement (`engine/market-sale-paths.ts`, `engine/scoring.ts`). No runtime command is required to reproduce the source-level conclusions.
+## Summary
+
+- Anchors checked: 50
+- Missing anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Findings: 1 High, 2 Medium, 4 Low
+- Runtime probe: not executed

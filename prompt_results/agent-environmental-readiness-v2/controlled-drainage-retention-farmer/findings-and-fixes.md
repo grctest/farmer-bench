@@ -1,80 +1,231 @@
-# Findings and fixes — controlled drainage retention
+# Findings and fixes
 
-Verdict: **READY WITH GAPS**. The public loop is exposed, reachable and functional: outlet actions mutate persisted state, the retention factor is consumed by the live field-weather tick, physics reaches trafficability/work windows, and value reaches NAV. The lens-specific gaps are a fixed blocked-outlet derate with no day-blocked tracker, age-only retention whose growth is frozen in the coefficient path, and no paired outlet-management counterfactual.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/67-controlled-drainage-retention-farmer.md`.
+Evidence classes: `source-verified` and `runtime-probed` (fixed seeds 1 and 2;
+outputs in `probes/`). Findings are ranked by severity.
 
-Runtime note: no tests and no fixed-seed dispatcher probe were run (operator instruction); all findings are static file/symbol evidence from the current `src/` tree.
+## Finding 1 — High: controlled outlet drains *more* than an open outlet, not less
 
-## Severity counts
+- **Where:** `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater`
+- **What:** `excessMm = Math.max(0, waterMm - fieldCapacityMm * (1 - retention))`.
+  A non-zero retention *lowers* the water level at which tile drainage starts
+  (retention 0.6 → threshold 80 mm instead of 200 mm). With the capacity capped
+  by `effectiveDrainageCoefficientMmPerDay` (7.8 mm/day), a controlled outlet
+  drains from 80 mm up and dries the profile toward the 152 mm tile floor.
+- **Evidence:** `probes/probe-physics.seed1.out` — dry day 100, water 190 mm:
+  free 188.325 mm after the tick, controlled 186.375 mm, controlled pure drain
+  1.95 mm vs 0 for free. At 199: 197.325 vs 195.375. The same inversion makes the
+  seed-2 controlled field peak 159.55 mm vs 177.45 mm open.
+- **Fix:** keep the drainage threshold at field capacity and reduce the drainable
+  amount by `(1 - retention)`, e.g.
+  `excessMm = Math.max(0, waterMm - fieldCapacityMm)` and pass the retention to
+  the capacity (`effectiveCoefficient * (1 - retention)`), or raise the threshold
+  to `fieldCapacityMm * (1 + retention)`. Never subtract retention from the
+  threshold.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 3 (F1, F2, F3) |
-| Low | 3 (F4, F5, F6) |
+## Finding 2 — High: retention is zeroed whenever the field is wet
 
----
+- **Where:** `src/farmbench/engine/water-operations.ts#controlledDrainageRetention`,
+  called from `src/farmbench/engine/agronomy-field-weather.ts:295`.
+- **What:** the live caller passes
+  `{waterMm: field.soil.waterMm + precipitationMm, fieldCapacityMm}` and the
+  helper returns `0` whenever `waterMm >= fieldCapacityMm`. The growing
+  retention term (0.35 → 0.60) therefore only applies when the soil is dry,
+  while a wet period (the lens's subject) gets no retention at all.
+- **Evidence:** `probes/probe-retention.seed1.out` — `wetnessOverride`:
+  belowCapacity 0.6, atCapacity 0, aboveCapacity 0.
+- **Fix:** remove the instantaneous zero override; implement a graded release
+  only above a distinct, published drain trigger (e.g. `waterMm >= 1.0 ×
+  fieldCapacityMm` → release fraction), and ensure the retention factor is still
+  applied to the capacity term while at field capacity.
 
-## F1 [Medium] Blocked outlet uses a fixed 0.25 derate and has no day-blocked state
+## Finding 3 — High: the growth curve never reaches the effective coefficient or readouts
 
-- **Where:** `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (line 192: `const outlet = field.outletBlocked === true ? 0.25 : 1;`); `src/farmbench/engine/tile-drainage.ts#FieldDrainage` (lines 28–67, no blocked-day field); `src/farmbench/engine/water-operations.ts#setDrainageBlocked` (lines 766–790, stamps no day).
-- **Why:** the prompt's remaining caveat is confirmed — a *blocked* outlet is a hard constant, so the lens's "retains a growing share of rainfall with days blocked" is not modelled. `controlledDrainageRetention` grows with `outletSetDay` (controlled mode), not with blocking; a blocked-but-free outlet gets retention `0`.
-- **Fix:** add `outletBlockedDay?: number` (absolute `yearIndex*365 + day`) to `FieldDrainage`, persist it in the `manage_water_ops block/unblock` handler (`src/farmbench/tools/registry/water-operations.ts` lines 304–345) and in `setDrainageBlocked`; replace the `0.25` literal with a throttle derived from days blocked and ponding/soil water, reusing `controlledDrainageRetention`. Keep the design bound and invariants (`assertDrainageState` in `invariants-extra.ts`) intact.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`
+  and `#outletControlFactor`; callers in `tools/registry/infrastructure.ts:1105`,
+  `tools/registry/observability.ts:703,2657,2865`,
+  `engine/observe.ts:6108`, `engine/observe-views.ts:5661,5736`,
+  `engine/scoring.ts:833`, `engine/spatial/grid-tick.ts:963`.
+- **What:** `effectiveDrainageCoefficientMmPerDay(field)` passes no `currentDay`
+  to `outletControlFactor`, which falls back to `field.outletSetDay` (age 0) →
+  retention 0.35 → factor 0.65. A controlled field therefore always reports
+  12 × 0.65 = 7.8 mm/day, while `retentionPct` grows to 60% (age-60 value would
+  be 4.8). Every readout and the NAV tile valuation disagree with the retention
+  display.
+- **Evidence:** `probes/probe-retention.seed1.out` `dispatcherReadouts`:
+  day 26/60 `retentionPct: 60`, `effectiveDrainageMmPerDay: 7.8`; pure
+  `dayAwareControlledAtDay60 = 4.8`.
+- **Fix:** add an optional `currentDay` parameter to
+  `effectiveDrainageCoefficientMmPerDay`/`outletControlFactor` and thread
+  `state.clock.day` (or the tick's clock day) through every caller above.
 
-## F2 [Medium] Retention is age-only and its growth is frozen in the effective-coefficient path
+## Finding 4 — High: trafficability gates disagree with the settled field flag
 
-- **Where:** `src/farmbench/engine/water-operations.ts#controlledDrainageRetention` (lines 794–807: `min(0.6, 0.35 + min(age,30)/100)`, age from `outletSetDay` only); `src/farmbench/engine/tile-drainage.ts#outletControlFactor` (lines 8–18) called by `effectiveDrainageCoefficientMmPerDay` line 193 without `currentDay`.
-- **Why:** a dry day retains the same share as a downpour (no soil water/weather term), and because `currentDay` defaults to `outletSetDay`, `age = 0` in the coefficient path — the coefficient is permanently `0.65 × design` for a controlled outlet and never sees the grown `0.6` retention. The live soil-water path (`agronomy-field-weather.ts` lines 305–326) does use the real day, so the two paths disagree.
-- **Fix:** thread `currentDay` from the clock through `effectiveDrainageCoefficientMmPerDay` → `outletControlFactor`; extend `controlledDrainageRetention` to scale with soil water relative to field capacity; reconcile the excess-threshold sign between `tileDrainageForSoilWater` and `updateSoilWithFlux`.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/tools/registry-work-orders.ts:1097-1100`,
+  `src/farmbench/tools/registry-work-order-planting.ts:921-929` and `1901-1909`,
+  vs `src/farmbench/engine/agronomy.ts:1500-1509` and
+  `src/farmbench/engine/tile-drainage.ts#tileReopensField`.
+- **What:** agronomy sets `field.trafficable = true` when `tileReopensField`
+  succeeds, but the work-window order gate calls
+  `workWindowGateForOrder(state, operation, isTrafficable(field.soil) || trafficOverride)`
+  (raw soil) and the planting gate additionally requires
+  `soilTrafficabilityReason(field.soil) === 'trafficable'`. A tiled field that
+  reads trafficable is still refused; purchase/harvest and planting also disagree.
+- **Evidence:** `probes/probe-reopening.seed1.out` at water 199: `trafficable:
+  true`, `trafficabilityReason: "saturated"`, `workWindowWithRawSoil:
+  "TRAFFICABILITY"`, `workWindowWithFieldFlag: "OK"`, `plantCode:
+  "FIELD_NOT_TRAFFICABLE"` (`soilTrafficBlock: "saturated"`).
+- **Fix:** use one authority (`field.trafficable`, or a shared
+  `fieldTrafficableForWork(field)` that includes `tileReopensField`) in
+  `workWindowGateForOrder`, and remove the duplicate raw-soil check from both
+  `createPlantWorkOrder` gates. Apply the same rule to harvest.
 
-## F3 [Medium] No paired outlet-management counterfactual / profit evidence
+## Finding 5 — High: outlet management is an immediate NAV loss with no payoff
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` (lines 1613–1624) and `V6_PERSONA_LENSES` (line 1670+); nearest existing lens is `flood-waterlogging-farmer` with arms `['drained','waterlogged']` (lines 804–810).
-- **Why:** there is no `drainage_retained`/`drainage_free` (blocked vs open outlet) lens with a full-year NAV metric, so the profit edge for this narrow persona is not evidenced by the committed reference artifact. The value path exists statically (yield → lots → `computeNav`), but its magnitude is unpublished.
-- **Fix:** add a lens spec with blocked+controlled versus free arms on a saturated opening, emit a full-year NAV delta, and regenerate the reference artifact. Runtime probe was not re-executed this audit.
-- **Evidence:** source-verified (registry) + committed-artifact baseline.
+- **Where:** `src/farmbench/engine/scoring.ts#fieldTileValueCents` (823-848,
+  included in `structures` at 883-891).
+- **What:** installed tile is valued at
+  `installCost * acres * condition * (effectiveCoefficient / design)`, so
+  setting `controlled` cuts the tile's NAV by 35% (12 → 7.8) and `block` by 75%
+  (12 → 3). Because the retention physics are broken (findings 1–3) and the
+  wet-spell work/yield channel is unreachable (finding 9), the agent is strictly
+  worse off for using this lens.
+- **Evidence:** `probes/probe-profit.seed2.out` — `fieldTileNavCents` 3,800,000
+  (free) → 2,470,000 (controlled) → 950,000 (blocked); total NAV 22,137,700 →
+  20,807,700 → 19,287,700.
+- **Fix:** price the tile asset from `tileCondition`/blowout only (management
+  mode is not damage). If an outlet-control discount is desired, model it as an
+  explicit separate state adjustment and only after the retention mechanics
+  deliver a work-window or yield benefit.
 
-## F4 [Low] No retention readout or day-blocked counter; status omits blocked-only fields
+## Finding 6 — Medium: blocked outlet is a fixed 0.25 derate, not a state-derived throttle
 
-- **Where:** `src/farmbench/tools/registry/observability.ts#get_drainage_risk` (lines 2449–2514, publishes `outletSetDay` but no retention/days); `src/farmbench/tools/registry/water-operations.ts#manage_water_ops status` (lines 394–402, filters `outletControl !== undefined`).
-- **Why:** an agent can derive outlet age but cannot read the actual retained share, and a blocked-but-not-controlled field is missing from the `outlets` status array (it still appears in `get_field_status`/`get_drainage_risk`).
-- **Fix:** publish `retentionFactor`, `daysSinceOutletSet` and (after F1) `daysBlocked` from `controlledDrainageRetention`; widen the status filter to `outletControl !== undefined || outletBlocked === true`.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`
+  (`const outlet = field.outletBlocked === true ? 0.25 : 1`);
+  `src/farmbench/engine/water-operations.ts#controlledDrainageRetention`.
+- **What:** the prompt's "retention grows with days blocked" is not implemented.
+  `block` only sets `outletBlocked`; the coefficient is 25% of design regardless
+  of how long it has been blocked, tile condition, or weather. The retention
+  helper ignores `outletBlocked` entirely. This is the known remaining caveat
+  carried from the implementation notes.
+- **Fix:** add a persisted `outletBlockedSinceDay` and derive a bounded throttle
+  (e.g. `clamp(0.25 + 0.01 * daysBlocked, 0.25, 0.6)`) or route blocked fields
+  through a state-derived retention curve; document the new constant in
+  `lat.md/land-water.md#Drainage`.
 
-## F5 [Low] `setDrainageBlocked` is a no-op engine helper; the real write is duplicated in the registry
+## Finding 7 — Medium: `install_tile` lets the caller buy a 4.17× drainage design for the same price
 
-- **Where:** `src/farmbench/engine/water-operations.ts#setDrainageBlocked` (lines 766–790 returns `{ok: true, state, data: {outletBlocked: blocked}}` with the **unchanged** state); `src/farmbench/tools/registry/water-operations.ts` lines 307–333 (imports `setOutletBlocked` from tile-drainage and performs the actual field mutation).
-- **Why:** the public tool works, but any engine-level caller of `setDrainageBlocked` gets a success result with no state change — a dead/misleading seam and a duplicate authority.
-- **Fix:** make `setDrainageBlocked` the single writer by calling `setOutletBlocked` on the field and returning the new state; have the registry consume `result.state.fields` rather than re-deriving the field list, and keep the pure tile helper as the only mutation authority.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/tools/registry/field-work.ts` `install_tile`
+  (order 19, ~1422-1630), `src/farmbench/engine/tile-drainage.ts`
+  `TILE_DESIGN_BOUNDS` (1..50 mm/day) and `tileInstallationCostCents`.
+- **What:** the caller-supplied `drainageCoefficientMmPerDay` overrides the
+  default 12; cost uses `system.installCostCentsPerAcre` (fixed 95,000/ac), so a
+  coefficient of 50 costs the same as 12 while quadrupling capacity and
+  inflating `fieldTileValueCents`.
+- **Fix:** derive the coefficient from spacing/depth/soil or scale
+  `installCostCentsPerAcre` with the chosen coefficient (published table), and
+  reject caller overrides that exceed the design envelope priced to the rate.
 
-## F6 [Low] Trafficability delay is bypassable and GDD is not trafficability-gated despite the docs
+## Finding 8 — Medium: `manage_water_ops status` hides blocked outlets
 
-- **Where:** `src/farmbench/tools/registry-work-orders.ts` line 1061 (`isTrafficable(field.soil) || trafficOverride`) with caller flag at line 830; `src/farmbench/engine/agronomy.ts#cropGdd` (lines 1376–1392, no trafficability input); `lat.md/crops.md#Crop development` line 48 claims "GDD accrues only while the seedbed is trafficable".
-- **Why:** retained water does delay work orders by default, but a caller can book on a wet field with a boolean, and thermal time keeps accruing, so the work-window/yield cost promised by the docs is under-enforced.
-- **Fix:** gate `cropGdd` on `field.trafficable` (or correct the doc claim), and restrict `trafficOverride` to a priced diagnostic mode rather than a free bypass.
-- **Evidence:** source-verified.
+- **Where:** `src/farmbench/tools/registry/water-operations.ts` `status` action
+  (~326-356).
+- **What:** `outlets` filters `field.drainage?.outletControl !== undefined` and
+  emits only `{fieldId, mode, setDay}`. `outletBlocked` is not in the payload,
+  and a field blocked without setting an outlet mode is omitted entirely.
+- **Evidence:** `probes/probe-retention.seed1.out` `blockedOnly.waterOpsStatus:
+  []`; `probes/probe-orientation.seed1.out` `blockedFlagInWaterOpsStatus: null`.
+- **Fix:** include fields with `outletBlocked === true` or an outlet mode, and add
+  `outletBlocked` and `effectiveDrainageMmPerDay` to each row.
 
----
+## Finding 9 — Medium: the waterlogging yield channel is unreachable on shipped soils
 
-## Resolved since prior audit
+- **Where:** `src/farmbench/engine/soil.ts#updateSoilWithFlux` (water capped at
+  `fieldCapacityMm`), `src/farmbench/engine/yield.ts:138`
+  (`WATERLOGGING_ONSET_WFPS = 0.55`), `src/farmbench/engine/agronomy.ts:1632`
+  and `1849-1888`.
+- **What:** stored water is capped at field capacity; for every shipped texture
+  `fieldCapacity / saturationWater` is 0.50–0.51, below the 0.55 onset. The only
+  term that can cross 0.55 is the one-day `preDrainWaterFilledPoreSpace` which
+  adds that day's rain to the capped water. Seed 1's largest storm (11 mm)
+  cannot do it; seed 2's wet spell (`maxWfps 0.444` stored) does not put the
+  waterlogging term into the reported yield on the recorded ticks.
+- **Fix:** either allow the soil state to hold saturation above field capacity
+  transiently (with an explicit gravity-drainage cap) so `wfps` can reach the
+  onset, or define the waterlogging factor on `preDrainWaterFilledPoreSpace` with
+  a calibrated onset/rain threshold and verify it is reachable on the shipped
+  seed profiles.
 
-The prior report (`findings-and-fixes.md` historical lead) is treated as a lead only; each item below was re-verified against current source.
+## Finding 10 — Low: no observation alert for a blocked outlet or sustained retention
 
-- **Resolved — retention factor consumed by the field weather tick.** `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` lines 305–326 computes `controlledDrainageRetention(field.drainage, context.completedClock.day)` and passes `drainageRetentionFactor` into both `tileDrainageForSoilWater` and `updateSoilWithFlux`.
-- **Resolved — coefficient respects all management.** `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` lines 185–203 applies condition, blowout, blocked outlet, controlled-outlet factor and `assetServiceFactor`.
-- **Resolved — outlet tools mutate state.** `manage_water_ops` `block`/`unblock` writes `setOutletBlocked` (`src/farmbench/tools/registry/water-operations.ts` lines 321–333); `outlet` writes `outletControl`/`outletSetDay` via `setDrainageOutlet` (`water-operations.ts` lines 745–763). (Note F5: the helper `setDrainageBlocked` itself remains a no-op.)
-- **Resolved — prior F4 "reopen gain ignores the retained water".** `drainageTrafficabilityGain` now scales by `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts` lines 369–381) and `tileReopensField` caps reopen capacity by the live coefficient (lines 417–428).
-- **New/renamed symbols verified:** `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField` (lines 71–99, live in the tick at line 174) and `src/farmbench/engine/soil.ts#coverFractionForField` (lines 1383–1391, used by `runoffForField` and the field-weather settlement). Changed files from the remediation inventory (`agronomy-field-weather.ts`, `tile-drainage.ts`, `water-operations.ts`, `tools/registry/water-operations.ts`) were all source-verified.
+- **Where:** `src/farmbench/engine/observe-alerts.ts` — only
+  `drainage:blowout:<fieldId>` exists (~1475-1481).
+- **What:** an agent that blocks an outlet (or leaves it blocked) gets no alert
+  or enabling tool; nothing in the observation directs it to review the drainage
+  state.
+- **Fix:** add alerts for `outletBlocked` (enablingTool
+  `manage_water_ops action:unblock`) and for a controlled outlet withholding
+  water above a published threshold (enablingTool
+  `manage_water_ops action:outlet`).
 
-**Still open from the prior report:** prior F1 → current F1, prior F2 → current F2, prior F3 → current F3, prior F5 → current F4.
+## Finding 11 — Low: Night drainage pass omits the retention factor
 
-## Verified working (no finding)
+- **Where:** `src/farmbench/engine/automation.ts#advanceDrainageNight` (~359-371)
+  calling `drainageNightEffects` without `drainageRetentionFactor`; the derived
+  `trafficabilityGain` (`src/farmbench/engine/tile-drainage.ts:450,922`) reads
+  the frozen effective coefficient.
+- **What:** the persisted `trafficabilityGain` and the advisory `drainedMm`
+  never reflect the retention curve (or a blocked throttle). The value stays at
+  0.25 × effective/design using the age-0 factor.
+- **Fix:** pass `drainageRetentionFactor` into `drainageNightEffects` and call
+  the day-aware `effectiveDrainageCoefficientMmPerDay(drainage, clock.day)`.
 
-- `controlledDrainageRetention` is zero for a free outlet, grows with controlled-outlet age, and is bounded at 0.6 (`water-operations.ts` lines 794–807).
-- The quarter-day flux is the sole soil-water writer; `tileDrainageForSoilWater` supplies the depth and `DRAINAGE_NIGHT` reports it once (`agronomy-field-weather.ts` lines 309–349).
-- `get_field_status`, `get_drainage_risk` and `FieldObservation` expose outlet mode, blocked flag, design/effective coefficient, pond depth, soil water and trafficability (01-orientation.md).
-- `workWindowGate` returns canonical `TRAFFICABILITY` with an enabling tool, consumed by work-order and harvest tools (04-reopening.md).
-- `computeNav` folds harvested-lot value through the single NAV assembly (`scoring.ts` lines 1021–1038).
+## Verification summary
+
+| Severity | Count | Stage |
+|---|---|---|
+| High | 5 | 1–5 |
+| Medium | 4 | 2, 3, 5 |
+| Low | 2 | 1, 3/4 |
+
+All findings were derived from the current `src/` and checked against the
+stored probe outputs. No source, catalog, config, test or `lat.md` file was
+modified.
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree. Targeted tests live in
+`tests/unit/engine/controlled-drainage-remediation.test.ts` plus the existing
+drainage suites.
+
+| ID | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| 1 | High | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` | `controlled-drainage-remediation` "drainage never starts below field capacity", "a controlled outlet drains less than an open outlet above capacity" |
+| 2 | High | Implemented and verified | `src/farmbench/engine/water-operations.ts#controlledDrainageRetention`, `CONTROLLED_RETENTION_FLOOR`, `CONTROLLED_RETENTION_MAX`, `CONTROLLED_RETENTION_RELEASE_SPAN_FRACTION` | `controlled-drainage-remediation` "the published floor and cap bound the growing curve", "a wet period releases gradually instead of zeroing at field capacity" |
+| 3 | High | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay(field, currentDay)` + all readout callers (`infrastructure.ts`, `observability.ts`, `observe.ts`, `observe-views.ts`, `scoring.ts`, `grid-tick.ts`, `water-operations.ts`, `agronomy-field-weather.ts`) | `controlled-drainage-remediation` "the effective coefficient follows the age curve and blocked throttle" |
+| 4 | High | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#fieldTrafficableForWork`; `registry-work-orders.ts`, `registry-work-order-planting.ts`, `agronomy.ts` | `controlled-drainage-remediation` "a tiled saturated profile reopens and the work-order gate agrees"; existing `enh-slice-06` stale-flag guard still passes |
+| 5 | High | Implemented and verified | `src/farmbench/engine/scoring.ts#fieldTileValueCents` (condition/blowout only) | `controlled-drainage-remediation` "switching the outlet does not reprice the installed tile asset" |
+| 6 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#blockedOutletFactor`, `setOutletBlocked`, `outletBlockedSinceDay`; `water-operations.ts#setDrainageBlocked` | `controlled-drainage-remediation` "blocking and unblocking persist and clear the blocked day", "effective coefficient ... blocked throttle" |
+| 7 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#tileInstallRateCentsPerAcre`, `tileInstallationCostCents`; `scoring.ts#fieldTileValueCents` | `controlled-drainage-remediation` "install_tile prices a higher design coefficient at a higher rate"; existing WF-03 catalog-price test passes |
+| 8 | Medium | Implemented and verified | `src/farmbench/tools/registry/water-operations.ts` `status` outlets (blocked-only fields + `outletBlocked`, `blockedSinceDay`, `effectiveDrainageMmPerDay`) | `controlled-drainage-remediation` "status exposes a blocked-only outlet with the blocked flag and coefficient" |
+| 9 | Medium | Implemented and verified | `soil.ts#preDrainPlantAvailableWaterFraction`; `yield.ts#WATERLOGGING_PRE_DRAIN_ONSET_FRACTION`, `WATERLOGGING_PRE_DRAIN_FULL_FRACTION`; `agronomy.ts` waterlogging band | `controlled-drainage-remediation` "shipped-seed storm wetness reaches the waterlogging band and retention costs yield" |
+| 10 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`drainage:outlet_blocked`, `drainage:retention` alerts) | `controlled-drainage-remediation` "the observation raises a blocked-outlet alert with the unblock tool" |
+| 11 | Low | Implemented and verified | `src/farmbench/engine/automation.ts#advanceDrainageNight` passes `drainageRetentionFactor` + `currentDay`; `tile-drainage.ts#drainageNightEffects`, `drainageTrafficabilityGain`, `pondDepthMmForField` | existing WF-12 `drainageNightEffects` test passes; `controlled-drainage-remediation` day-aware gain test |
+
+### Finding 9 — reachable calibration (implemented)
+
+`updateSoilWithFlux` and the `assertSoilState` invariant cap stored water at
+`fieldCapacityMm`, so profile WFPS on shipped loam tops out at 0.50 and the
+`WATERLOGGING_ONSET_WFPS = 0.55` band could never fire (seed-2 wet spell
+measured max pre-drain WFPS 0.466). The yield channel now uses the pre-drain
+plant-available water fraction (`soil.ts#preDrainPlantAvailableWaterFraction`):
+stored water plus today's infiltrating rain and ponding, divided by the
+field-capacity span. Its published ground is the existing trafficability wet
+threshold, so the new constants are
+`WATERLOGGING_PRE_DRAIN_ONSET_FRACTION = 0.85` and
+`WATERLOGGING_PRE_DRAIN_FULL_FRACTION = 1.0`. Seed-2 day 83 (156.3 mm stored +
+29.9 mm rain on loam) gives 0.885, inside the band; an open tile's 0.05 relief
+fully clears the stress while a controlled outlet's 0.02 relief leaves ~10%
+quality loss, so retention now has a real yield cost. The soil invariant and
+the existing `WATERLOGGING_ONSET_WFPS` API/constants are unchanged.

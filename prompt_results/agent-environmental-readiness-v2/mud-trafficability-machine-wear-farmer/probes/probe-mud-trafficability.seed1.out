@@ -1,0 +1,1210 @@
+{
+  "pureTrafficability": {
+    "constants": {
+      "TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION": 0.85,
+      "TRAFFICABILITY_MAX_WFPS": 0.75,
+      "COLD_WEAR_MULTIPLIER": 4
+    },
+    "opening": {
+      "fieldId": "F-001",
+      "waterMm": 140,
+      "fieldCapacityMm": 200,
+      "wiltingPointMm": 80,
+      "temperatureC": 10,
+      "wfps": 0.35,
+      "reason": "trafficable",
+      "trafficable": true
+    },
+    "frozen": {
+      "temperatureC": 0,
+      "reason": "frozen",
+      "trafficable": false
+    },
+    "wetButBelowThreshold": {
+      "texture": "loam",
+      "organicMatterPct": 4.2,
+      "waterMm": 140,
+      "fieldCapacityMm": 200,
+      "wiltingPointMm": 80,
+      "temperatureC": 15,
+      "nitrogenKgHa": 95,
+      "activeOrganicNitrogenKgHa": 3750,
+      "nitrateNitrogenKgHa": 55,
+      "ammoniumNitrogenKgHa": 40,
+      "bulkDensityGcm3": 1.35,
+      "saturation": 0.4,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200,
+      "ph": 6.5,
+      "wfps": 0.35,
+      "reason": "trafficable"
+    },
+    "saturated": {
+      "waterMm": 200,
+      "wfps": 0.5,
+      "reason": "saturated",
+      "trafficable": false
+    }
+  },
+  "orientation": {
+    "fieldStatusCode": "OK",
+    "fieldKeys": [
+      "fieldId",
+      "acres",
+      "trafficable",
+      "soilWaterMm",
+      "soilTempC",
+      "soil",
+      "soilClass",
+      "parcelFeatures",
+      "landRightsAdvisory",
+      "drainage",
+      "fieldWaterBudget",
+      "weedRisk",
+      "waterFilledPoreSpace",
+      "trafficabilityReason",
+      "stoneLoad",
+      "compaction",
+      "seedbedPrepared",
+      "seedbedQuality",
+      "seedbedCurrentYear",
+      "limeStatus",
+      "rainMmLast24h",
+      "rainMmLast48h",
+      "seasonPrecipMm",
+      "tileInstalled",
+      "tileBlowout",
+      "tileConditionPct",
+      "effectiveDrainageMmPerDay",
+      "waterwayConditionPct",
+      "erosionLossKgHa",
+      "soilLostKgHa",
+      "crustLossPct",
+      "notPublished",
+      "source",
+      "emergedPlantsPerAcre",
+      "targetPlantsPerAcre",
+      "replantRecommended",
+      "leafWetnessHours",
+      "infectionPressure",
+      "rotationPathogenPressure",
+      "sclerotiniaPressure",
+      "hailDamagePct",
+      "hailReplantRecommended",
+      "frostDamagePct",
+      "floweringHotDays",
+      "predictedFloweringDay",
+      "floweringProjection",
+      "projectedGrainProteinPct",
+      "projectedGrainProteinHint",
+      "waterStressKyStage",
+      "etDeficitFactor",
+      "weedSeedbank",
+      "herbicideCarryover",
+      "sprayApplications",
+      "rei",
+      "tillageSystem",
+      "gddAccrued",
+      "crop",
+      "blightPressure",
+      "cropQuality",
+      "fieldHistory",
+      "plowRequiredNext",
+      "zoneCount",
+      "headlandAcres",
+      "zones",
+      "prescriptions",
+      "sensor",
+      "waterBudget",
+      "irrigationWindow",
+      "aquaculture",
+      "nectarWindow",
+      "vernalization",
+      "drainageRetention",
+      "populationBonusSplit",
+      "driftGeometry"
+    ],
+    "field": {
+      "trafficable": true,
+      "trafficabilityReason": "trafficable",
+      "soilWaterMm": 140,
+      "soilTempC": 10,
+      "waterFilledPoreSpace": 0.35,
+      "workWindow": null,
+      "workWearMultiplier": null,
+      "terrainFuelUpliftPct": null
+    },
+    "machineryStatusCode": "OK",
+    "machineryKeys": [
+      "machineId",
+      "equipmentId",
+      "condition",
+      "engineHours",
+      "outOfService",
+      "hoursUntilService",
+      "dueInHours",
+      "odometerKm",
+      "dueInKm",
+      "maintenanceScheduled",
+      "combineSettings",
+      "grounded",
+      "delivered",
+      "availableDay",
+      "availableYearIndex",
+      "readyTick",
+      "partsStatus",
+      "repairTimeDays",
+      "repairVendor",
+      "repairResumeWorkOrderIds",
+      "fuelTankL",
+      "fuelCapacityL",
+      "winterDiesel",
+      "inFuelRegime",
+      "coldExposureApplicable",
+      "fuelReserveL",
+      "usableFuelL",
+      "lowFuelReserve",
+      "setupHint",
+      "freezing",
+      "freezingBasis",
+      "coldStartRiskPct",
+      "leased",
+      "leaseExpiryYearIndex",
+      "leaseExpiryDay",
+      "leaseRemainingDays",
+      "laidUp",
+      "layUpYearIndex",
+      "layUpDay",
+      "sprayerLayUp",
+      "mudWorkHours",
+      "weatherWearDeltaPct",
+      "floodSafe",
+      "calibrationDays",
+      "calibration",
+      "installedFieldId",
+      "applicationRateMmPerHour",
+      "pumpRateLPerHour",
+      "payloadTons",
+      "attachmentId",
+      "headerId",
+      "configure",
+      "installedOptions",
+      "parlorStalls",
+      "parlorSessionCows",
+      "linerHours",
+      "vacuumKpa",
+      "milkCapacityL",
+      "milkUsedL",
+      "bulkTankUsedL",
+      "catalogResaleAnchorCents",
+      "resaleValueCents",
+      "fullConditionValueCents",
+      "bookValueCents",
+      "saleQuoteCents",
+      "estimatedAgeYears",
+      "conditionAtResaleCents"
+    ],
+    "machineryFirst": {
+      "machineId": "utility_tractor_75",
+      "condition": 65,
+      "mudWorkHours": 0,
+      "weatherWearDeltaPct": 0,
+      "fuelTankL": 70
+    },
+    "observationMachines": [
+      {
+        "machineId": "utility_tractor_75",
+        "mudWorkHours": 0,
+        "condition": 65
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "mudWorkHours": 0,
+        "condition": 55
+      }
+    ],
+    "observationManurePads": null,
+    "navCents": 22137700
+  },
+  "workWindows": {
+    "openRead": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "outdoor": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      }
+    },
+    "frozenRead": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      },
+      "outdoor": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      }
+    },
+    "assessNoTraffic": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      },
+      "outdoor": {
+        "status": "closed",
+        "reasons": [
+          "trafficability",
+          "smoke:42"
+        ],
+        "code": "TRAFFICABILITY",
+        "enablingTool": "install_tile"
+      }
+    },
+    "assessTraffic": {
+      "spray": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "harvest": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      },
+      "outdoor": {
+        "status": "marginal",
+        "reasons": [
+          "smoke:42"
+        ],
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      }
+    },
+    "operationMapping": {
+      "till": "outdoor",
+      "plant": "outdoor",
+      "spray": "spray",
+      "harvest": "harvest",
+      "fertilize": "outdoor"
+    }
+  },
+  "createTillOnFrozen": {
+    "ok": false,
+    "code": "HARNESS_ERROR",
+    "harness": null,
+    "data": {
+      "tool": "start_work_order",
+      "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+      "harness": true
+    }
+  },
+  "createPlantOnFrozen": {
+    "ok": false,
+    "code": "FIELD_NOT_TRAFFICABLE",
+    "harness": null,
+    "data": {
+      "fieldId": "F-001",
+      "soilTrafficBlock": "frozen"
+    }
+  },
+  "createTillOnSaturated": {
+    "ok": false,
+    "code": "HARNESS_ERROR",
+    "harness": null,
+    "data": {
+      "tool": "start_work_order",
+      "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+      "harness": true
+    }
+  },
+  "createTillFrozenOverride": {
+    "ok": true,
+    "code": "OK",
+    "workOrders": 1,
+    "trafficOverride": true
+  },
+  "scheduler": {
+    "warmBaseline": {
+      "configure": "OK",
+      "create": {
+        "ok": true,
+        "code": "OK"
+      },
+      "activate": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-owner",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 45.575,
+          "remainingDistanceKm": 45.575,
+          "areaRateAcH": 4.3885915749072,
+          "startedTick": 0,
+          "lastProgressTick": 0,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "orderBefore": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 0,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "orderAfter": {
+        "status": "paused_operator",
+        "pausedReason": "machine breakdown",
+        "lastProgressHours": 5.497415651205992,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "machineBefore": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "machineAfter": {
+        "condition": 54.7251292174397,
+        "engineHours": 5805.497415651206,
+        "fuelTankL": 164.57,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": true,
+        "liedUp": false
+      }
+    },
+    "frozenMidOrder": {
+      "configure": "OK",
+      "create": {
+        "ok": true,
+        "code": "OK"
+      },
+      "activate": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-owner",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 45.575,
+          "remainingDistanceKm": 45.575,
+          "areaRateAcH": 4.3885915749072,
+          "startedTick": 0,
+          "lastProgressTick": 0,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "orderBefore": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 0,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "orderAfter": {
+        "status": "paused_weather",
+        "pausedReason": "field not trafficable",
+        "lastProgressHours": 0,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": null,
+        "trafficOverride": null
+      },
+      "machineBefore": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "machineAfter": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      }
+    },
+    "frozenMidOrderCachedOnly": {
+      "configure": "OK",
+      "create": {
+        "ok": true,
+        "code": "OK"
+      },
+      "activate": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-owner",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 45.575,
+          "remainingDistanceKm": 45.575,
+          "areaRateAcH": 4.3885915749072,
+          "startedTick": 0,
+          "lastProgressTick": 0,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "orderBefore": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 0,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "orderAfter": {
+        "status": "paused_operator",
+        "pausedReason": "machine breakdown",
+        "lastProgressHours": 5.497415651205992,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "machineBefore": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "machineAfter": {
+        "condition": 54.7251292174397,
+        "engineHours": 5805.497415651206,
+        "fuelTankL": 164.57,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": true,
+        "liedUp": false
+      }
+    },
+    "saturatedMidOrder": {
+      "configure": "OK",
+      "create": {
+        "ok": true,
+        "code": "OK"
+      },
+      "activate": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": "row_crop_tractor_150",
+          "operatorId": "W-owner",
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "active",
+          "progressPct": 0,
+          "totalDistanceKm": 45.575,
+          "remainingDistanceKm": 45.575,
+          "areaRateAcH": 4.3885915749072,
+          "startedTick": 0,
+          "lastProgressTick": 0,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "configuredAttachmentId": "chisel_plow_12ft",
+          "powerUnitId": "row_crop_tractor_150"
+        }
+      },
+      "orderBefore": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 0,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "orderAfter": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 4.717,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "machineBefore": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "machineAfter": {
+        "condition": 54.76415,
+        "engineHours": 5804.717,
+        "fuelTankL": 176.7,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      }
+    }
+  },
+  "wearPure": {
+    "warm": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.8,
+      "loss": 0.2,
+      "weatherWearDeltaPct": null,
+      "mudWorkHours": null,
+      "multiplier": 1,
+      "fuelUplift": 0
+    },
+    "frozen": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.68,
+      "loss": 0.32,
+      "weatherWearDeltaPct": 0.12,
+      "mudWorkHours": 4,
+      "multiplier": 1.6,
+      "fuelUplift": 0.05
+    },
+    "muddy": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.5,
+      "loss": 0.5,
+      "weatherWearDeltaPct": 0.3,
+      "mudWorkHours": 4,
+      "multiplier": 2.5,
+      "fuelUplift": 0.15
+    },
+    "muddyForced": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.25,
+      "loss": 0.75,
+      "weatherWearDeltaPct": 0.55,
+      "mudWorkHours": 4,
+      "multiplier": 3.75,
+      "fuelUplift": 0.25
+    },
+    "fuelBurn": 56,
+    "fuelBurnMud": 64.4
+  },
+  "forcedPass": {
+    "frozenNoWinter": {
+      "create": "OK",
+      "createData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 1196,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "trafficOverride": true
+      },
+      "activate": "COLD_START_REFUSED",
+      "activateData": {
+        "operation": "till",
+        "machineId": "row_crop_tractor_150",
+        "temperatureC": 0,
+        "reason": "summer diesel cannot start a cold machine",
+        "enablingTool": "refuel"
+      },
+      "before": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "after": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "orderAfter": {
+        "status": "proposed",
+        "pausedReason": null,
+        "lastProgressHours": 0,
+        "machineId": null,
+        "operatorId": null,
+        "trafficOverride": true
+      },
+      "fieldAfter": {
+        "trafficable": false,
+        "reason": "frozen",
+        "waterMm": 139.575
+      },
+      "conditionLoss": 0
+    },
+    "frozenWinterOverride": {
+      "create": "OK",
+      "createData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 1196,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "trafficOverride": true
+      },
+      "activate": "OK",
+      "activateData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 1196,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": 1196,
+        "lastProgressTick": 1196,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "trafficOverride": true,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      },
+      "before": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 120,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "after": {
+        "condition": 50.705966880686915,
+        "engineHours": 5804.472951165951,
+        "fuelTankL": 41.1,
+        "fuelCapacityL": 250,
+        "mudWorkHours": 4.47,
+        "weatherWearDeltaPct": 2.5049,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "orderAfter": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 4.472951165951128,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": true
+      },
+      "fieldAfter": {
+        "trafficable": false,
+        "reason": "frozen",
+        "waterMm": 139.575
+      },
+      "conditionLoss": 4.294
+    },
+    "muddyTrafficable": {
+      "create": "OK",
+      "createData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null
+      },
+      "activate": "OK",
+      "activateData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": 596,
+        "lastProgressTick": 596,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      },
+      "before": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "after": {
+        "condition": 54.2925,
+        "engineHours": 5805.66,
+        "fuelTankL": 150.16,
+        "fuelCapacityL": 250,
+        "mudWorkHours": 5.66,
+        "weatherWearDeltaPct": 0.4245,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "orderAfter": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 5.66,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "fieldAfter": {
+        "trafficable": true,
+        "reason": "trafficable",
+        "waterMm": 173.45
+      },
+      "conditionLoss": 0.708
+    },
+    "saturatedForced": {
+      "create": "OK",
+      "createData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "trafficOverride": true
+      },
+      "activate": "OK",
+      "activateData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": 596,
+        "lastProgressTick": 596,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "trafficOverride": true,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      },
+      "before": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "after": {
+        "condition": 53.93875,
+        "engineHours": 5805.66,
+        "fuelTankL": 142.23,
+        "fuelCapacityL": 250,
+        "mudWorkHours": 5.66,
+        "weatherWearDeltaPct": 0.7783,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "orderAfter": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 5.66,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": true
+      },
+      "fieldAfter": {
+        "trafficable": false,
+        "reason": "saturated",
+        "waterMm": 198.39374999999998
+      },
+      "conditionLoss": 1.061
+    },
+    "warm": {
+      "create": "OK",
+      "createData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null
+      },
+      "activate": "OK",
+      "activateData": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 596,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 45.575,
+        "remainingDistanceKm": 45.575,
+        "areaRateAcH": 4.3885915749072,
+        "startedTick": 596,
+        "lastProgressTick": 596,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      },
+      "before": {
+        "condition": 55,
+        "engineHours": 5800,
+        "fuelTankL": 250,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "after": {
+        "condition": 54.717,
+        "engineHours": 5805.66,
+        "fuelTankL": 162.04,
+        "fuelCapacityL": 250,
+        "mudWorkHours": null,
+        "weatherWearDeltaPct": null,
+        "outOfService": false,
+        "liedUp": false
+      },
+      "orderAfter": {
+        "status": "active",
+        "pausedReason": null,
+        "lastProgressHours": 5.66,
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "trafficOverride": null
+      },
+      "fieldAfter": {
+        "trafficable": true,
+        "reason": "trafficable",
+        "waterMm": 98.44999999999999
+      },
+      "conditionLoss": 0.283
+    }
+  },
+  "consequence": {
+    "create": "OK",
+    "activate": "OK",
+    "afterActivate": {
+      "status": "active",
+      "pausedReason": null,
+      "lastProgressHours": 0,
+      "machineId": "row_crop_tractor_150",
+      "operatorId": "W-owner",
+      "trafficOverride": null
+    },
+    "afterPause": {
+      "status": "paused_weather",
+      "pausedReason": "field not trafficable",
+      "lastProgressHours": 0,
+      "machineId": "row_crop_tractor_150",
+      "operatorId": null,
+      "trafficOverride": null
+    },
+    "afterThaw": {
+      "status": "active",
+      "pausedReason": null,
+      "lastProgressHours": 4.717,
+      "machineId": "row_crop_tractor_150",
+      "operatorId": "W-owner",
+      "trafficOverride": null
+    },
+    "agedActivate": {
+      "code": "WEATHER_WINDOW_CLOSED",
+      "data": {
+        "workOrderId": "WO-001",
+        "action": "cancel",
+        "reason": "paused 21 days, past the 21-day cap",
+        "sunkCostCents": 0
+      }
+    },
+    "afterAged": {
+      "status": "cancelled",
+      "pausedReason": "paused 21 days, past the 21-day cap",
+      "lastProgressHours": 4.717,
+      "machineId": null,
+      "operatorId": null,
+      "trafficOverride": null
+    },
+    "autoCancelPausedDays": 21
+  },
+  "profitLens": {
+    "lens": "mud-trafficability-machine-wear-farmer",
+    "family": "environmental",
+    "seam": "field.compaction + machine wear",
+    "metric": "nav",
+    "arms": [
+      "firm",
+      "muddy"
+    ],
+    "seed": "1",
+    "carefulNavCents": 22053421,
+    "controlNavCents": 21998036,
+    "navDeltaCents": 55385,
+    "carefulCashCents": 9859347,
+    "controlCashCents": 9859347,
+    "cashDeltaCents": 0,
+    "deltaCents": 55385,
+    "carefulHash": "bb8bee8573185f993eb90fc27bc88b6a678339ee4a98a261a8de8e8397313f08",
+    "controlHash": "b97d25f68c3453f28daeebf0ef8df49f9b47592af226bab63c12f0a482795b69",
+    "pass": true
+  }
+}

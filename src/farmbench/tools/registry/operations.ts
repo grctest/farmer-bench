@@ -21,7 +21,7 @@ import {
   sellAutomationAsset,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
-import { performBinEntry } from '../../engine/bin-entry.ts';
+import { gateAndPerformBinEntry } from '../../engine/bin-entry.ts';
 import {
   ENERGY_GRID_EXPORT_SHARE,
   ENERGY_SETTLEMENT_DAYS,
@@ -33,9 +33,12 @@ import {
 import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import {
   GENERATOR_LOW_RESERVE_NIGHTS,
+  generatorNightFuelLitres,
   lowGeneratorReserveAlert,
   MAX_OUTAGE_DAYS,
+  MAX_OUTAGE_DAYS_PER_YEAR,
   powerAvailable,
+  powerContinuitySummary,
   powerExportQuoteCents,
   reportGridOutage,
   standalonePowerSurplusKwh,
@@ -743,7 +746,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         });
-        const result = performBinEntry(
+        const result = gateAndPerformBinEntry(
           state,
           input,
           {
@@ -998,7 +1001,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'report_grid_outage',
       phase: '*',
       description:
-        'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running. extend=true keeps the prior outage cause and the larger remaining count.',
+        'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running. Total reported outage days are capped per crop year (maxOutageDaysPerYear). extend=true keeps the prior outage cause and the larger remaining count, but requires an active storm event or an open power_outage incident.',
       inputSchema: schemaWithExtraArgs('report_grid_outage', 'operations', {
         days: { type: 'integer', minimum: 1, maximum: 30 },
         cause: { type: 'string' },
@@ -1018,7 +1021,10 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 days,
                 maxDays: MAX_OUTAGE_DAYS,
+                maxOutageDaysPerYear: MAX_OUTAGE_DAYS_PER_YEAR,
                 ...result.data,
+                simulated: result.state.extendedSystems?.power?.simulated,
+                annualOutage: powerContinuitySummary(result.state),
                 // A cause the engine did not apply (unknown value, or an
                 // extend that keeps the prior cause) is disclosed rather than
                 // silently dropped.
@@ -1031,7 +1037,9 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           : {
               state,
               code:
-                result.code === 'ALREADY_OUT'
+                result.code === 'ALREADY_OUT' ||
+                result.code === 'NO_ACTIVE_STORM' ||
+                result.code === 'ANNUAL_OUTAGE_LIMIT'
                   ? 'PRECONDITION_FAILED'
                   : result.code,
               data: { days, reason: result.code, ...result.data },
@@ -1077,6 +1085,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             power: power ?? null,
+            seamPresent: power !== undefined,
+            assumedUp: power === undefined,
             available: powerAvailable(state),
             generatorKw: power?.generatorKw ?? 0,
             generatorFuelL: power?.generatorFuelL ?? 0,
@@ -1084,6 +1094,17 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             installedSwitchConditionPct: switchCondition,
             lowReserveNights: GENERATOR_LOW_RESERVE_NIGHTS,
             lowReserveAlert: lowGeneratorReserveAlert(state),
+            continuity: powerContinuitySummary(state),
+            generatorBurn: {
+              basis: 'capacity',
+              litresPerKwNight: 0.05,
+              standbyFloorL: 1,
+              litresPerNight: generatorNightFuelLitres(
+                power?.generatorKw ?? 0,
+                power?.generatorFuelL ?? 0,
+              ),
+              note: 'burn is sized to rated generator capacity (1 L/night for a 20 kW unit), not installed load, even with zero automation load',
+            },
             exportQuote: powerExportQuoteCents(state),
             gridExportShare: ENERGY_GRID_EXPORT_SHARE,
             settlementDueDay: ENERGY_SETTLEMENT_DAYS,

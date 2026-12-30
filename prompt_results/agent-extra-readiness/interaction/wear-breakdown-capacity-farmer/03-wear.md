@@ -1,68 +1,87 @@
-# Stage 3 — Wear
+# 03 — Wear
 
-**Question.** After real work through `end_phase`, does `applyMachineWear` decay
-condition and does capacity respond before grounding?
+## Scope
 
-**Docs consulted.** `lat.md/machinery-labor.md#Machinery wear`
-("applyMachineWear updates condition"; "MACHINE_SERVICE_INTERVAL_HOURS sets service
-cadence"; "machineWorkRateFactor returns 0 below GROUNDED_CONDITION"),
-`lat.md/simulation.md#Tick ordering` (`runTick` runs systems in canonical order;
-`facade.ts#endPhase` drives it), `lat.md/scheduler.md#Capacity`,
-`lat.md/scheduler.md#Scheduling loop`.
+After real work through `end_phase`, does `applyMachineWear` decay condition and
+does capacity respond before grounding?
 
-## What works (source-verified)
+## Contract (docs)
 
-- `src/farmbench/engine/machinery.ts#applyMachineWear` (lines 265–295) computes
-  `wearPoints = min(5, hours * wearFactor * 0.1 * weatherMultiplier * (1 +
-  loaderOverloadWearUplift))`, subtracts it from condition, increments `engineHours`,
-  and recomputes resale through `withRecomputedResale` (lines 561–573), so condition
-  decay immediately lowers the machine's `resaleValueCents` (the NAV basis).
-- **Live callers (not a published-only helper):**
-  - `src/farmbench/engine/machinery-system.ts#createMachinerySystem#run` calls it on
-    the breakdown branch (line 497) and on the normal wear branch (line 518) for
-    every machine with a worked order in the tick. Caller chain:
-    `engine/systems.ts#createStandardSystems` (registers system `machinery`) →
-    `engine/tick.ts#runTick` → `facade.ts#endPhase` →
-    `machinery-system.ts#createMachinerySystem#run`. This is the real 365-day season
-    path, so decay happens off ordinary work.
-  - `src/farmbench/tools/registry/livestock.ts` (line 1837) applies wear to the
-    parlor on milking; `src/farmbench/tools/registry/inputs.ts` (line 998) applies
-    wear on a selected implement. Both are additional live consumers.
-- Condition has two observable consequences before failure:
-  1. **Pace (graded).** `machinery.ts#machineWorkRateFactor` (lines 375–382) returns
-     1.0 at ≥70, 0.8–0.9 at 40–69, and 0 below `GROUNDED_CONDITION` (40). It is live
-     in `scheduler/index.ts#runScheduler` (line 1111), `crop-operations.ts` (line
-     437), `dairy-operations.ts` (line 611) and `livestock-tick-helpers.ts` (line
-     562), so a worn-but-serviceable machine completes less work per tick.
-  2. **Slots (binary).** `capacity.ts#capacityResourcesForState` keeps the machine
-     in `serviceable` while `condition > 0` and not out-of-service/laid-up/undelivered,
-     then subtracts `groundedMachineCountForState` (condition < 40). Therefore the
-     slot count does **not** decline gradually with condition — it drops when the
-     machine crosses 40, or when a breakdown stamps `outOfService`. This matches the
-     doc's "machines from the delivered, serviceable fleet" rather than a continuous
-     condition→slot mapping.
-- `observe-views.ts#projectAssetWatch` marks a machine `degraded` when
-  `machineWorkRateFactor(condition) < 1` and `blocked` when grounded/out-of-service,
-  so observation does disclose the pre-grounding slowdown.
+- `lat.md/machinery-labor.md#Machinery wear`: `applyMachineWear` updates
+  condition; `breakdownHazard` / `rollBreakdown` model failures;
+  `machineWorkRateFactor` returns 0 below `GROUNDED_CONDITION` (40).
+- `lat.md/scheduler.md#Capacity`: capacity is derived from the serviceable fleet,
+  so condition loss that reaches grounding removes a slot.
 
-## What is broken or missing for the agent
+## Source trace
 
-- **F6 (Low) — no graded signal in the capacity readout.** An agent watching only
-  `get_action_capacity` sees `machines` flat from condition 100 down to 41; the pace
-  penalty is computed in dispatch but not published on the capacity surface. The
-  data exists in `machineWorkRateFactor` and `projectAssetWatch`, so this is a
-  disclosure gap, not a physics gap.
-- Wear's only direct finance effect is the NAV/resale write; it posts no cash entry
-  by itself (by design — cost is recognized at service/repair). Combined with F1,
-  a machine can decay toward a free breakdown with no cash consequence until the
-  agent intervenes.
+- `src/farmbench/engine/machinery.ts#applyMachineWear` (L252): wear points =
+  `min(5, hours * wearFactor * 0.1) * weatherMultiplier * (1 + overloadUplift)`;
+  writes `condition`, `engineHours`, and `withRecomputedResale`.
+- Live caller: `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
+  (L549, L570) — called on a machine whose bound order progressed on
+  `clock.ticks`, with `wearFactor` from cold/fuel/fouling multipliers.
+  Also `src/farmbench/tools/registry/inputs.ts` (L998, wagon wear) and
+  `src/farmbench/tools/livestock/registry-livestock.ts` (L1855, parlor wear).
+- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` — slot
+  count excludes `machineGrounded` (condition < 40) via
+  `groundedMachineCountForState` (L154).
+- `src/farmbench/engine/machinery.ts#machineWorkRateFactor` slows progress in the
+  40–69 band and returns 0 below 40 (live callers:
+  `scheduler/index.ts`, `crop-operations.ts`, `machine-capability.ts`).
 
-## How to fix
+## Runtime evidence (seed 1)
 
-- Publish the pre-grounding pace in `get_action_capacity` (e.g.
-  `machineWorkRateFloor` from `machineWorkRateFactor`) and/or add a `degraded`
-  machine list sourced from `observe-views.ts#projectAssetWatch`.
-- No change to `applyMachineWear` itself is needed; its live caller chain is intact.
+`probes/probe-02-wear-breakdown.seed1.ts`:
 
-**Verdict for this stage:** WORKING with a disclosure gap. Wear is live and feeds
-both NAV and dispatch pace; the slot drops at grounding, not before → F6.
+- Activated a `till` order on `F-001` (40 ac) with
+  `row_crop_tractor_150` + `field_cultivator_15ft`, `W-owner`.
+- One `end_phase` (`morning → afternoon`, tick 0) produced:
+  - `engineHours` 5800 → **5804.997** (≈5 field hours)
+  - `condition` 55 → **54.7501** (0.25 points; matches
+    `hours 5 * wearFactor 0.5 * 0.1` for a warm day)
+  - a real ledger debit of **500c** to `repairs` memo `WO-001 costs`
+    (`scheduler/index.ts` ~L2160-2226: `wearCents = wearHoursValue * 100`)
+  - the order reached **65.5%** progress and then paused on a real **machine
+    breakdown** (same tick — see 04)
+- Capacity before/after the tick: 10 → 9 machines (the broken unit is excluded
+  by `outOfService`, not by condition yet).
+
+Condition-driven slot removal was confirmed by the grounding branch:
+
+`probes/probe-02-wear-breakdown.seed1.ts` step 3 sets
+`utility_tractor_75.condition = 30` (state injection) and reads:
+
+- `get_action_capacity` → `machines: 8` (from 9, the injected machine disappears)
+- `get_machinery_status` → `grounded: true`
+- `get_observation.infrastructure.machines` →
+  `{condition:30, grounded:true, available:false, enablingTool:'repair_machine'}`
+- `activate_work_order` on that unit → `MACHINE_OUT_OF_SERVICE`
+  `reason:'grounded_until_serviced'`.
+
+## What works
+
+- Wear is live and proportional (`hours`, weather, overload/fouling multipliers
+  all flow through `applyMachineWear`).
+- Wear posts a real `repairs` debit per work tick.
+- A grounded machine is removed from machine slots and refused by activation —
+  capacity follows condition before and at the 40-point grounding line.
+
+## Gaps
+
+- Wear is only applied to machines bound to an order that **progressed this
+  tick** (`operatingOrder.lastProgressTick === clock.ticks`); idle machines never
+  wear. This matches the docs, but an agent that leaves a machine idle never sees
+  condition move (no finding — expected).
+- Condition loss between 100 and 40 does not reduce the slot count; it only
+  slows work via `machineWorkRateFactor` (0.8–1.0). The prompt's "does capacity
+  respond before grounding" is therefore: **slot count no, work-rate yes**
+  (`crop-operations.ts` `areaRateAcH`, `scheduler/index.ts`). This is a design
+  characteristic rather than a break, but the `get_action_capacity` readout does
+  not expose the rate penalty, so an agent cannot see the slowing effect there.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: wear decays condition and feeds capacity; pre-grounding effect is
+  work-rate only

@@ -1,0 +1,169 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "crop": "corn",
+  "bands": {
+    "good": {
+      "adviceCode": "OK",
+      "appliedWeighting": 1,
+      "standing": "good",
+      "observation": {
+        "sourceId": "crop_consultant",
+        "kind": "agronomist",
+        "value": 556.7,
+        "errorBand": 144.75,
+        "accuracy": 0.86,
+        "bias": 0.12,
+        "conflictOfInterest": true
+      },
+      "costCents": 15000,
+      "standingEffect": "none",
+      "cashAfterCents": 9985000,
+      "observationHash": "cff8d1657d708ceb",
+      "fieldStatusHash": "24159885ad7df354",
+      "plantCode": "QUEUED",
+      "plantData": {
+        "id": "WO-001",
+        "operation": "plant",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "zones": [
+          {
+            "id": "Z-01",
+            "acres": 20
+          },
+          {
+            "id": "Z-02",
+            "acres": 20
+          }
+        ],
+        "coverage": {
+          "cellM": 10,
+          "doneRuns": [],
+          "doneAcres": 0
+        },
+        "zoneProgress": {
+          "Z-01": 0,
+          "Z-02": 0
+        },
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 476,
+        "status": "queued",
+        "progressPct": 0,
+        "totalDistanceKm": 28.146,
+        "remainingDistanceKm": 28.146,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": "phase_capacity",
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "plant_crop",
+          "cropId": "corn",
+          "seedUnits": 1340000,
+          "seedUnit": "seeds/ac",
+          "populationFactor": 1,
+          "seedQuality": 0.5,
+          "seedSettlementRequired": true,
+          "seedInventoryRequired": true,
+          "seedExpenseCents": 404800,
+          "seedFrostGated": false
+        },
+        "queuedReason": "phase_capacity",
+        "workOrderId": "WO-001",
+        "workOrderStatus": "queued",
+        "enablingTool": "activate_work_order"
+      },
+      "plantHash": "bf6810b5a2b0f077",
+      "plantOrderCount": 1
+    },
+    "poor": {
+      "adviceCode": "OK",
+      "appliedWeighting": 1.5,
+      "standing": "poor",
+      "observation": {
+        "sourceId": "crop_consultant",
+        "kind": "agronomist",
+        "value": 556.7,
+        "errorBand": 144.75,
+        "accuracy": 0.86,
+        "bias": 0.12,
+        "conflictOfInterest": true
+      },
+      "costCents": 15000,
+      "standingEffect": "none",
+      "cashAfterCents": 9985000,
+      "observationHash": "dbc82a9fa24ebd00",
+      "fieldStatusHash": "24159885ad7df354",
+      "plantCode": "QUEUED",
+      "plantData": {
+        "id": "WO-001",
+        "operation": "plant",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "zones": [
+          {
+            "id": "Z-01",
+            "acres": 20
+          },
+          {
+            "id": "Z-02",
+            "acres": 20
+          }
+        ],
+        "coverage": {
+          "cellM": 10,
+          "doneRuns": [],
+          "doneAcres": 0
+        },
+        "zoneProgress": {
+          "Z-01": 0,
+          "Z-02": 0
+        },
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 476,
+        "status": "queued",
+        "progressPct": 0,
+        "totalDistanceKm": 28.146,
+        "remainingDistanceKm": 28.146,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": "phase_capacity",
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "plant_crop",
+          "cropId": "corn",
+          "seedUnits": 1340000,
+          "seedUnit": "seeds/ac",
+          "populationFactor": 1,
+          "seedQuality": 0.5,
+          "seedSettlementRequired": true,
+          "seedInventoryRequired": true,
+          "seedExpenseCents": 404800,
+          "seedFrostGated": false
+        },
+        "queuedReason": "phase_capacity",
+        "workOrderId": "WO-001",
+        "workOrderStatus": "queued",
+        "enablingTool": "activate_work_order"
+      },
+      "plantHash": "bf6810b5a2b0f077",
+      "plantOrderCount": 1
+    }
+  }
+}

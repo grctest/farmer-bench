@@ -1,34 +1,57 @@
-# Stage 3: Batch processing and lot minting
+# Stage 3 — Batch processing and lot minting
 
-Verdict: **Partial** · Evidence class: **source-verified**
+## Question
+
+Does `processValueAddedBatch` draw a real raw lot, apply the 0.11 yield, mint a
+`processed_*` lot with `VAL-LOT-…`/`VAL-BATCH-…` ids and kg quantities, and keep
+quantity and price out of caller control?
 
 ## Evidence matrix
 
-| Gate | Evidence | Symbol / line |
-|---|---|---|
-| Exposed | `process_value_added_batch`, action same, domain `field_work`, phase `M/A/E`; keys `lineId`/`line_id`, `lotId`/`lot_id`, `packaged`; caller grade/price echoed as ignored | `tools/registry/value-added-processing.ts:108-176`, `:159-164` |
-| Reachable | Needs an installed line, a positive-valued raw `milk` kg lot, remaining daily capacity, cash for costs | `engine:887-1038` |
-| Executed | Consumes the real lot via `consumeInventoryQuantity`; mints `VAL-LOT-…` and `VAL-BATCH-…` ids | `engine:1050-1062`; `storage-logistics.ts:873-917` |
-| Effective | `outputKg = floor(consumedKg × 0.11 × 1000)/1000`; caller cannot set quantity or price | `engine:1011`, `:892` signature |
-| Observable | Result reports batch id, cost, processed/output kg, remaining source qty/kg and capacity | `engine:1165-1188` |
-| Settled | Transformation cost posted `inventory` debit / `cash` credit and capitalised into finished lot value | `engine:1086-1105`, `:1047-1048` |
-| Repeatable | **No idempotency key** — retry can mint a second batch (F-03) | `engine:887-893`, `ProcessingBatchState:577-596` |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `process_value_added_batch` (`tools/registry/value-added-processing.ts:116`), order 145.2 | source-verified | single entry; field_work; `phase: 'M/A/E'`; no placeholder |
+| Schema | generated fallback schema; reads `lineId`/`line_id`, `lotId`/`lot_id`, `packaged` | source-verified | `quantity`/`price` keys are **not** honoured; price/grade keys are echoed in `ignoredArgs` |
+| Availability | `availableToolsForState` | source-verified | available in M/A/E with no predicate; an unowned line returns `UNKNOWN_ID` |
+| Handler | `valueAddedToolEntries` invoke | source-verified | validates the line **before** any refused-lot disposal (no side-effect on a bad line id) |
+| Intake gates | `processValueAddedBatch` (`value-added-processing.ts:945`) | source-verified | graded expiry → `EXPIRED_PRODUCT`; qty ≤0 → `INVALID_QUANTITY`; quarantine/withdrawal/residue/lien/unsound/unknown product refused before mutation |
+| Input mapping | `rawInputProductId` (`:252`) | source-verified | cheese accepts `milk` only (input aliases `['milk']`) |
+| Capacity | `processedDayKey` + `processedTodayKgByLine` (`:1066`) | source-verified | daily 120 kg raw; excess stays on the raw lot for a later pass |
+| Yield | `outputKg = floor(consumedKg * 0.11 * 1000) / 1000` (`:1129`) | source-verified | 120 kg raw → 13.2 kg cheese; output never exceeds the yield ratio |
+| Labour / energy | `:1150`; `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` (`:403`) | source-verified | labour `round(kg × 18 × 25)` = 450¢/kg; energy 420¢/kg; `packaged` adds 3¢/kg and +7 shelf-life days |
+| Cash guard | `:1159` | source-verified | `INSUFFICIENT_FUNDS` before any mutation |
+| Provenance | `:1168` | source-verified | `NO_PROVENANCE` when `source.valueCents ≤ 0`; value booked = discounted raw value + weaned premium + processing cost |
+| Batch record | `:1204` | source-verified | `VAL-BATCH-<seq>` (monotone via `nextSequenceAfter` + persisted `batchSequence`), `lineId`, `outputLotId`, `sourceLotId`, `sourceGrade`, `sourceValueCents`, `producedYearIndex/Day`, `shelfLifeDays 60`, `spoiled false`, `processedKg` |
+| Output lot | `:1205` | source-verified | id `VAL-LOT-<lineId>-<year>-<day>-<seq>`, `productId 'processed_cheese'`, `unit 'kg'`, `quantity = outputKg`, `valueCents`, `grade`, `preProcessingGrade`, `processedFromLotId`, copied residue test |
+| Raw draw | `consumeInventoryQuantity` (`:1197`) | source-verified | partial draws leave the raw remainder; full draws remove the raw lot |
+| Chain audit | `recordChainAudit` (`:1238`) | source-verified | writes the value-added chain evidence for the batch |
+| Persisted state | `extendedSystems.valueAdded.{batches,batchSequence,processedDayKey,processedTodayKgByLine}` | source-verified | counters are day-keyed; `assertValueAddedState` caps kg at the line capacity |
+| Night caller | not needed for minting; `advanceProcessingNight` only ages/spoils | source-verified | batch survives a tick |
+| Observation | `get_value_added_status` finishedLots + `valueAddedObservation.batches` | source-verified | batch id, output lot, produced day, age, shelf life remaining, output kg/value, source grade |
+| Ledger / NAV | `postLedgerEntry` `VALUE-ADDED-COST:<batch>` (`:1220`) | source-verified | inventory debit = cash credit = total processing cost; the register price is **not** booked |
+| Invariant | `assertValueAddedState` | source-verified | batch ids unique, days in range, processed kg finite and ≤ capacity, `batchSequence` ≥ highest live id |
 
-## Complete trace
+## Trace
 
-- **Public tool / action & schema:** `process_value_added_batch` (order 145.2, `field_work`, `M/A/E`); description names the enabling raw input path (`manage_livestock action:collect, product=milk, unit=kg`). Aliases `line_id`, `lot_id`, `packaged`; `VALUE_ADDED_HANDLER_ARG_KEYS:240`. Provider schema filters caller price/grade aliases (`input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`); handler echoes supplied `grade`, `priceCents`, `priceCentsPerKg`, `valueCents` in `ignoredArgs` (`registry/value-added-processing.ts:159-164`).
-- **Registration & availability:** single entry in `valueAddedToolEntries`; no placeholder; phase `M/A/E`; no domain prereq. `availableToolsForState` admits it normally.
-- **Handler:** resolves ids, first runs `disposeRefusedLotForProcessing` for refused fruit/flower lots (`:121-130`), then calls `processValueAddedBatch` (`:132-138`); on failure returns the original state with `code` (plus `EXPIRED_PRODUCT` → `dispose_expired_finished_good` hint, `:146-148`).
-- **Engine mutation** (`engine:887-1190`): guard order — unknown line `UNKNOWN_ID` (`:896`), unknown lot `UNKNOWN_ID` (`:899`), expired graded source refused (`:903-908`), non-positive quantity (`:909`), non-finite/invalid kg (`:918-920`), input-product mismatch `UNKNOWN_PRODUCT` (`:921-930`), withdrawal `WITHDRAWAL_BLOCKED` (`:940-949`), capacity `CAPACITY_EXCEEDED` (`:960-970`), batch cap `RECORD_CAP_EXCEEDED` (`:972-974`), whole-unit capacity math (`:975-1010`), zero output `INVALID_QUANTITY` (`:1011-1018`), insufficient cash `INSUFFICIENT_FUNDS` (`:1029-1031`), no provenance `NO_PROVENANCE` (`:1036-1038`). Then `consumeInventoryQuantity` performs the real draw (`:1050-1054`), `nextSequenceAfter('VAL-BATCH', …)` mints ids (`:1055-1062`), and a `processed_cheese` kg lot is appended (`:1112-1131`). Daily capacity is tracked under `processedDayKey = ${year}-${day}` (`:955-959`, `:1143-1153`).
-- **Scheduler / Night caller:** none — synchronous tool mutation. The chain-audit record marks duty complete (`recordChainAudit`, `:1109-1164`).
-- **Persisted state & invariants:** `ProcessingBatchState` fields and `batchSequence` high-water mark (`:669-678`); `assertValueAddedState` caps batches at 24, checks unique ids, valid produced day, sequence monotonicity (`invariants-extra.ts:981-1008`); inventory id uniqueness at `state/invariants.ts:1374-1377`.
-- **Observation / alert:** result carries `outputKg`, `sourceLotId`, `remainingCapacityKg`; `get_value_added_status` lists batches with age/shelf-life/spoilage (stage 7).
-- **Ledger / NAV settlement:** `outputValueCents = consumedValueCents + weanedPremium + totalCostCents` (`:1039-1048`); cost posted to `inventory`/`cash` (`:1086-1105`); cash recomputed (`:1133-1136`).
-- **Exact source symbol:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`, `#consumeInventoryQuantity` (`storage-logistics.ts`), `#nextSequenceAfter` (`core/ids.ts`).
+- **Handler**: validates owned `lineId`; refuses a quality-refused lot via
+  `disposeRefusedLotForProcessing` only after the line check; passes `packaged === true`.
+- **Engine**: `processValueAddedBatch` derives quantity from the lot and remaining capacity,
+  never from caller input; `price`/`grade` arguments are ignored and reported in `ignoredArgs`.
+- **Scheduler/Night**: synchronous mutation; no work order. Shelf-life ageing happens later in
+  `advanceProcessingNight` (stage 4).
+- **Settlement**: the only ledger entry at booking is the transformation cost
+  (`inventory` debit / `cash` credit, keyed by batch id). NAV at booking is neutral; the
+  output lot carries book value, not the 8,500¢/kg register price.
+- **Caller control**: no `quantity`/`price` argument is read; the only optional mutation flag is
+  `packaged`.
 
-## Notes
+## Status
 
-- F-01 (prior) / current **F-02 (Medium):** finished grade is `profile.grade` (`artisan`) for cheese; only flower sources carry source grade (`:1120-1125`). Source *value* does flow, so no money is minted.
-- **F-03 (Medium):** no once key; batch ids are unique but repeated calls consume further quantity.
-- **F-06 (Low):** unknown line and unknown lot both return bare `UNKNOWN_ID` (`:896`, `:899`).
-- Raw milk reachability: the `standard` opening has no dairy herd/parlor (`engine/scenario.ts`, `state/opening-scenarios.ts`); the agent must `buy_livestock` 6–40 `dairy_cow`, buy a `milking_parlor` (or serviced robot), water system and bulk tank before `manage_livestock action:collect` mints a positive-valued kg `milk` lot (`registry-livestock.ts:1589-1604,1925-1930,1772-1783`). This is a real capital prerequisite, not a hidden state block; it is not runtime-probed.
+- **Outcome: fully functional (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- Caveat (finding F-01): the batch has no persisted idempotency key, so a retry in a later
+  round without a dispatcher `callId` re-executes and can mint a second batch from the
+  remaining raw lot.
+- Caveat (finding F-03): the finished lot's grade is the static `artisan` label unless the raw
+  grade multiplier is below 1, and the register price ignores the finished grade.
+

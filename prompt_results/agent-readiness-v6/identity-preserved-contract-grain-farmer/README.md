@@ -1,39 +1,76 @@
-# Audit index — identity-preserved / malting-barley contract grain farmer
+# The identity-preserved / malting-barley contract grower
 
-**Verdict: Partially functional.**
-- **Technical support:** Partially functional. The identity-preserved/malting contract tree is registered, reachable and settles through `settle_specialty_contract` with state-derived identity gates, real lot consumption and a single cash/crop-sales posting. Six defects remain (sale-outlet identity parity, specialty delivery-miss consequences, dead deadline helper, refuge attestation, cleanout evidence seam, sample persistence).
-- **Economics: Not verifiable.** No fixed-seed dispatcher probe was run (operator forbade test commands), and no committed persona-specific 365-day profit artifact exists. Source arithmetic confirms the premium mechanics exist (150 c/bu malting premium, 40 c/bu failed-lot discount) but cannot prove net persona profitability above seed/N/isolation/cleanout/compliance/storage/delivery costs. Seed 1 or generic reference profitability is not evidence for this persona.
+Static audit report for `prompts/scenario-prompts/25-identity-preserved-contract-grain-farmer.md`, re-derived from current source on 2026-12-28.
 
-**Run context recorded in every artifact:** `seed` = not re-probed (source-only); `rulesetId` = not re-probed; opening scenario id = not re-probed; `horizon` = 365 days (4 phases/day, 1,460 ticks). No `runtime-probed` claim is made anywhere in this report.
+## Evidence provenance (every artifact)
 
-**Evidence classes:** `source-verified` = derived from current source/docs; `committed-artifact` = generated JSON/manifest read but not executed; `historical` = prior-audit lead supplied in the prompt; `runtime-probed` = none.
+| Field | Value |
+|---|---|
+| Audit date | 2026-12-28 |
+| Source revision | current working tree (no commit pinned for this pass) |
+| Seed | `static-audit-2026-12-28` (used only to instantiate the opening state for catalog/schema inspection) |
+| rulesetId | `realism_v1` (default `mergeRunConfig` from `createRun`) |
+| Opening scenario | canonical default `buildStartingState` (no named scenario id); `configId: standard`, difficulty `standard`, observability `full` |
+| Horizon | 365-day benchmark year (README; no dispatcher run performed) |
+| Runtime probe | **not performed** — no fixed-seed 365-day dispatcher run, no live model provider, no `bun test` |
+| Running opening fleet | `planter_8row`, `combine_class7`, `sprayer_pull_60ft` (one 40-acre field `F-001`) |
 
-## Stage documents
+## Overall verdict
 
-| Stage | File | Stage verdict |
+**Not functional** for the contract-grain persona as specified.
+
+- **Technical support: Partially functional.** Every stage is registered, provider-visible and reachable through the public dispatcher, and most pure gates (`specialtyIdentityGates`, `maltingBarleyQuality`, `barleyProteinPctFromNitrogen`, `refugeOrderGate`, `lienSaleGuard`) are real and state-derived. However, the harvest-to-identity-to-settlement chain is blocked by an unsatisfiable cleanout gate for every IP/malting grain programme, and the same settlement surface mints specialty premiums without a signed contract.
+- **Economic result: Not viable on the specialty-contract path (source-derived).** Because identity settlement cannot pass, the only payable malting-barley exits are commodity channels, where the announced contract premium is not earned through the contract. Separately, a signed specialty contract does not count as an `open contract` for `CONTRACT_DISCOUNTED_CROPS`, so the harvest base value takes the 0.8 fallback before the premium is added. No fixed-seed profitability claim is made.
+
+## Stage verdicts
+
+| Stage | Verdict | Core reason |
 |---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional |
-| 2. Contracting | [02-contracting.md](02-contracting.md) | Fully functional |
-| 3. Seed | [03-seed.md](03-seed.md) | Partially functional |
-| 4. Production | [04-production.md](04-production.md) | Fully functional |
-| 5. Harvest and identity | [05-harvest-identity.md](05-harvest-identity.md) | Partially functional |
-| 6. Settlement | [06-settlement.md](06-settlement.md) | Partially functional |
-| 7. Profit | [07-profit.md](07-profit.md) | Not verifiable (economics) / functional (technical) |
-
-## Cross-cutting
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- [verification.md](verification.md) — evidence matrix, searches performed, boundary checks, and resolved-since-prior-audit status.
+| 1 Orientation | Fully functional (source) | All five reads registered, `*` phase, no hidden state; returns terms, field and input state |
+| 2 Contracting | Partially functional | Sign/file/duplicate/validation work; no contract read/list; delivery-window settlement ignores `deliveryYearIndex` |
+| 3 Seed | Partially functional | Order and next-morning delivery work; refuge rule is inert (no programme publishes a refuge document); caller can attest quality/licence on saved seed |
+| 4 Production | Partially functional | Plant/N/protein and spray paths exist; cleanout evidence path cannot see planter/combine cleanouts |
+| 5 Harvest and identity | Not functional | `specialtyIdentityGates` cleanout gate can never be met for grain; `sample_lot` can mint a programme identity without a contract |
+| 6 Settlement | Not functional | Every grain programme settlement returns `IDENTITY_GATES_FAILED`; elevator pays malting premium without a contract; delivery misses not penalised |
+| 7 Profit | Not verifiable (runtime) / Not viable (source) | Contract path blocked; source arithmetic shows 0.8 fallback haircut; no seed probe |
 
 ## Findings summary
 
-| Severity | Count | IDs |
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 1 | F25-02 |
-| Medium | 4 | F25-01, F25-03, F25-04, F25-05 |
-| Low | 1 | F25-06 |
+| F25-02 | Critical | IP/malting cleanout gate is unsatisfiable via the public tool surface; all grain identity settlements fail |
+| F25-03 | Critical | `sample_lot` + `settle_specialty_contract` pays specialty premiums with no signed contract (money mint) |
+| F25-04 | High | Refuge requirement is dead: no programme publishes a refuge document, so `refugeOrderGate` never fires |
+| F25-05 | High | `settle_elevator` pays the malting contract premium on grade alone, bypassing contract and identity gates |
+| F25-06 | High | Signed specialty contract does not satisfy `CONTRACT_DISCOUNTED_CROPS`; harvest applies 0.8 fallback to the base price |
+| F25-07 | High | `relicense_seed` cannot clear the stewardship gate; settlement still sees `stewardshipAuditPassed: false` and fines again |
+| F25-08 | Medium | Specialty delivery window compares only day-of-year, ignoring `deliveryYearIndex` |
+| F25-09 | Medium | Specialty delivery misses never post: scheduled item carries no `quantity`, so `applyDeliveryWindowMisses` ignores it |
+| F25-10 | Medium | `order_input` trusts caller `purity`/`traitLicensed`/`savedSeed`; a 0.3x saved-seed order can pass identity gates |
+| F25-11 | Medium | `get_malting_n_guidance` provider schema cannot express `fieldId`, so soil-N tailoring is unreachable |
+| F25-12 | Low | Signed-contract scheduled delivery row remains after settlement; surfaces as an extra deadline with no enabling tool |
+| F25-13 | Low | `specialtyContractDeadlines` has no caller (new duplicate of `namedDeadlines`) |
+| F25-14 | Low | Profit-lever relevance reads retired seams (`extendedSystems.specialtyContracts`, flat `lot.programmeId`) |
+| F25-15 | Low | `settle_specialty_contract` malting branch returns pre-malting `settlementCents` while posting the malting amount |
+| F25-16 | Low | No cancel tool exists for signed specialty contracts despite the stored `cancelled` status |
+| F25-17 | Low | Specialty settlement accepts fractional bushel quantities that `sellSpotLot` refuses |
 
-## Resolved since prior audit
+## Report contents
 
-- **F25-01 (deadline gap), resolved core:** `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts:655-672`) now scans `signedSpecialtyContractsFor(state).contracts` and emits `specialty:delivery:<id>` with `enablingTool: 'settle_specialty_contract'` (source-verified). The narrower lead — `specialtyContractDeadlines` in `src/farmbench/tools/registry/markets-specialty.ts:98-122` having no caller — is confirmed still open and remains Medium (F25-01), as the prompt's current notes indicate. See [verification.md](verification.md#resolved-since-prior-audit).
+- [01-orientation.md](01-orientation.md)
+- [02-contracting.md](02-contracting.md)
+- [03-seed.md](03-seed.md)
+- [04-production.md](04-production.md)
+- [05-harvest-identity.md](05-harvest-identity.md)
+- [06-settlement.md](06-settlement.md)
+- [07-profit.md](07-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Evidence classes used: `source-verified` for all findings in this pass. No `runtime-probed` or `committed-artifact` claim is made; historical/prior report material was not relied on for current status.
+- The registry/schema availability check was a read-only module import of `createRun`, `providerVisibleTools` and `exportToolSchemas` (no dispatcher tool call, no tick, no provider).
+- Every named source symbol in section 4 of the prompt was resolved, its callers were traced, and dead-caller checks were recorded in [verification.md](verification.md).
+- Scope guardrails respected: no livestock, processing lines, greenhouse, home or succession planning; no files under `src/`, `tests/`, catalogs or `lat.md/` were modified.
+

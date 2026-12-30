@@ -140,6 +140,33 @@ function boundedProfileTempDeltaC(
 }
 
 /**
+ * Shared per-cell precipitation factor: on a wet day the stratiform share is
+ * uniform across the field while the convective share decays with distance
+ * from the storm cell. `cellDelta` and the advisory `standardCellWeatherFor`
+ * readout both call this so the two cell-weather surfaces cannot drift.
+ */
+export function cellPrecipFactorFor(input: {
+  readonly correlation: number;
+  readonly residual: number;
+  readonly isWetDay?: boolean | undefined;
+  readonly convectiveCellIntensity?: number | undefined;
+}): number {
+  let precipFactor = (0.3 + 1.4 * input.correlation) * input.residual;
+  if (input.isWetDay !== undefined) {
+    const intensityInput = input.convectiveCellIntensity ?? 0.5;
+    const intensity = Number.isFinite(intensityInput)
+      ? Math.max(0, Math.min(1, intensityInput))
+      : 0.5;
+    const convectiveShare = input.isWetDay ? intensity : 0;
+    const stratiformShare = 1 - convectiveShare;
+    precipFactor =
+      stratiformShare * input.residual +
+      convectiveShare * (0.2 + 1.6 * input.correlation);
+  }
+  return Math.max(0.25, Math.min(1.75, precipFactor));
+}
+
+/**
  * Deterministic hail-swath geometry for a field/day. A hail day is drawn
  * once per field/day (salt 40); the swath is a seeded cross-field band so
  * neighbouring cells correlate spatially instead of speckling.
@@ -261,22 +288,14 @@ export function cellDelta(
   });
   const residual =
     0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
-  let precipFactor = (0.3 + 1.4 * geometry.correlation) * residual;
-  if (options.isWetDay !== undefined) {
-    // Same stratiform/convective blend as `fieldWeather`: a dry or fully
-    // stratiform day is spatially uniform; only the convective share decays
-    // with distance from the storm cell.
-    const intensityInput = options.convectiveCellIntensity ?? 0.5;
-    const intensity = Number.isFinite(intensityInput)
-      ? Math.max(0, Math.min(1, intensityInput))
-      : 0.5;
-    const convectiveShare = options.isWetDay ? intensity : 0;
-    const stratiformShare = 1 - convectiveShare;
-    precipFactor =
-      stratiformShare * residual +
-      convectiveShare * (0.2 + 1.6 * geometry.correlation);
-  }
-  precipFactor = Math.max(0.25, Math.min(1.75, precipFactor));
+  const precipFactor = cellPrecipFactorFor({
+    correlation: geometry.correlation,
+    residual,
+    ...(options.isWetDay === undefined ? {} : { isWetDay: options.isWetDay }),
+    ...(options.convectiveCellIntensity === undefined
+      ? {}
+      : { convectiveCellIntensity: options.convectiveCellIntensity }),
+  });
   let hailSwath01 = 0;
   if (swath.active && swath.halfWidthU > 0) {
     const dist =
@@ -323,19 +342,11 @@ export function cellWeatherInputs(
   dayTMinC: number,
   dayTMaxC: number,
   delta: CellWeatherDelta,
-  standard?: StandardCellWeather,
 ): {
   readonly precipMm: number;
   readonly tMinC: number;
   readonly tMaxC: number;
 } {
-  if (standard !== undefined) {
-    return {
-      precipMm: Math.max(0, standard.precipMm),
-      tMinC: standard.tMinC,
-      tMaxC: standard.tMaxC,
-    };
-  }
   return {
     precipMm: Math.max(0, dayPrecipMm * delta.precipFactor),
     tMinC: Math.round((dayTMinC + delta.tempDeltaC) * 10) / 10,
@@ -418,10 +429,16 @@ export function standardCellWeatherFor(
   const phase = `standard/${input.fieldId}/cell`;
   const residual =
     0.9 + 0.2 * uniform(input.seed, 'weather', input.day, `${phase}/p`, salt);
-  const factor = Math.max(
-    0.25,
-    Math.min(1.75, (0.3 + 1.4 * correlation) * residual),
-  );
+  const factor = cellPrecipFactorFor({
+    correlation,
+    residual,
+    ...(input.weather.isWetDay === undefined
+      ? {}
+      : { isWetDay: input.weather.isWetDay }),
+    ...(input.weather.convectiveCellIntensity === undefined
+      ? {}
+      : { convectiveCellIntensity: input.weather.convectiveCellIntensity }),
+  });
   const rawTempDeltaC =
     (uniform(input.seed, 'weather', input.day, `${phase}/t`, salt) - 0.5) * 1.0;
   const elevation = input.profile?.relativeElevationM ?? 0;

@@ -1,32 +1,56 @@
-# Stage 2 — Populations (source-verified)
+# 02 — Populations
 
-**Verdict: Partial.** The catalog conversion, band guardrails, seed inventory gate and seed-cost math are live and engine-authoritative; no default target population is supplied to `plant_field`, and the zoned path (the default opening) discards a caller-supplied target entirely.
+Stage goal: read the population guide, set seed populations per crop/field, verify catalog
+seed-rate units, population-factor capping, out-of-band warnings, seed availability and
+seed-cost math.
 
-## Complete trace
+## Stage verdict
 
-| Gate | Current source | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `get_seed_population_guide` (`tools/registry/w3-read-tools.ts`, order 1.99, `observe`, action `get_seed_population_guide`, phase `'*'`, read-only) publishes `band`, `plantedSeedsPerAcre`, `finalStandSeedsPerAcre`, `accepted`, `unresolved`, `basis`, `enablingTool: plant_field`; `plant_field` (`registry/field-work.ts#fieldWorkToolEntries`, order 11, phase `'*'`) schema admits `seed_units`/`seedUnits`, `target_population`/`targetPopulation`/`targetPopulationPerAcre` via `schemaWithExtraArgs` + `input-schema-fallbacks.json` | source-verified |
-| Registration / availability | both registered once in `observe` / `field_work`; no phase or domain prerequisite; `TOOL_BY_NAME` rejects duplicates at module load | source-verified |
-| Handler | `get_seed_population_guide.invoke` calls `seedPopulationForCrop` per selected crop; `createPlantingWorkOrder` parses `seedUnits` (968–990), target (1013–1059), computes `targetUnits`, `effectiveSeedsPerAcre` and `populationFactor` (1060–1095), resolves inventory (1106–1120), prices seed (1121–1154) | source-verified |
-| Engine mutation | work-order `effectData.populationFactor`, `seedUnit`, `seedUnits`, `targetPopulationPerAcre` (only when caller supplies it, 1407–1409); zoned `effectData` (2117–2156) omits the target | source-verified |
-| Scheduler / Night caller | `runScheduler` charges seed at first bind only (1440–1499); `applyPlantCompletion` uses `seedRate.unit` to convert seed mass/volume to population (crop-completion.ts 1027–1044) | source-verified |
-| Persisted state / invariants | `populationFactor` persists on the work-order effect and the stand; `assertStateInvariants` validates work orders and stands | source-verified |
-| Observation / alert | `get_field_status` publishes `establishment.populationFactor` and `targetPlantsPerAcre` from `field.cropStand` only; `get_seed_population_guide` omits a suggested target; `population_out_of_band` warning on booking | source-verified |
-| Ledger / NAV | seed debit / cash-or-inventory credit once (postPlantingSeedExpense 587–625; scheduler 1479–1495); `populationFactor` feeds `yieldPotential` → `growingCropValueCents` | source-verified |
+**Partially functional** (source-verified). Seed-rate conversion, the 20 % population floor,
+population-factor capping, seed inventory gating and seed charge are live. On the default
+zoned ticket the population target/`targetPopulationPerAcre` argument is dropped, the
+out-of-band population warning is not raised, and the returned `seedCostCents` is a
+provisional estimate rather than the value the ledger debits.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| lb/ac and bu/ac rates convert to seeds/ac | `catalog/seed-populations.ts#seedRateSeedsPerAcre` 203–221 (seeds/ac passthrough, seeds/lb, bushel weight) | source-verified | Pass |
-| Broad accepted population bands refusal at catalog load | `#seedPopulationForCrop` 229–265, `#assertSeedPopulations` 268–282 | source-verified | Pass |
-| Population factor capped at 1 and sub-20% seed refused | `registry-work-order-planting.ts#seedPopulationOutcome` 117–165 (`Math.min(1, seedUnits/targetUnits)`, `VALIDATION_ERROR` with `minimumSeedUnits`) | source-verified | Pass |
-| Implausible caller target refused | `createPlantingWorkOrder` 1032–1058 (band midpoint × 0.1…10) | source-verified | Pass |
-| Out-of-band warning published | `populationWarning` 1096–1105, appended to `warnings` 1439 | source-verified | Pass |
-| Seed inventory availability enforced before charge | `input-market.ts#requireSeedInventoryForPlantOrder` 1421–1483 (`INSUFFICIENT_INVENTORY`, enabling `order_input`); consume once-keyed by work order (1489–1535) | source-verified | Pass |
-| Seed cost math is engine-derived | `provisionalCropSeedCostCents` 10% of gross (`crop-valuation.ts#20-38`); actual inventory value used when lots exist | source-verified | Pass |
-| Catalog default target population exists | guide publishes finalStand count only (w3 382–390); no `suggestedTargetPlantsPerAcre` | source-verified | **Fail — F-SP-02** |
-| Zoned planting honors `targetPopulationPerAcre` | zoned handler never parses it; `targetPlantsPerAcre` is `null` except for transplants (2041–2043) and never persisted into `effectData` (2117–2156) | source-verified | **Fail — F-SP-04** |
+| Gate | Public surface (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Population guide | `get_seed_population_guide` (`cropId`/`crop_id`) | `w3-read-tools.ts:352`, order 1.99, phase `*`, read-only | invoke | reads `seedPopulationForCrop` / `seedPopulationBandFor` | none | none | returns `band`, `plantedSeedsPerAcre`, `finalStandSeedsPerAcre`, `accepted`, `unresolved`, `enablingTool: plant_field` | none | `src/farmbench/catalog/seed-populations.ts:203`, `:229`; `w3-read-tools.ts:352` | source-verified |
+| Seed-rate units | `plant_field` (`seedUnits`/`seed_units`) | `field-work.ts:255`, phase `*`, domain `field_work`; Night blocks at dispatcher (`PHASE_NOT_ALLOWED`) | `createPlantingWorkOrder` | `seedRateSeedsPerAcre` converts `seeds/ac` / `lb/ac` / `bu/ac` | — | seedUnits must be a whole safe integer > 0 | `seedUnit` echoed | ticket only | `seed-populations.ts:203`; `registry-work-order-planting.ts:668` | source-verified |
+| Population factor & capping | `plant_field` (`populationFactor` ignored unless supplied; `seedUnits`) | same | `seedPopulationOutcome` | `popFactor = min(1, seedUnits / targetUnits)`; floor 0.2 refused below (whole-field and zoned) | — | `effectData.populationFactor` | echoed | — | `registry-work-order-planting.ts:120-164` (`seedPopulationOutcome`) | source-verified |
+| Target population | `plant_field` (`targetPopulationPerAcre` / `targetPopulation` / `target_population`) | same; declared in closed schema | whole-field: validated, written into `effectData`; **zoned: not read** | whole-field only | — | whole-field `effectData.targetPopulationPerAcre`; zoned drop | — | — | `registry-work-order-planting.ts:1100-1180` vs `:2170-2220` | source-verified |
+| Out-of-band warning | `plant_field` | same | whole-field `warnings` push when effective seeds/ac outside band; **zoned path never computes/returns one** | — | — | — | — | — | `registry-work-order-planting.ts:1100-1135` (whole) vs `:2140-2240` (zoned) | source-verified |
+| Seed inventory availability | `plant_field` | same | `requireSeedInventoryForPlantOrder` | checks seed product lot quantity ≥ seedUnits | before binding; on shortage order queued with `order_input` | `seedInventoryRequired` on effectData | `INSUFFICIENT_INVENTORY` with `enablingTool: order_input` | none | `input-market.ts:1420`; `registry-work-order-planting.ts:2240` | source-verified |
+| Seed charge | `plant_field` on bind | same | `consumeSeedInventoryForPlantOrder`, `applyEffects` | posts `seed` debit / `inventory` (or `cash`) credit once, when bound | on activation | `inputMarketSeedConsumption.workOrderIds` idempotency; `seedSettled` flag | — | one ledger entry per bound ticket | `input-market.ts:1490`; `registry-work-order-planting.ts:2255-2290` | source-verified |
+| Seed-cost math (reported) | `plant_field` response | same | zoned returns provisional `seedCostCents`; whole-field returns actual inventory value | — | — | — | response `seedCostCents` | ledger uses `expenseCents` (actual value) | `registry-work-order-planting.ts:2263, 2314` | source-verified |
 
-**Findings:** F-SP-02 (Medium), F-SP-04 (Critical). Fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md). Runtime was not re-probed.
+## Population-factor and unit arithmetic (source-verified)
+
+- `seedRateSeedsPerAcre(cropId, rate)` returns `quantity` for `seeds/ac`, `quantity ×
+  seedsPerPound` for `lb/ac` (provisional seed-count table), `quantity × lb/bu ×
+  seedsPerPound` for `bu/ac`; returns `null` when metadata is missing.
+- `seedPopulationOutcome` caps `popFactor` at 1 (over-seeding has no extra effect) and
+  refuses below 0.2 with `VALIDATION_ERROR` listing `minimumSeedUnits`.
+- `seedUnits` is a total over `bookedAcres`; `targetUnits = catalogRate × bookedAcres`.
+- On the zoned path `bookedAcres` is the sum of the booked zone acres, not the field acres —
+  an agent passing field-total `seedUnits` for a one-zone booking is under-seeding relative
+  to its intent without a warning (no out-of-band check on this path). See F-SP-04/F-SP-12.
+
+## Gate summary
+
+| Gate | Result |
+|---|---|
+| Exposed | yes (`seedUnits`/`seed_units`, `targetPopulationPerAcre`, `populationFactor` declared) |
+| Reachable | yes (crop must be planted, seed in inventory, ticket may queue) |
+| Executed | yes (ticket creation, binding, consumption, ledger post) |
+| Effective | partial — population factor is applied at stand creation; target/cap math only on whole-field |
+| Observable & recoverable | partial — out-of-band warning and target echo absent on zoned path; `seedCostCents` misreported |
+| Settled & durable | yes for inventory/cash; idempotent consumption keyed by work-order id |
+| Repeatable & economical | partial — seed is charged for planted orders; a seed-unit total is per booked zone acres |
+
+## Findings touched
+
+- F-SP-04 (zoned plant drops establishment args)
+- F-SP-09 (zoned `seedCostCents` reported provisional vs ledger actual)
+- F-SP-12 (zoned path skips out-of-band warning and legacy cash check)

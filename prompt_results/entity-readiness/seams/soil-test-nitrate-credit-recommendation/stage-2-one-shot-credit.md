@@ -1,31 +1,86 @@
 # Stage 2 — One-shot credit
 
-**Stage verdict: Partial.** The per-record settlement stamp is one-shot and invariant-checked, and a second settlement of the *same* record adds nothing. But the settlement logic tops the soil nitrate pool back up to its own measured value, creating phantom N, and a *second* test on the same nitrate can re-credit it. No consumer checks the settlement stamp, so the same measurement is also subtracted from the N recommendation.
+**Gate under test.** `settleSoilTestNitrateCredits` applies the credit once;
+a second settlement in the same season adds nothing.
 
-## Complete trace
+**Result: Partially functional (source-verified).**
 
-| Element | Source-verified detail |
-|---|---|
-| Public tool | No direct settlement tool; settlement is Night-internal. The enabling tool is `soil_test` (`field-work.ts:1033`). |
-| Handler / mutation | `settleSoilTestNitrateCredits(state)` (`src/farmbench/engine/soil-test.ts:528-578`). For each available, unstamped test: `credit = soilTestNitrateCredit(test, clock, field.cropStand !== undefined)` (`:546-550`); `nitrateGapKgHa = max(0, credit.measuredKgHa − soil.nitrateNitrogenKgHa)` (`:552-555`); `appliedKgHa = min(credit.creditedKgHa, nitrateGapKgHa)` (`:556`); `applyNutrientFlux(soil, {applied:{nitrogenKgHa: appliedKgHa}, ...})` (`:557-563`); stamp `nitrateCreditSettlement = {creditedKgHa, settledAt}` (`:565-571`). |
-| Night caller | `finance-system.ts:189` `next = settleStripTrialsNight(next, ctx.seed)` → `strip-trials.ts:333` `const credited = settleSoilTestNitrateCredits(state)`. Live Night chain confirmed. |
-| Observation | `get_soil_report` (`observe.ts:946-...`) projects every test's `nitrateCredit` but does **not** project `nitrateCreditSettlement`; `soil_test` result data reports `appliedNitrateCreditKgHa` (`field-work.ts:1353`) from the submission-time credit, not the settlement. |
-| Ledger effect | None — settlement mutates only `field.soil` pools; no posting, no cash move. **source-verified**. |
-| Exact symbols | `soil-test.ts#settleSoilTestNitrateCredits` (`:528-578`), `#soilTestNitrateCredit` (`:485-526`), `SoilTestRecord.nitrateCreditSettlement` (`:171-174`), `assertSoilTestRecord` settlement validation (`:661-672`), `soil.ts#applyNutrientFlux` (`:767-808`). |
-| Evidence class | **source-verified** (source arithmetic), no runtime probe. |
+- Exposed — n/a: settlement is engine-only (no public tool writes it).
+- Reachable — yes: the Night pass runs on every night tick.
+- Executed — yes: an available test is settled and stamped.
+- Effective — **no**: the settlement raises the soil nitrate pool toward
+  `credit.measuredKgHa` while the recommendation path credits the same
+  measured value (STN-01). The credit is therefore represented twice,
+  though the pool itself is bounded (never stacked).
+- Observable — partial: `nitrateCreditSettlement` is stamped but no read
+  tool exposes it and no applied kg/ha is recorded (STN-08).
+- Settled and durable — yes: the stamp is persisted on the record and
+  survives the tick and year boundary; a second call returns the same state.
+- Repeatable and economical — yes at the pool level: two filed tests settle
+  to one bounded pool and a re-settlement adds nothing.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Finding | Gate |
-|---|---|---|---|---|
-| Same-record second settlement adds nothing | source-verified | guard `test.nitrateCreditSettlement !== undefined` at `:540-545` | none | Settled and durable |
-| Stamp is structurally validated | source-verified | `assertSoilTestRecord` (`:661-672`): finite, ≥0, `settledAt ≥ availableAt` | none | Settled and durable |
-| Settlement is Night-coupled and live | source-verified | `finance-system.ts:189` → `strip-trials.ts:333` | none | Executed |
-| Settlement re-adds the measured nitrate to the pool | source-verified | `nitrateGapKgHa = measured − pool`, `applied = min(credit, gap)` (`:552-556`) | **F-01** | Settled and durable / Repeatable |
-| A second test can re-credit the same nitrate | source-verified | measurement reads the pool (`measureComposite:791-794`); settlement tops it back to the measurement (`:552-556`) | **F-01** | Repeatable |
-| Consumers ignore the settlement stamp | source-verified | `soilTestNitrateCredit` has no `nitrateCreditSettlement` check (`:485-526`); `observe.ts:771,953`, `registry-work-orders.ts:1620` also do not check it | **F-02** | Effective |
-| Settlement never posts a ledger entry | source-verified | whole function mutates `fields` only (`:528-578`) | none (informational) | Ledger |
+| Check | Evidence class | Source |
+|---|---|---|
+| Settlement is called on every Night tick | source-verified | `src/farmbench/engine/finance-system.ts:187` → `settleStripTrialsNight` (`src/farmbench/engine/strip-trials.ts:329`) → `settleSoilTestNitrateCredits` (`src/farmbench/engine/soil-test.ts:533`) |
+| Settlement skips any record already stamped | source-verified | `src/farmbench/engine/soil-test.ts:546` (`nitrateCreditSettlement !== undefined`) |
+| Settlement waits for availability | source-verified | `soil-test.ts:547` (`soilTestResultAvailable`) |
+| Idempotent on repeat call (same state object returned when unchanged) | source-verified | `soil-test.ts:578-583` |
+| Pool effect is a top-up to at most the measured stock, bounded by credited kg/ha | source-verified | `soil-test.ts:556-566` |
+| Credit freshness inside settlement uses `field.cropStand !== undefined` | source-verified | `soil-test.ts:551-556` |
+| Stamp persists across the year boundary (record is persisted state) | source-verified | `SoilTestRecord.nitrateCreditSettlement` (`soil-test.ts:171`), `assertSoilTestRecord` (`:659-670`) |
+| Settlement outcome is not exposed by any read tool | source-verified | `get_soil_report` (`observe.ts:1023-1160`) never reads `nitrateCreditSettlement` |
+| Committed unit test asserts once-only settlement | committed-artifact | `tests/unit/engine/enh-nitrate-credit.test.ts` (read, not executed) |
 
-## Assessment
+## End-to-end trace
 
-The `nitrateCreditSettlement` marker is correctly one-shot per record and survives the tick and year boundary (absolute-run-day comparison, `:1197-1201`). However, the settlement's purpose is defeated by its own arithmetic: the measurement is a *read* of `field.soil.nitrateNitrogenKgHa` at sampling time, so topping the pool back up to `measuredKgHa` re-credits nitrate that the crop already took up or that leached. Because the stamp is per record, filing a second test that measures the (topped-up) pool opens the same gap again on its next Night settlement. Combined with F-02 (no consumer honours the stamp), the same measured nitrogen is counted in the soil pool and again in the recommendation rate — the exact three-count failure this seam audit exists to detect.
+| Leg | Detail |
+|---|---|
+| Public tool | none (engine-only write); read via `get_soil_report` (`observe.ts:976`) |
+| Handler | not a tool handler; the Night system pass owns the call |
+| Mutation | `applyNutrientFlux(soil, { applied: { nitrogenKgHa: appliedKgHa }, cropUptake: {}, losses: {} })` (`soil.ts:767`) and `nitrateCreditSettlement: { creditedKgHa, settledAt }` (`soil-test.ts:571-575`) |
+| Night caller | `src/farmbench/engine/finance-system.ts:187` → `settleStripTrialsNight` (`strip-trials.ts:329`) → `settleSoilTestNitrateCredits` (`soil-test.ts:533`) |
+| Observation | `get_soil_report` recomputes `nitrateCredit` live; it does **not** read the stamped settlement |
+| Ledger effect | none |
+| Exact source symbols | `settleSoilTestNitrateCredits` (`soil-test.ts:533`), `soilTestNitrateCredit` (`:490`), `soilTestAgeDays` (`:470`), `applyNutrientFlux` (`soil.ts:767`) |
+| Evidence class | source-verified (all rows) |
+
+## Source-derived arithmetic of the double count (STN-01)
+
+Opening default `F-001` has `soil.nitrateNitrogenKgHa = 55` kg/ha
+(`src/farmbench/engine/scenario.ts:102`). Consider a completed test whose
+composite mean converts to `measuredKgHa = 80`, with no standing crop
+(`activeGrowingConditions = false`, so `freshnessFactor = 1`):
+
+- Settlement: `nitrateGapKgHa = max(0, 80 − 55) = 25`;
+  `appliedKgHa = min(80, 25) = 25`; the pool becomes 80 kg/ha.
+- Recommendation (`get_corn_mrtn_n_rate_band`): `soilNitrateLbNPerAcre =
+  80 × 0.892179 = 71.4` lb N/ac, subtracted from the MRTN band.
+
+The same measurement therefore yields 25 kg/ha of physical N in the soil
+pool *and* 71.4 lb N/ac off the recommended rate. This is a
+source-derived arithmetic consequence (class: source-verified), not a
+runtime probe.
+
+## Notes
+
+- The settlement top-up is bounded by both the measured stock and the
+  credited kg/ha, so two tests taken at the same stock cannot stack the
+  pool. That is the sense in which the credit is "one-shot"; it does not,
+  however, stop the recommendation from claiming the same measurement as a
+  separate credit.
+- The settlement's owned caller is `settleStripTrialsNight` in
+  `strip-trials.ts` (a strip-trial module). A future early return from that
+  function before the call would silently disable soil-test settlement
+  (STN-10).
+- No `appliedKgHa` field exists on `nitrateCreditSettlement`; an agent
+  cannot tell whether the pool moved or whether a top-up was zero (STN-08, a
+  re-derivation of prior finding F-06).
+
+## Findings surfaced in this stage
+
+- STN-01 (High) — measured nitrate credited twice (pool top-up +
+  recommendation credit).
+- STN-08 (Low) — settlement outcome not disclosed; no `appliedKgHa`.
+- STN-10 (Low) — settlement owned by the strip-trial Night helper.

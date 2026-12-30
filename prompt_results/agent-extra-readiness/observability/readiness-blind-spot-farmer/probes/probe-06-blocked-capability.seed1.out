@@ -1,0 +1,49 @@
+{
+  "seed": "1",
+  "readinessRow": {
+    "herdId": "H-001",
+    "due": [
+      "feed_reserve_empty",
+      "water_reserve_empty"
+    ],
+    "beddingAgeDays": null,
+    "neglected": false,
+    "healthPenaltyPerDay": 0,
+    "withdrawalTicks": 0,
+    "housingHeadroom": null,
+    "enablingTool": "husbandry_task",
+    "dueYearIndex": 0,
+    "dueDay": 1,
+    "lastDone": null,
+    "overdueDays": 0,
+    "daysUntilDue": 0
+  },
+  "readinessRowKeys": [
+    "herdId",
+    "due",
+    "beddingAgeDays",
+    "neglected",
+    "healthPenaltyPerDay",
+    "withdrawalTicks",
+    "housingHeadroom",
+    "enablingTool",
+    "dueYearIndex",
+    "dueDay",
+    "lastDone",
+    "overdueDays",
+    "daysUntilDue"
+  ],
+  "hasBlockedCapabilitiesField": false,
+  "hasAlternativesField": false,
+  "blockedWaterChoreCall": {
+    "ok": false,
+    "code": "PREREQUISITE",
+    "data": {
+      "herdId": "H-001",
+      "prerequisite": "water_system",
+      "enablingTool": "repair_infrastructure_asset"
+    }
+  },
+  "crewRowsAtStart": 0,
+  "crewFieldsUsedForHerdCare": false
+}

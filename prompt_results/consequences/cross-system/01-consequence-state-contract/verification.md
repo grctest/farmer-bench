@@ -1,44 +1,55 @@
 # Verification — consequence state contract
 
-## Source-derived checks performed
+Re-derived on 2026-12-28 from current source. Evidence class is
+**source-verified** unless explicitly marked otherwise.
 
-Read directly in `src/farmbench/**` this session (full or targeted to the cited symbols):
+## Non-re-probe statement
 
-- **State seams:** `engine/state/herd-state.ts` (`HerdState`), `field-state.ts` (`FieldState`), `storage-state.ts` (`InventoryLotState`), `foundation-seams.ts` (`HealthEpisodeState`, `FOUNDATION_BOUNDS`), `record-state.ts` (`NoticeState`, `ScheduledItemState`), `herd-care-state.ts` (`HerdCareState`), `types.ts` (`healthEpisodes` seam).
-- **Progression and tick:** `engine/care.ts` (`careStatus`, `recordCareTask`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`), `engine/livestock-tick.ts` (`advanceHerdForTick` care/mortality/culling region), `engine/livestock-tick-helpers.ts` (`settleMortality`, `herdSufficiency`, `productUnitsPerHead`), `engine/livestock-health.ts` (`recordTreatment`, `checkLivestockSaleAllowed`, `withdrawalTicksRemaining`).
-- **Sale and safety gates:** `engine/livestock-sale-gate.ts` (`livestockSaleGate`, `#livestockSaleEnablingTool`, `#postEvasionFine`), `engine/food-safety.ts` (`lotConsumptionBlock`, `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock`, `apiarySaleBlocked`, `clearApiaryResidueViolation`, `disposeRefusedLot`, `disposeContaminatedEggs`), `tools/registry/food-safety-residue-lab.ts` (`runResidueTest`, `cancelResidueTest`, `clearHoneyResidue`), `engine/drying.ts` (`effectiveGradeForLot`, `dryGrainLot`, `applyCoStoredRiskIndexesNight`, `wetHoldingClockAtHarvest`, `dryingHeatDamageApplies`).
-- **Spread and replacement:** `engine/livestock-movements.ts` (`materialVectorEpisodeIdFor`, `materialVectorEpisodeOrdinal`, `appendMaterialVectorEpisode`, `transferMaterialVectorExposure`, `activeMaterialVectorEpisode`, `migrateHerdHealthStamps`), `tools/livestock/registry-livestock-sales.ts` (`buyLivestock` replacement path, `migrateRetiredHerdStamps`, `quarantineHerd`).
-- **Work orders and carryover:** `engine/scheduler/work-orders.ts` (`WorkOrderState`, `absoluteDueDay`, `isOverdue`, `advanceWorkOrder`), `engine/scheduler/carry-over.ts` (`autoResumeDecision`, `cancelParityKindForOrder`, `isPausableCancelKind`, `pausedDays`, `overdueDays`), `engine/scheduler/index.ts` paused-order Night pass (anchoring at lines 2379-2390).
-- **Dispatch and validation:** `runner/dispatcher.ts` (`invokeTool`, `invokeToolInternal`, `invokeToolDispatch`, `invokeToolCore`, `assertSourceDerivedArgs`, `availableTools`), `runner/tool-validation.ts` (`CALLER_ATTESTATION_ARG_KEYS`, `callerAttestationIgnoredArgs`, `validateToolArgs`, `unsupportedToolArgs`), `tools/registry-types.ts` (`normalizeToolArgKeys`), `tools/registry.ts` (`TOOL_REGISTRY`, `isAgentAdmitted`, `providerVisibleTools`, `findTool`, `availableToolsForState`, `toolsForPhase`).
-- **Tick assembly:** `engine/tick.ts` (`runTick`, `CANONICAL_SYSTEM_ORDER`, `assertSameSystemSet`), `engine/facade.ts` (`endPhase`, `navSnapshot`, `snapshot`), `engine/systems.ts` (`createStandardSystems`, `standardSystemNames`), `engine/clock.ts` (`advancePhase`).
-- **Settlement and NAV:** `engine/ledger.ts` (`postLedgerEntry`, `postOnceKeyedLedgerEntry`, `hasLedgerOnceKey`, `payOrAccrue`, `assertLedgerBalanced`, `accountBalanceCents`), `engine/scoring.ts` (`computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `bankruptcyReason`, `environmentalQualityBreakdown`, `FORCED_LIQUIDATION_HAIRCUTS`), `engine/state/nav.ts` (per `lat.md`), `engine/finance.ts` (`customWorkCompletionKey`, `isCustomWorkSettled`, `recordCustomWorkSale`).
-- **Waste and soil:** `engine/waste-system.ts` (`wasteLiabilityStamp`, `wasteLiabilityPostedKey`, `wasteNightLiabilityAccrualCents`, `advanceWasteNightTick`), `engine/soil.ts` (`advanceWeedSeedbank`, `decayHerbicideCarryover`), `engine/soil-grading.ts` (`deepCompactionCarryover`, `DEEP_COMPACTION_ANNUAL_PERSISTENCE`, `COMPACTION_PROJECTION_ID`, `DEEP_COMPACTION_CARRYOVER_ID`), `engine/agronomy.ts` (Night soil dynamics), `engine/crop-operations.ts` (cover service credit, till compaction).
-- **Observation:** `engine/observe.ts` (`buildObservation`, `observationDelta`, advisory/persisted basis), `engine/observe-views.ts` (notice merge and `MAX_OBSERVED_NOTICES`, herd detail), `engine/observe-alerts.ts` (`noticeEnablingTool`, `resolveEnablingTool`, `namedDeadlines`, `herdDecisionProjection`, `previousDayResult`, `deepCompactionCarryoverAlerts`, `finalizeAlert`), `providers/prompt.ts` (`buildDayPrompt`, `selectPromptAlerts`, `visibleToolNames`, `MAX_PROMPT_ALERTS`).
-- **Integrity:** `engine/state/invariants.ts` (`assertStateInvariants`, `assertSummaryInvariants`, `assertFieldChemicalState`, `assertFoodSafetyState`, `assertLedger`, `assertFinance`), `engine/state/invariants-foundation.ts` (`assertHealthEpisodeSeams`), `engine/state/invariants-livestock.ts` (herd bounds), `persistence/snapshot-storage.ts` (`writeSnapshotImpl`, `parseSnapshotRow`, `parseHashedRow`), `engine/enabling-tool-integrity.ts` (`installRegisteredToolNames`, `assertRegisteredToolsInstalled`, `validateRegisteredToolReference`, `validateRegisteredToolReferenceStrict`).
+- Runtime was **not re-probed**. No fixed-seed public-dispatcher probe was
+  authorized for this pass.
+- No tests, lint, typecheck, `lat check`, full checks or live providers were run.
+- No `committed-artifact` (reference delta / golden) was treated as current
+  runtime proof. Prior `prompt_results/` text is historical only.
+- All baseline run-identity values below are the documented defaults recorded
+  in `README.md`; they were not re-executed.
 
-Committed-artifact documents read: `README.md`, `CHANGELOG.md` (recent waves), `lat.md/tools.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `architecture.md`, `simulation.md`, `design-decisions.md`, `persistence.md`, `provenance-integrity.md`, `finance-night.md`, plus targeted sections of `scoring.md` searched for inventory/NAV authority.
+## Static source checks
 
-## Symbol existence checks
+| Check | Result | Evidence |
+|---|---|---|
+| Cited state seams exist | `HerdState`, `FieldState`, `InventoryLotState`, `HealthEpisodeState`, `NoticeState` resolve | `src/farmbench/engine/state/{herd-state,field-state,storage-state,foundation-seams,record-state}.ts` — source-verified |
+| Severity bounds guarded | `weedSeedbank`, `herbicideCarryover`, `weedResistance`, `fieldMoaResistance` checked in `assertFieldChemicalState`; `lotHoldUntilTick`, wet-holding clock, quality grade checked | `invariants.ts#assertFieldChemicalState`, `invariants.ts#assertStorageAssignments`, `invariants-foundation.ts` — source-verified |
+| Field mechanical severity bounds | `compaction`, `deepCompaction`, `sprayDamage`, `phosphorusStratification` have **no** invariant check | grep over `src/farmbench/engine/state/` — **gap F-03** |
+| Parity gate caller | `weather.ts#assertFrostHarvestGateParity` has 1 occurrence (declaration) in `src/` | `rg` — **gap F-01** |
+| Strict tool-reference caller | `enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict` has 1 occurrence (declaration) in `src/` | `rg` — **gap F-02** |
+| Care claim idempotency | `careTaskClaimedThisTick` called from `care.ts#recordCareTask`; `careTaskClaimedThisDay` gates same-day repeat gain | `care.ts:478-536` — source-verified |
+| Custom-work once-only | `customWorkCompletionKey` / `isCustomWorkSettled` gate `recordCustomWorkSale` | `finance.ts:246-280` — source-verified |
+| Shared outlet gate | `lotConsumptionBlock` consumed by spot, elevator, direct channels, donation, feed diversion, insurance, collateral, processing, waste | `food-safety.ts#sharedOutletLotBlock` + callers in `markets.ts`, `market-channels.ts`, `markets-tool-sell-spot.ts`, `community.ts`, `animal-enterprises.ts`, `insurance.ts`, `water-rights.ts`, `dairy-operations.ts` — source-verified |
+| Livestock sale gate | `livestockSaleGate` consumed by all sale/auction/processor/outlet handlers | 8 callers in `tools/livestock/**` and `tools/registry/**` — source-verified |
+| Observation enabling tool | `noticeEnablingTool` / `finalizeAlert` resolve and validate the tool reference | `observe-alerts.ts:5927-6040` — source-verified |
+| Prompt alert slice | `selectPromptAlerts` sorts by severity and dedups by id; `buildDayPrompt` records dropped critical/deadline ids | `providers/prompt.ts:296-304, 511-` — source-verified |
+| Snapshot integrity | `writeSnapshotImpl` hashes canonical string; `parseSnapshotRow` recomputes hash and calls `assertStateInvariants` | `snapshot-storage.ts:62-110, 356-384` — source-verified |
+| Ledger once-only | `postLedgerEntry` rejects duplicate `onceKey`; rejects closed-period replay | `ledger.ts:150-192` — source-verified |
+| NAV single authority | `navFor` tags basis; `scoreFarmRun` forces liquidation basis on bankruptcy | `state/nav.ts`, `scoring.ts:1408-1432` — source-verified |
 
-Every anchor cited in the gates and findings was located in current source (file + exported name) before use: `TOOL_REGISTRY`, `availableToolsForState`, `providerVisibleTools`, `findTool`, `toolsForPhase`, `isAgentAdmitted`, `invokeTool`, `invokeToolCore`, `validateToolArgs`, `normalizeToolArgKeys`, `runTick`, `CANONICAL_SYSTEM_ORDER`, `assertSameSystemSet`, `endPhase`, `createStandardSystems`, `standardSystemNames`, `advancePhase`, `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `hasLedgerOnceKey`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `bankruptcyReason`, `environmentalQualityBreakdown`, `assertStateInvariants`, `assertSummaryInvariants`, `assertFieldChemicalState`, `assertHealthEpisodeSeams`, `writeSnapshotImpl`, `parseSnapshotRow`, `noticeEnablingTool`, `namedDeadlines`, `herdDecisionProjection`, `previousDayResult`, `buildObservation`, `buildDayPrompt`, `careStatus`, `recordCareTask`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`, `settleMortality`, `recordTreatment`, `checkLivestockSaleAllowed`, `livestockSaleGate`, `lotConsumptionBlock`, `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock`, `apiarySaleBlocked`, `clearApiaryResidueViolation`, `effectiveGradeForLot`, `dryGrainLot`, `applyCoStoredRiskIndexesNight`, `appendMaterialVectorEpisode`, `activeMaterialVectorEpisode`, `migrateHerdHealthStamps`, `autoResumeDecision`, `cancelParityKindForOrder`, `customWorkCompletionKey`, `isCustomWorkSettled`, `installRegisteredToolNames`, `assertRegisteredToolsInstalled`, `validateRegisteredToolReference`, `validateRegisteredToolReferenceStrict`.
+## Replay and year-boundary assertions (source-derived)
 
-## Authorized probe evidence
+| Assertion | Source basis | Result |
+|---|---|---|
+| Cause identity survives lot split | `splitGrainLotForUnload` spreads the full lot (keeps `sourceHerdId`, `origin`, grade, hold) | source-verified |
+| Cause identity survives processing | `value-added-processing` writes `processedFromLotId`; `lotSourceHerdIds` follows up to 8 hops | source-verified |
+| Cause identity survives herd replacement | `HealthEpisodeState.herdId` persists; a new herd gets a new id and does not inherit the episode => ownership transfer does **not** carry the episode | source-verified, **partial gap (F-05)** |
+| Quarantine/withdrawal survive rollover | `quarantineUntilDay`, `lotHoldUntilTick`, `HealthEpisodeState.startedYearIndex` are absolute ordinals | source-verified |
+| Field chemical pressure survives rollover | `weedSeedbank`, `herbicideCarryover` persisted on `FieldState`; `serviceCreditPostedYearIndex` guards duplicate credit | source-verified |
+| Wet-holding history after drying | `clearWetClockIfDry` sets `wetHoldingHours`/`wetHoldingLimitHours` to `undefined`; only `heatDamageApplied` remains when overheated | source-verified, **partial gap (F-04)** |
+| Ledger/NAV post once under retry | `postLedgerEntry` once-key; `writeSnapshotImpl` dedups `(run_id, tick, state_hash)` | source-verified |
+| Failed observation survives replay | `NoticeState.yearIndex` prevents prior-year notices reading as current | source-verified |
 
-**None.** No fixed-seed public-dispatcher probe was authorized for this audit, so no runtime evidence exists in this report. No tests, lint, typecheck, `lat check`, full checks or live model providers were run.
+## Explicit non-re-probed checks
 
-## Replay / year-boundary assertions
-
-- `advancePhase` rolls day 365 to `{ yearIndex+1, day:1 }` and touches no other state field (`src/farmbench/engine/clock.ts` lines 122-130).
-- Notice observations preserve `NoticeState.yearIndex` across the boundary; `previousDayResult` derives the previous absolute day, so day 1 reads day 365 of the prior year (`src/farmbench/engine/observe-alerts.ts` lines 367-376). The `date` projection does not preserve the year (F-01-07).
-- `HealthEpisodeState.startedYearIndex`/`startedDay` survive rollover, but an open episode is not re-keyed on herd replacement and can be dropped by the 64-row slice (F-01-02).
-- `FieldState.deepCompaction` survives rollover unchanged; the documented 0.9/year carry is never written (F-01-01).
-- `WorkOrderState.pausedYearIndex`/`dueYearIndex`, `HerdState.quarantineUntilDay` and waste due dates are compared on absolute ordinals, so a pause or deadline spanning the boundary still expires (`#pausedDays`, `#overdueDays`, `#wasteDayOrdinal`).
-- `wasteLiabilityPostedKey` is not year-scoped, so a capped remainder carried past a rollover is neither re-charged nor lost (`src/farmbench/engine/waste-system.ts` lines 292-299).
-- Snapshot replay: `writeSnapshotImpl` dedupes `(run_id, tick, state_hash)`; `parseSnapshotRow` recomputes the canonical SHA-256 and rejects a mismatch before running the invariant hub (`src/farmbench/persistence/snapshot-storage.ts` lines 62-107, 338-360).
-
-## Explicit non-re-probed statements
-
-- No dispatcher call, 365-day or 730-day run, probe, test, lint, typecheck, `lat check`, full check or live provider was executed for this audit.
-- Seeds 2 and 3 and the 730-day horizon are reasoned from absolute-ordinal and deterministic-RNG code, not executed.
-- Gate 10 is therefore **Not verifiable** at runtime; all other verdicts are source-derived.
-- No inventory lot-split writer exists in current source, so the "cause survives lot split" assertion is a coverage gap, not a verified pass.
+- Ledger/NAV before-after values for neglected/delayed chains were not
+  executed; they remain source-derived.
+- No fixed-seed probe of `invokeTool` / `invokeToolCore` / `closePhaseAtRoundLimit`
+  was run.
+- No 730-day or `realism_v1` simulation was launched.
+- No provider or model call was made.

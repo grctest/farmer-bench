@@ -1,70 +1,112 @@
-# Verification — `grain_truck_25t` entity readiness audit
+# Verification
 
-## Declared probe frame (recorded, not executed)
+Source-first re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe, `bun test` or live model provider was run.
+
+## Recorded configuration
 
 | Field | Value |
 |---|---|
-| Seed | `grain-truck-25t-audit-2026` (declared only) |
-| Ruleset | `standard` (default) |
-| Opening scenario | default opening farm / `starting_fleet` row `grain_truck_25t` |
-| Horizon | 365 days, four phases per day |
-| Runtime probe | **None.** No dispatcher call, no fixed-seed 365-day run. |
+| Seed | `farmbench` (dispatcher default) |
+| Ruleset | default (`resolveRunConfig` defaults) |
+| Opening scenario | `buildStartingState(catalog)` (standard opening fleet) |
+| Horizon | 365 days / 4 phases per day |
+| Runtime probe | not performed (no operator authorization) |
 
-The frame is recorded so any future re-run is comparable. Because no call was made, no claim in this pack is `runtime-probed`.
+## Source symbol anchors
 
-## What was verified
+| Anchor | File | Symbol | Exported | Role / reachability |
+|---|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | loads/validates the truck row |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | includes `haul`/`unload_grain`/`transport_machine` |
+| `src/farmbench/catalog/equipment.ts#validateMachine` | yes | yes | yes | admits the truck row |
+| `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` | yes | yes | yes | crop handling profiles (not elevators) |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | yes | live in Night/tick |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | live via applyMachineWear |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | yes | live in tick |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | yes | live in capability gate |
+| `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | yes | 40 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | hours-based burn |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | 100 h clock |
+| `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | yes | Night service quote |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes | used by buy_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | used by lease_machine |
+| `src/farmbench/engine/equipment-acquisition.ts#sellMachine` | yes | yes | yes | used by sell_machine |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | used by configure_machine |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | used by machineRepairQuote |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | yes | used by dealerRepairQuoteCents |
+| `src/farmbench/engine/machinery.ts#repairNetNavCents` | yes | yes | yes | returned by repair_machine |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | valuation basis |
+| `src/farmbench/engine/machinery.ts#realisticResaleValueCents` | yes | yes | yes | sale quote / NAV write |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | auction hammer |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` | yes | yes | yes | 3% + transport |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | yes | includes `tyres` |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | yes | `tyres: 365` |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | 0.25 summer-diesel freeze |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | max 8%/night |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | Night/tick pass |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | internal | invoked from createMachinerySystem (not exported; reachable) |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | internal | invoked from createMachinerySystem |
+| `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | yes | yes | yes | 8,500 |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | bin capacity gate |
+| `src/farmbench/engine/drying.ts#safeStorageMoisture` | yes | yes | yes | storage moisture check |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | shared diesel quote |
+| `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes | `refuel` tool |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | status/buy/sell/repair scheduler entries |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | observation surface |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 4-phase tick |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | balanced ledger |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | NAV opening/terminal |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | post-invoke in dispatcher |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 0.25 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | n/a (registry string) | tool name, single registration |
+| `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` | yes | yes | yes | grading only, not payload (F-GT-03) |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | admits `recommendationId` |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | internal | runs every phase |
 
-Every material claim is labelled one of: **source-verified** (read from current `src/`), **committed-artifact** (checked-in catalog row or reference artifact), **runtime-probed** (an executed run — none here), or **historical** (earlier audit or `lat.md` statement used only as a lead).
+## Code-path spot checks
 
-This is a source-only audit. No `bun test`, no full check chain, no live model provider and no dispatcher probe were run. Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds or that a season is profitable.
-
-## Design corpus read (intent)
-
-Non-test Markdown directly under `lat.md/` was surveyed, with focused reads of `machinery-labor.md` (wear, fuel/logistics, acquisition/auctions, contractor capacity, shop/parts, cross-cutting behavior), `crop-operations.md` (hauling and storage), `marketing-channels.md` (elevator/freight), `compliance-trade.md`, `weather.md`, `land-water.md`, `finance.md`, `finance-night.md`, `scoring.md`, `catalog-domains.md`, `catalog.md`, `catalog-loaders.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `tools.md`, `simulation.md`, plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used to establish status.
-
-A stale intent statement was found: `lat.md/scoring.md` says the opening fleet's recorded resale is un-haircut versus its sale quote. Current `src/farmbench/engine/scenario.ts#586-640` recomputes opening resale through `withRecomputedResale`, so the source resolves the split the doc still describes (finding TR-SCORING-DOC).
-
-## Source inspected (pack-specific, current)
-
-- `src/farmbench/catalog/data/equipment.json` (`grain_truck_25t` row 250; `starting_fleet` row 1039)
-- `src/farmbench/catalog/equipment.ts` (`parseEquipmentCatalog`, `EQUIPMENT_OPERATIONS`, `validateMachine`)
-- `src/farmbench/catalog/grain-handling.ts` (`loadGrainHandlingCatalog`) and `catalog/data/grain-handling.json`
-- `src/farmbench/engine/machinery.ts` (wear, cold, fuel, service, breakdown, configure, repair, resale, auction, odometer)
-- `src/farmbench/engine/machinery-system.ts` (Night passes, road-haul burn, lay-up, cold exposure)
-- `src/farmbench/engine/equipment-acquisition.ts` (`buyMachine`, `sellMachine`, `leaseMachineCostCents`)
-- `src/farmbench/engine/calibration.ts` (`CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`)
-- `src/farmbench/engine/crop-quality.ts` (`publishedTestWeightBandForCrop`)
-- `src/farmbench/engine/crop-haul.ts` (`haulLoadGate`, `applyHaulWorkOrder`, `recordedHaulDistanceKmBasis`)
-- `src/farmbench/engine/task-assignments.ts` (`FARM_CDL_EXEMPT_MILES`, `haulDistanceKmForDest`, `cdlGateForHaul`)
-- `src/farmbench/engine/calibrated-livestock.ts` (`CALIBRATED_MACHINERY`, `axleLimitLb`)
-- `src/farmbench/engine/scheduler/index.ts` (`haulComplianceVerdict`), `scheduler/capacity.ts`, `scheduler/work-orders.ts`
-- `src/farmbench/engine/transaction-friction.ts` (`appraisalResaleCents`)
-- `src/farmbench/engine/fuel-pricing.ts`, `storage-logistics.ts`, `drying.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `tick.ts`, `ledger.ts`, `state/invariants.ts`, `scenario.ts`
-- `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-configure.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `logistics.ts`, `registry-work-order-activation.ts`, `machinery/hire-contractor.ts`
-- `src/farmbench/tools/registry.ts`, `input-schema-fallbacks.ts`, `registry-types.ts`
-- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`
-
-## Registration cross-check
-
-Each truck-facing tool name was located in exactly one registry source file: `get_machinery_status`, `buy_machine`, `lease_machine`, `sell_machine`, `refuel`, `calibrate_equipment`, `configure_machine`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `unlay_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`, `haul_load`, `unload_grain`, `hire_contractor`. `TOOL_BY_NAME` construction throws on duplicates (`registry.ts#907-917`); `providerVisibleTools` and `exportToolSchemas` share `isAgentAdmitted`.
-
-## Probes
-
-None. No fixed-seed dispatcher probe was authorized; the optional probe was skipped. Runtime behavior was **not re-probed**. Committed artifacts (catalog rows) are dated evidence, not proof of current behavior; current behavior here comes from source reads only.
-
-## Limits
-
-- Source-derived arithmetic can prove a mispricing or an unreachable failure path; it cannot prove that a dispatcher path succeeds.
-- Economic conclusions are arithmetic on published catalog/engine constants (e.g., 165,000c opening NAV, 870,000c used NAV, 6.3 L one-way per 18 km load), not a profitable seed.
-- The prior report in this folder was used only as a historical lead; its open findings were re-derived from current source before being carried, changed or resolved.
-
-## Evidence-class counts
-
-| Class | Used for |
+| Check | Result |
 |---|---|
-| source-verified | all handler/registration/gate/Night/ledger/NAV claims |
-| committed-artifact | catalog row values, starting-fleet anchor, receiving bands |
-| runtime-probed | nothing |
-| historical | prior report IDs, `lat.md` intent (including the stale scoring statement) |
+| `grain_truck_25t` row exists once, `kind: truck`, `tier: T1`, `lead_time_days: 7`, `fuel_l_per_km: 0.35`, `payload_tons: 25`, `fuel_capacity_l: 300` | confirmed (`catalog/data/equipment.json`) |
+| Starting fleet row has `condition 60 / engine_hours 6500 / resale_value_cents 2200000` | confirmed |
+| Single registration for every machinery tool (`buy_machine`, `sell_machine`, `lease_machine`, `repair_machine`, `schedule_maintenance`, `configure_machine`, `calibrate_equipment`, `refuel`, `lay_up_machine`, `unload_grain`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`) | confirmed via `rg "name: '"` |
+| `haulLoadGate` payload = floor(25*2000/56) = 892 bu; spring axle = floor(15000*3/56) = 803 bu | confirmed |
+| `roadHaulBurnL` uses `chargedRoadKm(order)` (field plan distance) for a live order | defect confirmed (F-GT-01) |
+| `unload_grain` refuses trucks (`grainTankCapacityBu` undefined) | defect confirmed (F-GT-02) |
+| `HAUL_DISTANCE_KM` max is 42 km (26 mi) < `FARM_CDL_EXEMPT_MILES = 150` | defect confirmed (F-GT-04) |
+| `queueIdleCents` returned by `haul_load` but only posted in `settle_elevator`/`sell_spot` | defect confirmed (F-GT-05) |
+| `hire_contractor` `hauling`/`trucking` recorded-only | defect confirmed (F-GT-06) |
+| `machineCapabilityVerdict` refuses non-capable bound machines for haul/unload/transport | confirmed |
+| `applyMachineWear` formula `min(5, hours*wearFactor*0.1*weatherMultiplier*(1+overload))` | confirmed |
+| Cold vs warm `wearFactor` = 4 vs 0.5 | confirmed |
+| `breakdownHazard` formula + 0.6 cap | confirmed |
+| `repairDowntimeDays` 2/4 base + 0/5/2 parts − express − yard, floor 1 | confirmed |
+| `auctionSettlement` 3% + 15,000, `AUCTION_MARKET_NOISE_PCT` 0.1, `AUCTION_RELIST_COST_CENTS` 7,500 | confirmed |
+| `scoreFarmRun` NAV includes `state.machinery.machines[].resaleValueCents` | confirmed |
+| `assertStateInvariants` called from `runner/dispatcher.ts` post-invoke | confirmed |
 
-Back to the [pack index](README.md).
+## lat.md references checked
+
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+`lat.md/machinery-labor.md` (`#Machinery wear`, `#Fuel and logistics`,
+`#Acquisition and auctions`, `#Shop, parts and preventive maintenance`),
+`lat.md/catalog-domains.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md`,
+`lat.md/crop-operations.md#Hauling and storage`, `lat.md/marketing-channels.md#Elevator and freight`,
+`lat.md/compliance-trade.md`, `lat.md/weather.md`, `lat.md/land-water.md`,
+`lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`,
+`lat.md/tool-domains.md`, `lat.md/core-primitives.md`, `lat.md/state-model.md`,
+`lat.md/invariants.md`, `lat.md/tools.md#Observations`, `lat.md/simulation.md#Tick ordering`,
+plus root `README.md` and `CHANGELOG.md`.
+
+All present; the `#Heading` anchors for Hauling and storage, Elevator and freight, Machinery
+wear, Fuel and logistics, Acquisition and auctions, Observations and Tick ordering resolve.
+
+## Evidence-class summary
+
+- `source-verified`: all findings and stage traces in this report.
+- `committed-artifact`: not relied on.
+- `runtime-probed`: none.
+- `historical`: prior prompt notes only.
+

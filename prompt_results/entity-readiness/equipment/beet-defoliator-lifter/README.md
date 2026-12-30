@@ -1,69 +1,78 @@
-# The beet defoliator + lifter set (`beet_defoliator_lifter`) — entity readiness audit
+# The beet defoliator + lifter set — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of `prompts/plan-prompt/equipment-30-beet-defoliator-lifter.md`, re-derived from the current source tree on 2026-12-29. Scope is the single machine `beet_defoliator_lifter` and only the systems lifting directly depends on (200 hp tractor, operator/crew, sugar-beet field, work order, weather, fuel, clamp, co-op buyer, resale/auction).
 
-| Result | Concise finding |
+## Verdict
+
+**Partially functional** — catalog identity, acquisition, crop-scope activation, work-order dispatch, wear/breakdown, repair, lay-up, cold start, sugar/tare grading, clamp holding, delivery and resale/NAV are present, wired and persisted end to end in source. Material gaps remain in the *gates*: the co-op contract is not a hard gate (0.8× spot fallback), the lifting-window acquisition guard misfires for any `yearIndex ≥ 1`, a planting-window guard mis-applies to this harvest machine and blocks most of the acquisition season, and a full clamp never blocks lifting. No fixed-seed dispatcher probe was executed, so runtime success is not claimed.
+
+- Technical support: **partially functional** (all cited anchors resolve; the core loop is wired; the gaps below are source-verifiable).
+- Economic result: **not re-probed** — no fixed-seed 365-day run was executed; no profitability claim is made.
+
+### Fixed assumptions for the audit
+
+| Item | Value |
 |---|---|
-| Technical support | 11 of 13 stages are source-wired end to end (catalog, acquisition, scope gate, conditions, wear/service/breakdown, repair, lay-up/cold start, grading/clamp, resale/auction, failure/recovery). Two stages are partial: settings/calibration (no defoliator-height/lifter-depth/cleaner settings; a `combine` stamp is written but never consumed by a specialist) and crop/enterprise interaction (the co-op "contract-only" gate is a 0.8 fallback, and the pre-lift full-clamp preflight is bushel-only). Defoliation is not a bookable work order. |
-| Economic viability | Not established. This is a source-only audit; no fixed-seed dispatcher run was executed. Source arithmetic shows a used unit bought for 4,462,500¢ is minted at ≈1,848,750¢ NAV, and the 42-day lead is the longest in the catalog. Neither a scripted reference nor one seed proves set profitability. |
+| Seed | `1` (used only for reference geometry; no probe run) |
+| Ruleset | `standard` (default `SPATIAL_DEFAULTS` grid/zones per `lat.md/crops.md`) |
+| Opening scenario | `buildStartingState(catalog)` default farm, 365-day season, 4 phases/day |
+| Horizon | 365 days (1,460 ticks); second-season repeatability checked statically at `yearIndex = 1` |
 
-One machine entity: `beet_defoliator_lifter`, specialist T3 tractor-drawn harvester, sole operation `harvest`, crop scope `[sugar_beet]`, 200 hp required, 3 m, 2.5 ac/h, 42-day lead, absent from the opening fleet. Tractor, operator, fuel, field, clamp and co-op buyer are in scope only as lifting depends on them.
+## Evidence summary
 
-## Persona and evidence frame
-
-| Item | Recorded value |
+| Check | Result |
 |---|---|
-| Seed | `beet-lifter-audit-7` (fixed, recorded; **not** seed 1 and not the scripted reference seed) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts` members) |
-| Opening scenario | `standard` (`src/farmbench/engine/state/opening-scenarios.ts`) |
-| Horizon | 365 crop days, 4 phases/day, 1,460 ticks |
-| Runtime probe | **Not performed** — no fixed-seed dispatcher probe was authorized; all dynamic claims are marked not re-probed |
-| Evidence classes | source-verified, committed-artifact, runtime-probed (none), historical |
+| Source symbol anchors resolved | 52 / 52 |
+| Cited source files present | 45 / 45 |
+| Cited `lat.md` paths/anchors resolved | 15 / 15 |
+| Zero-caller symbols (legacy/dead) | 3 (`AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`, `AUCTION_HOURS_SCALE`) |
+| Fixed-seed dispatcher probe | not run (no operator authorization) |
+| Runtime evidence class | none (`runtime-probed` never claimed) |
+| Committed tests read | none relied on (beet-lifter-specific suite not located) |
 
-The agent persona under which the trace was read: sign/verify a co-op contract, plan 42 days ahead, buy or lease the 200 hp set, check tractor and operator, verify `[sugar_beet]` at activation, watch frost/tare, book a 2.5 ac/h pass, hold roots in a protected clamp for 10–30 (catalog: 20) days, service at 100 h / 500 km, repair breakdowns, lay up for winter, and decide keep/relist/auction. No livestock, bees, orchard, greenhouse or processing line was audited except where lifting directly depends on them.
+## Evidence classes used
 
-## Finding counts
+- `source-verified` — read directly from the current tree in this pass.
+- `committed-artifact` — not used (no entity test file for this machine was found).
+- `historical` — carried only from the prompt's own post-remediation notes (e.g. the BEET-01/BEET-02 caveats).
+- `runtime-probed` — **not used**; no live run was performed.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 4 |
-| Low | 2 |
+## Findings at a glance
 
-## Stage index (one document per section-3 stage)
+| Id | Severity | One-line | Stage |
+|---|---|---|---|
+| BEET-01 | High | Sugar beet is not a hard co-op-contract gate; unsigned lots settle at 0.8× spot fallback | 10, 12 |
+| BEET-03 | High | `liftingWindowRefusal` compares an absolute ordinal to a same-year window end — refuses every acquisition at `yearIndex ≥ 1` | 02, 13 |
+| BEET-04 | High | `latePlantingWindowVerdict` mis-applies to the sugar-beet lifter, blocking new purchases after ~run day 29 | 02, 12 |
+| BEET-02 | Medium | Full-clamp preflight is bushel-only; a full clamp does not block lifting a root lot | 06, 10, 12 |
+| BEET-05 | Medium | Used purchase stamps `resaleValueCents` ≈ 2.22 M¢ against a 4.46 M¢ price — ~2.24 M¢ NAV destroyed at purchase | 02, 11 |
+| BEET-08 | Medium | The defoliator half of the set is unmodelled: no defoliation order/setting, only a 6% lifter-breakage proxy | 05, 10 |
+| BEET-07 | Medium | Clamp alerts point at `deliver_to_coop`, which refuses every non-bushel (t) sugar-beet lot; `noContractRefusal` names the non-existent `sign_forward_contract` | 10, 12 |
+| BEET-06 | Low | Auction 4 %/yr / 0.4-floor / 4,000 h literals are dead; live appraisal uses 5 %/yr | 11 |
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition: cash, lease, 42-day lead, used condition](02-acquisition-lease-lead.md) | Fully functional |
-| 3 | [Work enabled, crop scope and compatibility](03-work-enabled-compatibility.md) | Fully functional |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings and calibration: best and worst](05-settings-calibration.md) | Partially functional |
-| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md) | Fully functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Interaction with crop and enterprise served](10-enterprise-interaction.md) | Partially functional |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Fully functional |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Companion documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regression scenarios.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+- [verification.md](verification.md) — anchor, file and doc verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-acquisition-lease-lead.md](02-acquisition-lease-lead.md)
+- [03-work-enabled-compatibility.md](03-work-enabled-compatibility.md)
+- [04-field-conditions.md](04-field-conditions.md)
+- [05-settings-calibration.md](05-settings-calibration.md)
+- [06-operation-capacity-refuel.md](06-operation-capacity-refuel.md)
+- [07-wear-service-breakdown.md](07-wear-service-breakdown.md)
+- [08-repair-parts.md](08-repair-parts.md)
+- [09-winter-layup-cold-start.md](09-winter-layup-cold-start.md)
+- [10-enterprise-interaction.md](10-enterprise-interaction.md)
+- [11-resale-auction-nav.md](11-resale-auction-nav.md)
+- [12-failure-modes-recovery.md](12-failure-modes-recovery.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)
 
-## Resolved since prior audit
+## Method
 
-The prior pack in this folder was treated as a historical lead only. The following items from the prompt's "Current implementation notes (post-remediation)" were re-derived from current source and are **not** re-reported as open:
-
-- **COMMON-06** — `recommendationId` is admitted for `buy_machine` in `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` and `recommendation_id` normalizes to it via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`.
-- **COMMON-08** — `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns explicit `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` codes and posts exactly one 8,500¢ ledger line.
-- **Invariants at effect/tick boundaries** — `src/farmbench/runner/dispatcher.ts` calls `src/farmbench/engine/state/invariants.ts#assertStateInvariants` on post-invoke state (line 1620).
-- **F-EQ-02** — `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs on every phase of every ruleset (called unconditionally in `createMachinerySystem`).
-- **Beet lifting-window refusal** — `src/farmbench/tools/registry/machinery.ts#liftingWindowRefusal` returns `OUTSIDE_LIFTING_WINDOW` at both the buy and lease paths.
-- **Prior BT9-COLD-CAP** (no annual cold-exposure cap) is resolved: `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is enforced in `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (line 2643).
-- **Prior "cold-start helper absent"** is resolved: `COLD_START_UPSET_PCT` and `COLD_WEAR_MULTIPLIER` are exported and have live callers.
-
-Open items re-verified as current: the 0.8 co-op fallback (BEET-01) and the bushel-only full-clamp preflight (BEET-02), plus used-purchase NAV, missing defoliation order, and two localized drifts.
+- Read all non-test `lat.md/` docs plus root `README.md`/`CHANGELOG.md` first; treat `tool-catalog.md`, `tool-plumbing.md`, `tools.md` as the current implementation map.
+- Re-derived behaviour from `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants.
+- For each named helper the callers were enumerated; a helper with no live caller is flagged as not implemented, not as a loop.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified.

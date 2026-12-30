@@ -1,208 +1,327 @@
 # Findings and fixes — `cut_flowers`
 
-Run identity: seed `1`, ruleset `standard`, standard opening, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365/730 days; seeds `2`/`3` recorded as unexecuted repeats. Evidence classes: **source-verified** (SV, read directly in `src/farmbench/**`), **committed-artifact** (CA, catalog/`lat.md`/README/CHANGELOG), **runtime-probed** (RP — none; no probe authorized), **historical** (H — prior `prompt_results/` leads only). Runtime **not re-probed**; no tests, lint, typecheck or `lat check` were run.
-
-Severity: **Critical** = core-loop blocker/state corruption/money mint; **High** = major missing consequence, exploitable bypass, material valuation failure; **Medium** = partial mechanic, hidden state, material agent friction; **Low** = localized helper/schema/document drift.
+Re-derived on 2026-12-29 from the current tree. Evidence class for every finding:
+`source-verified` (no runtime probe authorized; no tests, lint, typecheck or
+`lat check` run). Severity scale per the shared consequence contract:
+**Critical / High / Medium / Low**.
 
 ## Resolved since prior audit
 
-The historical folder `prompt_results/consequences/crops/cut-flowers/` (without the `16-` prefix) was read **after** the current source trace and is **historical** only. Every prior finding was re-verified against current source:
+The prior pass in this folder (2026-12-28) recorded twelve findings. Re-checking
+each against the current tree:
 
-| Prior finding | Current status | Implementing symbol / gap |
-|---|---|---|
-| F1 (High) missed-cut carry-over marker | **STILL OPEN** | `UNHARVESTED_HISTORY_MARKERS` still contains only `pumpkin`/`dry_bean` (`field-history.ts:689-693`); no `cut_flowers` successor haircut. |
-| F2 (Medium) stem contamination unmodeled | **STILL OPEN** | `evaluateFlowerQuality` (`flower-quality.ts:85-130`) still has no contamination input. |
-| F3 (Low) `hold_flowers` hint → `hold_produce` | **STILL OPEN** (prior "none required" reversed) | `enabling-tool-aliases.ts:5`; working action `manage_storage action=hold_flowers` (`storage.ts:2391`). Now F11. |
-| F1 (Critical, current report) zoned agronomy bypass | **STILL OPEN** | `agronomy.ts:2124` still passes no `quality`; `crop-zones.ts:800-815` defaults to 1. |
-| F2 (High) whole-field cold stamp without assignment | **STILL OPEN** | `crop-completion.ts:1542-1549`. |
-| F3 (High) zoned harvest no cooler gate | **STILL OPEN** | `crop-zone-commit.ts:1006-1118`. |
-| F4 (High) zoned cut bypasses crew/PPE | **STILL OPEN** | `crop-zone-commit.ts:698-752`. |
-| F5 (High) partial settlement leftover value | **STILL OPEN** | `flower-enterprise.ts:583-613`. |
-| F6 (High) pollination absent from grade | **STILL OPEN** | `flower-quality.ts:33-42`, `crop-completion.ts:1562-1565`. |
-| F7 (High) whole/zoned valuation divergence & premium swallowed | **STILL OPEN** | `crop-completion.ts:1585-1590` vs `crop-zones.ts:1384-1390`; `market-sale-paths.ts:694-708`. |
-| F16 (High) failed-cooler override missing at `sell_direct` | **STILL OPEN** | `market-channels.ts:169-199` vs `flower-enterprise.ts:523-524`. |
-| F8 (Medium) zoned cut no nutrient export | **STILL OPEN** | `crop-zone-commit.ts:1062-1064,1149-1188`. |
-| F9 (Medium) zoned cut delay = 0 | **STILL OPEN** | `crop-zone-commit.ts:1039`. |
-| F10 (Medium) no cut-window deadline | **STILL OPEN** | no alert in `observe-alerts.ts`; `observe-views.ts:3395-3412` shows counter only. |
-| F11 (Medium) hint misroute | **STILL OPEN** | `enabling-tool-aliases.ts:5`; `hold_produce` `NON_PRODUCE_CROP` (`storage.ts:3143-3149`). |
-| F12 (Medium) unheld lots hidden from storage slice | **STILL OPEN** | `observe-views-slices.ts:169-173`. |
-| F13 (Low) annual stand survives boundary / counter reset | **STILL OPEN** | `phenology.ts:381-393`, `crop-completion.ts:1883-1895`; annual stands not expired (`:1871-1879`). |
-| F14 (Low) provisional hardiness undisclosed | **STILL OPEN** | `frostHardinessIsProvisional` (`water-rights.ts:1268`) has no caller. |
-| F15 (Low) dead flower helpers | **STILL OPEN** | `flowerDemandRolloverSnapshot` (`flower-enterprise.ts:765`) no caller; `SPECIALTY_FOR_OPERATION.cut_flowers` (`scheduler/index.ts:265`) unused by cuts. |
+| Prior id | Prior finding | Current status | Implementing symbol / reason | Evidence |
+|---|---|---|---|---|
+| F-01 | Uncooled whole-field lot decays at the refrigerated rate | **Still open** | `crop-completion.ts` still stamps `holdingTempC` on unheld lots; `flowerDecayParameters` still infers `mode: 'cooler'` | source-verified |
+| F-02 | Zoned cuts skip nutrient export and the delayed-cut grade penalty | **Still open** | `crop-zone-commit.ts` still has `isFlowerCropId(cropId) ? undefined : settleZonedHarvest(...)` and `daysDelayed: 0` | source-verified |
+| F-03 | Annual florist demand cap bypassed by `sell_direct` | **Still open** | `market-channels.ts#sell_direct` still never calls `flowerDemandHeadroom` | source-verified |
+| F-04 | Two florist price authorities disagree | **Still open** | `settleFloristDemand` still passes book value without `bookValueIsCostBasisOnly`; `sell_direct` still applies the +18 % premium | source-verified |
+| F-05 | No in-season disease / humid-hold mould seam | **Still open** | `PEST_PROFILES.dry_bean_sclerotinia.cropIds` is still `['dry_bean','sunflower']`; no flower mould path | source-verified |
+| F-06 | `flowerHarvestGrade` flowering-heat term unreachable | **Still open** | `harvestQualityOverlay` still calls `evaluateFlowerQuality` without `floweringHotDays` | source-verified |
+| F-07 | Cut window / readiness not observable; `gddToNextCut` 650-based | **Still open** | `observe-views.ts` / `observability.ts` publish only `cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut` | source-verified |
+| F-08 | Provisional frost hardiness not disclosed | **Still open** | `frostHardinessIsProvisional` has no caller | source-verified |
+| F-09 | `flower_cutter` specialty gate has no caller | **Partially resolved, still open** | The **equipment** side now fails closed: `machine-capability.ts` requires a bound flower-scoped cutter and rejects a combine header (`IMPLEMENT_INCOMPATIBLE`). The **worker skill** side (`FLOWER_CUT_SPECIALTY.minSkill = 0.6`) is still never consulted by `postFlowerCutLabour` | source-verified |
+| F-10 | Annual flower stand carries into year 2 with a reset counter | **Still open** | `advanceFieldCrop` resets `flowerCutting` but never clears a non-perennial stand | source-verified |
+| F-11 | Partial settlement culls the remainder of the same lot | **Still open** | `settleFloristDemand` still rewrites any leftover with `grade: 'cull'` | source-verified |
+| F-12 | Cooler run-rate vs demand ceiling not observed | **Still open** | `FlowerEnterpriseObservation` has no demand-ceiling revenue line | source-verified |
+| prior-prior F-01/F-02 | Symbol-existence artefacts (`flowerCutCycleForYear` not exported; `holdFlowers` not exported) | **Not defects** | `flowerCutCycleForYear` is exported from `phenology.ts:385`; `holdFlowers` is an intentionally private handler reached from `manage_storage action=hold_flowers` (`storage.ts:2643`) | source-verified |
 
-**No prior finding is resolved by a current implementing symbol.** This is stated explicitly because the audit contract requires each old finding to be resolved or still-open.
+No prior finding is closed by a new implementation in this pass. One new
+finding (F-13) is added below.
 
 ## Findings (severity-ranked)
 
-### F1 (Critical) — Zoned stand agronomy bypasses every stress, rotation and pollination channel
+### F-01 (High) — uncooled whole-field flower lot decays at the refrigerated rate
 
-- **Where / caller chain:** `agronomy.ts#createAgronomySystem` `advanceAllZones` call (`:2124-2170`) → `crop-zones.ts#advanceZoneTick` (`:800-830`) → `phenology.ts#advanceCropStandTick` (`:700-828`).
-- **Persisted before/after:** on a zoned `cut_flowers` stand, `qualityHistory` rows have `waterQuality=nutrientQuality=pestQuality=managementQuality=1` and absent `pollinationFactor` regardless of irrigation/N/hive/rotation state; `cumulativeQuality` equals the fully cared control. Whole-field stands use the same helpers correctly (`agronomy.ts:1946-2031`).
-- **Ledger/NAV:** no stress factor reaches grade or yield on the default path, so neglect produces no NAV loss and no observable warning — the core neglect consequence is inert on every opening field.
-- **Evidence:** SV.
-- **Fix:** in `createAgronomySystem`, compute the per-zone `DailyQualityInputs` exactly as the whole-field branch does (zone water/ET deficit via `etWaterQualityFactor`, `applyCropNutrientUptake`/`nutrientQuality`, `pollinationFactor` with per-zone acres and effective hives, `refinedRotationQualityFactor`/`zonedRotationPenaltyFactor` over zone history) and pass as `quality` to `advanceAllZones`; `advanceZoneTick` already forwards `input.quality`.
-- **Negative regression:** zoned F-001, plant `cut_flowers`, skip irrigation/N/hives through bloom; assert every `qualityHistory` row is neutral *today*, then after fix assert strictly lower `cumulativeQuality`, lower grade at `harvest_field`, and a water/N stress alert.
-- **Positive regression:** on-time `irrigate_field`+`fertilise_field`+hives → full quality, grade ≥ neglected, no extra ledger mint.
+- **Where.** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  (`heldStorageQuality` spread stamps `holdingTempC: cooling.holdingTempC` and
+  `holdingRhPct` onto a lot created with no `storageStructureId`),
+  `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+  (flower branch: `holdingMode` is `undefined`, `holdingTemperatureC` is passed
+  from the stamp), `src/farmbench/engine/flower-quality.ts#flowerDecayParameters`
+  (`linkedCooler` inferred from a numeric temperature).
+- **Caller chain.** `harvest_field` (whole-field) → `applyFlowerHarvestCompletion`
+  → lot with `storageQuality.holdingTempC = 3.5` and no `storageStructureId` →
+  Night `advanceStoredCropQuality` → `advanceFlowerQuality` → mode inferred
+  `'cooler'` → `decayPerDay = 1.0` instead of the 4.75 no-cooler rate.
+- **Effect.** Skipping `hold_flowers` on a whole-field crop costs one vase day
+  per Night instead of 4.75, and the lot reaches `cull` after ~7 nights instead
+  of 2. Contradicts `lat.md/flowers.md` ("Without a cooler the night model falls
+  back to `NO_COOLER_TEMPERATURE_C` and `NO_COOLER_RH_PCT`"). The zoned path is
+  unaffected (it does not stamp temperatures).
+- **Exact fix.** In `advanceStoredCropQuality`, pass an explicit
+  `holdingMode: 'no_cooler'` (or omit the temperature/rhumidity arguments)
+  whenever `lot.storageStructureId === undefined` or
+  `flowerLotCoolingGate(state, lot).ok` is false. In `flowerDecayParameters`,
+  require `input.holdingMode === 'cooler'` before using a temperature/RH stamp
+  (drop the `linkedCooler` heuristic). Keep the harvest-side stamp as a target
+  readout only.
+- **Positive regression (fixed).** Calls: `plant_field` → `harvest_field`
+  (zone-less, in window) → `end_phase` Night ×2. Assert
+  `remainingVaseLifeDays` drops by `2 × 4.75` clamped ≥ 0, `grade === 'cull'`,
+  `damagePct >= 75`, no `crop_sales` posting, and NAV reflects the written-down
+  `valueCents`.
+- **Negative regression (fixed).** Same harvest then
+  `manage_storage action=hold_flowers`, Night ×2: assert
+  `remainingVaseLifeDays` drops by exactly 2.0 and the grade is unchanged.
 
-### F2 (High) — Whole-field harvest stamps cooler holding without assigning the lot to the cooler
+### F-02 (High) — zoned flower cuts skip nutrient export and the delayed-cut grade penalty
 
-- **Where:** `crop-completion.ts#applyFlowerHarvestCompletion` `heldStorageQuality` (`:1542-1549`); consumed by `crop-quality.ts#advanceStoredCropQuality` (`:1296-1332`) and `infrastructure-assets.ts#flowerLotHoldingFailed` (`:554-576`).
-- **Persisted before/after:** minted lot has `storageQuality.holdingTempC=3.5`, `holdingRhPct=92.5`, `storedYearIndex/Day`, but **no** `storageStructureId`; `flowerCoolerLoadBunches` never counts it, `flowerCoolerCapacityGate` is never called, and `flowerLotHoldingFailed` returns false.
-- **Ledger/NAV:** decay runs at 1.0/day instead of 4.75/day with no cooler energy posted; premium grade survives with no cooler.
-- **Evidence:** SV.
-- **Fix:** remove the `holdingTempC`/`holdingRhPct` stamp from `applyFlowerHarvestCompletion`; mint the lot unheld as `harvestZone` does. In `advanceStoredCropQuality`, read holding conditions only from a linked structure when `storageStructureId` is present; with no structure pass `holdingMode:'no_cooler'`. Require `manage_storage action=hold_flowers` to stamp setpoints and consume capacity.
-- **Negative regression:** zone-less field `harvest_field` without `hold_flowers`, advance 3 Nights → assert 4.75/day decay and forced cull at sale (current: 1.0/day, premium survives).
-- **Positive regression:** `harvest_field` then `manage_storage action=hold_flowers` → structure id stamped, capacity consumed, 1.0/day decay; after cooler failure the lot is forced to cull at both outlets (with F16 fixed).
+- **Where.** `src/farmbench/engine/crop-zone-commit.ts` harvest case:
+  `const settlement = zone.cropStand === undefined || isFlowerCropId(cropId) ? undefined : settleZonedHarvest({...})`
+  and `harvestQualityOverlay({ ..., daysDelayed: 0, ... })` (flower branch).
+- **Caller chain.** `harvest_field` (zoned default in `standard`) →
+  `createZonedHarvestWorkOrder` → `harvestZone` → zoned commit.
+- **Effect.** (a) `settleCropNutrientsAtHarvest` never runs: the zone
+  `soilNutrientUptakeKgHa` reset is not matched by a soil N/P/K debit, so the
+  per-cut nutrient export disappears on the default path. (b) `daysDelayed` is
+  hard-coded 0, so the `−4 × delayedDays` term in `flowerHarvestGrade` is never
+  applied on zoned cuts.
+- **Exact fix.** In the zoned harvest branch, for `isFlowerCropId(cropId)` call
+  `settleCropNutrientsAtHarvest({ soil: zoneSoil, cropId, soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE, harvestedYieldPerAcre: flowerBunchesToPounds(cropId, lot.quantity) / zoneAcres, yieldUnit: 'lb' })`
+  and write the result into `zoneSoils[zoneId]`; compute
+  `daysDelayed = harvestDelayDays(zone.cropStand, completedClock)` and pass it
+  into the flower `harvestQualityOverlay` instead of `0`.
+- **Positive regression (fixed).** Record `zoneSoils[zoneId]` before a zoned
+  `harvest_field`; assert N/P/K decreased by the exported amount (capped by the
+  pool) and `residueKgHa` increased. With a cut 10 days past maturity, assert
+  the grade is 40 stress points lower than a day-0 cut.
+- **Negative regression (fixed).** A cut 2 days after flowering entry yields
+  `daysDelayed === 0`; replay of the same order does not double-debit.
 
-### F3 (High) — Zoned flower harvest has no flower-cooler gate
+### F-03 (High) — seeded annual florist demand cap bypassed by `sell_direct`
 
-- **Where:** `crop-zone-commit.ts#applyZoneDECommit` harvest case (`:1006-1118`) versus `crop-completion.ts:1459-1492`.
-- **Persisted before/after:** with no cooler, whole-field completion returns the order `queued` with `pausedReason=COOLING_REQUIRED`, stand intact, notice naming `build_structure`; zoned commit mints the `-cutN` lot and books labour instead.
-- **Ledger/NAV:** illegal cold-chain bypass on the default path; labour cash posted for work that should be paused.
-- **Evidence:** SV.
-- **Fix:** in the zone harvest case, before `harvestZone`, call `flowerCoolingGate(state)` when `isFlowerCropId(cropId)`; on refusal return the same paused order + notice shape as `crop-completion.ts:1460-1491`.
-- **Negative regression:** zoned field, no cooler, in-window `harvest_field` → no lot, `cutsThisYear` unchanged, order `queued` with `pausedReason=COOLING_REQUIRED`.
-- **Positive regression:** `build_structure structureKind=flower_cooler` then repeat → one lot, counter incremented.
+- **Where.** `src/farmbench/tools/registry/market-channels.ts` `sell_direct`
+  handler (uses `channel.daily_capacity_units` only; no `flowerDemandHeadroom`
+  call); catalog `markets.json` `florist_direct`
+  (`daily_capacity_units: 2400`, `price_premium_pct: 18`).
+- **Effect.** `settle_florist_demand` caps annual florist sales at
+  `floristDemandCapBunches` (120–480). `sell_direct channel=florist_direct`
+  sells up to 2,400 bunches/day with no annual cap and no
+  `flowerDemand.settlements` row, so the seeded demand-cap consequence is
+  optional.
+- **Exact fix.** For `isFlowerCropId(crop)` and a `direct` channel, route
+  through `flowerDemandHeadroom`: refuse with `CAPACITY_EXCEEDED` +
+  `enablingTool: 'settle_florist_demand'`, or record a
+  `flowerDemand.settlements` row keyed `${year}:${crop}:${day}` and decrement
+  headroom. One authority for the annual cap.
+- **Positive regression (fixed).** Exhaust the cap with
+  `settle_florist_demand`, then `sell_direct(channel='florist_direct',
+  crop='cut_flowers', quantity=10)`: assert `CAPACITY_EXCEEDED`, zero inventory
+  and cash change, headroom still 0.
+- **Negative regression (fixed).** With headroom 400, settle 100 via
+  `settle_florist_demand`; headroom becomes 300, a second `sell_direct` of 100
+  is refused; the daily counter resets after `end_day` but headroom does not.
 
-### F4 (High) — Zoned flower cut bypasses the crew/PPE gate and posts cash labour
+### F-04 (High) — two florist settlement routes price the same lot differently
 
-- **Where:** `crop-zone-commit.ts#settleZoneFlowerCutLabour` (`:698-752`) vs `crop-completion.ts:1497-1541`; `labor.ts#postFlowerCutLabour:253`.
-- **Persisted before/after:** when `postFlowerCutLabour` refuses (`WORKER_NOT_EMPLOYED`, `PPE_REQUIRED`, `OPERATOR_EXHAUSTED`, `PREREQUISITE`), the zone path still posts a `labor`/`cash` fallback and proceeds to mint the lot; whole field refuses to mint.
-- **Ledger/NAV:** a zoned cut needs no cutter, gloves, or shift capacity, and pays a charge instead — the labour prerequisite consequence is converted into a fee.
-- **Evidence:** SV.
-- **Fix:** settle cut labour before minting; on refusal return paused order + notice with the refusal code and enabling tool. If the owner fallback is intended, gate it exactly as `crop-completion.ts:1509-1517` (employed crew, `cut_gloves` stocked, no bound operator).
-- **Negative regression:** zoned field, no employed cutter and no gloves → no lot, no counter change, notice names `hire_worker`/`buy_ppe`, ledger unchanged (current: lot minted + labour debit).
-- **Positive regression:** hire cutter, buy gloves, cut → one `flowerCutLabour` posting, one lot, balanced ledger.
+- **Where.** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`
+  (passes `bookValueCents` from `lot.valueCents` and `marketPriceForLot` with no
+  channel premium and no `bookValueIsCostBasisOnly`) versus
+  `src/farmbench/tools/registry/market-channels.ts` `sell_direct`
+  (`channelPrice = base × 1.18`, `bookValueIsCostBasisOnly: true` for premium
+  channels).
+- **Effect.** `applyFlowerHarvestCompletion` sets
+  `valueCentsPerUnit = base × quality.valueFactor × flowerCutHoursValueFactor`
+  (`24/(24 + 12 × acres)` = 0.667 at 1 acre, 0.5 at 2+ acres). `settledLotPriceCents`
+  caps `settleFloristDemand` at this book value unless the caller opts out. A
+  1-acre `florist_a` lot settles at ~433 c through `settle_florist_demand` and
+  ~767 c through `sell_direct` (≈77 % gap).
+- **Exact fix.** Use one price authority: have `settleFloristDemand` pass the
+  same `channelPrice` (base × `florist_direct` premium, standing-adjusted) with
+  `bookValueIsCostBasisOnly: true`, or drop `flowerCutHoursValueFactor` from the
+  lot value basis and keep it as an observation only.
+- **Positive regression (fixed).** Split one harvested lot between
+  `settle_florist_demand` and `sell_direct(florist_direct)`; assert the per-bunch
+  price is identical and the grade haircut is the only discount.
+- **Negative regression (fixed).** A `florist_a` lot priced through
+  `settle_florist_demand` is never below the `florist_c` haircut or the cull
+  haircut, and cull is still refused.
 
-### F5 (High) — Partial florist settlement keeps the sold value on the leftover lot
+### F-05 (Medium) — no in-season disease or humid-hold mould consequence for `cut_flowers`
 
-- **Where:** `flower-enterprise.ts#settleFloristDemand` (`:583-613`); NAV reads inventory at `computeNav` (`scoring.ts:771-773`).
-- **Persisted before/after:** lot of `V` cents / `N` bunches, settle `k<N` → leftover `{...lot, quantity:N−k, grade:'cull', storageQuality.flowerQuality.grade:'cull'}` with `valueCents` still `V`; cash already credited for `k` bunches. Cull cannot decay further (`keep=1`, `crop-quality.ts:1339-1348`), so the inflated value persists to the scored mark.
-- **Ledger/NAV:** sold bunches counted twice — once as cash, once as remaining inventory value.
-- **Evidence:** SV.
-- **Fix:** prorate leftover `valueCents: Math.round(lot.valueCents * leftover / lot.quantity)` (and scale `storageLossPct`), or convert the remainder into a paid disposal record instead of silently relabelling it cull.
-- **Negative regression:** 3,000 `florist_a` bunches worth `V`, settle 200 → leftover 2,800 with `valueCents=round(V×2800/3000)` and `NAV_after = NAV_before + 200×price − round(V×200/3000)` (current: leftover `V`).
-- **Positive regression:** settle all 3,000 → no lot, `NAV_after = NAV_before + revenue`.
+- **Where.** `src/farmbench/engine/pests.ts#PEST_PROFILES.dry_bean_sclerotinia`
+  (`cropIds: ['dry_bean', 'sunflower']`, `sclerotiniaAffectsCrop` at `:673`);
+  `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` passes
+  `infectionPressurePct: (stand.infectionPressure ?? 0) * 100`.
+- **Effect.** `cut_flowers` shares the `sclerotinia` rotation host group
+  (`ROTATION_PATHOGEN_HOST_GROUPS`) but is not in the disease profile, so
+  `infectionPressure` stays 0 and the contamination failure class has no
+  persisted mutation. There is also no humid-hold mould state in
+  `advanceFlowerQuality`.
+- **Exact fix.** Add `cut_flowers` to `PEST_PROFILES.dry_bean_sclerotinia.cropIds`
+  (or add a flower-specific profile) so `profileForCropState` and
+  `infectionPressure` cover the crop; add a humid-hold damage term in
+  `advanceFlowerQuality` (e.g. RH > 95 % adds damage) plus a paid cleanup action.
+  If out of scope, record it as an explicit gap in `lat.md` and the harvest
+  observation.
+- **Positive regression (fixed).** Plant `cut_flowers` after `sunflower` on a
+  wet sequence; assert `infectionPressure > 0`, lower `cumulativeQuality`, and a
+  lower grade than a clean rotation. With RH 98 % holding, `damagePct` rises
+  faster.
+- **Negative regression (fixed).** Clean rotation, dry weather: `infectionPressure === 0`
+  and the grade is unchanged; RH 75 % holding adds no mould damage.
 
-### F6 (High) — Pollination never reaches flower grade, and whole-field cut discards it from yield
+### F-06 (Medium) — `flowerHarvestGrade`'s flowering-heat term is dead
 
-- **Where:** `bees.ts#CROP_POLLINATION.cut_flowers=[0.5, light]` (`:637`), `#pollinationFactor` (`:688`); `phenology.ts#advanceCropStandTick` (`:818-824`); `crop-completion.ts:1562-1565`; `flower-quality.ts#evaluateFlowerQuality:33-42`; zone gap F1.
-- **Persisted before/after:** no-hive stand still grades `florist_a`; whole-field harvest recomputes `biologicalYield = yieldPotentialPerAcre × cumulativeQuality`, discarding `stand.biologicalYieldPerAcre` (which carries the pollination factor); zones never compute it.
-- **Ledger/NAV:** catalog `pollination_dependent` / `light` flag has no grade or revenue consequence; paid hive contracts do not improve flower value.
-- **Evidence:** SV.
-- **Fix:** add a state-derived pollination input to `FlowerQualityInput` and price it in `flowerHarvestGrade`/`evaluateFlowerQuality` (bloom count + yield-stress term when `pollinationFactor<1`); use `stand.biologicalYieldPerAcre` in `applyFlowerHarvestCompletion`; compute pollination for zones (F1 fix).
-- **Negative regression:** plant with no hives, cut in window → lot grade/yield strictly below a full-hive control, observation names hive deficit.
-- **Positive regression:** add/rent hives → grade/yield returns to control, no extra mint.
+- **Where.** `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`
+  computes `heatLossPct` from `input.floweringHotDays`; the live caller
+  `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` (line 970) does
+  not pass it.
+- **Effect.** The documented `FLOWERING_HEAT_RULES` grade band never runs. Heat
+  still reaches `cumulativeQuality` through `thermalQuality × floweringHeatFactor`
+  (`crop-kill-gates.ts`, `agronomy.ts`), so the crop is not immune — the grade
+  term is dead code and the doc is wrong.
+- **Exact fix.** Either pass `floweringHotDays: input.stand.floweringHotDays`
+  (and keep the thermal path as the single heat-loss authority by removing the
+  double application), or delete the `heatLossPct` term and correct the doc.
+- **Positive regression.** Raise `floweringHotDays` to 5 for a stand above 30 °C;
+  assert the documented grade drop happens once (`cumulativeQuality` not reduced
+  twice).
+- **Negative regression.** Hot days before flowering produce no grade change.
 
-### F7 (High) — Whole-field and zoned lots of the same grade settle at different values; florist premium swallowed
+### F-07 (Medium) — cut window and readiness not observable; `gddToNextCut` wrong basis
 
-- **Where:** `crop-completion.ts:1581-1590` (`flowerCutHoursValueFactor`) vs `crop-zones.ts:1384-1390` (no hours factor); `labor.ts#flowerCutHoursValueFactor:207`; `market-sale-paths.ts:694-708`.
-- **Persisted before/after:** a 1-acre whole-field cut books at 0.667× reference, ≥2 acres at 0.5×; zoned cuts book at 1.0×. Since `settledLotPriceCents` pays `min(book, grade-adjusted quote)`, the haircut is realised as cash; the 18 % `florist_direct` premium (markets.json:106) is absorbed because the lot book is minted at the un-premium reference.
-- **Ledger/NAV:** identical stands on zoned vs zone-less fields produce different cash; the advertised premium never reaches cash.
-- **Evidence:** SV, CA.
-- **Fix:** one valuation authority — apply `flowerCutHoursValueFactor` in `harvestZone` too, or remove it from whole-field harvest and charge cut hours only as wages. Pass `bookValueIsCostBasisOnly:true` for flower lots or mint the lot at the grade-adjusted channel quote.
-- **Negative regression:** identical stands, `sell_direct channel=florist_direct` at full standing → assert equal realised cash per bunch (current: up to 2× difference).
-- **Positive regression:** after fix both paths pay equal cash and the premium is visible, with no double posting.
+- **Where.** `src/farmbench/engine/observe-views.ts:5147` and
+  `src/farmbench/tools/registry/observability.ts:762` publish only
+  `cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut = gddTarget − gddAccrued`
+  (650-based). `get_crop_guide` maps only `harvest.kind === 'date_range'`.
+- **Effect.** The four catalog windows (run days 92–111, 122–141, 153–172,
+  184–203) are not published and the readout implies 325 GDD remaining when the
+  stand is already cuttable at `0.5 × 650 = 325` GDD.
+- **Exact fix.** Publish `windows` (start/end run days), `nextWindowEndDay` and
+  `gddToFlowering` (`max(0, 0.5 × gddTarget − gddAccrued)`) alongside
+  `gddToNextCut`; add a `window closing` alert when the last day is within 2
+  days and the stand is `flowering` with cuts remaining.
+- **Positive regression.** At flowering with 340 GDD on day 100:
+  `gddToFlowering === 0`, `windows` present, `nextWindowEndDay === 111`, and a
+  closing-day alert names `harvest_field`.
+- **Negative regression.** A stand freshly reset after cut 1 returns
+  `gddToFlowering > 0` and no closing alert.
 
-### F16 (High) — Failed-cooler cull override missing at `sell_direct`
+### F-08 (Medium) — provisional frost hardiness is never disclosed
 
-- **Where:** `flower-enterprise.ts#settleFloristDemand:523-527` vs `market-channels.ts#directSaleEffectiveGrade/#finishedGoodSaleGrade:148-200`; `infrastructure-assets.ts#flowerLotHoldingFailed:554-576`.
-- **Persisted before/after:** a lot stamped to a failed cooler is forced to `cull` by `settle_florist_demand` but settles at its pre-failure `florist_a/b/c` grade through `sell_direct channel=florist_direct`, which only checks that *some* serviceable cooler exists (`market-channels.ts:799-814`), not the lot's own stamped structure.
-- **Ledger/NAV:** two buyers read different truth; premium `crop_sales` credit can be minted from a lot the florist path refuses.
-- **Evidence:** SV.
-- **Fix:** apply `flowerLotHoldingFailed` inside `directSaleEffectiveGrade`/`finishedGoodSaleGrade` for flower lots, or resolve all outlets through one shared helper used by both settlement paths.
-- **Negative regression:** hold lot, force cooler failure (condition ≤ threshold or asset `failed`), `sell_direct channel=florist_direct` → refused/cull-priced, no premium `crop_sales` credit.
-- **Positive regression:** serviceable cooler → same lot settles at persisted grade with one cash posting.
+- **Where.** `src/farmbench/engine/water-rights.ts#frostHardinessIsProvisional`
+  (no caller); `FROST_HARDINESS_PROVISIONAL_CROP_IDS` includes `cut_flowers`;
+  `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C.cut_flowers = 2`.
+- **Effect.** The agent sees a 2 °C threshold with no provenance, contrary to
+  "disclose its provisional status rather than inventing a threshold".
+- **Exact fix.** Add `frostHardinessC` and
+  `frostHardinessProvisional: frostHardinessIsProvisional(cropId)` to the crop
+  readout in `get_field_status` and the frost alert.
+- **Positive regression.** `get_field_status` for `cut_flowers` returns
+  `frostHardinessC === 2` and `frostHardinessProvisional === true`.
+- **Negative regression.** `winter_wheat` returns
+  `frostHardinessProvisional === false` with `−5`.
 
-### F17 (High, NEW) — `sell_direct florist_direct` bypasses the seeded demand cap and once-per-day settlement
+### F-09 (Medium) — the `flower_cutter` worker specialty is not enforced
 
-- **Where:** `market-channels.ts#sell_direct:466-1143`; grep confirms **no** `flowerDemandHeadroom`/`settleFloristDemand`/`settlements` reference anywhere in `market-channels.ts`; catalog `florist_direct` channel `markets.json:101-114` (2,400 bunch/day).
-- **Persisted before/after:** `settle_florist_demand` enforces 120–480 bunch cap and key `${Y}:${crop}:${d}` (`flower-enterprise.ts:430-445,496-510`); `sell_direct channel=florist_direct` enforces only the channel's 2,400/day counter (`market-channels.ts:938-957`) and posts its own cash, leaving `flowerDemand.settlements` untouched.
-- **Ledger/NAV:** the seeded demand truth is not shared by every florist outlet; thousands of bunches can be sold above cap in one day, and `get_flower_enterprise_budget` will not show that sale in its headroom/settlement rows.
-- **Evidence:** SV.
-- **Fix:** route any `bunch`-unit sale to a flower crop through `flowerDemandHeadroom`/`settleFloristDemand` (or make the channel call the same headroom gate and settlement-key writer). At minimum, have `sell_direct` consume `flowerDemand.settlements` with the same `${Y}:${crop}:${d}` key and cap.
-- **Negative regression:** settle 480 bunches via `settle_florist_demand`, then `sell_direct channel=florist_direct` for 1,000 more → expect `CAPACITY_EXCEEDED`/`ALREADY_SETTLED` (current: succeeds).
-- **Positive regression:** one combined settlement within cap → one cash posting, headroom decreases once, budget matches ledger.
+- **Where.** `src/farmbench/engine/labor.ts#FLOWER_CUT_SPECIALTY` (`minSkill: 0.6`)
+  has no caller; `postFlowerCutLabour` checks only `worker.employed`,
+  `flowerCutPPEStocked` and the daily shift cap; the owner/crew cash fallback
+  in `applyFlowerHarvestCompletion` also bypasses it.
+- **Note.** The **equipment** requirement is enforced:
+  `src/farmbench/engine/scheduler/machine-capability.ts:943` requires a bound
+  flower-scoped cutter and rejects a combine header (`IMPLEMENT_INCOMPATIBLE`).
+  Prior F-09 is therefore only half-resolved.
+- **Exact fix.** In `postFlowerCutLabour`, reject a worker whose skill is below
+  `FLOWER_CUT_SPECIALTY.minSkill` (`WORKER_NOT_QUALIFIED`,
+  `enablingTool: 'hire_worker'`), and route the owner/crew fallback through the
+  same check.
+- **Positive regression.** Skill-0.3 worker → refusal notice, no state change;
+  skill-0.7 flower cutter → cut succeeds with one labour posting.
+- **Negative regression.** A non-flower harvest with a low-skill operator is
+  unaffected.
 
-### F8 (Medium) — Zoned flower cuts settle no nutrient export
+### F-10 (Medium) — annual flower stand survives the year boundary with a reset counter
 
-- **Where:** `crop-zone-commit.ts:1062-1064` (`settlement=undefined` for flowers) and `:1149-1188` (soil written only when settlement exists) vs whole-field `crop-completion.ts:1572-1578`; `nutrient-demand.ts#NUTRIENT_REMOVALS` flower rows.
-- **Persisted before/after:** zone soil N/P/K unchanged after four cuts; whole-field soil debited per bunch.
-- **Fix:** after `harvestZone`, call `settleCropNutrientsAtHarvest` for flower crops with the zone soil and per-bunch yield, and write the returned soil into `zoneSoils[zoneId]` like `settlementSoil`.
-- **Negative regression:** record zonesoil N/P/K, one cut → pools lower by per-bunch removal (current unchanged). Positive: fertilize restores pool; second cut debits again, capped at available pool.
+- **Where.** `src/farmbench/engine/crop-completion.ts#advanceFieldCrop`
+  (day-365 Night resets `flowerCutting = flowerCutCycleForYear(..., yearIndex+1, 1)`;
+  only `valuation.kind === 'perennial'` expires);
+  `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` multiplies by
+  `remainingCuts = expectedCutsPerYear − cutsThisYear`.
+- **Effect.** A stand cut fewer than four times in year 0 survives into year 1
+  in a mild winter, the counter reads 0, `growingCropValueCents` re-books
+  `currentCutValue × 4` for a `stand_life_years: 1` crop, and no seed is
+  debited for the second season.
+- **Exact fix.** At the crop-year boundary in `advanceFieldCrop`, clear a
+  `flowerCutting` stand whose `stand_life_years` is 1 (drop `cropStand` after
+  writing the carry-over marker), or keep the counter across the stand life and
+  refuse `expectedCutsPerYear` total cuts per stand.
+- **Positive regression.** Cut twice in year 0, run to day 365 Night: the field
+  has no `flowerCutting` stand (or `cutsThisYear` did not reset), year-1
+  `growingCropValueCents` does not re-book four cuts, and `plant_field` in year
+  1 records a seed debit.
+- **Negative regression.** A stand cut four times in year 0 is cleared at the
+  final cut (history once, counter gone).
 
-### F9 (Medium) — Zoned flower harvest prices zero delayed days
+### F-13 (Low, new in this pass) — the "cooler not serviceable" alert points at a dead-end action
 
-- **Where:** `crop-zone-commit.ts:1039` (`daysDelayed:0`) vs `crop-completion.ts:1446` (`harvestDelayDays`); `flower-quality.ts:74` (4 points/day).
-- **Fix:** pass `harvestDelayDays(stand, completedClock)` (or zone-equivalent from zone `qualityHistory`) into the zone `harvestQualityOverlay`; pass flower-appropriate `harvestEfficiency=1` to `harvestZone` (the default 0.97 combine efficiency is wrong for hand-cut stems).
-- **Negative regression:** cut 10 days after 0.95×gddTarget inside window → grade 40 points lower (current: identical). Positive: on-time cut full grade, no history → no penalty.
+- **Where.** `src/farmbench/engine/observe-alerts.ts:3011`
+  (`flowerCoolerAlerts`): for a non-serviceable cooler the alert's
+  `enablingTool` is `'manage_storage action=hold_flowers'`.
+- **Effect.** `holdFlowers` immediately returns `COOLING_REQUIRED` /
+  `repair_structure` for the same state, so the alert's recommended action
+  cannot clear it; the real remedy is `repair_structure`.
+- **Exact fix.** Use `enablingTool: 'repair_structure'` on this alert (matching
+  `flowerCoolingGate`'s `data.enablingTool`), and add `build_structure` when no
+  cooler exists.
+- **Positive regression.** With a failed cooler, the alert names
+  `repair_structure`; `repair_structure` clears the alert and `hold_flowers`
+  succeeds.
+- **Negative regression.** With a serviceable cooler and spare capacity, no
+  `COOLING_REQUIRED` alert appears.
 
-### F10 (Medium) — No cut-window deadline is observable
+### F-11 (Low) — partial `settle_florist_demand` downgrades the remainder of the taken lot to `cull`
 
-- **Where:** `observe-views.ts:3395-3412`, `observability.ts:712-739`; no corresponding alert in `observe-alerts.ts`.
-- **Fix:** publish `windows`, `currentWindow`, `daysRemainingInWindow`, `nextWindowStartDay` beside the cut counter, and add an alert bounded to the last few days of an open window naming field/zone, cuts remaining, deadline, `enablingTool:'harvest_field'`.
-- **Negative regression:** day before a window end with cuts remaining → alert with id/deadline/enabling tool exists. Positive: after the cut the alert clears.
+- **Where.** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`
+  inventory mapping: any saleable lot with `taken > 0` and a leftover is
+  rewritten with `grade: 'cull'` and a cull `flowerQuality.grade`.
+- **Effect.** Selling 300 of 500 fresh `florist_a` bunches culls the remaining
+  200 even though they are inside vase life, so they can only exit via
+  `flower_cull` (−60 %) or paid disposal. Ordering-dependent (inventory order).
+- **Exact fix.** Leave the leftover at its persisted grade, or cull it only when
+  its `remainingVaseLifeDays <= 0` or the lot was already refused.
+- **Positive regression.** 500 `florist_a`; settle 300; left 200 keep `florist_a`
+  and a later day's settlement within headroom can sell them.
+- **Negative regression.** A lot already `cull` is never sold by
+  `settle_florist_demand` (`QUALITY_REFUSED` unchanged).
 
-### F11 (Medium) — The `hold_flowers` hint routes to a tool that refuses flowers
+### F-12 (Low) — no budget/observation links the cooler run-rate to the seeded demand ceiling
 
-- **Where:** `enabling-tool-aliases.ts:5`; `observe-alerts.ts:2675,4547-4580,4609-4610`; `observe-views-slices.ts:238,274`; `diversification.ts:632-634`; real action `storage.ts:2391` → `holdFlowers:1758`; refuse at `storage.ts:3143-3149`.
-- **Fix:** map the hint to `manage_storage` (with `hold_flowers` action) or teach `hold_produce` the ornamental path; correct the alert text and raw `enablingTool` fields. Keep a separate alias for the genuine produce case (pumpkin).
-- **Negative regression:** `hold_produce lotId=<cut_flowers lot>` → `NON_PRODUCE_CROP` (pin refusal); following the published hint currently fails. Positive: `manage_storage action=hold_flowers` stamps the cooler and succeeds.
+- **Where.** `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`
+  / `#flowerEnterpriseObservation`: `marginCents = revenueCents − costCents`;
+  no ceiling line, no alert.
+- **Effect.** An agent can lose 300,000+ c/yr on the mandatory cooler with no
+  in-band warning; the 400,000 c capital and 624,150 c/yr operating cost exceed
+  the 312,000 c maximum sanctioned florist revenue.
+- **Exact fix.** Publish `demandCeilingRevenueCents = demandCapBunches × marketPriceForLot`
+  in `flowerEnterpriseObservation` and a low-severity alert when the projected
+  cooler run-rate over the remaining season exceeds it.
+- **Positive regression.** Fresh year: budget reports
+  `demandCeilingRevenueCents <= 312,000` and the alert names
+  `get_flower_enterprise_budget`.
+- **Negative regression.** A year tracking at the ceiling produces no false
+  alert.
 
-### F12 (Medium) — Unheld flower lots are hidden from the storage status slice
+## Findings summary
 
-- **Where:** `observe-views-slices.ts:169-173` filter (`storageStructureId !== undefined || handlingClass==='produce'`); the flower row builder at `:262-276` is unreachable for unheld lots.
-- **Fix:** include lots with `storageQuality.flowerQuality` in `storedLots`, label `holdingSource:'no_cooler'`, and publish remaining vase life with the holding/sell enabling actions.
-- **Negative regression:** harvest on zoned path without holding, advance a Night → lot appears with declining vase life (current: absent). Positive: held lot shows cooler basis unchanged.
+| Id | Severity | Area | Evidence |
+|---|---|---|---|
+| F-01 | High | cold-chain decay for unheld whole-field lots | source-verified |
+| F-02 | High | zoned parity: nutrient export + delayed-cut grade | source-verified |
+| F-03 | High | annual florist demand cap bypass via `sell_direct` | source-verified |
+| F-04 | High | two florist price authorities disagree | source-verified |
+| F-05 | Medium | no in-season disease / humid-hold mould seam | source-verified |
+| F-06 | Medium | dead flowering-heat grade term | source-verified |
+| F-07 | Medium | cut-window/readiness observability; `gddToNextCut` basis | source-verified |
+| F-08 | Medium | provisional frost hardiness not disclosed | source-verified |
+| F-09 | Medium | `flower_cutter` worker skill unenforced (equipment gate exists) | source-verified |
+| F-10 | Medium | annual stand carries into year 2 with a reset counter | source-verified |
+| F-13 | Low | failed-cooler alert points at `hold_flowers` dead end | source-verified |
+| F-11 | Low | partial settlement culls the remainder of the lot | source-verified |
+| F-12 | Low | cooler run-rate vs demand ceiling unobserved | source-verified |
 
-### F13 (Medium, prior Low) — Annual cut-flower stands survive the year boundary and renew the cut counter
-
-- **Where:** `phenology.ts#flowerCutCycleForYear:381-393`; `crop-completion.ts#advanceFieldCrop:1880-1895`; annual expiry absent (`:1871-1879`); `crop-valuation.ts#growingCropValueCents:61-66`; `lat.md/flowers.md:21-27`.
-- **Persisted before/after:** day-365 night resets `cutsThisYear→0`, `cycleStartYearIndex→Y+1`, `cycleStartDay→1` for any surviving flower stand; with `stand_life_years=1` not enforced, year 2 gets four more cuts from one planting with no seed charge, and NAV values a full new season.
-- **Fix:** enforce annual stand life at the crop-year boundary (clear the stand after one season like the perennial expiry), or if renewal is intended, gate it on `standLifeYears` and stop `growingCropValueCents` from counting cuts beyond the stand's life; document the chosen rule and reconcile `lat.md/flowers.md`.
-- **Negative regression:** survive to day 365 with cuts remaining → year-2 counter is 0 only if a new stand was planted; day-365 NAV equals remaining-season value. Positive: replant → fresh four-cut plan with seed charge.
-
-### F14 (Low) — Provisional frost hardiness is never disclosed
-
-- **Where:** `water-rights.ts#frostHardinessIsProvisional:1268` and `FROST_HARDINESS_PROVISIONAL_CROP_IDS:1280-1288` (contains `cut_flowers`); grep shows **no caller** anywhere in `src/`.
-- **Fix:** call `frostHardinessIsProvisional` in the frost alert/field-status builder and add `provisionalHardiness:true` plus an `estimate/low` basis string.
-- **Negative regression:** frost alert on `cut_flowers` → flag and basis present. Positive: a calibrated crop carries no flag.
-
-### F15 (Low) — Dead flower mappings/helpers
-
-- **Where:** `scheduler/index.ts#SPECIALTY_FOR_OPERATION.cut_flowers='flower_cutter'` (`:265`) — cuts book operation `harvest` → `machine_operator` (`workforce.ts:132`, `task-assignments.ts:450`); `flower-enterprise.ts#flowerDemandRolloverSnapshot:765-790` has no production caller.
-- **Fix:** either create a `cut_flowers` operation for flower harvest (so the cutter specialty is bound and auditable) or delete the specialty row; wire the rollover snapshot into a day-365/730 assertion or delete it.
-- **Negative regression:** assert no live caller exists today (documents drift). Positive: after wiring, a cut binds the `flower_cutter` specialty and the snapshot is asserted equal across replay.
-
-### F18 (Medium, NEW) — Flowering gate fires at half the published per-cut GDD
-
-- **Where:** catalog `cut_flowers.json:16-21` (`to_maturity_c_days:650`, `basis:'per_cut'`); `crop-completion.ts:1124-1127` sets `gddTarget=650`; `phenology.ts#stageForStandGdd:662` marks `flowering` at `gdd >= target × STAGE_GDD_FRACTIONS.flowering` where `flowering=0.5` (`:186`).
-- **Persisted before/after:** a stand is `flowering` at 325 °C·d, so `flowerStandHarvestReady` permits a cut after half the stated thermal cycle; `harvestDelayDays` uses maturity at 0.95×650 ≈ 617.5 °C·d, so such an early cut also prices zero delay.
-- **Evidence:** SV, CA.
-- **Fix:** decide the contract: either set `STAGE_GDD_FRACTIONS.flowering` (or a flower-specific fraction) to maturity for the per-cut cycle, or amend the catalog/prompt wording to state that 650 °C·d is full maturity and flowering onset is 325 °C·d. Apply the chosen rule consistently in `stageForStandGdd`, readiness, and the delay basis.
-- **Negative regression:** at 330 °C·d with a `cut_flowers` stand, `flowerStandHarvestReady` currently returns true — assert false after the fix if 650 is authoritative. Positive: at 650 °C·d the cut is allowed with no delay penalty.
-
-### F19 (Low, NEW) — `flowerHarvestGrade`'s flowering-heat term is dead at harvest
-
-- **Where:** `flower-quality.ts#flowerHarvestGrade:57-67` reads `FLOWERING_HEAT_RULES[cut_flowers]` and subtracts `heatLossPct`; its only caller `evaluateFlowerQuality:85-130` is invoked from `crop-quality.ts:921-932` **without** `floweringHotDays`.
-- **Persisted before/after:** the explicit heat haircut never reaches a bunch grade. Heat still reduces grade indirectly through `floweringHeatFactor → thermalQuality → cumulativeQuality` (`agronomy.ts:2020-2031`), so no economic loss is unmodeled, but the published rule is misleading.
-- **Fix:** pass `floweringHotDays: stand.floweringHotDays ?? 0` into `evaluateFlowerQuality` in `harvestQualityOverlay`, or remove the unused input/term and document that heat is priced only through cumulative quality.
-- **Negative regression:** stand with `floweringHotDays=3` → current grade identical to hot-day-free control from this term; after wiring, strictly lower. Positive: after fix, hot bloom lowers grade through the published band and no double-count with cumulativeQuality (scale/remove one path).
-
-### F20 (Low, NEW) — No final planting day for `cut_flowers`
-
-- **Where:** `catalog/data/crops/cut_flowers.json:23-35` window ends May 20 (run day 140 / Jan day ~160); `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS:960-975` and `FINAL_PLANTING_DAYS:982-991` have no `cut_flowers` row; `finalPlantingDayForCrop` returns null (`:994-995`); `applyPlantCompletion:861-868` therefore never applies `FINAL_PLANTING_VOID_FACTOR`.
-- **Persisted before/after:** late planting only takes the slope penalty (`0.006/day` after optimal day 112); no insurance void is stamped. Compare `cover_mix` which has an advisory day 278 row.
-- **Fix:** publish a provisional final planting day for `cut_flowers` in `NON_RMA_FINAL_PLANTING_DAYS` (advisory or void as chosen), with provenance `estimate/low`, and disclose it in `get_crop_guide`/`get_field_status`.
-- **Negative regression:** plant after the published deadline → expect `void_uninsured`/0.7 fitness factor (current: only slope). Positive: on-time planting keeps full coverage with no new charge.
-
-## Summary
-
-| Severity | Count | Ids |
-|---|---:|---|
-| Critical | 1 | F1 |
-| High | 8 | F2, F3, F4, F5, F6, F7, F16, F17 |
-| Medium | 7 | F8, F9, F10, F11, F12, F13, F18 |
-| Low | 4 | F14, F15, F19, F20 |
-
-All findings are source-derived (SV) unless marked CA; none is runtime-probed. Each finding carries its own positive/negative regression pair above.
+No Critical finding is claimed: the hard gates (flowering + window + cut counter
+at booking and completion, cooler requirement, grade persistence, cull refusal,
+paid disposal, demand settlement once-key, bushel-unit refusal) all fail closed.

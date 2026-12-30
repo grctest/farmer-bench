@@ -1,39 +1,32 @@
-# Stage 9 - Pollination contracts and crop sensitivity
+# Stage 9 — Pollination contracts and crop sensitivity
 
-**Verdict: partial.** `pollinationFactor`/`effectiveHives` consume persisted colony condition and bloom, and the factor really reaches crop value at both the flowering tick and harvest. Contracts are real, settle once, honour the booking-fee fallback and reconcile on colony loss. But potato has no sensitivity row (HB-19), a bloom spray only debits health and docks the fee instead of killing colonies (HB-09), and the contract is a farm-to-itself deal whose deposit is booked as income at acceptance (HB-18).
+**Verdict: Fully functional (source-verified).**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Crop sensitivities | `src/farmbench/engine/bees.ts#CROP_POLLINATION` - pumpkin 1.0, canola 0.5, sunflower 0.5, soybean 0.25, alfalfa 0.5, dry_bean 0.6, sugar_beet 0.35, cut_flowers 0.25, ... | source-verified | matches prompt except **potato absent** (HB-19)
-| Hive density | `bees.ts#requiredHivesPerAcre` (pumpkin 1, canola/sunflower 0.5, soybean 0.25, alfalfa 0.5) | source-verified | density per acre
-| Service factor | `bees.ts#pollinationFactor` - `1 + 0.15·sensitivity·(2·coverage·forage − 1)`, clamped to 1±0.15·sensitivity | source-verified | bounded yield effect
-| Effective hives | `bees.ts#effectiveHives` - health/100 × placementFactor for live unreserved colonies | source-verified | reads persisted colony state, not caller labels
-| Rented hives | `bees.ts#rentedHivesForField`, `#activePollinationContractColonyIds` | source-verified | contracted colonies seamed onto one field
-| Flowering gate | `src/farmbench/engine/agronomy.ts:1401-1412` → `phenology.ts#dailyQualityProduct` (bounded 0.85..1.15) | source-verified | pollination enters the persisted quality product
-| Harvest gate | `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor`; `crop-zone-commit.ts:553-567`; whole-field `crop-completion-harvest.ts:1323` | source-verified | pollination multiplies harvest value factor (root crops capped at 1)
-| Contract offers | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` - bloom-timed offer per field stand, `requiredHives = ceil(acres·density)`, fee = calibrated midpoint 7,750¢ × seeded 0.9-1.1 bid factor | source-verified | start/end from GDD projection, observationOnly once started
-| Accept | same file, `accept_contract` - reserves colonies, stamps seams to `offer.fieldId`, posts 25% deposit (cash debit / custom_work credit) once, `direction:'rent-out'` | source-verified | no external counterparty (HB-18)
-| Settlement | `src/farmbench/engine/bees.ts:1695-1951` - at endDay Night; fulfilled = flowering field, live colony, bloom overlap >0; feeFactor = (1−dock)·forage·coverage·risk; once-keyed posting | source-verified | pays only the remainder after the deposit
-| Booking fallback | `apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE:0.25`; invariant re-derives | source-verified | zero delivered colonies pay 25% of fee×contracted hives
-| Invariant | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified | accepted contracts need live colonies; settled recomputes; no colony overlap
-| Spray evidence | `src/farmbench/engine/apiary-gates.ts#contractBloomSpray` from active/complete `spray_field` orders in the window | source-verified | caller label cannot create a breach
-| Bloom-spray consequence | `beekeeperFallout` - standing −12 and fee dock 0.25; drift health −5 once/day | source-verified | no colony kill (HB-09)
-| Mow starvation | `bloomBonusForField` 45-day blackout → dearth ticks → health/population | source-verified | the stage-3 failure is real
+| Exposed | `manage_bees` contract actions `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts` (routed in `invokeApiaryTool`); `get_apiary_quality`; field offer surface | `tools/livestock/apiary.ts`, `registry-apiary-contracts.ts` | source-verified |
+| Reachable | Offers derive from persisted field stand GDD (or the nectar-season fallback), filter pollination-sensitive crops, require live unreserved colonies and a binding field; accept requires a free offer, bounded `hiveCount`, a field binding and cash for the deposit (0 for internal service) | `registry-apiary-contracts.ts#pollinationOffers`, `manageApiaryContracts` | source-verified |
+| Executed | Sensitivity: pumpkin 1; canola/sunflower/potato/alfalfa 0.5; soybean 0.25 (shared `POLLINATION_EFFECT_SENSITIVITY` / `CROP_POLLINATION`) | `engine/pollination-crops.ts` | source-verified |
+| Executed | `pollinationFactor` = 1 + 0.15 × sensitivity × (2 × coverage × forage − 1), clamped to ±0.15 × sensitivity; `effectiveHives` sums populationShare × health × placementFactor | `engine/bees.ts#pollinationFactor`, `effectiveHives` | source-verified |
+| Executed | Flowering tick (agronomy) and harvest completion both call `canonicalPollinationFactor` with the same hive + field-weather authority; harvest multiplies yield by `harvestPollinationValueFactor`; root crops capped at 1 | `engine/agronomy.ts`, `crop-completion-harvest.ts#harvestPollinationValueFactor` | source-verified |
+| Executed | Contract settlement (night of `endDay`): delivered colonies need a field seam, a live stand, sensitivity > 0, matching crop, and recorded bloom overlap; fee factor = (1 − fallout dock) × forageScale × coverage × delivered-risk | `engine/bees.ts#createApiarySystem` | source-verified |
+| Executed | Bloom-spray breach derived from persisted spray work orders (`contractBloomSpray`), not caller labels; spay at bloom adds `beekeeperFallout` (12-point standing hit, 0.25 fee dock) and a beekeeper complaint | `apiary-gates.ts#contractBloomSpray`, `apiary-quality.ts#beekeeperFallout`, `community.ts` | source-verified |
+| Executed | `harvestBeeHazardFactor` also reduces crop pollination value when an insecticide was applied at flowering with foraging colonies | `crop-completion-harvest.ts` | source-verified |
+| Executed | 45-day regrowth: `bloomBonusForField` returns dearth floor 0.3 inside `FORAGE_CUT_NECTAR_WINDOW_DAYS` after a cut, reaching nectar → health → mortality (stage 3) | `apiary-quality.ts`, `bees-winter-storage.ts` | source-verified |
+| Effective | Internal contracts (`fieldId` on farm) are `direction: internal` and move no cash; rent-out contracts pay the calibrated fee (6500–9000, midpoint 7750 ±10% seeded bid) — 5000 catalog value is superseded by `pollinationOfferFeeCentsPerHive` | `engine/bees.ts#pollinationOfferFeeCentsPerHive`, `registry-apiary-contracts.ts` | source-verified |
+| Settled | Deposits and refunds and settlement each once-keyed (`pollinationDepositOnceKey`, `…RefundOnceKey`, `…SettlementOnceKey`); contract fields recomputable and checked by `assertApiaryContracts` | `apiary-booking-fee.ts`, `invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Observable | `apiaryAlerts`, observation pollination alerts, `inspect_contracts`, `get_apiary_quality` | `observe-alerts.ts`, `bees.ts#apiaryAlerts` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/schema.** `manage_bees action=offers|accept_contract|cancel_contract|inspect_contracts`; crop-side reads `get_field_status`/`get_observation` publish hive and pollination context.
-- **Handler.** `manageApiaryContracts` (`registry-apiary-contracts.ts:212-580`).
-- **Engine mutation.** `state.apiaryContracts` (accepted/settled), `state.apiarySeams[].fieldId`, `bloomOverlapDays`, deposit and settlement ledger postings, `colony.healthPct` (drift), neighbour standing.
-- **Scheduler/Night caller.** Apiary Night tick (`bees.ts#createApiarySystem`): daily bloom-overlap accumulation, settlement at endDay, cancellation on colony loss, winter loss before settlement.
-- **Persisted state/invariants.** Contract shape and window 1..365, start ≤ end, accepted before start, booking/delivery settlements re-derived, no overlapping colony in a year, settled contracts may keep departed colony ids.
-- **Observation.** Contract info on apiary block (`bloomOverlapDays`, `deliveryBasis`), `apiaryAlerts`, field `pollinationPct` in the harvest explain block.
-- **Ledger/NAV.** Deposit: cash debit / custom_work credit; settlement income: cash debit / custom_work credit; settlement expense for a seeded rent-in: contractor_expense debit / cash credit; refund on cancel/colony loss once-keyed.
+Offer → accept (binds field seams) → flowering tick records `bloomOverlapDays`/`standFloweringDays` and applies `pollinationFactor` to yield → settlement `endDay` night derives `sprayEvidence` from work orders, prices feeFactor, posts once-keyed income or internal no-cash, updates standing, and the contract moves to `settled`. Winter loss cancels accepted contracts naming removed colonies and refunds the deposit once.
 
-## Stage findings
+## Findings
 
-- **HB-19 (Medium):** `CROP_POLLINATION` has no `potato` row, so `pollinationFactor('potato')` is always 1 even though the prompt publishes 0.5 and the harvest helper treats potato as a root crop.
-- **HB-09 (Medium):** spraying the colony's own bloom costs 5 health once per day and docks 25% of a contract fee; it does not kill a colony.
-- **HB-18 (Low):** the pollination offer is generated from the farm's own fields with no external counterparty, and the 25% deposit is recognized as `custom_work` income at acceptance before any service is delivered.
+- No advertised-capability-dead path found: the pollination service reaches crop yield via `canonicalPollinationFactor` at both flowering and harvest, and breaches produce a real 25% fee dock and a 12-point standing hit plus neighbour complaint.
+- The `5000` catalog `pollination_fee_cents_per_colony` is not the live offer fee (calibrated 7750 ±10%); the catalog field is observation-only. Worth documenting so agents reading the catalog are not misled (Low, cross-referenced in findings).
+- Note: a spray breach only counts when the spray work order actually applied inside the contract window (`contractBloomSpray`), so an undelivered pass does not count.

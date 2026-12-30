@@ -1,38 +1,43 @@
-# Stage 10: Interaction with the crop and enterprise served
+# Interaction with the crop and enterprise served.
 
-**Stage verdict: Partially functional.** Evidence classes: **source-verified**, **committed-artifact**. No runtime probe. See [FG-FORAGE-STORAGE (Medium)](findings-and-fixes.md#fg-forage-storage-medium).
+## Scope
+
+The cutter's value comes from the 1.08 early-cut premium, rain haircuts on curing hay, windrows and from terminating a cover mix for biomass N and residue. Verify `applyCropWorkOrderCompletion`/`applyFieldOperationCompletion` actually book early-cut timing, rain-on-windrow haircuts and `terminateIntercrop` cover state, and that `buildObservation` reports the premium, the rain risk and the next enabling tool. Check cutting outside the alfalfa or cover-mix scope or after the quality window is consequential or explicitly refused, and that the quality effect survives `runTick` into sale settlement.
+
+## Evidence class and reference run
+
+- Evidence class: **source-verified**. No runtime probe was run.
+- Reference run if probed: seed `farmbench`, `standard` ruleset, canonical opening state, 365-day horizon.
+
+## Verdict for this stage
+
+**Fully functional (source-verified).** The early-cut premium, rain haircut, curing, baling, cover termination and observation readout all consume persisted state and survive the tick into sale valuation.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `manage_forage` (schedule/test/budget/status/sell), `createHarvestWorkOrder`, `createTerminateWorkOrder`, `plant_intercrop`/`terminate_intercrop`. |
-| Reachable | PASS | `forageCutBlockReason` and `isForageCropId` gate mowing; crop scope enforced at activation/dispatch (stage 3). |
-| Executed | PASS | `applyForageWorkOrderCompletion` and `applyFieldOperationCompletion` book mow, rake, bale and cover termination into state. |
-| Effective | PARTIAL | Early-cut 1.08, −0.015/day to 0.75 floor, 0.85 rain haircut and cover N/residue are persisted; full storage blocks only bale intake, not the mow/rake order. |
-| Observable and recoverable | PASS | `buildObservation` publishes `earlyCutPremium`, `priceFactorNow`, `rainPriceFactor`, `cutWindow`, windrow projections with `rainRiskDays`, and `enablingTool: manage_forage`. |
-| Settled and durable | PASS | Provenance lot + ordinary `hay` inventory minted once; `sellSpotLot` synchronizes quantity and occupancy; post-invoke invariants. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; quality arithmetic source-verified. |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Early-cut premium 1.08 | `src/farmbench/engine/harvest.ts#FORAGE_EARLY_PREMIUM` = 1.08; `#foragePriceFactor({daysDelayed:0, rainedOn:false})` = 1.08 | source-verified | Confirmed |
+| Delay decay 0.015/day to 0.75 floor | `#foragePriceFactor`: delay 0 ? 1.08 : `max(0.75, 1 − delay×0.015)` | source-verified | Confirmed |
+| Rain haircut 15% | `#foragePriceFactor`: `rainedOn ? 0.85 : 1`; used in `forage.ts#baleForage` from `windrow.rainHits > 0` | source-verified | Confirmed |
+| Windrow creation & curing | `src/farmbench/engine/forage.ts#beginForageCut` builds windrow (moisture from weather, quality from baseQuality × stand quality); `#advanceForageNight` cures: `rainHits` incremented when `precipMm > 1`, moisture +9, quality −6 (and −1 when >30% moisture) | source-verified | Rain/consequence persists |
+| Baling consumes quality/moisture | `#baleForage`: `settledQuality = windrow.qualityPct × qualityFactor`, moisture discount, salvage factor, `foragePriceFactor`, `valueCentsPerKg` floored at 6¢; `quantityKg` scales by quality | source-verified | State-derived price, not caller |
+| Machine condition in bale quality | `#forageBaleQualityFactor(quality)` (0.75–1 from condition & completed fraction) applied at completion via scheduler `forageQuality` seam | source-verified | Worn mower cannot mint premium |
+| Cover termination | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (`terminate_cover`) → `applyCoverTermination` → `src/farmbench/engine/intercropping.ts#terminateIntercrop`; N credit from `cover_mix.json` | source-verified | Biomass N + residue booked |
+| Observation reports premium, rain risk, next tool | `src/farmbench/engine/observe.ts#buildObservation` forage block: `earlyCutPremium`, `priceFactorNow`, `rainPriceFactor`, `cutWindow`, `windrows` (with `rainRiskDays`, `enablingTool: manage_forage`) | source-verified | Pre-commit disclosure |
+| Quality survives tick to settlement | `advanceForageNight` on Night; lots persist in `extendedSystems.forage.lots`; `sell_forage` / `settledLotPriceCents` read persisted value | source-verified | No re-derivation from caller labels |
+| Out-of-scope / late consequences | Cross-scope refused (`CROP_SCOPE_MISMATCH`); late cut charged through delay factor and moisture/quality drift | source-verified | Consequential or refused |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action & schema:** `manage_forage` (`registry-work-order-forage.ts#forageToolEntries`), `createHarvestWorkOrder` (`registry-work-order-harvest.ts`), `createTerminateWorkOrder` (`registry-work-orders.ts`), `terminate_intercrop` (`intercropping.ts`), `sell_forage`.
-- **Registration / availability:** all in `TOOL_REGISTRY` once; forage work orders are proposals with an `activate_work_order` hint until bound (`maybeActivateCropWorkOrder`).
-- **Handler / engine mutation:** `applyForageWorkOrderCompletion` (`forage.ts` line 1310) routes `mow_forage` → `beginForageCut` (line 1323), `rake_forage` → +2 quality points (line 1340), `bale_forage` → `baleForage` (line 1369). `applyFieldOperationCompletion` (`crop-operations.ts` line 1621) applies `terminate_cover` through `applyCoverTermination` and `terminateIntercrop` (line 1636).
-- **Quality / price math (source-verified):** `FORAGE_CROPS` (`forage.ts` line 73): alfalfa quality 92, 6,000 kg/ha; cover mix 70, 4,000 kg/ha. `foragePriceFactor` (`harvest.ts` line 574): day 0 = `FORAGE_EARLY_PREMIUM` 1.08, later `max(0.75, 1 − delay×0.015)`, rain ×0.85; `forageGradeAfterRain` drops one grade. `baleForage` (`forage.ts` lines 1033–1076) computes value/kg from persisted `cutDay`, `rainHits`, `qualityPct` and moisture: no caller-supplied economics. `terminateIntercrop` (`intercropping.ts` line 427) banks the catalog N credit via `applyNutrients` and returns 60% of biomass as residue.
-- **Scheduler / Night caller:** `advanceForageNight` (`forage.ts` line 773) cures windrows on the `forage` stream, applies rain hits to windrows (`rainHits`/quality), spoils stored lots on `forage.spoilage`, reconciles provenance and resolves lab results; called from the shared night domain pass. `applyCalibrationConsequences` applies mower/baler quality debits at Night (stage 5).
-- **Observation:** `buildObservation` (observe.ts lines 568–595) publishes the early-cut and rain factors, a 3-day `forageCutWindow`, and `projectForageWindrows` rows with moisture band, `daysToBaleWindow`, `rainRiskDays`; `forageAlerts` reports ready/rain/combustion/cover state.
-- **Persisted state / invariants:** `extendedSystems.forage.fields/lots/tests/budget`, field `intercrop` termination stamp, soil N and residue, inventory `hay` lots; `assertForageState` in `state/invariants-extra.ts` and dispatcher post-invoke invariants.
-- **Ledger / NAV:** bale lot value flows into inventory; `sellSpotLot` is the cash authority and synchronizes forage quantity and storage occupancy; every posting is keyed by order id so a replayed completion cannot double-charge.
+- Public tools: `manage_forage` (`schedule` mow/rake/bale, `status`, `test`, `budget`), `terminate_intercrop`, `get_field_status`.
+- Registration: `forageToolEntries` (`order 24.85`), `intercroppingToolEntries`.
+- Handler → engine: `createOperationWorkOrder` (forage) → scheduler completion → `applyFieldOperationCompletion` → `applyForageWorkOrderCompletion`.
+- Scheduler/Night: `advanceForageNight` in `createLaborSystem` nightly pass; `forageAlerts` feeding `buildObservation`; `sellSpotLot` sync on sale.
+- Persisted state: `ForageState.fields` (windrow: cutDay, moisturePct, qualityPct, rainHits, status), `lots`, `field.lastForageCutYearIndex`.
+- Invariants: `src/farmbench/engine/state/invariants-extra.ts#assertForageState`.
+- Ledger/NAV: storage cost on bale (`pay`), sale proceeds via inventory sale path.
 
-## Entity-specific checks
+## Notes
 
-- Cutting outside `[alfalfa, cover_mix]` is refused at booking/activation/dispatch (`UNKNOWN_PRODUCT`, `CROP_SCOPE_MISMATCH`); a second cut of the same stand in one crop-year is refused (`forageFieldCutThisYear` guard), and normal harvest after a forage cut is refused (`registry-work-order-harvest.ts`).
-- Early-cut timing and rain-on-windrow haircuts are booked from persisted windrow state into the bale lot and survive `runTick` into sale settlement because the lot value is recomputed from persisted stamps, not a caller label.
-- Cover-mix termination banks N and residue through `terminateIntercrop`; `intercropFactor` competition ends after 60 days.
-- **FORAGE-01 caveat:** because `storageCapacityAvailable` gates `baleForage` intake and `storageIntakeRuleReadout` explicitly states mow/rake carry no storage gate, an agent can spend mowing/raking hours and fuel on forage that cannot be stored. The refusal (`STORAGE_FULL`) is specific and non-destructive and leaves the windrow intact, so the failure mode is bounded but the order is not blocked up front.
-
-## Findings
-
-- **FG-FORAGE-STORAGE (Medium)** — full storage blocks bale intake, not the mow/rake order (carried forward from the prior audit; source re-verified, not re-probed).
-- Back to the [pack index](README.md).
+- `mow_forage` completion books the windrow from the stand and a `forage_cutter` cut; the `harvest_crop` path (used when mower is mounted as attachment for `harvest`) also books alfalfa quality via `forageMaturityFeedFactor` and `harvestQualityOverlay` (source-verified).

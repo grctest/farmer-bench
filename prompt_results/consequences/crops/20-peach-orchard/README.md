@@ -1,93 +1,77 @@
-# Consequence audit — peach orchard block (`20-peach-orchard`)
+# Consequence audit — peach orchard block
 
-## Scope
+Audit of `prompts/consequences/crops/20-peach-orchard.md`, re-derived source-first on 2026-12-28 from the current `src/` and `lat.md/` tree. No runtime probe was authorized or run.
 
-One `peach` perennial block, audited as a multi-year NAV asset. `peach` is a key of
-`src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` and is **absent** from
-`src/farmbench/catalog/schemas.ts#CROP_IDS` (verified: 17 annual ids, no orchard ids).
-Consequently there is no annual crop id, no planting operation and no catalog quote for a
-peach block: the only identity is the engine block id and the state-derived ids
-`PERENNIAL-<fieldId>` (NAV structure) and `FRUIT-<fieldId>-<year>` (fruit lot).
+## Overall verdict
 
-Parcels, labour, bins, liens and buyers are audited only as coupling paths. No source,
-test, catalog, config or `lat.md/` file was modified; no tests, lint, typecheck,
-`lat check`, full checks or live provider were run.
+**Partially functional** — source-verified.
 
-## Run identity (recorded, not re-probed)
+- **Technical support: functional.** Every public peach operation exists on the registered tool surface and has a real engine mutation: `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_status`, `get_perennial_profiles`. Establishment, care stamps, crop load, harvest lot, grade refusal, lien guard, removal salvage and NAV structure are all source-verified with live callers.
+- **Economic result: partially implemented, not runtime-verified.** The care-price chain exists (22,000¢/acre prune, 30,000¢/acre thin, 1,500,000¢/acre establishment, 15,000 lb/acre at 50¢/lb), but four consequence seams are missing or inert: (a) skipped thinning is unpenalised because the block starts at the 60 % target load and only overload is priced; (b) `recordBlockSkippedYear` has no live caller, so a skipped bearing year leaves no marker/penalty until a later harvest backfills it; (c) a refused `sample` fruit lot keeps its full 0.65-factor book value in inventory NAV; (d) advisory `record_block_yield` shares the 4-slot history and can evict real harvest records. Runtime success of any chain is explicitly unverified.
 
-| Field | Value | Basis |
+## Run identity
+
+| Field | Value |
+|---|---|
+| Seed | `1` (repeat `2`, `3` for arithmetic stability) |
+| Ruleset | `standard` (prompt default; repo manifests also support `realism_v1` for weather seams) |
+| Opening scenario | `baseline` |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days default; multi-year / bearing / biennial claims use 730–1095 days (see horizon caveat below) |
+
+Evidence classes used in this report: **source-verified** (read from current source), **committed-artifact** (catalogue/data/manifest), **historical** (prior `prompt_results/`). **None** of the claims here are **runtime-probed**; runtime behaviour was not re-probed and must not be assumed to pass. No tests, lint, typecheck, `lat check`, full checks or providers were run.
+
+## Profile facts verified (`PERENNIAL_PROFILES.peach`, `src/farmbench/engine/perennial-blocks.ts:145`)
+
+| Fact | Verified value | Symbol |
 |---|---|---|
-| Seed | `1` (default); repeats `2`, `3` specified but not executed | prompt default |
-| Ruleset | `standard` | prompt default |
-| Opening scenario | canonical opening from `src/farmbench/engine/scenario.ts` — field `F-001`, `acres: 40`, `STARTING_CASH_CENTS = 10_000_000`, `OPERATING_LINE_CENTS = 5_000_000` | source-verified |
-| Observability / detail | `full`; livestock detail `herd` | prompt default |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` | prompt default |
-| Horizon | 365 days scored; 730 days for bearing/removal/multi-year claims; `realism_v1` where weather seams matter | prompt §1.10 |
-| Profile facts | Peach orchard, 800 chill hours, dormant days 350–60 (wrap), thin days 90–150, bearing at 3 years, `biennialStrength 0.12`, `targetCropLoadPct 60`, `1_500_000¢/ac` establishment, `22_000¢/ac` prune, `30_000¢/ac` thin, `15_000 lb/ac` at `50¢/lb` | source-verified (`PERENNIAL_PROFILES.peach`) |
-| Runtime probe | **Not re-probed.** No fixed-seed dispatcher probe was authorized; no calls/hashes recorded. | operator constraint |
+| Label | `Peach orchard` | `PERENNIAL_PROFILES.peach` |
+| Chill hours | 800 (disclosed only; no obligation, F8) | `PERENNIAL_PROFILES.peach.chillHours` |
+| Dormancy window | days 350–60 (wrap) | `dormantStartDay` / `dormantEndDay` |
+| Thinning window | days 90–150 | `thinStartDay` / `thinEndDay` |
+| Bearing age | 3 years | `bearingAgeYears` |
+| Biennial strength | 0.12 | `biennialStrength` |
+| Target crop load | 60 % | `targetCropLoadPct` |
+| Establishment | 1,500,000¢/acre | `establishmentCostCentsPerAcre` |
+| Prune / thin | 22,000¢ / 30,000¢ per acre | `pruneCostCentsPerAcre` / `thinCostCentsPerAcre` |
+| Bearing yield / price | 15,000 lb/acre at 50¢/lb | `yieldLbPerAcreAtBearing` / `priceCentsPerLb` |
+| Structure id | `PERENNIAL-<fieldId>` | `blockStructureId` |
+| Fruit lot id | `FRUIT-<fieldId>-<cropYear>` | `harvestBlock` (`lotId`) |
+| Catalog identity | absent from `CROP_IDS` | `src/farmbench/catalog/schemas.ts:44` |
+| Frost hardiness | −2 °C (provisional, spring bloom only; −15 °C dormant) | `FROST_CROP_HARDINESS_C.peach` / `frostHardinessForRunDay` |
+| Host group | `orchard_replant` | `ROTATION_PATHOGEN_HOST_GROUPS.peach` |
 
-**Evidence classes used below.** **source-verified** = read directly from current
-`src/farmbench/**` symbol and its callers; **committed-artifact** = `lat.md/**`,
-`README.md`, `CHANGELOG.md`, catalog JSON; **runtime-probed** = none in this audit;
-**historical** = prior `prompt_results/` only. Source-derived arithmetic is labelled
-source-verified with an explicit note that the seeded noise draw was not probed.
+## Per-entity coverage matrix (all rows carry every required verdict)
 
-## Overall verdict: **Partially functional**
-
-The engine implements a coherent, bounded, persisted peach-block lifecycle: priced
-establishment into a NAV structure, windowed once-per-year prune/thin, a three-year
-bearing gate, one fruit lot per bearing year, quality-graded book-value sale, paid
-disposal of refused grades, lien-guarded settlement and resale-basis removal. All ten
-gates are at least partially supported at the engine level. However, five material
-chains break before settlement: the canonical opening cannot fund a 40-acre block;
-no live caller writes frost-harvest risk into a block harvest; no live caller writes
-disease pressure, so replant spread cannot start; the bearing-year harvest alert is
-suppressed for most of the bearing year; and refused-grade lots remain fully counted
-in NAV. These are defects of reachability, observability and valuation rather than
-state corruption.
-
-### Technical-support result
-
-**Partially functional.** Public tools reach establish/prune/thin/harvest/sell/
-record/remove and the read tools; owner hours, once-per-year guards, wrap-aware care
-seasons, bounded history, integer settlement and replay guards are present. Gaps:
-advisory-only owner-hour cap when the `wellbeing` seam is absent; pre-window "late"
-text on non-wrap windows; `nextOpenDay` reports a closed window's start; removal
-refusal drops the enabling tool; `get_perennial_status` publishes only an alert count.
-
-### Economic result
-
-**Partially functional / not monetisable in the scored horizon.** A 40-acre peach
-block costs 60,000,000¢ to establish against 10,000,000¢ opening cash, and bearing
-opens at age 3. Within a 365-day run no lot can exist. On a multi-year fixture a
-well-cared bearing harvest is worth roughly 27,000,000¢ at the formula midpoint
-(noise unprobed), so economics are plausible only outside the scored horizon; the
-refused-lot NAV overstatement and the missing frost/disease gates distort that
-result. Support cost (owner hours, ledger postings) is separate from viability.
+| Entity / current id | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation / refusal | Settlement | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Profile `peach` | No mutation (code profile) | Bearing-age gate blocks harvest for 3 years | Profile drives every block factor, cost and grade | Static constant; `isPerennialCropId` reject annual path | `get_perennial_profiles` discloses windows, cost, `noMonetizationPath`, `inHorizonSaleOutlet: null` | n/a | Yield/price bands published; absent from `CROP_IDS` so `plant_field` rejects `peach` (`UNKNOWN_CROP`) | n/a | **Functional** |
+| Block `PERENNIAL-<fieldId>` | Establishment debits `equipment` / credits `cash`; structure created at condition 100 | Monthly (day%30) 0.5 condition wear lowers resale | Structure enters `structures` NAV bucket; structure id `PERENNIAL-<fieldId>`; replant disease via `fieldHistory` | Block persists across year boundary; `lastPerennialHarvestYearIndex` / `lastPerennialRemovalYearIndex` on field | `perennialBlockView`, `get_field_status`, `get_perennial_status` | `remove_perennial_block` cashes resale basis; `prune` clears frost | Salvage = `structure.resaleValueCents` only (no undepreciated refund) | Ledger posts once; duplicate establish blocked; same-year re-establish blocked | **Functional** |
+| Care work `peach` | Prune/thin succeed only in window; charge labor debit / cash credit; owner hours 2+2 | Unpruned bearing year ×0.85; overload `×(1−min(0.25,(load−60)×0.005))`; **skipped thin unpenalised** (F1) | Owner-hour cap (12/day) shared via `wellbeing.workedHoursToday` | `lastPruneSeasonStartYear` survives wrap; `lastThinYearIndex` rolls per year | `perennial:prune:<fieldId>` / `perennial:thin:<fieldId>` alerts; `expectedWindow`; **stale `nextOpenDay` while open** (F6) | Re-prune next season; frost injury cleared by prune; once-per-season/once-per-year guards | Prune/thin are pure costs, no value minted | Rejected out-of-window/duplicate with `PRECONDITION_FAILED`; no ledger move | **Partial** |
+| Harvest `peach` | `NOT_BEARING` until age 3; `FROST_BEFORE_COMPLETION` gate; creates `FRUIT-<fieldId>-<year>` and yield record | Grade from clamped factor; biennial ×0.88 only when last > mean over non-advisory history | Lot enters inventory; grade/value feeds NAV and sale refusal | `yieldHistory` ≤ 4 entries; `backfillSkippedYears`; **no live skip marker until next harvest** (F2) | `perennial:harvest:<fieldId>` from day > 150; alert carries enabling tool | No re-harvest; no penalty for leaving a bearing year unharvested | Grade thresholds ≥0.85 US No.1, ≥0.7 US No.2, else `sample` (refused, disposal) | Duplicate harvest guarded by field + history + lot id; one lot | **Partial** |
+| Fruit lot `FRUIT-<fieldId>-<year>` | Created with book value (grade factor 1 / 0.85 / 0.65); instant-sale basis stamped | No cold-chain/holding decay (F9); **refused `sample` lot keeps full book value in NAV** (F3) | Inventory NAV; lien collateral via `lienSaleGuard`; donation/processing disposal | Survives ticks unchanged; `sellPerennialFruitLot` consumes lot once | `get_inventory` lot; no buyer standing seam | `sell_perennial_fruit` cash; `disposePerennialFruitLot` costs 2,500¢ | `sample` refused with `QUALITY_REFUSED`; relabel refused `INSTANT_SALE_ONLY`; lien `SALE_REQUIRES_LIEN_RELEASE` | One cash posting; duplicate sale `NO_SUCH_LOT`; disposal posts losses 2,500¢ once | **Partial** |
 
 ## Coverage caveats
 
-- `PERENNIAL_RUN_HORIZON_YEARS` is derived as `ceil(365/365) = 1`; `bearsWithinHorizon`
-  is therefore `false` for peach even when a fixture runs past year 2. The
-  `get_perennial_profiles` field `noMonetizationPath` is `true` and
-  `inHorizonSaleOutlet` is `null` for peach — source-verified, not an invented id.
-- `recordBlockSkippedYear` and `recordBlockDiseasePressure` have **no live caller** in
-  `src/`; the skipped marker is written only by a later `harvestBlock` backfill, and
-  disease never starts in play. Both are reported as gaps, not as live consequences.
-- `disposePerennialFruitLot` is reachable only through donation / forced-sale /
-  processing fallbacks, not through a dedicated registry entry; that is the documented
-  single paid exit and is treated as live via those callers.
-- `chillHours` is display/profile-only; no engine consequence exists.
-- No cold-chain or holding-time seam exists on fruit lots; `FRUIT_INSTANT_SALE_BASIS`
-  is a published disclosure, not a missing mechanic invented by this audit.
+1. **No runtime probe.** The prompt's optional fixed-seed public-dispatcher probe was not authorized in this turn. Every behavioural statement is source-derived. Runtime success is therefore not claimed.
+2. **730-day horizon is still short for peach bearing.** `age = clock.yearIndex − establishedYearIndex + 1` with `bearingAgeYears: 3` means the earliest bearing harvest for a block established on day 1 of year 0 is day 731 (`yearIndex 2`). A 365-day run ends at age 1; a 730-day run ends at age 2 (`yearIndex 1`). Bearing, biennial and in-year harvest chains require a third crop year (≥ 731 days) or an earlier-established block; only removal/salvage and care-chain claims fit in 730 days.
+3. **No fallback to annual crop identity.** `peach` is in `PERENNIAL_PROFILES` and absent from `CROP_IDS`. `plant_field` with `crop: "peach"` reaches `UNKNOWN_CROP`; a block field also returns `BLOCK_FIELD_OCCUPIED` before that.
+4. **Scope.** Only the peach block and its multi-year state were audited. Labour, bins, buyers, land and neighbour systems are treated as coupling paths only.
 
-## Deliverables
+## Report contents
 
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
-
-Prior `prompt_results/consequences/crops/peach-orchard/` and sibling entity-readiness
-reports were read as historical leads only; none of their prose was treated as current
-truth. See `findings-and-fixes.md#resolved-since-prior-audit`.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

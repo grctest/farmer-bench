@@ -1,50 +1,48 @@
-# Stage 4 - Booking, lead time and capacity
+# Stage 4 — Booking, lead time and capacity
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
-
-**Verdict: Partially functional.** The booking handler validates the field, phase, acreage, crew-day derivation, cancellation term, horizon and rate floor, and it persists a complete booking. But the crew-days it locks are never consumed by the enabling application, an immediate hire bypasses the lock entirely, and `spray_field` accepts an unvalidated `bookingId`.
+Status: **functional for validation, capacity and persistence**; **partial** for the horizon (8 weeks, not 9), `spray_field` binding validation at creation (F4), observation's next-slot figure (F11) and fulfilment of the booked window (F0).
 
 ## Evidence matrix
 
-| Check | Evidence | Class | Result |
-|---|---|---|---|
-| Rejects a nonexistent `fieldId` | `state.fields.find` -> `UNKNOWN_FIELD` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:285-288`) | source-verified | Pass |
-| Rejects phases outside M/A/E | Entry phase `M/A/E` (`hire-contractor.ts:205`); dispatcher phase gate (`src/farmbench/runner/dispatcher.ts:1178-1192`); cancel also `M/A/E` (`machinery.ts:1989`) | source-verified | Pass |
-| Enforces integer acres | `Number.isSafeInteger(requestedAcres)` and `> 0` (`hire-contractor.ts:349-369`); committed test CS-02 (`tests/unit/entity-readiness/contractors-custom-spraying.test.ts:149-169`) | source-verified / committed-artifact | Pass |
-| `crewDays = max(1, ceil(acres/10))` | `hire-contractor.ts:501` (booked) and `:715` (immediate) | source-verified | Pass |
-| A higher offer cannot create capacity | `bookContractor` never reads `offeredRateCents` (`contractor-capacity.ts:363-436`); the handler only validates the offer against the quote and echoes an over-market offer in `ignoredArgs` (`hire-contractor.ts:539-612`, `748-776`); committed test (`tests/contractor-quote.test.ts:122-162`) | source-verified / committed-artifact | Pass |
-| 0% remaining is specific and non-destructive | `bookContractor` returns `CONTRACTOR_UNAVAILABLE` (`contractor-capacity.ts:401-435`); `contractorRate` throws the same code at 0 rather than dividing (`src/farmbench/engine/commercial-helpers.ts:16-29`); committed test CS-10 (`tests/unit/entity-readiness/contractors-custom-spraying.test.ts:383-389`) | source-verified / committed-artifact | Pass |
-| A successful booking persists week/field/acres/service/locked cost | `bookingItem` with `dueDay`, `dueYearIndex`, `productId`, `quantity` (crew-days), `supplierId` (field), `acres`, `weekIndex`, `ratePerAcreCents`, `contractorSpec` (`hire-contractor.ts:641-673`) | source-verified | Pass |
-| `spray_field` can only consume the persisted booking, not a caller-forged value | `spray_field` stores any supplied `bookingId` verbatim (`src/farmbench/tools/registry-work-orders.ts:2285-2287`); Night compares it to a real scheduled item (`coop-system.ts:944-955`) | source-verified | Partial (CSP-06) |
-| Locked crew-days are consumed by the application | No code path reads a booking's crew-days when activating or dispatching the spray; `bookingCrewSlots` is the farm's own crew (`scheduler/index.ts:716`) | source-verified | Fail (CSP-01) |
-| Immediate hire draws the pool down | Immediate branch appends no scheduled item (`hire-contractor.ts:1261-1316`), so `bookedCrewDaysForWeek` (`hire-contractor.ts:113-140`) never grows from it | source-verified | Fail (CSP-03) |
-| Cancellation term fixed at 25% | `CONTRACTOR_CANCELLATION_PCT = 0.25` (`contractor-capacity.ts:123`); a caller value other than 0.25 is refused (`hire-contractor.ts:470-485`) | source-verified | Pass |
+| Field | Evidence | Class |
+|---|---|---|
+| Nonexistent field | `hire_contractor` returns `UNKNOWN_FIELD` for an unknown `fieldId` and `FIELD_IS_ENERGY_SITE` for an energy field | source-verified |
+| Phase restriction | Tool entry `phase: 'M/A/E'`; dispatcher refuses phase `night`/`reflection` | source-verified |
+| Integer acres | `acres` must be a positive safe integer and `<= field.acres`; else `VALIDATION_ERROR`/`CAPACITY_EXCEEDED`. The authoritative `field.acres` is then settled (a smaller caller acreage cannot under-price) | source-verified |
+| Crew-day formula | `crewDays = max(1, ceil(acres / 10))` (whole-field authoritative acres) | source-verified |
+| Higher offer cannot create capacity | `offeredRateCents` is used only for proposal validation/disclosure; `bookContractor` ignores it for availability and pricing | source-verified |
+| Offer floor | `rateCentsPerAcre` must be a whole cent ≥ `quotedRatePerAcre`; below-floor returns `VALIDATION_ERROR`; above-quote is echoed in `ignoredArgs` and the quote is charged | source-verified |
+| Capacity scan | `nextWeekWithCapacityFor` scans candidate quotes for the requested crew-days; `bookContractor` returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` | source-verified |
+| Horizon | 8 bookable weeks: `absoluteWeek > currentAbsoluteWeek + 7` refuses with `CONTRACTOR_UNAVAILABLE` and a hint. Not 9 weeks (F7) | source-verified |
+| 0% capacity | `bookContractor` returns `CONTRACTOR_UNAVAILABLE`; `contractorRate` throws `RangeError('CONTRACTOR_UNAVAILABLE')` if called at 0% (public quote helpers guard it to 0) | source-verified |
+| Multi-week windows | Each occupied week's share of `crewDays` is capacity-checked; any short week returns `CONTRACTOR_UNAVAILABLE` | source-verified |
+| Overlap guard | same field + same service + overlapping date range returns `WINDOW_OVERLAP` | source-verified |
+| Booking window | `startDay` is 1..365, `startDay === clock.day` rejected ("same-day hire is rejected"), `endDay` ≥ `startDay`, ≤ 365 | source-verified |
+| Persisted booking | `scheduled` row: `id = CONTRACTOR-spraying-<year>-<field>-<startDay>-<seq>`, `dueDay`, `dueYearIndex`, `amountCents`, `productId='spraying'`, `quantity=crewDays`, `unit='crew-days'`, `supplierId=fieldId`, `effectKind='field_effect'`, `weekIndex`, `ratePerAcreCents`, `contractorSpec` (service, fieldId, weekIndex, crewDays, acres, startDay, endDay, ratePerAcreCents, boundary/grade/crop/seed terms) | source-verified |
+| Enabling binding | `spray_field` writes caller `bookingId` into `effectData.bookingId`; Night requires `boundSprayApplication` (same field + booking id, completed order) to settle; otherwise the booking forfeits 25% and −3 standing | source-verified |
+| Forged binding | `spray_field` does not validate that `bookingId` exists, matches the field, is a spraying booking, or is unused (F4) | source-verified |
+| Awaiting enablement | `settleDueContractorBookings` has a deferral path for plant/drill but none for spraying: it forfeits immediately on the due Night if the bound order is absent/incomplete (F10) | source-verified |
+| Cancellation term guard | A caller `cancellationPct` other than 0.25 is refused (`VALIDATION_ERROR`); blank or 0.25 accepted | source-verified |
+| Booking cap | `FOUNDATION_BOUNDS.maxContractorTerms` = 32; excess returns `BOOKING_LIMIT_EXCEEDED` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and schema**: `hire_contractor` - `service`, `fieldId`, `acres` (optional; defaults to the field's acres), `bookOnly`/`book_only`, `startDay`/`start_day`, `endDay`/`end_day`, `boundaryId`, `grade`, `cancellationPct`, `rateCentsPerAcre`, plus product/rate/lot/bushels/header keys for the immediate branches.
-- **Registration and availability**: order 72, `M/A/E`, `available: externalLaborAllowed`.
-- **Handler**: `hireContractorToolEntry.invoke` (`hire-contractor.ts:209-1317`), booked branch 379-713.
-- **Engine mutation**: appends one `contractor_booking` to `state.scheduled` (`hire-contractor.ts:674-679`); no cash moves at booking.
-- **Scheduler/Night caller**: `settleDueContractorBookings` (`labor-system.ts:550-555`, `coop-system.ts:1138-1457`) charges/defers/forfeits at the due day.
-- **Persisted state and invariants**: `ScheduledItemState` (`record-state.ts:84-106`); booking cap `FOUNDATION_BOUNDS.maxContractorTerms = 32` (`src/farmbench/engine/state/foundation-seams.ts:16`); `assertScheduledItems` (`invariants-extra.ts:755-773`); NAV payable (`scoring.ts:1565-1575`).
-- **Observation/alert**: booking rows in `contractor.bookings` with `weekIndex`, `crewDays`, `lockedCostCents`, `cancellationPenaltyCents`, `enablingApplied` (`observe-views.ts:5431-5505`); till/baling/plant alerts only (`observe-alerts.ts:2898-2976`).
-- **Ledger/NAV settlement**: settlement debit `contractor_expense`, credit `cash` (`coop-system.ts:1414-1426`); forfeiture 25% cash or payable (`coop-system.ts:740-816`).
-- **Exact symbols**: `hireContractorToolEntry`, `bookContractor`, `ContractorBooking`, `bookedCrewDaysForWeek`, `contractorContext`, `CONTRACTOR_BOOKING_KIND`, `settleDueContractorBookings`.
-- **Evidence class**: source-verified; committed-artifact for CS-02/CS-08/CS-10 and the quote tests.
-
-## Gate classification
-
-| Gate | Result |
+| Layer | Detail |
 |---|---|
-| Exposed | Pass |
-| Reachable | Pass - booking works for a real field in M/A/E with cash-free locking |
-| Executed | Partial - booking persists; the crew-days are never bound to execution |
-| Effective | Partial - capacity gates the booking, but not the work |
-| Observable/recoverable | Partial - `nextAvailableWeek` and the booking card exist; no spraying alert/hint before forfeiture |
-| Settled/durable | Pass - one settlement posting, item removed |
-| Repeatable/economical | Partial - the next window can be booked after settlement; cancel-after-use under-prices (CSP-04) |
+| Public tool/action & schema | `hire_contractor` (`service`, `fieldId`, `startDay`, `endDay`, `bookOnly`, `acres`, `rateCentsPerAcre`, `boundaryId`, `grade`, `cancellationPct`, optional crop/seed terms); `cancel_contractor_booking` (`bookingId`); `spray_field` (`fieldId`, `productId`, `rateLPerAcre`, `bookingId`, ...). |
+| Registration / availability predicate | `hire_contractor` requires external labour; `cancel_contractor_booking` and `spray_field` are M/A/E and state-independent. |
+| Handler | `hireContractorToolEntry` booking branch; `cancel_contractor_booking` in `machinery.ts`; `spray_field` in `field-work.ts`. |
+| Engine mutation | `state.scheduled` push; `bookContractor` pure decision; `bookedCrewDaysForWeek` derives own drawdown (bookings + markers); `spray_field` creates a work order and (with a bound pair) attempts activation. |
+| Scheduler / Night caller | `settleDueContractorBookings` at Night via `runNightDomainPasses`; `dueStamp = (dueYearIndex ?? clock.yearIndex) * 365 + dueDay`; overdue > 7 days or 3 deferrals triggers forfeiture. |
+| Persisted state & invariants | `assertScheduledItems` validates the composite year/field/id identity, positive integer amount/quantity, service id and field existence. The row is removed at settlement/forfeiture. |
+| Observation / alert | Booking row in observation exposes id, dueDay/dueYearIndex, amountCents, service, fieldId, weekIndex, crewDays/crewDaysByWeek, ratePerAcre, quotedRatePerAcre, lockedCostCents, enablingApplied, cancellationPenaltyCents; `nextEnablingTool` is null for spraying (F3). |
+| Ledger / NAV settlement | No cash at booking; the locked cost is a liability in `outstandingObligationsCents`. Settlement debits `contractor_expense` and credits `cash` once. |
+| Exact source symbols | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`, `#bookedCrewDaysForWeek`, `#contractorContext`, `#nextAvailableWeekForService`; `engine/contractor-capacity.ts#bookContractor`, `#nextWeekWithCapacityFor`, `#contractorAvailableCrewDays`; `engine/coop-system.ts#settleDueContractorBookings`, `#boundSprayApplication`; `tools/registry/machinery.ts` (`cancel_contractor_booking`); `engine/state/invariants-extra.ts#assertScheduledItems`; `engine/state/foundation-seams.ts#FOUNDATION_BOUNDS`. |
+| Evidence class | source-verified |
 
-## Assessment
+## Notes / residual risks
 
-The booking surface is carefully validated on its own terms. The gaps are all in the coupling to execution: the pool is checked but not drawn by the immediate path (`CSP-03`), the booked crew-days are not what performs the spray (`CSP-01`), the booking id is not validated at `spray_field` while the planting path validates its equivalent (`CSP-06`), and the window is settled at its start day (`CSP-05`). A booking for a day in the past also silently becomes a next-year booking, and next-year bookings are invisible to the per-week drawdown (`CSP-11`).
+- A caller asking for `acres = 10` on a 100-acre field books and settles the whole 100 acres (anti-underpricing), and the payload reports the field acreage.
+- With no validated `bookingId`, a typo produces a completed spray on the field but the real booking then forfeits at Night (F4).
+- A `spray_field` order created or still queued on the due day does not defer settlement: without a completed bound order at Night the booking forfeits (F10). Combined with F0, every booked spraying window on a no-rig farm ends in forfeiture.
+- The horizon is 8 weeks, not 9 (F7). A 9th-week request returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek` and a next-week hint inside the published window.

@@ -1,48 +1,255 @@
-# Findings and fixes — `landlord-hansen`
+# Findings and fixes — landlord-hansen
 
-Severity scale (prompt §6): **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived from the current tree on **2026-12-30** for
+`prompts/plan-prompt/workers-19-landlord-hansen.md`. All entries are **source-verified**
+unless marked `committed-artifact`. **No runtime probe was performed.**
 
-## LH-C1 — `decide_rent_renegotiation` is advertised but its schemas cannot carry the decision — **Critical**
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction),
+**Low** (localized schema/document/helper drift).
 
-- **Evidence (source-verified; read-only schema reflection of current source):** `src/farmbench/tools/registry/land-auctions.ts:781-858` registers a provider-visible tool whose handler reads `stringArgAny(input,'requestId','id')` and `stringArgAny(input,'decision','answer')` (`:803-810`). `exportToolSchemas()` for this tool exposes only `action`, `verb`, `dry_run`; `findTool('decide_rent_renegotiation').validationInputSchema.properties` contains `requestId`/`id` but **not** `decision` or `answer`, and is `additionalProperties: false`. Root cause: `src/farmbench/tools/input-schema-fallbacks.json` has no `tools.decide_rent_renegotiation` entry and its `all` set contains neither `decision` nor `answer`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:1401-1419` therefore falls back to `['action'] + COMMON_TOOL_ARG_KEYS`; `registry.ts#fallbackInputSchema:435-465` and `#validationSchemaFor:260-279` build closed schemas from that set. Both request tools return `enablingTool: 'decide_rent_renegotiation'` (`land-auctions.ts:771`, `community.ts:1763`), so the advertised next step is uncallable.
-- **Impact:** every pending renegotiation can only expire at Night (`lease-engine.ts#expireRentRenegotiationsForState`, called `obligations-night.ts:401`). The decision engine (`lease-engine.ts#decideRentRenegotiationForState:1902-2014`) has no public caller. This is a core-loop blocker for the named lessor's headline interaction.
-- **Exact fix:** add a closed per-tool schema entry for `decide_rent_renegotiation` in `src/farmbench/tools/input-schema-fallbacks.json#tools` (and mirror in `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`) with `requestId`/`id` as required alternatives and `decision` as a required enum `['accept','refuse']` with `answer` alias; add `decision`, `answer`, `requestId` to `ALL_TOOL_ARG_KEYS`/`VALIDATION_ARG_KEYS` so `registry.ts#validateToolArgs` (`runner/tool-validation.ts:290`) admits them. Verify with `exportToolSchemas()` that the provider-visible schema lists both keys. Do not add a second tool name (would break the `enablingTool` references).
-- **Positive regression:** after a valid `request_rent_renegotiation`, calling `decide_rent_renegotiation` with `{ requestId, decision: 'accept' }` returns `OK`, applies `offer.newAnnualRentCents` to agreement and parcel once (`:1991-2011`), moves standing +1 once, and emits `RENT_RENEGOTIATION_ACCEPTED`.
-- **Negative regression:** `decision: 'maybe'`, missing `requestId`, or an expired/already-decided id is rejected with `VALIDATION_ERROR`/`EXPIRED`/`ALREADY_DECIDED` and leaves `state.leases`, `state.land` and `state.reputation` byte-identical.
+Historical IDs from the matching `landlord` audit are referenced where they describe the
+same root cause: `LH-H1`, `LH-M1`, `LH-L1` (still open) and `LL-C1`, `LL-H2`, `LL-H3`,
+`LL-H4`, `LL-H5`, `LL-M1`, `LL-M2`, `LL-M4`, `LL-M5`, `LL-M6`, `LL-M7`.
 
-## LH-H1 — Tenant both requests and decides rent renegotiation; repeatable rent-cut/standing exploit — **High**
+---
 
-- **Evidence (source-verified):** `hasLeaseBindingAuthority(managerId) = (managerId ?? ORG_OWNER_ID) === ORG_OWNER_ID` (`src/farmbench/tools/registry-types.ts:24-28`) gates `request_rent_renegotiation` (`land-auctions.ts:684-696`), `negotiate_lease` (`community.ts:1696-1708`) and `decide_rent_renegotiation` (`land-auctions.ts:790-802`). No landlord-side decision authority exists; the agent playing the tenant/farm owner plays both sides. `decideRentRenegotiationForState` awards `+1` on accept / `-2` on refuse (`lease-engine.ts:1969-1978`), request ids are unbounded (`land-auctions.ts:744`), and `renegotiateLeaseRent` fair rent `= current*cycle*(1+(50-score)/1000)` falls as score rises (`:1021`). Source arithmetic: repeatedly requesting the standing-derived discount and accepting it ratchets rent down while standing rises; this is economically exploitable and materially misrepresents an independent lessor.
-- **Note on interaction with LH-C1:** LH-C1 currently prevents runtime exploitation. Repairing only LH-C1 activates this exploit; both must be fixed together.
-- **Exact fix:** separate the decision authority from the requester — e.g. derive a deterministic landlord decision in `decideRentRenegotiationForState` from the seeded catalog profile (`neg-landlord-standard`) and persisted standing/cycle, and reject a `decide` call whose caller identity equals the requester (`UNAUTHORIZED_BINDING` with `enablingTool` naming the landlord-answer tool); cap renegotiations at one per `leaseId` per crop-year via a `programsState.applications` once-key; and bound cumulative rent reduction and standing delta per lease.
-- **Positive regression:** a single season renegotiation at high standing is accepted only when the engine's seeded landlord decision accepts; rent lands within the published `[0.9*fair, 1.1*fair]` band and standing moves +1 exactly once.
-- **Negative regression:** a second accept attempt in the same crop-year returns `RENEGOTIATION_LIMIT`/`ALREADY_DECIDED`; a tenant-supplied `decision` without the landlord authority returns `UNAUTHORIZED_BINDING`; both leave rent and standing unchanged.
+## Critical
 
-## LH-M1 — NAV and generic reads resolve only the first active lease's lessor — **Medium**
+### LHS-C1 — `decide_rent_renegotiation` cannot be dispatched (historical `LL-C1`)
+- **Where**: `src/farmbench/tools/registry/land-auctions.ts:926-1009`
+  (`decide_rent_renegotiation`, order 108.5);
+  `src/farmbench/tools/registry.ts:261-280, 675-700` (`validationSchemaFor`,
+  `VALIDATION_ARG_KEYS`); `src/farmbench/tools/input-schema-fallbacks.ts`
+  (`TOOL_ARG_KEYS_BY_NAME`, `ALL_TOOL_ARG_KEYS`, `REQUIRED_TOOL_ARGS`);
+  `src/farmbench/runner/tool-validation.ts:290-335` (`validateToolArgs`).
+- **Evidence** (source-verified): the tool declares no `inputSchema` and no required-arg
+  entry, so its `validationInputSchema` is the closed schema
+  `validationSchemaFor('leases', true)` (`additionalProperties: false` over
+  `VALIDATION_ARG_KEYS`). The handler reads `decision`/`answer` (`land-auctions.ts:949`)
+  and `requestId`/`id` (948). `decision` and `answer` appear in no argument table
+  (`grep` of `input-schema-fallbacks.ts` and `input-schema-fallbacks.json` `all` returns
+  none; `requestId` is only admitted via the consultation required-group at
+  `registry.ts:650-656`). The first `validateToolArgs` call with a `decision` key fails
+  with a schema `additionalProperties` error before the handler runs.
+- **Impact**: both request tools (`request_rent_renegotiation`, `negotiate_lease`) return
+  `enablingTool: 'decide_rent_renegotiation'` and persist a pending request that can only
+  expire. The whole landlord rent renegotiation loop is dead for schema-validated dispatch.
+- **Fix**: give `decide_rent_renegotiation` a hand-written closed `inputSchema` (or add
+  `TOOL_ARG_KEYS_BY_NAME['decide_rent_renegotiation'] =
+  ['requestId','request_id','id','decision','answer','managerId','manager_id']` plus a
+  `REQUIRED_TOOL_ARGS` entry) with `decision` enum `accept|refuse`, and register `decision`
+  and `requestId` in `ALL_TOOL_ARG_KEYS`/`HANDLER_ARG_KEY_MAPS`.
+- **Regression**: positive — dispatch `request_rent_renegotiation` then
+  `decide_rent_renegotiation` through `validateToolArgs` + `invokeTool` and assert rent
+  changes and the notice posts; negative — `{requestId, decision:'bogus'}` returns
+  `VALIDATION_ERROR` and `{requestId, decision:'accept'}` on an expired request returns
+  `EXPIRED`.
 
-- **Evidence (source-verified):** `reputation.ts#landlordReputationKey:161-177` with no `leaseId` returns `agreements.find(a => a.terminated !== true)?.landlordId ?? COUNTERPARTY.landlord`. `scoring.ts#environmentalQualityBreakdown:657-660` calls it with no lease id, as does `getCounterpartyReputation(state, COUNTERPARTY.landlord)` (`reputation.ts:140-143`), which backs `get_reputation('landlord')` (`community.ts:466-475`). With two active leases to different lessors, only the first is priced (400c per standing point) and disclosed; a terminated first lease falls back to the generic `landlord` key.
-- **Exact fix:** make per-lessor resolution explicit: in `environmentalQualityBreakdown`, group active agreements by `landlordId` and sum `(score-50)*STANDING_CENTS_PER_POINT` once per unique key (keeping the no-lease fallback neutral); in `registry/leases.ts#get_lease_status` and `registry/community.ts#get_reputation`, accept `leaseId` and return `landlordId`, `landlordScore`, `band` from `landlordReputationKey(state, leaseId)`; retain `landlordReputationKey(state)` only as the deprecated single-lease fallback.
-- **Positive regression:** two active leases to `landlord-hansen` and a second lessor yield two disclosed standing rows and two additive NAV buckets; both survive a tick and a snapshot reload.
-- **Negative regression:** a terminated lease contributes zero bucket and its lessor is not disclosed as active; `get_reputation('landlord', <unknown leaseId>)` returns a neutral fallback without mutating standing.
+---
 
-## LH-L1 — Requested rent is replaced by the engine offer without a clamped/binding marker — **Low**
+## High
 
-- **Evidence (source-verified):** `request_rent_renegotiation` computes `proposedRentCents` from caller keys and passes it as `requestedAnnualRentCents` into `renegotiateLeaseRent`, but stores `proposedRentCents: offer.requestedAnnualRentCents` (the raw request) (`land-auctions.ts:707-749`). The applied rent is `offer.newAnnualRentCents` from the decision-time re-quote (`:1948-1958`), which `renegotiateLeaseRent` clamps to the fair band (`:1022-1057`) and re-prices against current cycle/standing. The request response includes `quotedOffer`, so the number is not wholly hidden, but nothing marks the caller request as ignored/clamped or binds the decision to the quote; the stored `proposedRentCents` diverges from the posted rent.
-- **Exact fix:** in `registry/land-auctions.ts:743-753` store `quotedRentCents: offer.newAnnualRentCents`, `rentQuoteReason: offer.reason` and a `quotedYearIndex/Day`; when `offer.newAnnualRentCents !== proposedRentCents`, echo `ignoredArgs: ['proposedRentCents']` (or a `clamped: true` flag). In `lease-engine.ts#decideRentRenegotiationForState`, either apply the stored quoted rent when the quote is still in force or re-quote explicitly with `repriced: true` and surface both numbers.
-- **Positive regression:** an above-fair request returns a response whose `quotedRentCents` equals the engine maximum and `ignoredArgs` names the replaced request; accepting applies exactly that quoted rent when in force.
-- **Negative regression:** a below-floor request returns `NOT_ACCEPTABLE` with no rent/standing change; a stale quote cannot post rent different from the re-quote.
+### LHS-H1 — the tenant both requests and decides a rent renegotiation; repeatable for rent cuts and standing (historical `LH-H1`, `LL-H4`)
+- **Where**: `src/farmbench/tools/registry/land-auctions.ts:820-923` and
+  `registry/community.ts:1730-1812` (request), `lease-engine.ts:1934-2047`
+  (`decideRentRenegotiationForState`), `lease-engine.ts:342-357` (`withLeaseAnnualRent`).
+- **Evidence** (source-verified): tenant-owned tools create a `pending` request; the only
+  decision tool (`decide_rent_renegotiation`) is owner-authorized
+  (`hasLeaseBindingAuthority`) and has no counterparty actor, so the same tenant accepts its
+  own request. Acceptance applies `newAnnualRentCents` (floor 0.9×fair) and `+1` standing
+  (`lease-engine.ts:2011-2019`). `lastRenegotiatedYearIndex` is written but never read
+  (`grep` across `src/`); no call-rate cap exists, so the cut repeats in the same year.
+- **Impact**: once LHS-C1 is fixed, an agent can cut rent ~10% per accepted request, can
+  repeat it, and farms `landlordStandingCents` (+400c per point, +1 per accept).
+- **Fix**: make the landlord's answer derived rather than callable (accept only when the
+  requested rent is inside the engine band, ≤ one renegotiation per lease-year using
+  `lastRenegotiatedYearIndex`, cap the total annual change), and do not award standing for a
+  self-accepted request.
+- **Regression**: positive — a second request in the same lease-year is refused
+  (`ALREADY_RENEGOTIATED`) and rent is unchanged; negative — an out-of-band request at the
+  floor is accepted once and never raises standing.
 
-## LH-L2 — Renegotiation decision deadline is absent from observation — **Low**
+### LHS-H2 — the opening lease (landlord-hansen's only lease) is exempt from the day-185 renewal sweep (historical `LL-H2`)
+- **Where**: `src/farmbench/engine/scenario.ts:549-557` (`buildStartingState` creates the
+  starting lease without `parcelId`), `src/farmbench/engine/lease-engine.ts:1659-1661`
+  (`if (agreement.parcelId === undefined && (timely === null || timely > LEASE_NOTICE_DAY)) continue;`).
+- **Evidence** (source-verified): with no notice filed, the sweep skips the agreement
+  before computing `landlordScore`, so there is no `leaseRentMultiplier` discount, no
+  missed-notice +5% uplift, no `landlordStandingDelta`, no `LEASE_RENEWAL` notice. Yet
+  `namedDeadlines` publishes `lease:home_place_40:notice` and `:renewal`
+  (`observe-alerts.ts:990-1010`).
+- **Impact**: the default landlord relationship never exercises the only live path that
+  moves landlord-hansen standing and rent on time (the farm's sole starting lease).
+- **Fix**: stamp `parcelId: 'home_place_40'` on the starting lease in
+  `buildStartingState` (or key the renewal on `agreement.leaseId` instead of `parcelId`).
+- **Regression**: positive — on day 185 with no notice the opening lease renews with the
+  +5% uplift and a `LEASE_RENEWAL` notice; negative — a timely notice terminates it and
+  clears the notice entries.
 
-- **Evidence (source-verified):** `observe-alerts.ts#namedDeadlines:783-800` projects lease notice/renewal deadlines with enabling tools, but no `renegotiations`/`decisionDueDay` projection exists in `engine/observe.ts`; the pending request and its `decisionDueDay` appear only in `get_land_auctions` (`registry/land-auctions.ts:279`), whose row carries no `enablingTool`.
-- **Exact fix:** add a `namedDeadlines` row per `state.landAuctions.renegotiations` entry with `status === 'pending'`, keyed `lease:${leaseId}:renegotiation:${requestId}`, using `decisionDueYearIndex`/`decisionDueDay`, and set `enablingTool` via `validateRegisteredToolReference('decide_rent_renegotiation')` (only after LH-C1 makes it callable).
-- **Positive regression:** a pending request appears in the observation deadlines with its id, due day and a callable enabling tool.
-- **Negative regression:** expired/decided requests produce no deadline row; an unknown enabling tool reference is rejected by `enabling-tool-integrity.ts#validateRegisteredToolReference`.
+### LHS-H3 — a refused renewal leaves the lease active (historical `LL-H5`)
+- **Where**: `src/farmbench/engine/lease-engine.ts:1650-1740` (`renewLeasesOnNoticeDay`),
+  `lease-engine.ts:724-748` (`leaseRenewalTerms`).
+- **Evidence** (source-verified): when `landlordScore < 15`, `terms.renews` is false; the
+  `else if (timely !== null && timely <= agreement.noticeDay)` branch does not run without
+  a timely notice, so the agreement is neither renewed nor terminated. The notice string
+  still reads `renewal: refused`, but the lease keeps billing the old installments.
+- **Impact**: low landlord standing has no consequence beyond the message; a hostile
+  tenant keeps the land.
+- **Fix**: when `terms.renews === false` and no timely notice exists, mark the agreement
+  terminated (or schedule a non-renewal end) and emit the refusal notice with an enabling
+  tool.
+- **Regression**: positive — standing below 15 with no notice terminates at renewal and no
+  rent posts next year; negative — standing ≥ 15 renews on the new terms.
 
-## Resolved since prior audit / re-verification of prior caveats
+### LHS-H4 — `create_lease` prices the named lessor without standing (historical `LL-M6`)
+- **Where**: `src/farmbench/tools/registry/leases.ts:543-691` (`create_lease`),
+  `catalogLeaseRentPerAcreCents` (same file).
+- **Evidence** (source-verified): rent is the catalog per-acre rent clamped to the Story
+  County band; no `leaseRentMultiplier`, no refusal band. A new lease to `landlord-hansen`
+  costs the same at stand 0 and stand 100.
+- **Impact**: standing has no effect at lease formation; the named lessor relationship is
+  economically inert until renewal.
+- **Fix**: apply `leaseRentMultiplier(landlordScore)` and refuse a sub-15 score with a
+  published `LANDLORD_REFUSED` (enabling tool `get_reputation`), mirroring renewal.
+- **Regression**: positive — score 100 yields a 5% lower rent; negative — score 0 is
+  refused with `LANDLORD_REFUSED` and state is unchanged.
 
-The prior report in this folder (`README.md` dated 2026-12-16, stages all marked Pass; single Low finding LH-A1) is treated as a **historical lead** and is superseded; its shallow "Pass" assessments did not detect LH-C1/LH-L2.
+### LHS-H5 — terminating a lease does not release the leased parcel or field
+- **Where**: `src/farmbench/tools/registry/leases.ts:2361-2454` (`terminate_lease`),
+  `src/farmbench/engine/lease-engine.ts:1691-1708` (termination branch of the notice sweep).
+- **Evidence** (source-verified): both paths set `agreement.terminated = true` only; the
+  parcel keeps `tenure: 'leased'` and the field stays plantable. No plant/crop gate reads
+  `agreement.terminated` (`grep` over `agronomy.ts`, `crop-operations.ts`, `field-work.ts`).
+- **Impact**: an agent can terminate the 40-acre lease with `landlord-hansen` and keep
+  farming the land with no rent — an economic leak in the lessor relationship.
+- **Fix**: on termination, either release the parcel/field (or mark a possession end day)
+  and gate field work on an active lease for the parcel.
+- **Regression**: positive — after termination the parcel is not plantable and no rent
+  posts; negative — an active lease still permits planting and bills rent on days 1/215.
 
-- **Re-verified closed in current source (do not re-report as open):** named lessor `landlord-hansen` is a real catalog id (`landlords.json`) and opening stamp (`scenario.ts:573`); `landlordReputationKey` resolves the named id for reads and all current writers (`reputation.ts:161-177`, `obligations-night.ts:442`, `lease-engine.ts:1626/1945`); the named-lessor standing is priced in scoring (`scoring.ts:657-660`, 400c/point) — the core of the prior "LH-A1" concern is fixed by the added invariant/key seeding; `regulatorStandingView` (`reputation.ts:492-515`) is published on observation (`observe-views.ts:6055`); `negotiation.ts#counterpartyKind` classifies the named id as `landlord` (`:52-57`). Out-of-scope post-remediation items (per-role wage bands, overtime multiplier, `orderHours=0` at Night, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`, certification gates, supplier/buyer standing) were not re-audited and are not findings here.
-- **Re-verified still open (prompt's remaining caveats):** **LH-H1** (owner both requests and decides, repeatable) — open, see above; **LH-M1** (NAV/generic reads resolve only first active lease) — open, see above; **LH-L1** (requested rent replaced by engine offer) — open but now partially disclosed via `quotedOffer`, see above.
-- **Newly detected in this re-run:** **LH-C1 (Critical)** and **LH-L2 (Low)**. No runtime probe was performed, so no prior "Pass" was converted to a runtime-proven result.
+---
+
+## Medium
+
+### LHS-M1 — generic landlord reads resolve only the first active lease's lessor (historical `LH-M1`)
+- **Where**: `src/farmbench/engine/reputation.ts:161-177` (`landlordReputationKey` no-lease
+  branch), `src/farmbench/engine/scoring.ts:684` (`landlordStandingCents`).
+- **Evidence** (source-verified): `active?.landlordId ?? COUNTERPARTY.landlord` uses
+  `agreements.find(...)`. With two active leases from different lessors, NAV, the
+  `get_reputation('landlord')` redirect and `open_negotiation` all price only the first.
+- **Fix**: resolve per lease for NAV (sum or per-lessor buckets) and require a `leaseId`
+  for the generic redirect, publishing the active lessor key in the result.
+- **Regression**: positive — two leases with different lessors produce two implied
+  standing buckets (or an explicit aggregate); negative — a second lessor's standing change
+  moves NAV.
+
+### LHS-M2 — `lease_pasture` omits `landlordId` so grazing standing splits to the abstract key (historical `LL-M1`)
+- **Where**: `src/farmbench/tools/registry/leases.ts:1833-1851` (`lease_pasture`),
+  `reputation.ts:161-177`.
+- **Evidence** (source-verified): `createLeaseAgreement({..., structure:'grazing', ...})`
+  has no `landlordId`; `landlordReputationKey(state, leaseId)` then returns `'landlord'`.
+  Writes go to `landlord`; reads redirect to `landlord-hansen`.
+- **Fix**: default `landlordId` to the first catalog lessor and accept/validate
+  `landlordId` mirroring `create_lease`.
+- **Regression**: positive — a pasture lease binds `landlord-hansen`; negative — an
+  unknown landlord id is rejected with `UNKNOWN_LANDLORD`.
+
+### LHS-M3 — no landlord standing / next enabling tool on lease discovery
+- **Where**: `src/farmbench/tools/registry/leases.ts:2229-2286` (`get_lease_status`),
+  `observe-views.ts:8097-8112` (observation reputation row).
+- **Evidence** (source-verified): `get_lease_status` returns the agreement (with
+  `landlordId`) but no standing, band, terms multiplier or enabling tool; the observation
+  row carries `score`/`band` but no `enablingTool`.
+- **Fix**: add a `landlordStanding` block (`{id, score, band, termsMultiplier,
+  nextEnablingTool: 'request_rent_renegotiation' | 'get_reputation'}`) to
+  `get_lease_status` and the observation row.
+- **Regression**: positive — the read discloses the band and next tool; negative — the
+  band matches `get_reputation('landlord-hansen')` at all times.
+
+### LHS-M4 — the report shows a stale abstract `landlord` row beside `landlord-hansen` (historical `LL-M5`)
+- **Where**: `src/farmbench/engine/reputation.ts:461-486` (`reputationReport`),
+  `reputation.ts:518-525` (`createReputationState`), `observe-views.ts:8097`.
+- **Evidence** (source-verified): `createReputationState` pre-seeds both `'landlord'` (via
+  `COUNTERPARTY`) and `'landlord-hansen'`; `reputationReport` iterates the map directly, so
+  a moved named score is paired with a stale `landlord: 50` row.
+- **Fix**: drop `landlord` from the pre-seed or have `reputationReport` resolve the alias to
+  the active lessor key and tag the row.
+- **Regression**: positive — the no-arg report shows one landlord row with the live score;
+  negative — a `landlord-hansen` adjustment leaves no second row.
+
+### LHS-M5 — the requested rent is silently replaced by the engine offer (historical `LH-L1`)
+- **Where**: `src/farmbench/engine/lease-engine.ts:1031-1109` (`renegotiateLeaseRent` —
+  `ABOVE_FAIR` caps at `maximumAnnualRentCents`), `lease-engine.ts:1980-2001`
+  (`decideRentRenegotiationForState` recomputes the offer at decision time).
+- **Evidence** (source-verified): a request above fair max is accepted but the applied
+  `newAnnualRentCents` is the cap, not the request; the decision recomputes the fair rent
+  from the current state rather than the quoted request.
+- **Fix**: persist the quoted offer on the request and either honour it or return
+  `NOT_ACCEPTABLE` with the cap stated, so the agent is not surprised.
+- **Regression**: positive — an accepted request above max returns the applied cap in the
+  notice; negative — a request below the floor is `NOT_ACCEPTABLE` with rent unchanged.
+
+### LHS-M6 — four lease tools lack the owner-binding gate (historical `LL-M2`)
+- **Where**: `src/farmbench/tools/registry/leases.ts`: `lease_pasture`, `give_lease_notice`,
+  `terminate_lease`, `enroll_crp` (none call `hasLeaseBindingAuthority`).
+- **Evidence** (source-verified): `create_lease`, `settle_negotiated_lease`,
+  `negotiate_lease`, `request_rent_renegotiation`, `decide_rent_renegotiation` all call it.
+- **Fix**: add `hasLeaseBindingAuthority` to the four missing handlers.
+- **Regression**: positive — `managerId: 'W-foreman'` is refused `UNAUTHORIZED_BINDING`
+  with no mutation; negative — an omitted manager is accepted as owner.
+
+### LHS-M7 — lease negotiation profile/identity is caller-mixed (historical `LL-M4`, `LL-L2`)
+- **Where**: `src/farmbench/tools/registry/advanced-systems.ts:404-478` (`open_negotiation`).
+- **Evidence** (source-verified): `profileId` wins over `counterpartyKind`, so a lease
+  subject with a supplier profile creates a session whose `counterpartyKind` is forced to
+  `landlord` while profile rounds/expiry come from the supplier; `subjectId` is a parcel id
+  so `landlordReputationKey(state, subjectId)` reports the abstract key.
+- **Fix**: force `neg-landlord-standard` for `subjectKind === 'lease'`, reject mismatches,
+  and report the resolved lessor key (parcel → active lease).
+- **Regression**: positive — a lease negotiation always reports the landlord profile and
+  `landlord-hansen`; negative — a lease open with `profileId: 'neg-supplier-standard'` is
+  `VALIDATION_ERROR`.
+
+---
+
+## Low
+
+### LHS-L1 — `adjustReputation('landlord')` is not redirected (historical `LL-M3`)
+- **Where**: `src/farmbench/engine/reputation.ts:196-243` (`adjustReputation`).
+- **Evidence** (source-verified): writes key the map by the raw id; reads redirect
+  `landlord` → `landlordReputationKey(state)`. A write to `'landlord'` is unread.
+- **Fix**: resolve the alias inside `adjustReputation` and return the resolved key.
+- **Regression**: positive — adjusting `'landlord'` is observed by `get_reputation('landlord')`;
+  negative — the named and abstract keys never diverge.
+
+### LHS-L2 — landlord catalog `acres: 40` is never read
+- **Where**: `src/farmbench/catalog/data/community/landlords.json`, `catalog/schemas.ts:787-799`.
+- **Evidence** (source-verified): only `community.landlords[].id` is consumed
+  (`registry/leases.ts:594, 757`); `acres` is unused by any handler.
+- **Fix**: validate `create_lease`/`lease_pasture` against the lessor's catalog acres or
+  drop the field.
+- **Regression**: positive — leasing more acres than the lessor holds is refused or
+  documented; negative — the catalog row remains schema-valid.
+
+### LHS-L3 — a Night-swept expired renegotiation returns `ALREADY_DECIDED`
+- **Where**: `src/farmbench/engine/lease-engine.ts:1946-1975`
+  (`decideRentRenegotiationForState`).
+- **Evidence** (source-verified): the `EXPIRED` code is returned only by the in-call
+  expiry check; a request already `expired` from the Night sweep hits
+  `status !== 'pending'` first and returns `ALREADY_DECIDED`.
+- **Fix**: return `EXPIRED` when the persisted status is `expired`.
+- **Regression**: positive — a decision on a swept request returns `EXPIRED`; negative — a
+  genuinely decided request still returns `ALREADY_DECIDED`.
+
+### LHS-L4 — duplicate renegotiation surfaces
+- **Where**: `registry/community.ts:1730-1812` (`negotiate_lease`) and
+  `registry/land-auctions.ts:820-923` (`request_rent_renegotiation`).
+- **Evidence** (source-verified): both create pending requests in
+  `landAuctions.renegotiations` with different id prefixes and pricing models (a flat
+  score-based discount vs. the commodity-cycle offer).
+- **Fix**: collapse to one authority (one handler, one id scheme, one pricing model).
+- **Regression**: positive — the registry exposes a single renegotiation request tool;
+  negative — no request id namespace collision.
+

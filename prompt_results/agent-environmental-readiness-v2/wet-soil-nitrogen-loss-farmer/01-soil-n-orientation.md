@@ -1,52 +1,35 @@
-# Stage 1 - Soil N pool orientation
+# Soil N pool orientation
 
-## What works (source-verified)
+## Scope
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts`
-  ~589-674) publishes soil texture, organic matter, total N/P/K and pH, live
-  water-filled pore space, the trafficability reason, the drainage record
-  (tile installed/condition, effective mm/day, outlet state), and the realized
-  rain accumulators `rainMmLast24h` / `rainMmLast48h` / `seasonPrecipMm`.
-  Those accumulators are advanced once a day at Night
-  (`agronomy.ts` ~1564-1566 via `weather.ts#nextFieldRainAccumulator`
-  ~150-169), so they are a real, not per-tick, history.
-- `get_nutrient_status` (observability.ts ~2565-2653) publishes N/P/K pools,
-  pH and lime status, sufficiency rows with the limiting nutrient, and an
-  `enablingTool` of `fertilise_field`.
-- `get_nitrogen_balance` (observability.ts ~2655-2728) publishes the nitrate
-  pool, WFPS, today's projected mineralization/denitrification/leaching, the
-  nitrogen process ledger, `anaerobicGateOpen`, and an `enablingTool` of
-  `get_nutrient_status`.
-- The field observation carries the full mineral-N picture:
-  `soilNitrateKgHa`, `soilAmmoniumKgHa`, `activeOrganicNKgHa`,
-  `waterFilledPoreSpace`, `leachingKgHa` and `nitrogenProcessFlux`
-  (`src/farmbench/engine/observe-views.ts` ~3428-3430, ~3658-3695;
-  `observe.ts` ~1111-1113, ~1165, ~1345-1349).
-- Soil-test nitrate credits settle once per test record, nightly from
-  `settleStripTrialsNight` (`soil-test.ts#settleSoilTestNitrateCredits`
-  ~528-573, `strip-trials.ts` ~329-335), capped by the gap to the measured
-  nitrate, so a lab result can raise but not invent the pool.
-- `SOIL_NITROGEN_BASELINES` (`soil.ts` ~103-146) seeds per-texture nitrate,
-  ammonium, active organic N, bulk density and saturation, and `createSoil`
-  (~191-217) keeps `nitrogenKgHa = nitrate + ammonium`.
+`get_field_status`, soil-test status; does the agent see mineral N and saturation state?
 
-## Gaps for an agent
+## Design intent
 
-- No single read gives the mineral-N split: `get_field_status` and
-  `get_nutrient_status` publish only total N, while the split lives on
-  `get_nitrogen_balance` and the field observation. The balance tool is
-  surfaced only by a low-severity alert (`nutrient:status:<field>`,
-  `observe-alerts.ts` ~1262-1274). (F11)
-- `anaerobicGateOpen` is computed with a hardcoded `wfps > 0.6`
-  (observability.ts ~2721) while settlement starts anaerobic loss at
-  `DENITRIFICATION_ONSET_WFPS = 0.5` (`soil.ts` ~455). (F4)
-- No read exposes pre-drain WFPS or the expected loss for the next tick, so
-  orientation is after-the-fact. (F8)
-- The `season*` ledger fields are run-to-date and never reset, so a
-  multi-year agent cannot read a single season. (F12)
+`lat.md/crops.md#Soil` says one soil model tracks water, temperature, nutrients, pH and compaction per field, with `SOIL_NITROGEN_BASELINES` seeding explicit nitrate/ammonium pools and `waterFilledPoreSpace` deriving the anaerobic gate from live water. `lat.md/tool-catalog.md#Observation and memory` places `get_field_status` as a `'*'` read, while `lat.md/tool-domains.md#Schema fallbacks` lists the soil-test and observation surfaces.
 
-## Verdict
+## What works
 
-**Exposed and functional**: mineral N, saturation state, drainage state and
-process fluxes are all readable. The split is scattered across three tools and
-one gate boolean disagrees with settlement.
+- `get_field_status` returns the field total N (`soil.nitrogenKgHa = 95` on seed-1 day 1) and live `waterFilledPoreSpace = 0.35`, plus `trafficabilityReason`. Runtime probe P1.
+- `get_observation` publishes the richer N orientation: `soilNitrateKgHa = 55`, `soilAmmoniumKgHa = 40`, `activeOrganicNKgHa = 3750`, `waterFilledPoreSpace = 0.35`, `saturationBand = "field capacity"`, `nitrogenProcessFlux = {mineralizationKgHa: 4.688, denitrificationKgHa: 0, leachingKgHa: 0}`, plus `pendingSoilTest` when a sample is pending. Runtime probe P1.
+- `get_nitrogen_balance` returns `soilNitrateKgHa`, `waterFilledPoreSpace`, `denitrificationKgHaToday`, `mineralizationKgHaToday`, `leachingKgHa`, the season `nitrogenProcessLedger` and `anaerobicGateOpen`. Runtime probe P1.
+- `get_soil_report` / `get_soil_status` return soil-test history and completed nitrate/ammonium analytes, and `soil_test` is bookable (`phase:'*'`, cost $15, 1–3 day lab delay).
+
+## What is broken or missing for an AI agent
+
+1. **`get_field_status` hides the mineral-N split and saturation band.** Its `soil` object carries only `texture`, `organicMatterPct`, `nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa`, `ph`. Nitrate, ammonium, `waterFilledPoreSpace` (flat), `saturationBand` and `pendingSoilTest`/soil-test status are not in the row (probe P1 keys). The agent must know to call a second tool (`get_nitrogen_balance` / `get_soil_report` / `get_observation`) to orient on the actual N-loss pools.
+2. **`anaerobicGateOpen` is effectively stuck false.** It is computed as `waterFilledPoreSpace(field.soil) > 0.6`, but `soil.waterMm` is capped at `fieldCapacityMm` in `updateSoilWithFlux`; for the default loam FC/pore = 200/400 = 0.50, so stored-water WFPS can never exceed 0.5. The orientation read therefore always tells the agent the denitrification gate is closed, even on a rain tick when the settlement path used pre-drain WFPS > 0.5 (see finding N04-02).
+3. **Zone soil is invisible.** The default (only realism) mode materialises two zones per field (`zoneSoils`, `zones`), but `get_field_status` zone rows carry only `{zoneId, acres, cropId, stage, yieldPotentialPct, prescriptionsPending}` and `get_zone_detail` exposes no soil. After a zoned fertiliser pass, `field.soil` is unchanged (finding N04-08).
+4. **No probe of `soil_test` outcome in this pass** — the tool is registered and `get_soil_report` is wired; `soil_test` execution itself was not re-probed here (evidence class: source-verified only for that sub-path).
+
+## Exact fixes
+
+- `src/farmbench/tools/registry/observability.ts` (`getFieldStatus`): add `nitrateNitrogenKgHa`, `ammoniumNitrogenKgHa`, `activeOrganicNitrogenKgHa`, `saturationBand` and `pendingSoilTest` to the `soil` block, reusing `observe-views.ts#projectFieldBlocks`' fields so the two surfaces cannot drift.
+- `src/farmbench/tools/registry/observability.ts` (`get_nitrogen_balance`): compute `waterFilledPoreSpace` and `anaerobicGateOpen` from the same pre-drain inputs the settlement uses (`preDrainWaterFilledPoreSpace(soil, todayInfiltration, pondDepth)`) and set `anaerobicGateOpen = wfps > DENITRIFICATION_ONSET_WFPS`, not `> 0.6`.
+- `src/farmbench/tools/registry/observability.ts` (`getFieldStatus`): expose `zoneSoils` summary (or at least nitrate per zone) in the `zones` rows, and `get_zone_detail` should return the zone's `SoilState`.
+- `lat.md/crops.md#Soil` already documents the soil state; no doc change is needed for the fix except noting the new field-status fields.
+
+## Evidence
+
+- `runtime-probed` P1 (see [verification.md](verification.md)).
+- `source-verified` for the `getFieldStatus` and `getZoneDetail` field lists.

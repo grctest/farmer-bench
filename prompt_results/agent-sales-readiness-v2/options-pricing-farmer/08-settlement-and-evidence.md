@@ -1,37 +1,49 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence
 
-Question: does a fixed-seed 365-day year show premium, mark and margin call landing in cash, receivables, NAV or buyer standing, or is the option book cosmetic?
+## Question
 
-## What is committed
+Does a fixed-seed 365-day year show premium, mark and margin call landing in cash, receivables, NAV or buyer standing, or is the option book cosmetic?
 
-`docs/reference/scripted-year-baseline.json` (committed-artifact; `seeds: ["1","2","3"]`, `scenarioSeed: 1`, `days: 365`):
+## Docs contract
 
-- **One option probe exists**, in `mechanicScenarios.futures_options_settlement` with `seed: "1"`, `core: true`, `outcome: "completed"`:
-  - `toolCodes`: `buy_futures OK`, `close_position OK`, `open_option OK`, `settle_option OK`.
-  - `openingNavCents` 35,110,638 → `terminalNavCents` 35,110,635, `profitCents` −3, `ledgerBalanced: true`, `targetAccount: "cash"`, `targetValueFlowCents`: 3,572.
-  - The spec in `src/farmbench/runner/scripted.ts#SALES_MECHANIC_SPECS` opens `opt-corn-call-dec`, `side: long`, quantity 1, strike 400, expiry day 300 and settles the same day. There is no `end_phase` between open and settle, so no Night mark and no short margin call are exercised; the NAV flow is not decomposed by tool.
-- **The `options-pricing-farmer` counterfactual lens does not trade an option.** In `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_SPECS` it is `marketLens('options-pricing-farmer', 'market.corn price', 535, 305, ['option-exercised','option-expired'])`; `#marketLens` stocks a corn lot, transforms the corn price and runs `SALE_STEPS` (a spot sale). The committed entry is `seed: "3"`, `metric: "cash"`, `deltaCents`: 15,950, `pass: true` — a corn-price sensitivity, not option evidence.
+- `lat.md/finance.md#Lifecycles and reports` — `advanceFinancialLifecycles` advances market expiries; reports derive from the same postings.
+- `lat.md/finance-night.md#Lifecycle and structure wear` — `financialLifecyclesNight` is called in the Night composer.
+- `lat.md/scoring.md#NAV and outcomes` — NAV carries `futuresMarginAssetCents` + `openPositionMarkToMarketCents`.
+- `lat.md/validity.md` / `lat.md/validity-evidence.md` — evidence must be reproducible and fail closed; a fixed seed must produce the same result.
 
-## What the code shows for a full season
+## Source verify
 
-- Premium and margin are cash: `advanced-systems.ts#openOptionTool` posts premium and short margin to `cash`/`margin`; `#settleOptionTool` and `financial-lifecycle.ts#advanceFinancialLifecycles` post settlement and margin release.
-- Margin calls are cash-to-collateral: `market-system.ts#postOptionMarginCalls` debits `margin` and credits `cash`. Because `scoring.ts#collectRawSums` values the whole margin account at par (`futuresMarginAssetCents`), a call is NAV-neutral unless cash is swept into debt (`finance/lending-night.ts#interestAccrualNight`).
-- Marks are state-only: `market-system.ts#markOptionsToMarket` persists `markValueCents`, but no NAV bucket reads it (stage 4).
-- There is **no terminal settlement** for open options: `scoring.ts#scoreFarmRun` → `computeNav`/`forcedLiquidationBreakdown` have no option bucket, and `terminalSettlementPayout` has no option liquidation. Open options at day 365 are simply ignored.
-- No option trade writes buyer standing; `openOptionTool` only *reads* `COUNTERPARTY.processor` standing.
+- `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` (lines 63-150) settles every expired open option on the Night tick:
+  - `underlyingPriceCents = marketPrice(...) || strike` (line 88-93)
+  - `settleOptionPosition` with `exercise: optionInTheMoney(...)` (lines 94-100)
+  - posts `settlementCashDeltaCents` and `marginReleaseCents` through `postLedgerEntry` (lines 97-129)
+  - marks positions `exercised`/`expired` and emits `OPTION_AUTO_SETTLED` (lines 130-145)
+- `src/farmbench/engine/financial-lifecycle.ts` also applies the short margin check after settlement (lines 146-210), netting posted margin so it does not double-charge the market-system pass.
+- `src/farmbench/engine/options.ts#optionSettlementCashFlowCents` (lines 513-539) returns no premium a second time at expiry; `#settleOptionPosition` (lines 426-486) computes `realizedCents`.
+- `src/farmbench/engine/market-system.ts#openPositionMarkToMarketCents` (lines 1560-1595) feeds `scoring.ts#computeNav` (lines 920-925).
+- `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `financialLifecyclesNight` (line 158) inside the Night composer.
 
-## Exploit consequence (F1)
+## Probe evidence (`seed: '1'`)
 
-An agent can open a **short** option late in the season (after the listed expiry has passed, `optionContractExpirySeries` rolls the series to the next year), receive the premium in cash, and finish the season with the position open. NAV rises by the premium (margin is an asset), while the short liability is never counted and never settled. The reverse hurts longs (premium leaves NAV, the option asset is never counted). The existing exploit probes do not cover this: `src/farmbench/validity/exploits.ts#optionImmediateCheck` is arithmetic only (`intrinsic − premium`), and `engine_option_caller_mark` checks caller marks, not terminal open positions.
+Full-year run (day 1 through day 365) with a long and short corn Dec 400 call opened on day 1:
 
-## Evidence gaps
+- `YEAR_END.cashCents: 9242318`, `cashMirrorCents: 9242318` (the finance mirror matches the ledger), `marginLedgerCents: 0`, `navCents: 20930210` (opening NAV was 22,137,700; the broader decline is ordinary farm operations, not the option book).
+- `YEAR_END.optionPostingCount: 19` and `ledgerBalanced: true`.
+- `YEAR_END.optionNotices`: 10 `OPTION_MARGIN_CALL` plus 1 `OPTION_AUTO_SETTLED` ("Option OPT-0-1-2 exercised automatically at 443 cents").
+- Final positions: long `OPT-0-1-1` `status: "exercised"`, `realized: 1200`; short `OPT-0-1-2` `status: "exercised"`, `realized: 2000`.
+- Key postings: open long −6300 cash; open short +6300 premium / −6000 margin; open/settle fees 5 each side; ten margin-call `margin` debits crediting cash (3240, 180, 80, 140, 20, 140, 100, 60, 180, 140); long settle +7500 cash; auto-settle short −4300 cash; margin release +10280 cash.
+- The margin-call and mark effects are visible in cash, the ledger, NAV and notices; there is no option receivable leg and no buyer-standing mutation (options settle against the engine/exchange, not a named buyer). Option premium does read the persisted processor standing via `standingPriceFactor` (±10%), but trading itself does not move standing.
+- `OBSERVATION_AFTER_MARGIN_CALL` shows the margin call notice survives with `enablingTool: "get_options"`, while the per-position `sales.marketPositions` slice is pruned (F-04).
 
-- No committed reference/run artifact contains an open option position at a terminal state, a short margin call, or an exercised/expired option after a Night mark. I searched the committed JSON run/reference artifacts under `realism/`, `skillstate/`, `prompt_results/` and `frontend_reports/` for option position ids/state and found none; the only option tool calls in the reference year are the seed-1 same-day long scenario above.
-- The options premium/margin calibration bands (`src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS`, 3–6% premium, 10–22% margin, `confidence: 'low'`) are catalog plausibility checks, not settlement evidence.
-- The mechanic scenario's NAV band is `provisional-interim` (`mechanicBands`), not calibrated.
+## Verdict
 
-## What a closing proof needs
+**Works — the option book is real, not cosmetic.** Over a fixed-seed 365-day season the premium, nightly marks, short margin calls and expiry settlement all land in balanced ledger postings, cash, the margin asset account and NAV. `assertLedgerBalanced` holds and the cash mirror equals the ledger.
 
-1. A fixed-seed (`--seed 1`) season probe that opens a short, advances to a Night where maintenance exceeds posted margin, records the `OPTION_MARGIN_CALL` posting and cash/margin balances, then settles at expiry and asserts the final cash equals premium − intrinsic + margin release.
-2. A NAV assertion that open long/short option marks are carried (or that open positions are force-settled at terminal), so a late-season short cannot raise the score.
-3. An option-trading counterfactual lens (open + mark + settle), replacing or renaming the mislabeled `options-pricing-farmer` spot lens.
+Remaining gaps are the same valuation/observability issues:
+- F-02 adds artificial unrealized P&L at open (NAV +955c on a 100-unit long before any market move).
+- F-04 hides open option positions in the default observation (only the notice is visible).
+
+## Fix
+
+- F-02 (time-value basis), F-03 (put margin direction), F-04 (observation floor) and F-05 (argument policy) as detailed in [findings-and-fixes.md](findings-and-fixes.md).
+- Add a golden/regression test that replays the seed-1 option year and asserts the final option posting set, margin release and ledger balance.

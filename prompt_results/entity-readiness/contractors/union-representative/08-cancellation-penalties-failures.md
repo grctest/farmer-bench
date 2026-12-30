@@ -1,47 +1,63 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# 08 — Cancellation, penalties and failure modes
 
-**Stage question (section 3.8):** verify cancelling a pending consultation is non-destructive, expired or failed replies have a defined fee/refund outcome and rejection codes (insufficient cash, wrong phase, duplicate ID) are specific and recoverable. Check no path posts the fee while dropping the advice, and that guards leave cash and NAV intact.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Verify cancelling a pending consultation is non-destructive; expired or failed
+replies have a defined fee/refund outcome; rejection codes (insufficient cash,
+wrong phase, duplicate ID) are specific and recoverable; no path posts the fee
+while dropping the advice; and guards leave cash and NAV intact.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
-|---|---|---|---|
-| Reachable | Pre-arrival cancel | `cancelConsultation` removes the record, credits `professional_fees`, debits `cash` by the fee, returns `data.costCents = fee` (`consultation.ts` :1529-1564, :1640-1644) | source-verified |
-| Reachable | Arrived-but-unresolved cancel | Forfeits: `losses` debit / `professional_fees` credit, cash unchanged, record removed, notice says "fee ... forfeited" (:1541-1543, :1565-1576, :1593-1602) | source-verified |
-| Reachable | Resolved cancel | `PRECONDITION_FAILED`, state unchanged (:1538-1540) | source-verified |
-| Reachable | Unknown id | `NOT_FOUND`, state unchanged (:1534-1537) | source-verified |
-| Reachable | Wrong phase | Dispatcher `PHASE_NOT_ALLOWED` for Night (`dispatcher.ts` :1242-1262) | source-verified |
-| Reachable | Insufficient cash | `INSUFFICIENT_FUNDS`, no posting (`consultation.ts` :475-477) | source-verified |
-| Reachable | Duplicate id/key | `DUPLICATE_CONSULT` with existing id (brief dedupe) or `{requestKey, specialistId}` (:417-448) | source-verified |
-| Reachable | Cap | `RECORD_CAP_EXCEEDED` before posting (:451-462, :499-502) | source-verified |
-| Reachable | Horizon | Day-365 request: `VALIDATION_ERROR` with field/reason (:478-494) | source-verified |
-| Reachable | Brief too short | `VALIDATION_ERROR` with no field/reason (`:412-415`) | source-verified |
-| Observable | Codes registered | `DUPLICATE_CONSULT`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`, `NOT_FOUND`, `ADVICE_EXPIRED`, `BELOW_ACTION_THRESHOLD` are all in `src/farmbench/tools/tool-codes.ts` | source-verified |
-| Settled | Guards leave cash/NAV intact | Every rejection above returns the input `state`; the dispatcher commits only the returned state (`dispatcher.ts` :1608-1641) | source-verified |
-| Settled | Fee never dropped without advice | On a normal run the record and the fee are committed together; the only fee-without-readable-advice paths are the day-364 horizon trap (UR-06) and a post-arrival voluntary forfeiture, which is disclosed | source-verified arithmetic |
+| Path | Behaviour | Result | Evidence class | Source |
+|---|---|---|---|---|
+| Cancel before arrival | record removed; refund entry (`professional_fees` credit / `cash` debit) reverses the fee | OK, `refundCents = 5000` | source-verified | `src/farmbench/engine/consultation.ts:1710-1765` |
+| Cancel at/after arrival, unresolved | record removed; `losses` debit / `professional_fees` credit; cash unchanged | OK, `refundCents = 0` | source-verified | same |
+| Cancel a resolved reply | rejected `PRECONDITION_FAILED`, state unchanged | pass | source-verified | `consultation.ts:1718-1722` |
+| Cancel unknown id | `NOT_FOUND`, state unchanged | pass | source-verified | `consultation.ts:1714-1717` |
+| Cancel notice | `CONSULTATION_CANCELLED` notice with refund/forfeit text | pass | source-verified | `consultation.ts:1757-1770` |
+| Insufficient cash | `INSUFFICIENT_FUNDS` before any posting; state reference returned | pass (detail dropped: URN-05) | source-verified | `consultation.ts:508-510`; `registry/consultation.ts:146-152` |
+| Wrong phase | M/A/E only — dispatcher excludes night/reflection | pass | source-verified | `registry/consultation.ts:66`, `:374`; `registry-types.ts:152` |
+| Duplicate requestKey / brief | `DUPLICATE_CONSULT` before posting | pass | source-verified | `consultation.ts:443-475` |
+| Unknown specialist | `UNKNOWN_SPECIALIST` (via `manage_consultation`) | pass | source-verified | `consultation.ts:382-390` |
+| Out-of-scope topic | `VALIDATION_ERROR` with `field: 'topic'`; state unchanged | pass (detail dropped) | source-verified | `consultation.ts:394-406` |
+| Horizon-crossing request | `VALIDATION_ERROR`, no debit | pass (detail dropped) | source-verified | `consultation.ts:509-525` |
+| Annual/global cap | `RECORD_CAP_EXCEEDED`, no debit | pass | source-verified | `consultation.ts:476-491` |
+| Expired reply | fee already spent; `ADVICE_EXPIRED` block on payroll; no automatic refund; agent rebooks | defined | source-verified | `consultation.ts:1486-1490` |
+| Fee posted without a record | impossible — the record and ledger are written in one state object | pass | source-verified | `consultation.ts:541-578` |
+| Same-tick close after `close_period` | `postLedgerEntry` throws `TypeError` | **defect** | source-verified | `ledger.ts:161-168` (URN-06) |
+| Failure envelope specificity | engine `data` (field/reason/arrival/duplicate id) is discarded by tool layer | **defect** | source-verified | `registry/consultation.ts:146-152`, `:412-420` (URN-05) |
 
 ## Complete trace
 
-- **Public tool:** `manage_consultation action=cancel` (`registry/consultation.ts` :295-315); `consult_union_rep` has no cancel action (brief only).
-- **Dispatcher:** `invokeToolCore` (`dispatcher.ts` :1084); schema (:1361-1381).
-- **Handler:** `cancelConsultation` (`consultation.ts` :1529-1645).
-- **Engine mutation:** consultations list, ledger, cash, notices (:1579-1604).
-- **Night caller:** none.
-- **Persisted state/invariants:** `assertConsultationState` (`invariants-extra.ts` :1565); cash/ledger parity (`invariants.ts` :247).
-- **Observation/alert:** `NOTICE-CONSULT-CANCEL-<id>` and `CONSULTATION_CANCELLED` (:1593-1602).
-- **Ledger/NAV:** refund or forfeiture posting; NAV via cash.
-- **Symbols:** `cancelConsultation`, `postLedgerEntry`, `accountBalanceCents`, `requestConsultation`.
+- **Exposed:** `manage_consultation action=cancel|status|request`,
+  `consult_union_rep`.
+- **Reachable:** cancel needs a retained unresolved `id`.
+- **Executed:** `cancelConsultation` checks existence, resolved-ness, arrival
+  day, then posts either a refund or forfeiture, removes the record, and adds
+  a notice.
+- **Effective:** cash returns to pre-booking level on a timely cancel;
+  forfeiture preserves total expense but reclassifies professional fees to
+  losses; a resolved or expired reply cannot be cancelled (freeze).
+- **Observable/recoverable:** codes are specific; the cancel API returns
+  `refundCents`; the notice names the outcome.
+- **Settled:** two postings (booking + cancel) are balanced; no cash mint.
 
-## Reality vs intent
+## Notes
 
-Cancellation is non-destructive before arrival (full fee reversal, record removed) and honestly destructive after arrival (fee forfeited, record removed, notice states it). All guards return the input state and all codes are registered, so a rejection cannot corrupt cash or NAV. Two frictions remain: the brief-too-short rejection carries no field or reason, and the `consult_union_rep` error branch discards the underlying `requestConsultation` data (existing duplicate id, field, reason), leaving only `{specialistId, topic:'labour'}` (`registry/consultation.ts` :405-409).
+- The 90-day expiry is a defined "fee already consumed" outcome: the agent must
+  rebook. The identical brief is rejected for 90 days (`DUPLICATE_CONSULT`), so
+  rebooking requires a reworded brief — a friction point but not a dead end.
+- `cancelConsultation` reverses standing only for vet/agronomist/nutritionist;
+  none is granted for `union_rep` (correct).
+
+## Verdict
+
+**Partially functional.** Core cancellation/refund/forfeit semantics are
+correct and non-destructive; two recoverability defects remain (dropped error
+detail, same-tick post after close).
 
 ## Findings
 
-- **UR-09 (Low)** - includes the dropped error detail on the direct union tool.
-
-## Stage verdict
-
-**Pass.** Pending cancellation, post-arrival forfeiture, duplicates, caps and phase guards are all defined and non-corrupting.
+- URN-05 (Low): failure envelopes drop engine detail.
+- URN-06 (Low): same-tick post after `close_period` throws.

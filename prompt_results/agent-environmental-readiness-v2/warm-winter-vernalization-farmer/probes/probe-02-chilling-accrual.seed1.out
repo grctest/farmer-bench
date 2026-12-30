@@ -1,0 +1,147 @@
+{
+  "seed": "1",
+  "pure": {
+    "CHILLING_SOIL_TEMP_C": 7,
+    "WARM_NIGHT_CHILL_SHARE": 0.15,
+    "WINTER_WHEAT_CHILLING_HOURS": 600,
+    "VERNALIZATION_REQUIRED_CHILLING_HOURS": 600,
+    "nightChillBySoilTemp": {
+      "6.9 C (just under band)": 24,
+      "7.0 C (boundary, warm share)": 3.5999999999999996,
+      "10 C (warm)": 3.5999999999999996,
+      "-2 C (cold)": 24
+    },
+    "chillingHoursSincePlanting": {
+      "20 days, 5 C soil": 480,
+      "20 days, 12 C soil": 72,
+      "day 300 -> day 60 wrap, 5 C soil, same year": 3000,
+      "year boundary 0->1, 5 C soil": 18000
+    }
+  },
+  "calendarReplay": {
+    "normal": {
+      "plantingToYearEnd": {
+        "days": 116,
+        "coldNights": 111,
+        "warmNights": 5,
+        "chillHours": 2682,
+        "calendarGdd": 368,
+        "lastSoilTempC": 2.49
+      },
+      "plantingThroughSpringWrap": {
+        "days": 116,
+        "coldNights": 111,
+        "warmNights": 5,
+        "chillHours": 2682,
+        "calendarGdd": 368,
+        "lastSoilTempC": 2.49
+      },
+      "octToApr": {
+        "days": 92,
+        "coldNights": 92,
+        "warmNights": 0,
+        "chillHours": 2208,
+        "calendarGdd": 215,
+        "lastSoilTempC": 2.49
+      },
+      "fullYear": {
+        "chillHours": 4252,
+        "calendarGdd": 4470
+      }
+    },
+    "warmWinterPlus4C": {
+      "plantingToYearEnd": {
+        "days": 116,
+        "coldNights": 90,
+        "warmNights": 26,
+        "chillHours": 2254,
+        "calendarGdd": 651,
+        "lastSoilTempC": 6.49
+      },
+      "octToApr": {
+        "days": 92,
+        "coldNights": 90,
+        "warmNights": 2,
+        "chillHours": 2167,
+        "calendarGdd": 405,
+        "lastSoilTempC": 6.49
+      },
+      "fullYear": {
+        "chillHours": 3150,
+        "calendarGdd": 5431
+      }
+    },
+    "note": "Replay keeps yearIndex 0 weather for the whole 365-day horizon. Wall-clock wrap past day 365 would continue into year 1; the in-horizon sown stand can only earn days 250-365 chill before the run ends.",
+    "warmLadder": [
+      {
+        "shiftC": 0,
+        "chillHoursSownToYearEnd": 2682,
+        "coldNights": 111,
+        "calendarGddSownToYearEnd": 368
+      },
+      {
+        "shiftC": 2,
+        "chillHoursSownToYearEnd": 2315,
+        "coldNights": 93,
+        "calendarGddSownToYearEnd": 507
+      },
+      {
+        "shiftC": 4,
+        "chillHoursSownToYearEnd": 2254,
+        "coldNights": 90,
+        "calendarGddSownToYearEnd": 651
+      },
+      {
+        "shiftC": 6,
+        "chillHoursSownToYearEnd": 1968,
+        "coldNights": 76,
+        "calendarGddSownToYearEnd": 813
+      },
+      {
+        "shiftC": 8,
+        "chillHoursSownToYearEnd": 1274,
+        "coldNights": 42,
+        "calendarGddSownToYearEnd": 1016
+      },
+      {
+        "shiftC": 10,
+        "chillHoursSownToYearEnd": 662,
+        "coldNights": 12,
+        "calendarGddSownToYearEnd": 1240
+      },
+      {
+        "shiftC": 12,
+        "chillHoursSownToYearEnd": 418,
+        "coldNights": 0,
+        "calendarGddSownToYearEnd": 1470
+      }
+    ]
+  },
+  "effectiveGddScaling": [
+    {
+      "chillHours": 0,
+      "thermalGdd": 10,
+      "effectiveGdd": 0
+    },
+    {
+      "chillHours": 150,
+      "thermalGdd": 10,
+      "effectiveGdd": 2.5
+    },
+    {
+      "chillHours": 300,
+      "thermalGdd": 10,
+      "effectiveGdd": 5
+    },
+    {
+      "chillHours": 450,
+      "thermalGdd": 10,
+      "effectiveGdd": 7.5
+    },
+    {
+      "chillHours": 600,
+      "thermalGdd": 10,
+      "effectiveGdd": 10
+    }
+  ]
+}

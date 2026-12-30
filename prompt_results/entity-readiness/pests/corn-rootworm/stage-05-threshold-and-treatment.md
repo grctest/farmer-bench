@@ -1,48 +1,33 @@
 # Stage 5 — Economic threshold and treatment
 
-**Verdict: Partially functional.** The threshold formula, cost authority, label/PHI/REI/buffer gates and scouting requirement are all live and state-derived. The 2,600¢/acre rootworm treatment is charged, but its efficacy is not applied to persisted crop quality (CRW-03), so the paid treatment is economically inert.
+## Scope
 
-## Complete trace
-
-- **Public tool/action + schema.** `spray_field` (`field-work.ts#fieldWorkToolEntries`, order 15, domain `field_work`, phase `M/A/E`) with declared args `field_id`, `product_id`, `rate_l_ac`, optional `growth_stage_at_application`, setup/ticket keys; `manage_work_order`/`activate_work_order` (`scheduler.ts`) bind resources. `[S]`
-- **Registration / availability.** Single registration; `availableToolsForState` filters phase/domain. `spray_field` is not livestock-gated, so a corn agent sees it in morning/afternoon/evening. `[S]`
-- **Handler.** `field-work.ts:382–449+`: closed work-window check (`closedWindowBlock`), `sprayDriftDecision` risk hold, `sprayThresholdBlock` (scout freshness / below-threshold / resistance), `LABEL_RATE_EXCEEDED` (rate vs catalog label max), `duplicateSprayForField`, then `createSprayWorkOrder`. `[S]`
-- **Engine mutation.** `createSprayWorkOrder` (`registry-work-orders.ts#createSprayWorkOrder:1952+`) validates product category/price unit, positive rate, caller stage must equal `field.cropStand.stage` (2003–2020), sprayer changeover (2026–2035), zone-scope legal cuts (`checkZoneSprayBlocks`) and whole-field legal cuts (`checkStandardSprayBlocks`) → `LABEL_VIOLATION` (2204–2252). Charge is reserved at completion, not forging cost. `[S]`
-- **Scheduler / Night.** Completed sprays settle via `agronomy.ts#weedCompletionCharges:776–841`: for `operation === 'spray'` with `effectData.kind === 'spray_field'` and positive rate, `guild = pestGuildForProduct(productId)` → `treatmentProfileForGuild({cropId, guild, stage, settledProfileId})` → `pestTreatmentChargeCents(profile, acres)`. An `insecticide-*` product on corn resolves to `corn_rootworm` → exactly `2,600 × acres` cents. Posting is once per order id via `settleAgronomyCharges` and `withWeedOrderTags` (`agronomy.ts:2213–2226`). `[S]`
-- **Persisted state / invariants.** Work order `effectData` (product, rate, stage), `lastProgressTick`, ledger postings keyed by order id. `[S]`
-- **Observation / alert.** `pestObservationAlerts` threshold alert names `spray_field` as the enabling tool; `get_crop_protection_label` (`w3-read-tools.ts`) publishes the label table; `fieldDecisionProjection` publishes persisted same-mode resistance. `[S]`
-- **Ledger / NAV.** Charge debits `crop_input`/cash via the ledger once per completed order; no caller-supplied cost/efficacy reaches this path (`pestTreatmentDecision`'s optional `treatmentCostCentsPerAcre`/`efficacy` are advisory-only callers). `[S]`
-- **Exact source symbols.** `pests.ts#economicThresholdPressure` (1124–1161), `#pestTreatmentDecision` (1065–1121), `#treatmentProfileForGuild` (586–618), `#pestGuildForProduct` (572–578), `#pestTreatmentChargeCents` (295–303); `field-work.ts#sprayThresholdBlock` usage (418); `registry-work-orders.ts#createSprayWorkOrder`. `[S]`
-
-## Threshold verification
-
-`economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy), 0, 1)` — implemented exactly (`pests.ts:1152–1160`). It is live in two places:
-1. `wildlife.ts#economicThresholdForSpecies:328` — the vertebrate pressure floor (prompt requirement).
-2. `pests.ts#pestTreatmentDecision:1098` — feeding the threshold alert and advisory treatment decision. `[S]`
-
-For rootworm with the fallback alert crop value 100,000¢/acre: threshold = `2600/(100000 × 0.25 × 0.75) = 0.1387`. The alert fires when accumulated scouting pressure ≥ ~0.139 and preventable loss > 2,600¢/acre. `[S]`
-
-## Label / gate verification
-
-- PHI/REI/plant-back/buffer derived from persisted field state via `sprayLegalContextWithBuffer` and `checkStandardSprayBlocks` / `checkZoneSprayBlocks` → `LABEL_VIOLATION`. `[S]`
-- Work-window smoke/lightning/trafficability: `closedWindowBlock` → `WORK_WINDOW_CLOSED`. `[S]`
-- Drift: `sprayDriftDecision` → `PRECONDITION_FAILED` with `enablingTool: 'get_drift_risk'`. `[S]`
-- Duplicate: `application-constraints.ts#duplicateSprayForField` → `DUPLICATE_SPRAY`. `[S]`
-- Certification: operator `sprayer_applicator` + `wps_handler` + `spray_hand` specialty enforced at activation (tool description, lines 375). `[S]`
-- Caller-forged efficacy/cost: rejected — settlement uses `profile.treatmentEfficacy`/`treatmentCostCentsPerAcre` via `pestTreatmentChargeCents`; caller keys only reach advisory `pestTreatmentDecision`. `[S]`
+`economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy))` is live (it also sets the vertebrate pressure floor) and treatment through a spray work order respects label, PHI/REI/buffer and calibration gates and charges 2,600¢/acre from state.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
-|---|---|---|---|
-| Exposed/reachable `spray_field` | `field-work.ts:370–381`; `registry.ts:1054` | S | Pass |
-| Executed — gates | `field-work.ts:382–449`; `registry-work-orders.ts:1952–2252` | S | Pass (specific, non-destructive) |
-| Effective — cost 2,600¢ charged | `agronomy.ts:832–835`, `treatmentProfileForGuild` | S | Pass |
-| Effective — loss reduced | `agronomy.ts#fieldPestQuality:1691–1755` | S | **Fail (CRW-03)** — insect guild never resets quality |
-| Caller-forged economics | `pests.ts#pestSettlementEconomics:820` profile-derived | S | Pass |
-| Observable threshold | `pests.ts#pestObservationAlerts:784–797` | S | Pass |
+| Gate | Detail | Evidence |
+|---|---|---|
+| Threshold formula | `economicThresholdPressure` clamps `cost / (cropValue * maxYieldLossPct * treatmentEfficacy)` to 0..1 | `pests.ts:1146-1184` | `source-verified` |
+| Live threshold users | `pestTreatmentDecision` (`pests.ts:1122`), `wildlife.ts#economicThresholdForSpecies` (`wildlife.ts:419`) | `source-verified` |
+| Threshold alert | `pestObservationAlerts` builds `pest:threshold:<field>:<profile>` with `enablingTool: 'spray_field'` when `decision.treat` | `pests.ts:749-833` | `source-verified` |
+| Treatment charge | `pestTreatmentChargeCents(profile, acres)` = `round(2600 * acres)`; charge posted by `weedCompletionCharges` using `treatmentProfileForGuild` -> `corn_rootworm` (insect guild, corn) and deduped by `ledgerRecordsWeedOrder` | `pests.ts:295-303`, `pests.ts:586-625`, `agronomy.ts:803-869` | `source-verified` |
+| Funding pre-check | `spray_field` refuses with `INSUFFICIENT_FUNDS` when `requiredCents > cash + available credit`, returning `requiredCents` and `enablingTool: 'borrow_operating_line'` | `registry-work-orders.ts:2370-2385` | `source-verified` |
+| Label gates | `applySprayLabelChecks` (PHI, REI, plant-back, buffer, rate, pollinator, wind, rainfast, etc.) in `createSprayWorkOrder`; `LABEL_VIOLATION` blocks in strict mode; `LABEL_RATE_EXCEEDED` for over-rate | `registry-work-orders.ts:2300-2345`, `work-order-label-checks.ts` | `source-verified` |
+| Caller-forgery | no `costPerAcre`/`efficacy` argument in `spray_field` schema; cost/efficacy read from profile | `input-schema-fallbacks.json` (`spray_field`), `pests.ts:852` | `source-verified` |
+| No caller timeline | caller cannot backdate PHI/REI; state stamps win | `lat.md/compliance-trade.md` | `source-verified` |
 
-## Regression scenarios
+## Trace
 
-- **Positive:** an insecticide spray on a high-pressure corn field lowers persisted `pestQ`/lot loss and pays for itself when preventable loss > 2,600¢/acre.
-- **Negative (current):** the same spray is charged 2,600¢/acre but `fieldPestQuality` still uses `recentTargetedSpray = sprayControlRecently(...,'weed') = false`, so quality is unchanged — a silent money drain.
+1. Scout pressure rises above threshold -> `pestObservationAlerts` emits `pest:threshold` alert with `enablingTool: 'spray_field'`.
+2. Agent books `spray_field` (`field-work.ts:348`, phase `M/A/E`) -> `sprayThresholdBlock` (fresh scout, threshold, resistance) -> `createSprayWorkOrder` (label/PHI/REI/buffer/calibration) -> charge reserved/settled at completion by `weedCompletionCharges` (2,600¢/acre).
+3. `pestTreatmentDecision` uses `pestLossBand`, which assumes `untreatedLossPct = pressure * maxYieldLossPct` and `preventableLossPct = pressure * maxYieldLossPct * efficacy`.
+
+## Verdict
+
+**Partially functional (source-verified).** The threshold formula, alert and state-derived charge are live. The advisory threshold and the realised live yield response are computed from different models, so the threshold can recommend a spray whose realised benefit is below cost (F-03).
+
+## Findings
+
+- F-03 (Medium): `pestTreatmentDecision`/`pestLossBand` threshold vs realised `fieldPestQuality`/`cumulativeQuality` yield loss.
+- F-06 (Low): stage window not published (see stage 9).

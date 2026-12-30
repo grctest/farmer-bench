@@ -1,0 +1,128 @@
+{
+  "seed": "1",
+  "window": {
+    "startDay": 1,
+    "endDay": 365
+  },
+  "nightModel": "finance-system-only (advanceManureStorageNight)",
+  "control": {
+    "policy": "control",
+    "openingNavCents": 22137700,
+    "terminalNavCents": 20815675,
+    "terminalCashCents": 9237617,
+    "facilityLevelKg": 0,
+    "windrows": 0,
+    "compostApplied": false,
+    "soldKg": 0,
+    "actions": {},
+    "events": []
+  },
+  "storageExport": {
+    "policy": "storage-export",
+    "openingNavCents": 22137700,
+    "terminalNavCents": 20815606,
+    "terminalCashCents": 9235292,
+    "facilityLevelKg": 48,
+    "windrows": 0,
+    "compostApplied": false,
+    "soldKg": 500,
+    "actions": {
+      "OK": 2
+    },
+    "events": [
+      {
+        "day": 1,
+        "action": "register",
+        "code": "OK",
+        "cashDelta": -2400
+      },
+      {
+        "day": 334,
+        "action": "sell",
+        "code": "OK",
+        "cashDelta": 75
+      }
+    ]
+  },
+  "storageCompost": {
+    "policy": "storage-compost",
+    "openingNavCents": 22137700,
+    "terminalNavCents": 20594546,
+    "terminalCashCents": 9035633,
+    "facilityLevelKg": 348,
+    "windrows": 1,
+    "compostApplied": true,
+    "soldKg": 0,
+    "actions": {
+      "OK": 10
+    },
+    "events": [
+      {
+        "day": 1,
+        "action": "register",
+        "code": "OK",
+        "cashDelta": -800
+      },
+      {
+        "day": 71,
+        "action": "pile",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 78,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 85,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 92,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 132,
+        "action": "apply",
+        "code": "OK",
+        "cashDelta": -168000
+      },
+      {
+        "day": 138,
+        "action": "pile",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 145,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 152,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      },
+      {
+        "day": 159,
+        "action": "turn",
+        "code": "OK",
+        "cashDelta": 0
+      }
+    ]
+  },
+  "comparison": {
+    "exportMinusControlNavCents": -69,
+    "exportMinusControlCashCents": -2325,
+    "compostMinusControlNavCents": -221129,
+    "compostMinusControlCashCents": -201984
+  }
+}

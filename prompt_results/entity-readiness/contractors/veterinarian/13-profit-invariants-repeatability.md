@@ -1,63 +1,81 @@
-# Stage 13 – Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**. No test, check chain or live provider was run.
+**Stage verdict:** Not verifiable at runtime (source-verified implementation;
+no fixed-seed probe was executed).
 
-## What the stage requires
-
-Reconcile a fixed-seed 365-day season through consult fee, reply, chosen procedure fees, health/disease state and NAV, repeat to prove budget limits and `COUNTERPARTY.vet` standing persist, prove guard paths fail safely (healthy-herd refusal, out-of-scope brief, exhausted budget, missing script, 0% cash), and report technical support and economic viability separately.
+The state invariants and arithmetic are internally consistent, and the guard
+paths that return registered codes fail cleanly. Two guard paths fault at the
+dispatcher (`VETR-01`, `VETR-02`). No source-only observation can establish
+the vet's economic viability; the proposed probe below is the required
+follow-up.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 13.1 | Consultation state is invariant-checked (cap, ids, fee band, topic, suggestion) | source-verified | `invariants-extra.ts#assertConsultationState` l.1563-1648 |
-| 13.2 | Vet-script state is invariant-checked (bounded, unique, valid dates) | source-verified | `invariants-livestock.ts#assertLivestock` l.516-535 |
-| 13.3 | Ledger balance and cash consistency are checked | source-verified | `ledger.ts#assertLedgerBalanced`; `tick.ts#assertSummaryInvariants` every tick (l.105-118); full hub at Night close (`facade.ts#endPhase`) |
-| 13.4 | The annual 24/6 budget resets by request year | source-verified | `consultation.ts` l.449-462; invariant groups by `requestedYearIndex` (`invariants-extra.ts` l.1575-1578) |
-| 13.5 | Vet standing persists across years | source-verified | `reputation.ts#adjustReputation` writes `state.reputation`; no yearly reset in the module |
-| 13.6 | Guard: healthy-herd refusal | source-verified | `call-vet.ts` l.38-44 – `VALIDATION_ERROR`, no posting |
-| 13.7 | Guard: out-of-scope brief | source-verified | `consultation.ts` l.386-398 – `VALIDATION_ERROR`, no posting |
-| 13.8 | Guard: exhausted budget | source-verified | `consultation.ts` l.454-462 – `RECORD_CAP_EXCEEDED`, no posting |
-| 13.9 | Guard: missing script | source-verified | `call-vet.ts` l.31-37; `animal-care.ts` l.1619-1625 – `VET_SCRIPT_REQUIRED`, no posting |
-| 13.10 | Guard: 0% cash | source-verified | consult l.475-477; call l.54-60; pregnancy l.690-699; assist l.831-840; script l.1557-1566; euthanasia l.1668-1677; routine l.270-272; sync l.185-187; ET l.399-405; care l.553-562 | Pass – each refuses before posting |
-| 13.11 | A second cycle repeats the same mechanics | source-verified | budget is year-keyed; retained records are pruned (`pruneResolvedForRetention` l.327-364); scripts are dated and re-issuable | Pass by source; not runtime-probed |
-| 13.12 | A fixed-seed 365-day run reaches terminal state without harness faults | not verified | no run was performed (no authorization) | **Not verifiable** in this audit |
-| 13.13 | The 25,000¢ consult earns a positive return | source-derived analysis | see below | **Negative** – dominated by direct procedure |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Invariant gate | ran each Night via `runTick` / `endPhase` | `assertStateInvariants` wires `assertConsultationState` and `assertLivestock` | Console: no mutation; validates | Consultation: cap 24, unique ids, per `(year,specialist)` cap 6, cost range, brief/quality bounds, suggestion/confidence bounds, expiry; vet scripts: cap 24, unique ids, valid kind/dates | n/a | n/a | `engine/state/invariants.ts#assertStateInvariants`; `invariants-extra.ts#assertConsultationState`; `invariants-livestock.ts#assertLivestock` | source-verified |
+| Guard: healthy herd | `manage_livestock action=call_vet` | paid handler | Returns `VALIDATION_ERROR` | unchanged state | no fee | no posting | `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
+| Guard: out-of-scope topic | `manage_consultation action=request` | paid handler | `VALIDATION_ERROR` | unchanged | n/a | no posting | `consultation.ts#requestConsultation` | source-verified |
+| Guard: equity/budget | `manage_consultation action=request` | paid handler | `INSUFFICIENT_FUNDS` / `RECORD_CAP_EXCEEDED` | unchanged | counters in status | no posting | `consultation.ts#requestConsultation` | source-verified |
+| Guard: missing script | `manage_livestock action=call_vet`; `euthanize_livestock` | paid handlers | `VET_SCRIPT_REQUIRED` with `enablingTool: issue_vet_script` | unchanged | refusal data names the enabling tool | no posting | `engine/livestock/call-vet.ts#callVetLivestock`; `tools/registry/animal-care.ts#euthanize_livestock` | source-verified |
+| Guard: 0% cash | procedures/consults | paid handlers | `INSUFFICIENT_FUNDS` (consult) / `INSUFFICIENT_FUNDS` with `borrow_operating_line` (procedures) | unchanged | returns required amount | no posting | `consultation.ts#requestConsultation`; `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
+| Guard: reportable disease | `manage_livestock action=call_vet` | paid handler | `REPORTABLE_DISEASE_HOLD` | unchanged | **becomes `HARNESS_ERROR` at dispatch** | no posting | `engine/livestock/call-vet.ts#callVetLivestock`; `runner/dispatcher.ts#invokeToolCore` | source-verified; **VETR-01** |
+| Guard: diagnostic cert/early | `run_herd_diagnostic` | paid handler | `CERT_REQUIRED` / `TASK_NOT_DUE` | unchanged | **becomes `HARNESS_ERROR` at dispatch** | no posting | `engine/herd-health-programme.ts#runHealthDiagnostic`; `runner/dispatcher.ts#invokeToolCore` | source-verified; **VETR-02** |
+| Repeat / budget persistence | `manage_consultation status` | read | Budget recomputed per year; retained records capped at 24 | Year 2 resets `perSpecialistUsed`; retained history pruned of resolved records when needed | status shows `requestsUsedLifetime` | no new charge on read | `consultation.ts#requestConsultation`, `#pruneResolvedForRetention` | source-verified |
+| Standing persistence | reputation state | all writes via `adjustReputation` | Score persisted on `reputation.counterparties.vet`; survives year boundary; no year reset | Included in `FarmState`; no reset code | observation reputation block + `manage_consultation status` | n/a | `reputation.ts#adjustReputation`, `#createReputationState` | source-verified |
+| NAV / profit | `scoreFarmRun` | terminal | `profitCents = terminal.total − opening.total`; fees reduce cash | Terminal state | `get_nav_breakdown`/finance reads | All fees are expense debits; NAV difference includes them | `scoring.ts#scoreFarmRun`; `ledger.ts#postLedgerEntry` | source-verified |
 
-## Source-derived season reconciliation (neutral standing 50)
+## Source-derived economics (not a probe)
 
-| Line | Cents | Basis |
+| Action | Price at neutral vet standing (50) | Effect |
 |---|---|---|
-| Vet consult fee (one) | −25,000 | `consultation.ts` l.39, l.471-474 |
-| Max vet consults in a year | 6 | `MAX_CONSULTS_PER_SPECIALIST` l.103 |
-| Max consult spend | −150,000 | 6 × 25,000 |
-| Vet reply cash effect | 0 | `advanceConsultationNight` posts nothing |
-| Script (7-day, reusable) | −8,000 | `animal-care.ts` l.1555-1572 |
-| `call_vet` | −8,000 per visit | `call-vet.ts` l.45-69 |
-| Full 0→100 health repair (10 visits) | −88,000 | 8,000 script + 10 × 8,000 |
-| Emergency euthanasia (1 head) | −25,500 | 15,000 + 2,500 (`animal-care.ts` l.1665-1667) |
-| Pregnancy check (direct) | −1,500 | `registry-livestock-husbandry.ts` l.689 |
-| Sync protocol | −26,000 … −38,000 | `advanced-reproduction.ts` l.52-71 |
-| Embryo transfer | −250,000 | l.77 |
+| Vet consultation | 25,000¢ (`professional_fees`) | Advice suggestion only, after 2 nights; no herd change |
+| `issue_vet_script` (vet_visit) | 8,000¢ (`veterinary`) | 7-day script on file |
+| `call_vet` | 8,000¢ (`veterinary`) | +10 health, clears non-reportable disease/quarantine; refuses healthy herd |
+| Full `call_vet` cycle | 16,000¢ | Script + visit |
+| `pregnancy_check` | 1,500¢ | Boolean pregnancy readout + task record |
+| `assist_birth` | 3,000¢ default (jack), 12,000¢ (vet), 35,000¢ (section) | Calves or loses calf, dam health change |
+| `euthanize_livestock` | 15,000¢ + 2,500¢/head (+ 8,000¢ script) | Removal + write-off + disposal duty |
+| Preventive diagnostics | 800–2,500¢ | Persisted noisy/boolean result, vaccination or SCC effect |
+| Sync protocols | 26,000–38,000¢ | Timed-AI booking resolved on Night |
+| Embryo transfer | 250,000¢ | Seeded 50% transfer with donor genetics |
 
-Every line is a cash debit, hence a 1:1 NAV reduction (`scoring.ts#collectRawSums` l.839). The procedure lines buy a persisted herd-state change (health, disease clearance, head, pregnancy). The consult line buys a reply whose suggestion distribution is independent of the herd and, for the health topic, always maps to `call_vet` anyway (Stage 5 arithmetic). With `P(suggestion | herd) = P(suggestion)`, the mutual information between the 25,000¢ reply and herd truth is zero; the expected value of the consult as information is zero, so the specialist is economically dominated by calling the vet directly (or by doing nothing when the herd is healthy).
+The vet is a cost centre in the model: no vet action credits cash directly.
+The only reachable "return" is avoided loss (disease/quarantine clearing,
+welfare/health preservation). Whether 25,000¢ advice + procedures is worth the
+cost in a specific season is a runtime economic question. A single seed or the
+generic reference farm would not establish it.
 
-## Full trace of one season
+## Repeatability and proposed probe
 
-1. **Opening** – `buildStartingState` (`scenario.ts` l.540) creates `H-001` (60 layers, health 100), cash 10,000,000¢ and a neutral `COUNTERPARTY.vet` record (`scenario.ts` l.811-815).
-2. **Hire** – `manage_consultation action=request` (`registry/consultation.ts` l.174-209) → `requestConsultation` (`consultation.ts` l.367) → fee posting l.523-539 → record l.507-522 → vet standing +1 l.548-556.
-3. **Wait** – the record is inert until the Night of the arrival day: `finance-system.ts` l.184 → `advanceConsultationNight` (`consultation.ts` l.593) → guard l.605-611 → draw l.613-620 → confidence/suggestion l.621-641 → `CONSULT_REPLY_READY` l.749-759 → standing ±1 l.761-786.
-4. **Observe** – `buildObservation` → `observe-views.ts` l.5061 (`consultationAlerts` l.1422-1521) plus the notice projection l.5184-5234.
-5. **Act on the herd** – `issue_vet_script` (`animal-care.ts` l.1527) → `manage_livestock action=call_vet` (`call-vet.ts` l.23) → disease clear + health +10 l.70-74 → 8,000¢ posting l.61-69 → standing +1 l.76-90; or `pregnancy_check` (`registry-livestock-husbandry.ts` l.680), `assist_birth` (l.771), routine procedures (`routine-husbandry.ts` l.220).
-6. **Persist and settle** – dispatcher commit; `assertSummaryInvariants` each tick (`tick.ts` l.105-118); Night hub `assertStateInvariants`; NAV reads cash (`scoring.ts` l.839) and terminal profit l.1348.
-7. **Repeat** – next year the 24/6 budget counts only the new `requestedYearIndex` (`consultation.ts` l.449-462), vet standing persists in `state.reputation`, and scripts expire by absolute day (`livestock-husbandry.ts` l.1130-1143).
+- **Fixed frame:** seed `contractors-veterinarian`, `standard` ruleset,
+  `buildStartingState(loadCatalogBundle())`, 365 days.
+- **Proposed positive run (not executed):** on day 1/2 book one vet `health`
+  consult with a 12+ character brief; assert 24/6 counters move 0 → 1;
+  advance Night twice; assert `CONSULT_REPLY_READY` notice, suggestion in the
+  closed set, confidence in [0.3,1], ledger exactly one `professional_fees`
+  debit of 25,000 (neutral standing), and no herd mutation; then set a
+  non-reportable disease, `issue_vet_script`, `call_vet`, assert +10 health,
+  `disease` removed, `veterinary` debit 8,000, `+2` net vet standing from the
+  full cycle, and invariants hold. Repeat in year 2 to confirm the 6-per-year
+  cap resets and retained history stays ≤24.
+- **Proposed negative runs (not executed):** a 12-character boundary brief;
+  a 13-character brief; an out-of-scope topic; two identical requests within
+  90 days; a reservation at the 24/6 cap; a 0% cash farm; a healthy herd with
+  no script; a reportable-disease herd with script (must not become
+  `HARNESS_ERROR` after VETR-01); an early diagnostic (must not become
+  `HARNESS_ERROR` after VETR-02).
+- **Invariant verification:** every probe should assert
+  `assertStateInvariants` after the tick and assert the ledger balance
+  invariant.
 
-## Why this is not a claim about seed 1 profitability
+## Findings touching this stage
 
-The reference-year baseline in the changelog/history describes whole-farm profitability on scripted seeds; it says nothing about this specialist. Here the argument is structural: the consult's output does not depend on any farm variable it is supposed to inform. One seed could only add noise around that.
+- **VETR-01 (High)**, **VETR-02 (High)** — guard paths fault at dispatch.
+- **VETR-07 (Low)** — fee varies with standing; account for that in any
+  reconciliation assertion.
 
-## Verdict
+## Verdict statement
 
-- **Technical support: Partially functional.** Booking, caps, lag, reply, notice, alert, cancellation, standing, procedures and settlement are wired; the alias boundary, advice grounding and two vet gates are defective (VET-101 … VET-104).
-- **Economic: not viable as an information purchase.** It is a 25,000¢ expense with no state-correlated information and no downstream vet gate; procedures are separately viable but bounded by the herd value they protect.
-- **Repeatability: not verifiable** without a fixed-seed runtime run; the source-level budget reset and standing persistence are consistent.
+- **Technical support:** Partially functional.
+- **Economic viability:** Not probed; not established.

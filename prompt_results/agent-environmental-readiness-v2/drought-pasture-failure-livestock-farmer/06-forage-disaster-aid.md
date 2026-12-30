@@ -1,65 +1,59 @@
-# Stage 6 - Forage disaster aid
+# Stage 6 — Forage disaster aid
 
-Drought losses should be bridgeable through feed/grazing disaster aid.
+## Scope
 
-## What works (source-verified)
+Do `FORAGE_DISASTER_EVENTS`, `evaluateDisasterAid`, eligibility and payout settlement work end-to-end through the public tool surface?
 
-- `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` lines 13-20 is a
-  closed set (`drought`, `flood`, `winter_storm`, `forage_failure`, `heat_wave`,
-  `cold_snap`), and `#evaluateDisasterAid` lines 379-548 requires a live event
-  covering the loss day, the 30-day notice window, known and matching documents,
-  acres within the farm cap, the shared recovery cap and pool funds, with a
-  45-day receivable lag (line 542).
-- Per-acre rates and pools are published
-  (`DISASTER_AID_RATES_CENTS`, `DISASTER_AID_POOLS_CENTS`, lines 23-41), and the
-  recovery cap is the shared per-event ceiling (`#disasterRecoveryCapCents`
-  lines 236-238) now keyed farm-wide (`#disasterRecoveryKey` lines 177-184).
-- The aid path is exposed and real: `file_disaster_aid_documents`
-  (`src/farmbench/tools/registry/logistics.ts` lines 2167-2256) records the
-  state-backed filing, `claim_disaster_aid`
-  (`src/farmbench/tools/registry/disaster-aid.ts` lines 81-335) posts the
-  receivable and schedules payment, `get_disaster_aid_status`
-  (`quotes.ts` lines 912-945) reads it, and `grantReceiptsNight` settles cash.
-  `apply_grant` now refuses `feed_disaster`/`grazing_disaster` and redirects to
-  `claim_disaster_aid` (`programs.ts` lines 545-561).
-- The claim enforces real prerequisites: a filed acreage report and active crop
-  insurance (`disasterProgramPrerequisites`, registry/disaster-aid.ts lines
-  40-70, checked at lines 235-247).
+## What the design says
 
-## Gaps for an agent
+- `lat.md/compliance-trade.md` (Finance, certification and program authority): read-side `get_disaster_aid_status` delegates to `disasterAidStatus`; neither posts a ledger entry or changes eligibility.
+- `lat.md/tool-catalog.md` / `lat.md/tool-domains.md`: aid tools and their prerequisites.
+- `lat.md/events-markets.md`: events are the eligibility anchor.
 
-- **`severe_drought` is not aid-eligible** (High, new H2): it is absent from
-  `FORAGE_DISASTER_EVENTS`, so `disasterEventActiveOnDay` returns false for the
-  documented 1-in-10 drought.
-- **`claim_disaster_aid` cannot be called from the advertised schema** (High,
-  new H3): `kind` is required by the handler but absent from the provider
-  schema (`docs/reference/tools/programs-4.json`).
-- **The status tool hides pre-filing events and always reports feed**
-  (Medium, new M3): `disasterAidStatus` lines 288-301 return rows only after a
-  complete filing, and `kind` is not advertised (`observe-6.json`).
-- **Filing demands all three documents, status/claim demand two** (Medium, new
-  M6): `logistics.ts` lines 2227-2236 vs `aidRequiredDocuments`
-  (`disaster-aid.ts` lines 240-245).
-- **The acreage cap double-counts pasture** (Medium, new M5):
-  `#farmAcreageForAid` lines 133-141 sums `field.acres + field.pastureAcres`,
-  although pasture is bounded by the field's acres (`housing.ts` lines
-  586-588), inflating `maxAcres` and the recovery ceiling.
-- **No measured loss backs the payout** (Medium, new M8): documents are string
-  ids and acres are caller-supplied; nothing checks dead head, feed drawdown or
-  pasture decline before the receivable is booked
-  (registry/disaster-aid.ts lines 257-273).
-- **No push alert on declaration** (Low, carried L2): the event notice points
-  at `scout_field`; nothing names the filing tool within the 30-day window.
-- **`get_extreme_outlook` throws on the drought id** (Medium, new M7).
+## What the code does
 
-## Fix
+- `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` = `['drought','flood','winter_storm','forage_failure','heat_wave','cold_snap']`.
+- `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` — checks:
+  - event linkage (`disasterEventActiveOnDay` → event must cover the claimed loss day and be a forage event),
+  - 30-day notice (`claimNoticeMet(lossDay, filedDay, DISASTER_AID_NOTICE_DAYS)`),
+  - document completeness (`feed_inventory` or `pasture_records`, plus `loss_evidence`),
+  - state-backed filing agreement (`aidFilingFor`) — caller documents/loss/acres are verified against the persisted filing,
+  - acreage validity (`farmAcreageForAid`), recovery cap (`acres * DISASTER_AID_MAX_RATE_CENTS`, 12,000 c/acre), pool remaining.
+  - payment = `min(acres * rate, poolRemaining, remainingRecovery)`; due day = reported + 45-day lag (`DISASTER_AID_LAG_DAYS`).
+- Filing: `file_disaster_aid_documents` (`src/farmbench/tools/registry/logistics.ts`) requires all `REQUIRED_AID_DOCUMENTS` (`feed_inventory`, `pasture_records`, `loss_evidence`), validates event coverage and acreage, then persists via `recordAidFiling`.
+- Claim: `claim_disaster_aid` (`src/farmbench/tools/registry/disaster-aid.ts`) requires `file_acreage_report` + active crop insurance (`cropPolicyActiveFor`) via `disasterProgramPrerequisites`, dedupes per event/year (`disasterAidDedupeKey`), posts a **receivable** debit / `gov_payments` credit and schedules a `grant_payment` at the lag due day.
+- Read-side: `get_disaster_aid_status` calls `disasterAidStatus`, which exposes filings, required documents, recovery cap, days to notice deadline and claimed state with `enablingTool: 'file_disaster_aid_documents'`.
 
-Use one drought event-id set across all aid and force-majeure lists, advertise
-`kind` on the claim and status tools, publish pre-filing event rows, require
-per-kind documents at filing, fix the acreage sum, and tie the payout to a
-persisted loss signal.
+## Probe evidence (fixed seed, full public-tool flow)
 
-## Verdict
+1. Day 5: `file_acreage_report` OK, `enroll_insurance` OK (sales closing day 15; enrolling at day 120 returns `DEADLINE_PASSED`).
+2. Day 120: arm `drought`; `file_disaster_aid_documents` (eventId drought, lossDay 120, acres 10, all 3 documents) → `OK`.
+3. `get_disaster_aid_status kind=feed` → 1 eligible event row, `enablingTool: file_disaster_aid_documents`.
+4. `claim_disaster_aid kind=feed` without insurance → `DISASTER_PREREQUISITE_MISSING` naming `enroll_insurance`.
+5. With insurance: `claim_disaster_aid` → `OK`, `paymentCents = 120_000` (10 ac × 12,000 c/ac), one ledger posting, one `scheduled` `grant_payment` due day 165 (45-day lag).
+6. Second identical claim → denied (recovery cap / duplicate).
+7. `evaluateDisasterAid` directly with mismatched documents → `UNVERIFIED_DOCUMENT` (state-backed filing wins over caller strings).
 
-**Exposed and settled, but not reachable for the documented drought.** The
-machinery is real; the schema, event-id and evidence seams block it.
+## What works
+
+- The full filing → claim → receivable/scheduled payout loop is functional and state-verified.
+- Caller-forged documents, acres or loss day are rejected.
+- Recovery cap, pool, notice window and dedupe are enforced.
+- Read-side status gives the agent the enabling tool and the notice deadline.
+
+## What is broken or missing
+
+1. **`severe_drought` cannot be claimed** (F1): not in `FORAGE_DISASTER_EVENTS`, so `file_disaster_aid_documents` returns `UNLINKED_EVENT` and `evaluateDisasterAid` returns `UNLINKED_EVENT`. The 10%-probability, 10-day drought pays nothing.
+2. **Prerequisite timing trap:** the program demands active crop insurance, whose sales closing day is 15, plus a filed acreage report. A farmer who did not buy insurance in the first two weeks of the year can never claim forage aid for a later drought. This is consistent with real USDA rules but is not surfaced in the drought watch notice (which points at `get_herd_status`, not at `file_acreage_report`/`enroll_insurance`). Documentation/UX gap, not a mechanical error.
+3. **Payment is a receivable, not cash:** the claim posts `receivables` and schedules settlement 45 days later. That is intended per the design, but the `get_herd_status`/finance readouts should ensure the agent sees the scheduled `grant_payment` (it does via `scheduled`).
+
+## Fixes
+
+- Add `'severe_drought'` to `FORAGE_DISASTER_EVENTS` and a shared drought-id set (F1).
+- In `stagedEventNotices`, for drought-affected `livestock` events optionally append the aid prerequisite tools to the notice text or add a secondary `enablingTool` hint (`file_acreage_report`, `enroll_insurance`) so the agent learns the deadline before it passes.
+- (Optional) expose `recoveryCapCents`, `dueDay` and `daysToNoticeDeadline` in `claim_disaster_aid` success data (partially present already).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: works for the `drought` event; `severe_drought` excluded.

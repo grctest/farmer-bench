@@ -1,33 +1,32 @@
 # Stage 7 — Profit and repeatability
 
-**Stage verdict: technically repeatable; economic viability not verifiable from source alone.** A second sale cycle can be executed through the same handlers, guard paths fail safely, and a 365-day run can reach terminal state — but no fixed-seed dispatcher probe was authorized, so persona profitability is **not** established. All claims below are **source-verified** mechanics; runtime success is explicitly **not** claimed.
+**Stage verdict: Source-supported, not runtime-verified.** The code path can support two outlet cycles inside a 365-day season, but no fixed-seed dispatcher probe was authorised, so persona profitability and terminal-state completion are **not claimed**.
 
-## Evidence matrix
+## Technical support for a second cycle
 
-| Question | Source evidence | Evidence class |
-| --- | --- | --- |
-| Can a second sale cycle run? | Head removal via `removeHeadAndValue`; `get_herd_status` re-reads remaining head; `sellLivestock` on a partial head set (`registry-livestock.ts#sellLivestock`); `process_livestock` on remaining head | source-verified |
-| Guard paths fail safely? | `NO_DELIVERY_SLOT`, `AUCTION_UNSOLD`, `WITHDRAWAL_*`, `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CERTIFICATE_REQUIRED`, `DEADSTOCK_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `VALIDATION_ERROR` all return before `removeHeadAndValue`/ledger (except PA-05 fine loss) | source-verified |
-| Can the run reach terminal state? | `end_phase`/`end_day` dispatcher-owned clock (`registry/clock.ts#clockToolEntries`; `dispatcher.ts#invokeToolCore` clamps sleeps to the horizon); Night systems run; `scoreFarmRun` computes terminal NAV on both bases | source-verified |
-| Does wrong routing change net cash? | Ring `netCents` vs. processor `settledPayoutCents` apply different fee/grade/dressing bases; `cull_livestock` uses `defaultCullPriceCentsPerHead`; `process_livestock` creates inventory requiring a later `sell_product` | source-verified |
-| Persona profitability | No runtime run; no committed persona scorecard re-derived in this audit | **not verifiable** |
+- Herd acquisition: `buy_livestock` (`livestockToolEntries`) buys a herd in `M/A/E` and seeds a purchase movement (which starts the 6-day arrival standstill) plus starter feed/water.
+- First exit: within the same season a herd reaches sale readiness after `ARRIVAL_STANDSTILL_DAYS = 6` days (or immediately for native herds), withdrawal expiry, and certificate presence; auction can sell early (`allowImmatureLiveSale: true`), while processor delivery respects broiler maturity (`BROILER_MIN_MARKET_DAYS = 49`, 90% market weight).
+- Second cycle: `buy_livestock` again after the first exit, then repeat `send_to_processing` or `manage_livestock action=auction`. Nothing in the outlet path caps sales per year, and slot capacity is derived from current herd head, so a sold-out herd releases capacity back to the new herd. Evidence: **source-verified**.
+- Terminal state: `end_day`/`end_phase` are dispatcher-owned (`clockToolEntries`), so the horizon is reachable independent of this outlet slice. No harness fault was found in the traced handlers (all failure returns are ordinary result codes, not throws).
 
-## Technical support (source-verified)
+## Economics (source-derived, not a probe)
 
-1. **Second cycle.** Every outlet removes only the requested integer head; if herd head remains, the herd is retained with an appended movement, so a later call can sell/process again (`markets.ts` lines 1871-1889; `depth.ts` lines 440-458, 799-816). Repeat sellers earn a lower ring commission (`auctionFeeSchedule` repeat-seller flag, depth lines 388-395).
-2. **Capacity reuse.** Night settlement removes due processor items; capacity bookings remain on `processorDeliveryUsage`/`processorSlotLedger`, so a fresh booking recomputes from persisted truth (`processorCapacityForState` lines 144-165).
-3. **Terminal state.** The four-phase clock advances through dispatcher-owned transitions; all Night systems (markets, finance, livestock) run on `completedClock`; `scoring.ts#scoreFarmRun` returns both holding and forced-liquidation marks and `FarmOutcome` enumerates terminal states.
-4. **Invariants survive the year boundary.** `settleDueProcessing` uses absolute ordinals so cross-year pickups pay; `assertStateInvariants` checks scheduled ids, quantities, ledger balance and livestock seams at every state check.
+Source-verified mechanics that move net cash:
 
-## Economic result (not verifiable)
+- **Auction**: base = catalog meat price × live weight × 0.74 × condition/genetics, welfare-adjusted; fees = 200 bps commission (175 repeat) + 150 c/head yardage; shrink 2.5%; transport multiplier; reserve 85% of base. Cash is immediate.
+- **Processor**: carcass-lot `livestockProductLotAmounts` for feedlot/swine/broiler (dressing share × state grade), `spent-hens` per head for layers, state cull quote for beef/dairy; welfare/transport multipliers; processor standing price multiplier; certification premium; 5% late-sale haircut; 14-day-lagged receivable collected at Night (reduced by transport mortality, written off as `missedPickupCents`).
+- **Wrong routing**: the layer path pays `spent-hens` and never cull-cow value; an `AUCTION_UNSOLD` or `NO_DELIVERY_SLOT` refusal leaves state untouched, costing only the opportunity.
+- **Missed pickups**: `missedPickupCents` becomes a once-keyed `losses` write-off at Night, reducing NAV relative to a collected receivable.
+- **Blocked sales**: gate refusals cost time (standstill/withdrawal/quarantine clocks) but do not destroy stock; the enabling tool guidance names the cure.
+- **Capacity defect (PA-01)**: a future-day `send_to_processing` booking consumes today's capacity, which can cause a same-day second sale to receive `NO_DELIVERY_SLOT`; the future day itself is unprotected.
 
-- Source arithmetic establishes that the outlets are **economically distinct** (layer `spent-hens` per head; graded carcass at 62/74/72% dressing; ring 200 bps commission + 150 cents/head yardage + 2.5% shrink with a 0.85 reserve; cull at state-derived cull curve; processor 5% late-sale haircut and standing multiplier), so the persona's comparison is meaningful — but it cannot show that any of them nets a profit over a full season.
-- Generic reference profitability in `lat.md/validity-evidence.md` and any committed seed set are **committed-artifact** evidence, not proof for this cull-and-meat persona. No fixed-seed public-dispatcher probe was run (operator restriction), so no seed, no scorecard and no NAV delta are reported here.
-- Wrong routing is observably adverse in source: a layer sent through a meat-grade path would settle at the state-derived cull quote rather than `spent-hens`; a missed pickup leaves the receivable in `state.scheduled` and `deferredSaleClawbackCents` discounts it in scoring (`scoring.ts` line 13).
+No claim is made that any seed is profitable: both the generic reference year and a fixed-seed persona run would be required to establish that, and neither was executed in this pass (no `bun test`, no live provider).
 
-## Remaining risks that affect repeatability
+## Evidence-gap statement
 
-- PA-02 future-day overbooking: two same-day processor pickups can both be accepted because neither handler reserves the future day.
-- PA-03 unbounded `pickupDay`: a far-future item persists with `dueDay > 365`, and its weather-risk preview is computed with that out-of-range day.
-- PA-04 id reuse: a settled item can free an index reused by a later item, risking a silently dropped receivable.
-- PA-05 fine loss: an evasion consequence can be voided by an unsold/downstream rejection.
+| Claim | Evidence class |
+|---|---|
+| Paths are wired and can run a second cycle | source-verified |
+| Persona is profitable on any seed | **not verified** — no probe |
+| 365-day terminal state reached without harness fault | **not verified** — no probe |
+| Wrong-routing/missed-pickup cash deltas can be simulated | **not verified** — source arithmetic only |

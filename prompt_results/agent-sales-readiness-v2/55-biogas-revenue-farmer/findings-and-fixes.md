@@ -1,130 +1,185 @@
-# Findings and fixes - biogas revenue
+# Findings and fixes
 
-Severity: Critical / High / Medium / Low. Evidence labels: **code** (file/symbol pair with live-caller chain), **probe** (fixed seed `'1'` dispatcher probe on the canonical opening, see [probe-evidence.md](probe-evidence.md)), **artifact** (committed reference artifact).
+Audit of `prompts/sales-prompts/55-biogas-revenue-farmer.md`, fixed seed `1`.
+Evidence classes: `source-verified` (file/symbol with live caller) and
+`runtime-probed` (public dispatcher; output in
+[probes/probe-biogas-revenue.seed1.out](probes/probe-biogas-revenue.seed1.out)).
 
-Summary: 15 findings - 3 High, 6 Medium, 6 Low. No Critical.
-
----
-
-## High
-
-### BR-01 (High) - Herd and power gates end at construction; settlement pays with zero herd and no power
-
-- **Evidence (code):** `src/farmbench/engine/diversified-enterprises.ts#buildDigester` checks head (`:1127-1139`) and `powerAvailable` (`:1140-1150`), but `#settleBiogasRevenue` (`:1259-1386`) never re-checks either. `digestateKg = Math.max(1, head * 10)` (`:1280`) is the only use of the herd. No manure pool is debited.
-- **Evidence (probe, seed 1):** after retiring all livestock, `settle_biogas_revenue` returned `OK` with `feedstockHead: 0`, `digestateKg: 1`, cash +999,997. With 100 head it paid the same 1,000,000 gross. `build_digester` during a grid outage was refused (`PRECONDITION_FAILED`, `power_unavailable`), but the installed digester would still settle during that outage.
-- **Docs:** `lat.md/enterprise-economics.md#Diversified enterprises` says `buildDigester` gates on herd size; `lat.md/land-water.md#Farm utilities` makes power availability the gate.
-- **Impact:** the annual revenue is not governed by the state that justifies it, so the "herd-size and power-gated digester" is gated only on the day of purchase. A zero-herd farm still collects $10,000/year.
-- **Fix:** in `settleBiogasRevenue` (before the once-key check), refuse with `SCALE_NOT_MET` when `head < DIGESTER_MIN_HEAD` and `PRECONDITION_FAILED`/`power_unavailable` when `!powerAvailable(state)`, or explicitly document the asset as an unconditional flat contract and remove the herd-gate claim. Also debit a manure pool (`removeManureFromPool` + `drawManureFromStorage`) if the feedstock story is kept.
-
-### BR-02 (High) - `retire_enterprise` bypasses the lien guard for pledged digester/energy structures
-
-- **Evidence (code):** `src/farmbench/tools/registry/diversification.ts#retire_enterprise` (`:663-724`) calls `retireDiversifiedEnterprise` (`src/farmbench/engine/diversified-enterprises.ts:1407-1548`), which pays `diversifiedDisposalProceedsCents` (`:1419-1422`, `:1468-1471`) and discharges the decommission payable with no call to `lienSaleGuard`. By contrast `sell_structure` checks it (`src/farmbench/tools/registry/structures.ts:230`) and refuses pledged assets with `SALE_REQUIRES_LIEN_RELEASE`.
-- **Pledge path:** `src/farmbench/tools/registry/finance-credit.ts#pledge_collateral` (`:781-893`) accepts any id that `src/farmbench/engine/lender.ts#resolveCollateralValueCents` (`:706-741`) resolves, which explicitly includes structures (`:716-718`).
-- **Impact:** a digester/energy structure pledged as loan collateral can be disposed of for cash without a release, unlike every other collateral sale - a settlement trust-boundary break (V6).
-- **Fix:** in `retireDiversifiedEnterprise`, check `lienSaleGuard(state.programsState?.applications ?? [], structureId)` for each removed structure before posting proceeds; return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'pay_off_lien'` or `'release_lien'` as `structures.ts` does.
-
-### BR-03 (High) - The bounded sales observation slice is pruned to `undefined` at opening scale
-
-- **Evidence (code):** `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET = 900` (`:48`) and `#boundSalesSlices` (`:82-92`) delete slices from `SALES_SLICE_PRUNE_ORDER` until the JSON fits; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`:1248`) is called by `buildObservationTail` (`:5338`).
-- **Evidence (probe, seed 1):** raw slices are 6,675 chars (`saleableLots` 2,976; `buyerStanding` 1,279; `elevator` 1,214; `assetSales` 857; `buyerTerms` 275). With the default budget every key is deleted and `observation.sales` is absent (`hasSales: false`), so saleable lots, buyer terms, buyer standing and the energy-export slice never reach the agent's observation.
-- **Docs:** `lat.md/tools.md#Observations` and the prompt's own check that sale opportunities, grade outcomes and buyer terms surface with enabling tools before a sale.
-- **Impact:** a whole observation family is dead at the canonical opening; agents must discover sales information through individual tools instead.
-- **Fix:** raise `SALES_SLICE_CHAR_BUDGET` or shrink each slice's payload (drop verbose quality fields, page with `SALES_SLICE_LIMIT`), and add a regression probe asserting `observation.sales !== undefined` on the canonical opening. At minimum never prune the last slice.
+Severity: **S1** blocks the sales path or a correct agent decision, **S2**
+misleads the agent or breaks an advertised mechanic, **S3** polish/accuracy.
 
 ---
 
-## Medium
+## F1 (S1) — Build advertises `navDeltaCents: 0` while NAV actually drops 1,000,000c
 
-### BR-04 (Medium) - `build_digester` advertises `navDeltaCents: 0` while the immediate NAV delta is -1,000,000c
+- **Evidence:** `runtime-probed`. `build_digester` returns
+  `navDeltaCents: 0`; `computeNav` before/after the same call is
+  `22,158,100 → 21,158,100` (**−1,000,000**).
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents`
+  (line 1297) computes
+  `DIGESTER_ANNUAL_REVENUE_CENTS + resale − capital − decommission`, adding the
+  not-yet-collected 1,000,000c revenue into the build-time NAV delta. Live
+  caller chain: `build_digester`
+  (`src/farmbench/tools/registry/diversification.ts`, line 361) →
+  `buildDigester` (line 1331) → `digesterNavDeltaCents`.
+- **Fix:** return
+  `Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) − DIGESTER_CAPITAL_CENTS − Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_DECOMMISSION_SHARE)`
+  (−1,000,000) and publish the future payment separately as
+  `annualRevenueCents`; add a unit assertion that the advertised
+  `navDeltaCents` equals `computeNav(after) − computeNav(before)`.
 
-- **Evidence (code):** `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents` (`:1089-1096`) = `annualRevenue + resale - capital - decommission` = `1,000,000 + 1,200,000 - 2,000,000 - 200,000 = 0`, returned by `buildDigester` (`:1245`) and in the `SCALE_NOT_MET` refusal (`:1135`).
-- **Evidence (probe, seed 1):** NAV before build 22,511,000 -> after build 21,511,000 = **-1,000,000**, while the payload said `navDeltaCents: 0`.
-- **Impact:** an agent planning by the advertised delta believes the build is NAV-neutral on day one; it is not - the delta counts revenue that has not been settled (and which is only earned later).
-- **Fix:** report the immediate delta (`resale - capital - decommission`) as `immediateNavDeltaCents` and the full-season figure separately (or after settlement), and make the `SCALE_NOT_MET` hint say the same.
+## F2 (S1) — No positive return inside a 365-day season
 
-### BR-05 (Medium) - `settle_biogas_revenue` reports gross flat cash and coproduct while net cash is lower
+- **Evidence:** `runtime-probed`. Build −2,000,000c; one flat payment
+  +996,700c cash; exit +1,000,000c cash → NAV net −1,100c over the season.
+  Revenue is flat (1,000,000c at 110 and 150 head).
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#DIGESTER_CAPITAL_CENTS`
+  (2,000,000), `#DIGESTER_ANNUAL_REVENUE_CENTS` (1,000,000),
+  `#DIVERSIFIED_RESALE_SHARE` (0.6), `#DIVERSIFIED_DECOMMISSION_SHARE` (0.1);
+  settlement is once per `clock.yearIndex` via
+  `biogasSettlementOnceKey` (called from `#settleBiogasRevenue`), so the season
+  can produce at most one payment.
+- **Fix:** recalibrate the constants so one season clears its capital cost
+  (e.g. annual revenue ≥ 1.4M, or make settlement per phase/quarter with a
+  proportional cap), or price the digester structure at its capital basis for
+  resale; add a calibration test that build + one season + exit is ≥ 0.
 
-- **Evidence (code):** the handler overwrites `revenueCents` with `DIGESTER_ANNUAL_REVENUE_CENTS` and adds `flatCashCents`/`digestateCoproductCents` (`src/farmbench/tools/registry/diversification.ts:361-376`), while `settleBiogasRevenue` also debits cash for the digestate production cost basis (`diversified-enterprises.ts:1318-1334`) and handling (`:1335-1346`), and the engine's own `revenueCents` is `annual - digestateCost` (`:1350`).
-- **Evidence (probe, seed 1):** cash +997,000; tool says 1,000,000; engine says 999,000; `digestateCoproductCents` +2,000 although 3,000 cash was paid for it.
-- **Impact:** the agent cannot reconcile its cash from the result; the coproduct is presented as a gain when it is a net cost until applied.
-- **Fix:** publish `cashDeltaCents` computed from the postings, `netIncomeCents`, and label `flatContractCents` separately; report the coproduct net of its cost basis (or only when applied to soil).
+## F3 (S2) — `buildObservation` never shows the installed digester's status or revenue terms
 
-### BR-06 (Medium) - `digesterNavDeltaCents()` is exactly 0, making the `energyExport` observation branch dead
+- **Evidence:** `runtime-probed`. After `build_digester` succeeds,
+  `get_observation` returns `sales.energyExport: null` and
+  `sales` keys `[saleableLots, gradeDiscountLadder, assetSales, elevator]`;
+  only `sales.assetSales.structures` shows `DIGESTER-0-1` (resale only). The
+  factory-built `energyExport` block carries `digesterAnnualRevenueCents`,
+  `digesters[].settledThisYear` and `enablingTool: settle_biogas_revenue`.
+- **Source:** `src/farmbench/engine/observe-views.ts` builds `slices.energyExport`
+  at ~line 2630; `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`
+  (line 164) prunes it because `'energyExport'` sits at index 13 of
+  `SALES_SLICE_PRUNE_ORDER` (line 132) while `SALES_SLICE_CHAR_BUDGET` is 900
+  (line 116). Live caller chain: `buildObservation` → sales projection →
+  `boundSalesSlices`.
+- **Fix:** put the digester summary outside the budgeted `sales` slices (a
+  dedicated `observation.diversified` block) or add `'energyExport'` to
+  `SALES_SLICE_FLOOR`; keep the block small (`annualRevenueCents`,
+  `settledThisYear`, `enablingTool`).
 
-- **Evidence (code):** `src/farmbench/engine/observe-views.ts:1791` gates the slice on `exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0`. The probe confirms `digesterNavDeltaCents()` returns `0`, so the second disjunct can never be true. Additionally `digesterAnnualRevenueCents` falls back to `DIGESTER_ANNUAL_REVENUE_CENTS` when no digester exists (`:1796-1798`), so with an export meter but no digester the slice would report a fictitious digester revenue.
-- **Impact:** a digester-only farm gets no energy-export slice; an agent with an export meter but no digester sees a phantom revenue term.
-- **Fix:** gate on `(state.extendedSystems?.diversified?.digesters.length ?? 0) > 0`, report the digester's own `annualRevenueCents` and an `enablingTool` of `settle_biogas_revenue`, and do not fall back to a catalogue constant when nothing is installed.
+## F4 (S2) — Power state is not published in observation until an outage exists
 
-### BR-07 (Medium) - Persona lens 55 is a traceability-credit proxy; no counterfactual exercises biogas
+- **Evidence:** `runtime-probed`. At seed 1 day 1,
+  `get_observation.infrastructure.power` is `null`, while
+  `powerAvailable(state)` is true and `build_digester` would pass; only
+  `get_power_status` shows `available`. During `report_grid_outage` the block
+  appears and the build fails with `power_unavailable`.
+- **Source:** `src/farmbench/engine/observe-views.ts` (~line 4158) projects
+  `power` only when `state.extendedSystems?.power` exists;
+  `src/farmbench/engine/power-system.ts#powerAvailable` (line 268) returns true
+  when the seam is absent. Live caller chain: `buildObservation` →
+  `infrastructure` view; `buildDigester` → `powerAvailable`.
+- **Fix:** in the observation projection, use
+  `powerLoadSheddingPolicy(state)` / `powerAvailable(state)` so the block always
+  reports `{available, gridUp, outageDaysRemaining: 0, generatorFuelL}`
+  regardless of whether an outage wave has been created yet.
 
-- **Evidence (code):** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1480-1487` defines `'55-biogas-revenue-farmer'` through `verificationLens(..., 'verification.traceabilityCreditCents', 60_000, 0, ['digesting','undigested'])`; `#verificationLens` (`:649-666`) only patches `verification.traceabilityCreditCents`.
-- **Evidence (artifact):** `docs/reference/scripted-year-baseline.json:1393-1409` records delta 60,000 with careful/control hashes identical to lens `56-ecosystem-credit-sale-farmer` (`:1402-1410`).
-- **Impact:** a report can claim the biogas persona is covered while nothing about the digester was ever run; the persona's "pass" is a duplicate of the ecosystem-credit lens.
-- **Fix:** replace the transform with a digester setup (qualifying herd + power, `build_digester`, `settle_biogas_revenue`, optionally `apply_digestate`) and a NAV or cash metric; regenerate the committed artifact.
+## F5 (S2) — `get_profit_levers` says the digester is available below the herd gate
 
-### BR-08 (Medium) - `apply_digestate` bypasses the manure application gates and applies N only with an untagged factor
+- **Evidence:** `runtime-probed` at 60 head: `opportunityReport` entry
+  `{id:'digester', tool:'build_digester', available: true}`; the real
+  `build_digester` call returns `SCALE_NOT_MET` (`requiredHead: 100`).
+- **Source:** `src/farmbench/engine/profit-opportunities.ts` lines 586–587 map
+  `case 'agritourism': case 'digester': return state.livestock.length > 0 || ...`.
+  Live caller: `get_profit_levers` →
+  `opportunityAvailabilityReport` (`src/farmbench/engine/profit-opportunities.ts`).
+- **Fix:** compute `state.livestock.reduce((t,h)=>t+h.head,0) >= DIGESTER_MIN_HEAD`
+  for the `digester` case (import `DIGESTER_MIN_HEAD`) and include
+  `headShortfall` in the unavailable reason.
 
-- **Evidence (code):** `src/farmbench/engine/diversified-enterprises.ts#applyDigestate` (`:1551-1659`) never calls `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureIncorporationTiming` or `manureVarianceActive`, while `src/farmbench/tools/registry/manure.ts#manureToolEntries` (`apply_manure`, order 19) does. `nitrogenKgHa = Math.max(1, Math.round(appliedKg * 0.075))` (`:1628`) is a literal with a floor; only N is applied (`:1632`).
-- **Evidence (probe, seed 1):** 40 kg on F-001 -> soil N 95 -> 98, nitrate 55 -> 58, ammonium unchanged; the write is real.
-- **Docs:** `lat.md/environmental-systems.md#Manure application` makes those helpers the application authority; `lat.md/crops.md#Nutrients and fertilizer` makes `applyNutrients` the soil mutation authority.
-- **Impact:** a digestate application can legally (in-game) ignore the winter ban and setbacks that the manure path enforces; the N factor has no provenance.
-- **Fix:** route through the same setback/winter/incorporation checks (or publish an explicit exemption), add P/K and organic matter from a digestate profile, and replace `0.075` with a published, sourced constant without the `max(1, ...)` floor.
+## F6 (S2) — No manure feedstock moves into the digester
 
-### BR-09 (Medium) - Biogas tool schemas advertise arguments the handlers never read or echo
+- **Evidence:** `source-verified` + `runtime-probed`. The file
+  `src/farmbench/engine/diversified-enterprises.ts` contains no reference to
+  manure; `settleBiogasRevenue` computes digestate from total head alone
+  (`head * DIGESTATE_KG_PER_HEAD_PER_SEASON`), and `herdManureKg` was unchanged
+  before/after settlement. `lat.md/environmental-systems.md#Manure storage and valorization`
+  documents a manure pool that the digester never debits.
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`
+  (line 1467), `#buildDigester` (line 1331);
+  `src/farmbench/engine/manure-storage.ts#herdManureKg` (line 392) has no
+  digester caller.
+- **Fix:** in `settleBiogasRevenue` (or a `feedDigester` action), debit
+  `feedstockKg` from the herd pool through
+  `src/farmbench/engine/manure-storage.ts#removeManureFromPool`, return a
+  registered `INSUFFICIENT_FEEDSTOCK` code when short (add it to
+  `src/farmbench/tools/tool-codes.ts`), and publish the feedstock number in
+  `get_enterprise_status` and the settlement `data`.
 
-- **Evidence (code):** `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` merges per-tool and common keys; `src/farmbench/runner/tool-validation.ts#validateToolArgs` (`:252-327`) accepts them in default mode because `#handlerArgSurfaceFor` (`:680-698`) uses the same fallback key set.
-- **Evidence (probe, schema-only):** `settle_biogas_revenue` provider keys include `benchmarkRevenueCentsPerAcre`, `dueYearIndex`, `yearIndex`, `contract_id`; `build_digester` includes `herd_id`, `structure_id`; `apply_digestate` includes `soilNSupplyLbAc`, `nitrogenForm`, `nitrogenTiming`. All validate `ok: true` with no `unsupportedArgs`, and the handlers (`diversification.ts:331-344`, `:356-378`, `:390-418`) read none of them and echo none.
-- **Impact:** an agent can believe it set a benchmark price, selected a herd or supplied N; the values vanish. It violates the intent of `lat.md/tool-domains.md#Schema fallbacks#Ignored argument policy` ("no argument may be silently ignored"); only `FARMBENCH_STRICT_SCHEMAS=1` rejects them.
-- **Fix:** trim the generated key set for these tools, or echo every supplied-but-unread key in `ignoredArgs`; add the misleading keys to `AUDITED_TOOL_ARG_KEYS` with disposition `echoed`/`unsupported`.
+## F7 (S2) — Digestate soil effect is real but negligible
+
+- **Evidence:** `runtime-probed`. Applying 40 kg to a 40-acre field moves
+  `nitrogenKgHa` 95 → 98 (+3 kg/ha) and adds 10 kg/ha residue; with
+  `DIGESTATE_KG_PER_HEAD_PER_SEASON = 10`, a 110-head digester's whole 1,100 kg
+  lot needs 28 field-days (one 40 kg application per day).
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#applyDigestate`
+  (line 1822; `appliedKg = min(lot.quantity, max(1, round(field.acres)))`,
+  `nitrogenKgHa = round(appliedKg * 0.075)`) and the constants at lines 319–322.
+- **Fix:** raise the digestate mass constant to a physical scale and let
+  `applyDigestate` take an engine-bounded `rateKgPerAcre` (or apply the whole
+  lot), so a single field application is agronomically meaningful; publish the
+  rate in `lat.md/enterprise-economics.md`.
+
+## F8 (S3) — Settlement cash delta is 996,700 not 1,000,000, and two `revenueCents` disagree
+
+- **Evidence:** `runtime-probed`. `cashDelta = 996,700`
+  (`otherIncomeDelta = 1,002,200`) because the engine credits `cash` 2,200 for
+  the digestate's own value and 1,100 handling; `settleBiogasRevenue` returns
+  `revenueCents = 998,900` internally while the tool overrides it to 1,000,000.
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`
+  lines ~1535–1570 (`Digestate production cost basis`, `Digestate handling
+  cost`) and `src/farmbench/tools/registry/diversification.ts` lines ~405–415.
+- **Fix:** book the inventory against a cost-of-production account instead of
+  `cash`, or document the internal transfer; report
+  `grossRevenueCents`, `digestateCostCents` and `netCashCents` in one
+  consistent set instead of overwriting `revenueCents`.
+
+## F9 (S3) — `settlementDueDay: 365` is published but not enforced
+
+- **Evidence:** `runtime-probed`. `settle_biogas_revenue` succeeds on day 1 of
+  the season and day 365 identically; `get_enterprise_status` advertises
+  `settlementDueDay: 365`.
+- **Source:** `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`
+  has no day check; the due day is hardcoded in the status block in
+  `src/farmbench/tools/registry/diversification.ts` (~line 596).
+- **Fix:** gate settlement on `clock.day >= settlementDueDay` (returning an
+  `enable_tool`/`TOO_EARLY`-style code) or rename the field to
+  `settlementAvailableFromDay` so the status does not promise a deadline.
+
+## F10 (S3) — No automatic year-end settlement and no deadline notice
+
+- **Evidence:** `source-verified` + `runtime-probed`. The only caller of
+  `settleBiogasRevenue` is the dispatcher tool; 8 ticks (`runTick`) settled
+  nothing and `lastSettledYearIndex` stayed 0. No alert in
+  `src/farmbench/engine/observe-alerts.ts` mentions a digester.
+- **Source:** grep for `settleBiogasRevenue` finds only
+  `src/farmbench/tools/registry/diversification.ts`; Night systems never call
+  it.
+- **Fix:** add a Night settlement sweep (or an alert at `settlementDueDay`
+  naming `settle_biogas_revenue`), so an agent that does not remember the tool
+  still sees the unclaimed revenue.
 
 ---
 
-## Low
+## Working controls (not findings)
 
-### BR-10 (Low) - Digester condition is displayed but never priced by settlement
-
-- **Evidence (code):** `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` (`:21-31`) lowers every structure's condition by 0.5 per 30 days; `get_enterprise_status` publishes `condition` (`diversification.ts:530`); `settleBiogasRevenue` never reads it. A storm-damaged or failed digester still pays the full 1,000,000.
-- **Fix:** multiply revenue by a condition factor (or refuse settlement below a threshold) and expose the factor in the result.
-
-### BR-11 (Low) - `get_enterprise_status` misnames the next blocker, omits power, and advertises an unenforced due day
-
-- **Evidence (code):** `src/farmbench/tools/registry/diversification.ts#digesterStatus` (`:505-543`) sets `enablingTool: digester === undefined ? 'buy_livestock' : 'settle_biogas_revenue'` (`:538-541`) regardless of `head >= DIGESTER_MIN_HEAD` or power; it has no `powerAvailable` field; `settlementDueDay: 365` (`:531`) is not checked anywhere.
-- **Evidence (probe, seed 1):** with 100 head the build succeeded, and settlement succeeded on day 1 - the due day is decorative.
-- **Fix:** report the actual next blocker (scale / power / cash / settle), add `powerAvailable`, and either enforce day 365 or drop the field.
-
-### BR-12 (Low) - Retiring a digester strands digestate lots
-
-- **Evidence (probe, seed 1):** after `retire_enterprise {target:'digester'}`, the lot `DIGESTATE-DIGESTER-0-1-0` (1 kg, 2c) remained in inventory; `apply_digestate` returned `PRECONDITION_FAILED` with `enablingTool: 'build_digester'`, and `byproductSaleGate` refuses sale.
-- **Fix:** let `applyDigestate` consume existing digestate lots without a live digester, or settle/clear remaining lots at retirement with a reason.
-
-### BR-13 (Low) - `sell_bulk_lot` does not consult `byproductSaleGate`
-
-- **Evidence (code):** `src/farmbench/tools/registry/manure.ts#sellBulkLot` (`:47-174`) never calls `byproductSaleGate`; it refuses digestate only because the product is absent from the catalogue (`UNKNOWN_PRODUCT`, `:105-114`). The declared gate (`diversified-enterprises.ts:303-326`) returns `NOT_SELLABLE` with `enablingTool: 'apply_digestate'`, and it is used at the other outlets (`market-system.ts:1550`, `market-channels.ts:476`, `markets-specialty.ts:908`).
-- **Fix:** call `byproductSaleGate(lot.productId)` in `sellBulkLot` and return its code/data.
-
-### BR-14 (Low) - The digester profit lever ignores the head gate and an existing digester
-
-- **Evidence (code):** `src/farmbench/engine/profit-opportunities.ts` `case 'digester'` availability is `state.livestock.length > 0 || state.fields.length > 0` (`:584-586`), so it advertises `build_digester` at 60 head (probe: `SCALE_NOT_MET`) and after a digester exists (`ALREADY_BUILT`).
-- **Fix:** require total head >= `DIGESTER_MIN_HEAD` and no installed digester (and optionally `powerAvailable`).
-
-### BR-15 (Low) - One-season economics cannot profit: 2,000,000c capital vs 1,000,000c annual and 1,200,000c resale
-
-- **Evidence (code):** `DIGESTER_CAPITAL_CENTS` 2,000,000, `DIGESTER_ANNUAL_REVENUE_CENTS` 1,000,000 (`diversified-enterprises.ts:286-287`), resale 60% (`:266`).
-- **Evidence (probe, seed 1):** build + settle + retire leaves NAV ~-1,000c (the digestate cost); build alone is -1,000,000c and the season has one settlement.
-- **Impact:** the persona's goal ("turn a profit") cannot be met from the digester within a 365-day season; it is a store of value with a two-year payback.
-- **Fix:** recalibrate capital/annual revenue for a one-season horizon, or make the annual settlement per remaining season fraction, or document the digester as a multi-year asset and score it on NAV.
-
----
-
-## Passing checks (no finding)
-
-- **Build herd gate:** seed-1 probe at 60 head -> `SCALE_NOT_MET` with `requiredHead: 100`, `currentHead: 60`, `enablingTool: 'buy_livestock'` (`diversified-enterprises.ts:1128-1139`).
-- **Build power gate:** seed-1 probe after `report_grid_outage` -> `PRECONDITION_FAILED`, `power_unavailable`, `buy_automation`/`refuel_generator` (`:1140-1150`; `power-system.ts#powerAvailable` `:233-242`).
-- **Cash gate and one-digester rule:** `:1152-1166`.
-- **Real double-entry settlement, once per year:** seed-1 probe posted +997,000 cash and a repeat returned `ALREADY_SETTLED` (`:1272-1300`).
-- **Real digestate soil write:** seed-1 probe N 95 -> 98, nitrate 55 -> 58 via `applyNutrients`/`applyNutrientFlux` (`soil.ts:690-808`).
-- **Digestate sale refused at the primary outlets:** `byproductSaleGate` is called by `market-system.ts:1550`, `market-channels.ts:476` and `markets-specialty.ts:908`.
-- **Resale share realised:** seed-1 probe retirement paid 1,200,000c proceeds and discharged 200,000c of decommission payable (`diversified-enterprises.ts:1407-1548`).
-- **Digester structure cannot be sold through `sell_structure`:** `structures.ts:144-150` (the earlier NEW-01 is fixed).
-- **Power-export lien gate:** `tools/registry/diversification.ts#powerExportLienBlock` (`:82-95`) blocks both export tools.
-- **Caller price cannot set the biogas amount:** seed-1 probe with `priceCents: 777` used the engine constants and echoed `ignoredArgs: ["priceCents"]`.
+- Herd gate: `build_digester` at 60 head → `SCALE_NOT_MET` with
+  `enablingTool: buy_livestock`.
+- Power gate: outage with no generator → `PRECONDITION_FAILED power_unavailable`
+  with `buy_automation`/`refuel_generator`.
+- Flat revenue: 1,000,000c at 110 and 150 head, `flatRevenue: true`.
+- Idempotence: `ALREADY_BUILT`, `ALREADY_SETTLED`, `ALREADY_APPLIED`.
+- Resale share: structure 1,200,000c; `sell_structure` refused with
+  `enablingTool: retire_enterprise`; `retire_enterprise` pays exactly 1,200,000c
+  and discharges the 200,000c decommission once.
+- Caller price: `settle_biogas_revenue` rejects a `priceCents` key
+  (`VALIDATION_ERROR`, `ignoredArgs`); engine quote is always used.
+- Digestate sale block: `byproductSaleGate` refuses digestate at owned sale
+  paths (`settlement-guard.ts`, `market-channels.ts`, `markets-specialty.ts`,
+  `market-system.ts`).

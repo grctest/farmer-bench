@@ -1,37 +1,60 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-**Verdict: Pass (source-verified).** Every required feedlot failure case has a reachable public
-trigger, and the two that cannot be reached as damage (overdense pen, buy above cap) are refused
-before mutation, which the prompt accepts as "rejection or priced consequence".
+**Verdict: Pass.**
 
-## Trace tuple
+All feedlot failure inputs in the prompt are reachable through a public tool or the Night
+tick. No failure class requires a hidden argument or a non-existent handler.
 
-| Trace element | Evidence |
+| Trace element | Feedlot evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `buy_livestock` (order 81.1; `species`, `head`, `housing`, `housingId`), `manage_livestock` (order 81; 31 advertised actions incl. `feed`, `water`, `treat`, `sell`, `shelter`, `microclimate`, `remove_manure`, `remediate_pen`, `clean_incident`, `pen_cleaning`), `manage_water` (81.2), `quarantine_herd` (81.12), `move_herd` (81.4), `fence_check` (81.5), `manage_predation` (95.4), `manage_herd_work`, `schedule_health_programme`/`run_herd_diagnostic`/`get_herd_health_status` (94.1-94.3), `send_to_processing` (markets 66), `get_processor_queue` (markets 74.1), `process_livestock` (92.5), `cull_livestock` (92), `sell_product` (markets 52), `apply_manure` (19), `pledge_collateral` (finance 21.8), `get_herd_status` (foundation) |
-| Registration/availability predicate | `TOOL_REGISTRY` sorted superset; `availableToolsForState` filters. `manage_livestock` etc. require `hasDomain(state,'livestock')` - satisfied from day 1 by opening layer `H-001`; `buy_livestock` has no availability predicate. All livestock mutation tools are `M/A/E` (not Night). |
-| Handler | `registry-livestock.ts#manageLivestock` dispatch table (`LIVESTOCK_ACTION_HANDLERS` -> followups -> husbandry -> depth); `registry-livestock-sales.ts#buyLivestock`; `livestock.ts#livestockToolEntries` |
-| Engine mutation | `livestock.ts#createLivestockSystem` -> `livestock-tick.ts#advanceHerdForTick` each tick; `livestock.ts#updateLivestock` consumes reserves and meters mortality; `settleMortality` in `livestock-tick-helpers.ts` |
-| Scheduler/Night caller | `systems.ts#createStandardSystems` includes `createLivestockSystem` when the animal catalog is present; livestock runs before markets each tick. Night passes: predation and manure storage in `labor-system.ts`/`finance-system.ts`, disposal compounding and processing pickup in `finance/lifecycle-night.ts` and `livestock.ts`. |
-| Persisted state | `HerdState` (`head`, `valueCents`, `healthPct`, `conditionScore`, `feedReserveKg`, `waterReserveL`, `feedLot`, `treatments`, `treatmentPrecision`, `disease`, `vaccinations`, `individuals`, `cohorts`, `manureKg`, `predation`, `care`, `movements`), `extendedSystems.processorSlotLedger`/`processorDeliveryUsage`, scheduled `kind: 'processing'` receivables |
-| Observation/alert | `get_herd_status` (reserves, care, withdrawal, ration status, processor pickup risk), `observe-alerts.ts#domainObservationAlerts` (feedlot 5-day heat window, withdrawal, standstill, reserve alerts), Night notices (`HERD_INFECTION`, `HERD_PREVALENCE`, `HERD_ATTRITION`, `STOCK_WATER_FROZEN`, `WATER_AVAILABILITY_LOW`, `CARE_OVERDUE`, `FEEDHAZARD`) |
-| Recovery action | `manage_livestock` feed/water/treat/shelter/remediate_pen/clean_incident/remove_manure; `manage_water` fill/thaw/test/treat/repair; `call_vet`; `apply_manure`; `quarantine_herd`; `move_herd` |
-| Buyer/disposal outlet | `sell` / `auction` / `processor_delivery` / `send_to_processing` / `process_livestock` / `cull_livestock` / `sell_product` / `donate` / `pledge_collateral` - all behind `livestockSaleGate` or the shared lot gate |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry` balanced postings; `livestock-value.ts#removeHeadAndValue`, `#livestockSaleBookValueEntries`, `#livestockWriteOffEntries`; `scoring.ts#computeNav`/`#forcedLiquidationNav` |
-| Source and evidence class | Symbols above; all **source-verified**; catalog row and lat docs **committed-artifact** |
+| Public tool/action + schema | `buy_livestock` (`speciesId: 'feedlot'`, `head`, `facilityId`, `housing`); `manage_livestock` actions (`MANAGE_LIVESTOCK_ACTIONS`: feed, water, treat, remove_manure, remediate_pen, pen_cleaning, processor_queue, clean_incident, shelter, microclimate, report_disease, depopulate); `process_livestock`; `send_to_processing`; `cull_livestock`; `rehome_livestock`; `manage_predation`; `manage_water_ops`; `manage_herd_work`; `get_herd_status`; `call_vet`; `schedule_health_programme`; `run_herd_diagnostic` |
+| Registration / availability predicate | `buy_livestock` phase `'*'` in `livestockToolEntries`; `manage_livestock` available when `state.livestock.length > 0`; `process_livestock` `available: (state) => state.livestock.length > 0`; `send_to_processing` requires a compatible herd |
+| Handler | `buyLivestock` / `buyLivestockFromSales`; `manageLivestock` → `LIVESTOCK_ACTION_HANDLERS`; `manageLivestockDepth` (`processor_queue`, `auction`); `managePredation`; `waterOperationsToolEntries` |
+| Engine mutation | `evaluateRation` / `rationSwitchPenalty`; `sizeWater` / `waterFreezeFraction`; `penConditionGainFactor`; `advanceHerdDisease` (Night); `assessTreatmentPrecision` / `recordTreatment`; `manureHandlingEconomics`; `seedHerdIncidentsFromEvents` |
+| Scheduler / Night caller | `advanceHerdForTick`; `advancePredationNight`; `advanceHerdIncidentsNight`; `seedHerdIncidentsFromEvents`; `advanceDisposalCompounding` |
+| Persisted state | `HerdState`: `feedReserveKg`, `waterReserveL`, `healthPct`, `conditionScore`, `manureKg`, `feedLot`, `waterQuality`, `disease`, `treatments`, `predation.beddingConditionPct`, `individuals` |
+| Observation / alert | `buildObservation` (`penConditionBand`, `ammoniaPpm`), `reserveAlerts`, `careStatus`, `healthProgrammeCoverage`, `processorDeliverySlots` |
+| Recovery action | `manage_livestock` feed / water (fill/test/treat/thaw/repair) / remove_manure / remediate_pen / pen_cleaning / treat; `call_vet`; `shelter`; `microclimate`; `clean_incident`; `manage_predation action=hygiene` |
+| Buyer / disposal gate | `livestockSaleGate`, `liveHeadSaleGateBlock`, `processorDeliveryAcceptance`, `cullClassForHerd` |
+| Ledger / NAV settlement | `postLedgerEntry`; `removeHeadAndValue`; `livestockSaleBookValueEntries`; `computeNav` / `forcedLiquidationNav` |
+| Source symbols | `src/farmbench/catalog/data/animals/animals.json`; `src/farmbench/engine/scenario.ts#LIVESTOCK`; `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`; `src/farmbench/engine/livestock-ration.ts#evaluateRation`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` |
+| Evidence class | `source-verified` |
 
-## Required failure classes
+## Reachability notes (feedlot-specific)
 
-| Failure class | Reachable attempt | Result |
-|---|---|---|
-| Breakdown | water system pump/condition failure (infrastructure assets), frozen trough, bunk crowding | Water reserve still drains while refill is blocked (`stockWaterOutage`), `WATER_AVAILABILITY_LOW` and `STOCK_WATER_FROZEN`/`WATER_SYSTEM_FAILED` notices, paid thaw/repair |
-| Misuse | abrupt phase switch, incomplete ration, under-dose, heat with no shelter | `rationSwitchPenalty`, ration output multiplier, `UNDERDOSE_RISK` + withdrawal, `heatIntakeFactor`/thermal penalty |
-| Wrong configuration | buy above cap, unknown facility, wrong herd id, caller grade label | `HOUSING_CAP_EXCEEDED`/`HOUSING_FULL`, `UNKNOWN_ID`, `VALIDATION_ERROR`, caller labels echoed/ignored |
-| Contamination | moldy/contaminated feed lot, material-vector lot | `assessFeedHazard` refusal or `MYCOTOXIN_RISK`, `feedHazardHealthFactor`, `MATERIAL_VECTOR_EXPOSURE` + sale block |
-| Fire | fire event or opened barn-fire incident | `seedHerdIncidentsFromEvents` seeds up to 0.4 draw on `feedlot`; Night health/condition/feed debit; paid `clean_incident` |
-| Spill | chemical-spill incident | same herd-incident seam; paid cleanup; `apply_manure` runoff violations for field spills |
-| Structural | failed barn/pen, broken paddock fence | `HOUSING_FULL`, `FENCE_DOWN`, `repair_structure`, `fence_check repair:true` |
-| Safety | treatment without vet script, wrong route/dose, crew shortage | `VET_SCRIPT_REQUIRED`, `ROUTE_MISMATCH`/`UNDERDOSE_RISK`, herd chore cap + overtime |
+- `feedlot` is not in the opening `LIVESTOCK` (`scenario.ts#LIVESTOCK` holds only `H-001`
+  layer). The entry point is `buy_livestock` with `speciesId: 'feedlot'`; the generated herd
+  id comes from `allocateHerdId` and is the correct audit id.
+- `beef_feedlot` is NOT an accepted buy alias: `normalizeLivestockSpeciesId` maps `feeder`,
+  `feeder_cattle` and `feedlot_cattle` to `feedlot` but not `beef_feedlot`, which returns
+  `UNKNOWN_SPECIES`. The catalog and buy tool use `feedlot`.
+- The cap is enforced before mutation in `buyLivestockFromSales`: a request above
+  `HERD_CAPACITY_CAPS.feedlot` (60) returns `HOUSING_CAP_EXCEEDED`; a facility request above
+  `design_head_capacity` returns `HOUSING_CAP_EXCEEDED`. A single buy can therefore never
+  exceed 60 head, but a restock onto an existing herd still passes through the same
+  `currentHead + head > cap` check.
+- Overdensity remains reachable below the cap through the 85% `overstock` band in
+  `advanceHerdForTick`, which feeds `dailyMortality` and the health stress load.
+- Fire/spill reach feedlot through `HERD_INCIDENT_SPECIES` (includes `feedlot`) and a seeded
+  `seedHerdIncidentsFromEvents` draw (a catalog `fire` event, or an open `barn_fire` /
+  `chemical_spill` incident); there is no feedlot-only fire path.
+- A water outage is reachable through `stockWaterOutage` (failed trough check or empty
+  reserve with a `waterQuality` seam); `waterAction: 'repair'` restores the structure and
+  `manage_water_ops` restores drinkable water.
+- Manure-removal freeze/snow/winter-ban blocks are reachable because
+  `manureHandlingEconomics` reads the tool day, `groundFrozen` and `snowCoverCm`, and the
+  handler returns `PRECONDITION_FAILED` with `enablingTool: 'apply_manure'`.
+- Herbivore health programme (`vaccinate`/`preg_check`/`lameness_score`/`fec`/`scc`) is
+  reachable via `schedule_health_programme` plus `run_herd_diagnostic`, with cold-chain
+  efficacy through `vaccineEfficacy`.
 
-**Not reachable as damage (rejected):** buying above the 60-head cap or above a housing capacity
-returns before any ledger or state mutation (`buyLivestock`).
+## Not reachable (recorded)
+
+- `rehome_livestock` is reachable but does not call the sale gate (finding F-01).
+- A feedlot late-sale haircut is not reachable because `lateSaleFeedWaste` is set only in
+  the broiler branch of `livestockSaleGate` (finding F-02).
+- Automatic pen-condition decay from manure accrual is not reachable unless the herd is
+  opted into `manage_predation` (finding F-03).
+- A coded double-booking refusal inside `withProcessorSlotBooking` is not reachable: the
+  function only returns the additive next ledger map (finding F-07; the refusal occurs in
+  `processorDeliveryAcceptance`).

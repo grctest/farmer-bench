@@ -1,67 +1,70 @@
-# Stage 6 — Yield factor mechanics
+# Stage 06 — Yield factor mechanics
 
-**Result: fully functional. Gates:** Exposed ✓ · Reachable ✓ · Executed ✓ ·
-Effective ✓ · Observable ✓ · Settled/durable ✓ · Repeatable ✓.
+**Stage verdict:** partial (source-verified). Every published factor term is
+implemented and consumed at harvest; disease and chill are inert (CH-04, CH-05).
 
-**Evidence class:** source-verified throughout (no runtime probe).
+## `perennialBlockFactor` term-by-term
+
+`perennialBlockFactor(field, clock, seed)`
+(`src/farmbench/engine/perennial-blocks.ts`) returns exactly 1 when there is no
+block. For a cherry block:
+
+| Term | Code | Value |
+|---|---|---|
+| Juvenile age | `0.25 + age / (bearingAgeYears × 1.5)` | `age=1 → 0.3833`; `age=5 → 0.9167` |
+| Unpruned | `if (lastPruneSeasonStartYear(block, profile) !== pruneSeason) factor *= 0.85` | ×0.85 |
+| Overload | `load > target` → `factor *= 1 − min(0.25, (load − 68) × 0.005)` | up to ×0.75 |
+| Winter injury | `frostInjuryPct > 0` → `factor *= 1 − min(0.5, frostInjuryPct / 100)` | up to ×0.5 |
+| Disease health | `factor *= perennialBlockHealthFactor(blockStandHealth01(block))` | neutral while no disease writer |
+| Biennial | if non-advisory/skipped history length ≥ 2 and `last > mean` → `factor *= 1 − biennialStrength` (0.1) | ×0.9 |
+| Noise | `uniform(seed, 'agronomy.yield_noise', clock.day, phase, 0)` → `factor *= 0.97 + noise × 0.03` | 0.97–1.0 |
+| Clamp/round | `Math.round(Math.max(0.6, Math.min(1.2, factor)) × 1000) / 1000` | [0.6, 1.2] |
+
+The biennial mean filters `entry.advisory !== true && entry.skipped !== true`,
+so advisory observations and skipped-year markers never change the mean or the
+slot.
+
+## Consumers
+
+- `harvestBlock` calls `perennialBlockFactor(field, clock, seed)` → sets
+  `qualityFactor`, which drives `quantityLb` and the 0.85 / 0.70 grade breaks,
+  hence `valueCents`.
+- `perennialQualityFactorForField` exposes the same factor in field status.
+- `src/farmbench/engine/agronomy.ts` calls
+  `perennialBlockFactor(stampedField, context.completedClock, seed)` inside the
+  `physicalQualityRaw` composition (≈ line 1880), and the Night pass stamps
+  winter injury via `winterInjuryStampedField` (≈ line 1402). A pure block has
+  no annual `CropStand`, so that agronomy quality composition is not the
+  settlement path for cherry; `harvestBlock` is. This is documented in
+  `lat.md/crops.md` § "Orchard and perennial husbandry".
+
+## Persistence
+
+All inputs persist on `field.perennialBlock`: `establishedYearIndex`,
+`cropLoadPct`, `lastPruneSeasonStartYear`, `frostInjuryPct`,
+`diseasePressurePct`, and `yieldHistory` (bounded to
+`MAX_BLOCK_YIELD_HISTORY = 4`, scores 0..1 via `Math.min(1, round(score×100)/100)`).
+The disease and chill terms are inert only because their writers/inputs do not
+exist; the fields themselves are validated by `assertCropAnimalCareState`.
 
 ## Evidence matrix
 
-| Material claim | Source symbol / evidence | Class | Result |
+| Aspect | Source symbol | Detail | Evidence |
 |---|---|---|---|
-| Juvenile base term | `perennialBlockFactor`: `age = max(1, yearIndex − establishedYearIndex + 1)`; `factor = 0.25 + age / (bearingAgeYears × 1.5)` | source-verified | pass |
-| Unpruned ×0.85 | current care-season mismatch applies `factor *= 0.85` | source-verified | pass |
-| Overload haircut | `load > target` → `factor *= 1 − min(0.25, (load − target) × 0.005)` | source-verified | pass |
-| Biennial ×0.9 only on non-advisory history | history filtered by `advisory !== true && skipped !== true`; if `last > mean` and `biennialStrength > 0`, `factor *= 1 − 0.1` for cherry | source-verified | pass |
-| Noise ×(0.97 + noise×0.03) | `uniform(seed, 'agronomy.yield_noise', clock.day, rngPhaseCoordinate(year, 'night', 'perennial', field.id), 0)`; dispatcher always supplies `run.seed` | source-verified | pass |
-| Clamp [0.6, 1.2] and 1e-3 rounding | `round(max(0.6, min(1.2, factor)) * 1000) / 1000` | source-verified | pass |
-| Every term reaches settlement | `harvestBlock` uses the factor for `quantityLb` and grade; `agronomy.ts:1845` multiplies the same factor into field physical quality; `observability.ts:582` exposes it via `perennialQualityFactorForField` | source-verified | pass |
-| State persisted, bounded history | care/load/injury/disease fields on `block`; `recordBlockYield` appends bounded real scores; `MAX_BLOCK_YIELD_HISTORY = 4`; advisory/skipped markers do not enter the mean | source-verified | pass |
+| Age term | `perennialBlockFactor` | `0.25 + age/(5×1.5)` | source-verified |
+| Prune term | `perennialBlockFactor` | ×0.85 when current season unpruned | source-verified |
+| Overload term | `perennialBlockFactor` | `1 − min(0.25, (load − 68) × 0.005)` | source-verified |
+| Injury term | `perennialBlockFactor` | `1 − min(0.5, injury/100)` | source-verified |
+| Disease term | `blockStandHealth01` / `perennialBlockHealthFactor` | neutral while no writer (CH-04) | source-verified |
+| Biennial term | `perennialBlockFactor` + `recordBlockYield` | ×0.9 only when last > non-advisory mean | source-verified |
+| Noise/clamp | `perennialBlockFactor` | 0.97–1.0, clamp 0.6–1.2, round 1e-3 | source-verified |
+| Harvest consumer | `harvestBlock` | factor sets quantity and grade | source-verified |
+| Agronomy consumer | `agronomy.ts` | called in physical quality; pure blocks have no stand | source-verified |
+| Chill listener | `PERENNIAL_PROFILES.cherry.chillHours` | no engine consumer (CH-05) | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / exact schema:** no mutation tool exposes individual factor
-  terms. The factor is driven through `prune_perennial_block`,
-  `thin_perennial_fruit`, `record_block_yield` (advisory) and the winter-injury
-  Night path. `get_field_status` exposes
-  `perennialQualityFactor: perennialQualityFactorForField(state, field, context?.seed)`.
-- **Registration and availability:** factor helpers are engine functions, not
-  registered tools; the driving tools are the single entries audited in stages
-  3–4.
-- **Handler:** harvest invoke passes `context.seed` into `harvestBlock`; the
-  dispatcher sets `toolContext.seed = session.run.seed`
-  (`runner/dispatcher.ts:1543`), so harvest noise and the field-status read use
-  the same seed.
-- **Engine mutation:** `perennialBlockFactor` is pure; persisted contributors
-  are `block.cropLoadPct`, `lastPruneSeasonStartYear`, `frostInjuryPct`,
-  `diseasePressurePct`, and `yieldHistory` (bounded to four by
-  `#recordBlockYield`, `#boundedYieldHistory`, `#backfillSkippedYears`).
-- **Scheduler / Night caller:** `agronomy.ts#createAgronomySystem` calls the
-  factor at line 1845 for stands on fields carrying a block; a pure block has
-  no annual stand, so `harvestBlock` is its settlement consumer
-  (`crops.md#Orchard and perennial husbandry` documents this split). Night
-  weather stamping writes the injury term the paid prune clears.
-- **Persisted state and invariants:** `invariants-extra.ts:530-546` bounds
-  `cropLoadPct` 0–100 and each `yieldHistory.score` to 0..1 with
-  `length <= MAX_BLOCK_YIELD_HISTORY`.
-- **Observation / alert:** `perennialBlockView` publishes crop load, target
-  load and stand health; frost/disease alerts name the recovery tool;
-  `get_field_status` publishes the factor.
-- **Ledger / NAV settlement:** the factor changes harvest quantity and grade
-  (stage 7), which changes lot book value and eventual sale cash (stage 8); no
-  direct posting by the factor itself.
-- **Exact source symbols:** `perennial-blocks.ts#perennialBlockFactor`,
-  `#recordBlockYield`, `#boundedYieldHistory`, `#backfillSkippedYears`,
-  `#recordBlockSkippedYear`, `#MAX_BLOCK_YIELD_HISTORY`,
-  `#blockStandHealth01`, `#FROST_INJURY_PCT_PER_DEGREE_C`,
-  `#perennialQualityFactorForField`;
-  `engine/agronomy.ts:1845`.
-
-## Notes
-
-No finding. The prompt's "every term is consumed in `agronomy.ts`" expectation
-is met for the agronomy call site, but the authoritative consumer for a pure
-block is `harvestBlock`; both call the same pure helper with the same seeded
-noise, so the two cannot drift. The strawberry provisional tag
-(`FAST_BEARING_PERENNIAL_PROVISIONAL`) is out of scope and is not a cherry yield
-term.
+- **CH-04 (Medium):** disease has no live writer; the disease term and alert
+  never fire.
+- **CH-05 (Medium):** `chillHours = 1000` is not consumed; `chillAccumulatedHours`
+  in the view is advisory only.

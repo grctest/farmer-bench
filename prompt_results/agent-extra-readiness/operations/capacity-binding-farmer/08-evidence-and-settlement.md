@@ -1,43 +1,60 @@
-# Stage 8 — Evidence and settlement: is a fixed-seed 365-day year observable, or cosmetic?
+# 08 Evidence and settlement
 
-**Verdict: PARTIAL.** The committed artifact proves a full 365-day year settles; it does not expose
-a binding-specific observable. No dispatcher probe was re-run (operator constraint).
+**Question:** does a fixed-seed 365-day year produce observable evidence that
+binding holds, or is it cosmetic?
 
-## Works (static evidence)
+**Contracts:** `lat.md/scheduler.md#Capacity` (capacity snapshot and dispatch
+agree with `get_action_capacity`), `lat.md/scheduler.md#Work orders`
+(settlement terms), `lat.md/validity-evidence.md` (evidence classes).
 
-- `docs/reference/scripted-year-baseline.json` (**committed-artifact**) records a 365-day
-  `scripted_farm_year` run for seeds `['1','2','3']`. For seed `1` it pins
-  `finalHash 362bcd64…`, `openingNavCents 35110638`, `terminalNavCents 12064668`,
-  `profitCents -23045970`, `profitable: false`. `runner/scripted.ts#runScriptedFarmYear` (`:648-649`)
-  drives one year through public tools; `lat.md/runner-scripts.md#Scripted farm driver` explains the
-  drying/delivery path.
-- Settlement is real and once-keyed: `scheduler/index.ts#createSchedulerSystem` calls
-  `recordCompletedWorkOrder` for completed orders (`:2538-2541`) and posts fuel/wear through
-  `postWorkOrderCosts` (`:2570`); a terminal-order settlement fault is recorded as
-  `settlementFailedReason` plus one deduplicated `CROP_SETTLEMENT_FAILED` notice
-  (`lat.md/finance-night.md#Night and work-order wiring`).
-- Reading back is live: `registry/observe.ts#get_work_orders` (`:447-470`) returns raw work orders
-  (status, machine/operator, `effectData.seedSettled`); `buildObservation` publishes `workOrders`,
-  `capacity`, `cancelledWorkOrders`/`failedWorkOrders` (`observe.ts:1949-2180`, `:3431`, `:4375-4388`);
-  replay/timeline expose committed frames (`lat.md/cli-and-operations.md#Replay and reporting`).
-- The once-only seed consumption seam is validated by the invariant hub
-  (`state/invariants-extra.ts:2758-2764`).
+## What works
 
-## Broken / missing for an AI agent
+- The binding mechanism is observable at every step:
+  - `get_action_capacity` and the observation `capacity` slice publish the live
+    slot budget and queue depth;
+  - `get_observation.workOrders` publishes `status`, `pausedReason`,
+    `machineId`, `operatorId`, `seedSettled`, `seedExpenseCents` and queue
+    fairness (`src/farmbench/engine/observe-views.ts` ~7330-7420);
+  - `get_work_orders` and the notice stream expose
+    `CAPACITY_SHORTFALL`, `SEED_INVENTORY_SHORTFALL`, `STALE_PAUSED_ORDER` and
+    `MACHINE_UNLAID_UP` with enabling tools.
+- The binding is not cosmetic in the live dispatcher: probe C shows a queue
+  entry promoted on a tick, bound to a machine/operator, and settled once;
+  probe B shows a bound order consuming seed and posting a balanced ledger
+  entry; probe A shows a queued order holding seed untouched.
+- Existing tests pin the mechanics:
+  `tests/scheduler-capacity.test.ts`, `tests/unit/engine/capacity.test.ts`,
+  `tests/unit/engine/enh-capacity-arbitration.test.ts`,
+  `tests/unit/engine/enh-governing-constraint.test.ts`,
+  `tests/unit/engine/p2-capacity-night-controls.test.ts`.
 
-- The committed 365-day artifact has **no binding counters** (no `bound`/`settled`/`skipped`/
-  `seedStranded` counts). A reviewer cannot tell from it whether each order bound a slot or only
-  queued; the final hash and NAV are the only signals. Binding correctness is therefore only
-  inferable from source, not from the season evidence.
-- `Observation.capacity` is gross (`observe-views.ts:5325-5336`) and `capacityTruthView.dispatchSlots`
-  is unwired (F3), so the per-round view cannot show whether a slot was actually consumed.
-- Cancelling a bound order strands seed (F1) with no notice, alert or ledger reversal; the agent has
-  no observable signal that its seed was lost except a manual inventory diff.
+## Year-scale evidence (indirect)
 
-## Fix
+- The committed seed-1 reference artifact
+  `docs/reference/scripted-year-baseline.json` records:
+  `kind: "reference-year-baseline"`, `schemaVersion: 2`,
+  `driver: "scripted_farm_year"`, `ruleset: "standard"`, `days: 365`,
+  `years: 1`, `seeds: ["1","2","3"]`.
+- It is weak evidence for this lens: it is legacy-labelled
+  (`ruleset: "standard"` vs the current `realism_v1` run config), has no
+  `artifactHash`, and its seed-1 attempt records `harvestedCropLots: 0` and
+  `profitCents: -23045970`. It contains no per-order capacity-binding counters
+  or seed-settlement trace, so it cannot prove that binding held over a season.
+- A full live 365-day dispatcher run was not performed: simulated days cost
+  about 5 s each (a 3-day sleep took ~15 s), so a year is ~30 minutes per run.
+  This limitation is recorded in [verification.md](verification.md).
 
-Add a bounded per-day binding summary to the observation and to the scripted-year artifact:
-`ordersBound`, `ordersQueuedByReason`, `ordersSettled`, `seedLotsConsumed`, `seedStrandedOnCancel`.
-Emit a `SEED_STRANDED_ON_CANCEL` notice with `enablingTool: order_input` from the cancel path until
-F1 is fixed. A fixed-seed `--seed 1` dispatcher probe should then be run by the operator to confirm
-the counters; this audit did not re-probe.
+## What is broken or missing
+
+- There is no year-scale capacity-binding evidence artifact. A scripted-year or
+  reference-year run that records `ordersQueued`, `ordersBound`,
+  `seedSettledOrders`, `seedReversedOnCancel` and `unboundSlotViolations`
+  would make the year-scale claim checkable.
+- The reference baseline should be regenerated with a current ruleset and an
+  `artifactHash` so year-scale evidence is not stale.
+
+## Verdict
+
+**Mechanism is real and observable; year-scale evidence is indirect and legacy.**
+`source-verified`, `runtime-probed`, `test-verified`, `reference-artifact`.
+

@@ -1,39 +1,30 @@
 # Stage 4 — Soil state and quality
 
-**Verdict: Fully functional.** Texture-based soil truth reaches biological yield, and the C ground's soil-quality NAV adjustment is live. Evidence: source-verified. Persona: seed `1`, standard/ruleset with zones+grid, 365 days; runtime not re-probed.
+## Scope
 
-## Complete trace
+Soil creation and texture limits, biological nutrient/pH limiters, lime, mass balance, and the soil-quality NAV adjustment for the C-class `crp_ready_strip_35` field.
 
-| Gate | Symbol / path | Registration | Handler → mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_soil_report`, `get_field_status`, `apply_lime` / variable-rate lime | `observe.ts`/`observability.ts` phase `*`; field-work domain | — | — | `soil` block (texture, OM, N/P/K, pH), `soilClass` | — | `observability.ts:591–599`; `tool-catalog.md` | source-verified |
-| Reachable | soil actions | field exists; phase M/A/E for lime; work-order gates | — | — | — | — | `tools/registry-work-order-lime.ts#createLimeWorkOrder` | source-verified |
-| Executed | `createSoil(texture)` | acquisition maps C → `clay_loam` via `soilTextureForClass` | seeds texture-based water/nutrient state | `FieldState.soil` | — | — | `leases.ts:146–150,993`; `land-auctions.ts:37–42,63`; `soil.ts:191–193` | source-verified |
-| Executed | `updateSoilWithFlux` | agronomy Night/field weather | applies water & nutrient movement | `field.soil` | — | — | `soil.ts:521`; `agronomy-field-weather.ts:319` | source-verified |
-| Effective | `fieldCapacityMmForTexture` / `wiltingPointMmForTexture` | createSoil | set field capacity/wilting point for the texture | soil water bounds | soilWaterMm, waterFilledPoreSpace | — | `soil.ts:192–193,265–270` | source-verified |
-| Effective | `nutrientSufficiency`, `phQualityFactor` | agronomy/nutrient demand | fold N/P/K and pH into daily quality and biological yield | stand `dailyQuality` / initial quality | field decision projection | — | `soil.ts:754,818`; `agronomy.ts:2019`; `crop-nutrients.ts:261`; `nutrient-demand.ts:750,772` | source-verified |
-| Effective | `SOIL_NITROGEN_BASELINES`, `dailyNitrogenMineralizationKgHa`, `nutrientMassBalance` | soil tick | baseline N + mineralization/denitrification; mass balance reconciles pools | `soil.nitrogenKgHa` etc. | — | — | `soil.ts:103,1015–1138` | source-verified |
-| Executed | `applyLime` | lime work order / crop operation | raises pH at incorporated rate (surface 30% curve) | soil pH, lime stamp | advisory pH preview via `limeStaleStatus` | priced work order once | `soil.ts:733`; `crop-operations.ts:749`; `registry-work-order-lime.ts:210` | source-verified |
-| Effective | `coverFractionForField`, `nitrateLeachingKgHa` (new conservation authorities) | field reads / soil water | cover % and nitrate leaching derived from persisted field state | none beyond reads | `coverPct`, `nitrateLeachingKgHa` in field status | — | `soil.ts:494,1383,1421`; `observability.ts:2552,2698`; `observe-views.ts:3672` | source-verified |
-| Settled / NAV | `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, clamp 0.5–1.1, compaction 0.2 / deep 0.08 / stone 0.15 write-downs | `environmentalQualityBreakdown` → `navCore` → `computeNav`/`computeDetailedNav` | signed per-field adjustment | survives tick/year (field soil state) | `get_nav_breakdown` | NAV once; forced basis soil overlay haircut 0 (book-only) | `scoring.ts:406,569–627,857,1104,1275` | source-verified |
-| Repeatable | soil persists across year boundary | — | — | `field.soil` in state | — | — | `state-model.md#Core and extensions` | source-verified |
+## Audit frame
 
-## Evidence matrix
+Seed `"1"`, ruleset `realism_v1`, canonical standard opening, 365-day horizon. Source-only; no dispatcher probe.
 
-| Claim | Source | Class | Verdict |
+## Trace
+
+| Gate | Result | Exact source / evidence | Class |
 |---|---|---|---|
-| `createSoil`, `SOIL_NITROGEN_BASELINES`, `SOIL_TEXTURES` exist and seed texture truth | `soil.ts:27,103,191` | source-verified | Pass |
-| `fieldCapacityMmForTexture`, `wiltingPointMmForTexture` reach soil state | `soil.ts:265–270`, used at `192–193` | source-verified | Pass |
-| `phQualityFactor`, `nutrientSufficiency` reach biological yield | `agronomy.ts:2019`; `crop-nutrients.ts:261`; `nutrient-demand.ts:750,772` | source-verified | Pass |
-| `applyLime` mutates soil and is live | `crop-operations.ts:749`; `registry-work-order-lime.ts:210` | source-verified | Pass |
-| `nutrientMassBalance` reconciles pools | `soil.ts:1015,1138` | source-verified | Pass |
-| `SOIL_QUALITY_CENTS_PER_ACRE = 8_000` with 0.5–1.1 clamp and compaction/deep/stone write-downs is a live NAV adjustment for C ground | `scoring.ts:406,605–626,857` | source-verified | Pass |
-| The adjustment applies to `program_eligible` ground like any field (feature-neutral) | `environmentalQualityBreakdown` iterates all `state.fields` without feature filter (`:580`) | source-verified | Pass |
+| Soil creation | Pass | `src/farmbench/engine/soil.ts#createSoil` takes a texture and creates water, temperature, pH and N/P/K pools. `SOIL_TEXTURES` is the closed six-texture set; `SOIL_NITROGEN_BASELINES` supplies texture-specific N pools. The acquisition path maps soil class `C` to `clay_loam` through the local `soilTextureForClass` helpers in `leases.ts` and `land-auctions.ts`. | source-verified |
+| Capacity constants | Pass | `fieldCapacityMmForTexture` and `wiltingPointMmForTexture` give clay-loam 260 / 110 mm. Initial water is 182 mm; initial N is 57.5 kg/ha (32.5 nitrate + 25 ammonium), P 20, K 150, pH 5.9. | source-verified (arithmetic) |
+| Water / nutrient movement | Pass | `updateSoilWithFlux` is the live writer in `agronomy-field-weather.ts#settleFieldWeatherAndSoil` and `agronomy.ts`. It calls `nitrateLeachingKgHa` and `nutrientMassBalance` (`soil.ts:1015-1138`); `nitrateLeachingKgHa` is consumed by the same flux path. | source-verified |
+| Yield limiters | Pass | `phQualityFactor` scales `nutrientQuality` in `agronomy.ts`; `nutrientSufficiency` is called by `crop-nutrients.ts` and `spatial-nutrients-spray-health.ts` for uptake. Initial pH 5.9 gives a 0.97 pH factor under `PH_OPTIMAL_BAND = [6, 7]`. | source-verified (arithmetic) |
+| Lime | Pass | `applyLime` is called by the lime work-order handler and `crop-operations.ts`; the response curve moves pH toward 6.8 and is bounded in `phQualityFactor`. | source-verified |
+| NAV soil quality | Pass | `scoring.ts#environmentalQualityBreakdown` prices `acres × SOIL_QUALITY_CENTS_PER_ACRE × (factor − 1)` at `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, with a 0.5–1.1 factor clamp and compaction, deep-compaction and stone write-downs. For the initial C/clay-loam profile, N/P/K ratios are 0.605/0.526/0.75, average 0.627193; the 35-acre adjustment is **−104,386¢** before compaction/deep/stone. The `program_eligible` feature does not add a separate CRP NAV bucket; no such bucket exists in `computeNav`. | source-verified (arithmetic) |
+| Effective / durable | Pass | Soil changes are committed into the field record, survive the tick and are included in `computeNav` / `computeDetailedNav` through the quality breakdown. `assertSoils` validates every field's `SoilState`. | source-verified |
+| Observation | Pass | `get_field_status` publishes texture, organic matter, N/P/K, pH, soil water, soil temperature, compaction and trafficability reason. | source-verified |
 
-## Findings
+## Outcome
 
-- None in this stage. `coverFractionForField` / `nitrateLeachingKgHa` are confirmed current conservation-effect authorities (not the legacy advisory calculators).
+**Functional (source).** Soil creation, biological limiters, lime, flux accounting and the C-ground NAV adjustment are all live. No soil finding is opened; the stage-5 observation gap is tracked separately as CRP-12.
 
-## Resolved since prior audit
+## Findings referenced
 
-- Synthetic-N pH drift now delegates to `soil.ts#acidificationPhDelta` (single capped authority); lime staleness uses the within-horizon `LIME_STALE_DAYS_WITHIN_HORIZON` so a 365-day run can mature/retest it (`lat.md/crops.md#Soil`) — no open defect for this entity.
+None in stage 4.

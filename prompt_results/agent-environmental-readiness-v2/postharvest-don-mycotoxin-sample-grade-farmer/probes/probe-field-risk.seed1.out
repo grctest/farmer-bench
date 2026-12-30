@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "harvest": {
+    "winter_wheat": {
+      "wholeField": {
+        "heavy": {
+          "donRiskPct": null,
+          "grade": "sample",
+          "fusariumRejected": false,
+          "quantity": 3046
+        },
+        "low": {
+          "donRiskPct": null,
+          "grade": "high moisture"
+        }
+      },
+      "zoned": {
+        "heavy": {
+          "donRiskPct": 75,
+          "gradeCeiling": "sample",
+          "valueFactor": 0.5,
+          "fusariumRejected": false
+        },
+        "low": {
+          "donRiskPct": 3,
+          "gradeCeiling": null,
+          "valueFactor": 0.8
+        }
+      },
+      "parity": {
+        "wholeFieldStampsDon": false,
+        "zonedStampsDon": true
+      }
+    },
+    "barley": {
+      "wholeField": {
+        "heavy": {
+          "donRiskPct": 75,
+          "grade": "sample",
+          "fusariumRejected": true,
+          "quantity": 3648
+        },
+        "low": {
+          "donRiskPct": 3,
+          "grade": "feed"
+        }
+      },
+      "zoned": {
+        "heavy": {
+          "donRiskPct": 75,
+          "gradeCeiling": "sample",
+          "valueFactor": 0.35,
+          "fusariumRejected": true
+        },
+        "low": {
+          "donRiskPct": 3,
+          "gradeCeiling": "feed",
+          "valueFactor": 0.6400000000000001
+        }
+      },
+      "parity": {
+        "wholeFieldStampsDon": true,
+        "zonedStampsDon": true
+      }
+    }
+  },
+  "persistence": {
+    "coolDryBarleyWithDon": {
+      "effectiveGrade": "sample",
+      "storageRiskIndex": 75
+    },
+    "hotWetBarleyWithDon": {
+      "effectiveGrade": "sample",
+      "storageRiskIndex": 48
+    }
+  }
+}

@@ -1,0 +1,212 @@
+{
+ "seed": 1,
+ "days": [
+  {
+   "day": 120,
+   "cashCents": 9975594,
+   "navCents": 22240651,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 135,
+   "cashCents": 9947581,
+   "navCents": 22238202,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 150,
+   "cashCents": 9893742,
+   "navCents": 22250874,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 165,
+   "cashCents": 9757902,
+   "navCents": 22081161,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 180,
+   "cashCents": 9474329,
+   "navCents": 21829207,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 195,
+   "cashCents": 9000749,
+   "navCents": 21226837,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 210,
+   "cashCents": 8527583,
+   "navCents": 20261715,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 225,
+   "cashCents": 7928518,
+   "navCents": 12424369,
+   "planted": true,
+   "harvested": false,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 240,
+   "cashCents": 7332423,
+   "navCents": 11826674,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 255,
+   "cashCents": 6722233,
+   "navCents": 11166648,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 270,
+   "cashCents": 6109993,
+   "navCents": 10551208,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 285,
+   "cashCents": 5470078,
+   "navCents": 8905417,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 300,
+   "cashCents": 4829143,
+   "navCents": 8261282,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 315,
+   "cashCents": 4159598,
+   "navCents": 7541901,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 330,
+   "cashCents": 3488003,
+   "navCents": 6867906,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 345,
+   "cashCents": 2702813,
+   "navCents": 6036079,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 360,
+   "cashCents": 2000573,
+   "navCents": 5333839,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  },
+  {
+   "day": 365,
+   "cashCents": 1758323,
+   "navCents": 5044951,
+   "planted": true,
+   "harvested": true,
+   "sampledIpCorn": false,
+   "settledEthanol": false
+  }
+ ],
+ "events": [
+  {
+   "day": 110,
+   "ev": "sign_setup",
+   "data": {
+    "ipCornContract": "SPEC-0-110-ip_corn-1",
+    "ethanolContract": "SPEC-0-110-ethanol_processor-2",
+    "iso": "OK"
+   }
+  },
+  {
+   "day": 110,
+   "ev": "plant",
+   "data": {
+    "code": "OK",
+    "orderId": "WO-001"
+   }
+  },
+  {
+   "day": 239,
+   "ev": "harvest",
+   "data": {
+    "code": "QUEUED",
+    "day": 239
+   }
+  }
+ ],
+ "final": {
+  "day": 1,
+  "cashCents": 1709463,
+  "navCents": 4888091,
+  "inventory": [],
+  "contracts": [
+   {
+    "id": "SPEC-0-110-ip_corn-1",
+    "programmeId": "ip_corn",
+    "settledLotIds": []
+   },
+   {
+    "id": "SPEC-0-110-ethanol_processor-2",
+    "programmeId": "ethanol_processor",
+    "settledLotIds": []
+   }
+  ]
+ }
+}

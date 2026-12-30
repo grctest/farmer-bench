@@ -1,40 +1,81 @@
 # Stage 5 — Planting identity: no cross-crop alias
 
-**Result: fully functional for seed lots; plug lots are rejected by design
-(FLW-01).** Gates: **E/R/X/F/O/S/P pass** for the seed path.
+## Scope
+
+Verify `requireSeedInventoryForPlantOrder`, `refugeOrderGate`, `relicenseSeedLot` and
+`isSeedProductId` bind a seed lot to the intended crop so oilseed `sunflower` cannot plant
+`sunflower_flowers`, and a generic lot cannot plant either flower crop. Verify
+`SEED_BUSHEL_CROP` / `waterStressCropIdFor` are not extended into flower aliases.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| `requireSeedInventoryForPlantOrder` validates whole-number `seedUnits`, non-empty `cropId`, and availability of lots whose `productId` equals `seed-<cropId>` (or `seed-<cropId>::variety`) | `engine/input-market.ts#requireSeedInventoryForPlantOrder` (1421–1483), `#seedLotsForPlantOrder` (1379–1393) | source-verified |
-| A named `seedLotId` is checked against the exact `seed-<cropId>` id; a plug or oilseed lot is refused with `VALIDATION_ERROR` reason `seed lot is not seed-<cropId> seed` | `tools/registry-work-order-planting.ts` (1194–1207) | source-verified |
-| Consumption is at-most-once per work order via `extendedSystems.inputMarketSeedConsumption.workOrderIds` | `engine/input-market.ts#consumeSeedInventoryForPlantOrder` (1489–1537) | source-verified |
-| Gate is live at both booking and dispatch | `tools/registry-work-order-planting.ts` (1615, 1673, 2180, 2199); `engine/scheduler/index.ts#runScheduler` (1448) | source-verified |
-| Refusal returns `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'` | `engine/input-market.ts#requireSeedInventoryForPlantOrder` (1458–1470) | source-verified |
-| `SEED_BUSHEL_CROP` contains no flower id, so no bushel-rate substitution for flowers | `catalog/seed-populations.ts#SEED_BUSHEL_CROP` (89–98) | source-verified |
-| `waterStressCropIdFor` returns `cut_flowers`/`sunflower_flowers` as their own Ky groups, not oilseed `sunflower` | `engine/yield.ts#waterStressCropIdFor` (226–249) | source-verified |
-| `flower-contract.ts#isFlowerCropId` uses the closed two-id flower set, rejecting oilseed `sunflower` | `engine/flower-contract.ts#isFlowerCropId` (67–69) | source-verified |
-| Trait/refuge identity check: `seedLotPlantingEligibility` refuses an unlicensed saved trait lot; `refugeOrderGate` echoes caller refuge acres and checks persisted seam (20%) | `tools/registry-work-order-planting.ts` (1180–1193); `engine/input-market.ts#refugeOrderGate` (1253–1333) | source-verified |
+| SKU → crop mapping | PASS | `input-market.ts#seedProductIdForCrop` = `seed-${cropId}`; `sunflower` → `seed-sunflower`, `sunflower_flowers` → `seed-sunflower_flowers`, `cut_flowers` → `seed-cut_flowers` |
+| Explicit `seedLotId` identity (whole-field) | PASS | `registry-work-order-planting.ts` lines 1237-1251 rejects a lot whose `productId` is not the crop's seed SKU (`seed lot is not … seed`) |
+| Explicit `seedLotId` identity (zoned) | **FAIL** | `createZonedPlantingWorkOrder` (line 1884+) never performs that product check; `seedLotsForPlantOrder` returns the named lot unconditionally |
+| Implicit lot matching | FAIL for plugs | matches only `seed-${cropId}` / `seed-${cropId}::variety`; a `plug-*` lot never matches (FLW-01) |
+| Wrong-crop via name | PASS | no alias collapses `sunflower` and `sunflower_flowers`; ids are distinct and prefix-exact |
+| `SEED_BUSHEL_CROP` alias | PASS | table in `seed-populations.ts:89` has no flower entries; `seedPoundsPerBushel('cut_flowers')` → null |
+| `waterStressCropIdFor` | PASS | `engine/yield.ts:243` returns the flower id itself; no oilseed fallback |
+| `refugeOrderGate` | PASS (not applicable) | `refugeRequirementForSeedProduct` returns undefined for flower SKUs → `OK`, `required: false`; no spurious trait/refuge rule |
+| `relicenseSeedLot` | **FAIL** | `relicenseSeedLot` (line 528) blindly sets `traitLicensed: true`; the `relicense_seed` tool accepts any lot with a `seedLot` (inputs.ts:525-575) — no crop/hybrid restriction (FLW-03) |
+| Trait seed identity | PASS | trait seed is stamped `specialtyIdentity` with `approvedSkuId`; `seedLotPlantingEligibility` checks it |
+| Destructive rejection | PASS | `requireSeedInventoryForPlantOrder` returns `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'` and does not mutate state |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `create_planting_work_order` / `plant_field` (`registry-work-order-planting.ts`), with `cropId`, `seedUnits`, `seedLotId`, `varietyId`, `targetPopulationPerAcre`, planter settings; schema keys recorded in `input-schema-fallbacks.ts`.
-- **Registration and availability.** `fieldWorkToolEntries` plus work-order variants; `M/A` phase; binding via `maybeActivateCropWorkOrder` (`requireRunnable`) and the scheduler.
-- **Handler → engine mutation.** Before binding, `requireSeedInventoryForPlantOrder` gates the lot; when bound, `consumeSeedInventoryForPlantOrder` draws down matching lots and stamps the work-order id on the seed-consumption seam. A named lot whose `productId` is not `seed-<cropId>` is refused. `applyPlantCompletion` then creates the stand.
-- **Scheduler/Night caller.** `scheduler/index.ts#runScheduler` re-checks `requireSeedInventoryForPlantOrder` via `consumeSeedInventoryForPlantOrder` at dispatch and emits `SEED_INVENTORY_SHORTFALL` with `order_input` if seed is unavailable; the order stays queued.
-- **Persisted state and invariants.** `inventory` quantities, `inputMarketSeedConsumption.workOrderIds`, `seedSettled` flag on `effectData`, stand `seedQuality`/`populationFactor`.
-- **Observation/alert.** `inputMarketObservation` emits `SEED_INVENTORY_SHORTAGE` per active plant order naming the required `productId` and enabling tool (stage 8); wrong-crop lot refusal is specific and non-destructive.
-- **Ledger/NAV settlement.** Seed expense posted at most once keyed by `seedSettled` + consumption seam (stage 6).
-- **Exact source symbols.** As in the evidence matrix.
+1. Caller invokes `plant_field` with `cropId: 'cut_flowers'` (or `sunflower_flowers`).
+2. `createPlantingWorkOrder` resolves the crop via `CropId`/`isCatalogCropId`.
+3. `resolveSeedInventory` (line 453) and `seedLotsForPlantOrder`
+   (`input-market.ts:1387`) select lots:
+   - named `seedLotId` → returns that lot by id with no crop check;
+   - otherwise matches `lot.productId === seed-${cropId}` or
+     `lot.productId.startsWith(seed-${cropId}::)`.
+4. Whole-field path: `registry-work-order-planting.ts:1237` validates a named lot's
+   product belong to the crop. Zoned path: no equivalent.
+5. `requireSeedInventoryForPlantOrder` (`input-market.ts:1420`) compares available quantity
+   to `seedUnits`; shortfall → `INSUFFICIENT_INVENTORY` + `enablingTool: order_input`.
+6. `consumeSeedInventoryForPlantOrder` (`input-market.ts:1490`) draws down matched lots and
+   records `workOrderId` in `extendedSystems.inputMarketSeedConsumption.workOrderIds`
+   (idempotent).
+7. Scheduler (`engine/scheduler/index.ts:1465`) re-runs the same gate before activating a
+   queued order and emits `SEED_INVENTORY_SHORTFALL` (enabling tool `order_input`) when
+   short.
+8. `applyPlantCompletion` (`crop-completion.ts:785`) creates the stand with the resolved
+   crop id — no alias mapping.
 
-## Alias check (explicit)
+## Findings
 
-- `sunflower` oilseed lot cannot plant `sunflower_flowers`: lot product id
-  `seed-sunflower` ≠ `seed-sunflower_flowers` → refused.
-- A generic seed lot cannot plant either flower crop: exact `seed-<cropId>`
-  match only.
-- No bushel or oilseed Ky substitution: `SEED_BUSHEL_CROP` and
-  `waterStressCropIdFor` keep flower ids separate.
-- `plug-*` lots are **not** admitted by `seedLotsForPlantOrder`; this is the
-  FLW-01 core-loop blocker, not an alias defect.
+- **FLW-05 (Critical)** — a named `seedLotId` bypasses the crop prefix check on the zoned
+  planting path: `sunflower` oilseed seed can be consumed as `cut_flowers` / `sunflower_flowers`
+  seed when passed explicitly. This is a silent cross-crop alias that breaks the core
+  planting-identity constraint.
+- **FLW-01/FLW-04** — plug lots cannot be matched to the crop at all; plug is outside
+  `isSeedProductId`.
+- **FLW-03** — `relicenseSeedLot` has no crop/hybrid applicability check.
+
+## Fixes
+
+- In `src/farmbench/engine/input-market.ts#seedLotsForPlantOrder`, when `seedLotId` is
+  provided, also require `lot.productId === seedProductIdForCrop(cropId)` or its
+  `::variety` form (and accept `plug-${cropId}` when plug is enabled).
+- Mirror the whole-field identity check (lines 1237-1251) in
+  `createZonedPlantingWorkOrder` in `src/farmbench/tools/registry-work-order-planting.ts`
+  before `requireSeedInventoryForPlantOrder`.
+- Restrict `relicenseSeedLot` to lots whose product carries a trait/hybrid flag.
+
+## Regression scenarios
+
+- Positive: a `seed-cut_flowers` lot satisfies a `cut_flowers` plant order; a
+  `seed-sunflower` lot does not.
+- Negative: passing the `seed-sunflower` lot id to `plant_field` with
+  `cropId: 'sunflower_flowers'` must return a `VALIDATION_ERROR` naming the product
+  mismatch (currently returns OK on the zoned path); passing a generic/undeclared seed id
+  returns `UNKNOWN_ID`.
+
+## Status
+
+- Evidence class: **source-verified**
+- Runtime probe: not performed
+- Outcome: **Not fully functional** (cross-crop bypass on the zoned path; plug unreachable)

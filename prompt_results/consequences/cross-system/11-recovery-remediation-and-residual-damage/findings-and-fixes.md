@@ -1,160 +1,91 @@
-# Findings and fixes - recovery, remediation and residual damage
+# Findings and fixes — recovery, remediation and residual damage
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for persistence claims). No runtime probe, test, lint, typecheck, `lat check`, full check or live provider was run.
-
-Evidence classes: **source-verified** (read in `src/farmbench/**` this session), **committed-artifact** (`lat.md/`, `README.md`, `CHANGELOG.md`), **historical** (prior reports only). No **runtime-probed** claim appears.
+Re-derived 2026-12-28 from the current tree. All findings are `source-verified` unless stated. No runtime probe was run, so the regression steps are exact source-level calls and assertions (use `invokeTool` through the public dispatcher for the authorized replay).
 
 ## Resolved since prior audit
 
-The prior report in this folder is historical. Its findings are re-checked against current source:
+The prior pass in this directory was an anchor-resolution check and recorded **no findings** (it stated every cited symbol and `lat.md` reference resolved). Therefore there are no prior findings to mark resolved or still open. This pass supersedes that report with a source-first chain audit. The historical `ux_playwright/specs/consequences/equipment/03-sprayers-and-application.e2e.ts` lead that "sprayResidueRefusal is consumed by no outlet" is confirmed below as a still-open source finding (F1).
 
-| Prior id | Prior severity | Current status | Implementing symbol / current gap |
-|---|---|---|---|
-| F-11-01 - free attestation clears a persisted honey residue hold | High | **Partially resolved** | `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation` no longer trusts the caller boolean (`_verified` is ignored) and requires `disposed` honey, a passing chain-audit re-sample, or a passing honey lot result. Remaining gaps: the lot/audit evidence is not bound to the affected colony or to the violation date (M-01), and the declared `verified` argument is silently ignored without an `ignoredArgs` echo (L-01). |
-| F-11-02 - drying removes the wet-holding history with the clock | Low | **Still open** | `src/farmbench/engine/drying.ts#clearWetClockIfDry` still sets `wetHoldingHours` and `wetHoldingLimitHours` to `undefined` (L-03). |
-| F-11-03 - treatment ids can collide within one group and tick | Low | **Still open** | `src/farmbench/engine/livestock-health.ts#recordTreatment` still builds `TRT-<groupId>-<startedTick>` with an optional suffix; `treatments` is also unbounded and unvalidated (L-02). |
+## Severity-ranked findings
 
-## Findings (severity-ranked)
+### F1 — High — The uniform spray-residue refusal gate is implemented but wired to no outlet
 
-### H-01 - High - A persisted residue-test failure bricks the lot: no re-test, no lawful disposal
+- **File/symbol:** `src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal`, `#RESIDUE_REFUSAL`, `#RESIDUE_REFUSAL_THRESHOLD`, `#contaminationFactor`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`.
+- **Caller chain:** `spray_field`/`applySprayWorkOrder` → `recordContamination` → `contaminationByField[fieldId]`; read by `manage_sprayer status` and `sprayEfficacyMultiplier`; **no** sale handler calls `sprayResidueRefusal`.
+- **Persisted before → after:** before: `contaminationByField[F] = 0`; after an unclean override: 0.06–0.14 capped at `CONTAMINATION_EFFICACY_CAP`; lot `grade` and `valueCents` unchanged at re-sale. Ledger: only the field debits (cleanup/rinsate), **no NAV write-down** for the contaminated field (environmentalQuality reads only `residueTestResult`).
+- **Current gap:** `sprayResidueRefusal` has no production caller (only its declaration). The live `contaminationFactor` consumers are `sprayEfficacyMultiplier` (future spray efficacy in `crop-operations.ts#applySprayWorkOrder`) and the `manage_sprayer status` readout. No sale handler, lot-hold gate or outlet checks field contamination, so a severely contaminated field never refuses or discounts a lot. The `lat.md/compliance-trade.md` statement that severe spray residue "refuses every outlet with RESIDUE_REFUSAL via sprayResidueRefusal" is therefore not supported by current source.
+- **Fix:** in `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (or in `food-safety.ts#lotGradeHoldQuarantineBlock` called by every outlet), resolve the lot's origin field ids from persisted provenance and call `sprayResidueRefusal`; return the same coded `RESIDUE_REFUSAL` refusal and `enablingTool: 'manage_sprayer clean'` when the threshold is exceeded. Do not read a caller residue key. Also add the field contamination state to `sprayerHygieneAlerts` so the damage is observable.
+- **Positive regression (P1):** with a field contamination debit > `RESIDUE_REFUSAL_THRESHOLD`, `sell_spot`/`settle_elevator`/`sell_direct` return `RESIDUE_REFUSAL` and leave cash and inventory unchanged; after `manage_sprayer action:clean` on the responsible machine the same call prices at `effectiveGradeForLot`/`settledLotPriceCents`; ledger postings appear once.
+- **Negative regression (N1):** with two machines (A and B) contaminating field F, `manage_sprayer clean machineId=A` leaves `contaminationByField[F]` equal to B's debit; `sprayResidueRefusal` still refuses a lot from F and `contaminationFactor(state, F)` remains > 0.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/food-safety.ts#withPersistedResidueResults` (writer), `#lotConsumptionBlock` (refusal reader), `#lotGradeHoldQuarantineBlock` (disposal reader), `#disposeRefusedLot`; `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest` and `#cancelResidueTest`; `src/farmbench/tools/registry/markets.ts` sale branch that persists the outcome before `sellLivestockProduct`.
-- **Caller chain:** `sell_product` / honey/other livestock-product sale → `residueTestAcrossLots` → `withPersistedResidueResults` (persists pass *and* fail on every tested lot) → `sellLivestockProduct` rejects on a failed result. Later: `lotConsumptionBlock` refuses the lot at every shared outlet; `run_residue_test` returns `alreadyTested` with the same failed result and no fee; `cancel_residue_test` returns `ALREADY_TESTED`; `disposeRefusedLot` calls `lotGradeHoldQuarantineBlock`, which does not read `residueTestResult`, and returns `LOT_NOT_REFUSED`.
-- **Persisted before/after:** lot `residueTestResult` absent → `{tested:true, passed:false, reason:'RESIDUE', fineCents:30000}` (immutable). Grade/hold/quarantine unchanged. NAV residue bucket moves `0 → -500` (clamped at `-RESIDUE_NAV_BUCKET_CAP_CENTS`).
-- **Ledger effect:** one once-keyed `fines` debit / `cash` credit at the outlet (`<product>:<lot>:<year>`); no disposal posting is reachable.
-- **Exact fix:** make the persisted failed result a first-class refusal in `lotGradeHoldQuarantineBlock` (for example return `{code:'UNSOUND_LOT', enablingTool:'sell_direct'}` when `lot.residueTestResult?.tested === true && passed === false`) so the existing forced-sale fallback at `src/farmbench/tools/registry/market-channels.ts#disposeRefusedLotForForcedSale` can call `disposeRefusedLot` to post the once-keyed integer-cent disposal and remove the lot. Alternatively allow a paid re-test after the withdrawal/risk source clears by keying the persisted result to the risk state. Do not simply delete the result.
-- **Negative regression:** seed a lot with `{tested:true, passed:false}` and no grade/hold; invoke `sell_product` and then the forced-sale disposal path. Assert: cash refuses with the residue hold; `disposeRefusedLot` **succeeds** once, posts `losses`/`cash`, removes the lot, and `get_nav_breakdown` residue bucket returns to 0. In the current build the disposal assertion fails with `LOT_NOT_REFUSED`.
-- **Positive regression:** a lot with `{tested:true, passed:true}` sells at the engine quote and is never offered for disposal; a lot with no result is unchanged.
+### F2 — Medium — The `manage_livestock action:treat` course posts no cash or medicine/vet fee
 
-### H-02 - High - A residue-failed raw lot is laundered through value-added processing into a saleable finished good
+- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`; `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (`chargeDirectChore`); `src/farmbench/engine/herd-work.ts#recordDirectHerdChore`.
+- **Caller chain:** `manage_livestock` → `manageLivestock` → `manageLivestockHusbandry` → `treatLivestock` → `assessTreatmentPrecision` → `recordTreatment`; no `postLedgerEntry`/`pay` call in the chain.
+- **Persisted before → after:** before: `herd.treatments` empty, `clinicalSick` possibly true, cash `C`; after: `treatments` gains `TRT-...` (48-tick withdrawal), `treatmentPrecision` gains a record, individual `withdrawalUntilDay` stamped, cash still `C` unless the phase chore cap is exceeded. Ledger: no course entry; only `recordDirectHerdChore` overtime after 4 actions. NAV: herd value unchanged, sale blocked by withdrawal, no course cost.
+- **Current gap:** `treatLivestock` calls `assessTreatmentPrecision` and `recordTreatment`, writes withdrawal/precision/mastitis/individual stamps, and returns a state with no ledger posting. The only cash consequence is `recordDirectHerdChore` overtime after the 4-per-phase direct chore cap. The paid `drench` path in `registry-livestock-parasites.ts` does charge 1,500c; the generic `treat` path does not. The recovery therefore costs no cash for the course itself, contrary to the recovery-at-real-cost gate and the P1 expectation that timely treatment costs real cash.
+- **Fix:** in `treatLivestock`, derive a published per-head medicine/vet fee from `TREATMENT_PRODUCT_RULES`/the product catalog and post one balanced `veterinary`/`cash` entry keyed by `record.id` (`postOnceKeyedLedgerEntry`), returning `costCents` in the tool data. Keep the existing withdrawal and precision gates unchanged.
+- **Positive regression (P2):** `manage_livestock {action:'treat', herdId, product:'antibiotic', doseMlPerHead:5, route:'oral'}` debits `veterinary` and credits `cash` exactly once; `get_food_safety_status` then shows the active withdrawal countdown; after the countdown a sale succeeds only through the normal sale gate.
+- **Negative regression (N2):** replaying the same treatment on the same tick must return the already-settled/idempotent path and not post a second cash entry; a mismatched species/dose is still refused with no cash debit.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (consumes the lot, writes `processed_*` without checking or inheriting `residueTestResult`), `#finishedGoodSaleGate` (reads spoilage, expiry, traceability and inherited withdrawal only), `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`.
-- **Caller chain:** `process_value_added_batch` → `processValueAddedBatch` (probes withdrawal only) → consumed raw lot (with failed residue) disappears → `VAL-LOT-...` created → `sell_product`/`sell_direct` → `finishedGoodSaleGate` (no residue read) → cash.
-- **Persisted before/after:** source lot carries `residueTestResult {tested:true, passed:false}` → consumed (fully or partially); output lot has no residue result; batch records `sourceLotId`. NAV residue bucket `-500 → 0` for a fully consumed lot without any disposal.
-- **Ledger effect:** processing labour/energy debit / cash credit; then a normal sale income posting. No fine, no disposal.
-- **Exact fix:** in `processValueAddedBatch`, read `source.residueTestResult` before consuming. If it failed, either refuse with a registered code, or copy the result onto the output lot and persist it on the batch, and make `finishedGoodSaleGate` probe the batch's `sourceLotId` residue result. Prefer inheritance plus a gate so a partially consumed lot stays consistent.
-- **Negative regression:** create a milk lot with `{tested:true, passed:false}`, wait out any withdrawal, call `process_value_added_batch` (cheese line). Assert: the call is refused, or the output lot carries the failed result and `sell_product` refuses it; NAV residue bucket does not increase. In the current build the output sells and the bucket loss disappears.
-- **Positive regression:** a clean milk lot processes normally, and the finished good sells at the register price.
+### F3 — Medium — `contaminationFactor` attributes another machine's field debit to a cleaned machine
 
-### M-01 - Medium - Honey residue clearance accepts evidence from any honey lot or an undated chain-audit pass
+- **File/symbol:** `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor`; `#cleanSprayer`; `#sprayEfficacyMultiplier`.
+- **Caller chain:** `manage_sprayer clean` → `cleanSprayer` sets `contaminationByMachine[A] = {}` and recomputes `contaminationByField[F]` from B; later `manage_sprayer status`/`sprayEfficacyMultiplier(..., machineId=A)` → `contaminationFactor(F, A)` returns the field-wide B debit via the fallback.
+- **Persisted before → after:** before: A map `{F: a}`, B map `{F: b}`, field `{F: max(a,b)}`; after clean(A): A map `{}`, B map unchanged, field `{F: b}`; `contaminationFactor(F,A)` incorrectly returns `b` instead of `0`. Ledger: no effect from the read; cleanout cash is already posted.
+- **Current gap:** for a supplied `machineId` the helper falls back to `hygiene.contaminationByField[fieldId]` when that machine has no per-machine entry. After `cleanSprayer(A)`, A's map is empty, so `contaminationFactor(state, F, 'A')` returns B's field-wide debit. That contradicts the doc comment ("only that machine's debit applies") and would over-charge a clean machine's sprays once the refusal gate is wired.
+- **Fix:** when `machineId` is supplied, return only `contaminationByMachine?.[machineId]?.[fieldId] ?? 0`; keep the field-wide read only for the no-machine (field-level) call. Ensure `cleanSprayer`'s `remainingByField` remains the field-level authority.
+- **Positive regression (P3):** after `cleanSprayer(A)`, `contaminationFactor(state, F, 'A') === 0` while `contaminationFactor(state, F, 'B') === B_debit` and `contaminationFactor(state, F) === B_debit`; a spray by A on F is not discounted by B's debit.
+- **Negative regression (N3):** before A is cleaned, `contaminationFactor(state, F, 'A')` equals A's recorded debit and refuses/penalises; cleaning A does not clear B's debit.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation`.
-- **Caller chain:** `clear_honey_residue` (`src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue`) → engine. The function finds the colony, then accepts `honeyKg <= 0`, **any** inventory lot with `productId === 'honey_extracted'` and `residueTestResult.tested && passed`, or **any** chain-audit row with `stage === 'residue_test' && status === 'pass'` (no date check).
-- **Persisted before/after:** `apiary[i].colony.chemicalResidueViolation true → false`; no new evidence row, no date, no colony binding.
-- **Ledger effect:** none (the passing test may have been paid elsewhere, but no cost is bound to this clearance).
-- **Exact fix:** require the passing lot to be traceable to `colonyId` (stamp the source colony on extracted honey lots) and require the chain-audit pass row to be dated after the violation was recorded (stamp `violationYearIndex/Day` when the forced treatment sets the flag). Refuse otherwise with the enabling tool.
-- **Negative regression:** colony B has a violation; colony A has a passing honey lot. `clear_honey_residue {colonyId:B}` must be refused and `apiarySaleBlocked` must stay true.
-- **Positive regression:** a passing test on colony B's own honey, dated after the violation, clears exactly once.
+### F4 — Medium — `manage_shop open` quotes the full-condition basis while `repair_machine` charges the resale basis
 
-### M-02 - Medium - The clinical-sickness sale hold is sticky after natural recovery
+- **File/symbol:** `src/farmbench/engine/shop.ts#openRepairJob` (uses `repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)`), `#completeRepairJob`; `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `#repairValueGainCents`, `#repairNetNavCents`, `#machineRepairQuote`.
+- **Caller chain:** `manage_shop open` → `openRepairJob` → `repairQuoteCents(fullConditionValueCents)` → `pay`; completed by `manage_shop complete` → `completeRepairJob` → `repairMachine`. Parallel live path: `repair_machine` → `machineRepairQuote` → `dealerRepairQuoteCents` → `repairQuoteCents(realisticResaleValueCents)`.
+- **Persisted before → after:** before: machine condition `C`, `fullConditionValueCents = F`, realistic resale `R < F`; after shop open: `outOfService` true, cash debited by full-basis quote, job stored and `shop.parts` decremented; after complete: condition `C + g`, resale `R'`; the charged amount exceeds the `repairValueGainCents` delta. Ledger: `pay` debits `repairs` and credits `cash` at the full-basis quote.
+- **Current gap:** the farm-shop job charges 100% of the condition-gain share of the *full-condition* value, while the asset's carrying value and `repair_machine` use `realisticResaleValueCents` (condition once plus 25% used haircut and hours/age depreciation). A shop repair can therefore charge materially more cash than the NAV it restores, skewing the "bounded gain at real cost" comparison between the two repair paths.
+- **Fix:** quote the shop job from `dealerRepairQuoteCents(machine, gain, express)` (or `machineRepairQuote`) and persist the same quote authority on the job so `completeRepairJob` and the observation agree.
+- **Positive regression (P4):** for a machine at condition 50 with a 20-point gain, `manage_shop open` quote equals `machineRepairQuote(...).totalCents`; after `complete`, `repairNetNavCents` is the same delta as `repair_machine`.
+- **Negative regression (N4):** opening a job on a full-condition machine still refuses or quotes 0; a second open job on the same machine returns `JOB_ALREADY_OPEN` with no cash post.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` and `#clinicalRecoveryComplete`; Night writer `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`.
-- **Caller chain:** Night tick passes `recoveryComplete: newInfection === null && clinicalRecoveryComplete(herd, ticks)`; `clinicalRecoveryComplete` returns `false` when `treatments.length === 0`. A herd that was critical once and then recovered naturally (disease clears after 14 days, `advanceHerdDisease`) keeps `clinicalSick: true`, and `livestockSaleGate` refuses every live-animal and product outlet with `CLINICAL_SICK`.
-- **Persisted before/after:** `clinicalSick true` stays true after `disease` is removed and health recovers; only a new treatment course plus withdrawal can clear it.
-- **Ledger effect:** none directly; it blocks sales and pushes a treatment cost (and withdrawal) that would otherwise be unnecessary.
-- **Exact fix:** compute recovery from state: no active disease, `healthPct > 30`, `conditionScore > 2`, `prevalencePct <= 10`, and no failed precision record - even with zero treatments. Keep the withdrawal requirement when treatments exist.
-- **Negative regression:** herd with active disease severity `0.6` stays `clinicalSick` and refused.
-- **Positive regression:** herd whose disease cleared and health recovered with zero treatments clears `clinicalSick` on the next Night and sells.
+### F5 — Low — `applyReputationTermsToSettlement` is advisory only, not the live settlement authority
 
-### M-03 - Medium - Repair quote and repair NAV gain use different scales, so repair is NAV-positive below 75% condition
+- **File/symbol:** `src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement`, `#elevatorSettlementWithReputation`; live caller `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (via `reputationPriceMultiplier`); `src/farmbench/tools/registry/logistics.ts` `settle_elevator`.
+- **Caller chain:** live: `settle_elevator` → `settledLotPriceCents` → `reputationPriceMultiplier` once; advisory: `elevatorSettlementWithReputation` → `applyReputationTermsToSettlement` (no handler caller).
+- **Persisted before → after:** ticket price is the same state-derived settlement in both paths; no persisted `reputationAlreadyApplied` flag is written; ledger posts cash once from the live path. NAV: no change from the advisory helper.
+- **Current gap:** the symbol named in the prompt is invoked only by the advisory `elevatorSettlementWithReputation` calculator and tests. The live path uses `reputationPriceMultiplier` once inside `settledLotPriceCents`. There is no double application (docstring explicitly warns against it), but the named helper itself has no live posting caller and cannot be cited as the live settlement path.
+- **Fix:** either remove the advisory claim from the recovery audit matrix and keep the helper documented as advisory, or route the live elevator ticket through one shared helper that accepts a single pre-computed multiplier. Do not apply both multipliers to one ticket.
+- **Positive regression (P5):** `settle_elevator` applies the standing adjustment exactly once and `elevatorSettlementWithReputation` throws if a caller supplies `reputationPriceMultiplier` or `reputationAlreadyApplied`.
+- **Negative regression (N5):** a caller-supplied reputation multiplier is rejected/ignored; settlement price equals `settledLotPriceCents` output for the same lot and standing.
 
-- **Evidence class:** source-verified (arithmetic from source constants); committed-artifact for the contradicting claim in `lat.md/machinery-labor.md`.
-- **Where:** `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents` (prices `resaleValueAtCondition(machine, machine.condition)` = full basis × condition) versus `#repairValueGainCents` (prices `realisticResaleValueCents`, which applies hours/age and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25); combined by `#repairNetNavCents`.
-- **Caller chain:** `repair_machine` → `machineRepairQuote` → `dealerRepairQuoteCents`; result data publishes `valueGainCents` and `netNavCents`.
-- **Persisted before/after:** condition `c → c+g`; `resaleValueCents` recomputed. For full basis `V` and gain `g`, `netNav = V·g/100·(0.75 − c/100)` - positive for every `c < 75`.
-- **Ledger effect:** `repairs` debit = parts + labour; cash/inventory credits. The NAV gain can exceed the cash charge.
-- **Exact fix:** price the quote from the same basis the gain uses (`realisticResaleValueCents(machine, machine.condition, asOf)`), or make the gain use `resaleValueAtCondition`; add a readout assertion that `repairNetNavCents <= 0` unless the machine is out of service (capacity value is not NAV).
-- **Negative regression:** worn machine at condition 20, `repair_machine {conditionGain:20}` must not raise NAV more than the cash charged; assert `netNavCents <= 0` in tool data and compare `computeNav` before/after.
-- **Positive regression:** an out-of-service machine is returned to service, and its sale quote stays below a never-worn comparator (hours/haircut residual).
+### F6 — Low — `manage_sprayer residue_test` is advisory-only and persists nothing
 
-### M-04 - Medium - A second shop job can be opened on a machine already down, overwriting its downtime
+- **File/symbol:** `src/farmbench/tools/registry/sprayer-hygiene.ts` `case 'residue_test'`; `src/farmbench/engine/sprayer-hygiene.ts#residueTestFromLot`; persisted authority `src/farmbench/tools/registry/food-safety-residue-lab.ts#run_residue_test`.
+- **Caller chain:** `manage_sprayer` → `residueTestFromLot` → returns data with no state write; parallel persisted path `run_residue_test` → `withPersistedResidueResults`/`withResidueRetestResult` → `postLedgerEntry`.
+- **Persisted before → after:** sprayer advisory: `inventory[].residueTestResult` remains undefined, `residueTestRetests` unchanged, ledger unchanged; persisted test: `residueTestResult` written, fee debited, optional fine once per product/lot/year.
+- **Current gap:** the sprayer tool's `residue_test` action returns `{ detected, probability, key, advisoryOnly: true }` and returns the unchanged state. It is honest in the payload, but a caller can mistake it for a persisted lab result; the only persisted test is `run_residue_test` (2,500c) in `food-safety-residue-lab.ts`.
+- **Fix:** document the sprayer action as an advisory pre-screen only, or make it delegate to the residue-lab handler with the correct fee and persisted result; do not present it as a recovery action.
+- **Positive regression (P6):** `run_residue_test` persists `residueTestResult`, debits the fee once, and `get_food_safety_status` shows the result; `cancel_residue_test` returns `ALREADY_TESTED` without erasing it.
+- **Negative regression (N6):** `manage_sprayer` `residue_test` on a lot leaves `residueTestResult` absent and posts no ledger entry; no subsequent gate treats it as a passed test.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/shop.ts#openRepairJob` (no `outOfService`/`readyTick` guard, no per-machine job guard), `#completeRepairJob` (clears `outOfService` and `readyTick` unconditionally).
-- **Caller chain:** `manage_shop action:open` twice on the same machine → second job overwrites `readyTick` (possibly shorter with express/yard) → `manage_shop action:complete` for either job returns the machine to service while the other paid job is still open.
-- **Persisted before/after:** one open job → two open jobs; `readyTick` overwritten; `outOfService false` after the first completion with an incomplete second job.
-- **Ledger effect:** two repair charges for one downtime; the second condition gain is applied later for no additional cash.
-- **Exact fix:** refuse `openRepairJob` when `machine.outOfService === true && (machine.readyTick ?? 0) > clock.ticks` with `REPAIR_ALREADY_PENDING` (mirroring `repair_machine`), and keep `outOfService` true in `completeRepairJob` while another incomplete job for the same machine exists.
-- **Negative regression:** open job 1, then `manage_shop action:open` for the same machine returns `REPAIR_ALREADY_PENDING` and posts no second charge.
-- **Positive regression:** one job opens, completes at its ready day, clears downtime and applies exactly one gain.
+## Gate-level gap summary
 
-### M-05 - Medium - The generic treatment action is free: cure and withdrawal stamp cost nothing
+| Gate | Source verdict | Linked findings |
+|---|---|---|
+| 1 Triggerable and reachable | Functional | none |
+| 2 Immediate and stateful | Functional | none |
+| 3 Progressive and bounded | Partially functional | F2, F4 |
+| 4 Propagating | Functional (state coupling); partial for field-residue refusal | F1, F3 |
+| 5 Persistent | Functional | none |
+| 6 Observable and actionable | Partially functional | F1, F6 |
+| 7 Recoverable at real cost | Partially functional | F1, F2, F4 |
+| 8 Valued and refused correctly | Partially functional | F1, F2 |
+| 9 Settled and durable | Functional | none |
+| 10 Repeatable and economical | Partially functional (source only) | F1, F2 |
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` (no ledger posting, no inventory consumption, no labour charge).
-- **Caller chain:** `manage_livestock action:treat` → `manageLivestockHusbandry` → `treatLivestock`.
-- **Persisted before/after:** `treatments[]` grows and mastitis may clear; cash and inventory unchanged.
-- **Ledger effect:** none.
-- **Exact fix:** consume a treatment product lot (or post a priced medicine debit) once per recorded treatment id before appending the record; refuse with `INSUFFICIENT_FUNDS`/`INSUFFICIENT_INVENTORY` when unpaid.
-- **Negative regression:** no cash and no medicine lot → `treat` is refused and no treatment record is written.
-- **Positive regression:** a funded course posts one balanced entry and records one withdrawal.
+## Additional source-derived regression pairs requested by the prompt
 
-### L-01 - Low - `clear_honey_residue`'s declared `verified` argument is silently ignored and not echoed
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue` (passes `input['verified'] === true` to `_verified`; never returns `ignoredArgs`); `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` records `clear_honey_residue: [{keys:['verified'], disposition:'echoed'}]`.
-- **Caller chain:** `validateToolArgs` → `unsupportedToolArgs` accepts `verified` because it is audited as echoed; the handler then discards it without an echo, and the description promises "passing a verified re-sample (verified:true)".
-- **Persisted before/after:** none from `verified`; only the engine's persisted-evidence branches clear the flag.
-- **Ledger effect:** none.
-- **Exact fix:** echo `verified` in `ignoredArgs` on every call that supplies it (or remove it from the schema) and correct the description to say clearance requires persisted disposal or re-sample evidence.
-- **Negative regression:** `clear_honey_residue {colonyId, verified:true}` with no persisted evidence is refused and the result carries `ignoredArgs: ['verified']`.
-- **Positive regression:** a persisted passing re-sample clears the flag once, and `verified` is still reported as ignored.
-
-### L-02 - Low - Treatment records are unbounded and treatment ids can collide (prior F-11-03)
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/livestock-health.ts#recordTreatment`; writers `registry-livestock-husbandry.ts#treatLivestock` and `registry-livestock-parasites.ts` (no suffix), versus `animal-care.ts` mastitis (phase suffix). No invariant bounds `herd.treatments`.
-- **Caller chain:** any treatment tool appends; `checkLivestockSaleAllowed` and `treatmentPrecision` read by id.
-- **Persisted before/after:** two courses on one herd in one tick can share `TRT-<herd>-<tick>`; `treatmentPrecision` (unique by `treatmentId`, capped 16) drops the earlier record's failure evidence.
-- **Ledger effect:** none (treatment is free, M-05); the effect is lost precision evidence and unbounded hashed state.
-- **Exact fix:** allocate the id from a persisted high-water sequence (e.g. `TRT-<herd>-<tick>-<seq>`) and add a bounded-retention rule plus an invariant for `treatments` (outstanding withdrawal records always kept).
-- **Negative regression:** two courses in one tick produce distinct ids and both precision rows survive.
-- **Positive regression:** one course keeps a stable, readable id and the withdrawal is unchanged.
-
-### L-03 - Low - Drying deletes the wet-holding history with the clock (prior F-11-02)
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/drying.ts#clearWetClockIfDry`.
-- **Caller chain:** `dryGrainLot` and `dry_batch` → `clearWetClockIfDry` once moisture reaches the profile safe limit.
-- **Persisted before/after:** `wetHoldingHours`/`wetHoldingLimitHours` present → removed; no retained stamp.
-- **Ledger effect:** none.
-- **Exact fix:** retain a bounded `wetHoldingHistory` entry (hours, year/day, target) while clearing the active clock.
-- **Negative regression:** wet-hold then dry → active clock gone, history stamp present, grade unchanged by the stamp.
-- **Positive regression:** a never-wet lot gains no stamp.
-
-### L-04 - Low - `collect_waste` re-charges the container-return duty and rewrites collection day on every same-day call
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/operations.ts` `collect_waste` invoke; `src/farmbench/engine/waste-system.ts#chargeWasteDuty`.
-- **Caller chain:** `collect_waste {collected:true}` → sets `lastCollectionDay/YearIndex` → `chargeWasteDuty('container_return')`, with no once key.
-- **Persisted before/after:** first call `lastCollectionDay = today`, cash −duty; second call same day posts the duty again.
-- **Ledger effect:** repeated `utilities` debit / `cash` credit.
-- **Exact fix:** post under `waste-collection:<yearIndex>:<day>` and return `ALREADY_SETTLED` on a repeat; only advance the stamp when the duty posts.
-- **Negative regression:** two calls in one day post one duty.
-- **Positive regression:** the next due collection posts once.
-
-### L-05 - Low - Cleaning an already-clean sprayer still charges the full 4,000-cent cleanout
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`.
-- **Caller chain:** `manage_sprayer action:clean` twice.
-- **Persisted before/after:** no residue and empty contamination map both times; cash −4,000 twice.
-- **Ledger effect:** repeated `crop_protection`/`cash` posting.
-- **Exact fix:** return `ALREADY_CLEAN` with no charge when the machine has no residue and no contamination entries.
-- **Negative regression:** second clean posts nothing.
-- **Positive regression:** a dirty machine cleans once for 4,000c and its field debit is recomputed.
-
-### L-06 - Low - Dead-stock disposal charges even when no carcass is pending
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/predation.ts#chooseDisposalMethod`.
-- **Caller chain:** `manage_predation action:dispose` → pay fee → `recordDisposalCareTask`, regardless of `uncollectedCarcassCount`.
-- **Persisted before/after:** a `dispose` care task is recorded with no death to pair; `pairedDisposalClear` requires the disposal to be later than a death, so the paid task is wasted.
-- **Ledger effect:** `veterinary`/`cash` debit for nothing.
-- **Exact fix:** return `NO_DEAD_STOCK` before paying when `uncollectedCarcassCount(herd) === 0`.
-- **Negative regression:** dispose with zero carcasses posts no cash and no care task.
-- **Positive regression:** one carcass → one fee → one paired disposal.
+- **N6 (double recovery / caller grade):** `sell_spot` with a forged `grade: 'US No. 1'` on a `sample` lot is normalised/ignored through `CALLER_ATTESTATION_ARG_KEYS`; `settledLotPriceCents` prices the persisted grade; `isCustomWorkSettled` and `preventedPlantingPaidKey` refuse a second settlement; `stateHash` is unchanged on refusal and the ledger is unchanged.
+- **N7 (carry residual across rollover):** `advancePhase` at day 365→1 leaves `treatments`, `residueTestResult`, lot `grade`, `fieldHistory`, `machinery` condition/engine hours and block `yieldHistory` untouched; `computeNav` and `environmentalQualityBreakdown` read the same values; no once-key is re-consumed.
+- **N8 (replay custom work / prevented planting):** replaying `recordCustomWorkSale` with the same evidence id is a no-op; a re-filed prevented-planting item hits `preventedPlantingPaidKey`; `applyReputationTermsToSettlement` cannot be applied twice to one ticket (throws).
+- **P7 (positive recovery cycle):** treat a herd, observe countdown, wait for withdrawal to clear, sell at the same gate as an untreated healthy herd; the paid drench/deworm path charges once and heals only a bounded health delta (`round(efficacy×2)`).

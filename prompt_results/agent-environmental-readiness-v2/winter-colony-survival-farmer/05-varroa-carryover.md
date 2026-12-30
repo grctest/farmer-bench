@@ -1,44 +1,75 @@
-# Stage 5 - Varroa carryover
+# Stage 5 — Varroa carryover
 
-Mite growth into winter and its weight in the loss draw.
+## Scope
 
-Evidence: **source-verified** unless labelled. No runtime probe was run.
+Mite pressure entering winter; does it compound overwinter losses, and can the agent act on it through the public tool surface?
+
+## Design intent
+
+- `lat.md/livestock.md#Apiary` — Varroa loads drive health debit above a shared threshold, treatment suppresses growth inside a 42-day window, and mite load feeds the winter-loss curve.
+- `lat.md/livestock.md#Apiary#Shared apiary gates` — treatment windows, withdrawal and the treatment guard are published rather than hidden.
+
+## Source trace (source-verified)
+
+- `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD` = `0.5`.
+- `src/farmbench/engine/bees.ts`:
+  - `MITE_HEALTH_DEBIT_PER_TICK = 0.5`, `MITE_SEASONAL_GAIN = 26`;
+  - `updateColony` grows `miteLevel` by `daily_mite_growth * varroaGrowthFactor * 26 / 4`; above the 0.5 gate it loses 0.5 health/tick, at or below it recovers +1 health/tick;
+  - `varroaGrowthFactor` combines `varroaTreatmentGrowthFactor` (0 inside the 42-day window, 1 after) with `varroaSeasonFactor`.
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesTreat`:
+  - requires a `mite-treatment` lot (800c unit);
+  - rejects when a treatment or honey withdrawal is active;
+  - **rejects with `LABEL_VIOLATION` when `colony.honeyKg > 0` unless `force: true`**;
+  - applies immediate knockdown `1 - 0.83`, later cumulative `1 - 0.92` at 42 days, and sets `honeyWithdrawalUntilTick = now + (42 + 14) * 4`.
+- `src/farmbench/engine/calibrated-livestock.ts#winterLossFraction` adds `0.25 * miteShare` to the winter loss; `MITE_HEALTH_DEBIT_THRESHOLD` is read by both the tick and the `get_apiary_quality` advisory.
+- `src/farmbench/engine/bees.ts#deriveWinterRisk` flags mites above `WINTER_RISK_MITE_THRESHOLD = 0.25`.
+
+## Runtime probe (fixed seed `1`)
+
+One colony, winter feed supplied, treatment timing varied:
+
+| Treatment day | d210 | d260 | d300 | d365 |
+|---|---|---|---|---|
+| none | h=100 mite=0.46 | h=0 mite=0.76 | h=0 mite=0.92 | h=0 mite=1.00 |
+| day 210 | h=100 mite=0.08 | h=100 mite=0.05 | h=100 mite=0.07 | h=100 mite=0.08 |
+| day 300 | h=100 mite=0.46 | h=0 mite=0.76 | h=1 mite=0.16 | h=100 mite=0.08 |
+
+Untreated colonies collapse to health 0 by day 260 and reach mite 1.0; a timely treatment (day 210) holds health at 100 through winter; even a late day-300 treatment recovers health to 100 by day 365. Mite pressure therefore compounds into winter loss exactly as intended.
 
 ## What works
 
-- Mite growth per tick is
-  `daily_mite_growth * varroaGrowthFactor(day, tMaxC, treatmentElapsed) * MITE_SEASONAL_GAIN / 4`
-  (bees.ts:1305-1320). `varroaSeasonFactor` is a brood-peak Gaussian
-  (peak day 190, spread 70) with a 0.08 winter floor and a thermal factor
-  (apiary-quality.ts:93-105).
-- A running treatment suppresses growth to zero for the 42-day
-  `VARROA_TREATMENT_WINDOW_DAYS` (apiary-quality.ts:56-58, 107-144), then
-  growth returns to the seasonal rate. Treatment applies an immediate knockdown
-  at 2 days and a cumulative efficacy at the end of the window
-  (bees.ts:1414-1448; registry-livestock-bees-actions.ts:651-677).
-- `MITE_HEALTH_DEBIT_THRESHOLD` = 0.5 gates health damage; below it the colony
-  recovers +1 health/tick (bees-mite-constants.ts, bees.ts:432-437).
-- Mite load is an explicit winter-loss input (`0.25 * miteShare`,
-  calibrated-livestock.ts:597), so untreated mites compound overwinter loss.
-- Treatment creates a honey withdrawal enforced at harvest and sale
-  (registry-livestock-bees-actions.ts:679-688; registry-apiary-harvest.ts:36-58).
+- Seasonal mite growth, damage gating and health recovery are live.
+- Treatment efficacy, the 42-day window and the 56-day withdrawal are real state mutations.
+- Mite load is used in `winterLossFraction`, so an untreated colony carries a higher winter loss probability.
+- `get_bee_treatment_guard` reports the live supers/condemnation/withdrawal state.
 
-## Gaps for an agent
+## What is broken or missing
 
-- **`predictedThresholdDay` is always null**, and `treatmentWindowOpen` uses
-  three different thresholds across surfaces (0.25 observation, 0.3 quality
-  tool, 0.5 damage gate) - **L2 (prior), Low**.
-- **`calibratedVarroaEfficacy` has no callers** and the treat output labels the
-  catalog immediate efficacy as `calibratedEfficacyPct` - **N12, Low**.
-- `MITE_SEASONAL_GAIN` = 26, `VARROA_BROOD_PEAK_DAY` = 190,
-  `VARROA_BROOD_SPREAD_DAYS` = 70 and `VARROA_WINTER_GROWTH_FLOOR` = 0.08 are
-  code constants with no catalog provenance; the apiary catalog's own
-  provenance is `estimate` / `confidence: low` (apiary.json:32). The mite
-  growth rate is therefore effectively hand-tuned. Mentioned here; not
-  separately filed.
+1. **Residual honey blocks a non-forced treatment (High).**
+   `harvestApiaryHoney` floors the sold quantity to whole pounds:
+   `quantityLb = Math.floor(harvestableKg * 2.2046...)`. In the probe, a harvest at day 200 evening cleared the hive from 4.74 kg to 0.21 kg; after the night tick it was 0.22 kg. The next `manage_bees action=treat` returned:
 
-## Verdict
+   ```text
+   LABEL_VIOLATION
+   reason: "remove or harvest honey supers before treatment"
+   ```
 
-**Functional.** Mite pressure is season-shaped, treatment-gated, health-
-damaging and explicitly carried into winter loss. The weak points are the
-placeholder threshold projection and the uncalibrated growth constants.
+   There is no tool action to remove the remaining supers/empty them, so a player who wants a legal pre-winter treatment must either (a) harvest again and still leave a remainder, or (b) use `force: true`. `force: true` zeroes colony honey, sets `chemicalResidueViolation = true`, and that flag blocks **all** `honey_extracted` sales farm-wide through `apiarySaleBlocked`/`honeyResidueViolationActive` until `clear_honey_residue` passes a re-sample. For a honey-focused farm this is a real dead end in the normal workflow.
+   *Fix (two options):* in `registry-apiary-harvest.ts#harvestApiaryHoney`, either harvest the exact remainder (`quantityLb` need not be floored to an integer) or set `colony.honeyKg` to 0 when `unharvestedKg` is below a small published tolerance; alternatively, add a `manage_bees action=remove_supers` that clears supers without forcing a condemned treatment.
+
+2. **Forced treatment poisons every honey lot (Medium, by design but under-signposted).**
+   Because `honeyResidueViolationActive` is farm-wide, a forced treatment on one hive blocks sale of clean lots harvested earlier from other hives (the same-day probe showed a previously harvested 25 lb lot becoming unsellable after a later forced treatment). That is defensible food-safety policy, but the treatment guard does not state that the block is farm-wide, and `get_bee_treatment_guard` only reports the colony's local supers state.
+   *Fix:* have `get_bee_treatment_guard` report `farmWideResidueBlock: true` and an `enablingTool: 'clear_honey_residue'` when a residue flag exists, so the agent can sequence sales before treatment.
+
+3. **`deriveWinterRisk` ignores the queenless winter penalty (Low).**
+   Already noted in Stage 1: mite load raises the band, but a queenless colony's +0.15 winter loss is invisible to the risk band.
+
+## Stage verdict
+
+**Live and compounding.** Varroa pressure genuinely raises winter loss and kills colony health if untreated, and treatment timing restores it. The practical treatment flow is blocked by the residual-honey/harvest rounding combination.
+
+## Evidence
+
+- `source-verified`: `bees.ts#updateColony`, `#deriveWinterRisk`, `MITE_HEALTH_DEBIT_THRESHOLD`; `apiary-quality.ts#varroaSeasonFactor`, `#varroaTreatmentGrowthFactor`; `registry-livestock-bees-actions.ts#manageBeesTreat`; `food-safety.ts#apiarySaleBlocked`, `#honeyResidueViolationActive`.
+- `runtime-probed`: seed `1`; treatment timing table and harvest residual probe.
+- `unit-test`: `tests/unit/engine/apiary-varroa-treatment.test.ts`, `tests/unit/engine/bees-w7-environmental.test.ts`.

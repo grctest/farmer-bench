@@ -1,77 +1,44 @@
-# Stage 8 — Settlement and evidence across a 365-day year
+# Settlement and evidence
 
-## Question
+## Scope
 
-Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer
-standing, or is the mechanic cosmetic?
+Does a fixed-seed year show the finished-good value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## Answer
+## What repeats on seed 1
 
-**It is real, not cosmetic — but thin, unevenly calibrated, and unproven over a full year by any
-committed artifact.**
+- **Cash:** the in-date `sell_product` settled 93,500 c to `cash` (11 kg × 8,500 c/kg) and the ledger balance matched `finance.cashCents`; the `sell_direct` path settled 20,658 c net after 99 c labour. This is a real ledger posting through `sellSpotLot` and `recordBuyerSale`, not a notice (`src/farmbench/tools/registry/markets.ts:275-305`, `src/farmbench/tools/registry/market-channels.ts:1350-1400`).
+- **Buyer standing:** the finished-good `sell_product` moved the elevator counterparty standing 50 → 52 via `recordBuyerSale`. `getBuyerStanding` is the same authority read by the observation and negotiation paths (`src/farmbench/engine/buyer-standing.ts`).
+- **NAV:** `navSnapshot` on the seed-1 run was 22,137,700 c before and after `build_processing_line`; the capital became a NAV-bearing structure rather than an expense. Processing left NAV unchanged because the raw inventory value transfers into the finished lot ([probes-current/probe-nav.seed1.out](probes-current/probe-nav.seed1.out)). No finished-good sale creates a receivable; the path is cash only.
+- **Inventory:** the raw lot is decremented by `consumeInventoryQuantity`; the finished lot is minted with `processedFromLotId` provenance and removed on sale (`src/farmbench/engine/value-added-processing.ts:1160-1210`; probe `PROBE process-batch`, `PROBE sell-product-in-date`).
+- **Nightly shelf-life:** `advanceProcessingNight` is wired into the Night pass (`src/farmbench/engine/labor-system.ts:565`) and the probe showed the 60% write-down and spoil transition.
 
-### What is proven live
+## Full 365-day season status
 
-- **Cash:** `sell_product` posts a balanced `cash`/`crop_sales` entry through
-  `markets.ts#sellFinishedGoodLot` → `markets.ts#sellSpotLot` → `ledger.ts#postLedgerEntry`. The
-  probe's cash delta equals `outputKg × registerPrice` exactly (112,200c).
-- **NAV:** the finished lot is inventory carried at `consumed source value + weaned premium +
-  labour/energy/packaging` (`value-added-processing.ts:1047-1048`), which NAV sums; the sale
-  converts it to cash at the register price, so profit `= register revenue − book cost`.
-- **Buyer standing:** `recordBuyerSale(state,'elevator', revenue)` (`markets.ts:268-272`) moves the
-  persisted elevator standing through `reputation.ts#recordSaleReputation`; the probe measured
-  50 → 52.
-- **Receivables:** none for this outlet (cash settlement); the deferred/specialty paths are separate.
-- **Spoilage settlement:** the Night haircut and disposal post real, balanced entries
-  (`losses`/`inventory`, then `losses`/`inventory`/`cash`), probed above.
-- **The clock works across the year boundary:** expiry uses absolute ordinals
-  `yearIndex * 365 + day` in `finishedGoodSaleGate` (`:636-638`), `advanceProcessingNight`
-  (`:1202-1205`), `valueAddedAlerts` (`:2225-2237`) and `cropYearDeadline` (`:331-340`), so a batch
-  produced late in year 0 still expires correctly in year 1.
-- **The Night pass runs every Night:** `labor-system.ts#runNightDomainPasses` (`:520`) calls
-  `advanceProcessingNight` (`:533`) on owner-only farms too.
+A full 1,460-tick fixed-seed dispatcher season was **not completed** in this pass because of engine tick cost. Measured on the current tree:
 
-### What a 365-day season would actually earn
+- 20 ticks (`endPhase` on `createRun({ seed: '1' })`) took 29,452 ms → 1,472.6 ms/tick.
+- 1,460 ticks ≈ 35.8 minutes.
 
-From the probe's per-input-kg margins (before raw input) times capacity:
+This matches the prior prompt-40 measurement (~30–37 min). The audit instead exercised fixed-seed staged states at day 1, day 2 → day 63 (expiry) plus a 20-tick timing run, and verified the engine functions the Night pass calls directly. The macro question — whether a 365-day season produces a profit from finished goods — therefore has a **provisional, not full-season** answer:
 
-| line | margin/day before raw | capital | payback before raw |
-|---|---|---|---|
-| cheese | 7,800c | 9.0M | ~1,154 days |
-| butter | **−10,350c** | 4.5M | never |
-| canning | 100,800c | 3.2M | ~32 days |
-| freezing | 247,500c | 5.6M | ~23 days |
-| curing | 96,300c | 6.8M | ~71 days |
-| bouquet | 448,640c | 1.8M | ~4 days |
-| wreath | 197,400c | 1.5M | ~8 days |
-| dried_flowers | 201,600c | 1.2M | ~6 days |
+- The **cheese line** is economically positive at the published numbers: 11 kg from 100 kg milk, value 91,189 c, sale 93,500 c → 2,311 c gross margin per 100 kg input before capital recovery. At the 120 kg/day capacity that is ~2,773 c/day; it would take ~3,245 production days to recover the 9,000,000 c capital, so the line is profitable per batch but not repaid in one season (the structure remains on NAV).
+- The **butter line** is structurally negative before raw input (`−57.5 c` per input kg, `PROBE line-economics`), so no amount of volume can make it profitable.
+- **Seed-1 reachability:** the opening farm has no dairy herd or parlor and starts with 10,000,000 c; the cheese line consumes 9,000,000 c. The agent must first buy a dairy herd/parlor (or use a produce/meat line) before a milk-based loop can run. That is a prerequisite, not a broken settlement.
 
-(Cheese payback is ~5,000 days once milk is charged at the probe's 50c/kg, not ~1,154.) Within one
-365-day horizon, flower lines can repay capital many times; butter never can; cheese barely moves.
-That is a calibration statement, not a claim that the farm overall is unprofitable.
+## What is missing for a season-level verdict
 
-### What is not proven
+- **Full-year dispatcher run** (blocked by tick cost above), which would measure actual seasonal cash, `receivables`, NAV and standing trajectory with a planted crop or purchased herd supplying the raw lot.
+- **Standalone season-scale bookkeeping check**: the probe staged one batch per day; a full-year run should confirm the per-day capacity and shelf-life interactions across the year boundary and the terminal NAV mark.
+- **Calibration test for line margins**: no test asserts that each `PROCESSING_LINES` profile has positive margin after variable cost and expected raw-input price; butter would fail such a test today.
 
-- There is **no committed 365-day artifact that exercises value-added processing**. The scripted
-  reference year (`docs/reference/scripted-year-baseline.json`) and its 120 lens counterfactuals
-  contain no value-added/finished-good/cheese/butter lens id (search of the lens registry), and the
-  golden canary is 24 ticks. The only full-year evidence would be a season attempt, which this audit
-  did not run.
-- No full engine tick was executed for this audit (the operator forbade the test suite; the probe is
-  a targeted dispatcher probe). Runtime claims are limited to the probe.
+## Evidence
 
-## Findings affecting the year
+- Source: `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` (line 1299), `#disposeExpiredFinishedGood` (line 1413), `#processValueAddedBatch` (line 945); `src/farmbench/engine/labor-system.ts:565`; `src/farmbench/engine/facade.ts#navSnapshot` (line 409).
+- Probe (`--seed 1`): the full transcript in [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out); `endPhase` timing in `/tmp/measure-ticks.ts` (20 ticks, 29,452 ms, 1,472.6 ms/tick).
+- `lat.md/crop-operations.md#Value-added processing` (the implemented doc; `lat.md/marketing-channels.md` has no finished-good section) and `lat.md/finance-night.md` line 61 for the nightly gate.
 
-1. The butter line is value-destroying every day it runs ([02-lines.md](02-lines.md)).
-2. The sale opportunity is pruned from observation, and the visible hint points at `sell_spot`
-   ([01-orientation.md](01-orientation.md)).
-3. Line capital cannot be recovered ([04-sale-tool.md](04-sale-tool.md)).
-4. Quarantined inputs can be laundered into cash ([05-spoilage.md](05-spoilage.md)).
-5. Disposal lags refusal by up to one Night ([05-spoilage.md](05-spoilage.md)).
+## Status
 
-## Recommended evidence to close the gap
+- Evidence class: `source-verified` and `runtime-probed` (staged year boundary)
+- Outcome: **value is real, full 365-day season not verified** due to the disclosed tick-cost blocker; the per-batch settlement is confirmed and the cheese line is marginally profitable while butter is not.
 
-- A lifecycle-driver/lens that builds one line, processes on day 1 and day 200, sells one lot in date,
-  lets one expire, disposes it, and asserts the cash/NAV deltas on seed 1. That would also give the
-  120-lens reference a value-added row, which it currently lacks.
-- A calibration band per line in `validity/calibration.ts` fed by `PROCESSING_LINES`.

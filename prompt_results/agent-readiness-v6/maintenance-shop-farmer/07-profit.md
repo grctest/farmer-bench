@@ -1,56 +1,77 @@
-# Stage 7 — Profit
+# Stage 7 — Profit reconciliation
 
-Persona question: do parts, service, repair, fuel, labour, downtime, avoided breakdown loss, resale basis, cash and NAV reconcile across preventive / reactive / no-maintenance controls under `standard` and `realism_v1`?
+Persona question: if the agent runs this shop discipline for 365 days, what costs
+and benefits actually land in cash and NAV, and is the strategy economically
+viable compared with reactive and no-maintenance controls?
 
-## Gate result
+**Stage verdict: Not verifiable (runtime), and source-derived economics are
+unfavourable to the shop path.** No fixed-seed 365-day probe was authorized. The
+source allows a partial reconciliation of every term, and it shows the shop job
+path is strictly dominated by `repair_machine`. The routine-service path is
+self-consistent (charge ≥ NAV gain) and defensible.
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | All relevant reads are public: `get_machinery_status`, `manage_shop action=status|due`, `get_observation`, `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`, `get_finance`. [S] |
-| Reachable | Pass | Shop/register tools available in M/A/E; `schedule_maintenance` in E; Night runs without agent rounds. [S] |
-| Executed | Pass | Ledger postings for parts, shop jobs, scheduled service, direct repair, fuel (`postWorkOrderCosts`), payroll and Night obligations all run. [S] |
-| Effective | Partial | State/cash/NAV variables do move, but direct repair can mint NAV (MSH-16) and pivot-fire structure damage understates loss (MSH-18), so the profit reconciliation is not trustworthy for those paths. [S] |
-| Observable/recoverable | Pass | `get_nav_breakdown` reconciles parts to whole (`reconcileNavBreakdown`), statements derive from the same journal (`lat.md/finance.md#Lifecycles and reports`). [S] |
-| Settled/durable | Pass | Double-entry ledger, once-keys, invariants after each tool, year-boundary settlement (`finance-night.md`). [S] |
-| Repeatable/economical | **Not verifiable** | No fixed-seed 365-day public-dispatcher probe was run (operator forbade tests and no provider authorization). Source alone cannot prove a dispatcher path succeeds or that the persona is profitable. [S] + limitation |
+## Cost / benefit terms traced to source
 
-## Cost and value ledger (source-derived, no runtime numbers)
+| Term | Source authority | Sign | Evidence |
+|---|---|---|---|
+| Parts purchase | `engine/shop.ts#orderParts` → `SHOP_PARTS` (800–5,500c/unit) posted `repairs`/`cash` | − cash | source-verified |
+| Shop job charge | `openRepairJob` → `repairQuoteCents(fullConditionValueCents, gain)` posted `repairs`/`cash` | − cash (too large) | source-verified |
+| Routine service | `schedule_maintenance` / Night `runScheduledMaintenance` → `machineMaintenanceCostCents` | − cash, +NAV equal to cost | source-verified |
+| Direct repair | `repair_machine` → `machineRepairQuote` (`dealerRepairQuoteCents` / half + parts for yard) | − cash, +NAV | source-verified |
+| Repair NAV gain | `repairValueGainCents` (`realisticResaleValueCents` delta) | +NAV | source-verified |
+| Fuel | `machineFuelBurnL` × `deliveredFuelPriceCentsPerL`; `fuelDeliveryCostCents` (15c/L + tier discount) | − cash | source-verified |
+| Breakdown cost | `machineRepairQuote` downtime + repair + spill/fire liability (`settleMachineFireLoss`, `settlePivotFireExposure`) | − cash/NAV | source-verified |
+| Avoided breakdown | no direct term — only the indirect absence of the breakdown branch in `createMachinerySystem` | avoided | source-verified |
+| Labour | yard repair clock charges `REPAIR_YARD_LABOUR_HOURS=4` via `updateWorkerDay`; owner hours tracked in `wellbeing.workedHoursToday` | − cash (wages) | source-verified |
+| Downtime | `repairDowntimeDays` + `readyTickAfterDays`; capacity excludes out-of-service machines; order pauses | opportunity cost | source-verified |
+| Replacement cover | `quoteRepairReplacementCover` = `8,500c/day × days + 900c/acre`, recorded-only, no inventory mint | − cash if booked | source-verified |
+| Resale basis | `machineSaleQuoteCents` / NAV `resaleValueCents` | terminal NAV | source-verified |
 
-| Item | Authority | Cash | NAV | Evidence |
-| --- | --- | --- | --- | --- |
-| Parts order | `orderParts` → `pay()` | debit `repairs`, credit `cash` (`costCents = catalog cost × floor(qty)`) | none (expensed at order) | [S] `shop.ts#orderParts:178-234`, `#pay:157-176` |
-| Shop repair job (open) | `openRepairJob` | debit `repairs`, credit `cash` (`full*gain`) | unchanged until completion | [S] `shop.ts:344-389` |
-| Shop job (complete) | `completeRepairJob` | none | + realistic resale delta from `repairMachine` → `withRecomputedResale` | [S] `shop.ts:425-466` |
-| Scheduled Night service | `machineMaintenanceCostCents` | debit `repairs`, credit `cash`, floored at NAV gain | + service resale delta, no mint | [S] `machinery.ts:253-261`; `machinery-system.ts:2713-2780` |
-| Direct dealer/yard repair | `machineRepairQuote` | `repairs` debit `parts+labour`, `cash` credit `labour`, `inventory` credit `parts` | + haircut resale delta; **can exceed cash charge** (MSH-16) | [S] `registry/machinery-repair.ts:415-495` |
-| Fuel | `machineFuelBurnL`, `fuelDeliveryCostCents`, `postWorkOrderCosts` | debited at work-order settlement | no direct NAV bucket | [S] `machinery.ts:1552-1583`; `fuel-pricing.ts#fuelDeliveryCostCents`; `scheduler/index.ts#postWorkOrderCosts` |
-| Labour (yard repair) | `updateWorkerDay` / owner hours | accrues `payAccruedCents` or `workedHoursToday` | wage payable via Night payroll | [S] `registry/machinery-repair.ts:352-414` |
-| Downtime / avoided breakdown | `repairDowntimeDays`, `readyTickAfterDays`, `rollBreakdown` | none directly | condition preserved / restored; breakdown hazard reduced by maintenance | [S] `machinery.ts:1011-1039,1195-1203,446-463` |
-| Resale / sale | `machineSaleQuoteCents`, `auctionSettlement` | cash from sale | NAV reads recorded resale once | [S] `machinery.ts:1905-1910`; `scoring.ts:781` |
+## Controls (source-derived, not runtime-measured)
 
-## Control comparison status
+| Control | Expected effect on the same seeded state |
+|---|---|
+| Preventive | Service at the 100 h/500 km gate: pay `machineMaintenanceCostCents` (= NAV restored), reset both clocks, remove the 0.02 overdue uplift, replace the breakdown branch with a scheduled charge. |
+| Reactive | Ignore the due clock; pay the full breakdown repair plus downtime, order pause and any spill/fire liability. Because the breakdown `repairQuote` uses the same `dealerRepairQuoteCents`, the expected saving is downtime + spill/fire + avoided 4-day queue, not the quote itself. |
+| No maintenance | Let condition fall toward `GROUNDED_CONDITION=40`; `breakdownHazard` rises linearly with `(100-condition)` and the machine stops binding capacity once grounded. |
 
-- **Preventive vs reactive vs no-maintenance controls:** the engine supplies the mechanics (wear/hazard/uplifts, scheduled service, shop jobs, direct repair, once-keyed settlement) but **no persona-specific, fixed-seed paired counterfactual was executed or recomputed in this audit**. [S for mechanics; not verified for outcomes]
-- **`standard` vs `realism_v1`:** source differences relevant to this persona are disclosed: `applyMachineOdometer` runs in every ruleset via `accumulateMachineOdometerKm` at 10 km/work-hour (`machinery-system.ts:2361-2386`, `machinery.ts:2177-2204`), while the realism-only odometer writer `recordMachineDistanceKm` is the additive observer seam; `get_upkeep` returns only the reserve proxy in `standard` so deferred-upkeep debt is cosmetic there; `disposalCompoundingNight` is a strict no-op when realism gating is off (`lat.md/finance-night.md:15`); `machineryNeglectUpliftWithLedger` is live in the breakdown pass for both rulesets (`machinery-system.ts:429-435`). No economic differential was measured. [S]
-- **Committed-artifact caution:** `docs/reference/scripted-year-baseline.json` / `lat.md/scoring.md#NAV and counterfactual evidence` record reference attempts as `profitable:false` on seeds 1–3 with seed 3 the fallback for lens deltas; these are dated, generic persona-lane artifacts, **not** evidence of maintenance-shop persona profitability. [A]/[H]
-- **Seed 1 caution:** `--seed 1` is the CLI default and only an example run context; neither it nor generic reference profitability establishes this persona's viability. [S]
+A fixed-seed comparison would need the dispatcher; the source only guarantees the
+direction (preventive ≤ reactive in cash) and the numbers above.
 
-## Verdict
+## Standard vs realism_v1
 
-**Technical support:** partially functional — the money/NAV machinery exists and posts once, but two source-verified defects (MSH-16 mint, MSH-18 stale structure write-down) break profit reconciliation on their paths.
+The prompt asks for the two rulesets separately. **There is no `standard` ruleset in
+this tree.** `engine/state/advanced-systems-state.ts#RulesetId` is the single literal
+`'realism_v1'`, with the comment "Single realism ruleset selector; no legacy
+standard mode remains". `difficulty: 'standard'` is a difficulty tier, not a ruleset.
+So the only ruleset-specific notes that can be recorded are:
 
-**Economic viability:** **Not verifiable.** Runtime behavior was not re-probed (no fixed-seed public-dispatcher probe, no tests, no live model). A source-only audit may establish the MSH-16 impossibility/mint, but it cannot claim that a 365-day maintenance-shop season reaches terminal state profitably. Any profitability claim would require an authorized fixed-seed probe comparing preventive, reactive and no-maintenance controls on both rulesets.
+- `realism_v1`: odometer accumulates every phase via `applyMachineOdometer`
+  (ruleset-agnostic by design), winter lay-up runs at Night, cold exposure and
+  `machineryNeglectUpliftWithLedger` are live.
+- `standard`: **not present**; no separate control can be run. This is a
+  documentation/audit-scope mismatch (MSH-39).
+
+## Gate check
+
+| Gate | Result | Note |
+|---|---|---|
+| Exposed | n/a | |
+| Reachable | n/a | |
+| Executed | **Partial** | every term has a live caller, but the shop quote is wrong (MSH-16) and the lead time is bypassable (MSH-01). |
+| Effective | **Partial** | service is NAV-neutral; shop repair destroys NAV. |
+| Observable | **Partial** | cost/NAV previews exist for direct repair and service; the shop `open`/`complete` results hide the quote (MSH-31). |
+| Settled | **Pass** | all costs post once through the ledger; NAV reads persisted resale. |
+| Repeatable | **Partial** | second cycle re-arms service; repeat parts orders are broken (MSH-01). |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-| --- | --- | --- |
-| All money/NAV authorities and balanced postings exist | [S] | `lat.md/finance.md`, `finance-night.md`, `scoring.md`; `engine/ledger.ts`, `engine/scoring.ts` |
-| Persona-relevant ruleset differences disclosed | [S] | `machinery-system.ts`, `machinery.ts#recordMachineDistanceKm`, `lat.md/machinery-labor.md#Acquisition and auctions`, `finance-night.md:15` |
-| Direct-repair mint and structure mispricing break reconciliation | [S] | MSH-16, MSH-18 in [06-value-effects.md](06-value-effects.md) |
-| Reference artifacts not persona-specific | [A]/[H] | `lat.md/scoring.md#NAV and counterfactual evidence`, `docs/reference/scripted-year-baseline.json` |
-| Seed-1 365-day persona outcome | Not re-probed | Static evidence only |
-
-## Stage verdict
-
-**Not verifiable for economics; partially functional technically.**
+| Check | Evidence class | Result |
+|---|---|---|
+| Every profit term traced to a live source authority | source-verified | pass |
+| Shop repair quote == NAV restored | source-verified | **fail (MSH-16)** |
+| Lead time influences cash planning | source-verified | **fail after first order (MSH-01)** |
+| Preventive service charge ≥ NAV gain (no mint) | source-verified | pass |
+| Breakdown/uplift wired | source-verified | pass |
+| Both `standard` and `realism_v1` runnable | source-verified | **fail — `standard` does not exist** |
+| 365-day fixed-seed profit | runtime-probed | **not re-probed** |

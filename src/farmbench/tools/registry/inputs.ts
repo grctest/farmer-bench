@@ -437,6 +437,20 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           (typeof requestedQuantity === 'number' &&
             typeof fulfilledQuantity === 'number' &&
             fulfilledQuantity < requestedQuantity);
+        // PARTIAL_FILL tells the agent to top up; name the missing pounds and
+        // the tool that reorders (F09).
+        const partialFillFields =
+          result.code === 'PARTIAL_FILL' &&
+          typeof requestedQuantity === 'number' &&
+          typeof fulfilledQuantity === 'number'
+            ? {
+                shortfallQuantity: Math.max(
+                  0,
+                  requestedQuantity - fulfilledQuantity,
+                ),
+                enablingTool: 'order_input',
+              }
+            : {};
         if (
           (result.code === 'OK' || result.code === 'PARTIAL_FILL') &&
           shortFill
@@ -450,6 +464,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           const etaTick = orderData['etaTick'];
           return {
             ...result,
+            data: { ...orderData, ...partialFillFields },
             state: {
               ...result.state,
               notices: [
@@ -469,20 +484,29 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        return varietyId.length === 0
-          ? result
-          : {
-              ...result,
-              data: {
-                ...asRecord(result.data),
-                varietyId,
-                productId: orderedProduct.id,
-                varietyAvailability: varietyOrderAvailability({
+        if (
+          varietyId.length === 0 &&
+          Object.keys(partialFillFields).length === 0
+        ) {
+          return result;
+        }
+        return {
+          ...result,
+          data: {
+            ...orderData,
+            ...partialFillFields,
+            ...(varietyId.length === 0
+              ? {}
+              : {
                   varietyId,
-                  orderDay: state.clock.day,
+                  productId: orderedProduct.id,
+                  varietyAvailability: varietyOrderAvailability({
+                    varietyId,
+                    orderDay: state.clock.day,
+                  }),
                 }),
-              },
-            };
+          },
+        };
       },
     },
   },

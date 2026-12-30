@@ -19,7 +19,10 @@ import {
 } from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { frostHarvestGateForField } from '../../engine/water-operations.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import {
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -401,10 +404,15 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === fieldId,
         );
         if (blockField !== undefined) {
-          const forecastMinC = dailyWeather(
-            typeof context?.seed === 'string' ? context.seed : 'farmbench',
-            state.clock.day,
-          ).tMinC;
+          const forecastMinC = weatherForField({
+            seed:
+              typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            ...(state.climate === undefined ? {} : { climate: state.climate }),
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            fieldId: blockField.id,
+            profile: fieldWeatherProfileForField(blockField),
+          }).tMinC;
           const frost = frostHarvestGateForField(blockField, forecastMinC);
           if (frost.gated) {
             return {

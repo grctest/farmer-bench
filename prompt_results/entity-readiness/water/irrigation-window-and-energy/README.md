@@ -1,62 +1,95 @@
-# Irrigation window, stage weights and energy — entity readiness audit
+# Prompt: irrigation window, stage weights and energy (FarmBench individual-entity audit)
 
-Prompt: `prompts/plan-prompt/water-04-irrigation-window-and-energy.md`.
-Audit scope: current source at `/workspace/farmer-bench` (re-run; prior report in this folder treated as a historical lead only).
-No source, test, catalog, config or `lat.md/` file was modified. No tests or dispatcher probe were run.
+Audit of `prompts/plan-prompt/water-04-irrigation-window-and-energy.md`, re-derived from the current
+`src/` and `lat.md/` tree on 2026-12-29. Source-only pass: **no fixed-seed dispatcher probe was run**,
+and no live model provider was called.
 
 ## Overall verdict
 
-| Axis | Verdict |
+**Partially functional.**
+
+The irrigation scheduling loop exists end to end in source: the water tools are registered once with a
+closed provider schema, order-time feasibility and setback gates run, settlement mutates soil water,
+the permit and the ledger, Night posts the burst bill, `get_water_status` / `get_field_status` /
+`buildObservation` publish the window advice, tariff and drought cut, and scoring carries a water-right
+residual. Every named helper except `pipeBurstIrrigationGate` has a live production caller.
+
+It is not fully functional because several gates and economics are only partially consequential
+(see `findings-and-fixes.md`): the annual allocation is never drought-cut, `parcelSupportsIrrigation`
+does not gate a purchased right, the stage weight multiplies physical delivery instead of metered value,
+the observation misreports surface-right capacity, and the projected-energy advisory is unreachable
+through the provider schema.
+
+- **Technical support:** PASS with caveats. 18/18 cited source symbols resolve and 17/18 have
+  production callers (`pipeBurstIrrigationGate` is a dead wrapper around `applyBurstFromField`, which
+  is the real gate). All 7 listed rejection codes exist and are non-destructive. No harness-crash path
+  was found by reading.
+- **Economic result:** energy is a priced and posted cash cost, but it is economically negligible
+  (`~0.3–0.7%` of the right purchase for a full annual volume; IEW-02) and the stage weight lets a peak
+  pass deliver up to 1.5x the metered litres for the same bill and permit debit (IEW-06). Right
+  purchase dominates the loop's economics. Entity profitability was **not** assessed.
+
+## Persona and recorded run parameters
+
+Used for any future probe; not exercised in this pass.
+
+| Parameter | Value |
 |---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — the priced irrigation loop is live end to end (window advice → stage-weighted volume → catalog tariff → soil water and yield → ledger/NAV), but drought handling is not carried consistently to the held right and to every field-level advisory, and a free provisional right can bypass catalog source selection. |
-| Economic viability | **Not verifiable** — energy at the published 0.9–1.8 kWh/ML and 10–12 ¢/kWh is a few dollars per season; it cannot drive a scheduling decision. A fixed-seed 365-day reconciliation was not run (no authorized probe). |
+| Seed | `agentic-iw-01` (fixed, arbitrary) |
+| Ruleset | `realism_v1` (`run-config.ts#rulesetId`) |
+| Opening scenario | default `buildStartingState` catalog bundle (“read-the-farm” baseline): parcels `home_place_40` (`home_yard`), `river_bottom_80` (`flood_risk`), `hill_quarter_160`, `irrigated_120` (`irrigation_pivot`) |
+| Horizon | 365 days, repeated once (2 crop years) to test expiry and drought persistence |
+| Runtime probe | none (not authorised); all claims below are `source-verified` |
 
-## Persona record (declared, not exercised)
+## Evidence classes used
 
-- Seed: `1` (fixed; declared only — no seeded run performed)
-- Ruleset: default
-- Opening scenario: `standard`
-- Horizon: 365 days / 1,460 ticks
-- Runtime behavior: **not re-probed** (no operator authorization for a dispatcher probe). All conclusions are **source-verified** (or **historical** where explicitly noted). Committed artifacts were not used as proof of current behavior.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Every claim in every stage file, re-read from current `src/` and `lat.md/` |
+| `committed-artifact` | Prior report text and `lat.md` prose, treated as dated evidence only |
+| `runtime-probed` | **none** |
+| `historical` | Prompt-embedded references to earlier findings (used only to preserve IDs) |
 
-## Findings at a glance
+## Report contents
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 2 | IEW-01, WATER-A |
-| Low | 2 | IEW-02, WF-01 |
+- [verification.md](verification.md) — anchor matrix, symbol/caller census, lat.md resolution
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fix and regression scenarios
+- [stage-1-identity-and-scheduling.md](stage-1-identity-and-scheduling.md)
+- [stage-2-right-acquisition-and-cost.md](stage-2-right-acquisition-and-cost.md)
+- [stage-3-feasibility-gates.md](stage-3-feasibility-gates.md)
+- [stage-4-source-selection-under-drought.md](stage-4-source-selection-under-drought.md)
+- [stage-5-volume-energy-stage-weights.md](stage-5-volume-energy-stage-weights.md)
+- [stage-6-yield-effect-and-uniformity.md](stage-6-yield-effect-and-uniformity.md)
+- [stage-7-frost-winterisation-burst.md](stage-7-frost-winterisation-burst.md)
+- [stage-8-setbacks-and-environment.md](stage-8-setbacks-and-environment.md)
+- [stage-9-drainage-interaction.md](stage-9-drainage-interaction.md)
+- [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md)
+- [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for fixes, regression scenarios and the "Resolved since prior audit" subsection.
+## Stage roll-up
 
-## Documents — one per section-3 stage
+| # | Stage | Technical | Economic | Finding IDs |
+|---|---|---|---|---|
+| 1 | Identity and scheduling | pass | n/a | IEW-12 |
+| 2 | Right acquisition and cost | pass with caveat | weak | WF-01, IEW-09 |
+| 3 | Feasibility gates | pass with caveat | n/a | IEW-08, IEW-15 |
+| 4 | Source selection under drought | pass with caveat | n/a | IEW-01, IEW-10 |
+| 5 | Volume, energy and stage weights | pass with caveat | weak | IEW-02, IEW-06 |
+| 6 | Yield effect and uniformity | pass | n/a | — |
+| 7 | Frost, winterisation and burst | pass | adequate | IEW-07 |
+| 8 | Setbacks and environmental gates | pass | n/a | — |
+| 9 | Drainage interaction | pass | n/a | — |
+| 10 | Observation and alerts | partial | n/a | IEW-04, IEW-05, IEW-14 |
+| 11 | Ledger, NAV and settlement | pass | weak | IEW-09 |
+| 12 | Profit, invariants, repeatability | not verified at runtime | not assessed | IEW-01, IEW-02 |
 
-| # | Stage | Verdict |
-|---:|---|---|
-| 1 | [Identity and scheduling](stage-1-identity-and-scheduling.md) | Fully functional |
-| 2 | [Right acquisition and cost](stage-2-right-acquisition-and-cost.md) | Partially functional |
-| 3 | [Feasibility gates](stage-3-feasibility-gates.md) | Fully functional |
-| 4 | [Source selection under drought](stage-4-source-selection-under-drought.md) | Partially functional |
-| 5 | [Volume, energy and stage weights](stage-5-volume-energy-stage-weights.md) | Fully functional |
-| 6 | [Yield effect and uniformity](stage-6-yield-effect-and-uniformity.md) | Fully functional |
-| 7 | [Frost, winterisation and burst](stage-7-frost-winterisation-burst.md) | Fully functional |
-| 8 | [Setbacks and environmental gates](stage-8-setbacks-and-environment.md) | Fully functional |
-| 9 | [Drainage interaction](stage-9-drainage-interaction.md) | Fully functional |
-| 10 | [Observation and alerts](stage-10-observation-and-alerts.md) | Partially functional |
-| 11 | [Ledger, NAV and settlement](stage-11-ledger-nav-settlement.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md) | Partially functional (technical) / Not verifiable (economic) |
+## Method notes
 
-Support: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-## Anchor symbols (current source)
-
-`catalog/water.ts#selectWaterSource` · `#waterSourceDroughtAvailability` · `#waterSourceCostCents` ·
-`engine/water-rights.ts#IRRIGATION_STAGE_WEIGHTS` · `#irrigationStageWeight` · `#irrigationWindowAdvice` ·
-`#irrigationVolumeLitres` · `#irrigationEnergyKwh` · `#irrigationEnergyCostCents` · `#wellCapacityMm` ·
-`#checkIrrigationFeasibility` · `#acquireWaterRight` · `#ensureFieldWater` · `#applyIrrigateCompletion` ·
-`#fieldWaterSetbackCheck` · `#fieldWaterBudgetView` · `engine/weather.ts#cropCoefficient` ·
-`engine/soil.ts#waterStress` · `engine/agronomy.ts#etWaterQualityCounterfactual` ·
-`engine/observe-alerts.ts#fieldDecisionProjection` · `tools/registry/water.ts#waterToolEntries` ·
-`tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`.
+- Started at `TOOL_REGISTRY`, followed `providerVisibleTools` / `exportToolSchemas` /
+  `availableToolsForState` / `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` then traced
+  handler → engine mutation → Night/scheduler → observation → ledger/scoring → invariants.
+- No source, test, catalog, config or `lat.md/` file was modified.
+- No `bun test`, check chain, or model provider was invoked. One read-only `bun -e` call inspected
+  generated schema metadata (no dispatch, no state mutation).
+- Recurring open items carried from the prompt's implementation notes: IEW-01, IEW-02, WF-01.

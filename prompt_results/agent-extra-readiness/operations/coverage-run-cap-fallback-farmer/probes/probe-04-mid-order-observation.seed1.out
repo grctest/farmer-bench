@@ -1,0 +1,48 @@
+{
+  "workOrderId": "WO-001",
+  "activation": "OK",
+  "steps": [
+    {
+      "step": 0,
+      "day": 5,
+      "phase": "morning",
+      "status": "active",
+      "progressPct": 0,
+      "maskDetail": null,
+      "observationHasOrder": true,
+      "observationCoverageNote": {
+        "mapState": "unknown"
+      },
+      "observationDoneAcres": 0,
+      "capNoticeCount": 0
+    },
+    {
+      "step": 1,
+      "day": 5,
+      "phase": "afternoon",
+      "status": "active",
+      "progressPct": 78.5,
+      "maskDetail": "cell-cap",
+      "observationHasOrder": true,
+      "observationCoverageNote": {
+        "mapState": "unavailable",
+        "reason": "cell-cap",
+        "capValue": 100000
+      },
+      "observationDoneAcres": 31.40262187481282,
+      "capNoticeCount": 1
+    },
+    {
+      "step": 2,
+      "day": 5,
+      "phase": "evening",
+      "status": "complete",
+      "progressPct": 100,
+      "maskDetail": "cell-cap",
+      "observationHasOrder": false,
+      "observationCoverageNote": null,
+      "observationDoneAcres": null,
+      "capNoticeCount": 2
+    }
+  ]
+}

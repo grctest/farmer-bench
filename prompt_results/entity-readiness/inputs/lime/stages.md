@@ -1,28 +1,30 @@
-# lime — stage gate index
+# Stages — lime end-to-end overview
 
-Evidence class: source-verified (no runtime probe). Gates: **E**xposed, **R**eachable,
-e**X**ecuted, **E**ffective (F), **O**bservable/recoverable, **S**ettled/durable,
-**P**repeatable/economical. Full traces and evidence matrices live in the per-stage
-documents linked from [README.md](README.md).
+Prompt: `prompts/plan-prompt/input-03-lime.md` (section 3, 8 product-specific
+stages). Source-only audit; runtime not re-probed.
 
-| # | Stage | E | R | X | F | O | S | P | Result |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Identity and catalog | pass | pass | pass | pass | pass | pass | n/a | fully functional |
-| 2 | Purchase and inventory | pass | pass | pass | pass | pass | pass | pass | fully functional |
-| 3 | Application mechanics | pass | pass | pass | partial | pass | pass | pass | partially functional (L-1) |
-| 4 | Best and worst use | pass | pass | pass | partial | pass | pass | pass | partially functional (L-9, L-11) |
-| 5 | Enterprise interaction | pass | pass | pass | pass | pass | pass | pass | fully functional |
-| 6 | Observation and alerts | pass | pass | pass | pass | pass | pass | pass | fully functional |
-| 7 | Failure modes and recovery | pass | pass | pass | pass | pass | pass | pass | fully functional (L-8 resolved) |
-| 8 | Profit, invariants and repeatability | pass | pass | pass | pass | pass | pass | not probed | not verifiable |
+| # | Stage | Exposed | Reachable | Executed (source) | Effective | Observable | Settled | Outcome |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Identity and catalog | yes | yes | n/a | n/a | n/a | n/a | fully functional |
+| 2 | Purchase and inventory | yes | yes | yes | yes | yes | yes | functional (alias friction L-06) |
+| 3 | Application mechanics | yes | yes | yes | partial | partial | yes | partially functional (L-01, L-03, L-05, L-07) |
+| 4 | Best and worst use | yes | yes | yes | partial | partial | n/a | partially functional (L-02, L-03) |
+| 5 | Enterprise interaction | yes | yes | yes | yes | partial | yes | functional propagation; advice inaccurate (L-04) |
+| 6 | Observation and alerts | yes | yes | yes | partial | partial | n/a | partially functional (L-04, L-11) |
+| 7 | Failure modes and recovery | yes | yes | yes | partial | yes | yes | partially functional (L-05) |
+| 8 | Profit, invariants, repeatability | n/a | n/a | source path | **not runtime-evidenced** | n/a | yes | not verifiable at runtime |
 
-`n/a` means the gate is not applicable to that stage (catalog identity has no
-repeatability loop of its own). `not probed` means the source supports the path but
-no fixed-seed run was executed, so runtime success is not claimed.
+Overall verdict: **Partially functional**.
 
-Documents:
-[01](stage-01-identity-and-catalog.md) · [02](stage-02-purchase-and-inventory.md) ·
-[03](stage-03-application-mechanics.md) · [04](stage-04-best-and-worst-use.md) ·
-[05](stage-05-enterprise-interaction.md) · [06](stage-06-observation-and-alerts.md) ·
-[07](stage-07-failure-modes-and-recovery.md) ·
-[08](stage-08-profit-invariants-repeatability.md)
+Key defects by stage:
+
+- Stage 3: pH direction reversal above 6.8 (L-01); surface+tillage does not
+  reach full credit (L-03); capability refusal leaks a reserving order (L-05);
+  lime auto-binding does not pair tractor/spreader (L-07).
+- Stage 4/8: advisory rate over-recommends vs the response curve (L-02);
+  economics not evidence-backed.
+- Stage 6: observation expected pH ignores surface default (L-04); prerequisite
+  hidden (L-11).
+- Stage 2: `order_input` product alias mismatch (L-06).
+
+See each `stage-*.md` document and [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,75 +1,83 @@
-# Lacewing (`lacewing`) - entity readiness audit
+# Lacewing release — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/beneficial-02-lacewing.md`
-- Output folder: `prompt_results/entity-readiness/beneficials/lacewing/`
-- Evidence basis: source-first against the current working tree, plus the design docs directly under `lat.md/` (non-test), `README.md` and `CHANGELOG.md`. No `bun test`, no check chain, no live model provider and no dispatcher probe were run. **Nothing in this report is runtime-probed.**
-- Prior reports were consulted only after the source-first findings were formed. Their IDs (`BEN-W1`..`BEN-W4`) are preserved where the finding still holds; new findings continue at `BEN-W5`.
-
-## Fixed audit scenario (recorded, not run)
-
-| Parameter | Value |
-|---|---|
-| Seed label | `beneficial-02-lacewing` |
-| Ruleset | `realism_v1` (the default run-manifest ruleset) |
-| Opening | `buildStartingState(loadCatalogBundle())`: one field `F-001`, 40 acres, 10,000,000¢ opening cash, clock year 0 day 1 morning |
-| Stand | soybean planted day 130 (May 10 planting-window opening), stage `vegetative` |
-| Release | `lacewing` on `F-001`, day 140; cost 40 × 2,200 = 88,000¢ |
-| Control | a second 40-acre soybean field with the same stand and no release. The opening has one field, so this is a source-level counterfactual, not an opening-state fact. |
-| Horizon | 365 days, four phases per day |
-
-Every number below that depends on this scenario is arithmetic over source constants. It is not a measured outcome.
+Audit of `prompts/plan-prompt/beneficial-02-lacewing.md` for the single
+`lacewing` beneficial release (`Green lacewings`, efficacy `0.3`, release
+`2,200¢/acre`, 35-day persistence, targets `soybean_aphid` and
+`corn_rootworm`). Re-derived from current source on 2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The profile, the `release_beneficials` entry, the per-acre charge, the active-only cap, the settlement seam (`fieldPestSuppression` -> `fieldPestQuality`), the observation and the invariants are all source-verified as wired. The persisted-lot path leaves book value and an expense unposted, an emptied lot blocks later releases, and several disclosures overstate what settlement applies.
-- **Economic result: Not established.** No runtime probe. On the quality channel alone the source-derived best case is a fraction of a percent of seasonal yield (roughly $4-6/acre at catalog ceilings) against a $22/acre release; only a discontinuous grade-band crossing could reverse that, and nothing establishes it for this entity.
+**Partially functional** — the source-verified end-to-end loop exists, but
+three open barriers/defects remain and no fixed-seed dispatcher probe was
+executed.
 
-## Stage index
+- **Technical support: supported with gaps.** Every stage has a live caller
+  from `TOOL_REGISTRY` through `releaseBeneficials` to `fieldPestQuality`
+  settlement, observation and invariants. Open gaps: the consumed input lot
+  keeps its full NAV value, a zero-quantity lot blocks the default release
+  path, and pest alerts still name only `spray_field`.
+- **Economic result: not verified at runtime.** Source arithmetic shows a
+  ceiling saving of ≈$48.30/ac on soybean aphid and ≈$75.90/ac on corn
+  rootworm against $22/ac, but a break-even baseline loss of ≈9.1% (soybean) /
+  ≈7.3% (corn) and a per-acre/per-each lot double-charge drift.
 
-| # | Document | Verdict | Findings |
-|---|---|---|---|
-| 1 | `stage-01-identity-profile.md` | Pass (Low gaps) | BEN-W14, BEN-W15, BEN-W16 |
-| 2 | `stage-02-release-action-cost.md` | Partial | BEN-W4, BEN-W5, BEN-W6, BEN-W9, BEN-W10, BEN-W17 |
-| 3 | `stage-03-suppression-seam.md` | Pass for the settlement path; partial disclosure | BEN-W3, BEN-W11 |
-| 4 | `stage-04-pest-interaction.md` | Source-verified path; effectiveness not runtime-probed | BEN-W1, BEN-W7 |
-| 5 | `stage-05-expiry-repeatability.md` | Partial | BEN-W2, BEN-W8, BEN-W13 |
-| 6 | `stage-06-observation-alerts.md` | Pass (advisory-labelled) with Low gaps | BEN-W3, BEN-W14, BEN-W18 |
-| 7 | `stage-07-failure-modes.md` | Partial | BEN-W6, BEN-W12, BEN-W17 |
-| 8 | `stage-08-profit-invariants.md` | Technical partial; economics not verifiable | BEN-W1, BEN-W5 |
+### Probe coordinates (recorded, not executed)
 
-## Finding index
+- Seed: `lacewing-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `standard`
+- Horizon: 365 days / 1,460 ticks (one crop year)
 
-| ID | Severity | Summary |
+No fixed-seed dispatcher probe was run (operator authorization was not given),
+so every runtime claim is marked not re-probed. Committed test artifacts are
+dated evidence, not proof that today's runtime behaves identically.
+
+## Evidence classes used
+
+- `source-verified` — read directly from the current `src/` / `lat.md/` tree.
+- `committed-artifact` — committed test in the tree (not executed).
+- `runtime-probed` / `historical` — not used in this pass.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-release-action-cost.md](stage-02-release-action-cost.md)
+- [stage-03-suppression-seam.md](stage-03-suppression-seam.md)
+- [stage-04-pest-interaction.md](stage-04-pest-interaction.md)
+- [stage-05-expiry-repeatability.md](stage-05-expiry-repeatability.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
+
+## Summary table
+
+| Stage | Verdict | Key evidence |
 |---|---|---|
-| BEN-W1 | Medium | No committed end-to-end regression proves a release changes settled quality/yield |
-| BEN-W2 | Low | The paid 35-day window is truncated at the year boundary |
-| BEN-W3 | Low | Release view / tool suppression is a first-target potential factor, not the settlement factor |
-| BEN-W4 | Low | Per-acre cash band is charged on top of a per-each input lot |
-| BEN-W5 | High | Consumed lot keeps `valueCents` and posts no inventory→expense ledger entry |
-| BEN-W6 | Medium | An emptied lot blocks later releases (`findIndex` matches quantity 0) |
-| BEN-W7 | Medium | Guild-aggregate narrowing credits suppression when the target pest is not the pressured one |
-| BEN-W8 | Low | A release is not bound to a stand/crop and survives termination/replant |
-| BEN-W9 | Low | `beneficial` is admitted by the schema but the field handler never reads it |
-| BEN-W10 | Low | `inventoryLotId` is admitted but ignored; only `lotId`/`lot_id` select a lot |
-| BEN-W11 | Low | `lat.md` credits `beneficialFieldFactor` as the settlement path; it is advisory |
-| BEN-W12 | High | A release after `close_period` throws a plain `TypeError` and becomes a harness fault |
-| BEN-W13 | Low | A broad-spectrum insecticide silently deletes active releases with no notice |
-| BEN-W14 | Low | Provisional provenance is an opaque id; confidence/tolerance are never published |
-| BEN-W15 | Low | `MIN_SUPPRESSION` can never bind for any published profile and is not published |
-| BEN-W16 | Low | The crop gate counts provisional pest profiles that settlement excludes |
-| BEN-W17 | Low | `INSUFFICIENT_INVENTORY` names neither the blocking lot nor the recovery |
-| BEN-W18 | Low | The persisted release record omits cost, lot, provenance and target pests |
+| 1. Identity and profile | Fully functional (source) | `BENEFICIAL_PROFILES.lacewing`; catalogue projection; provisional + source register |
+| 2. Release action and cost | Functional, two lot-path defects | `release_beneficials` handler → `releaseBeneficials`; ledger post; cap; duplicate gate |
+| 3. Suppression seam | Fully functional (source) | `beneficialSuppression` → `cropRelevantBeneficialSuppression` → `fieldPestSuppression` → `fieldPestQuality` |
+| 4. Pest interaction | Functional (source; runtime unprobed) | per-field `fieldPestQuality` → `cumulativeQuality` → harvest yield/grade |
+| 5. Expiry and repeatability | Functional; year-boundary clamp is Low | `isActiveBeneficialRelease`, `Math.max(MIN_SUPPRESSION, 1 − efficacy)`, `untilDay` |
+| 6. Observation and alerts | Partial; pest alert steers to spray only | `scout_field`, `fieldDecisionProjection`, `beneficialExpiryAlerts` |
+| 7. Failure modes | Functional (source); thin refusal payloads | cap/cash/inventory/crop/duplicate gates before ledger |
+| 8. Profit, invariants, repeatability | Technical supported; economics unprobed | ledger post, `assertStateInvariants`, winter kill, NAV lot-value leak |
 
-Severity counts: **Critical 0 / High 2 / Medium 3 / Low 13** (total 18).
+## Findings at a glance
 
-## Evidence classes
+- **LW-01 (High)** — consumed beneficial lot keeps its full `valueCents` in
+  inventory NAV; no pro-rating or removal.
+- **LW-02 (Medium)** — a zero-quantity matching lot makes a later release
+  without `lotId` fail `INSUFFICIENT_INVENTORY`, breaking the cash-only path.
+- **LW-03 (Medium)** — threshold pest alerts name only `spray_field`.
+- **LW-04…LW-10 (Low)** — per-acre/per-each lot pricing, year-boundary
+  truncation, stale lat.md text, re-release without marginal suppression, thin
+  refusals, handler suppression readout, history compaction/invariants.
 
-- **source-verified** - read directly in the current `src/` tree.
-- **committed-artifact** - catalog JSON, committed tests, `lat.md` documents, `CHANGELOG.md`.
-- **runtime-probed** - none in this audit.
-- **historical** - `CHANGELOG.md` history and prior audit reports; dated evidence, not proof of current behaviour.
+## Method
 
-## Scope
-
-Only the single `lacewing` release and the pests it suppresses (`soybean_aphid`, `corn_rootworm`) are audited. Greenhouse releases, spray chemistry, labour and crop economics appear only where the field release directly depends on them.
+- No source, test, catalog, configuration or `lat.md/` file was modified.
+- `prior/` and `probes/` do not exist for this entity and were left untouched.
+- Every stage trace is `source-verified`; the fixed-seed runtime probe was not
+  authorised and was not executed.

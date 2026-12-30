@@ -1,91 +1,81 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-**Verdict: Not functional as an economic demonstration** (the mechanics settle,
-but no fixed-seed crops-only margin is demonstrated and the committed evidence
-leans negative).
+**Scope:** reconcile a fixed-seed 365-day rotation through seed, fertilizer, fuel, drying,
+freight, insurance/FSA costs, receivables, inventory and NAV; repeat a second crop/season
+path; verify guard failures and terminal state; do not infer persona profitability from the
+scripted reference.
 
-**Technical support:** Partially functional - the run can settle ledger,
-inventory and NAV, but the canonical crops-only driver's opening state violates
-the realism-zone invariant (and its plant is refused), and the zoned default path
-under-prices operations (see [COF-03](findings-and-fixes.md#cof-03),
-[COF-06](findings-and-fixes.md#cof-06)).
-
-**Economic viability:** Not demonstrated; leans not viable. No fixed-seed
-crops-only run reaches a proven positive margin, and the documented crops-only
-band target is ~0.35x opening NAV.
+**Frame:** `realism_v1`, `standard` difficulty (10M cents starting capital), 365 days
+(4 phases/day, 1,460 ticks); no runtime probe. Fixed seed is therefore **not executed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| The committed reference year (mixed scripted driver, standard, 365 days, seeds 1-3) is unprofitable on every seed with zero harvested crop lots: -$230,459.70 / -$275,082.02 / -$165,979.81 from $351,106.38 opening NAV | `docs/reference/scripted-year-baseline.json` (attempts) | committed-artifact |
-| The crops-only driver band was rebased to a 0.3 floor because "a 365-day crops-only year now settles near 0.35x opening NAV" | `src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS` (crops_only entry); `lat.md/runner-scripts.md` line 21 | source-verified |
-| The crops-only driver splits the opening field into two 20-acre fields while keeping the 40-acre zone geometry and the F-001 gridRef; the split state violates the realism-zone invariant and whole-field `plant_field` is refused `CAPACITY_EXCEEDED`, so the driver never harvests | `src/farmbench/runner/lifecycle-drivers.ts#cropsOnlyOpeningState`; `src/farmbench/engine/state/invariants-advanced-systems.ts#assertRealismContracts`; `src/farmbench/tools/registry-work-order-zones.ts#resolveZoneRequest` | source-verified |
-| Scoring is NAV-based and includes inventory, structures, liabilities and the two named audit buckets, so a settled run is scored on real assets and debts | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#assembleNav` | source-verified |
-| The ledger is double-entry and cash is derived from the ledger balance at each posting site | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents` | source-verified |
-| Invariants run every tick and would reject duplicate lots/orders, unbalanced ledgers and invalid sequences | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| The run config is fixed to `rulesetId: 'realism_v1'`; difficulty scales capital but not rules | `src/farmbench/engine/run-config.ts#resolveRunConfig` line ~233; `src/farmbench/runner/difficulty.ts#applyDifficultyToState` | source-verified |
-| A second crop/season path exists mechanically (zone replant, rotation over years) but no committed positive second-season result exists | `src/farmbench/engine/crop-zones.ts#replantZone`, `#canReplantZone`; no artifact found | source-verified / absent |
+| Capability | Public surface / engine | Registration & availability | Handler / caller | Engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Run config / rules | `createRun` options (`difficulty`, `spatial`, `observability`) | `resolveRunConfig`; `SPATIAL_DEFAULTS` 1 m, zones/grid on | `facade.ts#createRun` -> `applyRunConfigToState` | opening cash adjusted via balanced `cash`/`owner_equity` ledger; parcel quality scales with difficulty | `state.runConfig` (`rulesetId: realism_v1`, difficulty, spatial, observability) | horizon/selection errors throw `RangeError` (unknown tier/observability/spatial) | ownership entry balances opening NAV | `engine/run-config.ts#resolveRunConfig`; `engine/facade.ts#createRun` | source-verified |
+| Tick / phase clock | `runTick` | canonical 16-system order; `advancePhase` | `runTick` | runs clock, climate, events, scheduler, agronomy, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation | `assertSummaryInvariants` always; `assertStateInvariants` on validate (default true) | end-of-tick observation | finance system posts night settlement | `engine/tick.ts#runTick`; `engine/systems.ts` | source-verified |
+| Ledger / cash | `postLedgerEntry`, `accountBalanceCents` | engine-only | cost/settlement callers | debits/credits; once-key guards (`hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`) | `state.ledger.postings`; cash reconciled from ledger | postings in observation; cash-flow alerts | one source of truth for cash/NAV | `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#balanceSheetCents` | source-verified |
+| NAV / terminal score | `scoreFarmRun` | invoked by driver/scoring | `scoreFarmRun(openingState, terminalState)` | opening holding mark; terminal holding or forced basis by outcome | `NavBreakdown` (opening/terminal), `outcome` | score/nav in result; `snapshot` | inventory, equipment, land, receivables, liabilities | `engine/scoring.ts#scoreFarmRun`; `engine/scoring.ts#bankruptcyReason`; `engine/scoring.ts#terminalSettlementPayout` | source-verified |
+| Insurance / FSA / tax | `enroll_insurance`, claims; `file_acreage_report`, FSA; `pay_estimated_tax` | registry tools | `insuranceSettlementNight`, `preventedPlantingClaimKey`, `applyPropertyTax`, `tax.ts` | Night settlement of premium/indemnity; FSA payment day 215; property tax on day 1; filing day ≥300 | policy/claim markers; `programsState.applications`; tax markers | deadlines/alerts (`namedDeadlines`) | premium debit, indemnity credit, payment/liability | `engine/finance/insurance-night.ts`; `engine/programs.ts`; `engine/tax.ts`; `engine/property-tax.ts` | source-verified |
+| Repeatability | `runScriptedFarmYears` / `runLifecycleDriver('crops_only', seed, days)` | `years = ceil(days / 365)`, loops year 0..years-1 | `runCropsOnlyDriver` (lifecycle driver) | two fields, corn_early/soybean/oats rotation, borrows operating line below 500k, repairs machine, terminates failed stands, plants/harvests/sells | opening state split by `cropsOnlyOpeningState` (**CRO-05 zone bug**); crop-year history bounded 4 | driver returns `choresOk/choresRejected`, `navCents`, `finalHash`, outcome | all through public tools and ledger | `runner/lifecycle-drivers.ts#runCropsOnlyDriver`, `#cropsOnlyOpeningState` | source-verified (driver); committed-artifact (baseline) |
+| Reference profitability | `docs/reference/scripted-year-baseline.json` | committed | scripted_farm_year | — | seeds 1-3 all negative profit, `harvestedCropLots: 0` | — | terminal NAV 7.6–18.5M vs 35.1M opening | `docs/reference/scripted-year-baseline.json` | committed-artifact |
 
-## Trace
+## Profit trace
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | The full crops-only loop: `order_input`, `plant_field`, `scout_field`, `spray_field`, `fertilise_field`, `apply_lime`, `irrigate_field`, `harvest_field`, `store_grain`/`manage_storage`, `sell_spot`, `settle_elevator`, `sign_marketing_contract`, `place_limit_order`, `end_phase`/`end_day` |
-| Registration / availability predicate | All registered once; no livestock prerequisite; opening inventory includes the 60-head layer flock the persona must not use (`src/farmbench/engine/scenario.ts` lines ~226-227) |
-| Handler | Each stage document's handler; end-to-end driver `src/farmbench/runner/lifecycle-drivers.ts#runCropsOnlyDriver`; scripted reference `src/farmbench/runner/scripted.ts#runScriptedFarmYear` |
-| Engine mutation | Full crop year: soil, stand, inventory, ledger, machinery, market |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; persistence across year boundary via the run store |
-| Observation / alert | Stage 1 surface plus `get_nav_breakdown` |
-| Ledger / NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Exact source symbol | `src/farmbench/runner/lifecycle-drivers.ts#runCropsOnlyDriver`, `#DRIVER_BANDS`, `#driverWithinBand`; `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Evidence class | committed-artifact (baseline) + source-verified (band, driver, scoring) |
+1. **Opening state.** `createRun` resolves `rulesetId: 'realism_v1'` for every difficulty;
+   `applyRunConfigToState` sets standard cash to 10,000,000 cents with a balancing
+   `owner_equity` entry so opening NAV reconciles. `buildStartingState` seeds opening zones and
+   soils (CRO-03); `createRun` calls `assertStateInvariants` and `assertNoCatalogReferences`.
+2. **Cost flow.** Seed expense posts when a planting order first binds (`scheduler/index.ts`
+   + `postPlantingSeedExpense`): `seed` debit, `inventory`/`cash` credit. Fuel posts
+   per advancing order through `postWorkOrderCosts` using catalog diesel price + shocks.
+   Drying posts fuel and commercial fee once per batch (`dryerBatchOnceKey`). Freight posts
+   through `haul_load`/`applyHaulWorkOrder`; elevator handling is debited at completion.
+   Insurance premiums, property tax, FSA payments and filings settle on their dated Night
+   paths.
+3. **Revenue flow.** Harvest creates a lot at engine value; a `sell_spot` sale prices it
+   through `settledLotPriceCents` and posts cash/inventory (and `marketing` friction where
+   applicable) with exact-once protection; `settle_elevator` posts one ticket and consumes
+   the lot; forward/limit contracts settle through `settleDueCollections` and
+   `settleLimitOrdersNight`.
+4. **Receivables and inventory.** `market.contracts`, `state.elevator.settlements`,
+   `receivables`, `inventory` lots and `operatingLine`/`termLoans` are all carried in state.
+   `assertStateInvariants` checks ledger/account reconciliation and lot bounds every tick.
+5. **NAV and terminal state.** `scoreFarmRun` computes opening and terminal NAV on independent
+   bases (holding/forced) with the outcome selecting terminal basis; `bankruptcyReason`
+   (`loan_default`, `payment_failure_cascade`, `insolvent` after 3 negative-NAV days,
+   `persistent_negative_cash` after 5 days below -200,000) is the only terminal authority.
+   `terminalSettlementPayout` publishes the forced-basis liquidation order.
+   `recordFarmPlan`/`farmPlanVariance` read the same ledger.
+6. **Guard failures.** Guard paths are source-verified: caller price keys are rejected or
+   echoed (`CALLER_PRICING_IGNORED`), seed/cash/capacity shortages return specific codes with
+   enabling tools, duplicate settlement keys return `ALREADY_SETTLED`, and `runTick` fails
+   loudly if systems are missing or reordered.
+7. **Repeatability.** `runLifecycleDriver('crops_only', seed, days)` loops years
+   (`Math.ceil(days / 365)`), re-borrows the operating line at <500k cash, repairs a broken
+   machine, terminates failed stands and replants within the catalog window. The driver
+   exercises a second season when `days > 365`.
 
-## Persona run record
+## Economic result (explicit)
 
-| Knob | Recorded value |
-| --- | --- |
-| Seed | `1` fixed (cross-checked against published seeds 2 and 3 in the baseline artifact) |
-| Ruleset / difficulty | `standard` difficulty; `rulesetId: 'realism_v1'` |
-| Opening scenario | Canonical `createRun`: 40-acre leased field (two opening zones), 10-machine fleet, 1,000-bu hopper bin, $100,000 cash, $50,000 operating line, plus a 60-head layer flock the crops-only agent must not use |
-| Horizon | 365 days = 1,460 ticks (4 phases/day) |
+- **No fixed-seed crops-only margin was produced or exists** (`CRO-01`, High). The committed
+  `scripted-year-baseline.json` is a different (mixed/layer) driver and is unprofitable on
+  seeds 1-3 (`profitCents` -23.0M, -27.5M, -16.6M; `harvestedCropLots: 0`).
+- `DRIVER_BANDS.crops_only` is provisional `0.3..3` terminal-NAV ratio with an in-source note
+  that a 365-day crops-only year settles near `0.35x` opening NAV. Generic reference
+  profitability cannot substitute for the persona's own fixed-seed margin.
+- Separate technical vs economic: the *technical* accounting loop (ledger, NAV, settlements)
+  is source-consistent; the *economic* viability of the strictly crops-only persona is
+  **unproven and currently loss-shaped** by available artifacts.
 
-## Reconciliation
+## Blockers in the persona path
 
-A full fixed-seed reconciliation (seed, fertilizer, fuel, drying, freight,
-insurance/FSA, receivables, inventory, NAV) is **not demonstrated**. The only
-committed numbers are the reference-year loss and the crops-only band comment.
-The ledger/inventory/NAV machinery that would produce the reconciliation is
-present and invariant-checked, so this is an evidence gap, not a proven absence
-of bookkeeping.
+- `CRO-05` (Critical): the crops-only driver's split opening fields carry parent zone acreage,
+  so the first grid tick throws `RangeError`; no fixed-seed crops-only run can complete until
+  fixed. This also blocks a runtime profit measurement.
+- `CRO-01` (High): no fixed-seed crops-only margin artifact exists.
 
-## Guard failures and terminal state
-
-The engine publishes explicit refusals for the main guard paths (seed shortage,
-trafficability, frost, PHI/REI, storage full, lien, insufficient cash), and
-`bankruptcyReason` is the terminal-state predicate the driver checks. Three
-harness-fault paths in this report can still abort a tick before a terminal
-state is reached: [COF-04](findings-and-fixes.md#cof-04) (duplicate zoned lot id),
-[COF-05](findings-and-fixes.md#cof-05) (duplicate scheduled id) and
-[COF-06](findings-and-fixes.md#cof-06) (the crops-only driver's split fields
-violate the realism-zone invariant).
-
-## Gate classification
-
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | The full crops loop is registered across the groups traced in stages 1-6. |
-| Reachable | Pass | Opening cash/credit/fleet satisfy the first crop; later gates are explicit. |
-| Executed | Pass | The scheduler and completion handlers run the season mechanics. |
-| Effective | **Fail (economic)** | No fixed-seed crops-only margin is demonstrated; committed evidence is negative ([COF-01](findings-and-fixes.md#cof-01)). |
-| Observable and recoverable | Partial | Guard codes are specific; some enabling hints are wrong ([COF-09](findings-and-fixes.md#cof-09)). |
-| Settled and durable | Partial | Ledger/NAV/invariants exist; duplicate-id paths can abort a tick ([COF-04](findings-and-fixes.md#cof-04), [COF-05](findings-and-fixes.md#cof-05)). |
-| Repeatable and economical | **Fail** | The canonical crops-only driver cannot complete a season ([COF-06](findings-and-fixes.md#cof-06)). |
-
-## Stage findings
-
-- [COF-01](findings-and-fixes.md#cof-01) (High): no fixed-seed crops-only
-  margin; the committed evidence is negative.
-- [COF-06](findings-and-fixes.md#cof-06) (High): the crops-only driver cannot
-  complete a season.
+**Stage verdict:** the technical profit/NAV/settlement machinery is exposed, executed,
+invariant-checked and durable by source review; the persona's economic result is **not
+verified** and currently cannot be measured because of CRO-05. Evidence: `source-verified` +
+`committed-artifact`; no runtime probe.

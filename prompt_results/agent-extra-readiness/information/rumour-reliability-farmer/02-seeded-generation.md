@@ -1,26 +1,61 @@
-# Stage 2 — Seeded generation
+# 02 — Seeded generation
 
-**Question:** does `seededBriefingRumours` produce deterministic, non-empty rumours under a fixed `--seed 1`?
+**Stage question:** does `seededBriefingRumours` produce deterministic,
+non-empty rumours under a fixed `--seed 1`?
 
-**Docs:** `lat.md/information-programs.md#Advice and rumours` (line 15: deterministic seeded rumours, grounded price claim, never mutates the farm), `lat.md/simulation.md#Determinism` (stateless seed-addressed draws), `lat.md/core-primitives.md#Random draws and canonical hashing`.
+## What works
 
-## What works (source-verified / static-inference)
+- `seededBriefingRumours` (`src/farmbench/engine/info-network.ts:349`) maps over
+  the 7 tags in `BRIEFING_RUMOUR_TAGS` (price, local_yield, elevator_queue,
+  contractor_availability, land_equipment_sale, programme_deadline,
+  weather_claim).
+- Every draw rides the `advice` RNG stream, keyed by crop year/day/tag
+  (`uniform(seed, 'advice', observedDay, ...)`), so it is reproducible and
+  independent of the market/settlement streams.
+- The live caller is the `get_observation` handler
+  (`src/farmbench/tools/registry/observe.ts:370`); `townBoardRumours` is the
+  UI-only projection (`src/farmbench/engine/info-network.ts:837`, called by
+  `src/_elysia/app/src/sessions/observation.ts:6122`).
+- Phase-gated never: rumours are generated the same way at every phase.
 
-- `src/farmbench/engine/info-network.ts#seededBriefingRumours` (lines 346–393) maps the closed `BRIEFING_RUMOUR_TAGS` list (lines 331–339): `price, local_yield, elevator_queue, contractor_availability, land_equipment_sale, programme_deadline, weather_claim`. The result is therefore **always exactly seven rows** for any seed/day — non-empty is structural, not probabilistic.
-- All draws ride the isolated `'advice'` stream via `src/farmbench/core/rng.ts#uniform` (`RNG_STREAMS` includes `'advice'` at line 22; `uniform` is stateless at lines 99–107, framing seed+stream+day+phase+index through blake2b). The key `rumour:${yearIndex}:${tag}` and `:claimlag` / `:price:subject` / `:price:truth` / `:price:false` coordinates are fixed strings, so `--seed 1` reproduces identical rows on every run (static-inference; no runtime probe was run per operator instruction).
-- `claimDay` defaults to `max(0, observedDay - (1 + floor(draw*4)))` (lines 354–369), giving a 1–4 day lag; `stale` is `observedDay - claimDay > 2` (rumour.ts#rumourItem line 256). The seeded price claim (`#seededPriceRumourClaim`, lines 261–324) needs at least two recorded closes at or before `claimDay`; otherwise the item has no `claim` but still exists. It never calls any state writer — `RumourItem.stateChange` is literally `false` (line 213).
-- The generator's only live caller is `src/farmbench/tools/registry/observe.ts#get_observation` line 351; the dashboard reaches the same function through `info-network.ts#townBoardRumours` (line 761 → `src/_elysia/app/src/sessions/observation.ts` line 3790). Live caller chain: `get_observation.invoke` → `seededBriefingRumours(seed, year, day, undefined, market)` → 7 `RumourItem`s in `data.rumours`.
+## Runtime probe (seed 1)
+
+| Check | Result |
+|---|---|
+| `seededBriefingRumours('1', 0, 1, undefined, market).length` | `7` |
+| Same call twice, JSON equality | `true` |
+| Seed `'1'` vs seed `'2'` | differs (`true`) |
+| Day 1 price claim present | `false` (no closes yet; `claimDay: 0`) |
+| Day 4–8 price claim present | `true` from day 4 (e.g. `hog` unchanged, `alfalfa` unchanged, `wheat` down, `hay` up, `cut_flowers` up) |
+| `stateChange` on every item | `false` |
 
 ## What is broken or missing for an AI agent
 
-- Determinism and non-emptiness are fine, but they prove only that *text appears*. No caller consumes the generated claim to change a decision (see stages 3, 6–8).
-- `seededBriefingRumours` always calls `rumourItem(...)` without a `sourceTag` (line 370–375), so every one of the seven rows uses the default `neighbour_coffee` (`rumourItem` default parameter, line 237). The "multiple speakers disagree" case the persona expects is unreachable through the live path; it exists only if a caller passes an explicit `sourceTag`.
-- The rows are regenerated from the clock on every call and keyed by day (`townBoardRumours` id `rumour:${year}:${day}:${tag}`, line 774); nothing persists a rumour so an agent can review the same claim on a later day and compare it to the realized outcome.
+1. **Price claims do not appear on day 1** because
+   `seededPriceRumourClaim` requires ≥2 recorded closes at or before
+   `claimDay` (`info-network.ts:261-268`). On day 1 `claimDay` is 0 and the
+   close history is empty. The rumour is still emitted; it just has no claim.
+   This is expected but means any always-day-1 script must handle `claim`
+   being absent.
+2. **The claim subject is drawn from every market subject, not the farm's
+   crops.** The probe showed subjects `hog`, `alfalfa`, `wheat`, `hay`,
+   `cut_flowers` on days 4–8 for a corn/livestock start. An agent cannot act on
+   a price rumour about a product it does not grow or hold.
+3. **Rumour count is fixed at 7 per day** with no dedupe or "no news" state;
+   the same tags appear every day, which may read as constant background noise
+   rather than a briefing.
 
-## Fix
+## Fixes
 
-1. Pass a per-tag `sourceTag` from `BRIEFING_RUMOUR_TAGS` (extend the tag list to include a source id, or add a `RUMOUR_TAG_SOURCES` table) so the town board can genuinely show multiple speakers.
-2. Persist a bounded `rumourHistory` seam keyed by `rumour:${year}:${day}:${tag}` when the briefing is first projected, so a claim can be reviewed after its `claimDay` and scored against the recorded close.
-3. Keep the generator pure (do not mutate farm state) — the state-change should instead be added at an explicit decision consumer, not here.
+- For actionability, restrict `subjects` in `seededPriceRumourClaim`
+  (`info-network.ts:271-283`) to market subjects the farm can trade (crop ids
+  in `state.fields`, products in inventory), or include a `tradeable` flag.
+- Document in the tool response that day-1 price rumours carry no claim.
+- Consider a published "silent day" probability for non-price tags if the
+  constant 7-row briefing proves noisy for agents.
 
-**Evidence labels:** source-verified for symbols/line ranges; deterministic-but-unprobed inference from `core/rng.ts#uniform` is labelled static-inference. No `--seed 1` dispatcher probe was executed.
+## Evidence
+
+- `source-verified`: `info-network.ts:349-399`, `info-network.ts:261-326`,
+  `tools/registry/observe.ts:370`, `_elysia/app/src/sessions/observation.ts:6122`.
+- `runtime-probed`: P2 in [verification.md](verification.md).

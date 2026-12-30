@@ -1,32 +1,46 @@
-# Stage 5 — Early threats (source-verified)
+# 05 — Early threats
 
-**Verdict: Partial.** Frost/crust/replant authorities are live and the read-only advice path is honest; on the zoned opening the stand telemetry that would drive the advice is never written, and the replant recovery loop has no observable trigger.
+Stage goal: trace frost and crusting into stand loss; advise with `get_replant_advice` and
+`get_field_status`; replant only on a truly failed stand, only inside the remaining-GDD
+window; handle zone-specific behaviour and `terminate_crop`.
 
-## Complete trace
+## Stage verdict
 
-| Gate | Current source | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `get_replant_advice` (`observability.ts#2731-2813`, order 1.95, `observe`, phase `'*'`, read-only, `fieldId`/`field_id`, optional `crop`; caller `plantingDay`/`rainMmLast48h` echoed in `ignoredArgs`); `get_field_status` (same); `plant_field` with `replant: true`; `terminate_crop` via work orders | source-verified |
-| Registration / availability | all registered once; no prereq; `get_replant_advice` is read-only and dry-run excluded; `plant_field` phase `'*'` | source-verified |
-| Handler | `getReplantAdvice.invoke` computes `trigger = replantTriggered(cropId, plants, janDayOfYearFromRunDay(plantingDay))` only for the eight `REPLANT_TRIGGERS` crops; `crustLoss = crustingEmergenceLossFraction(stand?.crustRain48hMm ?? 0, field.soil.texture)`; `feasible = replantFeasibleForDay(clock.day, stand.gddTarget)`; returns `targetSource` and `enablingTool: plant_field` | source-verified |
-| Engine mutation (live effects) | `crop-kill-gates.ts#evaluateCropKillGates` calls `frostKillFactor` (55); `agronomy.ts#cropWeatherStress` caller at 1612 computes crust loss, emerged population and `replantRecommended`, stamped by `withStandTelemetry` (2081); `crop-zones.ts#replantZone` (1043–1082) clears and replants; `crop-zone-commit.ts#replantZone` branch (870–921) | source-verified |
-| Engine mutation (read-only advice) | `crustingStandFactor` is a deprecated alias with no caller (`timing-curves.ts#236-248`); `replantEconomics`, `remainingSeasonGddForDay` are advisory/booking inputs; `get_replant_advice` writes no state | source-verified |
-| Scheduler / Night caller | `agronomy.ts#createAgronomySystem` per tick; zoned stand deaths set `standStatus: 'failed'` in `crop-zone-commit.ts` 974–995; `terminate_crop` fans out per zone with a mixed-field notice (`registry-work-orders.ts#createZonedTerminateWorkOrder` 245+) | source-verified |
-| Persisted state / invariants | stand fields `crustLossPct`, `crustRain48hMm`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `replantRecommended`, `stage: failed`; `terminationAllowedForStand` permits failed stands and standless zones (`registry-work-orders.ts#221-228`) | source-verified |
-| Observation / alert | `fieldDecisionProjection` emits `crop:replant`, `crop:crust`, `crop:population_gap` alerts with `enablingTool: get_replant_advice` (`observe-alerts.ts#1294-1326`) — all from `field.cropStand` | source-verified |
-| Ledger / NAV | failed stand valued at zero (`crop-valuation.ts#growingCropValueCents` 43); replant charges seed once through the same planting path; no automatic free replant | source-verified |
+**Partially functional** (source-verified). Frost/hail/drown/heat kill gates run on both
+whole-field and zone stands. **Crusting emergence loss is whole-field only** — the zoned
+quality path never multiplies the crust factor and never records emerged population. Replant
+advice reads `field.cropStand` only, so on the default zoned field it always reports nulls.
+A zoned replant booked past the season window throws inside the unguarded scheduler advance
+loop and crashes the tick.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Frost kill is live through the shared verdict | `crop-kill-gates.ts#evaluateCropKillGates` 55 → `timing-curves.ts#frostKillFactor` 251–266 | source-verified | Pass |
-| Crusting loss uses actual soil texture (SP-03 resolved) | `crop-zones.ts#cropWeatherStress` 1870–1872 `crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)`; `observability.ts#2769-2772`; deprecated alias has no caller | source-verified | Pass |
-| Replant trigger uses a minimum surviving population and remaining GDD | `timing-curves.ts#replantTriggered` 559–575; `replantFeasibleForDay` in advice; `replantAssumptionsFor` in booking (`registry-work-order-planting.ts#634-656`) | source-verified | Pass for whole-field |
-| Advice is read-only and echoes caller values | `observability.ts#2753-2756, 2805-2807` | source-verified | Pass |
-| `plant_field replant:true` works only after a true failed stand | whole-field `failedStand && !replantRequested → REPLANT_REQUIRED` (855–885); zoned `replant` flag at 2142 | source-verified | Pass (whole-field) |
-| `terminate_crop` recovery works for failed/standless zones | `terminationAllowedForStand`; zoned terminate fan-out | source-verified | Pass |
-| Zoned stands receive crust/emergence/replant telemetry | `withStandTelemetry` patches only `field.cropStand` (crop-zones.ts 1803–1814); `crop-zone-commit.ts` has no telemetry writes; `getReplantAdvice` reads only `field.cropStand` | source-verified | **Fail — F-SP-05** |
-| Default target makes the thin-stand alert fire | `observe-alerts.ts#1315-1317` requires persisted `stand.targetPlantsPerAcre`; zoned planting never sets it | source-verified | **Fail — F-SP-02** |
+| Gate | Public surface (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Night agronomy loop | — | `createAgronomySystem` in standard system set | `createAgronomySystem` | advances field/zone stands, frost, GDD, quality | Night tick | `field.cropStand` / `zone.cropStand` | `buildObservation` | — | `agronomy.ts:1282` | source-verified |
+| Frost kill | — | agronomy | `evaluateCropKillGates` using `frostKillFactor` | whole-field `:1895-1965`; zone via `advanceZoneTick` (`advanceAllZones`) | Night | `standStatus: failed`, `deathCause` | `get_field_status` stage; zone `stage: failed` | failed stands value 0 | `timing-curves.ts:251`; `crop-zones.ts:760-800` | source-verified |
+| Crusting emergence loss | `get_replant_advice`, `get_field_status` | `observability.ts:2892` | whole-field `cropWeatherStress` → `crustingEmergenceLossFraction(rain48h, texture)`; `physicalQualityRaw * crustEmergenceFactor` | whole-field only; **zones never get the crust factor** | Night (whole-field) | `stand.crustRain48hMm`, `crustLossPct`, `emergedPlantsPerAcre` (whole-field only) | `get_field_status.crustLossPct` (null on zoned) | via physicalQuality → yield | `timing-curves.ts:450`; `crop-zones.ts:1990`; `agronomy.ts:1886` | source-verified |
+| Replant trigger | `get_replant_advice` | order 1.95, phase `*`, read-only | `replantTriggered(cropId, emerged, plantingDay)` | reads only `field.cropStand` | — | — | `replantRecommended`, `replantFeasible`, `targetPlantsPerAcre` (all null on zoned) | — | `timing-curves.ts:559`; `observability.ts:2892` | source-verified |
+| Remaining-GDD feasibility | `get_replant_advice` (`replantFeasible`) | same | `replantFeasibleForDay(clock.day, stand.gddTarget)` | — | — | — | boolean | — | `observability.ts:2892`; `crop-zones.ts:1026` | source-verified |
+| Replant execution | `plant_field` `replant:true` | zoned ticket → `applyZoneDECommit` | `replantZone` requires failed/terminated/fallow stand, else `ZONE_OCCUPIED`; `canReplantZone` else `NO_REPLANT_WINDOW` | throws; no pre-check at ticket creation | `scheduler/index.ts:1182` unguarded | no recovery | exception surfaces as harness fault | no ledger | `crop-zones.ts:1108`, `:1026`; `crop-zone-commit.ts:1232-1255` | source-verified |
+| Failed-stand gate | — | — | whole-field `replantFailed` check; zoned: `replantZone` only, not at ticket time | — | — | — | — | — | `registry-work-order-planting.ts:876`, `:1861` | source-verified |
+| Terminate recovery | `terminate_crop` | field-work entry, phase `*` | whole-field clears `field.cropStand`; zoned operator path clears zone stand | clears stand | completes | `standStatus: fallow` | — | — | `crop-completion.ts:1743+` (`terminate_crop` branch); zone-commit | source-verified |
+| Zone-specific threat behaviour | — | `advanceAllZones` / `qualityForZone` | zone quality lacks `crustEmergenceFactor` and emerged telemetry | — | Night | no `emergedPlantsPerAcre` on zones | zone rows show no population | — | `agronomy.ts:2090-2180`; `crop-zones.ts:1990` | source-verified |
 
-**Findings:** F-SP-05 (High), F-SP-02 (Medium), F-SP-04 (Critical, terms/telemetry). Fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md). Runtime was not re-probed.
+## Gate summary
+
+| Gate | Result |
+|---|---|
+| Exposed | yes (`get_replant_advice`, `plant_field replant`, `terminate_crop`) |
+| Reachable | yes — but advice is blank and replant-window isn't pre-checked |
+| Executed | partial — frost kills, crusting only whole-field, replant can crash |
+| Effective | partial — zoned stands escape crusting emergence loss entirely |
+| Observable & recoverable | no — advice nulls on zoned; no safe rejection before `NO_REPLANT_WINDOW` throw |
+| Settled & durable | failed stands persist as `failed`, valued 0 |
+| Repeatable & economical | no — a replant ticket can either burn seed for nothing or crash the tick |
+
+## Findings touched
+
+- F-SP-05 (zoned stand not projected → replant advice null)
+- F-SP-06 (High: zoned stands escape crusting emergence loss)
+- F-SP-07 (Critical: unguarded `NO_REPLANT_WINDOW` throw → harness crash)

@@ -106,8 +106,14 @@ export interface PriceSignal {
   readonly ownerHours: number;
   /** Optional state-derived subject (counterparty id, crop id). */
   readonly subjectId?: string;
-  /** Optional state-derived standing band for reputation topics. */
-  readonly standingBand?: string;
+  /** Optional state-derived counterparty standing band for reputation topics. */
+  readonly counterpartyStanding?: string;
+  /** Advisor reputation-derived standing band that weighted this signal. */
+  readonly advisorStanding?: string;
+  /** Advisor standing score that weighted this signal. */
+  readonly advisorStandingScore?: number;
+  /** Advisor standing weight applied to the published error band. */
+  readonly advisorStandingWeight?: number;
   /**
    * Categorical topic truth (e.g. `storm: boolean`) captured at request time
    * and published on the delivered signal, so decision gates need not
@@ -122,8 +128,9 @@ export interface PriceSignal {
   readonly capBps?: number;
   /** Published accuracy of the source that delivered the signal. */
   readonly accuracy?: number;
-  /** Buying advice never changes buyer or counterparty standing. */
-  readonly standingEffect?: 'none';
+  /** Buying advice never changes buyer or counterparty standing; it only
+   * weights the published error band and the bounded price adjustment. */
+  readonly standingEffect?: 'advice-error-band';
 }
 
 /** A paid read staged for delivery on a future due day. */
@@ -146,6 +153,10 @@ export interface PendingAdviceRequest {
   /** Request-time truth snapshot retained when a topic must not refresh. */
   readonly groundedValue?: number;
   readonly subjectId?: string;
+  /** Advisor standing that weighted this request's published error band. */
+  readonly advisorStanding?: string;
+  readonly advisorStandingScore?: number;
+  readonly advisorStandingWeight?: number;
   /** Categorical topic truth carried to the delivered signal. */
   readonly topicData?: Record<string, unknown>;
 }
@@ -268,7 +279,7 @@ export function adviceTopicTruth(
 ): {
   readonly truth: number;
   readonly subjectId?: string;
-  readonly standingBand?: string;
+  readonly counterpartyStanding?: string;
 } {
   const market = state.market ?? createMarketState();
   const crop = marketCrop(subjectId ?? 'corn');
@@ -330,7 +341,7 @@ export function adviceTopicTruth(
     return {
       truth: score,
       ...(subjectId === undefined ? {} : { subjectId }),
-      standingBand: reputationBand(score),
+      counterpartyStanding: reputationBand(score),
     };
   }
   if (topic === 'price') {
@@ -355,6 +366,9 @@ export function makePendingAdviceRequest(input: {
   readonly readExpiresAt?: InfoDate;
   readonly groundedValue?: number;
   readonly subjectId?: string;
+  readonly advisorStanding?: string;
+  readonly advisorStandingScore?: number;
+  readonly advisorStandingWeight?: number;
   readonly topicData?: Record<string, unknown>;
 }): PendingAdviceRequest {
   const { current, lagDays } = input;
@@ -386,6 +400,15 @@ export function makePendingAdviceRequest(input: {
       ? {}
       : { groundedValue: input.groundedValue }),
     ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
+    ...(input.advisorStanding === undefined
+      ? {}
+      : { advisorStanding: input.advisorStanding }),
+    ...(input.advisorStandingScore === undefined
+      ? {}
+      : { advisorStandingScore: input.advisorStandingScore }),
+    ...(input.advisorStandingWeight === undefined
+      ? {}
+      : { advisorStandingWeight: input.advisorStandingWeight }),
     ...(input.topicData === undefined ? {} : { topicData: input.topicData }),
   };
 }
@@ -450,13 +473,22 @@ export function advanceAdviceNight(
       },
       capBps: ADVICE_SALE_PRICE_CAP_BPS,
       accuracy: observation.accuracy,
-      standingEffect: 'none',
+      standingEffect: 'advice-error-band',
       ...(grounded.subjectId === undefined
         ? {}
         : { subjectId: grounded.subjectId }),
-      ...(grounded.standingBand === undefined
+      ...(grounded.counterpartyStanding === undefined
         ? {}
-        : { standingBand: grounded.standingBand }),
+        : { counterpartyStanding: grounded.counterpartyStanding }),
+      ...(request.advisorStanding === undefined
+        ? {}
+        : { advisorStanding: request.advisorStanding }),
+      ...(request.advisorStandingScore === undefined
+        ? {}
+        : { advisorStandingScore: request.advisorStandingScore }),
+      ...(request.advisorStandingWeight === undefined
+        ? {}
+        : { advisorStandingWeight: request.advisorStandingWeight }),
     };
     dueSignals.push(signal);
     if (
@@ -555,10 +587,25 @@ export function adviceSaleMemo(signal: PriceSignal): string {
 }
 
 /**
+ * Confidence factor derived from the published observation precision. A wider
+ * error band means less trust in the reported value, so an advice-led sale
+ * applies a proportionally smaller (still capped) price adjustment.
+ */
+export function advicePrecisionConfidence(
+  observation: AdviceObservation,
+): number {
+  const value = Math.abs(observation.value);
+  const band = Math.max(0, observation.errorBand);
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return Math.round((value / (value + band)) * 10_000) / 10_000;
+}
+
+/**
  * Engine-owned, bounded price factor for a fresh advice-led spot sale, capped
- * by the published limit. A caller-supplied value can never reach settlement:
- * only persisted signals resolve, and a stale or unknown reference never
- * reaches here. Non-price topics stay advisory.
+ * by the published limit and damped by the observation's published precision.
+ * A caller-supplied value can never reach settlement: only persisted signals
+ * resolve, and a stale or unknown reference never reaches here. Non-price
+ * topics stay advisory.
  */
 export function adviceSalePriceMultiplier(
   signal: PriceSignal,
@@ -569,6 +616,7 @@ export function adviceSalePriceMultiplier(
     signal.observation.value,
     enginePriceCentsPerUnit,
     signal.capBps,
+    advicePrecisionConfidence(signal.observation),
   );
 }
 
@@ -576,6 +624,7 @@ function adviceBoundedMultiplier(
   value: number,
   enginePriceCentsPerUnit: number,
   publishedCapBps: number | undefined,
+  precisionScale = 1,
 ): number {
   if (
     !Number.isFinite(enginePriceCentsPerUnit) ||
@@ -592,7 +641,10 @@ function adviceBoundedMultiplier(
       Number.isFinite(callerCap) ? Math.max(0, callerCap) : 0,
     ) / 10_000;
   const drift = (value - enginePriceCentsPerUnit) / enginePriceCentsPerUnit;
-  const bounded = Math.max(-cap, Math.min(cap, drift));
+  const confidence = Number.isFinite(precisionScale)
+    ? Math.max(0, Math.min(1, precisionScale))
+    : 1;
+  const bounded = Math.max(-cap, Math.min(cap, drift * confidence));
   return Math.round((1 + bounded) * 10_000) / 10_000;
 }
 
@@ -603,7 +655,7 @@ export type AdviceContractDecision =
       readonly signalRef: string;
       readonly topic: 'basis' | 'hta';
       readonly signal: PriceSignal;
-      readonly standingEffect: 'none';
+      readonly standingEffect: 'advice-error-band';
       readonly capBps: number;
       readonly accuracy: number;
       readonly expiresAt: InfoDate;
@@ -620,7 +672,7 @@ export type AdviceContractDecision =
         | 'WRONG_TOPIC'
         | 'INVALID_VALUE';
       readonly reason: string;
-      readonly standingEffect: 'none';
+      readonly standingEffect: 'advice-error-band';
       readonly capBps: number;
     };
 
@@ -638,7 +690,7 @@ function adviceContractDecision(
       signalRef,
       code: resolution.code,
       reason: resolution.reason,
-      standingEffect: 'none',
+      standingEffect: 'advice-error-band',
       capBps: ADVICE_SALE_PRICE_CAP_BPS,
     };
   }
@@ -649,7 +701,7 @@ function adviceContractDecision(
       signalRef,
       code: 'WRONG_TOPIC',
       reason: `expected a ${topic} signal`,
-      standingEffect: 'none',
+      standingEffect: 'advice-error-band',
       capBps: ADVICE_SALE_PRICE_CAP_BPS,
     };
   }
@@ -672,6 +724,7 @@ function adviceContractDecision(
               value,
               enginePriceCentsPerUnit,
               signal.capBps,
+              advicePrecisionConfidence(signal.observation),
             ),
         );
   if (!Number.isFinite(appliedValue)) {
@@ -680,7 +733,7 @@ function adviceContractDecision(
       signalRef,
       code: 'INVALID_VALUE',
       reason: 'signal cannot price this contract rail',
-      standingEffect: 'none',
+      standingEffect: 'advice-error-band',
       capBps: ADVICE_SALE_PRICE_CAP_BPS,
     };
   }
@@ -689,7 +742,7 @@ function adviceContractDecision(
     signalRef,
     topic,
     signal,
-    standingEffect: 'none',
+    standingEffect: 'advice-error-band',
     capBps: ADVICE_SALE_PRICE_CAP_BPS,
     accuracy: signal.accuracy ?? signal.observation.accuracy,
     expiresAt: signal.expiresAt ?? {
@@ -747,7 +800,7 @@ export function adviceSignalView(state: FarmState): {
   readonly expiresAt: InfoDate;
   readonly signalExpiry: InfoDate;
   readonly capBps: number;
-  readonly standingEffect: 'none';
+  readonly standingEffect: 'advice-error-band';
   readonly signalRef: string;
 } | null {
   const signal = state.extendedSystems?.infoNetwork?.lastPriceSignal;
@@ -776,7 +829,7 @@ export function adviceSignalView(state: FarmState): {
       ADVICE_SALE_PRICE_CAP_BPS,
       Math.max(0, signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS),
     ),
-    standingEffect: 'none',
+    standingEffect: 'advice-error-band',
     signalRef: signal.signalRef,
   };
 }

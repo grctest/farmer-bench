@@ -1,37 +1,67 @@
-# Stage 8: Interaction with the enterprise it serves
+# 8. Interaction with the enterprise it serves
 
-**Stage verdict: Fully functional** (with one Low finding) — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-The feeder's persisted delta is consumed by the herd tick, and every failure path emits a notice rather than failing silently.
+Behaviour with no asset, no power and no feed; the named downstream read that
+consumes the reserve delta; visibility of a failed/unpowered feeder.
+
+## Source trace (no runtime probe)
+
+**Control Night with no asset.** A rule with no matching asset resolves through
+`assetForRule` to `undefined`; `runNightAutomations` records
+`no_execution_seam`, appends `AUTOMATION_RULE_ADVISORY`, and returns. The
+economic state (ledger, cash, inventory, livestock, condition) is unchanged;
+only `notices` and the derived `lastAutomationNight` execution log change.
+
+**No feed input.** With a serviced, powered, bound feeder and no feed lot,
+`autoFeed` computes `deliveredKg = 0` and returns `AUTOMATION_NO_FEED` with the
+same state reference, so `didWork` is false and `useAutomationAsset` does not
+wear condition. No inventory value is moved and the herd's reserve does not
+increase. The notice maps to `enablingTool: 'order_input'` in
+`observe-alerts.ts`.
+
+**No power.** If `powerAvailable` is false (grid down, no usable backup), the
+rule is skipped with `power_unavailable`; the `POWER_UNAVAILABLE` notice is
+emitted and no feed is drawn.
+
+**Named downstream read.** The persisted delta is consumed by:
+- `herdHasTickReserves` (`livestock-tick.ts`) compares `feedReserveKg` against
+  `feedNeedKg = head × daily_feed_kg_per_head / 4`;
+- `updateLivestock` (`livestock.ts`) consumes `min(feedReserveKg, feedNeeded)`
+  per tick and drives `feedSufficiency`, production and starvation mortality;
+- `collectRawSums` (`scoring.ts`) values the reserve for NAV.
+
+So the 2 kg/head/night moves real value from the feed lot to the herd reserve
+once, and the livestock tick is the consumer. The herd's own grazing/reserve
+logic still reports hunger when the 2 kg/head (a supplement) is not enough for
+the species' daily need, so a running feeder does not mask an under-fed herd.
+
+**Failed/unpowered feeder is not silent.** The Night run emits
+`AUTOMATION_NO_FEED`, `AUTOMATION_FEED_HELD`, `POWER_UNAVAILABLE` or
+`AUTOMATION_RULE_ADVISORY`; the livestock tick independently emits
+`HERD_HUNGER_THIRST`-class notices when the reserve is short. Both are visible
+in `get_observation` notices and alerts.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | The interaction is engine-internal (Night loop), not a separate tool. |
-| Reachable | PASS | Requires one linked herd with positive head and feed inventory, or a generator-backed power supply. |
-| Executed | PASS | `autoFeed` mutates the linked herd's reserve; the livestock system then consumes it in the same tick order (scheduler before livestock in `CANONICAL_SYSTEM_ORDER`). |
-| Effective | PASS | `herdHasTickReserves` reads the reserve each tick; a shortfall feeds the health/penalty path. |
-| Observable and recoverable | PASS | `AUTOMATION_FEED_DELIVERED`, `AUTOMATION_FEED_HELD`, `AUTOMATION_NO_FEED`, `AUTOMATION_NO_HERD`, `POWER_UNAVAILABLE` and `AUTOMATION_RULE_ADVISORY` are all appended as notices. |
-| Settled and durable | PASS | Reserve and value persist on the herd; NAV moves with the lot value. |
-| Repeatable and economical | NOT VERIFIED | No season run. |
+| No asset ⇒ advisory only, no economic mutation | source-verified | `automation.ts#runNightAutomations` |
+| No feed ⇒ `AUTOMATION_NO_FEED`, no wear | source-verified | `automation-effects.ts#autoFeed`; `automation.ts#executeAutomationAsset` |
+| No power ⇒ `power_unavailable`, no draw | source-verified | `automation.ts#runNightAutomations` |
+| Herd tick consumes `feedReserveKg` | source-verified | `livestock-tick.ts#herdHasTickReserves`; `livestock.ts#updateLivestock` |
+| Reserve value counted once in NAV | source-verified | `scoring.ts#collectRawSums` |
+| Failed/unpowered feeder emits a visible notice | source-verified | `automation.ts` notice branches; `observe-alerts.ts` |
 
-## Trace
+## Judgement
 
-- Delivery: `src/farmbench/engine/automation-effects.ts#autoFeed` (105–211), described in stage 5.
-- Consumption: `src/farmbench/engine/livestock.ts#updateLivestock` (230–334) computes `feedNeeded = head × feedKgPerHead`, `feedConsumedKg = min(feedReserveKg, feedNeeded)`, reduces `feedReserveKg` and `feedReserveValueCents` proportionally, and flags `feedOk`-style shortage state.
-- Per-tick gate: `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` (393–441): `feedNeedKg = head × daily_feed_kg_per_head / 4`, `feedOk = feedReserveKg >= feedNeedKg`; the returned boolean joins the penalty gates. Water shortages emit their own notice; feed shortage does not (it shows up through downstream health).
-- NAV: `src/farmbench/engine/scoring.ts#collectRawSums` (771–779) adds `feedReserveValueCents` to the inventory bucket, so the feeder's transfer is NAV-neutral.
-- Control behaviour: with no asset the rule only appends an advisory; with no feed the effect returns `AUTOMATION_NO_FEED` and no state change and no wear; with no power it returns a `POWER_UNAVAILABLE` notice and no effect.
+**Pass.** The feeder is coupled to the real herd reserve and cannot deliver
+without feed or power; failures remain visible. The audit brief asked for a
+control Night to be *run*; that was not executed, so this is a source trace
+rather than a runtime demonstration.
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- Control Night with no asset, no power and no input leaves state unchanged: no farm-production state changes; notices and `lastAutomationNight` are appended, and an existing outage counter may still advance by one Night in `advancePowerNight`.
-- Named downstream read consumes the persisted delta: yes, `feedReserveKg` is read by `herdHasTickReserves` and consumed by `updateLivestock`.
-- A failed or unpowered feeder does not leave the enterprise silently unserved: it does not, because each path emits a notice. The herd can still go short if no one restocks feed, and there is no herd-level feed-shortage alert (only the feeder's `AUTOMATION_NO_FEED`), which is a bounded observation gap.
-
-## Findings
-
-- **AF-L1 (Low)** — if the linked herd disappears (sold or dead) while the rule and asset remain, `autoFeed` finds zero head and returns no notes and no state change; the execution row says `asset_executed:auto_feeder` with `applied: false`, but no `herd_missing`/advisory is emitted and the asset still counts toward the labour saving. The agent is not told to re-link or cancel.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified` (no runtime control run)
+- Runtime probe: not performed
+- Stage verdict: functional

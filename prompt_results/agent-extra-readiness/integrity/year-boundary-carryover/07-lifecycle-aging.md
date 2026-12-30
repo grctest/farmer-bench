@@ -1,49 +1,41 @@
-# Stage 7 - Lifecycle aging
+# 07 — Lifecycle aging
 
-## What this stage is for
+Stage goal: confirm `financialLifecyclesNight` carries calendar-keyed lifecycle records across the boundary instead of resetting them at year 1 day 1.
 
-Confirm that `financialLifecyclesNight` carries calendar-keyed lifecycle records across day 365 and settles or expires them on the right side of the boundary, and check adjacent calendar-keyed aging in the same Night openers.
+## Source chain (source-verified)
 
-## Traced path
+- `src/farmbench/engine/finance/lifecycle-night.ts:30` (`financialLifecyclesNight`) → `src/farmbench/engine/financial-lifecycle.ts:63` (`advanceFinancialLifecycles`), called from `finance-system.ts:158` at the start of every Night combo (`createFinanceSystem`).
+- Calendar-keyed records and their comparators use `(yearIndex, day)` pairs, not a resetting index:
+  - `options.ts:487` `optionExpired`: `yearIndex > expiresYearIndex || (yearIndex === expiresYearIndex && day >= expiresDay)`.
+  - `ecosystem-markets.ts:930` `ecosystemRecordExpired`: same year+day comparison on `endsYearIndex`/`endsDay`.
+  - `lease-engine.ts:1842` `expireRentRenegotiations`: `nowAbsolute = yearIndex * 365 + (day - 1)` compared against the persisted deadline.
+  - `lease-engine.ts` `closeExpiredLandAuctions`: year+day comparison on `closesYearIndex`/`closesDay`.
+- The Night composer also calls `communityComplaintsNight` and `disposalCompoundingNight` first (`lifecycle-night.ts:13-50`), matching `lat.md/finance-night.md#Lifecycle and structure wear`.
 
-1. `src/farmbench/engine/finance-system.ts#createFinanceSystem` runs only on Night and calls `communityComplaintsNight`, then `financialLifecyclesNight`, then `structuresWearNight` (lines 158-161) with `clock = context.completedClock`.
-2. `src/farmbench/engine/finance/lifecycle-night.ts#financialLifecyclesNight` (lines 29-39) forwards to `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles`.
-3. That sweep settles expiring options (`optionExpired`), expires negotiation sessions, settles or expires ecosystem records, closes land auctions and expires rent renegotiations (`financial-lifecycle.ts` lines 81-382).
+## Probe result (seed 1)
 
-Each comparator was read:
+An open long-call option fixture `OPT-PROBE-1` (opened year 0 day 360, `expiresYearIndex: 1, expiresDay: 5`) was left in `options.positions` across the boundary:
 
-| Record | Comparator | Boundary handling |
-| --- | --- | --- |
-| Option position | `src/farmbench/engine/options.ts#optionExpired` lines 488-497 | `yearIndex > expiresYearIndex` or same year and `day >= expiresDay` - monotone |
-| Negotiation session | `src/farmbench/engine/negotiation.ts#isExpired` lines 444-459 | same-year pair, missing year means never expires |
-| Ecosystem record | `src/farmbench/engine/ecosystem-markets.ts#ecosystemRecordExpired` lines 791-803 | same-year pair, missing year means never expires |
-| Land auction | `src/farmbench/engine/lease-engine.ts#landAuctionLotExpired` lines 1091-1103 | same-year pair |
-| Rent renegotiation | `src/farmbench/engine/lease-engine.ts#expireRentRenegotiations` lines 1810-1839 | absolute ordinal `yearIndex * 365 + day - 1` |
+| Clock | Option status | Notice |
+|---|---|---|
+| year 0 day 360 (fixture) | `open` | — |
+| year 1 day 2 (7-day sleep crossed boundary) | `open` | — |
+| year 1 day 16 (14 more days, includes the year 1 day 5 Night) | `expired` | `OPTION_AUTO_SETTLED` — "Option OPT-PROBE-1 expired automatically at 459 cents" |
+
+The option did **not** expire at the boundary, did not reset its expiry, and settled on the exact `expiresYearIndex 1 / expiresDay 5` Night. The settlement went through `settleOptionPosition` inside `advanceFinancialLifecycles` with the current `clock.yearIndex`/`clock.day`.
+
+## Committed cross-year artifact
+
+`docs/reference/consequence-wheat-730d-baseline.json` (seed 1, `days: 730`) declares the same boundary contract:
+`boundary.dayOrdinal: 365`, pre-snapshot `yearIndex 0, day 365`, post-snapshot `yearIndex 1, day 1`, and an expected diff of "no diff except the clock advance".
 
 ## What works
 
-- The lifecycle sweep has a live caller in the Night composer, and the ecosystem-program seam is forwarded from the catalog (`src/farmbench/engine/systems.ts` lines 111 and 209-211).
-- Records that carry both a year index and a day are compared lexicographically or on absolute ordinals, so year 1 day 1 correctly sorts after year 0 day 365. Nothing resets them.
-- Settlement notices are stamped with the real clock and deduplicated by stable ids, so a boundary settlement is observable.
-- `resetFoodBankIntake` computes its reset date from a true ordinal (`src/farmbench/engine/community.ts` lines 325-341).
+- `financialLifecyclesNight` carries year-keyed lifecycle records across the crop-year boundary and settles them by year index + day.
+- `structuresWearNight` continues to run weekly/monthly after the boundary.
 
-## What is broken or missing for an agent
+## What is broken or missing
 
-- **F-06 (Low)**: lifecycle records that lack a year field never expire. `ecosystemRecordExpired` returns `false` when `endsYearIndex`/`endsDay` are missing (lines 796-798), and `isExpired` returns `false` when a negotiation lacks `expiresYearIndex`/`expiresDay` (lines 449-454). Legacy or partially migrated records therefore age forever instead of carrying across.
-- **F-07 (Low)**: `structuresWearNight` keys monthly wear to `ctx.clock.day % 30` (`src/farmbench/engine/finance/structure-wear-night.ts` line 21), a crop-year day that restarts at the boundary. Wear falls on days 30...360 in year 0 and again on day 30 of year 1: the gap between day 360 and day 30 is 35 days, not 30. It continues, but the cadence is not calendar-continuous.
-- **F-08 (Low)**: the complaint-notice dedupe in `communityComplaintsNight`'s callees uses `(notice.day ?? 0) > clock.day - 7` without a year check (`src/farmbench/engine/community.ts` lines 1548, 1599 and 1705). During the first seven days of year 1 the threshold is <= 0, so any historical complaint notice from any year suppresses new ones.
-- `patronageSettlesTonight` and the insurance settlement key on `clock.day === 365` each year (`finance-system.ts` line 158, `src/farmbench/engine/finance/insurance-night.ts` line 187). That is annual by design, but it means a multi-year run repeats year-end settlement passes; this lens did not audit whether every one of them is year-idempotent.
+- **Monthly wear cadence (F5, low):** `structuresWearNight` gates on `ctx.clock.day % 30 !== 0` (`finance/structure-wear-night.ts:21`), where `clock.day` resets at 365. The interval from year 0 day 360 to year 1 day 30 is 35 days instead of 30, so the "monthly" decrement stretches across the boundary. Keying the cadence to `absoluteRunDay` (mod 30) would make it continuous.
+- The option fixture had to be injected directly because there is no public tool that sells a far-dated option in this test; the live `financialLifecyclesNight` helper still processed it on the real Night path.
 
-## Fixes
-
-- Treat a missing year field as year 0, or reject the record at restore, instead of treating it as immortal (F-06).
-- Key structure wear to an absolute ordinal (`absoluteRunDay(yearIndex, day) % 30`) so the cadence is continuous (F-07).
-- Compare notice year and day together, or use `clockAtTick`/an absolute ordinal, in the three dedupe windows (F-08).
-- Add a multi-year finance regression that expires one record of each kind just after the boundary.
-
-## Cross-references
-
-- `lat.md/finance-night.md#Lifecycle and structure wear`
-- `lat.md/finance.md#Finance and capital#Lifecycles and reports`
-- `lat.md/core-primitives.md#Calendar`
-- Findings: F-06, F-07, F-08

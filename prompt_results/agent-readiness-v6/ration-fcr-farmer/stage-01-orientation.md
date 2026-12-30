@@ -1,29 +1,26 @@
 # Stage 1 — Orientation
 
-Persona question: can the agent ground itself on phase needs, feed/water cover, quality, weight and condition, and are ration/shortage readings state-derived with a named next action?
+**Verdict: Partially functional (source-verified; not runtime-probed).**
 
-## Evidence matrix
+Seed 1, ruleset `realism_v1`, canonical opening farm (`scenario.ts:516`), 365-day horizon. Opening livestock `H-001` (layer, 60 head) makes the `livestock` domain active.
 
-| Gate | Result | Evidence class | Source |
-|---|---|---|---|
-| Exposed (one entry, phase, provider-visible, schema) | Pass | source-verified | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`get_herd_status`, order in PLACEHOLDER_TOOLS, available in all phases); `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`get_winter_ration` order 24.9, phase `*`, readOnly); `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (`manage_livestock` order 81, M/A/E, `manage_water` order 81.2) |
-| Reachable | Pass | source-verified | `availableToolsForState` (`src/farmbench/tools/registry.ts#availableToolsForState` L1054) filters `manage_livestock` by `available: state.livestock.length > 0` and `prerequisite: 'livestock'`; opening H-001 satisfies it. `get_herd_status`/`get_winter_ration` are phase `*` reads. |
-| Executed | Pass | source-verified | `get_herd_status` → `invoke E2` reader in `foundation.ts` (L1062 special-cases its cursor/limit/detail); `get_winter_ration` handler → `winterRationForHousing` + `effectiveWaterHeated`; `manage_livestock` → `manageLivestock` handler table (`LIVESTOCK_ACTION_HANDLERS`, `registry-livestock.ts` L3634 feed/water mapped to `feedLivestock`/`waterLivestock`). Dispatcher validates/normalizes via `invokeToolCore` (dispatcher.ts L1084). |
-| Effective | Pass | source-verified | Reads are projections of persisted state; they need no mutation. `herdDecisionProjection` (`observe-alerts.ts#herdDecisionProjection` L4146) computes ration from persisted `feedLot.components` via the same `evaluateRation` the nightly pass uses (L4083-4087), and reserve cover from `reserveQualityReport` (L4156). Advisory `dailyOutput` is explicitly `settlementInput: false` (L4237). |
-| Observable / recoverable | Pass | source-verified | `get_winter_ration` returns `enablingTool: 'manage_livestock'`, `heatingEnablingTool: 'manage_water_ops'`, `shelterEnablingTool: 'move_herd'` (field-work.ts L1899-1903); `get_herd_status` carries care ages/neglect from `careStatus` (`lat.md/livestock.md#Herds`, corroborated in source via `careStatus`). |
-| Settled / durable | N/A | — | Pure reads; settlement traced in stages 4–7. |
-| Repeatable / economical | Pass | source-verified | Reads are phase-`*` and idempotent; `get_observation`/`get_herd_status` cap paging (cursor/limit ≤25 per lat.md/tool-plumbing.md#Time and foundation). |
+## Tool surface and trace
 
-## Full trace
+| Gate | Public tool / action | Schema & registration | Handler | State / mutation | Observation | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `get_herd_status` (`*`) | `foundation.ts:145-186`; placeholder entry, phase `*`, domain `livestock`; generated closed schema | `foundation.ts:1161-1229` → `herdStatus` `:315+` | read-only | returns `herds[]` with `feedReserveKg`, `waterReserveL`, `herdRationStatus`, `bunkCmPerHead`, `withdrawal`, alerts | source-verified |
+| Exposed | `manage_livestock` (`M/A/E`) | `livestock.ts:131-140`; `available: state.livestock.length > 0`, `prerequisite: 'livestock'` | `registry-livestock.ts#manageLivestock:257`; `inspect` at `:268`, `reserves` in `registry-livestock-depth.ts:217-243`, `growth_curve` at `:200-215` | read-only | per-herd / per-animal scope; reserves report | source-verified |
+| Exposed | `get_winter_ration` (`*`) | `field-work.ts:1991-2028`; phase `*`, read-only, domain `field_work` | same entry `invoke` | read-only | `ration`, `waterHeated`, `enablingTool`, `heatingEnablingTool`, `shelterEnablingTool` | source-verified |
+| Reachable | All three | `get_herd_status` needs no herd (empty array when none); `manage_livestock` gated on `livestock`; `get_winter_ration` returns `NOT_FOUND` for an unknown `herdId` | — | — | — | source-verified |
+| Resulting read is state-derived | `herdRationStatus` | `livestock-ration.ts:1547-1577` | `evaluateRation` + `reserveQualityReport` + `publishedCoverDays` | reads `feedLot.components`, `feedReserveKg`, `waterReserveL`, weather | feed/water days remaining, completeness | source-verified |
+| Next action named | alerts only | `reserveAlerts` names `manage_livestock` action `feed` (`livestock-reserves.ts:830-838`); freeze alert names `manage_water` (`:840-846`); tick notice names `heat_trough`/thaw (`livestock-tick.ts:408-436`) | — | — | `herdRationStatus` itself names no next action (RF-04) | source-verified |
 
-- **Public tool/action + schema.** `get_herd_status` provider schema declares `herd_id`, `detail`, `cursor`, `limit` (`lat.md/tool-catalog.md#Provider schema surface`; `foundation.ts#foundationToolEntries`). `manage_livestock` accepts `inspect`, `reserves`, `growth_curve` via its advertised action enum (`livestock.ts` L97 description; `registry-livestock.ts#manageLivestock`). `get_winter_ration` is read-only with optional `tMinC`, `silageQuality`, `shelterKind` (field-work.ts L1861-1889).
-- **Registration/availability predicate.** Unique names enforced at registry construction (`TOOL_BY_NAME` throws on duplicates, registry.ts L908-917); `providerVisibleTools` (L968) hides placeholders, and none of these three carries `placeholder: true` (`lat.md/tool-plumbing.md#Time and foundation`).
-- **Handler.** `manageLivestock` splits `inspect` before herd lookup; `reserves`/`growth_curve` are handed to `manageLivestockDepth` (`lat.md/tool-plumbing.md#Livestock action tables`).
-- **Engine mutation.** None (reads). `herdDecisionProjection` calls `reserveQualityReport` (`livestock-reserves.ts#reserveQualityReport` L295), which emits low-quality/frozen/<1-day-cover alerts with the same quality shares that drive mortality (L361-375).
-- **Scheduler/Night caller.** `buildObservation` merges `herdDecisionProjection` (`observe.ts#buildObservation`, call at observe.ts L4446; `observe.ts#observationHerdDecision` L1620).
-- **Persisted state/invariants.** Reads only; `assertStateInvariants` runs on every dispatch commit (dispatcher.ts L1620) and each tick (tick.ts L117).
-- **Observation/alert.** Alert enabling hints normalized by `noticeEnablingTool` / `resolveEnablingTool` (`observe-alerts.ts#noticeEnablingTool`; `enabling-tool-aliases.ts`), so text-only agents are not pointed at phantom tools.
-- **Ledger/NAV settlement.** Not applicable to reads; `computeNav` later includes the livestock bucket (`scoring.ts#computeNav` L1032, `FORCED_LIQUIDATION_HAIRCUTS.livestock = 0.85` L1059).
-- **Exact source symbols.** `foundation.ts#foundationToolEntries`, `field-work.ts#get_winter_ration`, `livestock.ts#livestockToolEntries`, `registry-livestock.ts#manageLivestock`, `observe-alerts.ts#herdDecisionProjection`/`#herdRationProjection`, `livestock-reserves.ts#reserveQualityReport`/`#reserveCoverageDays`, `observe.ts#buildObservation`.
+## Friction and defects
 
-**Stage verdict: fully functional** at the read/orientation layer (all applicable gates pass). **Evidence class: source-verified** — no runtime re-probe.
+- **RF-04** — `herdRationStatus` publishes coverage numbers but no `enablingTool`/`enablingAction`; the stage brief asks that the reading name the next feeding or water action.
+- **RF-05** — `manage_livestock action=reserves` and `get_winter_ration` accept caller-supplied `tMinC`/`heatedWater`/`shelterKind`, overriding the state-derived thermal reading. `get_winter_ration` also reads `silageQuality` which the closed generated schema does not admit.
+- **RF-03** — `herdDecisionProjection.nutrition` and `reserveAlerts` compute feed/water cover from the generic 5 kg / 30 L defaults, not the species catalog need (layer 0.11/0.25, dairy 22/80).
+
+## Stage verdict
+
+The observation stage is exposed, reachable, state-derived and observable through alerts, but the per-herd ration readout omits an explicit next step (RF-04) and relies on species-agnostic defaults for its hunger/thirst tiers (RF-03). No runtime claim is made.

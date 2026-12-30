@@ -1,38 +1,78 @@
-# Stage 9: NAV, write-down and scoring
+# 9. NAV, write-down and scoring
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Verify `computeNav` / `computeDetailedNav` price the generator asset once, the write-down comes
+from persisted condition and the failed flag, a repair restores it, `FAILED_BIN_SPOILAGE_STEP`
+and `failedStorageSpoilageFactor` reach the sale side, and the opt-in power-continuity bucket has
+a live consumer.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_nav_breakdown` and NAV buckets are provider-visible |
-| Reachable | PASS | NAV computed on every season/scoring pass |
-| Executed | PASS | infrastructure NAV helper folded into `structures` in both bases |
-| Effective | PASS | failed generator reduces NAV once via condition + repair write-down; repair restores it |
-| Observable and recoverable | PASS | `infrastructureAssetNavCents` audit bucket disclosed, neutral when absent |
-| Settled and durable | PASS | reconciliation asserts parts sum to whole; invariants survive tick/year boundary |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Generator asset priced in NAV | `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` via `src/farmbench/engine/scoring.ts#collectRawSums` | pass | source-verified |
+| Basis = registration cost | `asset.registrationCostCents ?? infrastructureRegistrationCostCents(asset.kind)` (generator 100,000c) | pass | source-verified |
+| Condition write-down | `Math.max(0, round(basis × condition/100) − round(failed ? repairCostCents : 0))` | pass | source-verified |
+| One failure write-down | failed subtracts `repairCostCents` once; no duplicate `resaleValueCents` book for infrastructure | pass | source-verified |
+| Repair restores NAV | condition 100, failed false → basis × 1, no haircut; cash down by `repairCostCents` | pass | source-verified |
+| No double counting inside `structures` | `collectRawSums` excludes assets linked to structures from `unlinkedInfrastructureAssetNavCents`, while `infrastructureAssetNavCents` is exposed as an audit sub-bucket | pass | source-verified |
+| Detailed NAV includes the bucket | `src/farmbench/engine/scoring.ts#computeDetailedNav` (line ~1101) | pass | source-verified |
+| Single-authority weather write-down | `applyStructureWeatherDamage` writes structure condition/resale; for infrastructure the persisted condition is the single input to NAV | pass | source-verified |
+| Storm damage reduces NAV | condition drop × basis via `infrastructureAssetNavValueCents` | pass | source-verified |
+| `FAILED_BIN_SPOILAGE_STEP = 0.25` | `src/farmbench/engine/infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP` | pass | source-verified |
+| Spoilage reaches sale side | `failedStorageSpoilageFactor` used; sale-side shrink in `src/farmbench/engine/market-system.ts` and `src/farmbench/engine/crop-quality.ts` | pass | source-verified |
+| Power-continuity bucket consumer | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (line ~713) uses `power.availabilityFactor`, opt-in only | pass | source-verified |
+| Bucket freshness on repair | bucket not recomputed by infrastructure mutations | **gap (F-GEN-02)** | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action.** `get_nav_breakdown` (observability.ts) reads `computeDetailedNav`/`reconcileNavBreakdown`; `get_infrastructure_status`/`get_power_status` provide the underlying asset/power state.
-- **Registration / availability predicate.** NAV is engine-owned; no tool predicate.
-- **Handler / engine mutation.** `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (27–40): each asset contributes `max(0, round(basis × condition/100) − round(failed ? repairCostCents : 0))`, where `basis = infrastructureRegistrationCostCents(kind)` (100,000c for generator). Absent seam is exactly 0.
-- **NAV integration.** `src/farmbench/engine/scoring.ts#collectRawSums` computes the same helper once (788), adds it into `structures` (790–796) and repeats it as the audit bucket `infrastructureAssetNavCents` (858); `#computeNav` (1032) and `#computeDetailedNav` (1922) both consume the collected sums, so both holding and forced bases carry it. `#reconcileNavBreakdown`/`#assertNavBreakdownReconciles` keep parts summing to the whole.
-- **Single-authority structure write-down.** `infrastructure-assets.ts#applyStructureWeatherDamage` (1307–1447) writes structure condition and resale together via `applyStructureConditionWrite`; `scoring.ts#structureNavBasisCents` (431–437) prices `fullResaleValueCents`, `#structureWriteDownCents` (440–458) applies exactly one write-down (`resale − full`), and `#environmentalQualityBreakdown` (569–755) adds the signed structure-condition delta. This is documented in `lat.md/scoring.md#Single-authority valuation adjustments` and is **structure-side**; the generator (an infrastructure asset, not a `structures[]` entry) is priced by `infrastructureAssetNavValueCents`, which is the single authority for its book value.
-- **Spoilage reach (other assets, scope boundary).** `FAILED_BIN_SPOILAGE_STEP = 0.25` (infrastructure-assets.ts:1188) and `#failedStorageSpoilageFactor` (1203–1231) reach Night shrink (`market-system.ts:631`) and the storage gate (`storage.ts:2435`) for linked bin/silo/flower coolers. These are not generator-owned; noted only because the prompt asks to confirm the sale side.
-- **Power continuity bucket (opt-in).** `scoring.ts#environmentalQualityBreakdown:680–687` reads `extendedSystems.power.availabilityFactor` (default 1 = neutral) and writes down `automationCapitalCents(state) × (1 − availability)`. The producer is `power-system.ts#applyPowerAvailabilityBucket` (217–230), which writes the factor **only when `powerAvailabilityBucketEnabled(state.runConfig)`** is true; `derivePowerAvailabilityFactor` (193–213) derives it from generator coverage/endurance. `assertPowerAvailabilityParity` (invariants-extra.ts:446–463) checks producer/consumer agreement on opt-in runs. Confirmed consumer before crediting it (scope guardrail): the default standard run leaves this bucket neutral; the failed generator still reduces NAV through `infrastructureAssetNavValueCents`. Committed-artifact: `lat.md/scoring.md#Bucket producers and basis labels` records a −2,500,000c write-down with the flag on and one `auto_feeder`; no runtime re-probe here.
-- **Persisted state and invariants.** NAV is derived from persisted state each call; `assertStateInvariants` and NAV reconciliation keep the books consistent across ticks and year boundaries.
+- **Public tools/actions:** `get_nav_breakdown` (and `get_observation`'s NAV) read the computed
+  breakdown; `repair_infrastructure_asset` / `register_infrastructure_asset` mutate the inputs.
+- **Availability predicate:** read tools are always registered; the post-repair bucket refresh is
+  the missing step.
+- **Handler / engine mutation:** none for NAV; `computeNav` is a pure read of state.
+- **Scheduler/Night caller:** `scoring` is a reporting system in `runTick`; it runs after finance.
+- **Persisted state and invariants:** NAV is computed each read; `extendedSystems.power.availabilityFactor`
+  is persisted only under `runConfig.enablePowerAvailabilityBucket` and guarded by
+  `assertPowerAvailabilityParity`.
+- **Observation / alert:** `get_nav_breakdown` publishes the reconciliation; the audit bucket
+  `infrastructureAssetNavCents` appears in the list of NAV components.
+- **Ledger / NAV settlement:** registration posts `structures` debit / `cash` credit; repair posts
+  `repairs` debit / `cash` credit; the NAV change is therefore paired with real cash. Fuel burn on
+  outage nights posts `utilities`/`cash`.
+- **Repeatability:** `navAssetTotalCents` / `navLiabilityTotalCents` exclude duplicate audit
+  buckets; `reconcileNavBreakdown` verifies the parts sum once.
 
-## Entity-specific checks
+## Source-derived arithmetic (generator)
 
-- A failed generator reduces NAV once: condition falls (e.g. 100 → 85 on a newly failed inspection) and the `failed` write-down subtracts `repairCostCents` (15,000c) once. Repair sets condition 100 and `failed:false`, restoring the full basis; no double count because the same helper prices both.
-- No `assetNavCents` wrapper duplicates the structure/generator write-down (documented in `lat.md/scoring.md`). Source-verified.
-- Economic interpretation (profit) is separate and not established by NAV mechanics alone.
+| State | Basis (c) | Condition | Failed | Repair cost (c) | NAV contribution (c) |
+|---|---|---|---|---|---|
+| Registered healthy | 100,000 | 100% | false | 15,000 | 100,000 |
+| Inspection-damaged, failed (condition 85) | 100,000 | 85% | true | 15,000 | 85,000 − 15,000 = 70,000 |
+| Storm from 100% to 60% | 100,000 | 60% | false | 15,000 | 60,000 |
+| Repaired | 100,000 | 100% | false | 15,000 | 100,000 (cash −15,000) |
 
-## Findings
+The write-down is single-authored: condition is the only valuation input for the asset (there is no
+copied `resaleValueCents`), and `failed` adds the one repair-cost step. The `powerContinuityCents`
+bucket is a separate, opt-in valuation of `automationCapitalCents` that becomes 0 during an outage
+when `derivePowerAvailabilityFactor` is 0; it is live but only when enabled.
 
-- No stage-specific finding.
+## Gate assessment
 
-Back to the [pack index](README.md).
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass |
+| Observable/recoverable | pass for the audit bucket |
+| Settled/durable | pass — single cash posting and recomputed NAV |
+| Repeatable/economical | **partial** — `availabilityFactor` can remain stale on repair (opt-in) |
+
+## Status
+
+**Partially functional.** NAV pricing and the single write-down are correct; the opt-in power
+continuity bucket can go stale after a generator repair (F-GEN-02).
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

@@ -1,51 +1,51 @@
-# Stage 2 — Geometry
+# 02 — Geometry
 
-**Question:** drive `createGridRef` for a 1 m field; do rows, cols and `CHUNK_CELLS` yield the expected
-raster count?
+**Question:** drive `createGridRef` for a 1 m field; do rows, cols and
+`CHUNK_CELLS` yield the expected raster count?
 
-## What works (source-verified)
+## Source
 
-- `src/farmbench/engine/spatial/grid.ts#gridGeometryFor` (:43–76) is the single geometry authority:
-  `cols = max(1, ceil(widthM / cellM))`, `rows = max(1, ceil(heightM / cellM))`, `cells = rows * cols`,
-  `chunkCols = ceil(cols / CHUNK_CELLS)`, `chunkRows = ceil(rows / CHUNK_CELLS)`, `chunks = chunkRows *
-  chunkCols`. `CHUNK_CELLS = 64` (:10), so a chunk is a 64×64 block = up to 4,096 cells (confirmed by
-  `#cellOffsetInChunk` :125–136 returning offsets 0..4095), not 64 cells total.
-- `#createGridRef` (:79–90) returns the full geometry; it is reachable from a run through
-  `src/farmbench/engine/spatial/layers.ts#allocFieldGrid` (:168) — live caller
-  `grid-tick#ensureFieldGrid` (:768) — and through
-  `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder` (:975). So 1 m geometry is
-  genuinely instantiated on a live run, not test-only.
-- Concrete opening field (200 m × 809 m from `scenario.ts`:711–712, 40 acres per
-  `catalog/parcels.ts#STARTING_LEASED_ACRES`:83):
-  - 1 m: `cols = 200`, `rows = 809`, `cells = 161,800`; `chunkCols = 4`, `chunkRows = 13`,
-    `chunks = 52`.
-  - This matches `lat.md/spatial-internals.md#Cell addressing and hashing`, which states linear index
-    `row * cols + col` and chunk-local offsets.
-- `#cellIndex` (:93–105), `#chunkOfCell` (:108–122), `#chunkCellRange` (:163–185) and `#cellsOfChunk`
-  (:188–199) give sorted, chunk-scoped iteration. `#DirtyChunks` (:205–273) tracks changed 64×64 chunks
-  as a bitset; initial allocation marks all chunks dirty (`ensureFieldGrid`:776–777).
+- `src/farmbench/engine/spatial/grid.ts#CHUNK_CELLS` = 64 (line 10).
+- `gridGeometryFor(widthM, heightM, cellM)` (line 43): `cols = max(1, ceil(w/cellM))`,
+  `rows = max(1, ceil(h/cellM))`, `cells = rows*cols`,
+  `chunkCols = ceil(cols/64)`, `chunkRows = ceil(rows/64)`, `chunks = chunkCols*chunkRows`.
+- `createGridRef` (line 79) is the single geometry constructor and calls
+  `gridGeometryFor`; it throws on empty `fieldId`, non-positive dimensions, or a
+  cell size other than 1/5/10.
+- `buildGridRefForField` (`src/farmbench/engine/scenario.ts:495`) defaults to
+  `cellM = 1` and stores the same geometry as `widthCells`/`heightCells`/`chunkCells`.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (`--seed 1`, F-001 = 200 m × 809 m)
 
-- **`ceil` inflates cell count above area/cellM².** 200×809 m is exactly 161,800 m² but a 40-acre
-  equivalent square side (402.3 m) rounds to 403×403 = 162,409 cells at 1 m. The cap can bind slightly
-  before `acres * 4046.86 / cellM²`. This is prior finding F3 and is still present. It is low severity and
-  documented behaviour (`gridGeometryFor` uses `ceil`), but an agent reasoning from acres may mispredict
-  the cap boundary by ~0.4%.
-- **`lat.md/spatial-internals.md#Cell addressing and hashing` calls them "64-cell chunks"** while the code
-  is 64 cells per side (4,096 per chunk). The doc is ambiguous; an agent budgeting chunk work by 64 cells
-  would under-estimate by 64×. `lat.md/spatial-realism.md#Grid truth` and `lat.md/tool-plumbing.md` do not
-  correct this.
+From `probes/probe-01-orientation.seed1.out`:
 
-## How to fix
+| Quantity | Value |
+|---|---|
+| `field.widthM` × `field.lengthM` | 200 × 809 |
+| `cols` / `rows` | 200 / 809 |
+| `cells` | 161,800 |
+| `chunkCols` / `chunkRows` | 4 / 13 |
+| `chunks` | 52 |
+| stored `gridRef` | `cellM: 1`, `widthCells: 200`, `heightCells: 809`, `chunkCells: 64` |
+| `matchesExpected` | true |
+| `storedMatchesGeometry` | true |
 
-- State the chunk shape explicitly in `lat.md/spatial-internals.md#Cell addressing and hashing`
-  ("64×64 cells = up to 4,096 cells/chunk").
-- Either clamp edge cells to field area or publish a doc note that `ceil` rounding makes cell count an
-  upper bound; expose it in `get_grid_status.lod.cells` (already done) so agents can use the authoritative
-  count instead of recomputing.
+The allocated grid in `ensureFieldGrid`
+(`src/farmbench/engine/spatial/grid-tick.ts:735`) reports `gridCells: 161,800`
+and `gridChunks: 52` (probe 2), matching the geometry derived from `createGridRef`.
 
-## Evidence chain
+## Live callers of the geometry helpers
 
-`grid.ts#CHUNK_CELLS`/`#gridGeometryFor`/`#createGridRef` → `layers.ts#allocFieldGrid:168` →
-`grid-tick.ts#ensureFieldGrid:768` → `scenario.ts:711-712`. **source-verified**.
+- `createGridRef`: `layers.ts#allocFieldGrid`, `grid-tick.ts#createGridRef` (record delta),
+  `scheduler/work-orders.ts#coverageGridForOrder`.
+- `gridGeometryFor`: `scenario.ts#buildGridRefForField`,
+  `spatial/parallel/lod.ts`, `grid-tick.ts#ensureFieldGrid`.
+
+## Verdict
+
+**Pass.** At 1 m the geometry is exact: 200×809 field → 161,800 cells in 52
+64×64 chunks, and the stored `gridRef` agrees with `createGridRef`. The same
+function is the single source for allocation, LOD estimation and coverage masks.
+
+One nuance: the coverage mask does **not** use this geometry — it synthesizes a
+square from `order.acres` (`coverageGridForOrder`, see [06-coverage-cap.md](06-coverage-cap.md)).

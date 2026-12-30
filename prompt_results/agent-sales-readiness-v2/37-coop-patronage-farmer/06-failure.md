@@ -1,91 +1,100 @@
-# Stage 6 - Failure: does `writeDownCoopFailure` wipe equity and reduce NAV, not just log a notice?
+# Stage 6 — Co-op failure write-down
 
-**Question:** does `writeDownCoopFailure` wipe equity and reduce NAV, not just log a notice?
+*Does `writeDownCoopFailure` wipe equity and reduce NAV, not just log a notice?*
 
-**Stage verdict: PASS WITH FINDINGS.** The write-down is a real state and ledger mutation that
-reaches NAV: it clears the whole `coop_equity` asset, sets `coop.equityCents` to zero, zeroes
-membership shares and docks standing. The *failed* state it records is inert, though - nothing
-reads it, so the failed co-op keeps operating.
+## Design intent
 
-## Authorities
+- `lat.md/community-welfare.md:37`: failure costs 15 standing; unpaid failure
+  loss is priced by `coopFailureLossCents`; the invariant hub requires
+  `coop_equity` in the ledger to match persisted equity.
+- `lat.md/finance.md:25`: `coopFailureLossCents` is only an advisory figure in
+  the `COOP_FAILURE` notice, **not** an extra posting.
+- `lat.md/finance.md:25`: a defaulted call can escalate to failure in the same
+  Night sweep.
 
-- **Doc:** `lat.md/community-welfare.md#Cooperatives` - failure costs
-  `COOP_FAILURE_STANDING_PENALTY` 15; the invariant hub requires `coop_equity` in the ledger to
-  match persisted equity.
-- **Doc:** `lat.md/finance.md#Night settlement` - `coopFailureLossCents` "appears only as an advisory
-  member-loss figure in the `COOP_FAILURE` notice, not as an extra posting".
-- **Code:** `src/farmbench/engine/coop-system.ts:630` `writeDownCoopFailure`;
-  `coop-system.ts:153` `scheduleEngineCoopFailure`; `coop-system.ts:60` `coopFailureLossCents`;
-  `src/farmbench/tools/registry/finance.ts:2494` `record_coop_failure`.
+## Source-verified
 
-## Live-caller chain (source-verified)
+- Writer: `src/farmbench/engine/coop-system.ts#writeDownCoopFailure` (line 666).
+  It clears the ledger `coop_equity` asset (`losses` debit / `coop_equity`
+  credit), sets `equityCents: 0`, `membershipShares: 0`,
+  `failedYearIndex: clock.yearIndex`, drops scheduled capital calls, files a
+  `COOP_FAILURE` notice and docks
+  `COOP_FAILURE_STANDING_PENALTY` from the co-op neighbour and reputation.
+- Live caller: `src/farmbench/engine/finance/lending-night.ts:166`
+  (`settlementSweepsNight`), from the finance Night composer.
+- Engine producer: `src/farmbench/engine/coop-system.ts#scheduleEngineCoopFailure`
+  (line 159) queues failure on day 365 when a call actually defaulted.
+- Member tool: `src/farmbench/tools/registry/finance.ts#record_coop_failure`
+  (line 2628) records the year-keyed failure marker; the write-down still
+  happens in Night.
+- Membership guard exists: `src/farmbench/engine/coop-system.ts#coopMembershipActive`
+  (line 517). **It is only called by `settleDueCoopCapitalCalls` and
+  `join_coop`** — see findings.
 
-- `record_coop_failure` (`finance.ts:2494-2526`) appends `coop_failure:<year>` to
-  `programsState.applications` (no evidence gate; caller args are not read).
-- `src/farmbench/engine/finance/lending-night.ts:118-119` runs `scheduleEngineCoopFailure` then
-  `writeDownCoopFailure` every Night.
-- `coop-system.ts:153-173` auto-files `coop_failure:<year>` on day 365 only when a
-  `coop_call_default:<year>:` marker exists and equity is still positive.
-- `coop-system.ts:630-717`: reads the year's failure marker, once-key `coop_failure_written:<year>`,
-  computes exposure from equity plus `coop_unpaid_check_<year>`, posts `losses` debit /
-  `coop_equity` credit for the full ledger balance, emits `COOP_FAILURE`, sets `equityCents: 0`,
-  `membershipShares: 0`, `failedYearIndex`, and `adjustReputation` -15 on both `neighbour-coop`
-  and `coop_contract`.
-- Invariant: `src/farmbench/engine/state/invariants.ts:282-369` `assertCoopState` reconciles
-  `coop.equityCents` with the `coop_equity` ledger balance (called from the hub at `:239`).
+## Runtime-probed (`--seed 1`)
 
-## Probe evidence (runtime-probed, `--seed 1`)
+`run/probe-coop-season.output.txt`:
 
-```
-join_coop -> equity 100,000 ; pay one call -> equity 110,000
-record_coop_failure {yearIndex: 7} -> OK {key:"coop_failure:0", yearIndex:0}
-after the Night close:
-  equity 0, coop_equity ledger 0, shares 0, failedYearIndex 0,
-  coop NAV bucket 0, NAV 22,494,500 -> 22,309,411
-  notice COOP_FAILURE: "Co-op failure: 110000c written down (exposure 110000c,
-  unpaid checks 0c); advisory member loss 110000c; enablingTool join_coop"
-```
+- `record_coop_failure` returned `{ key: "coop_failure:1", yearIndex: 1 }`,
+  which is marker-only until the Night pass.
+- Next Night (`writeDownCoopFailure`):
+  - Posting `Co-op failure write-down (1)`: **debit `losses` 122,500, credit
+    `coop_equity` 122,500**.
+  - State: `equityCents: 122500 → 0`, `membershipShares: 1 → 0`,
+    `failedYearIndex: 1`.
+  - NAV `coopEquity`: 104,125 → **0**.
+  - Ledger `coop_equity`: 122,500 → **0**.
+  - Notice: `Co-op failure: 122500c written down (exposure 122500c, unpaid
+    checks 0c); advisory member loss 122500c; enablingTool join_coop`.
 
-The write-down is not cosmetic: 110,000c left the asset and the NAV bucket.
+## What works
 
-## Findings
+- The write-down changes real ledger/state/NAV, not just a notice.
+- The unpaid-check exposure leg is derived from real receivables/deferred
+  contracts rather than a dead funds key.
+- Failure clears stale scheduled capital calls and marks the membership
+  inactive for the year.
 
-### F1 [Medium] `failedYearIndex` is write-only; the failed co-op still operates
-`coop-system.ts:701` is the only write of `failedYearIndex`, and no module reads it (grep over
-`src/`). After the write-down the co-op object survives, so an agent can still deliver grain and
-earn patronage, schedule and pay new calls, and buy more shares. Probe after the failure above:
-`deliver_to_coop -> OK {cash:250, equity:250}`, `schedule_coop_capital_call -> OK {callCents:25}`,
-`coop_capital_call -> OK`, equity `0 -> 250 -> 275`, shares stayed `0`.
-**Fix:** gate `deliver_to_coop`, `join_coop`, `schedule_coop_capital_call` and
-`settleDueCoopCapitalCalls` on a live membership (shares > 0, no un-cleared `failedYearIndex`, or
-an explicit `membershipStatus`), and surface that status on the reads. Clear scheduled calls on
-failure.
+## What is broken or missing for an agent
 
-### F2 [Low] The unpaid-check exposure leg has no writer
-`coop-system.ts:648` reads `funds["coop_unpaid_check_<year>"]`, but nothing in the repository writes
-that key (confirmed repo-wide grep: the only hit is the read). Every failure notice therefore
-reports `unpaid checks 0c`, and the `coopFailureExposure` "both legs" contract only exercises the
-equity leg.
-**Fix:** either book the exposed receivable (unpaid co-op grain checks) when a delivery is left in
-`receivables`, or remove the unpaid-check leg from the exposure and notice.
+1. **Membership-mutating tools ignore `coopMembershipActive` after a failure.**
+   `run/probe-coop-gating.output.txt` shows that after a failure:
+   - `deliver_to_coop` returned `OK` for a new 1,000 bu lot in the next crop
+     year and recorded `deliveredBushels` 1,000 → 2,000;
+   - the next day-365 Night then paid patronage to the failed member:
+     `equityCents: 0 → 2500`, `cashPatronageCents: 5000`,
+     `membershipShares: 0`, `failedYearIndex: 0`, with a new
+     `NOTICE-COOP-PATRONAGE-1`.
+   So a failed membership can keep selling grain through the co-op outlet and
+   be re-credited equity. The same holds after `leave_coop` (delivery returned
+   `OK` with `membershipShares: 0`).
 
-### F3 [Low] Failure is agent-declarable with no evidence gate
-`record_coop_failure` files the event from any interactive phase with no default, event or document
-check. It is the only same-year failure path an ordinary solvent farm can reach (a default needs
-deliberate cash starvation), so the persona "survives a co-op failure" is really "declares one".
-**Fix:** rename to `declare_coop_failure` and document it as an operator/persona action, or require
-a persisted trigger (default marker, external event, or filed notice) and cite it in the result.
+   *Fix:* replace `coop === undefined` with `!coopMembershipActive(state)` in
+   `deliver_to_coop`, `coop_capital_call`, `schedule_coop_capital_call`,
+   `leave_coop`, `pay_coop_call` and `record_coop_failure`, returning
+   `PRECONDITION_FAILED` with `enablingTool: join_coop`. Add the same guard in
+   `patronageNight` before paying. Update the observation `coop` block's
+   `preferredTool` to `join_coop` (or `get_coop_status`) when membership is
+   inactive.
 
-### F4 [Low] The failure loss figure is advisory only
-`coopFailureLossCents` returns equity and appears only in the notice text (`coop-system.ts:689`).
-This matches `lat.md/finance.md`, so it is documented behaviour rather than a bug, but an agent
-should not treat it as a settlement amount.
-**Fix:** none required; keep it labelled `advisory` (it is).
+2. **Repeated `leave_coop` succeeds and re-applies the 5-point standing
+   departure penalty.** Probe: neighbour standing 50 → 45 → 40 → 35 across
+   three calls, each returning `OK`.
+   *Fix:* refuse `leave_coop` when `!coopMembershipActive(state)` (or when
+   `membershipShares === 0`).
 
-## Verified working
+3. **Observation `enablingTool` can advise `deliver_to_coop` to an inactive
+   member.** In `observe.ts` the coop block picks `deliver_to_coop` when there
+   is no cooldown, no default and no due call — even when
+   `membershipShares === 0` and `failedYearIndex` is set.
+   *Fix:* derive the preferred tool from `coopMembershipActive(state)` and use
+   `join_coop` when inactive.
 
-- **runtime-probed** Equity and the ledger asset are both zeroed, NAV drops, and standing is docked.
-- **source-verified** A repeat write-down for the same year is a no-op (`coop_failure_written:<year>`
-  once key; `tests/unit/tools/wave-c-coop.test.ts:270-271` asserts the identical state).
-- **source-verified** The default-to-failure chain exists: unpaid call after 3 deferrals ->
-  `applyCoopCallDefault` -> day-365 `scheduleEngineCoopFailure` -> `writeDownCoopFailure`.
+## Fix summary
+
+| Severity | Location | Fix |
+|---|---|---|
+| P1 | `src/farmbench/tools/registry/community.ts#deliver_to_coop` | Guard on `coopMembershipActive(state)` |
+| P1 | `src/farmbench/engine/finance/transfers-night.ts#patronageNight` | Do not pay to an inactive membership |
+| P2 | `src/farmbench/tools/registry/finance.ts#leave_coop` | Refuse departure of a non-active / already-departed member |
+| P3 | `src/farmbench/engine/observe.ts` coop block | Preferred tool `join_coop` when inactive |

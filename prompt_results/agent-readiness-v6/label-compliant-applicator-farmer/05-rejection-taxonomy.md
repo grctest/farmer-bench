@@ -1,38 +1,52 @@
-# Stage 5 — Rejection taxonomy (what actually blocks, books or prices)
+# Stage 5 — Rejection taxonomy
 
-Evidence basis: seed not drawn (source-only audit; runtime not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+**Goal:** verify the current blocking reasons and trace every label cut to its actual booked/priced/rejected path through the public `spray_field` tool.
 
 ## Evidence matrix
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Label-mirror blocks | `spray_field` (`field_work`, 15, M/A/E) | single registration | `isBlockingLabelReason` over `applicationViolationReasons` | refuses `LABEL_VIOLATION` with `blocks[]` | booking + activation | none (no violation posted before refusal) | `blocks[{zoneId,reason}]` | none | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#isBlockingLabelReason`, `#checkZoneSprayBlocks` | source-verified |
-| Strict additions | `spray_field` with `strict`/`strictLabelMode` (boolean in schema) | same | `STRICT_BLOCKING_LABEL_REASONS` ORed in when strict | refuses `LABEL_VIOLATION` | booking + activation | none | `blocks[]` | none | `src/farmbench/tools/work-order-label-checks.ts#STRICT_BLOCKING_LABEL_REASONS`, `#strictLabelPolicy` | source-verified |
-| Priced/book path | same | same | `applySprayLabelChecks` → `violationKindForLabelReason` → `recordViolation` + warnings | books order, records `extendedSystems.compliance.violations` | booking | violation rows (id `VIOL-<year>-<day>-<n>`) | warnings `over_rate:`, `high_wind`, `bloom_spray:pollinator_hazard`, `inversion:...`, `annual_rate_exceeded`, `stage_cutoff`, `under_rate:`, `streaky_coverage:` | no direct ledger debit at booking | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#violationKindForLabelReason`; `src/farmbench/engine/compliance.ts#recordViolation` | source-verified |
-| Public pre-gates | same | same | closed window, drift decision, scouting/resistance, rate ceiling, duplicate spray | refuses before label checks | booking | none | codes below | none | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (385–460) | source-verified |
-| REI override | `activate_work_order` with `reiAcknowledgedBy`, `reiOverride='supervisor_override'`, `supervisorOverride` | scheduler entry, M/A/E | `reiEntryBlocked` + `reiOverrideConsequence` | `SAFETY_BLOCK` unless logged override; consequence on override | activation | `field.rei.override`, violation, notice | `REI_OVERRIDE_ILLNESS` notice | violation only; worker mutation see stage 6 | `src/farmbench/tools/registry-work-order-activation.ts` (731–828); `src/farmbench/engine/application-constraints.ts#reiEntryBlocked`, `#reiOverrideConsequence` | source-verified |
-| Rating authorities | `sprayLabelPolicy()` readout in `get_field_status`/`scout_field` | observe/field_work, phase `*` | `sprayLabelPolicy(mode='standard')` | none | none | none | `mode`, `hardBlockedReasons`, `priceOnlyReasons` | none | `src/farmbench/engine/application-constraints.ts#sprayLabelPolicy`, `#LEGAL_MIRROR_LABEL_REASONS`, `#COMPLIANCE_CRITICAL_LABEL_REASONS`, `#STRICT_POLICY_LABEL_REASONS` | source-verified |
+| Claim under test | Source result | Evidence |
+|---|---|---|
+| Public booking blocks exactly `PHI`, `REI`, `PLANT_BACK`, `BUFFER` | **not exact**: `BLOCKING_LABEL_REASONS` also includes `CROP_UNLABELED` | `source-verified`: `work-order-label-checks.ts:278-286` |
+| Public handler has additional blocks outside the label-policy set | yes: `LABEL_RATE_EXCEEDED`, `PRECONDITION_FAILED` (drift risk), scout/threshold, duplicate, zone, funds | `source-verified`: `registry/field-work.ts:368-452`; `registry-work-orders.ts:2001-2400` |
+| Standard policy prices rate/wind/drift/inversion/rainfast/temperature/pollinator/stage/annual/RUP | partially: rate and wind/drift also pre-block at the public handler | `source-verified`: F-05 |
+| Strict policy blocks stage/pollinator/max-rate/annual/RUP/wind/drift/rainfast/inversion | yes, **but not `TEMPERATURE` or `STAGE_WINDOW`** | `source-verified`: `STRICT_BLOCKING_LABEL_REASONS` (`:301-312`) omits both |
+| Rejection is non-destructive (no state change) | yes | `source-verified`: all reject paths return the input `state`; `applySprayLabelChecks` is only run after blocks pass; `invokeToolCore` rejects before commit |
+| Rejection codes are registered | yes | `source-verified`: `tools/tool-codes.ts`; dispatcher rejects unregistered returned codes as `HARNESS_ERROR` (`runner/dispatcher.ts:1615-1630`) |
+| Rejection names an enabling tool | partial | most blocks carry `enablingTool`; `PHI`/`REI`/`PLANT_BACK`/`BUFFER` block payloads carry only `productId/fieldId/blocks[]` (`registry-work-orders.ts:2300-2345`) — see F-16 |
 
-## Current taxonomy (source-derived, not assumed from the prompt)
+### Full reason mapping (16 `LabelViolationReason` values)
 
-- **`BLOCKING_LABEL_REASONS`** = `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}`. The prompt's stated set `{PHI, REI, PLANT_BACK, BUFFER}` is **missing `CROP_UNLABELED`** — a product with no engine label is refused at booking (source-verified).
-- **`STRICT_BLOCKING_LABEL_REASONS`** = `{STAGE_CUTOFF, POLLINATOR, MAX_RATE, ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST, INVERSION}`. With `strictLabelPolicy()` returning `true` by default (LAB-02), these are hard-blocked in normal play even though the tool description and `sprayLabelPolicy()` advertise them as priced (source-verified).
-- **Public pre-gates that hard-refuse before the label policy** (not label reasons at all): closed work window; `PRECONDITION_FAILED/DRIFT_RISK_EXCEEDED` from `sprayDriftDecision`; `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED` (fresh scouting); `BELOW_ACTION_THRESHOLD`; `RESISTANCE_LIMIT` (≥0.9 same-mode); `LABEL_RATE_EXCEEDED`; `DUPLICATE_SPRAY`; `UNCLEANED_CHANGEOVER`; `EXPIRED_STOCK`; inventory `QUEUED`; and activation-time `NOT_CERTIFIED`, `SPECIALTY_REQUIRED`, `REGULATORY_BLOCK`, `SAFETY_BLOCK` (source-verified).
-- **Booked/priced path:** `violationKindForLabelReason` maps WIND_SPEED/DRIFT_OFF_TARGET→`spray_drift`, MAX_RATE→`spray_label`, POLLINATOR→`spray_pollinator`, INVERSION→`spray_inversion`, RAINFAST→`spray_rainfast`, TEMPERATURE→`spray_temperature`, ANNUAL_RATE→`spray_annual_rate`, STAGE_CUTOFF→`spray_stage`, PLANT_BACK→`spray_plant_back`, BUFFER→`spray_buffer`, RUP_UNCERTIFIED→`spray_rup`. Unknown/otherwise reasons are skipped (source-verified).
-- **No path — LAB-07 (Medium):** `STAGE_WINDOW` is generated by the checker but is in neither blocking set and has no violation mapping. A `fungicide-blight` pass outside `['vegetative','flowering']` books silently even though the label's stage window is advertised in `get_crop_protection_label` (source-verified).
-- **No path by design:** `CROP_UNLABELED` is blocked (not priced); `PHI/REI` are evaluated only when a harvest order / REI stamp exists, otherwise absent. This is consistent with the documentation (source-verified).
-- **LAB-04 (High, drift advisory vs gate):** `get_drift_risk` applies a caller `bufferM` mitigation to `driftComplaintRisk` before publishing `sprayDriftDecision`; the `spray_field` pre-gate calls the same risk helper with no buffer (default 0). A mitigated PROCEED advisory can therefore precede a hard `PRECONDITION_FAILED` refusal (source-verified).
+| Reason | Default (`standard`) | `strict` | Public handler pre-block |
+|---|---|---|---|
+| `PHI` | block | block | only when `harvestDay` derived from pending harvest or caller-supplied |
+| `REI` | block | block | only when `hoursSinceApplication` derived from `field.rei` or caller-supplied; `field.rei` is never set on zoned path (F-01) |
+| `PLANT_BACK` | block | block | only when `plantBackKnown`; field stamp is never set on zoned path (F-01) |
+| `BUFFER` | block | block | derived 400 m neighbour makes it pass in default scenario (F-03) |
+| `CROP_UNLABELED` | block | block | reachable via `fungicide-blight` on non-potato; unknown label also maps here |
+| `STAGE_CUTOFF` | priced | block | — |
+| `STAGE_WINDOW` | priced | **priced** (not in strict set) | — |
+| `POLLINATOR` | priced | block | — |
+| `MAX_RATE` | priced (below boundary) | block | **always blocked** (`LABEL_RATE_EXCEEDED`) at public handler (`field-work.ts:404-421`) |
+| `ANNUAL_RATE` | priced | block | — |
+| `RUP_UNCERTIFIED` | priced | block | — |
+| `WIND_SPEED` | priced | block | drift-risk advisory gate can also return `PRECONDITION_FAILED` |
+| `DRIFT_OFF_TARGET` | priced | block | same drift-risk gate |
+| `INVERSION` | priced | block | — |
+| `RAINFAST` | priced | block | — |
+| `TEMPERATURE` | priced | **priced** (not in strict set) | — |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | all reasons and codes disclosed through public reads/results |
-| Reachable | Pass | pre-gates reachable from public `spray_field`/activation |
-| Executed | Partial | most reasons have a live block or price path; `STAGE_WINDOW` has none |
-| Effective | Partial | priced path unreachable under the strict default (LAB-02) |
-| Observable and recoverable | Partial | LAB-04 advisory/gate divergence; `strict:false` not honoured |
-| Settled and durable | Pass for violation rows; see stage 6 |
-| Repeatable and economical | Not verified | no persona run |
+- **Reason type:** `LabelViolationReason` (`application-constraints.ts:107-124`), 16 values; `ALL_LABEL_REASONS` is the canonical order.
+- **Policy partition:** `sprayLabelPolicy` (`application-constraints.ts:186-202`) classifies `LEGAL_MIRROR_LABEL_REASONS` (`PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED`), `COMPLIANCE_CRITICAL_LABEL_REASONS` (`POLLINATOR`, `MAX_RATE`, `RUP_UNCERTIFIED`, `INVERSION`) and strict additions. The tool layer keeps its own `BLOCKING_LABEL_REASONS` / `STRICT_BLOCKING_LABEL_REASONS` (`work-order-label-checks.ts:278-312`) which differ: `STRICT_BLOCKING_LABEL_REASONS` omits `TEMPERATURE` and `STAGE_WINDOW` even though `STRICT_POLICY_LABEL_REASONS` also omits temperature (and `sprayLabelPolicy` lists `INVERSION`, etc.).
+- **Pure checker:** `checkApplicationLabel` first refusal; `applicationViolationReasons` returns the full list in evaluation order (`WIND_SPEED`, `DRIFT_OFF_TARGET`, `INVERSION`, `RAINFAST`, `TEMPERATURE`, `MAX_RATE`, `ANNUAL_RATE`, `RUP_UNCERTIFIED`, `STAGE_CUTOFF`, `CROP_UNLABELED`, `STAGE_WINDOW`, `PLANT_BACK`, `POLLINATOR`, `BUFFER`, `PHI`, `REI`).
+- **Booking path:** `createSprayWorkOrder` calls `checkZoneSprayBlocks` (or `checkStandardSprayBlocks`) with the full reasons filtered by `isBlockingLabelReason`; surviving cuts go to `applySprayLabelChecks`, which records violations and returns warnings. The handler's `LABEL_RATE_EXCEEDED` and `PRECONDITION_FAILED` run earlier.
+- **Rejection payload:** `{ code: 'LABEL_VIOLATION', data: { productId, fieldId, blocks: [{ zoneId, reason, detail? }] } }`; no enabling tool is attached.
+- **Night consequence:** each recorded violation is drawn in `inspectionLotteryNight` (10% base, +15% per prior same-kind caught) and fined per `INSPECTION_FINE_CENTS` (`compliance.ts:870-896`); a caught violation also calls `recordViolationReputation`.
+- **Observation:** `get_observation.labelGateInputs.reasons` publishes the first refusal with `enablingTool: 'get_spray_stop_status'`.
+- **Evidence class:** `source-verified`.
 
-No runtime success is claimed; all rows are **source-verified**.
+## Verdict
+
+**Functional in source, with contract drift.** The pure checker and public policy map every reason to a deliberate path; the prompt's "exactly PHI, REI, PLANT_BACK, BUFFER" is stale (five, including CROP_UNLABELED) and the public handler adds non-label blocks (rate, drift risk, scouting). `TEMPERATURE`/`STAGE_WINDOW` are never strict blocks; rejection payloads lack enabling-tool hints. Related findings: F-03, F-05, F-16.
+

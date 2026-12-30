@@ -112,9 +112,9 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     name: 'standardCellWeatherFor',
     symbolPath:
       'src/farmbench/engine/spatial/weather-field.ts#standardCellWeatherFor',
-    authority: 'advisory-no-caller',
+    authority: 'advisory-with-caller',
     rationale:
-      'Advisory helper exercised only by tests; live per-cell truth comes from cellWeatherInputs on the settlement path.',
+      'Advisory per-cell readout behind get_field_microclimate; it shares cellPrecipFactorFor and boundedProfileTempDeltaC with cellDelta and is not a settlement authority.',
     verification: 'grep',
   },
   {

@@ -1,37 +1,76 @@
-# Stage 5 — Cold chain (`advanceHerdWorkNight` → `vaccineEfficacy`; no public `manage_fridge`)
+# 05 — Cold chain
 
-**Stage verdict: Functional (source-only).** Grid/generator state reaches efficacy through a live Night owner path; efficacy is consumed by both vaccination consumers and published by two reads. Recovery is via `get_power_status`, `refuel_generator` / generator repair, or waiting out the seeded outage. No cold-chain defect found; all claims are **source-verified** and runtime was **not re-probed**.
+**Stage status: Partially functional.** `advanceHerdWorkNight` is a real Night
+pass called from `createLaborSystem` on both hired-crew and owner-only farms; it
+warms the fridge `4 °C` per night without `powerAvailable(state)` toward a 20 °C
+cap and increments `fridgeExcursions` once temperature ≥ 9 °C;
+`vaccineEfficacy = max(0, 1 - excursions*0.1)` is consumed by both vaccination
+routes. There is **no `manage_fridge` action** and no way to recover efficacy —
+the excursion counter never decays or resets (HWD-03).
+
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Fridge owner | `engine/herd-work.ts#checkVaccineFridge` (private) / `advanceHerdWorkNight` (exported) | `source-verified` |
+| Target / excursion thresholds | `VACCINE_FRIDGE_TARGET_C = 4`, `VACCINE_FRIDGE_EXCURSION_C = 9` | `source-verified` |
+| Night caller | `engine/labor-system.ts#runNightDomainPasses` calls `advanceHerdWorkNight(next, clock, seed)`; reached through `createLaborSystem` on the hired-crew path **and** the owner-only branch (no `state.labour`) | `source-verified` |
+| Powered behaviour | `powerAvailable(state)` true → `temp = 4 + round(noise*2)` (≤ 6 °C, below excursion) — no excursion; a farm with no `extendedSystems.herdWork` seam and power is returned untouched (cold chain not materialised) | `source-verified` |
+| Unpowered behaviour | `temp = min(20, current.fridgeTempC + 4)`; excursion if `temp >= 9`; `fridgeExcursions += 1` each night at/above 9 °C | `source-verified` |
+| Power authority | `powerAvailable(state)` (`engine/power-system.ts`): `extendedSystems.power` absent ⇒ powered; `gridUp` ⇒ powered; else `generatorUsable && generatorKw * factor >= installedAutomationLoadKw` | `source-verified` |
+| Recovery of power | `reportGridOutage` clears on the power tick; `repair_infrastructure_asset` / generator fuel restart are the public paths; `advanceHerdWorkNight` begins cooling again as soon as power returns (temp back to 4–6 °C) | `source-verified` |
+| Efficacy | `engine/vaccine-efficacy.ts#vaccineEfficacy(state)` = `max(0, 1 - excursions*0.1)`; re-exported from `engine/herd-work.ts`; every consumer imports the same function | `source-verified` |
+| Consumers | `engine/herd-health-programme.ts#runHealthDiagnostic` (vaccinate roll on `health.treatment`; effective only if roll < efficacy, else no vaccination record and `enablingTool` is `repair_infrastructure_asset` when dark or `manage_herd_work` when powered); `tools/registry/animal-care.ts` `husbandry_task task=vaccinate` (`uniform(seed,'livestock',day,'vaccine:<herd>:<year>')` < efficacy); `observe.ts` and `manage_herd_work status` readouts | `source-verified` |
+| Observation / alert | `herdWorkAlerts` pushes `herdwork:fridge` (`severity: 'high'`, `enablingTool: 'manage_herd_work'`) while `fridgeTempC >= 9`; `fridgeTempC`/`fridgeExcursions`/`vaccineEfficacy` are on `observation.herdWork` and `get_herd_status.fridge` | `source-verified` |
+| No `manage_fridge` | Not in `TOOL_REGISTRY` / `TOOL_RESULT_CODES`; grepping `tools/` for `fridge` finds only reads | `source-verified` |
+| Invariants | `assertHerdWorkState`: `fridgeTempC` 0..40, `fridgeExcursions >= 0` | `source-verified` |
+| Recovery gap | No writer ever decrements or clears `fridgeExcursions`; there is no action that restocks vaccine. After 10 ≥9 °C nights efficacy is permanently 0 for the rest of the run (HWD-03) | `source-verified` |
+
+## How an agent would experience a cold-chain breach
+
+1. A grid outage (`reportGridOutage` or the outage tick) sets `gridUp: false`.
+2. Night 1 with no generator: `fridgeTempC` moves 4 → 8 (not yet an excursion);
+   Night 2: 8 → 12 → **excursion #1**; Night 3: 16 → #2; Night 4: 20 → #3; the
+   fridge pegs at 20 °C and adds one excursion every night until power returns.
+3. `vaccineEfficacy` falls 0.1 per excursion; the `herdwork:fridge` high alert
+   fires from the first excursion night.
+4. Power is restored; the temperature returns to 4–6 °C the same night, but
+   `fridgeExcursions` and the efficacy loss persist.
+5. Vaccination rolls (`roll < efficacy`) become unlikely and eventually
+   impossible; a failed roll writes no vaccination record, so the herd keeps 0
+   coverage from that dose.
+
+This is disclosed truth, but it is **not recoverable** (HWD-03).
+
+## Three vaccination routes compared
+
+| Route | Tool / schema | Cold-chain roll | Reads efficacy | Notes |
+|---|---|---|---|---|
+| `husbandry_task task=vaccinate` | `tools/registry/animal-care.ts` (`husbandry_task`), no `pathogen` default → `respiratory` | `uniform(seed,'livestock',day,'vaccine:<herd>:<year>',0)` | yes (`vaccineEfficacy(state)`) | charged care task; writes `vaccination` record on success |
+| `run_herd_diagnostic kind=vaccinate` | `tools/registry/herd-health.ts` (order 94.2); a scheduled health task must exist and be due | `uniform(seed,'health.treatment',day,rngPhaseCoordinate(...'vaccine'...),0)` | yes | permission/certification gated; returns `vaccineEfficacy`, `vaccineEffective` and an `enablingTool` on failure |
+| `manage_herd_work action=status` | read-only (order 116.1) | n/a | publishes `vaccineEfficacy` | no writable fridge action exists |
+
+(These three are the only consumers that touch the cold chain; the appraisal in
+`lat.md` "Preventive herd health" is otherwise unchanged.)
 
 ## Evidence matrix
 
-| Gate | Status | Exact source symbol | Evidence class | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass (no dedicated tool) | `src/farmbench/engine/herd-work.ts#herdWorkToolEntries` `case 'status'`; `src/farmbench/tools/registry/operations.ts#getPowerStatus`, `#report_grid_outage`; `src/farmbench/tools/registry/infrastructure.ts#refuel_generator` | source-verified | No `manage_fridge` action exists; fridge state is read from `status`/`get_herd_status`/observation; power tools are public. |
-| Reachable | Pass | `src/farmbench/engine/power-system.ts#powerAvailable`, `#reportGridOutage`; `src/farmbench/engine/events.ts#GRID_OUTAGE_ANNUAL_PROBABILITY` | source-verified | `powerAvailable` is true with no seam; outage (25% annual draw, 3 days) or a vaccination diagnostic materializes the seam. |
-| Executed | Pass | `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight`, `#checkVaccineFridge`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 547) | source-verified | Called in both owner-only and hired-labour Night branches; warms `+4` °C/night without power, caps at 20 °C; powered nights reset to `target + round(noise*2)` = 4..6 °C. |
-| Effective | Pass | `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy`; `src/farmbench/tools/registry/animal-care.ts` vaccinate branch (lines 620–648); `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (lines 321–353) | source-verified | `efficacy = max(0, 1 - excursions*0.1)`; both vaccination consumers roll `uniform(seed,...)<efficacy`; no record is written on a failed roll. |
-| Observable and recoverable | Pass | `src/farmbench/engine/observe.ts#buildObservation` herd-work view; `src/farmbench/tools/registry/foundation.ts#herdStatus`; `src/farmbench/engine/herd-work.ts#herdWorkAlerts` | source-verified | `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy` published; high-severity `herdwork:fridge` alert; `POWER_UNAVAILABLE` notice names `refuel_generator`/`buy_automation` (`src/farmbench/engine/automation.ts`). |
-| Settled and durable | Pass | `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState`; `src/farmbench/engine/power-system.ts#advancePowerNight` | source-verified | Excursion counter is cumulative and never reset; invariant bounds temp/excursions; outage countdown and generator fuel persist. |
-| Repeatable and economical | Pass | `src/farmbench/engine/events.ts` seeded outage day/roll; `src/farmbench/engine/power-system.ts#advancePowerNight` | source-verified | Seeded and replayable; power restoration is finite; no cost is posted by the fridge itself. |
+| Check | Result | Evidence |
+|---|---|---|
+| Night caller exists on both labour paths | Yes (`createLaborSystem` → `runNightDomainPasses`) | `source-verified` |
+| Fridge warms without power | Yes, +4 °C/night to 20 °C | `source-verified` |
+| Excursion threshold and counter | Yes (9 °C) | `source-verified` |
+| Efficacy formula bounded 0..1 | Yes | `source-verified` |
+| Efficacy consumed by vaccination | Yes, both routes | `source-verified` |
+| A failed roll leaves no coverage | Yes | `source-verified` |
+| Power state provenance | `powerAvailable` reads persisted seam; no caller claim | `source-verified` |
+| Agent can recover power | Yes (`repair_infrastructure_asset` / generator) | `source-verified` |
+| Agent can recover vaccine efficacy | **No** (HWD-03) | `source-verified` |
+| `manage_fridge` exists | No (confirmed by search) | `source-verified` |
+| Runtime path exercised | Not probed | — |
 
-## Complete trace
+## Findings
 
-**Public tool/action and exact schema (source-verified).** `manage_herd_work status` reads `fridgeTempC`, `fridgeExcursions`, `vaccineEfficacy`; `get_herd_status` reads per-herd `fridge.tempC/excursions`; `observe.herdWork` carries the same numbers. `get_power_status` (`*`, operations) reports grid/fuel/backup state. `report_grid_outage` (operations, `*`), `refuel_generator` (machinery, M/A/E, `litres` positive safe integer), `buy_automation`, and `repair_infrastructure_asset` are the power levers. No `manage_fridge` action is registered.
-
-**Registration and availability predicate (source-verified).** `advanceHerdWorkNight` is not a tool; it is a Night engine pass owned by `createLaborSystem` (`src/farmbench/engine/labor-system.ts#createLaborSystem`). `runNightDomainPasses` is called only when `clock.phase==='night'`, in both the owner-only branch (line 628) and hired-labour branch (line 1174).
-
-**Handler (source-verified).** `checkVaccineFridge` reads `powerAvailable(state)` and a `uniform(seed,'weather',day,'fridge',0)` noise; powered → `4 + round(noise*2)`; unpowered → `min(20, previousTemp + 4)`; excursion when `temp>=9`; returns `withWork(... fridgeTempC, fridgeExcursions + (excursion?1:0))`. `advanceHerdWorkNight` short-circuits only when the seam is absent **and** power is available.
-
-**Engine mutation (source-verified).** `HerdWorkState.fridgeTempC/fridgeExcursions`. Re-export chain: `src/farmbench/engine/herd-work.ts:35` re-exports `vaccineEfficacy` from `src/farmbench/engine/vaccine-efficacy.ts`; the registry handler imports it from that barrel (`src/farmbench/tools/registry/herd-work.ts:12`). Historical HW-05 (vaccineEfficacy re-export and Night owner) verified resolved.
-
-**Scheduler/Night caller (source-verified).** `createLaborSystem` → `runNightDomainPasses` → `advanceHerdWorkNight`. Power countdown `advancePowerNight` runs earlier in the Night chain via `src/farmbench/engine/scheduler/index.ts#runNightAutomations` (called at line 2309); `createStandardSystems` orders scheduler before labor (`src/farmbench/engine/systems.ts#standardSystemNames`), so a restored grid is seen by the fridge pass the same night.
-
-**Persisted state and invariants (source-verified).** `HerdWorkState` augmentation; `assertHerdWorkState` enforces `0≤fridgeTempC≤40`, `fridgeExcursions≥0`. Excursions have no reset caller (source-verified grep: only `herd-work.ts:610` increments).
-
-**Observation/alert (source-verified).** `herdWorkAlerts` emits `herdwork:fridge` (high severity, `enablingTool:'manage_herd_work'`) when `fridgeTempC>=9`. `observe.herdWork` and `status` publish `vaccineEfficacy`.
-
-**Ledger/NAV settlement (source-verified).** Fridge pass posts no ledger entry. Generator fuel during an outage is charged by `advancePowerNight` (`utilities` debit / `cash` credit); `refuel_generator` posts `fuel_expense` debit / `cash` credit. `computeNav` reads power availability only if the power-availability bucket is enabled (`src/farmbench/engine/power-system.ts#applyPowerAvailabilityBucket`).
-
-**Exact source symbols (source-verified).** `advanceHerdWorkNight`, `checkVaccineFridge`, `VACCINE_FRIDGE_TARGET_C`, `VACCINE_FRIDGE_EXCURSION_C`, `vaccineEfficacy`, `powerAvailable`, `generatorUsable`, `advancePowerNight`, `runNightDomainPasses`, `herdWorkAlerts`.
-
-**Related findings.** None new; this stage is the strongest part of the tree. Note only that efficacy loss is permanent (no reset path) — consistent with the design doc's "ten excursions collapse efficacy to zero".
+HWD-03 (Medium).

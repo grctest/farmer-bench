@@ -1,56 +1,47 @@
-# Stage 3 - Partner enterprise work
+# 03 — Partner enterprise work
 
-**Audit header:** seed `1` (designated) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · persona: beef cow-calf + alfalfa/cover forage · source-only, runtime **not re-probed**.
+Audit date: 2026-12-28 · Seed: `1` · Ruleset: `realism_v1` · Horizon: 365-day attempt.
 
-## The seam being traced
+Partner work for the bees + crop persona is the crop enterprise on `F-001` (order canola seed, plant, protect, harvest) plus the apiary chores that keep the colony productive. The cattle alternative is covered in the final subsection.
 
-Both enterprises draw on one crew, one machine fleet and one owner-hour budget. The question is
-whether feeding, watering, caring and treating the cattle can starve the crop work (or the
-reverse) through hidden state, and whether every promised action is qualified and capacity-checked.
+## Crop work trace
 
-## Evidence matrix
+- `order_input` (order 51, `inputs`, phase `M/A/E`) orders catalog-priced input with next-morning delivery (`dueDay` / `dueYearIndex` / `etaTick`). The seed lot arrives onto `state.inventory` at the delivery tick. The probe requested 220 lb of `seed-canola`; the supplier returned `PARTIAL_FILL` (198 of 220 lb) and the agent must use the fulfilled quantity for `seed_units`.
+- `plant_field` (order 11, `field_work`, phase `*`) validates the field, crop, window, frost gate, soil seedbed, rotation, seed inventory and then creates a `plant_crop` work order through `createPlantingWorkOrder` → `createOperationWorkOrder`. Completion is settled by the scheduler and crop completion; seed is only consumed once the order holds a bound machine/operator slot.
+- `get_action_capacity` (order 9, `scheduler`, phase `*`) returns `windowHours`, crew/crew-hours, machines, trucks, reserve hours, and both direct-charge chore caps. In the probe it reported `crew: 1`, `machines: 10`, `availableCrewHours: 5.661`.
+- `activate_work_order` (order 12, `scheduler`, phase `M/A/E`) binds an owned machine and operator to a proposed or paused order. **This is where the queued-order defect appears** (F19-03, below).
+- Spray, harvest and other crop work share the same `createOperationWorkOrder` and scheduler capacity. The `harvest_field` tool (`field_work`) builds `harvest_crop` orders, enforces frosting/trafficability/header gates and settles via `applyCropWorkOrderCompletion`.
 
-| Step | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Feed | `manage_livestock action=feed` | one entry; `LIVESTOCK_ONLY_TOOLS` gate until a herd exists | `feedLivestock` | reserve + feedLot + quality; lot debit | Night consumption | ration completeness, withdrawal unaffected | ration-incomplete notice | feed/inventory at consumption | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` | source-verified |
-| Water | `manage_livestock action=water` | same | handler table | reserve water, trough check | Night | `waterReserveL`; `waterAvailabilityForHerd` reads freeze/quality/trough | `WATER_EMPTY` with enabling tool | none / utilities | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | source-verified |
-| Care | `manage_livestock` care actions → `recordCareTask` | same | `CARE_TASK_SPECS` | care ledger, health delta | Night | 20 records/herd, once per tick/day claims | `get_herd_status` care ages and neglect | task costs to cash | `src/farmbench/engine/care.ts#careStatus` | source-verified |
-| Chores | `manage_livestock` routine actions | same | `manageLivestockHusbandry` | procedure records | direct phase allowance | `HERD_CHORE_PHASE_CAP`, overtime priced | `get_action_capacity` chore hours | labor/cash | `src/farmbench/engine/herd-work.ts#HERD_CHORE_PHASE_CAP` | source-verified |
-| Plant / spray / harvest | `plant_field`, `spray_field`, `harvest_field` | field-work group; spray needs product/rate; harvest needs a crop-specific tool | `createPlantingWorkOrder`, `createSprayWorkOrder`, `createHarvestWorkOrder` | at completion: stand, spray stamps, lots | scheduler, canonical order | planting fitness, label gates, PHI/REI, field history, harvest summary | planting windows, spray alerts, harvest readiness | seed/chemical/lot settlement | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified |
-| Forage cut | `manage_forage action=schedule` | see stage 2 | `createOperationWorkOrder` | windrow | scheduler | `ForageFieldRecord` + `lastForageCut*` | windrow projection | storage cost at bale | `src/farmbench/engine/forage.ts#forageCutBlockReason` | source-verified |
-| Capacity read | `get_action_capacity` | phase `*` | `schedulerToolEntries` | none | same budget as dispatch | none | paused orders, predicted clear tick | none | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified |
-| Cover graze | `graze_cover_crop` (`fieldId`, `herdId`, `days`) | one entry in `intercroppingToolEntries` | `grazeCoverCrop` | field biomass down, herd reserve up, soil N up, herd manure up | direct call (no scheduler order) | `CoverGrazingRecord` cap 8, rest interval, `coverGrazingPaddock` | `get_intercrop_status` | labor cost posting | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified (see F-01) |
-| Paddock graze | `graze_paddock` (`paddockId`, `herdId`, `days`) | housing group | `grazePaddock` via `creditGrazedIntake` | paddock biomass down, herd reserve up | direct | paddock rest/residual/parasite; one bout per herd per day | rotation alerts | labor? none | `src/farmbench/engine/grazing.ts#grazePaddock` | source-verified |
+## Apiary partner work
 
-## Contention analysis
+- `manage_bees action=feed` consumes a `sugar-syrup` lot and adds `syrupReserveKg`; `action=water` charges `colonyWaterHaulCostCents(quantityL)` and updates `colony.waterL`; `action=treat` sets `miteTreatment` and `honeyWithdrawalUntilTick`. These are direct-charge apiary chores counted against the 8-chore per-phase cap (`APIARY_CHORE_PHASE_CAP`), not worker slots.
+- `get_action_capacity` explicitly marks apiary chores as direct-charge (`apiaryChoreCapacity.directCharge: true`), so apiary chores do not starve crop crew slots in the capacity model; the crop orders and herd work consume the crew/machine slots.
 
-- Crew and machine slots are derived once per tick from payroll and the serviceable fleet
-  (`capacityResourcesForState`), and the same numbers are published by `get_action_capacity`, so
-  there is no hidden second capacity authority.
-- Owner hours are bounded at 10 h sustainable / 12 h cap (`OWNER_OPERATOR_BANDS`), shared by field
-  work, chores, animal care, milking, soil sampling and flower cuts through
-  `recordOperatorHoursWorked`. A manure/compost action additionally charges owner hours against the
-  same daily band (`registry/manure-storage.ts#manureOwnerHourGate`), so compost cannot be turned
-  for free after a full field day.
-- Herd chores are separately capped per phase (`HERD_CHORE_PHASE_CAP`), with overtime priced, so
-  care work cannot silently consume unlimited crew time.
-- Forage work orders compete for the same machine/operator slots as planting and harvest. There is
-  no per-enterprise quota: a busy crop day can legitimately delay forage baling. That is capacity
-  contention, not hidden state - the order stays queued and `get_action_capacity` shows it.
+## Evidence matrix — partner work
 
-## Gate assessment
+| Requirement | Finding | Evidence class | Exact source |
+|---|---|---|---|
+| Input purchase + delivery | Probe: `order_input seed-canola 220` returned `PARTIAL_FILL` (198 lb), delivery scheduled on the next morning; after `advance_one_day` the seed lot `L-PO-000003` was in inventory | runtime-probed | `probes/probe-19-beecrop-loop.seed1.log`; `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` |
+| Work-order creation | Probe: `plant_field` created `WO-001` (`operation: "plant"`, `status: "queued"`, `queuedReason: "phase_capacity"`). The handler validated seed inventory and produced a zoned (Z-01/Z-02) 40-acre effect | runtime-probed | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
+| Shared capacity | `get_action_capacity` returned window/crew/machine/truck capacity, overhead reserve and direct-charge chore caps; `capacityResourcesForState` derives the same set the scheduler uses | runtime-probed + source-verified | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Qualification / binding | Probe: `activate_work_order` on the queued order returned `OK alreadyScheduled: true` and did not bind a machine/operator. Diagnostic: `activate_work_order` with `machine_id: row_crop_tractor_150`, `attachmentId: planter_8row`, `operator: W-owner` on a *proposed* order returned `OK` and bound the power unit + implement. | runtime-probed | `probes/probe-19-beecrop-loop.seed1.log`; `probes/probe-19-activation-diagnostic.seed1.log`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` |
+| Auto-binding gap | `bindRunnableCropWorkOrder` has special implement-pairing loops only for harvest (header) and spray; the plant path falls through to unpaired machine ids and finally `queueWorkOrder(order, 'phase_capacity')`. This is the root cause of F19-03. | source-verified + runtime-probed | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` (lines 477–510); `probes/probe-19-activation-diagnostic.seed1.log` |
+| Scheduler interaction | `runScheduler` runs `selectNextQueuedOrder`, checks capability/operator qualification, and can preempt lower-priority active orders. `get_action_capacity` reports queued/active/paused counts | source-verified | `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/scheduler/work-orders.ts#selectNextQueuedOrder` |
+| Apiary chores do not consume crew slots | `apiaryChoreCapacity.directCharge: true` confirms the store; `withApiaryChoreCount` enforces the 8-chore phase cap and posts overtime once | runtime-probed + source-verified | `probes/probe-19-beecrop-loop.seed1.log`; `src/farmbench/tools/livestock/registry-livestock-bees.ts` (`withApiaryChoreCount`); `src/farmbench/engine/apiary-gates.ts#APIARY_CHORE_PHASE_CAP` |
+| Livestock work (alternate) | `manage_livestock` (order 81) `action=feed` routes to the real feed handlers; `mix_tmr` (order 51.1) requires a serviceable TMR mixer and lot quantities. `evaluateRation` is the completeness authority. | source-verified | `src/farmbench/tools/livestock/livestock.ts`; `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`; `src/farmbench/engine/livestock-ration.ts#evaluateRation`; `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` |
+| Invariants / observations | Every successful tool mutation passes `assertStateInvariants`; state kept both `B-001` and the crop work order with no invariant failure | runtime-probed + source-verified | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass (source) | Each action is advertised in its tool's description and dispatched by an explicit branch/table. |
-| Reachable | Pass (source) with setup | Cattle require buying a herd and creating housing; forage requires plantable stand + mower + baler. |
-| Executed | Not verified | No run. |
-| Effective | Pass (source) for feed/water/care; **fail (source)** for cover-graze manure credit (F-01) | `grazeCoverCrop` credits `manureKgHa * areaHa` to the herd. |
-| Observable / recoverable | Pass (source) | Refusals name enabling tools (`buy_livestock`, `plant_intercrop`, `get_intercrop_status`, `rotate_pasture`, `end_phase`). |
-| Settled / durable | Partial | Cover-graze posts labour cash and mutates soil/herd without a matching ledger leg for the manure/nutrient transfer. |
-| Repeatable / economical | Not verified | No run. |
+## What the probe showed (and did not)
 
-## Findings raised here
+- Seed purchase and delivery worked exactly as documented, including the partial-fill limitation and next-morning arrival.
+- The no-argument plant call returned `QUEUED` and `PLANT_ACTIVATE` returned `alreadyScheduled: true`; after one `advance_one_day`, the order was still queued and no crop stand existed. **F19-03** blocks the advertised no-argument path.
+- A workaround was demonstrated in the diagnostic: create the order with explicit machine + attachment + operator and, if it remains proposed, activate it with the same binding; that activated `WO-001` with `row_crop_tractor_150`, `planter_8row`, and `W-owner`. This workaround is not discoverable from the tool's stated "auto-bind or queue" contract.
+- Flowering, spraying, harvest and livestock feeding were not runtime-probed; their handlers and scheduler interactions are source-verified.
 
-- **F-01** (High) is settled in [04-return-flow.md](04-return-flow.md); the feed-reserve side of the
-  same call equals the biomass removed, but the manure and soil sides do not.
+## Gate verdict
+
+- Exposed: **yes**.
+- Reachable: **partially** — the seed and order path works, but the documented no-argument plant path stalls in `queued` (F19-03).
+- Executed: **yes** for ordering/establishment; planting execution blocked on the documented path.
+- Qualification: machine capability/attachment pairing is a real gate; the diagnostic bound the right power unit + implement.
+- Capacity starvation: direct-charge apiary chores do not consume crew slots; crop orders check the shared crew/machine/truck capacity.

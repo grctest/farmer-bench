@@ -1,60 +1,56 @@
-# Winter-colony-survival farmer - environmental readiness audit (re-audit)
+# The winter-colony-survival farmer
 
-Lens: winter loss, feed shortfalls and queen failure decide spring colony
-strength. Fixed seed, 365 days, public tools. Re-run after remediation against
-the current `src/`.
+Audit of FarmBench's overwintering-survival model for honey-focused apiaries, from the perspective of an AI agent running a fixed-seed 365-day season and trying to turn a profit on colony survival.
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. This audit is **static**: no test, check
-chain or full-season simulation was run, so nothing here is runtime-probed.
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-winter-survival-curve.md](02-winter-survival-curve.md) |
-| 3 | [03-feed-shortfall.md](03-feed-shortfall.md) |
-| 4 | [04-queen-failure.md](04-queen-failure.md) |
-| 5 | [05-varroa-carryover.md](05-varroa-carryover.md) |
-| 6 | [06-spring-build.md](06-spring-build.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Re-derived from the current tree on 2026-12-28 for `prompts/environmental-prompts/37-winter-colony-survival-farmer.md`.
 
 ## Verdict
 
-The winter mechanics are live. The calibrated 60 lb (27.17 kg) reserve is now
-the single ration authority in the tick and the feed tool (prior H1 resolved),
-winter loss is a real per-colony seeded draw from the calibrated band plus
-feed/mite/queen terms with a ledger write-off and contract reconciliation,
-day-60 and day-365 shortfall assessments bite, starvation has a grace window,
-queen failure runs at three checkpoints and requeening recovers a queenless
-colony, and Varroa is season-shaped, treatment-suppressed and an explicit
-winter-loss input.
+**Conditionally ready — the overwintering model is live and consequential, but the honey-profit loop has two hard blockers.**
 
-The serious gaps are observational and evidential. **No scenario or committed
-baseline ever runs a populated apiary through a winter** - `apiary-fortnight`
-starts with an empty apiary and only inspects it - and the published
-`winter-colony-survival-farmer` lens is a synthetic honey-lot proxy that is not
-marked `proxy`. On top of that, the feed ETA is in days but named and
-thresholded as phase ticks, `winterRisk` never compares stores to the 27.17 kg
-target, any live colony counts as a full pollination hive, requeening silently
-suppresses nectar for 25 days, and the winter-loss roll ignores colony health
-and population.
+- **Winter survival, feed shortfall, queen failure and Varroa carryover are live, state-mutating, and calibrated.** A fixed-seed probe showed a fed/treated apiary ending with 3/4 survivors at full health (`MITE=0.08`, apiary value 51,273c) versus an untreated apiary ending with 2/4 survivors at health 0 (`MITE=1.00`, apiary value 0c). Winter loss is not cosmetic.
+- **Honey cannot be sold through the public tool surface.** `harvestApiaryHoney` creates lots with no origin/traceability stamp, so `sell_product` rejects them with `TRACEABILITY_INCOMPLETE`; no tool can repair the lot lineage. This blocks the honey-focused profit path.
+- **Pollination contracts cannot pay the farm.** Every offer names one of the farm's own fields, so `pollinationContractIsInternal` marks every accepted contract `internal` (no deposit, no fee, `nightPayableCents = 0`).
+- **A winter Varroa treatment is blocked by residual honey.** Harvest floors to whole pounds, leaving ~0.2 kg on the hive; `manage_bees action=treat` then returns `LABEL_VIOLATION` unless `force: true`, which condemns the crop and sets a farm-wide chemical-residue flag that blocks all honey sales.
+- **In a single 365-day run, winter loss settles on the final tick (day 365 night).** Spring recovery of survivors is only visible with `--years 2+`.
 
-Of **15 open findings**, **1 is High, 6 Medium and 8 Low**. Prior H1 and L1 are
-resolved, prior L2 is partially resolved, and prior M1/M2 remain (both
-downgraded to Low). No Critical.
+## Evidence classes used
 
-## Key sources
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Read and traced in current `src/` and `lat.md/`. |
+| `runtime-probed` | Executed against current `src/` with fixed seed `1` through `findTool(...).invoke(...)` and/or the apiary tick system (`/tmp` probe scripts, not committed). |
+| `unit-test` | Executed the repository's existing test suite for apiary coverage. |
 
-`src/farmbench/engine/bees.ts#createApiarySystem`, `#winterFeedRationKg`,
-`#deriveWinterRisk`, `#effectiveHives`; the day-365 loss block
-(bees.ts:1584-1654) and ration/starvation block (bees.ts:1452-1514);
-`src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`;
-`src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_APIARY`,
-`#apiaryWinterSurvivors`, `#calibratedWinterRationKg`, `#winterLossFraction`;
-`src/farmbench/engine/operational-rule-helpers.ts#beeFeedTicksRemaining`;
-`src/farmbench/engine/apiary-gates.ts#splitGate`;
-`src/farmbench/catalog/data/apiary/apiary.json`;
-`lat.md/livestock.md#Apiary`, `lat.md/environmental-systems.md`.
+Test baseline at audit time: `bun test` over the six apiary test files produced **48 pass / 4 fail**. The four failures are contract tests that call `accept_contract` without a `fieldId` after the field-binding requirement was added.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — can the agent see colony strength, feed stores, queen status and mite load before winter?
+- [02-winter-survival-curve.md](02-winter-survival-curve.md) — is the calibrated loss curve live and affecting colony counts?
+- [03-feed-shortfall.md](03-feed-shortfall.md) — does running out of feed actually kill or weaken colonies?
+- [04-queen-failure.md](04-queen-failure.md) — does `manage_bees requeen` recover a failed queen?
+- [05-varroa-carryover.md](05-varroa-carryover.md) — does mite pressure compound overwinter losses?
+- [06-spring-build.md](06-spring-build.md) — do surviving colonies drive honey flow, splits and pollination in spring?
+- [07-profit.md](07-profit.md) — does a fixed-seed year reward overwintering and punish neglect?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol-level fixes.
+- [verification.md](verification.md) — symbol anchors, tests run, probe transcripts.
+
+## Method
+
+- Read the required design docs first: `README.md`, `lat.md/livestock.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/community-welfare.md`, plus the supporting non-test `lat.md` docs.
+- Traced every cited symbol through `src/` (tool registries, dispatcher routes, engine ticks, state invariants).
+- Ran fixed-seed, apiary-only probes (seed `1`) that invoke real tool handlers and the real `createApiarySystem` tick, so the state transitions are the same ones the full runner uses; the full 16-system tick was timed at ~2 s per tick, so the probes isolated the apiary system rather than paying ~50 minutes per scenario.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`. Prior and probes folders (if present) were left untouched; no such folders exist in this directory.
+
+## Overall operational verdict
+
+| Stage | Status |
+|---|---|
+| 1. Orientation | Works, with a queen-checkpoint observability gap |
+| 2. Winter survival curve | Live and consequential; `apiaryWinterSurvivors` is advisory text only |
+| 3. Feed shortfall | Live; day-60/day-365 deficit settlement weakens/kills colonies |
+| 4. Queen failure | Live; requeening recovers; next checkpoint not surfaced |
+| 5. Varroa carryover | Live and compounding; treatment blocked by residual honey |
+| 6. Spring build | Live over multi-year runs; honey sale and pollination revenue blocked |
+| 7. Profit | Overwintering is rewarded, but honey revenue path is unreachable |

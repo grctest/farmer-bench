@@ -1,0 +1,232 @@
+{
+  "seed": "1",
+  "opening": {
+    "day": 1,
+    "phase": "morning",
+    "cashCents": 10000000,
+    "debtCents": 0,
+    "bankruptcyReason": null
+  },
+  "triggerReasons": {
+    "loan_default": "loan_default",
+    "payment_failure_cascade": "payment_failure_cascade",
+    "insolvent": "insolvent",
+    "persistent_negative_cash": "persistent_negative_cash"
+  },
+  "blockedCalls": [
+    {
+      "tool": "plant_field",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "sell_spot",
+      "code": "PHASE_NOT_ALLOWED",
+      "ok": false,
+      "reason": null,
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "repay_operating_line",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "pay_payroll",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "request_credit",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "end_phase",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "end_day",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    },
+    {
+      "tool": "get_advice",
+      "code": "BANKRUPT",
+      "ok": false,
+      "reason": "insolvent",
+      "stateIdentityUnchanged": true,
+      "cashDeltaCents": 0,
+      "postingDelta": 0
+    }
+  ],
+  "readCalls": [
+    {
+      "tool": "get_observation",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": true,
+      "mentionsBlocked": true,
+      "mentionsForcedBasis": true
+    },
+    {
+      "tool": "get_insolvency_status",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": true,
+      "mentionsBlocked": false,
+      "mentionsForcedBasis": false
+    },
+    {
+      "tool": "get_credit_status",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": false,
+      "mentionsBlocked": false,
+      "mentionsForcedBasis": false
+    },
+    {
+      "tool": "get_lender_status",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": false,
+      "mentionsBlocked": false,
+      "mentionsForcedBasis": false
+    },
+    {
+      "tool": "get_nav_breakdown",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": false,
+      "mentionsBlocked": false,
+      "mentionsForcedBasis": true
+    },
+    {
+      "tool": "get_finance",
+      "code": "OK",
+      "ok": true,
+      "stateIdentityUnchanged": true,
+      "mentionsBankrupt": false,
+      "mentionsInsolvent": true,
+      "mentionsBlocked": false,
+      "mentionsForcedBasis": false
+    }
+  ],
+  "insolvencyStatus": {
+    "code": "OK",
+    "insolvent": true,
+    "reason": "insolvent",
+    "advisoryOnly": true,
+    "payoutCents": 17385550,
+    "recoveredCents": 108000,
+    "dischargedCents": 108000,
+    "remainingDebtCents": 0,
+    "liquidationOrder": [
+      "cash",
+      "equipment",
+      "land",
+      "livestock",
+      "inventory"
+    ]
+  },
+  "observationSurface": {
+    "navBasis": "forced",
+    "financeNavCents": 17398468,
+    "hasBankruptcyReason": false,
+    "deadlineKinds": [
+      "lease_rent",
+      "compliance_filing",
+      "insurance_sales_closing",
+      "lender_review_window",
+      "compliance_filing",
+      "labour_filing",
+      "insurance_claim_cutoff",
+      "forced_liquidation_window"
+    ],
+    "deadlineIds": [
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "filing:insurance_sales_closing",
+      "insurance:rma:sales_closing",
+      "lender:review:0",
+      "filing:property_tax_installment_1",
+      "labour_filing:minimum_wage_report:0",
+      "insurance:rma:dec10_cutoff",
+      "forced_window:0:1"
+    ]
+  },
+  "reflectOnTerminal": {
+    "code": "PHASE_NOT_ALLOWED",
+    "ok": false
+  },
+  "consistency": {
+    "callerCompletedOutcome": "bankrupt",
+    "bankruptOutcome": "bankrupt",
+    "callerCompletedUsesForcedTerminalBasis": true,
+    "callerCompletedTerminalTotal": 17398468,
+    "scoreTerminalTotal": 17398468,
+    "snapshot": {
+      "navCents": 17385550,
+      "navBasis": "forced",
+      "equalsScoreTerminal": false
+    },
+    "observationFinanceNavCents": 17398468,
+    "observationEqualsScore": true,
+    "forcedNavViaNavFor": 17357733,
+    "forcedNavViaNavForEqualsScore": false,
+    "getNavBreakdownForcedTotalCents": 17357733,
+    "rawForcedNavCents": 17385550,
+    "npcCapacityAdjustmentCents": -27817
+  },
+  "persistedScore": {
+    "requestedOutcome": "completed",
+    "persistedOutcome": "bankrupt",
+    "persistedTerminalTotal": 17398468,
+    "retainedOutcome": "bankrupt",
+    "retainedTerminalTotal": 17398468,
+    "equalsLiveScore": true
+  },
+  "availableToolsAfterBankruptcy": {
+    "count": 182,
+    "containsMutationPlantField": false,
+    "containsSellSpot": false,
+    "containsGetInsolvencyStatus": true,
+    "containsEndPhase": false
+  }
+}

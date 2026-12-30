@@ -1,45 +1,69 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (source-only audit; no runtime probe permitted). Technical support and economic viability are reported separately.
+## Scope
 
-Persona: seed `ch8-audit-seed-2026` (recorded, not executed), `standard`, opening fleet with the 8-row corn header at condition 60 / 700,000c anchor (persisted quote 525,000c), horizon 365 days / 1,460 ticks / four phases. Evidence class: **source-verified** for mechanics and arithmetic; no **runtime-probed** claim.
+Reconcile a fixed-seed 365-day run through acquisition or hire, 7-day lead,
+fuel, operator hours, switch hours, service, parts, storm damage and an 18%
+soybean mismatch loss against graded corn/sorghum sales; repeat a second
+season; prove guard paths fail safely; use `runTick`, `buildObservation`,
+`postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` to confirm the
+header, its loss history and its receivable survive the next tick and the year
+boundary. Report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:symbol / lines) | Class |
-|---|---|---|---|
-| `runTick` deterministic ordering + invariants | Pass (static) | `engine/tick.ts#runTick` 83–120: 16-system canonical order, summary invariants every tick, full `assertStateInvariants` on `validate`, exact-set assertion prevents silent divergence | source-verified |
-| `buildObservation` exposes state/prereqs/next tool | Pass (static) | `engine/observe.ts#buildObservation`, `observe-alerts.ts` lodging/condition/cold/mud alerts with `enablingTool`; `observe-views.ts:1894` quote | source-verified |
-| `postLedgerEntry` single-writer / once keys | Pass (static) | `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry`; repair/auction/lay-up use once keys; buy/sell post balanced entries | source-verified |
-| `scoreFarmRun` includes assets/liabilities and both NAV bases | Pass (static) | `engine/scoring.ts#scoreFarmRun` 1291–, `#collectRawSums` 765–809 (machinery = sum of `resaleValueCents`), `#forcedLiquidationNav` 1242; disposal removes the machine and posts gain/loss | source-verified |
-| `assertStateInvariants` survives tick/phase/year boundary | Pass (static) | `state/invariants.ts` duplicate ids, finite bounds, wet-clock shape, unknown machine refs; `dispatcher.ts:1620` post-invoke; `scenario.ts:622–639` opening-fleet anchor invariant at year 0 | source-verified |
-| Header/loss history/receivable survive next tick | Pass (static fields) | Lot `combineLossApplied`, machine condition/`coldExposureCount`/`layUpYearIndex`, ledger journal and `finance.cashCents` are persisted state read by the next tick; no runtime snapshot produced | source-verified |
-| Second season repeatable | Not verifiable | `machineLaidUpForYear` 733–738 and year rollover stamps exist; `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` resets per year; no second-season run executed | source-verified (mechanism) |
-| Guard paths fail safely | Partial (static) | Wrong-header, non-combine, broken header, full bin all have static gates/recoveries (stage 11); activation fleet-ownership hole (High) is a guard-path weakness | source-verified |
-| Fixed-seed 365-day run reaches terminal state without harness faults | Not verifiable | Operator forbade tests/dispatcher probes; no run executed | — (no class) |
-| Header profitable | Not established | No profitability arithmetic for this header path exists in current source; the scripted reference is a whole-farm artifact and cannot prove one-header profitability | — (no class) |
+| Gate | Tool / path | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Phase/year ticking | engine | `src/farmbench/engine/tick.ts#runTick` (asserts invariants, runs systems) | source-verified | Pass |
+| Ledger single posting | engine | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `postOnceKeyedLedgerEntry` | source-verified | Pass |
+| Observation durable | engine | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Terminal scoring | engine | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Pass — includes machinery resale, receivables, inventory |
+| Invariants durable | state | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (dispatcher + tick) | source-verified | Pass |
+| Header & loss survive tick | state | `combineLossApplied` on lot, condition/engineHours on header, notices once-keyed | source-verified | Pass (source) |
+| Year-boundary memory | state | lay-up year stamp, purchase/lead dates, condition persisted | source-verified | Pass (source) |
+| Second-season repeatability | source arithmetic | inventory/lot capacity: 1,000 bu opening bin vs a full 40-acre corn crop | source-verified | **Reachability note** — a large corn crop exceeds the opening bin; selling grain or building storage is required before a second harvest |
+| Acquisition in standard run | `buy_machine` | `duplicateEquipmentAcquisition` | source-verified | **Finding CH-02** — buy/lease blocked until the opening header is sold |
+| Economic viability | fixed-seed 365-day run | — | not run | **Not verified** |
 
-## End-to-end trace (static)
+## Trace (source-derived, not runtime)
 
-1. **Public tool / schema.** The season is played through `TOOL_REGISTRY` tools; all header tools and work-order verbs are provider-visible with admitted schemas (`tools/registry.ts#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState` 1054–1088). **Class:** source-verified.
-2. **Registration / availability.** Phase locks (`M/A/E` for machinery, `E` for schedule_maintenance, `*`/R for clock/reflect), state prerequisites and domain gates are applied before a handler runs; the dispatcher normalizes aliases (`dispatcher.ts:1361`) and validates (`1362`). **Class:** source-verified.
-3. **Handler / engine mutation.** Each handler returns an OK or a coded rejection; the dispatcher commits only OK state and re-checks invariants (`1620`); tick runs the 16 systems in canonical order. **Class:** source-verified.
-4. **Scheduler / Night caller.** `createMachinerySystem` (wear, breakdown, cold, delivery, odometer, fire), `createMarketSystem` (wet clocks, co-storage), `createLaborSystem` (pay), `createSchedulerSystem` (orders) all run on their canonical slots. **Class:** source-verified.
-5. **Invariants / persistence.** `assertStateInvariants` + `assertSummaryInvariants` guard every tick and post-invoke state; year rollover is a clock advance, not a state reset, so header condition, loss stamps, notices and ledger carry forward. **Class:** source-verified.
-6. **Observation / ledger / scoring.** `buildObservation` publishes the next enabling tool; ledger once-keys stop double postings; `scoreFarmRun` marks the terminal farm at holding and forced-liquidation NAV with the machine's `resaleValueCents` in the machinery bucket. **Class:** source-verified.
+A standard-run header starts at condition 60, 700,000¢ NAV, zero header hours.
+A harvest binds the combine + operator, consumes one switch hour once at the
+first header exchange, then works at 6.1 m × 8 kph. Wear accrues only when the
+header is the configured/effect header on a progressed order (20 h ≈ 1
+condition point). Breakdown uses the header curve, and recovery is priced
+through `repair_machine`/`schedule_maintenance`. Harvest lots carry `grade`,
+`moisturePct`, `testWeight`, and a one-time `combineLossApplied`; a soybean
+mismatch (acknowledged) reduces the lot 18% plus 5% dockage. `postLedgerEntry`
+receipts and `scoreFarmRun` terminal NAV close the run. The header's condition,
+loss history and any receivable are persisted and survive `runTick` and the year
+boundary.
 
-## Resolved since prior audit
+Source arithmetic cannot establish whether a fixed-seed 365-day run is
+profitable for this header: the purchase price of 2,200,000¢ (new) / 1,155,000¢
+(used) or 49,500¢/month lease against corn/sorghum margin, fuel, operator
+hours, switch, service, parts and storm exposure must be exercised by an actual
+seeded dispatcher run. That run was not executed here. Also, the 1,000 bu
+opening bin cannot hold a full 40-acre corn harvest (a typical 180 bu/ac yield
+is ~7,200 bu), so the `BIN_FULL` gate will queue the first harvest until the
+agent sells grain or builds storage — a material economic friction to include
+in any profitability run.
 
-- Invariants at post-invoke boundaries (COMMON/item) resolved at `dispatcher.ts:1620`; this stage accepts that resolution but reports the separate *content* gap as CH8-INVARIANT-GROUNDED.
-- CH8-COLD-CAP resolved with the 6-night-per-year cap, which is what makes a second winter season bounded and repeatable in principle.
-- GH-04 opening-fleet anchor resolved via `scenario.ts` stamping; it does not establish profitability.
+## Guard-path checklist (source-verified only)
 
-## Findings referenced
+- Lodged stand: `crop:lodging` alert + bounded loss (CH-05 caveat).
+- Soybeans: refused unless acknowledged, then 18% real loss.
+- Broken/grounded header: activation/capacity refused, `repair_machine`
+  recoverable.
+- Full bin: `BIN_FULL` queues order, stand intact.
+- Unowned header: **not guarded** (CH-01).
 
-- CH8-FLEET-RECORD (High), CH8-USED-NAV (Medium), CH8-SETTINGS (Medium), CH8-LOSS-INPUT (Medium), CH8-FUEL-LOAD (Low), CH8-INVARIANT-GROUNDED (Low) — see `findings-and-fixes.md`. No new stage-12 finding is claimed from static evidence.
+## Verdict contribution
 
-## Verdict rationale
+- Technical support: **partly functional** (CH-01/CH-02/CH-03/CH-04/CH-05 +
+  lows).
+- Economic viability: **not verified**.
 
-**Technical support:** the persistence/invariant/scoring seams for the header, its condition, its loss history and its sale exist in current source with named callers and survive ticks and year boundaries *by construction*. They are source-verified, not runtime-probed. **Economic viability:** not established; a used purchase mints NAV ~59% below price (CH8-USED-NAV), and no fixed-seed header-season run was executed. Because a terminal-state 365-day run cannot be confirmed without a probe, the stage is **Not verifiable**. This verdict does not assert that the header is profitable or unprofitable.
+## Runtime status
 
-Back to the [pack index](README.md).
+Not re-probed. No fixed-seed dispatcher run was executed.

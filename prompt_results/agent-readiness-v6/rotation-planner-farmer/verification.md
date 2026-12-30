@@ -1,63 +1,162 @@
-# Verification — rotation-planner farmer (v6 re-audit)
+# Verification
 
-## Method and evidence classes
+Source-first re-verification on 2026-12-29 against the current `src/` and
+`lat.md/` tree. No runtime probe was run; no `bun test` or check chain was run.
 
-- **Source-first.** Four-phase/365-day clock, work orders, tool registry and rotation mechanics were re-derived from `lat.md/` docs first, then verified against `src/farmbench`. Findings were formed before consulting any prior `agent-readiness*`/`code-quality*`/sales/environmental report; those were used only to preserve finding IDs.
-- **No tests / no probe.** Per operator constraint, no `bun test`, check chain, CI or fixed-seed public-dispatcher probe was run. No live model provider/LLM API was invoked. Runtime behavior is **not re-probed**.
-- **Labels used:** every current claim is **source-verified** (derived from current `src/farmbench` and permitted docs). Prior-audit claims are **historical** leads. **committed-artifact** evidence (dated files) was not relied upon. **runtime-probed**: none.
-- **Recorded evidence frame:** seed — none consumed; ruleset — single spatial-realism mode (`cellM:1`, zones on); opening scenario — standard opening farm (not re-probed); horizon — 365 days / 1,460 ticks. These are framing only; no seed profitability is claimed.
+## Method
 
-## Gate-by-gate verification
+- Read the required `lat.md/` design docs (`land-water`, `crops`,
+  `crop-operations`, `spatial-realism`, `spatial-internals`, `scheduler`,
+  `finance`, `finance-night`, `scoring`, `invariants`, `tool-domains`,
+  `tool-catalog`, `tool-plumbing`, `lat`, `provenance-integrity`), root
+  `README.md` and `CHANGELOG.md` before reading source. `plans/` and
+  `deferred/` were not read.
+- Read current source at the named owners, then followed each handler through
+  the dispatcher, engine mutation, scheduler/Night, observation, ledger/scoring
+  and invariants.
+- Three read-only, pure evaluations were made to confirm schema/validation and
+  id behaviour without running a simulation or dispatcher probe:
+  `exportToolSchemas`, `validateToolArgs` for `record_farm_plan`/`plant_field`/
+  `record_crop_plan`, and `recordCropPlan` invoked directly on a minimal
+  in-memory state to check plan-id minting. These are grouped under
+  **source-verified** (source-derived), not runtime-probed.
+- Evidence classes used: **source-verified** (all claims here),
+  **committed-artifact** (not relied on), **runtime-probed** (none),
+  **historical** (prior reports used as leads only).
 
-| §3 stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Stage verdict | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 Orientation | Pass | Pass | Pass (read-only) | Partial — zone history hidden | Partial — no zone rotation alert | n/a | n/a | Partial | source-verified |
-| 2 Planning | Pass | Pass | Partial (amend dropped) | Pass (assumption-only) | Pass (budget/variance) | Pass (invariants/caps) | Partial (id reuse) | Partial | source-verified |
-| 3 Acceptance | Pass | Pass | Partial (strict only) | Pass (penalty → seedQuality) | Pass (rejection names enabling tool) | Pass (non-destructive) | Partial (default advisory) | Partial | source-verified |
-| 4 Diversity | Pass (helper) | Fail (no tool) | n/a | Fail (readout only) | Partial (dashboard only) | n/a | Partial | Partial | source-verified |
-| 5 Penalties | Pass | Pass | Pass | Partial (Z applied twice) | Pass (pathogen readout) | Pass (history/lot invariants) | Partial | Partial | source-verified |
-| 6 Amendment | Pass | Pass | Partial (field amend) | Pass (divergence visible) | Pass (amend notice) | Pass | Partial (farm path full, field path partial) | Partial | source-verified |
-| 7 Profit | Pass | Pass | Pass | Pass (source path) | Pass (explain/variance) | Pass (bounds/scoring) | Partial (economics unestablished) | Partial | source-verified |
+Baseline recorded for every evidence item: seed `1` (declared, not run), ruleset
+`realism_v1`, opening scenario `standard`, horizon 365 days.
 
-## Registry / dispatcher re-checks (source-verified)
+## Registry and dispatcher parity (source-verified)
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (844) builds a name-sorted registry; `TOOL_BY_NAME` (908) throws on duplicate names — no shadow/placeholder duplicate for any planning or field tool.
-- `#providerVisibleTools` (968) = admitted registry tools + aliases; `#exportToolSchemas` (1157) uses the same admission authority; `#availableToolsForState` (1054) filters by phase, `available`, `prerequisite`, external-labor and livestock-only gates. All named orientation/planning tools declare `phase:'*'` or `M/A/E`, `readOnly` where appropriate, and no gating prerequisite.
-- `src/farmbench/runner/tool-validation.ts#validateToolArgs` (252) normalizes keys, checks schema, then `unsupportedToolArgs`; undeclared-but-global keys such as `amend` are admitted without rejection (RP-09).
-- `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (354) mirrors aliases before invoke; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1361–1362, 1556) validates then passes `normalizedArgs` to the handler — so a caller-supplied `amend` reaches handlers, but `record_crop_plan` ignores it (RP-02).
+| Tool | Registry entries | providerVisibleTools | exportToolSchemas | Domain | Phase | Notes |
+|---|---|---|---|---|---|---|
+| `get_field_status` | 1 | 1 | 1 | `observe` | `*` | paging ≤25 + `nextCursor` |
+| `get_zone_detail` | 1 | 1 | 1 | `observe` | `*` | requires `zoneId` |
+| `get_crop_guide` | 1 | 1 | 1 | `observe` | `*` | no rotation interval table |
+| `get_observation` | 1 | 1 | 1 | `observe` | `*` | `v6.rotation.enablingTool='check_rotation'` |
+| `record_crop_plan` | 1 | 1 | 1 | `field_work` | `M/A/E` | no `amend` in exported schema; handler ignores it |
+| `get_field_budget` | 1 | 1 | 1 | `field_work` | `*` | not marked `readOnly` |
+| `set_tillage_system` | 1 | 1 | 1 | `field_work` | `M/A/E` | no pending-order guard |
+| `record_farm_plan` | 1 | 1 | 1 | `finance` | `M/A/E` | `amend` in exported schema and forwarded |
+| `plant_field` | 1 | 1 | 1 | `field_work` | `*` | closed hand-written schema has no `rotationPolicy`/`strict` |
+| `harvest_field` | 1 | 1 | 1 | `field_work` | `*` | hand-written harvest settings schema |
 
-## Symbol-level re-derivation (source-verified)
+No duplicate or shadow registry entry exists for any named planning or field
+tool (`TOOL_REGISTRY.filter(name === …).length === 1` for all ten).
 
-| Symbol | Current owner / line | Live caller(s) | Status |
+## Schema / validation findings (source-derived, pure evaluation)
+
+- `plant_field` with `{rotationPolicy:'strict'}` or `{strict:true}` or
+  `{strictPolicy:true}` → `validateToolArgs` returns `ok:false` with
+  `must NOT have additional properties` (closed `schemaWithExtraArgs` surface).
+  The strict acceptance gate is therefore unreachable from the provider (R-01).
+- `record_crop_plan` with `{amend:true}` → `validateToolArgs` returns `ok:true`
+  (accepted by the wide domain validation schema) but the handler never reads
+  it; the exported provider schema omits `amend` (R-09).
+- `record_crop_plan` exported schema uses snake-only identities
+  (`field_id`, `crop_id`, `crop`) with no `fieldId`/`cropId` (R-13).
+- `record_farm_plan` exported schema contains `amend`; validation accepts it.
+
+## Plan-id collision (direct pure evaluation of `recordCropPlan`)
+
+```
+A plan      → CROPPLAN-0-1
+B plan      → CROPPLAN-0-2
+A amend     → CROPPLAN-0-3  (supersedes CROPPLAN-0-1; stored: [0-2, 0-3])
+B amend     → CROPPLAN-0-3  (supersedes CROPPLAN-0-2; stored ids: [0-3, 0-3])
+single field, filings 1..3 → CROPPLAN-0-1, CROPPLAN-0-2, CROPPLAN-0-2
+                              (third filing supersedes itself)
+```
+
+`assertCropAnimalCareState` (invariants-extra.ts:518) rejects duplicate plan
+ids, so the second sequence returns `VALIDATION_ERROR`/`INVARIANT_VIOLATION`
+from the dispatcher (R-02).
+
+## Source symbol anchors
+
+All anchors named in the audit prompt resolve to a current file and exported
+symbol. Call-site counts below are `rg` occurrences in `src/` (excluding tests).
+
+| Anchor | File | Symbol exported | Callers in `src/` |
 |---|---|---|---|
-| `rotationAcceptance` | `field-history.ts:149` | `rotationPenaltyForZoneHistory` (484), `plantingRotationQuality` (650), `registry-work-order-planting.ts:1514` (strict only), `crop-zones.ts:1518` (dead), UI projection | advisory by default — RP-01 |
-| `yearsSinceHistoryCrop` | `field-history.ts:110` | `rotationAcceptance` (163) | live |
-| `rotationDiversityIndex` | `field-history.ts:214` | only `rotationDiversityAdvisory` (239) | readout only — RP-04 |
-| `rotationDiversityAdvisory` | `field-history.ts:235` | `public/engine.ts`, `api-manifest.json`, `_elysia/observation.ts:4696`; **no tool** | RP-04 |
-| `plantingRotationQuality` | `field-history.ts:638` | `registry-work-order-planting.ts:1537`, `:2112` | live at planting (correction to prior note) |
-| `zonedRotationPenaltyFactor` | `field-history.ts:538` | `agronomy.ts:2042`, `field-history.ts:647` | live daily + planting — RP-05 |
-| `rotationPenaltyForZone` | `crop-zones.ts:1509` | none | dead — RP-07 |
-| `zoneStandPlanterParity` | `crop-zones.ts:603` | none | dead — RP-08 |
-| `refinedRotationQualityFactor` | `crop-quality.ts:643` | `agronomy.ts:2038`, `grid-tick.ts:982` | live |
-| `rotationPathogenPressure`/`rotationWeedPressure` | `crop-quality.ts:1722`/`1752` | `crop-quality.ts:675/676`, `observability.ts:689`, `perennial-blocks.ts:826` | live |
-| `harvestedYield` | `yield.ts:76` | `crop-completion-harvest.ts:824`, `observe-views.ts:3110` | live with rotation context — R-02 resolved |
-| `withPlantingHistoryQuality` / `withFieldAndZoneHistory` | `field-history.ts:663`/`444` | none | dead helpers (informational; not raised) |
-| `recordCropPlan` | `crop-plan.ts:287` | `field-work.ts:1813` (no `amend`) | RP-02/RP-03 |
-| `recordFarmPlan` / `farmPlanVariance` | `farm-plan.ts:94`/`172` | `farm-plan.ts:39`/`87` | live |
-| `zoneHistoryKey` / `mergeFieldZoneHistoriesToField` | `field-history.ts:255`/`347` | store helpers + `field-zones.ts#createFieldZones`, `crop-zone-commit.ts:251` | live; not tool-exposed — RP-06 |
-| `buildZoneAlerts` | `zone-observability.ts` | observability projection | no rotation alert — RP-06 |
-| `assertCropAnimalCareState` / `assertFarmPlanState` / `assertTillageState` | `invariants-extra.ts:466`/`2075`/`2226` | invariant hub | live |
+| `tools/registry.ts#TOOL_REGISTRY` | yes | yes | 12 |
+| `tools/registry.ts#providerVisibleTools` | yes | yes | 10 |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | 13 |
+| `tools/registry.ts#availableToolsForState` | yes | yes | 5 |
+| `runner/tool-validation.ts#validateToolArgs` | yes | yes | 3 |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | 7 |
+| `runner/dispatcher.ts#invokeTool` | yes | yes | 41 |
+| `tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | 3 |
+| `tools/registry/farm-plan.ts#farmPlanToolEntries` | yes | yes | 3 |
+| `engine/crop-plan.ts#recordCropPlan` | yes | yes | 3 |
+| `engine/crop-plan.ts#cropPlanBudget` | yes | yes | 6 |
+| `engine/crop-plan.ts#latestCropPlan` | yes | yes | 3 |
+| `engine/farm-plan.ts#recordFarmPlan` | yes | yes | 3 |
+| `engine/farm-plan.ts#farmPlanVariance` | yes | yes | 5 |
+| `engine/field-history.ts#withFieldHistory` | yes | yes | 9 |
+| `engine/field-history.ts#yearsSinceHistoryCrop` | yes | yes | 3 |
+| `engine/field-history.ts#rotationAcceptance` | yes | yes | 12 |
+| `engine/field-history.ts#rotationDiversityIndex` | yes | yes | 3 (all via advisory) |
+| `engine/field-history.ts#plantingRotationQuality` | yes | yes | 5 |
+| `engine/field-history.ts#withPlantingHistoryQuality` | yes | yes | **1 (declaration only)** |
+| `engine/field-history.ts#historyForFieldZone` | yes | yes | 3 |
+| `engine/field-history.ts#mergeFieldZoneHistoriesToField` | yes | yes | 3 |
+| `engine/field-history.ts#rotationPenaltyForFieldZone` | yes | yes | 4 |
+| `engine/field-history.ts#zonedRotationPenaltyFactor` | yes | yes | 5 (live at `agronomy.ts:2075`) |
+| `engine/crop-zones.ts#plantZone` | yes | yes | 5 |
+| `engine/crop-zones.ts#harvestZone` | yes | yes | 3 |
+| `engine/crop-zones.ts#rotationPenaltyForZone` | yes | yes | **1 (declaration only)** |
+| `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` | yes | yes | 10 |
+| `engine/crop-quality.ts#refinedRotationQualityFactor` | yes | yes | 6 |
+| `engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | 9 |
+| `engine/crop-quality.ts#rotationWeedPressure` | yes | yes | 2 |
+| `engine/yield.ts#continuousCornFactorForHistory` | yes | yes | 2 |
+| `engine/yield.ts#continuousCornYieldFactor` | yes | yes | 2 |
+| `engine/yield.ts#soilMemoryYieldFactor` | yes | yes | 5 |
+| `engine/agronomy.ts#createAgronomySystem` | yes | yes | 5 |
+| `tools/registry-work-order-planting.ts#createPlantingWorkOrder` | yes | yes | 5 |
+| `engine/scheduler/index.ts#runScheduler` | yes | yes | 6 |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | 11 |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | 10 |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | 32 |
+| `tools/registry/observability.ts#observabilityToolEntries` | yes | yes | 5 |
+| `engine/observe.ts#buildObservation` | yes | yes | 34 |
+| `engine/zone-observability.ts#buildZoneAlerts` | yes | yes | 7 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | 516 |
+| `engine/ledger.ts#accountBalanceCents` | yes | yes | 518 |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | 26 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | 30 |
+| `engine/state/invariants-extra.ts#assertFarmPlanState` | yes | yes | 3 |
+| `engine/state/invariants-extra.ts#assertTillageState` | yes | yes | 3 |
+| `engine/crop-zones.ts#zoneStandPlanterParity` | yes | yes | **1 (declaration only)** |
+| `engine/soil.ts#coverFractionForField` | yes | yes | 7 |
+| `engine/crop-zones.ts#zoneHarvestYieldPerAcre` | yes | yes | called by `crop-zone-commit.ts` |
+| `engine/field-history.ts#appendZoneHistory` | yes | yes | called by `harvestZone` (no per-year guard) |
 
-## Resolved-since-prior-audit confirmation (source-verified; not re-opened)
+## `lat.md` references
 
-- **R-02:** `crop-completion-harvest.ts:824–829` passes `{ fieldHistory, cropId }` to `harvestedYield`. Confirmed live.
-- **R-05 (zoned caller):** `agronomy.ts:2042` calls `zonedRotationPenaltyFactor` inside `managementQuality`. Confirmed live. `rotationPenaltyForZone` residual is RP-07; `plantingRotationQuality` is live at planting and is **not** advisory-only in current source. R-05 not re-opened.
-- **R-01:** still open as RP-01 at its current owners.
+All required non-test `lat.md` documents and their named sections resolve
+present: `land-water.md` (Crop history and rotation), `crops.md` (Crop quality
+and rotation memory; Tillage strategy and field plans), `crop-operations.md`
+(Harvest losses and field history), `spatial-realism.md`,
+`spatial-internals.md`, `scheduler.md`, `finance.md`, `finance-night.md`,
+`scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`,
+`tool-plumbing.md`, `tools.md`, `lat.md`, `provenance-integrity.md`, plus root
+`README.md` and `CHANGELOG.md`.
 
-## Limits and non-claims
+## Runtime status
 
-- No fixed-seed dispatcher probe was run; the prompt's optional probe was skipped and runtime behavior is explicitly **not re-probed**.
-- No test command, check chain or CI check was run.
-- No live model provider/LLM API was called.
-- Source-only audit: it can establish defects and arithmetic impossibilities (e.g. advisory-by-default gate, Z² compounding, id self-reference) but **cannot** claim runtime success, seed-1 profitability, or generic reference profitability for this persona.
-- Only report markdown files were written, all under `prompt_results/agent-readiness-v6/rotation-planner-farmer/`; no source, test, catalog, config or `lat.md/` file was modified.
+- Fixed-seed dispatcher probe: **not executed** (no operator authorization).
+- `bun test` / full check chain: **not executed** (scope rule).
+- Live model provider: **not used** (scope rule).
+
+## Summary
+
+- Anchors checked: 52, missing: 0
+- Zero-`src/`-caller anchors: 3 (`rotationPenaltyForZone`,
+  `withPlantingHistoryQuality`, `zoneStandPlanterParity`)
+- Registry duplicate/shadow entries among the named tools: 0
+- Documented defects: R-01 … R-14 (`findings-and-fixes.md`)
+- Runtime-probed claims: 0
+

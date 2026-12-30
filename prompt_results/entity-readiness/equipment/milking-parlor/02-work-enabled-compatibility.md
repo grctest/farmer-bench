@@ -1,32 +1,48 @@
-# Stage 2 — Work enabled and compatibility
+# Work enabled and compatibility
 
-**Stage verdict: Partially functional** (operator/skill/stall gates are live; no bound milking work order and `PARLOR_BUSY` is dead).
+## Scope
+
+Verify the parlor work is reachable through a real, provider-visible path, that
+the schema admits every handler argument/alias, that an operator of adequate
+skill and the target herd are bound, that 6 stalls cap concurrent cows and that
+an over-capacity request fails or queues with an actionable path rather than
+milking unbound cows. Also check whether a housing cap is real or only a
+catalog string.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| A delivered parlor is required before milk can be collected; a serviced robotic milker is the only alternative | `tools/livestock/registry-livestock.ts#collectLivestock` lines 1282–1298 (`PREREQUISITE`, `enablingTool: buy_machine`) | source-verified | Pass |
-| Lease-expired parlor refused with an actionable code | `collectLivestock` lines 1299–1312; `engine/machinery.ts#parlorLeaseExpired` | source-verified | Pass |
-| Six stalls cap one session; `PARLOR_OVER_CAPACITY` on over-capacity | `collectLivestock` lines 1313–1339; `MachineState.parlorStalls` stamped from `equipment.stalls` in `buy_machine`/`lease_machine` | committed-artifact + source-verified | Pass (per-collect) |
-| Operator skill, milker specialty, fatigue/shift cap and `operatorQualifiedForOperation('milking')` gate the collect | `collectLivestock` lines 1357–1378, `WORKER_SPECIALTIES.milker.minSkill`, `workerAvailable`, `workerWithinDailyShiftCap` | source-verified | Pass |
-| `PARLOR_BUSY` within-day guard is reachable | `collectLivestock` lines 1340–1356 reads `parlorSessionCows`, but line 1473 writes `parlorSessionCows: 0` on every collect | source-verified | **MP-BUSY-DEAD (Low)** |
-| Milking binds a machine, operator, herd and cow IDs through a dispatcher-normalized work order with an activation path | No milking work order exists; `queuedMilkingRejection` (lines 1181–1191) only sets `herd.milkingQueued = true`; `checkMachineConfigure` is a loader/implement/header gate and has no parlor caller | source-verified | **MP-MILK-WO (Medium)** |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `manage_livestock` (`src/farmbench/tools/livestock/livestock.ts`) is the single milking entry, domain `livestock`, phase `M/A/E`, `available: state.livestock.length > 0`. The schema is generated from `input-schema-fallbacks` (`times_per_day` typed integer 2–3, `animalIds`/`animal_ids`, `force`, `workerId` aliases), and `manage_livestock` is dispatched with no duplicate registration. `set_milking` is one action that persists `milkingsPerDay`. Evidence: source-verified. |
+| Reachable | Pass (with caveat) | The parlor is found by `equipmentId === 'milking_parlor'` and `machineDelivered`; `hasRobot` can substitute a serviced robotic milker (`assetForRule(state, 'set_milking', herd.id)`). `PREREQUISITE` returns `enablingTool: 'buy_machine'` when absent, and `parking` on lease expiry returns `enablingTool: 'lease_machine'`. Evidence: source-verified. |
+| Executed | Partial | The real path is synchronous `manage_livestock action=collect` in `registry-livestock.ts`, not a work order. `start_work_order` requires a field, and the scheduler has no `operation === 'milking'` branch even though `WORK_ORDER_OPERATIONS` contains `'milking'` and `SPECIALTY_FOR_OPERATION.milking = 'milker'`. Evidence: source-verified. |
+| Effective | Pass | `checkMachineConfigure` is **not** the parlor binding gate (it handles implements/headers/loaders). The collect handler performs the binding: operator specialty `milker` with skill ≥0.5 (`WORKER_SPECIALTIES.milker.minSkill`), `workerAvailable`, `workerWithinDailyShiftCap`, `operatorQualifiedForOperation(state, id, 'milking')`; requested cows vs `stalls` (`PARLOR_OVER_CAPACITY`); same-day session via `parlorSessionCows` (`PARLOR_BUSY`); `outOfService`/`laidUp`/condition `< GROUNDED_CONDITION` → `MACHINE_OUT_OF_SERVICE`. Evidence: source-verified. |
+| Observable & recoverable | Pass | Rejections carry counts and `enablingTool` (`manage_dairy`, `end_day`, `repair_machine`, `manage_workforce`); observation publishes `parlourCrew` with parlor condition/out-of-service/laid-up and `enablingTool`s. Evidence: source-verified. |
+| Settled & durable | Pass | `milkingsPerDay` persists on `HerdState`; `parlorStalls` persists on the machine; `invariants-livestock.ts` enforces `milkingsPerDay ∈ {2,3}`. Evidence: source-verified. |
+| Repeatable | Partial | Repeated rounds work (`parlorSessionCows` releases to 0 each round; `enh-parlor-sessions` scenario), but the daily cadence is not capped. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Public tool/action/schema.** The canonical action is `manage_livestock action:'collect', product:'milk'` (registered in `tools/livestock/livestock.ts#livestockToolEntries`; description names the parlor prerequisite). Handler keys admitted: `herdId`, `product`, `animalIds`, `workerId`, `force`, `unit`, `tankTempC` (echoed as ignored), via `input-schema-fallbacks.json` / `registry-types.ts`. There is no standalone `collect_products` tool or alias.
-- **Registration/availability.** `TOOL_REGISTRY` uniqueness assertion; phase `M/A/E`; `availableToolsForState` requires the livestock domain. Herd must be `dairy_cow`, product `milk`.
-- **Handler.** `collectLivestock`: resolves catalog product; resolves `milkedCowIds = explicitIds ?? cleanIds` where `cleanIds` filters dead animals and `checkAnimalSaleAllowed(cow, ticks).allowed` (lines 1274–1281, resolved parlor-cow finding); finds a delivered parlor; charges `milkingSessionHours(herd.head)` and a once-per-herd-day `parlorMilkingHours(herd.head, herd.milkingsPerDay ?? 2)` wage; enforces stall cap; selects a qualified worker or falls back to owner; refuses out-of-service/laid-up/grounded.
-- **Engine mutation.** `applyMachineWear`, `breakdownHazard`/`rollBreakdown`, `linerHours` increment, worker `updateWorkerDay`, `recordOperatorHoursWorked` (lines 1805–1864); herd state `milkingsToday`, `lastMilkingOrdinal`, `milkingWagePaidOrdinal`, `milkingQueued: false`, `milkingParlorMachineId`, `bulkTankUsedL` (lines 1865–1892); per-cow `milkLbDay`, `scc`, `milkFatPct`, `milkProteinPct`, `saleBlocked: false`, `lastMilked*` (lines 1893–1924).
-- **Scheduler/Night.** `engine/scheduler/capacity.ts#capacityResourcesForState` (lines ~414–437) reserves `parlorMilkingHours` for a live, delivered, non-grounded, non-laid-up parlor; the Night dairy tick consumes the accrued product units and bound-parlor condition (`livestock-tick.ts#...`, lines 1582–1612). No work order is created by collect.
-- **Persisted state/invariants.** `MachineState.parlorStalls`, `parlorSessionCows`, `parlorOperatorHoursToday`; `HerdState.milkingParlorMachineId`, `milkingQueued`; invariants at `state/invariants-livestock.ts:101` (boolean type only) and `dispatcher.ts:1620`.
-- **Observation/alert.** `get_dairy_status` publishes `milkingsPerDay`, `milkingsToday`, `milkingQueued`, `parlorQualified`; `get_machinery_status` publishes `parlorStalls`/`parlorSessionCows`/`linerHours`/`vacuumKpa`; `Observation.parlourCrew` publishes cadence and qualified crew.
-- **Ledger/NAV.** Collect posts an inventory/livestock_sales ledger pair at catalog value (lines 1792–1804); a wage is charged through `labour`/work seams, not a cash ledger line at collect time; NAV carries parlor resale via `scoring.ts:780`.
-- **Repeat/economical.** A retry re-resolves the same cow/labour/tank state; `milkingWagePaidOrdinal` prevents double day-wage; no work-order activation path means a worker-unavailable rejection is recovered only by a manual retry after `hire_worker`/`rest_worker`, and no test run was performed.
+`manage_livestock action=collect` → dairy gate → `parlor` lookup → lease expiry
+→ `stalls`/session cap → operator specialty/availability → `MACHINE_OUT_OF_SERVICE`
+→ tank/cooler gate → `milkAndBlock` → `deriveMilkComponents` →
+`postLedgerEntry` → `applyMachineWear` → `breakdownHazard`/`rollBreakdown` →
+`state.machinery.machines` update + `state.livestock` update (buckets,
+`milkingsToday`, `milkingParlorMachineId`, per-cow state) → one inventory lot.
 
-## Resolved since prior audit
+## Verdict
 
-- `parlor-cow` finding: `milkedCowIds` are filtered through `checkAnimalSaleAllowed` (lines 1274–1281) and additionally gated by `saleGateForHerd` with explicit ids (lines 1651–1665).
+**Partially functional** (source-verified). The gates that exist are real and
+non-destructive; the work-order model and the cadence cap are incomplete.
 
-Back to [pack index](README.md).
+## Findings
+
+- **MP-F03 (High)**: `'milking'` is a dead work-order operation; the live path is
+  collect. `start_work_order` cannot bind the parlor without a field and the
+  scheduler has no milking settlement.
+- **MP-F04 (Medium)**: milking cadence is persisted but not enforced as a cap.
+- **MP-F08 (Medium)**: the parlor imposes no housing cap; the dairy cap of 40 is
+  a species constant (`HERD_HOUSING_CAPS.dairy_cow`), not parlor-derived.
+- **MP-F11 (Low)**: `checkMachineConfigure` does not bind parlor/operator/herd;
+  the prompt's named symbol is the implement/header compatibility gate.
+

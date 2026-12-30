@@ -1,65 +1,44 @@
-# Stage 5 — Persistence call
+# 05 — Persistence call
 
-**Question (prompt §3.5):** find the live caller that writes grid records; does it
-carry the field-level delta, not the bench delta?
+**Stage question:** find the live caller that writes grid records; does it carry the field-level delta, not the bench delta?
 
-## Docs consulted
+**Outcome: pass.** The live caller chain writes `grid-chunk-delta-v1` field-level records through `encodeRecordFieldDelta`, keyed to the newest state snapshot id with a canonical SHA-256 `record_hash`. The `grid-delta-v1` bench record is used only *inside* that field delta as the packed payload codec, not as the persisted record.
 
-- `lat.md/persistence-formats.md#Grid snapshots` — `persistGridSnapshots` writes
-  records bound to a snapshot; `grid-chunk-delta-v1` on the wire; SHA-256
-  `record_hash`; layer names sorted before encoding.
-- `lat.md/persistence.md#Run store` — `commitPhase` binds state/transcript/grid rows
-  in one transaction.
+## Live caller chain (`source-verified`, confirmed by probe 02)
 
-## What works — the live caller chain
+```
+invokeTool('end_phase')
+  → runner/phase-advance.ts#commitSessionPhase
+  → runner/session-commit.ts#commitSessionPhase → #snapshotSessionGrid
+  → engine/spatial/grid-tick.ts#snapshotFieldGrid → io.ts#snapshotGrid
+  → persistence/run-store.ts#commitPhase (and #writeSnapshot)
+  → persistence/snapshot-storage.ts#writeSnapshotImpl
+  → persistence/grid-snapshots.ts#persistGridSnapshots
+  → #encodeAllLayerDeltas → grid-tick.ts#encodeRecordFieldDelta
+  → #encodeChunkSlices → parallel/snapshot-delta.ts#encodeDelta
+```
 
-1. `src/farmbench/runner/session-commit.ts#snapshotSessionGrid:21-36` iterates the
-   session's grid world and calls `snapshotFieldGrid` per entry.
-2. `session-commit.ts#commitSessionPhase:77-96` passes that function as the
-   `gridSnapshots` callback to `store.commitPhase`.
-3. `src/farmbench/persistence/run-store.ts#commitPhase:513-534` →
-   `commitPhaseImpl:1275-1298` → `writeSnapshotImpl(...)`.
-4. `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl:102-105` calls
-   `persistGridSnapshots(db, runId, snapshotId, gridSnapshots)` when records exist.
-5. `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots:40-69` calls
-   `encodeAllLayerDeltas:71-83`, which sorts layer names and calls
-   `grid-tick.ts#encodeRecordFieldDelta:2135` for each layer, then stores
-   `{...record, kind: 'grid-chunk-delta-v1', deltas}` as canonical JSON with
-   `record_hash = sha256HexUtf8(json)`.
-6. The bench `grid-delta-v1` is only the inner `GridDelta` carried by the field
-   wrapper; persistence never stores a bare `GridDelta` as the record kind.
+- `snapshot-storage.ts#writeSnapshotImpl` inserts the `state_snapshot` row and then calls `persistGridSnapshots(db, runId, snapshotId, gridSnapshots)` (line ~107) whenever grid records are supplied.
+- `grid-snapshots.ts#persistGridSnapshots` writes `INSERT INTO grid_snapshot (snapshot_id, run_id, field_id, seed, record_json, record_hash)` for every field, with `record: { ...record, kind: 'grid-chunk-delta-v1', deltas }` and `record_hash = sha256HexUtf8(canonicalStringify(persisted))`.
+- `session-commit.ts#snapshotSessionGrid` captures every entry in `session.gridWorld.store` through `snapshotFieldGrid(entry.seed, entry.field.grid.fieldId, session.gridWorld)` for each phase commit.
+- `run-store.ts#commitPhase` → `writeSnapshotImpl(..., () => gridSnapshots?.())` is the live per-phase write; `attempt.ts` also writes a terminal snapshot with `snapshotSessionGrid(session)` before scoring.
+- `readLatestGridSnapshots` selects the grid rows bound to the newest `state_snapshot` id (`ORDER BY field_id`), re-hashes each `record_json` and throws `PersistedDataError('INVALID_PERSISTED_DATA', ...)` on mismatch; `restoreGridSnapshotsForReplay` then decodes each delta.
 
-So the answer is **yes**: the live persisted representation is the field-level
-`grid-chunk-delta-v1` record, produced by `encodeRecordFieldDelta` (same codec core
-as `encodeFieldDelta`), not the bench snapshot-delta wrapper.
+## Probe 02 confirmation (`runtime-probed`)
 
-## What is broken or missing
+```
+RECORDS 1 [{
+  fieldId: "F-001", kind: "grid-chunk-delta-v1", layerKeys: 18, deltas: 18,
+  deltaKinds: ["grid-chunk-delta-v1"],
+  deltaCellTotal: 2912400, baseCellsPerLayer: 2912400, totalGridCellsPerLayer: 161800
+}]
+```
 
-- **Doc-named producer mismatch (M1):** persistence does not call `encodeFieldDelta`
-  even though `lat.md` names it as the producer (stage 3).
-- **Deltas are redundant over the full base (M3):** `snapshotFieldGrid` →
-  `io.ts#snapshotGrid:80-119` copies every layer into `record.layers` in full;
-  `encodeRecordFieldDelta` then derives a chunk delta from those same full values.
-  `readLatestGridSnapshots` returns the record with both the full base and the
-  deltas. The delta carries the same bytes already present in the base.
-- **Newest-snapshot selection (L3):** `grid-snapshots.ts#latestGridSnapshotId:117-130`
-  queries `SELECT id FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1`.
-  If a later state snapshot has no grid rows, `readLatestGridSnapshots:90-91`
-  returns `[]` and replay restores no grid — earlier grid truth is hidden.
-- **`writeSnapshotImpl:77-82` early return:** a re-commit with the same
-  `(run_id, tick, state_hash)` reuses the row without rewriting grid records. Since
-  `state_hash` covers `FarmState` but not the separate grid world, a grid divergence
-  at identical state would not refresh the persisted grid (edge case, low).
+The persisted kind is `grid-chunk-delta-v1` for all 18 layers (not `grid-delta-v1` at the top level), the base raster is present, and the inner `delta` records are `grid-delta-v1`.
 
-## Fix
+## Works / broken / fix
 
-- Reconcile the producer name with the live one (M1) and make the delta load-bearing
-  by blanking dirty cells in the stored base (M3).
-- Change `latestGridSnapshotId` to select the newest snapshot id that actually has
-  `grid_snapshot` rows (e.g. `SELECT snapshot_id FROM grid_snapshot WHERE run_id = ?
-  ORDER BY snapshot_id DESC LIMIT 1`), keeping the empty-array case for a run with
-  no grid rows (L3).
-- Only early-return from `writeSnapshotImpl` when the grid bytes also match, or move
-  grid persistence outside the dedup guard.
+- **Works:** the persistence layer uses the field-level delta record; record hash verification fails closed on read; snapshot-id binding means a restarted snapshot swaps the whole grid set.
+- **Observation (F-02):** each record carries both full base and delta — see `03-field-delta-encode.md`.
+- **Fix:** none required for the codec wiring itself; when addressing F-02 keep the `kind: 'grid-chunk-delta-v1'` outer record and `record_hash` binding unchanged.
 
-**Evidence label:** source-verified.

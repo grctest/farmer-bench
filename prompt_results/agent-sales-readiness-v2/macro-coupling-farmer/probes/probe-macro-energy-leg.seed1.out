@@ -1,0 +1,206 @@
+{
+  "betas": [
+    {
+      "id": "fertilizer",
+      "commodity": 0.35,
+      "energy": 0.25,
+      "readout": {
+        "betaCommodity": 0.35,
+        "betaEnergy": 0.25,
+        "energyMovePct": 0
+      }
+    },
+    {
+      "id": "chemical",
+      "commodity": 0.2,
+      "energy": 0.15,
+      "readout": {
+        "betaCommodity": 0.2,
+        "betaEnergy": 0.15,
+        "energyMovePct": 0
+      }
+    },
+    {
+      "id": "diesel",
+      "commodity": 0.1,
+      "energy": 0.6,
+      "readout": {
+        "betaCommodity": 0.1,
+        "betaEnergy": 0.6,
+        "energyMovePct": 0
+      }
+    },
+    {
+      "id": "feed",
+      "commodity": 0.45,
+      "energy": 0.05,
+      "readout": {
+        "betaCommodity": 0.45,
+        "betaEnergy": 0.05,
+        "energyMovePct": 0
+      }
+    }
+  ],
+  "liveIndexedQuotes": [
+    {
+      "productId": "herbicide-broadleaf",
+      "priceIndexId": "chemical",
+      "basePriceCents": 1850,
+      "unitPriceCents": 1850,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "herbicide-grass",
+      "priceIndexId": "chemical",
+      "basePriceCents": 2200,
+      "unitPriceCents": 2200,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "insecticide-generic",
+      "priceIndexId": "chemical",
+      "basePriceCents": 3400,
+      "unitPriceCents": 3400,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "fungicide-generic",
+      "priceIndexId": "chemical",
+      "basePriceCents": 4100,
+      "unitPriceCents": 4100,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "fungicide-blight",
+      "priceIndexId": "chemical",
+      "basePriceCents": 4800,
+      "unitPriceCents": 4800,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "layer-ration",
+      "priceIndexId": "feed",
+      "basePriceCents": 38,
+      "unitPriceCents": 38,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "cattle-grain",
+      "priceIndexId": "feed",
+      "basePriceCents": 30,
+      "unitPriceCents": 30,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "fodder-roots",
+      "priceIndexId": "feed",
+      "basePriceCents": 20,
+      "unitPriceCents": 20,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "soy-meal",
+      "priceIndexId": "feed",
+      "basePriceCents": 55,
+      "unitPriceCents": 55,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "broiler-starter",
+      "priceIndexId": "feed",
+      "basePriceCents": 55,
+      "unitPriceCents": 55,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "broiler-grower",
+      "priceIndexId": "feed",
+      "basePriceCents": 50,
+      "unitPriceCents": 50,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    },
+    {
+      "productId": "broiler-finisher",
+      "priceIndexId": "feed",
+      "basePriceCents": 45,
+      "unitPriceCents": 45,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0
+    }
+  ],
+  "indexedQuoteCount": 18,
+  "allLiveEnergyMovesZero": true,
+  "hypotheticalEnergyGap": [
+    {
+      "id": "fertilizer",
+      "base": 55,
+      "beta": {
+        "commodity": 0.35,
+        "energy": 0.25
+      },
+      "sampledMove": 3.26,
+      "asLive": 56,
+      "withEnergy10": 57,
+      "gapCents": 1
+    },
+    {
+      "id": "chemical",
+      "base": 1850,
+      "beta": {
+        "commodity": 0.2,
+        "energy": 0.15
+      },
+      "sampledMove": 3.26,
+      "asLive": 1862,
+      "withEnergy10": 1890,
+      "gapCents": 28
+    },
+    {
+      "id": "diesel",
+      "base": 120,
+      "beta": {
+        "commodity": 0.1,
+        "energy": 0.6
+      },
+      "sampledMove": 3.26,
+      "asLive": 120,
+      "withEnergy10": 128,
+      "gapCents": 8
+    },
+    {
+      "id": "feed",
+      "base": 38,
+      "beta": {
+        "commodity": 0.45,
+        "energy": 0.05
+      },
+      "sampledMove": 3.26,
+      "asLive": 39,
+      "withEnergy10": 39,
+      "gapCents": 0
+    }
+  ]
+}

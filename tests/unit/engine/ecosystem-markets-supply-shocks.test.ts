@@ -246,9 +246,15 @@ describe('ecosystem action-tool execution', () => {
   test('enrollment, verification and settlement post balanced registry and credit cash', async () => {
     const run = await createRun({ seed: 'ecosystem-tools' });
     const context = { catalog: run.catalog, seed: run.seed };
+    const prepared = fileOperationsLog(run.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!prepared.ok) throw new TypeError('failed to file evidence');
     const enrolled = tool(
       'enroll_ecosystem_market',
-      run.state,
+      prepared.state,
       {
         programId: 'eco-carbon-cover',
         fieldId: 'F-001',
@@ -271,15 +277,9 @@ describe('ecosystem action-tool execution', () => {
         | undefined
     )?.id;
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
-    const logged = fileOperationsLog(enrolled.state, {
-      action: 'plant',
-      targetId: 'F-001',
-      note: 'cover crop established',
-    });
-    if (!logged.ok) throw new TypeError('failed to file evidence');
     const verified = tool(
       'verify_ecosystem_credits',
-      logged.state,
+      enrolled.state,
       {
         recordId,
         fieldId: 'F-001',
@@ -298,7 +298,13 @@ describe('ecosystem action-tool execution', () => {
     expect(
       tool(
         'verify_ecosystem_credits',
-        enrolled.state,
+        {
+          ...enrolled.state,
+          extendedSystems: {
+            ...enrolled.state.extendedSystems,
+            operationsLog: [],
+          },
+        },
         { recordId, fieldId: 'F-001', loggedActions: ['plant'] },
         context,
       ).code,
@@ -349,9 +355,15 @@ describe('ecosystem claim integrity', () => {
   async function verifiedEcosystem(seed: string) {
     const run = await createRun({ seed });
     const context = { catalog: run.catalog, seed: run.seed };
+    const prepared = fileOperationsLog(run.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!prepared.ok) throw new TypeError('failed to file evidence');
     const enrolled = tool(
       'enroll_ecosystem_market',
-      run.state,
+      prepared.state,
       enrollArgs,
       context,
     );
@@ -362,15 +374,9 @@ describe('ecosystem claim integrity', () => {
         | undefined
     )?.id;
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
-    const logged = fileOperationsLog(enrolled.state, {
-      action: 'plant',
-      targetId: 'F-001',
-      note: 'cover crop established',
-    });
-    if (!logged.ok) throw new TypeError('failed to file evidence');
     const verified = tool(
       'verify_ecosystem_credits',
-      logged.state,
+      enrolled.state,
       {
         recordId,
         fieldId: 'F-001',
@@ -386,9 +392,15 @@ describe('ecosystem claim integrity', () => {
   test('caller record ids are ignored and allocation follows the high-water mark', async () => {
     const run = await createRun({ seed: 'eco-id-high-water' });
     const context = { catalog: run.catalog, seed: run.seed };
+    const prepared = fileOperationsLog(run.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!prepared.ok) throw new TypeError('failed to file evidence');
     const first = tool(
       'enroll_ecosystem_market',
-      run.state,
+      prepared.state,
       { ...enrollArgs, recordId: 'CALLER-ID' },
       context,
     );
@@ -473,9 +485,15 @@ describe('ecosystem claim integrity', () => {
   test('F56-03 cancelling an enrolled (unverified) record releases the field with no clawback', async () => {
     const run = await createRun({ seed: 'eco-cancel-enrolled' });
     const context = { catalog: run.catalog, seed: run.seed };
+    const prepared = fileOperationsLog(run.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!prepared.ok) throw new TypeError('failed to file evidence');
     const enrolled = tool(
       'enroll_ecosystem_market',
-      run.state,
+      prepared.state,
       enrollArgs,
       context,
     );

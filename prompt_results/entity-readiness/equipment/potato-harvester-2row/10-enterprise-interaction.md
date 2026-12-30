@@ -1,40 +1,36 @@
-# Stage 10 — Interaction with the crop and enterprise served
+# 10. Interaction with the crop and enterprise served
 
-**Stage verdict: Partially functional.** Evidence: **source-verified**. No runtime probe.
+## Scope
+
+Whether the harvester's economic case (grade preservation) is real: `potatoCureOutcome`, `potatoBlightQuality`, stone/bruise docking, harvest completion, observation disclosure and persistence into sale.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `harvest_field`, `store_root_crop`, `hire_contractor`, observation tools registered once |
-| Reachable | PASS | root-crop binding requires an owned scoped lifter; `hire_contractor` offers a substitute path |
-| Executed | PASS | `applyCropWorkOrderCompletion` → `applyHarvestCompletion` books lot and stone damage |
-| Effective | PARTIAL | cure/grade/stone/bruise settlement persists, but full-store preflight is bushel-only and no dedicated potato-lift service exists |
-| Observable and recoverable | PASS | `cureForecast` with grade risk + enabling tools; stone/frost disclosed pre-lift |
-| Settled and durable | PASS | inventory lot and quality persist into `runTick` and sale; post-call invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Cure grading from persisted state | `potatoCureOutcome` (`src/farmbench/engine/crop-quality.ts` 161), called by `harvestQualityOverlay` (crop-quality.ts 1014) with soil temp, delay, blight pressure, cumulative quality, days-early, excess-N | source-verified | Pass — returns grade, curingDays, storability, storageLossPctPer30Days |
+| Blight quality | `potatoBlightQuality` (131) applied in `agronomy.ts` (1793, 2288) to the stand's cumulative quality; persisted `field.cropQuality.blightPressure` read at harvest (crop-quality.ts 1013) | source-verified | Pass |
+| Stone load -> bruise/grade and quantity dock | `harvestQualityOverlay` (952–966) computes bruise ceiling (≥10 → US No. 2, ≥25 → sample); `crop-completion-harvest.ts` `stoneDockage` reduces quantity; `bruiseGrade` caps grade (1334–1350) | source-verified | Pass |
+| Lift booked through the completion path | `applyCropWorkOrderCompletion` (`src/farmbench/engine/crop-completion.ts` 1743) → `applyHarvestCompletion`; field effects via `applyFieldOperationCompletion` (`crop-operations.ts` 1645) | source-verified | Pass |
+| Lot quality survives into sale | `harvestToInventory` writes `lot` with `grade`, `valueCentsPerUnit`, `bruisePct`, `storageQuality`; stored in `state.inventory` and consumed by `spotQuoteForLot`/`sell_spot` | source-verified | Pass |
+| Cure status / risk in observation | `potatoFieldCureForecast` (`crop-quality.ts` 243) → `buildObservation` (`observe-views.ts` 5371) `cureForecast` with `gradeRisk`, `predictedGrade`, `enablingTools: ['harvest_field']` | source-verified | Pass — test PH2-010 committed |
+| Warm, delayed, stony field yields real haircut not a notice | `potatoCureOutcome` lower storability -> `valueFactor = 0.75 + 0.25×storability`, grade 'sample' | source-verified | Pass |
+| Stony/frosted field yields a real grade haircut | `harvestFrostOutcome` prices `frostQualityRisk` into `valueFactor` (`crop-completion-harvest.ts` ~1400) and `frostOverride` into the lot | source-verified | Pass |
+| Stone ingestion damages `order.machineId` | `postHarvestLedger` (crop-completion-harvest.ts 618) | source-verified | Defect for the tractor+lifter binding — HARV-08 |
+| Full root store does not stop the lift | `BIN_FULL` preflight bushel-only (crop-completion-harvest.ts ~746–790) | source-verified | Defect — HARV-02 |
+| Lot joined to a root store | after lift, `store_root_crop` assigns `storageStructureId`; auto-builds a root store for cash if unnamed | source-verified | Pass as a separate step |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action:** work-order harvest creation/activation/binding, `store_root_crop`, `hire_contractor`, `get_observations`.
-- **Registration/availability:** registry + `availableToolsForState`; `machineCapabilityVerdict` binds the harvester as real capacity; `hire_contractor` allowed only when `externalLaborAllowed`.
-- **Handler/engine mutation:** `applyCropWorkOrderCompletion` dispatches `harvest_crop` to `applyHarvestCompletion`, which calls `harvestQualityOverlay` and `stoneBruiseDockagePct`, computes BIN_FULL, posts the lot and books stone-ingestion repair cost + condition loss.
-- **Effective math (symbols):** `harvestQualityOverlay` (potato) calls `potatoCureOutcome({soilTempC, daysDelayed, blightPressure, cumulativeQuality, excessNitrogenFactor})` → grade US No. 1 / No. 2 / sample and storability; `overlayBruisePct` adds stone-bruise and a non-scoped-digger +8%; `bruiseCeiling` caps the grade at ≥10%/≥25% bruise; `potatoFieldCureForecast` folds stone load into delay/blight/quality for the pre-lift forecast.
-- **Scheduler/Night caller:** completion fires from scheduler/Night; `runTick` carries the persisted lot forward; `observe-views.ts#cureForecast` publishes grade risk with `enablingTools: ['harvest_field','store_root_crop']`.
-- **Persisted state/invariants:** inventory lot `L-<order id>` with quality/grade/storability; field stand cleared; `stoneLoad`; post-call invariants.
-- **Observation/alert:** `cureForecast`, `stoneLoad`, `stoneCeiling`, `frostDamagePct`, `gradeRisk`; `NOTICE-BIN-FULL` (bushel only).
-- **Ledger/NAV:** stone damage posts `repairs` debit/`cash` credit; lot value carries the graded factor into sale settlement.
-- **Symbols:** `engine/crop-quality.ts#potatoCureOutcome`, `#potatoBlightQuality`, `#harvestQualityOverlay`, `#potatoFieldCureForecast`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/storage-logistics.ts#rootOccupancyCwt`, `#storageCapacityAvailable`; `engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`.
+- **Public tool/action**: `harvest_field` / `create_harvest_work_order`, `activate_work_order`, `store_root_crop`, `get_field_status`, `get_observation`, `sell_spot`.
+- **Schema**: harvest accepts `fieldId`, `machineId`, `headerId`, `frostOverride`, `trafficOverride`; root store tool takes `lotId`, `structureId`, cellar conditions.
+- **Handler → engine**: `createHarvestWorkOrder` validates then creates the order; scheduler advances; `applyCropWorkOrderCompletion` books the lot; `applyFieldOperationCompletion` settles field chemistry.
+- **Scheduler/Night caller**: `runScheduler` completion calls `applyCropWorkOrderCompletion` (scheduler/index.ts ~2620); Night storage pass ages root lots.
+- **Persisted state**: `field.cropStand` (cumulativeQuality, stage), `field.cropQuality`, `state.inventory[]` lots (`grade`, `bruisePct`, `storageQuality{curingDays, storability, storedDay}`), `harvestSummaries[]`.
+- **Observation/alert**: `FieldObservation.cureForecast`, `stoneBruiseRiskPct`, stone-over-ceiling alert.
+- **Ledger/NAV**: harvest posts no revenue until sale; lot value forms inventory NAV; `valueCentsPerUnit` reflects `valueFactor`.
+- **Invariants**: lot/quality state validated by `assertHarvestSummaryState` and `assertStateInvariants`.
 
-## Entity-specific checks
+## Verdict
 
-- A stony or frosted field produces a real grade haircut (cure grade + bruise ceiling + stone dockage + stone-damage condition loss), not merely a notice.
-- `potatoCureOutcome`/`potatoBlightQuality` consume persisted soil/blight/cumulative-quality/disease state at settlement; no caller grade is honoured.
-- `hire_contractor` (`combine_harvest`) can fall back to `potato_harvester_2row` as a scoped specialist and call `applyCropWorkOrderCompletion`, so custom hire can book a real cwt lot — but no dedicated service is advertised (PH-CUSTOM-HIRE).
-- BIN_FULL filters `capacityUnit === 'bu'`; potato yields `cwt`, so a full root cellar does not block the lift (PH-STORE-PREFLIGHT).
-
-## Findings
-
-[PH-STORE-PREFLIGHT](findings-and-fixes.md) (Medium), [PH-CUSTOM-HIRE](findings-and-fixes.md) (Medium).
-
-Back to the [index](README.md).
+**Partially functional**. Grade preservation from cure, blight, stone and frost is genuinely modelled and persisted into the lot; the two defects are the missing root-store preflight at lift (HARV-02) and stone-ingestion condition loss landing on the tractor rather than the lifter in the valid binding (HARV-08).

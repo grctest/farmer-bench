@@ -1,72 +1,83 @@
-# The milking parlor (`milking_parlor`) — entity readiness audit
+# The milking parlor (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Audit of the single `milking_parlor` machine ("Milking parlor (6-stall)") for
+`prompts/plan-prompt/equipment-12-milking-parlor.md`. Re-derived from current
+source on 2026-12-29. Prior report contents were replaced; `prior/` and
+`probes/` were not touched (neither exists in this folder).
 
-This is a **source-verified, source-only** audit of the current `src/` and shipped catalog. No tests, no check chain, no live model provider and no fixed-seed dispatcher probe were run; runtime behavior was **not re-probed**.
+## Verdict
 
-## Scope and persona
+**Partially functional** — source-verified only; no fixed-seed dispatcher probe
+was run (the prompt allows a probe only with explicit operator authorization,
+which was not given).
 
-| Item | Recorded choice |
+- Technical support: the parlor has a live catalog identity, acquisition/lease
+  path, parity of the collect gate, wear/service/breakdown/repair/lay-up, milk
+  minting that reaches cow state and the tank, resale/auction and NAV. Several
+  advertised seams are partial or unwired: no work-order-backed milking, no
+  frozen-line / icy-approach gate, no failed-cold-start recovery, cadence not
+  capped, mud wear unreachable, per-cow milk is a flat average, fresh-parlor
+  calibration default bug, liner/vacuum settings without a consumer.
+- Economic result: not re-probed. No seed, ruleset or market claim is made.
+
+Fixed target recorded for any later probe (not executed here): seed
+`milking-parlor-audit`, ruleset `realism_v1` (the only ruleset in
+`resolveRunConfig`), detail `individual`, standard opening scenario
+(`buildStartingState`), horizon 365 days.
+
+## Evidence summary
+
+| Check | Result |
 |---|---|
-| Entity | `milking_parlor` — "Milking parlor (6-stall)", specialist T1, `construct` capability, 28-day lead |
-| Seed | `farmbench-2026-mp-01` (fixed for this audit's arithmetic; **not** dispatcher-probed) |
-| Ruleset / detail | `realism_v1`, `individual` (the single resolved run mode in `src/farmbench/engine/run-config.ts#resolveRunConfig` / `#resolveLivestockDetail`) |
-| Opening scenario | Fresh 365-day run: buy dairy herd → parlor (28 d lead) → bulk tank → mix TMR → 2–3 milkings/day; watch per-cow yield, SCC, withdrawal, tank, service/repair, winter lay-up, disposal |
-| Horizon | 365 days / 1,460 four-phase ticks, `yearIndex = 0` |
-| Evidence discipline | Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper/constant with no live caller is not reported as a loop. |
+| Source symbol anchors | 39 checked, 0 missing (all named symbols resolve) |
+| Cited source files | 17 checked, 0 missing |
+| lat.md references | 15 checked, 0 unresolved |
+| Catalog rows for `milking_parlor` | exactly 1 |
+| Runtime probes | 0 executed |
+| Findings raised | 13 (0 Critical, 3 High, 5 Medium, 5 Low) |
 
-## Separate results
+## Stage verdicts
 
-| Result | Verdict | Summary |
-|---|---|---|
-| **Technical support** | Functional with gaps | The parlor-to-milk loop is live end to end: acquisition/lead/idempotency, delivered-parlor + skill + stall gates, per-cow `milkLbDay`/SCC/components, mastitis and withdrawal, tank buffer and temperature, nightly lactation yield, wear, service, breakdown, repair downtime, lay-up, cold exposure, auction/NAV and recovery codes all have live callers. Gaps: no work-order binding for milking, no parlour-floor mud seam, no frozen-approach gate, a dead `PARLOR_BUSY` guard, and stale advisory tool naming. |
-| **Economic viability** | Not established | No fixed-seed year was executed and no generic dairy margin is extrapolated. One source-verified distortion is open: a used parlor bought for 4,500,000¢ mints only ≈1,957,500¢ of resale/NAV at acquisition (MP-USED-NAV). |
+| Stage | Verdict |
+|---|---|
+| 1 Identity, catalog, acquisition | Fully functional (source-verified) |
+| 2 Work enabled and compatibility | Partially functional |
+| 3 Best and worst conditions | Partially functional |
+| 4 Settings, hygiene, calibration | Partially functional |
+| 5 Operation, capacity, buffers, scheduling | Partially functional |
+| 6 Wear, service, breakdown | Partially functional |
+| 7 Repair and parts | Fully functional (source-verified) |
+| 8 Winter lay-up and cold start | Partially functional |
+| 9 Interaction with the dairy enterprise | Partially functional |
+| 10 Resale, auction and NAV | Fully functional (source-verified) |
+| 11 Failure modes and recovery | Mostly functional |
+| 12 Profit, invariants, repeatability | Not verifiable (no runtime probe) |
 
-## Findings by severity
+## Report contents
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | MP-USED-NAV, MP-WINTER-MILK, MP-MUD-WEAR, MP-MILK-WO |
-| Low | 3 | MP-BUSY-DEAD, MP-BOOTSTRAP-TOOL, MP-OBS-SCHEMA |
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and paired regression scenarios.
+## Method
 
-## Resolved since prior audit
+- Read the required `lat.md/` design docs plus `README.md` and `CHANGELOG.md`
+  first, then re-derived every claim from `src/farmbench/...`.
+- Evidence classes used: `source-verified` only. No `committed-artifact`,
+  `runtime-probed` or `historical` claim is made in this pass.
+- Stage gates applied per section 3 of the prompt: Exposed, Reachable,
+  Executed, Effective, Observable and recoverable, Settled and durable,
+  Repeatable and economical.
+- A helper, constant or notice with no live caller is called out as such.
 
-Derived from current source, not from the prior report's assertions:
-
-| Prior item | Current status | Source evidence |
-|---|---|---|
-| COMMON-06 — `recommendationId` absent from `buy_machine` schema | **Resolved** | `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` admits `recommendationId` for `buy_machine`; `registry.ts` alias-expands it. |
-| COMMON-08 — lay-up a silent Night no-op | **Resolved** | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` is provider-visible with `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `ALREADY_LAID_UP` codes and one 8,500¢ ledger line. |
-| "Invariants only at effect/tick boundaries" | **Resolved** | `src/farmbench/runner/dispatcher.ts:1620` calls `assertStateInvariants(nextState)` on post-invoke state. |
-| F-EQ-02 — odometer only in realism | **Resolved** | `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs in the unconditional Night pass. |
-| parlor-cow / dairy-obs / no-calibration-seam / odom-drift | **Resolved** | `registry-livestock.ts#collectLivestock` filters `milkedCowIds` through `checkAnimalSaleAllowed` and `saleGateForHerd`; `get_machinery_status` publishes `parlorStalls`/`parlorSessionCows`/`linerHours`/`vacuumKpa`/`milkCapacityL`/`milkUsedL`/`bulkTankUsedL`; `CALIBRATION_KINDS` includes `milking_parlor` (180 d) with a live collect consequence and a `calibrate_equipment kind=milking_parlor` tool. |
-| MP-COLD-CAP — no annual cap on cold-exposure condition loss | **Resolved** | `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` and `machinery-system.ts#applyMachineColdExposure` line 2643 refuses further exposure once the cap is reached. |
-| MK-02 — no consolidated parlour-crew observation | **Resolved in current source** (prompt note is stale) | `src/farmbench/engine/observe.ts#Observation.parlourCrew` is populated by `src/farmbench/engine/observe-views.ts#dairyObservationView` (milkings due/done/missed, tank temp, SCC, mastitis, withdrawal, qualified crew, enabling tool) and published at `observe.ts:4357`; `src/farmbench/tools/registry/animal-care.ts#get_dairy_status` repeats the consolidated view. Residual drift tracked as MP-OBS-SCHEMA (Low). |
-
-## Stage index
-
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst conditions](03-field-conditions.md) | Partially functional |
-| 4 | [Settings, hygiene and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and scheduling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the dairy enterprise](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Fully functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-Back to top.

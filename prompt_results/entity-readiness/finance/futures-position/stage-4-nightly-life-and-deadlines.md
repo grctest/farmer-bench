@@ -1,40 +1,76 @@
 # Stage 4 — Nightly life and deadlines
 
-**Stage verdict: Partially functional.** The Night chain runs expiry, mark, maintenance enforcement and liquidation in order; the margin call has a live 3-night cure path and a year-aware deadline check. The cure-by day is not on the deadline wall (FUT-06).
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`; historical probe behavior cited only as
+`committed-artifact`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+The futures lifecycle runs inside the market system's Night block:
+expiry settlement → mark-to-market → maintenance enforcement. A margin breach
+creates a `MARGIN_CALL` notice with a three-night deadline and the
+`deposit_futures_margin` enabling tool; an uncured position is liquidated at the
+deadline Night through the same balanced settlement helper.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| Executed — scheduler/Night systems actually run | Pass | source-verified |
-| Executed — `createMarketSystem` wired unconditionally into `createStandardSystems` | Pass | source-verified |
-| Effective — accrual/mark/margin/liquidation mutate state | Pass | source-verified |
-| Observable — expiry and notice paths publish state, deadline and enabling tool | **Partial (FUT-06)** | source-verified |
-| Recoverable — non-destructive missed-deadline path with cured/uncured branches | Pass | source-verified |
-| Durable — persisted fields survive tick and year boundary | Pass | source-verified |
+| Night order is expiry → mark → maintenance | source-verified | `src/farmbench/engine/market-system.ts#createMarketSystem`, `if (clock.phase === 'night')` |
+| Market system runs in the tick chain | source-verified | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` (`markets` slot before `finance`) |
+| Nightly mark stores `markCents`/`unrealizedCents` only (no cash) | source-verified | `#markFuturesToMarket`, `#futuresMarkOf` |
+| Expiry auto-settles at `expiryDay` | source-verified | `#settleExpiredFutures` (expired when expiry day reached or year passed) |
+| Expiry posts once | source-verified | `FUTURES-EXPIRY:<id>` onceKey; position filtered out |
+| Margin call uses standing-aware floor | source-verified | `#futuresMaintenanceFloorCents` uses `COUNTERPARTY.processor` reputation |
+| Cure window is 3 days | source-verified | `#FUTURES_MARGIN_CURE_DAYS = 3`; `marginCallDeadlineDay = clock.day + 3` |
+| Margin-call notice has an enabling tool | source-verified | `code: 'MARGIN_CALL'`, `enablingTool: FUTURES_MARGIN_ENABLING_TOOL` = `deposit_futures_margin` |
+| Cure tool exists and is registered | source-verified | `markets.ts#deposit_futures_margin`, handler → `market-system.ts#depositFuturesMargin` |
+| A deposit clears the call only if equity reaches the floor | source-verified | `depositFuturesMargin` computes `equityAfter >= floorAfter` |
+| Overdue position is liquidated and removed | source-verified | `#enforceFuturesMaintenance`; `futuresSettlementEntries`; position filter |
+| Liquidation posting is idempotent | source-verified | onceKey `FUTURES-LIQUIDATION:<id>`; position removed; notice id `NOTICE-MARGIN-<id>` |
+| Deadline is disclosed in the observation's named deadlines | source-verified | `observe-alerts.ts#namedDeadlines` pushes `futures:expiry:<id>` with `expiryYearIndex` (absolute) |
+| A recovered position keeps its old deadline | source-verified | `enforceFuturesMaintenance` does `if (equity >= floor) continue` without clearing `marginCallDeadlineDay`/`marginCallYearIndex` (**FUT-06**) |
+| The cure window is truncated at a year boundary | source-verified | overdue test `clock.yearIndex !== position.marginCallYearIndex || clock.day >= position.marginCallDeadlineDay` (**FUT-07**) |
+| Historical seed-1 probe observed stale deadline after recovery | committed-artifact (2026-12) | `prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer/probes/probe-futures-margin.seed1.out` |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `deposit_futures_margin` (`markets`, `*`, `order: 64.5`, closed schema `position`/`positionId`/`amount`/`amountCents`); `get_upcoming_obligations` (finance, read-only) and `get_futures_positions` (markets, read-only) are the deadline readouts. |
-| Registration / availability | All single registrations; `deposit_futures_margin` is phase `*` so it can be called in Night or between phases; no prerequisites. |
-| Handler / Night caller | `createMarketSystem` Night block (`market-system.ts`, lines 549–558) calls, in order, `applyDeliveryWindowMisses`, `settleExpiredFutures`, `markFuturesToMarket`, `enforceFuturesMaintenance`, limit-order fills, option marks and option margin calls. `runTick` invokes the assembled system set and then `assertStateInvariants` (`tick.ts#runTick`, lines 102–119); `systems.ts#createStandardSystems` includes `createMarketSystem` unconditionally. |
-| Engine mutation | `markFuturesToMarket` stamps `markCents`, `unrealizedCents`, `marginFloorCents`, `lastMarkYearIndex`, `lastMarkDay` (lines 1970–1984) — no cash posting. `enforceFuturesMaintenance` computes `equity = marginCents + round((mark-entry)×qty×direction)` and compares to `futuresMaintenanceFloorCents`: above floor → continue; below floor and no call → stamp `marginCallDeadlineDay = day + 3`, `marginCallYearIndex = yearIndex`, emit `MARGIN_CALL` notice with `enablingTool: deposit_futures_margin`; below floor and overdue → `futuresSettlementEntries` posting, remove position, emit `MARGIN_LIQUIDATION` (lines 1348–1435). |
-| Cure path | `depositFuturesMargin` (`market-system.ts`, lines 1248–1338) validates position id, safe-integer positive amount and cash; debits `margin`/credits `cash`; recomputes equity + `floorAfter` and clears `marginCallDeadlineDay`/`marginCallYearIndex` only when `equityAfter >= floorAfter` — a token deposit cannot restart the liquidation clock. |
-| Persisted state / invariants | `marginCallDeadlineDay`, `marginCallYearIndex`, mark fields persist on `MarketState.positions`; `assertStateInvariants` runs each tick; ledger balance enforced by `postLedgerEntry`. |
-| Observation / alert | `MARGIN_CALL` notice message names the cure-by day and `FUTURES_MARGIN_ENABLING_TOOL = 'deposit_futures_margin'`; `namedDeadlines` lists `futures:expiry` with `close_position` (`observe-alerts.ts`, lines 684–692); `get_upcoming_obligations` adds `futures_expiry:<id>` (`finance.ts`, lines 286–289). No margin-cure deadline entry (FUT-06). |
-| Ledger / NAV | Liquidation uses the same balanced settlement helper; the loss beyond margin is a payable, not negative cash; NAV sees `margin` at par and the payable through obligations. |
-| Exact symbols | `market-system.ts#createMarketSystem:549–558`, `#enforceFuturesMaintenance:1341`, `#depositFuturesMargin:1248`, `#FUTURES_MARGIN_CURE_DAYS:1243`, `#FUTURES_MARGIN_ENABLING_TOOL:1244`, `#settleExpiredFutures:1993`, `#markFuturesToMarket:1963`; `observe-alerts.ts#namedDeadlines:684`; `tools/registry/finance.ts#get_upcoming_obligations:286`. |
+| Layer | Exact tool / symbol | Behavior | Evidence |
+|---|---|---|---|
+| Scheduler/Night caller | `market-system.ts#createMarketSystem` (night phase) | Calls `settleExpiredFutures`, `markFuturesToMarket`, `enforceFuturesMaintenance` in that order | source-verified |
+| Engine mutation | `#markFuturesToMarket` | Persists `markCents`, `unrealizedCents`, `marginFloorCents`, last-mark date | source-verified |
+| Engine mutation | `#settleExpiredFutures` | `futuresSettlementEntries` with engine mark; removes position; notice `FUTURES_EXPIRY_SETTLED` | source-verified |
+| Engine mutation | `#enforceFuturesMaintenance` | Raises call notice or liquidates after cure window | source-verified |
+| Public cure | `deposit_futures_margin`, action `deposit_futures_margin`, phase `*` | Posts cash → margin; clears call only when equity ≥ floor | source-verified |
+| Persisted state | `market.positions[].marginCallDeadlineDay`, `marginCallYearIndex`, `markCents`, `unrealizedCents` | Survives snapshots; validated by `assertFuturesPositions` | source-verified |
+| Invariants | `assertFuturesPositions` (call day 1..368; year ≥ 0) | Bounds the persisted call fields | source-verified |
+| Observation/alert | `state.notices` (`MARGIN_CALL`, `MARGIN_LIQUIDATION`, `FUTURES_EXPIRY_SETTLED`); `namedDeadlines` (`futures_expiry`) | Notice is actionable; deadline list carries expiry | source-verified |
+| Ledger/NAV | `futuresSettlementEntries`, `computeNav` | Margin release + P&L; uncovered loss to `accounts_payable` | source-verified |
 
-## Resolved since prior audit — year-aware margin call and cross-year expiry
+## Nightly deadline map
 
-- Current `enforceFuturesMaintenance` reads the stored `marginCallYearIndex`: `overdue = marginCallDeadlineDay !== undefined && (clock.yearIndex !== marginCallYearIndex || clock.day >= marginCallDeadlineDay)` (lines 1364–1367). A call stamped near year end liquidates at the year boundary rather than being lost or firing immediately. The prior "deadline ignores the year" claim is **not** re-reported.
-- `namedDeadlines` uses absolute `expiryYearIndex`/`expiryDay` for futures expiry (FUT-02 resolved); `settleExpiredFutures` filters with `expiryYearIndex < yearIndex || (=== && day >= expiryDay)` (lines 1998–2003).
-- There is no premium-decay lifecycle for futures; the analogous carry is in `futuresQuoteCents` (line 725) and converges to spot at expiry, consistent with `events-markets.md`.
+| Event | Timing | Disclosed where | Enabling tool |
+|---|---|---|---|
+| Expiry | `clock.day >= position.expiryDay` at Night (absolute year) | `namedDeadlines` (`futures_expiry`), `get_futures_positions`, `sales.marketPositions` | `close_position` (deadline row) / auto-settles at Night |
+| Margin call | First Night with equity < floor | `MARGIN_CALL` notice; `sales.marketPositions.marginCallDeadlineDay` | `deposit_futures_margin` |
+| Forced liquidation | Night where `day >= deadline` (or year changed) | `MARGIN_LIQUIDATION` notice | none (terminal action) |
+| Daily mark | Every Night | `get_futures_positions`, observation slice | `close_position` / `deposit_futures_margin` |
 
-## Open finding
+## Failure-path notes
 
-FUT-06 (Medium): the 3-night cure-by is published in the notice and the position record but is absent from `Observation.deadlines` / `get_upcoming_obligations`; the persona-gated `marketPositions` slice that does show it is pruned early under the 900-char budget. See [findings-and-fixes.md](findings-and-fixes.md).
+- Missing a call deadline does not crash or mint: the loss is realized once,
+  margin is released, any shortfall beyond margin is booked to `accounts_payable`.
+- The cure path is non-destructive for valid amounts, but an invalid amount
+  returns the unregistered `INVALID_DEPOSIT` code (FUT-04, stage 8).
+- A position that recovers on its own never clears the call fields (FUT-06), so
+  a later dip after the old deadline liquidates it immediately.
+- A call raised in late December carries `marginCallDeadlineDay` in the
+  invariant-allowed range but `enforceFuturesMaintenance` treats the next
+  `yearIndex` as overdue immediately (FUT-07).
+- The `may take a call` marker on a recovered position (`marginCallRisk: false`
+  with a stale deadline) is also what the observation shows.
+
+## Stage findings
+
+- **FUT-06 (Medium):** stale margin-call deadline after recovery.
+- **FUT-07 (Medium):** cure window truncated at the crop-year boundary.
+- **FUT-04 (High):** the cure tool's invalid-amount rejection is unregistered
+  (stage 8).

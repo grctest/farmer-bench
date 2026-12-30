@@ -1,0 +1,66 @@
+{
+  "seed": "1",
+  "pure": {
+    "requiredHours": 600,
+    "progress": {
+      "0 h": 0,
+      "300 h": 0.5,
+      "599 h": 0.9983333333333333,
+      "600 h": 1,
+      "900 h (clamped)": 1
+    },
+    "satisfied": {
+      "599 h": false,
+      "600 h": true,
+      "undefined": false
+    },
+    "stageGateAt960GddOf1000": {
+      "599 h -> held": "vegetative",
+      "600 h -> mature": "mature",
+      "day-neutral stand unaffected": "mature"
+    },
+    "stageHoldAt960GddOf1000": {
+      "unsatisfied": {
+        "reason": "vernalization_chilling_short",
+        "wouldBeStage": "mature",
+        "requiredChillingHours": 600,
+        "chillingHours": 300
+      },
+      "satisfied": null
+    }
+  },
+  "afterWarmNights": {
+    "day": 350,
+    "vernalizationHours": 360.00000000000034,
+    "stage": "vegetative",
+    "gddAccrued": 339.0769018869444,
+    "isZoneMature": false,
+    "isZoneHarvestReady": false,
+    "harvestZoneThrows": "TypeError: ZONE_NOT_MATURE: zone Z-01 stage vegetative gdd 339/1650"
+  },
+  "afterColdNightsAndWarmDays": {
+    "afterColdNights": {
+      "day": 360,
+      "vernalizationHours": 600.0000000000003,
+      "stage": "vegetative"
+    },
+    "matured": {
+      "day": 78,
+      "matureGuardTicks": 83,
+      "vernalizationHours": 898.8000000000022,
+      "stage": "mature",
+      "gddAccrued": 1578.3791908572452,
+      "isZoneMature": true,
+      "isZoneHarvestReady": true
+    },
+    "harvested": {
+      "lotProductId": "winter_wheat",
+      "lotQuantity": 2672,
+      "lotValueCents": 1603200
+    }
+  },
+  "stalledAt96PctGdd": {
+    "isZoneMature": false,
+    "harvestZoneThrows": "TypeError: ZONE_NOT_MATURE: zone Z-01 stage vegetative gdd 1584/1650"
+  }
+}

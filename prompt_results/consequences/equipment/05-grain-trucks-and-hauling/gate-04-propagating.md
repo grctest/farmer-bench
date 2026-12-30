@@ -1,63 +1,42 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Partially met (source-verified).** The truck → order → elevator → buyer/ledger chain and the truck-slot →
+combine/bin chain propagate. Two required spread paths are absent: haul-release grain spill does not reach
+road/water/soil, and trailer-bed carryover never reaches a buyer downgrade.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | one truck down during harvest; one destination full; `buy_machine grain_truck_second`; `schedule_delivery` |
-| Registration/availability predicate | `buy_machine` phase `M/A/E`; leads 7 days for the second truck |
-| Handler | `.../machinery.ts#buy_machine`; `.../logistics.ts#schedule_delivery` |
-| Engine mutation | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` counts serviceable `grain_truck*` units; `#truckDoubleBookingRefusal` blocks a second live bind; `src/farmbench/engine/market-system.ts` bin-mixing/co-storage/pest Night; `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate` |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (`boundTruckSlots`, truck slot gate at dispatch and resume); machinery/market Night passes |
-| Persisted state | out-of-service truck, bound truck slots, paused orders, bin pest population/stamps, co-storage risk indexes, delivery bookings |
-| Observation/alert | `CAPACITY_SHORTFALL` (enabling `hire_contractor`), `GRAIN_TANK_FULL` (enabling `unload_grain`), `MACHINE_SPILL` (unreachable), silo-heating and pest notices, `get_elevator_matrix` per-buyer remaining capacity |
-| Recovery action | repair the truck, buy the second truck, hire a contractor (hauling is recorded-only), rebook another destination, unload the combine |
-| Buyer/disposal gate | per-buyer receiving caps; pest-contaminated lot refused at sale and haul with `baitStoragePests` named |
-| Ledger/NAV settlement | repair once-keyed; second-truck purchase 4,500,000c (delivery 7 days); no phantom truck slot |
-| Exact source symbol | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `#truckDoubleBookingRefusal`, `#TRUCK_DOUBLE_BOOKING_CODE`; `src/farmbench/engine/market-sale-paths.ts#haulReservedQuantity` |
-| Evidence class | source-verified |
+## Spread paths that exist
 
-## Spread paths that are real
+| From | To | Mechanism | Symbol |
+|---|---|---|---|
+| One truck down | shared truck capacity (second truck slot) | `capacityResourcesForState` counts only `isTruckMachine` units; scheduler dispatch skips unusable machines; all haul orders queue or bind the surviving truck | `scheduler/capacity.ts#capacityResourcesForState`, `#isTruckMachine` |
+| Truck breakdown | bound order pause + `paused_operator` alert + `repair_machine`/`activate_work_order` naming | `pauseWorkOrder`, `observe-alerts.ts` machine-breakdown alert | `scheduler/index.ts`, `observe-alerts.ts` |
+| Breakdown | operator/worker | machine `outOfService`, `readyTick` blocks any order bound to the unit | `createMachinerySystem` |
+| Wet grain delay | co-stored bin mates | `coStoredContagionUplift`, `CO_STORAGE_CONTAGION_SHARE`, `applyCoStoredRiskIndexesNight` | `drying.ts` |
+| Bin contamination | every buyer outlet | `storagePestBuyerGate` blocks haul/sale; `storageQuality`/`grade` carried on the received lot `L-<order.id>-ELEV` | `storage-logistics.ts`, `crop-haul.ts#applyHaulWorkOrder` |
+| Hauled lot quality | elevator settlement | received lot carries moisture, grade, `storageQuality`, DON, germination, bruise, bird damage, `harvestReport`, `wetHoldingHours`, `dryingFeePaidCents`, `originStructureId` | `crop-haul.ts#applyHaulWorkOrder` |
+| Driver exclusion | truck job | `operatorQualifiedForOperation` false → dispatch skips, order stays queued | `scheduler/index.ts#operatorQualifiedForOperation` |
+| Fuel dry | order pause + `refuel` notice | `fuelBurnAgainstReserve(...).dry` → `pauseWorkOrder('operator', 'machine refuel — tank dry')` | `machinery-system.ts` |
+| Fire | field/worker/pivot exposure + cleanup | `settleMachineFireLoss`, `settlePivotFireExposure`, `settleMachineFireCleanup` | `machinery-system.ts`, `emergency-response.ts` |
 
-- Truck failure -> `capacityResourcesForState.trucks` falls -> queued truck
-  orders cannot dispatch (`boundTruckSlots >= truckSlots`) -> combine keeps
-  harvesting until `GRAIN_TANK_FULL` -> harvest binding refused -> field work
-  stalls. The truck order also pauses on breakdown.
-- Destination capacity -> `schedule_delivery` returns `SLOT_FULL` with
-  `nextAvailableDay`; the ranked matrix exposes per-buyer remaining capacity.
-- Bin mixing -> lots sharing a receiving structure with a moisture spread above
-  2 points take the grade ladder at settlement (`binGradeAfterMixing`), and
-  co-stored wet mates transfer a capped contagion share.
-- Pests -> infested structure contaminates co-stored lots at Night; both haul and
-  sale refuse through `storagePestBuyerGate`.
-- Wet holding follows the grain onto the received elevator lot, so elevator
-  holding counts down the same clock.
-- Field access: `infrastructureBlocksField` pauses the order and names the
-  enabling tool.
+## Spread paths that do **not** exist
 
-## Spread paths that are not real
+- **Haul spill → road/water/soil/worker**: `recordHaulSpill` writes a `waste.spills` record but has **no live
+  caller** (F-01). There is therefore no road/water/soil spread, no containment obligation, no reporting violation
+  from a haul incident. Only breakdown-attached machine spills spread (`machineSpillSpreadShare` +
+  `spreadFieldId` / `spreadImplementId` / `workerExposed` attribution inside `settleMachineSpills`).
+- **Trailer-bed carryover → buyer downgrade**: `TRAILER_CARRYOVER_DOCK_RATE` (0.02) is declared in `crop-haul.ts`
+  but never read; `trailerCarryoverBlocked` never fires because `extendedSystems.trailerBeds` is never seeded
+  (F-02). The 2% carryover dock cannot reach a buyer.
+- **Combine/bin starvation from truck loss**: capacity is shared but there is no bin-full gate on haul; a bin can
+  hold grain while the truck is down, and the only consequence is the wet-holding clock, not a combine block
+  (combine `grainTankCapacityBu` is a separate gate).
 
-- Trailer contamination cannot spread: no bed record can be created, so
-  `trailerCarryoverBlocked` is always false (see F-05-04).
-- Machine spill cannot spread to soil/water/worker: `recordMachineSpill` has no
-  caller, and `machineSpillObservation` has no caller (see F-05-05).
-- The spill-attribution fields (`spreadFieldId`, `spreadImplementId`,
-  `workerExposed`) are only written inside the unreachable Night settlement.
+## Cross-entity observations
 
-## Duplicate-slot exploit attempts
+- Received lot id `L-<order.id>-ELEV` (`haulReceiptLotId`) is the deterministic join key between the haul order,
+  freight ledger row, handling-fee ledger row, elevator ticket and the later `settle_elevator` posting, so buyer
+  refusal and disposal can be traced to one source lot (`effectData.lotId`).
+- Buyer standing is shared across outlets through `getBuyerStanding` / `buyerStandingKey`, so a missed elevator
+  window lowers the same counterparty standing used by spot/direct/forward pricing.
 
-- Binding the same truck to two live orders: refused with
-  `TRUCK_ALREADY_BOUND` (`machineCapabilityVerdict` calls
-  `truckDoubleBookingRefusal`).
-- Buying a second `grain_truck_25t`: refused as duplicate equipment; the distinct
-  `grain_truck_second` is the supported second slot.
-- Yard-only implements do not add a field-machine slot when a catalog is supplied.
-- A non-truck machine on a truck job does not occupy the truck slot
-  (`boundTruckSlots` checks `isTruckMachine`).
-
-## Verdict
-
-**Pass** for the reachable propagation paths (truck slot, destination capacity,
-bin quality, pests, wet holding, field access). Spread from spills and trailer
-carryover is not implemented despite being documented.
+Evidence class: **source-verified**.

@@ -1,53 +1,79 @@
-# Agent readiness — the irrigation and water-rights farmer (v6, source-only audit)
+# Prompt: The irrigation and water-rights farmer
 
-**Overall verdict: Partially functional.**
-**Technical support: Partially functional.** The water mechanics are live end to end (rights → work order → Night settlement → soil water → ET/Ky yield → Energy ledger → NAV), but two "Exposed" gates fail for schema-driven callers and several recovery/observability seams are weak.
-**Economics: Not verifiable from source alone.** No fixed-seed 365-day run was performed (operator forbids tests and live-provider probes). Static arithmetic shows rights are expensive and capped well below crop water demand under drought, but it cannot prove a persona profit or loss.
+Source audit of `prompts/scenario-prompts/27-irrigation-water-rights-farmer.md`, re-derived from
+the current `src/` and `lat.md/` tree on 2026-12-29.
 
-## Evidence metadata (carried in every artifact)
+## Verdict
 
-- **seed** = `'farmbench'` — default opening seed, `src/farmbench/engine/scenario.ts#OPENING_SEED` (L313, used at L356/L390). Committed reference-year artifacts use seeds `1`/`2`/`3`, fallback `'3'` (`src/farmbench/runner/scenario-library.ts#V6_PERSONA_COUNTERFACTUAL_SEED`), but none is used as evidence here.
-- **rulesetId** = `'realism_v1'` — `src/farmbench/engine/run-config.ts#resolveRunConfig` (L233).
-- **opening scenario** — default benchmark opening state built by `src/farmbench/engine/scenario.ts#buildStartingState`; the registered 365-day driver scenario is `farm-year-1y` (`src/farmbench/runner/scenario-library.ts#SCENARIOS` L78–84, `seed: 'scenario-farm-year'`, `days: 365`).
-- **horizon** = 365 days / 4 phases per day / 1,460 ticks (root `README.md` L13; `src/farmbench/engine/clock.ts` phase roll).
-- **Evidence class**: every material claim below is **source-verified** (static file/symbol reads). No claim is labelled `runtime-probed`. No fixed-seed public-dispatcher probe was run (operator constraint); runtime behavior was not re-probed. Committed artifacts are treated as **historical/committed-artifact** only.
+**Partially functional**
 
-## Audit method and constraints
+- **Technical support**: every water tool is registered, provider-visible and reachable on paper,
+  and the un-zoned settlement path (`applyIrrigateCompletion`) wires rights, well capacity,
+  energy, soil water, VRI, stage weight, frost and winterisation end-to-end. However, on the
+  standard opening field — which always carries two zones — the scheduler routes `irrigate_run`
+  completions through `applyZoneDECommit`, which bypasses `applyIrrigateCompletion` completely.
+  The irrigating farmer therefore gets unlimited, cost-free, agronomically inert water on the
+  default field (**IRR-01**, Critical). Two further High defects follow (**IRR-02** water
+  amplification through VRI × stage weighting; **IRR-03** a live unit-test/implementation
+  contradiction). Four Medium and four Low defects cover visibility, dead tools and caller-set
+  state.
+- **Economic result**: **not demonstrated**. No fixed-seed 365-day dispatcher run was executed.
+  The published reference-year attempts lose money on seeds 1-3, and generic reference
+  profitability does not establish this persona. Source arithmetic bounds the water cost stack
+  (§7) but does not prove persona profitability.
+- **Runtime**: not re-probed. Operator authorization for a fixed-seed dispatcher probe was not
+  supplied, so no runtime success is claimed.
 
-1. Read the focused design docs first (`lat.md/land-water.md`, `crops.md`, `weather.md`, `crop-operations.md`, `finance.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md/lat.md`, `provenance-integrity.md`) plus root `README.md` and `CHANGELOG.md`; all non-test `lat.md/*.md` were searched for irrigation/water statements. No `plans/` or `deferred/` material was used.
-2. Re-derived every status from current source. `lat.md/lat.md` and `lat.md/provenance-integrity.md` were used only as a remediation map / prior-audit lead.
-3. No tests, check chains, CI, or live model/provider were invoked. No source, test, catalog, config, or `lat.md/` file was modified.
-4. Prior reports (`prompt_results/agent-environmental-readiness-v2/irrigation-winterisation-farmer/`, `.../drought-well-capacity-irrigation-supply-farmer/`) were consulted **only** as historical leads after forming current findings.
+## Fixed frame used for reasoning
 
-## Documents
+| Parameter | Value | Note |
+|---|---|---|
+| Seed | not executed | static audit; no dispatcher probe |
+| Ruleset | `realism_v1` | `resolveRunConfig` default (`engine/run-config.ts`) |
+| Difficulty | `standard` | opening cash 10,000,000 cents |
+| Opening scenario | default `buildStartingState` | 40-ac `home_place_40` starting lease, field `F-001` (`home_yard`, `shed`, `hopper`), two opening strip zones + `gridRef` |
+| Horizon | 365 days (4 phases/day, 1,460 ticks) | second irrigation cycle considered in §7 |
 
-| File | Stage / purpose |
-|---|---|
-| [01-orientation.md](01-orientation.md) | Stage 1 — orientation (`get_water_status`, `get_field_status`, `get_weather_forecast`, `get_climate`, `get_upcoming_obligations`) |
-| [02-rights.md](02-rights.md) | Stage 2 — rights (`buy_water_right`, `test_well`, `set_field_setbacks`) |
-| [03-scheduling.md](03-scheduling.md) | Stage 3 — scheduling (`irrigate_field`, `schedule_irrigation`, `inspect_pivot`) |
-| [04-precision-water.md](04-precision-water.md) | Stage 4 — precision water (`set_variable_irrigation`, `schedule_fertigation`) |
-| [05-frost-and-winter.md](05-frost-and-winter.md) | Stage 5 — frost and winter (`manage_water_ops`, `winterise_irrigation`, `plant_field`) |
-| [06-settlement.md](06-settlement.md) | Stage 6 — settlement (soil, ET/Ky, nutrients, energy ledger, NAV, sale outlets) |
-| [07-profit.md](07-profit.md) | Stage 7 — profit and economics (separate from technical support) |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact file/symbol fixes and positive/negative regressions |
-| [verification.md](verification.md) | Method, symbol coverage, evidence classes, resolved-since-prior-audit, limitations |
+## Evidence classes
 
-## Finding index (details in `findings-and-fixes.md`)
+- `source-verified` — read from current `src/` (and `lat.md/` for intent) on 2026-12-29.
+- `committed-artifact` — checked-in data/artifacts (e.g. `docs/reference/scripted-year-baseline.json`,
+  in-repo unit tests read but not executed).
+- `runtime-probed` — **none** in this pass.
+- `historical` — prior audit numbers used only as leads; every status re-derived from source.
 
-| ID | Severity | One-line summary | Stage |
-|---|---|---|---|
-| F27-01 | — (resolved) | Prompt's "still open High" VRI half-water bug no longer reproduces in current source | 4 |
-| F27-02 | High | Provider schema under-advertises `rates`, `field_id`, `mm`, `productId`, `rateLbPerAcre` for VRI/fertigation/sensor tools | 3, 4 |
-| F27-03 | High | Winterise fee posts before the work order can bind; retry double-charges | 5 |
-| F27-04 | Medium | Winterisation overdue alert fires on dryland fields; enabling hint is a dead end | 1, 5 |
-| F27-05 | Medium | Burst cannot occur before day 280 even on an unwinterised field in a hard freeze | 5 |
-| F27-06 | Medium | `checkIrrigationFeasibility` trusts caller `droughtSeverity` | 2, 3 |
-| F27-07 | Medium | `get_water_status` planned-energy advisory is unreachable through validated args | 1 |
-| F27-08 | Medium | Idempotency gap in `applyIrrigateCompletion` (no in-function dedup guard) | 3, 6 |
-| F27-09 | Low | Water structural invariants omit VRI settlement / frost arms / burst stamps | 6 |
-| F27-10 | Low | `frostHarvestGateForField` has no external production caller (doc drift) | 5 |
-| F27-11 | Low | Caller-input notice mislabels engine-created effect keys as ignored | 6 |
-| F27-12 | Low | Frost-arm eligibility can be steered by caller `forecastMinC`/`targetDay` | 5 |
+## Findings at a glance
 
-**Counts:** Critical 0 · High 2 · Medium 5 · Low 4 · Resolved 1.
+| ID | Severity | Status | Summary | Evidence |
+|---|---|---|---|---|
+| IRR-01 | Critical | open | Zoned-field irrigation bypasses `applyIrrigateCompletion`: no right use, no energy, no well-capacity draw, no stage/VRI effect, no field soil water | source-verified |
+| IRR-02 | High | open | VRI × stage weighting produces up to 2.25 mm of soil water per 1 mm charged to the right | source-verified (arithmetic) |
+| IRR-03 | High | open | `precision-p2-fixes` test still asserts the pre-fix acreage-weighted VRI depth (fails against current `settleVariableIrrigation`); F27-01 as worded is stale | source-verified |
+| IRR-04 | Medium | open | No pre-freeze alert names frost protection; `forecastMinC` caller arg bypasses the weather-based arming gate | source-verified |
+| IRR-05 | Medium | open | `test_well` is an economic sink: no path ever lowers well condition; +5 on a 100-capped well does nothing | source-verified |
+| IRR-06 | Medium | open | `inspect_pivot` persists a caller-supplied `uniformityPct`; no engine process degrades a pivot | source-verified |
+| IRR-07 | Medium | open | `zoneSoils[].waterMm` has no agronomy/yield reader (only nitrogen uptake), so zoned water is inert | source-verified |
+| IRR-08 | Low | open | `schedule_irrigation` exposes `mm` in its schema but ignores the value | source-verified |
+| IRR-09 | Low | open | `get_water_status` shows 0 capacity before the lazy right exists and quotes `DEFAULT_PUMP_EFFICIENCY`, not the well's | source-verified |
+| IRR-10 | Low | open | `buy_water_right` echoes `acres` in `ignoredArgs` although it is validated; `right.acres` is always `field.acres` | source-verified |
+| IRR-11 | Low | open | `schedule_fertigation` does not read the `rate_lb_ac` alias its sibling fertilizer tool accepts | source-verified |
+
+## Report contents
+
+- [verification.md](verification.md) — method, anchor table, arithmetic proofs, blockers
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions
+- [01-orientation.md](01-orientation.md) — stage 1 orientation
+- [02-rights.md](02-rights.md) — stage 2 rights & well
+- [03-scheduling.md](03-scheduling.md) — stage 3 irrigation scheduling
+- [04-precision-water.md](04-precision-water.md) — stage 4 VRI & fertigation
+- [05-frost-and-winter.md](05-frost-and-winter.md) — stage 5 frost & winterisation
+- [06-settlement.md](06-settlement.md) — stage 6 settlement & sale gates
+- [07-profit.md](07-profit.md) — stage 7 profit, repeat cycle, terminal state
+
+## Method notes
+
+- Every stage document carries an evidence matrix tying the public tool/action and schema,
+  availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and
+  invariant, observation/alert, ledger/NAV settlement, exact source symbol and evidence class.
+- `prior/` and `probes/` were not present and were not created or touched.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.

@@ -1,47 +1,93 @@
-# Stage 2: Inspection and condition decay
+# 2. Inspection and condition decay
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe re-run).
+## Scope
 
-Persona: seed `'3'`, ruleset `standard`, opening `standard`, horizon 365 days / 1,460 ticks. Runtime behavior not re-probed.
+Verify `inspectInfrastructureAsset` uses
+`min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` with the seeded
+`machinery` stream `infrastructure:<id>`; on a failed draw it sets
+`failed`/`failedYearIndex`/`failedDay` and applies the `max(0, conditionPct − 15)`
+loss to a newly failed asset. Confirm `advanceInfrastructureNight` applies the
+same loss on a Night-detected failure, and that a passed inspection updates
+`lastInspectedDay`/`lastInspectedYearIndex`. Check the due-day clock advances
+across a year boundary.
+
+## Verdict
+
+**Partially functional.** The risk formula, the seeded `machinery` draw, the
+−15 failure penalty, the date stamps and the no-double-penalty guard all match
+the prompt. **The due-day clock does not advance correctly across a year
+boundary after an inspection (FE-01)**, infrastructure assets have **no
+condition decay** (FE-04), re-inspection can report `OK`/`failed:false` for a
+failed asset (FE-08), and the draw is not year-scoped (FE-10).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `inspect_infrastructure_asset` registered once at order 59.92, phase `M/A/E`, no placeholder. |
-| Reachable | PASS | Available in morning/afternoon/evening; the handler requires a non-empty `context.seed`, which the run supplies; a missing seed fails with `VALIDATION_ERROR` rather than a silent no-op. |
-| Executed | PASS | Handler calls `inspectInfrastructureAsset(state, assetId, context.seed)` and returns `INSPECTION_DEFECT` on a failed draw (`registry/infrastructure.ts:267-295`). |
-| Effective | PASS | Seeded draw from `machinery` stream keyed `infrastructure:<id>`; on a newly failed draw sets `failed`/`failedYearIndex`/`failedDay` and applies `max(0, conditionPct − 15)`; a pass stamps `lastInspectedYearIndex`/`lastInspectedDay`. |
-| Observable and recoverable | PASS | Result data returns the updated asset and `failed`; `get_infrastructure_status` and Night notices disclose due/overdue and the next tool. |
-| Settled and durable | PASS | State persisted and service derates re-derived via `applyInfrastructureServiceDerates`; `assertInfrastructureState` requires paired inspection date fields and a failure date when `failed`. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Exposed / one entry | pass | source-verified | `inspect_infrastructure_asset`, order 59.92, phase `M/A/E` (`registry/infrastructure.ts` 273–315) |
+| Schema | pass | source-verified | hand-written `{ type:'object', additionalProperties:false, properties:{ assetId:{type:'string'} }, required:['assetId'] }`; alias expansion admits `asset_id` |
+| Reachable | pass | source-verified | requires a non-empty `context.seed` (runner supplies `session.run.seed`, `runner/dispatcher.ts` 665/1583); no other prerequisite |
+| Risk formula | pass | source-verified | `Math.min(0.95, ((100 − existing.conditionPct) / 100) * 0.3 + overdue * 0.002)` (`infrastructure-assets.ts` 1088–1091) |
+| RNG key | partial | source-verified | `uniform(seed, 'machinery', state.clock.day, 'infrastructure:${assetId}', 0)` — stream and `infrastructure:<id>` match; no year in the coordinate (FE-10) |
+| Failed-draw mutation | pass | source-verified | `newlyFailed = failed && existing.failed !== true`; sets `failed:true`, `failedYearIndex`, `failedDay`, `conditionPct: Math.max(0, existing.conditionPct − 15)` (1104–1114) |
+| No double penalty | pass | source-verified | `newlyFailed` guard; `advanceInfrastructureNight` skips failed assets (`if (asset.failed === true) continue;`) |
+| Passed-inspection stamps | pass | source-verified | `lastInspectedYearIndex: state.clock.yearIndex`, `lastInspectedDay: state.clock.day`, `withoutDueNoticeStamp(existing)` (1102–1105) |
+| Night-detected failure loss | pass | source-verified | `advanceInfrastructureNight` subtracts 15 on the Night roll (3379–3435) |
+| Due-day clock across a year boundary | **fail** | source-verified | `infrastructureOverdueDays` (85–99) yields 365 at the next year's due day after an on-time inspection (FE-01); `infrastructureDaysUntilDue` (104–116) mirrors the same origin arithmetic |
+| Condition decay | **fail** | source-verified | no wear path touches infrastructure assets; `structure-wear-night.ts#structuresWearNight` decrements only `state.structures` and manure facilities — FE-04 |
+| Observable/recoverable | partial | source-verified | `get_infrastructure_status` exposes condition/overdue/failed; the tool payload can report `OK` + `failed:false` for an already-failed asset (FE-08) |
+| Settled/durable | pass | source-verified | writes land in `extendedSystems.infrastructure.assets`; `assertInfrastructureState` validates the inspection-date pair and failed-date pair |
 
 ## Complete trace
 
-- **Public tool / action / schema.** `inspect_infrastructure_asset` = `{ domain:'operations', action:'inspect_infrastructure', phase:'M/A/E' }`, required `assetId|asset_id` (`tools/registry.ts:584`), generated keys `assetId, asset_id, kind` (`input-schema-fallbacks.ts:185`).
-- **Registration & availability predicate.** Single `infrastructureToolEntries` entry at order 59.92; `providerVisibleTools` admits it; phase gate M/A/E only.
-- **Handler.** `registry/infrastructure.ts:267-295`: rejects absent run seed, resolves asset, maps a thrown `RangeError` to `UNKNOWN_ID`, and returns `INSPECTION_DEFECT` when `result.failed`.
-- **Engine mutation.** `inspectInfrastructureAsset` (`infrastructure-assets.ts:909-966`): `overdue = infrastructureOverdueDays(state, existing)`; `risk = min(0.95, ((100-conditionPct)/100)*0.3 + overdue*0.002)` (lines 923-926); `draw = uniform(seed, 'machinery', state.clock.day, 'infrastructure:<assetId>', 0)` (927-933); `failed = draw < risk`; `newlyFailed = failed && existing.failed !== true` (939); on newly failed writes `failed:true`, `failedYearIndex`, `failedDay` and `conditionPct: max(0, existing.conditionPct − 15)` (944-951); on every pass/fail writes `lastInspectedYearIndex`/`lastInspectedDay` (942-943); re-applies service derates (956-962).
-- **Scheduler/Night caller.** Inspection is synchronous (tool); the resulting `failed`/condition is consumed by `advanceInfrastructureNight` (`infrastructure-assets.ts:3182-3207`) and by the scheduler field gate (`scheduler/index.ts:972`).
-- **Persisted state & invariants.** `InfrastructureAssetState.conditionPct`, `lastInspectedYearIndex`, `lastInspectedDay`, `failed*`. `assertInfrastructureState` checks `condition(asset.conditionPct)`, paired inspection date fields and `failedYearIndex`/`failedDay` when failed (`infrastructure-assets.ts:3048,3066-3089`).
-- **Observation/alert.** Tool result and `get_infrastructure_status` (`enablingTool: inspect_infrastructure_asset` when overdue); Night emits `INFRASTRUCTURE_INSPECTION_DUE` with `enablingTool: inspect_infrastructure_asset` (`infrastructure-assets.ts:3291-3302`); notices flow into observation with `notice.enablingTool` honoured (`observe-views.ts:5186-5195`).
-- **Ledger/NAV settlement.** No cash posts on inspection. Condition and `failed` feed the single NAV pricer `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts:27-40`); a newly failed asset carries one published repair-cost write-down.
-- **Exact source symbols.** `inspectInfrastructureAsset` (`infrastructure-assets.ts:909`); `infrastructureOverdueDays` (`infrastructure-service.ts:87-99`); `uniform` (`core/rng.ts`); `applyInfrastructureServiceDerates` (`infrastructure-service.ts:242-271`).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `inspect_infrastructure_asset` (`action: 'inspect_infrastructure'`, domain `operations`, phase `M/A/E`, order 59.92) | source-verified |
+| Exact schema | hand-written as above; `required` + alias-expanded `asset_id` | source-verified |
+| Availability predicate | phase `M/A/E`; no `prerequisite` / `available` callback | source-verified |
+| Dispatcher | phase check → arg validation → `invokeTool`; returns `VALIDATION_ERROR { reason: 'inspection requires the run seed' }` when the seed is absent | source-verified |
+| Handler | `tools/registry/infrastructure.ts` 273–315: calls `inspectInfrastructureAsset(state, assetId, context.seed)`; code `INSPECTION_DEFECT` when `result.failed`, else `OK`; `UNKNOWN_ID` on an unknown asset | source-verified |
+| Engine mutation | `infrastructure-assets.ts#inspectInfrastructureAsset` (1075–1134): resolve index, `overdue = infrastructureOverdueDays(state, existing)`, risk, draw, `failed`, `newlyFailed`, build asset with stamps, `applyInfrastructureServiceDerates` | source-verified |
+| Scheduler/Night caller | inspection is agent-initiated only; the Night pass separately rolls failures for uninspected overdue assets (stage 03) | source-verified |
+| Persisted state & invariants | `lastInspectedYearIndex` + `lastInspectedDay` written together (invariant checks pairing, `assertInfrastructureState`); `failed` requires `failedYearIndex` + `failedDay` | source-verified |
+| Observation/alert | failed asset appears in `get_infrastructure_status` (`failed:true`, `enablingTool: 'repair_infrastructure_asset'`) and `assetWatch` (`serviceState: 'blocked'`); Night emits `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE` | source-verified |
+| Ledger/NAV | inspection posts no cash; a newly failed asset decrements condition and NAV via the condition write-down + repairCostCents (stage 09) | source-verified |
+| Exact source symbols | `inspectInfrastructureAsset`, `infrastructureOverdueDays`, `infrastructureDaysUntilDue`, `uniform` (`core/rng.ts`), `applyInfrastructureServiceDerates` | source-verified |
 
-## Entity-specific checks
+## The year-boundary defect (FE-01)
 
-- Risk formula is exactly `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` — PASS (lines 923-926).
-- Seeded stream is `machinery` with coordinate `infrastructure:<assetId>` — PASS (927-933).
-- Newly failed asset gets the one-time `max(0, conditionPct − 15)` loss; re-inspecting an already failed asset does not re-apply it — PASS (939-951).
-- Passed inspection updates `lastInspectedYearIndex`/`lastInspectedDay` — PASS (942-943).
-- Due-day clock across a year boundary: `infrastructureOverdueDays` uses `(yearIndex − origin)*365 + day − dueDay` with origin `lastInspectedYearIndex ?? registeredYearIndex ?? yearIndex−1` (`infrastructure-service.ts:87-99`), so inspected assets re-base each year and un-inspected assets accumulate across the boundary — PASS.
+Worked example (source-derived, not probed): field_entrance registered year 0,
+`dueDay = 180`, inspected on year 0 day 180 (`lastInspectedYearIndex = 0`).
 
-## Findings
+| Clock | Current `overdueDays` | Expected |
+|---|---|---|
+| year 0 day 180 (after inspect) | 0 | 0 |
+| year 0 day 181 | 1 | 0 (next due is year 1 day 180) |
+| year 1 day 1 | 186 | 0 |
+| year 1 day 180 | 365 | 0 |
+| year 1 day 181 | 366 | 1 |
 
-No stage-specific finding. Open items are in [findings-and-fixes.md](findings-and-fixes.md).
+At year 1 day 180 the inspection risk computes
+`min(0.95, 0 + 365 × 0.002) = 0.73` for a healthy entrance; a Night roll on that
+day computes `min(0.9, 0 + 365 × 0.002) = 0.73`. The committed test
+`tests/unit/r45-agent3-due-date.test.ts` encodes the same one-year-shifted
+semantics (`lastInspectedYearIndex: 0`, `dueDay: 300`, clock `(1, 5)` → `70`),
+which is `committed-artifact`, not proof of intended behaviour. Fix and
+regressions are in FE-01.
 
-## Resolved since prior audit
+## Condition decay detail (FE-04)
 
-Nothing specific to this stage; the prior pack recorded no open finding here.
+- `structuresWearNight` (`engine/finance/structure-wear-night.ts`) decrements
+  `state.structures` and manure facilities −0.5pt every 30 days; it never reads
+  `extendedSystems.infrastructure.assets`.
+- `advanceInfrastructureNight` only rolls a failure, never a routine decrement.
+- The only ways a field_entrance loses condition are a failed inspection/Night
+  roll (−15), a storm (`applyStructureWeatherDamage`, ≤ 40), or flood exposure
+  (`applyFloodAssetExposure`, ≤ 15 base plus ≤ 10 runoff bonus).
+- Consequence: an entrance registered at 100% and inspected on its due day has
+  `risk = 0` and can never fail unless a weather/flood event hits it. The
+  "decaying physical state" premise is absent.
 
-Back to the [pack index](README.md).
+## Evidence class
+
+`source-verified`. No runtime probe was run.

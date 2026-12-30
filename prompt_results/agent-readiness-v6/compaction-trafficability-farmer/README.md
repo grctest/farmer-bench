@@ -1,83 +1,58 @@
-# Agent readiness audit — The compaction-and-trafficability farmer
+# The compaction-and-trafficability farmer
 
-Audit of FarmBench under the narrow **soil-structure guardian** strategy, per
-`prompts/scenario-prompts/59-compaction-trafficability-farmer.md`. This is a
-**source-only** audit of the current codebase: no tests, no test harness, no
-check chain, no live model/provider and no fixed-seed dispatcher probe were
-run. Runtime behaviour was **not re-probed**; every material claim below is
-labelled **source-verified**, **committed-artifact**, **historical** or
-**not re-probed**.
+Audit of `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` against the current tree (re-derived 2026-12-29 from `src/` and `lat.md/`).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** (source-verified; runtime not re-probed).
 
-- **Technical support — Partially functional.** All seven stages have a live
-  public-tool → handler → engine → Night/scoring path: the observation reads,
-  wait-or-go gates, tile installation/blocking/blowout/repair, tillage-policy
-  settlement, compaction persistence and yield drag, smoke/lightning work
-  windows, and ledger/NAV settlement are wired. Two material defects remain:
-  **CT-01** — trafficability is not governed by one shared gate, so drainage
-  reopening is honoured by `field.trafficable` consumers but ignored by
-  `plant_field` and generic `start_work_order` booking; and **CT-02** —
-  `trafficOverride:true` has no capability or variance prerequisite. Two Low
-  drift findings (CT-04, CT-05) are also open. No core-loop crash, money mint,
-  state-corruption path or harness fault was found by source inspection.
-- **Economic viability — Not verifiable** from source or committed artifacts.
-  No compaction-trafficability persona profitability artifact exists. The
-  committed reference year is unprofitable on all three committed seeds
-  (`1`, `2`, `3`), and generic or seed-specific profitability would not prove
-  this persona in any case. Compaction relief is a **book-only NAV adjustment**
-  (forced-liquidation haircut `0`), so soil-structure recovery cannot be sold
-  for cash directly. Runtime was not re-probed.
+- **Technical support: partial.** Every gate in the loop is registered, provider-visible, phase-correct and wired to a live handler and engine mutation. Two source-verified defects break the persona's core edge: a tile can be bought at a caller-chosen 50 mm/day design coefficient for the flat per-acre price (economic exploit), and the tile-reopened trafficability state does not reach the `plant_field` / `start_work_order` booking gates (the reopened field is still refused as saturated). The previously noted CT-01 and CT-02 remain open.
+- **Economic result: not established.** No fixed-seed public-dispatcher probe was authorised or run. The committed `docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, seeds 1–3) records all three seeds as unprofitable (`harvestedCropLots: 0`), so no committed seed establishes persona profitability. Technical support and economic viability are reported separately and independently.
 
-## Evidence provenance (recorded in every artifact)
+## Fixed evidence frame
 
-| Field | Value | Evidence class |
+| Field | Value |
+|---|---|
+| Seed | 1 (declared for a future probe; not executed here) |
+| Ruleset | `standard` |
+| Horizon | 365 days, four phases/day (`M/A/E/N`) |
+| Opening scenario | standard opening from `buildStartingState` (maintained seeded fields, one owner, opening fleet) |
+| Active domains at opening | `farm`, `machinery`, `storage` (no livestock/apiary) |
+| Runtime probe | not performed — no operator authorisation given |
+
+Committed-artifact evidence cited: `docs/reference/scripted-year-baseline.json` (`kind: reference-year-baseline`, `ruleset: standard`, `days: 365`, `seeds: ['1','2','3']`).
+
+## Stage verdicts
+
+| Stage | Verdict | Key result |
 |---|---|---|
-| `seed` | Not runtime-probed. A fixed seed such as `--seed 1` was **not** dispatched (operator forbade probes/live provider). Committed reference attempts use seeds `1`, `2`, `3` (all `profitable: false`, `docs/reference/scripted-year-baseline.json`). | not re-probed / committed-artifact |
-| `rulesetId` | `realism_v1` — the sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig` and `src/farmbench/runner/run-provenance.ts` force it. | source-verified |
-| Opening scenario | `standard` — `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` (`'standard'`); `src/farmbench/engine/scenario.ts#buildStartingState` seeds one 40-acre field `F-001` with `trafficable: true`. | source-verified |
-| Active domains | `observe`, `field_work`, `scheduler`, `operations`, `water`, `finance`, `markets`; work windows are an **opt-in** `extendedSystems.workWindow` seam (`enableWorkWindows`). | source-verified |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day — `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`, `#PHASES_PER_DAY`; `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`. | source-verified |
-| Runtime behavior | Not re-probed (no tests, no dispatcher probe, no live provider). Impossibility/gate derivations are source-arithmetic only. | not re-probed |
+| 01 Orientation | Partial | Three read tools are live and publish trafficability, WFPS, texture, compaction and drainage. `get_field_status.trafficabilityReason` reports the raw-soil reason, so a tile-reopened field reads `trafficable:true` with reason `saturated`. |
+| 02 Wait-or-go | Partial | Default refusal and scheduler pause are live; `trafficOverride:true` prices extra wear/fuel. Gates are not shared: `spray_field` has no override path and silently ignores the declared flag; `plant_field`/`start_work_order` use raw-soil checks that ignore tile reopening. |
+| 03 Drainage assist | Partial with a High finding | Install, outlet control, block/unblock, blowout, repair, maintenance and NAV are wired. `install_tile` accepts a caller `drainageCoefficientMmPerDay` (1–50) at the fixed per-acre install price. |
+| 04 Tillage interaction | Functional (source-verified) | `set_tillage_system` + `start_work_order operation=till` + `activate_work_order` reach `applyFieldOperationCompletion` with policy-driven residue, erosion, fuel, compaction relief and no-till refusal. |
+| 05 Compaction pricing | Functional (source-verified) | `compactionUplift` is a bounded state increment; `compactionYieldFactor`/`soilGradingQualityFactor` carry the drag into harvest quality and NAV; no cost is invented. |
+| 06 Windows | Functional (source-verified) | Work windows are default-enabled by the climate system, cached nightly, and gate spray/harvest/outdoor + night work through one verdict. Minor: the microclimate read omits the harvest window. |
+| 07 Profit | Not verifiable (economic) | The settlement chain (ledger, NAV, compaction/tile NAV sub-buckets, invariants, year-boundary carry) is wired and single-writer, but no fixed-seed probe or persona profitability was measured. |
 
-## Reading order
+## Files
 
-| Document | Section-3 stage | Scope |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | 1. Orientation | `get_field_status`, `get_drainage_risk`, `get_field_microclimate`; observation vs scheduler gate |
-| [02-wait-or-go.md](02-wait-or-go.md) | 2. Wait-or-go | `plant_field`, `harvest_field`, `spray_field`, `start_work_order`, `trafficOverride`, `activate_work_order`/resume |
-| [03-drainage-assist.md](03-drainage-assist.md) | 3. Drainage assist | `install_tile`, `manage_water_ops` outlet/block/unblock, `repair_tile`, blowout cycle |
-| [04-tillage-interaction.md](04-tillage-interaction.md) | 4. Tillage interaction | `set_tillage_system`, `start_work_order operation=till`, no-till refusal, residue/fuel/compaction |
-| [05-compaction-pricing.md](05-compaction-pricing.md) | 5. Compaction pricing | `compactionUplift`, `compactionYieldFactor`, `soilGradingQualityFactor`, persistence vs price |
-| [06-windows.md](06-windows.md) | 6. Windows | `manage_work_windows`, `get_field_microclimate`, work-window Night cache, smoke/lightning |
-| [07-profit.md](07-profit.md) | 7. Profit | Settlement chain, persona economics, repeatability, year boundary, terminal invariants |
-| [findings-and-fixes.md](findings-and-fixes.md) | All | Ranked findings with exact file/symbol fixes and regression scenarios |
-| [verification.md](verification.md) | All | Method, evidence classes, doc/source inventory, resolved-since-prior-audit |
+- [verification.md](verification.md) — anchors, source files, evidence classes, method.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (CT-01…CT-07) with fixes and regression scenarios.
+- [01-orientation.md](01-orientation.md)
+- [02-wait-or-go.md](02-wait-or-go.md)
+- [03-drainage-assist.md](03-drainage-assist.md)
+- [04-tillage-interaction.md](04-tillage-interaction.md)
+- [05-compaction-pricing.md](05-compaction-pricing.md)
+- [06-windows.md](06-windows.md)
+- [07-profit.md](07-profit.md)
 
-## Findings summary
+## Evidence classes used
 
-| ID | Severity | Title | Status |
-|---|---|---|---|
-| CT-01 | High | No single shared trafficability gate; drainage reopening ignored by `plant_field` and `start_work_order` booking | Still open (re-derived; prior audit rated Medium, escalated — see finding) |
-| CT-02 | Medium | `trafficOverride:true` has no capability/variance prerequisite | Still open (re-derived) |
-| CT-04 | Low | `compactionUplift` "advisory, not read by settlement" comment contradicts live callers | Open (source-verified) |
-| CT-05 | Low | `field.trafficOverride` is read by agronomy but never written | Open (source-verified) |
+- `source-verified` — read directly from the current tree; every claim names its file and symbol.
+- `committed-artifact` — taken from a committed JSON artifact, dated, not a runtime proof.
+- `runtime-probed` — not used in this pass.
+- `historical` — prior finding IDs preserved where they still apply.
 
-## Resolved since prior audit
+## Scope guardrails
 
-- **CT-03 — resolved (source-verified).** `applyTileBlowout` has a live
-  Night/field caller in `src/farmbench/engine/agronomy-field-weather.ts`
-  (`settleFieldWeatherAndSoil`, ~L170–248): it applies the blowout, emits a
-  single deduped `NOTICE-TILE-BLOWOUT-<field>-<year>-<day>` notice with code
-  `TILE_BLOWOUT`, and queues a `repair_tile` work order. `repairTileBlowout`
-  lives in `src/farmbench/engine/tile-drainage.ts#repairTileBlowout` (L592) and
-  is called by `tools/registry/infrastructure.ts#repair_tile` (L1044–1130) and
-  `engine/crop-interventions.ts#applyTileRepairCompletion` (L178–214).
-- The prior audit's shared-wetness gate between `isTrafficable` and
-  `soilTrafficabilityReason` is **confirmed current**: both consult
-  `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` and
-  `TRAFFICABILITY_MAX_WFPS = 0.75` (`src/farmbench/engine/soil.ts#soilTrafficabilityReason`
-  L466–476). That part of the gate is consistent; CT-01 concerns the *set of
-  callers*, not the wetness threshold itself.
+Soil-structure operations only. Fertility, pest control, irrigation scheduling, marketing, home life and succession are out of scope except where a trafficability decision changes them.

@@ -1,80 +1,45 @@
-# Stage 3 - Automated collection
+# 03 — Automated collection
 
-**Question:** run `collectAutomatedValidityEvidence`; which sections are generated and
-which stay opt-in?
+Run `collectAutomatedValidityEvidence`; which sections are generated and which stay opt-in?
 
-## What the docs promise
+## What is collected (`runtime-probed`)
 
-`lat.md/validity-evidence.md` § *Automated evidence assembly*: the collector "auto-fills
-the deterministic V6/V7/V9 sections from the live harnesses (`collectExploitSuiteEvidence`,
-`collectDominanceEvidence` and a measured tool boundary ...), while externally derived
-V1-V5 and V8 remain opt-in so missing evidence still fails closed." The V13 coverage path
-is described separately in § *Coverage and methodology* via `collectCoverageEvidence`.
+```
+collectAutomatedValidityEvidence({})
+  -> AUTOMATED_KEYS [ "v6","v7","v9","v13","catalogProvenance" ]
+  -> AUTOMATED_MISSING (with real verifiers) [ "V1","V2","V3","V4","V5","V8","V13","V11" ]
+```
 
-## What the code actually does
+- `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (line 471) auto-fills V6 (`collectExploitSuiteEvidence`), V7 (`collectDominanceEvidence`), V9 (`capabilityEnforcementReport` over `providerVisibleTools()` vs `exportToolSchemas()`) and V13 (`collectCoverageEvidence`) plus `catalogProvenance`.
+- V1–V5 and V8 stay opt-in (supplied via `--base`, `--calibration-evidence`, or the publication evidence file). V10 is supplied by `evaluatePublicationGate` from arguments (default 0). V11 can be synthesized by the verifier fallback in `evaluateValidityGates` when `collectHarnessEvidence` is on. V12 is never auto-collected.
+- `collectDeterministicChecks: false` skips all deterministic checks. Probe: `SKIPPED_KEYS [ "catalogProvenance" ]`. Missing V6/V7/V9/V13 then fail closed through `missing()` (`gates.ts:621-680`).
 
-`src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (evidence.ts:458-506):
+## What `scripts/validity-gates.ts --collect` adds
 
-- Generated when `collectDeterministicChecks` is true (the default):
-  - V6 `exploits: base.exploits ?? collectExploitSuiteEvidence()` (evidence.ts:494);
-  - V7 `dominance: base.dominance ?? collectDominanceEvidence()` (evidence.ts:495);
-  - V13 `coverage: base.coverage ?? collectCoverageEvidence()` (evidence.ts:496);
-  - V9 `security: base.security ?? capabilityEnforcementReport({declaredTools,
-    exposedTools, secrets, publicPayloads})` (evidence.ts:497-504).
-- Opt-in (must be supplied by the caller): V1-V5, V8, V10-V12, plus the advisory
-  authority/portable-seal/operator-integrity fields.
-- `collectDeterministicChecks: false` returns `buildValidityEvidence({...base,
-  ...architectureSection})` with no live sections at all (evidence.ts:483-484).
+- `runCollection` (`scripts/validity-gates.ts:604`) always recomputes the static exploit suite and overrides any base `exploits` (`exploits` is spread after `base.input`), so a supplied V6 cannot replace the live probe set.
+- It passes `collectHarnessEvidence: true` to `createProductionVerifiers` (`scripts/validity-gates.ts:700-705`), so V11 (`nightly`) and V13 (`executedCoverage`) get live verifier results.
+- It does not collect or accept a V12 disclosure section at all.
 
-## Live-caller chain
+## Runtime defect found on the live path (`runtime-probed`)
 
-- `scripts/validity-gates.ts#runCollection` calls it at validity-gates.ts:666-676 with
-  `exploits` explicitly overridden by `staticExploits + engineExploits`
-  (validity-gates.ts:654-663).
-- `scripts/validity-gates.ts#runSelfCheck` calls it at validity-gates.ts:375-380.
-- No other production caller exists (`tests` excluded).
+`collectExecutedCoverageEvidence` runs `collectEngineExploitEvidence` (`src/farmbench/validity/evidence.ts:254-286`). On the current tree:
 
-## What works
+```
+bun -e "collectEngineExploitEvidence()"
+engine_financed_purchase  marginHeld:false  "unexpected buy result: DUPLICATE_EQUIPMENT"
+other three probes        marginHeld:true
+-> total 4, passed 3, confirmedScoreBreaking 1
+```
 
-- With `collectDeterministicChecks: false`, the returned bundle is exactly the supplied
-  base; every subsequent gate for an omitted section is either `missing()` or fails its
-  verifier. The skip fails closed.
-- The live V9 measurement uses the same declared/exposed pair for evidence and verifier in
-  the collection path, so the boundary verdict is consistent (`measureToolBoundary`,
-  capabilities.ts:289-320).
-- The V7 dominance sweep is recomputed by the production verifier
-  (production-verifiers.ts:124, 154), so a base V7 cannot masquerade as the live sweep on
-  release paths (Info I3).
+The probe at `src/farmbench/validity/engine-exploits.ts:67-87` calls `buy_machine` with `equipmentId: 'planter_8row', financed: true` on a fresh run. The opening state already owns `M-1` (`planter_8row`), so `buy_machine` returns `DUPLICATE_EQUIPMENT`. Consequently `collectExecutedCoverageEvidence` returns `{ exploitBotsComplete:false, metamorphicRelationsComplete:true, engineExploitsComplete:false }`, and V13 is red on every `--collect` run (`executed=mismatch`, confirmed in the collection artifact).
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **C1 (Critical):** in `runCollection` the V6 evidence is `static + engine` while the V6
-  verifier recomputes `static` only, so V6 always fails with `recomputed=mismatch`
-  (validity-gates.ts:654-663; production-verifiers.ts:122; gates.ts:948-972;
-  engine-exploits.ts:174-180). The collector faithfully carries the combined section; the
-  verifier is the mismatched half.
-- **C2 (Critical):** V13 static coverage is collected (evidence.ts:496), but
-  `runCollection` creates production verifiers without harness collection, so
-  `verifyExecutedCoverage` returns null and `evaluateCoverage` fails V13 unconditionally
-  (validity-gates.ts:681-683; production-verifiers.ts:125-136, 152; gates.ts:1108-1122).
-- **H5 (High):** when `--base` supplies V9, the live secret/payload scan is skipped and the
-  collection-path verifier is built without `secrets`/`publicPayloads`
-  (validity-gates.ts:505, 512-533; evidence.ts:497-504; production-verifiers.ts:112-119),
-  so a supplied public payload containing a real secret is never scanned.
-- **M2 (Medium):** `--base` can carry only v1-v10 (validity-gates.ts:460-471), so the
-  collector's v13 output cannot be fed back into a later collection; a prior collection
-  artifact is rejected with `unsupported key in --base evidence: v13`.
-- **L2 (Low):** the doc names only V6/V7/V9 as auto-filled; V13 (and runtime reprobe) are
-  also filled.
+1. V12 is never generated by the collector and cannot be supplied through `--base`; see stage 6.
+2. The documentary claim that the collector auto-fills "V6/V7/V9" omits V13 and `catalogProvenance` — minor drift.
+3. Supplying `base.exploits`/`base.dominance`/`base.security`/`base.coverage` to the library function short-circuits the live collectors; the gate verifiers recompute and catch mismatches (probed for V7), but the collector itself does not warn.
 
-## Fixes
+## Status
 
-- Align the V6 composition (C1).
-- Collect harness evidence or inject executed coverage in `runCollection` (C2).
-- Always run the live V9 scan in collection and pass the operator's secrets/payloads to the
-  verifier (H5).
-
-## Verdict
-
-The collector itself is correct and fail-closed; the collection *script* composes its
-sections in ways that make V6 and V13 impossible to pass.
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: fail-closed collection works, but V13 is deterministically broken and V12 is absent.

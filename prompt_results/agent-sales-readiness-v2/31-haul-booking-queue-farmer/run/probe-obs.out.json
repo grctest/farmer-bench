@@ -1,0 +1,200 @@
+{
+  "obsElevator": {
+    "slots": [
+      {
+        "slotId": "SLOT-0-001",
+        "elevatorId": "central-iowa-shared-arena",
+        "day": 1,
+        "capacityUnits": 5000,
+        "bookedUnits": 4000,
+        "farmBookedUnits": 0,
+        "availableUnits": 1000,
+        "ownerId": "npc-hansen",
+        "owners": [
+          {
+            "ownerId": "npc-hansen",
+            "bookedUnits": 1750
+          },
+          {
+            "ownerId": "npc-orchard",
+            "bookedUnits": 1000
+          },
+          {
+            "ownerId": "npc-prairie",
+            "bookedUnits": 2750
+          },
+          {
+            "ownerId": "npc-willow",
+            "bookedUnits": 500
+          }
+        ],
+        "queueWaitDays": 0,
+        "queueWaitHours": 0
+      },
+      {
+        "slotId": "SLOT-0-002",
+        "elevatorId": "central-iowa-shared-arena",
+        "day": 2,
+        "capacityUnits": 5000,
+        "bookedUnits": 4000,
+        "farmBookedUnits": 0,
+        "availableUnits": 1000,
+        "ownerId": "npc-orchard",
+        "owners": [
+          {
+            "ownerId": "npc-hansen",
+            "bookedUnits": 1750
+          },
+          {
+            "ownerId": "npc-orchard",
+            "bookedUnits": 1000
+          },
+          {
+            "ownerId": "npc-prairie",
+            "bookedUnits": 2750
+          },
+          {
+            "ownerId": "npc-willow",
+            "bookedUnits": 500
+          }
+        ],
+        "queueWaitDays": 0,
+        "queueWaitHours": 0
+      },
+      {
+        "slotId": "SLOT-0-003",
+        "elevatorId": "central-iowa-shared-arena",
+        "day": 3,
+        "capacityUnits": 5000,
+        "bookedUnits": 4000,
+        "farmBookedUnits": 0,
+        "availableUnits": 1000,
+        "ownerId": "npc-prairie",
+        "owners": [
+          {
+            "ownerId": "npc-hansen",
+            "bookedUnits": 1750
+          },
+          {
+            "ownerId": "npc-orchard",
+            "bookedUnits": 1000
+          },
+          {
+            "ownerId": "npc-prairie",
+            "bookedUnits": 2750
+          },
+          {
+            "ownerId": "npc-willow",
+            "bookedUnits": 500
+          }
+        ],
+        "queueWaitDays": 0,
+        "queueWaitHours": 0
+      },
+      {
+        "slotId": "SLOT-0-004",
+        "elevatorId": "central-iowa-shared-arena",
+        "day": 4,
+        "capacityUnits": 5000,
+        "bookedUnits": 4000,
+        "farmBookedUnits": 0,
+        "availableUnits": 1000,
+        "ownerId": "npc-willow",
+        "owners": [
+          {
+            "ownerId": "npc-hansen",
+            "bookedUnits": 1750
+          },
+          {
+            "ownerId": "npc-orchard",
+            "bookedUnits": 1000
+          },
+          {
+            "ownerId": "npc-prairie",
+            "bookedUnits": 2750
+          },
+          {
+            "ownerId": "npc-willow",
+            "bookedUnits": 500
+          }
+        ],
+        "queueWaitDays": 0,
+        "queueWaitHours": 0
+      }
+    ],
+    "capacityUnits": 35000,
+    "bookedUnits": 28000,
+    "bookedUnitsByOwner": [
+      {
+        "ownerId": "npc-hansen",
+        "bookedUnits": 1750,
+        "sharePct": 29.17
+      },
+      {
+        "ownerId": "npc-orchard",
+        "bookedUnits": 1000,
+        "sharePct": 16.67
+      },
+      {
+        "ownerId": "npc-prairie",
+        "bookedUnits": 2750,
+        "sharePct": 45.83
+      },
+      {
+        "ownerId": "npc-willow",
+        "bookedUnits": 500,
+        "sharePct": 8.33
+      }
+    ],
+    "queueDays": 0,
+    "queueWaitDays": null,
+    "queueWaitHours": null,
+    "operatingHoursPerDay": 10,
+    "deliverySlots": [
+      "morning",
+      "afternoon"
+    ],
+    "handlingCentsPerBu": 3,
+    "freightCentsPerKm": 185,
+    "queueCostCentsPerHour": 4500,
+    "enablingTool": "get_elevator_slots"
+  },
+  "slots": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_elevator_slots",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "schedule1000": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "elevator",
+      "quantity": 1000,
+      "unit": "bu"
+    }
+  },
+  "schedule500": {
+    "code": "SLOT_FULL",
+    "data": {
+      "dest": "elevator",
+      "deliveryDay": 200,
+      "bushels": 500,
+      "booked": 5000,
+      "farmBookedBu": 1000,
+      "npcBookedBu": 4000,
+      "capacityBu": 5000,
+      "nextAvailableDay": 201
+    }
+  }
+}

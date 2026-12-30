@@ -155,7 +155,8 @@ describe('canonical apiary observation projection', () => {
     expect(blackedOut.cutBlackoutUntilDay).toBe(
       100 + FORAGE_CUT_NECTAR_WINDOW_DAYS,
     );
-    expect(blackedOut.nectarWindow.enablingTool).toBe('harvest_field');
+    expect(blackedOut.cutBlackoutUntilYearIndex).toBe(0);
+    expect(blackedOut.nectarWindow.enablingTool).toBe('manage_forage');
     expect(blackedOut.forageDearth).toBe(true);
     expect(
       apiaryObservationProjection({

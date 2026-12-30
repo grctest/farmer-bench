@@ -1,37 +1,41 @@
 # Gate 1 — Triggerable and reachable
 
-**Gate verdict: Partially functional.** Every omission has a reachable public path, but the *default zoned field* path reaches the failure without the quality/settlement machinery that the whole-field path applies, so "triggerable" is true while "triggerable with consequence" is not.
+**Verdict: Partially functional** (source-verified; no runtime probe).
 
-## Trace tuple (required fields)
+Every omission, delay, mistimed cut, warm hold and bypass named in the prompt is
+reachable from a public tool, with two gaps: the annual demand cap is optional
+while `sell_direct` is open, and no public path can add a humid-hold mould
+contamination to a flower lot.
 
-| Field | Value |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool / action & schema | `create_planting_work_order` / `harvest_field` (`fieldWorkToolEntries`, orders 11 & 18–19); `manage_storage action=hold_flowers` (`storageToolEntries:2344`, action router `:2391`); `settle_florist_demand` (`diversification.ts#diversificationToolEntries`, order 136.6); `sell_direct channel=florist_direct|flower_cull` (`marketChannelsToolEntries`, order from `sell_direct` at `:466`); `build_structure structureKind=flower_cooler` (`structures.ts#structuresToolEntries`, 46.7); `end_day`/`end_phase` (clock group 78/79). |
-| Registration / availability predicate | `TOOL_REGISTRY#availableToolsForState` filters by phase and domain. `manage_storage` is `M/A/E` and storage-domain; `settle_florist_demand` is `M/A/E` markets; `get_flower_enterprise_budget` is `'*'`. `sell_product` appears for livestock/processed lines; raw flower lots are redirected by `cropSaleRedirectFor`. No flower-specific prerequisite hides the cut tools — a stand can be planted without a cooler. |
-| Handler | `applyCropWorkOrderCompletion` → `applyFlowerHarvestCompletion` (`crop-completion.ts:1380`); zoned `applyZoneDECommit` (`crop-zone-commit.ts:754`, harvest case `:1006`); `holdFlowers` (`storage.ts:1758`); florist settlement handler (`diversification.ts:606`); direct channel handler (`market-channels.ts:474`). |
-| Engine mutation | Booking: `createCropStand` with `flowerCutting: createFlowerCuttingState` (`crop-completion.ts:1156-1165`). Completion: bunch lot mint + cut counter increment (`crop-completion.ts:1591,1641`) or zoned `-cutN` lot (`crop-zones.ts#harvestZone:1392`). Hold: `storageStructureId` + setpoints (`storage.ts:1830-1843`). Sale: inventory removal + ledger + settlement row (`flower-enterprise.ts:583-659`). |
-| Scheduler / Night caller | `advanceFieldCrop` day-365 normalisation (`crop-completion.ts:1883`); `advanceStoredCropQuality` from `agronomy.ts:2196` at Night; `postFlowerCoolerOperatingCost` from `market-system.ts:551`; `advanceFlowerEnterpriseNight` from the flower Night pass; notices via `flowerCoolerAlerts` (`observe-alerts.ts:2666`). |
-| Persisted state | `FieldCropStand.flowerCutting` (`cutsThisYear`, `cycleStartYearIndex`, `windows`), `inventory[]` lots (`grade`, `storageQuality.flowerQuality`, `storageStructureId`), `extendedSystems.flowerDemand.settlements`, `structures[]` (`flower_cooler`, `bunchCapacity`, `holdingTempC`, `holdingRhPct`). |
-| Observation / alert | `get_field_status` flower block (`observe-views.ts:3395`), `get_flower_enterprise_budget`, `flowerCoolerAlerts`, `advanceFlowerEnterpriseNight` expiry/settlement notices, `get_storage_status` flower slice (`observe-views-slices.ts:262`). **No cut-window deadline alert** (F10). |
-| Recovery action | `irrigate_field`, `fertilise_field`, `manage_bees`, `build_structure`/`repair_structure`, `manage_storage action=hold_flowers`, `settle_florist_demand`, accepted `flower_cull` sale or `disposeFlowerLot`. |
-| Buyer / disposal gate | `florist_direct` accepts `florist_a/b/c` (markets.json:109); `flower_cull` accepts only `cull` (`:126`); cull-only/refused lots are disposed via `disposeRefusedLotForForcedSale` (`market-channels.ts:209,234`); mass paths refuse via `flowerLotMassPathRefusal` (`flower-enterprise.ts:61`). |
-| Ledger / NAV | Cut labour debit (whole field `crop-completion.ts:1685-1705`; zoned `crop-zone-commit.ts:735`); florist cash `cash`/`crop_sales` (`flower-enterprise.ts:614-633`); disposal `losses`/`cash` (`:717-725`); cooler capital `structures`/`cash` (`infrastructure-assets.ts:592`), daily energy `utilities`/`cash` (`:694`); inventory valued by `computeNav` (`scoring.ts:771-773`, see F5). |
-| Evidence | **source-verified** for all symbols; **committed-artifact** for `lat.md/flowers.md` and markets.json values. |
+| Public tool / action and schema | `plant_field` (`src/farmbench/tools/registry/field-work.ts:255`), `harvest_field` (`field-work.ts:655`), `irrigate_field` (`field-work.ts:448`), `fertilize_field`, `manage_storage` (`src/farmbench/tools/registry/storage.ts:2593`, `action=hold_flowers`), `settle_florist_demand` (`src/farmbench/tools/registry/diversification.ts:655`), `get_flower_enterprise_budget` (`diversification.ts:618`), `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:499`), `sell_product`, `build_structure` (`structures.ts:453`), `repair_structure` (`machinery-repair.ts:502`), `get_field_status` (`observability.ts:504`), `get_inventory` (`observe.ts:478`), `end_phase` / `end_day` |
+| Registration / availability predicate | All entries live in `*ToolEntries` ordered arrays merged by `src/farmbench/tools/registry.ts`; `harvest_field` books only when `flowerStandHarvestReady` passes (`registry-work-order-harvest.ts:245`); `sell_direct` in phase `M/A/E`; `settle_florist_demand` in `M/A/E`; `get_flower_enterprise_budget` phase `*` |
+| Handler | `plant_field` → `applyPlantCompletion`/`plantZone`; `harvest_field` → `createZonedHarvestWorkOrder` / whole-field path; `hold_flowers` → `storage.ts#holdFlowers`; `settle_florist_demand` → `flower-enterprise.ts#settleFloristDemand`; `sell_direct` → `market-channels.ts` direct path |
+| Engine mutation | `crop-completion.ts#applyFlowerHarvestCompletion` and `crop-zone-commit.ts` harvest branch mint `FL-<order>[-cutN]` bunch lots; `holdFlowers` stamps `storageStructureId`, `holdingTempC`, `holdingRhPct`; `settleFloristDemand` posts `cash`/`crop_sales` and consumes inventory |
+| Scheduler / Night caller | `agronomy.ts` Night calls `advanceStoredCropQuality` (`agronomy.ts:2401`); `market-system.ts:572` calls `postFlowerCoolerOperatingCost`; `labor-system.ts:566` calls `advanceFlowerEnterpriseNight`; `crop-completion.ts#advanceFieldCrop` resets the cut counter at day-365 Night |
+| Persisted state | `field.cropStand.flowerCutting.cutsThisYear/expectedCutsPerYear/windows`, `inventory[].unit='bunch'`, `grade`, `storageQuality.flowerQuality`, `storageStructureId`, `extendedSystems.flowerDemand.settlements[]`, `extendedSystems.flowerCutLabour.postings[]`, `ledger.postings[]` |
+| Observation / alert | `get_field_status` publishes `flowerCutting` (`observe-views.ts:5147`); `flowerCoolerAlerts` (`observe-alerts.ts:3011`); `advanceFlowerEnterpriseNight` writes `FLOWER_EXPIRY_DEADLINE` / `FLOWER_EXPIRED` / `FLOWER_SETTLEMENT` (`flower-enterprise.ts`) |
+| Recovery action | `irrigate_field`, `fertilize_field`, `manage_bee` hive placement, `build_structure` / `repair_structure`, `hold_flowers`, `disposeFlowerLot` via `sell_direct` refusal, `process_harvest_lot`, `donate`, forced sale |
+| Buyer / disposal gate | `markets.json` `florist_direct` (`florist_a/b/c`, 2,400 bunches/day, +18 %) and `flower_cull` (`cull` only, 900/day, −60 %); `settle_florist_demand` direct engine settlement; `disposeFlowerLot` cost 25 c/bunch |
+| Ledger / NAV settlement | `postLedgerEntry` in `settleFloristDemand`, `sell_direct`, `disposeFlowerLot`; `growingCropValueCents` multiplies the current cut by `remainingCuts` (`crop-valuation.ts:60`); `computeNav`/`scoreFarmRun` in `scoring.ts` |
+| Exact source symbol | `flowerHarvestReady` (`engine/flower-contract.ts:155`), `flowerStandHarvestReady` (`engine/phenology.ts:406`), `flowerCoolingGate` (`engine/infrastructure-assets.ts:464`), `flowerCoolerCapacityGate` (`:564`), `flowerDemandHeadroom` (`engine/flower-enterprise.ts`), `floristDemandCapBunches` (`:`) |
+| Evidence class | `source-verified` + `committed-artifact` |
 
-## Reachability of each trigger
+## Reachability per required attempt
 
-- **Missed planting / frost** — late planting is committable with only the timing slope penalty (`timing-curves.ts#plantingDateYieldFactor`, `PLANTING_SLOPES.cut_flowers.optimalDay=112`, `lossPerDayLate=0.006`). `cut_flowers` is **absent** from `FINAL_PLANTING_DAYS` (`timing-curves.ts:960-991`), so no insurance void is triggered; frost reach is live via `FROST_CROP_HARDINESS_C.cut_flowers = 2` (`weather.ts:76`) through `crop-kill-gates.ts#frostKillGate` → `agronomy.ts:1869`, and graded frost damage reaches flower grade through `harvestQualityOverlay` (`crop-quality.ts:926`). Threshold is provisional (`FROST_HARDINESS_PROVISIONAL_CROP_IDS`, `water-rights.ts:1281`) but never disclosed (F14).
-- **Neglected water/N** — `irrigate_field`/`fertilise_field` omission lowers `waterQuality`/`nutrientQuality` on the whole-field path (`agronomy.ts:1946-2019`) and feeds `cumulativeQuality` and grade. On the default zoned path `advanceAllZones` passes **no** quality object (`agronomy.ts:2124-2169`), so `advanceZoneTick` defaults water/nutrient/pest/management to 1 (`crop-zones.ts:800-815`) — **the neglect is unreachable on the default path (F1, Critical)**.
-- **Failed pollination** — `CROP_POLLINATION.cut_flowers = [0.5, light]` (`bees.ts:637`) and `pollinationFactor` (`bees.ts:688`) reach `biologicalYieldPerAcre` in `advanceCropStandTick` (`phenology.ts:818-824`), but `applyFlowerHarvestCompletion` recomputes yield from `yieldPotentialPerAcre × cumulativeQuality` (`crop-completion.ts:1562-1565`) and `evaluateFlowerQuality` has no pollination input (`flower-quality.ts:33-42`), so a hive-less stand can still stamp `florist_a` (F6). Zones never receive pollination at all (F1).
-- **Mistimed / fifth cut** — `flowerStandHarvestReady` (`phenology.ts:402`) gates booking (`isZoneHarvestReady`, `crop-zones.ts#harvestZone`) and is re-checked at whole-field completion (`crop-completion.ts:1402-1412`), which throws on an out-of-window/exhausted cycle. A fifth cut is rejected by `cutsThisYear < expectedCutsPerYear` inside `flowerHarvestReady` (`flower-contract.ts:139`). Caveat: "flowering" is reached at `0.5 × 650 = 325` °C·d (`phenology.ts#stageForStandGdd:662`, `STAGE_GDD_FRACTIONS.flowering = 0.5` at `:186`), not the 650 °C·d stated by the catalog contract (F18).
-- **Warm/dry/no-cooler hold** — reachable via `manage_storage action=hold_flowers` rejection (`COOLING_REQUIRED`/`COOLER_FULL`, `storage.ts:1792-1806`) and via simply *not* holding a harvested lot. Whole-field lots already carry cold setpoints without a structure (F2), so true warm-hold decay requires the zoned path, which does not stamp setpoints.
-- **Buyer bypass / laundering** — caller price/grade/headroom keys are echoed as `ignoredArgs` (`diversification.ts:619-625`, `storage.ts:1814-1821`), `persistedFlowerSaleGrade` floors to `cull` (`flower-quality.ts:235-249`), and cull lots are refused by the florist path (`flower-enterprise.ts:535`). But `sell_direct channel=florist_direct` bypasses the seeded cap and once-per-day key (F17) and ignores `flowerLotHoldingFailed` (F16).
-
-## Per-entity verdict (gate 1)
-
-| Entity | Trigger verdict |
-|---|---|
-| Crop `cut_flowers` | Reachable (plant/late/frost/heat/water/N/pollination), with zone and grade seams noted. |
-| Stand on a field | Reachable (`harvest_field`, zoned fan-out, fifth-cut/window rejection); counter mutations live. |
-| Bunch lot | Reachable (`harvest_field` mint, `manage_storage action=hold_flowers`, nightly decay). |
-| Florist outlet | Reachable (`settle_florist_demand`, `sell_direct`, disposal), but two inconsistent authorities. |
+| Attempt | Reachable? | Path |
+|---|---|---|
+| Skip irrigation / N through bloom | Yes | Simulate no `irrigate_field` / `fertilize_field`; water stress enters `waterStressPct` in `harvestQualityOverlay` and N sufficiency enters daily `nutrientQuality` |
+| Skip pollination | Yes | No hives placed → `canonicalPollinationFactor` (`agronomy-field-weather.ts:8`) via `pollinationFactor` (`bees.ts`) at 0.5 hives/ac, sensitivity 0.25 |
+| Cut before flowering / after window / fifth cut | Yes | `flowerHarvestReady` rejects (`CROP_NOT_MATURE`); completion re-checks and throws (`crop-completion.ts:1408`) |
+| Miss a cut window | Yes | No `harvest_field` in the window; the stand resets to `planted` only on a cut, and the year boundary resets the counter, never minting bunches |
+| Hold warm / dry / past vase life | Yes | `hold_flowers` requires a serviceable cooler and ignores caller temperature; an unheld lot is the warm/dry case (F-01 pins the rate) |
+| Cooler full | Yes | `flowerCoolerCapacityGate` → `COOLER_FULL` |
+| Rotate after a sclerotinia host | Yes | `ROTATION_PATHOGEN_HOST_GROUPS.cut_flowers = 'sclerotinia'` (`crop-quality.ts:1767`) consumed by `rotationPathogenPressure` → `refinedRotationQualityFactor` → `harvestQualityOverlay` |
+| Frost exposure | Yes | `FROST_CROP_HARDINESS_C.cut_flowers = 2` (`weather.ts:84`) consumed by the frost kill gate; provisional status undisclosed (F-08) |
+| `cull` sale/relabel/donation/processing/forced sale | Yes | `settle_florist_demand` → `QUALITY_REFUSED`; `sell_direct` → `UNACCEPTED_GRADE` with paid `disposeFlowerLot`; `donate`/`process_harvest_lot`/forced sale all route to `disposeFlowerLot` |
+| Contamination (diseased stems, mouldy hold) | **No** | No sclerotinia profile entry for `cut_flowers` (`pests.ts:496`) and no humid-hold mould state (F-05) |
+| Buyer bypass of annual cap | Yes | `sell_direct channel=florist_direct` (F-03) |

@@ -1,53 +1,28 @@
-# Stage 6 — Bench codec check
+# 06 — Bench codec check
 
-**Question (prompt §3.6):** confirm the snapshot-delta module is a bench helper only,
-not the persistence path.
+**Stage question:** confirm the snapshot-delta module is a bench helper only, not the persistence path.
 
-## Docs consulted
+**Outcome: partially contradicted — the `snapshot-delta` module is *shared*, and its `encodeDelta`/`decodeDelta` are live inside the field-delta path; it is not a bench-only path, and the persistence path does not bypass it.** The suspicion that "replay uses one codec while tests exercise the other" is **false**: both the persisted field delta and its replay use the shared `encodeDelta`/`decodeDelta`, wrapped by `encodeFieldDelta`-shaped `grid-chunk-delta-v1` records.
 
-- `lat.md/spatial-internals.md#Delta encoding` — `computeDirtyChunks` finds changes,
-  `encodeDelta` serializes, `decodeDelta` restores; `grid-chunk-delta-v1` is the
-  phase-snapshot variant.
-- `lat.md/spatial-internals.md#Shards and reference close` — threaded fan-out lives
-  in `scripts/bench/parallel-workers.ts`, not in `engine/`.
-- `lat.md/testing.md#Determinism and parallelism` — codec/determinism tests.
+## Evidence (`source-verified`)
 
-## What works
+`rg -n "encodeDelta|decodeDelta|computeDirtyChunks|snapshot-delta" src/ tests/ scripts/`:
 
-- The low-level codec in `src/farmbench/engine/spatial/parallel/snapshot-delta.ts`
-  is **shared, not bench-only**: `encodeDelta:78-118` is called inside
-  `grid-tick.ts#encodeChunkSlices:2080`, and `decodeDelta:121-182` inside
-  `grid-tick.ts#decodeFieldDelta:2203`. So the inner `grid-delta-v1` bytes are the
-  deterministic core of the persisted `grid-chunk-delta-v1` record. This is the
-  precise sense in which "the same codec" is used.
-- The truly bench-only pieces are:
-  - `scripts/bench/parallel-bench.ts:31-33,198-203` — calls
-    `computeDirtyChunks`/`encodeDelta`/`decodeDelta` for throughput measurement;
-  - `scripts/bench/parallel-workers.ts` — the threaded fan-out (engine stays free
-    of `node:`/`bun:` imports).
-- `GridDelta` (`grid-delta-v1`) is never stored as a standalone persistence record:
-  `persistGridSnapshots` wraps it in `GridChunkDelta` (`grid-chunk-delta-v1`).
+| Caller | Module | Live? |
+|---|---|---|
+| `src/farmbench/engine/spatial/grid-tick.ts` (`encodeChunkSlices`, `decodeFieldDelta`) | `snapshot-delta.ts#encodeDelta`, `#decodeDelta` | **yes** — reached from `persistGridSnapshots` and `restoreGridSnapshotsForReplay` |
+| `scripts/bench/parallel-bench.ts` | `#computeDirtyChunks`, `#encodeDelta`, `#decodeDelta` | bench use |
+| `tests/unit/parallel-determinism.test.ts`, `tests/unit/engine/grid-audit-fixes.test.ts` | all three | test use |
+| `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks` | — | **no live caller in `src/`** (tests/bench only); live dirty state is `DirtyChunks` |
 
-## What is broken or missing
+- `snapshot-delta.ts` is a generic float-vector delta codec: `encodeDelta(curr, dirtyChunks, chunkCells)` returns a `grid-delta-v1` record (`payloadB64`, FNV `checksum`, `checksumV2`). It is not, by itself, the persisted record.
+- The persisted record is the outer `grid-chunk-delta-v1` (`grid-tick.ts#encodeRecordFieldDelta`) that carries per-chunk `chunkLens` and embeds the `grid-delta-v1` payload for the packed dirty slices. Its restoration (`grid-tick.ts#decodeFieldDelta`) calls `decodeDelta`.
+- The persistence layer never calls `encodeDelta` directly; it always goes through the field wrapper. So the two codecs are layered (wrapper → shared payload codec), not parallel competing implementations.
+- `computeDirtyChunks` is the one bench-only helper: for live tick state the dirty set is the `DirtyChunks` bitset populated by `applyGridTickToState`, never diffed with `computeDirtyChunks`.
 
-- **`computeDirtyChunks` is bench/test-only (L1).** Its callers are
-  `tests/unit/parallel-determinism.test.ts:91,101`,
-  `tests/unit/engine/grid-audit-fixes.test.ts:50,563`, and
-  `scripts/bench/parallel-bench.ts:31,198,201` — no `src/` caller. Yet
-  `lat.md/spatial-internals.md:49-51` introduces it as part of how snapshot/replay
-  dirty chunks are found. An agent reading the docs may believe this helper is
-  live and observable; it is not.
-- The answer to the prompt's "is this the shared deterministic codec or a separate
-  bench-only path?" is therefore **mixed**, and the docs do not make the split
-  clear: `encodeDelta`/`decodeDelta` are the shared core; `computeDirtyChunks` and
-  the bench script are not on the replay path.
+## Works / broken / fix
 
-## Fix
+- **Works:** one deterministic byte codec (`snapshot-delta.ts`) is reused by both persistence and replay; there is no split-brain codec.
+- **Dead helper (F-06 / verification):** `computeDirtyChunks` has no live `src/` caller — it is a bench/test utility only.
+- **Fix:** rename/document `snapshot-delta.ts` as the shared payload codec (not a bench module) and mark `computeDirtyChunks` test/bench-only, or wire it if incremental diffs are intended. No persistence change needed.
 
-- Document the split explicitly in `lat.md/spatial-internals.md#Delta encoding`:
-  "`encodeDelta`/`decodeDelta` are the shared byte codec used by field deltas;
-  `computeDirtyChunks` and `scripts/bench/parallel-bench.ts` are bench/test-only."
-- Then either give `computeDirtyChunks` a live caller in `encodeRecordFieldDelta` or
-  remove the helper and its doc claim (L1).
-
-**Evidence label:** source-verified + committed-artifact.

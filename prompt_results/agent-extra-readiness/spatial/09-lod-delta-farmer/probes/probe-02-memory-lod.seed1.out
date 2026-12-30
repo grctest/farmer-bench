@@ -1,0 +1,63 @@
+{
+  "layers": 29,
+  "capMB": 256,
+  "maxCellsAtCap": 2314098,
+  "estimateAtCapMB": 255.99991607666016,
+  "estimateOverCapMB": 256.00002670288086,
+  "errors": {
+    "negativeCells": "cells must be a non-negative safe integer",
+    "nonIntegerLayers": "layers must be a non-negative safe integer"
+  },
+  "ladder": {
+    "atCap": {
+      "cellM": 1,
+      "degraded": false,
+      "warning": null
+    },
+    "justOver": {
+      "cellM": 5,
+      "estCells": 92563,
+      "estMB": 10.24,
+      "degraded": true,
+      "hasWarning": true
+    },
+    "overBy5x": {
+      "cellM": 10,
+      "degraded": true,
+      "hasWarning": true
+    },
+    "overEvenAt10m": {
+      "cellM": 10,
+      "estCells": 10000000,
+      "estMB": 1106.3,
+      "degraded": true,
+      "warning": "LOD guard: estimated 110626.2MB exceeds maxGridMB 256MB; cellM 1m → 10m (10,000,000 cells, 1106.3MB). Fidelity reduced — see realism/08."
+    },
+    "requested10Over": {
+      "cellM": 10,
+      "degraded": false,
+      "warning": "LOD guard: estimated 1106.3MB exceeds maxGridMB 256MB even at cellM 10m (10,000,000 cells). Fidelity reduced — see realism/08."
+    },
+    "requested5OverCap": {
+      "cellM": 5,
+      "degraded": false,
+      "warning": null
+    },
+    "enforced": {
+      "cellM": 5,
+      "mustWarn": true,
+      "briefingWarningEqualsDecisionWarning": true
+    },
+    "lodBriefingWarningOnNull": null
+  },
+  "liveEnsureFieldGrid": {
+    "fieldId": "F-BIG",
+    "requestedCellM": 1,
+    "actualCellM": 5,
+    "cells": 102400,
+    "chunks": 25,
+    "lodWarning": "LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08.",
+    "warningIsNonNull": true,
+    "estMemoryMB": 11.33
+  }
+}

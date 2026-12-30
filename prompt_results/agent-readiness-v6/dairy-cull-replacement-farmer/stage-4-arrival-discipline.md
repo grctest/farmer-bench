@@ -1,31 +1,113 @@
 # Stage 4 — Arrival discipline
 
-**Gate verdict: Fully functional** (source-verified). Purchase movements, a six-day arrival standstill, quarantine, withdrawal, and movement-certificate prerequisites are enforced in one authoritative gate shared by every live/product outlet.
+Trace purchase movements, the six-day arrival standstill, quarantine,
+withdrawal and movement-certificate prerequisites before resale or processing.
 
-## Evidence matrix
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| One authoritative sale gate: standstill → quarantine → material-vector → control zone → withdrawal → deadstock → certificate → maturity | source-verified | `engine/livestock-sale-gate.ts#livestockSaleGate` (line 471); order documented at lines 466-469 |
-| Six-day arrival standstill derived from persisted movements/purchaseOnFile | source-verified | `engine/livestock-husbandry.ts#ARRIVAL_STANDSTILL_DAYS` = 6 (line 1363), `arrivalStandstill` (1378), called at `livestock-sale-gate.ts:516-530` |
-| Movement certificate prerequisite state-derived | source-verified | `livestock-sale-gate.ts:687-697` `certificateForHerd(herd, ordinal)`; `engine/livestock-movements.ts#issueMovementCertificate` (line 258); `IGNORED_MOVEMENT_CLEAR_FLAGS` reported not honoured |
-| Quarantine (disease + bought-in + material-vector) blocks sale | source-verified | `livestock-sale-gate.ts:531-592` |
-| Withdrawal gate uses last treatment clock, scoped by animalIds | source-verified | `engine/livestock-health.ts#checkLivestockSaleAllowed`/`withdrawalTicksRemaining`; `livestock-sale-gate.ts:648-666` via `saleGateForHerd` |
-| Earliest purchase proof preserved under cap | source-verified | `livestock-movements.ts#appendHerdMovement` (line 166-180), `HERD_MOVEMENT_CAP`=256 (57) |
-| Caller clearance flags cannot clear a gate | source-verified | `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts`); `LivestockSaleGateInput` has no `code`/clear flag (sale-gate.ts:269-285) |
-| Evasion fine posted once, not a free move | source-verified | `livestock-sale-gate.ts#postEvasionFine` (339), `movementEvasionFromHerd` (740), `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` (95) |
+## Purchase movement
 
-## Complete trace
+`buyLivestockFromSales` appends a movement row of `kind: 'purchase'` in both
+paths — into an existing herd (`registry-livestock-sales.ts:2314-2322`) and on
+a brand-new herd (`:2380-2390`) — with the clock day, counterparty
+`breeding_stock`, and premises id. `appendHerdMovement` keeps the earliest
+purchase row when the 256-row cap rolls other rows off, so the standstill stays
+provable beyond page size (`livestock-movements.ts`, documented in
+`lat.md/livestock-systems.md` line 111).
 
-- **Public tools / schema.** `manage_livestock action:movement` (certificate fields `certificateId`, `toPremisesId`, `counterpartyId`, `unreported`); `quarantine_herd`; `manage_livestock action:standstill_status`; `get_livestock_movements` (paged, cap 50 rows).
-- **Registration / availability.** `manage_livestock` order 81 (`livestock.ts:92`), `quarantine_herd` order 81.12 (gated on existing herd).
-- **Handler / engine mutation.** `livestockSaleGate` is called by every mutation outlet (see stage 5); it posts the evasion fine once via ledger once-key and returns `state` for the dispatcher to commit.
-- **Scheduler / Night caller.** `withdrawalTicksRemaining` is clock-based; Night `advanceHerdForTick` stamps disease/quarantine and clinical sickness; movement certificates are decision-time.
-- **Persisted state / invariants.** `herd.movements` (cap 256), `quarantineUntilDay`, `clinicalSick`, `materialVectorEpisodeIds`, `livestockEvasionFines`; `assertStateInvariants` and `assertLivestock` validate shapes.
-- **Observation / alert.** `get_herd_status` publishes `movements` count, `certifications`, `standstill`, `withdrawal` with blocking treatment and days; `SalesObservation.disposal` publishes disposal deadlines.
-- **Ledger / NAV.** Evasion fine debits `fines`, credits `cash` or `accounts_payable`, with `finance.cashCents` re-derived from journal; once-key `settlement:livestock-evasion-fine:<movementId>`.
-- **Exact source symbols.** `livestock-sale-gate.ts#livestockSaleGate`, `livestock-husbandry.ts#arrivalStandstill`, `livestock-movements.ts#issueMovementCertificate`, `livestock-health.ts#checkLivestockSaleAllowed`.
+## Six-day arrival standstill
 
-**Gates:** Exposed ✓, Reachable ✓, Executed ✓, Effective ✓, Observable ✓, Settled ✓, Repeatable ✓.
+`livestock-husbandry.ts#arrivalStandstill` (`:1420`),
+`ARRIVAL_STANDSTILL_DAYS = 6`:
 
-No open finding originates in this stage. F2 (stage 5) concerns the *recovery hint* for the deadstock branch of this same gate, not the gate's blocking behavior.
+- Reads the latest `kind: 'purchase'` movement on the herd (or
+  `herd.purchaseOnFile` when no movement rows exist).
+- If `elapsed < 6`, returns `{ blocked: true, code: 'STANDSTILL_BLOCK',
+  daysRemaining }`.
+- A starter herd with no purchase row is exempt.
+
+Consumed by `livestock-sale-gate.ts#livestockSaleGate` (`:494`) at line ~553,
+which every live-animal / auction / processor outlet funnels through (see
+stage 5). Clearing tool named in the rejection:
+`livestockSaleEnablingTool('STANDSTILL_BLOCK')` = `manage_livestock
+action:standstill_status`.
+
+**DC-05 (Medium): the standstill is herd-wide.** `arrivalStandstill` reads the
+herd's latest purchase and the gate passes no `animalIds` to it. A single
+replacement bought into a running dairy herd blocks **every** sale outlet for
+the entire herd for six days — including old cows that were never purchased
+that day. The turnover loop still works if the agent culls first and buys
+later, but a top-up purchase silently freezes the whole herd's cull ladder for
+six days with only a generic `STANDSTILL_BLOCK`.
+
+## Quarantine
+
+- `quarantine_herd` (`livestock.ts:210`, `quarantineHerd`) sets a bounded
+  `quarantineUntilDay`.
+- `livestockSaleGate` also checks `herdQuarantined(herd)` and
+  `quarantineUntilDay > ordinal` → `QUARANTINE_BLOCK` with `pathogen` and
+  `daysRemaining`, enabling tool `manage_livestock action:standstill_status`.
+- `buyLivestockFromSales` migrates a retired herd's active stamps onto a
+  replacement id via `migrateRetiredHerdStamps` (withdrawals always carry, a
+  veterinary clearance only breaks disease/quarantine), so a herd swap cannot
+  shed an active hold (`:2410-2435`).
+
+## Withdrawal
+
+`livestock-health.ts#checkLivestockSaleAllowed` (`:214`) reads persisted
+`herd.treatments` and returns `withdrawalTicksRemaining` and
+`blockingTreatmentId`. The gate returns `WITHDRAWAL_ACTIVE` /
+`COHORT_MIXED_WITHDRAWAL` with the remaining ticks and a `withdrawalCause` view
+when scoped by animal.
+
+## Movement certificate
+
+- `certificateForHerd(herd, ordinal)` (used in the gate at
+  `livestock-sale-gate.ts:~760`): if the herd has movements on file but no
+  valid certificate, the gate returns `CERTIFICATE_REQUIRED`, enabling
+  `manage_livestock action:movement`.
+- `issueMovementCertificate` blocks moves under standstill; the `unreported`
+  escape only exists for layer/broiler `high_path_ai` and leaves an evasion
+  marker so the gate prices the evasion rather than granting a free move.
+
+## Gate parity across outlets
+
+All live-head outlets route through `livestockSaleGate`:
+
+| Outlet | Gate call |
+|---|---|
+| `cull_livestock` (`animal-care.ts:1055`) | `liveHeadSaleGateBlock` → `livestockSaleGate` |
+| `manage_livestock action=sell` (`registry-livestock.ts:2883`) | `liveHeadSaleGateBlock` → `livestockSaleGate` |
+| `manage_livestock action=auction` (`registry-livestock-depth.ts:286`) | `livestockSaleGate` (+ `lotFoodSafetyBlock`) |
+| `manage_livestock action=processor_delivery` (`registry-livestock-depth.ts:529`) | `livestockSaleGate` (+ `lotFoodSafetyBlock`, residue test) |
+| `send_to_processing` (`markets.ts:2013`) | `livestockSaleGate` |
+| `process_livestock` (`animal-care.ts:~1307`) | `livestockSaleGate` |
+| `sell_product` (product-lot outlets) | shared lot/product gates + hold + traceability |
+
+The live-head refusal codes and enabling tools come from one authority:
+`LIVESTOCK_SALE_GATE_CODES` and `livestockSaleEnablingTool`
+(`livestock-sale-gate.ts:130-152`).
+
+## Gate verdicts
+
+| Gate | Result |
+|---|---|
+| Exposed | pass — purchase movement and gate states are published on `get_herd_status`/`get_observation` alerts |
+| Reachable | pass — all outlets hit the same gate; standstill/quarantine/certificate clears exist |
+| Executed | pass — movement rows persist on purchase; gate blocks synchronously |
+| Effective | **partial** — herd-wide standstill blocks healthy, already-arrived cows (DC-05) |
+| Observable | pass for herd-level codes; per-animal deadstock path lacks an enabling tool (DC-08) |
+| Settled / durable | pass — the gate returns the same state/ledger; no partial cash |
+| Repeatable | pass — per-day arithmetic from persisted movement rows |
+
+## Residual observability gap (DC-08)
+
+`parseAnimalScope` (`livestock-cohorts.ts:919-923`) returns
+`{ error: { code: 'DEADSTOCK_NOT_SALEABLE', detail: { dead } } }` with no
+`enablingTool`. `cull_livestock` / `sellLivestock` map that error to a rejection
+that carries only `herdId` + `dead` ids. The herd-level gate path
+(`livestock-sale-gate.ts:750`) now correctly names `husbandry_task
+action:dispose`, and the prior Medium "F2" (naming `manage_livestock
+action:depopulate`) is **resolved** in current source. Only the individual-scope
+path is a dead end.
+

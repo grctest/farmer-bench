@@ -1,0 +1,53 @@
+{
+  "seed": "1",
+  "tickNotices": [
+    {
+      "id": "NOTICE-GRID-LOD-F-BIG",
+      "code": "GRID_LOD_DOWNGRADE",
+      "message": "LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08.",
+      "phase": "morning"
+    }
+  ],
+  "observationNoticeCount": 1,
+  "observationLodNotices": [
+    {
+      "id": "NOTICE-GRID-LOD-F-BIG",
+      "code": "GRID_LOD_DOWNGRADE",
+      "message": "LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08."
+    }
+  ],
+  "warningEqualsDecisionWarning": true,
+  "capStress": {
+    "totalNoticesBefore": 121,
+    "totalNoticesAfter": 100,
+    "noticesDropped": 21,
+    "lodSurvives100Cap": false
+  },
+  "dispatcher": {
+    "endPhase": {
+      "ok": true,
+      "code": "OK",
+      "tick": 1,
+      "error": null
+    },
+    "statusCode": "OK",
+    "lod": {
+      "ladder": [
+        1,
+        5,
+        10
+      ],
+      "degraded": true,
+      "warning": "LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08.",
+      "phase": "morning",
+      "estMB": 11.328125,
+      "cells": 102400,
+      "chunks": 25,
+      "dirtyBefore": 25,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {},
+      "tickChecksum": "738e33a5"
+    }
+  }
+}

@@ -1,49 +1,104 @@
-# Verification — The grain-dryer operator (`grain_dryer`)
+# Verification
 
-## What was verified
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe was run; evidence class is `source-verified` for every
+row below. Occurrence counts are identifier occurrences across `src/**/*.ts`.
 
-Every material claim in this pack is labelled **source-verified** (read from current `src/`), **committed-artifact** (catalog row or checked-in artifact), **runtime-probed** (from an executed run), or **historical** (earlier audit / changelog). This pack is a source-only audit: no `bun test`, no check chain, no live model provider and no fixed-seed dispatcher probe were run (operator forbade tests and did not authorize the optional probe). Runtime success is never claimed.
+## Prompt-cited source anchors
 
-## Sources inspected
+| Anchor | File | Symbol | Exported | Occurrences |
+|---|---|---|---|---|
+| `src/farmbench/engine/drying.ts#estimateDrying` | yes | yes | yes | 9 |
+| `src/farmbench/engine/drying.ts#safeStorageMoisture` | yes | yes | yes | 12 |
+| `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` | yes | yes | yes | 12 |
+| `src/farmbench/engine/drying.ts#heatDamageShare` | yes | yes | yes | 41 |
+| `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` | yes | yes | yes | 51 |
+| `src/farmbench/engine/drying.ts#binEntryAllowed` | yes | yes | yes | 10 |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | yes | yes | 3 |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | 18 |
+| `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` | yes | yes | yes | 4 |
+| `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes | 5 |
+| `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/storage.ts#storageToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | 6 |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | yes | yes | 4 |
+| `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` | yes | yes | yes | 3 |
+| `src/farmbench/engine/scenario.ts#STRUCTURES` | yes | yes | **no** | 3 |
+| `src/farmbench/engine/state/storage-state.ts#StructureState` | yes | yes | yes | 45 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | **no** | 9 |
+| `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` | yes | yes | yes | 17 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | **no** | 2 |
 
-**Shared design corpus (source-first):** all non-test Markdown directly under `lat.md/` (read or grepped, excluding `lat.md/tests/**` and `lat.md/.cache/**`), with focus on `crop-operations.md#Hauling and storage`, `crops.md#Crop quality and rotation memory`, `finance.md`, `events-markets.md`, `machinery-labor.md`, `scheduler.md`, `weather.md`, `land-water.md#Farm utilities`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `persistence.md`, `invariants.md`, `scoring.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish current status.
+Non-exported symbols are local consts/functions referenced inside their module
+(`STRUCTURES` feeds `buildStartingState`; `lay_up_machine` is a tool entry
+object; `applyMachineOdometer` is called by `createMachinerySystem`). None is a
+missing symbol.
 
-**Pack-specific current source (all **source-verified**):**
+## Dryer-specific caller checks (production vs test)
 
-| Area | Symbols / files read |
+| Symbol | File | Production callers | Note |
+|---|---|---|---|
+| `estimateDrying` | engine/drying.ts | yes | `dryGrainLot`, `estimateStorage`, `observe-views-slices` |
+| `planDryerBatch` | engine/drying.ts | yes | `dryBatch`, `autoGrainDrying`, `dryerServiceAdjustedBatch` |
+| `dryerBatchFuelGallons` | engine/drying.ts | yes | `estimateDrying`, `autoGrainDrying` |
+| `heatDamageShare` | engine/drying.ts | yes | `planDryerBatch` path and `dryingHeatShare` |
+| `setDryingAirTempC` | engine/drying.ts | yes | `manage_storage action=set_drying_temp` |
+| `effectiveDryingAirTempC` | engine/drying.ts | yes | `dryBatch`, `autoGrainDrying` |
+| `serviceDryer` | engine/infrastructure-assets.ts | **none** | test-only; no tool action |
+| `dryerServiceAdjustedBatch` | engine/infrastructure-assets.ts | **none** | test-only; overflow/commercial fee not exposed |
+| `dryerResaleValueCents` | engine/machinery.ts | **none** | test-only |
+| `dryerAuctionSettlement` | engine/machinery.ts | **none** | test-only; no disposal tool |
+| `withDryerDisposed` | engine/machinery.ts | **none** | test-only |
+| `grain_dryer_controller` | engine/automation-profiles.ts | yes | profile, buy path, Night effect |
+
+## Files cited
+
+All of the above `src/farmbench/...` files exist. Additional files verified:
+
+- `src/farmbench/engine/crop-completion-harvest.ts` (wet clock stamp)
+- `src/farmbench/engine/market-system.ts` (wet clock advance, commercial fee)
+- `src/farmbench/engine/automation-effects.ts` (`autoGrainDrying`)
+- `src/farmbench/engine/automation-assets.ts` (`buyAutomationAsset`)
+- `src/farmbench/engine/state/types.ts` (`DryerAssetState`)
+- `src/farmbench/engine/state/invariants-extra.ts` (`assertDryerAssetState`)
+- `src/farmbench/tools/registry/structures.ts` (`sell_structure`, `build_structure`)
+- `src/farmbench/tools/registry/operations.ts` (`buy_automation`)
+- `src/farmbench/tools/registry/observability.ts` (`get_storage_status`)
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| Drying core | `src/farmbench/engine/drying.ts` — `DryerState`, `dryerBatchOnceKey`, `recordFinishedDryingBatch`, `assertDryingBatchState`, `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR`, `MAX_DRYER_BUSHELS_PER_CALL`, `DRYER_FUEL_GALLONS_PER_BU_PER_POINT`, `dryingCostCents`, `safeStorageMoisture`, `estimateDrying`, `dryGrainLot`, `dryerBatchHours`, `dryerBatchFuelGallons`, `dryerFuelCostCents`, `planDryerBatch`, `aerationEquilibriumMoisturePct`, `aeratedMoisturePct`, `MYCOTOXIN_RISK_COEFFICIENT`, `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `mycotoxinRiskIndex`, `effectiveGradeForLot`, `binEntryAllowed`, `MAX_DRYING_AIR_TEMP_C`, `heatDamageShare`, `cropHeatDamageShare`, `commercialDryingFeeCents` |
-| Storage logistics | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `#storageCapacityAvailable`, `#storedQuantityInStructure`, `#advanceWetHoldingClocks` |
-| Crop quality | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `#grainGradeAfterStorageDays`; live callers in `agronomy.ts#2196` and `market-system.ts#248` |
-| Storage tools | `src/farmbench/tools/registry/storage.ts` — `storageToolEntries`, `dryBatch`, `refuelDryer`, `resolveDryer`, `dryerIsServiced`, `withDryerFuelBurned`, `dryingRateCentsPerBu`, `recordDryingBatch`, `estimateStorage`, `storageIntakeRuleReadout`, `estimateDrying` caller |
-| Automation | `automation-profiles.ts#AUTOMATION_ASSET_KINDS/#AUTOMATION_ASSET_PROFILES`, `automation-assets.ts#scaleForAsset/#buyAutomationAsset/#assetForRule/#boundAssetIdsForRules`, `automation-effects.ts#autoGrainDrying/#settleNightDriedLot/#applyAutomationEffect`, `automation.ts#runNightAutomations`, `operations.ts#buy_automation/#set_automation`, `state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` |
-| Fixed asset | `state/types.ts#DryerAssetState`, `state/invariants-extra.ts#assertDryerAssetState`, `scenario.ts#buildStartingState/#STRUCTURES`, `catalog/**` (no `grain_dryer` row), `machinery.ts#dryerResaleValueCents/#dryerAuctionSettlement/#withDryerDisposed/#resaleValueAtCondition/#auctionRealisedGrossCents` |
-| Weather / exposure | `infrastructure-assets.ts#applyStructureWeatherDamage/#protectAssetsFromFlood/#dryerServiceAdjustedBatch/#serviceDryer`, `events.ts#createEventSystem` caller |
-| Observation / ledger / scoring / invariants | `observe.ts#buildObservation` (no dryer tokens), `observe-alerts.ts` enabling-tool map, `observability.ts#PROVISIONAL_WARM_GRAIN_TEMP_C`, `tick.ts#runTick`, `ledger.ts#postLedgerEntry/#postOnceKeyedLedgerEntry/#hasLedgerOnceKey`, `scoring.ts#scoreFarmRun` (no dryer bucket), `state/invariants.ts#assertStateInvariants` (calls `assertDryingBatchState`/`assertDryerAssetState` at lines 235-236), `runner/dispatcher.ts#invokeTool` line 1620 post-invoke invariant |
-| Schemas | `tools/input-schema-fallbacks.json#manage_storage/#buy_automation`, `tools/input-schema-fallbacks.ts#fallbackArgKeysFor/#DEALER_HANDLER_ARG_KEYS`, `tools/registry.ts#fallbackInputSchema/#validationSchemaFor/#mutationToolArgKeys/#VALIDATION_ARG_KEYS`, `runner/tool-validation.ts#validateToolArgs` |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/crop-operations.md#Hauling and storage` | yes (line 27) |
+| `lat.md/crops.md#Crop quality and rotation memory` | yes (line 104) |
+| `lat.md/finance.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/scheduler.md#Capital automation` | yes (line 90) |
+| `lat.md/weather.md` | yes |
+| `lat.md/land-water.md#Farm utilities` | yes (line 77) |
 
-**Committed-artifact evidence:** `CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint` band in `calibrated-livestock.ts`, grain-handling catalog profile rates (`propane_gal_per_bu_per_moisture_point`), and the `PROVISIONAL_*` constants in `drying.ts`/`storage.ts`. These are checked-in source constants treated as published authorities, not runtime results.
+## Summary
 
-**Historical evidence:** the prior pack in this folder and the prompt's "Current implementation notes (post-remediation)" were used only as leads and for the "Resolved since prior audit" section; they do not establish current status.
-
-## Probes
-
-None. No fixed-seed public-dispatcher probe, no test run, no live model. Every dynamic path is therefore **not re-probed**; statements about dispatcher success, profitability and durability are explicitly withheld.
-
-## Limits
-
-- Source inspection proves registration, wiring, arithmetic and rejection codes; it cannot prove a seeded dispatcher path succeeds or that a 365-day run is profitable.
-- The chosen persona seed `farmbench-audit-grain-dryer-2026`, `standard` ruleset, default opening (40-acre `F-001`, no dryer) and 365-day horizon were **recorded but not executed**.
-- A source-only audit can prove the GD-06/GD-CTRL/GD-RECOVERY/GD-WEATHER defects because they are absent callers/state fields in current source; it cannot prove that a repaired dryer would be economical.
-- `_elysia`/`_astro` observations of `state.dryer` exist but are unreachable because no source creates the asset.
-
-## Evidence classes used
-
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates, callers, invariant checks |
-| committed-artifact | catalog/calibration constants and provisional bands |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs and the prompt's resolved-items notes |
-
-Back to the [pack index](README.md).
+- Anchors checked: 31, missing: 0, unexported: 3 (local symbols, present).
+- Zero-production-caller dryer helpers: 5 (`serviceDryer`,
+  `dryerServiceAdjustedBatch`, `dryerResaleValueCents`, `dryerAuctionSettlement`,
+  `withDryerDisposed`).
+- lat.md references unresolved: 0.
+- Runtime probes: 0.

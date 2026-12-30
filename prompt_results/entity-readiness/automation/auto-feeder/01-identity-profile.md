@@ -1,38 +1,60 @@
-# Stage 1: Identity and profile
+# 1. Identity and profile
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+`auto_feeder` is the single entity under audit. Verify the published profile,
+the 20-asset cap, state-derived scale and `get_automation_status` disclosure.
+
+## Source trace
+
+- `AUTOMATION_ASSET_KINDS` (`src/farmbench/engine/automation-profiles.ts`) lists
+  `auto_feeder` first; `AUTOMATION_ASSET_PROFILES.auto_feeder` is
+  `{ label: 'Automated feed delivery', capitalCents: 2_500_000,
+  annualMaintenanceCents: 180_000, powerKw: 3, hoursSavedPerDay: 1.5,
+  labourHoursStillRequiredPerDay: 0.5, minScale: 40, scaleBasis: 'head',
+  ruleKind: 'auto_feeder' }`. Every number in the audit brief matches the
+  profile; no tool argument can override any of them.
+- `AUTOMATION_POWER_KW` is derived from the same profile rows (no second
+  hand-edited table).
+- `MAX_AUTOMATION_ASSETS = 20` (`src/farmbench/engine/automation-assets.ts`);
+  `assertLeverageState` in `src/farmbench/engine/state/invariants-extra.ts`
+  enforces `assets.length > MAX_AUTOMATION_ASSETS` as a state invariant.
+- `scaleFor(state, 'head' | 'acres', filter)` counts `herd.head` or
+  `field.acres` from persisted state; `scaleForAsset` narrows by
+  `targetSpeciesIds`, `needsPivot` and an optional `onlyId`.
+- `get_automation_status` (`src/farmbench/tools/registry/operations.ts`, order
+  78, phase `*`) publishes `assets` (conditionPct, wornOut, serviceDue,
+  enablingTool), `profiles`, `rules`, `ruleAssets`, `assetEffects`,
+  `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `backupCoversLoad`,
+  `labour`, `service` (`automationServiceObservation`), `conditionAlerts`
+  (`automationAssetConditionAlerts`) and `security`.
+- Status tool reachability: registered once in `operationsToolEntries`, not a
+  placeholder, admitted by `isAgentAdmitted`, and `availableToolsForState` does
+  not gate it (no domain prerequisite, phase `*`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `auto_feeder` is one member of `AUTOMATION_ASSET_KINDS`; the profile table is the single authority and is republished by `get_automation_status`. |
-| Reachable | PASS | The kind is admitted by `buy_automation`'s `isAutomationAssetKind` check and by `set_automation` through `AUTOMATION_RULE_KINDS` (subject to the schema defects in stages 2–3). |
-| Executed | PASS | `applyAutomationEffect` has a live `auto_feeder` branch, reached from the Night loop. |
-| Effective | PASS | The effect mutates real inventory and herd reserve state (stage 5). |
-| Observable and recoverable | PASS | `get_automation_status` exposes profile, condition, service due state, load and labour; condition alerts name `service_automation`. |
-| Settled and durable | PASS | Asset state lives in `extendedSystems.automationAssets` and is invariant-checked; NAV prices it once. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed season was run; economics are source-derived arithmetic only (stage 12). |
+| `auto_feeder` is a published asset kind and rule kind | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES` |
+| Capital 2,500,000¢, maintenance 180,000¢, 3 kW, 1.5 h saved, 0.5 h required, 40-head minimum | source-verified | `AUTOMATION_ASSET_PROFILES.auto_feeder` |
+| Rated load is profile-derived | source-verified | `automation-profiles.ts#AUTOMATION_POWER_KW` |
+| Asset cap is 20 and invariant-backed | source-verified | `automation-assets.ts#MAX_AUTOMATION_ASSETS`, `invariants-extra.ts#assertLeverageState` |
+| Scale is read from persisted herds/fields | source-verified | `automation-assets.ts#scaleFor`, `#scaleForAsset` |
+| Status exposes condition, service due and load | source-verified | `operations.ts` `get_automation_status` |
+| No caller-supplied economics | source-verified | `buy_automation` schema (`assetKind`/`kind`/`linkedId`) and handler |
 
-## Trace
+## Judgement
 
-- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS` (lines 6–16) lists nine kinds including `auto_feeder`; `#AutomationAssetKind` is derived from it.
-- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES.auto_feeder` (lines 61–71): label `Automated feed delivery`, `capitalCents: 2_500_000`, `annualMaintenanceCents: 180_000`, `powerKw: 3`, `hoursSavedPerDay: 1.5`, `labourHoursStillRequiredPerDay: 0.5`, `minScale: 40`, `scaleBasis: 'head'`, `ruleKind: 'auto_feeder'`.
-- `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS` (line 58) = 20; enforced at purchase (`buyAutomationAsset`, lines 173–175) and at load (`src/farmbench/engine/state/invariants-extra.ts#assertLeverageState`, lines 350–355).
-- `src/farmbench/engine/automation-assets.ts#scaleFor` (lines 78–108) sums `herd.head` or `field.acres` from persisted state, floored at zero; `#scaleForAsset` (116–138) narrows by species/pivot predicates and optional `onlyId`.
-- `src/farmbench/engine/automation-assets.ts#AUTOMATION_POWER_KW` (via `automation-profiles.ts#AUTOMATION_POWER_KW`, lines 189–198) is derived from the same profile rows; `power-system.ts` re-exports it rather than keeping a second literal table.
-- `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` (lines 371–378) contains `auto_feeder`, so `set_automation`, the persisted-rule invariant and the Night loop share one vocabulary.
-- `src/farmbench/tools/registry/operations.ts#get_automation_status` (order 78, phase `*`) returns `profiles: AUTOMATION_ASSET_PROFILES`, per-asset condition/service data, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, labour, service observation and condition alerts (lines 884–928).
+**Pass for identity and profile.** The profile is fully data-driven and the
+status surface is live. One integrity gap: `assertLeverageState` validates each
+asset's kind, condition, install date and maintenance stamp, but does not
+validate automation asset id uniqueness or that `linkedId` resolves to a live
+herd (AF-L5). The `auto_feeder` scale basis is species-agnostic: any livestock
+head counts toward the 40-head gate, while the effect feeds any linked herd.
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- Every number is profile-derived, not caller-supplied: `buy_automation` ignores a caller capital figure and echoes the profile's `capitalCents`, `annualMaintenanceCents`, `powerKw`, `hoursSavedPerDay` and `hoursStillRequiredPerDay` in its result (operations.ts lines 726–740). `AUTOMATION_POWER_KW` has no independent literal source.
-- `MAX_AUTOMATION_ASSETS = 20` is confirmed.
-- `scaleFor` counts head/acres from state; there is no caller scale argument anywhere on the tool surface.
-- Caveat carried to stage 5: the `auto_feeder` profile has no `targetSpeciesIds`, so all 40-head enterprises qualify and the same fixed 2 kg/head draw is applied to every species (AF-M3).
-
-## Findings
-
-- No stage-specific finding. The species-scope gap belongs to the effect stage (AF-M3).
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional (profile + exposure); Low invariant gap recorded

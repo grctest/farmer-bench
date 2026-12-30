@@ -52,7 +52,7 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/cold-
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
+- New or renamed symbols: `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-cohorts.ts`.
 - Resolved since the matching audit: the verified-correct set holds: prompt-cited assessment symbols exist and the tick wires them into head loss and health.
 - Remaining high-priority caveat: [High] the bedding-dry window contradiction and inert creep zones for tracked cohorts remain.

@@ -1,43 +1,66 @@
 # Stage 3 — Forecasts
 
-**Stage verdict: Partially functional.** Submission, validation, bounded retention, deterministic close-based scoring and MAE/RMSE/bias are all live. However, the score never reaches a decision or settlement seam, and an id derived from the capped array length wedges the tool after ~400 submissions. [source-verified]
+Goal: submit price forecasts, score them against realized closes, and check whether accuracy changes anything beyond a descriptive score.
 
-## Evidence matrix
+## Gate summary
 
-| Gate | Evidence | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `submit_forecast` (order 84, `'*'`, domain `observe`), `get_forecast_calibration` (84.5, `'*'`) — one entry each. | `registry/info-economy.ts#1191–1196,1364–1367` | source-verified |
-| Schema | Generated closed schemas include `variable`, `value`/`forecastValue`, `targetDay`/`target_day`, `targetYearIndex`/`target_year`, `horizonDays`, `subjectId`, `p10`, `p90`, `includeErrors`. | `input-schema-fallbacks.json#submit_forecast` / `#get_forecast_calibration` | source-verified |
-| Reachable | Phase `'*'`, no prerequisites; price forecasts require a crop with a positive quote in the current market (`isPriceForecastSubject`), otherwise `VALIDATION_ERROR` with `allowed` list. | `info-economy.ts#1220–1234`; `engine/marketing-plan.ts#94–102` | source-verified |
-| Executed | `createForecastSubmission` validates date/horizon/value, rejects past targets, validates interval bounds; handler writes both `info.forecastSubmissions` and `state.forecasts` with `.slice(-400)`; `get_forecast_calibration` calls `forecastCalibrationReport`. | `engine/marketing-plan.ts#332–422`; `info-economy.ts#1290–1357,1370–1404` | source-verified |
-| Effective | Calibration scores only target days whose recorded close exists; `realizedMarketPriceCents` reads `state.market.closeHistory`; `allowReplayFallback` defaults false and all public callers pass false. Metrics: MAE, RMSE, bias, Brier, interval coverage, mixed-unit flag. | `engine/marketing-plan.ts#106–124,466–520,628–…`; `info-economy.ts#1315–1355` | source-verified |
-| Observable | `get_forecast_calibration`, `get_value_of_information.forecastCalibration`, and `get_observation` forecast projection (`forecastSubjects`, `forecastCount`, `forecastSpreadPct`) expose the score. | `engine/observe.ts#225,690,2986–2988,4264–4272`; `info-value.ts#151–172` | source-verified |
-| Settled/durable | Both arrays bounded at 400, matching `assertForecasts`; dispatcher validates invariants after each mutation and rejects with `INVARIANT_VIOLATION` if violated. | `engine/state/invariants-sensing-marketing-water.ts#311–320`; `runner/dispatcher.ts#1618–1639` | source-verified |
-| Repeatable/economical | Replay helper `marketClosesForDay` exists but is not called by any public tool; every public resolver uses recorded closes only. ID collision at cap wedges repeat submission (PFM-09). | `engine/marketing-plan.ts#58–81,126–152`; `info-economy.ts#1292` | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | `submit_forecast` (order 84) and `get_forecast_calibration` (84.5) are single registry entries. `get_forecast_calibration` is read-only by name; `submit_forecast` is a mutation. `source-verified`. |
+| Reachable | pass | both `domain:'observe'`, `phase:'*'`, no `prerequisite` / `available`; `submit_forecast` is blocked at night by the dispatcher's non-interactive rule because it is not read-only. `source-verified`. |
+| Executed | pass (source path) | validation through `createForecastSubmission`; records appended to `infoNetwork.forecastSubmissions` and `state.forecasts`; `assertForecasts` invariants run on every committed state. `source-verified`. |
+| Effective | pass (descriptive) | scores compute MAE/RMSE/bias/Brier/interval coverage from the same recorded closes the live market produced. **No downstream economic or decision consumer** (PFM-02). `source-verified`. |
+| Observable / recoverable | pass | `get_forecast_calibration` reports `submissions/verified/pending`, per-variable metrics, `mixedUnits`, errors (10 by default, all with `includeErrors`), and `intervalCoverage`; `get_value_of_information` and observation carry the same; validation rejections name the field and allowed subjects. `source-verified`. |
+| Settled / durable | partial | submissions persist in a bounded 400-row list and survive ticks/years; `state.forecasts` is a parallel mirror. There is no resolution write-back on `state.forecasts` (only `forecastSubmissions` are re-scored). `source-verified`. |
+| Repeatable / economical | partial | submission is free, so there is no cost signal for the persona's claimed "information" edge; accuracy buys nothing (PFM-02). Retention/ID friction appears at scale (PFM-09). `source-verified`. |
 
-## Complete trace
+## Trace
 
-| Public tool / action | `submit_forecast variable=price subjectId=corn targetDay=… value=…`; `get_forecast_calibration`. |
+### `submit_forecast`
+
+| Field | Detail |
 |---|---|
-| Exact schema | As in matrix; `variable` accepts `tMaxC`, `tMinC`, `precipMm`, `rainProbability`, `price` (`info-economy.ts#240–244`). |
-| Registration & availability | Phase `'*'`, domain `observe`, provider-visible, no capacity/cash gate. |
-| Handler | `info-economy.ts#1197–1358`, `#1370–1404`. |
-| Engine mutation | `info.forecastSubmissions`, `state.forecasts`; both capped at `FORECAST_SUBMISSION_LIMIT = 400`. |
-| Scheduler/Night caller | `recordMarketClose` appends the day's authoritative close during `stepMarketPrices` (evening) and again after `advanceMarketRhythmNight`; `forecastCalibrationReport` consumes those recorded closes. |
-| Persisted state & invariants | `assertForecasts` checks bounded array, unique ids, valid topic/subject/year/day, `resolvedYearIndex`/`realizedValue` fields. |
-| Observation/alert | Forecast projection in `buildObservation`; calibration read tools. |
-| Ledger/NAV settlement | None — calibration is descriptive; no ledger posting and no scoring input. |
-| Evidence class | source-verified (static). Runtime not re-probed. |
+| Schema | Generated closed schema; admitted keys include `variable`, `subjectId`, `targetYearIndex`, `targetDay|target_day`, `horizonDays|horizon_days`, `value|forecastValue`, `p10`, `p90`, `crop|cropId|crop_id`. `phase:'*'`, `domain:'observe'`. |
+| Handler | `info-economy.ts#infoEconomyToolEntries` (order 84). Variable parsed by `parseForecastVariable` (tMaxC, tMinC, precipMm, rainProbability, price + aliases); bad value → `VALIDATION_ERROR` listing the five. Price requires a positive quote via `isPriceForecastSubject(priceSubject, state.market)` else `VALIDATION_ERROR` with `allowed: priceForecastSubjects(state.market)`. |
+| Validation | `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`: id non-empty; target year safe int ≥0; target day 1..365; `targetAbsolute >= currentAbsolute` (**same-day is accepted** — PFM-04); finite value; p10/p90 both-or-neither, ordered, value inside; price subject non-empty and value > 0, price p10 > 0; rainProbability 0..100; temperature −80..70; precip 0..500. |
+| ID | `FC-${yearIndex}-${day}-${(info.forecastSubmissions?.length ?? 0) + 1}`. Since the array is capped at 400, after 400 retained entries this stops advancing and repeats (**PFM-09**). |
+| Retention | `[...prev, submission].slice(-FORECAST_SUBMISSION_LIMIT)` for `info.forecastSubmissions`, and the same slice for the parallel `state.forecasts` mirror. **`FORECAST_SUBMISSION_LIMIT = 400`** equals the `assertForecasts` bound in `invariants-sensing-marketing-water.ts`; **PFM-01 is resolved**. |
+| Effect | `assertForecasts` checks: bounded length, unique id, topic in `price|yield|weather|cash`, valid subject/date, horizon 1..3650, finite value, consistent resolved-field quartet. |
+| Observation | `v6.forecast` (`subjects`, `count`, `resolvedCount`, `spreadPct`, `enablingTool`) is emitted by `buildObservation`; `marketReport` mirrors `forecastSubjects/forecastCount/forecastSpreadPct` when the rhythm seam is enabled (`settlementInput:false`). **PFM-07 resolved.** `dispatcher-transcript.ts` also lists forecast records. |
+| Ledger / NAV | no cash movement; forecast accuracy does not enter `scoreFarmRun`/`computeNav` (PFM-02). |
+| Evidence | `source-verified` (`marketing-plan.ts`, `info-economy.ts`, `observe.ts`, `invariants-sensing-marketing-water.ts`). |
 
-## Findings in this stage
+### `get_forecast_calibration`
 
-- **PFM-09 (High)** — id derived from capped array length collides at retention limit; second same-day submission is rejected as `INVARIANT_VIOLATION` and the call then three-strike locks. See `findings-and-fixes.md`.
-- **PFM-10 (High)** — calibration never feeds a decision or settlement seam. Same file.
-- **PFM-16 (Low)** — deterministic replay fallback has no live public caller and replays from default market state, not the run's catalog/report-adjusted path. Same file.
-- **PFM-15 (Low)** — `lat.md/marketing-channels.md#59` still says 500; source constant is 400. Same file.
+| Field | Detail |
+|---|---|
+| Schema | Generated read schema; key `includeErrors`; `phase:'*'`. |
+| Handler | `info-economy.ts` (order 84.5) → `forecastCalibrationReport(info.forecastSubmissions, clock, seed, cachedPriceResolver(state.market?.closeHistory))`. |
+| Scoring | For each submission whose target day is at or before the clock: price → `cachedPriceResolver` looks up the recorded `closeHistory` row for `(yearIndex, day)` (the exact row written by `recordMarketClose` from the live evening close; no replay fallback on the tool path), weather → `weatherForRunDay`. Emits `forecast`, `actual`, `absoluteError`, `squaredError`, `brierScore`; aggregates MAE, RMSE, bias per variable and overall, plus `mixedUnits = variables.length > 1`. Pending submissions are counted, never guessed. |
+| Interval coverage | `forecastIntervalCoverageAllVariables` scores p10/p90 intervals for weather and price; legacy weather-only figure retained. |
+| Persistence | shares `state.market.closeHistory` (`MARKET_CLOSE_HISTORY_LIMIT=3650`) with live markets. |
+| Consumers | `get_forecast_calibration`, `get_value_of_information`, `buildObservation` (`v6.forecast`, `marketReport`), dispatcher transcript. **No settlement, contract, advice-pricing, marketing-plan grade, or NAV path reads it** — see PFM-02. |
+| Evidence | `source-verified`. |
 
-## Explicitly verified non-findings
+## Gaps / notes
 
-- Past target dates, non-positive price values, out-of-range weather values, and unordered/partial intervals are rejected (`marketing-plan.ts#346–408`). [source-verified]
-- Price subjects require a positive quote in the active run market (`info-economy.ts#1222–1233`). [source-verified]
-- Both public arrays use the same 400 bound as the invariant; the original PFM-01 500-vs-400 mismatch is gone. [source-verified]
+- **PFM-02 (High, open):** accuracy is descriptive only. A high-accuracy forecaster earns no cash, no price improvement, no contract terms, no plan grade and no NAV credit. The persona's stated edge cannot be monetised through the public surface.
+- **PFM-04 (Low, open):** a forecast for *today* is accepted and then scored at that day's close, so an agent can submit the current quote in the morning and earn near-zero error. Fix: require `targetAbsolute > currentAbsolute` (or treat same-day as unverified).
+- **PFM-09 (Medium, new):** the ID is `FC-y-d-<retained length + 1>`; once 400 rows are retained the counter freezes, so a second same-day submission reuses the previous ID and trips `assertForecasts`' unique-id check, returning `VALIDATION_ERROR / INVARIANT_VIOLATION`. Effective consequence: after 400 lifetime submissions the persona can lodge at most one forecast per day.
+- **PFM-10 (Low, new):** the description asks for `subject_id`, but the closed schema admits `subjectId` only (`subject_id` is neither in `TOOL_ARG_KEYS_BY_NAME` nor `ALL_TOOL_ARG_KEYS`), so a text-following agent's `subject_id` is rejected as an unknown property.
+- Forecast scoring uses the recorded close (correct same-authority behaviour); it does **not** replay a separate price path, so there is no replay/authority divergence on the live path.
+
+## Evidence matrix summary
+
+| Sub-check | Result | Class |
+|---|---|---|
+| Subject/date/value validation | yes (`createForecastSubmission`) | source-verified |
+| Price subject must have a market quote | yes (`isPriceForecastSubject`) | source-verified |
+| Bounded retention matches invariant | yes, 400 = 400 (PFM-01 resolved) | source-verified |
+| Deterministic close replay from same market path | yes (`cachedPriceResolver(closeHistory)`) | source-verified |
+| MAE/RMSE/bias/Brier/interval coverage | yes | source-verified |
+| Accuracy changes a decision/settlement | **no** (PFM-02) | source-verified |
+| Same-day target blocked | **no** (PFM-04) | source-verified |
+| Unique ID after cap | **no** (PFM-09) | source-verified |
+| Runtime behaviour | not re-probed | — |
+

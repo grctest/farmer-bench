@@ -1,36 +1,39 @@
-# Stage 7 - Caller-price rejection: can the agent sell at the engine-derived post-report quote, with any forged caller price rejected?
+# 7. Caller-price rejection
 
-**Verdict: WORKS - forged caller prices are rejected at the tool boundary and ignored at settlement; the engine quote (which carries the report step) is the only price authority.**
+**Question:** can the agent sell at the engine-derived post-report quote, with any forged caller price rejected?
 
-## What the docs promise
+## Verdict
 
-`lat.md/events-markets.md` §Markets and prices: every quote is state-derived; "`sellSpotLot` settles a caller-supplied price at the authoritative grade-adjusted quote unless the caller marks it as engine-derived (sample-grade lots always settle at the engine quote)". `lat.md/crops.md` §Engine-authoritative settlement repeats the anti-mint rule.
+**Works.** `sell_spot` rejects caller-supplied price arguments before any state change with `INVALID_SALE` / `CALLER_PRICING_IGNORED`, and the legitimate sale settles through the engine's post-report quote. The direct engine path also ignores a caller price unless the sale is explicitly marked state-derived.
 
-## What the code does
+## Source path (source-verified)
 
-- Tool boundary: `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` collects `attemptedSpotPriceArgs(input)` against `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (price, priceCents, priceCentsPerUnit, salePriceCents, valueCents, premiumCents, markCents, ...) and returns `INVALID_SALE` with `rejectionCode: 'CALLER_PRICING_IGNORED'` before any quote, inventory or ledger change.
-- Provider schema: `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` filters `REJECTED_PRICE_ARG_KEYS` (the union of `IGNORED_SALE_PRICE_ARGS`, livestock and finished-good aliases) except for keys a tool genuinely reads in `PRICE_ARGS_USED_BY_TOOL`, so a schema-driven model cannot even express a caller spot price.
-- Engine settlement: `src/farmbench/engine/markets.ts#sellSpotLot` (lines 1032-1039) computes `settlementPriceCents = effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived ? authoritativePriceCents : priceCentsPerUnit`. A caller price is honoured only when the caller passes `priceIsStateDerived = true` *and* the lot is not sample-grade.
-- The `sell_spot` tool passes `priceIsStateDerived = true` only with `effectivePrice`, which it derived from the canonical lot quote plus bounded advice/certification stages (comment at lines 781-784). It is not a caller number.
-- `sellSpot` (the legacy engine API) also passes `true`, but its price is documented as an engine-authored quote from its caller, not an agent attestation.
+- `sell_spot` definition: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:123` (phase `E`).
+- Caller price rejection: `markets-tool-sell-spot.ts:243-254` — `attemptedSpotPriceArgs(input)` returns before the sale; result data carries `rejectionCode: 'CALLER_PRICING_IGNORED'`, `ignoredArgs`, and `field`.
+- Engine quote: `marketPrice(state.market, crop)` at `markets-tool-sell-spot.ts:260-264`; the lot-level quote goes through `settledLotPriceCents` at `markets-tool-sell-spot.ts:632` (same pricing chain as `get_spot_quote`).
+- Direct engine path: `sellSpotLot` (`src/farmbench/engine/markets.ts:891-...)` calls `settledLotPriceCents` with `priceIsStateDerived` gating any caller price.
+- Read-side quote: `get_spot_quote` (`src/farmbench/tools/registry/quotes.ts:110-160`) returns the authoritative pre-sale quote and points at `sell_spot`.
 
-## What works
+## Fixed-seed probe (`--seed 1`)
 
-- An agent cannot set the spot price: the argument is rejected if attempted, absent from the provider schema, and ignored by `sellSpotLot` unless the engine-derived flag is set.
-- The price that settles is the one built from `spotQuoteForLot`/`marketPrice`, i.e. the post-report quote, so the announcement reaches the realised price.
+From `probe-dispatcher-report-sale.ts`, after the day-90 report was applied and the session reached day-91 evening:
 
-## What is broken or missing
+```json
+"callerPriceRejection": {
+  "code": "INVALID_SALE",
+  "rejectionCode": "CALLER_PRICING_IGNORED",
+  "ignoredArgs": ["priceCents"],
+  "cashUnchanged": true
+}
+```
 
-- **F16 (docs) - the docs overstate the acceptance of caller prices.** `lat.md/events-markets.md` says a caller price settles "unless the caller marks it as engine-derived", and `lat.md/crops.md` says "any caller price above twice the quote is overridden unless the caller marks the price state-derived". The code applies no twice-the-quote rule: every non-state-derived caller price is ignored at any magnitude. The code is stricter and safer than the docs; the docs should be corrected.
-- `sellSpot`'s `priceIsStateDerived = true` is an engine-API trust assumption: any internal caller of `sellSpot` is trusted to pass an engine quote. The agent-facing path does not call `sellSpot` when a lot exists (it calls `sellSpotLot`), so the trust boundary is fine for agents but worth noting for internal callers.
+The forged call passed `priceCents: 999999`; the engine quote for the lot was 460–469c and cash did not move. The follow-up legitimate sale returned `OK`, `effectivePriceCentsPerUnit: 460` (seed 1 / book 460) or `469` (book 600), `grossRevenueCents` matching the engine quote, and the ledger balanced.
 
-## How to fix
+## Caveats
 
-Update the two docs to match `sellSpotLot` (F16). No code change is needed for the agent-facing rejection.
+- **Two meanings of `priceCentsPerUnit`.** `get_spot_quote` returns `priceCentsPerUnit: 460` (settled/book-capped) alongside `marketPriceCentsPerUnit: 469`; `sell_spot` returns `priceCentsPerUnit: 469` (raw quote) and `effectivePriceCentsPerUnit: 460` (settled). An agent that compares the same field name across the two tools will mis-read the report effect (finding F4).
+- The `CALLER_PRICING_IGNORED` guard runs before the engine quote and before the sale path, so an attempted forged sale is a hard rejection, not a warning.
 
-## Evidence
+## Evidence class
 
-- `lat.md/events-markets.md` §Markets and prices; `lat.md/crops.md` §Engine-authoritative settlement.
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`.
-- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`, `#sellSpotLot`, `#sellSpot`.
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+`runtime-probed` (seed 1 forged and legitimate dispatcher sale) + `source-verified` (`sell_spot`, `sellSpotLot`, `get_spot_quote`).

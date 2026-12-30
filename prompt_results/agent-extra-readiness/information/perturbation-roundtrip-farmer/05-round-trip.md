@@ -1,40 +1,90 @@
-# Stage 5 — Round trip at `--seed 1`
+# Stage 5 — Round trip
 
-**Question:** do `baseline` and `renamed` produce identical state transitions for the same model output?
+**Question:** at `--seed 1`, do baseline and `renamed` produce identical state
+transitions?
 
-## Static parity argument (source-verified, not runtime-probed)
+## What the contract says
 
-For an identical sequence of model tool calls, the two profiles must produce identical canonical state:
+`lat.md/providers.md#Fidelity and perturbation`: "Observability and perturbation
+change what the model sees, never canonical state." A lossless round trip means
+the same agent actions under a renamed tool surface produce the same canonical
+mutations, reads and settlement as the baseline profile.
 
-1. `applyPromptPerturbation` returns a string only (`perturbation.ts:222–257`); it cannot touch state.
-2. `providerToolsForSession` renames only adapter-visible schemas (`prompt.ts:1083`), not state.
-3. `translatePerturbedCall` restores the canonical name exactly and copies argument content (`perturbation.ts:180–201`); the `renamed` profile changes neither arg values nor arg keys.
-4. `invokeBatch` → `invokeToolCore` → `findTool` sees the same canonical name/args in both runs (`dispatcher.ts:1146, 1812–1822`), so the same handlers run against the same seeded state.
-5. Run-config provenance (including `perturbationProfile`) is attached with `Object.defineProperty(..., enumerable: false)` in `src/farmbench/runner/run-provenance.ts#applyRunProvenanceToState` (lines 130–153), explicitly "never in hashed farm state". So stamping `renamed` vs `baseline` does **not** change `canonicalHash(state)`.
+## What was probed
 
-**Conclusion:** at a fixed seed with identical calls, `snapshot(run).stateHash` is identical across `baseline` and `renamed`. This is a static derivation; runtime behavior was not re-probed.
+`probes/probe-01-roundtrip-provider-day.seed1.ts`:
 
-## Committed evidence (committed-artifact)
+- seed `1`, fresh `createRun` and `createSession` per profile;
+- the same five actions at the same times:
+  `order_input`, `start_work_order`, `get_field_status`, `get_work_orders`,
+  `get_observation`;
+- `runProviderDay` with `baseline` (canonical call names) and `renamed`
+  (`*_v2` call names emitted by the scripted adapter);
+- one simulated day through all three interactive phases
+  (`morning`, `afternoon`, `evening`).
 
-- `lat.md/tests/unit-providers.md` lines 105–107 and `tests/unit/providers/provider-observability.test.ts#renamed tool aliases translate back without changing state parity` (lines 43–73) assert equal `stateHash` and a canonical `get_observation` toolCalls entry.
-- **But the test is vacuous for mutations (F4, MEDIUM).** It feeds the literal `get_observation_v2` to *both* sessions. The baseline session has no suffix to strip, so `canonicalToolName` passes it through, `findTool` fails, and baseline receives `UNKNOWN_TOOL` (`dispatcher.ts:1149–1176`); the renamed session strips it and performs a read-only `get_observation`. Both leave state unchanged, so the `stateHash` equality at lines 70–72 passes without any state mutation being exercised. No mutating tool (e.g. a work-order or cash tool) is covered.
+## Results
 
-## The literal CLI probe is non-exercising
+| Measure | baseline | renamed | Equal |
+|---|---|---|---|
+| boot state hash | `05f4e207cc50c37c…` | `05f4e207cc50c37c…` | yes |
+| final state hash | `289a9b45862a7895…` | `289a9b45862a7895…` | yes |
+| NAV (cents) | `22,051,821` | `22,051,821` | yes |
+| cash (cents) | `9,859,266` | `9,859,266` | yes |
+| work-order count | `1` | `1` | yes |
+| work-order hash | `c6e8a8c09bcb3130…` | `c6e8a8c09bcb3130…` | yes |
+| `get_field_status` data hash | `2df9813fd19379fa…` | `2df9813fd19379fa…` | yes |
+| `get_work_orders` data hash | `c6e8a8c09bcb3130…` | `c6e8a8c09bcb3130…` | yes |
+| `get_observation` data hash | `381c0e459180c5fb…` | `381c0e459180c5fb…` | yes |
+| `_v2` anywhere in state | no | no | — |
+| renamed alias in state | — | no | — |
 
-`bun run src/farmbench/cli.ts run --seed 1 --perturbation {baseline,renamed}` selects the default driver `noop_loop` (`src/farmbench/cli/commands/run.ts:197–202`). `runDispatcherNoopYears` issues only canonical `end_phase`/`end_day` calls with empty args (`src/farmbench/runner/dispatcher-scripted.ts:88–98`) and applies perturbation only as non-enumerable provenance (line 60–73). Therefore this probe **never calls `translatePerturbedCall`** and would show equal state hashes for the wrong reason. Exercising translation via the CLI requires `--driver ai --provider ... --model ...` (`run.ts:206,226`), i.e. a live provider, which the operator has not authorized. This is recorded as F8, not executed.
+Comparison block from the probe:
 
-## What works
+```json
+"comparison": {
+  "stateHashEqual": true,
+  "navEqual": true,
+  "cashEqual": true,
+  "workOrdersEqual": true,
+  "observationEqual": true,
+  "transcriptCallsEqual": true,
+  "renamedAliasLeakedIntoState": false
+}
+```
 
-- Static parity is sound for the `_v2` profile given identical calls.
-- No renamed tool name can enter state: reads and alerts are canonical (see [07-settlement.md](07-settlement.md)).
+The transcript records the same canonical calls in both profiles; the raw
+emissions differ only by the `_v2` suffix
+(`emittedCalls` in `probes/probe-01-roundtrip-provider-day.seed1.out`).
 
 ## What is broken or missing
 
-- The only committed parity test cannot detect a mutated-vs-unmutated divergence (F4).
-- No committed end-to-end `--seed 1` baseline-vs-renamed hash artifact (F8).
-- No production verifier consumes such an artifact (F1).
+1. **Translation evidence is dropped (M1).** `toolCallTranslations` is `[]` on
+   both profiles because the success transcript entry omits it, even though the
+   renamed adapter emitted `*_v2` names. See stage 3/4.
+2. **The round trip cannot be validated with the public `run` CLI (H2).** Its
+   deterministic drivers do not build prompts or translate calls, and
+   `scripted_farm_year` ignores `--perturbation`. The probe above uses the
+   provider-day API directly, which is not the same as the CLI workflow named in
+   the prompt.
+3. **The prompt surface is not a clean rename (H3).** The canonical core-tool
+   cheat-sheet and canonical alert `enablingTool` values remain visible under
+   `renamed`, and the truncation marker is corrupted. The state result is
+   right, but the "renamed" interface is not uniformly renamed.
 
-## Fix
+## Year-scale evidence and its limits
 
-- Rewrite the parity test to send the correctly-perturbed call per profile (baseline `get_observation`, renamed `get_observation_v2`) **and** include at least one mutating canonical call with identical args, asserting equal outcome codes and equal `stateHash`. See F4.
-- Add a deterministic scripted dispatcher probe at seed 1 that records terminal `stateHash` and canonical call hashes for both profiles. See F8.
+A full 365-day live dispatcher year was not re-run: one simulated day in this
+environment costs roughly 10–20 seconds, so a year is impractical. The
+committed reference artifact `docs/reference/scripted-year-baseline.json`
+records a baseline-only seed-1 run (`finalHash 362bcd64b3167235…`,
+`terminalNavCents 12,064,668`, `harvestedCropLots 0`). It has no perturbed
+counterpart, so it cannot establish parity; it only confirms the baseline
+reference exists and is reproducible. See
+[verification.md](verification.md) for the full limitation record.
+
+## Verdict for this stage
+
+**Pass on the observed canonical state round trip at seed 1** (table above);
+**qualified by H1/H2/H3/M1** (verifier wiring, CLI reachability, prompt
+consistency and evidence retention).

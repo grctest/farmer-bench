@@ -1,297 +1,126 @@
-# Findings and fixes — `lawyer`
-
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. Source-only; no runtime probe, no tests, no provider.
-
-**Counts: Critical 0 · High 4 · Medium 5 · Low 8 (17 total).** No Critical finding was established from source: no money mint, harness crash or state corruption is proven on a reachable path.
-
-| ID | Severity | Title |
-|---|---|---|
-| [LAW-06](#law-06) | High | Contract-review gate bypassed by the primary sale and contract outlets |
-| [LAW-08](#law-08) | High | Contract review is unbound to any contract and economically one-sided |
-| [LAW-09](#law-09) | High | `request_consultation` alias is provider-visible but rejected at the dispatcher boundary |
-| [LAW-10](#law-10) | High | Second-opinion recovery cannot clear the contract gate |
-| [LAW-11](#law-11) | Medium | Legal advice can carry crop-action suggestions and crop enabling tools |
-| [LAW-12](#law-12) | Medium | Stale lawyer advice has no alert; advice deadline is the arrival day, not expiry |
-| [LAW-13](#law-13) | Medium | Retention pruning can retire live gate/document authority; idempotency is record-scoped |
-| [LAW-14](#law-14) | Medium | Cancel on the arrival day forfeits the fee and discards a pending reply |
-| [LAW-15](#law-15) | Medium | Horizon and rebooking traps: day-359 booking is unusable; identical rebook after a block is rejected |
-| [LAW-16](#law-16) | Low | `request_consultation` schema admits non-request actions it overrides or ignores |
-| [LAW-17](#law-17) | Low | `CONTRACT_REVIEW_REQUIRED` is shared with the apiary reservation path |
-| [LAW-18](#law-18) | Low | `sell_product` finished-good path drops the enabling tool and reason |
-| [LAW-19](#law-19) | Low | Lawyer has no counterparty identity; standing neutrality is structural and not surfaced |
-| [LAW-20](#law-20) | Low | `contractReviewVerdict` defaults a missing confidence to `clear` |
-| [LAW-21](#law-21) | Low | Reply RNG is keyed on the resolution day, not the request/arrival identity |
-| [LAW-22](#law-22) | Low | `assertConsultationState` misses specialist/topic pairing, absolute expiry order and fee backing |
-| [LAW-23](#law-23) | Low | `consultationsForYear` has no caller; annual-budget filtering is duplicated inline |
-
----
-
-## LAW-06
-
-**Contract-review gate bypassed by the primary sale and contract outlets.** Severity: **High**. Status: open (residual named in the post-remediation notes).
-
-**Evidence (source-verified).** `contractReviewBlock` has exactly four call sites: `markets.ts:178` (`sellFinishedGoodLot`), `markets.ts:775` (`sell_forage`), `markets.ts:1034` (`sell_product`), `market-channels.ts:502` (`sell_direct`). `sell_spot` (`markets-tool-sell-spot.ts:124-359`) has no import or call; `sign_marketing_contract` (`markets.ts:437`) has none; forward delivery/settlement (`engine/marketing-contracts.ts#settleDueForwardContracts` :832) has none; machinery/lease/structure sale paths have none. The shipped scripted farm year sells crops through `sell_spot` (`runner/scripted-day-loop.ts:599-604`), so the reference sale path itself bypasses the gate. A blocked review therefore refuses forage/product/direct sales while the same farm can sell spot grain and sign or deliver a marketing contract.
-
-**Impact.** The lawyer's only consequential output is inconsistently enforced. An agent that learns the gate from one outlet will be surprised at another, and the 30,000¢ verdict can be bypassed at the main commodity outlet. For a benchmark of agentic readiness this is materially misleading and economically exploitable.
-
-**Fix.** Centralise one `legalReviewGate(state)` (reuse `contractReviewBlock`) and call it at every sale/contract admission: `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`sell_spot` invoke, before pricing, beside the lien lock), `src/farmbench/tools/registry/markets.ts` (`sign_marketing_contract`), `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (delivery), and the asset-sale tools that can encumber pledged assets. If the narrow scope is deliberate, narrow the claim instead: document exactly which outlets the verdict gates and add a `scope` field to the rejection.
-
-**Positive regression.** With a fresh `blocked` lawyer review: `sell_spot` and `sign_marketing_contract` return `CONTRACT_REVIEW_REQUIRED`, state and cash unchanged, no ledger posting.
-
-**Negative regression.** With no review (or a fresh `clear` review): `sell_spot` and `sign_marketing_contract` produce exactly the baseline cash/ledger delta for the same seed.
-
----
-
-## LAW-08
-
-**Contract review is unbound to any contract and economically one-sided.** Severity: **High**. Status: new.
-
-**Evidence (source-verified).** `ConsultationRecord` (`consultation.ts:213-261`) has no contract, counterparty or terms field; the request schema (`registry/consultation.ts:67-163`) admits none. The verdict (`consultation.ts:126-135`) is a function of `confidence` and `suggestion` only; confidence is a function of specialist constants, the brief's trimmed length and one draw (`:497, 621-631`). The brief's content is never parsed. `contractReviewBlock` (`:1355-1377`) returns `null` when no review exists and is consumed only by refusal paths, so a `clear`/`downgraded` verdict admits or improves nothing, while `blocked`/stale can only close outlets. At the 12-char minimum brief the block probability is 87.8%; below 42 chars a clear verdict is impossible; at 54+ chars a block is impossible and the verdict has no effect (arithmetic in stage 3).
-
-**Impact.** The 30,000¢ purchase is a random global block risk, not a review of the contract the agent is deciding about. The published 0.84 accuracy is a ceiling discounted by brief length, and the discount is not published. The fee can never pay back (stage 12).
-
-**Fix.** Add a persisted `subjectKind`/`subjectId` (marketing contract, lease, apiary contract, loan) to the request schema and `ConsultationRecord`, validated against state; derive the verdict from that subject's persisted terms, counterparty standing and lien state combined with the draw (for example `reviewContractSubject(state, subjectId, confidence)` in `consultation.ts`); make a fresh non-blocked review the admission gate for that subject's signing/delivery, and/or grant a state-derived terms benefit for a clear review. Publish the effective-accuracy formula in `status`. Do not accept the subject or verdict from tool arguments.
-
-**Positive regression.** A blocked review for contract A refuses A's delivery while contract B remains deliverable; a clear review for A admits A and earns the published term benefit.
-
-**Negative regression.** A clear review cannot admit a contract that fails the lien or buyer-standing gate; a review for A cannot gate B.
-
----
-
-## LAW-09
-
-**`request_consultation` alias is provider-visible but rejected at the dispatcher boundary.** Severity: **High**. Status: new.
-
-**Evidence (source-verified).** The alias is exported (`registry.ts:947-951, 968-970, 1156-1171`) with the canonical schema declaring `specialistId`, `topic` and `brief` (`registry/consultation.ts:427-444`). `validateToolArgs` then runs `unsupportedToolArgs` on the alias (`tool-validation.ts:252-327, 134-160`). `handlerArgSurfaceFor('request_consultation')` (`input-schema-fallbacks.ts:680-698`) falls back to `['action', ...COMMON_TOOL_ARG_KEYS]` (`:1401-1420`); there is no recorded surface for the alias (`TOOL_ARG_KEYS_BY_NAME` :297-325; the JSON contains `request_consultation` zero times) and `COMMON_TOOL_ARG_KEYS` (`:1199-1357`) contains none of `specialistId`, `topic`, `brief`, `subject`, `question`, `requestKey`, `key`, `verb`. Those declared keys are therefore classified unsupported and the call returns `VALIDATION_ERROR` with `unsupportedArgs`. The committed alias test calls `tool.invoke` directly (`tests/consultation-alias.test.ts:22-34, 54-81`), bypassing the boundary, so it cannot catch this. Under `FARMBENCH_STRICT_SCHEMAS=1` even `action` falls outside the empty strict surface.
-
-**Impact.** A documented, provider-visible booking name cannot book through the real dispatcher. The canonical `manage_consultation` still works, so this is a broken advertised surface rather than a full loop blocker.
-
-**Fix.** In `src/farmbench/runner/tool-validation.ts#unsupportedToolArgs`, resolve the alias before computing the surface: `handlerArgSurfaceFor(resolveToolName(tool.name), { strict })` (import `resolveToolName` from `../tools/registry.ts`). Alternatively add an `AUDITED_TOOL_ARG_KEYS.request_consultation` entry classifying the request keys as honoured. Do not widen the canonical tool's surface.
-
-**Positive regression.** A dispatcher-level `request_consultation` call with `specialistId:'lawyer'`, `topic:'contract'` and a valid brief returns `OK` and creates exactly one consultation.
-
-**Negative regression.** `request_consultation` with an unknown argument still returns `VALIDATION_ERROR` / `unsupportedArgs`, and `consult_union_rep` behaviour is unchanged.
-
----
-
-## LAW-10
-
-**Second-opinion recovery cannot clear the contract gate.** Severity: **High**. Status: new.
-
-**Evidence (source-verified).** For a resolved reply with `seek_second_opinion`, `consultEnablingTool` returns `manage_consultation action=resolve_second_opinion` (`consultation.ts:1193-1196`), and the advice alert publishes that enabling tool (`:1487-1500`). `resolveSecondOpinion` writes only `secondOpinion` (`:1084-1177`). `contractReviewFor` reads `contractReview` (or confidence/suggestion), never `secondOpinion` (`:1320-1347`). So a cleared second opinion leaves a `blocked` contract verdict in force.
-
-**Impact.** The only recovery path the agent is told about is a dead end; gated sales stay closed and the agent can loop between the alert and the unchanged refusal. The block reason ("advises verification before settling") reinforces the wrong inference.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#resolveSecondOpinion`, when `cleared === true` for a contract-topic target, update the persisted `contractReview` (for example `clear` when reconciled confidence ≥ 0.75, else `downgraded`), or make `contractReviewFor` prefer a cleared reconciled second opinion over a `blocked` verdict. Alternatively, change `consultEnablingTool` for contract-topic `seek_second_opinion` to `manage_consultation action=request` so the advertised path is rebooking. Keep the gate fail-closed when not cleared.
-
-**Positive regression.** A blocked lawyer reply plus a cleared second opinion: `contractReviewBlock` no longer returns `CONTRACT_REVIEW_REQUIRED` (or the alert names rebooking), and a previously gated sale proceeds.
-
-**Negative regression.** An uncleared second opinion still blocks; a cleared second opinion on a stale record still returns `CONSULT_STALE`.
-
----
-
-## LAW-11
-
-**Legal advice can carry crop-action suggestions and crop enabling tools.** Severity: **Medium**. Status: new.
-
-**Evidence (source-verified).** `CONFIDENT_CONSULT_SUGGESTIONS` is shared by every specialist (`consultation.ts:187-192, 635-641`). `consultEnablingTool` maps `treat→spray_field`, `change_plan→record_crop_plan`, `investigate→scout_field` without looking at the topic (`:1186-1199`), and maps `no_action` to the literal `'none'`, which is not a registered tool. For a ≥80-char brief, 75% of lawyer replies (draw outside the top quartile) carry one of the three crop suggestions.
-
-**Impact.** A contract consult can tell the agent to spray a field. That is nonsensical at best and can trigger a costly, agronomically wrong action at worst; the advice text and enabling tool look authoritative. `enablingTool: 'none'` is a dead reference.
-
-**Fix.** In `src/farmbench/engine/consultation.ts`, add a topic-scoped suggestion table and make `consultEnablingTool` switch on `request.topic`: for `contract`, use legal verbs (`review`, `renegotiate`, `seek_second_opinion`, `no_action`) mapped to registered legal/market tools (`manage_consultation action=request`, the negotiation tool, `get_market_standing`) or to `manage_consultation action=status`; never return crop tools for a contract consult, and omit the enabling tool for `no_action` instead of emitting `'none'`. Keep the crop mapping for `crop`.
-
-**Positive regression.** Every resolved lawyer reply's `suggestion` is in the legal set and its enabling tool is a registered non-crop tool.
-
-**Negative regression.** Crop consults keep `treat→spray_field` etc.; an unknown topic/suggestion still falls back to `manage_consultation action=status`.
-
----
-
-## LAW-12
-
-**Stale lawyer advice has no alert; advice deadline is the arrival day, not expiry.** Severity: **Medium**. Status: new.
-
-**Evidence (source-verified).** Advice alerts include every fresh resolved request (`consultation.ts:1481-1500`), but the expired list filters `specialistId === 'union_rep'` only (`:1501-1519`). `shared()` always sets `deadlineDay = request.arrivalDay` (`:1446`) and publishes `expiresDay` without its year (`:1447-1449`); `ConsultationAlert` carries no `expiresYearIndex` (`:1379-1419`). A stale lawyer review silently disappears from alerts while `contractReviewBlock` still refuses gated sales with `CONSULT_STALE`.
-
-**Impact.** The agent is not warned that its legal cover is about to lapse; the advice card shows a deadline in the past for fresh advice, which can corrupt prompt deadline ranking.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#consultationAlerts`, for resolved advice set `deadlineDay`/`deadlineYearIndex` from `expiresYearIndex`/`expiresDay`; add `expiresYearIndex` to `ConsultationAlert`; and either generalize the expired filter to every resolved record whose gate-relevant advice is stale (at least lawyer and union rep) or add the lawyer explicitly with `enablingTool: manage_consultation action=request`.
-
-**Positive regression.** A lawyer review expiring tomorrow produces an expiry alert with the correct absolute deadline; an expired one produces `CONSULT_REPLY_EXPIRED` naming rebooking.
-
-**Negative regression.** A pending request's alert still uses its arrival day, and no expiry alert appears for unrelated specialists.
-
----
-
-## LAW-13
-
-**Retention pruning can retire live gate/document authority; idempotency is record-scoped.** Severity: **Medium**. Status: new.
-
-**Evidence (source-verified).** At the retention cap `pruneResolvedForRetention` retires resolved records by priority (`consultation.ts:327-364, 499-502`). There is no protection for the record `contractReviewFor` is currently reading (`:1320-1347`), for accountant deliverable keys referenced by `programsState.applications` (`:1690-1708`), or for second-opinion targets. A stale contract review has priority 0 and is the first kind retired; the gate then falls back to an older record or becomes neutral. The `requestKey` duplicate check scans retained records only (`:416-427`), and the fee posting has no `onceKey` (`:523-539`), so a pruned or cancelled request can be rebooked and recharged under the same key. The id suffix is derived from `retained.length` (`:503-506`), so a same-day id can be reused after a prune.
-
-**Impact.** A persisted authority can silently change (blocked → stale → unblocked, or clear → older blocked), a filed lender document key can lose its backing record, and the same logical request can be billed twice.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#pruneResolvedForRetention`, compute protected ids from `contractReviewFor(state)?.id`, `verifiedProjectionDocumentKeys(state)`, second-opinion targets and any `programsState.applications` document key, and never retire them; if nothing is prunable, refuse the new request. For idempotency, pass a ledger `onceKey` derived from `requestKey` to `postLedgerEntry` and keep a durable used-key record, or retain the request skeleton after cancel. Derive the id suffix from a persisted monotonic counter rather than `retained.length`.
-
-**Positive regression.** With 24 retained records including an active blocked review, a 25th request either refuses with `RECORD_CAP_EXCEEDED` or retires only unprotected records; the blocked review survives and still gates.
-
-**Negative regression.** A stale unreferenced record is still retired so the cap holds and `assertConsultationState` passes; cancel/refund behaviour is unchanged.
-
----
-
-## LAW-14
-
-**Cancel on the arrival day forfeits the fee and discards a pending reply.** Severity: **Medium**. Status: new.
-
-**Evidence (source-verified).** `refundable = !arrived`, where `arrived = now >= arrival` (`consultation.ts:1541-1543`). On the arrival day, before Night has resolved the reply, cancelling forfeits the fee and removes the record (`:1546-1604`). The tool returns only `refundCents` (`registry/consultation.ts:295-315`); the forfeited amount appears only in a notice. Refund is derived from `record.costCents` (`consultation.ts:1543-1544`), not from the ledger posting, so a record without its charge (legacy/corrupt snapshot) would mint cash on cancel.
-
-**Impact.** A plausible agent action on the due day (cancel a request it thinks failed) destroys 30,000¢ and the pending advice. The result hides the loss. The record-trust issue is a latent money-mint on non-canonical state.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#cancelConsultation`, distinguish `arrived && suggestion === undefined`: either refuse with `PRECONDITION_FAILED` (`data: { reason: 'REPLY_DUE', enablingTool: 'advance_one_day' }`) or resolve the pending reply first; return `forfeitedCents` and a reason in the tool data. Derive the refund from the ledger posting (or persist a `chargePostingId` on the record and verify it before refunding).
-
-**Positive regression.** Cancelling one day before arrival refunds 30,000¢ exactly once; cancelling on the arrival day is either refused or reports an explicit forfeiture.
-
-**Negative regression.** An unknown id is still `NOT_FOUND` with unchanged state; a resolved id is still `PRECONDITION_FAILED`; a second cancel cannot refund twice.
-
----
-
-## LAW-15
-
-**Horizon and rebooking traps.** Severity: **Medium**. Status: new.
-
-**Evidence (source-verified).** Day 359 is accepted (arrival 365) because the guard is only `arrival.yearIndex > clock.yearIndex` (`consultation.ts:478-494`); the reply resolves at Night 365 (`finance-system.ts:184`), after the final interactive evening (`scripted-day-loop.ts:696-701`; dispatcher night rule `:1242-1261`). Separately, the identical-brief duplicate check spans 90 days regardless of the prior verdict (`:428-448`), so the "rebook" recovery from a blocked review fails if the agent repeats the same brief.
-
-**Impact.** One accepted booking day buys advice that can never be used; the natural retry after a block is refused with `DUPLICATE_CONSULT`, pushing the agent toward the dead second-opinion path.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#requestConsultation`, reject an arrival at or beyond the final interactive day of the known horizon (thread the horizon or reject `arrival.day === 365` in a one-year run) with a specific code such as `REPLY_AFTER_HORIZON`; exempt resolved `blocked` records from the duplicate-brief check (or add a `retryOf` id) so a rebook can reuse the brief.
-
-**Positive regression.** A day-359 request is refused with no fee; a blocked review can be retried with the same brief.
-
-**Negative regression.** A day-358 request still books and resolves before the final evening; duplicate unresolved briefs are still rejected.
-
----
-
-## LAW-16
-
-**`request_consultation` schema admits non-request actions it overrides or ignores.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** The alias inherits the canonical schema (`registry/consultation.ts:427-444`), including `action`, `verb`, `id`, `secondId`, `consultationId`; its invoke spreads the args and forces `action: 'request'` (`:436-441`). A call `{action:'cancel', id}` passes schema validation (the request-only branch is skipped) and then books with an empty specialist (`UNKNOWN_SPECIALIST`) instead of cancelling.
-
-**Impact.** A model can be silently redirected from a status/cancel intent to a booking attempt. Recoverable, but confusing and round-expensive.
-
-**Fix.** In `src/farmbench/tools/registry/consultation.ts#consultationAliasToolEntries`, narrow the alias `inputSchema` to request keys only (`specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`, `requestKey`/`key`), or reject a supplied `action`/`verb` other than `request` with `VALIDATION_ERROR` before delegating.
-
-**Positive regression.** `request_consultation` with lawyer/contract/brief books one record.
-
-**Negative regression.** `request_consultation` with `action:'cancel'` is rejected and books nothing.
-
----
-
-## LAW-17
-
-**`CONTRACT_REVIEW_REQUIRED` is shared with the apiary reservation path.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `bees.ts:2088, 2152` return `CONTRACT_REVIEW_REQUIRED` with `enablingTool: manage_bees action=cancel_contract` when a colony is reserved by a pollination contract; the lawyer gate returns the same code with `enablingTool: manage_consultation` (`consultation.ts:1369-1375`). The code is registered once (`tool-codes.ts:188`).
-
-**Impact.** The same code means two unrelated things and points at two different tools. An agent that has seen one will mis-apply it to the other.
-
-**Fix.** In `src/farmbench/engine/bees.ts`, rename the apiary refusal to a specific code such as `APIARY_CONTRACT_ACTIVE` (register it in `tool-codes.ts`), or add a `domain`/`reason` discriminator to the data. Keep `CONTRACT_REVIEW_REQUIRED` for the lawyer gate.
-
-**Positive regression.** Selling a reserved hive returns `APIARY_CONTRACT_ACTIVE` with `manage_bees action=cancel_contract`.
-
-**Negative regression.** A blocked lawyer review still returns `CONTRACT_REVIEW_REQUIRED` with `manage_consultation`.
-
----
-
-## LAW-18
-
-**`sell_product` finished-good path drops the enabling tool and reason.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `sellFinishedGoodLot` returns only `{ok:false, code}` for the review block (`markets.ts:178-179`); `sell_product` forwards `{state, code, data:{product, quantity}}` (`:939-940`), unlike the other gated paths that include `enablingTool` and `reason` (`:775-786, 1034-1045`; `market-channels.ts:502-514`).
-
-**Impact.** The agent gets a bare refusal with no next step on that outlet.
-
-**Fix.** In `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot`, return the full `reviewBlock` (code, enablingTool, reason) and propagate it in `sell_product` at `:939-940`.
-
-**Positive regression.** A finished-good sale under a blocked review returns `enablingTool: manage_consultation` and a reason.
-
-**Negative regression.** A successful finished-good sale is byte-identical.
-
----
-
-## LAW-19
-
-**Lawyer has no counterparty identity; standing neutrality is structural and not surfaced.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `COUNTERPARTY` has no lawyer key (`reputation.ts:16-40`), the starting graph seeds none (`scenario.ts:811-815`), no lawyer path calls `adjustReputation` (`consultation.ts:548-580, 761-786, 1605-1639`), `counterpartyKind('lawyer')` is `unknown` (`negotiation.ts:32-67`), and `status` reports only vet/crop/nutritionist standings (`registry/consultation.ts:250-252`). The description claims standing-neutrality (`:164-165`).
-
-**Impact.** The neutrality is honest but invisible: an agent cannot tell from `status` whether the lawyer has standing that matters. There is no way to represent lawyer trust, discounts or terms even if desired.
-
-**Fix.** Prefer an explicit disclosure: add `standingNeutral: true` (and `counterpartyKind: 'none'`) to the lawyer's `status` summary and to `SPECIALISTS` metadata, documenting the structural absence. If standing is desired instead, add `lawyer` to `COUNTERPARTY`, seed it, and apply symmetric booking/reply/cancel adjustments like the other specialists.
-
-**Positive regression.** `status` explicitly reports the lawyer's standing-neutral posture and no band moves across book/reply/cancel.
-
-**Negative regression.** Vet standing still moves on booking and reverses on cancel.
-
----
-
-## LAW-20
-
-**`contractReviewVerdict` defaults a missing confidence to `clear`.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `contractReviewVerdict` uses `(confidence ?? 1) < 0.6` and `< 0.75` (`consultation.ts:126-135`). A legacy record with a `suggestion` but no `confidence` is therefore treated as fully confident.
-
-**Impact.** A legacy/corrupt snapshot could present a blocked-worthy reply as clear and open the sale gate.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#contractReviewVerdict`, default missing confidence to `0` (fail closed: `blocked`) or require the persisted `contractReview` for legacy records. Keep `consultationIsFresh`'s separate legacy policy unchanged.
-
-**Positive regression.** A legacy record with `suggestion:'treat'` and no confidence yields `blocked`.
-
-**Negative regression.** A legacy record with a persisted `clear` verdict stays clear; fresh records are unchanged.
-
----
-
-## LAW-21
-
-**Reply RNG is keyed on the resolution day, not the request/arrival identity.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `advanceConsultationNight` draws `uniform(seed, 'consult.reliability', clock.day, 'reply:' + request.id, 0)` (`consultation.ts:614-620`), where `clock.day` is the day Night happens to run. A snapshot resolved later draws a different value.
-
-**Impact.** Replay from a snapshot taken after the arrival day can produce a different verdict for the same request, weakening persistence/replay guarantees.
-
-**Fix.** In `src/farmbench/engine/consultation.ts#advanceConsultationNight`, key the draw on the request's arrival absolute day (or on `requestedYearIndex`/`requestedDay` plus id): `uniform(seed, 'consult.reliability', request.arrivalYearIndex * 365 + request.arrivalDay, \`reply:${request.id}\`, 0)`.
-
-**Positive regression.** Resolving the same request from day N or day N+3 produces the same confidence and suggestion.
-
-**Negative regression.** Two requests on the same day still draw independently because the phase string contains the id.
-
----
-
-## LAW-22
-
-**`assertConsultationState` misses specialist/topic pairing, absolute expiry order and fee backing.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** The invariant checks valid specialist and valid topic separately, not that the topic belongs to the specialist; it checks `expiresYearIndex >= arrivalYearIndex` but not absolute expiry ≥ arrival; it checks day ranges but not integer-ness; and it never checks that `costCents` is backed by a ledger posting (`invariants-extra.ts:1565-1648`).
-
-**Impact.** A corrupt or hand-edited snapshot can pass with a vet-labelled contract review, an expiry before arrival in the same year, fractional days, or an unbacked refundable fee.
-
-**Fix.** In `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState`, assert `SPECIALIST_TOPICS[request.specialistId].includes(request.topic)`, `expiresYearIndex * 365 + expiresDay >= arrivalYearIndex * 365 + arrivalDay`, `Number.isSafeInteger` for year/day fields, and (if a `chargePostingId` is added) that the ledger posting exists with the same amount.
-
-**Positive regression.** A snapshot with `vet` + `contract` is rejected.
-
-**Negative regression.** A valid lawyer record passes, and an untouched default state still passes.
-
----
-
-## LAW-23
-
-**`consultationsForYear` has no caller; annual-budget filtering is duplicated inline.** Severity: **Low**. Status: new.
-
-**Evidence (source-verified).** `consultationsForYear` is defined (`consultation.ts:302-309`) and has no caller anywhere in `src/farmbench`; `requestConsultation` filters inline (`:451-453`), `consultationAlerts` filters inline (`:1427-1429`), and `status` filters inline (`registry/consultation.ts:213-215`).
-
-**Impact.** Four copies of the annual-budget rule can drift; a helper without a live caller is not an implemented contract.
-
-**Fix.** In `src/farmbench/engine/consultation.ts`, either use `consultationsForYear` in the three readers (`requestConsultation`, `consultationAlerts`, `registry/consultation.ts` status) or delete the export.
-
-**Positive regression.** `status.requestsUsed` equals `consultationsForYear(state, clock.yearIndex).length`.
-
-**Negative regression.** All existing paths keep their current counts and behavior.
+# Findings and fixes
+
+Re-derived on 2026-12-28 from the current tree for `prompts/plan-prompt/contractors-14-lawyer.md`.
+
+Method: static source verification. Evidence class: **source-verified** for every finding. No runtime probe, `bun test`, full check chain, live model provider or catalog/config/lat.md modification was performed. Resolved items listed in the prompt brief were confirmed in source and are not re-reported as open.
+
+## Previously resolved (verified present; not re-reported)
+
+- **LAW-05 resolved.** `contractReviewVerdict` is derived at reply time and persisted (`src/farmbench/engine/consultation.ts#contractReviewVerdict`, `#advanceConsultationNight`), and `contractReviewBlock` is consumed at `src/farmbench/tools/registry/markets.ts:194`, `:1219`, `:1494` and `src/farmbench/tools/registry/market-channels.ts:535`. No caller-supplied verdict is read.
+- **S-02 resolved.** `cancelConsultation` reverses the booking standing adjustment for vet, agronomist and nutritionist; the lawyer is standing-neutral so there is nothing to reverse (`src/farmbench/engine/consultation.ts#cancelConsultation`).
+
+## Open findings
+
+### LAW-06 (residual) — Contract-review gate is bypassed by the primary sale path; post-arrival forfeiture is opaque
+
+- **Severity:** High
+- **Evidence class:** source-verified
+- **Evidence:** `contractReviewBlock` is called only at `src/farmbench/tools/registry/markets.ts:194`, `:1219`, `:1494`, `src/farmbench/tools/registry/market-channels.ts:535`, and `src/farmbench/tools/settlement-guard.ts:114` (the `consent` branch, which has no caller passing `consent: true`). It is **not** called by `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:123`), `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:1486`), `donate` (`src/farmbench/tools/registry/community.ts:1415`), `deliver_to_coop` (`src/farmbench/tools/registry/community.ts:516`), `send_to_processing` (`src/farmbench/tools/registry/markets.ts:1880`), `settle_specialty_contract` (`src/farmbench/tools/registry/markets-specialty.ts:828`), `settle_negotiated_sale` (`src/farmbench/tools/registry/advanced-systems.ts:622`) or `sign_marketing_contract` (`src/farmbench/tools/registry/markets.ts:862`). Separately, `cancelConsultation`'s tool result only publishes `refundCents` (0 on forfeiture) with no `forfeitedCents` or `forfeiture: true` field; the notice text is the only disclosure (`src/farmbench/tools/registry/consultation.ts:309`).
+- **Impact:** An agent with a `blocked` or stale lawyer review is refused on `sell_product`/`sell_forage`/`sell_direct` but can sell the same lot through `sell_spot` or `settle_elevator`. The advertised "adverse contract review can hold a sale" is therefore bypassable, and the refusal is not scoped to the reviewed contract. A cancelled-after-arrival booking looks like an ordinary success to a caller that reads only `refundCents`.
+- **Proposed fix:**
+  - `src/farmbench/tools/settlement-guard.ts#lotSettlementGuard` — default `consent` to `true` (or an explicit caller-passed flag at every call site) and pass `consent: true` from `sell_spot`, `settle_elevator`, `donate`, `deliver_to_coop`, `send_to_processing`, `settle_specialty_contract`, `settle_negotiated_sale` and `sign_marketing_contract`; alternatively call `contractReviewBlock` directly in those handlers.
+  - `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` cancel branch — add `forfeitedCents` (and `refunded: boolean`) to the returned data.
+  - `src/farmbench/engine/consultation.ts#contractReviewBlock` — record the review id (already in `reason`) and, ideally, scope the verdict to a passed contract/deal id so unrelated sales are not blocked.
+- **Positive regression scenario:** book a short-brief lawyer review, advance to a `blocked` verdict, then attempt `sell_spot` on a harvested lot → expect `CONTRACT_REVIEW_REQUIRED` (same as `sell_direct`); with a `clear` verdict → expect `sell_spot` to succeed.
+- **Negative regression scenario:** no lawyer consult at all → `sell_spot`, `sell_direct` and `donate` all succeed; cancellation of a pending booking returns `refunded: true`, `forfeitedCents: 0`; cancellation after arrival returns `refunded: false`, `forfeitedCents: 30000`.
+
+### LAW-08 — Hiring the lawyer is strictly value-negative; a stale review creates a self-inflicted sale block
+
+- **Severity:** High
+- **Evidence class:** source-verified
+- **Evidence:** `contractReviewFor` returns `undefined` when no resolved contract consult exists (`src/farmbench/engine/consultation.ts:1504`), so `contractReviewBlock` is `null` before hiring. A `clear` verdict also returns `null` (no reward). After `STALE_ADVICE_DAYS` (90) days from arrival (`src/farmbench/engine/consultation.ts:534`, `:1545`) the same review becomes `CONSULT_STALE` and blocks the gated sale tools until a new contract review resolves. No seed, contract or path yields a positive benefit from the 30,000¢ fee.
+- **Impact:** The economically rational policy is never to buy the lawyer. An agent that follows the prompt's "hire the lawyer for contract review" can only pay 30,000¢ and later be blocked on the gated sale channels (or pay again). This makes the provider impossible to justify on economic grounds.
+- **Proposed fix:**
+  - Add a positive consumer in `src/farmbench/engine/consultation.ts#contractReviewBlock` / a new `contractReviewTerms` that a contract or buyer gate consumes — e.g. a bounded buyer-term or penalty waiver on marketing/specialty contracts or a lien-release acceleration — so a `clear` verdict has measurable value.
+  - Do not let a stale review *block* indefinitely: in `contractReviewBlock`, after expiry return a warning/readout only, or require an explicit "rely on stale" acknowledgement, so a one-time purchase is not a perpetual liability. Alternatively expose an automatic `CONSULT_STALE` observation alert with a rebooking deadline.
+  - Document the expected value of a clear review to the agent in the tool description.
+- **Positive regression scenario:** a fixed-seed run in which a `clear` contract review lowers a buyer/settlement term (e.g. better direct-channel price or waived penalty) by more than 30,000¢ over the remaining season → `scoreFarmRun` is higher than the no-consult control.
+- **Negative regression scenario:** with the fix, a stale review does not hard-block a sale (only warns); booking then never causes a sale refusal that did not exist before the booking.
+
+### LAW-09 — `downgraded` is a persisted verdict with no consumer
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Evidence:** `contractReviewVerdict` can return `'downgraded'` (confidence 0.60–0.75) at `src/farmbench/engine/consultation.ts:134`; `contractReviewBlock` checks only `review.stale` and `review.verdict === 'blocked'` (`:1545`, `:1552`). No other symbol reads `'downgraded'` (grep for it in `src/` finds only the verdict definition and the invariant vocabulary).
+- **Impact:** An agent that receives `downgraded` cannot tell what, if anything, it should change; the decision is inert.
+- **Proposed fix:**
+  - `src/farmbench/engine/consultation.ts#contractReviewBlock` — either treat `downgraded` as a reduced-severity gate (e.g. block only `sell_direct`, allow `sell_spot`, and return a distinct `CONTRACT_REVIEW_DOWNGRADED` code) or add the code/consumer in `src/farmbench/engine/markets.ts` settlement.
+  - If inert by design, remove `'downgraded'` from `CONTRACT_REVIEW_VERDICTS` and `src/farmbench/engine/state/invariants-extra.ts:1147` to keep state vocabulary honest.
+- **Positive regression scenario:** a `downgraded` review changes a sale outcome or a published code that the sale tools return and the status readout explains.
+- **Negative regression scenario:** a `clear` review still returns no block; a `blocked` review still returns the hard code.
+
+### LAW-10 — `resolve_second_opinion` cannot clear a blocked contract review
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Evidence:** A short-brief lawyer reply with confidence < 0.60 sets `suggestion: 'seek_second_opinion'` and `contractReview: 'blocked'` (`src/farmbench/engine/consultation.ts:676`, `:749`). `consultEnablingTool` names `manage_consultation action=resolve_second_opinion` (`:1377`). `resolveSecondOpinion` records `secondOpinion.cleared` (`:1243`), but `contractReviewFor` still returns the persisted `contractReview: 'blocked'` (`:1504`) and `contractReviewBlock` ignores `secondOpinion` (`:1538`).
+- **Impact:** The advertised recovery path does not recover. The agent is told to resolve a second opinion, pays no fee, receives `cleared: true`, and still cannot sell through the gated channels.
+- **Proposed fix:**
+  - `src/farmbench/engine/consultation.ts#contractReviewFor` — if `latest.secondOpinion?.cleared === true`, treat the effective verdict as `clear` (or return a `cleared` boolean that `contractReviewBlock` honours).
+  - `src/farmbench/engine/consultation.ts#contractReviewBlock` — check `latest.secondOpinion?.cleared` before returning `CONTRACT_REVIEW_REQUIRED`.
+- **Positive regression scenario:** blocked short-brief lawyer review → `resolve_second_opinion` → cleared → `contractReviewBlock` returns `null` → `sell_direct` succeeds.
+- **Negative regression scenario:** an uncleared second opinion keeps `blocked`; a `clear` review is unaffected; a resolved record cannot be re-cleared after `cleared: true`.
+
+### LAW-11 — Contract-topic advice maps to crop enabling tools
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Evidence:** `consultEnablingTool` (`src/farmbench/engine/consultation.ts:1353`) special-cases only `health` and `nutrition`; every other topic falls into a generic match where `treat → 'spray_field'`, `change_plan → 'record_crop_plan'`, `investigate → 'scout_field'`. The lawyer's `suggestion` is one of `treat`/`change_plan`/`investigate`/`no_action`/`seek_second_opinion`.
+- **Impact:** `manage_consultation status`, the observation alert and the ready card tell an agent that its legal advice is resolved by spraying a field or recording a crop plan.
+- **Proposed fix:**
+  - `src/farmbench/engine/consultation.ts#consultEnablingTool` — add a `request.topic === 'contract'` branch returning contract-appropriate tools, e.g. `'manage_consultation action=status'` for `treat`/`change_plan`, `'manage_consultation action=resolve_second_opinion'` for `seek_second_opinion`, and `'none'` for `no_action`/`investigate`.
+- **Positive regression scenario:** a settled contract consult reports `enablingTool` that is one of the contract-relevant registered tools and never `spray_field`/`scout_field`/`record_crop_plan`.
+- **Negative regression scenario:** health and nutrition enabling tools remain unchanged (`manage_livestock action=call_vet`, `manage_consultation action=apply_advice`).
+
+### LAW-12 — No dispute, negotiation or lien-release integration
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Evidence:** No dispute symbol exists in `src/` (search for "dispute" returns nothing). `counterpartyKind` and the negotiation tools (`src/farmbench/engine/negotiation.ts:33`; `src/farmbench/tools/registry/advanced-systems.ts:394`, `:536`, `:622`) have no consultation import and never read `contractReviewFor`. `lienSaleGuard` (`src/farmbench/engine/lender.ts:912`) reads only `programsState.applications`. The only legal consumer is `contractReviewBlock` on three sale tools.
+- **Impact:** The audit prompt's "dispute and negotiation support" are not implemented; a lawyer engagement cannot influence a negotiation, a lien release or any contract term. What is documented is only the contract-review sale gate.
+- **Proposed fix:**
+  - Add a `contractReviewFor` read to `src/farmbench/engine/negotiation.ts#negotiationRound` (or the offer handler `src/farmbench/tools/registry/advanced-systems.ts`) to adjust concession/acceptance logic, and to `src/farmbench/engine/lender.ts#lienSaleGuard` (or a legal-release path) so a clear review can speed release; or explicitly document in `lat.md/information-programs.md` and the tool description that dispute/negotiation support is advisory-only and unwired.
+- **Positive regression scenario:** with a clear, fresh contract review, a negotiation round gets a bounded concession or a lien release is allowed; with a blocked/stale review, the same path reverts or refuses with a helpful code.
+- **Negative regression scenario:** no consultation leaves negotiation and lien mechanics byte-identical to current behaviour.
+
+### LAW-13 — `CONTRACT_REVIEW_REQUIRED` collides with the apiary contract hold and maps to `manage_bees`
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Evidence:** `CONTRACT_REVIEW_REQUIRED` is emitted by the lawyer gate (`src/farmbench/engine/consultation.ts:1554`) and by the apiary colony-reservation gate (`src/farmbench/engine/bees.ts:2243`, `:2307`). `src/farmbench/engine/observe-alerts.ts:5737` maps `CONTRACT_REVIEW_REQUIRED` to `manage_bees`.
+- **Impact:** Any notice using the code points at the wrong enabling tool, and an agent cannot tell from the code whether it needs the lawyer or to cancel a pollination contract.
+- **Proposed fix:**
+  - Add a new code (e.g. `LEGAL_CONTRACT_REVIEW_BLOCKED`) to `src/farmbench/tools/tool-codes.ts` for the lawyer gate and keep `CONTRACT_REVIEW_REQUIRED` for the apiary hold, or update `NOTICE_TOOL_BY_CODE` to map by context/message.
+- **Positive regression scenario:** a lawyer-blocked sale returns the legal-specific code and its `enablingTool` is `manage_consultation`; an apiary hold returns `CONTRACT_REVIEW_REQUIRED` with `manage_bees`.
+- **Negative regression scenario:** no other code loses its mapping; the existing `CONTRACT_REVIEW_REQUIRED` cases still validate.
+
+### LAW-14 — No observation warning for a blocked review or impending expiry
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Evidence:** `consultationAlerts` (`src/farmbench/engine/consultation.ts:1605`) publishes pending, ready and already-expired alerts only. It ignores `contractReview` and the expiry horizon; `buildObservationTail` merely merges those alerts (`src/farmbench/engine/observe-views.ts:7624`).
+- **Impact:** An agent learns of `CONTRACT_REVIEW_REQUIRED` or `CONSULT_STALE` only when a sale is refused, and has no chance to rebook before the 90-day cliff.
+- **Proposed fix:**
+  - `src/farmbench/engine/consultation.ts#consultationAlerts` — when `contractReviewFor(state)` returns a non-stale `blocked` verdict, emit a `contract-review-blocked` alert; when expiry is within, say, 7 days, emit a `low` rebooking alert naming `manage_consultation`.
+- **Positive regression scenario:** three days before a review's `expiresDay`, the observation contains a rebooking alert; a blocked review appears in the observation before any sale attempt.
+- **Negative regression scenario:** no review → no alert; a `clear`, fresh review emits no blocking alert.
+
+### LAW-15 — `bias` is subtracted from confidence for no-conflict specialists
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Evidence:** `confidence = (accuracy * briefQuality − specialist.bias + (draw − 0.5) * 0.2)` for every specialist (`src/farmbench/engine/consultation.ts:659`). The lawyer's published `accuracy` is 0.84 and `bias` 0.03, so a full brief's mean confidence is 0.81, not 0.84.
+- **Impact:** The documented accuracy does not equal the realised mean confidence; a fairness-aware reader would find the published band slightly overstated.
+- **Proposed fix:** in `src/farmbench/engine/consultation.ts#advanceConsultationNight`, subtract `bias` only when `specialist.conflict` is true (matching the documented "bias tilts the draw for conflicted specialists"), or document that bias is a confidence penalty for all specialists.
+- **Positive regression scenario:** a no-conflict lawyer's mean confidence for a full brief equals 0.84 within the noise window; a conflicted consultant's suggestion distribution still tilts.
+- **Negative regression scenario:** vet/accountant/union_rep confidence draws are unchanged when no fix is applied to them; invariant thresholds remain valid.
+
+### LAW-16 — Brief quality is length-only
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Evidence:** `briefQuality = clamp(0.5, 1, 0.6 + storedBrief.length / 200)` (`src/farmbench/engine/consultation.ts:530`).
+- **Impact:** A long, irrelevant or contradictory brief scores 1.0, so "grades the brief" is really "counts the characters". This is the difference between a blocked and a clear review for a borderline short brief.
+- **Proposed fix:** extend the grading in `src/farmbench/engine/consultation.ts#requestConsultation` to reward the presence of contract-relevant signals (e.g. payment terms, delivery, lien, dates) instead of raw length; keep the length floor as a minimum only.
+- **Positive regression scenario:** an 80-character brief containing only `a` scores below a specific, structured contract brief of the same length.
+- **Negative regression scenario:** a long generic brief cannot exceed the published accuracy ceiling; a brief below `MIN_BRIEF_CHARS` is still rejected.

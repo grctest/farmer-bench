@@ -1,78 +1,32 @@
 # Stage 3 — Registration and chores
 
-## Scope
+Tools in scope: `register_species_detail`, `perform_species_chore` (`hoof_check`, `parasite_check`, `walk_guardian_dogs`), `manage_livestock` `feed`/`water`/`minerals`, `husbandry_task`.
 
-`register_species_detail`, `perform_species_chore` for small-ruminant and guardian-dog
-chores, `manage_livestock feed/water/minerals`, and `husbandry_task`. Checks species
-gates, paid intervals, care stamps, egg/litter irrelevance for sheep, dog-walk
-attribution, and copper-safe mineral behaviour.
+## Evidence class
+
+`source-verified` only. No runtime probe was executed.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler → engine mutation | Persisted state / read | Evidence |
-| --- | --- | --- | --- | --- |
-| `register_species_detail` (`herdId`) | `speciesHusbandryToolEntries` order 94.6, phase `M/A/E` | `species-husbandry.ts#registerSpeciesDetail` | Sets `speciesDetail = { kind }`; rejects unknown herd, wrong species, second registration | source-verified: `src/farmbench/tools/registry/species-husbandry.ts:22-39`; `src/farmbench/engine/species-husbandry.ts:804-823` |
-| `perform_species_chore` (`choreId|chore`, `herdId`, `operatorId`, `skill` echoed only on rejection) | same group order 94.7, phase `M/A/E`; required alternative `choreId|chore` | `species-husbandry.ts#performSpeciesChore`; operator gate `routine-husbandry.ts#stockOperatorQualified` | `speciesDetail` stamps, `healthPct`, `care.recentTasks`, `predation.guardianWalk*`, `yardSiting`, `waterReserveL`, egg lot; labour/cash ledger | source-verified: `registry/species-husbandry.ts:40-77`; `engine/species-husbandry.ts:275-595` |
-| Published chores | `SPECIES_CHORES` | hoof check 1,600c/60d/+2; parasite check 1,800c/45d/+3; guardian walk 800c/7d/+1; repair yard 12,000c/30d; water yard 400c/1d; mortality pickup 1,200c/7d; poultry chores | intervals are read by alerts and Night, **not** by the action | source-verified: `engine/species-husbandry.ts:176-240` |
-| Species gate | `detailKindFor` | layer/broiler→poultry, sheep/doe/goat→small_ruminant, guardian_dog/dog→working_dog; `mortality_pickup` allowed for any detail kind | `WRONG_SPECIES` otherwise | source-verified: `engine/species-husbandry.ts:264-292` |
-| Claim guard | one chore per phase | Second call in same `year/day/phase` → `PRECONDITION_FAILED` | `lastChoreId/year/day/phase` | source-verified: `engine/species-husbandry.ts:296-311` |
-| `manage_livestock action=feed` | `LIVESTOCK_ACTION_HANDLERS.feed` | `feedLivestock`: ration completeness (`SPECIES_RATIONS.sheep` requires `hay`+`sheep-mineral`, forbids `mineral-mix`), copper assessment, care task | reserves, mineral, material-vector stamps, ledger | source-verified: `registry-livestock.ts:513-1139`; `engine/livestock-ration.ts:73-78` |
-| `manage_livestock action=water` | handler | `waterLivestock` → `creditCareReserves` (capped at one day of need) | `waterReserveL` | source-verified: `registry-livestock.ts:2083+`; `engine/care.ts:615-651` |
-| `manage_livestock action=minerals` | `mineralsFollowup` | Consumes `mineral-mix`/`sheep-mineral` kg; sheep on cattle mineral → `assessCopperPoisoning` → `applyCopperPoisoning` (deaths, withdrawal, vet cost), code `COPPER_TOXICITY` | minerals, treatments, head, ledger | source-verified: `registry-livestock-followups.ts:688-891`; `engine/livestock-nutrition.ts:558-635` |
-| `husbandry_task` (`task`, `herdId`, `operatorId`, `instructionText`, ...) | `animalCareToolEntries` order 90, phase `M/A/E`, available when livestock exist | `registry/animal-care.ts` large handler; care specs `care.ts#CARE_TASK_SPECS` | care ledger, reserves, health, wool lot on shear, disposal, ledger | source-verified: `registry/animal-care.ts:360-872`; `engine/care.ts:40-162` |
+| Tool / action | Schema | Registration & availability | Handler → engine mutation | Night caller | Persisted state / invariants | Observation / alerts | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| `register_species_detail` | generated closed schema (`herdId`/`herd_id` via common keys) | `speciesHusbandryToolEntries` order 94.6, domain `livestock`, phase `M/A/E` | `registerSpeciesDetail(state, herdId)`; `detailKindFor` maps `sheep`/`doe`/`goat` → `small_ruminant`, `guardian_dog`/`dog` → `working_dog`, `layer`/`broiler` → `poultry`; unknown species → `WRONG_SPECIES`; repeat → `PRECONDITION_FAILED` | none (registration is sync); `advanceSpeciesChoresNight` runs in `labor-system.ts:580` | writes `HerdState.speciesDetail = { kind }`; `assertLivestock` permits (no cap on speciesDetail) | `get_species_status` lists the herd after registration; `speciesChoreAlerts` swaps `register_species_detail` for `perform_species_chore` enabling tool | none (free) | `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail`; `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` | source-verified |
+| `perform_species_chore` | generated closed schema (`herdId`, `choreId`/`chore`, `operatorId`, `skill` echoed) | same group, order 94.7, phase `M/A/E` | `stockOperatorQualified` gate; `isSpeciesChoreId`; `performSpeciesChore` | `advanceSpeciesChoresNight` (litter/brooder/floor-egg/missed-chore notices) | writes `speciesDetail.lastChore*`, `healthPct` (+delta capped 100), and care stamps (`foot_trim`/`deworm`/`bedding`/`water`) plus optional `predation.guardianWalk*`; one claim per chore per phase tick, `mortality_pickup` once per day; `WRONG_SPECIES` when `kind !== profile.species` (except `mortality_pickup`) | `get_species_status` due count; `speciesChoreAlerts` per chore with `dueDay` (60d hoof, 45d parasite, 7d guardian walk) and enabling tool; `speciesChoreProjection` in observation capped at 8 rows | posts `labor` debit / `cash` credit (`SPECIES_CHORES` price: hoof_check 1600, parasite_check 1800, walk_guardian_dogs 800); `finance.cashCents` re-derived from ledger | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`; `#performSpeciesChore`; `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` | source-verified |
+| Sheep `hoof_check` | chore id exact | only for `small_ruminant` | stamps `lastHoofCheckYearIndex/Day`; `recordCareTask(state, herdId, 'foot_trim', clock)`; health +2 | missed-chore notice when `daysSince % 60 === 0` | care `recentTasks` bounded 20; health clamped 0..100 | due after 60d; missed alert after 120d | 1600c labor/cash | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` | source-verified |
+| Sheep `parasite_check` | chore id exact | only for `small_ruminant` | stamps `lastParasiteCheckYearIndex/Day`; `recordCareTask(..., 'deworm', ...)`; health +3 | missed-chore notice when `daysSince % 45 === 0` | care ledger; health | due after 45d | 1800c | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` | source-verified |
+| Guardian-dog `walk_guardian_dogs` | chore id exact | only for `working_dog` | refuses empty herd (`PRECONDITION_FAILED`, no live guard); stamps both `speciesDetail.lastGuardianWalk*` and `predation.guardianWalk*` | `advanceSpeciesChoresNight`; guardian-walk freshness decays in `guardianWalkReduction` (30-day window) | `HerdPredationState.guardianWalkYearIndex/Day` read by `assignedGuardianReduction`/`predationRisk`; `assertPredationState` validates bounds | `speciesChoreAlerts` due 7d; working-dog `yard_siting` alert; observation `guardianWalk` daysSince | 800c | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `#guardianWalkReduction` | source-verified |
+| `repair_yard` / `water_yard` | chore ids | only for `working_dog` | `repair_yard` sets `yardSiting.secured/sheltered` (needs confined housing or structure), `water_yard` tops `waterReserveL` +40 and sets `yardSiting.water` + care `water` stamp | siting flags read by `guardianWalkReduction` | `HerdState.yardSiting`, `waterReserveL` | `yard_siting` alert lists missing requirements | 12000c / 400c | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` | source-verified |
+| `manage_livestock` `feed`/`water`/`minerals` | generated closed schema + common keys | `livestockToolEntries` order 81, phase `M/A/E`, `available: livestock.length>0`, prerequisite `livestock` | `feed` draws a kg ration lot and credits reserve; `water` requires working water source (`stockWaterOutage`/`waterSystemStatus`) and cannot exceed current-day need; `minerals` accepts `mineral-mix` or `sheep-mineral`; sheep dosed from `mineral-mix` triggers `assessCopperPoisoning` and posts `COPPER_TOXICITY` outcome (deaths, vet bill, withdrawal) | `advanceHerdForTick` consumes reserves; `livestock-husbandry` discipline reads care/reserve | writes `feedReserveKg/ValueCents`, `waterReserveL`, `minerals`, care ledger; `assertLivestock` bounds reserves | `get_herd_status` cover days; `reserveQualityReport` alerts | feed/water/mineral ledger postings; `finance.cashCents` re-derived | `src/farmbench/tools/livestock/registry-livestock.ts`; `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` | source-verified |
+| `husbandry_task` (care duties) | generated closed schema | `animalCareToolEntries` order 90, phase `M/A/E`, `available: livestock.length>0` | validates task (`isCareTask`), operator qualification, phase crew-hours cap, one claim per task per phase tick, cash, then `recordCareTask` + reserve credit | Night discipline (`livestock-husbandry`) reads care ages | `HerdState.care` (`lastFed*`, `lastWater*`, `lastBedding*`, `lastVet*`, `lastShear*`, `recentTasks` capped 20) | `careStatus` reasons in `get_herd_status`; neglect alert | pays `CARE_TASK_SPECS[task].costCents` (sheep `shear` 2000, `foot_trim` 3000, `deworm` 1500) + optional wage | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`; `src/farmbench/engine/care.ts#recordCareTask` | source-verified |
 
-## Trace
+## Notes
 
-1. **Exposed.** `register_species_detail`, `perform_species_chore` and
-   `get_species_status` are each registered once. `perform_species_chore` is not in
-   `LIVESTOCK_ONLY_TOOLS`, so it stays visible even without livestock (it then answers
-   `UNKNOWN_HERD`).
-2. **Reachable.** Registration is free and immediate. Chores are cash-gated
-   (`INSUFFICIENT_FUNDS`). A herd may perform a chore without registering first: the
-   handler creates `speciesDetail` on the fly (`detail = herd.speciesDetail ?? { kind }`
-   and the final patch writes it), matching the tool description "Performing a chore also
-   enables the seam."
-3. **Executed.** Cash is posted to `labor`/`cash` through `postLedgerEntry`; the chore
-   stamp and health delta are written to the herd.
-4. **Effective.** Health deltas land; hoof/parasite checks stamp the shared care ledger
-   (`foot_trim` / `deworm`), which feeds care status and welfare. Guardian walk writes
-   both `speciesDetail.lastGuardianWalk*` and (when the dog herd has a predation seam)
-   `predation.guardianWalk*`, which `guardianWalkReduction` reads for deterrence.
-5. **Observable.** Alerts name the enabling tool; `get_species_status` counts due rows.
-   Night emits `SPECIES_CHORE_MISSED` notices.
-6. **Settled.** Balanced labour/cash posting; `finance.cashCents` from the ledger.
-7. **Repeatable.** One claim per chore per phase; nothing stops a second phase.
-
-## Gaps recorded at this stage
-
-- **Published intervals are not enforced.** `performSpeciesChore` checks only the
-  per-phase stamp; `intervalDays` is consulted only by `speciesChoreAlerts` and the Night
-  expiry loop. `hoof_check` can therefore be repeated in every phase for +2 health each
-  (1,600c) and `parasite_check` for +3 (1,800c), bypassing the 60/45-day cadence.
-  `source-verified`: `engine/species-husbandry.ts:296-311, 742-771, 988-1012`.
-- **No herd-chore phase cap or crew-hour binding.** Unlike `husbandry_task` and
-  `manage_herd_work`, `perform_species_chore` neither reserves crew hours nor counts
-  toward `HERD_CHORE_PHASE_CAP`; its only bound is the per-chore phase stamp.
-  `source-verified`: `registry/species-husbandry.ts:40-77` vs
-  `engine/herd-work.ts:127-200`.
-- **`mortality_pickup` changes nothing.** The chore charges 1,200c and stamps a date; it
-  removes no carcass, records no `dispose` care task and clears no deadstock gate.
-  `source-verified`: `engine/species-husbandry.ts:233-239, 531`.
-- **Caller `skill` is not echoed on success.** `ignoredArgs` is built but only returned in
-  the `OPERATOR_NOT_QUALIFIED` branch. `source-verified`:
-  `registry/species-husbandry.ts:54, 55-67, 71-74`.
-- **Guardian walk needs the dog herd's own predation seam.** The walk writes the
-  deterrence stamp only when `herd.predation !== undefined`; `guardianWalkReduction` reads
-  only `herd.predation`; `assign_guardian` then fails `GUARDIAN_WALK_STALE`. No alert or
-  error names `manage_predation register` on the dog herd. `source-verified`:
-  `engine/species-husbandry.ts:474-490, 602-643`; `engine/predation.ts:301-350, 713-741`.
-- **Copper-safe path works.** `sheep-mineral` is the recommended product, and
-  `mineral-mix` on sheep is either refused as a feed hazard (unless `allowHazard`) or
-  booked as poisoning with deaths/withdrawal. `source-verified`:
-  `engine/livestock-nutrition.ts:558-699`; `registry-livestock.ts:1040-1075`.
+- Egg/litter irrelevance: `performSpeciesChore` runs `exhaustive()` over `SpeciesChoreId`; a sheep herd cannot pass `collect_eggs`/`check_brooder`/`manage_litter` because `kind !== profile.species` → `WRONG_SPECIES`. Confirmed.
+- Dog-walk attribution: the walk stamp is written on both the dog's `speciesDetail` and its `predation` seam; `predation.assignedGuardianReduction` reads the dog's `predation` stamp. A `walk_guardian_dogs` call without a `predation` seam still records the chore, but no deterrence exists until `manage_predation action=register`. That is disclosed by the `yard_siting` alert (`guardian assignment` missing).
+- Copper-safe mineral: `mineralBalancingDose`/`assessCopperRisk` normalise the species; `sheep-mineral` is copper-free; `mineral-mix` on sheep books a dose and poisons rather than refusing (documented behavior).
+- `perform_species_chore` is one of several tools not gated by `available`, so it appears before any livestock exists (handler returns `UNKNOWN_HERD`). Low.
 
 ## Stage verdict
 
-**Partially functional.** Chores and minerals are real state-changing actions with correct
-species and copper gates, but the published cadence is advisory only, the mortality chore
-is a paid no-op, and the guardian-dog deterrence chain hides a required registration.
+**Functional in source (not runtime-probed).** Species gates, exact chore ids, paid intervals, care stamps, Night wiring, due alerts and enabling-tool recovery are all present and state-backed.
+

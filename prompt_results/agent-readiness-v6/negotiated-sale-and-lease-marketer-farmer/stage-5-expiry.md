@@ -1,74 +1,66 @@
-# Stage 5 — Expiry and recovery
+# Stage 5 — Expiry
 
-**Stage verdict: Partially functional.** The Night sweep expires live sessions at their published
-deadline, emits a `NEGOTIATION_EXPIRED` notice that names `reopen_negotiation`, and the sale handler
-re-checks expiry synchronously so a stale quote cannot settle. `reopen_negotiation` is registered and
-re-anchors the window under the same id. The residual is asymmetric: the lease-settlement handler has
-no live expiry re-check, and the observation deadline covers only `open` sessions — an accepted
-session awaiting settlement shows no expiry warning even though the Night sweep will expire it.
+## Intended loop
 
-## Evidence basis
+An expired session must not renew a lease or set a crop-sale price from a stale
+quote. A fresh session (through `open_negotiation` or the lapsed-session recovery
+`reopen_negotiation`) must be the enabling path. The agent must be able to see
+the expiry and recover.
 
-| Field | Value |
-| --- | --- |
-| seed | none executed (source-only); nominal framing seed `3` |
-| rulesetId | `realism_v1` |
-| opening scenario | `standard` |
-| horizon | 365 days / 1,460 ticks |
-| probe | none — runtime behavior not re-probed |
+## Verdict
 
-## Evidence matrix — expiry sweep and recovery
+**Partially functional.** Expiration is seeded, checked before an offer and
+before a negotiated sale, persisted by the Night lifecycle sweep, and shown in
+the session status. The lease-settlement handler is missing the expiry check
+(NEG-02), and accepted sessions do not appear in the named deadline wall
+(NEG-08).
 
-| Trace element | Current reality | Evidence class |
-| --- | --- | --- |
-| Public tool / action | `reopen_negotiation` (`action:'reopen'`, phase `'M/A/E'`); `withdraw_negotiation` (`'M/A/E'`); `get_negotiation_status` (`'*'`). | source-verified |
-| Exact schema | `reopen_negotiation` hand-written closed schema with `sessionId`/`session_id` required alternatives (committed `docs/reference/tools/negotiation.json`); `withdraw_negotiation` `session_id` with normalization to `sessionId` (`negotiation-3.json`). | source-verified + committed-artifact |
-| Registration | `reopen_negotiation` registered once at order 28.6 in `leasesToolEntries` (`leases.ts:679-766`); `withdraw_negotiation` at order 120.2 in `advancedSystemsToolEntries`. | source-verified |
-| Availability predicate | Phase `'M/A/E'`; no `available`/`prerequisite`; provider-visible. | source-verified |
-| Handler / engine mutation | `leases.ts#reopenNegotiationTool:710-764` → `negotiation.ts#reopenNegotiationSession:611-670`: only `expired`/`refused`/`withdrawn` (not `note:'settled'`) can reopen; re-seeds reservation from the reopen day, clears offers, re-anchors expiry. | source-verified |
-| Scheduler / Night caller | `advanceFinancialLifecycles` (`financial-lifecycle.ts:63-67`, sessions at `:214-244`) calls `expireNegotiationSessions` (`negotiation.ts:701-709`) → `expireNegotiationSession:687-698` which expires `open` **and** `accepted` sessions unless `note:'settled'`. Reached from `finance-system.ts:160` via `finance/lifecycle-night.ts#financialLifecyclesNight`. | source-verified |
-| Persisted state & invariants | Status flip persisted to `negotiation.sessions`; `NOTICE-NEGOTIATION-EXPIRED-<id>` deduped by id; `expiredNegotiationIds` returned in the lifecycle result. Invariant `optionalDate(expiresYearIndex, expiresDay)`. | source-verified |
-| Observation / alert | Night notice `NEGOTIATION_EXPIRED`: "expired without agreement; reopen_negotiation restores the same session id" (`financial-lifecycle.ts:226-233`). `namedDeadlines` emits `negotiation_expiry` only for `status === 'open'` (`observe-alerts.ts:802-818`) — accepted sessions omitted (NSL-05). | source-verified |
-| Ledger / NAV | Expiry posts no cash; a stale session that would have settled simply cannot, so no NAV effect. | source-verified |
-| Sale settlement guard | `advanced-systems.ts#settleNegotiatedSaleTool:626-650` calls `expireNegotiationSession` live and returns `EXPIRED` with `enablingTool:'reopen_negotiation'`, persisting the flip. | source-verified |
-| Lease settlement guard | `leases.ts#settleNegotiatedLeaseTool:538-678` has **no** `expireNegotiationSession` call; it relies on `negotiationAcceptedOffer` returning null once the Night sweep has flipped status to `expired` (NSL-05). | source-verified |
-| Evidence class | All rows source-verified unless marked committed-artifact. | source-verified |
+## Evidence matrix
 
-## Gate assessment
+| Gate | Public surface / predicate | Handler and engine mutation | Persistence / invariants | Observation / recovery | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `get_negotiation_status` exposes `openedYearIndex/day`, `expiresYearIndex/day`, `status`, and `maxRounds`; `reopen_negotiation` is a public `M/A/E` tool. | `negotiation.ts#expireNegotiationSession`, `#expireNegotiationSessions`, `#reopenNegotiationSession`. | Session stores the expiry date and status; Night sweep mutates `open`/`accepted` sessions to `expired` and emits `NEGOTIATION_EXPIRED`. | `get_negotiation_status` projects expiry on read; `reopen_negotiation` re-seeds and clears offers. | No direct ledger entry until a valid settlement. | `source-verified` |
+| Reachable | `reopen_negotiation` is registered in `leases.ts` (order 28.6, phase `M/A/E`); no availability predicate blocks it. | A `lapsed` session is `expired`, `refused`, or `withdrawn`; `reopenNegotiationSession` accepts those states and rejects settled sessions. | The session id is preserved; a fresh expiry/offer window is written and the reservation is re-seeded from the new opening day. | Response exposes new opened/expiry dates; the next offer uses the new window. | No ledger effect on reopen. | `source-verified` |
+| Executed | `submitNegotiationOffer` checks `isExpired(session, yearIndex, day)` and returns `EXPIRED` while persisting `status: 'expired'` (`negotiation.ts:477-482`). | Night calls `expireNegotiationSessions(sessions, clock.yearIndex, clock.day)` from `financial-lifecycle.ts:214-242`; `finance-system.ts:158` invokes the lifecycle wrapper. | The expiry check uses year/day comparison, not a stale relative age. A settled session is skipped (`note === 'settled'`). | Night emits a `NEGOTIATION_EXPIRED` notice; status read returns `expired`. | No ledger entry. | `source-verified` |
+| Effective | `settle_negotiated_sale` calls `expireNegotiationSession` at settlement (`advanced-systems.ts:639-663`) and returns `EXPIRED` with `enablingTool: 'reopen_negotiation'` when the window has passed. | `settle_negotiated_lease` does **not** call `expireNegotiationSession` (`leases.ts:717-746`). | Night will eventually mark the accepted session expired, but an in-day lease settlement can bind before that sweep. | `settle_negotiated_sale` has a precise stale-quote refusal; `settle_negotiated_lease` lacks the equivalent recovery response. | A stale accepted lease can create a live lease obligation. | `source-verified` |
+| Observable and recoverable | `namedDeadlines` adds an expiry entry for every **open** negotiation (`observe-alerts.ts:1006-1022`). | `get_negotiation_status` can be queried directly; `reopen_negotiation` is the recovery tool. | `get_negotiation_status` uses `publicNegotiationSessions`, which calls `expireNegotiationSession` in memory. | The deadline wall omits accepted sessions (NEG-08); no recovery hint for a stale lease settlement. | None. | `source-verified` |
+| Repeatable and economical | Reopening re-seeds from the new day (`reopenNegotiationSession`) instead of reusing the old hidden threshold. | A lapsed session can be closed with `withdraw_negotiation` and reopened later. | `maxRounds` and the `LEGACY` session bounds still apply on reopen. | The new window is visible; a fresh opening is the only path to new terms. | None until settlement. | `source-verified` |
 
-- **Exposed — pass.** Reopen/withdraw are registered once with closed schemas and required
-  alternatives; no placeholder.
-- **Reachable — pass.** Reopen requires only a lapsed session; `SESSION_NOT_LAPSED` is specific.
-- **Executed — pass.** Night sweep is wired end-to-end (`finance-system.ts:160` → lifecycle →
-  `expireNegotiationSessions`) and persists status changes plus a deduped notice.
-- **Effective — partial.** An expired session cannot renew a lease or set a stale sale price via the
-  sale path (live re-check) or via the Night-swept status. The lease handler has no live re-check
-  and the accepted-session deadline is missing (NSL-05).
-- **Observable and recoverable — partial.** The Night notice and `reopen_negotiation` recovery are
-  real; the per-round deadline view omits accepted sessions.
-- **Settled and durable — pass.** Expiry changes status only; invariants hold; a `settled` session is
-  never expired (`negotiation.ts:692`).
-- **Repeatable and economical — partial.** Reopen works under the same id and re-seeds from the new
-  day so repeated reopens cannot bisect the reservation (`negotiation.ts:639-650`). Technical support
-  present; economics not verifiable without a run.
+## End-to-end expiry trace
 
-## Findings in this stage
+1. `createNegotiationSession` computes expiry with `addDays(openedYearIndex,
+   openedDay, profile.expiry_days)` and stores both year/day fields
+   (`negotiation.ts:388-425`).
+2. `submitNegotiationOffer` rejects an expired session before accepting or
+   countering (`negotiation.ts:477-482`). `expireNegotiationSession` treats an
+   expired open or accepted session as `expired`; it preserves a settled session
+   (`negotiation.ts:688-716`).
+3. The Night lifecycle (`financial-lifecycle.ts#advanceFinancialLifecycles`,
+   lines 214–242) maps every session through `expireNegotiationSessions` and
+   emits a `NEGOTIATION_EXPIRED` notice for status transitions. The finance
+   system calls this lifecycle at `finance-system.ts:158`.
+4. `settle_negotiated_sale` independently re-checks expiry at the settlement
+   boundary and returns `EXPIRED` plus `enablingTool: 'reopen_negotiation'`
+   (`advanced-systems.ts:639-663`). That is the correct fail-closed pattern.
+5. `settle_negotiated_lease` does not call the expiry helper. It finds the
+   accepted session and proceeds; the Night sweep is too late for a settlement
+   made on the first day after the expiry date. This is NEG-02.
+6. `reopen_negotiation` (`leases.ts:845-947`) re-anchors the date, re-seeds the
+   reservation, clears offers, and preserves the relationship score. It is the
+   intended fresh-session enabling tool.
+7. `namedDeadlines` only adds open sessions. Accepted sessions have a live
+   settlement deadline but do not appear on the deadline wall (NEG-08).
 
-- **NSL-05 [Medium]** — lease settlement lacks live expiry re-check; no accepted-session deadline.
+## Stage-specific defects
 
-## Resolved since prior audit (stage 5)
+- **NEG-02 (High):** no expiry guard in `settle_negotiated_lease`.
+- **NEG-08 (Low):** accepted sessions are omitted from `namedDeadlines`.
+- The session status read shows accepted sessions, and `reopen_negotiation`
+  refuses a settled session, so the recovery path is otherwise unambiguous.
 
-- **Night expiry sweep wired** — `expireNegotiationSessions` at `financial-lifecycle.ts:215`, reached
-  from `finance-system.ts:160`. Confirmed **source-verified**.
-- **NEG-02 as originally described ("accepted sessions never go stale")** — resolved:
-  `expireNegotiationSession` expires accepted sessions (`negotiation.ts:693`) and
-  `settle_negotiated_sale` re-checks at settlement (`advanced-systems.ts:626-650`). The residual is
-  NSL-05 (lease path and deadline visibility), not a re-report of the resolved item.
+## Limits
 
-## Verified working (source-verified)
+No runtime probe was executed to compare the Night sweep and the in-day lease
+settlement ordering. The defect is proven by the current handler path and the
+missing function call in source.
 
-- `expireNegotiationSessions` is a pure map over sessions; the Night caller persists only changed
-  sessions and emits one deduped notice per id per day.
-- `reopenNegotiationSession` refuses a `note:'settled'` session and re-seeds the hidden reservation
-  from the reopen day, preventing reservation bisection by repeated reopens.
-- `withdraw_negotiation` keeps relationship score and offer history so reopen can resume the same id.

@@ -1,0 +1,223 @@
+{
+  "seed": "1",
+  "probe": "diversified-sinks",
+  "fieldToEnergy": {
+    "firstConvert": {
+      "code": "OK",
+      "data": {
+        "technology": "solar",
+        "siteId": "ENERGY-0-1",
+        "fieldId": "F-001",
+        "acres": 1,
+        "capitalCents": 900000,
+        "annualRevenueCents": 120000,
+        "cashCents": 10000000,
+        "maxLineCents": 5000000,
+        "staged": true,
+        "paybackYears": 7.5,
+        "horizon": "multi-year",
+        "navDeltaCents": -330000,
+        "decommissionLiabilityCents": 90000,
+        "decommissionLiabilityTotalCents": 90000
+      }
+    },
+    "fieldsAfter": {
+      "energyUse": {
+        "technology": "solar",
+        "installedYearIndex": 0,
+        "installedDay": 1
+      },
+      "cropStand": null
+    },
+    "inventoryCountBefore": 4,
+    "inventoryCountAfter": 4,
+    "phantomInventoryLots": 0,
+    "siteCount": 1,
+    "structuresAdded": 1,
+    "reconvert": {
+      "code": "ALREADY_CONVERTED",
+      "data": {
+        "technology": "solar"
+      }
+    },
+    "enterpriseStatus": {
+      "code": "OK",
+      "siteStatus": [
+        {
+          "id": "ENERGY-0-1",
+          "fieldId": "F-001",
+          "technology": "solar",
+          "lastSettledYearIndex": null,
+          "settlementDueDay": 365
+        }
+      ]
+    },
+    "settleBeforeDueDay": {
+      "code": "NOT_DUE",
+      "data": {
+        "settlementDueDay": 365,
+        "currentDay": 1,
+        "enablingTool": "settle_energy_contracts"
+      }
+    },
+    "settlementAtDay365": {
+      "code": "OK",
+      "data": {
+        "revenueCents": 69984,
+        "weatherSource": "state",
+        "solarMjSeasonTotal": 6561.5,
+        "windMultiplier": 0.6940182648401821,
+        "kwhGenerated": 17497,
+        "contractedKwh": 8748,
+        "exportKwh": 8749,
+        "exportTariffCentsPerKwh": 8,
+        "conditionFactor": 1,
+        "contractedFloorShare": 0.4,
+        "operatingFractions": [
+          {
+            "siteId": "ENERGY-0-1",
+            "operatingFraction": 1
+          }
+        ]
+      },
+      "siteLastSettledYearIndex": 0,
+      "ledgerPostingsAdded": 1
+    },
+    "settleAgain": {
+      "code": "ALREADY_SETTLED",
+      "data": {},
+      "ledgerPostingsAdded": 0
+    }
+  },
+  "biogasDigestate": {
+    "buyLivestock": {
+      "code": "OK",
+      "headAfter": 100
+    },
+    "buildDigester": {
+      "code": "OK",
+      "data": {
+        "digesterId": "DIGESTER-0-1",
+        "capitalCents": 2000000,
+        "annualRevenueCents": 1000000,
+        "navDeltaCents": 0,
+        "decommissionLiabilityCents": 200000,
+        "decommissionLiabilityTotalCents": 200000
+      }
+    },
+    "settleBiogas": {
+      "code": "OK",
+      "data": {
+        "flatRevenue": true,
+        "annualRevenueCents": 1000000,
+        "feedstockHead": 100,
+        "digestateKg": 1000,
+        "digestateValueCents": 2000,
+        "digestateCostCents": 1000,
+        "digestateProductionCostCents": 2000,
+        "revenueCents": 1000000,
+        "flatCashCents": 1000000,
+        "digestateCoproductCents": 2000,
+        "coproductInventoryCents": 2000
+      },
+      "digestateLot": {
+        "id": "DIGESTATE-DIGESTER-0-1-0",
+        "productId": "digestate",
+        "quantity": 1000,
+        "unit": "kg",
+        "valueCents": 2000
+      }
+    },
+    "settleBiogasAgain": {
+      "code": "ALREADY_SETTLED",
+      "data": {}
+    },
+    "digestateSaleAttempts": {
+      "sellDirect": {
+        "code": "NOT_SELLABLE",
+        "data": {
+          "crop": "digestate",
+          "reason": "digestate is applied to fields rather than sold",
+          "enablingTool": "apply_digestate"
+        }
+      },
+      "sellProduct": {
+        "code": "VALIDATION_ERROR",
+        "data": {
+          "code": "OK",
+          "product": "digestate",
+          "reason": "crop products are sold through the crop-sale tools",
+          "redirect": [
+            "sell_spot"
+          ],
+          "unit": "kg"
+        }
+      }
+    },
+    "applyDigestate": {
+      "first": {
+        "code": "OK",
+        "data": {
+          "fieldId": "F-001",
+          "digestateLotId": "DIGESTATE-DIGESTER-0-1-0",
+          "digestateKg": 40,
+          "consumedValueCents": 80,
+          "nitrogenKgHa": 3,
+          "lastDigestateDay": 1,
+          "lastDigestateYearIndex": 0
+        }
+      },
+      "lotAfterFirst": {
+        "quantity": 960,
+        "valueCents": 1920
+      },
+      "soilNitrogenBefore": 95,
+      "soilNitrogenAfter": 98,
+      "sameDayAgain": {
+        "code": "ALREADY_APPLIED",
+        "data": {
+          "fieldId": "F-001",
+          "lastDigestateDay": 1,
+          "lastDigestateYearIndex": 0,
+          "enablingTool": "get_fields"
+        }
+      },
+      "applicationsUntilDepleted": [
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "applicationCount": 24,
+      "digestateLotsRemaining": [],
+      "afterDepleted": {
+        "code": "INVENTORY_SHORT",
+        "data": {
+          "enablingTool": "settle_biogas_revenue",
+          "engineCode": "NO_DIGESTATE_INPUT"
+        }
+      },
+      "soilAfterAllApplications": 172.9304281928565
+    }
+  }
+}

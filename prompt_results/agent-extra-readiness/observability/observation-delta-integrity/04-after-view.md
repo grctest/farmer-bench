@@ -1,93 +1,70 @@
-# Stage 4 - After view
+# 04 — After view (delta mode)
 
 **Question:** capture the after observation from the same day/phase so delta
 mode is selected, not a full view.
 
-## Contract (what the docs promise)
+**Result: PASS — delta mode selects and returns a delta payload, not a full
+view. But the payload drops `rounds`/`phaseLocks`/`stateHash`/`navBasis`
+(F-02).**
 
-- `lat.md/runner-internals.md#Observation and result caching`: `mode:'delta'`
-  "returns only changes for that session".
-- `src/farmbench/engine/observe.ts#observationDelta` doc: "Returns the full
-  observation for a new day, otherwise only changed records."
-- `lat.md/tools.md#Observations`: the provider loop rebuilds the observation per
-  round and trims it to the context window.
+## Source trace
 
-## Implementation
+- `src/farmbench/runner/dispatcher.ts#invokeTool` (lines 1086-1090) calls
+  `observationWithSessionContext(session, name, result.data, observationModeFromArgs(args))`.
+- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext`
+  (line 336) keeps a per-session `WeakMap` baseline (`LAST_PROJECTED_OBSERVATION`,
+  line 319), applies observability, updates the baseline, and returns
+  `observationDelta(previous, projected)` when `mode === 'delta'` (line 370).
+- `src/farmbench/engine/observe.ts#observationDelta` (line 6598) returns the
+  full `Observation` only when `previous === null` or the day/year changed;
+  otherwise it returns an `ObservationDelta` (`ObservationDelta` interface at
+  line 4915).
 
-`src/farmbench/engine/observe.ts#observationDelta` (4723-4813):
+## Probe — `probes/probe-04-after-view.seed1.ts`
 
-- full view if `previous === null` or `previous.yearIndex !== current.yearIndex`
-  or `previous.day !== current.day` (4727-4733);
-- otherwise a header (`yearIndex`, `day`, `phase`, `date`, `fromTick`, `toTick`)
-  plus optional `workOrderCountDelta`, `noticeCountDelta`, `noticesDropped`,
-  `noticesDroppedDelta`, `financeDelta` and `changes` for fields, herds, work
-  orders, alerts, notices, deadlines, postings and events.
+Evidence class: `runtime-probed-seed1`. Seed 1, day 1, morning, tick 0.
 
-`src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext`
-(63-98) is the only production caller. It projects the observation, stores it as
-`LAST_PROJECTED_OBSERVATION`, and returns `observationDelta(previous, projected)`
-when `mode` is `'delta'`. `src/farmbench/runner/dispatcher.ts#invokeToolDispatch`
-passes `observationModeFromArgs(args)` (1048-1053). The baseline is per
-`ToolSession`, so it survives the whole 365-day attempt in one WeakMap entry.
+`delta.data` top-level keys:
+
+```
+yearIndex, day, phase, date, fromTick, toTick,
+workOrderCountDelta, noticeCountDelta, noticesDroppedDelta,
+financeDelta, changes
+```
+
+It is a delta payload (`isDeltaPayload: true`): no `notices`, no `finance`, no
+`workOrders` arrays. Changes keys: `workOrders, alerts, notices, deadlines,
+postings`.
+
+| Item | Dispatcher delta | Offline `observationDelta(before, after)` |
+|---|---|---|
+| `noticeCountDelta` | 1 | 1 |
+| `workOrderCountDelta` | 1 | 1 |
+| `financeDelta` | `{cashCents: -324}` | `{cashCents: -324}` |
+
+Exact match (`offlineDelta.matchesDispatcher: true`).
 
 ## What works
 
-- Same-day calls do select delta mode, and a day change does return the full
-  observation - the two documented branches are implemented exactly.
-- The full view is returned by reference from the current observation, so a new
-  day cannot produce a partial merged view.
-- The baseline is session-scoped and bounded (one Observation per session), so a
-  year-long run does not accumulate baselines.
-- `fromTick`/`toTick` let a careful consumer verify the interval the delta covers.
+- The loaded-mode protocol is live: after a full baseline and a real mutation,
+  `get_observation {mode:'delta'}` returns only the delta contract.
+- The delta is computed against the post-observability full view (the same
+  object that was returned as the baseline), so it is not a comparison against
+  pre-redaction state.
+- The delta equal to the engine-level `observationDelta(before.data,
+  after.data)` recomputation.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-1. **The after view cannot be requested through the tool surface.** `mode` is
-   rejected by `validateToolArgs` (see stage 1), so a real agent never gets a
-   delta; the delta branch is reachable only by direct calls in code or tests.
-2. **`Observation` and `ObservationDelta` are not discriminated.** The union is
-   `Observation | ObservationDelta` (`src/farmbench/engine/observe.ts`
-   4723-4726) with no `kind`/`mode` tag. A delta has no `tick`, `finance`,
-   `fields`, `inventory`, `markets`, etc.; a consumer that treats it as a full
-   observation reads missing values as absent/empty rather than "not reported".
-   `src/farmbench/runner/dispatcher-transcript.ts` returns it through the same
-   `data` slot as a full observation with no marker.
-3. **Only eight record families are covered.** `changes` covers fields, herds,
-   work orders, alerts, notices, deadlines, postings and events. The full
-   `Observation` also carries inventory, machinery, structures, storage, markets,
-   contracts, lender, programs, water, weather, opportunities, sales,
-   certification, rounds, capacity, `yesterday`, `cashFlow`, `settlementBasis`,
-   `advisoryProjection`, the transcript and dozens more. An omitted family is
-   indistinguishable from an unchanged one - there is no `notReported` list and
-   no `complete: false` flag.
-4. **Phase changes are not full views.** Only day/year changes force a full view.
-   A phase advance within the same day keeps delta mode, which is intended, but
-   the delta header silently changes `phase` while the `changes` sets are diffed
-   against the previous phase's observation.
-5. **The baseline is at-most-once, not acknowledged.** `LAST_PROJECTED_OBSERVATION`
-   is written at projection time (dispatcher-transcript.ts 95-96), before
-   `boundToolResultData` can truncate the payload and before the model consumes
-   it. If a delta is truncated, dropped by context trimming
-   (`src/farmbench/providers/conversation.ts#trimConversation`, 234-238) or
-   simply not acted on, the next delta is diffed against the unseen view and the
-   missed changes are never replayed.
-6. **The baseline is overwritten by failed calls** (stage 1), so an after view
-   can be computed against a `ToolFailureData` object.
-
-## Fixes
-
-- Add a discriminant: `interface ObservationDelta { readonly kind: 'delta'; ... }` and have the dispatcher wrap the result as `{ kind: 'delta', delta }` (or require an explicit `mode` echo in the response).
-- Declare the covered families on the type and add `notReported: readonly string[]` (or `complete: false`) so an agent knows what a delta cannot tell it.
-- Replace the implicit WeakMap baseline with an explicit cursor echoed in each delta (`fromTick`/`toTick` already exist) and accept a caller-supplied `sinceTick`, so a missed delta can be replayed.
-- Record the baseline only on `ok` results and only after bounding, or store a digest of the delivered payload.
-- Add `mode` to the schema (stage 1) and an end-to-end test through `invokeTool`.
-
-## Evidence
-
-Source-verified: `src/farmbench/engine/observe.ts`,
-`src/farmbench/runner/dispatcher-transcript.ts`,
-`src/farmbench/runner/dispatcher.ts`, `src/farmbench/providers/conversation.ts`,
-`src/farmbench/runner/limits.ts`.
-Test-pinned: `tests/unit/engine/p0-observation-pipeline.test.ts` (140-167)
-asserts `fromTick` continuity and a cash delta using direct calls.
-Runtime-probed: none.
+- **F-02 (Medium):** `withObservationRounds` (`src/farmbench/runner/dispatcher.ts:1685`,
+  implemented in `src/farmbench/tools/tool-codes.ts#withObservationRounds`)
+  injects `rounds` and `phaseLocks` into the `get_observation` handler data
+  **before** `observationWithSessionContext` runs. The full view carries
+  `rounds`, `phaseLocks`, `stateHash` and `navBasis`; the delta object built by
+  `observationDelta` carries none of `rounds`, `phaseLocks`, `stateHash`,
+  `navBasis` (confirmed by the delta top-level key list above). An agent using
+  delta mode loses its round budget, failure-lock telemetry and state-identity
+  basis for that call.
+- `fromTick`/`toTick` are both `0` here because no tick advanced during the
+  phase (correct), so the delta is bounded to the current tick rather than the
+  phase. This is a contract note, not a bug.

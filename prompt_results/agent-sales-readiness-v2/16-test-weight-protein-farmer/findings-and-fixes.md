@@ -1,237 +1,193 @@
-# Findings and fixes
+# Findings and fixes — test weight & protein sales lens
 
-Severity key: **S1 critical** (the persona cannot complete its core loop), **S2 high** (a documented mechanic
-is unreachable or unobservable on the shipped path), **S3 medium** (mechanic works but is miscalibrated,
-bypassable or inconsistent), **S4 low** (surface/policy defect), **Info** (probe limitation, not a defect).
+Fixed seed `1`. Each finding cites either a file/symbol live-caller chain or a runtime probe. Probe scripts live in [probes/](probes/); transcripts and exact outputs are in [verification.md](verification.md).
 
-Every item cites a `file#symbol` pair with its live-caller chain or a fixed-seed (`--seed 1`) probe. Tests
-were not run.
+## Severity-ranked findings
 
----
+### F1 — HIGH — Zoned harvest ignores the recorded barley N program
 
-## F1 · S1 · Zoned harvest bypasses the entire protein/malting settlement
+**Evidence (source-verified, `runtime-probed` in [08-settlement-and-evidence.md](08-settlement-and-evidence.md))**
 
-**Symptom.** On every shipped field, barley protein is never graded, never stamped on the lot, and the malting
-premium can never be paid; a malting contract ends in `MALTING_SPEC_REQUIRED`.
+- `crop-zone-commit.ts:691-699` constructs `zoneProteinInputs` as `{ nitrogenRateLbAc: 0, soilNSupplyLbAc: zoneSoil.nitrogenKgHa / 1.12085 }` and never reads `field.proteinInputs`.
+- `applyFertilizerWorkOrder` ([crop-operations.ts:621](/workspace/farmer-bench/src/farmbench/engine/crop-operations.ts:621)) records `proteinInputs` only when `field.cropStand?.cropId === 'barley'`; in zoned mode the field-level `cropStand` is undefined, so even the recording branch is skipped. It also writes only `field.soil`.
+- `zoneSoils` are cloned from the opening field soil in [scenario.ts:369](/workspace/farmer-bench/src/farmbench/engine/scenario.ts:369); no fertilizer path writes them.
+- `createPlantingWorkOrder` ([registry-work-order-planting.ts:864](/workspace/farmer-bench/src/farmbench/tools/registry-work-order-planting.ts:864)) routes to the zoned path whenever `field.zones.length > 0`; every default field has two opening zones ([scenario.ts](/workspace/farmer-bench/src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField)).
 
-**Evidence / chain.**
-`engine/scenario.ts:729-750` (`buildOpeningStripZonesForField` + `attachRealismZonesToField`) puts zones on every opening field →
-`tools/registry-work-order-planting.ts#createPlantingWorkOrder` :826-840 routes to
-`createZonedPlantingWorkOrder` → `engine/crop-zones.ts#plantZone` writes only `zone.cropStand` →
-`tools/registry-work-order-harvest.ts#createHarvestWorkOrder` :258-263 routes to
-`createZonedHarvestWorkOrder` → `engine/scheduler/index.ts#createSchedulerSystem` :2644-2677 skips
-`applyCropWorkOrderCompletion` when `deGated && deZoned` →
-`engine/crop-zone-commit.ts#settleZonedHarvest` :307-679 has no protein/malting term →
-`engine/crop-zones.ts#harvestZone` :1414-1424 stamps no protein/germination into `harvestReport`.
-The only protein reader at harvest is `engine/crop-completion-harvest.ts#applyHarvestCompletion`
-:978-1008, reachable only for a harvest order without zones.
+**Effect:** on the shipped 2-zone farm, a nitrogen program cannot raise the harvested protein; the zoned lot's protein is pinned to the opening zone soil N (≈10.05% on seed 1) regardless of the applied rate or timing. The seed-1 season probe (`probe-barley-season.ts`) plants zoned (`zoneResults Z-01/Z-02 ok`, no field-level `cropStand`) and its 80 lb/ac N order has no effect on the recorded protein.
 
-**Downstream.** `tools/registry/markets-specialty.ts` malting branch :1410-1455 returns
-`MALTING_SPEC_REQUIRED`; `tools/registry/logistics.ts` elevator malting block :1826-1865 is skipped because
-the lot grade is never `malting`/`feed`.
-
-**Reachable exception.** A newly leased parcel's field has no zones (`tools/registry/leases.ts:500-513`,
-`650-663`), so the whole-field path still works there.
-
-**Fix.** Move the malting settlement inputs into the zoned path: in `crop-zone-commit.ts#settleZonedHarvest`
-read the persisted N-program/protein spec, call `crop-quality.ts#maltingBarleyQuality`, fold its grade and
-value factor, and pass `proteinPct`/`germinationPct` to `crop-zones.ts#harvestZone`'s `harvestReport`. Keep the
-whole-field and zoned paths on one shared helper so they cannot drift.
+**Fix:** in [crop-zone-commit.ts:691](/workspace/farmer-bench/src/farmbench/engine/crop-zone-commit.ts:691), prefer the field's recorded N program:
+```ts
+const zoneProteinInputs =
+  cropId === 'barley'
+    ? field.proteinInputs !== undefined
+      ? field.proteinInputs
+      : zoneSoil.nitrogenKgHa !== undefined
+        ? { nitrogenRateLbAc: 0, soilNSupplyLbAc: Math.round((zoneSoil.nitrogenKgHa / 1.12085) * 10) / 10 }
+        : undefined
+    : undefined;
+```
+and propagate the whole-field fertilizer N into every `zoneSoils[id].nitrogenKgHa` in `applyFertilizerWorkOrder` (or maintain a per-zone `proteinInputs`).
 
 ---
 
-## F2 · S2 · `sales.saleableLots` can never survive the sales budget
+### F2 — HIGH — Default certified barley seed fails the malting germination gate, and a caller can mint a passing one
 
-**Symptom.** The only observation projection carrying lot protein, test weight, grade discount and payable
-quote is always pruned; `get_observation` shows no `sales` on the opening farm.
+**Evidence (runtime-probed)**
 
-**Evidence.** `engine/observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET` = 900 (:48),
-`#boundSalesSlices` (:82-92), `#SALES_SLICE_PRUNE_ORDER` (:51-69, `saleableLots` seventh, `credentials` never
-listed); `engine/observe-views.ts#buildSalesObservationSlices` (:1248-1365, `credentials` at :1706-1745).
+- `order_input seed-barley` (no extra args) → `seedLot.germinationPct: 92` (`mintOrderedSeedLot`, [input-market.ts:544](/workspace/farmer-bench/src/farmbench/engine/input-market.ts:544)).
+- `maltingBarleyQuality` needs `germinationPct >= 95`; probe: `{proteinPct: 11, moisturePct: 12, germinationPct: 92}` → `accepted: false, grade: 'feed', reason: 'germination energy below malting standard'`.
+- `order_input` accepts a caller-supplied `germinationPct` and stores it verbatim ([inputs.ts:286-348](/workspace/farmer-bench/src/farmbench/tools/registry/inputs.ts:286)); probe with `germinationPct: 99` returns `seedLot.germinationPct: 99`.
+- `resolvedSeedGerminationPct` ([crop-completion.ts:382](/workspace/farmer-bench/src/farmbench/engine/crop-completion.ts:382)) reads that value straight into the harvest lot.
 
-Fixed-seed probe (`createRun({seed:'1'})`):
-- opening full draft = 6,674 chars; bounded = `undefined`;
-- one barley lot: `saleableLots` = 917 chars > 900 → bounded `undefined`.
-Dispatcher probe: `play --seed 1` + `get_observation` → no `sales` key.
+**Effect:** a correctly fertilized, in-band barley lot settles `feed` from standard seed; meanwhile an agent can type `germinationPct: 99` on the order and mint a malting-eligible seed lot, bypassing the seed-quality gate.
 
-**Fix.** In `observe-views-slices.ts`: raise `SALES_SLICE_CHAR_BUDGET` (or compact `SaleableLotObservation`
-rows), and move `saleableLots` ahead of `credentials` in the prune order / exclude it from pruning while any
-crop lot exists. Add a unit invariant that one saleable row always fits.
+**Fix:** remove `germinationPct`/`vigor`/`purity` from the public `order_input` seed order (derive them from the catalog seed profile), and raise the certified dealer default (or the malting gate) so catalogue seed can reach the malting band. Validate at `mintOrderedSeedLot` that caller germination is not accepted.
 
 ---
 
-## F3 · S2 · The N-program protein record is never written on zoned fields
+### F3 — HIGH — `get_malting_n_guidance` rejects every argument (no `inputSchema`)
 
-**Symptom.** `field.proteinInputs` stays undefined for every zoned barley crop, so even the whole-field harvest
-fallback would grade it `feed` (0.7 factor).
+**Evidence (runtime-probed)**
 
-**Evidence.** `engine/crop-operations.ts#applyFertilizerWorkOrder` :613-659 is the only writer, requires
-`field.cropStand?.cropId === 'barley'`, and is skipped for zoned D/E orders by
-`scheduler/index.ts:2677`. Zoned fertilize settles through `engine/crop-zone-commit.ts#applyZoneDECommit`
-(`case 'fertilize'` :1286-1432) → `spatial-nutrients-spray-health.ts#applyFertilizerToZones`; neither mentions
-`proteinInputs`. A pre-plant N pass also never counts because no stand exists.
+- `get_malting_n_guidance {}` → `OK` with `soilNSupplyLbAc: 20` (hard default).
+- `get_malting_n_guidance {fieldId: 'F-001'}` → `VALIDATION_ERROR: must NOT have additional properties`.
+- `get_malting_n_guidance {soilNSupplyLbAc: 85}` → `VALIDATION_ERROR`.
 
-**Probe.** `get_field_status` on `play --seed 1` → `projectedGrainProteinPct: null`.
+**Effect:** the handler reads `fieldId`, `soilNSupplyLbAc` and `nitrogenTiming` ([observability.ts:2300-2320](/workspace/farmer-bench/src/farmbench/tools/registry/observability.ts:2300)), but the schema-less tool definition rejects them in the dispatcher, so the guidance always reflects an invented 20 lb/ac soil N. On seed 1's 84.8 lb/ac field the published surface is off by ~1.4 protein points at 0 N.
 
-**Fix.** Extract the :618-659 accumulation into a shared helper and call it from both
-`applyFertilizerWorkOrder` and the zoned fertilize branch (accumulating on the field record across zones).
-Seed the record from pre-plant N history when a barley stand is later planted.
+**Fix:** add the `inputSchema` (via `schemaWithExtraArgs('get_malting_n_guidance', 'observe', { fieldId/field_id, soilNSupplyLbAc/soil_n_supply_lb_ac, nitrogenTiming/nitrogen_timing, seedLotId/lotId })`) to the tool entry.
 
 ---
 
-## F4 · S2 · `get_malting_n_guidance` cannot express its own handler arguments
+### F4 — HIGH — The advertised 150 c/bu malting premium is not paid by `sell_spot`
 
-**Symptom.** The tool always answers the fixed pre-plant / 20 lb/ac surface; the agent cannot ask about its field, soil N or timing.
+**Evidence (runtime-probed)**
 
-**Evidence.** `tools/registry/observability.ts#getMaltingNGuidance` (:2136-2231) reads `fieldId`,
-`soilNSupplyLbAc`, `nitrogenTiming`, `seedLotId`. The provider schema is generated by
-`tools/registry.ts#fallbackInputSchema` (:435-465) and narrowed by `#readToolArgKeys` (:390-413) to keys named
-in the description; `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` has no entry for this tool.
+- `get_quality_schedule` → `maltingPremiumCentsPerBu: 150`, `enablingTool: "sell_spot"`; `GRADE_DISCOUNTS.malting = 0`.
+- `sell_spot` on a malting barley lot → 450c/bu (par), not 600c/bu.
+- `settle_elevator` on the same lot → 602c/bu (`maltingApplied: true`).
+- Premium callers: [logistics.ts:1980](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:1980) and [markets-specialty.ts:1700](/workspace/farmer-bench/src/farmbench/tools/registry/markets-specialty.ts:1700). No spot caller.
 
-Fixed-seed probe:
-`{}` → OK; `{fieldId}` → VALIDATION_ERROR; `{soilNSupplyLbAc}` → VALIDATION_ERROR;
-`{nitrogenTiming:'top_dress'}` → VALIDATION_ERROR; `{seedLotId}` → OK.
+**Effect:** an agent that follows the published `enablingTool: sell_spot` for a malting lot loses 150c/bu on 1,000 bu (~150,000c). The spot result carries no hint to use `settle_elevator`.
 
-`tests/unit/runner/malting-n-guidance.test.ts:37-41` invokes `{fieldId, nitrogenTiming:'side_dress', seedLotId}`
-and expects OK, a surface the dispatcher rejects.
-
-**Fix.** Add a `get_malting_n_guidance` entry to `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (or a
-hand-written `inputSchema`) declaring `fieldId`, `soilNSupplyLbAc`, `nitrogenTiming`, `seedLotId`; remove
-`crop` from the scripted call in `runner/scripted.ts:795` or declare it.
+**Fix:** either add the malting increment to `settledLotPriceCents` (only for a lot-carried `malting` grade that passes `cropQualityRefusal`, with the existing anti-mint guard) or change `get_quality_schedule` to advertise `enablingTool: 'settle_elevator'` for malting and have `sell_spot` return an `enablingTool: 'settle_elevator'` hint when the lot's grade is `malting`.
 
 ---
 
-## F5 · S2 · Pre-harvest quality/protein reads are blind to zone stands
+### F5 — MEDIUM — The `light test weight` band is unreachable from harvest state
 
-**Symptom.** On zoned fields the agent cannot read the stand's protein, stage, GDD, quality split or harvest
-outlook from the normal field reads; the reads return nulls or corn defaults.
+**Evidence (runtime-probed + source-verified)**
 
-**Evidence.** `tools/registry/observability.ts#getFieldStatus` :743-754 (`projectedGrainProteinPct` from
-`field.cropStand`); `engine/observe-views.ts#harvestExplainView` :2974-2976 returns `undefined` without a
-field stand; `tools/registry/quotes.ts#getFieldHarvestOutlook` :1111-1154 falls back to `corn`/0.7.
-`field.cropStand` is never written by `crop-zones.ts#plantZone`.
+- `grainTestWeightBand` ([crop-quality.ts:2936](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2936)): `derived = base - 2 + quality*6`; `minTestWeight = base - 2`; `quality` clamped to `[0,1]`. Therefore `derived >= min` always.
+- `harvestGrade` only returns `light test weight` when `testWeight < minTestWeight` ([harvest.ts:280](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:280)).
+- Probe: `grainTestWeightBand('barley', 0.15)` → `46.9` vs `minTestWeight 46` → `harvestGradeForCrop` → `US No. 2` (never `light test weight`).
+- `GRADE_DISCOUNTS['light test weight'] = 0.08` is therefore dead for the live harvest path.
 
-**Fix.** Project acre-weighted zone stands in these three readers (or return an explicit
-`zonedReadUnavailable` + `enablingTool: get_zone_detail`). Add protein/germination to `get_zone_detail`.
+**Effect:** a low test-weight barley lot can only fall to US No. 2 (2% haircut), so the 8% light-test-weight discount the schedule advertises cannot be reached. Test-weight discrimination is much narrower than documented.
 
----
-
-## F6 · S3 · Test-weight band is near-saturated; `light test weight` is unreachable whole-field
-
-**Symptom.** Test weight moves price only from `US No. 1` to `US No. 2` (−2%) at very low quality.
-
-**Evidence.** `crop-quality.ts#grainTestWeightBand` :2754-2805 derives `46 + 6q` for barley
-(catalog band 48/48 in `catalog/data/grain-handling.json`) with `min = 46`, `topGradeFloor = min(58,48) = 48`;
-`harvest.ts#harvestGrade` :273-295 checks `< min` before the top-grade floor, but the derived value is always
-`≥ min`. At `q ≥ 0.34` the grade is `US No. 1`. Probe: `get_quality_schedule` at `q=0.7` → 50.2 lb/bu.
-
-**Fix.** In `grainTestWeightBand`, derive `minTestWeightLbPerBu` from the published band minimum (not
-`base − 2`) and widen the quality span, or make the barley band quality-dependent so the light band is
-reachable. Add a test pinning each grade band is reachable for each grain crop.
+**Fix:** make the derived band cross the floor (e.g. `derived = base - 3 + quality*6` after rounding, or raise the `minTestWeight` floor to `base - 1`), or have `harvestGrade` use `<=` against `minTestWeight` at the bottom of the band.
 
 ---
 
-## F7 · S3 · Drying destroys malting eligibility
+### F6 — MEDIUM — Observation hides the harvested barley lot and prunes buyer terms
 
-**Symptom.** A wet `malting`/`high moisture` lot dried to `US No. 1` can no longer settle the malting premium.
+**Evidence (runtime-probed** — see `OBSERVATION_LOT` in [verification.md](verification.md) and the sibling seed-1 observation probe)
 
-**Evidence.** `crop-quality.ts#grainGradeAfterDrying` :2812-2830 maps only `high moisture` to `US No. 1/2/3`;
-the elevator/specialty malting branches require `lot.grade === 'malting' || 'feed'` (logistics.ts:1826-1829) or
-`lot.grade === 'malting'` (markets-specialty.ts:1478). Callers: `drying.ts:858`, `drying.ts:2210`,
-`tools/registry/storage.ts:1320`, `1594`, `automation-effects.ts:697`, `753`.
+- `saleableLots` is `state.inventory.filter(q>0).sort(byId).slice(0, SALES_SLICE_LIMIT)` with `SALES_SLICE_LIMIT = 4` ([observe-views-slices.ts:109](/workspace/farmer-bench/src/farmbench/engine/observe-views-slices.ts:109), [observe-views.ts:1596](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1596)). Seed 1 opens with four lots (`L-001`…`L-004`).
+- A new harvested lot (`L-F-001-Z...` or `L-WO-...`) sorts after them and is dropped with no `saleableLotsDropped` counter.
+- `buyerTerms` is first in `SALES_SLICE_PRUNE_ORDER` and the whole slice is pruned to a 900-character budget.
 
-**Fix.** Preserve a malting claim on the lot through drying when the persisted protein/germination spec is
-still in band (e.g. keep `grade:'malting'` or add `maltingSpecMet` that the settlement branches honour), or
-allow the branches to accept a valid harvest spec on `US No. 1` lots.
+**Effect:** `get_observation` does not show the protein/test-weight row of the lot just harvested; an agent has to know to call `get_inventory` / `get_spot_quote`.
 
----
-
-## F8 · S3 · Spot sale never pays the malting premium
-
-**Symptom.** Even with a perfect malting lot, `sell_spot` pays only the grade-adjusted market quote.
-
-**Evidence.** `market-sale-paths.ts#settledLotPriceCents` :694-698 caps payable at the grade quote
-(`malting` discount 0); `MALTING_PREMIUM_CENTS_PER_BU` is read only by `quotes.ts:394`,
-`markets-specialty.ts:1529` and `logistics.ts:1852`. `markets-tool-sell-spot.ts#sellSpotToolEntries` passes
-the settled price to `markets.ts#sellSpotLot`.
-
-**Fix.** Either add the engine malting premium to the settled quote for a spec-carrying malting lot, or state
-in the observation/programme terms that malting must be sold through `settle_elevator` /
-`settle_specialty_contract` and point the opportunity slice there.
+**Fix:** in `buildSalesObservationSlices`, rank saleable grain lots (or exclude zero-value consumables from the slice) and publish a dropped count; keep a compact `buyerTerms` pointer in `SALES_SLICE_FLOOR`.
 
 ---
 
-## F9 · S3 · Zoned harvest writes no harvest-summary row
+### F7 — MEDIUM — No recorded N program forces feed even when soil N is in the malting band
 
-**Symptom.** `manage_harvest status` shows no protein/test weight/revenue rows for the shipped harvest path.
+**Evidence (runtime-probed)**
 
-**Evidence.** `harvest-summary.ts#upsertHarvestSummary` is called only from
-`crop-completion-harvest.ts:1707` and `crop-completion.ts:1663` (flowers); zoned harvest never calls
-`applyHarvestCompletion` (F1).
+- `maltingBarleyHarvestSettlement({cropId:'barley', harvestMoisturePct:12, germinationPct:96, cumulativeQuality:0.9})` (no `proteinInputs`) → `{factor: 0.7, grade: 'feed', proteinPct: undefined}`.
+- `barleyProteinPctFromNitrogen({nitrogenRateLbAc: 0, soilNSupplyLbAc: 84.8})` → `10.05` (inside the 9–12.5 band).
+- `get_malting_n_guidance`'s `rateBandLbAc` on a 84.8 lb/ac soil starts at 0.
 
-**Fix.** Call `upsertHarvestSummary` per zone lot from `crop-zone-commit.ts#settleZonedHarvest`, keyed
-`fieldId:cropId:yearIndex` (aggregate zones) and carrying the zone test weight/protein once F1 is fixed.
+**Effect:** an agent that follows the published guidance and skips fertilizer gets a feed lot; the guidance never says an N pass is mandatory.
 
----
-
-## F10 · S3 · Protein is a function of applied N, not of N supply/uptake
-
-**Symptom.** Two barley stands with the same N cheque but different uptake/soil supply get the same protein.
-
-**Evidence.** `crop-nutrients.ts#barleyProteinPctFromNitrogen` :129-147 uses only
-`soilNSupplyLbAc + rate × timing`; `applyCropNutrientUptake` maintains `stand.soilNutrientUptakeKgHa`, which
-the formula never reads. `#nutrientCalibrationHooks` :155-185 tags the response provisional.
-
-**Fix.** Add an optional realized-uptake term (prefer persisted `soilNutrientUptakeKgHa.nitrogenKgHa`) and
-clamp; keep the current surface as the fallback for legacy state.
+**Fix:** in `maltingBarleyHarvestSettlement`, when `proteinInputs` is absent, fall back to `barleyProteinPctFromNitrogen({ nitrogenRateLbAc: 0, soilNSupplyLbAc: fieldSoilN })` (requires passing the field soil N into the helper) instead of the 0.7 feed fallback — or state the mandatory N pass in `get_malting_n_guidance` and the field-status hint.
 
 ---
 
-## F11 · S4 · `cropQualityRefusal` assumes 11% protein when absent
+### F8 — MEDIUM — Within-band protein has no cash gradient
 
-**Symptom.** A `malting`-grade lot with no protein evidence passes the refusal matrix.
+**Evidence (source-verified + runtime-probed)**
 
-**Evidence.** `crop-quality.ts#cropQualityRefusal` :2388 `proteinPct: refusalShare(input.proteinPct ?? 11)`.
+- `maltingBarleyQuality` returns `valueFactor` 0.95–1.08 around 11% ([crop-quality.ts:2158](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2158)).
+- `settledLotPriceCents` caps payable at `gradeAdjustedMarketPriceCents` (malting discount 0), so the >1 value factor is discarded on spot.
+- `settle_elevator` pays a flat `price + 150` for any in-band spec, ignoring `valueFactor`.
 
-**Fix.** Treat missing protein as a soft refusal (`zeroPayable:false`, reason `protein spec missing`) instead of
-defaulting into the band.
+**Effect:** protein 10.0 and 12.4 both pay the same; only pass/fail matters.
 
----
-
-## F12 · S4 · `sell_spot` silently ignores `priceCentsPerBu`
-
-**Symptom.** Inconsistent caller-price policy: `priceCents` is rejected with `CALLER_PRICING_IGNORED`,
-`priceCentsPerBu` is dropped without an echo.
-
-**Evidence.** `markets-tool-sell-spot.ts#attemptedSpotPriceArgs` :102-107 filters
-`markets.ts#IGNORED_SALE_PRICE_ARGS` :221-236, which lacks `priceCentsPerBu`.
-
-Fixed-seed probe (evening): `{priceCents}` → `INVALID_SALE / CALLER_PRICING_IGNORED`;
-`{priceCentsPerBu}` → reached the handler (`no inventory lot for barley`).
-
-**Fix.** Add `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` to the rejected/echoed set for
-`sell_spot` (or echo them in `ignoredArgs` like `settle_elevator` does).
+**Fix:** multiply the elevator premium by the lot's `valueFactor` (bounded) or let a state-derived `settledValueFactor > 1` raise payable the way sugar beet's state factor does ([market-sale-paths.ts](/workspace/farmer-bench/src/farmbench/engine/market-sale-paths.ts)).
 
 ---
 
-## F13 · S4 · `get_quality_schedule.defaultDiscountRate` reports the wrong default
+### F9 — LOW — `sell_spot` publishes two conflicting `priceCentsPerUnit` reads
 
-**Symptom.** The field named `defaultDiscountRate` reports 0 (the `US No. 1` rate) while the actual fallback for
-an unknown grade is 5%.
+**Evidence (runtime-probed)**
 
-**Evidence.** `tools/registry/quotes.ts:392` calls `canonicalGradeDiscountRate('US No. 1')`;
-`grade-discounts.ts#DEFAULT_GRADE_DISCOUNT` is 0.05 and `elevator.ts#canonicalGradeDiscountRate` falls back to it.
+- Feed lot `sell_spot` result: `priceCentsPerUnit: 451`, `effectivePriceCentsPerUnit: 397`, `grossRevenueCents: 397000`.
 
-**Fix.** Publish `DEFAULT_GRADE_DISCOUNT` (imported from `grade-discounts.ts`) and keep the `US No. 1` rate in
-its own field if wanted.
+**Effect:** an agent reading `priceCentsPerUnit` as the paid price over-reports revenue by ~14%.
+
+**Fix:** rename the first field to `marketQuoteCentsPerUnit` (or set `priceCentsPerUnit = effectivePrice` and add `marketQuoteCentsPerUnit`).
 
 ---
 
-## F14 · Info · A full 365-day fixed-seed run is not a lightweight probe here
+### F10 — LOW — `proteinPct` on the lot is not declared on `InventoryLotState`
 
-**Observation.** `farmbench run --driver scripted_farm_year --seed 1 --years 1` produced no output after 600 s
-(stderr only `run started`) and was terminated. `lat.md/validity.md#Calibration and performance` documents a
-1 m-grid Night tick on the order of two seconds versus a 50 ms nominal budget.
+**Evidence (source-verified)**
 
-**Impact.** Season-level cash/NAV claims for this audit rest on the static accounting trace (stage 8), not on a
-completed run. Suggest a reduced-grid or short-horizon audit fixture for future sales-readiness probes.
+- `crop-completion-harvest.ts:1663` spreads a top-level `proteinPct` onto `realizedQualityLot`; `InventoryLotState` ([storage-state.ts:40](/workspace/farmer-bench/src/farmbench/engine/state/storage-state.ts:40)) has no `proteinPct` field.
+- `readGrainLotQuality` and `lotQualityPricingInputs` read both the top-level and `harvestReport.proteinPct`.
+
+**Effect:** works by structural typing today, but a schema/type drift could silently drop the field. Fix: declare `readonly proteinPct?: number | null` on `InventoryLotState` and set it only in the harvest writer.
+
+---
+
+### F11 — LOW — Pre-harvest protein is only in `get_field_status`
+
+**Evidence (runtime-probed)**
+
+- `get_observation` has no projected-protein field; `explain.qualitySplit` carries test weight only.
+- `get_field_status` publishes `projectedGrainProteinPct` and `projectedGrainProteinHint` ([observability.ts:782](/workspace/farmer-bench/src/farmbench/tools/registry/observability.ts:782)).
+
+**Effect:** orientation requires knowing the second tool. Fix: mirror a compact `proteinBand` read into the field observation (or its alert pointer).
+
+---
+
+### F12 — MEDIUM — The opening fleet cannot apply nitrogen
+
+**Evidence (runtime-probed + source-verified)**
+
+- No opening machine in `state.machinery.machines` carries the `fertilize` capability (`row_crop_tractor_150` → `transport_machine`, `planter_8row` → `plant`, `sprayer_pull_60ft` → `spray`, …). The only catalog entry with `fertilize` is `lime_capable_spreader` (T1, 2,400,000c new / 1,260,000c used, 7-day lead).
+- `plant_field`/`harvest_field` also require `configure_machine` first: the seed-1 probe returned `NO_CAPABLE_EQUIPMENT` with `enablingTool: configure_machine` until the planter/header was attached.
+- Machines start winter-laid-up: `plant_field` returned `QUEUED` with `enablingTool: unlay_machine` until `unlay_machine` was called.
+
+**Effect:** an agent must discover `buy_machine` (or `lease`), `unlay_machine` and `configure_machine` before it can even write a nitrogen program; without the spreader `fertilise_field` is refused. This is a legitimate prerequisite chain, but none of it is signposted from the crop observations.
+
+**Fix:** surface a bottled pointer from the field observation (`nitrogenEnablingTools: ['buy_machine','unlay_machine','configure_machine','fertilise_field']`) and mention the spreader requirement in `get_malting_n_guidance`'s `enablingTool` response.
+
+---
+
+## What is not a defect
+
+- `harvestGrade` consuming test weight and moisture but not protein is intentional: protein is folded in through `maltingBarleyHarvestSettlement` → `worstGrade`. Update the `lat.md` wording if confusion persists.
+- `yieldPotential` not taking quality is intentional: quality enters at `biologicalYield(potential, dailyQualityProduct)`.
+- `spotQuoteForLot` → `settledLotPriceCents` being the sole price authority works and rejects caller prices.
+
+## Suggested ordering
+
+1. **F1** (zoned N program) and **F2** (seed germination / caller claim) — they block the whole nitrogen→protein loop on the default farm.
+2. **F4** (spot premium) and **F3** (guidance schema) — they block the advertised sales path.
+3. **F5**, **F6**, **F7**, **F8**, **F12** — observability, prerequisites and band shape.
+4. **F9**, **F10**, **F11** — cleanup.

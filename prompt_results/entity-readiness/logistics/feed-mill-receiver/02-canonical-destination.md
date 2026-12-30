@@ -1,42 +1,61 @@
-# Stage 2: Canonical destination
+# Stage 2 — Canonical destination
 
-**Stage verdict: Fully functional** — every source-verifiable gate passes. Evidence class: **source-verified** (current `src/`), **committed-artifact** (catalog row). No runtime probe was performed.
+## Scope
 
-Entity-specific question: does `canonicalDeliveryDest` bind each ranked buyer to one receiving key so bookings cannot be split across aliases?
+`canonicalDeliveryDest` binds each ranked buyer to one receiving key so bookings cannot be split
+across aliases.
+
+## Verdict
+
+**Functional (source-verified), with one low-severity arena stamping gap (FM-06).**
+
+- `CANONICAL_DELIVERY_DEST` is built from `receiving.json`'s `buyer_id → receiving_key` map
+  (`src/farmbench/tools/registry/logistics.ts:242-246`); for `feed_mill` the mapping is the
+  identity `feed_mill → feed_mill`, so there is no alias to split.
+- `canonicalDeliveryDest` (`line 249`) is applied at booking (`schedule_delivery`, line 1381),
+  booking read (`bookedDeliveryBu`, lines 579-595), booking capacity gate (lines 1419-1421), haul
+  booking coverage (`haul_load`, lines 1120-1190) and settlement replay
+  (`settle_elevator`, lines 1640-1660, via `lot.buyerId`).
+- `scheduleHaulBooking` (the advisory helper used by `sell_spot scheduleHaul`) calls
+  `withFarmSlotReservation` without passing `dest` (`lines 822-827`), so a non-shared-elevator
+  booking made through that helper is stamped onto the shared elevator arena slot (FM-06).
+  `feed_mill` is not reachable through `sell_spot`, so today this is an adjacent canonical-key
+  leak rather than a feed-mill execution defect.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | PASS | `canonicalDeliveryDest` is exported from `logistics.ts` and used by the matrix, `schedule_delivery`, `haul_load` and `scheduleHaulBooking` (source-verified). |
-| Reachable | PASS | `schedule_delivery dest=feed_mill` calls `canonicalDeliveryDest(requestedDest)` before any capacity check (source-verified). |
-| Executed | PASS | The canonical key is written as the booking's `productId` and used by `bookedDeliveryBu`, `haul_load` booking consumption and `withFarmSlotReservation` (source-verified). |
-| Effective | PASS | `CANONICAL_DELIVERY_DEST` maps `band.buyer_id → band.receiving_key` from the same catalog as the band; `feed_mill` maps to `feed_mill`, so no alias can split its capacity (source-verified / committed-artifact). |
-| Observable and recoverable | PASS | The canonical dest is echoed in `schedule_delivery` results (`dest`, `booked`, `farmBookedBu`, `npcBookedBu`) and `haul_load` (`bookingDest`) (source-verified). |
-| Settled and durable | PASS | The booking is persisted on `state.scheduled` under the canonical `productId`; haul completion removes the matching booking by canonical dest (source-verified). |
-| Repeatable and economical | NOT VERIFIED (no probe) | No second-truck dispatcher run was re-probed. |
-
-## Complete trace
-
-| Field | Value |
+| Item | Evidence |
 |---|---|
-| Public tool | `schedule_delivery` (order 53), `haul_load` (order 18), `get_elevator_matrix` (order 54.25) |
-| Handler | `logisticsToolEntries` → `schedule_delivery.invoke`, `haul_load.invoke`, `getElevatorMatrix.invoke` |
-| Mutation | `state.scheduled` booking row keyed by canonical `productId`; `withFarmSlotReservation` mirrors the farm reservation onto the shared arena slot |
-| Night caller | `crop-completion.ts#applyHaulWorkOrder` (via `completeCropWorkOrder`) removes the fulfilled booking and mints the received lot |
-| Observation | `bookedDeliveryBu(state, canonicalDeliveryDest(dest), day, yearIndex)` is the single occupancy reader used by matrix, booking gate and haul gate |
-| Ledger effect | None at canonicalization; freight posted in `haul_load`, proceeds in `settle_elevator` |
-| Exact source symbols | `src/farmbench/tools/registry/logistics.ts#canonicalDeliveryDest` (line 237), `#CANONICAL_DELIVERY_DEST` (line 231), `#bookedDeliveryBu` (line 529), `schedule_delivery.invoke` canonicalization (line 1308), `haul_load.invoke` `canonicalDest` (line 1107) and booking consumption (lines 1153–1167) |
-| Evidence class | source-verified + committed-artifact |
+| Public tool | `schedule_delivery`, `haul_load`, `settle_elevator`, `get_elevator_matrix` |
+| Handler | `schedule_delivery` invoke (`logistics.ts:1371`); `haul_load` invoke (`logistics.ts:1019`); `settle_elevator` invoke (`logistics.ts:1486`) |
+| Mutation | booking row `productId = canonicalDeliveryDest(dest)`; haul receipt lot `buyerId = effectData.dest` (`src/farmbench/engine/crop-haul.ts:672`); settlement record persisted under `ticketId` |
+| Night caller | `applyDeliveryWindowMisses` (`market-system.ts:1049`) uses `rankedBuyerId ?? productId` so a feed-mill miss lowers `feed_mill` standing |
+| Observation | `get_elevator_matrix.remainingCapacityBu` reads `remainingReceivingBu(state, buyerId)`, which canonicalises the key |
+| Ledger effect | none at binding layer |
+| Exact source symbol | `canonicalDeliveryDest` (`src/farmbench/tools/registry/logistics.ts:249`) |
+| Evidence class | `source-verified` |
 
-## Entity-specific checks
+## End-to-end trace
 
-- `canonicalDeliveryDest` is built from `receivingBands.receiving` via `Object.fromEntries(bands.map(b => [b.buyer_id, b.receiving_key]))`; for `feed_mill` the identity mapping is `feed_mill → feed_mill` — **PASS** (source-verified).
-- Bookings cannot be split across aliases: `bookedDeliveryBu` re-canonicalizes its `dest` before filtering `state.scheduled` by `productId`, and `haul_load` consumes the booking using the same canonical key — **PASS** (source-verified).
-- The buyer id stays authoritative for premium at settlement: `settle_elevator` reads `dest` from the requested value or the hauled lot's `buyerId` (stamped `effectData.dest` in `crop-haul.ts#applyHaulWorkOrder`), while the *capacity* key is canonical — **PASS** (source-verified). Note the economic consequence of there being no channel row is tracked under `FM-NO-MATRIX-ROW` in stage 4.
+1. `receiving.json` maps `feed_mill → feed_mill` (`line 26-28`); `CANONICAL_DELIVERY_DEST` is
+   derived from it; `canonicalDeliveryDest('feed_mill')` returns `'feed_mill'`.
+2. `schedule_delivery` stores `productId: dest` (canonical) in the `delivery` scheduled row
+   (`lines 1458-1468`).
+3. `bookedDeliveryBu` canonicalises the lookup key (`lines 579-595`), so a booking cannot hide
+   under an alternative spelling of the same key.
+4. `haul_load` finds the covering same-day booking regardless of buyer id, resolves
+   `bookedBuyerId` from `rankedBuyerId` (absent on scheduled rows) or the productId/channel
+   join, and uses the canonical dest when consuming the row (`lines 1128-1260`).
+5. On completion, `applyHaulWorkOrder` stores `buyerId: effectData.dest` on the received lot
+   (`crop-haul.ts:672`).
+6. `settle_elevator` reads `lot.buyerId` as `dest` when the caller does not pass one
+   (`logistics.ts:1644-1652`), so the settlement buyer is the canonical receiving key.
 
-## Findings
+## Assessment
 
-- No stage-specific finding beyond the pack-wide items in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **Executed:** a single canonical key (`feed_mill`) carries the booking, haul receipt and
+  settlement buyer; no alias-splitting path exists for this entity.
+- **Residual:** FM-06's unspecified `dest` in the advisory helper, and the fact that the received
+  lot's `storageStructureId` is always `'elevator'` (`crop-haul.ts:587`) while the buyer stays in
+  `buyerId`. The latter is consistent with `settle_elevator`'s `storageStructureId === 'elevator'`
+  requirement and is not split across aliases.

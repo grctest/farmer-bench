@@ -1,33 +1,69 @@
 # Stage 4 — Decision reach
 
-Verdict: **Pass**. Evidence class: **source-verified**. Frame `rain-gauge-audit-2026` / `standard` / default opening / 365 days — recorded, not executed.
+## Scope
 
-Claim: a gauge reading changes at least one real scouting or intervention decision through the public surface, not merely a prettier prompt string.
+A gauge reading changes at least one real scouting or intervention decision
+through the public surface, not merely a prettier prompt string.
 
-## Complete trace
+## Trace — where a rain gauge reading lands
 
-| Link | Exact source | Current behavior | Evidence class |
+| Public tool / action | Handler | What the gauge changes | Decision consequence |
 |---|---|---|---|
-| Pest/weed scouting → treatment | `info-economy.ts#scout_field_visit` (`:625-787`), especially `:679-705` and `:706-758` | For `focus=pest|weed`, `sensorNoiseMultiplier(..., ['field_sensor'], ...)` (0.72) feeds `createScoutingRecord`; the noisy observation values feed `pestTreatmentDecision`, whose `treat`/`economicThreshold` are persisted on the field scouting record via `toScoutingObservationState`. This is an intervention decision, not a string. | source-verified |
-| Spray threshold consumer | `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` (per `lat.md/precision-agronomy.md#Scouting`) | A fresh matching weed/pest scouting read is required before a spray; the gauge-shaped read therefore gates a real field action. | source-verified (docs + handler reference) |
-| Pest epidemiology read | `field-work.ts#pestEpidemiologyAdvice` noise block (`:841-887`) | `scoutingSensorMultiplier(infoNetwork?.sensors, 'pest', ...)` (0.72 via `field_sensor`) scales the observed weeds/insects/disease/quality values used for treatment advice. | source-verified |
-| Irrigation decision | `crop-animal-expansion.ts#schedule_irrigation` (`:295-339`) → `sensor-irrigation.ts#sensorIrrigationAdvice` (`:239-268`) → `#moistureNoiseMultiplier` (`:189-236`) | The gauge's public mirror (`soil_moisture`, baseline from `publishedSensorNoiseMultiplier`) narrows `errorMm`, changes `advisedMm`, and that millimetre value is passed to `createIrrigateWorkOrder` through `assertIrrigationOrderGates` (water rights, setbacks, pump state). | source-verified |
-| Strip-trial precision | `info-economy.ts#run_strip_trial` (`:980-1004`, `:1052`) | `sensorNoiseMultiplier(['field_sensor'])` feeds `createStripTrialRecord`; `stripTrialEstimate` and the year-end `stripTrialVarietyDecision` consume that precision into a published winning variety. | source-verified |
-| Weather truth excluded | `info-sensors.ts#weatherSensorMultiplier` (`:252-257`); `info-advice.ts:545-564` | Advice weather topics use `weather_station` only; the gauge (`field_sensor`/`soil_moisture`) does not sharpen weather or forecast truth. | source-verified |
-| Hidden truth withheld | `scouting.ts#scoutingObservation`; `sensor-irrigation.ts#sensorIrrigationAdvice`; `observe.ts#ADVISORY_PROJECTION_BASIS` (`:889`, `:4124`) | Reports expose noisy values and bands; exact soil moisture and rainfall draws are never published; info reads carry `settlementInput: false`. | source-verified |
-| Registration / availability | `registry.ts#TOOL_REGISTRY` (`:844`), `#availableToolsForState` (`:1054`) | `scout_field_visit` order 81 (observe, `'*'`), `schedule_irrigation` (field_work, `'M/A/E'`), `run_strip_trial` order 82 — each one entry, provider-visible. | source-verified |
-| Scheduler / Night | `crop-animal-expansion.ts:325-333` books a real work order; Night drift/recalibration (stage 3) changes the irrigation curve. | The advised millimetres reach the scheduler and settle through irrigation, not a preview. | source-verified |
-| Observation / alert | `scout_field_visit` returns `record`, `sensorMultiplier`, `subscriptionMultiplier` (`:779-784`); `get_scouting_history` (`:789-860`) | Agent can see the paid band and the decision output. | source-verified |
-| Ledger / NAV | Scouting and trials post their own fees (`:759`, `:1027`); irrigation settles water/energy through existing work-order paths. | No separate gauge-induced money mutation. | source-verified |
+| `scout_field_visit` (`action: scout_visit`) | `tools/registry/info-economy.ts` order 81 | `sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current)` for pest / weed / stand | Noisy `insects`/`disease`/`weedPressure` values; `pestTreatmentDecision` computes `treat`, `economicThreshold`, `currentPressure`, `profileId`; the treatment flag is persisted on `field.scoutingHistory` and returned to the agent |
+| `scout_field` (`action: scout`) | `tools/registry/field-work.ts` order 17.5 | `scoutingSensorMultiplier(infoNetwork?.sensors, 'pest', fieldId, current)` | Same pest scouting noise band used by the pest epidemiology / resistance readout |
+| `schedule_irrigation` | `tools/registry/crop-animal-expansion.ts` order 146.5 | `sensorIrrigationAdvice(...)` → `moistureNoiseMultiplier` | `advisedMm` (and therefore the proposed irrigation work order depth) changes with the noise draw; `confidencePct` changes |
+| `get_observation` field block | `engine/observe-views.ts` | same `sensorIrrigationAdvice` + `moistureSensorCoverage` | `irrigationAdvice.sensorDerived` / `sensorCount` exposes that the reading was sensor-informed |
+| `create_strip_trial` | `tools/registry/info-economy.ts` | `sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current)` | `stripTrials` plot noise; a less noisy trial reaches the `high` confidence band sooner |
+| `create_spray_work_order` completion | `engine/crop-operations.ts#applySpray...` | **not the gauge**: `hasRecentScouting` checks recency only (`application-constraints.ts#hasRecentScouting`) and `scoutingEfficacyFactor` returns 1 or 0.7 | A paid scouting visit changes settled spray efficacy (0.7 → 1.0); the gauge only sharpens the read, it does not enter this settlement factor |
+| weather advice (`get_advice` weather topics) | `tools/registry/info-advice.ts` | none — `weatherSensorMultiplier` selects only `weather_station` | gauge cannot change weather advice |
+| market advice | `tools/registry/info-advice.ts` | none — `marketSensorMultiplier` | gauge cannot change price advice |
 
-## Evidence / gate matrix
+Downstream consumers of the scouting record (`field.scoutingHistory`) that
+therefore inherit gauge-sharpened pressure:
 
-| Gate | Status | Evidence |
+- `engine/pests.ts#pestIncidentAdvisory` (observation-only pest incident read);
+- `engine/observe-alerts.ts` field decision projection;
+- `engine/observe-views.ts#fieldDecisionProjection` scouting read;
+- `tools/registry/field-work-resistance.ts` latest scouting evidence.
+
+## Booleans / thresholds affected
+
+- `pestTreatmentDecision` returns `treat: boolean` from the observed pressure
+  against a profile-specific economic threshold. A 0.72 multiplier moves the
+  draw toward hidden pressure, so the treat/no-treat call becomes more likely to
+  match reality — a genuine intervention decision, not a text change.
+- `sensorIrrigationAdvice.advisedMm` is the depth handed to
+  `createIrrigateWorkOrder`, so the gauge changes how much water is proposed.
+- `stripTrialEstimate` confidence bands depend on the trial's persisted noise
+  multiplier.
+
+## What is *not* reached
+
+- No settlement formula consumes the gauge band. Pest loss settlement uses the
+  hidden pressure / `pestSettlementEconomics`; irrigation settlement uses
+  persisted soil water (`lat.md/precision-agronomy.md#Variable rate` and
+  `water-rights.ts` note). The gauge's effect on outcomes is indirect and
+  mediated by the agent's choices.
+- The moisture focus in `scout_field_visit` ignores the gauge (RG-04), so
+  buying a gauge for a moisture scouting plan has a different, unpublished
+  value than for a pest plan.
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Pass | All four consumer tools are single, correctly phased, provider-visible entries. |
-| Reachable | Pass | Field existence, cash, hours, irrigation gates and catalog checks precede mutation. |
-| Executed | Pass | Handlers really pass 0.72 into `createScoutingRecord`, `sensorIrrigationAdvice`, `createStripTrialRecord`. |
-| Effective | Pass | `treat`, `advisedMm` and strip-trial variety decision are persisted consequences of the reading. |
-| Observable / recoverable | Pass | `record`, multipliers, `advice`, `estimate` and history are returned; enabling tools and result codes are explicit. |
-| Settled / durable | Pass | Decisions reach work orders/settlement; the gauge itself never mints value. |
-| Repeatable / economical | Technical pass; economics not established | Deterministic seeded draws; no 365-day viability run (F-07). |
+| Gauge reduces noise in pest/weed/stand `scout_field_visit` | source-verified | `info-economy.ts` order 81 (`sensorNoiseMultiplier(..., ['field_sensor'], ...)`) |
+| Gauge precision changes the treatment boolean | source-verified | `scout_field_visit` → `pestTreatmentDecision` |
+| Gauge changes `schedule_irrigation` `advisedMm` | source-verified | `info-economy`/`crop-animal-expansion.ts` order 146.5 → `sensorIrrigationAdvice` |
+| Gauge changes strip-trial noise | source-verified | `info-economy.ts` create-strip-trial path |
+| Gauge cannot change weather or market advice | source-verified | `#weatherSensorMultiplier`, `#marketSensorMultiplier` |
+| Spray-efficacy settlement uses scouting recency, not gauge precision | source-verified | `application-constraints.ts#hasRecentScouting`, `#scoutingEfficacyFactor` |
+| Moisture scouting path ignores the gauge | source-verified | `info-economy.ts` order 81 inline focus map (RG-04) |
+
+## Status
+
+**Partially functional** (source-verified). The gauge does reach real decisions
+(treatment, irrigation depth, trial confidence), but it is advisory-only at
+settlement, its mirrored `soil_moisture` kind lets it act as an irrigation
+sensor, and the moisture scouting contradiction means the advertised capability
+is inconsistent across paths. Not runtime-probed.

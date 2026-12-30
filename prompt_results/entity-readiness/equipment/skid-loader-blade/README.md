@@ -1,39 +1,65 @@
-# skid_loader_blade (Skid loader blade) — entity readiness audit
+# skid loader blade — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/plan-prompt/equipment-40-skid-loader-blade.md`.
+Audited entity: `skid_loader_blade` — "Skid loader blade", loader, T1, 2.1 m
+working width, 180,000¢ new / 90,000¢ used / 4,800¢/month lease.
 
-| Result | Summary |
-|---|---|
-| Technical support | The attachment is source-wired end to end as a distinct T1 `construct` machine: catalog identity, new/used/lease acquisition, self-propelled configuration with the 0.5 h / 8 kph mount switch, attachment-scoped construct binding, wear/weather/fuel, service/repair/lay-up, observation, auction resale, lien gates and NAV all have live callers. One core-loop defect remains: construct condition gain is a flat 10 points per completed order, not priced by work performed. |
-| Economic viability | **Not verifiable** without a runtime probe (no dispatcher run was performed). Source-derived arithmetic shows a used-blade purchase mints about 39,150¢ of NAV against a 90,000¢ price, and the flat construct gain lets a minimal order restore 10 structure-condition points regardless of hours, fuel or load. |
+Audit date: 2026-12-29. Evidence is re-derived from the current `src/` and
+`lat.md/` tree; no earlier audit report is used as evidence.
 
-## Persona and scope (recorded for every stage)
+## Persona framing
 
-- **Fixed seed:** `3` (the reference fallback seed). **Ruleset:** `standard` (no opt-in power/availability flags).
-- **Opening scenario:** fresh opening farm; agent acquires `skid_loader_blade` (new 180,000¢ / used 90,000¢; lease 4,800¢/month), configures it with `subTask: grade`, binds it to a `construct` work order on a structure, refuels, maintains, lays up for winter and resells.
-- **Horizon:** 365 crop-year days, 4 phases/day, 1,460 ticks; a second-year persistence check is described but not executed.
-- **Runtime:** **not re-probed.** No fixed-seed dispatcher probe and no tests were run per operator instruction. Findings are **source-verified** (or **historical** where they cite the prior pack); no claim of runtime success is made.
+- Seed: fixed `1` (any provider run in this audit would use seed 1).
+- Ruleset: `realism_v1` (the sole ruleset).
+- Opening scenario: standard `buildStartingState` — 40-acre starting lease,
+  opening fleet, six structures at 60–80% condition.
+- Horizon: 365 days × 4 phases (1,460 ticks).
+- Agent loop: acquire the blade (new/used/lease), configure it to the skid
+  loader, bind it to a `construct` structure work order, work the order,
+  service/repair/lay it up, then resell it and read NAV.
 
-## Stage index (section 3 of the prompt)
+## Verdict
 
-| # | Stage document | Verdict |
-|---|---|---|
-| 1 | [Identity and catalog](01-identity-catalog.md) | Fully functional |
-| 2 | [Acquisition and distinctness](02-acquisition-distinctness.md) | Partially functional (economic finding BLF-USED-NAV) |
-| 3 | [Configuration and mount](03-configuration-mount.md) | Fully functional |
-| 4 | [Construction work enabled](04-construction-work.md) | Partially functional (Critical EQ-C1) |
-| 5 | [Field conditions and wear](05-field-conditions-wear.md) | Fully functional (Low BLF-FUEL-CATALOG drift) |
-| 6 | [Service, repair and lay-up](06-service-repair-layup.md) | Fully functional |
-| 7 | [Observation and alerts](07-observation-alerts.md) | Fully functional |
-| 8 | [Resale and NAV](08-resale-nav.md) | Fully functional (economic caveat BLF-USED-NAV) |
-| 9 | [Failure modes and recovery](09-failure-modes-recovery.md) | Fully functional |
-| 10 | [Profit, invariants and repeatability](10-profit-invariants-repeatability.md) | Not verifiable |
+**Partially functional** — the attachment is a real, distinct catalog machine
+with a complete acquisition → configure → construct → wear → service → resale
+loop, but two gates are not honest:
 
-## Companion documents
+- **Critical (EQ-C1):** a completed construct job grants a flat
+  `CONSTRUCT_CONDITION_GAIN_PCT = 10` structure condition points regardless of
+  acres/hours worked, minting ~285,000–357,000¢ NAV per structure per year for
+  minutes of blade time.
+- **High (BLF-H1):** the loader construct suitability (`subTask`) and overload
+  (`actualLoadT`) gate is unreachable through the public work-order surface, so
+  a bare loader or wrong attachment can complete a construct job whenever the
+  order omits `requiredAttachmentId`.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, inspected sources, probe status and limits.
+Technical support: working end to end in source (every stage has a real
+tool → handler → engine mutation → observation → ledger/NAV path).
 
-## Findings summary
+Economic result: **not re-probed** (no fixed-seed dispatcher run was
+authorised). Source arithmetic shows the blade's own resale is dominated by the
+25% used haircut and that its only positive return is the flat construct grant
+(see 10-profit-invariants-repeatability.md).
 
-Critical 1 · High 0 · Medium 1 · Low 1. See [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence classes
+
+- `source-verified` — read directly from the current tree.
+- `committed-artifact` — a checked-in test or generated JSON asserts it.
+- `runtime-probed` — none in this pass; no dispatcher, `bun test`, or provider
+  run was executed.
+- `historical` — prior report IDs, not current status.
+
+## Report contents
+
+- [01-identity-catalog.md](01-identity-catalog.md)
+- [02-acquisition-distinctness.md](02-acquisition-distinctness.md)
+- [03-configuration-mount.md](03-configuration-mount.md)
+- [04-construction-work.md](04-construction-work.md)
+- [05-field-conditions-wear.md](05-field-conditions-wear.md)
+- [06-service-repair-layup.md](06-service-repair-layup.md)
+- [07-observation-alerts.md](07-observation-alerts.md)
+- [08-resale-nav.md](08-resale-nav.md)
+- [09-failure-modes-recovery.md](09-failure-modes-recovery.md)
+- [10-profit-invariants-repeatability.md](10-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

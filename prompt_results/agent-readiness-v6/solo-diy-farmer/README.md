@@ -1,49 +1,75 @@
-# Solo do-it-yourself farmer (no employees) - agent-readiness audit
+# The solo do-it-yourself farmer (no employees)
 
-Prompt: `prompts/scenario-prompts/04-solo-diy-farmer.md`
-Audited: FarmBench source tree at `/workspace/farmer-bench` (`realism_v1`, sole ruleset).
-Mode: **source-only audit**. No tests, no full check chain, no live model provider and no dispatcher probe were run (operator constraint; probe not authorized). Therefore **no claim below is runtime-probed**.
+Audit report for `prompts/scenario-prompts/04-solo-diy-farmer.md`. Re-derived from current
+`src/` and `lat.md/` on 2026-12-28. Source-only audit: no runtime probe was executed, so
+nothing below claims that a dispatcher call succeeded at runtime.
 
-**Overall verdict: Partially functional**
+## Verdict
 
-- **Technical support: Partially functional.** The single-owner loop is exposed, reachable and executed over the real tool surface: one owner crew slot is derived from state (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`), work orders bind `W-owner` (`src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`), the scheduler progresses one order at a time and applies fatigue slip (`src/farmbench/engine/scheduler/index.ts#slipForOperator`), chores mutate directly, and the four-phase day with `end_phase`/`end_day`/`advance_one_day`/sleep runs through one dispatcher (`src/farmbench/runner/dispatcher.ts#invokeToolCore`). The loop is supported, but the owner's hour authorities disagree with each other, a paused operator order can hold the only owner slot, T2/T3 machine acquisition requires a certification only a hired worker can earn, the published pumpkin hand-harvest cost is never settled, and cancellation never books the published sunk cost.
-- **Economic result: Not established.** There is no fixed-seed no-hire margin. The only committed no-hire 365-day artifact is unprofitable on every published seed (`docs/reference/scripted-year-baseline.json`: -23,045,970 / -27,508,202 / -16,597,981 cents against a 35,110,638-cent opening NAV), and it records zero harvested crop lots, so it cannot demonstrate a harvesting solo season either. It is committed-artifact evidence of a negative result, not proof that no solo strategy can profit.
+**Partially functional.**
 
-## Persona record
+- **Technical support:** the solo path is exposed, reachable and wired end-to-end through the
+  public tool surface for a one-person crop season (orientation → input acquisition → owner
+  work orders → phase/Night settlement → sale → ledger/NAV). Several material defects remain in
+  owner-work accounting, paused-order recovery guidance, cancelled-order sunk-cost accounting
+  and owner-hour constant drift. One-person capacity is not silently supplemented with phantom
+  crew, and the `crewHint` advice is honest (`solo run is viable`).
+- **Economic result:** **not demonstrated.** No fixed-seed, no-hire 365-day run reaches a
+  positive terminal NAV in the committed artifacts. The shipped no-hire driver
+  (`scripted_farm_year`) is unprofitable on seeds 1–3 (`docs/reference/scripted-year-baseline.json`),
+  and its recorded `harvestedCropLots` is `0` on all three seeds. That artifact is dated
+  evidence, not proof of today's runtime outcome, and it cannot prove persona profitability.
 
-| Item | Value |
+## Persona protocol (recorded, not runtime-probed)
+
+| Knob | Value |
 |---|---|
-| Seed | `1` (fixed for any hypothetical run; **no run executed**) |
-| Ruleset | `realism_v1` (sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` opening from `src/farmbench/engine/scenario.ts#buildStartingState`: field `F-001` (40 ac, 200 m x 809 m, two zones), 10,000,000c cash, opening fleet, layer herd `H-001` (60 head), 1,000 L opening diesel |
-| Horizon | 365 days / 1,460 ticks (4 phases/day), one crop year |
-| Persona | Owner is the entire crew: never hires a worker, never uses `assign_task`, never delegates a work order. Ignores `crewHint`/`hire_worker` and contractor levers. |
-| Production choice | `corn_early`/`soybean` rotation (the shipped scripted rotation) plus the opening layer flock; hand-harvest and flower enterprises examined as boundary cases |
+| Fixed seed | `"1"` (the seed the committed reference sweep uses; seeds 2 and 3 are the alternate controls) |
+| Ruleset | `standard` (difficulty never alters rules or scoring) |
+| Opening scenario | default `standard` opening state from `createRun` / `buildStartingState` (no `allFields` scripted shortcut assumed for the persona) |
+| Horizon | 365 days × 4 phases = 1460 ticks (one crop year), then a repeat cycle to verify rollover |
+| Delegation | none: no `hire_worker`, no `assign_task`, no `delegate_work_order`, no `hire_contractor` |
 
-## Stages
+Evidence classes used in this report:
 
-| # | Stage | Document | Verdict |
+- **source-verified** — read directly from the current tree.
+- **committed-artifact** — a checked-in JSON/evidence file; dated, not re-run here.
+- **runtime-probed** — none: no dispatcher probe was authorised or executed.
+- **historical** — prior report claims referenced only as leads.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-acquisition.md](stage-2-acquisition.md)
+- [stage-3-work-execution.md](stage-3-work-execution.md)
+- [stage-4-daily-life-loop.md](stage-4-daily-life-loop.md)
+- [stage-5-rest-and-resume.md](stage-5-rest-and-resume.md)
+- [stage-6-production-and-sale.md](stage-6-production-and-sale.md)
+- [stage-7-profit.md](stage-7-profit.md)
+
+## Findings at a glance
+
+| ID | Severity | Summary | Status |
 |---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | Acquisition | [stage-2-acquisition.md](stage-2-acquisition.md) | Partially functional |
-| 3 | Work execution | [stage-3-work-execution.md](stage-3-work-execution.md) | Partially functional |
-| 4 | Daily life loop | [stage-4-daily-life-loop.md](stage-4-daily-life-loop.md) | Partially functional |
-| 5 | Rest and resume | [stage-5-rest-and-resume.md](stage-5-rest-and-resume.md) | Partially functional |
-| 6 | Production and sale | [stage-6-production-and-sale.md](stage-6-production-and-sale.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| SOLO-01 | High | No fixed-seed no-hire profitable margin; committed baseline is unprofitable on seeds 1–3 | Open |
+| SOLO-02 | Low | `get_owner_status` omits owner-hours cap/remaining; only observation and `get_action_capacity` publish them | Partially resolved |
+| SOLO-03 | — | Validated enabling-tool references at the attribution choke | Resolved (source-verified) |
+| SOLO-04 | High | Solo-owner exhaustion pause guidance names crew-only tools (`rest_worker` / `delegate_work_order`) | Open |
+| SOLO-05 | High | Owner-hours seam under-accounts real field hours; the 10 h/12 h owner budget is binding-only | Open |
+| SOLO-06 | Medium | Auto-cancel `sunkCostCents` is hard-coded to 0 and no engine caller computes a non-zero value | Open |
+| SOLO-07 | Medium | Owner-hour ceiling constants diverge (hard-coded 16 h vs `OWNER_OPERATOR_BANDS.maxHoursPerDay` 12 h) | Open |
+| SOLO-08 | Low | `ownerWorkOutcome` / `heroScheduleDetected` are exported with no live engine caller | Open |
 
-Supporting documents:
+## Method
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact fixes, positive/negative regression scenarios.
-- [verification.md](verification.md) - method, symbol verification table, evidence inventory, coverage gaps.
+- Re-derived every cited symbol from current `src/` before consulting any prior audit; prior
+  reports were used only as leads.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` →
+  handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`; did not run `bun test` or the
+  full check chain; did not call a live model provider.
+- `prior/` and `probes/` were not touched (neither exists in this folder).
 
-## Evidence labels
-
-- **source-verified** - read directly in current `src/farmbench` source during this session.
-- **committed-artifact** - a checked-in artifact or lat.md statement: dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - **none** in this audit.
-- **historical** - prior audit notes, used only as leads after current-source analysis. The prior v6 report archive named by the operator (`/tmp/opencode/agent-readiness-v6-archive/solo-diy-farmer/`) was not present in this environment, so no historical document was consulted.
-
-## Scope guardrails applied
-
-The owner's home life and succession planning were not audited. Owner fatigue appears only as an operational constraint on tool availability and capacity. Worker injury/illness was read only where the solo owner shares a gate with hired labour. Foreman/management tech trees were not audited because this persona never hires. `plans/` and `deferred/` were not read, and no source, test, catalog, configuration or `lat.md` file was modified.

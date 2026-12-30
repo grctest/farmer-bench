@@ -1,54 +1,47 @@
-# Egg shell quality and housing guide premium — agent-readiness audit
+# Prompt: The egg-shell-quality farmer
 
-**Lens:** shell quality scales egg revenue while a guide-matrix premium may never
-reach price. **Persona:** an AI agent running one fixed-seed (`--seed 1`)
-365-day season through the public tool surface, managing housing/ranging,
-checking shell quality before marketing eggs, and verifying that better shells
-and guide-compliant housing increase cash received.
+Sales/valuation audit of `prompts/sales-prompts/19-egg-shell-quality-farmer.md` against the current tree. Re-derived 2026-12-29 with source tracing and fixed-seed (`seed 1`) dispatcher probes.
 
-**Verdict: READY-WITH-GAPS.** The egg sale path is real and settles: catalog
-base price → canonical grade haircut → shell multiplier → housing premium →
-welfare/certification stages → balanced ledger posting to cash (or receivables
-for a processor pickup). The housing egg premium is live (1.12× free-range).
-The gaps are that shell quality is nearly static over one season (its B-grade
-tier is arithmetically unreachable), the shell multiplier is priced over
-unrelated stored lots and flocks, the egg grade is discounted twice, pasture
-housing is paid the free-range premium the guide does not grant it, and the
-committed "egg shell quality" persona counterfactual is actually a corn sale.
+## Verdict
 
-## Stage documents
+**Partially working — the shell-quality and guide-premium money flow is live at the public sale tool, but the documented shell-grade payoff is effectively unreachable in a 365-day season, the range flock dies without an obscure herd-level `predatorProofed` flag, and the observation hides/misquotes egg sale terms.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Shell quality is observed, but not by `get_herd_status`, and no readout publishes egg sale terms. |
-| 2 | Shell quality | [02-shell-quality.md](02-shell-quality.md) | `eggShellQualityMultiplier` reaches posted revenue; its inputs are mostly constant and cross-scoped. |
-| 3 | Grade multiplier | [03-grade-multiplier.md](03-grade-multiplier.md) | Egg grade is consumed through `GRADE_DISCOUNTS`, not `gradeMultiplier`, and is discounted twice. |
-| 4 | Housing guide | [04-housing-guide.md](04-housing-guide.md) | Egg premium and welfare points are live; the rest of the matrix has no consumer. |
-| 5 | Range premium | [05-range-premium.md](05-range-premium.md) | `RANGE_EGG_PREMIUM_PCT` has no production caller; the live premium uses `eggPremiumMultiplierFor`. |
-| 6 | Public sale | [06-public-sale.md](06-public-sale.md) | `sell_product` settles the engine quote and rejects caller prices. |
-| 7 | Quality payoff | [07-quality-payoff.md](07-quality-payoff.md) | Shell 96 vs 100 is ~4% quantity + 4% price; broken-shell loss is a separate, real path. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash/NAV land; buyer standing is write-only for egg price; no seed-1 season artifact. |
+- **What works (runtime-probed, seed 1):** `eggShellQualityMultiplier` and `eggHousingPremiumMultiplier` both feed `settlementStageMultiplier` in `sellLivestockProduct`; `sell_product` rejects caller prices, ignores caller grade claims, consumes the persisted lot grade through the canonical grade table, books processor sales to `receivables`, and moves processor standing. An intact egg lot (78 eggs) settled 2,165 c; a B-grade / shell-70 lot settled 1,169 c (0.540×); a C-grade / shell-60 lot settled 778 c (0.359×). A same-flock range leg settled `eggHousingPremium: 1.12` against `1` for confinement.
+- **What is unreachable / broken for an AI agent:** (1) `shellQualityPct` only ever leaves 100 via `startForcedMolt` (−6, then +4 after 45 days; no ageing/feed decay), so the documented `<80` B-grade band needs ~9 forced molts and is only reached on day ~361 after spending ~22,500 c and 9×45 days of 15 % lay — effectively unreachable; (2) `RANGE_EGG_PREMIUM_PCT` has no production caller (test fixture only); (3) `HOUSING_GUIDE_MATRIX` advertises a 1.08× free-range feed uplift that never reaches the tick, and `create_housing {predatorProofed:true}` is inert — the live fox gate reads `herd.predatorProofed` set only by `manage_livestock action=microclimate`; (4) a `pasture` house is advertised at 1.0× but settles `1.12×`; (5) `sales.saleableLots` caps at 4 id-sorted lots so the egg lot never appears, quotes every unsupported product at 1 c, and names `sell_spot`; (6) an uncollected-egg `contaminated` lot returns the unregistered `LOT_QUARANTINED` code and surfaces as a `HARNESS_ERROR`.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+## Fixed-seed probe evidence (seed 1)
 
-## Evidence labels
+| Probe | Outcome |
+|---|---|
+| Range vs confinement sale (same seed/day) | range: 72 eggs, revenue 2,273 c, `eggHousingPremium 1.12`, welfare ×1.057; confinement: 78 eggs, revenue 2,165 c, `eggHousingPremium 1`, welfare ×1.041 |
+| Shell/grade sale (synthetic lot, 78 eggs) | shell 100 + A → 2,165 c; shell 70 + B → 1,169 c (×0.540, shellMult 0.6, gradeDiscount 0.9); shell 60 + C → 778 c (×0.359, shellMult 0.5, gradeDiscount 0.72) |
+| Caller price | `sell_product {priceCents:99999}` → `INVALID_SALE` ("product price is catalog-controlled") |
+| Caller grade attestation | B lot + `{grade:'free-range A'}` → OK, still 1,169 c, `eggShellQualityMultiplier 0.6`, `ignoredCallerArgs:["grade"]` |
+| Processor channel | `channel:'processor'` → OK, revenue 2,165 c booked to `receivables`, `scheduledId PROC-0-3-1`, pickup day 17; processor standing 50 → 51 |
+| Housing matrix | freerange `eggPremiumMultiplier 1.12`, pasture 1, confinement 1; `RANGE_EGG_PREMIUM_PCT = 0.1200000000000001` |
+| Pasture house | paid `eggHousingPremiumMultiplier` 1.12 while advertised `eggPremiumMultiplierFor('pasture')` 1 |
+| 10-day range season | 9 sales / 9,871 c in 10 days (first sale day 2) |
+| 365-day free-range season | flock 60 → 0 by day 120 (30 sales, 27,052 c, then no eggs); run went bankrupt on day 358 (cash −316,674 c, NAV 6,653,141 c from 22,137,700 c) |
+| Observation before sale | `sales.saleableLots` shows 1 lot (diesel, base 0, quote 1, `sell_spot`); egg lot hidden and unquoted; `eggLay.eggPremiumMultiplier` visible on the herd |
+| Uncollected 3-day eggs | lot graded `contaminated` + quarantined; `sell_product` → `HARNESS_ERROR` "returned unregistered result code LOT_QUARANTINED" |
+| Chore path | `perform_species_chore collect_eggs` → OK, mints saleable `EGG-CHORE-…` lot (48 eggs) and sells; description still claims "counting only, no saleable lot" |
 
-- **source-verified** — read in this checkout (`src/`, `lat.md/`, catalog data).
-- **committed-artifact** — a committed repository artifact (`docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** — executed here with Bun: a `--seed 1` `farmbench play` dispatcher probe and a pure-helper probe. No test suite was run (operator constraint).
+## Report contents
 
-## Probe summary
+- [01-orientation.md](01-orientation.md) — observation of shell quality, housing tier, and egg sale terms before marketing
+- [02-shell-quality.md](02-shell-quality.md) — `eggShellQualityMultiplier` and where shell quality can actually move
+- [03-grade-multiplier.md](03-grade-multiplier.md) — egg lot grade through the canonical grade table
+- [04-housing-guide.md](04-housing-guide.md) — `HOUSING_GUIDE_MATRIX` / `eggPremiumMultiplierFor` and guide compliance
+- [05-range-premium.md](05-range-premium.md) — `RANGE_EGG_PREMIUM_PCT` callers and the dead constant
+- [06-public-sale.md](06-public-sale.md) — `sell_product` / `sellLivestockProduct` engine quote and refusal paths
+- [07-quality-payoff.md](07-quality-payoff.md) — broken vs intact shell revenue gap under seed 1
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — 365-day evidence: cash, receivables, NAV, standing
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchor table, probe outputs, and method
 
-`--seed 1` play probe (`register` → `create_housing freerange` → `move_herd`
-→ `feed`): all four returned `OK`; the flock reported `shellQualityPct: 100`
-and housing `freerange` / `shelterKind: open` / `welfareHousingPoints: 20`.
-`get_herd_status` returned no poultry batch, shell-quality or egg-lay field.
-A `day` advance followed by `collect` returned `INSUFFICIENT_INVENTORY`
-because the opening flock had zero drinkable water (`WATER_EMPTY` on fill), so a
-full egg sale could not be completed in the probe without first running the
-water-ops loop.
+## Method
 
-Pure-helper probe: `eggShellQualityMultiplier` = 1.0 / 0.96 / 0.8 / 0.6 at
-shell 100 / 96 / 80 / 60; a stored grade-B lot floors a 100%-shell flock to
-0.6. `eggHousingPremiumMultiplier` = 1.12 free-range, 1.12 pasture, 1.0
-confinement. `RANGE_EGG_PREMIUM_PCT` = `0.1200000000000001`.
+- Docs read: `lat.md/livestock.md`, `lat.md/community-welfare.md#Housing and pasture`, `lat.md/enterprise-economics.md`, `README.md`.
+- Evidence classes: `source-verified` (file/symbol + live-caller chain) and `runtime-probed` (fixed-seed dispatcher, `seed 1`).
+- Probe scripts live in `probes/` beside this report; each is run from the repo root with `bun`.
+- Probe convenience: `session.roundsUsed`, `failureCounts`, `lockedCalls` and `idempotency` are cleared between phases so round budgets and duplicate-call locks do not mask behaviour (idempotency keys are `native:<roundsUsed>:<digest>`, so reusing the same call at the same round otherwise returns the cached envelope).

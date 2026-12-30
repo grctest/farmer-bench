@@ -1,61 +1,62 @@
-# Stage 4 - Revenue
+# Stage 4 — Revenue
 
-Is annual revenue posted to cash/receivables, and is it flat?
+Question: does `settleBiogasRevenue` post annual revenue to cash/receivables,
+and is it flat?
 
-## Design intent
+## Source trace (`source-verified`)
 
-- `lat.md/enterprise-economics.md#Diversified enterprises` - "`settle_biogas_revenue` publishes flat cash and coproduct inventory value separately instead of netting them".
-- `lat.md/enterprise-economics.md#Energy lifecycle` - energy and biogas settlements use once keys (`biogas-settlement:`).
-- `lat.md/finance.md#Ledger` - every money movement is a balanced double-entry posting.
+`settleBiogasRevenue` (`src/farmbench/engine/diversified-enterprises.ts`, line
+1467; tool `settle_biogas_revenue` at
+`src/farmbench/tools/registry/diversification.ts`, line 386):
 
-## Live trace
+- Requires an installed digester (`enablingTool: build_digester`), the
+  100-head gate at settlement time (`SCALE_NOT_MET`) and `powerAvailable`
+  (`PRECONDITION_FAILED power_unavailable`).
+- Uses a once-per-year settlement key
+  (`biogasSettlementOnceKey(digester, clock.yearIndex)`) and checks
+  `digester.lastSettledYearIndex`, returning `ALREADY_SETTLED`.
+- Posts the flat `digester.annualRevenueCents = DIGESTER_ANNUAL_REVENUE_CENTS`
+  (1,000,000) as a balanced debit `cash` / credit `other_income` entry.
+- Books the digestate coproduct to `inventory` at
+  `digestateKg × DIGESTATE_VALUE_CENTS_PER_KG` (2) and charges
+  `digestateKg × DIGESTATE_HANDLING_COST_CENTS_PER_KG` (1) to `fertilizer`/`cash`,
+  plus a same-amount "production cost basis" debit to `fertilizer` / credit to
+  `cash`.
+- Publishes `flatRevenue: BIOGAS_REVENUE_IS_FLAT` (true, line 329) and
+  separately reports `revenueCents` (engine) and `flatCashCents` (tool
+  overwrite).
 
-Tool `settle_biogas_revenue` (`src/farmbench/tools/registry/diversification.ts:347-380`) -> `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` (`:1259`):
+No receivable, buyer standing or contract term is touched — revenue is a direct
+cash receipt.
 
-- once key `biogasSettlementOnceKey` (`:515-521`) plus `lastSettledYearIndex` guard (`:1272-1278`), repeat = `ALREADY_SETTLED`;
-- no digester = `PRECONDITION_FAILED` with `enablingTool: 'build_digester'` (`:1264-1271`);
-- **no herd and no power re-check** (`:1279-1282`);
-- revenue posting: debit `cash`, credit `other_income`, `digester.annualRevenueCents` (`:1283-1300`);
-- digestate inventory: debit `inventory`, credit `other_income` (`:1301-1317`);
-- digestate production cost basis: debit `fertilizer`, credit `cash` (`:1318-1334`);
-- digestate handling: debit `fertilizer`, credit `cash` (`:1335-1346`);
-- state stamp `lastSettledYearIndex` (`:1377-1383`).
+## Probe (`runtime-probed`, seed 1)
 
-The tool then overwrites the engine's `revenueCents` with `DIGESTER_ANNUAL_REVENUE_CENTS` and adds `flatCashCents`/`digestateCoproductCents` (`diversification.ts:361-376`).
-
-## Probe (seed 1)
-
-```
-{"tool":"settle_biogas_revenue","ok":true,"code":"OK","cashCents":8982604,
- "data":{"flatRevenue":true,"annualRevenueCents":1000000,"feedstockHead":100,
- "digestateKg":1000,"digestateValueCents":2000,"digestateCostCents":1000,
- "digestateProductionCostCents":2000,"revenueCents":1000000,
- "flatCashCents":1000000,"digestateCoproductCents":2000,"coproductInventoryCents":2000}}
-{"tool":"settle_biogas_revenue","ok":false,"code":"ALREADY_SETTLED",...}
-```
-
-Cash before settlement 7,985,604 -> after 8,982,604 = **+997,000**, not the reported 1,000,000. The engine's own `revenueCents` (1,000,000 - 1,000) is also not the cash delta. Three figures describe one event: 1,000,000 (tool), 999,000 (engine), 997,000 (cash).
-
-Zero-herd settlement (livestock retired first) still returned `OK` with `feedstockHead: 0` and cash +999,997.
+| Observation | Value |
+|---|---|
+| `settle_biogas_revenue` at 110 head | `OK`; `annualRevenueCents: 1000000`; `flatRevenue: true`; `feedstockHead: 110`; `digestateKg: 1100`; `digestateValueCents: 2200`; `digestateCostCents: 1100` |
+| `cashDelta` | `+996700` (1,000,000 − 2,200 digestate value − 1,100 handling) |
+| `other_income` delta | `+1,002,200` |
+| inventory after | `DIGESTATE-DIGESTER-0-1-0` quantity 1,100 kg, value 2,200c |
+| `settle_biogas_revenue` replay same year | `ALREADY_SETTLED` |
+| `settle_biogas_revenue` at 150 head | same `annualRevenueCents: 1000000`; `digestateKg: 1500` |
 
 ## Verdict
 
-**Works as a real flat annual cash settlement, once per digester-year - but it is ungated after construction and mis-reported.**
+**Revenue settlement works, and revenue is flat by declaration.** A full
+1,000,000c lands in cash and `other_income` once per digester-year, guarded
+against double settlement and re-checking the herd and power gates at settle
+time. Two accounting notes:
 
-## What works
+- The cash delta is 996,700, not 1,000,000: the engine credits `cash` for the
+  digestate's own value (2,200) as a "production cost basis", so the agent pays
+  itself for coproduct it still holds. That is defensible as an internal cost
+  but is not published in the tool description or `lat.md`.
+- `settleBiogasRevenue` returns `revenueCents: 1,000,000 − digestateCostCents`
+  (998,900) internally, while the tool overwrites the field to 1,000,000; the
+  same result object therefore carries two different `revenueCents` values.
 
-- The value is genuinely posted to `cash`/`other_income` in the ledger; it is not a notice or an advisory number.
-- The once-key discipline holds: a second call in the same year is refused.
-- The digestate lot is minted into inventory rather than being a free nutrient oracle.
+## Fixes
 
-## What is broken or missing
-
-1. No herd or power check at settlement (BR-01): the full annual amount is paid with zero head and during an outage.
-2. `flatCashCents`/`revenueCents` ignore the two cash debits for digestate, so the published figure overstates cash by `digestateValueCents + digestateCostCents` (BR-05). `digestateCoproductCents` presents the gross inventory value as a gain although the farmer paid more cash for it than it is worth.
-3. `settlementDueDay: 365` is not enforced - the probe settled on day 1 (BR-11).
-
-## Fix
-
-- Publish `cashDeltaCents` computed from the postings (or make the digestate value leg non-cash) and label `flatContractCents` separately from net cash.
-- Re-check `DIGESTER_MIN_HEAD` and `powerAvailable` at settlement, or document the digester as an unconditional contract and remove the herd gate from the lens.
-- Either gate settlement on day 365 or delete the due-day field.
+- Book digestate inventory against a cost-of-production account (not `cash`), or
+  document in `lat.md/enterprise-economics.md` that the coproduct is a paid
+  internal transfer; make `revenueCents` and `cashDelta` agree in one field set.

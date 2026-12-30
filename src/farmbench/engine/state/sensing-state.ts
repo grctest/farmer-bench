@@ -13,6 +13,18 @@ export interface HarvestLogEntry {
   readonly acres: number;
   /** Bushels lost to harvest exposure (moisture/delay/shatter) at completion. */
   readonly exposureLossBushels?: number;
+  /** Harvest-exported nutrients (kg/ha) at completion (F14). */
+  readonly nutrientExportKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
+  /** Nutrients returned to the soil pool rather than exported. */
+  readonly nutrientReturnedKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
 }
 
 /** Purchased sensor, station, probe or monitor and its service state. */

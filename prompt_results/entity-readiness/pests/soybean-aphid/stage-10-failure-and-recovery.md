@@ -1,58 +1,30 @@
 # Stage 10 — Failure modes and recovery
 
-**Verdict: Fully functional** for the enumerated aphid failure modes (all refusals
-are specific, non-destructive and recoverable; no lot or cash is minted on a
-rejection). Evidence class: **source-verified** (static; no runtime probe).
+**Status: Partially functional (source-verified).** Rejections are specific and non-destructive;
+the weather-washed spray does not actually weaken pest control (F-03).
 
-## Evidence matrix
+| Failure mode | Code / gate | Non-destructive? | Recovery path | Class |
+|---|---|---|---|---|
+| Out-of-stage aphid | `profileForCropState` excludes out-of-stage; scout `treat=false`; spray → `BELOW_ACTION_THRESHOLD` (`field-work-resistance.ts:103-122`) | yes (no state change) | scout in the next window | source-verified |
+| Insufficient cash | `createSprayWorkOrder` `INSUFFICIENT_FUNDS` (checks cash + operating line); `releaseBeneficials` `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line`, `sell_grain` | source-verified |
+| Blocked label / PHI / REI / buffer | `LABEL_VIOLATION` (`BLOCKING_LABEL_REASONS`: PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED); otherwise logged violation and priced | yes | wait/rotate product/choose another field | source-verified |
+| Weather-washed spray | `sprayRainWashoffFactor` only feeds resistance/seedbank — **no efficacy gate** | n/a | re-spray (but reset still full) | **gap** (F-03) |
+| Untreated outbreak | `fieldPestQuality` floor (`pest_outbreak` → 0.55) and quality integral | yes | scout + spray | source-verified |
+| Caller-forged efficacy | no `efficacy`/`cost` argument; profile is the sole authority | yes | n/a | source-verified |
+| Duplicate treatment | `DUPLICATE_SPRAY` (same product, same day) / `DUPLICATE_RELEASE`; no re-charge via `weedChargeOrderTag` | yes | pick a different product (resistance rotation) | source-verified |
+| No fresh scouting | `ENABLING_TOOL_REQUIRED` with `code: 'SCOUT_REQUIRED'`, `enablingTool: 'scout_field'` | yes | `scout_field` | source-verified |
+| Resistance gate | `RESISTANCE_LIMIT` at 0.9 | yes | rotate mode of action / mechanical pass | source-verified |
 
-| Failure mode | Result / code | Non-destructive evidence | Class |
-|---|---|---|---|
-| Out-of-stage pest | `profileForCropState` excludes stage (`pests.ts:550–556`); `fieldPestQuality` value 0 (`agronomy.ts:974–984`); advisory `stageSusceptible` zero (`pests.ts:1092,1163`) | No state write; profile selection is pure | source-verified |
-| Insufficient cash for treatment | `beneficials.ts:172–174` → `INSUFFICIENT_FUNDS`; spray order creation checks cash via capacity/binding gates | Returns before ledger post | source-verified |
-| Blocked label / PHI window | `field-work.ts:425–439` `LABEL_RATE_EXCEEDED`; `work-order-label-checks.ts#BLOCKING_LABEL_REASONS` (PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED); `closedWindowBlock` (385–388) | Returns `{state,...}` unchanged before `createSprayWorkOrder` | source-verified |
-| Weather-washed spray (drift/rain) | `sprayDriftDecision` (`application-constraints.ts:40`, `community.ts:1037`) → `PRECONDITION_FAILED` with `enablingTool:'get_drift_risk'` (`field-work.ts:403–416`); drift flag lowers deposit (`agronomy.ts:864–886,1083–1085`) | No charge on refusal; deposit effect only on completed pass | source-verified |
-| Untreated outbreak | No refusal — loss persists via `pestQualityFloor` (`pests.ts:287–293`) and `stand.cumulativeQuality`; alert points to `spray_field` / `release_beneficials` | Scouting history and alerts disclose; no minted lot | source-verified |
-| Caller-forged efficacy / cost | `pestTreatmentDecision` overrides exist but no tool caller supplies them (`field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts:785`); treatment charge uses profile (`pests.ts:295–303`); `pestCropValueCentsPerAcre` state-derived (`701–711`) | Only engine-owned cost reaches ledger | source-verified |
-| Duplicate treatment | `field-work.ts:440–460` `DUPLICATE_SPRAY` (7-day window, `application-constraints.ts:1138–1172`); `DUPLICATE_RELEASE` (`field-work.ts:1745–1759`) | Refusal before order/release write | source-verified |
-| Missing/stale scouting | `ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` (`field-work-resistance.ts:22,165–193`); `BELOW_ACTION_THRESHOLD` (196–218) | Refusal with `enablingTool:'scout_field'`, no state change | source-verified |
-| Extreme resistance | `RESISTANCE_LIMIT` (`field-work-resistance.ts:25,256–...`) | Refusal before order creation | source-verified |
+## Trace
 
-## Complete trace
+- **Handler:** `createSprayWorkOrder` (`registry-work-orders.ts:2001`), `sprayThresholdBlock`
+  (`field-work-resistance.ts:130`), `createSprayWorkOrder` in `field-work.ts:348`,
+  `releaseBeneficials` (`beneficials.ts:132`).
+- **Ledger:** no posting on rejection (cash before = after in `invokeTool` failure receipt).
+- **Observation:** each refusal carries `enablingTool`/`enablingTools` and the reason.
+- **Invariants:** rejected calls leave no mutated state.
 
-- **Public tool/action and schema:** `spray_field`, `scout_field`,
-  `release_beneficials`, `activate_work_order`; result codes registered in
-  `tool-codes.ts#TOOL_RESULT_CODES` (`DUPLICATE_SPRAY:219/741`,
-  `LABEL_RATE_EXCEEDED:669/908`); canonical status via `toolStatusForCode`
-  (`lat.md/tool-domains.md:33–39`).
-- **Registration and availability:** single registrations; dispatcher guard chain
-  (`lat.md/tools.md:23`) validates schema, dry-run, bankruptcy, idempotency before
-  handler; thrown agent errors become `VALIDATION_ERROR` (`harness:false`), real
-  faults `HARNESS_ERROR`.
-- **Handler:** refusal branches in `field-work.ts#spray_field.invoke:382–464`
-  return the original `state` object with a code and specific `data`; no handler
-  mutates before all gates pass.
-- **Engine mutation:** on success only — work order / release record / ledger
-  posting; on refusal none.
-- **Scheduler/Night caller:** queued orders carry `workOrderId`, `workOrderStatus`
-  and `enablingTool:'activate_work_order'` (`lat.md/tool-domains.md:45`), giving an
-  actionable activation path; a paused operator surfaces `repair_machine` +
-  `activate_work_order` (`lat.md/tools.md:33`).
-- **Persisted state and invariants:** no lot mint on any refusal; idempotency key
-  combines `callId` with content hash of tool/args/phase/round (`lat.md/tools.md:21`);
-  three-strike lock on identical failing calls prevents Hammering.
-- **Observation/alert:** `BELOW_ACTION_THRESHOLD`, `SCOUT_REQUIRED`,
-  `RESISTANCE_LIMIT`, `DUPLICATE_SPRAY` all name enabling tools or reasons.
-- **Ledger/NAV settlement:** refusals post no ledger entry; cash and inventory
-  unchanged; a completed pass posts exactly once by order id.
-- **Exact source symbols:** `field-work.ts:385–460,1745–1759`;
-  `field-work-resistance.ts#sprayThresholdBlock:118`, `#SCOUT_REQUIRED:22`,
-  `#SPRAY_RESISTANCE_GATE:25`; `application-constraints.ts#sprayDriftDecision:40`,
-  `#DUPLICATE_SPRAY:1138`, `#LABEL_RATE_EXCEEDED:1136`; `beneficials.ts:145–174`;
-  `pests.ts#pestTreatmentDecision:1065`, `#pestTreatmentChargeCents:295`.
+## Assessment
 
-## Note
-
-SA-01/SA-03 reduce the *quality* of the agent's decision (misleading threshold,
-possible masked pressure) but do not make a rejection destructive or mint state.
-The failure/recovery gates themselves are intact.
+All rejection paths are specific, non-destructive and recoverable. The only elasticity is the
+weather-wash: a rain-washed spray is effectively not washed off for aphid suppression (F-03).

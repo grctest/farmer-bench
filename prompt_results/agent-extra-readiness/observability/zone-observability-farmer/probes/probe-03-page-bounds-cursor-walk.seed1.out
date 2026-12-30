@@ -1,0 +1,67 @@
+{
+  "direct": {
+    "obsPageMax": 25,
+    "clampLimit100": 25,
+    "clampLimitZero": 25,
+    "resetNegativeCursor": {
+      "rows": [
+        1,
+        2,
+        3
+      ],
+      "total": 3,
+      "nextCursor": null,
+      "limit": 10,
+      "cursorReset": true
+    },
+    "resetCursorPastEnd": {
+      "rows": [],
+      "total": 3,
+      "nextCursor": null,
+      "limit": 10,
+      "cursorReset": true
+    },
+    "pagingErrorLimit30": "BATCH_TOO_LARGE",
+    "pagingErrorLimit0": "VALIDATION_ERROR",
+    "pagingErrorCursorNeg": "VALIDATION_ERROR",
+    "pagingErrorCursorFloat": "VALIDATION_ERROR",
+    "pagingErrorOk": null
+  },
+  "boundCalls": {
+    "limit30": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "cursorReset": null
+    },
+    "limit0": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "cursorReset": null
+    },
+    "cursorNeg": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "cursorReset": null
+    },
+    "limit25": {
+      "ok": true,
+      "code": "OK",
+      "cursorReset": null
+    }
+  },
+  "walk": {
+    "pages": 80,
+    "cellsSeen": 2000,
+    "uniqueCells": 2000,
+    "first": 0,
+    "last": 1999,
+    "sortedStrictlyAscending": true,
+    "min": 0,
+    "max": 1999,
+    "pageAudit": {
+      "complete": true,
+      "cellsTotal": 2000,
+      "duplicate": false
+    }
+  }
+}

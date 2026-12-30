@@ -1,0 +1,73 @@
+{
+  "runId": "probe-04",
+  "rowsAtOpen": 0,
+  "rowsAfterFirstDay": 4,
+  "rowsAfterSecondDay": 4,
+  "latestSnapshot": {
+    "id": 5,
+    "tick": 4
+  },
+  "gridRowsBySnapshot": {
+    "n": 4,
+    "minSnap": 2,
+    "maxSnap": 5
+  },
+  "latestRecord": {
+    "fieldId": "F-001",
+    "kind": "grid-chunk-delta-v1",
+    "deltaLayers": 18,
+    "dirtyChunkSample": 0,
+    "recordKeys": [
+      "cellM",
+      "checksum",
+      "checksumV2",
+      "cols",
+      "deltas",
+      "dirtyBits",
+      "fieldCapacityMm",
+      "fieldId",
+      "heightM",
+      "kind",
+      "lastNightClosed",
+      "layers",
+      "qDay",
+      "rows",
+      "runningDayQ",
+      "thermalCount",
+      "thermalUnweighted",
+      "tickWeight",
+      "tickWeightThermal",
+      "version",
+      "widthM",
+      "wiltingPointMm"
+    ]
+  },
+  "restoreReplay": {
+    "restored": [
+      "F-001"
+    ],
+    "checksum": "c0730ab2",
+    "liveChecksumAtTick4": "c0730ab2",
+    "checksumMatchesLive": true,
+    "verifiedChecksums": {
+      "F-001": "c716e28d"
+    },
+    "deltaStats": {
+      "F-001": {
+        "layers": 18,
+        "chunks": 0,
+        "cells": 0
+      }
+    }
+  },
+  "afterAdvanceDay": {
+    "liveChecksumAfterDay2": "c0730ab2",
+    "replay2Checksum": "c0730ab2",
+    "matchesLive": true
+  },
+  "tamperDetection": "grid snapshot record hash does not match its stored digest",
+  "fieldOrder": [
+    "F-000",
+    "F-001"
+  ]
+}

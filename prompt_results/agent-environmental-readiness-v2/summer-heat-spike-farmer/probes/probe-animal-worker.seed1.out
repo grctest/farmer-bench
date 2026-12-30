@@ -1,0 +1,212 @@
+{
+  "seed": "1",
+  "heatStressTempC": 32,
+  "weather": {
+    "day160": {
+      "tMaxC": 34.8,
+      "tMinC": 19.9,
+      "rh": 65,
+      "noSpikeTMaxC": 29.4
+    },
+    "day143": {
+      "tMaxC": 41,
+      "tMinC": 22.4,
+      "rh": 36.8
+    }
+  },
+  "workerHeatInjuryFactor": [
+    {
+      "tMaxC": 20,
+      "heatFactor": 1
+    },
+    {
+      "tMaxC": 32,
+      "heatFactor": 1
+    },
+    {
+      "tMaxC": 34.8,
+      "heatFactor": 1.224
+    },
+    {
+      "tMaxC": 38,
+      "heatFactor": 1.48
+    },
+    {
+      "tMaxC": 41,
+      "heatFactor": 1.72
+    },
+    {
+      "tMaxC": 50,
+      "heatFactor": 2.44
+    },
+    {
+      "tMaxC": 60,
+      "heatFactor": 3.24
+    }
+  ],
+  "livestockHeatBands": [
+    {
+      "label": "spike-day-160",
+      "tMaxC": 34.8,
+      "relativeHumidityPct": 65,
+      "heatIntakeFactor": 0.853
+    },
+    {
+      "label": "spike-day-143",
+      "tMaxC": 41,
+      "relativeHumidityPct": 36.8,
+      "heatIntakeFactor": 0.7
+    },
+    {
+      "label": "no-spike-day-160",
+      "tMaxC": 29.4,
+      "relativeHumidityPct": 65,
+      "heatIntakeFactor": 1
+    }
+  ],
+  "herdHeatAndMitigation": [
+    {
+      "speciesId": "dairy_cow",
+      "baseline": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.853,
+        "reliefNote": null
+      },
+      "barn": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.927,
+        "reliefNote": "barn: shade halves heat, walls break cold"
+      },
+      "airflow12h": {
+        "baseline": 0.853,
+        "levered": 0.943,
+        "factor": 0.943,
+        "reliefNote": null
+      },
+      "noWater": {
+        "baseline": 0.853,
+        "levered": 0.753,
+        "factor": 0.753,
+        "reliefNote": null
+      }
+    },
+    {
+      "speciesId": "layer",
+      "baseline": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.853,
+        "reliefNote": null
+      },
+      "barn": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.904,
+        "reliefNote": "barn: shade halves heat, walls break cold"
+      },
+      "airflow12h": {
+        "baseline": 0.853,
+        "levered": 0.943,
+        "factor": 0.943,
+        "reliefNote": null
+      },
+      "noWater": {
+        "baseline": 0.853,
+        "levered": 0.753,
+        "factor": 0.753,
+        "reliefNote": null
+      }
+    },
+    {
+      "speciesId": "feedlot",
+      "baseline": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.853,
+        "reliefNote": null
+      },
+      "barn": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.912,
+        "reliefNote": "barn: shade halves heat, walls break cold"
+      },
+      "airflow12h": {
+        "baseline": 0.853,
+        "levered": 0.943,
+        "factor": 0.943,
+        "reliefNote": null
+      },
+      "noWater": {
+        "baseline": 0.853,
+        "levered": 0.753,
+        "factor": 0.753,
+        "reliefNote": null
+      }
+    },
+    {
+      "speciesId": "swine",
+      "baseline": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.853,
+        "reliefNote": null
+      },
+      "barn": {
+        "baseline": 0.853,
+        "levered": 0.853,
+        "factor": 0.897,
+        "reliefNote": "barn: shade halves heat, walls break cold"
+      },
+      "airflow12h": {
+        "baseline": 0.853,
+        "levered": 0.943,
+        "factor": 0.943,
+        "reliefNote": null
+      },
+      "noWater": {
+        "baseline": 0.853,
+        "levered": 0.753,
+        "factor": 0.753,
+        "reliefNote": null
+      }
+    }
+  ],
+  "hireWorker": {
+    "code": "OK",
+    "workerId": null
+  },
+  "safetyStatusOnSpikeDay": {
+    "code": "OK",
+    "heatFactor": 1.2239999999999998,
+    "strainExposure": [
+      {
+        "workerId": "W-1",
+        "temperatureC": 34.8,
+        "heatFactor": 1.2239999999999998
+      }
+    ]
+  },
+  "injuryRiskProjection": [
+    {
+      "workerId": "W-1",
+      "shiftHours": 8,
+      "publishedWithoutHeat": 0.000359968,
+      "withSpikeHeat": 0.00040476083200000003
+    }
+  ],
+  "laborPerformanceTool": {
+    "code": "OK",
+    "injuryRiskPct": 0.04,
+    "injuryRiskSettlementInput": false
+  },
+  "alertsOnSpikeDay": [
+    {
+      "id": "herd:heat_window:H-001:161",
+      "severity": "medium",
+      "message": "H-001 heat window: forecast tMax 30.1C (32C intake threshold); prepare shelter and ventilation before egg output falls"
+    }
+  ]
+}

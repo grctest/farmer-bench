@@ -1,56 +1,48 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days; 730-day reasoning for year-boundary claims. No probe
-authorized.
+**Verdict: Fully functional.**
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | Any work/upkeep/failure action, then `end_day`/`advance_one_day` across the year boundary. |
-| Registration/availability predicate | Clock transitions only; no tool rewrites machinery state at rollover. |
-| Handler | `engine/clock.ts#advancePhase`; Night passes. |
-| Engine mutation | No rollover mutation of machinery: `advancePhase` only advances `{yearIndex, day, phase, ticks}` when day 365 ends. |
-| Scheduler/Night caller | Every phase tick. |
-| Persisted state | Condition, engineHours, odometerKm, lastServiceEngineHours, calibrationDays (absolute ordinals), fuelTankL/fuelGrade/winterDiesel, layUpYearIndex/layUpThroughYearIndex/laidUp, coldExposureCount/lastColdExposure*, outOfService/readyTick, spill, lastFireEventId; field compaction/deepCompaction/rootingDepthCm/residue/weedSeedbank/seedbed stamps/lastTillageYearIndex/lastTillageDay; ledger repair debt. |
-| Observation/alert | `get_machinery_status`, `get_soil_report`, calibration notices (ordinal math keeps them correct after rollover). |
-| Recovery action | Same recovery tools in the new year. |
-| Buyer/disposal gate | Sale/auction in the new year prices the persisted condition/hours. |
-| Ledger/NAV settlement | Ledger postings persist; `computeNav` reads persisted resale. |
-| Exact source symbol | `engine/clock.ts#advancePhase`; `machinery.ts#machineLaidUpForYear`; `calibration.ts#calibrationOverdue`; `soil-grading.ts#soilGradingQualityFactor`. |
-| Evidence class | source-verified |
+| Public tool / action | Any mutation (work order completion, refuel, configure, service, repair, lay-up) then a full tick / phase / year advance. |
+| Registration / availability predicate | Persisted state is read on the next tick by the same resolvers (`machineServiceOverdue`, `calibrationOverdue`, `implementFoulingPct`, `tillagePolicyFor`, `compactionYieldFactor`, `machineSaleQuoteCents`). |
+| Handler | Night ticks mutate but never reset condition, hours or soil; the only resets are the explicit paid `runScheduledMaintenance` (service clocks + condition) and `calibrate_equipment` (ordinal stamp). |
+| Engine mutation | `applyMachineWear`, `applyMachineColdExposure`, `applyFieldOperationCompletion`, `tillagePolicySettlement`, `stampMachineFuelQuality` (dormant). |
+| Scheduler / Night caller | `createMachinerySystem` + `advanceIncidentsNight`; the calendar boundary shifts `yearIndex` but leaves absolute ordinals intact. |
+| Persisted state | See list below — none is cleared at Day 365 → Day 1 except the intentional year-scoped counters. |
+| Observation / alert | After rollover, `get_machinery_status` still reads the lowered condition, governed hours and stale calibration; `get_field_status` still reads compaction / residue. |
+| Recovery action | Service, repair, calibrate, clean, lay-up; none is auto-granted at rollover. |
+| Buyer / disposal gate | The post-rollover `machineSaleQuoteCents` consumes the persisted condition/hours. |
+| Ledger / NAV settlement | NAV re-derives from the same condition; deferred upkeep ledger entries persist in `upkeep.items`. |
+| Exact symbols | `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`, `#runScheduledMaintenance`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover`; `src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement`. |
+| Evidence class | source-verified. |
 
-## Required proof
+## What survives vs what is year-scoped
 
-- No silent reset: the year rollover is a pure clock update; nothing in the
-  machinery domain rewrites condition, hours, odometer, calibration, service
-  clocks, fuel grade, lay-up, compaction, deep compaction, rooting depth,
-  residue or weed seedbank on `yearIndex + 1`.
-- Calibration ordinals are absolute (`dayOrdinal(yearIndex, day)`), so a
-  stamp from year N is correctly overdue in year N+1 after its interval.
-- `coldExposureCount` is deliberately year-scoped: the count restarts when
-  `lastColdExposureYearIndex !== clock.yearIndex`, which implements the
-  published six-night annual cap rather than healing damage.
-- `machineLaidUpForYear` is year-scoped (`layUpYearIndex === yearIndex`) while
-  `layUpProtectionActive` also accepts `layUpThroughYearIndex >= yearIndex`:
-  in year N+1 the machine is schedulable again but still cold-protected and
-  still occupying the shed slot for free (F-01-01).
-- `deepCompaction` is persisted at 100% across the boundary: the advertised
-  90%/year carry (`DEEP_COMPACTION_ANNUAL_PERSISTENCE`) is only an advisory
-  alert (`deepCompactionCarryoverAlerts`), while harvest settlement reads the
-  raw persisted value (F-01-11). Nothing heals it silently, but the observation
-  understates what settlement uses.
+**Persists across tick, phase and crop-year rollover (no silent reset):**
+`condition`, `engineHours`, `odometerKm`, `lastServiceEngineHours`,
+`lastServiceOdometerKm`, `calibrationDays` (absolute day ordinals),
+`fuelTankL`, `fuelContaminationPct` (dormant), `winterDiesel`,
+`outOfService`/`readyTick`, `lastCleanoutDay/YearIndex` (aging keeps growing),
+`FieldState.compaction`, `deepCompaction` (carries to 0.9/yr under absolute
+ordinals), `rootingDepthCm`, `residueKgHa`, `weedSeedbank`, `seedbedQuality`
+(same-year gate), `lastTillageYearIndex`, `lastTillageDay`, and `upkeep.items`
+debt.
 
-## Year-boundary assertions (source-derived, not executed)
+**Year-scoped by design (no phantom next-season slot):**
+`coldExposureCount` (keyed by `lastColdExposureYearIndex`), `laidUp` /
+`layUpYearIndex` (`laidUpForYear` requires the current year; auto lay-up is
+charged each winter), `sprayerLayUp` and the tillage/seedbed same-year gates.
 
-1. Condition/engineHours/odometer/calibration/service clocks are unchanged by
-   day-365 -> day-1.
-2. A machine laid up in year N is not counted as laid up for capacity in year
-   N+1 (`machineLaidUpForYear` false) yet takes no cold loss and no second
-   8,500c charge (`layUpProtectionActive` true).
-3. `deepCompaction` and `rootingDepthCm` persist and still price the next
-   harvest through `soilGradingQualityFactor`.
+## Year-boundary assertions (source-derived)
 
-## Verdict: PASS with two named scoping defects (source-verified)
-
-Persistence is real (no reset), but lay-up cover and deep-compaction disclosure
-are not scoped the way their own predicates claim.
+1. `deepCompaction` carries by absolute ordinal span (`DEEP_COMPACTION_CARRYOVER_ID`)
+   and is disclosed with `DEEP_COMPACTION_ENABLING_TOOL` — no drop on Jan 1.
+2. `laidUp` from the previous year does not satisfy `layUpCoverActive` in the
+   new year, so the next winter needs a new paid lay-up (no free capacity).
+3. Calibration `lastCalibratedOrdinal` is an absolute day; the 365-day
+   `CALIBRATION_INTERVAL_DAYS` comparison stays overdue into year 2.
+4. Condition loss from cold exposure, breakdown or till is not healed by the
+   rollover; only paid repair restores it.

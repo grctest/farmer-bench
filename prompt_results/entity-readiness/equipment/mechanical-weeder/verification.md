@@ -1,49 +1,124 @@
-# Verification — The mechanical weeder (`mechanical_weeder`)
+# Verification
 
-## Evidence classes used
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe was executed.
 
-Every material claim in this pack is labelled: **source-verified** (read from current `src/`), **committed-artifact** (checked-in catalog/state literal), **runtime-probed** (executed run), or **historical** (prior audit/changelog statement).
+## Probe configuration (recorded, not executed)
 
-| Class | Used for in this pack |
+- Fixed seed: `mechanical-weeder-audit-1`
+- Ruleset: `standard`; difficulty `standard`; observability `full`
+- Opening scenario: `src/farmbench/engine/scenario.ts` standard opening (field
+  `F-001`, 40 ac, starting fleet without a weeder)
+- Horizon: 365 crop days (yearIndex 0, 1,460 ticks)
+
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | 3 |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes | 4 |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | yes | 10 |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | yes | 8 |
+| `src/farmbench/engine/machinery.ts#machineWorkRateFactor` | yes | yes | yes | 12 |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | yes | 44 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | 17 |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | 13 |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no | 2 |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | no | 2 |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | yes | 14 |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | yes | 14 |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | no | 9 |
+| `src/farmbench/engine/pests.ts#pestTreatmentChargeCents` | yes | yes | yes | 6 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no | 2 |
+
+Notes: `applyMachineLayUp`, `runScheduledMaintenance`, `applyCalibrationConsequences`
+and `applyMachineOdometer` are module-local callers inside `createMachinerySystem`
+and are exercised from there; they need not be exported to be live. `lay_up_machine`
+is a provider-visible tool entry (`layUpToolEntry`) whose name is not an exported
+identifier.
+
+## Source files cited
+
+- `src/farmbench/catalog/data/equipment.json` — present (entry at lines 662-688)
+- `src/farmbench/catalog/equipment.ts`
+- `src/farmbench/engine/calibration.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/equipment-acquisition.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/machinery-system.ts`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/pests.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/scheduler/machine-capability.ts`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/registry/machinery-configure.ts`
+- `src/farmbench/tools/registry/machinery-logistics.ts`
+- `src/farmbench/tools/registry/machinery-repair.ts`
+- `src/farmbench/tools/registry/machinery-auction.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates, schemas, invariants, scoring, tick wiring |
-| committed-artifact | `catalog/data/equipment.json` weeder row (identity, prices, lead time), opening `machine_shed` |
-| runtime-probed | **nothing** |
-| historical | prior-audit IDs and changelog profitability claims cited only as leads |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-## What was verified
+## Summary
 
-All 13 section-3 stages were traced source-first: catalog identity → acquisition → work-order binding → field/weather conditions → calibration → capacity/fuel → wear/service/breakdown → repair → lay-up/cold → crop/seedbank/resistance consequences → resale/auction/NAV → failure/recovery → profit/invariants/repeatability. For each stage the report records the public tool/action and schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbols, and evidence class. A helper, constant or notice without a live caller was not treated as an implemented loop.
-
-## Source and corpus inspected
-
-Shared corpus: all non-test Markdown directly under `lat.md/` (read in full for the emphasized docs: `machinery-labor.md`, `scheduler.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `crops.md`, `crop-operations.md`, `nutrient-herd-detail.md`, `land-water.md`, `weather.md`, `finance.md`, `events-markets.md`, `scoring.md`, `invariants.md`, plus a corpus-wide grep for weeder/weed/resistance intent across the remaining docs), and root `README.md` and `CHANGELOG.md`. No `plans/` or `deferred/` file was used to establish current status.
-
-Pack-specific source (current, read directly):
-
-- `src/farmbench/catalog/data/equipment.json` (mechanical_weeder row, lines 663–688); `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#parseEquipmentCatalog`, `#assertNoOrphanImplements`, `#assertOperationCoverage`
-- `engine/machinery.ts` — `#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineWorkRateFactor`, `#machineGrounded`, `#checkMachineConfigure`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairQuoteCents`, `#machineRepairQuote`, `#machineFuelBurnL`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`, and their constants
-- `engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`, `#machineTierAllowedFor`; `engine/transaction-friction.ts#appraisalResaleCents`; `engine/fuel-pricing.ts` fuel constants
-- `engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#runScheduledMaintenance`, `#applyMachineOdometer`, `#completeReadyRepairs`, `#workOrderFuelBurnL`
-- `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`; `engine/soil.ts#isTrafficable`/`#soilTrafficabilityReason` (via corpus/docs and observe seam)
-- `engine/crop-operations.ts#applyFieldOperationCompletion`, `#machinePhysicsForOrder`, `#weedResistanceForOrder`, `#mechanicalSeedbankAfter` caller; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `engine/application-constraints.ts#weedToolDecision`, `#weedPassTimingOutcome`, `#mechanicalSeedbankAfter`, `#resistanceStampAfterPass`; `engine/agronomy.ts#fieldMoaResistance`, `#MECHANICAL_RESISTANCE_RELIEF_PER_PASS`, `#weededRecently`, `#weedCompletionCharges`, `#fieldPestQuality`; `engine/pests.ts#pestTreatmentChargeCents` (exported authority)
-- `tools/registry/machinery.ts#machineryToolEntries` (buy/lease/sell/maintenance), `tools/registry/machinery-repair.ts#repairToolEntries`, `tools/registry/machinery-auction.ts#auctionToolEntries`, `tools/registry/machinery-logistics.ts#lay_up_machine`, `#calibrateToolEntry`, `#calibrationKindsForMachine`, `tools/registry/machinery-configure.ts#configureMachineToolEntry`, `tools/registry-work-orders.ts#createOperationWorkOrder`, `#planOperationCapacity`, `tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-- `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`, `#fallbackArgKeysFor`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/tool-validation.ts#validateToolArgs`; `runner/dispatcher.ts#invokeToolCore`, post-invoke `#assertStateInvariants` (line 1620)
-- `engine/observe.ts#FieldObservation`, `#buildObservation`; `engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#FORCED_LIQUIDATION_HAIRCUTS`; `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/state/invariants.ts#assertStateInvariants`, `#assertFieldChemicalState`
-
-Prior report files in the target folder were read only as historical leads; all current findings were re-derived from the above source.
-
-## Probes
-
-None. The prompt's optional fixed-seed public-dispatcher probe was skipped under the operator's hard constraint (no tests, no live model provider, no runtime probes). No `bun test`, no check chain, no model API, and no scripted 365-day run was executed. Every dynamic path in this pack is therefore marked **not re-probed**, and the pack never claims that a dispatcher path succeeds.
-
-Recorded run frame for hypothetical evidence (not executed): seed `'MW-AUDIT-7'`, ruleset `standard`, default opening scenario, horizon 365 days / 4 phases / 1,460 ticks, with a second season at the same seed and advanced year index for repeatability.
-
-## Limits
-
-- Source inspection proves registration, wiring, arithmetic and static guard logic; it cannot prove that a seeded dispatcher/provider path reaches terminal state without harness faults, nor that the entity is profitable.
-- Economic arithmetic (e.g., the 195,750¢ used-unit NAV) is derived from published constants and catalog literals, not from an executed ledger; **MW-USED-NAV** should be quantified by an authorized probe before any fix changes default-path NAV.
-- Reference-year profitability claims in `CHANGELOG.md` are committed artifacts on other seeds; they are historical leads only and do not establish `mechanical_weeder` economics.
-- Guard paths in stage 12 were traced statically, not fired.
-
-Back to the [index](README.md).
+- Anchors checked: 42
+- Missing anchors: 0
+- Dead/unwired named helpers: 2 (legacy auction constants, F-03)
+- Runtime route not re-probed: all dispatcher/tick/settlement claims are
+  `source-verified` only
+- Files modified outside `prompt_results/entity-readiness/equipment/mechanical-weeder/`: none

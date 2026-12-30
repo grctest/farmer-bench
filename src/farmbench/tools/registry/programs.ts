@@ -5,7 +5,9 @@ import {
   eqipCoverCropRateCentsPerAcre,
   FSA_CALIBRATED_REFERENCE_CENTS,
   FSA_CALIBRATED_RULES,
+  FSA_ELECTION_WINDOWS,
   fsaElectionDeadlineFor,
+  fsaElectionWindowOpen,
   fsaSignupOpen,
 } from '../../engine/calibrated-finance.ts';
 import {
@@ -19,6 +21,7 @@ import {
   disasterRecoveryCapCents,
   disasterRecoveryKey,
   disasterRecoveryPaidCents,
+  farmAcreageForAid,
 } from '../../engine/disaster-aid.ts';
 import {
   allocateEcosystemRecordId,
@@ -27,9 +30,11 @@ import {
   ecosystemEnrollmentGuards,
   ecosystemEnrollmentRecordForSeason,
   ecosystemFieldPracticeEligible,
+  ecosystemPracticeEligible,
   ecosystemShortTermProgram,
   ecosystemYearsHeld,
 } from '../../engine/ecosystem-markets.ts';
+import { proofOfLossCrop } from '../../engine/insurance-engine.ts';
 import {
   accountBalanceCents,
   CHART_OF_ACCOUNTS,
@@ -42,7 +47,6 @@ import {
   type ExtendedProgramDefinition,
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   filedAcreageFor,
   filedProgramDocuments,
@@ -51,6 +55,7 @@ import {
   fsaElectionDayFor,
   fsaEligibility,
   fsaProgramYearIndexFor,
+  MAX_PROGRAM_DOCUMENT_CLOSURE,
   normalizeProgramId,
   parseAcreageReportKey,
   programDocFiledKey,
@@ -175,8 +180,8 @@ const FSA_PROGRAM_DEFINITION: Readonly<
   arc_plc: {
     id: 'arc_plc',
     kind: 'ad_hoc',
-    deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
-    paymentLagDays: FSA_PAYMENT_DAY - FSA_ENROLMENT_DEADLINE_DAY,
+    deadlineDay: FSA_CALIBRATED_RULES.signupEndDay,
+    paymentLagDays: 0,
     requiredDocuments: ['acreage_report'],
     conflictsWith: [],
     poolCents: 0,
@@ -475,7 +480,6 @@ function unbackedCropProofs(
   applications: readonly string[],
   documents: readonly string[],
 ): readonly string[] {
-  const proofPattern = /proof_of_loss[:_/]?([a-z][a-z0-9_]*)/;
   const recordedFieldEvent = state.events.some(
     (event) =>
       event.yearIndex === state.clock.yearIndex &&
@@ -483,8 +487,8 @@ function unbackedCropProofs(
   );
   const unbacked = new Set<string>();
   for (const document of documents) {
-    const crop = proofPattern.exec(document)?.[1];
-    if (crop === undefined) continue;
+    const crop = proofOfLossCrop(document);
+    if (crop === null) continue;
     if (
       !recordedFieldEvent ||
       filedAcreageFor(applications, state.clock.yearIndex, crop) === null
@@ -493,6 +497,45 @@ function unbackedCropProofs(
     }
   }
   return [...unbacked];
+}
+
+const PROOF_OF_LOSS_DOCUMENT = /proof_of_loss/;
+
+/** Programme documents that correspond to a persisted state seam. */
+const STATE_BACKED_DOCUMENTS: readonly string[] = [
+  'loss_evidence',
+  'livestock_inventory',
+  'feed_inventory',
+  'pasture_records',
+  'apiary_inventory',
+];
+
+/** True when a claimed document has matching persisted farm-state evidence. */
+function documentBackingPresent(
+  state: FarmState,
+  document: string,
+  hasCurrentYearAcreageReport: boolean,
+): boolean {
+  if (document === 'acreage_report') return hasCurrentYearAcreageReport;
+  // Crop proof-of-loss prefixes are guarded by unbackedCropProofs below.
+  if (PROOF_OF_LOSS_DOCUMENT.test(document)) return true;
+  if (!STATE_BACKED_DOCUMENTS.includes(document)) return false;
+  switch (document) {
+    case 'loss_evidence':
+      return state.events.some(
+        (event) => event.yearIndex === state.clock.yearIndex,
+      );
+    case 'livestock_inventory':
+      return state.livestock.length > 0;
+    case 'feed_inventory':
+      return state.livestock.length > 0;
+    case 'pasture_records':
+      return state.fields.some((field) => (field.pastureAcres ?? 0) > 0);
+    case 'apiary_inventory':
+      return state.apiary.length > 0;
+    default:
+      return false;
+  }
 }
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
@@ -756,29 +799,23 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           }
           const definition = COST_SHARE_DEFINITIONS[baseProgram];
           if (definition === undefined) {
-            if (
-              !programStackingAllowed([
-                ...stackableApplications(applications),
-                normalizeProgramId(baseProgram),
-              ])
-            ) {
-              return {
-                state,
-                code: 'PROGRAM_CONFLICT',
-                data: { programId: baseProgram, conflictsWith: applications },
-              };
-            }
-            const nextApplications = [...applications, programId];
             return {
-              state: {
-                ...state,
-                programsState: {
-                  applications: nextApplications,
-                  funds: { ...(state.programsState?.funds ?? {}) },
-                },
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                programId: baseProgram,
+                reason: 'unknown programme id',
+                knownPrograms: [
+                  'arc_plc',
+                  'crp',
+                  'eqip',
+                  'csp',
+                  'livestock_indemnity',
+                  'feed_disaster',
+                  'grazing_disaster',
+                  'bee_disaster',
+                ],
               },
-              code: 'OK',
-              data: { programId, status: 'submitted' },
             };
           }
           const acres = numberArg(
@@ -1192,7 +1229,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const authoritativeDeadlineDay = fsaElectionDeadlineFor(
           state.clock.day,
         );
-        if (state.clock.day > authoritativeDeadlineDay) {
+        if (!fsaElectionWindowOpen(state.clock.day)) {
           return {
             state,
             code: 'DEADLINE_PASSED',
@@ -1202,6 +1239,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               signupWindowOpen,
               signupStartDay: FSA_CALIBRATED_RULES.signupStartDay,
               signupEndDay: FSA_CALIBRATED_RULES.signupEndDay,
+              electionWindows: FSA_ELECTION_WINDOWS,
+              windowClosed: true,
               deadlineDay: authoritativeDeadlineDay,
               day: state.clock.day,
               ...(ignoredDeadlineArgs.length > 0
@@ -1230,6 +1269,23 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Bound the acreage the election can file by the farm's real acres, the
+        // same state-derived ceiling `file_acreage_report` enforces, so an
+        // election cannot persist internally inconsistent acreage.
+        const eligibleAcres = farmAcreageForAid(state);
+        if (filedAcres !== null && filedAcres > eligibleAcres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              crop,
+              filedAcres,
+              eligibleAcres,
+              reason: 'filed acres exceed the farm acreage derived from fields',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
         const enrolledDay =
           fsaElectionDayFor(applications, programYearIndex, crop) ??
           state.clock.day;
@@ -1245,7 +1301,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const noFiledReport =
           filedAcreageFor(applications, programYearIndex, crop) === null;
         const eligibility = fsaEligibility({
-          enrolledDay: signupBasis ? FSA_ENROLMENT_DEADLINE_DAY : enrolledDay,
+          enrolledDay: signupBasis ? state.clock.day : enrolledDay,
           acreageReportDay:
             signupBasis && noFiledReport
               ? FSA_ACREAGE_REPORT_DEADLINE_DAY
@@ -1307,13 +1363,19 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           `fsa_election_day:${programYearIndex}:${crop}:${state.clock.day}`,
         );
         if (filedAcres !== null) {
-          const filingYearIndex = state.clock.yearIndex;
+          // A fall signup-window election targets the next crop year, so the
+          // acreage report it carries belongs to that coming year and must not
+          // touch (or be blocked by) the current year's already-filed report.
+          const filingYearIndex = signupBasis
+            ? programYearIndex
+            : state.clock.yearIndex;
           const priorFiled = filedAcreageFor(
             applications,
             filingYearIndex,
             crop,
           );
           if (
+            !signupBasis &&
             state.clock.day > FSA_ACREAGE_REPORT_DEADLINE_DAY &&
             priorFiled === null
           ) {
@@ -1334,8 +1396,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             filingYearIndex,
             crop,
           );
-          const filedDay =
-            priorFiled === null
+          const filedDay = signupBasis
+            ? FSA_ACREAGE_REPORT_DEADLINE_DAY
+            : priorFiled === null
               ? state.clock.day
               : (priorFiledDay ?? FSA_ACREAGE_REPORT_DEADLINE_DAY);
           const priorComplianceFiledDay = complianceFiledDay(
@@ -1364,7 +1427,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               yearIndex: filingYearIndex,
               crop,
               filedAcres,
-              filedDay,
+              ...(signupBasis ? {} : { filedDay }),
             }),
           );
           nextApplications.push(
@@ -1544,6 +1607,17 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = stringArg(input, 'cropId');
         const practice = stringArg(input, 'practice');
         const acres = numberArg(input, 'acres', 0);
+        if (!ecosystemPracticeEligible(program, cropId, practice)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              programId,
+              practice,
+              reason: 'practice is not eligible for this crop and programme',
+            },
+          };
+        }
         const crpConflict = crpConservationConflict(
           state,
           fieldId,
@@ -1570,7 +1644,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'FIELD_PRACTICE_INELIGIBLE',
-            data: { fieldId, reasons: eligibility.reasons },
+            data: {
+              fieldId,
+              reasons: eligibility.reasons,
+              enablingTool: 'plant_field',
+              evidenceTool: 'file_log_entry',
+            },
           };
         }
         const records = state.ecosystemMarkets?.records ?? [];
@@ -1890,10 +1969,29 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             )
           : [];
         const applications = state.programsState?.applications ?? [];
-        const requiredClosure = programDocumentClosure(
-          requiredDocuments,
-          references,
-        );
+        if (Object.keys(references).length > MAX_PROGRAM_DOCUMENT_CLOSURE) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              programId: programId || null,
+              reason: `programme document references may not exceed ${MAX_PROGRAM_DOCUMENT_CLOSURE} entries`,
+            },
+          };
+        }
+        let requiredClosure: readonly string[];
+        try {
+          requiredClosure = programDocumentClosure(requiredDocuments, references);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              programId: programId || null,
+              reason: errorMessage(error),
+            },
+          };
+        }
         const hasCurrentYearAcreageReport = applications.some((application) => {
           const report = parseAcreageReportKey(application);
           return report !== null && report.yearIndex === state.clock.yearIndex;
@@ -1902,6 +2000,29 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           (document) =>
             document !== 'acreage_report' || hasCurrentYearAcreageReport,
         );
+        const unbackedDocuments = [
+          ...new Set([...submittedDocuments, ...requiredClosure]),
+        ].filter(
+          (document) =>
+            document !== 'acreage_report' &&
+            !documentBackingPresent(
+              state,
+              document,
+              hasCurrentYearAcreageReport,
+            ),
+        );
+        if (unbackedDocuments.length > 0) {
+          return {
+            state,
+            code: 'DOCUMENT_UNBACKED',
+            data: {
+              programId: programId || null,
+              documents: unbackedDocuments,
+              reason:
+                'programme documents require matching persisted state evidence',
+            },
+          };
+        }
         const unbacked = unbackedCropProofs(state, applications, [
           ...submittedDocuments,
           ...requiredDocuments,
@@ -1969,7 +2090,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const marker = programDocsClosedKey(programId || 'custom');
+        const marker = programDocsClosedKey(
+          programId || 'custom',
+          state.clock.yearIndex,
+        );
         const docsToPersist = new Set([
           ...submittedDocuments,
           ...(requiredClosure.includes('acreage_report') &&
@@ -1977,9 +2101,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             ? ['acreage_report']
             : []),
         ]);
+        const existingApplications = new Set(applications);
         const nextApplications = [
           ...applications,
-          ...[...docsToPersist].map(programDocFiledKey),
+          ...[...docsToPersist]
+            .map(programDocFiledKey)
+            .filter((key) => !existingApplications.has(key)),
           ...(applications.includes(marker) ? [] : [marker]),
         ];
         return {

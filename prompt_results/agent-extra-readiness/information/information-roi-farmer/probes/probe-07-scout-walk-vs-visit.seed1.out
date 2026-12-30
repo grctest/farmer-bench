@@ -1,0 +1,22 @@
+{
+  "seed": "1",
+  "sprayGateWithoutScouting": {
+    "code": "ENABLING_TOOL_REQUIRED",
+    "data": {
+      "fieldId": "F-001",
+      "code": "SCOUT_REQUIRED",
+      "enablingTool": "scout_field",
+      "enablingTools": [
+        "scout_field",
+        "scout_field_visit"
+      ],
+      "freshnessDays": 45,
+      "reason": "no scouting record exists for an economic spray decision"
+    }
+  },
+  "sprayGateWithFreeWalk": null,
+  "sprayGateWithPaidVisit": null,
+  "efficacyNoScouting": 0.7,
+  "efficacyFreeWalk": 1,
+  "efficacyStaleWalk": 0.7
+}

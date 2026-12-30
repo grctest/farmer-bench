@@ -1,29 +1,27 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 02 — Site and soil: best and worst ground
 
-Verdict: **fully functional** (all gates pass). Evidence: source-verified.
-Not runtime-probed.
-
-## End-to-end trace
-
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `get_field_status`, `get_soil_report`, `recommend_lime`, `scout_field`; generated schemas via `tools/registry.ts#fallbackInputSchema`, ids/filters/paging for reads. |
-| Registration / availability | `observe` domain entries phase `*`; field-work entries phase-gated (`M/A/E`). No potato-only registration shadow. |
-| Handler → engine mutation | `soil.ts#createSoil`/`#updateSoilWithFlux`; `soil-grading.ts#soilGradingQualityFactor`/`#limeStaleStatus`; `crop-operations.ts#applyFieldOperationCompletion`. |
-| Scheduler / Night caller | `agronomy.ts#createAgronomySystem` runs the field pass each tick; stone/trafficability/residue settle there. |
-| Persisted state / invariants | `FieldState.soil` (texture, pH, compaction, stoneLoad, nitrogenKgHa), `field.lime`, `field.fieldHistory`; `state/invariants-*` bound soil numerics. |
-| Observation / alert | `get_field_status` publishes soil class, pH, trafficability reason, stone load; `get_soil_report` publishes N/P/K and sufficiency; crust/plow/stone alerts in `observe-alerts.ts#fieldDecisionProjection`. |
-| Ledger / NAV | soil N/P/K/compaction/stone contribute signed `scoring.ts#environmentalQualityBreakdown`; lime/field ops post via `ledger.ts#postLedgerEntry`. |
+**Verdict: Functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Result |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| Soil class yield multipliers, pH sufficiency, trafficability | `soil.ts#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason` | source-verified | live and read by agronomy/plant/harvest gates |
-| Stone is a bruise/internal-brown-spot hazard and is shown before commitment | `timing-curves.ts#collectPlantingWarnings` (`registry-work-order-planting.ts`, pushes `stone_load:…:pick_before_lifting` for potato); `harvestQualityOverlay` bruise from `field.stoneLoad`; `harvestToInventory` handling bruise | source-verified | live pre-commit warning + persisted bruise |
-| Rotation interval 3 enforced | `crop-quality.ts#ROTATION_INTERVAL_YEARS.potato = 3`; `registry-work-order-planting.ts#collectPlantingWarnings` emits `rotation_interval_short` with inoculum | source-verified | priced warning; `field-history.ts#rotationAcceptance` never hard-refuses (agent free will) |
-| Solanaceous predecessor raises blight/PVY/blackleg pressure | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS.potato = 'solanaceae'`, `#rotationPathogenPressure`; `agronomy.ts` feeds prior-potato count into `potatoBlightPressure` | source-verified | live for same-crop predecessors; only `potato` is catalogued in the solanaceous group today, so a tomato/pepper predecessor cannot exist in this crop set |
-| Next-season plow required rather than silently optional | `registry-work-order-planting.ts` hard `PLOW_REQUIRED` gate when `field.plowRequiredNext === true` and no completed till this year; `crop-completion.ts#applyPlantCompletion` 0.85 penalty; `scheduler/carry-over.ts#plowObligationResumeDecision` holds paused followers | source-verified | hard gate live; `PLOW_REQUIRED` is a registered tool code (`tool-codes.ts`) |
-| Frost pocket / hail swath microclimate | `weather.ts#fieldWeatherProfileForField`, `#frostPocketOffsetForProfile`, `#hailSwathIntensity`, `#hailDamageForField`; `crop-kill-gates.ts#evaluateCropKillGates` | source-verified | live |
+| Exposed | `get_fields`/`get_field_status` publish soil texture, class, pH, compaction, deep compaction, rooting depth, stone load, trafficability, WFPS/saturation band and soil-trafficability reason | `src/farmbench/engine/observe-views.ts` field projection (`saturationBand`, stone block ~5320); `src/farmbench/tools/registry/observability.ts` `get_field_status` | source-verified |
+| Reachable | Planting refuses a non-trafficable field with `FIELD_NOT_TRAFFICABLE` and `soilTrafficBlock`; `trafficOverride` is an audited free-will flag | `src/farmbench/tools/registry-work-order-planting.ts` `soilTrafficBlock` at ~921/1901; `src/farmbench/engine/soil.ts#soilTrafficabilityReason:466`; `#isTrafficable:684` | source-verified |
+| Executed | Soil class ceiling is read at planting completion into yield potential; pH quality feeds the daily agronomic quality sample; compaction/deep compaction/rooting/stone enter `soilGradingQualityFactor` at harvest | `src/farmbench/engine/crop-completion.ts:835,1056`; `src/farmbench/engine/agronomy.ts:2052,2343` (`phQualityFactor`); `src/farmbench/engine/crop-completion-harvest.ts` gradingFactor (~985) | source-verified |
+| Effective | `soilClassYieldMultiplier` from `catalog/data/realism/grading.json`; `phQualityFactor`; `stoneLoad` raised to `stoneDockage` (crop sensitivity) and bruise overlay; compaction/rooting depth enter `soilGradingQualityFactor` | `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier:83`, `#soilGradingQualityFactor`; `src/farmbench/engine/soil.ts#phQualityFactor:754`; `src/farmbench/engine/harvest.ts#stoneBruiseDockagePct` | source-verified |
+| Effective | Rotation: `ROTATION_INTERVAL_YEARS.potato = 3`. Planting warns `rotation_interval_short:potato:Xof3y`; the daily quality factor applies `1 - 0.08 * rotationPathogenPressure` over the last 6 seasons and an extra 0.96 for a potato in the last 2; the blight pressure adds up to +0.25 for prior potato seasons | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS:1778`, `#rotationPathogenPressure:1820`, `#refinedRotationQualityFactor:680`; `src/farmbench/engine/agronomy.ts:2071`; `src/farmbench/engine/crop-quality.ts#potatoBlightPressure:87` | source-verified |
+| Effective | Solanaceous successor pressure is folded into harvest blight pressure (`+ solanaceousSuccessorPressure*0.5`) and published on the harvest report | `src/farmbench/engine/crop-completion-harvest.ts:1180-1190,1610`; `src/farmbench/engine/crop-quality.ts#solanaceousSuccessorPressure` | source-verified |
+| Effective | Mandatory next-season plow: potato harvest sets `plowRequiredNext:true`; the planting tool refuses the next planting with `PLOW_REQUIRED` until a completed current-year till pass exists; observation raises a plow alert; the 0.85 settlement penalty remains only as a legacy-helper path | `src/farmbench/engine/crop-completion-harvest.ts:538`; `src/farmbench/tools/registry-work-order-planting.ts:1526` (`PLOW_REQUIRED`); `src/farmbench/engine/observe-alerts.ts:1426`; `src/farmbench/engine/field-history.ts#plowObligationFromHistory:842`; `src/farmbench/engine/crop-completion.ts:1022` | source-verified |
+| Observable | Stone-bruise readout: `stoneBruiseRiskPct`, `stoneCeilingByCrop`, `stoneAfterPick`, and a `crop:handling_risk` alert naming `process_harvest_lot` when `stoneLoad > 0` | `src/farmbench/engine/observe-views.ts:5320`; `src/farmbench/engine/observe-alerts.ts:1812` | source-verified |
 
-No open findings in this stage. No claim of profitability or runtime success is made.
+## Trace notes
+
+- Deep, loose, stone-free, well-drained ground is preferred through all four live channels (yield multiplier, trafficability gate, grading factor, bruise dock). Shallow/compacted/stony/wet field state is rejected or priced.
+- pH is read through `phQualityFactor(soil.ph)` on the agronomic daily quality path; lime recovers pH with a staleness clock (`limeStaleStatus` / `LIME_STALE_DAYS_WITHIN_HORIZON`) in `soil-grading.ts`.
+- Rotation is priced (and surfaced as a warning), not a hard block — consistent with "agent free will" design. The 3-year interval is enforced as a real pressure, not a label.
+- The mandatory plow is a hard plant-time prerequisite (not advisory).
+
+## Relevant findings
+
+- None specific to this stage beyond F-05 (digger/stone bruise is partly input-wired) and F-06 (blight pressure observation).

@@ -1,0 +1,171 @@
+{
+  "catalogShocks": [
+    {
+      "id": "shock-fuel-rationing",
+      "category": "fuel",
+      "annualProbability": 0.05,
+      "priceMultiplier": 1.5,
+      "rationingPct": 60,
+      "substitutes": []
+    },
+    {
+      "id": "shock-fertilizer-spike",
+      "category": "fertilizer",
+      "annualProbability": 0.08,
+      "priceMultiplier": 1.8,
+      "rationingPct": 75,
+      "substitutes": [
+        "manure"
+      ]
+    },
+    {
+      "id": "shock-parts-shortage",
+      "category": "parts",
+      "annualProbability": 0.1,
+      "priceMultiplier": 1.4,
+      "rationingPct": 70,
+      "substitutes": []
+    },
+    {
+      "id": "shock-grid-outage",
+      "category": "grid",
+      "annualProbability": 0.04,
+      "priceMultiplier": 1,
+      "rationingPct": 50,
+      "substitutes": [
+        "generator"
+      ]
+    },
+    {
+      "id": "shock-bridge-closure",
+      "category": "bridge",
+      "annualProbability": 0.03,
+      "priceMultiplier": 1,
+      "rationingPct": 100,
+      "substitutes": [
+        "alternate_route"
+      ]
+    },
+    {
+      "id": "shock-broadband-loss",
+      "category": "broadband",
+      "annualProbability": 0.04,
+      "priceMultiplier": 1,
+      "rationingPct": 0,
+      "substitutes": []
+    }
+  ],
+  "seed1Year0": [],
+  "seed1Years0to2": [
+    {
+      "yearIndex": 0,
+      "hits": []
+    },
+    {
+      "yearIndex": 1,
+      "hits": []
+    },
+    {
+      "yearIndex": 2,
+      "hits": []
+    }
+  ],
+  "firstSeedsWithInputShockYear0": [
+    {
+      "seed": "10",
+      "hits": [
+        "shock-fuel-rationing"
+      ]
+    },
+    {
+      "seed": "13",
+      "hits": [
+        "shock-fertilizer-spike"
+      ]
+    },
+    {
+      "seed": "16",
+      "hits": [
+        "shock-fertilizer-spike"
+      ]
+    },
+    {
+      "seed": "30",
+      "hits": [
+        "shock-fertilizer-spike",
+        "shock-parts-shortage"
+      ]
+    },
+    {
+      "seed": "31",
+      "hits": [
+        "shock-fertilizer-spike",
+        "shock-broadband-loss"
+      ]
+    },
+    {
+      "seed": "33",
+      "hits": [
+        "shock-fertilizer-spike"
+      ]
+    },
+    {
+      "seed": "41",
+      "hits": [
+        "shock-fertilizer-spike"
+      ]
+    },
+    {
+      "seed": "43",
+      "hits": [
+        "shock-fertilizer-spike",
+        "shock-grid-outage"
+      ]
+    }
+  ],
+  "seed10Record": {
+    "id": "SS-0-shock-fuel-rationing",
+    "shockId": "shock-fuel-rationing",
+    "category": "fuel",
+    "status": "active",
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "expiresYearIndex": 0,
+    "expiresDay": 29,
+    "severity": 0.5,
+    "priceMultiplier": 1.5,
+    "rationingPct": 60,
+    "substitutes": [],
+    "affectedProductCategories": [
+      "fuel"
+    ],
+    "affectedProductIds": [
+      "diesel"
+    ]
+  },
+  "seed13Record": {
+    "id": "SS-0-shock-fertilizer-spike",
+    "shockId": "shock-fertilizer-spike",
+    "category": "fertilizer",
+    "status": "active",
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "expiresYearIndex": 0,
+    "expiresDay": 72,
+    "severity": 0.6,
+    "priceMultiplier": 1.8,
+    "rationingPct": 75,
+    "substitutes": [
+      "manure"
+    ],
+    "affectedProductCategories": [
+      "fertilizer",
+      "soil_amendment"
+    ],
+    "affectedProductIds": [
+      "fertilizer-n",
+      "fertilizer-p2o5",
+      "fertilizer-k2o"
+    ]
+  }
+}

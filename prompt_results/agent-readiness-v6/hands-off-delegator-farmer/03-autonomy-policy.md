@@ -1,34 +1,54 @@
 # Stage 3 — Autonomy policy
 
-**Stage verdict: Partially functional.** The engine policy is fully implemented and persisted (`setAutonomyPolicy` binds a clamped 0..1 `reviewThreshold` and an `autoVerify` flag to an employed foreman; `taskReviewScore` and `nightAutoVerify` share that authority). **But the provider-facing schema for `set_autonomy_policy` does not advertise `autoVerify`**, so a schema-driven agent cannot switch on the persona's defining lever through the public tool surface (D-02, Critical). `reviewThreshold` *is* exposed.
+Scope: `set_autonomy_policy` must bind a 0..1 `reviewThreshold` and `autoVerify` to an
+employed foreman. Trace `taskReviewScore` and prove how the threshold interacts with
+worker performance, prior delegation quality, criticality and owner supervision before
+Night auto-verification.
 
-Recorded seed/ruleset/opening/horizon: `1` / `realism_v1` / canonical `standard` / 365 days. No run executed.
+## Verdict for this stage
 
-## Complete trace
-
-| Gate | Evidence |
-|---|---|
-| Public tool + schema | `set_autonomy_policy` at order 49.53, domain/action `labor`/`set_autonomy_policy`, phase M/A/E (`labor-performance.ts:67–107`). Exported provider keys (introspection): `{action, nightMove, owner_hours, policy_id, reviewThreshold, task, verb, worker_id, dry_run}` — **`autoVerify` and `auto_verify` are absent**. The generated table `input-schema-fallbacks.json#tools.set_autonomy_policy` *does* contain `autoVerify`, but `src/farmbench/tools/registry.ts#mutationToolArgKeys` (391–413) filters it because the word `auto`/`verify` is not in the tool description (76–74). Result: `exportToolSchemas()` (1157–1218) omits it. |
-| Registration / availability | Spun once via `laborPerformanceToolEntries` into `TOOL_REGISTRY` (`registry.ts:192`). No `available` gate in the entry; handler enforces foreman employment. |
-| Handler | `labor-performance.ts:75–105`: `workerId` from `worker_id`/`workerId`; `numberArg(input,'reviewThreshold',0.5)` (78); **`const autoVerify = input['autoVerify'] === true` (79)** — with the advertised schema, this is always `false`; `setAutonomyPolicy(...)` (80–85). On `FOREMAN_NOT_AUTHORISED`, `enablingTool` is `promote_worker` when the worker exists, else `hire_worker` (94–102). |
-| Engine mutation | `worker-performance.ts#setAutonomyPolicy` (198–240): requires employed `role === 'foreman'` (208–214) and `workerAvailable(foreman, shiftHours)` (217–219); validates `reviewThreshold` finite in `[0,1]` (220–226); persists `reviewThreshold: Math.round(threshold*100)/100` and `autoVerify` on `workerSeams` via `upsertWorkerSeam` (227–231). `DEFAULT_PERFORMANCE_SCORE = 0.85`, `DEFAULT_DELEGATION_QUALITY = 0.5` (27–29). |
-| Threshold math | `taskReviewScore` (`worker-performance.ts:86–106`) returns 1 for non-critical work; for critical work it is `min(delegationQuality(priorTasks managed by reviewer), performanceScore(subject seam))`, rounded to 2 dp — the task under review is excluded so it cannot drag its own score. `nightAutoVerify` (`delegation.ts:474–492`) requires a critical, unreviewed task, a non-owner manager with `autoVerify === true`, a live available supervisor (`canSupervise`, `supervisorAvailable`), and `taskReviewScore >= (managerSeam.reviewThreshold ?? 0)`. `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9` (`delegation.ts:41`) is a separate manual-override floor in `verifyTask` (335–343). |
-| Scheduler / Night caller | `advanceDelegationNight` (`delegation.ts:580–657`) calls `nightAutoVerify` at line 606 and stamps `reviewState:'reviewed_ok'`, `reviewSource:'auto'` (614–616) plus a once-only `delegated_review:auto` verification record (645–654). Called from `labor-system.ts#runNightDomainPasses:528` (and 636/649 in the owner-only branch), before the `finance` tick system (`tick.ts#CANONICAL_SYSTEM_ORDER`: `labor` at 36, `finance` at 40). |
-| Persisted state / invariants | `workerSeams[].reviewThreshold/autoVerify` (`foundation-seams.ts#WorkerSeamState`); `taskAssignments[].reviewState/reviewSource` checked by `assertDelegationState` (`invariants-extra.ts:680–751`). No double Night advance: `runNightDomainPasses` guards with `delegationAdvanced` (528, 636–649). |
-| Observation / alert | `delegationPolicyObservations` (`delegation.ts:521–576`) publishes per-foreman `reviewThreshold`, `autoVerify`, `pendingCritical`, `projectedAutoVerified`, `projectedFailsClosed` and settled `outcomes`; surfaced as `readiness.delegationPolicies` (`observe.ts:4634–4637`). `get_worker_performance` echoes `reviewThreshold`/`autoVerify` (`labor-performance.ts:139–140`). |
-| Ledger / NAV settlement | Auto-verification records a `calibration_check` verification outcome (`delegation.ts:645–654`, `verification.ts#recordVerificationOutcome`) — persisted, not a direct cash posting. |
-| Exact symbols / evidence class | `tools/registry/labor-performance.ts#set_autonomy_policy`, `tools/registry.ts#mutationToolArgKeys/#fallbackInputSchema/#exportToolSchemas`, `tools/input-schema-fallbacks.json#tools.set_autonomy_policy`, `engine/worker-performance.ts#setAutonomyPolicy/#taskReviewScore`, `engine/delegation.ts#nightAutoVerify/#advanceDelegationNight`, `engine/labor-system.ts#runNightDomainPasses`. **source-verified** (schema omission confirmed by read-only `exportToolSchemas()` introspection). |
+**Functional at source level.** The policy is persisted on the worker seam, validated, and
+consumed by exactly one Night authority (`nightAutoVerify`) shared with the manual review
+path and the policy preview. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Code | Evidence class |
-|---|---|---|
-| Policy binds 0..1 threshold + autoVerify to an employed foreman | `worker-performance.ts:198–240` | source-verified |
-| Threshold gates Night critical auto-verification | `delegation.ts#nightAutoVerify:474–492`, `#advanceDelegationNight:600–654` | source-verified |
-| Owner excluded from self-review at Night | `nightAutoVerify:480–481` returns false for `W-owner` | source-verified |
-| One-time scoring / no double Night advance | `runNightDomainPasses:528, 636–649`; `worker-performance.ts:288–293` `lastScoredTaskId` guard | source-verified |
-| `autoVerify` absent from exported schema | `exportToolSchemas()` key set; `registry.ts#mutationToolArgKeys:391–413` | source-verified |
-| Direct/scripted callers can still set it | dispatch validation uses broad `validationInputSchema` (`tool-validation.ts:290`) and `handlerArgSurfaceFor` includes `autoVerify` | source-verified |
-| No runtime confirmation of a Night auto-verify on a seeded farm | no dispatcher probe authorized | not re-probed |
+| Element | Symbol | Detail | Evidence |
+|---|---|---|---|
+| Tool entry | `set_autonomy_policy` (`tools/registry/labor-performance.ts:70`, order 49.53) | keys `workerId`/`worker_id`, `reviewThreshold`, `autoVerify`; phase `M/A/E`; **no availability predicate** (LCF-08) | source-verified |
+| Validation | `setAutonomyPolicy` (`engine/worker-performance.ts:198`) | rejects unknown/non-employed (`UNKNOWN_WORKER`), non-foreman (`FOREMAN_NOT_AUTHORISED`), unavailable foreman (`MANAGER_EXHAUSTED`), threshold outside 0..1 or non-finite (`VALIDATION_ERROR`); rounds threshold to 2dp | source-verified |
+| Persistence | `workerSeams[].reviewThreshold`, `workerSeams[].autoVerify` via `upsertWorkerSeam` (`task-assignments.ts:675`) | bounded by `FOUNDATION_BOUNDS.maxWorkerSeams` (32) | source-verified |
+| Score function | `taskReviewScore(state, task)` (`worker-performance.ts:86`) | `1` for non-critical; for critical: `round(min(delegationQuality(priorTasks for manager), performanceScore(workerSeam)) * 100)/100` | source-verified |
+| Quality term | `delegationQuality` (`worker-performance.ts:62`) | excludes the task under review; `reviewed_ok` (manager) 1, `reviewed_ok (auto)` 0.6, `reviewed_bad` 0.1, `failed`/`refused` 0.3, `verified`/`done` 0.6, unreviewed `accepted` 0; neutral `0.5` with no tasks | source-verified |
+| Performance term | `performanceScore` (`worker-performance.ts:53`) | rolling EWMA (`PERFORMANCE_EWMA_WEIGHT = 0.2`) on the assigned hand's seam, neutral `0.85` | source-verified |
+| Night gate | `nightAutoVerify` (`engine/delegation.ts:496`) | critical only; pending only; manager ≠ owner; manager seam `autoVerify === true`; `canSupervise`; `supervisorAvailable`; `taskReviewScore >= reviewThreshold` | source-verified |
+| Night caller | `advanceDelegationNight` (`engine/delegation.ts:602`) | overdue (earlier day/year) critical tasks: auto-verified → `verified` (`reviewState: reviewed_ok`, `reviewSource: 'auto'`); critical pending & not eligible → `failed`; non-critical → `done` | source-verified |
+| Night invocation order | `createLaborSystem` (`engine/labor-system.ts:601`) | `advanceDelegationNight` runs **before** payroll settlement in the same Night tick; `runNightDomainPasses` is then called with `delegationAdvanced = true` so the pass never doubles | source-verified |
+| Preview | `delegationPolicyObservations` (`delegation.ts:543`) | projects `pendingCritical`, `projectedAutoVerified`, `projectedFailsClosed` using the same `nightAutoVerify`, exposed at `get_observation.readiness.delegationPolicies` | source-verified |
+| Owner supervision exclusion | `nightAutoVerify` | returns false when `managerId === ORG_OWNER_ID` — owner-managed tasks always need an explicit `verify_task` | source-verified |
+| Manual foreman review | `verifyTask` (`delegation.ts:270`) | team authority: only the task's manager (or owner) may review; foreman needs `autoVerify === true` **and** `taskReviewScore >= reviewThreshold`; failed-critical override additionally requires `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9` | source-verified |
 
-**Finding raised in this stage:** **D-02 (Critical)** — see `findings-and-fixes.md`.
+## Threshold arithmetic (source-derived)
+
+- Fresh foreman on the first critical ticket: `delegationQuality(priorTasks=∅) = 0.5`,
+  `performanceScore = 0.85` → `taskReviewScore = 0.5`.
+  - `reviewThreshold ≤ 0.5` with `autoVerify: true` → auto-verifies at Night.
+  - `reviewThreshold > 0.5` → fails closed (`failed`, `unreviewed_critical`).
+- After one manager-reviewed `ok` ticket, quality = 1.0 and score stays 0.85 → min = 0.85.
+- After a `reviewed_bad`, quality drops to 0.1, so a 0.5 threshold blocks auto-verify until
+  the record recovers.
+- With no tasks at all `delegationQuality` returns the neutral 0.5 — a foreman cannot earn
+  perfect autonomy by delegating nothing (mirrors the conduct profile).
+
+## Gaps
+
+- **LCF-06 (Medium):** the haul-review branch of `verifyTask` (`engine/delegation.ts:270`)
+  checks `autoVerify === true` but **not** `reviewThreshold`, so a foreman with
+  `reviewThreshold = 0.95` can still stamp a haul review. Inconsistent with the ticket
+  branch, which rejects with `AUTONOMY_POLICY_BLOCKED`. See findings.
+- No client-supplied value can set a threshold outside 0..1 (engine re-validates).
+
+## Runtime status
+
+Not re-probed.
+

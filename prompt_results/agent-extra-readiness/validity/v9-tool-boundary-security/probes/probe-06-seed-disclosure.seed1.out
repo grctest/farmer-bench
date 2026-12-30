@@ -1,0 +1,28 @@
+{
+  "clean": {
+    "commitmentValid": true,
+    "seedAbsent": true,
+    "artifactsScanned": 1,
+    "pass": true
+  },
+  "seedLeakAssertThrew": "public artifact contains private artifact fields",
+  "seedLeakGateThrew": "public artifact contains private artifact fields",
+  "parity": {
+    "pass": true,
+    "compared": 1
+  },
+  "parityMismatch": {
+    "pass": false
+  },
+  "gateResultPass": true,
+  "productionHasProfileParityVerifier": false,
+  "productionHasDisclosureVerifier": false,
+  "v12WithDisclosureSection": {
+    "id": "V12",
+    "name": "Seed disclosure and prompt parity",
+    "pass": false,
+    "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=verifier missing"
+  },
+  "publishableWithoutDisclosure": false,
+  "publishableWithDisclosure": false
+}

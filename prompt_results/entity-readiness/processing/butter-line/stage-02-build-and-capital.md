@@ -1,28 +1,48 @@
-# Stage 2 — Build and capital (`build_processing_line`, butter)
+# Stage 2 — Build and capital
 
-Verdict: **Fully functional** (with lifecycle caveats recorded in F-09). All claims **source-verified**.
+## Question
+
+Does `buildProcessingLine` charge 4,500,000¢ from state, create a NAV-bearing
+structure with an idempotence guard, and leave state untouched when it fails?
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Class |
+| Gate | Tool / source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exposed | Pass | One entry `tools/registry/value-added-processing.ts#build_processing_line` (order 144.2, `field_work`, `M/A/E`, `:85-107`); handler accepts `kind`/`lineKind` and validates with `isProcessingLineId` | source-verified |
-| Reachable | Pass | Guards, in order: unknown kind → `UNKNOWN_PRODUCT`; already installed → `ALREADY_INSTALLED`; `lines.length >= MAX_PROCESSING_LINES(6)` → `RECORD_CAP_EXCEEDED`; `cash < 4_500_000` → `INSUFFICIENT_FUNDS` (`value-added-processing.ts#buildProcessingLine`, `:744-757`) | source-verified |
-| Executed | Pass | Deterministic id `VAL-butter-<year>-<day>-<n>`; one balanced posting `equipment` debit / `cash` credit for exactly `capitalCents`; cash reset from `accountBalanceCents(ledger, 'cash')` (`:758-793`) | source-verified |
-| Effective / NAV | Pass | Appends a `StructureState` with `resaleValueCents: profile.capitalCents`, `condition: 100`, `capacity: 180 kg/day`, and a `ProcessingLineState` with the same id (`:776-809`); `computeNav` prices `state.structures` once (`scoring.ts:790-796`) | source-verified |
-| Failed build posts nothing | Pass | Every refusal returns before `postLedgerEntry`; `{state, code}` unchanged (`:745-757`) | source-verified |
-| Idempotence guard | Pass (per kind) | Repeat of the same kind refused by `ALREADY_INSTALLED` ahead of the ledger write (`:749-751`) — **CF1 resolved** | source-verified |
-| Observable | Pass | Result `{id, costCents}`; status discloses installed line, capacity and condition-scaled resale (`:210-234`) | source-verified |
-| Recoverable caveat | Partial | `sell_structure` on a live line returns `PRECONDITION_FAILED` with `enablingTool: 'decommission_processing_line'` (`tools/registry/structures.ts#structureInUse`, `:77-83`), but no tool with that name is registered — F-09 | source-verified |
+| Exposed | `build_processing_line` (`tools/registry/value-added-processing.ts:94`), order 144.2 | source-verified | single entry, `domain: field_work`, `phase: 'M/A/E'` |
+| Schema | generated fallback schema (`input-schema-fallbacks.ts`) | source-verified | admits `kind` and `lineKind`; reads via `stringArgAny(input, 'kind', 'lineKind')` |
+| Availability | `availableToolsForState` (`registry.ts:1092`) | source-verified | no predicate; reachable in M/A/E |
+| Kind validation | `isProcessingLineId` (`value-added-processing.ts:553`) | source-verified | `UNKNOWN_PRODUCT` before any mutation |
+| Idempotence guard | `lines.some(line => line.kind === kind)` (`:795`) | source-verified | `ALREADY_INSTALLED` before the ledger posting |
+| Six-line cap | `lines.length >= MAX_PROCESSING_LINES` (`:799`) | source-verified | `RECORD_CAP_EXCEEDED` before the ledger posting |
+| Cash guard | `state.finance.cashCents < profile.capitalCents` (`:802`) | source-verified | `INSUFFICIENT_FUNDS` before the ledger posting |
+| Id allocation | high-water scan + `lineHighWater` (`:806-813`) | source-verified | `VAL-<kind>-<year>-<day>-<sequence>`; ids never reused after decommission |
+| Ledger | `postLedgerEntry` (`:814-830`) | source-verified | `structures` debit 4,500,000 / `cash` credit 4,500,000 |
+| NAV structure | `structures: [...state.structures, structure]` (`:832-840`) | source-verified | `{ id, name, capacity: 180, capacityUnit: 'kg/day', condition: 100, resaleValueCents: 4_500_000 }` |
+| NAV settlement | `computeNav` / `collectRawSums` (`scoring.ts:1141`, `:884`) | source-verified | structure value counted once in `structures`; no value-added-only NAV bucket |
+| Failure rollback | all failure returns precede the ledger call (`:787-803`) | source-verified | no ledger, cash, structure or line mutation on any refusal |
+| Decommission | `decommission_processing_line` (`tools/.../value-added-processing.ts:372`), `decommissionProcessingLine` (`:893`) | source-verified | refuses with `PRECONDITION_FAILED` while live batches exist; retains the structure row (salvage via `sell_structure`) |
+| Structure-sale guard | `valueAddedLineForStructure` (`:572`) used by `tools/registry/structures.ts:86` | source-verified | a live butter line blocks the structure sale until decommissioned |
 
-## Complete trace
+## Trace
 
-- **Public tool / schema:** `build_processing_line` accepts `kind` (or `lineKind`). Both are expressible in the provider-facing fallback schema (`input-schema-fallbacks.ts#fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS`, which contains `kind`, `:1088`, `:1199-1407`). Price/capital overrides are not handler keys and are filtered by `REJECTED_PRICE_ARG_KEYS` (`:752-762`).
-- **Registration / availability:** single entry, `field_work`, phases `M/A/E`, no `available` predicate.
-- **Handler:** `tools/registry/value-added-processing.ts:95-105` → `buildProcessingLine(state, kind, state.clock)`.
-- **Engine mutation:** ledger posting + structure append + valueAdded line append + cash recompute (`:759-809`).
-- **Scheduler / Night:** none at build; the structure participates in `structuresWearNight` like other structures (docs `lat.md/finance-night.md#Lifecycle and structure wear`).
-- **Persisted state / invariant:** `assertValueAddedState` caps lines at 6 and requires unique non-empty ids; structures are checked for id-based references (`invariants.ts:798-815`).
-- **Observation / alert:** `get_value_added_status` and `valueAddedObservation` disclose capital basis, capacity and resale.
-- **Ledger / NAV:** capital is offset cash↔equipment; NAV contribution is the NAV-bearing structure at full condition, so no capital is created or destroyed by the build itself.
-- **Repeatability:** a second build is refused; a second build of a *different* kind is allowed up to the six-line cap. Building all six cheapest distinct kinds costs far more than opening cash (10,000,000¢, `engine/scenario.ts#STARTING_CASH_CENTS` `:82`), so the cap is reachable only with borrowing — source-verified, not runtime-probed.
+- **Handler** (`value-added-processing.ts:94`): validates `kind`, calls
+  `buildProcessingLine(state, kind, state.clock)`, forwards `{ id, costCents }` on
+  success and the engine code on failure (state returned unchanged).
+- **Engine** (`value-added-processing.ts:785`): guard order is
+  `UNKNOWN_PRODUCT` → `ALREADY_INSTALLED` → `RECORD_CAP_EXCEEDED` →
+  `INSUFFICIENT_FUNDS` → post ledger → append structure → append line.
+- **Scheduler/Night**: synchronous mutation, no work order; the structure takes the
+  ordinary condition/wear path and is priced by `computeNav` at full resale
+  (`structureNavBasisCents`).
+- **Settlement / NAV**: cash falls 4,500,000¢, the `structures` bucket holds
+  4,500,000¢, so NAV (holding basis) is unchanged at build; forced basis halves it
+  via `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5`.
+- **Recovery**: a refused build returns a stable code and leaves state identical;
+  the caller can raise cash or decommission a line and retry.
+
+## Status
+
+- **Outcome: fully functional (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- No open issues found for this stage.

@@ -1,0 +1,34 @@
+{
+  "couplingBaselineSource": "state.market.priceProfiles[crop].basePriceCents (catalog crop base_price)",
+  "fsaReferenceUsedByCoupling": false,
+  "rows": [
+    {
+      "crop": "corn",
+      "couplingBasePriceCents": 460,
+      "fsaReferenceCents": 442,
+      "baselineDeltaPct": 4.07
+    },
+    {
+      "crop": "soybean",
+      "couplingBasePriceCents": 1150,
+      "fsaReferenceCents": 1071,
+      "baselineDeltaPct": 7.38
+    },
+    {
+      "crop": "winter_wheat",
+      "couplingBasePriceCents": 600,
+      "fsaReferenceCents": 635,
+      "baselineDeltaPct": -5.51
+    },
+    {
+      "crop": "oats",
+      "couplingBasePriceCents": 400,
+      "fsaReferenceCents": 240,
+      "baselineDeltaPct": 66.67
+    }
+  ],
+  "demonstration": {
+    "cornPrice475CouplingMovePct": 3.26,
+    "cornPrice475FsaMovePct": 7.47
+  }
+}

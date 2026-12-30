@@ -1,37 +1,65 @@
-# Stage 6 — Cost control
+# 06 — Cost control
 
-Persona action: reconcile soil-test, lime purchase, spreader/machine/operator, fuel/wear and queued-order costs against `get_field_budget` (`*`) and actual yield. Caller-authored budget figures are assumptions, not proof of return.
+Reconcile soil-test, lime purchase, spreader/kit, fuel/wear and operator costs
+against `get_field_budget` and realised yield.
 
-Evidence basis: source-only; seed not probed; `realism_v1`; canonical opening; 365-day horizon. All claims **source-verified** unless stated.
+## Public surface traced
+
+| Item | Exact value |
+|---|---|
+| Read tool | `get_field_budget` (`field_work`, order 24.8, `*`) → `latestCropPlan` → `cropPlanBudget` + `cropPlanLedgerVariance` |
+| Cost sources | soil test `1,500 c/composite`; lime `3,500 c/t`; spreader `2,400,000 c`; `lime_spreader_kit` `60,000 c`; per-tick fuel/wear via `postWorkOrderCosts`; operator hours via scheduler/worker wages |
+| Engine path | `crop-plan.ts#cropPlanBudget` (assumption-only), `#cropPlanLedgerVariance` (ledger) |
+| Scheduler / Night | `runScheduler` posts fuel (`fuel`) and wear (`repairs`) cost against `cash` each tick; no field tag |
+| Persisted state | `ledger.postings`, `field.prescriptions`, `extendedSystems.cropPlans`, `finance.cashCents` |
+| Observation | plan `budget.assumptionOnly: true`, `basis: 'agent assumptions'`, `ledgerVariance.basis: 'ledger and inventory'` |
+| Evidence | `source-verified` |
+
+## What is charged vs what the budget can see
+
+| Cost | Charged? | Visible in `get_field_budget.ledgerVariance`? |
+|---|---|---|
+| Soil test | yes (balanced ledger, `professional_fees`) | **no** — posting has no `fieldId` |
+| Lime purchase | yes (`order_input` debits cash, adds inventory) | n/a (purchase, not a field posting) |
+| Lime **application** expense | **no** on zoned fields (`F-LP-01`) | no |
+| Spreader + kit | yes (capital purchase) | no (not a field posting) |
+| Fuel / wear | yes (`postWorkOrderCosts` → `fuel`/`repairs`) | **no** — posting has no `fieldId` |
+| Operator hours | yes (worker wage/pay accrual or owner hours) | no |
+| Harvest completion repairs | yes | **yes** (the only writer of `withPostingFieldId`) |
+
+`cropPlanLedgerVariance` filters `postings` by `postingFieldId(posting) ===
+plan.fieldId`. Source search shows `withPostingFieldId` is only called from
+`crop-completion-harvest.ts`, so the "realized cost" is effectively harvest
+completion repairs only. A pH farmer who compares the plan budget with
+`ledgerVariance` will therefore understate the cost of soil tests, lime and
+field work. (`F-LP-05`)
+
+## Caller-authored figures
+
+`cropPlanBudget` prices only caller-supplied
+`seedCostCentsPerAcre + fertilizerCostCentsPerAcre + chemicalCostCentsPerAcre`
+and `expectedPriceCentsPerBu × targetYieldBuPerAcre`; it is explicitly
+`assumptionOnly: true` and must not be treated as a return proof.
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_field_budget` read-only, `*` |
+| Reachable | Pass | returns `plan: null` when no plan was recorded |
+| Executed | Pass | recomputes from plan and ledger |
+| Effective | **Partial** | ledger variance misses most field costs |
+| Observable / recoverable | Partial | `assumptionOnly` and `basis` are honest, but the variance looks authoritative |
+| Settled / durable | Partial | cost postings are real for fuel/wear and purchases; lime application expense is missing on zoned fields |
+| Repeatable / economical | Not established | see `07-profit.md` |
 
 ## Evidence matrix
 
-| Cost line | Source symbol | Posting / derivation | Class | Gate |
-| --- | --- | --- | --- | --- |
-| Soil test | `field-work.ts#soil_test` handler | `professional_fees` debit / `cash` credit, `finance.cashCents` decremented; 1,500¢ × `soilTestCompositeCount` | source-verified | pass |
-| Lime purchase | `inputs.ts#order_input` → `input-market.ts#placeInputOrder` | catalog 3,500¢/t; cash paid at order, inventory arrives next morning (`dueDay`/`etaTick`) | source-verified | pass |
-| Lime book-value movement | `crop-operations.ts#applyLimeWorkOrder` | `fertilizer` debit / `inventory` credit for consumed tons' book value at completion | source-verified | pass |
-| Spreader capital | `equipment.json#lime_capable_spreader` 2,400,000¢; `machinery.ts#FACTORY_OPTIONS.lime_spreader_kit` 60,000¢ | `buy_machine`/`configure_machine` post capital and option price to ledger | source-verified | pass |
-| Fuel / wear | `scheduler/index.ts#createSchedulerSystem` (fuel/wear ledger), `machinery.ts#dieselQuoteCentsPerL`, `machinePhysicsForOrder` in `crop-operations.ts` | catalog-aware diesel quote, implement geometry → hours/distance/fuel/wear, posted once per order | source-verified | pass |
-| Queued order | `registry-work-orders.ts#maybeActivateCropWorkOrder`, `#queueWorkOrder` | `QUEUED` orders are not charged until bound and completed; `activate_work_order` recovery | source-verified | pass |
-| Budget read | `field-work.ts#get_field_budget` → `crop-plan.ts#latestCropPlan`, `#cropPlanBudget`, `#cropPlanLedgerVariance` | returns most recent agent-authored plan + `cropPlanBudget(plan)` and `ledgerVariance`; all figures caller-supplied (`record_crop_plan`) | source-verified | advisory |
-| Actual yield / revenue | `crop-completion-harvest.ts#applyHarvestCompletion`, `harvest-summary.ts#upsertHarvestSummary` | `HarvestSummaryRecord` carries `revenueCents`, `costCents`, `netCents = revenue - cost`; sale path is the cash authority | source-verified | pass |
-| NAV | `scoring.ts#computeNav`, `#scoreFarmRun` | cash/inventory/standing-crop buckets from posted entries; profit = terminal − opening | source-verified | pass |
-
-## Complete trace (stage 6)
-
-- **Exposed.** `get_field_budget` is a phase-`*` read in `field-work.ts`; `record_crop_plan` (order 24.7, `M/A/E`) authors the budget. `get_nav_breakdown` (observability, order 6.6) exposes scoring buckets. All are single registrations.
-- **Reachable.** Budget tools require an existing field; no other gate. `record_crop_plan` accepts caller figures only and explicitly states "no hidden yields or prices are revealed" — the persona must supply its own assumptions.
-- **Executed.** Soil-test and order-input cash movements post immediately; lime book value and scheduler fuel/wear post at work-order completion. `get_field_budget` merely projects the plan and compares it to ledger postings via `cropPlanLedgerVariance(plan, state)` — it does not validate the plan's assumptions against engine truth.
-- **Effective.** Every real cost reduces `finance.cashCents` and the corresponding ledger account; `accountBalanceCents` recomputes cash from the ledger in read/settlement paths. No caller-authored budget figure changes cash or NAV. `harvest-summary.ts` records actual revenue/cost/net per crop-year, so actual yield can be compared with the assumed budget.
-- **Observable / recoverable.** `get_field_budget` returns `plan: null` when none recorded; `get_nav_breakdown` returns basis-tagged buckets; `get_upcoming_obligations`/`project_cash_flow` expose the payable wall. Rejections (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_INVENTORY`, `LIME_SPREADER_REQUIRED`) name enabling tools (`borrow_operating_line`, `order_input`, `buy_machine`/`configure_machine`).
-- **Settled / durable.** `postLedgerEntry` enforces balanced debits/credits and a monotonic `POST-` sequence; `assertLedgerBalanced` and `assertStateInvariants` guard every validated tick/read. Costs survive tick, phase and year boundaries through persisted ledger and `finance.cashCents`.
-- **Repeatable / economic.** Cost lines are idempotent per order id / test id / once-key. Repeating a soil test or lime order charges again legitimately. At the canonical opening, the minimum viable pH path costs: spreader 2,400,000¢ + kit 60,000¢ + lime (e.g. 2 t/ac × 40 ac = 80 t × 3,500¢ = 280,000¢) + soil test (2 composites × 1,500¢ = 3,000¢ standard, or 16 × 1,500¢ = 24,000¢ grid) ≈ **2,743,000¢** (standard) before fuel/wear — against zero pH-sufficiency gain (LP-06). `get_field_budget` cannot correct this because its numbers are caller-authored.
-
-## Findings touching this stage
-
-- LP-06 (High, economic): the cost floor is large and the benefit is zero at the canonical opening, so the persona cannot break even by pH correction alone.
-- LP-02 (Medium): a variable-rate plan cannot be applied as one prescription; the agent must fall back to per-zone `apply_lime` work orders, which changes how it attributes per-zone cost.
-- LP-09 / LP-03 (Low/Medium): advisory schema/precondition drift affects what the agent can express and when it is told to test.
-
-**Stage verdict: Partially functional** — costs are real and reconciled; the budget tool is advisory-only and the return is absent at the opening.
+| Claim | Class | Source |
+|---|---|---|
+| `get_field_budget` returns assumption budget + variance | source-verified | `src/farmbench/tools/registry/field-work.ts` (`get_field_budget`) → `src/farmbench/engine/crop-plan.ts#cropPlanBudget`, `#cropPlanLedgerVariance` |
+| Variance filter requires `fieldId`; only harvest tags it | source-verified | `src/farmbench/engine/crop-plan.ts#postingFieldId`, `src/farmbench/engine/crop-completion-harvest.ts#withPostingFieldId` |
+| Fuel/wear postings lack `fieldId` | source-verified | `src/farmbench/engine/scheduler/index.ts` (`postWorkOrderCosts` → `applyEffects` `post`) |
+| Soil-test postings lack `fieldId` | source-verified | `src/farmbench/tools/registry/field-work.ts` (`Soil testing` posting) |
+| Spreader/kit prices | source-verified | `src/farmbench/catalog/data/equipment.json` (`lime_capable_spreader`), `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` (`lime_spreader_kit`) |
+| Lime price | source-verified | `src/farmbench/catalog/data/products/soil_amendment.json` (`lime`, 3,500 c/t) |

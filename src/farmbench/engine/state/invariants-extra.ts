@@ -132,6 +132,7 @@ import {
   cleanAuditCreditCents,
   MAX_VERIFICATION_OUTCOMES,
 } from '../verification.ts';
+import { MAX_FROST_ARM_RECORDS } from '../water-operations.ts';
 import {
   isWildlifeControlId,
   MAX_WILDLIFE_CONTROLS_PER_FIELD,
@@ -1461,7 +1462,7 @@ export function assertWaterOpsState(state: FarmState): void {
   const ops = state.extendedSystems?.waterOps;
   if (ops === undefined) return;
   if (
-    ops.frostArms.length > 24 ||
+    ops.frostArms.length > MAX_FROST_ARM_RECORDS ||
     ops.troughChecks.length > 24 ||
     ops.heatedTroughs.length > 16
   ) {
@@ -1556,7 +1557,12 @@ export function assertManureStorageState(state: FarmState): void {
         item.levelKg < 0 ||
         item.levelKg > item.capacityKg ||
         item.conditionPct < 0 ||
-        item.conditionPct > 100,
+        item.conditionPct > 100 ||
+        (item.registrationCostCents !== undefined &&
+          (!Number.isFinite(item.registrationCostCents) ||
+            item.registrationCostCents < 0)) ||
+        (item.feedstockSpeciesId !== undefined &&
+          item.feedstockSpeciesId.length === 0),
     )
   ) {
     throw new TypeError('manure facility is invalid');
@@ -1637,9 +1643,7 @@ function adviceDateInvalid(date: {
   );
 }
 
-function pendingAdviceRequestInvalid(
-  request: PendingAdviceRequest,
-): boolean {
+function pendingAdviceRequestInvalid(request: PendingAdviceRequest): boolean {
   return (
     !isAdviceTopic(request.topic) ||
     request.id.length === 0 ||
@@ -1805,8 +1809,7 @@ export function assertConsultationState(state: FarmState): void {
       >
     )[request.specialistId];
     const standingPriced =
-      request.specialistId === 'vet' ||
-      request.specialistId === 'nutritionist';
+      request.specialistId === 'vet' || request.specialistId === 'nutritionist';
     const catalogFeeOk =
       specialist !== undefined &&
       (standingPriced

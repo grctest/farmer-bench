@@ -1,0 +1,53 @@
+{
+  "seed": "1",
+  "forgedRelease": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "release_lien",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    },
+    "stateHash": "43f06520ca9ac124e58b683c55afdd46c31ed52f28574a285fb53744d5f3aa20"
+  },
+  "forgedSale": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "sell_spot",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    },
+    "stateHash": "43f06520ca9ac124e58b683c55afdd46c31ed52f28574a285fb53744d5f3aa20"
+  },
+  "before": {
+    "cash": 10000000,
+    "quantity": 1000
+  },
+  "after": {
+    "cash": 10000000,
+    "quantity": 1000
+  }
+}

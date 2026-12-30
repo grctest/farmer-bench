@@ -1,46 +1,63 @@
-# Verification and limits — field history and rotation memory
+# Verification
 
-Current source snapshot: commit `4c62961e3`. This audit is **source-only** and **runtime-not-re-probed**.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No fixed-seed dispatcher probe, `bun test`, or full check chain was run (per the no-probe rule and instruction). All claims below are **source-verified**; schema rows come from a read-only static import of `exportToolSchemas()` and `TOOL_REGISTRY`, not from a dispatched call.
 
-## What was checked (source-first)
+## Source symbol anchors
 
-Core history and rotation:
-- `src/farmbench/engine/field-history.ts` (full file): `withFieldHistory`, `withFieldHistoryOncePerCropYear`, `hasHistoryRecordForCropYear`, `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance` (`:149-210`, 0.7 floor at `:199`), `rotationDiversityIndex`, `rotationDiversityAdvisory`, `zoneHistoryKey`, `withZonedHistory`, `mergeFieldZoneHistoriesToField`, `mergePriorCropHistoriesToField`, `withFieldAndZoneHistory`, `withFieldAndZoneHistoryOncePerCropYear`, `rotationPenaltyForFieldZone`, `zonedRotationPenaltyFactor` (`:538-561`), `withFieldZoneHistories` (`:593-622`), `plantingRotationQuality` (`:638-657`), `withPlantingHistoryQuality`, unharvested and plow-obligation markers.
-- `src/farmbench/engine/crop-quality.ts`: `refinedRotationQualityFactor` (`:643-678`), `rotationQualityCreditEligibleSuccessor` (`:636`), `ROTATION_INTERVAL_YEARS` (`:1680-1696`), `ROTATION_PATHOGEN_HOST_GROUPS` (`:1652`).
-- `src/farmbench/engine/agronomy.ts:2035-2053` (double application, FH-A); `src/farmbench/engine/spatial/grid-tick.ts:978-983` (single-application competing path).
-- Zoned write path: `crop-zones.ts#appendZoneHistory`/`#zoneHistoryContributionsFromZones` (`:1484`, `:1489-1506`), `crop-zone-commit.ts#mirrorHarvestZoneHistories` (`:242-255`, `:1120`), `field-zones.ts:502-504`.
-- Invariants: `state/invariants-extra.ts#assertHistoryAndGradedLots` (`:2318-2376`), `state/invariants.ts:144`; `FieldState.fieldHistory`/`zoneHistories` and `FieldHistoryEntry` in `state/field-state.ts:136-145, 432-437`.
-- Observation: `tools/registry/observability.ts#get_field_status` (`:498`, memory at `:1115-1121`, pathogen pressure at `:689-695`), `#get_zone_detail` (`:1224-1387`), `engine/realism/zone-observation.ts#zoneBriefingAlerts` (`:45-69`), `engine/zone-observability.ts#buildZoneAlerts` (`:559-617`), `engine/observe.ts:303-316`, `observe-views.ts` constants `MAX_OBSERVED_NOTICES=100` / `NEAR_TERM_DEADLINE_DAYS=3` (`:30`, `:33`).
-- Registry plumbing: `tools/registry.ts` (`TOOL_REGISTRY:844`, `providerVisibleTools:968`, `availableToolsForState:1054`, `exportToolSchemas:1157`); single registration each for `get_field_status`, `get_zone_detail`, `get_land_auctions`, `request_rent_renegotiation`, `get_drainage_status`, `check_rotation`.
-- Leases: `lease-shared.ts:12,21,30`; `lease-engine.ts:41,261,421,624,999,1583,1810,1861`; `leases.ts:30,236,242`; `financial-lifecycle.ts:344`; `finance/obligations-night.ts:401`; `finance/lending-night.ts:130-131`; `registry/land-auctions.ts:675-727`; `registry/leases.ts:1919,2235`.
-- Soil/trafficability/NAV: `soil.ts` readers; `scoring.ts:406` (`SOIL_QUALITY_CENTS_PER_ACRE = 8_000`), `:605-626` (0.5-1.1 clamp, compaction/deep/stone write-downs), `realism/zone-nav.ts#zoneCropValues`.
-- Drainage: `tile-drainage.ts` (`DEFAULT_TILE_SYSTEM:70`, `tileDrainageForSoilWater:230`, `drainedWaterloggingFactor:294`, `drainageTrafficabilityGain:369`, `tileBlowoutProbability:466`, `applyTileBlowout:573`, `repairTileBlowout:592`, `drainageNightEffects:750`), `agronomy-field-weather.ts:188/312`, `automation.ts:357`, `registry/infrastructure.ts:956/1088`.
-- Zones: `field-zones.ts` (`FIELD_ZONES_MIN:31`, `MAX:34`, `ZONE_YIELD_POTENTIAL_MIN:36`, `ZONE_ACRES_TOLERANCE:41`, `assertFieldZones:73`, `fieldZonesYieldFactor:175`, `createFieldZones:492`).
-- Design docs: `lat.md/land-water.md` (especially :57-65 Crop history and rotation), `lat.md/crops.md:104-126`, `lat.md/scoring.md`, `lat.md/engine-support.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish current status.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/state/land-state.ts#LandParcelState` | yes | yes | yes | 11 |
+| `src/farmbench/engine/state/field-state.ts#FieldState` | yes | yes | yes | 157 |
+| `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents` | yes | yes | yes | 8 |
+| `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` | yes | yes | yes | 13 |
+| `src/farmbench/engine/soil.ts#createSoil` | yes | yes | yes | 14 |
+| `src/farmbench/engine/field-history.ts#withFieldHistory` | yes | yes | yes | 9 |
+| `src/farmbench/engine/field-zones.ts#assertFieldZones` | yes | yes | yes | 9 |
+| `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` | yes | yes | yes | 4 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | yes | 2 |
+| `src/farmbench/engine/weather.ts#cropCoefficient` | yes | yes | yes | 3 |
+| `src/farmbench/engine/field-history.ts#zonedRotationPenaltyFactor` | yes | yes | yes | 5 |
 
-## What was NOT run
+## Registered tools checked (static, exactly one registry entry each)
 
-- No `bun test`, check chain, CI or test harness (operator prohibition).
-- No fixed-seed public-dispatcher probe (no explicit operator authorization). Runtime behavior was **not re-probed**; dispatcher success, terminal-state reachability and measured economics are not claimed.
-- No live model provider / LLM API.
-- No source, test, catalog, configuration or `lat.md/` file was modified. Only files under `prompt_results/entity-readiness/land/field-rotation-history/` were written (existing files overwritten as instructed).
+| Tool | Domain | Phase | Exported properties (count) | Availability predicate |
+|---|---|---|---|---|
+| `get_field_status` | observe | `*` | 15 | none (`isAgentAdmitted`) |
+| `plant_field` | field_work | `*` | 489 | none |
+| `install_tile` | field_work | `M/A/E` | 37 | none |
+| `get_drainage_status` | operations | `*` | 9 | none |
+| `repair_tile` | operations | `M/A/E` | 11 | none |
+| `get_lease_status` | leases | `*` | 11 | none |
+| `give_lease_notice` | leases | `M/A/E` | 397 | none |
+| `request_rent_renegotiation` | leases | `M/A/E` | 404 | none |
+| `decide_rent_renegotiation` | leases | `M/A/E` | 3 (`action`, `verb`, `dry_run`) | none |
+| `get_land_auctions` | leases | `*` | 9 | none |
+| `bid_on_land_auction` | leases | `M/A/E` | 403 | none |
+| `get_management_zones` | management_zones | `*` | 9 | none |
+| `define_management_zones` | management_zones | `*` | 4 | none |
+| `get_field_microclimate` | observe | `*` | 7 | none |
+| `apply_lime` | field_work | `M/A/E` | 400+ | none |
 
-## Evidence classes used
+No duplicate registrations, no placeholder/shadow registration and no `agentSafe: false` gate were found for these tools. All are provider-visible through `providerVisibleTools()`.
 
-| Class | Used for |
-|---|---|
-| **source-verified** | Every stage verdict and all findings FH-A..FH-E; symbol/caller/constant existence and arithmetic derived from current `src/`. |
-| **committed-artifact** | none (no dated probe artifact consulted for current status). |
-| **runtime-probed** | none. |
-| **historical** | Prior report snapshot `04d291f4c` and prompt notes F-04/F-06/FH-01 — cross-checked, not used to establish current status. |
+## Schema parity checks that failed
 
-## Persona record
+- `plant_field` does not admit `rotationPolicy` (exported schema and `validationInputSchema` both closed with `additionalProperties: false`); `strictPolicyFromInput(input, 'rotationPolicy')` at `registry-work-order-planting.ts:1564` cannot be reached through the dispatcher.
+- `decide_rent_renegotiation` exports only `action`, `verb`, `dry_run`; the handler requires `requestId` and `decision` (`land-auctions.ts:930-960`), and the domain validation key set contains `requestId`/`managerId` but not `decision`/`answer`.
+- `get_field_status` export omits `include_zones` although the description advertises it; the handler reads `input['include_zones']` (default true).
 
-Seed `1`; ruleset `standard` with `realism_v1` cross-check; opening scenario `standard`; horizon 365 days plus a 730-day second-season extension considered for durability. These are audit parameters only; no run was executed.
+## lat.md references checked
 
-## Confidence and limits
+All fourteen focused documents listed by the prompt exist and were read: `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `simulation.md`, plus root `README.md` and `CHANGELOG.md`. No `lat.md` edit was made.
 
-- **High** confidence on FH-A: both factors are literal multiplicands in one `managementQuality` expression (`agronomy.ts:2038-2046`) and both read history derived from the same zone merge.
-- **High** confidence on FH-B, FH-C, FH-D, FH-E: each is a direct absence/presence check against the named file and symbol.
-- **Low** confidence on economics: no authorized run; source-only arithmetic proves the double-penalty magnitude but cannot prove a 365/730-day path reaches terminal state or that the entity is profitable. Neither generic reference profitability nor one seed would establish entity profitability.
-- Guard paths (strict `ROTATION_REJECTED`, unknown zone id, cap/dedup invariants, missed-lease-notice rollover) were verified as code paths only; they were not exercised at runtime.
+## Runtime / horizon evidence
+
+- No fixed-seed 365-day or second-season dispatcher run was executed; runtime behaviour is **not re-probed**.
+- Source-derived arithmetic (not a runtime claim) is recorded in stage 6 and stage 12.
+
+## Summary
+
+- Anchors checked: 13; missing: 0; unexported: 0; zero-caller anchors present: 3 (`withFieldAndZoneHistory`, `withFieldAndZoneHistoryOncePerCropYear`, `withZonedHistory`).
+- Named schema gaps: 3 (`rotationPolicy`, `decide_rent_renegotiation` arguments, `include_zones`).

@@ -1,29 +1,46 @@
-# Stage 8: Observation and alerts
+# 08 — Observation and alerts
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+## Stage verdict
+
+**Partially functional** (source-verified). `get_enterprise_status` and
+`get_power_status` disclose condition, capacity, contracted floor, export share,
+settlement due day and the enabling tools. `buildObservation` and `solarMjToday`
+exist, but the per-tick observation does not raise a settlement deadline or
+disclose site condition/floor/due day, and there is no alert before year-end.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Evidence | Class |
 |---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Site status tool | `get_enterprise_status` (always available): `energySiteStatus[]` with condition, capacityKw, PR, conditionFactor, floor share, export share, due day, last-settled stamps, decommission, `enablingTool: 'settle_energy_contracts'` | source-verified |
+| Weather readout | `energyWeather.solarMjToday` / `windMs` from `regimeWeatherForDay`; `settlementDays`; `enablingTool` | source-verified |
+| Power status tool | `get_power_status` (operations.ts:1045) returns `powerExportQuoteCents`: exportable kWh, tariff, credit, export share, `gridDown`, `enablingTool: 'settle_power_export'` | source-verified |
+| Observation | `buildObservation` includes `diversified.{energySites, energySiteFieldIds, energyQuotes}`, weather `solarMj`/`windMs`, field `solarMjToday`; `salesView.energyExport` only when exportable kWh > 0 or digesters exist | source-verified |
+| Deadline alert | no alert/notice path for day 365 energy settlement prior to the Night auto-pass; `ENERGY_AUTO_SETTLED` is emitted after the fact by `settleEnergyAtYearEndNight` | source-verified |
+| Field weather | `observe-views.ts:5695` `solarMjToday: weatherView.solarMj` inside the field projection; `projectWeatherView` uses the regime-resolved day | source-verified |
+| Committed tests | `tests/unit/energy-fixes-weather.test.ts` ("site status publishes condition, shares and the settlement due day") | committed-artifact |
 
 ## Trace
 
-`get_enterprise_status` and the energy settlement readouts publish capacity, condition, due day and meter state; `creditStandalonePowerSurplus` is labelled advisory because it has no posting caller (`src/farmbench/tools/registry/diversification.ts#powerExportLienBlock`).
+`buildObservation` (observe.ts) → `projectFields` (observe-views.ts) — the field
+projection carries `solarMjToday` from the regime-resolved daily weather. The
+same observation's `diversified` block lists the count, field ids and conversion
+quotes; the `salesView.energyExport` slice is only built when the meter has
+exportable kWh or a digester exists.
 
-## Entity-specific checks
+`get_enterprise_status` is the full state-derived readout: it resolves each
+site's backing structure, computes `conditionFactor`, and publishes `settlementDueDay: 365`,
+`contractedFloorShare`, `gridExportShare`, and the enabling tool.
 
-- The stage's entity-specific conditions were walked against current source; no additional hidden state was found beyond the recorded findings.
+## Gaps
 
-## Findings
-
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
-
-Back to the [pack index](../README.md).
+- **EN-WIN-03 (Medium)**: no proactive deadline alert or `buildObservation`
+  cue for the day-365 settlement. Before settlement the agent must call
+  `get_enterprise_status` deliberately; the observation lists no due day,
+  condition, floor or share.
+- **EN-WIN-04 (Medium)**: the meter receivable surfaces only in
+  `salesView.energyExport`; there is no explicit "settle export" alert.
+- **EN-WIN-09 (Low)**: `get_enterprise_status` always advertises
+  `settle_energy_contracts` even when all sites are settled for the year.
+- The `energyQuotes` block in observation exposes `paybackYears` from the
+  advisory economics, not the site's metered payback (see EN-WIN-05).

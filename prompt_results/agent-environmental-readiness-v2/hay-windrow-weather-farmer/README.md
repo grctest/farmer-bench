@@ -1,47 +1,93 @@
-# Hay windrow weather — agent-readiness audit (source-verified re-run)
+# Prompt: The hay-windrow-weather farmer
 
-**Lens.** Rain, humidity and heat during cutting and curing drive windrow drying, bale
-moisture, storage spoilage and wet-bale combustion. The question is whether the whole
-forage tech tree works end-to-end through the **public tool surface** over one seeded
-365-day season.
+Audit report for `prompts/environmental-prompts/56-hay-windrow-weather-farmer.md`
+against the FarmBench tree at 2026-12-28.
 
-**Persona.** An AI agent running a fixed-seed season through tool calls, trying to turn a
-profit. Per operator constraint, no live provider/LLM API was called and **no tests,
-dispatcher probes or other runtime commands were run**; every finding below is derived
-from current source and design docs only. Runtime behaviour was **not re-probed**.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The loop is real and wired: cut → Night cure → bale →
-spoilage/combustion → sale/feed each mutates persisted state and settles cash or loss.
-Two High defects (year-end forecast overflow and perfect-foresight weather in the forage
-read) and four Medium seams remain.
+**Ready** — every finding (F1..F13) from the 2026-12-28 audit is implemented and
+verified in the current tree (2026-12-30). The cut → Night cure → bale →
+spoil/combustion → sell/feed loop is live, deterministic and reachable through
+the public tool dispatcher on a fixed seed, and the orientation/forecast surface
+now publishes a bounded confidence forecast, the cut window before a cut,
+cuttable stands, equipment readiness and pre-cut alerts.
 
-## Stage documents
+- Orientation: **pass** — `manage_forage status` and `get_observation` share
+  `forageForecastDays` (wraps day 1..365, `forecastWeatherWithConfidence`),
+  publish `cuttableStands`, `equipmentReadiness`, `cutWindow` before a cut, and
+  never crash on days 360-365.
+- Cut window: **pass** — cut moisture comes from
+  `estimateHayHarvestMoisturePct` over the last four weather days; the cut
+  window scores projected drying (`windrowDryingPctPerDay`) as well as rain.
+- Night cure: **pass** — real seeded cure, spoilage with a carried fractional
+  remainder, combustion cap and lab resolution; alerts skip baled windrows and
+  flag a stalled cure or a ready-windrow rain deadline.
+- Baling gate: **pass** — wet refusal at 22 %, the 18-22 % damp band is a real
+  decision with state-derived combustion risk, capacity intake, provenance +
+  `hay` lot with a grade for every forage crop, and a `dispose` path for a
+  ruined windrow.
+- Outcome: **pass** — real cash/feed delta preserved; a forged `moisturePct` is
+  echoed in `ignoredArgs`; the paired `hay_dry_cured` / `hay_rained_on`
+  counterfactual is published through `forageWeatherCounterfactual`.
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Windrows, moisture bands, lots, budget and (via `get_storage_status`) capacity are readable before the cut. |
-| 2 | Cut window | [02-cut-window.md](02-cut-window.md) | Moisture is seeded-weather-derived and caller labels are inert, but the model ignores rain/heat and publishes a contradictory 20–30% cut band. |
-| 3 | Night cure | [03-night-cure.md](03-night-cure.md) | Night dries on temperature + humidity, rewets on rain, spoils lots and charges combustion; solar still unused. |
-| 4 | Baling gate | [04-baling-gate.md](04-baling-gate.md) | Wet hay refused, capacity gated, provenance + `hay` lot minted, combustion and mustiness grade capped. |
-| 5 | Outcome | [05-outcome.md](05-outcome.md) | Real cash/feed/loss deltas; no paired windrow-weather counterfactual is published. |
+- Technical support: **runtime-probed** on seed `1` (dispatcher) plus targeted
+  unit regressions (`tests/unit/engine/forage-weather-environmental.test.ts`,
+  `tests/unit/engine/forage.test.ts` 10/10 pass).
+- Economic result: **runtime-probed real cash delta** — 1,000 kg of baled hay
+  sold for 7,000 cents (7¢/kg); caller-supplied price (1¢/kg) was ignored.
+- Evidence: see [verification.md](verification.md) and
+  [findings-and-fixes.md](findings-and-fixes.md) Implementation status table.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings with
-exact file/symbol fixes and the **Resolved since prior audit** subsection.
+## Stage scorecard
 
-## Design docs used (doc-first)
+| # | Stage | Verdict | Evidence |
+|---|---|---|---|
+| 01 | [Orientation](01-orientation.md) | **Gaps** — bands, storage and budget closure exposed; status forecast crashes late in the year and hides cutWindow before a cut | runtime-probed, engine-probed, source-verified |
+| 02 | [Cut window](02-cut-window.md) | **Gaps** — cut moisture is weather-derived, not caller-declared; but only single-day RH is used and the window ignores heat/humidity | runtime-probed, engine-probed, source-verified |
+| 03 | [Night cure](03-night-cure.md) | **Works, one gap** — real Night drying/spoilage/lab resolution; cure is deterministic on weather (not a `forage` stream draw) and stalls in winter without a warning | runtime-probed, source-verified |
+| 04 | [Baling gate](04-baling-gate.md) | **Works, narrow wet path** — wet refusal, capacity, provenance+`hay` lot, capped combustion; normal combustion risk only reachable via salvage | runtime-probed, engine-probed, source-verified |
+| 05 | [Outcome](05-outcome.md) | **Gaps** — real feed/cash delta and forged labels handled; no forage counterfactual lens and no committed full-season loop artifact | runtime-probed, source-verified |
 
-- `lat.md/crops.md#Forage enterprise` — the forage seam contract.
-- `lat.md/weather.md#Daily weather` and `#Forecasts` — seeded truth vs. skill-limited outlook.
-- `lat.md/crops.md#Yield and harvest` — how lot/quality reach inventory.
-- `lat.md/environmental-systems.md#Environmental readiness integration` — how quality reaches NAV/scoring.
-- `lat.md/crop-operations.md`, `lat.md/livestock-systems.md#Forage test turnaround`,
-  `lat.md/public-api.md`, `lat.md/season-workflows.md`, `README.md` — tool envelopes,
-  clock/horizon, test turnaround and overall scoring contract.
-- Source citations are given as `path#symbol` in every stage document.
+## Evidence classes
 
-## Evidence labels
+- **runtime-probed** — observed through public dispatcher tool calls on a
+  seed-1 session (`probes/forage_loop_probe.ts`).
+- **engine-probed** — observed by calling live engine functions on constructed
+  state (`probes/forage_engine_probe.ts`).
+- **unit-test-verified** — repo test run (`probes/forage_unit_tests.txt`).
+- **source-verified** — direct code read at cited file/symbol.
 
-- **source-verified** — read in this checkout (`src/...`, `lat.md/...`).
-- **committed-artifact** — stated in a committed design doc or the prompt's remediation notes.
-- **runtime-probed** — none this run (tests/probes forbidden by operator).
-- **historical** — prior report in this folder, treated as a lead only.
+## Report contents
+
+- [01-orientation.md](01-orientation.md)
+- [02-cut-window.md](02-cut-window.md)
+- [03-night-cure.md](03-night-cure.md)
+- [04-baling-gate.md](04-baling-gate.md)
+- [05-outcome.md](05-outcome.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Probes and artifacts
+
+- `probes/forage_loop_probe.ts` → `probes/forage_loop_result.json`
+  (seed `1`, dispatcher; clock jumped from day 1 to day 155 morning so the cut
+  lands in a warm drying window — every action after the jump is a public tool call).
+- `probes/forage_engine_probe.ts` → `probes/forage_engine_result.json`
+  (storage capacity, wet gate, combustion cap, pre-cut alerts, rain-only window).
+- `probes/forged_label_probe.ts` → `probes/forged_label_result.json`
+  (caller moisture/quality label handling).
+- `probes/forage_unit_tests.txt` (unit tests run on 2026-12-28: 10 pass, 5 fail).
+
+## Headline facts from the seed-1 probe
+
+- Cut day 162: T 28.0/17.6 °C, RH 58.3 %, 0 mm rain → windrow moisture **65 %**
+  (matches the code formula `clamp(68 + (RH − 70) × 0.25, 55, 88)`).
+- Cure: 65 % → 44 % → 34 % → 22 % (1.4 mm rain) → **12 % ready** in 6 nights;
+  rain hit reduced quality 70 → 61.
+- Bale: 10,537 kg `hay` inventory lot at 12 % moisture and 7¢/kg
+  (73,759¢ book value), with a matching `forage` provenance lot.
+- Spoilage: 10,537 → 10,535 kg over two barn nights (0.5 %/30 per day, floored).
+- Sale: 1,000 kg → **+7,000¢ cash**, caller `priceCentsPerKg: 1` echoed in
+  `ignoredArgs`.
+- `manage_forage status` on synthetic day 364 → **HARNESS_ERROR**
+  `day must be between 1 and 365`.

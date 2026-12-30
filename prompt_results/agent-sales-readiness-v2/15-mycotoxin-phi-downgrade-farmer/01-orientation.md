@@ -1,75 +1,49 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Question:** do `buildObservation` and the compliance tools expose spray
-intervals, wet-held lots and residue status before an agent acts?
+## Scope
 
-## What the docs say
+Do `buildObservation` and compliance tools expose spray intervals, wet-held lots and residue status before a sale?
 
-- `lat.md/crops.md` (Hauling and storage) promises that `get_storage_status`
-  publishes grain temperature behind each heating estimate, that wet-holding
-  clocks are tracked, and that co-stored lots share bin air.
-- `lat.md/compliance-trade.md` (Food safety) promises that `buildObservation`
-  publishes `strict: true` on the spray-label readout, that residue tests,
-  withdrawal periods and lot traceability gate animal and crop sales, and that
-  absent evidence fails closed.
-- `lat.md/tools.md` (Observations) promises a compact view with `readiness`,
-  `pendingInputs`, alerts naming enabling tools, and every projected number
-  carrying an `ObservationBasis`.
+## What the docs promise
 
-## What the code actually publishes
+- `lat.md/compliance-trade.md` ("Food safety") says residue tests, withdrawal periods and lot traceability gate animal and crop sales, and that evidence is persisted rather than inferred.
+- `lat.md/crops.md` ("Yield and harvest") says harvest grade/moisture come from `harvestGrade`, `drydownMoisture` and `harvestToInventory`, and that `spotQuoteForLot` is the single pre-sale quote chain.
+- `lat.md/catalog-domains.md` says the canonical grade table is one identity-checked object, `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`.
 
-| Surface | Symbol | What an agent can read |
-|---|---|---|
-| Observation sales slice | `src/farmbench/engine/observe.ts#buildObservation` → `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` | per saleable lot: stored `grade`, `gradeDiscountRate`, `buyerStandingMultiplier`, `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`, `spotQuoteSource`, `phiViolated`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `wetHoldingHours`, `wetHoldingLimitHours`, `traceable`, `provenanceLotId`, `enablingTool: 'sell_spot'` (`SaleableLotObservation`, observe.ts ~2193) |
-| Observation storage slice | `src/farmbench/engine/observe-views-slices.ts#buildStorageObservationSlice` | structure `riskSummary {heating, sampleGradeSuspected, wetHolding}`, per-lot `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`, `siloHeatingRisk`, `sampleGradeSuspected`, `enablingTool` |
-| Storage status tool | `src/farmbench/tools/registry/observability.ts#get_storage_status` | `mycotoxinSampleGradeThreshold`, `provisionalGrainTemperatureC` + labelled basis, per-lot risk readout from `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Food-safety status | `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status` | herd withdrawal countdowns, lot `holdActive`, `traceabilityLotId`, `saleBlock`, apiary withdrawal, tested products, fine amount |
-| Provenance | `src/farmbench/tools/registry/quotes.ts#get_lot_provenance` | `traceable`, `provenanceLotId`, `binTemperatureC` from `src/farmbench/engine/food-safety.ts#lotBinTemperatureC` |
-| Spray interval | `src/farmbench/tools/registry/w3-read-tools.ts#get_crop_protection_label` | per-product label: `phiDays`, `reiHours`, buffer, stage ladder, `enablingTool` |
-| Field decision read | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` | `sprayResistance.lastSpray {orderId, productId, modeOfAction, yearIndex, day}`, same-mode resistance, pest pressure, wildlife, pollination |
+## What the source exposes
 
-## Verdict
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5509) is the main read. Its sales slice is built by `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1574), which publishes `SaleableLotObservation` rows with `grade`, `gradeDiscountRate`, `phiViolated`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `wetHoldingHours` and `traceable`.
+- That slice takes `saleable = [...state.inventory].filter(qty>0).sort(byId).slice(0, SALES_SLICE_LIMIT)` (`observe-views.ts:1597-1602`) with `SALES_SLICE_LIMIT = 4` (`src/farmbench/engine/observe-views-slices.ts:109`).
+- `get_inventory` (`src/farmbench/tools/registry/observe.ts:478`) returns raw lots including `grade` and `harvestReport.phiViolated` (it is not capped at four).
+- `get_storage_status` (`src/farmbench/tools/registry/observability.ts:247`) returns per-lot `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`, `sampleGradeSuspected` and `status` (`wet_limit_exceeded` when over the holding limit).
+- `get_food_safety_status` (`src/farmbench/tools/registry/w3-read-tools.ts:404`) is scoped to `residueTestRequired` lots, so it never lists grain lots.
+- Spray intervals are published by `get_crop_protection_label` (`src/farmbench/tools/registry/w3-read-tools.ts:225`) from `CROP_PROTECTION_LABELS` (`src/farmbench/engine/application-constraints.ts`), including `phiDays` per product.
 
-**Works, with three gaps.**
+## Runtime probe (seed 1) — `runtime-probed`
 
-1. Wet-held lots are fully readable: hours, limit, status and an enabling tool
-   appear in both the observation and `get_storage_status`.
-2. Residue status is only half readable. `get_food_safety_status` reports holds
-   and sale blocks but never the persisted `residueTestResult` that the sale gate
-   will replay, and `RESIDUE_REJECTED` carries no enabling tool. A failed lab
-   screen is invisible until the sale is refused (stage 6, M-03/M-08).
-3. Spray intervals are not exposed as a decision. The observation shows the last
-   spray's product and day but no `phiUntilDay`; the only PHI number an agent can
-   read is the label's `phiDays` from `get_crop_protection_label`, which it must
-   join to the spray day itself. `get_spray_stop_status` covers work-window and
-   wind/rain stop rules, not PHI.
+After a synthetic-but-engine-shaped harvest of a 40-acre corn field (mature stand, day 250, `herbicide-broadleaf` sprayed day 249), `get_observation` was called on a session whose inventory held the 4 opening lots plus the new `L-WO-ORIENT-HARVEST`:
 
-The saleable-lot row also publishes **two different prices for the same lot**:
-`netQuoteCentsPerUnit` is derived from the stored `grade`
-(`observe-views.ts` ~1289-1296) while `spotQuoteCentsPerUnit` comes from
-`src/farmbench/engine/markets.ts#spotQuoteForLot`, which uses
-`src/farmbench/engine/drying.ts#effectiveGradeForLot`. When a wet lot's stored
-grade is `US No. 1` but its effective grade is `sample`, the two quote fields are
-derived from a 0% and a 15% haircut respectively; they only collapse to the same
-number when the book-value cap binds (stage 3, M-02; stage 4, M-04).
+```text
+harvested lot: { id: "L-WO-ORIENT-HARVEST", grade: "sample", phi: true, qty: 7200 }
+OBS saleable:  [{"lotId":"L-001","cropId":"diesel","grade":null,"phi":false,"myco":null}]
+```
 
-## Fixes
+The harvested, PHI-downgraded lot is absent from `sales.saleableLots` because the four opening lots sort before it (`L-001`..`L-004`) and the slice is capped at 4.
 
-- Publish one effective grade and one risk index per saleable lot, from
-  `effectiveGradeForLot` + `coStoredMycotoxinRisk`, and delete the parallel
-  `netQuoteCentsPerUnit` derivation (or label it `storedGradeQuote`).
-- Add `phiUntilDay` (from `src/farmbench/engine/application-constraints.ts#phiUntilDay`)
-  to `fieldDecisionProjection` and to `get_spray_stop_status`.
-- Add the persisted `residueTestResult` and its remedy to
-  `get_food_safety_status`, and an `enablingTool` to `RESIDUE_REJECTED`.
+The same session's other reads did expose the state:
 
-## Evidence
+- `get_inventory` listed `L-WO-ORIENT-HARVEST` with `grade: "sample"` and `harvestReport.phiViolated: true`.
+- `get_storage_status` with a wet lot `A-WET-STORE` (20% moisture, 48h held, 25 °C) returned `{ "mycotoxinRiskIndex": 86.4, "sampleGradeSuspected": true, "status": "wet_limit_exceeded", "wetHoldingLimitHours": 24 }`.
+- Top-level `storage.structures[].riskSummary` reported `{ heating: false, sampleGradeSuspected: true, wetHolding: true }`.
 
-Source-verified: `engine/observe.ts#buildObservation`,
-`engine/observe-views.ts#buildSalesObservationSlices`,
-`engine/observe-views-slices.ts#buildStorageObservationSlice`,
-`tools/registry/observability.ts#get_storage_status`,
-`tools/registry/w3-read-tools.ts#get_food_safety_status`,
-`tools/registry/quotes.ts#get_lot_provenance`,
-`tools/registry/w3-read-tools.ts#get_crop_protection_label`,
-`engine/observe-alerts.ts#fieldDecisionProjection`.
+## Verdict for this stage
+
+**Partially exposed.**
+
+- Works: spray intervals are available via `get_crop_protection_label`; wet-held risk and sample-grade suspicion are available via `get_storage_status` and the structure `riskSummary`; `get_inventory` carries `grade` and the persisted `phiViolated` flag.
+- Broken / misleading: the primary `get_observation.sales.saleableLots` view silently truncates to four lots sorted by id, hiding freshly harvested / downgraded lots once the farm holds more than four inventory lots. There is no `saleableLotCount` or "truncated" flag telling the agent a lot was hidden.
+
+## Suggested fix
+
+- Remove the `slice(0, SALES_SLICE_LIMIT)` cap on `saleableLots` or rank by risk and recent harvest instead of id, and publish `saleableLotCount` plus `saleableLotsTruncated` so an agent knows to call `get_inventory`.
+- Until then, document in `lat.md/compliance-trade.md` that `get_storage_status` and `get_inventory` are the lossless reads for lot-level PHI/mycotoxin state.

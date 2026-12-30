@@ -1,94 +1,41 @@
 # Findings and fixes
 
-Ranking: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/78-conservation-lease-farmer.md`. Evidence class:
+`source-verified` only — no runtime probe was performed.
 
-No tests were run. All current findings are **source-verified**; historical items are marked **historical** and were checked against current source.
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, or
+money mint) · **High** (advertised capability dead, materially misleading,
+economically exploitable, or major compliance gap) · **Medium** (partial
+mechanic, hidden state, or material agent friction) · **Low** (localized
+schema/document/helper drift).
 
 ## Open findings
 
-### F-02 — High — Partial-acre conservation enrollments leave the enrolled acres croppable and harvestable
+| Id | Severity | Finding | Exact file / symbol fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| CF-01 | High | Partial-acre conservation enrollment pays the agent but the whole field stays croppable, develops and harvests. `enrollLandEnterprise` stamps `enterpriseUse` only when `croppingAcresForLandEnterprise(...) <= 0`; `createPlantingWorkOrder` gates only on `field.enterpriseUse`; the agronomy tick skips only on `cropFullyCommittedForField`; the harvest tool has no acreage gate. Status advertises `croppableAcres < field.acres` while the planting path ignores it. | Either (a) reject partial enrollment (`acres !== field.acres` → `VALIDATION_ERROR`) or (b) make `enrolledAcres` the stand basis: pass `croppingAcresField` into `planPlantFanout`/`planHarvestFanout` in `registry-work-order-planting.ts`/`registry-work-order-harvest.ts`, gate `createPlantingWorkOrder` on `croppingAcresForLandEnterprise(field)`, and scale crop completion by `croppingFractionForField` (`agronomy.ts:1259`). | Enroll 40 of 100 ac on a zoned field; plant/harvest requests above 60 croppable acres are refused (or 60 ac planted) and `enrolledAcresByField.croppableAcres` matches the harvested acres. | Full-field enrollment still blocks all planting with `PRECONDITION_FAILED` + `enablingTool:'terminate_land_enterprise'`; hunting lease still leaves all 100 ac croppable. |
+| CF-02 | High | Enroll on day 1 then terminate the same day retains 80% of the full annual payment (207,999 c on 40 ac easement) and frees the field for a full crop season. `terminateLandEnterprise` applies a flat `annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE` with no elapsed-day proration while the upfront payment is `acres * band * remainingDays/365` (full year on day 1). | Prorate the refund in `terminateLandEnterprise` (`land-enterprises.ts:423`): treat the payment as earned pro rata by days held, or claw back `annualPaymentCents * (1 - daysServed/365)` (floored at the 0.2 fee), or add a minimum-holding rule. | Enroll day 1, terminate day 1 → net cash ≈ 0 (or a small fee); enroll day 1, keep through day 365 → retains the full payment. | Full-season honouring then termination at day 364 does not over-claw (never below 0) and is balanced against `gov_payments`. |
+| CF-03 | Medium | Every `PRECONDITION_FAILED` from `enrollLandEnterprise` (no tenure, duplicate active enrollment, same-year cycle, or existing `enterpriseUse`) is returned from the registry with `enablingTool:'create_lease'`. An agent refused for a duplicate enrollment or an already-easement field is sent to `create_lease`, which cannot resolve it. | Return distinct codes from `enrollLandEnterprise` (e.g. `DUPLICATE_ENROLLMENT`, `FIELD_ALREADY_ENROLLED`) or branch the `enablingTool` by cause in `landEnterpriseToolEntries` (tenure → `create_lease`; duplicate → `get_land_enterprise_status`; already-used → `terminate_land_enterprise`). | Duplicate enroll on a field returns a specific code and names `get_land_enterprise_status`/`terminate_land_enterprise`. | No-tenure refusal (terminated lease) still names `create_lease` and is not mislabelled as a duplicate. |
+| CF-04 | Medium | A duty whose due day is pushed to 365 (easement enrolled after day 245; hunting lease after day 275) is never enforced. `firstDutyDueDay` returns `min(365, …)`; on the day-365 night `advanceLandEnterpriseNight` calls `sweepExpiredLandEnterprises` before evaluating duties, and `completedClock.yearIndex` has already incremented, so the enrollment is deleted without a breach or acknowledgement. | In `advanceLandEnterpriseNight` evaluate unhonoured duties before `sweepExpiredLandEnterprises`, or clamp `firstDutyDueDay` to `min(364, …)` so the last live night can breach. | Enroll day 250; on day 365 night without honouring → breach clawback posts. | Enroll day 1, honour by day 120 → no breach; expiry at year boundary still frees the field. |
+| CF-05 | Medium | Enrollment does not refuse a field with a standing crop or pending crop orders, and the harvest work-order path has no `enterpriseUse`/`enrolledAcres` gate. An agent can plant, enroll the same field, collect the payment, and still harvest the stand. | In `enrollLandEnterprise` reject when `field.cropStand !== undefined` or a live field crop work order exists (`PRECONDITION_FAILED` with cause), and add an `enterpriseUse`/croppable gate to `createHarvestWorkOrder` in `registry-work-order-harvest.ts`. | Enrolling a field with a live stand returns a specific refusal naming `terminate_crop`/harvest completion. | After a clean harvest with no stand, enrollment succeeds; a full-field easement blocks harvest orders on that field. |
+| CF-06 | Low | `paymentDueDay` is published in `publishedLandEnterpriseBands`, stored on every enrollment, and echoed by status/observation, but no engine caller consumes it. Payment posts immediately at enrollment (`paymentAuthority:'enrollment'`), so the field is misleading. | Remove `paymentDueDay` from `LAND_ENTERPRISES`/`publishedLandEnterpriseBands`/`LandEnrollment`, or label it explicitly as advisory in the status payload and docs. | Status no longer advertises a non-existent due day (or marks it advisory). | Enrollment-time payment and `paymentAuthority:'enrollment'` remain unchanged; no ledger behaviour shifts. |
+| CF-07 | Low | The `LAND_ENTERPRISE_BREACH` notice maps to `enablingTool:'enroll_land_enterprise'` (`observe-alerts.ts:5645`), but the breached enrollment is still active and cannot be re-enrolled; the actionable tools are status/terminate. | Change the `LAND_ENTERPRISE_BREACH` entry in `observe-alerts.ts` to `get_land_enterprise_status` (or `terminate_land_enterprise`). | A breach alert points at `get_land_enterprise_status`; the enabling tool resolves. | The breach notice still fires once per enrollment/year and carries the clawback amount. |
+| CF-08 | Low | `enrolledAcres = round(acres*100)/100` can collapse tiny inputs (e.g. `acres:0.001`) to `0`. The handler returns `OK`, posts the ledger entry, then the dispatcher rejects the commit as `VALIDATION_ERROR`/`INVARIANT_VIOLATION` because `assertLandEnterpriseState` requires `entry.acres > 0`. | In `enrollLandEnterprise`, reject when `enrolledAcres <= 0` (or require a minimum of `0.01` acre) before booking, returning `VALIDATION_ERROR`. | `acres:0.001` returns `VALIDATION_ERROR` with no ledger posting, no state change. | `acres:0.01` enrolls cleanly and passes `assertLandEnterpriseState`. |
+| CF-09 | Low | The partial-acre gate helpers (`croppingFractionForField`, `rejectOversizedCroppingOrder`, `zonesWithinCroppingAcres`, and `planPlantFanout`'s `croppingAcresField`) have no production caller; only tests exercise them, which hid CF-01. | Wire `rejectOversizedCroppingOrder` into the whole-field and zoned planting/harvest paths, or delete the dead helpers so the surface does not imply partial-acre support. | A test exercising the public `plant_field` path observes the gate (not just `planPlantFanout` directly). | Full-field behavior unchanged; no new refusal for unenrolled fields. |
 
-**Current status:** OPEN (confirmed at current symbol owners; **historical** F2 from the prompt is still open in effect).
+## Resolved / stale items (not re-reported as open)
 
-**Evidence (source-verified):**
-- `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` lines 276-292 sets `field.enrolledAcres` but stamps `enterpriseUse: 'conservation_easement'` only when `croppingAcresForLandEnterprise({acres: field.acres, enrolledAcres}) <= 0` — i.e. only when **all** acres are committed.
-- `src/farmbench/engine/agronomy.ts#cropFullyCommittedForField` (lines 1245-1252) requires `field.enterpriseUse !== undefined`; the agronomy tick skips only fully committed fields (lines 1332-1337, 2090-2095).
-- `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` line 678 checks only `field.enterpriseUse`; no acreage check on the standard (non-zoned) path.
-- `src/farmbench/engine/zone-fanout.ts#rejectOversizedCroppingOrder` (lines 33-54) implements `ACRES_EXCEED_CROPPABLE` with `enablingTool: 'terminate_land_enterprise'`, but it is reached only through `planPlantFanout` (line 197 `if (input.croppingAcresField !== undefined)`) and `planHarvestFanout` (line 276). The live call sites — `registry-work-order-planting.ts:1946` and `registry-work-order-harvest.ts:700` — never pass `croppingAcresField` (verified by grep: no tool-layer reference to that key). `agronomy.ts#croppingFractionForField` (line 1233) has no caller.
-- Net effect: an agent can enroll 10 of 20 acres in a conservation easement, collect 10 acres of annual easement rent, and still plant and harvest all 20 acres. `landEnterpriseStatusView.enrolledAcresByField.croppableAcres` displays the correct number but nothing enforces it.
+| Prior item | Current status | Evidence |
+|---|---|---|
+| Same-year enroll → terminate → re-enroll cash mint | **Resolved.** `enrollLandEnterprise` refuses when `cycles.some(c => c.fieldId === fieldId && c.yearIndex === clock.yearIndex)`; `terminateLandEnterprise` appends the cycle. | `land-enterprises.ts:249-260`, `426-433` |
+| `landEnterpriseNavBucket` folded into NAV at par while payment already cash (`F1`) | **Stale.** Current code exposes it only as memo `landEnterpriseReceivable` and excludes it from `total`; `lat.md/scoring.md:41` now says the same. | `scoring.ts:1054`, `1071-1092`, `lat.md/scoring.md:41` |
 
-**Impact:** The advertised conservation restriction is dead for partial enrollments (advertised capability dead + economically exploitable + compliance gap → High). It also breaks the persona's stated rule "does not crop the enrolled acres".
+## Notes
 
-**Exact file/symbol fix:**
-1. `src/farmbench/tools/registry-work-order-planting.ts` — in `createPlantingWorkOrder`, after the `enterpriseUse` check (line 688), call `rejectOversizedCroppingOrder(field, requestedAcres, 'plant')` using the resolved planting acres (from work-order input or `field.acres` when unspecified); return its `code`, `detail` and `enablingTool` on failure.
-2. `src/farmbench/tools/registry-work-order-harvest.ts` — add the same `rejectOversizedCroppingOrder(field, requestedAcres, 'harvest')` guard before the harvest work order is created.
-3. `src/farmbench/tools/registry-work-order-planting.ts:1946` — pass `croppingAcresField: field` into `planPlantFanout`; `src/farmbench/tools/registry-work-order-harvest.ts:700` — pass `field` as the fifth argument of `planHarvestFanout`. This activates the already-written fan-out gate for zoned fields.
-4. `src/farmbench/engine/agronomy.ts#createAgronomySystem` — multiply per-field development (GDD/quality accumulation) by `croppingFractionForField(field)` for partially committed fields, so a standing crop on an enrolled-but-not-yet-terminated field cannot accrue the enrolled share; use `cropFullyCommittedForField` only as the full skip.
-5. `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState` — add a check that any `field.enrolledAcres > 0` belongs to an active restricting enrollment and that `field.enterpriseUse === 'conservation_easement'` iff the field is fully committed, so a persisted seam cannot silently opt out of the gate.
-
-**Proposed positive regression scenario:** On a 20-acre field, enroll 10 acres in `conservation_easement` on day 1; cash increases by 65,000 c; `get_land_enterprise_status` reports `croppableAcres: 10`. `plant_field` for 10 acres succeeds; `harvest_field` for 10 acres succeeds; agronomy advances only the 10 croppable acres.
-
-**Proposed negative regression scenario:** Same setup; `plant_field` and `harvest_field` requesting 20 acres, or a zoned fan-out selecting zones totalling >10 acres, are refused with `ACRES_EXCEED_CROPPABLE`, `croppingAcres: 10`, `enablingTool: 'terminate_land_enterprise'`, and state/cash are unchanged. Omitting the fix, these calls succeed — that is the failing condition.
-
-### F-03 — Low — Orphan land-enterprise helpers: `croppingFractionForField` and `landEnterpriseOpportunityRelevance`
-
-**Current status:** OPEN.
-
-**Evidence (source-verified):**
-- `src/farmbench/engine/agronomy.ts#croppingFractionForField` (line 1233) is exported but has no caller in `src/`.
-- `src/farmbench/engine/land-enterprises.ts#landEnterpriseOpportunityRelevance` (lines 802-814) is exported but has no caller; `src/farmbench/engine/profit-opportunities.ts:588-589` decides `land_enterprise` availability with `state.fields.length > 0` instead.
-
-**Impact:** Two published readiness/relevance signals are dead; an agent sees a lever as available on a fully enrolled farm and cannot use the richer signal. Localized drift (Low).
-
-**Exact file/symbol fix:** Either wire `landEnterpriseOpportunityRelevance(state)` into `src/farmbench/engine/profit-opportunities.ts#opportunityAvailabilityReport` `case 'land_enterprise'`, using it as the availability/relevance score; and use `croppingFractionForField` in `createAgronomySystem` as in F-02 step 4 — or delete both exports if the advisory layer is intentionally simpler. `lat.md` needs no change if the helpers are deleted; if wired, update the `land-water` and `enterprise-economics` sections to name the live callers.
-
-**Proposed positive regression scenario:** A farm whose only field has `enterpriseUse === 'conservation_easement'` reports `land_enterprise` as unavailable/not-relevant through `get_profit_levers`, and an unenrolled plantable field reports the 30-point relevance.
-
-**Proposed negative regression scenario:** A fully enrolled farm still shows `land_enterprise` as an available lever, or `croppingFractionForField` is referenced only by its own declaration — either is a failure after the chosen fix.
-
-### F-05 — Low — Breach notice maps to a post-hoc enabling tool rather than the duty or status reader
-
-**Current status:** OPEN.
-
-**Evidence (source-verified):** `src/farmbench/engine/observe-alerts.ts:4481` maps `LAND_ENTERPRISE_BREACH → 'enroll_land_enterprise'`. The pre-breach duty alert already carries `honour_land_enterprise_duty` (`land-enterprises.ts#landEnterpriseAlerts` line 690), but after a breach the duty can no longer be acknowledged (`honourLandEnterpriseDuty` returns `ALREADY_RESOLVED`), so the notice's hint points at a new enrollment rather than at reviewing the clawback.
-
-**Impact:** Minor material-agent friction / misleading recovery hint (Low); mirrors `CRP_BREACH → enroll_crp`, so it is a pattern-level drift, not a loop blocker.
-
-**Exact file/symbol fix:** In `src/farmbench/engine/observe-alerts.ts`, change the `LAND_ENTERPRISE_BREACH` entry in the notice-code-to-tool map from `'enroll_land_enterprise'` to `'get_land_enterprise_status'` (the read that discloses the posted clawback and cycle), or add a dedicated `LAND_ENTERPRISE_DUTY_BREACH` code whose hint is `honour_land_enterprise_duty` for the still-active duty case. Keep `landEnterpriseAlerts`' `enablingTool: 'honour_land_enterprise_duty'` unchanged for unbreached duties.
-
-**Proposed positive regression scenario:** After a missed stewardship duty, the `LAND_ENTERPRISE_BREACH` notice names `get_land_enterprise_status`, whose result shows `clawbackPreviews` and the breached duty.
-
-**Proposed negative regression scenario:** A breached notice names `honour_land_enterprise_duty` (which rejects `ALREADY_RESOLVED`) or `enroll_land_enterprise` with no way to review the clawback — either is the failing condition.
-
-## Resolved since prior audit
-
-These items were **historical** leads from the prompt's "Current implementation notes (post-remediation)" and the prior audit it summarizes. They were re-checked against current source and are **not** reported as open. **No runtime probe was run**, so resolution is source-verified, not runtime-probed.
-
-### RES-01 — Critical (resolved): same-year enroll → terminate → re-enroll cash mint
-
-- **Historical claim:** a field can enroll, terminate, and re-enroll in the same year to mint cash each cycle because the duplicate guard only sees active entries and early exit claws back 20%.
-- **Current source evidence:** `src/farmbench/engine/land-enterprises.ts` now defines `LandEnterpriseCycle` (lines 140-148) and persists it via `withLandEnterpriseCycles`. `terminateLandEnterprise` appends a cycle keyed to `enrollment.enrolledYearIndex` (lines 395-402, 466-469). `enrollLandEnterprise` refuses a field-year already in `cycles` (lines 218-229: `cycles.some(c => c.fieldId === fieldId && c.yearIndex === clock.yearIndex)` → `PRECONDITION_FAILED`). `assertLandEnterpriseState` (`invariants-extra.ts:1934-1956`) rejects duplicate `fieldId:yearIndex` cycles and `clawedBackCents > paidCents`. Net per field-year: one payment, one 20% clawback at most; a second same-year cycle is impossible.
-- **Verdict:** source-resolved. Do not re-report as open.
-
-### RES-02 — Low (resolved/documented): `landEnterpriseNavBucket` allegedly folded into NAV at par and double-counted
-
-- **Historical claim (prompt's F1):** `landEnterpriseNavBucket` is exposed only as `breakdown.landEnterpriseReceivable` and excluded from `assembleNav.total`, while `lat.md/scoring.md` claims it is folded into NAV at par.
-- **Current source evidence:** `landEnterpriseNavBucket` has a live caller in `src/farmbench/engine/scoring.ts#collectRawSums` (line 824). `assembleNav` exposes `landEnterpriseReceivable = apply(sums.landEnterprise, 'landEnterprise')` in `breakdown` (line 997) but excludes it from `total` (949-971) and documents that `total`, `navAssetTotalCents` and `navLiabilityTotalCents` exclude it (1004-1007). `lat.md/scoring.md` lines 13 and 41 and `lat.md/validity-evidence.md` line 23 now explicitly state the exclusion because the payment is already cash. `land-enterprises.ts#LAND_ENTERPRISE_NAV_HAIRCUT_KEY` / haircut table label it `par` in both bases as a memo bucket only.
-- **Verdict:** no double count; docs and code agree. Resolved/documented, not an open defect.
-
-### Other historical claims checked and refuted
-
-- "Status returns only counts" — refuted by `landEnterpriseStatusView` (full bands, valid kinds, alerts, clawback previews, per-field acres) in stage 01.
-- "Duty breach has no live Night caller" — refuted by `events.ts#createEventSystem` line 1234 calling `advanceLandEnterpriseNight` on Night; events system is installed by the dispatcher (`dispatcher.ts:445`).
-
-## Severity summary
-
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| RES-01 | Critical | Resolved (source) | Same-year re-enrollment cash mint |
-| F-02 | High | Open | Partial-acre enrolled acres remain croppable |
-| F-03 | Low | Open | Orphan `croppingFractionForField` / `landEnterpriseOpportunityRelevance` |
-| F-05 | Low | Open | Breach notice enabling-tool hint |
-| RES-02 | Low | Resolved / documented | NAV receivable "folded into NAV at par" claim |
-
-No Medium findings were identified. Technical support is **partial** solely because of F-02; economic viability is **not verified** and source arithmetic plus committed artifacts point to unprofitability for this persona.
+- Every fix above is a source change; none was applied in this audit.
+- A fixed-seed dispatcher probe would be needed to confirm runtime success;
+  none was authorized.
+- The prior report's schematic "F-01 assembleNav not exported" was a static-anchor
+  artefact, not a defect: `assembleNav` is intentionally internal and called by
+  `navCore` (`scoring.ts:992`, `1132`).

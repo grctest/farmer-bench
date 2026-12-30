@@ -1,30 +1,38 @@
-# Stage 5 — Sale gate and engine-controlled price authority
+# Stage 5 — Sale gate and price authority
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; runtime **not re-probed**.
+## Verdict
+
+Partial (source-verified). `finishedGoodPriceCentsPerKg` (3,000¢/kg) and `finishedGoodSaleGate` are the only price/eligibility authority, both `sell_direct` and `sell_product` accept `processed_*` lots and ignore caller prices, and every secondary outlet re-checks the same gate. However, the finished lot's persisted grade (including a downgraded source grade) is never priced by either outlet: a downgraded batch still realises the flat 3,000¢/kg (F-02).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Source symbol / line | Evidence class |
-|---|---|---|---|
-| Exposed | Pass — both outlets registered once, provider-visible, `markets`, M/A/E | `market-channels.ts#sell_direct` `:463-472`; `markets.ts#sell_product` `:909-918` | source-verified |
-| Reachable | Pass — `sell_product` additionally admitted when value-added lines/lots exist on a non-livestock farm | `registry.ts#availableToolsForState` `:1054-1078` (`hasValueAddedInventory` `:1058-1061`) | source-verified |
-| Executed | Pass — both handlers route `processed_curing` to engine pricing and the shared gate | market-channels `:515`, `:876-894`, `:1149-1278`; markets `:927-960`, `:154-274` | source-verified |
-| Price authority | Pass — 3,000¢/kg register is the only base; caller price keys ignored/echoed | `finishedGoodPriceCentsPerKg` `:206-214`; `FINISHED_GOOD_PRICE_ARGS` `:139-147` | source-verified |
-| Gate authority | Pass — spoilage, expiry, traceability, lineage and withdrawal checked at every outlet | `finishedGoodSaleGate` `:625-666`; markets `:183-186`, `:212-250`; market-channels `:876-894`; community `:425-439`; specialty `:962-978` | source-verified |
-| Lien parity | Pass — keyed by resolved lot id at both outlets | market-channels `:815-824`; markets `:208-211` | source-verified |
-| Lot targeting | **Partial** — `sell_direct` resolves `lotId`; `sell_product` does not (F-04) | market-channels `:592-627`; markets `:927-938`, `:188-191` | source-verified |
-| Settled/durable | Pass — `sellSpotLot` posts cash/crop-sales once; inventory reduced | market-channels `:1258-1279`; markets `:251-274` | source-verified |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Price register | `finishedGoodPriceCentsPerKg('processed_curing') = 3000` | static profile | both outlets | no caller price read | n/a | no price field persisted on the lot | status `salePriceCentsPerKg`, observation `registerPriceCentsPerKg` | n/a | `value-added-processing.ts:211-220, 134-153` | source-verified | Pass |
+| Sale gate | `finishedGoodSaleGate`: batch `spoiled`/expired → `EXPIRED_PRODUCT`; missing source or incomplete traceability → `TRACEABILITY_INCOMPLETE`; persisted withdrawal → `WITHDRAWAL_ACTIVE` | called by every outlet | n/a | read-only | n/a | reads persisted batch + lot only | status/alert show spoiled/expired | n/a | `value-added-processing.ts:667-720` | source-verified | Pass |
+| `sell_direct` | phase `M/A/E`, `markets`, order 78; schema carries `crop`, `quantity`/`qty`, `lot_id`, `channel`, plus price keys | always available; channel must be `direct`/`contract` | `sell_direct` | accepts `processed_*` via `finishedPrice !== undefined`; prices through `settledLotPriceCents` with `bookValueIsCostBasisOnly` | n/a | no new state except sale/inventory/cash/standing | finished lot register price | cash debit via `sellSpotLot`; `recordBuyerSale` standing | `src/farmbench/tools/registry/market-channels.ts:499-560, 620-720, 890-930, 1260-1380` | source-verified | Pass with F-02 |
+| `sell_product` | phase `M/A/E`, `markets`, order 52; available without livestock when a value-added line/batch or processed lot exists | `availableToolsForState` at `registry.ts:1092-1124` | `sell_product` → `sellFinishedGoodLot` | chooses first saleable lot, applies gate, calls `sellSpotLot` with register price | n/a | inventory/cash/standing | status | `sellSpotLot` posts cash/crop-sales | `src/farmbench/tools/registry/markets.ts:165-315, 1372-1425` | source-verified | Pass with F-02, F-06 |
+| Caller price rejected | `priceCents`, `priceCentsPerKg`, `price_per_kg` | schema includes them; `IGNORED_SALE_PRICE_ARGS`/`FINISHED_GOOD_PRICE_ARGS` | both handlers | never read; echoed in `ignoredArgs` | n/a | no mutation | n/a | no caller mark in ledger | `markets.ts:154-163, 1400-1405`; `market-channels.ts:980-1000` | source-verified | Pass |
+| Secondary-outlet parity | `settle_specialty_contract`, `place_limit_order` Night fill, `donate` | n/a | markets-specialty / market-system / community | each calls `finishedGoodSaleGate` before settlement | limit orders settle at Night | gates before any posting | n/a | n/a | `markets-specialty.ts:1006-1022`; `market-system.ts:1793-1802`; `community.ts:410-445` | source-verified | Pass (hints: F-05) |
+| Grade pricing | finished lot grade (`cured`, or source/downgrade) | n/a | `sellFinishedGoodLot`, `sell_direct` | `sell_product` applies grade only to flower goods; `sell_direct` omits `grade` for non-flower finished goods | n/a | finished grade persisted on lot only | status shows grade | flat 3,000¢/kg regardless of grade | `markets.ts:215-235`; `market-channels.ts:1279-1323`; `grade-discounts.ts` | source-verified | **Fail (F-02)** |
+| Channel eligibility | `direct` channel accepts finished goods regardless of `crop_ids` | `channel.crop_ids` check has a `finishedPrice !== undefined && channel.channel_type === 'direct'` bypass | `sell_direct` | n/a | n/a | n/a | n/a | n/a | `market-channels.ts:565-580` | source-verified | Note (intentional per code comment; restricts channel list to reality) |
 
-**Verdict: Partial (F-04 Medium only — price and gate authority themselves are fully functional).**
+## Trace narrative
 
-## Complete trace
+1. `finishedGoodPriceCentsPerKg('processed_curing')` returns `PROCESSING_LINES.curing.salePriceCentsPerKg = 3000`.
+2. `sell_direct`: `finishedPrice` is set; the channel's crop-id restriction is bypassed for a direct channel; `directSalePriceCents` applies the channel premium scaled by standing; `settledLotPriceCents` sees `cropId: 'processed_curing'` (from `lotQualityPricingInputs`) and sets `bookValueIsCostBasisOnly = true`, so the payable is the engine quote, not the book; `sellSpotLot` posts cash/crop sales.
+3. `sell_product`: routes to `sellFinishedGoodLot`, filters saleable lots with both `finishedGoodSaleGate` and `gradedLotSaleGate`, checks lien and traceability, then `sellSpotLot` with the register price.
+4. Caller price keys are never read; both handlers echo them in `ignoredArgs`.
+5. Secondary outlets (`settle_specialty_contract`, Night limit-order fill, donation) call `finishedGoodSaleGate` before any settlement, so the expiry/withdrawal/traceability gate is uniform.
+6. The one gap is grade: the finished lot stores a grade and the batch stores `sourceGrade`, but neither outlet maps that grade to the register price for a non-flower finished good (F-02).
 
-- **Public tool/action + exact schema.** `sell_direct` (order `78`, domain `markets`, phase `M/A/E`): `channel`/`buyer`/`buyerId`, `crop`/`cropId`, `lotId`/`lot_id`, `quantity`/`qty` (`market-channels.ts:463-475`, `:580-593`). `sell_product` (order `52`, domain `markets`, phase `M/A/E`): `product`/`productId`/`crop`/`product_id`, `quantity`/`qty`; a caller `lotId` is ignored in the finished-good branch (F-04). Both schemas admit these keys through `COMMON_TOOL_ARG_KEYS`; `FINISHED_GOOD_PRICE_ARGS` (`price`, `priceCents`, `priceCentsPerKg`, …) are classified as echoed, never authoritative (`tool-validation.ts:112-116`, `:134-160`).
-- **Registration / availability predicate.** One registry entry each; `isAgentAdmitted`/`providerVisibleTools` expose both. `availableToolsForState` hides `sell_product` until a livestock domain or value-added inventory/line/batch exists (`registry.ts:1041-1078`); `sell_direct` has no such gate.
-- **Handler.** `sell_direct.invoke` reads channel/crop/quantity/lot id; `finishedPrice = finishedGoodPriceCentsPerKg(crop)` (`:515`) enrolls `processed_curing` in the direct channel (`:544`), resolves a named or first eligible lot (`:580-683`), checks lien (`:815-824`), gate (`:876-894`), then settles (`:1149-1278`). `sell_product.invoke` calls `sellFinishedGoodLot` whenever `finishedGoodPriceCentsPerKg(product) !== undefined` (`:927-938`) and ignores price keys (`:942-947`).
-- **Engine mutation.** Price authority: `finishedGoodPriceCentsPerKg('processed_curing') = PROCESSING_LINES.curing.salePriceCentsPerKg = 3,000` (`:206-214`, `:151`). Gate authority: `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` for a spoiled or past-expiry batch, `TRACEABILITY_INCOMPLETE` without source lineage/traceability, `WITHDRAWAL_ACTIVE` when inherited or live source-herd withdrawal applies, else `null` (`:625-666`). Settlement: `sell_direct` builds `channelPrice` from the register-derived `finishedPrice` and calls `settledLotPriceCents` with `lotQualityPricingInputs(lot, …)` supplying `cropId = lot.productId` (`market-sale-paths.ts:205`); `bookValueIsCostBasisOnly` is set for `processed_*` so the cost-basis book never caps the engine quote (`market-sale-paths.ts:556-559`, `:694-698`). Channel premium, standing, certification and delivery-miss terms adjust the payable, not the caller. `sell_product` uses the flat register price (grade-blind for non-flower) and `sellSpotLot` with the register as engine reference (`markets.ts:204-207`, `:251-267`).
-- **Every outlet parity.** Direct (`:876-894`), product/processor (`:183-186`, `:239-250`), neighbour trades and food-bank donations (`community.ts#neighbourSaleBlock` `:372-440`, finished-good branch `:425-439`), and specialty programmes (`markets-specialty.ts:962-978`) all call the same `finishedGoodSaleGate` and echo specific codes/enabling tools. Inherited-withdrawal gates use the same source-herd ids at processing and sale.
-- **Scheduler/Night caller.** None at sale; spoilage state was written by the Night pass (stage 4) and is what the gate reads.
-- **Persisted state / invariants.** Sale consumes the finished lot via `sellSpotLot`, posts ledger entries, and updates buyer/reputation state; stale `valueAdded.batches` entries are pruned by `activeProcessingBatches` on later batches (`:721-731`). No caller can forge quantity/price/grade in the persisted lot.
-- **Observation / alert.** `get_value_added_status` reports `salePriceCentsPerKg` and `expectedRevenueCents` for each finished lot (registry `:242-267`); `valueAddedObservation.finishedLots` reports `registerPriceCentsPerKg` and `estimatedRevenueCents` (observe-alerts `:2382-2424`); pending-expiry alerts name `sell_direct` (`:2283-2296`). Refusals name `dispose_expired_finished_good`, `get_food_safety_status`, `pay_off_lien`/`release_lien` or `record_chain_audit`.
-- **Ledger / NAV settlement.** `sellSpotLot` books cash and crop-sales revenue once and reduces inventory (market-channels `:1258-1265`; markets `:251-274`); `recordBuyerSale` updates standing. A refused sale returns the pre-audit state with `settlementCents: 0` (market-channels `:1223-1239`), so no money moves.
+## Findings
+
+- F-02 (High): downgraded finished lots still realise the flat 3,000¢/kg.
+- F-05 (Medium): expired-lot recovery hints are wrong/missing.
+- F-06 (Medium): `sell_product` ignores a supplied `lot_id`.
+

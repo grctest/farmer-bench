@@ -1,0 +1,65 @@
+{
+  "steps": [
+    {
+      "step": "book",
+      "code": "OK",
+      "data": {
+        "id": "DELIVERY-1",
+        "dueDay": 200,
+        "dueYearIndex": 0,
+        "kind": "delivery",
+        "amountCents": null,
+        "productId": "coop_contract",
+        "quantity": 5000,
+        "unit": "bu"
+      }
+    },
+    {
+      "step": "haul1",
+      "code": "OK",
+      "bushels": 892,
+      "workOrderId": "WO-001",
+      "freightCents": 777,
+      "queueWaitHours": 6.216,
+      "queueIdleCents": 27972,
+      "acceptedBu": 0,
+      "deferredBu": 892,
+      "cashDelta": -777
+    },
+    {
+      "step": "receipt1",
+      "ticks": 2,
+      "receipt": {
+        "id": "L-WO-001-ELEV",
+        "qty": 892
+      }
+    },
+    {
+      "step": "haul2",
+      "code": "PHASE_NOT_ALLOWED",
+      "bushels": 892,
+      "cashDelta": 0
+    },
+    {
+      "step": "settle:L-WO-001-ELEV",
+      "code": "PHASE_NOT_ALLOWED",
+      "cashDelta": 0,
+      "reconciles": false
+    }
+  ],
+  "remainingBooking": [
+    {
+      "id": "DELIVERY-1",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "coop_contract",
+      "quantity": 4108,
+      "unit": "bu"
+    }
+  ],
+  "settlements": [],
+  "elevatorSettlements": 0,
+  "finalCash": 9995509
+}

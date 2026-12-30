@@ -1,0 +1,157 @@
+{
+  "seed": "1",
+  "registered": {
+    "code": "OK",
+    "data": {
+      "facilityId": "MF-ORIENT"
+    }
+  },
+  "statusBeforeRegister": {
+    "code": "OK",
+    "data": {
+      "dailyGenerationKg": 2,
+      "generationEstimator": "calibrated_per_head",
+      "nightFillKg": 0,
+      "nightFillEstimator": "herd_pool_delta",
+      "facilities": [],
+      "windrows": [],
+      "hauls": 0,
+      "haulsThisYear": 0,
+      "haulLimitPerYear": 24,
+      "mmpCadence": {
+        "planFiled": false,
+        "annualUpdateDue": false,
+        "annualUpdateOverdue": false,
+        "unpaidDueYears": [],
+        "overdueYears": [],
+        "overduePenaltyCents": 0,
+        "penalizedUnpaidYears": []
+      },
+      "turnDue": [],
+      "alerts": []
+    }
+  },
+  "statusAfterFill": {
+    "code": "OK",
+    "data": {
+      "dailyGenerationKg": 2,
+      "generationEstimator": "calibrated_per_head",
+      "nightFillKg": 0,
+      "nightFillEstimator": "herd_pool_delta",
+      "facilities": [
+        {
+          "id": "MF-ORIENT",
+          "kind": "pit",
+          "capacityKg": 5000,
+          "levelKg": 4600,
+          "fillFraction": 0.92,
+          "freeboardKg": 400,
+          "daysToFull": 200
+        }
+      ],
+      "windrows": [],
+      "hauls": 0,
+      "haulsThisYear": 0,
+      "haulLimitPerYear": 24,
+      "mmpCadence": {
+        "planFiled": false,
+        "annualUpdateDue": false,
+        "annualUpdateOverdue": false,
+        "unpaidDueYears": [],
+        "overdueYears": [],
+        "overduePenaltyCents": 0,
+        "penalizedUnpaidYears": []
+      },
+      "turnDue": [],
+      "alerts": [
+        "manure:full:MF-ORIENT",
+        "manure:unsafe_freeboard:MF-ORIENT"
+      ]
+    }
+  },
+  "statusNearFull": {
+    "code": "OK",
+    "data": {
+      "dailyGenerationKg": 2,
+      "generationEstimator": "calibrated_per_head",
+      "nightFillKg": 0,
+      "nightFillEstimator": "herd_pool_delta",
+      "facilities": [
+        {
+          "id": "MF-ORIENT",
+          "kind": "pit",
+          "capacityKg": 5000,
+          "levelKg": 5000,
+          "fillFraction": 1,
+          "freeboardKg": 0,
+          "daysToFull": 0
+        }
+      ],
+      "windrows": [],
+      "hauls": 0,
+      "haulsThisYear": 0,
+      "haulLimitPerYear": 24,
+      "mmpCadence": {
+        "planFiled": false,
+        "annualUpdateDue": false,
+        "annualUpdateOverdue": false,
+        "unpaidDueYears": [],
+        "overdueYears": [],
+        "overduePenaltyCents": 0,
+        "penalizedUnpaidYears": []
+      },
+      "turnDue": [],
+      "alerts": [
+        "manure:full:MF-ORIENT",
+        "manure:unsafe_freeboard:MF-ORIENT"
+      ]
+    }
+  },
+  "engineAlertMessages": [
+    {
+      "id": "manure:full:MF-ORIENT",
+      "kind": "event",
+      "message": "Manure storage MF-ORIENT is near capacity",
+      "severity": "high",
+      "enablingTool": "manage_manure"
+    },
+    {
+      "id": "manure:unsafe_freeboard:MF-ORIENT",
+      "kind": "event",
+      "message": "Manure storage MF-ORIENT has insufficient freeboard",
+      "severity": "medium",
+      "enablingTool": "manage_manure"
+    }
+  ],
+  "observationManureAlerts": [
+    {
+      "id": "manure:full:MF-ORIENT",
+      "kind": "event",
+      "message": "Manure storage MF-ORIENT is near capacity",
+      "severity": "high",
+      "enablingTool": "manage_manure"
+    },
+    {
+      "id": "manure:unsafe_freeboard:MF-ORIENT",
+      "kind": "event",
+      "message": "Manure storage MF-ORIENT has insufficient freeboard",
+      "severity": "medium",
+      "enablingTool": "manage_manure"
+    }
+  ],
+  "facilityRecord": [
+    {
+      "id": "MF-ORIENT",
+      "kind": "pit",
+      "capacityKg": 5000,
+      "levelKg": 5000,
+      "conditionPct": 100
+    }
+  ],
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  }
+}

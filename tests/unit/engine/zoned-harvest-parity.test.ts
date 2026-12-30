@@ -26,6 +26,7 @@ import {
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { stoneQualityFactor } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { shatterLossFactor } from '../../../src/farmbench/engine/timing-curves.ts';
@@ -509,5 +510,25 @@ describe('zoned harvest parity: shatter', () => {
     expect(settlement.fieldLossPct).toBeGreaterThanOrEqual(
       (1 - settlement.shatterFactor) * 100 - 1e-9,
     );
+  });
+});
+
+describe('zoned harvest parity: stone dockage', () => {
+  test('the stone load settles once through the grading value factor', () => {
+    const base = zonedState(standFor('dry_bean'));
+    const stony: FarmState = {
+      ...base,
+      fields: base.fields.map((field) => ({ ...field, stoneLoad: 2 })),
+    };
+    const seed = 'zoned-parity-stone';
+    const clean = zonedSettlement(base, 'dry_bean', seed);
+    const settlement = zonedSettlement(stony, 'dry_bean', seed);
+    // The stone dockage enters the shared soil-grading value factor exactly
+    // once, rather than also hair-cutting the harvested quantity.
+    expect(settlement.valueFactor / clean.valueFactor).toBeCloseTo(
+      stoneQualityFactor(2, 'dry_bean'),
+      5,
+    );
+    expect(settlement.stoneDockage).toBeGreaterThan(0);
   });
 });

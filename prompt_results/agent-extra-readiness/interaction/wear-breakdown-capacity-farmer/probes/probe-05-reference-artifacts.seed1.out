@@ -1,0 +1,63 @@
+{
+  "referenceFile": "docs/reference/scripted-year-baseline.json",
+  "seed1Baseline": {
+    "seed": "1",
+    "outcome": "completed",
+    "openingNavCents": 35110638,
+    "terminalNavCents": 12064668,
+    "profitCents": -23045970,
+    "harvestedCropLots": 0,
+    "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+  },
+  "machineLensRows": [
+    {
+      "lens": "cold-start-machinery-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "23e25ae8b74373eea2fcfb9a36b6ea02f6ecfaa6bac8f5d7e5675c38482ef556",
+      "controlHash": "5b0e8ee8e05840bf8ab2860d4825f98ff95777a416771c39170c86adf965d512",
+      "pass": true
+    },
+    {
+      "lens": "equipment-winter-lay-up-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "23e25ae8b74373eea2fcfb9a36b6ea02f6ecfaa6bac8f5d7e5675c38482ef556",
+      "controlHash": "5b0e8ee8e05840bf8ab2860d4825f98ff95777a416771c39170c86adf965d512",
+      "pass": true
+    },
+    {
+      "lens": "flood-machinery-emergency-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "23e25ae8b74373eea2fcfb9a36b6ea02f6ecfaa6bac8f5d7e5675c38482ef556",
+      "controlHash": "5b0e8ee8e05840bf8ab2860d4825f98ff95777a416771c39170c86adf965d512",
+      "pass": true
+    }
+  ],
+  "machineLensHashesIdentical": true,
+  "wearBreakdownLensRows": [
+    {
+      "lens": "equipment-winter-lay-up-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952
+    },
+    {
+      "lens": "mud-trafficability-machine-wear-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 57414
+    },
+    {
+      "lens": "50-machine-age-condition-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952
+    }
+  ],
+  "hasWearOrBreakdownMetricAnywhere": true
+}

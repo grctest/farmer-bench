@@ -1,58 +1,91 @@
-# Stage 4 — Scheduling
+# 04 — Scheduling: does `runScheduler` honour trafficability?
 
-Question: does the scheduler refuse or reschedule blocked work, not just warn?
+**Stage question:** does the scheduler refuse or pause blocked work, not just warn?
+
+**Evidence classes:** `runtime-probed` (`probe-mud-trafficability.seed1.out` →
+`scheduler`, `consequence`), `source-verified`
+(`src/farmbench/engine/scheduler/index.ts`,
+`src/farmbench/engine/scheduler/carry-over.ts`),
+`doc-verified` (`lat.md/scheduler.md`, `lat.md/crops.md#Soil`).
+
+## The mechanics as written
+
+`runScheduler` (`scheduler/index.ts:662`) and its
+helpers apply the trafficability gate in four places:
+
+1. **Active orders** — any order whose field is missing or
+   `!field.trafficable && !trafficOverrideFor(order)` is paused with
+   `pauseWorkOrder(order, 'weather', 'field not trafficable', ...)` and a `WORK_ORDER_PAUSED`
+   effect (`index.ts:982-1010`).
+2. **Queued orders** — the dispatch loop `continue`s past a queued order on an untrafficable
+   field (`index.ts:1258-1266`).
+3. **Paused-order resume** — `resumeWeatherPausedOrders` requires the field to be trafficable
+   before resuming (`index.ts:1810-1850`).
+4. **Repaired-machine recovery** — the same field check before a paused breakdown order
+   resumes (`index.ts:1900-1930`).
+
+`trafficOverrideFor(order)` reads `order.trafficOverride` or
+`order.effectData.trafficOverride` (`index.ts:595-600`),
+so an explicit override is the only way past the gate.
+
+`workWindowGateForDispatch` layers lightning/smoke and passes `trafficable` into the work
+window gate (`index.ts:605-617`).
+
+## Measured behaviour (seed 1, field F-001, `row_crop_tractor_150` + `chisel_plow_12ft`)
+
+| Scenario | Order after 2 phases | `lastProgressHours` | Machine condition / hours / fuel |
+|---|---|---|---|
+| Warm, trafficable | active → `paused_operator` (seeded breakdown at 5.5 h) | 5.497 | 54.725 / 5805.5 / 164.57 L |
+| Frozen mid-order (cached flag false) | `paused_weather`, reason `field not trafficable` | **0** | **55 / 5800 / 250 L (unchanged)** |
+| Frozen flag set false but soil left trafficable | active (agronomy rewrote the flag true) | 5.497 | 54.725 / 5805.5 / 164.57 L |
+| Saturated mid-order | paused weather | 0 | unchanged |
+
+`consequence` adds the resume path:
+
+- freeze mid-order → `paused_weather` ("field not trafficable"), no progress;
+- thaw → the next phase resumes the order (`status: active`, `lastProgressHours: 4.717`);
+- a pause aged past `AUTO_CANCEL_PAUSED_DAYS = 21`
+  (`carry-over.ts:110`) →
+  `activate_work_order` returns `WEATHER_WINDOW_CLOSED` with
+  `{action:'cancel', reason:'paused 21 days, past the 21-day cap'}` and the order becomes
+  `cancelled`.
+
+So the scheduler does not just warn: it stops dispatch, pauses the order and eventually
+cancels it.
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/scheduler/index.ts` refuses/pauses work on
-  `field.trafficable === false` unless the order carries `trafficOverride`
-  (`:971-1001` active, `:1247-1253` queued, `:1809-1819` weather/zone resume,
-  `:1887-1897` repair resume). `trafficOverrideFor` (`:588-592`) reads
-  `order.trafficOverride` or `effectData.trafficOverride`.
-- **source-verified** the Night auto-resume path (`:1769-1866`) feeds the real
-  field-trafficability verdict into `autoResumeDecision` via `workWindowGateForDispatch`
-  (`:598-610`), so a paused order holds with `FIELD_NOT_TRAFFICABLE` and an enabling tool
-  rather than resuming into mud (`scheduler/carry-over.ts:665-691`).
-- **source-verified** a forced pass is priced: `postWorkOrderCosts` charges fuel and wear
-  (`:2127-2204`), the machinery tick applies the same soil context to condition
-  (`machinery-system.ts:360-366, 385, 497-528`), and `trafficOverride` adds 1.5× wear and a
-  0.1 fuel uplift on top of the mud/frozen terms (`machinery.ts:167-175, 199-224`).
-- **source-verified** contractor field work checks live soil trafficability before
-  settling (`coop-system.ts:1040, 1271-1278`).
+- The gate is a hard stop. A blocked order accrues no hours, no wear and no fuel.
+- Paused orders are paused with a weather `pausedReason` and `enablingTool` metadata, and
+  they auto-resume from the scheduler when the field dries/thaws.
+- The 21-day auto-cancel prevents an order from sitting on a wet field all season.
 
-## Gaps
+## What is broken or missing
 
-- **source-verified (carried, F2)** dispatch trusts the cached boolean, not
-  `isTrafficable(field.soil)`: `field?.trafficable ?? true` (`:604`) and the four direct
-  reads above. `runScheduler` contains no call to `isTrafficable`. Agronomy refreshes the
-  flag four times a day, and the scheduler runs one tick before agronomy in
-  `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-40`), so the worst case is one phase of work on
-  newly-unfit ground (which the machinery tick then pauses for frozen ground,
-  `machinery-system.ts:287-304`). The previous audit rated this High; this audit keeps it
-  Medium because the staleness is bounded and backstopped.
-- **source-verified** the manual paths are trafficability-blind: `resume_work_order`
-  (`registry/scheduler.ts:1388-1391`), `activate_work_order` (`:409`),
-  `get_work_order_resume` (`:1227`) and `get_night_resume_plan` (`:1492`) all build
-  `workWindow: workWindowGate(state, 'outdoor')` with the `trafficable` argument omitted
-  (default `true`, `work-windows.ts:191`), so the `TRAFFICABILITY` hold can never fire there
-  even when the field flag is false. The order is reported resumed and is paused again by
-  the next dispatch tick.
-- **source-verified** the resume-condition vocabulary (`max_soil_moisture`, etc.,
-  `carry-over.ts:125-132`) has no trafficability predicate, so an agent must reverse-engineer
-  a millimetre threshold from field reads to express "resume when fit".
-- **source-verified** `predictedClearTick` in `get_action_capacity` is fed by a rain-only
-  forecast that holds soil temperature and ignores ET/drainage (`registry/scheduler.ts:146-185`)
-  and returns the entry's 0–6 index, not an absolute tick (`carry-over.ts:506-530`), so the
-  "predicted clear tick" is not a usable date.
-- **source-verified** trafficability is field-level only: zone-scoped orders and the wear
-  context read `field.soil` (`scheduler/index.ts`, `machinery-system.ts:159-202`), never
-  `zoneSoils`, so a wet zone inside a trafficable field is not blocked.
+1. **The gate reads the cached `field.trafficable` boolean, not `isTrafficable(field.soil)`**
+   (F-08). The agronomy pass rewrites the flag every quarter-day tick, so the practical lag is
+   at most one tick; the mismatch shows up only if the scheduler runs before the agronomy pass
+   in a tick, or when a tool mutates soil without a tick. `lat.md/crops.md#Soil` says the
+   boolean is live; it is live at tick granularity, not call granularity.
+2. **The scheduler does not surface why an order was skipped.** A queued order on an
+   untrafficable field just `continue`s; only an already-active order produces the
+   `WORK_ORDER_PAUSED` effect and reason.
+3. **`trafficOverride` bypasses the gate entirely** (by design), but the scheduler does not
+   emit a cost notice at dispatch time. The extra wear is only visible after the pass.
+4. **No scheduler-side check of the work-window seam** for `spray` (see
+   [03-work-windows.md](03-work-windows.md#the-spray-verdict-ignores-its-trafficable-argument));
+   `workWindowGateForDispatch` passes `sprayTrafficable: trafficable`, so the scheduler path is
+   actually stricter than the read tool for spray.
 
-## Fix
+## Fixes
 
-- `src/farmbench/engine/scheduler/index.ts`: re-evaluate `isTrafficable(field.soil)` at
-  dispatch (keep the persisted flag for reporting), and pass the field into
-  `resumeContextFor`'s `workWindow` call.
-- Add a `trafficable` resume-condition key so an order can express "resume when fit".
-- Fix the resume forecast to integrate soil water (ET, drainage) and return an absolute
-  tick; or remove `predictedClearTick` until it is honest.
+- Replace `!field.trafficable` in the scheduler's dispatch/pause checks with a single helper
+  `fieldWorkable(state, field, order)` that ORs
+  `field.trafficable === true || isTrafficable(field.soil) === true` (except frozen soil,
+  which must always block unless overridden), so the scheduler and the order tools agree.
+- Emit a `WORK_ORDER_BLOCKED_TRAFFICABILITY` notice (with field, reason and `enablingTool`)
+  for queued orders skipped a full day.
+- On a 21-day auto-cancel, return the field's current `soilTrafficabilityReason` in the
+  cancellation payload so the agent knows it was weather, not a bug.
+
+**Evidence class:** `runtime-probed` + `source-verified`.

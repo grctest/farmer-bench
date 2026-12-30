@@ -1,0 +1,30 @@
+{
+  "normal": {
+    "code": "IMMATURE_BATCH",
+    "keys": [
+      "species",
+      "herdId",
+      "reason"
+    ],
+    "data": {}
+  },
+  "heavy": {
+    "code": "DELIVERY_REJECTED",
+    "keys": [
+      "species",
+      "herdId",
+      "headCount",
+      "pickupDay",
+      "reasons",
+      "welfareScore",
+      "avgWeightKg"
+    ],
+    "data": {
+      "reasons": [
+        "overweight"
+      ],
+      "welfareScore": 79,
+      "avgWeightKg": 5
+    }
+  }
+}

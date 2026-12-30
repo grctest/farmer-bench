@@ -1,26 +1,54 @@
-# Stage 3 — Interval type: does `ForecastInterval` carry the documented bounds and identity?
+# 03 — Interval type: does `ForecastInterval` carry the documented bounds and variable identity?
 
-## Documented contract
+Lens: `src/farmbench/engine/weather.ts#ForecastInterval` should carry the confidence bounds and
+the variable identity promised by `lat.md/weather.md#Forecasts`.
 
-`lat.md/weather.md#Forecasts`: `ForecastInterval` and `WeatherForecast` define forecast shape; the band is p10/p50/p90 with a variable identity; `publishedForecastBand` copies every variable of a `WeatherForecast` into p10/p50/p90.
+**Result: yes in the engine type; identity is stripped on the published observation/free paths.**
 
-## Source-verified trace
+## Type definition
 
-- `src/farmbench/engine/weather.ts#ForecastInterval` (`:180-185`): `{ variable?: ForecastVariable; p10; p50; p90 }`. **Bounds are required and correct; `variable` is optional.**
-- `engine/weather.ts#WeatherForecast.confidence` (`:227-235`) declares seven intervals: `tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct`. `forecastWeatherWithConfidence` (`:707-728`) constructs all seven through `forecastInterval(..., 'variableName')`, so **every live interval does carry `variable`**.
-- `engine/weather.ts#forecastInterval` (`:1751-1769`) only emits `variable` when the argument is supplied; `tightenForecastInterval` (`:1778-1794`) preserves it when present.
-- `tools/registry/observe.ts#coarsenForecastInterval` (`:118-128`) returns `{p10,p50,p90}` **without `variable`**, so the free-tier published bands lose the identity.
-- `engine/observe-alerts.ts#PublishedForecastBand` (`:2056-2060`) and `#publishedBand` (`:2081-2087`) likewise drop `variable`, but the enclosing `PublishedForecastBandDay` (`:2066-2079`) names each variable as a property key, so identity survives structurally in the published day object.
+`src/farmbench/engine/weather.ts:221-228`:
 
-## What works
+```ts
+export interface ForecastInterval {
+  readonly variable?: ForecastVariable;
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}
+export type ForecastVariable = keyof WeatherForecast['confidence'];
+```
 
-- At runtime, intervals produced by `forecastWeatherWithConfidence` always carry the documented p10/p50/p90 and a `variable` string; no inverted interval is published. Consumers can read the bounds directly.
+- `p10/p50/p90` are required, matching `lat.md/weather.md#Forecasts`.
+- `variable` is optional and is populated by `forecastInterval(..., variable)` inside
+  `forecastWeatherWithConfidence` (`weather.ts:1829-1848`), so every engine-produced interval
+  carries its identity: `tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`,
+  `relativeHumidityPct`.
+- `tightenForecastInterval` preserves `variable` (`weather.ts:1853-1868`).
+- `publishedBand` / `publishedForecastBand` (`engine/observe-alerts.ts:2387-2418`) project only
+  `p10/p50/p90`; the enclosing object keys (`tMinC`, `tMaxC`, …) carry the identity instead of a
+  `variable` field. That is coherent for the observation.
 
-## What is broken / missing for an AI agent
+## Free-tier `get_weather_forecast` drops `variable`
 
-- **Type-level weakness (`ForecastInterval.variable?`)**: the identity is optional even though all seven live constructions supply it. A consumer narrowing on `variable` cannot rely on it, and the coarsening/ publication helpers legitimately drop it.
-- Not a runtime failure today; ranked LOW.
+- `coarsenForecastInterval` (`tools/registry/observe.ts:130-142`) returns `{ p10, p50, p90 }`
+  with no `variable`, so the default (no `weather_premium` subscription) `get_weather_forecast`
+  returns bands whose interval objects lack the `variable` tag.
+- Runtime-probed on seed 1: `probes/probe-forecast-loop.seed1.out` → every horizon has
+  `variableTag: null` (`bandDetail: "coarse"`).
+- A `weather_premium` subscription returns the detailed forecast with `variable` intact
+  (`bandDetail: "premium"`).
+- This is a minor type/surface inconsistency: the same `ForecastInterval` type appears with and
+  without its identity depending on subscription tier. Fix: preserve `interval.variable` in
+  `coarsenForecastInterval` (copy the same way `tightenForecastInterval` does).
 
-## Fix
+## Non-inverted guarantee
 
-Make `variable` required on `ForecastInterval` and fill it from the confidence-map key at construction; propagate it through `coarsenForecastInterval` and `publishedBand` so an interval never loses its identity. If keeping it optional is deliberate for the published display form, split `ForecastInterval` (identity required) from `PublishedForecastBand` (display-only) rather than sharing a loose type.
+`forecastInterval` clamps lower bounds for non-negative variables and enforces
+`p90 = Math.max(p10, p90)` so a physical floor can never publish an inverted interval. Probe:
+`bandUnordered: false` on all 7 horizons, including negative temperature p10.
+
+## Verdict for this stage
+
+The engine type carries the documented bounds and (when produced) variable identity. The premium
+and observation paths keep it; the free `get_weather_forecast` coarsening path strips it.

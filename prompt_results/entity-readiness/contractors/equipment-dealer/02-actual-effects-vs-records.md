@@ -1,49 +1,58 @@
-# Stage 2 - What it actually does versus what it only records
+# Stage 2 — What the dealer actually does versus what it only records
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Does dealer advice change a real purchase, quote or repair outcome, or does it only return a message? Is the recommendation usable, does a low-accuracy/high-bias roll degrade it, and is the seller conflict more than a display flag?
+The dealer read is not a message-only helper: `get_advice(topic=equipment)` with
+`source=equipment_dealer` persists an `EquipmentAdviceRecommendation` on the
+advice read, and `buy_machine` validates and consumes that persisted
+`recommendationId` (matching `equipmentId` and `newOrUsed`, plus freshness).
+The 0.65 accuracy / 0.20 bias draw changes the recommended stock and
+`confidence`, and the conflict flag enters the quality multiplier rather than
+being a display-only label. However, the quote is advice-driven rather than the
+purchase-charge authority (EQD-01) and the fidelity passed to the recommendation
+is inverted, so better information lowers recommendation confidence (EQD-02).
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Advice read | `get_advice { source:'equipment_dealer', topic:'equipment' }` | same single entry as stage 1 | computes `recommendation = dealerEquipmentRecommendation({...})` and stores it on the `AdviceRead` (`...recommendation === null ? {} : { recommendation }`) | none | `extendedSystems.infoNetwork.adviceReads` (bounded 16, `MAX_ADVICE_READS`); shape validated by `assertInfoNetworkExtendedState`, but the recommendation's fields are not | result returns `recommendation` plus `enablingTool: 'buy_machine'` (770-772) | 0c fee, 0.25 owner-hours | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (570-579, 615-627, 723) | source-verified |
-| Recommendation engine | internal to the advice read | dealer-only: returns null unless `sourceId === 'equipment_dealer'` and `source.kind === 'dealer'` | quality `= clamp(accuracy * fidelity * (1 - bias))`; seeded `preferredNew = draw < bias * quality`; stock sorted by new price desc; `index = min(n-1, floor((1-quality)*n/2))` | none | none | confidence published | none | `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` (34-84) | source-verified |
-| Conflict effect | as above | seller conflict true for this source | conflict enters through `adviceConflictDiscount` = 0.9 inside `adviceQualityMultiplier`, which scales fidelity, and through the `bias` term in `preferredNew` | none | none | conflict flag published | none | `src/farmbench/engine/info-network.ts#adviceConflictDiscount` (479-482), `#adviceQualityMultiplier` (490-498) | source-verified |
-| Consumption | `buy_machine { recommendationId }` | `recommendationId` is a declared provider key via `DEALER_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts` 1365-1375) | finds the read, refuses when absent (`UNKNOWN_ID`), stale (`STALE_ADVICE`), or when `equipmentId`/`newOrUsed` disagree (`VALIDATION_ERROR`); on match echoes `recommendationConsumed` and `recommendationConfidence` | none | read remains until expiry/eviction (not consumed) | result fields | no price change |
-| Price/approval effect of a recommendation | as above | none | none - `costCents` is catalog price + options whether or not a recommendation is presented; approval, lead time and eligibility are unchanged | none | none | `recommendationConsumed` only | no ledger difference | `src/farmbench/tools/registry/machinery.ts#buy_machine` (999-1045, 1292-1297) | source-verified |
-| Quote usefulness | `equipmentDealerQuote` | exported engine helper | returns recommendation-derived new/used price, repair quote, relist fee and financing | none | none | echoed in buy/auction results | none - no caller settles its prices | `src/farmbench/engine/quote.ts#equipmentDealerQuote` (57-120) | source-verified (EQD-01) |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Dealer read produces a recommendation | `get_advice` with `source`/`sourceId: 'equipment_dealer'`, `topic: 'equipment'`; declared closed schema | Order 54; phase `*`; no state gate; exact source id only | `equipmentTopic` branch calls `dealerEquipmentRecommendation({sourceId, bias, accuracy, fidelity, machines, seed})`; response includes `recommendation` and `enablingTool: 'buy_machine'` | `recordAdviceRead` stores the read including `recommendation`; `adviceVisits` +1; `adviceRequestKeys` records the day key | `buildObservation` `info.adviceReads` projects the read id/topic/expiry (but not the recommendation; see EQD-06) | 0¢ visit; 0.25 owner-hours via `chargeAdviceHours`; no ledger posting | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation`; `src/farmbench/engine/info-state.ts#AdviceRead` | source-verified |
+| Recommendation is consumed by the purchase | `buy_machine` optional `recommendationId`; generated fallback schema admits it | Phase `M/A/E`; `buy_machine` order 44; `machineTierAllowedFor` tier gate, cash/financing gates | `buy_machine` finds the persisted read, rejects missing/expired/mismatched recommendation with `UNKNOWN_ID` / `STALE_ADVICE` / `VALIDATION_ERROR`, then records `recommendationConsumed` | No separate asset from the read; the purchase posts one machine | `recommendationConsumed` and `recommendationConfidence` returned | Purchase price from catalog, not the recommendation | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/info-state.ts#EquipmentAdviceRecommendation` | source-verified |
+| Accuracy/bias roll changes the advice | Same read; quality = `accuracy × fidelity × (1 − bias)`; `preferredNew = draw < bias × quality`; stock index = `floor((1 − quality) × n / 2)`; `confidence = round(quality, 2)` | `dealerEquipmentRecommendation` rejects non-finite quality inputs and non-dealer source | The seeded `draw` comes from `adviceReadId(...)` in `get_advice`, so it varies by day/source/topic | The resulting `equipmentId`/`newOrUsed`/`confidence` is persisted in the advice read | Published as `recommendation` | No price effect | `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
+| Conflict is real, not display-only | `sellsRecommendation: true` → `adviceConflictDiscount` 0.9 → `adviceQualityMultiplier` 0.405 (for 0.65/0.20); the same bias drives `preferredNew` | Conflict flag returned on `get_advice` and on `get_machinery_status` | `adviceQualityMultiplier(source.id)` enters `fidelityMultiplier`; `bias` enters `dealerEquipmentRecommendation` | Recommendation confidence and new/used choice change | `conflictOfInterest: true` in the response | n/a | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier`, `#adviceConflictDiscount`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
+| Fidelity semantics | `get_advice` passes `fidelityMultiplier` (a noise multiplier, lower is better) as `fidelity` | n/a | `dealerEquipmentRecommendation` uses `quality = accuracy * fidelity * (1 - bias)` | Higher sensor/subscription/knowledge precision lowers quality | Lower `confidence` and mid-stock pick | n/a | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
+| Purchase effect of the quote | `buy_machine` returns `dealerQuote` (from `equipmentDealerQuote`) beside the purchase | Phase `M/A/E` | `equipmentDealerQuote` derives its own recommendation from `dealerEquipmentRecommendation` and ignores `input.equipmentId`; the actual price is `equipment.purchase_price_cents` or `used_price_cents` + option adjustments | n/a to purchase price | `dealerQuote` can name a different `equipmentId`/`newOrUsed` than the machine bought | The charge is the catalog price, not the quote's price field (they happen to be the catalog's price) | `src/farmbench/engine/quote.ts#equipmentDealerQuote`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
 
-## Full trace
+## Trace
 
-1. The agent buys the equipment read. The handler draws the recommendation from catalog stock using published accuracy/bias and the realized fidelity. Because fidelity includes `(accuracy - bias) x 0.9` and the recommendation multiplies `accuracy x (1 - bias)` again, the published source quality enters twice (EQD-09).
-2. The read (including `recommendation`) is recorded in `adviceReads`; the result publishes it with `enablingTool: 'buy_machine'`. No purchase happens here.
-3. The agent calls `buy_machine` with `recommendationId`. The handler refuses a missing, stale or mismatched recommendation, and on a match attaches `recommendationConsumed` and `recommendationConfidence` to the result.
-4. The purchase itself is priced from the catalog, not from the recommendation or the dealer quote. A matching recommendation does not make the machine cheaper, faster or more available, and omitting it is always allowed.
-5. The seller conflict is not display-only: it discounts fidelity by 0.9 and raises the chance of recommending a new (higher-priced) machine through `preferredNew = draw < bias * quality`, and the recommendation names catalog stock. But the stock choice is a price-sorted index with no farm-state input, so the advice is not contextual (EQD-07).
+1. `get_advice` sees `topic === 'equipment'`, builds `fidelityMultiplier` from
+   sensor/subscription/quality/knowledge terms, and calls
+   `dealerEquipmentRecommendation` with a per-day `adviceReadId` seed.
+2. The pure helper returns `{ equipmentId, newOrUsed, confidence,
+   enablingTool: 'buy_machine' }` or `null` for non-dealer sources/empty stock.
+   It ranks the eligible stock by descending purchase price and picks
+   `floor((1 - quality) * n / 2)`, preferring new only when the seeded draw is
+   below `bias * quality`.
+3. The handler stores the read via `recordAdviceRead`, records the request key,
+   charges 0.25 owner-hours, and returns the recommendation with
+   `enablingTool: 'buy_machine'`.
+4. `buy_machine` accepts an optional `recommendationId`; it finds the persisted
+   read, rejects an unknown/expired read, rejects a mismatch against the
+   requested `equipmentId`/`used` flag, and on success echoes
+   `recommendationConsumed`.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | The recommendation is published in the result and persisted in the read the buy tool reads. |
-| Reachable | **Pass** | One `get_advice` call, then one `buy_machine` call; no hidden state. |
-| Executed | **Pass (source-verified)** | Recommendation is computed, persisted and validated on consumption. |
-| Effective | **Partial** | Accuracy/bias/conflict change the recommendation's confidence and new/used draw, but a matching recommendation changes no economic outcome; the quote is not settled (EQD-01, EQD-07). |
-| Observable/recoverable | **Pass** | Mismatch and staleness are specific non-destructive rejections; the read id and expiry are returned. |
-| Settled/durable | **n/a** (advice) / **Partial** (purchase - stage 10) | Advice posts nothing; purchase settlement is stage 10. |
-| Repeatable/economical | **Pass (source-verified)** | Same-day duplicate is refused; a second day draws again. |
+- **EQD-01 (Medium):** the dealer quote is advice-driven and is not the
+  purchase/repair charge authority; its `equipmentId` can differ from the
+  machine actually bought in the same response.
+- **EQD-02 (Medium):** the recommendation receives the noise multiplier as a
+  higher-is-better fidelity, and its stock ranking ignores farm needs (fleet,
+  crops, capabilities). The conflict "new" bias is only ~4% at default quality.
 
-## Findings touched
+## Evidence class
 
-- EQD-01 (Medium): the dealer quote is not the charge authority.
-- EQD-07 (Medium): the recommendation has no farm context and no economic effect.
-- EQD-08 (Low): the equipment-topic observation value names an unrelated machine and the read is labelled non-decision-usable while consumed.
-- EQD-09 (Low): source accuracy/bias enter the quality formula twice.
+All rows are `source-verified`. The existing ED-02/ED-03 test (recommendation
+persisted and consumed; stale read rejected) is a `committed-artifact`; it was
+not executed in this pass.
 
-## Verdict
-
-**Partially functional** (source-verified). The advice is no longer "only a message" - it persists a structured recommendation that `buy_machine` validates and consumes - but the consumption is an annotation rather than an economic consequence, and the recommendation is not grounded in the farm's situation. No runtime claim is made.

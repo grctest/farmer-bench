@@ -1,43 +1,158 @@
-# Verification record — flower grading line
+# Verification
+
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree, for
+`prompts/plan-prompt/processing-07-flower-grading-line.md`. No runtime probe was run.
+Evidence classes: `source-verified` and `source-derived arithmetic` for everything below;
+one `committed-artifact` test is named. No `runtime-probed` claim is made. No committed
+artifact was used to prove current runtime behaviour.
 
 ## Method
 
-- Source-first static audit. Re-derived current findings from current source and design docs; the prior report in this folder was read only as a **historical** lead and is overwritten here.
-- **No tests were run** (`bun test`, check chains, CI) per the operator's hard constraint. **No live model/LLM API** was invoked. **No subagents** were spawned. No source, test, catalog, config or `lat.md/` file was modified.
-- **No fixed-seed dispatcher probe was performed.** Runtime behavior was **not re-probed**; all claims are static **source-verified**, with published register/reference values labelled **committed-artifact**.
+1. Read the required design docs (`lat.md/flowers.md`, `crop-operations.md`, `crops.md`,
+   `weather.md`, `enterprise-economics.md`, `finance.md`, `state-seams.md`,
+   `state-model.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`,
+   `events-markets.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`,
+   `tool-plumbing.md`, `tools.md`, `lat.md`) plus root `README.md` and `CHANGELOG.md`.
+2. Traced the public surface from `TOOL_REGISTRY` / `valueAddedToolEntries` /
+   `cropAnimalExpansionToolEntries` / `marketChannelsToolEntries` /
+   `marketsToolEntries` → `providerVisibleTools` → `exportToolSchemas` →
+   `availableToolsForState` → `invokeTool` → engine mutation
+   (`buildPostharvestLine`, `processHarvestLot`, `buildProcessingLine`,
+   `processValueAddedBatch`, `advanceStoredCropQuality`, `advancePostharvestNight`,
+   `advanceProcessingNight`, `disposeExpiredGradedLot`) → Night callers
+   (`agronomy.ts`, `labor-system.ts`) → observation (`buildObservation`,
+   `valueAddedObservation`, `valueAddedAlerts`, `flowerCooler`) → ledger/NAV
+   (`postLedgerEntry`, `computeNav`, `computeDetailedNav`) → invariants
+   (`assertStateInvariants`, `assertValueAddedState`).
+3. Checked success/refusal paths, schema filtering (`REJECTED_PRICE_ARG_KEYS`), duplicate
+   registrations and caller-controlled economics.
+4. Re-derived the flower bench economics arithmetically from published constants
+   (stage 12). This proves the bench is loss-making; it does not prove any dispatcher path
+   succeeds.
 
-## Evidence frame (recorded, not executed)
+## Fixed-seed probe
 
-- Seed: `3` (documented reference fallback seed). Ruleset: `standard`. Opening scenario: `standard` (`CANONICAL_OPENING_ID`). Horizon: 365 days / 1,460 ticks / 4 phases per day.
-- Persona: an agent running one flower grading line profitably — build/commission, intake fresh bunches within capacity, grade to florist a/b/c/cull, cool and pack, optionally bouquet, sell at source-derived prices, pay labour/energy/packaging, book cost/NAV — never supplying a price or relabelling cull.
+| Item | Value |
+|---|---|
+| Probe executed | **No** — no explicit operator authorization supplied |
+| Proposed seed | `farmbench-seed-flower-line-001` |
+| Ruleset | `realism_v1` (the only published ruleset) |
+| Opening scenario | `reference` / standard tier |
+| Horizon | 365 days (yearIndex 0→1, 1,460 ticks) |
 
-## Design docs read (non-test, directly under `lat.md/`)
+Runtime behaviour is **not re-probed**. Every outcome statement is source-verified or
+source-derived arithmetic.
 
-`README.md`, `CHANGELOG.md`, and focused docs: `flowers.md`, `crop-operations.md`, `state-seams.md`, `state-model.md`, `enterprise-economics.md`, `finance.md`, `finance-night.md`, `invariants.md`, `error-model.md`, `marketing-channels.md`, `scoring.md`, `events-markets.md`, `tool-plumbing.md`, `tool-domains.md`, `tool-catalog.md`, `tools.md`, `lat.md`. (Implementation map used: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`.) `plans/` and `deferred/` were not used to establish status.
+## Source symbol anchors
 
-## Source files inspected (exact symbols)
+| Anchor | File present | Symbol present | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` | yes | yes | yes | no `flower_grading_line` entry |
+| `src/farmbench/engine/value-added-processing.ts#buildProcessingLine` | yes | yes | yes | generic |
+| `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` | yes | yes | yes | refuses cull via `UNSOUND_LOT_GRADES` |
+| `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` | yes | yes | yes | live Night caller `labor-system.ts:565` |
+| `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` | yes | yes | yes | engine register |
+| `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` | yes | yes | yes | |
+| `src/farmbench/engine/value-added-processing.ts#gradedLotSaleGate` | yes | yes | yes | |
+| `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` | yes | yes | yes | `flower_grading` present |
+| `src/farmbench/engine/postharvest.ts#processHarvestLot` | yes | yes | yes | no cull guard |
+| `src/farmbench/engine/postharvest.ts#advancePostharvestNight` | yes | yes | yes | flat 7-day clock |
+| `src/farmbench/engine/postharvest.ts#disposeExpiredGradedLot` | yes | yes | yes | |
+| `src/farmbench/engine/flower-contract.ts#FLOWER_GRADES` | yes | yes | yes | ordered ladder |
+| `src/farmbench/engine/flower-contract.ts#FLOWER_SALE_UNIT` | yes | yes | yes | `bunch` |
+| `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` | yes | yes | yes | state-derived |
+| `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` | yes | yes | yes | |
+| `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade` | yes | yes | yes | worst-of authority |
+| `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes | live Night caller `agronomy.ts:2401` |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | |
+| `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` | yes | yes | yes | re-export of canonical table |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | |
+| `src/farmbench/engine/scoring.ts#computeDetailedNav` | yes | yes | yes | |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | |
+| `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState` | yes | yes | yes | |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | |
+| `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` | yes | yes | yes | |
+| `src/farmbench/engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS` | yes | yes | yes | |
+| `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | |
+| `src/farmbench/engine/infrastructure-assets.ts#flowerLotCoolingGate` | yes | yes | yes | |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | |
+| `src/farmbench/tools/registry/market-channels.ts#sell_direct` | yes | yes | n/a | tool entry in `marketChannelsToolEntries` |
+| `src/farmbench/tools/registry/markets.ts#sell_product` | yes | yes | n/a | tool entry in `marketsToolEntries` |
 
-- `src/farmbench/engine/value-added-processing.ts` — `PROCESSING_LINES` (`:56-196`), `finishedGoodPriceCentsPerKg` (`:206`), `rawLotQuantityKg` (`:263`), `MAX_PROCESSING_LINES` (`:288`), `SHELF_LIFE_SPOILAGE_SHARE` (`:294`), `PACKAGING_COST_CENTS_PER_KG` (`:295`), `recordNightNotice` (`:348`), `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (`:398`), `gradedLotPriceCentsPerKg` (`:462`), `gradedLotSaleGate` (`:481`), `finishedGoodSaleGate` (`:625`), `buildProcessingLine` (`:739`), `processValueAddedBatch` (`:887`), `advanceProcessingNight` (`:1196`), `disposeExpiredFinishedGood` (`:1308`).
-- `src/farmbench/engine/postharvest.ts` — `POSTHARVEST_LINES` / `flower_grading` (`:46-102`), `postharvestProduceGrade` (`:107`), `POSTHARVEST_LABOUR_CENTS_PER_MINUTE` (`:207`), `buildPostharvestLine` (`:367`), `processHarvestLot` (`:500-732`), `advancePostharvestNight` (`:739`), `disposeExpiredGradedLot` (`:798`).
-- `src/farmbench/engine/flower-contract.ts` — `FLOWER_GRADES` (`:33`), `FLOWER_SALE_UNIT` (`:25`), `FLOWER_NET_WEIGHT_LB_PER_BUNCH` (`:57`), `isFlowerLot` (`:74`), `flowerBunchesToPounds` (`:87`).
-- `src/farmbench/engine/flower-quality.ts` — `flowerHarvestGrade` (`:56`), `evaluateFlowerQuality` (`:85`), `NO_COOLER_*` (`:145`), `advanceFlowerQuality` (`:153`), `persistedFlowerSaleGrade` (`:235`).
-- `src/farmbench/engine/grade-discounts.ts` — `GRADE_DISCOUNTS` (`:15`), `CANONICAL_GRADE_DISCOUNTS` (`:84`), `worstGrade` (`:93`).
-- `src/farmbench/engine/crop-quality.ts` — harvest flower overlay (`:920-959`), `advanceStoredCropQuality` (`:1264-1363`).
-- `src/farmbench/engine/market-sale-paths.ts` — `GRADE_DISCOUNTS` alias (`:367`), `settledLotPriceCents` (`:476-718`), standing/dock application (`:624-637`).
-- `src/farmbench/tools/registry/market-channels.ts` — grade authorities (`:141-200`), cull gate (`:667-682`), ignored args (`:922-932`), settlement (`:1192-1244`).
-- `src/farmbench/tools/registry/markets.ts` — `FINISHED_GOOD_PRICE_ARGS` (`:140`), product sale (`:155-269, 912-946`).
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY` spread (`:163, 196`), `availableToolsForState` (`:1054-1088`).
-- `src/farmbench/tools/registry/value-added-processing.ts` — `valueAddedToolEntries` (`:85-326`), cull disposal (`:39-82`).
-- `src/farmbench/tools/registry/crop-animal-expansion.ts` — postharvest entries (`:70-165`).
-- `src/farmbench/tools/registry/storage.ts` — `holdFlowers` (`:1758-1809`).
-- `src/farmbench/engine/infrastructure-assets.ts` — cooler capital/spec/gates (`:368, 370, 435, 506, 1190`).
-- `src/farmbench/engine/observe.ts` — `buildObservation` valueAdded slice (`:4664-4668`); `observe-alerts.ts` — `VALUE_ADDED_PENDING_EXPIRY_DAYS` (`:2226`), `valueAddedObservation` (`:2304-2437`), `flowerCoolerAlerts` (`:2666`).
-- `src/farmbench/engine/labor-system.ts` — Night wiring (`:519-549`); `tick.ts#runTick` (`:83`).
-- `src/farmbench/engine/ledger.ts#postLedgerEntry` (`:150`), `scoring.ts#computeNav` (`:1032`)/`computeDetailedNav` (`:1922`), `state/invariants.ts#assertStateInvariants` (`:127`), `state/invariants-extra.ts` value-added/postharvest checks (`:150-173, 958-1005`).
-- Negative source check: `grep -rn flower_grading_line src/` → **no matches**; no `stages:` field in either line file; no bunch-denominated capacity field.
+`sell_direct` and `sell_product` are tool entries inside the exported
+`marketChannelsToolEntries` / `marketsToolEntries` arrays, not standalone exported
+functions; they are reachable through `TOOL_REGISTRY` and the schema exporter.
 
-## Limits
+## Source files cited
 
-- No 365-day run proves terminal-state reachability, second-season persistence or line-specific profitability; those are marked **Not established** / **Not verifiable** rather than passed.
-- No dispatcher path was exercised; a source-derived impossibility (missing line, kg capacity) is proven, but dispatcher success is not claimed.
-- Committed artifacts (reference lenses, catalog bands) are dated evidence, not proof of today's runtime behavior.
+- `src/farmbench/engine/value-added-processing.ts` — present
+- `src/farmbench/engine/postharvest.ts` — present
+- `src/farmbench/engine/flower-contract.ts` — present
+- `src/farmbench/engine/flower-quality.ts` — present
+- `src/farmbench/engine/flower-enterprise.ts` — present
+- `src/farmbench/engine/crop-quality.ts` — present
+- `src/farmbench/engine/infrastructure-assets.ts` — present
+- `src/farmbench/engine/market-sale-paths.ts` — present
+- `src/farmbench/engine/grade-discounts.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/agronomy.ts` — present
+- `src/farmbench/engine/labor-system.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/value-added-processing.ts` — present
+- `src/farmbench/tools/registry/crop-animal-expansion.ts` — present
+- `src/farmbench/tools/registry/market-channels.ts` — present
+- `src/farmbench/tools/registry/markets.ts` — present
+- `src/farmbench/tools/registry/storage.ts` — present
+- `src/farmbench/tools/registry/structures.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/catalog/data/markets/markets.json` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/flowers.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/lat.md` | yes |
+
+## Committed artifacts referenced
+
+- `tests/unit/engine/enh-bouquet-grade.test.ts` — pins florist-grade pricing on a
+  `processed_bouquet` lot through `sell_direct` (dated committed evidence, not proof of
+  current runtime).
+
+## Summary
+
+- Anchors checked: 33
+- Missing anchors: 0
+- Zero-caller anchors: 0 (Night callers exist for lot decay, graded expiry and batch
+  expiry)
+- lat.md references unresolved: 0
+- Runtime probes: 0
+- Findings: 1 Critical (FG-01), 4 High (FG-02..FG-05), 4 Medium (FG-06..FG-09), 1 Low (FG-10)
+- Overall verdict: **Partially functional** (source-verified only)
+

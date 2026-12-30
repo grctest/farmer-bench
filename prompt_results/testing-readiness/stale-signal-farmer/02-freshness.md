@@ -1,39 +1,76 @@
-# Freshness and forged references
+# Freshness
 
-Design: `lat.md/marketing-channels.md#Advice-led spot decisions` - three-day
-`ADVICE_SIGNAL_FRESHNESS_DAYS` window, `STALE_ADVICE` for an expired signal,
-`UNKNOWN_ID` for a forged one, both rejected before any cash moves.
+## Scope
 
-## Source evidence
+`ADVICE_SIGNAL_FRESHNESS_DAYS` must reject a stale or forged reference.
 
-- `src/farmbench/engine/market-advice.ts#ADVICE_SIGNAL_FRESHNESS_DAYS` = 3
-  (`market-advice.ts:57`); pending requests get `expires = dueAt + 3`
-  (`market-advice.ts:329`).
-- `src/farmbench/engine/market-advice.ts#adviceSaleDecision`
-  (`market-advice.ts:485-508`) looks only in persisted `deliveredSignals` (plus the
-  legacy `lastPriceSignal`), returns `UNKNOWN_ID` when absent and `STALE_ADVICE` when
-  `adviceSignalFresh` fails.
-- `adviceSignalFresh` (`market-advice.ts:214-225`) uses
-  `infoNotExpired`, which is inclusive: an item expiring today is still current
-  (`info-state.ts:337-345`).
-- `src/farmbench/tools/tool-codes.ts:64` canonicalises `UNKNOWN_ID` to `NOT_FOUND`,
-  so the envelope code is `NOT_FOUND` with `rawCode: UNKNOWN_ID`.
-- `sell_spot` (`markets-tool-sell-spot.ts:157-180`) and `get_advice`
-  (`info-advice.ts:299-314`) both route through `adviceSaleDecision`.
+## Intent and authority
 
-## Runtime probe (seed 1, play CLI)
+- [lat.md/marketing-channels.md#Advice-led spot decisions](../../../lat.md/marketing-channels.md)
+  fixes the window at 3 days and names `STALE_ADVICE` as the rejection for an expired signal; a
+  forged reference must be rejected as `UNKNOWN_ID`.
+- [lat.md/information-programs.md#Advice and rumours](../../../lat.md/information-programs.md)
+  says paid reads use a three-day freshness window and dedupe per source/topic/day.
+- `src/farmbench/engine/market-advice.ts#ADVICE_SIGNAL_FRESHNESS_DAYS` (line 79),
+  `src/farmbench/engine/market-advice.ts#adviceSignalFresh` (line 246),
+  `src/farmbench/engine/market-advice.ts#adviceSaleDecision` (line 527), and
+  `src/farmbench/runner/dispatcher.ts#invokeTool` (line 961).
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` checks the reference
+  before any quote or ledger posting (~line 152).
 
-| Attempt | Result |
-|---|---|
-| `sell_spot` with `signalRef: signal:forged` (day 1, evening) | `NOT_FOUND`, `rawCode: UNKNOWN_ID` |
-| `sell_spot` with the real ref before delivery | `NOT_FOUND`, `rawCode: UNKNOWN_ID` |
-| `get_advice` with the real ref on delivery day (day 3) | `OK`, value 454.54, band 170.5 |
-| `sell_spot` with the real ref, fresh | signal gate passed, then `INVALID_SALE` (no corn inventory) |
-| `get_advice` on expiry day (day 5) | `OK` (inclusive) |
-| `get_advice` on day 6 | `STALE_ADVICE` |
+## Verification (source + runtime)
 
-## Result
+Forge and reuse probes (`seed: '1'`):
 
-PASS. Forged and stale references are rejected with specific, stable codes before any
-cash, inventory or ledger change; the window boundary matches the documented inclusive
-semantics.
+```text
+A.forged sell_spot   {"ok":false,"code":"NOT_FOUND","data":{"crop":"corn","signalRef":"signal:forged:deadbeef","rawCode":"UNKNOWN_ID"}}
+A.forged get_advice  {"ok":false,"code":"NOT_FOUND","data":{"signalRef":"signal:forged:deadbeef","reason":"no matching stored signal","rawCode":"UNKNOWN_ID"}}
+A.stateUnchanged     true
+```
+
+The public envelope canonicalises the engine's `UNKNOWN_ID` to `NOT_FOUND`
+(`src/farmbench/tools/tool-codes.ts:66`) and preserves `rawCode: 'UNKNOWN_ID'`, so the specific
+code is still visible to the agent while the public vocabulary stays closed.
+
+Freshness lifecycle for `crop_consultant` price advice on `corn`, requested day 1 (`seed: '1'`):
+
+```text
+request   signalRef=signal:advice:crop_consultant:price:0:1:corn dueAt=day2 signalExpiry=day5
+day 2 morning  get_advice -> NOT_FOUND (rawCode UNKNOWN_ID; not delivered yet)
+day 3 morning  get_advice -> OK  value=518 errorBand=134.75 truthObservedAt=day1 observedAt=day2
+day 4 morning  get_advice -> OK
+day 5 morning  get_advice -> OK (adviceSignalFresh = true)
+day 6 morning  get_advice -> STALE_ADVICE ("signal has expired")
+               sell_spot  -> STALE_ADVICE
+```
+
+`adviceSignalFresh` was `true` at day 5 and `false` at day 6, confirming the 3-day window is
+measured from the delivery date (`dueAt + ADVICE_SIGNAL_FRESHNESS_DAYS`). A replayed `signalRef`
+after expiry is rejected identically on both the read path (`get_advice`) and the sale path
+(`sell_spot`).
+
+Rejection codes observed:
+
+| Attempt | Envelope code | Raw code |
+|---|---|---|
+| Forged `signalRef` on `sell_spot` | `NOT_FOUND` | `UNKNOWN_ID` |
+| Forged `signalRef` on `get_advice` | `NOT_FOUND` | `UNKNOWN_ID` |
+| Expired `signalRef` on `get_advice` | `STALE_ADVICE` | — |
+| Expired `signalRef` on `sell_spot` | `STALE_ADVICE` | — |
+
+## State, codes and score effects
+
+- Forged reference: state hash unchanged (`stateHashBefore == stateHash`), no cash or inventory
+  movement, no score effect.
+- Stale reference: rejected before the quote and ledger stages; same no-op outcome.
+- `tests/market-advice-settlement.test.ts` (9 pass) covers `a stale signal is refused and raises a
+  distinct freshness alert`, confirming the advisory alert is raised too.
+- Delivery timing observation: `dueAt` day 2 / `decisionUsableAt` day 2 was not readable until day
+  3 morning because `advanceAdviceNight` runs in the due day's Night close
+  (`src/farmbench/engine/market-advice.ts:394`). See
+  [findings-and-fixes.md](findings-and-fixes.md).
+
+## Outcome
+
+**Verified** — `evidence: source-verified + runtime-probed`. Both stale and forged references are
+rejected with explicit codes and no state change.

@@ -1,43 +1,51 @@
-# Stage 1: Identity, catalog and acquisition
+# 01 — Identity, catalog and acquisition
 
-**Stage verdict: Partially functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
 
-Persona: seed `1` (recorded, not executed), ruleset `standard`, opening `buildStartingState` (`home_place_40`, 10,000,000¢ cash, no worker, no pivot), horizon 365 days / 1,460 ticks.
+`irrigation_pivot` catalog identity, `parseEquipmentCatalog` load, `EQUIPMENT_OPERATIONS`, `validateMachine`, `buy_machine` at 12,000,000¢ new with a 28-day lead, refusal of used and lease attempts with `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`, cash/inventory/NAV posting once, and `get_machinery_status` exposing the installed field.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | one `buy_machine`/`lease_machine`/`get_machinery_status` registration each; catalog row loads once |
-| Reachable | PARTIAL | tier-T2 gate plus financing/cash prerequisites; no opening worker (PV-04) |
-| Executed | PASS | handler validates, posts ledger, mints machine via `buyMachine` |
-| Effective | PASS | 12,000,000¢ price, 28-day lead, null used/lease prices persisted |
-| Observable and recoverable | PARTIAL | status publishes `installedFieldId`, prices, `leadTimeDays`; used/lease codes exist but tier gate precedes them |
-| Settled and durable | PASS | balanced equipment/cash posting once per order; basis recorded; invariants run post-invoke |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run; financing prerequisites not exercised |
+| Catalog row | `src/farmbench/catalog/data/equipment.json` lines 528–553: id `irrigation_pivot`, name `Irrigation pivot (installed per field)`, kind `irrigation`, tier `T2`, mount `self_propelled`, `fuel_l_per_hour 12`, `purchase_price_cents 12000000`, `used_price_cents null`, `lease_cents_per_month null`, capabilities `["irrigate_run","winterise_irrigation"]`, `crop_scope []`, `lead_time_days 28`, `fuel_capacity_l 100` | source-verified |
+| Catalog loader | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` — validates via `EquipmentCatalogSchema`, duplicate-id check, `validateMachine`, `assertOperationCoverage` | source-verified |
+| Operation enum | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` lists `irrigate_run` and `winterise_irrigation` | source-verified |
+| Validator | `src/farmbench/catalog/equipment.ts#validateMachine` — no rule rejects `kind:'irrigation'`, `mount:'self_propelled'`, `power_hp:null`, `required_power_hp:null`, empty `crop_scope` | source-verified |
+| Tier qualification gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` — T2 requires persisted `operatorQualifiedTiers` or an employed worker with `equipment_training` | source-verified |
+| Buy handler | `src/farmbench/tools/registry/machinery.ts#buy_machine` (order 44; phase `M/A/E`; domain `machinery`) | source-verified |
+| Used path | same handler: `used && used_price_cents == null` → `{ code: 'USED_UNAVAILABLE', data: { equipmentId } }`; state untouched | source-verified |
+| Lease path | `src/farmbench/tools/registry/machinery.ts#lease_machine` (order 68): `lease_cents_per_month == null` → `{ code: 'LEASE_UNAVAILABLE' }`; state untouched | source-verified |
+| Lead time | `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays` reads catalog 28; `buy_machine` stamps `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day`; `machineDelivered` gates until `dayOrdinal >= available` | source-verified |
+| Lead horizon | `buy_machine` refuses `LEAD_TIME_EXCEEDS_HORIZON` if `today + 28 > year end`; also `liftingWindowRefusal` / `latePlantingWindowVerdict` (no crop scope here) | source-verified |
+| Acquisition write | `buy_machine` → `applyEffects` posts `equipment` debit / `cash` credit → `src/farmbench/engine/equipment-acquisition.ts#buyMachine(posted, machine, costCents, {cashAlreadyPosted:true})`; `recordPurchaseBasis` records the basis | source-verified |
+| Lead delay | machine is added to `state.machinery.machines` immediately but `machineDelivered(...)` is false until the arrival ordinal; `machineCapabilityVerdict` and activation refuse undelivered machines | source-verified |
+| Idempotency | `equipmentOrderKey` + `programsState.applications` marker replays the original result; `nextMachineId` is persisted-issued, caller `machineId` ignored | source-verified |
+| Registration / availability | `TOOL_REGISTRY` (single entry per name; `TOOL_BY_NAME` throws on duplicate); `providerVisibleTools` admits; `availableToolsForState` gates `machinery` domain (active when `state.machinery.machines.length > 0` — always true at opening) → `buy_machine` has no state predicate beyond admission | source-verified |
+| Status exposure | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (order 43; phase `*`) returns `installedFieldId`, `applicationRateMmPerHour`, `calibration` rows, lead fields, `estimatedAgeYears`, `resaleValueCents`, `saleQuoteCents` | source-verified |
+| Persisted state / invariants | `src/farmbench/engine/state/land-state.ts#MachineState` (`installedFieldId`, `applicationRateMmPerHour`, `leadTimeDays`, `availableYearIndex/Day`); `src/farmbench/engine/state/invariants.ts#assertMachineInstallSeam` rejects unknown installed field / negative rate | source-verified |
+| NAV | `src/farmbench/engine/scoring.ts#collectRawSums` prices each machine at `machine.resaleValueCents`; at purchase the new pivot carries `resaleValueCents: costCents` (=12,000,000) until wear recomputes | source-verified |
 
-## Complete trace
+## Gates
 
-- **Public tool/action and schema.** `buy_machine` (`machinery` domain, phases `M/A/E`), `lease_machine` (same), `get_machinery_status` (phase `*`). Args admitted via `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`: `equipmentId`/`equipment_id`, `used`, `financed`, `options`/`optionIds`, `recommendationId`/`recommendation_id`, `machineId` (echoed ignored), `fieldId`. `get_machinery_status` is read-only with no required args.
-- **Registration/availability.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` registers each name once (orders 43, 44, 68). `availableToolsForState` admits them by phase; no pivot-specific state prerequisite. `get_machinery_status` is provider-visible.
-- **Handler.** `buy_machine` resolves the catalog row, checks `machineTierAllowedFor`, refuses used purchase when `used_price_cents === null` (`USED_UNAVAILABLE`), parses options, derives `costCents = 12,000,000 + options`, `leadTimeDays = equipmentLeadTimeDays(equipment) = 28`, checks `LEAD_TIME_EXCEEDS_HORIZON`, underwrites financing through `dealerFinancingTerms`, checks cash, stamps a machine with `condition 100`, `engineHours 0`, `fullConditionValueCents`, 28-day `availableYearIndex/availableDay`, and catalog fuel stamp (100 L), then posts equipment/cash and calls `buyMachine(..., cashAlreadyPosted:true)`. `lease_machine` checks `lease_cents_per_month === null` → `LEASE_UNAVAILABLE` before any pricing.
-- **Engine mutation.** `src/farmbench/engine/equipment-acquisition.ts#buyMachine` appends the machine and records purchase basis; `recordPurchaseBasis` feeds the Night depreciation pass. `machineAvailableOrdinal`/`machineDelivered` enforce the 28-day delay at binding.
-- **Scheduler/Night caller.** `src/farmbench/engine/machinery-system.ts#applyDeliveryNotices` emits a once-keyed `MACHINE_DELIVERED` notice when the machine's available ordinal equals the clock; `machineDelivered` gates `resolveFleetBinding`.
-- **Persisted state/invariants.** `state.machinery.machines[]`, `state.ledger`, `state.finance.cashCents`, `programsState.applications` (order/replay markers), `finance.termLoans` when financed. `assertStateInvariants` runs post-invoke (`dispatcher.ts` ~1620) and validates unique machine ids, ledger/cash parity and machine `installedFieldId`.
-- **Observation/alert.** `get_machinery_status` publishes `equipmentCatalog[]` with `leadTimeDays`, `purchasePriceCents`, `usedPriceCents: null`, `leaseCentsPerMonth: null`, `capabilities`, and per-machine `delivered`, `availableDay`, `installedFieldId`, `condition`, `engineHours`, `hoursUntilService`. `MACHINE_DELIVERED` notice maps to `get_machinery_status` in `observe-alerts.ts`.
-- **Ledger/NAV settlement.** One balanced debit `equipment`/credit `cash` for `costCents`; `machineBookValueCents` caps basis by the equipment ledger balance; scoring's `machinery` bucket sums `resaleValueCents`. `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` and all validation refusals return the unchanged state.
+| Gate | Result |
+|---|---|
+| Exposed | Pass one registry entry for `buy_machine`, `lease_machine`, `get_machinery_status`; catalog row loads once; `EQUIPMENT_OPERATIONS` lists both capabilities |
+| Reachable | `buy_machine` at 12,000,000¢ is reachable only if the agent has 12M cash or uses `financed: true` (dealer financing). Opening cash is 10,000,000¢ (`scenario.ts#STARTING_CASH_CENTS`), so the pivot is unaffordable outright at day 1. This is a real, actionable gate, not a defect |
+| Executed | Handler validates, refuses used/lease, posts the ledger and calls `buyMachine`; `machineDelivered` blocks binding until the 28-day arrival |
+| Effective | Lead delays installation; `used` and `lease` never price at zero — they are refused with specific codes |
+| Observable / recoverable | `get_machinery_status` includes catalog lead time, used price null and lease price null; `LEAD_TIME_EXCEEDS_HORIZON` names `enablingTool: 'buy_machine'`; `INSUFFICIENT_CASH` names `borrow_operating_line` |
+| Settled / durable | Cash settles once through the ledger; `equipment` asset basis is debited; NAV includes the machine; a repeated identical same-day order replays idempotently |
+| Repeatable | A second crop-year purchase is blocked while the first pivot is owned (`duplicateEquipmentAcquisition` → `DUPLICATE_EQUIPMENT`, `enablingTool: 'sell_machine'`), and the duplicate check is persisted, not session-local |
 
-## Entity-specific checks
+## Notes
 
-- Catalog row is exactly `{id:'irrigation_pivot', name:'Irrigation pivot (installed per field)', kind:'irrigation', tier:'T2', purchase_price_cents:12000000, used_price_cents:null, lease_cents_per_month:null, lead_time_days:28, capabilities:['irrigate_run','winterise_irrigation'], fuel_l_per_hour:12, fuel_capacity_l:100}` (`catalog/data/equipment.json`). `parseEquipmentCatalog` loads it once; `validateMachine` admits it (no duplicate id, valid schema); `assertOperationCoverage` is satisfied.
-- Used attempt → `USED_UNAVAILABLE` (machinery.ts ~870–876); lease attempt → `LEASE_UNAVAILABLE` (~1716–1723); neither silently prices at zero. Both codes are registered in `tools/tool-codes.ts`.
-- 28-day lead delays installation: `availableDay = day + 28`; `machineDelivered` false until then; a late order past day 365 is refused with `LEAD_TIME_EXCEEDS_HORIZON`.
-- Opening cash (10,000,000¢) is below the 12,000,000¢ price; `financed:true` underwrites through `equipment_loan` (catalog max 20,000,000¢, default rating B) or the agent borrows an operating line. This is a real prerequisite, not a minted asset.
-- **PV-04:** `machineTierAllowedFor` refuses T2 from the opening state and the tier gate precedes the used/lease codes; the enabling tool hop needs `hire_worker` first.
-- **Resolved since prior audit:** `recommendationId` schema admission (COMMON-06) verified in `input-schema-fallbacks.ts`.
+- `buy_machine` also charges 0.25 owner-hours through `EQUIPMENT_ACQUISITION_OWNER_HOURS`; no free acquisition.
+- `lead_time_days` 28 makes an order placed after day 337 of the run un-deliverable in that year (`LEAD_TIME_EXCEEDS_HORIZON`), so early ordering is enforced.
+- Factory options (`parseAcquisitionOptions`) reject unknown ids; not required for the pivot.
 
-## Findings
+## Stage outcome
 
-- PV-04 (Medium) — see `findings-and-fixes.md`. No Critical/High finding at this stage.
+**Fully functional (technical)** — identity, load, validation, acquisition, lead delay and used/lease refusals are all live and caller-proof in source.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

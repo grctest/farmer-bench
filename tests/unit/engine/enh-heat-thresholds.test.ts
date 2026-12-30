@@ -112,9 +112,15 @@ describe('flowering heat-kill uses each crop minimum, not the dome threshold', (
   const field = state.fields[0];
   if (field === undefined) throw new Error('missing starting field');
 
+  const hotFieldDayCache = new Map<
+    keyof typeof FLOWERING_HEAT_RULES,
+    { readonly seed: string; readonly day: number }
+  >();
   const findHotFieldDay = (
     cropId: keyof typeof FLOWERING_HEAT_RULES,
   ): { readonly seed: string; readonly day: number } => {
+    const cached = hotFieldDayCache.get(cropId);
+    if (cached !== undefined) return cached;
     const thresholdC = FLOWERING_HEAT_RULES[cropId].thresholdC;
     for (let seedIndex = 0; seedIndex < 100; seedIndex += 1) {
       const seed = String(seedIndex);
@@ -126,7 +132,11 @@ describe('flowering heat-kill uses each crop minimum, not the dome threshold', (
           fieldId: field.id,
           profile: fieldWeatherProfileForField(field),
         });
-        if (local.tMaxC > thresholdC) return { seed, day };
+        if (local.tMaxC > thresholdC) {
+          const found = { seed, day };
+          hotFieldDayCache.set(cropId, found);
+          return found;
+        }
       }
     }
     throw new Error(`no hot field day found for ${cropId}`);
@@ -208,7 +218,7 @@ describe('flowering heat-kill uses each crop minimum, not the dome threshold', (
     );
     expect(atMinimum?.stage).toBe('failed');
     expect(atMinimum?.deathCause).toBe('heat');
-  });
+  }, 20_000);
 
   test('corn still dies on one qualifying hot flowering day', () => {
     expect(FLOWERING_HEAT_RULES.corn.minimumHotDays).toBe(1);

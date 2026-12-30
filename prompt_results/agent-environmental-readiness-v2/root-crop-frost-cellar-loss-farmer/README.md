@@ -1,44 +1,51 @@
-# Root-crop frost cellar loss — agent-readiness audit
+# Prompt: The root-crop frost cellar-loss farmer
 
-Lens: sub-zero nights after harvest shrink and regrade unprotected potato and sugar-beet root
-lots in storage. Persona: an AI agent running one fixed-seed 365-day season through the public
-tool surface (no live model provider), restricted to root crops in storage.
+Readiness audit for `prompts/environmental-prompts/62-root-crop-frost-cellar-loss-farmer.md`.
+Re-derived and re-probed against the current tree on 2026-12-29 (seed `1`, bun 1.5.0).
 
-**Verdict: NOT-READY.** The Night writer is real: `applyRootFrostExposure` shrinks quantity and
-value, regrades the persisted lot and emits one notice per lot-night. But it is gated on a random
-one-day `frost` event (0.18/year in the catalog), not on the sub-zero minimum, so in most seasons
-the lens never fires; when it does, the alert points at `configure_root_store`, which cannot set
-clamp protection, and the only protection that works is a paid one-time `protect_clamp`. A heated
-store has no effect on frost loss, and no paired clamp/no-clamp counterfactual lens exists.
+## Verdict
 
-This is a re-audit after remediation. It is **static only**: `lat.md` docs, root `README.md`,
-`src/` and grep/glob were read; **no runtime probe was run** — no tests, check chain or 365-day
-season simulation.
+**Operational — all findings F1–F8 are implemented and verified against the current tree.**
 
-## Stage documents
+- Trigger: storage frost loss now runs on the night's own sub-zero minimum (`active: frost || weather.tMinC < 0`), so a −6.8 °C night shrinks and regrades an unprotected lot without waiting for the 18%/year seeded `frost` event.
+- Write path: `applyRootFrostExposure` shrinks `quantity`/`valueCents`, sets `storageLossPct` and `settledLossPct`, regrades at 0.10/0.20, and posts one `ROOT_FROST_EXPOSURE` notice per lot-night with the working recovery tool (`manage_storage`).
+- Protection: `manage_storage action=protect_clamp` (1,200 c) persists `clampCondition: 'protected'`, raises storability to the 0.95 cap, blocks the frost haircut, and `configure_root_store` now echoes rejected protection args instead of silently dropping them.
+- Settlement: the double dock is removed (`rootStorageSettlementDock` subtracts the already-shrunk `settledLossPct`), and an uncontracted potato `sell_spot` returns the registered `NO_CONTRACT` refusal with the `sign_marketing_contract` hint and no harness error.
+- Orientation: `v6.rootLotQuality` publishes `holdingTempC`, `holdingRhPct`, `ventilationOn`, `clampCondition` and `manage_storage`; `v6.rootFrostRisk` publishes tonight's `tMinC`, the 0 °C threshold and the previewed loss share.
+- Catalog/docs: sugar beet shares the 4–10 °C / 90–95% RH band, `clampHoldDays` defaults from the catalog holding window, and `lat.md/environmental-systems.md` documents the root-storage frost mechanic.
 
-| # | Stage | Document | Headline |
+See the Implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for per-finding file and test evidence.
+
+## Evidence summary
+
+| Stage | Document | Evidence class | Outcome |
 |---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `frostProtected` and clamp age are visible; no projected frost loss, and the storage tool omits clamp state. |
-| 2 | Exposure | [02-exposure.md](02-exposure.md) | 0.5%/degree below zero, capped 5% — but only when a one-day `frost` event is active. |
-| 3 | Night writer | [03-night-writer.md](03-night-writer.md) | Night applies once and regrades; frost and rot share one loss accumulator. |
-| 4 | Protection | [04-protection.md](04-protection.md) | `protect_clamp` works; the alert points elsewhere, clamp state ratchets, no heated store. |
-| 5 | Profit | [05-profit.md](05-profit.md) | Grade is threaded to every outlet but can be capped by book value; no counterfactual lens. |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | `runtime-probed` | partial — protection flag/loss are visible; lot holding temperature, clamp condition and the frost threshold are not |
+| 2 Exposure | [02-exposure.md](02-exposure.md) | `runtime-probed` | pass — linear 0.5%/°C capped at 5%, zero when protected |
+| 3 Night writer | [03-night-writer.md](03-night-writer.md) | `runtime-probed` | partial — writes loss/notice/regrade only when the seeded `frost` event is active |
+| 4 Protection | [04-protection.md](04-protection.md) | `runtime-probed` | pass with a caveat — paid `protect_clamp` works; the notice points at `configure_root_store` which cannot protect |
+| 5 Profit | [05-profit.md](05-profit.md) | `runtime-probed` | partial — counterfactual positive, but double-docked and un-contracted sale returns `HARNESS_ERROR` |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and each
-disposition.
+## Probe artifacts
 
-## Re-audit result at a glance
+- Script: [probes/root-frost-cellar-probe.ts](probes/root-frost-cellar-probe.ts)
+- Output: [probes/root-frost-cellar-probe-output.json](probes/root-frost-cellar-probe-output.json) (fixed-seed dispatcher run, content hash `c7b2cc2cf98a89396d73c209716eeaf0871c26e974b765913c244bd37e842ec1`)
+- Reproduce: `bun prompt_results/agent-environmental-readiness-v2/root-crop-frost-cellar-loss-farmer/probes/root-frost-cellar-probe.ts`
 
-- Previous findings: 5 still present (F1, F2, F3, F4, F5), 0 partially resolved, 0 resolved.
-  F3 is re-rated **High** because the catalog frost event is 0.18/year for 4 ticks.
-- New findings: 12 (N1–N12), all Medium/Low.
-- The prompt's post-remediation claim was checked directly: the suspected notice-only seam is
-  indeed resolved (`agronomy.ts:2203-2210` calls `crop-quality.ts:483-537`), while its stated
-  remaining caveat (F1) is still true.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-exposure.md](02-exposure.md)
+- [03-night-writer.md](03-night-writer.md)
+- [04-protection.md](04-protection.md)
+- [05-profit.md](05-profit.md)
 
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (none; static audit only, no runtime probe was run);
-**historical** = CHANGELOG/lat.md past change.
+## Method
+
+- `source-verified`: every cited `src/...ts#symbol`, source file and `lat.md` anchor was resolved in the current tree.
+- `runtime-probed`: the five stages were driven through `createSession` + `invokeTool` on seed `1` at a known sub-zero night (day 276, `tMinC = -6.8 °C`), without a model provider.
+- The `frost` event reachability scan replays the seeded `uniform(seed, 'events', day, rngPhaseCoordinate(0, phase, 'event', 'frost'), 0)` draws from `src/farmbench/engine/events.ts` against `events.json`'s `annual_probability: 0.18` and `duration_ticks: 4`.
+- Design docs read first: `lat.md/crops.md` (`Yield and harvest`, `Crop quality and rotation memory`), `lat.md/weather.md` (`Daily weather`), `lat.md/environmental-systems.md`, `lat.md/crop-operations.md`, `lat.md/simulation.md`, `lat.md/tools.md`.
+

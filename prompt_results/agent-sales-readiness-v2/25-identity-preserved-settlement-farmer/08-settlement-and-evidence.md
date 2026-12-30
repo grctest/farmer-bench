@@ -1,80 +1,70 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV
-or buyer standing, or is the mechanic cosmetic?
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables,
+NAV or buyer standing, or is the mechanic cosmetic?
 
-**Verdict: FAIL as an identity-preservation benchmark.** Value can land in cash and therefore in
-NAV, but the value is not tied to identity conformance, nothing lands in receivables or buyer
-standing, and one hidden dependency can make a conforming year unreachable.
+## Probe
 
-## Season trace (what an agent would do, and where it breaks)
+`run/probe-season.ts` runs one seed-1 season through the public tool surface
+(`createRun({ seed: '1' })`). A documented precondition places the clock on day 110 (inside
+corn's Apr 15–Jun 5 planting window) and then runs 255 days of real phase ticks to day 365:
 
-Day 1: `sign_specialty_contract {programmeId: 'ip_corn'}` -> OK; contract seam + scheduled
-delivery. **Observation shows nothing.**
+1. day 110 — sign `ip_corn` and `ethanol_processor` contracts (deliveryDay 240), file every
+   required programme document, `record_isolation` on `F-001` at 60 m.
+2. day 110 — inject a `seed-corn` lot (`seedLot.purity = 0.99`, `traitLicensed: true`),
+   configure the planter, `plant_field` with the seed lot pinned.
+3. harvest when every zone reaches `mature`.
+4. after harvest — dry with real `manage_storage dry_batch` shifts, then `record_isolation`,
+   `clean_implement`, `prep_bin`, `sample_lot` and `settle_specialty_contract` for both
+   contracts, then one `sell_spot` comparison.
 
-Day 1-120: `order_input seed-corn`. The seed lot is minted with `specialtyIdentity {approvedSkuId,
-stewardshipAuditPassed}` and `seedLot {purity: 0.99, traitLicensed: true}`. Plant corn with
-`contractId`; planting checks the seed SKU (`markets-specialty.ts` is not involved; the gate is
-`registry-work-order-planting.ts#seedSkuGateMet`).
+## Result
 
-Day ~250: harvest. The harvested lot carries `programmeId`/`specialtyIdentity` only if the field
-already had a programme (`crop-completion-harvest.ts` lines 1407-1417, `harvest.ts` lines 938-961);
-in year one it usually does not, but a signed contract is enough for settlement.
+The seed-1 year produced a real corn crop but **never reached a specialty settlement**:
 
-Post-harvest: `record_isolation` (writes the caller's number), register/clean planter + combine in
-`manage_sprayer`, prep bin if stored, `file_specialty_document` x4, `sample_lot`, then
-`settle_specialty_contract`.
+```
+EVENT 110 sign_setup  {ipCornContract:"SPEC-0-110-ip_corn-1", ethanolContract:"SPEC-0-110-ethanol_processor-2", iso:"OK"}
+EVENT 110 plant       {code:"OK", orderId:"WO-001"}          // seed-corn, seedLotId pinned
+EVENT 239 harvest     {code:"QUEUED", day:239}                // zones reached mature
+... days 240..365: no corn lot ever appeared; inventory empty at year end
+DONE  {cashCents: 1709463, navCents: 4888091, contracts: [ip_corn (settledLotIds:[]), ethanol_processor (settledLotIds:[])]}
+```
 
-The settlement re-derives identity. It pays if every gate passes and posts cash. This is real
-settlement, not a notice.
+The harvest work order queued on day 239 and did not complete under the season's natural
+work window (the probe did not fast-forward a dry window or reset the combine, unlike the
+isolated arm probes). The contracts were never settled, `settledLotIds` stayed empty, and no
+specialty cash landed.
 
-## Evidence that the loop is not identity-bound
+That is not a defect in the lens itself — a real agent would poll `get_work_order_status`
+and wait for an open window — but it does mean **a blind 365-day run yields zero evidence of
+the value flow unless the agent actively manages the harvest window**. It is a reminder that
+the seasonal work-order gating sits in front of the whole specialty chain.
 
-- **Seed-1 probe:** no contract in the seam, lot identity only, `cleanoutEvidence: 'no_evidence'`,
-  `gates.allMet: true`, `+48,500 c` cash, `contractId: null`.
-- **Seed-1 probe:** after signing and sampling, `get_profit_levers` still does not list
-  `sell_specialty_ip` or `specialty_sale`.
-- **Seed-1 probe:** `get_observation` shows no credentials block and no specialty deadline on day 1
-  for a day-240 delivery.
-- **Pure probe:** `specialtyIdentityGates('ethanol_processor', {})` and
-  `specialtyIdentityGates('fresh_pumpkin', {})` are `allMet: true`.
+## Where the value lands (seed-1 fast-forwarded arms)
 
-## The seed-lot dead end (high severity)
+The money is real and observable once a lot reaches a settlement; `run/probe-identity-preserved.ts`
+runs the same dispatch chain with the harvest fast-forwarded (stand set mature at day 265,
+work window opened, combine condition reset — the same documented precondition the
+certification-premium audit uses), then does real `harvest_field`, `sample_lot` and
+`settle_specialty_contract` calls:
 
-`markets-specialty.ts#seedChainForLot` resolves the seed lot with
-`state.inventory.find((candidate) => candidate.id === seedLotId && candidate.seedLot !== undefined)`.
-`src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` removes a seed lot once its
-quantity reaches zero (`.filter((lot) => lot.quantity > 1e-9)`, line 1527). The plant order stores
-only `seedLotId` (`scheduler/work-orders.ts#WorkOrderEffectData`), not purity/approved SKU/refuge.
-So an agent that buys exactly the seed it plants loses the approved-SKU, off-type, refuge and audit
-evidence at planting; the later gates can then never pass for that field's lot, and re-buying seed
-does not help because the plant order points at the old lot id.
+| Arm | Settlement | Cash delta | Value lands in |
+|---|---|---|---|
+| `ETHANOL` (gates waived) | `OK`, 100 bu at 411c/bu (386 market + 25 IP premium) | **+41,100c** | **cash** (`finance.cashCents`, `crop_sales` ledger) |
+| `IP_CORN` (identity gates) | `IDENTITY_GATES_FAILED`, failed `["approvedSku","cleanout","offType"]` | **0** | — (lot not consumed) |
+| `NOCONTRACT` (no contract) | `OK`, 100 bu at 411c/bu | **+41,100c** | **cash** — contract bypass |
+| canola `diversion:'feed'` | `OK`, 100 bu at 1,010c/bu (1,050 − 40 discount) | **+101,000c** | **cash** — the only failed-lot discount |
 
-## What lands where
+`NAV` moves only through cash: `postSpecialtySettlement` posts a `cash` / `crop_sales` ledger
+entry and there is no specialty-specific NAV or receivable line. `buyerStanding` is never
+touched by the specialty settlement (`markets-specialty.ts` has no standing call), so the
+"counterparty standing" trap in the programme terms is cosmetic.
 
-| Channel | Lands? | Evidence |
-|---|---|---|
-| Cash | yes | `postSpecialtySettlement` posts `cash`/`crop_sales`; probe +48,500 c |
-| NAV | indirectly via cash | `scoring.ts#computeNav` reads ledger cash |
-| Receivables | **no** | no receivable posting in `markets-specialty.ts` |
-| Buyer standing | **no** | no reputation/standing call in `markets-specialty.ts` |
-| Contract state | yes | `settledLotIds` appended; scheduled delivery left behind |
+## Conclusion
 
-## Other reachability findings
-
-- **Florist programme is unpassable** (`variety_record` has no writer; see Stage 6).
-- **Bin prep is a one-way dependency:** if the lot is stored in a structure, the bin must have been
-  prepped this year before storage; prepping after storage is refused as non-empty.
-- **Cleanout can be unsatisfiable** if a machine used on the field is no longer owned/registered.
-- **The 60-day deadline horizon** hides a signed contract for roughly half the season.
-
-## Fixes
-
-1. Persist the seed identity evidence (approved SKU, purity, refuge, audit) on the plant order or
-   the harvested lot so it survives seed consumption.
-2. Bind the premium to a signed contract and to programme/crop/unit identity.
-3. Add an IP status observation and a read-only gate preview.
-4. Add buyer-standing and delivery-window consequences, or remove them from the programme text.
-5. Stamp flower variety at harvest so the florist contract can settle.
-6. Publish a committed fixed-seed IP reference run (sign -> plant -> harvest -> document -> sample
-   -> settle) as validity evidence; none exists today for this narrower tree.
+- The IP value flow is **real cash** where it fires, not a notice — but it fires only for the
+  non-identity `ethanol_processor` programme and pays with no contract.
+- For the identity-preserved programmes the value flow **does not fire at all**: a real
+  harvested corn lot cannot clear `approvedSku`/`offType` (Stage 3, F1).
+- The 365-day run additionally shows the specialty chain is reached only after the seasonal
+  work-window gate; a run that never opens that window never sees any specialty money.

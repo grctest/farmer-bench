@@ -1,36 +1,81 @@
-# Stage 3 — Recommendation
+# 03 — Recommendation
 
-Persona action: call `recommend_lime` (`*`) with `field_id`/`fieldId` and required `targetPh`, optional `bufferPh`; compare its per-zone t/ac output with the precision-grid prescription. `variable_rate_apply` is checked here for its lime result line/redirect (it does not settle a lime prescription).
+`recommend_lime` reports per-zone lime tonnage; `variable_rate_apply` routes
+exact `lime` entries to priced work orders and refuses other lime product ids.
 
-Evidence basis: source-only; seed not probed; `realism_v1`; canonical opening; 365-day horizon. All claims **source-verified** unless stated.
+## Public surface traced
+
+| Item | Exact value |
+|---|---|
+| Tool | `recommend_lime`, `observe`, order 1.98, phase `*`, `readOnly: true` |
+| Schema | generated from `fallbackArgKeysFor('recommend_lime')`; `targetPh` is required, `bufferPh` optional, `fieldId`/`field_id` optional (first field default) |
+| Registration | `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries` |
+| Availability | phase `*`; no prerequisite; `availableToolsForState` admits it |
+| Handler | `w3-read-tools.ts` `recommend_lime` invoke → `limeRecommendationsByZone` → `limeRecommendationTonsPerAcre` |
+| Engine mutation | none |
+| Scheduler / Night | none |
+| Persisted state read | completed `field.soilTests[].composites[].analytes.ph`; falls back to `field.soil.ph` when no completed test (`basis` states which) |
+| Invariants | none |
+| Observation | returns per-zone `{zoneId, acres, tonsPerAcre, totalTons}`, `basis`, `enablingTool: 'apply_lime'` |
+| Ledger / NAV | none |
+| Evidence | `source-verified` |
+
+## Variable-rate lime (current behaviour)
+
+`variable_rate_apply` (`field_work`, order 16.6, phase `M/A/E`,
+`src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply`):
+
+- exact `productId: 'lime'` → `createLimeVraWorkOrders` creates **one priced,
+  spreader-gated lime work order per zone** from persisted zone pH and the
+  engine target `LIME_VRA_TARGET_PH` (6.8). The caller's rate is ignored.
+- duplicate lime zones in one batch → `DUPLICATE_ZONE`.
+- `lime:*` (prefixed product ids) → `UNSUPPORTED_PRODUCT` with
+  `redirect: ['apply_lime']`.
+- a pending precision-grid test blocks lime zone orders with `SOIL_TEST_PENDING`.
+- unknown zone → `OBS_ERRORS.zoneNotFound`; missing zone/ph rate → `VALIDATION_ERROR`.
+
+## Findings
+
+- `F-LP-02` (Medium): the recommendation curve under-shoots the requested
+  `targetPh` for small gaps. `limeRecommendationTonsPerAcre` returns
+  `gap × (1 + bufferPh/8) × 2`, while `applyLime` uses `shift = min(1, t/2)`.
+  For `ph 6.5 → target 6.8` the recommendation is 1.11 t/ac, but the actual
+  shift is 0.555 (pH 6.67). This does not change `phQualityFactor` (already in
+  band) but means "apply the recommended rate" does not reach the stated
+  target.
+- `F-LP-03` (Medium): `recommend_lime` always runs with no completed test
+  (falls back to field pH, `basis` discloses it) and there is no precondition
+  binding the testing stage to the recommendation.
+- `F-LP-06` (Low): `targetPh`/`bufferPh` are only checked finite/positive (no
+  published upper/lower band); `targetPh = 14` is accepted by the read-only
+  advice tool.
+- `F-LP-08` (Low): the committed test
+  `tests/unit/w4-workorders.test.ts#LIME-3` still asserts
+  `UNSUPPORTED_PRODUCT` for exact `lime` in `variable_rate_apply`, which
+  contradicts current source.
+- `F-LP-09` (Low): `fieldDecisionProjection.limeAdvice` returns
+  `status: 'in-band'` together with a positive `tonsPerAcre` (e.g. at pH 6.5),
+  which is easy to misread as "needs lime".
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `recommend_lime` read-only; `variable_rate_apply` M/A/E |
+| Reachable | Pass | responds from `soil_test` composites or field pH |
+| Executed | Pass | handler computes per-zone output; VRA lime creates orders |
+| Effective | Partial | recommendation numbers do not match `applyLime` exactly; advice only, does not settle |
+| Observable / recoverable | Pass | `basis`, `enablingTool`, `SOIL_TEST_PENDING`, redirects |
+| Settled / durable | n/a | read-only / order creation |
+| Repeatable / economical | Pass (technically) | deterministic; same inputs replay identically |
 
 ## Evidence matrix
 
-| Item | Source symbol | Schema / registration | Predicate | Class | Gate |
-| --- | --- | --- | --- | --- | --- |
-| `recommend_lime` | `src/farmbench/tools/registry/w3-read-tools.ts#recommendLimeTool` / `#w3ReadToolEntries` | order 1.98, domain `observe`, action `recommend_lime`, phase `*`, `readOnly: true`; spread into `observabilityToolEntries` | field defaults to `fields[0]`; `targetPh` finite > 0 required by handler; optional `bufferPh`; no `target_ph` alias | source-verified | pass (LP-09 schema) |
-| Recommendation curve | `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre` | `gap = targetPh - ph`, `buffer = clamp(bufferPh ?? 6.8 / 8)`, returns `round(gap*(1+buffer)*2, 2)`; `ph >= target` → 0 | caller-trusted `targetPh`/`bufferPh` on this *advisory* tool | source-verified | pass |
-| Per-zone rows | `#limeRecommendationsByZone`, `w3-read-tools.ts#recommendLimeTool` | composites of result-available tests → `ManagementZone[]`, else a single field-pH fallback row | `basis` = `'completed soil-test composites'` or `'field soil pH (no completed soil test)'` | source-verified | pass; LP-03 |
-| `variable_rate_apply` | `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` | order 16.6, domain `field_work`, action `variable_rate`, phase `M/A/E` | `zoneRates[]` 1..25; unknown zone → `OBS_ERRORS.zoneNotFound` | source-verified | pass |
-| Lime result lines | `observability-variable-rate.ts` 114–162; `registry-work-order-lime.ts#createLimeVraWorkOrders` | exact `lime` → per-zone priced work orders from zone pH; `lime:*` → `UNSUPPORTED_PRODUCT` + `redirect: ['apply_lime']`; duplicate lime zone in one batch → `DUPLICATE_ZONE` | see LP-02 | source-verified | partial |
-| Precision-grid prescription | `field-work-advisory.ts#precisionGridPrescription` → `soil-variable-rate.ts#buildVariableRatePersistence` | writes `RX-LIME-<zone>` prescriptions with `unit: 't/ac'` when `limeTargetPh` is supplied; **this caller does not supply `limeTargetPh`** | no lime prescription is created by the actual grid-test path | source-verified | LP-02 |
-| Enabling hints | `observe-alerts.ts#fieldDecisionProjection` limeAdvice | `enablingTool: 'apply_lime'`, `settlementInput: false`, target `LIME_NEUTRAL_PH` | advisory only | source-verified | pass |
-
-## Complete trace (stage 3)
-
-- **Exposed.** `recommend_lime` is a single read-only entry in `w3ReadToolEntries` spread into observability; `variable_rate_apply` is a single `field_work` entry. No placeholder/shadow registration. `recommend_lime` provider keys: `field_id`/`fieldId` from the common vocabulary, `targetPh`/`bufferPh` via `V4_HANDLER_ARG_KEYS` → `V3_HANDLER_ARG_KEYS` → `COMMON_TOOL_ARG_KEYS` in `input-schema-fallbacks.ts`.
-- **Reachable.** No domain, cash, inventory or certification gate on the read. `variable_rate_apply` is mutually exclusive with Night (phase `M/A/E`). `recommend_lime` will happily recommend from `field.soil.ph` when no completed test exists — the "test before you amend" discipline is not enforced (LP-03).
-- **Executed.** Handler filters `field.soilTests` by `soilTestResultAvailable`, maps each composite's noisy `analytes.ph` to a `ManagementZone`, and calls `limeRecommendationsByZone`. It returns `zones`, `totalTons`, `targetPh`, `bufferPh`, `basis` and `enablingTool: 'apply_lime'`. No state mutation; the response is advisory.
-- **Effective (as advice).** The curve is the same pure helper the VRA work-order builder uses (`#limeRecommendationTonsPerAcre`), so per-zone t/ac from `recommend_lime` and from `createLimeVraWorkOrders` derive from the same function — but on different pH inputs: `recommend_lime` uses composite pH from a completed test, whereas VRA uses `managementZones[].ph` written by the grid test. Because `precisionGridPrescription` persists those zones from the same composites, the two agree when a grid test is completed; for a standard test, `recommend_lime` produces composite rows while VRA falls back to `field.soil.ph`.
-- **Observable / recoverable.** Missing/unknown field → `UNKNOWN_ID`; invalid `targetPh` → `VALIDATION_ERROR` with `field: 'targetPh'`. `variable_rate_apply` reports per-zone `ok/code` rows plus `summary`, `DUPLICATE_ZONE`, `UNSUPPORTED_PRODUCT` and an explicit `redirect: ['apply_lime']`.
-- **Settled / durable.** No cash/ledger/NAV effect: `recommend_lime` is `readOnly`, `variable_rate_apply` only mutates prescription/zone seams for non-lime products. Lime entries create work orders whose settlement is in stage 4.
-- **Repeatable / economical.** Read is free and repeatable. Caller-trusted `targetPh`/`bufferPh` can inflate a recommendation (advisory only, no settlement), so no money can be minted here.
-
-## Findings touching this stage
-
-- LP-02 (Medium): exact `lime` in `variable_rate_apply` does **not** settle the recommended prescription as one zone plan. It calls `createLimeVraWorkOrders`, which re-derives per-zone rates from `managementZones[].ph` and creates separate priced `apply_lime` work orders; `lime:*` returns `UNSUPPORTED_PRODUCT`. Meanwhile the only `RX-LIME-*` prescription builder (`buildVariableRatePersistence`) is never invoked with `limeTargetPh` by the real grid-test caller, so no persisted lime prescription exists for the tool to match.
-- LP-03 (Medium): no completed-soil-test precondition on either `recommend_lime` (field-pH fallback) or `apply_lime`.
-- LP-09 (Low): `recommend_lime` handler requires `targetPh` but the tool is absent from `REQUIRED_TOOL_ARGS` in `tools/registry.ts`, so the provider-facing schema does not declare it required; an empty native call reaches the handler and returns `VALIDATION_ERROR` rather than failing schema validation with a named path.
-- LP-06 (High, economic): at the canonical opening `recommend_lime` with any sensible target (6.8) returns a positive t/ac recommendation for pH 6.5, but `phQualityFactor(6.5)` is already 1 — the recommendation pays nothing.
-
-**Stage verdict: Partially functional.**
+| Claim | Class | Source |
+|---|---|---|
+| Per-zone recommendation from completed composites or field pH | source-verified | `src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime` |
+| Tonnage curve and buffer scaling | source-verified | `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre`, `#limeRecommendationsByZone` |
+| Engine lime response curve | source-verified | `src/farmbench/engine/soil.ts#applyLime` (`shift = min(1, t/2)`) |
+| Exact lime routes to per-zone work orders; `lime:*` redirects | source-verified | `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply`, `src/farmbench/tools/registry-work-order-lime.ts#createLimeVraWorkOrders` |
+| Stale committed test expects the old redirect | committed-artifact | `tests/unit/w4-workorders.test.ts` (LIME-3) |
+| Advisory `limeAdvice` in-band positive rate | source-verified | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` |

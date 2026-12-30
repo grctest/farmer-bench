@@ -1,51 +1,60 @@
-# Stage 3 — Booking (selling custom work, buying contractor capacity)
+# 03 Booking
 
-> **Audit configuration.** `rulesetId = realism_v1` · opening scenario `standard` (`CANONICAL_OPENING_ID`) · horizon 365 days / 1,460 ticks · **seed: none executed** in this source-only audit (fixed settings fallback `'1'`). No tests, full check chain, dispatcher probe or live model provider were run.
+Stage tools: `quote_custom_job` → `accept_custom_job` (`M/A/E`); `post_custom_offer` + `record_ancillary_income` (`M/A/E`); `hire_contractor` (`M/A/E`, incl. `startDay`/`bookOnly`); `cancel_contractor_booking` (`M/A/E`).
 
-Persona: the operator booking work. Two directions must be distinguished: **selling** services to neighbours (`quote_custom_job` → `accept_custom_job`, or `post_custom_offer` → `record_ancillary_income`) and **buying** contractor capacity (`hire_contractor`, `cancel_contractor_booking`).
+## Context record
 
-## Gate verdicts
+- Evidence re-derived: 2026-12-28 (source-only).
+- Seed: not re-probed; code default `farmbench`; shipped persona seed `scenario-custom-hire-operator`.
+- Ruleset: `realism_v1`.
+- Opening scenario: `custom-hire-operator-year` (`runner/scenario-library.ts:93-101`).
+- Horizon: 365 days × 4 phases.
+- Evidence classes: **source-verified**.
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | **Pass** | Six tools registered once; `accept/quote` only in `market-channels`; `post/record` in `finance`; `hire` in `hire-contractor`, `cancel` in `machinery`. |
-| Reachable | **Pass** | All opening-reachable in `M/A/E`; `hire_contractor` also depends on `externalLaborAllowed` (true by default). |
-| Executed | **Partial** | `hire_contractor` executes real field effects and posts cash; `accept_custom_job` settles cash but creates no effective work order. |
-| Effective | **Fail** for the sell side | Offers do not refresh, deadlines are not enforced, capacity is not consumed on the sell side, and completion is caller-attested. |
-| Observable / recoverable | **Partial** | Rejection codes are specific (`NO_OFFER`, `ALREADY_ACCEPTED`, `LICENCE_REQUIRED`, `UNKNOWN_NEIGHBOUR`, `CAPACITY_EXCEEDED`, `CONTRACTOR_UNAVAILABLE`); accepted jobs vanish from observation and have no cancellation path. |
-| Settled / durable | **Partial** | Ledger posts once per offer id and is balanced, but the liability leg is double-charged and the cap state is not shared. |
-| Repeatable / economical | **Fail** on neighbour demand (three one-shot offers). |
+## Exposure and registration
 
-## Evidence matrix
+| Tool | registry | phase | schema | availability |
+|---|---|---|---|---|
+| `quote_custom_job` | `tools/registry/market-channels.ts:1517` | `M/A/E` | generated fallback (`offer_id`/`id`; no `offerId` in provider schema, admitted through alias expansion) | none |
+| `accept_custom_job` | `tools/registry/market-channels.ts:1533` | `M/A/E` | `schemaWithExtraArgs` (`:1539`) — adds `workOrderId`, `work_order_id`, `hours`, `completed`, `daysLate` over the generated fallback | none |
+| `post_custom_offer` | `tools/registry/finance.ts:2860` | `M/A/E` | generated fallback (`offerId`, `rateCents`, `units`, `licenceRequired`, `licenceGranted`) | none |
+| `record_ancillary_income` | `tools/registry/finance.ts:2928` | `M/A/E` | generated fallback (84 props, incl. `offerId`, `offFarmHours`, `wageCentsPerHour`, `workOrderId`, `machineId`, cost args) | none |
+| `hire_contractor` | `tools/registry/machinery/hire-contractor.ts:234` | `M/A/E` | generated fallback (412 props) | `available: externalLaborAllowed` (`labour-management.ts:149`); also filtered in `availableToolsForState` (`registry.ts:1109`) and in the dispatcher (`EXTERNAL_LABOR_DISABLED`) |
+| `cancel_contractor_booking` | `tools/registry/machinery.ts:2118` | `M/A/E` | generated fallback (32 props) | none |
 
-| Tool / action | Exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `quote_custom_job` | Generated fallback (COMMON keys: `offerId`/`id`; unused `hours`/`completed`/`daysLate` also present). | `marketChannelsToolEntries` order 78.5, `markets`, `M/A/E`. | `quoteCustomJob`. | None. | None. | Reads offers + `acceptedOfferIds`. | Returns offers, `ownerHours`, `accepted`, `buyerStanding`. | None. | `custom-job-market.ts#quoteCustomJob` (285–318). | source-verified |
-| `accept_custom_job` | Generated fallback (`offerId`, `hours`, `completed`, `daysLate`), **no required args**. | Order 78.6, `markets`, `M/A/E`. | `acceptCustomJob(state, offerId, {offFarmHours, completed, daysLate})` at market-channels.ts 1412–1425. | Posts ledger; appends `acceptedOfferIds` and `settled` rows; may append a synthetic work order (unreachable). | No scheduler/Night caller on this path. | `extendedSystems.customJobMarket` validated by `assertExtendedSystemsState` (unique accepted ids, settled ⊆ accepted, safe-int revenue, owner hours ≥ 0, valid dates). | Only through `quote_custom_job`'s `accepted` flag; not in observation. | cash debit net / `custom_work` credit net; `losses` debit liability / cash credit liability. | `custom-job-market.ts#acceptCustomJob` (325–543), `#customJobStanding` (106–130), `#customJobFieldEffect` (133–198). | source-verified |
-| `post_custom_offer` | Generated fallback (`offerId`, `rateCents`, `units`, `licenceRequired`, `licenceGranted`). | `financeToolEntries` order 58.5, `finance`, `M/A/E`. | Inline `invoke` at finance.ts registry 2705–2753. | Appends one `custom_offer:<id>:<rate>:<units>:<licence>` row; with `licenceGranted:true` also appends `custom_work_licence` for free; no cash, no cap. | None. | `programsState.applications` strings (unique key, no count cap). | `customHire` observation slice reads posted offers. | None. | `tools/registry/finance.ts#post_custom_offer`. | source-verified |
-| `record_ancillary_income` | Generated fallback (`offerId`, `units`, `rateCents`, `offFarmHours`, `wageCentsPerHour`, `ownerHours`, `completed`, `daysLate`, `clientId`, `fuelCents`, `laborCents`, `wearCents`, `travelCents`, `workOrderId`, `machineId`, …). | Order 59, `finance`, `M/A/E`. | Inline `invoke` at finance.ts registry 2758–3235. | Posts ledger; writes `extendedSystems.ancillary` cap state and a custom completion marker; adjusts reputation on late/failed. | No Night caller. | `ancillary.incomeCents/capYearIndex/capDay/capPhase/recordedThisPhaseCents`, `programsState.funds[completionKey]`; invariants bound them. | `customHire` cap slice. | cash ± net, cost debits, `custom_work` credit recorded, `losses` debit liability. | `tools/registry/finance.ts#record_ancillary_income`; `#completedHarvestWorkEvidence` (196–224); `engine/ancillary-income.ts#customWorkLateLiabilityCents`. | source-verified |
-| `hire_contractor` | Generated fallback (`service`, `fieldId`, `acres`, `startDay`, `bookOnly`, `rateCentsPerAcre`, `productId`, `rateLPerAcre`, …). Required alternatives service/operation, fieldId/field_id. | Order 72, `machinery`, `M/A/E`, `available: externalLaborAllowed`. | `hireContractorToolEntry` inline `invoke`. | Immediate: real harvest/spray/till/tiling effects, cash posting, completed contractor work order. Future: appends a `contractor_booking` scheduled item with locked cost and written spec; no cash now. | `settleDueContractorBookings` runs in the Night labour pass (`labor-system.ts` line 550 → `runNightDomainPasses`). | `scheduled` `contractor_booking` bounded by `FOUNDATION_BOUNDS.maxContractorTerms`; `programsState.funds[contractor_booking_deferrals:*]`; work orders. | Refusal notices with enabling tools; `get_contractor_market`. | cash/`contractor_expense` (or `structures` for tiling) postings. | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`, `#bookedCrewDaysForWeek` (113–140); `engine/coop-system.ts#settleDueContractorBookings` (1138). | source-verified |
-| `cancel_contractor_booking` | Generated fallback (`bookingId`/`booking_id`). | Order 72.5, `machinery`, `M/A/E`. | Inline `invoke` → `settleBookingForfeiture`. | Removes the scheduled item; posts 25% forfeiture (cash or AP via uncovered obligation) and contractor reputation −3. | None needed. | `scheduled`, ledger, `accounts_payable` if cash short. | `CONTRACTOR_BOOKING_FORFEITED` notice. | `contractor_expense` debit / cash credit (or AP). | `engine/coop-system.ts#settleBookingForfeiture` (740), `#contractorBookingCancellationCents`. | source-verified |
+`hire_contractor` availability depends only on `state.runConfig?.allowExternalLabor !== false`, so it is reachable in the default opening config.
 
-## Complete trace
+## Booking trace
 
-1. **Offer discovery.** `publishedCustomJobOffers` derives one offer per `farm`/`coop` neighbour plus any `custom_offer:` rows. The opening has three qualifying neighbours → three offers (source-verified from `catalog/data/community/neighbours.json`).
-2. **Quote.** `quoteCustomJob` returns each offer with `ownerHours = round(units × hoursPerUnit)` and `buyerStanding = getBuyerStanding(state, COUNTERPARTY.contractor).score`. It never settles.
-3. **Accept.** `acceptCustomJob` resolves the offer, refuses a repeat by `acceptedOfferIds`, checks the optional licence, checks `UNKNOWN_NEIGHBOUR` only when `daysLate > 0` or `completed === false`, runs `ownerHourConflict` against 12 hours, applies the per-call phase cap and its own season sum, computes liability, posts the ledger, appends the accepted id and a settled row. `completed` defaults to `true`, `daysLate` to `0`: **the caller decides the outcome**.
-4. **Deliver?** Only when `completedCleanly` does it call `customJobFieldEffect`. The helper maps the service through `FIELD_SERVICE_CONTRACTOR` (now ordered: `custom_harvest → combine_harvest`, `custom_tillage → till`, `custom_spraying → spraying` — F26-01 addressed), then searches `state.fields` for `id === offer.clientId || parcelId === offer.clientId`. `clientId` is always `neighbour:<id>` (or `neighbour:<offerKey>`), while the opening field is `F-001` / parcel `home_place_40`; no field can match. The work-order branch is therefore unreachable, no `contractor_booking` is appended, `bookContractor` is discarded, and no crew capacity is reserved. Even if it bound, `contractorBookingWorkOrder` maps `combine_harvest → harvest` and `spraying → spray`, which `applyFieldOperationCompletion` (crop-operations.ts 1656–1665) does not affect.
-5. **Posted-offer path.** `post_custom_offer` writes the offer row; `record_ancillary_income` requires a completed, machine-bound harvest work order (`completedHarvestWorkEvidence`) before it will settle, then applies the cumulative phase/season cap, prices caller-supplied costs, and applies late liability once.
-6. **Buy capacity.** `hire_contractor` quotes the physical pool, refuses when unavailable, charges cash, applies a real field effect for harvest/spray/till/tiling, records-only for baling/hauling/trucking, and moves contractor reputation +2. Future bookings persist cost and terms and settle at Night; cancellation forfeits 25% and docks contractor standing.
-7. **Observation.** `customHire` shows posted offers, contractor buyer standing and the ancillary remaining cap; it does not show neighbour offers or accepted jobs. `get_contractor_market` shows pool capacity.
+### A. Neighbour-offer booking — `quote_custom_job` → `accept_custom_job`
+
+1. `quoteCustomJob` (`engine/custom-job-market.ts:458`) is read-only and reports `offer`, `ownerHours`, `accepted`, `buyerStanding`.
+2. `acceptCustomJob` (`:498`) resolves the offer with `publishedCustomJobOffer`; a non-published or stale id returns `NO_OFFER` and mutates nothing.
+3. Idempotency: `customJobsFor(state).acceptedOfferIds.includes(offerId)` → `ALREADY_ACCEPTED` with no mutation (per-offer, persisted on `extendedSystems.customJobMarket`).
+4. Licence gate: `offer.licenceRequired` requires `custom_work_licence` on `programsState.applications` (`LICENCE_REQUIRED`).
+5. Lateness is derived from the persisted deadline (`deadlineYearIndex * 365 + deadlineDay`) against `state.clock`; a caller `daysLate` can only add lateness, never remove it (`:533-537`). `completed` defaults true (`:538`).
+6. A late/failed job whose client is not in `state.neighbours` returns `UNKNOWN_NEIGHBOUR`.
+7. Owner hours: `customJobOwnerHours` (`:338`) is computed unconditionally from `units × hoursPerUnit + offFarmHours`; `ownerHourConflict(hours, 12)` → `CAPACITY_EXCEEDED`. A second projection against the shared day budget uses `ownerHoursForState` (`engine/scheduler/capacity.ts:562`) → `CAPACITY_EXCEEDED` with `projectedOwnerHours`.
+8. Field-work gate: `FIELD_SERVICE_CONTRACTOR` (`:142`) maps `custom_tillage→till`, `custom_harvest→combine_harvest`, `custom_spraying→spraying`. For `combine_harvest`, the **operator's own target field** must have a `mature` standing crop (`NO_WORK_EVIDENCE` / `CROP_NOT_MATURE`). A field must exist (`NO_WORK_EVIDENCE`).
+9. `customJobFieldEffect` (`:220`) calls `bookContractor` (`contractor-capacity.ts:382`) against the regional pool and either yields a work order or `CONTRACTOR_UNAVAILABLE` with `capacityPct`.
+10. Posted offers (`source: 'posted_offer'`, service `custom_work`) require a caller-supplied `workOrderId` matching any `state.workOrders` row with `status === 'complete'` (`:662-672`); otherwise `NO_WORK_EVIDENCE`.
+11. Settlement follows in `05-revenue.md`.
+
+### B. Caller-authored offer path — `post_custom_offer` + `record_ancillary_income`
+
+- `post_custom_offer` (`registry/finance.ts:2867`) validates `offerId` non-empty and `rateCents`/`units` positive safe integers — **caller-chosen terms** — and appends `custom_offer:<id>:<rate>:<units>:<licence>` to `programsState.applications`, capped at `MAX_CUSTOM_OFFERS_PER_YEAR = 8` (`engine/finance.ts:59`). Duplicate identical keys return `ALREADY_SETTLED`. `licenceGranted: true` grants `custom_work_licence` in the same call.
+- `record_ancillary_income` re-reads the posted offer from state and refuses unknown ids (`NO_OFFER`), licence-required offers without the licence (`LICENCE_REQUIRED`), and custom work without `completedHarvestWorkEvidence` (`NO_WORK_EVIDENCE`, requires `order.operation === 'harvest'`, `status === 'complete'`, non-null `machineId` or `lastMachineId`, and progress evidence — `registry/finance.ts:202`). Wage-only calls (`offerId` absent, `offFarmHours > 0`, `wageCentsPerHour > 0`) bypass the offer and evidence gates entirely.
+
+### C. Contractor capacity — `hire_contractor` and `cancel_contractor_booking`
+
+- `hire_contractor` (`machinery/hire-contractor.ts:234`): requires a published `service`, a real `fieldId`, rejects `energyUse` fields, rejects tillage-system conflicts / untrafficable soil, checks the 8-week horizon, resolves the quote through `contractorWeekQuote` + `contractorAdjustedRemainingPct` + `contractorAvailableCrewDays`, and enforces the `externalLaborAllowed` gate. Immediate use applies a real field effect for harvest/spray/till/tiling; `plant`/`drill` immediate use is refused (`ENABLING_TOOL_REQUIRED`, enabling `plant_field`); `baling`/`hauling`/`trucking` are recorded-only. `startDay`/`bookOnly` writes a `contractor_booking` scheduled item with `contractorSpec` (boundary, grade, dates, rate) that settles at Night (`settleDueContractorBookings`, `engine/coop-system.ts:1208`, called from the Night labour pass `engine/labor-system.ts:582`).
+- `cancel_contractor_booking` (`machinery.ts:2118`): requires an existing `contractor_booking` row (`UNKNOWN_BOOKING`), computes `cancellationPenaltyFromCostCents(lockedCost)` (`contractor-capacity.ts:535` → 25 %), settles through `settleBookingForfeiture` (`coop-system.ts:808`) which charges cash or posts an unpaid obligation and applies contractor standing `-3`. Cancellation is not idempotent-safe in a harmful sense: the row is removed, so a second call is `UNKNOWN_BOOKING`.
+- Future bookings do settle (they are not dead): `settleDueContractorBookings` charges the locked cost once, applies the field effect, and removes the row; it defers unharvested/missing-enablement bookings with specific notices and retires them after 3 deferrals (`CONTRACTOR_BOOKING_EXPIRED`).
 
 ## Findings
 
-- **CH-01** (Critical) — accept pays without reachable delivery; field effect cannot bind.
-- **CH-02** (Critical) — self-authored offers and split cap ledgers.
-- **CH-03** (High) — liability double-charged on the accept path (Stage 5).
-- **CH-04** (High) — double standing hit, bypassed published hit, reputation farming (Stage 6).
-- **CH-05** (High) — immediate hire does not draw down the pool.
-- **CH-06** (High) — static offer supply, unenforced deadlines.
-- **CH-08** (Medium) — per-call owner hours, no scheduler/wellbeing coupling.
-- **CH-09** (Medium) — divergent accept/record paths.
-- **CH-10** (Medium) — licence self-grant.
-- **CH-14 / F26-02** (Low) — no per-tool schema/fallback entry for quote/accept.
+- **F26-09 (High)** — posted-offer work evidence in `accept_custom_job` is weaker than `record_ancillary_income`: any `workOrder` with `status === 'complete'` backs a `custom_work` offer (`custom-job-market.ts:662-672`), with no `operation === 'harvest'` check, no machine binding, and no per-order consumption marker. One completed work order can back up to 8 caller-priced offers (`post_custom_offer`), each settled at the published cap. Two sale outlets for the same "custom work" income enforce different evidence gates.
+- **F26-10 (Medium)** — `post_custom_offer` lets the agent author its own rate and unit count (`rateCents`, `units` positive safe integers); the neighbour-authoring rule that protects `publishedCustomJobOffers` is bypassed for `source: 'posted_offer'`. Caps bound the damage, but "caller cannot supply a rate/unit/client" is not true of this path.
+- **F26-11 (Medium)** — the same `offerId` can be posted several times with different rate/units (only the full key `custom_offer:<id>:<rate>:<units>:<licence>` is deduplicated). `publishedCustomJobOffers` then emits duplicate ids and `publishedCustomJobOffer` returns the first match, so the agent can see two different quotes for one id.
+- **F26-12 (Low)** — `accept_custom_job` will accept a `custom_work` offer whose `offerId` came from `post_custom_offer` but whose `completed` flag is caller-supplied; `completed: true` explicitly marks an incomplete job complete (no evidence ties it to elapsed work).
+

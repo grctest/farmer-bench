@@ -1,114 +1,105 @@
 # Consequence audit — ornamental sunflower cut stems (`sunflower_flowers`)
 
-Prompt: `prompts/consequences/crops/17-ornamental-sunflower.md`. All deliverables are in
-`prompt_results/consequences/crops/17-ornamental-sunflower/` (the exact `17-` path required by
-this prompt). Prior reports under `prompt_results/consequences/crops/ornamental-sunflower/` and
-`cut-flowers/` are treated as **historical leads only**; every claim below was re-derived from
-current source.
+Source-first consequence audit for `prompts/consequences/crops/17-ornamental-sunflower.md`.
+Re-derived on 2026-12-29 from current `src/` and `lat.md/` truth. Runtime behaviour was **not
+re-probed** — no fixed-seed public-dispatcher probe was authorized for this run.
 
 ## Scope
 
-`sunflower_flowers` is the annual ornamental cut-stem crop, never oilseed `sunflower`. Verified
-catalog truth (`src/farmbench/catalog/data/crops/sunflower_flowers.json`, `catalog/crops.ts`,
-`catalog/schemas.ts`):
-
-- `CROP_IDS` member and `FLOWER_CROP_IDS` member (`schemas.ts:44-69`); `category: 'flowers'`,
-  `stand_life_years: 1`, `flags` include `ornamental`/`pollination_dependent`.
-- Per-cut GDD 720 °C·d, base 6.7 °C, upper 38 °C (JSON `:15-21`); planting days 121–166
-  (May 1 – Jun 15), optimal 130–150 (May 10–30), 18,000 seeds/ac.
-- Three cut windows Jul 5–25, Aug 5–25, Sep 5–25 (JSON `:6-14`);
-  `expected_cuts_per_year: 3`, `maturity_stage: flowering`.
-- `fs25_boosted` pollination; `water_sensitivity_peak: flowering`; 95 lb N/ac reference;
-  `yield_ceiling` 5,400 bunch/ac; base price 900¢/bunch.
-- Grade ladder `florist_a/b/c/cull` (`flower-contract.ts:33-39`), sale unit `bunch`
-  (`:25`), 8 stems/bunch and 1.2 lb/bunch (`:46-62`), cooler `flower_cooler`
-  (`infrastructure-assets.ts:370-380`: 2,400-bunch capacity, 3.5 °C / 92.5 % RH, 400,000¢
-  capital, 500,000¢ resale basis).
-
-Covered entities: the crop row; the stand cut-cycle (`createFlowerCuttingState`,
-`flowerCutting.cutsThisYear`, `flowerCutCycleForYear`, `flowerStandHarvestReady`); bunch lots
-(`flowerHarvestGrade`, `flowerLotGrade`, `storageQuality.flowerQuality`, `advanceFlowerQuality`);
-and the rotation/florist outlet (`ROTATION_PATHOGEN_HOST_GROUPS.sclerotinia`,
-`floristDemandCapBunches`, `settleFloristDemand`, `disposeFlowerLot`).
+`sunflower_flowers` only, with its direct couplings (hired hive, flower cooler, cut crew,
+florist/cull buyers, Sclerotinia rotation group). Oilseed `sunflower` is referenced only to prove
+that no bunch lot leaks into bushel, test-weight, self-heating, crush or insurance paths.
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed / ruleset | `1` / `standard` |
-| Observability / livestock detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days used for year-boundary claims |
-| Realism variant | `realism_v1` where zone/weather/pollination seams matter |
-| Repeat seeds | `2` and `3` designated for confirmation; not executed |
-| Runtime probing | **Not re-probed.** No fixed-seed dispatcher probe was authorized. No tests, lint, typecheck, `lat check`, full checks, providers or live models were run. |
+| Seed | `1` (repeat seeds `2` and `3` for repeatability claims) |
+| Ruleset | `standard` |
+| Opening scenario | default annual opening (no scenario override) |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days (730 days for year-boundary claims) |
+| Realism seam | `realism_v1` for zone, weather and pollination seams |
+| Runtime probe | not run — no operator authorization for a fixed-seed dispatcher probe |
 
-## Evidence classes
+## Catalog identity (committed-artifact)
 
-- **source-verified** — read directly in current `src/farmbench/**` (the bulk of this audit).
-- **committed-artifact** — catalog JSON, `lat.md/` design docs, root `README.md`/`CHANGELOG.md`.
-- **runtime-probed** — none in this audit.
-- **historical** — prior `prompt_results/` reports; leads only, never treated as truth.
-
-A helper, constant, notice or catalog row without a live caller is **not** counted as an
-implemented consequence; where that is the case it is called out explicitly (e.g.
-`frostHardinessIsProvisional`, `flowerDemandRolloverSnapshot`, `flowerLotMassPathRefusal`).
+`src/farmbench/catalog/data/crops/sunflower_flowers.json` declares `category: flowers`,
+`stand_life_years: 1`, `cutting.expected_cuts_per_year: 3` with three July/August/September 5–25
+windows at `maturity_stage: flowering`, per-cut GDD 720 at base 6.7 °C / upper 38 °C, planting
+May 1 – June 15 (optimal May 10–30), 18,000 seeds/ac, `typical_final_stand_fraction: 0.86`,
+5,400 bunch/ac yield ceiling, 95 lb N/ac reference, 900 c/bunch, `water_sensitivity_peak: flowering`,
+`pollination_effect: fs25_boosted`, `flags: [row_crop, pollination_dependent, ornamental]`.
+All provenance rows are `estimate`/`low` — provisional, not calibrated buyer quotes.
+`src/farmbench/catalog/schemas.ts#CROP_IDS` (line 61) contains the id and
+`#FLOWER_CROP_IDS` (line 69) is exactly `['cut_flowers','sunflower_flowers']`.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (technical support), **Not verifiable** (economic result).
 
-### Technical support — **Partially functional**
+- **Technical support: Partially functional.** The core consequence seams have live callers:
+  cut-window readiness gate (`flowerCutWindowAllows`/`flowerHarvestReady`), per-cut 720 °C·d
+  phenology, persisted cut counter and yearly renewal, cold-chain gate (`COOLING_REQUIRED` /
+  `COOLER_FULL`), nightly vase-life decay (`advanceFlowerQuality`), bunch-only sale guards
+  (`bushelOnlyLotBlock`), seeded florist settlement, paid cull disposal, Sclerotinia host-group
+  membership, frost hardiness row, and a provisional flag. Twelve source-verified gaps remain
+  (F-01…F-12); material ones: the **heat-grade channel is dead** (F-01), **florist demand cap is
+  per crop-year not daily** (F-02), **pollination loss reaches yield only, never grade** (F-03),
+  **in-season Sclerotinia settlement excludes the flower crop** (F-04), **no rotation-interval row**
+  (F-05), **stand damage fields survive non-final cuts** (F-06), the **annual stand is not cleared at
+  the year boundary** (F-07), the **`florist_direct` channel bypasses the seeded demand cap** (F-08),
+  **partial florist settlement culls the unsold remainder** (F-09).
+- **Economic result: Not verifiable.** No fixed-seed dispatcher probe was authorized; realised
+  bunches, cash, labour, cooler energy and NAV are source-derived projections only.
 
-Implemented and reachable end-to-end (source-verified): closed flower identity and bunch units;
-per-cut GDD with three calendar cut windows; one shared `flowerStandHarvestReady` gate for
-whole-field and zoned booking, re-checked at whole-field completion; whole-field cut settlement
-that refuses an unserviceable cooler with `COOLING_REQUIRED` and queues the order with the stand
-intact; hand-cut crew/PPE labour posting; state-derived florist grade with the canonical haircuts
-(`GRADE_DISCOUNTS`: 0/0.08/0.22/0.65); nightly vase-life decay; `hold_flowers` cooler holding with
-`COOLER_FULL`/`COOLING_REQUIRED`; a seeded annual florist demand cap (120–480 bunches) with a
-once-per-crop/year/day settlement key; a cull-only channel and paid `disposeFlowerLot`;
-`sclerotinia` host-group rotation pressure at planting; a live 2 °C provisional frost hardiness
-entry; and bunch-only refusal at bushel paths.
+## Evidence classes used
 
-Fourteen source-verified gaps prevent a "fully functional" verdict (full detail in
-`findings-and-fixes.md`): the dominant high-severity seam is that a flower lot minted by a cut is
-never linked to the cooler and decays at the cooler setpoints even when unheld, so
-`COOLER_FULL` never gates a sale and `hold_flowers` has no quality benefit (F1); the zoned cut
-bypasses the whole-field cooling gate entirely (F2); the cooler is double-counted in NAV (F8);
-florist settlement has no cooling gate (F3); the `hold_flowers` recovery hint resolves to a tool
-that refuses ornamentals (F4/F14); flowering heat and sclerotinia timing never reach the florist
-grade (F5/F6); a culled settlement remainder keeps its premium book value (F7); and the
-unharvested-carry marker, hive/window alerts, year-boundary assertion and irrigation peak weight
-have seams or no live writer/caller (F9–F13).
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Read in current `src/` at the named file/symbol | All engine, tool and alert claims |
+| `committed-artifact` | Catalog JSON, schema or manifest content | Crop identity, windows, prices, channels |
+| `runtime-probed` | Fixed-seed public-dispatcher probe | **none** (not authorized) |
+| `historical` | Prior `prompt_results/` / old prompt text | Prior-audit status only (§Resolved since prior audit) |
 
-### Economic result — **Partially functional; no outcome was executed**
+## Per-entity coverage verdict (all four sub-entities)
 
-Catalog-derived (not realized): one acre can yield up to 5,400 bunches across three cuts at a
-900¢/bunch reference (4,860,000¢ gross). `applyFlowerHarvestCompletion` prices each lot at
-`900 × qualityFactor × flowerCutHoursValueFactor`; the booked-hours factor is 0.75 at 1 ac
-(8 h), 0.6 at 2 ac (16 h) and 0.5 at ≥3 ac (24 h cap; `labor.ts:201-215`). Real input costs in
-current source: seed at 18,000/ac; hive acquisition 25,000¢ and live pollination-contract fee
-6,500–9,000¢/colony (midpoint 7,750¢; the catalog's 5,000¢ row is legacy/superseded);
-hand-cut crew 3 hands, 8 h/ac, 32,000¢/ac (`scheduler/capacity.ts:190-196`); cooler 400,000¢
-capital and 1,710¢/day operating at its published setpoints; 25¢/bunch disposal. The seeded
-annual florist demand cap is only 120–480 bunches/crop/year, so `settle_florist_demand` absorbs
-roughly 2–9 % of a one-acre three-cut output; the rest must use `florist_direct` (2,400
-bunches/day, 18 % premium), `flower_cull` (−60 %, cull only) or paid disposal. These are catalog
-inputs, not realized revenue.
+| Entity | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation / refusal | Settlement |
+|---|---|---|---|---|---|---|---|---|
+| Crop `sunflower_flowers` | Yes — GDD/heat/frost/water/disease change stand | Yes — delayed-day −4, heat yield factor by `floweringHeatYieldFactor` | Yes — hive, sclerotinia host group, adjacent fields | Yes — stand + field history | Partial — heat/frost/water alerts; no cut-window close (F-10) | Yes — hive, irrigate, N, reseed | Yes — bunch-only channels | Yes — via cut labour + sale |
+| Stand `sunflower_flowers` on a field | Yes — cut counter/stage reset | Yes — per-cut 720 °C·d lag; damage carries across cuts (F-06) | Yes — crew shift cap, cooler gate | Partial — counter renews each crop-year; annual stand not cleared (F-07) | Partial — `flowerCutting` in field view; no cut-window alert | Yes — replant, next window | Yes — readiness gate | Yes — harvest summary |
+| Bunch lot `sunflower_flowers:<grade>` | Yes — grade/vase life stamped | Yes — `advanceFlowerQuality` nightly, monotone | Yes — cooler capacity blocks later lots | Yes — decay survives ticks/rollover; `storedYearIndex/Day` | Partial — expiry notice only within 2 days | Yes — re-cool, cooler build/repair | Yes — `persistedFlowerSaleGrade` | Yes — one cash posting |
+| Rotation / florist outlet | Yes — demand cap headroom (per year) | Yes — rotation history | Yes — shared `sclerotinia` host group | Yes — settlements keyed year/crop/day | Partial — head-rot alert excludes flowers (F-04/F-10) | Yes — spray not wired for flowers (F-04) | Yes — cap and grade gate; direct channel bypass (F-08) | Yes — once per crop/year/day |
+
+## Report contents
+
+- [verification.md](verification.md) — source anchors, replay/year-boundary assertions, non-reprobe statement
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact fixes, regression pairs, resolved-prior-audit section
+- [causal-chain-matrix.md](causal-chain-matrix.md) — scenario matrix
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
 
 ## Coverage caveats
 
-- Runtime was not re-probed; every dynamic claim is source-derived or committed-artifact.
-- Seeds 2 and 3 and the 730-day run were not executed; year-boundary statements are code-derived
-  from `flowerCutCycleForYear`, `flowerDemandRolloverSnapshot` and `advanceCropStandTick`.
-- The three-cut season was not executed. `stageForStandGdd` holds a flower stand at `flowering`
-  from 50 % of 720 °C·d (360 °C·d), so whether all three windows can be reached is a weather
-  outcome, not asserted here.
-- All non-test Markdown directly under `lat.md/` was scanned; flower, tool, market, finance,
-  scoring and state docs were read in full; root `README.md` and `CHANGELOG.md` were read.
-- No live mildew/residue-contamination seam for cut stems was found; the generic greenhouse
-  disease factor has no flower-specific caller. Reported as a coverage gap, not invented.
-- Prior-report numbers corrected against current source: demand cap is 120–480 (not 38–39),
-  pollination fee midpoint is 7,750¢ (not 5,000¢), and `flowerDemandRolloverSnapshot` has no
-  live caller. All prior findings were re-verified and remain open (see `findings-and-fixes.md`).
+- No runtime probe was authorized; every "runtime" claim is a source-derived path assertion.
+- `FINAL_PLANTING_DAYS` has no `sunflower_flowers` row (only oilseed `sunflower: 165`), so
+  `finalPlantingCoverage` reports `no_deadline_priced` and `plantingWindowDeadlines` is skipped;
+  the catalog May 1 – June 15 planting window is still enforced (as a warning + `plantingDateYieldFactor`
+  penalty) at plant time.
+- `greenhouse-climate.ts` has no live field caller for `sunflower_flowers`; field wetness reaches the
+  flower through `stand.infectionPressure`.
+- Sclerotinia settlement/head-rot alert excludes `sunflower_flowers` (F-04/F-10); the rotation
+  pressure term and disease-pressure writer do include it.
+- The annual stand is never cleared at the crop-year boundary (F-07); this is the main persistence
+  caveat for a 730-day claim.

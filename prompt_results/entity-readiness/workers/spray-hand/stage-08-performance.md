@@ -1,18 +1,29 @@
-# Spray-hand stage 8 — Performance, coaching and autonomy
+# Stage 8 — Performance, coaching and autonomy
 
-**Result: Partial.** Evidence: source-verified.
+## Scope
+
+Performance feeds `reliabilityScoreFor` and skill progression; coaching raises skill; the worker executes within standing-duty and work-order autonomy; the agent can see a score and next enabling action; a high-skill certified worker differs from a low-skill one in quality and drift risk.
+
+## Stage verdict
+
+**Partially functional** — the performance/coaching surface exists and is observable, but skill does not affect spray quality or drift (SPRAY-06).
 
 ## Evidence matrix
 
-| Requirement | Source | Class |
-|---|---|---|
-| Performance feeds a rolling score | `worker-performance.ts#advanceWorkerPerformanceNight`, `#performanceScore`; `task-assignments.ts#gradeTaskWork` work quality | source-verified |
-| Reliability is separate from performance | `task-assignments.ts#reliabilityScoreFor` (attendance), `worker-performance.ts#performanceScore` (quality), `delegationQuality` (review discipline) — three published neutral bands | source-verified |
-| Coaching/training measurably raise skill | `worker-performance.ts#coachWorker`/`#warnWorker`, `labour-management.ts#trainWorker`, `workforce.ts#attemptCertification` (+0.1) | source-verified |
-| Worker executes within standing duty + work-order autonomy | `worker-performance.ts#setAutonomyPolicy` reviewThreshold/autoVerify consumed by `delegation.ts#advanceDelegationNight` | source-verified |
-| Agent sees performance score and next enabling action | `get_worker_performance` (`labor-performance.ts#laborPerformanceToolEntries`), `observe.ts#CrewReadinessObservation.performance` | source-verified |
-| High-skill vs low-skill differs in application quality and drift risk | **No spray settlement caller of `workerSkillFactor`** (`crop-operations.ts#applySprayWorkOrder` uses setup/scouting/drift/subLabel factors only; `crop-interventions.ts#applySprayDriftComplaints` uses geometry/risk only) | source-verified — **SPRAY-02** |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Public tools | `get_worker_performance` (readOnly, phase `*`), `coach_worker`, `warn_worker`, `set_autonomy_policy`, `promote_worker`. | `tools/registry/labor-performance.ts#laborPerformanceToolEntries` | source-verified |
+| Score | `performanceScore` (rolling EWMA, neutral 0.85); `advanceWorkerPerformanceNight` folds finished task outcomes once; `workerPerformanceTier` bands it. | `engine/worker-performance.ts#advanceWorkerPerformanceNight`, `performanceScore` | source-verified |
+| Coaching | `coachWorker`/`warnWorker` bounded feedback moving the score; `setAutonomyPolicy` sets `reviewThreshold` and `autoVerify` for a foreman; `advanceDelegationNight` consults it. | `engine/worker-performance.ts#coachWorker`, `warnWorker`, `setAutonomyPolicy`; `engine/delegation.ts#advanceDelegationNight` | source-verified |
+| Reliability | `reliabilityScoreFor` is attendance reliability, separate from performance; `noShowProbFor` consumes it. | `engine/task-assignments.ts#reliabilityScoreFor`, `noShowProbFor` | source-verified |
+| Skill progression | Cert pass grants +0.1 skill; `trainWorker` buys +0.1 for 12,500¢; `workerSkillFactor` = 0.9 + performance×0.1 + skill bonus − fatigue debit. | `engine/workforce.ts#attemptCertification`; `engine/labour-management.ts#trainWorker`; `engine/workforce.ts#workerSkillFactor` | source-verified |
+| Effect on spray | `workerSkillFactor` is consumed at harvest settlement and milking only; `applySprayWorkOrderCore` has no operator skill term in `sprayCoverageEfficacy`, drift or over-application. | `engine/crop-completion-harvest.ts` line 1464; `engine/crop-operations.ts#applySprayWorkOrderCore` | source-verified |
+| Observation | `get_worker_performance` returns score, tier, morale band, resignation risk, task/coaching/warning/incident counts, reliability and injury-risk projection; names `verify_task` when failed tasks await review. | `tools/registry/labor-performance.ts#get_worker_performance` | source-verified |
 
-## Trace
+## Trace summary
 
-Completed tasks → `advanceWorkerPerformanceNight` → worker seam performance → `get_worker_performance`/`observe.readiness.crew.performance`; coaching/autonomy tools move the score and gate auto-verification. Residual gap: skill changes exam pass probability and the specialty floor but not the physical quality or drift outcome of a spray pass, contrary to the prompt's stage-8 requirement.
+The agent can read a hand's rolling quality score and act via `coach_worker` / `warn_worker` / `train_worker` / `certify`. However, holding a higher skill or better performance changes nothing about spray efficacy, drift or over-application — only hiring and certification probability. That breaks the prompt's "high-skill certified worker behaves differently" expectation (SPRAY-06).
+
+## Findings referenced
+
+- SPRAY-06.

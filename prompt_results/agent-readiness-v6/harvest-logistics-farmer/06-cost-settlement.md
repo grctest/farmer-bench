@@ -1,52 +1,105 @@
 # Stage 6 — Cost settlement
 
-**Persona:** harvest-operations coordinator · **Run record:** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks).
+Goal: reconcile crew bookings, contractor expenses, scheduler fuel/wear,
+repair/downtime, and harvested quantity/value into one ledger and NAV, and
+verify that deferred contractor items are settled by a live Night caller with no
+duplicate charge.
 
-**Stage verdict: Partially functional.** Contractor bookings have a real immediate/deferred split, a single Night settler, capacity release, deferral, forfeiture and standing effects. But the immediate contractor path can mint duplicate lot ids (HLF-01), custom-crew charges never settle through Night and double up with flower cut labour (HLF-07), next-year bookings are not debited from the pool (HLF-08), and the harvest-summary recap omits contractor/crew fees (HLF-15).
+Evidence: **source-verified**. Provenance as recorded in [README.md](README.md).
 
-## Evidence matrix
+## 1. Costs produced by this loop
 
-| Gate | Status | Evidence class | Source symbols | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `hireContractorToolEntry`, `cancel_contractor_booking`, `harvestLogisticsToolEntries` | Cash-moving actions are registered. |
-| Reachable | Pass | source-verified | `externalLaborAllowed` | Contractor path hidden only when external labour is disabled. |
-| Executed | Pass | source-verified | `bookCustomCrew`, `hireContractorToolEntry`, `settleDueContractorBookings` | Ledger postings go through `postLedgerEntry`, which rejects unbalanced entries. |
-| Effective | Partial | source-verified | `settleDueContractorBookings`, `contractorBookingFieldEffect`, `settleBookingForfeiture` | Deferred items are paid and consumed; but the immediate harvest path reuses a fixed order id, and crew booking has no Night life. |
-| Observable / recoverable | Pass | source-driven | `CONTRACTOR_*` notices, `observe-alerts.ts` contractor rows | Deferred, expired, window-missed, settled and forfeited bookings each emit a notice; cancellation is a tool. |
-| Settled / durable | Partial | source-verified | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | One Night caller; cash and standing post once per item. Duplicate-lot risk undermines durability. |
-| Repeatable / economical | Partial | source-verified | `settleBookingForfeiture`; `MAX_CUSTOM_CREWS` | Contractor path repeatable; crew path capped at 8 lifetime bookings. |
+| Cost source | Trigger | Ledger posting | Amount authority | First settled |
+|---|---|---|---|---|
+| `manage_harvest action=crew` | `engine/harvest-logistics.ts#bookCustomCrew` | debit `contractor_expense`, credit `cash` | `max(45000 × days, costCentsPerAcre × bookedAcres)` where `costCentsPerAcre` comes from `HAND_HARVEST_LABOUR` (provisional), not the caller | same tool call |
+| Immediate `hire_contractor` | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` | debit `contractor_expense` (or `structures` for tiling), credit `cash` | `ratePerAcre × field.acres`; `ratePerAcre` is the market quote (`bookContractor`); caller offer is refused if below quote and echoed as ignored if above | same tool call |
+| Booked `hire_contractor` (startDay/bookOnly) | `hire-contractor.ts` persists a `contractor_booking` scheduled item; `engine/coop-system.ts#settleDueContractorBookings` | debit `contractor_expense` (or `structures`), credit `cash` on settlement day | `amountCents = ratePerAcre × acres` locked at booking | Night pass of the due day |
+| Cancelled/expired booking | `engine/coop-system.ts#settleBookingForfeiture` | 25% of locked cost; if cash short, `engine/finance/obligations-night.ts` `postUncoveredObligation` writes an `accounts_payable` obligation | `CONTRACTOR_CANCELLATION_PCT = 0.25` | cancel call or Night |
+| Fuel + wear on own machines | `engine/machinery-system.ts#createMachinerySystem` | fuel drawn from machine tank (refuel/bulk purchases are already posted); wear reduces condition (no direct cash), breakdown repair later | `machinery.ts#machineFuelBurnL`, `applyMachineWear`, `fuelRateLPerHour`, `terrainFuelUplift`, `foulingUplift` | Night pass for `order.lastProgressTick === clock.ticks` |
+| Rock ingestion repair | `engine/crop-completion-harvest.ts` (rock outcome branch) | debit `repairs`, credit `cash` once by order id | `ROCK_INGESTION_DAMAGE_CENTS` 25,000c + 2 days downtime when no trap | harvest completion |
+| Harvest-day labour for cut flowers | `crop-completion.ts` → `postFlowerCutLabour` / `cutLabourCents` fallback | debit `labor`, credit `cash` (or worker pay accrual) | `HAND_HARVEST_LABOUR['cut_flowers'].costCentsPerAcre / bookedHoursFactor` | harvest completion |
 
-## Complete trace
+## 2. Night callers that settle deferred items
 
-| Aspect | Trace |
-| --- | --- |
-| Public tool/action and exact schema | `hire_contractor` (`service`/`operation`, `field_id`, `acres`, `start_day`, `end_day`, `book_only`, `cancellation_pct`, `rateCentsPerAcre`); `cancel_contractor_booking` (`booking_id`); `manage_harvest` action `crew` (`crew_id`, `crop_id`, plus unexported `startDay`/`days`/`acres`). |
-| Registration / availability predicate | `hireContractorToolEntry` (order 72, `available: externalLaborAllowed`); `cancel_contractor_booking` (72.5); `harvestLogisticsToolEntries` (115.1, no predicate). |
-| Handler | `hireContractorToolEntry.invoke`; the cancel handler in `machinery.ts`; `harvestLogisticsToolEntries` → `bookCustomCrew`. |
-| Engine mutation | Contractors: scheduled item append / removal, `postLedgerEntry`, `finance.cashCents`, notices, reputation, field effects (`applyCropWorkOrderCompletion`, `applySprayWorkOrder`, `applyFieldOperationCompletion`, `contractorTileInstallEffect`). Crew: `postLedgerEntry` + `finance.cashCents` + `harvestLogistics.crews`. |
-| Scheduler / Night caller | `settleDueContractorBookings` from `runNightDomainPasses` (labor system Night pass). No Night caller for crew bookings. |
-| Persisted state and invariants | `scheduled` `contractor_booking` rows (amount, quantity crew-days, `contractorSpec`, `effectKind`, `dueYearIndex`), `programsState.funds` deferral counters, notices, reputation, `harvestLogistics.crews`. |
-| Observation / alert | Contractor deadline/alert rows in `observe-alerts.ts` with cancellation penalty and enabling tools; `manage_harvest status` lists crews and their stored cost. |
-| Ledger / NAV settlement | Crew: immediate `contractor_expense`/`cash`. Contractor: at Night `contractor_expense` (or `structures` for tiling)/`cash`; cancellation/forfeiture 25% penalty (cash or `accounts_payable`); harvest inventory enters NAV. Both reduce profit; only the harvest side adds an asset. |
-| Exact source symbols | `bookCustomCrew`, `CUSTOM_CREW_COST_CENTS_PER_DAY`, `settleDueContractorBookings`, `settleBookingForfeiture`, `contractorBookingFieldEffect`, `deferUnharvestedContractorBooking`, `deferAwaitingEnablement`, `cancellationPenaltyFromCostCents`, `CONTRACTOR_CANCELLATION_PCT`. |
-| Evidence class | source-verified. |
+- `engine/systems.ts` installs `createLaborSystem` into the tick order.
+- At Night, `engine/labor-system.ts#runNightDomainPasses` (called from
+  `createLaborSystem` on both the owner-only and the hired path) invokes
+  `settleDueContractorBookings(next, clock, seed, contractorBookingEffectInput(next, crops, grainHandling))`.
+  Owner-only path passes `crops` but not `grainHandling` (optional for harvest
+  completion).
+- `settleDueContractorBookings` is the only Night caller (`rg` over `src`).
+- Per due item the guard order is: notice-id replay guard →
+  stale/window/deferral expiry → cash-short deferral → `till` trafficability
+  defer → `tiling` effect → `combine_harvest` maturity/crops-catalog defer →
+  bound `spray_field`/`plant_field` checks → field effect → balanced ledger
+  entry → reputation +2 → remove from `scheduled`.
+- Double-charge guards: `NOTICE-CONTRACTOR-BOOKING-<id>` present ⇒ skip; the
+  item is removed from `scheduled` in the same transition; the synthetically
+  settled work orders use deterministic ids (`contractorBookingWorkOrder`) so
+  `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion` are replay-safe.
 
-## Settlement paths
+## 3. Double-charge audit
 
-| Path | When cash moves | Once-key / guard | Release |
-| --- | --- | --- | --- |
-| `manage_harvest crew` | Immediately in the tool | Dispatcher call id only | None (record persists) |
-| `hire_contractor` immediate | Immediately in the tool | Ledger post; synthetic order id is **not** unique (HLF-01) | Contractor work order appended complete |
-| `hire_contractor` booked | At the due Night | Notice id guard + item removal | Capacity item removed; deferral counters in `programsState.funds` |
-| Cancel booked | Immediately in the tool (25%) | Item removal in `settleBookingForfeiture` | Capacity released |
-| Forfeit at Night | Night (cash or AP) | Item removal + `NOTICE-CONTRACTOR-FORFEIT-<id>` | Capacity released |
+| Pair | Result | Evidence |
+|---|---|---|
+| Booked contractor + immediate contractor for the same work | mutually exclusive paths in one handler (immediate only when no `startDay`/`bookOnly`); the booked row is not also charged at booking time | source-verified |
+| Night settlement replay in the same tick | notice id check + `scheduled` removal | source-verified |
+| Contractor harvest vs owned-machine fuel/wear | contractor completion uses `machineId: 'CONTRACTOR'` / synthetic order with `machineId: null`; `machinery-system` finds only orders bound to a real machine or with `lastProgressHours` on a real machine → no owned fuel/wear | source-verified |
+| Owned harvest fuel/wear twice (scheduler tick + completion) | fuel/wear are only charged in `machinery-system.ts` for `order.lastProgressTick === clock.ticks` and `lastProgressHours > 0`; harvest completion does not call `machineFuelBurnL`/`applyMachineWear` | source-verified |
+| `manage_harvest action=crew` + flower cut labour | **double charge**: the mandatory flat crew payment and `postFlowerCutLabour`/cut-labour fallback both post to `labor`/`contractor_expense` for the same cut | see HL-05 |
+| `manage_harvest action=crew` + `hire_contractor` | independent systems; no shared capacity, no cross-overlap check — an agent can pay for both for the same day | see HL-04 and HL-09 |
+| Repairs from rock ingestion | once by order id; no Night duplicate | source-verified |
 
-## Duplicate-charge check
+## 4. Harvested quantity/value into the same ledger
 
-- **Owned machine fuel/wear:** none. The contractor path explicitly does not wear or fuel an owned machine, and the appended contractor order has `machineId: null`.
-- **Crew charge:** duplicated for flower harvests. `bookCustomCrew` charges `max(45,000 × days, costCentsPerAcre × acres)`; `applyFlowerHarvestCompletion` separately posts `costCentsPerAcre × field.acres / max(0.5, bookedHoursFactor)` as cut labour from the same requirement, with no offset (HLF-07).
-- **Contractor charge:** the immediate path posts once; the booked path posts once at settlement. No double post was found. The immediate path's fixed synthetic order id does, however, make a second harvest's lot id collide (HLF-01).
+- `applyCropWorkOrderCompletion` (`crop-completion.ts` line 1743) creates the
+  harvest lot at `field.acres` and the crop's engine quality/moisture; the lot's
+  book value is `valueCents` (`harvestToInventory` from `engine/harvest.ts`).
+- `postHarvestLedger` moves the lot's cost basis to `inventory` (not cash) and
+  records harvest summaries (`harvest-summary.ts`), while any cash sale later
+  through `sell_spot`/`settle_elevator`/`sell_direct` uses
+  `market-sale-paths.ts#settledLotPriceCents` (engine quote).
+- So the loop feeds the same ledger and the same NAV inventory bucket; no
+  parallel economy exists in the harvest-logistics seam.
+- NAV: `scoring.ts#computeNav` counts cash (from `finance.cashCents` /
+  `accountBalanceCents`), inventory (lot value), and obligations
+  (`outstandingObligationsCents` includes pending `contractor_booking`
+  `amountCents` so NAV is not overstated before Night). There is no NAV bucket
+  for carts, crews or straw fate.
 
-## Reconciliation to NAV
+## 5. Gate results
 
-`contractor_expense` is an expense account, so each fee lowers equity one-for-one. Harvested lots enter `inventory` at their value, so a contractor harvest trades cash for an asset at the engine's lot value. Straw and cart records enter neither the ledger nor NAV. The harvest-summary recap computes `netCents = revenueCents − costCents` from the lot value and stand/repair costs only; it does not include the contractor fee or crew booking, so the recap cannot be reconciled to the ledger for those fields (HLF-15).
+- **Exposed / Reachable / Executed:** pass — every cost has a single writer and
+  a live caller (tool call or Night system).
+- **Effective:** partial — settlement is consistent for the regional contractor
+  path; the flat-crew path is live but has no production effect beyond the hand
+  harvest gate, and the cut-flower path double-charges.
+- **Observable and recoverable:** partial — costs appear in ledger/allocation
+  and notices; `manage_harvest status` does not report total logistics spend;
+  `get_nav_breakdown` reports only NAV buckets.
+- **Settled and durable:** pass for the region path; immediate crew cost is
+  posted once; pending bookings counted as obligations. Harvest summaries
+  survive rollover (`harvest-summary.ts`), but seed the cap problem (HL-09).
+- **Repeatable and economical:** the flat crew record caps at 8 and never
+  expires; a second season's bookings will hit `RECORD_CAP_EXCEEDED` (HL-09),
+  so repeated seasonal cycles are not supported end-to-end.
+
+## 6. Evidence matrix
+
+| Prompt check | Result | Class |
+|---|---|---|
+| Crew booking and contractor expense post one ledger | pass (single writer each) | source-verified |
+| Deferred bookings traced through every Night caller | `settleDueContractorBookings` is the single Night caller, reached from `runNightDomainPasses` for both owner-only and hired farms | source-verified |
+| Fuel/wear honest and not duplicated by logistics | pass — logistics writes no machine state; fuel/wear only on real machine-progress orders | source-verified |
+| Repair/downtime cost | rock ingestion repair + 2-day `readyTick` downtime; no duplicate | source-verified |
+| Harvested quantity/value in same ledger | pass — harvest lot → inventory → market quote | source-verified |
+| NAV includes pending contractor liability | pass (`outstandingObligationsCents`) | source-verified |
+| No duplicate crew charge | **fail for cut flowers** (HL-05); no dedupe between the two crew systems | source-verified |
+| Ownership of ledger account `contractor_expense` | charts of accounts defines it | source-verified |
+
+## Stage verdict
+
+**Partially functional.** Settlement plumbing is solid for the regional
+contractor path, but the custom-crew economics are inconsistent (double-charge
+on flowers, no ledger/NAV summary for the persona), and the two crew systems do
+not coordinate. Findings: **HL-05**, **HL-07**, **HL-09**.

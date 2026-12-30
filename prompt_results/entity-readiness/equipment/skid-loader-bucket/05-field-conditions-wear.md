@@ -1,40 +1,34 @@
-# Stage 5: Field conditions and wear
+# Stage 5 — Field conditions and wear
 
-**Stage verdict: Fully functional** — evidence class **source-verified**. No runtime probe was performed.
+**Verdict: Fully functional for wear and fuel; loader overload/tip energy is
+dead (SLB-H1).** Evidence class: `source-verified`.
 
-## Evidence matrix
+## What is checked
 
-| Gate | Status | Evidence |
+`applyMachineWear`, `weatherWearMultiplier`, `machineGrounded` and
+`GROUNDED_CONDITION` apply published mud/frost/forced-site factors to
+`skid_loader_bucket`, and 5 L/h fuel from the loader's 70 L tank is debited
+against the correct machine.
+
+## Trace
+
+| Element | Detail | Evidence |
 |---|---|---|
-| Exposed | PASS | Condition/hours/mud hours/fuel tank read by `get_machinery_status`; weather context derived from field/soil/weather seams |
-| Reachable | PASS | `construct` order on a trafficable (or explicitly overridden) field is reachable from the opening scenario |
-| Executed | PASS | Per-tick machinery system applies wear, weather multiplier and fuel draw to the working machine |
-| Effective | PASS | Mud/frost/forced-site factors change condition, hours, mud-work stamp and fuel; 5 L/h loader burn debits the tank |
-| Observable and recoverable | PASS | `mudWorkHours`, `weatherWearDeltaPct`, `lowFuelReserve`, `FUEL_RESERVE_LOW`, `get_field_status` enabling tool |
-| Settled and durable | PASS | Resale recomputed through `withRecomputedResale`; fuel/wear costs posted once by `postWorkOrderCosts` |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed |
-
-## Complete trace
-
-- **Public tool/action & schema:** `get_machinery_status` (`machinery`, order 43) publishes `condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`, `fuelCapacityL`, `usableFuelL`, `lowFuelReserve`, `freezing`, `coldStartRiskPct` (691–822); `refuel` (machinery logistics) resolves an empty tank.
-- **Registration & availability predicate:** status/logistics tools are unique, provider-visible, phase `M/A/E`.
-- **Handler:** `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (258–763) — operating-order lookup includes the working machine via `workingMachineId` (318–329); wear at 438–529; fuel draw at 377–420; pause sets at 531–549.
-- **Engine mutation:** `src/farmbench/engine/machinery.ts#applyMachineWear` (265–295) and `#weatherWearMultiplier` (179–202), `#terrainFuelUplift` (205–224), `#machineFuelBurnL` (1552–1583), `#withRecomputedResale` (561–574).
-- **Scheduler/Night caller:** the machinery tick system runs on completed ticks; `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (2127–2194) posts fuel/wear money.
-- **Persisted state & invariants:** `machine.condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`; invariant check after invoke (`src/farmbench/runner/dispatcher.ts#invokeToolCore`, 1620).
-- **Observation/alert:** `src/farmbench/engine/observe-alerts.ts` mud alert (1687–1698, `enablingTool: 'get_field_status'`), fuel reserve observation (`src/farmbench/engine/machinery.ts#lowFuelReserveObservation`, 1470), `src/farmbench/engine/observe.ts` `fuelReserveByMachine` (266–284).
-- **Ledger/NAV settlement:** fuel debit `fuel`/credit `inventory` for tanked machines, wear debit `repairs`/credit `cash` (`postWorkOrderCosts` 2145–2194); condition write updates resale and therefore NAV.
-- **Exact source symbols:** `src/farmbench/engine/machinery.ts#MUD_WEAR_MULTIPLIER` (163 = 2.5), `#FROZEN_WEAR_MULTIPLIER` (165 = 1.6), `#FORCED_WORK_WEAR_MULTIPLIER` (173 = 1.5), `#COLD_WEAR_MULTIPLIER` (167 = 4), `#FUEL_TANK_RESERVE_L` (1400 = 5), `#defaultFuelCapacityL` (1534, loader = 70), `#loaderOverloadWearUpliftPct` in `src/farmbench/engine/application-constraints.ts#loaderOverloadWearUpliftPct` (2043).
-
-## Entity-specific checks (prompt section 3, stage 5)
-
-- **Published mud/frost/forced-site factors, source-verified:** `weatherWearMultiplier` returns 2.5 for saturated ground (water ≥ 0.85), 1.6 for frozen ground (`freezing` or temp < 2 °C), multiplied by 1.5 when `trafficOverride` is set; `applyMachineWear` folds it into `wearPoints` capped at 5 and stamps `mudWorkHours`/`weatherWearDeltaPct` when the multiplier > 1 (286–293). `terrainFuelUplift` adds 0.15 mud / 0.05 frozen / 0.10 forced.
-- **Wear lands on the bucket, source-verified:** the machinery tick finds an operating order whose `machineId`, `workingMachineId(...)` or `workingHeaderMachineId(...)` equals the machine (318–329), so a bound bucket receives the same `hours`, `wearFactor` and weather context as the power unit (518–527). Resale is recomputed on the same basis (`withRecomputedResale`).
-- **5 L/h from the 70 L tank, debited against the correct machine, source-verified:** catalog `skid_loader` has `fuel_l_per_hour: 5` and `fuel_capacity_l: 70`; the bucket's `fuel_l_per_hour`/`fuel_capacity_l` are null (`equipment.json` 422–423, 451, 467). `loaderFuelStamp` stamps every `kind: 'loader'` acquisition — including the bucket — with `fuelCapacityL`/`fuelTankL` from `defaultFuelCapacityL('loader') = 70` (`src/farmbench/tools/registry/machinery.ts#loaderFuelStamp`, 136–151). At runtime only `isPowerUnit` draws fuel (381–409) using `fuelRateLPerHour`, whose loader fallback is 5 L/h (`src/farmbench/engine/machinery-system.ts#FALLBACK_BURN_L_PER_H`, 146–152); `fuelBurnAgainstReserve` debits that machine's tank (413–420, 525–527). So fuel is charged to the actual working loader/power unit, not double-charged to an attached bucket.
-- **Cold wear, source-verified:** `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5) × (1 + fuelQualityUplift)` (438–440). `COLD_WEAR_MULTIPLIER` is newly exported as the cold-wear authority noted in the prompt.
+| Weather context | `src/farmbench/engine/machinery-system.ts#workWeatherContext` builds `{ waterFraction, temperatureC, trafficabilityReason, trafficOverride }` from the field soil and seeded weather; waterFraction = `waterMm / fieldCapacityMm` | source-verified |
+| Mud factor | `weatherWearMultiplier`: `waterFraction ≥ 0.85 → ×2.5` (`MUD_WEAR_MULTIPLIER`) | source-verified |
+| Frost factor | `freezing` or `temperatureC < 2 → ×1.6` (`FROZEN_WEAR_MULTIPLIER`); `COLD_WEAR_MULTIPLIER = 4` is the `wearFactor` base when freezing | source-verified |
+| Forced-site | `trafficOverride: true → ×1.5` (`FORCED_WORK_WEAR_MULTIPLIER`) and `terrainFuelUplift` +0.10 | source-verified |
+| Wear | `src/farmbench/engine/machinery.ts#applyMachineWear`: `baseWear = hours × wearFactor × 0.1`, capped at 5 points/tick, multiplied by weather and overload uplift; condition floors at 0; `engineHours += hours`; recomputes resale via `withRecomputedResale`; records `mudWorkHours`/`weatherWearDeltaPct` | source-verified |
+| Overload energy | `loaderOverloadWearUpliftPct(loadT, ratedLoadT)` is passed only when `loadT`/`ratedLoadT` are supplied; no tool stamps `order.actualLoadT`, so the bucket's overload uplift, `loaderTipHazardPct`, `loaderHazardFires` and `loaderLiabilityCents` are unreachable (SLB-H1) | source-verified |
+| Grounding | `machineGrounded(machine) = condition < GROUNDED_CONDITION (40)`; `machineWorkRateFactor` returns 0 below 40; machinery system pauses the bound order and emits `MACHINE_GROUNDED` | source-verified |
+| Fuel rate | `fuelRateLPerHour`: loader catalog row `fuel_l_per_hour = 5`; bucket-as-power-unit falls back to `FALLBACK_BURN_L_PER_H.loader = 5`; `machineFuelBurnL(hours, 5, uplift)` | source-verified |
+| Tank | loader: catalog `fuel_capacity_l = 70`; bucket: `loaderFuelStamp` gives `fuelCapacityL = fuelTankL = defaultFuelCapacityL('loader') = 70`; `FUEL_TANK_RESERVE_L = 5` | source-verified |
+| Fuel draw | `fuelBurnAgainstReserve(tank, burn)`; `dry` → order pauses (`machine refuel — tank dry`); `lowReserve` → `FUEL_RESERVE_LOW` alert; `fuelTankL` persisted after burn | source-verified |
+| Terrain fuel | `terrainFuelUplift` (+0.15 mud, +0.05 frozen, +0.10 forced) is applied to the burn in `workOrderFuelBurnL` and the wear pass | source-verified |
+| Persistence | `engineHours`, `condition`, `resaleValueCents`, `mudWorkHours`, `fuelTankL` on the bucket's own `MachineState`; `applyMachineOdometer` runs every phase for the attachment and power unit | source-verified |
+| Observation | `mudWorkHours` / `condition` / `grounded` in `buildObservation.infrastructure.machines`; `machine:mud` and `machine:condition_service` alerts | source-verified |
 
 ## Findings
 
-No stage-specific open finding. Note (not ranked): `loaderOverloadWearUpliftPct` is supported by `applyMachineWear` but no live caller passes `loadT`/`ratedLoadT` (only `src/farmbench/engine/machinery-system.ts` calls it, at 497 and 518, without those fields); this is covered by finding SLB-GATES-DEAD in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **SLB-H1** (High) — overload/tip/forced-misuse wear is not reachable.
+- SLB-L5 (Low) — no cold-start refusal code; cold risk is a probability uplift.

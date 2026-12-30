@@ -1,36 +1,68 @@
-# Stage 6 — Interaction with the enterprise it serves
+# 6. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** — two live reads consume a failed fence and change persisted/economic state (theft loss, NAV); the advertised *general field derate* written from a failed fence has no live consumer (`FN-GENERAL-DERATE-DEAD`).
+## Scope
 
-**Entity:** one `fence`. **Seed / ruleset / opening / horizon:** `fence-audit-140` / `standard` / `standard` / 365 days. All rows **source-verified**.
+Search for a live consumer of this fence's condition: `structureProvidesService`
+is called only for barn/shed and `failedStorageSpoilageFactor` only for a linked
+bin, silo or flower cooler. If no live read consumes the `fence` condition,
+record that as the finding rather than assuming the interaction exists; if one
+does, require it to change persisted service state and not only publish a
+notice.
 
-## Complete trace
+## Verdict
 
-| Item | Record |
-|---|---|
-| Public tool / action | No dedicated "fence service" tool. Interaction is read through `get_infrastructure_status` (`serviceFactor`, `serviceAvailable`), the asset watch (`affects: ['theft']`), and `get_security_status` (`theftExposureFactor`). |
-| Registration / availability predicate | Reads are phase `'*'`; the theft consequence runs on the Night finance transfer pass. |
-| Handler | `theftNight` (`finance/transfers-night.ts:195–229`) calls `theftDeterrenceFactor(next)`; `theftDeterrenceFactor` (`farm-security.ts:481–523`) multiplies by `theftExposureFactor`; `theftExposureFactor` (`:101–106`) multiplies `1 + theftUpliftForKind` for each kind in `THEFT_UPLIFT_BY_ASSET`. |
-| Engine mutation | `THEFT_UPLIFT_BY_ASSET.fence = 0.35` (**committed-artifact**, `:76–78`); `theftUpliftForKind = uplift × (1 − infrastructureKindFactor(state,'fence'))` (`:86–93`). A failed fence yields `infrastructureKindFactor = 0.6` (derate floor `INFRASTRUCTURE_SERVICE_DERATES.fence = 0.6`, `infrastructure-service.ts:152`), uplift `0.35×0.4 = 0.14`, so realized theft loss ×1.14 (subject to the final `[0.05,1]` clamp). `theftNight` posts a once-keyed `losses`/`cash` debit capped at available cash. |
-| Scheduler / Night caller | `finance-system.ts#createFinanceSystem` runs `transfersNight` (which calls `theftNight`) in the fixed Night order. |
-| Persisted state / invariants | `asset.failed`, `conditionPct`; `securityState` controls/patrols; invariants check infrastructure and security seams. |
-| Observation / alert | `observe-views.ts:2892–2893` publishes `theftExposureFactor`/`theftDeterrenceFactor`; `get_security_status` (`operations.ts:921`). |
-| Ledger / NAV settlement | **Live:** theft loss changes cash once per event (`postOnceKeyedLedgerEntry`). **Live:** `computeDetailedNav` includes `infrastructureAssetNavValueCents` once in `structures` (`scoring.ts:788–796`); failed fence subtracts `repairCostCents` once. |
-| Dead seam | `applyInfrastructureServiceDerates` (`infrastructure-service.ts:242–271`) writes `field.infrastructureServiceFactor` from `fieldInfrastructureServiceFactor` (`:210–233`), which includes the `fence` kind. A whole-source search finds **no reader** of `field.infrastructureServiceFactor`; only the separate `field.drainage.assetServiceFactor` is consumed by `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (`:194`). **FN-GENERAL-DERATE-DEAD.** |
-| Exact source symbols | `theftExposureFactor` (`farm-security.ts:101`), `theftDeterrenceFactor` (`:481`), `THEFT_UPLIFT_BY_ASSET` (`:76`), `transfers-night.ts:211`, `fieldInfrastructureServiceFactor` (`infrastructure-service.ts:210`), `applyInfrastructureServiceDerates` (`:242`). |
+**Partially functional.** Exactly two live consumers read the registered
+`fence` asset, and both change persisted state rather than only a notice:
+
+1. **Theft loss** — `theftExposureFactor` → `theftDeterrenceFactor` →
+   `finance/transfers-night.ts#theftNight` multiplies a realized theft debit by
+   `1 + 0.35 × (1 − infrastructureKindFactor('fence'))`. A failed fence raises
+   the factor by 14% (`1.0 → 1.14`), so the realized loss changes.
+2. **Pasture assignment** — `failedInfrastructureKinds` blocks
+   `validatePastureAssignment` (see stage 4).
+
+Nothing reads the fence's condition through the structure-service or storage
+stack (`structureProvidesService` only barn/shed; `failedStorageSpoilageFactor`
+only bin/silo/cooler), and the persisted `field.infrastructureServiceFactor` by
+which a degraded fence was supposed to derate general field service has **no
+reader** (FENCE-07). The opening `perimeter_fence` structure and the paddock
+`fenceOk` flag are separate, unlinked fence books (FENCE-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source |
+| Gate | Result | Evidence class | Source |
 |---|---|---|---|
-| Exposed | PASS — status/security reads disclose the derate and theft factor | source-verified | `infrastructure.ts:424`, `operations.ts:921` |
-| Reachable | PASS — theft path fires on a Night with a seeded theft event | source-verified | `transfers-night.ts:195` |
-| Executed | PASS — theft cash posting is once-keyed and consumes the fence uplift | source-verified | `transfers-night.ts:198–229` |
-| Effective | **PARTIAL** — theft and NAV change persisted truth; the general per-field derate is written but never read | source-verified | `farm-security.ts:521`, `infrastructure-service.ts:262` |
-| Observable / recoverable | PASS — both live consequences are disclosed; repair restores both | source-verified | `observe-views.ts:2892`, `repairInfrastructureAsset` |
-| Settled / durable | PASS — theft posts once per event; NAV priced once | source-verified | `postOnceKeyedLedgerEntry`, `scoring.ts:788` |
-| Repeatable / economical | Technical PASS; no entity-level economics measured | source-verified | — |
+| Theft uplift declared | pass | source-verified | `THEFT_UPLIFT_BY_ASSET = { fence: 0.35, gate: 0.2 }` (`farm-security.ts` 76–82) |
+| Condition→uplift | pass | source-verified | `theftUpliftForKind` = `uplift × (1 − infrastructureKindFactor(state, kind))` (`farm-security.ts` 88–94); failed fence → factor 0.6 → uplift 0.14 |
+| Theft settlement | pass | source-verified | `theftDeterrenceFactor` includes `exposureShare = theftExposureFactor` (`farm-security.ts` 545, 563–566); `theftNight` multiplies `lossBySeverity` and posts `losses`/`cash` (`finance/transfers-night.ts` 218–300) |
+| Pasture gate | pass | source-verified | `failedInfrastructureKinds` → `validatePastureAssignment` → `PASTURE_ASSET_FAILED` (`housing.ts` 572–597) |
+| Structure service | n/a (fence not a structure) | source-verified | `structureProvidesService` called only in `registry/housing.ts` 320 (barn) and `registry/machinery-logistics.ts` 1521 (shed) |
+| Storage spoilage | n/a | source-verified | `failedStorageSpoilageFactor` scopes to `grain_bin`/`silo`/`flower_cooler` (`infrastructure-assets.ts` 1387–1423) |
+| General field derate consumed | **fail** | source-verified | `applyInfrastructureServiceDerates` writes `field.infrastructureServiceFactor` (`infrastructure-service.ts` 262–295); `rg` finds no reader of that field outside the writer (FENCE-07) |
+| Grazing fence seam | parallel book | source-verified | paddock `fenceOk` is a separate boolean (`housing.ts` 126, 689; `fence_check` at `FENCE_REPAIR_COST_CENTS = 1,500`); the fence asset never writes it (FENCE-02) |
+| Recovery clears effect | pass | source-verified | repair sets condition 100 / `failed:false` → `infrastructureKindFactor` 1 → uplift 0; pasture block clears |
+| Economic magnitude | note | source-verified | theft event p=0.05, low severity base 2,500c; max fence differential = 2,500 × 0.14 = 350c/event → 17.5c expected/year (see stage 11) |
 
-**Note (not a finding):** the `[0.05,1]` clamp in `theftDeterrenceFactor` means the fence uplift only increases realized loss when baseline deterrence is already below 1 (e.g. installed cameras or controls/patrol). On a farm with no deterrence the loss is already the full severity amount, so a failed fence cannot increase it further — coherent, not a defect.
+## Complete trace
 
-**Finding links:** `FN-GENERAL-DERATE-DEAD` (Medium).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_security_status` / `get_infrastructure_status` expose the uplift; the settlement runs on the `theft` event Night | source-verified |
+| Exact schema | read-only status schemas; no fence-specific input | source-verified |
+| Availability predicate | `THEFT_UPLIFT_BY_ASSET` is read whenever the fence asset exists; no prerequisite beyond state | source-verified |
+| Dispatcher | no new tool; reads flow through observation and `finance` Night | source-verified |
+| Handler | `theftExposureFactor` (`farm-security.ts` 101–109), `theftDeterrenceFactor` (563–566), `securityStatusView` (589–620) | source-verified |
+| Engine mutation | `theftNight` posts a once-keyed `losses`/`cash` entry and a `THEFT_LOSS` notice (`transfers-night.ts` 218–300) | source-verified |
+| Scheduler/Night caller | finance night sweep invokes `theftNight`; `advanceInfrastructureNight` (`automation.ts` 574) is the only fence failure writer | source-verified |
+| Persisted state & invariants | `ledger`/`finance.cashCents` move; `failed` persists; `assertInfrastructureState` valid |
+| Observation/alert | `projectInfrastructureView.perimeter` publishes `fenceUpliftPct`, `failedAssetIds`, `theftExposureFactor` (`observe-views.ts` 4147–4156); `assetWatch` row `affects:['theft']` | source-verified |
+| Ledger/NAV settlement | theft loss debits `losses`; fence NAV writes down via `infrastructureAssetNavValueCents` | source-verified |
+| Exact source symbols | `THEFT_UPLIFT_BY_ASSET`, `theftUpliftForKind`, `theftExposureFactor`, `theftDeterrenceFactor`, `theftNight`, `failedPerimeterAssetIds` | source-verified |
+
+## Notes
+
+- `theftDeterrenceFactor` clamps the final factor to `0.05..1`, so on a
+  heavily secured farm the 1.14 exposure multiplier can be clamped back to 1
+  and the fence difference disappears.
+- The pre-existing opening `perimeter_fence` structure contributes nothing to
+  theft because only the inventory asset is read. See FENCE-02.

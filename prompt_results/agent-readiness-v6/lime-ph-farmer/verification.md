@@ -1,56 +1,101 @@
-# Verification — lime-and-pH farmer
+# Verification
+
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+
+## Evidence stamp
+
+| Field | Value |
+|---|---|
+| Seed (proposed, not run) | 1 |
+| Ruleset | `realism_v1` |
+| Opening scenario | `farm-year-1y` / `buildStartingState` default opening |
+| Horizon | 365 days |
+| Runtime probe | **not performed** (no operator authorization) |
+| Live model provider | not used |
+| `bun test` / full check chain | not run (per prompt) |
 
 ## Method
 
-1. Read the full prompt `prompts/scenario-prompts/58-lime-ph-farmer.md`.
-2. Read the required design docs first: all focus docs named in prompt §1 (`enterprise-economics.md`, `crops.md`, `precision-agronomy.md`, `crop-operations.md`, `finance.md`, `scheduler.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md/lat.md`, `provenance-integrity.md`), plus `README.md`, `CHANGELOG.md`, and the additional non-test `lat.md/*.md` docs (architecture, simulation, core primitives, state model/seams, invariants, and other domain maps). No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` content was used.
-3. Formed findings source-first from current code before consulting any prior `agent-readiness*`/`code-quality*`/sales/environmental audit. The target folder did not exist, so no prior report was present; adjacent v6 folder structure was consulted only for report formatting.
-4. Traced, with direct reads and ripgrep, the registries → dispatcher/validation → handlers → engine mutations → scheduler/Night completion → observation/alerts → ledger/scoring → invariants, and searched for callers of every named helper/constant.
-5. Wrote all deliverables to `prompt_results/agent-readiness-v6/lime-ph-farmer/` only. No source, test, catalog, config or `lat.md/` file was modified.
+1. Read all non-test `lat.md/*.md` (design docs), root `README.md` and
+   `CHANGELOG.md`; ignored `plans/` and `deferred/`.
+2. Read current source and catalogs, starting from the tool registry and
+   tracing handler → engine → scheduler/Night → observation → ledger/NAV.
+3. Recorded every claim with an evidence class:
+   - `source-verified` — current source/catalog read this pass.
+   - `committed-artifact` — checked-in test/artifact only.
+   - `runtime-probed` — not used.
+   - `historical` — only for prior-report corrections.
+4. Did not modify `src/`, tests, catalogs, config or `lat.md/`.
 
-## Evidence classes and their use
+## Anchor validation (60 anchors, 0 missing)
 
-| Class | Used here? | Meaning in this report |
-| --- | --- | --- |
-| **source-verified** | Yes | Read from current source with an exact file/symbol cited in an evidence matrix. All stage claims and all findings use this class. |
-| **committed-artifact** | Referenced only as dated context | `CHANGELOG.md` and checked-in catalog/reference files were read as design context; not treated as proof of runtime behavior. |
-| **runtime-probed** | No | No dispatcher probe, no `bun test`, no harness, no live model provider. Runtime behavior was **not re-probed**. |
-| **historical** | Yes (isolated) | Prior finding IDs LP-01…LP-05 from the prompt's "Current implementation notes" are treated as leads only; current status was re-derived from source and recorded in `findings-and-fixes.md#Resolved since prior audit`. |
+The 42 prompt-cited anchors all resolve in the current tree (file present,
+symbol present, identifier used beyond its declaration):
 
-## Recorded run parameters (as required by the prompt)
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`
+- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`
+- `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`
+- `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply`
+- `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`
+- `src/farmbench/engine/soil.ts#createSoil`, `#applyLime`, `#phQualityFactor`, `#nutrientSufficiency`, `#coverFractionForField`
+- `src/farmbench/engine/agronomy.ts#createAgronomySystem`
+- `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier`, `#SOIL_CLASS_YIELD_MULT`, `#LIME_STALE_SEASONS`, `#limeStaleStatus`, `#limeStalenessYieldFactor`, `#soilGradingQualityFactor`
+- `src/farmbench/engine/soil-test.ts#SOIL_TEST_COST_CENTS_PER_COMPOSITE`, `#createSoilTestRecord`, `#soilTestResultAvailable`, `#soilTestTurnaroundDays`, `#addSoilTestBusinessDays`, `#assessSoilTestSamplingConditions`, `#interpolateSoilTestIdw`
+- `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones`, `#limeRecommendationTonsPerAcre`, `#limeRecommendationsByZone`, `#applyVariableRatePrescription`, `#applyVariableRateToField`
+- `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`
+- `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`
+- `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`
+- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
+- `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+- `src/farmbench/engine/scoring.ts#computeNav`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG`, `#LIME_PH_CEILING`
 
-- Seed: none fixed. The optional fixed-seed public-dispatcher probe was **skipped** (no explicit operator authorization); attempts in a real run supply the seed. Turnaround and stone-load draws are described as seed-addressed by `uniform(seed, ...)`, but their values were **not executed**.
-- Ruleset id: `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`; the sole ruleset — `catalogSystemOptions` accepts but does not use a ruleset id).
-- Opening scenario/state: `standard` (`opening-scenarios.ts#CANONICAL_OPENING_ID`), opening-pack seed `''`. One 40-acre leased loam field F-001, pH 6.5, soil class from the lease; no livestock/apiary/manure seams; starting fleet has no spreader.
-- Active domains: `farm`, `machinery`, `storage`.
-- Horizon: 365 days / 4 phases per day / 1,460 ticks (`core/calendar.ts`).
+Additional anchors cited by this audit (also present):
 
-## Gates applied (prompt §3)
+- `src/farmbench/tools/registry-work-order-lime.ts#LIME_SUFFICIENCY_PH_MIN`, `#LIME_VRA_TARGET_PH`, `#createLimeVraWorkOrders`
+- `src/farmbench/engine/soil-grading.ts#LIME_AUDIT_HORIZON_DAYS`, `#LIME_STALE_DAYS_WITHIN_HORIZON`, `#LIME_STALE_DAYS`
+- `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`, `#isZoneDEOp`
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyLimeToZones`
+- `src/farmbench/tools/registry-work-orders.ts#reservedInventoryQuantity`, `#createOperationWorkOrder`
+- `src/farmbench/engine/soil-test.ts#settleSoilTestNitrateCredits`, `#soilTestNitrateCredit`, `#soilTestCompositeCount`
+- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`
+- `src/farmbench/tools/registry/field-work-advisory.ts#precisionGridPrescription`
+- `src/farmbench/engine/scheduler/index.ts#applyCropWorkOrderCompletion`
 
-For each of the seven stages the evidence matrix and trace in `01-…` through `07-…` cover: **Exposed** (registry entry count, phase/domain, provider visibility, exported schema/aliases/required alternatives), **Reachable** (availability predicates, prerequisites, capacity/inventory/cash/certification/enabling tools), **Executed** (dispatcher validation/normalization/idempotency, handler → engine mutation, work-order binding/queue, scheduler/Night), **Effective** (variable changed, dependent reads consume persisted truth), **Observable and recoverable** (reads, alerts, deadlines, enabling hints, specific non-destructive rejection codes), **Settled and durable** (ledger/NAV once, invariants, snapshot/tick/year persistence), **Repeatable and economical** (second cycle, guard paths, technical vs economic split). No stage was classified fully functional on helper/constant/notice evidence alone; every "fully functional" stage has a live caller chain.
+## Tool-surface checks
 
-## Key source checks performed
+| Check | Result | Note |
+|---|---|---|
+| Duplicate registrations | none | `soil_test`, `apply_lime`, `recommend_lime`, `variable_rate_apply`, `get_field_status`, `get_soil_report`, `get_soil_status`, `get_nutrient_status`, `get_zone_detail` each registered once |
+| Phase gates | pass | `soil_test` `*` (blocked at Night by dispatcher); `apply_lime` and `variable_rate_apply` `M/A/E`; reads `*` |
+| Provider visibility | pass | `providerVisibleTools = TOOL_REGISTRY + ALIAS_TOOL_ENTRIES`; none placeholder |
+| Schema aliases | pass | `sampling_mode`/`samplingMode`, `field_id`/`fieldId`, `zone_id`/`zoneId`, four `apply_lime` rate aliases, `tonsPerAcre`, `spreaderId`, `incorporationPlanned` admitted |
+| Required alternatives | pass | `REQUIRED_TOOL_ARGS.apply_lime` requires field + one rate alias; `recommend_lime` validates `targetPh` |
+| Caller trust | partial | `recommend_lime` `targetPh`/`bufferPh` unbounded (`F-LP-06`); `apply_lime` rate capped at 10 t/ac; VRA exact lime ignores caller rate |
+| Units / integer quantities | pass | lime `t` lots; `order_input` quantity integer tons; soil-test composite count safe integer |
+| Duplicate IDs | pass (current) | work-order id sequence; soil-test id includes day + current list length; VRA prescription ids deterministic |
+| Reservation | pass (booking) | non-terminal work orders reserved (`reservedInventoryQuantity`); completion does not debit (`F-LP-01`) |
+| Night / year boundary | pass | `addSoilTestBusinessDays` crosses year; `limeStaleStatus` uses absolute-day ordinals |
+| Rejected-order rollback | n/a | no ledger mutation at lime booking; rejection returns state unchanged |
 
-- **Registry/schema:** `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (duplicate throws), `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`, `#REQUIRED_TOOL_ARGS`, `#normalizeToolArgKeys` (via `registry-types.ts`), `input-schema-fallbacks.json#tools` keys for `soil_test`, `apply_lime`, `variable_rate_apply`, `order_input`, `get_field_status`; `schema-extras.ts#schemaWithExtraArgs`.
-- **Lime tool entries:** `field-work.ts#fieldWorkToolEntries` (`soil_test` 18, `apply_lime` 16.5, `get_field_budget` 24.8), `w3-read-tools.ts#recommendLimeTool` (1.98), `observability-variable-rate.ts#variableRateApply` (16.6), `inputs.ts#order_input` (51), `observability.ts#getFieldStatus`/`#get_nutrient_status`/`#get_soil_status`, `observe.ts#get_soil_report`.
-- **Handlers/engine:** `registry-work-order-lime.ts#createLimeWorkOrder`, `#createLimeVraWorkOrders`, `LIME_HOPPER_CAPACITY_KG`, `LIME_PH_CEILING`, `LIME_SUFFICIENCY_PH_MIN`, `LIME_VRA_TARGET_PH`; `registry-work-orders.ts#createOperationWorkOrder`, `#reservedInventoryQuantity`, `#maybeActivateCropWorkOrder`; `registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `acresForZoneCreate`; `machine-capability.ts#machineCapabilityVerdict` lime branch; `crop-completion.ts#applyCropWorkOrderCompletion`; `crop-operations.ts#applyLimeWorkOrder`, `#applyFieldOperationCompletion`; `scheduler/index.ts#runScheduler`.
-- **Soil physics:** `soil.ts#createSoil`, `#applyLime`, `#phQualityFactor`, `#nutrientSufficiency`, `#coverFractionForField`, `#applyNutrientFlux`, `#assertNutrientMassBalance`; `soil-grading.ts#soilClassYieldMultiplier`, `#SOIL_CLASS_YIELD_MULT`, `#LIME_STALE_SEASONS`, `#LIME_STALE_DAYS_WITHIN_HORIZON`, `#limeStaleStatus`, `#limeStalenessYieldFactor`, `#soilGradingQualityFactor`; `soil-test.ts` (cost, record, availability, turnaround, business days, sampling conditions, IDW, nitrate credit and settlement); `soil-variable-rate.ts#buildManagementZones`, `#limeRecommendationTonsPerAcre`, `#limeRecommendationsByZone`, `#applyVariableRatePrescription`, `#applyVariableRateToField`, `#buildVariableRatePersistence`.
-- **Production/settlement/observation:** `agronomy.ts#createAgronomySystem` (phQualityFactor call at 2019), `nutrient-demand.ts#nutrientSufficiencyBand`/`#nutrientUptakeProfile`, `crop-completion-harvest.ts#applyHarvestCompletion` (soil grading + lime staleness), `observe.ts#buildObservation`, `observe-alerts.ts#fieldDecisionProjection`/`#noticeEnablingTool`, `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav`, `state/invariants.ts#assertStateInvariants`.
-- **Caller searches:** confirmed `phQualityFactor`, `nutrientSufficiency`, `soilGradingQualityFactor`, `limeStaleStatus`, `applyLime`, `settleSoilTestNitrateCredits`, `persistVariableRateToField`, `reservedInventoryQuantity` and `soilClassYieldMultiplier` call sites; confirmed no caller passes `staleAfterDays`.
+## Source-derived arithmetic (impossibility / bound proofs)
 
-## Limits and non-claims
+- Opening soil pH 6.5 is inside `PH_OPTIMAL_BAND` 6–7, so `phQualityFactor(6.5) = 1` (`source-verified`).
+- Acidification cap 0.5 pH/application (`0.0015 × lb N/ac`); a 6.5 → <6.0 drop
+  needs >333 lb N/ac in one pass (`source-verified`).
+- `LIME_STALE_DAYS_WITHIN_HORIZON = round(365 × 0.75) = 274`; default
+  `staleAfterDays` is 274, so the 1,095-day three-season branch is unreachable
+  without an explicit caller value, and no caller passes one (`source-verified`).
 
-- No runtime success, seed profitability or reference-year transfer is claimed. All economic statements are source-derived arithmetic (opening pH vs optimal band, catalog prices and lead time, class/pH separation).
-- Seed-1 and generic reference profitability were explicitly **not** used to grade the persona.
-- The three-season staleness rule, `PAYBACK_BEYOND_HORIZON`, and the night nitrate-credit path are reported as unreachable/dead by caller search, not by executing them.
-- Committed artifacts (catalog JSON, `CHANGELOG.md`) are dated evidence of intent; current source is authoritative for every finding.
-- Scope guardrails observed: no audit of N-rate selection, pest control, irrigation or marketing except where a soil-test/lime decision directly changes them (LP-08 is confined to the soil-test stage and labelled accordingly).
+## What could not be verified
 
-## Deliverable map
-
-| File | Purpose |
-| --- | --- |
-| `README.md` | Index, evidence basis, overall verdict, severity counts. |
-| `01-orientation.md` … `07-profit.md` | One document per prompt §3 stage, each with an evidence matrix and the full trace. |
-| `findings-and-fixes.md` | Ranked findings with exact file/symbol fixes, positive and negative regression scenarios, resolved-since-prior-audit subsection. |
-| `verification.md` | This file: method, evidence classes, run parameters, gates, limits. |
+- Whether a fixed-seed 365-day run completes the lime loop without harness
+  faults (no dispatcher probe).
+- Runtime profitability for the persona (no run, no opening headroom).
+- The scenario driver (`scripted_farm_year`) was not executed; the opening
+  state above is read from `buildStartingState`, and runtime driver effects are
+  unverified.

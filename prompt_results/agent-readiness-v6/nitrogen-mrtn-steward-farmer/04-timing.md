@@ -1,37 +1,41 @@
-# Stage 4 - Timing (fall, wet spring, nitrate decay, split N, incorporation, cut-offs)
+# 4. Timing
 
-**Evidence basis:** rulesetId `realism_v1`; opening scenario `standard` (opening seed `''`); horizon 365 days / 1,460 ticks; run seed not fixed (source-only audit, no dispatcher probe).
+## Scope
 
-**Verdict:** Partially functional.
+Trace fall-anhydrous soil-temperature blocks, wet-spring retention, nitrate-credit decay, split-N efficacy, incorporation, and top-dress cutoffs from public arguments into persisted application records and completion. Verify rejected orders do not mutate soil or inventory and queued orders revalidate timing when activated.
+
+Evidence class: **source-verified** (current tree, 2026-12-29). Runtime probe: **not performed**.
+
+## Persona configuration
+
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year` (two-field corn/soybean, 365 days / 1,460 ticks). See [README.md](README.md).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | Timing is carried by existing entries rather than a tool of its own: `fertilise_field` provider schema declares `nitrogenForm`, `inhibitorUsed`, `springPrecipMm`, `applicationDay`, `soilTempC`, `fallPlan`, `growthStageAtApplication` and `incorporationPlanned` through `src/farmbench/tools/input-schema-fallbacks.ts` (common keys). | source-verified |
-| Reachable | Fall window day >= 274 is inside the 365-day horizon; soil temperature is persisted on `field.soil.temperatureC`. | source-verified |
-| Executed | Booking: `src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck` -> `fallNitrogenAssessment` -> `fallAnhydrousAllowed` + `wetSpringRetention`. Completion: `src/farmbench/engine/crop-operations.ts#nitrogenRetentionEfficacyForOrder` -> `splitNitrogenEfficacy` + `ureaIncorporationEfficacy` + `nitrogenRetentionForApplication`. `isTopDressPastCutoff` runs at booking only. | source-verified |
-| Effective | `nitrogenRetentionFactor` is persisted in `WorkOrderEffectData` and multiplied into the applied nutrient kg/ha at completion; split efficacy 0.67 (one pass), 0.75 (same stage), 1.0 (distinct stages); wet-spring retention 0.75-0.975 by precipitation/inhibitor. | source-verified |
-| Observable | Warnings `fall_n_gated:*`, `wet_spring_loss:*`, `single_pass_upfront:*`, `same_stage_split:*`, `urea_unincorporated_before_rain:*`; refusal `FALL_N_GATED`. | source-verified |
-| Settled | Retention changes the nutrient kg/ha written to `field.soil`, hence uptake, yield quality and NAV; no separate ledger entry. | source-verified |
-| Recoverable | Refusals return the original state (no mutation). Queued orders are **not** revalidated for nutrient timing at activation (`src/farmbench/engine/scheduler/work-orders.ts#activateWorkOrder` has no timing hook; `fallNitrogenOrderCheck` has one caller, the booking path). | source-verified |
+| Gate | Public tool / action (schema) | Registration & availability | Handler → mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | fall-N gate on `fertilise_field` | `fallNitrogenOrderCheck` runs on `fertilizer-n` when `form`/`inhibitorUsed`/`springPrecipMm` supplied; defaults form to `urea` | returns `FALL_N_GATED` before any order is created | — | none on refusal | `warnings: ['fall_n_gated:anhydrous_needs_sub_10C_soil_on_or_after_day_274']` | none on refusal | `src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck` (line 398); `registry-work-orders.ts` line 1841 | source-verified |
+| Effective | fall-anhydrous temperature gate | `fallAnhydrousAllowed`: anhydrous requires `applicationDay >= 274` and `soilTempC < 10`; other forms always allowed | `fallNitrogenAssessment` | — | — | gap message in assessment | — | `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed` (line 19) | source-verified |
+| Effective | wet-spring retention | `wetSpringRetention`: fall-applied loses 25% vs 8%, scaled by precip/300, +0.1 with inhibitor, clamped [0,1]; `retentionFactor` written to `WorkOrderEffectData.nitrogenRetentionFactor` | `fallNitrogenAssessment`; `createFertilizerWorkOrder` | read at completion via `nitrogenRetentionForApplication` | `effectData.nitrogenRetentionFactor` | `retentionFactor` in tool result | affects nutrient applied at completion | `nutrient-timing.ts#wetSpringRetention` (line 36); `fertilizer.ts#nitrogenRetentionForApplication` (line 31) | source-verified |
+| Effective | top-dress cutoff | `isTopDressPastCutoff` blocks flowering/grain_fill/mature for corn/soybean/wheat/barley/potato at field and per-zone level | `createFertilizerWorkOrder` | — | none on rejection | `TOP_DRESS_CUTOFF` | none | `src/farmbench/engine/nutrient-timing.ts#isTopDressPastCutoff`; `registry-work-orders.ts` lines ~1550–1595, 1785–1815 | source-verified |
+| Effective | split-N efficacy | `splitNitrogenEfficacy` 0.67 single pass, 0.75 two same-stage, 1.0 two distinct stages; untagged = pre-plant; only complete same-year N orders count | `splitNStagingNotes` advisory + completion settlement | completion recomputes from completed orders | completed `fertilize_soil` effects | `same_stage_split` / `genuine_split` / `single_pass_upfront` warnings | affects nutrient applied | `nutrient-timing.ts#splitNitrogenEfficacy` (line ~176); `work-order-planning.ts#splitNStagingNotes` | source-verified |
+| Effective | urea incorporation | `ureaIncorporationEfficacy` drops unincorporated urea to 0.55 once 15 mm rain has fallen; `incorporationPlanned` persisted on effect | `fallNitrogenOrderCheck`/completion | completion | `effectData.incorporationPlanned` | `incorporationPlanned` echoed | affects applied N | `nutrient-timing.ts#ureaIncorporationEfficacy`; `registry-work-orders.ts` lines 1628–1631 | source-verified |
+| Effective | nitrate-credit decay | `nitrateCreditDecay(initialLb, days, halfLife)` 30-day half-life from test record (default 60 in signature); builder always decays, readout only when a stand exists | `createFertilizerWorkOrder`; readout | — | — | `nitrateCredit` / credits block | reduces credited rate | `nutrient-timing.ts#nitrateCreditDecay` (line 129); `registry-work-orders.ts` lines ~1675–1690 | source-verified |
+| Defect | fall-adjusted rate | `cornNitrogenRecommendation` accepts `fallPlan` and computes `fallAdjustedLbNPerAcre = recommended / retention`; no caller passes `fallPlan` | `fallNitrogenAssessmentFromState` has no caller | — | `fallAdjustedLbNPerAcre` always null via tools | never surfaced | — | `nutrient-recommendations.ts` lines 395, 666–677 | source-verified |
+| Recoverable | queued order timing | queued proposals re-enter activation through `maybeActivateCropWorkOrder`; rejected calls return before `createOperationWorkOrder` so no order/inventory/soil mutation occurs | `createFertilizerWorkOrder` | activation does not re-run day/temp gate (timing is stamped at booking) | — | queue view with `enablingTool` | none on rejection | `registry-work-orders.ts` lines 1858–1882 | source-verified |
 
 ## Trace
 
-- `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed` - only gates `form === 'anhydrous'`; day >= 274 and soil < 10 C.
-- `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention` - fallApplied is `applicationDay >= 274`; base loss 0.25 fall / 0.08 otherwise; wetness `min(1, precip/300)`; +0.1 inhibitor.
-- `src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay` - 60-day default half-life.
-- `src/farmbench/engine/nutrient-timing.ts#splitNitrogenEfficacy`.
-- `src/farmbench/engine/nutrient-timing.ts#ureaIncorporationEfficacy`; caller `#nitrogenRetentionEfficacyForOrder` passes `rainMmBeforeIncorporation: 0`.
-- `src/farmbench/engine/nutrient-timing.ts#isTopDressPastCutoff`.
-- `src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck` (single booking-time caller at `src/farmbench/tools/registry-work-orders.ts:1792`).
-- Persisted: `WorkOrderEffectData.nitrogenRetentionFactor`, `nitrogenForm`, `growthStageAtApplication`, `incorporationPlanned`.
+- **Both gates at order time.** `createFertilizerWorkOrder` runs `fallNitrogenOrderCheck` before `createOperationWorkOrder`. A failing fall anhydrous order returns `FALL_N_GATED`; a past-cutoff top-dress returns `TOP_DRESS_CUTOFF`. Every rejection returns the original `state` reference, so neither inventory nor soil is mutated.
+- **Persisted timing.** When allowed, the tool stamps `nitrogenForm` and `nitrogenRetentionFactor` into the work-order effect; completion recomputes `nitrogenRetentionForApplication(persistedRetention, splitEfficacy, ureaIncorporation)` and multiplies it into `fertilizerNutrientApplication`. A rejected or unbooked order no longer affects any downstream path.
+- **Split-N staging.** `splitNStagingNotes` is advisory and reads only `complete` same-field orders. Settlement computes the real factor from completed `fertilize_soil` effects, so a caller cannot annotate extra value.
+- **Decay.** The builder's `nitrateCreditDecay` call uses the 30-day `halfLifeDays` carried on the `soilTestNitrateCredit` result, applied even with no crop stand, which is the V29-04 divergence from the readout.
+- **Unreachable fall plan.** `fallNitrogenAssessmentFromState` is exported but has no caller; no tool schema accepts a fall plan (`get_corn_mrtn_n_rate_band` admits only previous crop/field), and the fertilizer builder never passes `fallPlan`. The readout therefore never publishes a fall-adjusted rate (N29-R1).
 
-## Findings
+## Stage verdict
 
-- **N29-M9 (Medium):** the anhydrous temperature gate is bypassable by omitting `form` (defaults to urea); the form is a caller label with no product/state authority.
-- **N29-M5 (Medium):** fall-N and top-dress timing are checked only when the order is booked; a queued order can activate and complete after the window closes or the crop passes the cut-off.
-- **N29-M3 (Medium):** urea rain penalty hardcoded to 0 mm.
-- **N29-M2 (Medium):** split-stage tags are caller-supplied.
-- **N29-M10 (Medium):** wet-spring retention and inhibitor credit are driven by caller `springPrecipMm`/`inhibitorUsed`; `wetSpringRetentionFromHistory` exists but has no production caller, so observed rain history is not used.
-- **N29-R1 (High):** `fallPlan` is declared and accepted on `fertilise_field` but no caller reads it; the fall-adjusted rate is unreachable.
+**Partially functional** (source-verified).
+
+- Exposed / Reachable / Executed: fall-anhydrous gate, wet-spring retention, top-dress cutoff, split-N efficacy, urea incorporation and nitrate decay all have live order-time or completion-time callers.
+- Effective: the fall-adjusted rate path is dead; nitrate decay differs between the readout and the builder.
+

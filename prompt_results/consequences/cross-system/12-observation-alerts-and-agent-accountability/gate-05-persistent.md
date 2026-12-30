@@ -1,38 +1,34 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Verdict: PASS WITH CAVEATS**
-
-Warnings, deadlines and enabling tools carry absolute day coordinates and survive normal ticks, replay and the crop-year boundary. Two caveats remain: a forecast-horizon alert that is not year-indexed (OBS-05) and a delayed-observability branch that hides active time-limited alerts without disclosing the loss (OBS-08).
-
-## Chain under test
-
-A deadline and its enabling tool crossing day 365, plus a notice replayed on the next day. Persistence is proven by the stored coordinate, not by a same-day read.
+**Verdict: Partially functional (source-verified).** Deadlines, notices and enabling tools survive ticks, replay and the year boundary; the prompt floor keeps critical alerts and nearest deadlines. Persistence is weakened by `missing` observability dropping rows with no count (F-01) and by the floor's 8-critical cap (F-05).
 
 ## Trace tuple
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `get_observation`, `get_notices`, `get_upcoming_obligations` (all read-only) | source-verified (registry entries); committed-artifact (`lat.md/tool-catalog.md`) |
-| Registration/availability predicate | Phase `'*'`, always available | source-verified (`registry.ts:1054-1088`) |
-| Handler | `src/farmbench/engine/observe.ts#buildObservation` and paged notice reads | source-verified |
-| Engine mutation | None for reads; the underlying notices/deadlines are written by engine systems | source-verified |
-| Scheduler/Night caller | `scheduledDeadline` projects `state.scheduled`; `namedDeadlines` projects contracts, options, futures, term loans, RMA calendar, policies, certifications, leases, negotiations, obligations, filings, labour, payroll, safety, power, tax, FSA/CRP, ecosystem, transition, lender, auctions and service items | source-verified (`observe-alerts.ts:546-1109`) |
-| Persisted state | `NoticeState.yearIndex`, `ScheduledItemState.dueYearIndex`, `DeadlineObservation.dueYearIndex/dueDay`, contract/lease/loan year+day fields | source-verified (`observe.ts:2044-2093`; `observe-alerts.ts:546-581`) |
-| Observation/alert | Named deadlines filtered to a 60-day horizon with overdue clamped to `-7` and flagged (`observe-views.ts:5109-5119`); deadlines sorted by `daysUntil` then id (`observe-views.ts:5148-5150`) | source-verified |
-| Recovery action | Each deadline carries `enablingTool` only after `validateRegisteredToolReference` resolves it (`observe-alerts.ts:612-624`) | source-verified |
-| Buyer/disposal state | `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale` carries the crop-year index across rollover (documented) | committed-artifact (`lat.md/tool-plumbing.md`) |
-| Ledger/NAV settlement | Year-boundary settlement uses absolute ordinals (`yearIndex * 365 + day`) in the Night passes | committed-artifact (`lat.md/finance-night.md`); `daysUntilYearDay` source-verified |
-| Exact source symbols | `daysUntilYearDay`, `scheduledDeadline`, `namedDeadlines`, `NAMED_DEADLINE_HORIZON_DAYS`, `applyObservability` | source-verified |
-| Evidence class | source-verified for the projection and observability math; committed-artifact for the Night settlement wiring | - |
+| Field | Evidence |
+|---|---|
+| Public tool/action and schema | `get_observation`, `get_notices`, `get_upcoming_obligations` (read) and every tool named by `enablingTool` |
+| Registration/availability predicate | `availableToolsForState`; the prompt slice's `visibleToolNames` front-loads alert/deadline/notice enabling tools |
+| Handler | `observe.ts#buildObservation`, `observe.ts#observationDelta`; `providers/prompt.ts#buildDayPrompt`; `runner/dispatcher.ts#observationWithSessionContext` |
+| Engine mutation | None for persistence; notices/damage are written by their originating handlers and persisted on `state` |
+| Scheduler/Night caller | `engine/tick.ts`; `assertNoticeStableIdReemission` runs on event cleanup |
+| Persisted state | `state.notices`, `state.obligations`, contract year/day seams, `field.*` carry markers, pond/withdrawal state |
+| Observation/alert | `namedDeadlines` recomputes `daysUntil` via `daysUntilYearDay`; `mergeNoticesById` dedupes; `mergeAlertsById` dedupes; `observation.deadlines` sorted by `daysUntil` |
+| Recovery action | The enabling tool stays in the prompt slice until its source alert/deadline disappears |
+| Buyer/disposal gate | Reads persisted state and is unaffected by prompt truncation |
+| Ledger/NAV settlement | `computeNav`; `navSnapshot` caches by state identity with optional verification |
+| Exact source symbol | `observe-alerts.ts#daysUntilYearDay`, `core/ids.ts#uniqueNoticeId`, `prompt.ts#truncatePromptToFloor`, `dispatcher-transcript.ts#boundToolResultData` |
+| Evidence class | source-verified |
 
-## Proof
+## Supporting checks
 
-- Every path a deadline crosses uses a year component: `daysUntilYearDay` is `(dueYearIndex - yearIndex) * 365 + dueDay - day` (`observe-alerts.ts:575-582`), and the delayed observability branch filters notices by `notice.yearIndex * 365 + notice.day < currentAbsoluteDay` (`observability.ts:213-239`).
-- Prompt deadline payloads keep `dueDay` and `daysUntil` (`prompt.ts:464-471`), so the truncation marker cannot turn a dated deadline into an undated one.
-- Notices are bounded, not lost: the engine keeps 100 actionable-first notices and republishes `noticeCount`/`noticesDropped`; the prompt keeps the newest 25.
+- **Year boundary:** `daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day)` returns `(dueYearIndex-yearIndex)*365 + dueDay - day`, so a deadline crossing day 365 keeps a positive distance. `observationDelta` returns the full `current` observation whenever `yearIndex` or `day` changes, so no spurious delta omits the cross-year row.
+- **Prompt floor:** `truncatePromptToFloor` republishes `criticalAlerts` (first 8), `droppedCritical` (ids, message, enablingTool, deadlineDay), `criticalEnablingTools`, `deadlines` (first 8) and `nearestDeadlines`.
+- **Result bounding:** `boundToolResultData` preserves critical alerts/deadlines in `decisionCriticalPreview` for results over 512 KiB.
+- **Notice dedup:** `uniqueNoticeId` allocates above the highest existing sequence; `assertNoticeStableIdReemission` enforces a stable id for a re-emitted event key.
+- **No phantom warnings:** alerts are derived from live state on each call; once the underlying state clears, the alert disappears (no persisted "active alert" record to linger).
 
-## Gaps
+## Gaps logged
 
-- **OBS-05 (Low)** - forecast-horizon ageing ignores `yearIndex` (`observe-alerts.ts:3291`), so the stale-forecast warning does not mature correctly across the year boundary.
-- **OBS-08 (Low)** - `applyObservability` at `delayed` keeps an alert only when `expiresAtTick` is absent or already past (`observability.ts:226-230`), silently hiding active event alerts until they expire; the notes name postings, events and notices but not alerts, and only critical hidden alerts are disclosed in the prompt window via `unobservableCriticalAlerts` (`prompt.ts:545-561`).
-- The 60-day named-deadline horizon means a genuine deadline further out is not shown until day 60 before it - a deliberate bound, disclosed by `NAMED_DEADLINE_HORIZON_DAYS`, not a loss of persisted state.
+- **F-01 (Medium)** — at `missing` observability, `withoutRecord` drops 20% of `alerts` and `deadlines` per id, and the observation publishes no alert/deadline count (only `noticesShown`). A deadline can disappear with no trace.
+- **F-05 (Low)** — the prompt floor retains only the first 8 critical alerts; with >25 critical alerts, ids 9..25 are neither in `criticalAlerts` nor in `droppedCritical`/`droppedCriticalAlertIds`.
+- **F-09 (Low)** — `truncatePromptToFloor` slices `observation.deadlines` to 8 assuming sorted order; the forced-liquidation deadline is appended after the sorted list (`publishedDeadlines`) and is the first row cut.

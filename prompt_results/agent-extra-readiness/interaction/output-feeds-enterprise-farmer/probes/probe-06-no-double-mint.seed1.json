@@ -1,0 +1,127 @@
+{
+  "seed": "1",
+  "probe": "no-double-mint-and-gates",
+  "gradedExpiryParity": {
+    "gradedLotId": "L-RAW-POTATO-GRADED",
+    "spotBeforeExpiry": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "sell_spot",
+        "message": "tool sell_spot returned unregistered result code NO_CONTRACT",
+        "harness": true
+      }
+    },
+    "directExpired": {
+      "code": "EXPIRED_PRODUCT",
+      "data": {
+        "channel": "direct_local",
+        "crop": "potato",
+        "lotId": "L-RAW-POTATO-GRADED",
+        "reason": "graded-lot sale blocked: expired product",
+        "enablingTool": "process_harvest_lot"
+      }
+    },
+    "spotExpired": {
+      "code": "EXPIRED_PRODUCT",
+      "data": {
+        "crop": "potato",
+        "lotId": "L-RAW-POTATO-GRADED",
+        "code": "EXPIRED_PRODUCT",
+        "reason": "graded-lot expired product",
+        "enablingTool": "process_harvest_lot"
+      }
+    },
+    "disposeExpired": {
+      "code": "OK",
+      "data": {
+        "lotId": "L-RAW-POTATO-GRADED",
+        "productId": "potato",
+        "writtenOffCents": 22892,
+        "disposalCostCents": 2500
+      }
+    },
+    "gradedLotAfterDispose": 0
+  },
+  "processedSaleOnce": {
+    "outputLotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+    "outputQuantity": 90,
+    "sellAll": {
+      "code": "OK",
+      "data": {
+        "product": "processed_canning",
+        "lotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+        "quantity": 90,
+        "priceCentsPerKg": 1200,
+        "revenueCents": 108000,
+        "ignoredArgs": []
+      }
+    },
+    "outputAfterSell": null,
+    "sellAgain": {
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "product": "processed_canning",
+        "quantity": 1
+      }
+    }
+  },
+  "provenanceAfterSourceConsumed": {
+    "sourceRemoved": true,
+    "cheeseLot": {
+      "id": "VAL-LOT-VAL-cheese-0-1-1-0-1-1",
+      "productId": "processed_cheese",
+      "quantity": 11,
+      "unit": "kg",
+      "valueCents": 287000,
+      "grade": "artisan",
+      "preProcessingGrade": null,
+      "processedFromLotId": "L-RAW-MILK"
+    },
+    "lotSourceHerdIdsForOutput": [],
+    "observationLineageForOutput": [
+      {
+        "sourceLotId": "L-RAW-MILK",
+        "outputLotId": "VAL-LOT-VAL-cheese-0-1-1-0-1-1",
+        "batchId": "VAL-BATCH-1"
+      }
+    ],
+    "finishedGoodSaleGate": null,
+    "gradedLotSaleGate": null
+  },
+  "boundaryCodeRegistration": [
+    {
+      "code": "ALREADY_GRADED",
+      "registered": false
+    },
+    {
+      "code": "INVALID_UNIT",
+      "registered": false
+    },
+    {
+      "code": "NO_PROVENANCE",
+      "registered": false
+    },
+    {
+      "code": "NO_CONTRACT",
+      "registered": false
+    }
+  ],
+  "boundaryRefusalsObserved": {
+    "zeroValueRawLot": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "process_value_added_batch",
+        "message": "tool process_value_added_batch returned unregistered result code NO_PROVENANCE",
+        "harness": true
+      }
+    },
+    "badUnitRawLot": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "process_harvest_lot",
+        "message": "tool process_harvest_lot returned unregistered result code INVALID_UNIT",
+        "harness": true
+      }
+    }
+  }
+}

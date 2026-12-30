@@ -1,33 +1,33 @@
-# Stage 1 — Identity, catalog and discovery (`river_bottom_80`)
+# Stage 1 — Identity, catalog and discovery
 
-**Stage verdict: Fully functional** (source-verified). The parcel loads once with the specified identity, price, soil class and flood flag; both observation tools publish state/catalog-derived values. Note: the acquisition-created field loses the persisted feature (RB-01, stage 2), but discovery itself reads it correctly.
+## Scope
 
-## Persona / evidence
-
-Seed `1`, default/standard ruleset, `standard` opening, 365-day horizon. Runtime not re-probed. Evidence: source-verified + catalog committed-artifact.
+The parcel id is `river_bottom_80` (80 acres, soil class A, acquirable/leased, 520,000¢/acre, feature `flood_risk`). Verify catalog loading, `LandParcelState`, and that `get_field_status`/`get_land_auctions` expose the flood-risk flag and high-value A ground with state-derived prices.
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Schema, registration, availability | Handler → engine → scheduler/Night → state/invariant → observation → settlement | Source symbol | Evidence class |
-|---|---|---|---|---|---|
-| Exposed | `get_field_status` (observability domain, order 1.5, phase `*`) | Generated schema; provider-visible; `'*'` in all phases; alias `field_id`/`fieldId` | Reads `field.soilClass`, catalog-or-field `parcelFeatures`, publishes `floodRisk`, `floodRiskNote`, `parcelFeatures`; read-only, no mutation | `tools/registry/observability.ts#get_field_status` (498–615) | source-verified |
-| Exposed | `get_land_auctions` (leases domain, order 106, phase `*`) | Generated schema; provider-visible; `'*'` | Merges catalog lots with recorded lots; publishes `soilClass`, `parcelFeatures`, `floodRisk`, `programEligible`, `reserveCentsPerAcre`, `engineReserveCentsPerAcre`, neighbour bids, `windowCode`, `daysUntilClose` | `tools/registry/land-auctions.ts#landAuctionsToolEntries` (120–292) | source-verified |
-| Reachable | catalog load | `loadParcelCatalog()` → `parseParcelCatalog()` validates TypeBox `ParcelSchema`, unique ids, one starting lease | `parcels.json` row: id `river_bottom_80`, acres 80, soil_class `A`, features `["flood_risk"]`, `purchase_price_cents_per_acre: 520000`, `starting_lease: false`, provenance `estimate`/`low` | `catalog/data/parcels.json`, `catalog/parcels.ts#parseParcelCatalog` (104–155) | committed-artifact + source-verified |
-| Reachable | `LandParcelState` shape | Exported interface (no tool schema) | Carries `parcelId`, `acres`, `soilClass`, `tenure`, `annualRentCents`, optional `marketValueCents`/`mortgageBalanceCents`; `Tenure` is exactly `owned|leased` | `engine/state/land-state.ts#LandParcelState` (14–25) | source-verified |
-| Reachable | `FieldState` shape | Exported interface | `id`, `parcelId`, `acres`, `soilClass`, optional `parcelFeatures` (opening fields carry catalog features), `soil`, `drainage`, `fieldHistory`, `zones`, `zoneHistories` | `engine/state/field-state.ts#FieldState` (31–268) | source-verified |
-| Executed | catalog → registry lookup | `TOOL_BY_NAME` frozen index throws on duplicate name at construction; `providerVisibleTools()` hides placeholders | No duplicate registration for the two read tools; both provider-visible | `tools/registry.ts#TOOL_BY_NAME` (908–913), `#providerVisibleTools` (968–973) | source-verified |
-| Effective | state-derived, not caller-labeled | Read tools accept only identity/filter/paging keys (plus `detail`) | `get_field_status` uses `field.soilClass`/catalog feature list; `get_land_auctions` uses `parcel.soil_class`/`parcel.features`. No caller price/soil-class label is trusted | `observability.ts:540, 600–615`; `land-auctions.ts:234–245` | source-verified |
-| Observable | flood-risk flag & high-value A ground | `get_field_status` publishes `floodRisk: true` + advisory note; `get_land_auctions` publishes `floodRisk: true`, `soilClass: "A"`, per-acre reserve | Rejection/unknown field returns `UNKNOWN_ID`/`UNKNOWN_FIELD`, non-destructive | `observability.ts:605–611`; `land-auctions.ts:239–241` | source-verified |
-| Settled | NAV identity | `computeNav` → `landMarketValueCents` counts owned parcels' `marketValueCents`; leased parcels contribute contracted rent via obligations | No settlement performed by discovery reads | `scoring.ts#landMarketValueCents` (1505–1516), `#contractedLeaseRentCents` (1523) | source-verified |
-| Invariant | unique parcel id | `parseParcelCatalog` rejects duplicate ids; `assertStateInvariants` checks unique `land.parcels[].parcelId` | Catalog uniqueness at load; state uniqueness at tick | `catalog/parcels.ts:119–126`; `state/invariants.ts:1359` | source-verified |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Identity | Single catalog row: id `river_bottom_80`, 80 ac, `soil_class: "A"`, `features: ["flood_risk"]`, `starting_lease: false`, `purchase_price_cents_per_acre: 520000`, `annual_rent_cents_per_acre: null` | `src/farmbench/catalog/data/parcels.json` lines 18–28 | source-verified |
+| Catalog load | `loadParcelCatalog` reads `data/parcels.json` and calls `parseParcelCatalog` (schema + duplicate-id + starting-lease checks) | `catalog/parcels.ts#loadParcelCatalog`, `#parseParcelCatalog` | source-verified |
+| Parcel state shape | `LandParcelState` carries `parcelId`, `acres`, `soilClass`, `tenure: 'owned'\|'leased'`, `annualRentCents`, optional `marketValueCents`, `mortgageBalanceCents` | `engine/state/land-state.ts#LandParcelState` | source-verified |
+| Field discovery/read | `get_field_status` (domain `observe`, phase `*`) publishes `soilClass`, `parcelFeatures`, `floodRisk: true`, `floodRiskNote`, `trafficabilityReason`, `soil`, `drainage`, `fieldWaterBudget`, etc. It resolves features from the catalog parcel with a fallback to `field.parcelFeatures` | `tools/registry/observability.ts#get_field_status` (order 1.6, ~line 504, features at 634–645) | source-verified |
+| Auction read | `get_land_auctions` (domain `leases`, phase `*`) adds `soilClass`, `parcelFeatures`, `floodRisk: true` to each lot and exposes `auction_river_bottom_rent` | `tools/registry/land-auctions.ts#get_land_auctions` (line 148, features at 262–268) | source-verified |
+| Price/soil are state-derived | Buy uses `parcel.purchase_price_cents_per_acre * acres`; sale uses `held.marketValueCents` / catalog price; `soilClass` comes from catalog `soil_class` | `leases.ts#buy_land`/`sell_land`; `parcel-transfers.ts` | source-verified |
+| Opening state | `river_bottom_80` is NOT in the default opening state (only `home_place_40` has `starting_lease: true`) | `engine/scenario.ts#buildStartingState` | source-verified |
 
-## Complete trace
+## Trace
 
-- `parseParcelCatalog` loads `parcels.json`, validates the closed `ParcelSchema` (soil classes `A+`/`A`/`B+`/`B`/`C`; features include `flood_risk`), rejects duplicate ids and enforces exactly one starting lease of 40 acres. `river_bottom_80` is row 2 of 6, arriving once with 80 acres, class A, `["flood_risk"]`, no starting lease, 520,000¢/acre, provenance `estimate`/`low` (source-verified; committed-artifact values).
-- `LandParcelState` carries every field the prompt names; `Tenure = 'leased' | 'owned'` exactly. `FieldState.parcelFeatures` is an optional seam stamped at opening for the starting field (`scenario.ts:714`), absent by default on acquired fields (see RB-01).
-- `get_field_status` (phase `*`, order 1.5) resolves `catalogParcel?.features ?? field.parcelFeatures` and emits `soilClass`, `parcelFeatures`, `floodRisk: true` and a conservative advisory note for this parcel. `get_land_auctions` (order 106, phase `*`) resolves the catalog parcel for each lot and emits `soilClass: "A"`, `parcelFeatures: ["flood_risk"]`, `floodRisk: true`, plus state-derived reserve/neighbour/window fields. Both are provider-visible and pass phase/domain gating with no hidden prerequisite.
-- All published identity/price/soil values are catalog- or state-derived; no caller label can change soil class or price. No narrative or helper without a live caller is relied upon for this stage.
+- **Public tools/schema**: `get_field_status` (`fieldId`/`field_id`, `field_ids`/`fieldIds`, `include_zones`, paging), `get_land_auctions` (no required args). Both registered through `TOOL_REGISTRY` and exported by `exportToolSchemas()`.
+- **Availability**: phase `*`; gated only by `isAgentAdmitted` and domain prerequisites (`get_field_status` in `observe`; `get_land_auctions` in `leases`).
+- **Handler**: `get_field_status` reads `state.fields`, finds the catalog parcel, and returns the row; `get_land_auctions` builds catalog lots from `state.landAuctions` or the auction catalog.
+- **Engine mutation**: none (read-only).
+- **Scheduler/Night**: none.
+- **Persisted state**: parcel/field only exists after acquisition (stage 2). No state change from reads.
+- **Observation/Alert**: flood risk is surfaced directly on the field row; the agent sees `floodRisk: true` and the note.
+- **Ledger/NAV**: none at this stage.
+- **Defect link**: the `field.parcelFeatures` fallback is absent on acquired fields (RB-01, stage 2), though `get_field_status` hides that by reading the catalog.
 
-## Findings for this stage
+## Status
 
-None at discovery. The persisted-feature loss is recorded in RB-01 (stage 2), and the invariant gap in LAND-D (stage 12).
+**Pass, with caveat.** Identity, catalog loading, state shape, and read discovery verified in source. The flood flag is observable through both reads. `river_bottom_80` must be acquired before it can be queried as a field; it is absent from the default opening state. Runtime not re-probed.

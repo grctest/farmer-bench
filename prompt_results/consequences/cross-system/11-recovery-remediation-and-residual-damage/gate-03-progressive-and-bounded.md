@@ -1,30 +1,48 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-**Verdict: PASS**
-
-**Evidence class: source-verified.**
-
-Cure, dry, repair, replant and removal are bounded with integer settlement, and no recovery was found that resets an arbitrary amount of damage instantly.
+**Verdict: Partially functional (source-verified).** Cure, dry, repair, replant, removal and disposal all advance over bounded ticks/days and settle in integer cents with clamps. Two economic gaps remain: `manage_livestock action:treat` has no direct course fee (F2), and `manage_shop open` quotes on the full-condition basis while `repair_machine` quotes on the resale basis (F4).
 
 ## Trace tuple
 
-| Recovery | Cost / time authority | Bound | Residual after the bound | Source symbol | Evidence |
-|---|---|---|---|---|---|
-| Treatment withdrawal | `withdrawalTicksRemaining = max(0, startedTick + withdrawalTicks - currentTick)`; longest outstanding course sets the gate | Label withdrawal per product: mastitis-antibiotic 96, wormer 48, antibiotic-la 72, footbath-cu 0, antibiotic 48, controlled-sedative 120 ticks; overdose ×1.5; caller may raise but never lower it | Withdrawal history stays on the herd after it lapses | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed`; `src/farmbench/engine/livestock-husbandry.ts#TREATMENT_PRODUCT_RULES`; `#assessTreatmentPrecision` | source-verified |
-| Disease course | Night `daysRemaining - 1`, severity floor 0.1 | 14-day infection window | `clinicalSick` may stay sticky after natural recovery (M-02) | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | source-verified |
-| Drying | Dry-matter conservation `out = qty×(100−m)/(100−target)`; `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` × shift | `MAX_DRYER_BUSHELS_PER_CALL` = 500 bu/h × 10 h; partial pass dries only accepted bushels and leaves overflow wet; fuel from `dryerBatchFuelGallons` | Shrink and heat-damage stamp survive; wet-hold clock deleted (L-03) | `src/farmbench/engine/drying.ts#estimateDrying`, `#planDryerBatch`, `#dryGrainLot` | source-verified |
-| Repair gain | `conditionGain` clamped through `withRecomputedResale` | 0..100 condition; dealer/yard downtime `max(1, base 2/4 + parts − express − yard)`; parts delay 0/5/2 | Hours/age depreciation and 25% used haircut survive; quote/gain scale mismatch (M-03) | `src/farmbench/engine/machinery.ts#repairMachine`, `#repairDowntimeDays`, `#repairPartsDelayDays`, `#repairQuoteCents`, `#repairValueGainCents` | source-verified |
-| Shop throughput | `DEFAULT_SHOP_BAY_HOURS` 16 and 4 h/job | At most four open jobs within the 12-job record cap | One gain per job; no second completion (`ALREADY_CONTAINED`) | `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob` | source-verified |
-| Contamination | `CONTAMINATION_EFFICACY_CAP` 0.2; event 0.06–0.14 | Per machine and per field | Debit persists until each machine is cleaned | `src/farmbench/engine/sprayer-hygiene.ts#recordContamination`, `#contaminationFactor` | source-verified |
-| Storage efficacy | Half-life 180 days to a 0.5 floor | 0.5..1 | Expired stock keeps docking until rotated | `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor` | source-verified |
-| Replant | Planting fitness at the completion day (`calibratedPlantingYieldFactor`, herbicide carryover, unharvested carryover) | Bounded 0..1 factors; rotation penalty floor 0.7 | Lost window, soil history and pest history persist | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` | source-verified |
-| Cull | Proportional removed value `round(start×headRemoved/head)`, capped at book, zero at zero head | `valueRemoved + remaining === starting` enforced; largest-remainder apportionment | Replacement inherits outstanding withdrawal/quarantine/disease stamps | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#migrateRetiredHerdStamps` | source-verified |
-| Block removal | Salvage = structure resale; same-year charge when established and harvested in the same year | Salvage ≤ carried NAV basis; re-establish blocked after removal/harvest in the same year | Disease history row and orchard-replant pressure persist | `src/farmbench/engine/perennial-blocks.ts#removeBlock` | source-verified |
-| Block quality | `0.25 + age/(bearingAge×1.5)` × prune × load × frost × disease × biennial × noise | Clamped 0.6..1.2 | Bounded bonus/drag; no unbounded compounding | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` | source-verified |
-| Residue NAV | +100 pass / −500 fail per persisted lot result | `RESIDUE_NAV_BUCKET_CAP_CENTS` ±10,000 applied once | Forced basis keeps only write-downs (environmental-quality haircut 0) | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | As gate 1; numeric bounds declared on schemas: `conditionGain` 1–100, `targetMoisturePct` finite, `animalIds` capped (100), `availableHours` optional, `withdrawalTicks` integer |
+| Registration/availability predicate | As gate 1 |
+| Handler | As gate 1 |
+| Engine mutation | As gate 2 |
+| Scheduler/Night caller | `advanceHerdForTick` decrements withdrawal by tick; `machinery-system` resumes when `readyTick` passes; `drying` Night clears/advances wet clocks; `scheduler` cancels paused orders past `AUTO_CANCEL_PAUSED_DAYS`; `waste-system` Night compounds overdue disposal |
+| Persisted state | Withdrawal ticks, repair ready ticks/downtime days, dryer fuel/hours, GDD remaining in `cropStand`, disposal `daysLate`, `residueTestRetests` |
+| Observation/alert | Withdrawal countdown, `shopAlerts` ready/due, `get_work_order_resume`, waste overdue alerts, `manage_storage` estimate, `get_replant_advice` |
+| Recovery action | Bounded: `repair_machine` caps gain at `100 − condition`; `dry` capacity capped at `MAX_DRYER_BUSHELS_PER_CALL` (5,000 bu/call); `cleanSprayer` charges a fixed cleanout; `drench` 1,500c; treatment has no direct fee (F2) |
+| Buyer/disposal gate | `livestockSaleGate` refuses until withdrawal reaches 0; `machineSaleQuoteCents` and `effectiveGradeForLot` reflect the post-recovery bound |
+| Ledger/NAV settlement | All amounts integer cents; round only once; `repairNetNavCents = valueGain − cost`; `estimateDrying` uses `Math.round`; ledger balanced |
+| Exact source symbol(s) | `livestock-health.ts#withdrawalTicksRemaining`, `#isWithdrawalComplete`; `machinery.ts#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairQuoteCents`, `#repairNetNavCents`; `drying.ts#estimateDrying`, `#MAX_DRYER_BUSHELS_PER_CALL`; `herd-work.ts#HERD_CHORE_PHASE_CAP`, `#recordDirectHerdChore`; `waste-system.ts#deadStockDeadlineHours`, `#noticeFineCents`; `perennial-blocks.ts#perennialBlockFactor` |
+| Evidence class | `source-verified` |
 
-## Verdict detail
+## Bounded-cost table
 
-- Integer settlement: withdrawal ticks, bushels, cents and condition are all integers (safe-integer guards in `assertDryingBatchState`, `postLedgerEntry`, `removeHeadAndValue`).
-- No instant arbitrary reset was found. The closest is a curing dose clearing mastitis cases while the withdrawal still blocks milk sale (`treatLivestock`, `clearsMastitis`); the hold is not cleared.
-- The residue failure path is bounded but not recoverable: a persisted failure is permanent (H-01), which is a recovery gap rather than an unbounded gain.
+| Action | Time bound (source formula) | Cash bound | Cap / clamp |
+|---|---|---|---|
+| Treatment `treat` | withdrawal = max(requested, label default; overdose ×1.5; 48–120 ticks) | **none for the course** (only chore-cap overtime after 4 direct chores/phase) | `withdrawalTicks` integer, `animalIds` ≤ 100 |
+| Drench | 48 ticks | 1,500c veterinary fee | same withdrawal |
+| Cleanup `clean` | immediate | `CLEANOUT_COST_CENTS`; already-clean 0 | contamination capped at `CONTAMINATION_EFFICACY_CAP` |
+| Rinsate | immediate, 1/machine/day | `RINSATE_DISPOSAL_COST_CENTS` + detection fine | idempotent `ALREADY_CONTAINED` |
+| Repair (dealer) | `repairDowntimeDays`: base 2/4 + parts delay (0/2/5) − express 1 | `repairQuoteCents` (express ×1.5), parts priced from inventory | condition gain capped at 100 |
+| Repair (yard) | −1 day | 4 crew hours + 1 `spare-parts` lot | skill ≥ 0.5, fatigue < 90 |
+| Dry | `dryingHours = quantity / capacityBuPerHour`, batch cap 5,000 bu | catalog drying rate + calibrated fuel | `output = qty×(100−m)/(100−target)`; heat-damage share bounded |
+| Replant | requires `replant`, season GDD window | seed and work-order costs | `replantYieldFraction` ∈ [0,1] |
+| Cull / remove | immediate | book value realisation | `valueRemoved + remaining === startingValue`; salvage ≤ carried resale |
+| Disposal | compliance deadline 24–72 h by severity | `DISPOSAL_METHODS` fee per carcass | compounding capped at 30,000c |
+| Residue test | immediate | 2,500c fee; retest once | a second failed result cannot re-test |
+
+## Findings carried
+
+- **F2 (Medium):** treatment course cash cost absent. A timely cure costs actual cash only through withdrawal opportunity cost / chore overtime.
+- **F4 (Medium):** shop repair quotes the full-condition basis (potential overcharge vs the NAV gain).
+
+## Pair checks (source-derived)
+
+- An overdose extends withdrawal ×1.5 and keeps the sale gate closed (bounded, not instant reset).
+- `repair_machine` returns `REPAIR_ALREADY_PENDING` while `readyTick > ticks`, so a second claim cannot compound downtime or cash.
+- `manage_storage dry` returns `ALREADY_DRY` when `moisture <= target` and `NO_DRYER_FUEL` when fuel is insufficient.
+- A repair replay returns `ALREADY_SETTLED` via `repairLedgerOnceKey`.

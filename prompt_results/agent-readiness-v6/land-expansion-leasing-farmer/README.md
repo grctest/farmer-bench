@@ -1,78 +1,68 @@
-# The land-and-capital expansion farmer — agent-readiness v6 audit
+# Prompt: The land-and-capital expansion farmer
 
-Audit of FarmBench for one narrow strategy: a scale-up farmer whose edge is
-acquiring and financing land, leases, water and machinery, farming the added
-acres and settling rent, loans, property tax and notices on time, over one
-365-day season through the public tool surface.
+Audit of `prompts/scenario-prompts/11-land-expansion-leasing-farmer.md` re-derived from
+current source on 2026-12-28. Scope is the land/capital expansion tech tree under the
+public tool surface over a full 365-day season.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Partially functional** (source-verified, no runtime probe).
 
-| Result | Verdict | Basis |
-| --- | --- | --- |
-| Technical support | **Partially functional** — every named land, lease, credit, water, machinery and settlement verb is registered and reachable, and the money paths post through the ledger; but the lease obligation loop is bypassable (rent is skippable while the leased field stays usable), terminating or noticing a lease never releases the parcel or field, property tax accrues only on day 1, and land purchases bypass covenant/capex bookkeeping. | Source-verified in `src/farmbench/**` (see the stage documents). |
-| Economic viability | **Not demonstrated (leans not viable as a 365-day expansion).** No fixed-seed land-expansion run was executed (no runtime probe was authorized), so profitability is unproven. The committed reference year is unprofitable on all three published seeds (−$230,460 / −$275,082 / −$165,980) with zero harvested crop lots; the arithmetic of land ownership in one year is negative (≈5 % capitalized mortgage interest on ~80 % LTV against 0 % first-year land revaluation, since the 3 % mark starts at `yearIndex` 1, plus 2 % closing on a resale), and the only positive-margin path found is the rent bypass in `findings-and-fixes.md#LAND-01`, which is a defect, not an economy. | Committed artifact `docs/reference/scripted-year-baseline.json`; source-verified `src/farmbench/engine/parcel-transfers.ts`, `src/farmbench/engine/calibrated-finance.ts`, `src/farmbench/engine/lease-engine.ts`. |
+- **Technical support**: source-verified end-to-end wiring for acquisition, leasing,
+  water, machinery, finance Night settlement and NAV. Two material defects and two
+  compliance gaps were re-derived from current code (see below).
+- **Economic result**: not re-probed. Source-derived arithmetic shows an exploitable
+  self-approved rent-renegotiation loop and a rent-free-land path after
+  `terminate_lease`; no fixed-seed 365-day run was executed, so profitability is
+  **not** established.
 
-Neither generic reference profitability nor one seed establishes persona
-profitability; here no seed establishes it at all, and the persona's own
-fixed-seed run was not executed.
+### Findings retested in this pass
 
-## Persona and run record
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| LAND-02 | High | Self-approved, repeatable rent renegotiation with no per-year cap | Open |
+| LAND-03 | High | `terminate_lease` stops rent but leaves leased parcel and field plantable | Open |
+| LAND-04 | Medium | `no_collateral_sale_without_consent` covenant has no writer | Open |
+| LAND-06 | Medium | Credit screen counts only operating-line debt and uses cash/NAV as "DSCR" | Open |
+| LAND-01 | Low | Rent renegotiation registered twice (`negotiate_lease`, `request_rent_renegotiation`) | Open |
+| LAND-05 | Low | `sell_land` parcel lien guard is unreachable (parcels cannot be pledged) | Open |
 
-| Knob | Recorded value | Evidence class |
-| --- | --- | --- |
-| Seed | Not drawn. The planned persona run is seed `1`; the committed reference uses seeds `1`, `2`, `3`. | planned / committed-artifact |
-| Ruleset / difficulty | `realism_v1` (the only ruleset, `src/farmbench/engine/run-config.ts#resolveRunConfig`); `standard` difficulty for the planned run. | source-verified |
-| Opening scenario | Canonical `standard` opening: 40-acre `home_place_40` starting lease (rent factor 0.12 of catalog rent), one field with two zones, $100,000 cash, $50,000 operating line, 10-machine fleet, opening inventory/livestock. | source-verified (`src/farmbench/engine/scenario.ts#buildStartingState`) |
-| Horizon | 365 days = 1,460 ticks, 4 phases/day. | source-verified (`src/farmbench/core/calendar.ts`) |
-| Probe authorization | None. No dispatcher probe, no test run, no full check chain, no live provider. Every claim here is `source-verified`, `committed-artifact` or `historical`. | operator constraint |
+The prior pass's "0 findings / all anchors resolve" result was replaced by a
+functional trace of every section-3 stage.
 
-## Stage verdicts
+## Persona parameters recorded
 
-| # | Stage | Verdict | Document |
-| --- | --- | --- | --- |
-| 1 | Orientation | **Fully functional** | [01-orientation.md](01-orientation.md) |
-| 2 | Capital | **Partially functional** | [02-capital.md](02-capital.md) |
-| 3 | Land acquisition | **Partially functional** | [03-land-acquisition.md](03-land-acquisition.md) |
-| 4 | Leasing | **Partially functional** | [04-leasing.md](04-leasing.md) |
-| 5 | Water and infrastructure | **Partially functional** | [05-water-infrastructure.md](05-water-infrastructure.md) |
-| 6 | Machinery | **Partially functional** | [06-machinery.md](06-machinery.md) |
-| 7 | Settlement and profit | **Partially functional** (mechanically settles, economically not demonstrated) | [07-settlement-profit.md](07-settlement-profit.md) |
+- Seed: `land-expansion-2026`
+- Ruleset / difficulty: `standard`
+- Opening scenario: canonical `standard` (`buildOpeningState`, `CANONICAL_OPENING_ID`)
+- Horizon: 365 days (crop year 1)
+- Runtime probe: **not performed** (no operator authorization for a dispatcher run).
 
-## Findings at a glance
+## Evidence classes
 
-Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
+- `source-verified` — read from the current tree in this pass; all stage tables use it.
+- `committed-artifact` — not relied on.
+- `runtime-probed` — none.
+- `historical` — none.
 
-| Id | Severity | One line |
-| --- | --- | --- |
-| LAND-01 | High | Lease rent is skippable (exact-day installments, terminated leases skipped, flex/crop-share only settle on demand) while the leased field stays usable; CRP rental can be collected on the unpaid lease. |
-| LAND-02 | High | Terminating or noticing a lease never releases its parcel, field or pasture assignment, and no later tool can release them. |
-| LAND-03 | Medium | Owned-land property tax accrues only on day 1 for acres owned that day, so mid-year land purchases pay no tax this year. |
-| LAND-04 | Medium | Land purchases bypass the lender capex/new-debt bookkeeping, and auction-bought parcels record no purchase basis; sale basis comes from the catalog list price, not the paid price. |
-| LAND-05 | Medium | Owner-only lease binding authority is enforced on five land verbs but not on `bid_on_land_auction`, `buy_land`, `sell_land` or `lease_pasture`. |
-| LAND-06 | Medium | Rent renegotiation is self-approved: the agent requests a number and accepts it itself, bounded to ±10 % of the engine fair rent, with a standing reward. |
-| LAND-07 | Low | Rent renegotiation is registered twice (`negotiate_lease` and `request_rent_renegotiation`). |
-| LAND-08 | Low | `get_lease_status` reports `noticeMissed: true` before the notice deadline and right after a renewal. |
-| LAND-09 | Medium | Acquired fields are whole-field shells without zones, grid ref or microclimate, so expanded acres never enter the zone/grid realism path the opening field uses. |
-| LAND-10 | Low | The catalog rent auction for `home_place_40` can never settle because the starting-lease parcel is already held. |
-| LAND-11 | Low | `inspect_pivot` writes a caller-supplied `uniformityPct` into state as the pivot's physical uniformity, and that value scales irrigation delivery. |
-| LAND-12 | Low | `lease_machine` charges the first month at order time and runs the 12 payments from the order day even when lead time delays delivery. |
+## Stage documents
 
-## Method and limits
+- [01-orientation.md](01-orientation.md)
+- [02-capital.md](02-capital.md)
+- [03-land-acquisition.md](03-land-acquisition.md)
+- [04-leasing.md](04-leasing.md)
+- [05-water-infrastructure.md](05-water-infrastructure.md)
+- [06-machinery.md](06-machinery.md)
+- [07-settlement-profit.md](07-settlement-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-- Source-only audit. No tests, no full check chain, no live provider, no
-  dispatcher probe.
-- The design docs were read first: every non-test Markdown file directly under
-  `lat.md/` (plus root `README.md` and `CHANGELOG.md`), then current source.
-  `plans/` and `deferred/` were not read.
-- Every material claim is labelled `source-verified`, `committed-artifact` or
-  `historical`. No claim is labelled `runtime-probed`.
-- The delivered instruction file `/tmp/opencode/audit-run-instructions.md` was
-  absent on disk; the scenario prompt
-  `prompts/scenario-prompts/11-land-expansion-leasing-farmer.md` was executed
-  as delivered.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-- Prior audit folders were not used to establish current status; the "Still
-  open" notes in the prompt were re-derived from source (LAND-06 and LAND-07
-  below reproduce them with current evidence).
+## Method
+
+- Read all non-test `lat.md/` docs, `README.md` and `CHANGELOG.md` listed by the prompt.
+- Re-derived rules from `src/` starting at `TOOL_REGISTRY`, `providerVisibleTools`,
+  `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`,
+  then handler → engine mutation → scheduler/Night → observation → ledger/scoring →
+  invariants.
+- Did not modify `src/`, tests, catalogs, configs, or `lat.md/`.
+- Did not run `bun test`, the full check chain, or a live model provider.

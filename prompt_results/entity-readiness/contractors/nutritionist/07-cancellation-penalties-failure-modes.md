@@ -1,54 +1,66 @@
-# Stage 7 - Cancellation, penalties and failure modes
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 7. Cancellation, penalties and failure modes
 
 ## Scope
 
-Do out-of-scope topics, exhausted budgets and short briefs reject without charge? Does
-the conflict or low confidence produce verification? Is a failed/cancelled consult
-recoverable without an early reply? Does any path mint cash or crash the harness?
+Verify an out-of-scope topic returns `VALIDATION_ERROR` with no charge, budget
+exhaustion and a short brief reject with no charge, and no nutritionist path
+mints cash or crashes the harness. Check low confidence or the declared
+conflict yields `seek_second_opinion` rather than a confident product
+recommendation, and a failed or cancelled consult is recoverable with no early
+reply.
 
 ## Evidence matrix
 
-| Guard | Source result | State | Settlement | Class |
-|---|---|---|---|---|
-| Out-of-scope topic | `VALIDATION_ERROR` with field/reason (`consultation.ts:386-398`) | unchanged | no charge | source-verified |
-| Short brief | `VALIDATION_ERROR` (`:412-415`) | unchanged | no charge | source-verified |
-| Budget exhausted | `RECORD_CAP_EXCEEDED` (`:451-462`, `:500-502`) | unchanged | no charge | source-verified |
-| No cash | `INSUFFICIENT_FUNDS` (`:475-477`) | unchanged | no charge | source-verified |
-| Low confidence | `suggestion = 'seek_second_opinion'` when confidence < 0.6 (`:638-641`) | reply recorded | - | source-verified |
-| Conflict | Does **not** force `seek_second_opinion` for nutrition (NUT-H3); apply gate refuses (`:877-890`) | reply recorded | - | source-verified |
-| Conflict without second opinion | Returns `SECOND_OPINION_REQUIRED`, an **unregistered** code -> dispatcher `HARNESS_ERROR` (NUT-C1) | unchanged | - | source-verified |
-| Unsafe copper advice | Returns `COPPER_RISK`, an **unregistered** code -> dispatcher `HARNESS_ERROR` (NUT-C1) | unchanged | - | source-verified |
-| Cancel before arrival | Refund: debit cash / credit `professional_fees` (`:1541-1578`) | record removed | refund | source-verified |
-| Cancel at/after arrival | Forfeit: debit `losses` / credit `professional_fees` (`:1565-1576`) | record removed | no refund | source-verified |
-| Early reply after cancel | Impossible: the record is removed, and only the Night pass writes a reply from a retained record | unchanged | - | source-verified |
-| Second-opinion lockout | A persisted `cleared:false` opinion blocks re-resolution and apply forever (NUT-M4) | stuck | - | source-verified |
+| Check | Tool / schema | Handler | Mutation | Persistence | Observation | Ledger / NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Out-of-scope no charge | request | `requestConsultation` | returns before ledger | state unchanged | `VALIDATION_ERROR` | none | `requestConsultation` | source-verified |
+| Short brief no charge | request | `requestConsultation` | returns before ledger | state unchanged | `VALIDATION_ERROR` | none | `requestConsultation` | source-verified |
+| Budget exhaustion | request | `requestConsultation` | returns before ledger | state unchanged | `RECORD_CAP_EXCEEDED` | none | `requestConsultation` | source-verified |
+| Unfunded no charge | request | `requestConsultation` | `state.finance.cashCents < fee` | state unchanged | `INSUFFICIENT_FUNDS` | none | `requestConsultation` | source-verified |
+| Late-horizon reject | request | `requestConsultation` | arrival wraps year | state unchanged | `VALIDATION_ERROR` | none | `requestConsultation` | source-verified |
+| Pre-arrival cancel refund | `manage_consultation action=cancel` | `cancelConsultation` | deletes record | no longer in seam | `CONSULTATION_CANCELLED` notice | `professional_fees` credit / `cash` debit | `cancelConsultation` | source-verified |
+| Post-arrival cancel forfeit | cancel | `cancelConsultation` | deletes record, not refunded | — | notice says forfeited | `losses` debit / `professional_fees` credit | `cancelConsultation` | source-verified |
+| Cancel reversal of standing | cancel | `cancelConsultation` | `adjustReputation(-1)` for nutritionist | persisted | — | — | `cancelConsultation` | source-verified |
+| Already-replied cancel | cancel | `cancelConsultation` | refuses | state unchanged | `PRECONDITION_FAILED` | none | `cancelConsultation` | source-verified |
+| Low confidence / conflict | reply | `advanceConsultationNight` | `confidence < 0.6` → `seek_second_opinion`; conflicted `treat`/`change_plan` → `seek_second_opinion` | persisted | alert | none | `advanceConsultationNight` | source-verified |
+| Recovery path | cancel / rebook | `consultEnablingTool` | `ADVICE_EXPIRED` names `manage_consultation action=request` | — | alert | refund on pre-arrival cancel | `consultEnablingTool` | source-verified |
+| No harness crash | all codes registered | `tool-codes.ts` `TOOL_RESULT_CODES` | — | — | `UNKNOWN_SPECIALIST`, `DUPLICATE_CONSULT`, `RECORD_CAP_EXCEEDED`, `PRECONDITION_FAILED`, `ADVICE_EXPIRED`, `SECOND_OPINION_REQUIRED`, `COPPER_RISK`, `INSUFFICIENT_INVENTORY` | — | `tool-codes.ts` | source-verified |
 
-## Full trace
+## Trace
 
-1. Every request-side rejection happens before the ledger call and returns the same
-   state object - no partial record, no charge.
-2. The low-confidence path is real: a minimal 12-character brief gives `briefQuality`
-   0.66, skill 0.5412, minus bias 0.4412, ±0.1 noise, so confidence is normally below
-   0.6 and the reply is `seek_second_opinion`.
-3. The conflict path is the problem: the reply can be confident and conflicted, and the
-   apply guard then returns an unregistered code. The dispatcher records a harness fault
-   and returns `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts:1575-1588`). This is
-   not a clean domain refusal.
-4. The same unregistered-code fault occurs on the copper refusal.
-5. Cancellation is balanced and idempotent in effect (the record is gone); no cash is
-   minted (`postLedgerEntry` would reject an unbalanced entry).
+- **Rejections:** every validation failure returns the input state unchanged
+  before `postLedgerEntry`; the tests assert cash and reputation are unchanged
+  (NUT-002 negative, NUT-003 negative, NUT-004 negative, NUT-006 negative).
+- **Cancellation:** `cancelConsultation` finds the record; a record whose reply
+  is due (`now >= arrival`) is forfeited (no cash return, `losses` expense
+  debit + `professional_fees` credit) and removed; a pre-arrival record is
+  refunded (`professional_fees` credit + `cash` debit) and removed. In both
+  cases a `CONSULTATION_CANCELLED` notice records the outcome and
+  `COUNTERPARTY.nutritionist` is decremented by 1, reversing the booking `+1`
+  (S-02 resolved). A record already carrying a `suggestion` returns
+  `PRECONDITION_FAILED` and cannot be cancelled.
+- **Conflict/low-confidence rule:** `confidence < 0.6` → `seek_second_opinion`;
+  a conflicted specialist's confident `treat`/`change_plan` is also rewritten to
+  `seek_second_opinion`. No nutritionist reply advertises a confident product
+  recommendation.
+- **Recovery:** expired advice (`consultationIsFresh` false, 90 days) returns
+  `ADVICE_EXPIRED` with `enablingTool: manage_consultation action=request`;
+  `consultationAlerts` emits an `expired` row naming the rebooking tool.
+- **Registered codes:** every code the consultation handlers return is in
+  `TOOL_RESULT_CODES`; no consultation path returns an unregistered literal
+  (unlike the vet report's VETR-01/VETR-02). The RNG/ledger helpers do not
+  throw for valid inputs.
 
-## Findings
+## Notes
 
-- **NUT-C1** (Critical): unregistered `SECOND_OPINION_REQUIRED` / `COPPER_RISK` codes.
-- **NUT-M4** (Medium): permanent second-opinion lockout.
-- **NUT-H3** (High): conflict does not drive verification in the reply stream.
+- After a conflict hold, the `resolve_second_opinion` recovery succeeds, but
+  the record then advertises the same `resolve_second_opinion` tool that now
+  refuses (NUTR-01).
+- The 90-day duplicate-brief window (NUTR-08) limits a re-ask of the identical
+  brief.
 
-## Stage result
+## Stage outcome
 
-**Partial.** Request-side guard paths fail safely and cancellation is recoverable; the
-two apply-side guard paths are misclassified as harness errors, and one second-opinion
-variant is unrecoverable.
+**Recoverable: mostly functional (source-verified).** Rejection/refund/forfeit
+paths are safe and non-charging; NUTR-01 leaves a dead-end next-tool hint and
+NUTR-08 limits re-asks.

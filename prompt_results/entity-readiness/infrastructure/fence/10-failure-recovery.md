@@ -1,36 +1,61 @@
-# Stage 10 — Failure modes and recovery
+# 10. Failure modes and recovery
 
-**Stage verdict: Fully functional** (guard paths fail safely and do not mint state; the re-failure notice caveat is carried under stages 3/8).
+## Scope
 
-**Entity:** one `fence`. **Seed / ruleset / opening / horizon:** `fence-audit-140` / `standard` / `standard` / 365 days. All rows **source-verified**.
+Enumerate overdue inspection, failed asset, blocked field, lost housing/storage
+capacity, raised spoilage, storm damage at the cap and a lien-blocked sale.
+Verify each rejection is specific and non-destructive and leaves an actionable
+path; verify a rejected repair does not mint condition or cash.
 
-## Enumerated failure modes
+## Verdict
 
-| Failure mode | Rejection / disclosure | Specific? | Non-destructive / actionable path |
-|---|---|---|---|
-| Overdue inspection | Night `INFRASTRUCTURE_INSPECTION_DUE` with `enablingTool: 'inspect_infrastructure_asset'`; `get_infrastructure_status` sets `enablingTool` when `overdueDays > 0` | Yes — code + asset id + tool | No state minted; `inspect_infrastructure_asset` is the path (`infrastructure-assets.ts:3208–3219`, `infrastructure.ts:432–437`) |
-| Failed asset | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_FENCE`, both with `failedAssetIds` and `repair_infrastructure_asset` | Yes | Failure is a stamped state; cash or construct repair clears it (`infrastructure-assets.ts:3291–3317`) |
-| Blocked grazing/pasture | `PASTURE_ASSET_FAILED` with `repair_infrastructure_asset` | Yes | Gate is read-only; repair clears `failed` (`housing.ts:589–596`) |
-| Lost storage capacity | Not applicable to a fence — barn/storage gates read barns/bins/silos/coolers, not fence (`barnCapacityLossHead` at `infrastructure-assets.ts:1172`, `failedStorageSpoilageFactor` at `:1203`). Out of scope by design. | n/a | n/a |
-| Raised spoilage | Not applicable to a fence — `FAILED_BIN_SPOILAGE_STEP = 0.25` applies to linked bin/silo/cooler (`market-system.ts:631`). Out of scope by design. | n/a | n/a |
-| Storm damage at cap | `STRUCTURE_STORM_DAMAGE` names counts/write-down and enabling tools; damage capped at 40 (storm) / 15+10 (flood) | Yes | `repair_infrastructure_asset` / `protect_flood_assets` (`infrastructure-assets.ts:1438`, `:1942`) |
-| Lien-blocked sale | Not applicable to a fence — structure sales use `lienSaleGuard` on `sell_structure` (`tool-plumbing.md`); an infrastructure asset has no direct sale tool. Out of scope. | n/a | n/a |
-| Insufficient cash on repair | `INSUFFICIENT_CASH` with `enablingTool: 'borrow_operating_line'`, required cents | Yes | State unchanged (`infrastructure.ts:384–393`) |
-| Unbound / failed construct work order | `PRECONDITION_FAILED` with reason and `start_work_order` hint; no `lastConstructWorkOrderId` written | Yes | State unchanged; create/complete a bound `construct_infrastructure` order (`infrastructure.ts:316–344`) |
-| NO_REPAIR_NEEDED / NO_CONSTRUCT_REMAINING | Specific codes; `repairInfrastructureAsset` returns identical state when healthy, `applyInfrastructureConstruction` returns `applied:false` on duplicate work order | Yes | No cash or condition minted (`infrastructure-assets.ts:1014`, `:1083–1094`) |
+**Partially functional.** Every fence-relevant rejection is non-destructive and
+returns a structured code with an enabling tool; no rejected repair mints
+condition or cash. Specificity is uneven: the direct repair and due/failure
+notices name the asset and tool, while the pasture block (`PASTURE_ASSET_FAILED`)
+names only the tool and the status/observation surfaces disagree on the due
+countdown. Housing/storage/spoilage are not fence consequences in this codebase
+and were checked to confirm they are not mis-attributed to a fence.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source |
-|---|---|---|---|
-| Exposed | PASS — each rejection has a registered code and enabling tool | source-verified | `tool-codes.ts`, `registry.ts#providerVisibleTools` |
-| Reachable | PASS — failure states reachable from inspection, Night, storm, flood | source-verified | stages 2, 3, 7 |
-| Executed | PASS — handlers return early with unchanged state on guard failure | source-verified | `infrastructure.ts:313–411` |
-| Effective | PASS — no rejected path mutates cash, condition or `failed` | source-verified | `repairInfrastructureAsset` guards |
-| Observable / recoverable | PASS — every applicable mode names the next tool | source-verified | table above |
-| Settled / durable | PASS — once-keyed theft and repair postings; no double charge | source-verified | `postOnceKeyedLedgerEntry` |
-| Repeatable / economical | PASS technically; economics not re-probed | source-verified | — |
+| Failure mode | Behaviour | Specific? | Evidence class | Source |
+|---|---|---|---|---|
+| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` notice with `enablingTool: inspect_infrastructure_asset`; status `overdueDays > 0` | yes, but countdown is wrong across a year (FENCE-01/08) | source-verified | `infrastructure-assets.ts` 3420–3450; `registry/infrastructure.ts` 446–501 |
+| Failed asset | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_FENCE` notices with `failedAssetIds` and `repair_infrastructure_asset`; status `serviceAvailable:false` | yes | source-verified | `infrastructure-assets.ts` 3450–3530 |
+| Failed repair (cash) | `INSUFFICIENT_CASH` + `borrow_operating_line` before any mutation | yes | source-verified | `registry/infrastructure.ts` 419–430 |
+| Failed repair (no need) | `PRECONDITION_FAILED { reason:'NO_REPAIR_NEEDED' }` | yes | source-verified | `registry/infrastructure.ts` 411–418 |
+| Failed construct claim | `PRECONDITION_FAILED` with reason `no completed construct work order` / `not bound to this asset` / `NO_CONSTRUCT_REMAINING`; cash 0 | yes | source-verified | `registry/infrastructure.ts` 344–410 |
+| Blocked pasture | `PASTURE_ASSET_FAILED` + `repair_infrastructure_asset`; no failed id/kind | partial (FENCE-09) | source-verified | `housing.ts` 572–597 |
+| Lost housing capacity | driven only by barn structures/assets (`FAILED_BARN_CAPACITY_LOSS_HEAD`), never by a fence | n/a | source-verified | `infrastructure-assets.ts` 1346–1363; `registry/housing.ts` 470 |
+| Raised spoilage | driven only by failed `grain_bin`/`silo`/`flower_cooler`, never by a fence | n/a | source-verified | `infrastructure-assets.ts` 1374–1423 |
+| Storm at cap | 40-point cap (`MAX_STORM_STRUCTURE_DAMAGE_PCT`); one charge per event id | yes; but every fence is targeted | source-verified | `infrastructure-assets.ts` 1510–1516, 1550–1600 |
+| Flood at cap | 15-point default cap, up to 25 with runoff; protection clears exposure | partial (FENCE-10) | source-verified | `infrastructure-assets.ts` 1940–2168 |
+| Lien-blocked sale | `sell_structure` returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien`; a fence asset itself has no sale path (only `dispose_infrastructure_asset`, zero cash, no lien check) | yes | source-verified | `registry/structures.ts` 256–272; `registry/infrastructure.ts` 1249–1307 |
+| Rejected repair mints nothing | every refusal returns the original `state` before the engine write | yes | source-verified | `registry/infrastructure.ts` 319–440 |
 
-**Cross-cutting caveat:** after a construct repair, the stale `lastFailureNoticeYearIndex` can suppress a same-year re-failure notice (FN-CONSTRUCT-NOTICE-STAMP). State recovery still works; only the ambient notice is missing. See [findings-and-fixes.md](findings-and-fixes.md).
+## Complete trace
 
-**Finding links:** none owned by this stage.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `repair_infrastructure_asset`, `inspect_infrastructure_asset`, `get_infrastructure_status`, `manage_pasture`/`lease_pasture`/`assign_pasture`, `protect_flood_assets`, `dispose_infrastructure_asset`, `sell_structure` | source-verified |
+| Exact schema | see stage 5 / 7 / 8; repair requires `assetId`, optional `work_order_id`; protect `assetId` (comma list) + `payForSandbags`; dispose `assetId` | source-verified |
+| Availability predicate | phase `M/A/E` (repair/inspect/protect/dispose) or `*` (status); no prerequisite; pasture tools need the relevant field | source-verified |
+| Dispatcher | structured domain rejections; a repeated failing call is locked after 3 attempts per phase (`invokeToolCore`), which is the only cross-attempt penalty | source-verified |
+| Handler | `registry/infrastructure.ts` 273–440, 925–1034, 1249–1307 | source-verified |
+| Engine mutation | only on success; failure paths return `state` unchanged | source-verified |
+| Scheduler/Night caller | `advanceInfrastructureNight` can create a failure the agent must recover from; no auto-repair | source-verified |
+| Persisted state & invariants | failures persist and are invariant-checked; repair clears `failed` and inspection stamps | source-verified |
+| Observation/alert | notices carry `enablingTool`; `assetWatch` reports `serviceState`/`enablingTool` | source-verified |
+| Ledger/NAV settlement | success posts cash; failures post nothing; NAV remains written down until repair | source-verified |
+| Exact source symbols | `infrastructureFieldGate`, `failedInfrastructureKinds`, `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `lienSaleGuard` | source-verified |
+
+## Notes
+
+- `dispose_infrastructure_asset` retires a fence for zero cash and does not run
+  `applyInfrastructureServiceDerates`, leaving any persisted field derate
+  stale. Because no reader consumes `field.infrastructureServiceFactor` today
+  (FENCE-07) the stale value is invisible; see FENCE-12.
+- A `construct` claim in a second crop year is allowed again, so an asset can
+  be restored by +10 per year — but the opening fleet cannot run construct
+  (FENCE-06).

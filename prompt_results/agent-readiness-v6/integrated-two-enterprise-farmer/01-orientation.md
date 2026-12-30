@@ -1,53 +1,38 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-**Audit header:** seed `1` (designated) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · persona: beef cow-calf + alfalfa/cover forage · source-only, runtime **not re-probed**.
+Audit date: 2026-12-28 · Seed: `1` · Ruleset: `realism_v1` · Opening scenario: default seed-1 standard farm · Horizon: 365-day crop-year attempt.
 
-## What the agent must be able to see before starting
+Primary persona: a farmer running a **bees + crop pollination** loop on `F-001` (40 ac).
 
-At the canonical opening the farm has one 40-acre leased field (`F-001`), a 60-head layer herd
-(`H-001`), a starting fleet with tractors/planter/combine/truck/sprayer, a barn, machine shed,
-grain bin, fuel tank, water system and fencing, and 10,000,000 cents of cash
-(`src/farmbench/engine/scenario.ts#buildStartingState`). There is **no cattle herd, no housing, no
-paddock and no mower/baler** - the cattle + forage enterprise must be acquired in-season. That is a
-material setup burden but every step has a registered tool (`buy_livestock`, `create_housing`,
-`establish_paddock`, `assign_pasture`, `buy_machine`).
+## What the agent can see before starting
 
-## Evidence matrix
+`get_field_status`, `get_herd_status`, `get_apiary_quality`, `get_profit_levers`, and `get_observation` are all provider-visible (`providerVisibleTools`, 533 admitted tools) and all five returned `OK` in the seeded orientation probe. The opening farm has one bare 40-acre field (`F-001`), a 60-layer flock (`H-001`), no apiary, 10,000,000 c cash, and a delivered 10-unit fleet. `activeDomains` begins as `['farm','livestock','machinery','storage']`; establishing an apiary adds `apiary` and `bees`.
 
-| Step | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Read fields | `get_field_status` (read-only; fallback keys: ids, cursor, limit) | exactly one entry, `observe` domain, phase `*`, `readOnly:true` | `getFieldStatus` | none | none | reads `state.fields`, zones, soil | field decision projection incl. water service and lime | none (read) | `src/farmbench/tools/registry/observability.ts#getFieldStatus` | source-verified |
-| Read herds | `get_herd_status` (`herd_id`, `detail`, `cursor`, `limit`) | one entry, foundation group, phase `*` | foundation `invokeE2` projection | none | none | reads `state.livestock` | care ages, neglect, withdrawal from `care.ts#careStatus` | none (read) | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | source-verified |
-| Read apiary (out of persona) | `get_apiary_quality` | one entry, foundation group, phase `*` | projection | none | none | reads apiary | siting/forage/bloom/mite/winter risk | none | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | source-verified |
-| Profit levers | `get_profit_levers` (`focus` optional) | one entry, phase `*` | `profitLeversToolEntries` | none | none | reads `PROFIT_OPPORTUNITIES` availability | lever list with `requires` | none | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` | source-verified |
-| Observation | `get_observation` | one entry, `observe`, phase `*` | `observeToolEntries` | none | none | reads settled state only | alerts, deadlines, notices, `pendingInputs`, chances | none | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified |
-| Capacity | `get_action_capacity` | one entry, `scheduler`, phase `*` | `schedulerToolEntries` | none | reads the same budget `createSchedulerSystem` dispatches against | reads crew/fleet/wellbeing | paused orders and predicted clear ticks | none | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified |
-| Active domains | computed from state, not a tool | `farm` always; `livestock` on non-empty herd; `apiary`+`bees` on colonies; `machinery` on fleet; `storage` on structures; `manure` only after an MMP is filed; `aquaculture` on ponds | `activeDomains` | none | called by `hasDomain` gates | domain-capability guard rejects enabled-but-absent domains | capability report | none | `src/farmbench/engine/active-domains.ts#activeDomains` | source-verified |
+## Evidence matrix — orientation stage
 
-## Gate assessment
+| Requirement | Finding | Evidence class | Exact source |
+|---|---|---|---|
+| Public tool surface | `get_field_status`, `get_herd_status`, `get_apiary_quality`, `get_profit_levers`, `get_observation` all returned `OK`; `get_action_capacity` returned the shared phase capacity | runtime-probed | `probes/probe-19-orientation.seed1.log` |
+| Registration / provider visibility | All five orientation tools are admitted; `providerVisibleTools()` returns 533 tools, and the full primary-tool list was present in the probe | runtime-probed + source-verified | `src/farmbench/tools/registry.ts#providerVisibleTools`; `#exportToolSchemas`; `#listTools` |
+| Phase / availability | The five reads are available in the evening opening state. Field status and herd status are read-only; apiary quality is available even with an empty apiary | runtime-probed | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/tools/registry.ts#availableToolsForState` |
+| Tool schema | `get_field_status` accepts `fieldId`/`field_ids`/`cursor`/`limit`/`include_zones` and returns `fields,total,nextCursor,sprayLabelPolicy`. `get_observation` returns the consolidated view (`domains`, `navBasis`, `fields`, `herds`, `apiary`, `workOrders`, `capacity`, `alerts`, etc.) | runtime-probed + source-verified | `input-schema-fallbacks.json`; `probes/probe-19-orientation.seed1.log` |
+| Handler | `observabilityToolEntries` / `foundationToolEntries` project engine readers; `get_profit_levers` reports `levers`, `opportunityReport`, and `caveats` | runtime-probed + source-verified | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` |
+| Shared capacity before starting | `get_action_capacity` exposes `crew: 1`, `machines: 10`, `trucks: 1`, `availableCrewHours: 5.661`, `overheadReserveHours: 1.357`, `apiaryChoreCapacity` (direct-charge, 8/phase), and `livestockChoreCapacity` (direct-charge, 8/phase) | runtime-probed | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Cross-domain coexistence | After apiary establishment, the report reads both `H-001` and `B-001` without state conflict; the bee placement is `near_bloom` with persisted `placementFactor: 0.655` | runtime-probed | `probes/probe-19-beecrop-loop.seed1.log` |
+| Invariants after orientation reads | Dispatcher validates state after every non-read; read-only calls do not mutate state. `assertStateInvariants` is the full hub check; `assertSummaryInvariants` always runs on ticks | source-verified | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Observation / alerts | `get_observation` publishes `domains`, `fields`, `herds`, `apiary`, `workOrders`, `capacity`, `alerts`, `deadlines`, `navBasis`, `settlementBasis` | runtime-probed | `src/farmbench/engine/observe.ts#buildObservation` |
+| Ledger / NAV | Not mutated by orientation reads; the opening cash is 10,000,000 c and `navBasis: "holding"` | runtime-probed | `probes/probe-19-orientation.seed1.log` |
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass (source) | Each orientation tool has exactly one registry entry (counted by name across `src/farmbench/tools`). |
-| Reachable | Pass (source) | All are phase `*`; `get_herd_status` works because the opening has a layer herd; `get_apiary_quality` returns an empty read on the opening. No hidden state is needed. |
-| Executed | Not verified | Read-only dispatch path only; no probe run. |
-| Effective | Pass (source) | Reads are projections of persisted state; `buildObservation` is the single observation authority. |
-| Observable / recoverable | Pass (source) | Every action named by an alert resolves through `enabling-tool-integrity.ts#validateRegisteredToolReference` once the registry installs names. |
-| Settled / durable | N/A | No settlement in orientation. |
-| Repeatable | N/A | Reads.
+## Findings from this stage
 
-Shared capacity is visible before starting: `get_action_capacity` reports crew, machine, truck
-slots, reserve hours, chore hours and owner hours from the same `capacityResourcesForState` /
-`resolveOverheadReserveHours` pair the scheduler uses (`scheduler/index.ts#createSchedulerSystem`),
-so the orientation read cannot disagree with dispatch.
+- The orientation surface discloses both enterprises, prerequisites (no apiary present), shared capacity, and the next enabling tools. No defect found in the orientation reads.
+- `get_herd_status` still reports the pre-existing 60-layer flock. The audit treats that flock as opening background and keeps the audited loop to apiary + crop.
 
-## Notes
+## Gate verdict
 
-- The opening domain set is `farm`, `livestock`, `machinery`, `storage` - **not** `manure` (no MMP)
-  and not `apiary`. Cattle can be bought immediately (a herd exists, so the livestock domain is
-  active). The `manure` domain is a capability-report entry only: `apply_manure` and
-  `manage_manure` carry no `available`/`prerequisite` gate in their registry entries
-  (`src/farmbench/tools/registry/manure.ts`, `.../manure-storage.ts`), so they are callable from the
-  opening; the MMP status surfaces inside the handlers as `planRequired` rather than hiding the
-  tool.
-- No defect found in this stage.
+- Exposed: **yes** (one registry name per tool; provider-visible; schema present).
+- Reachable: **yes** (evening reads returned `OK`).
+- Executed: **yes** (real handlers executed; no state mutation expected).
+- Effective: **yes** (observations reflect persisted seed-1 state).
+- Observable/recoverable: **yes**.
+- Settled/durable: not applicable to reads.

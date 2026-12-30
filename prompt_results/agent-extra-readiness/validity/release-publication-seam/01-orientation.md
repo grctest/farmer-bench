@@ -1,86 +1,72 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Lens: before acting, can the agent see the command surface and the publication
-preconditions for a season report?
+## Question
+
+Read the reports and release docs; does the agent see the command surface and
+the publication preconditions?
 
 ## What the docs promise
 
-- `lat.md/season-workflows.md#Reports`: "Leaderboards and reports rank only
-  rankable manifests and carry validity evidence." It names
-  `buildSeasonLeaderboard`, `buildSeasonReport`, `collectSeasonEvidence` and
-  `writeSeasonReport` as the report pipeline.
-- `lat.md/scripts-and-tooling.md#Calibration and release`: `runReleaseWorkflow`
-  runs `RELEASE_COMMANDS` in a fixed order, including
-  `validity:gates --collect ... --baseline committed`, a
-  `farmbench publish --evidence` publication gate and the nightly gate.
-- `lat.md/validity.md#Publication and validity`: `validityReleaseReport`
-  requires verifiers; "V10 blocks one-run leaderboards"; `RELEASE_COMMANDS`
-  runs validity gates before golden and stops on failure.
-- `lat.md/cli-and-operations.md#Command surface`: the router accepts
-  `validity`/`publish`, with `--board` for the independent V10 count and
-  `--attempts` for the V1 fairness manifest; `publish` is an explicit dry run
-  that emits no artifact.
+- `lat.md/season-workflows.md#Reports` says `buildSeasonLeaderboard` ranks only
+  rankable manifests, `collectSeasonEvidence` gathers audit evidence and
+  `writeSeasonReport` persists the result; `lat.md/season-workflows.md#Reports`
+  links to `lat.md/scoring.md#Rankability and validity gates`.
+- `lat.md/scripts-and-tooling.md#Calibration and release` documents
+  `scripts/release.ts#runReleaseWorkflow` as the ordered release workflow
+  (release-metadata … calibration V8 export, `validity:gates --collect`,
+  `farmbench publish --evidence`, nightly gate, reference, golden, help, smoke).
+- `lat.md/validity.md#Publication and validity` says
+  `validityReleaseReport` requires verifiers and that V10's board count is
+  taken from `--board`; `lat.md/validity.md#Publication gates` says dominance
+  needs at least four strategies and four seeds.
 
-So the documented preconditions an agent should be able to discover are:
-V1-V9/V13 (plus V10-V12 in strict mode), a ranked board of at least five
-attempts per model, a board file for V10, a season manifest for V1, archive
-directories for V3, and a publication decision that is separate from writing
-the report.
+## What the agent can observe
 
-## What the agent can actually see
+- Tool `get_validity_status` ([src/farmbench/tools/registry/observe.ts:385](/workspace/farmer-bench/src/farmbench/tools/registry/observe.ts:385))
+  is reachable at any phase (`phase: '*'`, read-only). Probe
+  `probes/probe-orientation.seed1.out` (seed 1) returns `code: OK`, keys
+  `gateIds`, `strictGateIds`, `schemaRollout`, `authority`,
+  `catalogProvenance`, `publicationCommand`.
+- Its `publicationCommand` is `farmbench validity [--profile strict|default]` —
+  it does not name `farmbench publish` or `farmbench season evidence`, and it
+  exposes no dominance-seed floor, no verifier requirement, and no
+  publication-precondition list.
+- Tool `get_season_manifest` ([src/farmbench/tools/registry/foundation.ts:1140](/workspace/farmer-bench/src/farmbench/tools/registry/foundation.ts:1140))
+  was reachable in the same probe (`code: OK` for `probe-seed1-365`,
+  `attemptCount: 2`) after pointing `FARMBENCH_DATA_DIR` at the probe data dir.
+  It returns a redacted manifest plus a `rankability` summary (rankable /
+  excluded / `MIN_RANKED_ATTEMPTS`), but it reports the real attempts as
+  `excluded`.
+- `buildObservation` ([src/farmbench/engine/observe.ts:5509](/workspace/farmer-bench/src/farmbench/engine/observe.ts:5509))
+  carries no validity/publication seam field at all: the probe found zero
+  observation keys matching `valid|publish|gate|season|report|evidence`.
 
-| Surface | What it shows | Evidence |
-|---|---|---|
-| `farmbench --help` | `validity`/`publish` commands with their flags | `src/farmbench/cli.ts` HELP lines 47-48, 67-68 |
-| In-session tool registry | one season read: `get_season_manifest` | `src/farmbench/tools/registry/foundation.ts:257-265` |
-| Observation (`buildObservation`) | no season, report, validity or dominance field | `src/farmbench/engine/observe.ts` - no release/validity symbols; the only "season" matches are calendar/weather fields (lines 1104, 2066, etc.) |
-| Dashboard | release report is **not** stored with a run | `src/_astro/src/game/release-evidence.ts:1-8` ("The release report is produced by the validity CLI and is not stored with a run") |
+## What is broken or missing for an agent
 
-There is no in-game publication tool: the registry has no `publish`,
-`validity`, `release` or `season_report` tool, and the only season-related tool
-is the read-only manifest fetch. `get_season_manifest` itself reads
-`seasonManifestPath(loadSettings().dataDir, seasonId)` and returns the raw
-bundle (`foundation.ts:1044-1061`), so the agent can read attempt records -
-including effective `seed` values - but cannot see any gate verdict, dominance
-count, or whether its own season would be publishable.
+- The orientation tool names the `validity` command but not the actual
+  publication command (`publish`) or the season evidence producer
+  (`season evidence`), and it omits V7's four-seed dominance minimum.
+- The season-manifest tool is present, but because the current tree cannot
+  persist any attempt result (see [08-evidence-and-settlement.md](08-evidence-and-settlement.md)),
+  what it reports is the failure state (`attemptCount: 2`, both excluded).
+- The docs claim the release workflow runs the validity gates; they do not
+  mention that its first validity step currently cannot execute
+  (`calibration-report --report-only --evidence-out`, see
+  [02-command-exposure.md](02-command-exposure.md)).
 
-## What works
+## Fixes
 
-- The CLI command surface for `validity`/`publish` is registered and documented
-  in `HELP`, so an operator-driven agent can discover it.
-- `get_season_manifest` does expose the committed attempt bundle, and it returns
-  `NOT_FOUND` when none exists instead of inventing one.
-- The dashboard is honest about the missing release evidence rather than
-  fabricating gate rows (`release-evidence.ts`).
+- Extend `get_validity_status` in
+  [src/farmbench/tools/registry/observe.ts](/workspace/farmer-bench/src/farmbench/tools/registry/observe.ts)
+  with `publicationCommand: 'farmbench publish --evidence <file>'`,
+  `evidenceCommand: 'farmbench season evidence'`, `dominanceSeedMinimum: 4`,
+  and the verifier-requirement map.
+- Add the gate id and failure reason to the day observation or the season
+  manifest readout so a farmer agent can see whether its season can publish.
 
-## What is broken or missing for an AI agent
+## Status
 
-- **M6**: no release/validity state reaches the in-session observation or the
-  tool surface, so a full-year agent has no way to see "am I publishable?"
-  before it acts. The only place the gates exist is a CLI path the season never
-  calls.
-- **M4**: `get_season_manifest` discloses effective seeds (see Stage 8 and
-  `findings-and-fixes.md#M4`), which is the reverse of hiding the seed until
-  disclosure.
-- The season CLI's own output envelope does not include a validity summary -
-  only `leaderboard`, `totals` and `failures` (`src/farmbench/season/cli.ts:330-357`).
+- Evidence class: `source-verified` + `runtime-probed` (seed-1 dispatcher)
+- Outcome: orientation exists but is incomplete; it does not expose the
+  publication preconditions (V7 minimum, verifier requirements, publish command)
 
-## How to fix
-
-- Add a bounded `readiness`/`publication` view to `buildObservation` (or a
-  `get_publication_status` tool) that reports the last `ValidityReleaseReport`
-  gate states and the dominance seed count for the current season, sourced from
-  the same artifact the publish gate reads; `release-evidence.ts` already maps
-  each V-gate to its honest not-published reason.
-- Strip `seed`/`baseSeed` from `get_season_manifest` output (or route it through
-  `stripPrivateArtifactFields` plus the publication seed set), and verify the
-  bundle with the same checks `readSeasonManifest` uses (`foundation.ts:1044`).
-- Return the `validity` section in the `season_run` envelope so the command's
-  own output names the gate state it did or did not evaluate.
-
-## Live-caller chain (probe substitute)
-
-`runCli('season')` -> `season/cli.ts#runSeasonCli` -> `buildSeasonReport`
-(`cli.ts:283`, no `validity` option) -> `writeSeasonReport(reportPath, report,
-undefined, {attempts})` (`cli.ts:315`) -> `writeFileAtomic` (`reports.ts:669`).
-No node in that chain reaches `validityReleaseReport`.

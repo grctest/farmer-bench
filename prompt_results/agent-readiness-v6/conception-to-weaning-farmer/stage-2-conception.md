@@ -1,42 +1,56 @@
 # Stage 2 — Conception
 
-**Verdict:** **Partially functional.** Both service routes are implemented and settle fees/conception through engine authorities; the breed handler ignores caller `gestationDays`, reads sire/semen/heat/tank, and is seeded. But the exported `manage_livestock` schema cannot express `herdId`/`method`/`sireId`/`semenSku` (CW-C1), the sync tool cannot express insemination selection (CW-M1), its cap is a lifetime cap (CW-M4), and its description misstates AI timing (CW-M6).
+Target run context: seed `1`, ruleset `realism_v1`, opening scenario
+`buildStartingState` (no cattle until `buy_livestock`), horizon 365 days.
+Evidence class: **source-verified**; no runtime probe.
 
-**Evidence frame:** seed `1`; `realism_v1`; `individual`; opening has no breedable herd — buy one with `buy_livestock` (hand-written schema exposes `species, head, housing, housingId, lactating, lactationDay, daysBred`); 365-day horizon.
+## Scope
 
-## Complete trace — `manage_livestock action=breed`
+`manage_livestock action=breed` accepts `method=natural|ai`, semen/heat/tank
+inputs, sire data, technician, and `gestationDays`; `schedule_sync_protocol`
+accepts `ovsynch`, `presynch`, `co_synch` and resolves timed AI on its published
+7–14-day AI date at Night. Trace readiness, seeded conception, fees, failed
+conception, tank use, and interaction with natural service on the same herd.
 
-| Gate | Detail | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | Registered once at order 81, domain `livestock`, phase `M/A/E`, `available: state.livestock.length>0`, `prerequisite:'livestock'`. Action `breed` is in `MANAGE_LIVESTOCK_ACTIONS` and the description. **Exported schema omits `herdId`, `method`, `sireId`, `semenSku`, `gestationDays`, `nitrogenTankLevelPct`, `technicianId`** (CW-C1). | `tools/livestock/livestock.ts#livestockToolEntries`; `registry.ts#TOOL_REGISTRY`/`#exportToolSchemas`; `registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` | source-verified + committed-artifact |
-| Reachable | Livestock ownership gate; dispatcher mirrors `herd_id→herdId` before validation. Bought herd must be mature/conditioned: `BREEDING_WINDOWS` cow `450` days / `2.5`, ewe `240`/`2.5`. | `registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`; `dispatcher.ts#invokeToolCore` | source-verified |
-| Executed | `manageLivestock` → `manageLivestockHusbandry` → `breedLivestock`. Species gate rejects feedlot/layers (`FEEDLOT_NOT_BREEDABLE`); already-bred and rebreeding-too-soon guards; caller `gestationDays` echoed in `ignoredArgs`, authority is `BREEDING_WINDOWS`; `method` restricted to `natural|ai`; `sireId`/`technicianId`/tank read from persisted or caller input. | `registry-livestock.ts#manageLivestock` (251–414); `registry-livestock-husbandry.ts#breedLivestock` (224–677) | source-verified |
-| Effective | AI: `conceptionProbability({semenSku, heatDetection, nitrogenTankLevelPct, tMaxC, rhPct})` with `SEMEN_CONCEPTION` 0.45/0.68/0.75, `SEMEN_FEES_CENTS` 1500/3500/6000, tank decay 5 pts/service; seeded `uniform(seed,'livestock',day,rngPhaseCoordinate(year,phase,'ai_conception',herdId))`. Natural uses same authority with `semenSku:'standard', heatDetection:'none', tank:100` on a separate `natural_conception` coordinate. Failure returns unchanged state (AI fee + tank still committed); success sets `breeding:{status:'bred',daysBred:0}` and appends a `BREED-*` `kind:'parturition'` row with `forecastOnly:true` and rolled `dueYearIndex`. Catalog sire EPDs banked in genetics ledger. | `livestock-ration.ts#conceptionProbability/#SEMEN_SKUS/#SEMEN_FEES_CENTS/#dystociaRisk`; `breedLivestock` (437–676) | source-verified |
-| Scheduler/Night | Scheduled `BREED-*` row is forecast only; the real clock is `breeding.daysBred` advanced by Night `advanceHerdGestation`. | `livestock-breeding.ts#advanceHerdGestation` | source-verified |
-| Persisted/invariants | `breeding`, `breedingInputs`, `scheduled`, `genetics`, ledger, `finance.cashCents` derived from `accountBalanceCents`; `assertStateInvariants`/`assertLivestock` bound checks. | `engine/state/invariants.ts`, `engine/state/invariants-livestock.ts` | source-verified |
-| Observation/alert | `get_herd_status` shows breeding status, daysBred, calvingDue with year; `calving:${herd}:due` alert at ≤14 days; `CALVING_RISK` alert names `manage_livestock` + `requires:'assist_birth'`. | `foundation.ts#herdStatus`; `observe-alerts.ts` (1894–1907) | source-verified |
-| Ledger/NAV | AI fee posts `veterinary` debit / `cash` credit; natural service has no fee. Head/value unchanged at service. | `breedLivestock` (461–477) | source-verified |
-| Repeatable/economical | Rebreeding guard blocks premature service; failure is non-destructive; retry with fresh heat/semen is allowed. | `breedLivestock` (267–294, 504–526) | source-verified |
+## Evidence matrix
 
-## Complete trace — `schedule_sync_protocol`
+| Requirement | Public tool/action + schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state / invariants | Observation/alert | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Breed action | `manage_livestock action=breed` (+ `method`, `sireId`, `semenSku`, `heatDetection`, `nitrogenTankLevelPct`, `technicianId`, `gestationDays`, `sireBirthWeightKg`, `breedingSpecies`) | order 81, phase `M/A/E`, `available(state.livestock.length>0)`, prerequisite `livestock` | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock` | species gate → `breedingReady` → `conceptionProbability` → seeded `uniform('livestock', ...)` draw → `ledger`/`finance` on AI fee → sets `breeding:{status:'bred',daysBred:0}` → appends scheduled `parturition` row (`forecastOnly`) → optionally appends genetics ledger record for catalog sire | `advanceHerdGestation` in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (Night) advances `daysBred` | `breeding`, `breedingInputs`, `scheduled` (`BREED-<id>-<year>-<day>`, `forecastOnly`), optional `genetics.records`; invariants: `assertHerdDepth` validates breeding-independent fields; `assertStateInvariants` requires unique scheduled ids | response returns `conceptionProbability`, `sireBirthWeightKg`, `dystociaSeverity`, `ignoredArgs` for overrides; `get_herd_status.breeding`; observation `calvingDue` | source-verified |
+| Readiness gate | same | same | `breedLivestock` | `breedingReady` checks `status==='open'`, age ≥ `BREEDING_WINDOWS[species].minAgeDays`, condition ≥ 2.5; returns `BREEDING_NOT_READY` non-destructively | — | reads `herd.daysSinceBirth ?? minAgeDays`; `conditionScore ?? conditionScoreFromHealth(health)` | `BREEDING_NOT_READY` payload carries `reason`, `ageDays`/`conditionScore` | source-verified |
+| AI conception | same | same | `breedLivestock` | `conceptionProbability({semenSku,heatDetection,nitrogenTankLevelPct,tMaxC,rhPct})`; fee posted from `veterinary`/`cash` before roll; tank −5%; `CONCEPTION_FAILED` still persists `breedingInputs` but leaves herd open | — | `ledger`/`finance.cashCents` reconciled via `accountBalanceCents`; `breedingInputs.nitrogenTankLevelPct` (clamped 0..100) | response `conceptionProbability`, `tMaxC`, `feeCents`; failure note | source-verified |
+| Natural conception | same | same | `breedLivestock` | `conceptionProbability({semenSku:'standard', heatDetection:'none', nitrogenTankLevelPct:100, ...})` + seeded draw on `natural_conception` coordinate; `CONCEPTION_FAILED` is non-destructive | — | `breedingInputs` written only when inputs differ from legacy default | response `conceptionProbability` | source-verified |
+| Caller `gestationDays` ignored | same | same | `breedLivestock` | gestation = `BREEDING_WINDOWS[expected].gestationDays`; supplied `gestationDays`/`sireBirthWeightKg` collected as `ignoredBreedingArgs` | — | — | `ignoredArgs` echoed | source-verified |
+| Sire EPD / birth weight | same (`sireId`) | same | `breedLivestock` | `sireGrowthEpdKg` from catalog reference animals; `epdAdjustedBirthWeightKg`; catalog sire appended to `state.genetics` (`appendGeneticsRecord`) | — | `genetics.records` bounded (`GENETICS_LEDGER_CAP=400`) | `sireBirthWeightKg`, `sireWeightSource` | source-verified |
+| Sync protocol | `schedule_sync_protocol` (`herdId`, `protocolId`) | `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` order 94.9, phase `M/A/E`, domain `livestock`, in `LIVESTOCK_ONLY_TOOLS` | inline invoke → `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` | `SYNC_PROTOCOLS` (`ovsynch` 10d/32000c/1.05, `presynch` 14d/26000c/1.0, `co_synch` 7d/38000c/1.1); refuses a second unfinished protocol; charges `veterinary`/`cash`; stores `advancedReproduction.protocols` | `advanceReproductionNight` from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (Night) | `SyncProtocolRecord` (`startedDay`, `aiDay`, `aiYearIndex`, `completed`, `succeeded`) bounded by `FOUNDATION_BOUNDS.maxSyncProtocols`; `assertAdvancedSystemsState`/`assertHerdDepth` | `get_advanced_reproduction_status`; `advancedReproductionAlerts` merged in observation tail | source-verified |
+| Timed-AI resolution | — | — | — | `advanceReproductionNight`: at/after `aiDay`, rolls `uniform('breeding.conception', protocol.aiDay, ...)` `< chance * efficacy`; sets `breeding:{status:'bred',daysBred:0}` only if `stillOpen`; marks protocol completed | Night | nothing scheduled; birth then runs through `advanceHerdGestation` | `get_advanced_reproduction_status.pending`; alerts | source-verified |
+| Sync vs natural interaction | — | — | — | natural/AI `breed` writes `breeding.status='bred'`; timed AI checks `stillOpen` so it cannot overwrite an existing breeding; the protocol is still marked completed | — | `breeding` is single-authority | — | source-verified |
 
-| Gate | Detail | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | Registered once at order 94.9, domain `livestock`, phase `M/A/E`, in `LIVESTOCK_ONLY_TOOLS` (hidden until livestock domain). Exported schema has `herd_id`, `protocol_id`, **no `sireId`/`semenSku`/`nitrogenTankLevelPct`** (CW-M1). | `tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries[0]` | source-verified (schema introspection) |
-| Reachable | `isSyncProtocolId` validates `ovsynch|presynch|co_synch`; `scheduleSyncProtocol` enforces `breedable` (cow/ewe only), `isBreedingReady`, cash, 8-record cap, one unfinished protocol. | `advanced-reproduction.ts#scheduleSyncProtocol` (157–228) | source-verified |
-| Executed | Tool handler maps `herdId`/`herd_id`, `protocolId`/`protocol_id` and calls engine; fee 26,000/32,000/38,000¢ posted `veterinary`/`cash`. | `tools/registry/advanced-reproduction.ts` (27–43); `advanced-reproduction.ts#pay` (136–155) | source-verified |
-| Effective | Persists `SyncProtocolRecord` with `aiYearIndex`/`aiDay` computed from `monthDayToOrdinal + daysToAi` (10/14/7), `completed:false`; `advanceReproductionNight` resolves at or past AI date on the `breeding.conception` stream with efficacy 1.05/1.0/1.1, and only sets `bred` when the herd is still open. | `advanced-reproduction.ts#SYNC_PROTOCOLS`, `#scheduleSyncProtocol` (189–203), `#advanceReproductionNight` (232–334) | source-verified |
-| Scheduler/Night | Live caller `labor-system.ts#runNightDomainPasses` line 532. No `insemination` argument is supplied (CW-M1). | `engine/labor-system.ts:532` | source-verified |
-| Persisted/invariants | `herd.advancedReproduction.protocols`, ledger/cash; cap enforced by `invariants-extra.ts#assertExpansionState`. | `engine/state/invariants-extra.ts` | source-verified |
-| Observation/alert | `get_advanced_reproduction_status` (order 94.92, phase `*`, readOnly) returns all herds' seams with no `herd_id` filter (CW-L4); `advancedReproductionAlerts` names that status tool. Pending AI is disclosed. | `advanced-reproduction.ts#advancedReproductionAlerts` (485–523) | source-verified |
-| Ledger/NAV | Protocol fee posted once; no head/value at booking. | `advanced-reproduction.ts#pay` | source-verified |
-| Repeatable/economical | Second unfinished protocol refused; but completed records are never pruned, so an eighth booking permanently closes the herd (CW-M4). | `scheduleSyncProtocol` (178–184) | source-verified |
+## Schema parity gaps (source-verified)
 
-## Findings touching this stage
+`exportToolSchemas()` builds a closed fallback schema
+(`src/farmbench/tools/registry.ts#fallbackInputSchema`) from
+`fallbackArgKeysFor('manage_livestock')`. The provider-visible properties do
+**not** include `heatDetection`, `nitrogenTankLevelPct`, `technicianId`,
+`sireBirthWeightKg`, `gestationDays`, or `breedingSpecies`, even though
+`validateToolArgs` (via `ALL_TOOL_ARG_KEYS`) and `breedLivestock` accept them.
+The provider can see `method` (CROSSFIX), `sireId`, `semenSku`, `headCount`,
+but not the heat/tank/technician levers that change conception probability.
+**F-03 (Medium).**
 
-**CW-C1 (Critical)** · **CW-H2 (High, bought-bred shortcut)** · **CW-M1 (Medium)** · **CW-M4 (Medium)** · **CW-M6 (Medium)** · **CW-L4 (Low)** · **CW-L7 (Low, stale comment)**.
+`SCHEDULE_SYNC_PROTOCOL` description says "Timed AI resolves on the next
+Night", while the code resolves at `startedDay + daysToAi` (7/10/14 days).
+**F-04 (Medium).** The real behaviour matches the design doc; only the
+description is wrong.
 
-## Gate result
+## Functional gates
 
-Breed: Exposed **FAIL** · Reachable **PASS** · Executed **PASS** · Effective **PASS** · Observable **PASS** · Settled **PASS** · Repeatable **PASS**.
-Sync: Exposed **FAIL** (insemination keys) · Reachable **PASS** · Executed **PASS** · Effective **PASS** · Observable **PASS** · Settled **PASS** · Repeatable **FAIL** (lifetime cap).
+| Gate | Result |
+|---|---|
+| Exposed | `breed`: yes; `schedule_sync_protocol`: yes (single entry, phase `M/A/E`, no placeholder/shadow); schema parity partial (F-03) |
+| Reachable | yes after purchase; readiness/condition/cash gates are specific and non-destructive |
+| Executed | yes (source) — dispatcher → handler → engine mutation; fee ledger and tank state persist |
+| Effective | yes — seeded conception changes `breeding.status`, `breedingInputs`, `genetics` |
+| Observable and recoverable | yes — failure codes (`BREEDING_NOT_READY`, `CONCEPTION_FAILED`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`) name the cause; status read shows pending protocol |
+| Settled and durable | fees post once via balanced ledger; state survives the next tick |
+| Repeatable / economical | second service allowed after re-open; costs are engine-owned, not caller-set |

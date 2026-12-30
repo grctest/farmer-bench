@@ -1,28 +1,75 @@
-# Stage 6 — Price and terms
+# 6. Price and terms
 
-Question: do complaints change prices, contracts or access beyond a standing number?
+## Scope
 
-## What works
+Do complaints change prices, contracts or access, beyond a standing number?
 
-- **source-verified** `trade_with_neighbour` prices farm/beekeeper trades by that neighbour's standing: `communityTermsMultiplier` when buying, `communityStandingMultiplier` when selling, including the bushed-grain path that settles through `sellSpotLot` with an engine-derived price (tools/registry/community.ts:176-186, 1021-1116).
-- **source-verified** the co-op delivery premium is gated by the `neighbour-coop` standing band (friendly or better) and publishes both the threshold band and constant (tools/registry/community.ts:677-691, 857-865), and co-op capital-call default/failure dock that same neighbour (coop-system.ts:303-314, 705-716).
-- **source-verified** competing neighbour bids in lease auctions rise with neighbour standing (`standingFactor = 0.88 + standing/100 * 0.2`, lease-engine.ts:842-890; consumed at tools/registry/land-auctions.ts:207-221, 423-435).
-- **source-verified** the standing NAV book prices every neighbour at 400 cents/point in both bases (scoring.ts:629-653), and the observation labels a community terms multiplier beside co-op standing (observe.ts:4571-4574).
-- **source-verified** the priced-spray standing channel exists end to end (`sprayStandingMultiplier` → `crop_protection` debit) but only when the opt-in flag is on (run-config.ts:336-340; work-order-planning.ts:546-550; crop-operations.ts:943-964).
+## What works (runtime-probed)
 
-## Gaps
+- **Neighbour trade prices move with standing, in cash.** Through the public
+  `trade_with_neighbour` tool on seed 1:
+  - buy 100 L diesel from Hansen: 12,600c at standing 0 → 12,000c at 50 →
+    11,400c at 100 (terms multiplier 1.05 → 0.95);
+  - sell 100 kg hay to Hansen: 1,700c at 0 → 1,800c at 50 → 1,900c at 100
+    (standing multiplier 0.95 → 1.05).
+  The multiplier applied is exactly `communityTermsMultiplier` for buys and
+  `communityStandingMultiplier` for sells
+  (`tools/registry/community.ts:178`), and each settled trade also adds _+1
+  (buy) / +2 (sell) standing and mirrors the reputation record.
+- **Co-op premium band.** `deliver_to_coop` pays the channel
+  `price_premium_pct` (2% on the `coop_contract` channel) only when the
+  neighbour-coop band is at or above `friendly` (standing ≥65)
+  (`tools/registry/community.ts:123`, `:715`). At neutral 50 the premium is 0;
+  a run must earn 15 points of co-op standing (donations or trade) to unlock it.
+- **Land-auction access/price.** Neighbour lease bids scale with standing
+  (`lease-engine.ts:859`: `0.88 + standing/100 × 0.2`), so a docked neighbour
+  bids less aggressively and the farm can lease land more cheaply.
+- **Ancillary revenue.** Agritourism revenue multiplies by
+  `communityStandingMultiplier(averageStanding)` (`diversified-enterprises.ts:680`).
+- **Optional spray pricing.** The spray bill multiplier
+  (`work-order-planning.ts:559`) prices spraying on the nearest sensitive
+  neighbour's standing when `runConfig.sprayStandingPricingEnabled` is set;
+  `get_drift_risk`/`sprayBillPricing` expose the row.
+- **Terms multipliers are visible.** `get_reputation({counterpartyId:
+  'neighbour:<id>'})` returns `termsMultiplier`, `band`, `complaints`.
 
-- No default market, contract or access consequence exists: complaints move a ±400c/point book entry and optional neighbour-trade prices. Engine complaints never target `neighbour-coop`, so the one band-gated premium cannot respond to complaints (NF-1).
-- Higher neighbour standing makes lease-auction competitors bid higher, so good neighbourship raises the farm's cost of acquiring land (lease-engine.ts:867-883) - the sign of the standing→economics channel is mixed.
-- Hostile standing still refuses nothing (F4); `communityStandingBand` has no refusal consumer (tools/registry/community.ts:457; community.ts:132-140).
-- `COOP_PREMIUM_MIN_NEIGHBOUR_STANDING` is displayed but not used for eligibility (NF-13).
+## What is broken or missing for an AI agent
 
-## Fix
+1. **No contract or access is actually revoked by a complaint.** A hostile
+   neighbour will still buy/sell, still bid on leases (just lower), and the
+   co-op premium is the only yes/no gate. There is no field-access denial,
+   contract cancellation, or accepting-buyer loss on the neighbour rail.
+2. **The acceptance gate for a sale to a neighbour is quality-only**
+   (`neighbourSaleBlock`), not standing: a hostile neighbour still buys any
+   conforming lot at 0.95×. So a complaint never blocks a market exit.
+3. **Spray-term pricing is dormant in the default run** (`sprayStandingPricingEnabled`
+   unset → `pricedSprayStandingMultiplier` returns 1 or is not applied at
+   work-order creation). Only `scheduler`/`quote` read-back shows the multiplier
+   even when off.
+4. **The economic sign of punishment is mixed.** Complaints reduce the
+   neighbour's *buy* multiplier (inputs cheaper) and their lease bids, so the
+   agent is mechanically rewarded for filing complaints in some routes while the
+   standing NAV book and sale multiplier punish it (~$4/point vs ~1%/point).
+   The net edge is not published anywhere.
+5. **Terms effects are neighbour-only** except the co-op premium (via the coop
+   neighbour row). Buyers, elevator contracts, futures and input suppliers are
+   driven by different `reputation` scores (`COUNTERPARTY`), not by neighbour
+   standing.
 
-- Add one default access/pricing consequence (e.g. neighbour-standing factor on direct or elevator terms, or a Night cash mitigation/fine), and a refusal at hostile standing with an apology/mediation tool.
-- Make co-op premium eligibility read the published threshold constant.
-- Decide and document the auction direction (standing as neighbour wealth vs neighbour goodwill).
+## Fixes (file/symbol level)
+
+- `src/farmbench/tools/registry/community.ts:1662` — add a hostile-neighbour
+  delivery/access refusal or a standing-scaled capacity limit if complaints are
+  meant to close access.
+- `src/farmbench/tools/registry/community.ts:715` — expose the current premium
+  eligibility result in `get_community` so the threshold is visible before a
+  delivery is attempted.
+- `src/farmbench/tools/registry/community.ts` (`get_community`) — publish the
+  2% premium and the ≥65 band alongside `donationRules`.
+- `src/farmbench/engine/run-config.ts:342` — decide whether spray standing
+  pricing is part of the standard rule set.
 
 ## Evidence
 
-**source-verified** consumers above; **committed-artifact** none. No runtime probe was run.
+- `probes/probe-price-terms.seed1.out` — buy table 0/20/50/80/100, sell table
+  0/20/50/80/100, band/co-op eligibility table, channel premium 2%.

@@ -1,97 +1,78 @@
-# Verification - beef cow-calf
+# Verification
 
-This file records what was checked, how, and what was deliberately not run. No runtime probe was
-authorized for this audit, so there is no `runtime-probed` evidence anywhere in this folder.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. This pass performed **no runtime probe**, no tests, no lint, no typecheck, no `lat check`, no full check, and no live-provider call.
 
-## Evidence classes
+## Run identity and non-reprobe statement
 
-| Class | Meaning in this audit |
+| Field | Setting |
 |---|---|
-| source-verified | Read in the current `src/farmbench/**` at the cited symbol |
-| committed-artifact | `lat.md/`, catalog JSON, root `README.md`, `CHANGELOG.md` |
-| runtime-probed | **None** - no seed, test or provider was executed |
-| historical | The prior reports in this folder, used only as leads |
+| Seed / repeats | `1`; `2` and `3` recorded as planned replay seeds but not executed |
+| Ruleset | `standard` |
+| Opening state | `buildStartingState` seeds layer `H-001`; beef enterprise requires `buy_livestock` |
+| Observability / detail | `full` / `herd`; `individual` uses a full table for mammals |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730-day carry-over not executed |
+| Authorized public-dispatcher probe | **None** — no exact call, seed, or hash was produced |
 
-## Evidence base read
-
-- `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`,
-  `lat.md/community-welfare.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
-  `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/scoring.md`, `lat.md/simulation.md`,
-  `lat.md/architecture.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`,
-  `lat.md/glossary.md`, `lat.md/finance-night.md`, `lat.md/compliance-trade.md`,
-  `lat.md/environmental-systems.md`, `lat.md/design-decisions.md`, `lat.md/events-markets.md`,
-  `lat.md/finance.md`, `lat.md/testing.md`, `lat.md/catalog.md`, `lat.md/engine-support.md`,
-  `lat.md/core-primitives.md`, `lat.md/machinery-labor.md` plus targeted sections of the remaining
-  top-level docs (the full set of non-test markdown files under `lat.md/` was swept; the ones above
-  are the ones whose text is cited) [committed-artifact].
-- Root `README.md` and `CHANGELOG.md` [committed-artifact].
-- `src/farmbench/catalog/data/animals/animals.json`, `src/farmbench/catalog/data/products/livestock.json`,
-  `src/farmbench/catalog/data/genetics/genetics.json` [committed-artifact].
-- Prior reports in `prompt_results/consequences/animals/01-beef-cow-calf/` [historical].
+**Non-reprobe statement:** No runtime behavior, replay, or economic outcome was observed. Every statement in the report is derived from current source, catalog artifacts, or explicitly identified historical text. `survivorsAfterDays` is advisory and is not used as evidence of death, sale, or NAV.
 
 ## Source-derived checks
 
-| Check | Source | Result |
+| Check | Result | Evidence class |
 |---|---|---|
-| Opening scenario seeds only `H-001` (layer) | `src/farmbench/engine/scenario.ts#LIVESTOCK` | Confirmed; beef must be bought |
-| Beef purchase bounds 6-40, cap 40 | `registry-livestock-sales.ts#HERD_MIN_CAPACITY_CAPS`/`#HERD_CAPACITY_CAPS`, `livestock-constants.ts#HERD_HOUSING_CAPS` | Confirmed |
-| Generated herd id comes from state | `registry-livestock-sales.ts#allocateHerdId` (`createId('herd', highWater)`, `herdIdHighWater`) | Confirmed; exact id not asserted |
-| Live mortality authority | `livestock-tick-helpers.ts#settleMortality`, `livestock-value.ts#removeHeadAndValue`/`#applyMortalityWriteDown` | Confirmed |
-| `survivorsAfterDays` is advisory | `calibrated-livestock.ts#survivorsAfterDays`; only caller `#cohortSurvivorProjection`, re-exported by `livestock.ts` with no live consumer | Confirmed; never credited with a death or sale |
-| Feed/water shortfall prices mortality | `livestock-reserves.ts#dailyMortality` (feed 0.02, water 0.035), `#conditionDrift` | Confirmed |
-| Water freeze state from persisted truth | `livestock-reserves.ts#waterFreezeFraction`, `livestock-tick.ts#thermalReserveForHerd` | Confirmed; `heated` persists (FB-08) |
-| Pasture rotation gates | `grazing.ts#checkRotation`/`#rotationGate`, `PADDOCK_REST_DAYS_REQUIRED = 21`, `PARASITE_DECAY_PER_REST_DAY = 0.95` | Confirmed; daily intake ignores paddock (FB-19) |
-| Overstocking priced twice | `housing-grazing.ts#overstockingConditionPenalty`/`#overstockingMortalityUplift`, `livestock-welfare.ts#herdWelfare` | Confirmed |
-| Disease spread authority | `livestock-disease.ts#advanceHerdDisease`, `livestock-cohorts.ts#withinHerdIncidencePct`/`#advanceAnimalsSeir` | Confirmed; pen-isolated |
-| Shared water input unused | `advanceHerdDisease` `sharedWater` option; no caller passes it | Confirmed (FB-21) |
-| Paid mitigation floor | `advanceHerdDisease` `Math.max(1, introductionMultiplier)` | Confirmed (FB-16) |
-| Dystocia at natural calving | `livestock-tick.ts` dystocia block, `livestock-husbandry.ts#dystociaAtCalving` | Confirmed |
-| Colostrum window 2 days | `livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS`, `#colostrumStatus`, `#giveColostrum` | Confirmed |
-| Colostrum counters reset only at birth | `resetColostrumForYear` called from `recordHerdBirth` only | Confirmed (FB-23) |
-| Sale gate codes | `livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES`/`#livestockSaleGate` | Confirmed; clinical sick, standstill, quarantine, material vector, control zone, withdrawal, deadstock, certificate, maturity |
-| Caller clear flags ignored | `livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS` | Confirmed |
-| Restricted-product script | `livestock-husbandry.ts#assessTreatmentPrecision` vs `#vetScriptFor` | Confirmed gap (FB-03) |
-| Disposal compounding always on | `livestock-husbandry.ts#advanceDisposalCompounding`, `finance/lifecycle-night.ts#disposalCompoundingNight`, `finance-system.ts` | Confirmed; `enableDisposalCompounding` unread |
-| Disposal night key | `advanceDisposalCompounding` `${key}@${clockOrdinal}` | Confirmed; prior one-shot finding resolved |
-| Disposal clock basis | `staleDisposalClock` `Math.max(...outstandingOrdinals)` vs `predation.ts#deadStockDisposalGate` `Math.min` | Confirmed (FB-09) |
-| Disposal evidence source | `care.recentTasks`, `MAX_CARE_TASK_RECORDS = 20` | Confirmed (FB-29) |
-| Pen-cleaning species guard | `care.ts#penCleaningDueDays` | No species guard; prior finding resolved |
-| Cull class for beef | `livestock-cohorts.ts#cullClassForHerd` generic tail | Confirmed ignores disease/health/lameness (FB-14) |
-| Auction ignores cull class | `registry-livestock-depth.ts` auction branch `auctionBookValueCentsPerHead` | Confirmed |
-| Processing lot value | `animal-care.ts#process_livestock`, `animal-enterprises.ts#livestockProductLotAmounts` | Confirmed catalog-price lot (FB-07) |
-| Product-sale welfare scope | `registry-livestock-sales.ts#sellLivestockProduct` | Confirmed species-wide and chicken-only processing quality (FB-13) |
-| Weaning age source | `registry-livestock-followups.ts#weanFollowup`, `livestock-growth.ts#weanEligibility` | Confirmed dam age (FB-06); `process_livestock` has a weight fallback |
-| Missed pickup receivable | `livestock.ts` pickup block, `market-system.ts#settleProcessingItems` | Confirmed no write-off (FB-04) |
-| Lien on livestock-product sale | `registry-livestock-sales.ts#sellLivestockProduct` vs `lender.ts#lienSaleStatusForLot` callers | Confirmed absent (FB-05) |
-| Herd collateral | `lender.ts#resolveCollateralValueCents` | No livestock branch (FB-05) |
-| NAV herd adjustment | `zone-observability.ts#livestockNavValueCents`, `scoring.ts#environmentalQualityBreakdown` | Confirmed opening-relative only (FB-02) |
-| Weight monotonicity | `livestock-tick.ts#finalizeHerdTick`, `livestock-cohorts.ts#advanceAnimalsGrowth` | Confirmed never falls (FB-12) |
-| SEIR dead rows | `advanceAnimalsSeir`, `livestock-detail-tick.ts#advanceHerdDetail` | Confirmed unsettled (FB-18) |
-| Manure handling wage | `livestock-tick.ts` swine-only Night block | Confirmed (FB-15) |
-| Water test/treat | `registry-livestock.ts#waterLivestock` | Caller nitrate/salinity; treat writes no quality (FB-17) |
-| Livestock detail selection | `run-config.ts#resolveRunConfig` | Hardcoded `individual` (FB-27) |
+| `beef_cow_calf` catalog row and products | Present: `animals.json` id `beef_cow_calf`; products `beef-calf`, `cull-cow`, `manure`; feed 12 kg, water 50 L, purchase 150,000c | `committed-artifact` |
+| Housing cap / minimum | `HERD_HOUSING_CAPS.beef_cow_calf = 40`; minimum batch 6 | `source-verified` |
+| Gestation | `BREEDING_WINDOWS.cow.gestationDays = 283` | `source-verified` |
+| Growth curve | `SPECIES_GROWTH_CURVES.beef_cow_calf`: wean 250, market 550, mature 650, feedConversionRatio 6 | `committed-artifact` |
+| Opening herd | `buildStartingState` seeds only `H-001` (layer); no opening beef herd | `source-verified` |
+| Public action availability | `manage_livestock` action table includes the audit actions; status/health tools require live livestock | `source-verified` |
+| Shared sale gate | Live sale, cull, processing, movement, and product-lot paths consume the same persisted truth | `source-verified` |
+| Shared disposal gate | `staleDisposalClock` + `disposalCompoundingPreview` + `advanceDisposalCompounding` use death movements and disposal care | `source-verified` |
+| Observation fan-in | `buildObservation` includes `herdCare`, `herdHealthAlerts`, reserve alerts, disease fields, and disposition notices | `source-verified` |
+| Ledger/NAV | `postLedgerEntry`, `livestockSaleBookValueEntries`, `settleHerdBookValue`, `computeNav` are present and wired | `source-verified` |
+| `survivorsAfterDays` | Advisory helper only; not credited as settlement | `source-verified` |
 
-## Replay and determinism assertions (source-derived)
+## Source anchor checks (current tree)
 
-- All stochastic livestock draws are addressed through `uniform`/`headDraw` with explicit streams
-  (`livestock`, `herd.individual`, `health.treatment`, `breeding.conception`, `husbandry.routine`,
-  `disposal.avian`, `predation`); no mutable RNG state exists between calls
-  (`src/farmbench/core/rng.ts#uniform`).
-- Per-head draws sort inputs by animal id before drawing (`livestock-cohorts.ts#advanceAnimalsSeir`),
-  so worker count/insertion order cannot change the outcome.
-- Replay guards: ledger `onceKey` (evasion fine, residue fine, incident cleanup), processor slot
-  ledger keys, `disposalCompoundedMovementIds` night keys, `herdIdHighWater`, movement high-water.
-- Year boundary: `src/farmbench/engine/clock.ts#advancePhase` is the only rollover; it increments
-  `yearIndex` and keeps `ticks` monotonic. No livestock code resets state on day 365. Colostrum
-  counters are the only year-scoped seam and are cleared only by the next birth
-  (`resetColostrumForYear`), which cannot heal an adult cow.
+| Anchor | Present | Current use |
+|---|---|---|
+| `src/farmbench/engine/scenario.ts#LIVESTOCK` | Yes, internal const | Opening-state builder; not exported |
+| `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares` | **Absent** | Superseded by live `allocateProportionalShares` (`livestock-reserves.ts:540`) |
+| `src/farmbench/engine/livestock-reserves.ts#allocateProportionalShares` | Yes | Live allocation in `rollupCohortsHungerThirst` |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | Yes | Daily tick driven by `createLivestockSystem` |
+| `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | Yes | Night disease roll, prevalence, quarantine |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | Yes | Shared live/processing refusal gate |
+| `src/farmbench/engine/livestock-processing.ts#calfCullGrade` | Yes | State-derived cull/calf grade |
+| `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` | Yes | Night finance disposal writer |
+| `src/farmbench/engine/observe.ts#buildObservation` | Yes | Observation snapshot fan-in |
+| `src/farmbench/engine/scoring.ts#computeNav` | Yes | Read-only NAV projection |
 
-## Explicitly not re-probed
+## Source-derived year-boundary assertions
 
-- No runtime probe was authorized: `runtime-probed` is empty for this audit.
-- Not run: `bun test`, any test file, `tsc --noEmit`, Biome/lint, `lat check`, `bun run check`,
-  `reference:check`, `bun run reference:year`, any provider or model call, any season/run execution.
-- No source, test, catalog, configuration or `lat.md/` file was modified. Only
-  `prompt_results/consequences/animals/01-beef-cow-calf/` was written.
-- Consequently gate 10 (repeatable and economical) is **NOT VERIFIED**, and every verdict about
-  actual death/sale counts on a live seed remains a source-derived expectation, not an observation.
+1. `resetColostrumForYear` clears only `newborns`, `calvesFed`, and `calvesMissed` when the stored birth year is older; it retains the adult cow's `healthPct`, `conditionScore`, disease, treatment, breeding, and movement state. It does not heal an adult cow.
+2. `advanceHerdForTick` increments `daysSinceBirth`/`daysOpen` and writes condition; there is no year-day reset of those fields.
+3. `recordCareTask` uses year/day stamps for last-fed/last-water/last-bedding/last-vet/last-inspection and `recentTasks`; the 20-entry cap is the durability defect F-02, not a rollover reset.
+4. `advanceDisposalCompounding` uses an absolute clock ordinal (`yearIndex * 365 + day`) and persists `disposalCompoundedMovementIds`, with a per-herd high-water key; it survives rollover, subject to F-02's care-ring eviction of the *clearance* record.
+5. `migrateHerdHealthStamps` migrates outstanding treatment windows, disease, `quarantineUntilDay`, evasion markers, and material-vector episode ids by absolute ordinal. `MATERIAL_VECTOR_MARKER_FRESH_DAYS` is a freshness window, not a permanent clearance.
+6. `checkAnimalSaleAllowed` uses a day-based conversion that is one day late at the tick boundary (F-08); this is a withdrawal-duration defect, not a missing persistence field.
+7. `newbornCare` computes bedding age from `clock.day` only (F-09); it reports 0/fresh at a year boundary even though `care.lastBeddingDay` persists.
+
+## Replay and settlement assertions (source-derived, not executed)
+
+- For a fixed state/seed, `advanceDisposalCompounding` checks the death movement/night key and the per-herd high-water key before posting; a repeated Night call must not post a second fine.
+- `postOnceKeyedLedgerEntry` and `disposalEvasionFineOnceKey` provide ledger-level idempotence for the evasion fine; `postLedgerEntry` does not automatically dedupe ordinary care calls, so those are guarded at the caller (`careTaskClaimedThisTick`). `cleanIncidentLivestock` and `remediatePenLivestock` also post under phase-scoped once keys.
+- `sellLivestock` checks `head <= herd.head`, removes head via `removeHeadAndValue`, and subtracts value from NAV; a second call cannot remove head that is already gone.
+- `process_livestock` mints a lot only after state-derived wean/grade checks; `sell_product` then applies `lotFoodSafetyBlock`/`lotWithdrawalProbe` and `worstGrade`.
+- `settleHerdBookValue` clamps book value downward after mortality (`min(advanced, herdValueAfterMortality)`), so a tick cannot re-inflate NAV.
+- No source assertion can substitute for a runtime replay; the above are invariants to test in a later authorized probe.
+
+## Prior audit reconciliation
+
+See `findings-and-fixes.md` → “Resolved since prior audit”. The immediate prior 2026-12-28 findings F-01..F-08 all remain open; F-09 is added; the earlier placeholder's two anchor findings (`LIVESTOCK` export, `allocateSequentialShares` caller) are resolved/superseded.
+
+## Non-reprobed caveats
+
+- All nine current findings are source-verified defects; none is claimed as reproduced at runtime.
+- The exact seed-1, seed-2, seed-3, 730-day, and `realism_v1` outcomes remain unmeasured.
+- `lat.md/livestock.md` and `lat.md/livestock-systems.md` were read as design context, not as proof of live behavior; the implementation files above are the authority.
+- No file under `src/`, `tests/`, configuration, `lat.md/`, the shared README, or other prompt folders was modified by this audit.

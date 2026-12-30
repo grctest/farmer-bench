@@ -1,63 +1,59 @@
-# Stage 2 — Acquisition
+# 02 — Acquisition
 
-**Question.** `buy_machine` promises extra slots; does capacity actually rise and
-stay bound to that machine?
+## Scope
 
-**Docs consulted.** `lat.md/machinery-labor.md#Acquisition and auctions`
-("buying promises slots; lay-up signals seasonal removal"; "buyMachine ... move
-ownership"; delivery lead times), `lat.md/scheduler.md#Capacity`
-("machines from the delivered, serviceable fleet ... DEFAULT_CAPACITY_RESOURCES is a
-floor/fallback, never a phantom slot"), `lat.md/scheduler.md#Economy, information and
-capacity` ("buying kit ... immediately raises what dispatch and reporting both see"),
-`lat.md/tool-catalog.md#Tool catalog#Machinery and labor`.
+`buy_machine` promises extra slots; does capacity actually rise and stay bound
+to that machine?
 
-## What works (source-verified)
+## Contract (docs)
 
-- `buy_machine` is registered at order 44 in
-  `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`. Its handler
-  (lines 837–1263) resolves a catalog row, applies `equipmentLeadTimeDays`, checks
-  tier/cash/horizon, mints a machine id from `nextMachineId` (never a caller id),
-  sets `condition: 100` (new) or `USED_MACHINE_CONDITION` (used, 58),
-  `engineHours: 0/2000`, `fullConditionValueCents`, and delivery stamps
-  `availableYearIndex`/`availableDay` when lead time > 0. It posts a real
-  `equipment` debit / `cash` credit (lines 1250–1263). Live caller chain: registry →
-  dispatcher → `buy_machine.invoke` → `applyEffects#post` → `ledger.ts#postLedgerEntry`.
-- The slot is bound to the machine record, not to a caller-supplied count.
-  `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (lines
-  372–398) builds `serviceable` from `state.machinery.machines`, excluding yard-only
-  implements when a catalog is supplied, machines with `condition <= 0`,
-  `outOfService`, `machineLaidUpForYear`, and undelivered units
-  (`machineDelivered`). `machines = serviceable.length - grounded`.
-  `DEFAULT_CAPACITY_RESOURCES` is used only when the fleet is empty (line 392–394),
-  so buying a delivered machine immediately raises the count; buying lead-time kit
-  does not until its delivery day. Live caller chain:
-  `tools/registry/scheduler.ts#get_action_capacity` →
-  `capacity.ts#capacityResourcesForState`; `engine/scheduler/index.ts#runScheduler`
-  → same helper; `capacity.ts#capacityTruthView` → same helper.
-- Delivery is observable: `get_machinery_status` publishes `delivered`,
-  `availableDay`, `leadTimeDays` (status handler lines 712–718), and
-  `machinery-system.ts#applyDeliveryNotices` emits a once-keyed `MACHINE_DELIVERED`
-  notice on the availability ordinal (line 686–687). Used kit is immediately
-  serviceable; new large kit queues.
+- `lat.md/machinery-labor.md#Acquisition and auctions`: ownership moves through
+  `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; buying kit is
+  supposed to raise the serviceable fleet that
+  `lat.md/scheduler.md#Capacity` converts into slots.
 
-## What is broken or missing for the agent
+## Source trace
 
-- No acquisition-specific functional defect was found: the machine id is
-  state-minted, the purchase posts cash, and the slot follows the delivered,
-  serviceable record.
-- The slot gained by a purchase is still not attributed back to the machine on the
-  capacity surface (the same F2 gap as stage 1): `get_action_capacity.machines`
-  rises, but there is no `addedByMachineId` or per-machine slot line. The agent can
-  infer it only by diffing `get_machinery_status`.
-- `buy_machine` refuses a lead time that cannot clear the single benchmark year
-  (`LEAD_TIME_EXCEEDS_HORIZON`, lines 970–984), which is correct for a 365-day run
-  but means a late-season "capacity purchase" is a dead end by design, not a bug.
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` —
+  `buy_machine` (order ~874) calls
+  `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, which appends a
+  fleet record to `state.machinery.machines` (with `delivered`, `condition`,
+  `fullConditionValueCents`).
+- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` counts
+  every delivered, serviceable, non-laid-up machine (minus grounded, minus
+  yard-only construct units when a catalog is supplied).
 
-## How to fix
+## Runtime evidence (seed 1)
 
-- The F2 fix in stage 1 (`excludedMachines` + per-machine slot arithmetic on
-  `get_action_capacity`/`CapacityTruthView`) also gives the acquisition delta an
-  observable cause. No separate acquisition fix is required.
+`probes/probe-01-orientation-acquisition.seed1.ts`:
 
-**Verdict for this stage:** WORKING. Purchase posts cost; a slot rises on delivery
-and stays bound to the delivered, serviceable machine id.
+| Step | Tool | Result |
+|---|---|---|
+| baseline | `get_action_capacity` | `machines: 10`, `schedulableMachines: 10` |
+| buy used `row_hoe` | `buy_machine` | `OK`, `machineId: M-1`, `purchaseCostCents: 210000`, `condition: 58`, `delivered: true` |
+| after | `get_action_capacity` | `machines: 11`, `schedulableMachines: 11` |
+| after | `get_observation` | `capacity.machineSlots: 11`, `totalMachines: 11`, new row `M-1 condition 58 available true` |
+
+The purchase also shows correctly in `get_machinery_status` (the last fleet row
+is `M-1` / `row_hoe`, `condition 58`).
+
+## What works
+
+- A purchase immediately adds a real, serviceable machine to the fleet and the
+  slot count rises 10 → 11 through both `get_action_capacity` and
+  `get_observation`. Capacity is bound to the unit (it is the machine record's
+  `condition`/`outOfService`/`laidUp` state that gates the slot).
+
+## Notes
+
+- The capacity increase is **not** permanent: the new unit is exposed to the
+  same day-1 automatic lay-up as the rest of the fleet (see 05-lay-up). On seed
+  1, by day 2 morning every unit — bought or owned — is laid up and capacity is
+  0 (probe-03). "Stays bound" is only true until the first Night pass.
+- `buy_machine` is not audited beyond its slot effect here (auction pricing is
+  out of scope per the prompt guardrails).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: acquisition raises slots as documented (pre-lay-up)

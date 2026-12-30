@@ -1,33 +1,33 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: Pass (source-verified).** The first material effect of each feedlot omission is a
-persisted mutation on real state, not a notice or a projection.
+**Verdict: Pass.**
 
-## Trace tuple
+The first persisted mutation for every required failure is a real `HerdState` field, not a
+notice or a projection.
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_livestock` actions `feed`, `water`, `treat`, `shelter`, `remove_manure`, `remediate_pen`, `clean_incident`; `manage_water` actions `fill/test/treat/thaw/repair` |
-| Registration/availability predicate | `manage_livestock`/`manage_water` available while `state.livestock.length > 0`; phase `M/A/E` |
-| Handler | `registry-livestock.ts#feedLivestock`, `#waterLivestock`, `#removeManureLivestock`, `#cleanIncidentLivestock`, `#remediatePenLivestock`; `registry-livestock-husbandry.ts#treatLivestock`; `registry-livestock-followups.ts#shelterFollowup` |
-| Engine mutation | feed: inventory lot debited, `herd.feedLot.components/phase/bunkCmPerHead/lastRationChange*` and `feedReserveKg/value` written; water: `waterReserveL`, `waterQuality`; treat: `treatments[]`, `treatmentPrecision[]`, optional `individuals[].healthStatus/withdrawalUntil*`; shelter: `shelterKind`; remove manure: `manureKg` down; remediate: `predation.beddingConditionPct = 95` and care stamp; clean incident: `incident.severityPoints` down |
-| Scheduler/Night caller | Next tick `livestock-tick.ts#advanceHerdForTick`: `updateLivestock` consumes reserve, `settleMortality` writes `mortalityHeadLost`/`tickMortalityDebt`, `disease`/`withinHerdPrevalencePct`, `clinicalSick`, `conditionScore`, `healthPct`, `manureKg` |
-| Persisted state | `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `waterQuality.frozenFraction`, `healthPct`, `conditionScore`, `conditionScoreHistory`, `disease`, `individuals[]`, `treatments[]`, `treatmentPrecision[]`, `clinicalSick`, `manureKg`, `predation.beddingConditionPct`, `tickMortalityDebt`, `thermalFactor`, `realizedLossCents` |
-| Observation/alert | Same-tick tool data (`rationComplete`, `bunkCode`, `waterSizingCode`, `treatmentId`, `withdrawalTicks`); next observation `get_herd_status` + reserve/withdrawal alerts + Night notices |
-| Recovery action | Correct the same seams with feed/water/treat/shelter/remediate/clean |
-| Buyer/disposal outlet | Downstream only; no sale can read the caller's claim instead of the persisted seam |
-| Ledger/NAV settlement | Immediate cash posts: water test/treat/thaw/repair, treatment (handler does not post), shelter fee, pen remediation 3,500 c, incident cleanup 450 c/point, manure removal contractor cost; NAV moves with `herd.valueCents` write-downs and inventory/feed value |
-| Source and evidence class | Symbols above; **source-verified** |
+| Failure | First persisted mutation | Symbol | Evidence |
+|---|---|---|---|
+| Incomplete ration | `feedLot.components`; `feedReserveKg` → gain multiplier clipped at Night | `feedLivestock`, `evaluateRation`, `herdDiscipline` | `source-verified` |
+| Abrupt phase/ration switch | `feedLot.lastRationChangeYearIndex/Day`; `rationSwitchPenalty` latches for 7 days | `feedLivestock`, `rationSwitchPenalty` | `source-verified` |
+| Frozen / empty trough | `waterReserveL`, `waterQuality` freeze read; `waterAvailability` below 1 on the next tick | `waterLivestock`, `waterAvailabilityForHerd`, `sizeWater` | `source-verified` |
+| Water outage | `stockWaterOutage` returns true from a failed trough check or zero reserve; `feed` returns `WATER_EMPTY` | `stockWaterOutage`, `feedLivestock` | `source-verified` |
+| Overdense pen | `overstock` derived from `head / HERD_HOUSING_CAPS.feedlot`; `stressLoad` and `dailyMortality` rise | `advanceHerdForTick`, `dailyMortality` | `source-verified` |
+| Heat / cold exposure | `healthPct`, `conditionScore`, `feedReserveKg` drop through `heatFactorForHerd` / `assessColdWetNewborn` | `herdDiscipline`, `herdSufficiency` | `source-verified` |
+| Manure buildup | `manureKg` accrues by `daily_manure_kg_per_head / 4` per tick; `remove_manure` debits cash | `advanceHerdForTick`, `removeManureLivestock` | `source-verified` |
+| BRD / respiratory | `disease = { pathogen: 'respiratory', severity: 0.3, daysRemaining: 14, quarantined: true, withinHerdPrevalencePct }` | `advanceHerdDisease` | `source-verified` |
+| Treatment + withdrawal | `treatments[]` record with `startedTick`, `withdrawalTicks`; `treatmentPrecision[]` | `recordTreatment`, `treatLivestock` | `source-verified` |
+| Fire / spill incident | `herd.incident = { kind, severityPoints, history }` on the Night pass | `seedHerdIncidentsFromEvents`, `registerHerdIncident` | `source-verified` |
 
-## First persisted mutation by trigger
+## Stateful evidence notes
 
-| Trigger | First persisted mutation |
-|---|---|
-| Incomplete ration | `feedLot.components` missing a required line -> Night `gainMultiplier *= outputMultiplier` (0.45, or 0.7 substitute-only) |
-| Abrupt phase switch | `feedLot.lastRationChangeYearIndex/Day` -> `rationSwitchPenalty.active` -> `healthPenalty += 0.6/day` for 7 days |
-| Frozen trough | `waterQuality.frozenFraction` -> usable water share -> `waterSufficiency` down -> condition/health/mortality |
-| Overdense pen | refused at buy or move; a full pen (60/60) still carries density 1 into heat, disease-hazard and welfare space score |
-| Heat/cold spell | `thermalFactor`, `thermalFactor` penalty, `tickMortalityDebt`, `conditionScore` offset |
-| Skipped manure removal | `manureKg` rises every tick; storage Night fills facilities; overflow fines |
-| Untreated sick animal | `disease` stamped (severity 0.3, 14 days, `quarantined: true`), `individuals[].healthStatus` SEIR |
-| Treatment failure | `treatmentPrecision[]` failure record -> `clinicalSick = true` |
+- The feed tool credits the full reserve and does not discount by the declared phase label;
+  the discount is applied at Night from persisted `feedLot.components` and `daysSinceBirth`
+  (`herdDiscipline`), so a caller cannot buy back gain by naming a phase.
+- `waterAvailability` covers freeze, quality, trough spaces and flow; a `waterQuality`
+  seam is required for freeze to bite, and a failed trough check blocks `feed` outright.
+- Pen condition is read from `herd.predation.beddingConditionPct` (default 90), so pen
+  condition is only stateful once the predation seam exists (F-03).
+- `livestockSaleGate` runs before any cash/head move in every outlet except
+  `rehome_livestock` (F-01): `CLINICAL_SICK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_BLOCKED`.
+- A failed `remove_manure` (winter ban / frozen / snow) returns before any ledger or
+  `manureKg` change, so the "first mutation" contract holds there too.

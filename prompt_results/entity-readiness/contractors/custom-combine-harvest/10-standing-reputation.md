@@ -1,36 +1,60 @@
-# Stage 10 - Standing and reputation consequences
+# 10 — Standing and reputation consequences
 
-**Gate (Effective):** the counterparty score updates from honouring (+2) and cancellation (-3); `reputationAdjustedContractorCapacityPct` reads the updated score on the next booking; a blacklisted (0) or trusted (100) standing has the documented 0.8-1.2 capacity effect; the score is persisted and surfaced in observation/status.
+## Scope
+
+Verify the counterparty reputation score updates from `bookContractor` honouring (+2) and
+`cancellationPenaltyCents` cancellation (−3), that
+`reputationAdjustedContractorCapacityPct` reads the updated score on the next booking, that
+the 0.8–1.2 band is documented and applied, and that the score is persisted and surfaced in
+`buildObservation` / status so the agent can plan around a damaged relationship.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| +2 on honour | Immediate (`hire-contractor.ts:1262-1276`); booked settlement (`coop-system.ts:1427-1454`, reason `'contractor booking honoured'`) | source-verified |
-| -3 on cancel/forfeit | `settleBookingForfeiture` (`coop-system.ts:785-815`) | source-verified |
-| Score bounded and persisted | `adjustReputation` clamps 0..100 and writes `reputation.counterparties[contractor]` (`src/farmbench/engine/reputation.ts:196-245`); `REPUTATION_MIN_SCORE = 0`, `MAX = 100` | source-verified |
-| Next booking reads the updated score | `contractorContext` -> `getCounterpartyReputation(state,'contractor').score` (`hire-contractor.ts:144-153`) | source-verified |
-| 0 / 50 / 100 factor | `contractorAllocationFactor` = 0.8 / 1.0 / 1.2 (`contractor-capacity.ts:522-527`); applied by `reputationAdjustedContractorCapacityPct` (`:535-547`) | source-verified |
-| Cap at physical pool | `contractorAvailableCrewDays` takes the minimum with the physical free percentage (`contractor-capacity.ts:464-477`) | source-verified |
-| Bands surfaced | `reputationBand` (`reputation.ts:90-98`; trusted at `REPUTATION_TRUSTED_MIN_SCORE = 85`); observation `contractorScore`, `contractorBand`, `contractorAllocationFactor` (`observe-views.ts:5809-5811`); `get_contractor_market` publishes `contractorScore` (`machinery.ts:1980-1983`) | source-verified |
-| Persisted across tick/year | The reputation record lives in farm state and is validated by the invariant hub | source-verified |
-| **Standing also moves the price** | The factor is applied to remaining capacity before `contractorQuotedRateCents` (`contractor-capacity.ts:389-405`), so a trusted farm pays less per acre for the same physical scarcity | source-verified |
-| Readout that ignores standing | `crewPoolStatus` publishes the seeded quote only (`workforce.ts:1241-1283`) | source-verified |
-| Readout that mixes standing into booked share | `contractorMarketView` derives `bookedCrewDays` by inverting the standing-adjusted remaining percentage (`machinery.ts:472-488`) | source-verified |
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| Honouring a booking adds +2 once | source-verified, runtime-probed | `CONTRACTOR_BOOKING_SETTLE_STANDING = 2`; probe score 50 → 52; second pass stays 52 | PASS |
+| Cancellation subtracts −3 once | source-verified, runtime-probed | `CONTRACTOR_BOOKING_CANCEL_STANDING = -3`; probe 50 → 47 | PASS |
+| Immediate hire also awards +2 | source-verified, runtime-probed | `hire-contractor.ts` `adjustReputation(..., 2, 'contractor job honoured')`; test artifact CCH-04 (`score 52`) | PASS |
+| Capacity factor is `0.8 + score/250` | source-verified, runtime-probed | `contractorAllocationFactor`; probe 40/50/60 on 50% base for score 0/50/100 | PASS |
+| The factor moves capacity, not price | source-verified | `bookContractor` uses unadjusted `quote.remainingCapacityPct` for `rateCents` | PASS |
+| The next booking reads the updated score | source-verified | `contractorContext` reads `getCounterpartyReputation(state, 'contractor').score` on every call | PASS |
+| Standing is capped at the physically free crew-days | source-verified | `contractorAvailableCrewDays` = `min(adjusted, physicalFree)` | PASS |
+| Score is persisted on state | source-verified | `state.reputation.counterparties['contractor']` via `adjustReputation` | PASS |
+| Score is published in observation and status | source-verified, runtime-probed | `contractor.contractorScore`, `contractorBand`, `contractorAllocationFactor` (probe observation keys); `get_machinery_status`/`get_contractor_market` publish `contractorScore` | PASS |
+| Trusted band threshold is exported | source-verified | `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE = 85`; `reputationBand` | PASS |
+| Reputation is a capacity signal, not a way to mint cash | source-verified | `bookContractor` never adds crew-days; `contractorAvailableCrewDays` caps; test artifact CCH-06 | PASS |
+| Observation's standing-adjusted percentage agrees with the booking gate | source-verified, runtime-probed | observation ignores the NPC share (`CH-03`); probe week 0 100% vs 45.45% | **FAIL — CH-03** |
 
-## Trace
+## End-to-end trace
 
-- **Tool/schema:** `hire_contractor`, `cancel_contractor_booking`, `get_contractor_market`, `get_machinery_status`.
-- **Registration/availability predicate:** as stage 1.
-- **Handler:** `adjustReputation` call sites; `contractorContext`.
-- **Engine mutation:** `reputation.counterparties.contractor`.
-- **Scheduler/Night caller:** settlement applies the +2; forfeiture applies the -3.
-- **Persisted state/invariants:** reputation record; bounded score.
-- **Observation:** `contractor.contractorScore/contractorBand/contractorAllocationFactor`, top-level `reputation[]` rows (`observe-views.ts:5411-5426`).
-- **Ledger/NAV settlement:** no direct cash; indirect through the rate.
-- **Exact source symbols:** `COUNTERPARTY.contractor`, `adjustReputation`, `getCounterpartyReputation`, `contractorAllocationFactor`, `reputationAdjustedContractorCapacityPct`, `REPUTATION_TRUSTED_MIN_SCORE`.
-- **Evidence class:** source-verified.
+- **Public tool / action / schema**: `hire_contractor`, `cancel_contractor_booking`,
+  `get_contractor_market`, `get_machinery_status`, `get_contractor_rate`, observation
+  `contractor.*`.
+- **Registration and availability predicate**: `hire_contractor` M/A/E.
+- **Handler**: `hire-contractor.ts` immediate `adjustReputation(..., 2, ...)`;
+  `settleDueContractorBookings` honour branch; `settleBookingForfeiture` −3.
+- **Engine mutation**: `engine/reputation.ts#adjustReputation` (bounded 0–100,
+  deterministic).
+- **Scheduler / Night caller**: `runNightDomainPasses` → `settleDueContractorBookings`.
+- **Persisted state and invariants**: `state.reputation.counterparties['contractor']`;
+  `assertStateInvariants` bounds the score.
+- **Observation / alert**: `contractor.contractorScore`, `contractorBand`,
+  `contractorAllocationFactor`, `bookings[].cancellationPenaltyCents`,
+  `standingOnSettle`, `standingOnCancel`.
+- **Ledger / NAV settlement**: `contractor_expense`.
+- **Source symbols**: `engine/reputation.ts#adjustReputation`, `#getCounterpartyReputation`,
+  `#reputationBand`, `#REPUTATION_TRUSTED_MIN_SCORE`;
+  `engine/contractor-terms.ts#CONTRACTOR_BOOKING_SETTLE_STANDING`,
+  `#CONTRACTOR_BOOKING_CANCEL_STANDING`; `contractor-capacity.ts#contractorAllocationFactor`,
+  `#reputationAdjustedContractorCapacityPct`.
 
-## Assessment
+## Stage verdict
 
-Partial. The +2/-3 protocol, the 0.8-1.2 band, the physical cap and the observation surface are all present and state-derived. The contract breach is that the same factor also discounts (or premiums) the per-acre price, so standing is not a pure allocation signal (CCH-H5). Two readouts tell different stories about standing: `crewPoolStatus` ignores it entirely (CCH-M9), and the machinery market's `bookedCrewDays` folds it into a booked figure it does not own (CCH-M4).
+**Fully functional (source-verified, runtime-probed).** The +2/−3 standing updates, the
+0.8–1.2 capacity band, the persisted score and the observation surface all agree, and
+standing never adds capacity beyond the physical pool.
+
+## Findings
+
+- `CH-03` (Medium) — the observation's remaining-capacity readout is computed without the
+  NPC share, so the "next booking" view can disagree with the booking gate.

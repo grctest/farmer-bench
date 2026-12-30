@@ -1,43 +1,48 @@
-# Stage 13 - Invariants, guard paths and 365-day durability
+# 13 — Invariants, guard paths and 365-day durability
 
-**Contract:** `assertStateInvariants` holds after filing, pledging, breach, lien release and `runTick`, and across the year boundary; incomplete-package, breach, wrong-phase and sale-with-lien paths fail safely; a fixed-seed 365-day run using credit reaches terminal state without harness faults or money minting.
-
-**Verdict:** Partial (source-verified invariants; runtime durability not re-probed).
+Verdict: **Partially functional**. The state invariants and guard paths mostly hold (filing, pledging, breach, release, wrong-phase, sale-with-lien), and year-boundary markers reset correctly. One input (`file_lender_package` with duplicate document names) corrupts state and trips the invariant hub, and two sale outlets bypass the lien guard.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Covenant markers validated | `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (lines 1960-2007) validates every breach/waiver/default/cure/new-debt/collateral marker: prefix shape, 1-2 parts, year safe integer `0..clock.yearIndex`, cure day `1..365` | source-verified |
-| Funds validated | same function: every `programsState.funds` value must be a finite non-negative number | source-verified |
-| Marker writes stay valid | `withCovenantMarker` stamps `clock.yearIndex`; `checkLenderCovenants` stamps the current year; cure day 313 <= 365 | source-verified |
-| Filing / pledging / lien release keep the hub valid | they only append well-formed markers and non-negative funds; `deriveCollateralFunds` deletes and rebuilds `collateral_value:*` from live assets | source-verified |
-| `runTick` invokes the hub | `src/farmbench/engine/tick.ts#runTick` checks invariants by default; the season cadence validates on Night close | source-verified |
-| Year boundary | clock rolls 365 -> year+1 day 1; capex resets on day 1; year-stamped markers from the old year remain valid (`year <= clock.yearIndex`); consent marker is unyear-stamped and persists | source-verified |
-| Incomplete package fails safely | no throw: writes terms and returns `OK` with `packageComplete: false`; rollover refuses and freezes | source-verified |
-| Breach fails safely | waiver fee posts; no exception; default consequences are bounded markers | source-verified |
-| Wrong phase | credit mutations declare `M/A/E`; the dispatcher returns `PHASE_NOT_ALLOWED` at Night without state change (`lat.md/tools.md`) | source-verified (registry) + committed-artifact (guard doc) |
-| Sale with lien fails safely | `lienSaleGuard` returns a code and enabling tool; sale handlers return before posting cash or removing inventory | source-verified |
-| 365-day durability | no fixed-seed run was executed in this audit | runtime: not re-probed |
-| Money minting | no credit path credits cash without a matching debit or liability (see stage 10); the double-count and lien-release issues overstate borrowing/security, they do not mint cash | source-verified |
+| Scenario | Expected | Result | Evidence |
+|---|---|---|---|
+| `file_lender_package` normal | valid markers, unique applications | passes `assertProgramsState` | source-verified |
+| `file_lender_package` duplicate names | reject or dedupe | persists duplicates; `assertProgramsState` throws (`program application ... is invalid`) | source-verified; corroborated by direct handler call |
+| `pledge_collateral` valid | markers/funds valid, invariants pass | yes | source-verified |
+| `pledge_collateral` refusal | no mutation | yes | source-verified |
+| `checkLenderCovenants` breach | fee, step-up, cure marker bound 1..365, year ≤ current | yes; cure day 313 within bounds | source-verified |
+| `checkLenderCovenants` default | one default marker, no duplicate | yes (`covenant_default:<year>`) | source-verified |
+| `checkLenderCovenants` clean year | clears new-debt/collateral markers, resets step-up | yes | source-verified |
+| `recordLienRelease` | requires pledge + payoff (+ zero bound loan) | yes | source-verified |
+| Sale with lien at primary outlets | `SALE_REQUIRES_LIEN_RELEASE` | yes | source-verified |
+| Sale with lien at `settle_negotiated_sale` / `trade_with_neighbour` | should block | **does not block** | source-verified (High) |
+| Wrong-phase calls | `PHASE_NOT_ALLOWED` | enforced by `isToolAvailableInPhase` / dispatcher; credit tools declare `M/A/E` | source-verified |
+| Before filing / no exposure | no waiver fees | `covenantsNight` gates `checkLenderCovenants` on debt or a filed package | source-verified |
+| Year boundary | day 1 clears `lender_consent:new_debt` and `capex_cents`; year-keyed limit/spread/filed-day do not leak | yes | source-verified |
+| Day 275 rollover on incomplete | freeze line at `min(line, debt)` + notice | yes | source-verified |
+| Day 275 rollover on clean complete year | restore `operating_line_pre_freeze` | code present; not runtime-probed | source-verified |
+| `runTick` invariants | `assertStateInvariants` after each tick | yes (tick.ts) | source-verified |
+| 365-day terminal state | no harness fault | **not verified** (no probe) | not re-probed |
 
 ## Trace
 
-- **Public tool/action and exact schema:** all credit mutations and the `end_phase`/`end_day` clock tools.
-- **Registration and availability predicate:** credit tools unconditional in `M/A/E`.
-- **Handler:** `finance-credit.ts`, `finance.ts`.
-- **Engine mutation:** marker/funds writes; ledger postings.
-- **Scheduler/Night caller:** `finance-system.ts#createFinanceSystem` -> `lending-night.ts#covenantsNight`.
-- **Persisted state and invariants:** `programsState.applications`/`funds`, `finance`, `ledger`; hub `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-- **Observation/alert:** notices and the lender observation.
-- **Ledger/NAV settlement:** as stage 10.
-- **Exact source symbol:** `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState`.
-- **Evidence class:** source-verified; runtime not probed.
+- **Invariant hub.** `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) runs per tick and per accepted tool call; it reaches `assertProgramsState` (`invariants-extra.ts:2271`), which enforces:
+  - every application string is non-empty and unique;
+  - covenant markers have a valid year (0..current) and optional cure day in 1..365.
+  This is why the duplicate-document path throws.
+- **Guard paths.**
+  - `recordLienRelease` throws unless `isCollateralPledged` and `hasLienPayoff`.
+  - `release_lien` also refuses while a bound term loan balance > 0.
+  - `pay_off_lien` refuses when not pledged and handles bound vs operating-line debt separately.
+  - `clear_supplier_hold` requires a paid/existing reinstatement and explicit `all:true` when clearing all.
+  - `request_credit` rejects a second pending disbursement by product and a second approved request per year.
+- **Phase.** `isToolAvailableInPhase` normalizes phase codes; all credit tools are `M/A/E` except the read/query tools which are `*`; a night-phase call is refused by the dispatcher.
+- **Scheduler/Night.** `covenantsNight` runs the covenant check only with exposure and always runs rollover. `interestAccrualNight` handles disbursements and Night cash draws; the Night draw respects the persisted limit + headroom.
+- **Year boundary.** Day 1 `covenantsNight` clears `lender_consent:new_debt` and resets `capex_cents` to 0. Year-keyed funds keys (`lender_line_limit:<year>:cents`, etc.) are naturally scoped. `COVENANT_BREACH_PREFIX`, `COVENANT_WAIVER_PREFIX`, `LENDER_CURE_BY_PREFIX`, `COVENANT_DEFAULT_PREFIX` are year-scoped.
 
-## Assessment
+## Durability notes
 
-The invariant hub does validate the lender's persisted seam, and every writer I traced produces markers inside the validated grammar. The guard paths are non-destructive: refusals return codes with the original state, and the Night pass returns ordinary state rather than throwing. What is not established is runtime durability: no fixed-seed 365-day run was executed (operator constraint), so terminal-state reachability, year-boundary snapshot round-trips and absence of harness faults are marked not re-probed rather than passed. The structural weaknesses that would matter in such a run are already recorded (frozen line never restored, consent persists across years, returned-payment repeatability).
-
-## Findings
-
-- LEND-07, LEND-09, LEND-12 (durability/state issues).
+- **`no_new_debt` breach lifetime** (Medium): after a waiver, the marker that produced the breach is removed; the next night no longer evaluates the covenant as breached, so the step-up resets and the breach never reaches default. This weakens the 7-day cure window.
+- **`no_collateral_sale_without_consent`** (Medium): never breaches because nothing writes its marker.
+- **Operating line at day 275**: the rollover runs without an exposure gate, so a farm that never engaged the lender has `operatingLineCents` set to 0 on day 275 (frozen at 0 debt). It is observable (`NOTICE-LINE-FROZEN`), but it is a silent consequence for non-borrowers. Treat as design or add an exposure gate.
+- **No runtime durability claim**: no 365-day dispatcher run was executed; the day-365 boundary and terminal state are source-verified only.

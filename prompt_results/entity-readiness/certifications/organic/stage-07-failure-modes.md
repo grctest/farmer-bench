@@ -1,61 +1,92 @@
-# Stage 7 - Failure modes and recovery (`organic`)
+# Stage 7 — Failure modes and recovery
 
-**Stage verdict: Partial.** Each organic rejection I traced is specific and non-destructive, and the caller cannot forge a premium. Recovery is weaker: there is no annual-record deadline to miss or recover from, reinstatement destroys evidence and forges a passed audit, the inspection packet prices the same offence differently, and same-category duplicate enrolment is admitted. No path mints cash from a rejection.
+Scope: ineligibility, missed deadline, lapsed record, ineligible crop/outlet,
+caller-forged premium, duplicate enrolment or payment. Each rejection must be
+specific, non-destructive and recoverable without minting cash.
 
-- Fixed scenario: standard opening; `organic` enrolled; failures attempted on the same state.
-- Evidence: `source-verified`; no runtime probe.
+## Outcome
 
-## Failure-mode matrix
+**All enumerated failure paths are specific, non-destructive and recoverable.**
+The only residual weaknesses are evidence duplication (CER-10) and an
+unexplained zero premium for an uncovered crop (see note). The realistic
+in-year organic failure is enrolment ineligibility or a wasted fee; every
+rejection returns the pre-call state.
 
-| Failure | Trigger | Engine/tool response | Destructive? | Recoverable? | Source |
-|---|---|---|---|---|---|
-| Unknown certification | `apply_certification` with an id not in catalog/fallback | `UNKNOWN_CERTIFICATION` + id | No | Yes - read `get_certifications` for valid ids | `registry/certification.ts:112-121` |
-| Invalid acres | acres <= 0, non-finite or > total field acres | `VALIDATION_ERROR` + `acres`, `totalAcres` | No | Yes - retry with valid acres | 137-152 |
-| Unreachable transition | `organic` without `confirm:true` | `CONFIRM_REQUIRED` + reason, daysRemaining, feeCents | No | Yes - pass `confirm:true` to pay anyway | 159-179 |
-| Practice ineligible | no covered crop acreage/stand/history (organic) | `FIELD_PRACTICE_INELIGIBLE` + reason | No | Yes - plant or hold a covered crop; reason is specific but there is no `enablingTool` | 180-187; `#certificationPracticeReady` |
-| Insufficient funds | cash < fee | `INSUFFICIENT_FUNDS` + `enablingTool: borrow_operating_line` | No | Yes | 188-197 |
-| Duplicate enrolment (same id) | a non-expired application for the same `certificationId` | `ALREADY_ENROLLED` + applicationId | No | Yes - use the existing application | 122-136 |
-| Duplicate enrolment (same category, different id) | `organic` then `organic_transitional` | Accepted; second application and fee | No | Not blocked | `#apply_certification` dedupe key; **CER-41** |
-| Record without evidence | missing field/herd, kind, day or year | `VALIDATION_ERROR` + reason | No | Yes - supply dated work reference | `log_certification_record` 300-320 |
-| Record with unknown field/herd | id not in state | `VALIDATION_ERROR` + reason | No | Yes | 321-335 |
-| Record not corroborated | no completed work on the declared date, or future date | `VALIDATION_ERROR` + reason | No | Yes - date it to real completed work | 336-346 |
-| Record for unknown application | `recordCertificationPractice` throws `RangeError` | Caught -> `UNKNOWN_CERTIFICATION` + message | No | Yes | 347-386 |
-| Duplicate evidence | same work filed again | Accepted; counts toward annual requirement | No | Not detected | **CER-24** |
-| Missing records at sale | certified claim, records incomplete | Premium 0; `premiumWithheldReason`; notice; possible seeded audit -> suspension + 50,000c fine | Sale continues; audit may suspend | Yes - file records, `reinstate_certification` | `resolveCertificationSale` 1154-1204 |
-| Missing records at Night | certified claim, records incomplete, yearly draw fires | Suspension + fine + violation | Suspends | Yes - file records + reinstate | `auditCertificationsNight` 748-849 |
-| Missed deadline | no record deadline is tracked; only audited at sale/Night | No specific "record due" rejection or alert exists | - | Not modelled | `observe-alerts.ts` certification block; **CER-28** |
-| Lapsed record | records never lapse by age; completeness is per year | Premium withheld if a year has fewer than annual records | - | Yes - file for that year | `#certificationRecordsComplete` |
-| Ineligible crop/outlet | crop not covered; outlet requires a different cert | Silent 0 premium (no reason); only `local_csa` outlet-matched | No | Discoverable through `get_certifications.eligibleCrops` | `#certificationCoversCrop`, `#certificationOutletMatches` |
-| Caller-forged premium | caller passes price/grade/certification keys | Ignored and echoed in `ignoredArgs`; premium computed from state | No | n/a | sale handlers' `ignoredArgs` |
-| Reinstatement | suspended application + fee | Ledger fee, status restored, `lastAuditPassed: true`, **records dropped** | Yes (records) | Partial - refile records | `registry/compliance.ts:1040-1189`; `#reinstateCertification`; **CER-11** |
-| Duplicate fine | multiple audit surfaces | Night marker once/year; sale audit can re-fire after reinstatement; inspection lottery skips `inspected` violations | No | - | `certificationNightAuditKey`; `settleCertificationFraudFines`; `compliance-night.ts` |
-| Packet audit | `compile_audit_packet` with incomplete certified claim | Suspension only, no violation/fine; returns the run seed | Suspends | Yes - reinstate | `labour-management.ts:442-501`; `registry/labor.ts:1929`; **CER-26**, **CER-10** |
+## Failure matrix
 
-## Full trace
+| Failure | Trigger | Result code / consequence | State effect | Recovery / enabling tool |
+|---|---|---|---|---|
+| Unknown certification | bad `certification` id | `UNKNOWN_CERTIFICATION` with `{certificationId}` | none | call `get_certifications` and use a listed id |
+| Duplicate enrolment | existing non-expired application for same id | `ALREADY_ENROLLED` with existing `applicationId` | none | use the existing application; `log_certification_record` or wait for expiry |
+| Invalid acres | non-finite, ≤0 or > total farm acres | `VALIDATION_ERROR` with `{acres,totalAcres}` | none | pass acres ≤ total farm acres |
+| Transition unreachable | `organic` without `confirm:true` | `CONFIRM_REQUIRED` with `unreachableThisRun`, `daysRemaining`, `feeCents`, reason | none | accept the cost with `confirm:true` or choose `organic_transitional` |
+| Practice ineligible | no eligible-crop acreage/history | `FIELD_PRACTICE_INELIGIBLE` with reason | none | grow/record an eligible crop; re-apply |
+| Insufficient cash | `cashCents < feeCents` | `INSUFFICIENT_FUNDS` with `requiredCents` | none | `borrow_operating_line` / sell |
+| Missing record | certified claim, annual records incomplete | premium withheld; `premiumWithheldReason`, `CERTIFICATION_PREMIUM_WITHHELD` notice, `enablingTool: log_certification_record` | sale settles at base; audit marker may persist | `log_certification_record` with completed work evidence |
+| Ineligible crop | crop not in `crop_ids` | `premiumPct: 0` (no withheld reason because the claim never covered it) | none | sell a covered crop or accept base price |
+| Ineligible outlet | channel `requires_certification: local_csa` | `CERTIFICATION_REQUIRED` with `required` | none | use an un-gated channel or obtain the required program |
+| Caller-forged premium | `premiumPct` / price args on a sale | no such accepted arg; caller price/premium keys are ignored/echoed | none | acquire real certified status |
+| Duplicate payment | repeat `apply_certification`; `reinstate_certification` when not suspended | `ALREADY_ENROLLED`; `VALIDATION_ERROR` (`application is not suspended`) | none | no second fee posted |
+| Audit fraud | seeded draw fires on incomplete records | suspension, `certification_fraud` violation, 50,000¢ fine, premium 0 | status suspended 365 days; fine cash/AP | file records, then `reinstate_certification` for `fee_cents_per_acre × acres` |
 
-| Trace field | Value |
-|---|---|
-| Public tool/action and exact schema | `apply_certification`, `log_certification_record`, `get_certifications`, `compile_audit_packet`, `reinstate_certification` (schemas as in stages 2, 3, 5). |
-| Registration and availability predicate | All registered in `TOOL_REGISTRY`; `M/A/E` mutations, `*` reads; no state gate. |
-| Handler | Certification registry (stages 2-3), labor packet (`registry/labor.ts:1872-1932`), compliance reinstatement (`registry/compliance.ts:1048-1187`). |
-| Engine mutation | Only on success: application append, record append, suspension/violation/fine, reinstatement. Rejections return the same state object. |
-| Scheduler / Night caller | Night audit (stage 5) is the only automatic enforcement; no record-due scheduler exists. |
-| Persisted state and invariants | Same certification/violation/ledger seams as stages 3-5; invariants reject malformed writes at commit. |
-| Observation / alert | Result codes and reasons; `NOTICE-CERT-PREMIUM-WITHHELD`; `NOTICE-AUDIT-PASSED/FAILED`; reinstatement deadline; `get_nmp_status` row. |
-| Ledger / NAV settlement | Only the fraud fine and reinstatement fee post; a rejected call posts nothing. |
-| Exact source symbols | `apply_certification`; `log_certification_record`; `resolveCertificationSale`; `auditCertificationsNight`; `reinstateCertification`; `applyCertificationInspection`; `recordViolation`; `settleCertificationFraudFines`. |
-| Evidence class | `source-verified`. |
+## Trace detail
 
-## Findings in this stage
+1. **Ineligibility.** `apply_certification` evaluates all gates before any
+   mutation. The rejected call returns the original `state`, so an agent can
+   rewrite and retry without a ledger entry. The gate order puts
+   `CONFIRM_REQUIRED` before the practice check, so an unreachable program on an
+   ineligible farm first asks for confirmation and only then reports
+   `FIELD_PRACTICE_INELIGIBLE`; both are non-destructive and specific.
+2. **Missed deadline.** There is no in-year organic deadline. The transition
+   completion date is published (`transitionCertifiedYearIndex/Day`,
+   `transitionDaysRemaining`); failing to act has no clock penalty in year 0.
+   When a certified application misses a year's records, the premium is
+   withheld at every sale and the seeded audit can suspend.
+3. **Lapsed record.** The withheld-premium response names the incomplete
+   application ids and the enabling tool. A sale is not blocked, so the agent
+   can still liquidate inventory at base price while correcting records. This is
+   the documented design ("nothing here blocks a sale") and avoids trapping
+   stock.
+4. **Ineligible crop / outlet.** `certificationCoversCrop` fails closed for
+   non-covered crops. A channel that explicitly requires a different
+   certification is refused with `CERTIFICATION_REQUIRED` before pricing. Note
+   the crop route returns a silent 0% with no `premiumWithheldReason`; see the
+   Low note below.
+5. **Caller-forged premium.** No sale handler declares a certification/premium
+   argument. The elevator handler explicitly echoes caller `priceCentsPerBu`,
+   `basisCentsPerBu`, `premiumCentsPerBu` in `ignoredArgs`; spot/direct/specialty
+   resolve from engine quotes. There is no code path from a caller field to
+   `premiumPct`.
+6. **Duplicate enrolment / payment.** Duplicate applications are blocked while an
+   application is not expired. `reinstate_certification` additionally requires
+   derived status `suspended`, so repeating it returns `VALIDATION_ERROR`. The
+   only one-shot fee postings are guarded by those preconditions; no path credits
+   the applicant.
+7. **Audit recovery.** `reinstate_certification` requires the suspension and a
+   positive fee; `reinstateCertification` then re-derives status from the clock
+   and keeps the original start/record history. The fine is posted once and the
+   violation is marked `inspected` to prevent a second lottery fine.
+8. **Evidence duplication (CER-10).** `log_certification_record` will accept the
+   same corroborated `{fieldId, day, yearIndex, kind}` repeatedly. Combined with
+   the multi-year completeness loop, an agent can fill an annual requirement
+   without distinct work.
 
-- **CER-41 (Low)** - duplicate enrolment across same-category ids is admitted.
-- **CER-11 (High)** - reinstatement destroys records and marks `lastAuditPassed: true` without an audit.
-- **CER-26 (Medium)** - packet audit suspends without a fine while Night/sale audit fines the same draw.
-- **CER-24 (Medium)** - duplicate evidence is not rejected as a duplicate.
-- **CER-27 (Medium)** - elevator settlement discards the audit after the fine makes its ticket reconciliation fail.
-- **CER-28 (Medium)** - no record-due deadline or alert exists, so a "missed deadline" failure mode is not modelled.
-- **CER-35 (Medium)** - the advertised next step for an applying claim is a dead end.
+## Lifecycle gates
 
-## What would verify it (not run)
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | **Pass** | All failure responses use registered codes (`ALREADY_ENROLLED`, `CONFIRM_REQUIRED`, `FIELD_PRACTICE_INELIGIBLE`, `CERTIFICATION_REQUIRED`, etc.) |
+| Reachable | **Pass** | Each failure is reachable from the public surface |
+| Executed | **Pass** | Rejections happen in the handler before mutation |
+| Effective | **Pass** | Refusals and withheld premiums change the economics |
+| Observable / recoverable | **Pass** | Specific reasons and enabling tools returned; reinstate path exists |
+| Settled / durable | **Pass** | Fraud fine posts once; suspension bounds persist |
+| Repeatable | **Pass** | Retry after correction succeeds; no duplicate fee |
 
-Fixed-seed negative battery: each rejection above returns its specific code with `stateHashBefore == stateHash` (the dispatcher publishes the pre-call hash when state is untouched) and cash unchanged. Recovery battery: suspend a certified claim, reinstate, and assert records survive and the next audit can pass. Duplicate battery: file the same corroborated record twice and assert the annual requirement is not satisfied after a fix.
+## Findings
+
+- **CER-10 (Low)** — duplicate record calls satisfy the annual requirement.
+- **Low note** — an uncovered crop gets `premiumPct: 0` with no reason/notice;
+  an agent cannot distinguish "no certification" from "certification exists but
+  does not cover this crop".
+

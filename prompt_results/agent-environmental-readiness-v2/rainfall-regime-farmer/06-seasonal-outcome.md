@@ -1,57 +1,53 @@
 # Stage 6 — Seasonal outcome
 
-**Question.** Do yield and marketing settlement reflect the realized water
-regime, not just the forecast?
+## Scope
 
-**Evidence.** Source-verified; runtime not re-probed.
+Yield and marketing settlement reflect the realized water regime, not just the
+forecast.
 
-## Intended design
+## What works (`source-verified`)
 
-`lat.md/crops.md#Yield and harvest` says yield is potential reduced by water,
-nitrogen, heat, frost, lodging and pests, with
-`1 - Y/Ym = Ky * (1 - ETa/ETm)` via `WATER_STRESS_KY`/`etDeficitYieldFactor`;
-harvest grade and moisture come from `harvestGrade`/`drydownMoisture`, and
-`harvestToInventory` is the single lot-mint choke point. The observation's
-`explain` block publishes `yieldLimiters`, `qualitySplit` and `pollinationPct`,
-built from the same helpers harvest completion calls. `lat.md/crops.md#Harvest
-summaries` persists one bounded summary per field/crop-year with revenue, cost
-and net.
+- Realized rain reaches soil: `updateSoilWithFlux` writes `precipitationMm`,
+  `infiltrationMm`, `runoffMm`, `drainageMm` and `evapotranspirationMm` into
+  `SoilWaterFlux`; `waterMm` is bounded by field capacity and wilting point.
+- Water stress is live and not forecast-driven: `agronomy.ts` computes
+  `etActualMm = soilWeatherFlux.waterFlux.evapotranspirationMm` and
+  `etPotentialMm = (localWeather.et0Mm * droughtMultiplier * cropKc) / 4`, then
+  `etWaterQualityFactor` → `yield.ts#etDeficitYieldFactor`,
+  `waterQuality` → `advanceFieldCrop` → `dailyQuality` (geometric product).
+- `yield.ts#biologicalYield` folds the accumulated quality onto
+  `yieldPotential`; harvest settlement creates inventory lots
+  (`harvestToInventory`), and grain moisture/grade is priced by
+  `harvestGrade` / `moistureDiscountCents`.
+- Existing unit tests pin the ET-deficit relation
+  (`tests/unit/engine/calibrated-agronomy.test.ts`,
+  `tests/unit/published-constants.test.ts`) and the single-mode determinism
+  contract (`tests/unit/consequence-single-mode-determinism.test.ts`).
 
-## What works (source-verified)
+## What is broken or missing
 
-- `yield.ts#biologicalYield` (29) folds the stand's accumulated daily quality
-  product onto `yieldPotential`; `harvestedYield` (76) applies stress factors.
-  `yield.ts#WATER_STRESS_KY` (199) and `#etDeficitYieldFactor` (312) are live at
-  `agronomy.ts` 246–252 and 1946, so realized ET deficits change the lot.
-- `observe-views.ts#harvestExplainView` calls the same helpers as harvest
-  completion (`observe.ts` docs, `lat.md/crops.md#Observation and advisory
-  views`), so the agent sees `yieldLimiters`, `qualitySplit` and `pollinationPct`
-  without a parallel derivation.
-- `harvest-summary.ts#upsertHarvestSummary` persists `revenueCents`, `costCents`
-  and `netCents = revenue − cost` per `fieldId:cropId:yearIndex`;
-  `get_nav_breakdown` publishes dual holding/forced marks (`lat.md/scoring.md#NAV and outcomes`).
-- `get_harvest_summary` / `manage_harvest#status` returns the retained series so a
-  December harvest still reads in the recap.
+- **High — no end-to-end 365-day evidence that the rainfall regime drives
+  profit.** The committed `docs/reference/scripted-year-baseline.json` reports
+  `harvestedCropLots: 0` and negative profit for seeds 1–3
+  (`-23.0M / -27.5M / -16.6M` cents). Whatever the scripted driver does, the
+  published annual reference does not demonstrate a harvested crop whose yield
+  responds to rainfall. (F-03)
+- **High — the only rainfall-lens economic probe is a soil proxy** (see
+  [07-profit.md](07-profit.md)). (F-03)
+- **Medium — no harvest/yield readout attributed to realized rainfall.** An
+  agent can inspect `seasonPrecipMm`, `soilWaterMm` and `waterStressKy`, but
+  there is no "if this drought persists to harvest, yield falls by X%" surface
+  from the same ET-deficit path.
+- **Low — the realised-rain accumulation lives only on the field/observation
+  surfaces**; `get_climate` cannot report the water-year context for the
+  post-season review.
 
-## What is broken or missing for the agent
+## Fixes
 
-1. **No readout attributes yield variance to water.** The `explain` block lists
-   generic limiters, but there is no "rainfall regime → ET deficit → yield lost"
-   bridge, and no comparison of realized vs expected seasonal rainfall in the
-   yield view. The agent cannot tell whether a poor result came from the rain
-   regime or from management.
-2. **Forecast-skill feedback is scored against the wrong weather**
-   (`forecastCalibrationReport` called without `climate` in `info-economy.ts`,
-   finding **M3**), so the agent's learned forecast accuracy does not reflect the
-   regime it actually farmed.
-3. **The season-to-date basis is inconsistent** between the weather view and the
-   field observation (finding **M6**), so the two numbers an agent would compare
-   against harvest outcome are off by one day.
-
-## Fix
-
-- Add a water-attribution row to `observe-views.ts#harvestExplainView`: realized
-  ET deficit, `kyForCropStage`, the `etDeficitYieldFactor` and the
-  `seasonAnchorGapMm` used, all from the same settlement helpers.
-- Pass `state.climate` into the calibration calls (M3) and unify the
-  season-to-date cut-off (M6) before using the gap as an outcome explainer.
+- Fix the scripted driver (or add a rainfall-specific scenario) so the 365-day
+  reference harvests at least one crop; then publish the yield/moisture/profit
+  delta across wet/normal/dry arms.
+- Add a projected water-stress read to `get_field_status` derived from
+  `waterStressKyDiagnostics` + current soil water.
+- Expose `seasonPrecipMm` and `seasonAnchorGapMm` on `get_climate` so the
+  season review has one consistent surface.

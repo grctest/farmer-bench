@@ -1,0 +1,24 @@
+{
+  "zoneCellsTotal": 80900,
+  "pageRows": 25,
+  "pageAuditLimit25": {
+    "pages": 3236,
+    "cellsCovered": 80900,
+    "cellsTotal": 80900,
+    "complete": true,
+    "duplicate": false
+  },
+  "timingsMsLimit25": [
+    17,
+    7,
+    12
+  ],
+  "pageAuditLimit5": {
+    "pages": 10001,
+    "cellsCovered": 50005,
+    "cellsTotal": 80900,
+    "complete": false,
+    "duplicate": false
+  },
+  "fieldCells": 161800
+}

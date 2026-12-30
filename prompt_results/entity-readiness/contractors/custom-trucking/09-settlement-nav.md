@@ -1,50 +1,70 @@
-# Stage 9 — Settlement and ledger/NAV
+# Stage 09 — Settlement and ledger/NAV
 
-Audit record: seed `farmbench-audit-trucking-2026` · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · runtime not re-probed.
+**Status:** Pass (source-verified). **Evidence class:** source-verified.
 
-Stage question: does `postLedgerEntry` debit `contractor_expense` and credit cash exactly once at the locked cost, does the separate delivery path post its own freight/receivable once without double-charging the hire, does `scoreFarmRun` count the expense and any real inventory change in NAV, is +2 applied once, and do the booking, expense and reputation survive the next tick and year boundary?
+## Intent
 
-**Stage result: Partial.** Within one season the settlement is correct and single-shot: one balanced posting, cash reconciled from the ledger, the item removed, the liability released and +2 applied once. Across a year boundary the booking identity is reused, so the settlement notice can suppress a later booking forever (TRK-H1) and a forfeiture can duplicate a notice id (TRK-H2). Booking invariants are shallow (TRK-L7).
+- `postLedgerEntry` debits `contractor_expense` and credits cash exactly once
+  at `ratePerAcre × acres`.
+- The separate delivery path posts its own freight/receivable once and never
+  double-charges the hire.
+- `scoreFarmRun` counts the expense and any real inventory change in NAV.
+- +2 honouring is applied once; the recorded-only booking, expense and
+  reputation survive the next tick and year boundary.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Verdict |
-|---|---|---|---|
-| Immediate settlement posts one balanced `contractor_expense`/cash entry | source-verified | `hire-contractor.ts` (1211-1223) | Pass |
-| Immediate settlement reconciles `finance.cashCents` to the ledger | source-verified | (1266-1270): `accountBalanceCents(chargedLedger, 'cash')` | Pass |
-| Booked settlement posts one balanced entry at the locked cost | source-verified | `coop-system.ts#settleDueContractorBookings` (1414-1434) | Pass |
-| Booked settlement removes the item and cannot post twice in a year | source-verified | (1154-1155) notice dedupe; (1435-1437) item removed | Pass |
-| A second booking in a later year settles correctly | source-verified | Booking id excludes the year (hire-contractor 615-621); notice id is `NOTICE-CONTRACTOR-BOOKING-<id>` (coop-system 1154) | Fail (TRK-H1) |
-| The delivery path posts its own freight and sale once | source-verified | `logistics.ts#haul_load` freight posting (1230-1246); `applyHaulWorkOrder` single received-lot key (`crop-haul.ts` 463-470); `settle_elevator` |
-| The hire is never double-charged by the delivery path | source-verified | No shared ledger key or state between `contractor_booking` and `delivery`/`haul_grain`; the hire's recorded-only path posts only its own memo | Pass |
-| NAV counts the pending booking as a liability | source-verified | `scoring.ts#outstandingObligationsCents` (1565-1575) | Pass |
-| NAV counts the settled expense through cash | source-verified | Cash balance is a NAV asset; the expense has no inventory contra | Pass |
-| +2 is applied once on honouring | source-verified | Immediate: one `adjustReputation` per handler call (1262-1276), dispatcher idempotency; booked: one per settled item (1427-1454), item removed | Pass |
-| +2 is applied once on a repeat Night | source-verified | Removed item + notice id check (1154-1155) | Pass within a year |
-| −3 is applied once per forfeiture | source-verified | `settleBookingForfeiture` (787-814); item removed | Pass per item; duplicate notice on id reuse (TRK-H2) |
-| Booking, expense and reputation survive the next tick | source-verified | Scheduled item and reputation are persisted state; the ledger posting is in the journal | Pass |
-| They survive the year boundary | source-verified | `dueYearIndex` handles the clock, but id/notice reuse breaks settlement | Fail (TRK-H1, TRK-H2) |
-| Booking invariants protect the settlement fields | source-verified | `invariants-extra.ts#assertScheduledItems` (755-775) checks amount/quantity/service/field only | Partial (TRK-L7) |
+| Check | Evidence | Class |
+|---|---|---|
+| Immediate charge posts once | single balanced `postLedgerEntry` of `costCents` (debit `contractor_expense`, credit `cash`) — `hire-contractor.ts` | source-verified |
+| Future booking charge posts once at Night | `settleDueContractorBookings` posts `item.amountCents` once, removes the item, and adds a `NOTICE-CONTRACTOR-BOOKING-<id>` guard | source-verified |
+| `amountCents` = rate × acres | `lockedCostCents = Math.round(ratePerAcre * acres)`; stored on booking; immediate uses same formula | source-verified |
+| Ledger balance | `postLedgerEntry` rejects unbalanced entries; trucking callers post balanced pairs | source-verified |
+| Cash reconciliation | `finance.cashCents = accountBalanceCents(ledger, 'cash')` after posting | source-verified |
+| Delivery path separate | `schedule_delivery` / `haul_load` / `settle_elevator` are separate handlers; the trucking branch never posts freight or a receivable | source-verified |
+| NAV counts expense | `scoreFarmRun` → `computeNav` reads `state.finance.cashCents` (already reduced) and no asset is added; profit drops by the expense | source-verified |
+| Booked obligation in NAV | `outstandingObligationsCents` adds `bookedContractorCents` for unsettled `contractor_booking` items; NAV drops by the locked cost at booking time — `scoring.ts` | source-verified |
+| Settlement keeps NAV flat | booking → NAV −locked; settlement pays cash (NAV unchanged because the obligation is released by the same amount) — consistent with the test spec in `contractors-custom-trucking.test.ts` (CT-04/CT-10), read but not executed | committed-artifact |
+| +2 honoured once | `adjustReputation(..., +2)` at settlement; the due item is removed and the notice-id guard skips a replay — `coop-system.ts` | source-verified |
+| No double charge on delivery | the delivery path charges freight/creates its own receivable; no shared ledger key with the hire | source-verified |
+| Persistence across tick | ledger, finance, reputation, `programsState.funds` markers live in `FarmState`; `runTick` advances clock only | source-verified |
+| Year boundary | `contractorPoolCrewDays` uses `yearIndex`; `dueYearIndex` is persisted; scheduled items survive `advancePhase` | source-verified |
+| Invariants | `assertStateInvariants` includes `assertScheduledItems` and `assertReputation` | source-verified |
 
-## Full trace
+## Complete trace (stage 09)
 
-- **Public tool/action and schema.** `hire_contractor` (immediate/booked), `cancel_contractor_booking`; settlement is engine-side.
-- **Registration and availability predicate.** As stage 4.
-- **Handler.** `hireContractorToolEntry`; `settleDueContractorBookings`; `settleBookingForfeiture`.
-- **Engine mutation.** `postLedgerEntry` (`engine/ledger.ts`) with `contractor_expense`/cash; `adjustReputation`; scheduled-item removal.
-- **Scheduler/Night caller.** `labor-system.ts#runNightDomainPasses` (line 550) inside the `labor` tick slot after `scheduler` and before `finance` (`tick.ts#CANONICAL_SYSTEM_ORDER` 26-43).
-- **Persisted state and invariants.** Journal postings, `finance.cashCents`, `reputation.counterparties.contractor`, `scheduled[]`, `notices[]`, `programsState.funds['contractor_booking_deferrals:<id>']`; `assertStateInvariants` at Night and after each mutating tool.
-- **Observation/alert.** `CONTRACTOR_BOOKING_SETTLED`, `CONTRACTOR_BOOKING_DEFERRED`, `CONTRACTOR_BOOKING_EXPIRED`, `CONTRACTOR_BOOKING_WINDOW_MISSED`, `CONTRACTOR_BOOKING_FORFEITED`; booking rows in observation.
-- **Ledger/NAV settlement.** At booking NAV −locked; at settlement NAV unchanged (cash −locked, liability −locked); at forfeiture NAV +0.75 × locked relative to the booked state, i.e. −25% vs. pre-booking.
-- **Exact source symbols.** `postLedgerEntry`, `accountBalanceCents`, `settleDueContractorBookings`, `settleBookingForfeiture`, `outstandingObligationsCents`, `scoreFarmRun`, `adjustReputation`.
-- **Evidence class.** source-verified. No runtime probe, so no terminal NAV number is claimed.
+- **Public tool / action** — `hire_contractor` (immediate and bookOnly),
+  `cancel_contractor_booking`, and Night settlement.
+- **Schema** — response publishes `lockedCostCents`, `quotedRatePerAcre`,
+  `ratePerAcre`, `cancellationPenaltyCents`.
+- **Availability** — `M/A/E`; external-labour gated.
+- **Handler** —
+  - immediate: `postLedgerEntry` in `hireContractorToolEntry`.
+  - future: `settleDueContractorBookings` in `coop-system.ts` (called by
+    `labor-system.ts#runNightDomainPasses` from `runTick`).
+  - forfeiture: `settleBookingForfeiture`.
+- **Engine mutation** — `ledger.postings`, `finance.cashCents`,
+  `scheduled[]`, `reputation.counterparties['contractor']`, notices.
+- **Scheduler/Night caller** — `tick.ts#runTick` → finance/accounting system
+  → `createLaborSystem` → `settleDueContractorBookings`.
+- **Persisted state / invariants** — scheduled item validated; reputation
+  validated by `assertReputation`; ledger chart includes
+  `contractor_expense` (type `expense`).
+- **Observation / alert** — `CONTRACTOR_BOOKING_SETTLED` notice with
+  `recorded only — no grain moved; ...`; `CONTRACTOR_BOOKING_FORFEITED` notice
+  with penalty and −3 standing.
+- **Ledger / NAV** — `contractor_expense` debit; `cash` credit; NAV accounts
+  for the expense (holding basis: cash already reduced) and the obligation
+  before settlement.
+- **Exact source symbols** — `postLedgerEntry`, `accountBalanceCents`,
+  `scoreFarmRun`, `computeNav`, `outstandingObligationsCents`,
+  `settleDueContractorBookings`, `settleBookingForfeiture`,
+  `runTick`.
 
-## Stage findings
+## Notes
 
-- **TRK-H1 (High)** — later-year rebooking with a reused id never settles.
-- **TRK-H2 (High)** — reused id duplicates forfeiture/expiry notices.
-- **TRK-L7 (Low)** — booking invariants do not validate the spec or rate arithmetic.
-
-## Stage verdict
-
-One-season settlement is sound and NAV-consistent. The year boundary is where durability fails: booking identity is not unique across years, and settlement dedupes on that identity.
+- No separate receivable is created by a trucking booking, so a cancelled hire
+  leaves no phantom delivery receivable.
+- The chart-of-accounts `contractor_expense` entry has `type: 'expense'`, and
+  `ledger.ts#validatePostingEntries` requires the entry to balance; the trucking
+  path posts a balanced pair.

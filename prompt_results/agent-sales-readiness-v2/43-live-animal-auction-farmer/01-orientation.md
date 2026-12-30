@@ -1,76 +1,80 @@
-# Stage 1 — Orientation
+# Orientation
 
-Question: do observation and livestock reads expose the auction action, bid bands and reserve guidance
-before an agent commits animals?
+## Scope
 
-## What the design docs promise
-
-- `lat.md/livestock-systems.md` (Movement, processing, and reportables): live-animal auction and cull
-  outlets exist beside the processor; `manageLivestockDepth` accepts a requested head count and
-  `auctionBookValueCentsPerHead` derives bids from herd weight and condition.
-- `lat.md/tool-plumbing.md` (Livestock sales and processing): "On the auction path,
-  `AUCTION_RESERVE_FRACTION` (0.85 of book value) and `AUCTION_SHRINK_PCT` (2.5) are engine-owned while
-  caller bid/reserve/commission/shrink values are echoed as ignored."
-- `lat.md/marketing-channels.md` and `lat.md/events-markets.md`: sale channels and buyer terms are
-  state-derived, and every sale path publishes what it will settle.
-- `lat.md/scoring.md` (Settlement trust boundaries): `getBuyerStanding` is "the single
-  counterparty-standing accessor consumed by spot, direct, elevator, forward, auction, custom-hire,
-  co-op and finished-good outlets".
-
-The docs therefore describe an auction the agent can *see*: an action, a reserve basis, bid terms and a
-buyer-standing read.
-
-## What the code actually exposes
-
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` builds `SalesObservation.auctions`
-  from `state.machineAuctions` and `state.landAuctions` only (`observe-views.ts:1492-1552`). There is no
-  livestock-auction row, no reserve, and no bid band. The `culls` slice (`observe-views.ts:1554-1587`)
-  points at `manage_livestock action:sell`, not the ring.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes that slice (`observe.ts:5338`), so the
-  omission is the whole observation surface, not a UI detail.
-- `src/farmbench/tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE` maps incubate, place, molt,
-  cull, pickup and dump; `get_livestock_guide` returns them as `lifecycleVerbs` with no auction entry.
-- `src/farmbench/tools/registry/quotes.ts#getAuctionQuote` is the only auction quote tool. Its livestock
-  branch (`quotes.ts:588-607`) uses `defaultCullPriceCentsPerHead({speciesId})`, fixed
-  `seedDraws: [0.25, 0.5, 0.75]` and `auctionBidsFromPrice`, and names `enablingTool: 'cull_livestock'` —
-  a different outlet from `manage_livestock action:auction`.
-- The only place auction is advertised is the browser's Guided Farm catalog:
-  `src/_astro/src/game/action-catalog.ts#auction-livestock` (`toolName: 'manage_livestock'`,
-  `fixedArgs: { action: 'auction' }`). That is a human-mode surface, not the AI tool description.
-
-## Runtime probe (seed 1)
-
-`bun -e` driving `createRun({seed:'1'})` + `createSession` + `invokeTool`:
-
-| Call | Observed |
-|---|---|
-| `get_observation {}` | 68,349 bytes of JSON; no `"auction"` substring anywhere. |
-| `get_livestock_guide {}` | 2,223 bytes; keys `speciesId,catalogUnits,catalogCycle,layerStarterHead,ration,cycle,forecast,prerequisites,canonicalReads,lifecycleVerbs`; no `"auction"`. |
-| `get_auction_quote {}` | `{kind:'livestock', head:1, referenceCentsPerHead:111840, bids:[107366,111840,116314], fees:{commissionBps:200, yardageCentsPerHead:150}, enablingTool:'cull_livestock'}` |
-| `get_auction_quote {speciesId:'layer', head:1}` | Rejected: `must NOT have additional properties` ×3. |
-| `get_auction_quote {machineId:'M-001'}` | Rejected: `must NOT have additional properties`. |
-
-The exported provider schema for `get_auction_quote` is
-`{days, fromDay, limit, toDay, yearIndex, zone_id}` (+ `dry_run` on the exported view) with
-`additionalProperties:false`; `machineId`, `head`, `speciesId`, `bookCents` and `condition` are absent.
-Both real branches of `getAuctionQuote` read arguments the schema rejects, so the tool can only be
-called with `{}` and always reports the default dairy-cow ladder.
+Do observation and livestock reads expose the auction action, bid bands and reserve guidance?
 
 ## Verdict
 
-**Broken for the auction lens.** The action, bid band and reserve guidance are absent from every
-agent-facing read, and the one quote tool that mentions a bid ladder is unreachable with its own
-arguments and points at a different sale outlet. `getBuyerStanding` is never reached from the auction
-path despite the scoring doc naming auction as a consumer.
+**Broken.** The live auction action exists in the engine handler but is not surfaced by any
+read an agent is given: not in `buildObservation`, not in `get_profit_levers`, not in the
+`manage_livestock` tool description or action enum, not in `get_herd_status`, and not in the
+weight-class `outlets` list. The one tool that does describe auction terms,
+`get_auction_quote`, quotes a different price authority and points the agent at
+`cull_livestock` instead of the auction action.
 
-## Fix
+## What the docs promise
 
-1. Add `auction` to the `manage_livestock` description and to
-   `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`, and add an auction
-   lifecycle verb to `LIFECYCLE_VERB_GUIDE`.
-2. Add `slices.auctions.livestock` rows in `buildSalesObservationSlices` carrying herd id, head,
-   engine reserve, bid band (`min/max` of `auctionBidsForState`), book cents per head, and
-   `enablingTool: 'manage_livestock action:auction'`.
-3. Give `get_auction_quote` a hand-written `inputSchema` (or name `machineId`/`herdId`/`head` in its
-   description) and make its livestock branch call the same `auctionBookValueCentsPerHead` +
-   `auctionBidsForState` authority the ring uses.
+- `lat.md/tool-plumbing.md` — "`manageLivestockDepth` owns growth, reserves, genetics,
+  auction and processor delivery."
+- `lat.md/livestock-systems.md` (`Movement, processing, and reportables`) —
+  `AUCTION_BASE_COMMISSION_BPS` is `200` with `150` cents/head yardage.
+- `lat.md/livestock.md` (`Dairy and processing`) — "Cull and auction outcomes share the bid
+  spread, commission, yardage and processor capacity".
+- `lat.md/tools.md` — `buildObservation` projects fields, herds, work orders, alerts,
+  deadlines, notices, postings and a bounded `opportunities` list.
+
+## What the code and the probe show
+
+| Surface | Expected | Observed | Source |
+|---|---|---|---|
+| `buildObservation(state)` | an auction opportunity or alert | no `auction` substring anywhere in the serialized observation | `src/farmbench/engine/observe.ts#buildObservation` |
+| `get_profit_levers` | an auction lever | no `auction` lever; `herd` points at `manage_livestock` generically and `sell_cull` points at `send_to_processing` | `src/farmbench/engine/profit-opportunities.ts:140-170`, `:388-399` |
+| `manage_livestock` description | names `auction` among actions | **does not mention `auction`** (also omits `processor_delivery`, `processor_queue`, `pen_cleaning`) | `src/farmbench/tools/livestock/livestock.ts:136` |
+| `MANAGE_LIVESTOCK_ACTIONS` | includes `auction` | 31 actions, **no `auction`**; the constant has no consumer in `src/` | `src/farmbench/tools/livestock/registry-livestock.ts:3660-3692` |
+| `manage_livestock` provider schema | action enum / reserve guidance | `action` is an unconstrained `string`; the schema advertises `reserveCentsPerHead` as an input even though the handler ignores it | `src/farmbench/tools/registry.ts:449#fallbackInputSchema` + `src/farmbench/tools/input-schema-fallbacks.ts:1594#fallbackArgKeysFor` |
+| `manage_markets action=weight` outlets | includes the auction outlet | outlets are `send_to_processing`, `cull_livestock`, `manage_livestock action:'sell'` — **no auction** | `src/farmbench/tools/registry/market-rhythm.ts:335-355` |
+| `get_auction_quote` (speciesId, head) | bid bands, reserve guidance, correct enabling tool | bids `[115,120,125]` on `referenceCentsPerHead: 120`, fee schedule 200 bps + 150¢, **`enablingTool: 'cull_livestock'`** | `src/farmbench/tools/registry/quotes.ts:568-650` |
+| `get_herd_status` | auction/sale outlet hint | no auction or sale-outlet field | probe |
+
+## Runtime probe (seed 1, day 1 morning)
+
+```
+ORIENT {"obsAuction":false,"leversAuction":false,"descAuction":false,
+        "schemaHasReserveArg":true,"schemaActionEnum":null}
+QUOTE  {"reference":120,"enablingTool":"cull_livestock",
+        "bids":[115,120,125],
+        "fees":{"commissionBps":200,"yardageCentsPerHead":150,...}}
+```
+
+The starter seed-1 herd is `H-001` (layer, 60 head, value 48,000¢). The live auction on the
+same herd clears **538¢/head** (see [04-sale.md](04-sale.md)), so the quote's 120¢ reference
+is 4.5× below the settlement and is derived from a different authority
+(`defaultCullPriceCentsPerHead` instead of `auctionBookValueCentsPerHead`).
+
+## What is missing for an AI agent
+
+1. Nothing tells the agent that `manage_livestock action:"auction"` exists. The
+   description is the primary discovery surface for a text-only agent, and it omits the
+   action.
+2. No reserve guidance is ever published: `AUCTION_RESERVE_FRACTION` (0.85) is a
+   module-private constant applied inside the handler; the result does not echo the
+   reserve that was used.
+3. No bid bands are shown before a sale on the auction outlet.
+4. `get_auction_quote` misdirects the agent to `cull_livestock`, a different outlet with a
+   different settlement, and prices it off a different basis.
+
+## Fixes
+
+- Add `auction` (plus `processor_queue`, `processor_delivery`, `pen_cleaning`) to the
+  `manage_livestock` description at `src/farmbench/tools/livestock/livestock.ts:136` and to
+  `MANAGE_LIVESTOCK_ACTIONS` at `registry-livestock.ts:3660`.
+- Point the `manage_livestock` entry at `MANAGE_LIVESTOCK_ACTIONS` so the provider schema
+  publishes the enum instead of a free string.
+- Make `get_auction_quote`'s livestock branch reuse
+  `auctionBookValueCentsPerHead` + `auctionBidsForState` and return
+  `enablingTool: 'manage_livestock'` with `enablingArgs: { action: 'auction' }`.
+- Add an `auction` entry to the weight-class `outlets` list in
+  `src/farmbench/tools/registry/market-rhythm.ts:335` and a profit lever in
+  `src/farmbench/engine/profit-opportunities.ts`.
+- Surface the engine reserve (`round(base × AUCTION_RESERVE_FRACTION)`) in the quote.

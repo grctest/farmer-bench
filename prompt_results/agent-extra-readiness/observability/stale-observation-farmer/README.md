@@ -1,60 +1,103 @@
-# Stale observation farmer - agent-readiness audit
+# The stale-observation farmer — audit report
 
-**Lens:** the agent can distinguish fresh from stale readings before acting.
-**Persona:** an AI agent playing a fixed-seed 365-day season through the public tool
-surface, buying imagery, reading the observation, and checking that a reading is
-flagged stale only after its valid date, that the flag names the refresh/apply
-tool, and that sensor noise reaches an installed sensor's confidence.
+Audit of FarmBench for one narrow systems lens: **the agent can distinguish
+fresh from stale readings before acting**, end-to-end through the public tool
+surface and the 365-day season.
 
-**Verdict: NOT READY for the lens.** The dating algebra, the alert timing and
-the sensor-noise chain are live and correct at the helper level, but the
-provider-facing tool surface cannot express either the imagery purchase or the
-prescription, the order ledger is a lifetime cap with no pruning, and several
-enabling-tool/observability seams are dropped before the agent sees them.
+- Prompt: `prompts/extra-prompts/observability/09-stale-observation-farmer.md`
+- Tree audited: current checkout, re-derived 2026-12-29
+- Method: `lat.md` design docs (focus: `information-programs.md#Information
+  dating`, `crops.md#Precision imagery and decision support`) + current `src/`
+  trace with live-caller chains + fixed-seed `--seed 1` dispatcher probes
+  (short live day loop + clock-injected seed-1 state copies) + the committed
+  seed-1 reference artifact.
 
-**Method:** static audit of `/workspace/farmer-bench` at this checkout. No test
-suite, benchmark or season simulation was run (operator constraint). Evidence is
-(a) source read through the live-caller chain, (b) committed tests/artifacts read
-as text, and (c) one pure, read-only schema-export probe
-(`exportToolSchemas()` in `bun -e`, no farm state) to read the assembled
-provider schema. Where the prompt asks for a `--seed 1` dispatcher probe, this
-audit cites the file/symbol live-caller chain instead, as the prompt allows.
+## Verdict
 
-## Stage documents
+**Conditional pass — staleness detection is live, correctly timed, observable
+and decision-relevant; one registry wiring defect strips the enabling-tool hint
+from a rejected prescription.**
 
-| # | Stage | Document | Verdict | Headline |
-|---|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | BROKEN | Registered and routed, but `order_imagery` has no `product_id` and `apply_imagery_prescription` has no `order_id` in the provider schema; no product catalog is published. |
-| 2 | Date arithmetic | [02-date-arithmetic.md](02-date-arithmetic.md) | WORKS | One inclusive 365-day algebra; `offsetInfoDays` clamps at zero and is live in `get_advice`. |
-| 3 | Reading validity | [03-reading-validity.md](03-reading-validity.md) | WORKS | `validUntilDay` + `validUntilYearIndex` derived from order date + revisit band and cross-year checked by the invariant. |
-| 4 | Stale alert timing | [04-stale-alert-timing.md](04-stale-alert-timing.md) | WORKS | Fires at `days <= 2` (before, on and after expiry); day-0 wording is ambiguous. |
-| 5 | Enabling tool | [05-enabling-tool.md](05-enabling-tool.md) | BROKEN | The alert names `order_imagery`, but the tool wrapper discards the engine's `enablingTool`/`reason` on stale and no-zone refusals. |
-| 6 | Sensor noise | [06-sensor-noise.md](06-sensor-noise.md) | WORKS | `sensorNoiseMultiplier` reaches `orderImagery` through `weatherSensorMultiplier` and moves confidence; readout gaps only. |
-| 7 | Action | [07-action.md](07-action.md) | WORKS-WITH-GAPS | The prescription really settles VRI into irrigation, but it is unreachable by id from the provider schema, has no applied marker, and can be charged repeatedly. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | WORKS-WITH-GAPS | Freshness is not cosmetic - it changes irrigation settlement and eco-credit uncertainty - but no shipped 365-day driver exercises imagery. |
+What works:
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked findings and
-exact file/symbol fixes.
+- `order_imagery`, `apply_imagery_prescription` and `get_imagery_status` are
+  registered, provider-visible and dispatch `OK` on a fresh seed-1 run
+  (`probe-01`).
+- `infoNotExpired` is inclusive at the expiry day and cross-year-aware;
+  `offsetInfoDays` accepts signed offsets and clamps at absolute day zero
+  (`probe-02`).
+- An imagery order's validity is derived from its ordered date and the
+  product's revisit band (`satellite_ndvi` day 1 → `validUntilDay` 15,
+  `daysToExpiry` 14) (`probe-01`, `probe-02`).
+- `imageryAlerts` fires **before** expiry (2-day lead), at expiry, and after
+  expiry with a severity bump from `low` to `medium`; every alert carries
+  `enablingTool: order_imagery` (`probe-03`, `probe-06` live loop).
+- The field observation slice and `get_imagery_status` both publish `fresh`,
+  `daysToExpiry`, `expiresAt` and the enabling tool (`apply_imagery_prescription`
+  when fresh, `order_imagery` when stale) (`probe-01`, `probe-03`).
+- `sensorNoiseMultiplier` has live callers (`weatherSensorMultiplier` inside
+  `orderImagery`, plus scouting/forecast paths); a `farm_weather_station`
+  raises satellite confidence from 0.808 to 0.904 and shrinks the noise draw;
+  the sensor expires inclusively at its expiry day (`probe-05`).
+- A fresh reading drives a real state mutation: `apply_imagery_prescription`
+  writes per-zone `variableIrrigation` factors, debits 45,000 cents through the
+  ledger, and `settleVariableIrrigation` applies those factors per zone
+  (`probe-04`). A stale reading is refused with `PRECONDITION_FAILED`
+  (`probe-03`).
 
-## Findings by severity
+What is broken or missing for an agent:
 
-- **Critical:** 0
-- **High:** 3 (F1, F2, F3)
-- **Medium:** 6 (F4, F5, F6, F7, F8, F9)
-- **Low:** 7 (F10, F11, F12, F13, F14, F15, F16)
+- `apply_imagery_prescription`'s tool wrapper returns only `{ orderId }` on
+  rejection, dropping the engine's `reason` and `enablingTool: order_imagery`
+  (and the `soil_test` hint on the unzoned branch). The agent sees
+  `PRECONDITION_FAILED` with no recovery tool (`probe-03`, **F1**).
+- Re-ordering the same product on the same field in the same phase returns the
+  identical reading (the noise draw omits the product/order index), so a second
+  purchase in a phase buys the same numbers (`probe-05`, **F2**).
+- `NO_MANAGEMENT_ZONES` is unreachable in the shipped single mode: state
+  invariants require 1..6 zones on every field that has a zone seam and the
+  opening scenario materialises two zones, so the documented `soil_test`
+  enabling path can never fire in a live run (`probe-04`, **F3**).
+- `imageryExpiry` / `imageryFresh` / `imageryDaysToExpiry` / `imageryAlerts` /
+  `orderImagery` / `applyImageryPrescription` / `infoNotExpired` /
+  `offsetInfoDays` all have live callers — no zero-caller helper was found.
+- The committed seed-1 reference artifact has no imagery/sensor mechanic
+  scenario, so there is no year-scale reference trace for freshness (`probe-07`,
+  **F6**).
 
-## What was suspected vs. what the code shows
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
+and exact file/symbol fixes.
 
-| Suspected seam (prompt section 4) | Verdict |
+## Evidence classes
+
+| Class | Where used |
 |---|---|
-| Imagery alerts fire only after expiry | **Does not reproduce.** `imageryAlerts` keeps `days <= 2`, so it warns two days before expiry as well (`src/farmbench/engine/imagery.ts#imageryAlerts`, imagery.ts:364-381). |
-| Imagery alerts name no enabling tool | **Partly true through the public path.** The alert object carries `enablingTool: 'order_imagery'` (imagery.ts:378), but the prescription refusal's `enablingTool`/`reason` is discarded by the tool wrapper (`src/farmbench/tools/registry/imagery.ts`, registry/imagery.ts:66-68). |
-| Noise model published without a live sensor caller | **Does not reproduce.** `orderImagery` calls `weatherSensorMultiplier` -> `sensorNoiseMultiplier` and the sensor multiplier changes both the drawn values and `confidence` (imagery.ts:171-194; info-sensors.ts:203-257). |
-| `infoNotExpired` boundary off by one | **Does not reproduce.** It is inclusive (`current <= expiry`, info-state.ts:337-345), documented as such, and pinned by `tests/unit/entity-readiness/contractors-lawyer.test.ts:397-418`. |
+| `source-verified` | docs + engine/tool live-caller chains with file/symbol/line references |
+| `runtime-probed-seed1` | fresh `--seed 1` dispatcher calls (`probe-01`, `probe-02`, `probe-04`, `probe-05`, `probe-06`, `probe-07`) |
+| `time-injected-seed1-state` | seed-1 state with an injected clock `day` (documented in [verification.md](verification.md)) (`probe-03`, `probe-07`) |
+| `committed-reference-artifact` | `docs/reference/scripted-year-baseline.json` seed-1 attempt for year-scale context |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** - read in this checkout (file/symbol cited).
-- **schema-probe** - pure read-only evaluation of `exportToolSchemas()`; no farm state, no simulation.
-- **committed-artifact** - a committed test or JSON artifact read as text (not executed).
-- **runtime-probed** - none; no season or test run was executed in this audit.
+- [01-tool-exposure.md](01-tool-exposure.md) — are the imagery tools registered, routed and callable?
+- [02-date-arithmetic.md](02-date-arithmetic.md) — `infoNotExpired` and `offsetInfoDays` and the 365-day algebra
+- [03-reading-validity.md](03-reading-validity.md) — how `validUntilDay` is derived and stored
+- [04-stale-alert-timing.md](04-stale-alert-timing.md) — when `imageryAlerts` fires and with what severity
+- [05-enabling-tool.md](05-enabling-tool.md) — is the refresh/apply tool named on every stale surface
+- [06-sensor-noise.md](06-sensor-noise.md) — does the noise model reach an installed sensor and the reading's confidence
+- [07-action.md](07-action.md) — can the agent refresh or apply a fresh reading and settle it
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — year-scale evidence, or cosmetic
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [verification.md](verification.md) — probes, anchors, evidence classes and the 365-day limitation
+
+## Probe inventory
+
+All probe scripts and captured outputs live under
+`prompt_results/agent-extra-readiness/observability/stale-observation-farmer/probes/`
+(`*.seed1.ts` / `*.seed1.out`). Every probe pins `seed = '1'`. No live model
+provider was called.
+
+Still-open / high-signal items: **F1** (rejection envelope drops enabling tool),
+**F2** (same-phase re-order correlation), **F3** (unreachable
+`NO_MANAGEMENT_ZONES`), **F6** (no committed imagery reference scenario).
+

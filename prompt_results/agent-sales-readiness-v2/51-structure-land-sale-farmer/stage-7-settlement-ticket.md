@@ -1,32 +1,81 @@
-# Stage 7 - Settlement ticket
+# Stage 7 — Settlement ticket
 
-- **Status: works, with one strictness gap.** Both tools settle immediately through balanced ledger postings and publish an engine-derived quote. A caller-supplied price never moves the gross; it is ignored and echoed (`priceCents` on the structure sale; `salePriceCents`/`costBasisCents` on the land sale) or rejected by the schema (the main structure price spellings).
+## Scope
 
-## Symbols and paths
+Confirm cash/receivable posting and the engine-derived quote; a caller-supplied
+price must be rejected.
 
-- `src/farmbench/tools/registry/structures.ts#structuresToolEntries` - sale data at :340-352; entries at :260-297.
-- `src/farmbench/tools/registry/leases.ts#sell_land` - data at :1283-1305; ledger at :1196-1242.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced posting), `#accountBalanceCents`.
-- `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs` (:158-184) discloses every ignored caller price key in `ignoredArgs`.
-- `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` (:752-762).
+## Source chain
 
-## What works (probe)
+- `sell_structure`: `IGNORED_STRUCTURE_PRICE_ARGS` and
+  `IGNORED_STRUCTURE_TRANSPORT_ARGS` (`structures.ts`) are filtered into
+  `ignoredArgs`; the gross is `structureSaleGrossCents`, never the caller value.
+  The dispatcher's `assertSourceDerivedArgs`
+  (`src/farmbench/runner/dispatcher.ts`) adds any omitted ignored key to the
+  echo.
+- `sell_land`: `clearingKeys = ["salePriceCents","sale_price_cents","costBasisCents","cost_basis_cents"]`
+  are reported in `ignoredArgs`, together with
+  `callerPricing: { status, reason }`, `priceSource: "engine_quote"` and
+  `basisSource: "parcel_state"`.
+- Neither tool opens a receivable: both post cash directly through
+  `postLedgerEntry` (structure sale via `auctionSettlement`; land sale via
+  `parcelSaleNetCashCents` minus payoff/rent).
 
-- **Structure ticket** (`sell_structure barn`): `{structureId, structureName, condition:70, grossCents:2500000, commissionCents:75000, transportCents:15000, proceedsCents:2410000, bookValueCents:2500000, gainCents:0, lossCents:90000, ignoredArgs:[]}`. Cash posting is a debit of 2,410,000; the asset credit and loss debit balance it.
-- **Land ticket** (`sell_land crp_ready_strip_35`): `{parcelId, acres:35, salePriceCents:6426000, costBasisCents:6426000, capitalGainCents:0, closingCostsCents:128520, netCashCents:6297480, mortgagePayoffCents:0, cashProceedsCents:6297480, termLoanIds:[], bookQuoteCents:6426000, revaluationApplied:false, priceSource:'engine_quote', basisSource:'parcel_state', ignoredArgs:[...], callerPricing:{status:'ignored', reason:...}, clearedStands:[]}`.
-- **No receivable is created**: both sales debit cash immediately. There is no buyer identity, so no buyer standing moves either.
-- **Caller price cannot set the gross**: `sell_structure` with `priceCents` returned `ignoredArgs:['priceCents']` and the engine gross; `sell_structure` with `salePriceCents`/`transportCents`/`marketValueCents` was refused at the boundary (`VALIDATION_ERROR ... additional properties`); `sell_land` with `salePriceCents`/`costBasisCents` returned `ignoredArgs` and the engine quote.
-- Ledger balance holds on the land probe: `postLedgerEntry` rejects an unbalanced posting, and the sale's cash debit + professional-fee debit equal the land credit + gain credit.
+## Runtime evidence (seed 1)
 
-## What is broken or missing
+`sell_structure` with `priceCents: 999999999`, `transportCents: 1`:
 
-1. **The strict "must be rejected" contract is not met for `priceCents`/`salePriceCents` on land.** The project's ignored-argument policy is echo-not-reject (`tool-domains#Ignored argument policy`), and the handlers follow it. A prompt that requires rejection would fail this call; a prompt that accepts disclosure passes.
-2. **The structure ticket's `bookValueCents` is the gross quote, not a carrying basis**, so `gainCents` is always 0 and `lossCents` is always commission + transport (stage 2). The ticket looks reconciled but reports a mechanical loss on every sale.
-3. **The land ticket does not report a loss.** On a loss sale it still emits `capitalGainCents: 0` with no `lossCents`, while cash and the land account diverge (stage 5).
-4. **No persisted ticket id.** The envelope data is the only ticket; a replay is protected by the dispatcher idempotency key, not by a settlement record. That is acceptable for a synchronous sale but means there is nothing to reconcile later.
+```json
+{
+  "code": "OK",
+  "grossCents": 400000,
+  "commissionCents": 12000,
+  "transportCents": 15000,
+  "proceedsCents": 373000,
+  "ignoredArgs": ["priceCents", "transportCents"]
+}
+```
 
-## Fix
+The forged price and transport were ignored; cash increased by exactly the
+engine proceeds.
 
-- Decide the contract: keep echo-and-disclose (and change the prompt wording), or reject price keys on these two tools. Do not leave the prompt and the policy disagreeing.
-- Derive the structure ticket's carrying basis from the ledger/asset record and publish signed `gainCents`/`lossCents`; publish `lossCents` on the land ticket too.
-- Optionally stamp a settlement id (posting id) on the ticket for later reconciliation.
+`sell_land` with `salePriceCents: 999999999`, `costBasisCents: 1`:
+
+```json
+{
+  "code": "OK",
+  "salePriceCents": 7344000,
+  "costBasisCents": 7344000,
+  "closingCostsCents": 146880,
+  "netCashCents": 7197120,
+  "ignoredArgs": ["salePriceCents", "costBasisCents"],
+  "priceSource": "engine_quote",
+  "callerPricing": {
+    "status": "ignored",
+    "reason": "caller pricing not accepted; engine quote and recorded basis used"
+  }
+}
+```
+
+## What works
+
+- Both sale tools derive the quote and basis from state and reject caller
+  pricing explicitly (no silent acceptance, no error-only refusal).
+- Cash postings reconcile to the reported `proceedsCents` / `netCashCents`.
+- The settlement payload is rich enough to audit the ticket (gross, commission,
+  transport, closing, gain/loss, retired ids, cleared encumbrances).
+
+## What is broken or missing for an AI agent
+
+- There is no standalone "settlement ticket" readout before the call: the
+  observation's parcel row uses a different quote function and omits the
+  commission/transport assumptions for structures, so the agent cannot predict
+  the ticket from the observation alone.
+- No receivable leg exists (by design); an agent cannot defer settlement.
+
+## How to fix
+
+- Publish the same quote function and the commission/transport constants in the
+  observation rows (see Stage 1) so the predicted ticket equals the settled
+  ticket.
+

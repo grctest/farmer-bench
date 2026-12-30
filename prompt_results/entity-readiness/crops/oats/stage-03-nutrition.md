@@ -1,34 +1,49 @@
-# Stage 3 — Nutrition: good and bad (oats)
+# Stage 03 — Nutrition: good and bad
 
-**Stage result: fully functional** (one Low calibration-drift finding, OA-04).
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_field_status` publishes soil N/P/K, pH, projected nitrogen stress and N-reference guidance; `get_malting_n_guidance`-style small-grain guidance exposes the 60 lb/ac reference. | `observability.ts#getFieldStatus` ~910–940, ~2273; `nutrient-recommendations.ts#smallGrainNitrogenRecommendation` | source-verified |
-| Reachable | Fertilizer/lime work orders bind product, rate and machine; unknown product ids refused at tool boundary; rate ceilings enforced. | `crop-operations.ts#applyFertilizerWorkOrder`, `#applyLimeWorkOrder`; `fertilizer.ts#isFertilizerProductId`; `nutrient-timing.ts#fertilizerMaxRateLbPerAcres` | source-verified |
-| Executed | `applyCropNutrientUptake` draws N/P/K each tick using beta-shaped uptake; `settleCropNutrientsAtHarvest` exports net removal, capped by available soil pool; both are live. | `crop-nutrients.ts#applyCropNutrientUptake` (called `agronomy.ts` 1433), `#settleCropNutrientsAtHarvest` (called `crop-completion-harvest.ts` 830, `crop-completion.ts` 1572, `crop-zone-commit.ts` 633) | source-verified |
-| Effective | `nitrogenStressFactor` falls when sufficiency is low and is a live yield channel; Liebig `min(N,P,K)` prevents one nutrient masking another. | `crop-nutrients.ts` 255–260 (`nitrogenStressFactor`), `#applyCropNutrientUptake`; `yield.ts#nitrogenStressFactor` | source-verified |
-| Effective | 60 lb/ac recommendation is catalog-sourced, not a generic small-grain/MRTN default: `SMALL_GRAIN_N_CROPS` includes oats and `smallGrainNitrogenRecommendation` reads `nitrogenReferenceLbAc`. | `nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS` (82), `#smallGrainNitrogenRecommendation` (95–127); callers `observability.ts` 2273, `registry-work-orders.ts` 1685 | source-verified |
-| Effective | Uptake shape is oats-specific (`alpha/beta` per N/P/K) with a boot-centred demand curve; nutrient removal is per-bushel (0.7 N, 0.35 P2O5, 0.3 K2O lb/bu), so no 56/60 lb default leaks into export. | `nutrient-demand.ts#cropUptakeShapes.oats` (83), `#cropNutrientRemovalKgHa.oats` (320), `#cropUptakeBaseline.oats` (183) | source-verified |
-| Effective | Bad practice priced: fall N gating, wet-spring retention loss, split-N efficacy, top-dress cutoff, denitrification/leaching and stale lime all move persisted state. | `nutrient-timing.ts#fallAnhydrousAllowed/#wetSpringRetention/#splitNitrogenEfficacy/#isTopDressPastCutoff`; `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `soil-grading.ts#limeStaleStatus` | source-verified |
-| Effective | Nurse-crop use banks its own N credit on termination (`oats_nurse`: 20 kg/ha N), so companion N is not silently kept by the harvested oat crop. | `intercropping.ts#INTERCROP_PROFILES.oats_nurse`, `#terminateIntercrop`, `#legumeNCreditForCrop` | source-verified |
-| Settled / observable | Harvest export debits the soil pool, returns residue to organic pools, and posts once per completion; `get_field_status` reflects post-settlement soil. | `crop-nutrients.ts#settleCropNutrientsAtHarvest` 383–407; `ledger.ts#postLedgerEntry`; `observability.ts#getFieldStatus` | source-verified |
+Reference N 60 lb/ac; `fertilizerNutrientApplication`, `cumulativeBetaUptake` /
+`betaUptakePeak`, `applyCropNutrientUptake`, `settleCropNutrientsAtHarvest`;
+`nitrogenStressFactor`; grain export against the soil pool; over-application burn and
+N losses; timing against the uptake curve; nurse-crop N interaction.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| 60 lb/ac recommendation live and catalog-sourced | source-verified | `nutrient-recommendations.ts#smallGrainNitrogenRecommendation` |
-| uptake curves oats-specific and consumed biologically | source-verified | `nutrient-demand.ts`, `agronomy.ts` 1433 |
-| export at 90 bu/ac debits soil, capped by pool | source-verified | `crop-nutrients.ts#settleCropNutrientsAtHarvest` |
-| N stress falls with low sufficiency | source-verified | `crop-nutrients.ts` 260 |
-| OA-04: baseline 100 bu/ac > 90 ceiling | source-verified | `nutrient-demand.ts#cropUptakeBaseline.oats` 184 |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| N reference | `get_nitrogen_guidance` | read-only, phase `*` | `smallGrainNitrogenRecommendation` reads catalog 60 lb/ac | — | rate band + split timing | `engine/nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS`, `observability.ts#get_nitrogen_guidance` | source-verified | Pass |
+| Fertiliser application | `fertilise_field` | field-work phases | `applyFertilizerWorkOrder` → `applyNutrientFlux`; burn/denitrification | `soil.nitrogenKgHa`, etc. | field status + ledger `crop_protection`/input | `engine/crop-operations.ts#applyFertilizerWorkOrder`, `soil.ts#applyNutrientFlux` | source-verified | Pass |
+| Uptake shape | agronomy tick | each tick with stand | `cumulativeBetaUptake` → `applyCropNutrientUptake` | `cropStand.soilNutrientUptakeKgHa`; soil pools | field status N stress | `engine/nutrient-demand.ts#cumulativeBetaUptake`, `crop-nutrients.ts#applyCropNutrientUptake` | source-verified | Pass |
+| N stress factor | yield | — | `nitrogenStressFactor` reads soil sufficiency | stand quality | `waterStressKyDiagnostics` / explain block | `engine/yield.ts#nitrogenStressFactor`, `crop-nutrients.ts` | source-verified | Pass |
+| Harvest export | `harvest_field` | work-order completion | `settleCropNutrientsAtHarvest` → `cropNutrientRemovalKgHa`; capped by available pool | soil pool debited; return pool | ledger/harvest summary | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`, `nutrient-demand.ts#cropNutrientRemovalKgHa` | source-verified | Pass |
+| N loss (denitrification/leaching) | soil tick | Night/agronomy | `dailyDenitrificationLossKgHa`, `nutrientMassBalance` | soil N pool | mass balance | `engine/soil.ts#dailyDenitrificationLossKgHa`, `nutrientMassBalance` | source-verified | Pass |
+| Uptake baseline | nutrient demand | — | `UPTAKE_BASELINES.oats.targetYield = 100` vs ceiling 90 | — | — | `engine/nutrient-demand.ts#UPTAKE_BASELINES` | source-verified | **Defect F-05** |
 
-## Notes
+## End-to-end trace
 
-OA-04 (Low): target yield 100 bu/ac and ~88 lb/ac N baseline exceed the 90 bu/ac
-ceiling / 60 lb/ac recommendation. Realized uptake scales by realized yield, so the
-production path is not corrupted; this is calibration drift.
+1. **Exposed** — `get_nitrogen_guidance` publishes the 60 lb/ac catalog reference band
+   and split-N timing; `fertilise_field` accepts a rate.
+2. **Reachable** — the agent reads soil N and the guidance, buys fertiliser, and applies
+   it when the field is trafficable.
+3. **Executed** — `applyFertilizerWorkOrder` mutates soil pools through
+   `applyNutrientFlux`; per-tick `applyCropNutrientUptake` draws N/P/K inside the beta
+   uptake curve.
+4. **Effective** — `nitrogenStressFactor` lowers yield/quality when sufficiency is low;
+   harvest export is capped by available soil pool (no overdraw); 32 lb/bu does not
+   enter because removal rates are per bushel (`oats`: 0.7 lb N / 0.35 P2O5 / 0.3 K2O
+   per bu) and bushel quantities are already in `bu`.
+5. **Observable** — soil N, uptake and stress are published; over-application is
+   disclosed; `get_nitrogen_guidance` cites the catalog reference rather than a corn
+   MRTN default.
+6. **Settled/durable** — soil pool debits and returned organic pool settle at harvest
+   and survive the next tick.
+7. **Repeatable** — the same per-crop profile is re-applied every season; the nurse
+   crop (`oats_nurse`) adds its own forage/N credit and competition factor rather than
+   silently keeping N.
+
+## Assessment
+
+Live and wired, with one numeric inconsistency: the 100 bu/ac baseline sits above the
+90 bu/ac ceiling (F-05), so ceiling yield scales demand to 0.90 of the published
+baseline. The 60 lb/ac reference is live and not replaced by a generic small-grain
+default.

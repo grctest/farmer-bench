@@ -1,24 +1,55 @@
 # Stage 7 — Observation and alerts
 
-**Verdict: Fully functional.** `get_machinery_status`, `configure_machine` result data and `buildObservation` disclose the blade's condition, hours, attachment state, service due, cold/fuel state and next enabling tools.
+**Stage verdict: Fully functional (source-verified).** `get_machinery_status`
+and the observation layer disclose the blade's condition, hours, attachment
+state, service clock and next enabling tool. No runtime probe was performed.
 
-**Persona:** seed `3`, `standard`, 365 days. **Runtime:** not re-probed; source-verified.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days.
+
+## Requirement
+
+`get_machinery_status`, configure status and `buildObservation` disclose the
+blade's condition, hours, attachment state, service due and next enabling tool.
 
 ## Evidence matrix
 
-| Gate | Public tool / action & schema | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Status read | `get_machinery_status` (order 43, `*`, read-only) | single registration, all phases | projects machines + catalog read | n/a | reads state only | condition, engineHours, hoursUntilService/dueInKm, attachmentId, configure, ground/fuel/cold, resale marks | n/a | `registry/machinery.ts#get_machinery_status` (638–826) | source-verified | Pass |
-| Configure readback | `configure_machine` result | n/a | returns `attachmentId`, `switchHours`, `switchKm`, `preWorkQuote`, `plannedOnly`/`affectedOrderId` | n/a | n/a | pairing disclosed | n/a | `registry/machinery-configure.ts` (794–855) | source-verified | Pass |
-| Observation | `get_observation`, `get_work_orders`, `get_notices` (phase `*`) | `observeToolEntries` | `buildObservation` fuel slice + infrastructure.machines + resale slice | n/a | reads persisted machine rows | coldStartRiskPct, laidUp, freezing, mudWorkHours, condition, grounded, available, enablingTool | n/a | `observe.ts#buildObservation` (266, 3119, 2453) | source-verified | Pass |
-| Alerts / enabling | `get_notices`, observation alerts | n/a | machine due-service, cold-start, laid-up, mud, condition warning, paused-order messages | Night notice sweep | notices with once-ids | enabling tools `repair_machine`/`refuel`/`lay_up_machine`/`unlay_machine`/`activate_work_order` | n/a | `observe-alerts.ts` (1097, 1668–1710, 4416–4468), `observe-views.ts` (4912–4943) | source-verified | Pass |
+| Gate | Status | Class | Exact source |
+|---|---|---|---|
+| Status tool exposed | pass | source-verified | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (order 43, phase `'*'`, no availability gate) |
+| Condition + hours | pass | source-verified | `condition`, `engineHours`, `hoursUntilService`, `dueInHours`, `dueInKm`, `odometerKm` |
+| Attachment / configure state | pass | source-verified | `attachmentId`, `headerId`, `configure`, `installedOptions` |
+| Service / repair state | pass | source-verified | `maintenanceScheduled`, `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `repairResumeWorkOrderIds` |
+| Fuel / cold regime | pass | source-verified | `fuelTankL`, `fuelCapacityL`, `usableFuelL`, `lowFuelReserve`, `coldStartRiskPct`, `freezing`, `inFuelRegime`, `coldExposureApplicable` |
+| Lessee / lay-up state | pass | source-verified | `leased`, `leaseExpiryYearIndex`, `leaseExpiryDay`, `leaseRemainingDays`, `laidUp`, `layUpYearIndex`, `layUpDay`, `sprayerLayUp` |
+| Resale / NAV readout | pass | source-verified | `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `conditionAtResaleCents`, `estimatedAgeYears` |
+| Observation machine view | pass | source-verified | `src/farmbench/engine/observe.ts#buildObservation` → `infrastructure.machines[]` with `condition`, `coldStartRiskPct`, `laidUp`, `freezing`, `mudWorkHours`, `grounded`, `available`, `layUpStructureId`, `readyTick`, `enablingTool` |
+| Observation work-order view | pass | source-verified | `workOrders` rows carry `machineHoursUntilService` and `machineServiceDue` |
+| Service alert | pass | source-verified | `src/farmbench/engine/observe-alerts.ts`: `machine:condition_service` (≥10/30 points above `GROUNDED_CONDITION`, `enablingTool: repair_machine`), `shop:due_service` deadline (`schedule_maintenance`); Night `SERVICE_DUE` notice |
+| Cold / mud / lay-up alerts | pass | source-verified | `machine:cold_start` (≥25%, `refuel`), `machine:mud` (≥2 h, `get_field_status`), `machine:laid_up` (`unlay_machine`) |
+| Paused-order recovery hint | pass | source-verified | `src/farmbench/engine/observe-views.ts` maps `machine breakdown` → `repair_machine` + `activate_work_order`, `machine refuel` → `refuel` + `activate_work_order`; `vehicle` fuel reserve view |
+| Next enabling tool integrity | pass | source-verified | hints resolve through `validateRegisteredToolReference` / `ENABLING_TOOL_NAME_ALIASES` |
 
-## Complete trace
+## End-to-end trace
 
-- **Status.** `get_machinery_status` projects a row per machine: `machineId`, `equipmentId`, `condition`, `engineHours`, `outOfService`, `hoursUntilService`/`dueInHours`, `odometerKm`/`dueInKm`, `grounded`, `fuelTankL`/`fuelCapacityL`/`usableFuelL`/`lowReserve`, `winterDiesel`, `coldExposureApplicable`, `coldStartRiskPct`, `layUp*`, `mudWorkHours`, `weatherWearDeltaPct`, `attachmentId`, `configure`, `installedOptions`, plus `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `conditionAtResaleCents`. An agent can distinguish the blade by `equipmentId` and read its attachment state and service due.
-- **Configure readback.** The handler returns the stamped attachment equipment id, switch hours/km, pre-work repair quote, and whether the switch was charged to a live order (`affectedOrderId`) or was a yard preview (`plannedOnly: true`); a loader misuse returns `loaderMisuse` with the +25% hours uplift and enabling tool.
-- **Observation.** `buildObservation` adds a fuel slice keyed by machine (reserve/usable/alert code) and an `infrastructure.machines` row per machine with `coldStartRiskPct`, `laidUp`, `freezing`, `mudWorkHours`, `condition`, `grounded`, `available`, `layUpStructureId`, `readyTick`, `enablingTool`.
-- **Alerts.** `observe-alerts.ts` emits a due-service alert for every machine past its hour clock (`shop:due_service`), a cold-start alert at risk ≥ 25% (`enablingTool: refuel`), a laid-up notice (`unlay_machine`), a mud-work alert (`get_field_status`), and a condition-service warning below `GROUNDED_CONDITION + 30` (`repair_machine`). `noticeEnablingTool` maps codes including `MACHINE_BREAKDOWN`, `MACHINE_GROUNDED`, `MACHINE_COLD_EXPOSURE`, `REPAIR_COMPLETED` and `MACHINE_DELIVERED` to registered ids. `observe-views.ts` emits paused-order messages naming `repair_machine`+`activate_work_order` for breakdowns, `refuel`+`activate_work_order` for dry tanks, and activation guidance for proposed orders.
-- **Low caveat:** the status `pumpRateLPerHour` is null for the blade (BLF-FUEL-CATALOG), so one disclosed number does not match the engine's 5 L/h fallback; tracked in [findings-and-fixes.md](findings-and-fixes.md#blf-fuel-catalog--null-catalog-fuel-fields-but-a-stamped-70-l-tank-and-null-status-rate).
+- **Exposed** — `get_machinery_status` and `get_observation` are phase `'*'`
+  reads; `get_work_orders` is paged and phase `'*'`.
+- **Reachable** — no prerequisite; the blade row appears as soon as it is owned.
+- **Executed** — handlers project `state.machinery.machines` and the derived
+  alert/deadline builders; no state mutation.
+- **Effective** — the published numbers come from the same helpers the engine
+  settles with (`machineHoursUntilService`, `machineGrounded`,
+  `coldStartFailureRisk`, `resaleValueAtCondition`), so a read cannot disagree
+  with the gate.
+- **Observable** — condition, hours, attachment and enabling tools are present
+  on both the status tool and the per-round observation.
+- **Settled and durable** — read-only; nothing changes state.
+- **Repeatable** — deterministic projections of persisted state.
 
-**Finding(s):** BLF-FUEL-CATALOG (Low, shared with stage 5). Back to the [pack index](README.md).
+## Notes
+
+- `buildObservation` does not publish `engineHours` or `attachmentId` on the
+  per-round `infrastructure.machines` slice; the agent must call
+  `get_machinery_status` for those two fields. That is a discoverable step
+  (the observation includes an `enablingTool` hint), not a blocker.
+- No runtime probe was performed.

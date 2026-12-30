@@ -1,45 +1,56 @@
 # Stage 1 — Identity and isolation
 
-**Question:** Do `isApprovedSeedSku` and `seedSkuGateMet` resolve the farm's seed SKUs through planting so a seed crop is distinct from a commercial grain crop?
+## Scope and verdict
 
-**Verdict: Partial (source-verified).** The two helpers are live and are called from the plant-creation and activation guards, but (a) the gate is only consulted when a *signed specialty contract* supplies a programme id, (b) `seedSkuGateMet` returns `true` when no programme id is present (SP-03), and (c) the harvested output carries no `seedLot` seam, so a "seed crop" is not a distinct product at harvest (SP-02).
+`isApprovedSeedSku` and `seedSkuGateMet` are supposed to resolve the farm's seed SKUs through planting so a seed crop is distinct from a commercial grain crop, and isolation evidence is supposed to gate the identity-preserved lot.
+
+**Verdict: Partially functional (source-verified).**
+- Exposed: yes. `plant_field`, `record_isolation`, `sample_lot`, `sign_specialty_contract`, `get_specialty_terms` are all in `TOOL_REGISTRY`, provider-visible, exported, non-placeholder, and phase-allowed (`plant_field` `*`, the rest `M/A/E`).
+- Reachable: yes for planting and isolation recording; no availability predicate blocks them.
+- Executed: yes — `createPlantingWorkOrder` and `start_work_order` call `seedSkuGateMet`; `record_isolation` writes `SpecialtyIdentityRecord.isolationDistanceM`.
+- Effective: **no**. The SKU gate fails open when no programme id resolves (SP-03), the planted seed lot is not snapshotted on the stand so a fully-consumed seed lot erases the approved SKU/off-type evidence (SP-04), and the planted crop is an ordinary `productId = stand.cropId` grain lot with no seed identity (SP-C1). Isolation is live, but `record_isolation` silently succeeds on an unknown target (SP-09).
+- Observable / recoverable: `seedSkuGateMet` refusals carry `UNKNOWN_PRODUCT` with `seedSkuId`, `programmeId`, `reason`; `record_isolation` reports `isolationMet` and `enablingTool`.
+- Settled / durable: the gate is re-checked at activation and settlement (`specialtyIdentityGates`); persisted identity rides `specialtyIdentity` on the lot/field and is validated by `assertInventorySeams` / `assertFoundationFieldSeams`.
+- Repeatable / economical: the gate can be re-run each year; the enterprise has no seed output to repeat (SP-C1).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / line |
+| Loop element | Exact source | Evidence class |
 |---|---|---|
-| `isApprovedSeedSku` resolves a SKU against a programme's approved list | source-verified | `engine/specialty-contracts.ts#isApprovedSeedSku` (580–592); normalizes `seed-corn_early`→`seed-corn` (590) |
-| `seedSkuGateMet` is live and consulted at plant-create | source-verified | `tools/registry-work-order-planting.ts` 1310–1332 (`seedSkuGateMet(programmeId, skuId)`) |
-| `seedSkuGateMet` is consulted at activation | source-verified | `tools/registry-work-order-activation.ts` 671–688 |
-| Programme id comes only from a **signed contract**, never from the seed lot | source-verified | `programmeIdForContract` (specialty-contracts.ts 594–615); both call sites pass `programmeIdForContract(state, contractId)` |
-| No contract → no SKU check at all | source-verified | `if (programmeId !== undefined)` guard at planting.ts 1313 |
-| `seedSkuGateMet(undefined, …)` returns `true` (fail-open) | source-verified | specialty-contracts.ts 621 |
-| Approved seed SKUs are catalog **input** products | source-verified | `catalog/data/products/seed.json` (`seed-corn`, `seed-corn_early`, etc.; category `seed`, units seeds/bu/lb) |
-| Harvest output has `productId = cropId`, no `seedLot` | source-verified | `engine/harvest.ts#harvestToInventory` 912–947 |
-| Tool registry rejects duplicate names; provider visibility admits non-placeholders | source-verified | `tools/registry.ts#TOOL_BY_NAME` 908–913, `#providerVisibleTools` 968–970 |
+| Public tool (plant) | `plant_field` — `src/farmbench/tools/registry/field-work.ts:255` (`domain: field_work`, `phase: '*'`) | source-verified |
+| Public tool (isolation) | `record_isolation` — `src/farmbench/tools/registry/markets-specialty.ts:709` (`phase: 'M/A/E'`) | source-verified |
+| Registration / visibility | `src/farmbench/tools/registry.ts:1006` `providerVisibleTools`, `:1208` `exportToolSchemas`; both tools admitted, non-placeholder | source-verified |
+| Availability predicate | none on either tool; `availableToolsForState` `src/farmbench/tools/registry.ts:1092` filters only by phase and domain prerequisites | source-verified |
+| Handler (plant creation) | `createPlantingWorkOrder` `src/farmbench/tools/registry-work-order-planting.ts:668`, called from `field-work.ts:341` | source-verified |
+| Handler (plant activation) | `start_work_order` → `src/farmbench/tools/registry-work-order-activation.ts:746-762` | source-verified |
+| SKU gate | `seedSkuGateMet` `src/farmbench/engine/specialty-contracts.ts:630` → `isApprovedSeedSku` `:593` | source-verified |
+| Programme lookup | `programmeIdForContract` `src/farmbench/engine/specialty-contracts.ts:646` (returns `undefined` for unknown/unsigned contract) | source-verified |
+| Engine mutation (isolation) | `withFieldIdentity` `src/farmbench/tools/registry/markets-specialty.ts:180`, `withLotIdentity` `:163` (returns state unchanged when target not found) | source-verified |
+| Engine mutation (identity sample) | `sample_lot` → `deriveIdentityRecord` `src/farmbench/tools/registry/markets-specialty.ts:264` | source-verified |
+| Scheduler / activation | `runScheduler` `src/farmbench/engine/scheduler/index.ts:662`; `seedSkuGateMet` re-check at `registry-work-order-activation.ts:748` | source-verified |
+| Persisted state | `SpecialtyIdentityRecord` `src/farmbench/engine/specialty-contracts.ts:1170`; `SeedLotState` `src/farmbench/engine/state/foundation-seams.ts:193` | source-verified |
+| Invariants | `assertInventorySeams` `src/farmbench/engine/state/invariants-foundation.ts:143` (ids, purity 0..1, booleans) | source-verified |
+| Observation / alert | `get_specialty_terms`, `get_input_market` (refuge terms); `seedDeskView` `src/_elysia/app/src/sessions/observation.ts:4818` (operator/web projection only) | source-verified |
+| Ledger / NAV | Planting posts the seed cost (`postPlantingSeedExpense`); no seed-output NAV bucket exists (harvest is grain) | source-verified |
 
-## Complete trace
+## Trace details
 
-- **Public tool / exact schema:** `plant_field` (domain `field_work`, action `plant`, phase `'*'`), schema `schemaWithExtraArgs('plant_field','field_work',ZONE_SCOPE_PROPERTIES)` — `tools/registry/field-work.ts#fieldWorkToolEntries` 287–303. Handler delegates to `createPlantingWorkOrder` at 363. `seedLotId`/`seed_lot_id` is an accepted alias (`registry-work-order-planting.ts` 1106–1108). `activate_work_order` (domain `scheduler`, action `activate`, phase `M/A/E`) at `tools/registry/scheduler.ts` 385–394 delegates to `activateOperationWorkOrder`.
-- **Registration / availability:** exactly one registry entry each (`TOOL_BY_NAME` throws on duplicate, registry.ts 908–913); `providerVisibleTools()` admits them (`placeholder !== true`, `agentSafe !== false`); `availableToolsForState` filters by phase, `available`, `prerequisite`, and livestock-only set (registry.ts 1054–1078). Both tools are in `M/A/E` (and `plant_field` is `'*'`), so an agent can reach them in every interactive phase.
-- **Handler:** `createPlantingWorkOrder` resolves `seedLotId`, checks the lot exists, checks `traitLicensed === false` (fine), `seedLotPlantingEligibility`, and product match (planting.ts 1159–1225). The SKU gate runs at 1310–1332 using `programmeIdForContract(state, contractId)`. Activation rechecks at `registry-work-order-activation.ts` 632–689.
-- **Engine mutation:** the plant work order's `effectData` carries `seedLotId`, variety and contract id; seed consumption is resolved by `resolveSeedInventory` / `seedLotsForPlantOrder` in `input-market.ts` (1379–1404, 1507). No seed-lot mutation at harvest.
-- **Scheduler / Night:** planting work orders are bound by `activate_work_order` and completed through `crop-completion` / `crop-zone-commit`, which read `effectData.seedLotId` only for establishment quality (`crop-completion.ts#seedLotEstablishmentFactor` 225–259; `crop-zone-commit.ts` 818–834).
-- **Persisted state / invariants:** `SeedLotState` interface at `engine/state/foundation-seams.ts` 191–205; stored on `InventoryLotState.seedLot` (`storage-state.ts` 72–74). Invariant shape checks at `invariants-foundation.ts` 140–165, 812.
-- **Observation / alert:** `get_inventory` (`observe.ts` 418–445) returns lots including the seed seam; `get_work_orders` returns proposed orders and `buildObservation` surfaces `activate_work_order` hints. Seed-desk read helpers are in `_elysia` / `_astro` UI, not the agent tool surface.
-- **Ledger / NAV settlement:** seed purchase posts cash→inventory at `placeInputOrder`; no cash is posted for a harvested seed lot because no such lot exists. Fines post `losses`/`cash` (see stage 3).
-- **Exact source symbols:** `isApprovedSeedSku`, `seedSkuGateMet`, `programmeIdForContract`, `isCornEarlyVariety`, `SPECIALTY_PROGRAMME_TERMS`, `createPlantingWorkOrder`, `activateOperationWorkOrder`, `harvestToInventory`.
+1. **Planting creation** requires a seed lot from inventory (`resolveSeedInventory`, `registry-work-order-planting.ts:458`) and a `contractId`. `programmeIdForContract(state, contractId)` returns a programme id only for a `status: 'signed'` contract; `seedSkuGateMet(programmeId, skuId)` is then called with the seed lot's `productId` or `seed-${cropId}`.
+2. **If the contract id is unknown or unsigned**, `programmeIdForContract` returns `undefined` and `seedSkuGateMet(undefined, …)` returns `true` — the approved-SKU gate does not run (SP-03).
+3. **Zoned planting** (`registry-work-order-planting.ts:2148-2162`) takes the SKU from the caller (`input['seedSkuId']`, default `seed-${cropId}`) rather than the seed lot, so a forged SKU passes the gate.
+4. **Activation** re-checks `seedSkuGateMet(programmeIdForContract(state, plantEffect?.contractId), skuId)` from `lot.productId ?? lot.seedLot?.lotKey` (`registry-work-order-activation.ts:746-760`).
+5. **Isolation** is recorded by `record_isolation` as `specialtyIdentity.isolationDistanceM` with `isolationRequiredM = IP_ISOLATION_REQUIRED_M` (50). A nonexistent `fieldId`/`lotId` is a silent `OK` no-op (SP-09); the gate only blocks if the target exists and the distance is short.
+6. **At harvest**, `harvestToInventory` (`src/farmbench/engine/harvest.ts:828`) receives `cropId: crop.id`; there is no `seedLot` field and no seed-output property. The harvested lot's `specialtyIdentity.programmeId` is copied from `field.specialtyIdentity.programmeId` only when present, so the seed SKU identity does not travel to the lot unless `sample_lot` was run.
+7. **Purity evidence chain**: `deriveIdentityRecord` resolves the plant order for a harvest lot via `seedChainForLot` (`markets-specialty.ts:219`), then looks up the seed lot record in `state.inventory`. A seed lot fully consumed at planting is removed (`registry-work-order-planting.ts:580-589`), so `approvedSkuId` and `offTypePct` become `undefined` (SP-04).
 
-## Gate assessment
+## Gate check
 
-| Gate | Status | Note |
-|---|---|---|
-| Exposed | Pass (source-verified) | One entry each; schemas admit aliases; provider-visible |
-| Reachable | Pass | Reachable in M/A/E with no hidden prerequisite for `plant_field` |
-| Executed | Partial | Gate runs only with a contract; `programmeId === undefined` → `true` |
-| Effective | Partial | SKU approval affects planting eligibility, but no seed product is produced at harvest |
-| Observable & recoverable | Pass | `get_inventory` / `get_work_orders` expose lots and orders |
-| Settled & durable | Fail | No certified-seed lot is created or settled (SP-02) |
-| Repeatable & economical | Fail | No seed revenue lane (SP-02) |
-
-**Finding links:** SP-03 (High), SP-02 (Critical). See [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass |
+| Executed | Pass |
+| Effective | Fail (SP-03, SP-04, SP-C1; partial SP-09) |
+| Observable / recoverable | Partial (`record_isolation` silent no-op; sample failure detail otherwise present) |
+| Settled / durable | Partial (gates re-checked; no seed output to settle) |
+| Repeatable / economical | Fail (no seed enterprise output) |

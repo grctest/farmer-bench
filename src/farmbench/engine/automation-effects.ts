@@ -18,6 +18,7 @@ import {
 } from './crop-quality.ts';
 import {
   clearWetClockIfDry,
+  cropHeatDamageShare,
   DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
   type DryerBatchPlan,
   type DryerState,
@@ -28,7 +29,6 @@ import {
   dryingBatchQueueOf,
   dryingHeatDamageApplies,
   effectiveDryingAirTempC,
-  heatDamageShare,
   MAX_DRYER_BUSHELS_PER_CALL,
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   planDryerBatch,
@@ -673,11 +673,14 @@ function settleNightDriedLot(
     moisturePct,
     lot.heatDamageApplied,
   )
-    ? heatDamageShare({
-        dryingTempC,
-        moisturePct,
-        exposureHours: plan.dryingHours,
-      })
+    ? cropHeatDamageShare(
+        {
+          dryingTempC,
+          moisturePct,
+          exposureHours: plan.dryingHours,
+        },
+        lot.productId,
+      )
     : 0;
   const safeMoistureMaxPct =
     lot.productId === 'sorghum'
@@ -829,9 +832,6 @@ function autoGrainDrying(
     grainMoistureBandsForCrop(cropId).safeMaxPct ??
     AUTO_DRYER_TARGET_MOISTURE_PCT;
   const airTemperatureC = state.dryer?.airTemperatureC;
-  const dryingTempC = effectiveDryingAirTempC(
-    airTemperatureC === undefined ? undefined : { airTemperatureC },
-  );
   const plans = state.inventory.flatMap((lot) => {
     if (remainingHours <= 1e-9) return [];
     if (
@@ -843,12 +843,17 @@ function autoGrainDrying(
     }
     const targetPct = Math.min(targetFor(lot.productId), lot.moisturePct);
     if (lot.moisturePct <= targetPct) return [];
+    const lotDryingTempC = effectiveDryingAirTempC(
+      airTemperatureC === undefined ? undefined : { airTemperatureC },
+      lot.productId,
+    );
     const plan = planDryerBatch(
       lot.quantity,
       lot.moisturePct,
       targetPct,
       dryer,
       remainingHours,
+      { dryingTempC: lotDryingTempC, cropId: lot.productId },
     );
     if (plan.acceptedBu <= 0) return [];
     remainingHours = Math.max(0, remainingHours - plan.dryingHours);
@@ -865,6 +870,7 @@ function autoGrainDrying(
         targetPct,
         plan,
         fuelGallons,
+        dryingTempC: lotDryingTempC,
       },
     ];
   });
@@ -940,7 +946,7 @@ function autoGrainDrying(
       item.lot,
       item.targetPct,
       item.plan,
-      dryingTempC,
+      item.dryingTempC,
     );
   });
   const ledger = postOnceKeyedLedgerEntry(

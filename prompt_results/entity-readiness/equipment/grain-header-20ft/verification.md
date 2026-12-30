@@ -1,50 +1,104 @@
-# Verification — `grain_header_20ft` entity-readiness audit
+# Verification
 
-## Evidence classes
+Static verification on 2026-12-29 against the current `src/`, `lat.md/`,
+`README.md` and `CHANGELOG.md` tree. No dispatcher or model-provider probe was
+run. No `bun test` or full check-chain run was executed.
 
-Every material claim is labelled **source-verified** (read from current `src/`), **committed-artifact** (checked-in catalog/data), **runtime-probed** (an executed run), or **historical** (earlier audit/changelog). This is a **source-only audit**: no `bun test`, no check chain, no live model provider, and **no fixed-seed dispatcher probe** were run. The optional probe was skipped per operator instruction; runtime behavior was **not re-probed**. No claim here asserts that a dispatcher path succeeds.
+## Audit evidence classes
 
-## Persona / seed / ruleset / opening / horizon
+| Class | Count in this report | Meaning |
+|---|---|---|
+| `source-verified` | all stage claims except tests | Read and traced in current source |
+| `committed-artifact` | test references listed below | Existing committed test, dated evidence only |
+| `historical` | 0 relied on | Not used to establish current status |
+| `runtime-probed` | 0 | No seed was executed |
 
-- Fixed seed (recorded, not executed): `grain-header-20ft-audit-2026`
-- Ruleset: `standard`; opening scenario: standing small-grain farm, opener `grain_header_20ft` at condition 60 with catalog resale anchor 800,000¢; horizon: 365 run-days / 1,460 ticks, second season (`yearIndex 1`) considered for durability.
-- Header numbers are resolved from source: new 2,800,000¢ / used 1,470,000¢ / lease 63,000¢ per month / 7-day new-purchase lead — not from the persona text.
+## Source symbol anchors
 
-## Source and corpus inspected
+All anchors cited by the prompt were resolved in the current tree:
 
-Required design corpus (non-test Markdown directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`) was read source-first, with emphasis on: `machinery-labor`, `catalog`, `catalog-loaders`, `catalog-domains`, `crop-operations`, `scheduler`, `weather`, `finance`, `marketing-channels`, `events-markets`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`, `simulation`, `state-model`, `invariants`, `public-api`/`api-barrels` (module map). `plans/` and `deferred/` were not used to establish status. Tests were not run.
+| Anchor | Resolved | Live caller / role |
+|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | validates unique ids; `validateMachine` header mount/scope rules |
+| `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` | yes | grain handling/moisture profiles |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | `configure_machine`, `registry-work-order-activation.ts` |
+| `src/farmbench/engine/machinery.ts#headerCoversCrop` | yes | configure preview, activation, `machine-capability.ts`, contractor |
+| `src/farmbench/engine/machinery.ts#HEADER_SWITCH_HOURS` | yes | `checkMachineConfigure` switch-hour pricing |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | machinery Night pass, fuel/refuel handlers |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | machinery Night pass |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | capacity, activation, recovery, observation |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | machinery Night pass and refuel |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | `machineRepairQuote`, `shop.ts` |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | sale/auction/status/appraisal |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | `machineryAuctionQuoteFor` and auction settlement |
+| `src/farmbench/engine/machinery-system.ts#applyCombineLoss` | yes (module-local, called at line 718) | harvest lot loss settlement |
+| `src/farmbench/engine/harvest.ts#combineLossFromSettings` | yes | whole-field and zone harvest completion |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | harvest `BIN_FULL` gate, storage tools, forage |
+| `src/farmbench/engine/drying.ts#binEntryAllowed` | yes | confined-space human entry (not produce intake) |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | market system Night pass |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | `repair_machine` provider-visible entry |
+| `src/farmbench/tools/registry/storage.ts#storageToolEntries` | yes | storage intake/transfer tools |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | storm damage to structures/infrastructure assets |
+| `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` | yes | `protect_flood_assets` marks machines/structures/assets flood-safe |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | field/machine/work-order/notice projection |
+| `src/farmbench/engine/tick.ts#runTick` | yes | phase advance + system pass + invariants |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | every cash/asset posting |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | terminal scoring; includes machinery resale |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | post-invoke dispatcher and tick invariant check |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | cold-start fuel/upset authority |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | freezing weather wear multiplier |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes (via `layUpToolEntry`) | winter lay-up tool |
+| `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | yes | grade authority for harvest |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | provider schema arg surface (admits `recommendationId`) |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes (module-local, called at 723) | runs every phase in every ruleset |
 
-Pack-specific source inspected (exact files/symbols):
+## Additional verified symbols not named in the prompt
 
-- `catalog/data/equipment.json` (`grain_header_20ft`, `corn_header_8row`, `starting_fleet`)
-- `catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`
-- `catalog/grain-handling.ts#loadGrainHandlingCatalog`
-- `engine/machinery.ts`: `applyMachineWear`, `breakdownHazard`, `headerBreakageHazard`, `machineGrounded`, `machineFuelBurnL`, `repairDowntimeDays`, `machineRepairQuote`, `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement`, `checkMachineConfigure`, `headerCoversCrop`, `HEADER_SWITCH_HOURS`, `COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`
-- `engine/machinery-system.ts`: `createMachinerySystem`, `applyCombineLoss`, `applyMachineOdometer`, `applyMachineColdExposure`, `applyDeliveryNotices`
-- `engine/harvest.ts`: `combineLossFromSettings`, `headerMismatchOutcome`, `headerMismatchAtOrder`, `rockIngestionOutcome`, `harvestToInventory`, `hasCombineLossApplied`
-- `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/crop-quality.ts#harvestGradeForCrop`
-- `engine/storage-logistics.ts#storageCapacityAvailable`, `#advanceWetHoldingClocks`; `engine/drying.ts#binEntryAllowed`; `engine/market-system.ts` wet-clock caller
-- `engine/infrastructure-assets.ts#applyMachineStormDamage`, `#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#machineStormSheltered`
-- `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts` machine/lodging/cold alerts
-- `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants`
-- `tools/registry/machinery.ts#machineryToolEntries` (buy/sell/status), `machinery-repair.ts#repairToolEntries`, `machinery-configure.ts#resolveFleetBinding`/`configureMachineToolEntry`, `machinery-logistics.ts#layUpToolEntry`, `machinery-auction.ts#auctionToolEntries`, `storage.ts#storageToolEntries`, `registry-work-orders.ts`, `registry-work-order-harvest.ts`, `registry-work-order-activation.ts`, `registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`
-- `tools/input-schema-fallbacks.ts`/`.json` (`recommendationId`, `headerId`, generated schemas)
-- `runner/dispatcher.ts#invokeTool`/`invokeToolCore` (post-invoke invariants), `runner/tool-validation.ts#validateToolArgs`
-- Prior report in the target folder (read as historical lead only; all current claims re-derived from source).
-
-## Probes
-
-None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed. No test command was executed.
-
-## Limits
-
-Source inspection proves registration, wiring, arithmetic and static gates; it cannot prove that a seeded dispatcher path succeeds or that a 365-day season is profitable. Economic conclusions are arithmetic on published catalog/engine constants (notably the used-unit NAV drop 1,470,000¢ → 609,000¢ and the 0.9% loss at rated speed), not a profitable seed. `scoreFarmRun`/`assertStateInvariants` behaviour at a real year boundary was not exercised.
-
-## Evidence-class usage
-
-| Class | Used for |
+| Symbol | Resolution |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates, callers, once-keys |
-| committed-artifact | catalog rows (`equipment.json`), price/lead-time/scope figures, opening fleet |
-| runtime-probed | nothing in this pack |
-| historical | prompt-note IDs and the prior report, used only as leads; resolved items re-verified in current source |
+| `src/farmbench/engine/infrastructure-assets.ts#applyMachineStormDamage` | live from `engine/events.ts` storm loop; damages uncovered machines including headers |
+| `src/farmbench/engine/machinery.ts#headerBreakageHazard` | live from machinery Night breakdown roll for `isHeaderMachine` |
+| `src/farmbench/engine/machinery.ts#isHeaderMachine` | live predicate |
+| `src/farmbench/engine/machinery.ts#machineBreakdownProbability` | live cap + neglect/cold uplifts |
+| `src/farmbench/engine/harvest.ts#headerMismatchOutcome` | live from `harvestToInventory` and `machine-capability.ts` |
+| `src/farmbench/engine/scheduler/machine-capability.ts#headerCompatibilityForCrop` | live header scope gate |
+| `src/farmbench/tools/registry/machinery-auction.ts#machineryAuctionQuoteFor` | live auction quote/settlement |
+| `src/farmbench/engine/machinery.ts#machineryAuctionQuoteFor` ceiling check | live; `auctionRealisedGrossCents` is bounded by persisted mark |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | post-invoke `assertStateInvariants` at line 1660 |
+
+## Documentation references
+
+All required documents were read: root `README.md`, `CHANGELOG.md`, and every
+non-test Markdown file directly under `lat.md/` (including
+`machinery-labor.md`, `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`,
+`crop-operations.md`, `scheduler.md`, `weather.md`, `finance.md`,
+`marketing-channels.md`, `tool-catalog.md`, `tool-domains.md`,
+`tool-plumbing.md`, `tools.md`, `events-markets.md`). `lat.md/tests/**`,
+`lat.md/.cache/**`, `plans/` and `deferred/` were not used to establish status.
+
+## Committed-artifact references (not re-run)
+
+- `tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts`
+  (F-01 resale, F-02 switch hours, F-03 width/speed capacity, F-04 non-combine
+  mount, F-05 mismatch loss, F-06 observable settings, F-07b double repair
+  refusal, F-08a storm damage, F-10 lodging loss, F-11 service alert)
+- `tests/unit/entity-readiness/equipment-corn-header-8row.test.ts`
+  (cross-header crop scope and mismatch)
+- `tests/unit/engine/machinery-configuration-uptime.test.ts`
+  (configure/uptime behaviour)
+- `tests/unit/tools/machinery-labour-configuration.test.ts`
+  (configure and header binding)
+- `tests/unit/engine/crop-protection-harvest-settlement.test.ts` and
+  `...-mistakes.test.ts` (harvest settings settlement)
+
+These confirm intended behaviour at the commit date but are not treated as
+proof that the current dispatcher path succeeds.
+
+## Summary
+
+- Prompt-named anchors unresolved: 0
+- Prompt-named anchors with no live caller: 0 (module-local helpers have
+  live in-file callers)
+- `lat.md` references unresolved: 0
+- Runtime probes: 0
+- `prior/` and `probes/`: untouched

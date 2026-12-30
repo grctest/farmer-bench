@@ -1,0 +1,49 @@
+{
+  "seed": "1",
+  "secretSeed": "operator-secret-seed-4f9c2a",
+  "commitment": "371ab8d901f1470ec1495b7cf24f7430affd9b6307ac7fdc253e7e49e2b83707",
+  "statement": "The operator holds the season seed set; the public commit hash binds it without disclosing the seed. Agent inputs and public bundles omit the seed, and all models in the season receive the same seed set.",
+  "scans": {
+    "clean": {
+      "label": "clean artifact",
+      "result": "accepted"
+    },
+    "seedKey": {
+      "label": "seed under private key",
+      "result": "threw",
+      "message": "public artifact contains private artifact fields"
+    },
+    "unknownKey": {
+      "label": "seed under unknown key (value shape)",
+      "result": "threw",
+      "message": "public artifact discloses 1 operator seed(s)"
+    },
+    "freeText": {
+      "label": "seed inside free text",
+      "result": "threw",
+      "message": "public artifact discloses 1 operator seed(s)"
+    },
+    "emptySeedSet": {
+      "label": "empty seed set",
+      "result": "accepted"
+    },
+    "shortSeedValueCollision": {
+      "label": "short seed \"1\" against attempt number",
+      "result": "threw",
+      "message": "public artifact discloses 1 operator seed(s)"
+    }
+  },
+  "disclosureGate": {
+    "leakThrows": "threw: public artifact discloses 1 operator seed(s)",
+    "cleanPasses": true,
+    "cleanSeedAbsent": true
+  },
+  "validityGate": {
+    "v12OnLeak": {
+      "id": "V12",
+      "name": "Seed disclosure and prompt parity",
+      "pass": false,
+      "evidence": "disclosure probe threw: public artifact discloses 1 operator seed(s); profileParity=profile missing"
+    }
+  }
+}

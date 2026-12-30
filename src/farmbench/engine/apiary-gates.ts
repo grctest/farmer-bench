@@ -22,8 +22,8 @@ declare module './bees.ts' {
 /** Fallback requeen recovery window when the apiary catalog is unavailable. */
 export const SPLIT_RECOVERY_DAYS = 25;
 
-/** Days a mown forage strip can starve a colony before health debits start. */
-export const FORAGE_DEARTH_GRACE_TICKS = 4 * 7;
+/** Ticks a colony can starve before health debits start (3 days at 4 ticks/day). */
+export const FORAGE_DEARTH_GRACE_TICKS = 4 * 3;
 
 /** Health points lost per tick after a sustained mid-season forage dearth. */
 export const FORAGE_DEARTH_HEALTH_PER_TICK = 0.25;

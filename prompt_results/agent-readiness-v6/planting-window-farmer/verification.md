@@ -1,145 +1,99 @@
-# Verification — planting-window farmer
+# Verification
 
-## Method and execution limits
+Re-derived **2026-12-29** against the current `src/` and `lat.md/` tree.
 
-- Read the prompt file `prompts/scenario-prompts/28-planting-window-farmer.md` in
-  full, then the design docs: all focus documents named in section 1 of the
-  prompt (`crops.md`, `weather.md`, `land-water.md`, `information-programs.md`,
-  `finance-night.md`, `crop-operations.md`, `scheduler.md`, `tool-catalog.md`,
-  `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `lat.md`,
-  `provenance-integrity.md`) plus `README.md`, `CHANGELOG.md`, `simulation.md`,
-  `scoring.md`, `invariants.md`, `core-primitives.md`, `error-model.md`,
-  `architecture.md`, `state-model.md`, `design-decisions.md`,
-  `season-workflows.md`, `engine-support.md`, `precision-agronomy.md`,
-  `events-markets.md`, `finance.md` and the scenario-prompt contract.
-  `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/`
-  were not read.
-- Re-derived findings from current source by direct reads and symbol/caller
-  searches. The earlier `agent-readiness*/`, `code-quality*/`, environmental and
-  sales audit folders were not used to establish any current status; the only
-  prior leads used were the three IDs stated in the prompt itself.
-- **No tests or test commands were run** (`bun test`, `npm test`, CI checks, full
-  check chain). **No live model/provider/LLM API was invoked.** **No fixed-seed
-  public-dispatcher probe was run** — the operator did not authorize it.
-  **No source, test, catalog, config or `lat.md/` file was modified**; only the
-  markdown report files in this folder were written.
+## Evidence classes used
 
-## Evidence-class register
+| Class | Meaning in this pass |
+|---|---|
+| `source-verified` | Read directly from current source: symbol exists, callers traced, arithmetic re-derived. |
+| `runtime-probed (pure boundary read)` | A pure, non-mutating call to `exportToolSchemas()` / `validateToolArgs()` over current code; proves only schema/validation shape, not dispatcher or economic behaviour. |
+| `committed-artifact` | Not used to establish current status. |
+| `historical` | Not used to establish current status; prior reports were only used to suggest leads and every status was re-derived. |
 
-| Class | Meaning | Used for |
-|---|---|---|
-| **source-verified** | Derived by reading current source symbols and their callers | All stage traces, gate assessments, findings F28-01…F28-05 |
-| **committed-artifact** | Dated committed JSON/prose, not proof of today's behavior | `docs/reference/scripted-year-baseline.json` profit figures; changelog statements |
-| **historical** | Prior-audit lead preserved by the prompt, re-derived here | V28-01, V28-02, F28-A statuses |
-| **runtime-probed** | Executed dispatcher/provider run | **None** — explicitly not re-probed |
+Seed: none. Ruleset: `realism_v1`. Opening scenario: canonical `createOpeningState` (reference
+`crops-only-year` / `farm-year-1y`). Horizon: 365 days. No public-dispatcher run was executed.
 
-## Source inventory (owners actually checked)
+## Anchor resolution (47 symbols cited by the prompt)
 
-Dispatcher/schema: `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`,
-`#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`,
-`#fallbackInputSchema`, `#validationSchemaFor`, `#canonicalizeProviderSchema`;
-`runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `#invokeBatch`;
-`runner/tool-validation.ts#validateToolArgs`, `#unsupportedToolArgs`;
-`tools/registry-types.ts#normalizeToolArgKeys`, `#TOOL_ARG_ALIASES`;
-`tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS`,
-`#TOOL_ARG_KEYS_BY_NAME`.
+All 47 anchors resolve (file present, symbol present) in the current tree. Counts of production
+references were grepped across `src/` (excluding the defining file) to confirm live callers where the
+prompt asked for them.
 
-Registry owners: `tools/registry/observability.ts#observabilityToolEntries`
-(`getFieldStatus`, `getFieldMicroclimate`, `getCropGuide`, `getReplantAdvice`);
-`tools/registry/observe.ts#observeToolEntries` (`get_weather_forecast`,
-`get_insurance_status`); `tools/registry/field-work.ts#fieldWorkToolEntries`
-(`plant_field`); `tools/registry/insurance.ts#insuranceToolEntries`
-(`enroll_insurance`, `claim_prevented_planting`);
-`tools/registry/finance.ts#financeToolEntries` (`file_acreage_report`,
-`get_upcoming_obligations`); `tools/registry/scheduler.ts#schedulerToolEntries`
-(`activate_work_order`). No duplicate registration or placeholder shadow was
-found for these names.
-
-Planting: `tools/registry-work-order-planting.ts#createPlantingWorkOrder`,
-`createZonedPlantingWorkOrder`, `markPlantingSeedSettled`,
-`replantAssumptionsFor`; `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`,
-`#activateCropWorkOrderCore`, `#createTerminateWorkOrder`, `#terminationAllowedFor`;
-`tools/registry-work-order-activation.ts#activateOperationWorkOrder`;
-`engine/scheduler/work-orders.ts#WorkOrderEffectData`, `#activateWorkOrder`;
-`engine/scheduler/index.ts#runScheduler` (seed consumption at bind);
-`engine/input-market.ts#consumeSeedInventoryForPlantOrder` (work-order-id marker);
-`engine/crop-completion.ts#applyPlantCompletion`, `applyCropWorkOrderCompletion`.
-
-Timing/damage: `engine/timing-curves.ts#calibratedPlantingYieldFactor`,
-`#calibratedPlantingSoilTempGate`, `#crustingEmergenceLossFraction`,
-`#replantTriggered`, `#floweringHeatYieldFactor`, `#finalPlantingCoverage`,
-`#FINAL_PLANTING_VOID_FACTOR`, `#REPLANT_TRIGGERS`,
-`#CALIBRATED_PLANTING_WINDOWS`, `#PLANTING_SLOPES`, `#ADVISORY_LOSS_FACTOR_LABELS`,
-`#lodgingLossFactor`, `#plantingDateYieldFactor`;
-`engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForGdd`,
-`#stageForStandGdd`, `#vernalizationProgress`, `#photoperiodFactor`,
-`#dailyQualityProduct`, `#predictedFloweringDayFor`,
-`#projectedAnthesisDayPercentiles`, `#frostEscapeProjectionFor`,
-`#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `#solarGddModifier`;
-`engine/agronomy.ts#createAgronomySystem`, `#quarterlyCropGdd`,
-`#evaluateCropKillGates` call site (`:1869`), quality fold (`:2020-2031`);
-`engine/crop-kill-gates.ts#evaluateCropKillGates`;
-`engine/crop-zones.ts:358-373` (cold-seedbed warning), `:1859-1898` (crusting + replant).
-
-Coverage: `engine/water-rights.ts#frostPlantingGate`, `#FROST_TENDER_CROPS`,
-`#frostProtectionOutcome`; `engine/insurance-engine.ts#createInsurancePolicy`,
-`#settleDuePreventedPlanting`, `#coverageVoidForFilings` (call sites audited via
-`finalPlantingCoverage`), `#preventedPlantingCentsForCrop`,
-`#preventedPlantingClaimKey`, `#cropPolicyCoversDay`, `#cropClaimReadiness`;
-`engine/programs.ts#filedAcreageFor`, `#acreageReportKey`, `#fsaElectionDayFor`;
-`engine/finance/lending-night.ts#settlementSweepsNight:113`;
-`engine/finance/insurance-night.ts#insuranceBillingNight`, `#insuranceSettlementNight`.
-
-Observation/durability/scoring: `engine/observe.ts#buildObservation`,
-`#ADVISORY_PROJECTION_BASIS`, `#FORECAST_BASIS`, `#MAX_OBSERVED_OPPORTUNITIES`;
-`engine/observe-alerts.ts#planting_window` alerts, `#canolaCrustAlertDeadlineRunDay`,
-`#publishedForecastBand`, `#noticeEnablingTool`;
-`tools/work-order-planning.ts#plantingWindowsForCrop`, `#plantingWindowDeadlines`,
-`#deadlineObservation`, `#plantingFrostStandFails`;
-`engine/state/invariants.ts#assertStateInvariants`,
-`invariants-insurance.ts#assertInsuranceState`,
-`invariants-foundation.ts:822-823`; `engine/scoring.ts#computeNav`, `#scoreFarmRun`,
-`#FORCED_LIQUIDATION_HAIRCUTS`, `#SCORING_POLICY_HASH`;
-`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`,
-`#janDayOfYearFromRunDay`, `#runDayFromJanDayOfYear`, `#absoluteRunDay`;
-`core/errors.ts`, `tools/tool-codes.ts` for code taxonomy.
-
-Where a doc named a symbol whose owner moved, the current owner was used: e.g.
-`get_replant_advice` is owned by `observability.ts`, flowering heat by
-`crop-kill-gates.ts#evaluateCropKillGates` (not a standalone timing-curve caller),
-and replant trigger settlement by `crop-zones.ts` (not the advisory tool).
-
-## Resolved since prior audit
-
-The prompt's "Current implementation notes (post-remediation)" are treated as
-historical leads only; each was re-derived from current source:
-
-| Prior ID | Claim | Current re-derivation | Status |
+| Anchor | File | Symbol | Production callers found |
 |---|---|---|---|
-| V28-01 (High) | `createPlantingWorkOrder` accepted a caller `finalPlantingOverride` and stored it in `effectData`, defeating the coverage void | `registry-work-order-planting.ts:1334-1345` (and zoned `:1825-1831`) returns `VALIDATION_ERROR` with `field: 'finalPlantingOverride'` and `reason: 'coverage is derived from published state'` before building `plantEffect` (`:1567-1588`). The argument is never stored on the success path. | **Resolved** (source-verified). Residual settlement/type/invariant read remains as F28-05 (Low), not the original defect. |
-| V28-02 (High) | `get_replant_advice` trusted caller `plantingDay` / `rainMmLast48h` | `observability.ts#getReplantAdvice:2752` reads `stand?.plantingDay`; `:2769-2772` reads `stand?.crustRain48hMm`; caller keys are collected into `ignoredArgs` (`:2753-2756,2805-2807`) and never used in the trigger/crust math. | **Resolved** (source-verified). |
-| F28-A (Low) | caller `crop` still overrides the persisted stand crop for the trigger table | Re-derived at `observability.ts:2748-2751`: `stringArgAny(input,'crop','cropId','crop_id') || stand?.cropId`. Still open; recorded as F28-01 and ranked High because it can invert a replant decision. | **Still open** (source-verified). |
+| `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` | yes | yes | spread into `registry.ts` |
+| `src/farmbench/tools/registry/observe.ts#observeToolEntries` | yes | yes | spread into `registry.ts` |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | spread into `registry.ts` |
+| `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` | yes | yes | spread into `registry.ts` |
+| `src/farmbench/tools/registry/finance.ts#financeToolEntries` | yes | yes | spread into `registry.ts` |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | `registry.ts`, `schema-extras.ts` |
+| `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | yes | yes | `plan_field` handler, `crop-animal-expansion.ts` |
+| `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | yes | yes | planting, harvest, fertilizer, etc. |
+| `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | yes | yes | `activate_work_order`, `bindRunnableCropWorkOrder` |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | scheduler completion path |
+| `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor` | yes | yes | `crop-completion.ts:853` |
+| `src/farmbench/engine/timing-curves.ts#calibratedPlantingSoilTempGate` | yes | yes | `crop-zones.ts:381` |
+| `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction` | yes | yes | `crop-zones.ts:2023`, `observability.ts:2927` |
+| `src/farmbench/engine/timing-curves.ts#replantTriggered` | yes | yes | `crop-zones.ts:2045`, `observability.ts:2921` |
+| `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` | yes | yes | `crop-kill-gates.ts:166` |
+| `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` | yes | yes | `crop-completion.ts:863` |
+| `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes | `crop-completion.ts:868` |
+| `src/farmbench/engine/phenology.ts#createCropStand` | yes | yes | `crop-completion.ts`, `crop-zones.ts` |
+| `src/farmbench/engine/phenology.ts#gddForDay` | yes | yes | `agronomy.ts`, `phenology.ts` |
+| `src/farmbench/engine/phenology.ts#stageForGdd` | yes | yes | `phenology.ts` (`stageForStandGdd`) |
+| `src/farmbench/engine/phenology.ts#vernalizationProgress` | yes | yes | `agronomy.ts`, `observability.ts` |
+| `src/farmbench/engine/phenology.ts#photoperiodFactor` | yes | yes | `phenology.ts` (`effectiveGddForDay`) |
+| `src/farmbench/engine/phenology.ts#dailyQualityProduct` | yes | yes | `phenology.ts` (`seasonQualityIndex`) |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | `systems.ts` |
+| `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` | yes | yes | `agronomy.ts` tick |
+| `src/farmbench/engine/water-rights.ts#frostPlantingGate` | yes | yes | `registry-work-order-planting.ts:199`, `observe-views.ts:8730` |
+| `src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS` | yes | yes | `water-operations.ts:510` |
+| `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` | yes | yes | `lending-night.ts:160` |
+| `src/farmbench/engine/insurance-engine.ts#coverageVoidForFilings` | yes | yes | `insurance-night.ts` |
+| `src/farmbench/engine/programs.ts#filedAcreageFor` | yes | yes | `insurance-engine.ts`, `insurance.ts` |
+| `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` | yes | yes | `finance-system.ts:181` |
+| `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` | yes | yes | `finance-system.ts:162` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | observation tool |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | tick/snapshot gates |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | covenants, scoring |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | run scoring |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | `listTools`, `findTool`, dispatch |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | `exportToolSchemas`, provider prompt |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | schema export |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | session/turn tool list |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | `dispatcher.ts:1402` |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | `dispatcher.ts:1401`, `tool-validation.ts` |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | runner/agent loop |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | `phenology.ts` advance stand |
+| `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | `agronomy.ts`, `crop-zones.ts` |
+| `src/farmbench/engine/phenology.ts#solarGddModifier` | yes | yes | `phenology.ts` (`effectiveGddForDay`) |
+| `src/farmbench/engine/programs.ts#fsaElectionDayFor` | yes | yes | `finance.ts` readout |
 
-No prior report existed in the target folder, so no finding IDs or statuses were
-carried forward from a file; the three IDs above came only from the prompt.
+## Pure boundary reads performed (non-mutating)
 
-## Gate-rubric summary by stage
+| Call | Result | Evidence class |
+|---|---|---|
+| `exportToolSchemas()` for `get_replant_advice` | closed schema (`additionalProperties: false`) exposing `field_id`, `crop_id`, `planting_day` (canonical snake_case); **no** `crop` key | `runtime-probed (pure boundary read)` |
+| `validateToolArgs(get_replant_advice, {fieldId, crop:'corn'})` | rejected: `must NOT have additional properties` | `runtime-probed (pure boundary read)` |
+| `validateToolArgs(get_replant_advice, {field_id, crop_id:'corn'})` | accepted | `runtime-probed (pure boundary read)` |
+| `validateToolArgs(get_replant_advice, {fieldId, rainMmLast48h:40})` | rejected (not in schema) | `runtime-probed (pure boundary read)` |
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled/durable | Repeatable/economical | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| 1 Orientation | Pass | Pass | Pass | Pass | Pass | Pass (N/A) | Pass | Fully functional |
-| 2 Window planning | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Fully functional |
-| 3 Planting execution | Pass | Pass | Pass | Pass | Pass | Pass | Partial (F28-02) | Partially functional |
-| 4 Damage & replant | Pass | Pass | Pass | Partial (F28-01) | Pass | Pass | Pass | Partially functional |
-| 5 Coverage protection | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Fully functional |
-| 6 Heat at flowering | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Fully functional |
-| 7 Profit | Pass | Pass | Pass | Pass | Pass | Pass | Source-pass / economics not verifiable | Not verifiable |
+These confirm two drift details (L-01, L-02 in `findings-and-fixes.md`); they do **not** establish
+dispatcher, scheduler, or economic runtime behaviour.
 
-## Overall verification statement
+## lat.md references checked
 
-A source-only audit can establish defects (F28-01…F28-05) and can prove the
-365-day horizon arithmetic and the absence of public override routes, but it
-**cannot** prove that any dispatcher path succeeds at runtime. No runtime
-behavior was re-probed. The overall verdict is **Partially functional** with
-technical support partially functional and economic viability **not verifiable**.
-Generic reference profitability is explicitly not used as persona evidence.
+`README.md`, `CHANGELOG.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`,
+`lat.md/crops.md`, `lat.md/weather.md`, `lat.md/land-water.md`, `lat.md/information-programs.md`,
+`lat.md/finance-night.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`,
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md` — all present and
+read (non-test Markdown directly under `lat.md/`).
+
+## Summary
+
+- Anchors checked: 47
+- Missing anchors: 0
+- Symbols with no production caller beyond their own declaration: 0
+- Runtime dispatcher probes: 0 (not authorized)
+- `bun test` / full check chain / live model provider: not run

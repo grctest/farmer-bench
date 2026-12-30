@@ -1,7 +1,12 @@
 import { assessHiveSiting } from '../../engine/apiary-quality.ts';
+import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
 import { activeCertifications } from '../../engine/certifications.ts';
 import { nearestSensitiveNeighbour } from '../../engine/community.ts';
+import {
+  estimateHarvestMoisture,
+  harvestDelayDays,
+} from '../../engine/crop-completion.ts';
 import { harvestShatterFactor } from '../../engine/crop-completion-harvest.ts';
 import {
   grainTestWeightBand,
@@ -9,13 +14,17 @@ import {
   SUGAR_BEET_QUALITY_BANDS,
 } from '../../engine/crop-quality.ts';
 import {
+  harvestFloweringHeatFactor,
+  representativeFieldStand,
+} from '../../engine/crop-zones.ts';
+import {
   channelSaleUnit,
   directPremiumPct,
   directSalesCounterKey,
 } from '../../engine/direct-channels.ts';
-import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { disasterAidStatus } from '../../engine/disaster-aid.ts';
 import {
+  assertLotSaleable,
   CANONICAL_GRADE_DISCOUNTS,
   canonicalGradeDiscountRate,
 } from '../../engine/elevator.ts';
@@ -28,7 +37,8 @@ import {
   traceabilityLotId,
   UNSOUND_LOT_GRADES,
 } from '../../engine/food-safety.ts';
-import { estimateCalibratedHarvestMoisturePct } from '../../engine/harvest-moisture.ts';
+import { greenhouseDiseaseFactor } from '../../engine/greenhouse-climate.ts';
+import { hasLedgerOnceKey, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_PRICE_CENTS_PER_KG,
   DEFAULT_CULL_WEIGHT_KG,
@@ -66,12 +76,20 @@ import {
   optionCatalogPremiumCentsPerUnit,
   quoteOptionPremiumCents,
 } from '../../engine/options.ts';
+import {
+  PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+  pestCropValueCentsPerAcre,
+  pestTreatmentDecision,
+  treatmentProfileForGuild,
+} from '../../engine/pests.ts';
+import { protectedCoverShare } from '../../engine/protected-cultivation.ts';
+import { microclimateGridCouplingEnabledFor } from '../../engine/run-config.ts';
+import { HIVE_SITE_KINDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   FROST_POCKET_OFFSET_LIMIT_C,
   fieldLocationFromId,
   fieldWeatherProfileForField,
-  weatherForField,
 } from '../../engine/weather.ts';
 import { biologicalYield } from '../../engine/yield.ts';
 import {
@@ -85,6 +103,9 @@ import { machineryAuctionQuoteFor } from './machinery-auction.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 type Entry = OrderedToolDefinition;
+
+/** Soil-survey fee for persisting a field microclimate profile. */
+export const SET_FIELD_MICROCLIMATE_SURVEY_CENTS = 15_000;
 
 function seedFor(context: { readonly seed?: unknown } | undefined): string {
   return typeof context?.seed === 'string' ? context.seed : 'farmbench';
@@ -372,9 +393,7 @@ const getMarketChannels: Entry = {
             // percentage; publish it separately instead of inflating premium.
             effectivePremiumPct: settledPremiumPct,
             headlinePremiumPct,
-            ...(buyerStanding === undefined
-              ? {}
-              : { buyerStanding }),
+            ...(buyerStanding === undefined ? {} : { buyerStanding }),
             contractDefaultCount: defaults,
             soldToday: sold,
             saleUnit,
@@ -918,24 +937,97 @@ const getDiseaseRisk: Entry = {
     readOnly: true,
     description:
       'Persisted leaf-wetness disease pressure and treatment band per field, readable without paying for a scouting work order.',
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const field = fieldFor(state, input);
       const fields = field === undefined ? state.fields : [field];
+      const cropCatalog = context?.catalog?.crops.crops ?? [];
       const rows = fields.map((candidate) => {
         const stand = candidate.cropStand;
         const infectionPressure = stand?.infectionPressure ?? 0;
+        const leafWetnessHours = stand?.leafWetnessHours ?? 0;
+        const coverShare =
+          candidate.protectedStructure === undefined
+            ? 1
+            : protectedCoverShare(candidate);
+        const greenhouseDiseaseFactorValue =
+          candidate.greenhouseClimate === undefined
+            ? 1
+            : 1 +
+              (greenhouseDiseaseFactor({
+                humidityPct: candidate.greenhouseClimate.humidityPct,
+                beneficialReleases:
+                  candidate.greenhouseClimate.beneficialReleases,
+              }) -
+                1) *
+                coverShare;
+        const pressure = Math.min(
+          1,
+          infectionPressure * greenhouseDiseaseFactorValue,
+        );
+        const profile =
+          stand === undefined
+            ? undefined
+            : treatmentProfileForGuild({
+                cropId: stand.cropId,
+                guild: 'disease',
+                ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+              });
+        const crop = cropCatalog.find(
+          (entry) => entry.id === (stand?.cropId ?? ''),
+        );
+        const catalogValue = pestCropValueCentsPerAcre(crop);
+        const decision =
+          profile === undefined
+            ? undefined
+            : pestTreatmentDecision({
+                profile,
+                pressure,
+                cropValueCentsPerAcre:
+                  catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+                stageSusceptible:
+                  stand?.stage === undefined ||
+                  profile.susceptibleStages === undefined ||
+                  profile.susceptibleStages.includes(stand.stage),
+              });
+        const treatmentBand =
+          decision !== undefined
+            ? decision.treat
+              ? 'treat'
+              : profile !== undefined && pressure >= profile.actionThreshold
+                ? 'watch'
+                : 'clear'
+            : infectionPressure >= 0.5
+              ? 'treat'
+              : infectionPressure >= 0.25
+                ? 'watch'
+                : 'clear';
         return {
           fieldId: candidate.id,
           cropId: stand?.cropId ?? null,
           infectionPressure,
-          leafWetnessHours: stand?.leafWetnessHours ?? 0,
-          treatmentBand:
-            infectionPressure >= 0.5
-              ? 'treat'
-              : infectionPressure >= 0.25
-                ? 'watch'
-                : 'clear',
+          leafWetnessHours,
+          greenhouseDiseaseFactor: greenhouseDiseaseFactorValue,
+          ...(profile === undefined
+            ? {}
+            : {
+                profileId: profile.id,
+                profileName: profile.name,
+                actionThreshold: profile.actionThreshold,
+              }),
+          ...(decision === undefined
+            ? {}
+            : {
+                economicThreshold: decision.economicThreshold,
+                preventableLossCentsPerAcre:
+                  decision.preventableLossCentsPerAcre,
+                netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+                valueBasis:
+                  catalogValue === undefined
+                    ? ('provisional_flat_proxy' as const)
+                    : ('catalog' as const),
+              }),
+          treatmentBand,
         };
       });
       return {
@@ -991,7 +1083,7 @@ const getSpatialExposure: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Pairwise field distances and convective-rain correlations from persisted or derived field centroids, so diversified and concentrated footprints can be compared.',
+      'Pairwise field distances and convective-rain correlations from persisted or derived field centroids, so diversified and concentrated footprints can be compared. Includes an average correlation, distance spread, a labelled diversification verdict and whether the run couples microclimate location to grid settlement.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const only = fieldFor(state, input);
@@ -1018,17 +1110,43 @@ const getSpatialExposure: Entry = {
           };
         }),
       );
+      const averageCorrelation =
+        pairs.length === 0
+          ? 1
+          : pairs.reduce((sum, pair) => sum + pair.correlation, 0) /
+            pairs.length;
+      const distances = pairs.map((pair) => pair.distanceKm);
       return {
         state,
         code: 'OK',
         data: {
           fields: locations,
           pairs,
-          averageCorrelation:
-            pairs.length === 0
-              ? 1
-              : pairs.reduce((sum, pair) => sum + pair.correlation, 0) /
-                pairs.length,
+          averageCorrelation,
+          diversification: {
+            fieldCount: locations.length,
+            meanPairwiseCorrelation: averageCorrelation,
+            minDistanceKm:
+              distances.length === 0 ? null : Math.min(...distances),
+            maxDistanceKm:
+              distances.length === 0 ? null : Math.max(...distances),
+            meanDistanceKm:
+              distances.length === 0
+                ? null
+                : distances.reduce((sum, value) => sum + value, 0) /
+                  distances.length,
+            verdict:
+              locations.length < 2
+                ? 'single-field'
+                : averageCorrelation <= 0.5
+                  ? 'diversified'
+                  : averageCorrelation <= 0.75
+                    ? 'moderate'
+                    : 'concentrated',
+          },
+          microclimateGridCouplingEnabled: microclimateGridCouplingEnabledFor(
+            state.runConfig,
+          ),
           enablingTool: 'set_field_microclimate',
         },
       };
@@ -1044,12 +1162,28 @@ const setFieldMicroclimate: Entry = {
     action: 'set_field_microclimate',
     phase: 'M/A/E',
     description:
-      'Set a field persisted microclimate profile (elevation, frost pocket, drydown, hail multiplier and optional centroid). Bounded and priced from the engine profile helper; no weather or price authority is invented.',
+      'Commission a bounded field microclimate survey and persist the profile (elevation, frost pocket, drydown, hail multiplier and optional centroid). Each field pays a survey fee once per day; hail multiplier is floored at 0.25x and drydown at 0.01 %/day, and no weather or price authority is invented.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const field = fieldFor(state, input);
       if (field === undefined) {
         return { state, code: 'VALIDATION_ERROR', data: { field: 'fieldId' } };
+      }
+      const surveyOnceKey = `microclimate-survey:${field.id}:${state.clock.yearIndex}:${state.clock.day}`;
+      const alreadySurveyed = hasLedgerOnceKey(state.ledger, surveyOnceKey);
+      if (
+        !alreadySurveyed &&
+        state.finance.cashCents < SET_FIELD_MICROCLIMATE_SURVEY_CENTS
+      ) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: {
+            enablingTool: 'borrow_operating_line',
+            requiredCents: SET_FIELD_MICROCLIMATE_SURVEY_CENTS,
+            cashCents: state.finance.cashCents,
+          },
+        };
       }
       const current = fieldWeatherProfileForField(field);
       const bounded = (value: number, min: number, max: number): number =>
@@ -1095,7 +1229,7 @@ const setFieldMicroclimate: Entry = {
             'drydownRatePctPerDay',
             current.drydownRatePctPerDay ?? 0,
           ),
-          0,
+          0.01,
           10,
         ),
         hailRiskMultiplier: bounded(
@@ -1104,13 +1238,41 @@ const setFieldMicroclimate: Entry = {
             'hailRiskMultiplier',
             current.hailRiskMultiplier ?? 1,
           ),
-          0,
+          0.25,
           3,
         ),
         locationM: locationM ?? fieldLocationFromId(field.id),
       };
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Microclimate soil survey ${field.id}`,
+        [
+          {
+            accountId: 'professional_fees',
+            direction: 'debit',
+            amountCents: SET_FIELD_MICROCLIMATE_SURVEY_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: SET_FIELD_MICROCLIMATE_SURVEY_CENTS,
+          },
+        ],
+        surveyOnceKey,
+      );
       const updated: FarmState = {
         ...state,
+        ledger,
+        ...(alreadySurveyed
+          ? {}
+          : {
+              finance: {
+                ...state.finance,
+                cashCents:
+                  state.finance.cashCents - SET_FIELD_MICROCLIMATE_SURVEY_CENTS,
+              },
+            }),
         fields: state.fields.map((candidate) =>
           candidate.id === field.id
             ? { ...candidate, microclimate: profile }
@@ -1124,6 +1286,8 @@ const setFieldMicroclimate: Entry = {
           fieldId: field.id,
           microclimate: profile,
           seed: seedFor(context),
+          costCents: alreadySurveyed ? 0 : SET_FIELD_MICROCLIMATE_SURVEY_CENTS,
+          ledgerPosted: !alreadySurveyed,
         },
       };
     },
@@ -1139,77 +1303,98 @@ const getFieldHarvestOutlook: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate.',
+      'Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const field = fieldFor(state, input);
       const fields = field === undefined ? state.fields : [field];
       const seed = seedFor(context);
       const rows = fields.map((candidate) => {
-        const stand = candidate.cropStand;
+        const stand = representativeFieldStand(candidate);
         const profile = fieldWeatherProfileForField(candidate);
         const profileDrydownRate = profile.drydownRatePctPerDay ?? 0;
-        const weatherDays = Array.from({ length: 7 }, (_, offset) => {
-          // Roll the year index with the day so a window crossing New Year
-          // quotes next year's weather regime instead of this year's.
-          const ordinal = state.clock.day + offset - 1;
-          const yearIndex = state.clock.yearIndex + Math.floor(ordinal / 365);
-          const day = (ordinal % 365) + 1;
-          return weatherForField({
-            seed,
-            climate: state.climate,
-            yearIndex,
-            day,
-            fieldId: candidate.id,
-            profile,
-            ...(context?.catalog === undefined
-              ? {}
-              : { climateCatalog: context.catalog.climate }),
-          });
-        });
-        const moisturePct = estimateCalibratedHarvestMoisturePct({
-          cropId: stand?.cropId ?? 'corn',
-          // A zero profile rate means "unset", not "no drydown": fall back to
-          // the calibrated default and only override when a rate is positive.
-          baseDrydownRatePctPerDay:
-            profileDrydownRate > 0 ? profileDrydownRate : 0.6,
-          ...(profileDrydownRate > 0
-            ? { drydownRateOverridePctPerDay: profileDrydownRate }
-            : {}),
-          maturityMoisturePct: numberArg(input, 'maturityMoisturePct', 30),
-          rewetPctPerMm: 0.4,
-          baseTemperatureC: 10,
-          weatherDays,
-          relativeHumidityPct: weatherDays.map(() => undefined),
-        });
-        // Shatter risk comes from the settlement helper, not a copy of its curve.
+        const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+          (entry) =>
+            entry.crop_id === (stand?.cropId ?? '') ||
+            (stand?.cropId === 'corn_early' && entry.crop_id === 'corn'),
+        );
+        // Full settlement moisture: the stand's own maturity ordinal plus the
+        // field-resolved weather since maturity, not a fresh 7-day drydown from
+        // an arbitrary default.
+        const moisturePct =
+          stand === undefined
+            ? null
+            : estimateHarvestMoisture(
+                stand,
+                handlingProfile,
+                state.clock,
+                seed,
+                profileDrydownRate > 0 ? profileDrydownRate : undefined,
+                state.climate,
+                candidate,
+              );
+        const daysDelayed =
+          stand === undefined ? 0 : harvestDelayDays(stand, state.clock);
+        const biologicalYieldPerAcre =
+          stand === undefined
+            ? 0
+            : biologicalYield(
+                stand.yieldPotentialPerAcre,
+                stand.cumulativeQuality,
+              ) * harvestFloweringHeatFactor(stand);
+        // Shatter risk comes from the settlement authority, including the
+        // stand's accrued standing shatter and the real delay/dryness curve.
         const shatterRiskPct =
-          Math.round(
-            (1 -
-              harvestShatterFactor({
-                cropId: stand?.cropId ?? 'corn',
-                harvestMoisturePct: moisturePct,
-                daysDelayed: 0,
-                biologicalYieldPerAcre: biologicalYield(
-                  stand?.yieldPotentialPerAcre ?? 0,
-                  stand?.cumulativeQuality ?? 0,
-                ),
-                isProduceHarvest:
-                  produceHoldingDays(stand?.cropId ?? 'corn') !== undefined,
-              })) *
-              1000,
-          ) / 10;
+          stand === undefined
+            ? null
+            : Math.round(
+                (1 -
+                  harvestShatterFactor({
+                    cropId: stand.cropId,
+                    harvestMoisturePct: moisturePct,
+                    daysDelayed,
+                    biologicalYieldPerAcre,
+                    isProduceHarvest:
+                      produceHoldingDays(stand.cropId) !== undefined,
+                    ...(stand.shatterPct === undefined
+                      ? {}
+                      : { standingShatterPct: stand.shatterPct }),
+                  })) *
+                  1000,
+              ) / 10;
         return {
           fieldId: candidate.id,
           cropId: stand?.cropId ?? null,
-          predictedMoisturePct: moisturePct,
+          // A fallow field has no stand, so there is no harvest moisture to
+          // predict; publish null rather than a fabricated corn number.
+          predictedMoisturePct: stand === undefined ? null : moisturePct,
+          daysDelayed: stand === undefined ? null : daysDelayed,
           shatterRiskPct,
+          shatterBasis:
+            'delayed-harvest and standing shatter (soybean uses the calibrated moisture curve); timely dry corn/sorghum/small-grain harvests take no shatter on this curve',
+          standingShatterPct: stand?.shatterPct ?? null,
           testWeight: grainTestWeightBand(
             stand?.cropId ?? 'corn',
             stand?.cumulativeQuality ?? 0.7,
           ),
           hailRiskMultiplier: profile.hailRiskMultiplier ?? 1,
-          enablingTool: 'get_field_microclimate',
+          // Publish the same severe-moisture gate the elevator sale enforces
+          // so a wet harvest shows the dry-batch prerequisite before sale.
+          moistureGate:
+            stand === undefined || moisturePct === null
+              ? null
+              : (() => {
+                  const gate = assertLotSaleable(
+                    {
+                      productId: stand.cropId,
+                      moisturePct,
+                      unit: 'bu',
+                    },
+                    context?.catalog?.grainHandling,
+                  );
+                  return gate;
+                })(),
+          enablingTool: 'harvest_field',
         };
       });
       return { state, code: 'OK', data: { fields: rows } };
@@ -1227,6 +1412,22 @@ const assessHiveSitingTool: Entry = {
     readOnly: true,
     description:
       'Full hive-siting assessment for a candidate site, including colony/herd health cost, hazard and drift exposure plus the nearest sensitive neighbour.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        siteKind: {
+          type: 'string',
+          enum: [...HIVE_SITE_KINDS],
+        },
+        site_kind: {
+          type: 'string',
+          enum: [...HIVE_SITE_KINDS],
+        },
+        neighbourDistanceKm: { type: 'number', minimum: 0 },
+        distanceKm: { type: 'number', minimum: 0 },
+      },
+    },
     invoke: (state, args) => {
       const input = asRecord(args);
       const siteKind = stringArgAny(input, 'siteKind', 'site_kind') || 'yard';

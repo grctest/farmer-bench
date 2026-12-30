@@ -1,38 +1,67 @@
-# Stage 2 — Booking (`manage_herd_work action=schedule`, `trim` → `hoof_trim`)
+# 02 — Booking (`manage_herd_work action=schedule`)
 
-**Stage verdict: Partially functional.** The muster record, price, and due-day validation are live; booking posts cost but creates **no work order or activation path**, and the advertised schema cannot express `kind`/`day` (HWM-01, HWM-03). All claims are **source-verified**; runtime not re-probed.
+**Stage status: Functional.** Booking is registered, reachable, validated and
+mutates state: it prices the muster, validates the herd, day and the 24-session
+cap, mints a unique session id, and creates a **proposed `herd_work` work order**
+with a documented `activate_work_order` path (old HW-01 resolved). The cost is
+locked on the session and posted once **at completion**, not at booking.
+
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Public tool / action | `manage_herd_work action=schedule` (also `verb=schedule`), phase `M/A/E` → `tools/registry/herd-work.ts` | `source-verified` |
+| Schema / aliases | `herdId`/`herd_id`, `kind` (enum `hoof_trim|weigh|drench|trim`), `task` (handler alias), `day` (int 1..365), plus `operatorId`/`operator_id` and echoed `skill` | `source-verified` |
+| `trim` alias | Handler maps `rawKind === 'trim' ? 'hoof_trim' : rawKind` before validating against `HERD_WORK_KINDS` | `source-verified` |
+| Kind prices | `HERD_WORK_KINDS`: `hoof_trim` 3,000 c / 4 h; `weigh` 1,500 c / 2 h; `drench` 2,000 c / 3 h (`engine/herd-work.ts#HERD_WORK_KINDS`) | `source-verified` |
+| Operator gate | `MUTATING_HERD_WORK_ACTIONS` (`schedule|weigh|trim|hoof_trim|drench`) requires `stockOperatorQualified(state, operatorId)`; empty/owner passes, a named hired hand must be available and carry the `routine_husbandry` specialty, else `OPERATOR_NOT_QUALIFIED` with `enablingTool: 'manage_workforce'` | `source-verified` |
+| Handler → engine | `scheduleHerdWorkDay(state, herdId, kind, day, clock)` (`engine/herd-work.ts#scheduleHerdWorkDay`) | `source-verified` |
+| Validation order | unknown kind → `VALIDATION_ERROR`; unknown herd → `UNKNOWN_HERD`; ≥24 active sessions → `RECORD_CAP_EXCEEDED`; cash < cost → `INSUFFICIENT_FUNDS`; `scheduledDay` non-finite / <1 / >365 / < current day → `VALIDATION_ERROR` | `source-verified` |
+| Session identity | `uniqueNoticeId('HERDWORK-<yearIndex>-<herdId>-<kind>-<retainedCount>', retainedSessions)`; duplicates receive a numeric suffix | `source-verified` |
+| Pruning | `pruneCompletedHerdSessions(sessions, 1)` keeps the newest completed rows only when room is needed; active sessions are never dropped (old HWD-05 resolved) | `source-verified` |
+| Scheduler order | Booking creates a `herd_work` work order (`operation: 'herd_work'`, `domain: 'livestock'`, `enterpriseId: herd.id`, `dueDay`/`dueYearIndex`, `effectData: { kind: 'herd_work', herdId, sessionId, herdWorkKind }`) anchored to the farm's first trafficable field (a work-order record is field-keyed; the session is the execution authority) | `source-verified` |
+| Activation path | `data.activationPath: 'activate_work_order'`; `tools/registry-work-order-activation.ts` special-cases `operation === 'herd_work'` → `activateHerdWorkOrder(state, orderId, operatorId)` which queues then `activateManualWorkOrder`s the order (operator only, no machine; validates operator exists and is not busy: `NO_OPERATOR`/`OPERATOR_BUSY`) | `source-verified` |
+| Scheduler Night behaviour | `engine/scheduler/index.ts` leaves `herd_work` orders untouched for the field scheduler (it neither pauses them for a missing machine nor progresses them); the session settles the order | `source-verified` |
+| Booking mutation | Adds the session (with `workOrderId`) and the work order to state; **no ledger entry and no cash movement at booking** | `source-verified` |
+| Settlement | `postHerdWorkSessionCost` posts debit `labor` / credit `cash` for `session.costCents` once-keyed `herdwork:<sessionId>` at completion; `finance.cashCents` re-derived from `accountBalanceCents(ledger,'cash')` | `source-verified` |
+| Order settlement | `settleHerdWorkOrder` completes an active order (progress 100 %) or cancels a never-activated one with `herdwork_session_completed` | `source-verified` |
+| Observation | Booking adds a `namedDeadlines` entry (`kind: 'herd_work'`, `enablingTool: 'manage_herd_work'`) and (once due) a `herdWorkAlerts` alert | `source-verified` |
+| Invariants | `assertHerdWorkState` enforces the cap/uniqueness and that a session's `workOrderId` resolves to a `herd_work` order; `assertStateInvariants` also accepts a `herd_work` order bound to an operator with no machine | `source-verified` |
+| Refusal rollback | Every refusal returns the original `state` unchanged | `source-verified` |
+| Cost report on success | Booking returns `costCents` = the published price and `workOrderId` + `activationPath` | `source-verified` |
+
+## Repeat / retry / boundary behaviour
+
+- Booking is not idempotent — each accepted call books a new session (with a
+  unique id) and a new proposed order. The dispatcher's same-round idempotency
+  cache prevents a duplicate within one round.
+- The cash check uses `state.finance.cashCents` at booking; the actual posting
+  happens later at completion with no re-check, so a session can settle into
+  negative cash (HWD-11).
+- A booking that leaves a session never completed simply never charges the farm
+  (intended: "an abandoned booking never charges").
+- A `day` in the past is refused; a `day` beyond 365 is refused.
 
 ## Evidence matrix
 
-| Gate | Status | Exact source symbol | Evidence class | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Partial | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` `case 'schedule'`; `#derivedFec` unrelated | source-verified | One registry entry; `kind in HERD_WORK_KINDS` validated in handler; `trim` aliased to `hoof_trim`; closed kinds `hoof_trim|weigh|drench` in `HERD_WORK_KINDS`. |
-| Exposed (schema) | Fail | `src/farmbench/tools/registry.ts#mutationToolArgKeys`; `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS` | source-verified | `kind` and `day` dropped from provider schema; no conditional-required groups for `manage_herd_work` (HWM-03). |
-| Reachable | Pass | `src/farmbench/tools/registry.ts#availableToolsForState`; `src/farmbench/engine/routine-husbandry.ts#stockOperatorQualified` | source-verified | Livestock domain + M/A/E phase; owner/empty operator exempt; named operator must be a rested stockperson. |
-| Executed | Partial | `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` | source-verified | `uniqueNoticeId` session id, cash check, `day` 1..365 and `day>=clock.day`, ledger post; **no `state.workOrders` mutation** (HWM-01). |
-| Effective | Partial | same; `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` | source-verified | Persists a muster record only; completion requires a later explicit `weigh|trim|drench` call and passes due-day + phase-crew gate. |
-| Observable and recoverable | Pass | `src/farmbench/engine/herd-work.ts#herdWorkAlerts`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Due sessions produce `herdwork:<id>` alerts with `enablingTool:'manage_herd_work'` and absolute `deadlineDay` (HWM-09 for ordinal basis). |
-| Settled and durable | Pass | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState` | source-verified | Balanced debit `labor` / credit `cash` of `profile.costCents`; cash recomputed from ledger; session id uniqueness and cap invariant-checked. |
-| Repeatable and economical | Partial | `src/farmbench/engine/herd-work.ts#pruneCompletedHerdSessions` | source-verified | Completed sessions pruned on new booking (historical HWD-05 verified resolved); cost is charged at booking even if the session is never completed. |
+| Check | Result | Evidence |
+|---|---|---|
+| Exactly one registry entry | Yes | `source-verified` |
+| Reachable on opening farm (M/A/E) | Yes | `source-verified` |
+| Kind enum closed to `hoof_trim|weigh|drench` (`trim` aliased) | Yes | `source-verified` |
+| Price matches `HERD_WORK_KINDS` | Yes (returned at booking; charged at completion) | `source-verified` |
+| Due-day validation | Yes (rejects past / out-of-range) | `source-verified` |
+| Session identity unique | Yes (`uniqueNoticeId`) | `source-verified` |
+| Creates a scheduler work order | Yes — proposed `herd_work`, `activate_work_order` path | `source-verified` |
+| Activation binds an operator without a machine | Yes | `source-verified` |
+| Cost posts once | Yes (once-keyed at completion) | `source-verified` |
+| Refusal non-destructive | Yes | `source-verified` |
+| `task` alias usable as the only kind argument | No — conditional required demands `kind` (HWD-06) | `source-verified` |
+| Cash re-checked at completion | No (HWD-11) | `source-verified` |
+| Runtime path exercised | Not probed | — |
 
-## Complete trace
+## Findings
 
-**Public tool/action and exact schema (source-verified).** `manage_herd_work` with `action|verb='schedule'`; handler reads `herdId|herd_id`, `kind` (with `trim`→`hoof_trim`), `day` via `numberArg(input,'day',state.clock.day)`. Closed kinds from `HERD_WORK_KINDS` = `hoof_trim` (3,000¢ / 4h), `weigh` (1,500¢ / 2h), `drench` (2,000¢ / 3h) — source-verified constants, not caller values. `MAX_HERD_SESSIONS=24`.
-
-**Registration and availability predicate (source-verified).** Single entry at order 116.1, domain `livestock`, phase `M/A/E`; `TOOL_REGISTRY` uniqueness asserted; `availableToolsForState` + `LIVESTOCK_ONLY_TOOLS` gate; dispatcher phase/night/prerequisite gates.
-
-**Handler (source-verified).** `case 'schedule'` normalizes `trim`, rejects unknown `kind` with `VALIDATION_ERROR`, defaults `day` to current day, calls `scheduleHerdWorkDay(state, herdId, kind, day, state.clock)`, returns `{id, costCents: profile.costCents}` on success (only `{id}` is exposed through the tool result) or `{herdId}` on failure.
-
-**Engine mutation (source-verified).** `scheduleHerdWorkDay`: validates kind via `Object.hasOwn`, herd existence (`UNKNOWN_HERD`), active-session cap (`RECORD_CAP_EXCEEDED`), `pruneCompletedHerdSessions(current.sessions, 1)`, cash (`INSUFFICIENT_FUNDS`), `scheduledDay` finite/1..365/≥`clock.day` (`VALIDATION_ERROR`); creates `HerdWorkSession` with `id: uniqueNoticeId('HERDWORK-<year>-<herd>-<kind>-<n>', retainedSessions)`, `complete:false`; posts `postLedgerEntry(labor debit, cash credit)`; returns state with `sessions:[...retained,session]`, updated ledger and `cashCents: accountBalanceCents(ledger,'cash')`.
-
-**Scheduler/Night caller (source-verified).** None for booking. `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight` only advances the fridge; there is no Night pass that completes sessions. The only completion callers are the three explicit mutating actions in `herdWorkToolEntries`. This is the exact gap HWM-01 describes: a priced muster is a record, not a queued work order with `activate_work_order`.
-
-**Persisted state and invariants (source-verified).** `HerdWorkState.sessions` in `extendedSystems.herdWork`; `assertHerdWorkState` enforces cap/unique ids/kind/cost/day. `finished` sessions carry `completedPhaseKey` used by `herdWorkPhaseHours`.
-
-**Observation/alert (source-verified).** `herdWorkAlerts` returns events for active sessions whose absolute due ordinal ≤ now, with `deadlineDay` and `enablingTool:'manage_herd_work'`; observation publishes the same bounded session view.
-
-**Ledger/NAV settlement (source-verified).** Cost posts once at booking via balanced `postLedgerEntry` (no onceKey; dispatcher idempotency covers same-call replay). `src/farmbench/engine/scoring.ts#computeNav` reads herd value separately; booking cost reduces cash immediately in `state.finance.cashCents`.
-
-**Exact source symbols (source-verified).** `HERD_WORK_KINDS`, `MAX_HERD_SESSIONS`, `HerdWorkSession`, `scheduleHerdWorkDay`, `pruneCompletedHerdSessions`, `herdWorkCompletionGate`, `postLedgerEntry`, `accountBalanceCents`, `herdWorkAlerts`, `stockOperatorQualified`.
-
-**Related findings.** HWM-01 (cost without work order), HWM-03 (schema/cheat-sheet), HWM-09 (deadline basis).
+HWD-06 (Low), HWD-11 (Low).

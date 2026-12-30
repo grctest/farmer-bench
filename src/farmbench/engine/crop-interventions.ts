@@ -9,6 +9,7 @@ import {
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   driftComplaintRisk,
+  nearestSensitiveNeighbour,
   neighbourIsDriftExposed,
   recordDriftComplaint,
 } from './community.ts';
@@ -17,6 +18,7 @@ import type {
   WorkOrderEffectData,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
+import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
 import type { FarmState } from './state/types.ts';
 import { sprayGuardCoverFactor } from './task-assignments.ts';
 import { repairTileBlowout } from './tile-drainage.ts';
@@ -30,8 +32,10 @@ import {
   driftDepositionFactor,
   driftSetbackDistanceM,
   type FieldLocation,
+  type FieldWeatherProfile,
   fieldLocationFromId,
   fieldWeather,
+  fieldWeatherProfileForField,
 } from './weather.ts';
 
 type PlantEffect = Extract<
@@ -266,12 +270,14 @@ export function sprayPassGeometry(input: {
   readonly fieldId: string;
   readonly day: number;
   readonly baseBufferM: number;
+  readonly profile?: FieldWeatherProfile;
 }): SprayPassGeometry {
   const weather = fieldWeather(
     dailyWeather(input.seed, input.day),
     input.seed,
     input.fieldId,
     input.day,
+    input.profile,
   );
   return {
     windMs: weather.windMs,
@@ -280,7 +286,70 @@ export function sprayPassGeometry(input: {
       baseBufferM: input.baseBufferM,
       windMs: weather.windMs,
     }),
-    sourceM: fieldLocationFromId(input.fieldId),
+    sourceM: input.profile?.locationM ?? fieldLocationFromId(input.fieldId),
+  };
+}
+
+export interface FieldSprayDriftGeometry extends SprayPassGeometry {
+  readonly targetM?: FieldLocation;
+  readonly targetDistanceM?: number;
+  readonly windTowardSensitive: boolean;
+}
+
+/**
+ * One field-level drift geometry authority for the label gate, the neighbour
+ * complaint settlement and the apiary exposure model. Purpose: a spray must
+ * not be judged against one wind/bearing and settled against another.
+ */
+export function sprayDriftGeometryForField(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly seed: string;
+  readonly day: number;
+  readonly baseBufferM?: number;
+}): FieldSprayDriftGeometry {
+  const weather = fieldWeather(
+    dailyWeather(input.seed, input.day),
+    input.seed,
+    input.field.id,
+    input.day,
+    fieldWeatherProfileForField(input.field),
+  );
+  const sourceM = fieldLocationFromId(input.field.id);
+  const nearest = nearestSensitiveNeighbour(input.state);
+  const bearingDeg =
+    nearest === undefined ? null : (BEARING_DEG[nearest.bearing] ?? 0);
+  const directionDelta =
+    bearingDeg === null
+      ? 180
+      : Math.abs(
+          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
+            360) -
+            180,
+        );
+  const targetDistanceM =
+    nearest === undefined ? undefined : nearest.distanceKm * 1000;
+  const targetM =
+    nearest === undefined || targetDistanceM === undefined
+      ? undefined
+      : (() => {
+          const bearingRad = ((bearingDeg ?? 0) * Math.PI) / 180;
+          return {
+            xM: sourceM.xM + Math.sin(bearingRad) * targetDistanceM,
+            yM: sourceM.yM + Math.cos(bearingRad) * targetDistanceM,
+          };
+        })();
+  return {
+    windMs: weather.windMs,
+    windDirectionDeg: weather.windDirectionDeg,
+    bufferM: driftSetbackDistanceM({
+      baseBufferM: input.baseBufferM ?? 0,
+      windMs: weather.windMs,
+    }),
+    sourceM,
+    ...(targetM === undefined ? {} : { targetM }),
+    ...(targetDistanceM === undefined ? {} : { targetDistanceM }),
+    windTowardSensitive: directionDelta <= 45,
   };
 }
 
@@ -306,12 +375,14 @@ export function sprayRainWashoffFactor(input: {
   readonly fieldId: string;
   readonly day: number;
   readonly rainfastHours: number;
+  readonly profile?: FieldWeatherProfile;
 }): number {
   const weather = fieldWeather(
     dailyWeather(input.seed, input.day),
     input.seed,
     input.fieldId,
     input.day,
+    input.profile,
   );
   if (weather.precipMm <= 0) return 0;
   const hoursAfterSpray =
@@ -355,15 +426,25 @@ export function applySprayDriftComplaints(
     order.lastProgressTick === null
       ? completedClock
       : clockAtTick(order.lastProgressTick);
-  const geometry = sprayPassGeometry({
+  const geometry = sprayDriftGeometryForField({
+    state,
+    field,
     seed,
-    fieldId: field.id,
     day: appliedAt.day,
     baseBufferM:
       effectData.bufferM ??
       CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ??
       0,
   });
+  // A live beekeeper notice reduces (but does not erase) neighbour complaint
+  // odds for the spray order it covers.
+  const noticeCovered = pollinatorNoticeActive(
+    state,
+    field.id,
+    completedClock,
+    order.id,
+  );
+  const noticeDriftFactor = noticeCovered ? 0.5 : 1;
   // Spray-guard cover: a same-day spray_guard
   // assignment halves the drift-complaint odds at this call site only.
   const driftCover = sprayGuardCoverFactor(
@@ -404,7 +485,12 @@ export function applySprayDriftComplaints(
     );
     const probability = Math.min(
       1,
-      factor * 1.5 * driftCover * driftMultiplier * (1 + risk),
+      factor *
+        1.5 *
+        driftCover *
+        driftMultiplier *
+        noticeDriftFactor *
+        (1 + risk),
     );
     if (roll > probability) {
       continue;

@@ -252,7 +252,9 @@ const runResidueTest: OrderedToolDefinition = {
       // withdrawal clears (the gate above blocks while it is active). A second
       // failure leaves disposal as the only lawful exit.
       const retest =
-        persisted?.tested === true && persisted.passed === false && retestCount < 1;
+        persisted?.tested === true &&
+        persisted.passed === false &&
+        retestCount < 1;
       if (persisted?.tested === true && !retest) {
         return {
           state,
@@ -460,7 +462,7 @@ const clearHoneyResidue: OrderedToolDefinition = {
     action: 'clear_honey_residue',
     phase: 'M/A/E',
     description:
-      'Clear an unresolved honey chemical-residue violation by disposing of contaminated honey or passing a verified re-sample (verified:true). A clean colony or an active withdrawal cannot be cleared this way.',
+      'Clear an unresolved honey chemical-residue violation. Clearance is state-derived: dispose of the colony honey (manage_bees action:harvest or dispose_residue_failed_lot), pass a dated residue_test chain-audit row, or pass a lot residue re-sample. A verified:true caller flag is only echoed, and an active withdrawal cannot be cleared this way.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -585,7 +587,9 @@ const disposeResidueFailedLot: OrderedToolDefinition = {
       return {
         state: {
           ...state,
-          inventory: state.inventory.filter((candidate) => candidate.id !== lotId),
+          inventory: state.inventory.filter(
+            (candidate) => candidate.id !== lotId,
+          ),
           ledger,
         },
         code: 'OK',

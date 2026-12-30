@@ -1,54 +1,62 @@
-# Agent readiness — the seedbed and plant-population farmer
+# Prompt: The seedbed and plant-population farmer
 
-**Audit target:** `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md`
-**Audit mode:** source-first, current-codebase re-audit (no tests, no live model provider, no dispatcher probe)
-**Report folder:** `prompt_results/agent-readiness-v6/seedbed-plant-population-farmer/`
+Static, source-first audit of `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md`.
+Re-derived from the current tree on 2026-12-29. Prior report contents were overwritten;
+`prior/` and `probes/` were left untouched (neither exists in this folder).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** — source-verified only. The planting pipeline is live end to end
+(ticket → binding → seed consumption → zoned stand → NAV), but the persona's core edge
+(seedbed depth, downforce, plate/meter, tender cleanout, compaction tuning) is silently
+dropped on the default zoned field, stand emergence is unobservable, crusting is inert, and
+a late zoned replant can crash a tick.
 
-- **Technical support — Partial.** The whole-field (zone-less) path implements the full establishment chain: depth/population/downforce → `plantingSeedbedFactor`, plate/meter/cleanout → `plateMeterEstablishmentFactor`, seed-lot quality, prepared-seedbed bonus, compaction, single-shot seed charge, stand creation and NAV. The **shipped opening field F-001 always carries two zones**, and `createPlantingWorkOrder` routes every plant call on a zoned field to `createZonedPlantingWorkOrder`, which (a) silently drops the persona's entire establishment argument set and (b) settles through `crop-zone-commit.ts#plantZone`, where none of the whole-field establishment factors run. The persona's defining levers are therefore inert on the opening farm. (source-verified)
-- **Economic viability — Not verifiable from source alone.** Source proves seed is charged once and zone stands enter NAV, but no fixed-seed 365-day dispatcher run was re-probed, and generic/reference profitability is not persona profitability. (source-verified that runtime was not re-probed)
+- **Technical support:** partial. Plant creation, activation, seed settlement, stand
+  creation and NAV valuation exist and are called; several advertised establishment
+  levers are dead on the default (zoned) path; observation/replant has a crash path.
+- **Economic result:** not re-probed. No fixed-seed dispatcher probe was run (no operator
+  authorization for a runtime probe). Source-derived arithmetic only; no seed-1 or
+  reference-year profitability is claimed for this persona.
 
-Runtime behavior was **not re-probed**; no fixed-seed dispatcher probe was run (explicit operator constraint). Every material claim below is labelled **source-verified**, **committed-artifact**, **historical**, or **runtime-probed** (none are runtime-probed in this report). Prior reports were treated as historical leads only.
-
-## Evidence context
+## Fixed audit context (recorded before evidence)
 
 | Item | Value | Evidence class |
 |---|---|---|
-| Seed used for source reasoning | `--seed 1` (persona example; no dispatcher run executed) | source-verified |
-| Default ruleset id | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, line 233) | source-verified |
-| Opening config id | `standard` (`src/farmbench/engine/scenario.ts`, line 769) | source-verified |
-| Opening state | one field `F-001`, 40 acres, two 20-acre strips with distinct soils + `gridRef` (`scenario.ts#buildOpeningStripZonesForField` 322–375, `buildStartingState` 729–750, `attachRealismZonesToField` 414–435) | source-verified |
-| Active domains | spatial (zones/grid), finance/ledger, machinery, labour, crops; `providerVisibleTools` admits the observed tools with no livestock prerequisite | source-verified |
-| Horizon | 365 days, four phases/day (`README.md` lines 13–14; phase clock in `lat.md/simulation.md`) | committed-artifact |
-| Tests / probe | none run; no `bun test`, no CI, no LLM/provider call | source-verified (audit constraint) |
+| Proposed fixed seed | `--seed 1` (not run) | historical / planned |
+| Ruleset id | `realism_v1` | source-verified (`run-config.ts#resolveRunConfig`) |
+| Opening scenario | single 40-acre tenant field `F-001`, two opening strip zones, `cellM: 1`, zones/grid enabled | source-verified (`scenario.ts#buildStartingState`, `buildOpeningStripZonesForField`) |
+| Active domains | `farm`, `machinery`, `storage` (machines + structures present) | source-verified (`active-domains.ts#activeDomains`) |
+| Horizon | 365 days, four phases per day | source-verified (`lat.md/scheduler.md`, `lat.md/crops.md`) |
+| Runtime probe | none | — |
 
-## Stage documents (section 3)
+## Evidence classes used
 
-| # | Stage | Public tools | Verdict |
-|---|---|---|---|
-| 01 | [Orientation](01-orientation.md) | `get_field_status`, `get_soil_status`, `get_soil_report`, `get_replant_advice` | Partial — zone stands are not visible to the stand-level reads |
-| 02 | [Populations](02-populations.md) | `get_seed_population_guide`, `plant_field` (`seed_units`, `targetPopulationPerAcre`) | Partial — guide works; no catalog-default target; zoned drops target |
-| 03 | [Seedbed and downforce](03-seedbed-downforce.md) | `plant_field` (depth/downforce/plate/meter/cleanout), `configure_machine` | Partial / blocked on opening — factors only live on zone-less fields |
-| 04 | [Planting settlement](04-planting-settlement.md) | `plant_field` (`machine_id`/`operator`), `activate_work_order`, scheduler | Functional on zone-less fields; zoned settlement drops every establishment term |
-| 05 | [Early threats](05-early-threats.md) | `get_replant_advice`, `get_field_status`, `plant_field replant:true`, `terminate_crop` | Partial — whole-field crust/replant live; no zonal telemetry or advice |
-| 06 | [Stand value](06-stand-value.md) | `get_field_status`, `get_nav_breakdown`, `growingCropValueCents` via `computeNav` | Functional for persisted stands; no phantom value for queued orders |
-| 07 | [Profit](07-profit.md) | planting → stand → harvest → sale, year boundary | Not verifiable (no runtime probe); source shows once-only cash/inventory posting |
+- **source-verified** — read from current `src/` / `lat.md/`.
+- **committed-artifact** — prior report or committed artifact; dated, not proof of today.
+- **runtime-probed** — not used in this pass.
+- **historical** — prior finding IDs / prior conclusions carried forward only as leads.
 
-## Findings
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md). Severity totals: **1 Critical, 2 High, 3 Medium** open; **1 resolved since prior audit**.
+- [verification.md](verification.md) — anchor/symbol/line verification and method.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes and regressions.
+- [01-orientation.md](01-orientation.md)
+- [02-populations.md](02-populations.md)
+- [03-seedbed-downforce.md](03-seedbed-downforce.md)
+- [04-planting-settlement.md](04-planting-settlement.md)
+- [05-early-threats.md](05-early-threats.md)
+- [06-stand-value.md](06-stand-value.md)
+- [07-profit.md](07-profit.md)
 
-- **F-SP-04 (Critical)** — default zoned planting drops all establishment arguments and bypasses every establishment factor.
-- **F-SP-01 (High)** — zoned planting trusts caller `seedSkuId` at the signed-programme gate and persists it as zone seed identity.
-- **F-SP-05 (High)** — zoned stands are invisible to `get_field_status`, `get_replant_advice`, `establishmentBlockFor` and stand alerts.
-- **F-SP-02 (Medium)** — no catalog-default target population; thin-stand alert is dead by default.
-- **F-SP-03 (Medium)** — plate/meter mismatch economics unreachable via public tool; unverified cleanout only warns; zoned path ignores all three.
-- **F-SP-06 (Medium)** — WFPS-based seedbed/downforce advisories never reach settlement; settlement uses static saturation.
-- **SP-03 (Resolved)** — `crustingStandFactor` is a deprecated alias; `crustingEmergenceLossFraction` has live callers with real texture.
+## Method
 
-## Verification
-
-See [verification.md](verification.md) for the evidence matrix, the source trace chain, and the explicit statement of what was not re-probed.
+1. Read `lat.md/` design docs (non-test, excluding `lat.md/tests/**` and `lat.md/.cache/**`),
+   root `README.md` and `CHANGELOG.md`; treated `tool-catalog.md`, `tool-plumbing.md` and
+   `tools.md` as the implementation map.
+2. Traced every stage of the persona loop from `TOOL_REGISTRY` → provider schema →
+   `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → handler → engine
+   mutation → scheduler/Night → observation → ledger/NAV → invariants.
+3. Recorded an evidence matrix per stage. Every material claim is source-verified unless
+   labelled otherwise.
+4. No runtime probe; no `bun test`; no full check chain; no live model provider.

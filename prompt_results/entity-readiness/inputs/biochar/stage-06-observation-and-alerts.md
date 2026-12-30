@@ -1,46 +1,58 @@
-# Stage 6 — Observation and alerts (biochar)
+# Stage 6 — Observation and alerts
 
-Result: **partially functional** (B-9; B-1 interaction). Claims **source-verified**.
+**Verdict: Partially functional** (the amendment drawer, alerts and inventory
+read are live; the accepted window and an empty-inventory → `order_input` hint
+are not disclosed anywhere; profile cost disagrees with the live quote).
 
-## Complete trace
+## Scope
 
-| Item | Source evidence | Class |
-|------|-----------------|-------|
-| Public tool/action | `get_amendment_status` (read-only, phase `*`, domain `field_work`), `get_observation` via `src/farmbench/tools/registry/observe.ts#buildObservation` | source-verified |
-| Schema | generated fallback `get_amendment_status` (null in fallback → permissive/generic path); declared unmodelled groups `fromDay`, `toDay`, `limit`, `yearIndex`, `zoneId` echoed in `ignoredArgs` | source-verified |
-| Registration | single entry in `soilAmendmentToolEntries`, admitted by `#isAgentAdmitted` | source-verified |
-| Handler | `soil-amendments.ts` lines 92–115: finds field, returns `records` verbatim + `uptakeFactor`/`waterFactor`/`nitrogenCreditKgHa` + `ignoredArgs` | source-verified |
-| Alert authority | `src/farmbench/engine/soil-amendments.ts#amendmentAlerts` (388–431) — expiry within `AMENDMENT_EXPIRY_ALERT_DAYS = 30`, over-applied stack, each with `enablingTool: 'apply_soil_amendment'` | source-verified |
-| Observation join | `src/farmbench/engine/observe-views.ts:5079` spreads `soilAmendmentAlerts(state)` into the joined alert list; `noticeEnablingTool` resolves enabling tools | source-verified |
-| Observation drawer | `src/farmbench/engine/observe-alerts.ts` ~3657–3714 `amendmentProfile` row: per-record `durationDays`, `elapsedDays`, `remainingDays`, `active`, profile `costCentsPerAcre`/`uptakeFactor`/`waterHoldingUplift`/`persistenceDays`, caps and penalty, `profiles` list | source-verified |
-| Persisted state | read directly from `field.amendments`; no notices posted by the status tool | source-verified |
-| Ledger/NAV | n/a (read-only) | — |
+Verify the status/scouting tools and `buildObservation` disclose inventory, rate,
+window and the next enabling tool; a hidden expiry or empty inventory is agent
+friction.
 
-## Disclosure check
+## Evidence matrix
 
-- Inventory: **not in `get_amendment_status`**; available on the generic input/inventory
-  board. Partial disclosure only.
-- Rate: **yes** — `costCentsPerAcre: 9800` in the profile drawer (B-4 duplication caveat).
-- Window/expiry: expiry **yes** (`remainingDays`, expiry alert with enabling tool);
-  the **out-of-window stage set is not disclosed anywhere** — `AMENDMENT_OUT_OF_WINDOW_STAGES`
-  has no tool/observation consumer (B-9).
-- Next enabling tool: **yes** on alerts (`apply_soil_amendment`).
-- Hidden state: `untilDay` is capped at 730 but the drawer correctly uses
-  `durationDays` for remaining days; no stale-end-date confusion. ✔
+| Disclosure | Source | Present | Evidence class |
+|---|---|---|---|
+| Amendment records / duration / remaining days | `observe-alerts.ts#fieldDecisionProjection` (L4093) → `observe.ts` `FieldObservation.amendmentProfile` (L1570) | yes: `records[]` with `durationDays`, `elapsedDays`, `remainingDays`, `active`, optional penalty; `slotsUsed/slotsCap`; aggregated `uptakeFactor/waterFactor/nitrogenCreditKgHa`; `profiles[]` | source-verified |
+| Expiry alert | `soil-amendments.ts#amendmentAlerts` (L388) → `observe-views.ts` L7642 | yes: `low` severity when `remaining <= 30` days, `enablingTool: apply_soil_amendment` | source-verified |
+| Over-application alert | same | yes: `medium` severity when the record carries `overApplicationPenaltyCents`, `enablingTool: apply_soil_amendment` | source-verified |
+| Status tool | `get_amendment_status` (`*`, read-only) | yes: field records, `uptakeFactor`, `waterFactor`, `nitrogenCreditKgHa` | source-verified |
+| Inventory disclosure | `get_inventory` (`*`, read-only) | yes: all lots incl. `biochar` acre lots | source-verified |
+| Price disclosure | `get_input_market` (`*`) | yes: per-product quote, supplier, ETA, bulk tiers | source-verified |
+| Application window disclosure | searched all observation views and tools for `AMENDMENT_OUT_OF_WINDOW_STAGES` | **no** — the stage list is only read inside `amendmentApplicationInWindow` (B-8) | source-verified |
+| Next enabling tool for empty inventory | searched observation for biochar/amendment enabling hints | **no** — no `order_input` hint attached to a field whose acceptance is blocked by inventory or by an empty lot (B-8) | source-verified |
+| Cost disclosure vs charge | `amendProfile.profiles[].costCentsPerAcre` (profile 9800) vs `get_input_market`/charge (catalog, discounts) | **divergent authority** (B-6) | source-verified |
+| Expired-state disclosure | `amendmentProfile.records[].active`, `remainingDays` | yes while the record is retained; after expiry the row still shows `active:false`, but the cap still counts it (B-5) | source-verified |
 
-## Evidence matrix (E/R/X/F/O/S/P)
+## Full trace
 
-| Gate | Status | Note |
-|------|--------|------|
-| E Exposed | pass | status tool and observation drawer registered |
-| R Reachable | pass | phase `*`; no prerequisite |
-| X Executed | pass | read-only handler returns persisted records |
-| F Effective | pass | published factors equal consumer factors |
-| O Observable | partial | expiry/rate/enabling tool disclosed; window hidden (B-9); inventory only via generic board |
-| S Settled | pass | read-only, no posting |
-| P Repeatable | pass | same state → same observation |
+1. **`buildObservation`** → `buildObservationTail` → `v6ObservationViews` →
+   `fieldDecisionProjection(...).amendmentProfile` (observe-alerts L4093). Each
+   field carries the drawer slice: catalog profiles with duration, per-record
+   remaining days, caps, aggregated multipliers.
+2. **`observe-views.ts` L7642** spreads `soilAmendmentAlerts(state)` into the
+   observation alert list: expiry in the final 30 days and over-application
+   events, each with `enablingTool: 'apply_soil_amendment'`.
+3. **`get_amendment_status`** re-derives the same multipliers/slice for one
+   field and returns the raw records; `ignoredArgs` echoes declared keys the
+   handler does not read (`fromDay`, `toDay`, `limit`, `yearIndex`, `zoneId` and
+   the soil/weather groups).
+4. **`get_inventory`** exposes every inventory lot, including delivered
+   `biochar` acre units at book value.
+5. **`get_input_market`** exposes the state-derived quote and bulk tiers.
+6. **Missing disclosures:** nothing exposes
+   `AMENDMENT_OUT_OF_WINDOW_STAGES` / `amendmentApplicationInWindow` for the
+   field; nothing maps an empty `biochar` inventory to `order_input`. The
+   agent can discover the window only by a refused call — which becomes a
+   `HARNESS_ERROR` (B-1).
 
-## Findings
+## Gate result
 
-B-9 (Low); B-1 affects the out-of-window rejection feedback —
-see [findings-and-fixes.md](findings-and-fixes.md).
+- **Inventory disclosed**: yes (`get_inventory`).
+- **Rate/effect disclosed**: yes (`amendmentProfile`, `get_amendment_status`).
+- **Window disclosed**: no (B-8).
+- **Next enabling tool**: partial — only for expiry/over-application; missing
+  for the empty-inventory case (B-8).
+- **Hidden expiry**: not hidden (remaining days + 30-day warning), but the cap
+  collision after expiry is hidden (B-5).

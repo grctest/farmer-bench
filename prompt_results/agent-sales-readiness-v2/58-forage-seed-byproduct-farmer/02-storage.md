@@ -1,30 +1,41 @@
-# Stage 2 — Storage
+# Storage
 
-Question: are stored hay lots real state that a sale can debit?
+## Scope
 
-## What works
+`FORAGE_STORAGE`: are stored hay lots real state that a sale can debit?
 
-- `FORAGE_STORAGE` is a real band table in `src/farmbench/engine/forage-constants.ts:7`
-  (monthly loss per storage kind) with `FORAGE_STORAGE_CAPACITY_KG` at `:17` and a
-  type-guard at `:27-31`.
-- Live callers exist on every side:
-  - spoilage and capacity in `src/farmbench/engine/forage.ts:797` (`FORAGE_STORAGE[lot.storageId]`),
-    `:1032` and `:1090-1110` (capacity check and overflow redirect);
-  - quality loss in `src/farmbench/engine/crop-quality.ts:1379-1381`;
-  - observation bands in `src/farmbench/engine/observe.ts:573`.
-- A sale debits the lot: `sell_forage` calls `sellSpotLot` with the lot id and quantity
-  (`src/farmbench/tools/registry/markets.ts:869-884`), and the docs record that
-  `markets.ts#sellSpotLot` synchronises remaining forage quantity and storage occupancy
-  after any sale path (`lat.md/crops.md#Forage enterprise`).
-- A full barn refuses a bale and leaves the windrow intact (`forage.ts:1090-1110`), so
-  storage is an enforced constraint, not a label.
+## What works (runtime-probed, seed 1)
 
-## Gaps
+- `FORAGE_STORAGE` is defined in `src/farmbench/engine/forage-constants.ts`
+  (barn 0.5%/mo, field 4%, bag 1.5%, bunker 2.5%) and re-exported from
+  `src/farmbench/engine/forage.ts`.
+- `FORAGE_STORAGE_CAPACITY_KG` (60k/25k/35k/80k) gates `baleForage`
+  (`src/farmbench/engine/forage.ts`) with `STORAGE_FULL` and a suggested
+  alternative storage id.
+- Storage occupancy is derived from the provenance lots (`forageStorageStatus`
+  reads `forageFor(state).lots`), and the `manage_storage` tool builds the same
+  `forageStorage` view (`src/farmbench/tools/registry/storage.ts`).
+- **A sale debits both rows.** After `sell_forage` of 100 kg from a 1000 kg hay
+  lot on seed 1, the inventory lot `quantity` went 1000 → 900 **and** the
+  provenance `FORAGE-LOT-A-HAY.quantityKg` went 1000 → 900
+  (`sellSpotLot` in `src/farmbench/engine/markets.ts` synchronizes the forage
+  lot after sale). The provenance record is real state, not a notice.
 
-- Storage bands are advisory in the observation (`observe.ts:573`), while the actual loss
-  is applied on the Night pass; an agent cannot see the per-lot loss rate that will be
-  charged next, only the band table.
-- No finding rises above Low here: the seam is live and enforced.
+## Broken / missing
 
-Evidence: source-verified (`forage-constants.ts`, `forage.ts`, `crop-quality.ts`,
-`observe.ts`, `markets.ts`).
+1. **`sell_bulk_lot` does not debit the provenance lot.** Probe seed 1:
+   `sell_bulk_lot {inventoryLotId: A-HAY, qty: 100}` sold 100 kg for 1800¢ and
+   left `FORAGE-LOT-A-HAY.quantityKg: 1000` (provenance not synced). Storage
+   occupancy (`forageStorageStatus`) therefore keeps counting 1000 kg after a
+   bulk sale, and the storage cap / `sell_forage` guard see a phantom lot.
+   Fix: route `sellBulkLot` (`src/farmbench/tools/registry/manure.ts`) through
+   `sellSpotLot` or call the same forage-lot synchronization that `sellSpotLot`
+   performs (`src/farmbench/engine/markets.ts` around the `forage.lots.map(...)`
+   block).
+2. **`sell_bulk_lot` bypasses the FORAGE_STORAGE quality/spoilage/RFV path.**
+   It pays flat catalog 18¢/kg regardless of stored `valueCents`, storage loss
+   or RFV (see [04-forage-sale.md](04-forage-sale.md) and
+   [findings-and-fixes.md](findings-and-fixes.md) F-1).
+3. `observation.forage` is not top-level — storage bands are only reachable under
+   `observation.v6.forage.storageBands` (see [01-orientation.md](01-orientation.md)).
+

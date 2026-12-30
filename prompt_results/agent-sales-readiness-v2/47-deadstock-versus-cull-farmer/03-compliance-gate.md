@@ -1,102 +1,36 @@
-# Stage 3 — Compliance gate
-
-**Verdict: Works, with duplicate authority.**
-`deadStockCompliance` is a pure predicate, but both of its live callers post real state changes:
-a late-disposal fine at the care action, and nightly compounding fines + neighbour complaint +
-outbreak at the finance Night close. It is not notice-only. The problem is that a *second* Night
-authority prices the same spill/dead-stock duties without the once-key discipline, so compliance
-can be charged twice.
+# 03 — Compliance gate: does `deadStockCompliance` mutate state or only log a notice?
 
 ## What the docs promise
 
-- `lat.md/environmental-systems.md#Waste handling`: waste duties are "scheduled obligations with
-  penalties"; a notice-to-comply accrues `noticeFineCents`; the waste inspection samples duties.
-- `lat.md/environmental-systems.md#Waste handling#Night-bound inspection and advisory separation`:
-  "Waste inspection settles only on the Night tick through one outcome reader and one duty
-  charger, with fines accruing once per due day".
-- `lat.md/invariants.md#Sensing, water, waste, manure`: spill records must be structurally valid
-  and `reportingThresholdStatus` stays `unconfigured`.
+`lat.md/compliance-trade.md` frames compliance as "a real cost and a real failure mode: missed filings, label violations, and residue failures block sales". `lat.md/environmental-systems.md#Waste handling` says waste duties are "scheduled obligations with penalties".
 
-## What the code does
+## Source trace
 
-`deadStockCompliance(severity, hoursElapsed)` (`src/farmbench/engine/waste-system.ts:392-400`)
-has two live callers:
+`deadStockCompliance(conditionSeverity, hoursElapsed)` (`src/farmbench/engine/waste-system.ts:392`) is a pure boolean (`hoursElapsed <= deadStockDeadlineHours(severity)`). Its live callers:
 
-- `disposalClock` (`src/farmbench/engine/livestock-husbandry.ts:1446-1506`), called by
-  `husbandry_task task:dispose` (`animal-care.ts:703`). A `DISPOSAL_LATE` result posts
-  `LATE_DISPOSAL_FINE_CENTS` (15,000) to `losses` and drops health by 2
-  (`animal-care.ts:753-770`).
-- `staleDisposalClock` (`livestock-husbandry.ts:1548-1580`), called by
-  `advanceDisposalCompounding` (`:1658`), itself called every Night by
-  `disposalCompoundingNight` (`src/farmbench/engine/finance/lifecycle-night.ts:42-47`). It posts
-  `disposalCompoundCharge` via `payOrAccrue`, records a neighbour complaint and can seed a
-  disease.
+- `livestock-husbandry.ts#disposalClock` (`:1488`) → returns `code: 'DISPOSAL_LATE'`, `fineCents: 15000`; `husbandry_task task:dispose` then posts the fine (`animal-care.ts:759`) and knocks 2 health points.
+- `livestock-husbandry.ts#staleDisposalClock` (`:1590`) → drives `advanceDisposalCompounding` (`:1700`): posts `disposalCompoundCharge` to `fines` via `payOrAccrue`, records a neighbour complaint, seeds an enteric disease at `disposal.avian` draw, and writes a `DISPOSAL_COMPOUND` notice.
+- `predation.ts#deadStockDisposalGate` (`:839`) → `advancePredationNight` writes an idempotent `DEAD_STOCK_OVERDUE` notice; `predationAlerts` emits `deadlineHoursRemaining`.
 
-Separately, two different Night functions inspect waste:
+So non-compliance is **not** notice-only: it mutates cash (fine/compounding), neighbour standing, and disease state. What it does **not** do is gate animal movement: nothing in `livestockSaleGate` or `saleGateForHerd` consults `deadStockCompliance`, `deadStockDisposalGate`, or `uncollectedCarcassCount`.
 
-- `advanceWasteNightTick` (`waste-system.ts:487-798`) is called from `covenantsNight`
-  (`src/farmbench/engine/finance/lending-night.ts:168`). It charges sampled missed duties
-  (`chargeWasteDuty`, once per duty per day), posts per-tick capped spill liability with a
-  `wasteLiabilityStamp` once-key (`waste-system.ts:547-617`), and accrues notice-to-comply fines.
-- `advanceWasteInspectionNight` (`src/farmbench/engine/automation.ts:452-542`) is called from
-  `runNightAutomations` (`:558`), which the scheduler runs every Night
-  (`lat.md/scheduler.md#Standing night automations`). It computes the same
-  `wasteInspectionOutcome` and posts `outcome.liabilityCents` through `payOrAccrue`
-  (`automation.ts:503-520`) with **no once-key and no already-posted counter**.
+## Seed-1 evidence
 
-## What works
+- `deadStockCompliance(0.5, 48) = true`; at 49h `false`.
+- Single stale death at day 5: `disposalCompoundingPreview` → `DISPOSAL_DUE`, `wouldBeChargeCents 3375`, `entericPressure 0.06`; `disposalClock` → `DISPOSAL_LATE`, `fineCents 15000`.
+- With a live undisposed carcass on day 2, `manage_livestock action:sell {head:1}` returned `OK` (+128c) — the compliance state neither blocked nor annotated the sale.
+- With the actual night-tick mortality pattern (new deaths nightly), the compliance clock never flagged: `disposalCompoundingPreview` stayed `DISPOSAL_ROUTINE` through day 6.
 
-- Non-compliance from `deadStockCompliance` is not just logged: it reaches a ledger fine at the
-  care action and a nightly compounding charge plus standing/outbreak effects.
-- The dead-stock duty charge goes through `chargeWasteDuty` (`waste-system.ts:190-215`), a
-  balanced `utilities`/`cash` posting.
-- The waste state is structurally validated (`lat.md/invariants.md`; `invariants-waste.ts`).
-- Notice-to-comply fines are once per due day (`waste-system.ts:622-677`).
+## Problems
 
-## What is broken or missing for an AI agent
-
-1. **Duplicate Night liability for the same spill.**
-   `advanceWasteInspectionNight` posts the full pollution liability every Night an uncontained
-   spill exists, while `advanceWasteNightTick` posts the same liability once, capped per tick and
-   net of what already posted. For one 1-unit spill the first charges 500 c *every night forever*
-   and the second charges 500 c once. Live-caller chains:
-   `runNightAutomations` → `advanceWasteInspectionNight` → `payOrAccrue` (no once-key), and
-   `covenantsNight` → `advanceWasteNightTick` → `postLedgerEntry` (once-keyed).
-2. **The automation path ignores the pollution rider** (`pollutionRiderFor` is used only by the
-   waste-system path), so an insured farm is still charged the full penalty there.
-3. **Both paths emit `NOTICE-WASTE-INSPECTION-<year>-<day>`**, deduped only by suffixing, so the
-   inbox gets two inspection notices for one night.
-4. **Standing hits are notice-only.** `wasteInspectionOutcome.standingHit` appears in the notice
-   text but no reputation/standing mutation consumes it in either Night path; only the separate
-   compounding path calls `recordNeighbourComplaint`.
-5. **The dead-stock leg of inspection is dormant unless the agent first creates the waste seam.**
-   `advanceWasteNightTick` returns immediately when `extendedSystems.waste` is absent
-   (`waste-system.ts:491-492`), and the standard opening has no waste seam
-   (`src/farmbench/engine/scenario.ts` opening state; `state/types.ts:214` marks it optional).
-   Only an agent call such as `collect_waste` or `record_spill`
-   (`src/farmbench/tools/registry/operations.ts`) creates it.
-6. **Dead-stock duty severity is hard-coded at the 48 h midpoint** in both inspection paths
-   (`waste-system.ts:689`), so the 24–72 h severity scaling never reaches the 22,000 c duty.
+1. **The gate is not connected to sale eligibility.** The prompt's premise — "deadstock has only disposal deadlines; saleable culls are the only real sale path" — is only half realised: deadstock has a deadline, but a missed deadline does not stop a cull sale or any other movement. The `DEADSTOCK_NOT_SALEABLE` gate exists only for dead rows in `herd.individuals`, which the live SEIR path removes (see 07).
+2. **Enforcement is suppressed by fresh deaths** — the latest-death bug in `staleDisposalClock` means a herd with steady mortality never becomes non-compliant.
+3. **Compliance state is not readable as a flag.** There is no persisted `deadstockCompliant`/`overdue` field an agent can inspect; only `get_herd_status.disposalCompoundingPreview` at herd level and (post-registration) a `predationAlerts` entry.
+4. **The disposal price is also a compliance cost, and two outlets price it differently** (`husbandry_task dispose` 5,000c render vs `manage_predation action=dispose` 1,800c render). See 04.
 
 ## Fixes
 
-- Delete `advanceWasteInspectionNight` from `runNightAutomations` (`automation.ts:558`) or reduce
-  it to a pure read: `advanceWasteNightTick` is the documented single outcome reader and duty
-  charger. If both are kept, give the automation posting the same `wasteChargeOnceKey` and
-  `wasteLiabilityPostedKey` accounting, and pass the rider.
-- Pass the real `deadStockConditionSeverity` into the waste inspection and use the shared
-  outstanding-carcass helper from stage 2.
-- Consume `standingHit` once (e.g. `adjustReputation` on the regulator counterparty) or remove it
-  from the outcome/notice so a readout does not imply a consequence that never lands.
-- Seed the `waste` seam in the opening state (empty spills + a collection schedule) so the
-  dead-stock and collection duties are enforceable from day 1 instead of after an unrelated call.
-
-## Evidence ledger
-
-| Claim | Evidence | Label |
-|---|---|---|
-| `deadStockCompliance` gates fines/compounding | `animal-care.ts:753-770`; `livestock-husbandry.ts:1658-1772` | source-verified |
-| Two Night inspection settlements | `automation.ts:452-542,558`; `lending-night.ts:168`; `waste-system.ts:487-798` | source-verified |
-| Uncapped repeat posting | `automation.ts:503-520` (`payOrAccrue`, no once-key) vs `waste-system.ts:547-617` | source-verified |
-| Waste inspection needs the seam | `waste-system.ts:491-492`; `scenario.ts` opening has no waste | source-verified |
-| Standing hit unconsumed | `waste-system.ts:749` message only | source-verified |
+- Gate live-head sales on `uncollectedCarcassCount(herd) > 0` (or on `deadStockDisposalGate(herd, clock).overdue`) so a missed disposal deadline actually blocks movement, matching the code comment in `scripted-day-loop.ts:545`.
+- Use the oldest remaining death in `staleDisposalClock` so compounding actually accrues.
+- Publish a per-herd `deadstock: { deadlineHours, hoursRemaining, overdue }` field on `get_herd_status` from `deadStockDisposalGate` for every herd.
+- Unify the disposal fee schedule across `animal-care.ts` and `predation.ts`.

@@ -1,0 +1,44 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "rawScoreSealable": "threw: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties",
+  "sealedScoreProjectedKeys": {
+    "openingDropped": [
+      "fieldTileNavCents",
+      "npcCapacityAdjustmentCents"
+    ]
+  },
+  "policy": {
+    "version": "farmbench-scoring-v4",
+    "hash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
+    "v5SimulatedHash": "de6494279dd64730f3174935ef8e9d54e5950ee9ce55857ffac10f2183933986",
+    "versionChangesHash": true
+  },
+  "sealed": {
+    "schemaVersion": 2,
+    "sealVersion": 2,
+    "runId": "probe-seal-1",
+    "hasProvenance": true,
+    "provenanceScoringHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
+    "scoringHashEqualsLivePolicy": true,
+    "provenanceFingerprint": "09672e70b1ce992785337e0ae54a088b1f39adea69ab7befb26997fd3defda01",
+    "provenanceOnlyFingerprint": "e73576a135bd35f6e378c59a201604ce7669c306a11e67cca07e183b01c6b675",
+    "sealedFingerprintDiffersFromProvenanceOnly": true,
+    "validVerify": "passed"
+  },
+  "tamper": {
+    "scoreProfit": "threw: Invalid sealed run result: provenance fingerprint does not match",
+    "scoreTerminalTotal": "threw: Invalid sealed run result: provenance fingerprint does not match",
+    "provenanceScoringHash": "threw: Invalid sealed run result: provenance fingerprint does not match",
+    "provenanceProvider": "threw: Invalid sealed run result: provenance fingerprint does not match",
+    "runId": "threw: Invalid sealed run result: provenance fingerprint does not match",
+    "sealVersion": "threw: Invalid sealed run result: /sealVersion must be equal to constant",
+    "provenanceFingerprint": "threw: Invalid sealed run result: provenance fingerprint does not match"
+  },
+  "validateTamperedRecord": "threw: Invalid sealed run result: provenance fingerprint does not match"
+}

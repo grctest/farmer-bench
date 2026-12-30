@@ -1,38 +1,43 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 01 — Identity, catalog and discovery
 
-**Result: fully functional** (one Low catalog-text finding, CF-A8). Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `get_crop_guide` (`tools/registry/observability.ts#getCropGuide`, order 7.5, domain `observe`, phase `*`), `get_field_status` (`#498`, phase `*`), `get_seed_population_guide` (w3 read fragment). |
-| Exposed / schema | Registered once; `providerVisibleTools` admits it (not a placeholder); read-tool schema keeps only `crop`/`cropId`/`crop_id`, `detail`, paging — no caller can supply a crop identity or GDD basis. `TOOL_BY_NAME` duplicate guard at registry construction. |
-| Reachable | `catalogCrop = findCropDefinition(context.catalog.crops, 'cut_flowers')` resolves; `loadCropCatalog` loads the row from `catalog/data/crops/cut_flowers.json`. `availableToolsForState` keeps observe tools in all phases. |
-| Handler / engine | `get_crop_guide` builds `catalog.gdd` (base 5, upper 30, 650 C-days, `basis:'per_cut'`), `catalog.harvestMonths=[6,7,8,9]`, `catalog.basePriceCentsPerUnit=650`, `catalog.basePriceUnit='bunch'`, `stages` (GDD-fraction targets) and `advisoryEconomics` via `specialtyCropEconomicsBand`. |
-| Mutation / persisted state | Read-only. Identity truth lives in `catalog/schemas.ts#CROP_IDS` line 60 and `#FLOWER_CROP_IDS` line 69; `isFlowerCropId` (`flower-contract.ts#67`) accepts `cut_flowers` and rejects oilseed `sunflower`. |
-| Invariants | `catalog/schemas.ts` asserts `FLOWER_CROP_IDS` is a subset of `CROP_IDS`; `assertStateInvariants` requires a cut ledger on every flower stand (`state/invariants.ts#1141`). |
-| Observation / alert | The guide's `stages` includes `flowering` (from `STAGE_GDD_FRACTIONS`); `get_field_status` publishes the canonical stand stage and cut ledger (stage 7). See CF-A4 for the conflicting `bulletin.stages` list. |
-| Ledger / NAV | None (read-only). `crop-valuation.ts#growingCropValueCents` values flower stands by remaining cuts. |
-| Evidence | **source-verified**; catalog JSON is **committed-artifact** corroboration. |
+Intended id `cut_flowers` ("Cut flowers — repeat-cut bouquet flowers"), loaded by the catalog, `CROP_IDS` membership, per-cut Celsius GDD basis, four cuts, `flowering` maturity, bunch unit/price, seed/plug SKU and a discovered guide/field readout.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| `cut_flowers` is a canonical crop id | `catalog/schemas.ts#CROP_IDS` (line 60) | source-verified |
-| Closed ornamental subset | `catalog/schemas.ts#FLOWER_CROP_IDS` (line 69) | source-verified |
-| Catalog row loads (4 cuts, flowering, 12,000 bunch/ac, 650 c/bunch) | `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`; `catalog/data/crops/cut_flowers.json` | source-verified |
-| Bunch is the sale/yield unit | `engine/flower-contract.ts#FLOWER_SALE_UNIT`, `#FLOWER_YIELD_UNIT`; `markets.ts#marketPriceUnit.cut_flowers` | source-verified |
-| Seed/plug population row and SKU | `catalog/seed-populations.ts#cut_flowers` (line 168), `catalog/data/products/seed.json#seed-cut_flowers/#plug-cut_flowers`, `catalog/data/varieties/varieties.json#cut_flowers_mixed_early/#cut_flowers_mixed_full` | source-verified |
-| Florist grade ladder | `engine/flower-contract.ts#FLOWER_GRADES` | source-verified |
-| No caller-supplied identity/GDD | `get_crop_guide` handler (read-only, catalog-derived) | source-verified |
+| Exposed | pass | `src/farmbench/catalog/schemas.ts#CROP_IDS` (line 60) and `#FLOWER_CROP_IDS`; `src/farmbench/catalog/data/crops/cut_flowers.json`; `get_crop_guide` and `get_field_status` single entries in `src/farmbench/tools/registry/observability.ts` |
+| Reachable | partial | `get_crop_guide` returns the row for any crop, but does **not** publish the four cut windows, `expected_cuts_per_year`, or maturity stage (F-07) |
+| Executed | pass (source) | `loadCropCatalog` → `parseCropCatalog`; `findCropDefinition` resolves the row; no placeholder/shadow registration |
+| Effective | pass | `yieldUnit`/`base_price.unit` are `bunch` and `bunch/ac`; `gdd.basis = 'per_cut'`, `base_c 5`, `upper_c 30`, `to_maturity_c_days 650`; `cutting.expected_cuts_per_year = 4`, `maturity_stage = 'flowering'` |
+| Observable | partial | guide shows `gdd`, `yieldCeiling`, `basePriceUnit`, `harvestMonths`, seed rates, varieties; hides the cut plan (F-07) |
+| Settled/durable | pass | identity is catalog-derived; no caller label reaches harness (`findCropDefinition` rejects unknown ids) |
+| Repeatable | pass (source) | catalog reload is deterministic; second season reuses the same row |
 
-**Finding CF-A8 (Low)** — the catalog `name` is `"Annual cut flowers (mixed bedding)"`, not
-the prompt's canonical display label. Identity (`id`) is correct; only the human-facing
-string drifts. Exact fix and regressions in `findings-and-fixes.md`.
+## Trace
 
-**Note (not a finding)** — `engine/varieties.ts#VARIETIES` has no code-level `cut_flowers`
-row, so `varietiesForCrop('cut_flowers')` is empty; planting identity is nevertheless
-provided by the catalog `varieties.json` rows and the `seed-cut_flowers`/`plug-cut_flowers`
-SKUs, which are the live `order_input` path. No gap in the loop.
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `get_crop_guide` (`action: get_crop_guide`, `phase: '*'`); `get_field_status` | source-verified |
+| Schema | `get_crop_guide` input `{crop, cropId, crop_id}`; output `catalogDetail.gdd`, `harvestMonths`, `yieldCeiling`, `basePriceUnit`, `varieties`, `handlingProfile` | source-verified |
+| Registration | `src/farmbench/tools/registry/observability.ts` (single entry, order resolved in `TOOL_REGISTRY`); `providerVisibleTools()` admits it; not placeholder | source-verified |
+| Availability predicate | domain `observe`, phase `*`; always callable | source-verified |
+| Handler | `observability.ts` `get_crop_guide` invoke → `findCropDefinition(context.catalog.crops, crop)` | source-verified |
+| Engine mutation | none (read) | source-verified |
+| Scheduler/Night caller | none (read) | source-verified |
+| Persisted state/invariants | `catalog.crops.crops` immutable; `CROP_IDS` order matches filenames | source-verified |
+| Observation/alert | `get_field_status` publishes `flowerCutting` block only after planting | source-verified |
+| Ledger/NAV | none at this stage | source-verified |
+| Exact symbols | `src/farmbench/catalog/schemas.ts#CROP_IDS`, `#FLOWER_CROP_IDS`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`; `src/farmbench/engine/flower-contract.ts#FLOWER_SALE_UNIT`, `#FLOWER_YIELD_UNIT`, `#FLOWER_GRADES`, `#FLOWER_STEMS_PER_BUNCH`, `#FLOWER_NET_WEIGHT_LB_PER_BUNCH`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`, `#seedRateSeedsPerAcre`; `src/farmbench/engine/varieties.ts#varietiesForCrop` | source-verified |
+
+## Detail
+
+- Catalog row: category `flowers`, `stand_life_years 1`, cutting plan (4 cuts, windows Jun 1–20 / Jul 1–20 / Aug 1–20 / Sep 1–20), planting Apr 1–May 20 (optimal Apr 10–May 5), seed rate 45,000 seeds/ac, `typical_final_stand_fraction 0.82`, `yield_ceiling` 12,000 bunch/ac, `base_price` 650c/bunch, `water_sensitivity_peak: "flowering"`, `pollination_effect: "light"`, `nitrogen_reference_lb_ac: 130`.
+- Seed identity: `seed-cut_flowers` (8c/seed) and `plug-cut_flowers` (45c/cell) in `src/farmbench/catalog/data/products/seed.json`; varieties `cut_flowers_mixed_early` / `cut_flowers_mixed_full`; population band 30,000–80,000 seeds/ac (`seedPopulations`).
+- Display-name drift: catalog `name` is `"Annual cut flowers (mixed bedding)"`, not the prompt's `"Cut flowers — repeat-cut bouquet flowers"` (F-13, Low).
+
+## Status
+
+**Pass with gaps** — identity, units, catalog and seed identity are real and engine-owned; discovery of the four-cut plan is missing (F-07). Evidence: `source-verified`; runtime not probed.

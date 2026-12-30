@@ -1,73 +1,60 @@
-# canola — FarmBench individual-entity readiness audit
+# The canola-field farmer — FarmBench individual-entity audit
 
-Entity: `canola` ("Canola/rapeseed (spring type)"), audited against
-`prompts/plan-prompt/crops-08-canola.md`. This is a **source-verified re-run** of
-the current codebase; the prior report in this folder is treated as a historical
-lead only.
-
-## Persona / evidence configuration
-
-- Fixed seed: `1` (declared as the audit's fixed seed; **not** re-probed).
-- Ruleset: `realism_v1`; opening: canonical `standard` opening; horizon: 365
-  crop days / 4 phases (M/A/E/N).
-- Evidence classes used: **source-verified**, **committed-artifact**,
-  **historical** (prior-report lead). No **runtime-probed** evidence: per the
-  operator constraint, no tests, check chain, live provider, or fixed-seed
-  dispatcher probe were run. Committed reference artifacts are dated, not
-  proof of today's runtime behavior.
+Source-first audit of the spring canola entity (`canola`, "Canola/rapeseed (spring type)") against `prompts/plan-prompt/crops-08-canola.md`. Re-derived from the current tree on 2026-12-29. No runtime probe was executed (no operator authorization); runtime behaviour is marked not re-probed.
 
 ## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** fully functional for stages 1–12 (all seven gates
-  E/R/X/F/O/S/P pass on static evidence for the canola loop). Stage 13
-  (profit/invariants/repeatability) is **partially functional / not verifiable**
-  because no fixed-seed run was performed.
-- **Economic viability: not established.** No runtime probe means neither
-  generic reference profitability nor any per-seed canola profitability can be
-  claimed. The paid-hive cost/benefit and the no-legume-credit NAV effect are
-  source-verified as modeled paths, not as measured returns.
+**Partially functional** (technical support) — **Not verifiable** (economic result, no runtime probe).
 
-## Stage index (section 3)
+- Technical support: the defining canola loop is present and wired in source: catalog identity, 5.5 lb/ac seed and 0.65 final-stand fraction, 80 lb/ac N reference, the absence of the +2% legume rotation credit, `fs25_boosted` pollination read in the agronomy tick and at harvest, pod shatter, oilseed 50 lb/bu grading, 13% severe-moisture gate, specialty oil identity gates, dry-matter-conserving drying and Night storage rot/shrink. One High gap and several Medium gaps remain below.
+- Economic result: not verified. No fixed-seed 365-day probe was run; source arithmetic bounds but does not establish realised cash/NAV.
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Fully functional | [stage-01](stage-01-identity-catalog-discovery.md) |
-| 2 | Site and soil (best/worst ground, legume boundary) | Fully functional | [stage-02](stage-02-site-and-soil.md) |
-| 3 | Nutrition (80 lb/ac N, no legume credit) | Fully functional | [stage-03](stage-03-nutrition.md) |
-| 4 | Weather, climate and pollination (`fs25_boosted`) | Fully functional | [stage-04](stage-04-weather-and-pollination.md) |
-| 5 | Management practices (0.65 stand, hives, no-till) | Fully functional | [stage-05](stage-05-management-practices.md) |
-| 6 | Planting calendar (Mar 15–Apr 15, day 140) | Fully functional | [stage-06](stage-06-planting-calendar.md) |
-| 7 | Growth and monitoring (1,100 GDD, stage gates) | Fully functional | [stage-07](stage-07-growth-and-monitoring.md) |
-| 8 | Harvest timing (Jul 25–Aug 15, moisture) | Fully functional | [stage-08](stage-08-harvest-timing.md) |
-| 9 | Harvest execution and quality grading | Fully functional | [stage-09](stage-09-harvest-execution-and-grading.md) |
-| 10 | Sale economics by quality grade | Fully functional | [stage-10](stage-10-sale-economics.md) |
-| 11 | Storage rot and spoilage-to-price | Fully functional | [stage-11](stage-11-storage.md) |
-| 12 | Unsellable and failed output | Fully functional | [stage-12](stage-12-unsellable-output.md) |
-| 13 | Profit, invariants and repeatability | Partially functional / not verifiable | [stage-13](stage-13-profit-repeatability.md) |
+## Run identity assumed for source checks
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- Seed: fixed `1` (default fixture; no runtime run).
+- Ruleset: `standard`; spatial defaults per `run-config.ts#SPATIAL_DEFAULTS`.
+- Opening scenario: `buildStartingState` (`scenario.ts:522`) — one 40-acre field `F-001`, no crop stand, no opening history, empty apiary.
+- Horizon: 365 days. Second-season/rotation claims are source-traced only.
 
-## Headline source-verified anchors
+## Evidence classes used
 
-- `src/farmbench/catalog/data/crops/canola.json`: GDD base 5 / upper 30 /
-  1,100 °C-days, `vernalization_included: false`, 5.5 lb/ac seed, 0.65 final
-  stand, 60 bu/ac ceiling, 1,050¢/bu spot reference, `pollination_effect:
-  fs25_boosted`, flags `pollination_dependent` + `storage_sensitive`,
-  `nitrogen_credit_lb_ac: null`, `nitrogen_reference_lb_ac: 80`.
-- `src/farmbench/catalog/schemas.ts#crops#CROP_IDS` includes `canola`;
-  `src/farmbench/catalog/crops.ts#findCropDefinition` resolves it.
-- `src/farmbench/engine/crop-quality.ts#LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS`
-  contains `canola` → no +2% legume quality bonus;
-  `src/farmbench/engine/crop-zones.ts#LEGUME_N_CREDIT_LB_AC` has no `canola` key
-  and `src/farmbench/engine/crop-completion-harvest.ts` gates the harvest N
-  credit to `crop.id === 'soybean'` → no legume N credit for canola. The
-  boundary keys on the crop's own identity, **not** a broad oilseed category.
-- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` folds
-  `typical_final_stand_fraction` (0.65) into the realised yield population
-  factor; `src/farmbench/engine/bees.ts#CROP_POLLINATION.canola` = `[0.5 hives/ac,
-  fs25_boosted 0.5]` and `src/farmbench/engine/phenology.ts` multiplies the
-  flowering pollination factor into biological yield — the hive boost is live.
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` is the single
-  sale-price authority called by spot, direct, elevator, specialty and contract
-  outlets; caller price keys are filtered at the tool boundary.
+- **source-verified** — read from current `src/`/`lat.md/`/catalog JSON on 2026-12-29.
+- **committed-artifact** — catalog JSON and the committed `tests/unit/entity-readiness/crops-canola.test.ts` (CAN-01..18).
+- **runtime-probed** — none.
+- **historical** — only where a previous report is explicitly named.
+
+## Findings summary
+
+| Id | Severity | Summary |
+|---|---|---|
+| [CAN-A01](findings-and-fixes.md#can-a01) | High | Canola has no pest/disease profile and is excluded from the Sclerotinia harvest settlement. |
+| [CAN-A02](findings-and-fixes.md#can-a02) | Medium | No unharvested-canola field-history carry-over marker. |
+| [CAN-A03](findings-and-fixes.md#can-a03) | Medium | No proactive pre-loss silo-heating alert (readout exists only in `get_storage_status`). |
+| [CAN-A04](findings-and-fixes.md#can-a04) | Medium | Field advisory reports a preceding-legume N credit for a canola stand. |
+| [CAN-A05](findings-and-fixes.md#can-a05) | Medium | Canola's Jul 25–Aug 15 harvest window is not enforced by `harvestWindowBlock`. |
+| [CAN-A06](findings-and-fixes.md#can-a06) | Low | Canola omitted from `CALIBRATED_PLANTING_WINDOWS`; window collapses without a catalog. |
+| [CAN-A07](findings-and-fixes.md#can-a07) | Low | Catalog-less `DEFAULT_PRICE_PROFILES.canola` is 1,800¢/bu vs catalog 1,050¢/bu. |
+| [CAN-A08](findings-and-fixes.md#can-a08) | Low | Canola is absent from `CONTRACT_DISCOUNTED_CROPS`, so no 0.8 harvest fallback. |
+| [CAN-A09](findings-and-fixes.md#can-a09) | Low | Canola 80 lb/ac N reference is published but has no split-N guidance path. |
+| [CAN-A10](findings-and-fixes.md#can-a10) | Low | Stand-count verification creates an unseeded replant follow-up order. |
+
+Resolved / not findings: the canola `sclerotinia` host-group row is present in current source (the prompt's "remaining caveat" no longer applies); the 0.65 final-stand fraction reaches realised yield; the +2% legume quality credit is excluded; `fs25_boosted` pollination has a live yield caller.
+
+## Report contents
+
+- [stages.md](stages.md) — stage-by-stage verdict index
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-site-and-soil.md](stage-02-site-and-soil.md)
+- [stage-03-nutrition.md](stage-03-nutrition.md)
+- [stage-04-weather-and-pollination.md](stage-04-weather-and-pollination.md)
+- [stage-05-management-practices.md](stage-05-management-practices.md)
+- [stage-06-planting-calendar.md](stage-06-planting-calendar.md)
+- [stage-07-growth-and-monitoring.md](stage-07-growth-and-monitoring.md)
+- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
+- [stage-09-harvest-execution-and-grading.md](stage-09-harvest-execution-and-grading.md)
+- [stage-10-sale-economics.md](stage-10-sale-economics.md)
+- [stage-11-storage.md](stage-11-storage.md)
+- [stage-12-unsellable-output.md](stage-12-unsellable-output.md)
+- [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

@@ -1,23 +1,32 @@
-# Stage 1 — Orientation: does the agent see quantities, units and money before converting?
+# Orientation
 
-**Question.** Before any conversion, does the observation surface publish every inventory quantity with its unit and every money field in whole cents?
+**Scope:** do observation tools surface quantities and money fields with their units before any conversion?
+
+## Evidence
+
+- `lat.md/core-primitives.md#Units` (units are the shared spelling authority) and `lat.md/tools.md` (observation surface).
+- **P1 (runtime-probed, seed 1):** opening state has 4 lots (diesel `1000 L`, layer-ration `2000 kg`, straw-bedding `1000 kg`, spare-parts `1 lot`), field F-001 `40` acres, `cashCents: 10000000`.
+- `get_inventory` (`src/farmbench/tools/registry/observe.ts:478`, phase `*`) returns the `state.inventory` array directly; each item exposes `quantity`, `unit` and `valueCents`. It is reachable at tick 0 and works.
+- `get_finance` (`observe.ts:698`) returns `cashCents`, `debtCents`, `operatingLineCents`, `termLoans`, `negativeCashDays`, `insolventDays`, `propertyTaxInstallmentsPaid` — all in cents, all safe integers at opening.
+- `get_observation` (`observe.ts:328` → `buildObservation`, `engine/observe.ts:5509`) returns 62 top-level keys, including `cashCents` and `finance`, but **no inventory quantity or unit**. Its `storage` block (built at `engine/observe.ts:443`) lists storage structures, and `storageCondition.lots` only carries `{ lotId, moisturePct, condition }` — never `quantity` or `unit`.
 
 ## What works
 
-- `get_inventory` returns the raw inventory lots (paged by `cursor`/`limit`, cap 200), so each lot's `quantity`, `unit` and `valueCents` are visible: `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_inventory` entry at lines 418-445) → `optionalPage(state, input, state.inventory)`.
-- The storage slice pairs every lot's quantity with its unit and publishes the root-store readouts in hundredweight: `src/farmbench/engine/observe-views-slices.ts#grainStorageView` lines 99-199 (`qty`/`unit` at 192-196, `usedCwt`/`freeCwt`/`capacityCwt` at 111-144).
-- Graded post-harvest lots are surfaced with quantity, unit, value and dated shelf life: `src/farmbench/engine/observe-views.ts` lines 5842-5898 (`quantity` 5888, `unit` 5889, `valueCents` 5890).
-- Money fields are consistently named in cents and sourced from state: `Observation.finance.cashCents`/`debtCents`/`operatingLineCents` (`src/farmbench/engine/observe.ts` lines 2806-2818), `cashFlow.payableCents` (2792-2798), and the day-posting activity slice.
-- `buildObservation` is the single builder reached from `invokeTool('get_observation')` in `src/farmbench/runner/dispatcher.ts#invokeToolCore`; it is a read-only projection, so orientation cannot mutate the farm.
+- Every money field visible in `get_observation`/`get_finance` is labelled in cents and is a safe integer.
+- Inventory quantities, units and book values are visible via `get_inventory` at any phase, before any conversion.
+- The `capabilities` block in the observation names enabling tools, and `get_inventory` is always allowed (`phase: '*'`).
 
 ## What is broken or missing
 
-1. **`pendingInputs` quantities have no unit** (Low, L4). `Observation.pendingInputs` is `{ productId, quantity, dueDay, dueYearIndex }` with no `unit` (`src/farmbench/engine/observe.ts` lines 2799-2805), while every other quantity slice pairs a unit. An agent must guess the unit from the product id before it can compare the pending delivery with inventory.
-2. **Fractional quantities are shown without a precision or sale-precision disclosure** (High-adjacent; see H2). A lot can read `quantity: 9.7, unit: 'cwt'` (`observe-views-slices.ts` line 195), but nothing in the observation says that `sell_spot` will refuse a non-integer cwt quantity. The number is visible; the constraint on using it is not.
-3. **The storage slice is bounded** (`MAX_STORAGE_SLICE_ROWS`, `SALES_SLICE_LIMIT`), so on a long season dust lots and graded lots can crowd real lots out of the slice. The full inventory remains available through `get_inventory`, so this is a visibility ordering gap, not a dead end.
+1. **Observation does not surface inventory quantities/units.** An agent that only calls `get_observation` (the natural first call) sees `storageCondition.lots` with no quantity or unit, so any conversion or sale must be preceded by an extra `get_inventory` call. This is not a blocker, but it means orientation does not present the quantity/unit state the lens cares about. Evidence: `source-verified` `engine/observe.ts:443–457`; P1.
+2. **`valueCents` has no currency label in the observation**; the units are implicit cents. Minor, and consistent with `lat.md/core-primitives.md#Money and rounding`.
 
 ## Fix
 
-- Add `unit` (and `productId`-derived precision) to `pendingInputs` in `buildObservation`.
-- Publish a per-lot `salePrecision: 'whole' | 'continuous'` (or the unit list) on storage/graded lot rows, derived from the same table `assertSaleAmounts` uses, so the agent sees the constraint before calling a sale.
-- Keep the full `get_inventory` read as the authority; make the bounded slice sort by value or recency so dust lots cannot displace live lots.
+- Add `quantity` and `unit` (and `valueCents`) to `storageCondition.lots` in `buildObservation` (`src/farmbench/engine/observe.ts:443`), or add an `inventorySummary` section listing each lot's `{ id, productId, quantity, unit }`. Keep `get_inventory` as the paginated detail view.
+
+## Status
+
+- Evidence class: `lat.md` + `source-verified` + `runtime-probed` (P1)
+- Outcome: **works, one observability gap** (no blocking defect).
+

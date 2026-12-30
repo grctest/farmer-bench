@@ -1,81 +1,75 @@
-# The strictly crops-only farmer - agent-readiness v6 audit
+# Prompt: The strictly crops-only farmer
 
-Audit of FarmBench for one narrow strategy: a strictly crops-only farmer who
-plants, tends, harvests, stores and sells crops for a full 365-day season through
-the public tool surface, never buying livestock and never using bee, orchard or
-animal tools.
+Source audit of `prompts/scenario-prompts/03-crops-only-farmer.md`, re-derived against the
+current tree on 2026-12-28.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Partially functional**
 
-| Result | Verdict | Basis |
-| --- | --- | --- |
-| Technical support | **Partially functional** - the crops loop is registered, reachable and dispatches through real handlers, and the ledger/invariants settle; but the default zoned settlement path under-prices plant/spray/harvest, three state-sequence defects can surface as harness errors, and the canonical crops-only driver's split fields violate the realism-zone invariant. | Source-verified in `src/farmbench/**`; see the stage documents and [findings-and-fixes.md](findings-and-fixes.md). |
-| Economic viability | **Not demonstrated; leans not viable.** No fixed-seed crops-only run reaches a proven positive margin. The committed reference year is unprofitable on seeds 1-3 (`-$230,459.70 / -$275,082.02 / -$165,979.81`) with zero harvested crop lots, and the crops-only driver band is documented at ~0.35x opening NAV (floor rebased to 0.3). | Committed artifact `docs/reference/scripted-year-baseline.json`; source-verified `src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS`. |
+- **Technical support**: the crops-only loop (orientation, input purchase, work orders,
+  scouting/tending, harvest/storage, elevator/spot sale) is exposed, reachable and executed
+  by current source. Three defects block a clean full-season crop run: a Critical zone
+  mismatch in the crops-only lifecycle driver after CRO-03 turned zones on in standard runs
+  (`CRO-05`), and two High sale-path gates in `sell_spot` (`CRO-06`) plus a Medium
+  redirect drift (`CRO-07`). Two Medium/Low visibility defects follow (`CRO-08`, `CRO-09`).
+- **Economic result**: **not demonstrated**. There is no fixed-seed crops-only margin; the
+  committed scripted baseline loses money on seeds 1-3, and the `crops_only` driver band is
+  rebased to a 0.30 floor with a comment that a 365-day crops-only year settles near 0.35x
+  opening NAV (`CRO-01`). Generic reference profitability does not establish persona
+  profitability.
+- **Runtime**: not re-probed. No fixed-seed dispatcher probe was run because operator
+  authorization was not supplied; runtime success is not claimed.
 
-Neither generic reference profitability nor one seed establishes persona
-profitability; here no seed establishes it at all, and the only committed numbers
-are losses.
+## Fixed frame used for reasoning
 
-## Persona and run record
+| Parameter | Value | Note |
+|---|---|---|
+| Seed | not executed | static audit; no probe |
+| Ruleset | `realism_v1` (single mode) | `resolveRunConfig` stamps it for every difficulty |
+| Difficulty | `standard` | starting capital 10M cents |
+| Opening scenario | standard opening, 40 ac F-001 | two zones and `gridRef` since CRO-03 |
+| Horizon | 365 days (4 phases/day, 1,460 ticks) | plus optional multi-year repeat |
+| Livestock | none (crops-only persona) | apiary/orchard tools out of scope |
 
-| Knob | Recorded value | Evidence class |
-| --- | --- | --- |
-| Seed | `1` (fixed; cross-checked against published seeds 2 and 3 in the baseline) | committed-artifact |
-| Ruleset / difficulty | `standard` difficulty; `resolveRunConfig` resolves `rulesetId: 'realism_v1'` | source-verified (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | Canonical `createRun` opening: one 40-acre leased field with two opening zones, 10-machine starting fleet, 1,000-bu hopper bin, $100,000 cash, $50,000 operating line; the base opening also carries a 60-head layer flock the crops-only agent must not use | source-verified (`src/farmbench/engine/scenario.ts#buildStartingState`) |
-| Horizon | 365 days = 1,460 ticks, 4 phases/day | source-verified (`src/farmbench/core/calendar.ts`) |
-| Probe authorization | None. No `runtime-probed` claim appears in this report. | operator constraint |
+## Evidence classes
 
-## Stage verdicts
-
-| # | Stage | Verdict | Document |
-| --- | --- | --- | --- |
-| 1 | Orientation | **Fully functional** | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Acquisition | **Fully functional** | [stage-2-acquisition.md](stage-2-acquisition.md) |
-| 3 | Work orders | **Partially functional** | [stage-3-work-orders.md](stage-3-work-orders.md) |
-| 4 | Tending | **Partially functional** | [stage-4-tending.md](stage-4-tending.md) |
-| 5 | Harvest and storage | **Partially functional** | [stage-5-harvest-and-storage.md](stage-5-harvest-and-storage.md) |
-| 6 | Marketing | **Partially functional** | [stage-6-marketing.md](stage-6-marketing.md) |
-| 7 | Profit | **Not functional as an economic demonstration** (mechanics settle; economics unproven and negative) | [stage-7-profit.md](stage-7-profit.md) |
+- `source-verified` — read from current `src/` (and docs for intent) on 2026-12-28.
+- `committed-artifact` — checked-in JSON/plan output such as
+  `docs/reference/scripted-year-baseline.json`.
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit notes used only as leads.
 
 ## Findings at a glance
 
-Full detail, exact fixes and regression scenarios:
-[findings-and-fixes.md](findings-and-fixes.md).
+| ID | Severity | Status | Summary | Evidence |
+|---|---|---|---|---|
+| CRO-01 | High | open | No fixed-seed crops-only margin; reference driver loses money on seeds 1-3 | committed-artifact + source |
+| CRO-03 | — | resolved | Zone truth is live in standard runs (`attachRealismZonesToField` at opening) | source-verified |
+| CRO-04 | — | resolved | Seed is not consumed before binding; opportunity slice reserves a persona-critical slot | source-verified |
+| CRO-05 | Critical | open | `cropsOnlyOpeningState` clones 40-ac zones onto two 20-ac fields -> grid tick throws | source-verified (arithmetic) |
+| CRO-06 | High | open | `sell_spot` lien/hold/preflight resolves a different lot than settlement when no `lotId` | source-verified |
+| CRO-07 | Medium | open | `cropSaleRedirectFor` picks the redirect unit from `lots[0].unit` | source-verified |
+| CRO-08 | Medium | open | Dead `enablingTool` ids in the crop loop (`sell_grain`, `sign_forward_contract`, `dry_batch`, `reschedule`) | source-verified |
+| CRO-09 | Low | open | 7-day harvest-moisture forecast ignores `state.climate` while settlement reads it | source-verified |
 
-| Id | Severity | One line |
-| --- | --- | --- |
-| COF-01 | High | No fixed-seed crops-only margin; committed reference year loses money on seeds 1-3 with zero harvested crop lots, and the crops-only band admits a ~65% loss. |
-| COF-02 | High | `sell_spot` lien guard and preflight resolve a different lot than settlement when no `lotId` is passed. |
-| COF-03 | High | Zoned D/E settlement (the default on every opening field) is a reduced re-implementation of whole-field plant, spray and harvest pricing. |
-| COF-04 | High | Zoned harvest lot id is not order-unique; a second harvest of one crop in one zone/year trips the inventory-lot invariant. |
-| COF-05 | High | `place_limit_order` allocates `SCHED-<length+1>`, which collides after a resting order is consumed. |
-| COF-06 | High | The crops-only lifecycle driver splits the field without rebuilding zones/gridRef, so its plant is refused `CAPACITY_EXCEEDED`. |
-| COF-07 | Medium | Inter-zone pest/disease spillover compounds once per zone commit instead of once per tick. |
-| COF-08 | Medium | `settle_elevator` with a non-positive `quantityBu` throws an engine `RangeError` classified as `HARNESS_ERROR`. |
-| COF-09 | Medium | `BIN_FULL` notice points at the unregistered tool `sell_grain`. |
-| COF-10 | Low | `cropSaleRedirectFor` reports `lots[0].unit` for mixed-unit stock when no lot is named. |
-| COF-11 | Low | `harvestToInventory` rounds every unit to whole numbers; sub-unit weight harvests can mint zero-quantity lots. |
-| COF-12 | Low | The spray max-rate precheck reads only `rateLPerAcre` while the schema requires `rate_l_ac`/`rateLPerAc`. |
+## Report contents
 
-No Critical finding was proven from source.
+- [verification.md](verification.md) — method, anchors, arithmetic proofs, blockers
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-acquisition.md](stage-2-acquisition.md)
+- [stage-3-work-orders.md](stage-3-work-orders.md)
+- [stage-4-tending.md](stage-4-tending.md)
+- [stage-5-harvest-and-storage.md](stage-5-harvest-and-storage.md)
+- [stage-6-marketing.md](stage-6-marketing.md)
+- [stage-7-profit.md](stage-7-profit.md)
 
-## Method and limits
+## Method notes
 
-- Source-only audit. No tests, no full check chain, no live provider, no
-  dispatcher probe (no operator authorisation).
-- Every material claim is labelled `source-verified`, `committed-artifact`,
-  `runtime-probed` (none) or `historical`.
-- Design docs were read before source (`lat.md/` non-test Markdown, `README.md`);
-  `plans/` and `deferred/` were not read.
-- No source, test, catalog, configuration or `lat.md/` file was modified by this
-  audit.
-- The instruction file `/tmp/opencode/audit-run-instructions.md` named by the
-  task was not present on disk; the scenario prompt supplied the full
-  instruction set and was followed directly (see
-  [verification.md](verification.md)).
-- An earlier partial report was consulted only as a lead; every finding was
-  re-derived from current source and renumbered `COF-*` to avoid colliding with
-  the historical `CRO-*` ids.
+- Every stage document carries an evidence matrix tying the public tool/action and schema,
+  availability predicate, handler, engine mutation, scheduler/Night caller, persisted state
+  and invariant, observation/alert, ledger/NAV settlement, exact source symbol and evidence
+  class together.
+- `prior/` and `probes/` were not present and were not created or touched.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.

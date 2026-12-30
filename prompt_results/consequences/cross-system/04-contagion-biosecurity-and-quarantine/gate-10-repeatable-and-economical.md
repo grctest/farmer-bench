@@ -1,36 +1,35 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Verdict: Not verifiable (no runtime authorized); source-reasoned repeatability expected, economic result partial**
+## Verdict
 
-No 730-day run, second cycle or seed 2/3 run was executed. The source shows deterministic, seed-addressed draws and absolute cross-year coordinates, so a repeat is expected to be bit-identical and a 730-day run is expected to terminate. The *consequence* does not bound: a single infection can keep a herd quarantined for the rest of any horizon (F-04-04), and a material episode blocks permanently (F-04-05).
+**Not verifiable** this pass (source-verified structure only). The prompt prohibits a runtime re-probe without explicit authorization, so seeds 1/2/3, the 730-day run and `individual`/`cohort` detail were not executed. Source-derived determinism and economic surfaces are present with gaps recorded elsewhere.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | Same as gates 1-9; `end_day` / `advance_one_day` for horizon travel |
-| Registration and availability predicate | Clock tools are phase-gated; livestock tools require the livestock domain |
-| Handler | `src/farmbench/tools/registry/clock.ts#clockToolEntries`; `src/farmbench/runner/phase-controller.ts#parseSleepRequest`; all livestock handlers above |
-| Engine mutation | `src/farmbench/engine/clock.ts#advanceClock` rolls day 365 into the next year; no contagion state is reset at rollover |
-| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/livestock.ts#createLivestockSystem` |
-| Persisted state | All absolute-tick/ordinal fields survive 730 days: `treatments.startedTick`, `disease.daysRemaining`, `quarantineUntilDay`, `milkHoldUntilTick`, `lotHoldUntilTick`, `healthEpisodes.startedYearIndex`, apiary `honeyWithdrawalUntilTick` |
-| Observation/alert | Repeated per-Night notices are deduplicated by stable ids (`uniqueNoticeId`) so a long run does not mint suffixed twins for the same event key |
-| Recovery action | Same as gate 7 |
-| Buyer/disposal gate | Same as gate 8 |
-| Ledger/NAV settlement | Bounded 512-key disposal set, once-keyed fines, processor day keys; no unbounded per-night growth found in the traced paths |
-| Exact source symbol | `src/farmbench/core/rng.ts#uniform`, `#rngPhaseCoordinate`; `src/farmbench/core/calendar.ts#absoluteRunDay`; `src/farmbench/engine/clock.ts#advanceClock` |
-| Evidence class | source-verified for determinism arithmetic; **runtime-probed: none** |
+| Public tool / action and schema | Full dispatcher session (`src/farmbench/runner/dispatcher.ts#invokeTool`/`#invokeBatch`) over the same phase-gated registry; seeds and detail are run-level configuration (`RunConfigState` in `src/farmbench/engine/state/advanced-systems-state.ts:39`). |
+| Registration and availability predicate | Deterministic; `availableToolsForState` and phase gating; `end_phase`/`end_day` preview then dispatcher advances. |
+| Handler | All handlers return replacement `FarmState`; `invokeToolCore` validates schema, budgets, idempotency and bankruptcy before commit. |
+| Engine mutation | Seeded draws use `rngPhaseCoordinate`/`uniform` (`src/farmbench/core/rng.ts`) on named streams (`livestock`, `events`); tick systems run in fixed order in `createLivestockSystem`. |
+| Scheduler / Night caller | `advanceHerdForTick`; `advanceWasteNightTick` (via `lending-night.ts:237`); `advanceDiseaseControlZonesNight`; `settleDueProcessing`. |
+| Persisted state | Whole `FarmState`; canonical state hashing in persistence (`src/farmbench/persistence/`), snapshot invariants (`assertStateInvariants`). |
+| Observation / alert | Deterministic merge/sort of alerts (`mergeAlertsById`, `alertPriority`, `byId`) in `src/farmbench/engine/observe.ts:6549`. |
+| Recovery action | None new; see Gates 07/08. |
+| Buyer / disposal gate | See Gate 08. |
+| Ledger / NAV settlement | `computeNav`/`scoreFarmRun` (`src/farmbench/engine/scoring.ts`); once-keyed postings. |
+| Exact source symbols | `rngPhaseCoordinate`, `uniform`, `createLivestockSystem`, `invokeTool`, `invokeBatch`, `computeNav`, `scoreFarmRun`. |
+| Evidence class | `source-verified` (no runtime evidence) |
 
-## Proof
+## Repeatability and economy notes (source-derived)
 
-- **Determinism**: every contagion draw is `uniform(seed, stream, day, rngPhaseCoordinate(yearIndex, phase, type, id), index)` with sorted or indexed inputs, so the same seed and calls replay bit-identically. Pen SEIR sorts animals by id; neighbour pressure iterates `state.livestock` in array order with a source index.
-- **Cross-year arithmetic**: `absoluteRunDay` is zero-based `yearIndex*365 + day - 1`; treatment and hold fields are compared on absolute ticks/ordinals, so seeds 2/3 and 730 days need no special-case reset.
-- **No harness fault found statically** in the traced paths: bounded arrays, safe-integer guards (`assertSafeInteger` in NAV), caps on episodes (64), movements (256), notices and settlement keys (512), and no unbounded loop over caller input.
-- **Economic result**: a 730-day run with a single infection would leave the herd quarantined on day 730 under F-04-04; the material episode would still be active; the clinical flag could still be set. That is not "terminates with a clean consequence", even if the harness terminates.
-- **Second cycle**: a new herd bought after a permanent block inherits no farm-level episode (F-04-05), so a second cycle can look clean while the first stays stranded - the economics do not reconcile across cycles.
+- **Deterministic source structure.** Disease draws are keyed on `(seed, 'livestock', day, rngPhaseCoordinate(yearIndex, phase, kind, herdId), index)`; pen SEIR draws use sorted animal ids and addressed indices; mortality selection uses index `997` to avoid collision (`src/farmbench/engine/livestock-detail-tick.ts:89`). Nothing observed reads wall-clock or unsorted map order.
+- **Bounded state.** `healthEpisodes` (`FOUNDATION_BOUNDS.maxHealthEpisodes`), `diseaseControlZones` (`MAX_DISEASE_CONTROL_ZONES = 8`), `treatments`/`treatmentPrecision` (last 16), `materialVectorEpisodeIds` (last 8), `diagnostics` (`MAX_HERD_DIAGNOSTICS`), `movements` (`HERD_MOVEMENT_CAP = 256`), `notices` (bounded slice).
+- **Economy (source-derived).** Recurring costs: `MANURE_HANDLING_CENTS_PER_HEAD_DAY` at Night; `manufactured` etc. not relevant. Biosecurity costs: `RESIDUE_TEST_FEE_CENTS` (1,500), `RESIDUE_TEST_FINE_CENTS` (30,000), `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` (25,000), `LATE_DISPOSAL_FINE_CENTS` (15,000), waste duties (`wasteDutyCostCents`), vet script fee (`VET_VISIT_FEE_CENTS`), depopulation write-off and 50% indemnity (`DEPOPULATION_INDEMNITY_RATE`).
 
-## Gate-specific regressions
+## Why "not verifiable" here
 
-- Positive: run seed 1 twice with the same calls -> identical terminal state hash; run seeds 1/2/3 -> different weather/market draws but the same contagion rule outcomes for the same forced state.
-- Negative: a 730-day run with a forced infection on day 1 must end the episode at its calibrated day count, not on day 730 (currently fails).
-- Not executed: no seed, cycle or horizon run was authorized, so this gate is reported as not verifiable rather than passed.
+- No fixed-seed public-dispatcher probe was authorized.
+- `seeds 2/3`, `individual`/`cohort` detail and a 730-day horizon were not executed, so determinism, terminal-state convergence and year-2 carryover cannot be asserted as runtime-probed.
+- Source evidence supports a *hypothesis* of deterministic repeatability; the open gaps (unbounded material-vector hold, event-outbreak non-persistence, dead-stock masking) are state-level, not harness faults, and would affect both technical support and viability if run.
+

@@ -1,22 +1,54 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question (section 3.8/4):** does information gathered through a visible info tool change a decision, not just post a notice? Is consistency between declaration and discovery an observable, settled artifact?
+## Question
 
-## What works (source-verified)
+Does information gathered through a visible info tool change a decision, not just post a notice?
 
-- `get_info_network` returns `informationNetworkSnapshot(state)` (observe.ts:1532), which publishes rumours, knowledge flags, sensors/subscriptions, per-field scouting counts, strip-trial progress, the marketing plan and forecast calibration (`src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot`, described in `lat.md/tool-plumbing.md#Information economy`). This is a real state-derived readout an agent can act on, not a notice.
-- `scout_field_visit` returns a persisted `ScoutingObservationState` with a `treatment` decision (`pestTreatmentDecision` at info-economy.ts:744) including `treat`, `economicThreshold`, `currentPressure`, `profileId`, and writes it to `info.scoutingHistory` and the field's `scoutingHistory`. So the tool changes state and produces a decision-relevant economic threshold. `lat.md/information-programs.md#Sensors and subscriptions` and `lat.md/tools.md#Observations` back this; the info slice is labelled `ADVISORY_PROJECTION_BASIS` with `settlementInput: false`, so it informs the next call rather than masquerading as a settlement input — which is the correct meaning of "does information change a decision".
-- Envelope semantics are real: `code: 'OK'` → `status: 'ok'`, `ok: true` (`dispatcher.ts:1698`; `registry-types.ts#toolStatusForCode`), with `stateHash`/`navCents` so the agent can verify a commit. `lat.md/public-api.md#Tool envelopes` documents this contract.
+## Contract
+
+- `lat.md/tools.md#Dispatcher sessions` — handlers return replacement state; the dispatcher commits it after validation.
+- `lat.md/tool-domains.md#Registry groups` — `observeToolEntries` exposes read-only reads; the information domain owns `scout_field_visit` and `get_info_network`.
+- `lat.md/tool-catalog.md#Observation and memory` — observation tools ground the agent before acting.
+- `lat.md/information-programs.md` / `lat.md/tools.md#Observations` — scouting and pest reads carry confidence and feed decisions; enabling tools must be live names.
+
+## Live decision coupling (source-verified)
+
+`scout_field_visit` (`src/farmbench/tools/registry/info-economy.ts:709`) writes a `ScoutingObservationState` into `state.extendedSystems.infoNetwork.scoutingHistory` (via `appendScoutingRecord`) and, when a crop stand exists, includes a `treatment` recommendation. That persisted history is read by the spray-decision gate:
+
+- `sprayThresholdBlock` (`src/farmbench/tools/registry/field-work-resistance.ts:118`) returns `ENABLING_TOOL_REQUIRED` with `code: SCOUT_REQUIRED` and `enablingTools: ['scout_field', 'scout_field_visit']` when an economic spray decision has no fresh scouting record or the record is stale (45-day freshness).
+- `spray_field` calls `sprayThresholdBlock(state, fieldId, productId)` at `src/farmbench/tools/registry/field-work.ts:396` before booking the spray.
+
+`get_info_network` (`src/farmbench/tools/registry/observe.ts:1625`) calls `informationNetworkSnapshot` (`src/farmbench/tools/registry/info-economy.ts:144`), which reads the same `infoNetwork` state (sensors, subscriptions, scouting summaries, trials, marketing plan, forecast submissions) that those decision gates and alerts consume.
+
+## Probe evidence (`runtime-probed`, seed 1)
+
+`probes/probe-registry-visibility.seed1.out`:
+
+- `get_info_network` returns `ok: true, code: OK`; data keys include `scouting`, `sensors`, `subscriptions`, `marketingPlan`, `marketingPlanEvaluation`, `forecastSubmissions`.
+- `scout_field_visit` on `F-001` returns `ok: true, code: OK`, cash −2,500¢ and a changed `stateHash`; the next `get_info_network` reports `scouting: [{ fieldId: 'F-001', visits: 1, latestObservedAt: { yearIndex: 0, day: 1 } }]`.
+
+`probes/probe-decision-effect.seed1.out` (corn stand on `F-001`):
+
+| Point | `sprayThresholdBlock(state, 'F-001', 'herbicide-broadleaf')` |
+|---|---|
+| before scouting | `code: ENABLING_TOOL_REQUIRED`, `data.code: SCOUT_REQUIRED`, `enablingTools: ['scout_field','scout_field_visit']`, `reason: no scouting record exists for an economic spray decision` |
+| after `scout_field_visit` | `null` (gate cleared) |
+
+- The `scout_field_visit` call returned an observation (`weedPressure: 0.208`, `weedSeedbank: 0`) and record id `SCOUT-F-001-0-1-1`; `field.scoutingHistory` length went 0 → 1.
+- The public `spray_field` call in both snapshots was stopped by an unrelated `DRIFT_RISK_EXCEEDED` gate (`enablingTool: get_drift_risk`), so the scouting gate is proven via the shared gate helper called by `spray_field`, not by a completed spray.
+
+## What works
+
+- Information gathered through the visible `scout_field_visit` tool materially changes a decision gate (`spray_field` eligibility) and is persisted into state, not just posted as a notice.
+- `get_info_network` exposes the persisted information portfolio (scouting summaries, sensors, subscriptions, forecast state) that those decisions read.
+- Both tools publish real values in `data` and appear in the envelope's `availableTools`, so the agent can wire the observation into the next call.
 
 ## What is broken or missing
 
-- **No committed phase/state discovery-parity artifact (F4).** `src/farmbench/validity/capabilities.ts#measureLiveToolBoundary` (line 309-320) compares `providerVisibleTools().map(name)` (declared) against `exportToolSchemas().map(name)` (exposed). But `exportToolSchemas` internally calls `providerVisibleTools()` (`registry.ts:1171`), so both sides are the same projection and `measureToolBoundary`'s `declaredToolsOnly` is effectively always true. The helper cannot detect a tool that is declared-but-not-exported for a real reason, and — critically — says nothing about whether the phase/state-available set (`availableToolsForState` / `availableTools(session)`) matches what is advertised in discovery or callable at dispatch. `lat.md/public-api.md#API surface` and `lat.md/tool-domains.md#Registry groups` describe these helpers as reachability checks, not authority, but no artifact closes the discovery↔dispatch loop.
-- The only cross-surface comparison is `src/farmbench/runner/play.ts#playPromptParityReport` (line 301-344), called by `src/farmbench/cli/commands/play.ts:136-137` under `--parity`. It compares play's full `availableTools` list with the prompt's 200-name `Available tools:` line, so it would report divergence when >200 tools are available; but it is advisory (writes JSON, returns exit 0) and compares the *capped text slice* to the *uncapped list*, not the callable set to the declared set.
-- Consequently the F1 seam (a listed info mutation that is uncallable at night) has no automated detector in the shipped evidence surface. The prior audit reached the same conclusion ("no committed discovery-parity artifact").
+No defect in this stage. The only limitation is that the probe reached the spray gate via `sprayThresholdBlock` because the seed-1 day-1 drift/weather gate also blocks the downstream `spray_field` call; the source link `field-work.ts:396` → `field-work-resistance.ts:118` is verified.
 
-## How to fix
+## Evidence classes
 
-- Extend `measureLiveToolBoundary` (or add a sibling) to sample representative phases/states, call `availableToolsForState(state, phase)` and the text/native discovery projections, and assert equality with the set that `invokeToolCore` would admit (read-only + available + phase rules). Wire it into validity evidence with a non-passing result on divergence.
-- Make `farmbench play --parity` fail closed (non-zero exit) on `parityHeld === false`, or separate "text-slice coverage" from "declared-vs-callable parity" so the two are not conflated.
+`source-verified`: `sprayThresholdBlock` live caller and persisted scouting state.
+`runtime-probed`: before/after scouting gate, cash/state delta and network snapshot.
 
-**Live-caller chain:** `measureLiveToolBoundary` (`validity/capabilities.ts:309`) ← callers in `validity/evidence.ts:488` and `validity/production-verifiers.ts:113`-adjacent capability checks; `playPromptParityReport` (`runner/play.ts:301`) ← `cli/commands/play.ts:137` (`--parity`). Info tool state effect: `scout_field_visit` handler (`info-economy.ts:759-785`) → dispatcher commit (`dispatcher.ts:1618`).

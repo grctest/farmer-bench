@@ -1,35 +1,43 @@
-# Stage 11 - Death, disposal and disease failure
-
-**Verdict: partial.** Mortality is settled as integer head loss with value write-down, dead individuals are refused at every sale outlet, and disposal has observable duties. Indemnity once-only behavior was not re-probed.
+# Stage 11 — Death, disposal and disease failure
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `manage_predation` disposal choice, `euthanize_livestock`, `manage_livestock action:dispose`, `depopulate`, reportable-disease actions. | source-verified | pass |
-| Reachable | All are livestock-domain actions available with a herd; euthanasia needs a vet script (`animal-care.ts:1597-1617`). | source-verified | pass |
-| Executed | `settleMortality` combines baseline cohort mortality (feedlot 0.0002/day, x1.3 near market), health, disease, thermal, overstock, grazing, neonatal, hazard and within-herd shares into a rate, carries a fractional debt and returns integer head lost (`src/farmbench/engine/livestock-tick-helpers.ts:387-494`; `cohortDailyMortalityRate` in `livestock-health.ts:348-359`). Head loss and value write-down are applied through `updateLivestock` (`src/farmbench/engine/livestock-tick.ts:1556-1568, 1630-1637`). Explicit removals use `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts`). | source-verified | pass |
-| Effective | A dead tracked individual blocks the sale gate with `DEADSTOCK_NOT_SALEABLE` (`src/farmbench/engine/livestock-sale-gate.ts:668-685`); the gate also refuses clinical sickness, quarantine and withdrawal at every outlet (stage 5 trace). A diseased or withdrawn animal therefore cannot be rerouted through a live-sale outlet. | source-verified | pass |
-| Observable and recoverable | Refusals carry the herd id, blocked ids and `enablingTool: manage_livestock action:depopulate`. Dead-stock deadlines, `deadStockOverdueNoticeId` and disposal duty rows are published (`src/farmbench/engine/predation.ts:867-874`); `advancePredationNight` records kills as `death` movements so the disposal clock sees them (`predation.ts:940-960`). | source-verified | pass |
-| Settled and durable | Removal keeps head and tracked individuals aligned (`livestock-value.ts#removeHeadAndValue`); `assertLivestock` validates herd state after the tick (`src/farmbench/engine/state/invariants.ts:127`). Depopulation posts indemnity from the engine plan and echoes a caller rate as ignored (`registry-livestock-followups.ts:596-681`). | source-verified | pass |
-| Repeatable and economical | Baseline 0.0002/day over 180 days is ~3.5% of head; near market 0.00026/day is ~4.6%. Disease, heat and crowding add on top. | source-verified (arithmetic) | pass |
+| Gate | Check | Evidence class | Source symbol | Result |
+|---|---|---|---|---|
+| Exposed | Daily mortality baseline 0.0002/day for feedlot | source-verified | `calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES.beef_feedlot` | Pass |
+| Executed | `settleMortality` computes integer head loss / mortality debt; `advanceHerdForTick` applies it on Night | source-verified | `livestock-tick-helpers.ts#settleMortality`; `livestock-tick.ts` (night) | Pass |
+| Executed | Mortality removes head and writes down herd value | source-verified | `livestock.ts#updateLivestock`; `livestock-value.ts#removeHeadAndValue`; `livestock-health.ts#herdValueAfterMortality` | Pass |
+| Executed | Disease/prevalence can add mortality (`withinHerdMortalityFor`, `diseasePenalties`, `diseaseDensityMortality`) | source-verified | `livestock-tick.ts`; `livestock-disease.ts#advanceHerdDisease` | Pass |
+| Executed | Predation/pen accidents kill on `advancePredationNight` (labor system) and record death movements | source-verified | `predation.ts#advancePredationNight`; `labor-system.ts:571` | Pass |
+| Executed | Dead individuals are refused at the sale gate (`DEADSTOCK_NOT_SALEABLE`) when selected by id | source-verified | `livestock-cohorts.ts#saleGateForHerd` (dead check) | Pass |
+| Executed | Deadstock disposal is a paid, once-keyed path (`husbandry_task action=dispose`) with compounding | source-verified | `tools/registry/animal-care.ts:683`; `livestock-husbandry.ts#disposalCompoundCharge` | Pass |
+| Executed | `assertStateInvariants` validates herd reserves/health and individual statuses, but does not cross-check `herd.head` against living `individuals` | source-verified | `state/invariants-livestock.ts#assertLivestock`; `state/invariants-advanced-systems.ts` | **Fail — FL-08** |
+| Effective | Disease/cull cannot be rerouted via a live outlet to bypass the carcass gate | source-verified | shared `livestockSaleGate` on `sellLivestock`, `auction`, `processor_delivery`, `send_to_processing` | Pass (same gates; note FL-02 basis) |
+| Observable | `HERD_ATTRITION`, `HERD_PREVALENCE`, `PEN_CLEANING` alerts, deadstock disposal notice | source-verified | `observe-alerts.ts`; `livestock-tick.ts` notices | Pass |
+| Settled | Disposal charges post once; a paid disposal retires dead individual rows | source-verified | `livestock-husbandry.ts#disposalCompoundCharge`; `animal-care.ts` dispose | Pass |
 
 ## Trace
 
-- **Public tool/action:** `manage_livestock` (`dispose`, `depopulate`, `report_disease`, `euthanize`), `euthanize_livestock`, `manage_predation` (`disposal`).
-- **Registration/availability:** livestock group order 81; animal care 93; predation group.
-- **Handler:** `registry-livestock-followups.ts` (depopulate/report), `animal-care.ts#euthanize`, `predation.ts#chooseDisposalMethod`.
-- **Engine mutation:** head and value removal, death movements, disposal duty, indemnity receivable/cash, disease standstill.
-- **Scheduler/Night caller:** `advanceHerdForTick` settles nightly mortality; `advancePredationNight` posts kill events.
-- **Persisted state/invariants:** herd head/value/individuals, movements, disposal records.
-- **Observation/alert:** dead-stock overdue, depopulation plan, indemnity fields.
-- **Ledger/NAV settlement:** mortality write-off (`livestockWriteOffEntries`), indemnity posting, disposal costs.
+- `advanceHerdForTick` (Night) → `settleMortality({ speciesId, health, reserves,
+  thermal, disease, overstock, hazard, ... })` → integer `headLost`.
+- `updateLivestock` subtracts head, reduces `valueCents` via mortality write-down
+  (`herdValueAfterMortality`), posts the mortality write-off ledger.
+- Predation: `advancePredationNight` rolls `predationRisk`, records `kill`
+  movements, and the disposal clock sees them.
+- Disposal: `husbandry_task action=dispose` (or `manage_predation
+  action=dispose_deadstock`) charges per head and stamps care; once-keyed.
+- Sale refusal: per-animal selection checks `isDeadAnimal(animal)` first and
+  returns `DEADSTOCK_NOT_SALEABLE`.
 
-## What is proven and what is not
+## Gap
 
-- **Proven at source:** dead animals are not counted as saleable; the gate is shared; mortality removes head and writes value down; a caller cannot pass an indemnity rate.
-- **Not proven:** that the depopulation indemnity and the disposal duty settle exactly once across a replay, and that the next tick's invariants hold after a death-heavy Night. This requires a fixed-seed run, which was not authorized/run here. Mark as **not verifiable** rather than pass.
+**FL-08 (Low)** — no invariant asserts that `herd.head` equals the number of
+`status === 'active'` individual rows, so a state divergence between the
+aggregate head count and the per-head table would not be caught by
+`assertStateInvariants` (the sale gate protects the sale path but not the
+invariant).
 
-## Findings
+## Verdict
 
-- None new in this stage.
+**Partially functional** — mortality, disposal, disease failure and the shared
+sale gate all work; invariants lack the head↔individual consistency check.

@@ -1,70 +1,40 @@
-# Stage 1 - Soil class orientation
+# Stage 1 — Soil class orientation
 
-## What works (source-verified)
+> Does the agent see each field's soil class and its implied yield ceiling?
 
-- The opening field is the 40-acre home place, class `B` from
-  `src/farmbench/catalog/data/parcels.json` (starting lease). It is zoned into
-  two strips, and every opening zone inherits the field class
-  (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`, lines
-  322-374, called at 731-738). Default spatial mode is zoned
-  (`src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS`, zonesEnabled true).
-- `get_soil_report` publishes `soilClass`, `soilClassYieldMultiplier` and
-  `soilClassCeilingProvenance` per field
-  (`src/farmbench/tools/registry/observe.ts#get_soil_report`, lines 1088-1092).
-  This closes the previous "class-ceiling provenance" gap.
-- The field observation block publishes `soilClass` and `soilClassMultiplier`
-  (`src/farmbench/engine/observe-views.ts#projectFieldBlocks`, lines
-  3460-3462), plus `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`,
-  `stoneAfterPick` and `stoneBruiseRiskAfterPickPct` (3464-3479).
-- `rank_varieties` applies the class multiplier when a `fieldId` is supplied
-  (`src/farmbench/tools/registry/observe.ts`, lines 1644-1680).
-- Land purchases carry the parcel class and a class-derived texture
-  (`src/farmbench/tools/registry/land-auctions.ts#soilTextureForClass`, lines
-  38-60), so buying better ground is a real, visible lever.
-- `SOIL_CLASS_YIELD_MULT` is catalog-backed from
-  `catalog/data/realism/grading.json` with a provisional fallback
-  (A+ 1.0, A 0.97, B+ 0.92, B 0.85, C 0.72, unknown 1)
-  (`src/farmbench/engine/soil-grading.ts`, lines 17-88).
+## What works
 
-## Gaps for an agent
+- **Class table and provenance.** `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT` is loaded from `catalog/data/realism/grading.json` with a neutral fallback (`A+ 1.0, A 0.97, B+ 0.92, B 0.85, C 0.72`). `soilClassYieldMultiplier` resolves an unknown class to `1`. `soilClassYieldTableProvenance` publishes the table home and `external-review-pending` status.
+- **Dedicated soil read.** `src/farmbench/tools/registry/observe.ts#observeToolEntries` registers `get_soil_report` (order 20, phase `*`). Its response carries `soilClass`, `soilClassYieldMultiplier`, `soilClassCeilingProvenance`, `lime` (`status`, `stale`, `ceilingDragRetained`, reason, payback flag), and a labelled low-confidence texture prior until a test is available.
+- **Field reads.** `get_fields`, `get_field_status` and the observation (`src/farmbench/engine/observe-views.ts#buildObservation` field view) surface `soilClass`, and the observation additionally publishes `soilClassMultiplier`, `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneStrikeOddsPct`, `waterFilledPoreSpace`, `limeStatus`, `limeStale` and `limeAdvice`. `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` computes `limeStale` for the observation.
+- **Docs.** `lat.md/enterprise-economics.md` (Varieties and soil grading) states the class ceiling is separate from pH sufficiency and that liming cannot lift a class-B ceiling. `lat.md/crops.md#Soil` owns the soil state. `lat.md/tool-catalog.md` lists `get_soil_report` as a read-only orientation tool.
 
-- **Zone orientation is thin (Medium; M4 in findings).**
-  `get_zone_detail` (`src/farmbench/tools/registry/observability.ts`, lines
-  1221-1360) returns `yieldPotentialPct` from the zone row but no
-  `zone.soilClass`, no `zone.cropStand.yieldPotentialPerAcre` or
-  `cumulativeQuality`, and no zone soil pH/compaction/stone. Its `stage` reads
-  `field.cropStand?.stage`, which is null for zoned stands - the stage
-  actually lives on `zone.cropStand`. An agent on the default farm cannot see
-  which zone is class-capped or what a zone's settled potential is.
-- **`get_field_status` shows the class but not the multiplier.**
-  `soilClass` at `src/farmbench/tools/registry/observability.ts` line 600;
-  no `soilClassMultiplier` field, unlike the observation block. Low within M4.
-- **Classless zones bypass the ceiling (Medium; M1 in findings).**
-  `plantZone` falls back to `input.soilClass`
-  (`src/farmbench/engine/crop-zones.ts`, lines 518-519), but neither call site
-  passes it (`src/farmbench/engine/crop-zone-commit.ts`, 868-921 and 922-973).
-  Opening zones carry the class, but a plan-defined zone layout created by
-  `define_management_zones` (`src/farmbench/tools/registry/advanced-systems.ts`,
-  2673-2694, optional `soilClass`) replaces them with classless zones, and
-  `buildFieldZonesFromPlan` copies only a plan-specified class
-  (`src/farmbench/engine/field-zones.ts`, lines 382-391).
-- **The class table's published provenance reads `untracked` (Medium; M5).**
-  `soilClassYieldTableProvenance` asks
-  `evidenceStatusFor('soil_class_yield_mult_A')`
-  (`src/farmbench/engine/soil-grading.ts`, lines 69-79), but no
-  `soil_class_yield_mult_*` row exists in
-  `src/farmbench/catalog/source-register.ts` or the provisional register, so
-  the function returns `untracked` even though the catalog says
-  `estimate / low confidence`. Unit tests assert `provisional`
-  (`tests/unit/runner/soil-nutrient-dispatcher.test.ts` line 100,
-  `tests/unit/engine/soil-planting-rewards.test.ts` line 837), so code and
-  test disagree by static reading.
-- The *ceiling* framing ("no amount of lime or N lifts this") is still only
-  implicit in the numeric multiplier; no readout separates inherent from
-  remediable loss (Low, unchanged from the previous audit).
+## Runtime probe (`seed=1`, `createRun` + public `invokeTool`)
 
-## Verdict
+- `get_field_status {field_id:'F-001'}` → `OK`; field `F-001` is `soilClass: "B"`, 40 acres, loam, `stoneLoad: 2`.
+- `get_fields {}` → `OK`; the field object includes `soilClass: "B"`, `stoneLoad: 2` and both zones `Z-01`/`Z-02` with `soilClass: "B"`.
+- `get_soil_report {}` → `OK`; returns `soilClass: "B"`, `soilClassYieldMultiplier: 0.85`, `soilClassCeilingProvenance: {home, evidenceStatus:"untracked", review:"external-review-pending"}`, `lime.status:"none"`, `lime.stale:false`.
+- `get_observation {}` → `OK`; the field view contains `soilClass:"B"`, `soilClassMultiplier:0.85`, `stoneLoad:2`, `stoneCeiling:1`, `stoneBruiseRiskPct:8`, `stoneStrikeOddsPct:20`, `limeStatus:"applied"`, and (with a seeded stale-lime state) `limeStale:true` plus a read-only `limeAdvice`.
 
-**Exposed and functional at field level; incomplete at zone level.** Class is
-published and priced, but the default unit of work - the zone - has no class,
-potential or explain readout, and the class table's provenance is unregistered.
+## What is broken or missing for an AI agent
+
+- **Finding F-03 — `get_soil_report` cannot be scoped to one field at the boundary.** The handler (`src/farmbench/tools/registry/observe.ts`, `get_soil_report` invoke) reads `fieldId`/`field_id`, but the generated schema for the tool (`recommend...`/fallback generator in `src/farmbench/tools/registry.ts#fallbackInputSchema` → `readToolArgKeys`) omits those keys because the tool description never names a "field". A call `get_soil_report {field_id:'F-001'}` returned `VALIDATION_ERROR: must NOT have additional properties`; only the no-arg call succeeds (returning every field).
+- **Finding F-02 affects lime orientation.** `recommend_lime` (`src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`, order in the read tools) is meant to be the per-zone lime recommendation read, but its generated schema omits `targetPh`/`bufferPh`, so it is uncallable (see Stage 5).
+- **Provisional provenance.** Both the observation (`evidenceStatus: "untracked"`) and `soilClassCeilingProvenance` flag the class table as `external-review-pending`; the ceiling is consequential in scoring but not externally calibrated.
+
+## Fixes
+
+- Add an explicit `inputSchema` to `get_soil_report` with `fieldId`/`field_id` (plus any other documented aliases), or widen `readToolArgKeys`/the tool-arg fallback so handler-read field keys survive even when the description does not say "field".
+- Add the missing `recommend_lime` args at the same place (Stage 5 fix).
+- Once the class table is reviewed, replace `evidenceStatus: 'untracked'` with the calibrated status so the provenance surface stops advertising an untracked table.
+
+## Cited files
+
+- `lat.md/enterprise-economics.md` (Varieties and soil grading)
+- `lat.md/crops.md` (Soil)
+- `lat.md/tool-catalog.md` (observe tool list)
+- `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT`, `#soilClassYieldMultiplier`, `#soilClassYieldTableProvenance`
+- `src/farmbench/tools/registry/observe.ts` (`get_soil_report`)
+- `src/farmbench/engine/observe-views.ts#buildObservation`
+- `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`
+- `src/farmbench/tools/registry.ts#fallbackInputSchema`

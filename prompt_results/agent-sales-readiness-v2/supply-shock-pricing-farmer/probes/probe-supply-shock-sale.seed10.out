@@ -1,0 +1,156 @@
+{
+  "day2ShockNotice": [
+    {
+      "id": "NOTICE-SHOCK-START-SS-0-shock-fuel-rationing",
+      "code": "SUPPLY_SHOCK_STARTED",
+      "message": "shock-fuel-rationing started in fuel",
+      "day": 1,
+      "yearIndex": 0,
+      "phase": "afternoon",
+      "date": {
+        "yearIndex": 0,
+        "runDay": 1,
+        "month": 3,
+        "calendarDay": 1,
+        "iso": "2026-03-01",
+        "weekday": "Monday",
+        "season": "spring",
+        "phase": "afternoon",
+        "daylightHours": 11
+      },
+      "enablingTool": "get_input_market"
+    }
+  ],
+  "saleableLots": [
+    {
+      "lotId": "L-000-CORN",
+      "quantity": 1000,
+      "netQuoteCentsPerUnit": 461,
+      "buyerStandingMultiplier": 1,
+      "enablingTool": "sell_spot"
+    }
+  ],
+  "cornBefore": 461,
+  "forgedSale": {
+    "code": "INVALID_SALE",
+    "rejectionCode": "CALLER_PRICING_IGNORED",
+    "ignoredArgs": [
+      "priceCents"
+    ],
+    "cashDelta": 0
+  },
+  "realSale": {
+    "code": "OK",
+    "data": {
+      "droughtOutletAdvisory": {
+        "sale": {
+          "allowed": true,
+          "code": "OK",
+          "outlet": "neighbour_sale",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 1,
+          "payableMultiplier": 1,
+          "disposalCostCents": 0,
+          "enablingTool": "get_inventory",
+          "ignoredArgs": []
+        },
+        "donation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "donation",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "feedDiversion": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "feed_diversion",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "customIrrigation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "custom_slaughter",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "insurance": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "insurance",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "salvage": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "salvage",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "collateral": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "collateral",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        }
+      },
+      "priceCentsPerUnit": 461,
+      "marketQuoteUnit": "bu",
+      "effectivePriceCentsPerUnit": 461,
+      "grade": "US No. 1",
+      "mycotoxinRisk": 0,
+      "mycotoxinSuspect": false,
+      "grossQuantity": 100,
+      "paidQuantity": 100,
+      "scaleShrinkQuantity": 0,
+      "scaleShrinkPct": 0,
+      "grossRevenueCents": 46100,
+      "dryingFeeCents": 0,
+      "dryingFeeStatus": "unavailable",
+      "revenueCents": 46100,
+      "frictionCents": 115,
+      "netRevenueCents": 45985,
+      "deliveryEnforcementEnabled": false
+    },
+    "cashDelta": 45985,
+    "cashAfter": 9905251,
+    "cornAfter": 461,
+    "shockStillActive": [
+      "shock-fuel-rationing"
+    ]
+  }
+}

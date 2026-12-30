@@ -1,38 +1,77 @@
-# Stage 7: Storm, flood and weather damage
+# 7. Storm, flood and weather damage
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Verify `applyStructureWeatherDamage` caps storm damage at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`
+and flood exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` for `STRUCTURE_DAMAGE_EVENT_IDS`, and
+that damaged generator assets feed the same condition and service gates.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | damage applied by the events system; notices and status tools expose the result |
-| Reachable | PASS | `events.ts` calls weather damage for every triggered damage event |
-| Executed | PASS | `applyStructureWeatherDamage` / `applyFloodAssetExposure` mutate generator condition |
-| Effective | PASS | same condition/failed gates drive power and NAV; no parallel book |
-| Observable and recoverable | PASS | `STRUCTURE_STORM_DAMAGE` / flood notices name the repair tool |
-| Settled and durable | PASS | condition/resale stamps persisted, once-per-event idempotency |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Storm event id list | `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS` = `fire`, `hail`, `derecho`, `blizzard`, `winter_storm` | pass | source-verified |
+| Storm cap 40 | `#MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`; `applyStructureWeatherDamage` uses `min(40, severity × 40)` for structures and assets | pass | source-verified |
+| Flood cap 15 | `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`; `applyFloodAssetExposure` caps base exposure at 15 | pass | source-verified |
+| Flood runoff extra capped | `#FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10`; `exposurePctFor` caps at 25 | pass | source-verified |
+| Events wires asset ids | `src/farmbench/engine/events.ts` `exposedInfrastructureAssetIds` passed as `assetIds` to `applyStructureWeatherDamage` | pass | source-verified |
+| Asset failure threshold on weather | `failedAssetStamp` sets `failed` when condition ≤ `STRUCTURE_FAILED_CONDITION_PCT` (20) | pass | source-verified |
+| One charge per event per asset | `lastStormDamageEventId` / `lastFloodDamageEventId` short-circuit | pass | source-verified |
+| Damaged generator feeds same gates | condition is read by `generatorInfrastructureFactor` / NAV | pass | source-verified |
+| Flood protection respects `throughDay`/year | `applyFloodAssetExposure` uses `asset.floodProtected === true` for assets (machines/structures use `floodProtectionActive`) | **gap** | source-verified |
+| Damage notice names damaged ids | `applyStructureWeatherDamage` notice reports counts, not `damagedAssetIds` | minor gap | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action.** No direct tool applies weather damage; `get_infrastructure_status` and `get_power_status` disclose post-event state; `protect_flood_assets` (infrastructure.ts order 60, `M/A/E`) is the priced pre-flood protection tool.
-- **Registration / availability predicate.** Engine event system; no tool predicate.
-- **Handler / engine mutation.** `src/farmbench/engine/events.ts:1177–1202` collects `exposedInfrastructureAssetIds` from **all** infrastructure assets (including the generator) and calls `applyStructureWeatherDamage(base, {eventId, severity, assetIds: exposedInfrastructureAssetIds, clock, seed})` for events in `STRUCTURE_DAMAGE_EVENT_IDS` (`fire`, `hail`, `derecho`, `blizzard`, `winter_storm`). `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (1307–1447) caps storm damage at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (123), lowers asset `conditionPct`, accumulates `stormDamagePct`, stamps `lastStormDamageEventId` (once per event), promotes `failed` via `#failedAssetStamp` at ≤20, and emits `STRUCTURE_STORM_DAMAGE` with `repair_structure`/`repair_infrastructure_asset`.
-- **Flood path.** `events.ts:1203–1221` calls `#applyFloodAssetExposure` for an active flood with an open incident. `infrastructure-assets.ts#applyFloodAssetExposure` (1742–...) caps base exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (126) plus up to `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10` (129) for fields with persisted drainage runoff; one charge per event id; assets use the same `conditionPct`/`failedAssetStamp` gates. `protect_flood_assets` sets `floodProtected` stamps consumed by this path.
-- **Scheduler/Night caller.** Events run inside `tick.ts#CANONICAL_SYSTEM_ORDER` as the `events` slot, before scheduler/finance; damage therefore reaches the same Night power and NAV reads.
-- **Persisted state and invariants.** `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`, `lastFloodDamageEventId`, `floodProtected*` on the asset; `#assertInfrastructureState` bounds these and the invariants reject unknown dates.
-- **Observation/alert.** `STRUCTURE_STORM_DAMAGE` notice with ids and repair tool; `observation.infrastructure.assets` shows `floodProtected` (observe-views.ts:2843–2856); asset-watch row turns `blocked` at low condition.
-- **Ledger/NAV settlement.** No direct cash post from damage; condition loss reduces `infrastructureAssetNavValueCents` (stage 9) and can disable power (stage 6). Repair restores both.
+- **Public tool/action:** storm/flood events are engine-scheduled, not directly invoked. Mitigation
+  tools are `protect_flood_assets` (accepts machine, structure and infrastructure ids) and
+  `respond_to_incident`.
+- **Availability predicate:** events system runs in canonical order after climate; flood asset
+  exposure runs only at Night when an overdue open flood incident exists.
+- **Engine mutation:** `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`
+  computes `damagePct = round(min(40, severity × 40))` per asset (hail is additionally swath-scaled),
+  subtracts it from `conditionPct`, accumulates `stormDamagePct`, stamps `lastStormDamageEventId`
+  and calls `failedAssetStamp`. `#applyFloodAssetExposure` applies up to 15% (25% with runoff), with
+  the same stamps and failure promotion.
+- **Scheduler/Night caller:** `src/farmbench/engine/events.ts` event system calls
+  `applyStructureWeatherDamage` for storm ids and `applyFloodAssetExposure` for the Night flood
+  branch. `runTick` executes events after climate.
+- **Persisted state and invariants:** `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`,
+  `lastFloodDamageEventId`, `failed`, failure date. `assertInfrastructureState` validates bounds.
+- **Observation / alert:** `STRUCTURE_STORM_DAMAGE` and `FLOOD_ASSET_DAMAGE` notices name the
+  repair tools; `get_infrastructure_status` and `projectAssetWatch` expose the resulting condition,
+  `stormDamagePct`, failed state and repair tool.
+- **Ledger / NAV settlement:** no direct cash for asset damage. NAV falls via
+  `infrastructureAssetNavValueCents` (condition ratio) and a failed asset also takes the repair-cost
+  write-down. There is no separate asset resale field, so no readjustment is needed.
+- **Repeatability:** one event cannot charge the same asset twice; later years can roll again.
 
-## Entity-specific checks
+## Defect detail
 
-- A damaged generator feeds the **same** condition/failed book as inspection and Night failure; no separate "storm-damaged generator" state exists. Source-verified.
-- `STRUCTURE_DAMAGE_EVENT_IDS` does not include `flood`; flood is handled by `#applyFloodAssetExposure` (a separate helper with the same condition/failed gates), not by `applyStructureWeatherDamage`. The prompt's phrasing that `applyStructureWeatherDamage` caps flood exposure is therefore imprecise but the capability is live.
-- Flood exposure can reach 25% (15 + 10 runoff bonus) on a field with persistently failed drainage; the published `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` is the *base* cap, with the extra budget explicitly published as `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT`. Recorded as an informational nuance, not a defect.
+- **F-GEN-11 (Low):** `applyFloodAssetExposure` reads `const wasProtected = asset.floodProtected === true;`
+  for infrastructure assets, while machine and structure branches call
+  `floodProtectionActive({protectedFlag, throughDay, stampedYearIndex, yearIndex, day})`. As a
+  result an asset's `floodProtectedThroughDay` / `floodProtectedYearIndex` stamps are ignored —
+  protection placed earlier is consumed by the first flood night regardless of expiry.
+- **Observation gap (F-GEN-13, Low):** the `STRUCTURE_STORM_DAMAGE` notice reports counts but not
+  `damagedAssetIds`, so the agent must call `get_infrastructure_status` to learn which generator
+  was hit.
 
-## Findings
+## Gate assessment
 
-- No stage-specific finding.
+| Gate | Result |
+|---|---|
+| Exposed | pass (mitigation tools plus observations) |
+| Reachable | pass (non-zero event probability; flood and storms are wired) |
+| Executed | pass |
+| Effective | pass — condition, failure and NAV all move |
+| Observable/recoverable | **partial** — notices lack the damaged asset ids; failure propagated |
+| Settled/durable | pass |
+| Repeatable/economical | pass (annual event caps) |
 
-Back to the [pack index](README.md).
+## Status
+
+**Fully functional** for the main storm/flood chain, with two low-severity caveats (F-GEN-11 and
+the notice id omission).
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

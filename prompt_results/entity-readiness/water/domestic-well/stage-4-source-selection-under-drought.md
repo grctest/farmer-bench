@@ -1,52 +1,36 @@
-# Stage 4 - Source selection under drought (domestic well)
+# Stage 4 — Source selection under drought
 
-**Verdict: Partially functional** [source-verified]. The selection predicate, ordering, well/reclaimed/surface availability curves and `get_water_status` disclosure are implemented and deterministic. Two gaps remain: the drought cut reads only declared drought *events* while the agronomy ET/rain path also treats a drought *climate regime* as drought (DW-10), and the reclaimed curve has no catalog row (DW-12). Selection is advisory: `buy_water_right` never calls it.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. No runtime probe: for seed `3` I cannot re-derive whether a drought event fires without running the engine, so I reason about the function, not one realized season.
+Verify `selectWaterSource` filters on annual volume after the drought cut and positive availability, sorts by cost, reliability then id, and that the well cut (`1 − 0.25·severity`), reclaimed cut (`1 − 0.1·severity`) and surface cutoff (`0.35 + (1 − reliability)·0.5`) are deterministic for a seeded drought and visible through `get_water_status`.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
+| Gate item | Evidence | Class |
 |---|---|---|
-| Exposed | pass | `get_water_status` publishes `droughtSeverity`, `recommendedSourceId` and one row per source with `availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `settledCostCentsPerMl`, `pumpEfficiency`, `recommended`; `fieldDecisionProjection` publishes the same source views. |
-| Reachable | pass | Read-only paths in every phase (`get_water_status`) or field status. |
-| Executed | pass | `selectWaterSource` runs in the real handler, not a helper only. |
-| Effective | partial | It only recommends. `buy_water_right` takes an explicit `sourceId` and never consults the recommendation; the drought cut that matters for settlement is applied separately in `wellCapacityMm`. |
-| Observable | pass | `availabilityFactor` (0.75 for the well at severity 1), `capacityLpm` (104 at severity 1) and `recommended` are visible, and the rejection `SOURCE_UNAVAILABLE_DROUGHT` names the drought when a source is unpurchasable. |
-| Settled | n/a | No ledger or NAV effect from selection. |
-| Repeatable | pass | Pure deterministic function of the catalog, severity and required volume. |
+| Selector | `src/farmbench/catalog/water.ts#selectWaterSource({catalog, requiredMl, droughtSeverity?, requiredDailyLpm?})` | source-verified |
+| Filter | `waterSourceDroughtAvailability(source, severity) > 0` **and** `source.annual_limit_ml * availability >= requiredMl` **and** (when supplied) `waterSourceDailyCapacityLpm(source, severity) >= requiredDailyLpm` | source-verified |
+| Sort | `waterSourceCostCents(left, requiredMl) − right` → `reliability_pct` desc → `compareCodeUnits(left.id, right.id)`; deterministic, no RNG | source-verified |
+| Input validation | negative/non-finite `requiredMl`, `requiredDailyLpm` throw `RangeError`; severity clamped 0..1 | source-verified |
+| Well cut | `source_type === 'well'` → `1 − droughtSeverity * 0.25` (domestic_well: 1.0 → 0.75) | source-verified |
+| Reclaimed cut | `source_type === 'reclaimed'` → `1 − droughtSeverity * 0.1` (catalog helper) | source-verified |
+| Surface cutoff | `cutoff = 0.35 + (1 − reliability_pct/100)*0.5`; `droughtSeverity >= cutoff ? 0 : 1 − severity/cutoff`. `river_surface_right` at 75% → cutoff 0.475 | source-verified |
+| Seeded drought severity | `src/farmbench/engine/water-rights.ts#droughtSeverityForState` reads the active `drought` event and `eventSeverityMagnitude` from the seeded event system; absent event → 0 | source-verified |
+| Caller wiring | `src/farmbench/tools/registry/water.ts#get_water_status` calls `selectWaterSource` with `requiredMl` derived from crop soil deficit × stage weight (or the sum of held right limits), `requiredDailyLpm` from the same demand, and the live drought severity; `recommendedSourceId` + per-source `recommended` published | source-verified |
+| Observation of states | `sources[]` publishes `droughtSeverity`, `availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `reliabilityPct`, `recommended`; `recommendationBlocked {reason, enablingTool:'buy_water_right'}` when none qualifies | source-verified |
+| Other readers | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` builds the same `sourceViews` and picks the cheapest available; `#waterService` embeds `droughtSeverity` and `curtailment.advisoryRisk` from `waterPriorityAdvisory` | source-verified |
+| Determinism check | no `uniform`/`rng` call inside the selector; the only seeded input is the drought event severity | source-verified |
 
-## Trace
+Worked numbers (source-derived): at severity 0, `domestic_well` availability 1.0, cost 22¢/ML (catalog) / 33.23¢/ML (settled); `river_surface_right` 0.9 (comfortable) and 9.9¢/ML → cheaper if within annual volume. At severity 0.5, surface 0 (≥ cutoff 0.475) while the well is 0.875 (21.875 ML). At severity 1, the well is 0.75 (18.75 ML) and surface 0. So a required volume above 18.75 ML leaves **no** eligible catalog source → `recommendationBlocked`.
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `get_water_status` (`water.get_status`, order 103, `*`); source views also ride `get_field_status`/`get_observation` through `fieldDecisionProjection`. |
-| Registration/availability predicate | Admitted in all phases; no state predicate. |
-| Handler | `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`. |
-| Engine mutation | None. Reads `droughtSeverityForState`, `eventSeverityMagnitude`, `selectWaterSource`, `waterSourceDroughtAvailability`, `waterSourceDailyCapacityLpm`, `waterSourceCostCents`, `waterSourceReliableFlowLpm`. |
-| Scheduler/Night caller | The `events` tick system writes `EventState` start/expiry; the `climate` system writes the regime. No water code writes either. |
-| Persisted state/invariants | `state.events` (eventId, severity, startTick, expiresAtTick, compoundFactor), `state.climate.regime`. |
-| Observation | `data.sources[]`, `data.recommendedSourceId`, `data.recommendationBlocked` (`no_catalog_source_available_under_drought` at severity 1, otherwise `no_catalog_source_meets_required_volume`), and `waterService.droughtSeverity`. |
-| Ledger/NAV settlement | None. |
-| Exact source symbols | `src/farmbench/catalog/water.ts#selectWaterSource`, `#waterSourceDroughtAvailability`, `#waterSourceDailyCapacityLpm`, `#waterSourceReliableFlowLpm`, `#waterSourceCostCents`; `src/farmbench/engine/water-rights.ts#droughtSeverityForState`, `#droughtAvailabilityForSource`, `#catalogWaterSourceForType`; `src/farmbench/engine/events.ts#isEventActive`, `#eventSeverityMagnitude`, `#droughtActiveForState`, `#EVENT_SEVERITY_MAGNITUDE`; `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`. |
-| Evidence class | source-verified. |
+## Gate verdicts
 
-## The three cuts, exactly as coded (source-verified)
-
-`waterSourceDroughtAvailability(source, s)` with `s` clamped by callers and validated to `[0,1]`:
-
-- well: `1 - 0.25 s` (domestic well: 1.0 -> 0.75).
-- reclaimed: `1 - 0.10 s` (no catalog row exists; unreachable from `selectWaterSource`).
-- surface: `cutoff = 0.35 + (1 - reliability) x 0.5`; `s >= cutoff` -> 0, else `1 - s/cutoff`. For `river_surface_right` (75% reliability) `cutoff = 0.475`.
-
-`droughtSeverityForState` returns 0 unless a `drought` event is active at `state.clock.ticks`; otherwise `clamp(eventSeverityMagnitude(event), 0, 1)`, where the shipped bands are low 0.4, medium 0.7, high 1.0, amplified by `max(1, compoundFactor)` and capped at 1. The shipped `drought` event has severity `high`, so a plain drought event means a 25% well cut; a compounded event cannot exceed it.
-
-Determinism: severity is a pure function of persisted event state, and event state is generated from the seed by the `events` system. A fixed seed therefore fixes the cut, but I did not run seed `3`, so the realized drought for that seed is **not re-probed**.
-
-`selectWaterSource` predicate as coded (stricter than "limit >= required"): `availability > 0` AND `annual_limit_ml x availability >= requiredMl` AND (when `requiredDailyLpm` is supplied) `waterSourceDailyCapacityLpm >= requiredDailyLpm`; ordering is ideal energy cost for `requiredMl`, then reliability descending, then code-unit id.
+- **Exposed** — pass. Selection is a pure catalog helper reached from two live readers.
+- **Reachable** — pass. `get_water_status` is phase `*`.
+- **Executed** — pass (read path; no mutation).
+- **Effective** — pass for the domestic well and surface curves; a depleted surface right drops out while the well keeps pumping at 75%.
+- **Observable** — pass. Every per-source cut is published, plus the blocked reason and the enabling tool.
 
 ## Findings
 
-- **DW-10 (Medium)** - drought event cut vs drought regime. See [findings-and-fixes.md](findings-and-fixes.md#dw-10).
-- **DW-12 (Low)** - unreachable reclaimed curve and lost reliability in `WaterSourceLike`. See [findings-and-fixes.md](findings-and-fixes.md#dw-12).
-- **DW-13 (Low)** - per-field capacity readout uses the well curve for every source type. See [findings-and-fixes.md](findings-and-fixes.md#dw-13).
+- **DW-06 (Low)** — the engine-side `droughtAvailabilityForSource` used by `wellCapacityMm`/`fieldWaterBudgetView` resolves the curve by **source type** (first catalog row) and falls back to the well curve when no catalog row exists. A `reclaimed` right therefore gets the 25% well cut in engine settlement even though the catalog helper defines a 10% cut. Latent while the catalog has no reclaimed source, but it will bite the moment one is added.

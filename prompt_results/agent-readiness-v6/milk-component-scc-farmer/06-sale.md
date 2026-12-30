@@ -1,77 +1,86 @@
-# Stage 6 — Sale
+# 06 — Sale
 
-**Verdict: Partially functional.**
+## Scope
 
-`sell_product product=milk` is a real, once-only, engine-quoted posting behind one
-shared sale gate; caller prices, grades, SCC and tank temperature are echoed rather
-than applied. The gaps are reachability and parity: `sell_product` vanishes when the
-last herd leaves even if a raw milk lot remains, withdrawal is checked herd-wide
-instead of by lot lineage, fractional pounds are rejected, and the alternate milk
-outlets share the same cash settlement rather than distinct economics.
+Trace `manage_livestock action=collect product=milk unit=kg`, raw-lot minting, and
+`sell_product product=milk`: withdrawal/SCC/temperature parity, caller overrides,
+spoilage, cash and processor acceptance.
+
+## Stage verdict
+
+**Partially functional (source-verified).** Lot minting, the shared processor gate,
+withdrawal/temperature parity, caller-override rejection, spoilage, cash settlement
+and traceability all work. Defects: the SCC ceiling differs between collect and
+sale (MC-05), alternate outlets bypass milk quality (MC-06), the tank-capacity gate
+is soft (MC-04), multi-herd temperature can disagree (MC-03), and a `unit=kg` milk
+lot is not settleable through `sell_product` (MC-13).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `sell_product` at `src/farmbench/tools/registry/markets.ts:912`; handler `sellLivestockProduct` at `src/farmbench/tools/livestock/registry-livestock-sales.ts:476`. Generated schema admits `product`/`productId`, `qty`/`quantity`, `unit`, `channel`, `lotId` via `fallbackArgKeysFor` | source-verified |
-| Reachable | Partial | admitted when a herd of the product species exists, or via `hasValueAddedInventory` for processed lots (`registry.ts:1041-1078`); a raw `milk` lot with no herd leaves `sell_product` unavailable. `unit=kg` on a dairy collect maps to `cull-cow`, not milk (`registry-livestock.ts:439-447,1234,1593-1604`) | source-verified |
-| Executed | Pass | `sellLivestockProduct` → caller-price rejection (`registry-livestock-sales.ts:517-530`) → lot lookup (`616-645`) → lineage gate (`741-756`) → residue/traceability (`757-769`) → certification (`930-934`) → `milkOutletBlock` (`965-1006`) → `milkAndBlock` (`1008-1043`) → pricing (`1155-1221`) → settlement (`1242-1296`) → stock decrement (`1301-1360`) | source-verified |
-| Effective | Partial | `milkSettlementValueCents` applies the persisted blended lot multiplier; `livestockProductBaseQuoteCents` uses catalog 42 c/lb; caller `tankTempC`, `milkFatPct`, `scc`, `grade`, `priceCents` are echoed in `ignoredArgs` (`487-515`). `milkOutletBlock` caps processor at 1.25 but settlement does not | source-verified |
-| Observable / recoverable | Pass | specific codes `INVALID_SALE`, `INSUFFICIENT_INVENTORY`, `MILK_HOLD`, `SCC_DUMPED`, `COOLER_FAILURE`, `WITHDRAWAL_BLOCKED`, `ANTIBIOTIC_SCREEN_POSITIVE`, `TRACEABILITY_INCOMPLETE` with enabling tools; result publishes per-lot residue rows, lineage and milk factors (`registry-livestock-sales.ts:1603-1612`) | source-verified |
-| Settled / durable | Pass (code) | `livestockSaleBookValueEntries` removes proportional book value with a balanced cash/inventory posting; lot quantity and value decremented once; `Number.isSafeInteger(revenueCents)` required (`1290-1296`). Ledger balance and cash invariant enforced (`ledger.ts:150-189`, `invariants.ts`) | source-verified |
-| Repeatable / economical | Not re-probed | no collect/sale cycle executed; one-seed profitability not established | not re-probed |
+| Gate | Public surface | Registration → availability | Handler / engine | Persisted state | Evidence |
+|---|---|---|---|---|---|
+| Exposed | `manage_livestock action=collect product=milk` | `livestockToolEntries`, phase `M/A/E`, prerequisite `livestock` | `collectLivestock` | lot with `milkFatPct`, `milkProteinPct`, `scc`, `grade`, `netPriceMultiplier`, `origin` | source-verified |
+| Exposed | `collect ... unit=kg` | same | `rawInputProductId('milk') = 'milk'`; `lotQuantity = round(stockUnits / LB_PER_KG)`; `lotUnit = 'kg'` | kg-denominated milk lot | source-verified |
+| Exposed | `sell_product product=milk` | `marketsToolEntries`, order 52, phase `M/A/E`, `LIVESTOCK_ONLY_TOOLS` via `hasDomain(livestock)` | `sellLivestockProduct` | cash, inventory, ledger | source-verified |
+| Reachable | milk hold / antibiotic / withdrawal / quarantine | `milkHoldStatus`, `antibioticScreenPositive`, `checkLivestockSaleAllowed`, `livestockSaleGate`, `matchingWithdrawalActive` | all return specific codes with `enablingTool` | read from herd | source-verified |
+| Executed | dispatch validation | `validateToolArgs` (Ajv) + `normalizeToolArgKeys`; `fallbackArgKeysFor('sell_product')` / `manage_livestock` include `product`, `qty`, `quantity`, `unit`, `herdId`, `animalIds`; `product` maps to `product_id`; `qty`/`quantity` parsed by handler | `invokeTool` | — | source-verified |
+| Effective | parity processor gate | `milkOutletBlock` uses the persisted lot quality; `bulkTankObservation` temperature; `milkSettlementValueCents` applies the frozen multiplier | `milkOutletBlock` | cash | source-verified |
+| Effective | caller overrides rejected | `ignoredLotOutletArgs` + explicit ignored list (`tankTempC`, `scc`, `milkFatPct`, `milkProteinPct`, `netPriceMultiplier`, ...); price args rejected (`INVALID_SALE`) | `ignoredCallerArgs` | — | source-verified |
+| Effective | spoilage | `milkSpoilageShare(tankTempC, daysUncollected*24)`; `daysUncollected` from oldest `lastMilkDay` across dairy herds | — | revenue reduced | source-verified |
+| Effective | payout | `milkCollectValueCents` (book) + `milkSettlementValueCents` (sale); `livestockSaleBookValueEntries` posts balanced entries | `postLedgerEntry` | `finance.cashCents`, `inventory` | source-verified |
+| Durable | lot unique id & safe ints | `LIV-${herd.id}-${y}-${d}-${phase}-${postings+1}`; `assertUniqueIds`; collect checks `Number.isSafeInteger(valueCents)` | `invariants.ts#assertUniqueIds` | state invariant | source-verified |
 
-## Full trace
+## Trace detail
 
-1. **Expose/availability**: `availableToolsForState` filters by phase, `available`,
-   `prerequisite`, then `LIVESTOCK_ONLY_TOOLS`; `sell_product` is admitted with a herd
-   or processed/value-added inventory (`registry.ts:1054-1088`).
-2. **Validate**: dispatcher `invokeTool` → guard chain → `validateToolArgs`
-   (`runner/tool-validation.ts:252-327`) → `normalizeToolArgKeys` (`registry-types.ts:354`)
-   → `invokeToolCore` (`runner/dispatcher.ts:1084`, validation at `1362`).
-3. **Handler authorization**: `sellLivestockProduct` rejects caller price keys,
-   resolves the catalog product (`category === 'livestock'`), maps species, checks
-   honey API gates only for honey, and echoes ignored attestation keys.
-4. **Lineage/safety**: `lotSourceHerdIds`/`traceabilityComplete`, `lotFoodSafetyBlock`,
-   `livestockProductGateBlock` over `lineageHerds` (milk hold, unified livestock sale
-   gate), residue test when required.
-5. **Milk quality gate**: `bulkTankObservation(all dairy herds)` → `milkOutletBlock`
-   (grade, SCC, dump, caller overrides) → `milkAndBlock` (withdrawal/temp/400k SCC).
-6. **Price**: catalog quote × quantity × certification/welfare stage →
-   `milkSettlementValueCents(baseRevenueCents, blended lot netMultiplier)` → dump and
-   spoilage haircuts (unreachable above 4 °C) → integer revenue check.
-7. **Stock/ledger/NAV**: proportional lot decrement, `livestockSaleBookValueEntries`
-   posting, standing/reputation update; NAV reads inventory/cash from ledger balances.
-8. **Invariants**: unique lot ids (`LIV-<herd>-<year>-<day>-<phase>-<posting>`), safe
-   integer value/revenue, balanced ledger, cash/ledger agreement.
+- **Collect (lb):** requires a delivered parlor or robot, a serviceable bound tank,
+  no milk hold, no positive antibiotic screen, a non-positive withdrawal gate, and
+  held `productUnits > 0`. It runs `milkAndBlock` with the bound herd's `tankTempC`
+  and `sccLimit: 400` (MC-05), derives components, prices the lot, persists the
+  grade/multiplier, draws `productUnits`, books the lot at catalog value and opens
+  `inventory` (debit) / `livestock_sales` (credit).
+- **Collect (`unit=kg`):** `rawInputProductId('milk') === 'milk'` and the catalog
+  unit is `lb`, so the kg branch is accepted; the lot is minted with
+  `productId: 'milk'`, `unit: 'kg'`, `quantity: round(stockUnits / LB_PER_KG)`.
+  `sellLivestockProduct` filters `lot.unit === 'lb'`, so a kg lot cannot be sold
+  here (it is a processing input). This is fine for a processor-only persona **only
+  if** `unit` is left at its default; it is a trap otherwise (MC-13).
+- **Sale gate order:** product/lot resolution → milk-hold → withdrawal/quarantine
+  (`livestockProductGateBlock` → `livestockSaleGate`) → traceability/residue →
+  certification/welfare stage multiplier → per-lot `sharedOutletLotBlock` →
+  `milkOutletBlock` (grade/SCC/dump) → `milkAndBlock` (withdrawal/SCC at 750) →
+  settlement. `tankTempC` is not clamped: `bulkTankObservation(welfareHerds)`
+  supplies the head-weighted temperature, so a warm tank raises the price cut or
+  refuses (`dumpShare >= 1` → `COOLER_FAILURE`).
+- **Spoilage & dump:** `revenueCents` is cut by `(1 - tankDumpShare)` and
+  `(1 - milkSpoilageShare)`; a full dump refuses.
+- **Overrides:** all quality/price/scc/fat/protein/grade/outlet/`tankTempC` caller
+  keys are reported in `ignoredCallerArgs`; explicit price args return
+  `INVALID_SALE` (`product price is catalog-controlled`).
+- **Lot lineage:** sale output includes `lotLineage` (`lotId`, `sourceLotId`,
+  `sourceHerdIds`) when a residue test ran; residue tests scope to the lot's own
+  source herd via `lotWithdrawalProbe`.
+- **Repeat cycles:** sale decrements `lot.quantity`/`valueCents`; a second collect
+  creates a new lot id because the ledger posting count has advanced. The consume
+  cycle is repeatable by construction; no runtime probe confirms it.
 
-## Findings and leads
+## Gaps
 
-- **Medium (MF-12)**: `sell_product` is in `LIVESTOCK_ONLY_TOOLS` and, without a herd,
-  is admitted only for `processed_*` inventory or value-added lines/batches
-  (`registry.ts:1058-1077`). A raw `milk` lot left after the herd is sold/dies cannot
-  be sold. Fix: admit `sell_product` when any inventory lot has a livestock product id
-  (or `milk`/`honey_extracted`), not only processed inventory.
-- **Medium (MF-04)**: withdrawal is checked as `welfareHerds.some(!checkLivestockSaleAllowed(...))`
-  over every dairy herd (`registry-livestock-sales.ts:950-957`), although
-  `sourceHerdIds`/`lineageHerds` and `lotWithdrawalProbe` already exist (`741-749`,
-  `food-safety.ts:188-213`). One treated herd blocks clean lots.
-- **Low (MF-16)**: `if (!Number.isSafeInteger(quantity) || quantity <= 0)` rejects
-  fractional milk pounds (`registry-livestock-sales.ts:635-638`), while
-  `markets.ts#sellSpotLot` explicitly allows fractional kg/lb/L. Fractional remainders
-  also occupy the bulk tank (`bulkTankOccupancyLitres`). Fix: allow fractional
-  quantities for continuous inventory units (`lb`, `kg`, `L`), keep whole units for
-  `head`/`dozen`/`bunch`.
-- **Low (MF-17)**: alternate milk outlets (`donation`, `feed_diversion`,
-  `custom_slaughter`, `insurance`, `salvage`, `collateral`) change the payable ceiling
-  (1.0 vs 1.25) but all post the same cash sale (`dairy-operations.ts:841-850`,
-  `registry-livestock-sales.ts:965-980`). Either give each distinct settlement
-  semantics or rename them as buyer channels.
-- **Historical lead (not re-probed)**: the prior audit's `P1` registry observation
-  (raw milk + no herd ⇒ `sell_product: false`; processed lot ⇒ `true`) is consistent
-  with current `availableToolsForState` but was not re-run.
-
-## Not verified
-
-No dispatcher call, sale or replay was executed (`not re-probed`). Single posting under
-replay is argued from the dispatcher idempotency map and balanced ledger, not observed.
+- **MC-05 (High):** SCC ceiling split (collect 400 vs sale/calibrated 750).
+- **MC-03 (Medium):** collect gates the bound herd's `herd.tankTempC`; sale gates
+  the head-weighted average across **all** dairy herds (`bulkTankObservation`).
+  Multiple herds with different tank temperatures can make collect pass while sale
+  refuses (or the reverse).
+- **MC-04 (Medium):** tank-capacity check
+  `if (usedL > tank.milkCapacityL)` (a) is off by one (`==` passes) and (b) does
+  not add the incoming `stockUnits` litres; there is no invariant bounding
+  `bulkTankOccupancyLitres` against capacity, and `finalizeHerdTick` silently
+  clamps held units to `BULK_TANK_CAPACITY_L` (2000 L) without a loss posting.
+- **MC-06 (High):** alternate outlets do not enforce milk quality. `sell_product`
+  accepts `outlet` from `MILK_ALTERNATE_OUTLETS` and routes through
+  `milkOutletBlock`, but the separate `donate` tool (community) and neighbour trade
+  use `lotConsumptionBlock` / `neighbourSaleBlock`, which contain no SCC or tank
+  temperature gate; a warm-tank or high-SCC milk lot can be donated.
+- **MC-13 (Medium):** `collect unit=kg` mints a kg milk lot that `sell_product`
+  cannot settle (only `lb` lots are matched). The persona does not process dairy, so
+  this path is a dead end unless documented.
+- No runtime probe was run.

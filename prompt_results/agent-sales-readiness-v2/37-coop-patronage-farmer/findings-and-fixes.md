@@ -1,215 +1,152 @@
-# Findings and fixes - co-op patronage, equity, capital calls and failure
+# Findings and fixes — co-op patronage farmer
 
-**Verdict: PARTIALLY READY.** The core value loop is live and settles real money, equity, NAV and
-standing through the public tool surface. The documented day-365 patronage settlement cannot pay,
-the delivery-booking seam is inconsistent with the receiving capacity it books against, and the
-failed/departed membership state is not enforced.
+Re-derived from current source and fixed-seed (`--seed 1`) dispatcher probes on
+2026-12-29. Findings are severity-ranked; every finding cites a file/symbol with
+its live-caller chain or a fixed-seed probe from `run/`.
 
-Evidence labels: **source-verified** = file/symbol + live-caller chain read in this checkout;
-**runtime-probed** = executed here on seed `1` through the public dispatcher (no provider, no test
-suite; scripts and raw output in [08-settlement-and-evidence.md](08-settlement-and-evidence.md)).
-Line numbers are from this checkout.
+## Negative finding (suspected seam disproven)
 
-## High
+The prompt suspected that `patronageSplitCents` and `coopEquityValueCents` were
+advisory calculators never called by `patronageNight` and scoring.
 
-### CP-01 [High] `deliver_to_coop` double-counts a delivery booking and uses a different capacity authority than `schedule_delivery`
+**This seam does not exist in the current tree.**
 
-- **Where:** `src/farmbench/tools/registry/community.ts:631-663` (`deliver_to_coop`:
-  `coopBookings` filter, `bookedCoopBu`, `if (bookedCoopBu + bushels > capacityBu)`), with
-  `capacityBu` from `catalog.markets.channels` (`:631-634`) = `4000`
-  (`src/farmbench/catalog/data/markets/markets.json:43-61`). The booking is written by
-  `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` at `:717-727` and capacity-gated at
-  `:676-693` through `receivingCapacityBu` (`logistics.ts:133-142`) = `6000`
-  (`src/farmbench/catalog/data/grain-handling/receiving.json:16-19`).
-- **Live chain:** `schedule_delivery` -> `scheduleHaulBooking` -> scheduled `delivery` row
-  (`rankedBuyerId: 'coop_contract'`, `quantity`) -> `deliver_to_coop` reads the same row back into
-  `bookedCoopBu` and adds the delivery again.
-- **Evidence:** runtime-probed with a staged 3,000-bu booking (the exact shape the booking writes):
-  2,500-bu delivery -> `SLOT_FULL {booked:3000, bushels:2500, capacityBu:4000}`. `schedule_delivery`
-  reported `capacityBu: 6000` for the same buyer.
-- **Impact:** booking capacity as instructed blocks the delivery it was booked for; a booking above
-  4,000 locks the day out entirely.
-- **Fix:** use one capacity authority (`receivingCapacityBu(catalog, 'coop_contract')`) and count
-  only *other* bookings: resolve the matching booking first and check
-  `bookedOtherBu + bushels <= capacityBu`. Add a dispatcher regression test "book B, deliver B".
+- `src/farmbench/engine/finance/transfers-night.ts#patronageNight` (line 78)
+  calls `patronageSplitCents(totalPatronage, PATRONAGE_CASH_PCT)` and posts both
+  ledger legs.
+- `patronageNight` is called from
+  `src/farmbench/engine/finance-system.ts#createFinanceSystem` (line 167).
+- `src/farmbench/engine/scoring.ts#defaultPricers.coopEquity` (line 329) calls
+  `coopEquityValueCents(...)`, so the 15% haircut enters every `computeNav`.
+- Every published co-op helper has a live caller (`scripts/check-helper-callers.ts`
+  and `scripts/caller-presence.ts` both pass).
 
-## Medium
+## Findings
 
-### CP-02 [Medium] A partial co-op delivery consumes the whole booking
+### F1 — P1 — Failed or departed co-op members can still deliver and re-earn patronage
 
-- **Where:** `community.ts:660-663` (`booking = coopBookings.find(quantity >= bushels)`),
-  `:805-808` (`scheduled.filter(item => item.id !== booking.id)`).
-- **Evidence:** runtime-probed: 1,000-bu delivery cleared a 3,000-bu booking
-  (`bookingCleared: DEL-PROBE-1`), leaving `scheduled-after: []`.
-- **Impact:** 2,000 bu of reserved capacity silently vanish; the delivery-miss marker is only
-  reduced by `clearanceBu`.
-- **Fix:** decrement `booking.quantity` by the delivered bushels and delete only at zero (and drop
-  the matching miss marker by the same amount).
+**Evidence:** runtime-probed, `run/probe-coop-gating.output.txt`.
 
-### CP-03 [Medium] The documented day-365 patronage distribution can never pay
+- After a failure (`membershipShares: 0`, `failedYearIndex: 0`),
+  `deliver_to_coop` returned `OK` for a new 1,000 bu lot and recorded it.
+- The following year-1 day-365 Night then paid the failed member patronage:
+  `equityCents: 0 → 2500`, `cashPatronageCents: 2500 → 5000`, while
+  `membershipShares` stayed `0`.
+- After `leave_coop` (`membershipShares: 0`, `leftYearIndex: 0`),
+  `deliver_to_coop` also returned `OK`.
 
-- **Where:** `src/farmbench/engine/finance/transfers-night.ts:62-176` (`patronageNight`,
-  `eligible = delivered - patronized` at `:81-85`), called from
-  `src/farmbench/engine/finance-system.ts:169`; the only writer of the two fields is
-  `community.ts:820-823` (both incremented by the same `conformingBushels`).
-- **Evidence:** source-verified caller inventory; runtime-probed `delivered: 100, patronized: 100`
-  after a delivery.
-- **Impact:** the day-365 event is a no-op for tool-driven volume; only
-  `lastPatronageYearIndex` changes. The day-365 audit reordering exists for a settlement that
-  never happens.
-- **Fix:** choose one authority - (a) keep delivery payment, delete the year-end paying branch and
-  update `lat.md/finance.md`/`finance-night.md`, or (b) stop marking bushels patronized at delivery
-  and settle the remainder at year end. If both are wanted, add an explicit `advancedBushels` field.
+**Root cause:** `src/farmbench/engine/coop-system.ts#coopMembershipActive`
+(line 517) exists specifically so "a failed or departed membership cannot keep
+delivering or paying calls", but only `settleDueCoopCapitalCalls` and
+`join_coop` call it. The mutating surfaces gate on `coop !== undefined` instead:
 
-### CP-04 [Medium] Failed or departed membership is not enforced
+- `src/farmbench/tools/registry/community.ts#deliver_to_coop` (~line 561)
+- `src/farmbench/tools/registry/finance.ts#coop_capital_call` (line 2375)
+- `src/farmbench/tools/registry/finance.ts#schedule_coop_capital_call` (line 2556)
+- `src/farmbench/tools/registry/finance.ts#record_coop_failure` (line 2657)
+- `src/farmbench/tools/registry/finance.ts#leave_coop` (line 2694)
+- `src/farmbench/tools/registry/finance.ts#pay_coop_call` (line 2765)
+- `src/farmbench/engine/finance/transfers-night.ts#patronageNight` (line 78)
 
-- **Where:** `src/farmbench/engine/coop-system.ts:630-717` writes `failedYearIndex` (`:701`) - no
-  reader anywhere in `src/`; `settleDueCoopCapitalCalls` only checks `coop !== undefined`
-  (`:514-515`); `deliver_to_coop` checks only `coop === undefined` (`community.ts:553-560`);
-  `leave_coop` keeps the co-op object with zero shares (`finance.ts:2567-2584`).
-- **Evidence:** runtime-probed: after a failure write-down (`failedYearIndex: 0, shares: 0`),
-  `deliver_to_coop -> OK` (equity 250), `schedule_coop_capital_call -> OK` (25c),
-  `coop_capital_call -> OK` (equity 275). After `leave_coop` (shares 0, cooldown 30): delivery `OK`
-  (equity 250), while `join_coop` returns `COOP_REJOIN_COOLDOWN`.
-- **Impact:** failure and departure have no lasting consequence on the co-op's cash flows; a
-  member can keep earning patronage during the rejoin cooldown and after a declared failure.
-- **Fix:** gate the mutating tools on a live membership (`membershipShares > 0`, no uncleared
-  `failedYearIndex`), cancel scheduled calls on failure/departure, and expose the status on reads.
+**Fix:**
 
-### CP-05 [Medium] "One authoritative call per crop year" is not enforced
+1. In each mutating handler, replace the `coop === undefined` precondition with
+   `if (!coopMembershipActive(state))` returning `PRECONDITION_FAILED` +
+   `enablingTool: 'join_coop'` (or `get_coop_status` when already departed).
+2. In `patronageNight`, guard the payout with `coopMembershipActive(state)` so
+   an inactive membership is never re-credited equity.
+3. Add a regression test: join → deliver → `record_coop_failure` → Night →
+   `deliver_to_coop` must fail with `PRECONDITION_FAILED`.
 
-- **Where:** `finance.ts:2384-2488` (`schedule_coop_capital_call` refuses only an *outstanding*
-  call, `:2441-2459`), `coop-system.ts:119-145` (engine producer checks only the application key and
-  a scheduled row), `coop-system.ts:502-627` (settlement removes the row and writes no year marker).
-- **Doc:** `lat.md/finance.md#Credit and debt` claims a second call for the year is refused.
-- **Evidence:** runtime-probed: three schedule+pay cycles in one year all `OK`; equity
-  `100,000 -> 110,000 -> 121,000 -> 133,100`, cash `9,900,000 -> 9,866,900`.
-- **Impact:** the 10%-of-equity annual cap can be repeated arbitrarily; the engine's day-30 call can
-  also stack after an early tool-paid one.
-- **Fix:** write `coop_call_paid:<year>` at settlement and refuse in both the tool and
-  `scheduleEngineCoopCapitalCall` when present.
+### F2 — P2 — `leave_coop` is not idempotent and re-docks standing
 
-### CP-06 [Medium] The co-op market channel advertises `sell_spot`, which pays neither the co-op premium nor patronage
+**Evidence:** runtime-probed, `/tmp` ad-hoc probe and `probe-coop-gating`
+(neighbour standing 50 → 45 → 40 → 35 across three `leave_coop` calls, each
+`OK`).
 
-- **Where:** `src/farmbench/tools/registry/quotes.ts:355-356` (`get_market_channels`:
-  `channel_type === 'direct' ? 'sell_direct' : 'sell_spot'`), `markets-tool-sell-spot.ts:458-463`
-  (settles the standing-adjusted spot quote only), `community.ts:682-691` (co-op premium paid only
-  by `deliver_to_coop`), `logistics.ts:498-506` (ranked board shows the co-op premium).
-- **Evidence:** source-verified; `coop_contract` is `channel_type: "coop"`
-  (`markets.json:43-61`).
-- **Impact:** an agent following the channel readout sells to the co-op without patronage or the
-  advertised 2% premium.
-- **Fix:** map `coop` channels to `deliver_to_coop` in the readout, and either pay the channel
-  premium in `sell_spot` for that destination or exclude the co-op from the spot ranking.
+**Root cause:** `src/farmbench/tools/registry/finance.ts#leave_coop` (line 2686)
+only checks `coop === undefined`; it then always applies
+`COOP_DEPARTURE_STANDING_PENALTY` and re-stamps `leftYearIndex`/`leftDay`.
 
-### CP-07 [Medium] Observation co-op hints point at the wrong tool in three member states
+**Fix:** return a `PRECONDITION_FAILED` / `ALREADY_DEPARTED` result when
+`!coopMembershipActive(state)` (covers both already-departed and failed), before
+any ledger or standing mutation.
 
-- **Where:** `src/farmbench/engine/observe.ts:4536-4557`.
-- **Evidence:** source-verified: during cooldown it recommends `join_coop` (refused with
-  `COOP_REJOIN_COOLDOWN`); with a scheduled call it recommends `schedule_coop_capital_call`
-  (returns `CALL_ALREADY_SCHEDULED`); `defaulted` is any historical `coop_call_default:` marker and
-  those markers survive `pay_coop_call` (`tests/unit/engine/coop-call-default-debt.test.ts:212-213`
-  expects `NO_DEFAULT` after payment).
-- **Fix:** derive `defaulted` from `coopDefaultExposure(state).debtCents > 0`; recommend
-  `coop_capital_call` for an outstanding affordable call; during cooldown recommend a read or
-  waiting, not `join_coop`.
+### F3 — P2 — `get_market_channels` advertises `sell_spot` as the co-op enabling tool
 
-### CP-08 [Medium] The equity half of patronage is booked to income (taxed at receipt) and the observation's "taxable income" is lifetime
+**Evidence:** runtime-probed (`get_market_channels` returned
+`{"id":"coop_contract", ..., "enablingTool":"sell_spot"}`) + source: only
+`src/farmbench/tools/registry/community.ts#deliver_to_coop` writes
+`deliveredBushels` (`rg deliveredBushels src/farmbench`), which is the sole input
+to `patronageNight`.
 
-- **Where:** `community.ts:771-789` and `transfers-night.ts:135-154` credit `coop_patronage`;
-  `src/farmbench/engine/tax.ts:115-122` includes `coop_patronage` in `TAX_INCOME_ACCOUNTS`, read by
-  `taxYearIncomeCents` (`tax.ts:130-146`). `observe-views.ts:1827` reports
-  `taxableIncomeIncludingPatronageCents` (all-time account balance, `transfers-night.ts:43-59`).
-- **Evidence:** runtime-probed `coop_patronage` balance `500` after a 250/250 split.
-- **Impact:** a member is taxed on the full allocation while receiving only half in cash, and the
-  observation number is not the year's taxable income.
-- **Fix:** if cash-only taxation is intended, credit the equity leg to a non-income account;
-  otherwise document that both qualified allocations are taxable on receipt. Make the observation
-  year-scoped with `taxYearIncomeCents(state)`.
+**Root cause:** `src/farmbench/tools/registry/quotes.ts` (the
+`get_market_channels` row builder, `enablingTool: isDirectChannel ? 'sell_direct' : 'sell_spot'`, ~line 394)
+defaults the enabling tool for every non-direct channel to `sell_spot`.
 
-### CP-09 [Medium] No surface exposes remaining patronage due
+**Fix:** in that row builder, use `deliver_to_coop` when
+`channel.channel_type === 'coop'`, and/or exclude `coop_contract` from the spot
+destination ranking so an agent cannot spend the co-op channel without earning
+patronage.
 
-- **Where:** `src/farmbench/engine/state/types.ts:245-248` (`deliveredBushels`,
-  `patronizedBushels`); `observe.ts:4575-4578` publishes `retainedMarginCents =
-  deliveredBushels x 5c`, which includes already-paid bushels; `observe.ts:2417-2423` documents
-  "patronage due" but carries no due field.
-- **Evidence:** source-verified; runtime-probed `retainedMarginCents` equals total delivered
-  patronage, not a remaining amount.
-- **Fix:** publish `patronageDueCents = max(0, delivered - patronized) x
-  COOP_PATRONAGE_CENTS_PER_BU` and the two bushel fields; rename or remove
-  `retainedMarginCents`.
+### F4 — P3 — `get_coop_status` omits patronage due and delivery/standing state
 
-## Low
+**Evidence:** runtime-probed, `run/probe-coop-season.output.txt`: after delivery
+`get_coop_status` returned only
+`{equityCents, equityValueCents, haircutPct, membershipShares,
+cashPatronageCents, capitalCallCents, lastPatronageYearIndex}`, while
+`get_observation` returned `patronageDueCents: 25000`, `deliveredBushels: 5000`,
+`standing: 61`.
 
-### CP-10 [Low] `get_coop_equity` promises `ignoredArgs` for arguments its schema rejects
-`finance.ts:2088-2095`; runtime-probed `VALIDATION_ERROR` ("must NOT have additional properties")
-for `equityCents`/`haircutPct`. **Fix:** declare the keys (and echo them) or delete the promise and
-dead echo branch.
+**Root cause:** `src/farmbench/tools/registry/observe.ts#get_coop_status`
+(line 1641) returns a hand-built subset instead of the observation block's
+derived view.
 
-### CP-11 [Low] `record_coop_failure` silently ignores its advertised `yearIndex`
-`finance.ts:2500` takes no args; the fallback table advertises `yearIndex`/`year_index`.
-Runtime-probed: `{yearIndex:7}` -> `OK {key:"coop_failure:0", yearIndex:0}` with no `ignoredArgs`.
-**Fix:** validate it against the clock or remove it from the schema.
+**Fix:** extract one `coopStatusView(state)` (equity, haircut value, shares,
+patronage due, delivered/patronized bushels, standing/band, cooldown) and call
+it from both `get_coop_status` and `buildObservation`.
 
-### CP-12 [Low] The unpaid-check exposure leg has no writer
-`coop-system.ts:648` reads `funds["coop_unpaid_check_<year>"]`; repo-wide grep finds no writer, so
-the notice always says `unpaid checks 0c`. **Fix:** book the exposed receivable from unpaid co-op
-deliveries, or drop the leg from `coopFailureExposure` and the notice.
+### F5 — P3 — Pre-delivery premium eligibility is not observable
 
-### CP-13 [Low] NAV basis label and haircut authority disagree
-`NAV_BUCKET_BASES.coopEquity = 'par'` (`scoring.ts:135`), `RAW/FORCED ... coop = 1`
-(`:1065,:1097`), while `coopEquityValueCents` applies 15% before the bucket (`:305`). A future
-non-1 table value would double-haircut. **Fix:** label `'basis'`, keep one haircut authority,
-update `lat.md/glossary.md`.
+**Evidence:** source-verified: `src/farmbench/engine/observe.ts` coop block
+(line 6314) exposes `standing` and `band` but not the premium band/threshold or
+eligibility; `deliver_to_coop` only returns `premiumEligible`/`premiumPct` in
+its post-sale result (`community.ts` ~line 715–727).
+`COOP_PREMIUM_NEIGHBOUR_BAND` and `COOP_PREMIUM_MIN_NEIGHBOUR_STANDING` live in
+`community.ts`.
 
-### CP-14 [Low] Observation `communityTermsMultiplier` is the all-neighbour average
-`observe.ts:4571` -> `community.ts:1774-1776` `averageCommunityStanding`, while the label claims
-co-op buyer terms. **Fix:** pass the `neighbour-coop` standing.
+**Fix:** add `premiumThresholdBand`, `premiumThresholdStanding` and
+`premiumEligible` to the observation `coop` block so the agent can decide before
+delivering.
 
-### CP-15 [Low] `get_coop_status.capitalCallCents` is cumulative paid, not outstanding
-`coop-system.ts:610`, `finance.ts:2362`, `observe.ts:1560`. **Fix:** include the outstanding
-scheduled call rows.
+### F6 — P3 — Observation preferred tool ignores inactive membership
 
-### CP-16 [Low] `deliver_to_coop` cannot be dry-run previewed
-`DRY_RUN_DOMAINS` (`input-schema-fallbacks.ts:328-340`) excludes `community`. **Fix:** add the
-domain or a read-only delivery quote.
+**Evidence:** source-verified: `src/farmbench/engine/observe.ts` coop block
+(line 6314–6342) picks `deliver_to_coop` whenever there is no default/cooldown/
+due call, even when `membershipShares === 0` and `failedYearIndex` is set.
 
-### CP-17 [Low] The nightly `COOP_STATUS` notice is notice-only churn
-`src/farmbench/engine/finance/compliance-night.ts:271-286`; no state change, no enabling tool, no
-pruning (365 inert notices per member-year). **Fix:** remove it or emit it only on an actual change.
+**Fix:** derive `preferredTool` from `coopMembershipActive(state)`; when
+inactive advise `join_coop` (or `get_coop_status`).
 
-### CP-18 [Low] Co-op reads return OK zeros without membership
-`get_coop_status`/`get_coop_equity` (`observe.ts:1539`, `finance.ts:2083`) omit `enablingTool:
-join_coop`, unlike `deliver_to_coop` (`community.ts:553-560`). **Fix:** add the hint and the share
-cost.
+### F7 — P3 — Cash-flow projection does not include year-end patronage
 
-### CP-19 [Low] The engine capital call is day-30-only
-`coop-system.ts:125`; a member joining later gets no engine call that year. **Fix:** issue on the
-first eligible Night with no year marker, or document it.
+**Evidence:** source-verified: `project_cash_flow` documents a "payables-only"
+basis ("receivables and scheduled income are not modeled"), so the day-365
+patronage inflow is absent from projections even though `patronageDueCents` is
+available in observation.
 
-### CP-20 [Low] `coop_capital_call` pays any outstanding call regardless of due date
-`finance.ts:2249-2255` ignores `dueDay`. **Fix:** document early payment or require `prepay:true`.
+**Fix:** optionally add `patronageDueCents(state)` as a day-365 receipt when
+`lastPatronageYearIndex !== yearIndex`, and label it as scheduled income so the
+payables-only contract stays explicit.
 
-### CP-21 [Low] Failure is agent-declarable without evidence
-`finance.ts:2494-2526` files the event with no trigger check; it is the only same-year failure path on a solvent farm. **Fix:** require a persisted trigger or rename/document it as an operator action.
+## Severity summary
 
-### CP-22 [Low] Doc misattributes the co-op tool surface
-`lat.md/community-welfare.md#Cooperatives` says `communityToolEntries` registers it; 7 tools are in
-`finance.ts`, 1 in `observe.ts`, 1 in `community.ts`. **Fix:** correct the doc.
-
-### CP-23 [Low] Dead co-op exports: `diversifiedObservationBlock` / `coopOpportunityRelevance`
-`src/farmbench/engine/coop-system.ts:819` and `:824` are exported but have no caller in `src/`
-(`BASELINE_OPPORTUNITY_RELEVANCE`, `:726`, is used only by them). **Fix:** wire the block into the
-observation if it is meant to be the diversified summary, or delete the three exports and let the
-unused-export ratchet shrink.
-
-## Verified working
-
-- **source-verified** `patronageSplitCents`/`PATRONAGE_CASH_PCT` are shared by the delivery and Night paths; the split sums exactly (odd cent to cash).
-- **source-verified** `coopEquityValueCents` is the single NAV pricer for co-op equity in holding and forced bases.
-- **runtime-probed** Delivery posts grain cash plus a 250/250 patronage split and moves the NAV bucket by 85% of the equity leg.
-- **runtime-probed** A capital call moves 10,000c cash into equity, NAV -1,500 (the haircut).
-- **runtime-probed** A failure write-down zeroes `coop_equity`, the state equity and the NAV bucket, and docks standing.
-- **source-verified** `patronageNight` is wired into the Night composer in the documented slot and is moved before the tax audit on day 365.
-- **runtime-probed** Caller price/premium arguments are rejected or echoed; the engine quote is used.
-- **runtime-probed** All nine co-op tools are admitted by the dispatcher in their phases.
+| ID | Severity | Area | Status |
+|---|---|---|---|
+| F1 | P1 | Membership gating after failure/departure | Open |
+| F2 | P2 | `leave_coop` not idempotent | Open |
+| F3 | P2 | Co-op channel advertises `sell_spot` | Open |
+| F4 | P3 | `get_coop_status` omits patronage due | Open |
+| F5 | P3 | Pre-delivery premium not observable | Open |
+| F6 | P3 | Observation advice ignores inactive membership | Open |
+| F7 | P3 | Cash-flow projection omits patronage | Open (by design) |

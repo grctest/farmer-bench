@@ -1,61 +1,45 @@
-# Stage 8 — Settlement and evidence: does the value land in a fixed-seed year, or is it cosmetic?
+# Settlement and evidence
 
-## What the docs say
+## Scope
 
-- `lat.md/scoring.md:89-101` (Evidence and counterfactual lanes): twenty-four persona
-  lanes run careful-versus-control on fixed seeds, and the committed artifact records a
-  paired comparison per published lens. The malting persona is one of the 120 published
-  `ENVIRONMENTAL_LENSES` entries.
-- `lat.md/scoring.md:9-13` (NAV and outcomes): `scoreFarmRun` scores opening against
-  terminal NAV; cash and inventory are both NAV inputs.
-- `lat.md/marketing-channels.md:15-21`: specialty settlement posts cash through the ledger.
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## What the code actually does
+## What lands in the books
 
-Where the value lands (probe-verified, `07-probe.md`):
+- `settle_specialty_contract` posts the payable amount as a `cash` debit and `crop_sales` credit through `postSpecialtySettlement` (`src/farmbench/tools/registry/markets-specialty.ts:1938-1953`) and updates `finance.cashCents`. There is no receivable: specialty settlement is a cash sale.
+- Seed-1 probe `settle` (1,000 bu, two lots on the same contract):
+  - in spec: cash **+600,000c**, NAV **+150,000c** (premium over the 450,000c book value);
+  - out of spec: cash **+356,000c**, NAV **−94,000c** (12% grade haircut 54,000c + 40,000c feed discount).
+- Probe `elevator`: malting lot cash **+600,000c** (`maltingApplied: true`); feed lot cash +335,000c (seeded inspection defect and sample-grade haircut reduced it).
+- The premium is therefore real and reconciles to the ledger; the mechanism is not cosmetic.
+- **Buyer standing:** no specialty settlement path calls `recordBuyerSale` or writes a buyer-standing key (`markets-specialty.ts` has no `buyerStanding`/`reputation` reference), so malting contract performance has no standing effect.
+- **Receivables:** none are created by either malting path.
 
-- `settle_specialty_contract` posts a balanced `cash` / `crop_sales` entry
-  (`markets-specialty.ts#postSpecialtySettlement`, 1741-1904), consumes the lot and marks
-  `settledLotIds`. `settle_elevator` posts through `sellSpotLot`.
-- There is no receivable and no buyer-standing change on either malting path:
-  `postSpecialtySettlement` touches only the ledger, contract record and slot counters;
-  `getBuyerStanding` is not written. Value lands in cash and therefore NAV only.
-- Probe cash deltas: 60,000 c in spec vs 35,600 c out of spec on 100 bu (24,400 c gap
-  including the grade haircut).
+## The full 365-day season
 
-Where the committed 365-day evidence does **not** land:
+A complete fixed-seed 365-day dispatcher run was **not** executed. Measured engine cost on the shipped state with the spatial grid disabled:
 
-- **The named mechanic scenario never malts barley.**
-  `src/farmbench/runner/scripted.ts#SALES_MECHANIC_SPECS.specialty_ip_malting_sale`
-  (lines 789-808) sets up a **corn** lot with `specialtyIdentity: {programmeId:
-  'identity-preserved'}`, calls `get_malting_n_guidance` with `crop: 'corn'`, then
-  `sell_spot`. The committed artifact
-  (`docs/reference/scripted-year-baseline.json`, `mechanicScenarios`) records seed `1`,
-  outcome `completed`, `targetValueFlowCents: 46000`, tool codes
-  `get_malting_n_guidance: OK`, `end_phase: OK`, `end_phase: OK`, `sell_spot: OK`.
-  Nothing in that scenario reads `MALTING_PREMIUM_CENTS_PER_BU`,
-  `MALTING_FEED_DISCOUNT_CENTS_PER_BU` or `maltingBarleySettlementCents`.
-- **The persona lens is a generic corn sale.**
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1379-1385` registers
-  `40-malting-barley-settlement-farmer` through `saleLens(...)` with arm patches
-  `{grade:'US No. 1'}` vs `{grade:'sample'}`. `saleLens` (lines 668-716) hard-codes
-  `productId: 'corn'`, `unit: 'bu'`, 100 bu and prices `market.corn` at 500 vs 300. The
-  committed artifact records seed `3`, metric `cash`, `deltaCents: 28940`, `pass: true`:
-  a corn grade/price delta, not a malting settlement.
-- The V6 persona registry (`V6_PERSONA_LENSES`, lines 1664-1670) holds a separate 24-lane
-  set; the malting entry is not part of it.
+- `createRun` ≈ 0.6 s; 20 phase ticks ≈ 24 s; 40 phase ticks ≈ 61 s (≈ 1.2–1.5 s/tick).
+- 1,460 ticks (365 days × 4 phases) ≈ 30–37 minutes.
 
-## What works / what is broken / fix
+Instead, the accounting loop was exercised on fixed-seed staged states:
 
-- Works: when the malting path is actually exercised, cash and NAV move; the ledger is
-  balanced; the lot is consumed.
-- Broken: the only committed fixed-seed evidence carrying this persona's name cannot
-  detect a malting regression. A future edit that made `maltingBarleySettlementCents`
-  return the flat commodity price, or deleted the premium constant, would leave both the
-  `specialty_ip_malting_sale` mechanic scenario and the `40-malting-barley-settlement-farmer`
-  lens green.
-- Fix: rewrite the mechanic scenario to build a barley lot with a `harvestReport`, a signed
-  malting contract and filed documents, and settle it through `settle_specialty_contract`
-  (and once through `settle_elevator`); rewrite the lens as a malting arm-vs-feed arm on a
-  barley lot that reaches `maltingBarleySettlementCents`, or add an explicit
-  `maltingSettlementLens` that asserts the 190 c/bu premium-plus-discount spread.
+- day 1: signed malting contract, five documents, passing identity, in-spec lot → 600,000c; out-of-spec lot → 356,000c;
+- day 250: late-signed contract (deliveryYearIndex 1) still settled immediately for 600,000c;
+- helper harvest chain: no N program → feed; 0 lb/ac N on 85 lb/ac soil → 10.05% malting; 80 lb/ac → 11.81% malting; 110 lb/ac top-dress → 13.92% feed.
+
+## What the season would and would not show
+
+- **Would show:** the contract premium is paid in cash and lifts NAV by 150,000c on a 1,000 bu lot; the feed fallback costs 244,000c versus the contract price.
+- **Would not show:** a normal 365-day play cannot reach an in-spec malting lot from the shipped seed (92% germination) and on the default zoned farm cannot move protein with nitrogen; and the same premium is available without a contract at the elevator or with a sampled `malting_barley` identity.
+- **Missing season evidence:** no full-year NAV/cash series and no buyer-standing series; the shortfall is recorded as a blocker rather than fabricated.
+
+## Evidence
+
+- Source: `src/farmbench/tools/registry/markets-specialty.ts#postSpecialtySettlement` (line 1886), `#settle_specialty_contract`; `src/farmbench/tools/registry/logistics.ts#settle_elevator` (lines 1950-2100).
+- Probe (seed 1): `settle`, `elevator`, `lateSign`, `harvestChain` in [probes/malting-probe.ts](probes/malting-probe.ts); transcripts in [verification.md](verification.md).
+
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed` (staged seed-1 states); full-season probe **not completed**
+- Outcome: **the premium is real in cash and NAV, but the fixed-seed season evidence is incomplete and the spec gate is not the only way to receive it**.

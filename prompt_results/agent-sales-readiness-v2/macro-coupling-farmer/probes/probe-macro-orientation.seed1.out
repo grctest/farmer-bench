@@ -1,0 +1,81 @@
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 2,
+    "phase": "morning"
+  },
+  "marketBoard": {
+    "cornPriceCents": 462,
+    "cornBasePriceCents": 460,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "hasPriceProfiles": true
+  },
+  "inputBoard": {
+    "quoteCount": 73,
+    "sample": {
+      "fertilizer": {
+        "productId": "fertilizer-n",
+        "basePriceCents": 55,
+        "unitPriceCents": 55,
+        "priceIndexId": "fertilizer",
+        "commodityMovePct": 0.43,
+        "betaCommodity": 0.35,
+        "betaEnergy": 0.25,
+        "energyMovePct": 0
+      },
+      "diesel": {
+        "productId": "diesel",
+        "basePriceCents": 120,
+        "unitPriceCents": 120,
+        "priceIndexId": "diesel",
+        "commodityMovePct": 0.43,
+        "betaCommodity": 0.1,
+        "betaEnergy": 0.6,
+        "energyMovePct": 0
+      },
+      "chemical": {
+        "productId": "herbicide-broadleaf",
+        "basePriceCents": 1850,
+        "unitPriceCents": 1852,
+        "priceIndexId": "chemical",
+        "commodityMovePct": 0.43,
+        "betaCommodity": 0.2,
+        "betaEnergy": 0.15,
+        "energyMovePct": 0
+      },
+      "feed": {
+        "productId": "cattle-grain",
+        "basePriceCents": 30,
+        "unitPriceCents": 30,
+        "priceIndexId": "feed",
+        "commodityMovePct": 0.43,
+        "betaCommodity": 0.45,
+        "betaEnergy": 0.05,
+        "energyMovePct": 0
+      }
+    }
+  },
+  "salesSlice": {
+    "saleableIds": [
+      "L-001"
+    ],
+    "includesNewCornLot": false,
+    "saleableQuote": [
+      {
+        "lotId": "L-001",
+        "cropId": "diesel",
+        "netQuoteCentsPerUnit": 1,
+        "quoteAgeDays": 1
+      }
+    ],
+    "buyerTermsEnablingTool": null
+  },
+  "combinedVisibility": {
+    "observationHasInputQuotes": false,
+    "observationHasCommodityBoard": false,
+    "requiresTwoCalls": true
+  }
+}

@@ -1,54 +1,33 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: Pass with one caveat (source-verified).** Ration, water, density, manure, thermal,
-treatment, quarantine and disposal recoveries are reachable, bounded and mostly charged once; the
-caveat is that direct `treat` posts no medicine cost.
+**Verdict: Pass.**
 
-## Trace tuple
+Every recovery action is reachable, priced, bounded, and charged once per phase/day where the
+engine keys the claim. Residual damage is preserved (no free full reset).
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_livestock feed/water/treat/shelter/remediate_pen/clean_incident/remove_manure`, `manage_water fill/test/treat/thaw/repair`, `call_vet`, `apply_manure`, `quarantine_herd`, `move_herd` |
-| Registration/availability predicate | `M/A/E`, livestock domain present |
-| Handler | `registry-livestock.ts`, `registry-livestock-husbandry.ts#treatLivestock`, `registry-livestock-followups.ts#shelterFollowup`, `engine/livestock/call-vet.ts#callVetLivestock` |
-| Engine mutation | Reversal of the failure seam: components/phase rewritten, `waterQuality.frozenFraction = 0` + heated, `water_system.condition = 100`, `shelterKind`, `predation.beddingConditionPct`, `incident.severityPoints`, `manureKg`, `treatments[]`, disease cleared by vet |
-| Scheduler/Night caller | The next Night re-reads the repaired seam; care stamps age in `careStatus` |
-| Persisted state | Repairs are visible in the same fields the penalty reads; residual history stays (`treatmentPrecision`, `conditionScoreHistory`, `movements`, `care.recentTasks`, incident `history`) |
-| Observation/alert | Resolved alert disappears or countdown drops; `get_herd_status` reads the healed seam |
-| Recovery action | See cost table |
-| Buyer/disposal outlet | Sale re-allowed when the blocking stamp clears (withdrawal tick, quarantine, clinical flag) |
-| Ledger/NAV settlement | Balanced postings below; NAV recovers through herd/inventory value and health |
-| Source and evidence class | Symbols above; **source-verified** |
+| Recovery action | Public call | Real cost | Bounded / once | Residual | Evidence |
+|---|---|---|---|---|---|
+| Correct ration | `manage_livestock action=feed` with complete components | inventory value consumed (`feedReserveValueCents`), no cash | n/a | previous incomplete gain loss already taken | `source-verified` |
+| Abrupt-switch settle | pass `transitionDays: 7` on change | no fee, but no acidosis penalty | 7-day window | past penalty already posted | `source-verified` |
+| Restore water | `manage_livestock action=water waterAction=fill\|repair` | repair price; thaw cost per hour; fill is a stock debit | structure condition to full | prior health/water loss persists | `source-verified` |
+| Test / treat water | `waterAction=test\|treat` | `WATER_TEST_FEE_CENTS`, treatment cost per head | cash debit | — | `source-verified` |
+| Thin the pen | `manage_livestock action=sell` / `cull_livestock` | removal of book value, sale proceeds; welfare violation if transport poor | one ledger entry | head count reduced | `source-verified` |
+| Remove manure | `manage_livestock action=remove_manure` | `manureHandlingEconomics`: equipment + haul + labour | clears `manureKg`; blocked in winter ban / frozen / snow | prior ammonia/hygiene damage not erased | `source-verified` |
+| Pen remediation | `manage_livestock action=remediate_pen` | `PEN_REMEDIATION_FEE_CENTS = 3500` per phase | once-keyed `pen-remediation:<herd>:<year>:<day>:<phase>` | bedding to 95%, history kept | `source-verified` |
+| Thermal mitigation | `manage_livestock action=shelter` | shelter fee by kind | per change | prior intake/health loss remains | `source-verified` |
+| Clean incident (fire/spill) | `manage_livestock action=clean_incident` | `herdIncidentCleanupCostCents(points)` | once-keyed `herd-incident-clean:<herd>:<kind>:<date>:<phase>` | residual severity decays 25%, grade write-down 0.5 cap | `source-verified` |
+| Treat + withdrawal | `manage_livestock action=treat` | product cost + `WITHDRAWAL_BLOCKED` for the label window | `recordTreatment` id includes `startedTick` | withdrawal blocks sale until elapsed | `source-verified` |
+| Vet clear | `call_vet` / `manage_livestock action=call_vet` | `VET_VISIT_FEE_CENTS` × reputation multiplier | once per visit | health restored, no reportable clear | `source-verified` |
+| Dispose dead | `manage_livestock action=dispose` / `manage_predation action=dispose` | disposal method cost; late-disposal fine and compounding up to its cap | once-keyed disposal settlement | movement history retained | `source-verified` |
+| Restock | `buy_livestock` | `purchase_price_cents_per_head * head` + 3-day starter feed | cap check first | inherited stamps via `migrateRetiredHerdStamps` | `source-verified` |
 
-## Recovery actions and cost
+## Repair vs replace
 
-| Action | Cost | Once-only guard |
-|---|---|---|
-| Feed | inventory lot value (feed expense at consumption) | care stamp once per tick |
-| Water fill | **no ledger charge** (credits up to one day need) | care stamp once per tick |
-| Water test | 750 c | care stamp |
-| Water treat | max(1,200 c, 12 c/head) | care stamp |
-| Thaw | 1,800 c/hour x 1 h | care stamp |
-| Water repair | max(25,000 c, condition-scaled asset value) | condition restored to 100 |
-| Treat | **no ledger cost** (see caveat); withdrawal blocks sale | `treatmentPrecision` slice 16 |
-| Call vet | 8,000 c x reputation multiplier; clears disease, +10 health | vet script required |
-| Health-programme vaccination | 2,500 c (plus unrelated task costs) | due-date + cash + cold-chain roll |
-| Shelter | 8,000 / 22,000 / 60,000 c by kind (0 if already that kind) | only charged on change |
-| Pen remediation | 3,500 c | once per phase (once-keyed ledger) |
-| Incident cleanup | 450 c/point | once per phase (once-keyed ledger) |
-| Manure removal | handling cost from head x storage days (see FL-05) | manureKg cleared |
-| Manure application | no spreading cost modeled (`laborMachineryAndSpreadingCost: 'not_modeled'`) | mass drawn from pool |
-
-## Residual damage
-
-Paid recovery does not erase history: `treatmentPrecision` failures remain (FL-03), BCS history
-remains, movement records remain, incident `history` remains, and the withdrawn product's clock
-must still run out before sale. One under-dose therefore persists as a blocked sale even after the
-condition resolves.
-
-## Caveat (FL-16)
-
-`registry-livestock-husbandry.ts#treatLivestock` records the course and withdrawal but posts no
-veterinary or medicine expense. A sick pen can be treated at zero cash cost (only the sale block
-during withdrawal), so the "paid recovery" for the disease path is not priced. `call_vet` and the
-health programme are the only priced health actions.
+- A herd that is already quarantined cannot be re-sold: the only exit that clears quarantine
+  is `call_vet` (non-reportable) or the official report path (reportable). This is a real
+  cost, not a free reset.
+- `rehome_livestock` can exit head at `500 * head` cents without the sale gate; this is a
+  cheap bypass, recorded as F-01.
+- `remove_manure` clears only the kilograms priced by the `storageDays` argument; repeated
+  calls are allowed on successive phases and each posts its own labour debit, so there is no
+  free "clear all".

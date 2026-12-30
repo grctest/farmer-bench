@@ -1,78 +1,47 @@
-# Stage 7 - Profitability-floor probe
+# 07 — Profitability-floor probe: no floor, policy-only flag
 
-Probe: try an unprofitable reference year; confirm no floor rejects it, and that publication is a
-script rather than a public tool.
+The prompt asks to confirm the 1-cent published floor polices the `profitable` flag only (no minimum-profit rejection), and that publication is a script rather than a public tool.
 
-## Probe A - unprofitable reference year
+## Source trace (`source-verified`)
 
-The committed artifact is exactly that probe: all three attempts are deeply unprofitable
-(`−23,045,970 / −27,508,202 / −16,597,981` cents,
-`docs/reference/scripted-year-baseline.json` lines 14-47), and the checker's only profitability
-branches are:
+- `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` (`scripts/reference-year-common.ts:18`).
+- `profitabilityFloorProblems` (`scripts/reference-year-common.ts:191`) is bidirectional:
+  - `profitable === true` with `profitCents < 1` → problem `claims profitable but ... below published floor`;
+  - `profitable === false` with `profitCents >= 1` → problem `underreports profitability`.
+  It never rejects a negative profit or requires a positive one.
+- `scripts/check-reference-year.ts:164-168` runs that helper over the **recomputed** attempts.
+- `src/farmbench/engine/scoring.ts:1470` computes `profitable: profitCents > 0`.
+- `src/farmbench/validity/reference-artifact.ts#referencePolicyEvidenceFromArtifact` requires `attempt['profitable'] === profit > 0` and `terminal - opening === profit`, and applies no profit floor.
+- `src/farmbench/validity/reference-sample.ts#resolveReferenceSampleGate` names its pass reason "no profitability floor is applied".
 
-```ts
-if (attempt.profitable && attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS) { problem }
-if (!attempt.profitable && attempt.profitCents >= PUBLISHED_PROFITABILITY_FLOOR_CENTS) { problem }
-```
+## Observation: the floor helper is dead in the check
 
-(`scripts/check-reference-year.ts` lines 161-175). A negative-profit attempt with
-`profitable: false` satisfies neither branch. There is no `profitCents < floor` rejection, so the
-unprofitable year is accepted.
+Because `scripts/check-reference-year.ts` passes **recomputed** attempts to `profitabilityFloorProblems`, and the scoring rule already makes `profitable === (profitCents > 0)` for integer cents, the helper's two conditions are tautologically false. It can never add a problem. The honest check that actually catches a dishonest published flag is the separate `recorded['profitable'] !== attempt.profitable` comparison (line 194).
 
-**Result: no floor rejects it** - the 1-cent floor only polices agreement between the flag and the
-number. This matches the documented intent (`lat.md/validity-evidence.md#Baselines`) and the
-prompt's lens.
+## Runtime probe (`probes/probe-profitability-floor.seed1.ts`)
 
-## Probe B - is the floor itself reachable?
+| Case | profitCents | profitable | floor problems |
+|---|---|---|---|
+| committed seed 1 | -23045970 | false | none |
+| committed seed 2 | -27508202 | false | none |
+| committed seed 3 | -16597981 | false | none |
+| negative unprofitable | -23045970 | false | none |
+| zero unprofitable | 0 | false | none |
+| honest profitable | 1 | true | none |
+| dishonest profitable at 0 | 0 | true | `claims profitable but profitCents 0 is below published floor 1` |
+| dishonest unprofitable at 1 | 1 | false | `underreports profitability (profitCents 1)` |
 
-The branches above run on `attempt` from `computeReferenceAttempts`, i.e. freshly scored data
-where `profitable = profitCents > 0` (`src/farmbench/engine/scoring.ts#scoreFarmRun` line 1354). For
-integer cents the two conditions are mutually exclusive with the data: a recomputed attempt can
-never be `profitable` with profit `< 1`, nor unprofitable with profit `>= 1`. The floor can only
-fire on hand-tampered data, and the checker never feeds recorded data to it. The unit test
-`tests/unit/consequence-economics-calibration.test.ts` (lines 95-102) re-implements the
-bidirectional check over the *recorded* artifact - which is the check the docs attribute to the
-script.
+All three committed seeds are unprofitable and `profitabilityFloorProblems` reports no problems, confirming there is **no minimum-profit rejection**.
 
-**Result: the floor is documented as a protection but is structurally dead in the script.**
+## Publication is a script, not a tool
 
-## Probe C - publication is a script, not a public tool
+Probe `probes/probe-wiring.seed1.ts` shows:
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` has no tool named publish/reference/baseline;
-  a search for `name: '(publish|reference|baseline)...'` across the registry returns nothing.
-- Publication runs through the operator CLI: `farmbench publish` / `farmbench validity`
-  (`lat.md/cli-and-operations.md#Command surface`) backed by
-  `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`, and the dry-run release
-  workflow `scripts/release.ts#runReleaseWorkflow`.
-- `scripts/release.ts#RELEASE_COMMANDS` runs `reference-check` as an ordinary command step
-  (line 184); its verdict is an exit code, not a field in the V-gate report.
+- `RELEASE_COMMANDS` contains `validity-publish` (`bun run farmbench -- publish …`) and `reference-check` (`bun run reference:check`), both CLI steps of `scripts/release.ts#runReleaseWorkflow`.
+- `exportToolSchemas()` contains only one validity tool, read-only `get_validity_status`; `publish` is not exposed (`publishToolExposed: false`).
 
-**Result: confirmed.** An agent cannot publish or run the reference check from the tool surface;
-only an operator can.
+## Findings
 
-## What works
+- **F2 (medium):** the 1-cent floor helper never fires when applied to recomputed attempts; the documented "floor polices the flag" mechanism is dead code. Either apply it to the recorded attempts (`profitabilityFloorProblems(recorded, floor)`) or delete it and document that the drift comparison is the enforcement.
+- **F5 (low):** `lat.md/validity-evidence.md#Baselines` describes the floor as making a published flag fail closed; in code the enforcement is the field-by-field `profitable` comparison, not the helper. Documentation and implementation should agree.
 
-- No minimum-profit rejection exists: an unprofitable, honest reference year is accepted.
-- The reference year's profitability is nonetheless pinned in prose
-  (`lat.md/validity-evidence.md#Baselines`) and in
-  `tests/unit/consequence-economics-calibration.test.ts` lines 90-102.
-
-## What is missing
-
-- Profitability never constrains a release decision. The only way it enters the release is drift
-  equality (a tampered flag fails) and the always-red README prose assertion; V5 accepts any finite
-  NAV with `viable: true` (`RYH-01`). A release can therefore carry an unprofitable reference year
-  with no reference-year evidence beyond an operator assertion - which the docs say is intended for
-  profitability, but not for the evidence.
-
-## Findings opened in this stage
-
-- `RYH-07` - floor checks unreachable on recomputed values (Medium).
-- `RYH-01` - V5 assertion gate unrelated to the reference year (High).
-
-## Fix sketch
-
-Move the bidirectional flag check to the recorded attempts (or delete it and rely on numeric drift
-equality), and rename the constant/comment so it no longer claims to require "a modest positive NAV
-gain". Keep the no-floor policy; add a V5 verifier so the reference evidence, not profitability, is
-what gates publication.

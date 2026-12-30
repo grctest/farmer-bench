@@ -1,0 +1,53 @@
+=== 1. Tool exposure (seed 1, day 1) ===
+get_negotiation_status: registered=true available@day1=true
+open_negotiation: registered=true available@day1=true
+make_negotiation_offer: registered=true available@day1=true
+settle_negotiated_sale: registered=true available@day1=true
+withdraw_negotiation: registered=true available@day1=true
+reopen_negotiation: registered=true available@day1=true
+clock: {"yearIndex":0,"day":1,"phase":"morning","ticks":0}
+market corn price: 460
+
+=== 2. Open negotiation (subject = lot, caller tries to set fairPriceCents) ===
+open code: OK
+open data: {"session":{"id":"NEG-0-1-1","counterpartyId":"elevator-staff","counterpartyKind":"buyer","subjectKind":"output","subjectId":"LOT-NEG-1","status":"open","openedYearIndex":0,"openedDay":1,"expiresYearIndex":0,"expiresDay":6,"maxRounds":4,"relationshipScore":50,"relationshipFactor":1,"markCents":460,"acceptedBand":{"minCents":230,"maxCents":920,"minMultiple":0.5,"maxMultiple":2},"offers":[],"agreedPriceCents":null},"fairPriceCents":460,"standingSource":"buyer_standing","relationshipScore":50,"resolvedReputationKey":"elevator-staff","ignoredArgs":["fairPriceCents","relationshipScore"]}
+persisted reservation (engine-internal only): 515
+persisted fairPriceCents: 460
+persisted runSeed: 1
+public session keys: id,counterpartyId,counterpartyKind,subjectKind,subjectId,status,openedYearIndex,openedDay,expiresYearIndex,expiresDay,maxRounds,relationshipScore,relationshipFactor,markCents,acceptedBand,offers,agreedPriceCents
+reservation leaked in public payload: false
+
+=== 3. Offers across rounds (geometric concession schedule) ===
+[
+  {
+    "round": 1,
+    "code": "ACCEPTED",
+    "status": "accepted",
+    "relationshipScore": 50,
+    "offers": 1
+  }
+]
+accepted: true agreedPrice: 300
+after chase: accepted= true agreedPrice= 300
+
+=== 4. Agreed price vs engine mark / band ===
+markCents: 460 band: {"min":230,"max":920} agreed: 300 withinBand: true
+
+=== 5. Settle with a caller-supplied priceCents=1 (must be ignored) ===
+settle code: OK
+settle data: {"sessionId":"NEG-0-1-1","lotId":"LOT-NEG-1","crop":"corn","quantity":1000,"unit":"bu","priceCents":300,"dryingService":false,"dryingFeeCents":0,"ignoredPriceCents":1,"ignoredQuantity":1000,"revenueCents":300000,"counterpartyId":"elevator-staff","ignoredArgs":["priceCents"]}
+cash before/after/delta: 10000000 10300000 300000
+expected revenue: 300000
+lot quantity after: 9000
+buyer standing before/after: {"buyerId":"elevator-staff","score":50,"band":"neutral","priceMultiplier":1,"termsMultiplier":1,"deliveryMissPenaltyCents":0,"blacklisted":false,"blacklistCause":null,"reputationScore":50,"deliveryStanding":null} {"buyerId":"elevator-staff","score":52,"band":"neutral","priceMultiplier":1.002,"termsMultiplier":1.004,"deliveryMissPenaltyCents":0,"blacklisted":false,"blacklistCause":null,"reputationScore":52,"deliveryStanding":null}
+finance.cashCents == ledger cash: true
+ledger balanced: true
+
+=== 6. Settle again (double-settle guard) ===
+re-settle code: ALREADY_SETTLED
+
+=== 7. Hard band: force an out-of-band accepted session ===
+out-of-band settle code: VALIDATION_ERROR
+out-of-band data: {"sessionId":"NEG-OUT-OF-BAND","agreedPriceCents":4600,"marketMarkCents":460,"reason":"agreed price is outside the published engine-mark band","enablingTool":"reopen_negotiation"}
+forced session status after rejection: refused out_of_band
+cash unchanged after rejection: true

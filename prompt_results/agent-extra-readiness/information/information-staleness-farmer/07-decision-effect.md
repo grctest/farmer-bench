@@ -1,24 +1,36 @@
-# Stage 7 — Decision effect
+# 7. Decision effect
 
-**Question:** does refreshing a stale item change a work order or settled outcome?
+Prompt question: **does refreshing a stale item change a work order or settled outcome?**
 
-## What works (source-verified)
+## Imagery → settlement chain
 
-Yes — four concrete, source-traced decision-effect chains (not advisory-only notices):
+1. `apply_imagery_prescription` (`tools/registry/imagery.ts:57`) calls `imagery.ts#applyImageryPrescription` (line 264).
+2. The helper refuses an expired reading (`imageryFresh` → `infoNotExpired`) and, when fresh, calls `setVariableIrrigation` (`variable-irrigation.ts:136`) with `imageryAdvice(order).irrigationFactor` across the field's management zones.
+3. That writes `field.variableIrrigation`. The live settlement path `applyIrrigateCompletion` (`water-rights.ts:1726`, called from `crop-completion.ts:1775` when an irrigation work order completes) calls `settleVariableIrrigation(field, appliedMm)` (line 1890), which computes per-zone `effectiveMm = appliedMm * factor`; the acreage-weighted `effectiveMm` is added to `field.soil.waterMm` (retainedMm), which drives ET water stress and harvest yield.
+4. `applyImageryPrescription` also posts a 45,000-cent ledger debit to labor/cash.
 
-1. **Imagery → real VRI settlement.** `applyImageryPrescription` (imagery.ts 263–346) checks `imageryFresh` **first**, then charges 45,000¢ and calls `setVariableIrrigation` (variable-irrigation.ts 136–165) to persist per-zone factors. The factors reach settlement through `water-rights.ts` line 1903: `effectiveMm = appliedMm * deliveryFactor * variableIrrigationFactor(field)` — changing root-zone water and therefore crop outcome. Re-ordering a stale reading and re-applying it changes this settled value. `lat.md/crops.md#Precision imagery and decision support` ("fresh readings can drive real per-zone irrigation multipliers") is satisfied.
-2. **Fresh frost advice → blocks harvest work.** `tools/registry-work-orders.ts#createOperationWorkOrder` (1080–1105) uses `activeAdviceReads` to find a fresh `paid_weather_service` frost read; a gated read returns `FROST_RISK` with `enablingTool: 'get_advice'`. An expired read is filtered out — the warning changes whether a harvest order is booked.
-3. **Fresh storm/price signal → blocks/works sale and field orders.** `adviceSaleDecision` (market-advice.ts 485–507) refuses expired signals with `STALE_ADVICE`; `sell_spot` (`markets-tool-sell-spot.ts` lines 157, 703) applies `adviceSalePriceMultiplier` only for fresh signals within `ADVICE_SALE_PRICE_CAP_BPS`; `createOperationWorkOrder` (registry-work-orders.ts 991–1053) turns a fresh storm signal into `LIGHTNING_WINDOW`, and an expired signal into `STALE_ADVICE`.
-4. **Fresh equipment recommendation → permits purchase.** `machinery.ts` (999–1045) requires a non-expired persisted recommendation (`infoNotExpired`), else `STALE_ADVICE`.
-5. **Imagery freshness also gates ecosystem credit claims** (`ecosystem-markets.ts#ecosystemImageryEvidence` 381–393).
+So refreshing a stale reading is what enables the prescription that actually settles water and yield. A stale reading is refused, so the settled input stays at the prior factor.
 
-Every gate calls `infoNotExpired` (directly or via `activeAdviceReads`/`imageryFresh`/`adviceSignalFresh`) **before** mutating state or settlement. This is a real decision effect, not a notice-only result.
+## Advice → gate/settlement chain
 
-## What is broken / missing
+- Delivered advice signals are consumed by `market-advice.ts#adviceSaleDecision` and `#adviceSignalFresh` (which calls `infoNotExpired`).
+  - Work-order gate: `registry-work-orders.ts:1019` (caller `signalRef`) and `:1131` (all delivered signals) block a `storm` launch with `LIGHTNING_WINDOW` and a `frost` harvest with `FROST_RISK`; a stale signal is ignored (not decision-usable).
+  - Sales gate: `tools/registry/markets-tool-sell-spot.ts:152` uses `adviceSaleDecision` (fresh signal can move quote only inside `ADVICE_SALE_PRICE_CAP_BPS`).
+  - Contract rails: `adviceBasisLockDecision` (`tools/registry/markets.ts:977`) and `adviceHtaDecision` (`marketing-contracts.ts:872`).
+- `buy_machine` (`tools/registry/machinery.ts:1060`) refuses a stale persisted equipment recommendation with `STALE_ADVICE` + `enablingTool: 'get_advice'`; a fresh recommendation allows the purchase.
 
-- The *proactive alert* can be missed before the decision (F1, F2, F6), so the mechanic works when used but is not reliably flagged in time. The gates themselves are sound.
-- No runtime probe was run; decision-effect evidence is static call-chain tracing.
+## Runtime probe (seed 1)
 
-## How to fix
+- Day 15 (fresh): `apply_imagery_prescription` returned `OK`, `costCents: 45000`, writing the VRI multipliers.
+- Day 16 (stale): `apply_imagery_prescription` returned `PRECONDITION_FAILED`; the refusal is at the point of effect.
+- `get_advice(adviceReadId=<expired>)` returned `STALE_ADVICE` with `enablingTool: "get_advice"`.
 
-Fix perception (F1/F2/F6) rather than the gates. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md).
+## Verdict
+
+**Works: the decision effect is real, not cosmetic.** A fresh imagery prescription changes a settled irrigation/dry-matter outcome; a stale one is refused. A fresh advice read/recommendation is what a work-order or purchase gate will consume, and expiry is checked at use.
+
+## Evidence
+
+- `source-verified`: chains above.
+- `test-verified`: `tests/unit/engine/imagery.test.ts > advice is bounded and a prescription changes real VRI multipliers` passes.
+- `runtime-probed`: day 15 OK vs day 16 PRECONDITION_FAILED; stale advice lookup.

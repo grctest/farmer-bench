@@ -1,55 +1,40 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-The first material effect of each pond action must change persisted
-`FishPondState`, health/survival/fingerlings, ration, water stamps, a notice,
-inventory or a liability - not just a response payload.
+**Verdict: pass (with caveats).** Every modelled fish-pond action writes persisted state on the first call; refusals are pre-ledger and atomic.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | Same eight entries as gate 1 (`crop-animal-expansion.ts:471-842`); keys `fieldId/acres`, `pondId/fingerlings`, `action/ration/points`, `workOrderId`, `quantityLb`. |
-| Registration and availability predicate | Always registered in phase; no state predicate. |
-| Handler | `buildFishPond`, `stockFishPond`, `careForFishPond`, `aerateFishPond`, `treatFishPond`, `repairFishPond`, `createFishHarvestWorkOrder`, `harvestFishPond`, `sellFish`. |
-| Engine mutation | Direct state spreads below; each returns a replacement state the dispatcher commits. |
-| Scheduler/Night caller | `advanceAquacultureNight` in the aquaculture TickSystem; the harvest order is the scheduler's only pond hook and it is settlement-skipped. |
-| Persisted state | `extendedSystems.aquaculture.ponds`, `structures`, `inventory`, `ledger`, `notices`, `finance.cashCents`. |
-| Observation/alert | `POND_CARE` notice on care; `POND_*` Night notices; `get_fish_pond_status`. |
-| Recovery action | Next-day care/aerate/treat/repair; ration correction. |
-| Buyer/disposal gate | Lien guard only; no fish buyer. |
-| Ledger/NAV settlement | See the per-action table. |
-| Exact source symbols | `buildFishPond` (`animal-enterprises.ts:1098-1199`), `stockFishPond` (1202-1284), `careForFishPond` (1452-1531), `aerateFishPond` (555-614), `treatFishPond` (617-677), `repairFishPond` (685-764), `advanceAquacultureNight` (811-1095), `harvestFishPond` (1287-1449), `sellFish` (1548-1655). |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `build_fish_pond`, `stock_fish_pond`, `manage_fish_pond`, `harvest_fish_pond`, `sell_fish`, `create_fish_harvest_work_order`, `get_fish_pond_status` |
+| Registration and availability predicate | `TOOL_REGISTRY`; phase `M/A/E` (status `*`); no state predicate |
+| Handler | `crop-animal-expansion.ts` fish entries |
+| Engine mutation | each engine function returns a new `FarmState`; refusals return `{ok:false, code}` with the input state unchanged |
+| Scheduler/Night caller | `advanceAquacultureNight` on Night; `scheduler/index.ts` for harvest order progression |
+| Persisted state | pond object fields (`fingerlings`, `healthPct`, `survivalPct`, `growthDays`, `ration`, `lastCareYearIndex/Day`, `waterDeliveredLToday`, `waterShortagePct`, `oxygenPct`, `diseasePressurePct`, `conditionPct`, `lastAerate*`, `lastTreat*`, `matured*`, `residueLb`), `structures[].condition`, `inventory`, `ledger`, `notices`, `workOrders` |
+| Observation/alert | `fishPondStatus` via `get_fish_pond_status`; `PondObservation` in `buildObservation`; `POND_*` notices |
+| Recovery action | `manage_fish_pond` (care/aerate/treat/repair), `harvest_fish_pond`, `sell_fish` |
+| Buyer/disposal gate | `fishLienSaleGuard`; `fishLotConsumptionBlock`; Night disposal |
+| Ledger/NAV settlement | first mutation posts via `postLedgerEntry` and recomputes `finance.cashCents`; refusals post nothing |
+| Exact source symbol | `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, `#stockFishPond`, `#careForFishPond`, `#aerateFishPond`, `#treatFishPond`, `#repairFishPond`, `#advanceAquacultureNight`, `#harvestFishPond`, `#sellFish` |
+| Evidence class | `source-verified` |
 
-## Persisted before/after by action
+## First material mutation per trigger (source-verified)
 
-| Action | Before | After (persisted) | Ledger | NAV effect |
-|---|---|---|---|---|
-| `build_fish_pond` | no pond; no `POND-` structure; cash C | pond with `installedYearIndex/Day`, fieldId, acres; structure `condition 100`, `resaleValueCents = acres*400000`; cash C-capital | debit `equipment`, credit `cash` (1166-1169) | holding neutral (cash down, structure up); forced basis -50% of the structure |
-| `stock_fish_pond` | pond unstocked | `fingerlings`, `stockedYearIndex/Day`, `growthDays 0`, `healthPct 100`, `survivalPct 100`, `lastCare* today`, `ration 'plan'`; cash -300/fingerling | debit `livestock`, credit `cash` (1242-1245) | cash down with **no** pond-fish asset bucket: immediate NAV write-off until harvest |
-| `manage_fish_pond care` | health/ration/last-care | health `+10` capped 100; `lastCare*`; `ration`; 500c | debit `feed`, credit `cash` (1490-1493) | cash down; no direct asset offset |
-| `... aerate` | oxygen/stamp | oxygen `+30` clamped; `lastAerate*`; 800c | debit `fuel`, credit `cash` (582-585) | cash down |
-| `... treat` | disease/health/stamp | disease `-50` clamped; health `+5` capped; `lastTreat*`; 1200c | debit `veterinary`, credit `cash` (644-647) | cash down |
-| `... repair` | structure condition / pond conditionPct | structure condition and resale restored by `applyStructureConditionWrite`; `conditionPct` updated; 400c/point | debit `repairs`, credit `cash` (722-730) | NAV rises by 4,000c per restored point for a 400c charge (see FB-FISH-06) |
-| Night advance | stocked pond | integer `fingerlings` down; `healthPct`, `survivalPct`, `growthDays`, `oxygenPct`, `diseasePressurePct`, `waterDeliveredLToday`, `waterShortagePct`; structure condition down; `losses/cash` disposal | `postLedgerEntry(... 'Fish pond mortality disposal')` (1017-1031) | cash down by 5c per dead fish; structure NAV down |
-| `harvest_fish_pond` | stocked pond, active order | work order `complete`; pond cleared of fingerlings/health/survival/growth/water/oxygen/disease/condition/worst-night/matured stamps; `residueLb` set; new `FISH-...` lot | none | inventory up by lot value |
-| `sell_fish` | `fish` lb lots | lots consumed (or quantity/value reduced); cash + revenue | debit `cash`, credit `livestock_sales` (1633-1640) | cash up; inventory down |
+| Trigger | First persisted effect |
+|---|---|
+| `build_fish_pond` | new `ponds[]` entry + `structures[]` entry (condition 100, resale 400,000c/acre); ledger `equipment` debit + `cash` credit (F-03) |
+| `stock_fish_pond` | pond gets `fingerlings`, `stockedYearIndex/Day`, `growthDays 0`, `healthPct 100`, `survivalPct 100`, `ration 'plan'`; ledger `livestock` debit + `cash` credit |
+| `manage_fish_pond action=care` | `healthPct +10` (clamp 100), `lastCareYearIndex/Day`, `ration`; ledger `feed` debit + `cash` credit; `POND_CARE` notice |
+| `manage_fish_pond action=aerate` | `oxygenPct +30` (clamp 100), `lastAerate*`; ledger `fuel` debit + `cash` credit |
+| `manage_fish_pond action=treat` | `diseasePressurePct −50` (clamp 0), `healthPct +5`; ledger `veterinary` debit + `cash` credit |
+| `manage_fish_pond action=repair` | `structures[].condition` restored; pond `conditionPct` mirrored; ledger `repairs` debit + `cash` credit |
+| Night (stocked) | deaths subtracted from `fingerlings`, `survivalPct`, `healthPct`, `growthDays`, `water*`, `oxygenPct`, `diseasePressurePct`, structure condition, disposal ledger |
+| `harvest_fish_pond` | pond cleared, `residueLb` set, `inventory[]` gets `FISH-<pond>-<year>-<day>` lot, order `complete` |
+| `sell_fish` | inventory lot reduced/removed; ledger `cash` debit + `livestock_sales` credit |
 
-## Clamps and single writes
+## Caveats
 
-- Night health is clamped to `[30, 100]`
-  (`animal-enterprises.ts:891-901`), survival to `[40, 100]`
-  (909-912), growth to `[0, FISH_GROWTH_DAYS]` (923-927), oxygen and disease to
-  `[0, 100]` (`clampPondPct`, 500-503), water shortage to `[0, 1]`
-  (879-882), structure condition to `[0, 100]` (1002-1005).
-- Care/aerate/treat are guarded once per pond-day
-  (`ALREADY_CARED` 1466-1471, `ALREADY_AERATED` 565-570,
-  `ALREADY_TREATED` 627-632); repair is bounded by missing points
-  (703-713, `NOTHING_TO_REPAIR` 704).
-
-## Gate verdict
-
-**Partially functional.** Every reachable action mutates persisted state and
-posts a balanced entry. The harvest mutation exists in the engine but is not
-reachable publicly (FB-FISH-01), and stocking has no NAV asset offset
-(FB-FISH-07/economic result).
+- `harvestFishPond` clears the fish fields but leaves `stockedYearIndex`/`stockedDay` (F-04) — the persisted state is partial.
+- `sell_structure` mutates pond state by deletion with no fish settlement (F-01) — an immediate state mutation outside the fish lifecycle.
+- `advanceAquacultureNight` does not persist a mass-mortality marker that is reachable (F-05).

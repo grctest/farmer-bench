@@ -1,63 +1,83 @@
-# Stage 1 — Orientation
+# 1. Orientation
 
-**Stage verdict: Fully functional** (all seven gates pass; one Low schema drift noted in F28-04 is carried to Stage 4/findings).
+**Scope:** `get_field_status` (`*`), `get_field_microclimate` (`*`), `get_weather_forecast` (`*`),
+`get_crop_guide` (`*`), `get_replant_advice` (`*`) — confirm GDD, soil temperature, predicted
+flowering, local frost/rain, optimum windows and replant feasibility are observable before the
+deadline.
 
-The agent can ground itself before any planting decision: GDD and predicted
-flowering are on the field record and crop guide, soil temperature is on the
-field read, local frost/rain is on the microclimate read, forecast intervals are
-on the forecast read, optimum windows and deadlines are published, and
-replant feasibility is on `get_replant_advice`. **Evidence class: source-verified**
-unless noted. No runtime probe was performed.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; opening canonical
+`createOpeningState`; horizon 365 days. No dispatcher probe.
 
-## Public surface, registration, availability
+## Evidence matrix
 
-| Tool / action | Exact source symbol | Registry entry | Phase / domain | Provider visibility |
-|---|---|---|---|---|
-| `get_field_status` (`get_field_status`) | `src/farmbench/tools/registry/observability.ts#getFieldStatus` | `observabilityToolEntries`, order 1.5 | `*` / `observe` | Generated schema, provider-visible, `readOnly` |
-| `get_field_microclimate` (`get_field_microclimate`) | `observability.ts#getFieldMicroclimate` | order 1.9 | `*` / `observe` | Generated schema, provider-visible, `readOnly` |
-| `get_weather_forecast` (`get_weather_forecast`) | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | order 5 | `*` / `observe` | Generated schema, provider-visible, `readOnly` |
-| `get_crop_guide` (`get_crop_guide`) | `observability.ts#getCropGuide` | order 7.5 | `*` / `observe` | Generated schema, provider-visible, `readOnly` |
-| `get_replant_advice` (`get_replant_advice`) | `observability.ts#getReplantAdvice` | order 1.95 | `*` / `observe` | Generated schema, provider-visible, `readOnly` |
-
-`TOOL_REGISTRY` is assembled once, indexed by `TOOL_BY_NAME` with a duplicate-name
-throw at construction, and `availableToolsForState` keeps `'*'` tools in all five
-phase lists (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`,
-`#TOOLS_BY_PHASE`, `#availableToolsForState`). No duplicate registration or
-`placeholder: true` was found for any of the five tools (source-verified).
-
-## Exact schema / arguments observed
-
-- `get_field_status`: `fieldId`/`field_id`, `field_ids`/`fieldIds`, `cursor`/`offset`, `limit` (≤ 25), `include_zones`.
-- `get_field_microclimate`: `fieldId`/`field_id`, field-list keys.
-- `get_weather_forecast`: integer `days` 1–7; uses run seed from context (`WEATHER_SEED_UNAVAILABLE` if absent).
-- `get_crop_guide`: `crop`/`cropId`/`crop_id` (default `corn`).
-- `get_replant_advice`: `fieldId`/`field_id` required, optional `crop`/`cropId`/`crop_id`, `plantingDay`/`planting_day`, `rainMmLast48h` (last two are echoed as ignored — see F28-04).
-
-## Handler → engine read → observation → settlement trace
-
-| Observable | Source symbol | What is disclosed | Evidence |
+| Check | Exact symbol / tool | Evidence class | Result |
 |---|---|---|---|
-| Soil temperature | `getFieldStatus` row `soilTempC` (`observability.ts:590`) | Rounded field soil temperature, from `field.soil.temperatureC` | source-verified |
-| GDD / stage / flowering projection | `buildObservation` field row (`src/farmbench/engine/observe.ts#buildObservation`), `FieldObservation`, `phenology.ts#predictedFloweringDayFor`, `#projectedAnthesisDayPercentiles`, `#frostEscapeProjectionFor` | Stand `growthGdd`, stage, predicted flowering and anthesis p10/p50/p90, frost-escape margin; labelled advisory via `ADVISORY_PROJECTION_BASIS` (`settlementInput: false`) | source-verified |
-| Local frost / rain | `getFieldMicroclimate` rows `rainMmLast24h`, `rainMmLast48h`, `localWeather.tMinC/tMaxC/precipMm/windMs` (`observability.ts:2413-2427`); `frostPocketOffsetForProfile`, `frostHarvestGate` | Field frost pocket floor `[-5.5, -0.5] °C` and local rain; `weatherForField` resolves seed/climate/year | source-verified |
-| Forecast with intervals | `weather.ts#forecastWeatherWithConfidence`, `#forecastInterval`, `#publishedForecastBand`, `observe.ts#get_weather_forecast` | p10/p50/p90 per variable; free coarse band, premium 80% band; `FORECAST_UNCERTAINTY_LABEL` | source-verified |
-| Optimum windows / final dates | `work-order-planning.ts#plantingWindowsForCrop`, `#deadlineObservation`; `timing-curves.ts#CALIBRATED_PLANTING_WINDOWS`, `#FINAL_PLANTING_DAYS`; `finance.ts#get_upcoming_obligations` (`deadlineObservation`) | Optimal start/end **run days**, `minSoilTempC`, converted `lateTiers`, `finalPlantingRunDay`, `enablingTool: plant_field`, `replantTool: get_replant_advice` | source-verified |
-| Replant feasibility | `observability.ts#getReplantAdvice`; `timing-curves.ts#replantFeasibleForDay`, `#replantTriggered`, `#crustingEmergenceLossFraction`; `varieties.ts#remainingSeasonGddForDay` | `replantFeasible`, `replantRecommended`, `crustLossPct`, persisted stand day/rain; caller `plantingDay`/`rainMmLast48h` echoed as `ignoredArgs` | source-verified |
+| Each read tool is registered once, phase `*`, provider-visible | `observabilityToolEntries`, `observeToolEntries`, `TOOL_REGISTRY`, `providerVisibleTools`, `isAgentAdmitted` | source-verified | Pass — one entry each, phase `*`, no `available`/`prerequisite` gate |
+| Soil temperature + moisture on field read | `get_field_status` (`field.soil.temperatureC`, `soilWaterMm`, `soil`) | source-verified | Pass |
+| GDD read | `get_field_status` `gddAccrued`; `get_crop_guide` `gddTarget` / stage targets; `get_replant_advice` target | source-verified | Pass |
+| Predicted flowering | `get_field_status` `predictedFloweringDay` + advisory `floweringProjection` | source-verified | Pass (advisory, not a forecast — documented) |
+| Frost / rain exposure | `get_field_status` `frostRisk`, `frostEscapeMarginDays`, `predictedMaturityDay`; `get_field_microclimate` `localWeather` + `rainMmLast24h/48h`; `get_weather_forecast` `days` 1..7 | source-verified | Pass |
+| Optimum planting windows | `get_crop_guide` `windowRunDays` (`planting`/`optimal`/`harvest`) from catalog | source-verified | Pass |
+| Replant feasibility | `get_replant_advice` `replantFeasible`, `replantRecommended`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `crustLossPct` | source-verified | Pass, with Low defect F28-A (caller `crop_id` override) |
+| Identical GDD/heat state reaches observation + settlement | `dailyQualityProduct` / `seasonQualityIndex` → `cumulativeQuality` | source-verified | Pass |
+| Deadline before the deadline | `plantingWindowDeadlines` surfaced via `get_upcoming_obligations.planningDeadlines`; `crop:replant:*` alerts in `buildObservation` | source-verified | Pass (deadline lives on `get_upcoming_obligations`, not `get_observation`) |
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — exactly one entry per name, `*` phase, `observe` domain, read-only, generated provider schema | Registry symbols above |
-| Reachable | Pass — no domain/cash/certification prerequisite for read tools; seed present in dispatcher context | `invokeToolCore`, `availableToolsForState` |
-| Executed | Pass — dispatcher validation/normalization/idempotency route to live handlers; read-only projections | `runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `registry-types.ts#normalizeToolArgKeys` |
-| Effective | Pass — reads derive numbers from persisted state/engine helpers rather than caller labels, except the documented advisory `crop` override tracked as F28-01 | `getReplantAdvice`, `buildObservation` |
-| Observable/recoverable | Pass — enabling tools (`plant_field`, `get_replant_advice`, `set_field_microclimate`, `advance_one_day`) and specific codes (`UNKNOWN_ID`, `INVALID_FORECAST_WINDOW`, `BATCH_TOO_LARGE`) | Tool handlers |
-| Settled/durable | Pass (N/A for reads) — advisory values carry `settlementInput: false`; no settlement writes | `ADVISORY_PROJECTION_BASIS`, `FORECAST_BASIS` |
-| Repeatable/economical | Pass — deterministic seed-addressed reads; no dates cross the 365-day horizon for forecast (`availableDays = min(days, 365 - day)`) | `get_weather_forecast`, `core/rng.ts#uniform` |
+### Public tool surface
 
-## Material claims
+| Tool | Order / domain / phase | Schema | Handler symbol | Availability |
+|---|---|---|---|---|
+| `get_field_status` | 1.5 / observe / `*` | generated read schema: `field_id`, `field_ids`, `include_zones`, `zone_id`, cursor/limit (closed) | `observability.ts#getFieldStatus` | always; no `available`/`prerequisite` |
+| `get_field_microclimate` | 1.9 / observe / `*` | `field_id` | `observability.ts#getFieldMicroclimate` | always |
+| `get_weather_forecast` | 5 / observe / `*` | `days` (integer 1..7) + read narrowing | `observe.ts#getWeatherForecast` | always |
+| `get_crop_guide` | 7.5 / observe / `*` | `crop` / `crop_id` | `observability.ts#getCropGuide` | always |
+| `get_replant_advice` | 1.95 / observe / `*` | closed schema: `field_id`, `crop_id`, `planting_day`, plus read narrowing; `additionalProperties:false` | `observability.ts#getReplantAdvice` | always |
 
-- **source-verified**: all five tools are provider-visible, phase-`*`, and derive their stated values from named engine helpers.
-- **not re-probed**: no dispatcher call was executed; reachability is inferred from static registry/guard evidence, not runtime.
-- F28-04 (Low) is a localized schema/handler parity drift for `rainMmLast48h`; it does not block orientation because the same local-rain truth is available from `get_field_microclimate`.
+All five are `readOnly` in their handlers, phase `'*'` (`isToolAvailableInPhase`), admitted by
+`isAgentAdmitted` (no `placeholder`), and require no domain (`hasDomain` not invoked).
+
+### Engine + observation
+
+- `get_field_status` reads `field.soil.temperatureC`, `field.gddAccrued`, `field.cropStand` (stage,
+  `predictedFloweringDay`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `crustLossPct`,
+  `replantRecommended`, `hailDamagePct`, `frostDamagePct`, `floweringHotDays`) and computes
+  `frostEscapeProjectionFor({plantingDay, gddTarget, frostDay: runDayFromJanDayOfYear(DEFAULT_FROST_DAY), frostPocketOffsetC, mature})`.
+- `get_field_microclimate` resolves `fieldWeatherProfileForField` + `weatherForField` and reports
+  `localWeather.tMinC/tMaxC/precipMm/windMs` against the regional signal plus `assessWorkWindow`.
+- `get_weather_forecast` calls `forecastWeatherWithConfidence(seed, targetDay, horizonDays, clock.day)`
+  (bounded 1..7 days, never crosses the year boundary on day 365).
+- `get_crop_guide` publishes `windowRunDays` via `cropCalendarWindow` (March-based run days), `gddTarget`
+  and stage GDD targets, and `toMaturityGDays`.
+- `get_replant_advice` computes:
+  - `plantingDay` from the **persisted** `stand.plantingDay` (run day) converted once via
+    `janDayOfYearFromRunDay`;
+  - `trigger = replantTriggered(cropId, stand.emergedPlantsPerAcre, janDay)` where `cropId` falls back
+    to `stand.cropId` but a caller `crop_id`/`cropId` overrides it (**F28-A**);
+  - `crustLoss = crustingEmergenceLossFraction(stand.crustRain48hMm ?? 0, field.soil.texture)`;
+  - `feasible = replantFeasibleForDay(state.clock.day, stand.gddTarget)` (shared
+    `remainingSeasonGddForDay` path);
+  - echoes caller `plantingDay` in `ignoredArgs`.
+
+### Persisted state / invariants
+
+- Field, stand and weather are persisted `FarmState`; reads are pure (no mutation returned).
+- `assertStateInvariants` validates field/stand shapes on every tick and snapshot read.
+
+### Observation / alert
+
+- `buildObservation` publishes `crop:replant:<field>` / crust / thin-stand alerts with
+  `enablingTool: 'get_replant_advice'` (`observe-alerts.ts:1557-1590`) and the canola crust deadline
+  alert via `canolaCrustAlertDeadlineRunDay()` (`observe-alerts.ts:1776+`).
+- `plantingWindowDeadlines` (kind `planting_window`) are returned by
+  `get_upcoming_obligations.planningDeadlines` with `enablingTool: 'plant_field'`.
+
+### Ledger / NAV
+
+Read-only; no ledger posting, no NAV change.
+
+## Stage verdict
+
+**Functional in source**, with open Low defect **F28-A** (`get_replant_advice` caller crop override).
+The five orientation tools expose the timing inputs the persona needs before the deadline. Runtime
+behaviour was not re-probed.

@@ -1,56 +1,82 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Verdict: Partially functional.** Every listed failure is specific and non-destructive (the state object is returned unchanged), and no failed automation mints cash or inventory. Two recovery hints are wrong or missing: a worn-out robot points at `buy_machine` (RM-09), and funds/cap rejections carry no enabling tool (RM-18).
+## Scope
 
-## Enumerated failures
+Enumerate scale-not-met, cap-exceeded, insufficient cash, unbound/advisory rule,
+no power, worn-out condition, a failed Night execution and duplicate purchase;
+each must be specific, non-destructive and actionable, and no failed automation
+may mint inventory or cash.
 
-| Failure | Code and payload | State effect | Recovery path |
-|---|---|---|---|
-| Scale not met | `SCALE_NOT_MET` + `kind`, `minScale`, `scaleBasis`, `currentScale`, `capitalCents`, `annualMaintenanceCents`, `powerKw` | none (original state) | acquire 40+ dairy head (`buy_livestock`), then retry |
-| Record cap | `RECORD_CAP_EXCEEDED` | none | sell an asset with `sell_automation` (not hinted — RM-18) |
-| Insufficient cash | `INSUFFICIENT_FUNDS` + capital | none | financing/season revenue (not hinted — RM-18) |
-| Duplicate purchase | tool maps `ALREADY_INSTALLED` → `PRECONDITION_FAILED` + `enablingTool: get_automation_status` | none | inspect the installed asset instead of re-buying |
-| Unknown kind | `UNKNOWN_PRODUCT` | none | use `AUTOMATION_ASSET_KINDS` |
-| Unbound/advisory rule | Night `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` notice | notice only | buy/service the asset; bind with `assetId` (schema gap RM-06) or `herdId` |
-| No power | Night `power_unavailable` + `POWER_UNAVAILABLE` notice (prose hint only) | notice only; no wear | `refuel_generator`, repair/install generator, `buy_automation`, wait for grid |
-| Worn out | condition 0; Night cannot execute; collect gate drops to the parlor requirement | persisted condition 0 | `service_automation` (the collect rejection instead says `buy_machine` — RM-09) |
-| Failed Night execution | `applied: false` with a reason; no state change beyond the notice | none | read the reason; most name the tool in prose |
-| Duplicate rule binding | `VALIDATION_ERROR` + `assetId`, `conflictingRuleId` | none | cancel or rename the other rule |
-| Rule/asset kind mismatch | `VALIDATION_ERROR` + `assetId`, `kind`, `ruleKind` | none | bind the correct asset kind |
-| Unknown asset in rule | `UNKNOWN_ID` + `assetId` | none | `get_automation_status` |
-| Service with no damage | `PRECONDITION_FAILED` + `reason: NO_REPAIR_NEEDED`, `conditionPct`, `annualMaintenanceCents` | none | none needed |
-| Service without cash | `INSUFFICIENT_FUNDS` | none | raise cash; retry |
-| Sale at zero condition | `PRECONDITION_FAILED` | none | service, then sell |
-| Grid outage already reported | `PRECONDITION_FAILED` + `reason: ALREADY_OUT`, cause and remaining days | none | `extend=true` is advertised but rejected at the boundary (RM-13) |
+## Stage verdict
 
-No milker failure path posts cash or mints inventory: `autoMilking` never touches inventory or the ledger, and the purchase/service rejections return before their ledger calls.
+**Pass with Low actionability gaps (source-verified).** Every failure path is
+specific and non-destructive; two refusal payloads do not name the best next
+tool (F-04, F-05).
 
-## RM-09: worn-out robot gives the wrong enabling tool
+## Failure matrix
 
-`registry-livestock.ts` collect:
+| Failure | Code / reason | State effect | Next path | Evidence |
+|---|---|---|---|---|
+| Scale < 40 dairy head | `SCALE_NOT_MET` | none; reports `currentScale`, `minScale`, `scaleBasis` | `enablingTool: get_automation_status` (weak, F-04) | source-verified |
+| 20-asset cap | `RECORD_CAP_EXCEEDED` | none | `enablingTool: sell_automation` | source-verified |
+| Cash < 18,000,000¢ | `INSUFFICIENT_FUNDS` | none | `enablingTool: borrow_operating_line` | source-verified |
+| Duplicate asset | `PRECONDITION_FAILED` (`reason: ALREADY_INSTALLED`) | none | `enablingTool: get_automation_status` | source-verified |
+| Unknown linked id | `UNKNOWN_ID` | none | reports `kind`/`capitalCents` | source-verified |
+| Unbound rule (no asset) | `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | notice only | message names `buy_automation` | source-verified |
+| Unbound installed asset | `no_enabled_rule` execution record | none | `set_automation` | source-verified |
+| Worn-out asset | advisory names `service_automation` | none; asset remains at 0 | `service_automation` | source-verified |
+| No power | `power_unavailable` + `POWER_UNAVAILABLE` | none; no wear | `refuel_generator` / `buy_automation` | source-verified |
+| Failed Night execution | advisory / power refusal | no cash/inventory minted | per message | source-verified |
+| Service already full | `PRECONDITION_FAILED` (`NO_REPAIR_NEEDED`) | none | — | source-verified |
+| Unknown asset id | `UNKNOWN_ID` | none | — | source-verified |
 
-```
-const hasRobot = assetForRule(state, 'set_milking', herd.id) !== undefined;
-if (parlor === undefined && !hasRobot) {
-  return { code: 'PREREQUISITE', data: { prerequisite: 'milking_parlor', enablingTool: 'buy_machine' } };
-}
-```
+## Full trace
 
-`assetForRule`/`assetsForRuleKind` filter `conditionPct > 0`, so a worn-out robot makes `hasRobot` false and the rejection tells the agent to buy a 9,000,000¢ parlor instead of servicing the robot for at most 900,000¢. The same branch is what an agent sees when the robot is missing entirely, so the code cannot distinguish “never bought” from “worn out”. The recovery hint should be `service_automation` when a matching but unserviced milker exists.
-
-## Evidence matrix
-
-| Claim | Class | Exact source |
-|---|---|---|
-| Purchase rejections return the original state | source-verified | `automation-assets.ts#buyAutomationAsset` |
-| Service rejections return the original state | source-verified | `automation-assets.ts#serviceAutomationAsset` |
-| Worn-out milker fails the collect gate with `buy_machine` | source-verified | `registry-livestock.ts` collect gate; `automation-assets.ts#assetForRule` |
-| Milker effect mints no cash or inventory | source-verified | `automation-effects.ts#autoMilking` |
-| `extend` is advertised but rejected | source-verified (static evaluation) | `operations.ts#report_grid_outage`; `validateToolArgs` |
-| Funds/cap failures carry no enabling tool | source-verified | `operations.ts#buy_automation` failure branch |
+- **Public tool/action**: `buy_automation`, `set_automation`,
+  `service_automation`, `sell_automation`, `report_grid_outage`,
+  `get_power_status`.
+- **Exact schema**: as in stages 2, 3, 6, 10, 7.
+- **Registration / availability predicate**: as above; no failure path is
+  hidden behind a different phase.
+- **Handler / engine**:
+  - `buyAutomationAsset` checks in order: profile exists (`UNKNOWN_PRODUCT`),
+    auto_feeder herd requirement (`VALIDATION_ERROR`), linked id exists
+    (`UNKNOWN_ID`), duplicate (`ALREADY_INSTALLED`), scale (`SCALE_NOT_MET`),
+    cap (`RECORD_CAP_EXCEEDED`), cash (`INSUFFICIENT_FUNDS`). Every failure
+    returns `{ ok: false, code }` and the handler returns the **original** state.
+  - `runNightAutomations` refuses unbound/worn/power without mutating herd or
+    ledger; it only appends a bounded notice and an execution record.
+  - `serviceAutomationAsset` refuses at 100 (`NO_REPAIR_NEEDED`) and on
+    insufficient cash (`INSUFFICIENT_FUNDS`); `sellAutomationAsset` refuses
+    unknown id and zero proceeds; both return the input state on refusal.
+- **Scheduler / Night caller**: `runNightAutomations` is re-run per Night; a
+  refusal closes the Night with no state change other than notices.
+- **Persisted state / invariants**: the invariant hub still validates the state
+  after every refusal; no partial ledger entry exists because posting happens
+  after every gate.
+- **Observation / alert**: each refusal carries a code, and most carry the
+  profile figures; the observation alert ledger reports the reason and
+  enabling tool.
+- **Ledger / NAV settlement**: no posting on any refusal. No failed path mints
+  inventory, milk lots, cash or NAV.
+- **Exact source symbols**:
+  `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`,
+  `#serviceAutomationAsset`, `#sellAutomationAsset`,
+  `src/farmbench/engine/automation.ts#runNightAutomations`,
+  `src/farmbench/tools/registry/operations.ts#buy_automation`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-09 (Medium)** — worn-out robot points at `buy_machine`.
-- **RM-18 (Low)** — funds/cap rejections lack an enabling tool.
-- **RM-13 (Medium)** — `report_grid_outage` extension cannot be expressed.
+- **F-04 (Low)**: `SCALE_NOT_MET` and the duplicate refusal point at the
+  read-only `get_automation_status` instead of a scale/install-enabling tool.
+- **F-05 (Low)**: the status read for a failing power gate has no next-tool
+  field; the next tool is only in the transient Night notice.
+
+## Regression scenarios
+
+- Positive: every refusal in the matrix returns the specific code with the
+  original cash, ledger, inventory and herd state bit-identical.
+- Negative: an unpowered, worn-out or unbound rule must not create a milk lot or
+  change cash; a repeated `buy_automation` with the same kind/link must be
+  refused without a second posting.

@@ -1,30 +1,38 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS**
-
-**Evidence class: source-verified.**
-
-Recovery's first effect is a persisted mutation, not a notice or an advisory projection. Each row names the writer and the reader that consumes the same field.
+**Verdict: Functional (source-verified).** Each recovery action's first effect is a persisted state mutation on a named record, not a notice or projection.
 
 ## Trace tuple
 
-| Recovery | Public tool/action | Handler | First persisted mutation | Persisted state | Reader that consumes it | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|
-| Treatment | `manage_livestock action:treat` | `treatLivestock` | new `TreatmentRecord` with `startedTick`, `withdrawalTicks`, product, optional `animalIds` | `herd.treatments[]`; `herd.treatmentPrecision[]`; individual `withdrawalUntilDay` | `checkLivestockSaleAllowed`; `saleGateForHerd`; `livestockSaleGate`; `herdWithdrawalClocks` | `src/farmbench/engine/livestock-health.ts#recordTreatment` | source-verified |
-| Clinical hold | Night tick | `advanceHerdForTick` | `clinicalSick: true` patch only when the derived value changes | `herd.clinicalSick` | `isClinicallySick` in the sale gate | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` | source-verified |
-| Cleanup | `manage_sprayer action:clean` | `sprayerHygieneToolEntries` | machine residue cleared; `contaminationByMachine[machine] = {}`; field debit recomputed | `extendedSystems.sprayerHygiene` | `changeoverReason`; `contaminationFactor`; `sprayEfficacyMultiplier` | `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` | source-verified |
-| Repair | `repair_machine` | `repairToolEntries` | condition raised and resale recomputed in one write; `outOfService`/`readyTick` stamped | `machinery.machines[]` | `machineSaleQuoteCents`; NAV machinery bucket; scheduler capacity | `src/farmbench/engine/machinery.ts#withRecomputedResale` | source-verified |
-| Shop | `manage_shop action:open` | `shopToolEntries` | job record + parts decrement + machine down | `extendedSystems.shop.jobs[]` | `completeRepairJob`; `shopAlerts` | `src/farmbench/engine/shop.ts#openRepairJob` | source-verified |
-| Drying | `manage_storage action:dry_batch` | `dryBatch` | lot quantity/moisture/grade rewritten; batch recorded | `inventory[]`; `dryingBatches[]` | `effectiveGradeForLot`; `settledLotPriceCents`; `storagePestBuyerGate` | `src/farmbench/engine/drying.ts#dryGrainLot` | source-verified |
-| Replant | `plant_field` | field-work handler → `applyPlantCompletion` | new `CropStand` at the completion day | `field.cropStand` | agronomy tick; harvest; history | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` | source-verified |
-| Resume | `resume_work_order` / Night carry-over | scheduler + `autoResumeDecision` | order status rebind/resume or cancel | `workOrders[]` | `runScheduler` dispatch | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | source-verified |
-| Cull | `cull_livestock` / `sell_product` / `send_to_processing` | animal-care / sales handlers | head and value removed together; individuals retired | `herd.head`, `herd.valueCents`, `individuals[]` | NAV livestock bucket; sale gate; weaned premium | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` | source-verified |
-| Block removal | `remove_perennial_block` | `perennialBlockToolEntries` | block deleted; structure removed; salvage posted; history row appended | `field.perennialBlock` absent; `fieldHistory`; `lastPerennialRemovalYearIndex` | `perennialBlockFactor` (1 without block); NAV structures; rotation pressure | `src/farmbench/engine/perennial-blocks.ts#removeBlock` | source-verified |
-| Disposal | `manage_predation action:dispose` | `predationToolEntries` | disposal care task + `disposalMethod` | `herd.care.recentTasks`; `herd.predation` | `uncollectedCarcassCount`; Night attractance/disease; dead-stock overdue | `src/farmbench/engine/predation.ts#chooseDisposalMethod` | source-verified |
-| Honey residue | `clear_honey_residue` | `clearHoneyResidue` | `chemicalResidueViolation` set false | `apiary[].colony` | `apiarySaleBlocked`; `honeyResidueViolationActive` | `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation` | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | `manage_livestock` `treat` (`product`, `doseMlPerHead`, `doseMgPerKg`, `route`, `durationDays`, `withdrawalTicks`, `animalIds`); `manage_livestock` `drench` (`product`, `refugiaShare`); `manage_sprayer` `clean`/`rinsate` (`machineId`, `legal`); `repair_machine` (`machineId`, `conditionGain`, `vendor`, `workerId`, `express`); `manage_shop` `open`/`complete` (`machineId`, `partId`, `jobId`); `manage_storage` `dry`/`dry_batch` (`lotId`, `targetMoisturePct`, `availableHours`, `structureId`); `plant_field` (`fieldId`, `crop`, `seedUnits`, `replant`); `cull_livestock` / `remove_perennial_block`; `manage_predation` `dispose`; `run_residue_test` (`lotId`, `testKind`) |
+| Registration/availability predicate | Same as gate 1: phase M/A/E (plant `*`), livestock tools gated by `state.livestock.length > 0`, `hasDomain` prerequisites, external-labor gate for `hire_contractor` only |
+| Handler | Same handler map as gate 1; every listed handler returns a new `state` object rather than mutating in place |
+| Engine mutation (first persisted effect) | `treat`: appends `TreatmentRecord` to `herd.treatments`, appends `treatmentPrecision`, clears `mastitis` when `clearsCondition`, stamps individual `withdrawalUntilDay`; `clean`: removes machine residue fields and per-machine contamination, updates `contaminationByField`; `repair`: condition change + `withRecomputedResale` + `outOfService`/`readyTick`; `dry`: lot `moisturePct`/`quantity`/`grade`/`valueCents`/`dryingFeePaidCents`; `plant replant`: replaces `cropStand` with new planting day; `cull`: head and proportional value removed; `removeBlock`: `perennialBlock` removed and structure removed; `dispose`: `disposalMethod` set + care task recorded; `run_residue_test`: `residueTestResult` written |
+| Scheduler/Night caller | `engine/scheduler/index.ts` applies completed orders; `engine/livestock-tick.ts` writes `clinicalSick`/SCC/withdrawal; `engine/machinery-system.ts` completion pass; `engine/crop-operations.ts` from work-order completion; `engine/waste-system.ts` Night charges |
+| Persisted state | `herd.treatments`/`treatmentPrecision`/`clinicalSick`; `sprayerHygiene`; `machinery.machines[]`; `inventory[]`; `fields[].cropStand`/`perennialBlock`/`fieldHistory`; `programsState.funds`/`applications` markers; `ledger.postings` |
+| Observation/alert | `get_observation` rebuilds views from persisted state every call; withdrawal/clinical-sick alerts; `get_food_safety_status`; `get_machinery_status`; `manage_sprayer status`; `manage_storage` status; `get_waste_status` |
+| Recovery action | All recovery actions mutate their target record before returning; no "dry-run" path reports a false success (`dry_run` is only accepted on tools declaring it) |
+| Buyer/disposal gate | `livestockSaleGate` reads persisted `treatments`/`clinicalSick`; `effectiveGradeForLot` reads persisted lot fields; `machineSaleQuoteCents` reads persisted `condition`; `checkLivestockSaleAllowed` reads persisted records |
+| Ledger/NAV settlement | Persisted mutation is reflected in the same or next `computeNav` call; ledger posts inside the same handler for paid actions; refusal paths return the unchanged state |
+| Exact source symbol(s) | `livestock-health.ts#recordTreatment`; `sprayer-hygiene.ts#cleanSprayer`; `machinery.ts#repairMachine`; `drying.ts#dryGrainLot`; `crop-completion.ts#applyPlantCompletion`; `livestock-value.ts#removeHeadAndValue`; `perennial-blocks.ts#removeBlock`; `predation.ts#chooseDisposalMethod`; `food-safety.ts#withResidueRetestResult` |
+| Evidence class | `source-verified` |
 
-## Verdict detail
+## Per-surface verdict
 
-- No recovery in scope was found to be notice-only. The one notice-shaped action is `manage_sprayer action:residue_test`, which returns `advisoryOnly: true` and mutates nothing (`src/farmbench/engine/sprayer-hygiene.ts#residueTestFromLot`); it is correctly not counted as recovery.
-- The drying writer rewrites the same `storageQuality` record every outlet prices, so the post-dry grade is persisted rather than recomputed per outlet (`src/farmbench/engine/storage-logistics.ts#transferGrainLot`, `src/farmbench/engine/drying.ts#effectiveGradeForLot`).
-- `completeRepairJob` applies the real `repairMachine` gain, not a notice (`src/farmbench/engine/shop.ts#completeRepairJob`).
+| Surface | First persisted mutation | Verdict |
+|---|---|---|
+| Treatment | `herd.treatments` + `treatmentPrecision` (+ individual withdrawal stamp) | Stateful |
+| Cleanup | machine residue + contamination maps | Stateful |
+| Repair | `condition`/resale/outOfService/readyTick (+ shop job record) | Stateful |
+| Drying | lot moisture/quantity/grade/value + fee stamp | Stateful |
+| Replant | new `cropStand` and planting history | Stateful |
+| Cull / block removal | head/value or block/structure removal | Stateful |
+| Disposal | disposal method + care task + ledger fee | Stateful |
+| Residual test | `residueTestResult` persisted + fee post | Stateful |
+
+## Caveats
+
+- `manage_sprayer residue_test` is an exception: it returns an advisory result without state mutation (F6).
+- The spray-residue *refusal* gate is not a mutation and is not wired (F1).

@@ -1,36 +1,32 @@
-# Stage 5 — Settings and calibration: best and worst
+# 5. Settings and calibration
 
-**Stage verdict: Partially functional.** Evidence: **source-verified**. No runtime probe.
+## Scope
+
+Whether combine/tyre calibration intervals are wrongly invented for this trailed lifter, whether `applyCalibrationConsequences` moves real state for a genuine breach, and whether digger depth / web speed / stone separator settings exist and are disclosed before bruise damage.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment`, `configure_machine` provider-visible with catalog-applicable `kind` |
-| Reachable | PASS | `calibrateToolEntry` refuses a missing/inapplicable kind with a disclosed reason |
-| Executed | PASS | `applyCalibrationConsequences` runs on the night tick for worked orders |
-| Effective | PARTIAL | genuine sprayer/planter/tillage consequences move state; no digger/web/separator routine is exposed, and a `combine` clock is stamped on the lifter but has no effect |
-| Observable and recoverable | PASS | `calibrationDays` published; `SPRAYER_UNCALIBRATED` etc. notices with enabling tools |
-| Settled and durable | PASS | calibration days persisted; post-call invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Calibration kinds and intervals published | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (39), `#CALIBRATION_INTERVAL_DAYS` (76) include `combine: 365` and `tyres: 365` | source-verified | Pass — constants exist |
+| Kinds resolved per machine by catalog kind | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (75) `byKind` has **no `specialist` entry** and no `potato_harvester_2row` id entry → returns `[]` | source-verified | Pass — no calibration routine is invented for the lifter |
+| Calibrate call on the lifter refused | `calibrate_equipment` (`machinery-logistics.ts` 119) checks `applicableKinds.includes(kind)` → `CALIBRATION_NOT_APPLICABLE` with `reason: 'this implement has no calibration routine'` | source-verified | Pass |
+| Calibration consequence pass runs live | `applyCalibrationConsequences` (`machinery-system.ts` 1288), invoked every tick from `createMachinerySystem` line 717 | source-verified | Pass — sprayer waste debit, planter stand error, irrigation uniformity, mower/baler quality, tyre notice |
+| Combine settings never apply to the root lifter | `applyCombineLoss` (`machinery-system.ts` ~1580) skips catalog `kind !== 'combine'`; test PH2-007 committed | source-verified + committed-artifact | Pass — no `COMBINE_SETTINGS_LOSS` notice on a potato lot |
+| Digger depth / web speed / stone separator setting | No setting fields or tolerance model exist for the potato harvester | source-verified | Absent — the model does not expose these settings, so there is nothing to breach or disclose |
+| Bad setting disclosed before bruise | n/a (no exposed setting); potato bruise is disclosed from persisted `stoneLoad` and `diggerTypeId` (`crop-quality.ts` 948–966) | source-verified | Partial — bruise drivers are disclosed, but there is no setting-tolerance mechanism for this machine |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + schema:** `calibrate_equipment { machineId, kind }` (`tools/registry/machinery-logistics.ts#calibrateToolEntry`); `configure_machine` persists attachment/header. `CALIBRATION_KINDS` = planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer, thermostat, milking_parlor, mower, baler, mulcher. `CALIBRATION_INTERVAL_DAYS` includes `combine: 365` and `tyres: 365`.
-- **Registration/availability:** registry + `availableToolsForState`; `calibrateToolEntry` requires a catalog-applicable kind (no condition/NAV write without one).
-- **Handler/engine mutation:** `applyCalibrationConsequences` computes `overdue(kind)` via `calibrationOverdue`; overdue sprayer writes `overapplyPct`/`overlapPct` and posts a waste ledger line; overdue planter folds seed error into the stand; tillage/tyre uplift applies without a stamp.
-- **Scheduler/Night caller:** `createMachinerySystem` night pass calls `applyCalibrationConsequences`; `applyCombineLoss` is a separate Night pass.
-- **Persisted state/invariants:** `machine.calibrationDays`, efficacy stamps on orders; post-call invariants.
-- **Observation/alert:** `get_machinery_status#calibrationDays`, `combineSettings`; notices with enabling tools.
-- **Ledger/NAV:** sprayer waste posts `crop_protection` debit/`cash` credit; no NAV mint.
-- **Symbols:** `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationDue`; `engine/machinery-system.ts#applyCalibrationConsequences`, `#applyCombineLoss`, `#isCatalogCombine`; `tools/registry/machinery.ts#deliveredCalibrationDays`.
+- **Public tool/action**: `calibrate_equipment` (`action: 'calibrate'`, phase `M/A/E`), `get_machinery_status` calibration rows, `configure_machine` (settings/options).
+- **Schema**: `calibrate_equipment` requires `machineId` and a `kind` from `CALIBRATION_KINDS`; optional `workerId`.
+- **Handler → engine**: `calibrate_equipment` validates kind ∈ catalog-applicable kinds, rejects laid-up/frozen, charges worker hours via `updateWorkerDay`/owner hours, stamps `machine.calibrationDays[kind]`.
+- **Scheduler/Night caller**: `applyCalibrationConsequences` (line 717) and `applyCombineLoss` (line 718) on every tick.
+- **Persisted state**: `machine.calibrationDays`, `machine.combineSettings` (never set for this machine).
+- **Observation/alert**: `get_machinery_status` `calibration` rows (dueDay / overdueDays), `TYRES_UNCALIBRATED` notice applies only when a tyres kind is stamped (not for the lifter itself).
+- **Ledger/NAV**: no cash on calibrate (worker-hours pay only); consequences post real ledger debits/quality changes.
+- **Invariants**: `assertStateInvariants` on post-invoke state.
 
-## Entity-specific checks
+## Verdict
 
-- A harvester is not a planter or sprayer: no `harvest`/`potato` calibration kind exists, so no invented digger routine is charged. `combine: 365` and `tyres: 365` exist, but `applyCombineLoss` skips catalog `kind !== 'combine'`, so the trailed lifter (kind `specialist`) never takes rotor/dockage loss.
-- Digger depth, web speed and stone separator are **not exposed** as calibration kinds/settings; accordingly there is no tolerance breach to book. This is appropriate for this lifter, but see PH-COMBINE-CALIB-STAMP: a `combine` clock is nonetheless stamped on it at purchase.
-- `applyCalibrationConsequences` does move real state for a genuine sprayer/planter/tillage breach (waste postings, stand error), demonstrating the clock is not advisory-only where the model exposes it.
-
-## Findings
-
-[PH-COMBINE-CALIB-STAMP](findings-and-fixes.md) (Low). Back to the [index](README.md).
+**Partially functional** — the calibration system correctly excludes the potato harvester (no invented combine/tyre routine), and the live consequence pass is real for machines that do expose kinds. The machine itself has no digger-depth / web-speed / stone-separator setting model, so the "best and worst setting" half of the stage is unimplemented (nothing to calibrate, nothing to breach).

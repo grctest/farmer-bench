@@ -1,61 +1,53 @@
-# Stage 5 — Rebinding
+# 05 Rebinding — capacity growth reaches dispatch
 
-**Verdict:** WORKS — the suspected frozen snapshot is not present
-**Evidence:** source-verified; runtime-probed: none (no fixed-seed before/after
-re-run was performed per operator constraint).
+**Verdict:** works. The scheduler recomputes resources from state on every tick; the same seed-1 morning dispatches two till orders and progresses both after hiring a qualified hand and buying a second tractor/implement, versus one on baseline. Two friction points remain: `proposed` orders are never auto-dispatched, and the first freezing Night zeroes idle machines.
 
-Question: re-running the same fixed-seed phase after a purchase, do dispatch slots
-expand instead of reading a session-start snapshot?
+**Evidence:** `source-verified`, `runtime-probed` (`probe-02`, `probe-03`).
 
-## What works
+## Where capacity is rebound
 
-- **There is no session-start capacity snapshot.** The boot-time call
-  `src/farmbench/runner/dispatcher.ts:427-430` invokes `phaseCapacity(...)` but
-  discards the result; it is an input validation, not a cached budget.
-- **Every consumer re-derives from current state:**
-  - dispatcher tool context:
-    `src/farmbench/runner/dispatcher.ts:1537-1542`
-    (`capacityResourcesForState(session.run.state, session.capacityResources)`);
-  - scheduler tick: `src/farmbench/engine/scheduler/index.ts:2292-2296` in
-    `createSchedulerSystem`, then `:676-680` inside `runScheduler`;
-  - `get_action_capacity`:
-    `src/farmbench/tools/registry/scheduler.ts:201-205`;
-  - observation: `src/farmbench/engine/observe-views.ts:5325`;
-  - herd work: `src/farmbench/engine/herd-work.ts:212-216`;
-  - work-order handlers: `registry-work-orders.ts:2721-2723`,
-    `registry-work-order-zones.ts:279-281`,
-    `registry-work-order-activation.ts:155`.
-- **The base passed through `createSession` cannot freeze binding fields.**
-  `options.resources` (`dispatcher.ts:436`, `systems.ts:162`) reaches
-  `capacityResourcesForState` as `base`, but crew/machines/trucks/nightLights/
-  fatigue/slipRisk/sleepDebt/effectiveCrewHoursFactor are all overwritten from
-  live state (`capacity.ts:385-407`). A purchase persisted on tick N is therefore
-  visible to dispatch on tick N and later. `lat.md/scheduler.md#Scheduling loop`
-  ("derived once per tick so the capacity snapshot ... agree[s] with
-  `get_action_capacity`") matches the code.
+- `createSession` (`runner/dispatcher.ts:416-448`) passes the `capacityResources` base into `createStandardSystems`; the systems hold the *base*, not a snapshot of counts.
+- `createSchedulerSystem` (`scheduler/index.ts:2309-2323`) recomputes `resources = capacityResourcesForState(state, options.resources, options.equipment)` and `capacity = phaseCapacity(completedClock, resources)` on every tick.
+- `runScheduler` (`scheduler/index.ts:660-718`) re-derives `effectiveResources`, `reserveHours`, `crewAfterReserve` and `bookingCrewSlots`; the queued-order loop recomputes `availableSlotsFor(effectiveResources, usedMachineIds.size, usedOperatorIds.size, bookingCrewSlots)` at lines 1281 and 1361.
+- `activateOperationWorkOrder` (`registry-work-order-activation.ts:1120-1165`) uses the same `schedulableCrew` and returns `QUEUED` when bound machines or operators reach the cap.
 
-## What is broken or missing
+There is no code path that captures `DEFAULT_CAPACITY_RESOURCES` or the session's base and reuses its counts after state changes.
 
-- **One override survives: `base.overheadReserveHours` (finding L1).** Because
-  `capacity.ts:386` spreads `base` and `resolveOverheadReserveHours`
-  (`capacity.ts:824-825`) honours an explicit value, a caller that passed one at
-  `createSession` keeps it across purchases. The live default path supplies
-  `DEFAULT_CAPACITY_RESOURCES` (no such field), so the persona is unaffected; the
-  docs explicitly allow setting it to 0 for an unreserved schedule
-  (`capacity.ts:70-76`), so this is an intentional authority, not a hidden cache.
-- **Throughput effect is delayed by existing bindings.** Extra slots raise
-  concurrency only for unbound queued orders; already active orders keep their
-  machine/operator (`scheduler/index.ts:1264-1271`). This is correct, but the agent
-  has no before/after readout to attribute the delay (findings M1/L4).
-- **No paired evidence artifact (finding L4).** Nothing committed isolates a
-  same-seed ±1-machine comparison.
+## Same-window probe (seed 1, day 1 morning)
 
-## Fix
+`probe-02-dispatch-rebind.seed1.out` starts every branch on day 1 morning (a fresh session resets the 10-round-per-phase budget without advancing the clock), creates two `till` orders on `F-001`, activates them with the available tractors/operators, and runs one `end_phase`:
 
-- Drop `overheadReserveHours` from the `createSession` base path, or strip it in
-  `capacityResourcesForState` on live calls
-  (`src/farmbench/runner/dispatcher.ts:411, 468`,
-  `src/farmbench/engine/scheduler/capacity.ts:386, 824-825`).
-- Add a paired same-seed ±1-machine scripted scenario or a focused unit comparison
-  of `phaseCapacity`/`availableSlotsFor` before and after a fleet mutation.
-  (This audit did not run tests; the fix is a recommendation only.)
+| Branch | `crew` / `machines` before | Activation 1 | Activation 2 | After one phase |
+|---|---|---|---|---|
+| Baseline | 1 / 10 | `OK` (row_crop_tractor_150, W-owner) | `MACHINE_BUSY` | 1 progressed (72.1%); second still `proposed` |
+| Buy-only (`roller` + configure utility tractor) | 1 / 11 | `OK` (utility_tractor_75, W-owner) | `MACHINE_BUSY` | 1 progressed; slot count unchanged (`schedulableCrew: 1`) |
+| Hire + specialty + cert + PPE + tractor/subsoiler | 2 / 12 | `OK` (row_crop_tractor_150, W-owner) | `OK` (M-1, W-1) | **2 progressed** (72.1%, 72.3%) |
+
+The expanded branch dispatches both orders in the same window: capacity grew (crew 1 → 2, machines 10 → 12) and dispatch grew with it. The buy-only branch proves the binding constraint was crew, not machine count: adding a machine did not widen dispatch.
+
+`probe-03-phase-recompute.seed1.out` confirms the counts are re-derived across phases within the day: crew 2 and machines 11 remain visible in afternoon and evening after the mid-day purchase.
+
+## What is still broken for an agent
+
+### 1. `start_work_order` creates a `proposed` order that never dispatches (F-05)
+
+`start_work_order` (`registry/scheduler.ts:347`) calls `createOperationWorkOrder(..., undefined)` and returns the order with status `proposed`; the scheduler loop only processes `active` and `queued` orders (`runScheduler`, `index.ts`). Probe 04: a `proposed` order remained `proposed` before and after an `end_phase` tick. `lat.md/scheduler.md:102` says crop-work tools "bind a runnable machine/operator or queue work rather than charging a `proposed` order that never runs" — that is true for `plant_field`/`spray_field` (they go through `bindRunnableCropWorkOrder`), but `start_work_order` is the generic path an agent will reach for and it produces exactly that dead proposal. No `enablingTool` is returned to say "call activate_work_order".
+
+### 2. The documented governing-constraint readout is dead (F-02)
+
+`capacityTruthView` (`capacity.ts:1052`) and `governingConstraintForWorkOrder` (`capacity.ts:981`) would tell the agent "crew-limited" vs "machine-limited". Neither is surfaced in `get_action_capacity`, observation, a UI, or the API barrels. Probe 04 shows `get_action_capacity` has no `governingConstraint`/`bindingConstraint` key.
+
+### 3. Winter lay-up silently removes newly bought capacity (F-04)
+
+After a Day-1 Night pass, probe 03's next-morning readout is `machines: 0`, `schedulableMachines: 0`; all idle machines are stamped `laidUp` for the year (`machinery-system.ts#applyMachineLayUp`). `machineLaidUpForYear` (`machinery.ts:778`) then excludes them from `capacityResourcesForState` and `activate_work_order` returns `MACHINE_LAID_UP` until `unlay_machine` is called (which requires leaving the reflection window with `end_day`).
+
+### 4. `activate_work_order` rejects snake-case `attachment_id` (F-07)
+
+`probe-04-surface-gaps.seed1.out`: `activate_work_order {..., attachment_id: 'chisel_plow_12ft'}` returns `VALIDATION_ERROR` ("must NOT have additional properties"), while the handler reads both `attachmentId` and `attachment_id` (`registry-work-order-activation.ts:1366`), and the fallback registry lists only `attachmentId`. Every other field-work tool accepts both cases.
+
+## Fixes
+
+- `start_work_order`: either mirror the crop-tool behaviour (`bindRunnableCropWorkOrder`) or return `enablingTool: 'activate_work_order'` and a clear status wording (`proposed — not scheduled until activate_work_order is called`). Never leave the agent to discover this by seeing a zero-progress order.
+- Surface `governingConstraint` (or a compact `bindingConstraint`) in `get_action_capacity` from `availableSlotsFor` plus the resource counts, and/or wire `capacityTruthView` into an observation slice.
+- For `applyMachineLayUp`, skip machines purchased in the last week (or surface a `MACHINE_LAY_UP` warning and `laidUpMachines` count in `get_action_capacity`); the current notice is once-keyed and easy to miss in a long notice list.
+- Normalise argument aliases in the `activate_work_order` fallback schema (add `attachment_id`/`header_id`) and keep handler/schema in sync.

@@ -1,176 +1,145 @@
-# Verification - `nutritionist`
+# Verification
 
-## Audit parameters (fixed)
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No runtime dispatcher probe, `bun test`, or full check chain was run.
 
-| Parameter | Value |
+## Probe frame (recorded, not executed)
+
+- Seed: `contractors-nutritionist`
+- Ruleset: `realism_v1` (the single mode fixed by
+  `src/farmbench/engine/run-config.ts#resolveRunConfig`; `lat.md/livestock.md`
+  records that the CLI exposes no ruleset/detail switch)
+- Opening scenario: `src/farmbench/engine/scenario.ts#buildStartingState` over
+  `loadCatalogBundle()`, plus dairy herd `H-NA` (20 head) and kg feed lots
+  `hay`, `silage`, `cattle-grain`, `mineral-mix`
+- Horizon: 365 days / 1,460 ticks (one crop year, `yearIndex = 0`, days 1..365)
+
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/consultation.ts#SPECIALISTS` | yes | yes | yes | 14 |
+| `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS` | yes | yes | yes | 5 |
+| `src/farmbench/engine/consultation.ts#requestConsultation` | yes | yes | yes | 5 |
+| `src/farmbench/engine/consultation.ts#advanceConsultationNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/consultation.ts#MAX_CONSULTS_PER_SPECIALIST` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk` | yes | yes | yes | 10 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | 129 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` | yes | yes | yes | 19 |
+
+## Additional symbols traced in this pass
+
+| Symbol | Role in the nutritionist loop |
 |---|---|
-| Seed | `farmbench-audit-nutritionist-01` |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig` forces the sole ruleset) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), default home-place farm |
-| Livestock detail | `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail` default) |
-| Horizon | 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`) |
-| Runtime probe | none - **not re-probed**; no operator authorization |
+| `consultation.ts#applyNutritionistAdvice` | `manage_consultation action=apply_advice` handler |
+| `consultation.ts#resolveSecondOpinion` | `resolve_second_opinion` recovery path |
+| `consultation.ts#consultEnablingTool` | observation/status next-tool hint |
+| `consultation.ts#consultationAlerts` | observation alerts for pending/ready/expired consults |
+| `consultation.ts#cancelConsultation` | pre-arrival refund / post-arrival forfeiture |
+| `consultation.ts#nutritionistConsultStanding` | status standing readout |
+| `tools/registry/consultation.ts#CONSULTATION_TOOL_ALIASES` | `request_consultation` → `manage_consultation` |
+| `tools/registry/consultation.ts#consultationAliasToolEntries` | provider-visible alias schema |
+| `engine/state/invariants-extra.ts#assertConsultationState` | consultation seam invariants |
+| `engine/finance-system.ts#createFinanceSystem` | Night caller of `advanceConsultationNight` |
+| `engine/observe-views.ts#buildObservationTail` | merges `consultationAlerts` into observation |
+| `engine/observe-alerts.ts#noticeEnablingTool` | `CONSULT_REPLY_READY` → `manage_consultation` |
+| `engine/livestock-nutrition.ts#applyMineralTick` | consumes `herd.minerals.inventoryKg` |
+| `tools/livestock/registry-livestock-followups.ts#supplementMinerals` | only writer of `herd.minerals.inventoryKg` |
+| `engine/livestock-ration.ts#assessFeedHazard` | feed hazard gate reused by `applyNutritionistAdvice` |
+| `engine/livestock-ration.ts#evaluateRation` | ration completeness authority |
+| `tools/registry/w3-read-tools.ts#assess_copper_risk` | dry-run copper-toxicity read tool |
 
-## Evidence classes
+## Cited source files
 
-- **source-verified** - read from current source in `src/` and cited by file/symbol/line.
-- **committed-artifact** - read from a committed artifact (test file, reference manifest or
-  tool manifest) that may predate the current source; used as dated evidence only.
-- **runtime-probed** - executed at runtime. **None in this report.**
-- **historical** - an earlier report or prompt note; used only for vocabulary, never for
-  current status.
+- `src/farmbench/engine/consultation.ts` — present
+- `src/farmbench/engine/livestock-nutrition.ts` — present
+- `src/farmbench/engine/livestock-ration.ts` — present
+- `src/farmbench/engine/livestock-husbandry.ts` — present
+- `src/farmbench/engine/livestock-tick.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/consultation.ts` — present
+- `src/farmbench/tools/registry/w3-read-tools.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/runner/tool-validation.ts` — present
+- `src/farmbench/engine/livestock-constants.ts` — present
+- `src/farmbench/engine/machinery.ts`, `coop-system.ts`,
+  `tools/registry/machinery/hire-contractor.ts` (post-remediation changed files) —
+  present, no nutritionist-path coupling found beyond shared reputation constants
 
-A source-only audit can prove a defect or an impossibility (for example, an unregistered
-result code or a ration that cannot reach completeness); it cannot prove that a dispatcher
-path succeeds at runtime. No runtime success is claimed.
+## lat.md references
 
-## Design documents read
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/information-programs.md#Professional consultations` | yes |
+| `lat.md/livestock-systems.md#Nutrition and growth` | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/livestock-systems.md#Disease and health` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/error-model.md` | yes |
 
-All non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`:
-architecture, simulation, scheduler, livestock, livestock-systems, information-programs,
-finance, finance-night, community-welfare, tool-catalog, tool-domains, tool-plumbing,
-tools, invariants, scoring, state-model, state-seams, error-model, glossary, lat (index),
-design-decisions, nutrient-herd-detail, enterprise-economics, season-workflows,
-agent-memory, api-barrels, catalog, catalog-domains, catalog-loaders, cli-and-operations,
-cli-commands, compliance-trade, core-primitives, crop-operations, crops, engine-support,
-environmental-systems, events-markets, flowers, land-water, machinery-labor,
-marketing-channels, operator-dashboard, persistence, persistence-formats,
-precision-agronomy, providers, public-api, runner-internals, runner-scripts,
-scripts-and-tooling, spatial-internals, spatial-realism, testing, validity,
-validity-evidence, weather and web-client.
+## Source-derived deterministic checks (not runtime probes)
 
-Relevant design anchors: `information-programs.md#Professional consultations` (specialist
-catalog, topics, brief quality, reliability stream, suggestion set, reply lag),
-`livestock-systems.md#Nutrition and growth` (rations, FCR, minerals, copper),
-`scheduler.md#Contractor service contracts` (the `applyNutritionistAdvice` summary),
-`finance.md`/`finance-night.md` (ledger and Night order), `community-welfare.md#Counterparty
-reputation`, and `tool-catalog.md`/`tool-domains.md`/`tool-plumbing.md` (tool surface).
+These are pure computations over current source, used to resolve contradictory
+committed artifacts:
 
-## Source traced
+1. `uniform('contractors-nutritionist', 'consult.reliability', 3,
+   'reply:CONSULT-0-1-0', 0)` = `0.07458023756438681`.
+   With `briefQuality = 1`: `confidence = 0.635`, `actionDraw = 0`,
+   `index = 0` → `treat` → conflicted nutrition rewrite →
+   `seek_second_opinion`.
+2. `validateToolArgs(manage_consultation, { action: 'apply_advice' })` returns
+   `ok: false` because `CONDITIONAL_REQUIRED_TOOL_ARGS.manage_consultation`
+   requires `consultationId|id|requestId` for `apply_advice` (NUT-L3 matches).
+3. `exportToolSchemas()` includes `manage_consultation`,
+   `request_consultation` and `consult_union_rep`; `providerVisibleTools()`
+   reports the same three consultation names.
 
-Engine and tools:
+## Committed-artifact / source drift
 
-- `src/farmbench/engine/consultation.ts` - `SPECIALISTS`, `SPECIALIST_TOPICS`,
-  `CONSULT_TOPICS`, `CONSULT_SUGGESTIONS`, `CONFIDENT_CONSULT_SUGGESTIONS`,
-  `MAX_CONSULTATIONS`, `MAX_CONSULTS_PER_SPECIALIST`, `MIN_BRIEF_CHARS`,
-  `STALE_ADVICE_DAYS`, `requestConsultation`, `advanceConsultationNight`,
-  `applyNutritionistAdvice`, `resolveSecondOpinion`, `consultEnablingTool`,
-  `consultationIsFresh`, `consultationAlerts`, `cancelConsultation`,
-  `nutritionistConsultStanding`.
-- `src/farmbench/tools/registry/consultation.ts` - `consultationToolEntries`,
-  `CONSULTATION_TOOL_ALIASES`, `consultationAliasToolEntries`.
-- `src/farmbench/tools/registry.ts` - registry assembly, `TOOL_BY_NAME`,
-  `providerVisibleTools`, `availableToolsForState`, `findTool`, `exportToolSchemas`,
-  `CONDITIONAL_REQUIRED_TOOL_ARGS`.
-- `src/farmbench/tools/tool-codes.ts` - `TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`,
-  `requireToolResultCode`, `isKnownToolCode`.
-- `src/farmbench/runner/dispatcher.ts` - handler invocation and unregistered-code
-  classification (lines 1555-1588, 1709-1713).
-- `src/farmbench/runner/tool-validation.ts` - `validateToolArgs`.
-- `src/farmbench/engine/livestock-nutrition.ts` - `assessCopperPoisoning`,
-  `assessCopperRisk`, `copperSpeciesTolerance`, `supplementMinerals`,
-  `mineralBalancingDose`, `applyMineralTick`, `deriveMineralDeficiencies`.
-- `src/farmbench/engine/livestock-ration.ts` - `SPECIES_RATIONS`, `TMR_COMPONENTS`,
-  `evaluateRation`, `RATION_TRANSITION_DAYS`, `rationSwitchPenalty`.
-- `src/farmbench/engine/livestock-husbandry.ts` - ration discipline in `herdDiscipline`.
-- `src/farmbench/engine/livestock-tick.ts` - mineral tick, feed reserve consumption,
-  FCR gain path.
-- `src/farmbench/engine/livestock-tick-helpers.ts` - deficiency health penalty, feed
-  sufficiency.
-- `src/farmbench/engine/livestock.ts` - feed reserve consumption.
-- `src/farmbench/engine/livestock-movements.ts` - `resolveMaterialVectorExposure`
-  (dangling feed-lot id is tolerated).
-- `src/farmbench/engine/reputation.ts` - `COUNTERPARTY`, score bounds, `adjustReputation`,
-  `reputationServiceFeeMultiplier`, `reputationTermsMultiplier`.
-- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts` -
-  consultation alerts fan-in, herd decision projection, ration projection, copper and
-  mineral alerts, `NOTICE_TOOL_BY_CODE`.
-- `src/farmbench/engine/finance-system.ts` - `advanceConsultationNight` in the Night
-  composer.
-- `src/farmbench/engine/ledger.ts` - `CHART_OF_ACCOUNTS`, `postLedgerEntry`,
-  `accountBalanceCents`.
-- `src/farmbench/engine/scoring.ts` - `collectRawSums` counts herd feed reserve in the
-  inventory NAV bucket; `scoreFarmRun`.
-- `src/farmbench/engine/state/invariants.ts`, `invariants-extra.ts` -
-  `assertConsultationState` in the hub.
-- `src/farmbench/engine/info-network.ts` - `PUBLISHED_ADVICE_SOURCES` including
-  `extension_bulletin`.
-- `src/farmbench/core/rng.ts` - `RNG_STREAMS` includes `consult.reliability`.
-- `src/farmbench/tools/registry/w3-read-tools.ts` - `assess_copper_risk` read tool.
-
-Catalog data:
-
-- `src/farmbench/catalog/data/products/feed.json` - feed base prices used for the
-  economic bound (max eligible ration feed price is `sheep-mineral` at 240 c/kg).
-
-Committed artifacts:
-
-- `tests/unit/entity-readiness/contractors-nutritionist.test.ts` (NUT-001..NUT-008)
-- `tests/consultation-conflict.test.ts`
-- `tests/unit/contractfixes-consultation.test.ts`
-- `tests/consultation-alias.test.ts`
-- `docs/reference/tools/observe-8.json` (published `manage_consultation` schema)
-
-These are dated artifacts. Where one contradicts current source (NUT-L8), the source is
-reported as current and the artifact as stale.
-
-## Checks performed
-
-1. Specialist profile and topic routing compared field by field against the prompt.
-2. Tool exposure: one canonical entry, one alias, no duplicate names, provider schema
-   keys, phase and availability predicates, alias resolution.
-3. Booking gates exercised by code reading in order: specialist, topic vocabulary,
-   topic scope, livestock-for-health, brief floor, request key, duplicate brief, annual
-   shared cap, per-specialist cap, cash, arrival horizon, retention prune, ledger post.
-4. Reply path: arrival predicate, isolated RNG stream and coordinate, confidence
-   formula, bias shift, suggestion bound, conflict disclosure, notice id, reputation.
-5. Apply path: preconditions, conflict hold, herd selection, lot selection, copper
-   assessment, feed/value transfer, ration write, mineral clearing, idempotency.
-6. Failure-path classification: every code returned by the consultation handlers
-   compared with `TOOL_RESULT_CODES` and the dispatcher's unknown-code branch.
-7. Settlement: fee posting once, no reply charge, cancel refund/forfeit, NAV treatment
-   of the feed transfer.
-8. Standing: persistence, writers, readers and economic consumers.
-9. Observation: alert fields, notice mapping, expired-state coverage.
-10. Invariants: consultation record checks and their gaps.
-11. Economic arithmetic: fee versus the maximum direct feed transfer and the ration
-    output multiplier (see stage 13).
-
-## Not run
-
-- No `bun test`, no aggregate check chain, no lint/typecheck.
-- No live model provider.
-- No authorized fixed-seed dispatcher probe, replay or reference-year run.
-- No runtime execution of any kind.
-
-Runtime behaviour (dispatcher admission, Night resolution on a real clock, actual ration
-multiplier, actual NAV) is therefore marked **not re-probed**. The source-derived
-conclusions in this report do not depend on a runtime claim.
-
-## Limitations
-
-- The economic result is an arithmetic bound, not a measured season.
-- Line numbers cite the current working tree and may drift.
-- The `realism_v1` ruleset is the only ruleset; earlier reports' `standard` label is
-  historical.
-- Prior finding ids (NUT-001..NUT-008, NUT-A1/A2, S-01..S-04) are treated as historical.
-  Two prompt notes were re-derived and confirmed: cancellation applies `-1` standing for
-  the nutritionist, and the copper gate is live on the ration application path.
-
-## Claim-to-evidence ledger
-
-| Claim | Evidence | Class |
+| Test | Assertion | Current source |
 |---|---|---|
-| Nutritionist profile is 12,000 c / 2 d / 0.82 / 0.10 / conflict / nutrition | `consultation.ts:53-60`, `165` | source-verified |
-| Fee posts once to `professional_fees` | `consultation.ts:523-539`; `ledger.ts:117`; `finance-system.ts:184` (no reply posting) | source-verified |
-| Reply is lagged and stream-isolated | `consultation.ts:600-620`; `rng.ts:82` | source-verified |
-| Reply does not change herd/feed state | `consultation.ts:593-788`; only apply caller at `registry/consultation.ts:286` | source-verified |
-| `SECOND_OPINION_REQUIRED` and `COPPER_RISK` are unregistered | `consultation.ts:884,944`; `tool-codes.ts` (no match); `dispatcher.ts:1575-1588` | source-verified |
-| Nutrition advice advertises crop tools | `consultation.ts:1186-1199`, `1488`; `registry/consultation.ts:264` | source-verified |
-| Dairy ration cannot be complete through apply | `consultation.ts:924-927`; `livestock-ration.ts:84-97`, `240-280` | source-verified |
-| Feed transfer is NAV-neutral | `consultation.ts:1000-1045`; `scoring.ts:771-778` | source-verified |
-| Direct feed transfer <= 2,760 c at catalog base | `feed.json` prices; `consultation.ts:978-983` (8 kg per lot, 3 lots) | source-verified arithmetic |
-| Second opinion always clears | `info-network.ts:62-71`; `consultation.ts:1144-1166` | source-verified arithmetic |
-| Standing is write-only | `consultation.ts:1657-1668`; `registry/consultation.ts:252`; `reputation.ts:465-474` | source-verified |
-| Expiry is not enforced at apply | `consultation.ts:840-1060` (no `consultationIsFresh`) | source-verified |
-| Committed alias identity assertion cannot hold | `contractors-nutritionist.test.ts:425`; `registry.ts:1001-1006` | source-verified + committed-artifact |
+| `tests/unit/entity-readiness/contractors-nutritionist.test.ts` NUT-002 positive | resolved conflicted nutrition reply is **not** `seek_second_opinion` | the same deterministic reply is `seek_second_opinion` (see check 1 and NUT-H3) |
+| `tests/unit/entity-readiness/contractors-nutritionist.test.ts` NUT-H3 | resolved conflicted nutrition reply **is** `seek_second_opinion` | matches current source |
+| `tests/unit/entity-readiness/contractors-nutritionist.test.ts` NUT-001 negative (copper) | `applyNutritionistAdvice` returns `COPPER_RISK` | conflict gate returns `SECOND_OPINION_REQUIRED` first; even without it the sheep card excludes `mineral-mix` (NUTR-04) |
+| `tests/unit/entity-readiness/contractors-nutritionist.test.ts` `actionableNutritionReply` | mutates a resolved record to `change_plan` + cleared second opinion | no dispatcher sequence produces that state (NUTR-01) |
+
+## Summary
+
+- Prompt source anchors checked: 16; missing: 0; unexported: 0.
+- lat.md references unresolved: 0.
+- Runtime probes: 0 (no operator authorization).
+- Findings open: 9 (1 High, 4 Medium, 4 Low).
+- Previously noted resolved items confirmed in source: `S-02`
+  (`cancelConsultation` applies `-1` for `nutritionist`); alias schema exists
+  (`request_consultation`); ready-advice alerts and `CONSULT_REPLY_READY`
+  notices exist; cancellation posts `CONSULTATION_CANCELLED` plus a `losses`
+  debit when forfeited.

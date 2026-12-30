@@ -1,54 +1,42 @@
-# Process-global maps
+# Process-global maps and dirty invalidation
 
-Module-level mutable state that is not keyed by session or world is the isolation risk.
-This table is current source, with runtime probes where they were cheap.
+## Scope
 
-| Map | Key | Lifetime / mutability | Isolation verdict |
-|---|---|---|---|
-| `pendingZoneCommitDeltas` (`src/farmbench/engine/spatial/grid-tick.ts`, 414) | `fieldId::zoneId` | process-global, merged and drained by the next tick | **leaks across worlds** (F1, runtime-probed) |
-| `pendingZoneCommitDeltasBySeed` (419) | seed string | process-global, never pruned except by `resetGridTickStore` | unused writer; would leak by seed (F1 note) |
-| `pendingZoneCommitDeltasByWorld` (415) | `GridWorld` object (`WeakMap`) | per world | safe, but no caller scopes into it today |
-| `gridStore` (`grid-tick.ts`, 360) | `${seed}::${fieldId}` | process-global mutable raster entries | **shared for direct callers** (F2, runtime-probed) |
-| `lastStats` (`grid-tick.ts`, 322) | none | overwritten by every tick | cosmetic cross-session telemetry (F4) |
-| `liveCaches` (`rollup-cache.ts`, 37) | none | array of `WeakRef`s, appended on every cache | weak (no object retention) but the array itself is unbounded (F5) |
-| `lensSeedProfitability` (`src/farmbench/runner/scenario-library.ts`, 853) | seed | process lifetime, stores promises | **stale across catalogs/configs** (F3) |
-| `CANONICAL_STRING_CACHE` (`src/farmbench/core/canonical.ts`, 17) | object identity (`WeakMap`) | memo only | safe under the immutable-state contract; verifiable with `FARMBENCH_VERIFY_CACHE=1` |
-| RNG `prefixCache`/`uniformCache` (`src/farmbench/core/rng.ts`, 129, 177) | full draw coordinate | bounded (1,024), oldest-first | safe, content-keyed |
-| `WET_STATE_CACHE` (`src/farmbench/engine/weather.ts`, 286) | `${seed}:${regime}` | bounded 64 | safe, pure inputs |
-| `OBSERVATION_CACHE` (`src/farmbench/engine/observe.ts`, 782) | state identity -> option key | `WeakMap`, bounded 16 | safe, per state object |
-| `SYSTEM_SET_CACHE` (`src/farmbench/engine/facade.ts`, 42) | catalog hash + assembly digest | bounded 16 | safe for the live `endPhase` path (no grid world is passed there) |
-| `StatementCache` (`src/farmbench/persistence/statement-cache.ts`, 41) | `Database` (`WeakMap`) | per connection | safe |
-| Catalog bundle cache (`src/farmbench/catalog/loader.ts`) | content fingerprint | process-wide, frozen | safe, content-addressed |
+Module-level maps must be keyed by session/world/seed state, or be immutable, so one session cannot observe or invalidate another session's cached data. A dirty chunk must invalidate only the affected world's roll-up.
 
-## The leak in detail (F1)
+Design anchors: `lat.md/spatial-internals.md` ("Grid IO", "Cell addressing and hashing"), `lat.md/runner-internals.md` ("Concurrency and commit helpers"), `lat.md/design-decisions.md` ("Immutable state", "Resource discipline").
 
-`src/farmbench/engine/crop-zone-commit.ts#queueZoneRasterDeltas` calls
-`queueZoneCommitDelta(delta)` with **no scope** (1590, 1599), so every zone commit lands
-in the unscoped map. `src/farmbench/engine/spatial/grid-tick.ts#drainZoneCommitDeltas`
-(470-491) always includes that unscoped map, whatever world is ticking (called at 1697
-and 1818). Two sessions both use run-local ids such as `F-001`/`Z-01`, so session A's
-queued N/P/K/pH/organic-matter/spray delta is applied to session B's raster if B ticks
-the same field first.
+## Source verified
 
-Runtime probe on two worlds of the same opening run: after queueing one unscoped
-`+50 kg/ha` N delta for `F-001`/`Z-01`, world C's zone mean rose by 50.0000000166 and
-world D's did not - the first world to tick consumed the other's commit. A
-`resetGridTickStore(worldE)` then cleared the queue so neither E nor F saw a later
-delta; that reset is a test helper with no production caller, but it shows the global
-side effect.
+| Module-level map | Key / scope | Assessment |
+|---|---|---|
+| `src/farmbench/engine/spatial/grid-tick.ts#gridStore` (line 366) | `${seed}::${fieldId}` key; sessions pass an explicit `world.store` (line 361 `resolveStore`) | Sessions never touch the default map |
+| `src/farmbench/engine/spatial/grid-tick.ts#pendingZoneCommitDeltas` (line 420) | Unscoped `fieldId::zoneId`; `pendingZoneCommitDeltasByWorld` / `BySeed` exist but are unused by the producer | **Latent leak (F-02)** |
+| `src/farmbench/engine/spatial/grid-tick.ts#lastStats` (line 328) | Process-global; world copy stored on `world.lastStats` | **Runtime-confirmed leak via tool (F-01)** |
+| `src/farmbench/engine/spatial/parallel/rollup-cache.ts#liveCaches` (line 38) | WeakRef list of all caches; `notifyZoneCommits` bumps all; `liveRollupCacheStats` lists all | Cross-session invalidation/telemetry only (F-03, F-07) |
+| `src/farmbench/engine/observe.ts#OBSERVATION_CACHE` | `WeakMap<FarmState, Map<...>>` | Keyed by state object identity |
+| `src/farmbench/providers/prompt.ts#OBSERVATION_BODY_CACHE` | `WeakMap<object, ...>` | Keyed by state object identity |
+| `src/farmbench/engine/facade.ts#NAV_CACHE` | `WeakMap<FarmState, RunNavSnapshot>` | Keyed by state object identity |
+| `src/farmbench/core/canonical.ts#CANONICAL_STRING_CACHE` | `WeakMap<object, string>` | Keyed by subtree object identity |
+| `src/farmbench/engine/weather.ts#WET_STATE_CACHE` (line 327) | `${seed}:${regime}` | Seed-keyed |
+| `src/farmbench/core/rng.ts#prefixCache` / `#uniformCache` | Framed `(seed, stream)` and `(seed, stream, day, phase, index)` | Seed-keyed |
+| `src/farmbench/runner/scenario-library.ts#lensSeedProfitability` | `Map<seed, Promise<boolean>>` | Seed-keyed memo of a deterministic run |
 
-## The default store (F2)
+## Runtime findings
 
-Sessions pass their `GridWorld`, so the `gridStore` fallback is not used there. A
-direct `createRun`/`endPhase` caller passes no world (`src/farmbench/engine/agronomy.ts`,
-2261-2265 forwards `gridWorld` only when supplied), so `resolveStore(undefined)`
-returns the process-global map keyed only by seed and field id. Runtime probe: two
-no-world ticks returned the same `GridFieldEntry` object, and a raster mutation through
-one handle was visible through the other. Two concurrent runs on the same seed share
-mutable rasters.
+1. **Cross-session `get_grid_status` telemetry leak (F-01).** `src/farmbench/tools/registry/grid.ts:97` calls `lastGridTickStats()` without the session's world, so the tool reads the process-global `lastStats` written by whichever session ticked last. Probe `/tmp/grid-status-leak-probe3.ts`: session B at `day 1 afternoon` had own `lastGridTickStats(B.gridWorld)` phase `morning`, but `get_grid_status` reported `lod.phase: "afternoon"`, matching session A's last tick. The tool output is agent-visible; the state hash itself is unaffected.
+2. **Unscoped pending zone-commit deltas (F-02).** `src/farmbench/engine/crop-zone-commit.ts:2042` and `:2051` call `queueZoneCommitDelta(delta)` with no scope, and `grid-tick.ts#drainZoneCommitDeltas` (line 481) always includes the unscoped map. In the current synchronous tick the scheduler commit and the grid tick drain run in the same tick, so this is latent; any await separation or direct `applyZoneDECommit` call would let another session's grid tick drain the delta into its own raster.
+3. **Operator telemetry lists all live cache scopes (F-03).** `src/farmbench/runner/session-commit.ts:50` sets `scopes: liveRollupCacheStats()`. Probe `/tmp/session-cache-hits-probe.ts` with one session reported two scopes (`world-1`, `world-2` — the global cache plus the session's). Cache values are not included, only scope names/versions/counts.
+4. **Cross-session invalidation (F-07).** `notifyZoneCommits` bumps every live cache, so a zone commit in session A increments session B's `version`/`bumps` and forces recompute. Values stay correct (memo-only) but this is avoidable cross-talk.
 
-## Verdict
+## Rejection codes and score effects
 
-NOT fully isolated: F1 is a real cross-session state leak; F2 affects direct callers;
-F3 is harness-only. The memoized caches in the lower half of the table are isolated or
-content-keyed.
+- All probe tool calls returned `code: "OK"`; no guard rejected a cache operation.
+- `PHASE_NOT_ALLOWED` was observed only on `end_phase`/`advance_one_day` at the reflection boundary, unrelated to caches.
+- Score effect: none. `stateHash` and `navCents` were invariant across cache-only probes.
+
+## Status
+
+- Evidence class: `runtime-probed` (F-01, F-03) and `source-verified` (F-02, F-07)
+- Outcome: **Pass on cache values; findings on telemetry and unscoped queue** — see [findings-and-fixes.md](findings-and-fixes.md).
+

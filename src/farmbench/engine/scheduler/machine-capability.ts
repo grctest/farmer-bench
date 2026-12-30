@@ -306,6 +306,9 @@ export function machineCapabilityVerdict(
         ...(temperatureC === undefined ? {} : { temperatureC }),
         reason: 'summer diesel cannot start a cold machine',
         enablingTool: 'refuel',
+        operationalHint:
+          'winter grade is sold at the elevator pump; pass refuel { grade: "winter", drainFirst: true } to switch a full summer tank',
+        trafficOverrideCannotBypass: true,
       },
     };
   }

@@ -805,7 +805,14 @@ export const CROP_PROTECTION_LABELS_BY_CROP: Readonly<
 export function labeledProtectionProductsForCrop(
   cropId: string,
 ): readonly string[] {
-  return CROP_PROTECTION_LABELS_BY_CROP[cropId] ?? [];
+  if (cropId.length === 0) return [];
+  // Labels without a `crops` list are general products; a label that names
+  // crops (e.g. potato-only blight fungicide) applies only to those.
+  const generalProducts = Object.entries(CROP_PROTECTION_LABELS)
+    .filter(([, label]) => label.crops === undefined)
+    .map(([productId]) => productId);
+  const cropSpecific = CROP_PROTECTION_LABELS_BY_CROP[cropId] ?? [];
+  return [...generalProducts, ...cropSpecific];
 }
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]

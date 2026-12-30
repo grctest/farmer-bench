@@ -1,0 +1,38 @@
+{
+  "seed": "1",
+  "notice": {
+    "publishedNoticeCountDelta": 1,
+    "changesAdded": 1,
+    "changesRemoved": 0,
+    "noticesDroppedDelta": 0,
+    "derivedFromChanges": 1,
+    "fullBeforeAfterDelta": 1,
+    "reconciles": true
+  },
+  "workOrder": {
+    "publishedWorkOrderCountDelta": 1,
+    "changesAdded": 1,
+    "changesRemoved": 0,
+    "derivedFromChanges": 1,
+    "fullBeforeAfterDelta": 1,
+    "reconciles": true
+  },
+  "noticeIds": {
+    "added": [
+      "NOTICE-INPUT-ETA-0-1"
+    ],
+    "removed": [],
+    "afterVisible": [
+      "NOTICE-INPUT-ETA-0-1"
+    ]
+  },
+  "workOrderIds": {
+    "added": [
+      "WO-001"
+    ],
+    "removed": [],
+    "afterVisible": [
+      "WO-001"
+    ]
+  }
+}

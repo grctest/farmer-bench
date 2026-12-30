@@ -1,113 +1,69 @@
-# Stage 1 — Orientation
+# 01 — Orientation before any sale
 
-> Does an observation tool expose current cash bids and weight-class advice to
-> the agent before any sale?
+## Question
 
-**Answer: partially, and not in the observation.** The agent can pull a cash bid
-or weight assessment only by calling `manage_markets`; `get_observation` carries
-the market-report *presence* flag and rhythm alerts but no bid and no weight
-advice.
+Does an observation tool expose current cash bids and weight-class advice to
+the agent before any sale?
 
-## What the design docs claim
+## What the docs promise
 
-- `lat.md/events-markets.md#Market report rhythm`: `cashBidCents` "gives a noisy
-  daily bid", `weightClassAdvice` "covers live-animal weight classes", and
-  `manage_markets` is the tool. It also says cash bids "remain advisory, not
-  settlement authorities".
-- `lat.md/tool-catalog.md#Observation and memory`: `get_observation` is the
-  grounding read at order 0, phase `'*'`, and `get_input_market` exposes the
-  market board.
-- `lat.md/marketing-channels.md#Advice-led spot decisions`: only a persisted
-  advice signal delivered through the information network can shift a spot
-  price; the marketing observation points at `sell_spot`, `price_hta` or
-  `sign_marketing_contract` for price/HTA/basis signals.
-- `lat.md/simulation.md#Phase clock`: four phases per day, 365 days, Night has
-  zero interactive rounds.
+`lat.md/events-markets.md` publishes `cashBidCents` and `weightClassAdvice` as
+read-only market-rhythm helpers owned by `manage_markets`
+(`[[src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries]]`).
+`lat.md/tool-catalog.md` describes `get_observation` as the opening orientation
+tool and `sales` as the per-persona sales/valuation slice. It does not list
+cash-bid or weight-advice fields in the observation schema. The docs state
+cash bids and `supplyShockReadContext` "remain advisory, not settlement
+authorities".
 
-## What the code actually does
+## What the source does
 
-- `src/farmbench/engine/observe.ts#buildObservation` emits an optional
-  `marketReport` slice (`Observation.marketReport`, lines 2981–2990) built at
-  lines 4258–4270. It carries `enabled`, the *count* of `appliedReports`,
-  forecast-subject readout and `enablingTool: v6.forecast.enablingTool`, which
-  `src/farmbench/engine/observe.ts#v6ObservationViews` sets to
-  `get_forecast_calibration` (line 694) — not `manage_markets`.
-- `src/farmbench/engine/observe-views.ts#buildObservationTail` fans in
-  `src/farmbench/engine/market-rhythm.ts#marketRhythmAlerts` (line 5071). Those
-  alerts exist only within seven days of a report and carry no `enablingTool`
-  (the message has no `call <tool>` text and no `requires`).
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` builds the
-  sales slices at line 1248. The slices are bounded to
-  `SALES_SLICE_LIMIT = 4` rows and `SALES_SLICE_CHAR_BUDGET = 900` characters
-  (`src/farmbench/engine/observe-views-slices.ts`, lines 41 and 48), and
-  `boundSalesSlices` prunes in `SALES_SLICE_PRUNE_ORDER` (lines 51–69):
-  `buyerTerms`, `marketing`, `contracts`, `elevator`, `assetSales`,
-  `buyerStanding`, `saleableLots`, `parkedOrders`, … So the sale-facing slices
-  are among the first to disappear under budget pressure.
-- `src/farmbench/tools/registry/markets.ts#marketsToolEntries` `get_input_market`
-  (order 74) publishes `marketStatus.rhythm: marketRhythmStatus(state)` (line
-  2073), which reports `enabled`, applied report ids and the next report day.
-- The only readers of `cashBidCents`/`weightClassAdvice` are the `bid`/`weight`
-  branches of `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`
-  (lines 115, 152, 249). A `grep` of `src/farmbench` finds no other caller.
+- `src/farmbench/engine/observe.ts#buildObservation` (`SalesObservation`,
+  around line 3352) has `saleableLots`, `gradeDiscountLadder`,
+  `marketPositions`, `parkedOrders`, `auctions`, `culls`, `disposal`,
+  `credentials`, `buyerStanding`, `contracts`, `programs`, etc.
+- Each saleable-lot row carries `spotQuoteCentsPerUnit`, `quoteAgeDays`, and
+  `enablingTool: 'sell_spot'`
+  (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`).
+- Neither `cashBidCents` nor `weightClassAdvice` is called anywhere in
+  `src/farmbench/engine/observe.ts` or `src/farmbench/engine/observe-views.ts`
+  (searched: zero hits).
+- Market-rhythm *alerts* do surface: `observe-views.ts:7634` calls
+  `marketRhythmAlerts(state)` into the alert fan-in. The rhythm *status* is on
+  `get_input_market` (`markets.ts:2580`, `marketStatus.rhythm`), not in
+  `get_observation`.
+- `manage_markets` is available in every interactive phase
+  (`phase: 'M/A/E'`) and present in `availableToolsForState` at seed 1.
 
-## Live-caller chain
+## Fixed-seed probe (`--seed 1`, day 1 morning)
 
-```
-createSession (runner/dispatcher.ts:418-426)
-  -> enableMarketRhythm (engine/market-rhythm.ts:183)          // seam stamped
-buildObservation (engine/observe.ts:4258-4270)
-  -> marketReport { enabled, appliedReports: count, enablingTool: get_forecast_calibration }
-buildObservationTail (engine/observe-views.ts:5071)
-  -> marketRhythmAlerts (engine/market-rhythm.ts:312)          // alerts only, 7-day window
-get_input_market (tools/registry/markets.ts:2073)
-  -> marketRhythmStatus (engine/market-rhythm.ts:152)
-manage_markets action=bid|weight (tools/registry/market-rhythm.ts:115,152,249)
-  -> cashBidCents / weightClassAdvice
-```
+- `get_observation` returns `sales` keys:
+  `["saleableLots", "gradeDiscountLadder", "assetSales", "elevator"]`.
+- `OBS_HAS_BID = false`, `OBS_HAS_WEIGHT_ADVICE = false`.
+- `manage_markets` and `place_limit_order` are both present in
+  `availableToolsForState(state, 'morning')`.
+- `get_input_market` returns `marketStatus.rhythm = { enabled: true, nextReport: planting_intentions day 90, daysUntil: 89 }`.
 
-## What works
+## Assessment
 
-- `get_observation` is available in every phase and does include report-day
-  alerts once the rhythm seam exists; `tests/unit/engine/market-rhythm.test.ts`
-  asserts `marketrhythm:` alerts reach `buildObservation` (lines 233–245).
-- `get_input_market` exposes whether rhythm is enabled, which reports applied and
-  what is next, from persisted state only (`marketRhythmStatus`, lines 147–180).
-- `manage_markets` is registered (`src/farmbench/tools/registry.ts`, line 140) and
-  available in morning/afternoon/evening with no domain prerequisite.
+**Partial.** The agent can orient on saleable lots and the engine spot quote,
+but the two cash-bid/weight-advice signals are *not* in the primary observation.
+A model that does not know to call `manage_markets` never sees them. No
+observation hint points at `manage_markets` (zero references in observe/observe-views).
+The bid and advice are reachable, just not surfaced.
 
-## What is broken or missing for an AI agent
-
-1. **No bid or weight advice in the observation** (`F-ORIENT-1`, medium). An
-   agent that only reads `get_observation` never learns a cash bid exists, and
-   the one market slice it does see points at `get_forecast_calibration`, not
-   at the tool that can read bids or weight classes.
-2. **Sales slices are pruned in the wrong order** (`F-ORIENT-2`, low). The
-   900-character budget drops `saleableLots` and `parkedOrders` before
-   `auctions`, `culls` and `credentials`, so the persona's core rows are the
-   first casualties.
-3. **No combined signal surface** (`F-SIGNAL-1`, see Stage 4). Bid and advice
-   are two unrelated branches of one tool; nothing publishes them together with
-   a lot, quantity and net proceeds.
+Evidence classes: `source-verified`, `runtime-probed`, `test-verified`
+(`tests/unit/engine/market-rhythm.test.ts` "alerts feed observation and tools
+are reachable").
 
 ## Fix
 
-- Add a bounded `marketSignals` slice to `Observation` (per market crop: close,
-  cash bid, unit; per cattle/hog herd: weight class and advice) built from the
-  same `cashBidCents`/`weightClassAdvice` helpers, and set
-  `marketReport.enablingTool` to `manage_markets` with `action: 'bid'`.
-- Reorder `SALES_SLICE_PRUNE_ORDER` so `saleableLots`, `parkedOrders` and
-  `buyerTerms` survive longest, or raise the 900-character budget for the sales
-  slice.
-- Give `marketRhythmAlerts` an `enablingTool` (for example `manage_markets`
-  `action: 'calendar'`) so the alert is actionable.
-
-## Evidence
-
-| Claim | Evidence | Kind |
-|---|---|---|
-| Observation has no cash-bid/weight field | `engine/observe.ts#Observation` 2674–3033; `grep cashBid` → only the tool | source-verified |
-| `marketReport.enablingTool` is the forecast calibration read | `engine/observe.ts` 4258–4270 and 688–694 | source-verified |
-| Rhythm alerts reach observation | `engine/observe-views.ts` 5071; unit test 233–245 | source-verified |
-| Sales slices are bounded and pruned | `engine/observe-views-slices.ts` 41–92 | source-verified |
-| Bid/advice have one tool caller each | `grep cashBidCents|weightClassAdvice` over `src/farmbench` | source-verified |
+- Add `cashBidCents` / `bidBasis` / `bidSpreadCents` to each `saleableLots` row
+  in `buildSalesObservationSlices` (or a bounded `marketSignals` slice with
+  `enablingTool: 'manage_markets'`).
+- Add the herd's `weightClassAdvice` to the livestock observation slice for
+  cattle/hog herds.
+- Point new agent-facing alerts at `manage_markets` when a report day is near or
+  a saleable lot has a quote older than one day.
+- Include `marketRhythmStatus` in the observation readout, not only in
+  `get_input_market`.

@@ -1,29 +1,106 @@
-# Stage 7 — Standing
+# 07 — Standing
 
-**Question:** does `deliveryWindowStandingDelta` feed buyer terms the agent can observe next season?
+**Stage question:** does `deliveryWindowStandingDelta` feed buyer terms the
+agent can observe next season?
 
-**Docs:** `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/scoring.md#Settlement trust boundaries`, `lat.md/marketing-channels.md#Elevator and freight`.
+## Evidence class
+
+- Source: `source-verified`
+- Runtime: `runtime-probed`, seed `1` (`run/probe-miss.ts`,
+  `run/probe-standing-price.ts`, `run/probe-year.ts`)
+
+## What the design intends
+
+`lat.md/marketing-channels.md#Direct channels` says standing adjusts a direct
+sale price and is bounded by `clampStanding`; `lat.md/events-markets.md#Contracts
+and futures` says a missed physical delivery window docks buyer standing once.
+The agent should be able to read the standing and see it move buyer terms.
+
+## What the code does
+
+- `deliveryWindowStandingDelta` (`src/farmbench/engine/direct-channels.ts:205`)
+  returns `+2` on time and `-min(15, 5 + ceil(daysLate))` when late.
+- `applyDeliveryWindowMisses` writes it to
+  `extendedSystems.marketSalePaths.counterpartyStanding[buyer]` with
+  `buyer = rankedBuyerId ?? productId ?? 'elevator'`
+  (`market-system.ts:1068-1090`).
+- `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:144`) resolves
+  aliases through `standingKeyForBuyer` (`spot_elevator → elevator`), blends the
+  delivery standing 50/50 with reputation, and returns `score`, `priceMultiplier`
+  and `termsMultiplier`.
+- `deriveBuyerTerms` (`logistics.ts:405`) reads the **raw**
+  `counterpartyStanding[channel.id]` and prices
+  `basisCentsPerBu = round((score − 70) × BUYER_BASIS_CENTS_PER_STANDING_POINT)`
+  with `BUYER_BASIS_CENTS_PER_STANDING_POINT = 2` (`logistics.ts:398`).
+- `settle_elevator` prices the buyer offer's `premiumCentsPerBu +
+  basisCentsPerBu` through `destinationRealizedPriceCents`, and blocks a
+  blacklisted buyer (`buyerStandingBlock`).
+
+## Runtime probe (seed 1)
+
+`run/probe-miss.ts` after a one-day miss:
+
+```json
+{
+  "counterpartyStanding": { "elevator": 64, "coop_contract": 64 },
+  "deriveBuyerTerms": {
+    "coop_contract": { "basisCentsPerBu": -12, "premiumCentsPerBu": 10 }
+  },
+  "standingReads": {
+    "elevator": { "score": 57, "band": "neutral", "deliveryStanding": 64 },
+    "spot_elevator": { "score": 57, "band": "neutral", "deliveryStanding": 64 },
+    "coop_contract": { "score": 57, "band": "neutral", "deliveryStanding": 64 }
+  },
+  "rankedAfterMiss": [
+    { "buyerId": "coop_contract", "basisCents": -12000 },
+    { "buyerId": "spot_elevator", "basisCents": 0 }
+  ]
+}
+```
+
+`run/probe-standing-price.ts` carries the standing into a live settlement:
+
+| Case | coop basis | realized c/bu | settlement c | cash delta |
+|---|---|---|---|---|
+| no delivery standing | 0 | 469 | 225,310 | 225,310 |
+| standing 64 | −6,000 (−12 c/bu × 500) | 457 | 220,930 | 220,930 |
+
+`run/probe-year.ts` shows the standing survives the year boundary:
+`standingAfterRollover: { "coop_contract": 64 }`,
+`buyerStandingYear1.score: 57`, `rankedYear1` coop
+`basisCents: -6000`.
 
 ## What works
 
-- **source-verified** `deliveryWindowStandingDelta` writes `extendedSystems.marketSalePaths.counterpartyStanding`, which `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` reads (through aliases) and blends with the counterparty reputation and the regulator-compliance factor (`REGULATOR_COMPLIANCE_WEIGHT` 0.25). `standingKeyForBuyer` folds `spot_elevator`, `elevator-staff` and `elevator` onto one key, and processor ids onto their resolved key.
-- **source-verified** The blended snapshot drives real money: `settle_elevator` reads `getBuyerStanding` for the price/terms multiplier and `buyerStandingBlock` for a `BUYER_SUSPENDED` refusal; `rankHaulDestinations` uses standing for the basis; `sell_spot` uses the destination's `priceMultiplier`; `settledLotPriceCents` applies the reputation price multiplier and delivery-miss penalty.
-- **source-verified** It is observable: the observation's `buyerStanding` slice prints applied score, band, price/terms multipliers, delivery standing, penalty, blacklist cause and `enablingTool: get_market_standing`; `get_market_standing` dumps the raw `counterpartyStanding`, defaults and blacklist.
-- **probe-verified (P3)** After one miss the processor record was visible as 64 in persisted state and the settlement read `buyerStanding: 64`.
+- A miss moves standing once, the value is bounded 0..100, and it persists into
+  year 1.
+- For channels whose standing key equals their market channel id
+  (`coop_contract`, `direct_csa`, `food_hub`, …) standing flows through
+  `deriveBuyerTerms` into the ranked net revenue and the settled price.
+- `get_market_standing` reports the blended score, band and multiplier.
 
-## What is broken or missing
+## What is broken for an agent
 
-- **probe-verified (P6) / source-verified** The baseline is inverted: no delivery history reads as the reputation score (50 by default), while the first miss is recorded against a 70 baseline. One miss lifts the blended score from 50 to 57 (price 1.0 → 1.007, terms 1.0 → 1.014). Buyer terms get *better* after a missed window.
-- **source-verified** Three different standing numbers are used for one decision: `deriveBuyerTerms` reads the raw `counterpartyStanding` (default 70 after a miss) for basis; `getBuyerStanding` averages reputation and delivery (57); `settle_elevator` applies the terms multiplier of the blend. The matrix's `basisCentsPerBu` can therefore disagree with the ticket's buyer terms. On top of that, the settlement price already carries `reputationPriceMultiplier` from `settledLotPriceCents`, and then `applyReputationTermsToSettlement` multiplies by `reputationTermsMultiplier` for the same score: standing is applied twice at the elevator but only once at `sell_spot`.
-- **source-verified** Alias coverage is one-sided: `deriveBuyerTerms` indexes `counterpartyStanding[channel.id]` directly, so a miss written under `elevator` is not seen by the `spot_elevator` channel (and vice versa), even though `getBuyerStanding` folds them.
-- **source-verified** `get_market_standing` returns only the raw seam; the band, multiplier and the days-late history that produced a score are not published there (the observation slice covers the applied view, but not the history).
-- **source-verified** There is no on-time credit on the elevator path, so standing on this lens is a one-way ratchet down (from 70) with sales nudging it up via `recordSaleReputation` (+1/+2).
-- **source-verified** "Next season" is not exercised: the scored horizon is one 365-day run and nothing carries standing between runs; the only multi-year case is a multi-year run (`--years` > 1), which the haul path does not document.
+1. **Elevator standing is written under `elevator` but read under
+   `spot_elevator`.** `applyDeliveryWindowMisses` writes the miss to
+   `counterpartyStanding['elevator']`; `deriveBuyerTerms` reads
+   `counterpartyStanding[channel.id] = counterpartyStanding['spot_elevator']`.
+   The probe shows `getBuyerStanding('spot_elevator').deliveryStanding: 64` but
+   `rankedAfterMiss` `spot_elevator.basisCents: 0`. Elevator misses are
+   therefore never priced into the next haul; only coop-like channels are.
+2. **The elevator's delivery standing is not read through
+   `standingKeyForBuyer` anywhere in `deriveBuyerTerms`**, so the alias table in
+   `buyer-standing.ts:41-50` does not rescue the write.
+3. Pre-existing standing is not initialized until a miss/sale writes it; the
+   first miss defaults the buyer to 70 rather than reading reputation, so a
+   buyer with a bad reputation can gain by a fresh miss default.
 
-## Fix
+## Fixes
 
-1. Seed a miss against the same neutral baseline the read uses (50), or publish the 70 baseline as the neutral delivery score in both places.
-2. Make `deriveBuyerTerms` call `getBuyerStanding` so ranking and settlement share one authority.
-3. Publish the standing event history (miss day, bushels, days late, delta) from `get_market_standing`.
-4. Award +2 on verified on-time delivery or remove the documented claim.
-5. State explicitly that standing is run-scoped unless a multi-year horizon is selected.
+- In `deriveBuyerTerms`, resolve the key with
+  `standingKeyForBuyer(state, channel.id)` (or read the value across
+  `buyerStandingAliases`) instead of `standing[channel.id]`; also write the
+  miss through `standingKeyForBuyer(state, buyer)`.
+- Seed the standing default from `counterpartyReputationMultipliers(state,
+  standingKey).score` rather than the literal 70 in
+  `applyDeliveryWindowMisses`.

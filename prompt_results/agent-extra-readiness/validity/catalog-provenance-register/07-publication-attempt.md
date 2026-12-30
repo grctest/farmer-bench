@@ -1,82 +1,47 @@
-# Stage 7 - Publication attempt
+# 07 — Publication attempt
 
-**Stage question:** publish with the untagged constant through the public tool
-surface - is it rejected?
+## Scope
 
-## Stage contract
+Attempt to publish an untagged-constant evidence envelope through the public `farmbench validity` / `farmbench publish` surface.
 
-`lat.md/validity.md` (§Publication gates) says `validityReleaseReport` turns gate
-results into a publish/no-publish decision and `evaluatePublicationGate` refuses to
-publish without verifiers. `lat.md/provenance-integrity.md` says result provenance
-gives the gates "something concrete to check".
+## Public surface
+
+- `farmbench validity <evidence.json>` and `farmbench publish <evidence.json>` call `evaluatePublicationGate` (`src/farmbench/cli.ts`, `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`).
+- The gate compares `evidence.catalogProvenance.provenanceHash` with live `catalogProvenanceRegister().provenanceHash`, compares `counts.untagged` with live counts, and runs `catalogProvenanceGate` (`src/farmbench/validity/gates.ts#catalogProvenanceGate`).
+- `evaluatePublicationGate` also recomputes the live catalog provenance in `collectAutomatedValidityEvidence` (`src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence`).
+
+## Seed-1 publish attempts
+
+Three evidence files were generated from the live seed-1 register and passed to `bun src/farmbench/cli.ts publish`:
+
+| Envelope | Exit | `catalogProvenanceProblems` |
+|---|---|---|
+| `evidence-live-provenance.json` | 1 | none (other gates fail: V1–V11) |
+| `evidence-stale-provenance.json` | 1 | `catalog provenance hash does not match the live register` |
+| `evidence-untagged-count.json` | 1 | `catalog provenance untagged count does not match the live register`; `1 untagged catalog constants` |
+
+The in-process publication attempt with an actually injected untagged inventory constant (`probe-04`) likewise returned `allowed: false` with `catalogProvenanceProblems: ['1 untagged catalog constants']`.
 
 ## What works
 
-- The publication gate is real for the evidence it knows:
-  `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:63-149`)
-  requires `report.publishable`, satisfied verifiers, complete evidence and the
-  strict gate set. Missing verifiers fail V1/V3 closed
-  (`src/farmbench/validity/gates.ts:478-597`).
-- `buildLeaderboard` refuses records that mix provenance identity, including
-  `catalogHash` (`src/farmbench/runner/results.ts`, via
-  `lat.md/scoring.md` §Rankability and validity gates).
-- `writeSeasonReport` (`src/farmbench/season/reports.ts:656-660`) throws when the
-  report's stored `catalogProvenance` differs from the current
-  `hashCatalogProvenance()`.
+- A stale provenance hash is rejected by the public CLI.
+- An untagged count is rejected by the public CLI and by the live gate.
+- `catalogProvenanceGate` is wired into `allowed`, not just reported as advisory (`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **The gate never sees catalog provenance.**
-   `ValidityEvidence` has no catalog-provenance section: the only provenance-ish
-   field is the optional `operatorEvidenceIntegrity`
-   (`src/farmbench/validity/gates.ts:274`). `catalogProvenanceRegister` is not
-   referenced anywhere in `src/farmbench/validity/` besides its own file, nor in
-   `scripts/`. An untagged constant therefore cannot change `allowed`
-   (`publish-gate.ts:98-102`).
-2. **Operator evidence integrity is self-attested.** `evaluatePublicationGate`
-   reads `evidence.operatorEvidenceIntegrity` (`publish-gate.ts:118`) and
-   shape-checks it with `operatorEvidenceIntegrityValid`
-   (`gates.ts:453`). It never computes it.
-   `src/farmbench/catalog/operator-evidence-integrity.ts#verifyOperatorEvidenceIntegrity`
-   (line 74), the only code that reads the checked-in file and compares its
-   `contentHash`, is exported via `src/farmbench/public/ops-validity.ts:9` and has
-   no caller in `src/` or `scripts/` (grep). An operator can omit the field (gate
-   unchanged) or supply `{verified: true}`-shaped data without any file check.
-   `assertSourceRetrievalEvidence` (`source-register.ts:1824`) has no caller at
-   all.
-3. **No agent-facing publication tool.** The publish/validity path is operator
-   CLI only (`src/farmbench/cli.ts#runCli`, `validity`/`publish`). An agent inside
-   a season cannot query or trigger the gate, so it cannot discover that its run
-   is unpublishable or why.
-4. **V1 fairness does not pin the catalog.** `FairnessModelEvidence`
-   (`gates.ts:55-68`) carries rules/prompt/tools/settings/start-state hashes but no
-   `catalogHash`; the catalog identity is only checked downstream by the
-   leaderboard's homogeneity rule.
-5. **The season-report check is not a publication check.** `writeSeasonReport`'s
-   hash comparison runs when writing a report, after attempts; a run can be
-   published/ranked without that report being written, and the check only proves
-   the register is current in-process, not that constants are tagged.
+- **The untagged signal only exists if the constant is in `CATALOG_CONSTANT_BINDINGS` or the registers.** A price constant outside the manual inventory produces no untagged count and no provenance problem; the publication gate would not see it (finding F1).
+- **The publication gate does not revalidate the run's `catalogHash` against the live bundle.** It compares the register metadata hash only; `ResultProvenance.catalogHash` and `AttemptRunConfigIdentity.catalogHash` are not checked against `loadCatalogBundle().hash` here (finding F2).
+- The evidence envelopes in this probe are intentionally incomplete for V1–V11; they demonstrate the catalog-provenance branch, not a fully publishable season. A real publication also requires the fairness, completion, archive, calibration and harness evidence.
 
-## Evidence chain
+## Fix
 
-`farmbench publish --evidence <json>` → `runCli` →
-`evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:63`) →
-`evidenceFromInput` → `buildValidityEvidence`
-(`src/farmbench/validity/evidence.ts`) → `validityReleaseReport`
-(`src/farmbench/validity/gates.ts:478`) → `allowed` (publish-gate.ts:98).
-No node in that chain reads `SOURCE_REGISTER`, `PROVISIONAL_REGISTER` or
-`catalogProvenanceRegister`.
+- Add a publication check that every attempt's `catalogHash` equals the live `loadCatalogBundle().hash` and that its `catalogProvenanceHash` equals the live register hash.
+- Keep the `catalogProvenanceGate` wired, but fix the label/standing wording so readers know it is an actual gate.
 
-## Fixes
+## Evidence
 
-- Add `ValidityEvidence.catalogProvenance` with
-  `{register: CatalogProvenanceRegister, operatorEvidenceIntegrity?}` and a gate
-  check that fails publication when `counts.untagged > 0`,
-  `uncoveredLowConfidence.length > 0`, or the operator hash does not verify.
-- Call `verifyOperatorEvidenceIntegrity()` inside `createProductionVerifiers`
-  (`src/farmbench/validity/production-verifiers.ts`) and fail closed on
-  `verified: false`, instead of trusting evidence JSON.
-- Add `catalogHash` to `FairnessModelEvidence` and require it equal across models
-  in `evaluateFairness`.
-- Expose a read-only agent tool that returns the current publication-gate inputs
-  and the remaining blockers (or at least the catalog-provenance view).
+- `probes/probe-05-publication-attempt.seed1.ts` / `.out`.
+- `probes/publish-evidence-live-provenance.out`, `publish-evidence-stale-provenance.out`, `publish-evidence-untagged-count.out`.
+- `probes/probe-04-untagged-injection.seed1.out`.
+- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`.

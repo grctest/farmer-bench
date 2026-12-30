@@ -1,57 +1,34 @@
-# Stage 5 — Advance
+# Advance
 
-Question: drive `advanceAllZones`; does each planted zone advance once per tick, with none skipped
-or double-stepped?
+## Question
 
-## What works (source-verified)
+Drive `advanceAllZones`; does each planted zone advance once per tick, with none skipped or double-stepped?
 
-- `src/farmbench/engine/crop-zones.ts#advanceAllZones` (`:851-871`) is
-  `zones.map(zone => advanceZoneTick(zone, {...input, soilTempC, vernalizationHoursDelta?}))` —
-  exactly one `advanceZoneTick` invocation per zone per call. The Night chilling delta is applied
-  only to vernalizing stands (`:865-869`).
-- `advanceZoneTick` (`:686-843`) no-ops for a zone with no stand or a failed stand (`:723-724`:
-  `if (stand === undefined || stand.stage === 'failed') return zone`), so the map neither skips a
-  planted zone nor double-steps a dead one. Kill gates are shared with whole-field stands via
-  `crop-kill-gates.ts#evaluateCropKillGates` (`:726-759`), stamping `stage:'failed'`,
-  `standStatus:'failed'`.
-- Live caller: `src/farmbench/engine/agronomy.ts#createAgronomySystem` at `:2124`, once per phase by
-  the canonical system order (`lat.md/simulation.md#Tick ordering`), with `gddScale: frost ? 0 :
-  0.25` (`:2119`) — four phases × 0.25 = one full GDD-day per day, exactly one step per tick.
-  `#advanceAllZones` is the only live caller of this helper; no duplicate/dangling call sites.
-  `field.zones` is filtered to croppable zones (`croppingAcresZoneIds`) and written back by id
-  (`agronomy.ts:2166-2170`: `zones: field.zones.map(z => advancedZones.get(z.id) ?? z)`), so a zone
-  is advanced once and preserved once.
-- `lat.md/crops.md#Crop development` and `lat.md/spatial-realism.md#Field zones` promise exactly
-  this per-phase zonal development; the code matches.
+## Contract
 
-## What is broken / missing (Low, finding F4)
+`lat.md/crops.md#Crop development` says the agronomy tick advances thermal time per tick. `lat.md/spatial-realism.md#Field zones` says the agronomy tick calls `advanceAllZones` for fields carrying zone stands using local weather at the same per-phase GDD cadence as field stands.
 
-- All zones on a field share one weather/soil sample: `agronomy.ts:2100-2165` passes a single
-  `soilTempC: field.soil.temperatureC`, `tMinC/tMaxC` from `fieldWeather(...)`, one `frostMinC`,
-  `wfps`, `pondDepthMm`, `hailIntensity` and `domeLossPerDay` to `advanceAllZones`. Zone-level soil
-  (`zoneSoils`) and cell truth (`gridRef`, `zoneStripsForField`) are not consulted, so a zone's own
-  moisture/temperature cannot advance it differently. `lat.md/spatial-realism.md#Field zones`
-  says "using local weather at the same per-phase GDD cadence as field stands" — the cadence holds,
-  the locality does not. Live chain: `agronomy.ts:2124` → `advanceAllZones` → one
-  `input` object reused for every zone (`crop-zones.ts:861-869`).
-- Guard conditions in the caller skip zonal advancement entirely for fields with `energyUse`, a
-  fully committed land enterprise (`enterpriseUse` with 0 croppable acres) or an active pond
-  (`agronomy.ts:2090-2100`, `cropFullyCommittedForField` at `:1245-1251`); these are documented
-  seams, not defects, but an agent should know a zoned field under a pond does not accumulate GDD.
+## What works
 
-## How to fix
+`probes/probe-03-plant-advance.seed1.ts` (seed 1):
 
-- In `agronomy.ts#createAgronomySystem`, derive per-zone `soilTempC`/`tMinC`/`tMaxC` (and water/
-  hail channels) from `zoneSoils` and grid cell rollups, then call `advanceZoneTick` per zone with
-  its own inputs (keeping one call per zone per phase). Add a fixed-seed test that two zones with
-  different soil temperature accrue different GDD in the same phase.
-- Keep the `gddScale: 0.25` four-phase composition; do not scale per zone independently.
+- **Live path**: after planting both zones, four successive phase ticks (`evening→night`, `night→morning`, `morning→afternoon`, `afternoon→evening`) each advance both planted zones. The recorded per-tick deltas are identical for Z-01 and Z-02 on every tick (`6.625`, `3`, `3`, `6` GDD respectively). Neither zone is skipped or double-stepped.
+- **Direct helper**: calling `advanceAllZones` with one planted zone and one forced-fallow zone (`tMinC 12`, `tMaxC 26`, `gddScale 0.25`) increases the planted zone by `2.25` GDD (0.25 × 9) and leaves the fallow zone with `cropStand: null` (unchanged).
+- **Live caller chain**: `src/farmbench/engine/agronomy.ts` imports `advanceAllZones` (line 67) and calls it once per eligible field per tick (line 2156). The call passes `gddScale: frost ? 0 : 0.25`, the field's local weather, the field soil temperature for night chilling, shared kill-gate inputs, and a per-zone `qualityForZone` callback; the output is mapped back onto the field's zones.
+- The agronomy tick's guard excludes fields with energy use, perennial blocks, full crop commitment, or pond flooding (all intentional land-use exclusions), and filters zones to croppable zone ids.
+
+## What is broken or missing
+
+- No functional defect found in `advanceAllZones` or its live caller for the audited scope.
+- Noted as design (not a bug): zones outside `croppingAcresZoneIds` are deliberately not advanced, and failed or fallow zones are skipped inside `advanceZoneTick`.
+
+## Recommended fix
+
+- None required for this stage.
 
 ## Evidence
 
-- Source-verified caller chain `agronomy.ts:2124` → `crop-zones.ts#advanceAllZones:851`. No runtime
-  probe executed.
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`.
+- Probe: `probes/probe-03-plant-advance.seed1.ts` → `.out`.
+- Source: `src/farmbench/engine/crop-zones.ts#advanceAllZones` (line 903), `#advanceZoneTick`; caller `src/farmbench/engine/agronomy.ts:2156` (`createAgronomySystem`).
 
-## Resolved since prior audit
-
-- Prior F4 is confirmed present (`agronomy.ts` still passes field-level weather). No change.

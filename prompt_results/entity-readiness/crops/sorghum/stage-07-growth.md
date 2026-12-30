@@ -1,49 +1,41 @@
 # Stage 7 — Growth and monitoring
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass (source-verified).
+**Outcome:** fully functional (source-verified). The 1,300-GDD stand advances under the
+38 °C ceiling, the stage ladder and predicted flowering are published, and water/nitrogen
+stress plus the next enabling tool are exposed.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| Stand creation carries valuation terms | `engine/phenology.ts#createCropStand` (stand fields + `predictedFloweringDay`) | source-verified |
-| GDD with 10/38 ceiling | `phenology.ts#gddForDay`; `agronomy.ts:1173-1181` | source-verified |
-| Stage ladder 0/0.15/0.5/0.7/0.95 of 1,300 | `phenology.ts#STAGE_GDD_FRACTIONS`, `#stageForGdd`, `#stageForStandGdd` (current authority) | source-verified |
-| Live per-day stand authority | `phenology.ts#advanceCropStandTick` (the prompt-named `advanceStandDayWithClimate` is test-only per the prompt's implementation notes) | source-verified |
-| Effective GDD / photoperiod | `agronomy.ts#gddForStandForDay`-equivalent at `:1163-1200`; `phenology.ts#effectiveGddForDay`, `#photoperiodFactor`, `#solarGddModifier`; `agronomy.ts#photoperiodResponseClassForStand` | source-verified |
-| Vernalization irrelevant for sorghum | `sorghum.json#gdd.vernalization_included = false`; `createCropStand` omits `vernalizationHours`; `stageForStandGdd` only de-gates vernalizing stands | source-verified |
-| Daily quality product is stage-gated and geometric | `phenology.ts#dailyQualityProduct`, `#seasonQualityIndex`, `advanceCropStandTick` night branch at `:781-827` | source-verified |
-| Observations published | `tools/registry/observability.ts#getFieldStatus` — `population/stage/predictedFloweringDay/waterStressKy/etDeficitFactor/daysBehind`; `observe.ts#buildObservation` | source-verified |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| `createCropStand` opens a 1,300-GDD stand at base 10 / upper 38 | source-verified | `phenology.ts#createCropStand`; `crop-completion.ts` (base/upper/gddTarget) | pass |
+| `gddForDay` applies the 38 °C ceiling | source-verified | `phenology.ts#gddForDay` | pass |
+| `stageForGdd` / `stageForStandGdd` live | source-verified | `phenology.ts#stageForGdd`, `#stageForStandGdd`; `advanceCropStandTick` | pass |
+| Live per-day authority is `advanceCropStandTick` | source-verified | `agronomy.ts`, `crop-zones.ts`, `crop-completion.ts` | pass |
+| `advanceStandDayWithClimate` test-only wrapper | source-verified | `phenology.ts` (no production caller) | noted |
+| `effectiveGddForDay` and `photoperiodFactor` wired | source-verified | `phenology.ts#effectiveGddForDay`, `#photoperiodFactor` | pass |
+| Vernalization irrelevant for sorghum | source-verified | `sorghum.json` `vernalization_included: false`; `stageForStandGdd` skips hold | pass |
+| `dailyQualityProduct` stage-gated | source-verified | `phenology.ts#dailyQualityProduct`; `agronomy.ts` | pass |
+| `get_field_status` publishes population, stage, predicted flowering, stress, next tool | source-verified | `tools/registry/observability.ts` lines ~940–1010 | pass |
+| Stage ladder | source-verified | `STAGE_GDD_FRACTIONS`: planted/emergence/vegetative/flowering/grain_fill/mature (no separate `boot` stage) | noted |
+| `waterStressKyDiagnostics` reaches observation | source-verified | `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `observability.ts` | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `get_field_status` (order 1.5, `*`), `get_observation` (order 0,
-  `*`), `get_crop_guide` (order 7.5, `*`), `get_zone_status`/`get_grid_status`.
-- **Registration/availability.** `tools/registry.ts#TOOL_REGISTRY`; all reads are
-  phase `*` and admitted by `#providerVisibleTools`/`#availableToolsForState`.
-- **Handler.** `observability.ts#getFieldStatus` projects the persisted stand into
-  a bounded field row; `engine/observe-views.ts#harvestExplainView` publishes the
-  limiter explain block from the same helpers harvest uses.
-- **Engine mutation.** `agronomy.ts#createAgronomySystem` calls
-  `advanceCropStandTick` each phase, accumulating `gddAccrued/4`, sampling six
-  quality channels (water via Ky ET deficit, nutrient via Liebig, thermal via
-  heat/frost/flowering heat, pest, physical, management/rotation), and at Night
-  closing `qualityHistory`, `cumulativeQuality`, `dailyQuality`,
-  `biologicalYieldPerAcre`, `shatterPct`.
-- **Scheduler/Night caller.** `engine/tick.ts#CANONICAL_SYSTEM_ORDER` `agronomy`
-  slot; `phase === 'night'` branch in `advanceCropStandTick` is the daily closer.
-- **Persisted state/invariants.** `CropStand.qualityHistory` (bounded),
-  `.qualityAccumulator`, `.cumulativeQuality`, `.gddAccrued`, `.stage`;
-  `assertStateInvariants` rejects non-finite/negative values.
-- **Observation/alert.** `observe-alerts.ts` emits thin-stand, water-stress (>0.85
-  ET deficit), flower-heat and lodging alerts; `observability.ts:907-938` gives the
-  sorghum-specific `waterStress`/`nitrogenStress`/`daysBehind` block with
-  `nextEnablingTool`.
-- **Ledger/NAV.** Growth posts no cash; `scoring.ts#growingCropValueCents` values
-  the stand at `biologicalYield × gddAccrued/gddTarget` less provisional harvest cost.
+- **Tools**: `get_field_status`, `get_observation`, `get_crop_guide`.
+- **Handler**: `tools/registry/observability.ts` read paths.
+- **Engine mutation**: `agronomy.ts` per-tick `advanceCropStandTick`.
+- **Scheduler/Night**: agronomy pass; no separate sorghum Night path.
+- **Persisted state**: stand `gddAccrued`, `stage`, `population`, `dailyQuality`,
+  `cumulativeQuality`, `etDeficitFactor`, `waterStressKyStage`.
+- **Observation**: `get_field_status` publishes `gddAccrued`, `stage`, `daysBehind`,
+  `waterStress`, `nitrogenStress`, `nextEnablingTool`, `waterStressKy`,
+  `predictedMaturityDay`, `frostEscapeMarginDays`.
+- **Ledger/NAV**: none.
+- **Invariants**: `assertStateInvariants`.
 
-## Note
+## Findings
 
-A lagging stand is observable through `gddAccrued`, `daysBehind` (advisory rate) and
-`stage`; an approaching drought/heat window is observable through `waterStressKy`,
-`etDeficitFactor` and the forecast band. No missing observation was found for sorghum.
+- No sorghum-specific growth/monitoring defect. The catalog `water_sensitivity_peak: boot`
+  is not a machine stage; sorghum's published curve is a single shallow overall band, so
+  this is consistent with the deliberate drought-hedge design rather than a gap.

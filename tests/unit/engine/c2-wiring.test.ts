@@ -68,16 +68,41 @@ describe('C2-01 storm tile blowouts and repair', () => {
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const seed = 'tile-0';
-    const day = 92;
-    const local = fieldWeather(dailyWeather(seed, day), seed, field.id, day);
-    const probability = stormTileBlowoutProbability({
-      rainMm: local.precipMm,
-      windMs: local.windMs,
-      slopePct: 1,
-      tileCondition: 0.1,
-      outletBlocked: true,
-    });
-    const roll = uniform(seed, 'weather', day, `tile-blowout:${field.id}`, 0);
+    // Find the first night that both clears the storm gate and rolls under
+    // the storm-gated probability, so the test pins a live blowout rather
+    // than a stale hard-coded day.
+    let day = 0;
+    let probability = 0;
+    let roll = 1;
+    for (let candidate = 1; candidate <= 365; candidate += 1) {
+      const local = fieldWeather(
+        dailyWeather(seed, candidate),
+        seed,
+        field.id,
+        candidate,
+      );
+      const p = stormTileBlowoutProbability({
+        rainMm: local.precipMm,
+        windMs: local.windMs,
+        slopePct: 1,
+        tileCondition: 0.1,
+        outletBlocked: true,
+      });
+      const r = uniform(
+        seed,
+        'weather',
+        candidate,
+        `tile-blowout:${field.id}`,
+        0,
+      );
+      if (p > 0 && r < p) {
+        day = candidate;
+        probability = p;
+        roll = r;
+        break;
+      }
+    }
+    expect(day).toBeGreaterThan(0);
     expect(roll).toBeLessThan(probability);
 
     const state = {

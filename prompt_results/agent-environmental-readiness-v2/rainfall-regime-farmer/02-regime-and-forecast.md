@@ -1,99 +1,75 @@
 # Stage 2 — Regime and forecast read
 
-**Question.** Are wet/dry state, rain bands and forecast confidence actually
-exposed — and do they describe the *same* world the farm will settle against?
+## Scope
 
-**Evidence.** Source-verified; runtime not re-probed.
+Wet/dry state, rain bands, and confidence exposed through the forecast tool.
 
-## Intended design
+## What works (`source-verified`, `runtime-probed`)
 
-`lat.md/weather.md#Forecasts` defines `WeatherForecast`/`ForecastInterval` and
-says `forecastWeatherWithConfidence` wraps a point in p10/p50/p90 using
-`CENTRAL_80_Z`, with `forecastInterval` careful about signed values. The doc
-states this “is the uncertainty surface an agent sees through the observation
-tools” and that `publishedForecastBand` copies every variable into a band.
-`lat.md/weather.md#Climate regimes` says catalog probabilities and the Markov
-multiplier are applied exactly once through the persisted regime. The prompt
-notes that `src/farmbench/engine/forecastWeather.ts` is absent — confidence
-forecasting must be reachable in `weather.ts`.
+- Active regime is available from `get_climate`
+  (`tools/registry/advanced-systems.ts#climateTool`) including the catalog
+  definition (`precipitation_multiplier`, `temperature_delta_c`,
+  `growing_season_shift_days`, provenance).
+- Today's wet/dry state is available from `get_observation.weather`
+  (`observe-views.ts#projectWeatherView`):
+  - `isWetDay`, `pWetTomorrow`, `meteorologicalSeason`
+  - `forecastBand`: `{ band: 'wet'|'dry'|'transition', wetStreakDays,
+    dryStreakDays, pWetTomorrow, regime }`
+  - `forecastOutlook`: 3-day rows built through
+    `observe-alerts.ts#forecastBandDay` →
+    `weather.ts#forecastWeatherWithConfidence` → `publishedForecastBand`,
+    each with p10/p50/p90 for `tMinC`, `tMaxC`, `precipMm`, `et0Mm`,
+    `solarMj`, `windMs`, `relativeHumidityPct` and
+    `basis: 'advisory-forecast'`, `settlementInput: false`.
+- `get_weather_forecast` returns 1–7 day point forecasts plus central-80%
+  confidence intervals (`bandDetail: 'coarse'` free, `'premium'` with an active
+  `weather_premium` subscription; sensor tightening via
+  `weatherSensorMultiplier`).
+- `get_extreme_outlook` (events registry), `submit_forecast` and
+  `get_forecast_calibration` (info-economy) exist for extreme/regime scoring
+  and forecast calibration feedback.
 
-## What works (source-verified)
+## What is broken or missing
 
-- Confidence forecasting is reachable: `weather.ts#forecastWeatherWithConfidence`
-  (lines 691–737) calls `forecastWeather` and builds all seven p10/p50/p90
-  intervals; `weather.ts#CENTRAL_80_Z = 1.2815515655446004` (line 238).
-- `tools/registry/observe.ts#get_weather_forecast` (500–622) returns point
-  forecasts with premium central-80 bands when a `weather_premium` subscription
-  is active, coarse bands otherwise, plus `enablingTool: 'subscribe'`. The
-  subscription and tool are registered (prior report "checked and working").
-- The observation's own 3-day `forecastOutlook`
-  (`observe-views.ts#projectWeatherView` 2350–2368) calls
-  `observe-alerts.ts#forecastBandDay` **with** `climate` and `yearIndex`, so the
-  outlook is regime-aware. The field `weatherOutlook` (observe-views.ts
-  3782–3801) also passes `climate`, `fieldId` and `yearIndex`.
-- `observe-alerts.ts#publishedForecastBand` (2095–2111) copies each confidence
-  interval into `PublishedForecastBandDay` with
-  `basis: 'advisory-forecast'`, `settlementInput: false` and the
-  `FORECAST_UNCERTAINTY_LABEL`; settlement reads executed weather, never a
-  forecast.
-- `weather.ts#wetStateForDay` (356–367) materialises one day's
-  `wet`, `previousDayWet`, `wetStreakDays`, `dryStreakDays`, `season` and
-  `pWetTomorrow`; the weather view republishes them as today's `forecastBand`
-  (observe-views.ts 2370–2383).
+- **High — forecasts ignore the active climate regime.**
+  - `tools/registry/observe.ts#observeToolEntries` calls
+    `forecastWeatherWithConfidence(seed, targetDay, horizonDays, state.clock.day)`
+    with no `climate`/`field`. In `weather.ts#forecastWeather`, because
+    `field?.climateCatalog` is undefined and `field?.fieldId` is undefined, the
+    truth path falls back to `dailyWeather(seed, targetDay)` (normal regime).
+  - `observe-views.ts#projectWeatherView` passes `{yearIndex, climate}` in
+    `forecastBandDay`, but `forecastWeather` still takes the normal path because
+    there is no `fieldId`/`climateCatalog`.
+  - Runtime seed-1 drought probe (day 5, horizon 1): `weatherForRunDay` truth =
+    0 mm / 10.2 °C; `forecastWeatherWithConfidence` = 1.5 mm / 9.4 °C.
+  - Consequence: under drought/wet/heat regimes the forecast is systematically
+    wrong and can contradict the settled weather. (F-01)
+- **Medium — forecast rows omit wet/dry state and Markov streak.**
+  `PublishedForecastBandDay` and `publishedForecastBand`
+  (`observe-alerts.ts`) publish only weather variables, not `isWetDay`,
+  `pWetTomorrow`, `wetStreakDays`/`dryStreakDays` or `meteorologicalSeason`.
+  `forecastWeather` only attaches `isWetDay`/`pWetTomorrow` when
+  `field?.climateCatalog` is present, which neither public caller supplies. (F-07)
+- **High — no season-scale regime tool.** There is no tool that reports
+  season-to-date rain vs anchor, wet/dry spell run lengths for the year,
+  regime end day, or a seasonal outlook. The only seasonal gap is the current
+  snapshot fields in `get_observation.weather`. (F-02)
+- **Medium — the forecast window cannot cross the crop year.** Day 365 returns
+  `INVALID_FORECAST_WINDOW`; there is no next-year regime projection. (By design,
+  but relevant for a multi-month rain plan.)
 
-## What is broken or missing for the agent
+## Fixes
 
-1. **The 7-day public forecast is regime-blind.** `get_weather_forecast`
-   (`tools/registry/observe.ts` 555–560) calls
-   `forecastWeatherWithConfidence(seed, targetDay, horizonDays, state.clock.day)`
-   with no `ForecastFieldOptions`. `forecastWeather` then falls back to
-   `dailyWeather(seed, targetDay)` (weather.ts 647–648) with default
-   `regime: 'normal'`; settlement uses `weatherForStateRead` with the persisted
-   regime (weather.ts 2125–2163, agronomy.ts 1267–1274). In a drought or wet year
-   the two public forecasts for the same day disagree — exactly the year a
-   rainfall strategy is paid for reading. → Finding **H1**.
-2. **Field context is silently discarded.** The fallback schema advertises
-   `fieldId`/`field_id` and `yearIndex`/`year_index` for this tool, but the
-   handler never reads them, so an agent cannot request a field-local forecast.
-   The catalog branch of `forecastWeather` also uses a phantom field id
-   `'forecast'` (weather.ts 643), which applies field-microclimate noise to a
-   non-existent field. → Finding **H1**.
-3. **Forecast rows carry no band or spell structure.** `forecastWeather`'s
-   return literal (weather.ts 670–687) has no `wetStreakDays`, `dryStreakDays`,
-   `wetState`, or `meteorologicalSeason`; `isWetDay`/`pWetTomorrow` are added only
-   when `field.climateCatalog !== undefined` (684–686), which the tool never
-   supplies. `PublishedForecastBandDay` (observe-alerts.ts 2066–2079) has no band
-   or streak fields either. The agent sees amounts but not the wet/dry band
-   ahead. → Finding **H4**.
-4. **The forecast window cannot cross the year boundary.**
-   `availableDays = Math.min(days, 365 - state.clock.day)` (observe.ts 529) and
-   `forecastWeather` rejects `targetDay > 365` (weather.ts 611–619). On day 365
-   the tool returns `code: 'OK'` with an empty `forecasts` array. → folded into
-   **H1**.
-5. **Forecast skill feedback is regime-blind.** `submit_forecast` and
-   `get_forecast_calibration` (`tools/registry/info-economy.ts` 1315–1320,
-   1376–1390) call `forecastCalibrationReport` and
-   `forecastIntervalCoverageAllVariables` without `state.climate`, even though
-   both functions accept an optional `climate` argument
-   (`engine/marketing-plan.ts` 466–472, 628–634) and resolve truth through
-   `weatherForRunDay` with it. MAE/bias/coverage therefore measure weather the
-   farm never experienced. → Finding **M3**.
-
-## Fix
-
-- In `forecastWeather`'s no-field branch replace `dailyWeather(seed, targetDay)`
-  (weather.ts 648) with
-  `weatherForRunDay({ seed, climate: field?.climate, yearIndex: field?.yearIndex ?? 0, day: targetDay })`;
-  in `get_weather_forecast` pass
-  `field: { climate: state.climate, yearIndex: state.clock.yearIndex }` plus a
-  real `fieldId` when the caller supplies one. Remove the phantom `'forecast'`
-  id. Add `regime` to each published row.
-- Publish `isWetDay`, `previousDayWet`, `wetStreakDays`, `dryStreakDays`,
-  `pWetTomorrow` and `meteorologicalSeason` on each forecast row from
-  `wetStateForDay(seed, targetDay, regime)` (or from truth when resolved),
-  labelled advisory with `settlementInput: false`; extend
-  `PublishedForecastBandDay` in `observe-alerts.ts` accordingly.
-- Wrap the target day into the next `yearIndex` and include it in the row, or
-  return an explicit `FORECAST_WINDOW_EXHAUSTED` code instead of an empty OK.
-- Pass `state.climate` and `context?.catalog?.climate` into both calibration
-  calls in `info-economy.ts`.
+- In `weather.ts#forecastWeather`, resolve the truth through
+  `weatherForRunDay`/`weatherForStateRead` whenever `field?.climate` or
+  `field?.yearIndex` is supplied; do not gate on `climateCatalog`.
+- In `tools/registry/observe.ts`, pass
+  `{ yearIndex: state.clock.yearIndex, ...(state.climate ? { climate: state.climate } : {}) }`
+  into `forecastWeatherWithConfidence`.
+- Add `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays`,
+  `meteorologicalSeason` to `PublishedForecastBandDay`.
+- Add a season-scale `get_climate_outlook` (or extend `get_climate`) exposing
+  `seasonToDatePrecipMm`, `seasonAnchorGapMm`, `anchorBasis`, regime end day
+  and spell-run summary.
+- Add tests that a drought/wet regime makes the 1–7 day forecast differ from
+  normal and matches `weatherForRunDay`.

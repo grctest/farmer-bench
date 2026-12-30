@@ -1,44 +1,50 @@
 # Stage 4 — Decision reach
 
-**Verdict: Partially functional (YM-01, YM-02, YM-05).** The monitor changes real decisions: it lowers paid scouting noise (pest/weed/stand via `scout_field`) and strip-trial plot noise, which moves treatment thresholds and variety comparisons. It does not drive a per-pass yield decision (YM-01), its moisture-focus benefit is split across three authorities (YM-02), and the bundled catalog advertises conflicting price/scope for the same id (YM-05).
+## Scope
 
-## Complete trace
+The noisy yield view changes a real decision such as a strip-trial read, a harvest-location choice or a variety comparison, not just a stored accuracy field.
 
-| Aspect | Current reality (source-verified) |
-|---|---|
-| Public tool / action / schema | `scout_field` (`field-work.ts:699`, pest scouting with economic threshold), `scout_field_visit` (`info-economy.ts:628`, five foci), `run_strip_trial` (`:865`), `get_trial_results` (`:1061`), `get_weather_forecast` consumer (`observe.ts:540`). |
-| Registration / availability predicate | Single admitted entries; `scout_field` is `field_work`/`*`, others `observe`/`*`; no gating specific to sensor ownership. |
-| Handler | `field-work.ts:844-859` uses `scoutingSensorMultiplier(infoNetwork?.sensors, 'pest', …)` → `sensorKindsForFocus('pest') = ['field_sensor']` → includes the yield monitor (0.6). `info-economy.ts:679-688` uses its own focus map with moisture = `['weather_station','soil_probe']` (excludes field_sensor). `info-economy.ts:979-991` uses `['field_sensor']` for strip trials. |
-| Engine mutation | `scout_field_visit` persists a noisy `ScoutingRecord` and (for pest/weed) a `pestTreatmentDecision` (`info-economy.ts:706-758`); `run_strip_trial` persists a `StripTrialRecord`; `get_trial_results` reports pooled differences. No canonical yield mutation. |
-| Scheduler / Night caller | Trial yearly results mature across crop years via `stripTrialEstimate` (`strip-trials.ts#trialYearResult`); all other reads are synchronous. |
-| Persisted state / invariants | `infoNetwork.scoutingHistory`/`stripTrials`; field-side `scoutingHistory` appended (`info-economy.ts:770-777`). Advisory reads carry `settlementInput: false` (`observe.ts`). |
-| Observation / alert | `pestTreatmentDecision` returns `treat`, `economicThreshold`, `currentPressure`, `profileId` — a genuine treatment decision driven by the noisy reading; `get_trial_results` returns an 80% CI for variety comparison. |
-| Ledger / NAV settlement | Each visit/trial pays once (`payCash`); no second sale/settlement consumes the monitor's output. |
-| Exact source symbols | `info-sensors.ts#sensorKindsForFocus` :222-234 (moisture :227-229), `#scoutingSensorMultiplier` :237-249; `field-work.ts:844-859`; `info-economy.ts:679-688, 979-991, 706-758`; `sensor-irrigation.ts#moistureNoiseMultiplier` :195-236; `catalog/data/sensors/sensors.json` :31-53. |
-| Evidence class | source-verified. |
+## Gate result
+
+| Gate | Result | Basis (evidence class) |
+|---|---|---|
+| Exposed | **PASS** | `run_strip_trial` (`info-economy.ts:944-1134`), `get_trial_results` (`:1140-1174`), `scout_field` (`field-work.ts:708`), `scout_field_visit` (`info-economy.ts:709`) are all provider-visible, phase `*`, domain `observe`/`field_work` (`source-verified`). |
+| Reachable | **PASS** | All four accept calls with no hidden prerequisite. `run_strip_trial` requires a field, two registered varieties, 2–6 replicates, 1–3 years, cash and owner hours (`info-economy.ts:951-1107`); `scout_field_visit` requires cash and owner hours (`:743-758`) (`source-verified`). |
+| Executed | **PASS** | `run_strip_trial` captures the field's sensor noise at setup and stores it on the trial (`info-economy.ts:1061-1084`); Night settles each year and persists the pooled estimate and high-confidence variety recommendation (`strip-trials.ts:329-395`; `finance-system.ts:187`) (`source-verified`). |
+| Effective | **PASS (via strip trials; PARTIAL overall)** | The monitor narrows the 80% CI by ~40% (plot error 0.08 → 0.048; `standardError ∝ plotError`) and can move `stripTrialVarietyDecision` from `confidence: 'moderate'` to `'high'`, which is the gate for a persisted `recommendedVarietyId` (`strip-trials.ts:249-275`, `:337-352`) (`source-derived`). Pest/weed/stand scouting precision also changes; threshold decisions consume the published values (`scouting.ts`). No harvest-location or per-pass yield decision exists (YM-01) (`source-verified`). |
+| Observable / recoverable | **PASS** | `get_trial_results` returns per-year results, pooled `annualMeanDifference`, `standardError`, `confidence80`, `confidence` and `nextResultYearIndex`; `get_info_network` and `infoValueToolEntries` expose trial progress and estimates (`info-economy.ts:144-170`; `info-value.ts:134-160`) (`source-verified`). |
+| Settled / durable | **PASS** | `settleStripTrialsNight` writes `settledResults` and mirrors `StripTrialState` (`status`, `resultYieldPerAcre`, `resultError`, `varietyId`); `assertStripTrials` bounds it (`strip-trials.ts:329-395`; `invariants-sensing-marketing-water.ts:214-240`) (`source-verified`). |
+| Repeatable / economical | **PARTIAL** | A trial per field/crop/year is repeatable and the noise multiplier persists for the trial's life. Economic return of the 42,000¢ + 2 h monitor is not quantified without a probe; it should be compared against the value of reaching a high-confidence variety decision one or more seasons sooner (`source-derived`, not probed). |
+
+## End-to-end trace
+
+| Step | Detail | Symbol / location | Evidence |
+|---|---|---|---|
+| Public tool + schema | `run_strip_trial` inputs `fieldId`, `varietyA`, `varietyB`, `replicates`/`reps`, `durationYears`/`years`, `stripAcres`; `get_trial_results` input `trialId`/`fieldId` | `info-economy.ts:944-1134`, `:1140-1174`; fallback schema | source-verified |
+| Availability | No predicate; `phase: '*'`; domain `observe` | `registry.ts:1092-1150` | source-verified |
+| Validation / normalization | Variety registration, replicate/duration bounds, cash, owner hours; `context.seed` injected | `info-economy.ts:955-1107` | source-verified |
+| Handler | noise = clamp(0.15, `sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current)` × `subscriptionNoiseMultiplier(agronomy)`) | `info-economy.ts:1061-1072` | source-verified |
+| Engine mutation | `createStripTrialRecord` stores `noiseMultiplier`; `trialYearResult` draws per-plot noise scaled by it; `stripTrialVarietyDecision` gates on high confidence; Night persists | `strip-trials.ts:95-128`, `:441-532`, `:249-275`, `:329-395` | source-verified |
+| Scheduler / Night | `settleStripTrialsNight` called in Night (`finance-system.ts:187`) | `strip-trials.ts:329-395` | source-verified |
+| Persisted state | `infoNetwork.stripTrials[]` (rich) and `state.stripTrials[]` (public seam) | `info-economy.ts:1115-1126`; `info-state.ts:...` | source-verified |
+| Observation / alert | `get_trial_results`; `get_info_network.stripTrials`; `infoValueToolEntries` trial estimates | `info-economy.ts:1148-1172`, `:159-170`; `info-value.ts:144-160` | source-verified |
+| Ledger / NAV | Setup cost `stripTrialCostCents(acres, reps)` via `payCash`; no sensor-specific ledger entry | `strip-trials.ts:53-72`; `info-economy.ts:1108-1114` | source-verified |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | All five decision-facing tools are single admitted registry entries. |
-| Reachable | Pass | Agent can buy the monitor then call scouting/trial tools; enabling hints exist for cash/hours. |
-| Executed | Pass | Noise term is recomputed at handler invocation from installed sensors. |
-| Effective | Partial | Real: scouting noise and strip-trial plot noise shrink; missing: per-pass yield decision; inconsistent: moisture focus. |
-| Observable/recoverable | Pass | Treatment decision and trial CI published; refusal codes specific. |
-| Settled/durable | Pass | All reads advisory; no settlement uses the monitor's noisy view. |
-| Repeatable/economical | Partial (static) | Repeat/trial recurrence supported; no runtime 365-day confirmation. |
+| Claim | Decision changed | Class | Source |
+|---|---|---|---|
+| Monitor halves-ish trial noise → narrower CI | variety choice (`stripTrialVarietyDecision` high-confidence gate) | source-derived | `strip-trials.ts:465`, `:249-275` |
+| Monitor tightens pest scouting | spray threshold (`scout_field` economic threshold) | source-verified | `field-work.ts:857-...` |
+| Monitor tightens `stand` visit | stand/quality observation | source-verified | `info-economy.ts:762-766`; `scouting.ts:182-190` |
+| No per-pass yield or harvest-location decision exists | — | source-verified | `crop-completion-harvest.ts` has no sensor import |
+| 80% CI half-width scales linearly with `noiseMultiplier` | — | source-derived | `standardError` from σ ∝ plotError; `confidence80 = ±1.2816 SE` |
 
-## YM-02 — moisture-focus authority disagreement (source-verified)
+## Findings in this stage
 
-Three authorities disagree on whether a field-scope monitor improves moisture reads:
+- **YM-01 (High):** the "per-pass yield" decision input is missing; only the strip-trial / scouting paths are consequential.
+- **YM-02 (Medium):** a yield monitor does not tighten a `moisture` scout visit.
 
-1. `info-sensors.ts#sensorKindsForFocus('moisture')` :227-229 returns `['weather_station','soil_probe','field_sensor']` — includes the yield monitor.
-2. `info-economy.ts#scout_field_visit` moisture branch :683-684 returns `['weather_station','soil_probe']` — excludes it.
-3. `sensor-irrigation.ts#moistureNoiseMultiplier` :198-203 accepts only `soil_probe`/`soil_moisture`/`weather_station` — excludes it, though it now reads the shared `publishedSensorNoiseMultiplier` (:215) for those kinds.
+## Stage verdict
 
-The `sensorKindsForFocus` moisture branch is effectively dead: `scoutingSensorMultiplier` (its only consumer) is called from exactly one place, `field-work.ts:848`, with focus hardcoded to `'pest'`. An agent that reasons about moisture coverage from `get_sensors`/docs and one that reasons from live handlers get different answers.
-
-## YM-05 — bundled catalog disagreement (source-verified)
-
-`src/farmbench/catalog/data/sensors/sensors.json:31-53` describes `yield_monitor` as kind `yield_monitor`, cost 220,000c, coverage 0 acres, accuracy 90%, noise 6% and ten `supported_crop_ids`. The live engine catalog (`info-sensors.ts:60-70`) describes the same id as kind `field_sensor`, cost 42,000c, coverage 120 acres, multiplier 0.6, no crop list. `loadSensorCatalog` (`catalog/sensors.ts:9-13`) is loaded into the bundle at `catalog/loader.ts:273` and exported at `public/catalog.ts:133`, but no live tool reads `context.catalog.sensors`; `buy_sensor`/`get_sensors` both declare `catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG'`. So there is no live money effect, but two catalogs advertise the same id with a 5× price difference and different scope.
+**Partially functional (source-verified).** The strip-trial variety decision is real and the monitor's 0.6 multiplier narrows its confidence band; the advertised per-pass yield decision is absent.

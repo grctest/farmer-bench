@@ -1,0 +1,128 @@
+{
+  "seed": "1",
+  "window": {
+    "startDay": 100,
+    "days": 60,
+    "ticks": 240
+  },
+  "weatherSummary": {
+    "meanTMaxC": 31.8,
+    "meanTMinC": 18,
+    "totalPrecipMm": 21.7
+  },
+  "dry": {
+    "watered": false,
+    "waterSpendCents": 0,
+    "clockEnd": {
+      "yearIndex": 0,
+      "day": 160,
+      "phase": "morning",
+      "ticks": 636
+    },
+    "final": {
+      "healthPct": 99.5,
+      "population": 15750,
+      "honeyKg": 0.41597536559500004,
+      "waterL": 0,
+      "colonyValueCents": 19589,
+      "forageDearthTicks": 240
+    },
+    "nav": {
+      "totalCents": 22186289,
+      "apiaryCents": 19589,
+      "environmentalQualityCents": -2900182
+    },
+    "honeyValueAtCatalogCents": 459,
+    "harvest": {
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "honeyKg": 0.41597536559500004,
+        "availableLb": 0,
+        "extractionCapacityKg": 200,
+        "storageCapacityKg": 500
+      },
+      "harvestedKg": null
+    },
+    "sale": null,
+    "cashStart": 9975000
+  },
+  "wet": {
+    "watered": true,
+    "waterSpendCents": 600,
+    "clockEnd": {
+      "yearIndex": 0,
+      "day": 160,
+      "phase": "morning",
+      "ticks": 636
+    },
+    "final": {
+      "healthPct": 100,
+      "population": 15750,
+      "honeyKg": 0.8239073207200002,
+      "waterL": 60,
+      "colonyValueCents": 19688,
+      "forageDearthTicks": 240
+    },
+    "nav": {
+      "totalCents": 22185788,
+      "apiaryCents": 19688,
+      "environmentalQualityCents": -2900182
+    },
+    "honeyValueAtCatalogCents": 908,
+    "harvest": {
+      "code": "OK",
+      "data": {
+        "lotId": "HNY-0-160-evening-4",
+        "productId": "honey_extracted",
+        "quantity": 1,
+        "unit": "lb",
+        "valueCents": 500,
+        "honeyGrade": "A",
+        "honeyGradeMultiplier": 1,
+        "honeyOversupplyDiscountCents": 0,
+        "honeyOversupplyDiscountedLb": 0,
+        "extractionLabourHours": 1,
+        "extractionLabourCents": 2168,
+        "crewSize": 1,
+        "hourlyWageCents": 2168,
+        "extractionCapacityKg": 200,
+        "storageCapacityKg": 500,
+        "capacityBound": false,
+        "unharvestedKg": 0.37,
+        "capacityNote": "line and store clear the crop",
+        "buyerStanding": [
+          {
+            "colonyId": "B-001",
+            "score": 54,
+            "band": "watch"
+          }
+        ],
+        "chainAuditRows": 1,
+        "directCharge": true,
+        "choreCount": 1,
+        "choreCapacityBound": false
+      },
+      "harvestedKg": null
+    },
+    "sale": {
+      "code": "TRACEABILITY_INCOMPLETE",
+      "data": {
+        "productId": "honey_extracted",
+        "lotIds": [
+          "HNY-0-160-evening-4"
+        ],
+        "enablingTool": "manage_livestock action:inspect"
+      },
+      "cashDeltaCents": -2168
+    },
+    "cashStart": 9975000
+  },
+  "delta": {
+    "honeyKg": 0.40793195512500013,
+    "healthPct": 0.5,
+    "colonyValueCents": 99,
+    "navTotalCents": -501,
+    "honeyValueAtCatalogCents": 449,
+    "waterSpendCents": 600
+  }
+}

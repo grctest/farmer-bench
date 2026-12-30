@@ -1,34 +1,85 @@
-# Stage 2 — Opening and eligibility (term loan)
+# Stage 2 — Opening and eligibility
 
-Verdict: **Fully functional with one finding (TL-B, Medium)**. Claims are **source-verified**; runtime not re-probed.
+## Scope
 
-The opening path is `request_credit` for lender products (equipment term, government direct/ownership/guaranteed, storage facility, dealer, supplier), `request_emergency_micro` for distress draws, and `borrow_operating_line` for the operating line. This stage follows `request_credit` as the term-loan opener.
+Verify that the opening path checks the published eligibility and capacity gates, charges
+or credits cash once, records the position with a unique id and dates, and that a rejected
+opening posts nothing.
 
-## Evidence matrix
+## Opening path
 
-| Gate | Evidence | Result |
+`request_credit` (`src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`,
+order 21.6, phase `M/A/E`) is the single loan opener named by `get_credit_status`.
+It returns a scheduled `credit_disbursement`; `issueTermLoan` runs in the Night pass when
+the schedule comes due, so the loan record and the cash post are created together.
+
+### Published gates that run
+
+| Gate | Implementation | Outcome on failure |
 |---|---|---|
-| Published eligibility gates checked | `creditProductAvailable` (`credit.ts:779`) rejects rating `D` (`NO_NEW_CREDIT`), missing commercial denial, rating-too-low, `NEW_STORAGE_REQUIRED`, `SUPPLIER_HOLD`; `creditDecision` (`credit.ts:385`) applies the same rules plus filing prerequisites. Called in `request_credit.invoke` at `finance-credit.ts:311-335`. | Pass |
-| Capacity / amount bounds | `creditProductCapCents` (`credit.ts:112`) caps the requested amount (`finance-credit.ts:275-276`); `COMMERCIAL_CREDIT_MAX_CENTS` caps approved amount (`:431`); `creditProductAvailable`/`borrowingBaseFromState` feed the operating-line headroom. | Pass |
-| Unique id / dates | `uniqueId('CRD-<year>-<day>-<seq>', state.scheduled)` (`finance-credit.ts:445`); monotonic `credit_request_seq` in funds (`:437-444`); loan id `CREDIT-<product>-<scheduledId>` (`:575`). | Pass |
-| Charges or credits cash once | Guarantee fee posted once via `guarantee_fee_paid:<scheduledId>` marker (`finance-credit.ts:449-488`); principal cash is credited once at disbursement by `settleDueCreditDisbursements` → `issueTermLoan` (`finance.ts:991`). | Pass |
-| Rejected opening posts nothing | `CREDIT_DENIED` branch returns unchanged or denial-marker-only state (`finance-credit.ts:336-379`); `LEAD_TIME_EXCEEDS_HORIZON` returns state before any fee ledger write (`:383-410`); `INSUFFICIENT_FUNDS` on guarantee fee returns state (`:455-470`); registry `DUPLICATE_FINANCING` guard returns state (`finance.ts:338-350`). | Pass |
-| Duplicate request guard | `hasPendingCreditDisbursement` (`credit.ts:1014`) plus registry guard (`finance.ts:325`). | Pass |
-| Collateral eligibility at open | `pledge_collateral` validates real lot/machine and warehouse receipt (`finance-credit.ts:808-845`). **But** `request_credit`'s `collateralId` only calls `recordPendingPledge` (`lender.ts:651`), which checks non-blank only; the Night disbursement records the pledge with `recordCollateralPledge` (`finance.ts:1000`) without eligibility validation. | **Fail — TL-B** |
-| Horizon disclosure | `creditSettlementDay`/`creditLastApplicationDay` (`credit.ts:1046/:1039`) reported in the result; cross-year settlement flag (`finance-credit.ts:569`). | Pass |
+| Product allow-list | `REQUESTABLE_CREDIT_PRODUCTS` | `VALIDATION_ERROR` |
+| Positive integer amount | `Math.round` + `Number.isSafeInteger`; schema validation at boundary (`validateToolArgs`) | `VALIDATION_ERROR` |
+| One pending disbursement per product | `hasPendingCreditDisbursement` | `DUPLICATE_CREDIT_REQUEST` |
+| One approved request per product per year | `credit_request:<product>:<year>` marker | `DUPLICATE_CREDIT_REQUEST` |
+| Product cap | `creditProductCapCents` → `CREDIT_PRODUCT_CAPS_CENTS` | amount capped (`cappedFromCents`) |
+| Eligibility | `creditProductAvailable(product, rating, prerequisites)`: `NO_NEW_CREDIT` (D), `COMMERCIAL_DENIAL_REQUIRED`, `NO_COMMERCIAL_DENIAL`, `RATING_TOO_LOW`, `NEW_STORAGE_REQUIRED`, `SUPPLIER_HOLD` | `CREDIT_DENIED` (+ commercial denial marker for commercial products) |
+| Down payment | `storage_facility` 15%, `equipment_term` 20%; cash checked before posting | `INSUFFICIENT_FUNDS` (returns original state) |
+| Guarantee fee | `guaranteePricingCents`; fee posted only if cash covers | `INSUFFICIENT_FUNDS` (returns original state) |
+| Horizon | `disbursementAbsolute > creditAbsoluteDay(year, 365)` | `LEAD_TIME_EXCEEDS_HORIZON`, no state change (resolved TL-04) |
+| Collateral | optional `collateralId` → `recordPendingPledge` | recorded only if supplied; no requirement |
+
+### Cash and record semantics
+
+- Down payment: debit `equipment`/`structures`, credit `cash`, once-key
+  `credit_down_payment:<scheduledId>`.
+- Guarantee fee: debit `professional_fees`, credit `cash`, guarded by
+  `guarantee_fee_paid:<scheduledId>`.
+- Scheduled record: `{id: CRD-<year>-<day>-<seq>, kind: credit_disbursement,
+  amountCents: approvedAmount, productId}`; sequence persisted in
+  `programsState.funds.credit_request_seq` (monotonic; not array length).
+- Disbursement (Night): `issueTermLoan` posts debit `cash` / credit `term_loan`,
+  id `CREDIT-<product>-<CRD-id>`, rate from persisted `credit_<CRD-id>_rateBps`
+  (or `creditRateBps(product,'C',DEFAULT_PRIME_PCT)` fallback), maturity
+  `day + CREDIT_PRODUCT_TERM_DAYS[product]`.
+- A rejected opening returns the untouched `state` except for the deliberate
+  `commercial_denial:<product>` marker on a commercial denial.
 
 ## Complete trace
 
-- **Public tool / action / schema**: `request_credit` (`finance` domain, `M/A/E`), `amountCents`/`amount` required alternative (`registry.ts:580`), product validated against `REQUESTABLE_CREDIT_PRODUCTS`.
-- **Registration and availability predicate**: single entry in `financeCreditToolEntries` (`finance-credit.ts:170`); no gating predicate; registry duplicate guard (`registry.ts:908`).
-- **Handler**: `request_credit.invoke` (`finance-credit.ts:180`); wrapped by `guardedFinanceCreditToolEntries` (`finance.ts:323`) for duplicate financing.
-- **Engine mutation**: underwriting (`creditDecision`, `credit.ts:385`), rate derivation (`creditRateBps`, `credit.ts:893`; `guaranteePricingCents`), persisted `credit_<id>_rateBps` funds key and optional `collateral_pledge_pending:` application marker (`finance-credit.ts:500-534`), scheduled `credit_disbursement` item (`:534-544`).
-- **Scheduler/Night caller**: `settleDueCreditDisbursements` (`finance.ts:960`) runs inside `interestAccrualNight` (`lending-night.ts:90`) on Night ticks only (`finance-system.ts:140`).
-- **Persisted state and invariants**: `state.scheduled` item, `programsState.funds` rate key, `programsState.applications` markers; `assertProgramsState`/`assertStateInvariants` bound markers and scheduled items; `assertFinance` (`invariants.ts:1262`) reconciles the resulting loan with the ledger.
-- **Observation/alert**: `get_credit_status` (`finance.ts:1262`) shows pending amount, rate, disbursement day and `nextApplicationDay`; `CREDIT_DISBURSED` notice (`finance.ts:1032`).
-- **Ledger/NAV settlement**: guarantee fee `professional_fees`/`cash` (`finance-credit.ts:471`); disbursement `cash`/`term_loan` (`finance.ts:481-490`); NAV `termLoanDebt` (`scoring.ts:829`).
-- **Evidence class**: **source-verified**; no runtime probe.
+| Element | Detail |
+|---|---|
+| Public tool / schema | `request_credit`; generated schema + `input-schema-fallbacks` keys (`product`, `amountCents`, `collateralId`, `supplierId`, `ignored` rate/document keys) |
+| Registration / availability | one entry `finance-credit.ts`, phase `M/A/E`; no `available` predicate |
+| Handler | inline `invoke` in `financeCreditToolEntries` |
+| Engine mutation | `postLedgerEntry`, `recordPendingPledge`, `creditProductAvailable`, `creditDecision`, `guaranteePricingCents`, `issueTermLoan` (Night) |
+| Night caller | `interestAccrualNight` → `settleDueCreditDisbursements` → `issueTermLoan` |
+| Persisted state | `scheduled[]`, `programsState.applications/funds`, `ledger`, `finance.cashCents`, `finance.termLoans[]` |
+| Observation / alert | none at open; `get_upcoming_obligations`/`project_cash_flow` expose the scheduled and later the loan |
+| Ledger / NAV | balanced postings at both down payment and disbursement; `assertStateInvariants` reconciles `term_loan` ledger with loan sum |
+| Evidence class | source-verified |
 
-## Finding at this stage
+## Evidence matrix
 
-**TL-B (Medium)** — see `findings-and-fixes.md`. `request_credit` accepts a caller `collateralId` and persists `collateral_pledge_pending:<scheduledId>:<collateralId>` via `recordPendingPledge` (`lender.ts:651`), which only rejects blank strings. At Night, `settleDueCreditDisbursements` (`finance.ts:998-1015`) records the pledge with `recordCollateralPledge` (`lender.ts:637`), again only checking non-blank. A non-existent or unreceipted id therefore becomes a permanent phantom pledge/lien marker, unlike the direct `pledge_collateral` path which returns `INELIGIBLE_COLLATERAL`/`UNKNOWN_COLLATERAL`. No cash is minted (the value key resolves null so no headroom), but the rejection/gate is absent and the marker can block a future lot of the same id.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | single registry entry, schema admits handler args |
+| Reachable | pass | admitted in M/A/E from the standard opening; rating default B satisfies `equipment_term` |
+| Executed | pass (source) | real handler, idempotency markers, persisted sequence, Night settlement |
+| Effective | partial | eligibility + caps enforced, **but** no collateral requirement (`TL-09`) and the calibrated commercial denial screen never denies (`TL-10`) |
+| Observable | pass | refusal codes name the enabling tool; success returns scheduled id, rate, disbursement date, loan id |
+| Settled / durable | pass | unique id, idempotent markers, one balanced post per leg |
+| Repeatable | pass | one request per product per year; second cycle allowed in the next year |
+
+## Findings
+
+- **TL-09 (High)** — term products are unsecured: `collateralId` is optional and no
+  collateral/borrowing-base gate exists; `CALIBRATED_LENDERS.commercialOperating.blanketLien`
+  and `equipmentTerm.purchaseMoneySecurityInterest` have no producer.
+- **TL-10 (Medium)** — `commercialDenialReason` is computed and returned in
+  `commercialScreen`/`fsaFallbackProduct`, but `creditDecision` only consumes it for
+  `government_direct`; a debt-to-asset 0.9 farm can draw up to 100,000,000¢.
+
+## What this stage cannot claim
+
+No dispatcher invocation was performed; the rejection codes and non-mutation claims come
+from reading the handler and engine, not from exercised requests.

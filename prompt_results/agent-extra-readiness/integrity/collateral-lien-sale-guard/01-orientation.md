@@ -1,37 +1,38 @@
-# Stage 1: Orientation
+# 01 — Orientation
 
-**Agent goal:** discover, before touching anything, which assets are pledged, what lien state each carries, what the lender expects, and which tools move the state.
+## What the docs promise
 
-## Documented contract
+`lat.md/finance.md#Lender covenants and collateral` says covenants, collateral pledges and review windows turn lender terms into enforceable constraints on sales and cash. It names `LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `checkLenderCovenants`, `covenantRemedy`, `borrowingBaseCents`, `eligibleCollateralCents`, `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard` and `lenderPackageStatus`. It states:
 
-- `lat.md/finance.md#Lender covenants and collateral` (lines 43-51) says seven covenant names cover working capital, debt-to-NAV, current ratio, capex, new debt, insurance and collateral sales without consent; `COVENANT_CHECK_DAY` is 306, a breach gets a seven-day cure window, and a pledged asset cannot be sold until a released lien is recorded.
-- `lat.md/finance.md` line 51 says `lienSaleStatusForLot` is "the one lien-aware sale gate for a consumed lot" and that "the lot badge and the refusal cannot disagree".
-- `lat.md/land-water.md#Leases` (line 15) says a land sale asks the lien guard and names `pay_off_lien` then `release_lien`.
-- `lat.md/marketing-channels.md#Ecosystem markets` (lines 63-69) covers credit enrollment; it is a cash/NAV program, not an inventory sale, so the lien only matters where a pledged asset's value feeds NAV.
+- Seven covenant names cover working capital, debt-to-NAV, current ratio, capex, new debt, insurance and collateral sales without consent, with `COVENANT_CHECK_DAY` = 306 and a 7-day cure window.
+- A breached covenant is priced (`covenantRemedy`), posting a waiver fee and/or a rate step-up, then defaults after the cure day.
+- "A pledged asset cannot be sold until a released lien is recorded."
 
-## What the agent can actually see
+`lat.md/land-water.md#Leases` adds that leased parcels can be pledged collateral and that `sell_land` asks the lien guard before pricing, refusing pledged collateral with `SALE_REQUIRES_LIEN_RELEASE`.
 
-| Readout | Live chain | What it reports |
-| --- | --- | --- |
-| `get_lender_status` | `src/farmbench/tools/registry/finance.ts#financeToolEntries` (tool at line 1500) | borrowing base, live covenant results and inputs, package status, line limit/spread, rollover decision, standing band, pledged collateral with `valueCents`/`lienRelease`/`lienPayoff`/`pledged`, `payoffReadyIds`, `releasedLienIds`, `enforcementActive`, `nextCovenantCheckDay` (lines 1647-1770). |
-| `observation.lender` | `src/farmbench/engine/observe.ts#lenderObservation` (3954-4000), included at 4372 | pledged ids, payoff/release ids, pledged "lots" with warehouse receipt and lien flags, advance cents, enforcement flag. Only present when a pledge, breach or loan default exists (3964-3970). |
-| `get_upcoming_obligations` | `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` (251-305) | `line_due` (275) and `covenant_check` (306) deadlines, but only when `termLoans.length > 0` (273-280). |
-| `get_inventory` | `src/farmbench/tools/registry/observe.ts` (tool at 421-445) | raw inventory lots, paginated. No lien, pledge or sale-block field. |
+`lat.md/marketing-channels.md#Ecosystem markets` sets the wider context in which market sales touch pledged assets.
 
-## What works
+Earlier we read `README.md`: a 365-day, four-phase-per-day, deterministic, seeded run scored by net asset value.
 
-- The status tools are state-derived, not caller-derived: `pledgedCollateral` is built from `programsState.applications` markers (finance.ts 1647-1656), breach results from `covenantInputsFromState(state, navCents)` (1528, 1536), and NAV from `computeNav` (1522-1527).
-- The orientation surface names the enabling tools: `get_lender_status`, `pay_off_lien` are validated tool references in `lenderObservation` (observe.ts 3971-3972), and `get_upcoming_obligations` points covenant/line deadlines at `get_lender_status`.
-- An agent can see pledge state, release state and payoff readiness without opening another tool, and `nextCovenantCheckDay` advertises 306.
+## What the public tool surface exposes
 
-## Gaps for the AI agent
+| Need | Tool | Source |
+|---|---|---|
+| See lender/covenant/pledge state | `get_lender_status` | `src/farmbench/tools/registry/finance.ts:1572` |
+| Make a lot pledgeable | `record_warehouse_receipt` | `src/farmbench/tools/registry/finance-credit.ts:1676` |
+| Pledge | `pledge_collateral` (alias `record_collateral_pledge`) | `finance-credit.ts:957`, `:1723` |
+| Pay off / release | `pay_off_lien`, `release_lien` (alias `record_lien_release`) | `finance-credit.ts:1211`, `:1088`, `:1735` |
+| Sell | `sell_product`, `sell_spot`, `sell_direct`, elevator and machinery/land sale tools | `markets.ts:1372`, `market-channels.ts:857`, `logistics.ts:1564`, `structures.ts:258`, `leases.ts:1222` |
+| Watch covenant deadlines | `get_upcoming_obligations` names `covenant_check` at day 306 | `finance.ts:283` |
+| Observation alert | `lender:covenant` / `lender_covenant_check` | `src/farmbench/engine/observe-alerts.ts:1292-1313` |
 
-- **No lot-level lien badge (L4).** `get_inventory` returns the raw lots; an agent holding a pledged lot must cross-reference `get_lender_status.pledgedCollateralIds` or `observation.lender.pledgedLots`. The documented claim that "the lot badge and the refusal cannot disagree" has no badge to disagree with.
-- **Standing band can contradict live breach state (L5).** `get_lender_status.standingBand` is derived from recorded breach markers (`openCovenantBreaches`), while `covenantBreached` is a live evaluation. Before the day-275/306 passes the band can read STRONG while the live result is breached.
-- **Rate step-up is invisible (L5).** `persistedSpreadPts` reports only the package spread; the breach step-up lives in `programsState.funds['lender_spread_step_up_pts']` and is never surfaced.
-- **`pledgedLots` is not lots-only (L6).** The observation maps every pledged collateral id (machines, structures, parcels included) into a `pledgedLots` row with warehouse-receipt semantics (observe.ts 3985-3991).
-- **Deadline gate is too narrow (L8).** The operating line and covenant check exist without term loans, but `get_upcoming_obligations` only advertises them when term loans exist (finance.ts 273-280).
+## What the probe observed
 
-## Verdict
+- On a fresh seed-1 run `get_lender_status` returned `OK` with `covenants` (all seven rows), `covenantInputs`, `nextCovenantCheckDay: 306`, and `pledgedCollateral: []`.
+- After a pledge the same call returned `pledgedCollateral: [{collateralId, valueCents, lienRelease, lienPayoff, pledged}]` and `pledgedCollateralIds`. Orientation for pledged assets is available through the lender readout.
+- `get_inventory` (`src/farmbench/tools/registry/observe.ts:478`) returns the raw `state.inventory` rows with **no** lien/pledge badge. The "lot badge" the docs describe is not exposed by any read tool; an agent that inspects inventory cannot see that a lot is encumbered unless it also calls `get_lender_status` or attempts a sale.
 
-Orientation is functional for pledge/lien state through `get_lender_status` and the observation slice, but it is not lot-level and it can report a standing band that disagrees with the live covenant result. Findings: L4, L5, L6, L8.
+## Status
+
+- Pledge/lien state is observable via `get_lender_status`: **works**.
+- Per-lot lien badge on inventory/storage readouts: **missing** (F4 in [findings-and-fixes.md](findings-and-fixes.md)).

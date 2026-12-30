@@ -1,0 +1,258 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "setup": {
+    "buyCode": "OK",
+    "rightId": "WR-F-001",
+    "capacityLpm": 138,
+    "annualLimitMl": 25,
+    "pumpEfficiency": 0.65,
+    "energyKwhPerMl": 1.8,
+    "fieldAcres": 40,
+    "fieldCapacityMm": 200,
+    "wiltingPointMm": 80
+  },
+  "severity": {
+    "noEvent": 0,
+    "low": 0.4,
+    "medium": 0.7,
+    "high": 1,
+    "expired": 0,
+    "climateRegimeOnly": 0,
+    "callerLabelRefused": {
+      "code": "VALIDATION_ERROR"
+    }
+  },
+  "orientation": {
+    "plain": {
+      "statusField": {
+        "fieldId": "F-001",
+        "winterisation": {
+          "winterised": false,
+          "overdue": false,
+          "dueDay": 280
+        },
+        "burst": false,
+        "burstUntilDay": null,
+        "repairDeadline": null,
+        "wellCapacityMmAtAcres": 1.228,
+        "pumpedTodayMm": 0
+      },
+      "domesticSource": {
+        "droughtSeverity": 0,
+        "availabilityFactor": 1,
+        "capacityLpm": 138,
+        "costCentsPerMl": 22,
+        "settledCostCentsPerMl": 33.23
+      },
+      "obsDroughtSeverity": 0,
+      "obsWellCapacityLpm": 138,
+      "obsWaterService": {
+        "flowPerHour": 8280,
+        "dailyCapacityMm": 1.23,
+        "tariffCentsPerUnit": 22,
+        "droughtSeverity": 0,
+        "status": "ok"
+      }
+    },
+    "plannedMmCall": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_water_status",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          },
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ]
+      }
+    },
+    "drought": {
+      "statusField": {
+        "fieldId": "F-001",
+        "winterisation": {
+          "winterised": false,
+          "overdue": false,
+          "dueDay": 280
+        },
+        "burst": false,
+        "burstUntilDay": null,
+        "repairDeadline": null,
+        "wellCapacityMmAtAcres": 0.921,
+        "pumpedTodayMm": 0
+      },
+      "domesticSource": {
+        "droughtSeverity": 1,
+        "availabilityFactor": 0.75,
+        "capacityLpm": 104,
+        "costCentsPerMl": 22,
+        "settledCostCentsPerMl": 33.23
+      },
+      "obsDroughtSeverity": 1,
+      "obsWellCapacityLpm": 138,
+      "obsWaterService": {
+        "flowPerHour": 6210,
+        "dailyCapacityMm": 0.92,
+        "tariffCentsPerUnit": 22,
+        "droughtSeverity": 1,
+        "status": "blocked"
+      }
+    }
+  },
+  "feasibility": {
+    "droughtRefused": {
+      "code": "WELL_CAPACITY_EXCEEDED",
+      "data": {
+        "fieldId": "F-001",
+        "wellId": "WELL-F-001",
+        "remainingCapacityMm": 0.920714651346658,
+        "requestedMm": 1,
+        "suggestedMm": 0.92,
+        "enablingTool": "irrigate_field",
+        "remedies": [
+          "reduce_mm",
+          "split_across_days",
+          "end_drought"
+        ],
+        "reason": "well cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut"
+      },
+      "waterEventsAfterRefusal": 0
+    },
+    "droughtUnderCap": {
+      "code": "OK",
+      "orderId": "WO-001",
+      "orderStatus": "active"
+    },
+    "noDroughtAllowed": {
+      "code": "OK",
+      "orderId": "WO-001",
+      "orderStatus": "active"
+    },
+    "pure": {
+      "droughtSeverity1": {
+        "ok": false,
+        "code": "WELL_CAPACITY_EXCEEDED",
+        "remainingCapacityMm": 0.920714651346658,
+        "enablingTool": "irrigate_field"
+      },
+      "wellCapacityMm": {
+        "plain": 1.2276195351288774,
+        "high": 0.920714651346658
+      }
+    }
+  },
+  "energy": {
+    "samePassSettlement": {
+      "plain": {
+        "requestedMm": 0.5,
+        "irrigationEvent": {
+          "id": "IRR-WO-ENERGY-PLAIN",
+          "fieldId": "F-001",
+          "yearIndex": 0,
+          "day": 1,
+          "volumeMl": 0.08093712844800001,
+          "energyKwh": 0.22413358647138462,
+          "costCents": 3
+        },
+        "lastPosting": {
+          "memo": "Irrigate WO-ENERGY-PLAIN",
+          "entries": [
+            {
+              "accountId": "utilities",
+              "direction": "debit",
+              "amountCents": 3
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 3
+            }
+          ]
+        },
+        "notices": []
+      },
+      "drought": {
+        "requestedMm": 0.5,
+        "irrigationEvent": {
+          "id": "IRR-WO-ENERGY-DROUGHT",
+          "fieldId": "F-001",
+          "yearIndex": 0,
+          "day": 1,
+          "volumeMl": 0.08093712844800001,
+          "energyKwh": 0.22413358647138462,
+          "costCents": 3
+        },
+        "lastPosting": {
+          "memo": "Irrigate WO-ENERGY-DROUGHT",
+          "entries": [
+            {
+              "accountId": "utilities",
+              "direction": "debit",
+              "amountCents": 3
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 3
+            }
+          ]
+        },
+        "notices": []
+      }
+    },
+    "pureFormula": {
+      "volumeMl": 0.08093712844800001,
+      "energyKwh": 0.22413358647138462,
+      "costCents": 3,
+      "costCentsPerMl": 37.065807220074795
+    },
+    "droughtUpliftInEnergy": 0,
+    "clampedSettlement": {
+      "summary": {
+        "requestedMm": 1,
+        "irrigationEvent": {
+          "id": "IRR-WO-CLAMP",
+          "fieldId": "F-001",
+          "yearIndex": 0,
+          "day": 1,
+          "volumeMl": 0.14903999999999998,
+          "energyKwh": 0.4127261538461538,
+          "costCents": 5
+        },
+        "lastPosting": {
+          "memo": "Irrigate WO-CLAMP",
+          "entries": [
+            {
+              "accountId": "utilities",
+              "direction": "debit",
+              "amountCents": 5
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 5
+            }
+          ]
+        },
+        "notices": [
+          {
+            "code": "IRRIGATION_CAPACITY_CLAMPED",
+            "message": "Irrigation WO-CLAMP on F-001 requested 1.00 mm but only 0.92 mm was deliverable; applied 0.92 mm"
+          }
+        ]
+      },
+      "deliveredMm": 0.9207146513466579,
+      "energyPostings": 1,
+      "energyPostingCents": 5,
+      "eventCostCents": 5
+    }
+  },
+  "navSnapshot": {
+    "plainHoldingCents": 22060200,
+    "droughtHoldingCents": 22060200
+  }
+}

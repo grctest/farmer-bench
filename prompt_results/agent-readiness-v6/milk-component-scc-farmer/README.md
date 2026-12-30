@@ -1,81 +1,77 @@
-# The milk-component and SCC farmer — agent-readiness v6 audit
+# Prompt: The milk-component and SCC farmer
 
-Scenario prompt: `prompts/scenario-prompts/71-milk-component-scc-farmer.md`
-Audit root: `prompt_results/agent-readiness-v6/milk-component-scc-farmer/`
-Mode: **source-only**. Operator constraints honoured: no tests or check chain, no live
-model provider, no fixed-seed public-dispatcher probe, no source/test/catalog/config/
-`lat.md` modification. Every material claim is labelled **source-verified**,
-**committed-artifact**, **historical** or **not re-probed**.
+Static audit report for `prompts/scenario-prompts/71-milk-component-scc-farmer.md`,
+re-derived from current source on 2026-12-29. Scope: one narrow strategy — a
+milk-quality specialist whose edge is fat/protein components, somatic-cell-count
+(SCC) gates and cold-chain discipline.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (source-verified). Several stages work end to end on the
+public surface, but multiple quality-gate, parity and capacity defects remain and
+runtime behaviour was not re-probed.
 
-- **Technical support: Partially functional.** Every public action in the persona's
-  narrow tree is registered, phase-gated, reachable and has a live handler:
-  `get_herd_status`, `manage_dairy action=get_dairy_status|bind_tank|cool_tank|
-  service_cooler|treat_mastitis`, `schedule_health_programme kind=scc`,
-  `run_herd_diagnostic kind=scc`, `manage_livestock action=collect|dry_off`,
-  `sell_product product=milk` and the Night dairy tick all have current source
-  callers (`source-verified`). Component derivation, SCC discount, tank physics and
-  lot-lineage pricing are persisted-state authorities, not caller labels. But several
-  advertised gates disagree with settlement: the graded warm-tank dump and spoilage
-  haircuts are unreachable on the sale path, the SCC block (400k) disagrees with the
-  calibrated reject (750k), the 1.25 processor payable ceiling is not applied at
-  settlement, and a withdrawal on any dairy herd blocks every milk lot. No stage can
-  be called fully functional because no 365-day run was executed.
-- **Economic result: Not established (and doubtful).** No milk-quality-specific
-  fixed-seed margin exists. The only committed 365-day reference is a mixed scripted
-  farm and is unprofitable on all three published seeds (`committed-artifact`:
-  `lat.md/validity-evidence.md#Baselines`: −23,045,970 / −27,508,202 / −16,597,981
-  cents). A 2.27× conflict between the catalog milk quote and the calibrated Class III
-  base (`source-verified`, arithmetic) makes the persona's profitability ambiguous
-  rather than proven. Neither generic reference profitability nor one seed establishes
-  persona profitability.
+- **Technical support:** partially functional. The component/SCC/cold-chain loop is
+  exposed, reachable, executed and mostly effective from source (`get_herd_status`,
+  `manage_dairy`, `milk_test`, `manage_livestock action=collect`, `sell_product`),
+  with owned engine mutations (`dairy-operations.ts`, `herd-health-programme.ts`,
+  `livestock-tick.ts`). Open defects: SCC ceiling split (MC-05), alternate-outlet
+  parity (MC-06), multi-herd temperature authority split (MC-03), soft tank-capacity
+  gate (MC-04), and several Low drift items.
+- **Economic result:** **not verifiable**. No fixed-seed, milk-specialist 365-day
+  dispatcher probe was run. Source arithmetic can price one unit but cannot prove
+  that a 365-day season pays back or that the dispatcher paths succeed.
+- **Runtime behaviour:** **not re-probed** (no fixed-seed dispatcher probe was run;
+  the prompt makes it optional and subject to explicit operator authorization).
 
-## Persona configuration (declared, not executed)
+## Run parameters recorded for every claim
 
-| Knob | Value | Basis |
-| --- | --- | --- |
-| Seed | `1` (declared example; no run performed) | prompt §2 |
-| Ruleset | `realism_v1` | source-fixed: `src/farmbench/engine/run-config.ts#resolveRunConfig` (line 233) |
-| Livestock detail | `individual` (not `herd`/`cohort`) | source-fixed default: `src/farmbench/engine/run-config.ts#resolveLivestockDetail` (line 139) |
-| Opening scenario | standard 365-day farm; buy a dairy herd, parlor, tank | `lat.md/livestock.md#Dairy and processing`; `dairyBootstrapPath` |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`, `#PHASES_PER_DAY` |
-| Strategy | components, SCC gates, cold chain; no genetics/ration/processing optimization | prompt §2, §5 |
+| Parameter | Value | Evidence |
+|---|---|---|
+| Seed | none (no probe run); probe convention `--seed 1` | prompt |
+| Ruleset | `realism_v1` (fixed by `resolveRunConfig`; `--ruleset` not exposed) | source-verified |
+| Livestock detail | default `individual` (`resolveLivestockDetail`) | source-verified |
+| Opening scenario | canonical `buildStartingState`: `field F-001` (40 ac), `layer H-001` (60 head), cash `10,000,000c`, operating line `5,000,000c`, **no dairy herd** | source-verified |
+| Horizon | 365 days, 4 phases/day (`M/A/E/N`) | prompt + source-verified |
+| Competitor/market config | standard difficulty, full observability | source-verified |
 
-Runtime behaviour was **not re-probed**; every verdict below is derived from current
-source and committed design docs.
+Evidence classes used: **source-verified** (current tree, 2026-12-29),
+**committed-artifact** (none relied on), **historical** (prior finding ids /
+MC-01..02 notes), **runtime-probed** (none). No claim in this report is
+`runtime-probed`.
 
-## Stage verdicts
+## Evidence summary
 
-| # | Stage | Verdict | Headline |
-| --- | --- | --- | --- |
-| 1 | Orientation | Partially functional | Lactation, SCC, components, tank temp, cooler and withdrawal are visible; `get_herd_status` `dumpShare` and multi-herd tank labels disagree with the sale gate |
-| 2 | Lactation | Partially functional | Wood curve, missed-milking, nightly dry-off at 245 are live; manual `dry_off` sets 305 and silently drops held milk |
-| 3 | Components | Partially functional | Derivation and pricing are live and persisted; catalog base price conflicts with Class III (2.27×) and the 1.25 ceiling is not applied at settlement |
-| 4 | SCC | Partially functional | Diagnostic mutates herd SCC and posts withdrawal; caller skill is ignored; 400k live block disagrees with 750k calibrated reject |
-| 5 | Cold chain | Partially functional | Tank physics, notices, paid recovery and nightly full-dump loss are live; graded dump/spoilage haircuts unreachable on sale; capacity is a soft, unbounded gate |
-| 6 | Sale | Partially functional | One shared gate, engine quote and once-only posting; withdrawal is herd-wide not lot-scoped, raw-milk sale can vanish, fractional pounds rejected |
-| 7 | Profit | Not verifiable (technically supported) | No persona margin; committed mixed reference unprofitable; price authority conflict blocks a trustworthy economic claim |
+| Check | Result |
+|---|---|
+| Source symbol anchors (prompt §4 + current notes + cited helpers) | 57 checked, 0 missing |
+| Cited `lat.md` files | 15 checked, 0 unresolved |
+| Zero-occurrence (caller-less) export anchors | 1 (`lactationCurveFraction`) |
+| Runtime probes | 0 (not authorized) |
+| Findings | 13 open (2 High, 4 Medium, 7 Low); 2 historical items resolved/not reproducible |
 
-## Deliverables
+## Report contents
 
-- `01-orientation.md` … `07-profit.md` — one document per prompt §3 stage, with an
-  evidence matrix and the complete tool → handler → engine → Night → observation →
-  ledger/scoring → invariants trace.
-- `findings-and-fixes.md` — ranked findings, exact file/symbol fixes, positive and
-  negative regression scenarios, and the **Resolved since prior audit** subsection.
-- `verification.md` — claim ledger, evidence classes, what was deliberately not done.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-lactation.md](02-lactation.md)
+- [03-components.md](03-components.md)
+- [04-scc.md](04-scc.md)
+- [05-cold-chain.md](05-cold-chain.md)
+- [06-sale.md](06-sale.md)
+- [07-profit.md](07-profit.md)
 
-## Method and limits
+## Method
 
-- Read all non-test `lat.md/*.md` design docs (excluding `lat.md/tests/**` and
-  `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md` first; treated
-  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the
-  implementation map. `plans/` and `deferred/` were not read.
-- Formed current findings from `TOOL_REGISTRY` outward before consulting the prior
-  audit at `prompt_results/agent-sales-readiness-v2/18-milk-components-scc-farmer/`
-  (used only as a historical lead for finding IDs and probes).
-- Committed artifacts are dated evidence, not proof that today's source behaves
-  identically; all current findings were re-derived from `src/farmbench`.
+- Worked source-first from `lat.md/`, `README.md` and `CHANGELOG.md`, then traced
+  `TOOL_REGISTRY` → `availableToolsForState` → `exportToolSchemas` →
+  `validateToolArgs` → `normalizeToolArgKeys` → `invokeTool` → handler → engine
+  mutation → Night tick → observation → ledger/scoring → invariants.
+- Every material claim is labelled `source-verified`, `committed-artifact`,
+  `runtime-probed`, or `historical`.
+- Post-remediation notes (MC-01, MC-02) were re-checked against the current tree and
+  are recorded in [findings-and-fixes.md](findings-and-fixes.md); they are not
+  re-reported as open.
+- Untouched: `src/`, `tests/`, catalogs, config, `lat.md/`, and any `prior/` or
+  `probes/` folders.

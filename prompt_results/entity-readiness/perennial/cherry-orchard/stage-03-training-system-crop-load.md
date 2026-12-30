@@ -1,62 +1,70 @@
-# Stage 3 — Training system and crop load
+# Stage 03 — Training system and crop load
 
-**Result: fully functional. Gates:** Exposed ✓ · Reachable ✓ · Executed ✓ ·
-Effective ✓ · Observable ✓ · Settled/durable ✓ · Repeatable ✓.
+**Stage verdict:** partial (source-verified). The training-system factors and
+the validation/window/once-per-year guards are complete; the thinning decision
+has no defeat state when omitted (CH-03).
 
-**Evidence class:** source-verified throughout (no runtime probe).
+## Training systems
+
+`TRAINING_SYSTEMS = ['open_center', 'vertical_shoot', 'pergola', 'spur_pruned']`
+and `TRAINING_SYSTEM_FACTORS`:
+
+| System | yieldFactor | costFactor |
+|---|---|---|
+| `open_center` | 1 | 1 |
+| `vertical_shoot` | 1.08 | 1.05 |
+| `pergola` | 1.15 | 1.18 |
+| `spur_pruned` | 0.96 | 0.92 |
+
+- Cost factor is consumed by `perennialBlockValueCents`, so it changes the cash
+  debit, the structure resale and later NAV/removal salvage.
+- Yield factor is consumed by `harvestBlock`:
+  `quantityLb = max(1, round(acres × 10,000 × qualityFactor × yieldFactor))`.
+- Both are read from the persisted `block.trainingSystem`, never from a caller
+  claim after establishment.
+
+## Crop load / thinning trace
+
+`thin_perennial_fruit` (`perennialBlockToolEntries`, order 146.8, domain
+`field_work`, phase `M/A/E`, required `cropLoadPct`, 2 owner hours) →
+`thinFruit(state, fieldId, cropLoadPct, clock)`:
+
+- `VALIDATION_ERROR` unless `Number.isFinite(cropLoadPct)` and `0 ≤ x ≤ 100`.
+- `PRECONDITION_FAILED` outside the inclusive thinning window `105–165` for
+  cherry.
+- `PRECONDITION_FAILED` when `block.lastThinYearIndex === clock.yearIndex`
+  (once per crop year).
+- `INSUFFICIENT_FUNDS` when cash < `max(1, round(acres × 28_000))`.
+- Success writes `lastThinYearIndex`, `lastThinDay`, rounded `cropLoadPct` and
+  posts one `labor` debit / `cash` credit via `applyBlockWork`.
+
+`perennialBlockFactor` applies the overload term only above the target:
+`×(1 − min(0.25, (load − 68) × 0.005))`. A caller cannot escape the penalty by
+choosing a high `cropLoadPct`; a low `cropLoadPct` does not earn a bonus.
 
 ## Evidence matrix
 
-| Material claim | Source symbol / evidence | Class | Result |
+| Aspect | Source symbol | Detail | Evidence |
 |---|---|---|---|
-| Four training systems exist and are admitted | `perennial-blocks.ts#TRAINING_SYSTEMS` (`open_center`, `vertical_shoot`, `pergola`, `spur_pruned`); `#isTrainingSystem` | source-verified | pass |
-| Factors change yield and establishment cost | `#TRAINING_SYSTEM_FACTORS`: 1/1, 1.08/1.05, 1.15/1.18, 0.96/0.92; costFactor in `#perennialBlockValueCents`, yieldFactor in `#harvestBlock` | source-verified | pass |
-| `thinFruit` finite 0–100, window, once/year | `perennial-blocks.ts#thinFruit` lines 579–587: `VALIDATION_ERROR` for non-finite/<0/>100; `inWindow(day, 105, 165)` for cherry; `lastThinYearIndex === clock.yearIndex` guard | source-verified | pass |
-| Crop load persists and is bounded | `#applyBlockWork` patches `cropLoadPct: Math.round(cropLoadPct)`; `invariants-extra.ts:537-538` bounds 0–100 | source-verified | pass |
-| Overload cannot be bypassed | `perennialBlockFactor` multiplies `1 − min(0.25, (load − target) × 0.005)` when `load > target` (target 68 for cherry); the value is read from the persisted block, never from caller args at harvest | source-verified | pass |
-| Thin is paid and single-posted | `#applyBlockWork` debits `labor`, credits `cash`, recomputes cash; cost `acres × thinCostCentsPerAcre` (28,000¢/ac for cherry) | source-verified | pass |
+| Training vocabulary | `TRAINING_SYSTEMS` | four published ids | source-verified |
+| Training effects | `TRAINING_SYSTEM_FACTORS` | 1/1, 1.08/1.05, 1.15/1.18, 0.96/0.92 | source-verified |
+| Cost consumption | `perennialBlockValueCents` | cost factor in establishment/structure/removal | source-verified |
+| Yield consumption | `harvestBlock` | yield factor into `quantityLb` | source-verified |
+| Thinning tool | `thin_perennial_fruit` | order 146.8, `M/A/E`; required `cropLoadPct`; 2 owner h | source-verified |
+| Validation | `thinFruit` | finite 0..100; window 105–165; once/year; cash; posts once | source-verified |
+| Overload penalty | `perennialBlockFactor` | `1 − min(0.25, (load − 68) × 0.005)` | source-verified |
+| Persistence | `PerennialBlockState.cropLoadPct`, `lastThinYearIndex` | persisted on block; validated 0..100 | source-verified |
 
-## Complete trace
+## Finding (CH-03, Medium)
 
-- **Public tool / exact schema:** `thin_perennial_fruit` (order 146.8, domain
-  `field_work`, phase `M/A/E`) with properties `fieldId`/`field_id`,
-  `cropLoadPct: number`, `dry_run`, and `allOf` required groups for field id and
-  `cropLoadPct`. `establish_perennial_block` carries
-  `trainingSystem`/`training_system` aliases with a required alternative.
-  `REQUIRED_TOOL_ARGS` lists `establish_perennial_block` system groups and
-  `thin_perennial_fruit: [['fieldId','field_id'], ['cropLoadPct']]`.
-- **Registration and availability:** both entries in
-  `tools/registry/perennial-blocks.ts#perennialBlockToolEntries` once, no
-  availability predicate, no placeholder; provider-visible through
-  `providerVisibleTools`/`exportToolSchemas`.
-- **Handler:** thin invoke reads `numberArg(input,'cropLoadPct', NaN)`, applies
-  `perennialCapacityGate(state,'thin')`, calls `thinFruit`, and attaches
-  `careWindowData(state, fieldId, 'thin')` (`expectedWindow`, `windowOpen`,
-  `nextOpenDay`) to both success and rejection results. Establish handler
-  validates crop/system before charging.
-- **Engine mutation:** `thinFruit` loads the block, validates amount/window/
-  once-per-year/cash, then `applyBlockWork` writes `lastThinYearIndex`,
-  `lastThinDay`, `cropLoadPct` and posts one `labor`/`cash` ledger pair.
-  `perennialBlockValueCents` applies the establishment `costFactor` at creation;
-  `harvestBlock` applies the `yieldFactor`.
-- **Scheduler / Night caller:** none — synchronous; owner-hour cap uses the
-  same `OWNER_OPERATOR_BANDS.maxHoursPerDay` as the scheduler's daily cap.
-- **Persisted state and invariants:** `block.cropLoadPct`,
-  `block.lastThinYearIndex`, `block.lastThinDay`, ledger/cash;
-  `invariants-extra.ts:530-546` bounds crop load and validates history.
-- **Observation / alert:** `perennialBlockView` exposes `cropLoadPct` and
-  `targetCropLoadPct` into `buildObservation`; `perennialBlockAlerts` emits
-  `perennial:thin:<fieldId>` with the thinning window and enabling tool;
-  `get_perennial_profiles` publishes the four systems and factors.
-- **Ledger / NAV settlement:** `labor`/`cash` posting once per successful thin;
-  establishment `equipment`/`cash` posting includes the training cost factor.
-- **Exact source symbols:** `perennial-blocks.ts#TRAINING_SYSTEMS`,
-  `#TRAINING_SYSTEM_FACTORS`, `#thinFruit`, `#applyBlockWork`,
-  `#perennialBlockFactor`, `#perennialBlockValueCents`, `#harvestBlock`.
+The block is established at the target load (68). No process raises the load in
+a bearing year, so omitting the paid thinning leaves a neutral factor. The
+thinning action is therefore economically optional and the overload term is only
+reachable by a caller deliberately choosing a self-harming load. See CH-03.
 
 ## Notes
 
-No finding. A caller cannot lower crop load below the target to avoid the
-overload penalty as a yield *bonus* — the factor has no underload credit, and
-the persisted load is read by the harvest factor, not a caller-supplied value.
-For cherry the target is 68; the overload haircut is capped at 25%.
+- The thinning cost is not training-system scaled (fixed 28,000¢/ac for cherry);
+  the profile publishes that.
+- Owner-hour gating is advisory when the wellbeing seam is absent
+  (`ownerHourGateDisclosure`); the gate is enforced when the seam exists.

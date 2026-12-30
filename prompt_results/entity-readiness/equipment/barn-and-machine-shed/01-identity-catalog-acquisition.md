@@ -1,34 +1,40 @@
-# Stage 1 — Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition.
 
-**Verdict: Fully functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days / 1,460 ticks · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+The barn is 2 000 sq_ft at condition 70 with 2 500 000c resale; the machine shed is 3 000 sq_ft at condition 70 with 2 000 000c resale. Verify `STRUCTURES` and `StructureState` resolve each as a distinct structure with persisted footprints, conditions and resale figures, that construction or acquisition debits cash and owner hours once, and that the two IDs are not aliases that collapse into one building.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Barn is a distinct persisted asset (2,000 sq_ft, condition 70, 2,500,000¢) | `src/farmbench/engine/scenario.ts#STRUCTURES` (barn entry, lines 113–121) | source-verified | pass |
-| Shed is a distinct persisted asset (3,000 sq_ft, condition 70, 2,000,000¢) | `src/farmbench/engine/scenario.ts#STRUCTURES` (machine_shed entry, lines 122–129) | source-verified | pass |
-| `StructureState` persists footprint, condition, resale, optional infra link | `src/farmbench/engine/state/storage-state.ts#StructureState` (lines 11–37); `src/farmbench/engine/storage-logistics.ts` module augmentation adds `stormDamagePct`, `floodProtected*` | source-verified | pass |
-| Opening state stamps a stable full-condition basis on both | `src/farmbench/engine/scenario.ts` line 785 (`applyStructureConditionWrite`); `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (540–552) | source-verified | pass |
-| Build prices from a published table and debits cash + owner hours once | `src/farmbench/tools/registry/structures.ts#structuresToolEntries` (`build_structure`, order 46.7); `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_BUILD_SPECS` (347–366) | source-verified | pass |
-| A second build of an existing id is refused; unknown kind refused | `structures.ts` lines 518–524 `DUPLICATE_STRUCTURE`, 510–517 `UNKNOWN_STRUCTURE_KIND` | source-verified | pass |
-| Structure tools are registered exactly once and provider-visible | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 844) with `structuresToolEntries` (line 143); uniqueness asserted at 907–917; `providerVisibleTools` (968–969) | source-verified | pass |
-| Catalog equipment ids resolve to real rows (no caller-invented implement) | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (191–224) | source-verified | pass |
-| Opening bases diverge from the build spec | `scenario.ts#STRUCTURES` resale at cond 70 vs `infrastructure-assets.ts#STRUCTURE_BUILD_SPECS` `fullResaleValueCents` | source-verified | caveat → finding BS-OPEN-NAV-BASIS |
+| Opening `barn` is 2 000 sq_ft, condition 70, 2 500 000c resale | `src/farmbench/engine/scenario.ts#STRUCTURES` (line 111, module-private const), seeded through `applyStructureConditionWrite` at `scenario.ts:779` | source-verified + in-process source evaluation | Passes. Stamped `fullResaleValueCents = 3 571 429` (2 500 000 × 100/70) |
+| Opening `machine_shed` is 3 000 sq_ft, condition 70, 2 000 000c resale | same | source-verified + in-process source evaluation | Passes. Stamped `fullResaleValueCents = 2 857 143` |
+| Two distinct persisted assets, not aliases | `src/farmbench/engine/state/storage-state.ts#StructureState` (`id`, `capacity`, `capacityUnit`, `condition`, `resaleValueCents`) | source-verified | Passes. Distinct ids `barn` / `machine_shed` |
+| Structural invariants on the record | `src/farmbench/engine/state/invariants.ts#assertStructures` | source-verified | Passes (unique id, non-negative capacity, condition 0..100, non-negative resale) |
+| Build path exists and is priced | `src/farmbench/tools/registry/structures.ts#build_structure` (line 453) → `src/farmbench/engine/infrastructure-assets.ts#buildFixedStructure` (line 943), spec `STRUCTURE_BUILD_SPECS` (barn 2 000 000c / 40 owner-hours / 2 500 000c full resale; shed 1 600 000c / 32 h / 2 000 000c) | source-verified | Passes for price and single debit (`postLedgerEntry` structures/cash once) |
+| Duplicate-build guard | `build_structure` returns `DUPLICATE_STRUCTURE` when the id already exists; `buildFixedStructure` throws `RangeError` as a backstop | source-verified | Passes. A second barn/shed cannot be minted |
+| Cash + owner hours debited once | `build_structure` charges `costCents + contractorWageCents` through the ledger and adds `ownerHoursApplied` to `extendedSystems.wellbeing.workedHoursToday` capped by `MAX_DAILY_WORKED_HOURS` | source-verified + in-process source evaluation | **Partial.** Cash debits once. Owner hours are clamped to the day and the remainder is *disclosed but never worked off* (`ownerHoursDeferred`), see F-BMS-06 |
+| Tool visibility | `TOOL_REGISTRY` includes `structuresToolEntries` (`src/farmbench/tools/registry.ts:144`); provider schemas closed | source-verified | Passes. `build_structure`/`sell_structure` are `phase: 'M/A/E'`, domain `operations` / `machinery`, always admitted by `availableToolsForState` (no state predicate) |
 
-## Complete end-to-end trace
+## End-to-end trace
 
-- **Public tool / action and schema.** `build_structure` (domain `operations`, phase `M/A/E`, order 46.7) declares a closed `inputSchema`: required `structureKind` ∈ {`barn`,`machine_shed`,`grain_bin_hopper`,`flower_cooler`}; optional `sqFt`, `capacityBu`, `contractorId`; `additionalProperties: false` (`structures.ts` lines 366–379). `sell_structure` (domain `machinery`, order 46.6) is schema-less and receives the generated fallback schema whose keys include `structureId` (`src/farmbench/tools/input-schema-fallbacks.ts` line 945); `sell_structure` ignores eight price-like and two transport keys (`structures.ts#IGNORED_STRUCTURE_PRICE_ARGS`, lines 28–43). No placeholder or shadow registration exists.
-- **Registration and availability predicate.** `TOOL_REGISTRY` sorts ordered tools by fractional order and asserts unique names; both entries have no `available`/`prerequisite` gate and run in `M/A/E`, so `src/farmbench/tools/registry.ts#availableToolsForState` (1054–1088) admits them in the opening state.
-- **Handler.** `structures.ts` lines 380–599: validates kind, rejects duplicate id, rejects `sqFt` outside `(0, spec.sqFt]`, prices `costCents = round(spec.costCents * sqFt/spec.sqFt)` and `fullResaleValueCents` similarly, charges `spec.ownerHours` (or 0 with a valid contractor) to `extendedSystems.wellbeing.workedHoursToday`, and appends via `buildFixedStructure`.
-- **Engine mutation.** `src/farmbench/engine/infrastructure-assets.ts#buildFixedStructure` stamps `fullResaleValueCents`, condition 100 and the footprint; cash moves by a balanced ledger posting through the shared ledger authority.
-- **Scheduler / Night caller.** None for acquisition itself; a construct work order is a separate scheduled path (`registry-work-orders.ts` lines 838–895, operation `construct`).
-- **Persisted state and invariants.** `state.structures` entries are checked by `assertStateInvariants` → `assertUniqueIds` (`invariants.ts` lines 132, 1371–1372), `assertConditions` (`invariants-extra.ts#assertConditions`, 872–897) and `assertStorageAssignments` (`invariants.ts` 809–901); the dispatcher runs invariants on post-invoke state (`src/farmbench/runner/dispatcher.ts` line 1620).
-- **Observation / alert.** `get_structure_status` (`infrastructure.ts` lines 475–503) publishes id, name, condition, capacity, unit, resale and `enablingTool: repair_structure`; `projectInfrastructureView` publishes the same in `observation.infrastructure` (`observe-views.ts` 2822–2841).
-- **Ledger / NAV settlement.** Build cost and cash post through `postLedgerEntry`; NAV counts both structures through `src/farmbench/engine/scoring.ts#structureNavBasisCents` (431–437) with the signed `structureWriteDownCents` quality adjustment (440–458).
-- **Evidence class.** All of the above are **source-verified**; catalog ids are **committed-artifact** (`catalog/data/equipment.json`); no dispatcher call was made.
+- **Exposed**: `build_structure` and `sell_structure` are registered exactly once via `structuresToolEntries`; both have hand-written closed input schemas (`structureKind` enum for build, `structureId`/`structure_id` for sale) and no placeholder/shadow duplicate.
+- **Reachable**: `build_structure` is always present in `M/A/E`; cash is the only gate (`INSUFFICIENT_CASH` names `borrow_operating_line`).
+- **Executed**: handler → `buildFixedStructure` → `postLedgerEntry` + `structures` append. Synchronous, one ledger posting per call.
+- **Effective**: the persisted structures carry id, capacity, `capacityUnit: 'sq_ft'`, `condition: 100`, `resaleValueCents`, `fullResaleValueCents`, `costBasisCents = min(cost, fullResale)`.
+- **Observable**: `get_structure_status` (`src/farmbench/tools/registry/infrastructure.ts:503`) re-reads `state.structures`; `build_structure` echoes `recordedSaleBasisCents`, `ownerHoursApplied`, `ownerHoursDeferred`.
+- **Settled**: cash moves once; NAV re-reads the same record (`src/farmbench/engine/scoring.ts#structureNavBasisCents`).
+- **Repeatable**: a sold structure may be rebuilt at the same id; a live one is refused with `DUPLICATE_STRUCTURE`.
 
 ## Notes
 
-The two ids are not aliases: `barn` and `machine_shed` are separate array entries with different footprints and resale values. The opening basis is derived as `resaleValueCents * 100 / condition` (≈3,571,428¢ for the barn), while `STRUCTURE_BUILD_SPECS` publishes 2,500,000¢ as the *full-condition* resale for a newly built barn — see BS-OPEN-NAV-BASIS in `findings-and-fixes.md`.
+- `STRUCTURES` is **not exported** from `scenario.ts`; it is an opening-seed const only. That is acceptable (the prompt cites it as the opening seed) but the provider cannot read it.
+- Valuation basis drift: the opening barn's full-condition basis is 3 571 429c, while `STRUCTURE_BUILD_SPECS.barn.fullResaleValueCents` is 2 500 000c at condition 100, and `buildFixedStructure` books the built resale at `min(cost, fullResale)` = 2 000 000c. Two identical 2 000 sq_ft barns therefore carry three different condition-100 values depending on how they were created (F-BMS-05).
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation
+- Runtime probe: not performed
+- Outcome: **partially functional** (identity and acquisition pass; owner-hour deferral and basis drift noted)
+

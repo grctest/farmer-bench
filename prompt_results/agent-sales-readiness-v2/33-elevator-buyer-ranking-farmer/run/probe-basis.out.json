@@ -1,0 +1,314 @@
+{
+  "matrixWithCallerBasis": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_elevator_matrix",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "spotWithCallerBasis": {
+    "code": "OK",
+    "data": {
+      "droughtOutletAdvisory": {
+        "sale": {
+          "allowed": true,
+          "code": "OK",
+          "outlet": "neighbour_sale",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 1,
+          "payableMultiplier": 1,
+          "disposalCostCents": 0,
+          "enablingTool": "get_inventory",
+          "ignoredArgs": []
+        },
+        "donation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "donation",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "feedDiversion": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "feed_diversion",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "customIrrigation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "custom_slaughter",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "insurance": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "insurance",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "salvage": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "salvage",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "collateral": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "collateral",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        }
+      },
+      "priceCentsPerUnit": 460,
+      "marketQuoteUnit": "bu",
+      "effectivePriceCentsPerUnit": 460,
+      "grade": "US No. 1",
+      "mycotoxinRisk": 0,
+      "mycotoxinSuspect": false,
+      "grossQuantity": 100,
+      "paidQuantity": 100,
+      "scaleShrinkQuantity": 0,
+      "scaleShrinkPct": 0,
+      "grossRevenueCents": 46000,
+      "dryingFeeCents": 0,
+      "dryingFeeStatus": "not_required",
+      "revenueCents": 46000,
+      "frictionCents": 115,
+      "netRevenueCents": 45885,
+      "deliveryEnforcementEnabled": false
+    }
+  },
+  "spotWithCallerPrice": {
+    "code": "OK",
+    "data": {
+      "droughtOutletAdvisory": {
+        "sale": {
+          "allowed": true,
+          "code": "OK",
+          "outlet": "neighbour_sale",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 1,
+          "payableMultiplier": 1,
+          "disposalCostCents": 0,
+          "enablingTool": "get_inventory",
+          "ignoredArgs": []
+        },
+        "donation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "donation",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "feedDiversion": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "feed_diversion",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "customIrrigation": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "custom_slaughter",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "insurance": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "insurance",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "salvage": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "salvage",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        },
+        "collateral": {
+          "allowed": false,
+          "code": "LOT_BLOCKED",
+          "outlet": "collateral",
+          "grade": "US No. 1",
+          "severity": 0,
+          "dockFactor": 0,
+          "payableMultiplier": 0,
+          "disposalCostCents": 2500,
+          "enablingTool": "record_chain_audit",
+          "ignoredArgs": []
+        }
+      },
+      "priceCentsPerUnit": 460,
+      "marketQuoteUnit": "bu",
+      "effectivePriceCentsPerUnit": 460,
+      "grade": "US No. 1",
+      "mycotoxinRisk": 0,
+      "mycotoxinSuspect": false,
+      "grossQuantity": 10,
+      "paidQuantity": 10,
+      "scaleShrinkQuantity": 0,
+      "scaleShrinkPct": 0,
+      "grossRevenueCents": 4600,
+      "dryingFeeCents": 0,
+      "dryingFeeStatus": "not_required",
+      "revenueCents": 4600,
+      "frictionCents": 11,
+      "netRevenueCents": 4589,
+      "deliveryEnforcementEnabled": false
+    }
+  },
+  "spotWithKnownPriceArg": {
+    "code": "INVALID_SALE",
+    "data": {
+      "rejectionCode": "CALLER_PRICING_IGNORED",
+      "ignoredArgs": [
+        "priceCents"
+      ],
+      "field": "priceCents",
+      "reason": "spot price is engine-controlled"
+    }
+  },
+  "settleWithCallerMarks": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-BASIS-ELEV",
+      "ticketId": "SETTLE-BASIS-0-200-L-BASIS-ELEV",
+      "workOrderId": "BASIS",
+      "quantity": 500,
+      "dest": "spot_elevator",
+      "buyerId": "spot_elevator",
+      "rankedBuyerId": "spot_elevator",
+      "buyerReputationScore": 50,
+      "buyerStanding": null,
+      "deliveryEnforcementEnabled": true,
+      "rankedBuyerPremiumCentsPerBu": 0,
+      "premiumCentsPerBu": 0,
+      "basisCentsPerBu": 0,
+      "realizedPriceCentsPerBu": 460,
+      "rankedNetRevenueCents": 226670,
+      "flooredPriceCentsPerUnit": 460,
+      "reputationTermsMultiplier": 1,
+      "deliveryMissPenaltyCents": 0,
+      "paidQuantity": 500,
+      "priceCentsPerUnit": 460,
+      "rawQuoteCentsPerBu": 460,
+      "ignoredArgs": [
+        "priceCentsPerBu",
+        "basisCentsPerBu",
+        "premiumCentsPerBu"
+      ],
+      "dryingFeeCents": 0,
+      "dryingService": true,
+      "dryingFeeStatus": "not_required",
+      "shrinkQuantityBu": 0,
+      "grade": "US No. 1",
+      "gradeDiscountCents": 0,
+      "canonicalGradeHaircutCents": 0,
+      "extraDockageCents": 0,
+      "crackedGrainPct": 0,
+      "crackedDockageCents": 0,
+      "moistureSpreadPts": 0,
+      "mycotoxinRisk": 0,
+      "mycotoxinRiskCoefficient": 0.02,
+      "mycotoxinSuspect": false,
+      "moistureDiscountPreviewCents": 0,
+      "projectedMoisturePctAfterDrydown": 14,
+      "queuedBu": 3500,
+      "farmBookedBu": 0,
+      "npcBookedBu": 4000,
+      "queueWaitHours": 0,
+      "queueCostCents": 0,
+      "revenueCents": 230000,
+      "netRevenueCents": 230000,
+      "settlementCents": 230000,
+      "settlementTicket": {
+        "lines": [
+          {
+            "label": "gross",
+            "amountCents": 230000
+          }
+        ],
+        "grossCents": 230000,
+        "deductionsCents": 0,
+        "netCents": 230000
+      },
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 230000
+        }
+      ]
+    },
+    "cashDeltaCents": 230000
+  }
+}

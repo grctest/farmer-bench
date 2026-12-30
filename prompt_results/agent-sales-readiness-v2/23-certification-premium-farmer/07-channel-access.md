@@ -1,57 +1,58 @@
-# Stage 7 - Channel access: does decertification close premium channels?
+# 07 — Channel access
 
 **Question:** confirm decertification closes premium channels, not merely relabels them.
 
-## What the design docs promise
+## Channel gate
 
-`lat.md/marketing-channels.md#Direct channels`: direct/CSA and food-hub sales trade a
-premium for labour and standing, with an optional certification gate.
-`lat.md/compliance-trade.md#Certifications`: "a suspended claim cannot be paid by switching
-market channel". `lat.md/community-welfare.md#Community standing`: standing moves local
-access and terms.
+`src/farmbench/tools/registry/market-channels.ts:591–611` runs the `sell_direct` gate: if a
+channel declares `requires_certification`, the handler collects
+`activeCertifications(state.extendedSystems?.certifications, definitions, clock)` and refuses
+with `CERTIFICATION_REQUIRED` unless a definition with that exact id is currently active. The
+gate reads the same clock-derived authority as the sale premium, so a suspended claim closes the
+channel rather than merely reading as inactive.
 
-## The channels
+Catalog data: `src/farmbench/catalog/data/markets/markets.json` — `food_hub` is the only channel
+with `"requires_certification": "local_csa"`.
 
-The catalog declares exactly one certification-gated channel (`food_hub` requires
-`local_csa`): `src/farmbench/catalog/data/markets/markets.json:171`, read through
-`catalog/markets.ts` into `state`/context. The certification definitions are the same six
-(`organic`, `organic_transitional`, `welfare_certified`, `grass_fed`, `local_csa`,
-`pollinator_friendly`).
+The read-only channel list `get_market_channels` (`src/farmbench/tools/registry/quotes.ts:282`)
+publishes `requires_certification` and `gateSatisfied`, computed from the same
+`activeCertifications` list (`quotes.ts:338–356`).
 
-## The gates
+## Seed-1 probe (runtime-probed)
 
-1. **Channel gate (hard).** `sell_direct` checks `channel.requires_certification` against
-   `activeCertifications` before pricing (`tools/registry/market-channels.ts:558-579`). A
-   suspended/expired claim is not active (`certifications.ts:246-269`), so `food_hub` returns
-   `CERTIFICATION_REQUIRED` - the channel is closed, not relabelled.
-2. **Premium gate.** Every outlet calls `resolveCertificationSale`, whose active list also
-   excludes suspended claims, so the premium is 0 even at an ungated channel.
-3. **Read gate.** `get_market_channels` computes `gateSatisfied` from the same
-   `activeCertifications` (`tools/registry/quotes.ts:299-354`), so the pre-sale read agrees
-   with the sale gate.
+Arm `LOCAL_CSA_PAID` (enrolled `local_csa`, 2 herd-procedure records):
 
-## What works
+- `get_market_channels`: `food_hub { requires_certification: 'local_csa', gateSatisfied: true }`;
+- `sell_direct { channel: 'food_hub', crop: 'corn', quantity: 1614 }` → `OK`,
+  `certificationPremiumPct: 12`, `priceCentsPerUnit: 450`, `revenueCents: 726,300`,
+  cash delta +714,195c.
 
-- Decertification really closes `food_hub` for `local_csa` and zeroes the premium at every
-  traced outlet within the suspension window. There is no channel switch that pays a
-  suspended claim (reinstatement is the only way back).
-- The read, gate and premium all use one clock-derived status function.
+Arm `LOCAL_CSA_FAIL` (enrolled `local_csa`, incomplete records, seed-1 night draw fires):
 
-## What is broken
+- `get_market_channels` before the audit: `gateSatisfied: true`;
+- Night sweep: `status: suspended`, `certification_fraud` fine 50,000c;
+- `sell_direct food_hub` → **`CERTIFICATION_REQUIRED`**, cash delta 0.
 
-- **F-08 (Medium):** outlet eligibility is enforced only for `local_csa`
-  (`certifications.ts:307-315`, `1074-1083`). A channel that declared a requirement for
-  organic or welfare would not check it - only the one shipped channel is gated today.
-  `certificationOutletMatches` also returns true for a boolean outlet, a latent universal
-  unlock (`:583-590`).
-- Observation does not show channel gates; the agent must call `get_market_channels`
-  (stage 1).
-- The local-access/standing claim in `community-welfare.md` is not tied to certification
-  status anywhere in the traced code: certification changes remove the channel gate, but
-  counterparty/neighbour standing is driven by sales and complaints
-  (`engine/community.ts`, `engine/buyer-standing.ts`), not by decertification.
+Arm `BASE` (no certification): `gateSatisfied: false`.
 
-## Fix
+## What this proves
 
-Compare `requires_certification` for every definition that declares an outlet scope, drop
-the boolean branch, and publish channel gates in the sales observation.
+Decertification genuinely closes the premium channel: the `sell_direct` handler refuses the sale
+before settlement (`CERTIFICATION_REQUIRED`), not just by a status label.
+
+## Secondary channel facts
+
+- `sell_spot` does not pass an outlet certification (`markets-tool-sell-spot.ts:388`), so
+  `local_csa` correctly pays only on channels that declare it (`food_hub`). Other crops can
+  still use spot, but earn no `local_csa` premium there.
+- `sell_spot` at spot and `settle_elevator` pass the raw catalog definitions, not
+  `certificationsWithTransitional` (F5), so a catalog without the transitional row would drop
+  the organic_transitional premium on those paths.
+- The observation's channel catalogue still omits `requires_certification` (F2), so an agent
+  cannot see the gate from `get_observation` — it must call `get_market_channels`.
+
+## Evidence class
+
+- `runtime-probed` (seed 1): `BASE`, `LOCAL_CSA_PAID`, `LOCAL_CSA_FAIL`.
+- `source-verified`: `market-channels.ts:591–611` gate; `quotes.ts:338–356` read model;
+  `catalog/data/markets/markets.json` `food_hub.requires_certification`.

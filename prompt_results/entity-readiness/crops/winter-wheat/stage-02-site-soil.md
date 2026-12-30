@@ -1,35 +1,60 @@
 # Stage 2 — Site and soil: best and worst ground
 
-**Verdict: Fully functional.** Evidence class: `source-verified`.
+## What the source does
+
+- **Soil physics**: `engine/soil.ts#createSoil` seeds texture-based
+  field capacity/wilting point; `updateSoilWithFlux` moves water and nutrients;
+  `waterStress`, `nutrientSufficiency` and `phQualityFactor` convert state into
+  growth limits; `isTrafficable` gates fieldwork and `soilTrafficabilityReason`
+  explains a block.
+- **Yield/pH drag**: `soil.ts#phQualityFactor` is consumed in the agronomy
+  nutrient-quality channel (`agronomy.ts`, `cropNutrients.nutrientQuality *
+  phQualityFactor(soil.ph)`); lime staleness is priced by
+  `soil-grading.ts#soilGradingQualityFactor` / `limeStalenessYieldFactor`
+  (`LIME_STALE_DAYS_WITHIN_HORIZON`), with `soil_test` clearing the stamp.
+- **Compaction/stones**: compaction projection in `observe-views.ts`
+  (`compactionProjection`, settlementInput true) feeds tillage/rooting decisions;
+  stone state is read on harvest for root crops and for stubble residue.
+- **Mulch residue credit**: `timing-curves.ts#MULCH_BONUS_CROPS` includes
+  `winter_wheat`; the +2.5% leg is consumed in the harvest/residue settlement
+  path, and `mulchCarryStateForField` publishes the carry readout.
+- **Rotation memory**: `crop-quality.ts#rotationPathogenPressure` and
+  `ROTATION_PATHOGEN_HOST_GROUPS` (`winter_wheat` → `sorghum_small_grain`)
+  raise pathogen pressure after a wheat/small-grain predecessor; a favourable
+  rotation earns the quality bonus. `field-history.ts#rotationAcceptance` keeps
+  four seasons, penalises consecutive crops up to 0.15 with a 0.7 floor.
+- **Stubble**: `harvest.ts`/`crop-completion-harvest.ts` read `stubble_crop`
+  to scale residue (`STUBBLE_RESIDUE_FRACTION`) so cover/mulch and field
+  history are fed from real harvest residue.
+- **Overwinter exposure**: frost/heave kill is computed by
+  `crop-kill-gates.ts#evaluateCropKillGates` using the shared
+  `weather.ts#FROST_CROP_HARDINESS_C` and `frostHardinessForRunDay`
+  (spring-scoped for orchard/vine/strawberry, not winter wheat); frost damage
+  is published to the field observation (`frostDamagePct`, `frost` risk).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| Soil class yield multipliers, pH, trafficability, compaction, stones, per-field rain/hail read by crop decision path | `engine/soil.ts#waterStress`, `#nutrientSufficiency`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason`, `#updateSoilWithFlux`; `engine/soil-grading.ts#soilGradingQualityFactor`, `#limeStaleStatus` | source-verified |
-| Winter wheat stubble/mulch residue credit reaches state | `engine/timing-curves.ts#MULCH_BONUS_CROPS:1141-1150` (includes `winter_wheat`); `engine/crop-completion.ts:999` consumes at harvest | source-verified |
-| Preceding wheat/small grain raises pathogen pressure | `engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1652-1677` maps `winter_wheat → 'sorghum_small_grain'`; `#rotationPathogenPressure` | source-verified |
-| Favourable rotation returns quality bonus | `engine/crop-quality.ts#refinedRotationQualityFactor` (clamped 0.72–1.05) | source-verified |
-| Stubble flag changes residue handling at harvest | `winter_wheat.json#flags` includes `stubble_crop`; `engine/crop-completion-harvest.ts:1620-1645` `STUBBLE_RESIDUE_FRACTION` | source-verified |
-| Frost-heave / winterkill exposure visible in `get_field_status` | `engine/crop-kill-gates.ts#evaluateCropKillGates:200` (`winterWheat` branch); `engine/observe-views.ts` frost exposure; `tools/registry/observability.ts:1036-1091` | source-verified |
-| Field trafficability / soil temperature gate shown before committing | `lat.md/crops.md#Soil`; `engine/soil.ts#isTrafficable`; `tools/registry/field-work.ts#fieldWorkToolEntries` (plant/field verbs) | source-verified |
-
-## Complete trace
-
-- **Public tool / action + schema:** `get_field_status`, `get_soil_report`, `get_crop_guide` (observe domain, phase `*`, read-only); `plant_field` / `till_field` / `spray_field` (field_work domain, orders 11–24.9, admit `fieldId`/`zoneId`/`zones[]` per `lat.md/crop-operations.md#Harvest losses and field history`).
-- **Registration / availability:** `tools/registry/observability.ts#observabilityToolEntries`; `tools/registry/field-work.ts#fieldWorkToolEntries`; filtered by `tools/registry.ts#availableToolsForState`.
-- **Handler:** field-work handlers build work orders via `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; no-till `till` order refused via `tillageConflictReason` (`tools/registry-work-orders.ts:974`, `engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`).
-- **Engine mutation:** `engine/crop-operations.ts#applyFieldOperationCompletion` applies residue retention on till passes; `engine/soil.ts#applyNutrients/#applyLime/#updateSoilWithFlux` mutate soil truth; harvest residue/credits settle at `engine/crop-completion-harvest.ts#applyHarvestCompletion`.
-- **Scheduler / Night caller:** `engine/agronomy.ts#createAgronomySystem` per-tick field pass (fixed scan param 10 via `engine/systems.ts#createStandardSystems`), `engine/spatial/grid-tick.ts#gridTickEnabled` on zoned fields.
-- **Persisted state / invariants:** soil texture/water/nutrient/pH/compaction on `FieldState`; residue, last-tillage-year and rotation history persisted; `engine/state/invariants.ts#assertStateInvariants` checks bounds (called from `engine/tick.ts:117`, run-store, dispatcher).
-- **Observation / alert:** `get_field_status` publishes soil/trafficability/frost/mulch carry (`engine/timing-curves.ts#mulchCarryStateForField` advisory view), blight pressure; spring/frost and crust alerts via `engine/observe-alerts.ts#fieldDecisionProjection`.
-- **Ledger / NAV settlement:** field operations post fuel/labour/chemicals through `engine/crop-operations.ts#applyFertilizerWorkOrder/#applyLimeWorkOrder/#applySprayWorkOrder`; soil/lime assets carry into NAV via scoring.
-- **Exact symbols:** as in matrix. Evidence class all `source-verified`.
+| Soil texture/water/pH drive growth factors | `engine/soil.ts#createSoil`, `#waterStress`, `#phQualityFactor`, `#nutrientSufficiency` | source-verified |
+| Trafficability gates fieldwork | `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason` | source-verified |
+| pH/compaction/stones feed decision path | `agronomy.ts`, `observe-views.ts` compactionProjection | source-verified |
+| `MULCH_BONUS_CROPS` includes `winter_wheat` | `timing-curves.ts` | source-verified |
+| Rotation pressure + host group | `crop-quality.ts#rotationPathogenPressure`, `ROTATION_PATHOGEN_HOST_GROUPS`; `field-history.ts#rotationAcceptance` | source-verified |
+| Stubble flag alters residue | `crop-completion-harvest.ts` (`STUBBLE_RESIDUE_FRACTION`) | source-verified |
+| Winter frost exposure | `crop-kill-gates.ts#evaluateCropKillGates`, `weather.ts#FROST_CROP_HARDINESS_C` | source-verified |
 
 ## Findings
 
-None specific to this stage. The mulch fix (prior audit) is verified live: `MULCH_BONUS_CROPS` in `timing-curves.ts` and consumed at harvest (`crop-completion.ts:999`).
+No new finding beyond WW-01/WW-03. Soil quality multipliers and rotation
+pressure are live and reach the crop decision/observation path.
 
-## Resolved since prior audit
+## Regression scenarios
 
-- Prior "mulch/no-till residue credit not reaching state" resolved (`timing-curves.ts#MULCH_BONUS_CROPS` + `crop-completion.ts#applyHarvestCompletion`).
+- Positive: a low-pH field loses yield via `phQualityFactor`; after a wheat
+  year, `rotationPathogenPressure` rises and the following winter wheat suffers
+  quality pressure; a no-till wheat stubble field carries residue into the next
+  crop.
+- Negative: an untrafficable field refuses planting with a specific
+  `soilTrafficabilityReason` rather than silently accepting it.
+

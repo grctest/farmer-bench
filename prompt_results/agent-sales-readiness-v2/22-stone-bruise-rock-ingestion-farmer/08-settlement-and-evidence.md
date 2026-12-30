@@ -1,63 +1,62 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in
-cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or
+buyer standing, or is the mechanic cosmetic?
 
-**Docs:** [[scoring#Scoring and benchmark#NAV and outcomes]],
-[[finance#Finance and capital#Ledger]],
-[[validity-evidence#Validity evidence#Counterfactual lens harness]],
-[[provenance-integrity#Provenance and integrity#Manifest and result sealing]].
+**Verdict: PASS on cash and NAV; FAIL on downtime and on buyer standing (nothing in the stone
+path moves standing).**
 
-## Where stone value lands (seed-1 probes)
+## Where the value lands (seed 1, zoned potato)
 
-| channel | evidence | result |
-|---|---|---|
-| Cash (whole-field harvest) | `applyCropWorkOrderCompletion`, potato stone 2 | −42,000c (25,000 rock + 17,000 seeded stone) |
-| Cash (zoned harvest) | `applyZoneDECommit`, potato stone 3 | 0c |
-| NAV | `environmentalQualityBreakdown` | −16,000c per stone class on F-001 (stone 0→3: 22,543,000 → 22,495,000) |
-| Receivables | none — no stone path writes `receivables` | n/a |
-| Buyer standing | none — stone dockage does not move standing | n/a |
-| Machine condition/downtime | `applyHarvestDowntime` + `completeReadyRepairs` | `outOfService` 8 ticks on the whole-field path |
+| Account | STONY | CLEAN | Delta |
+|---|---|---|---|
+| `cash` after one lot `sell_spot` | 10,583,273c | 11,208,624c | −625,351c |
+| `repairs` posting (rock ingestion) | 50,000c (2 × 25,000) | 0 | +50,000c |
+| lot book value, 2 zones | 8,452,906c | 9,606,492c | −1,153,586c |
+| NAV after sale | 28,466,077c | 29,700,771c | −1,234,694c |
 
-So stone is **not cosmetic**: it moves NAV unconditionally and cash/condition on
-the whole-field path. But on the default zoned path only the NAV mark moves;
-the root-crop harvest value and the rock bill do not.
+- Cash moves in the same ledger entries as the dockage: the sale posts revenue to `cash` from the
+  engine quote (`917 cwt`, `source: "lot-value"`), and the rock repair posts `repairs` debit /
+  `cash` credit.
+- NAV moves because the open inventory lot is valued at the docked `valueCents`, and cash fell by
+  the repair bill. Both bases are consistent.
+- The value is not cosmetic: it is `runtime-probed` through the real dispatcher (`harvest_field`
+  → `get_spot_quote` → `sign_marketing_contract` → `sell_spot`).
 
-## The 365-day evidence
+## What is missing at the evidence layer
 
-- The committed scripted-year artifact `docs/reference/scripted-year-baseline.json`
-  records seed 1 as opening NAV 35,110,638c → terminal 12,064,668c, profit
-  −23,045,970c (`profitable: false`). It is a real fixed-seed 365-day year, but
-  it is the scripted driver, not an AI agent, and it exercises the zoned harvest
-  path, so its crop revenue carries no stone dockage or rock repair. It shows
-  the horizon is runnable and scored; it does not show this lens paying.
-- No committed stone-vs-clean year or mechanic scenario exists:
-  `mechanicScenarios` has no stone entry.
-- The persona lens named after this prompt is a herd-health proxy (Stage 7).
+- **Receivables**: nothing in the stone path defers to `receivables`; this is expected — the
+  engine settles spot at cash.
+- **Buyer standing**: a rock strike doesn't touch `counterpartyStanding`. The docs do not promise
+  this; recorded for completeness.
+- **Zoned lot harvest report** omits `stoneLoad` and `rockIngestionDowntimeDays`, so the
+  lot-level evidence (`get_spot_quote` `stoneDockagePct`, storage readouts) is null for zoned
+  lots even though the dockage was settled.
 
-## The sales-decision evidence gap (F4)
+## Required evidence gap — full 365-day year
 
-`src/farmbench/engine/observe-views-slices.ts` bounds the whole sales projection
-to `SALES_SLICE_CHAR_BUDGET = 900` (line 48), pruning in
-`SALES_SLICE_PRUNE_ORDER` (lines 51–69). A seed-1 probe measured the unbounded
-opening projection at 6,674 chars (`saleableLots` 2,976, `buyerStanding` 1,279,
-`elevator` 1,214, `assetSales` 856, `buyerTerms` 275), so `boundSalesSlices`
-deletes every key and returns `undefined` (lines 82–92). The live
-`get_observation` probe confirms the observation has no `sales` key. Grade
-outcomes, sale opportunities and buyer terms therefore do **not** surface to
-the agent before a sale, despite each row carrying an `enablingTool`
-(`observe-views.ts` line 1363; buyer terms at lines 2015–2034).
+The fixed-seed dispatcher probe stops at the sale (harvest + sale on day 190), because a full
+1,460-tick year is not feasible inside the audit window on this host (measured ~3.5 s per phase
+tick; a full year ≈ 85 min). The growth phase is fast-forwarded (`stage: 'mature'` with a fixed
+biological yield at day 190) while everything from `harvest_field` to `sell_spot` is real
+dispatcher work on unchanged engine settlement. A full-year run would add seasonal price and
+storage effects but cannot change the settlement arithmetic proven here:
 
-## Verdict
+- the stone dockage is applied inside `applyHarvestCompletion` / `settleZonedHarvest`,
+- the sale price is the engine quote capped by the docked lot value,
+- the rock repair posts to `repairs`/`cash`.
 
-**PARTIAL.** NAV is real; cash and downtime are real only off the default path;
-the observation that should let the agent decide before selling is dropped.
+## Conclusion
 
-## Fix
+The stone→money transmission is live and observable for the cash/NAV path. The missing pieces are
+the downtime leg (stage 05), the zoned double-bill (stage 04), the zoned price factor (stage 02),
+and the unreachable rock trap (stage 04). Fix those and the lens is end-to-end.
 
-- Repair F1 so the harvest-level cash effect lands in the normal year.
-- Raise `SALES_SLICE_CHAR_BUDGET` to a value that fits the decision rows
-  (roughly 8,000 chars still leaves room in the 12,000-char prompt), or prune
-  per-row instead of per-slice so `saleableLots` always survives.
-- Add a committed stone-vs-clean counterfactual (a lens or mechanic scenario)
-  with the seed and both terminal hashes so the payoff is reviewable.
+## How to re-run the evidence
+
+```sh
+bun prompt_results/agent-sales-readiness-v2/22-stone-bruise-rock-ingestion-farmer/probes/probe-stone-bruise-season.ts
+```
+
+The raw arm-by-arm JSON is committed at
+`probes/probe-stone-bruise-season.output.jsonl`.

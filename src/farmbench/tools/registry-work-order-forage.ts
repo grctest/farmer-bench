@@ -1,6 +1,7 @@
 /** Agent tool for the opt-in forage enterprise. */
 import {
   availableForageKg,
+  discardForageWindrow,
   FORAGE_CROPS,
   FORAGE_EMERGENCY_FEED_LOT_PREFIX,
   FORAGE_STORAGE,
@@ -9,8 +10,10 @@ import {
   forageBudgetClosure,
   forageCoverDays,
   forageCutBlockReason,
+  forageCuttableStands,
   forageCutWindow,
   forageFor,
+  forageForecastDays,
   forageStorageStatus,
   isForageCropId,
   isForageStorageId,
@@ -18,8 +21,14 @@ import {
   setForageBudget,
   testForageLot,
 } from '../engine/forage.ts';
+import {
+  equipmentLeadTimeDays,
+  FUEL_TANK_RESERVE_L,
+  machineDelivered,
+  machineGrounded,
+  machineLaidUpForYear,
+} from '../engine/machinery.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import { dailyWeather } from '../engine/weather.ts';
 import { schemaWithExtraArgs } from './registry/schema-extras.ts';
 import {
   asRecord,
@@ -33,6 +42,84 @@ import { createOperationWorkOrder } from './registry-work-orders.ts';
 // @lat: [[crops#Crops and soil#Forage enterprise]]
 const FORAGE_OPERATIONS = ['mow_forage', 'rake_forage', 'bale_forage'] as const;
 
+/** Implement a forage operation needs on the machine's configured attachment. */
+const FORAGE_IMPLEMENT_FOR_OPERATION: Readonly<
+  Record<string, { readonly capability: string; readonly equipmentId: string }>
+> = {
+  mow_forage: { capability: 'mow_forage', equipmentId: 'forage_cutter' },
+  rake_forage: { capability: 'rake_forage', equipmentId: 'forage_cutter' },
+  bale_forage: {
+    capability: 'bale_forage',
+    equipmentId: 'baler_hay_equipment',
+  },
+};
+
+/**
+ * Machine, implement and fuel readiness for one forage operation. Purpose: the
+ * schedule response names the enabling tools (lease, unlay, refuel, configure)
+ * instead of letting the agent discover them through activate refusals.
+ * Owner: tools/registry-work-order-forage.
+ */
+function forageEquipmentReadiness(
+  state: FarmState,
+  operation: string,
+  catalog: import('../catalog/loader.ts').LoadedCatalogBundle | undefined,
+): Record<string, unknown> | undefined {
+  const requirement = FORAGE_IMPLEMENT_FOR_OPERATION[operation];
+  if (requirement === undefined) return undefined;
+  const capable = state.machinery.machines.filter((entry) => {
+    const row = catalog?.equipment.machines.find(
+      (item) => item.id === entry.equipmentId,
+    );
+    return row?.capabilities?.includes(requirement.capability) === true;
+  });
+  const equipmentRow = catalog?.equipment.machines.find(
+    (item) => item.id === requirement.equipmentId,
+  );
+  const nextSteps: string[] = [];
+  if (capable.length === 0) {
+    nextSteps.push('lease_machine');
+  }
+  const machine =
+    capable.find(
+      (candidate) =>
+        machineDelivered(candidate, state.clock.yearIndex, state.clock.day) &&
+        !machineLaidUpForYear(candidate, state.clock.yearIndex) &&
+        !machineGrounded(candidate),
+    ) ?? capable[0];
+  if (machine !== undefined) {
+    if (!machineDelivered(machine, state.clock.yearIndex, state.clock.day)) {
+      nextSteps.push('await_machine_delivery');
+    }
+    if (machineLaidUpForYear(machine, state.clock.yearIndex)) {
+      nextSteps.push('unlay_machine');
+    }
+    if ((machine.fuelTankL ?? 0) <= FUEL_TANK_RESERVE_L) {
+      nextSteps.push('refuel');
+    }
+    const configured =
+      machine.configure?.attachmentId === requirement.equipmentId ||
+      machine.attachmentId === requirement.equipmentId;
+    if (!configured) nextSteps.push('configure_machine');
+  }
+  return {
+    operation,
+    requiredCapability: requirement.capability,
+    requiredEquipmentId: requirement.equipmentId,
+    capableMachineIds: capable.map((item) => item.machineId),
+    leaseLeadTimeDays:
+      equipmentRow === undefined ? null : equipmentLeadTimeDays(equipmentRow),
+    machineReady:
+      machine !== undefined &&
+      machineDelivered(machine, state.clock.yearIndex, state.clock.day) &&
+      !machineLaidUpForYear(machine, state.clock.yearIndex) &&
+      !machineGrounded(machine) &&
+      (machine.fuelTankL ?? 0) > FUEL_TANK_RESERVE_L,
+    nextSteps,
+    enablingTool: nextSteps[0] ?? 'activate_work_order',
+  };
+}
+
 /** Single entry point for forage harvest, testing and feed budgeting. */
 export const forageToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -43,7 +130,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_forage',
       phase: 'M/A/E',
       description:
-        'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), or read inventory and cover days.',
+        'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), dispose of a ruined windrow without minting hay, or read inventory, cover days, the cut window and equipment readiness. Cutting inherits weather-derived moisture and a rain/drying cut window; baling refuses >=22% moisture, allows the 18-22% damp band with state-derived combustion risk, and needs a leased/configured mower (forage_cutter) or baler (baler_hay_equipment).',
       inputSchema: schemaWithExtraArgs('manage_forage', 'field_work', {
         action: { type: 'string' },
         operation: { type: 'string' },
@@ -224,21 +311,83 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               }
               resolvedCropId = windrow.cropId;
               orderInput = { ...input, acres: cutAcres };
+              const seed = context?.seed ?? 'farmbench';
+              const forecast = forageForecastDays(seed, state.clock.day);
+              const projection = projectForageWindrows(
+                [windrow],
+                forecast,
+                state.clock.yearIndex * 365 + state.clock.day,
+              )[0];
+              const baleReady =
+                windrow.status === 'ready' ||
+                windrow.moisturePct <
+                  FORAGE_CROPS[windrow.cropId].safeMoistureBandPct[1] ||
+                windrow.rainHits >= 2 ||
+                windrow.qualityPct <= 60;
+              if (operation === 'bale_forage' && !baleReady) {
+                return {
+                  state,
+                  code: 'PREREQUISITE',
+                  data: {
+                    fieldId,
+                    operation,
+                    status: windrow.status,
+                    moisturePct: windrow.moisturePct,
+                    safeMoistureMaxPct:
+                      FORAGE_CROPS[windrow.cropId].safeMoistureBandPct[1],
+                    daysToBaleWindow: projection?.daysToBaleWindow ?? null,
+                    enablingTool: 'manage_forage',
+                  },
+                };
+              }
             }
             const storageId =
               stringArgAny(input, 'storageId', 'storage_id') || 'barn';
             if (!isForageStorageId(storageId)) {
               return { state, code: 'UNKNOWN_PRODUCT', data: { storageId } };
             }
-            return createOperationWorkOrder(state, operation, orderInput, {
-              kind: 'forage_field',
-              operation: operation as
-                | 'mow_forage'
-                | 'rake_forage'
-                | 'bale_forage',
-              cropId: resolvedCropId,
-              storageId,
-            });
+            const created = createOperationWorkOrder(
+              state,
+              operation,
+              orderInput,
+              {
+                kind: 'forage_field',
+                operation: operation as
+                  | 'mow_forage'
+                  | 'rake_forage'
+                  | 'bale_forage',
+                cropId: resolvedCropId,
+                storageId,
+              },
+            );
+            if (created.code !== 'OK') return created;
+            const readiness = forageEquipmentReadiness(
+              state,
+              operation,
+              context?.catalog,
+            );
+            const data = asRecord(created.data);
+            const priorIgnored = Array.isArray(data['ignoredArgs'])
+              ? (data['ignoredArgs'] as readonly string[])
+              : [];
+            // `moisturePct` is in the shared fallback vocabulary, so the
+            // schema accepts it; the engine never reads it. Echo it so a
+            // caller cannot mistake a forged label for accepted input.
+            const ignoredArgs = [
+              ...priorIgnored,
+              ...(Object.hasOwn(input, 'moisturePct') ? ['moisturePct'] : []),
+            ];
+            return {
+              ...created,
+              data: {
+                ...data,
+                ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+                ...(readiness === undefined
+                  ? {}
+                  : { equipmentReadiness: readiness }),
+                nextSteps: readiness?.nextSteps ?? [],
+              },
+            };
           }
           case 'test': {
             const lotId = stringArgAny(input, 'lotId', 'lot_id');
@@ -282,11 +431,12 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               (field) => field.status !== 'baled',
             );
             const seed = context?.seed ?? 'farmbench';
-            const forecast = [0, 1, 2, 3, 4, 5, 6].map((offset) =>
-              dailyWeather(seed, state.clock.day + offset),
-            );
+            const forecast = forageForecastDays(seed, state.clock.day);
+            const cuttableStands = forageCuttableStands(state);
             const cutWindow =
-              activeFields.length > 0 ? forageCutWindow(forecast) : undefined;
+              activeFields.length > 0 || cuttableStands.length > 0
+                ? forageCutWindow(forecast)
+                : undefined;
             return {
               state,
               code: 'OK' as const,
@@ -336,6 +486,21 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 pendingTests: (current?.tests ?? []).filter(
                   (test) => test.rfv === undefined,
                 ).length,
+                cuttableStands: cuttableStands.map((stand) => ({
+                  ...stand,
+                })),
+                equipmentReadiness: {
+                  mow: forageEquipmentReadiness(
+                    state,
+                    'mow_forage',
+                    context?.catalog,
+                  ),
+                  bale: forageEquipmentReadiness(
+                    state,
+                    'bale_forage',
+                    context?.catalog,
+                  ),
+                },
                 availableKg: availableForageKg(state),
                 coverDays: forageCoverDays(state),
                 emergencyFeedLots: state.inventory
@@ -384,6 +549,17 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 labTurnaroundDays: FORAGE_TEST_TURNAROUND_DAYS,
               },
             };
+          }
+          case 'dispose': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = discardForageWindrow(state, fieldId);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { fieldId, discarded: true },
+                }
+              : { state: result.state, code: result.code, data: { fieldId } };
           }
           default:
             return { state, code: 'VALIDATION_ERROR', data: { action } };

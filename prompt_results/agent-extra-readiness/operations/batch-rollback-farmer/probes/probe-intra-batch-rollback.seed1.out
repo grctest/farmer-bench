@@ -1,0 +1,82 @@
+{
+  "seed": "1",
+  "orientation": {
+    "observationOk": true,
+    "observationHasRounds": true,
+    "workOrdersBefore": 0,
+    "roundsUsedBefore": 1,
+    "transcriptLengthBefore": 1
+  },
+  "snapshotFacts": {
+    "snapshotRunIsSameReference": true,
+    "snapshotRoundUsed": 1,
+    "snapshotTranscriptLength": 1,
+    "snapshotGridStoreSize": 0,
+    "snapshotIdempotencySize": 2
+  },
+  "preState": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "cashCents": 10000000,
+    "workOrders": [],
+    "roundsUsed": 1,
+    "transcriptLength": 1,
+    "idempotencySize": 2,
+    "gridEntries": 0
+  },
+  "batchResults": [
+    {
+      "ok": true,
+      "code": "OK",
+      "dedupe": "fresh"
+    },
+    {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "dedupe": "fresh"
+    },
+    {
+      "ok": true,
+      "code": "OK",
+      "dedupe": "fresh"
+    }
+  ],
+  "postState": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "cashCents": 10000000,
+    "workOrders": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "proposed",
+        "pausedReason": null
+      },
+      {
+        "id": "WO-002",
+        "operation": "mulch",
+        "status": "proposed",
+        "pausedReason": null
+      }
+    ],
+    "roundsUsed": 2,
+    "transcriptLength": 4,
+    "idempotencySize": 8,
+    "gridEntries": 0
+  },
+  "observations": {
+    "restoredBeforeAfter": false,
+    "failedStepSkippedLaterCall": false,
+    "batchAbortedOnFailure": false,
+    "transcriptsAdded": 3,
+    "roundsAdded": 1
+  }
+}

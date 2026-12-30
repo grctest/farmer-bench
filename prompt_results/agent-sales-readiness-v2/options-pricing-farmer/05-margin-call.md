@@ -1,37 +1,43 @@
-# Stage 5 — Margin call
+# 05 — Margin call
 
-Question: does `optionMarginCallCents` raise a real cash debit for a short position, with `settleOptionPosition` closing it?
+## Question
 
-## What the docs say
+Does `optionMarginCallCents` raise a real cash debit for a short position, with `settleOptionPosition` closing it?
 
-- `lat.md/enterprise-economics.md` (Options and negotiation): long positions post no margin; `optionMarginCents` charges a short `strike × quantity × margin_pct` (the published 15–18% band), while `OPTION_MAINTENANCE_MARGIN_RATE` is 0.2, set above posted margin so a modest adverse move triggers a real margin call. Manual settlement refuses an open short before `optionExpired`; Night settlement is expiry-gated by the same predicate.
-- `lat.md/events-markets.md`: short-option margin interest is not modeled; futures get a cure window and forced liquidation.
+## Docs contract
 
-## What the code does
+- `lat.md/enterprise-economics.md#Options and negotiation` — `optionMarginCents` charges a short `strike × quantity × margin_pct` (the published 15–18% band); `OPTION_MAINTENANCE_MARGIN_RATE` is 0.2, set above posted margin so a modest adverse move triggers a real margin call; manual settlement refuses an open short before `optionExpired`; night settlement is expiry-gated by the same predicate.
+- `lat.md/finance.md#Night settlement` — `nightlyPositionMarks` reports `marginBalanceCents` and `marginFloorCents`; `markOptionsToMarket` persists the maintenance floor.
+- `lat.md/finance.md#Final finance parity pass` — `standingPriceFactor` widens the option premium by up to 10% from persisted reputation.
 
-- `src/farmbench/engine/options.ts#optionMarginCents`: `round(strike × quantity × margin_pct / 100)` for shorts, 0 for longs.
-- `#OPTION_MAINTENANCE_MARGIN_RATE = 0.2` and `#optionMaintenanceMarginPct() = 20`.
-- `#optionMarginCallCents({position, underlyingPriceCents, maintenancePct})`: 0 unless open short; `max(0, round(underlying × quantity × maintenancePct / 100) - marginCents)`.
-- Two live writers post the call:
-  - `src/farmbench/engine/market-system.ts#postOptionMarginCalls` (Night tick, after the mark): posts `margin` debit / `cash` credit for `dueCents`, increments `position.marginCents`, emits `OPTION_MARGIN_CALL`.
-  - `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` (Night finance pass via `finance/lifecycle-night.ts#financialLifecyclesNight`): the same formula at `max(optionMaintenanceMarginPct(), FUTURES_MAINTENANCE_MARGIN_RATE × 100)` and the same posting. Netting against the updated `marginCents` prevents a double charge.
-- Settlement: `src/farmbench/engine/options.ts#settleOptionPosition` plus `#optionSettlementCashFlowCents`; live callers are `advanced-systems.ts#settleOptionTool` and the auto-settlement branch of `advanceFinancialLifecycles` (expiry-gated).
+## Source verify
 
-## Probe (function-probed, bun, no simulation)
+- `src/farmbench/engine/options.ts#optionMarginCents` (lines 189-213): short margin = `round(strike * quantity * contract.margin_pct / 100)`; long = 0.
+- `OPTION_MAINTENANCE_MARGIN_RATE = 0.2` (line 371); `optionMaintenanceMarginPct()` returns 20 (line 374).
+- `src/farmbench/engine/options.ts#optionMarginCallCents` (lines 541-575): `required = round(underlyingPriceCents * quantity * maintenancePct / 100); due = max(0, required - marginCents)`, only for `side === 'short'` and `status === 'open'`.
+- Live callers: `src/farmbench/engine/market-system.ts#postOptionMarginCalls` (lines 2421-2480, called at Night by `createMarketSystem` line 579) and `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` (lines 146-210). Both post a balanced `margin` debit / `cash` credit and increment the position's `marginCents`.
+- `src/farmbench/tools/registry/advanced-systems.ts#get_options` (lines 248-301) computes the same `maintenanceMarginPct`, `maintenanceRequiredCents` and `marginCallCents` for the readout.
+- `src/farmbench/engine/options.ts#settleOptionPosition` (lines 426-486) closes the position and sets `marginCents: 0`; `#optionSettlementCashFlowCents` (lines 513-539) releases `position.marginCents` once to cash via `margin` credit.
+- `settle_option` refuses an open short before expiry (advanced-systems lines 1334-1348).
 
-Short call, strike 500, quantity 10, initial margin `750` (500 × 10 × 15%), maintenance 20%:
+## Probe evidence (`seed: '1'`)
 
-| Underlying | Maintenance required | Intrinsic liability | `optionMarginCallCents` | Posted after call |
-|---|---|---|---|---|
-| 600 | 1200 | 1000 | **450** | 1200 |
-| 1000 | 2000 | **5000** | **1250** | 2000 |
+- Open short (100 corn calls, strike 400): `OPEN_SHORT.marginCents: 6000`, `marginLedgerCents: 6000`, cash credit 6000 (margin debit). `get_options` showed `maintenanceRequiredCents: 9200`, `marginCallCents: 3200` at spot 460.
+- After one Night close at 462: `DAY_2_AFTER_NIGHT.marginLedgerCents: 9240` with notice `OPTION_MARGIN_CALL` "posted a 3240c margin call" (`margin:debit:3240` / `cash:credit:3240`).
+- Further calls followed as the close moved: day 4 (180c), day 5 (80c), day 6 (140c), day 36 (20c), days 101/102 (140/100c), days 115-117 (60/180/140c) — 10 calls in the full year.
+- Before expiry: `DAY_BEFORE_EXPIRY.positions[1].margin = 10280`; after expiry: `AFTER_EXPIRY_NIGHT.marginLedgerCents = 0`, `Option margin release OPT-0-1-2` = cash debit 10280 / margin credit 10280, `OPTION_AUTO_SETTLED` at 443c, short `realizedCents: 2000` (premium 6300 − intrinsic 4300).
+- `SHORT_EARLY_SETTLE` attempt returned `PRECONDITION_FAILED` ("short options cannot be settled before expiry") with no cash change.
 
-Exercising the short at underlying 600 (`exercise: true`): `settlementCashDeltaCents = -1000`, `marginReleaseCents = 750`, `totalCashDeltaCents = -250` (the 520 premium was already received at open).
+## Verdict
 
-## Assessment
+**Works for calls — real cash debit, margin asset, ledger balance, notice and release at settlement.** The margin-call loop is not cosmetic: it debits cash each night against the engine close, accumulates in the margin ledger account, notifies the agent, and is released once when the short expires.
 
-- **Pass on the literal question**: the call is a real ledger cash debit (`margin` debit / `cash` credit) and `settleOptionPosition` releases the accumulated margin at expiry.
-- **Fail on agency (F2)**: `src/farmbench/tools/registry/advanced-systems.ts#optionsTool` sets `enablingTool: 'settle_option'` for the call, but `#settleOptionTool` returns `PRECONDITION_FAILED` for an open short before expiry. The margin notice maps to `get_options` (`src/farmbench/engine/observe-alerts.ts`), a read-only tool. There is a `deposit_futures_margin` tool but no `deposit_option_margin`; the agent has no reachable response.
-- **Fail on backstop (F3)**: unlike `market-system.ts#enforceFuturesMaintenance` (deadline, cure days, forced liquidation), `postOptionMarginCalls` posts the full shortfall with no cash check. `src/farmbench/engine/ledger.ts#postLedgerEntry` happily produces negative cash; `finance/lending-night.ts#interestAccrualNight` then sweeps it into the operating line, and `covenantsNight` increments `negativeCashDays` / `insolventDays`, so the farm can be pushed toward `persistent_negative_cash` (`scoring.ts#bankruptcyReason`) by an automatic debit it cannot refuse or cure.
-- **Fail on collateral adequacy (F4)**: maintenance is 20% of underlying notional, ignoring moneyness. At underlying 1000 the short owes 5000 intrinsic against 2000 posted (probe above), so expiry settlement can overdraw far beyond margin.
-- **Gap (F10)**: the same margin-call authority is implemented twice (market-system and financial-lifecycle); a future rate change in one would double-charge or diverge.
+Defect:
+- **F-03**: `optionMarginCallCents` ignores `position.kind`. For a short put, `required` rises as the underlying rises (when the put moves out of the money) and falls as the underlying falls (when the put deepens in the money). The helper probe showed a short 800 put with 12,000c posted margin getting 0c call at underlying 300 (intrinsic −50,000c) and 6,000c call at underlying 900 (intrinsic 0c).
+
+Usability note (by design, not a defect): an open short cannot be closed before expiry, so the agent's only responses to a margin call are to fund the cash debit indirectly (e.g. borrow/liquidate other assets) or wait for expiry. The docs explicitly justify this anti-mint rule, so it is recorded as a constraint rather than a finding.
+
+## Fix
+
+- F-03: make `optionMarginCallCents` kind-aware (calls: underlying-based; puts: strike/mark-based), route `get_options`'s `maintenanceRequiredCents`/`marginCallCents` through the same helper, and add positive/negative regression tests for call and put directions.
+- Keep the twice-called Night margin pass in sync (`market-system.ts` and `financial-lifecycle.ts` currently net posted margin and do not double-charge — confirmed by the 10 single postings in the probe).

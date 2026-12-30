@@ -1,71 +1,79 @@
-# Stage 3 - Engine-authoritative gross
+# Stage 3 — Engine-authoritative gross
 
-- Status: **works, with a private standing formula**.
-- Evidence: **runtime-probed** + **source-verified**.
-- Symbols: `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` (32-73),
-  `#hostAgritourism` (611-618), `src/farmbench/engine/community.ts#communityStandingMultiplier`
-  (144-146), `#averageCommunityStanding` (343-354), `#COMMUNITY_DEFAULT_STANDING` (86),
-  `src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents` (49-64),
-  `#cappedAncillaryIncomeCents` (66-75), `#ancillaryDominanceGuard` (183-193).
-- Docs: `lat.md/enterprise-economics.md#Diversified enterprises`,
-  `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/community-welfare.md#Community standing`.
+**Question.** Is the gross engine-derived and standing-scaled, with the caller
+rate and headcount ignored?
 
-## What works
+**Status: engine-priced and standing-scaled; the settled amount is truncated by
+the shared ancillary cap** (`source-verified`, `runtime-probed`).
 
-- Gross is fully engine-derived: `revenueCents = round(pricePerHeadCents * heads * standingFactor)`
-  (`diversified-enterprises.ts:613-615`). Every term except `heads` comes from the published
-  `AGRITOURISM_OFFERINGS` table; the tool schema has no price argument, and there is no caller
-  rate to ignore.
-- Labour is priced from the same table: `round(labourMinutesPerHead * heads * 1800 / 60)`
-  (`:616-618`, `DIRECT_LABOUR_CENTS_PER_HOUR = 1_800`).
-- The head count is bounded by the offering's own cap before any price is computed, so a caller
-  cannot inflate heads past the published maximum.
-- Probe, 60-head u-pick at standing 50: `revenueCents 102600` = 60 x 1800 x 0.95, labour 10,800.
+## Authority
 
-## What is broken or missing for an AI agent
+`hostAgritourism` (`src/farmbench/engine/diversified-enterprises.ts`) is the one
+price authority:
 
-1. **Private, lower standing curve.** `hostAgritourism` computes
-   `max(0.8, min(1.2, 0.9 + standing/1000))` (`:611-612`) instead of the published
-   `communityStandingMultiplier` `0.95 + standing/1000` (`community.ts:144-146`). Probe:
-   `publishedMultiplierAt50 1` vs `agritourismFactorAtStanding50 0.95`. The clamp is also
-   partly dead: with standing in 0..100 the result can only span 0.9..1.0, never 0.8 or 1.2.
-2. **One neighbour, not the community.** The read is `state.neighbours?.[0]?.standing`, i.e.
-   array order (`neighbour-hansen` in the shipped catalog), while the rest of the engine uses
-   `averageCommunityStanding` or a named counterparty. Hosting also credits the standing delta
-   to that same first neighbour only (`:648-653`). The sales lens therefore depends on one
-   neighbour's score and one array position.
-3. **Wrong no-neighbour default.** `?? 100` gives a missing neighbour the maximum standing,
-   whereas the engine default is `COMMUNITY_DEFAULT_STANDING = 50`. On a farm with no
-   neighbours the event would pay a 1.0 factor instead of the canonical 0.95.
+```ts
+const standing = averageCommunityStanding(state);
+const standingFactor = communityStandingMultiplier(standing); // 0.95 + standing/1000
+const grossRevenueCents = Math.round(offering.pricePerHeadCents * heads * standingFactor);
+```
 
-   (In the shipped opening seven neighbours exist at standing 50, so the practical effect is
-   the 5% haircut described in point 1.)
-4. **No ancillary cap or dominance guard.** `lat.md/enterprise-economics.md#Ancillary income`
-   calls diversified enterprises "the other ancillary-income arm" and
-   `ancillary-income.ts` defines a per-phase cap, a 4,000,000c season ceiling and a dominance
-   guard - but `hostAgritourism` calls none of them. `record_ancillary_income` does
-   (`tools/registry/finance.ts:3001,3016,3019`). The probe's single morning event grossed
-   102,600c against a 6,000c morning cap. The 40-event lifetime cap (stage 5) incidentally
-   bounds the year, but the published "all ancillary income combined" rule is not enforced on
-   this arm.
-5. **No demand, weather or within-season variation.** Every day inside a window pays the same
-   price for the same offering; only standing (0.9..1.0) moves the number. There is no visitor
-   demand curve, no weather cancellation, and no venue requirement, so a harvest dinner for 24
-   people needs no barn, kitchen or capital. The table itself is labelled "provisional bands"
-   (`:29`) and no calibration band covers it.
-6. **Revenue is not reconstructable from the event record.** `AgritourismEvent` stores
-   `revenueCents`/`labourCostCents` but not the standing or factor used, so an auditor cannot
-   recompute the posted gross from persisted state after standing changes.
+The registry handler (`src/farmbench/tools/registry/diversification.ts`) reads
+only `offeringId`/`offering_id` and `heads`; there is no rate argument. A caller
+`priceCents` argument passes the generic schema but is never read: the
+dispatcher's `assertSourceDerivedArgs` echo added `ignoredArgs: ["priceCents"]`
+and the settled revenue was unchanged (3,600c for 2 heads).
 
-## Fix
+## Standing scaling
 
-- Replace the inline formula with `communityStandingMultiplier(state.neighbours?.[0]?.standing
-  ?? COMMUNITY_DEFAULT_STANDING)` (or `averageCommunityStanding(state)`), and use the same value
-  for the standing delta target. Publish `standingFactor` and `standingBasis` in the result and
-  the event record.
-- Route the gross through `cappedAncillaryIncomeCents`/`seasonAncillaryRemainingCents` and
-  report `ancillaryCapped`/`seasonRemainingCents`, or document explicitly that diversified
-  enterprises are outside the ancillary cap and remove the "other ancillary-income arm" claim.
-- Add a demand/weather factor (or at least a documented flat-demand decision) and a venue or
-  capital prerequisite to the offering table.
-- Add the offering constants to the provisional register and a calibration band.
+`communityStandingMultiplier` (`src/farmbench/engine/community.ts`) is monotone
+`0.95 + standing/1000` over the rounded average of all neighbours. Probe with
+every neighbour lifted to standing 90: `standingFactor 1.04`, 3 heads of
+`u_pick` → `grossRevenueCents 5616` (= 5,400 × 1.04), `ancillaryCapped: false`,
+cash `+5,616` revenue against `−540` labour. At the default standing 50 the
+factor is exactly 1.0.
+
+## The cap truncates the headline gross
+
+The settled revenue is not the gross:
+
+```ts
+const capped = cappedAncillaryIncomeCents(grossRevenueCents, phase);
+const revenueCents = Math.min(capped.incomeCents, remainingPhaseCap, seasonRemainingCents);
+```
+
+`phaseAncillaryCapCents` is the *off-farm wage* cap
+(`src/farmbench/engine/ancillary-income.ts`): morning 6,000, afternoon 9,000,
+evening 4,500 cents, with a 4,000,000-cent season ceiling shared with
+`record_ancillary_income` and custom work (same `extendedSystems.ancillary`
+seam).
+
+| Call (day 200, seed 1) | Gross | Paid | Labour | Net cash |
+|---|---|---|---|---|
+| `u_pick` × 4 heads | 7,200 | 6,000 | 720 | +5,280 |
+| `u_pick` × 60 heads | 108,000 | 6,000 | 10,800 | −4,800 |
+| `u_pick` × 3 heads, standing 90 | 5,616 | 5,616 | 540 | +5,076 |
+
+Consequences:
+
+- The cap binds at **4 heads of `u_pick`** (7,200 > 6,000). Above that, extra
+  heads buy only more labour cost, never more revenue. Hosting 60 heads is a
+  net loss of 4,800c.
+- The 20-head policy gate and the standing multiplier are therefore
+  economically near-dead: the factor can move at most ±5% of a 6,000c phase
+  cap.
+- The tool is at least honest about it: the response returns both
+  `grossRevenueCents` and `ancillaryCapped: true`, plus `dominanceTripped` and
+  `seasonRemainingCents`.
+
+## Also worth noting
+
+- `ancillaryDominanceGuard` is computed and reported as `dominanceTripped` but
+  is **advisory only** — it changes no state and refuses nothing, despite the
+  `lat.md` wording that it "stops ancillary income from dominating the score".
+- The reported `seasonRemainingCents` is the post-call remaining room, not the
+  room before the event.
+- `standingDelta` is applied to `state.neighbours[0]` only (probed: the delta
+  lands on `neighbour-hansen`), while the *price* factor is the average over all
+  seven neighbours. With one neighbour gaining +1 per event, the rounded average
+  does not move for the first three events, so the standing factor stays at 1.0
+  in practice.

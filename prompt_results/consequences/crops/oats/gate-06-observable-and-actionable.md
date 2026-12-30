@@ -1,57 +1,56 @@
-# Gate 6 — Observable and actionable (oats)
+# Gate 6 — Observable and actionable
 
-**Gate requirement:** frost, drought, wet-harvest and mould alerts disclose
-cause, severity, ids, deadline and enabling tool before loss.
+Verdict: **Partially functional.** Standing shatter, frost damage, water stress,
+replant, population-gap, aeration and wet-holding/silo-heating alerts exist and
+resolve to real enabling tools. Three named signals are missing for oats:
+frozen-seedbed (only canola has one), wet-harvest forecast, and a
+harvest-window deadline alert (F5).
 
-Identity: default audit identity. Runtime not re-probed.
+Run identity: seed `1`, ruleset `standard`, canonical opening (`F-001`, 40 ac,
+two zones), observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon.
+Evidence `source-verified`.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Chain |
 |---|---|
-| Public tool/action and schema | `get_observation`, `get_field_status`, `get_storage_status`, `get_replant_advice`, `manage_work_windows` |
-| Registration and availability predicate | Observe domain, phase `*` `[source-verified: src/farmbench/tools/registry/observability.ts:235-241, :496-502, :2732-2738]` |
-| Handler | Observation builders and alert collectors `[source-verified: src/farmbench/engine/observe.ts#buildObservation;
-  src/farmbench/engine/observe-alerts.ts]` |
-| Engine mutation | None (read-only) |
-| Scheduler/Night caller | Night notices appended by the market/agronomy systems `[source-verified: src/farmbench/engine/market-system.ts:532-547, :688-700]` |
-| Persisted state | Alerts and notices are projections; the underlying stand/lot state is persisted `[source-verified]` |
-| Observation/alert | See table below |
-| Recovery action | Named per row |
-| Buyer/disposal gate | Not applicable |
-| Ledger/NAV settlement | None |
-| Evidence class | source-verified |
+| Public tool/action and schema | `get_field_status`, `get_crop_guide`, `get_replant_advice`, `get_soil_report`, `get_storage_status`, `get_field_microclimate`, `get_upcoming_obligations`; `buildObservation` merges them. |
+| Registration and availability predicate | `TOOL_REGISTRY` read-only tools, phase `*`. |
+| Handler | `observability` registry; `buildObservation` (`engine/observe.ts`) → `observe-alerts.ts` / `observe-views.ts`. |
+| Engine mutation | None (read-only), except `get_replant_advice` reads `replantEconomics`; alerts read persisted state. |
+| Scheduler / Night caller | `runTick` re-builds observation each phase; `finalizeAlert`. |
+| Persisted state read | `cropStand`, `field.fieldHistory`, `inventory` lots, `state.clock`, `state.weather` (`dailyWeatherForDay`). |
+| Observation / alert | `crop:replant`, `crop:crust`, `crop:population_gap`, `crop:frost`, `crop:water_stress` (with `waterStressKyDiagnostics`), `crop:lodging`, `crop:standing_shatter` (≥5%), `storage:aeration`, `WET_HOLDING_LIMIT`, `get_storage_status` risk readout (`mycotoxinRiskIndex`, `siloHeatingRisk`, `nextDaySpoilagePct`). |
+| Recovery action referenced | Each alert carries `enablingTool`: `get_replant_advice`, `get_field_microclimate`, `get_soil_report`, `harvest_field`, `manage_storage`, `plant_field`. |
+| Buyer / disposal gate | `effectiveGradeForLot` / `settledLotPriceCents` (gate 8). |
+| Ledger / NAV settlement | None. |
+| Exact source symbol | `observe.ts#buildObservation`; `observe-alerts.ts` (`crop:frost`, `crop:water_stress`, `crop:standing_shatter`, `storageAerationAlerts`, `WET_HOLDING_LIMIT`); `drying.ts#grainStorageRiskReadout`; `work-order-planning.ts#plantingWindowDeadlines`. |
+| Evidence class | `source-verified`. |
 
-## Earliest actionable disclosures
+## Alert inventory (oats-relevant)
 
-| Omission | Earliest disclosure | Cause / severity / ids / deadline | `enablingTool` resolves? |
-|---|---|---|---|
-| Frozen or cold seedbed | `plant_field` result warnings `cold_seedbed:<C>` and frost gate; catalog window and 4 °C gate published by `plantingWindowsForCrop` | Cause: soil temp below the 4 °C oats gate; severity: reduced `predictedSeedQuality`; ids: field id in result; deadline: final planting day 120 (Apr 30) | The warning is text on the planting result; the action is the tool itself. No phantom tool. `[source-verified: src/farmbench/tools/registry-work-order-planting.ts:1442-1465;
-  src/farmbench/tools/work-order-planning.ts:183-256]` |
-| Frost at boot | `get_field_status` frost-escape projection (`predictedMaturityDay`, `frostEscapeMarginDays`, `frostRisk`); after injury the `crop:frost:<field>` alert at ≥20% damage | Cause: forecast below hardiness; severity: graded frost factor; ids: field; deadline: projected frost day | `get_field_microclimate` for the alert; `manage_water_ops action=frost` is the paid guard (18,000 ¢/night) `[source-verified: src/farmbench/engine/phenology.ts:127-162;
-  src/farmbench/tools/registry/observability.ts:892;
-  src/farmbench/tools/registry/water-operations.ts:85-159;
-  src/farmbench/engine/observe-alerts.ts:1337-1345]` |
-| Drought at boot | Stand telemetry `waterStressKyStage` / `etDeficitFactor`; field-status water rows; drought event notices | Cause: ET deficit; severity: Ky-weighted factor; ids: field; deadline: stage window | `get_field_status`, `irrigate_field` when a water system exists `[source-verified: src/farmbench/engine/agronomy.ts:1946-1995;
-  src/farmbench/engine/observe-alerts.ts:1346-1379]` |
-| Wet harvest forecast | `get_field_status` 7-day predicted harvest moisture (`predictedHarvestMoistureFor`, basis-labelled); standing-shatter alert at ≥5%; harvest-window warning | Cause: moisture/delay; severity: loss %; ids: field/lot; deadline: harvest window Jul 5–25 | `harvest_field`; `get_replant_advice` for stand decisions `[source-verified: src/farmbench/tools/registry/w3-read-tools.ts:135;
-  src/farmbench/tools/registry/observability.ts:1096, :1190;
-  src/farmbench/engine/observe-alerts.ts:1380-1397]` |
-| Mouldy / damp bin | `WET_HOLDING_LIMIT` notice at the 120–168 h profile limit; `SILO_HEATING` notice only above 20% moisture / 20 °C / 24 h; `get_storage_status` wet-holding and mycotoxin readout | Cause: wet holding; severity: hours and realized loss cents; ids: lot; deadline: wet limit | `manage_storage` (dry/aerate/isolate) `[source-verified: src/farmbench/engine/market-system.ts:532-547, :688-700;
-  src/farmbench/tools/registry/storage.ts:2706-2783;
-  src/farmbench/engine/observe-alerts.ts:4443;
-  src/farmbench/engine/observe-views.ts:1297-1343]` |
-| Disease / skipped scout | **None for oats.** No oats pest profile exists, so no disease alert, pressure or spray window can fire | n/a | F1 `[source-verified: src/farmbench/engine/pests.ts:339-507]` |
+| Signal | Present | Where / enabling tool |
+|---|---|---|
+| Frost damage on the stand | yes | `stand.frostDamagePct >= 0.2` → `crop:frost:<field>`, `get_field_microclimate` |
+| Water stress / Ky | yes | `etDeficitFactor < 0.85` → `crop:water_stress:<field>`, `get_soil_report`, with `waterStressKyDiagnostics` |
+| Replant / thin stand | yes | `replantRecommended`, `crustLossPct ≥ 10`, `emerged < 0.9 target` → `get_replant_advice` |
+| Standing shatter | yes | `stand.shatterPct ≥ 5` → `crop:standing_shatter:<field>`, `harvest_field` |
+| Lodging | yes | mature stand + wind/rain ≥ 30% → `crop:lodging:<field>`, `get_field_status` |
+| Aeration opportunity | yes | `storageAerationAlerts` → `storage:aeration:<lot>`, `manage_storage` |
+| Wet-holding limit | yes | `WET_HOLDING_LIMIT` notice on `advanceWetHoldingClocks` |
+| Silo heating / mould | yes (readout) | `grainStorageRiskReadout` in `get_storage_status`; `siloHeatingRisk` / `mycotoxinRiskIndex` |
+| Planting window deadline | yes | `plantingWindowDeadlines` (`finalPlantingRunDay = 61` for oats → Apr 30) with `enablingTool: plant_field`, `replantTool: get_replant_advice` |
+| Frozen / cold seedbed alert | **no (oats)** | Only `crop:canola_crust` exists (F5) |
+| Wet-harvest forecast | **no** | No pre-harvest moisture/rain alert for oats (F5) |
+| Harvest-window deadline (Jul 5–25) | **no** | `outsideCatalogWindowWarning` at booking only; no `buildObservation` deadline (F5) |
+| Disease / infection pressure | **no (oats)** | No pest profile (F3) |
+| Unharvested carryover | **no (oats)** | Only pumpkin/dry_bean loop (F1) |
 
-Every published notice hint is normalized through `noticeEnablingTool` and
-checked against the installed registry names
-`[source-verified: lat.md/tools.md:49-51;
-src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference]`.
+## Coverage caveats
 
-## Verdict
-
-**Partial.** Frost, drought, wet-harvest and wet-bin information is available
-with real ids and resolving enabling tools, but: the frost alert is
-after-the-fact (the projection is on-demand only); the mould alert fires at the
-wet-holding limit rather than at the sample-grade risk threshold; and the
-disease signal is entirely absent for oats (F1).
+- The `crop:water_stress` alert is only emitted after `etDeficitFactor < 0.85`;
+  the Ky diagnostic data is attached so the consequence is explicit.
+- The planting-window deadline only lists crops for fields with no stand and
+  `field.fieldHistory`/zone `cropId` — it is best-effort, not a substitute for
+  the missing harvest-window deadline.

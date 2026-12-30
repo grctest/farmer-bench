@@ -1,44 +1,34 @@
-# Stage 3 — Advisory-only separation (the "advisory-only trap")
+# Stage 3 — The advisory-only trap
 
-**Verdict: Fully functional.** Current source correctly labels the advisory helpers and routes settlement through the named authorities. An advisory helper is **not** credited as loss or resistance settlement here.
+## Scope
 
-## Caller census (source-verified)
-
-| Helper | Production callers (non-test) | Classification |
-|---|---|---|
-| `pests.ts#pestDegreeDayPressure` (1007) | `observe-views.ts:3295` (`harvestExplainView`, `advisoryOnly: true`); `observe-alerts.ts:2188` (`pestForecastAlerts`, next-day advisory); `field-work-advisory.ts:232` (`pestEpidemiologyAdvice`, `advisoryOnly: true`); `pests.ts#pestAdvisoryPressure` (1038) | Advisory only — observation/forecast, never settlement |
-| `pests.ts#pestDailyGrowth` (1164) | none in `src/farmbench` outside definition/export | Advisory-only, no live caller (documented) |
-| `pests.ts#pestLossBand` (1234) | `pests.ts#pestSettlementEconomics:831` (**live settlement**); `observe-views.ts:3299` (advisory band); `pests.ts#pestTreatmentDecision:1105` (advisory/alert) | Both — settlement via `pestSettlementEconomics` |
-| `pests.ts#projectResistanceTrajectory` (1294) | none in `src/farmbench` outside definition/export | Advisory-only (multi-season hypothetical) |
-| `pests.ts#pestTreatmentDecision` (1065) | `pests.ts#pestObservationAlerts:785` (**live alert**); `field-work-advisory.ts:176`; `info-economy.ts:744` | Live threshold alert + advisory |
-| `pests.ts#pestAdvisoryPressure` (1027) | `field-work-advisory.ts:165` | Advisory-only (named authority) |
-| `pests.ts#pestSettledValueFactor` (713) | `crop-completion-harvest.ts:1363` (**live harvest**) | Settlement |
-| `pests.ts#pestSettlementEconomics` (820) | `crop-completion-harvest.ts:1392` (**live harvest**) | Settlement |
-| `pests.ts#pestCropValueCentsPerAcre` (701) | `pests.ts#pestObservationAlerts:784`, `field-work-advisory.ts:144`, `crop-completion-harvest.ts:1396`, `info-economy.ts:743` | Alert/harvest/settlement |
-
-## Complete trace
-
-- **Public tool/action + schema.** Advisory reads: `get_observation` (`observe.ts`), `get_field_status`/`get_crop_guide` (`observability.ts`), the `FieldObservation.explain.yieldLimiters` block (`observe.ts#FieldObservation`, `observe-views.ts#harvestExplainView`), and `scout_field`'s `epidemiology` block (`field-work-advisory.ts#pestEpidemiologyAdvice`). `[S]`
-- **Registration / availability.** All are phase `'*'` read tools or fields inside `get_observation`; no placeholder or shadow registration. `[S]`
-- **Handler.** `observe-views.ts:3289–3310` builds `corn_rootworm-degree-day-band` with `pestDegreeDayPressure` + `pestLossBand` and sets `advisoryOnly: true`, source string `"... - advisory, never settlement"`. `observe-alerts.ts#pestForecastAlerts` builds the `pest:forecast:*` alert with `enablingTool: 'scout_field'` and provisional disclosure. `[S]`
-- **Engine mutation.** None from the advisory helpers; only `pestSettlementEconomics`/`pestSettledValueFactor` feed the harvested lot's `valueFactor` and economics at `crop-completion-harvest.ts:1358–1398`. `[S]`
-- **Scheduler / Night.** `pestObservationAlerts(state)` is invoked in the observation alert assembly at `observe-views.ts:5077` (no mutation). `[S]`
-- **Persisted state / invariants.** Advisory values are observation-only; `pestIncidentAdvisory`/`pestPressureIncidentView` (`pests.ts:195–247`) are explicitly "never a canonical `FarmState` member". `[S]`
-- **Observation / alert.** `pestObservationAlerts` emits `pest:threshold:<field>:<profile>` with `enablingTool: 'spray_field'`; `fieldDecisionProjection` publishes persisted resistance from `agronomy.ts#fieldMoaResistance` (`lat.md/tools.md`). `[S]`
-- **Ledger / NAV.** Advisory helpers post nothing; settlement economics reach lot `valueCents` → NAV via `computeNav` (`scoring.ts:773`). `[S]`
-- **Exact source symbols.** `pests.ts#pestAdvisoryPressure` (1027–1046), `#pestDegreeDayPressure` (1007–1025), `#pestLossBand` (1234–1286), `#projectResistanceTrajectory` (1294–1329), `#pestTreatmentDecision` (1065–1121), `#pestSettlementEconomics` (820–847); `field-work-advisory.ts#pestEpidemiologyAdvice` (116–288). `[S]`
+Classify the production callers of `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` and `pestTreatmentDecision`; confirm `pestLossBand` settles via `pestSettlementEconomics`, `pestTreatmentDecision` drives the threshold alert, and `pestDailyGrowth`/`projectResistanceTrajectory` remain advisory-only. For `corn_rootworm` the live pressure is `advancePestPressure`, not the degree-day helper.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
+| Symbol | Production callers (excluding tests) | Classification | Evidence |
 |---|---|---|---|
-| Exposed/advisory labels | `observe-views.ts:3304–3310`; `field-work-advisory.ts:267` | S | Pass (`advisoryOnly: true`) |
-| Live settlement helper | `crop-completion-harvest.ts:1363, 1392` | S | Pass |
-| Live alert helper | `observe-views.ts:5077` → `pests.ts#pestObservationAlerts` | S | Pass |
-| Advisory-only helpers not settled | `pests.ts#pestDailyGrowth`, `#projectResistanceTrajectory` no callers | S | Pass |
-| Resolved V-01/V-02 | `pestAdvisoryPressure`, `pestSettledValueFactor` have live callers | S | Pass |
+| `pestDegreeDayPressure` | `pests.ts:1070` (`pestAdvisoryPressure`), `field-work-advisory.ts:240` (forecast), `observe-alerts.ts:2499` (forecast alert), `observe-views.ts:4611` (advisory band) | **advisory** (not settlement) | `source-verified` |
+| `pestAdvisoryPressure` | `field-work-advisory.ts:171` only | advisory | `source-verified` |
+| `pestDailyGrowth` | none in `src/` (listed in `scripts/unused-exports-baseline.json:125`) | **dead / advisory-only** | `source-verified` |
+| `pestLossBand` | `pests.ts:863` (`pestSettlementEconomics`), `pests.ts:1129` (`pestTreatmentDecision`), `observe-views.ts:4615` (advisory band) | **live via settlement + advisory** | `source-verified` |
+| `pestTreatmentDecision` | `pestObservationAlerts` (`pests.ts:808`), `field-work-advisory.ts:184`, `info-economy.ts:825` (`scout_field_visit`), `observe-alerts.ts:4620` | advisory + alert | `source-verified` |
+| `projectResistanceTrajectory` | `observability.ts:3031` (`get_spray_stop_status` read) only | **advisory-only** | `source-verified` |
+| `advancePestPressure` | `agronomy.ts:966` (`pestPressureComponents`) — live | **live pressure** | `source-verified` |
+| `pestSettlementEconomics` | `crop-completion-harvest.ts:1477` — live settlement | **live** | `source-verified` |
+| `pestSettledValueFactor` | `crop-completion-harvest.ts:1448`, `crop-zone-commit.ts:679` — live settlement | **live** | `source-verified` |
+| `pestCropValueCentsPerAcre` | `pests.ts:804`, `field-work-advisory.ts:144`, `info-economy.ts:824`, `crop-completion-harvest.ts:1481`, `observe-alerts.ts:4616`, `observation.ts:8395` | live (catalog authority) | `source-verified` |
 
-## Regression scenarios
+## Trace
 
-- **Positive:** the observation explain block shows the rootworm DD band with `advisoryOnly: true` and a `pestSettlementEconomics`-derived lot `valueFactor` at harvest.
-- **Negative:** no code path lets `pestDegreeDayPressure`, `pestDailyGrowth` or `projectResistanceTrajectory` set a lot `valueFactor`, cash posting or `settledPestProfileId`.
+1. Rootworm live pressure: `agronomy.ts:1688/1789` -> `fieldPestQuality` -> `pestPressureComponents` (`agronomy.ts:915`) -> `advancePestPressure` (`pests.ts:87`). It is not the degree-day helper.
+2. Advisory degree-day read: `scout_field` -> `pestEpidemiologyAdvice` (`field-work-advisory.ts:116`) -> `pestAdvisoryPressure` (`pests.ts:1059`) -> `pestDegreeDayPressure` (`pests.ts:1039`); the block is tagged `advisoryOnly: true` (`field-work-advisory.ts:275`).
+3. Settlement: `pestSettlementEconomics` (`pests.ts:852`) -> `pestLossBand` (`pests.ts:1256`) and books profile cost/efficacy.
+
+## Verdict
+
+**Correct (source-verified).** The advisory and live paths are separated as the prompt expects. `pestDailyGrowth` and `projectResistanceTrajectory` are advisory-only and are not credited as settlement here.
+
+## Findings
+
+- None open in this stage. (Documentation drift noted in F-01: `lat.md/precision-agronomy.md` states only `pestDegreeDayPressure` and `pestDailyGrowth` stay advisory, while `pestDegreeDayShare` is in fact used live through the `degreeDays` option on the whole-field path.)

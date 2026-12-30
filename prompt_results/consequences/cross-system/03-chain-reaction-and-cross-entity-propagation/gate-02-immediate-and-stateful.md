@@ -1,20 +1,62 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS**
+The first effect must change a persisted health, quality, condition, capacity, water or
+liability field.
 
-**Evidence class:** source-verified.
+## Evidence class
 
-The first effect of every trigger is a write to a persisted `FarmState` field, not a notice, projection or advisory. Each row names the writer and the field.
+`source-verified` for every row below. No dispatcher probe was run.
 
-| Path | First persisted mutation | Writer (exact symbol) | Persisted state |
-|---|---|---|---|
-| Animal -> herd/cohort | Disease stamp + quarantine + prevalence on the herd; farm-level material episode | `livestock-disease.ts#advanceHerdDisease`; `livestock-movements.ts#appendMaterialVectorEpisode`; `livestock-tick.ts#advanceHerdForTick` | `state/foundation-seams.ts#HealthEpisodeState`, `state/herd-state.ts#HerdState.disease`, `quarantineUntilDay`, `withinHerdPrevalencePct`, `clinicalSick`, `tickMortalityDebt` |
-| Herd -> buyer/processor | Head/value removal only after the gate; processor slot booking | `livestock-value.ts#removeHeadAndValue`; `livestock-processing.ts#withProcessorSlotBooking` | herd `head`/`valueCents`; processor slot ledger; sale lot provenance |
-| Wet grain -> bin/dryer/buyer | `wetHoldingHours`/`wetHoldingLimitHours` stamped at harvest intake; moisture/grade on the lot | `drying.ts#withWetHoldingClockAtHarvest` (harvest completion); `storage-logistics.ts#advanceWetHoldingClocks`; `market-system.ts#createMarketSystem` | `state/storage-state.ts#InventoryLotState.wetHoldingHours`, `moisturePct`, `grade`, `storageQuality`, `coStoredMateRiskIndexes` |
-| Broken machine -> missed window | Condition/engine hours; `outOfService` + `readyTick`; order pause | `machinery.ts#applyMachineWear`; `machinery-system.ts#createMachinerySystem`; `scheduler/work-orders.ts#pauseWorkOrder` | machine `condition`, `engineHours`, `outOfService`, `readyTick`, `repairResumeWorkOrderIds`; `WorkOrderState.status`, `pausedReason`, `priority` |
-| Water -> soil -> crop | Burst stamp on the field; winterisation stamp; used ML; soil water | `water-rights.ts#applyBurstToField` (called from `settleFieldWeatherAndSoil`); `applyWinteriseCompletion`; `water-rights.ts` allocation write; `soil.ts#updateSoilWithFlux` | `FieldState.burstUntilDay`, `burstCostPosted`, `winterisedYearIndex/Day`; `WaterState.usedMl`; soil `waterMm` |
-| Air/drift -> neighbour | Neighbour standing debit + complaint record; mirrored reputation | `community.ts#recordDriftComplaintAtMagnitude` -> `#recordNeighbourComplaint`; `reputation.ts#recordCommunityReputation` | `NeighbourState.standing`, `complaints`, `complaintRecords`; `reputation.counterparties['neighbour:<id>']` |
-| Shared people -> capacity | Worker injury/illness; fatigue; accrued pay | `labor-system.ts#rollInjury`, `#rollWorkerIllness`; `labor.ts#updateWorkerDay` | `WorkerState.injury`, `illness`, `fatigue`, `payAccruedCents`; workers-comp claim rows |
-| Storage/finance -> NAV | Uncovered amount to `accounts_payable`; nightly storage shrink posted to `losses`/`inventory` | `finance/obligations-night.ts#postUncoveredObligation`; `market-system.ts#postMarketRealizedLoss` | ledger postings; `finance.cashCents`; `accounts_payable` balance; lot `quantity`/`valueCents` |
+## Trace tuple
 
-The projected reads (`survivorsAfterDays`, `standstillStatus`, `preSaleStorageRiskView`, `communityTermsMultiplier`) are explicitly downstream of these writers; none is the first effect. A notice alone never satisfies this gate.
+| Component | Source |
+|---|---|
+| Public tools | `manage_livestock` (`report_disease`, `treat`, `movement`, `manage_feed_safety`), `quarantine_herd`, `harvest_field`, `spray_field`, `irrigate_field`, `start_work_order`, `assign_task` |
+| Registration/availability | `TOOL_REGISTRY` + `availableToolsForState`; livestock mutations gated on `hasDomain(state,'livestock')`; `manage_livestock` available when `state.livestock.length > 0` |
+| Handler | `src/farmbench/tools/registry/community.ts#communityToolEntries` (`trade_with_neighbour`, `donate_product`); `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#quarantineHerd`; `src/farmbench/tools/registry/storage.ts` (`dry_batch`); `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine`) |
+| Engine mutation | `advanceHerdDisease` (herd.disease), `orderStandstill`/`applyDairyHpaiMilkHold` (herd.disease + milkHoldUntilTick), `quarantineHerd` (quarantineUntilDay), `advanceWetHoldingClocks` (wetHoldingHours), `applyMachineWear` (condition, engineHours), `applyBurstToField` (burstUntilDay), `recordDriftComplaint` (neighbour.standing + complaint rows), `rollInjury`/`rollWorkerIllness` (worker.injury/illness) |
+| Scheduler/Night caller | `runScheduler`; `createMachinerySystem`; `market-system` Night storage shrink; `finishNight` finance system; `advanceHerdForTick` |
+| Persisted state | `HerdState.disease`, `HerdState.quarantineUntilDay`, `HerdState.milkHoldUntilTick`, `HerdState.healthPct`, `healthEpisodes`, `InventoryLotState.wetHoldingHours`, `wetHoldingLimitHours`, `moisturePct`, `MachineState.condition`, `outOfService`, `readyTick`, `FieldState.burstUntilDay`, `NeighbourState.standing`, `WorkerState.injury`, `WorkerState.illness`, `FarmState.ledger` |
+| Observation/alert | `buildObservation`, `herdDecisionProjection`, `fieldDecisionProjection`, `environmentalReadinessAlerts` |
+| Recovery action | `treat`, `call_vet`, `manage_storage action=dry_batch`, `repair_machine`, `buy_water_right`, `repair_burst_pipe`, `respond_to_complaint`, `rest_worker` |
+| Buyer/disposal gate | `livestockSaleGate`, `sharedOutletLotBlock`, `effectiveGradeForLot`, `insuranceOutletLotDecision`, `collateralOutletLotDecision` |
+| Ledger/NAV settlement | `postLedgerEntry` via the handler, `computeNav` |
+| Exact symbols / evidence | see rows below — `source-verified` |
+
+## First persisted mutation per chain
+
+| Origin failure | First persisted field (before → after) | Reader at the target |
+|---|---|---|
+| Sick herd | `HerdState.disease` absent → `HerdDiseaseState` (`pathogen`, `severity`, `daysRemaining`, `quarantined`); `milkHoldUntilTick` for dairy HPAI; `materialVectorEpisodeIds`/`healthEpisodes` on contaminated feed | `livestockSaleGate`, `herdQuarantined`, `milkHoldStatus`, `standstillStatus`, `advanceHerdForTick` |
+| Bought-in quarantine | `HerdState.quarantineUntilDay` absent → `ordinal + days` (bounded 90) | `livestockSaleGate` (`QUARANTINE_BLOCK`) |
+| Wet grain | `wetHoldingHours` `0 → 0` at harvest plus `wetHoldingLimitHours` stamped from the handling profile; Night `advanceWetHoldingClocks` adds elapsed hours | `wetBinSpoilageBu`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `effectiveGradeForLot` |
+| Machine wear/breakdown | `condition` reduced by `applyMachineWear`; `outOfService: true` + `readyTick` on breakdown | `capacityResourcesForState` (serviceable filter), `machineBreakdownProbability`, scheduler `pauseWorkOrder` |
+| Water right lapse / burst | `WATER_RIGHT_EXPIRED` from `ensureFieldWater`; `burstUntilDay` from `applyBurstToField` | `checkIrrigationFeasibility`, `applyBurstFromField`, `pipeBurstIrrigationGate`, `waterStress` |
+| Drift | `NeighbourState.standing` debited by `complaintStandingDelta('drift', magnitude)`; `complaints` row added | `communityStandingMultiplier`/`communityTermsMultiplier`, `standingCents` |
+| Worker injury/illness | `worker.injury = { kind, severity, daysRemaining }`; `worker.illness = { daysRemaining }` | `workerAvailable`, `capacityResourcesForState.bindableCrew`, `fatigueCapacityMultiplier` |
+| Liabilities | `ledger` entries (cash/fines/accounts_payable) and once-keys | `accountBalanceCents`, `computeNav`, `bankruptcyReason` |
+
+## Notes
+
+- `applyMachineWear` is capped at 5 condition points per call
+  (`machinery.ts#applyMachineWear`); `breakdownHazard` is capped at 0.25.
+- The immediate carrier is always a persisted state field, not a notice or advisory
+  projection. The `herdDecisionProjection`/`fieldDecisionProjection` values carry
+  `basis: 'persisted-state'`/`advisory-projection` labels.
+- `HealthEpisodeState` is written immediately by `appendMaterialVectorEpisode`; no writer
+  stamps an episode for an ordinary `HerdState.disease` infection.
+
+## Tool schema notes
+
+- `manage_livestock` schema is closed (`additionalProperties: false`); the relevant actions
+  are `report_disease`, `treat`, `movement`, `feed` and `manage_feed_safety`.
+- `quarantine_herd` takes `herdId`/`herd_id` and `days`.
+- `harvest_field`/`irrigate_field`/`spray_field` are closed field-work schemas; the
+  dispatcher rejects unknown keys before the handler runs.
+- `manage_storage` is a single closed schema dispatching on `action` (`dry_batch`,
+  `aerate`, ...).
+
+## Verdict
+
+**Fully functional** (source-verified) for the first persisted mutation on every coupling.
+The `HealthEpisodeState` coverage caveat belongs to Gates 4, 5 and 7.
